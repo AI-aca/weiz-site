@@ -394,7 +394,13 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
       return route.fulfill({ json: r.data, headers: { 'content-range': `0-${Math.max(r.data.length - 1, 0)}/${r.data.length}` } });
     }
     let rows;
-    if (table === 'admins') rows = admin ? [{ id: admin.id, name: admin.name, role: admin.role, center_id: admin.center_id }] : [];
+    // 관리자 목록: 본인 줄(admins_self). 총괄은 tables.admins 를 주면 모두 읽는다(RLS is_owner — 수정 요청 화면의 요청한 사람 이름)
+    if (table === 'admins') {
+      rows = admin ? (admin.role === 'owner' && tables.admins ? tables.admins : [{ id: admin.id, name: admin.name, role: admin.role, center_id: admin.center_id }]) : [];
+      const idq = url.searchParams.get('id');
+      if (idq?.startsWith('eq.')) rows = rows.filter((r) => r.id === idq.slice(3));
+      else if (idq?.startsWith('in.(')) rows = rows.filter((r) => idq.slice(4, -1).split(',').includes(r.id));
+    }
     else if (table === 'centers' && !tables.centers) rows = CENTERS;
     else rows = tables[table] ?? [];
 

@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  countOpenRequests,
   diffRows,
   eventChanges,
   eventWithRequest,
@@ -44,6 +45,7 @@ const req = (over: Partial<EditRequest> = {}): EditRequest => ({
   post_values: { title: '겨울 설명회 안내(장소 바뀜)' },
   event_values: null,
   base_updated_at: POST.updated_at,
+  base_event_updated_at: null,
   requested_by: 'u1',
   requested_at: '2026-12-18T02:00:00+00:00',
   return_reason: null,
@@ -55,7 +57,9 @@ const req = (over: Partial<EditRequest> = {}): EditRequest => ({
 test('보낼 글 칸: 공개 글과 다른 칸만, 저장되는 꼴로(빈 요약 → null · 받지 않는 칸은 버림)', () => {
   const payload = { ...POST, title: '새 제목', summary: '', body: POST.body, status: 'published', center_id: 'cheongna', type: 'notice', template: 'newsletter' };
   assert.deepEqual(postChanges(POST, payload), { title: '새 제목' });
-  assert.deepEqual(postChanges(POST, { summary: '요약 생김', images: [], pinned: true }), { summary: '요약 생김', images: [], pinned: true });
+  // 맨 위 고정(pinned)은 수정 요청 칸이 아니다(총괄만 — PR #259 채점 막는 문제 5)
+  assert.deepEqual(postChanges(POST, { summary: '요약 생김', images: [], pinned: true }), { summary: '요약 생김', images: [] });
+  assert.deepEqual(withRequest(POST, req({ post_values: { pinned: true } })).pinned, false, '요청에 고정 값이 들어 있어도 얹지 않는다');
   assert.deepEqual(postChanges(POST, { images: [{ alt: '교실', url: POST.images[0].url }] }), {}, '객체 열쇠 순서는 다르게 보지 않는다');
   assert.deepEqual(postChanges(POST, POST), {});
 });
@@ -100,6 +104,21 @@ test('요청 뒤 공개 글이 바뀌었는지(읽은 시각 비교 — 꼴이 �
   assert.equal(staleRequest(POST, req()), false);
   assert.equal(staleRequest(POST, req({ base_updated_at: '2026-12-18T10:00:00+09:00' })), false);
   assert.equal(staleRequest({ ...POST, updated_at: '2026-12-18T03:00:00+00:00' }, req()), true);
+  // 설명회 안내 글: 일정만 바뀌어도(글 시각은 그대로) 바뀐 것 · 기록이 없으면 바뀐 것으로 본다(확인 없이 덮어쓰지 않게 — 막는 문제 2)
+  const ev = { ...EVENT, updated_at: '2026-12-18T01:30:00+00:00' };
+  assert.equal(staleRequest(POST, req({ base_event_updated_at: ev.updated_at }), ev), false);
+  assert.equal(staleRequest(POST, req({ base_event_updated_at: '2026-12-18T01:00:00+00:00' }), ev), true);
+  assert.equal(staleRequest(POST, req({ base_event_updated_at: null }), ev), true);
+  assert.equal(staleRequest(POST, req({ base_updated_at: null })), true);
+});
+
+/** 가짜 Supabase(표 읽기 한 줄): from().select().eq().limit() */
+const fakeRows = (res: { data: unknown; error: unknown }) => ({ from: () => ({ select: () => ({ eq: () => ({ limit: async () => res }) }) }) }) as unknown as Parameters<typeof countOpenRequests>[0];
+
+test('열린 수정 요청 수(메뉴 · 대시보드 확인 대기 — 막는 문제 3): 표가 없으면 0, 못 읽으면 null', async () => {
+  assert.equal(await countOpenRequests(fakeRows({ data: [{ post_id: 1 }, { post_id: 2 }], error: null })), 2);
+  assert.equal(await countOpenRequests(fakeRows({ data: null, error: { code: 'PGRST205', message: 'no table' } })), 0);
+  assert.equal(await countOpenRequests(fakeRows({ data: null, error: { code: '500', message: 'down' } })), null);
 });
 
 test('본문 줄 표시: 지금 쪽 빠진 줄 · 바꾼 뒤 새로 든 줄', () => {

@@ -627,17 +627,20 @@ export function editRequestRest({ table, method, params, body, admin, tables, ac
     if (!canManage(post.center_id ?? null)) return ER_FAIL('42501', '이 글에 수정 요청을 보낼 권한이 없습니다.');
     if (post.status !== 'published') return ER_FAIL('55000', '공개 중인 글에만 수정 요청을 보냅니다. 공개 전 글은 바로 고치세요.');
     if (a.p_base_updated_at && post.updated_at && a.p_base_updated_at !== post.updated_at) return ER_FAIL('P0001', '다른 곳에서 먼저 바뀌었습니다. 보내지 않았습니다. 다시 열어 확인하세요.');
+    if (a.p_post_values && Object.hasOwn(a.p_post_values, 'pinned') && (a.p_post_values.pinned === true) !== (post.pinned === true)) return ER_FAIL('22023', '맨 위 고정은 수정 요청으로 바꿀 수 없습니다. 총괄 관리자에게 부탁하세요.');
     const pv = postChanges(post, a.p_post_values ?? {});
     let ev = null;
+    let evAt = null;
     if (post.template === 'event_notice') {
       const e = (tables.events ?? []).find((x) => String(x.id) === String(post.event_id)) ?? {};
+      evAt = e.updated_at ?? null;
       ev = eventChanges(e, a.p_event_values ?? {});
       if (!Object.keys(ev).length) ev = null;
     } else if (a.p_event_values && Object.keys(a.p_event_values).length) return ER_FAIL('22023', '일정 칸은 설명회·간담회 안내 글에만 있습니다.');
     if (!Object.keys(pv).length && !ev) return ER_FAIL('22023', '바뀐 내용이 없습니다. 고친 뒤 보내세요.');
     if (req && (!a.p_request_updated_at || stale(a.p_request_updated_at))) return ER_FAIL('P0001', '이 글의 수정 요청이 다른 곳에서 먼저 바뀌었습니다. 보내지 않았습니다. 다시 열어 확인하세요.');
     if (!req && a.p_request_updated_at) return ER_FAIL('P0001', '수정 요청이 이미 반영되었거나 거둬졌습니다. 보내지 않았습니다. 다시 열어 확인하세요.');
-    const row = { post_id: Number(a.p_post), status: 'open', post_values: pv, event_values: ev, base_updated_at: post.updated_at ?? null, requested_by: admin.id, requested_at: now, return_reason: null, reviewed_at: null, updated_at: now };
+    const row = { post_id: Number(a.p_post), status: 'open', post_values: pv, event_values: ev, base_updated_at: post.updated_at ?? null, base_event_updated_at: evAt, requested_by: admin.id, requested_at: now, return_reason: null, reviewed_at: null, updated_at: now };
     if (req) list[idx] = row;
     else list.push(row);
     return { json: now };
@@ -663,12 +666,17 @@ export function editRequestRest({ table, method, params, body, admin, tables, ac
   if (table === 'post_edit_request_apply') {
     if (req.status !== 'open') return ER_FAIL('55000', '돌려보낸 수정 요청은 반영할 수 없습니다. 센터 관리자가 다시 보내면 반영할 수 있습니다.');
     if (!post || post.status !== 'published') return ER_FAIL('55000', '이 글은 지금 공개 중이 아니라 반영하지 않았습니다. 돌려보내 주세요.');
+    // 본 글 · 일정 시각(그 사이 바뀌면 거절) · 요청 뒤 바뀐 글은 다시 봄 확인(p_stale_ok) — supabase/edit-requests.sql 과 같은 판정
+    if (!a.p_post_updated_at || !a.p_request_updated_at) return ER_FAIL('22023', '비교 화면에서 본 공개 글 시각이 없어 반영하지 않았습니다. 화면을 새로 열어 확인하세요.');
+    const same = (x, y) => (x ? Date.parse(x) : null) === (y ? Date.parse(y) : null);
+    if (!same(post.updated_at, a.p_post_updated_at)) return ER_FAIL('P0001', '비교 화면을 연 뒤 공개 글이 바뀌었습니다. 반영하지 않았습니다. 다시 열어 바뀐 곳을 확인하세요.');
+    const ev = post.template === 'event_notice' ? (tables.events ?? []).find((x) => String(x.id) === String(post.event_id)) ?? null : null;
+    if (ev && !same(ev.updated_at, a.p_event_updated_at)) return ER_FAIL('P0001', '비교 화면을 연 뒤 일정이 바뀌었습니다. 반영하지 않았습니다. 다시 열어 바뀐 곳을 확인하세요.');
+    const moved = !same(post.updated_at, req.base_updated_at) || (ev && !same(ev.updated_at, req.base_event_updated_at));
+    if (moved && a.p_stale_ok !== true) return ER_FAIL('P0001', '요청을 만든 뒤 공개 글이 바뀌었습니다. 반영하지 않았습니다. 바뀐 곳을 다시 보고 반영하거나 돌려보내세요.');
     for (const [k, v] of Object.entries(req.post_values)) post[k] = normPostValue(k, v);
     post.updated_at = now;
-    if (req.event_values) {
-      const e = (tables.events ?? []).find((x) => String(x.id) === String(post.event_id));
-      if (e) Object.assign(e, req.event_values, { updated_at: now });
-    }
+    if (req.event_values && ev) Object.assign(ev, req.event_values, { updated_at: now });
     list.splice(idx, 1);
     return { json: null };
   }
