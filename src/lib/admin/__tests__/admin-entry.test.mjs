@@ -46,7 +46,7 @@ test('관리자 틀에만 매니페스트 · 홈 화면 메타, 공용 틀에는
   assert.match(layout, MANIFEST_LINK);
   assert.match(layout, /<meta\s+name="apple-mobile-web-app-title"\s+content="와이즈만 관리자"/);
   assert.match(layout, /<meta\s+name="apple-mobile-web-app-capable"\s+content="yes"/);
-  assert.match(layout, /<meta\s+name="theme-color"\s+content="#1A3563"/);
+  assert.match(layout, /<meta\s+name="theme-color"\s+content="#244478"/);
   const base = read('src/layouts/Base.astro');
   assert.doesNotMatch(base, /admin-manifest/, '방문자도 쓰는 Base.astro 에 관리자 매니페스트를 넣지 않는다');
   assert.match(base, /<link rel="apple-touch-icon" href="\/apple-touch-icon\.png"/, '홈 화면 아이콘은 Base 의 확정 로고');
@@ -59,8 +59,8 @@ test('관리자 매니페스트: 이름 · 시작 · 범위 · 아이콘', () =>
   assert.equal(m.start_url, '/admin/');
   assert.equal(m.scope, '/admin/');
   assert.equal(m.display, 'standalone');
-  assert.equal(m.background_color, '#1A3563');
-  assert.equal(m.theme_color, '#1A3563');
+  assert.equal(m.background_color, '#244478');
+  assert.equal(m.theme_color, '#244478');
   const sizes = m.icons.map((i) => i.sizes).sort();
   assert.deepEqual(sizes, ['192x192', '512x512']);
   for (const icon of m.icons) {
