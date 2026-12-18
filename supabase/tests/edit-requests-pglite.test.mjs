@@ -47,7 +47,7 @@ const REVERT_FILE = read('supabase/edit-requests-revert.sql');
 const TEST = read('supabase/tests/edit-requests-test.sql');
 const BODY = between(APPLY, '-- ---- 묶음 ER 본문 시작 ----\n', '-- ---- 묶음 ER 본문 끝 ----', 'edit-requests.sql');
 const REVERT = between(REVERT_FILE, '-- ---- 되돌림 ER 본문 시작 ----\n', '-- ---- 되돌림 ER 본문 끝 ----', 'edit-requests-revert.sql');
-const TOTAL = 86;
+const TOTAL = 108;
 const PASS = new RegExp(`^EDIT_REQUESTS_TEST total=${TOTAL} mismatches=0$`);
 
 /** 운영 DB 와 같은 차례: schema.sql(묶음 AL · GA · 5G 포함) 위에 묶음 ET(운영 적용됨) */
@@ -95,7 +95,7 @@ test('보안 조각: 방문자 권한 없음 · 쓰기 정책 없음 · 센터 �
   assert.equal((BODY.match(/create policy/g) ?? []).length, 1, '정책은 읽기 하나');
   assert.ok(BODY.includes('for select to authenticated\n  using (exists (select 1 from public.posts p where p.id = post_id and public.can_manage(p.center_id)));'));
   assert.equal(/admins/.test(BODY), false, 'admins 표를 직접 읽지 않는다(센터 확인은 can_manage · is_owner)');
-  assert.equal((BODY.match(/security definer set search_path = public, pg_temp as/g) ?? []).length, 6, '함수 6개 모두 search_path 고정');
+  assert.equal((BODY.match(/security definer set search_path = public, pg_temp as/g) ?? []).length, 7, '함수 7개 모두 search_path 고정');
   assert.equal((BODY.match(/security definer set search_path = public as/g) ?? []).length, 0);
   for (const fn of ['post_edit_request_return', 'post_edit_request_apply']) {
     const def = BODY.slice(BODY.indexOf(`create or replace function public.${fn}(`));
@@ -132,7 +132,7 @@ test('시험 SQL 전체(적용 · 다시 적용 · 시험 · 되돌림 · 다시
     const msg = await runTest(db, TEST);
     assert.match(msg, PASS, msg);
     // 시험은 아무것도 남기지 않는다
-    const r = await db.query(`select to_regclass('public.post_edit_requests') as t, (select count(*)::int from public.posts where id between 95000001 and 95000008) as n`);
+    const r = await db.query(`select to_regclass('public.post_edit_requests') as t, (select count(*)::int from public.posts where id between 95000001 and 95000009) as n`);
     assert.equal(r.rows[0].t, null);
     assert.equal(r.rows[0].n, 0);
   } finally {
@@ -159,7 +159,7 @@ test('적용 파일 두 번 · 남은 요청이 있으면 되돌림이 멈춤 ·
     assert.equal(r.rows[0].n, 0);
     await db.exec(APPLY);
     r = await db.query(`select count(*)::int as n from pg_proc where proname like 'post\\_edit\\_%'`);
-    assert.equal(r.rows[0].n, 6);
+    assert.equal(r.rows[0].n, 7);
   } finally {
     await db.close();
   }

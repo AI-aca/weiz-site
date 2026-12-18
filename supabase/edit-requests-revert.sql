@@ -27,12 +27,14 @@ begin
 end
 $r$;
 
+drop function if exists public.post_edit_request_apply(bigint, timestamptz, timestamptz, timestamptz, boolean);
 drop function if exists public.post_edit_request_apply(bigint, timestamptz);
 drop function if exists public.post_edit_request_return(bigint, text, timestamptz);
 drop function if exists public.post_edit_request_withdraw(bigint, timestamptz);
 drop function if exists public.post_edit_request_submit(bigint, jsonb, jsonb, timestamptz, timestamptz);
 drop function if exists public.post_edit_event_changes(jsonb, jsonb);
 drop function if exists public.post_edit_post_changes(jsonb, jsonb);
+drop function if exists public.post_edit_guard(jsonb, jsonb, jsonb, text);
 drop table if exists public.post_edit_requests;
 -- ---- 되돌림 ER 본문 끝 ----
 
