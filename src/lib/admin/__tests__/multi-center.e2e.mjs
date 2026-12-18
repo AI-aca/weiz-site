@@ -65,6 +65,21 @@ export async function multiCenterScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  await scenario('여러 센터 360px 두 센터 관리자 예약 명단 내려받기(묶음 SX 있는 DB): 맡은 센터 전체면 단추 없이 안내, 청라를 고르면 단추 · 청라로 확인', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: { ...TWO, center_ids: ['songdo', 'cheongna'] }, tables: { admin_centers: EXTRA, inquiries: [], seats_bundle: {} } });
+    await page.goto(`${base}/admin/inquiries/`);
+    await page.locator('[data-export-pick-center]').waitFor();
+    assert.equal(await page.getByRole('button', { name: '엑셀용 파일 내려받기' }).count(), 0, '맡은 센터 전체인데 내려받기 단추가 있습니다');
+    await page.screenshot({ path: path.join(OUT, 'export-pick-center-360.png'), clip: { x: 0, y: 0, width: 360, height: 520 } });
+    await page.locator('[data-admin-scope-select]').selectOption('cheongna');
+    await page.getByRole('button', { name: '엑셀용 파일 내려받기' }).waitFor();
+    assert.equal(await page.locator('[data-export-pick-center]').count(), 0);
+    const checks = log.filter((l) => l.table === 'admin_export_check').map((l) => l.body.p_center);
+    assert.deepEqual(checks, [null, 'cheongna']);
+    await page.context().close();
+  });
+
   await scenario('여러 센터 360px 두 센터 관리자: 새 공지사항 센터 칸은 맡은 두 센터만(통합 없음) · 처음 값은 지금 센터', async () => {
     const page = await newPage(360);
     await page.addInitScript(() => window.localStorage.setItem('weiz.admin.scope', 'cheongna'));

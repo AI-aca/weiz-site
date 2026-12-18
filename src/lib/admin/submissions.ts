@@ -22,6 +22,9 @@ import { euroRo, eulReul } from '../josa';
 import { revealBox } from './field-error';
 import { labelOf, type Option } from './labels';
 
+/** 여러 센터 관리자가 "맡은 센터 전체"를 볼 때 내려받기 안내(Item 166 — 내려받기는 센터마다) */
+export const EXPORT_PICK_CENTER_TEXT = '엑셀용 파일은 위의 "센터 선택"에서 센터를 고르면 내려받을 수 있습니다.';
+
 export type Submission = Record<string, unknown> & { id: string; status: string; parent_phone: string; student_name: string };
 
 export interface SubmissionFilter {
@@ -203,6 +206,11 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     if (r.allowed && !canExport) {
       canExport = true;
       newRow.append(exportBtn);
+      chips.before(newRow);
+    }
+    // 여러 센터를 맡은 센터 관리자의 "맡은 센터 전체": 서버가 센터 없는 내려받기를 총괄에게만 허락한다(묶음 SX) — 센터를 고르면 단추가 생긴다고 알린다(Item 166)
+    if (!r.allowed && !canExport && ctx.multi && !ctx.scope) {
+      newRow.append(h('p', { class: 'adm-help', 'data-export-pick-center': '' }, EXPORT_PICK_CENTER_TEXT));
       chips.before(newRow);
     }
   });

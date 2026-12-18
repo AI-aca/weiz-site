@@ -62,6 +62,8 @@ export function sameContent(a, b) {
 /** public.can_manage(center_id) */
 export function canManage(admin, centerId) {
   if (!admin) return false;
+  // admin.center_ids: 묶음 MC(supabase/multi-center.sql)의 대표 + 더 맡은 센터 흉내(시험이 줄 때만 — 없으면 대표 센터 하나)
+  if (admin.role === 'manager' && centerId && Array.isArray(admin.center_ids) && admin.center_ids.includes(centerId)) return true;
   return admin.role === 'owner' || (admin.role === 'manager' && admin.center_id === (centerId ?? null));
 }
 
