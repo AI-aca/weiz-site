@@ -193,8 +193,8 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
     const body = [
       '2학기 내신 우수자입니다.',
       '',
-      '가짜중 수학 95점',
-      '송도중 2학년 수학 98',
+      '가짜중학교 수학 95점',
+      '신송여중 2학년 수학 98',
       '',
       '| 순번 | 이름 | 학교 | 점수 |',
       '| --- | --- | --- | --- |',

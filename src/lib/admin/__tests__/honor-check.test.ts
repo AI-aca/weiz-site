@@ -102,10 +102,25 @@ test('점수 머리 칸의 숫자가 아닌 점수 · 빈 칸도 막는다(명�
 /** PR #266 재채점 막는 문제 1: 정상 꼴(학교 이름으로 시작하는 줄 · 순번 · 성함 · 학급 머리 칸)과 막힐 때의 안내(옛 코드에서 떨어진다) */
 const okHonor = (body: string) => publishCheck(postCheckFields(post(body))).filter((x) => x.kind === 'roster_name' || x.kind === 'roster_score');
 
-test('학교 이름으로 시작하는 줄은 학생 줄로 보지 않는다(가짜중 · 송도중 · 가짜고등학교 · 가짜여고)', () => {
-  for (const line of ['가짜중 수학 95점', '송도중 2학년 수학 98', '가짜고등학교 수학 평균 96점', '가짜여고 국어 97점', '- 가짜초 수학 95']) {
+test('학교 이름으로 시작하는 줄(…학교 · …여중 · …여고 · 4글자 이상 …초 · …중 · …고)은 학생 줄로 보지 않는다 — 학교 평균 문장도 점수로 막지 않음', () => {
+  for (const line of ['가짜중학교 수학 95점', '신송여중 과학 96점', '가짜고등학교 수학 평균 96점', '가짜여고 국어 97점', '- 가짜초등학교 수학 95', '가짜중학교 수학 평균 82점', '송도신도중 수학 95']) {
     assert.deepEqual(okHonor(`[가짜] 소개\n${line}`), [], line);
   }
+});
+
+test('끝 글자가 중 · 고 · 초인 세 글자 이름 · 뒤에 학교가 또 있는 줄은 학교로 보지 않고 막는다(총괄 확인 — 옛 코드에서 실패)', () => {
+  for (const body of ['[가짜] 소개\n김현중 신송중 2 85', '[가짜] 소개\n| 김현중 | 신송중 | 2 | 85 |', ['| 김현중 | 신송중 | 2 | 85 |', '| --- | --- | --- | --- |'].join('\n'), '[가짜] 소개\n남궁현중 신송중 2 95', '[가짜] 소개\n- 최성고 가짜중 수학 98']) {
+    const hits = publishCheck(postCheckFields(post(body)));
+    assert.equal(verdict(hits), 'blocked', body);
+    assert.ok(hits.some((x) => x.why === HONOR_FIRST_WHY), `첫 낱말 검사로 막지 않았습니다: ${body}`);
+    assert.ok(!/김현중|남궁현중|최성고/.test(verdictText(hits)), '알림에 실명을 적지 않는다');
+  }
+  // 85점 줄은 점수도 막는다
+  assert.ok(publishCheck(postCheckFields(post('[가짜] 소개\n김현중 신송중 2 85'))).some((x) => x.kind === 'roster_score'));
+  // 세 글자 학교 이름은 안내와 함께 막힌다(○○중학교처럼 적으라는 말 포함)
+  const hits = publishCheck(postCheckFields(post('[가짜] 소개\n송도중 수학 95점')));
+  assert.equal(verdict(hits), 'blocked');
+  assert.match(verdictText(hits), /본문 2째 줄 첫 낱말.*학교 이름이면 ○○중학교처럼 적어 주세요/);
 });
 
 test('머리 칸 순번 · 연번 · 번호 · 학급 · 반은 머리 줄, 성함은 이름 칸(가린 이름 · 95점이면 통과)', () => {
