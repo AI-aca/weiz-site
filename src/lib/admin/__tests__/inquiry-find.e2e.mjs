@@ -586,6 +586,8 @@ export async function postFindScenarios({ scenario, newPage, ref, base }) {
       post({ id: 42, title: '[가짜] 학부모 간담회', summary: '[가짜] 겨울방학 일정을 함께 안내합니다.' }),
       post({ id: 43, title: '[가짜] 개강 안내', body: '[가짜] 본문에만 겨울방학 낱말이 있습니다.' }),
       post({ id: 44, title: '[가짜] 여름 행사 (100%)' }),
+      // 남의 센터 글: 송도 관리자의 찾기 · 목록에 나오면 안 된다(가짜 도우미도 center_id 로 거른다 — PR #255 채점 권고 2)
+      post({ id: 45, center_id: 'cheongna', title: '[가짜] 청라 겨울방학 특강 안내' }),
     ];
   };
   for (const width of [360, 1280]) {
@@ -612,6 +614,8 @@ export async function postFindScenarios({ scenario, newPage, ref, base }) {
       assert.deepEqual(await titles(), ['[가짜] 겨울방학 특강 안내']);
       // 특수 글자(괄호 · %)는 조건을 깨지 않는다
       await find('행사 (100%)', '1건');
+      // 앞 찾기도 1건이라 건수만으로는 새 결과를 기다리지 못한다 — 찾은 카드를 기다린다
+      await page.locator('.adm-list .adm-card__title', { hasText: '여름 행사 (100%)' }).waitFor();
       assert.deepEqual(await titles(), ['[가짜] 여름 행사 (100%)']);
       await page.locator('[data-find-text]').fill('없는낱말');
       await page.locator('[data-find-submit]').click();

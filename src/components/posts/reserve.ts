@@ -32,7 +32,7 @@ import {
   type FieldErrors,
   type InquiryInput,
 } from '../../lib/booking';
-import { allowRepeat, bookingErrors, rememberSubmit, restartForSibling, syncSchool, showSummary, summaryEvent, summaryRows, syncSchedule } from '../../lib/booking-more';
+import { allowRepeat, bookingErrors, quietDayError, rememberSubmit, restartForSibling, syncSchool, showSummary, summaryEvent, summaryRows, syncSchedule } from '../../lib/booking-more';
 import { euroRo } from '../../lib/josa';
 import { lazySupabase } from '../../lib/lazy-data';
 import {
@@ -375,6 +375,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     // 숨긴 칸(종류 · 설명회 · 센터)에 걸리면 고칠 수 없으므로 양식 위 안내로 알린다
     const hiddenErr = Object.keys(errors).filter((n) => form.querySelector(`[name="${n}"]`)?.closest('[data-pmr-hidden]'));
     if (showErrors(form, errors)) {
+      // 날짜 칸 아래 안내와 같은 말이면 오류 상자는 숨겨 한 번만(쉬는 날 · 일요일 — 예약 화면과 같음)
+      quietDayError(form);
       if (hiddenErr.length) setNotice(hiddenErr.map((n) => errors[n]).join(' '));
       return;
     }

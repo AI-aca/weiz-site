@@ -22,3 +22,14 @@ const centers = await getCenters();
 >
   <ReserveSection kicker={hubCentersLabel(centers.length)} level="h1" tone="alt" mode="hub" readQuery />
 </HubLayout>
+
+<style is:global>
+  /*
+   * 이 화면 자체가 예약 양식이라 하단 바를 고정하지 않고 페이지 끝에 둔다(총괄 결정 2026-12-18 — HANDOFF "모바일 고정 바"의 /reserve/ 예외).
+   * 고정하면 첫 화면에서 학생 이름 칸을 덮어(Lighthouse target-size) 칸을 채우는 동안 가린다. 전화는 페이지 끝 바 · 날짜 안내의 전화 걸기로 남는다.
+   * 다른 화면의 하단 고정 바는 그대로(공용 BottomBar 는 고치지 않음).
+   */
+  body .bottom-bar[data-bottom-bar] {
+    position: static;
+  }
+</style>

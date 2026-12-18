@@ -74,7 +74,7 @@ test('RLS(can_manage): 운영실은 다른 센터 줄을 고치거나 지울 수
   assert.equal(code(run('posts', 'UPDATE', MANAGER, post('draft', { center_id: 'gimpo' }), { title: '고침' })), 'skip');
   assert.equal(code(run('events', 'DELETE', MANAGER, post('draft', { center_id: 'gimpo' }), null)), 'skip');
   assert.equal(code(run('posts', 'INSERT', MANAGER, null, post('draft', { center_id: 'gimpo' }))), '42501');
-  assert.equal(code(run('posts', 'INSERT', MANAGER, null, post('draft', { center_id: null }))), '42501', '통합 글은 원장님만');
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, post('draft', { center_id: null }))), '42501', '통합 글은 총괄 관리자만');
   assert.equal(code(run('posts', 'INSERT', OWNER, null, post('draft', { center_id: null }))), 'ok');
 });
 
@@ -324,7 +324,7 @@ test('5G 고치기 거절: 코드가 SQL 시험과 같고, 거절 뒤 두 줄 �
   }
   assert.equal(upd(t, MGR, 906007, { title: 't6 x' }, { title: 't6 x' }, null, 'up7', 'stale').error.message, CONFLICT_TEXT, '충돌 문구는 set_status 와 같다');
   assert.equal(upd(t, MGR, 906004, x, x).error.message, '일정을 찾을 수 없거나 이 일정을 고칠 권한이 없습니다. 덮어쓰지 않았습니다.');
-  assert.equal(upd(t, MGR, 906003, {}, x).error.message, '공개된 글은 원장님만 고칠 수 있습니다. 운영실은 내리기만 할 수 있습니다.', '글 쪽 트리거 거절 — 일정 쪽은 바뀌지 않음');
+  assert.equal(upd(t, MGR, 906003, {}, x).error.message, '공개된 글은 총괄 관리자만 고칠 수 있습니다. 센터 관리자는 내리기만 할 수 있습니다.', '글 쪽 트리거 거절 — 일정 쪽은 바뀌지 않음');
 });
 
 test('5G 원장님: 공개 짝 고치기는 처음 공개 시각 그대로 · 확인 대기/통합 짝 고쳐서 공개(401~404)', () => {
