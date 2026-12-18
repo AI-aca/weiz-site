@@ -8,6 +8,8 @@
  * - 공지사항은 종류로 고른다: ?kind=열쇠(posts.ts NOTICE_KINDS — 소식지 · 설명회 및 간담회 · 개강반 · 행사 · 일반 공지, 원장님 결정 2026-12-14 ·
  *   2026-12-17 설명회 · 간담회 합침 — 예전 주소 ?kind=meeting 은 briefing 으로 읽는다, posts.ts normalizeNoticeKind).
  *   설명회 및 간담회 · 행사는 안내 글의 짝 일정 종류로 나눈다. 칩은 목록에 실제로 있는 종류가 둘 이상일 때만 보인다. 설명회·간담회 안내 글 카드는 신청 상태 · 마감일 · [참석 예약](card-event.ts).
+ * - 글 찾기(운영 점검 1차 Item 166 가-9): 분류 · 종류 칩 아래 찾기 칸. 찾는 말은 주소 ?q= 에 남기고(뒤로 가기 · 공유), 칩과 함께 걸린다.
+ *   찾기 코드(find.ts)와 찾기 파일(/post-find/<목록>.json — 빌드 때 만든 카드 칸, DB 요청 없음)은 찾을 때만 받는다(첫 화면 JS 밖).
  */
 import PostCard from './PostCard.astro';
 import PostModal from './PostModal.astro';
@@ -17,6 +19,7 @@ import './card-event.css';
 import './card-table.css';
 import type { Scope } from '../../lib/posts-data';
 import { PAGE_SIZE } from './page-size';
+import { FIND_MAX, FIND_TEXT } from '../../lib/post-find';
 
 interface Props {
   scope: Scope;
@@ -42,6 +45,7 @@ const events = allEvents.slice(0, PAGE_SIZE);
 const present = new Set(initial.map((p, i) => noticeKind(p, allEvents[i]?.kind ?? null)));
 const kinds = scope.type === 'notice' ? NOTICE_KINDS.filter((k) => present.has(k.key)) : [];
 const kindChips = kinds.length > 1 ? kinds : [];
+const findId = `plist-find-${scope.type}`;
 ---
 
 <div
@@ -95,6 +99,26 @@ const kindChips = kinds.length > 1 ? kinds : [];
       </nav>
     )
   }
+  <form class="plist__find" role="search" action={base} method="get" data-find-form>
+    <label class="sr-only" for={findId}>{`${label} ${FIND_TEXT.label}`}</label>
+    <input
+      id={findId}
+      class="plist__find-input"
+      type="search"
+      name="q"
+      maxlength={FIND_MAX}
+      placeholder={FIND_TEXT.placeholder}
+      autocomplete="off"
+      enterkeyhint="search"
+      data-find-input
+    />
+    <button class="plist__find-btn" type="submit">{FIND_TEXT.submit}</button>
+  </form>
+  <p class="plist__found" data-found hidden>
+    <span role="status" data-found-text></span>
+    <a href={base} class="plist__found-clear" data-find-clear>{FIND_TEXT.clear}</a>
+  </p>
+  <p class="plist__found-note" data-find-note hidden>{FIND_TEXT.partial}</p>
   <ul class="plist__list" aria-label={label} data-list>
     {
       first.map((post, i) => (
@@ -117,6 +141,11 @@ const kindChips = kinds.length > 1 ? kinds : [];
   import { fillCard, readBuilt } from './client';
   import { judgeCards } from './card-event';
   import { PAGE_SIZE } from './page-size';
+  import type { PostSummary } from '../../lib/posts';
+  import type { Finder } from './find';
+
+  /** 찾는 말 다듬기(src/lib/post-find.ts tidyQuery 와 같은 규칙 — 첫 화면 묶음에 그 파일을 넣지 않으려고 여기 한 줄) */
+  const tidy = (raw: string | null, max: number) => (raw ?? '').trim().replace(/\s+/g, ' ').slice(0, max).trim();
 
   /** 목록 항목의 보이는 내용: 링크 주소 · 글자 · 보이는 그림 주소 */
   const signature = (el: Element) =>
@@ -152,6 +181,103 @@ const kindChips = kinds.length > 1 ? kinds : [];
     // 휴대폰에서 뒤쪽 칩을 고르고 쪽이 다시 열리면 고른 칩이 줄 밖에 있었다 — 보이게 줄을 옮긴다(src/lib/chip-row.ts)
     for (const a of root.querySelectorAll<HTMLElement>('.plist__filter [aria-current="true"]')) revealChip(a.closest('ul')!, a);
 
+    // ── 글 찾기 칸 ──
+    const form = root.querySelector<HTMLFormElement>('[data-find-form]')!;
+    const input = root.querySelector<HTMLInputElement>('[data-find-input]')!;
+    const found = root.querySelector<HTMLElement>('[data-found]')!;
+    const findMax = input.maxLength > 0 ? input.maxLength : 40;
+    /** 목록이 최신으로 다시 읽은 줄(찾기가 빌드 뒤 새 글도 함께 찾는다) */
+    const fresh = new Map<number, { post: PostSummary; event: PostEvent | null }>();
+    let finder: Finder | null = null;
+    let finding = '';
+    /** 찾기 전 화면(카드 · 더 보기 · 빈 상자) — 찾기를 지우면 되돌리고 최신을 다시 읽는다 */
+    let saved: { cards: HTMLElement[]; more: boolean; status: string; statusHidden: boolean } | null = null;
+    /** 칩 · 찾기 지우기 주소: 지금 찾는 말을 칩 주소에 붙인다(칩을 바꿔도 찾기가 이어짐) */
+    const syncLinks = () => {
+      for (const a of root.querySelectorAll<HTMLAnchorElement>('[data-category], [data-kind-filter]')) {
+        const u = new URL(a.href, location.href);
+        if (finding) u.searchParams.set('q', finding);
+        else u.searchParams.delete('q');
+        a.href = `${u.pathname}${u.search}`;
+      }
+      const clear = root.querySelector<HTMLAnchorElement>('[data-find-clear]')!;
+      const u = new URL(location.href);
+      u.searchParams.delete('q');
+      clear.href = `${u.pathname}${u.search}`;
+    };
+    const startFind = async (q: string) => {
+      if (!saved) saved = { cards: [...list.children] as HTMLElement[], more: more.hidden === true, status: status.textContent ?? '', statusHidden: status.hidden === true };
+      finding = q;
+      input.value = q;
+      syncLinks();
+      const m = await import('./find');
+      finder ??= m.mountFind({
+        root,
+        list,
+        status,
+        more,
+        found,
+        foundText: root.querySelector<HTMLElement>('[data-found-text]')!,
+        note: root.querySelector<HTMLElement>('[data-find-note]')!,
+        scope,
+        built,
+        category,
+        kind,
+        shown: () => saved?.cards ?? [],
+        fresh: () => fresh,
+      });
+      if (finding === q) await finder.run(q);
+    };
+    const stopFind = () => {
+      finding = '';
+      input.value = '';
+      finder?.clear();
+      syncLinks();
+      if (!saved) return;
+      list.replaceChildren(...saved.cards);
+      more.hidden = saved.more;
+      status.textContent = saved.status;
+      status.hidden = saved.statusHidden;
+      saved = null;
+      // 찾는 사이 최신 목록을 읽었으면 그 결과로 다시 그린다
+      page = 0;
+      refreshed = null;
+      void refresh();
+    };
+    /** 주소(?q=)를 바꾸고(방문 기록 한 칸 — 뒤로 가기) 찾거나 지운다 */
+    const go = (q: string) => {
+      const u = new URL(location.href);
+      if (q) u.searchParams.set('q', q);
+      else u.searchParams.delete('q');
+      history.pushState(null, '', `${u.pathname}${u.search}${u.hash}`);
+      if (q) void startFind(q);
+      else stopFind();
+    };
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = tidy(input.value, findMax);
+      if (q === finding) {
+        if (q) void startFind(q);
+        return;
+      }
+      go(q);
+    });
+    // 찾기 칸의 지우기(×)로 비우면 찾기도 지운다
+    input.addEventListener('search', () => {
+      if (!input.value && finding) go('');
+    });
+    root.querySelector<HTMLAnchorElement>('[data-find-clear]')!.addEventListener('click', (e) => {
+      e.preventDefault();
+      go('');
+      input.focus();
+    });
+    addEventListener('popstate', () => {
+      const q = tidy(new URLSearchParams(location.search).get('q'), findMax);
+      if (q === finding) return;
+      if (q) void startFind(q);
+      else stopFind();
+    });
+
     const empty = () =>
       category ? `'${category}' 분류의 글이 없습니다.` : kind ? `'${kinds.get(kind)}' 종류의 글이 없습니다.` : (root.dataset.empty ?? '');
 
@@ -178,15 +304,21 @@ const kindChips = kinds.length > 1 ? kinds : [];
     let page = 0;
     const load = async (reset: boolean) => {
       more.disabled = true;
-      list.setAttribute('aria-busy', 'true');
+      if (!finding) list.setAttribute('aria-busy', 'true');
       const loaded = await fetchPostPage(scope, page, PAGE_SIZE, category, kind);
       // 안내 글의 짝 일정(한 번에). 못 읽으면 상태 칸 없이 그린다.
       const evLoaded = loaded.ok
         ? await fetchPostEvents(loaded.data.rows.flatMap((r) => (r.event_id ? [r.event_id] : [])))
         : null;
       const events = evLoaded?.ok ? evLoaded.data : new Map<string, PostEvent>();
-      list.removeAttribute('aria-busy');
       more.disabled = false;
+      if (loaded.ok) for (const r of loaded.data.rows) fresh.set(r.id, { post: r, event: r.event_id ? (events.get(r.event_id) ?? null) : null });
+      // 찾는 중이면 목록 화면은 찾기 결과 그대로(읽은 줄은 찾기 자료로만 — 찾기를 지우면 다시 읽어 그린다)
+      if (finding) {
+        if (reset) root.dataset.loaded = loaded.ok ? 'ok' : loaded.reason;
+        return;
+      }
+      list.removeAttribute('aria-busy');
       if (!loaded.ok) {
         // 조회를 못 하면 빌드 때 그린 목록을 그대로 둔다. 분류를 고른 경우에는 그 분류만 남긴다.
         if (reset) keepCategory();
@@ -214,11 +346,15 @@ const kindChips = kinds.length > 1 ? kinds : [];
     let refreshed: Promise<void> | null = null;
     const refresh = () => (refreshed ??= load(true));
     more.addEventListener('click', () => {
+      if (finding && finder) return finder.more();
       void refresh().then(() => load(false));
     });
     // 조회 끝 표시(data-lazy → data-loaded, lib/lazy-data whenNear 와 같은 꼴 — 화면 시험이 기다림)
     root.setAttribute('data-lazy', '');
     void afterFirstScreen().then(refresh);
+    // 주소에 찾는 말이 있으면(공유 · 뒤로 가기 · 새로고침) 바로 찾는다
+    const initialQ = tidy(params.get('q'), findMax);
+    if (initialQ) void startFind(initialQ);
   }
 </script>
 
@@ -260,6 +396,72 @@ const kindChips = kinds.length > 1 ? kinds : [];
     background: var(--c-navy-cell);
     color: var(--c-on-dark);
     font-weight: 700;
+  }
+
+  /* 글 찾기 칸: 칸 + [찾기] 한 줄(휴대폰부터), 입력 16px · 터치 44px */
+  .plist__find {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .plist__find-input {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--tap);
+    padding: 0 16px;
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
+    color: var(--c-ink);
+    font-size: 16px;
+  }
+
+  .plist__find-btn {
+    flex: none;
+    min-height: var(--tap);
+    padding: 0 20px;
+    border: 1px solid var(--c-navy-cell);
+    border-radius: var(--radius-pill);
+    background: var(--c-navy-cell);
+    color: var(--c-on-dark);
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .plist__found {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-bottom: 16px;
+    font-size: 15px;
+    color: var(--c-body);
+  }
+
+  .plist__found[hidden],
+  .plist__found-note[hidden] {
+    display: none;
+  }
+
+  .plist__found-clear {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    color: var(--c-ink);
+    font-weight: 700;
+  }
+
+  .plist__found-note {
+    margin-bottom: 16px;
+    font-size: 14px;
+    color: var(--c-body);
+  }
+
+  @media (min-width: 768px) {
+    .plist__find {
+      max-width: 480px;
+    }
   }
 
   .plist__list {
