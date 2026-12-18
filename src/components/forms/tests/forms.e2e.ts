@@ -1178,7 +1178,7 @@ test('"고르셨던 희망 시간(…)은 …에는 고를 수 없는 시간이�
 });
 
 /** 학생 이름 칸 아래 형제 · 남매 안내 한 줄(방문자 점검 2026-12-19 다7) */
-const SIBLING_TEXT = "학생이 둘 이상이면 한 명마다 따로 예약해 주세요. 접수한 뒤 다음 학생을 바로 이어서 예약할 수 있습니다(학부모 연락처 · 센터는 그대로 남습니다).";
+const SIBLING_TEXT = "학생마다 따로 예약해 주세요. 접수한 뒤 연락처 · 센터를 그대로 두고 다음 학생을 예약할 수 있습니다.";
 test('학생 이름 칸 아래 형제 · 남매 안내 한 줄: 진단 테스트 · 상담 · 참석 모두 보이고 이름 칸 설명으로 읽힌다 · 참석 예약도 [다른 자녀 예약하기]가 학부모 연락처 · 센터 · 일정을 이어 준다(방문자 점검 2026-12-19 다7)', async () => {
   for (const path of ['/reserve/?center=songdo&type=test', '/', '/songdo/']) {
     const page = await open();
@@ -1190,6 +1190,9 @@ test('학생 이름 칸 아래 형제 · 남매 안내 한 줄: 진단 테스트
       const line = page.locator(`${form} [data-sibling-hint]`);
       assert.equal(((await line.textContent()) ?? '').trim(), SIBLING_TEXT, `${path} ${kind}`);
       assert.equal(await line.isVisible(), true, `${path} ${kind}`);
+      // 360 에서 두 줄 이내(채점 #268 권고 4 — 세 줄이던 것)
+      const lines = await line.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+      assert.ok(lines <= 2, `${path} ${kind}: 360 에서 ${lines}줄`);
       // 학생 이름 칸 바로 아래
       const nameBox = await page.locator(`${form} [name="student_name"]`).boundingBox();
       const lineBox = await line.boundingBox();
