@@ -650,6 +650,13 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
     }
   }
 
+  /* PC 두 단: 접힌 구분은 앞 줄만이라 둘째 단이 비어 한쪽으로 쏠렸다 — 접힌 동안은 한 단(줄 목록이 넓게 여러 칸), 펼치면 두 단. 인쇄는 펼친 꼴 그대로 두 단 */
+  @media screen and (min-width: 1024px) {
+    :global(html[data-res-fold]) .res :global(.res-cat[data-res-folds]:not([data-open]) .res-cat__body) {
+      columns: auto;
+    }
+  }
+
   /* 인쇄: 화면 밖 칸도 모두 그린다. 접힌 나머지 칸도 펼친 꼴, 펴기 단추는 찍지 않는다 */
   @media print {
     .res :global(.res-cat) {
