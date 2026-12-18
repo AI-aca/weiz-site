@@ -194,3 +194,29 @@ test('설명 낱말이 있어도 성 + 이름 꼴로 시작하는 줄 · 고정 
   ];
   for (const body of blocked) assert.equal(verdict(publishCheck(postCheckFields(post(body)))), 'blocked', body);
 });
+
+test('이 기기 보관본: 내신 우수자 글은 걸리는 가리지 않은 이름을 가린 꼴로 바꿔 넣는다(고침 3차 3 — 권고 3, 옛 코드에서 실패)', async () => {
+  const { keepSafe, keepMaskNote } = await import('../editor/draft.ts');
+  const body = [
+    '김민수 학생이 1등입니다.', '',
+    '| 이름 | 학교 | 점수 |', '| --- | --- | --- |', '| 김민수 | 가짜중 | 98 |', '| 이O진 | 가짜중 | 95 |', '',
+    '- 정하늘 가짜중 수학 98', '올해 수학 평균 96점', '',
+    '::: 명단: 중2 · 1명', '| 이름 | 학교 | 학년 | 점수 |', '| --- | --- | --- | --- |', '| 박서연 | 가짜중 | 중2 | 97 |', ':::',
+  ].join('\n');
+  const draft = { v: 1 as const, savedAt: 1, baseUpdatedAt: null, fields: { center_id: 'songdo', title: '[가짜] 우수자', category: HONOR_CATEGORY, summary: '', body, pinned: false, consent: true }, cover: null, images: [], files: [], fresh: [] };
+  const { draft: safe, masked } = keepSafe(draft);
+  assert.equal(masked, 3);
+  assert.doesNotMatch(safe.fields.body, /김민수|정하늘|박서연/, '보관본에 실명이 남았습니다');
+  assert.match(safe.fields.body, /김O수 학생이 1등입니다/);
+  assert.match(safe.fields.body, /\| 김O수 \| 가짜중 \| 98 \|/);
+  assert.match(safe.fields.body, /- 정O늘 가짜중 수학 98/);
+  assert.match(safe.fields.body, /\| 박O연 \| 가짜중 \| 중2 \| 97 \|/);
+  assert.match(safe.fields.body, /\| 이O진 \| 가짜중 \| 95 \|/, "가린 이름은 그대로");
+  assert.match(safe.fields.body, /올해 수학 평균 96점/, '설명 문장은 그대로');
+  assert.equal(draft.fields.body, body, '화면 칸의 글자(원래 값)는 바꾸지 않는다');
+  assert.match(keepMaskNote(masked), /가리지 않은 이름 3개는 이 기기에 가린 꼴로 보관/);
+  // 다른 분류 · 걸리는 이름이 없으면 그대로
+  assert.equal(keepSafe({ ...draft, fields: { ...draft.fields, category: '센터 이모저모' } }).masked, 0);
+  assert.equal(keepSafe({ ...draft, fields: { ...draft.fields, body: '| 이름 | 점수 |\n| --- | --- |\n| 김O수 | 95 |' } }).masked, 0);
+  assert.equal(keepMaskNote(0), '');
+});

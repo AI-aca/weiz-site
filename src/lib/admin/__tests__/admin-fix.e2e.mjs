@@ -244,6 +244,26 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
     await shot(page, 'guide-360', 'fix2');
   });
 
+  // 관리자 고침 3차 3(권고 3): 내신 우수자 글 본문에 친 실명은 이 기기 보관본에 가린 꼴로 들어간다(옛 코드에서 실패 — 실명이 그대로 남음)
+  await scenario('점검1219 X3 360px: 내신 우수자 본문 실명 → 이 기기 보관본에는 가린 꼴 · 자동 보관 줄 안내(칸 글자는 그대로)', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
+    await openHonor(page, base);
+    const body = '2학기 내신 우수자입니다.\n\n| 이름 | 학교 | 점수 |\n| --- | --- | --- |\n| 김민수 | 가짜중 | 98 |\n\n- 정하늘 가짜중 수학 98';
+    await page.locator('[data-field="body"]').fill(body);
+    await page.locator('[data-autosave]', { hasText: '이 기기에 자동 보관' }).waitFor({ timeout: 15_000 });
+    const kept = await page.evaluate((prefix) => Object.keys(localStorage).filter((k) => k.startsWith(prefix)).map((k) => localStorage.getItem(k)).join('\n'), DRAFT);
+    assert.ok(kept.length > 0, '보관본이 없습니다');
+    assert.doesNotMatch(kept, /김민수|정하늘/, '이 기기 보관본에 실명이 남았습니다');
+    assert.match(kept, /김O수/);
+    assert.match(kept, /정O늘/);
+    assert.match(await page.locator('[data-autosave]').innerText(), /가리지 않은 이름 2개는 이 기기에 가린 꼴로 보관/);
+    assert.equal(await page.locator('[data-field="body"]').inputValue(), body, '칸의 글자가 바뀌었습니다');
+    assert.equal(writes(log).length, 0);
+    await checkScreen(page, 'X3 360', 360);
+    await shot(page, 'x3-keep-360', 'fix3');
+  });
+
   await scenario('점검1219 X1 360px: 명단 칸 — 이름 가린 꼴 · 85점 줄 알림 · 붙여넣기 · 본문 명단 문법 · 보내는 값에 실명 없음', async () => {
     const page = await newPage(360);
     const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
@@ -336,6 +356,43 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
       await shot(page, `e1-kept-diff-${width}`);
       await box.locator('[data-restore-use]').click();
       await page.waitForFunction(() => (document.querySelector('[data-field="title"]'))?.value === '[가짜] 이 기기에서 고친 제목');
+    });
+  }
+
+  // 관리자 고침 3차 4(권고 8): 설명회 글의 E-1 비교에 일정 칸(장소 · 정원 …)도 든다(옛 코드에서 실패 — 일정 칸 줄 없음)
+  for (const width of [360, 1280]) {
+    await scenario(`점검1219 E-1 설명회 ${width}px: 글 만들기 화면 충돌 상자에 일정 칸(장소 · 정원)도 "지금 서버 / 내 글"로`, async () => {
+      const page = await newPage(width);
+      const t = auditTables();
+      t.posts = [NP({ status: 'draft' })];
+      t.events = [EV({ status: 'draft' })];
+      await mock(page, ref, { admin: MANAGER, tables: t });
+      const draft = {
+        v: 1, savedAt: Date.now() - 60_000, baseUpdatedAt: '2026-12-01T00:00:00Z|2026-12-01T00:00:00Z', step: 'info', template: 'event_notice',
+        fields: { center_id: 'songdo', title: t.posts[0].title, category: '', summary: '', body: t.posts[0].body, pinned: false, consent: false },
+        templateData: {
+          topics: ['가짜 시험 영재원 준비'],
+          event: { kind: 'briefing', at: '2099-01-16T10:30', end: '12:00', apply: '2099-01-13', location: '가짜 시험 2층 작은 강의실', target: '중1~중2 학부모', target_grades: [], enrolled_only: false, capacity: '30' },
+        },
+        cover: null, images: [], files: [], fresh: [],
+      };
+      await page.addInitScript(([k, v]) => { if (!sessionStorage.getItem('fix3-seeded')) { localStorage.setItem(k, v); sessionStorage.setItem('fix3-seeded', '1'); } }, [`${DRAFT}:${MANAGER.id}:notice:801`, JSON.stringify(draft)]);
+      await page.goto(`${base}/admin/write/?id=801`);
+      const box = page.locator('[data-conflict]');
+      await box.waitFor();
+      const diff = box.locator('[data-kept-diff]');
+      await diff.waitFor();
+      const loc = diff.locator('[data-diff="event.location"]');
+      assert.equal(await loc.count(), 1, `일정 장소 칸이 다른 곳 목록에 없습니다 — ${await diff.innerText()}`);
+      assert.equal(await loc.locator('.adm-diff__label').innerText(), '장소');
+      assert.match(await loc.locator('[data-side="before"]').innerText(), /지금 서버[\s\S]*가짜 시험 3층 강의실/);
+      assert.match(await loc.locator('[data-side="after"]').innerText(), /내 글\(이 기기\)[\s\S]*가짜 시험 2층 작은 강의실/);
+      const cap = diff.locator('[data-diff="event.capacity"]');
+      assert.match(await cap.locator('[data-side="before"]').innerText(), /20명/);
+      assert.match(await cap.locator('[data-side="after"]').innerText(), /30명/);
+      assert.equal(await diff.locator('[data-diff="post.template_data"]').count(), 0, '주제 목록이 같은데 "표 · 목록 내용이 다릅니다"가 나옵니다');
+      await checkScreen(page, `E-1 설명회 ${width}`, width);
+      await shot(page, `e1-event-diff-${width}`, 'fix3');
     });
   }
 
