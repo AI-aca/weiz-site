@@ -63,6 +63,7 @@ import { POST_FIND_MAX, POST_FIND_TEXT, postFindFilter } from '../post-find';
 import { DONE_TEXT, editedTime, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
   EDIT_TEXT,
+  failKeptText,
   loadEditRequest,
   loadEditRequests,
   mediaAfterSubmit,
@@ -1144,10 +1145,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     });
     // 화면이 가려질 때 · 창을 닫을 때 · 로그아웃 직전 보관. 기기에 보관하지 못한 고친 내용이 있으면 창 닫기 경고(../editor/post-form.ts).
     const stopStore = autoStore(storeNow, () => dirty && storeFailed);
-    // 실패 안내: 이 기기에 실제로 보관했을 때만 "이 기기에 남아 있습니다"(보관도 못 했으면 화면에만 있다고 — PR #259 재채점 권고 3)
-    const keptNote = (): string => {
+    // 실패 안내: 이 기기에 실제로 보관했을 때만 "이 기기에 남아 있습니다"(보관도 못 했으면 화면에만 있다고 — PR #259 재채점 권고 3),
+    // 까닭과 같은 행동 하나만 권한다(PR #261 채점 권고 2 — failKeptText)
+    const keptFail = (reason: string): string => {
       storeNow();
-      return !storeFailed && loadDraft(key) !== null ? '쓰던 내용은 이 기기에 남아 있습니다.' : EDIT_TEXT.notKept;
+      return failKeptText(reason, !storeFailed && loadDraft(key) !== null);
     };
     function teardown(): void {
       window.clearTimeout(timer);
@@ -1368,13 +1370,13 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       let base = row ?? made;
       if (!base && names.dirty() && next !== 'draft') {
         const first = await ctx.supabase.from('posts').insert({ ...payload, status: 'draft', template }).select('*').single();
-        if (first.error) return fail(`${errorText(first.error)} ${keptNote()}`);
+        if (first.error) return fail(keptFail(errorText(first.error)));
         base = made = first.data as Row;
       }
       const nameErr = await names.save(base?.id);
       // 틀은 새 글에서만 보낸다(고칠 때 template 칸을 보내지 않아 트리거 posts_template_lock 과 어긋나지 않는다).
       const result = base ? await updatePostIfSame(ctx.supabase, base, payload) : await ctx.supabase.from('posts').insert({ ...payload, template }).select('*').single();
-      if (result.error) return fail(`${errorText(result.error)} ${keptNote()}`);
+      if (result.error) return fail(keptFail(errorText(result.error)));
 
       await cleanupMedia(ctx.supabase, original, { cover, images, files }, fresh);
       fresh.clear();
@@ -1423,7 +1425,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (!Object.keys(values).length) return fail(EDIT_TEXT.noChange);
       const res = await submitEditRequest(ctx.supabase, row, values, null, ereq);
       if (res.error) {
-        return fail(`${errorText(res.error)} ${keptNote()}`);
+        return fail(keptFail(errorText(res.error)));
       }
       const prev = ereq ? mediaOf(withRequest(row, ereq)) : null;
       for (const url of mediaAfterSubmit(original, prev, { cover, images, files }, fresh)) await removeMedia(ctx.supabase, url);

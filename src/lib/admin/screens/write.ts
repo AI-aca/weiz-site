@@ -189,6 +189,7 @@ import {
   EDIT_TEXT,
   eventChanges,
   eventWithRequest,
+  failKeptText,
   loadEditRequest,
   mediaAfterSubmit,
   mediaAfterWithdraw,
@@ -4043,7 +4044,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       storeNow();
       // 보관이 된 때만 "이 기기에 남아 있습니다"(못 했으면 화면에만 있다고 — 거짓 안내 없게, 막는 문제 4)
       const kept = !storeFailed && loadDraft(keyNow()) !== null;
-      return fail(`${errorText(res.error)} ${kept ? '쓰던 내용은 이 기기에 남아 있습니다.' : EDIT_TEXT.notKept}`);
+      return fail(failKeptText(errorText(res.error), kept));
     }
     const prev = ereq ? mediaOf(withRequest(row, ereq)) : null;
     for (const url of mediaAfterSubmit(original, prev, { cover: state.cover, images: state.images, files: state.files }, fresh)) await removeMedia(ctx.supabase, url);

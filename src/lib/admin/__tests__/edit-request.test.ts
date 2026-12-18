@@ -8,6 +8,7 @@ import {
   closeOnlyChange,
   countOpenRequests,
   diffRows,
+  failKeptText,
   eventChanges,
   eventWithRequest,
   lineMarks,
@@ -181,4 +182,15 @@ test('closeOnlyChange: 요청 뒤 일정 마감 · 마감 풀기만 했으면 tr
   assert.equal(closeOnlyChange(POST, r, ev({ updated_at: base }), []), false, '일정 시각 그대로(바뀐 것 없음)');
   assert.equal(closeOnlyChange(POST, r, null, []), false, '일정 없는 글');
   assert.equal(closeOnlyChange(POST, r, ev(), [{ ...log('event.close'), target_id: 'other' }]), false, '다른 일정의 기록은 설명이 안 됨');
+});
+
+test('실패 안내 한 줄은 한 가지 행동만(PR #261 채점 권고 2): 충돌 + 보관 못 함이면 "따로 복사해 둔 뒤 다시 열어 확인" 하나, "닫지 말고 다시 누르세요"와 섞지 않음', () => {
+  const conflict = '다른 곳에서 먼저 바뀌었습니다. 보내지 않았습니다. 다시 열어 확인하세요.';
+  const notKept = failKeptText(conflict, false);
+  assert.equal(notKept, '다른 곳에서 먼저 바뀌었습니다. 보내지 않았습니다. 쓰던 내용은 이 기기에 보관하지 못했습니다. 쓴 내용을 따로 복사해 둔 뒤 다시 열어 확인하세요.');
+  assert.doesNotMatch(notKept, /닫지 말고/);
+  assert.equal(notKept.split('다시 열어').length - 1, 1, '다시 열기 권유는 한 번');
+  assert.equal(failKeptText(conflict, true), `${conflict} 쓰던 내용은 이 기기에 남아 있습니다.`, '보관했으면 다시 열어도 내용이 남음');
+  const net = '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.';
+  assert.equal(failKeptText(net, false), `${net} 쓰던 내용은 이 화면에 그대로 있습니다(이 기기에 보관하지 못했습니다). 화면을 닫지 말고 다시 누르세요.`, '연결 끊김은 다시 누르기 하나');
 });

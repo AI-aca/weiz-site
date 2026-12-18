@@ -76,12 +76,29 @@ export const EDIT_TEXT = {
   /** 글쓰기 화면(설명회 안내 글) 마지막 걸음 이름 */
   stepLabel: '수정 요청',
   notKept: '쓰던 내용은 이 화면에 그대로 있습니다(이 기기에 보관하지 못했습니다). 화면을 닫지 말고 다시 누르세요.',
+  /** 서버가 "다시 열어 확인하세요"를 권하는데 이 기기에 보관하지 못했을 때 — 다시 열면 쓰던 내용을 잃으므로 한 가지 행동만(PR #261 채점 권고 2) */
+  notKeptReopen: '쓰던 내용은 이 기기에 보관하지 못했습니다. 쓴 내용을 따로 복사해 둔 뒤 다시 열어 확인하세요.',
+  kept: '쓰던 내용은 이 기기에 남아 있습니다.',
   withdrawConfirm: '수정 요청을 거둘까요? 보낸 고친 내용은 사라지고 공개 글은 그대로입니다.',
   applyConfirm: '반영할까요? 공개 글이 바로 바뀝니다.',
   unpublishWithRequest: '내리면 수정 요청은 반영할 수 없게 됩니다(남은 요청은 거둘 수 있습니다). 내릴까요?',
 } as const;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+const REOPEN = /\s*다시 열어 확인하세요\.?$/;
+
+/**
+ * 글 저장 · 수정 요청이 실패했을 때 안내 한 줄: 실패 까닭 + 쓰던 내용이 어디 있는지. 두 문장이 서로 다른 행동을 권하지 않게 한다(PR #261 채점 권고 2).
+ * - 이 기기에 보관함: 까닭 그대로 + "이 기기에 남아 있습니다".
+ * - 보관 못 함 + 까닭이 "다시 열어 확인하세요"(충돌): "쓴 내용을 따로 복사해 둔 뒤 다시 열어 확인하세요" 한 가지로.
+ * - 보관 못 함 + 그 밖의 까닭(연결 끊김 등): "화면을 닫지 말고 다시 누르세요".
+ */
+export function failKeptText(reason: string, kept: boolean): string {
+  if (kept) return `${reason} ${EDIT_TEXT.kept}`;
+  if (REOPEN.test(reason)) return `${reason.replace(REOPEN, '')} ${EDIT_TEXT.notKeptReopen}`;
+  return `${reason} ${EDIT_TEXT.notKept}`;
+}
 
 /** 표 · 함수가 없는 DB(묶음 ER 적용 전)의 오류인가 — PostgREST 표 없음(PGRST205) · 함수 없음(PGRST202) · DB 42P01 */
 export function missingFeature(error: SaveError | null | undefined): boolean {
