@@ -80,6 +80,18 @@ test('checkEdgeNavy: 시안 네이비 바탕은 통과(안쪽이 밝은 정물�
   assert.equal(r.pixels, 120 * 80 - 100 * 68);
 });
 
+test('checkEdgeNavy: 남색을 조금 뺀 새 지시 톤(#1E3D6E · #244478 · #2E5594)과 조명으로 15% 밝아진 윗값(#3562AA)도 통과(PR #265 채점 권고 1)', () => {
+  for (const navy of [
+    [0x1e, 0x3d, 0x6e],
+    [0x24, 0x44, 0x78],
+    [0x2e, 0x55, 0x94],
+    [0x35, 0x62, 0xaa],
+  ] as RGB[]) {
+    const r = checkEdgeNavy(pixels(120, 80, navy, [240, 220, 160]));
+    assert.equal(r.ok, true, JSON.stringify(r));
+  }
+});
+
 test('checkEdgeNavy: 흰색 · 밝은 회색 · 초록 · 검정에 가까운 회색 · 보라 · 빨강 바탕은 거절', () => {
   for (const bad of [
     [255, 255, 255],
@@ -105,11 +117,14 @@ test('checkEdgeNavy: 서버 가짜 그림 — 네이비 정물 통과, [가짜:�
   const navy = decodePng(FAKE_IMAGE_PNG);
   assert.deepEqual([navy.width, navy.height], [48, 32]);
   assert.equal(checkEdgeNavy(navy).ok, true);
+  // 가짜 그림도 사이트 새 남색(#244478 바탕 — 다듬기 9차, 옛 #152E58 아님)
+  const edge = checkEdgeNavy(navy);
+  assert.deepEqual([edge.r, edge.g, edge.b], [0x24, 0x44, 0x78], JSON.stringify(edge));
   assert.equal(checkEdgeNavy(decodePng(FAKE_IMAGE_LIGHT_PNG)).ok, false);
 });
 
 test('응답 읽기: 통과 · 불합격 · 실패 · HTTP 401 · 404(배포 전)', () => {
-  const passed = readImageResponse({ ok: true, run_id: 61, mode: 'fake', image: { mime: 'image/png', data: FAKE_IMAGE_PNG, width: 48, height: 32, bytes: 202 }, tries_left: 2 });
+  const passed = readImageResponse({ ok: true, run_id: 61, mode: 'fake', image: { mime: 'image/png', data: FAKE_IMAGE_PNG, width: 48, height: 32, bytes: 222 }, tries_left: 2 });
   assert.equal(passed.kind, 'passed');
   if (passed.kind === 'passed') assert.deepEqual([passed.image.width, passed.tries_left, passed.run_id], [48, 2, 61]);
   const bad = readImageResponse({ ok: true, image: { mime: 'image/gif', data: 'AAAA', width: 1, height: 1 } });

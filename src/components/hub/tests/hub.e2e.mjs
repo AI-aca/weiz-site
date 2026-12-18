@@ -17,7 +17,7 @@ import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
 import { EV_OPEN, FAKE_RESULT_ENTRIES, FAKE_RESULT_SETTINGS_ON, FAKE_TABLES, withoutResultTables } from '../../../../verify/fake-data.mjs';
-import { CHIP_VIEWPORTS, checkCarousel, checkChip, checkNoScript, checkReduced, heroState, photoFit, slideBands } from '../../../lib/__tests__/hero-e2e.mjs';
+import { CHIP_VIEWPORTS, checkButtonsSolid, checkCarousel, checkChip, checkNoScript, checkReduced, heroState, photoFit, slideBands } from '../../../lib/__tests__/hero-e2e.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.HUB_PORT ?? 4393);
@@ -734,6 +734,11 @@ test('맨 위 넘김 화면(통합 메인): 조작 칩 — 6개 크기에서 단
   }
 });
 
+test('통합 메인 첫 화면(360): 뜨는 동안 [진단 테스트 예약] · 머리 [예약하기] 단추가 흐리게 보이지 않음(단추 줄은 올라오기만, 머리 단추는 머리 페이드에서 뺌 — 다듬기 9차 5)', async () => {
+  const r = await checkButtonsSolid(browser, `${BASE}/`);
+  assert.equal(r.faded, 0, `흐린 프레임 ${r.faded} / ${r.frames}`);
+});
+
 test('맨 위 넘김 화면(통합 메인): 움직임 줄이기 — 저절로 넘기지 않고 단추로만 · 스크립트 꺼짐 — 첫 장면만 · 높이 같음 · 끝난 설명회 장면은 뺌', async () => {
   for (const width of [360, 768]) {
     const r = await open('/', width, { clock: true, ctx: { reducedMotion: 'reduce' } });
@@ -858,9 +863,9 @@ test('설명회 목록 센터별 골라 보기(운영 점검 Item 166): 입시�
   await u.context.close();
 });
 
-// 통합 머리 PC 메뉴(1024 부터 가운데 메뉴): 로고 · 메뉴 · [상담 예약] 사이 빈자리 하한. 메뉴 이름이 길어지면(다듬기 7차 "설명회·간담회·행사 일정") 1024 에서 양쪽 21px 만 남았다(PR #264 채점 권고 2)
+// 통합 머리 PC 메뉴(1024 부터 가운데 메뉴): 로고 · 메뉴 · [예약하기] 사이 빈자리 하한. 메뉴 이름이 길어지면(다듬기 7차 "설명회·간담회·행사 일정") 1024 에서 양쪽 21px 만 남았다(PR #264 채점 권고 2)
 const HEADER_GAP_MIN = 16;
-test(`통합 머리 PC 메뉴: 1024 · 1280 · 1440 에서 로고 ↔ 메뉴 ↔ [상담 예약] 빈자리 ${HEADER_GAP_MIN}px 이상 · 메뉴 이름 한 줄 · 가로 넘침 없음`, async () => {
+test(`통합 머리 PC 메뉴: 1024 · 1280 · 1440 에서 로고 ↔ 메뉴 ↔ [예약하기] 빈자리 ${HEADER_GAP_MIN}px 이상 · 메뉴 이름 한 줄 · 가로 넘침 없음`, async () => {
   for (const width of [1024, 1280, 1440]) {
     for (const at of ['/', '/events/']) {
       const { page, errors, context } = await open(at, width);
@@ -882,7 +887,7 @@ test(`통합 머리 PC 메뉴: 1024 · 1280 · 1440 에서 로고 ↔ 메뉴 ↔
       });
       const tag = `${at} ${width}: ${JSON.stringify(m)}`;
       assert.ok(m.left >= HEADER_GAP_MIN, `${tag} 로고 ↔ 메뉴`);
-      assert.ok(m.right >= HEADER_GAP_MIN, `${tag} 메뉴 ↔ [상담 예약]`);
+      assert.ok(m.right >= HEADER_GAP_MIN, `${tag} 메뉴 ↔ [예약하기]`);
       assert.deepEqual(m.wrapped, [], tag);
       assert.equal(m.scroll, 0, tag);
       assert.deepEqual(errors, [], tag);

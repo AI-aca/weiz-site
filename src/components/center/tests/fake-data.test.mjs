@@ -17,7 +17,7 @@ import { STALL_WAIT_MS, idle, stallSafe } from '../../../../scripts/lib/stall-sa
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
 import { EV_HUB, EV_OPEN, FAKE_FILES, FAKE_RESULT_ENTRIES, FAKE_TABLES, LATE_POSTS, withoutResultTables } from '../../../../verify/fake-data.mjs';
-import { CHIP_VIEWPORTS, checkCarousel, checkChip, checkNoScript, checkReduced, heroState, photoFit, slideBands } from '../../../lib/__tests__/hero-e2e.mjs';
+import { CHIP_VIEWPORTS, checkButtonsSolid, checkCarousel, checkChip, checkNoScript, checkReduced, heroState, photoFit, slideBands } from '../../../lib/__tests__/hero-e2e.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.FAKE_PORT ?? 4391);
@@ -780,6 +780,11 @@ test('센터 구역 메뉴: 메뉴에 없는 구역(예약 #reserve)에 있으�
     assert.deepEqual(errors, []);
     await context.close();
   }
+});
+
+test('센터 첫 화면(360): 뜨는 동안 [진단 테스트 예약] · [오시는 길] · 머리 [예약하기] 단추가 흐리게 보이지 않음(다듬기 9차 5)', async () => {
+  const r = await checkButtonsSolid(browser, `${BASE}/songdo/`);
+  assert.equal(r.faded, 0, `흐린 프레임 ${r.faded} / ${r.frames}`);
 });
 
 test('조회는 모두 GET(읽기)만', () => {
