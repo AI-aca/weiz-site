@@ -1013,17 +1013,17 @@ PR #256(묶음 SX)과의 차례: 서로 같은 함수를 고치지 않는다(SX 
 
 | 파일 | 하는 일 |
 |---|---|
-| `supabase/honor-roster-guard.sql` | 함수 `honor_roster_trim` · `honor_roster_cells`(표 줄 → 칸, `body-table.ts` splitTableRow 와 같은 규칙) · `honor_roster_bad_name` · `honor_roster_bad_score` · `honor_roster_problems(body)`(걸린 자리 목록 — 이름 글자 없음), 트리거 `posts_honor_roster_guard`(posts, before insert or update) |
+| `supabase/honor-roster-guard.sql` | 함수 `honor_roster_trim` · `honor_roster_cells`(표 줄 → 칸, `body-table.ts` splitTableRow 와 같은 규칙) · `honor_roster_bad_name` · `honor_roster_bad_score` · `honor_roster_problems(body)`(걸린 자리 목록 — 이름 글자 없음), 트리거 `posts_honor_roster_guard`(posts, before insert or update, 트리거 함수는 security definer). 함수 여섯 개의 실행 권한을 public · anon · authenticated 에서 거두고 service_role 에만 준다(관리자 고침 4차 나 — REST `/rpc` 로 직접 부르지 못하게, 트리거는 함수 주인 권한으로 돌아 authenticated 의 글 저장에서도 그대로 본다) |
 | `supabase/honor-roster-guard-revert.sql` | 트리거 · 함수 여섯 개 지움(표 · 자료 변경 없음) |
 | `supabase/honor-roster-guard-audit.sql` | **적용 전에 총괄이 돌릴 읽기 전용 조회**: 임시 함수(pg_temp)로 같은 판정을 해 상태별 글 수 · 걸린 글(번호 · 센터 · 상태 · 자리)을 보이고 rollback 으로 끝난다(쓰기 문장 없음 — 시험이 확인) |
-| `supabase/tests/honor-roster-guard-test.sql` | 한 거래 · rollback. 결과 "HONOR_ROSTER_TEST total=14 mismatches=0"(PGlite 17) |
-| `supabase/tests/honor-roster-guard-pglite.test.mjs` | 적용 전 실패(헛시험 아님) · 다시 적용 · **대조 시험**(같은 표본 41개를 화면 검사와 DB 판정에 돌려 "DB 가 막으면 화면도 막는다" · 기대값 확인) · 미리 보기 함수 본문 = 적용 파일 · 되돌림 |
+| `supabase/tests/honor-roster-guard-test.sql` | 한 거래 · rollback. 결과 "HONOR_ROSTER_TEST total=16 mismatches=0"(PGlite 17 — 15 실행 권한 · 16 기호로 시작하는 명단 제목) |
+| `supabase/tests/honor-roster-guard-pglite.test.mjs` | 적용 전 실패(헛시험 아님) · 다시 적용 · **대조 시험**(같은 표본 49개 — 기호로 시작하는 명단 제목 + "성적" · "내신 점수" 머리 칸 포함 — 를 화면 검사와 DB 판정에 돌려 "DB 가 막으면 화면도 막는다" · 기대값 확인) · anon · authenticated 직접 호출 42501 · authenticated 저장에서 트리거 23514 · 미리 보기 함수 본문 = 적용 파일 · 되돌림. CI "정적 검사 · 단위 시험" 단계가 `scripts/check/unit-tests.mjs`(supabase/**/*.test.mjs 를 찾아 돌림)로 함께 돌린다 |
 
 - 언제 보나: 분류가 `내신 우수자`이고 (가) 공개로 넣거나 바꿀 때, (나) 공개 글의 본문 · 분류를 바꿀 때(총괄 [고쳐서 공개] · 수정 요청 반영 `post_edit_request_apply` 도 여기에 걸린다). 공개 글의 맨 위 고정 등 본문 밖 칸만 바꾸면 다시 보지 않는다(관문 전에 들어간 옛 글을 묶지 않게). 역할과 상관없이(SQL Editor · 서버 함수도) 본다.
-- 보는 것(화면의 확실한 것만): 접는 명단(`::: 명단: …` + 2~4칸 표 + `:::`)의 첫 칸(이름)과 "점수" 머리 칸, 본문 표 가운데 머리 줄이 머리 칸 낱말로만 되어 있고 이름 머리 칸(이름 · 성명 · 성함 · 학생 · 학생 이름 · 학생명)이 있는 표의 이름 칸과 "점수 · 성적"이 든 칸.
+- 보는 것(화면의 확실한 것만): 접는 명단(`::: 명단: …` + 2~4칸 표 + `:::` — 여는 줄은 화면 `post-body.ts` ROSTER_OPEN 과 같은 규칙: 빈칸은 자바스크립트 `\s` 목록, 제목 첫 글자는 빈칸이 아닌 무엇이든 "[2학기] 수학" · "★ 수학", 관리자 고침 4차 2)의 첫 칸(이름)과 "점수" 머리 칸, 본문 표 가운데 머리 줄이 머리 칸 낱말로만 되어 있고 이름 머리 칸(이름 · 성명 · 성함 · 학생 · 학생 이름 · 학생명)이 있는 표의 이름 칸과 "점수 · 성적"이 든 칸.
   - 이름: 한글만 2~20자, 또는 영문만 2~20자이면서 가린 꼴(JOOOO)이 아님.
   - 점수: 빈 칸 · 0~100 숫자이고 90 미만 또는 100 초과 · "95점" · 글자만 · 소수 셋째 자리 · "-".
-  - 화면보다 느슨하게만(화면에서 통과하는 글이 DB 에서 막히면 안 된다): 굵게(`**`) · 링크가 든 표 칸, 보이지 않는 글자가 남은 칸, 한글 · 영문만이 아닌 이름(김민수2 · 김○수)은 보지 않는다(화면은 막는다). 학생 줄 첫 낱말("- 김민수 가짜중 수학 98") · 머리 줄 없는 표는 화면에만 있다.
+  - 화면보다 느슨하게만(화면에서 통과하는 글이 DB 에서 막히면 안 된다): 굵게(`**`) · 링크가 든 표 칸, 보이지 않는 글자가 남은 칸, 한글 · 영문만이 아닌 이름(김민수2 · 김○수)은 보지 않는다(화면은 막는다). 학생 줄 첫 낱말("- 김민수 가짜중 수학 98") · 머리 줄 없는 표는 화면에만 있다. 안전망: 위 여는 줄 규칙에 맞지 않아도 `:::` 로 시작하고 "명단"이 든 줄 바로 아래 표는 보지 않는다(화면이 서식 문자를 지워 명단으로 보는 줄 등 — DB 가 더 엄하지 않게).
 - 거절: 23514 "내신 우수자 명단에 가린 꼴이 아닌 이름이나 90점 미만 · 숫자가 아닌 점수가 있어 공개하지 않았습니다(명단 1번째 1째 줄 이름, …). 관리자 화면에서 고친 뒤 다시 공개하세요." — 자리만 적고 이름 글자는 적지 않는다.
 - 적용 차례: 화면 배포 → [읽기] `honor-roster-guard-audit.sql`(걸린 공개 글이 있으면 원장님께 먼저 알림 — 그 글은 본문을 고칠 때 막힌다) → [시험] `tests/honor-roster-guard-test.sql` → [적용] `honor-roster-guard.sql`. 되돌림은 `honor-roster-guard-revert.sql`(다시 실행해도 안전).
 
