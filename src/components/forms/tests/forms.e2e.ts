@@ -1003,6 +1003,19 @@ async function withRealHours(page: Page, phone?: string): Promise<void> {
   );
 }
 
+/**
+ * 날짜에 걸린 날(일요일 · 쉬는 날)에 보내면: 날짜 칸이 aria-invalid 로 걸리고 초점이 가며, 안내 문장은 화면에 한 번만 보인다
+ * (날짜 칸 아래 안내 줄 — 오류 상자에 같은 말을 또 쓰지 않음, 운영 점검 live-1218d 고칠 것 1).
+ */
+async function dayErrorOnce(page: Page, form: string, text: string, label: string): Promise<void> {
+  const date = page.locator(`${form} [name="preferred_date"]`);
+  await page.waitForFunction((f) => document.querySelector(`${f} [name="preferred_date"]`)?.getAttribute('aria-invalid') === 'true', form);
+  assert.equal(await date.evaluate((el) => el === document.activeElement), true, `${label}: 날짜 칸으로 초점`);
+  const seen = await page.locator(form).evaluate((el) => (el as HTMLElement).innerText);
+  assert.equal(seen.split(text).length - 1, 1, `${label}: 안내 "${text}" 가 화면에 한 번만`);
+  assert.ok(((await page.locator(`${form} [data-day-hint]`).textContent()) ?? '').startsWith(text), `${label}: 날짜 칸 아래 안내`);
+}
+
 /** 오늘(로컬)에서 days 일 뒤부터 처음 오는 그 요일(0=일 … 6=토) */
 function nextDay(weekday: number, days = 7): string {
   const t = new Date(Date.now() + days * 86_400_000);
@@ -1036,10 +1049,9 @@ test('일요일: 어느 센터나 온라인 예약 날짜로 받지 않고 전�
     assert.equal(await call.textContent(), `${TEL} 전화 걸기`);
     assert.ok(((await call.boundingBox())?.height ?? 0) >= 44, '전화 걸기 터치 44px');
     assert.deepEqual(await page.locator(`${form} [name="preferred_time"] option:not([value=""])`).evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).disabled)), [true, true, true, true, true], '일요일 시간 보기는 만들지 않음');
-    // 보내기: 날짜 칸에 같은 말, 시간 칸에 "희망 시간을 선택해 주세요." 없음
+    // 보내기: 날짜 칸에 걸리고(같은 말은 날짜 칸 아래 안내 한 번만), 시간 칸에 "희망 시간을 선택해 주세요." 없음
     await page.locator(`${form} [data-submit]`).click();
-    await page.locator(`${form} [data-error-for="preferred_date"]:not([hidden])`).waitFor();
-    assert.equal(((await page.locator(`${form} [data-error-for="preferred_date"] [data-error-text]`).textContent()) ?? '').trim(), SUNDAY, path);
+    await dayErrorOnce(page, form, SUNDAY, path);
     assert.equal(await page.locator(`${form} [data-error-for="preferred_time"]`).isHidden(), true, `${path}: 모순된 시간 오류 없음`);
     assert.equal(captured.posts.length, 0);
     // 다른 날짜(수요일)를 고르면 바로 풀린다
@@ -1054,34 +1066,49 @@ test('일요일: 어느 센터나 온라인 예약 날짜로 받지 않고 전�
   }
 });
 
-test('센터 쉬는 요일: 송도 월요일은 휴무 안내 · 제출 막음, 배곧 월요일은 그대로', async () => {
-  const page = await open();
-  await withRealHours(page);
-  const captured = await mockSupabase(page);
-  await page.goto(`${BASE}/reserve/?center=songdo&type=consult`);
-  await page.clock.fastForward(4_000);
-  const form = '[data-booking-form]';
+test('센터 쉬는 요일: 송도 월요일은 희망 시간을 모두 막고 휴무 안내 + 전화 걸기 한 번만 · 제출 막음, 배곧 월요일은 그대로 — /reserve/ · 통합 메인 · 센터 페이지', async () => {
+  const TEL = '032-000-0000';
+  const CLOSED = '송도센터는 일 · 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.';
+  for (const path of ['/reserve/?center=songdo&type=consult', '/', '/songdo/']) {
+    const page = await open();
+    await withRealHours(page, TEL);
+    const captured = await mockSupabase(page);
+    await page.goto(`${BASE}${path}`);
+    await page.clock.fastForward(4_000);
+    const form = '[data-booking-form]';
+    if (path !== '/songdo/') await page.selectOption(`${form} [name="center_id"]`, 'songdo');
+    await page.locator(form).scrollIntoViewIfNeeded();
+    // 평일 시간을 골라 둔 뒤 송도(일 · 월 휴무) 월요일로 바꾼다
+    await fillValid(page);
+    await page.fill(`${form} [name="preferred_date"]`, nextDay(1));
+    const dayHint = page.locator(`${form} [data-day-hint]`);
+    await page.waitForFunction((t) => (document.querySelector('[data-booking-form] [data-day-hint]')?.textContent ?? '').startsWith(t), CLOSED);
+    const call = dayHint.locator('a.bf-call');
+    assert.equal(await call.getAttribute('href'), 'tel:0320000000', `${path}: 휴무 안내에 센터 전화`);
+    assert.equal(await call.textContent(), `${TEL} 전화 걸기`);
+    assert.deepEqual(
+      await page.locator(`${form} [name="preferred_time"] option:not([value=""])`).evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).disabled)),
+      [true, true, true, true, true],
+      `${path}: 쉬는 요일에는 일요일처럼 희망 시간을 모두 고를 수 없다`,
+    );
+    assert.equal(await page.locator(`${form} [name="preferred_time"]`).inputValue(), '', `${path}: 골라 둔 평일 시간은 비운다`);
+    await page.locator(`${form} [data-submit]`).click();
+    await dayErrorOnce(page, form, CLOSED, path);
+    assert.equal(await page.locator(`${form} [data-error-for="preferred_time"]`).isHidden(), true, `${path}: 모순된 시간 오류 없음`);
+    assert.equal(captured.posts.length, 0, `${path}: 쉬는 날은 보내지 않음`);
 
-  // 송도(일 · 월 휴무) 월요일
-  await page.selectOption(`${form} [name="center_id"]`, 'songdo');
-  await page.fill(`${form} [name="preferred_date"]`, nextDay(1));
-  await page.waitForFunction(() => /송도센터는 일 · 월요일 정기휴무입니다/.test(document.querySelector('[data-booking-form] [data-day-hint]')?.textContent ?? ''));
-  await fillValid(page);
-  await page.fill(`${form} [name="preferred_date"]`, nextDay(1));
-  await page.selectOption(`${form} [name="preferred_time"]`, '평일 14:00–16:00');
-  await page.locator(`${form} [data-submit]`).click();
-  await page.locator('[data-error-for="preferred_date"]:not([hidden])').waitFor();
-  assert.match((await page.locator('[data-error-for="preferred_date"]').textContent()) ?? '', /정기휴무/);
-  assert.equal(captured.posts.length, 0, '쉬는 날은 보내지 않음');
-
-  // 시흥배곧(일 휴무)은 월요일에 연다 — 센터를 바꾸면 안내가 사라지고 보낼 수 있다
-  await page.selectOption(`${form} [name="center_id"]`, 'baegot');
-  await page.waitForFunction(() => (document.querySelector('[data-booking-form] [data-day-hint]')?.textContent ?? '') === '');
-  await page.locator(`${form} [data-submit]`).click();
-  await page.locator('[data-booking-result]').waitFor({ state: 'visible' });
-  assert.equal(captured.posts[0].body.center_id, 'baegot');
-  assert.equal(captured.posts[0].body.preferred_date, nextDay(1));
-  await page.context().close();
+    if (path !== '/songdo/') {
+      // 시흥배곧(일 휴무)은 월요일에 연다 — 센터를 바꾸면 안내가 사라지고 평일 시간을 골라 보낼 수 있다
+      await page.selectOption(`${form} [name="center_id"]`, 'baegot');
+      await page.waitForFunction(() => (document.querySelector('[data-booking-form] [data-day-hint]')?.textContent ?? '') === '');
+      await page.selectOption(`${form} [name="preferred_time"]`, '평일 14:00–16:00');
+      await page.locator(`${form} [data-submit]`).click();
+      await page.locator('[data-booking-result]').waitFor({ state: 'visible' });
+      assert.equal(captured.posts[0].body.center_id, 'baegot');
+      assert.equal(captured.posts[0].body.preferred_date, nextDay(1));
+    }
+    await page.context().close();
+  }
 });
 
 test('날짜와 희망 시간: 평일에는 평일 시간만 · 토요일에는 토요일 시간만, 날짜를 바꿔 맞지 않게 된 시간은 비우고 알린다', async () => {
