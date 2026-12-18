@@ -320,3 +320,38 @@ export async function checkNoScript(page, section) {
   assert.equal(s.bar, 'hidden', '스크립트 꺼짐: 조작 줄 숨김(자리만)');
   assert.equal(await overflowX(page), 0, '가로 넘침 0px');
 }
+
+/**
+ * 첫 화면이 뜨는 동안 단추가 흐리게 보이지 않는다(다듬기 9차 5 — 총괄 캡처에서 [진단 테스트 예약]이 흐리게 찍힘).
+ * 360 · 첫 3초 동안 매 프레임 단추 줄(hero-actions)의 링크 · 단추와 머리 [상담 예약]의 실제 투명도(조상까지 곱)를 잰다.
+ * 고치기 전: 단추 줄은 페이드 업(0.2~1.4초 투명도 0~1), 머리 단추는 머리 전체 페이드(0.05~1.05초)라 떨어진다.
+ */
+export async function checkButtonsSolid(browser, url) {
+  const context = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'ko-KR' });
+  const page = await context.newPage();
+  await page.route('**/rest/v1/**', (r) => r.abort());
+  await page.addInitScript(() => {
+    const samples = [];
+    window.__buttonOpacity = samples;
+    const t0 = performance.now();
+    const eff = (el) => {
+      let o = 1;
+      for (let e = el; e; e = e.parentElement) o *= Number(getComputedStyle(e).opacity);
+      return o;
+    };
+    const tick = () => {
+      const els = [...document.querySelectorAll('[data-motion="hero-actions"] a, [data-motion="hero-actions"] button, .site-header__cta, .center-header__cta')];
+      if (els.length) samples.push({ t: Math.round(performance.now() - t0), n: els.length, min: Math.min(...els.map(eff)) });
+      if (performance.now() - t0 < 3000) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.goto(url);
+  await page.waitForTimeout(3300);
+  const samples = await page.evaluate(() => window.__buttonOpacity);
+  await context.close();
+  assert.ok(samples.length > 20, `${url}: 잰 프레임이 너무 적음(${samples.length})`);
+  assert.ok(samples.every((s) => s.n >= 2), `${url}: 단추 줄 · 머리 단추를 못 찾음`);
+  const faded = samples.filter((s) => s.min < 0.99);
+  assert.deepEqual(faded.slice(0, 3), [], `${url}: 첫 화면이 뜨는 동안 흐린 단추(투명도 < 0.99) ${faded.length}프레임`);
+}
