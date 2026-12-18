@@ -71,6 +71,9 @@ const SOURCES = [
   'supabase/storage-policies.sql',
   // 묶음 SX(내려받기 확인 admin_export_check — PR #256)가 병합되면 함께 시험한다
   'supabase/seats-export.sql',
+  // 운영 적용됨: 설명회 대상 칸(묶음 ET) · 공개 글 수정 요청(묶음 ER — 센터 판단은 can_manage 를 거친다, PR #259)
+  'supabase/events-target.sql',
+  'supabase/edit-requests.sql',
 ].filter((rel) => existsSync(path(rel)));
 
 async function freshDb() {
@@ -206,5 +209,36 @@ $$;`);
     assert.equal(await has(db2, 'public.admin_centers'), false);
   } finally {
     await db2.close();
+  }
+});
+
+test('여러 센터 · 공개 글 수정 요청(묶음 ER, 운영 적용됨): 두 센터 관리자는 맡은 두 센터의 공개 글에 요청 · 거두기, 맡지 않은 센터 글은 42501 · 묶음 전에는 대표 센터만', { timeout: 300_000 }, async () => {
+  const db = await freshDb();
+  try {
+    assert.equal(await has(db, 'public.post_edit_requests'), true, '묶음 ER 이 없다');
+    await db.exec(`
+      insert into auth.users (id, email, aud, role) values ('${M2}', 'mc-er-m2@example.invalid', 'authenticated', 'authenticated');
+      insert into public.admins (id, name, role, center_id) values ('${M2}', 'MC 둘', 'manager', 'songdo');
+      insert into public.posts (type, center_id, title, status, published_at)
+        select 'notice', c, 'MC 수정 요청 ' || c, 'published', now() from unnest(array['songdo', 'cheongna', 'baegot']) as t(c);`);
+    const submit = async (center) => {
+      const { rows } = await db.query(`select id from public.posts where title = 'MC 수정 요청 ${center}'`);
+      const sql = `begin;
+        select set_config('request.jwt.claims', json_build_object('sub', '${M2}', 'role', 'authenticated')::text, true);
+        set local role authenticated;
+        select public.post_edit_request_submit(${rows[0].id}, jsonb_build_object('title', 'MC 고친 제목 ${center}'));
+        select public.post_edit_request_withdraw(${rows[0].id});
+        commit;`;
+      const msg = await run(db, sql);
+      return msg === '' ? 'ok' : /권한이 없습니다/.test(msg) ? '42501' : msg;
+    };
+    // 묶음 MC 전: 대표 센터(송도)만
+    assert.deepEqual([await submit('songdo'), await submit('cheongna'), await submit('baegot')], ['ok', '42501', '42501']);
+    assert.equal(await run(db, BUNDLE), '');
+    await db.exec(`select public.admin_centers_set('${M2}', array['songdo', 'cheongna'])`);
+    // 묶음 MC 뒤: 맡은 두 센터, 맡지 않은 배곧은 그대로 막힘
+    assert.deepEqual([await submit('songdo'), await submit('cheongna'), await submit('baegot')], ['ok', 'ok', '42501']);
+  } finally {
+    await db.close();
   }
 });

@@ -171,6 +171,36 @@ export async function multiCenterScenarios({ scenario, newPage, ref, base }) {
     await page.context().close();
   });
 
+  await scenario('여러 센터 360px 공개 글 수정 요청(묶음 ER): 두 센터 관리자는 맡은 청라의 공개 공지에 요청을 보내고, 맡지 않은 배곧 공지는 요청이 남지 않음', async () => {
+    const page = await newPage(360);
+    const t = mixedTables();
+    t.post_edit_requests = [];
+    const log = await mock(page, ref, { admin: { ...TWO, center_ids: ['songdo', 'cheongna'] }, tables: t });
+    await page.goto(`${base}/admin/notices/#edit-15`);
+    await page.locator('[data-post-actions]').waitFor();
+    assert.equal(await page.getByLabel('제목').isDisabled(), false, '맡은 센터 공개 글 제목 칸이 잠겼습니다');
+    await page.getByLabel('제목').fill('[가짜] 청라 공지 고친 제목');
+    await page.locator('[data-action="edit-request"]').click();
+    await page.locator('[data-edit-box="open"]').waitFor();
+    assert.deepEqual(log.filter((l) => l.method === 'POST' && l.table === 'post_edit_request_submit').map((l) => l.body.p_post), [15]);
+    assert.equal(t.post_edit_requests.length, 1);
+    assert.equal(t.posts.find((p) => p.id === 15).title, '[가짜] 청라 공지', '공개 글이 바로 바뀌었습니다');
+    await page.screenshot({ path: path.join(OUT, 'er-multi-cheongna-360.png'), fullPage: true });
+    // 맡지 않은 센터(배곧) 글: 목록에는 없고, 주소로 열어 보내도 DB(can_manage)가 막아 요청이 남지 않는다
+    await page.goto(`${base}/admin/notices/#edit-16`);
+    await page.reload();
+    await page.locator('[data-post-actions]').waitFor();
+    const btn = page.locator('[data-action="edit-request"]');
+    if (await btn.count()) {
+      await page.getByLabel('제목').fill('[가짜] 배곧 공지 고친 제목').catch(() => {});
+      await btn.click().catch(() => {});
+      await page.waitForTimeout(500);
+    }
+    assert.equal(t.post_edit_requests.length, 1, '맡지 않은 센터 글에 요청이 남았습니다');
+    assert.equal(t.posts.find((p) => p.id === 16).title, '[가짜] 배곧 공지(남의 센터)');
+    await page.context().close();
+  });
+
   await scenario('여러 센터 360px 두 센터 관리자 대시보드: 맡은 센터 전체면 확인 대기 건수 · 이번 주 설명회가 맡은 두 센터(in), 청라를 고르면 청라만', async () => {
     const page = await newPage(360);
     const log = await mock(page, ref, { admin: TWO, tables: { admin_centers: EXTRA } });
