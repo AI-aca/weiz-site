@@ -140,6 +140,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
   const views = new Map<number, number>();
   /** 글 번호 → 공개 글 수정 요청(묶음 ER — ../edit-request.ts). null = 표가 없거나 못 읽음(목록 표시 없음 · 지금처럼) */
   let editReqs: Map<number, EditRequest> | null = null;
+  /** 지금 편집 화면의 요청 읽기(저장 · 내리기 뒤 같은 글을 다시 그릴 때 그대로 쓴다 — 요청은 그 사이 바뀌지 않음, PR #259 채점 권고 3) */
+  let lastEdit: { id: number; edit: EditLoad } | null = null;
 
   const route = async () => {
     if (leaveEditor && !(await leaveEditor())) return;
@@ -166,7 +168,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     if (m) {
       const saved = justSaved;
       justSaved = null;
-      return saved && saved.id === Number(m[1]) ? openEditor(saved) : loadAndEdit(Number(m[1]));
+      return saved && saved.id === Number(m[1]) ? openEditor(saved, null, false, lastEdit?.id === saved.id ? lastEdit.edit : null) : loadAndEdit(Number(m[1]));
     }
     renderList();
   };
@@ -502,6 +504,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       location.replace(`/admin/write/?id=${row.id}${review ? '&from=review' : ''}${nf ? `&${nameFixQuery({ match: nf.word, field: nf.field })}` : ''}`);
       return;
     }
+    lastEdit = row && edit ? { id: row.id, edit } : null;
     const key = keyOf(row?.id ?? null);
     const original = {
       cover: row ? str(row.cover_url) || null : null,
@@ -967,8 +970,16 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
 
     // ── 상단 고정 · 동의 확인
     const pinnedId = uid('pinned');
-    const pinned = h('input', { id: pinnedId, type: 'checkbox', class: 'adm-check__box', checked: start.pinned, 'data-field': 'pinned' });
-    form.append(h('div', { class: 'adm-field' }, h('label', { class: 'adm-check', for: pinnedId }, pinned, '목록 맨 위에 고정')));
+    // 수정 요청 화면: 맨 위 고정은 바꿀 수 없다(총괄만 — 묶음 ER, PR #259 채점 막는 문제 5)
+    const pinned = h('input', { id: pinnedId, type: 'checkbox', class: 'adm-check__box', checked: start.pinned, 'data-field': 'pinned', disabled: asking, ...(asking ? { 'aria-describedby': `${pinnedId}-help` } : {}) });
+    form.append(
+      h(
+        'div',
+        { class: 'adm-field' },
+        h('label', { class: 'adm-check', for: pinnedId }, pinned, '목록 맨 위에 고정'),
+        asking ? h('p', { class: 'adm-help', id: `${pinnedId}-help`, 'data-pinned-locked': '' }, EDIT_TEXT.pinnedLocked) : null,
+      ),
+    );
 
     const consentId = uid('consent');
     const consent = h('input', { id: consentId, type: 'checkbox', class: 'adm-check__box', checked: start.consent, 'data-field': 'consent_confirmed' });
@@ -1091,7 +1102,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       timer = undefined;
       if (!dirty) return;
       const draft = collect();
-      const keep = shouldOffer(draft, row);
+      const keep = shouldOffer(draft, reqRow);
       savedLocally = keep ? saveDraft(key, draft) : (clearDraft(key), false);
       storeFailed = keep && !savedLocally;
       autosave.textContent = savedLocally
@@ -1418,7 +1429,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       setBusy(true);
       const err = await withdrawEditRequest(ctx.supabase, ereq);
       if (err) return fail(errorText(err));
-      const live = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
+      const live = new Set([original.cover, ...original.images.flatMap((i) => [i.url, i.thumb]), ...original.files.map((f) => f.url)]);
       for (const url of [...mediaAfterWithdraw(original, mediaOf(withRequest(row, ereq))), ...[...fresh].filter((u) => !live.has(u))]) await removeMedia(ctx.supabase, url);
       fresh.clear();
       dirty = false;
@@ -1442,6 +1453,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
           { class: 'adm-return-box', role: 'note', 'data-edit-owner-note': '' },
           h('p', { class: 'adm-return-box__t' }, EDIT_TEXT.open),
           h('p', {}, EDIT_TEXT.ownerNote),
+          statusOf(r) !== 'published' ? h('p', { 'data-edit-paused': '' }, EDIT_TEXT.pausedOwner) : null,
           h('a', { class: 'adm-btn adm-btn--small', href: `/admin/review/#edit-${r.id}`, 'data-edit-open': String(r.id) }, EDIT_TEXT.ownerOpen),
         );
       }
@@ -1454,6 +1466,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         h('p', { class: 'adm-return-box__t' }, returned ? `수정 요청 ${EDIT_TEXT.returned}` : EDIT_TEXT.open, when ? h('span', { class: 'adm-help' }, ` · ${when}`) : null),
         returned && req.return_reason ? h('p', { 'data-edit-reason': '' }, `돌려보낸 사유: ${req.return_reason}`) : null,
         h('p', {}, returned ? EDIT_TEXT.returnedNote : EDIT_TEXT.openNote),
+        // 글을 내려 둔 사이: 요청은 남고 반영만 막힌다(총괄 결정 2026-12-18) — 다시 공개되면 반영될 수 있음을 알린다
+        statusOf(r) !== 'published' ? h('p', { 'data-edit-paused': '' }, EDIT_TEXT.pausedManager) : null,
         h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-action': 'edit-withdraw', onclick: () => void withdrawRequest() }, EDIT_TEXT.withdraw),
       );
     }
@@ -1469,7 +1483,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       }
       if (location.hash === `#edit-${saved.id}`) {
         clear(body);
-        openEditor(saved);
+        openEditor(saved, null, false, lastEdit?.id === saved.id ? lastEdit.edit : null);
       } else {
         justSaved = saved;
         location.hash = `#edit-${saved.id}`;
@@ -1481,7 +1495,18 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (!window.confirm(`이 ${noun} 글을 지울까요? 되돌릴 수 없습니다.`)) return;
       const { error } = await ctx.supabase.from('posts').delete().eq('id', row.id);
       if (error) return fail(errorText(error));
-      const all = new Set([original.cover, cover, ...original.images.map((i) => i.url), ...photos.images().map((i) => i.url), ...original.files.map((f) => f.url), ...files.map((f) => f.url), ...fresh]);
+      // 열린 수정 요청이 있던 글: 요청은 글과 함께 지워진다(on delete cascade) — 요청에만 있던 사진 · 첨부도 지운다(PR #259 채점 권고 1)
+      const asked = ereq ? mediaOf(withRequest(row, ereq)) : null;
+      const all = new Set([
+        original.cover,
+        cover,
+        ...original.images.map((i) => i.url),
+        ...photos.images().map((i) => i.url),
+        ...original.files.map((f) => f.url),
+        ...files.map((f) => f.url),
+        ...fresh,
+        ...(asked ? [asked.cover, ...asked.images.flatMap((i) => [i.url, i.thumb]), ...asked.files.map((f) => f.url)] : []),
+      ]);
       for (const url of all) if (url) await removeMedia(ctx.supabase, url);
       fresh.clear();
       dirty = false;

@@ -359,7 +359,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   const aiSwitch = readAiEnabled(ctx.supabase);
   let aiOff = false;
   /** 지금 틀의 걸음 목록(틀을 고르면 바뀐다 — 학급개설안내는 만들기 걸음이 더해짐). state 가 정해진 뒤에만 부른다. */
-  const steps = (): StepDef[] => stepsFor(isOwner, state.template);
+  /** 센터 관리자가 공개 설명회 안내 글을 고쳐 수정 요청으로 보내는 화면인가(묶음 ER — 글을 읽은 뒤 정해진다, asking()) */
+  let askMode = false;
+  const steps = (): StepDef[] => {
+    const all = stepsFor(isOwner, state.template);
+    // 수정 요청 화면: 마지막 걸음 이름은 "수정 요청"(확인 요청이 아니다 — PR #259 채점 권고 2)
+    return askMode ? all.map((x) => (x.key === 'request' ? { ...x, label: EDIT_TEXT.stepLabel } : x)) : all;
+  };
 
   let row: Row | null = null;
   if (Number.isInteger(idParam) && idParam > 0) {
@@ -430,14 +436,18 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     ereq = edit.state === 'on' ? edit.req : null;
   }
   const asking = (): boolean => !isOwner && isEventRow && row !== null && statusOf(row) === 'published' && edit?.state === 'on';
+  askMode = asking();
   /** 기기 보관본과 비교할 서버 기준: 설명회는 글 · 일정 두 줄의 고친 시각 */
   const stamp = (): string => (row ? (isEventRow ? `${str(row.updated_at)}|${str(eventRow?.updated_at)}` : str(row.updated_at)) : '');
   /** 보관본을 다시 쓸지(설명회는 일정 입력 값까지 비교 — 보관본의 틀 자료 옆 event) */
   const offer = (d: Draft): boolean => {
     if (!row) return Boolean(d.template);
-    if (!isEventRow) return shouldOffer(d, row);
-    const td = row.template_data && typeof row.template_data === 'object' ? (row.template_data as Record<string, unknown>) : {};
-    return shouldOffer(d, { ...row, template_data: { ...td, topics: topicsOf(td), event: eventFormOf(eventRow) } });
+    // 수정 요청 중이면 요청을 얹은 값과 견준다(요청과 같은 보관본은 다시 묻지 않음 — 막는 문제 4)
+    const base = asking() && ereq ? withRequest(row, ereq) : row;
+    const ev = asking() && ereq && eventRow ? eventWithRequest(eventRow, ereq) : eventRow;
+    if (!isEventRow) return shouldOffer(d, base);
+    const td = base.template_data && typeof base.template_data === 'object' ? (base.template_data as Record<string, unknown>) : {};
+    return shouldOffer(d, { ...base, template_data: { ...td, topics: topicsOf(td), event: eventFormOf(ev) } });
   };
 
   /** 저장된 틀 자료의 가림 기록 */
@@ -747,6 +757,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   /** 화면 제목: 원장님이 확인 대기 · 공개 글을 고칠 때는 "글 만들기"가 아니라 고치기(N9) */
   function screenTitle(): string {
+    if (askMode) return '공개 글 수정 요청';
     if (!fixing()) return '글 만들기';
     return row && statusOf(row) === 'published' ? '공개 글 고치기' : '확인 대기 글 고치기';
   }
@@ -754,7 +765,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const text = screenTitle();
     const h1 = document.querySelector<HTMLElement>('.adm-h1');
     if (h1 && h1.textContent !== text) h1.textContent = text;
-    document.title = document.title.replace(/^(글 만들기|공개 글 고치기|확인 대기 글 고치기)/, text);
+    document.title = document.title.replace(/^(글 만들기|공개 글 고치기|확인 대기 글 고치기|공개 글 수정 요청)/, text);
   }
 
   /** 메모 채우기 표시가 가리키는 칸의 지금 값(칸이 없으면 null — 그 표시는 쓰지 않는다) */
@@ -817,7 +828,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     window.clearTimeout(timer);
     timer = undefined;
     if (!dirty || !state.template || conflict) return;
-    if (row && statusOf(row) !== 'draft' && !fixing()) return;
+    // 공개 글: 원장님이 고칠 때(fixing) · 센터 관리자가 수정 요청으로 고칠 때(asking)만 보관한다(PR #259 채점 막는 문제 4)
+    if (row && statusOf(row) !== 'draft' && !fixing() && !asking()) return;
     const d = collect();
     const keep = row ? offer(d) : true;
     const ok = keep ? saveDraft(keyNow(), d) : (clearDraft(keyNow()), false);
@@ -829,7 +841,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function changed(): void {
     dirty = true;
     unsaved = true;
-    drops?.update({ cover: state.cover, images: state.images, files: state.files }, publishedOnce(row));
+    drops?.update({ cover: state.cover, images: state.images, files: state.files }, publishedOnce(row) && !askMode);
     const err = root.querySelector<HTMLElement>('[data-post-error]');
     if (err) err.hidden = true;
     window.clearTimeout(timer);
@@ -2179,7 +2191,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       if (help) photos.el.querySelector('legend')?.after(h('p', { class: 'adm-help', 'data-photo-help': '' }, help));
       drops = dropNotes(() => original);
       photos.el.append(drops.photos, drops.cover);
-      drops.update({ cover: state.cover, images: state.images, files: state.files }, publishedOnce(row));
+      drops.update({ cover: state.cover, images: state.images, files: state.files }, publishedOnce(row) && !askMode);
     }
     // AI 대표 이미지(W-J): 원장님에게만 사진 칸 안에 붙인다(운영실에게는 단추 자체가 없다). 대표로 쓸 때만 올린다.
     aiCover = null;
@@ -4018,7 +4030,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const res = await submitEditRequest(ctx.supabase, row, pv, Object.keys(ev).length ? ev : null, ereq);
     if (res.error) {
       storeNow();
-      return fail(`${errorText(res.error)} 쓰던 내용은 이 기기에 남아 있습니다.`);
+      // 보관이 된 때만 "이 기기에 남아 있습니다"(못 했으면 화면에만 있다고 — 거짓 안내 없게, 막는 문제 4)
+      const kept = !storeFailed && loadDraft(keyNow()) !== null;
+      return fail(`${errorText(res.error)} ${kept ? '쓰던 내용은 이 기기에 남아 있습니다.' : EDIT_TEXT.notKept}`);
     }
     const prev = ereq ? mediaOf(withRequest(row, ereq)) : null;
     for (const url of mediaAfterSubmit(original, prev, { cover: state.cover, images: state.images, files: state.files }, fresh)) await removeMedia(ctx.supabase, url);

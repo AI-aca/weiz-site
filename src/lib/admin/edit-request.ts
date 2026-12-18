@@ -26,6 +26,8 @@ export interface EditRequest {
   /** 바꿀 일정 칸(설명회·간담회 안내 글만) */
   event_values: Record<string, unknown> | null;
   base_updated_at: string | null;
+  /** 요청할 때 짝 일정의 고친 시각(설명회·간담회 안내 글만) */
+  base_event_updated_at: string | null;
   requested_by: string | null;
   requested_at: string | null;
   return_reason: string | null;
@@ -33,13 +35,13 @@ export interface EditRequest {
   updated_at: string;
 }
 
-/** 요청에 담는 글 칸(DB post_edit_post_changes · event_notice_update 5G 와 같은 칸) */
-export const POST_KEYS = ['category', 'title', 'summary', 'body', 'cover_url', 'images', 'attachments', 'pinned', 'consent_confirmed', 'template_data'] as const;
+/** 요청에 담는 글 칸(DB post_edit_post_changes — 5G 와 같은 칸에서 맨 위 고정(pinned)을 뺌. 고정은 총괄만 바꾼다) */
+export const POST_KEYS = ['category', 'title', 'summary', 'body', 'cover_url', 'images', 'attachments', 'consent_confirmed', 'template_data'] as const;
 /** 요청에 담는 일정 칸(DB post_edit_event_changes) */
 export const EVENT_KEYS = ['kind', 'title', 'event_at', 'ends_at', 'apply_until', 'location', 'target', 'target_grades', 'enrolled_only', 'capacity', 'body'] as const;
 
 export const TABLE = 'post_edit_requests';
-export const COLUMNS = 'post_id,status,post_values,event_values,base_updated_at,requested_by,requested_at,return_reason,reviewed_at,updated_at';
+export const COLUMNS = 'post_id,status,post_values,event_values,base_updated_at,base_event_updated_at,requested_by,requested_at,return_reason,reviewed_at,updated_at';
 
 export const EDIT_TEXT = {
   open: '수정 요청 중',
@@ -60,7 +62,18 @@ export const EDIT_TEXT = {
   ownerOpen: '수정 요청 보기',
   noChange: '바뀐 내용이 없습니다. 고친 뒤 보내세요.',
   notPublished: '이 글은 지금 공개 중이 아닙니다. 반영할 수 없으니 돌려보내 주세요.',
-  stale: '요청을 보낸 뒤 공개 글이 다시 바뀌었습니다. 아래 "지금"은 바뀐 뒤의 공개 글이고, 반영하면 요청한 칸만 바뀝니다.',
+  stale: '요청을 만든 뒤 공개 글(또는 일정)이 바뀌었습니다. 아래 "지금"은 바뀐 뒤의 공개 글입니다. 반영하면 요청한 칸이 지금 값을 덮어씁니다 — 바뀐 곳을 다시 보고 반영하거나 돌려보내세요.',
+  staleConfirm: '요청을 만든 뒤 바뀐 공개 글(위 "지금")을 다시 보았습니다',
+  staleNeeds: '요청을 만든 뒤 공개 글이 바뀌었습니다. 바뀐 곳을 다시 보고 아래 확인 칸을 고른 뒤 반영하거나, 돌려보내세요.',
+  /** 글을 내려 둔 사이(요청은 남음 — 총괄 결정 2026-12-18) */
+  pausedManager: '이 글은 지금 내려져 있어 수정 요청이 반영되지 않습니다. 요청은 남아 있고, 글이 다시 공개되면 총괄 관리자가 반영할 수 있습니다. 필요 없으면 요청을 거두세요.',
+  pausedOwner: '이 글은 지금 내려져 있어 수정 요청을 반영할 수 없습니다. 요청은 남아 있습니다 — 다시 공개한 뒤 반영하거나 돌려보내세요.',
+  pinnedLocked: '맨 위 고정은 수정 요청으로 바꿀 수 없습니다. 총괄 관리자가 바꿉니다.',
+  nameFix: '사람 이름이면 [돌려보내기]로 센터 관리자에게 가려 달라고 하세요. 이름이 아니면 [이름이 아닙니다]를 누르세요.',
+  fixByReturn: '반영하지 않았습니다. 고칠 곳은 [돌려보내기]로 센터 관리자에게 알리세요.',
+  /** 글쓰기 화면(설명회 안내 글) 마지막 걸음 이름 */
+  stepLabel: '수정 요청',
+  notKept: '쓰던 내용은 이 화면에 그대로 있습니다(이 기기에 보관하지 못했습니다). 화면을 닫지 말고 다시 누르세요.',
   withdrawConfirm: '수정 요청을 거둘까요? 보낸 고친 내용은 사라지고 공개 글은 그대로입니다.',
   applyConfirm: '반영할까요? 공개 글이 바로 바뀝니다.',
   unpublishWithRequest: '내리면 수정 요청은 반영할 수 없게 됩니다(남은 요청은 거둘 수 있습니다). 내릴까요?',
@@ -89,6 +102,7 @@ export function toEditRequest(raw: unknown): EditRequest | null {
     post_values: obj(r.post_values) ?? {},
     event_values: obj(r.event_values),
     base_updated_at: str(r.base_updated_at) || null,
+    base_event_updated_at: str(r.base_event_updated_at) || null,
     requested_by: str(r.requested_by) || null,
     requested_at: str(r.requested_at) || null,
     return_reason: str(r.return_reason) || null,
@@ -125,6 +139,13 @@ export async function loadOpenRequests(supabase: SupabaseClient): Promise<{ stat
   const { data, error } = await supabase.from(TABLE).select(COLUMNS).eq('status', 'open').order('requested_at', { ascending: true }).limit(200);
   if (error) return missingFeature(error) ? { state: 'off' } : { state: 'error', error };
   return { state: 'on', items: ((data ?? []) as unknown[]).map(toEditRequest).filter((r): r is EditRequest => r !== null) };
+}
+
+/** 열린 수정 요청 수(머리 메뉴 · 대시보드 "확인 대기" — 알림을 쓰지 않으므로 여기서 알린다). 묶음 적용 전이면 0, 못 읽으면 null */
+export async function countOpenRequests(supabase: SupabaseClient): Promise<number | null> {
+  const { data, error } = await supabase.from(TABLE).select('post_id').eq('status', 'open').limit(1000);
+  if (error) return missingFeature(error) ? 0 : null;
+  return Array.isArray(data) ? data.length : 0;
 }
 
 // ── 값 맞추기(DB post_edit_post_changes 와 같은 규칙) ─────────────────────────
@@ -254,7 +275,6 @@ const POST_LABEL: Record<(typeof POST_KEYS)[number], [string, DiffKind]> = {
   cover_url: ['대표 이미지', 'cover'],
   images: ['사진', 'images'],
   attachments: ['첨부 파일', 'files'],
-  pinned: ['맨 위 고정', 'bool'],
   consent_confirmed: ['본인 · 학부모 동의 확인', 'bool'],
   template_data: ['틀 내용(표 · 목록)', 'template'],
 };
@@ -296,11 +316,14 @@ export function diffRows(post: AnyRow, event: AnyRow | null, req: EditRequest): 
   return out;
 }
 
-/** 요청 뒤 총괄이 공개 글을 다시 고쳤는가(요청할 때 읽은 시각과 지금 글의 고친 시각이 다름) */
-export function staleRequest(post: AnyRow, req: EditRequest): boolean {
-  const now = tsOf(post.updated_at);
-  const base = tsOf(req.base_updated_at);
-  return now !== null && base !== null && now !== base;
+/**
+ * 요청을 만든 뒤 공개 글(설명회 안내 글이면 짝 일정도)이 바뀌었는가 — 요청할 때 기록한 시각과 지금 고친 시각이 다르면.
+ * 기록이 없으면(알 수 없음) 바뀐 것으로 본다(DB post_edit_request_apply 와 같은 판단 — 확인 없이 덮어쓰지 않게).
+ */
+export function staleRequest(post: AnyRow, req: EditRequest, event: AnyRow | null = null): boolean {
+  const differs = (now: unknown, base: string | null) => tsOf(now) === null || tsOf(base) === null || tsOf(now) !== tsOf(base);
+  if (differs(post.updated_at, req.base_updated_at)) return true;
+  return event !== null && differs(event.updated_at, req.base_event_updated_at);
 }
 
 /** 본문 줄 견주기: 앞 · 뒤에 없는 줄을 표시(긴 글을 나란히 볼 때 바뀐 줄만 눈에 띄게) */
@@ -382,7 +405,17 @@ export async function returnEditRequest(supabase: SupabaseClient, req: EditReque
   return error ?? null;
 }
 
-export async function applyEditRequest(supabase: SupabaseClient, req: EditRequest): Promise<SaveError | null> {
-  const { error } = await supabase.rpc('post_edit_request_apply', { p_post: req.post_id, p_request_updated_at: req.updated_at || null });
+/**
+ * 반영: 총괄이 비교 화면에서 본 공개 글 · 일정의 고친 시각을 함께 보낸다(그 사이 바뀌었으면 DB 가 거절 — 조용히 덮어쓰지 않음).
+ * staleOk: 요청을 만든 뒤 바뀐 공개 글을 다시 보았다는 확인(없으면 그런 글은 DB 가 거절).
+ */
+export async function applyEditRequest(supabase: SupabaseClient, req: EditRequest, post: AnyRow, event: AnyRow | null, staleOk: boolean): Promise<SaveError | null> {
+  const { error } = await supabase.rpc('post_edit_request_apply', {
+    p_post: req.post_id,
+    p_request_updated_at: req.updated_at || null,
+    p_post_updated_at: str(post.updated_at) || null,
+    p_event_updated_at: event ? str(event.updated_at) || null : null,
+    p_stale_ok: staleOk,
+  });
   return error ?? null;
 }

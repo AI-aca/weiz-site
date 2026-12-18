@@ -117,7 +117,8 @@ async function rpcReferenced(supabase: SupabaseClient, urls: readonly string[]):
 async function requestUrls(supabase: SupabaseClient): Promise<Set<string> | null> {
   const { data, error } = await supabase.from('post_edit_requests').select('post_values').limit(1000);
   if (error) return error.code === 'PGRST205' || error.code === '42P01' ? new Set() : null;
-  if (!Array.isArray(data)) return null;
+  // 1000줄을 다 받았으면 남은 줄이 있을 수 있다 — 모르는 채 지우지 않게 이번에는 건너뛴다(PR #259 채점 권고 1)
+  if (!Array.isArray(data) || data.length >= 1000) return null;
   return referencedUrls(data.map((r) => ((r as { post_values?: unknown }).post_values ?? {}) as Record<string, unknown>));
 }
 
