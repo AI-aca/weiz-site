@@ -1009,7 +1009,7 @@ PR #256(묶음 SX)과의 차례: 서로 같은 함수를 고치지 않는다(SX 
 
 ## 센터 정기 휴무 요일 칸 — 묶음 CD (관리자 점검 1219 D-3, 총괄 지시 2026-12-19) · **운영 DB 미적용 — 적용은 총괄이 원장님께 여쭌 뒤**
 
-파일: `supabase/center-closed-days.sql` · 되돌림 `center-closed-days-revert.sql` · 시험 `supabase/tests/center-closed-days-test.sql`(12건) · `center-closed-days-pglite.test.mjs`(적용 전 실패 · 적용 · 다시 적용 · 되돌림 · 다시 적용).
+파일: `supabase/center-closed-days.sql` · 되돌림 `center-closed-days-revert.sql` · 시험 `supabase/tests/center-closed-days-test.sql`(12건) · `center-closed-days-pglite.test.mjs`(적용 전 실패 · 적용 · 다시 적용 · 되돌림 · 다시 적용, 그리고 운영과 같은 차례 — 묶음 IE · HV · SX 가 있는 DB 위에서 방문자(anon) · 센터 관리자 역할로: 월요일 거절 · 전에 받은 월요일 예약의 상태 · 메모 · 이름 고치기 · 숨기기 받음 · 다른 월요일로 옮기기 · 넣기 거절 · 관리자 일요일은 IE 문구 · 방문자는 휴무 칸 못 고침 — 채점 #269 R4).
 
 | 번호 | 바꾸는 것 |
 |---|---|
