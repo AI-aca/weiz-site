@@ -64,7 +64,9 @@ export const EDIT_TEXT = {
   notPublished: '이 글은 지금 공개 중이 아닙니다. 반영할 수 없으니 돌려보내 주세요.',
   stale: '요청을 만든 뒤 공개 글(또는 일정)이 바뀌었습니다. 아래 "지금"은 바뀐 뒤의 공개 글입니다. 반영하면 요청한 칸이 지금 값을 덮어씁니다 — 바뀐 곳을 다시 보고 반영하거나 돌려보내세요.',
   staleConfirm: '요청을 만든 뒤 바뀐 공개 글(위 "지금")을 다시 보았습니다',
-  staleNeeds: '요청을 만든 뒤 공개 글이 바뀌었습니다. 바뀐 곳을 다시 보고 아래 확인 칸을 고른 뒤 반영하거나, 돌려보내세요.',
+  closeOnly: '요청을 보낸 뒤 일정의 신청 마감(또는 마감 풀기)만 바뀌었습니다. 글 · 일정 내용은 요청 때 그대로입니다.',
+  centerLocked: '공개 중인 글의 센터는 수정 요청으로 바꿀 수 없습니다.',
+  staleNeeds:'요청을 만든 뒤 공개 글이 바뀌었습니다. 바뀐 곳을 다시 보고 아래 확인 칸을 고른 뒤 반영하거나, 돌려보내세요.',
   /** 글을 내려 둔 사이(요청은 남음 — 총괄 결정 2026-12-18) */
   pausedManager: '이 글은 지금 내려져 있어 수정 요청이 반영되지 않습니다. 요청은 남아 있고, 글이 다시 공개되면 총괄 관리자가 반영할 수 있습니다. 필요 없으면 요청을 거두세요.',
   pausedOwner: '이 글은 지금 내려져 있어 수정 요청을 반영할 수 없습니다. 요청은 남아 있습니다 — 다시 공개한 뒤 반영하거나 돌려보내세요.',
@@ -324,6 +326,55 @@ export function staleRequest(post: AnyRow, req: EditRequest, event: AnyRow | nul
   const differs = (now: unknown, base: string | null) => tsOf(now) === null || tsOf(base) === null || tsOf(now) !== tsOf(base);
   if (differs(post.updated_at, req.base_updated_at)) return true;
   return event !== null && differs(event.updated_at, req.base_event_updated_at);
+}
+
+/** 일정 활동 기록 한 줄(audit_logs — 총괄만 읽는다. target_id = 일정 번호) */
+export interface EventLog {
+  target_id: string | null;
+  action: string;
+  created_at: string;
+  meta?: unknown;
+}
+
+/** 마감 칸은 글 · 일정 "내용"이 아니다(신청 마감 · 마감 풀기 · 정원 자동 마감 — event-notice.sql 의 내용 비교에서도 뺀다) */
+const CLOSE_FIELDS = new Set(['is_closed', 'closed_reason', 'over_capacity_ok']);
+const CLOSE_ACTIONS = new Set(['event.close', 'event.reopen', 'event.autoclose']);
+
+function closeLog(l: EventLog): boolean {
+  if (CLOSE_ACTIONS.has(l.action)) return true;
+  if (l.action !== 'event.update') return false;
+  const meta = l.meta && typeof l.meta === 'object' ? (l.meta as Record<string, unknown>) : {};
+  const fields = Array.isArray(meta.fields) ? meta.fields : [];
+  return fields.length > 0 && fields.every((f) => typeof f === 'string' && CLOSE_FIELDS.has(f));
+}
+
+/**
+ * 요청 뒤 바뀐 것이 일정의 마감뿐인가(PR #259 재채점 권고 1 — 마감 · 마감 풀기만으로 "요청 뒤 바뀜" 확인을 묻지 않게).
+ * 글 시각은 그대로이고 일정 시각만 늦어졌으며, 그 사이 이 일정의 활동 기록이 모두 마감 · 마감 풀기이고,
+ * 지금 일정 시각이 그 기록 하나(같은 거래의 now()) 또는 방문자 신청으로 된 정원 자동 마감(기록 없음 — closed_at = updated_at)으로 설명될 때만 true.
+ * 기록을 못 읽었거나(null) 설명되지 않으면 false — 확인을 묻는 쪽(안전한 쪽). DB 반영 함수는 그대로 "다시 보았음"을 받는다.
+ */
+export function closeOnlyChange(post: AnyRow, req: EditRequest, event: AnyRow | null, logs: EventLog[] | null): boolean {
+  if (!event || logs === null) return false;
+  const postNow = tsOf(post.updated_at);
+  if (postNow === null || postNow !== tsOf(req.base_updated_at)) return false;
+  const base = tsOf(req.base_event_updated_at);
+  const now = tsOf(event.updated_at);
+  if (base === null || now === null || now <= base) return false;
+  const mine = logs.filter((l) => String(l.target_id ?? '') === String(event.id ?? '') && (tsOf(l.created_at) ?? 0) > base);
+  if (!mine.every(closeLog)) return false;
+  if (mine.some((l) => tsOf(l.created_at) === now)) return true;
+  return event.is_closed === true && event.closed_reason === 'full' && tsOf(event.closed_at) === now;
+}
+
+/** 일정들의 활동 기록(since 뒤). 표가 없거나 못 읽거나 너무 많으면 null(마감뿐인지 모름 — 확인을 묻는다) */
+export async function loadEventLogs(supabase: SupabaseClient, eventIds: string[], since: string | null): Promise<EventLog[] | null> {
+  if (!eventIds.length) return [];
+  let q = supabase.from('audit_logs').select('target_id,action,created_at,meta').eq('target_type', 'events').in('target_id', eventIds);
+  if (since) q = q.gt('created_at', since);
+  const { data, error } = await q.order('created_at', { ascending: true }).limit(500);
+  if (error || !Array.isArray(data) || data.length >= 500) return null;
+  return data as EventLog[];
 }
 
 /** 본문 줄 견주기: 앞 · 뒤에 없는 줄을 표시(긴 글을 나란히 볼 때 바뀐 줄만 눈에 띄게) */

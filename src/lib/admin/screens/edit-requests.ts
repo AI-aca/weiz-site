@@ -40,7 +40,7 @@ import { loadEvent, previewEvent } from '../event-pair';
 import { eventCheckTexts, validateEventRow } from '../post-event-input';
 import { CONSENT_LABEL, POST_TYPE_LABEL, needsConsent, toFiles, toImages, toPost, type Post, type PostType } from '../../posts';
 import { templateBlockText } from '../../post-template';
-import { maskedPhotos, photoGate, templateGate } from '../template-gate';
+import { bodyImageLines, maskedPhotos, photoGate, templateGate } from '../template-gate';
 import {
   EDIT_TEXT,
   applyEditRequest,
@@ -53,6 +53,8 @@ import {
   mediaOf,
   returnEditRequest,
   staleRequest,
+  closeOnlyChange,
+  loadEventLogs,
   withRequest,
   type DiffRow,
   type EditRequest,
@@ -90,10 +92,26 @@ export function editRequestSection(ctx: AdminContext): HTMLElement {
     }
     const ids = got.items.map((r) => r.post_id);
     const [{ data }, names] = await Promise.all([
-      ctx.supabase.from('posts').select('id,type,center_id,title,status,updated_at').in('id', ids),
+      ctx.supabase.from('posts').select('id,type,center_id,title,status,updated_at,template,event_id').in('id', ids),
       adminNames(ctx, got.items.map((r) => r.requested_by)),
     ]);
     const posts = new Map(((data ?? []) as Row[]).map((p) => [Number(p.id), p]));
+    // 설명회 안내 글은 짝 일정 시각도 본다(일정만 바뀐 요청도 "요청 뒤 공개 글이 바뀜" — PR #259 재채점 권고 2). 마감만 바뀐 것은 빼고(권고 1)
+    const evIds = [...posts.values()].filter((p) => p.template === 'event_notice' && str(p.event_id)).map((p) => str(p.event_id));
+    const evRes = evIds.length ? await ctx.supabase.from('events').select('id,updated_at,is_closed,closed_reason,closed_at').in('id', evIds) : { data: [], error: null };
+    const events = new Map(((evRes.data ?? []) as Row[]).map((e) => [str(e.id), e]));
+    const eventOf = (p: Row | null): Row | null => (p && p.template === 'event_notice' ? (events.get(str(p.event_id)) ?? { id: p.event_id, updated_at: null }) : null);
+    const needLogs = got.items.filter((r) => {
+      const p = posts.get(r.post_id) ?? null;
+      return p && eventOf(p) && staleRequest(p, r, eventOf(p)) && !staleRequest(p, r);
+    });
+    const since = needLogs.map((r) => r.base_event_updated_at ?? '').sort()[0] || null;
+    const logs = needLogs.length ? await loadEventLogs(ctx.supabase, [...new Set(needLogs.map((r) => str(posts.get(r.post_id)?.event_id)))], since) : [];
+    const staleOf = (p: Row | null, r: EditRequest): boolean => {
+      if (!p) return false;
+      const ev = eventOf(p);
+      return staleRequest(p, r, ev) && !closeOnlyChange(p, r, ev, logs);
+    };
     count.textContent = `${got.items.length}건`;
     list.replaceChildren(
       ...got.items.map((r) => {
@@ -111,7 +129,7 @@ export function editRequestSection(ctx: AdminContext): HTMLElement {
             p && str(p.status) !== 'published' ? h('span', { class: 'adm-badge adm-badge--draft' }, '공개 중 아님') : null,
           ),
           h('p', { class: 'adm-card__title' }, str(p?.title) || `글 ${r.post_id}`),
-          h('p', { class: 'adm-card__meta', 'data-edit-from': '' }, [requestLine(names, r), p && staleRequest(p, r) ? '요청 뒤 공개 글이 바뀜' : ''].filter(Boolean).join(' · ')),
+          h('p', { class: 'adm-card__meta', 'data-edit-from': '' }, [requestLine(names, r), staleOf(p, r) ? '요청 뒤 공개 글이 바뀜' : ''].filter(Boolean).join(' · ')),
           h('div', { class: 'adm-card__actions' }, h('a', { class: 'adm-btn adm-btn--primary', href: `#edit-${r.post_id}` }, '바뀐 곳 보기')),
         );
       }),
@@ -151,8 +169,15 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
   const rows = diffRows(post, event, req);
   const published = str(post.status) === 'published';
   const type = str(post.type) as PostType;
-  const stale = staleRequest(post, req, event);
-  const [names, phones] = await Promise.all([adminNames(ctx, [req.requested_by]), centerPhones(ctx.supabase)]);
+  const [names, phones, logs] = await Promise.all([
+    adminNames(ctx, [req.requested_by]),
+    centerPhones(ctx.supabase),
+    // 일정만 바뀌었으면 그 사이 기록을 읽어 마감 · 마감 풀기뿐인지 본다(PR #259 재채점 권고 1)
+    event && staleRequest(post, req, event) && !staleRequest(post, req) ? loadEventLogs(ctx.supabase, [str(event.id)], req.base_event_updated_at) : Promise.resolve(null),
+  ]);
+  // 마감뿐이면 "요청 뒤 바뀜" 확인을 묻지 않는다. DB 반영 함수는 일정 시각이 다르면 "다시 보았음"을 받아야 하므로 그때는 화면이 대신 보낸다
+  const closeOnly = closeOnlyChange(post, req, event, logs);
+  const stale = staleRequest(post, req, event) && !closeOnly;
 
   const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-edit-error': '' });
   const fail = (m: string, focus?: HTMLElement | null) => {
@@ -190,6 +215,7 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
     ),
     !published ? h('p', { class: 'adm-lock-note', role: 'note', 'data-edit-unpublished': '' }, EDIT_TEXT.pausedOwner) : null,
     stale ? h('p', { class: 'adm-lock-note', role: 'note', 'data-edit-stale': '' }, EDIT_TEXT.stale) : null,
+    closeOnly ? h('p', { class: 'adm-help', role: 'note', 'data-edit-close-only': '' }, EDIT_TEXT.closeOnly) : null,
     h(
       'section',
       { class: 'adm-section', 'aria-labelledby': 'edit-diff-h' },
@@ -247,7 +273,9 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
   const tcheck = templateGate({ ...afterPost, newsletter_month: str(post.newsletter_month) || null });
   const gateInput = { ...afterPost, author_id: post.author_id, requested_by: req.requested_by };
   const photoView = maskedPhotos(post.type, post.template) ? photoReview(gateInput) : null;
-  const pg = photoGate(gateInput);
+  // 이미 공개된 사진(가림 기록이 없는 옛 센터 이야기 포함)은 막지 않는다 — DB post_edit_guard 와 같게, 총괄은 사진 확인 칸에서 보고 확인(PR #259 재채점 권고 6)
+  const kept = { images: toImages(post.images).map((i) => i.url), body: bodyImageLines(post.body).map((b) => b.url), cover: str(post.cover_url) || null };
+  const pg = photoGate({ ...gateInput, kept });
   const soon = templateBlockText(post.template);
   const consentMissing = needsConsent(str(after.category)) && after.consent_confirmed !== true;
   const eventBad = eventAfter ? validateEventRow(eventAfter)[0] ?? null : null;
@@ -286,7 +314,7 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
     if (eventBad) return fail(`일정을 고친 뒤 ${EDIT_TEXT.apply}하세요: ${eventBad.message} ${EDIT_TEXT.fixByReturn}`);
     if (staleBox && !staleBox.checked) return fail(EDIT_TEXT.staleNeeds, staleBox);
     if (!window.confirm(EDIT_TEXT.applyConfirm)) return setBusy(false);
-    const err = await applyEditRequest(ctx.supabase, req, post, event, stale);
+    const err = await applyEditRequest(ctx.supabase, req, post, event, stale || closeOnly);
     if (err) return fail(errorText(err));
     // 공개 글에서 빠진 옛 사진 · 첨부(반영으로 글에서 빠짐)는 지운다 — 글 편집 화면의 [빼기] 뒤 저장과 같다
     for (const url of mediaAfterApply(mediaOf(post), mediaOf(after))) await removeMedia(ctx.supabase, url);

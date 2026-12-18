@@ -309,3 +309,16 @@ test('photoGate: 모양이 틀린 기록(가린 곳 없음 표시와 수가 어�
   const r2 = photoGate({ type: 'story', template: null, images: [img(1)], template_data: { photo_checks: [{ ...bad, faces: 0, none: false }] } });
   assert.equal(!r2.ok && r2.code, 'unchecked');
 });
+
+test('photoGate kept(공개 글 수정 요청 — PR #259 재채점 권고 6): 이미 공개된 사진 · 본문 그림 · 대표는 기록 없이도 통과, 새 사진은 그대로 막음', () => {
+  const post = { type: 'story', template: null, images: [img(1)], cover_url: url(1), body: `글\n![a](${url(1)})`, template_data: null };
+  assert.equal(photoGate(post).ok, false, '고치기 전: 옛 사진도 기록이 없으면 막힘');
+  const kept = { images: [url(1)], body: [url(1)], cover: url(1) };
+  assert.equal(photoGate({ ...post, kept }).ok, true, '공개 글의 옛 사진은 통과');
+  const more = photoGate({ ...post, images: [img(1), img(2)], kept });
+  assert.equal(more.ok, false, '요청에 새로 넣은 사진은 기록이 있어야 함');
+  assert.equal(more.ok === false && more.code, 'unchecked');
+  assert.equal(photoGate({ ...post, body: `글\n![b](${url(3)})`, kept }).ok, false, '새 본문 그림 줄');
+  assert.equal(photoGate({ ...post, images: [img(1), img(2)], cover_url: url(2), kept, template_data: { photo_checks: [check(2)] } }).ok, true, '새 사진 + 가림 기록');
+  assert.equal(photoGate({ ...post, cover_url: url(4), kept }).ok, false, '목록 밖 새 대표');
+});
