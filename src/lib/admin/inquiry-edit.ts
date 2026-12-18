@@ -49,7 +49,7 @@ export const VERBAL_CONSENT_HELP = `개인정보 수집 · 이용(목적: ${PURP
 
 export const INQUIRY_EDIT_TEXT = {
   edit: '예약 내용 고치기',
-  create: '직접 예약 넣기',
+  create: '새 예약 직접 넣기',
   createTitle: '직접 예약 넣기(전화 · 방문)',
   save: '고친 내용 저장',
   createSave: '예약 넣기',

@@ -152,3 +152,7 @@ test('예약함 설정 · 목록 엔진이 고치기 · 넣기를 잇는다(상�
   assert.match(sub, /\n\s+editNode,\n\s+memoBlock,/);
   assert.match(sub, /notice \? h\('p', \{ class: 'adm-help', role: 'status', 'data-detail-notice': '' \}, notice\) : null/);
 });
+
+test('넣기 단추 이름은 관리자 화면의 새로 만들기 단추 꼴(D4 "새 ○○ 넣기")', () => {
+  assert.match(INQUIRY_EDIT_TEXT.create, /^새 .+ \S*(쓰기|만들기|넣기)$/);
+});

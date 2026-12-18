@@ -20,7 +20,7 @@ import { tables as fakeTables } from '../../../../scripts/admin-audit/screens.mj
 const OUT = path.join(ROOT, 'reports', 'inbox-edit');
 const TEXT = {
   edit: '예약 내용 고치기',
-  create: '직접 예약 넣기',
+  create: '새 예약 직접 넣기',
   notReady: '예약 내용 고치기 · 직접 예약 넣기는 아직 준비 중입니다. 서버 준비가 끝나면 쓸 수 있습니다.',
   sunday: '일요일은 예약을 받지 않습니다(다섯 센터 모두 평일 · 토요일만). 다른 날짜를 골라 주세요.',
   closed: '송도센터는 일 · 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.',
