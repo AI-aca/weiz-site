@@ -11,6 +11,8 @@
  *   Auth: getUser(토큰 확인) · admin.getUserById(이메일 · 최근 로그인 · 차단) · admin.updateUserById(ban_duration)
  *   DB: admins(select · insert · update) · admin_approvals(select · insert · update · delete — 이 함수만, supabase/google-auth.sql) · centers(id 읽기)
  *       · rpc audit_log_write(활동 로그 — supabase/audit-logs.sql, Item 155. 실패해도 계정 작업은 그대로)
+ *       · admin_centers(select) · admin_approvals.extra_center_ids · rpc admin_centers_set(여러 센터 — supabase/multi-center.sql 묶음 MC, Item 166).
+ *         묶음 MC 가 없는 DB(표 없음 — PGRST205 · 42P01)면 묶음 전처럼 한 센터만 다룬다(그 칸은 읽지도 쓰지도 않음).
  *
  * 환경변수(선택)
  *   ADMIN_ALLOWED_ORIGINS : 호출을 허용할 사이트 주소 목록(쉼표 구분, 예: https://도메인,http://localhost:4321)
@@ -33,10 +35,22 @@ const ALLOWED_ORIGINS = (Deno.env.get('ADMIN_ALLOWED_ORIGINS') ?? '')
 
 const ADMIN_COLUMNS = 'id,name,role,center_id,created_at,is_master,is_active';
 const APPROVAL_COLUMNS = 'email,status,user_id,name,role,center_id,created_at,updated_at,reviewed_by';
+/** 표 · 칸이 없다는 오류(묶음 MC 전 DB): Data API 의 PGRST205(표) · PGRST204(칸), PostgreSQL 42P01 · 42703 */
+const MISSING = new Set(['PGRST205', 'PGRST204', '42P01', '42703']);
 
 function makeDeps(): Deps {
   const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
   const err = (e: { code?: string; message?: string } | null) => (e ? { code: e.code, message: e.message } : null);
+  // 묶음 MC 가 있나(요청마다 한 번만 묻는다). 있으면 사전 등록의 더 맡을 센터 칸도 읽는다
+  let ready: Promise<boolean> | null = null;
+  const centersReady = () =>
+    (ready ??= (async () => {
+      const { error } = await admin.from('admin_centers').select('admin_id', { head: true, count: 'exact' }).limit(1);
+      if (!error) return true;
+      if (error.code && MISSING.has(error.code)) return false;
+      throw new Error(`admin_centers:${error.code}`);
+    })());
+  const approvalColumns = async (): Promise<string> => ((await centersReady().catch(() => false)) ? `${APPROVAL_COLUMNS},extra_center_ids` : APPROVAL_COLUMNS);
   return {
     async getCaller(authorization) {
       const { data, error } = await admin.auth.getUser(authorization.replace(/^Bearer /, ''));
@@ -66,18 +80,18 @@ function makeDeps(): Deps {
       return err(error);
     },
     async getApproval(email) {
-      const { data, error } = await admin.from('admin_approvals').select(APPROVAL_COLUMNS).eq('email', email).maybeSingle();
+      const { data, error } = await admin.from('admin_approvals').select(await approvalColumns()).eq('email', email).maybeSingle();
       if (error) throw new Error(`admin_approvals:${error.code}`);
-      return (data as ApprovalRow | null) ?? null;
+      return (data as unknown as ApprovalRow | null) ?? null;
     },
     async listApprovals() {
       const { data, error } = await admin
         .from('admin_approvals')
-        .select(APPROVAL_COLUMNS)
+        .select(await approvalColumns())
         .in('status', ['pre_approved', 'pending'])
         .order('created_at');
       if (error) throw new Error(`admin_approvals:${error.code}`);
-      return (data ?? []) as ApprovalRow[];
+      return (data ?? []) as unknown as ApprovalRow[];
     },
     async countPending() {
       const { count, error } = await admin.from('admin_approvals').select('email', { count: 'exact', head: true }).eq('status', 'pending');
@@ -122,6 +136,19 @@ function makeDeps(): Deps {
         p_actor_role: entry.actor_role ?? null,
         p_actor_name: entry.actor_name ?? null,
       });
+      return err(error);
+    },
+    centersReady,
+    async extraCenters(ids) {
+      const out = new Map<string, string[]>();
+      if (!ids.length) return out;
+      const { data, error } = await admin.from('admin_centers').select('admin_id,center_id').in('admin_id', ids);
+      if (error) throw new Error(`admin_centers:${error.code}`);
+      for (const r of (data ?? []) as { admin_id: string; center_id: string }[]) out.set(r.admin_id, [...(out.get(r.admin_id) ?? []), r.center_id]);
+      return out;
+    },
+    async setCenters(id, centers) {
+      const { error } = await admin.rpc('admin_centers_set', { p_admin: id, p_centers: centers });
       return err(error);
     },
     now: () => Date.now(),

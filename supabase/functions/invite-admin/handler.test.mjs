@@ -150,6 +150,40 @@ function world(over = {}) {
     now: () => NOW,
     log: (code) => w.logs.push(code),
   };
+  // 묶음 MC(supabase/multi-center.sql) 흉내: w.mc 가 true 면 표가 있는 DB. admin_centers_set 처럼 대표 센터를 고르고 줄을 맞춘다
+  w.extra = [];
+  if (w.mc) {
+    const ORDER = ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon'];
+    Object.assign(w.deps, {
+      async centersReady() {
+        if (w.fail.centersReady) throw new Error('probe');
+        return true;
+      },
+      async extraCenters(ids) {
+        if (w.fail.extraCenters) throw new Error('db');
+        const m = new Map();
+        for (const r of w.extra.filter((x) => ids.includes(x.admin_id))) m.set(r.admin_id, [...(m.get(r.admin_id) ?? []), r.center_id]);
+        return m;
+      },
+      async setCenters(id, centers) {
+        w.calls.push(['setCenters', id, centers]);
+        if (w.fail.setCenters) return w.fail.setCenters;
+        const a = w.admins.find((x) => x.id === id);
+        if (!a) return { code: 'P0002' };
+        const set = [...new Set(centers)];
+        if (a.role === 'owner') {
+          if (set.length) return { code: '22023' };
+          w.extra = w.extra.filter((x) => x.admin_id !== id);
+          return null;
+        }
+        if (!set.length || set.some((c) => !w.centers.has(c))) return { code: '22023' };
+        const primary = set.includes(a.center_id) ? a.center_id : [...set].sort((x, y) => ORDER.indexOf(x) - ORDER.indexOf(y))[0];
+        a.center_id = primary;
+        w.extra = w.extra.filter((x) => x.admin_id !== id).concat(set.filter((c) => c !== primary).map((c) => ({ admin_id: id, center_id: c })));
+        return null;
+      },
+    });
+  }
   w.call = (body, opts = {}) =>
     handle({ method: opts.method ?? 'POST', authorization: opts.authorization === undefined ? BEARER : opts.authorization, body }, w.deps);
   w.as = (id) => {
@@ -253,9 +287,9 @@ test('claim · request_access: Google 이 아닌 계정(이메일 가입 · 이�
 test('claim: 이미 활성 관리자면 approved(마스터 표시 포함), 비활성 · 차단 중이면 disabled', async () => {
   const w = world();
   let r = await w.as(ID.master).call({ action: 'claim' });
-  assert.deepEqual(r, { status: 200, body: { status: 'approved', admin: { id: ID.master, name: '원장', role: 'owner', center_id: null, is_master: true } } });
+  assert.deepEqual(r, { status: 200, body: { status: 'approved', admin: { id: ID.master, name: '원장', role: 'owner', center_id: null, is_master: true, center_ids: [] } } });
   r = await w.as(ID.songdo).call({ action: 'claim' });
-  assert.deepEqual(r.body.admin, { id: ID.songdo, name: '송도 실장', role: 'manager', center_id: 'songdo', is_master: false });
+  assert.deepEqual(r.body.admin, { id: ID.songdo, name: '송도 실장', role: 'manager', center_id: 'songdo', is_master: false, center_ids: ['songdo'] });
   admin(w, ID.songdo).is_active = false;
   assert.deepEqual((await w.call({ action: 'claim' })).body, { status: 'disabled' });
   admin(w, ID.songdo).is_active = true;
@@ -269,7 +303,7 @@ test('claim: 사전 등록(센터 관리자)이면 첫 로그인에 admins 로 �
   const w = world();
   w.approvals.push({ email: 'pre@example.com', status: 'pre_approved', user_id: null, name: '배곧 실장', role: 'manager', center_id: 'baegot' });
   const r = await w.as(ID.pre).call({ action: 'claim' });
-  assert.deepEqual(r, { status: 200, body: { status: 'approved', admin: { id: ID.pre, name: '배곧 실장', role: 'manager', center_id: 'baegot', is_master: false } } });
+  assert.deepEqual(r, { status: 200, body: { status: 'approved', admin: { id: ID.pre, name: '배곧 실장', role: 'manager', center_id: 'baegot', is_master: false, center_ids: ['baegot'] } } });
   assert.deepEqual({ ...admin(w, ID.pre), created_at: null }, { id: ID.pre, name: '배곧 실장', role: 'manager', center_id: 'baegot', created_at: null, is_master: false, is_active: true });
   assert.equal(approval(w, 'pre@example.com'), undefined);
   // 두 번째 로그인은 admins 를 먼저 본다
@@ -375,7 +409,7 @@ test('request_access: 사전 등록이 있으면 요청 대신 바로 편입', a
   const w = world();
   w.approvals.push({ email: 'pre@example.com', status: 'pre_approved', user_id: null, name: '사전', role: 'manager', center_id: 'gimpo' });
   const r = await w.as(ID.pre).call({ action: 'request_access', name: '무시' });
-  assert.deepEqual(r.body, { status: 'approved', admin: { id: ID.pre, name: '사전', role: 'manager', center_id: 'gimpo', is_master: false } });
+  assert.deepEqual(r.body, { status: 'approved', admin: { id: ID.pre, name: '사전', role: 'manager', center_id: 'gimpo', is_master: false, center_ids: ['gimpo'] } });
   assert.equal(approval(w, 'pre@example.com'), undefined);
 });
 
@@ -461,7 +495,8 @@ test('list: 관리자(예전 화면 칸 + is_master · is_active, disabled = 비
   // owner2 는 차단 중이지만 is_active 인 총괄 — 문은 막히고, 원장님으로 목록을 본다
   const r = await w.as(ID.master).call({ action: 'list' });
   assert.equal(r.status, 200);
-  assert.deepEqual(Object.keys(r.body).sort(), ['admins', 'pending', 'pre_approved']);
+  assert.deepEqual(Object.keys(r.body).sort(), ['admins', 'multi_center', 'pending', 'pre_approved']);
+  assert.equal(r.body.multi_center, false, '묶음 MC 를 묻지 못하는 진입점은 묶음 전');
   assert.deepEqual(r.body.admins[0], {
     id: ID.master,
     name: '원장',
@@ -475,6 +510,7 @@ test('list: 관리자(예전 화면 칸 + is_master · is_active, disabled = 비
     invited_at: null,
     confirmed: true,
     disabled: false,
+    center_ids: [],
   });
   assert.deepEqual(
     r.body.admins.map((a) => [a.id, a.disabled, a.is_active, a.confirmed]),
@@ -484,8 +520,8 @@ test('list: 관리자(예전 화면 칸 + is_master · is_active, disabled = 비
       [ID.songdo, true, false, true],
     ],
   );
-  assert.deepEqual(r.body.pre_approved, [{ email: 'pre@example.com', name: '사전', role: 'manager', center_id: 'gimpo', created_at: 'c1', updated_at: 'u1' }]);
-  assert.deepEqual(r.body.pending, [{ email: 'request@example.com', name: '요청', role: null, center_id: null, created_at: 'c2', updated_at: 'u2' }]);
+  assert.deepEqual(r.body.pre_approved, [{ email: 'pre@example.com', name: '사전', role: 'manager', center_id: 'gimpo', center_ids: ['gimpo'], created_at: 'c1', updated_at: 'u1' }]);
+  assert.deepEqual(r.body.pending, [{ email: 'request@example.com', name: '요청', role: null, center_id: null, center_ids: [], created_at: 'c2', updated_at: 'u2' }]);
   assert.equal(JSON.stringify(r.body).includes('stranger@example.com'), false);
 });
 
@@ -586,7 +622,7 @@ test('pre_approve: 같은 이메일의 대기 요청이 있으면 지정한 권�
   const w = world();
   w.approvals.push({ email: 'request@example.com', status: 'pending', user_id: ID.req, name: '요청 이름', role: null, center_id: null });
   const r = await w.call({ action: 'pre_approve', email: 'request@example.com', name: '청라 실장', role: 'manager', center_id: 'cheongna' });
-  assert.deepEqual(r.body, { status: 'approved', admin: { id: ID.req, name: '청라 실장', role: 'manager', center_id: 'cheongna', is_master: false } });
+  assert.deepEqual(r.body, { status: 'approved', admin: { id: ID.req, name: '청라 실장', role: 'manager', center_id: 'cheongna', is_master: false, center_ids: ['cheongna'] } });
   assert.equal(approval(w, 'request@example.com'), undefined);
   assert.equal(admin(w, ID.req).role, 'manager');
 });
@@ -648,7 +684,7 @@ test('approve_request: 대기 요청을 지정한 권한 · 센터로 승인(이
   const w = world();
   w.approvals.push({ email: 'request@example.com', status: 'pending', user_id: ID.req, name: '요청 이름', role: null, center_id: null });
   const r = await w.call({ action: 'approve_request', email: 'request@example.com', role: 'manager', center_id: 'songdo' });
-  assert.deepEqual(r.body, { status: 'approved', admin: { id: ID.req, name: '요청 이름', role: 'manager', center_id: 'songdo', is_master: false } });
+  assert.deepEqual(r.body, { status: 'approved', admin: { id: ID.req, name: '요청 이름', role: 'manager', center_id: 'songdo', is_master: false, center_ids: ['songdo'] } });
   assert.equal(approval(w, 'request@example.com'), undefined);
   // 승인된 사람이 로그인
   assert.equal((await w.as(ID.req).call({ action: 'claim' })).body.status, 'approved');
@@ -960,4 +996,139 @@ test('활동 로그: 기록이 실패해도(함수 없음 · 예외) 계정 작�
   const r2 = await v.as(ID.master).call({ action: 'enable', user_id: ID.songdo });
   assert.equal(r2.status, 200);
   assert.deepEqual(v.logs, ['audit']);
+});
+
+// ───────────────────── 여러 센터(Item 166 — 묶음 MC) ─────────────────────
+
+const extraOf = (w, id) => w.extra.filter((x) => x.admin_id === id).map((x) => x.center_id).sort();
+
+test('여러 센터 · 묶음 MC 가 없는 DB: 2곳 이상은 409 로 거절(조용히 1곳으로 줄이지 않음), 1곳 목록은 지금처럼', async () => {
+  const w = world();
+  let r = await w.call({ action: 'update', user_id: ID.songdo, center_id: 'songdo', center_ids: ['songdo', 'cheongna'] });
+  assert.deepEqual([r.status, errorOf(r)], [409, TEXT.multiOff]);
+  assert.equal(admin(w, ID.songdo).center_id, 'songdo');
+  r = await w.call({ action: 'pre_approve', email: 'new@example.com', name: '새', role: 'manager', center_id: 'songdo', center_ids: ['songdo', 'gimpo'] });
+  assert.deepEqual([r.status, errorOf(r)], [409, TEXT.multiOff]);
+  assert.equal(approval(w, 'new@example.com'), undefined);
+  r = await w.call({ action: 'update', user_id: ID.songdo, center_ids: ['gimpo'] });
+  assert.equal(r.status, 200);
+  assert.equal(admin(w, ID.songdo).center_id, 'gimpo');
+  assert.equal(w.calls.filter((c) => c[0] === 'setCenters').length, 0);
+  assert.equal((await w.call({ action: 'list' })).body.multi_center, false);
+});
+
+test('여러 센터 · 목록: 맡은 센터 전체(대표 먼저) · 사전 등록의 더 맡을 센터 · multi_center true', async () => {
+  const w = world({ mc: true });
+  w.extra.push({ admin_id: ID.songdo, center_id: 'cheongna' });
+  w.approvals.push({ email: 'pre@example.com', status: 'pre_approved', user_id: null, name: '사전', role: 'manager', center_id: 'gimpo', extra_center_ids: ['sanbon'], created_at: 'c', updated_at: 'u', reviewed_by: null });
+  const r = await w.call({ action: 'list' });
+  assert.equal(r.body.multi_center, true);
+  assert.deepEqual(r.body.admins.map((a) => a.center_ids), [[], [], ['songdo', 'cheongna']]);
+  assert.deepEqual(r.body.pre_approved[0].center_ids, ['gimpo', 'sanbon']);
+  // 더 맡은 센터를 못 읽으면 1곳으로 보이지 않고 500(다시 시도)
+  w.fail.extraCenters = true;
+  assert.equal((await w.call({ action: 'list' })).status, 500);
+});
+
+test('여러 센터 · 권한 저장: 센터 관리자 그대로면 맞추기 한 번(빼는 센터도 함께), 대표 센터를 고르면 그대로, 같은 목록은 "바꿀 내용 없음"', async () => {
+  const w = world({ mc: true });
+  let r = await w.call({ action: 'update', user_id: ID.songdo, center_id: 'songdo', center_ids: ['songdo', 'cheongna', 'baegot'] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(admin(w, ID.songdo).center_id, 'songdo');
+  assert.deepEqual(extraOf(w, ID.songdo), ['baegot', 'cheongna']);
+  r = await w.call({ action: 'update', user_id: ID.songdo, center_id: 'songdo', center_ids: ['baegot', 'songdo', 'cheongna'] });
+  assert.deepEqual([r.status, errorOf(r)], [400, TEXT.nothing]);
+  // 송도를 빼고 청라를 대표로
+  r = await w.call({ action: 'update', user_id: ID.songdo, center_id: 'cheongna', center_ids: ['cheongna', 'gimpo'] });
+  assert.equal(r.status, 200);
+  assert.equal(admin(w, ID.songdo).center_id, 'cheongna');
+  assert.deepEqual(extraOf(w, ID.songdo), ['gimpo']);
+  // 맞추기를 먼저 부르고(한 거래) 대표 센터 고치기는 그다음
+  const order = w.calls.filter((c) => c[0] === 'setCenters' || c[0] === 'updateAdmin').slice(-2).map((c) => c[0]);
+  assert.deepEqual(order, ['setCenters', 'updateAdmin']);
+  // 다시 1곳으로: 더 맡은 센터 줄이 비어 지금과 같은 한 센터 관리자
+  r = await w.call({ action: 'update', user_id: ID.songdo, center_ids: ['gimpo'] });
+  assert.equal(r.status, 200);
+  assert.deepEqual([admin(w, ID.songdo).center_id, extraOf(w, ID.songdo)], ['gimpo', []]);
+  // 맞추기 실패면 409 · 500(권한 그대로)
+  w.fail.setCenters = { code: 'XX000' };
+  r = await w.call({ action: 'update', user_id: ID.songdo, center_ids: ['gimpo', 'sanbon'] });
+  assert.equal(r.status, 500);
+  assert.deepEqual(extraOf(w, ID.songdo), []);
+});
+
+test('여러 센터 · 예전 화면(center_id 만): 대표 센터만 바꾸고 더 맡은 센터는 그대로 둔다', async () => {
+  const w = world({ mc: true });
+  w.extra.push({ admin_id: ID.songdo, center_id: 'cheongna' });
+  let r = await w.call({ action: 'update', user_id: ID.songdo, name: '이름만' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(extraOf(w, ID.songdo), ['cheongna']);
+  r = await w.call({ action: 'update', user_id: ID.songdo, center_id: 'gimpo' });
+  assert.equal(r.status, 200);
+  assert.deepEqual([admin(w, ID.songdo).center_id, extraOf(w, ID.songdo)], ['gimpo', ['cheongna']]);
+  // 더 맡은 센터를 대표로 고르면 더 맡은 줄에서는 빠진다(겹침 없음)
+  r = await w.call({ action: 'update', user_id: ID.songdo, center_id: 'cheongna' });
+  assert.equal(r.status, 200);
+  assert.deepEqual([admin(w, ID.songdo).center_id, extraOf(w, ID.songdo)], ['cheongna', []]);
+});
+
+test('여러 센터 · 역할 바꾸기: 센터 → 총괄이면 더 맡은 센터 줄을 지우고, 총괄 → 센터면 보낸 목록만(옛 줄을 되살리지 않음)', async () => {
+  const w = world({ mc: true });
+  w.extra.push({ admin_id: ID.songdo, center_id: 'cheongna' });
+  let r = await w.call({ action: 'update', user_id: ID.songdo, role: 'owner' });
+  assert.equal(r.status, 200);
+  assert.deepEqual([admin(w, ID.songdo).role, admin(w, ID.songdo).center_id, extraOf(w, ID.songdo)], ['owner', null, []]);
+  r = await w.call({ action: 'update', user_id: ID.songdo, role: 'manager', center_ids: ['baegot', 'sanbon'] });
+  assert.equal(r.status, 200);
+  assert.deepEqual([admin(w, ID.songdo).role, admin(w, ID.songdo).center_id, extraOf(w, ID.songdo)], ['manager', 'baegot', ['sanbon']]);
+  // 총괄에게 센터 목록은 거절
+  r = await w.call({ action: 'update', user_id: ID.owner2, center_ids: ['songdo'] });
+  assert.deepEqual([r.status, errorOf(r)], [400, TEXT.ownerCenter]);
+});
+
+test('여러 센터 · 입력 확인: 빈 목록 · 6곳 이상 · 겹침 · 없는 센터 · 배열 아님은 400', async () => {
+  const w = world({ mc: true });
+  for (const center_ids of [[], ['songdo', 'songdo'], ['songdo', 'nowhere'], 'songdo', ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon', 'songdo2']]) {
+    const r = await w.call({ action: 'update', user_id: ID.songdo, center_ids });
+    assert.deepEqual([r.status, errorOf(r)], [400, TEXT.center], JSON.stringify(center_ids));
+  }
+});
+
+test('여러 센터 · 사전 등록 → 첫 로그인: 더 맡을 센터 칸에 적고, 첫 로그인 때 맡은 센터 전체로 들어온다', async () => {
+  const w = world({ mc: true });
+  let r = await w.call({ action: 'pre_approve', email: 'pre@example.com', name: '둘', role: 'manager', center_id: 'gimpo', center_ids: ['sanbon', 'gimpo'] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual([approval(w, 'pre@example.com').center_id, approval(w, 'pre@example.com').extra_center_ids], ['gimpo', ['sanbon']]);
+  r = await w.as(ID.pre).call({ action: 'claim' });
+  assert.deepEqual(r.body.admin.center_ids, ['gimpo', 'sanbon']);
+  assert.deepEqual([admin(w, ID.pre).center_id, extraOf(w, ID.pre)], ['gimpo', ['sanbon']]);
+  // 다시 로그인해도 같은 센터
+  assert.deepEqual((await w.call({ action: 'claim' })).body.admin.center_ids, ['gimpo', 'sanbon']);
+  // 다시 사전 등록하면 예전 더 맡을 센터를 지운다(1곳)
+  w.as(ID.master);
+  await w.call({ action: 'pre_approve', email: 'other@example.com', name: '셋', role: 'manager', center_id: 'songdo', center_ids: ['songdo', 'baegot'] });
+  await w.call({ action: 'pre_approve', email: 'other@example.com', name: '셋', role: 'manager', center_id: 'songdo' });
+  assert.deepEqual(approval(w, 'other@example.com').extra_center_ids, []);
+});
+
+test('여러 센터 · 승인: 대기 요청을 여러 센터로 승인, 맞추기에 실패하면 알린다(대표 센터만 남은 채)', async () => {
+  const w = world({ mc: true });
+  w.approvals.push({ email: 'request@example.com', status: 'pending', user_id: ID.req, name: '요청', role: null, center_id: null });
+  let r = await w.call({ action: 'approve_request', email: 'request@example.com', role: 'manager', center_ids: ['cheongna', 'songdo'] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.admin.center_ids, ['cheongna', 'songdo']);
+  assert.deepEqual([admin(w, ID.req).center_id, extraOf(w, ID.req)], ['cheongna', ['songdo']]);
+  const w2 = world({ mc: true });
+  w2.approvals.push({ email: 'request@example.com', status: 'pending', user_id: ID.req, name: '요청', role: null, center_id: null });
+  w2.fail.setCenters = { code: 'XX000' };
+  r = await w2.call({ action: 'approve_request', email: 'request@example.com', role: 'manager', center_ids: ['cheongna', 'songdo'] });
+  assert.deepEqual([r.status, errorOf(r)], [500, TEXT.centersFailed]);
+  assert.deepEqual([admin(w2, ID.req).center_id, extraOf(w2, ID.req)], ['cheongna', []]);
+  // 본인의 첫 로그인은 맞추기 실패여도 대표 센터로 들어온다(기록만)
+  const w3 = world({ mc: true });
+  w3.approvals.push({ email: 'pre@example.com', status: 'pre_approved', user_id: null, name: '사전', role: 'manager', center_id: 'gimpo', extra_center_ids: ['sanbon'] });
+  w3.fail.setCenters = { code: 'XX000' };
+  r = await w3.as(ID.pre).call({ action: 'claim' });
+  assert.deepEqual([r.body.status, r.body.admin.center_ids], ['approved', ['gimpo']]);
+  assert.ok(w3.logs.includes('centers_set:XX000'));
 });
