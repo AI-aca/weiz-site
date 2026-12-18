@@ -18,7 +18,8 @@ const path = (rel) => new URL(`../../${rel}`, import.meta.url);
 const read = (rel) => readFileSync(path(rel), 'utf8');
 const BUNDLE = read('supabase/multi-center.sql');
 const REVERT = read('supabase/multi-center-revert.sql');
-const TEST_SQL = read('supabase/tests/multi-center-test.sql');
+// Windows 새 체크아웃(core.autocrlf)은 CRLF — 잘라 내기 · 줄 맞추기가 같게 LF 로
+const TEST_SQL = read('supabase/tests/multi-center-test.sql').replace(/\r\n/g, '\n');
 const KEEP_PRIMARY = "set local weiz.mc_revert_keep_primary = 'yes';";
 const MD5 = {
   can_manage: { old: 'a3b4e63ebeb8f17044ea70895a9fd8f6', new: 'fd5cda67a8baee2af76560e192106c88' },
