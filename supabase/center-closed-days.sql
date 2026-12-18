@@ -13,7 +13,7 @@
 --        제약 centers_closed_weekdays_check: 1~6 밖 값 · null 원소 거절. 임시 휴원일(명절 등) 칸은 만들지 않는다(원장님: 공휴일 · 명절에도 여는 날이 많음).
 --        읽기 권한: centers 표 읽기(centers_read — 방문자는 공개 센터만)를 그대로 따른다(칸 단위 권한 없음). 고치기도 지금 centers_update(can_manage)
 --        · centers_owner 그대로 — 센터 정보 화면에서 운영시간 글을 고치던 사람이 같은 범위에서 고친다(권한이 넓어지지 않음).
---   CD-2 처음 값(지금 운영 글에서 읽히는 값과 같음 — 가짜 자료 시험 src/components/forms/tests/booking-more.test.ts 가 글 읽기 결과와 견준다):
+--   CD-2 처음 값(지금 운영 글에서 읽히는 값과 같음 — 가짜 자료 시험 src/components/forms/tests/closed-days.test.ts 가 글 읽기 결과와 견준다):
 --        송도 · 김포한강 = '{1}'(월요일), 청라 · 시흥배곧 = '{}'(없음). 그 밖의 센터(산본 등)는 null 로 둔다 — 지금처럼 글 읽기.
 --        이미 값이 있는 센터는 건드리지 않는다(다시 실행해도 관리자가 고른 값이 그대로).
 --   CD-3 트리거 inquiries_closed_day_guard(예약 넣기 · 희망 날짜나 센터를 바꾸는 고치기 전): 희망 날짜의 요일이 그 센터의 closed_weekdays 에 있으면 거절(22023).
