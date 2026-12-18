@@ -70,6 +70,10 @@ export const ACTION_LABEL: Readonly<Record<string, string>> = {
   'post.unpublish': '글 내림',
   'post.status_change': '글 상태 변경',
   'post.delete': '글 삭제',
+  'post.edit_request': '공개 글 수정 요청',
+  'post.edit_withdraw': '수정 요청 거둠',
+  'post.edit_return': '수정 요청 돌려보냄',
+  'post.edit_apply': '수정 요청 반영',
   'event.create': '일정 새로 만듦',
   'event.update': '일정 고침',
   'event.request_review': '일정 확인 요청',
@@ -142,6 +146,11 @@ export const FIELD_LABEL: Readonly<Record<string, string>> = {
   return_reason: '돌려보낸 사유',
   event_id: '연결 일정',
   event_at: '일시',
+  ends_at: '끝나는 시각',
+  apply_until: '신청 마감 시각',
+  target: '대상',
+  target_grades: '대상 학년',
+  enrolled_only: '재원생 대상',
   location: '장소',
   capacity: '정원',
   is_visible: '공개',
@@ -351,6 +360,11 @@ export function detailLines(row: Pick<LogRow, 'action' | 'target_type' | 'target
   if (Array.isArray(meta.fields)) {
     out.push(['바뀐 칸', meta.fields.length ? meta.fields.map((f) => fieldLabel(String(f))).join(', ') : '—']);
     used.add('fields');
+  }
+  // 수정 요청 · 반영(supabase/edit-requests.sql): 설명회 일정에서 바뀐 칸 이름
+  if (Array.isArray(meta.event_fields)) {
+    if (meta.event_fields.length) out.push(['바뀐 일정 칸', meta.event_fields.map((f) => fieldLabel(String(f))).join(', ')]);
+    used.add('event_fields');
   }
   // 명단 내려받기(supabase/seats-export.sql admin_export_log): 건수 · 조건(서버가 쉬운 말로 적은 글 — 찾는 글은 없음)
   if (typeof meta.rows === 'number') {

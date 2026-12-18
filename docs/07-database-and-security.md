@@ -910,6 +910,36 @@ SQL 이 없는 DB(개발용 등)에서 화면: 예약함은 칸 없음 오류(42
 
 화면은 묶음이 없는 DB 에서도 지금처럼 움직이므로 배포는 화면 먼저, SQL 나중. 동시에 누르기는 PGlite(한 연결)로 잠금 문장 · 순서를 확인했고, 두 연결 실제 동시 실행은 운영 · 로컬 PostgreSQL 에서 확인하지 않았다(PC 에 PostgreSQL 없음).
 
+## 공개된 글의 수정 요청 — 묶음 ER (Item 166, 원장님 결정 2026-12-18 "글은 그대로 보이고 수정 요청 → 총괄 확인 뒤 바뀜") · **운영 DB 미적용**
+
+파일 `supabase/edit-requests.sql`(되돌림 `edit-requests-revert.sql` — 남은 요청이 있으면 멈춤, 시험 `supabase/tests/edit-requests-test.sql` 운영 · PGlite 같은 파일 108건 · `edit-requests-pglite.test.mjs`). 만드는 것 · 바꾸지 않는 것 · 적용 뒤 확인은 파일 머리말.
+
+| 번호 | 만드는 것 |
+|---|---|
+| ER-1 | 표 `post_edit_requests`(글 번호가 기본 키 — 글 하나에 요청 하나, 상태 open · returned, 바꿀 글 칸 `post_values` · 바꿀 일정 칸 `event_values`(설명회·간담회 안내 글만), 읽은 글 시각 · 읽은 일정 시각(`base_event_updated_at`), 요청한 사람 · 시각, 돌려보낸 사유(1~300자, returned 일 때만), 확인한 사람 · 시각). 바꿀 칸에는 공개 글과 **다른 칸만** 담는다(서버가 고름 — 반영 때 그 사이 총괄이 고친 다른 칸을 옛 값으로 덮지 않게). 글이 지워지면 요청도 지워진다 |
+| ER-2 | RLS 읽기 정책 하나: `can_manage(글의 센터)`(총괄은 전부, 센터 관리자는 자기 센터 글의 요청만 — admins.center_id 를 직접 읽지 않음). 넣기 · 고치기 · 지우기 정책 없음, 표 권한은 authenticated 읽기만. 방문자(anon)는 권한 없음 |
+| ER-3 | 함수 넷(security definer · `search_path = public, pg_temp` · 실행은 authenticated 만): `post_edit_request_submit`(보내기 · 다시 보내기 — can_manage, 공개 글만, 바뀐 칸 없으면 22023, 맨 위 고정(pinned)을 바꾸면 22023 — 고정은 수정 요청 칸이 아님), `post_edit_request_withdraw`(거두기 — can_manage), `post_edit_request_return`(돌려보내기 — 함수 안에서 is_owner(), 사유 필수), `post_edit_request_apply`(반영 — 함수 안에서 is_owner(), 공개 중인 글만. 설명회 안내 글은 짝 함수 `event_notice_update`(5G)로 글 · 일정을 한 거래로). 반영 인자는 `(글 번호, 요청 시각, 화면에서 본 글 시각, 화면에서 본 일정 시각, 다시 보았음)`: 글 줄 · 요청 줄 · 일정 줄을 잠그고 화면에서 본 시각과 다르면 P0001(비교 화면을 연 뒤 바뀜 — 덮어쓰지 않음). 요청을 만든 뒤 글 · 일정이 바뀌었으면(읽은 시각 ≠ 지금) `p_stale_ok` 없이는 P0001 "요청을 만든 뒤 공개 글이 바뀌었습니다" |
+| ER-3b | 검사 함수 `post_edit_guard`(definer, 누구에게도 실행 권한 없음 — 보내기 · 반영 함수 안에서만): 바꾼 뒤 글 · 일정 글자(제목 · 요약 · 본문 · 장소 · 대상 · 일정 설명 · 틀 주제)에 주민번호 · 이메일 · 휴대전화(센터 대표 전화 `centers.phone` 은 허용, 숨은 글자는 지우고 봄)가 있으면 22023. 센터 이야기는 새 사진에 가림 기록(`template_data.photo_checks`)이 없거나, 대표 사진 · 본문 새 사진 줄이 가려지지 않았으면 22023. 사람 이름 · 금지 문구 · 틀 자료 · 일정 유효성은 화면(총괄 확인 화면)이 새 글 확인 대기와 같은 검사로 막는다 |
+| ER-4 | 활동 로그: `post.edit_request` · `post.edit_withdraw` · `post.edit_return` · `post.edit_apply`(meta 는 바뀐 칸 이름만 — 사유 · 본문 원문은 적지 않음). 반영하면 글 · 일정이 바뀐 줄(post.update · event.update)도 남는다 |
+
+바꾸지 않는 것: posts · events 표 · 칸 · 제약 · 트리거(posts_guard · events_guard · event_pair_check) · 정책 · 방문자 칸 권한, can_manage · is_owner · audit_log_write · event_notice_*, 보관함 정책. 총괄이 직접 고치는 길은 지금처럼 바로 바뀐다.
+
+권한 정리(표에 옮길 줄):
+
+| 누구 | post_edit_requests 읽기 | 보내기 · 다시 보내기 · 거두기 | 돌려보내기 · 반영 |
+|---|---|---|---|
+| 방문자(anon) | 없음(42501) | 없음 | 없음 |
+| 센터 관리자 | 자기 센터 글의 요청만(can_manage) | 자기 센터의 공개 중인 글만 | 없음(42501) |
+| 총괄 관리자 | 전부 | 모든 공개 글(공통 글 포함) | 전부(함수 안에서 is_owner) |
+
+적용 차례(총괄, 원장님께 여쭌 뒤 — 시험은 rollback, [적용]만 운영을 바꾼다):
+
+1. [시험] `supabase/tests/edit-requests-test.sql` → "EDIT_REQUESTS_TEST total=108 mismatches=0"
+2. [적용] `supabase/edit-requests.sql`
+3. [확인] edit-requests.sql 머리말 "적용 뒤 확인"(읽기 전용)
+
+되돌리기: `supabase/edit-requests-revert.sql`(남은 요청이 있으면 55000 으로 멈춘다 — 반영하거나 돌려보낸 뒤 거둔 다음 되돌린다). 화면은 묶음이 없는 DB 에서 지금처럼 움직이므로(표 없음 PGRST205 → 공개 글은 잠김 · [내리기]만) 배포는 화면 먼저, SQL 나중.
+
 ## T4 완료 조건 확인 절차 (실제 프로젝트)
 
 docs/08 완료 조건 3가지를 실제 Supabase 프로젝트에서 확인한 기록은 T4 PR 에 붙인다. 순서:

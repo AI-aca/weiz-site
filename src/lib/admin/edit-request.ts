@@ -1,0 +1,421 @@
+/**
+ * 공개된 글의 "수정 요청"(Item 166, 원장님 결정 2026-12-18 — 글은 그대로 보이고 수정 요청 → 총괄 확인 뒤 바뀜).
+ * DB 묶음 ER(supabase/edit-requests.sql): 표 post_edit_requests(글 하나에 요청 하나) · 함수 post_edit_request_submit · withdraw · return · apply.
+ *
+ * - 센터 관리자가 공개 글을 고쳐 [수정 요청 보내기] → 요청 표에만 저장(방문자 화면은 그대로). 공개 글과 다른 칸만 담긴다(서버도 다시 고른다).
+ * - 총괄 관리자가 확인 대기 화면의 "공개 글 수정 요청"에서 전 · 후를 보고 [반영] 또는 [돌려보내기](사유 한 줄).
+ * - 요청한 사람은 자기 글 목록 · 글 화면에서 "수정 요청 중 / 돌려보냄(사유)"을 보고 다시 고쳐 보내거나 요청을 거둔다.
+ * - 묶음을 넣기 전 DB(표 없음 — PGRST205 · 42P01)에서는 기능이 꺼진 것으로 보고 화면은 지금처럼(센터 관리자에게 공개 글은 [내리기]만).
+ *   표를 읽다가 다른 까닭으로 실패하면 "모름"으로 보고 역시 지금처럼(고친 값을 보낼 곳이 확실하지 않으면 칸을 열지 않는다 — 값을 조용히 잃지 않게).
+ * 이 파일은 DOM 을 쓰지 않는다(단위 시험 __tests__/edit-request.test.ts 가 바로 읽는다). 그리는 일은 screens/edit-requests.ts · posts.ts · write.ts.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { mediaToRemove, type MediaSet } from './review.ts';
+import { toFiles, toImages } from '../posts.ts';
+
+export type SaveError = { message?: string; code?: string };
+type AnyRow = Readonly<Record<string, unknown>>;
+
+export type EditRequestStatus = 'open' | 'returned';
+
+export interface EditRequest {
+  post_id: number;
+  status: EditRequestStatus;
+  /** 바꿀 글 칸(공개 글과 다른 칸만) */
+  post_values: Record<string, unknown>;
+  /** 바꿀 일정 칸(설명회·간담회 안내 글만) */
+  event_values: Record<string, unknown> | null;
+  base_updated_at: string | null;
+  /** 요청할 때 짝 일정의 고친 시각(설명회·간담회 안내 글만) */
+  base_event_updated_at: string | null;
+  requested_by: string | null;
+  requested_at: string | null;
+  return_reason: string | null;
+  reviewed_at: string | null;
+  updated_at: string;
+}
+
+/** 요청에 담는 글 칸(DB post_edit_post_changes — 5G 와 같은 칸에서 맨 위 고정(pinned)을 뺌. 고정은 총괄만 바꾼다) */
+export const POST_KEYS = ['category', 'title', 'summary', 'body', 'cover_url', 'images', 'attachments', 'consent_confirmed', 'template_data'] as const;
+/** 요청에 담는 일정 칸(DB post_edit_event_changes) */
+export const EVENT_KEYS = ['kind', 'title', 'event_at', 'ends_at', 'apply_until', 'location', 'target', 'target_grades', 'enrolled_only', 'capacity', 'body'] as const;
+
+export const TABLE = 'post_edit_requests';
+export const COLUMNS = 'post_id,status,post_values,event_values,base_updated_at,base_event_updated_at,requested_by,requested_at,return_reason,reviewed_at,updated_at';
+
+export const EDIT_TEXT = {
+  open: '수정 요청 중',
+  returned: '돌려보냄',
+  send: '수정 요청 보내기',
+  resend: '고쳐서 다시 보내기',
+  withdraw: '수정 요청 거두기',
+  apply: '반영',
+  return: '돌려보내기',
+  sent: '수정 요청을 보냈습니다. 총괄 관리자가 반영하면 공개 글이 바뀝니다.',
+  withdrawn: '수정 요청을 거뒀습니다. 공개 글은 그대로입니다.',
+  applied: '반영했습니다. 공개 글이 바뀌었습니다.',
+  returnedDone: '돌려보냈습니다. 공개 글은 그대로입니다.',
+  managerNote: '공개 중인 글입니다. 고친 내용은 "수정 요청"으로 따로 저장되고, 총괄 관리자가 반영할 때까지 방문자에게는 지금 글이 그대로 보입니다.',
+  openNote: '총괄 관리자가 확인하고 있습니다. 반영되기 전까지 방문자에게는 지금 공개된 글이 보입니다. 더 고쳐 다시 보내거나 요청을 거둘 수 있습니다.',
+  returnedNote: '총괄 관리자가 돌려보냈습니다. 공개 글은 그대로입니다. 고쳐서 다시 보내거나 요청을 거두세요.',
+  ownerNote: '이 글에 센터 관리자의 수정 요청이 있습니다. 직접 고치면 공개 글이 바로 바뀌고, 수정 요청은 따로 남습니다.',
+  ownerOpen: '수정 요청 보기',
+  noChange: '바뀐 내용이 없습니다. 고친 뒤 보내세요.',
+  notPublished: '이 글은 지금 공개 중이 아닙니다. 반영할 수 없으니 돌려보내 주세요.',
+  stale: '요청을 만든 뒤 공개 글(또는 일정)이 바뀌었습니다. 아래 "지금"은 바뀐 뒤의 공개 글입니다. 반영하면 요청한 칸이 지금 값을 덮어씁니다 — 바뀐 곳을 다시 보고 반영하거나 돌려보내세요.',
+  staleConfirm: '요청을 만든 뒤 바뀐 공개 글(위 "지금")을 다시 보았습니다',
+  staleNeeds: '요청을 만든 뒤 공개 글이 바뀌었습니다. 바뀐 곳을 다시 보고 아래 확인 칸을 고른 뒤 반영하거나, 돌려보내세요.',
+  /** 글을 내려 둔 사이(요청은 남음 — 총괄 결정 2026-12-18) */
+  pausedManager: '이 글은 지금 내려져 있어 수정 요청이 반영되지 않습니다. 요청은 남아 있고, 글이 다시 공개되면 총괄 관리자가 반영할 수 있습니다. 필요 없으면 요청을 거두세요.',
+  pausedOwner: '이 글은 지금 내려져 있어 수정 요청을 반영할 수 없습니다. 요청은 남아 있습니다 — 다시 공개한 뒤 반영하거나 돌려보내세요.',
+  pinnedLocked: '맨 위 고정은 수정 요청으로 바꿀 수 없습니다. 총괄 관리자가 바꿉니다.',
+  nameFix: '사람 이름이면 [돌려보내기]로 센터 관리자에게 가려 달라고 하세요. 이름이 아니면 [이름이 아닙니다]를 누르세요.',
+  fixByReturn: '반영하지 않았습니다. 고칠 곳은 [돌려보내기]로 센터 관리자에게 알리세요.',
+  /** 글쓰기 화면(설명회 안내 글) 마지막 걸음 이름 */
+  stepLabel: '수정 요청',
+  notKept: '쓰던 내용은 이 화면에 그대로 있습니다(이 기기에 보관하지 못했습니다). 화면을 닫지 말고 다시 누르세요.',
+  withdrawConfirm: '수정 요청을 거둘까요? 보낸 고친 내용은 사라지고 공개 글은 그대로입니다.',
+  applyConfirm: '반영할까요? 공개 글이 바로 바뀝니다.',
+  unpublishWithRequest: '내리면 수정 요청은 반영할 수 없게 됩니다(남은 요청은 거둘 수 있습니다). 내릴까요?',
+} as const;
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** 표 · 함수가 없는 DB(묶음 ER 적용 전)의 오류인가 — PostgREST 표 없음(PGRST205) · 함수 없음(PGRST202) · DB 42P01 */
+export function missingFeature(error: SaveError | null | undefined): boolean {
+  if (!error) return false;
+  if (error.code === 'PGRST205' || error.code === 'PGRST202' || error.code === '42P01') return true;
+  return /post_edit_request/.test(error.message ?? '') && /could not find|does not exist/i.test(error.message ?? '');
+}
+
+/** 줄 한 개를 EditRequest 로(모양이 틀린 줄은 null) */
+export function toEditRequest(raw: unknown): EditRequest | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = Number(r.post_id);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const status: EditRequestStatus = r.status === 'returned' ? 'returned' : 'open';
+  const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+  return {
+    post_id: id,
+    status,
+    post_values: obj(r.post_values) ?? {},
+    event_values: obj(r.event_values),
+    base_updated_at: str(r.base_updated_at) || null,
+    base_event_updated_at: str(r.base_event_updated_at) || null,
+    requested_by: str(r.requested_by) || null,
+    requested_at: str(r.requested_at) || null,
+    return_reason: str(r.return_reason) || null,
+    reviewed_at: str(r.reviewed_at) || null,
+    updated_at: str(r.updated_at),
+  };
+}
+
+/** 글 하나의 요청 읽기: off(묶음 적용 전) · error(모름 — 지금처럼) · on(req 는 없으면 null) */
+export type EditLoad = { state: 'off' } | { state: 'error'; error: SaveError } | { state: 'on'; req: EditRequest | null };
+
+export async function loadEditRequest(supabase: SupabaseClient, postId: number | string): Promise<EditLoad> {
+  const { data, error } = await supabase.from(TABLE).select(COLUMNS).eq('post_id', Number(postId)).maybeSingle();
+  if (error) return missingFeature(error) ? { state: 'off' } : { state: 'error', error };
+  return { state: 'on', req: toEditRequest(data) };
+}
+
+/** 여러 글의 요청(목록 표시). 묶음 적용 전 · 실패면 null(표시 없음 — 목록은 그대로) */
+export async function loadEditRequests(supabase: SupabaseClient, postIds: readonly (number | string)[]): Promise<Map<number, EditRequest> | null> {
+  const ids = [...new Set(postIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  if (!ids.length) return new Map();
+  const { data, error } = await supabase.from(TABLE).select(COLUMNS).in('post_id', ids);
+  if (error) return null;
+  const out = new Map<number, EditRequest>();
+  for (const raw of (data ?? []) as unknown[]) {
+    const r = toEditRequest(raw);
+    if (r) out.set(r.post_id, r);
+  }
+  return out;
+}
+
+/** 총괄 관리자 확인 목록: 열린(수정 요청 중) 요청, 오래된 순. off = 묶음 적용 전 */
+export async function loadOpenRequests(supabase: SupabaseClient): Promise<{ state: 'off' } | { state: 'error'; error: SaveError } | { state: 'on'; items: EditRequest[] }> {
+  const { data, error } = await supabase.from(TABLE).select(COLUMNS).eq('status', 'open').order('requested_at', { ascending: true }).limit(200);
+  if (error) return missingFeature(error) ? { state: 'off' } : { state: 'error', error };
+  return { state: 'on', items: ((data ?? []) as unknown[]).map(toEditRequest).filter((r): r is EditRequest => r !== null) };
+}
+
+/** 열린 수정 요청 수(머리 메뉴 · 대시보드 "확인 대기" — 알림을 쓰지 않으므로 여기서 알린다). 묶음 적용 전이면 0, 못 읽으면 null */
+export async function countOpenRequests(supabase: SupabaseClient): Promise<number | null> {
+  const { data, error } = await supabase.from(TABLE).select('post_id').eq('status', 'open').limit(1000);
+  if (error) return missingFeature(error) ? 0 : null;
+  return Array.isArray(data) ? data.length : 0;
+}
+
+// ── 값 맞추기(DB post_edit_post_changes 와 같은 규칙) ─────────────────────────
+
+/** 글 칸 하나를 저장되는 꼴로: 빈 글자 → null(분류 · 요약 · 대표 이미지), 본문은 빈 글자, 사진 · 첨부는 빈 배열, 참거짓은 false */
+export function normPostValue(key: string, v: unknown): unknown {
+  switch (key) {
+    case 'category':
+    case 'summary':
+    case 'cover_url':
+      return typeof v === 'string' && v !== '' ? v : null;
+    case 'title':
+      return typeof v === 'string' ? v : null;
+    case 'body':
+      return typeof v === 'string' ? v : '';
+    case 'images':
+    case 'attachments':
+      return Array.isArray(v) ? v : [];
+    case 'pinned':
+    case 'consent_confirmed':
+      return v === true;
+    default:
+      return v === undefined ? null : v;
+  }
+}
+
+/** 순서까지 같은 값인가(JSON 으로 견줌 — 객체 열쇠 순서는 맞춰서) */
+export function sameValue(a: unknown, b: unknown): boolean {
+  return stable(a) === stable(b);
+}
+function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
+  if (v && typeof v === 'object') {
+    return `{${Object.keys(v as object)
+      .sort()
+      .filter((k) => (v as Record<string, unknown>)[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(v ?? null);
+}
+
+/** 보낼 글 칸 가운데 공개 글과 다른 칸만(요청 칸 이름만 — 상태 · 센터 · 틀은 버림) */
+export function postChanges(post: AnyRow, values: AnyRow): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of POST_KEYS) {
+    if (!Object.hasOwn(values, k)) continue;
+    const v = normPostValue(k, values[k]);
+    if (!sameValue(v, normPostValue(k, post[k]))) out[k] = v;
+  }
+  return out;
+}
+
+const tsOf = (v: unknown): number | null => {
+  if (typeof v !== 'string' || !v) return null;
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? null : t;
+};
+const blank = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+
+/** 일정 칸 하나가 지금 일정과 같은가(DB post_edit_event_changes 와 같은 규칙) */
+export function sameEventValue(key: string, a: unknown, b: unknown): boolean {
+  switch (key) {
+    case 'event_at':
+    case 'ends_at':
+    case 'apply_until':
+      return tsOf(a) === tsOf(b);
+    case 'location':
+    case 'target':
+    case 'body':
+      return blank(a) === blank(b);
+    case 'capacity': {
+      const n = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
+      return n(a) === n(b);
+    }
+    case 'target_grades':
+      return sameValue(Array.isArray(a) ? a : [], Array.isArray(b) ? b : []);
+    case 'enrolled_only':
+      return (a === true) === (b === true);
+    default:
+      return (a ?? null) === (b ?? null);
+  }
+}
+
+/** 보낼 일정 칸 가운데 지금 일정과 다른 칸만 */
+export function eventChanges(event: AnyRow, values: AnyRow): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of EVENT_KEYS) {
+    if (!Object.hasOwn(values, k)) continue;
+    if (!sameEventValue(k, values[k], event[k])) out[k] = values[k];
+  }
+  return out;
+}
+
+/** 공개 글 위에 요청한 칸을 얹은 줄(센터 관리자 화면의 칸 처음 값 · 반영 뒤 모습) */
+export function withRequest<T extends AnyRow>(post: T, req: EditRequest | null): T {
+  if (!req) return post;
+  const next: Record<string, unknown> = { ...post };
+  for (const k of POST_KEYS) if (Object.hasOwn(req.post_values, k)) next[k] = normPostValue(k, req.post_values[k]);
+  return next as T;
+}
+
+/** 지금 일정 위에 요청한 일정 칸을 얹은 줄 */
+export function eventWithRequest<T extends AnyRow>(event: T, req: EditRequest | null): T {
+  if (!req?.event_values) return event;
+  return { ...event, ...req.event_values } as T;
+}
+
+// ── 바뀐 곳(총괄 관리자 화면 전 · 후) ────────────────────────────────
+
+export type DiffKind = 'text' | 'long' | 'images' | 'files' | 'cover' | 'bool' | 'datetime' | 'list' | 'template';
+
+export interface DiffRow {
+  /** 'post.title' · 'event.event_at' 꼴 */
+  key: string;
+  label: string;
+  kind: DiffKind;
+  before: unknown;
+  after: unknown;
+}
+
+const POST_LABEL: Record<(typeof POST_KEYS)[number], [string, DiffKind]> = {
+  title: ['제목', 'text'],
+  category: ['분류', 'text'],
+  summary: ['요약', 'text'],
+  body: ['본문', 'long'],
+  cover_url: ['대표 이미지', 'cover'],
+  images: ['사진', 'images'],
+  attachments: ['첨부 파일', 'files'],
+  consent_confirmed: ['본인 · 학부모 동의 확인', 'bool'],
+  template_data: ['틀 내용(표 · 목록)', 'template'],
+};
+const EVENT_LABEL: Record<(typeof EVENT_KEYS)[number], [string, DiffKind]> = {
+  kind: ['일정 종류', 'text'],
+  title: ['일정 제목', 'text'],
+  event_at: ['설명회 날짜 · 시각', 'datetime'],
+  ends_at: ['끝나는 시각', 'datetime'],
+  apply_until: ['신청 마감', 'datetime'],
+  location: ['장소', 'text'],
+  target: ['대상 덧붙이는 말', 'text'],
+  target_grades: ['대상 학년', 'list'],
+  enrolled_only: ['재원생 대상', 'bool'],
+  capacity: ['정원', 'text'],
+  body: ['일정 설명', 'long'],
+};
+
+/** 요청에서 바뀐 칸을 "지금 → 바꾼 뒤"로. 지금 값과 같아진 칸(그 사이 총괄이 같은 값으로 고침)은 뺀다 */
+export function diffRows(post: AnyRow, event: AnyRow | null, req: EditRequest): DiffRow[] {
+  const out: DiffRow[] = [];
+  for (const k of POST_KEYS) {
+    if (!Object.hasOwn(req.post_values, k)) continue;
+    const before = normPostValue(k, post[k]);
+    const after = normPostValue(k, req.post_values[k]);
+    if (sameValue(before, after)) continue;
+    const [label, kind] = POST_LABEL[k];
+    out.push({ key: `post.${k}`, label, kind, before, after });
+  }
+  if (req.event_values) {
+    for (const k of EVENT_KEYS) {
+      if (!Object.hasOwn(req.event_values, k)) continue;
+      const before = event ? event[k] : null;
+      const after = req.event_values[k];
+      if (event && sameEventValue(k, after, before)) continue;
+      const [label, kind] = EVENT_LABEL[k];
+      out.push({ key: `event.${k}`, label, kind, before: before ?? null, after: after ?? null });
+    }
+  }
+  return out;
+}
+
+/**
+ * 요청을 만든 뒤 공개 글(설명회 안내 글이면 짝 일정도)이 바뀌었는가 — 요청할 때 기록한 시각과 지금 고친 시각이 다르면.
+ * 기록이 없으면(알 수 없음) 바뀐 것으로 본다(DB post_edit_request_apply 와 같은 판단 — 확인 없이 덮어쓰지 않게).
+ */
+export function staleRequest(post: AnyRow, req: EditRequest, event: AnyRow | null = null): boolean {
+  const differs = (now: unknown, base: string | null) => tsOf(now) === null || tsOf(base) === null || tsOf(now) !== tsOf(base);
+  if (differs(post.updated_at, req.base_updated_at)) return true;
+  return event !== null && differs(event.updated_at, req.base_event_updated_at);
+}
+
+/** 본문 줄 견주기: 앞 · 뒤에 없는 줄을 표시(긴 글을 나란히 볼 때 바뀐 줄만 눈에 띄게) */
+export function lineMarks(before: string, after: string): { before: { text: string; gone: boolean }[]; after: { text: string; added: boolean }[] } {
+  const a = before.split('\n');
+  const b = after.split('\n');
+  const inA = new Map<string, number>();
+  const inB = new Map<string, number>();
+  for (const l of a) inA.set(l, (inA.get(l) ?? 0) + 1);
+  for (const l of b) inB.set(l, (inB.get(l) ?? 0) + 1);
+  const useB = new Map(inB);
+  const useA = new Map(inA);
+  return {
+    before: a.map((text) => {
+      const n = useB.get(text) ?? 0;
+      if (n > 0) useB.set(text, n - 1);
+      return { text, gone: n === 0 };
+    }),
+    after: b.map((text) => {
+      const n = useA.get(text) ?? 0;
+      if (n > 0) useA.set(text, n - 1);
+      return { text, added: n === 0 };
+    }),
+  };
+}
+
+// ── 보관함 파일(사진 · 첨부) 정리 ───────────────────────────────
+
+export function mediaOf(row: AnyRow | null | undefined): MediaSet {
+  return { cover: row ? str(row.cover_url) || null : null, images: row ? toImages(row.images) : [], files: row ? toFiles(row.attachments) : [] };
+}
+const urlsOf = (m: MediaSet): Set<string> => new Set([m.cover, ...m.images.flatMap((i) => [i.url, i.thumb]), ...m.files.map((f) => f.url)].filter((u): u is string => !!u));
+
+/**
+ * 요청을 보낸 뒤 지울 파일: 앞 요청에만 있던 파일 · 이번에 올렸지만 넣지 않은 파일. 공개 글이 쓰는 파일은 지우지 않는다
+ * (공개 글은 반영 전까지 그대로 보여야 한다 — 공개 글 [빼기]는 반영할 때 총괄 쪽이 지운다).
+ */
+export function mediaAfterSubmit(post: MediaSet, prevRequest: MediaSet | null, kept: MediaSet, fresh: Iterable<string>): string[] {
+  const live = urlsOf(post);
+  return mediaToRemove(prevRequest ?? { cover: null, images: [], files: [] }, kept, fresh).filter((u) => !live.has(u));
+}
+
+/** 요청을 거둔 뒤 지울 파일: 요청에만 있던 파일(공개 글이 쓰는 파일은 두고) */
+export function mediaAfterWithdraw(post: MediaSet, request: MediaSet): string[] {
+  return mediaToRemove(request, post, []);
+}
+
+/** 반영한 뒤 지울 파일: 공개 글에서 빠진 옛 파일(지금 편집 화면의 [빼기] 뒤 저장과 같은 판단) */
+export function mediaAfterApply(post: MediaSet, applied: MediaSet): string[] {
+  return mediaToRemove(post, applied, []);
+}
+
+// ── 서버 호출 ─────────────────────────────────────────
+
+export async function submitEditRequest(
+  supabase: SupabaseClient,
+  post: AnyRow,
+  postValues: Record<string, unknown>,
+  eventValues: Record<string, unknown> | null,
+  req: EditRequest | null,
+): Promise<{ updatedAt: string | null; error: SaveError | null }> {
+  const { data, error } = await supabase.rpc('post_edit_request_submit', {
+    p_post: Number(post.id),
+    p_post_values: postValues,
+    p_event_values: eventValues,
+    p_base_updated_at: str(post.updated_at) || null,
+    p_request_updated_at: req?.updated_at || null,
+  });
+  return { updatedAt: typeof data === 'string' ? data : null, error: error ?? null };
+}
+
+export async function withdrawEditRequest(supabase: SupabaseClient, req: EditRequest): Promise<SaveError | null> {
+  const { error } = await supabase.rpc('post_edit_request_withdraw', { p_post: req.post_id, p_request_updated_at: req.updated_at || null });
+  return error ?? null;
+}
+
+export async function returnEditRequest(supabase: SupabaseClient, req: EditRequest, reason: string): Promise<SaveError | null> {
+  const { error } = await supabase.rpc('post_edit_request_return', { p_post: req.post_id, p_reason: reason.trim(), p_request_updated_at: req.updated_at || null });
+  return error ?? null;
+}
+
+/**
+ * 반영: 총괄이 비교 화면에서 본 공개 글 · 일정의 고친 시각을 함께 보낸다(그 사이 바뀌었으면 DB 가 거절 — 조용히 덮어쓰지 않음).
+ * staleOk: 요청을 만든 뒤 바뀐 공개 글을 다시 보았다는 확인(없으면 그런 글은 DB 가 거절).
+ */
+export async function applyEditRequest(supabase: SupabaseClient, req: EditRequest, post: AnyRow, event: AnyRow | null, staleOk: boolean): Promise<SaveError | null> {
+  const { error } = await supabase.rpc('post_edit_request_apply', {
+    p_post: req.post_id,
+    p_request_updated_at: req.updated_at || null,
+    p_post_updated_at: str(post.updated_at) || null,
+    p_event_updated_at: event ? str(event.updated_at) || null : null,
+    p_stale_ok: staleOk,
+  });
+  return error ?? null;
+}

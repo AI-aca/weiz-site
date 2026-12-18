@@ -123,7 +123,8 @@ test('화면 연결: 글 화면(정적 · 대체 주소) · 바로 보기 창은
   assert.match(modal, /ui\.body\.replaceChildren\(article\);[\s\S]{0,200}if \(kind === 'post'\) recordPostView\(Number\(article\.dataset\.postId\)\);/, '바로 보기 창: 글을 넣은 뒤');
   assert.doesNotMatch(modal.slice(modal.indexOf('function load('), modal.indexOf('function load(') + 1500), /recordPostView/, '미리 받기(load)에서 셈');
   const posts = src('src/lib/admin/screens/posts.ts');
-  assert.match(posts, /await Promise\.all\(\[readEventKinds\(page\), readViews\(page\)\]\);/);
+  // 묶음 ER: 같은 자리에서 수정 요청(readEditRequests)도 함께 읽는다
+  assert.match(posts, /await Promise\.all\(\[readEventKinds\(page\), readViews\(page\)(, readEditRequests\(page\))?\]\);/);
   assert.match(posts, /viewLine\(row, published\)/);
   const dash = src('src/lib/admin/screens/dashboard.ts');
   assert.match(dash, /readTopViews\(ctx\.supabase, ctx\.scope\)/);

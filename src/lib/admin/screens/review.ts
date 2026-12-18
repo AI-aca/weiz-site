@@ -45,6 +45,7 @@ import { TEMPLATES, problemLine, templateBlockText } from '../../post-template';
 import { CONCEPT_GATE_TEXT, maskedPhotos, photoGate, templateGate } from '../template-gate';
 import { revealBox, showFieldErrors } from '../field-error';
 import { eventsConfig, resultsConfig } from './content';
+import { editRequestSection, openEditRequest } from './edit-requests';
 import { PAIR_TEXT, loadEvent, pairErrorText, pairPosts, previewEvent, setPairStatus } from '../event-pair';
 import { EVENT_KIND_LABEL, enrolledNoticeText, eventCheckTexts, eventTargetText, isEventKind, normalizeTargetGrades, topicsOf, validateEventRow } from '../post-event-input';
 
@@ -64,6 +65,15 @@ export const reviewScreen: Mount = (body, ctx) => {
   const route = () => {
     const view = h('div', { class: 'adm-review-view adm-listwrap' });
     body.replaceChildren(view);
+    // 공개 글 수정 요청(묶음 ER — ./edit-requests.ts): #edit-글번호
+    const e = /^#edit-(\d+)$/.exec(location.hash);
+    if (e) {
+      setTitle('공개 글 수정 요청', false);
+      void openEditRequest(view, ctx, Number(e[1]), () => {
+        location.hash = '';
+      });
+      return;
+    }
     const m = /^#(post|event|result)-([\w-]+)$/.exec(location.hash);
     if (m) void openItem(view, ctx, m[1] as 'post' | 'event' | 'result', m[2]);
     else void renderList(view, ctx);
@@ -107,6 +117,8 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
   );
   body.append(
     h('p', { class: 'adm-intro' }, '센터 관리자가 확인을 요청한 글 · 일정, W-HUB 에서 받은 글과 숨긴 실적입니다. 실적은 직접 숨기거나 내린 줄도 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
+    // 공개 글 수정 요청(묶음 ER): 표가 있을 때만 보인다(적용 전 DB 에서는 칸이 스스로 빠진다)
+    editRequestSection(ctx),
     // 목록 화면 차례(총괄 결정 D4): 머리말 → 거르기 줄 → 건수 → 목록(새로 만들기 단추 없음)
     chips,
     h(
