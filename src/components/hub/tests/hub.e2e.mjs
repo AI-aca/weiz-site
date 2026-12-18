@@ -1102,6 +1102,26 @@ test('합격 실적 긴 구분 접기(Item 131, 360 먼저): 앞 줄만 보이�
         assert.equal(c.btn, null);
       }
     }
+    // 글꼴(docs/18 D2, 채점 #270 재채점): 보이는 글자의 첫 글꼴은 WEIZ Display · Pretendard 뿐 — 잘린 자리 표시는
+    // 글자가 아닌 그림(기기 글꼴 · 글꼴 조각 밖 글자 없음)이고, 화면 낭독기에는 이름으로 뜻을 전한다
+    const font = await page.evaluate(() => {
+      const ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() !== '');
+      const bad = [...document.body.querySelectorAll('*')]
+        .filter((el) => !el.closest('.sr-only') && el.checkVisibility({ visibilityProperty: true }) && ownText(el))
+        .map((el) => [el.className, getComputedStyle(el).fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '')])
+        .filter(([, f]) => f !== 'WEIZ Display' && f !== 'Pretendard');
+      const cuts = [...document.querySelectorAll('.res-fold__cut')];
+      return {
+        bad: bad.slice(0, 3),
+        cuts: cuts.length,
+        text: cuts.filter((c) => c.textContent.trim() !== '').length,
+        named: cuts.filter((c) => c.getAttribute('role') === 'img' && (c.getAttribute('aria-label') ?? '').trim() !== '').length,
+      };
+    });
+    assert.deepEqual(font.bad, [], `${width}: 사이트 글꼴 밖`);
+    assert.ok(font.cuts > 0, '잘린 자리 표시');
+    assert.equal(font.text, 0, '잘린 자리 표시는 글자 없음');
+    assert.equal(font.named, font.cuts, '잘린 자리 표시는 화면 낭독기 이름');
     // 360 에서 페이지 길이: 펼치기 전이 펼친 뒤의 1/3 아래(배포 26,594px 의 대부분이 긴 구분)
     const closedH = await page.evaluate(() => document.documentElement.scrollHeight);
     const btn = page.locator('#res-gifted_center button[data-res-fold]');

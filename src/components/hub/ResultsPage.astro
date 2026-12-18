@@ -614,14 +614,14 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
     display: grid !important;
   }
 
-  /* 잘린 자리 표시: 접힌 동안 보이는 줄 아래 "…" — 그 학년도 · 학교에 이름이 더 있다는 뜻(채점 #270 권고 1). 펼치면 · 인쇄면 없음 */
+  /* 잘린 자리 표시: 접힌 동안 보이는 줄 아래 점 세 개(글자가 아닌 그림 — 기기 글꼴 · 글꼴 조각 밖 글자를 쓰지 않음, docs/18 D2. 화면 낭독기에는 role=img 이름 "이름이 더 있음") — 그 학년도 · 학교에 이름이 더 있다는 뜻(채점 #270 권고 1). 펼치면 · 인쇄면 없음 */
   .res :global(.res-fold__cut) {
-    margin: -4px 0 8px;
-    font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
-    font-size: 20px;
-    line-height: 1;
-    color: var(--c-body);
-    text-align: center;
+    display: block;
+    width: 24px;
+    height: 4px;
+    margin: 4px auto 14px;
+    /* 4px 네모 점 셋 — 색이 바로 바뀌는 무늬(번지는 그라데이션 아님, D5) · 모서리 0(D4) */
+    background: linear-gradient(90deg, var(--c-body) 0 4px, transparent 4px) 0 0 / 10px 4px repeat-x;
   }
 
   .res :global(.res-cat[data-open] .res-fold__cut) {
