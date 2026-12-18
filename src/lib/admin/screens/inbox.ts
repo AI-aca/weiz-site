@@ -19,6 +19,8 @@ import { inquiryFind } from './inbox-find';
 
 /** 글자 찾기 목록 칸(카드: 이름 · 종류 · 상태 · 센터 · 연락처(가림) · 학교 · 학년 · 희망 일시 · 접수 · 관심 분야 꼬리표, 찾기: 이름 · 학교 · 연락처) */
 export const INQUIRY_LIST_COLUMNS = 'id,center_id,kind,status,student_name,school,grade,parent_phone,preferred_date,preferred_time,message,created_at';
+/** 글자 찾기 1단계 칸(찾기 비교: 이름 · 학교 · 연락처) — 상한까지 이 칸만 읽고, 맞은 줄 중 화면에 보일 줄만 INQUIRY_LIST_COLUMNS 로 */
+export const INQUIRY_MATCH_COLUMNS = 'id,student_name,school,parent_phone';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -69,6 +71,8 @@ export const inquiriesConfig: SubmissionConfig = {
   // 글자 찾기(최대 2000건)는 카드 · 찾기 비교에 쓰는 칸만 — 관리자 메모 · 숨긴 사람 · 동의 · 과목 · 방식 · 일정 잇기는 상세를 열 때 한 건만(PR #253 채점 막는 문제 #2).
   // message 는 카드의 관심 분야 꼬리표(parseInterest)에 쓴다
   listSelect: INQUIRY_LIST_COLUMNS,
+  // 맞지 않는 줄의 학부모 자유 글(message)까지 받지 않게 2단계로(PR #253 채점 권고 #1)
+  matchSelect: INQUIRY_MATCH_COLUMNS,
   centerColumn: 'center_id',
   statuses: INQUIRY_STATUS,
   memoColumn: 'admin_memo',

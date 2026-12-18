@@ -24,6 +24,11 @@ test('?no= 로 채우는 글 대체 주소(view/)와 RSS 파일을 빼고 글 �
   ]);
 });
 
+test('글 목록 찾기 자료(/post-find/*.json — 페이지가 아님)는 사이트맵에 넣지 않는다(Item 166 가-9)', () => {
+  const urls = sitemapUrls(['notices/', 'post-find/hub-notice.json', 'post-find/songdo-story.json'], 'https://example.com');
+  assert.deepEqual(urls, ['https://example.com/notices/']);
+});
+
 test('XML 특수문자를 이스케이프한다', () => {
   const xml = sitemapXml(['https://example.com/?a=1&b=2']);
   assert.match(xml, /<loc>https:\/\/example\.com\/\?a=1&amp;b=2<\/loc>/);

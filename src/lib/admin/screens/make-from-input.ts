@@ -209,7 +209,7 @@ const otherWarnings = (warnings: readonly string[], chars: number, limit: number
 export const INPUT_TYPE: Readonly<Record<AskField['input'], string>> = { date: 'date', time: 'time', month: 'month', grade: 'text', days: 'text', subject: 'text', text: 'text' };
 export const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목', subject: '예: 수학' };
 
-export function makeInput(host: InputHost): { drawInput(): void; redraw(): void; probe(): Promise<void> } {
+export function makeInput(host: InputHost): { drawInput(): void; redraw(): void; goOff(fromRead?: boolean): void; probe(): Promise<void> } {
   const { ctx, root, announcer, st } = host;
   const choices = kindChoices(host.centerId);
   /** 관문 틀은 센터 이야기 — 센터가 정해졌을 때만 고르기에 보인다 */
@@ -235,6 +235,22 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       // 누르던 칸 · 단추(되묻기 상자 등)가 꺼짐으로 사라졌다: 초점을 잃지 않게 꺼짐 안내로
       root.querySelector<HTMLElement>('[data-ai-off], [data-mf-off]')?.focus({ preventScroll: true });
     }
+  }
+
+  /**
+   * AI 가 꺼졌다(늦은 스위치 응답 · 서버 ai_off · 읽는 도중 꺼진 뒤 실패): 꺼짐 화면으로 바꾼다(적어 둔 메모 · 되묻기 답은 그대로).
+   * fromRead: [자료 읽기] · [넣고 읽기]를 눌러 단추가 잠기며 초점이 몸통으로 빠졌으면 꺼짐 안내로 옮긴다(PR #252 권고 #1).
+   * 초점이 메모 칸 등에 남아 안내를 읽지 않으면 화면 읽기에 알린다(권고 #2).
+   */
+  function goOff(fromRead = false): void {
+    st.aiOff = true;
+    st.error = '';
+    redraw();
+    const box = root.querySelector<HTMLElement>('[data-ai-off]');
+    if (!box) return;
+    const a = document.activeElement;
+    if (fromRead && (!a || a === document.body)) box.focus({ preventScroll: true });
+    if (document.activeElement !== box) announcer.textContent = [...box.querySelectorAll('p')].map((p) => p.textContent).join(' ');
   }
 
   async function probe(): Promise<void> {
@@ -754,13 +770,9 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     st.file = texts && items.length === 1 && items[0].kind === 'hwp' && !memoOn ? (items[0].format ?? null) : oldFile?.kind === 'hwp' ? (oldFile.format ?? null) : null;
     const r = await callExtract(ctx, request);
     st.busy = false;
-    if (r.kind === 'failed' && r.aiOff) {
-      // 스위치 읽기가 늦어 놓친 꺼짐을 서버가 알려 왔다: 오류 줄 대신 꺼짐 화면(적어 둔 메모 · 되묻기 답은 그대로)
-      st.aiOff = true;
-      st.error = '';
-      redraw();
-      return;
-    }
+    // 스위치 읽기가 늦어 놓친 꺼짐을 서버가 알려 왔거나, 읽는 도중 꺼짐이 왔는데 서버가 다른 오류(500 · 통신)로 끝났다:
+    // 오류 줄 · 다시 살아난 [자료 읽기] 대신 꺼짐 화면(PR #252 권고 #3 — 눌러도 반응 없는 단추를 남기지 않는다)
+    if (r.kind === 'failed' ? r.aiOff || st.aiOff : r.kind === 'confirm' && st.aiOff) return goOff(true);
     if (r.kind === 'failed') return host.showError(r.message);
     if (r.kind === 'confirm') {
       // 서버가 더 찾은 이름 의심: 보낸 글에서 앞뒤 문맥을 붙여 묻는다
@@ -784,5 +796,5 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     host.onDone(done);
   }
 
-  return { drawInput, redraw, probe };
+  return { drawInput, redraw, goOff, probe };
 }
