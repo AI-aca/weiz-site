@@ -67,7 +67,7 @@ export function recordText(r: MaskRecord): string {
 }
 
 /**
- * 원장님 확인 화면 · 사진 칸의 기록 배지(계획서 Kc7Lq2Wx9Tn4Rb8 9-3 그대로): "얼굴 3 · 이름 1 · 자동 2" / "가린 곳 없음 — 선생님 확인".
+ * 원장님 확인 화면 · 사진 칸의 기록 배지(계획서 Kc7Lq2Wx9Tn4Rb8 9-3 그대로): "얼굴 3 · 이름 1 · 자동 2" / "가린 곳 없음 — 올린 관리자 확인".
  * 자동은 자동 찾기가 놓은 얼굴 스티커 수(사람이 확인한 것 포함) — 0이면 쓰지 않는다. 이름은 네모 가리개 수.
  */
 export function badgeText(r: MaskRecord): string {
@@ -80,7 +80,8 @@ export function badgeText(r: MaskRecord): string {
 }
 /** W-HUB 가 보낸 내신 우수자 그림(가리기 대상 아님 — template-gate.ts whubImage) */
 export const WHUB_BADGE = 'W-HUB 에서 받은 그림';
-export const NONE_BADGE = '가린 곳 없음 — 선생님 확인';
+// 확인한 사람은 화면의 역할 이름으로(관리자 점검 1219 C-7 — 관리자 화면에 "선생님"이라는 역할이 없다. 계획서 9-3 의 "선생님 확인"을 바꿈)
+export const NONE_BADGE = '가린 곳 없음 — 올린 관리자 확인';
 
 /** 기록을 사진 차례대로 다시 세운다: 사진에 없는 줄은 버리고, 같은 주소가 여럿이면 처음 것만(사진을 빼거나 순서를 바꿀 때 기록도 같이) */
 export function orderChecks(urls: readonly string[], checks: readonly PhotoCheck[]): PhotoCheck[] {

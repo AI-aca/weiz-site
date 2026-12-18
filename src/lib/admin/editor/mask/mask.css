@@ -213,6 +213,14 @@
   gap: 4px;
 }
 
+/* 키보드 안내는 손가락으로만 쓰는 기기(마우스 · 키보드 없음)에서 숨긴다(관리자 점검 1219 C-8 — 360 휴대폰에서 자리만 차지).
+   화면 읽기 프로그램용 사진 칸 설명(aria-label)에는 그대로 남는다 */
+@media (hover: none) and (pointer: coarse) {
+  .adm-mask__help [data-mask-keys] {
+    display: none;
+  }
+}
+
 .adm-mask__size {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

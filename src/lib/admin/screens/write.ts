@@ -182,7 +182,7 @@ import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionR
 import type { AiRequestTemplate } from '../ai-sources';
 import { MF_TEXT, makeFromHref } from '../make-from-read';
 import { centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
-import { DONE_TEXT, editedTime, returnedBadge, statusBadge } from '../review-ui';
+import { DONE_TEXT, SITE_TEXT, editedTime, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
 import {
@@ -271,7 +271,7 @@ export const SWITCH_ASK = (n: number) => `가리지 않은 사진 ${n}장은 빠
 
 /** 원장님이 공개 글을 고쳐 [저장]한 뒤 안내(N2): 공개된 글의 페이지는 빌드 때 만든 정적 페이지라 사이트를 다시 빌드한 뒤 바뀐다
  *  (docs/12 "발행 후 자동 빌드" · docs/17 3절 — 자동 다시 빌드는 AUTO_DEPLOY 를 켜야 돈다). 언제 빌드되는지는 이 화면이 알 수 없어 적지 않는다. */
-export const SAVED_FIX_TEXT = '방문자 글 페이지는 사이트를 다시 빌드한 뒤 바뀝니다.';
+export const SAVED_FIX_TEXT = SITE_TEXT.later;
 
 /** 자동 보관 간격(입력이 멈춘 뒤) — 글쓰기 화면과 같다 */
 const AUTOSAVE_MS = 600;
@@ -839,7 +839,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const keep = row ? offer(d) : true;
     const ok = keep ? saveDraft(keyNow(), d) : (clearDraft(keyNow()), false);
     storeFailed = keep && !ok;
-    autosaveText = ok ? `이 기기에 자동 보관 ${formatDateTime(new Date(d.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE} · 서버에는 저장 전` : '';
+    // 확인 요청 · 수정 요청을 보낸 뒤에는 "서버에는 저장 전"을 남기지 않는다(관리자 점검 1219 C-5)
+    autosaveText = ok && !afterRequest ? `이 기기에 자동 보관 ${formatDateTime(new Date(d.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE} · 서버에는 저장 전` : '';
     const el = root.querySelector('[data-autosave]');
     if (el) el.textContent = autosaveText;
   }
@@ -1246,7 +1247,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function stepNav(): HTMLElement {
     const list = steps();
     const at = list.findIndex((s) => s.key === step);
-    const finished = afterRequest || (row !== null && statusOf(row) !== 'draft');
+    // 공개 글의 수정 요청(asking)은 보내기 전까지 마지막 걸음을 끝남으로 표시하지 않는다(관리자 점검 1219 C-6)
+    const finished = afterRequest || (row !== null && statusOf(row) !== 'draft' && !asking());
     return h(
       'ol',
       { class: 'adm-steps', 'aria-label': `${screenTitle()} 단계`, 'data-step-nav': '' },
@@ -1331,7 +1333,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 아래 고정 버튼 줄(버튼만) + 바로 위 안내 · 오류 · 자동 보관 표시. 글쓰기 화면과 같은 틀(.adm-post-actions). */
   function footer(buttons: HTMLElement[], note = ''): { notes: HTMLElement; bar: HTMLElement } {
     const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-post-error': '' });
-    const autosave = h('p', { class: 'adm-autosave', 'aria-live': 'polite', 'data-autosave': '' }, autosaveText);
+    const autosave = h('p', { class: 'adm-autosave', 'aria-live': 'polite', 'data-autosave': '' }, afterRequest ? '' : autosaveText);
     const notes = h('div', { class: 'adm-post-notes', 'data-post-notes': '' }, note ? h('p', { class: 'adm-help', 'data-step-note': '' }, note) : null, errorBox, autosave);
     const bar = h('div', { class: 'adm-post-actions', 'data-post-actions': '' }, h('div', { class: 'adm-form__actions', 'data-count': String(buttons.length) }, buttons));
     return { notes, bar };
@@ -4064,6 +4066,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ereq = again.req;
     }
     afterRequest = true;
+    autosaveText = '';
     draw();
     announcer.textContent = EDIT_TEXT.sent;
   }
@@ -4138,7 +4141,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             published
               ? savedFix
                 ? SAVED_FIX_TEXT
-                : '사이트에 바로 보입니다.'
+                : SITE_TEXT.now
               : isEv()
                 ? `총괄 관리자가 공개하면 안내 글은 홈페이지 ${POST_TYPE_LABEL[type]}에, 일정은 설명회 목록에 함께 올라갑니다. 돌려보내면 사유와 함께 둘 다 임시저장으로 돌아옵니다.`
                 : `총괄 관리자가 공개하면 홈페이지 ${POST_TYPE_LABEL[type]}에 올라갑니다. 돌려보내면 사유와 함께 이 글이 임시저장으로 돌아옵니다.`,

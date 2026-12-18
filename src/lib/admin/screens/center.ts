@@ -9,6 +9,7 @@ import { errorText, h, loadErrorText, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 import { SUBJECT } from '../labels';
 import { coordCheck, type CoordName } from '../center-coord';
+import { SITE_TEXT } from '../review-ui';
 
 interface TextField {
   name: string;
@@ -181,6 +182,6 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
       return;
     }
     for (const [input, text] of warns.slice(0, 1)) input.closest('.adm-field')?.append(h('p', { class: 'adm-help', role: 'status', 'data-coord-warn': '' }, text));
-    toast('센터 정보를 저장했습니다. 사이트 다시 빌드 후 반영됩니다.');
+    toast(`센터 정보를 저장했습니다. ${SITE_TEXT.later}`);
   });
 }
