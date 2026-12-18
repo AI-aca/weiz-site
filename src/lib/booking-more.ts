@@ -232,6 +232,8 @@ function say(el: HTMLElement | null, text: string, call?: ScheduleCenter): void 
  * - 날짜 칸 최솟값을 한국 시간 오늘로.
  * - 일요일이면 일요일 안내, 센터가 쉬는 날이면 휴무 안내([data-day-hint]) — 둘 다 센터 전화 걸기 링크를 붙이고 희망 시간을 모두 막는다. 여는 날인데 고를 시간이 없으면 같은 자리에 전화 안내 + 센터 전화 걸기 링크. 다른 날짜를 고르면 곧바로 거둔다.
  * - 시간 칸에서 그날 맞지 않는 시간은 고를 수 없게(disabled). 이미 고른 시간이 맞지 않게 되면 비우고 그 사실을 시간 칸 아래([data-time-hint], role=status)에 알린다.
+ *   그 알림은 알린 날짜에만 둔다 — 날짜를 다시 바꾸거나 시간을 새로 고르면 거둔다(일요일 → 평일로 고친 뒤에도 "12월 20일(일)에는…"이 남던 것, 방문자 점검 2026-12-19 나3).
+ *   같은 날짜로 다시 불려도(센터 칸 · 첫 초점) 알림은 그대로 둔다.
  */
 export function syncSchedule(form: HTMLFormElement, center: ScheduleCenter | undefined, now: number = Date.now()): void {
   const date = form.querySelector<HTMLInputElement>('[name="preferred_date"]');
@@ -261,7 +263,8 @@ export function syncSchedule(form: HTMLFormElement, center: ScheduleCenter | und
     time.value = '';
     const why = slotFit(iso, picked, now) === 'past' ? '오늘 이미 지난 시간이라' : `${dateText(iso)}에는 고를 수 없는 시간이라`;
     say(timeHint, `고르셨던 희망 시간(${picked})은 ${why} 비웠습니다. 다시 골라 주세요.`);
-  } else if (picked || !iso) say(timeHint, '');
+    if (timeHint) timeHint.dataset.forDate = iso;
+  } else if (picked || !iso || timeHint?.dataset.forDate !== iso) say(timeHint, '');
 }
 
 /**

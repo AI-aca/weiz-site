@@ -142,6 +142,13 @@ try {
   }
   if (values.length < 40) fails.push(`잰 글자 칸이 ${values.length}개뿐 — 기울기 구역을 찾지 못함(시험 고장)`);
   if (!values.some((v) => v.tag.startsWith('p.tracks__programs'))) fails.push('목표별 트랙 과정 글자를 재지 못함(시험 고장)');
+  // 센터 로드맵 머리 설명글(15px 보통 굵기, 기울기 밝은 쪽): 센터 화면 · 폭마다 꼭 잰다(방문자 점검 2026-12-19 다5 — 점검 도구가 1280 에서 4.39 로 읽은 글).
+  // 그 4.39 는 720px 요소 상자 안에서 글자 속 픽셀이 0.4% 문턱 아래라 가장자리 색 번짐 픽셀(#BCACAC 근처)을 글자 색으로 잡은 값이었다 — 글자 색 #C8D2E2 / 가장 밝은 바탕 #264980 = 5.87
+  for (const route of ROUTES.filter((r) => r !== '/')) {
+    for (const width of WIDTHS) {
+      if (!values.some((v) => v.tag === 'p.roadmap__lead' && v.key.startsWith(`${route} ${width} `))) fails.push(`${route} ${width}: 센터 로드맵 머리 설명글(p.roadmap__lead)을 재지 못함(시험 고장)`);
+    }
+  }
 } catch (e) {
   fails.push(`시험 오류: ${e.stack ?? e}`);
 } finally {

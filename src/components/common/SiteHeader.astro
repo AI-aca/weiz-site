@@ -1,14 +1,14 @@
 ---
 /**
  * 통합 헤더(docs/03 상단 헤더, docs/04 0절).
- * 모바일: 로고(그림 + 이름 글자) · [상담 예약] · 햄버거 → 펼침 메뉴(항목 52px, 18px).
+ * 모바일: 로고(그림 + 이름 글자) · [예약하기] · 햄버거 → 펼침 메뉴(항목 52px, 18px).
  * PC(1024+): 가운데 메뉴 노출, 햄버거 숨김. 방문자 로그인 링크는 두지 않는다.
  */
 import { BRAND, HUB_NAV } from '../../lib/site';
 import Logo from './Logo.astro';
 
 interface Props {
-  /** [상담 예약] 버튼 목적지. 통합 메인은 같은 페이지의 '#reserve' 를 넘긴다. */
+  /** [예약하기] 버튼 목적지. 통합 메인은 같은 페이지의 '#reserve' 를 넘긴다. */
   reserveHref?: string;
 }
 
@@ -22,7 +22,7 @@ const { reserveHref = '/reserve/' } = Astro.props;
       {HUB_NAV.map((item) => <a href={item.href}>{item.label}</a>)}
     </nav>
     <div class="site-header__actions">
-      <a class="site-header__cta" href={reserveHref}>상담 예약</a>
+      <a class="site-header__cta" href={reserveHref}>예약하기</a>
       <button
         class="site-header__toggle"
         type="button"
@@ -94,7 +94,7 @@ const { reserveHref = '/reserve/' } = Astro.props;
 
   /*
    * 로고 그림 + 이름 글자(2026-12-15). 그림은 alt=""라 링크 이름은 글자(BRAND) 하나다.
-   * 360px 미만(320 · 340)은 로고 · [상담 예약] · 메뉴 단추가 화면 안에 다 들어가게 그림 28px · 글자 18px · 0.04em,
+   * 360px 미만(320 · 340)은 로고 · [예약하기] · 메뉴 단추가 화면 안에 다 들어가게 그림 28px · 글자 18px · 0.04em,
    * 간격 · 단추 여백을 줄인다(2026-12-15, PR #140 독립 확인 남은 것 1 — 320 에서 29px 넘쳤다).
    * 360px 부터 그림 32px · 글자 22px, 768px 부터 그림 40px · 글자 26px(원래 크기).
    */

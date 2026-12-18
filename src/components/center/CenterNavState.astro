@@ -3,6 +3,8 @@
  * 센터 페이지 공통 동작(마크업 없음):
  * 1) localStorage['weiz.center'] 에 현재 센터 저장(docs/02 "센터 선택 기억", 막혀 있으면 조용히 넘어감)
  * 2) 칩 띠 현재 섹션 강조(IntersectionObserver) + 강조된 칩이 보이게 띠 가로 스크롤(docs/05 0절)
+ *    메뉴에 없는 구역(예약 #reserve · 실적 #results · 학습 관리 #care)에 있으면 어느 칩도 강조하지 않는다 — 앞 칩("센터 소개" 등)의 밑줄이
+ *    남지 않게(방문자 점검 2026-12-19 다8). 구역 사이 틈(어느 구역도 띠 근처에 없음)에서는 앞 강조를 그대로 둔다.
  *    하위 페이지는 current 로 해당 칩을 고정 강조한다.
  * 칩 마크업은 공용 CenterHeader(data-chip, aria-current="true" 스타일)에 있다.
  */
@@ -55,14 +57,20 @@ const { centerId, current } = Astro.props;
     const sections = [...chips.keys()]
       .map((id) => document.getElementById(id))
       .filter((el): el is HTMLElement => el !== null);
+    // 메뉴에 없는 구역: 칩 구역과 겹치지(안에 있거나 감싸지) 않는 다른 구역
+    const unlisted = [...document.querySelectorAll<HTMLElement>('main section[id]')].filter(
+      (el) => !chips.has(el.id) && !sections.some((s) => s.contains(el) || el.contains(s)),
+    );
+    const watched = [...sections, ...unlisted].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
     const visible = new Set<HTMLElement>();
     let active: string | null = null;
     let io: IntersectionObserver | null = null;
 
     const pick = () => {
       // 문서 순서상 마지막으로 띠 근처에 들어온 섹션(#notice 는 #exam 안에 있으므로 더 안쪽이 이긴다).
-      const last = sections.filter((el) => visible.has(el)).pop();
-      const next = last?.id ?? active;
+      const last = watched.filter((el) => visible.has(el)).pop();
+      // 메뉴에 없는 구역이면 강조 없음(null), 아무 구역도 없으면(틈) 그대로
+      const next = last ? (chips.has(last.id) ? last.id : null) : active;
       if (next !== active) {
         active = next;
         highlight(active);
@@ -84,7 +92,7 @@ const { centerId, current } = Astro.props;
         },
         { rootMargin: `-${top + 1}px 0px -55% 0px` },
       );
-      for (const el of sections) io.observe(el);
+      for (const el of watched) io.observe(el);
     };
 
     observe();

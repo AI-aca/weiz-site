@@ -323,7 +323,7 @@ export async function checkNoScript(page, section) {
 
 /**
  * 첫 화면이 뜨는 동안 단추가 흐리게 보이지 않는다(다듬기 9차 5 — 총괄 캡처에서 [진단 테스트 예약]이 흐리게 찍힘).
- * 360 · 첫 3초 동안 매 프레임 단추 줄(hero-actions)의 링크 · 단추와 머리 [상담 예약]의 실제 투명도(조상까지 곱)를 잰다.
+ * 360 · 첫 3초 동안 매 프레임 단추 줄(hero-actions)의 링크 · 단추와 머리 [예약하기]의 실제 투명도(조상까지 곱)를 잰다.
  * 고치기 전: 단추 줄은 페이드 업(0.2~1.4초 투명도 0~1), 머리 단추는 머리 전체 페이드(0.05~1.05초)라 떨어진다.
  */
 export async function checkButtonsSolid(browser, url) {

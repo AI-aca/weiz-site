@@ -26,7 +26,7 @@ import { centerCountWord, type Center } from '../../lib/centers';
 import { centerPath } from '../../lib/site';
 import { hubScopeLabel, resultsScopeLabel } from '../../lib/scope-label';
 import type { BoardCell } from '../../lib/results';
-import { EVENTS_LIST_HREF, EVENTS_LIST_LABEL, EVENT_KIND_LABEL, RESERVE_LABEL, canApply, eventReserveHref, eventWhen, type PostEvent } from '../../lib/post-event';
+import { EVENTS_LIST_HREF, EVENTS_LIST_LABEL, EVENTS_LIST_TITLE, EVENT_KIND_LABEL, RESERVE_LABEL, canApply, eventReserveHref, eventWhen, type PostEvent } from '../../lib/post-event';
 import { heroEventLabel, heroEventUntil } from '../../lib/hero-slides';
 import { HERO_IMAGE, HERO_SCIENCE_IMAGE } from './hero-image';
 
@@ -150,10 +150,16 @@ const cards = (programs.subjects as Subject[])
             until={heroEventUntil(event)}
           >
             <Fragment slot="actions">
+              {/* 신청 중이면 [참석 예약] 옆에 [일정 전체 보기](/events/) — 센터 장면(CenterHero)과 같은 모양 · 차례(방문자 점검 2026-12-19 다2) */}
               {canApply(event, now) ? (
-                <Button href={eventReserveHref(event)} size="lg">
-                  {RESERVE_LABEL}
-                </Button>
+                <>
+                  <Button href={eventReserveHref(event)} size="lg">
+                    {RESERVE_LABEL}
+                  </Button>
+                  <Button href={EVENTS_LIST_HREF} variant="on-dark" size="lg" aria-label={`${EVENTS_LIST_TITLE} 전체 보기`}>
+                    일정 전체 보기
+                  </Button>
+                </>
               ) : (
                 <Button href={EVENTS_LIST_HREF} size="lg">
                   {EVENTS_LIST_LABEL}
