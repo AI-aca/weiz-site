@@ -54,11 +54,15 @@ export const METHOD_OPTIONS: readonly { value: ConsultMethod; label: string }[] 
   { value: 'phone', label: '전화 상담' },
 ];
 
+/** 유치부(7세) — 고르면 학교 칸은 꼭 적지 않아도 된다(칸 이름은 "유치원 (선택)", lib/booking-more.ts syncSchool). 원장님 2026-12-18 */
+export const KINDER_GRADE = '유치부(7세)';
+
 /**
- * 학년(docs/06: 초1~고1). 저장 값과 화면 글자가 같다.
- * 원장님 결정 2026-12-18 "우리 센터들은 초1부터 고1까지 폭넓게 선택할 수 있어야 해요"(예전 초4~고1).
+ * 학년(docs/06: 유치부(7세) · 초1~고1). 저장 값과 화면 글자가 같다.
+ * 원장님 결정 2026-12-18 "우리 센터들은 초1부터 고1까지 폭넓게 선택할 수 있어야 해요"(예전 초4~고1), 같은 날 맨 앞에 유치부(7세).
+ * 설명회 대상 학년(post-event.ts EVENT_TARGET_GRADES, 초1~고3)과는 따로다 — 유치부는 대상 학년이 정해진 설명회에서 알림만 뜨고 예약은 된다.
  */
-export const GRADE_OPTIONS: readonly string[] = ['초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1'];
+export const GRADE_OPTIONS: readonly string[] = [KINDER_GRADE, '초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1'];
 
 /**
  * 희망 시간(docs/06). 저장 값과 화면 글자가 같다. 센터별로 다르면 centers.hours 기반으로 확장한다.
@@ -169,6 +173,14 @@ export function localDateString(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+/**
+ * 한국 시간(UTC+9 고정, 서머타임 없음) 오늘을 YYYY-MM-DD 로 — 예약 날짜 최솟값 · 지난 날짜 검사에 쓴다.
+ * 기기 시간대가 한국과 달라도(뉴질랜드 · 미국) 자정 무렵 한국 오늘을 지난 날짜로 보지 않는다(독립 채점 #254 권고 2).
+ */
+export function kstToday(now: number = Date.now()): string {
+  return new Date(now + 9 * 3_600_000).toISOString().slice(0, 10);
+}
+
 function clean(value: string | undefined | null): string {
   return (value ?? '').trim();
 }
@@ -208,7 +220,9 @@ function checkPerson(input: PersonInput, errors: FieldErrors): void {
     errors.student_name = `학생 이름은 ${NAME_MIN}~${NAME_MAX}자로 입력해 주세요.`;
 
   const school = clean(input.school);
-  if (school === '') errors.school = '학교 이름을 입력해 주세요.';
+  if (school === '') {
+    if (clean(input.grade) !== KINDER_GRADE) errors.school = '학교 이름을 입력해 주세요.';
+  }
   else if (school.length > SCHOOL_MAX) errors.school = `학교 이름은 ${SCHOOL_MAX}자 이내로 입력해 주세요.`;
 
   if (!GRADE_OPTIONS.includes(clean(input.grade))) errors.grade = '학년을 선택해 주세요.';

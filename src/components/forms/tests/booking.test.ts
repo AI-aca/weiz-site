@@ -10,6 +10,7 @@ import {
   fetchUpcomingEvents,
   formatInterest,
   GRADE_OPTIONS,
+  gradeMismatchNotice,
   TIME_OPTIONS,
   parseInterest,
   INTEREST_OPTIONS,
@@ -67,9 +68,17 @@ test('예약 검증: 올바른 입력은 오류 없음', () => {
 });
 
 test('예약 검증: 학년은 초1부터 고1까지(원장님 결정 2026-12-18), 고2 · 고3 · 빈 값은 오류', () => {
-  assert.deepEqual(GRADE_OPTIONS, ['초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1']);
-  for (const grade of ['초1', '초2', '초3', '고1']) assert.deepEqual(validateInquiry({ ...base, grade }, TODAY, CENTERS), {}, grade);
+  assert.deepEqual(GRADE_OPTIONS, ['유치부(7세)', '초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1']);
+  for (const grade of ['유치부(7세)', '초1', '초2', '초3', '고1']) assert.deepEqual(validateInquiry({ ...base, grade }, TODAY, CENTERS), {}, grade);
   for (const grade of ['고2', '고3', '', '초0']) assert.ok(validateInquiry({ ...base, grade }, TODAY, CENTERS).grade, grade);
+});
+
+test('예약 검증: 유치부(7세)는 학교 칸을 비워도 되고(원장님 2026-12-18), 다른 학년은 전처럼 학교 이름 필수 · 유치부도 적으면 길이 검사', () => {
+  assert.deepEqual(validateInquiry({ ...base, grade: '유치부(7세)', school: '' }, TODAY, CENTERS), {});
+  assert.equal(validateInquiry({ ...base, grade: '초1', school: '' }, TODAY, CENTERS).school, '학교 이름을 입력해 주세요.');
+  assert.ok(validateInquiry({ ...base, grade: '유치부(7세)', school: '가'.repeat(200) }, TODAY, CENTERS).school);
+  // 설명회 대상 학년(초1~고3)과는 따로 — 대상 학년이 정해진 설명회면 알림만(막지 않음)
+  assert.match(gradeMismatchNotice({ kind: 'briefing', target_grades: ['초5', '초6'] }, '유치부(7세)') ?? '', /그래도 예약할 수 있습니다/);
 });
 
 test('예약 검증: 필수 칸·형식 오류', () => {

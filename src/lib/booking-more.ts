@@ -9,17 +9,34 @@
  * - 시간은 한국 시간(UTC+9 고정, 서머타임 없음 — post-event.ts 와 같은 셈)으로 판정한다. 기기 시간대와 상관없다.
  * - 개인정보(학생 이름 · 연락처)는 화면(textContent)과 이 조각의 변수에만 둔다. 주소 · 저장소(localStorage 등)에 쓰지 않는다.
  */
-import { eunNeun } from './josa.ts';
+import { eunNeun, euroRo } from './josa.ts';
 import { EVENT_KIND_LABEL, eventWhenText, type EventKind } from './post-event.ts';
-import { BOOKING_HEADING, EVENT_GROUP, KIND_OPTIONS, TIME_OPTIONS, type FieldErrors, type InquiryRow } from './booking.ts';
+import { BOOKING_HEADING, EVENT_GROUP, KIND_OPTIONS, KINDER_GRADE, kstToday, telHref, TIME_OPTIONS, type FieldErrors, type InquiryRow } from './booking.ts';
 
 // ── 요일 · 한국 시간 ─────────────────────────────────────
 
 const DAY_CHARS = '일월화수목금토';
 const DASH = '[–\\-~∼]';
 
-/** "화–금 · 토" → [2,3,4,5,6]. 요일 글자가 없으면 빈 배열 */
-function parseDays(s: string): number[] {
+const DAY_RANGE = `[${DAY_CHARS}](?:\\s*${DASH}\\s*[${DAY_CHARS}])?`;
+/** 요일 묶음 글 전체: "화–금 · 토", "일, 월" — 요일 글자와 나눔표 밖의 글자가 섞이면 맞지 않는다 */
+const DAYS_ONLY = new RegExp(`^${DAY_RANGE}(?:\\s*[·,/、]?\\s*${DAY_RANGE})*$`);
+
+/**
+ * "화–금 · 토" → [2,3,4,5,6]. 요일 묶음이 아니면 null(못 알아본 글 — 막지 않는 쪽으로).
+ * 흔한 말은 먼저 고친다: "월요일" → "월", "평일" → "월–금", "주말" → "토 · 일", "공휴일" · "매주"는 뺀다
+ * ("일"자를 일요일로 잘못 읽지 않게 — 독립 채점 #254 권고 1).
+ */
+function parseDays(raw: string): number[] | null {
+  const s = raw
+    .replace(/(?:법정\s*)?공휴일|매주|매월/g, ' ')
+    .replace(/및|그리고/g, ' · ')
+    .replace(/평일/g, '월–금')
+    .replace(/주말/g, '토 · 일')
+    .replace(/요일/g, '')
+    .replace(/^[\s·,/、]+|[\s·,/、]+$/g, '');
+  if (!s) return [];
+  if (!DAYS_ONLY.test(s)) return null;
   const out = new Set<number>();
   const re = new RegExp(`([${DAY_CHARS}])(?:\\s*${DASH}\\s*([${DAY_CHARS}]))?`, 'g');
   for (const m of s.matchAll(re)) {
@@ -36,20 +53,22 @@ function parseDays(s: string): number[] {
 
 /**
  * 운영 요일 글 → 쉬는 요일(0=일 … 6=토).
- * "(… 정기휴무)" · "(… 휴무)"가 있으면 그 요일, "매일"이면 빈 배열, "… 운영"만 있으면 운영 요일 밖. 읽을 수 없으면 null.
+ * "(… 정기휴무)" · "(… 휴무)"가 있으면 그 요일, "매일"이면 빈 배열, "… 운영"만 있으면 운영 요일 밖.
+ * 읽을 수 없으면 null — 날짜를 막지 않는다(잘못 막는 것보다 안전). "(공휴일 휴무)"처럼 요일이 아닌 휴무는 운영 요일로 판단한다.
  */
 export function closedWeekdays(hours: string | null | undefined): number[] | null {
   const s = (hours ?? '').trim();
   if (!s) return null;
-  const off = /([^()]*?)\s*(?:정기\s*)?휴무/.exec(s.replace(/^.*\(/, ''));
-  if (/휴무/.test(s) && off) {
+  const off = /([^()]*?)\s*(?:정기\s*)?휴무/.exec(s.replace(/^.*(?:\(|운영)/, ''));
+  if (off) {
     const days = parseDays(off[1]);
+    if (days === null) return null;
     if (days.length) return days;
   }
   if (/매일/.test(s)) return [];
   const open = /^(.*?)운영/.exec(s);
-  const days = open ? parseDays(open[1]) : [];
-  return days.length ? [0, 1, 2, 3, 4, 5, 6].filter((d) => !days.includes(d)) : null;
+  const days = open ? parseDays(open[1]) : null;
+  return days?.length ? [0, 1, 2, 3, 4, 5, 6].filter((d) => !days.includes(d)) : null;
 }
 
 /** 쉬는 요일 글자: [0,1] → "일 · 월요일" */
@@ -60,8 +79,7 @@ export function weekdaysText(days: readonly number[]): string {
 /** 지금 한국 시간의 날짜(YYYY-MM-DD) · 하루 중 분 */
 export function kstNow(now: number = Date.now()): { date: string; minutes: number } {
   const t = new Date(now + 9 * 3_600_000);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return { date: `${t.getUTCFullYear()}-${p(t.getUTCMonth() + 1)}-${p(t.getUTCDate())}`, minutes: t.getUTCHours() * 60 + t.getUTCMinutes() };
+  return { date: kstToday(now), minutes: t.getUTCHours() * 60 + t.getUTCMinutes() };
 }
 
 /** YYYY-MM-DD 의 요일(달력 날짜 그대로, 시간대와 상관없음). 형식이 틀리면 null */
@@ -112,7 +130,28 @@ export function closedText(centerName: string, closed: readonly number[]): strin
   return `${centerName}${eunNeun(centerName)} ${weekdaysText(closed)} 정기휴무입니다. 다른 날짜를 골라 주세요.`;
 }
 
-export const NO_SLOT_TEXT = '고른 날짜에는 고를 수 있는 희망 시간이 없습니다. 다른 날짜를 고르시거나 센터에 전화로 문의해 주세요.';
+/** 날짜 · 시간 검사가 받는 센터(전화는 고를 시간이 없는 날 안내에 쓴다) */
+export interface ScheduleCenter {
+  name: string;
+  closed: readonly number[] | null;
+  phone?: string | null;
+  phoneText?: string;
+}
+
+/**
+ * 센터가 여는 날인데 온라인으로 고를 희망 시간이 없는 날(예: 매일 여는 센터의 일요일 — 일요일 시간대는 원장님 답을 기다림,
+ * 오늘인데 시간대가 모두 지남): "이 날짜는 온라인으로 시간을 고를 수 없습니다. 청라센터로 전화해 주세요."
+ * 날짜 칸 아래 안내와 보내기 때 오류가 같은 말이다(독립 채점 #254 막음 1).
+ */
+export function noSlotText(centerName?: string): string {
+  const name = centerName || '센터';
+  return `이 날짜는 온라인으로 시간을 고를 수 없습니다. ${name}${euroRo(name)} 전화해 주세요.`;
+}
+/**
+ * 일요일: 상담 · 진단 테스트 예약은 다섯 센터 모두 평일 · 토요일만 받는다(원장님 2026-12-18 — 청라센터처럼 일요일에 여는 센터도 같음).
+ * 센터가 쉬는 날이라는 뜻이 아니므로 "상담 불가" · "휴무"라고 하지 않는다. 안내 뒤에 센터 전화 걸기 링크를 붙인다.
+ */
+export const SUNDAY_TEXT = '일요일은 온라인 예약을 받지 않습니다. 평일 · 토요일 날짜를 골라 주세요.';
 const PAST_TEXT = '오늘 이미 지난 시간입니다. 희망 시간을 다시 골라 주세요.';
 const DAY_TEXT = (date: string) => `${dateText(date)}에는 고를 수 없는 시간입니다. 희망 시간을 다시 골라 주세요.`;
 
@@ -124,10 +163,11 @@ export function slotsFor(date: string, now: number = Date.now()): string[] {
 /**
  * 날짜 · 시간 검사(validateInquiry 와 같이 쓴다 — 거기서 형식 · 빈 값을 본 뒤). 설명회 참석은 날짜가 없다.
  * closed: 고른 센터의 쉬는 요일(null 이면 보지 않음). 오늘보다 앞선 날짜도 한국 시간으로 막는다.
+ * 날짜에 걸리는 오류(쉬는 날 · 고를 시간이 없는 날)는 날짜 칸에 단다 — 희망 시간이 비어 있어도 먼저 본다.
  */
 export function scheduleErrors(
   input: { kind: string; preferred_date: string; preferred_time: string },
-  center: { name: string; closed: readonly number[] | null } | undefined,
+  center: ScheduleCenter | undefined,
   now: number = Date.now(),
 ): FieldErrors {
   const errors: FieldErrors = {};
@@ -140,10 +180,10 @@ export function scheduleErrors(
     return errors;
   }
   const wd = weekdayOf(date) as number;
-  if (center?.closed?.includes(wd)) errors.preferred_date = closedText(center.name, center.closed);
-  else if (!TIME_OPTIONS.includes(time)) return errors;
-  else if (slotsFor(date, now).length === 0) errors.preferred_time = NO_SLOT_TEXT;
-  else {
+  if (wd === 0) errors.preferred_date = SUNDAY_TEXT;
+  else if (center?.closed?.includes(wd)) errors.preferred_date = closedText(center.name, center.closed);
+  else if (slotsFor(date, now).length === 0) errors.preferred_date = noSlotText(center?.name);
+  else if (TIME_OPTIONS.includes(time)) {
     const fit = slotFit(date, time, now);
     if (fit === 'day') errors.preferred_time = DAY_TEXT(date);
     else if (fit === 'past') errors.preferred_time = PAST_TEXT;
@@ -152,12 +192,48 @@ export function scheduleErrors(
 }
 
 /**
+ * 보내기 때 오류 합치기: 형식 · 빈 칸 검사(validateInquiry) + 날짜 · 시간 검사(scheduleErrors).
+ * 날짜 칸에 걸린 날(쉬는 날 · 고를 시간이 없는 날)에는 "희망 시간을 선택해 주세요."를 내지 않는다 — 고를 수 없는 시간을 고르라는 모순을 없앤다.
+ */
+export function bookingErrors(
+  base: FieldErrors,
+  input: { kind: string; preferred_date: string; preferred_time: string },
+  center: ScheduleCenter | undefined,
+  now: number = Date.now(),
+): FieldErrors {
+  const more = scheduleErrors(input, center, now);
+  const out = { ...base, ...more };
+  if (more.preferred_date) delete out.preferred_time;
+  return out;
+}
+
+/**
+ * 알림 줄에 글을 쓴다. 알림 줄(role=status)은 늘 그려 두고(hidden 을 쓰지 않음 — 화면 읽기가 바뀐 글을 놓치지 않게, 빈 줄은 CSS 로 높이 0)
+ * 글만 바꾼다(독립 채점 #254 권고 3). call: 센터 전화 걸기 링크를 뒤에 붙인다.
+ */
+function say(el: HTMLElement | null, text: string, call?: ScheduleCenter): void {
+  if (!el) return;
+  el.hidden = false;
+  const parts: (string | Node)[] = text ? [text] : [];
+  if (text && call) {
+    if (call.phone) {
+      const a = document.createElement('a');
+      a.className = 'bf-call';
+      a.href = telHref(call.phone);
+      a.textContent = `${call.phoneText || call.name} 전화 걸기`;
+      parts.push(' ', a);
+    } else if (call.phoneText) parts.push(` (${call.phoneText})`);
+  }
+  el.replaceChildren(...parts);
+}
+
+/**
  * 날짜 칸 · 시간 칸을 서로 맞춘다(날짜 · 센터를 바꿀 때 부른다).
  * - 날짜 칸 최솟값을 한국 시간 오늘로.
- * - 쉬는 날이면 날짜 칸 아래 안내([data-day-hint]), 그날 고를 시간이 없으면 같은 자리에 안내.
+ * - 일요일이면 일요일 안내 + 센터 전화 걸기 링크, 센터가 쉬는 날이면 휴무 안내([data-day-hint]). 여는 날인데 고를 시간이 없으면 같은 자리에 전화 안내 + 센터 전화 걸기 링크. 다른 날짜를 고르면 곧바로 거둔다.
  * - 시간 칸에서 그날 맞지 않는 시간은 고를 수 없게(disabled). 이미 고른 시간이 맞지 않게 되면 비우고 그 사실을 시간 칸 아래([data-time-hint], role=status)에 알린다.
  */
-export function syncSchedule(form: HTMLFormElement, center: { name: string; closed: readonly number[] | null } | undefined, now: number = Date.now()): void {
+export function syncSchedule(form: HTMLFormElement, center: ScheduleCenter | undefined, now: number = Date.now()): void {
   const date = form.querySelector<HTMLInputElement>('[name="preferred_date"]');
   const time = form.querySelector<HTMLSelectElement>('[name="preferred_time"]');
   const dayHint = form.querySelector<HTMLElement>('[data-day-hint]');
@@ -167,13 +243,11 @@ export function syncSchedule(form: HTMLFormElement, center: { name: string; clos
   const iso = date.value;
   const wd = weekdayOf(iso);
   const fits = wd === null ? TIME_OPTIONS : slotsFor(iso, now);
-  const closed = wd !== null && center?.closed?.includes(wd) ? closedText(center.name, center.closed) : '';
-  const say = (el: HTMLElement | null, text: string) => {
-    if (!el) return;
-    el.textContent = text;
-    el.hidden = text === '';
-  };
-  say(dayHint, closed || (wd !== null && fits.length === 0 ? NO_SLOT_TEXT : ''));
+  const call = center ?? { name: '센터', closed: null };
+  if (wd === 0) say(dayHint, SUNDAY_TEXT, call);
+  else if (wd !== null && center?.closed?.includes(wd)) say(dayHint, closedText(center.name, center.closed));
+  else if (wd !== null && fits.length === 0) say(dayHint, noSlotText(center?.name), call);
+  else say(dayHint, '');
   // 시간을 다시 고르면 "비웠습니다" 알림을 거둔다(한 번만 건다)
   if (!time.dataset.timeHintBound) {
     time.dataset.timeHintBound = '';
@@ -251,36 +325,68 @@ export function showSummary(result: HTMLElement, rows: readonly [string, string]
 
 // ── 다시 보내기 · 다른 자녀 ──────────────────────────────
 
-/** 이 화면에서 마지막으로 접수한 내용(메모리만 — 새로 고치면 사라지고, 그때는 1분 제한이 전처럼 막는다) */
+/**
+ * 이 화면에서 접수한 내용(메모리만 — 새로 고치면 사라지고, 그때는 1분 제한이 전처럼 막는다).
+ * sent: 보낸 내용 열쇠 전부(A → B → A 처럼 번갈아도 같은 내용은 막는다). sentAt: 보낸 시각(1분 안 건수 상한).
+ */
 let lastKey: string | null = null;
+const sent = new Set<string>();
+let sentAt: number[] = [];
+
+/** 1분 안에 이 화면에서 보낼 수 있는 건수(처음 1건 + 다른 자녀 3건). 넘으면 1분 제한을 전처럼 따른다(독립 채점 #254 권고 4) */
+export const SIBLING_MAX_PER_MINUTE = 4;
 
 /** 보낸 행 → 비교 열쇠 */
 export function submitKey(row: InquiryRow): string {
   return JSON.stringify(row);
 }
 
-export function rememberSubmit(row: InquiryRow): void {
+export function rememberSubmit(row: InquiryRow, now: number = Date.now()): void {
   lastKey = submitKey(row);
+  sent.add(lastKey);
+  sentAt = [...sentAt.filter((t) => now - t < 60_000), now];
 }
 
 /**
- * 1분 다시 보내기 제한(spamCheck 'repeat')을 넘겨도 되는지: 이 화면에서 방금 보낸 것과 내용이 다르면(다른 자녀 — 학생 이름이 다름 등) 넘긴다.
- * 같은 내용이거나 이 화면에서 보낸 기록이 없으면(새로 고침 · 다른 탭) 전처럼 막는다.
+ * 1분 다시 보내기 제한(spamCheck 'repeat')을 넘겨도 되는지: 이 화면에서 보낸 것과 내용이 모두 다르고(다른 자녀 — 학생 이름이 다름 등)
+ * 1분 안에 보낸 건수가 상한보다 적을 때만 넘긴다. 같은 내용(앞서 보낸 어느 것과도) · 이 화면에서 보낸 기록이 없음(새로 고침 · 다른 탭) ·
+ * 상한에 닿음이면 전처럼 막는다.
  */
-export function allowRepeat(row: InquiryRow): boolean {
-  return lastKey !== null && lastKey !== submitKey(row);
+export function allowRepeat(row: InquiryRow, now: number = Date.now()): boolean {
+  if (lastKey === null || sent.has(submitKey(row))) return false;
+  return sentAt.filter((t) => now - t < 60_000).length < SIBLING_MAX_PER_MINUTE;
 }
 
 /** 시험용: 기억 지우기 */
 export function forgetSubmit(): void {
   lastKey = null;
+  sent.clear();
+  sentAt = [];
+}
+
+/**
+ * 학년이 유치부(7세)면 학교 칸을 꼭 적지 않아도 되게(required 끔) 하고 칸 이름을 "유치원 (선택)"으로, 다른 학년이면 "학교"(필수)로 되돌린다.
+ * 학교 칸에 떠 있던 "학교 이름을 입력해 주세요." 오류는 유치부를 고르면 거둔다. 학년을 바꿀 때 · 다른 자녀로 돌아갈 때 부른다(원장님 2026-12-18).
+ */
+export function syncSchool(form: HTMLFormElement): void {
+  const school = form.querySelector<HTMLInputElement>('[name="school"]');
+  if (!school) return;
+  const kinder = form.querySelector<HTMLSelectElement>('[name="grade"]')?.value === KINDER_GRADE;
+  school.required = !kinder;
+  const label = form.querySelector<HTMLElement>('[data-school-label]');
+  if (label) label.textContent = kinder ? '유치원 (선택)' : '학교';
+  const err = form.querySelector<HTMLElement>('[data-error-for="school"]');
+  if (kinder && err && !school.value.trim()) {
+    err.hidden = true;
+    school.removeAttribute('aria-invalid');
+  }
 }
 
 /** [다른 자녀 예약하기]가 비우는 칸(학생 칸만 — 보호자 연락처 · 센터 · 예약 종류 · 일정은 그대로) */
 export const SIBLING_CLEAR = ['student_name', 'school', 'grade'] as const;
 
 /**
- * 접수 완료 화면 → 같은 양식으로 돌아가 학생 칸만 비운다. 요약은 지운다(화면에 남기지 않음). 초점은 학생 이름 칸.
+ * 접수 완료 화면 → 같은 양식으로 돌아가 학생 칸만 비우고 개인정보 동의 체크를 푼다. 요약은 지운다(화면에 남기지 않음). 초점은 학생 이름 칸.
  */
 export function restartForSibling(form: HTMLFormElement, result: HTMLElement): void {
   for (const name of SIBLING_CLEAR) {
@@ -292,6 +398,10 @@ export function restartForSibling(form: HTMLFormElement, result: HTMLElement): v
     mismatch.textContent = '';
     mismatch.hidden = true;
   }
+  syncSchool(form);
+  // 개인정보 동의는 학생마다 다시 받는다(체크를 풀어 둔다 — 독립 채점 #254 권고 4)
+  const agree = form.querySelector<HTMLInputElement>('[name="privacy_agreed"]');
+  if (agree) agree.checked = false;
   showSummary(result, []);
   result.hidden = true;
   form.hidden = false;
