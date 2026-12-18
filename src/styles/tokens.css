@@ -47,6 +47,10 @@
   /* 남색 바탕 위 가는 선 · 사진 카드 테두리(흰 16%) · 칸 면(흰 10%) — 바탕 기울기 어디에 놓여도 같은 모양 */
   --c-on-dark-line: color-mix(in srgb, var(--c-on-dark) 16%, transparent);
   --c-ink-raise: color-mix(in srgb, var(--c-on-dark) 10%, transparent);
+  /* 남색 기울기 위 "작은 글자가 든" 칸 면(목표별 트랙 · 넘김 장면 숫자 칸 · 센터 과목 알약): 반투명이면 기울기 밝은 끝에서 바탕이 #43669F 까지 밝아져
+     골드 3.65 · 옅은 글 3.95 로 떨어진다(PR #263 채점). 칸 남색에 흰 8% 를 섞은 꽉 찬 면(#365383)으로 두어 어디에 놓여도
+     골드 4.74 · 옅은 글 5.06 · 작은 설명 4.75 · 흰 7.7 (scripts/ui-audit/navy-contrast.e2e.mjs 가 실제 픽셀로 잰다) */
+  --c-navy-raise: color-mix(in srgb, var(--c-on-dark) 8%, var(--c-navy-cell));
   /* 남색 바탕 위 보조 단추 테두리(흰 60%) */
   --c-on-dark-edge: color-mix(in srgb, var(--c-on-dark) 60%, transparent);
   /* 사진 위 글자 받침(사진 아래쪽을 남색으로 어둡게) */
