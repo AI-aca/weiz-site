@@ -1,5 +1,5 @@
 /**
- * 설명회 및 간담회 일정 목록(통합 메인 #events · /events/)의 고르기 · 작은 사진 — 빌드(events-build.ts)와 브라우저(hub-data.ts · EventList)가 같이 쓴다.
+ * 설명회·간담회·행사 일정 목록(통합 메인 #events · /events/)의 고르기 · 작은 사진 — 빌드(events-build.ts)와 브라우저(hub-data.ts · EventList)가 같이 쓴다.
  * 순수 함수(DOM · 조회 없음) — node --test 로 바로 시험한다(tests/events-pick.test.ts). 원장님 승인 2026-12-17 Item 152.
  */
 import { eventEndMs, isEventPast, type EventKind, type PostEvent } from '../../lib/post-event.ts';
