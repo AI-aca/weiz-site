@@ -17,6 +17,31 @@ test('canLocate: 좌표가 있는 센터가 하나도 없으면 false(단추를 
   assert.equal(hasCoord({}), false);
 });
 
+test('CenterPicker.astro: 단추 · 알림 줄은 canLocate(centers) 가 참일 때만 그린다(빌드 없이 보는 짜임 시험)', () => {
+  const src = readFileSync(new URL('../CenterPicker.astro', import.meta.url), 'utf8');
+  assert.match(src, /import \{ canLocate \} from '\.\/locate'/);
+  const flag = src.match(/const (\w+) = canLocate\(centers\);/)?.[1];
+  assert.ok(flag, 'canLocate(centers) 결과를 담는 이름이 없음');
+  const open = src.indexOf(`${flag} && (`);
+  assert.ok(open > 0, `${flag} && ( … ) 가림이 없음`);
+  // 가림 괄호의 짝을 찾아 그 안만 떼어 본다
+  let depth = 0;
+  let end = -1;
+  for (let i = src.indexOf('(', open); i < src.length; i += 1) {
+    if (src[i] === '(') depth += 1;
+    else if (src[i] === ')' && --depth === 0) {
+      end = i;
+      break;
+    }
+  }
+  const inside = src.slice(open, end);
+  const outside = src.slice(0, open) + src.slice(end);
+  for (const attr of ['data-locate', 'data-notice']) {
+    assert.ok(new RegExp(`<[a-z]+[^>]*\\s${attr}[\\s/>]`).test(inside), `${attr} 가 가림 안에 없음`);
+    assert.ok(!new RegExp(`<[a-z]+[^>]*\\s${attr}[\\s/>]`).test(outside), `${attr} 가 가림 밖 마크업에 있음`);
+  }
+});
+
 const HUB_HTML = new URL('../../../../dist/index.html', import.meta.url);
 
 test('빌드 HTML: 좌표(data-lat)가 하나도 없으면 단추(data-locate)가 없고, 있으면 단추가 있다', { skip: !existsSync(HUB_HTML) && 'dist 없음' }, () => {
