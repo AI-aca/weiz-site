@@ -46,7 +46,7 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, HONOR_CATEGORY, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { listThumb } from '../list-thumb';
 import { readPostViews, viewsText } from '../post-views';
@@ -59,6 +59,7 @@ import { eulReul } from '../../josa';
 import { HANDOFF_TEXT, handoffDraft, takeHandoff } from '../make-from-handoff';
 import { presetCategory } from '../editor/template-pick';
 import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
+import { rosterPanel } from '../editor/roster-input';
 import { POST_FIND_MAX, POST_FIND_TEXT, postFindFilter } from '../post-find';
 import { DONE_TEXT, editedTime, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
@@ -752,6 +753,27 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     rosterLine = h('p', { class: 'adm-help', hidden: true, 'data-edit-roster-summary': '' });
     bodyArea.after(rosterLine);
     syncRoster();
+    // 내신 우수자 직접 쓰기: 명단 넣는 칸(../editor/roster-input.ts — 이름은 가린 꼴로만, 90점 미만 줄은 넣지 않음, 본문에는 명단 문법 그대로)
+    const roster = type === 'story' && categories.includes(HONOR_CATEGORY)
+      ? rosterPanel({
+          getBody: () => bodyArea.value,
+          setBody: (v) => {
+            bodyArea.value = v;
+            changed();
+          },
+        })
+      : null;
+    if (roster) {
+      form.append(roster.el);
+      const syncRosterPanel = () => {
+        const want = category?.value === HONOR_CATEGORY;
+        if (want && roster.el.hidden) roster.reload();
+        roster.el.hidden = !want;
+      };
+      roster.el.hidden = true;
+      category?.addEventListener('change', syncRosterPanel);
+      syncRosterPanel();
+    }
 
     // ── 학급개설안내: 반 목록(../editor/classes.ts). 틀을 고르면 보인다.
     let classes: ClassPanel | null = null;
