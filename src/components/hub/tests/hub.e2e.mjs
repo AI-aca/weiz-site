@@ -891,18 +891,26 @@ test(`통합 머리 PC 메뉴: 1024 · 1280 · 1440 에서 로고 ↔ 메뉴 ↔
   }
 });
 
-test('센터 선택: 좌표가 있는 센터가 하나도 없으면 [내 위치에서 가까운 센터] 단추를 그리지 않는다(늘 실패하는 단추 — 방문자 점검 2026-12-19 가1)', async () => {
-  // 가짜 센터는 모두 lat · lng 가 null(verify/fake-data.mjs FAKE_CENTERS). 좌표가 하나라도 있으면 그리는 것은 locate.test.ts
+test('센터 선택: 좌표가 있는 센터가 있으면 [내 위치에서 가까운 센터]가 보이고 거리순 정렬 · 좌표 없는 센터는 맨 뒤(방문자 점검 2026-12-19 가1 — 좌표가 하나도 없을 때 단추를 숨기는 것은 locate.test.ts 가 일반 빌드에서 본다)', async () => {
+  // 가짜 센터 좌표: 송도 37.0 · 시흥배곧 37.1 · 청라 37.2(경도 127.0), 김포한강 · 산본은 없음(verify/fake-data.mjs FAKE_COORDS)
   const html = await (await fetch(`${BASE}/`)).text();
-  assert.ok(!html.includes('data-locate'), '빌드 HTML 에 단추가 남음');
-  assert.ok(!html.includes('내 위치에서 가까운 센터'));
+  assert.ok(html.includes('data-locate'), '좌표가 있는데 빌드 HTML 에 단추가 없음');
   for (const width of [360, 1280]) {
-    const { page, errors, context } = await open('/', width);
+    const { page, errors, context } = await open('/', width, { ctx: { geolocation: { latitude: 37.21, longitude: 127.0 }, permissions: ['geolocation'] } });
     const picker = page.locator('#centers');
     await picker.scrollIntoViewIfNeeded();
-    assert.equal(await picker.locator('button').count(), 0, `${width}: 센터 선택 칸에 단추가 없음`);
-    assert.ok((await picker.locator('.picker__list a').count()) >= 4, `${width}: 센터 목록은 그대로`);
-    await picker.screenshot({ path: path.join(SHOTS, `centers-no-locate-${width}.png`) });
+    const names = () => picker.locator('.picker__name').allTextContents();
+    const before = await names();
+    assert.deepEqual(before.slice(0, 2), ['송도센터', '청라센터'], `${width}: 처음 차례`);
+    await picker.locator('[data-locate]').click();
+    await page.waitForFunction(() => document.querySelector('#centers [data-notice]')?.textContent === '가까운 순으로 정렬했습니다.');
+    const after = await names();
+    assert.deepEqual(after.slice(0, 3), ['청라센터', '시흥배곧센터', '송도센터'], `${width}: 가까운 순`);
+    assert.deepEqual(after.slice(3), before.filter((n) => !after.slice(0, 3).includes(n)), `${width}: 좌표 없는 센터는 맨 뒤 · 원래 차례`);
+    const dist = await picker.locator('[data-distance]').allTextContents();
+    assert.match(dist[0], /^ · 약 \d/, `${width}: 거리 표시`);
+    assert.equal(dist.at(-1), '', `${width}: 좌표 없는 센터는 거리 없음`);
+    await picker.screenshot({ path: path.join(SHOTS, `centers-locate-sorted-${width}.png`) });
     assert.deepEqual(errors, []);
     await context.close();
   }
