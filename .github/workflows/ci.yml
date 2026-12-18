@@ -217,6 +217,9 @@ jobs:
       - name: 카드 목록 · 바로 보기 창 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: node scripts/quality/record.mjs modal-e2e -- node --test src/components/posts/tests/modal.e2e.mjs
+      - name: 글 목록 찾기 시험(가짜 응답 — 찾기 파일 · 주소 ?q= · 칩과 함께 · 파일 못 받음)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: node scripts/quality/record.mjs find-e2e -- node --test --test-concurrency=1 src/components/posts/tests/find.e2e.mjs
       # 구역 이동 자리(ci:local 의 ui-jump): 화면 중간에서 예약 단추 · 센터 칩 · 메뉴 · 해시 주소로 간 구역 위 끝이 머리 아래 −4~+24px(최종 점검 2026-12-16)
       - name: 구역 이동 자리 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}

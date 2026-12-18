@@ -7,7 +7,7 @@ import { applyCardEvent } from './card-event';
 import { POSTS_PREPARING } from './empty';
 import { cardFlags, cardSummary } from './meta';
 import { imageSet, postDefaultImage } from '../../lib/images';
-import { admissionTable, numericColumns, storyFace, tableCountText, type CardTablePreview } from '../../lib/card-table';
+import { admissionTable, numericColumns, storyFace, tableCountText, type CardTablePreview, type StoryFace } from '../../lib/card-table';
 
 /** <template data-tpl="name"> 의 첫 요소를 복제한다. */
 export function cloneTpl(root: ParentNode, name: string): HTMLElement {
@@ -37,6 +37,7 @@ function setDate(el: HTMLElement | null, iso: string | null): void {
  * eager: 첫 화면에 걸리는 카드(목록 첫 카드)는 보이는 그림을 바로 받는다(LCP).
  * markHub: 센터 공지 목록에서 통합 공지에 "통합" 표시.
  * event: 설명회·간담회 안내 글의 짝 일정(posts-data.ts fetchPostEvents) — 신청 상태 · 마감일 · [참석 예약].
+ * post.face · post.table: 빌드 때 미리 판정한 카드 그림 칸(글 찾기 파일 — src/lib/post-find.ts, 본문 없이 같은 카드). 없으면 여기서 판정한다.
  */
 const orders = new WeakMap<object, Record<number, number> | null>();
 
@@ -93,7 +94,7 @@ function fillTable(li: HTMLElement, table: CardTablePreview | null, label: strin
 
 export function fillCard(
   root: ParentNode,
-  post: PostSummary,
+  post: PostSummary & { face?: StoryFace; table?: CardTablePreview | null },
   built: ReadonlySet<number>,
   eager = false,
   markHub = false,
@@ -104,7 +105,7 @@ export function fillCard(
   li.dataset.kind = noticeKind(post, evKind);
   slot<HTMLAnchorElement>(li, 'link')?.setAttribute('href', postHref(post, built));
   // 센터 이야기: 대표 이미지 → 글 안 첫 사진 → (내신분석 · 내신 우수자) 본문 표 → 주요 정보 면(card-table.ts storyFace, PostCard.astro 와 같은 규칙)
-  const face = post.type === 'story' ? storyFace(post) : null;
+  const face = post.type === 'story' ? (post.face ?? storyFace(post)) : null;
   const coverSrc = face ? (face.kind === 'cover' || face.kind === 'photo' ? face.src : null) : post.cover_url;
   const img = slot<HTMLImageElement>(li, 'cover');
   if (img) {
@@ -114,7 +115,7 @@ export function fillCard(
     if (eager && coverSrc) img.loading = 'eager';
   }
   // 입시정보: 대표 이미지가 없고 본문에 표가 있으면 표 미리보기(card-table.ts admissionTable — PostCard.astro 와 같은 규칙)
-  const admTable = post.type === 'admission' ? admissionTable(post) : null;
+  const admTable = post.type === 'admission' ? (post.table !== undefined ? post.table : admissionTable(post)) : null;
   fillTable(li, face?.kind === 'table' ? face.table : admTable, cardLabel(post, evKind));
   const blank = slot(li, 'blank');
   if (blank) {

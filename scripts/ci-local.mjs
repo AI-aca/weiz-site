@@ -191,6 +191,8 @@ async function planSteps(ports) {
       buildFake,
       { name: 'posts-e2e', label: '글 화면 시험', cmd: t('src/components/posts/tests/posts.e2e.mjs'), ...fake },
       { name: 'modal-e2e', label: '카드 목록 · 바로 보기 창 시험', cmd: t('src/components/posts/tests/modal.e2e.mjs'), ...fake },
+      // 방문자 글 목록 찾기(Item 166 가-9): 찾기 파일 · 주소 ?q= · 칩과 함께 · 파일 못 받음(modal-e2e 와 같은 포트, 차례로)
+      { name: 'find-e2e', label: '글 목록 찾기 시험', cmd: t('src/components/posts/tests/find.e2e.mjs'), ...fake },
       // 공지 종류 칩 6종 · 센터 메인 카드 규격 · 설명회 카드 · 창 안 예약(채점 #135 E — 칩 시험이 CI 밖에 있었다)
       { name: 'reserve-e2e', label: '공지 종류 칩 · 센터 카드 규격 · 창 안 예약 시험', cmd: t('src/components/posts/tests/reserve.e2e.mjs'), ...fake },
       { name: 'center-fake', label: '센터 가짜 데이터 시험', cmd: t('src/components/center/tests/fake-data.test.mjs'), ...fake },
