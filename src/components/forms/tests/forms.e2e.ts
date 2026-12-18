@@ -87,6 +87,24 @@ async function open(width = 360): Promise<Page> {
   return page;
 }
 
+/**
+ * 고르기 칸의 글자가 다 보이는지 잰다(브라우저 안에서 실행). 안쪽 폭 = 칸 폭 − 왼쪽 여백 − 화살표 자리(오른쪽 여백 포함 28px).
+ * 글자 폭은 칸의 글꼴로 canvas 에서 잰다. 고른 값과 목록의 모든 값(빈 "선택" 제외)을 돌려준다.
+ */
+async function gradeFits(el: Element): Promise<{ selected: string; inner: number; options: { text: string; w: number }[] }> {
+  await document.fonts.ready;
+  const s = el as HTMLSelectElement;
+  const cs = getComputedStyle(s);
+  const ctx = document.createElement('canvas').getContext('2d')!;
+  ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const inner = s.clientWidth - parseFloat(cs.paddingLeft) - 28;
+  return {
+    selected: s.selectedOptions[0]?.text ?? '',
+    inner,
+    options: [...s.options].filter((o) => o.value).map((o) => ({ text: o.text, w: Math.ceil(ctx.measureText(o.text).width) })),
+  };
+}
+
 /** Tab 만 눌러 원하는 칸까지 이동한다(키보드 조작 시험). */
 async function tabTo(page: Page, selector: string, max = 60): Promise<void> {
   for (let i = 0; i < max; i += 1) {
@@ -1109,6 +1127,27 @@ test('유치부(7세): 학년 맨 앞, 고르면 학교 칸은 "유치원 (선�
     await page.waitForFunction(() => document.querySelector('[data-booking-form] [data-school-label]')?.textContent === '학교');
     assert.equal(await page.locator(`${form} [name="school"]`).evaluate((el) => (el as HTMLInputElement).required), true);
     await page.context().close();
+  }
+});
+
+/**
+ * 독립 채점 #254 재채점 막음 1: 학년 칸(112px)이 좁아 "유치부(7세)"가 "유치부(7ㅅ"으로 잘렸다.
+ * 고른 값과 펼친 목록의 모든 학년 글자 폭 ≤ 칸 안쪽 폭(칸 폭 − 왼쪽 여백 − 화살표 자리 28px) — 360 · 1280, 세 예약 화면.
+ */
+test('학년 칸: 고른 값 · 목록의 모든 학년 글자가 잘리지 않는다(유치부(7세) 포함) — /reserve/ · 통합 메인 · 센터 메인, 360 · 1280', async () => {
+  for (const width of [360, 1280]) {
+    for (const path of ['/reserve/?center=songdo&type=test', '/', '/songdo/']) {
+      const page = await open(width);
+      await mockSupabase(page);
+      await page.goto(`${BASE}${path}`);
+      const form = '[data-booking-form]';
+      if (path === '/') await page.selectOption(`${form} [name="center_id"]`, 'songdo');
+      await page.selectOption(`${form} [name="grade"]`, '유치부(7세)');
+      const fits = await page.locator(`${form} [name="grade"]`).evaluate(gradeFits);
+      assert.equal(fits.selected, '유치부(7세)');
+      for (const o of fits.options) assert.ok(o.w <= fits.inner, `${path} ${width}: "${o.text}" 글자 ${o.w}px > 칸 안쪽 ${fits.inner}px`);
+      await page.context().close();
+    }
   }
 });
 

@@ -111,6 +111,17 @@ const settle = (page) => page.waitForFunction(() => !document.querySelector('[da
 const dialogOpen = (page) => page.evaluate(() => Boolean(document.querySelector('dialog.pmodal')?.open));
 const reserveReady = (page) => page.waitForFunction(() => document.querySelector('dialog.pmodal .pmr'));
 const card = (page, title) => page.locator('[data-list] > li.pcard', { has: page.locator('[data-slot="title"]', { hasText: title }) });
+/**
+ * 고르기 칸의 글자가 다 보이는지 잰다(브라우저 안에서 실행, forms.e2e.ts 와 같은 잣대). 안쪽 폭 = 칸 폭 − 왼쪽 여백 − 화살표 자리(오른쪽 여백 포함 28px).
+ */
+async function gradeFits(s) {
+  await document.fonts.ready;
+  const cs = getComputedStyle(s);
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const inner = s.clientWidth - parseFloat(cs.paddingLeft) - 28;
+  return { selected: s.selectedOptions[0]?.text ?? '', inner, options: [...s.options].filter((o) => o.value).map((o) => ({ text: o.text, w: Math.ceil(ctx.measureText(o.text).width) })) };
+}
 /** 보이는 칸 이름표(창 안 예약 양식) */
 const visibleLabels = (page) =>
   page.locator('dialog.pmodal .bf-form .bf-label').evaluateAll((ls) => ls.filter((l) => l.getClientRects().length > 0).map((l) => l.textContent.replace(/\s+/g, ' ').trim()));
@@ -298,6 +309,12 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
     assert.ok(facts.includes('[가짜] 중1~중2 학부모'), facts);
     // 학년은 초1~고1(원장님 결정 2026-12-18) — 세 예약 화면과 같은 고르기 칸
     assert.deepEqual(await page.locator('dialog.pmodal [name="grade"] option').allTextContents(), ['선택', '유치부(7세)', '초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1']);
+    // 학년 칸: 고른 "유치부(7세)"와 목록의 모든 학년 글자가 잘리지 않는다(독립 채점 #254 재채점 막음 1 — 112px 칸에서 "유치부(7ㅅ")
+    await page.locator('dialog.pmodal [name="grade"]').selectOption('유치부(7세)');
+    const fits = await page.locator('dialog.pmodal [name="grade"]').evaluate(gradeFits);
+    assert.equal(fits.selected, '유치부(7세)');
+    for (const o of fits.options) assert.ok(o.w <= fits.inner, `창 ${width}: "${o.text}" 글자 ${o.w}px > 칸 안쪽 ${fits.inner}px`);
+    await page.locator('dialog.pmodal [name="grade"]').selectOption('');
     assert.match(await page.locator('dialog.pmodal .pmr__lead').textContent(), /송도센터로 예약됩니다/);
     // 세 예약 화면과 같은 칸 · 순서에서 누른 단추로 정해진 것(종류 · 설명회 · 센터)만 위 글로. 날짜 · 시간 · 상담 방식 · 관심 분야 · 과목은 설명회 참석이라 숨김(과목: live-ui-audit U2)
     assert.deepEqual(await visibleLabels(page), ['학생 이름', '학교', '학년', '학부모 연락처']);
