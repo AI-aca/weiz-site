@@ -16,10 +16,8 @@
  */
 import {
   BOOKING_HEADING,
-  EVENT_FULL_DB,
-  eventFullText,
   eventLabel,
-  eventRejectText,
+  eventRejectInPost,
   INTEREST_OTHER,
   kstToday,
   readLastSubmit,
@@ -32,7 +30,20 @@ import {
   type FieldErrors,
   type InquiryInput,
 } from '../../lib/booking';
-import { allowRepeat, bookingErrors, quietDayError, rememberSubmit, restartForSibling, syncSchool, showSummary, summaryEvent, summaryRows, syncSchedule } from '../../lib/booking-more';
+import {
+  allowRepeat,
+  bookingErrors,
+  closedDayRejectText,
+  quietDayError,
+  rememberSubmit,
+  restartForSibling,
+  syncSchool,
+  showSummary,
+  SUBMIT_NOTICE,
+  summaryEvent,
+  summaryRows,
+  syncSchedule,
+} from '../../lib/booking-more';
 import { euroRo } from '../../lib/josa';
 import { lazySupabase } from '../../lib/lazy-data';
 import {
@@ -66,8 +77,8 @@ interface CenterInfo {
 const HEADING: Record<string, string> = BOOKING_HEADING;
 
 const NOTICE = {
-  tooFast: '입력 내용을 확인한 뒤 잠시 후 다시 눌러 주세요.',
-  repeat: '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.',
+  // 스팸 1단계 글은 세 예약 화면과 같은 곳(lib/booking-more SUBMIT_NOTICE)
+  ...SUBMIT_NOTICE,
   unavailable: '이 설명회·간담회·행사는 지금 신청할 수 없습니다(신청 마감 · 끝남 · 공개 끝남).',
   // 못 읽음은 "없다"고 하지 않고 다시 시도 · 센터 전화를 안내한다(원장님 2026-12-18, 세 예약 화면과 같은 뜻)
   loadFail: '설명회·간담회·행사 일정을 불러오지 못했습니다. 잠시 후 다시 시도하시거나 센터에 전화로 문의해 주세요.',
@@ -424,14 +435,13 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       return;
     }
     console.warn('[창 안 예약] 예약 전송 실패:', outcome.error);
-    const rejected = kind === 'event' ? eventRejectText(outcome.error) : null;
+    // 서버 거절 까닭은 세 예약 화면과 같은 말(설명회: 첫 문장이 같고 끝말만 창에 맞게 — lib/booking eventRejectInPost,
+    // 정원이 차서 막 닫힘은 같은 "방금 마감" + 센터 전화, 진단 테스트 · 상담의 정기 휴무 거절은 같은 closedDayRejectText — 채점 #269 W2)
+    const rejected = kind === 'event' ? eventRejectInPost(outcome.error, currentCenter()?.phoneText ?? '') : closedDayRejectText(outcome.error);
     const reason = form.querySelector<HTMLElement>('[data-submit-reason]');
     const generic = form.querySelector<HTMLElement>('[data-submit-generic]');
     if (reason) {
-      // 창 안에서는 일정을 다시 고를 수 없으므로 "목록을 새로 불러왔으니" 대신 설명회 목록으로 안내한다
-      // 정원이 차서 막 닫힘(마지막 자리를 놓침)은 예약 화면과 같은 "방금 마감" + 센터 전화(lib/booking eventFullText)
-      const full = rejected !== null && (outcome.error ?? '').includes(EVENT_FULL_DB);
-      reason.textContent = full ? eventFullText(currentCenter()?.phoneText ?? '') : rejected ? `${NOTICE.unavailable} 다른 일정은 설명회 목록에서 확인해 주세요.` : '';
+      reason.textContent = rejected ?? '';
       reason.hidden = !rejected;
     }
     if (generic) generic.hidden = Boolean(rejected);
