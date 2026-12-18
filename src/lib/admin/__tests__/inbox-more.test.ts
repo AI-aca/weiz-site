@@ -12,6 +12,8 @@ import {
   batchAfterMark,
   batchAfterUndo,
   batchOpen,
+  undoLeft,
+  undoPlan,
   bulkPlan,
   parseBatch,
   seatMove,
@@ -105,21 +107,21 @@ test('묶음 표시 기록: 실패한 사람은 failed(다시 시도), 성공은
     { id: 'c', from: 'no_show' },
   ];
   let b = batchAfterMark(null, 'done', tried, ['a', 'c']);
-  assert.deepEqual(b, { to: 'done', marked: [tried[0], tried[2]], failed: [tried[1]], undoTried: false });
+  assert.deepEqual(b, { to: 'done', marked: [tried[0], tried[2]], failed: [tried[1]], undoTried: false, carry: [], running: false });
   // 다시 시도: b 성공 → marked 에 더함(표시 전 상태 booked 그대로), failed 비움
   b = batchAfterMark(b, 'done', b.failed, ['b']);
   assert.deepEqual(b.marked.map((m) => [m.id, m.from]), [['a', 'new'], ['c', 'no_show'], ['b', 'booked']]);
   assert.deepEqual(b.failed, []);
   // 되돌리기: a 만 실패 → a 가 남고(표시 전 new), 다시 되돌리기 대상
   b = batchAfterUndo(b, ['c', 'b']);
-  assert.deepEqual(b, { to: 'done', marked: [{ id: 'a', from: 'new' }], failed: [], undoTried: true });
+  assert.deepEqual(b, { to: 'done', marked: [{ id: 'a', from: 'new' }], failed: [], undoTried: true, carry: [], running: false });
   assert.equal(batchOpen(b), true);
   b = batchAfterUndo(b, ['a']);
   assert.equal(batchOpen(b), false, '모두 되돌리면 기록이 닫힌다');
   // 되돌리기를 누르면 바꾸지 못한 사람(이미 표시 전 상태)은 목록에서 뺀다
   assert.deepEqual(batchAfterUndo(batchAfterMark(null, 'no_show', tried, ['a']), ['a']).failed, []);
-  // 새 표시는 앞 기록을 바꾼다(다른 상태 · 되돌리기를 누른 기록)
-  assert.deepEqual(batchAfterMark({ to: 'done', marked: [{ id: 'z', from: 'new' }], failed: [], undoTried: true }, 'done', [tried[0]], ['a']).marked, [tried[0]]);
+  // prev 로 되돌리기를 누른 기록을 주면 이어 가지 않는다(새 기록) — 앞 기록은 carryFrom 으로만 이어 온다
+  assert.deepEqual(batchAfterMark({ to: 'done', marked: [{ id: 'z', from: 'new' }], failed: [], undoTried: true, carry: [], running: false }, 'done', [tried[0]], ['a']).marked, [tried[0]]);
 });
 
 test('묶음 표시 기록 저장 글: id · 표시 전 상태만, 꼴이 틀리면 null', () => {
@@ -139,7 +141,42 @@ test('자리 움직임(채점 #269 권고 R6): 불참 → 참석은 차지, 참�
 
 test('일부 실패 글: 사유를 넓게(끊김 · 권한 · 지워짐), 되돌리기 남은 사람 수 · 다시 시도 단추 이름', () => {
   assert.equal(BULK_TEXT.partial(2, 1, '참석'), '2명은 "참석"으로 표시했고, 1명은 표시하지 못했습니다(연결이 끊겼거나, 권한이 없거나, 그 사이 지워졌을 수 있습니다). 아래 사람은 표시 전 상태 그대로입니다.');
-  assert.equal(BULK_TEXT.undoPartial(0, 1, '참석'), '0명은 되돌렸고, 1명은 되돌리지 못했습니다(연결이 끊겼거나, 권한이 없거나, 그 사이 지워졌을 수 있습니다). 아래 1명은 아직 "참석" 상태입니다.');
+  assert.equal(BULK_TEXT.undoPartial(0, 1), '0명은 되돌렸고, 1명은 되돌리지 못했습니다(연결이 끊겼거나, 권한이 없거나, 그 사이 지워졌을 수 있습니다). 아래 1명은 아직 표시한 상태 그대로입니다.');
   assert.equal(BULK_TEXT.retry(1), '실패한 1명 다시 시도');
   assert.equal(BULK_TEXT.undoRetry(1), '남은 1명 다시 되돌리기');
+});
+
+// 채점 #269 W1 — 되돌리지 못한 사람이 남은 채 새로 표시해도 그 기록을 잃지 않는다
+test('묶음 표시 기록 이어 오기: 되돌리지 못한 사람은 새 표시의 carry 로 남고, 새 [되돌리기]가 함께 되돌린다 · 다시 표시한 사람은 처음 표시 전 상태로', () => {
+  // 앞 표시(참석): a(새 예약) · b(예약확정) → 되돌리기에서 a 만 실패
+  let prev = batchAfterMark(null, 'done', [{ id: 'a', from: 'new' }, { id: 'b', from: 'booked' }], ['a', 'b']);
+  prev = batchAfterUndo(prev, ['b']);
+  assert.deepEqual(undoLeft(prev), [{ id: 'a', from: 'new', to: 'done' }]);
+  // 그대로 새로 표시(불참): c · a 를 고름 → c 는 새 기록, a 는 처음 표시 전 상태(new)로 marked 에 합쳐짐
+  const next = batchAfterMark(null, 'no_show', [{ id: 'c', from: 'booked' }, { id: 'a', from: 'done' }], ['c', 'a'], prev);
+  assert.deepEqual(next.marked, [{ id: 'c', from: 'booked' }, { id: 'a', from: 'new' }]);
+  assert.deepEqual(next.carry, []);
+  // a 를 고르지 않았으면 carry 로 남아 새 되돌리기 대상에 함께 든다
+  const kept = batchAfterMark(null, 'no_show', [{ id: 'c', from: 'booked' }], ['c'], prev);
+  assert.deepEqual(kept.carry, [{ id: 'a', from: 'new', to: 'done' }]);
+  assert.deepEqual(undoLeft(kept), kept.carry, '새 기록은 아직 되돌리기 전 — 남은 사람은 carry 뿐');
+  assert.deepEqual(undoPlan(kept), [{ id: 'c', to: 'booked' }, { id: 'a', to: 'new' }]);
+  assert.equal(batchOpen({ ...kept, marked: [] }), true, 'carry 만 남아도 기록을 지우지 않는다');
+  const undone = batchAfterUndo(kept, ['c']);
+  assert.deepEqual(undone.carry, [{ id: 'a', from: 'new', to: 'done' }]);
+  assert.equal(batchOpen(batchAfterUndo(undone, ['a'])), false);
+  // 앞 기록이 되돌리기 전(모두 되돌릴 수 있음)이면 이어 오지 않는다(새 표시가 바꾼다 — 창 글에 적음)
+  assert.deepEqual(batchAfterMark(null, 'no_show', [], [], batchAfterMark(null, 'done', [{ id: 'z', from: 'new' }], ['z'])).carry, []);
+});
+
+test('묶음 표시 기록 저장 글: carry · running 을 읽고, 앞 판 기록(칸 없음)도 읽는다', () => {
+  const b = { to: 'no_show', marked: [], failed: [], undoTried: false, carry: [{ id: 'a', from: 'new', to: 'done' }], running: true };
+  assert.deepEqual(parseBatch(JSON.stringify(b)), b);
+  assert.deepEqual(parseBatch('{"to":"done","marked":[{"id":"a","from":"new"}],"failed":[],"undoTried":true}'), { to: 'done', marked: [{ id: 'a', from: 'new' }], failed: [], undoTried: true, carry: [], running: false });
+});
+
+test('도중 글 · 이어 오기 글', () => {
+  assert.equal(BULK_TEXT.working(3, 30), '표시하는 중… 3 / 30명 — 끝날 때까지 창을 닫을 수 없습니다.');
+  assert.equal(BULK_TEXT.carryWarn(1), '앞 표시에서 되돌리지 못한 1명이 있습니다. 새로 표시해도 이 기록은 남아 [되돌리기]로 함께 되돌릴 수 있습니다. 먼저 되돌릴지, 그대로 새로 표시할지 고르세요.');
+  assert.equal(BULK_TEXT.carryLine('새 예약', '참석'), '표시 전 "새 예약" (앞 표시 "참석")');
 });

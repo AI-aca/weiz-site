@@ -44,7 +44,17 @@ export const BULK_TEXT = {
   empty: '표시할 신청자가 없습니다(취소한 신청은 빼고 봅니다).',
   loadError: '신청자를 불러오지 못했습니다.',
   pickFirst: '표시할 사람을 먼저 골라 주세요.',
-  working: (done: number, total: number) => `표시하는 중… ${done} / ${total}`,
+  working: (done: number, total: number) => `표시하는 중… ${done} / ${total}명 — 끝날 때까지 창을 닫을 수 없습니다.`,
+  undoing: (done: number, total: number) => `되돌리는 중… ${done} / ${total}명 — 끝날 때까지 창을 닫을 수 없습니다.`,
+  /** 도중에 화면을 떠났다가(새로 고침 · 다른 화면) 다시 열었을 때 */
+  interrupted: '표시 · 되돌리기 도중에 화면을 떠나 멈췄습니다. 아래는 그때까지 바꾼 사람이고, 나머지는 바꾸지 않았습니다. 목록의 상태를 확인하세요.',
+  /** 새 표시 전: 앞 표시에서 되돌리지 못한 사람이 있음(채점 #269 W1) */
+  carryWarn: (n: number) => `앞 표시에서 되돌리지 못한 ${n}명이 있습니다. 새로 표시해도 이 기록은 남아 [되돌리기]로 함께 되돌릴 수 있습니다. 먼저 되돌릴지, 그대로 새로 표시할지 고르세요.`,
+  carryFirst: (n: number) => `앞 표시 ${n}명 먼저 되돌리기`,
+  carryGo: '그대로 새로 표시하기',
+  carryHead: '앞 표시에서 되돌리지 못한 사람 — [되돌리기]를 누르면 함께 되돌립니다',
+  carryLine: (before: string, marked: string) => `표시 전 "${before}" (앞 표시 "${marked}")`,
+  undoWith: (n: number) => `되돌리기(앞 표시 남은 사람 포함 ${n}명)`,
   /** 표시 전 확인 한 줄 */
   confirm: (n: number, label: string) => `${n}명을 "${label}"${euroRo(label)} 표시합니다. 맞으면 [표시하기]를 누르세요.`,
   done: (n: number, label: string) => `${n}명을 "${label}"${euroRo(label)} 표시했습니다.`,
@@ -54,7 +64,7 @@ export const BULK_TEXT = {
   failedHead: '표시하지 못한 사람(지금 상태 그대로)',
   retry: (n: number) => `실패한 ${n}명 다시 시도`,
   undone: (n: number) => `${n}명을 표시하기 전 상태로 되돌렸습니다.`,
-  undoPartial: (ok: number, left: number, label: string) => `${ok}명은 되돌렸고, ${left}명은 되돌리지 못했습니다(연결이 끊겼거나, 권한이 없거나, 그 사이 지워졌을 수 있습니다). 아래 ${left}명은 아직 "${label}" 상태입니다.`,
+  undoPartial: (ok: number, left: number) => `${ok}명은 되돌렸고, ${left}명은 되돌리지 못했습니다(연결이 끊겼거나, 권한이 없거나, 그 사이 지워졌을 수 있습니다). 아래 ${left}명은 아직 표시한 상태 그대로입니다.`,
   undoLeftHead: '아직 되돌리지 못한 사람 — 표시 전 상태',
   undoRetry: (n: number) => `남은 ${n}명 다시 되돌리기`,
   beforeHead: (n: number) => `표시 전 상태 보기(${n}명)`,
@@ -72,10 +82,15 @@ export const BULK_TEXT = {
  * 방금 한 묶음 표시(되돌리기 · 다시 시도 기록). 이 탭 sessionStorage 에 id · 표시 전 상태만 남긴다(이름 · 연락처는 남기지 않고 창을 열 때 다시 읽는다).
  * - marked: 바꾼 줄(되돌리기 대상, from = 표시 전 상태). 되돌리기에 성공한 줄만 빠진다 — 다 빠질 때까지 [되돌리기]가 남는다.
  * - failed: 바꾸지 못한 줄(지금도 from 상태). [실패한 n명 다시 시도] 대상. 되돌리기를 누르면 비운다(바꾸지 않았으므로 이미 표시 전 상태).
+ * - carry: 앞 표시에서 되돌리지 못한 채 새로 표시했을 때 이어 온 줄(to = 그때 표시한 상태). 새 기록과 함께 되돌린다(채점 #269 W1 — 기록을 잃지 않음).
+ * - running: 표시 · 되돌리기 도중(한 줄마다 저장). 도중에 화면을 떠났다가 다시 열면 "도중에 멈춤"으로 알린다.
  */
 export interface BulkStep {
   id: string;
   from: string;
+}
+export interface CarryStep extends BulkStep {
+  to: string;
 }
 export interface BulkBatch {
   to: string;
@@ -83,27 +98,49 @@ export interface BulkBatch {
   failed: BulkStep[];
   /** 되돌리기를 한 번이라도 눌렀음(남은 marked = 되돌리지 못한 사람) */
   undoTried: boolean;
+  carry: CarryStep[];
+  running: boolean;
 }
 
-/** 표시(또는 실패한 사람 다시 시도) 뒤: 성공은 marked 에 더하고(먼저 있던 표시 전 상태 유지), 이번에 해 본 줄의 실패만 failed 에 남긴다 */
-export function batchAfterMark(prev: BulkBatch | null, to: string, tried: readonly BulkStep[], okIds: readonly string[]): BulkBatch {
+/** 아직 되돌리지 못한 사람: 되돌리기를 눌렀는데 남은 marked + 앞 표시에서 이어 온 carry. 새 표시 전에 알린다 */
+export function undoLeft(b: BulkBatch | null): CarryStep[] {
+  if (!b) return [];
+  return [...b.carry, ...(b.undoTried ? b.marked.map((m) => ({ ...m, to: b.to })) : [])];
+}
+
+/**
+ * 표시(또는 실패한 사람 다시 시도) 뒤: 성공은 marked 에 더하고(먼저 있던 표시 전 상태 유지), 이번에 해 본 줄의 실패만 failed 에 남긴다.
+ * prev: 이어 가는 기록(다시 시도 · 한 줄씩 저장). carryFrom: 새 표시를 시작할 때 앞 기록 — 되돌리지 못한 사람(undoLeft)을 carry 로 이어 온다.
+ * 이어 온 사람을 다시 표시하면 표시 전 상태는 처음 것(carry 의 from)을 쓴다 — 한 번 되돌리면 처음 상태로 간다.
+ */
+export function batchAfterMark(prev: BulkBatch | null, to: string, tried: readonly BulkStep[], okIds: readonly string[], carryFrom: BulkBatch | null = null): BulkBatch {
   const ok = new Set(okIds);
-  const base: BulkBatch = prev && prev.to === to && !prev.undoTried ? prev : { to, marked: [], failed: [], undoTried: false };
+  const base: BulkBatch =
+    prev && prev.to === to && !prev.undoTried ? prev : { to, marked: [], failed: [], undoTried: false, carry: undoLeft(carryFrom), running: false };
   const triedIds = new Set(tried.map((s) => s.id));
+  let carry = [...base.carry];
   const marked = [...base.marked];
-  for (const s of tried) if (ok.has(s.id) && !marked.some((m) => m.id === s.id)) marked.push(s);
+  for (const s of tried) {
+    if (!ok.has(s.id) || marked.some((m) => m.id === s.id)) continue;
+    const earlier = carry.find((c) => c.id === s.id);
+    carry = carry.filter((c) => c.id !== s.id);
+    marked.push(earlier ? { id: s.id, from: earlier.from } : s);
+  }
   const failed = [...base.failed.filter((f) => !triedIds.has(f.id)), ...tried.filter((s) => !ok.has(s.id))];
-  return { to, marked, failed, undoTried: false };
+  return { to, marked, failed, undoTried: false, carry, running: base.running };
 }
 
-/** 되돌리기 뒤: 되돌린 줄만 marked 에서 뺀다. failed 는 비운다(바꾸지 않은 줄은 이미 표시 전 상태) */
+/** 되돌릴 줄(새 기록 + 이어 온 줄) — 각자 표시 전 상태로 */
+export const undoPlan = (b: BulkBatch): { id: string; to: string }[] => [...b.marked.map((m) => ({ id: m.id, to: m.from })), ...b.carry.map((c) => ({ id: c.id, to: c.from }))];
+
+/** 되돌리기 뒤: 되돌린 줄만 marked · carry 에서 뺀다. failed 는 비운다(바꾸지 않은 줄은 이미 표시 전 상태) */
 export function batchAfterUndo(prev: BulkBatch, okIds: readonly string[]): BulkBatch {
   const ok = new Set(okIds);
-  return { ...prev, marked: prev.marked.filter((m) => !ok.has(m.id)), failed: [], undoTried: true };
+  return { ...prev, marked: prev.marked.filter((m) => !ok.has(m.id)), carry: prev.carry.filter((c) => !ok.has(c.id)), failed: [], undoTried: true };
 }
 
 /** 남길 것이 있는 기록인가(없으면 지운다) */
-export const batchOpen = (b: BulkBatch | null): b is BulkBatch => !!b && (b.marked.length > 0 || b.failed.length > 0);
+export const batchOpen = (b: BulkBatch | null): b is BulkBatch => !!b && (b.marked.length > 0 || b.failed.length > 0 || b.carry.length > 0);
 
 /** 저장소 글 → 기록(꼴이 맞지 않으면 null) */
 export function parseBatch(text: string | null): BulkBatch | null {
@@ -115,7 +152,9 @@ export function parseBatch(text: string | null): BulkBatch | null {
     const marked = steps(v.marked);
     const failed = steps(v.failed);
     if (typeof v.to !== 'string' || !marked || !failed) return null;
-    return { to: v.to, marked, failed, undoTried: v.undoTried === true };
+    // carry · running 은 뒤에 더한 칸(없으면 빈 값 — 앞 판 기록도 읽는다)
+    const carry = Array.isArray(v.carry) ? v.carry.filter((c) => c && typeof c.id === 'string' && typeof c.from === 'string' && typeof c.to === 'string').map((c) => ({ id: c.id, from: c.from, to: c.to })) : [];
+    return { to: v.to, marked, failed, undoTried: v.undoTried === true, carry, running: v.running === true };
   } catch {
     return null;
   }
