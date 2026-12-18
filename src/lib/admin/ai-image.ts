@@ -166,7 +166,7 @@ export async function callAiImage(supabase: SupabaseClient, request: ImageReques
 export const EDGE_RATIO = 0.08;
 
 /**
- * 네이비 범위(wij-prep.md 2-2 1단계 — 시안 V2 정물 배경 #0E2240~#234680 근처):
+ * 네이비 범위(wij-prep.md 2-2 1단계 — 시안 V2 정물 배경 #0E2240~#234680 근처, 남색을 조금 뺀 새 지시 톤 #1E3D6E~#2E5594 도 들어감 — PR #263):
  * R ≤ 65, G ≤ 95, B ≤ 150, B > R + 15, B > G(짙은 녹색 [0, 95, 16] 거절), 밝기(상대 휘도) ≤ 0.35.
  */
 export const NAVY_RANGE = { maxR: 65, maxG: 95, maxB: 150, minBlueOverRed: 15, maxLuma: 0.35 } as const;
