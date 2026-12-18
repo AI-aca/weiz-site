@@ -543,3 +543,131 @@ export async function adminFix2ResultScenarios({ scenario, newPage, ref, base })
     });
   }
 }
+
+/** 센터 정기 휴무 요일 칸(D-3 — 묶음 CD centers.closed_weekdays) */
+export async function adminFix2ClosedScenarios({ scenario, newPage, ref, base }) {
+  const SONGDO_HOURS = '화–금 · 토 운영 (일 · 월 정기휴무)';
+  const centersWith = (closed) => CENTERS.map((c) => ({ ...c, subjects: ['math', 'science'], hours: c.id === 'songdo' ? SONGDO_HOURS : '월–토 운영 (일 휴무)', ...(closed === undefined ? {} : { closed_weekdays: c.id === 'songdo' ? closed : [] }) }));
+  /** 오늘(서울)부터 이틀 넘게 지난 그 요일 */
+  const nextDow = (dow) => {
+    const d = new Date(Date.now() + 9 * 3_600_000);
+    d.setUTCDate(d.getUTCDate() + 2);
+    while (d.getUTCDay() !== dow) d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0, 10);
+  };
+
+  for (const width of [360, 1280]) {
+    await scenario(`점검 고침 2차 D-3 ${width}px 센터 관리자 센터 정보: 정기 휴무 요일 고르기(월~토) — 고르지 않은 센터는 운영시간 글의 요일을 먼저 골라 둠 · 저장하면 closed_weekdays`, async () => {
+      const page = await newPage(width);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { centers: centersWith(null) } });
+      await page.goto(`${base}/admin/center/`);
+      const box = page.locator('[data-closed-days="from-hours"]');
+      await box.waitFor();
+      assert.equal(await box.locator('legend').textContent(), '정기 휴무 요일 (선택)');
+      assert.deepEqual(await box.locator('label.adm-check').allTextContents(), ['월요일', '화요일', '수요일', '목요일', '금요일', '토요일']);
+      assert.equal(await page.locator('[data-closed-day="1"]').isChecked(), true, '글의 월요일을 먼저 골라 둠');
+      assert.equal(await page.locator('[data-closed-from-hours]').count(), 1);
+      await page.getByLabel('토요일').check();
+      await box.scrollIntoViewIfNeeded();
+      await checkScreen(page, `센터 정보 정기 휴무 ${width}`, width);
+      await shot(page, `closed-days-${width}`);
+      await page.getByRole('button', { name: '저장' }).click();
+      await page.getByText('센터 정보를 저장했습니다.', { exact: false }).waitFor();
+      const patch = log.find((l) => l.method === 'PATCH' && l.table === 'centers');
+      assert.deepEqual(patch.body.closed_weekdays, [1, 6]);
+    });
+  }
+
+  await scenario('점검 고침 2차 D-3 360px: 칸이 없는 옛 DB 는 고르기 칸 대신 안내 한 줄 · 저장에 칸을 싣지 않음 / 고른 값이 있으면 그 값(글 읽기 안내 없음)', async () => {
+    {
+      const page = await newPage(360);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { centers: centersWith(undefined) } });
+      await page.goto(`${base}/admin/center/`);
+      await page.locator('[data-closed-days="missing"]').waitFor();
+      assert.equal(await page.locator('[data-closed-day]').count(), 0);
+      await page.getByRole('button', { name: '저장' }).click();
+      await page.getByText('센터 정보를 저장했습니다.', { exact: false }).waitFor();
+      const patch = log.find((l) => l.method === 'PATCH' && l.table === 'centers');
+      assert.equal('closed_weekdays' in patch.body, false, '칸 없는 DB 에 closed_weekdays 를 보냄');
+    }
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: { centers: centersWith([3]) } });
+    await page.goto(`${base}/admin/center/`);
+    await page.locator('[data-closed-days="set"]').waitFor();
+    assert.equal(await page.locator('[data-closed-day="3"]').isChecked(), true);
+    assert.equal(await page.locator('[data-closed-day="1"]').isChecked(), false, '글의 월요일이 아니라 고른 값');
+    assert.equal(await page.locator('[data-closed-from-hours]').count(), 0);
+  });
+
+  await scenario('점검 고침 2차 D-3 360px 직접 예약 넣기: 고른 정기 휴무(수요일)를 따른다 — 글의 월요일은 받고 수요일은 휴무 안내', async () => {
+    const page = await newPage(360);
+    const t = fixTables();
+    t.centers = centersWith([3]);
+    await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t) });
+    dialogs(page);
+    await page.goto(`${base}/admin/inquiries/`);
+    await page.locator('[data-create-open]').click();
+    const form = page.locator('dialog[open][data-create-dialog]');
+    await form.getByLabel('상담', { exact: true }).check();
+    await form.getByLabel('희망 날짜').fill(nextDow(3));
+    await form.locator('[data-create-save]').click();
+    await form.getByText('송도센터는 일 · 수요일 정기휴무입니다.', { exact: false }).first().waitFor();
+    await shot(page, 'closed-days-create-360');
+    await form.getByLabel('희망 날짜').fill(nextDow(1));
+    await form.locator('[data-create-save]').click();
+    await page.waitForTimeout(300);
+    assert.equal(await form.getByText('정기휴무입니다', { exact: false }).count(), 0, '고른 칸 대신 글의 월요일로 막음');
+  });
+}
+
+/** 사전 등록 고치기(D-4) · 활동 로그 어제(D-5) */
+export async function adminFix2AccountScenarios({ scenario, newPage, ref, base }) {
+  const LIST = {
+    admins: [{ ...OWNER, created_at: null, last_sign_in_at: '2026-12-16T00:00:00Z', is_master: true, is_active: true, disabled: false }],
+    pending: [],
+    pre_approved: [{ email: 'pre@example.test', name: '사전 실장', role: 'manager', center_id: 'cheongna', created_at: '2026-12-15T01:00:00Z', updated_at: '2026-12-15T01:00:00Z' }],
+  };
+  for (const width of [360, 1280]) {
+    await scenario(`점검 고침 2차 D-4 ${width}px 총괄 관리자 계정: 사전 등록(첫 로그인 전) 줄을 취소 없이 고친다 — 이름 · 맡길 센터 → 같은 이메일로 pre_approve`, async () => {
+      const page = await newPage(width);
+      const log = await mock(page, ref, {
+        admin: OWNER,
+        functions: { list: () => LIST, pre_approve: () => ({ status: 'pre_approved', email: 'pre@example.test' }), cancel_pre_approve: () => ({ ok: true }) },
+      });
+      await page.goto(`${base}/admin/accounts/`);
+      const card = page.locator('[data-pre-card="pre@example.test"]');
+      await card.waitFor();
+      await card.locator('[data-pre-edit] summary').click();
+      await card.getByLabel('이름(화면 표시용)').fill('사전 실장 고침');
+      await card.getByLabel('권한').selectOption('manager');
+      await card.getByLabel('소속 센터(센터 관리자만)').selectOption('songdo');
+      await checkScreen(page, `사전 등록 고치기 ${width}`, width);
+      await shot(page, `pre-edit-${width}`);
+      await card.locator('[data-pre-save]').click();
+      await page.getByText('사전 등록을 고쳤습니다.').waitFor();
+      const sent = log.filter((l) => l.method === 'FN' && l.body.action === 'pre_approve').map((l) => l.body);
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0].email, 'pre@example.test');
+      assert.equal(sent[0].name, '사전 실장 고침');
+      assert.equal(sent[0].role, 'manager');
+      assert.equal(sent[0].center_id, 'songdo');
+      assert.equal(log.filter((l) => l.method === 'FN' && l.body.action === 'cancel_pre_approve').length, 0, '취소 없이');
+    });
+  }
+
+  await scenario('점검 고침 2차 D-5 360px 총괄 활동 로그: 기간에 "어제"(어제 0시 ~ 오늘 0시 전) — 고르면 그 범위로 읽음', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: OWNER, tables: { audit_logs: [] } });
+    await page.goto(`${base}/admin/logs/`);
+    const period = page.getByLabel('기간');
+    await period.waitFor();
+    assert.deepEqual(await period.locator('option').allTextContents(), ['오늘', '어제', '최근 7일', '최근 30일', '전체', '직접 선택']);
+    const before = log.length;
+    await period.selectOption('yesterday');
+    for (let i = 0; i < 60 && !log.slice(before).some((l) => l.table === 'audit_logs' && l.method === 'GET'); i += 1) await page.waitForTimeout(50);
+    const q = log.slice(before).find((l) => l.table === 'audit_logs' && l.method === 'GET');
+    assert.ok(q, '어제로 다시 읽지 않음');
+    assert.match(q.search, /created_at=gte\.[^&]+T15:00:00/);
+    assert.match(q.search, /created_at=lt\.[^&]+T15:00:00/);
+  });
+}
