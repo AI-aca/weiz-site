@@ -99,7 +99,8 @@ const findId = `plist-find-${scope.type}`;
       </nav>
     )
   }
-  <form class="plist__find" role="search" action={base} method="get" data-find-form>
+  {/* 글이 하나도 없는 목록("준비 중입니다")에는 찾기 칸을 감춘다 — 최신 조회에서 글이 생기면 · 주소에 찾는 말(?q=)이 있으면 보인다(운영 점검 live-1218d 고칠 것 2) */}
+  <form class="plist__find" role="search" action={base} method="get" data-find-form hidden={initial.length === 0}>
     <label class="sr-only" for={findId}>{`${label} ${FIND_TEXT.label}`}</label>
     <input
       id={findId}
@@ -209,6 +210,7 @@ const findId = `plist-find-${scope.type}`;
       if (!saved) saved = { cards: [...list.children] as HTMLElement[], more: more.hidden === true, status: status.textContent ?? '', statusHidden: status.hidden === true };
       finding = q;
       input.value = q;
+      form.hidden = false;
       syncLinks();
       const m = await import('./find');
       finder ??= m.mountFind({
@@ -261,6 +263,10 @@ const findId = `plist-find-${scope.type}`;
         return;
       }
       go(q);
+    });
+    // 한글 조합 중 엔터(조합 확정)로는 보내지 않는다 — 일부 브라우저 · 입력기는 확정 엔터를 바로 제출로 넘긴다(PR #255 채점 권고 3)
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault();
     });
     // 찾기 칸의 지우기(×)로 비우면 찾기도 지운다
     input.addEventListener('search', () => {
@@ -337,6 +343,8 @@ const findId = `plist-find-${scope.type}`;
       more.hidden = !hasMore;
       status.textContent = list.children.length ? '' : empty();
       status.hidden = list.children.length > 0;
+      // 분류 · 종류로 거르지 않은 목록이 0건이면 찾기 칸을 감추고, 글이 있으면 보인다(분류로 걸러 0건이면 그대로 둔다)
+      if (reset && !category && !kind) form.hidden = list.children.length === 0;
       if (reset) root.dataset.loaded = 'ok';
     };
 
@@ -439,6 +447,7 @@ const findId = `plist-find-${scope.type}`;
     color: var(--c-body);
   }
 
+  .plist__find[hidden],
   .plist__found[hidden],
   .plist__found-note[hidden] {
     display: none;
