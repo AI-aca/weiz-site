@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STALL_WAIT_MS, idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
+import { axDescription } from '../../../../scripts/lib/ax-description.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
@@ -99,19 +100,6 @@ async function axe(page, label) {
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
   const result = await new AxeBuilder({ page }).analyze();
   assert.deepEqual(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`), [], `${label}: axe 위반`);
-}
-
-/** Chrome 접근성 트리가 계산한 칸 설명(accessible description) — 화면 읽기 프로그램이 칸에 들어갈 때 읽는 글 */
-async function axDescription(page, selector) {
-  const cdp = await page.context().newCDPSession(page);
-  try {
-    const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
-    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
-    const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
-    return String(nodes[0]?.description?.value ?? '');
-  } finally {
-    await cdp.detach();
-  }
 }
 
 async function shot(page, file, fullPage = false) {
@@ -486,6 +474,68 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
   assert.equal(posts[1].body.parent_phone, '01000000000');
   assert.equal(posts[1].body.grade, '유치부(7세)');
   assert.equal(posts[1].body.school, '');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('창 안 진단 테스트 예약 · 센터 쉬는 요일: 송도 월요일은 날짜 칸 아래 휴무 안내 + 센터 전화 한 번만 · 희망 시간 모두 막음 · 보내지 않음, 여는 날로 바꾸면 풀림(PR #262 채점 권고 3) · 390', async () => {
+  const { page, errors, context, posts } = await open('/songdo/notices/', 390);
+  // 가짜 DB 센터에는 운영 시간이 없다 — 창이 읽는 예약 화면 문서(/reserve/)의 data-centers 에 실제 운영 시간(centers.fallback.json)의 쉬는 요일을 넣는다(forms.e2e withRealHours 와 같은 방법)
+  const { closedWeekdays } = await import('../../../lib/booking-more.ts');
+  const { default: rows } = await import('../../../data/centers.fallback.json', { with: { type: 'json' } });
+  const hours = new Map(rows.map((c) => [c.id, c.hours ?? null]));
+  await context.route((url) => url.pathname === '/reserve/', async (route) => {
+    const res = await route.fetch();
+    const html = (await res.text()).replace(/data-centers="([^"]*)"/g, (_m, raw) => {
+      const list = JSON.parse(raw.replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+      for (const c of list) c.closed = closedWeekdays(hours.get(c.id));
+      return `data-centers="${JSON.stringify(list).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`;
+    });
+    await route.fulfill({ response: res, body: html });
+  });
+  await settle(page);
+  await page.locator('[data-list] a[href="/songdo/notices/202/"]').click();
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+  await page.locator('dialog.pmodal .post__cta a').click();
+  await reserveReady(page);
+  assert.equal(await page.locator('dialog.pmodal #pmodal-title').textContent(), '진단 테스트 예약');
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 3100)));
+  await fillPerson(page);
+  const d = page.locator('dialog.pmodal');
+  const dayOf = (weekday) => page.evaluate((w) => {
+    const t = new Date(Date.now() + 3 * 86400000);
+    t.setDate(t.getDate() + ((w - t.getDay() + 7) % 7));
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+  }, weekday);
+  const CLOSED = '송도센터는 일 · 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.';
+  // 평일 시간을 골라 둔 뒤 월요일로 바꾼다 → 골라 둔 시간은 비우고 모두 막음
+  await d.locator('[name="preferred_date"]').fill(await dayOf(3));
+  await d.locator('[name="preferred_time"]').selectOption('평일 14:00–16:00');
+  await d.locator('[name="preferred_date"]').fill(await dayOf(1));
+  await page.waitForFunction((s) => (document.querySelector('dialog.pmodal [data-day-hint]')?.textContent ?? '').startsWith(s), CLOSED);
+  assert.equal(await d.locator('[data-day-hint]').textContent(), `${CLOSED} ([송도센터 전화번호])`, '휴무 안내 + 센터 전화(가짜 DB 는 번호 자리표시)');
+  assert.deepEqual(await d.locator('[name="preferred_time"] option:not([value=""])').evaluateAll((os) => os.map((o) => o.disabled)), [true, true, true, true, true], '쉬는 요일에는 희망 시간을 모두 고를 수 없다');
+  assert.equal(await d.locator('[name="preferred_time"]').inputValue(), '', '골라 둔 평일 시간은 비운다');
+  await shot(page, 'reserve-test-closed-day-390.png');
+  // 보내면: 날짜 칸에 걸리고 초점, 같은 말은 화면에 한 번 · 화면 읽기 설명에도 한 번, 모순된 시간 오류 없음, 보내지 않음
+  await d.locator('[data-submit]').click();
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal [name="preferred_date"]')?.getAttribute('aria-invalid') === 'true');
+  assert.equal(await d.locator('[name="preferred_date"]').evaluate((el) => el === document.activeElement), true, '날짜 칸으로 초점');
+  assert.equal((await d.locator('[data-booking-form]').evaluate((el) => el.innerText)).split(CLOSED).length - 1, 1, '휴무 안내는 한 번만');
+  const desc = await axDescription(page, 'dialog.pmodal [name="preferred_date"]');
+  assert.equal(desc.split(CLOSED).length - 1, 1, `날짜 칸 설명(화면 읽기)에 휴무 안내 한 번만 — "${desc}"`);
+  assert.equal(await d.locator('[data-error-for="preferred_time"]').isHidden(), true, '모순된 "희망 시간을 선택해 주세요." 없음');
+  assert.equal(posts.length, 0, '쉬는 날은 보내지 않음');
+  // 여는 날(수요일)로 바꾸면 안내가 사라지고 평일 시간을 골라 보낼 수 있다
+  const wed = await dayOf(3);
+  await d.locator('[name="preferred_date"]').fill(wed);
+  await page.waitForFunction(() => (document.querySelector('dialog.pmodal [data-day-hint]')?.textContent ?? '') === '');
+  await d.locator('[name="preferred_time"]').selectOption('평일 14:00–16:00');
+  await d.locator('[data-submit]').click();
+  await d.locator('[data-booking-result]:not([hidden])').waitFor();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].body.center_id, 'songdo');
+  assert.equal(posts[0].body.preferred_date, wed);
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -1082,7 +1132,7 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
   }
 });
 
-test('재원생 대상 배지: /reserve/ 설명회 고름 · 창 안 예약 · 설명회 상세가 같은 글자 · 모양(다듬기 5차 — /reserve/ 만 안쪽 여백이 작았음) · 360 · 1280', async () => {
+test('재원생 대상 배지: /reserve/ · 통합 메인 · 센터 페이지 예약 구역의 설명회 고름 · 창 안 예약 · 설명회 상세가 같은 글자 · 모양(다듬기 5차 — /reserve/ 만 안쪽 여백이 작았음, 7차 — 통합 메인 · 센터 페이지 더함) · 360 · 1280', async () => {
   const look = (loc) => loc.evaluate((el) => {
     const s = getComputedStyle(el);
     return { text: el.textContent.trim(), font: `${s.fontSize}/${s.fontWeight}/${s.lineHeight}`, color: s.color, bg: s.backgroundColor, radius: s.borderTopLeftRadius, pad: `${s.paddingTop} ${s.paddingRight} ${s.paddingBottom} ${s.paddingLeft}`, h: Math.round(el.getBoundingClientRect().height) };
@@ -1094,6 +1144,20 @@ test('재원생 대상 배지: /reserve/ 설명회 고름 · 창 안 예약 · �
       const badge = page.locator('[data-booking-form] [data-event-pick-enrolled-badge]');
       await badge.waitFor({ state: 'visible' });
       seen.reserve = await look(badge);
+      await context.close();
+    }
+    // 통합 메인 · 센터 페이지 아래 예약 구역(같은 BookingForm): 센터(통합 메인만) → 설명회 참석 → 통합 설명회 고름(PR #262 채점 권고 2)
+    for (const [key, at] of [['hub', '/'], ['center', '/songdo/']]) {
+      const { page, context } = await open(at, width);
+      const form = '#reserve [data-booking-form]';
+      if (key === 'hub') await page.selectOption(`${form} [name="center_id"]`, 'songdo');
+      await page.selectOption(`${form} [name="kind"]`, 'event');
+      await page.locator(`${form} [name="event_id"] option[value="${EV_HUB}"]`).waitFor({ state: 'attached', timeout: STALL_WAIT_MS });
+      await page.selectOption(`${form} [name="event_id"]`, EV_HUB);
+      const badge = page.locator(`${form} [data-event-pick-enrolled-badge]`);
+      await badge.waitFor({ state: 'visible' });
+      seen[key] = await look(badge);
+      if (width === 360) await page.locator(`${form} [data-event-pick]`).screenshot({ path: path.join(SHOTS, `enrolled-badge-${key}-360.png`) });
       await context.close();
     }
     {
@@ -1113,6 +1177,8 @@ test('재원생 대상 배지: /reserve/ 설명회 고름 · 창 안 예약 · �
     assert.equal(seen.reserve.text, '재원생 대상');
     assert.deepEqual(seen.reserve, seen.popup, `${width}: /reserve/ 와 창 안 예약 배지가 다름`);
     assert.deepEqual(seen.reserve, seen.detail, `${width}: /reserve/ 와 설명회 상세 배지가 다름`);
+    assert.deepEqual(seen.reserve, seen.hub, `${width}: /reserve/ 와 통합 메인 예약 구역 배지가 다름`);
+    assert.deepEqual(seen.reserve, seen.center, `${width}: /reserve/ 와 센터 페이지 예약 구역 배지가 다름`);
   }
 });
 
