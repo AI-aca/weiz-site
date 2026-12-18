@@ -9,6 +9,7 @@
  * 안내 글(설명회·간담회 틀 글)이 있으면 "안내 글 보기" 링크(정적은 빌드 때, 조회 모드는 브라우저가 찾는다).
  */
 import Button from '../common/Button.astro';
+import CopyLink from '../posts/CopyLink.astro';
 import type { Center } from '../../lib/centers';
 import { DETAIL_MSG, eventOwnerLabel, eventReserveHref, type EventRow } from './hub-data';
 import { ENROLLED_BADGE, EVENT_GONE_NOTE, EVENT_KIND_LABEL, enrolledNoticeText, eventState, eventStateText, eventTargetText, eventWhen } from '../../lib/post-event';
@@ -69,6 +70,8 @@ const targetText = event ? eventTargetText(event) : null;
     <div class="detail__actions" data-reserve hidden={state !== 'open'}>
       <Button href={event ? eventReserveHref(event) : '/reserve/?type=event'} data-reserve-link>참석 예약</Button>
     </div>
+    {/* [링크 복사](운영 점검 Item 166) — 찾은 일정에만(못 찾음 · 불러오는 중에는 이 묶음째 숨음) */}
+    <CopyLink id="event-copy" />
   </div>
 
   <div class="detail__missing" data-missing hidden>

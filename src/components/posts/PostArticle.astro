@@ -20,6 +20,7 @@ import { builtPhotoOrder, builtPostEvent } from '../../lib/posts-build';
 import { ENDED_TAG, eventState } from '../../lib/post-event';
 import { imageSet, postDefaultImage } from '../../lib/images';
 import { admissionTable } from '../../lib/card-table';
+import CopyLink from './CopyLink.astro';
 
 interface Props {
   post?: Post;
@@ -141,6 +142,11 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
       <span class="post__nav-title" data-f="next-title">{next?.title}</span>
     </a>
   </nav>
+
+  {/* [링크 복사](운영 점검 Item 166) — 글을 불러오는 중 · 못 찾음에는 숨긴다(아래 .post[aria-busy] · data-state) */}
+  <div class="post__copy">
+    <CopyLink />
+  </div>
 
   <p class="post__back">
     <a href={backHref}>목록으로</a>
@@ -2184,7 +2190,9 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     margin-top: 32px;
   }
 
-  .post[aria-busy='true'] .post__back {
+  .post[aria-busy='true'] .post__back,
+  .post[aria-busy='true'] .post__copy,
+  .post[data-state='message'] .post__copy {
     display: none;
   }
 

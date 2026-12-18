@@ -792,3 +792,54 @@ test('일정 글자는 사이트 날짜 표기 하나(NOTATION, 24시간): 방�
   assert.ok(slots > 0, '일정 자리를 하나도 찾지 못함(선택자가 바뀌었으면 이 시험을 고친다)');
   assert.deepEqual(bad, []);
 });
+
+test('설명회 목록 센터별 골라 보기(운영 점검 Item 166): 입시정보 분류 단추와 같은 모양 · ?center= 가 주소에 남음 · 그 센터 + 통합 일정 · 0건 안내 · 모르는 값은 전체', async () => {
+  const chipStyle = (page, sel) =>
+    page.locator(sel).first().evaluate((a) => {
+      const s = getComputedStyle(a);
+      return [Math.round(a.getBoundingClientRect().height), s.borderRadius, s.backgroundColor, s.color, s.fontSize, s.fontWeight, s.paddingLeft, s.borderTopColor];
+    });
+  for (const width of [360, 1280]) {
+    const ref = await open('/admission/', width);
+    const refOn = await chipStyle(ref.page, '.plist__filter a[aria-current="true"]');
+    const refOff = await chipStyle(ref.page, '.plist__filter a:not([aria-current])');
+    await ref.context.close();
+
+    const { page, errors, context } = await open('/events/', width);
+    const chips = page.locator('.events__filter a');
+    assert.equal((await chips.first().textContent()).trim(), '전체');
+    assert.ok((await chips.allTextContents()).map((t) => t.trim()).includes('송도센터'));
+    assert.equal(await page.locator('.events__filter a[aria-current="true"]').textContent().then((t) => t.trim()), '전체');
+    assert.deepEqual(await chipStyle(page, '.events__filter a[aria-current="true"]'), refOn, `${width}: 고른 단추 모양 = 입시정보 분류 단추`);
+    assert.deepEqual(await chipStyle(page, '.events__filter a:not([aria-current])'), refOff, `${width}: 안 고른 단추 모양 = 입시정보 분류 단추`);
+    assert.equal(await page.locator('[data-center-note]').isHidden(), true);
+    await page.locator('.events__filter a', { hasText: '송도센터' }).click();
+    await page.waitForURL(/\/events\/\?center=songdo$/);
+    await page.locator('[data-event-list][data-loaded="1"] .events__list li').first().waitFor({ timeout: 10_000 });
+    assert.deepEqual(await page.locator('.events__name').allTextContents(), ['<img src=x onerror="window.__xss=1">[가짜] 송도 설명회', '[가짜] 통합 설명회'], '송도 + 통합(청라 일정 빠짐)');
+    assert.equal((await page.locator('.events__filter a[aria-current="true"]').textContent()).trim(), '송도센터');
+    assert.equal(await page.locator('.events__filter a[aria-current]').count(), 1);
+    assert.equal((await page.locator('[data-center-note]').textContent()).trim(), '송도센터 일정과 통합 일정을 보여 줍니다.');
+    await axe(page, `설명회 센터별 ${width}`);
+    await page.screenshot({ path: path.join(SHOTS, `events-filter-songdo-${width}.png`), fullPage: true });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  // 청라: 끝난 청라 일정 + 통합
+  const c = await open('/events/?center=cheongna', 360);
+  await c.page.locator('[data-event-list][data-loaded="1"] .events__list li').first().waitFor({ timeout: 10_000 });
+  assert.deepEqual(await c.page.locator('.events__name').allTextContents(), ['[가짜] 통합 설명회', '[가짜] 지난 청라 설명회']);
+  await c.context.close();
+  // 0건: 그 센터 이름으로 안내
+  const e = await open('/events/?center=gimpo', 360, { data: { ...DATA, events: EVENTS.filter((x) => x.center_id === 'songdo') } });
+  await e.page.waitForFunction(() => document.querySelector('[data-event-list]')?.getAttribute('data-loaded') === '1');
+  assert.equal((await e.page.locator('.events__empty').textContent()).trim(), "'김포한강센터' 일정이 없습니다. 다른 센터나 전체 일정을 확인해 주세요.");
+  await e.context.close();
+  // 모르는 값은 전체
+  const u = await open('/events/?center=nowhere', 360);
+  await u.page.locator('[data-event-list][data-loaded="1"] .events__list li').first().waitFor({ timeout: 10_000 });
+  assert.equal(await u.page.locator('.events__name').count(), 3);
+  assert.equal((await u.page.locator('.events__filter a[aria-current="true"]').textContent()).trim(), '전체');
+  await u.context.close();
+});
