@@ -10,6 +10,7 @@ import EventList from '../../components/hub/EventList.astro';
 import EventDetail from '../../components/hub/EventDetail.astro';
 import { getBuiltEvents, getListedEvents } from '../../components/hub/events-build';
 import { getCenters } from '../../lib/centers';
+import { EVENTS_LIST_TITLE } from '../../lib/post-event';
 import { hubScopeLabel } from '../../lib/scope-label';
 import { BRAND } from '../../lib/site';
 // 설명회 카드 모양(빌드 때 카드를 그리므로 페이지 CSS 로, 통합 메인은 EventList 스크립트가 넣는다)
@@ -22,8 +23,8 @@ const builtIds = builtEvents.map((e) => e.id);
 const initial = await getListedEvents(Date.now());
 ---
 
-<HubLayout title={`설명회 및 간담회 일정 | ${BRAND}`} description="와이즈만 송도 · 청라 · 시흥배곧 · 김포한강센터의 설명회 · 간담회 일정을 안내하고 참석을 예약할 수 있습니다.">
-  <PageHead title="설명회 및 간담회 일정" kicker={hubScopeLabel(centers.length)} />
+<HubLayout title={`${EVENTS_LIST_TITLE} | ${BRAND}`} description="와이즈만 송도 · 청라 · 시흥배곧 · 김포한강센터의 설명회 · 간담회 일정을 안내하고 참석을 예약할 수 있습니다.">
+  <PageHead title={EVENTS_LIST_TITLE} kicker={hubScopeLabel(centers.length)} />
   <EventList variant="page" centers={centers} builtIds={builtIds} initial={initial} />
   <EventDetail centers={centers} />
 </HubLayout>

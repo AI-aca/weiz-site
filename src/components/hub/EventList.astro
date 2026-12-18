@@ -19,7 +19,7 @@ import SkeletonBlock from '../common/SkeletonBlock.astro';
 import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { hubScopeLabel } from '../../lib/scope-label';
-import { ENROLLED_BADGE, EVENT_KIND_LABEL, enrolledNoticeText, eventState, eventTargetText, formatTargetGrades } from '../../lib/post-event';
+import { ENROLLED_BADGE, EVENTS_LIST_TITLE, EVENT_KIND_LABEL, enrolledNoticeText, eventState, eventTargetText, formatTargetGrades } from '../../lib/post-event';
 import { cardEventText } from '../posts/card-event';
 import '../posts/card-row.css';
 import { cardPlace, eventHref, eventOwnerLabel, eventReserveHref, eventThumbFiles, eventThumbs, formatEventDate, type EventRow } from './hub-data';
@@ -73,15 +73,15 @@ const filterCenters = variant === 'page' ? centers : [];
       <header class="crow-head" data-motion="fade-up">
         <div>
           <p class="kicker">{hubScopeLabel(centers.length)}</p>
-          <h2 id="events-title" class="h-section events__title">설명회 및 간담회 일정</h2>
+          <h2 id="events-title" class="h-section events__title">{EVENTS_LIST_TITLE}</h2>
         </div>
-        <a class="more-link" href="/events/" aria-label="설명회 및 간담회 일정 전체 보기">
+        <a class="more-link" href="/events/" aria-label={`${EVENTS_LIST_TITLE} 전체 보기`}>
           전체 보기 <span aria-hidden="true">→</span>
         </a>
       </header>
     ) : (
       <>
-        <nav class="events__filter" aria-label="설명회 및 간담회 일정 센터">
+        <nav class="events__filter" aria-label={`${EVENTS_LIST_TITLE} 센터`}>
           <ul>
             <li>
               <a href="/events/" aria-current="true" data-center-filter="">
@@ -112,12 +112,12 @@ const filterCenters = variant === 'page' ? centers : [];
         {skelCards > 0 ? (
           Array.from({ length: skelCards }, (_, i) => (
             <li class="events__skel events__skel--card">
-              <SkeletonBlock height={SKEL_CARD_H} label={i === 0 ? '설명회 및 간담회 일정을 불러오는 중' : undefined} />
+              <SkeletonBlock height={SKEL_CARD_H} label={i === 0 ? `${EVENTS_LIST_TITLE}을 불러오는 중` : undefined} />
             </li>
           ))
         ) : (
           <li class="events__skel">
-            <SkeletonBlock height={252} label="설명회 및 간담회 일정을 불러오는 중" />
+            <SkeletonBlock height={252} label={`${EVENTS_LIST_TITLE}을 불러오는 중`} />
           </li>
         )}
       </ul>
@@ -128,7 +128,7 @@ const filterCenters = variant === 'page' ? centers : [];
   <div data-holder data-motion="fade-up">
     {
       !initial ? (
-        <SkeletonBlock height={336} label="설명회 및 간담회 일정을 불러오는 중" />
+        <SkeletonBlock height={336} label={`${EVENTS_LIST_TITLE}을 불러오는 중`} />
       ) : initial.length === 0 ? (
         <p class="events__empty">예정된 설명회가 없습니다. 일정이 정해지면 이 페이지에 안내합니다.</p>
       ) : (
@@ -245,13 +245,13 @@ const filterCenters = variant === 'page' ? centers : [];
     type EventThumbName,
   } from './hub-data';
   import { LAZY_DEADLINE_MS, afterFirstScreen } from '../../lib/lazy-data';
-  import { ENROLLED_BADGE, EVENT_KIND_LABEL, enrolledNoticeText, eventReserveHref, eventState, eventTargetText } from '../../lib/post-event';
+  import { ENROLLED_BADGE, EVENTS_LIST_TITLE, EVENT_KIND_LABEL, enrolledNoticeText, eventReserveHref, eventState, eventTargetText } from '../../lib/post-event';
   import { cardEventText } from '../posts/card-event';
   import { revealChip } from '../../lib/chip-row';
 
   /** 자리 상자 기다림 글(겹침 점검 5번): 조회가 이만큼 지나도 안 끝나면 보인다 */
   const WAIT_MS = 3000;
-  const WAIT_TEXT = '설명회 및 간담회 일정을 불러오는 중입니다.';
+  const WAIT_TEXT = `${EVENTS_LIST_TITLE}을 불러오는 중입니다.`;
   const FAIL_TEXT = '일정을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.';
 
   /** 카드 모양을 한 번만 넣는다(통합 메인 — 렌더를 막는 CSS 에 더하지 않게) */

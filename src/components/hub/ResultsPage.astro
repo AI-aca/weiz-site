@@ -12,7 +12,7 @@
  *   굵은 글자는 --f-display(Bold 실제 굵기) — 본문 글꼴(400 · 500)에 600 · 700 을 주면 Medium 조각을 따로 받는다.
  */
 import type { Center } from '../../lib/centers';
-import { SCOPE_ALL } from '../../lib/results';
+import { SCOPE_ALL, withVisibleCenters } from '../../lib/results';
 import { centerResultsLabel, hubCentersLabel, resultsIntro, resultsScopeLabel } from '../../lib/scope-label';
 import type { BuiltResults } from './results-build';
 import { renderResults } from './results-view';
@@ -27,13 +27,15 @@ const { centers, built } = Astro.props;
 // 범위 줄의 숫자 쓰는 법은 다른 작은 윗글과 같게("다섯 개 센터", src/lib/scope-label.ts)
 const allName = hubCentersLabel(centers.length);
 const names: Record<string, string> = { [SCOPE_ALL]: allName, ...Object.fromEntries(centers.map((c) => [c.id, c.name])) };
-const html = renderResults({ entries: built.entries, scope: SCOPE_ALL, scopeName: allName, settings: built.settings[SCOPE_ALL], period: 'all' });
+// 감춘 센터(is_visible = false) id 는 페이지 자료에 넣지 않는다 — 줄은 그대로 세고(통합 숫자 같음) 보이는 센터 id 만 남긴다(다듬기 7차 3-6, scripts/check/hidden-centers.mjs)
+const entries = built.entries ? withVisibleCenters(built.entries, centers.map((c) => c.id)) : null;
+const html = renderResults({ entries, scope: SCOPE_ALL, scopeName: allName, settings: built.settings[SCOPE_ALL], period: 'all' });
 // 페이지 안 자료: 공개 14칸 · 설정만. </script> 가 글자에 들어 있어도 끊기지 않게 < 를 바꾼다.
 // 쪽 머리(작은 윗글 · 소개 한 줄)를 범위마다 미리 만들어 둔다 — 센터를 고르면 그 센터 글자로 바꾼다(총괄 12). 브라우저에서 scope-label 을 부르지 않게(센터 목록 모듈이 따라옴)
 const heads = Object.fromEntries(
   Object.entries(names).map(([id, name]) => [id, { kicker: id === SCOPE_ALL ? resultsScopeLabel(centers.length) : centerResultsLabel(name), intro: resultsIntro(name) }]),
 );
-const data = JSON.stringify({ entries: built.entries, settings: built.settings, names, heads }).replace(/</g, '\\u003c');
+const data = JSON.stringify({ entries, settings: built.settings, names, heads }).replace(/</g, '\\u003c');
 ---
 
 <nav class="container scope" aria-label="실적 범위">

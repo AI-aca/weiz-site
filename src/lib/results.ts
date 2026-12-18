@@ -249,6 +249,15 @@ export function entryInScope(e: Pick<ResultEntry, 'center_ids'>, scope: string |
   return scope === null || scope === SCOPE_ALL || e.center_ids.includes(scope);
 }
 
+/**
+ * 감춘 센터 id 빼기(빌드 때 페이지 자료에 넣기 전): center_ids 에 보이는 센터 id 만 남긴다. 줄은 빼지 않는다 — 통합 숫자(scope 'all')는 그대로,
+ * 감춘 센터 이름 · id 만 방문자 빌드에 들어가지 않게(총괄 결정 2026-12-18 다듬기 7차 3-6, scripts/check/hidden-centers.mjs). 다시 켜면 그 id 도 그대로 남는다.
+ */
+export function withVisibleCenters<T extends Pick<ResultEntry, 'center_ids'>>(entries: readonly T[], visibleIds: Iterable<string>): T[] {
+  const keep = new Set(visibleIds);
+  return entries.map((e) => (e.center_ids.every((id) => keep.has(id)) ? e : { ...e, center_ids: e.center_ids.filter((id) => keep.has(id)) }));
+}
+
 /** 범위로 거르기(순서 유지) */
 export function entriesForScope<T extends Pick<ResultEntry, 'center_ids'>>(entries: readonly T[], scope: string | null): T[] {
   return entries.filter((e) => entryInScope(e, scope));

@@ -1388,7 +1388,7 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
         assert.deepEqual(m.facts.map((f) => f.split('=')[0]), ['일시', '장소'], '대상이 비면 줄을 뺀다');
         assert.equal(m.btnHref, null, '예약 버튼 없음');
         assert.match(m.note, /신청이 마감되었습니다/);
-        assert.equal(m.endHref, '/events/');
+        assert.equal(m.endHref, '/events/?center=songdo', '송도 일정 → 송도로 거른 일정 목록(다듬기 7차 3-4)');
         assert.deepEqual(m.h2, [], '다루는 내용 0개면 제목도 없음');
         assert.equal(m.ended, false);
       } else if (no === 233) {
@@ -1397,7 +1397,7 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
         assert.equal(m.stateText, '끝난 행사입니다');
         assert.equal(m.btnHref, null);
         assert.equal(m.note, '이 행사는 끝났습니다. 다음 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.');
-        assert.equal(m.endHref, '/events/');
+        assert.equal(m.endHref, '/events/?center=songdo');
         assert.match(m.endText, /설명회·간담회·행사 일정 보기/);
         assert.equal(m.ended, true, '글 머리에 끝남 표시');
       } else {
@@ -1483,7 +1483,7 @@ test('설명회·간담회 안내 글: 정적 글도 브라우저에서 다시 �
   let m = await evMetrics(a.page);
   assert.equal(m.state, 'closed');
   assert.equal(m.btnHref, null);
-  assert.equal(m.endHref, '/events/');
+  assert.equal(m.endHref, '/events/?center=songdo');
   await a.page.screenshot({ path: path.join(SHOTS, 'event-open-rejudged-closed-360.png'), fullPage: true });
   await a.context.close();
   // 빌드 때 신청 중 → 브라우저: 끝난 행사(일정이 지남 — 끝 시각이 지난 날)
@@ -1509,7 +1509,7 @@ test('설명회·간담회 안내 글: 정적 글도 브라우저에서 다시 �
   assert.equal(m.stateText, '공개 끝남');
   assert.equal(m.note, '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.');
   assert.equal(m.btnHref, null, '공개가 끝난 일정에 참석 예약 단추가 남음');
-  assert.equal(m.endHref, '/events/');
+  assert.equal(m.endHref, '/events/?center=songdo', '공개 끝남도 빌드 때 일정의 센터로 거른 목록');
   assert.equal(m.ctaHidden, true);
   assert.ok(m.facts.some((f) => f.startsWith('일시=')), '일시 줄은 그대로');
   await d.page.screenshot({ path: path.join(SHOTS, 'event-gone-360.png'), fullPage: true });
@@ -1563,7 +1563,7 @@ test('설명회·간담회 안내 글: 다시 읽기 실패(네트워크 · 500)
       const label = `${events} ${time}`;
       assert.equal(m.state, state, label);
       assert.equal(m.btnHref !== null, state === 'open', `${label}: 참석 예약 단추`);
-      assert.equal(m.endHref === '/events/', state !== 'open', `${label}: 아래 칸`);
+      assert.equal(m.endHref === '/events/?center=songdo', state !== 'open', `${label}: 아래 칸`);
       assert.equal(m.ended, state === 'past', `${label}: 끝남 표시`);
       assert.deepEqual(errors, [], label);
       if (events === 'abort' && state === 'closed') await page.screenshot({ path: path.join(SHOTS, 'event-fail-closed-360.png'), fullPage: true });

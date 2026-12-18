@@ -761,6 +761,61 @@ for (const c of privCases) {
   }
 }
 
+// ── 감춘 센터 값(hidden-centers.mjs): 임시 폴더의 가짜 dist. 센터 페이지가 없는 센터 = 감춘 센터 ──
+const { checkHiddenCenters } = await import('./hidden-centers.mjs');
+const HC = [
+  { id: 'songdo', name: '송도센터', address: '인천 연수구 가짜로 1', phone: '032-000-0001' },
+  { id: 'sanbon', name: '산본센터', address: '경기 군포시 가짜로 9', phone: '031-000-0009' },
+];
+const hcCases = [
+  {
+    name: '감춘 센터 값이 없으면 통과(관리자 페이지만 받는 조각의 이름은 보지 않음)',
+    files: { 'songdo/index.html': '<p>송도센터</p>', 'index.html': '<script type="module" src="/_astro/hub.js"></script>', '_astro/hub.js': 'export const a=1;', 'admin/index.html': '<script type="module" src="/_astro/adm.js"></script>', '_astro/adm.js': 'const w="송도 산본센터";' },
+    expect: [],
+  },
+  {
+    name: '다시 켠 센터(센터 페이지가 있음)는 이름 · id 가 있어도 통과',
+    files: { 'songdo/index.html': '<p>송도센터</p>', 'sanbon/index.html': '<p>산본센터</p>', 'index.html': '<a href="/sanbon/">산본센터</a>' },
+    expect: [],
+  },
+  {
+    name: '방문자 HTML 의 감춘 센터 이름 · 페이지 자료 JSON 의 id 는 실패',
+    files: { 'songdo/index.html': '<p>송도센터</p>', 'index.html': '<p>산본센터</p>', 'results/index.html': '<script type="application/json">{"center_ids":["sanbon","songdo"]}</script>' },
+    expect: ['방문자 페이지에 감춘 센터 산본센터 이름', '방문자 페이지에 감춘 센터 산본센터 id'],
+  },
+  {
+    name: '방문자 페이지가 받는 스크립트 · 페이지 밖 자료 파일의 감춘 센터 주소 · 전화는 실패',
+    files: { 'songdo/index.html': '<script type="module" src="/_astro/c.js"></script>', '_astro/c.js': 'const a="경기 군포시 가짜로 9";', 'post-find/x.json': '{"t":"031-000-0009"}' },
+    expect: ['받는 스크립트에 감춘 센터 산본센터 주소', '빌드 결과 파일에 감춘 센터 산본센터 전화'],
+  },
+  {
+    name: '감춘 센터 id 이름의 파일(공유 미리보기 /og/sanbon.jpg)은 실패, 관리자 폴더는 보지 않음',
+    files: { 'songdo/index.html': '<p>송도센터</p>', 'og/sanbon.jpg': 'x', 'og/songdo.jpg': 'x', 'admin/sanbon/index.html': '<p></p>' },
+    expect: ['감춘 센터 산본센터 id "sanbon" 이름의 파일'],
+  },
+];
+for (const c of hcCases) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'weiz-hidden-'));
+  try {
+    for (const [rel, body] of Object.entries(c.files)) {
+      const full = path.join(dir, ...rel.split('/'));
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, body);
+    }
+    const { findings } = await checkHiddenCenters(dir, HC);
+    const msgs = findings.map((x) => x.message);
+    const ok = msgs.length === c.expect.length && c.expect.every((e) => msgs.some((m) => m.includes(e)));
+    privTotal += 1;
+    if (ok) console.log(`✓ [hidden-center-dist] ${c.name}`);
+    else {
+      failed += 1;
+      console.error(`✗ [hidden-center-dist] ${c.name}: 기대 ${JSON.stringify(c.expect)}, 결과 ${JSON.stringify(msgs.map((m) => m.slice(0, 50)))}`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 // ── 서버 함수용 복사본(shared-copy.mjs): 임시 폴더에 가짜 원본 · 복사본을 만들어 검사한다 ──
 const copyCases = [
   {

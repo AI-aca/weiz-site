@@ -1114,16 +1114,38 @@ export const FAKE_RESULT_SETTINGS_ON = [
   { scope: 'all', year_view: true, periods: ['this_year', 'last_year', 'range'], current_year: 2027, range_from: 2025, updated_at: at(2), updated_by: null },
 ];
 
+/**
+ * 센터별 자료 더하기(감춘 센터 시험): FAKE_CENTER_CONTENT=sanbon 이면 그 센터의 [가짜] 공지 · 설명회(+안내 글) · 합격 실적 줄(그 센터만 · 다른 센터와 함께)을 더한다.
+ * FAKE_HIDDEN_CENTERS=sanbon 과 함께 빌드하면 감춘 센터 자료가 DB 에 있어도 방문자 빌드에 그 센터 이름 · 주소가 들어가지 않는지
+ * (scripts/check/hidden-centers.mjs), 빼고 빌드하면 다시 켰을 때 그대로 돌아오는지를 본다. 기본(값 없음)은 더하지 않는다 — 다른 시험의 건수 그대로.
+ */
+export const FAKE_CENTER_CONTENT = (process.env.FAKE_CENTER_CONTENT ?? '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const extraIds = (i, k) => `aaaaaaaa-0000-4000-8000-${String(700 + i * 10 + k).padStart(12, '0')}`;
+export const EXTRA_EVENTS = FAKE_CENTER_CONTENT.map((c, i) =>
+  ev({ id: extraIds(i, 1), center_id: c, title: `[가짜] ${c} 센터 설명회`, event_at: '2099-08-07T05:00:00.000Z', location: `[가짜] ${c} 강의실` }),
+);
+export const EXTRA_POSTS = FAKE_CENTER_CONTENT.flatMap((c, i) => [
+  post({ id: 291 + i * 2, type: 'notice', center_id: c, title: `[가짜] ${c} 센터 공지`, body: '[가짜] 감춘 센터 시험 공지', published_at: at(1, 1) }),
+  evPost(292 + i * 2, c, extraIds(i, 1), `[가짜] ${c} 센터 설명회 안내`, [], at(1, 1)),
+]);
+export const EXTRA_RESULT_ENTRIES = FAKE_CENTER_CONTENT.flatMap((c, i) => [
+  entry(30 + i * 2, { center_id: c, center_ids: [c], student_name: '가짜감춤', institution: '[가짜] 가람영재학교' }),
+  entry(31 + i * 2, { center_id: c, center_ids: [c, 'songdo'], category: 'science_hs', institution: '[가짜] 다온과학고', student_name: '가짜감춤둘' }),
+]);
+
 /** 빌드용 가짜 서버가 돌려줄 표 */
 export const FAKE_TABLES = {
   centers: FAKE_CENTERS,
-  posts: FAKE_POSTS,
+  posts: [...FAKE_POSTS, ...EXTRA_POSTS],
   results: [],
   results_total: [],
-  events: FAKE_EVENTS,
+  events: [...FAKE_EVENTS, ...EXTRA_EVENTS],
   // 9단계 표. 응답은 열쇠가 있을 때만(없으면 표 없음 404 — 운영 DB 적용 전). 보기 줄은 result_entries 에서 계산한다(아래 값은 참고용 같은 값).
-  result_entries: FAKE_RESULT_ENTRIES,
-  result_entry_totals: entryTotals(FAKE_RESULT_ENTRIES),
+  result_entries: [...FAKE_RESULT_ENTRIES, ...EXTRA_RESULT_ENTRIES],
+  result_entry_totals: entryTotals([...FAKE_RESULT_ENTRIES, ...EXTRA_RESULT_ENTRIES]),
   result_settings: [],
 };
 
