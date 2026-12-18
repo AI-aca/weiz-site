@@ -142,6 +142,105 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
     });
   }
 
+  // 채점 #269 막는 문제 B1: 일부 실패 · 되돌리기 일부 실패에도 누가 어떻게 남았는지 이름으로 보이고, 끝까지 다시 시도할 수 있다
+  for (const width of [360, 1280]) {
+    await scenario(`점검 고침 2차 B1 ${width}px 센터 관리자: 한꺼번에 표시 일부 실패 — 실패한 사람 이름 · [실패한 n명 다시 시도], 되돌리기 일부 실패 — 남은 사람 · 표시 전 상태 · [남은 n명 다시 되돌리기], 창을 닫았다 열어도 이어서`, async () => {
+      const page = await newPage(width);
+      const t = fixTables();
+      const fail = new Set(['inq-e2:done']);
+      await mock(page, ref, {
+        admin: MANAGER,
+        tables: t,
+        counts: seatCounts(t),
+        reject: ({ table, method, body, row }) => (table === 'inquiries' && method === 'PATCH' && row && fail.has(`${row.id}:${body?.status}`) ? 'Failed to fetch' : null),
+      });
+      dialogs(page);
+      await page.goto(`${base}/admin/inquiries/?event=ev-1`);
+      await page.locator('[data-bulk-tools]:not([hidden])').waitFor();
+      const open = async () => {
+        await page.locator('[data-bulk-open]').click();
+        const d = page.locator('dialog[open][data-bulk-dialog]');
+        await d.locator('[data-bulk-row]').first().waitFor();
+        return d;
+      };
+      let dlg = await open();
+      await dlg.locator('[data-bulk-row="inq-e1"]').check();
+      await dlg.locator('[data-bulk-row="inq-e2"]').check();
+      await dlg.locator('[data-bulk-to="done"]').click();
+      await dlg.locator('[data-bulk-go]').click();
+      const text = dlg.locator('[data-bulk-result-text]');
+      await text.filter({ hasText: '표시하지 못했습니다' }).waitFor();
+      assert.equal(
+        await text.textContent(),
+        '1명은 "참석"으로 표시했고, 1명은 표시하지 못했습니다(연결이 끊겼거나, 권한이 없거나, 그 사이 지워졌을 수 있습니다). 아래 사람은 표시 전 상태 그대로입니다.',
+      );
+      // 실패한 사람: 학생 이름 · 가린 연락처 · 지금 상태
+      assert.deepEqual(await dlg.locator('[data-bulk-failed] [data-bulk-person]').allTextContents(), ['가짜참가이 · 010-****-3030 — 지금 "예약확정"']);
+      assert.equal(statusOf(t, 'inq-e1'), 'done');
+      assert.equal(statusOf(t, 'inq-e2'), 'booked');
+      await checkScreen(page, `한꺼번에 표시 일부 실패 ${width}`, width);
+      await shot(page, `bulk-partial-${width}`);
+      // 다시 시도: 이번에는 됨 → 실패 목록이 사라지고 되돌리기 대상은 둘(표시 전 새 예약 · 예약확정)
+      fail.clear();
+      await dlg.getByRole('button', { name: '실패한 1명 다시 시도' }).click();
+      await text.filter({ hasText: '1명을 "참석"으로 표시했습니다.' }).waitFor();
+      assert.equal(await dlg.locator('[data-bulk-failed]').count(), 0);
+      assert.equal(statusOf(t, 'inq-e2'), 'done');
+      assert.equal(await dlg.locator('[data-bulk-before]').getAttribute('data-bulk-before'), '2');
+      // 되돌리기 일부 실패(가짜참가일을 새 예약으로 돌리는 고치기가 끊김)
+      fail.add('inq-e1:new');
+      await dlg.locator('[data-bulk-undo]').click();
+      await text.filter({ hasText: '되돌리지 못했습니다' }).waitFor();
+      assert.equal(
+        await text.textContent(),
+        '1명은 되돌렸고, 1명은 되돌리지 못했습니다(연결이 끊겼거나, 권한이 없거나, 그 사이 지워졌을 수 있습니다). 아래 1명은 아직 "참석" 상태입니다.',
+      );
+      assert.deepEqual(await dlg.locator('[data-bulk-undo-left] [data-bulk-person]').allTextContents(), ['가짜참가일 · 010-****-2020 — 표시 전 "새 예약"']);
+      assert.equal(await dlg.locator('[data-bulk-undo]').textContent(), '남은 1명 다시 되돌리기');
+      assert.equal(statusOf(t, 'inq-e2'), 'booked');
+      assert.equal(statusOf(t, 'inq-e1'), 'done');
+      await checkScreen(page, `되돌리기 일부 실패 ${width}`, width);
+      await shot(page, `bulk-undo-partial-${width}`);
+      // 이 탭에 남긴 기록은 id · 표시 전 상태만(이름 · 연락처 없음)
+      const kept = await page.evaluate(() => Object.entries(sessionStorage).filter(([k]) => k.startsWith('weiz.admin.bulk.')));
+      assert.equal(kept.length, 1);
+      assert.ok(kept[0][0].includes(`${MANAGER.id}.ev-1`), kept[0][0]);
+      assert.ok(!/가짜|0102/.test(kept[0][1]), kept[0][1]);
+      // 창을 닫았다 열어도 남은 사람 · 단추가 그대로
+      await dlg.locator('[data-bulk-close]').click();
+      dlg = await open();
+      await dlg.locator('[data-bulk-undo-left]').waitFor();
+      assert.match(await text.textContent(), /^방금 한 묶음 표시입니다/);
+      assert.deepEqual(await dlg.locator('[data-bulk-undo-left] [data-bulk-person]').allTextContents(), ['가짜참가일 · 010-****-2020 — 표시 전 "새 예약"']);
+      await shot(page, `bulk-reopen-${width}`);
+      fail.clear();
+      await dlg.getByRole('button', { name: '남은 1명 다시 되돌리기' }).click();
+      await text.filter({ hasText: '1명을 표시하기 전 상태로 되돌렸습니다.' }).waitFor();
+      assert.equal(statusOf(t, 'inq-e1'), 'new');
+      assert.equal(await dlg.locator('[data-bulk-undo]').count(), 0);
+      assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('weiz.admin.bulk.')).length), 0);
+    });
+  }
+
+  await scenario('점검 고침 2차 R6 360px: 한꺼번에 불참 → 참석으로 정원이 차면 창 안에 "정원이 찼습니다" 알림', async () => {
+    const page = await newPage(360);
+    const t = fixTables();
+    Object.assign(t.events.find((e) => e.id === 'ev-1'), { capacity: 3 });
+    t.inquiries.find((r) => r.id === 'inq-e2').status = 'no_show';
+    await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t) });
+    dialogs(page);
+    await page.goto(`${base}/admin/inquiries/?event=ev-1`);
+    await page.locator('[data-bulk-tools]:not([hidden])').waitFor();
+    await page.locator('[data-bulk-open]').click();
+    const dlg = page.locator('dialog[open][data-bulk-dialog]');
+    await dlg.locator('[data-bulk-row="inq-e2"]').check();
+    await dlg.locator('[data-bulk-to="done"]').click();
+    await dlg.locator('[data-bulk-go]').click();
+    await dlg.locator('[data-bulk-seat-note]').waitFor();
+    assert.match(await dlg.locator('[data-bulk-seat-note]').textContent(), /^정원이 찼습니다\(정원 3명 중 3명/);
+    await shot(page, 'bulk-seat-filled-360');
+  });
+
   await scenario('점검 고침 2차 B-6 360px 센터 관리자: 설명회 참석 예약의 완료는 "참석"(카드 · 상세 · 칩), 진단 테스트 완료는 "완료" 그대로', async () => {
     const page = await newPage(360);
     const t = fixTables();
@@ -348,6 +447,40 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
     await dlg.locator('[data-memo-done]:not([hidden])').waitFor();
     assert.equal(await dlg.locator('[data-memo-restored]').count(), 0);
     assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('weiz.admin.memo-draft.')).length), 0);
+  });
+
+  await scenario('점검 고침 2차 R1 360px: 남긴 메모 열쇠에 관리자 id · 그 사이 서버 메모가 바뀌었으면 알림 · 로그아웃하면 지운다', async () => {
+    const page = await newPage(360);
+    const t = fixTables();
+    let block = true;
+    await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t), reject: ({ table, method, body }) => (block && table === 'inquiries' && method === 'PATCH' && body && 'admin_memo' in body ? 'JWT expired' : null) });
+    await page.goto(`${base}/admin/inquiries/`);
+    await card(page, '가짜학생').click();
+    let dlg = page.locator('dialog[open]');
+    await dlg.locator('textarea').fill('[가짜] 내일 다시 전화');
+    await dlg.getByRole('button', { name: '메모 저장' }).click();
+    await dlg.locator('[data-memo-error]:not([hidden])').waitFor();
+    const keys = await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('weiz.admin.memo-draft.')));
+    assert.equal(keys.length, 1);
+    assert.ok(keys[0].startsWith(`weiz.admin.memo-draft.${MANAGER.id}.`), keys[0]);
+    // 그 사이 다른 관리자가 서버 메모를 바꿈
+    t.inquiries.find((r) => r.student_name === '가짜학생').admin_memo = '[가짜] 원장님이 통화함';
+    block = false;
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await card(page, '가짜학생').click();
+    dlg = page.locator('dialog[open]');
+    await dlg.locator('[data-memo-changed]').waitFor();
+    assert.match(await dlg.locator('[data-memo-changed]').textContent(), /^그 사이 서버 메모가 바뀌었습니다\. 지금 서버 메모: "\[가짜\] 원장님이 통화함"/);
+    assert.equal(await dlg.locator('textarea').inputValue(), '[가짜] 내일 다시 전화');
+    await shot(page, 'memo-changed-360');
+    // 로그아웃하면 이 탭에 남은 메모 · 묶음 표시 기록을 지운다
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => sessionStorage.setItem('weiz.admin.bulk.someone.ev-x', '{}'));
+    page.on('dialog', (d) => void d.accept());
+    await page.getByRole('button', { name: '로그아웃' }).click();
+    await page.waitForURL(/\/admin\/login\//);
+    assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('weiz.admin.memo-draft.') || k.startsWith('weiz.admin.bulk.')).length), 0);
   });
 
   await scenario('점검 고침 2차 X-1 360px: 직접 넣기 설명회 고르기 · 예약함 설명회 거르기 모두 "2099. 01. 10. 14:00" 꼴', async () => {
@@ -577,6 +710,28 @@ export async function adminFix2ClosedScenarios({ scenario, newPage, ref, base })
       assert.deepEqual(patch.body.closed_weekdays, [1, 6]);
     });
   }
+
+  await scenario('점검 고침 2차 R5 360px 센터 정보: 운영시간 글과 고른 정기 휴무가 다르면 안내(글을 고치거나 요일을 맞추면 사라짐) · 다시 반영 안내', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: { centers: centersWith([2]) } });
+    await page.goto(`${base}/admin/center/`);
+    await page.locator('[data-closed-days="set"]').waitFor();
+    const note = page.locator('[data-closed-mismatch]');
+    await note.waitFor();
+    assert.equal(await note.textContent(), '운영시간 글에는 월요일 휴무로 읽히는데, 고른 정기 휴무는 화요일입니다. 예약은 고른 요일로 막습니다 — 방문자에게 보이는 운영시간 글도 맞춰 고쳐 주세요.');
+    assert.match(await page.locator('[data-closed-rebuild]').textContent(), /저장 뒤 사이트를 다시 반영해야/);
+    await note.scrollIntoViewIfNeeded();
+    await checkScreen(page, '센터 정보 휴무 어긋남 360', 360);
+    await shot(page, 'closed-mismatch-360');
+    // 요일을 글에 맞추면 사라진다
+    await page.locator('[data-closed-day="1"]').check();
+    await page.locator('[data-closed-day="2"]').uncheck();
+    await note.waitFor({ state: 'hidden' });
+    // 글을 "정기 휴무 없음"으로 고치면 다시 나온다(고른 월요일과 다름)
+    await page.getByLabel('운영시간', { exact: false }).fill('월–토 운영 (일 휴무)');
+    await note.waitFor();
+    assert.match(await note.textContent(), /^운영시간 글에는 정기 휴무가 없는 것으로 읽히는데, 고른 정기 휴무는 월요일입니다/);
+  });
 
   await scenario('점검 고침 2차 D-3 360px: 칸이 없는 옛 DB 는 고르기 칸 대신 안내 한 줄 · 저장에 칸을 싣지 않음 / 고른 값이 있으면 그 값(글 읽기 안내 없음)', async () => {
     {
