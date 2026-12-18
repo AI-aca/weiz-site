@@ -83,9 +83,9 @@ const NOUN = { posts: '글', events: '일정' };
 /** posts_guard · events_guard 의 지우기 · 새 줄 · 고치기(글과 일정은 문구만 다르다) */
 function reviewGuard(table, op, isOwner, old, row, now, uid = null, requestedBy = false) {
   const noun = NOUN[table];
-  const publishDenied = table === 'posts' ? '공개는 원장님만 할 수 있습니다. 확인 요청으로 저장하세요.' : '일정 공개는 원장님만 할 수 있습니다. 확인 요청으로 저장하세요.';
+  const publishDenied = table === 'posts' ? '공개는 총괄 관리자만 할 수 있습니다. 확인 요청으로 저장하세요.' : '일정 공개는 총괄 관리자만 할 수 있습니다. 확인 요청으로 저장하세요.';
   if (op === 'DELETE') {
-    if (!isOwner && ((old.status ?? 'draft') !== 'draft' || old.published_at)) deny(`확인 대기 중이거나 공개된 적이 있는 ${noun}은 원장님만 지울 수 있습니다.`);
+    if (!isOwner && ((old.status ?? 'draft') !== 'draft' || old.published_at)) deny(`확인 대기 중이거나 공개된 적이 있는 ${noun}은 총괄 관리자만 지울 수 있습니다.`);
     return null;
   }
   const status = (r) => r.status ?? 'draft';
@@ -120,11 +120,11 @@ function reviewGuard(table, op, isOwner, old, row, now, uid = null, requestedBy 
   if (!isOwner && table === 'events' && (status(old) === 'published' || status(old) === 'pending')) {
     // 5B ②: 운영실 · 공개/확인 대기 일정 — 내용 그대로 + 상태 그대로(마감만) 또는 임시저장(내리기 · 요청 취소)
     if (!(status(row) === 'draft' || status(row) === status(old)) || !sameContent(old, row)) {
-      deny(status(old) === 'published' ? '공개된 일정은 원장님만 고칠 수 있습니다. 운영실은 내리기와 마감만 할 수 있습니다.' : '확인 대기 중인 일정은 고칠 수 없습니다. 요청을 취소한 뒤 고치세요.');
+      deny(status(old) === 'published' ? '공개된 일정은 총괄 관리자만 고칠 수 있습니다. 센터 관리자는 내리기와 마감만 할 수 있습니다.' : '확인 대기 중인 일정은 고칠 수 없습니다. 요청을 취소한 뒤 고치세요.');
     }
   } else if (!isOwner) {
     if (status(old) === 'published') {
-      if (status(row) !== 'draft' || !sameContent(old, row)) deny(`공개된 ${noun}은 원장님만 고칠 수 있습니다. 운영실은 내리기만 할 수 있습니다.`);
+      if (status(row) !== 'draft' || !sameContent(old, row)) deny(`공개된 ${noun}은 총괄 관리자만 고칠 수 있습니다. 센터 관리자는 내리기만 할 수 있습니다.`);
     } else if (status(old) === 'pending') {
       if (status(row) !== 'draft' || !sameContent(old, row)) deny(`확인 대기 중인 ${noun}은 고칠 수 없습니다. 요청을 취소한 뒤 고치세요.`);
     } else if (status(row) === 'published') deny(publishDenied);
@@ -146,16 +146,16 @@ function reviewGuard(table, op, isOwner, old, row, now, uid = null, requestedBy 
 function resultsGuard(op, isOwner, old, row) {
   if (isOwner) return row;
   if (op === 'DELETE') {
-    if (old.is_visible === true) deny('공개 중인 실적은 원장님만 지울 수 있습니다.');
+    if (old.is_visible === true) deny('공개 중인 실적은 총괄 관리자만 지울 수 있습니다.');
     return null;
   }
   if (op === 'INSERT') {
-    if (row.is_visible === true) deny('실적 공개는 원장님만 할 수 있습니다. 숨긴 상태로 저장하세요.');
+    if (row.is_visible === true) deny('실적 공개는 총괄 관리자만 할 수 있습니다. 숨긴 상태로 저장하세요.');
     return row;
   }
   if (old.is_visible === true) {
-    if (row.is_visible === true || !sameContent(old, row)) deny('공개 중인 실적은 원장님만 고칠 수 있습니다. 숨기기만 할 수 있습니다.');
-  } else if (row.is_visible === true) deny('실적 공개는 원장님만 할 수 있습니다.');
+    if (row.is_visible === true || !sameContent(old, row)) deny('공개 중인 실적은 총괄 관리자만 고칠 수 있습니다. 숨기기만 할 수 있습니다.');
+  } else if (row.is_visible === true) deny('실적 공개는 총괄 관리자만 할 수 있습니다.');
   return row;
 }
 
