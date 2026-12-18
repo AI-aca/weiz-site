@@ -38,7 +38,7 @@ import { lazySupabase } from '../../lib/lazy-data';
 import {
   ENROLLED_BADGE,
   EVENT_KIND_LABEL,
-  EVENTS_LIST_HREF,
+  eventsListHref,
   EVENTS_LIST_LABEL,
   applyUntilText,
   canApply,
@@ -215,7 +215,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     if (!event || !canApply(event, Date.now())) {
       const box = make('div', { class: 'pmr__closed', role: 'status' });
       box.append(make('p', {}, loaded.ok ? NOTICE.unavailable : NOTICE.loadFail));
-      const more = make('a', { href: EVENTS_LIST_HREF, class: 'pmr__more' }, `${EVENTS_LIST_LABEL} →`);
+      const more = make('a', { href: eventsListHref(event?.center_id), class: 'pmr__more' }, `${EVENTS_LIST_LABEL} →`);
       box.append(more);
       section.append(box);
       host.replaceChildren(section);

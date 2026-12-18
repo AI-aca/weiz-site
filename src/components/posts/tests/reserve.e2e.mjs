@@ -532,6 +532,7 @@ test('창 안 예약: 통합 설명회는 통합 화면에서 센터를 고른�
     assert.equal(await r.page.locator('dialog.pmodal .bf-form').count(), 0);
     assert.match(await r.page.locator('dialog.pmodal .pmr__closed').textContent(), /지금 신청할 수 없습니다/);
     assert.match(await r.page.locator('dialog.pmodal .pmr__more').textContent(), /설명회·간담회·행사 일정 보기/);
+    assert.equal(await r.page.locator('dialog.pmodal .pmr__more').getAttribute('href'), '/events/?center=songdo', '송도 일정 → 송도로 거른 일정 목록(다듬기 7차 3-4)');
     await r.context.close();
   }
 });

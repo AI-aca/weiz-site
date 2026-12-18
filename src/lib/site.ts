@@ -21,7 +21,8 @@ export const HUB_NAV: readonly NavItem[] = [
   { label: '센터 찾기', href: '/#centers' },
   { label: '입학 절차', href: '/#process' },
   { label: '입시정보', href: '/admission/' },
-  { label: '설명회', href: '/events/' },
+  // 일정 목록 이름 하나(lib/post-event.ts EVENTS_LIST_TITLE 과 같은 글자 — 머리 묶음에 그 모듈을 넣지 않으려고 글자로 둔다, 다듬기 7차 3-5)
+  { label: '설명회·간담회·행사 일정', href: '/events/' },
 ];
 
 /**

@@ -21,20 +21,18 @@ export async function recheckEvent(root: HTMLElement, eventId: string): Promise<
     f('ended').hidden = state !== 'past';
     f('cta').hidden = true;
   };
+  let built: unknown = null;
+  try {
+    built = JSON.parse(root.dataset.event ?? 'null');
+  } catch {
+    built = null;
+  }
+  const builtEvent = ev.toPostEvent(built);
   if (loaded.ok && loaded.data) redraw(loaded.data);
   else if (loaded.ok) {
-    ev.markEventGone(f('body'));
+    ev.markEventGone(f('body'), builtEvent?.center_id);
     f('cta').hidden = true;
-  } else {
-    let built: unknown = null;
-    try {
-      built = JSON.parse(root.dataset.event ?? 'null');
-    } catch {
-      built = null;
-    }
-    const event = ev.toPostEvent(built);
-    if (event) redraw(event);
-  }
+  } else if (builtEvent) redraw(builtEvent);
   root.dataset.evReady = '1';
 }
 
