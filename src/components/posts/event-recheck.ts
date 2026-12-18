@@ -50,6 +50,15 @@ export async function recheckDetail(root: HTMLElement, eventId: string): Promise
     // 일시도 보는 때 기준으로(연도는 "올해가 아니면" — 빌드 때 굳은 글자는 해가 바뀌면 틀릴 수 있다)
     const date = q('[data-f="date"]');
     if (date) date.textContent = ev.eventWhen(event);
+    const targetText = ev.eventTargetText(event);
+    const targetEl = q('[data-f="target"]');
+    const targetRow = q('[data-row="target"]');
+    if (targetEl) targetEl.textContent = targetText ?? '';
+    if (targetRow) targetRow.hidden = !targetText;
+    const enrBox = q('[data-enrolled]');
+    const enrNote = q('[data-f="enrolled-note"]');
+    if (enrBox) enrBox.hidden = !event.enrolled_only;
+    if (enrNote) enrNote.textContent = event.enrolled_only ? ev.enrolledNoticeText(event.kind) : '';
     const line = q('[data-f="state"]');
     if (line) {
       line.textContent = ev.eventStateText(event, state);

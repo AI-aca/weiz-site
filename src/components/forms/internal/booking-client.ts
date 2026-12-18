@@ -10,6 +10,7 @@ import {
   eventPickText,
   eventRejectText,
   fetchUpcomingEvents,
+  gradeMismatchNotice,
   INTEREST_OTHER,
   isKind,
   isSunday,
@@ -105,6 +106,8 @@ function init(root: HTMLElement): void {
   const eventEmpty = form.querySelector<HTMLElement>('[data-event-empty]');
   const eventFail = form.querySelector<HTMLElement>('[data-event-fail]');
   const eventField = eventSelect?.closest<HTMLElement>('.bf-field') ?? null;
+  const gradeSelect = control(form, 'grade') as HTMLSelectElement | null;
+  const gradeMismatch = form.querySelector<HTMLElement>('[data-grade-mismatch]');
   const dateInput = control(form, 'preferred_date') as HTMLInputElement | null;
   const sundayHint = form.querySelector<HTMLElement>('[data-sunday-hint]');
   const notice = form.querySelector<HTMLElement>('[data-form-notice]');
@@ -137,17 +140,21 @@ function init(root: HTMLElement): void {
   // ── 신청할 일정이 없거나 못 읽음: 설명회 칸 아래 칸 · 예약하기를 감춘다(원장님 2026-12-18) ──
   // 숨긴 칸은 data-event-blocked 로 표시해 두었다가 그것만 되살린다(종류별로 원래 숨은 칸은 건드리지 않음). 적던 값은 그대로 남는다.
   // 알림 줄(role=status · alert — 예약 거절 까닭 등)은 감추지 않는다.
-  const setBlocked = (on: boolean) => {
+  const setBlocked = (on: boolean): boolean => {
     for (const el of form.querySelectorAll<HTMLElement>('[data-event-blocked]')) {
       el.hidden = false;
       el.removeAttribute('data-event-blocked');
     }
-    if (!on || !eventField) return;
+    if (!on || !eventField) return false;
+    const active = document.activeElement;
+    let focusLost = false;
     for (let el = eventField.nextElementSibling; el; el = el.nextElementSibling) {
       if (!(el instanceof HTMLElement) || el.hidden || el.matches('[role="status"], [role="alert"]')) continue;
+      if (active instanceof Node && el.contains(active)) focusLost = true;
       el.hidden = true;
       el.setAttribute('data-event-blocked', '');
     }
+    return focusLost;
   };
   /** 지금 목록 상태: 0건(empty) · 못 읽음(fail)이면 감추고 그 단추 묶음을 보인다 */
   let eventsState: 'idle' | 'ok' | 'empty' | 'fail' = 'idle';
@@ -155,7 +162,12 @@ function init(root: HTMLElement): void {
     eventsState = state;
     if (eventEmpty) eventEmpty.hidden = state !== 'empty';
     if (eventFail) eventFail.hidden = state !== 'fail';
-    setBlocked(kindSelect?.value === 'event' && (state === 'empty' || state === 'fail'));
+    const focusLost = setBlocked(kindSelect?.value === 'event' && (state === 'empty' || state === 'fail'));
+    if (focusLost) {
+      if (state === 'empty') eventEmpty?.querySelector<HTMLElement>('[data-switch-kind]')?.focus();
+      else if (state === 'fail') eventRetry?.focus();
+      else eventSelect?.focus();
+    }
   };
 
   // ── 설명회 목록 ──
@@ -164,11 +176,18 @@ function init(root: HTMLElement): void {
   /** 지금 고르기 칸에 든 설명회(id → 일정) — 고른 설명회 줄(M6)을 그린다 */
   let listed = new Map<string, UpcomingEvent>();
   const eventPick = form.querySelector<HTMLElement>('[data-event-pick]');
+  const updateGradeMismatch = () => {
+    if (!gradeMismatch) return;
+    const picked = kindSelect?.value === 'event' && eventSelect ? listed.get(eventSelect.value) : undefined;
+    const msg = picked && gradeSelect ? gradeMismatchNotice({ kind: picked.kind ?? 'briefing', target_grades: picked.target_grades }, gradeSelect.value) : null;
+    gradeMismatch.textContent = msg ?? '';
+    gradeMismatch.hidden = !msg;
+  };
   const showPick = () => {
     if (!eventPick) return;
     const picked = eventSelect ? listed.get(eventSelect.value) : undefined;
     eventPick.hidden = !picked;
-    const text = picked ? eventPickText(picked) : { title: '', detail: '', target: null };
+    const text = picked ? eventPickText(picked) : { title: '', detail: '', target: null, enrolled: null };
     const title = eventPick.querySelector('[data-event-pick-title]');
     const detail = eventPick.querySelector('[data-event-pick-detail]');
     if (title) title.textContent = text.title;
@@ -177,12 +196,20 @@ function init(root: HTMLElement): void {
     const targetText = eventPick.querySelector('[data-event-pick-target-text]');
     if (target) target.hidden = !text.target;
     if (targetText) targetText.textContent = text.target ?? '';
+    const enrolled = eventPick.querySelector<HTMLElement>('[data-event-pick-enrolled]');
+    const enrolledNote = eventPick.querySelector('[data-event-pick-enrolled-note]');
+    if (enrolled) enrolled.hidden = !text.enrolled;
+    if (enrolledNote) enrolledNote.textContent = text.enrolled ?? '';
+    updateGradeMismatch();
   };
   eventSelect?.addEventListener('change', showPick);
+  gradeSelect?.addEventListener('change', updateGradeMismatch);
   const loadEvents = async () => {
     if (!eventSelect || !eventStatus) return;
     const center = currentCenter();
     if (!center) {
+      ++eventsRequest;
+      eventSelect.disabled = false;
       eventsFor = null;
       listed = new Map();
       eventSelect.replaceChildren(new Option(`${EVENT_GROUP}를 선택해 주세요`, ''));
@@ -275,6 +302,7 @@ function init(root: HTMLElement): void {
     const cut = document.title.indexOf(' | ');
     if (section?.querySelector('h1#reserve-title') && cut >= 0) document.title = `${reserveTitle(kind)}${document.title.slice(cut)}`;
     if (kind === 'event') void loadEvents();
+    updateGradeMismatch();
   };
 
   // ── 센터별 동의문·전화 ──

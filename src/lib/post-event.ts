@@ -29,8 +29,23 @@ export const EVENT_KIND_LABEL: Readonly<Record<EventKind, string>> = {
   other: '행사',
 };
 
-/** 방문자가 안내 글 · 예약에 쓰는 일정 칸(5F-1 공개 칸 안, capacity 없음) */
-export const EVENT_PUBLIC_COLUMNS = 'id,center_id,kind,title,event_at,ends_at,apply_until,location,target,is_visible,is_closed';
+/** 대상 학년 목록(초1~고3, DB events_target_grades_check 와 같은 순서) */
+export const EVENT_TARGET_GRADES = ['초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1', '고2', '고3'] as const;
+export type EventTargetGrade = (typeof EVENT_TARGET_GRADES)[number];
+
+/** 방문자가 안내 글 · 예약에 쓰는 일정 칸(5F-1 + 묶음 ET 공개 칸 안, capacity 없음) */
+export const EVENT_PUBLIC_COLUMNS = 'id,center_id,kind,title,event_at,ends_at,apply_until,location,target,target_grades,enrolled_only,is_visible,is_closed';
+/** 운영 DB 에 묶음 ET 적용 전 폴백용(기존 5F-2 공개 칸) */
+export const EVENT_PUBLIC_COLUMNS_LEGACY = 'id,center_id,kind,title,event_at,ends_at,apply_until,location,target,is_visible,is_closed';
+
+/** 새 칸(target_grades · enrolled_only)이 아직 없는 DB 의 오류인지(적용 전 운영 DB 호환용) */
+export function isMissingEventTargetColumn(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  const msg = err.message ?? '';
+  if (err.code === '42703' || err.code === 'PGRST204') return /target_grades|enrolled_only/i.test(msg) || msg === '';
+  if (err.code === '42501') return /permission denied/i.test(msg);
+  return false;
+}
 
 export interface PostEvent {
   id: string;
@@ -42,6 +57,10 @@ export interface PostEvent {
   apply_until: string | null;
   location: string | null;
   target: string | null;
+  /** 대상 학년(초1~고3 가운데 여러 개, 비면 제한 없음) */
+  target_grades: EventTargetGrade[];
+  /** 재원생 대상 여부(기본 false) */
+  enrolled_only: boolean;
   /** 공개 여부(방문자 조회는 RLS 가 공개 일정만 돌려준다). 관리자 미리보기는 공개된 모양을 보려면 true 로 넘긴다 */
   is_visible: boolean;
   is_closed: boolean;
@@ -55,6 +74,79 @@ const time = (v: unknown): string | null => {
 
 export function isEventKind(v: unknown): v is EventKind {
   return typeof v === 'string' && (EVENT_KINDS as readonly string[]).includes(v);
+}
+
+/** 학년 배열 정리: 유효한 초1~고3만 중복 없이 학년 순서대로 */
+export function normalizeTargetGrades(raw: unknown): EventTargetGrade[] {
+  if (!Array.isArray(raw)) return [];
+  const set = new Set<string>();
+  for (const x of raw) if (typeof x === 'string') set.add(x.trim());
+  return EVENT_TARGET_GRADES.filter((g) => set.has(g));
+}
+
+/** 대상 학년 배열 → 이어진 범위로 묶은 글자(예: ['초5','초6','중1'] → '초5~중1', ['초5','중1','중2'] → '초5, 중1~중2') */
+export function formatTargetGrades(grades: readonly string[] | null | undefined): string {
+  const list = normalizeTargetGrades(grades);
+  if (!list.length) return '';
+  const idx = list.map((g) => EVENT_TARGET_GRADES.indexOf(g));
+  const out: string[] = [];
+  let start = idx[0];
+  let prev = idx[0];
+  const push = (a: number, b: number) => out.push(a === b ? EVENT_TARGET_GRADES[a] : `${EVENT_TARGET_GRADES[a]}~${EVENT_TARGET_GRADES[b]}`);
+  for (let i = 1; i < idx.length; i++) {
+    if (idx[i] === prev + 1) prev = idx[i];
+    else {
+      push(start, prev);
+      start = prev = idx[i];
+    }
+  }
+  push(start, prev);
+  return out.join(', ');
+}
+
+/** 글자 안의 학년 모음("초5~중1" · 줄인 범위 "중1~2" · 낱 학년 "초5") — 덧붙이는 말이 대상 학년과 같은 학년을 다른 표기로 적었는지 볼 때 */
+function gradesInText(text: string): Set<string> {
+  const at = (g: string): number => (EVENT_TARGET_GRADES as readonly string[]).indexOf(g);
+  const out = new Set<string>();
+  const span = (a: string, b: string) => {
+    const [lo, hi] = [at(a), at(b)].sort((x, y) => x - y);
+    if (lo >= 0) for (let i = lo; i <= hi; i++) out.add(EVENT_TARGET_GRADES[i]);
+  };
+  const rest = text
+    .replace(/([초중고][1-6])\s*[~–-]\s*([초중고][1-6])/g, (_, a: string, b: string) => (span(a, b), ' '))
+    .replace(/([초중고])([1-6])\s*[~–-]\s*([1-6])/g, (_, l: string, a: string, b: string) => (span(l + a, l + b), ' '));
+  for (const m of rest.match(/[초중고][1-6]/g) ?? []) if (at(m) >= 0) out.add(m);
+  return out;
+}
+
+/**
+ * 방문자 · 관리자 화면의 "대상" 표시 글자: 대상 학년 범위 + 덧붙이는 말(둘 다 없으면 null).
+ * 덧붙이는 말이 같은 학년을 이미 적었으면(표기가 달라도 — "중1~2 학부모" · "중1, 중2 학부모") 덧붙이는 말만 보인다(중복 표시 방지, PR #250 재채점 고칠 것 #3).
+ */
+export function eventTargetText(e: { target_grades?: readonly string[] | null; target?: string | null }): string | null {
+  const g = formatTargetGrades(e.target_grades);
+  const t = e.target?.trim() ?? '';
+  const same = (): boolean => {
+    const inText = gradesInText(t);
+    const picked = normalizeTargetGrades(e.target_grades);
+    return inText.size === picked.length && picked.every((x) => inText.has(x));
+  };
+  const s = g && t && (t.includes(g) || same()) ? t : [g, t].filter(Boolean).join(' ');
+  return s || null;
+}
+
+/** 재원생 대상 배지 · 종류별 한 줄 안내(원장님 말씀 그대로 — 문구를 지어 덧붙이지 않는다) */
+export const ENROLLED_BADGE = '재원생 대상';
+export function enrolledNoticeText(kind: EventKind): string {
+  return `재원생 중심의 ${EVENT_KIND_LABEL[kind]}입니다`;
+}
+
+/** 예약 학년이 대상 학년 밖일 때의 알림 한 줄(막지 않음). 대상 학년이 비었거나 학년이 비었거나 포함되면 null */
+export function gradeMismatchNotice(e: { kind: EventKind; target_grades?: readonly string[] | null }, grade: string): string | null {
+  const grades = normalizeTargetGrades(e.target_grades);
+  const g = grade.trim();
+  if (!grades.length || !g || grades.includes(g as EventTargetGrade)) return null;
+  return `이 ${EVENT_KIND_LABEL[e.kind]}는 ${formatTargetGrades(grades)} 대상입니다. 그래도 예약할 수 있습니다.`;
 }
 
 /** DB 줄 → 일정. id · 시작 시각이 없거나 틀리면 null(그리지 않음). 모르는 종류는 "행사". */
@@ -74,6 +166,8 @@ export function toPostEvent(raw: unknown): PostEvent | null {
     apply_until: time(r.apply_until),
     location: text(r.location),
     target: text(r.target),
+    target_grades: normalizeTargetGrades(r.target_grades),
+    enrolled_only: r.enrolled_only === true,
     is_visible: r.is_visible !== false,
     is_closed: r.is_closed === true,
   };
@@ -215,8 +309,8 @@ export function eventStateText(e: Pick<PostEvent, 'apply_until'> & { event_at?: 
 
 /** 마감 · 끝난 뒤 안내 한 줄(설명회 · 간담회 · 행사 모두 받침 없는 말이라 "는") */
 export function eventNoteText(e: Pick<PostEvent, 'kind'>, state: EventState): string | null {
-  if (state === 'past') return `이 ${EVENT_KIND_LABEL[e.kind]}는 끝났습니다. 다음 설명회·간담회 일정은 설명회 목록에서 확인해 주세요.`;
-  if (state === 'closed') return '신청이 마감되었습니다. 다른 설명회·간담회 일정은 설명회 목록에서 확인해 주세요.';
+  if (state === 'past') return `이 ${EVENT_KIND_LABEL[e.kind]}는 끝났습니다. 다음 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.`;
+  if (state === 'closed') return '신청이 마감되었습니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.';
   return null;
 }
 
@@ -227,9 +321,9 @@ export function eventReserveHref(e: Pick<PostEvent, 'id' | 'center_id'>): string
   return `/reserve/?${params.toString()}`;
 }
 
-/** 끝난 · 마감된 뒤 "일정 보기" 링크(원장님 결정 2026-12-07: 지금 있는 통합 설명회 목록) */
+/** 끝난 · 마감된 뒤 "일정 보기" 링크(원장님 결정 2026-12-07: 지금 있는 통합 설명회 목록, 2026-12-18 행사 포함) */
 export const EVENTS_LIST_HREF = '/events/';
-export const EVENTS_LIST_LABEL = '설명회·간담회 일정 보기';
+export const EVENTS_LIST_LABEL = '설명회·간담회·행사 일정 보기';
 export const RESERVE_LABEL = '참석 예약';
 export const RESERVE_TITLE = '참석 예약';
 export const RESERVE_TEXT = '미리 신청해 주세요. 회원가입 없이 신청할 수 있습니다.';
@@ -237,7 +331,7 @@ export const RESERVE_TEXT = '미리 신청해 주세요. 회원가입 없이 신
 export const ENDED_TAG = '끝남';
 /** 브라우저가 다시 읽었더니 일정이 없을 때(내려감 · 지워짐) 상태 글자 · 안내 한 줄 */
 export const EVENT_GONE_STATE = '공개 끝남';
-export const EVENT_GONE_NOTE = '공개가 끝난 일정입니다. 다른 설명회·간담회 일정은 설명회 목록에서 확인해 주세요.';
+export const EVENT_GONE_NOTE = '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.';
 
 /**
  * 일정 상자 · 아래 칸이 그릴 수 있는 글자를 굵기별로(정적 글 페이지의 글 전용 작은 글꼴, src/lib/post-fonts.ts · PostFonts.astro).
@@ -247,10 +341,12 @@ export const EVENT_GONE_NOTE = '공개가 끝난 일정입니다. 다른 설명�
  */
 export function eventGlyphs(e: PostEvent): { text: string; medium: string; bold: string } {
   const states: EventState[] = ['open', 'closed', 'past'];
+  const target = eventTargetText(e) ?? '';
+  const enr = e.enrolled_only ? `${ENROLLED_BADGE} ${enrolledNoticeText(e.kind)}` : '';
   return {
-    text: ['일시 장소 대상', eventStateText(e, 'open'), ...states.map((s) => eventNoteText(e, s) ?? ''), EVENT_GONE_NOTE, EVENTS_LIST_LABEL, RESERVE_TEXT, '→'].join(' '),
-    medium: [EVENT_KIND_LABEL[e.kind], e.location ?? '', e.target ?? ''].join(' '),
-    bold: [eventWhen(e), eventStateText(e, 'closed'), eventStateText(e, 'past'), EVENT_GONE_STATE, RESERVE_LABEL, RESERVE_TITLE, '→'].join(' '),
+    text: ['일시 장소 대상', eventStateText(e, 'open'), ...states.map((s) => eventNoteText(e, s) ?? ''), EVENT_GONE_NOTE, EVENTS_LIST_LABEL, RESERVE_TEXT, enr, '→'].join(' '),
+    medium: [EVENT_KIND_LABEL[e.kind], e.location ?? '', target, enr].join(' '),
+    bold: [eventWhen(e), eventStateText(e, 'closed'), eventStateText(e, 'past'), EVENT_GONE_STATE, RESERVE_LABEL, RESERVE_TITLE, enr, '→'].join(' '),
   };
 }
 
@@ -275,11 +371,14 @@ export function eventBoxNode(e: PostEvent, state: EventState): EvNode {
   const row = (label: string, value: string, cls?: string): EvNode => n('div', {}, n('dt', {}, label), n('dd', cls ? { class: cls } : {}, value));
   const facts: EvNode[] = [row('일시', eventWhen(e), 'post-ev__when')];
   if (e.location) facts.push(row('장소', e.location));
-  if (e.target) facts.push(row('대상', e.target));
-  const kids: EvNode[] = [
-    n('p', { class: 'post-ev__head' }, n('span', { class: 'post-ev__kind' }, kind), n('span', { class: 'post-ev__state' }, eventStateText(e, state))),
-    n('dl', { class: 'post-ev__facts' }, ...facts),
-  ];
+  const target = eventTargetText(e);
+  if (target) facts.push(row('대상', target));
+  const headKids: EvNode[] = [n('span', { class: 'post-ev__kind' }, kind)];
+  if (e.enrolled_only) headKids.push(n('span', { class: 'post-ev__enrolled' }, ENROLLED_BADGE));
+  headKids.push(n('span', { class: 'post-ev__state' }, eventStateText(e, state)));
+  const kids: EvNode[] = [n('p', { class: 'post-ev__head' }, ...headKids)];
+  if (e.enrolled_only) kids.push(n('p', { class: 'post-ev__enrolled-note' }, enrolledNoticeText(e.kind)));
+  kids.push(n('dl', { class: 'post-ev__facts' }, ...facts));
   if (state === 'open') {
     kids.push(n('p', { class: 'post-ev__actions' }, n('a', { class: 'post-ev__btn', href: eventReserveHref(e) }, `${RESERVE_LABEL} `, arrow())));
   } else {

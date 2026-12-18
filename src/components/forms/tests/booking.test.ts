@@ -271,10 +271,36 @@ test('설명회 조회: 센터 + 통합, 공개 · 마감 아님 · 신청 마�
   };
   const client = { from: (t: string) => (seen.push(`from:${t}`), chain) };
   assert.deepEqual(await fetchUpcomingEvents(client as never, 'songdo', now), [
-    { id: 'e1', kind: 'other', title: '설명회', event_at: '2026-12-06T05:00:00Z', center_id: null, ends_at: '2026-12-06T06:30:00Z', location: '세미나실', target: '초1~초3 학부모' },
+    { id: 'e1', kind: 'other', title: '설명회', event_at: '2026-12-06T05:00:00Z', center_id: null, ends_at: '2026-12-06T06:30:00Z', location: '세미나실', target: '초1~초3 학부모', target_grades: [], enrolled_only: false },
   ]);
-  // 종류(고르기 칸 앞) · 대상(고른 일정 줄)을 함께 읽는다 — 둘 다 방문자 공개 칸(post-event EVENT_PUBLIC_COLUMNS)
-  assert.ok(seen.some((s) => s.startsWith('select:') && s.split(/[:,]/).includes('kind') && s.split(/[:,]/).includes('target')), '종류 · 대상 칸을 읽는다');
+  // 종류 · 대상 · 대상 학년 · 재원생 대상 칸을 함께 읽는다(post-event EVENT_PUBLIC_COLUMNS)
+  assert.ok(
+    seen.some((s) => s.startsWith('select:') && s.split(/[:,]/).includes('target_grades') && s.split(/[:,]/).includes('enrolled_only')),
+    '대상 학년 · 재원생 대상 칸을 읽는다',
+  );
+  // 새 칸이 아직 없는 운영 DB(42703 오류)에서는 기존 칸으로 1회 다시 읽어 정상 응답한다
+  const legacySelects: string[] = [];
+  const legacyClient = {
+    from: () => {
+      let curCols = '';
+      const q = {
+        select: (cols: string) => ((curCols = cols), legacySelects.push(cols), q),
+        eq: () => q,
+        gte: () => q,
+        or: () => q,
+        order: () => q,
+        limit: () =>
+          curCols.includes('target_grades')
+            ? Promise.resolve({ data: null, error: { code: '42703', message: 'column events.target_grades does not exist' } })
+            : Promise.resolve({ data: [rows[0]], error: null }),
+      };
+      return q;
+    },
+  };
+  const fallbackRes = await fetchUpcomingEvents(legacyClient as never, 'songdo', now);
+  assert.equal(fallbackRes?.length, 1, '미적용 DB 폴백 조회 성공');
+  assert.equal(legacySelects.length, 2, '새 칸 실패 뒤 기존 칸으로 1회 재시도');
+  assert.ok(!legacySelects[1].includes('target_grades'));
   assert.ok(seen.includes('from:events'));
   assert.ok(seen.includes('eq:is_visible=true') && seen.includes('eq:is_closed=false'));
   assert.ok(!seen.some((s) => /capacity|select:\*/.test(s)), '정원 · 전체 칸을 고르지 않는다');
@@ -313,8 +339,12 @@ test('설명회 고르기 칸 글자 · 고른 설명회 줄: 사이트 날짜 �
   assert.equal(plain(eventLabel({ ...ev, kind: 'briefing' }, IN_2027)), '설명회 · 1월 16일(토) 14:00–15:30 · [가짜] 초등 학부모 설명회');
   assert.equal(plain(eventLabel({ ...ev, kind: 'meeting' }, IN_2027)).split(' · ')[0], '간담회');
   assert.equal(plain(eventLabel({ ...ev, kind: 'other' }, IN_2027)).split(' · ')[0], '행사');
-  // 대상: 있으면 "대상: …", 없거나 빈 글이면 null
+  // 대상: 대상 학년 범위 + 덧붙이는 말, 없으면 null. 재원생 대상이면 종류별 안내 문구
   assert.equal(eventPickText({ ...ev, target: '[가짜] 초1~초3 학부모' }, IN_2027).target, '대상: [가짜] 초1~초3 학부모');
+  assert.equal(eventPickText({ ...ev, target_grades: ['초5', '초6', '중1'], target: '학부모' }, IN_2027).target, '대상: 초5~중1 학부모');
+  assert.equal(eventPickText({ ...ev, kind: 'meeting', enrolled_only: true }, IN_2027).enrolled, '재원생 중심의 간담회입니다');
+  assert.equal(eventPickText({ ...ev, kind: 'other', enrolled_only: true }, IN_2027).enrolled, '재원생 중심의 행사입니다');
+  assert.equal(eventPickText({ ...ev, enrolled_only: false }, IN_2027).enrolled, null);
   assert.equal(eventPickText({ ...ev, target: null }, IN_2027).target, null);
   assert.equal(eventPickText({ ...ev, target: '  ' }, IN_2027).target, null);
   assert.equal(eventPickText(ev, IN_2027).target, null);

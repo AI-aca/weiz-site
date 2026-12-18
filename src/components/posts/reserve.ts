@@ -31,7 +31,19 @@ import {
 } from '../../lib/booking';
 import { euroRo } from '../../lib/josa';
 import { lazySupabase } from '../../lib/lazy-data';
-import { EVENT_KIND_LABEL, EVENTS_LIST_HREF, EVENTS_LIST_LABEL, applyUntilText, canApply, eventWhen, type PostEvent } from '../../lib/post-event';
+import {
+  ENROLLED_BADGE,
+  EVENT_KIND_LABEL,
+  EVENTS_LIST_HREF,
+  EVENTS_LIST_LABEL,
+  applyUntilText,
+  canApply,
+  enrolledNoticeText,
+  eventTargetText,
+  eventWhen,
+  gradeMismatchNotice,
+  type PostEvent,
+} from '../../lib/post-event';
 import { fetchPostEvent } from '../../lib/posts-data';
 
 interface CenterInfo {
@@ -197,6 +209,11 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       host.replaceChildren(section);
       return true;
     }
+    if (event.enrolled_only) {
+      const enr = make('p', { class: 'pmr__enrolled', 'data-pmr-enrolled': '' });
+      enr.append(make('span', { class: 'pmr__enrolled-badge' }, ENROLLED_BADGE), ' ', make('span', {}, enrolledNoticeText(event.kind)));
+      section.append(enr);
+    }
     const facts = make('dl', { class: 'pmr__event' });
     const row = (k: string, v: string) => {
       const d = make('div');
@@ -206,8 +223,9 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     row(EVENT_KIND_LABEL[event.kind], event.title);
     row('일시', eventWhen(event));
     if (event.location) row('장소', event.location);
-    // 대상(events.target)이 있으면(원장님 2026-12-18 — 세 예약 화면의 고른 일정 줄과 같이)
-    if (event.target) row('대상', event.target);
+    // 대상 학년 범위 + 덧붙이는 말(원장님 2026-12-18 — 세 예약 화면의 고른 일정 줄과 같이)
+    const targetText = eventTargetText(event);
+    if (targetText) row('대상', targetText);
     const until = applyUntilText(event);
     if (until) row('신청', until);
     section.append(facts);
@@ -229,6 +247,18 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   const eventSelect = control(form, 'event_id');
   if (eventSelect instanceof HTMLSelectElement) {
     eventSelect.replaceChildren(...(event ? [new Option(eventLabel(event), event.id, true, true)] : [new Option('', '')]));
+  }
+  // 대상 학년 밖 학생 알림(막지 않음, 화면 읽기에도 들리게)
+  const gradeSelect = control(form, 'grade');
+  const gradeMismatch = form.querySelector<HTMLElement>('[data-grade-mismatch]');
+  if (gradeSelect && gradeMismatch && event) {
+    const syncGrade = () => {
+      const msg = gradeMismatchNotice(event, gradeSelect.value);
+      gradeMismatch.textContent = msg ?? '';
+      gradeMismatch.hidden = !msg;
+    };
+    gradeSelect.addEventListener('change', syncGrade);
+    syncGrade();
   }
 
   // 센터: 센터 일정 → 주소 center → 센터 화면 → 고르기
@@ -354,7 +384,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     });
     const done = () => {
       form.hidden = true;
-      for (const el of section.querySelectorAll<HTMLElement>('.pmr__lead, .pmr__event')) el.hidden = true;
+      for (const el of section.querySelectorAll<HTMLElement>('.pmr__lead, .pmr__event, .pmr__enrolled')) el.hidden = true;
       result.hidden = false;
       result.focus();
     };

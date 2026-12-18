@@ -11,7 +11,7 @@
  */
 import { TEXT_FAMILY, TITLE_FAMILY, codepoints, fontFaceCss } from '../../lib/post-fonts';
 import { subsetDataUrl } from '../../lib/post-fonts-subset.js';
-import { EVENT_GONE_NOTE, EVENT_GONE_STATE, EVENT_KIND_LABEL, eventStateText, eventWhen } from '../../lib/post-event';
+import { ENROLLED_BADGE, EVENT_GONE_NOTE, EVENT_GONE_STATE, EVENT_KIND_LABEL, enrolledNoticeText, eventStateText, eventTargetText, eventWhen } from '../../lib/post-event';
 import { eventOwnerLabel, type EventRow } from './hub-data';
 
 interface Props {
@@ -21,17 +21,19 @@ interface Props {
 
 const { event, names } = Astro.props;
 const title = event.title;
+const enr = event.enrolled_only ? `${ENROLLED_BADGE} ${enrolledNoticeText(event.kind)}` : '';
 const text = [
   `${eventOwnerLabel(event.center_id, names)} · ${EVENT_KIND_LABEL[event.kind]}`,
   '일시 장소 대상',
   eventWhen(event),
   event.location ?? '',
-  event.target ?? '',
+  eventTargetText(event) ?? '',
+  enr,
   event.body ?? '',
   '안내 글 보기 → 참석 예약',
   EVENT_GONE_NOTE,
 ].join(' ');
-const medium = [eventStateText(event, 'open'), eventStateText(event, 'closed'), eventStateText(event, 'past'), EVENT_GONE_STATE].join(' ');
+const medium = [eventStateText(event, 'open'), eventStateText(event, 'closed'), eventStateText(event, 'past'), EVENT_GONE_STATE, enr].join(' ');
 const css = [
   fontFaceCss(TITLE_FAMILY, 700, await subsetDataUrl('Pretendard-Bold.woff2', codepoints(title))),
   fontFaceCss(TEXT_FAMILY, 400, await subsetDataUrl('Pretendard-Regular.woff2', codepoints(text))),

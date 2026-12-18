@@ -139,7 +139,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
       assert.equal(created[0].body.p_status, 'pending');
       assert.deepEqual(created[0].body.p_event, {
         center_id: 'songdo', kind: 'briefing', title: '가짜 시험 봄 설명회', event_at: '2099-03-02T05:30:00.000Z', ends_at: '2099-03-02T07:00:00.000Z',
-        apply_until: '2099-02-27T14:59:00.000Z', location: '가짜 시험 3층 강의실', target: '중1~중2 학부모', capacity: 20,
+        apply_until: '2099-02-27T14:59:00.000Z', location: '가짜 시험 3층 강의실', target: '중1~중2 학부모', target_grades: [], enrolled_only: false, capacity: 20,
       });
       assert.deepEqual(created[0].body.p_post.template_data, { topics: ['가짜 시험 영재원 선발 과정', '가짜 시험 학습 계획'] });
       assert.equal(patches(log).length, 0, '만들기에 고치기 요청이 섞였습니다');

@@ -815,3 +815,91 @@ test('관심 분야: 여러 개 · 기타 글은 한 줄로 저장, 기타를 �
   assert.equal(c2.posts[0].body.subject, 'math');
   await p2.context().close();
 });
+
+test('설명회 대상 학년 불일치 알림(막지 않음) · 재원생 대상 배지/안내(Item 165)', async () => {
+  const page = await open();
+  const ev = {
+    id: 'ev-target-1',
+    kind: 'briefing',
+    title: '[가짜] 초중등 설명회',
+    event_at: '2099-05-15T05:00:00.000Z',
+    ends_at: '2099-05-15T06:30:00.000Z',
+    apply_until: null,
+    center_id: 'songdo',
+    location: '송도센터 세미나실',
+    target: '학부모',
+    target_grades: ['초5', '초6', '중1'],
+    enrolled_only: true,
+    is_visible: true,
+    is_closed: false,
+  };
+  const captured = await mockSupabase(page, { events: [ev] });
+  await page.goto(`${BASE}/reserve/?center=songdo&type=event`);
+  await page.clock.fastForward(4_000);
+  const form = '[data-booking-form]';
+  await page.locator(`${form} [name="event_id"]`).selectOption('ev-target-1');
+  const pick = page.locator(`${form} [data-event-pick]`);
+  await pick.waitFor({ state: 'visible' });
+  const pickText = (await pick.textContent()) ?? '';
+  assert.ok(pickText.includes('대상: 초5~중1 학부모'), pickText);
+  assert.ok(pickText.includes('재원생 대상'), pickText);
+  assert.ok(pickText.includes('재원생 중심의 설명회입니다'), pickText);
+
+  const mismatch = page.locator(`${form} [data-grade-mismatch]`);
+  assert.equal(await mismatch.isHidden(), true);
+  await page.locator(`${form} [name="grade"]`).selectOption('초4');
+  assert.equal(await mismatch.isVisible(), true);
+  assert.equal((await mismatch.textContent())?.trim(), '이 설명회는 초5~중1 대상입니다. 그래도 예약할 수 있습니다.');
+
+  // 대상 학년에 포함되는 학년을 고르면 알림이 숨는다
+  await page.locator(`${form} [name="grade"]`).selectOption('초6');
+  assert.equal(await mismatch.isHidden(), true);
+
+  // 다시 대상 밖 학년(초4)으로 두고 제출해도 막지 않고 정상 접수된다
+  await page.locator(`${form} [name="grade"]`).selectOption('초4');
+  await page.locator(`${form} [name="student_name"]`).fill('김민수');
+  await page.locator(`${form} [name="school"]`).fill('송도초');
+  await page.locator(`${form} [name="parent_phone"]`).fill('010-1234-5678');
+  await page.locator(`${form} [name="privacy_agreed"]`).check();
+  await page.locator(`${form} [data-submit]`).click();
+  await page.locator('[data-booking-result]').waitFor({ state: 'visible' });
+  assert.equal(captured.posts.length, 1);
+  assert.equal(captured.posts[0].body.grade, '초4');
+  assert.equal(captured.posts[0].body.event_id, 'ev-target-1');
+  await page.context().close();
+});
+
+test('PR #248 권고 #1 · #2: 로딩 중 센터 비우기(disabled 복구 · 앞 요청 무시) · 0건으로 칸이 사라질 때 초점 유지', async () => {
+  const page = await open();
+  const pending: (() => void)[] = [];
+  const flush = () => pending.splice(0).forEach((fn) => fn());
+  await page.route('**/rest/v1/events**', async (route: Route) => {
+    await new Promise<void>((r) => {
+      pending.push(r);
+    });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  await page.goto(`${BASE}/reserve/?center=songdo&type=event`);
+  const form = '[data-booking-form]';
+  // 로딩 중 확인
+  assert.equal(await page.locator(`${form} [name="event_id"]`).isDisabled(), true);
+  // 센터를 빈 값으로 되돌림 → disabled 즉시 복구 + 뒤늦게 온 songdo 0건 응답 무시
+  await page.locator(`${form} [name="center_id"]`).selectOption('');
+  assert.equal(await page.locator(`${form} [name="event_id"]`).isDisabled(), false, '센터를 비우면 선택 칸 잠금 해제');
+  flush();
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator(`${form} [data-event-empty]`).isHidden(), true, '이전 요청 응답이 화면을 덮지 않는다');
+
+  // 권고 #2: 다시 센터를 골라 로딩 중에 아래 칸(#booking-student_name)에 초점을 둔 상태에서 0건 응답 완료 → BODY 가 아니라 단추로 초점 이동
+  await page.locator(`${form} [name="center_id"]`).selectOption('songdo');
+  await page.locator(`${form} [name="student_name"]`).focus();
+  flush();
+  await page.locator(`${form} [data-event-empty]`).waitFor({ state: 'visible' });
+  const focused = await page.evaluate(() => ({
+    tag: document.activeElement?.tagName,
+    sw: document.activeElement?.getAttribute('data-switch-kind'),
+  }));
+  assert.notEqual(focused.tag, 'BODY', '칸이 사라져도 초점이 BODY 로 소실되지 않는다');
+  assert.equal(focused.sw, 'test', '0건 단추로 초점 이동');
+  await page.context().close();
+});

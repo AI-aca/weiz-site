@@ -19,6 +19,7 @@ import { newsletterScenarios } from './newsletter.e2e.mjs';
 import { ownerFixScenarios } from './owner-fix.e2e.mjs';
 import { aiWriteScenarios } from './ai-write.e2e.mjs';
 import { aiOffScenarios } from './ai-off.e2e.mjs';
+import { eventTargetScenarios } from './event-target.e2e.mjs';
 import { admissionWriteScenarios } from './admission-write.e2e.mjs';
 import { nameCheckScenarios } from './name-check.e2e.mjs';
 import { photoMaskScenarios } from './photo-mask.e2e.mjs';
@@ -805,6 +806,8 @@ async function main() {
     // AI 꺼짐 미리 알리기 · 자료로 만들기 들어온 목록(관리자 점검 1218 F1 · N2, ai-off.e2e.mjs, 캡처 reports/ai-off/)
     await group('ai-off', () => aiOffScenarios({ scenario, newPage, ref, base: BASE }));
     await group('admission-write', () => admissionWriteScenarios({ scenario, newPage, ref, base: BASE }));
+    // PR #250 재채점 2차: 설명회 대상 학년 · 재원생 대상 칸 잠금 · 재원생 알림
+    await group('event-target', () => eventTargetScenarios({ scenario, newPage, ref, base: BASE }));
     // 자동 검사 사람 이름 줄 · 센터 위도 경도 범위(최종 점검 2부, name-check.e2e.mjs, 캡처 reports/name-check/)
     await group('name-check', () => nameCheckScenarios({ scenario, newPage, ref, base: BASE }));
     // 사진 칸 ↔ 가리기 화면(계획서 Kc7Lq2Wx9Tn4Rb8 P3, photo-mask.e2e.mjs, 캡처 reports/photo-mask/)

@@ -7,7 +7,7 @@
 import type { AdminContext, Mount } from '../boot';
 import { formatDateTime } from '../dom';
 import { RESULT_CATEGORY_HINTS } from '../labels';
-import { EVENT_KIND_LABEL, isEventKind } from '../post-event-input';
+import { ENROLLED_BADGE, EVENT_KIND_LABEL, eventTargetText, isEventKind, normalizeTargetGrades } from '../post-event-input';
 import { mountResource, type ResourceConfig, type Row } from '../resource';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -32,16 +32,18 @@ export const eventsConfig: ResourceConfig = {
     const last = str(row.ends_at) || at;
     const past = last !== '' && new Date(last).getTime() < Date.now();
     const end = str(row.ends_at) ? formatDateTime(str(row.ends_at)).slice(-5) : '';
+    const target = eventTargetText({ target_grades: normalizeTargetGrades(row.target_grades), target: str(row.target) });
     return {
       title: str(row.title),
       badges: [
         row.center_id === null ? '통합 설명회' : '',
         isEventKind(row.kind) && row.kind !== 'briefing' ? EVENT_KIND_LABEL[row.kind] : '',
+        row.enrolled_only === true ? ENROLLED_BADGE : '',
         past ? '지난 설명회' : '',
         row.is_closed === true ? '마감' : '',
       ].filter(Boolean),
       // 정원은 신청 수와 함께 "신청 n / 정원 m"으로(screens/events.ts)
-      meta: [`${formatDateTime(at)}${end ? ` – ${end}` : ''}`, str(row.location), str(row.target) ? `대상 ${str(row.target)}` : ''],
+      meta: [`${formatDateTime(at)}${end ? ` – ${end}` : ''}`, str(row.location), target ? `대상 ${target}` : ''],
     };
   },
 };

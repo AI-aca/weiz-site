@@ -8,6 +8,7 @@
  * data-grade-pick · data-grade-btn="중1" · data-grade-more · data-grade-custom-toggle · data-class-field="grade" 로 시험한다.
  */
 import { h, uid } from '../dom.ts';
+import { formatTargetGrades, normalizeTargetGrades, type EventTargetGrade } from '../../post-event.ts';
 
 export const MAIN_GRADES = ['초5', '초6', '중1', '중2', '중3', '고1'] as const;
 export const EXTRA_GRADES = ['초1', '초2', '초3', '초4', '고2', '고3'] as const;
@@ -226,5 +227,154 @@ export function gradePicker(opts: {
     customWrap,
   );
 
+  return { el };
+}
+
+/**
+ * 대상 글자에서 구체 학년(초1~고3 · 범위 초5~중1)과 덧붙이는 말을 분리한다(메모 채우기 · 자료로 만들기 공용).
+ * 구체 학년이 없으면 grades=[], rest=원문 그대로. 예: "초5~중1 학부모" → { grades: ['초5','초6','중1'], rest: '학부모' }.
+ * "예비 중1"처럼 예비 문맥이 붙은 학년은 의미 변형을 막기 위해 분리하지 않고 원문 그대로 둔다.
+ */
+export function extractTargetGrades(raw: string): { grades: EventTargetGrade[]; rest: string } {
+  const src = raw.trim();
+  if (!src) return { grades: [], rest: '' };
+  const found = new Set<EventTargetGrade>();
+  const kept: string[] = [];
+  // "예비 중1" · "예비 초5~중1" 문맥은 분리하지 않고 보호한다
+  let rest = src.replace(/예비\s*[초중고][1-6](?:\s*[~–-]\s*(?:[초중고])?[1-6])?/g, (m) => {
+    const idx = kept.push(m) - 1;
+    return `\uE000${idx}\uE001`;
+  });
+  // 범위: 초5~중1, 초5-중1, 초5–중1
+  rest = rest.replace(/([초중고][1-6])\s*[~–-]\s*([초중고][1-6])/g, (m, a: string, b: string) => {
+    const oa = gradeOrder(a);
+    const ob = gradeOrder(b);
+    if (oa < 0 || ob < 0) return m;
+    const [lo, hi] = oa <= ob ? [oa, ob] : [ob, oa];
+    for (let i = lo; i <= hi; i++) found.add(ALL_GRADES[i]);
+    return ' ';
+  });
+  // 축약 범위: 중1~2, 초5~6
+  rest = rest.replace(/([초중고])([1-6])\s*[~–-]\s*([1-6])/g, (m, level: string, a: string, b: string) => {
+    const oa = gradeOrder(`${level}${a}`);
+    const ob = gradeOrder(`${level}${b}`);
+    if (oa < 0 || ob < 0) return m;
+    const [lo, hi] = oa <= ob ? [oa, ob] : [ob, oa];
+    for (let i = lo; i <= hi; i++) found.add(ALL_GRADES[i]);
+    return ' ';
+  });
+  // 단일 학년: 초5, 중1 등
+  rest = rest.replace(/[초중고][1-6]/g, (m) => {
+    if (isSingleGrade(m)) {
+      found.add(m);
+      return ' ';
+    }
+    return m;
+  });
+  rest = rest.replace(/\uE000(\d+)\uE001/g, (_, i: string) => kept[Number(i)] ?? '');
+  if (found.size === 0) return { grades: [], rest: src };
+  const cleaned = rest
+    .replace(/^[\s,·/]+|[\s,·/]+$/g, '')
+    .replace(/\s*[,·/]\s*[,·/]\s*/g, ', ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { grades: normalizeTargetGrades([...found]), rest: cleaned };
+}
+
+/**
+ * 메모 · 자료 글에 "재원생"이라는 말이 있는지. 재원생 대상 체크를 켜는 데는 쓰지 않는다 — 부정문("재원생 대상이 아닙니다") ·
+ * 섞인 글("재원생 및 일반 학부모")을 글자로 가를 수 없으므로 채우기는 체크를 끈 채 두고, 체크 옆에 알림만 보여 관리자가 고른다
+ * (PR #250 재채점 막음 #3, 총괄 결정 2026-12-18).
+ */
+export function mentionsEnrolled(raw: string): boolean {
+  return /재원생/.test(raw);
+}
+
+/** 설명회·간담회·행사 기본 노출 학년(초1~고1, 예약 양식 GRADE_OPTIONS 와 일치) · 접히는 학년(고2~고3) */
+export const EVENT_MAIN_GRADES = ['초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1'] as const;
+export const EVENT_EXTRA_GRADES = ['고2', '고3'] as const;
+
+/**
+ * 설명회·간담회·행사 — 대상 학년 여러 개 단추 고르기(초1~고3, 비면 제한 없음).
+ * 초1~고1을 기본 단추로 바로 두고 고2~고3은 [다른 학년]으로 접는다. 여러 학년을 자유롭게 켜고 끈다.
+ */
+export function targetGradesPicker(opts: {
+  value: readonly EventTargetGrade[];
+  label: string;
+  help?: string;
+  fieldKey?: string;
+  disabled?: boolean;
+  onChange: (next: EventTargetGrade[]) => void;
+}): GradePicker {
+  let selected: EventTargetGrade[] = normalizeTargetGrades(opts.value);
+  let extraOpen = selected.some((g) => (EVENT_EXTRA_GRADES as readonly string[]).includes(g));
+
+  const valBadge = h('span', { class: 'adm-pick__val', 'data-target-grades-value': '' });
+  const mainWrap = h('div', { class: 'adm-chips adm-pick__chips', role: 'group', 'aria-label': '대상 학년' });
+  const extraId = uid('ev-grade-extra');
+  const extraWrap = h('div', { id: extraId, class: 'adm-chips adm-pick__extra', role: 'group', 'aria-label': '다른 학년', 'data-grade-extra': '' });
+  const moreBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'adm-chip adm-pick__toggle',
+      'aria-controls': extraId,
+      'aria-expanded': String(extraOpen),
+      'data-grade-more': '',
+      disabled: opts.disabled ? true : undefined,
+    },
+    '다른 학년',
+  );
+
+  const buttons = new Map<GradeCode, HTMLButtonElement>();
+  const makeBtn = (g: GradeCode): HTMLButtonElement => {
+    const b = h(
+      'button',
+      {
+        type: 'button',
+        class: 'adm-chip adm-pick__chip',
+        'aria-pressed': 'false',
+        'data-grade-btn': g,
+        disabled: opts.disabled ? true : undefined,
+      },
+      g,
+    );
+    b.addEventListener('click', () => {
+      if (opts.disabled) return;
+      const next = selected.includes(g) ? selected.filter((x) => x !== g) : normalizeTargetGrades([...selected, g]);
+      selected = next;
+      sync();
+      opts.onChange(selected);
+    });
+    buttons.set(g, b);
+    return b;
+  };
+
+  mainWrap.append(...EVENT_MAIN_GRADES.map((g) => makeBtn(g)), moreBtn);
+  extraWrap.append(...EVENT_EXTRA_GRADES.map((g) => makeBtn(g)));
+  moreBtn.addEventListener('click', () => {
+    extraOpen = !extraOpen;
+    sync();
+  });
+
+  function sync(): void {
+    const label = formatTargetGrades(selected);
+    valBadge.textContent = label;
+    valBadge.hidden = !label;
+    for (const [g, btn] of buttons) btn.setAttribute('aria-pressed', String(selected.includes(g)));
+    moreBtn.setAttribute('aria-expanded', String(extraOpen));
+    extraWrap.hidden = !extraOpen;
+  }
+
+  sync();
+
+  const el = h(
+    'fieldset',
+    { class: 'adm-class-pick adm-class-grade', 'data-target-grades-pick': '', 'data-field': opts.fieldKey },
+    h('legend', {}, opts.label, valBadge),
+    mainWrap,
+    extraWrap,
+    opts.help ? h('p', { class: 'adm-help' }, opts.help) : null,
+  );
   return { el };
 }

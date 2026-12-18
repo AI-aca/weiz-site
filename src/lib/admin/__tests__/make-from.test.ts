@@ -16,6 +16,7 @@ import {
   clearField,
   composeText,
   datesTable,
+  eventEnrolledHint,
   eventForm,
   extractFacts,
   fieldAt,
@@ -309,6 +310,40 @@ test('반 칸 · 설명회 일정 칸: 빈 반은 빼고, 일시는 날짜와 �
   );
   const noTime = eventForm(ev({ date: F('2027-01-16', '1월 16일'), end_time: F('12:00', '12시'), capacity: F('스무', '스무 명') }), EMPTY_EVENT_FORM);
   assert.deepEqual([noTime.at, noTime.end, noTime.capacity], ['', '', ''], '날짜만 있으면 일시를 지어내지 않는다');
+  const withTarget = eventForm(
+    ev({ date: F('2027-01-16', '1월 16일'), start_time: F('10:30', '10시반'), target: F('재원생 대상 초5~중1 학부모', '재원생 대상 초5~중1 학부모') }),
+    EMPTY_EVENT_FORM,
+  );
+  assert.deepEqual(withTarget.target_grades, ['초5', '초6', '중1']);
+  assert.equal(withTarget.target, '재원생 대상 학부모');
+  // 재채점 막음 #3: 자료에서 재원생 대상을 켜지 않는다(부정문 · 섞인 글을 가를 수 없다) — 알림(eventEnrolledHint)만
+  assert.equal(withTarget.enrolled_only, false, '긍정 글이어도 체크는 켜지 않는다');
+  for (const [target, sent] of [
+    ['재원생 대상 초5~중1 학부모', ''],
+    ['초5~중1 학부모', '재원생 대상이 아닙니다'],
+    ['재원생 전용이 아닙니다', ''],
+    ['재원생 학부모 및 일반 학부모', ''],
+    ['초5~중1 학부모', '재원생 대상(일반생도 참석 가능)'],
+  ]) {
+    const x = ev({ date: F('2027-01-16', '1월 16일'), start_time: F('10:30', '10시반'), target: F(target, target) });
+    assert.equal(eventForm(x, EMPTY_EVENT_FORM).enrolled_only, false, `켜지 않음: ${target} / ${sent}`);
+    assert.equal(eventEnrolledHint(x, sent), true, `알림: ${target} / ${sent}`);
+  }
+  assert.equal(eventEnrolledHint(ev({ target: F('초5~중1 학부모', '초5~중1 학부모') }), '학부모 설명회'), false, '재원생이라는 말이 없으면 알림 없음');
+  assert.equal(eventEnrolledHint(readExtracted({}), ''), false);
+  // 부정 표현 · 비재원생 · 예비 학년 경계(막음 #2)
+  const nonEnr = eventForm(
+    ev({ date: F('2027-01-16', '1월 16일'), start_time: F('10:30', '10시반'), target: F('비재원생 초5~중1 학부모', '비재원생 초5~중1 학부모') }),
+    EMPTY_EVENT_FORM,
+  );
+  assert.deepEqual(nonEnr.target_grades, ['초5', '초6', '중1']);
+  assert.equal(nonEnr.enrolled_only, false, '비재원생은 재원생 대상을 켜지 않는다');
+  const preGrade = eventForm(
+    ev({ date: F('2027-01-16', '1월 16일'), start_time: F('10:30', '10시반'), target: F('예비 중1 학부모', '예비 중1 학부모') }),
+    EMPTY_EVENT_FORM,
+  );
+  assert.deepEqual(preGrade.target_grades, []);
+  assert.equal(preGrade.target, '예비 중1 학부모');
   assert.deepEqual(eventForm(readExtracted({}), EMPTY_EVENT_FORM), EMPTY_EVENT_FORM);
 });
 

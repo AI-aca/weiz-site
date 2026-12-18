@@ -1396,9 +1396,9 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
         assert.equal(m.kind, '행사');
         assert.equal(m.stateText, '끝난 행사입니다');
         assert.equal(m.btnHref, null);
-        assert.equal(m.note, '이 행사는 끝났습니다. 다음 설명회·간담회 일정은 설명회 목록에서 확인해 주세요.');
+        assert.equal(m.note, '이 행사는 끝났습니다. 다음 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.');
         assert.equal(m.endHref, '/events/');
-        assert.match(m.endText, /설명회·간담회 일정 보기/);
+        assert.match(m.endText, /설명회·간담회·행사 일정 보기/);
         assert.equal(m.ended, true, '글 머리에 끝남 표시');
       } else {
         assert.equal(m.state, 'open');
@@ -1507,7 +1507,7 @@ test('설명회·간담회 안내 글: 정적 글도 브라우저에서 다시 �
   m = await evMetrics(d.page);
   assert.equal(m.state, 'closed');
   assert.equal(m.stateText, '공개 끝남');
-  assert.equal(m.note, '공개가 끝난 일정입니다. 다른 설명회·간담회 일정은 설명회 목록에서 확인해 주세요.');
+  assert.equal(m.note, '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.');
   assert.equal(m.btnHref, null, '공개가 끝난 일정에 참석 예약 단추가 남음');
   assert.equal(m.endHref, '/events/');
   assert.equal(m.ctaHidden, true);
@@ -1682,7 +1682,7 @@ test('설명회 상세(/events/{id}/) 다시 읽기: 빈 응답은 공개 끝남
     };
   };
   const gone = await openEv(`/events/${EV_OPEN}/`, { events: 'empty' });
-  assert.deepEqual(await detail(gone.page), { state: '공개 끝남', reserveHidden: true, gone: '공개가 끝난 일정입니다. 다른 설명회·간담회 일정은 설명회 목록에서 확인해 주세요.' });
+  assert.deepEqual(await detail(gone.page), { state: '공개 끝남', reserveHidden: true, gone: '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.' });
   await gone.page.screenshot({ path: path.join(SHOTS, 'event-detail-gone-360.png'), fullPage: true });
   await gone.context.close();
   for (const events of ['abort', '500', 'ok']) {
