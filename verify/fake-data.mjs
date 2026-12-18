@@ -1143,6 +1143,74 @@ export const EXTRA_RESULT_ENTRIES = FAKE_CENTER_CONTENT.flatMap((c, i) => [
   entry(31 + i * 2, { center_id: c, center_ids: [c, 'songdo'], category: 'science_hs', institution: '[가짜] 다온과학고', student_name: '가짜감춤둘' }),
 ]);
 
+/**
+ * 많은 실적 줄(속도 · 길이 시험, Item 131): FAKE_RESULTS_BULK=1 이면 공개 줄 약 1,000개를 더한다(기본은 더하지 않는다 — 다른 시험의 건수 그대로).
+ * 구분 · 기관 · 학년도 · 세부 수는 2026-12-19 배포 /results/ 의 짜임 숫자만 본떴다(줄 1,015 · 영재교육원 610 중 한 기관 388).
+ * 이름 · 기관 · 출신 학교는 모두 지어낸 [가짜] 값이다. 같은 값이 나오도록 난수를 쓰지 않는다.
+ */
+const BULK_SHAPE = [
+  // [구분, 기관 이름, 줄 수, 학년도 수, 세부 이름들]
+  ['gifted_school', '[가짜] 가람과학영재학교', 4, 3, []],
+  ['gifted_school', '[가짜] 나루과학고등학교', 90, 10, []],
+  ['gifted_school', '[가짜] 다온예술영재학교', 59, 9, []],
+  ['science_hs', '[가짜] 라온과학고등학교', 68, 9, []],
+  ['science_hs', '[가짜] 마루과학고등학교', 28, 9, []],
+  ['science_hs', '[가짜] 바다과학고등학교', 7, 5, []],
+  ['elite_hs', '[가짜] 사랑고', 7, 5, []],
+  ['elite_hs', '[가짜] 아라국제고', 5, 4, []],
+  ['elite_hs', '[가짜] 자람고', 1, 1, []],
+  ['elite_hs', '[가짜] 차오름고', 2, 2, []],
+  ['elite_hs', '[가짜] 카라고', 1, 1, []],
+  ['gifted_center', '[가짜] 가람대 영재교육원', 74, 8, []],
+  ['gifted_center', '[가짜] 발명영재학급', 29, 6, []],
+  ['gifted_center', '[가짜] 나루대 과학영재교육원', 388, 9, ['[가짜] 수학', '[가짜] 과학']],
+  ['gifted_center', '[가짜] 다온대 영재원', 27, 8, []],
+  ['gifted_center', '[가짜] 라온교대 영재원', 48, 7, []],
+  ['gifted_center', '[가짜] 마루교육청 영재교육원', 26, 3, []],
+  ['gifted_center', '[가짜] 바다교육지원청 영재교육원', 17, 3, []],
+  ['gifted_center', '[가짜] 사랑영재원(가짜)', 1, 1, []],
+  ['contest', '[가짜] KJMO', 57, 2, ['[가짜] 금상']],
+  ['contest', '[가짜] IJSO', 5, 1, ['[가짜] 은상']],
+  ['contest', '[가짜] KJSO', 10, 1, ['[가짜] 동상']],
+  ['contest', '[가짜] KChO', 8, 1, ['[가짜] 장려상']],
+  ['contest', '[가짜] KMO', 31, 1, ['[가짜] 금상']],
+  ['contest', '[가짜] KOI', 9, 1, ['[가짜] 은상']],
+  ['contest', '[가짜] KPhO', 11, 1, ['[가짜] 동상']],
+  ['contest', '[가짜] IAO', 2, 1, ['[가짜] 장려상']],
+];
+const BULK_FAMILY = '김이박최정강조윤장임한오서신권황안송전홍';
+const BULK_GIVEN = '민서지하준도윤현우진수연아은예성태영재호';
+const BULK_ORIGIN = ['[가짜]가람중', '[가짜]나루중', '[가짜]다온초', '[가짜]라온초', '[가짜]마루중'];
+const BULK_CENTERS = [['songdo'], ['songdo'], ['songdo'], ['cheongna'], ['songdo', 'cheongna'], ['songdo'], ['gimpo'], ['songdo'], ['baegot'], ['songdo']];
+export function bulkResultEntries() {
+  const out = [];
+  let n = 0;
+  for (const [category, institution, count, years, details] of BULK_SHAPE) {
+    for (let i = 0; i < count; i += 1) {
+      n += 1;
+      const center_ids = BULK_CENTERS[n % BULK_CENTERS.length];
+      out.push(
+        entry(2000 + n, {
+          center_id: center_ids[0],
+          center_ids,
+          category,
+          institution,
+          detail: details.length ? details[i % details.length] : null,
+          school_year: 2027 - (i % years),
+          student_name: `${BULK_FAMILY[n % BULK_FAMILY.length]}${BULK_GIVEN[(n * 7) % BULK_GIVEN.length]}${BULK_GIVEN[(n * 3 + 1) % BULK_GIVEN.length]}`,
+          origin_school: BULK_ORIGIN[n % BULK_ORIGIN.length],
+          origin_grade: category === 'gifted_center' ? 4 + (n % 3) : 3,
+          is_priority: category === 'gifted_school' && n % 9 === 0,
+          is_early: category === 'gifted_school' && n % 12 === 0,
+          sort_key: i,
+        }),
+      );
+    }
+  }
+  return out;
+}
+const BULK_RESULT_ENTRIES = process.env.FAKE_RESULTS_BULK === '1' ? bulkResultEntries() : [];
+
 /** 빌드용 가짜 서버가 돌려줄 표 */
 export const FAKE_TABLES = {
   centers: FAKE_CENTERS,
@@ -1151,8 +1219,8 @@ export const FAKE_TABLES = {
   results_total: [],
   events: [...FAKE_EVENTS, ...EXTRA_EVENTS],
   // 9단계 표. 응답은 열쇠가 있을 때만(없으면 표 없음 404 — 운영 DB 적용 전). 보기 줄은 result_entries 에서 계산한다(아래 값은 참고용 같은 값).
-  result_entries: [...FAKE_RESULT_ENTRIES, ...EXTRA_RESULT_ENTRIES],
-  result_entry_totals: entryTotals([...FAKE_RESULT_ENTRIES, ...EXTRA_RESULT_ENTRIES]),
+  result_entries: [...FAKE_RESULT_ENTRIES, ...EXTRA_RESULT_ENTRIES, ...BULK_RESULT_ENTRIES],
+  result_entry_totals: entryTotals([...FAKE_RESULT_ENTRIES, ...EXTRA_RESULT_ENTRIES, ...BULK_RESULT_ENTRIES]),
   result_settings: [],
 };
 

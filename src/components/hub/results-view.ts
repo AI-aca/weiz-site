@@ -15,12 +15,16 @@ import {
   groupsHaveMarks,
   originLabel,
   periodOptions,
+  SCOPE_ALL,
+  withVisibleCenters,
   type CategoryGroup,
   type ResultEntry,
+  type SchoolGroup,
+  type YearGroup,
   type ResultPeriod,
   type ResultSettings,
-} from '../../lib/results';
-import { boardHtml } from '../common/results-board';
+} from '../../lib/results.ts';
+import { boardHtml } from '../common/results-board.ts';
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ESC[c]);
@@ -84,25 +88,103 @@ export function categoryHeight(c: CategoryGroup): number {
   return h;
 }
 
-function category(c: CategoryGroup): string {
-  const schools = c.schools
-    .map((s) => {
-      const years = s.years
-        .map((y) => {
-          const lists = byDetail(y.entries)
-            .map(
-              (d) =>
-                `${d.detail ? `<p class="res-yr__d">${esc(d.detail)}</p>` : ''}<ul class="res-list" aria-label="${esc([s.institution, y.label, d.detail].filter(Boolean).join(' '))}">${d.entries.map(row).join('')}</ul>`,
-            )
-            .join('');
-          return `<div class="res-yr"><p class="res-yr__t">${esc(y.short)}</p><div class="res-yr__rows">${lists}</div></div>`;
-        })
-        .join('');
-      return `<div class="res-sch"><h3 class="res-sch__t"><span class="res-sch__name">${esc(s.institution)}</span><span class="res-sch__n"><b>${s.count}</b>${c.unit}</span></h3>${years}</div>`;
-    })
-    .join('');
-  return `<section class="res-cat" id="res-${c.code}" style="contain-intrinsic-size: auto ${categoryHeight(c)}px" aria-labelledby="res-h-${c.code}"><h2 class="res-band" id="res-h-${c.code}"><span>${esc(c.label)}</span><span class="res-band__n"><b>${c.count}</b>${c.unit}</span></h2><div class="res-cat__body">${schools}</div></section>`;
+/**
+ * 긴 구분 접기(Item 131 — 360 에서 영재교육원 목록만 약 13,000px). 줄이 FOLD_MIN 개보다 많은 구분은 앞 FOLD_PEEK 줄만 보이고
+ * 나머지는 [○명 모두 보기]로 편다. 나머지 줄도 HTML 에 모두 있다(스크립트 꺼짐 · 검색 로봇 · 인쇄는 모두 펼친 꼴).
+ * 접는 것은 페이지 스크립트가 켜질 때만(ResultsPage.astro 의 html[data-res-fold] · results-fold.ts).
+ * 나머지 칸(.res-more)은 자른 자리에 따라 네 겹 — 자른 목록의 뒷줄(ul) · 그 학년도의 다른 세부 · 그 학교의 다른 학년도 · 다른 학교.
+ */
+export const FOLD_MIN = 30;
+export const FOLD_PEEK = 10;
+
+const rowCount = (c: CategoryGroup): number => c.schools.reduce((n, s) => n + s.years.reduce((m, y) => m + y.entries.length, 0), 0);
+
+/** 이 구분을 접는가(줄 수가 FOLD_MIN 보다 많을 때) */
+export const folds = (c: CategoryGroup): boolean => rowCount(c) > FOLD_MIN;
+
+/** 접었을 때 그리기 전 자리 높이(categoryHeight 와 같은 셈, 보이는 FOLD_PEEK 줄 + 펴기 단추 60px) */
+export function foldedHeight(c: CategoryGroup): number {
+  let h = 80 + 60;
+  let left = FOLD_PEEK;
+  for (const s of c.schools) {
+    if (left <= 0) break;
+    h += 56;
+    for (const y of s.years) {
+      if (left <= 0) break;
+      h += 34;
+      for (const d of byDetail(y.entries)) {
+        if (left <= 0) break;
+        const shown = d.entries.slice(0, left);
+        left -= shown.length;
+        h += (d.detail ? 22 : 0) + 29 * Math.ceil(shown.length / 2) + 9 * shown.filter(twoMarks).length;
+      }
+    }
+  }
+  return h;
 }
+
+function category(c: CategoryGroup): string {
+  const fold = folds(c);
+  // 남은 보일 줄 수(접지 않으면 끝없음). 0 이 되면 그 뒤는 모두 나머지 칸으로.
+  // 나머지 칸은 자르는 자리를 품은 칸(들어올 때 left > 0)에만 만든다 — 이미 나머지 칸 안이면 그대로 그린다(겹겹이 싸지 않게).
+  let left = fold ? FOLD_PEEK : Infinity;
+  const moreIds: string[] = [];
+  const more = (tag: 'div' | 'ul', inner: string, attrs = ''): string => {
+    const id = `res-more-${c.code}-${moreIds.length + 1}`;
+    moreIds.push(id);
+    return tag === 'ul' ? `<ul class="res-list res-more" id="${id}"${attrs}>${inner}</ul>` : `<div class="res-more" id="${id}">${inner}</div>`;
+  };
+  const list = (label: string, entries: readonly ResultEntry[]): string => {
+    const aria = ` aria-label="${esc(label)}"`;
+    if (left <= 0 || entries.length <= left) {
+      left = Math.max(0, left - entries.length);
+      return `<ul class="res-list"${aria}>${entries.map(row).join('')}</ul>`;
+    }
+    // 휴대폰 두 단이 비지 않게 보일 줄은 짝수로
+    const take = Math.min(entries.length, left + (left % 2));
+    left = 0;
+    const head = `<ul class="res-list"${aria}>${entries.slice(0, take).map(row).join('')}</ul>`;
+    return take < entries.length ? head + more('ul', entries.slice(take).map(row).join(''), aria) : head;
+  };
+  const year = (s: SchoolGroup, y: YearGroup): string => {
+    const cutting = left > 0;
+    let lists = '';
+    let rest = '';
+    for (const d of byDetail(y.entries)) {
+      const html = () => `${d.detail ? `<p class="res-yr__d">${esc(d.detail)}</p>` : ''}${list([s.institution, y.label, d.detail].filter(Boolean).join(' '), d.entries)}`;
+      if (cutting && left <= 0) rest += html();
+      else lists += html();
+    }
+    return `<div class="res-yr"><p class="res-yr__t">${esc(y.short)}</p><div class="res-yr__rows">${lists}${rest ? more('div', rest) : ''}</div></div>`;
+  };
+  const school = (s: SchoolGroup): string => {
+    const cutting = left > 0;
+    let years = '';
+    let rest = '';
+    for (const y of s.years) {
+      if (cutting && left <= 0) rest += year(s, y);
+      else years += year(s, y);
+    }
+    return `<div class="res-sch"><h3 class="res-sch__t"><span class="res-sch__name">${esc(s.institution)}</span><span class="res-sch__n"><b>${s.count}</b>${c.unit}</span></h3>${years}${rest ? more('div', rest) : ''}</div>`;
+  };
+  let schools = '';
+  let rest = '';
+  for (const s of c.schools) {
+    if (left <= 0) rest += school(s);
+    else schools += school(s);
+  }
+  const body = `<div class="res-cat__body">${schools}${rest ? more('div', rest) : ''}</div>`;
+  // 펴기 단추: 스크립트가 켜졌을 때만 보인다(ResultsPage.astro). 글자는 results-fold.ts 가 펼침 · 접힘에 맞게 바꾼다.
+  const button = moreIds.length
+    ? `<div class="res-fold"><span class="res-fold__cut" role="img" aria-label="이름이 더 있음"></span><button type="button" class="res-fold__btn" aria-expanded="false" aria-controls="${moreIds.join(' ')}" data-res-fold data-label="${esc(c.label)}" data-total="${c.count}${c.unit}">${esc(foldLabel(c.label, `${c.count}${c.unit}`, false))}</button></div>`
+    : '';
+  // 그리기 전 자리 높이: 펼친 꼴(스크립트 꺼짐 · 펼침)과 접힌 꼴을 둘 다 적고 CSS 가 고른다(ResultsPage.astro .res-cat — 채점 #270 권고 2)
+  const sizes = moreIds.length ? `--res-h: ${categoryHeight(c)}px; --res-h-fold: ${foldedHeight(c)}px` : `--res-h: ${categoryHeight(c)}px`;
+  return `<section class="res-cat" id="res-${c.code}" style="${sizes}" aria-labelledby="res-h-${c.code}"${moreIds.length ? ' data-res-folds' : ''}><h2 class="res-band" id="res-h-${c.code}"><span>${esc(c.label)}</span><span class="res-band__n"><b>${c.count}</b>${c.unit}</span></h2>${body}${button}</section>`;
+}
+
+/** 펴기 단추 글자: 접힘 "영재교육원 610명 모두 보기" · 펼침 "영재교육원 접기" */
+export const foldLabel = (label: string, total: string, open: boolean): string => (open ? `${label} 접기` : `${label} ${total} 모두 보기`);
 
 /** 목록 칸 전체 HTML. 자료가 없거나(표 없음 · 0줄) 그 기간에 줄이 없으면 "준비 중입니다". */
 export function renderResults(v: ResultsView): string {
@@ -131,6 +213,15 @@ export function renderResults(v: ResultsView): string {
       ? `<nav class="res-jump" aria-label="구분 바로가기"><ul>${groups.map((c) => `<li><a href="#res-${c.code}">${esc(CATEGORY_INFO[c.code].short)}</a></li>`).join('')}</ul></nav>`
       : '';
   return `<div class="res-top">${bar}<h2 class="sr-only">${esc(`${current.long} 구분별 합계`)}</h2><dl class="board__stats res-tot" data-res-totals style="${boardFitStyle(groups.map((c) => c.count))}">${totals}</dl></div>${legend}${jump}${groups.map(category).join('')}`;
+}
+
+/**
+ * 브라우저가 다시 읽은 공개 줄을 빌드 때 페이지 자료와 같은 꼴로 — 감춘 센터 id 를 뺀다(ResultsPage.astro 가 빌드 때 한 것과 같게).
+ * 빼지 않으면 감춘 센터가 든 줄이 하나라도 있을 때 늘 "바뀜"으로 보여 목록 전체(줄 약 1,000개)를 다시 그렸다(Item 131 — 첫 화면 긴 작업).
+ * names = 페이지 자료의 범위 이름('all' + 보이는 센터 id).
+ */
+export function asPageEntries(read: readonly ResultEntry[], names: Record<string, string>): ResultEntry[] {
+  return withVisibleCenters(read, Object.keys(names).filter((id) => id !== SCOPE_ALL));
 }
 
 /** 자료가 같은지 비교할 열쇠(줄 순서와 무관) */
