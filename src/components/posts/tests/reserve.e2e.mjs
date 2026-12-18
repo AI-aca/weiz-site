@@ -338,6 +338,10 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
       privacy_agreed: true,
     });
     assert.match(await page.locator('dialog.pmodal [data-booking-result]').textContent(), /예약이 접수되었습니다\.[\s\S]*송도센터/);
+    // 방금 보낸 내용 요약 · 바꾸기 안내(운영 점검 Item 166) — 설명회는 일정 · 일시 · 장소
+    assert.deepEqual(await page.locator('dialog.pmodal [data-booking-summary] dt').allTextContents(), ['센터', '예약 종류', '학생 이름', '일정', '일시', '장소']);
+    assert.deepEqual((await page.locator('dialog.pmodal [data-booking-summary] dd').allTextContents()).slice(0, 3), ['송도센터', '간담회 참석', '가짜학생']);
+    assert.match(await page.locator('dialog.pmodal [data-booking-result]').textContent(), /예약을 바꾸거나 취소하시려면 송도센터\(\[송도센터 전화번호\]\)로 전화해 주세요/);
     assert.equal(await page.evaluate(() => document.activeElement?.matches('[data-booking-result]')), true, '접수 안내로 초점');
     await axe(page, `창 안 예약 접수 ${width}`);
     await shot(page, `reserve-done-${width}.png`);
@@ -384,6 +388,7 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
   const d = page.locator('dialog.pmodal');
   const day = await page.evaluate(() => {
     const t = new Date(Date.now() + 3 * 86400000);
+    t.setDate(t.getDate() + ((3 - t.getDay() + 7) % 7)); // 수요일(모든 센터가 여는 평일 — 평일 희망 시간과 맞게, Item 166)
     return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
   });
   await d.locator('[name="preferred_date"]').fill(day);
@@ -401,6 +406,26 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
   assert.equal(posts[0].body.event_id, null);
   assert.equal(posts[0].body.preferred_date, day);
   assert.equal(posts[0].body.preferred_time, '평일 14:00–16:00');
+  // 요약(희망 날짜 · 시간) → [다른 자녀 예약하기]: 같은 창, 학생 칸만 비움 · 연락처 · 날짜 · 시간 그대로, 다른 학생이면 1분 제한 없이 접수(Item 166)
+  assert.deepEqual(await d.locator('[data-booking-summary] dt').allTextContents(), ['센터', '예약 종류', '학생 이름', '희망 날짜', '희망 시간']);
+  await d.locator('[data-another]').click();
+  await d.locator('[data-booking-form]:not([hidden])').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('name')), 'student_name', '학생 이름 칸으로 초점');
+  assert.equal(await d.locator('.pmr__lead').isVisible(), true, '머리 안내 다시 보임');
+  assert.equal(await d.locator('[name="student_name"]').inputValue(), '');
+  assert.equal(await d.locator('[name="school"]').inputValue(), '');
+  assert.equal(await d.locator('[name="grade"]').inputValue(), '');
+  assert.equal(await d.locator('[name="parent_phone"]').inputValue(), '010-0000-0000');
+  assert.equal(await d.locator('[name="preferred_date"]').inputValue(), day);
+  assert.equal(await d.locator('[data-booking-summary]').isHidden(), true, '요약은 지움');
+  await d.locator('[name="student_name"]').fill('가짜동생');
+  await d.locator('[name="school"]').fill('[가짜]가람초');
+  await d.locator('[name="grade"]').selectOption('초5');
+  await d.locator('[data-submit]').click();
+  await d.locator('[data-booking-result]:not([hidden])').waitFor();
+  assert.equal(posts.length, 2, '다른 자녀는 1분 안에도 접수');
+  assert.equal(posts[1].body.student_name, '가짜동생');
+  assert.equal(posts[1].body.parent_phone, '01000000000');
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -939,6 +964,7 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
       if (p.kind === 'test') {
         const day = await page.evaluate(() => {
           const t = new Date(Date.now() + 3 * 86400000);
+          t.setDate(t.getDate() + ((6 - t.getDay() + 7) % 7)); // 토요일(송도센터가 여는 날 — 토요일 희망 시간과 맞게, Item 166)
           return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
         });
         await page.locator('dialog.pmodal [name="preferred_date"]').fill(day);
