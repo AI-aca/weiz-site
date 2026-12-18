@@ -8,8 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import fallback from '../../../data/centers.fallback.json' with { type: 'json' };
-import { centerClosedDays, closedText, closedWeekdays, closedWeekdaysColumn, scheduleErrors } from '../../../lib/booking-more.ts';
-import { scheduleCenter } from '../../../lib/admin/inquiry-edit.ts';
+import { centerClosedDays, closedWeekdays, closedWeekdaysColumn } from '../../../lib/booking-more.ts';
 
 const hoursOf = (id: string) => (fallback as { id: string; hours?: string }[]).find((c) => c.id === id)?.hours ?? null;
 const SQL = readFileSync(new URL('../../../../supabase/center-closed-days.sql', import.meta.url), 'utf8');
@@ -49,14 +48,4 @@ test('SQL 처음 값 = 지금 운영 글에서 읽히는 값(송도 · 김포한
     // 칸으로 옮겨도 막는 날이 같다(일요일은 칸 밖 — 늘 막힘)
     assert.deepEqual([0, ...days], [...new Set([0, ...fromText])].sort((a, b) => a - b), `${id}: 칸 ${days} · 글 ${fromText}`);
   }
-});
-
-test('관리자 예약 고치기 · 넣기도 같은 값(scheduleCenter) — 칸이 있으면 휴무 안내, 글만 있으면 지금처럼', () => {
-  const monday = '2099-01-05';
-  const withCol = scheduleCenter({ name: '청라센터', hours: hoursOf('cheongna'), closed_weekdays: [1] });
-  assert.deepEqual(withCol?.closed, [0, 1]);
-  assert.equal(scheduleErrors({ kind: 'test', preferred_date: monday, preferred_time: '' }, withCol, Date.parse('2098-12-20T00:00:00Z')).preferred_date, closedText('청라센터', [0, 1]));
-  assert.equal(scheduleErrors({ kind: 'test', preferred_date: monday, preferred_time: '' }, scheduleCenter({ name: '청라센터', hours: hoursOf('cheongna') }), Date.parse('2098-12-20T00:00:00Z')).preferred_date, undefined, '글만 있으면 청라 월요일은 받음');
-  const textOnly = scheduleCenter({ name: '청라센터', hours: hoursOf('cheongna') });
-  assert.deepEqual(textOnly?.closed, []);
 });

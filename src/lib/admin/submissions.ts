@@ -366,7 +366,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     filterBox.append(...parts.head);
     // 휴대폰(767px 이하)의 찾기 상자: 찾기 칸 · [오늘 방문 예정] 아래 칸(종류 · 설명회 · 기간 · [조건 지우기])은 접어 둔다 — 첫 카드가 첫 화면에 보이게(관리자 점검 1219 A-5).
     // 걸린 조건이 있으면 열어 두고 접힌 줄에 "걸림"을 보인다. 넓은 화면은 지금처럼 모두 펼친다.
-    const narrow = !!find && typeof matchMedia === 'function' && matchMedia('(max-width: 767px)').matches;
+    const narrow = !!find && typeof matchMedia === 'function' && !matchMedia('(min-width: 768px)').matches;
     const moreBox = narrow ? h('details', { class: 'adm-find-more', 'data-find-more': '' }) : null;
     const moreSummary = h('summary', { class: 'adm-find-more__summary' });
     const moreInner = h('div', { class: 'adm-find-more__inner' });

@@ -114,14 +114,14 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
       await dlg.locator('[data-bulk-row="inq-e1"]').check();
       await dlg.locator('[data-bulk-row="inq-e2"]').check();
       await dlg.locator('[data-bulk-to="done"]').click();
-      assert.equal(await dlg.locator('[data-bulk-confirm-text]').textContent(), '2명을 "참석"(으)로 표시합니다. 맞으면 [표시하기]를 누르세요.');
+      assert.equal(await dlg.locator('[data-bulk-confirm-text]').textContent(), '2명을 "참석"으로 표시합니다. 맞으면 [표시하기]를 누르세요.');
       // 확인 전에는 아무것도 바뀌지 않는다
       assert.equal(statusOf(t, 'inq-e1'), 'new');
       await checkScreen(page, `한꺼번에 표시 확인 ${width}`, width);
       await shot(page, `bulk-confirm-${width}`);
       await dlg.locator('[data-bulk-go]').click();
       await dlg.locator('[data-bulk-result-text]', { hasText: '표시했습니다' }).waitFor();
-      assert.equal(await dlg.locator('[data-bulk-result-text]').textContent(), '2명을 "참석"(으)로 표시했습니다.');
+      assert.equal(await dlg.locator('[data-bulk-result-text]').textContent(), '2명을 "참석"으로 표시했습니다.');
       assert.equal(statusOf(t, 'inq-e1'), 'done');
       assert.equal(statusOf(t, 'inq-e2'), 'done');
       await shot(page, `bulk-done-${width}`);
@@ -134,7 +134,7 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
       await dlg.locator('[data-bulk-row="inq-e2"]').check();
       await dlg.locator('[data-bulk-to="no_show"]').click();
       await dlg.locator('[data-bulk-go]').click();
-      await dlg.locator('[data-bulk-result-text]', { hasText: '"불참"(으)로 표시했습니다' }).waitFor();
+      await dlg.locator('[data-bulk-result-text]', { hasText: '"불참"으로 표시했습니다' }).waitFor();
       assert.equal(statusOf(t, 'inq-e2'), 'no_show');
       // 닫으면 목록을 다시 읽어 카드 상태가 바뀐다
       await dlg.locator('[data-bulk-close]').click();
@@ -466,7 +466,7 @@ export async function adminFix2DashScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await moved.getAttribute('data-event-moved'), '날짜 · 시각,장소');
       assert.equal(
         await moved.locator('[data-event-moved-text]').textContent(),
-        '반영하면 이 설명회의 날짜 · 시각, 장소이(가) 바뀝니다. 신청자 2명에게 바뀐 내용을 따로 연락해 주세요. 예약 알림은 자동으로 가지 않습니다.',
+        '반영하면 이 설명회의 날짜 · 시각, 장소가 바뀝니다. 신청자 2명에게 바뀐 내용을 따로 연락해 주세요. 예약 알림은 자동으로 가지 않습니다.',
       );
       assert.equal(await moved.locator('a').getAttribute('href'), '/admin/inquiries/?event=ev-a');
       await moved.scrollIntoViewIfNeeded();
@@ -491,7 +491,7 @@ export async function adminFix2DashScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/admin/write/?id=801`);
     const moved = page.locator('[data-edit-box="open"] [data-event-moved]');
     await moved.locator('[data-event-moved-text]', { hasText: '2명' }).waitFor();
-    assert.equal(await moved.locator('[data-event-moved-text]').textContent(), '총괄 관리자가 반영하면 이 설명회의 장소이(가) 바뀝니다. 신청자 2명에게 바뀐 내용을 따로 연락해 주세요. 예약 알림은 자동으로 가지 않습니다.');
+    assert.equal(await moved.locator('[data-event-moved-text]').textContent(), '총괄 관리자가 반영하면 이 설명회의 장소가 바뀝니다. 신청자 2명에게 바뀐 내용을 따로 연락해 주세요. 예약 알림은 자동으로 가지 않습니다.');
     await checkScreen(page, '센터 관리자 수정 요청 날짜 장소 바뀜 360', 360);
     await shot(page, 'moved-manager-360');
   });
@@ -533,7 +533,7 @@ export async function adminFix2ResultScenarios({ scenario, newPage, ref, base })
       assert.ok(!log.slice(before).some((l) => /짜둘|대량/.test(l.search)), '찾는 글자가 요청에 실림');
       // 다른 센터 줄(가린 이름)은 실명으로 맞지 않는다: 가짜넷(김포 줄)
       await find.fill('가짜넷');
-      await page.getByText('"가짜넷"(으)로 찾은 줄이 없습니다.', { exact: false }).waitFor();
+      await page.getByText('"가짜넷" — 찾은 줄이 없습니다.', { exact: false }).waitFor();
       await find.fill('가짜둘');
       await page.locator('[data-results-count]', { hasText: '찾은 1줄' }).waitFor();
       await checkScreen(page, `합격 실적 찾기 ${width}`, width);

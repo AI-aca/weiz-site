@@ -48,8 +48,8 @@ test('B-1: 한꺼번에 표시 — 취소한 신청은 고르기에서 빼고, �
     { id: 'd', from: 'booked' },
   ]);
   assert.deepEqual(bulkPlan(rows, new Set(['b']), 'no_show'), [{ id: 'b', from: 'done' }]);
-  assert.equal(BULK_TEXT.confirm(3, '참석'), '3명을 "참석"(으)로 표시합니다. 맞으면 [표시하기]를 누르세요.');
-  assert.equal(BULK_TEXT.done(3, '불참'), '3명을 "불참"(으)로 표시했습니다.');
+  assert.equal(BULK_TEXT.confirm(3, '참석'), '3명을 "참석"으로 표시합니다. 맞으면 [표시하기]를 누르세요.');
+  assert.equal(BULK_TEXT.done(3, '불참'), '3명을 "불참"으로 표시했습니다.');
 });
 
 test('A-1: 같은 연락처 — 숫자만 견주고(하이픈 무시), 열린 예약끼리만, 자기 줄은 빼고, 짧은 번호는 묶지 않는다', () => {

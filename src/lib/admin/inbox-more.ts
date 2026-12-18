@@ -9,6 +9,7 @@
  * - A-4 직접 넣은 예약의 처음 상태: 예약확정(원장님 결정 2026-12-19 — 화면이 넣은 뒤 상태를 바꾼다. 서버 함수 · SQL 은 그대로).
  */
 import { INQUIRY_STATUS, labelOf, type Option } from './labels.ts';
+import { euroRo } from '../josa.ts';
 
 // ── B-6 상태 이름 ─────────────────────────────────────────
 
@@ -45,9 +46,9 @@ export const BULK_TEXT = {
   pickFirst: '표시할 사람을 먼저 골라 주세요.',
   working: (done: number, total: number) => `표시하는 중… ${done} / ${total}`,
   /** 표시 전 확인 한 줄 */
-  confirm: (n: number, label: string) => `${n}명을 "${label}"(으)로 표시합니다. 맞으면 [표시하기]를 누르세요.`,
-  done: (n: number, label: string) => `${n}명을 "${label}"(으)로 표시했습니다.`,
-  partial: (ok: number, fail: number, label: string) => `${ok}명은 "${label}"(으)로 표시했고, ${fail}명은 표시하지 못했습니다(그 사이 지워졌거나 권한이 없음). 목록을 다시 확인하세요.`,
+  confirm: (n: number, label: string) => `${n}명을 "${label}"${euroRo(label)} 표시합니다. 맞으면 [표시하기]를 누르세요.`,
+  done: (n: number, label: string) => `${n}명을 "${label}"${euroRo(label)} 표시했습니다.`,
+  partial: (ok: number, fail: number, label: string) => `${ok}명은 "${label}"${euroRo(label)} 표시했고, ${fail}명은 표시하지 못했습니다(그 사이 지워졌거나 권한이 없음). 목록을 다시 확인하세요.`,
   undone: (n: number) => `${n}명을 표시하기 전 상태로 되돌렸습니다.`,
   undoPartial: (ok: number, fail: number) => `${ok}명은 되돌렸고, ${fail}명은 되돌리지 못했습니다. 목록을 다시 확인하세요.`,
   /** 묶음 SX(불참 상태)가 없는 DB */

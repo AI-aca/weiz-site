@@ -28,6 +28,10 @@ import {
   validateEdit,
 } from '../inquiry-edit.ts';
 import { PURPOSE, RETENTION_PERIOD } from '../../privacy.ts';
+import { closedText, scheduleErrors } from '../../booking-more.ts';
+import fallback from '../../../data/centers.fallback.json' with { type: 'json' };
+
+const hoursOf = (id: string) => (fallback as { id: string; hours?: string }[]).find((c) => c.id === id)?.hours ?? null;
 
 // 2026-12-16(수) 10:00 KST
 const NOW = Date.UTC(2026, 11, 16, 1, 0, 0);
@@ -36,6 +40,17 @@ const SAT = '2026-12-19';
 const SUN = '2026-12-20';
 
 const SONGDO = scheduleCenter({ name: '송도센터', hours: '화–금 · 토 운영 (일 · 월 정기휴무)' });
+
+// 센터 정기 휴무 요일 칸(관리자 점검 1219 D-3): 관리자 고치기 · 넣기도 방문자 양식과 같은 값(booking-more centerClosedDays)
+test('관리자 예약 고치기 · 넣기도 같은 값(scheduleCenter) — 칸이 있으면 휴무 안내, 글만 있으면 지금처럼', () => {
+  const monday = '2099-01-05';
+  const withCol = scheduleCenter({ name: '청라센터', hours: hoursOf('cheongna'), closed_weekdays: [1] });
+  assert.deepEqual(withCol?.closed, [0, 1]);
+  assert.equal(scheduleErrors({ kind: 'test', preferred_date: monday, preferred_time: '' }, withCol, Date.parse('2098-12-20T00:00:00Z')).preferred_date, closedText('청라센터', [0, 1]));
+  assert.equal(scheduleErrors({ kind: 'test', preferred_date: monday, preferred_time: '' }, scheduleCenter({ name: '청라센터', hours: hoursOf('cheongna') }), Date.parse('2098-12-20T00:00:00Z')).preferred_date, undefined, '글만 있으면 청라 월요일은 받음');
+  const textOnly = scheduleCenter({ name: '청라센터', hours: hoursOf('cheongna') });
+  assert.deepEqual(textOnly?.closed, []);
+});
 
 test('고치기 단추: 총괄 모든 센터 · 센터 관리자는 맡은 센터(대표 + 더 맡은 센터)만', () => {
   assert.equal(canEditInquiry({ role: 'owner', center_id: null }, 'cheongna'), true);

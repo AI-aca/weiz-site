@@ -7,6 +7,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { h } from './dom';
+import { iGa } from '../josa';
 import { applyCount } from './event-pair';
 
 /** 바뀌면 신청자에게 연락해야 하는 일정 칸 */
@@ -35,7 +36,7 @@ export const MOVED_TEXT = {
   manager: '총괄 관리자가 반영하면 이 설명회의',
   /** n: 신청 수(null 못 셈 · undefined 세는 중) */
   line: (who: string, fields: string[], n: number | null | undefined) => {
-    const head = `${who} ${fields.join(', ')}이(가) 바뀝니다.`;
+    const head = `${who} ${fields.join(', ')}${iGa(fields[fields.length - 1] ?? '')} 바뀝니다.`;
     if (n === undefined) return `${head} 신청 수를 세는 중…`;
     if (n === null) return `${head} 이미 신청한 학부모에게 바뀐 내용을 따로 연락해 주세요(신청 수를 세지 못했습니다). 예약 알림은 자동으로 가지 않습니다.`;
     if (n === 0) return `${head} 아직 신청한 사람은 없습니다.`;
