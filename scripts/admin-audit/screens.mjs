@@ -30,6 +30,13 @@ const INQUIRIES = [
   { id: 'inq-5', center_id: 'songdo', kind: 'consult', event_id: null, subject: 'math', method: 'visit', preferred_date: null, preferred_time: null, student_name: '가짜다섯', school: null, grade: '중3', parent_phone: '01011112222', message: null, privacy_agreed: true, status: 'canceled', admin_memo: null, created_at: '2026-11-25T01:00:00Z', events: null },
 ];
 
+/**
+ * 묶음 SX: 불참(no_show) 한 줄 — 예약함 목록 · 불참 상세 장면에만 더한다(INQUIRIES 에 넣으면 이 표를 쓰는 다른 시험의 건수가 바뀐다).
+ * 여섯 상태(D2)가 목록 카드 · 상세 창에 모두 나오게.
+ */
+const NO_SHOW_ROW = { id: 'inq-6', center_id: 'songdo', kind: 'event', event_id: 'ev-1', subject: null, method: null, preferred_date: null, preferred_time: null, student_name: '가짜여섯', school: null, grade: '중2', parent_phone: '01033334444', message: null, privacy_agreed: true, status: 'no_show', admin_memo: null, created_at: '2026-11-24T01:00:00Z', events: { title: '[가짜] 겨울 설명회', event_at: '2099-01-10T05:00:00Z' } };
+const addNoShow = (t) => t.inquiries.push(structuredClone(NO_SHOW_ROW));
+
 /** 띄어쓰기 없는 긴 영문 한 낱말(120자) — 카드 제목 가로 넘침 장면(재작업 2) */
 const LONG_WORD = 'Weizmann'.repeat(15);
 
@@ -75,10 +82,10 @@ export const ACCOUNTS = {
 export const SCREENS = [
   { key: 'login', name: '로그인', path: '/admin/login/', roles: [null], ready: '[data-login-google]' },
   { key: 'dashboard', name: '첫 화면', path: '/admin/', roles: ['manager', 'owner'], ready: '.adm-stat' },
-  { key: 'inquiries', name: '예약함 목록', path: '/admin/inquiries/', roles: ['manager', 'owner'], ready: '.adm-card' },
-  // 재작업 2: 예약 상세 — 연락함 · 예약확정 · 취소(새 예약은 inquiry-detail, 완료는 inquiry-detail-event)
-  ...[['contacted', '가짜둘', '연락함'], ['booked', '가짜넷', '예약확정'], ['canceled', '가짜다섯', '취소']].map(([value, who, label]) => ({
-    key: `inquiry-detail-${value}`, name: `예약 상세(${label})`, path: '/admin/inquiries/', roles: ['manager'], ready: '.adm-card',
+  { key: 'inquiries', name: '예약함 목록', path: '/admin/inquiries/', roles: ['manager', 'owner'], ready: '.adm-card', tables: addNoShow },
+  // 재작업 2: 예약 상세 — 연락함 · 예약확정 · 취소 · 불참(새 예약은 inquiry-detail, 완료는 inquiry-detail-event)
+  ...[['contacted', '가짜둘', '연락함'], ['booked', '가짜넷', '예약확정'], ['canceled', '가짜다섯', '취소'], ['no_show', '가짜여섯', '불참']].map(([value, who, label]) => ({
+    key: `inquiry-detail-${value}`, name: `예약 상세(${label})`, path: '/admin/inquiries/', roles: ['manager'], ready: '.adm-card', tables: addNoShow,
     open: async (page) => {
       await page.locator('.adm-card--button', { hasText: who }).click();
       await page.locator('dialog[open]').waitFor();

@@ -444,7 +444,36 @@ function mediaReferenced({ args, admin, tables }) {
   }
   return { data: [...new Set(urls.filter((u) => path(u) !== null && used.has(path(u))))].sort() };
 }
+/**
+ * 묶음 SX 명단 내려받기 기록 함수(supabase/seats-export.sql admin_export_check · admin_export_log) — tables.seats_bundle 이 있을 때만 있다
+ * (없으면 아래 rpcCall 끝의 PGRST202 — 묶음 미적용 DB). seats_bundle.logFail: 기록 함수가 그 코드로 실패(파일을 주지 않는지 볼 때).
+ * 판정: 예약 명단 + 센터 = can_manage(센터), 예약 명단 + 센터 비움 = 총괄만, 합격 실적 = 총괄만. 기록은 tables.audit_logs 에 한 줄(누가 · 센터 · 건수 · 조건).
+ */
+function exportRpc({ fn, args, admin, tables, now }) {
+  if (fn !== 'admin_export_check' && fn !== 'admin_export_log') return null;
+  const bundle = tables.seats_bundle;
+  if (!bundle) return { error: { code: 'PGRST202', message: `Could not find the function public.${fn}` } };
+  const kind = args.p_kind;
+  const center = args.p_center ?? null;
+  const isOwner = admin?.role === 'owner';
+  const allowed = kind === 'inquiries' ? (center === null ? isOwner : canManage(admin, center)) : kind === 'results' ? isOwner : false;
+  if (fn === 'admin_export_check') return { data: allowed };
+  if (!allowed) return { error: { code: '42501', message: '이 명단을 내려받을 권한이 없습니다.' } };
+  if (bundle.logFail) return { error: { code: bundle.logFail, message: '[가짜] 기록 실패' } };
+  const n = Number(args.p_count);
+  if (!Number.isInteger(n) || n < 0) return { error: { code: '22023', message: '건수가 올바르지 않습니다.' } };
+  tables.audit_logs ??= [];
+  tables.audit_logs.push({
+    id: `log-export-${tables.audit_logs.length + 1}`, created_at: now, actor_id: admin?.id ?? null,
+    target_type: kind === 'inquiries' ? 'inquiry' : 'result', action: kind === 'inquiries' ? 'inquiry.export' : 'result.export',
+    target_id: kind, center_id: center, meta: { rows: n, filters: args.p_filters ?? {} },
+  });
+  return { data: null };
+}
+
 export function rpcCall({ fn, args, admin, tables, now }) {
+  const exported = exportRpc({ fn, args, admin, tables, now });
+  if (exported) return exported;
   if (fn === 'media_referenced') return mediaReferenced({ args, admin, tables });
   if (fn === 'increment_post_view') return incrementPostView({ args, admin, tables, now });
   // 9단계 실명 함수(security definer, 읽기만): verify/fake-results.mjs

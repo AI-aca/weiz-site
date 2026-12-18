@@ -879,6 +879,37 @@ supabase.from('events').select('id,center_id,kind,title,event_at,ends_at,apply_u
 
 SQL 이 없는 DB(개발용 등)에서 화면: 예약함은 칸 없음 오류(42703)를 알아보고 거르지 않고 다시 읽어 모든 예약을 보인다. [숨긴 예약 보기] · [숨기기]는 감추고 "숨기기는 아직 쓸 수 없습니다. 서버 준비가 끝나면 이곳에 [숨긴 예약 보기]가 생깁니다." 한 줄. 대시보드 "새 예약"은 숨김을 빼고 세다 실패하면 칸이 있는지 물어 없을 때만 칸 없이 센다. 완전 삭제는 묶음 ID 전에도 총괄 화면에서 동작한다(센터 관리자 화면에는 단추가 없다 — 다만 DB 가 막는 것은 묶음 ID 뒤).
 
+## 설명회 대상 학년 · 재원생 대상 칸 — 묶음 ET (Item 165) · **2026-12-18 운영 DB 적용(원장님 승인, 되돌림 시험 12/12)**
+
+- 파일: `supabase/events-target.sql`(되돌림 `events-target-revert.sql`, 시험 `supabase/tests/events-target-test.sql` · `events-target-pglite.test.mjs`). events 에 `target_grades` · `enrolled_only`, 방문자 칸 권한 · 짝 함수 확장.
+- 화면의 칸 없는 DB 대비(관리자 `probeEventTargetCols` 11초 · 칸 없음 42703 이면 잠금, 방문자 화면 칸 없이 다시 읽기)는 그대로 둔다(다른 DB · 되돌린 DB 에서도 깨지지 않게).
+
+## 정원 자동 마감 · 불참 · 명단 내려받기 기록 — 묶음 SX (Item 166, 원장님 결정 2026-12-18) · **운영 DB 미적용**
+
+파일 `supabase/seats-export.sql`(되돌림 `seats-export-revert.sql` — 불참 예약이 있으면 멈춤, 시험 `supabase/tests/seats-export-test.sql` 운영 · PGlite 같은 파일 95건 · `seats-export-pglite.test.mjs`). 바꾸는 것 · 바꾸지 않는 것 · 적용 뒤 확인은 파일 머리말.
+
+| 번호 | 바꾸는 것 |
+|---|---|
+| SX-1 | events 에 `closed_reason`(full · manual · null) · `over_capacity_ok`(마감을 풀어 정원을 넘겨 받는 중). 방문자에게 주지 않는다. 적용 때 이미 찬 채 열린 일정은 `over_capacity_ok = true`(적용만으로 닫히지 않음) |
+| SX-2 | inquiries 상태 제약 `inquiries_status_check` 에 `no_show`(불참) |
+| SX-3 | `event_seat_count(일정)` — 취소 · 불참을 뺀 신청 수(숨긴 예약은 센다). 안에서만 쓴다(실행 권한 없음) |
+| SX-4 | `inquiries_event_guard`: 일정 줄 잠금(`select … for update`)으로 같은 일정 신청을 한 줄씩. 이 신청으로 정원만큼 차면 받고 닫는다(`closed_reason='full'`). 정원이 차서 닫힌 일정의 늦은 신청은 `정원이 차서 신청이 마감된 설명회입니다.`(방문자 화면 "방금 마감되었습니다" + 센터 전화). search_path 에 pg_temp, 실행 권한 회수(트리거로만) |
+| SX-4b | 트리거 `inquiries_seats_restore`(예약 상태 고친 뒤): 관리자가 취소 · 불참을 되살려 신청 수가 정원에 닿으면 열린 일정(넘겨 받기 꺼짐)을 full 로 닫는다(열린 채 신청마다 거절만 되지 않게, 활동 로그 `event.autoclose`) |
+| SX-5 | 트리거 `events_seats`(넣기 · 고치기, guard 다음 · touch 앞): 새 일정은 까닭 없음 · 넘겨 받기 꺼짐, [마감] → manual, [마감 풀기] → 까닭 비움 + 넘겨 받기 켬, 열린 일정 정원 고침 → 다시 세어 찼으면 full. 화면이 보낸 두 칸 값은 버린다 |
+| SX-6 | `admin_export_check(종류, 센터)` · `admin_export_log(종류, 센터, 건수, 조건)`(security definer, authenticated 만). 판정: 예약 명단 + 센터 = can_manage(센터), 5개 센터 전체 · 합격 실적 = is_owner(). 기록은 `audit_log_write` 로 `inquiry.export` · `result.export` 한 줄(누가 · 언제는 서버, 조건은 정해진 이름 · 꼴만 — 찾는 글 없음, 다른 센터 이름 42501, 꼴이 틀리거나 다른 센터 일정을 조건에 넣으면 22023) |
+
+바꾸지 않는 것: RLS 정책 · 표 권한 · events_guard · same_content · event_pair_check · 짝 함수 · can_manage · is_owner · audit_log_write(서비스 전용 그대로) · 방문자 공개 칸. 활동 로그 표시 글(불참 · "정원이 차서 자동 마감" — `event.autoclose`)은 `supabase/audit-logs.sql`(묶음 AL) 고침 2.
+
+적용 차례(총괄, 원장님 승인 뒤 — 시험은 rollback, [적용]만 운영을 바꾼다):
+
+1. [시험] `supabase/tests/audit-logs-test.sql` → 운영 "AUDIT_LOGS_TEST total=75 mismatches=0"(PGlite 60)
+2. [적용] `supabase/audit-logs.sql` 다시 실행
+3. [시험] `supabase/tests/seats-export-test.sql` → "SEATS_EXPORT_TEST total=95 mismatches=0"
+4. [적용] `supabase/seats-export.sql`
+5. [확인] seats-export.sql 머리말 "적용 뒤 확인"(읽기 전용)
+
+화면은 묶음이 없는 DB 에서도 지금처럼 움직이므로 배포는 화면 먼저, SQL 나중. 동시에 누르기는 PGlite(한 연결)로 잠금 문장 · 순서를 확인했고, 두 연결 실제 동시 실행은 운영 · 로컬 PostgreSQL 에서 확인하지 않았다(PC 에 PostgreSQL 없음).
+
 ## T4 완료 조건 확인 절차 (실제 프로젝트)
 
 docs/08 완료 조건 3가지를 실제 Supabase 프로젝트에서 확인한 기록은 T4 PR 에 붙인다. 순서:

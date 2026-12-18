@@ -184,7 +184,7 @@ import { centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, na
 import { DONE_TEXT, editedTime, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
-import { PAIR_TEXT, createPair, deletePair, eventPayload, isLostRequest, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, probeEventTargetCols, setPairStatus, updatePair } from '../event-pair';
+import { PAIR_TEXT, createPair, deletePair, eventPayload, isLostRequest, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, probeEventTargetCols, setPairStatus, updatePair, hasSeatsBundle } from '../event-pair';
 import {
   EMPTY_EVENT_FORM,
   EVENT_KINDS,
@@ -2335,9 +2335,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       more: [
         marked('end', field('끝 시각', end.id, end.el, '같은 날 끝나는 시각. 비우면 시작 시각만 보입니다.', false)),
         field('신청 마감', apply.id, apply.el, '날짜만 고르면 그날 23:59(한국 시간)까지 받습니다. 행사 당일을 고르면 시작 시각까지 받습니다. 비우면 시작 시각까지 받습니다.', false),
-        marked('capacity', field('정원', cap.id, cap.el, '방문자에게 보이지 않습니다. 설명회 화면에 "신청 n / 정원 m"으로 보입니다. 정원이 차도 저절로 닫히지 않습니다.', false)),
+        marked('capacity', field('정원', cap.id, cap.el, capacityHelp(eventRow), false)),
       ],
     };
+  }
+
+  /** 정원 칸 도움말 — 저장된 짝은 읽은 일정 줄로 묶음 SX(정원 자동 마감) 유무를 안다. 새 글은 모르므로 마감 문장을 빼고 둔다 */
+  function capacityHelp(ev: Record<string, unknown> | null): string {
+    const base = '방문자에게 보이지 않습니다. 설명회 화면에 "신청 n / 정원 m"으로 보입니다.';
+    if (!ev) return base;
+    return hasSeatsBundle(ev) ? `${base} 정원이 차면 저절로 마감됩니다.` : `${base} 정원이 차도 저절로 닫히지 않습니다.`;
   }
 
   /** 다루는 내용(0~10줄, 줄마다 60자) — 틀 자료 template_data.topics */

@@ -6,10 +6,12 @@ import { formatDate, formatDateTime, formatPhone, h } from '../dom';
 import {
   INQUIRY_KIND,
   INQUIRY_STATUS,
+  INQUIRY_STATUS_NEW,
   INQUIRY_SUBJECT,
   labelOf,
   METHOD,
 } from '../labels';
+import { exportReady, logExport } from '../export-log';
 import { canDeleteInquiry, deleteInquiry, deleteOutcomeText, INQUIRY_DELETE_TEXT } from '../inquiry-delete';
 import { canHideInquiry, HIDDEN_COLUMN, hideOutcomeText, INQUIRY_HIDE_TEXT, isMissingHiddenColumn, setInquiryHidden } from '../inquiry-hide';
 import { mountSubmissions, type Submission, type SubmissionConfig } from '../submissions';
@@ -127,8 +129,14 @@ export const inquiriesConfig: SubmissionConfig = {
       str(r.admin_memo),
     ],
   },
-  // 상태 꼬리표 색(총괄 결정 D2): 새 예약 = 골드 테두리 · 예약확정 = 남색 칠 · 취소 = 점선 · 연락함 · 완료 = 기본
-  statusTone: { new: 'adm-badge--wait', booked: 'adm-badge--on', canceled: 'adm-badge--draft' },
+  // 상태 꼬리표 색(총괄 결정 D2): 새 예약 = 골드 테두리 · 예약확정 = 남색 칠 · 취소 · 불참 = 점선(오지 않은 예약) · 연락함 · 완료 = 기본
+  statusTone: { new: 'adm-badge--wait', booked: 'adm-badge--on', no_show: 'adm-badge--draft', canceled: 'adm-badge--draft' },
+  // 묶음 SX(Item 166): 센터 관리자도 자기 센터 명단 내려받기(서버 판정) · 내려받기 기록 · 불참 상태(../export-log.ts)
+  gate: {
+    ready: (ctx) => exportReady(ctx.supabase, 'inquiries', ctx.scope),
+    newStatuses: INQUIRY_STATUS_NEW,
+    log: (ctx, count, filters) => logExport(ctx.supabase, 'inquiries', ctx.scope, count, filters),
+  },
   // 예약 지우기 두 단계(Item 160): ① 숨기기 · 다시 보이기 — 센터 관리자(자기 센터) · 총괄 관리자, 바로 되고 [되돌리기](../inquiry-hide.ts)
   hide: {
     column: HIDDEN_COLUMN,

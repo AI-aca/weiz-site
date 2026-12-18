@@ -80,6 +80,7 @@ export const ACTION_LABEL: Readonly<Record<string, string>> = {
   'event.status_change': '일정 상태 변경',
   'event.close': '신청 마감',
   'event.reopen': '신청 다시 받기',
+  'event.autoclose': '정원이 차서 자동 마감',
   'event.delete': '일정 삭제',
   'inquiry.create': '예약 관리자 입력',
   'inquiry.status_change': '예약 상태 변경',
@@ -88,6 +89,7 @@ export const ACTION_LABEL: Readonly<Record<string, string>> = {
   'inquiry.hide': '예약 숨김',
   'inquiry.unhide': '예약 다시 보이기',
   'inquiry.delete': '예약 완전 삭제',
+  'inquiry.export': '예약 명단 내려받기',
   'result.create': '실적 추가',
   'result.update': '실적 고침',
   'result.publish': '실적 공개',
@@ -98,6 +100,7 @@ export const ACTION_LABEL: Readonly<Record<string, string>> = {
   'result.bulk_hide': '실적 일괄 숨김',
   'result.bulk_update': '실적 일괄 고침',
   'result.bulk_delete': '실적 일괄 삭제',
+  'result.export': '합격 실적 내려받기',
   'result_settings.update': '실적 보기 설정 변경',
   'center.create': '센터 추가',
   'center.update': '센터 정보 수정',
@@ -198,7 +201,7 @@ export const FIELD_LABEL: Readonly<Record<string, string>> = {
 const STATUS_LABEL: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   post: { draft: '임시저장', pending: '확인 대기', published: '공개' },
   event: { draft: '임시저장', pending: '확인 대기', published: '공개' },
-  inquiry: { new: '새 예약', contacted: '연락함', booked: '예약확정', done: '완료', canceled: '취소' },
+  inquiry: { new: '새 예약', contacted: '연락함', booked: '예약확정', done: '완료', no_show: '불참', canceled: '취소' },
 };
 
 const POST_TYPE: Readonly<Record<string, string>> = { notice: '공지사항', story: '센터 이야기', admission: '입시정보' };
@@ -348,6 +351,15 @@ export function detailLines(row: Pick<LogRow, 'action' | 'target_type' | 'target
   if (Array.isArray(meta.fields)) {
     out.push(['바뀐 칸', meta.fields.length ? meta.fields.map((f) => fieldLabel(String(f))).join(', ') : '—']);
     used.add('fields');
+  }
+  // 명단 내려받기(supabase/seats-export.sql admin_export_log): 건수 · 조건(서버가 쉬운 말로 적은 글 — 찾는 글은 없음)
+  if (typeof meta.rows === 'number') {
+    out.push(['내려받은 건수', `${meta.rows}건`]);
+    used.add('rows');
+  }
+  if (typeof meta.conditions === 'string') {
+    out.push(['조건', meta.conditions]);
+    used.add('conditions');
   }
   if (typeof meta.count === 'number') {
     out.push(['건수', `${meta.count}줄`]);

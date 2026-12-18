@@ -148,3 +148,27 @@ export function matchesFind(row: { student_name?: unknown; school?: unknown; par
 export function eventOptionLabel(ev: { title?: string | null; event_at?: string | null }, dateText: string, centerText: string | null): string {
   return [dateText, ev.title ?? ''].filter(Boolean).join(' ') + (centerText ? ` · ${centerText}` : '');
 }
+
+/**
+ * 내려받기 기록에 남길 찾기 조건(supabase/seats-export.sql admin_export_log 가 받는 이름): 일정 id · 접수 · 희망 날짜 범위(한국 날짜) · 글자 찾기 씀.
+ * 찾는 글(이름 · 연락처 · 학교)은 넣지 않는다 — search 는 참 · 거짓만. 날짜가 틀린 기간은 뺀다(그때는 목록도 읽지 않는다).
+ */
+export function findConditions(
+  s: { eventId: string; text: string; received: { value: string; from: string; to: string }; visit: { value: string; from: string; to: string } },
+  nowMs: number,
+): Record<string, string | boolean> {
+  const out: Record<string, string | boolean> = {};
+  if (s.eventId) out.event = s.eventId;
+  const r = receivedDays(s.received.value, nowMs, s.received.from, s.received.to);
+  if (!('error' in r)) {
+    if (r.from) out.received_from = r.from;
+    if (r.to) out.received_to = r.to;
+  }
+  const v = visitDays(s.visit.value, nowMs, s.visit.from, s.visit.to);
+  if (!('error' in v)) {
+    if (v.from) out.visit_from = v.from;
+    if (v.to) out.visit_to = v.to;
+  }
+  if (s.text) out.search = true;
+  return out;
+}

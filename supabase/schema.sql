@@ -1312,8 +1312,10 @@ begin
           else '상태 변경' end, v_title);
         v_meta := v_meta || jsonb_build_object('from', v_from, 'to', v_to);
       elsif tg_table_name = 'events' and (v_new -> 'is_closed') is distinct from (v_old -> 'is_closed') then
-        v_act := case when (v_new ->> 'is_closed')::boolean then 'event.close' else 'event.reopen' end;
-        v_sum := format('%s %s: %s', v_kind, case when (v_new ->> 'is_closed')::boolean then '신청 마감' else '신청 다시 받기' end, v_title);
+        -- 정원이 차서 닫힘(묶음 SX supabase/seats-export.sql 의 closed_reason — 칸이 없는 DB 에서는 걸리지 않는다)
+        v_act := case when (v_new ->> 'is_closed')::boolean and v_new ->> 'closed_reason' = 'full' then 'event.autoclose'
+                      when (v_new ->> 'is_closed')::boolean then 'event.close' else 'event.reopen' end;
+        v_sum := format('%s %s: %s', v_kind, case v_act when 'event.autoclose' then '정원이 차서 자동 마감' when 'event.close' then '신청 마감' else '신청 다시 받기' end, v_title);
       else
         v_act := v_pfx || '.update';
         v_sum := format('%s 고침: %s', v_kind, v_title);
@@ -1336,8 +1338,8 @@ begin
         v_to := v_new ->> 'status';
         perform public.audit_log_write(v_uid, 'inquiry', 'inquiry.status_change', 'inquiries', v_target, v_center,
           format('예약(%s) 상태 변경: %s → %s', v_kind,
-            case v_from when 'new' then '새 예약' when 'contacted' then '연락함' when 'booked' then '예약확정' when 'done' then '완료' when 'canceled' then '취소' else coalesce(v_from, '없음') end,
-            case v_to when 'new' then '새 예약' when 'contacted' then '연락함' when 'booked' then '예약확정' when 'done' then '완료' when 'canceled' then '취소' else coalesce(v_to, '없음') end),
+            case v_from when 'new' then '새 예약' when 'contacted' then '연락함' when 'booked' then '예약확정' when 'done' then '완료' when 'no_show' then '불참' when 'canceled' then '취소' else coalesce(v_from, '없음') end,
+            case v_to when 'new' then '새 예약' when 'contacted' then '연락함' when 'booked' then '예약확정' when 'done' then '완료' when 'no_show' then '불참' when 'canceled' then '취소' else coalesce(v_to, '없음') end),
           v_meta || jsonb_build_object('from', v_from, 'to', v_to), v_role, v_name);
       end if;
       if 'admin_memo' = any(v_fields) then

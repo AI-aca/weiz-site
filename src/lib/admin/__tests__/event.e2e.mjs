@@ -313,8 +313,8 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await scenario(`설명회 ⑤ 신청 수 ${width}px: "신청 n / 정원 m" · 정원이 차도 자동으로 닫지 않음 · 운영실 공개 일정 [마감](is_closed 만 · updated_at 조건)`, async () => {
       const page = await newPage(width);
       const t = pair('published');
-      // 신청 20건(취소 제외 조건으로 센다) — 정원 20
-      const log = await mock(page, ref, { admin: MANAGER, tables: t, counts: { inquiries: (s) => (s.includes('event_id=eq.ev-a') && s.includes('status=neq.canceled') ? 20 : 99) } });
+      // 신청 20건(취소 · 불참 제외 조건으로 센다 — DB event_seat_count 와 같은 규칙) — 정원 20
+      const log = await mock(page, ref, { admin: MANAGER, tables: t, counts: { inquiries: (s) => (s.includes('event_id=eq.ev-a') && s.includes('status=not.in.(canceled,no_show)') ? 20 : 99) } });
       await page.goto(`${base}/admin/events/`);
       const card = page.locator('.adm-card').first();
       await card.locator('[data-apply-count="20"]').waitFor();

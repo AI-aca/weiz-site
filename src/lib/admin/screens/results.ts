@@ -9,11 +9,14 @@
  * - 실명은 기기에 보관하지 않는다(localStorage · 자동 완성 기록 없음). 오류 문구에는 값을 넣지 않는다(entryErrorText).
  * - [엑셀용 파일 내려받기](Item 166 가-14): 총괄 관리자만(docs/08 — 예약함과 같은 규칙). 지금 거른 목록(보이는 센터 · 구분 · 공개 여부)을
  *   목록 카드에 보이는 칸만으로(내부 메모 없음 — ../result-csv.ts). 앞 여덟 칸은 붙여넣기 칸 순서(PASTE_COLUMNS)와 같다. 예약함과 같은 단추 이름 · 확인 창 · 알림 글(../csv.ts).
+ *   기록(묶음 SX, ../export-log.ts): 기록 함수가 있는 DB 면 파일을 주기 전에 활동 로그 한 줄(result.export — 누가 · 몇 건 · 거른 조건, 학생 이름 없음).
+ *   기록이 실패하면 파일을 주지 않는다. 함수가 없는 DB 는 지금처럼 기록 없이 내려받는다.
  * - 표가 없으면(운영 DB 적용 전) "준비 중입니다"(RESULTS_PREPARING)와 이유만 보인다.
  */
 import { hideScope, type AdminContext } from '../boot';
 import { euroRo } from '../../josa';
 import { CSV_BUTTON, csvConfirmText, csvDoneText, downloadCsv } from '../csv';
+import { EXPORT_LOG_TEXT, exportReady, logExport, mayDownload } from '../export-log';
 import { resultsCsv } from '../result-csv';
 import { clear, emptyText, h, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
@@ -179,7 +182,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
         h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-results-new': '', onclick: () => openEditor(null) }, '새 합격 실적 한 줄 넣기'),
         h('button', { type: 'button', class: 'adm-btn', 'data-results-paste': '', onclick: () => openPaste() }, '새 합격 실적 여러 줄 붙여넣기'),
         // 엑셀용 파일은 총괄 관리자만(docs/08 — 예약함과 같은 규칙, PR #253 채점 막는 문제 #1)
-        isOwner ? h('button', { type: 'button', class: 'adm-btn', 'data-results-csv': '', onclick: () => exportCsv() }, CSV_BUTTON) : null,
+        isOwner ? h('button', { type: 'button', class: 'adm-btn', 'data-results-csv': '', onclick: () => void exportCsv() }, CSV_BUTTON) : null,
       ),
       h(
         'div',
@@ -223,13 +226,26 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
   const nameOf = (e: AdminEntry) => priv.get(e.id)?.student_name ?? null;
 
   /** 지금 거른 목록을 엑셀용 파일로(총괄 관리자만 — 목록 카드에 보이는 칸만, ../result-csv.ts). 확인 창 · 알림은 예약함과 같은 글 */
-  function exportCsv(): void {
-    if (!isOwner) return;
+  // 기록 함수가 있는지(총괄 관리자 화면을 열 때 한 번 — 늦거나 실패하면 unknown: 누를 때 기록을 시도하고 실패하면 파일을 주지 않는다)
+  const exportState = isOwner ? exportReady(ctx.supabase, 'results', null) : null;
+  async function exportCsv(): Promise<void> {
+    if (!isOwner || !exportState) return;
     const rows = filtered();
     const where = filter.center ? ctx.centerName(filter.center) : '5개 센터 전체';
-    if (!window.confirm(csvConfirmText(where, '합격 실적'))) return;
-    const file = resultsCsv({ isOwner, rows, nameOf, centerName: (id) => ctx.centerName(id), center: filter.center });
+    // 확인 창을 띄운 때의 조건(내려받는 사이 거르기를 바꿔도 같은 조건으로 적는다)
+    const conditions = { center: filter.center, category: filter.category, visible: filter.visible };
+    const readiness = await exportState;
+    const ask = csvConfirmText(where, '합격 실적');
+    if (!window.confirm(readiness.state === 'ready' ? `${ask}\n${EXPORT_LOG_TEXT.notice}` : ask)) return;
+    const file = resultsCsv({ isOwner, rows, nameOf, centerName: (id) => ctx.centerName(id), center: conditions.center });
     if (!file) return;
+    if (readiness.state !== 'missing') {
+      const result = await logExport(ctx.supabase, 'results', conditions.center || null, file.count, conditions);
+      if (!mayDownload(result, isOwner)) {
+        toast(result.ok ? EXPORT_LOG_TEXT.failed : result.message, 'error');
+        return;
+      }
+    }
     downloadCsv(file.filename, file.csv);
     toast(csvDoneText(file.count));
   }

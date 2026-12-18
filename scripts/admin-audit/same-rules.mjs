@@ -106,7 +106,7 @@ export const INTENDED = {
 /** 총괄 결정(재작업 1) — 바뀌면 원장님 결정을 다시 받는다 */
 export const DECIDED = {
   /** D2 예약 상태 → 꼬리표 덧붙임 클래스(base = 기본) */
-  inquiryTone: { new: 'adm-badge--wait', contacted: 'base', booked: 'adm-badge--on', done: 'base', canceled: 'adm-badge--draft' },
+  inquiryTone: { new: 'adm-badge--wait', contacted: 'base', booked: 'adm-badge--on', done: 'base', no_show: 'adm-badge--draft', canceled: 'adm-badge--draft' },
   /** D3 이름표 뒤 표시 글자(잠김 · 이 줄 필수는 같은 모양의 다른 표시) */
   marks: ['(필수)', '(선택)', '(잠김)', '(이 줄 필수)'],
   /** D4 목록 화면 차례 */
@@ -413,7 +413,7 @@ export function checkSame(v) {
       checks += 1;
       const seen = new Set(of('status', (it) => it.variant === at).map((x) => x.it.v.value));
       const miss = Object.keys(DECIDED.inquiryTone).filter((s) => !seen.has(s));
-      if (miss.length) fails.push(`예약 상태 꼬리표(D2) ${width}: ${label}에서 본 적 없는 상태 ${miss.join(' · ')} — 가짜 자료(screens.mjs INQUIRIES)와 상세 화면에 다섯 상태를 모두 둔다`);
+      if (miss.length) fails.push(`예약 상태 꼬리표(D2) ${width}: ${label}에서 본 적 없는 상태 ${miss.join(' · ')} — 가짜 자료(screens.mjs INQUIRIES)와 상세 화면에 여섯 상태를 모두 둔다`);
     }
     // D3 보이는 입력 칸의 이름표에는 (필수) · (선택) 표시가 있다(거르기 · 센터 선택 줄 · 이름표가 눈에 보이지 않는 칸 빼고, 그 밖은 INTENDED.unmarked)
     for (const x of of('field')) {

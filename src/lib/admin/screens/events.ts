@@ -1,7 +1,10 @@
 /**
  * 설명회 화면(/admin/events/) — 5단계 ⑤ 마감 · 신청 수(계획서 Ev5nT8qLw2Rk7Xc 1-J ⑤, supabase/event-notice.sql).
  * 목록 엔진은 ../resource.ts(eventsConfig, screens/content.ts) 그대로, 카드에 덧붙인다:
- *   - "신청 n / 정원 m"(취소 제외, count head 조회 — 신청자 칸은 읽지 않는다). n ≥ m 이면 "정원 다 참"(표시만 — 자동으로 닫지 않는다).
+ *   - "신청 n / 정원 m"(취소 · 불참 제외, count head 조회 — 신청자 칸은 읽지 않는다). n ≥ m 이면 "정원 다 참".
+ *   - 정원 자동 마감(묶음 SX, supabase/seats-export.sql): 묶음이 있는 DB(일정 줄에 closed_reason 칸)는 정원을 채운 신청으로 DB 가 닫는다 —
+ *     카드 꼬리표 "정원이 차서 자동 마감"(content.ts). [마감 풀기] 뒤에는 정원을 넘겨 받는다(over_capacity_ok, 다시 닫으려면 [마감]).
+ *     묶음이 없는 DB 는 예전처럼 손으로만 닫는다("정원이 차도 저절로 닫히지 않습니다" 안내).
  *   - [마감] / [마감 풀기]: is_closed 만 보낸다(updated_at 조건). 운영실도 공개 · 확인 대기 일정에서 누를 수 있다(5B). 통합 일정은 원장님만.
  *   - 짝(안내 글이 있는 일정): [안내 글 열기]는 글 만들기 화면, 공개 짝의 [내리기]는 event_notice_set_status(두 줄 함께).
  *     짝 일정의 내용 · 상태는 이 화면의 대화상자로 바꾸지 않는다(한쪽만 바꾸면 DB 짝 규칙이 거절).
@@ -11,7 +14,7 @@
  */
 import type { AdminContext, Mount } from '../boot';
 import { h, toast } from '../dom';
-import { PAIR_TEXT, applyCount, applyLine, isFull, pairErrorText, pairPosts, setClosed, setPairStatus } from '../event-pair';
+import { PAIR_TEXT, applyCount, applyLine, hasSeatsBundle, isFull, pairErrorText, pairPosts, setClosed, setPairStatus } from '../event-pair';
 import { mountResource, type ResourceConfig, type Row } from '../resource';
 import { ACTION_LABEL, statusOf } from '../review';
 import { DONE_TEXT } from '../review-ui';
@@ -19,6 +22,13 @@ import { eventsConfig } from './content';
 
 /** 일정 카드의 신청자 보기 단추 이름 */
 export const APPLICANTS_TEXT = '신청자 보기';
+
+/** 목록 위 안내(묶음 SX 유무에 따라 끝 문장이 다르다 — 목록을 읽은 뒤 맞춘다) */
+export const EVENTS_NOTE = {
+  base: '설명회·간담회는 글 만들기의 "설명회·간담회" 틀로 일정과 안내 글을 함께 만듭니다.',
+  manual: '정원이 차도 저절로 닫히지 않습니다. 신청 수를 보고 [마감]을 누르세요.',
+  auto: '정원을 채우는 신청이 들어오면 저절로 마감됩니다. [마감 풀기]를 누르면 정원을 넘겨 받습니다.',
+} as const;
 
 export const CLOSE_TEXT = {
   close: '마감',
@@ -37,6 +47,9 @@ export function eventsScreenConfig(): ResourceConfig {
     const [pair, ...ns] = await Promise.all([pairPosts(ctx.supabase, ids), ...ids.map((id) => applyCount(ctx.supabase, id))]);
     for (const [k, v] of pair.map) posts.set(k, v as Row);
     ids.forEach((id, i) => counts.set(id, ns[i] ?? null));
+    // 묶음 유무는 읽은 줄에 closed_reason 칸이 있는지로(빈 목록이면 앞 문장만 둔다)
+    const note = document.querySelector<HTMLElement>('[data-new-note]');
+    if (note && rows.length) note.textContent = `${EVENTS_NOTE.base} ${hasSeatsBundle(rows[0]) ? EVENTS_NOTE.auto : EVENTS_NOTE.manual}`;
   }
 
   function cardExtra(row: Row, ctx: AdminContext, reload: () => Promise<void>) {
@@ -47,6 +60,9 @@ export function eventsScreenConfig(): ResourceConfig {
     const n = counts.get(id) ?? null;
     const full = isFull(n, row.capacity);
     const closed = row.is_closed === true;
+    const seats = hasSeatsBundle(row);
+    // 마감을 푼 채 정원이 찬 일정(자리가 남은 채 풀었으면 다시 차는 순간 DB 가 또 닫으므로 안내하지 않는다)
+    const over = seats && full && !closed && row.over_capacity_ok === true;
     const errOpts = { common, isOwner: ctx.isOwner };
 
     const toggleClose = async (btn: HTMLButtonElement) => {
@@ -93,7 +109,12 @@ export function eventsScreenConfig(): ResourceConfig {
           full ? h('span', { class: 'adm-badge adm-badge--wait', 'data-full': '' }, PAIR_TEXT.full) : null,
           post ? null : h('span', { class: 'adm-badge', 'data-standalone': '' }, PAIR_TEXT.standalone),
         ),
-        full && !closed ? h('p', { class: 'adm-help', 'data-full-help': '' }, PAIR_TEXT.fullHelp) : null,
+        // 묶음 없는 DB: 손으로 닫으라는 안내. 묶음 있는 DB: 마감을 풀어 넘겨 받는 중 · 자동 마감된 일정의 [마감 풀기] 안내
+        full && !closed && !seats ? h('p', { class: 'adm-help', 'data-full-help': '' }, PAIR_TEXT.fullHelp) : null,
+        over ? h('p', { class: 'adm-help', 'data-over-help': '' }, PAIR_TEXT.overCapacity) : null,
+        closed && row.closed_reason === 'full' && canAct
+          ? h('p', { class: 'adm-help', 'data-reopen-help': '' }, n !== null && !full ? PAIR_TEXT.reopenHelpLeft : PAIR_TEXT.reopenHelp)
+          : null,
         common && !ctx.isOwner ? h('p', { class: 'adm-help' }, PAIR_TEXT.commonOwner) : null,
       ],
       actions: [
@@ -112,7 +133,7 @@ export function eventsScreenConfig(): ResourceConfig {
       // 설명회·간담회 틀이 골라진 채 주요 정보 걸음으로(재작업 2). ← 목록으로는 설명회 목록(write.ts listHref)
       href: '/admin/write/?from=events&template=event_notice',
       label: '새 설명회·간담회 만들기',
-      note: '설명회·간담회는 글 만들기의 "설명회·간담회" 틀로 일정과 안내 글을 함께 만듭니다. 정원이 차도 저절로 닫히지 않습니다. 신청 수를 보고 [마감]을 누르세요.',
+      note: EVENTS_NOTE.base,
     },
     enrich,
     cardExtra,
