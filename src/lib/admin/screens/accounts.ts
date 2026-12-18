@@ -89,6 +89,7 @@ function roleCentersMulti(ctx: AdminContext, init: { role: 'owner' | 'manager'; 
     center: centers.boxes as HTMLElement | HTMLElement[],
     target: () => grantTargetMulti(role.value, centers.value(), init.center_id),
     centerValue: () => centers.value()[0] ?? '',
+    need: '맡을 센터를 1곳 이상 고르세요.',
     reset: () => centers.reset(),
     fields: [h('div', { class: 'adm-field' }, h('label', { for: roleId }, '권한', REQ()), role), centers.box],
   };
@@ -122,6 +123,7 @@ function roleCenterSingle(ctx: AdminContext, init: { role: 'owner' | 'manager'; 
     center: center as HTMLElement | HTMLElement[],
     target: (): ReturnType<typeof grantTargetMulti> => grantTarget(role.value, center.value),
     centerValue: () => center.value,
+    need: '소속 센터를 고르세요.',
     reset: () => undefined,
     fields: [
       h('div', { class: 'adm-field' }, h('label', { for: roleId }, '권한', REQ()), role),
@@ -212,7 +214,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       clearFieldErrors(card);
       const target = pair.target();
       if (!target) {
-        showFieldErrors([[pair.center, '소속 센터를 고르세요.']]);
+        showFieldErrors([[pair.center, pair.need]]);
         return;
       }
       if (target.role === 'owner' && !window.confirm(`${r.name}(${r.email})에게 총괄 관리자 권한을 줄까요? ${OWNER_WARN}`)) return;
@@ -296,7 +298,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
         clearFieldErrors(card);
         const target = pair.target();
         if (!target) {
-          showFieldErrors([[pair.center, '소속 센터를 고르세요.']]);
+          showFieldErrors([[pair.center, pair.need]]);
           return;
         }
         // 여러 센터 칸이면 맡은 센터 묶음을 견준다(차례 무시). 센터 1곳 칸은 지금과 같이 대표 센터만
@@ -390,7 +392,7 @@ function preApproveForm(ctx: AdminContext, onDone: () => void, multi: boolean): 
     const values = { email: email.value, name: name.value, role: pair.role.value, center_id: pair.centerValue() };
     const controls = { email, name, center: pair.center };
     // 칸 오류는 한 번에 모두
-    const bad = preApproveProblems(values).map(([k, m]): [HTMLElement | HTMLElement[], string] => [controls[k], m]);
+    const bad = preApproveProblems(values).map(([k, m]): [HTMLElement | HTMLElement[], string] => [controls[k], k === 'center' ? pair.need : m]);
     if (bad.length) return fail(bad.map(([, m]) => m).join(' '), bad);
     const target = pair.target();
     if (!target) return fail('권한을 확인하세요.');
