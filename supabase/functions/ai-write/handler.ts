@@ -134,11 +134,19 @@ import { geminiRequestBody } from './prompt.ts';
 import { handleLook } from './look-handler.ts';
 import { admissionAllowTerms, classOpenAllowTerms, INPUT_MESSAGE, maskRequest, parseRequest, type AiRequest, type LookData } from './request.ts';
 
+/** 센터 관리자가 그 센터를 맡았나: 대표 센터(center_id) 또는 더 맡은 센터(묶음 MC). 통합(null)은 맡지 않는다 */
+export function managesCenter(admin: Pick<AdminRow, 'center_id' | 'extra_center_ids'>, centerId: string | null): boolean {
+  if (centerId === null || admin.center_id === null) return false;
+  return centerId === admin.center_id || (admin.extra_center_ids ?? []).includes(centerId);
+}
+
 export interface AdminRow {
   role: string;
   center_id: string | null;
   /** admins.is_active(묶음 GA). false 면 비활성 관리자 — JWT 가 살아 있어도 바로 403(0초 차단) */
   is_active?: boolean;
+  /** 센터 관리자가 더 맡은 센터(묶음 MC admin_centers — 없는 DB 면 빈 목록). 대표 센터는 center_id */
+  extra_center_ids?: string[];
 }
 
 /** 비활성 관리자(admins.is_active false) 응답 문구 */
@@ -382,7 +390,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   if (config.mode === 'live' && !config.hasKey) return fail('off', 'no_key');
 
   // 4) 자기 센터만: 운영실은 자기 센터 글만, 통합(null)은 원장님만
-  if (admin.role === 'manager' && (admin.center_id === null || req.center_id !== admin.center_id)) {
+  if (admin.role === 'manager' && !managesCenter(admin, req.center_id)) {
     return fail('error', 'not_own_center', { message: '자기 센터 글에서만 쓸 수 있습니다.' });
   }
 
