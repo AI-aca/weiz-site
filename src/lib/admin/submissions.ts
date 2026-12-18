@@ -37,6 +37,11 @@ export interface SubmissionConfig {
    * 없으면 select 그대로. 찾기를 쓰지 않는 목록(PAGE 건씩)과 내려받기는 지금처럼 select.
    */
   listSelect?: string;
+  /**
+   * 글자 찾기 1단계에 읽는 칸 — 찾기 비교에 쓰는 칸만(예약함: id · 이름 · 학교 · 연락처). 있으면 상한까지는 이 칸만 읽어 거르고,
+   * 맞은 줄 가운데 화면에 보일 줄(PAGE 건씩)만 listSelect 로 다시 읽는다 — 맞지 않는 줄의 자유 글(message) 등을 받지 않는다(PR #253 채점 권고 #1).
+   */
+  matchSelect?: string;
   /** 센터 범위를 거는 칸(수강신청은 강좌를 거친다: courses.center_id) */
   centerColumn: string;
   statuses: readonly Option[];
@@ -166,7 +171,19 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   more.addEventListener('click', () => {
     if (searching) {
       shown += PAGE;
-      renderList();
+      // 새로 보일 줄의 카드 칸을 읽고 그린다(그 사이 거르기를 바꿨으면 버린다)
+      const my = gen;
+      more.disabled = true;
+      void fillCards().then((error) => {
+        if (my !== gen) return;
+        more.disabled = false;
+        if (error) {
+          shown -= PAGE;
+          toast(`목록을 더 불러오지 못했습니다. ${loadErrorText(error)}`, 'error');
+          return;
+        }
+        renderList();
+      });
       return;
     }
     void load(false);
@@ -346,6 +363,37 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   const findSelect = (): string => (config.listSelect ? `${config.listSelect}${hide && hideReady !== false ? `,${hide.column}` : ''}` : config.select);
   /** listSelect 로 읽은 줄(상세를 열 때 나머지 칸을 한 건 읽는다) */
   const partial = new WeakSet<Submission>();
+  /** matchSelect 로만 읽은 줄(카드를 그리기 전에 listSelect 칸을 읽는다) */
+  const bare = new WeakSet<Submission>();
+
+  /**
+   * 글자 찾기로 맞은 줄 가운데 화면에 보일 줄(앞 shown 건)이 1단계 칸만 있으면 그 줄들만 id 로 카드 칸을 읽어 바꾼다.
+   * 그 사이 지워졌거나 범위 밖이 된 줄은 목록에서 뺀다. 오류면 그 오류(목록은 그대로).
+   */
+  async function fillCards(): Promise<{ message?: string; code?: string } | null> {
+    const want = rows.slice(0, shown).filter((r) => bare.has(r));
+    if (!want.length) return null;
+    let q = ctx.supabase.from(config.table).select(findSelect()).in(
+      'id',
+      want.map((r) => r.id),
+    );
+    if (ctx.scope) q = q.eq(config.centerColumn, ctx.scope);
+    const { data, error } = await q;
+    if (error) return error;
+    const got = new Map(((data ?? []) as unknown as Submission[]).map((r) => [r.id, r]));
+    const next: Submission[] = [];
+    for (const r of rows) {
+      if (!bare.has(r) || !want.includes(r)) next.push(r);
+      else {
+        const full = got.get(r.id);
+        if (!full) continue;
+        partial.add(full);
+        next.push(full);
+      }
+    }
+    rows = next;
+    return null;
+  }
 
   /**
    * 조건에 맞는 줄을 limit 건까지 1000건씩 읽는다(글자 찾기 · 내려받기). limit + 1 건째까지 읽어 넘쳤는지 안다(정확히 limit 건이면 넘친 것이 아님).
@@ -394,23 +442,33 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     const filtered = !!hide && hideReady !== false;
     if (text && find) {
       // 글자 찾기: 서버 조건에 맞는 줄을 상한까지 읽어 브라우저에서 거른다(찾는 글은 요청에 싣지 않는다)
-      const read = await readAll(showHidden, find.limit, findSelect());
+      const read = await readAll(showHidden, find.limit, config.matchSelect ?? findSelect());
       if (my !== gen) return;
-      loading = false;
-      more.disabled = false;
       if (read.error && 'filtered' in read && read.filtered && hide?.isMissing(read.error)) {
         if (hideReady !== false) markHideMissing();
         return load(true);
       }
-      if (read.error) return showListError(`목록을 불러오지 못했습니다. ${loadErrorText(read.error)}`);
-      if (!read.rows) return showListError('invalid' in read ? read.invalid : '목록을 불러오지 못했습니다.', !('invalid' in read));
+      const done = () => {
+        loading = false;
+        more.disabled = false;
+      };
+      if (read.error || !read.rows) {
+        done();
+        if (read.error) return showListError(`목록을 불러오지 못했습니다. ${loadErrorText(read.error)}`);
+        return showListError('invalid' in read ? read.invalid : '목록을 불러오지 못했습니다.', !('invalid' in read));
+      }
       if (hide && hideReady === null) {
         hideReady = true;
         renderHideBar();
       }
       searching = true;
       rows = read.rows.filter((r) => find.match(r, text));
-      if (config.listSelect) for (const r of rows) partial.add(r);
+      if (config.matchSelect) for (const r of rows) bare.add(r);
+      else if (config.listSelect) for (const r of rows) partial.add(r);
+      const fillError = await fillCards();
+      if (my !== gen) return;
+      done();
+      if (fillError) return showListError(`목록을 불러오지 못했습니다. ${loadErrorText(fillError)}`);
       capNote.textContent = find.cappedText(find.limit);
       capNote.hidden = !read.capped;
       renderList();
@@ -502,12 +560,21 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     );
   }
 
+  /** 상세 한 건을 읽는 중인가(그 사이 다시 누르면 무시 — 창이 겹쳐 열리지 않게, PR #253 채점 권고 #2) */
+  let opening = false;
+
   /** 상세 열기: 글자 찾기로 읽은 줄(listSelect 칸만)이면 그 한 건의 나머지 칸을 읽은 뒤 연다 */
   async function openDetail(row: Submission): Promise<void> {
     if (!partial.has(row)) return showDetail(row);
+    if (opening) return;
+    opening = true;
+    // 읽는 사이 거르기를 바꿨으면(조건 지우기 · 다시 찾기 — 목록 번호가 바뀜) 옛 상세 창을 새 목록 위에 열지 않는다
+    const my = gen;
     let q = ctx.supabase.from(config.table).select(config.select).eq('id', row.id);
     if (ctx.scope) q = q.eq(config.centerColumn, ctx.scope);
     const { data, error } = await q.limit(1);
+    opening = false;
+    if (my !== gen) return;
     if (error) {
       toast(`${config.noun}${eulReul(config.noun)} 열지 못했습니다. ${loadErrorText(error)}`, 'error');
       return;

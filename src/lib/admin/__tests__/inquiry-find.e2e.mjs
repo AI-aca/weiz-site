@@ -271,6 +271,9 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
   // ── PR #253 채점 고침: 찾기 읽기 칸 · 상세 한 건 · 주소 조건 · 다른 센터 일정 · 화면 읽기 · 상한 판정 · 다시 시도 ──
   const LIST_SELECT = 'id,center_id,kind,status,student_name,school,grade,parent_phone,preferred_date,preferred_time,message,created_at,hidden_at';
   const inqGets = (log) => log.filter((l) => l.table === 'inquiries' && l.method === 'GET');
+  /** 글자 찾기 1단계 칸(PR #253 채점 권고 #1 — 찾기 비교 칸만, message 없음) */
+  const MATCH_SELECT = 'id,student_name,school,parent_phone';
+  const selectOf = (l) => new URLSearchParams(l.search.slice(1)).get('select');
 
   await scenario('운영 점검 예약함 360px 찾기 읽기 칸: 글자 찾기는 카드 · 찾기 칸만(select=* · 관리자 메모 없음), 상세를 열면 그 한 건만 다 읽는다, 찾기 없는 목록은 예전대로', async () => {
     const page = await newPage(360);
@@ -286,12 +289,11 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
     await search(page, '가짜둘');
     await settle(page, '1건');
     const finds = inqGets(log).slice(before);
-    assert.ok(finds.length >= 1);
-    for (const f of finds) {
-      const sel = new URLSearchParams(f.search.slice(1)).get('select');
-      assert.equal(sel, LIST_SELECT, `찾기 읽기 칸 ${sel}`);
-      assert.ok(!f.search.includes('admin_memo') && !f.search.includes('*'), f.search);
-    }
+    // 1단계: 찾기 비교 칸만 상한까지 · 2단계: 맞은 줄(화면에 보일 줄)만 id 로 카드 칸
+    assert.deepEqual(finds.map(selectOf), [MATCH_SELECT, LIST_SELECT], `찾기 읽기 칸 ${finds.map(selectOf)}`);
+    assert.match(finds[1].search, /id=in\.\(inq-2\)/);
+    assert.match(finds[1].search, /center_id=eq\.songdo/);
+    for (const f of finds) assert.ok(!f.search.includes('admin_memo') && !f.search.includes('*'), f.search);
     // 상세: 그 한 건만(id) 나머지 칸까지 읽어 관리자 메모가 보인다
     const n = inqGets(log).length;
     await page.locator('.adm-card', { hasText: '가짜둘' }).click();
@@ -370,10 +372,82 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
       await search(page, '가짜대량');
       await settle(page, capped ? '2000건' : `${n}건`);
       assert.equal(await page.locator('[data-find-capped]').isVisible(), capped);
-      const ranges = inqGets(log).filter((l) => l.search.includes('select=id,')).map((l) => /offset=(\d+)&limit=(\d+)/.exec(l.search).slice(1).join('+'));
+      const ranges = inqGets(log).filter((l) => selectOf(l) === MATCH_SELECT).map((l) => /offset=(\d+)&limit=(\d+)/.exec(l.search).slice(1).join('+'));
       assert.deepEqual(ranges, ['0+1000', '1000+1000', '2000+1'], `읽은 쪽 ${ranges}`);
     });
   }
+
+  await scenario('운영 점검 예약함 360px 찾기 2단계(PR #253 채점 권고 #1): 2000건이 맞아도 message 등 카드 칸은 화면에 보일 20건만, [더 보기]에 다음 20건만 · 맞지 않은 줄은 카드 칸을 받지 않는다', async () => {
+    const page = await newPage(360);
+    const t = tables();
+    t.inquiries = [...many(1990), ...t.inquiries.map((r) => ({ ...r, message: '[가짜] 기타: 아주 긴 자유 글'.padEnd(400, '가') }))];
+    const log = await mock(page, ref, { admin: MANAGER, tables: t, dates: true });
+    await openList(page, base);
+    await settle(page, '20건 (더 있음)');
+    const before = inqGets(log).length;
+    await search(page, '가짜대량');
+    await settle(page, '1990건');
+    const after = inqGets(log).slice(before);
+    const cardReads = after.filter((l) => selectOf(l) === LIST_SELECT);
+    assert.equal(cardReads.length, 1, '카드 칸 읽기 수');
+    const ids = (l) => /id=in\.\(([^)]*)\)/.exec(decodeURIComponent(l.search))[1].split(',');
+    assert.equal(ids(cardReads[0]).length, 20, '처음 보일 20건만 카드 칸');
+    // 1단계는 message 를 받지 않는다
+    for (const l of after.filter((x) => selectOf(x) !== LIST_SELECT)) assert.equal(selectOf(l), MATCH_SELECT);
+    assert.equal(await page.locator('.adm-list .adm-card').count(), 20);
+    await page.locator('.adm-more').click();
+    await page.locator('.adm-list .adm-card').nth(39).waitFor();
+    const more = inqGets(log).slice(before).filter((l) => selectOf(l) === LIST_SELECT);
+    assert.equal(more.length, 2, '[더 보기] 카드 칸 읽기');
+    const second = ids(more[1]);
+    assert.equal(second.length, 20, '[더 보기]는 다음 20건만');
+    assert.ok(!second.some((id) => ids(more[0]).includes(id)), '이미 읽은 줄을 다시 읽음');
+    assert.equal(await countText(page), '1990건');
+    // 맞지 않은 [가짜] 줄(긴 자유 글)은 카드 칸으로 읽지 않았다
+    assert.ok(!more.some((l) => ids(l).some((id) => !id.startsWith('bulk-'))), '맞지 않은 줄을 카드 칸으로 읽음');
+    await checkScreen(page, '예약함 찾기 2단계 더 보기 360', 360);
+  });
+
+  await scenario('운영 점검 예약함 360px 늦은 응답 상세(PR #253 채점 권고 #2): 찾기로 연 상세 한 건 읽기가 느릴 때 연달아 눌러도 창은 하나, 읽는 사이 [조건 지우기]면 옛 상세 창을 열지 않는다', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: tables(), dates: true });
+    let slow = 0;
+    await page.route(/\/rest\/v1\/inquiries\?.*[?&]id=eq\./, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      slow += 1;
+      await new Promise((r) => setTimeout(r, 800));
+      await route.fallback();
+    });
+    await openList(page, base);
+    await settle(page, '8건');
+    await search(page, '가짜둘');
+    await settle(page, '1건');
+    const card = page.locator('.adm-card', { hasText: '가짜둘' });
+    await card.click();
+    await card.click({ force: true });
+    await card.click({ force: true });
+    await page.locator('dialog[open]').waitFor();
+    await page.waitForTimeout(1200);
+    assert.equal(await page.locator('dialog[open]').count(), 1, '상세 창이 겹쳐 열림');
+    assert.equal(slow, 1, '연달아 눌러 한 건 읽기를 여러 번 보냄');
+    await page.keyboard.press('Escape');
+    await page.locator('dialog[open]').waitFor({ state: 'detached' });
+
+    // 다른 줄을 찾아 상세를 누르고, 읽는 사이 [조건 지우기]
+    await search(page, '가짜오');
+    await settle(page, '1건');
+    const n = inqGets(log).length;
+    await page.locator('.adm-card', { hasText: '가짜오늘' }).click();
+    await page.waitForTimeout(150);
+    await page.locator('[data-find-reset]').click();
+    await settle(page, '8건');
+    await page.waitForTimeout(1200);
+    assert.ok(inqGets(log).slice(n).some((l) => /id=eq\.inq-t1/.test(l.search)), '상세 한 건 읽기를 보내지 않음(시험 전제)');
+    assert.equal(await page.locator('dialog[open]').count(), 0, '조건을 지운 새 목록 위에 옛 상세 창이 열림');
+    // 지운 뒤 목록의 상세는 그대로 열린다
+    await page.locator('.adm-card', { hasText: '가짜오늘' }).click();
+    await page.locator('dialog[open]').waitFor();
+  });
 
   await scenario('운영 점검 예약함 360px 읽기 실패 [다시 시도]: 목록 자리 오류 글 옆 단추로 다시 읽는다', async () => {
     const page = await newPage(360);
