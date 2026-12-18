@@ -569,7 +569,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       }
       // "가린 곳 없음" 그림은 한 번 열어 봐야 한다(가린 곳이 있는 그림은 강제하지 않음)
       const unopened = photoView?.unopened();
-      if (unopened) return fail(PHOTO_REVIEW_TEXT.unopened(unopened.label), unopened.button);
+      if (unopened) return fail(unopened.message, unopened.button);
       if (photoBox && !photoBox.confirm.checked) return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${PHOTO_REVIEW_TEXT.confirm}`, photoBox.confirm);
       if (part === 'post' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
         return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`);
