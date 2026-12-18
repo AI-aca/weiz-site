@@ -269,7 +269,7 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
   });
 
   // ── PR #253 채점 고침: 찾기 읽기 칸 · 상세 한 건 · 주소 조건 · 다른 센터 일정 · 화면 읽기 · 상한 판정 · 다시 시도 ──
-  const LIST_SELECT = 'id,center_id,kind,status,student_name,school,grade,parent_phone,preferred_date,preferred_time,message,created_at,hidden_at';
+  const LIST_SELECT = 'id,center_id,kind,status,student_name,school,grade,parent_phone,preferred_date,preferred_time,message,created_at,event_id,events(title,event_at),hidden_at';
   const inqGets = (log) => log.filter((l) => l.table === 'inquiries' && l.method === 'GET');
   /** 글자 찾기 1단계 칸(PR #253 채점 권고 #1 — 찾기 비교 칸만, message 없음) */
   const MATCH_SELECT = 'id,student_name,school,parent_phone';
@@ -495,10 +495,11 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/`);
       await page.locator('[data-month-table]').waitFor();
       assert.match(await page.locator('#adm-month').textContent(), /^이번 달 예약 · 센터별\(\d{4}년 \d{1,2}월\)$/);
-      assert.deepEqual(await page.locator('[data-month-table] thead th').allTextContents(), ['센터', '진단 테스트', '상담', '설명회·간담회·행사 참석', '합계', '새 예약']);
-      assert.deepEqual(await cells(page, '[data-month-center="songdo"]'), ['1', '1', '1', '3', '2']);
+      assert.deepEqual(await page.locator('[data-month-table] thead th').allTextContents(), ['센터', '진단 테스트', '상담', '설명회·간담회·행사 참석', '합계', '새 예약(전체 기간)']);
+      // 새 예약 칸은 접수 달과 관계없이 처리 전(지난달 송도 m6 도 셈 — 위 "새 예약" 숫자와 같은 기준, 관리자 점검 1219 A-3)
+      assert.deepEqual(await cells(page, '[data-month-center="songdo"]'), ['1', '1', '1', '3', '3']);
       assert.deepEqual(await cells(page, '[data-month-center="cheongna"]'), ['1', '0', '0', '1', '1']);
-      assert.deepEqual(await cells(page, '[data-month-total]'), ['2', '1', '1', '4', '3']);
+      assert.deepEqual(await cells(page, '[data-month-total]'), ['2', '1', '1', '4', '4']);
       // 가로 넘침은 표 상자 안에서만(화면은 넘치지 않음 — checkScreen)
       await checkScreen(page, `대시보드 이번 달 예약 총괄 ${width}`, width);
       await shot(page, `dashboard-owner-${width}`);
@@ -511,7 +512,7 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/admin/`);
     await page.locator('[data-month-table]').waitFor();
     assert.equal(await page.locator('[data-month-table] tbody tr').count(), 1);
-    assert.deepEqual(await cells(page, '[data-month-center="songdo"]'), ['1', '1', '1', '3', '2']);
+    assert.deepEqual(await cells(page, '[data-month-center="songdo"]'), ['1', '1', '1', '3', '3']);
     assert.equal(await page.locator('[data-month-total]').count(), 0);
     assert.ok(log.some((l) => l.table === 'inquiries' && l.method === 'GET' && l.search.includes('center_id=eq.songdo') && l.search.includes('created_at=gte.')), '센터 범위 · 이번 달 조건');
     await checkScreen(page, '대시보드 이번 달 예약 센터 관리자 360', 360);
