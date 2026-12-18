@@ -4643,4 +4643,96 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
       max-width: 640px;
     }
   }
+  /* 공개 글 수정 요청 — 칸마다 지금 · 바꾼 뒤(src/lib/admin/screens/edit-requests.ts). 좁은 화면은 위아래, 768px 이상은 나란히 */
+  .adm-diff {
+    display: grid;
+    gap: 16px;
+  }
+
+  .adm-diff__row {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--c-line);
+    background: var(--c-surface);
+  }
+
+  .adm-diff__label {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  .adm-diff__pair {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .adm-diff__side {
+    min-width: 0;
+    padding: 8px 12px;
+    background: var(--c-bg-alt);
+  }
+
+  .adm-diff__side[data-side='after'] {
+    border-left: 4px solid var(--c-accent);
+  }
+
+  .adm-diff__tag {
+    margin: 0 0 4px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--c-muted);
+  }
+
+  .adm-diff__text,
+  .adm-diff__line {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .adm-diff__long {
+    max-height: 320px;
+    overflow: auto;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  .adm-diff__line--gone {
+    background: var(--c-bg-tint);
+    text-decoration: line-through;
+  }
+
+  .adm-diff__line--added {
+    background: var(--c-gold-pale);
+  }
+
+  .adm-diff__imgs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .adm-diff__img {
+    width: 96px;
+    height: 72px;
+    object-fit: cover;
+  }
+
+  .adm-diff__files {
+    margin: 0;
+    padding-left: 20px;
+  }
+
+  @media (min-width: 768px) {
+    .adm-diff__pair {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
 </style>
