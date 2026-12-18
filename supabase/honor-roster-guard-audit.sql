@@ -124,8 +124,10 @@ begin
         continue;
       end if;
     end if;
-    -- 안전망(고침 4차 2): 위 규칙에 맞지 않아도 ::: 로 시작하고 "명단"이 든 줄 바로 아래 표는 보지 않는다(DB 는 화면보다 느슨하게만 — 보이지 않는 글자 차이 등)
-    if left(pg_temp.honor_roster_trim(v_lines[i]), 3) = ':::' and strpos(v_lines[i], '명단') > 0 and i < n and v_span[i + 1] > 0 then
+    -- 안전망(고침 4차 2 · 5차): 위 규칙에 맞지 않아도 ::: 로 시작하고 "명단"이 든 줄 바로 아래 표가 닫는 줄(:::)로 끝나면 보지 않는다(DB 는 화면보다 느슨하게만 — 보이지 않는 글자 차이 등).
+    -- 닫는 줄이 없으면 화면도 명단이 아니라 보통 표로 보므로 아래 본문 표 규칙으로 본다
+    if left(pg_temp.honor_roster_trim(v_lines[i]), 3) = ':::' and strpos(v_lines[i], '명단') > 0 and i < n and v_span[i + 1] > 0
+       and v_span[i + 1] < n and pg_temp.honor_roster_trim(v_lines[v_span[i + 1] + 1]) = ':::' then
       i := v_span[i + 1] + 1;
       continue;
     end if;
