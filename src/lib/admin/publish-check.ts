@@ -29,6 +29,11 @@
  *     ROSTER_SCORE_MIN · scoreBelowMin · scoreNotNumber, 서버 수신 함수의 score_below_min · bad_score 와 같은 판정).
  *     문구에는 가린 이름 · 점수(이름이 가린 꼴이 아니면 줄 자리 · 점수). 숫자가 아닌 칸은 칸 글자를 옮겨 적지 않고 "점수 숫자 아님" · "점수 빈 칸"만.
  *     점수 칸이 없는 옛 3칸 명단은 세지 않는다.
+ *   내신 우수자 글(분류 HONOR_CATEGORY)은 명단 블록 밖의 본문 표 · 줄도 같은 규칙으로 본다(honorHits — 관리자 점검 1219 X2):
+ *   - 머리 칸이 "이름" · "성명" · "학생"인 표: 그 칸이 가린 꼴이 아니면 roster_name(막음). "점수"가 든 머리 칸: roster_score(90점 미만 · 숫자 아님).
+ *   - 이름 머리 칸이 없는 표의 첫 칸 · 점수로 끝나는 줄("- 김민수 가짜중 수학 98")의 첫 낱말: 한글 2~4자이고 가린 꼴이 아니면
+ *     지어내지 않고 묻는다(person_name — name-check.ts, "이름이 아닙니다"로 답할 수 있음). 그 줄의 점수가 90점 미만이면 roster_score.
+ *   다른 분류의 글에는 걸지 않는다.
  *   글쓰기 화면 [확인 요청](screens/posts.ts)은 공개 검사를 모두 돌려 목록에 실제 결과를 그리고, 막는 것은 이름 줄(roster_name ·
  *   roster_score · person_name)만이다(docs/08 — 다른 검사는 [공개] 때 막는다).
  */
@@ -49,6 +54,8 @@ export interface CheckField {
   text: string | null | undefined;
   /** 칸 종류: 'body' = 글 본문(소제목 줄이 있는 칸 — postCheckFields 가 붙인다). 보이는 이름(label)은 바뀔 수 있어 규칙은 이 표식으로 가른다 */
   kind?: 'body';
+  /** 내신 우수자 글의 본문(postCheckFields 가 분류로 붙인다) — 명단 블록 밖의 표 · 줄에도 명단 규칙을 건다(honorHits · name-check.ts) */
+  honor?: boolean;
 }
 
 export interface CheckHit {
@@ -288,7 +295,7 @@ export function conceptPost(p: { type?: unknown; template?: unknown; category?: 
 export function publishCheck(fields: CheckField[], options: CheckOptions = {}): CheckHit[] {
   const allow = new Set(options.allowPhones ?? []);
   const hits: CheckHit[] = [];
-  for (const { label, text: raw, kind } of fields) {
+  for (const { label, text: raw, kind, honor } of fields) {
     if (!raw) continue;
     const conceptHeads = Boolean(options.allowConceptHeading) && kind === 'body';
     // 금지 문구 · 개인정보 모양 · 대괄호는 보이지 않는 글자(폭 없는 글자 등)를 지운 글자로 찾는다 — 010(U+200B)-1234-5678 이
@@ -324,6 +331,8 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
 
     // 명단 블록(본문): 가린 꼴이 아닌 이름 · 90점 미만 줄은 막는다(rosterHits)
     if (label === '본문') hits.push(...rosterHits([{ label, text: raw }]));
+    // 내신 우수자 글: 명단 블록 밖의 표 · 줄도(honorHits)
+    if (label === '본문' && honor) hits.push(...honorHits(label, raw));
   }
   return hits;
 }
@@ -359,6 +368,82 @@ export function rosterHits(fields: readonly CheckField[]): CheckHit[] {
   return [...names, ...scores];
 }
 
+/** 내신 우수자 분류(posts.ts CONSENT_CATEGORIES · DB posts_consent_check 와 같은 이름) */
+export const HONOR_CATEGORY = '내신 우수자';
+/** 표 머리 칸이 이름 칸인가("이름" · "성명" · "학생" · "학생 이름" · "학생명") */
+const NAME_HEAD_RE = /^(?:학생\s*)?(?:이름|성명)$|^학생명?$/;
+/** 이름인지 물을 낱말: 한글만 2~4자 */
+export const HONOR_WORD_RE = /^[가-힣]{2,4}$/;
+/** 점수로 끝나는 줄의 점수(98 · 95.5 · 98점) */
+const LINE_SCORE_RE = /(?:^|\s)(\d{1,3}(?:\.\d{1,2})?)\s*점?\s*$/;
+const LIST_MARK_RE = /^\s*(?:[-*•·]|\d{1,3}[.)])\s+/;
+
+/** 내신 우수자 본문의 명단 같은 줄(명단 블록 밖) — 표 줄 · 점수로 끝나는 줄 */
+export interface HonorRow {
+  /** 줄 자리("본문 표 1 2째 줄" · "본문 5째 줄") */
+  where: string;
+  /** 줄 글자(표는 칸을 " · "로 이음) */
+  sentence: string;
+  /** 이름 칸(머리 칸이 이름인 표) 또는 첫 칸 · 첫 낱말 */
+  name: string;
+  /** 머리 칸이 이름이라 이름 칸임이 확실한가 */
+  named: boolean;
+  /** 점수 글자(점수 머리 칸 · 줄 끝 점수). 없으면 null */
+  score: string | null;
+}
+
+/** 내신 우수자 본문에서 명단 블록 밖의 표 줄 · 점수로 끝나는 줄. 이름 꼴 · 점수 판정은 부르는 쪽이 한다 */
+export function honorRows(text: string): HonorRow[] {
+  const clean = stripHidden(text);
+  const out: HonorRow[] = [];
+  let t = 0;
+  for (const b of parseBody(clean).blocks) {
+    if (b.t !== 'table') continue;
+    t += 1;
+    const head = b.head.map((x) => inlineText(x).trim());
+    const nameCol = head.findIndex((x) => NAME_HEAD_RE.test(x));
+    const scoreCol = head.findIndex((x) => x.includes('점수'));
+    b.rows.forEach((row, j) => {
+      const cells = row.map((c) => inlineText(c).trim());
+      out.push({
+        where: `본문 표 ${t} ${j + 1}째 줄`,
+        sentence: cells.join(' · '),
+        name: cells[nameCol >= 0 ? nameCol : 0] ?? '',
+        named: nameCol >= 0,
+        score: scoreCol >= 0 ? (cells[scoreCol] ?? '') : null,
+      });
+    });
+  }
+  clean.split('\n').forEach((line, i) => {
+    const s = line.trim();
+    if (!s || s.startsWith('|') || s.startsWith(':::') || s.startsWith('#')) return;
+    const m = LINE_SCORE_RE.exec(s);
+    if (!m) return;
+    const first = s.replace(LIST_MARK_RE, '').split(/[\s,·/]+/)[0] ?? '';
+    if (!(isMaskedName(first) || HONOR_WORD_RE.test(first))) return;
+    out.push({ where: `본문 ${i + 1}째 줄`, sentence: s, name: first, named: false, score: m[1] });
+  });
+  return out;
+}
+
+/**
+ * 내신 우수자 본문의 명단 블록 밖 표 · 줄 검사(막음): 이름 머리 칸의 가리지 않은 이름(roster_name — 이름 글자는 적지 않음) ·
+ * 90점 미만 · 숫자가 아닌 점수(roster_score). 이름 머리 칸이 없는 줄의 이름 같은 낱말은 name-check.ts 가 묻는다.
+ */
+export function honorHits(label: string, text: string): CheckHit[] {
+  const names: CheckHit[] = [];
+  const scores: CheckHit[] = [];
+  for (const r of honorRows(text)) {
+    const masked = isMaskedName(r.name);
+    if (r.named && !masked) names.push({ kind: 'roster_name', field: label, sentence: r.where, match: '', why: ROSTER_NAME_WHY, where: r.where });
+    if (r.score === null) continue;
+    const who = masked ? r.name : r.where;
+    if (scoreNotNumber(r.score)) scores.push({ kind: 'roster_score', field: label, sentence: r.where, match: `${who} ${r.score ? '점수 숫자 아님' : '점수 빈 칸'}`, why: ROSTER_SCORE_BAD_WHY, where: r.where });
+    else if (scoreBelowMin(r.score) !== null) scores.push({ kind: 'roster_score', field: label, sentence: r.where, match: `${who} ${r.score}점`, why: ROSTER_SCORE_WHY, where: r.where });
+  }
+  return [...names, ...scores];
+}
+
 /**
  * 글(posts)에서 방문자에게 보이는 글자 칸: 제목 · 요약 · 본문 · 사진 설명 · 첨부 이름 + 틀 자료 안의 글자
  * (학급개설안내의 반 이름 · 한 줄 설명 · 과목 · 학년, 소식지의 일정 내용 · 공휴일 이름 · 납부 문구 · 소식 카드 · 카드 표,
@@ -372,13 +457,14 @@ export function postCheckFields(p: {
   attachments?: readonly { name?: string }[];
   template?: unknown;
   template_data?: unknown;
+  category?: unknown;
 }): CheckField[] {
   const str = (v: unknown) => (typeof v === 'string' ? v : null);
   const template = isTemplateCode(p.template) ? p.template : null;
   return [
     { label: '제목', text: str(p.title) },
     { label: '요약', text: str(p.summary) },
-    { label: '본문', text: str(p.body), kind: 'body' },
+    { label: '본문', text: str(p.body), kind: 'body', ...(p.category === HONOR_CATEGORY ? { honor: true } : {}) },
     { label: '사진 설명', text: (p.images ?? []).map((i) => i.alt ?? '').filter(Boolean).join('\n') },
     { label: '첨부 이름', text: (p.attachments ?? []).map((f) => f.name ?? '').filter(Boolean).join('\n') },
     ...templateTexts({ template, template_data: p.template_data ?? null }),
