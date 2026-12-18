@@ -15,6 +15,8 @@ import {
   groupsHaveMarks,
   originLabel,
   periodOptions,
+  SCOPE_ALL,
+  withVisibleCenters,
   type CategoryGroup,
   type ResultEntry,
   type SchoolGroup,
@@ -210,6 +212,15 @@ export function renderResults(v: ResultsView): string {
       ? `<nav class="res-jump" aria-label="구분 바로가기"><ul>${groups.map((c) => `<li><a href="#res-${c.code}">${esc(CATEGORY_INFO[c.code].short)}</a></li>`).join('')}</ul></nav>`
       : '';
   return `<div class="res-top">${bar}<h2 class="sr-only">${esc(`${current.long} 구분별 합계`)}</h2><dl class="board__stats res-tot" data-res-totals style="${boardFitStyle(groups.map((c) => c.count))}">${totals}</dl></div>${legend}${jump}${groups.map(category).join('')}`;
+}
+
+/**
+ * 브라우저가 다시 읽은 공개 줄을 빌드 때 페이지 자료와 같은 꼴로 — 감춘 센터 id 를 뺀다(ResultsPage.astro 가 빌드 때 한 것과 같게).
+ * 빼지 않으면 감춘 센터가 든 줄이 하나라도 있을 때 늘 "바뀜"으로 보여 목록 전체(줄 약 1,000개)를 다시 그렸다(Item 131 — 첫 화면 긴 작업).
+ * names = 페이지 자료의 범위 이름('all' + 보이는 센터 id).
+ */
+export function asPageEntries(read: readonly ResultEntry[], names: Record<string, string>): ResultEntry[] {
+  return withVisibleCenters(read, Object.keys(names).filter((id) => id !== SCOPE_ALL));
 }
 
 /** 자료가 같은지 비교할 열쇠(줄 순서와 무관) */

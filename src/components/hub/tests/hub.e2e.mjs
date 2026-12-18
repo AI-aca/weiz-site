@@ -16,7 +16,10 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
-import { EV_OPEN, FAKE_RESULT_ENTRIES, FAKE_RESULT_SETTINGS_ON, FAKE_TABLES, withoutResultTables } from '../../../../verify/fake-data.mjs';
+import { EV_OPEN, FAKE_RESULT_ENTRIES, FAKE_RESULT_SETTINGS_ON, FAKE_TABLES, bulkResultEntries, withoutResultTables } from '../../../../verify/fake-data.mjs';
+import { ANON_SELECT, entryTotals } from '../../../../verify/fake-results.mjs';
+import { defaultSettings } from '../../../lib/results.ts';
+import { FOLD_MIN, FOLD_PEEK, renderResults } from '../results-view.ts';
 import { CHIP_VIEWPORTS, checkButtonsSolid, checkCarousel, checkChip, checkNoScript, checkReduced, heroState, photoFit, slideBands } from '../../../lib/__tests__/hero-e2e.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -1021,4 +1024,192 @@ test('머리 예약 단추 이름은 하단 바와 같은 [예약하기](방문�
       await context.close();
     }
   }
+});
+
+// ---------- /results/ 긴 구분 접기(Item 131) ----------
+// 빌드는 짧은 가짜 자료(17줄)라 접히지 않는다. 배포와 같은 짜임의 많은 줄(verify/fake-data.mjs bulkResultEntries, 지어낸 [가짜] 값)로
+// 빌드 HTML 의 목록 · 페이지 자료만 바꿔 보낸다(그리기는 같은 renderResults — 빌드와 같은 HTML). 조회 응답도 같은 줄이라 다시 그리지 않는다.
+const BULK_ENTRIES = [...FAKE_TABLES.result_entries, ...bulkResultEntries()];
+const BULK_DATA = { ...DATA, result_entries: BULK_ENTRIES, result_entry_totals: entryTotals(BULK_ENTRIES) };
+const BULK_PAGE = BULK_ENTRIES.filter((e) => e.is_visible).map((e) => Object.fromEntries(ANON_SELECT.map((k) => [k, e[k]])));
+let bulkHtmlCache;
+async function bulkHtml() {
+  if (bulkHtmlCache) return bulkHtmlCache;
+  const html = await (await fetch(`${BASE}/results/`)).text();
+  const re = /(<div class="res-body"[^>]*>)[\s\S]*?(<\/div><\/div><script type="application\/json" data-res-data>)([\s\S]*?)(<\/script>)/;
+  assert.match(html, re, '빌드 HTML 의 목록 · 페이지 자료 자리');
+  const body = renderResults({ entries: BULK_PAGE, scope: 'all', scopeName: '다섯 개 센터', settings: defaultSettings('all'), period: 'all' });
+  bulkHtmlCache = html.replace(re, (_m, open, mid, json, close) => {
+    const data = JSON.parse(json);
+    data.entries = BULK_PAGE;
+    return `${open}${body}${mid}${JSON.stringify(data).replace(/</g, '\\u003c')}${close}`;
+  });
+  return bulkHtmlCache;
+}
+async function openBulk(pathname, width, { js = true, height = 800 } = {}) {
+  const html = await bulkHtml();
+  const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', javaScriptEnabled: js });
+  await context.route(/\/results\/(\?[^#]*)?$/, (route) => (route.request().resourceType() === 'document' ? route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html }) : route.continue()));
+  const reads = [];
+  await context.route('**/rest/v1/**', (route) => {
+    const req = route.request();
+    reads.push(req.url());
+    const r = answer(req.url(), BULK_DATA, { method: req.method(), accept: req.headers().accept ?? '', prefer: req.headers().prefer ?? '' });
+    return route.fulfill({ status: r.status, headers: { 'content-type': 'application/json', ...r.headers }, body: r.json === undefined ? '' : JSON.stringify(r.json) });
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(BASE + pathname);
+  return { page, context, errors, reads };
+}
+/** 구분마다 [띠 숫자, 보이는 줄 수, HTML 줄 수, 단추 글자, aria-expanded] */
+const foldState = (page) =>
+  page.locator('.res-cat').evaluateAll((cats) =>
+    cats.map((c) => {
+      const rows = [...c.querySelectorAll('.res-row')];
+      const btn = c.querySelector('button[data-res-fold]');
+      return {
+        id: c.id,
+        band: Number(c.querySelector('.res-band__n b').textContent),
+        shown: rows.filter((r) => !r.closest('.res-more') || !r.closest('.res-more').hasAttribute('hidden')).filter((r) => getComputedStyle(r.closest('.res-more') ?? r).display !== 'none').length,
+        html: rows.length,
+        btn: btn ? btn.textContent : null,
+        expanded: btn ? btn.getAttribute('aria-expanded') : null,
+      };
+    }),
+  );
+
+test('합격 실적 긴 구분 접기(Item 131, 360 먼저): 앞 줄만 보이고 [○명 모두 보기] → 펼침 · 접기, 모든 이름은 HTML 에, 단추 44px · aria-expanded, 접으면 단추 자리 그대로, 다시 불러와도 펼친 채', async () => {
+  for (const width of [360, 768, 1280]) {
+    const { page, context, errors } = await openBulk('/results/', width);
+    await page.waitForLoadState('load');
+    await page.locator('#results').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    const st = await foldState(page);
+    const total = BULK_PAGE.length;
+    assert.equal(st.reduce((n, c) => n + c.html, 0), total, '모든 공개 줄이 HTML 에');
+    for (const c of st) {
+      assert.equal(c.html, c.band, `${c.id}: 띠 숫자와 HTML 줄 수`);
+      if (c.band > FOLD_MIN) {
+        assert.ok(c.shown >= FOLD_PEEK && c.shown <= FOLD_PEEK + 1, `${width} ${c.id}: 접힌 채 보이는 줄 ${c.shown}`);
+        assert.match(c.btn, new RegExp(`${c.band}(명|건) 모두 보기$`));
+        assert.equal(c.expanded, 'false');
+      } else {
+        assert.equal(c.shown, c.band, `${c.id}: 짧은 구분은 모두`);
+        assert.equal(c.btn, null);
+      }
+    }
+    // 360 에서 페이지 길이: 펼치기 전이 펼친 뒤의 1/3 아래(배포 26,594px 의 대부분이 긴 구분)
+    const closedH = await page.evaluate(() => document.documentElement.scrollHeight);
+    const btn = page.locator('#res-gifted_center button[data-res-fold]');
+    const box = await btn.boundingBox();
+    assert.ok(box.height >= 44, `단추 높이 ${box.height}`);
+    await btn.click();
+    assert.equal(await btn.getAttribute('aria-expanded'), 'true');
+    assert.equal(await btn.textContent(), '영재교육원 접기');
+    const gc = (await foldState(page)).find((c) => c.id === 'res-gifted_center');
+    assert.equal(gc.shown, gc.band, '펼치면 그 구분 줄 모두');
+    // 다시 불러와도(뒤로 가기에서 페이지를 다시 그릴 때와 같음) 펼친 채 — history.state
+    await page.reload();
+    await page.waitForLoadState('load');
+    assert.equal(await btn.getAttribute('aria-expanded'), 'true', '다시 불러온 뒤 펼친 채');
+    // 끝까지 내려가 접기: 단추가 화면의 같은 자리에 남는다
+    await btn.scrollIntoViewIfNeeded();
+    const y0 = (await btn.boundingBox()).y;
+    await btn.click();
+    assert.equal(await btn.getAttribute('aria-expanded'), 'false');
+    const y1 = (await btn.boundingBox()).y;
+    assert.ok(Math.abs(y1 - y0) <= 2, `접은 뒤 단추 자리 ${y0} → ${y1}`);
+    if (width === 360) {
+      await page.evaluate(() => scrollTo(0, 0));
+      const openH = await page.evaluate(async () => {
+        for (const b of document.querySelectorAll('button[data-res-fold]')) b.click();
+        return document.documentElement.scrollHeight;
+      });
+      assert.ok(closedH * 3 < openH, `360 길이 접음 ${closedH} · 펼침 ${openH}`);
+      await page.evaluate(() => {
+        for (const b of document.querySelectorAll('button[data-res-fold]')) b.click();
+      });
+    }
+    // 키보드: Tab 으로 단추에 가서 Enter
+    await btn.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await btn.getAttribute('aria-expanded'), 'true', '키보드로 펼침');
+    await page.evaluate(() => scrollTo(0, 0));
+    await axe(page, `긴 구분 펼침 ${width}`);
+    await btn.click();
+    await page.evaluate(() => scrollTo(0, 0));
+    await axe(page, `긴 구분 접힘 ${width}`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '가로 스크롤');
+    await page.screenshot({ path: path.join(SHOTS, `results-fold-${width}.png`), fullPage: true });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('합격 실적 긴 구분 접기: 구분 바로가기 · 찾기(접힌 칸 글자 → 그 구분 펼침) · 인쇄는 모두 펼친 꼴 · 스크립트 끔은 모두 보임 · 센터 범위(?center=)도 같은 규칙', async () => {
+  const { page, context, errors } = await openBulk('/results/', 360);
+  await page.waitForLoadState('load');
+  // 바로가기: 위 구분을 펼친 채로 아래 구분으로 가도 그 띠가 머리 아래에
+  await page.locator('#res-gifted_school button[data-res-fold]').click();
+  for (const code of ['contest', 'gifted_center', 'science_hs']) {
+    await page.locator(`.res-jump a[href="#res-${code}"]`).click();
+    await page.waitForFunction((c) => location.hash === `#res-${c}`, code);
+    await page.waitForTimeout(300);
+    const top = await page.locator(`#res-${code}`).evaluate((el) => el.getBoundingClientRect().top);
+    assert.ok(top >= 0 && top < 200, `바로가기 ${code} 띠 위치 ${top}`);
+  }
+  // 찾기: 접힌 나머지 칸은 hidden="until-found"(찾기에 걸림) — 공용 [hidden]{display:none} 를 이 칸만 되돌렸는지
+  const more = page.locator('#res-gifted_center .res-more').first();
+  assert.equal(await more.getAttribute('hidden'), 'until-found');
+  assert.notEqual(await more.evaluate((el) => getComputedStyle(el).display), 'none', '접힌 칸이 display:none 이면 찾기가 못 찾음');
+  // 인쇄 · PDF: 접힌 구분도 모두 펼친 꼴, 펴기 단추는 찍지 않음
+  await page.emulateMedia({ media: 'print' });
+  const printed = await page.evaluate(() => ({
+    rows: [...document.querySelectorAll('.res-row')].filter((r) => r.getBoundingClientRect().height > 0).length,
+    buttons: [...document.querySelectorAll('.res-fold')].filter((b) => getComputedStyle(b).display !== 'none').length,
+  }));
+  assert.deepEqual(printed, { rows: BULK_PAGE.length, buttons: 0 }, '인쇄 꼴');
+  await page.emulateMedia({ media: 'screen' });
+  assert.deepEqual(errors, []);
+  await context.close();
+
+  // 찾기: 접힌 칸의 글자(둘째 학교 이름)를 브라우저 찾기와 같은 길(글자 조각 주소 #:~:text=)로 찾으면 그 구분이 펴지고 그 자리로 간다
+  const second = BULK_PAGE.filter((e) => e.category === 'gifted_center').reduce((m, e) => m.set(e.institution, (m.get(e.institution) ?? 0) + 1), new Map());
+  const target = [...second].sort((x, y) => y[1] - x[1])[1][0];
+  const f = await openBulk(`/results/#:~:text=${encodeURIComponent(target)}`, 360);
+  await f.page.waitForFunction(() => document.querySelector('#res-gifted_center button[data-res-fold]')?.getAttribute('aria-expanded') === 'true', undefined, { timeout: 10_000 });
+  assert.equal(await f.page.locator('#res-gifted_center .res-more[hidden]').count(), 0);
+  const hit = f.page.locator('#res-gifted_center .res-sch__name', { hasText: target });
+  const hitTop = await hit.evaluate((el) => el.getBoundingClientRect().top);
+  assert.ok(hitTop >= 0 && hitTop < 640, `찾은 학교 이름이 화면 안(${hitTop})`);
+  assert.deepEqual(f.errors, []);
+  await f.context.close();
+
+  // 스크립트 끔: 접지 않는다(모든 줄 · 단추 없음) — 숫자와 명단이 어긋나 보이지 않게
+  const off = await openBulk('/results/', 360, { js: false });
+  const offState = await off.page.evaluate(() => ({
+    more: [...document.querySelectorAll('.res-more')].filter((m) => getComputedStyle(m).display === 'none' || m.hasAttribute('hidden')).length,
+    buttons: [...document.querySelectorAll('.res-fold')].filter((b) => getComputedStyle(b).display !== 'none').length,
+    rows: document.querySelectorAll('.res-row').length,
+  }));
+  assert.deepEqual(offState, { more: 0, buttons: 0, rows: BULK_PAGE.length });
+  await off.context.close();
+
+  // 센터 범위: 브라우저가 그린 목록도 같은 접기, 숫자는 그 센터 줄 수 그대로
+  const c = await openBulk('/results/?center=songdo', 360);
+  await c.page.waitForLoadState('load');
+  const songdo = await foldState(c.page);
+  const songdoRows = BULK_PAGE.filter((e) => e.center_ids.includes('songdo')).length;
+  assert.equal(songdo.reduce((n, x) => n + x.html, 0), songdoRows);
+  for (const x of songdo) assert.equal(x.html, x.band);
+  assert.ok(songdo.some((x) => x.expanded === 'false'), '송도 범위에도 접힌 구분');
+  // 다시 읽은 자료가 같으면 목록을 다시 그리지 않는다(펼친 구분이 그대로)
+  await c.page.locator('#res-gifted_center button[data-res-fold]').click();
+  await c.page.waitForTimeout(800);
+  assert.ok(c.reads.some((u) => u.includes('/rest/v1/result_entries?')), '재조회');
+  assert.equal(await c.page.locator('#res-gifted_center button[data-res-fold]').getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(c.errors, []);
+  await c.context.close();
 });

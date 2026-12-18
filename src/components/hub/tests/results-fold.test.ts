@@ -6,8 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FAKE_RESULT_ENTRIES, bulkResultEntries } from '../../../../verify/fake-data.mjs';
-import { SCOPE_ALL, defaultSettings, groupEntries, type ResultEntry } from '../../../lib/results.ts';
-import { FOLD_MIN, FOLD_PEEK, foldLabel, renderResults } from '../results-view.ts';
+import { SCOPE_ALL, defaultSettings, groupEntries, withVisibleCenters, type ResultEntry } from '../../../lib/results.ts';
+import { FOLD_MIN, FOLD_PEEK, asPageEntries, entriesKey, foldLabel, renderResults } from '../results-view.ts';
 
 const visible = (rows: readonly Record<string, unknown>[]) => rows.filter((r) => r.is_visible) as unknown as ResultEntry[];
 const BULK = visible([...FAKE_RESULT_ENTRIES, ...bulkResultEntries()]);
@@ -109,4 +109,16 @@ test('센터 범위로 걸러도 같은 규칙(줄 수로 접기) — 송도 영
 test('펴기 단추 글자', () => {
   assert.equal(foldLabel('영재교육원', '613명', false), '영재교육원 613명 모두 보기');
   assert.equal(foldLabel('경시대회', '135건', true), '경시대회 접기');
+});
+
+test('다시 읽은 줄 비교: 감춘 센터가 든 줄이 있어도 빌드 때 페이지 자료와 같으면 같은 열쇠(목록 전체를 다시 그리지 않음)', () => {
+  // 빌드: 보이는 센터 넷(산본 감춤) — 페이지 자료는 감춘 센터 id 를 뺀다(ResultsPage.astro withVisibleCenters)
+  const names = { all: '[가짜]', songdo: '송도', cheongna: '청라', baegot: '배곧', gimpo: '김포' };
+  const read = BULK.map((e, i) => (i % 50 === 0 ? { ...e, center_ids: [...e.center_ids, 'sanbon'] } : e));
+  const page = withVisibleCenters(read, ['songdo', 'cheongna', 'baegot', 'gimpo']);
+  assert.notEqual(entriesKey(read), entriesKey(page), '감춘 센터 id 가 든 줄은 그대로 비교하면 다름');
+  assert.equal(entriesKey(asPageEntries(read, names)), entriesKey(page));
+  // 실제로 바뀐 줄은 여전히 다름
+  const changed = read.map((e, i) => (i === 3 ? { ...e, masked_name: '[가짜]O' } : e));
+  assert.notEqual(entriesKey(asPageEntries(changed, names)), entriesKey(page));
 });

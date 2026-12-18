@@ -76,7 +76,7 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
   import { SCOPE_ALL, readResultEntries, readResultSettings, defaultSettings, type ResultEntry, type ResultPeriod, type ResultSettings } from '../../lib/results';
   import { whenNear } from './hub-data';
   import { revealChip } from '../../lib/chip-row';
-  import { entriesKey, renderResults, validPeriod } from './results-view';
+  import { asPageEntries, entriesKey, renderResults, validPeriod } from './results-view';
   import { countUp } from '../../lib/motion';
   import { setupFold } from './results-fold';
 
@@ -155,8 +155,10 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
         if (!read.ok) return;
         const set = await readResultSettings(sb, scope);
         const nextSettings = set.ok ? set.data : settings;
-        if (entriesKey(read.data) === entriesKey(entries) && JSON.stringify(nextSettings) === JSON.stringify(settings)) return;
-        entries = read.data;
+        // 빌드 때 자료와 같은 꼴(감춘 센터 id 뺌)로 비교한다 — 같으면 다시 그리지 않는다
+        const next = asPageEntries(read.data, data.names);
+        if (entriesKey(next) === entriesKey(entries) && JSON.stringify(nextSettings) === JSON.stringify(settings)) return;
+        entries = next;
         settings = nextSettings;
         render();
       })();
@@ -658,7 +660,7 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
       content-visibility: visible;
     }
 
-    .res :global(.res-fold) {
+    :global(html[data-res-fold]) .res :global(.res-fold) {
       display: none;
     }
 
