@@ -20,6 +20,7 @@ import { inquiryDeleteScenarios } from './inquiry-delete.e2e.mjs';
 import { inquiryHideScenarios } from './inquiry-hide.e2e.mjs';
 import { inquiryFindScenarios, postFindScenarios } from './inquiry-find.e2e.mjs';
 import { multiCenterScenarios } from './multi-center.e2e.mjs';
+import { inquiryEditScenarios } from './inquiry-edit.e2e.mjs';
 import { seatsExportScenarios } from './seats-export.e2e.mjs';
 import { editRequestScenarios } from './edit-request.e2e.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
@@ -2953,6 +2954,9 @@ async function main() {
 
     // 묶음 ER(Item 166 — 공개 글 수정 요청 · 총괄 반영 · 돌려보내기, edit-request.e2e.mjs)
     await editRequestScenarios({ scenario, newPage, ref, base: BASE });
+
+    // 묶음 IE(예약 내용 고치기 · 관리자 직접 예약 넣기 — 바뀐 칸만 · 일요일 · 휴무일 · 일정 옮기기 확인 · 구두 안내 · 준비 중 · 여러 센터, inquiry-edit.e2e.mjs)
+    await inquiryEditScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

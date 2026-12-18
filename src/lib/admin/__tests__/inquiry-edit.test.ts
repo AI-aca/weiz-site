@@ -1,0 +1,137 @@
+/**
+ * 예약 내용 고치기 · 관리자 직접 예약 넣기(../inquiry-edit.ts) 규칙: 누가 단추를 보는가(여러 센터 포함) · 바뀐 칸만 보내기 · 방문자 양식과 같은 검사
+ * (일요일 · 정기 휴무 · 학년 · 연락처 · 종류별 칸) · 서버 결과 가르기(준비 중 · 넘길 수 있는 거절 · 권한) · 구두 안내 글 · 접수한 곳 줄.
+ * 네트워크 없음(가짜 supabase). 화면 흐름은 inquiry-edit.e2e.mjs(admin-mock 단계).
+ * 실행: node --test src/lib/admin/__tests__/inquiry-edit.test.ts
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import {
+  ADMIN_SUNDAY_TEXT,
+  INQUIRY_EDIT_TEXT,
+  VERBAL_CONSENT_HELP,
+  canEditInquiry,
+  createValues,
+  editChanges,
+  editInitial,
+  entryText,
+  inquiryEditReady,
+  isMissingFn,
+  saveInquiryEdit,
+  saveOutcome,
+  scheduleCenter,
+  validateCreate,
+  validateEdit,
+} from '../inquiry-edit.ts';
+import { PURPOSE, RETENTION_PERIOD } from '../../privacy.ts';
+
+// 2026-12-16(수) 10:00 KST
+const NOW = Date.UTC(2026, 11, 16, 1, 0, 0);
+const MON = '2026-12-21';
+const SAT = '2026-12-19';
+const SUN = '2026-12-20';
+
+const SONGDO = scheduleCenter({ name: '송도센터', hours: '화–금 · 토 운영 (일 · 월 정기휴무)' });
+
+test('고치기 단추: 총괄 모든 센터 · 센터 관리자는 맡은 센터(대표 + 더 맡은 센터)만', () => {
+  assert.equal(canEditInquiry({ role: 'owner', center_id: null }, 'cheongna'), true);
+  assert.equal(canEditInquiry({ role: 'manager', center_id: 'songdo' }, 'songdo'), true);
+  assert.equal(canEditInquiry({ role: 'manager', center_id: 'songdo' }, 'baegot'), false);
+  assert.equal(canEditInquiry({ role: 'manager', center_id: 'songdo', center_ids: ['songdo', 'baegot'] }, 'baegot'), true);
+  assert.equal(canEditInquiry({ role: 'manager', center_id: 'songdo' }, null), false);
+});
+
+test('바뀐 칸만 보낸다: 앞뒤 빈칸 · 연락처 하이픈은 바뀐 것이 아님, 종류에 맞지 않는 칸은 보내지 않음', () => {
+  const row = { kind: 'test', student_name: '김하나', school: '송도초', grade: '초4', parent_phone: '01011112222', preferred_date: MON, preferred_time: '평일 16:00–18:00', subject: 'math', method: null, event_id: null };
+  const before = editInitial(row);
+  assert.deepEqual(editChanges('test', before, { ...before, student_name: ' 김하나 ', parent_phone: '010-1111-2222' }), {});
+  assert.deepEqual(editChanges('test', before, { ...before, student_name: '김하늘', subject: 'both', method: 'visit', event_id: 'x' }), { student_name: '김하늘', subject: 'both' });
+  assert.deepEqual(editChanges('event', { ...before, event_id: 'e1' }, { ...before, event_id: 'e2', preferred_date: SAT }), { event_id: 'e2' });
+});
+
+test('고치기 검사: 일요일 · 정기 휴무일은 관리자도 못 고름, 바꾸지 않은 지난 날짜는 보지 않음', () => {
+  const base = { student_name: '김하나', school: '송도초', grade: '초4', parent_phone: '01011112222', preferred_date: MON, preferred_time: '평일 16:00–18:00', subject: 'math', method: '', event_id: '' };
+  // 송도는 월요일 정기휴무
+  let errs = validateEdit('test', base, { preferred_date: MON }, SONGDO, NOW);
+  assert.match(errs.preferred_date, /송도센터는 일 · 월요일 정기휴무입니다/);
+  errs = validateEdit('test', { ...base, preferred_date: SUN }, { preferred_date: SUN }, SONGDO, NOW);
+  assert.equal(errs.preferred_date, ADMIN_SUNDAY_TEXT);
+  assert.doesNotMatch(ADMIN_SUNDAY_TEXT, /온라인/);
+  errs = validateEdit('test', { ...base, preferred_date: SAT, preferred_time: '평일 16:00–18:00' }, { preferred_date: SAT }, SONGDO, NOW);
+  assert.match(errs.preferred_time ?? '', /고를 수 없는 시간/);
+  assert.deepEqual(validateEdit('test', { ...base, preferred_date: SAT, preferred_time: '토요일 오전' }, { preferred_date: SAT, preferred_time: '토요일 오전' }, SONGDO, NOW), {});
+  // 지난 예약의 이름 오타만 고침 — 날짜는 보지 않는다
+  assert.deepEqual(validateEdit('test', { ...base, preferred_date: '2026-01-05', student_name: '김하늘' }, { student_name: '김하늘' }, SONGDO, NOW), {});
+  // 이름 · 연락처 · 학년 · 유치부 학교
+  errs = validateEdit('test', { ...base, student_name: '김', parent_phone: '0212345678', grade: '고3', school: '' }, { student_name: '김', parent_phone: '0212345678', grade: '고3', school: '' }, SONGDO, NOW);
+  assert.deepEqual(Object.keys(errs).sort(), ['grade', 'parent_phone', 'school', 'student_name']);
+  assert.deepEqual(validateEdit('test', { ...base, grade: '유치부(7세)', school: '' }, { grade: '유치부(7세)', school: '' }, SONGDO, NOW), {});
+  assert.equal(validateEdit('event', { ...base, event_id: '' }, { event_id: '' }, SONGDO, NOW).event_id, '참석할 설명회를 골라 주세요.');
+});
+
+test('직접 넣기 검사: 방문자 양식과 같은 칸 · 구두 안내 체크 · 일요일', () => {
+  const input = {
+    kind: 'consult', event_id: '', center_id: 'songdo', subject: '', method: 'phone', preferred_date: SAT, preferred_time: '토요일 오후',
+    student_name: '박둘', school: '', grade: '유치부(7세)', parent_phone: '010-2222-3333', privacy_agreed: true, interests: ['수학 교과', '기타'], interest_other: '영재원',
+  };
+  assert.deepEqual(validateCreate(input, SONGDO, ['songdo'], NOW), {});
+  let errs = validateCreate({ ...input, privacy_agreed: false }, SONGDO, ['songdo'], NOW);
+  assert.equal(errs.privacy_agreed, INQUIRY_EDIT_TEXT.verbalMissing);
+  errs = validateCreate({ ...input, preferred_date: SUN }, SONGDO, ['songdo'], NOW);
+  assert.equal(errs.preferred_date, ADMIN_SUNDAY_TEXT);
+  assert.equal(errs.preferred_time, undefined, '날짜가 걸리면 시간 글은 내지 않는다(방문자 양식과 같음)');
+  errs = validateCreate({ ...input, center_id: 'cheongna' }, SONGDO, ['songdo'], NOW);
+  assert.equal(errs.center_id, INQUIRY_EDIT_TEXT.pickCenter, '맡지 않은 센터는 고를 수 없다');
+  errs = validateCreate({ ...input, kind: 'event', event_id: '' }, SONGDO, ['songdo'], NOW);
+  assert.ok(errs.event_id);
+  assert.equal(errs.preferred_date, undefined, '설명회 참석은 희망 일시를 받지 않는다');
+});
+
+test('넣을 값: 종류에 맞는 칸만 · 연락처 숫자만 · 관심 분야 한 줄 · 구두 안내', () => {
+  const base = {
+    kind: 'event', event_id: 'ev-1', center_id: 'songdo', subject: 'math', method: 'phone', preferred_date: SAT, preferred_time: '토요일 오후',
+    student_name: ' 박둘 ', school: '송도초', grade: '초3', parent_phone: '010-2222-3333', privacy_agreed: true, interests: ['수학 교과'], interest_other: '',
+  };
+  assert.deepEqual(createValues(base), { center_id: 'songdo', kind: 'event', student_name: '박둘', school: '송도초', grade: '초3', parent_phone: '01022223333', privacy_verbal: true, event_id: 'ev-1' });
+  const t = createValues({ ...base, kind: 'test' });
+  assert.equal(t.subject, 'math');
+  assert.equal(t.method, undefined);
+  assert.equal(t.message, '관심 분야: 수학 교과');
+  assert.equal(t.event_id, undefined);
+});
+
+test('서버 결과: 함수 없음 → 준비 중, 정원 · 마감 · 기간 거절 → 확인 창, 그 밖 한국어 글 그대로, 권한 · 회선', () => {
+  assert.equal(isMissingFn({ code: 'PGRST202', message: 'Could not find the function public.inquiry_admin_update' }), true);
+  assert.deepEqual(saveOutcome({ code: 'PGRST202', message: '' }), { kind: 'missing' });
+  assert.deepEqual(saveOutcome({ code: '42501', message: '정원이 차서 신청이 마감된 설명회입니다.' }), { kind: 'override', ask: '이 설명회는 정원이 다 찼습니다.' });
+  assert.equal(saveOutcome({ code: '42501', message: '신청이 마감된 설명회입니다.' }).kind, 'override');
+  assert.equal(saveOutcome({ code: '42501', message: '신청 기간이 끝난 설명회입니다.' }).kind, 'override');
+  assert.deepEqual(saveOutcome({ code: '42501', message: '이미 시작했거나 지난 설명회입니다.' }), { kind: 'error', message: '이미 시작했거나 지난 설명회입니다.' });
+  assert.deepEqual(saveOutcome({ code: '42501', message: 'permission denied for function inquiry_admin_update' }), { kind: 'denied' });
+  assert.deepEqual(saveOutcome({ message: 'TypeError: Failed to fetch' }), { kind: 'network' });
+  assert.deepEqual(saveOutcome(null, { moved: true }), { kind: 'done', data: { moved: true } });
+});
+
+test('준비 확인 · 고치기 보내기: 함수 이름과 인자', async () => {
+  const calls: [string, unknown][] = [];
+  const fake = (reply: { data?: unknown; error?: unknown }) =>
+    ({ rpc: async (fn: string, args?: unknown) => (calls.push([fn, args]), reply) }) as unknown as SupabaseClient;
+  assert.equal(await inquiryEditReady(fake({ data: true, error: null })), 'ready');
+  assert.equal(await inquiryEditReady(fake({ data: null, error: { code: 'PGRST202', message: 'x' } })), 'missing');
+  assert.equal(await inquiryEditReady(fake({ data: false, error: null })), 'denied');
+  assert.equal(await inquiryEditReady(fake({ data: null, error: { code: '500', message: 'x' } })), 'unknown');
+  await saveInquiryEdit(fake({ data: { moved: false }, error: null }), 'q1', { grade: '초5' }, true);
+  assert.deepEqual(calls.at(-1), ['inquiry_admin_update', { p_id: 'q1', p_values: { grade: '초5' }, p_full_ok: true }]);
+});
+
+test('구두 안내 글은 개인정보 문구(privacy.ts)의 목적 · 보관 기간을 그대로 쓴다', () => {
+  assert.ok(VERBAL_CONSENT_HELP.includes(PURPOSE));
+  assert.ok(VERBAL_CONSENT_HELP.includes(RETENTION_PERIOD));
+});
+
+test('접수한 곳 줄: 칸이 없는 DB 면 없음 · 관리자 입력은 넣은 사람 · 구두 안내, 방문자 예약은 양식', () => {
+  assert.equal(entryText({ student_name: 'x' }), null);
+  assert.deepEqual(entryText({ privacy_method: 'verbal', entered_by: 'u1', entered_by_name: '송도 관리자' }), { by: '관리자가 넣음 (송도 관리자)', consent: '전화 · 방문으로 구두 안내함' });
+  assert.deepEqual(entryText({ privacy_method: 'form', entered_by: null }), { by: '방문자 예약 양식', consent: '동의함' });
+});
