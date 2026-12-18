@@ -111,6 +111,17 @@ async function rpcReferenced(supabase: SupabaseClient, urls: readonly string[]):
 }
 
 /**
+ * 공개 글 수정 요청(묶음 ER supabase/edit-requests.sql)이 쓰는 파일 경로 — 요청은 아직 글에 붙지 않았지만 반영되면 글이 된다.
+ * 이 관리자가 읽을 수 있는 요청만(총괄 전부, 센터 관리자는 자기 센터). 표가 없으면(적용 전) 빈 목록, 그 밖의 실패는 null(지우지 않음).
+ */
+async function requestUrls(supabase: SupabaseClient): Promise<Set<string> | null> {
+  const { data, error } = await supabase.from('post_edit_requests').select('post_values').limit(1000);
+  if (error) return error.code === 'PGRST205' || error.code === '42P01' ? new Set() : null;
+  if (!Array.isArray(data)) return null;
+  return referencedUrls(data.map((r) => ((r as { post_values?: unknown }).post_values ?? {}) as Record<string, unknown>));
+}
+
+/**
  * 로그인한 관리자 몫으로 적어 둔 주소를 정리한다(boot.ts — 화면을 그린 뒤 조용히). 지운 수를 돌려준다.
  * 지운 것 · 서버 글에 붙은 것 · 살아 있는 보관본이 쓰는 것 · 다룰 수 없는 폴더 · 보관함 주소가 아닌 것은 목록에서 뺀다(뒤의 넷은 지우지 않음 —
  * 살아 있는 보관본의 파일은 그 보관본이 기한을 넘기면 다시 적힌다).
@@ -124,6 +135,10 @@ export async function sweepOrphans(supabase: SupabaseClient, admin: { id: string
   // 운영실은 자기가 다룰 수 있는 폴더의 주소만 함수에 묻는다(그 밖은 어차피 지우지 않음)
   const referenced = isOwner ? await serverUrls(supabase) : await rpcReferenced(supabase, urls.filter((u) => folderOf(u) !== null && canFolder(folderOf(u)!)));
   if (!referenced) return 0;
+  // 수정 요청이 쓰는 파일도 붙은 것으로 본다(못 읽으면 이번에는 지우지 않음)
+  const asked = await requestUrls(supabase);
+  if (!asked) return 0;
+  for (const p of asked) referenced.add(p);
   const remove = orphansToRemove(urls, referenced, canFolder, liveFresh(admin.id));
   const failed: string[] = [];
   for (const url of remove) if (!(await removeMedia(supabase, url).catch(() => false))) failed.push(url);

@@ -184,6 +184,21 @@ import { centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, na
 import { DONE_TEXT, editedTime, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
+import {
+  EDIT_TEXT,
+  eventChanges,
+  eventWithRequest,
+  loadEditRequest,
+  mediaAfterSubmit,
+  mediaAfterWithdraw,
+  mediaOf,
+  postChanges,
+  submitEditRequest,
+  withRequest,
+  withdrawEditRequest,
+  type EditLoad,
+  type EditRequest,
+} from '../edit-request';
 import { PAIR_TEXT, createPair, deletePair, eventPayload, isLostRequest, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, probeEventTargetCols, setPairStatus, updatePair, hasSeatsBundle } from '../event-pair';
 import {
   EMPTY_EVENT_FORM,
@@ -403,6 +418,18 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   // 새 글(틀 고르기 · 새 설명회 · 자료로 만들기 이어 쓰기): 두 칸이 있는지 화면을 열 때 함께 묻는다(첫 그리기 전 — 아래 끝에서 기다림)
   const colsProbe: Promise<boolean> | null = row === null && fromType !== 'admission' ? probeEventTargetCols(ctx.supabase) : null;
   const isEventRow = row !== null && row.template === 'event_notice';
+  /**
+   * 공개 글 수정 요청(묶음 ER — ../edit-request.ts): 공개 글을 열면 그 글의 요청을 함께 읽는다. 표가 없거나(off) 못 읽으면(error) 지금 화면 그대로.
+   * 센터 관리자의 공개 설명회·간담회 안내 글(이 화면이 여는 센터 관리자의 공개 글은 이것뿐 — template-gate.ts writeOpens)은 칸이 열리고
+   * 마지막 걸음이 [수정 요청 보내기]가 된다(글 · 일정은 반영 전까지 그대로).
+   */
+  let edit: EditLoad | null = null;
+  let ereq: EditRequest | null = null;
+  if (row && statusOf(row) === 'published') {
+    edit = await loadEditRequest(ctx.supabase, row.id);
+    ereq = edit.state === 'on' ? edit.req : null;
+  }
+  const asking = (): boolean => !isOwner && isEventRow && row !== null && statusOf(row) === 'published' && edit?.state === 'on';
   /** 기기 보관본과 비교할 서버 기준: 설명회는 글 · 일정 두 줄의 고친 시각 */
   const stamp = (): string => (row ? (isEventRow ? `${str(row.updated_at)}|${str(eventRow?.updated_at)}` : str(row.updated_at)) : '');
   /** 보관본을 다시 쓸지(설명회는 일정 입력 값까지 비교 — 보관본의 틀 자료 옆 event) */
@@ -416,7 +443,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 저장된 틀 자료의 가림 기록 */
   const checksOf = (td: unknown): PhotoCheck[] =>
     td && typeof td === 'object' && !Array.isArray(td) ? readPhotoChecks((td as Record<string, unknown>).photo_checks) : [];
-  const fromRow = (r: Row): WState => ({
+  const fromRow = (r: Row, ev: Record<string, unknown> | null = eventRow): WState => ({
     template: isTemplateCode(r.template) ? r.template : null,
     center_id: (r.center_id as string | null) ?? null,
     title: str(r.title),
@@ -426,7 +453,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     consent: r.consent_confirmed === true,
     pinned: r.pinned === true,
     templateData: r.template === 'event_notice' ? { topics: topicsOf(r.template_data) } : (r.template_data ?? null),
-    event: r.template === 'event_notice' ? eventFormOf(eventRow) : { ...EMPTY_EVENT_FORM, target_grades: [] },
+    event: r.template === 'event_notice' ? eventFormOf(ev) : { ...EMPTY_EVENT_FORM, target_grades: [] },
     cover: str(r.cover_url) || null,
     images: toImages(r.images),
     files: toFiles(r.attachments),
@@ -455,10 +482,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   });
 
   // ── 처음 상태: 서버 글 → 기기 보관본이 있으면 그것으로 이어 하기
+  // 센터 관리자의 공개 짝(수정 요청): 공개 글 · 일정 위에 보낸 요청을 얹은 값으로 칸을 채운다(다시 고쳐 보내기). 지울 파일 기준(original)은 공개 글 그대로
   let state: WState = row
-    ? fromRow(row)
+    ? asking() && ereq
+      ? fromRow(withRequest(row, ereq), eventRow ? eventWithRequest(eventRow, ereq) : eventRow)
+      : fromRow(row)
     : { template: null, center_id: isOwner ? ctx.scope : ctx.admin.center_id, title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, event: { ...EMPTY_EVENT_FORM, target_grades: [] }, cover: null, images: [], files: [], checks: [] };
-  let original = { cover: state.cover, images: state.images, files: state.files };
+  let original = row && asking() ? mediaOf(row) : { cover: state.cover, images: state.images, files: state.files };
   /** 공개된 적이 있는 글에서 저장된 사진 · 대표 이미지를 [빼기]하면 사진 칸 아래 한 줄(저장하면 바로 지워짐 — review.ts MEDIA_DROP_TEXT) */
   let drops: ReturnType<typeof dropNotes> | null = null;
   const fresh = new Set<string>();
@@ -501,7 +531,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     step = handoff.template ? handoff.step : 'pick';
   } else {
     const d = loadDraft(keyNow());
-    if (d && row && statusOf(row) !== 'draft' && !isOwner) {
+    if (d && row && statusOf(row) !== 'draft' && !isOwner && !asking()) {
       // 운영실에게 확인 대기 · 공개가 된 글: 보관본은 고칠 수 없는 내용이라 쓰지 않고 지운다(요청한 글 카드에 서버 제목이 보이게, W3).
       // 원장님이 확인 대기 · 공개 글을 고치던 보관본(fixing)은 지우지 않고 아래에서 이어 쓰기를 묻는다(N1 — 새로 고침 · 충돌 뒤 다시 열기).
       clearDraft(keyNow());
@@ -534,7 +564,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   // 운영실의 확인 대기 글은 상태 안내(요청 취소)부터. 원장님이 여는 확인 대기 · 공개 소식지는 주요 정보부터 고친다.
   // 운영실이 여는 공개 설명회·간담회 안내 글도 상태 안내([내리기])부터(고칠 수 없음 — 마감은 설명회 화면).
   if (row && statusOf(row) === 'pending' && !isOwner) step = 'request';
-  if (isEventRow && statusOf(row) === 'published' && !isOwner) step = 'request';
+  if (isEventRow && statusOf(row) === 'published' && !isOwner && !asking()) step = 'request';
   markNav();
 
   let dirty = resumed !== null || handoff !== undefined;
@@ -1185,6 +1215,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       root.append(h('div', { class: 'adm-return-box', role: 'note', 'data-return-reason': '' }, h('p', { class: 'adm-return-box__t' }, '돌려보낸 사유'), h('p', {}, reason)));
     }
     if (resumed && step !== 'request') root.append(resumeBox());
+    const eb = editBox();
+    if (eb && !(afterRequest && asking())) root.append(eb);
     if (step === 'pick') drawPick();
     else if (step === 'info') drawInfo(focusField);
     else if (step === 'make') drawMake();
@@ -3646,7 +3678,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       wrap,
       footer([
         btn('이전', 'prev', () => go(aiTemplate(state.template) ? 'make' : 'info')),
-        ...(fixing() ? [] : [btn('임시저장', 'draft', () => void saveDraftToServer())]),
+        ...(fixing() || asking() ? [] : [btn('임시저장', 'draft', () => void saveDraftToServer())]),
         btn('다음', 'next', () => {
           const p = problems(false);
           if (p) return showProblem(p);
@@ -3704,13 +3736,18 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function drawRequest(): void {
     const scope = h('div', { 'data-write-step': 'request' });
     root.append(scope);
-    if (row && statusOf(row) !== 'draft' && (!fixing() || afterRequest)) return drawDone(scope);
+    if (row && statusOf(row) !== 'draft' && (!(fixing() || asking()) || afterRequest)) return asking() ? drawAskDone(scope) : drawDone(scope);
 
     const report = h('div', { class: 'adm-section', 'data-write-check': 'loading' }, h('p', { class: 'adm-count', role: 'status' }, '검사하는 중…'));
     scope.append(
       h('section', { class: 'adm-section', 'aria-labelledby': 'write-check' }, h('h2', { class: 'adm-h2', id: 'write-check' }, '자동 검사'), report),
-      h('section', { class: 'adm-section', 'aria-labelledby': 'write-sum' }, h('h2', { class: 'adm-h2', id: 'write-sum' }, fixing() ? '고칠 글' : isOwner ? '공개할 글' : '요청할 글'), summaryCard(false)),
+      h('section', { class: 'adm-section', 'aria-labelledby': 'write-sum' }, h('h2', { class: 'adm-h2', id: 'write-sum' }, fixing() ? '고칠 글' : asking() ? '수정 요청할 글' : isOwner ? '공개할 글' : '요청할 글'), summaryCard(false)),
     );
+    // 센터 관리자의 공개 짝: 수정 요청을 보내지 않고 내릴 수도 있다(지금처럼 짝 [내리기])
+    if (asking()) {
+      const manage = pairManage();
+      if (manage) scope.append(manage);
+    }
     // 입시정보: [공개] 직전에 같은 확인 상자 + 노란 표시가 있으면 확인 칸(누르지 않으면 공개하지 않음 — submit, 1-F)
     if (isAdm() && ai.used?.allowed) {
       scope.append(
@@ -3732,10 +3769,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       scope,
       footer([
         btn('이전', 'prev', () => go('preview')),
-        ...(fixing() ? [] : [btn('임시저장', 'draft', () => void saveDraftToServer())]),
+        ...(fixing() || asking() ? [] : [btn('임시저장', 'draft', () => void saveDraftToServer())]),
         // 원장님 공개 글(소식지 · 입시정보): 글쓰기 화면(posts.ts 공개 글 [내리기] [고쳐서 공개])과 같게 [내리기]. 설명회·간담회는 짝 칸(pairManage)에서 내린다
         ...(canUnpublish() ? [btn(ACTION_LABEL.unpublish, 'unpublish', () => void unpublish())] : []),
-        btn(final === 'fix-publish' ? fixLabel() : ACTION_LABEL[final], final, () => void submit(), true),
+        asking()
+          ? btn(ereq?.status === 'returned' ? EDIT_TEXT.resend : EDIT_TEXT.send, 'edit-request', () => void submit(), true)
+          : btn(final === 'fix-publish' ? fixLabel() : ACTION_LABEL[final], final, () => void submit(), true),
       ]),
     );
     void runCheck().then(({ hits, p }) => drawReport(report, hits, p));
@@ -3865,10 +3904,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       return fail(ALLOWED_TEXT.confirmFirst, root.querySelector<HTMLElement>('[data-allowed-confirm]'));
     }
     if (!gate.pass(hits)) {
-      fail(requestVerdictText(hits, isOwner));
+      fail(asking() ? requestVerdictText(hits, isOwner).replace('확인 요청하지', '수정 요청을 보내지') : requestVerdictText(hits, isOwner));
       report?.scrollIntoView({ block: 'start' });
       return;
     }
+    // 센터 관리자의 공개 짝: 공개 글 · 일정은 그대로 두고 바뀐 칸만 수정 요청으로(묶음 ER)
+    if (asking()) return sendEditRequest();
     // AI 문장을 쓴 글: 운영실은 임시저장 글에만 원본 기록을 쓸 수 있다(post_sources 정책) — 임시저장 → 기록 → 확인 요청
     if (needsSources() && !isOwner && (!row || statusOf(row) === 'draft')) {
       const first = await save('draft');
@@ -3912,6 +3953,139 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       fail(notes.join(' '));
       toast(notes.join(' '), 'error');
     }
+  }
+
+  /**
+   * 수정 요청 상자(걸음마다 맨 위). 센터 관리자: 공개 짝이면 "고친 내용은 수정 요청으로" 안내, 보낸 요청이 있으면 상태(수정 요청 중 · 돌려보냄과 사유) + [수정 요청 거두기].
+   * 총괄 관리자: 열린 요청이 있으면 안내 + [수정 요청 보기](확인 대기 화면).
+   */
+  function editBox(): HTMLElement | null {
+    if (!row || edit?.state !== 'on') return null;
+    if (isOwner) {
+      if (!ereq || ereq.status !== 'open') return null;
+      return h(
+        'div',
+        { class: 'adm-return-box', role: 'note', 'data-edit-owner-note': '' },
+        h('p', { class: 'adm-return-box__t' }, EDIT_TEXT.open),
+        h('p', {}, EDIT_TEXT.ownerNote),
+        h('a', { class: 'adm-btn adm-btn--small', href: `/admin/review/#edit-${row.id}`, 'data-edit-open': String(row.id) }, EDIT_TEXT.ownerOpen),
+      );
+    }
+    if (!asking()) return null;
+    if (!ereq) return h('div', { class: 'adm-return-box', role: 'note', 'data-edit-box': 'none' }, h('p', {}, EDIT_TEXT.managerNote));
+    const returned = ereq.status === 'returned';
+    const when = ereq.requested_at ? `${formatDateTime(ereq.requested_at)} 보냄` : '';
+    return h(
+      'div',
+      { class: 'adm-return-box', role: 'note', 'data-edit-box': ereq.status },
+      h('p', { class: 'adm-return-box__t' }, returned ? `수정 요청 ${EDIT_TEXT.returned}` : EDIT_TEXT.open, when ? h('span', { class: 'adm-help' }, ` · ${when}`) : null),
+      returned && ereq.return_reason ? h('p', { 'data-edit-reason': '' }, `돌려보낸 사유: ${ereq.return_reason}`) : null,
+      h('p', {}, returned ? EDIT_TEXT.returnedNote : EDIT_TEXT.openNote),
+      h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-action': 'edit-withdraw', onclick: () => void withdrawRequest() }, EDIT_TEXT.withdraw),
+    );
+  }
+
+  /** 센터 관리자의 공개 짝 [수정 요청 보내기]: 공개 글 · 일정과 다른 칸만 보낸다. 공개 글의 파일은 그대로(반영할 때 총괄 쪽이 정리) */
+  async function sendEditRequest(): Promise<void> {
+    if (!row || !eventRow) return;
+    const checked = validateEventForm(evOut(), state.title);
+    if (!checked.values) return fail(checked.problems[0]?.message ?? '일정 칸을 확인하세요.', fieldEl(checked.problems[0]?.field));
+    const post = postPayload({
+      type: 'notice',
+      center_id: (row.center_id as string | null) ?? null,
+      category: state.category,
+      title: state.title,
+      summary: state.summary,
+      body: state.body,
+      cover: state.cover,
+      images: state.images,
+      files: state.files,
+      pinned: state.pinned,
+      consent: false,
+      needsConsent: false,
+      status: 'published',
+      template_data: tdata(),
+    });
+    const pv = postChanges(row, post);
+    const evAll = eventPayload(checked.values, null);
+    // 대상 학년 · 재원생 대상 칸이 없는 DB(묶음 ET 전)에서는 두 칸을 보내지 않는다(그 칸은 지금 화면에서도 잠겨 있다)
+    if (targetLocked()) {
+      delete evAll.target_grades;
+      delete evAll.enrolled_only;
+    }
+    const ev = eventChanges(eventRow, evAll);
+    if (!Object.keys(pv).length && !Object.keys(ev).length) return fail(EDIT_TEXT.noChange);
+    const res = await submitEditRequest(ctx.supabase, row, pv, Object.keys(ev).length ? ev : null, ereq);
+    if (res.error) {
+      storeNow();
+      return fail(`${errorText(res.error)} 쓰던 내용은 이 기기에 남아 있습니다.`);
+    }
+    const prev = ereq ? mediaOf(withRequest(row, ereq)) : null;
+    for (const url of mediaAfterSubmit(original, prev, { cover: state.cover, images: state.images, files: state.files }, fresh)) await removeMedia(ctx.supabase, url);
+    fresh.clear();
+    window.clearTimeout(timer);
+    clearDraft(keyNow());
+    dirty = false;
+    unsaved = false;
+    resumed = null;
+    const again = await loadEditRequest(ctx.supabase, row.id);
+    if (again.state === 'on') {
+      edit = again;
+      ereq = again.req;
+    }
+    afterRequest = true;
+    draw();
+    announcer.textContent = EDIT_TEXT.sent;
+  }
+
+  /** [수정 요청 거두기]: 요청 줄을 지우고 요청에만 있던 파일을 지운 뒤 공개 글 값으로 다시 연다 */
+  async function withdrawRequest(): Promise<void> {
+    if (!row || !ereq) return;
+    if (!window.confirm(EDIT_TEXT.withdrawConfirm)) return;
+    setBusy(true);
+    const err = await withdrawEditRequest(ctx.supabase, ereq);
+    if (err) return fail(errorText(err));
+    const live = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
+    for (const url of [...mediaAfterWithdraw(original, mediaOf(withRequest(row, ereq))), ...[...fresh].filter((u) => !live.has(u))]) await removeMedia(ctx.supabase, url);
+    fresh.clear();
+    window.clearTimeout(timer);
+    clearDraft(keyNow());
+    ereq = null;
+    state = fromRow(row);
+    dirty = false;
+    unsaved = false;
+    resumed = null;
+    afterRequest = false;
+    setBusy(false);
+    toast(EDIT_TEXT.withdrawn);
+    go('info');
+  }
+
+  /** 수정 요청을 보낸 뒤: 상태 안내 + 요청한 글 + [내리기](짝) + 목록으로 */
+  function drawAskDone(scope: HTMLElement): void {
+    scope.append(
+      statusLine(),
+      h(
+        'div',
+        { class: 'adm-done-box', role: 'status', 'data-write-done': 'edit-request' },
+        h('p', { class: 'adm-done-box__t' }, '수정 요청을 보냈습니다'),
+        h('p', {}, EDIT_TEXT.openNote),
+        ereq ? h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-action': 'edit-withdraw', onclick: () => void withdrawRequest() }, EDIT_TEXT.withdraw) : null,
+      ),
+      h('section', { class: 'adm-section', 'aria-labelledby': 'write-sum' }, h('h2', { class: 'adm-h2', id: 'write-sum' }, '수정 요청한 글'), summaryCard(false)),
+    );
+    const manage = pairManage();
+    if (manage) scope.append(manage);
+    mountFooter(
+      scope,
+      footer([
+        h('a', { class: 'adm-btn', href: listHref(), 'data-action': 'list' }, fromEvents() ? EVENTS_LIST_LABEL : `${POST_TYPE_LABEL[typeOf()]} 목록으로`),
+        btn('더 고치기', 'edit-more', () => {
+          afterRequest = false;
+          go('info');
+        }, true),
+      ]),
+    );
   }
 
   // ── 요청 뒤(시안 op-5): 상태 안내 + 목록으로 · 새 글 만들기

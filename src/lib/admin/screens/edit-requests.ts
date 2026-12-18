@@ -190,7 +190,7 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
     if (!published) return fail(EDIT_TEXT.notPublished);
     setBusy(true);
     const hits = await runCheck();
-    if (!gate.pass(hits)) return fail(verdictText(hits).replace('공개하지 않았습니다', '반영하지 않았습니다'));
+    if (!gate.pass(hits)) return fail(verdictText(hits).replace('공개하지 않았습니다', '반영하지 않았습니다').replace('그대로 공개합니다', '그대로 반영합니다'));
     if (!window.confirm(EDIT_TEXT.applyConfirm)) return setBusy(false);
     const err = await applyEditRequest(ctx.supabase, req);
     if (err) return fail(errorText(err));

@@ -10,8 +10,8 @@
  * 이 파일은 DOM 을 쓰지 않는다(단위 시험 __tests__/edit-request.test.ts 가 바로 읽는다). 그리는 일은 screens/edit-requests.ts · posts.ts · write.ts.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { mediaToRemove, type MediaSet } from './review';
-import { toFiles, toImages } from '../posts';
+import { mediaToRemove, type MediaSet } from './review.ts';
+import { toFiles, toImages } from '../posts.ts';
 
 export type SaveError = { message?: string; code?: string };
 type AnyRow = Readonly<Record<string, unknown>>;
