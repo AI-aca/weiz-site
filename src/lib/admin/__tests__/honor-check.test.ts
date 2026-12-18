@@ -98,3 +98,64 @@ test('점수 머리 칸의 숫자가 아닌 점수 · 빈 칸도 막는다(명�
   const hits = honorHits('본문', body);
   assert.deepEqual(hits.map((x) => x.match), ['김O수 점수 숫자 아님', '이O진 점수 빈 칸']);
 });
+
+/** PR #266 재채점 막는 문제 1: 정상 꼴(학교 이름으로 시작하는 줄 · 순번 · 성함 · 학급 머리 칸)과 막힐 때의 안내(옛 코드에서 떨어진다) */
+const okHonor = (body: string) => publishCheck(postCheckFields(post(body))).filter((x) => x.kind === 'roster_name' || x.kind === 'roster_score');
+
+test('학교 이름으로 시작하는 줄은 학생 줄로 보지 않는다(가짜중 · 송도중 · 가짜고등학교 · 가짜여고)', () => {
+  for (const line of ['가짜중 수학 95점', '송도중 2학년 수학 98', '가짜고등학교 수학 평균 96점', '가짜여고 국어 97점', '- 가짜초 수학 95']) {
+    assert.deepEqual(okHonor(`[가짜] 소개\n${line}`), [], line);
+  }
+});
+
+test('머리 칸 순번 · 연번 · 번호 · 학급 · 반은 머리 줄, 성함은 이름 칸(가린 이름 · 95점이면 통과)', () => {
+  const tables = [
+    ['| 순번 | 이름 | 학교 | 점수 |', '| --- | --- | --- | --- |', '| 1 | 김O수 | 가짜중 | 95 |'],
+    ['| 성함 | 학교 | 점수 |', '| --- | --- | --- |', '| 김O수 | 가짜중 | 95 |'],
+    ['| 학급 | 이름 | 점수 |', '| --- | --- | --- |', '| 2반 | 김O수 | 95 |'],
+    ['| 연번 | 학교 | 점수 |', '| --- | --- | --- |', '| 1 | 가짜중 | 95 |'],
+    ['| 반 | 학생 | 점수 |', '| --- | --- | --- |', '| 3 | 김O수 | 95 |'],
+  ];
+  for (const t of tables) assert.deepEqual(okHonor(t.join('\n')), [], t[0]);
+  // 성함 칸은 이름 칸으로 검사한다(실명이면 가리지 않은 이름으로 막음 — 안내는 일반 이름 문구)
+  const hits = okHonor(['| 순번 | 성함 | 점수 |', '| --- | --- | --- |', '| 1 | 김민수 | 95 |'].join('\n'));
+  assert.deepEqual(hits.map((x) => [x.where, x.why]), [['본문 1번째 표 1째 줄', '가린 이름 꼴이 아닙니다.']]);
+});
+
+test('완화 뒤에도 고정 묶음 ①~⑨ 꼴 · 표 첫 줄 학생 · | 줄은 그대로 막힌다(회귀 고정 — 옛 코드에서도 통과)', () => {
+  const blocked = [
+    ['| 이름 | 학교 | 점수 |', '| --- | --- | --- |', '| 김민수 | 가짜중 | 85 |'].join('\n'), // ①
+    ['| 성명 | 학교 | 점수 |', '| --- | --- | --- |', '| 김민수 | 가짜중 | 95 |'].join('\n'), // ③
+    ['| 구분 | 학교 | 점수 |', '| --- | --- | --- |', '| 김민수 | 가짜중 | 95 |'].join('\n'), // ④-나
+    '[가짜] 소개\n김민수 A중 2 95', // ⑤
+    '[가짜] 소개\n- 김민수 가짜중 수학 98',
+    ['| 이름 | 점수 |', '| --- | --- |', '| 김O수 | A |'].join('\n'), // ⑥
+    ['| 이름 | 점수 |', '| --- | --- |', '| 김○수 | 95 |'].join('\n'), // ⑦
+    HEADLESS,
+    ['| 김민수 | 가짜중 | 2 | 95 |', '| --- | --- | --- | --- |'].join('\n'),
+    '[가짜] 소개\n| 김민수 | A중 | 2 | 95 |',
+  ];
+  for (const body of blocked) {
+    const hits = publishCheck(postCheckFields(post(body)));
+    assert.equal(verdict(hits), 'blocked', body);
+    assert.ok(!verdictText(hits).includes('김민수'), '알림에 실명을 적지 않는다');
+  }
+  // ⑧ 다른 분류는 새 규칙 없음
+  assert.equal(publishCheck(postCheckFields(post('가짜중 수학 85점', '센터 이모저모'))).filter((x) => x.kind === 'roster_score').length, 0);
+});
+
+test('학생 줄 첫 낱말로 막으면 오류 줄에 줄 자리 + 고치는 법 두 가지(가린 꼴 / 줄 앞에서 옮기기 · 문장으로)가 보인다', () => {
+  const hits = publishCheck(postCheckFields(post('[가짜] 소개\n올해 수학 평균 96점')));
+  assert.equal(verdict(hits), 'blocked');
+  const text = verdictText(hits);
+  assert.match(text, /본문 2째 줄 첫 낱말/);
+  assert.match(text, /학생 이름이면 가린 꼴\(예: 김O현\)로/);
+  assert.match(text, /이름이 아니면 그 낱말을 줄 앞에서 옮기거나 문장으로/);
+  assert.ok(!text.includes('가리지 않은 이름'), '이름이 아닐 수 있는 낱말을 "가리지 않은 이름"이라 하지 않는다');
+  assert.ok(!text.includes('올해'), '걸린 낱말 글자는 적지 않는다');
+  // 실명 표와 같이 걸리면 두 문장
+  const both = verdictText(publishCheck(postCheckFields(post(['| 이름 | 점수 |', '| --- | --- |', '| 김민수 | 95 |', '', '정하늘 수학 98'].join('\n')))));
+  assert.match(both, /가리지 않은 이름이 1개 있습니다\(본문 1번째 표 1째 줄\)/);
+  assert.match(both, /첫 낱말이 가린 이름 꼴이 아닙니다\(본문 5째 줄 첫 낱말\)/);
+  assert.ok(!both.includes('김민수') && !both.includes('정하늘'));
+});

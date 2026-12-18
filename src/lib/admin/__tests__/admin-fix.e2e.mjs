@@ -12,7 +12,8 @@
  * - C-5 · C-6 글 만들기 화면 수정 요청: 보내기 전 마지막 걸음은 끝남 아님 · 보낸 뒤 "서버에는 저장 전" 없음
  * - C-1 이 기기에 남은 새 글: [서버에 두고 새 글 쓰기] → 서버에 임시저장 → 빈 글 만들기
  * - C-8 손가락 기기에서 가리기 창 키보드 안내 숨김(CSS 규칙 확인)
- * 캡처: reports/admin-mock/fix1-*.png
+ * - X2 재채점(PR #266 막는 문제 1): 학교 이름으로 시작하는 줄 · 순번 · 성함 · 학급 머리 칸 표는 통과, 학생 줄 첫 낱말로 막으면 오류 줄 · 검사 목록에 줄 자리 + 고치는 법 두 가지
+ * 캡처: reports/admin-mock/fix1-*.png · fix2-*.png
  */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -22,9 +23,9 @@ import { tables as auditTables } from '../../../../scripts/admin-audit/screens.m
 import { EV, NP } from './event.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
-async function shot(page, name) {
+async function shot(page, name, prefix = 'fix1') {
   await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.setProperty('position', 'static'));
-  await page.screenshot({ path: path.join(OUT, `fix1-${name}.png`), fullPage: true });
+  await page.screenshot({ path: path.join(OUT, `${prefix}-${name}.png`), fullPage: true });
   await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.removeProperty('position'));
 }
 const writes = (log, table = 'posts') => log.filter((l) => l.table === table && l.method !== 'GET' && l.method !== 'HEAD');
@@ -183,6 +184,65 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
       await shot(page, `x2-blocked-${width}`);
     });
   }
+
+  // ── 재채점 막는 문제 1: 정상 꼴은 지나가고, 학생 줄 첫 낱말로 막을 때는 고치는 법 두 가지가 화면에 보인다(옛 코드에서 떨어진다)
+  await scenario('점검1219 X2 재채점 360px 길1: 학교 이름으로 시작하는 줄 · 순번 · 성함 · 학급 머리 칸 표 → [확인 요청] 지나감', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
+    await openHonor(page, base);
+    const body = [
+      '2학기 내신 우수자입니다.',
+      '',
+      '가짜중 수학 95점',
+      '송도중 2학년 수학 98',
+      '',
+      '| 순번 | 이름 | 학교 | 점수 |',
+      '| --- | --- | --- | --- |',
+      '| 1 | 김O수 | 가짜중 | 95 |',
+      '',
+      '| 성함 | 학교 | 점수 |',
+      '| --- | --- | --- |',
+      '| 이O진 | 가짜중 | 96 |',
+      '',
+      '| 학급 | 이름 | 점수 |',
+      '| --- | --- | --- |',
+      '| 2반 | 박O연 | 97 |',
+    ].join('\n');
+    await page.locator('[data-field="body"]').fill(body);
+    await pressUntil(page, page.locator('[data-post-actions] [data-action="request"]'), page.locator('[data-post-state="pending"]'));
+    assert.equal(await page.locator('[data-check-kind="roster_name"], [data-check-kind="roster_score"]').count(), 0, '정상 꼴이 명단 줄로 걸렸습니다');
+    assert.ok(writes(log).length > 0, '확인 요청이 저장되지 않았습니다');
+    await checkScreen(page, 'X2 재채점 통과 360', 360);
+    await shot(page, 'pass-360', 'fix2');
+  });
+
+  await scenario('점검1219 X2 재채점 360px 길1: 학생 줄 첫 낱말로 막으면 오류 줄 · 검사 목록에 줄 자리 + 고치는 법 두 가지(실명 없음)', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
+    await openHonor(page, base);
+    await page.locator('[data-field="body"]').fill('2학기 내신 우수자입니다.\n\n올해 수학 평균 96점');
+    for (let i = 0; i < 2; i += 1) {
+      await page.locator('[data-post-actions] [data-action="request"]').click();
+      const err = page.locator('[data-post-error]:not([hidden])');
+      await err.waitFor();
+      const said = await err.innerText();
+      assert.match(said, /본문 3째 줄 첫 낱말/, `오류 줄에 줄 자리가 없습니다 — ${said}`);
+      assert.match(said, /학생 이름이면 가린 꼴\(예: 김O현\)로/, `오류 줄에 가린 꼴 안내가 없습니다 — ${said}`);
+      assert.match(said, /이름이 아니면 그 낱말을 줄 앞에서 옮기거나 문장으로/, `오류 줄에 옮기기 안내가 없습니다 — ${said}`);
+      assert.doesNotMatch(said, /가리지 않은 이름|올해/, `이름이 아닐 수 있는 낱말을 "가리지 않은 이름"이라 했거나 낱말을 적었습니다 — ${said}`);
+    }
+    const item = page.locator('[data-check-report] [data-check-kind="roster_name"]');
+    await item.waitFor();
+    assert.match(await item.locator('.adm-progress__t').innerText(), /학생 줄 첫 낱말 1건 확인/);
+    assert.match(await item.locator('[data-check-note="honor-first"]').innerText(), /학생 이름이면 가린 꼴.*이름이 아니면 그 낱말을 줄 앞에서 옮기거나 문장으로/);
+    assert.equal(await item.locator('[data-check-note=""]').count(), 0, '첫 낱말만 걸렸는데 "O 로 바꾸라" 안내가 나옵니다');
+    assert.equal((await item.locator('[data-check-hit]').innerText()).trim(), '본문 3째 줄 첫 낱말');
+    assert.doesNotMatch(await item.innerText(), /가리지 않은 이름|올해/);
+    await page.waitForTimeout(300);
+    assert.equal(writes(log).length, 0, '막힌 글이 저장되었습니다');
+    await checkScreen(page, 'X2 재채점 안내 360', 360);
+    await shot(page, 'guide-360', 'fix2');
+  });
 
   await scenario('점검1219 X1 360px: 명단 칸 — 이름 가린 꼴 · 85점 줄 알림 · 붙여넣기 · 본문 명단 문법 · 보내는 값에 실명 없음', async () => {
     const page = await newPage(360);
