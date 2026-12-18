@@ -243,7 +243,10 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
       await dlg.getByLabel('희망 날짜').fill(nextDow(0));
       await dlg.getByLabel('희망 시간').selectOption('토요일 오후');
       await dlg.getByLabel('학생 이름').fill('전화예약');
+      assert.equal((await dlg.locator('.adm-field > label').filter({ hasText: /^(학교|유치원)/ }).innerText()).replace(/\s+/g, ' ').trim(), '학교 (필수)');
       await dlg.getByLabel('학년').selectOption('유치부(7세)');
+      // 넣기 양식도 유치부면 "유치원 (선택)"(방문자 양식과 같게, PR #260 재채점 권고 1)
+      assert.equal((await dlg.locator('.adm-field > label').filter({ hasText: /^(학교|유치원)/ }).innerText()).replace(/\s+/g, ' ').trim(), '유치원 (선택)');
       await dlg.getByLabel('학부모 연락처').fill('010-2222-3333');
       await dlg.getByLabel('수학 교과').check();
       await dlg.locator('[data-create-save]').click();
@@ -273,6 +276,8 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
       });
       await detail.getByRole('button', { name: '닫기' }).click();
       await page.locator('.adm-card', { hasText: '전화예약' }).waitFor();
+      // 목록 카드에도 상세 창과 같은 "관리자가 넣음 (넣은 사람)"(첫 채점 권고 7)
+      assert.ok((await page.locator('.adm-card', { hasText: '전화예약' }).locator('.adm-card__meta').allTextContents()).includes(`관리자가 넣음 (${MANAGER.name})`), `${width}: 카드에 관리자가 넣음`);
     });
   }
 
@@ -337,6 +342,13 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
     const form = await openEdit(dialog);
     // 학교 칸도 넣기 양식처럼 (필수) 표시(유치부만 비워도 됨 — 안내 글)
     assert.match(await form.locator('label', { hasText: '학교' }).innerText(), /\(필수\)/);
+    // 유치부를 고르면 방문자 양식처럼 "유치원 (선택)", 되돌리면 "학교 (필수)"(PR #260 재채점 권고 1)
+    const schoolLabel = form.locator('.adm-field > label').filter({ hasText: /^(학교|유치원)/ });
+    const g0 = await form.getByLabel('학년').inputValue();
+    await form.getByLabel('학년').selectOption('유치부(7세)');
+    assert.equal((await schoolLabel.innerText()).replace(/\s+/g, ' ').trim(), '유치원 (선택)');
+    await form.getByLabel('학년').selectOption(g0);
+    assert.equal((await schoolLabel.innerText()).replace(/\s+/g, ' ').trim(), '학교 (필수)');
     await form.getByLabel('학교').fill('청라중');
     await form.locator('[data-edit-save]').click();
     await page.locator('dialog[open] [data-detail-notice]').waitFor();

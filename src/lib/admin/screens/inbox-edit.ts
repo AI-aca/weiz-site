@@ -54,6 +54,13 @@ const REQ = () => h('span', { class: 'adm-req' }, ' (필수)');
 const OPT = () => h('span', { class: 'adm-req' }, ' (선택)');
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+/** 학교 칸 이름: 유치부(7세)면 방문자 양식(lib/booking-more.ts syncSchool)처럼 "유치원 (선택)", 아니면 "학교 (필수)" — 고치기 · 넣기 양식 같게(PR #260 재채점 권고 1) */
+function setSchoolLabel(label: Element | null, grade: string): void {
+  if (!label) return;
+  const kinder = grade === KINDER_GRADE;
+  label.replaceChildren(kinder ? '유치원' : '학교', kinder ? OPT() : REQ());
+}
+
 interface CenterHours {
   id: string;
   name: string;
@@ -194,6 +201,9 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
       labelled(ids.grade, '학년', REQ(), controls.grade as HTMLElement),
       labelled(ids.parent_phone, '학부모 연락처', REQ(), controls.parent_phone as HTMLElement, '숫자만 적어도 됩니다. 예: 01012345678'),
     ];
+    const schoolLabel = fields[1].querySelector('label');
+    setSchoolLabel(schoolLabel, before.grade);
+    controls.grade?.addEventListener('change', () => setSchoolLabel(schoolLabel, controls.grade?.value ?? ''));
     let choices: EventChoice[] = [];
     if (kind === 'event') {
       const list = (await eventChoices(ctx, str(row.center_id))) ?? [];
@@ -431,6 +441,7 @@ function openCreate(ctx: AdminContext, centers: { id: string; name: string }[], 
     timeField.hidden = k === 'event' || !k;
     interestField.hidden = k === 'event' || !k;
     schoolHelp.hidden = grade.value !== KINDER_GRADE;
+    setSchoolLabel(form.querySelector(`label[for="${id('school')}"]`), grade.value);
     void loadEvents();
   }
   for (const b of kindBoxes) b.addEventListener('change', sync);
