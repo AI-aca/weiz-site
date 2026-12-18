@@ -574,3 +574,51 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
     });
   }
 }
+
+/** 관리자 글 목록 찾기(운영 점검 1차 Item 166 가-9, ../post-find.ts): 제목 · 요약 · 본문 낱말, 낱말 여럿은 모두 든 글, 0건 화면 읽기 */
+export async function postFindScenarios({ scenario, newPage, ref, base }) {
+  const posts = () => {
+    const t = auditTables();
+    const like = t.posts.find((p) => p.type === 'notice');
+    const post = (o) => ({ ...like, summary: null, body: '[가짜] 본문입니다.', status: 'published', ...o });
+    return [
+      post({ id: 41, title: '[가짜] 겨울방학 특강 안내' }),
+      post({ id: 42, title: '[가짜] 학부모 간담회', summary: '[가짜] 겨울방학 일정을 함께 안내합니다.' }),
+      post({ id: 43, title: '[가짜] 개강 안내', body: '[가짜] 본문에만 겨울방학 낱말이 있습니다.' }),
+      post({ id: 44, title: '[가짜] 여름 행사 (100%)' }),
+    ];
+  };
+  for (const width of [360, 1280]) {
+    await scenario(`운영 점검 관리자 글 찾기 ${width}px 공지사항: 제목 · 요약 · 본문 낱말, 낱말 둘은 모두 든 글, 0건 화면 읽기, 비우면 전체`, async () => {
+      const page = await newPage(width);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: posts() } });
+      await page.goto(`${base}/admin/notices/`);
+      await page.locator('[data-find-form]').waitFor();
+      await page.locator('.adm-count', { hasText: '4건' }).waitFor();
+      const titles = async () => (await page.locator('.adm-list .adm-card__title').allTextContents()).sort();
+      const find = async (text, want) => {
+        await page.locator('[data-find-text]').fill(text);
+        await page.locator('[data-find-submit]').click();
+        await page.locator('.adm-count', { hasText: want }).first().waitFor();
+      };
+      await find('겨울방학', '3건');
+      assert.deepEqual(await titles(), ['[가짜] 개강 안내', '[가짜] 겨울방학 특강 안내', '[가짜] 학부모 간담회']);
+      const sent = log.filter((l) => l.table === 'posts' && l.method === 'GET').map((l) => decodeURIComponent(l.search)).at(-1);
+      assert.match(sent, /or=\(and\(or\(title\.ilike\.\*겨울방학\*,summary\.ilike\.\*겨울방학\*,body\.ilike\.\*겨울방학\*\)\)\)/);
+      await checkScreen(page, `관리자 글 찾기 ${width}`, width);
+      await page.screenshot({ path: path.join(OUT, `ops-fix-3-admin-post-find-${width}.png`), fullPage: true });
+
+      await find('겨울방학  특강', '1건');
+      assert.deepEqual(await titles(), ['[가짜] 겨울방학 특강 안내']);
+      // 특수 글자(괄호 · %)는 조건을 깨지 않는다
+      await find('행사 (100%)', '1건');
+      assert.deepEqual(await titles(), ['[가짜] 여름 행사 (100%)']);
+      await page.locator('[data-find-text]').fill('없는낱말');
+      await page.locator('[data-find-submit]').click();
+      await page.getByText('조건에 맞는 공지사항 글이 없습니다.').waitFor();
+      assert.equal(await page.locator('.adm-count[role="status"] [data-empty-status]').textContent(), '맞는 공지사항 글 없음');
+      await find('', '4건');
+      assert.equal((await titles()).length, 4);
+    });
+  }
+}
