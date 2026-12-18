@@ -908,7 +908,18 @@ test('센터 선택: 좌표가 있는 센터가 있으면 [내 위치에서 가�
     assert.deepEqual(after.slice(0, 3), ['청라센터', '시흥배곧센터', '송도센터'], `${width}: 가까운 순`);
     assert.deepEqual(after.slice(3), before.filter((n) => !after.slice(0, 3).includes(n)), `${width}: 좌표 없는 센터는 맨 뒤 · 원래 차례`);
     const dist = await picker.locator('[data-distance]').allTextContents();
-    assert.match(dist[0], /^ · 약 \d/, `${width}: 거리 표시`);
+    assert.match(dist[0], /^\u00a0· 약\u00a0\d/, `${width}: 거리 표시(줄은 "·" 뒤에서만 바뀜)`);
+    // "약 12km" 는 한 줄, "·" 는 앞 글자(동 이름)와 같은 줄 — 줄 첫머리 "·" 없음
+    const split = await picker.locator('[data-distance]').evaluateAll((els) => els.filter((el) => el.firstChild).flatMap((el) => {
+      const t = el.firstChild;
+      const top = (node, from, to) => { const r = document.createRange(); r.setStart(node, from); r.setEnd(node, to); return [...new Set([...r.getClientRects()].map((x) => Math.round(x.top)))]; };
+      const prev = el.previousSibling ?? el.parentElement.firstChild;
+      const before = top(prev, Math.max(0, prev.textContent.trimEnd().length - 1), prev.textContent.trimEnd().length);
+      const dot = top(t, 1, 2);
+      const km = top(t, 3, t.textContent.length);
+      return km.length !== 1 || dot[0] !== before.at(-1) ? [el.parentElement.textContent.trim()] : [];
+    }));
+    assert.deepEqual(split, [], `${width}: 거리 줄바꿈`);
     assert.equal(dist.at(-1), '', `${width}: 좌표 없는 센터는 거리 없음`);
     await picker.screenshot({ path: path.join(SHOTS, `centers-locate-sorted-${width}.png`) });
     assert.deepEqual(errors, []);

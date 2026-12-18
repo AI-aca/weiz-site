@@ -107,7 +107,8 @@ const locatable = canLocate(centers);
             const c = coords(li);
             const km = c ? haversineKm(me.latitude, me.longitude, c.lat, c.lng) : Infinity;
             const label = li.querySelector<HTMLElement>('[data-distance]');
-            if (label) label.textContent = Number.isFinite(km) ? ` · ${distanceText(km)}` : '';
+            // 줄을 바꾸면 "·" 뒤에서만("약 / 12km" · 줄 첫머리 "·" 없게, 360 시흥배곧 2026-12-19): 앞 칸 · 약 뒤는 줄 안 바꿈 칸
+            if (label) label.textContent = Number.isFinite(km) ? `\u00a0· ${distanceText(km).replace(' ', '\u00a0')}` : '';
             return { li, km, index: Number(li.dataset.index) };
           });
           ranked.sort((a, b) => a.km - b.km || a.index - b.index);
