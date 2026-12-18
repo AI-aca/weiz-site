@@ -252,8 +252,9 @@ begin
     elsif p_kind = 'inquiries' and v_key = 'event' and v_val ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
       select left(title, 40) into v_title from public.events where id = v_val::uuid;
       v_parts := v_parts || ('설명회 ' || coalesce(v_title, '(지워진 일정)'));
-    elsif p_kind = 'inquiries' and v_key in ('from', 'to') and v_val ~ '^\d{4}-\d{2}-\d{2}$' then
-      v_parts := v_parts || ((case v_key when 'from' then '기간 시작 ' else '기간 끝 ' end) || v_val);
+    elsif p_kind = 'inquiries' and v_key in ('received_from', 'received_to', 'visit_from', 'visit_to') and v_val ~ '^\d{4}-\d{2}-\d{2}$' then
+      v_parts := v_parts || ((case v_key when 'received_from' then '접수 ' when 'received_to' then '접수 ~'
+                                         when 'visit_from' then '희망 날짜 ' else '희망 날짜 ~' end) || v_val);
     elsif p_kind = 'inquiries' and v_key = 'hidden' and jsonb_typeof(f -> v_key) = 'boolean' then
       if (f ->> v_key)::boolean then v_parts := v_parts || '숨긴 예약만'::text; end if;
     elsif p_kind = 'inquiries' and v_key = 'search' and jsonb_typeof(f -> v_key) = 'boolean' then
@@ -459,8 +460,9 @@ begin
     elsif p_kind = 'inquiries' and v_key = 'event' and v_val ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
       select left(title, 40) into v_title from public.events where id = v_val::uuid;
       v_parts := v_parts || ('설명회 ' || coalesce(v_title, '(지워진 일정)'));
-    elsif p_kind = 'inquiries' and v_key in ('from', 'to') and v_val ~ '^\d{4}-\d{2}-\d{2}$' then
-      v_parts := v_parts || ((case v_key when 'from' then '기간 시작 ' else '기간 끝 ' end) || v_val);
+    elsif p_kind = 'inquiries' and v_key in ('received_from', 'received_to', 'visit_from', 'visit_to') and v_val ~ '^\d{4}-\d{2}-\d{2}$' then
+      v_parts := v_parts || ((case v_key when 'received_from' then '접수 ' when 'received_to' then '접수 ~'
+                                         when 'visit_from' then '희망 날짜 ' else '희망 날짜 ~' end) || v_val);
     elsif p_kind = 'inquiries' and v_key = 'hidden' and jsonb_typeof(f -> v_key) = 'boolean' then
       if (f ->> v_key)::boolean then v_parts := v_parts || '숨긴 예약만'::text; end if;
     elsif p_kind = 'inquiries' and v_key = 'search' and jsonb_typeof(f -> v_key) = 'boolean' then
@@ -660,7 +662,7 @@ select public._sx_check(302, '송도 관리자: 청라 예약 명단 안 됨', n
 select public._sx_check(303, '송도 관리자: 5개 센터 전체 안 됨', not public.admin_export_check('inquiries', null));
 select public._sx_check(304, '송도 관리자: 합격 실적 안 됨', not public.admin_export_check('results', null));
 select public._sx_try(305, '송도 관리자: 송도 명단 기록', 'ok:1',
-  $q$select public.admin_export_log('inquiries', 'songdo', 3, '{"status":"new","kind":"event","event":"00000000-0000-4000-8000-0000005ae001","from":"2026-12-01","to":"2026-12-31","hidden":false,"search":true}')$q$);
+  $q$select public.admin_export_log('inquiries', 'songdo', 3, '{"status":"new","kind":"event","event":"00000000-0000-4000-8000-0000005ae001","received_from":"2026-12-01","received_to":"2026-12-31","visit_from":"2026-12-20","hidden":false,"search":true}')$q$);
 select public._sx_try(306, '송도 관리자: 청라 이름으로 기록 거절', 'fail:42501', $q$select public.admin_export_log('inquiries', 'cheongna', 3, '{}')$q$);
 select public._sx_try(307, '송도 관리자: 5개 센터 전체로 기록 거절', 'fail:42501', $q$select public.admin_export_log('inquiries', null, 3, '{}')$q$);
 select public._sx_try(308, '송도 관리자: 합격 실적 기록 거절', 'fail:42501', $q$select public.admin_export_log('results', null, 3, '{}')$q$);
@@ -681,7 +683,7 @@ select public._sx_check(317, '기록: 누가(관리자 이름 · 권한 — DB �
              and center_id = 'songdo' and created_at = now()
              and summary = '예약 명단 내려받기: 송도센터 3건'
              and (meta ->> 'rows')::int = 3
-             and meta ->> 'conditions' = '설명회 [가짜]정원 2 설명회 · 기간 시작 2026-12-01 · 종류 설명회·간담회·행사 참석 · 글자 찾기 씀(찾은 글은 적지 않음) · 상태 새 예약 · 기간 끝 2026-12-31'));
+             and meta ->> 'conditions' = '설명회 [가짜]정원 2 설명회 · 종류 설명회·간담회·행사 참석 · 접수 2026-12-01 · 접수 ~2026-12-31 · 글자 찾기 씀(찾은 글은 적지 않음) · 상태 새 예약 · 희망 날짜 2026-12-20'));
 select public._sx_check(318, '기록에 개인정보 · 찾는 글 없음', not exists (select 1 from public.audit_logs where action = 'inquiry.export' and (summary || meta::text) ~ '김민수|010\d'));
 select public._sx_check(319, '함수는 행위자를 받지 않는다(인자 넷 — 이름 · 권한 · 시각은 서버가)',
   (select pronargs = 4 from pg_proc where proname = 'admin_export_log'));
@@ -1006,8 +1008,9 @@ begin
     elsif p_kind = 'inquiries' and v_key = 'event' and v_val ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
       select left(title, 40) into v_title from public.events where id = v_val::uuid;
       v_parts := v_parts || ('설명회 ' || coalesce(v_title, '(지워진 일정)'));
-    elsif p_kind = 'inquiries' and v_key in ('from', 'to') and v_val ~ '^\d{4}-\d{2}-\d{2}$' then
-      v_parts := v_parts || ((case v_key when 'from' then '기간 시작 ' else '기간 끝 ' end) || v_val);
+    elsif p_kind = 'inquiries' and v_key in ('received_from', 'received_to', 'visit_from', 'visit_to') and v_val ~ '^\d{4}-\d{2}-\d{2}$' then
+      v_parts := v_parts || ((case v_key when 'received_from' then '접수 ' when 'received_to' then '접수 ~'
+                                         when 'visit_from' then '희망 날짜 ' else '희망 날짜 ~' end) || v_val);
     elsif p_kind = 'inquiries' and v_key = 'hidden' and jsonb_typeof(f -> v_key) = 'boolean' then
       if (f ->> v_key)::boolean then v_parts := v_parts || '숨긴 예약만'::text; end if;
     elsif p_kind = 'inquiries' and v_key = 'search' and jsonb_typeof(f -> v_key) = 'boolean' then

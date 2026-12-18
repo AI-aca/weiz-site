@@ -226,8 +226,9 @@ begin
     elsif p_kind = 'inquiries' and v_key = 'event' and v_val ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
       select left(title, 40) into v_title from public.events where id = v_val::uuid;
       v_parts := v_parts || ('설명회 ' || coalesce(v_title, '(지워진 일정)'));
-    elsif p_kind = 'inquiries' and v_key in ('from', 'to') and v_val ~ '^\d{4}-\d{2}-\d{2}$' then
-      v_parts := v_parts || ((case v_key when 'from' then '기간 시작 ' else '기간 끝 ' end) || v_val);
+    elsif p_kind = 'inquiries' and v_key in ('received_from', 'received_to', 'visit_from', 'visit_to') and v_val ~ '^\d{4}-\d{2}-\d{2}$' then
+      v_parts := v_parts || ((case v_key when 'received_from' then '접수 ' when 'received_to' then '접수 ~'
+                                         when 'visit_from' then '희망 날짜 ' else '희망 날짜 ~' end) || v_val);
     elsif p_kind = 'inquiries' and v_key = 'hidden' and jsonb_typeof(f -> v_key) = 'boolean' then
       if (f ->> v_key)::boolean then v_parts := v_parts || '숨긴 예약만'::text; end if;
     elsif p_kind = 'inquiries' and v_key = 'search' and jsonb_typeof(f -> v_key) = 'boolean' then
