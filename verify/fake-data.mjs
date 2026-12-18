@@ -1025,6 +1025,13 @@ export const FAKE_HIDDEN_CENTERS = (process.env.FAKE_HIDDEN_CENTERS ?? '')
   .map((s) => s.trim())
   .filter(Boolean);
 
+/**
+ * 가짜 센터 좌표([가짜] 격자 값 — 실제 위치가 아님): [내 위치에서 가까운 센터] 거리순 시험용(방문자 점검 2026-12-19 가1).
+ * 세 센터만 좌표가 있고 김포한강 · 산본은 없다(좌표 없는 센터는 맨 뒤). 좌표가 하나도 없는 상태(단추 숨김)는
+ * 일반 빌드(폴백 JSON 에 좌표 없음)를 보는 src/components/hub/tests/locate.test.ts 가 본다.
+ */
+export const FAKE_COORDS = { songdo: { lat: 37.0, lng: 127.0 }, cheongna: { lat: 37.2, lng: 127.0 }, baegot: { lat: 37.1, lng: 127.0 } };
+
 export const FAKE_CENTERS = fallback.map((c) => ({
   ...c,
   address: null,
@@ -1032,8 +1039,8 @@ export const FAKE_CENTERS = fallback.map((c) => ({
   kakao_url: null,
   hours: null,
   map_url: null,
-  lat: null,
-  lng: null,
+  lat: FAKE_COORDS[c.id]?.lat ?? null,
+  lng: FAKE_COORDS[c.id]?.lng ?? null,
   corp_name: null,
   ceo_name: null,
   biz_no: null,
