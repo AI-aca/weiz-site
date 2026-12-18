@@ -11,7 +11,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
-import { GUARDED, dbWrite, eventFk, inquiryInsertCheck, newsletterClash, pairCheck, postViewsRead, rpcCall } from './db-rules.mjs';
+import { GUARDED, dbWrite, editRequestRest, eventFk, inquiryInsertCheck, newsletterClash, pairCheck, postViewsRead, rpcCall } from './db-rules.mjs';
 import { resultRest } from '../../../../verify/fake-results.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -231,6 +231,12 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     const method = req.method();
     const body = req.postData() ? JSON.parse(req.postData()) : null;
     log.push({ method, table, search: decodeURIComponent(url.search), body });
+
+    // 공개 글 수정 요청(묶음 ER): tables.post_edit_requests 가 없으면 적용 전 DB(표 · 함수 404), 있으면 db-rules.mjs editRequestRest
+    if (table === 'post_edit_requests' || table.startsWith('post_edit_request_')) {
+      const r = editRequestRest({ table, method, params: url.searchParams, body, admin, tables, accept: req.headers()['accept'] ?? '', now: `2026-12-06T0${Math.min(9, ++tick)}:45:00Z` });
+      return route.fulfill({ status: r.status ?? 200, headers: CORS, json: r.json });
+    }
 
     // 예약 숨김 칸이 없는 DB(묶음 HV 미적용): 그 칸을 쓰면 PostgREST 와 같은 오류(HEAD 는 본문 없음 — supabase-js 는 빈 글의 오류로 받는다)
     if (table === 'inquiries' && !inquiryHidden) {
