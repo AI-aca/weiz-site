@@ -729,6 +729,59 @@ test('맨 위 넘김 화면(센터): 6초 넘김 · 이전/멈춤/다음 · 키�
   await n.context.close();
 });
 
+test('공지사항 구역 머리: [전체 보기 →] 옆에 이 센터로 거른 일정 목록 링크 — 네 센터 모두 · 글 0건이어도 보임(방문자 점검 2026-12-19 나1)', async () => {
+  for (const width of [360, 1280]) {
+    for (const id of ['songdo', 'cheongna', 'baegot', 'gimpo']) {
+      // 공지 0건(조회가 빈 표)이어도 일정 링크는 남는다(전체 보기만 감춤)
+      const data = id === 'cheongna' ? { ...DATA, posts: [] } : DATA;
+      const { page, errors, context } = await open(`/${id}/`, width, { data });
+      const head = page.locator('#notice .crow-head');
+      await head.scrollIntoViewIfNeeded();
+      const link = head.locator(`a[href="/events/?center=${id}"]`);
+      assert.equal(await link.count(), 1, `${id} ${width}: 일정 링크`);
+      assert.equal(await link.isVisible(), true, `${id} ${width}`);
+      assert.equal((await link.textContent()).replace(/\s+/g, ' ').trim(), '설명회·간담회·행사 일정 →', `${id} ${width}`);
+      // 모양은 [전체 보기 →] 알약과 같은 계열(.more-link)
+      assert.equal(await link.evaluate((a) => a.classList.contains('more-link')), true);
+      const box = await link.boundingBox();
+      assert.ok(box.height >= 44, `${id} ${width}: 높이 ${box.height}`);
+      assert.ok(box.x >= 0 && box.x + box.width <= width, `${id} ${width}: 화면 밖`);
+      if (id === 'cheongna') {
+        await page.waitForFunction(() => document.querySelector('#notice')?.dataset.loaded === 'ok', undefined, { timeout: STALL_WAIT_MS });
+        assert.equal(await page.locator('#notice [data-more]').isHidden(), true, '0건이면 전체 보기는 감춤');
+        assert.equal(await link.isVisible(), true, '0건이어도 일정 링크는 보임');
+      }
+      if (id === 'songdo' || id === 'cheongna') await head.screenshot({ path: path.join(SHOTS, `notice-events-link-${id}-${width}.png`) });
+      assert.deepEqual(errors, [], `${id} ${width}`);
+      await context.close();
+    }
+  }
+});
+
+test('센터 구역 메뉴: 메뉴에 없는 구역(예약 #reserve)에 있으면 아무 칩도 강조하지 않고, 메뉴에 있는 구역으로 돌아오면 다시 강조(방문자 점검 2026-12-19 다8)', async () => {
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open('/songdo/', width);
+    await page.waitForLoadState('load');
+    const current = () => page.locator('[data-center-chips] a[aria-current="true"]').evaluateAll((els) => els.map((a) => a.dataset.chip));
+    // 맨 위(센터 소개)에서 머리 예약 단추로 곧바로 예약 구역에 간 경우(점검 재현)
+    await page.waitForFunction(() => document.querySelector('[data-center-chips] a[aria-current="true"]')?.dataset.chip === 'about');
+    await page.locator('.center-header__cta').click();
+    await page.waitForFunction(() => Math.abs(document.querySelector('#reserve').getBoundingClientRect().top) < 400);
+    await page.waitForTimeout(600);
+    assert.deepEqual(await current(), [], `${width}: #reserve 에서 강조된 칩`);
+    await page.screenshot({ path: path.join(SHOTS, `chips-at-reserve-${width}.png`) });
+    // 오시는 길로 돌아오면 그 칩
+    await page.locator('#map').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await page.waitForFunction(() => document.querySelector('[data-center-chips] a[aria-current="true"]')?.dataset.chip === 'map', undefined, { timeout: 5000 });
+    // 다시 예약 구역 — 앞 칩(오시는 길)이 남지 않는다
+    await page.locator('#reserve').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await page.waitForTimeout(600);
+    assert.deepEqual(await current(), [], `${width}: 오시는 길 → 예약에서 강조된 칩`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test('조회는 모두 GET(읽기)만', () => {
   assert.ok(requests.length > 0);
   assert.ok(requests.every((m) => m === 'GET'), `GET 외 요청: ${[...new Set(requests)]}`);
