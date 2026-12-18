@@ -1,0 +1,234 @@
+/**
+ * 관리자 점검 1219 고침(admin-fix-1) 가짜 응답 시험 — 실제 DB 에 닿지 않는다(도구 mock.mjs). admin-mock.e2e.mjs 가 이어서 부른다. 일부만: ONLY=점검1219.
+ * 이름 · 학교는 모두 지어낸 [가짜].
+ *
+ * - X2 내신 우수자 글의 본문 표 명단: 실명 · 90점 미만 줄이 있으면 [확인 요청] 막힘(글 저장 없음)
+ * - X1 내신 우수자 직접 쓰기 명단 칸: 이름은 넣는 순간 가린 꼴 · 90점 미만 줄은 그 줄에서 알림 · 엑셀 붙여넣기 · 본문은 명단 문법 · 보내는 값에 실명 없음
+ * - C-3 글 만들기 제목 칸은 처음부터 (필수) · R-1 360 상태 줄이 화면 밖으로 넘치지 않음
+ * - E-1 이 기기에 남은 글이 서버 글과 다르면 다른 칸(지금 서버 / 내 글)을 보이고 고르게
+ * - C-4 한 장 화면의 수정 요청: 걸음 표시 · 고정 줄 [미리보기] [수정 요청 보내기] · [내리기]는 글 아래
+ * - C-5 · C-6 글 만들기 화면 수정 요청: 보내기 전 마지막 걸음은 끝남 아님 · 보낸 뒤 "서버에는 저장 전" 없음
+ * - C-1 이 기기에 남은 새 글: [임시저장하고 새 글 쓰기] → 서버에 임시저장 → 빈 글 만들기
+ * - C-8 손가락 기기에서 가리기 창 키보드 안내 숨김(CSS 규칙 확인)
+ * 캡처: reports/admin-mock/fix1-*.png
+ */
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { MANAGER, ROOT, checkScreen, mock } from './mock.mjs';
+import { tables as auditTables } from '../../../../scripts/admin-audit/screens.mjs';
+import { EV, NP } from './event.e2e.mjs';
+
+const OUT = path.join(ROOT, 'reports', 'admin-mock');
+async function shot(page, name) {
+  await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.setProperty('position', 'static'));
+  await page.screenshot({ path: path.join(OUT, `fix1-${name}.png`), fullPage: true });
+  await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.removeProperty('position'));
+}
+const writes = (log, table = 'posts') => log.filter((l) => l.table === table && l.method !== 'GET');
+const DRAFT = 'weiz.admin.draft';
+
+/** 버튼을 누르고(대괄호 글자 확인이 나오면 한 번 더) 오류 또는 끝을 기다린다 */
+async function pressUntil(page, button, done) {
+  const error = page.locator('[data-post-error]:not([hidden])');
+  await button.click();
+  await Promise.race([done.waitFor(), error.waitFor()]);
+  if (!(await done.count()) && /한 번 더 누르면/.test(await error.innerText())) {
+    await button.click();
+    await done.waitFor();
+  }
+}
+
+/** 내신 우수자 새 글(센터 이야기 직접 쓰기) */
+async function openHonor(page, base) {
+  await page.goto(`${base}/admin/stories/#new`);
+  await page.locator('[data-post-actions]').waitFor();
+  await page.getByLabel('제목').fill('[가짜] 2학기 내신 우수자');
+  await page.getByLabel('분류').selectOption('내신 우수자');
+  await page.locator('[data-consent] input[type="checkbox"]').check();
+}
+
+export async function adminFixScenarios({ scenario, newPage, ref, base }) {
+  for (const width of [360, 1280]) {
+    await scenario(`점검1219 X2 ${width}px: 내신 우수자 본문 표에 실명 · 85점 줄 → [확인 요청] 막힘 · 글 저장 없음`, async () => {
+      const page = await newPage(width);
+      const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
+      await openHonor(page, base);
+      const table = '| 이름 | 학교 | 점수 |\n| --- | --- | --- |\n| 김민수 | [가짜]중 | 98 |\n| 이O진 | [가짜]중 | 85 |';
+      await page.locator('[data-field="body"]').fill(`[가짜] 2학기 내신 우수자입니다.\n\n${table}`);
+      await page.locator('[data-post-actions] [data-action="request"]').click();
+      const err = page.locator('[data-post-error]:not([hidden])');
+      await err.waitFor();
+      const said = await err.innerText();
+      assert.match(said, /가리지 않은 이름이 1개 있습니다\(본문 1번째 표 1째 줄\)/);
+      assert.match(said, /90점 미만 줄이 1개 있습니다\(이O진 85점\)/);
+      assert.doesNotMatch(said, /김민수/, '알림에 실명을 적었습니다');
+      await page.waitForTimeout(300);
+      assert.equal(writes(log).length, 0, '실명 · 90점 미만 명단이 든 글이 저장되었습니다');
+      await checkScreen(page, `X2 ${width}`, width);
+      await shot(page, `x2-blocked-${width}`);
+    });
+  }
+
+  await scenario('점검1219 X1 360px: 명단 칸 — 이름 가린 꼴 · 85점 줄 알림 · 붙여넣기 · 본문 명단 문법 · 보내는 값에 실명 없음', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
+    await openHonor(page, base);
+    const panel = page.locator('[data-roster-panel]');
+    await panel.waitFor();
+    const f = (row, k) => panel.locator(`[data-roster-row="${row}"] [data-roster-field="${k}"]`);
+    await f(0, 'name').fill('김민수');
+    await f(0, 'name').press('Tab');
+    assert.equal(await f(0, 'name').inputValue(), '김O수', '이름이 가린 꼴로 바뀌지 않았습니다');
+    await f(0, 'school').fill('[가짜]중');
+    await f(0, 'grade').fill('2');
+    await f(0, 'subject').fill('수학');
+    await f(0, 'score').fill('85');
+    await panel.locator('[data-roster-row="0"] [data-roster-error]:not([hidden])').waitFor();
+    assert.match(await panel.locator('[data-roster-row="0"] [data-roster-error]').innerText(), /90점 미만/);
+    await f(0, 'score').fill('98');
+    assert.equal(await panel.locator('[data-roster-row="0"] [data-roster-error]').isHidden(), true);
+    // 엑셀 붙여넣기(탭으로 나뉜 줄)
+    await panel.locator('[data-roster-add]').click();
+    const tsv = '이도윤\t[가짜]중\t3\t수학\t95\n박서연\t[가짜]고\t1\t수학\t88';
+    await f(1, 'name').evaluate((el, text) => {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', text);
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, tsv);
+    assert.equal(await panel.locator('[data-roster-row]').count(), 3);
+    assert.equal(await f(1, 'name').inputValue(), '이O윤');
+    assert.equal(await f(2, 'name').inputValue(), '박O연');
+    await panel.locator('[data-roster-row="2"] [data-roster-error]:not([hidden])').waitFor();
+    const bodyText = await page.locator('[data-field="body"]').inputValue();
+    assert.match(bodyText, /::: 명단[^\n]*: 수학/);
+    assert.match(bodyText, /김O수/);
+    assert.doesNotMatch(bodyText, /김민수|이도윤|박서연|박O연/, '실명 또는 90점 미만 줄이 본문에 들어갔습니다');
+    await checkScreen(page, 'X1 360', 360);
+    await shot(page, 'x1-roster-360');
+    const button = page.locator('[data-post-actions] [data-action="request"]');
+    await pressUntil(page, button, page.locator('[data-post-state="pending"]'));
+    const sent = writes(log).map((l) => JSON.stringify(l.body)).join('\n');
+    assert.ok(sent.length > 0, '확인 요청이 저장되지 않았습니다');
+    assert.doesNotMatch(sent, /김민수|이도윤|박서연/, '보낸 값에 실명이 있습니다');
+  });
+
+  await scenario('점검1219 C-3 · R-1 360px: 글 만들기 제목 칸 (필수) · 상태 줄이 화면 밖으로 넘치지 않음', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: auditTables() });
+    await page.goto(`${base}/admin/write/?from=story`);
+    await page.locator('[data-template="class_look"]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    const label = page.locator('[data-write-step="info"] label', { hasText: '제목' }).first();
+    assert.match(await label.innerText(), /필수/, '제목 칸이 (필수)가 아닙니다');
+    // 글꼴이 조금 넓은 기기(점검 캡처 C07)도 흉내: 글자 사이를 2px 넓혀도 넘치지 않아야 한다
+    const over = await page.locator('[data-status-line]').evaluate((line) => {
+      for (const c of line.children) c.style.letterSpacing = '2px';
+      const box = line.getBoundingClientRect();
+      return [...line.children].filter((c) => c.getBoundingClientRect().right > Math.min(box.right, document.documentElement.clientWidth) + 0.5).map((c) => c.textContent);
+    });
+    assert.deepEqual(over, [], '상태 줄 글자가 오른쪽으로 넘칩니다');
+    await page.locator('[data-status-line]').evaluate((line) => { for (const c of line.children) c.style.letterSpacing = ''; });
+    await checkScreen(page, 'C-3 R-1 360', 360);
+    await shot(page, 'c3-r1-360');
+  });
+
+  for (const width of [360, 1280]) {
+    await scenario(`점검1219 E-1 ${width}px: 이 기기에 남은 글 · 서버 글이 다르면 다른 칸(지금 서버 / 내 글)을 보이고 고르기`, async () => {
+      const page = await newPage(width);
+      const t = auditTables();
+      const row = t.posts.find((p) => p.id === 11);
+      await mock(page, ref, { admin: MANAGER, tables: t });
+      const draft = {
+        v: 1, savedAt: Date.now() - 60_000, baseUpdatedAt: '2026-12-05T00:00:00Z',
+        fields: { center_id: row.center_id, title: '[가짜] 이 기기에서 고친 제목', category: row.category ?? '', summary: '', body: row.body, pinned: false, consent: false },
+        cover: null, images: [], files: [], fresh: [],
+      };
+      await page.addInitScript(([k, v]) => { if (!sessionStorage.getItem('fix1-seeded')) { localStorage.setItem(k, v); sessionStorage.setItem('fix1-seeded', '1'); } }, [`${DRAFT}:${MANAGER.id}:notice:11`, JSON.stringify(draft)]);
+      await page.goto(`${base}/admin/notices/#edit-11`);
+      const box = page.locator('[data-restore]');
+      await box.waitFor();
+      const diff = box.locator('[data-kept-diff]');
+      await diff.waitFor();
+      assert.match(await diff.innerText(), /서버 글과 다른 곳 1곳/);
+      const titleRow = diff.locator('[data-diff="post.title"]');
+      assert.equal(await titleRow.locator('.adm-diff__label').innerText(), '제목');
+      assert.match(await titleRow.locator('[data-side="before"]').innerText(), /지금 서버[\s\S]*\[가짜\] notice 글 11/);
+      assert.match(await titleRow.locator('[data-side="after"]').innerText(), /내 글\(이 기기\)[\s\S]*이 기기에서 고친 제목/);
+      assert.equal(await box.locator('[data-restore-use]').innerText(), '내 글로 이어 쓰기');
+      assert.equal(await box.locator('[data-restore-drop]').innerText(), '서버 글로 열기(내 글 버리기)');
+      await checkScreen(page, `E-1 ${width}`, width);
+      await shot(page, `e1-kept-diff-${width}`);
+      await box.locator('[data-restore-use]').click();
+      await page.waitForFunction(() => (document.querySelector('[data-field="title"]'))?.value === '[가짜] 이 기기에서 고친 제목');
+    });
+  }
+
+  await scenario('점검1219 C-4 360px: 한 장 화면의 수정 요청 — 걸음 표시 · 고정 줄 [미리보기] [수정 요청 보내기] · [내리기]는 글 아래', async () => {
+    const page = await newPage(360);
+    const t = auditTables();
+    t.post_edit_requests = [];
+    await mock(page, ref, { admin: MANAGER, tables: t });
+    await page.goto(`${base}/admin/notices/#edit-13`);
+    await page.locator('[data-post-actions]').waitFor();
+    assert.equal(await page.locator('[data-step-nav] li').allInnerTexts().then((a) => a.join(' · ')), '주요 정보 · 미리보기 · 수정 요청');
+    const bar = await page.locator('[data-post-actions] button').allInnerTexts();
+    assert.deepEqual(bar, ['미리보기', '수정 요청 보내기']);
+    await page.locator('[data-unpublish-box] [data-action="unpublish"]').waitFor();
+    await checkScreen(page, 'C-4 360', 360);
+    await shot(page, 'c4-ask-360');
+  });
+
+  await scenario('점검1219 C-5 · C-6 360px: 설명회 수정 요청 — 보내기 전 마지막 걸음은 끝남 아님 · 보낸 뒤 "서버에는 저장 전" 없음', async () => {
+    const t = auditTables();
+    t.post_edit_requests = [];
+    t.posts = [NP({ status: 'published', published_at: '2026-12-04T00:00:00Z' })];
+    t.events = [EV({ status: 'published', is_visible: true, published_at: '2026-12-04T00:00:00Z' })];
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: t });
+    await page.goto(`${base}/admin/write/?id=801`);
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.locator('[data-field="ev_location"]').fill('가짜 시험 5층 강의실');
+    await page.locator('[data-post-actions] [data-action="next"]').click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await page.locator('[data-post-actions] [data-action="next"]').click();
+    await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+    const last = page.locator('[data-step-nav] li').last();
+    assert.notEqual(await last.getAttribute('data-done'), 'true', '보내기 전인데 수정 요청 걸음이 끝남입니다');
+    assert.doesNotMatch(await last.innerText(), /끝남/);
+    await page.locator('[data-action="edit-request"]').click();
+    await page.getByText('수정 요청을 보냈습니다', { exact: false }).first().waitFor();
+    await page.waitForTimeout(300);
+    assert.doesNotMatch(await page.locator('[data-admin-body]').innerText(), /서버에는 저장 전/, '보낸 뒤에도 "서버에는 저장 전"이 남았습니다');
+    await shot(page, 'c5-sent-360');
+  });
+
+  await scenario('점검1219 C-1 360px: 이 기기에 남은 새 글 → [임시저장하고 새 글 쓰기] → 서버에 임시저장 · 빈 글 만들기', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
+    await page.goto(`${base}/admin/write/?from=notice`);
+    await page.locator('[data-template="general_notice"]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.getByLabel('제목').fill('[가짜] 남겨 둘 공지');
+    await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 본문입니다.');
+    await page.locator('[data-autosave]', { hasText: '이 기기에 자동 보관' }).first().waitFor();
+    await page.reload();
+    const box = page.locator('[data-resume]');
+    await box.waitFor();
+    await box.locator('[data-resume-other-help]').waitFor();
+    await checkScreen(page, 'C-1 360', 360);
+    await shot(page, 'c1-resume-360');
+    await Promise.all([page.waitForURL((u) => u.pathname === '/admin/write/' && !u.search.includes('id=')), box.locator('[data-resume-other]').click()]);
+    const ins = writes(log).filter((l) => l.method === 'POST');
+    assert.equal(ins.length, 1, '서버에 임시저장하지 않았습니다');
+    assert.equal(ins[0].body.status, 'draft');
+    assert.equal(ins[0].body.title, '[가짜] 남겨 둘 공지');
+    await page.locator('[data-template]').first().waitFor();
+    assert.equal(await page.locator('[data-resume]').count(), 0, '새 글 만들기에 남은 글이 또 열렸습니다');
+  });
+
+  await scenario('점검1219 C-8: 손가락 기기(hover:none · pointer:coarse)에서 가리기 창 키보드 안내 숨김 규칙', async () => {
+    const css = await readFile(path.join(ROOT, 'src', 'lib', 'admin', 'editor', 'mask', 'mask.css'), 'utf8');
+    assert.match(css, /@media \(hover: ?none\) and \(pointer: ?coarse\)\s*\{[^}]*\[data-mask-keys\][^}]*display: ?none/);
+  });
+}
