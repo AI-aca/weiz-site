@@ -103,6 +103,9 @@ const CNTRL = /[\u0000-\u001f\u007f-\u009f]/;
  * 저장 전 값 검사(DB 제약 9A 와 같은 범위). 문제 목록(빈 배열 = 통과). 실명 값은 문구에 넣지 않는다.
  * 보일 센터가 실제 센터인지는 centerIds(있을 때)로 본다.
  */
+/** 이름 칸이 비었을 때(D-6) */
+export const NAME_EMPTY_TEXT = '이름이 비었습니다.';
+
 export function checkEntryInput(v: EntryInput, centerIds?: readonly string[]): string[] {
   const out: string[] = [];
   if (!isResultCategory(v.category)) out.push('구분을 고르세요.');
@@ -113,7 +116,9 @@ export function checkEntryInput(v: EntryInput, centerIds?: readonly string[]): s
   if (y !== null && !(Number.isInteger(y) && y >= 2000 && y <= 2100)) out.push('학년도는 2000~2100 사이 숫자입니다.');
   if (v.year_before && y === null) out.push('"이전" 묶음은 학년도가 있어야 합니다.');
   const name = typeof v.student_name === 'string' ? btrim(v.student_name) : '';
-  if (name === '' || len(name) > 20 || CNTRL.test(name)) out.push('이름은 1~20자이고 줄바꿈 · 탭을 넣을 수 없습니다.');
+  // 빈 이름은 쉬운 말로(관리자 점검 1219 D-6 — 붙여넣기에서 이름 칸이 빈 줄)
+  if (name === '') out.push(NAME_EMPTY_TEXT);
+  else if (len(name) > 20 || CNTRL.test(name)) out.push('이름은 1~20자이고 줄바꿈 · 탭을 넣을 수 없습니다.');
   if (v.origin_school != null && (btrim(v.origin_school) === '' || len(v.origin_school) > 20)) out.push('출신 학교는 20자까지입니다.');
   const g = v.origin_grade ?? null;
   if (g !== null && !(Number.isInteger(g) && g >= 1 && g <= 6)) out.push('학년은 1~6 입니다.');

@@ -405,8 +405,9 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     }
     box.append(...parts.tail);
     if (find) {
-      // [조건 지우기]: 상태 칩 · 고르기 · 찾기 · 기간 · 설명회를 처음으로(숨긴 것 보기는 따로 — 그 줄의 칩)
-      box.append(
+      // [조건 지우기]: 상태 칩 · 고르기 · 찾기 · 기간 · 설명회를 처음으로(숨긴 것 보기는 따로 — 그 줄의 칩).
+      // 휴대폰에서도 접힌 칸 밖에 둔다(찾는 글자만 걸었을 때도 바로 지울 수 있게)
+      filterBox.append(
         h(
           'div',
           { class: 'adm-filter adm-find-reset' },

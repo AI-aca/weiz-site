@@ -152,6 +152,8 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
     await mock(page, ref, { admin: MANAGER, tables: tables(), dates: true });
     await openList(page, base);
     await settle(page, '8건');
+    // 휴대폰은 기간 칸이 접혀 있다(관리자 점검 1219 A-5) — 펼친 뒤 고른다
+    await page.locator('[data-find-more] summary').click();
     await page.locator('[data-find-received]').selectOption('custom');
     await page.locator('[data-find-received-from]').waitFor();
     await page.locator('[data-find-received-from]').fill('2026-11-26');
