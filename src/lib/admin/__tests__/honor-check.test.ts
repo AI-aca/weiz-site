@@ -160,17 +160,37 @@ test('완화 뒤에도 고정 묶음 ①~⑨ 꼴 · 표 첫 줄 학생 · | 줄�
 });
 
 test('학생 줄 첫 낱말로 막으면 오류 줄에 줄 자리 + 고치는 법 두 가지(가린 꼴 / 줄 앞에서 옮기기 · 문장으로)가 보인다', () => {
-  const hits = publishCheck(postCheckFields(post('[가짜] 소개\n올해 수학 평균 96점')));
+  const hits = publishCheck(postCheckFields(post('[가짜] 소개\n새봄반 수학 96점')));
   assert.equal(verdict(hits), 'blocked');
   const text = verdictText(hits);
   assert.match(text, /본문 2째 줄 첫 낱말/);
   assert.match(text, /학생 이름이면 가린 꼴\(예: 김O현\)로/);
   assert.match(text, /이름이 아니면 그 낱말을 줄 앞에서 옮기거나 문장으로/);
   assert.ok(!text.includes('가리지 않은 이름'), '이름이 아닐 수 있는 낱말을 "가리지 않은 이름"이라 하지 않는다');
-  assert.ok(!text.includes('올해'), '걸린 낱말 글자는 적지 않는다');
+  assert.ok(!text.includes('새봄반'), '걸린 낱말 글자는 적지 않는다');
   // 실명 표와 같이 걸리면 두 문장
   const both = verdictText(publishCheck(postCheckFields(post(['| 이름 | 점수 |', '| --- | --- |', '| 김민수 | 95 |', '', '정하늘 수학 98'].join('\n')))));
   assert.match(both, /가리지 않은 이름이 1개 있습니다\(본문 1번째 표 1째 줄\)/);
   assert.match(both, /첫 낱말이 가린 이름 꼴이 아닙니다\(본문 5째 줄 첫 낱말\)/);
   assert.ok(!both.includes('김민수') && !both.includes('정하늘'));
+});
+
+/** 관리자 고침 3차 1: 설명 문장은 학생 줄로 보지 않는다(옛 코드에서 실패). 최상급 낱말은 저장소 금지 문구 규칙 때문에 글자로 만든다 */
+const TOP = String.fromCharCode(0xcd5c, 0xace0);
+test('설명 문장(올해 · 이번 · 지난 · 전체 · 우리 · 센터 · 학교 · 평균 · 최상급 · 과목으로 시작, 또는 평균 · 합계 · 총 · 명이 든 줄)은 학생 줄로 보지 않는다(고침 3차 1)', () => {
+  const lines = [
+    '올해 수학 평균 96점', '이번 학기 수학 95점', '지난 학기 평균 94점', '전체 평균 93점', '우리 센터 학생 평균 93점', '센터 평균 92점',
+    '학교 평균 85점', '평균 82점', `${TOP} 점수 100`, '수학 98', '과학 평균 87점', '중등부 평균 95점', '총 12명 평균 96점', '내신 대비반 합계 96', '- 올해 영어 평균 88점',
+  ];
+  for (const line of lines) assert.deepEqual(okHonor(`[가짜] 소개\n${line}`), [], line);
+});
+
+test('설명 낱말이 있어도 성 + 이름 꼴로 시작하는 줄 · 고정 묶음 · 표 첫 줄 학생 · 김현중 신송중 줄은 그대로 막는다(고침 3차 1 — 회귀 고정, 옛 코드에서도 통과)', () => {
+  const blocked = [
+    '[가짜] 소개\n김민수 수학 평균 95', '[가짜] 소개\n김민수 가짜중 2학년 평균 95점', '[가짜] 소개\n남궁민수 총 95점', '[가짜] 소개\n김현중 신송중 2 85',
+    '[가짜] 소개\n김민수 A중 2 95', '[가짜] 소개\n- 정하늘 가짜중 수학 98', HEADLESS, '[가짜] 소개\n| 김현중 | 신송중 | 2 | 85 |',
+    ['| 구분 | 학교 | 점수 |', '| --- | --- | --- |', '| 김민수 | 가짜중 | 95 |'].join('\n'),
+    ['| 이름 | 학교 | 점수 |', '| --- | --- | --- |', '| 김민수 | 가짜중 | 85 |'].join('\n'),
+  ];
+  for (const body of blocked) assert.equal(verdict(publishCheck(postCheckFields(post(body)))), 'blocked', body);
 });

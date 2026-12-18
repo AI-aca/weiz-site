@@ -220,7 +220,7 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
     const page = await newPage(360);
     const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
     await openHonor(page, base);
-    await page.locator('[data-field="body"]').fill('2학기 내신 우수자입니다.\n\n올해 수학 평균 96점');
+    await page.locator('[data-field="body"]').fill('2학기 내신 우수자입니다.\n\n새봄반 수학 96점');
     for (let i = 0; i < 2; i += 1) {
       await page.locator('[data-post-actions] [data-action="request"]').click();
       const err = page.locator('[data-post-error]:not([hidden])');
@@ -229,7 +229,7 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
       assert.match(said, /본문 3째 줄 첫 낱말/, `오류 줄에 줄 자리가 없습니다 — ${said}`);
       assert.match(said, /학생 이름이면 가린 꼴\(예: 김O현\)로/, `오류 줄에 가린 꼴 안내가 없습니다 — ${said}`);
       assert.match(said, /이름이 아니면 그 낱말을 줄 앞에서 옮기거나 문장으로/, `오류 줄에 옮기기 안내가 없습니다 — ${said}`);
-      assert.doesNotMatch(said, /가리지 않은 이름|올해/, `이름이 아닐 수 있는 낱말을 "가리지 않은 이름"이라 했거나 낱말을 적었습니다 — ${said}`);
+      assert.doesNotMatch(said, /가리지 않은 이름|새봄반/, `이름이 아닐 수 있는 낱말을 "가리지 않은 이름"이라 했거나 낱말을 적었습니다 — ${said}`);
     }
     const item = page.locator('[data-check-report] [data-check-kind="roster_name"]');
     await item.waitFor();
@@ -237,7 +237,7 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
     assert.match(await item.locator('[data-check-note="honor-first"]').innerText(), /학생 이름이면 가린 꼴.*이름이 아니면 그 낱말을 줄 앞에서 옮기거나 문장으로/);
     assert.equal(await item.locator('[data-check-note=""]').count(), 0, '첫 낱말만 걸렸는데 "O 로 바꾸라" 안내가 나옵니다');
     assert.equal((await item.locator('[data-check-hit]').innerText()).trim(), '본문 3째 줄 첫 낱말');
-    assert.doesNotMatch(await item.innerText(), /가리지 않은 이름|올해/);
+    assert.doesNotMatch(await item.innerText(), /가리지 않은 이름|새봄반/);
     await page.waitForTimeout(300);
     assert.equal(writes(log).length, 0, '막힌 글이 저장되었습니다');
     await checkScreen(page, 'X2 재채점 안내 360', 360);
