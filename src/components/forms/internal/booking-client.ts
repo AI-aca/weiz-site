@@ -378,7 +378,11 @@ function init(root: HTMLElement): void {
     // 날짜를 비운 채 빈 칸 오류만 있으면 날짜 · 시간 검사 조각을 기다리지 않고 바로 알린다(받아 둔 뒤면 같이).
     // 날짜를 골랐으면 기다려 날짜 오류(일요일 · 쉬는 날 · 고를 시간 없음)를 "희망 시간을 선택해 주세요."보다 앞세운다
     const early = moreMod ?? (Object.keys(base).length && !input.preferred_date ? null : await more());
-    if (showErrors(form, early ? early.bookingErrors(base, input, center) : base)) return;
+    if (showErrors(form, early ? early.bookingErrors(base, input, center) : base)) {
+      // 날짜 칸 아래 안내와 같은 말이면 오류 상자는 숨겨 한 번만(쉬는 날 · 일요일 — lib/booking-more.ts)
+      early?.quietDayError(form);
+      return;
+    }
     const m = early ?? (await more());
 
     sending = true;

@@ -418,6 +418,10 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     // 관리자 글 찾기(Item 166 가-9): or=(and(or(title.ilike.*낱말*,…),…)) 를 건다
     const postOr = table === 'posts' && method === 'GET' ? url.searchParams.get('or') : null;
     if (postOr?.includes('.ilike.')) rows = rows.filter((r) => termOk(r, postOr.replace(/^\(|\)$/g, '')));
+    // 글 조회의 센터 조건(center_id=eq.… · is.null)을 실제 DB 처럼 건다 — 센터 관리자가 남의 센터 글을 받지 않는지 가짜 시험으로도 본다(PR #255 채점 권고 2)
+    const postCenter = table === 'posts' && method === 'GET' ? url.searchParams.get('center_id') : null;
+    if (postCenter?.startsWith('eq.')) rows = rows.filter((r) => String(r.center_id) === postCenter.slice(3));
+    else if (postCenter === 'is.null') rows = rows.filter((r) => r.center_id == null);
     const evq = url.searchParams.get('event_id');
     if (evq?.startsWith('eq.')) rows = rows.filter((r) => String(r.event_id) === evq.slice(3));
     else if (evq?.startsWith('in.')) rows = rows.filter((r) => inList(evq).includes(String(r.event_id)));

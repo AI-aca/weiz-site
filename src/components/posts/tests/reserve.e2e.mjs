@@ -421,8 +421,10 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
   assert.equal(await d.locator('[data-day-hint]').textContent(), `${SUNDAY} ([송도센터 전화번호])`);
   await d.locator('[name="privacy_agreed"]').check();
   await d.locator('[data-submit]').click();
-  await d.locator('[data-error-for="preferred_date"]:not([hidden])').waitFor();
-  assert.equal((await d.locator('[data-error-for="preferred_date"] [data-error-text]').textContent()).trim(), SUNDAY);
+  // 날짜 칸에 걸리고 초점 — 같은 말은 날짜 칸 아래 안내 한 번만(오류 상자에 또 쓰지 않음, 운영 점검 live-1218d 고칠 것 1)
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal [name="preferred_date"]')?.getAttribute('aria-invalid') === 'true');
+  assert.equal(await d.locator('[name="preferred_date"]').evaluate((el) => el === document.activeElement), true, '날짜 칸으로 초점');
+  assert.equal((await d.locator('[data-booking-form]').evaluate((el) => el.innerText)).split(SUNDAY).length - 1, 1, '일요일 안내는 한 번만');
   assert.equal(await d.locator('[data-error-for="preferred_time"]').isHidden(), true, '모순된 "희망 시간을 선택해 주세요." 없음');
   assert.equal(posts.length, 0);
   await d.locator('[name="preferred_date"]').fill(day);

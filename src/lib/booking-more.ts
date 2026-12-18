@@ -230,7 +230,7 @@ function say(el: HTMLElement | null, text: string, call?: ScheduleCenter): void 
 /**
  * 날짜 칸 · 시간 칸을 서로 맞춘다(날짜 · 센터를 바꿀 때 부른다).
  * - 날짜 칸 최솟값을 한국 시간 오늘로.
- * - 일요일이면 일요일 안내 + 센터 전화 걸기 링크, 센터가 쉬는 날이면 휴무 안내([data-day-hint]). 여는 날인데 고를 시간이 없으면 같은 자리에 전화 안내 + 센터 전화 걸기 링크. 다른 날짜를 고르면 곧바로 거둔다.
+ * - 일요일이면 일요일 안내, 센터가 쉬는 날이면 휴무 안내([data-day-hint]) — 둘 다 센터 전화 걸기 링크를 붙이고 희망 시간을 모두 막는다. 여는 날인데 고를 시간이 없으면 같은 자리에 전화 안내 + 센터 전화 걸기 링크. 다른 날짜를 고르면 곧바로 거둔다.
  * - 시간 칸에서 그날 맞지 않는 시간은 고를 수 없게(disabled). 이미 고른 시간이 맞지 않게 되면 비우고 그 사실을 시간 칸 아래([data-time-hint], role=status)에 알린다.
  */
 export function syncSchedule(form: HTMLFormElement, center: ScheduleCenter | undefined, now: number = Date.now()): void {
@@ -242,10 +242,12 @@ export function syncSchedule(form: HTMLFormElement, center: ScheduleCenter | und
   date.min = kstNow(now).date;
   const iso = date.value;
   const wd = weekdayOf(iso);
-  const fits = wd === null ? TIME_OPTIONS : slotsFor(iso, now);
+  // 센터가 쉬는 요일은 일요일처럼 희망 시간을 모두 막는다(평일 시간이 열려 있으면 고를 수 있는 것처럼 보임 — 운영 점검 live-1218d 고칠 것 1)
+  const closedDay = wd !== null && wd !== 0 && Boolean(center?.closed?.includes(wd));
+  const fits = wd === null ? TIME_OPTIONS : closedDay ? [] : slotsFor(iso, now);
   const call = center ?? { name: '센터', closed: null };
   if (wd === 0) say(dayHint, SUNDAY_TEXT, call);
-  else if (wd !== null && center?.closed?.includes(wd)) say(dayHint, closedText(center.name, center.closed));
+  else if (closedDay && center?.closed) say(dayHint, closedText(center.name, center.closed), call);
   else if (wd !== null && fits.length === 0) say(dayHint, noSlotText(center?.name), call);
   else say(dayHint, '');
   // 시간을 다시 고르면 "비웠습니다" 알림을 거둔다(한 번만 건다)
@@ -260,6 +262,18 @@ export function syncSchedule(form: HTMLFormElement, center: ScheduleCenter | und
     const why = slotFit(iso, picked, now) === 'past' ? '오늘 이미 지난 시간이라' : `${dateText(iso)}에는 고를 수 없는 시간이라`;
     say(timeHint, `고르셨던 희망 시간(${picked})은 ${why} 비웠습니다. 다시 골라 주세요.`);
   } else if (picked || !iso) say(timeHint, '');
+}
+
+/**
+ * 보내기 때 날짜 칸 오류가 날짜 칸 아래 안내([data-day-hint] — 일요일 · 쉬는 날 · 고를 시간 없음)와 같은 말이면 오류 상자를 숨긴다
+ * (같은 문장이 두 번 나오지 않게 — 운영 점검 live-1218d 고칠 것 1). 칸은 aria-invalid 그대로 두고, 안내 줄을 aria-describedby 로 읽는다.
+ * 오류 상자를 그린 뒤(showErrors) 부른다. 안내 줄이 같은 말이 아니면 오류 상자를 그대로 둔다.
+ */
+export function quietDayError(form: HTMLFormElement): void {
+  const box = form.querySelector<HTMLElement>('[data-error-for="preferred_date"]');
+  const text = box?.querySelector('[data-error-text]')?.textContent?.trim() ?? '';
+  const hint = form.querySelector<HTMLElement>('[data-day-hint]')?.textContent?.trim() ?? '';
+  if (box && !box.hidden && text && hint.startsWith(text)) box.hidden = true;
 }
 
 // ── 접수 요약 ────────────────────────────────────────────
