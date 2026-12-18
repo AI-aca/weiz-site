@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import { chromium, type Browser, type Page, type Route } from 'playwright';
 // 신청 넣기 DB 판정(트리거 inquiries_event_guard · 제약 inquiries_event_kind_check)을 흉내 내는 공용 시험 도우미 — 관리자 가짜 DB(mock.mjs)와 같은 것
 import { inquiryInsertCheck, inquiryRefuseStatus } from '../../../lib/__tests__/inquiry-guard.mjs';
+import { axDescription } from '../../../../scripts/lib/ax-description.mjs';
 
 const BASE = process.env.WEIZ_BASE ?? 'http://localhost:4374';
 const LIVE = process.env.WEIZ_LIVE_INSERT === '1';
@@ -1022,19 +1023,6 @@ async function dayErrorOnce(page: Page, form: string, text: string, label: strin
   // 화면 읽기도 한 번만: 날짜 칸 설명(aria-describedby = 안내 줄 + 오류 상자)은 숨긴 오류 상자의 글자도 읽으므로, 상자를 숨길 때 글자도 비워야 한다(PR #258 채점 고칠 것 1)
   const desc = await axDescription(page, `${form} [name="preferred_date"]`);
   assert.equal(desc.split(text).length - 1, 1, `${label}: 날짜 칸 설명(화면 읽기)에 안내 한 번만 — "${desc}"`);
-}
-
-/** Chrome 접근성 트리가 계산한 칸 설명(accessible description) — 화면 읽기 프로그램이 칸에 들어갈 때 읽는 글 */
-async function axDescription(page: Page, selector: string): Promise<string> {
-  const cdp = await page.context().newCDPSession(page);
-  try {
-    const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
-    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
-    const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
-    return String(nodes[0]?.description?.value ?? '');
-  } finally {
-    await cdp.detach();
-  }
 }
 
 /** 오늘(로컬)에서 days 일 뒤부터 처음 오는 그 요일(0=일 … 6=토) */
