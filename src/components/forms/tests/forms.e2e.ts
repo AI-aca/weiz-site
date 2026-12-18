@@ -1281,3 +1281,36 @@ test('접수 요약 · 바꾸기 안내 · [다른 자녀 예약하기](학생 �
     await page.context().close();
   }
 });
+
+test('/reserve/ 하단 바는 고정하지 않고 페이지 끝(총괄 결정 2026-12-18): 360 · 412 첫 화면에서 입력 칸을 덮는 것이 없음 · 다른 화면의 하단 바는 그대로 고정', async () => {
+  for (const [width, height] of [
+    [360, 640],
+    [412, 823],
+  ] as const) {
+    const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, locale: 'ko-KR' });
+    const page = await context.newPage();
+    await mockSupabase(page);
+    await page.goto(`${BASE}/reserve/`);
+    assert.equal(await page.locator('[data-bottom-bar]').evaluate((el) => getComputedStyle(el).position), 'static', `${width}: /reserve/ 하단 바 고정 안 함`);
+    // 첫 화면에 보이는 입력 칸(input · select)의 위 · 가운데 · 아래 점이 그 칸 자신이어야 한다(덮는 것 없음)
+    const covered = await page.evaluate(() => {
+      const out: string[] = [];
+      for (const el of document.querySelectorAll<HTMLElement>('[data-booking-form] input:not([type="hidden"]), [data-booking-form] select')) {
+        const r = el.getBoundingClientRect();
+        if (!r.width || r.bottom <= 0 || r.top >= innerHeight) continue;
+        for (const y of [r.top + 2, (r.top + r.bottom) / 2, r.bottom - 2]) {
+          if (y < 0 || y >= innerHeight) continue;
+          const hit = document.elementFromPoint(r.left + Math.min(20, r.width / 2), y);
+          if (hit && hit !== el && !el.contains(hit) && !(hit instanceof HTMLLabelElement && hit.control === el)) out.push(`${el.getAttribute('name')} ← ${hit.className || hit.tagName}`);
+        }
+      }
+      return out;
+    });
+    assert.deepEqual(covered, [], `${width}×${height}: 첫 화면 입력 칸을 덮는 요소`);
+    await page.screenshot({ path: `${process.env.SHOTS_DIR ?? 'reports/forms'}/reserve-bar-${width}.png` }).catch(() => {});
+    // 다른 화면(통합 메인)의 하단 바는 그대로 고정
+    await page.goto(`${BASE}/`);
+    assert.equal(await page.locator('[data-bottom-bar]').evaluate((el) => getComputedStyle(el).position), 'sticky', `${width}: 통합 메인 하단 바 고정`);
+    await context.close();
+  }
+});
