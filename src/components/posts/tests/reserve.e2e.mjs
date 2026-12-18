@@ -417,7 +417,20 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
   });
   const SUNDAY = '일요일은 온라인 예약을 받지 않습니다. 평일 · 토요일 날짜를 골라 주세요.';
   assert.equal(await d.locator('[data-day-hint]').getAttribute('hidden'), null, '알림 줄은 hidden 없이 늘 그려 둔다');
+  // 학생 이름 칸 아래 형제 · 남매 안내(창 안 예약도 같은 양식 — 방문자 점검 2026-12-19 다7)
+  assert.match((await d.locator('[data-sibling-hint]').textContent()) ?? '', /^자녀가 둘 이상이면 한 명씩 예약해 주세요\./);
+  assert.equal(await d.locator('[data-sibling-hint]').isVisible(), true, '창 안 예약: 형제 안내 줄');
+  // 토요일 오후를 고른 뒤 일요일로 바꾸면 비웠다고 알리고, 평일로 다시 바꾸면 그 알림을 거둔다(방문자 점검 2026-12-19 나3)
+  const saturday = await page.evaluate(() => {
+    const t = new Date(Date.now() + 3 * 86400000);
+    t.setDate(t.getDate() + ((6 - t.getDay() + 7) % 7));
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+  });
+  await d.locator('[name="preferred_date"]').fill(saturday);
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal [name="preferred_time"] option[value="토요일 오후"]')?.disabled === false);
+  await d.locator('[name="preferred_time"]').selectOption('토요일 오후');
   await d.locator('[name="preferred_date"]').fill(sunday);
+  await page.waitForFunction(() => /비웠습니다/.test(document.querySelector('dialog.pmodal [data-time-hint]')?.textContent ?? ''));
   await page.waitForFunction((s) => (document.querySelector('dialog.pmodal [data-day-hint]')?.textContent ?? '').startsWith(s), SUNDAY);
   assert.equal(await d.locator('[data-day-hint]').textContent(), `${SUNDAY} ([송도센터 전화번호])`);
   await d.locator('[name="privacy_agreed"]').check();
@@ -433,6 +446,7 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
   assert.equal(posts.length, 0);
   await d.locator('[name="preferred_date"]').fill(day);
   await page.waitForFunction(() => (document.querySelector('dialog.pmodal [data-day-hint]')?.textContent ?? '') === '');
+  assert.equal(((await d.locator('[data-time-hint]').textContent()) ?? '').trim(), '', '창 안 예약: 날짜를 바꾼 뒤 앞 날짜의 "비웠습니다" 알림이 남음');
   // 희망 시간은 처음에 "선택"(빈 값) — 고르지 않고 누르면 그 칸 오류, 보내지 않음(점검 F2: 예전에는 첫 시간으로 접수됨)
   assert.equal(await d.locator('[name="preferred_time"]').inputValue(), '');
   await d.locator('[data-submit]').click();
