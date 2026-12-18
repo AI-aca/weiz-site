@@ -777,6 +777,12 @@ test('센터 구역 메뉴: 메뉴에 없는 구역(예약 #reserve)에 있으�
     await page.locator('#reserve').evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await page.waitForTimeout(600);
     assert.deepEqual(await current(), [], `${width}: 오시는 길 → 예약에서 강조된 칩`);
+    // 학습 관리(#care)도 칩에 없는 구역 — 로드맵 칩을 남기지 않는다(뜻한 대로, docs/05 — 칩을 누르면 갈 수 없는 곳을 가리키지 않게)
+    await page.locator('#roadmap').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await page.waitForFunction(() => document.querySelector('[data-center-chips] a[aria-current="true"]')?.dataset.chip === 'roadmap', undefined, { timeout: 5000 });
+    await page.locator('#care').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await page.waitForTimeout(600);
+    assert.deepEqual(await current(), [], `${width}: 로드맵 → 학습 관리에서 강조된 칩`);
     assert.deepEqual(errors, []);
     await context.close();
   }
