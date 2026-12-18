@@ -268,6 +268,132 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
     await shot(page, 'inbox-owner-1280');
   });
 
+  // ── PR #253 채점 고침: 찾기 읽기 칸 · 상세 한 건 · 주소 조건 · 다른 센터 일정 · 화면 읽기 · 상한 판정 · 다시 시도 ──
+  const LIST_SELECT = 'id,center_id,kind,status,student_name,school,grade,parent_phone,preferred_date,preferred_time,message,created_at,hidden_at';
+  const inqGets = (log) => log.filter((l) => l.table === 'inquiries' && l.method === 'GET');
+
+  await scenario('운영 점검 예약함 360px 찾기 읽기 칸: 글자 찾기는 카드 · 찾기 칸만(select=* · 관리자 메모 없음), 상세를 열면 그 한 건만 다 읽는다, 찾기 없는 목록은 예전대로', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: tables(), dates: true });
+    await openList(page, base);
+    await settle(page, '8건');
+    // 찾기를 쓰지 않는 목록: 예전과 같은 칸 · 같은 양(20건)
+    const first = inqGets(log)[0].search;
+    assert.match(first, /select=\*,events\(title,event_at\)/);
+    assert.match(first, /offset=0&limit=20/);
+
+    const before = inqGets(log).length;
+    await search(page, '가짜둘');
+    await settle(page, '1건');
+    const finds = inqGets(log).slice(before);
+    assert.ok(finds.length >= 1);
+    for (const f of finds) {
+      const sel = new URLSearchParams(f.search.slice(1)).get('select');
+      assert.equal(sel, LIST_SELECT, `찾기 읽기 칸 ${sel}`);
+      assert.ok(!f.search.includes('admin_memo') && !f.search.includes('*'), f.search);
+    }
+    // 상세: 그 한 건만(id) 나머지 칸까지 읽어 관리자 메모가 보인다
+    const n = inqGets(log).length;
+    await page.locator('.adm-card', { hasText: '가짜둘' }).click();
+    const dialog = page.locator('dialog[open]');
+    await dialog.waitFor();
+    const one = inqGets(log).slice(n);
+    assert.equal(one.length, 1, '상세 한 건 읽기');
+    assert.match(one[0].search, /select=\*,events\(title,event_at\)/);
+    assert.match(one[0].search, /id=eq\.inq-2/);
+    assert.match(one[0].search, /center_id=eq\.songdo/);
+    assert.equal(await dialog.locator('textarea').inputValue(), '[가짜] 메모');
+    await checkScreen(page, '예약함 찾기 뒤 상세 360', 360);
+    await shot(page, 'inbox-find-detail-360');
+    // 한 번 다 읽은 줄은 다시 읽지 않는다
+    await page.keyboard.press('Escape');
+    await page.locator('dialog[open]').waitFor({ state: 'detached' });
+    await page.locator('.adm-card', { hasText: '가짜둘' }).click();
+    await page.locator('dialog[open]').waitFor();
+    assert.equal(inqGets(log).length, n + 1, '같은 줄을 두 번 읽음');
+  });
+
+  await scenario('운영 점검 예약함 360px 주소 조건: [신청자 보기]로 연 ?event= 는 [조건 지우기] · 일정 바꾸기에 맞춰 주소에서도 바뀌어 새로고침해도 되살아나지 않는다', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: tables(), dates: true });
+    await openList(page, base, '?event=ev-1&status=done');
+    await settle(page, '1건');
+    await page.locator('[data-find-event] option[value="ev-today"]').waitFor({ state: 'attached' });
+    await page.locator('[data-find-event]').selectOption('ev-today');
+    await page.locator('.adm-list').getByText('조건에 맞는 예약이 없습니다.').waitFor();
+    assert.match(page.url(), /event=ev-today/);
+    await page.locator('[data-find-reset]').click();
+    await settle(page, '8건');
+    assert.ok(!/[?&](event|status)=/.test(page.url()), `조건 지운 뒤 주소 ${page.url()}`);
+    await page.reload();
+    await page.locator('[data-find-form]').waitFor();
+    await settle(page, '8건');
+    assert.equal(await page.locator('[data-find-event]').inputValue(), '');
+  });
+
+  await scenario('운영 점검 예약함 360px 다른 센터 공개 일정 ?event=: 한 건 읽기도 센터 범위로 — 드롭다운에 다른 센터 일정 제목이 없다', async () => {
+    const page = await newPage(360);
+    const t = tables();
+    t.events.push({ ...t.events[0], id: 'ev-cq', center_id: 'cheongna', title: '[가짜] 청라 공개 설명회' });
+    const log = await mock(page, ref, { admin: MANAGER, tables: t, dates: true });
+    await openList(page, base, '?event=ev-cq');
+    await page.locator('[data-find-event-note]', { hasText: '고른 설명회·간담회·행사를 찾지 못했습니다.' }).waitFor();
+    const one = log.filter((l) => l.table === 'events' && l.search.includes('id=eq.ev-cq'));
+    assert.equal(one.length, 1);
+    assert.match(one[0].search, /or=\(center_id\.eq\.songdo,center_id\.is\.null\)/);
+    assert.equal(await page.locator('[data-find-event] option', { hasText: '청라 공개 설명회' }).count(), 0);
+  });
+
+  await scenario('운영 점검 예약함 360px 화면 읽기: 0건도 건수 줄(role=status)에 화면 읽기 글, 상한 알림은 role=status', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: tables(), dates: true });
+    await openList(page, base);
+    await settle(page, '8건');
+    await search(page, '없는이름');
+    await page.locator('.adm-list').getByText('조건에 맞는 예약이 없습니다.').waitFor();
+    assert.equal(await page.locator('.adm-count[role="status"] .sr-only').textContent(), '맞는 예약 없음', '0건도 건수 줄(role=status)에 화면 읽기 글');
+    assert.equal(await page.locator('[data-find-capped]').getAttribute('role'), 'status');
+  });
+
+  /** 같은 센터 [가짜] 예약 n건(접수 시각이 1분씩 앞으로) */
+  const many = (n) => Array.from({ length: n }, (_, i) =>
+    row({ id: `bulk-${i}`, student_name: `가짜대량${i}`, parent_phone: `010${String(10000000 + i).slice(-8)}`, created_at: new Date(Date.parse('2026-10-01T00:00:00Z') - i * 60_000).toISOString() }));
+
+  for (const [n, capped] of [[2000, false], [2001, true]]) {
+    await scenario(`운영 점검 예약함 360px 찾기 상한: 조건에 맞는 줄이 ${n}건이면 상한 알림 ${capped ? '있음' : '없음'}(2001건째로 판정)`, async () => {
+      const page = await newPage(360);
+      const t = tables();
+      t.inquiries = many(n);
+      const log = await mock(page, ref, { admin: MANAGER, tables: t, dates: true });
+      await openList(page, base);
+      await settle(page, '20건 (더 있음)');
+      await search(page, '가짜대량');
+      await settle(page, capped ? '2000건' : `${n}건`);
+      assert.equal(await page.locator('[data-find-capped]').isVisible(), capped);
+      const ranges = inqGets(log).filter((l) => l.search.includes('select=id,')).map((l) => /offset=(\d+)&limit=(\d+)/.exec(l.search).slice(1).join('+'));
+      assert.deepEqual(ranges, ['0+1000', '1000+1000', '2000+1'], `읽은 쪽 ${ranges}`);
+    });
+  }
+
+  await scenario('운영 점검 예약함 360px 읽기 실패 [다시 시도]: 목록 자리 오류 글 옆 단추로 다시 읽는다', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: tables(), dates: true });
+    let fail = true;
+    await page.route(/\/rest\/v1\/inquiries\?/, (route) =>
+      fail && route.request().method() === 'GET'
+        ? route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, json: { code: 'XX000', message: 'boom', details: null, hint: null } })
+        : route.fallback(),
+    );
+    await page.goto(`${base}/admin/inquiries/`);
+    const retry = page.locator('[data-list-retry]');
+    await retry.waitFor();
+    await checkScreen(page, '예약함 읽기 실패 다시 시도 360', 360);
+    await shot(page, 'inbox-retry-360');
+    fail = false;
+    await retry.click();
+    await settle(page, '8건');
+  });
+
   // ── 대시보드 이번 달 예약 · 센터별 ──
   /** 이번 달 송도 3건(진단 새 · 상담 연락함 · 설명회 새) + 숨긴 송도 1건 + 청라 진단 새 1건 + 지난달 송도 1건 */
   const monthTables = () => {
@@ -328,32 +454,49 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
     await shot(page2, 'dashboard-month-error-360');
   });
 
-  // ── 합격 실적 내려받기 ──
-  for (const [who, admin, width] of [['센터 관리자', MANAGER, 360], ['총괄', OWNER, 1280]]) {
-    await scenario(`운영 점검 합격 실적 ${width}px ${who}: [엑셀용 파일 내려받기] — 지금 거른 목록 그대로(실명은 읽은 줄만), 붙여넣기 칸 순서`, async () => {
+  // ── 합격 실적 내려받기(총괄 관리자만 · 목록 카드 칸만 — PR #253 채점 막는 문제 #1) ──
+  await scenario('운영 점검 합격 실적 360px 센터 관리자: [엑셀용 파일 내려받기] 단추가 없다(예약함과 같은 규칙)', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: auditTables() });
+    const downloads = await catchDownloads(page);
+    await page.goto(`${base}/admin/results/`);
+    await page.locator('[data-results-count]').waitFor();
+    assert.equal(await page.locator('[data-results-csv]').count(), 0, '센터 관리자에게 실적 내려받기 단추');
+    assert.equal(await page.getByRole('button', { name: '엑셀용 파일 내려받기' }).count(), 0);
+    assert.deepEqual(await page.locator('[data-list-new] .adm-btn').allTextContents(), ['새 합격 실적 한 줄 넣기', '새 합격 실적 여러 줄 붙여넣기']);
+    assert.deepEqual(await downloads(), []);
+    await checkScreen(page, '합격 실적 센터 관리자 단추 줄 360', 360);
+    await shot(page, 'results-manager-360');
+  });
+
+  for (const width of [360, 1280]) {
+    await scenario(`운영 점검 합격 실적 ${width}px 총괄: [엑셀용 파일 내려받기] — 지금 거른 목록 그대로, 목록 카드에 보이는 칸만(내부 메모 없음), 붙여넣기 칸 순서`, async () => {
       const page = await newPage(width);
-      await mock(page, ref, { admin, tables: auditTables() });
+      const t = auditTables();
+      // 목록 카드에 보이지 않는 내부 메모 — 파일에도 없어야 한다
+      for (const e of t.result_entries) e.memo = `[가짜] 내부메모-${e.student_name}`;
+      await mock(page, ref, { admin: OWNER, tables: t });
       const downloads = await catchDownloads(page);
       const seen = dialogs(page);
       await page.goto(`${base}/admin/results/`);
       const btn = page.locator('[data-results-csv]');
       await btn.waitFor();
       assert.equal(await btn.textContent(), '엑셀용 파일 내려받기');
-      await page.locator('[data-results-count]').waitFor();
+      await page.locator('[data-filter-center]').selectOption('songdo');
       const shown = Number((await page.locator('[data-results-count]').textContent()).match(/^(\d+)줄/)[1]);
-      await checkScreen(page, `합격 실적 내려받기 단추 ${who} ${width}`, width);
-      await shot(page, `results-${admin === OWNER ? 'owner' : 'manager'}-${width}`);
+      await checkScreen(page, `합격 실적 내려받기 단추 총괄 ${width}`, width);
+      await shot(page, `results-owner-${width}`);
       await btn.click();
       await page.locator('[data-admin-toast]', { hasText: `${shown}건을 내려받았습니다.` }).waitFor();
-      assert.match(seen[0], admin === OWNER ? /^5개 센터 전체 합격 실적 목록\(지금 고른 조건대로\)/ : /^송도센터 합격 실적 목록\(지금 고른 조건대로\)/);
+      assert.match(seen[0], /^송도센터 합격 실적 목록\(지금 고른 조건대로\)/);
       const [file] = await downloads();
-      assert.match(file.name, admin === OWNER ? /^results-all-\d{4}-\d{2}-\d{2}\.csv$/ : /^results-songdo-\d{4}-\d{2}-\d{2}\.csv$/);
+      const kst = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+      assert.equal(file.name, `results-songdo-${kst}.csv`, '파일 이름 날짜는 한국 날짜');
       const lines = file.text.split('\r\n');
-      assert.equal(lines[0], '학년도,구분,합격 학교,세부,이름,출신 학교,학년,표시,방문자 화면 이름,공개 여부,넣은 센터,보일 센터,메모');
+      assert.equal(lines[0], '학년도,구분,합격 학교,세부,이름,출신 학교,학년,표시,방문자 화면 이름,공개 여부,넣은 센터,보일 센터');
       assert.equal(lines.length - 1, shown);
-      // 자기 센터 줄은 실명(가짜둘), 운영실에게 다른 센터 줄은 가린 이름(가O넷)
       assert.ok(file.text.includes('가짜둘'), '실명 줄');
-      if (admin === MANAGER) assert.ok(file.text.includes('가O넷') && !file.text.includes('가짜넷'), '다른 센터 실명이 파일에');
+      assert.ok(!file.text.includes('내부메모') && !file.text.includes('메모'), '목록에 없는 메모가 파일에');
     });
   }
 }

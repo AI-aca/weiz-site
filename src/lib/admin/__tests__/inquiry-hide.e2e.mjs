@@ -295,7 +295,7 @@ export async function inquiryHideScenarios({ scenario, newPage, ref, base }) {
       const asked = log.filter((l) => l.table === 'inquiries' && !month(l)).map((l) => `${l.method} ${l.search.includes('hidden_at') ? 'hidden' : 'plain'}`);
       assert.deepEqual(asked, ['HEAD hidden', 'GET hidden', 'HEAD plain']);
       const monthAsked = log.filter((l) => l.table === 'inquiries' && month(l)).map((l) => (l.search.includes('hidden_at') ? 'hidden' : 'plain'));
-      assert.deepEqual([monthAsked[0], monthAsked.at(-1)], ['hidden', 'plain'], `이번 달 표 읽기 ${monthAsked}`);
+      assert.deepEqual(monthAsked, ['hidden', 'plain'], `이번 달 표 읽기 ${monthAsked}`);
       await page.locator('[data-month-table]').waitFor();
     }
   });
