@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { CENTERS, MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
+import { CENTERS, MANAGER, ROOT, checkScreen, mock } from './mock.mjs';
 import { tables as fakeTables } from '../../../../scripts/admin-audit/screens.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'inbox-edit');

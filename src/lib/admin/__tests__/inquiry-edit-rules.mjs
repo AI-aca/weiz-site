@@ -91,7 +91,8 @@ export function inquiryEditRpc({ fn, args, admin, tables, now }) {
   if (!['test', 'consult', 'event'].includes(v.kind)) return fail('22023', '예약 종류를 골라 주세요.');
   if (!v.center_id || !canManage(admin, v.center_id)) return fail('42501', '맡은 센터에만 예약을 넣을 수 있습니다.');
   if (v.privacy_verbal !== true) return fail('22023', '개인정보 수집 · 이용을 전화 · 방문으로 안내했는지 체크해 주세요.');
-  const { privacy_verbal: _p, center_id: _c, kind: _k, ...rest } = v;
+  const rest = { ...v };
+  for (const k of ['privacy_verbal', 'center_id', 'kind']) delete rest[k];
   const bad2 = checkValues(v.kind, rest, true);
   if (bad2) return bad2;
   let events = null;

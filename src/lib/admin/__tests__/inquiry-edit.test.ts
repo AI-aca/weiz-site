@@ -6,6 +6,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   ADMIN_SUNDAY_TEXT,
@@ -134,4 +135,20 @@ test('접수한 곳 줄: 칸이 없는 DB 면 없음 · 관리자 입력은 넣�
   assert.equal(entryText({ student_name: 'x' }), null);
   assert.deepEqual(entryText({ privacy_method: 'verbal', entered_by: 'u1', entered_by_name: '송도 관리자' }), { by: '관리자가 넣음 (송도 관리자)', consent: '전화 · 방문으로 구두 안내함' });
   assert.deepEqual(entryText({ privacy_method: 'form', entered_by: null }), { by: '방문자 예약 양식', consent: '동의함' });
+});
+
+test('예약함 설정 · 목록 엔진이 고치기 · 넣기를 잇는다(상세 창 안 묶음 · 단추 줄 맨 앞 · 접수한 곳 줄 · 상세 다시 열기)', () => {
+  const read = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const inbox = read('screens/inbox.ts');
+  assert.match(inbox, /edit: \{\n\s+ready: editReadiness,\n\s+block: \(row, ctx, ready, refresh\) => editBlock\(/);
+  assert.match(inbox, /createButton: \(ctx, ready, opened\) => createButton\(/);
+  assert.match(inbox, /\['접수한 곳', entry\.by\]/);
+  assert.match(inbox, /entry\?\.consent \?\? '동의함'/);
+  const sub = read('submissions.ts');
+  // 단추 줄: 직접 넣기가 내려받기보다 앞
+  assert.ok(sub.indexOf('if (createNode) newRow.append(createNode);') < sub.indexOf('if (ctx.isOwner) newRow.append(exportBtn);'));
+  assert.match(sub, /const editNode = config\.edit && editReady \? config\.edit\.block\(row, ctx, editReady, refresh\) : null;/);
+  // 상세 창 차례: 일정 줄(dl) 다음, 관리자 메모 앞
+  assert.match(sub, /\n\s+editNode,\n\s+memoBlock,/);
+  assert.match(sub, /notice \? h\('p', \{ class: 'adm-help', role: 'status', 'data-detail-notice': '' \}, notice\) : null/);
 });
