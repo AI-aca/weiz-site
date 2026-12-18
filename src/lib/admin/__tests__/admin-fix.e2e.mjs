@@ -8,7 +8,7 @@
  * - E-1 이 기기에 남은 글이 서버 글과 다르면 다른 칸(지금 서버 / 내 글)을 보이고 고르게
  * - C-4 한 장 화면의 수정 요청: 걸음 표시 · 고정 줄 [미리보기] [수정 요청 보내기] · [내리기]는 글 아래
  * - C-5 · C-6 글 만들기 화면 수정 요청: 보내기 전 마지막 걸음은 끝남 아님 · 보낸 뒤 "서버에는 저장 전" 없음
- * - C-1 이 기기에 남은 새 글: [임시저장하고 새 글 쓰기] → 서버에 임시저장 → 빈 글 만들기
+ * - C-1 이 기기에 남은 새 글: [서버에 두고 새 글 쓰기] → 서버에 임시저장 → 빈 글 만들기
  * - C-8 손가락 기기에서 가리기 창 키보드 안내 숨김(CSS 규칙 확인)
  * 캡처: reports/admin-mock/fix1-*.png
  */
@@ -203,7 +203,7 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
     await shot(page, 'c5-sent-360');
   });
 
-  await scenario('점검1219 C-1 360px: 이 기기에 남은 새 글 → [임시저장하고 새 글 쓰기] → 서버에 임시저장 · 빈 글 만들기', async () => {
+  await scenario('점검1219 C-1 360px: 이 기기에 남은 새 글 → [서버에 두고 새 글 쓰기] → 서버에 임시저장 · 빈 글 만들기', async () => {
     const page = await newPage(360);
     const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
     await page.goto(`${base}/admin/write/?from=notice`);

@@ -2099,7 +2099,8 @@ async function main() {
         await page.getByLabel('제목').fill('[가짜] 2027 1학기 중간고사 내신 우수자 명단');
         await page.getByLabel('분류').selectOption('내신 우수자');
         const body = page.getByLabel('본문', { exact: true });
-        const table = '| 이름 | 학교 | 학년 | 점수 |\n| --- | --- | --- | --- |\n| 김O현 | 가짜중 | 중2 | 98 |\n| 남궁O현 | 가짜중 | 중2 | 97 |\n| 김○현 | 가짜중 | 중3 | 96 |';
+        const table = '| 이름 | 학교 | 학년 | 점수 |\n| --- | --- | --- | --- |\n| 김O현 | 가짜중 | 중2 | 98 |\n| 남OO현 | 가짜중 | 중2 | 97 |\n| 이O | 가짜중 | 중3 | 96 |';
+        // 관리자 점검 1219 X2: 내신 우수자 글의 본문 표도 명단 규칙(roster-rules.ts isMaskedName)으로 본다 — 남궁O현 · 김○현(동그라미)은 명단처럼 막히므로 규칙에 맞는 가린 꼴만 쓴다
         // 먼저 호칭 붙은 실명을 넣으면 막힌다(저장 요청 없음)
         await body.fill(`[가짜] 90점 이상 우수 성적을 거둔 김도현 학생들입니다.\n\n${table}`);
         await page.getByLabel('본인·학부모 동의를 받았습니다.').check();
