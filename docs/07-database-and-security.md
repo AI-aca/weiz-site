@@ -933,7 +933,7 @@ PR #256(묶음 SX)과의 차례: 서로 같은 함수를 고치지 않는다(SX 
 - 파일: `supabase/events-target.sql`(되돌림 `events-target-revert.sql`, 시험 `supabase/tests/events-target-test.sql` · `events-target-pglite.test.mjs`). events 에 `target_grades` · `enrolled_only`, 방문자 칸 권한 · 짝 함수 확장.
 - 화면의 칸 없는 DB 대비(관리자 `probeEventTargetCols` 11초 · 칸 없음 42703 이면 잠금, 방문자 화면 칸 없이 다시 읽기)는 그대로 둔다(다른 DB · 되돌린 DB 에서도 깨지지 않게).
 
-## 정원 자동 마감 · 불참 · 명단 내려받기 기록 — 묶음 SX (Item 166, 원장님 결정 2026-12-18) · **운영 DB 미적용**
+## 정원 자동 마감 · 불참 · 명단 내려받기 기록 — 묶음 SX (Item 166, 원장님 결정 2026-12-18) · **2026-12-18 운영 DB 적용됨(시험 줄: AUDIT_LOGS_TEST total=75 mismatches=0, SEATS_EXPORT_TEST total=95 mismatches=0, EDIT_REQUESTS_TEST total=108 mismatches=0)**
 
 파일 `supabase/seats-export.sql`(되돌림 `seats-export-revert.sql` — 불참 예약이 있으면 멈춤, 시험 `supabase/tests/seats-export-test.sql` 운영 · PGlite 같은 파일 95건 · `seats-export-pglite.test.mjs`). 바꾸는 것 · 바꾸지 않는 것 · 적용 뒤 확인은 파일 머리말.
 
@@ -949,7 +949,7 @@ PR #256(묶음 SX)과의 차례: 서로 같은 함수를 고치지 않는다(SX 
 
 바꾸지 않는 것: RLS 정책 · 표 권한 · events_guard · same_content · event_pair_check · 짝 함수 · can_manage · is_owner · audit_log_write(서비스 전용 그대로) · 방문자 공개 칸. 활동 로그 표시 글(불참 · "정원이 차서 자동 마감" — `event.autoclose`)은 `supabase/audit-logs.sql`(묶음 AL) 고침 2.
 
-적용 차례(총괄, 원장님 승인 뒤 — 시험은 rollback, [적용]만 운영을 바꾼다):
+적용 차례(총괄, 원장님 승인 뒤 — 시험은 rollback, [적용]만 운영을 바꾼다. 2026-12-18 이 차례대로 운영 DB 적용됨 — 시험 줄 AUDIT_LOGS_TEST total=75 mismatches=0, SEATS_EXPORT_TEST total=95 mismatches=0):
 
 1. [시험] `supabase/tests/audit-logs-test.sql` → 운영 "AUDIT_LOGS_TEST total=75 mismatches=0"(PGlite 60)
 2. [적용] `supabase/audit-logs.sql` 다시 실행
@@ -959,7 +959,7 @@ PR #256(묶음 SX)과의 차례: 서로 같은 함수를 고치지 않는다(SX 
 
 화면은 묶음이 없는 DB 에서도 지금처럼 움직이므로 배포는 화면 먼저, SQL 나중. 동시에 누르기는 PGlite(한 연결)로 잠금 문장 · 순서를 확인했고, 두 연결 실제 동시 실행은 운영 · 로컬 PostgreSQL 에서 확인하지 않았다(PC 에 PostgreSQL 없음).
 
-## 공개된 글의 수정 요청 — 묶음 ER (Item 166, 원장님 결정 2026-12-18 "글은 그대로 보이고 수정 요청 → 총괄 확인 뒤 바뀜") · **운영 DB 미적용**
+## 공개된 글의 수정 요청 — 묶음 ER (Item 166, 원장님 결정 2026-12-18 "글은 그대로 보이고 수정 요청 → 총괄 확인 뒤 바뀜") · **2026-12-18 운영 DB 적용됨(시험 줄: AUDIT_LOGS_TEST total=75 mismatches=0, SEATS_EXPORT_TEST total=95 mismatches=0, EDIT_REQUESTS_TEST total=108 mismatches=0)**
 
 파일 `supabase/edit-requests.sql`(되돌림 `edit-requests-revert.sql` — 남은 요청이 있으면 멈춤, 시험 `supabase/tests/edit-requests-test.sql` 운영 · PGlite 같은 파일 108건 · `edit-requests-pglite.test.mjs`). 만드는 것 · 바꾸지 않는 것 · 적용 뒤 확인은 파일 머리말.
 
@@ -981,7 +981,7 @@ PR #256(묶음 SX)과의 차례: 서로 같은 함수를 고치지 않는다(SX 
 | 센터 관리자 | 자기 센터 글의 요청만(can_manage) | 자기 센터의 공개 중인 글만 | 없음(42501) |
 | 총괄 관리자 | 전부 | 모든 공개 글(공통 글 포함) | 전부(함수 안에서 is_owner) |
 
-적용 차례(총괄, 원장님께 여쭌 뒤 — 시험은 rollback, [적용]만 운영을 바꾼다):
+적용 차례(총괄, 원장님께 여쭌 뒤 — 시험은 rollback, [적용]만 운영을 바꾼다. 2026-12-18 이 차례대로 운영 DB 적용됨 — 시험 줄 EDIT_REQUESTS_TEST total=108 mismatches=0):
 
 1. [시험] `supabase/tests/edit-requests-test.sql` → "EDIT_REQUESTS_TEST total=108 mismatches=0"
 2. [적용] `supabase/edit-requests.sql`
