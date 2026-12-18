@@ -21,7 +21,8 @@ AI 서버 함수 `ai-write` · `ai-extract` · `ai-image`: **2026-12-17 16:51 �
 | 테이블 | 내용 | 방문자(anon) | 센터 관리자 | 통합 관리자 |
 |---|---|---|---|---|
 | `centers` | 5개 센터 정보 + 법인 정보 + 좌표 + 개설 과목 | 읽기(노출분) | 자기 센터 수정 | 전체 |
-| `admins` | 관리자 계정(owner / manager + center_id) | ✕ | 본인 조회 | 전체 |
+| `admins` | 관리자 계정(owner / manager + center_id — 대표 센터) | ✕ | 본인 조회 | 전체 |
+| `admin_centers` (묶음 MC, **운영 DB 미적용**) | 센터 관리자가 더 맡은 센터(아래 "센터 관리자 여러 센터") | ✕ | 본인 줄 읽기 | 읽기(쓰기는 서버 함수 invite-admin 만) |
 | `posts` | **글**: 공지사항 · 센터 이야기 · 입시정보 (아래 "posts" · "확인 흐름" 절) | 공개 글의 공개용 칸만 읽기 | 자기 센터 글: 임시저장·확인 요청·내리기(공개 불가) | 전체 + 통합 + **공개** |
 | `post_sources` | 운영실이 넣은 원본·AI 문장·채점 결과(글 1건당 1줄, 7단계부터 채움) | ✕ | 자기 센터 글 읽기, 임시저장 글일 때만 쓰기 | 전체 |
 | `courses` | (2026-11-30 이후 사용하지 않음) 수강신청 강좌 | 읽기 | 자기 센터 CRUD | 전체 |
@@ -43,7 +44,7 @@ AI 서버 함수 `ai-write` · `ai-extract` · `ai-image`: **2026-12-17 16:51 �
 | `post_views` (**2026-12-17 적용**) | 글 조회수(글 1건당 한 줄). 아래 "글 조회수(post_views)" 절 | ✕(표 권한 없음). 함수 `increment_post_view` 로 공개 글 1 올리기만 | 자기 센터 글 읽기만 | 전체 읽기만 |
 
 - "읽기"는 `is_visible = true`인 행만. 관리자는 숨김 행도 본다.
-- 권한 함수: `can_manage(center_id)` — owner면 항상 true, manager는 자기 센터일 때만. `center_id`가 null(통합)이면 owner만.
+- 권한 함수: `can_manage(center_id)` — owner면 항상 true, manager는 자기 센터일 때만. `center_id`가 null(통합)이면 owner만. 묶음 MC(아래 "센터 관리자 여러 센터", **운영 DB 미적용**)를 적용하면 "자기 센터" = 대표 센터(`admins.center_id`) + 더 맡은 센터(`admin_centers`) — 정책 글은 그대로.
 - `media_referenced(urls)`(**운영 DB 적용됨** — 2026-12-18 확인, `supabase/media-referenced.sql`): 넘긴 보관함 주소 가운데 어느 글에라도(센터 · 상태 무관) 붙은 것만 돌려준다. security definer · search_path 고정, 실행은 authenticated 만(함수 안에서 `admins` 계정만, anon · PUBLIC ✕), 한 번에 200개 · 주소 2048자까지, 글 내용 · 번호 · 센터는 돌려주지 않는다. 도우미 `media_path(u)` 는 실행 권한 없음.
 - "사용하지 않음" 표(원장님 결정 2026-11-30): 지우지 않고 남겨 둔다. 화면·관리자에서 쓰지 않을 뿐이며 schema.sql 에 주석을 달았다.
 
@@ -878,6 +879,54 @@ supabase.from('events').select('id,center_id,kind,title,event_at,ends_at,apply_u
 (2026-12-18 03:38 총괄이 이 순서대로 적용 — 시험 1 · 2 · 4 모두 mismatches=0, 7 적용 뒤 확인 통과.)
 
 SQL 이 없는 DB(개발용 등)에서 화면: 예약함은 칸 없음 오류(42703)를 알아보고 거르지 않고 다시 읽어 모든 예약을 보인다. [숨긴 예약 보기] · [숨기기]는 감추고 "숨기기는 아직 쓸 수 없습니다. 서버 준비가 끝나면 이곳에 [숨긴 예약 보기]가 생깁니다." 한 줄. 대시보드 "새 예약"은 숨김을 빼고 세다 실패하면 칸이 있는지 물어 없을 때만 칸 없이 센다. 완전 삭제는 묶음 ID 전에도 총괄 화면에서 동작한다(센터 관리자 화면에는 단추가 없다 — 다만 DB 가 막는 것은 묶음 ID 뒤).
+
+## 센터 관리자 여러 센터 — 묶음 MC (Item 166, 원장님 결정 2026-12-18) · **운영 DB 미적용 — 적용은 총괄이 원장님께 여쭌 뒤**
+
+센터 관리자 한 사람에게 센터를 여러 곳 맡긴다. `admins.center_id` 는 **대표 센터**로 그대로 두고, 더 맡은 센터를 새 표 `admin_centers` 에 둔다.
+
+| 파일 | 하는 일 |
+|---|---|
+| `supabase/multi-center.sql` | MC-1 표 `admin_centers(admin_id, center_id)`(RLS: 자기 줄 · 총괄만 읽기, 쓰기는 service_role 만) · MC-2 `admin_approvals.extra_center_ids text[]`(사전 등록의 더 맡을 센터, 제약 `admin_approvals_extra_check`: 4곳까지 · 센터 관리자만 · 대표 센터와 겹침 없음) · MC-3 맞추기 함수 `admin_centers_set(uuid, text[])`(service_role 만 — 대표 센터 + 더 맡은 센터를 한 거래로) · MC-4 `can_manage(c)` 에 "더 맡은 센터" 조건 한 줄 · MC-5 `ai_run_begin` 의 센터 판정 한 줄 |
+| `supabase/multi-center-revert.sql` | 되돌림(아래) |
+| `supabase/tests/multi-center-test.sql` | 한 거래 · rollback. 결과 "MULTI_CENTER_TEST total=607 mismatches=0"(묶음 SX 없는 DB), 묶음 SX(`seats-export.sql`)를 먼저 적용한 DB 는 "total=643 mismatches=0"(내려받기 확인 시험 36건이 더 걸림)(PGlite 17, 2026-12-18) |
+| `supabase/tests/multi-center-pglite.test.mjs` · `multi-center-sql.test.mjs` | PGlite 자동 시험(헛시험 아님 확인 — 묶음 본문을 빼면 떨어짐 · 다시 적용 · 되돌림 · 모르는 본문이면 멈춤) · 본문 같음 |
+
+### 권한이 바뀌는 곳 (권한 정리표 — 위 "테이블" 표의 "자기 센터")
+
+정책 글은 하나도 바꾸지 않는다. 센터를 보는 정책은 모두 `can_manage(center_id)` 를 거치므로, 함수 하나에 "더 맡은 센터" 조건을 더하면 같은 뜻으로 함께 옮겨 간다. "자기 센터" = **대표 센터 + 더 맡은 센터**(센터 1곳만 맡은 사람은 지금과 같다). 통합(center_id null)은 지금처럼 총괄만.
+
+| 표 | can_manage 를 쓰는 정책 | 두 센터 관리자(송도 + 청라) |
+|---|---|---|
+| `posts` · `post_sources` · `post_views` | posts_read · posts_write · post_sources_read · post_sources_write · post_views_read | 두 센터 글 읽기 · 임시저장 · 확인 요청, 배곧 ✕ |
+| `inquiries` | inq_manage_select · inq_manage_insert · inq_manage_update(지우기는 is_owner — 묶음 ID) | 두 센터 예약 읽기 · 처리 · 숨기기, 지우기 ✕ |
+| `events` | events_read · events_write | 두 센터 설명회 임시저장 · 확인 요청 · 마감 |
+| `result_entries` | result_entries_read · result_entries_write | 두 센터 줄 넣기 · 고치기(숨긴 줄). 보일 센터는 그 줄의 center_id 한 곳만(트리거 result_entries_guard 그대로) |
+| `results` · `centers` | results_read · results_write · centers_read · centers_update | 두 센터 |
+| `ai_runs` | ai_runs_read | 두 센터 기록 읽기. AI 실행 판정(ai_run_begin)도 두 센터 |
+| Storage `media` | media_admin_select · insert · update · delete | 두 센터 폴더 |
+| 쓰지 않는 표 | courses · timetables · exam_analyses · notices · reviews · course_applications 의 정책 | 같은 규칙(화면 없음) |
+
+합계: public 28개 + storage 4개 = 32개 정책(묶음 전 · 뒤 · 되돌림 뒤 정책 글 · 수가 같음 — 시험 9003 · 7004). 그 밖에 `admins.center_id` 를 직접 읽는 함수는 `can_manage` · `ai_run_begin` 둘뿐(audit_* 는 이름 · 역할만). 내려받기 확인 `admin_export_check`(PR #256 묶음 SX)는 `can_manage` 를 쓰므로 함께 따라온다.
+
+서버 함수: `invite-admin` 은 `center_ids`(대표 포함 1~5곳)를 받고 list 에 `center_ids` · `multi_center` 를 돌려준다. 표가 없는 DB 에서 2곳 이상이면 409 "여러 센터 맡기기는 아직 준비 중입니다. 센터를 1곳만 고르세요."(조용히 줄이지 않음 — PR #250 방식). `center_id` 만 보내는 예전 화면은 대표 센터만 바꾸고 더 맡은 센터는 그대로. `ai-write` · `ai-extract` 는 더 맡은 센터 글 · 자료도 통과(표가 없으면 대표 센터만).
+
+### 적용 순서 (운영)
+
+화면 · 서버 함수가 먼저, SQL 이 나중이다. 묶음이 없는 DB 에서 화면 · 서버 함수는 지금과 같다(표 없음 오류 PGRST205 · 42P01 · 칸 없음 PGRST204 · 42703 을 "묶음 전"으로 본다).
+
+1. 이 PR 병합 → 사이트 배포(Cloudflare 자동). 운영 DB 는 그대로라 화면은 지금과 같다(계정 화면은 센터 1곳 고르기).
+2. 서버 함수 다시 설치(총괄): `invite-admin` · `ai-write` · `ai-extract`.
+3. [읽기 전용 확인] `supabase/multi-center.sql` 머리말의 md5 구문 → can_manage a3b4e63ebeb8f17044ea70895a9fd8f6 · ai_run_begin 738ecb92fafb9c70f75458eb69d9c171, admins · center_id 를 읽는 함수 목록, admins 를 읽는 정책 목록. 다르면 멈추고 알린다(파일 첫 블록도 같은 확인을 하고 55000 으로 멈춘다).
+4. [시험] `supabase/tests/multi-center-test.sql` → 묶음 SX 를 아직 적용하지 않았으면 "MULTI_CENTER_TEST total=607 mismatches=0", SX 를 먼저 적용했으면 "MULTI_CENTER_TEST total=643 mismatches=0"(한 거래 · rollback). mismatches 가 0 이 아니면 멈춘다.
+5. [적용] `supabase/multi-center.sql`(한 거래). 다시 실행해도 같은 결과.
+6. [확인] 머리말의 "적용 뒤 확인"(읽기 전용) → can_manage fd5cda67a8baee2af76560e192106c88 · ai_run_begin fe78bcbb66b2a5ad0c0925a001cc2bd5.
+7. 관리자 계정 화면을 새로 고치면 센터 칸이 체크 상자가 된다. 센터를 더 맡긴 사람은 다시 로그인하거나 새로 고치면 머리글에 "센터 선택"이 생긴다.
+
+PR #256(묶음 SX)과의 차례: 서로 같은 함수를 고치지 않는다(SX 는 `can_manage` 를 부르기만 한다). 어느 쪽을 먼저 적용해도 된다 — MC 의 첫 블록은 SX 의 새 함수를 "admins · center_id 를 읽는 모르는 함수"로 잡지 않는다(#256 브랜치와 합친 PGlite 시험 8건 통과, 2026-12-18). 다만 `google-auth.sql`(묶음 GA)을 MC 뒤에 다시 실행하면 can_manage · ai_run_begin 이 한 센터 모양으로 돌아간다(더 맡은 센터가 안 보이는 쪽 — 남의 센터가 보이지는 않음). 그때는 `multi-center.sql` 을 다시 실행한다.
+
+### 되돌림
+
+`supabase/multi-center-revert.sql`: can_manage · ai_run_begin 을 묶음 GA 본문으로, 함수 · 정책 · 표 `admin_centers` · `extra_center_ids` 칸을 지운다. **여러 센터가 정해진 사람이 1명이라도 있으면(더 맡은 센터 줄 또는 사전 등록) 아무것도 바꾸지 않고 55000 으로 멈춘다.** 고르는 길: ① 관리자 계정 화면에서 그 사람들을 센터 1곳으로 줄이고 다시 실행, 또는 ② `begin;` 다음 줄에 `set local weiz.mc_revert_keep_primary = 'yes';` 를 넣어 실행 — 그 사람은 **대표 센터(admins.center_id) 1곳만 남고** 더 맡은 센터의 글 · 예약 · 설명회 · 실적을 바로 못 본다(자료는 지워지지 않는다. 지워지기 전 목록을 읽는 구문은 파일 머리말). 되돌린 뒤 화면 · 서버 함수는 그대로 둬도 된다(표가 없으면 한 센터 화면).
 
 ## 설명회 대상 학년 · 재원생 대상 칸 — 묶음 ET (Item 165) · **2026-12-18 운영 DB 적용(원장님 승인, 되돌림 시험 12/12)**
 

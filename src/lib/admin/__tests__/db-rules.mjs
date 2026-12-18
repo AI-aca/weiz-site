@@ -62,7 +62,13 @@ export function sameContent(a, b) {
 
 /** public.can_manage(center_id) */
 export function canManage(admin, centerId) {
+  return canManageAll(admin, centerId);
+}
+
+function canManageAll(admin, centerId) {
   if (!admin) return false;
+  // admin.center_ids: 묶음 MC(supabase/multi-center.sql)의 대표 + 더 맡은 센터 흉내(시험이 줄 때만 — 없으면 대표 센터 하나)
+  if (admin.role === 'manager' && centerId && Array.isArray(admin.center_ids) && admin.center_ids.includes(centerId)) return true;
   return admin.role === 'owner' || (admin.role === 'manager' && admin.center_id === (centerId ?? null));
 }
 
@@ -598,7 +604,8 @@ export function editRequestRest({ table, method, params, body, admin, tables, ac
   const list = tables.post_edit_requests;
   const posts = tables.posts ?? [];
   const postOf = (id) => posts.find((p) => Number(p.id) === Number(id)) ?? null;
-  const canManage = (c) => !!admin && (admin.role === 'owner' || (c != null && admin.center_id === c));
+  // 묶음 MC 흉내(시험이 admin.center_ids 를 줄 때 — 여러 센터 관리자)까지 맨 위 canManage(supabase can_manage)와 같은 판정
+  const canManage = (c) => !!admin && canManageAll(admin, c);
   if (!isRpc) {
     if (!admin) return { status: 401, json: { code: '42501', message: 'permission denied for table post_edit_requests', details: null, hint: null } };
     if (method !== 'GET') return ER_FAIL('42501', 'permission denied for table post_edit_requests');

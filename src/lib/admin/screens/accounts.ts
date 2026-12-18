@@ -5,6 +5,8 @@
  *      첫 로그인 전 목록에서 [취소].
  *   ③ 관리자 목록: 역할 · 센터 변경 [권한 저장], [비활성화] / [다시 활성화]. 나 자신과 마스터 계정은 단추를 숨긴다
  *      (함수 · DB 도 막는다 — supabase/functions/invite-admin/handler.ts, supabase/google-auth.sql).
+ * 여러 센터(Item 166, 원장님 결정 2026-12-18): DB 에 묶음 MC(supabase/multi-center.sql)가 있으면(list 의 multi_center)
+ *   센터 칸이 체크 상자 묶음이 되어 센터 관리자에게 센터를 여러 곳 준다. 묶음이 없는 DB 는 지금처럼 센터 1곳만 고르는 칸.
  * DB 값은 owner / manager 그대로, 화면 표기만 "총괄 관리자" / "센터 관리자"(../accounts.ts roleLabel).
  */
 import {
@@ -15,9 +17,12 @@ import {
   OWNER_LABEL,
   accountBadges,
   callAccounts,
+  centersOf,
   grantTarget,
+  grantTargetMulti,
   isProtected,
   preApproveProblems,
+  sameCenters,
 } from '../accounts';
 import { type AdminContext, hideScope } from '../boot';
 import { eulReul } from '../../josa';
@@ -29,8 +34,68 @@ const OWNER_WARN = '총괄 관리자는 5개 센터 자료 전부와 관리자 �
 /** 승인 대기 요청이 비었을 때 — 처리하면 비는 대기열이라 "아직"을 붙이지 않는다(확인 대기와 같은 기준 — dom.ts emptyText, 관리자 점검 N5) */
 export const QUEUE_EMPTY_TEXT = '승인 대기 요청이 없습니다.';
 
-/** 역할 고르기 + 소속 센터 고르기 한 쌍. 총괄 관리자를 고르면 센터 칸을 끈다(총괄은 센터 없음). */
-function roleCenterPair(ctx: AdminContext, init: { role: 'owner' | 'manager'; center_id: string | null }, prefix: string) {
+/** 맡은 센터 이름(센터 차례, " · "로 잇기). 고른 센터가 없으면 "센터 없음" */
+function centerNames(ctx: AdminContext, ids: readonly string[]): string {
+  const names = ctx.centers.filter((c) => ids.includes(c.id)).map((c) => c.name);
+  return names.length ? names.join(' · ') : ctx.centerName(ids[0] ?? null);
+}
+
+/** 여러 센터 체크 상자(묶음 MC 가 있는 DB). 칸 오류 글은 마지막 상자 아래(../field-error.ts 체크 묶음) */
+function centerBoxes(ctx: AdminContext, init: readonly string[], prefix: string) {
+  const legendId = uid(`${prefix}-centers`);
+  const boxes = ctx.centers.map((c) => h('input', { type: 'checkbox', class: 'adm-check__box', value: c.id, checked: init.includes(c.id) }));
+  const box = h(
+    'fieldset',
+    { class: 'adm-fieldset', 'aria-labelledby': legendId, 'data-acc-centers': '' },
+    h('legend', { id: legendId }, '맡을 센터(센터 관리자만, 여러 곳 고를 수 있음)', REQ()),
+    ctx.centers.map((c, i) => h('label', { class: 'adm-check' }, boxes[i], c.name)),
+  );
+  return {
+    box,
+    boxes,
+    value: () => boxes.filter((b) => b.checked && !b.disabled).map((b) => b.value),
+    setDisabled: (off: boolean) => {
+      box.disabled = off;
+      for (const b of boxes) {
+        b.disabled = off;
+        if (off) b.checked = false;
+      }
+    },
+    reset: () => {
+      for (const b of boxes) b.checked = false;
+    },
+  };
+}
+
+/**
+ * 역할 고르기 + 소속 센터 고르기 한 쌍. 총괄 관리자를 고르면 센터 칸을 끈다(총괄은 센터 없음).
+ * multi(묶음 MC 가 있는 DB)면 센터 칸이 체크 상자 묶음 — target() 이 center_ids 까지 만든다. 아니면 지금처럼 센터 1곳.
+ */
+function roleCenterPair(ctx: AdminContext, init: { role: 'owner' | 'manager'; center_id: string | null; center_ids?: string[] }, prefix: string, multi = false) {
+  if (multi) return roleCentersMulti(ctx, init, prefix);
+  return roleCenterSingle(ctx, init, prefix);
+}
+
+function roleCentersMulti(ctx: AdminContext, init: { role: 'owner' | 'manager'; center_id: string | null; center_ids?: string[] }, prefix: string) {
+  const roleId = uid(`${prefix}-role`);
+  const role = h('select', { id: roleId, class: 'adm-input' }, h('option', { value: 'manager' }, MANAGER_LABEL), h('option', { value: 'owner' }, OWNER_LABEL));
+  role.value = init.role;
+  const centers = centerBoxes(ctx, centersOf({ role: init.role, center_id: init.center_id, center_ids: init.center_ids }), prefix);
+  const sync = () => centers.setDisabled(role.value === 'owner');
+  role.addEventListener('change', sync);
+  sync();
+  return {
+    role,
+    center: centers.boxes as HTMLElement | HTMLElement[],
+    target: () => grantTargetMulti(role.value, centers.value(), init.center_id),
+    centerValue: () => centers.value()[0] ?? '',
+    need: '맡을 센터를 1곳 이상 고르세요.',
+    reset: () => centers.reset(),
+    fields: [h('div', { class: 'adm-field' }, h('label', { for: roleId }, '권한', REQ()), role), centers.box],
+  };
+}
+
+function roleCenterSingle(ctx: AdminContext, init: { role: 'owner' | 'manager'; center_id: string | null }, prefix: string) {
   const roleId = uid(`${prefix}-role`);
   const centerId = uid(`${prefix}-center`);
   const role = h(
@@ -55,7 +120,11 @@ function roleCenterPair(ctx: AdminContext, init: { role: 'owner' | 'manager'; ce
   sync();
   return {
     role,
-    center,
+    center: center as HTMLElement | HTMLElement[],
+    target: (): ReturnType<typeof grantTargetMulti> => grantTarget(role.value, center.value),
+    centerValue: () => center.value,
+    need: '소속 센터를 고르세요.',
+    reset: () => undefined,
     fields: [
       h('div', { class: 'adm-field' }, h('label', { for: roleId }, '권한', REQ()), role),
       h('div', { class: 'adm-field' }, h('label', { for: centerId }, '소속 센터(센터 관리자만)', REQ()), center),
@@ -92,7 +161,9 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
   const pre = section('adm-acc-pre', '사전 등록(첫 로그인 전)', 'data-acc-pre');
   const admins = section('adm-acc-list', '관리자 목록', 'data-acc-admins');
 
-  const form = preApproveForm(ctx, () => void load());
+  // 사전 등록 칸은 목록을 읽어 여러 센터 묶음(MC)이 있는지 안 뒤 체크 상자로 바꾼다(처음은 센터 1곳 칸)
+  let multi = false;
+  let form = preApproveForm(ctx, () => void load(), false);
   body.append(pending.box, form, pre.box, admins.box);
 
   async function load(): Promise<void> {
@@ -105,6 +176,12 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       const waiting = data.pending ?? [];
       const preList = data.pre_approved ?? [];
       const rows = data.admins ?? [];
+      if (data.multi_center === true && !multi) {
+        multi = true;
+        const next = preApproveForm(ctx, () => void load(), true);
+        form.replaceWith(next);
+        form = next;
+      }
       // 승인 대기가 있으면 맨 위 칸을 강조(1건 이상)
       pending.box.classList.toggle('adm-section--alert', waiting.length > 0);
       pending.status.textContent = waiting.length ? `${waiting.length}건 — 역할과 센터를 골라 승인하세요` : '0건';
@@ -124,7 +201,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
   }
 
   function pendingCard(r: ApprovalRow): HTMLElement {
-    const pair = roleCenterPair(ctx, { role: 'manager', center_id: null }, 'pend');
+    const pair = roleCenterPair(ctx, { role: 'manager', center_id: null, center_ids: r.center_ids }, 'pend', multi);
     const err = cardErrorBox();
     const approve = h('button', { type: 'button', class: 'adm-btn adm-btn--primary' }, '승인');
     const reject = h('button', { type: 'button', class: 'adm-btn adm-btn--danger' }, '거절');
@@ -135,9 +212,9 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
     approve.addEventListener('click', async () => {
       err.hide();
       clearFieldErrors(card);
-      const target = grantTarget(pair.role.value, pair.center.value);
+      const target = pair.target();
       if (!target) {
-        showFieldErrors([[pair.center, '소속 센터를 고르세요.']]);
+        showFieldErrors([[pair.center, pair.need]]);
         return;
       }
       if (target.role === 'owner' && !window.confirm(`${r.name}(${r.email})에게 총괄 관리자 권한을 줄까요? ${OWNER_WARN}`)) return;
@@ -194,7 +271,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
         cancel.disabled = false;
       }
     });
-    const label = r.role ? (r.role === 'owner' ? OWNER_LABEL : `${ctx.centerName(r.center_id)} 관리자`) : '—';
+    const label = r.role ? (r.role === 'owner' ? OWNER_LABEL : `${centerNames(ctx, centersOf(r))} 관리자`) : '—';
     return h(
       'li',
       { class: 'adm-card', 'data-pre-card': r.email },
@@ -209,22 +286,24 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
 
   function accountCard(a: AccountRow): HTMLElement {
     const self = a.id === ctx.admin.id;
-    const badges = accountBadges(a, ctx.centerName(a.center_id), self);
+    const badges = accountBadges(a, centerNames(ctx, centersOf(a)), self);
     const err = cardErrorBox();
     const parts: (HTMLElement | null)[] = [];
 
     if (!isProtected(a, ctx.admin.id)) {
-      const pair = roleCenterPair(ctx, { role: a.role, center_id: a.center_id }, 'acc');
+      const pair = roleCenterPair(ctx, { role: a.role, center_id: a.center_id, center_ids: a.center_ids }, 'acc', multi);
       const save = h('button', { type: 'button', class: 'adm-btn' }, '권한 저장');
       save.addEventListener('click', async () => {
         err.hide();
         clearFieldErrors(card);
-        const target = grantTarget(pair.role.value, pair.center.value);
+        const target = pair.target();
         if (!target) {
-          showFieldErrors([[pair.center, '소속 센터를 고르세요.']]);
+          showFieldErrors([[pair.center, pair.need]]);
           return;
         }
-        if (target.role === a.role && target.center_id === a.center_id) {
+        // 여러 센터 칸이면 맡은 센터 묶음을 견준다(차례 무시). 센터 1곳 칸은 지금과 같이 대표 센터만
+        const same = target.center_ids ? target.role === a.role && sameCenters(target.center_ids, centersOf(a)) : target.role === a.role && target.center_id === a.center_id;
+        if (same) {
           err.show(new Error('바뀐 권한이 없습니다.'));
           return;
         }
@@ -279,12 +358,12 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
 }
 
 /** Google 계정 사전 등록(예전 초대 메일 칸을 바꿈) */
-function preApproveForm(ctx: AdminContext, onDone: () => void): HTMLElement {
+function preApproveForm(ctx: AdminContext, onDone: () => void, multi: boolean): HTMLElement {
   const emailId = uid('pre-email');
   const nameId = uid('pre-name');
   const email = h('input', { id: emailId, type: 'email', class: 'adm-input', autocomplete: 'off', required: true, placeholder: '예: name@gmail.com' });
   const name = h('input', { id: nameId, type: 'text', class: 'adm-input', required: true, maxlength: 50, placeholder: '예: 홍길동' });
-  const pair = roleCenterPair(ctx, { role: 'manager', center_id: ctx.scope }, 'pre');
+  const pair = roleCenterPair(ctx, { role: 'manager', center_id: ctx.scope, center_ids: ctx.scope ? [ctx.scope] : [] }, 'pre', multi);
   const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true });
   const submit = h('button', { type: 'submit', class: 'adm-btn adm-btn--primary' }, '사전 등록');
 
@@ -305,17 +384,17 @@ function preApproveForm(ctx: AdminContext, onDone: () => void): HTMLElement {
     errorBox.hidden = true;
     clearFieldErrors(form);
     /** 묶음 상자(등록 단추 위)에 글. 걸린 칸은 칸 바로 아래에도 · 첫 칸으로 초점, 칸이 없으면(서버 거절) 상자를 화면 안으로(../field-error.ts) */
-    const fail = (msg: string, fields: [HTMLElement, string][] = []) => {
+    const fail = (msg: string, fields: [HTMLElement | HTMLElement[], string][] = []) => {
       errorBox.textContent = msg;
       errorBox.hidden = false;
       if (!showFieldErrors(fields, { box: errorBox })) revealBox(errorBox);
     };
-    const values = { email: email.value, name: name.value, role: pair.role.value, center_id: pair.center.value };
+    const values = { email: email.value, name: name.value, role: pair.role.value, center_id: pair.centerValue() };
     const controls = { email, name, center: pair.center };
     // 칸 오류는 한 번에 모두
-    const bad = preApproveProblems(values).map(([k, m]): [HTMLElement, string] => [controls[k], m]);
+    const bad = preApproveProblems(values).map(([k, m]): [HTMLElement | HTMLElement[], string] => [controls[k], k === 'center' ? pair.need : m]);
     if (bad.length) return fail(bad.map(([, m]) => m).join(' '), bad);
-    const target = grantTarget(values.role, values.center_id);
+    const target = pair.target();
     if (!target) return fail('권한을 확인하세요.');
     if (target.role === 'owner' && !window.confirm(`${email.value.trim()} 계정을 총괄 관리자로 등록할까요? ${OWNER_WARN}`)) return;
     submit.disabled = true;
@@ -329,6 +408,7 @@ function preApproveForm(ctx: AdminContext, onDone: () => void): HTMLElement {
       // 같은 이메일이 이미 권한을 요청해 두었으면 함수가 바로 승인한다
       toast(res?.status === 'approved' ? '이미 요청한 계정이라 바로 승인했습니다.' : '사전 등록했습니다. 그 계정으로 처음 로그인하면 바로 들어옵니다.');
       form.reset();
+      pair.reset();
       pair.role.value = 'manager';
       pair.role.dispatchEvent(new Event('change'));
       onDone();

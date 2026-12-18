@@ -19,6 +19,8 @@ const ADMINS = {
   'u-viewer': { role: 'viewer', center_id: 'songdo' },
   'u-off-owner': { role: 'owner', center_id: null, is_active: false },
   'u-off-songdo': { role: 'manager', center_id: 'songdo', is_active: false },
+  // 여러 센터(묶음 MC): 대표 송도 + 청라 더 맡음
+  'u-two': { role: 'manager', center_id: 'songdo', is_active: true, extra_center_ids: ['cheongna'] },
 };
 const CENTERS = { songdo: '송도센터', cheongna: '청라센터' };
 const POSTS = { 7: { center_id: 'songdo', template: 'class_open' }, 8: { center_id: 'cheongna', template: 'class_open' } };
@@ -38,7 +40,7 @@ function world(over = {}) {
   };
   w.deps = {
     env: over.env ?? { AI_EXTRACT_MODE: 'fake' },
-    userId: async (h) => ({ 'Bearer t-owner': OWNER, 'Bearer t-songdo': SONGDO, 'Bearer t-viewer': 'u-viewer', 'Bearer t-stranger': 'u-stranger', 'Bearer t-off-owner': 'u-off-owner', 'Bearer t-off-songdo': 'u-off-songdo' })[h] ?? null,
+    userId: async (h) => ({ 'Bearer t-owner': OWNER, 'Bearer t-songdo': SONGDO, 'Bearer t-viewer': 'u-viewer', 'Bearer t-stranger': 'u-stranger', 'Bearer t-off-owner': 'u-off-owner', 'Bearer t-off-songdo': 'u-off-songdo', 'Bearer t-two': 'u-two' })[h] ?? null,
     admin: async (id) => ADMINS[id] ?? null,
     centerName: async (c) => CENTERS[c] ?? null,
     centerNames: async () => Object.values(CENTERS),
@@ -126,6 +128,15 @@ test('파일 받기: 기본 닫힘(files_closed), AI_EXTRACT_FILES=on 이면 PDF
   assert.equal((await call(open, pdf())).body.ok, true);
   assert.equal((await call(open, image())).body.ok, true);
   assert.deepEqual(open.begins.map((b) => b.p_template), ['extract_pdf', 'extract_image']);
+});
+
+test('여러 센터를 맡은 센터 관리자(묶음 MC): 대표 · 더 맡은 센터 자료는 읽고, 맡지 않은 센터 · 통합은 거절', async () => {
+  const w = world();
+  const extra = await call(w, memo(M1, { center_id: 'cheongna', post_id: 8 }), 't-two');
+  assert.equal(extra.body.ok, true, JSON.stringify(extra.body));
+  assert.equal(w.begins[0].p_center_id, 'cheongna');
+  for (const c of ['baegot', null]) assert.equal((await call(w, memo(M1, { center_id: c }), 't-two')).body.code, 'not_own_center');
+  assert.equal(w.begins.length, 1);
 });
 
 test('센터 격리: 운영실은 자기 센터만(다른 센터 · 통합 거절), 원장님은 통합 · 지정 센터 모두', async () => {

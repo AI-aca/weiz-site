@@ -14,13 +14,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 // .ts 확장자: 단위 시험(node 형 지우기)이 바로 읽는다(dom.ts 와 같음)
 import { errorText } from './dom.ts';
+import { managesCenter } from './my-centers.ts';
 
 export const HIDDEN_COLUMN = 'hidden_at';
 
-/** 이 관리자에게 [숨기기] · [다시 보이기]를 보이는가: 총괄 관리자 · 자기 센터 관리자(DB 고치기 정책 can_manage 와 같음 — DB 가 마지막으로 막는다) */
-export function canHideInquiry(admin: { role: string; center_id: string | null }, rowCenter: string | null): boolean {
+/**
+ * 이 관리자에게 [숨기기] · [다시 보이기]를 보이는가: 총괄 관리자 · 그 센터를 맡은 센터 관리자(대표 · 더 맡은 센터 — 묶음 MC.
+ * DB 고치기 정책 can_manage 와 같음 — DB 가 마지막으로 막는다)
+ */
+export function canHideInquiry(admin: { role: string; center_id: string | null; center_ids?: readonly string[] }, rowCenter: string | null): boolean {
   if (admin.role === 'owner') return true;
-  return admin.role === 'manager' && !!rowCenter && admin.center_id === rowCenter;
+  return admin.role === 'manager' && !!rowCenter && managesCenter({ ...admin, role: 'manager' }, rowCenter);
 }
 
 export const INQUIRY_HIDE_TEXT = {

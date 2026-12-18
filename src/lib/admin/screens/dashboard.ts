@@ -13,6 +13,7 @@
  *   (전체면 다섯 센터 모두 + 합계 줄), 운영실은 자기 센터 한 줄(ctx.scope · RLS 같은 범위). 줄 칸(center_id · kind · status)만 읽어 화면에서 센다.
  */
 import type { AdminContext } from '../boot';
+import { managedCenters } from '../my-centers';
 import { emptyText, formatDateTime, h, loadErrorText, notice } from '../dom';
 import { centerReviewCounts, loadQueue, queueCard, type CountPlace } from '../review-queue';
 import { readTopViews, viewsCount, type TopView } from '../post-views';
@@ -123,7 +124,8 @@ async function readMonth(ctx: AdminContext, range: { gte: string; lt: string }, 
 
 /** 센터별 표: 줄 = 센터(범위 안), 칸 = 종류별 · 합계 · 새 예약. 센터가 둘 이상이면 맨 아래 합계 줄 */
 function monthTable(rows: MonthRow[], ctx: AdminContext, label: string): HTMLElement {
-  const centers = ctx.scope ? [ctx.scope] : ctx.centers.map((c) => c.id);
+  // 여러 센터를 맡은 센터 관리자가 "맡은 센터 전체"를 보면 맡은 센터 줄만(Item 166)
+  const centers = ctx.scope ? [ctx.scope] : ctx.isOwner ? ctx.centers.map((c) => c.id) : ctx.centers.map((c) => c.id).filter((id) => managedCenters(ctx.admin).includes(id));
   const kinds = INQUIRY_KIND.map((k) => k.value);
   const tally = (pick: (r: MonthRow) => boolean) => {
     const of = rows.filter(pick);
@@ -191,6 +193,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   const { start, end } = kstWeekRange();
   let events = ctx.supabase.from('events').select('id,title,event_at,location,center_id').gte('event_at', start).lt('event_at', end).order('event_at');
   if (ctx.scope) events = events.or(`center_id.eq.${ctx.scope},center_id.is.null`);
+  else if (!ctx.isOwner && managedCenters(ctx.admin).length) events = events.or(`center_id.in.(${managedCenters(ctx.admin).join(',')}),center_id.is.null`);
 
   // 이번 달 요약은 다른 칸을 기다리지 않고 따로 그린다(못 읽으면 이 칸에만 안내)
   void readMonth(ctx, month, hiddenReady).then((m) => {
@@ -209,7 +212,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
     events,
     ctx.isOwner ? loadQueue(ctx.supabase) : null,
     ctx.isOwner ? countOpenRequests(ctx.supabase) : null,
-    !ctx.isOwner && ctx.admin.center_id ? centerReviewCounts(ctx.supabase, ctx.admin.center_id) : null,
+    !ctx.isOwner && ctx.admin.center_id ? centerReviewCounts(ctx.supabase, ctx.scope ? [ctx.scope] : managedCenters(ctx.admin)) : null,
     readTopViews(ctx.supabase, ctx.scope),
   ]);
 

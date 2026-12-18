@@ -14,12 +14,17 @@
  *       409 이미 관리자 · 403 거절된 계정 · 429 대기 요청 50건 이상
  *
  * 총괄 관리자(admins.role = 'owner' 이고 is_active) 전용:
- *   { action: 'list' } → 200 ListResponse(admins 는 예전 화면이 쓰던 칸을 그대로 담는다 + is_master · is_active)
- *   { action: 'pre_approve', email, name, role, center_id } → 200 { status: 'pre_approved', email } | { status: 'approved', admin }(대기 요청과 겹치면 바로 승인)
+ *   { action: 'list' } → 200 ListResponse(admins 는 예전 화면이 쓰던 칸을 그대로 담는다 + is_master · is_active + center_ids · multi_center)
+ *   { action: 'pre_approve', email, name, role, center_id, center_ids? } → 200 { status: 'pre_approved', email } | { status: 'approved', admin }(대기 요청과 겹치면 바로 승인)
  *   { action: 'cancel_pre_approve', email } → 200 { ok: true }
- *   { action: 'approve_request', email, name?, role, center_id } → 200 { status: 'approved', admin }
+ *   { action: 'approve_request', email, name?, role, center_id, center_ids? } → 200 { status: 'approved', admin }
  *   { action: 'reject_request', email } → 200 { ok: true }
- *   { action: 'update', user_id, name?, role?, center_id? } → 200 { ok: true }
+ *   { action: 'update', user_id, name?, role?, center_id?, center_ids? } → 200 { ok: true }
+ *
+ * 여러 센터(Item 166 — 묶음 MC, supabase/multi-center.sql): center_ids = 센터 관리자가 맡을 센터 전체(대표 센터 center_id 포함, 1~5곳).
+ *   대표 센터 = center_id 가 목록에 있으면 그것, 없으면 목록의 첫 센터. 나머지는 admin_centers(더 맡은 센터) · admin_approvals.extra_center_ids.
+ *   묶음 MC 가 없는 DB(deps.centersReady false — 표 없음)에서 2곳 이상을 보내면 409 multiOff(조용히 1곳으로 줄이지 않음).
+ *   center_ids 없이 center_id 만 오면(예전 화면) 대표 센터만 바꾸고 더 맡은 센터는 그대로 둔다.
  *   { action: 'disable' | 'enable', user_id } → 200 { ok: true }(admins.is_active 와 Auth 차단(ban)을 함께)
  *
  * 보호(DB 트리거 admins_guard 와 이중): 자기 자신 강등 · 비활성 막음, 최초 마스터(is_master) 권한 변경 · 비활성 막음,
@@ -47,6 +52,8 @@ export const TEXT = {
   role: '권한(총괄 관리자 · 센터 관리자)을 확인하세요.',
   center: '소속 센터를 확인하세요.',
   ownerCenter: '총괄 관리자에게는 소속 센터를 지정하지 않습니다.',
+  multiOff: '여러 센터 맡기기는 아직 준비 중입니다. 센터를 1곳만 고르세요.',
+  centersFailed: '권한은 저장했지만 더 맡을 센터를 다 정하지 못했습니다. 관리자 목록에서 센터를 다시 저장하세요.',
   target: '대상 계정이 올바르지 않습니다.',
   notAdmin: '관리자 목록에 없는 계정입니다.',
   noPre: '사전 등록 목록에 없는 이메일입니다.',
@@ -96,6 +103,8 @@ export interface ApprovalRow {
   name: string;
   role: Role | null;
   center_id: string | null;
+  /** 더 맡을 센터(묶음 MC 칸 — 묶음 전 DB 면 없음) */
+  extra_center_ids?: string[] | null;
   created_at: string | null;
   updated_at: string | null;
   reviewed_by: string | null;
@@ -121,6 +130,8 @@ export interface AccountView {
   confirmed: boolean;
   /** 비활성(is_active false) 또는 Auth 차단 중 */
   disabled: boolean;
+  /** 맡은 센터 전체(대표 센터가 맨 앞). 총괄 관리자는 빈 목록 */
+  center_ids: string[];
 }
 
 export interface ApprovalView {
@@ -128,6 +139,8 @@ export interface ApprovalView {
   name: string;
   role: Role | null;
   center_id: string | null;
+  /** 맡을 센터 전체(대표 센터가 맨 앞). 총괄 · 역할 없음은 빈 목록 */
+  center_ids: string[];
   created_at: string | null;
   updated_at: string | null;
 }
@@ -136,6 +149,8 @@ export interface ListResponse {
   admins: AccountView[];
   pre_approved: ApprovalView[];
   pending: ApprovalView[];
+  /** 묶음 MC 가 적용된 DB 인가(화면이 여러 센터 고르기 칸을 여는 조건) */
+  multi_center: boolean;
 }
 
 export interface AdminSummary {
@@ -144,6 +159,8 @@ export interface AdminSummary {
   role: Role;
   center_id: string | null;
   is_master: boolean;
+  /** 맡은 센터 전체(대표 센터가 맨 앞). 총괄 관리자는 빈 목록 */
+  center_ids?: string[];
 }
 
 export interface Deps {
@@ -168,6 +185,15 @@ export interface Deps {
   /** Auth 사용자. 없는 계정만 null — 조회 오류(일시 장애 등)는 던진다(index.ts 는 authUserFrom 으로 나눈다) */
   getAuthUser(id: string): Promise<AuthUser | null>;
   setBan(id: string, banned: boolean): Promise<DbError | null>;
+  /**
+   * 묶음 MC(supabase/multi-center.sql — admin_centers 표)가 있는 DB 인가. 없으면(표 없음) false, 그 밖의 조회 오류는 던진다.
+   * 없으면(예전 시험 · 진입점) 묶음 전으로 본다.
+   */
+  centersReady?(): Promise<boolean>;
+  /** 더 맡은 센터(admin_centers) — 관리자 id → 센터 목록. centersReady 가 true 일 때만 부른다 */
+  extraCenters?(ids: string[]): Promise<Map<string, string[]>>;
+  /** 맡은 센터 맞추기(rpc admin_centers_set — 대표 센터 포함 전체, 총괄은 빈 목록). centersReady 가 true 일 때만 부른다 */
+  setCenters?(id: string, centers: string[]): Promise<DbError | null>;
   now(): number;
   /** 함수 기록(코드만 — 개인정보 · 원문 넣지 않음) */
   log?(code: string): void;
@@ -245,8 +271,8 @@ function joined(actorId: string, action: 'account.claim' | 'account.approve', ad
     target_type: 'admins',
     target_id: admin.id,
     center_id: admin.center_id,
-    summary: `${head}: ${admin.name} (${ROLE_TEXT[admin.role]})`,
-    meta: { role: admin.role, email: maskEmail(email) },
+    summary: `${head}: ${admin.name} (${ROLE_TEXT[admin.role]}${(admin.center_ids?.length ?? 0) > 1 ? `, 센터 ${admin.center_ids?.length}곳` : ''})`,
+    meta: { role: admin.role, email: maskEmail(email), ...((admin.center_ids?.length ?? 0) > 1 ? { center_ids: admin.center_ids } : {}) },
   };
 }
 
@@ -315,22 +341,53 @@ export function corsHeaders(origin: string | null, allowed: readonly string[]): 
   };
 }
 
-const summary = (a: { id: string; name: string; role: Role; center_id: string | null; is_master?: boolean }): AdminSummary => ({
+const summary = (a: { id: string; name: string; role: Role; center_id: string | null; is_master?: boolean }, extra: string[] = []): AdminSummary => ({
   id: a.id,
   name: a.name,
   role: a.role,
   center_id: a.center_id,
   is_master: Boolean(a.is_master),
+  center_ids: allCenters(a.role, a.center_id, extra),
 });
+
+/** 맡은 센터 전체: 센터 관리자는 대표 센터 + 더 맡은 센터(겹침 없이), 총괄 관리자는 빈 목록 */
+export function allCenters(role: Role | null, centerId: string | null, extra: readonly string[] | null | undefined): string[] {
+  if (role !== 'manager' || !centerId) return [];
+  return [centerId, ...(extra ?? []).filter((c, i, list) => c !== centerId && list.indexOf(c) === i)];
+}
 
 const approvalView = (r: ApprovalRow): ApprovalView => ({
   email: r.email,
   name: r.name,
   role: r.role,
   center_id: r.center_id,
+  center_ids: allCenters(r.role, r.center_id, r.extra_center_ids),
   created_at: r.created_at,
   updated_at: r.updated_at,
 });
+
+/** 묶음 MC 가 있는 DB 인가(진입점이 묻지 못하면 묶음 전) */
+async function centersReady(deps: Deps): Promise<boolean> {
+  if (!deps.centersReady || !deps.extraCenters || !deps.setCenters) return false;
+  try {
+    return await deps.centersReady();
+  } catch {
+    deps.log?.('centers_ready');
+    throw new HttpError(500, TEXT.failed);
+  }
+}
+
+/** 한 사람의 더 맡은 센터 */
+async function extraOf(deps: Deps, id: string): Promise<string[]> {
+  try {
+    return (await deps.extraCenters!([id])).get(id) ?? [];
+  } catch {
+    deps.log?.('extra_centers');
+    throw new HttpError(500, TEXT.failed);
+  }
+}
+
+const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 function dbFail(deps: Deps, code: string, error: DbError): never {
   deps.log?.(`${code}:${error.code ?? 'unknown'}`);
@@ -338,25 +395,62 @@ function dbFail(deps: Deps, code: string, error: DbError): never {
   throw new HttpError(500, TEXT.failed);
 }
 
-/** 역할 · 센터 입력 확인(사전 등록 · 요청 승인 공통). owner 면 센터 null. */
-async function roleAndCenter(deps: Deps, rawRole: unknown, rawCenter: unknown): Promise<{ role: Role; center_id: string | null }> {
+/**
+ * 맡을 센터 입력 확인: center_ids(배열, 1~5곳, 겹침 없음, 있는 센터) 또는 center_id 하나.
+ * 대표 센터 = center_id(또는 prefer)가 목록에 있으면 그것, 없으면 목록의 첫 센터. 2곳 이상인데 묶음 MC 가 없으면 409.
+ * center_ids 가 없으면 extra 는 undefined(예전 화면 — 더 맡은 센터를 건드리지 않음).
+ */
+async function centersFrom(
+  deps: Deps,
+  rawCenter: unknown,
+  rawCenters: unknown,
+  ready: boolean,
+  prefer: string | null = null,
+): Promise<{ center_id: string; extra: string[] | undefined }> {
+  if (rawCenters === undefined || rawCenters === null) {
+    const center = text(rawCenter, 40);
+    if (!center || !(await deps.centerExists(center))) throw new HttpError(400, TEXT.center);
+    return { center_id: center, extra: undefined };
+  }
+  if (!Array.isArray(rawCenters) || rawCenters.length < 1 || rawCenters.length > 5) throw new HttpError(400, TEXT.center);
+  const list: string[] = [];
+  for (const raw of rawCenters) {
+    const c = text(raw, 40);
+    if (!c || list.includes(c) || !(await deps.centerExists(c))) throw new HttpError(400, TEXT.center);
+    list.push(c);
+  }
+  if (list.length > 1 && !ready) throw new HttpError(409, TEXT.multiOff);
+  const asked = text(rawCenter, 40);
+  const primary = asked && list.includes(asked) ? asked : prefer && list.includes(prefer) ? prefer : list[0];
+  return { center_id: primary, extra: list.filter((c) => c !== primary) };
+}
+
+/** 역할 · 센터 입력 확인(사전 등록 · 요청 승인 공통). owner 면 센터 null · 더 맡은 센터 없음. */
+async function roleAndCenter(
+  deps: Deps,
+  rawRole: unknown,
+  rawCenter: unknown,
+  rawCenters: unknown,
+  ready: boolean,
+): Promise<{ role: Role; center_id: string | null; extra: string[] }> {
   if (rawRole !== 'owner' && rawRole !== 'manager') throw new HttpError(400, TEXT.role);
   if (rawRole === 'owner') {
     if (rawCenter !== undefined && rawCenter !== null && rawCenter !== '') throw new HttpError(400, TEXT.ownerCenter);
-    return { role: 'owner', center_id: null };
+    if (Array.isArray(rawCenters) && rawCenters.length > 0) throw new HttpError(400, TEXT.ownerCenter);
+    return { role: 'owner', center_id: null, extra: [] };
   }
-  const center = text(rawCenter, 40);
-  if (!center || !(await deps.centerExists(center))) throw new HttpError(400, TEXT.center);
-  return { role: 'manager', center_id: center };
+  const c = await centersFrom(deps, rawCenter, rawCenters, ready);
+  return { role: 'manager', center_id: c.center_id, extra: c.extra ?? [] };
 }
 
 /** 승인 대기 · 사전 등록 줄을 admins 로 옮긴다(admins 넣기 → 그 줄 지우기). */
 async function promote(
   deps: Deps,
   userId: string,
-  row: { name: string; role: Role; center_id: string | null },
+  row: { name: string; role: Role; center_id: string | null; extra?: readonly string[] | null },
   email: string,
   from: ApprovalStatus,
+  strict = false,
 ): Promise<AdminSummary> {
   const insert = { id: userId, name: row.name, role: row.role, center_id: row.role === 'owner' ? null : row.center_id };
   const error = await deps.insertAdmin(insert);
@@ -366,7 +460,20 @@ async function promote(
   }
   const del = await deps.deleteApproval(email, from);
   if (del.error) deps.log?.(`approval_delete:${del.error.code ?? 'unknown'}`); // admins 는 이미 들어감 — 남은 줄은 list · claim 이 admins 를 먼저 본다
-  return summary({ ...insert, is_master: false });
+  // 더 맡을 센터(묶음 MC): 관리자 줄을 넣은 뒤 맞춘다. 실패하면 대표 센터만 남는다(권한이 적은 쪽).
+  //   총괄이 승인 · 사전 등록한 길(strict)은 알리고, 본인의 첫 로그인(claim)은 기록만 남기고 들어오게 한다(총괄이 목록에서 다시 저장).
+  const extra = insert.role === 'manager' ? allCenters('manager', insert.center_id, row.extra).slice(1) : [];
+  let done: string[] = [];
+  if (extra.length) {
+    const failed = deps.setCenters ? await deps.setCenters(userId, [insert.center_id as string, ...extra]).catch(() => ({ code: 'throw' })) : { code: 'no_deps' };
+    if (failed) {
+      deps.log?.(`centers_set:${failed.code ?? 'unknown'}`);
+      if (strict) throw new HttpError(500, TEXT.centersFailed);
+    } else {
+      done = extra;
+    }
+  }
+  return summary({ ...insert, is_master: false }, done);
 }
 
 function verifiedGoogle(user: AuthUser): string {
@@ -380,11 +487,20 @@ async function claim(deps: Deps, user: AuthUser): Promise<Result> {
   const existing = await deps.getAdmin(user.id);
   if (existing) {
     if (!existing.is_active || isBanned(user, deps.now())) return { status: 200, body: { status: 'disabled' } };
-    return { status: 200, body: { status: 'approved', admin: summary(existing) } };
+    // 맡은 센터는 보여 주는 값일 뿐(권한은 DB) — 못 읽으면 대표 센터만 담고 로그인은 그대로
+    let extra: string[] = [];
+    if (existing.role === 'manager') extra = await centersReady(deps).then((ready) => (ready ? extraOf(deps, existing.id) : []), () => []).catch(() => []);
+    return { status: 200, body: { status: 'approved', admin: summary(existing, extra) } };
   }
   const approval = await deps.getApproval(email);
   if (approval?.status === 'pre_approved' && approval.role) {
-    const admin = await promote(deps, user.id, { name: approval.name, role: approval.role, center_id: approval.center_id }, email, 'pre_approved');
+    const admin = await promote(
+      deps,
+      user.id,
+      { name: approval.name, role: approval.role, center_id: approval.center_id, extra: approval.extra_center_ids },
+      email,
+      'pre_approved',
+    );
     await audit(deps, joined(user.id, 'account.claim', admin, email));
     return { status: 200, body: { status: 'approved', admin } };
   }
@@ -401,7 +517,7 @@ async function requestAccess(deps: Deps, user: AuthUser, body: Record<string, un
     if (row.status === 'pending') return { status: 200, body: { status: 'pending', email } };
     if (row.status === 'rejected') throw new HttpError(403, TEXT.rejected);
     if (row.role) {
-      const admin = await promote(deps, user.id, { name: row.name, role: row.role, center_id: row.center_id }, email, 'pre_approved');
+      const admin = await promote(deps, user.id, { name: row.name, role: row.role, center_id: row.center_id, extra: row.extra_center_ids }, email, 'pre_approved');
       await audit(deps, joined(user.id, 'account.claim', admin, email));
       return { status: 200, body: { status: 'approved', admin } };
     }
@@ -437,7 +553,18 @@ async function requestAccess(deps: Deps, user: AuthUser, body: Record<string, un
 }
 
 async function listAll(deps: Deps): Promise<Result> {
+  const ready = await centersReady(deps);
   const rows = await deps.listAdmins();
+  let extras = new Map<string, string[]>();
+  if (ready) {
+    try {
+      extras = await deps.extraCenters!(rows.filter((r) => r.role === 'manager').map((r) => r.id));
+    } catch {
+      // 더 맡은 센터를 못 읽었으면 목록을 1곳씩으로 보이지 않는다(그대로 저장하면 센터를 잃는 것처럼 보이므로) — 다시 시도하게
+      deps.log?.('extra_centers');
+      throw new HttpError(500, TEXT.failed);
+    }
+  }
   const now = deps.now();
   const admins = await Promise.all(
     rows.map(async (r): Promise<AccountView> => {
@@ -459,6 +586,7 @@ async function listAll(deps: Deps): Promise<Result> {
         invited_at: u?.invited_at ?? null,
         confirmed: Boolean(u?.email_confirmed_at ?? u?.confirmed_at),
         disabled: r.is_active === false || isBanned(u, now),
+        center_ids: allCenters(r.role, r.center_id, extras.get(r.id)),
       };
     }),
   );
@@ -467,6 +595,7 @@ async function listAll(deps: Deps): Promise<Result> {
     admins,
     pre_approved: approvals.filter((a) => a.status === 'pre_approved').map(approvalView),
     pending: approvals.filter((a) => a.status === 'pending').map(approvalView),
+    multi_center: ready,
   };
   return { status: 200, body };
 }
@@ -492,17 +621,26 @@ async function preApprove(deps: Deps, callerId: string, body: Record<string, unk
   if (!email) throw new HttpError(400, TEXT.email);
   const name = text(body.name, 50);
   if (!name) throw new HttpError(400, TEXT.name);
-  const rc = await roleAndCenter(deps, body.role, body.center_id);
+  const ready = await centersReady(deps);
+  const rc = await roleAndCenter(deps, body.role, body.center_id, body.center_ids, ready);
   if (await adminEmailTaken(deps, email)) throw new HttpError(409, TEXT.already);
 
   const existing = await deps.getApproval(email);
   if (existing?.status === 'pending' && existing.user_id) {
     // 이미 요청이 와 있으면 그 계정을 바로 승인한다
-    const admin = await promote(deps, existing.user_id, { name, ...rc }, email, 'pending');
+    const admin = await promote(deps, existing.user_id, { name, ...rc }, email, 'pending', true);
     await audit(deps, joined(callerId, 'account.approve', admin, email));
     return { status: 200, body: { status: 'approved', admin } };
   }
-  const patch = { status: 'pre_approved' as const, name, role: rc.role, center_id: rc.center_id, reviewed_by: callerId };
+  // 묶음 MC 가 있는 DB 면 더 맡을 센터 칸도 늘 적는다(다시 등록하면 예전 값을 지움). 없는 DB 면 칸을 보내지 않는다(1곳만 받았으므로 잃는 값 없음).
+  const patch = {
+    status: 'pre_approved' as const,
+    name,
+    role: rc.role,
+    center_id: rc.center_id,
+    ...(ready ? { extra_center_ids: rc.extra } : {}),
+    reviewed_by: callerId,
+  };
   if (existing) {
     const { count, error } = await deps.updateApproval(email, existing.status, patch);
     if (error) dbFail(deps, 'approval_update', error);
@@ -520,8 +658,8 @@ async function preApprove(deps: Deps, callerId: string, body: Record<string, unk
     target_type: 'admin_approvals',
     target_id: maskEmail(email),
     center_id: rc.center_id,
-    summary: `관리자 사전 등록: ${name} (${ROLE_TEXT[rc.role]}, ${maskEmail(email)})`,
-    meta: { role: rc.role, email: maskEmail(email) },
+    summary: `관리자 사전 등록: ${name} (${ROLE_TEXT[rc.role]}${rc.extra.length ? `, 센터 ${rc.extra.length + 1}곳` : ''}, ${maskEmail(email)})`,
+    meta: { role: rc.role, email: maskEmail(email), ...(rc.extra.length ? { center_ids: [rc.center_id, ...rc.extra] } : {}) },
   });
   return { status: 200, body: { status: 'pre_approved', email } };
 }
@@ -551,8 +689,8 @@ async function approveRequest(deps: Deps, callerId: string, body: Record<string,
   if (row?.status !== 'pending' || !row.user_id) throw new HttpError(404, TEXT.noPending);
   const name = body.name === undefined || body.name === null || body.name === '' ? row.name : text(body.name, 50);
   if (!name) throw new HttpError(400, TEXT.name);
-  const rc = await roleAndCenter(deps, body.role, body.center_id);
-  const admin = await promote(deps, row.user_id, { name, ...rc }, email, 'pending');
+  const rc = await roleAndCenter(deps, body.role, body.center_id, body.center_ids, await centersReady(deps));
+  const admin = await promote(deps, row.user_id, { name, ...rc }, email, 'pending', true);
   await audit(deps, joined(callerId, 'account.approve', admin, email));
   return { status: 200, body: { status: 'approved', admin } };
 }
@@ -584,6 +722,7 @@ async function targetAdmin(deps: Deps, userId: unknown): Promise<AdminRow> {
 
 async function updateAdmin(deps: Deps, callerId: string, body: Record<string, unknown>): Promise<Result> {
   const target = await targetAdmin(deps, body.user_id);
+  const ready = await centersReady(deps);
   const patch: Partial<Pick<AdminRow, 'name' | 'role' | 'center_id'>> = {};
   if (body.name !== undefined) {
     const name = text(body.name, 50);
@@ -601,23 +740,69 @@ async function updateAdmin(deps: Deps, callerId: string, body: Record<string, un
     patch.role = nextRole;
   }
 
+  // 더 맡은 센터(묶음 MC 가 있는 DB 에서만): 지금 값 · 바랄 값(center_ids 가 없으면 지금 값 그대로 — 예전 화면)
+  const hadExtra = ready ? await extraOf(deps, target.id) : [];
+  let wantExtra: string[] = [];
   if (nextRole === 'owner') {
     if (body.center_id !== undefined && body.center_id !== null && body.center_id !== '') throw new HttpError(400, TEXT.ownerCenter);
+    if (Array.isArray(body.center_ids) && body.center_ids.length > 0) throw new HttpError(400, TEXT.ownerCenter);
     if (roleChanges || target.center_id !== null) patch.center_id = null;
-  } else if (body.center_id !== undefined || roleChanges) {
-    const center = text(body.center_id, 40);
-    if (!center || !(await deps.centerExists(center))) throw new HttpError(400, TEXT.center);
-    patch.center_id = center;
+  } else if (body.center_id !== undefined || body.center_ids !== undefined || roleChanges) {
+    const c = await centersFrom(deps, body.center_id, body.center_ids, ready, target.role === 'manager' ? target.center_id : null);
+    if (roleChanges || c.center_id !== target.center_id) patch.center_id = c.center_id;
+    // 센터 관리자가 되는 사람(총괄 → 센터)은 예전 줄을 되살리지 않는다 — 보낸 목록만
+    wantExtra = c.extra ?? (roleChanges ? [] : hadExtra.filter((x) => x !== c.center_id));
+  } else {
+    wantExtra = hadExtra.filter((x) => x !== target.center_id);
   }
+  const primary = nextRole === 'manager' ? (patch.center_id ?? target.center_id) : null;
+  const extrasChange = ready && !sameSet(nextRole === 'manager' ? wantExtra : [], hadExtra);
 
-  if (Object.keys(patch).length === 0) throw new HttpError(400, TEXT.nothing);
-  const error = await deps.updateAdmin(target.id, patch);
-  if (error) dbFail(deps, 'admin_update', error);
+  if (Object.keys(patch).length === 0 && !extrasChange) throw new HttpError(400, TEXT.nothing);
+  const setCenters = async (centers: string[]): Promise<DbError | null> =>
+    deps.setCenters!(target.id, centers).catch(() => ({ code: 'throw' }));
+
+  if (ready && nextRole === 'manager' && !roleChanges && extrasChange) {
+    // 센터 관리자 그대로: 맡은 센터 전체를 한 거래로 먼저 맞춘다(빼는 센터가 실패로 남지 않게).
+    // 맞추기 함수(admin_centers_set)는 대표 센터를 스스로 정한다 — 지금 대표 센터가 목록에 있으면 그대로, 없으면 센터 차례 첫 센터.
+    // 고른 대표 센터가 그와 다르면 대표 센터만 고친 뒤 한 번 더 맞춘다(그래야 그 센터가 더 맡은 센터 줄에서 빠지고 DB 가 고른 센터가 더 맡은 센터로 남는다).
+    // admins.center_id 를 맞추기 뒤에 그냥 덮어쓰면 센터 1곳이 사라지고 대표 센터와 같은 줄이 남는다(PR #257 채점 막음 1).
+    const set = [primary as string, ...wantExtra];
+    const failed = await setCenters(set);
+    if (failed) dbFail(deps, 'centers_set', failed);
+    const { center_id: wantPrimary, ...rest } = patch;
+    const primaryMoves = wantPrimary !== undefined && wantPrimary !== null;
+    const update = primaryMoves ? { ...rest, center_id: wantPrimary } : rest;
+    if (Object.keys(update).length) {
+      const error = await deps.updateAdmin(target.id, update);
+      if (error) dbFail(deps, 'admin_update', error);
+    }
+    if (primaryMoves) {
+      const again = await setCenters(set);
+      if (again) {
+        deps.log?.(`centers_set:${again.code ?? 'unknown'}`);
+        throw new HttpError(500, TEXT.centersFailed);
+      }
+    }
+  } else {
+    const error = Object.keys(patch).length ? await deps.updateAdmin(target.id, patch) : null;
+    if (error) dbFail(deps, 'admin_update', error);
+    if (extrasChange) {
+      // 총괄 → 센터: 대표 센터로 먼저 바꾼 뒤 더 맡을 센터(실패하면 대표 센터만 — 권한이 적은 쪽이라 알리고 끝냄)
+      // 센터 → 총괄: 더 맡은 센터 줄을 지움(총괄은 그 줄을 보지 않으므로 실패해도 권한은 그대로 — 기록만)
+      const failed = await setCenters(nextRole === 'manager' ? [primary as string, ...wantExtra] : []);
+      if (failed) {
+        deps.log?.(`centers_set:${failed.code ?? 'unknown'}`);
+        if (nextRole === 'manager') throw new HttpError(500, TEXT.centersFailed);
+      }
+    }
+  }
   const changes = [
     patch.name !== undefined ? '이름' : '',
     patch.role !== undefined ? `권한 → ${ROLE_TEXT[patch.role]}` : '',
-    patch.center_id !== undefined && patch.center_id !== null ? '소속 센터' : '',
+    (patch.center_id !== undefined && patch.center_id !== null) || (extrasChange && nextRole === 'manager') ? '소속 센터' : '',
   ].filter(Boolean);
+  const centersNow = nextRole === 'manager' ? allCenters('manager', primary, ready ? wantExtra : hadExtra) : [];
   await audit(deps, {
     actor_id: callerId,
     action: 'account.update',
@@ -625,7 +810,7 @@ async function updateAdmin(deps: Deps, callerId: string, body: Record<string, un
     target_id: target.id,
     center_id: patch.center_id === undefined ? target.center_id : patch.center_id,
     summary: `관리자 정보 변경: ${patch.name ?? target.name}${changes.length ? ` (${changes.join(', ')})` : ''}`,
-    meta: { fields: Object.keys(patch).sort(), role: nextRole },
+    meta: { fields: [...Object.keys(patch), ...(extrasChange ? ['center_ids'] : [])].sort(), role: nextRole, ...(centersNow.length > 1 || extrasChange ? { center_ids: centersNow } : {}) },
   });
   return { status: 200, body: { ok: true } };
 }

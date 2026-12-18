@@ -19,6 +19,7 @@ import { polishScenarios } from './polish.e2e.mjs';
 import { inquiryDeleteScenarios } from './inquiry-delete.e2e.mjs';
 import { inquiryHideScenarios } from './inquiry-hide.e2e.mjs';
 import { inquiryFindScenarios, postFindScenarios } from './inquiry-find.e2e.mjs';
+import { multiCenterScenarios } from './multi-center.e2e.mjs';
 import { seatsExportScenarios } from './seats-export.e2e.mjs';
 import { editRequestScenarios } from './edit-request.e2e.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
@@ -2944,6 +2945,8 @@ async function main() {
     await inquiryFindScenarios({ scenario, newPage, ref, base: BASE });
     // 관리자 글 목록 찾기(Item 166 가-9)
     await postFindScenarios({ scenario, newPage, ref, base: BASE });
+    // 센터 관리자 여러 센터(Item 166 — 머리글 센터 선택 · 새 글 센터 칸 · 관리자 계정 체크 상자 · 묶음 없는 DB, multi-center.e2e.mjs)
+    await multiCenterScenarios({ scenario, newPage, ref, base: BASE });
 
     // 묶음 SX(Item 166 — 정원 자동 마감 표시 · 센터 관리자 내려받기 · 내려받기 기록 · 불참, seats-export.e2e.mjs)
     await seatsExportScenarios({ scenario, newPage, ref, base: BASE });

@@ -30,6 +30,8 @@ export interface AccountRow {
   /** 최초 마스터(권한 변경 · 비활성화 불가). 묶음 GA 적용 전 함수면 없음 */
   is_master?: boolean;
   is_active?: boolean;
+  /** 맡은 센터 전체(대표 센터 포함, Item 166). 예전 함수면 없음 — center_id 하나로 본다 */
+  center_ids?: string[];
   /** 비활성(is_active false) 또는 Auth 차단 중 */
   disabled: boolean;
 }
@@ -40,6 +42,8 @@ export interface ApprovalRow {
   name: string;
   role: AdminRole | null;
   center_id: string | null;
+  /** 맡을 센터 전체(대표 센터 포함, Item 166). 예전 함수면 없음 */
+  center_ids?: string[];
   created_at: string | null;
   updated_at: string | null;
 }
@@ -48,6 +52,8 @@ export interface AccountList {
   admins: AccountRow[];
   pre_approved: ApprovalRow[];
   pending: ApprovalRow[];
+  /** DB 에 여러 센터 묶음(MC)이 있어 센터 관리자에게 센터를 여러 곳 줄 수 있나. 없거나 false 면 센터 1곳만 고르는 칸(지금과 같음) */
+  multi_center?: boolean;
 }
 
 /** claim 응답(로그인 직후 — 함수가 사전 등록이면 바로 관리자로 넣는다) */
@@ -61,11 +67,11 @@ export type AccountRequest =
   | { action: 'list' }
   | { action: 'claim' }
   | { action: 'request_access'; name?: string }
-  | { action: 'pre_approve'; email: string; name: string; role: AdminRole; center_id: string | null }
+  | { action: 'pre_approve'; email: string; name: string; role: AdminRole; center_id: string | null; center_ids?: string[] }
   | { action: 'cancel_pre_approve'; email: string }
-  | { action: 'approve_request'; email: string; name?: string; role: AdminRole; center_id: string | null }
+  | { action: 'approve_request'; email: string; name?: string; role: AdminRole; center_id: string | null; center_ids?: string[] }
   | { action: 'reject_request'; email: string }
-  | { action: 'update'; user_id: string; name?: string; role?: AdminRole; center_id?: string | null }
+  | { action: 'update'; user_id: string; name?: string; role?: AdminRole; center_id?: string | null; center_ids?: string[] }
   | { action: 'disable'; user_id: string }
   | { action: 'enable'; user_id: string };
 
@@ -97,6 +103,34 @@ export function grantTarget(role: string, centerId: string): { role: AdminRole; 
   if (role === 'owner') return { role: 'owner', center_id: null };
   if (role === 'manager' && centerId) return { role: 'manager', center_id: centerId };
   return null;
+}
+
+/**
+ * 여러 센터 고르기(묶음 MC 가 있는 DB, Item 166)에서 보낼 역할 · 센터.
+ * 대표 센터(center_id) = 지금 대표 센터가 고른 목록에 있으면 그대로, 없으면 고른 첫 센터(센터 차례). center_ids 는 대표 센터 포함 전체.
+ * 총괄 관리자는 센터 없음, 센터 관리자는 1곳 이상 필수.
+ */
+export function grantTargetMulti(
+  role: string,
+  centerIds: readonly string[],
+  primary: string | null = null,
+): { role: AdminRole; center_id: string | null; center_ids?: string[] } | null {
+  if (role === 'owner') return { role: 'owner', center_id: null };
+  if (role !== 'manager' || centerIds.length === 0) return null;
+  const head = primary && centerIds.includes(primary) ? primary : centerIds[0];
+  return { role: 'manager', center_id: head, center_ids: [head, ...centerIds.filter((id) => id !== head)] };
+}
+
+/** 맡은 센터 전체(예전 함수 응답이면 center_id 하나) */
+export function centersOf(r: { role: AdminRole | null; center_id: string | null; center_ids?: readonly string[] }): string[] {
+  if (r.role === 'owner') return [];
+  if (r.center_ids?.length) return [...r.center_ids];
+  return r.center_id ? [r.center_id] : [];
+}
+
+/** 두 센터 목록이 같은가(차례 무시) */
+export function sameCenters(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id) => b.includes(id));
 }
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

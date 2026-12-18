@@ -25,6 +25,8 @@ const ADMINS = {
   [SONGDO]: { role: 'manager', center_id: 'songdo', is_active: true },
   'u-off-owner': { role: 'owner', center_id: null, is_active: false },
   'u-off-songdo': { role: 'manager', center_id: 'songdo', is_active: false },
+  // 여러 센터(묶음 MC): 대표 송도 + 청라 더 맡음
+  'u-two': { role: 'manager', center_id: 'songdo', is_active: true, extra_center_ids: ['cheongna'] },
 };
 const CENTERS = { songdo: '송도센터', cheongna: '청라센터' };
 const POSTS = { 7: { center_id: 'songdo', template: 'class_open' }, 8: { center_id: 'cheongna', template: 'class_open' }, 9: { center_id: 'songdo', template: 'event_notice' } };
@@ -53,7 +55,7 @@ function world(over = {}) {
   w.deps = {
     env: over.env ?? { AI_WRITE_MODE: 'fake' },
     userId: async (h) =>
-      ({ 'Bearer t-owner': OWNER, 'Bearer t-songdo': SONGDO, 'Bearer t-stranger': 'u-stranger', 'Bearer t-off-owner': 'u-off-owner', 'Bearer t-off-songdo': 'u-off-songdo' })[h] ?? null,
+      ({ 'Bearer t-owner': OWNER, 'Bearer t-songdo': SONGDO, 'Bearer t-stranger': 'u-stranger', 'Bearer t-off-owner': 'u-off-owner', 'Bearer t-off-songdo': 'u-off-songdo', 'Bearer t-two': 'u-two' })[h] ?? null,
     admin: async (id) => ADMINS[id] ?? null,
     centerName: async (c) => CENTERS[c] ?? null,
     post: async (p) => POSTS[p] ?? null,
@@ -140,6 +142,17 @@ test('연 틀: 설명회 · 간담회는 기본으로 닫혀 있고(reason off),
   const r2 = await call(open, eventBody);
   assert.equal(r2.body.ok, true, JSON.stringify(r2.body));
   assert.equal(open.begins[0].p_template, 'event_notice');
+});
+
+test('여러 센터를 맡은 센터 관리자(묶음 MC): 대표 · 더 맡은 센터 글은 되고, 맡지 않은 센터 · 통합은 거절', async () => {
+  const w = world();
+  const extra = await call(w, body({ center_id: 'cheongna', post_id: 8 }), 't-two');
+  assert.equal(extra.body.ok, true, JSON.stringify(extra.body));
+  assert.deepEqual([w.begins[0].p_center_id, w.begins[0].p_user_role], ['cheongna', 'manager']);
+  assert.equal((await call(w, body({ center_id: 'songdo', post_id: 7 }), 't-two')).body.ok, true);
+  assert.equal((await call(w, body({ center_id: 'baegot', post_id: null }), 't-two')).body.code, 'not_own_center');
+  assert.equal((await call(w, body({ center_id: null, post_id: null }), 't-two')).body.code, 'not_own_center');
+  assert.equal(w.begins.length, 2);
 });
 
 test('자기 센터만: 운영실이 다른 센터 · 통합으로 부르면 거절, 원장님은 통합(null)도 된다', async () => {

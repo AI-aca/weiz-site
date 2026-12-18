@@ -36,6 +36,7 @@
  * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs, 설명회 event.e2e.mjs).
  */
 import { hideScope, markNavHref, onUnmount, type AdminContext, type Mount } from '../boot';
+import { canPickCenter, ownCenterOr, pickableCenters } from '../my-centers';
 import { errorText, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
 import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
@@ -261,6 +262,9 @@ const EVENTS_NEW_HREF = '/admin/write/?from=events&template=event_notice';
 
 /** 공개 글의 센터 칸(잠김) 도움말 */
 const LOCKED_CENTER_HELP = '공개 중인 글의 센터는 바꿀 수 없습니다.';
+/** 여러 센터를 맡은 센터 관리자의 센터 칸 도움말(Item 166) */
+const MINE_HELP = '맡은 센터 가운데 이 글을 올릴 센터를 고르세요.';
+const MINE_EVENT_HELP = '맡은 센터 가운데 이 설명회를 여는 센터를 고르세요. 저장한 뒤에는 센터를 바꿀 수 없습니다.';
 /** 가리기 대상 틀(센터 이야기)로 바꿀 때 가리지 않은 사진이 있으면 묻는 글 */
 export const SWITCH_ASK = (n: number) => `가리지 않은 사진 ${n}장은 빠집니다. 다시 올리면 가리기 화면을 거칩니다. 이 틀로 바꾸겠습니까?`;
 
@@ -476,8 +480,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   };
   const fromDraft = (d: Draft): WState => ({
     template: d.template ?? null,
-    // 운영실은 기기 보관본에 적힌 센터가 아니라 자기 센터(보관본을 고쳐도 화면이 다른 센터로 보이지 않게)
-    center_id: isOwner ? d.fields.center_id : ctx.admin.center_id,
+    // 센터 관리자는 기기 보관본에 적힌 센터가 맡은 센터일 때만 그대로(아니면 지금 보는 센터 — 보관본을 고쳐도 남의 센터로 보이지 않게)
+    center_id: ownCenterOr(ctx, d.fields.center_id),
     title: d.fields.title,
     category: d.fields.category,
     summary: d.fields.summary,
@@ -497,7 +501,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     ? asking() && ereq
       ? fromRow(withRequest(row, ereq), eventRow ? eventWithRequest(eventRow, ereq) : eventRow)
       : fromRow(row)
-    : { template: null, center_id: isOwner ? ctx.scope : ctx.admin.center_id, title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, event: { ...EMPTY_EVENT_FORM, target_grades: [] }, cover: null, images: [], files: [], checks: [] };
+    : { template: null, center_id: ownCenterOr(ctx, ctx.scope), title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, event: { ...EMPTY_EVENT_FORM, target_grades: [] }, cover: null, images: [], files: [], checks: [] };
   let original = row && asking() ? mediaOf(row) : { cover: state.cover, images: state.images, files: state.files };
   /** 공개된 적이 있는 글에서 저장된 사진 · 대표 이미지를 [빼기]하면 사진 칸 아래 한 줄(저장하면 바로 지워짐 — review.ts MEDIA_DROP_TEXT) */
   let drops: ReturnType<typeof dropNotes> | null = null;
@@ -531,7 +535,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     state = {
       ...state,
       template: handoff.template,
-      center_id: isOwner ? handoff.center_id : ctx.admin.center_id,
+      center_id: ownCenterOr(ctx, handoff.center_id),
       title: handoff.title,
       summary: handoff.summary,
       body: handoff.body,
@@ -567,7 +571,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   const templateParam = params.get('template');
   if (!row && !handoff && !resumed && isTemplateCode(templateParam) && templateReady(templateParam) && templateGroups(isOwner).some((g) => g.codes.includes(templateParam))) {
     state.template = templateParam;
-    if (isOwner && TEMPLATES[templateParam].type === 'story' && state.center_id === null) state.center_id = ctx.scope;
+    if (canPickCenter(ctx) && TEMPLATES[templateParam].type === 'story' && state.center_id === null) state.center_id = ctx.scope;
     if (TEMPLATES[templateParam].type === 'admission') state.center_id = null;
     step = 'info';
   }
@@ -1085,6 +1089,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function problems(final: boolean, draftOnly = false, forPreview = false, forMake = false): Problem | null {
     const type = typeOf();
     if (!state.template) return { message: '틀을 고르세요.', step: 'pick' };
+    // 여러 센터를 맡은 센터 관리자가 "맡은 센터 전체"에서 시작한 새 글: 센터부터 고르게(센터 관리자는 통합 글을 쓰지 않는다 — DB 도 막음)
+    if (!isOwner && type !== 'admission' && !state.center_id) return { message: '센터를 고르세요.', field: 'center_id', step: 'info' };
     const soon = templateBlockText(state.template);
     if (soon) return { message: soon, step: 'pick' };
     // 메모 채우기의 노란 칸(짐작 값)을 확인하기 전에는 다음 걸음 · 확인 요청 · 공개로 가지 않는다(임시저장은 된다)
@@ -1473,7 +1479,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
                       state.templateData = null;
                       // 다른 틀로 바꾸면 메모 채우기 표시 · 되돌리기도 버린다(칸이 달라진다)
                       resetFill();
-                      if (isOwner && t.type === 'story' && state.center_id === null) state.center_id = ctx.scope;
+                      if (canPickCenter(ctx) && t.type === 'story' && state.center_id === null) state.center_id = ctx.scope;
                       // 통합 입시정보는 통합 글만(센터 없음 — posts_scope_check · 서버 admission_hub_only)
                       if (t.type === 'admission') state.center_id = null;
                     }
@@ -2005,8 +2011,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
 
     if (isEv()) form.append(eventKindField());
-    // 센터(원장님만 고른다. 운영실은 자기 센터). 설명회·간담회 짝은 저장한 뒤 센터를 바꾸지 않는다(글 · 일정 두 줄이 같은 센터여야 한다).
-    if (isOwner && isEv() && row) {
+    // 센터(총괄 관리자 · 여러 센터를 맡은 센터 관리자가 고른다. 센터 1곳이면 그 센터). 설명회·간담회 짝은 저장한 뒤 센터를 바꾸지 않는다(글 · 일정 두 줄이 같은 센터여야 한다).
+    if (canPickCenter(ctx) && isEv() && row) {
       form.append(
         h(
           'div',
@@ -2016,13 +2022,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           h('p', { class: 'adm-help' }, PAIR_TEXT.centerLocked),
         ),
       );
-    } else if (isOwner && !isAdm()) {
+    } else if (canPickCenter(ctx) && !isAdm()) {
       const id = uid('center');
+      const hub = isOwner && type === 'notice';
       const sel = h(
         'select',
         { id, class: 'adm-input', 'data-field': 'center_id' },
-        type === 'notice' ? h('option', { value: '' }, '통합 (5개 센터 공통)') : h('option', { value: '' }, '센터를 고르세요'),
-        ctx.centers.map((c) => h('option', { value: c.id }, c.name)),
+        hub ? h('option', { value: '' }, '통합 (5개 센터 공통)') : h('option', { value: '' }, '센터를 고르세요'),
+        pickableCenters(ctx).map((c) => h('option', { value: c.id }, c.name)),
       );
       sel.value = state.center_id ?? '';
       sel.disabled = centerLocked();
@@ -2036,13 +2043,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       });
       const help = centerLocked()
         ? LOCKED_CENTER_HELP
-        : isEv()
-          ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다. 통합 설명회의 마감 · 내리기는 총괄 관리자만 합니다. 저장한 뒤에는 센터를 바꿀 수 없습니다.'
-          : type === 'notice'
-            ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.'
-            : null;
-      // 공지 · 설명회의 센터는 "통합"도 고르는 값이라 비움이 아니다 — 표시 없음(총괄 결정 D3 보고)
-      form.append(field('센터', id, sel, help, type === 'story' || undefined));
+        : !isOwner
+          ? isEv()
+            ? MINE_EVENT_HELP
+            : MINE_HELP
+          : isEv()
+            ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다. 통합 설명회의 마감 · 내리기는 총괄 관리자만 합니다. 저장한 뒤에는 센터를 바꿀 수 없습니다.'
+            : type === 'notice'
+              ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.'
+              : null;
+      // 공지 · 설명회의 센터는 "통합"도 고르는 값이라 비움이 아니다 — 표시 없음(총괄 결정 D3 보고). 센터 관리자(여러 센터)는 통합이 없어 필수
+      form.append(field('센터', id, sel, help, type === 'story' || !isOwner || undefined));
     }
 
     const titleId = uid('title');
@@ -2493,15 +2504,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   // ── 2. 주요 정보 — 소식지(시안 op-newsletter). 제목 · 본문 · 사진 칸 없음(제목 · 요약은 자료에서 만든다).
   function drawNewsletterInfo(form: HTMLFormElement, focusField?: string): void {
-    // 센터: 운영실은 자기 센터(고정 글자), 원장님은 고른다(소식지는 센터마다 — 통합 없음)
+    // 센터: 센터 1곳만 맡은 센터 관리자는 그 센터(고정 글자), 총괄 · 여러 센터를 맡은 센터 관리자는 고른다(소식지는 센터마다 — 통합 없음)
     let centerField: HTMLElement;
-    if (isOwner) {
+    if (canPickCenter(ctx)) {
       const id = uid('center');
       const sel = h(
         'select',
         { id, class: 'adm-input', 'data-field': 'center_id' },
         h('option', { value: '' }, '센터를 고르세요'),
-        ctx.centers.map((c) => h('option', { value: c.id }, c.name)),
+        pickableCenters(ctx).map((c) => h('option', { value: c.id }, c.name)),
       );
       sel.value = state.center_id ?? '';
       sel.disabled = centerLocked();

@@ -159,19 +159,22 @@ const places = (counts: Partial<Record<CountPlace['key'], number | null>>): Coun
  */
 export async function centerReviewCounts(
   supabase: SupabaseClient,
-  centerId: string,
+  centerIds: string | readonly string[],
 ): Promise<{ pending: number | null; returned: number | null; pendingAt: CountPlace[]; returnedAt: CountPlace[] }> {
-  const posts = (type: 'notice' | 'story') => head(supabase, 'posts').eq('center_id', centerId).eq('type', type);
+  // 센터 1곳은 지금과 같은 eq, 여러 센터를 맡은 센터 관리자의 "맡은 센터 전체"는 in(Item 166)
+  const ids = typeof centerIds === 'string' ? [centerIds] : [...centerIds];
+  const at = (table: string) => (ids.length === 1 ? head(supabase, table).eq('center_id', ids[0]) : head(supabase, table).in('center_id', ids));
+  const posts = (type: 'notice' | 'story') => at('posts').eq('type', type);
   const [pn, ps, ep, rp, rn, rs, er, ppair, rpair] = await Promise.all([
     posts('notice').eq('status', 'pending'),
     posts('story').eq('status', 'pending'),
-    head(supabase, 'events').eq('center_id', centerId).eq('status', 'pending'),
-    head(supabase, 'results').eq('center_id', centerId).eq('is_visible', false),
+    at('events').eq('status', 'pending'),
+    at('results').eq('is_visible', false),
     posts('notice').eq('status', 'draft').not('return_reason', 'is', null),
     posts('story').eq('status', 'draft').not('return_reason', 'is', null),
-    head(supabase, 'events').eq('center_id', centerId).eq('status', 'draft').not('return_reason', 'is', null),
-    head(supabase, 'posts').eq('center_id', centerId).eq('status', 'pending').eq('template', 'event_notice'),
-    head(supabase, 'posts').eq('center_id', centerId).eq('status', 'draft').eq('template', 'event_notice').not('return_reason', 'is', null),
+    at('events').eq('status', 'draft').not('return_reason', 'is', null),
+    at('posts').eq('status', 'pending').eq('template', 'event_notice'),
+    at('posts').eq('status', 'draft').eq('template', 'event_notice').not('return_reason', 'is', null),
   ]);
   const sum = (...xs: (number | null)[]) => (xs.some((x) => x === null) ? null : xs.reduce<number>((s, x) => s + (x ?? 0), 0));
   // 짝(안내 글 + 일정)은 한 건으로 센다 — 설명회·간담회 목록 쪽(일정 줄)으로 세고 공지사항에서는 뺀다

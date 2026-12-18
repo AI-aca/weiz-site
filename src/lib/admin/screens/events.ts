@@ -14,6 +14,7 @@
  */
 import type { AdminContext, Mount } from '../boot';
 import { h, toast } from '../dom';
+import { managesCenter } from '../my-centers';
 import { PAIR_TEXT, applyCount, applyLine, hasSeatsBundle, isFull, pairErrorText, pairPosts, setClosed, setPairStatus } from '../event-pair';
 import { mountResource, type ResourceConfig, type Row } from '../resource';
 import { ACTION_LABEL, statusOf } from '../review';
@@ -56,7 +57,8 @@ export function eventsScreenConfig(): ResourceConfig {
     const id = String(row.id);
     const post = posts.get(id) ?? null;
     const common = (row.center_id ?? null) === null;
-    const canAct = ctx.isOwner || !common;
+    // 통합 일정은 총괄만, 센터 일정은 그 센터를 맡은 사람만(여러 센터 관리자의 남의 센터 공개 일정에 단추가 뜨지 않게 — PR #257 채점 막음 2)
+    const canAct = ctx.isOwner || managesCenter(ctx.admin, (row.center_id as string | null) ?? null);
     const n = counts.get(id) ?? null;
     const full = isFull(n, row.capacity);
     const closed = row.is_closed === true;
