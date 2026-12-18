@@ -85,8 +85,9 @@ export async function eventTargetScenarios({ scenario, newPage, ref, base }) {
       await checkScreen(page, `대상 칸 없음 새 일정 ${width}`, width);
       await shot(page, `locked-new-${width}.png`);
       // 잠긴 칸을 눌러도 바뀌지 않는다
-      await gradeBtns(page).first().click({ force: true });
-      await enrolled(page).click({ force: true });
+      // 그 칸에 바로 누름을 보낸다(force 클릭은 화면 좌표를 눌러, 칸이 아래 고정 줄 뒤에 오면 [이전]을 누른다 — 정원 칸이 [더 넣기] 밖으로 나와 1280 에서 그렇게 됨)
+      await gradeBtns(page).first().evaluate((el) => el.click());
+      await enrolled(page).evaluate((el) => el.click());
       await assertLocked(page, '잠긴 칸 누름');
       // #2: 메모 채우기 — 학년 · 재원생 대상은 그대로, 대상 글은 학년째 덧붙이는 말 칸에, 알림 없음
       await memoFill(page, '2027년 2월 10일 14시 세미나실 재원생 전용 초5~중1 학부모');
