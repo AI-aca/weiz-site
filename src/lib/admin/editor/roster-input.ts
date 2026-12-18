@@ -41,6 +41,7 @@ export const ROSTER_TEXT = {
   noName: '이름을 넣어 주세요. 이 줄은 본문에 들어가지 않습니다.',
   status: (n: number, skipped: number) => `본문에 명단 ${n}명을 넣었습니다.${skipped ? ` 넣지 못한 줄 ${skipped}개는 그 줄 아래 까닭을 보세요.` : ''}`,
   pasted: (n: number) => `붙여넣은 ${n}줄을 넣었습니다. 이름은 가린 꼴로 바꿨습니다.`,
+  old: (n: number) => `본문에 점수 칸이 없는 옛 명단 ${n}개가 있습니다. 이 칸으로 옮기지 않고 본문에 그대로 둡니다(여기서 고쳐도 빠지지 않습니다). 고치려면 본문에서 고치세요.`,
 } as const;
 
 export const emptyRosterRow = (): RosterRow => ({ name: '', school: '', grade: '', subject: '', score: '' });
@@ -95,7 +96,19 @@ export function rosterMarkdown(rows: readonly RosterRow[]): string {
 const OPEN_LINE = /^:::\s*명단(\s+펼침)?\s*:/;
 const CLOSE_LINE = /^:::$/;
 
-/** 본문에서 명단 블록(여는 줄 ~ 닫는 줄)을 모두 빼고, 명단 글(md)을 맨 끝에 붙인다. 블록 밖 글은 그대로 */
+/**
+ * 명단 칸이 맡는 명단인가: 머리 칸에 "점수"가 있거나 4칸(이름 · 학교 · 학년 · 점수). 점수 칸이 없는 옛 3칸 명단은 맡지 않고
+ * 본문에 그대로 둔다(칸으로 옮기면 점수가 빈 줄이 되어 고칠 때 빠진다 — PR #266 채점 권고 2).
+ */
+const managedHead = (head: readonly string[]): boolean => head.length === 4 || head.includes('점수');
+const headCells = (line: string): string[] => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+
+/** 본문에서 명단 칸이 맡지 않는 옛 명단(점수 칸 없음) 묶음 수 */
+export function oldRosterCount(body: string): number {
+  return parseBody(body).blocks.filter((b) => b.t === 'roster' && !managedHead(b.table.head.map((x) => inlineText(x).trim()))).length;
+}
+
+/** 본문에서 명단 칸이 맡는 명단 블록(여는 줄 ~ 닫는 줄)을 빼고, 명단 글(md)을 맨 끝에 붙인다. 블록 밖 글 · 옛 3칸 명단은 그대로 */
 export function replaceRosters(body: string, md: string): string {
   const lines = body.split('\n');
   const kept: string[] = [];
@@ -103,7 +116,8 @@ export function replaceRosters(body: string, md: string): string {
     if (OPEN_LINE.test(lines[i].trim())) {
       let j = i + 1;
       while (j < lines.length && !CLOSE_LINE.test(lines[j].trim())) j += 1;
-      if (j < lines.length) {
+      const headLine = lines.slice(i + 1, j).find((l) => l.trim().startsWith('|'));
+      if (j < lines.length && headLine && managedHead(headCells(headLine))) {
         i = j;
         continue;
       }
@@ -120,6 +134,7 @@ export function rostersFromBody(body: string): RosterRow[] {
   const out: RosterRow[] = [];
   for (const b of parseBody(body).blocks) {
     if (b.t !== 'roster') continue;
+    if (!managedHead(b.table.head.map((x) => inlineText(x).trim()))) continue;
     const title = inlineText(b.title).replace(/\s*·\s*\d+\s*명\s*$/, '').trim();
     const head = b.table.head.map((x) => inlineText(x).trim());
     const at = (row: string[], name: string, fallback: number) => {
@@ -174,6 +189,7 @@ export function rosterPanel(opts: { getBody: () => string; setBody: (v: string) 
   let rows: RosterRow[] = [];
   const list = h('ol', { class: 'adm-classes adm-roster', 'data-roster-list': '' });
   const statusEl = h('p', { class: 'adm-help', role: 'status', 'aria-live': 'polite', 'data-roster-status': '' });
+  const oldNote = h('p', { class: 'adm-help', 'data-roster-old': '', hidden: true });
   const addBtn = h('button', { type: 'button', class: 'adm-btn', 'data-roster-add': '' }, ROSTER_TEXT.add);
   const el = h(
     'fieldset',
@@ -181,6 +197,7 @@ export function rosterPanel(opts: { getBody: () => string; setBody: (v: string) 
     h('legend', {}, ROSTER_TEXT.legend),
     h('p', { class: 'adm-help' }, ROSTER_TEXT.help),
     h('p', { class: 'adm-help', 'data-roster-paste-help': '' }, ROSTER_TEXT.paste),
+    oldNote,
     list,
     addBtn,
     statusEl,
@@ -273,6 +290,9 @@ export function rosterPanel(opts: { getBody: () => string; setBody: (v: string) 
 
   function reload(): void {
     rows = rostersFromBody(opts.getBody());
+    const old = oldRosterCount(opts.getBody());
+    oldNote.hidden = old === 0;
+    oldNote.textContent = old ? ROSTER_TEXT.old(old) : '';
     draw();
   }
   reload();

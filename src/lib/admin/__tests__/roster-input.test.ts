@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { parseBody } from '../../post-body.ts';
 import { isMaskedName } from '../../roster-rules.ts';
 import { HONOR_CATEGORY, postCheckFields, publishCheck, rosterSummary } from '../publish-check.ts';
-import { maskRosterName, parseRosterPaste, replaceRosters, rosterMarkdown, rosterRowError, rostersFromBody, ROSTER_TEXT, type RosterRow } from '../editor/roster-input.ts';
+import { maskRosterName, oldRosterCount, parseRosterPaste, replaceRosters, rosterMarkdown, rosterRowError, rostersFromBody, ROSTER_TEXT, type RosterRow } from '../editor/roster-input.ts';
 
 const row = (name: string, school: string, grade: string, subject: string, score: string): RosterRow => ({ name, school, grade, subject, score });
 
@@ -67,4 +67,19 @@ test('엑셀 붙여넣기: 탭 칸 → 줄(이름은 바로 가림, "점" 떼기
   assert.deepEqual(parseRosterPaste('김민현\t가짜중\t중2\t수학\t98점\r\n이하늘\t가짜중\t중1\t영어\t85\r\n'), [row('김O현', '가짜중', '중2', '수학', '98'), row('이O늘', '가짜중', '중1', '영어', '85')]);
   assert.deepEqual(parseRosterPaste('점수\t이름\t과목\n99\t박서연\t국어'), [row('박O연', '', '', '국어', '99')]);
   assert.equal(parseRosterPaste('그냥 글'), null);
+});
+
+test('점수 칸 없는 옛 3칸 명단은 명단 칸이 맡지 않고 본문에 그대로 남는다(고쳐도 빠지지 않음 — PR #266 채점 권고 2)', () => {
+  const old = ['::: 명단: 중1 · 2명', '| 이름 | 학교 | 학년 |', '| --- | --- | --- |', '| 김O수 | 가짜중 | 중1 |', '| 이O진 | 가짜중 | 중1 |', ':::'].join('\n');
+  const body = `[가짜] 소개\n\n${old}`;
+  assert.deepEqual(rostersFromBody(body), [], '옛 명단을 칸으로 옮겼습니다');
+  assert.equal(oldRosterCount(body), 1);
+  // 칸에서 새 줄을 넣어 본문을 다시 써도 옛 명단 블록은 그대로
+  const md = rosterMarkdown([row('박민수', '가짜고', '1', '수학', '95')]);
+  const next = replaceRosters(body, md);
+  assert.ok(next.includes(old), '옛 명단이 빠졌습니다');
+  assert.match(next, /::: 명단 펼침: 수학 · 1명/);
+  // 칸이 비어도(새 명단 없음) 옛 명단은 남는다
+  assert.ok(replaceRosters(body, '').includes(old));
+  assert.match(ROSTER_TEXT.old(1), /옛 명단 1개/);
 });
