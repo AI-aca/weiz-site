@@ -26,6 +26,7 @@
  *   단 requestedBy: true 면 posts_guard 처럼 → pending 으로 바뀔 때 requested_by := 로그인한 관리자 id(review-flow.sql 고치기 · 상태 기록).
  */
 import { entryWrite, resultRpc } from '../../../../verify/fake-results.mjs';
+import { eventChanges, normPostValue, postChanges } from '../edit-request.ts';
 
 /** 이 규칙을 적용하는 표 */
 export const GUARDED = new Set(['posts', 'events', 'results', 'result_entries']);
@@ -582,4 +583,104 @@ export function rpcCall({ fn, args, admin, tables, now }) {
   tables.posts.splice(0, tables.posts.length, ...posts);
   tables.events.splice(0, tables.events.length, ...events);
   return { data };
+}
+
+// ── 공개 글 수정 요청(묶음 ER supabase/edit-requests.sql) ─────────────────────────
+// tables.post_edit_requests 가 없으면 묶음 적용 전 DB(표 404 PGRST205 · 함수 404 PGRST202). 있으면 읽기는 RLS 처럼 can_manage(글의 센터) 줄만,
+// 표에 직접 쓰기는 42501, 함수 넷은 DB 와 같은 판정으로 표 · 글 · 일정에 바로 반영한다(한 거래 — 실패면 그대로).
+const ER_FAIL = (code, message) => ({ status: code === '42501' ? 403 : code === 'P0002' ? 404 : 400, json: { code, message, details: null, hint: null } });
+
+export function editRequestRest({ table, method, params, body, admin, tables, accept = '', now }) {
+  const isRpc = table.startsWith('post_edit_request_');
+  if (!tables.post_edit_requests) {
+    return isRpc
+      ? { status: 404, json: { code: 'PGRST202', message: `Could not find the function public.${table} in the schema cache`, details: null, hint: null } }
+      : { status: 404, json: { code: 'PGRST205', message: "Could not find the table 'public.post_edit_requests' in the schema cache", details: null, hint: null } };
+  }
+  const list = tables.post_edit_requests;
+  const posts = tables.posts ?? [];
+  const postOf = (id) => posts.find((p) => Number(p.id) === Number(id)) ?? null;
+  const canManage = (c) => !!admin && (admin.role === 'owner' || (c != null && admin.center_id === c));
+  if (!isRpc) {
+    if (!admin) return { status: 401, json: { code: '42501', message: 'permission denied for table post_edit_requests', details: null, hint: null } };
+    if (method !== 'GET') return ER_FAIL('42501', 'permission denied for table post_edit_requests');
+    let rows = list.filter((r) => canManage(postOf(r.post_id)?.center_id ?? null));
+    const pid = params.get('post_id');
+    if (pid?.startsWith('eq.')) rows = rows.filter((r) => String(r.post_id) === pid.slice(3));
+    else if (pid?.startsWith('in.')) {
+      const ids = pid.slice(4, -1).split(',');
+      rows = rows.filter((r) => ids.includes(String(r.post_id)));
+    }
+    const st = params.get('status');
+    if (st?.startsWith('eq.')) rows = rows.filter((r) => r.status === st.slice(3));
+    rows = rows.map((r) => structuredClone(r));
+    if (accept.includes('vnd.pgrst.object')) return rows.length ? { json: rows[0] } : { status: 406, json: { code: 'PGRST116', message: 'no rows' } };
+    return { json: rows };
+  }
+  if (!admin) return { status: 401, json: { code: '42501', message: `permission denied for function ${table}`, details: null, hint: null } };
+  const a = body ?? {};
+  const post = postOf(a.p_post);
+  const idx = list.findIndex((r) => Number(r.post_id) === Number(a.p_post));
+  const req = idx >= 0 ? list[idx] : null;
+  const stale = (want) => want && req && req.updated_at !== want;
+  const isOwner = admin.role === 'owner';
+  if (table === 'post_edit_request_submit') {
+    if (!post) return ER_FAIL('P0002', '글을 찾을 수 없습니다.');
+    if (!canManage(post.center_id ?? null)) return ER_FAIL('42501', '이 글에 수정 요청을 보낼 권한이 없습니다.');
+    if (post.status !== 'published') return ER_FAIL('55000', '공개 중인 글에만 수정 요청을 보냅니다. 공개 전 글은 바로 고치세요.');
+    if (a.p_base_updated_at && post.updated_at && a.p_base_updated_at !== post.updated_at) return ER_FAIL('P0001', '다른 곳에서 먼저 바뀌었습니다. 보내지 않았습니다. 다시 열어 확인하세요.');
+    if (a.p_post_values && Object.hasOwn(a.p_post_values, 'pinned') && (a.p_post_values.pinned === true) !== (post.pinned === true)) return ER_FAIL('22023', '맨 위 고정은 수정 요청으로 바꿀 수 없습니다. 총괄 관리자에게 부탁하세요.');
+    const pv = postChanges(post, a.p_post_values ?? {});
+    let ev = null;
+    let evAt = null;
+    if (post.template === 'event_notice') {
+      const e = (tables.events ?? []).find((x) => String(x.id) === String(post.event_id)) ?? {};
+      evAt = e.updated_at ?? null;
+      ev = eventChanges(e, a.p_event_values ?? {});
+      if (!Object.keys(ev).length) ev = null;
+    } else if (a.p_event_values && Object.keys(a.p_event_values).length) return ER_FAIL('22023', '일정 칸은 설명회·간담회 안내 글에만 있습니다.');
+    if (!Object.keys(pv).length && !ev) return ER_FAIL('22023', '바뀐 내용이 없습니다. 고친 뒤 보내세요.');
+    if (req && (!a.p_request_updated_at || stale(a.p_request_updated_at))) return ER_FAIL('P0001', '이 글의 수정 요청이 다른 곳에서 먼저 바뀌었습니다. 보내지 않았습니다. 다시 열어 확인하세요.');
+    if (!req && a.p_request_updated_at) return ER_FAIL('P0001', '수정 요청이 이미 반영되었거나 거둬졌습니다. 보내지 않았습니다. 다시 열어 확인하세요.');
+    const row = { post_id: Number(a.p_post), status: 'open', post_values: pv, event_values: ev, base_updated_at: post.updated_at ?? null, base_event_updated_at: evAt, requested_by: admin.id, requested_at: now, return_reason: null, reviewed_at: null, updated_at: now };
+    if (req) list[idx] = row;
+    else list.push(row);
+    return { json: now };
+  }
+  if (table === 'post_edit_request_withdraw') {
+    if (!post) return ER_FAIL('P0002', '글을 찾을 수 없습니다.');
+    if (!canManage(post.center_id ?? null)) return ER_FAIL('42501', '이 글의 수정 요청을 거둘 권한이 없습니다.');
+    if (!req) return ER_FAIL('P0002', '거둘 수정 요청이 없습니다. 이미 반영되었거나 거둬졌습니다.');
+    if (stale(a.p_request_updated_at)) return ER_FAIL('P0001', '이 글의 수정 요청이 다른 곳에서 먼저 바뀌었습니다. 거두지 않았습니다. 다시 열어 확인하세요.');
+    list.splice(idx, 1);
+    return { json: null };
+  }
+  if (!isOwner) return ER_FAIL('42501', table === 'post_edit_request_return' ? '수정 요청은 총괄 관리자만 돌려보낼 수 있습니다.' : '수정 요청은 총괄 관리자만 반영할 수 있습니다.');
+  if (!req) return ER_FAIL('P0002', '수정 요청이 없습니다. 거둬졌거나 이미 반영되었습니다.');
+  if (stale(a.p_request_updated_at)) return ER_FAIL('P0001', '이 글의 수정 요청이 다른 곳에서 먼저 바뀌었습니다. 다시 열어 확인하세요.');
+  if (table === 'post_edit_request_return') {
+    const why = String(a.p_reason ?? '').trim();
+    if (!why) return ER_FAIL('23514', '돌려보낼 때는 사유를 한 줄 적어 주세요.');
+    if (req.status !== 'open') return ER_FAIL('55000', '이미 돌려보낸 수정 요청입니다.');
+    list[idx] = { ...req, status: 'returned', return_reason: why, reviewed_at: now, updated_at: now };
+    return { json: null };
+  }
+  if (table === 'post_edit_request_apply') {
+    if (req.status !== 'open') return ER_FAIL('55000', '돌려보낸 수정 요청은 반영할 수 없습니다. 센터 관리자가 다시 보내면 반영할 수 있습니다.');
+    if (!post || post.status !== 'published') return ER_FAIL('55000', '이 글은 지금 공개 중이 아니라 반영하지 않았습니다. 돌려보내 주세요.');
+    // 본 글 · 일정 시각(그 사이 바뀌면 거절) · 요청 뒤 바뀐 글은 다시 봄 확인(p_stale_ok) — supabase/edit-requests.sql 과 같은 판정
+    if (!a.p_post_updated_at || !a.p_request_updated_at) return ER_FAIL('22023', '비교 화면에서 본 공개 글 시각이 없어 반영하지 않았습니다. 화면을 새로 열어 확인하세요.');
+    const same = (x, y) => (x ? Date.parse(x) : null) === (y ? Date.parse(y) : null);
+    if (!same(post.updated_at, a.p_post_updated_at)) return ER_FAIL('P0001', '비교 화면을 연 뒤 공개 글이 바뀌었습니다. 반영하지 않았습니다. 다시 열어 바뀐 곳을 확인하세요.');
+    const ev = post.template === 'event_notice' ? (tables.events ?? []).find((x) => String(x.id) === String(post.event_id)) ?? null : null;
+    if (ev && !same(ev.updated_at, a.p_event_updated_at)) return ER_FAIL('P0001', '비교 화면을 연 뒤 일정이 바뀌었습니다. 반영하지 않았습니다. 다시 열어 바뀐 곳을 확인하세요.');
+    const moved = !same(post.updated_at, req.base_updated_at) || (ev && !same(ev.updated_at, req.base_event_updated_at));
+    if (moved && a.p_stale_ok !== true) return ER_FAIL('P0001', '요청을 만든 뒤 공개 글이 바뀌었습니다. 반영하지 않았습니다. 바뀐 곳을 다시 보고 반영하거나 돌려보내세요.');
+    for (const [k, v] of Object.entries(req.post_values)) post[k] = normPostValue(k, v);
+    post.updated_at = now;
+    if (req.event_values && ev) Object.assign(ev, req.event_values, { updated_at: now });
+    list.splice(idx, 1);
+    return { json: null };
+  }
+  return ER_FAIL('PGRST202', `Could not find the function public.${table}`);
 }

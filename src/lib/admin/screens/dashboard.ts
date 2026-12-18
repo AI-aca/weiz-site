@@ -21,6 +21,7 @@ import { HIDDEN_COLUMN, hiddenColumnReady } from '../inquiry-hide';
 import { POST_TYPE_LABEL, type PostType } from '../../posts';
 import { kstMonthRange } from '../inquiry-find';
 import { INQUIRY_KIND } from '../labels';
+import { countOpenRequests } from '../edit-request';
 
 /** 대시보드 확인 대기 목록에 보이는 건수(시안: 오래된 순 3건) */
 const QUEUE_PREVIEW = 3;
@@ -205,10 +206,12 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
     if (m.capped) monthBox.append(h('p', { class: 'adm-help' }, MONTH_TEXT.capped(m.rows.length)));
   });
 
-  const [inq, ev, queue, own, top] = await Promise.all([
+  // 공개 글 수정 요청(묶음 ER): 알림이 없으므로 확인 대기 숫자 · 목록에 함께 보인다(표가 없는 DB 는 0)
+  const [inq, ev, queue, edits, own, top] = await Promise.all([
     inquiries,
     events,
     ctx.isOwner ? loadQueue(ctx.supabase) : null,
+    ctx.isOwner ? countOpenRequests(ctx.supabase) : null,
     !ctx.isOwner && ctx.admin.center_id ? centerReviewCounts(ctx.supabase, ctx.scope ? [ctx.scope] : managedCenters(ctx.admin)) : null,
     readTopViews(ctx.supabase, ctx.scope),
   ]);
@@ -225,7 +228,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   const inqCount = inq.error || inq.count === null ? null : inq.count;
   const inquiryStat = stat('새 예약', countText(inqCount), { href: '/admin/inquiries/?status=new', text: '예약함 열기' });
   if (queue) {
-    const n = queue.error ? null : queue.items.length;
+    const n = queue.error || edits === null ? null : queue.items.length + edits;
     stats.replaceChildren(stat('확인 대기', countText(n), { href: '/admin/review/', text: '확인 대기 열기', primary: true }, ' adm-stat--wait'), inquiryStat);
   } else if (own) {
     stats.replaceChildren(
@@ -243,13 +246,16 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   if (queueBox && queue) {
     if (queue.error) {
       queueBox.append(notice(`확인 대기를 불러오지 못했습니다. ${loadErrorText(queue.error)}`, 'error'));
-    } else if (queue.items.length === 0) {
+    } else if (queue.items.length === 0 && !edits) {
       // "아직 …" 대신(처리 끝난 대기열 · 주 단위 목록 — 총괄 결정, 재작업 2)
-      queueBox.append(notice('확인을 기다리는 글이 없습니다.'));
+      queueBox.append(notice(edits === null ? '확인을 기다리는 글이 없습니다. 공개 글 수정 요청 건수는 불러오지 못했습니다.' : '확인을 기다리는 글이 없습니다.'));
+    } else if (queue.items.length === 0) {
+      queueBox.append(editLine(edits ?? 0));
     } else {
       queueBox.append(
         h('ul', { class: 'adm-list' }, queue.items.slice(0, QUEUE_PREVIEW).map((item) => queueCard(item, ctx))),
-        h('a', { class: 'adm-btn adm-more', href: '/admin/review/' }, `확인 대기 ${queue.items.length}건 모두 보기`),
+        ...(edits ? [editLine(edits)] : []),
+        h('a', { class: 'adm-btn adm-more', href: '/admin/review/' }, `확인 대기 ${queue.items.length + (edits ?? 0)}건 모두 보기`),
       );
     }
   }
@@ -281,5 +287,15 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
         ),
       ),
     ),
+  );
+}
+
+/** 대시보드 확인 대기 칸의 수정 요청 한 줄(건수 + 확인 대기 화면으로) */
+function editLine(n: number): HTMLElement {
+  return h(
+    'p',
+    { class: 'adm-lock-note', role: 'note', 'data-dash-edit': String(n) },
+    `공개 글 수정 요청 ${n}건이 확인을 기다립니다. `,
+    h('a', { href: '/admin/review/' }, '수정 요청 보기'),
   );
 }

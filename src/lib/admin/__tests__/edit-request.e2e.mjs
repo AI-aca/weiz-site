@@ -1,0 +1,417 @@
+/**
+ * 묶음 ER(supabase/edit-requests.sql — Item 166, 원장님 결정 2026-12-18 "글은 그대로 보이고 수정 요청 → 총괄 확인 뒤 바뀜") 관리자 화면 가짜 응답 시험.
+ * 실제 DB 에 닿지 않는다. admin-mock.e2e.mjs 가 같은 미리보기 서버 · 브라우저로 이어서 부른다(CI 의 admin-mock 단계). 일부만: ONLY=묶음 ER.
+ *   - 묶음 없는 DB: 센터 관리자의 공개 글은 지금처럼 잠김(수정 요청 단추 없음)
+ *   - 센터 관리자: 공개 글을 고쳐 [수정 요청 보내기] → 공개 글은 그대로 · 요청만 남음 · 목록 "수정 요청 중" · [수정 요청 거두기]
+ *   - 돌려보낸 요청: 편집 화면 · 목록에 사유
+ *   - 총괄: 확인 대기 화면의 수정 요청 → 칸마다 지금 · 바꾼 뒤 → [반영](공개 글이 바뀜) / [돌려보내기](사유 필요, 공개 글 그대로)
+ * 묶음 있는 DB = tables.post_edit_requests(db-rules.mjs editRequestRest). 권한 · 잠금의 실제 판정은 PGlite 시험(supabase/tests/edit-requests-pglite.test.mjs).
+ * 캡처: reports/admin-mock/er-*.png
+ */
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
+import { tables as auditTables } from '../../../../scripts/admin-audit/screens.mjs';
+import { EV, NP } from './event.e2e.mjs';
+
+const OUT = path.join(ROOT, 'reports', 'admin-mock');
+const shot = (page, name) => page.screenshot({ path: path.join(OUT, `er-${name}.png`), fullPage: true });
+const rpcs = (log, fn) => log.filter((l) => l.method === 'POST' && l.table === fn);
+const OLD_TITLE = '[가짜] notice 글 13';
+const NEW_TITLE = '[가짜] 고친 공지 제목';
+
+/** 묶음 있는 DB(요청 표가 있음) — rows 는 처음부터 있는 요청 */
+function bundleTables(rows = []) {
+  const t = auditTables();
+  t.post_edit_requests = rows;
+  return t;
+}
+
+const request = (o = {}) => ({
+  post_id: 13, status: 'open', post_values: { title: NEW_TITLE }, event_values: null, base_updated_at: '2026-12-06T00:00:00Z',
+  requested_by: MANAGER.id, requested_at: '2026-12-06T03:00:00Z', return_reason: null, reviewed_at: null, updated_at: '2026-12-06T03:00:00Z', ...o,
+});
+
+export async function editRequestScenarios({ scenario, newPage, ref, base }) {
+  await scenario('묶음 ER 없는 DB 360px: 센터 관리자의 공개 글은 지금처럼 잠김 · 수정 요청 단추 없음 · 목록 꼬리표 없음', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: auditTables() });
+    await page.goto(`${base}/admin/notices/#edit-13`);
+    await page.locator('[data-post-actions]').waitFor();
+    assert.equal(await page.getByLabel('제목').isDisabled(), true, '제목 칸이 잠기지 않았습니다');
+    assert.equal(await page.locator('[data-lock-note]').count(), 1, '잠긴 이유가 없습니다');
+    assert.equal(await page.locator('[data-action="edit-request"]').count(), 0, '묶음 없는 DB 에 수정 요청 단추가 있습니다');
+    assert.equal(await page.locator('[data-edit-box]').count(), 0);
+    await page.goto(`${base}/admin/notices/`);
+    await page.locator('.adm-card').first().waitFor();
+    assert.equal(await page.locator('[data-edit-badge]').count(), 0);
+    assert.equal(rpcs(log, 'post_edit_request_submit').length, 0);
+    await shot(page, 'off-list-360');
+    await checkScreen(page, '묶음 ER 없음 목록', 360);
+  });
+
+  await scenario('묶음 ER 없는 DB 360px: 총괄 확인 대기 화면에 수정 요청 칸이 없음', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: OWNER, tables: auditTables() });
+    await page.goto(`${base}/admin/review/`);
+    await page.locator('h1').first().waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('[data-edit-section]:not([hidden])').count(), 0, '묶음 없는 DB 에 수정 요청 칸이 보입니다');
+  });
+
+  for (const width of [360, 1280]) {
+    await scenario(`묶음 ER 센터 관리자 ${width}px: 공개 글을 고쳐 수정 요청 보내기 → 공개 글 그대로 · 목록 "수정 요청 중" · 거두기`, async () => {
+      const page = await newPage(width);
+      const t = bundleTables();
+      const log = await mock(page, ref, { admin: MANAGER, tables: t });
+      await page.goto(`${base}/admin/notices/#edit-13`);
+      await page.locator('[data-post-actions]').waitFor();
+      assert.equal(await page.getByLabel('제목').isDisabled(), false, '공개 글 제목 칸이 잠겼습니다');
+      assert.equal(await page.locator('[data-lock-note]').count(), 0, '수정 요청을 받는데 잠긴 이유가 보입니다');
+      assert.equal(await page.locator('[data-edit-box]').getAttribute('data-edit-box'), 'none');
+      await shot(page, `manager-before-${width}`);
+      await page.getByLabel('제목').fill(NEW_TITLE);
+      await page.locator('[data-action="edit-request"]').click();
+      await page.locator('[data-edit-box="open"]').waitFor();
+      const sent = rpcs(log, 'post_edit_request_submit');
+      assert.equal(sent.length, 1, '수정 요청을 한 번 보내야 합니다');
+      assert.equal(sent[0].body.p_post, 13);
+      assert.equal(sent[0].body.p_post_values.title, NEW_TITLE);
+      assert.equal(t.posts.find((p) => p.id === 13).title, OLD_TITLE, '공개 글이 바로 바뀌었습니다');
+      assert.equal(t.post_edit_requests.length, 1);
+      assert.deepEqual(Object.keys(t.post_edit_requests[0].post_values), ['title'], '바뀐 칸만 요청에 남아야 합니다');
+      assert.equal(log.filter((l) => l.method === 'PATCH' && l.table === 'posts').length, 0, '글 표를 직접 고쳤습니다');
+      assert.equal(await page.locator('[data-action="edit-request"]').textContent(), '수정 요청 보내기', '열린 요청은 같은 단추로 다시 보냄');
+      await shot(page, `manager-sent-${width}`);
+      await checkScreen(page, `수정 요청 중 ${width}`, width);
+
+      await page.goto(`${base}/admin/notices/`);
+      await page.locator('[data-edit-badge="open"]').waitFor();
+      assert.equal(await page.locator('[data-edit-badge]').count(), 1);
+      await shot(page, `manager-list-${width}`);
+
+      await page.goto(`${base}/admin/notices/#edit-13`);
+      await page.reload();
+      await page.locator('[data-edit-box="open"]').waitFor();
+      assert.equal(await page.getByLabel('제목').inputValue(), NEW_TITLE, '다시 열면 요청한 값이 보여야 합니다');
+      await page.locator('[data-action="edit-withdraw"]').click();
+      await page.locator('[data-edit-box="none"]').waitFor();
+      assert.equal(t.post_edit_requests.length, 0, '거둔 요청이 남았습니다');
+      assert.equal(t.posts.find((p) => p.id === 13).title, OLD_TITLE);
+      assert.equal(await page.getByLabel('제목').inputValue(), OLD_TITLE, '거둔 뒤에는 공개 글 값으로 돌아가야 합니다');
+    });
+  }
+
+  await scenario('묶음 ER 센터 관리자 360px: 바꾼 것 없이 보내면 막힘(요청 안 감)', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: bundleTables() });
+    await page.goto(`${base}/admin/notices/#edit-13`);
+    await page.locator('[data-action="edit-request"]').click();
+    await page.getByText('바뀐 내용이 없습니다').first().waitFor();
+    assert.equal(rpcs(log, 'post_edit_request_submit').length, 0);
+  });
+
+  await scenario('묶음 ER 센터 관리자 360px: 돌려보낸 요청은 편집 화면 · 목록에 사유', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: bundleTables([request({ status: 'returned', return_reason: '[가짜] 날짜를 다시 확인해 주세요', reviewed_at: '2026-12-06T04:00:00Z' })]) });
+    await page.goto(`${base}/admin/notices/`);
+    await page.locator('[data-edit-badge="returned"]').waitFor();
+    assert.match(await page.locator('[data-edit-return-reason]').textContent(), /날짜를 다시 확인해 주세요/);
+    await shot(page, 'manager-returned-list-360');
+    await page.goto(`${base}/admin/notices/#edit-13`);
+    await page.locator('[data-edit-box="returned"]').waitFor();
+    assert.match(await page.locator('[data-edit-reason]').textContent(), /날짜를 다시 확인해 주세요/);
+    assert.equal(await page.locator('[data-action="edit-request"]').textContent(), '고쳐서 다시 보내기');
+    await shot(page, 'manager-returned-360');
+    await checkScreen(page, '돌려보낸 수정 요청', 360);
+  });
+
+  for (const width of [360, 1280]) {
+    await scenario(`묶음 ER 총괄 ${width}px: 확인 대기 화면의 수정 요청 → 지금 · 바꾼 뒤 → 반영하면 공개 글이 바뀜`, async () => {
+      const page = await newPage(width);
+      const t = bundleTables([request({ post_values: { title: NEW_TITLE, summary: '[가짜] 새 요약' } })]);
+      const log = await mock(page, ref, { admin: OWNER, tables: t });
+      await page.goto(`${base}/admin/review/`);
+      await page.locator('[data-edit-item="13"]').waitFor();
+      await shot(page, `owner-list-${width}`);
+      await page.locator('[data-edit-item="13"] a').click();
+      await page.locator('[data-edit-diff]').waitFor();
+      assert.deepEqual(await page.locator('[data-diff]').evaluateAll((els) => els.map((e) => e.getAttribute('data-diff'))), ['post.title', 'post.summary']);
+      assert.match(await page.locator('[data-diff="post.title"] [data-side="before"]').textContent(), /notice 글 13/);
+      assert.match(await page.locator('[data-diff="post.title"] [data-side="after"]').textContent(), /고친 공지 제목/);
+      await shot(page, `owner-diff-${width}`);
+      await checkScreen(page, `수정 요청 비교 ${width}`, width);
+      await page.locator('[data-action="edit-apply"]').click();
+      // [가짜] 대괄호: 첫 누름은 자동 검사 확인(반영 안 함), 한 번 더 누르면 반영
+      await page.locator('[data-edit-error]').getByText('그대로 반영합니다').waitFor();
+      assert.equal(rpcs(log, 'post_edit_request_apply').length, 0, '대괄호 확인 전에 반영했습니다');
+      await page.locator('[data-action="edit-apply"]').click();
+      await page.getByText('반영했습니다. 공개 글이 바뀌었습니다.').waitFor();
+      assert.equal(rpcs(log, 'post_edit_request_apply').length, 1);
+      const post = t.posts.find((p) => p.id === 13);
+      assert.equal(post.title, NEW_TITLE, '반영했는데 공개 글이 그대로입니다');
+      assert.equal(post.summary, '[가짜] 새 요약');
+      assert.equal(post.status, 'published');
+      assert.equal(t.post_edit_requests.length, 0);
+    });
+  }
+
+  await scenario('묶음 ER 총괄 360px: 돌려보내기는 사유가 있어야 하고, 보내면 공개 글 그대로 · 요청은 돌려보냄', async () => {
+    const page = await newPage(360);
+    const t = bundleTables([request()]);
+    const log = await mock(page, ref, { admin: OWNER, tables: t });
+    await page.goto(`${base}/admin/review/#edit-13`);
+    await page.locator('[data-edit-diff]').waitFor();
+    await page.locator('[data-action="edit-return"]').click();
+    await page.waitForTimeout(200);
+    assert.equal(rpcs(log, 'post_edit_request_return').length, 0, '사유 없이 돌려보냈습니다');
+    await page.getByLabel('돌려보낼 때 사유(한 줄)').fill('[가짜] 제목을 원래대로 두세요');
+    await page.locator('[data-action="edit-return"]').click();
+    await page.getByText('돌려보냈습니다. 공개 글은 그대로입니다.').waitFor();
+    assert.equal(rpcs(log, 'post_edit_request_return').length, 1);
+    assert.equal(t.post_edit_requests[0].status, 'returned');
+    assert.equal(t.post_edit_requests[0].return_reason, '[가짜] 제목을 원래대로 두세요');
+    assert.equal(t.posts.find((p) => p.id === 13).title, OLD_TITLE);
+  });
+
+  // ── PR #259 채점 고칠 것(fix1) ────────────────────────────────
+  const owner = async (width, t) => {
+    const page = await newPage(width);
+    const log = await mock(page, ref, { admin: OWNER, tables: t });
+    return { page, log };
+  };
+  const applyTwice = async (page) => {
+    // [가짜] 대괄호는 첫 누름에 확인만 받는다 — 두 번째부터 다른 관문이 막는지 본다
+    await page.locator('[data-action="edit-apply"]').click();
+    await page.locator('[data-edit-error]:not([hidden])').waitFor();
+    await page.locator('[data-action="edit-apply"]').click();
+    await page.waitForTimeout(300);
+  };
+  const errorOf = (page) => page.locator('[data-edit-error]').textContent();
+
+  await scenario('묶음 ER 막는 문제 1 총괄 360px: 바꾼 본문의 사람 이름은 이름 검사에 걸려 반영되지 않음', async () => {
+    const t = bundleTables([request({ post_values: { body: '김민준 학생이 발표 대회에서 상을 받았습니다.' } })]);
+    const { page, log } = await owner(360, t);
+    await page.goto(`${base}/admin/review/#edit-13`);
+    await page.locator('[data-edit-check="hits"]').waitFor();
+    assert.ok(await page.locator('[data-check-kind="person_name"]').count(), '사람 이름 줄이 자동 검사에 없습니다');
+    await page.locator('[data-action="edit-apply"]').click();
+    await page.waitForTimeout(300);
+    await page.locator('[data-action="edit-apply"]').click();
+    await page.waitForTimeout(300);
+    assert.match(await errorOf(page), /사람 이름으로 보이는 낱말이 있어 반영하지 않았습니다/);
+    assert.equal(rpcs(log, 'post_edit_request_apply').length, 0, '이름 검사를 건너뛰고 반영했습니다');
+    assert.equal(t.posts.find((p) => p.id === 13).body, '[가짜] 본문입니다.');
+    await shot(page, 'fix1-name-360');
+  });
+
+  await scenario('묶음 ER 막는 문제 1 총괄 360px: 설명회 일정 칸(장소 전화번호 · 설명 이메일)도 개인정보 검사에 걸려 반영되지 않음', async () => {
+    const t = bundleTables([request({ post_id: 801, post_values: {}, event_values: { location: '문의 010-9876-5432', body: '문의 teacher99@example.com' }, base_updated_at: '2026-12-05T00:00:00Z', base_event_updated_at: '2026-12-05T00:00:00Z' })]);
+    t.posts = [NP({ status: 'published', published_at: '2026-12-04T00:00:00Z' })];
+    t.events = [EV({ status: 'published', is_visible: true, published_at: '2026-12-04T00:00:00Z' })];
+    const { page, log } = await owner(360, t);
+    await page.goto(`${base}/admin/review/#edit-801`);
+    await page.locator('[data-edit-check="hits"]').waitFor();
+    const report = await page.locator('[data-edit-check]').textContent();
+    assert.match(report, /장소/, '일정 장소가 검사되지 않았습니다');
+    assert.match(report, /일정 설명/, '일정 설명이 검사되지 않았습니다');
+    await page.locator('[data-action="edit-apply"]').click();
+    await page.waitForTimeout(300);
+    assert.match(await errorOf(page), /반영하지 않았습니다/);
+    assert.equal(rpcs(log, 'post_edit_request_apply').length, 0, '개인정보가 든 일정을 반영했습니다');
+    assert.equal(t.events[0].location, '가짜 시험 3층 강의실');
+    await shot(page, 'fix1-event-pii-360');
+  });
+
+  await scenario('묶음 ER 막는 문제 1 총괄 360px: 센터 이야기의 가림 기록 없는 새 사진은 사진 관문에 걸려 반영되지 않음', async () => {
+    const t = bundleTables([request({ post_id: 21, post_values: { images: [{ url: 'https://example.invalid/raw-new.webp', alt: '수업' }] } })]);
+    const { page, log } = await owner(360, t);
+    await page.goto(`${base}/admin/review/#edit-21`);
+    await page.locator('[data-edit-gates="bad"]').waitFor();
+    assert.match(await page.locator('[data-edit-gates]').textContent(), /가리기를 거치지 않은 사진/);
+    await applyTwice(page);
+    assert.match(await errorOf(page), /가리기를 거치지 않은 사진/);
+    assert.equal(rpcs(log, 'post_edit_request_apply').length, 0, '가리지 않은 사진을 반영했습니다');
+    assert.deepEqual(t.posts.find((p) => p.id === 21).images, []);
+  });
+
+  await scenario('묶음 ER 막는 문제 2 총괄 360px: 요청 뒤 공개 글이 바뀌었으면 "다시 보았습니다" 확인 없이 반영하지 않음 · 확인하면 반영', async () => {
+    const t = bundleTables([request({ base_updated_at: '2026-12-05T00:00:00Z' })]);
+    const { page, log } = await owner(360, t);
+    await page.goto(`${base}/admin/review/#edit-13`);
+    await page.locator('[data-edit-stale]').waitFor();
+    await applyTwice(page);
+    assert.match(await errorOf(page), /요청을 만든 뒤 공개 글이 바뀌었습니다/);
+    assert.equal(rpcs(log, 'post_edit_request_apply').length, 0, '확인 없이 반영했습니다');
+    await shot(page, 'fix1-stale-360');
+    await page.locator('[data-edit-stale-ok]').check();
+    await page.locator('[data-action="edit-apply"]').click();
+    await page.getByText('반영했습니다. 공개 글이 바뀌었습니다.').waitFor();
+    const call = rpcs(log, 'post_edit_request_apply')[0].body;
+    assert.equal(call.p_stale_ok, true);
+    assert.equal(call.p_post_updated_at, '2026-12-06T00:00:00Z', '본 공개 글 시각을 보내야 합니다');
+    assert.equal(t.posts.find((p) => p.id === 13).title, NEW_TITLE);
+  });
+
+  await scenario('묶음 ER 막는 문제 2 총괄 360px: 비교 화면을 연 뒤 공개 글이 바뀌면 반영하지 않음(조용히 덮어쓰지 않음)', async () => {
+    const t = bundleTables([request()]);
+    const { page, log } = await owner(360, t);
+    await page.goto(`${base}/admin/review/#edit-13`);
+    await page.locator('[data-edit-diff]').waitFor();
+    // 다른 창에서 총괄이 직접 고침
+    Object.assign(t.posts.find((p) => p.id === 13), { title: '[가짜] 다른 창에서 고친 제목', updated_at: '2026-12-07T00:00:00Z' });
+    await applyTwice(page);
+    assert.match(await errorOf(page), /비교 화면을 연 뒤 공개 글이 바뀌었습니다/);
+    assert.equal(rpcs(log, 'post_edit_request_apply').length, 1);
+    assert.equal(t.posts.find((p) => p.id === 13).title, '[가짜] 다른 창에서 고친 제목', '총괄이 고친 제목을 덮어썼습니다');
+    assert.equal(t.post_edit_requests.length, 1);
+  });
+
+  await scenario('묶음 ER 막는 문제 3 총괄 360px: 머리 메뉴 · 대시보드 "확인 대기"에 수정 요청이 들어가고, 반영하면 줄어듦', async () => {
+    const badge = async (page) => {
+      await page.locator('[data-review-count]:not([hidden])').waitFor();
+      return Number.parseInt(await page.locator('[data-review-count]').textContent(), 10);
+    };
+    const { page: p0 } = await owner(360, bundleTables([]));
+    await p0.goto(`${base}/admin/`);
+    const n0 = await badge(p0);
+    await p0.close();
+    const t = bundleTables([request()]);
+    const { page } = await owner(360, t);
+    await page.goto(`${base}/admin/`);
+    assert.equal(await badge(page), n0 + 1, '메뉴 확인 대기 숫자에 수정 요청이 없습니다');
+    await page.locator('[data-dash-edit="1"]').waitFor();
+    assert.match(await page.locator('.adm-stat--wait').textContent(), new RegExp(`${n0 + 1}건`));
+    await shot(page, 'fix1-dashboard-360');
+    await page.goto(`${base}/admin/review/#edit-13`);
+    await page.locator('[data-edit-diff]').waitFor();
+    await page.locator('[data-action="edit-apply"]').click();
+    await page.locator('[data-action="edit-apply"]').click();
+    await page.getByText('반영했습니다. 공개 글이 바뀌었습니다.').waitFor();
+    await page.waitForFunction((n) => Number.parseInt(document.querySelector('[data-review-count]')?.textContent ?? '', 10) === n, n0);
+  });
+
+  await scenario('묶음 ER 막는 문제 3 총괄: 확인 대기 글이 없어도 수정 요청이 있으면 대시보드가 "없습니다"라고 하지 않음', async () => {
+    const t = bundleTables([request()]);
+    t.posts = t.posts.filter((p) => p.status !== 'pending');
+    t.events = t.events.filter((e) => e.status !== 'pending');
+    t.results = [];
+    const { page } = await owner(360, t);
+    await page.goto(`${base}/admin/`);
+    await page.locator('[data-dash-edit="1"]').waitFor();
+    assert.equal(await page.getByText('확인을 기다리는 글이 없습니다.').count(), 0);
+  });
+
+  const askPair = () => {
+    const t = bundleTables([]);
+    t.posts = [NP({ status: 'published', published_at: '2026-12-04T00:00:00Z' })];
+    t.events = [EV({ status: 'published', is_visible: true, published_at: '2026-12-04T00:00:00Z' })];
+    return t;
+  };
+  const toRequestStep = async (page) => {
+    await page.locator('[data-post-actions] [data-action="next"]').click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await page.locator('[data-post-actions] [data-action="next"]').click();
+    await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+  };
+
+  await scenario('묶음 ER 막는 문제 4 센터 관리자 360px: 공개 설명회 수정 요청 중 자동 보관 · 보내기 실패 때 사실대로 안내 · 화면 이름 "공개 글 수정 요청"', async () => {
+    const t = askPair();
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: t });
+    await page.goto(`${base}/admin/write/?id=801`);
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(await page.locator('.adm-h1').textContent(), '공개 글 수정 요청');
+    await page.locator('[data-field="ev_location"]').fill('가짜 시험 5층 강의실');
+    await page.waitForTimeout(900);
+    const kept = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.endsWith(':notice:801')).map((k) => localStorage.getItem(k)));
+    assert.equal(kept.length, 1, '수정 요청 중 고친 내용이 이 기기에 보관되지 않았습니다');
+    assert.match(kept[0], /가짜 시험 5층 강의실/);
+    await toRequestStep(page);
+    assert.match(await page.locator('[data-step-nav]').textContent(), /수정 요청/);
+    // 그 사이 다른 기기에서 요청이 생김 → 보내기 실패(P0001)
+    t.post_edit_requests.push(request({ post_id: 801, post_values: {}, event_values: { location: '가짜 시험 다른 기기' }, updated_at: '2026-12-06T05:00:00Z' }));
+    await page.locator('[data-action="edit-request"]').click();
+    await page.locator('[data-post-error]:not([hidden])').waitFor();
+    assert.match(await page.locator('[data-post-error]').textContent(), /쓰던 내용은 이 기기에 남아 있습니다/);
+    assert.equal(rpcs(log, 'post_edit_request_submit').length, 1);
+  });
+
+  for (const width of [360, 1280]) {
+    await scenario(`묶음 ER 설명회 안내 글 ${width}px: 센터 관리자가 일정 장소를 고쳐 수정 요청 → 일정 그대로 → 총괄이 일정 비교를 보고 반영하면 글 · 일정이 함께 바뀜`, async () => {
+      const t = askPair();
+      const page = await newPage(width);
+      const log = await mock(page, ref, { admin: MANAGER, tables: t });
+      await page.goto(`${base}/admin/write/?id=801`);
+      await page.locator('[data-write-step="info"]').waitFor();
+      await page.locator('[data-edit-box="none"]').waitFor();
+      await page.locator('[data-field="ev_location"]').fill('가짜 시험 5층 강의실');
+      await page.locator('[data-field="title"]').fill('가짜 시험 겨울 설명회(장소 바뀜)');
+      await toRequestStep(page);
+      await shot(page, `fix1-event-ask-${width}`);
+      await page.locator('[data-action="edit-request"]').click();
+      await page.locator('[data-write-done="edit-request"]').waitFor();
+      const sent = rpcs(log, 'post_edit_request_submit')[0].body;
+      assert.equal(sent.p_event_values.location, '가짜 시험 5층 강의실');
+      assert.equal(sent.p_post_values.title, '가짜 시험 겨울 설명회(장소 바뀜)');
+      assert.equal(t.events[0].location, '가짜 시험 3층 강의실', '보냈는데 일정이 바로 바뀌었습니다');
+      assert.equal(t.posts[0].title, '가짜 시험 겨울 설명회');
+      assert.equal(log.filter((l) => l.method === 'POST' && l.table === 'event_notice_update').length, 0);
+      await shot(page, `fix1-event-sent-${width}`);
+      await checkScreen(page, `설명회 수정 요청 보낸 뒤 ${width}`, width);
+
+      const op = await newPage(width);
+      const olog = await mock(op, ref, { admin: OWNER, tables: t });
+      await op.goto(`${base}/admin/review/#edit-801`);
+      await op.locator('[data-edit-diff]').waitFor();
+      const keys = await op.locator('[data-diff]').evaluateAll((els) => els.map((e) => e.getAttribute('data-diff')));
+      // 글 제목을 바꾸면 짝 일정 제목도 같이 바뀐다(글쓰기 화면 짝 규칙)
+      assert.deepEqual(keys, ['post.title', 'event.title', 'event.location']);
+      await shot(op, `fix1-event-diff-${width}`);
+      await checkScreen(op, `설명회 수정 요청 비교 ${width}`, width);
+      await op.locator('[data-action="edit-apply"]').click();
+      await op.getByText('반영했습니다. 공개 글이 바뀌었습니다.').waitFor();
+      assert.equal(rpcs(olog, 'post_edit_request_apply').length, 1);
+      assert.equal(t.events[0].location, '가짜 시험 5층 강의실');
+      assert.equal(t.posts[0].title, '가짜 시험 겨울 설명회(장소 바뀜)');
+      assert.equal(t.post_edit_requests.length, 0);
+    });
+  }
+
+  await scenario('묶음 ER 막는 문제 5 센터 관리자 360px: 수정 요청 화면에서 맨 위 고정은 잠기고 이유가 보임', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: bundleTables() });
+    await page.goto(`${base}/admin/notices/#edit-13`);
+    await page.locator('[data-edit-box="none"]').waitFor();
+    assert.equal(await page.locator('[data-field="pinned"]').isDisabled(), true, '맨 위 고정을 고칠 수 있습니다');
+    await page.locator('[data-pinned-locked]').waitFor();
+  });
+
+  await scenario('묶음 ER 총괄 결정: 글을 내려도 요청은 남고(상자 그대로) 반영만 막힘 · 안내 한 줄 · 총괄 화면에 요청한 사람 이름', async () => {
+    const t = bundleTables([request()]);
+    t.admins = [
+      { id: OWNER.id, name: OWNER.name, role: 'owner', center_id: null },
+      { id: MANAGER.id, name: '[가짜] 송도 실장', role: 'manager', center_id: 'songdo' },
+    ];
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: t });
+    await page.goto(`${base}/admin/notices/#edit-13`);
+    await page.locator('[data-edit-box="open"]').waitFor();
+    await page.locator('[data-action="unpublish"]').click();
+    await page.waitForFunction(() => document.querySelector('[data-admin-toast]')?.textContent);
+    await page.locator('[data-edit-box="open"]').waitFor();
+    await page.locator('[data-edit-paused]').waitFor();
+    assert.equal(t.posts.find((p) => p.id === 13).status, 'draft');
+    assert.equal(t.post_edit_requests.length, 1, '내렸는데 요청이 사라졌습니다');
+    assert.equal(await page.getByText('[가짜] 송도 실장').count(), 0, '센터 관리자에게 요청한 사람 이름을 보였습니다');
+    await shot(page, 'fix1-paused-manager-360');
+
+    const { page: op, log } = await owner(360, t);
+    await op.goto(`${base}/admin/review/#edit-13`);
+    await op.locator('[data-edit-unpublished]').waitFor();
+    assert.equal(await op.locator('[data-action="edit-apply"]').isDisabled(), true);
+    assert.match(await op.locator('[data-edit-from]').textContent(), /\[가짜\] 송도 실장 · .* 요청/);
+    assert.equal(rpcs(log, 'post_edit_request_apply').length, 0);
+    await shot(op, 'fix1-paused-owner-360');
+  });
+}

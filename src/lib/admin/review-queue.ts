@@ -15,6 +15,7 @@ import { formatDateTime, h } from './dom.ts';
 import { POST_TYPE_LABEL, type PostType } from '../posts.ts';
 import { PAIR_TEXT } from './event-pair.ts';
 import { requestText, requesterOf, type Requester } from './requester.ts';
+import { countOpenRequests } from './edit-request.ts';
 
 export { requesterOf, requestText, type Requester } from './requester.ts';
 
@@ -111,18 +112,22 @@ export function resultTitle(r: Record<string, unknown>): string {
 const head = (supabase: SupabaseClient, table: string) => supabase.from(table).select('id', { count: 'exact', head: true });
 const n = (r: { count: number | null; error: unknown }): number | null => (r.error || r.count === null ? null : r.count);
 
-/** 확인 대기 건수(메뉴 건수). 못 읽으면 null. */
+/**
+ * 확인 대기 건수(메뉴 건수). 못 읽으면 null.
+ * 공개 글 수정 요청(묶음 ER — 열린 요청)도 센다: 알림(메일 · 문자)을 쓰지 않으므로 총괄이 메뉴 · 대시보드 숫자로 바로 알게(표가 없는 DB 는 0).
+ */
 export async function queueCount(supabase: SupabaseClient): Promise<number | null> {
-  const [p, e, r, pair] = await Promise.all([
+  const [p, e, r, pair, edits] = await Promise.all([
     head(supabase, 'posts').eq('status', 'pending'),
     head(supabase, 'events').eq('status', 'pending'),
     head(supabase, 'results').eq('is_visible', false),
     head(supabase, 'posts').eq('status', 'pending').eq('template', 'event_notice'),
+    countOpenRequests(supabase),
   ]);
-  const all = [n(p), n(e), n(r), n(pair)];
+  const all = [n(p), n(e), n(r), n(pair), edits];
   if (all.some((x) => x === null)) return null;
   // 짝 일정은 안내 글과 한 줄로 센다(짝은 상태가 늘 같다 — DB event_pair_check)
-  return (n(p) ?? 0) + Math.max(0, (n(e) ?? 0) - (n(pair) ?? 0)) + (n(r) ?? 0);
+  return (n(p) ?? 0) + Math.max(0, (n(e) ?? 0) - (n(pair) ?? 0)) + (n(r) ?? 0) + (edits ?? 0);
 }
 
 /** 센터 관리자 대시보드 건수가 실제로 보이는 곳 한 칸(관리자 점검 F7). href 가 없으면 센터 관리자가 볼 화면이 없다 */

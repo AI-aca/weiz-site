@@ -11,7 +11,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
-import { GUARDED, dbWrite, eventFk, inquiryInsertCheck, newsletterClash, pairCheck, postViewsRead, rpcCall } from './db-rules.mjs';
+import { GUARDED, dbWrite, editRequestRest, eventFk, inquiryInsertCheck, newsletterClash, pairCheck, postViewsRead, rpcCall } from './db-rules.mjs';
 import { resultRest } from '../../../../verify/fake-results.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -232,6 +232,12 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     const body = req.postData() ? JSON.parse(req.postData()) : null;
     log.push({ method, table, search: decodeURIComponent(url.search), body });
 
+    // 공개 글 수정 요청(묶음 ER): tables.post_edit_requests 가 없으면 적용 전 DB(표 · 함수 404), 있으면 db-rules.mjs editRequestRest
+    if (table === 'post_edit_requests' || table.startsWith('post_edit_request_')) {
+      const r = editRequestRest({ table, method, params: url.searchParams, body, admin, tables, accept: req.headers()['accept'] ?? '', now: `2026-12-06T0${Math.min(9, ++tick)}:45:00Z` });
+      return route.fulfill({ status: r.status ?? 200, headers: CORS, json: r.json });
+    }
+
     // 예약 숨김 칸이 없는 DB(묶음 HV 미적용): 그 칸을 쓰면 PostgREST 와 같은 오류(HEAD 는 본문 없음 — supabase-js 는 빈 글의 오류로 받는다)
     if (table === 'inquiries' && !inquiryHidden) {
       const usesSearch = /hidden_(at|by)/.test(decodeURIComponent(url.search));
@@ -388,7 +394,13 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
       return route.fulfill({ json: r.data, headers: { 'content-range': `0-${Math.max(r.data.length - 1, 0)}/${r.data.length}` } });
     }
     let rows;
-    if (table === 'admins') rows = admin ? [{ id: admin.id, name: admin.name, role: admin.role, center_id: admin.center_id }] : [];
+    // 관리자 목록: 본인 줄(admins_self). 총괄은 tables.admins 를 주면 모두 읽는다(RLS is_owner — 수정 요청 화면의 요청한 사람 이름)
+    if (table === 'admins') {
+      rows = admin ? (admin.role === 'owner' && tables.admins ? tables.admins : [{ id: admin.id, name: admin.name, role: admin.role, center_id: admin.center_id }]) : [];
+      const idq = url.searchParams.get('id');
+      if (idq?.startsWith('eq.')) rows = rows.filter((r) => r.id === idq.slice(3));
+      else if (idq?.startsWith('in.(')) rows = rows.filter((r) => idq.slice(4, -1).split(',').includes(r.id));
+    }
     else if (table === 'centers' && !tables.centers) rows = CENTERS;
     else rows = tables[table] ?? [];
 
