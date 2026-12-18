@@ -2,32 +2,26 @@
  * BookingForm 브라우저 동작(docs/06 A).
  * - 예약 종류에 따라 설명회·상담 방식·희망 일시 칸을 보이거나 숨긴다.
  * - 통합 양식은 센터를 바꾸면 동의문 법인명·방침 링크·전화 안내를 바꾼다.
- * - 제출: 검증 → 스팸 1단계 → inquiries.insert() → 접수 완료 화면.
+ * - 제출: 검증 → (booking-send.ts, 늦게 받음) 스팸 1단계 → inquiries.insert() → 접수 완료 화면.
+ * - 날짜 · 시간 맞추기(센터 쉬는 요일 · 평일/토요일 · 오늘 지난 시간), 접수 요약, [다른 자녀 예약하기]는 lib/booking-more.ts —
+ *   첫 화면 JS 예산(docs/09) 밖에서 양식을 처음 만질 때 · 제출 때 받는다(글 속 예약 창 posts/reserve.ts 와 같은 조각).
  */
 import {
   EVENT_GROUP,
   eventLabel,
   eventPickText,
-  eventRejectText,
-  fetchUpcomingEvents,
   gradeMismatchNotice,
   INTEREST_OTHER,
   isKind,
-  isSunday,
-  localDateString,
-  readLastSubmit,
+  kstToday,
   reserveTitle,
-  spamCheck,
-  submitInquiry,
   telHref,
-  toInquiryRow,
   validateInquiry,
-  writeLastSubmit,
   type InquiryInput,
   type UpcomingEvent,
 } from '../../../lib/booking';
 import { euroRo } from '../../../lib/josa';
-import { checked, clearOnEdit, control, setNotice, setSending, showErrors, showResult, storage, value } from './form-client';
+import { checked, clearOnEdit, control, setNotice, showErrors, storage, value } from './form-client';
 
 interface CenterInfo {
   id: string;
@@ -37,14 +31,14 @@ interface CenterInfo {
   corpDb: boolean;
   phone: string | null;
   phoneText: string;
+  /** 쉬는 요일(0=일 … 6=토, 센터 정보에서 읽음). null 이면 막지 않음 */
+  closed: number[] | null;
 }
 
 /** T2 가 센터 페이지에서 저장하는 "마지막으로 본 센터"(docs/05). */
 const LAST_CENTER_KEY = 'weiz.center';
 
 const NOTICE = {
-  tooFast: '입력 내용을 확인한 뒤 잠시 후 다시 눌러 주세요.',
-  repeat: '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.',
   eventUnavailable: `주소에 담긴 ${EVENT_GROUP}는 이 센터에서 지금 신청할 수 없습니다(신청 마감 · 끝남 · 공개 끝남).`,
 };
 
@@ -54,11 +48,11 @@ export const EVENTS_LOAD_FAIL = `${EVENT_GROUP} 일정을 불러오지 못했습
 /** 신청할 일정이 0건 — 아래 칸 대신 종류 바꾸기 단추를 보인다(원장님 2026-12-18) */
 export const EVENTS_EMPTY = `지금 신청할 수 있는 ${EVENT_GROUP}가 없습니다. 진단 테스트나 상담으로 예약해 주세요.`;
 
-/** supabase-js 는 설명회 목록·제출이 필요할 때 불러온다(첫 화면 JS 에 넣지 않음, docs/09). */
-async function loadClient() {
-  const { getSupabase } = await import('../../../lib/supabase');
-  return getSupabase();
-}
+/** supabase-js 는 설명회 목록·제출이 필요할 때 늦게 받는 조각(booking-send.ts)에서 불러온다(첫 화면 JS 에 넣지 않음, docs/09). */
+/** 받은 뒤에는 바로 쓴다 — 빈 칸 오류는 받기를 기다리지 않고 곧바로 보인다 */
+/** 늦게 받는 조각: 날짜 · 시간 맞추기 · 요약 · 다른 자녀(lib/booking-more.ts) + 보내기(booking-send.ts) */
+let moreMod: typeof import('./booking-send') | null = null;
+const more = () => import('./booking-send').then((m) => (moreMod = m));
 
 function readCenters(root: HTMLElement): CenterInfo[] {
   try {
@@ -109,11 +103,12 @@ function init(root: HTMLElement): void {
   const gradeSelect = control(form, 'grade') as HTMLSelectElement | null;
   const gradeMismatch = form.querySelector<HTMLElement>('[data-grade-mismatch]');
   const dateInput = control(form, 'preferred_date') as HTMLInputElement | null;
-  const sundayHint = form.querySelector<HTMLElement>('[data-sunday-hint]');
   const notice = form.querySelector<HTMLElement>('[data-form-notice]');
   const submitError = form.querySelector<HTMLElement>('[data-submit-error]');
 
   const currentCenter = (): CenterInfo | undefined => centers.find((c) => c.id === centerControl?.value);
+  /** 날짜 · 시간 칸을 고른 센터 · 날짜에 맞춘다(쉬는 날 안내 · 맞지 않는 시간 막기 — lib/booking-more.ts) */
+  const syncSchedule = () => more().then((m) => m.syncSchedule(form, currentCenter()));
 
   // ── 미리 선택: ?center=&type=&event= (readQuery) → 마지막으로 본 센터 ──
   // event: 설명회 상세의 [설명회 참석 예약]이 넘기는 설명회 id. 목록을 불러온 뒤 그 설명회를 고른다.
@@ -204,6 +199,8 @@ function init(root: HTMLElement): void {
   };
   eventSelect?.addEventListener('change', showPick);
   gradeSelect?.addEventListener('change', updateGradeMismatch);
+  // 유치부(7세)면 학교 칸 필수 아님 · 칸 이름 "유치원 (선택)"
+  gradeSelect?.addEventListener('change', () => void more().then((m) => m.syncSchool(form)));
   const loadEvents = async () => {
     if (!eventSelect || !eventStatus) return;
     const center = currentCenter();
@@ -225,7 +222,8 @@ function init(root: HTMLElement): void {
     eventSelect.disabled = true;
     showEventsState('idle');
     eventStatus.textContent = `${EVENT_GROUP} 일정을 불러오는 중입니다.`;
-    const events = await fetchUpcomingEvents(await loadClient().catch(() => null), center.id);
+    // 일정 조회(supabase-js · 일정 줄 읽기)는 늦게 받는 조각에서(첫 화면 JS 예산, booking-send.ts)
+    const events = await (await more()).loadUpcoming(center.id);
     if (request !== eventsRequest) return;
     if (events === null) {
       // 조회 실패(DB 오류 · 회선 끊김 · 설정 없음): 0건 안내와 나눠 알리고 다시 불러오기를 보인다(창 안 예약 posts/reserve.ts 의 loadFail 과 같은 글)
@@ -330,16 +328,17 @@ function init(root: HTMLElement): void {
       el.hidden = !center || Boolean(center.phone);
     }
     if (kindSelect?.value === 'event') void loadEvents();
+    if (dateInput?.value) void syncSchedule();
   };
 
-  // ── 날짜: 오늘 이후, 일요일 안내 ──
-  const today = localDateString(new Date());
+  // ── 날짜: 오늘 이후(처음 만질 때 한국 시간 오늘로 고침), 센터 쉬는 날 · 고른 날짜에 맞는 희망 시간 ──
   if (dateInput) {
-    dateInput.min = today;
-    dateInput.addEventListener('change', () => {
-      if (sundayHint) sundayHint.hidden = !isSunday(dateInput.value);
-    });
+    dateInput.min = kstToday();
+    dateInput.addEventListener('change', () => void syncSchedule());
   }
+  form.addEventListener('focusin', () => void syncSchedule(), { once: true });
+  // 접수 완료 화면의 [다른 자녀 예약하기]: 학생 칸만 비운 같은 양식으로
+  root.querySelector('[data-another]')?.addEventListener('click', () => void more().then((m) => result && m.restartForSibling(form, result)));
 
   kindSelect?.addEventListener('change', applyKind);
   bindInterestOther(form);
@@ -355,8 +354,6 @@ function init(root: HTMLElement): void {
     if (sending) return;
     setNotice(notice, '');
     if (submitError) submitError.hidden = true;
-    const reason = form.querySelector<HTMLElement>('[data-submit-reason]');
-    const generic = form.querySelector<HTMLElement>('[data-submit-generic]');
 
     const input: InquiryInput = {
       kind: value(form, 'kind'),
@@ -375,52 +372,32 @@ function init(root: HTMLElement): void {
       privacy_agreed: checked(form, 'privacy_agreed'),
     };
 
-    if (showErrors(form, validateInquiry(input, localDateString(new Date()), centerIds))) return;
-
-    const store = storage();
-    const now = Date.now();
-    const verdict = spamCheck({
-      honeypot: value(form, 'website'),
-      loadedAt,
-      now,
-      lastSubmitAt: readLastSubmit(store),
-    });
-    if (verdict === 'honeypot') {
-      showResult(form, result);
-      return;
-    }
-    if (verdict === 'too-fast' || verdict === 'repeat') {
-      setNotice(notice, verdict === 'too-fast' ? NOTICE.tooFast : NOTICE.repeat);
-      return;
-    }
+    const center = currentCenter();
+    // 오늘은 한국 시간으로(기기 시간대가 달라도 자정 무렵 한국 오늘을 지난 날로 보지 않음)
+    const base = validateInquiry(input, kstToday(), centerIds);
+    // 날짜를 비운 채 빈 칸 오류만 있으면 날짜 · 시간 검사 조각을 기다리지 않고 바로 알린다(받아 둔 뒤면 같이).
+    // 날짜를 골랐으면 기다려 날짜 오류(일요일 · 쉬는 날 · 고를 시간 없음)를 "희망 시간을 선택해 주세요."보다 앞세운다
+    const early = moreMod ?? (Object.keys(base).length && !input.preferred_date ? null : await more());
+    if (showErrors(form, early ? early.bookingErrors(base, input, center) : base)) return;
+    const m = early ?? (await more());
 
     sending = true;
-    setSending(submit, true, '예약 중…');
-    const outcome = await submitInquiry(await loadClient(), toInquiryRow(input));
-    sending = false;
-    setSending(submit, false, '예약 중…');
-
-    if (outcome.ok) {
-      writeLastSubmit(store, Date.now());
-      showResult(form, result);
-    } else {
-      console.warn('[BookingForm] 예약 전송 실패:', outcome.error);
-      // 설명회 신청을 DB 가 거절함(마감 · 신청 기간 지남 · 비공개 · 다른 센터, docs/06 "설명회 신청 조건"): 까닭을 알리고 목록을 다시 불러온다
-      const rejected = input.kind === 'event' ? eventRejectText(outcome.error) : null;
-      if (reason) {
-        reason.textContent = rejected ?? '';
-        reason.hidden = !rejected;
-      }
-      if (generic) generic.hidden = Boolean(rejected);
-      if (rejected) {
+    await m.sendBooking({
+      form,
+      submit,
+      result,
+      notice,
+      submitError,
+      input,
+      loadedAt,
+      centerName: center?.name ?? '',
+      picked: input.event_id ? listed.get(input.event_id) : undefined,
+      onRejected: () => {
         eventsFor = null;
         void loadEvents();
-      }
-      if (submitError) {
-        submitError.hidden = false;
-        submitError.scrollIntoView({ block: 'center' });
-      }
-    }
+      },
+    });
+    sending = false;
   });
 }
 

@@ -1,0 +1,118 @@
+---
+/**
+ * [링크 복사] — 글 · 설명회 상세 아래(운영 점검 Item 166 가) 10). 학부모가 가족 · 단톡방에 주소를 한 번에 보낼 수 있게.
+ * - 복사하는 주소: 지금 화면 주소(쿼리 포함, # 뺌 — 대체 주소 …/view/?no= · /events/?id= 도 그대로 열린다). 개인정보는 담기지 않는다.
+ * - 복사되면 단추 아래 한 줄 알림(role=status — 화면 읽기에도 들린다). 복사가 막힌 브라우저(권한 · http 등)면 알림과 함께
+ *   주소 칸을 보이고 글자를 골라 둔다(길게 눌러 · Ctrl+C 로 복사).
+ * - 바로 보기 창(modal.ts)은 창 위 막대에 [공유(주소 복사)]가 따로 있어 창에 넣을 때 이 단추를 뗀다. 관리자 미리보기(?preview)에서는 숨긴다.
+ * 모양은 바로 아래 [목록으로](흰 알약)와 같다.
+ */
+interface Props {
+  /** 같은 화면에 둘 이상일 때 id 충돌을 막는 접두어 */
+  id?: string;
+}
+const { id = 'copy-link' } = Astro.props;
+---
+
+<div class="copylink" data-copy-link>
+  <button type="button" class="copylink__btn" data-copy-btn>링크 복사</button>
+  <p class="copylink__note" role="status" data-copy-note></p>
+  <p class="copylink__fallback" data-copy-fallback hidden>
+    <label class="sr-only" for={`${id}-url`}>이 페이지 주소</label>
+    <input class="copylink__input" id={`${id}-url`} type="text" readonly data-copy-input />
+  </p>
+</div>
+
+<script>
+  const DONE = '링크를 복사했습니다.';
+  const FAIL = '자동으로 복사하지 못했습니다. 아래 주소를 길게 누르거나 Ctrl+C 로 복사해 주세요.';
+
+  /** 지금 화면 주소(# 뺌) */
+  const pageUrl = () => `${location.origin}${location.pathname}${location.search}`;
+
+  for (const box of document.querySelectorAll<HTMLElement>('[data-copy-link]')) {
+    if (new URLSearchParams(location.search).has('preview')) {
+      box.hidden = true;
+      continue;
+    }
+    const btn = box.querySelector<HTMLButtonElement>('[data-copy-btn]');
+    const note = box.querySelector<HTMLElement>('[data-copy-note]');
+    const fallback = box.querySelector<HTMLElement>('[data-copy-fallback]');
+    const input = box.querySelector<HTMLInputElement>('[data-copy-input]');
+    if (!btn || !note || !fallback || !input) continue;
+    let timer = 0;
+    btn.addEventListener('click', async () => {
+      const url = pageUrl();
+      window.clearTimeout(timer);
+      // 같은 글을 다시 알리도록 비웠다 채운다
+      note.textContent = '';
+      let ok = false;
+      try {
+        await navigator.clipboard.writeText(url);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+      if (ok) {
+        fallback.hidden = true;
+        note.textContent = DONE;
+        timer = window.setTimeout(() => (note.textContent = ''), 4000);
+        return;
+      }
+      input.value = url;
+      fallback.hidden = false;
+      note.textContent = FAIL;
+      input.focus();
+      input.select();
+    });
+    input.addEventListener('focus', () => input.select());
+  }
+</script>
+
+<style>
+  .copylink {
+    max-width: var(--measure);
+    margin: 32px auto 0;
+  }
+
+  .copylink__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 160px;
+    min-height: var(--btn-h);
+    padding: 0 24px;
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
+    color: var(--c-ink);
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  /* 알림 줄은 늘 그려 둔다(display:none 이면 화면 읽기가 바뀐 글을 놓칠 수 있음) — 빈 줄은 높이 0 */
+  .copylink__note:not(:empty) {
+    margin-top: 8px;
+  }
+
+  .copylink__note {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--c-body);
+  }
+
+  .copylink__fallback {
+    margin-top: 8px;
+  }
+
+  .copylink__input {
+    width: 100%;
+    min-height: var(--tap);
+    padding: 0 12px;
+    border: 1px solid var(--c-input-border);
+    border-radius: var(--radius);
+    background: var(--c-surface);
+    color: var(--c-ink);
+    font-size: 16px;
+  }
+</style>

@@ -1,0 +1,205 @@
+/**
+ * src/lib/booking-more.ts 단위 시험(운영 점검 Item 166 가) 1 · 2 · 4 · 5) — DB 없음.
+ * 실행: node --test src/components/forms/tests/booking-more.test.ts
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fallback from '../../../data/centers.fallback.json' with { type: 'json' };
+import {
+  allowRepeat,
+  closedText,
+  closedWeekdays,
+  dateText,
+  forgetSubmit,
+  kstNow,
+  bookingErrors,
+  noSlotText,
+  SIBLING_MAX_PER_MINUTE,
+  SUNDAY_TEXT,
+  rememberSubmit,
+  scheduleErrors,
+  slotFit,
+  slotsFor,
+  summaryEvent,
+  summaryRows,
+  weekdayOf,
+} from '../../../lib/booking-more.ts';
+import { kstToday, spamCheck, toInquiryRow, validateInquiry, type InquiryInput } from '../../../lib/booking.ts';
+
+const hoursOf = (id: string) => (fallback as { id: string; hours?: string }[]).find((c) => c.id === id)?.hours ?? null;
+
+test('쉬는 요일: 센터 정보의 운영 요일 글에서 읽는다(코드에 적어 두지 않음)', () => {
+  assert.deepEqual(closedWeekdays(hoursOf('songdo')), [0, 1], '송도 일 · 월');
+  assert.deepEqual(closedWeekdays(hoursOf('gimpo')), [0, 1], '김포한강 일 · 월');
+  assert.deepEqual(closedWeekdays(hoursOf('sanbon')), [0, 1], '산본 일 · 월');
+  assert.deepEqual(closedWeekdays(hoursOf('baegot')), [0], '시흥배곧 일');
+  assert.deepEqual(closedWeekdays(hoursOf('cheongna')), [], '청라 매일 운영');
+  // 글이 바뀌면 따라간다
+  assert.deepEqual(closedWeekdays('월–금 운영'), [0, 6], '휴무 말이 없으면 운영 요일 밖');
+  assert.deepEqual(closedWeekdays('화–토 운영 (일 · 월 휴무)'), [0, 1]);
+  assert.equal(closedWeekdays(null), null, '없으면 막지 않음');
+  assert.equal(closedWeekdays('[운영 시간]'), null, '읽을 수 없으면 막지 않음');
+});
+
+test('쉬는 요일: "요일" · "평일" · "공휴일" 의 "일"자를 일요일로 읽지 않고, 못 알아보면 막지 않는다(독립 채점 #254 권고 1)', () => {
+  assert.deepEqual(closedWeekdays('월요일 휴무'), [1]);
+  assert.deepEqual(closedWeekdays('매주 일요일 · 월요일 휴무'), [0, 1]);
+  assert.deepEqual(closedWeekdays('평일 운영'), [0, 6], '평일 = 월–금');
+  assert.deepEqual(closedWeekdays('평일 · 토요일 운영'), [0]);
+  assert.deepEqual(closedWeekdays('화–금 · 토 운영 (공휴일 휴무)'), [0, 1], '공휴일 휴무는 요일이 아님 — 운영 요일로');
+  assert.deepEqual(closedWeekdays('화–토 운영 (일 · 월 · 공휴일 휴무)'), [0, 1]);
+  assert.deepEqual(closedWeekdays('공휴일 및 일요일 휴무'), [0]);
+  assert.deepEqual(closedWeekdays('화–토 운영, 일 · 월 휴무'), [0, 1], '괄호 없이 써도');
+  assert.deepEqual(closedWeekdays('매일 운영 (공휴일 휴무)'), []);
+  assert.equal(closedWeekdays('매월 첫째 월요일 휴무'), null, '못 알아보면 막지 않음');
+  assert.equal(closedWeekdays('수업 있는 날 운영'), null);
+  assert.equal(closedWeekdays('평일 14:00–22:00 운영'), null);
+});
+
+test('한국 시간: 기기 시간대와 상관없이 UTC+9', () => {
+  // 뉴질랜드(UTC+13) 기기에서 한국 2026-12-18 22:00 — 기기 날짜는 19일이어도 한국 오늘은 18일(독립 채점 #254 권고 2)
+  assert.equal(kstToday(Date.parse('2026-12-18T13:00:00Z')), '2026-12-18');
+  assert.equal(kstToday(Date.parse('2026-12-18T15:00:00Z')), '2026-12-19');
+  assert.deepEqual(kstNow(Date.parse('2026-12-18T15:30:00Z')), { date: '2026-12-19', minutes: 30 });
+  assert.deepEqual(kstNow(Date.parse('2026-12-18T05:00:00Z')), { date: '2026-12-18', minutes: 14 * 60 });
+  assert.equal(weekdayOf('2026-12-20'), 0);
+  assert.equal(weekdayOf('2026-12-19'), 6);
+  assert.equal(weekdayOf('x'), null);
+  assert.equal(dateText('2026-12-22'), '12월 22일(화)');
+});
+
+test('희망 시간: 평일 날짜에는 평일 시간만, 토요일에는 토요일 시간만, 일요일에는 없음', () => {
+  const far = Date.parse('2026-12-01T00:00:00Z');
+  assert.deepEqual(slotsFor('2026-12-22', far), ['평일 14:00–16:00', '평일 16:00–18:00', '평일 18:00–20:00']);
+  assert.deepEqual(slotsFor('2026-12-19', far), ['토요일 오전', '토요일 오후']);
+  assert.deepEqual(slotsFor('2026-12-20', far), []);
+  assert.equal(slotFit('2026-12-22', '토요일 오전', far), 'day');
+  assert.equal(slotFit('2026-12-19', '평일 14:00–16:00', far), 'day');
+});
+
+test('희망 시간: 오늘(한국 시간) 이미 시작한 시간대는 고를 수 없다', () => {
+  // 2026-12-22(화) 한국 15:00
+  const now = Date.parse('2026-12-22T06:00:00Z');
+  assert.equal(slotFit('2026-12-22', '평일 14:00–16:00', now), 'past');
+  assert.equal(slotFit('2026-12-22', '평일 16:00–18:00', now), 'ok');
+  assert.equal(slotFit('2026-12-23', '평일 14:00–16:00', now), 'ok', '내일은 그대로');
+  // 2026-12-19(토) 한국 12:30 — 오전 · 오후 모두 지남(정오 기준)
+  const sat = Date.parse('2026-12-19T03:30:00Z');
+  assert.deepEqual(slotsFor('2026-12-19', sat), []);
+  // 2026-12-19(토) 한국 11:00 — 둘 다 남음
+  assert.deepEqual(slotsFor('2026-12-19', Date.parse('2026-12-19T02:00:00Z')), ['토요일 오전', '토요일 오후']);
+});
+
+const songdo = { name: '송도센터', closed: closedWeekdays(hoursOf('songdo')) };
+const cheongna = { name: '청라센터', closed: closedWeekdays(hoursOf('cheongna')) };
+const baegot = { name: '시흥배곧센터', closed: closedWeekdays(hoursOf('baegot')) };
+const NOW = Date.parse('2026-12-18T01:00:00Z'); // 2026-12-18(금) 한국 10:00
+
+test('날짜 검사: 센터가 쉬는 요일은 막고, 쉬지 않는 센터에는 "상담 불가"를 내지 않는다', () => {
+  const mon = { kind: 'test', preferred_date: '2026-12-21', preferred_time: '평일 14:00–16:00' };
+  assert.deepEqual(scheduleErrors(mon, songdo, NOW), { preferred_date: '송도센터는 일 · 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.' });
+  assert.deepEqual(scheduleErrors(mon, baegot, NOW), {}, '배곧은 월요일 운영');
+  assert.deepEqual(scheduleErrors(mon, cheongna, NOW), {});
+  const sun = { kind: 'consult', preferred_date: '2026-12-20', preferred_time: '평일 14:00–16:00' };
+  assert.equal(scheduleErrors(sun, baegot, NOW).preferred_date, SUNDAY_TEXT, '일요일은 어느 센터나 같은 안내');
+  assert.equal(scheduleErrors({ ...mon, preferred_date: '2026-12-21' }, { name: '시흥배곧센터', closed: [1] }, NOW).preferred_date, '시흥배곧센터는 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.', '센터가 쉬는 다른 요일은 그대로');
+  // 일요일은 다섯 센터 모두 온라인 예약을 받지 않음(원장님 2026-12-18) — 청라는 일요일에 쉬지 않으므로 "휴무" · "상담 불가"라고 하지 않는다
+  assert.deepEqual(scheduleErrors(sun, cheongna, NOW), { preferred_date: SUNDAY_TEXT });
+  assert.equal(SUNDAY_TEXT, '일요일은 온라인 예약을 받지 않습니다. 평일 · 토요일 날짜를 골라 주세요.');
+  assert.doesNotMatch(SUNDAY_TEXT, /불가|휴무/);
+  assert.equal(closedText('청라센터', [0]), '청라센터는 일요일 정기휴무입니다. 다른 날짜를 골라 주세요.');
+});
+
+test('날짜 검사: 요일과 맞지 않는 시간 · 지난 시간 · 지난 날짜(한국 시간) · 설명회는 보지 않음', () => {
+  assert.equal(scheduleErrors({ kind: 'test', preferred_date: '2026-12-22', preferred_time: '토요일 오전' }, songdo, NOW).preferred_time, '12월 22일(화)에는 고를 수 없는 시간입니다. 희망 시간을 다시 골라 주세요.');
+  assert.deepEqual(scheduleErrors({ kind: 'test', preferred_date: '2026-12-19', preferred_time: '토요일 오전' }, songdo, NOW), {});
+  const late = Date.parse('2026-12-18T12:00:00Z'); // 금 한국 21:00
+  assert.deepEqual(scheduleErrors({ kind: 'test', preferred_date: '2026-12-18', preferred_time: '평일 14:00–16:00' }, songdo, late), { preferred_date: noSlotText('송도센터') });
+  assert.equal(noSlotText('송도센터'), '이 날짜는 온라인으로 시간을 고를 수 없습니다. 송도센터로 전화해 주세요.');
+  assert.deepEqual(scheduleErrors({ kind: 'test', preferred_date: '2026-12-18', preferred_time: '' }, songdo, late), { preferred_date: noSlotText('송도센터') }, '시간을 비워도 날짜 오류를 먼저');
+  const mid = Date.parse('2026-12-18T07:30:00Z'); // 금 한국 16:30
+  assert.equal(scheduleErrors({ kind: 'test', preferred_date: '2026-12-18', preferred_time: '평일 16:00–18:00' }, songdo, mid).preferred_time, '오늘 이미 지난 시간입니다. 희망 시간을 다시 골라 주세요.');
+  assert.deepEqual(scheduleErrors({ kind: 'test', preferred_date: '2026-12-18', preferred_time: '평일 18:00–20:00' }, songdo, mid), {});
+  // 기기 날짜는 아직 17일이어도 한국은 18일
+  assert.equal(scheduleErrors({ kind: 'test', preferred_date: '2026-12-17', preferred_time: '평일 14:00–16:00' }, songdo, NOW).preferred_date, '오늘 이후 날짜를 선택해 주세요.');
+  assert.deepEqual(scheduleErrors({ kind: 'event', preferred_date: '2026-12-21', preferred_time: '토요일 오전' }, songdo, NOW), {});
+  assert.deepEqual(scheduleErrors({ kind: 'test', preferred_date: '2026-12-21', preferred_time: '' }, undefined, NOW), {}, '센터를 모르면 막지 않음');
+});
+
+const input: InquiryInput = {
+  kind: 'test',
+  event_id: '',
+  center_id: 'songdo',
+  subject: 'math',
+  method: 'visit',
+  preferred_date: '2026-12-22',
+  preferred_time: '평일 16:00–18:00',
+  student_name: '홍길동',
+  school: '송도중',
+  grade: '중1',
+  parent_phone: '010-1234-5678',
+  interests: [],
+  interest_other: '',
+  privacy_agreed: true,
+};
+
+test('보내기 오류: 날짜에 걸린 날(일요일 · 쉬는 날 · 고를 시간 없음)에는 "희망 시간을 선택해 주세요."를 내지 않는다(막음 1)', () => {
+  const v = { ...input, center_id: 'cheongna', preferred_date: '2026-12-20', preferred_time: '' };
+  const base = validateInquiry(v, '2026-12-18', ['cheongna', 'songdo']);
+  assert.equal(base.preferred_time, '희망 시간을 선택해 주세요.', '형식 검사만이면 모순된 오류');
+  const errors = bookingErrors(base, v, cheongna, NOW);
+  assert.equal(errors.preferred_date, SUNDAY_TEXT);
+  assert.equal(errors.preferred_time, undefined);
+  // 고를 시간이 있는 날에 비워 두면 전처럼 "선택해 주세요"
+  const wed = { ...v, preferred_date: '2026-12-23' };
+  assert.equal(bookingErrors(validateInquiry(wed, '2026-12-18', ['cheongna']), wed, cheongna, NOW).preferred_time, '희망 시간을 선택해 주세요.');
+});
+
+test('다른 자녀: 학생 이름이 다르면 1분 제한을 넘기고, 같은 내용 · 기록 없음은 전처럼 막는다', () => {
+  forgetSubmit();
+  const first = toInquiryRow(input);
+  assert.equal(allowRepeat(first), false, '이 화면에서 보낸 기록이 없으면 막는다(새로 고침)');
+  rememberSubmit(first);
+  assert.equal(allowRepeat(first), false, '같은 학생 · 같은 내용');
+  const sibling = toInquiryRow({ ...input, student_name: '홍길순', school: '송도초', grade: '초5' });
+  assert.equal(allowRepeat(sibling), true, '다른 자녀');
+  // spamCheck 에 넘기는 값: 넘기면 lastSubmitAt=null → ok, 막으면 repeat
+  const t = 100_000;
+  assert.equal(spamCheck({ honeypot: '', loadedAt: 0, now: t, lastSubmitAt: allowRepeat(sibling) ? null : t - 10_000 }), 'ok');
+  assert.equal(spamCheck({ honeypot: '', loadedAt: 0, now: t, lastSubmitAt: allowRepeat(first) ? null : t - 10_000 }), 'repeat');
+  forgetSubmit();
+});
+
+test('다른 자녀: 번갈아 넣어도 앞서 보낸 내용은 막고, 1분 안 건수에 상한(독립 채점 #254 권고 4)', () => {
+  forgetSubmit();
+  const t0 = 1_000_000;
+  const row = (name: string) => toInquiryRow({ ...input, student_name: name });
+  rememberSubmit(row('가'), t0);
+  rememberSubmit(row('나'), t0 + 1_000);
+  assert.equal(allowRepeat(row('가'), t0 + 2_000), false, 'A → B → A 는 막는다');
+  assert.equal(SIBLING_MAX_PER_MINUTE, 4);
+  rememberSubmit(row('다'), t0 + 3_000);
+  assert.equal(allowRepeat(row('라'), t0 + 4_000), true, '1분 안 3건 — 4건째까지');
+  rememberSubmit(row('라'), t0 + 4_000);
+  assert.equal(allowRepeat(row('마'), t0 + 5_000), false, '1분 안 4건 — 상한');
+  assert.equal(allowRepeat(row('마'), t0 + 61_000), true, '1분이 지나 앞 건이 빠지면 다시');
+  forgetSubmit();
+});
+
+test('접수 요약: 진단 테스트 · 상담은 희망 날짜 · 시간, 설명회는 일정 · 일시 · 장소', () => {
+  assert.deepEqual(summaryRows(toInquiryRow(input), '송도센터'), [
+    ['센터', '송도센터'],
+    ['예약 종류', '진단 테스트'],
+    ['학생 이름', '홍길동'],
+    ['희망 날짜', '12월 22일(화)'],
+    ['희망 시간', '평일 16:00–18:00'],
+  ]);
+  assert.equal(summaryRows(toInquiryRow({ ...input, kind: 'consult' }), '청라센터')[1][1], '상담');
+  const ev = summaryEvent({ title: '겨울방학 설명회', event_at: '2027-01-09T05:00:00Z', ends_at: '2027-01-09T06:30:00Z', location: '송도센터 7층', kind: 'meeting' });
+  const rows = summaryRows(toInquiryRow({ ...input, kind: 'event', event_id: 'e1' }), '송도센터', ev);
+  assert.deepEqual(rows.map((r) => r[0]), ['센터', '예약 종류', '학생 이름', '일정', '일시', '장소']);
+  assert.equal(rows[1][1], '간담회 참석');
+  assert.equal(rows[3][1], '겨울방학 설명회');
+  assert.match(rows[4][1].replace(/[\u00a0\u2060]/g, ' '), /1월 +9일 *\(토\) 14:00/);
+  assert.equal(rows[5][1], '송도센터 7층');
+});

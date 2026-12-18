@@ -9,6 +9,8 @@
  *   · 센터: 센터 일정이면 그 센터, 주소의 center, 센터 화면에서 열었으면 그 센터로 채우고 칸을 숨긴다. 통합 일정을 통합 화면에서 열면 고른다.
  * - 저장은 예약 화면과 같은 길: src/lib/booking.ts 검증(validateInquiry) · 스팸 1단계(spamCheck) · inquiries.insert()(submitInquiry) ·
  *   설명회 거절 문구(eventRejectText). 새 DB 칸 없음. 끝나면 같은 창에서 접수 안내를 보인다.
+ * - 날짜 · 시간 맞추기(센터 쉬는 요일 · 평일/토요일 · 오늘 지난 시간) · 접수 요약 · [다른 자녀 예약하기] · 다른 자녀 1분 제한 넘김은
+ *   세 예약 화면과 같은 lib/booking-more.ts 로 한다(운영 점검 Item 166).
  * - 이 파일은 바로 보기 창(modal.ts)이 처음 예약을 열 때 받는다(첫 화면 JS 에 넣지 않음).
  * - forms 의 브라우저 코드(forms/internal)는 forms 안에서만 쓰는 것이라 가져오지 않는다(AGENTS.md 3절 영역 규칙). 같은 일을 lib/booking.ts 로 한다.
  */
@@ -17,8 +19,7 @@ import {
   eventLabel,
   eventRejectText,
   INTEREST_OTHER,
-  isSunday,
-  localDateString,
+  kstToday,
   readLastSubmit,
   spamCheck,
   submitInquiry,
@@ -29,6 +30,7 @@ import {
   type FieldErrors,
   type InquiryInput,
 } from '../../lib/booking';
+import { allowRepeat, bookingErrors, rememberSubmit, restartForSibling, syncSchool, showSummary, summaryEvent, summaryRows, syncSchedule } from '../../lib/booking-more';
 import { euroRo } from '../../lib/josa';
 import { lazySupabase } from '../../lib/lazy-data';
 import {
@@ -54,6 +56,8 @@ interface CenterInfo {
   corpDb: boolean;
   phone: string | null;
   phoneText: string;
+  /** 쉬는 요일(0=일 … 6=토, 센터 정보에서 읽음). null 이면 막지 않음 */
+  closed: number[] | null;
 }
 
 /** 종류별 제목 — 세 예약 화면(ReserveSection)의 참석 제목과 같은 곳(lib/booking BOOKING_HEADING)에서 꺼낸다 */
@@ -250,6 +254,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   }
   // 대상 학년 밖 학생 알림(막지 않음, 화면 읽기에도 들리게)
   const gradeSelect = control(form, 'grade');
+  // 유치부(7세)면 학교 칸 필수 아님 · 칸 이름 "유치원 (선택)"(세 예약 화면과 같게)
+  gradeSelect?.addEventListener('change', () => syncSchool(form));
   const gradeMismatch = form.querySelector<HTMLElement>('[data-grade-mismatch]');
   if (gradeSelect && gradeMismatch && event) {
     const syncGrade = () => {
@@ -294,6 +300,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       if (center?.phone) el.href = telHref(center.phone);
     }
     for (const el of root.querySelectorAll<HTMLElement>('[data-center-phone-empty]')) el.hidden = !center || Boolean(center.phone);
+    syncSchedule(form, center);
   };
   centerControl?.addEventListener('change', applyCenter);
   applyCenter();
@@ -308,15 +315,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     });
   }
 
-  // 날짜: 오늘 이후 · 일요일 안내
-  const dateInput = control(form, 'preferred_date');
-  const sundayHint = form.querySelector<HTMLElement>('[data-sunday-hint]');
-  if (dateInput instanceof HTMLInputElement) {
-    dateInput.min = localDateString(new Date());
-    dateInput.addEventListener('change', () => {
-      if (sundayHint) sundayHint.hidden = !isSunday(dateInput.value);
-    });
-  }
+  // 날짜: 오늘(한국 시간) 이후 · 센터 쉬는 날 안내 · 고른 날짜에 맞는 희망 시간만(세 예약 화면과 같음)
+  control(form, 'preferred_date')?.addEventListener('change', () => syncSchedule(form, currentCenter()));
 
   // 칸을 고치면 그 칸의 오류를 지운다
   const clear = (e: Event) => {
@@ -368,19 +368,22 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       interest_other: value(form, 'interest_other'),
       privacy_agreed: Boolean(form.querySelector<HTMLInputElement>('[name="privacy_agreed"]')?.checked),
     };
-    const errors = validateInquiry(input, localDateString(new Date()), centerIds);
+    // 오늘은 한국 시간으로 · 날짜에 걸린 날(일요일 · 쉬는 날 · 고를 시간 없음)에는 "희망 시간을 선택해 주세요."를 내지 않는다
+    const errors = bookingErrors(validateInquiry(input, kstToday(), centerIds), input, currentCenter());
     // 숨긴 칸(종류 · 설명회 · 센터)에 걸리면 고칠 수 없으므로 양식 위 안내로 알린다
     const hiddenErr = Object.keys(errors).filter((n) => form.querySelector(`[name="${n}"]`)?.closest('[data-pmr-hidden]'));
     if (showErrors(form, errors)) {
       if (hiddenErr.length) setNotice(hiddenErr.map((n) => errors[n]).join(' '));
       return;
     }
+    const row = toInquiryRow(input);
     const store = storage();
     const verdict = spamCheck({
       honeypot: value(form, 'website'),
       loadedAt,
       now: Date.now(),
-      lastSubmitAt: readLastSubmit(store),
+      // 이 화면에서 방금 보낸 것과 내용이 다르면(다른 자녀) 1분 제한을 보지 않는다(세 예약 화면과 같음)
+      lastSubmitAt: allowRepeat(row) ? null : readLastSubmit(store),
     });
     const done = () => {
       form.hidden = true;
@@ -398,13 +401,15 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     submit.disabled = true;
     submit.setAttribute('aria-busy', 'true');
     submit.textContent = '예약 중…';
-    const outcome = await submitInquiry(await lazySupabase(), toInquiryRow(input));
+    const outcome = await submitInquiry(await lazySupabase(), row);
     sending = false;
     submit.disabled = false;
     submit.setAttribute('aria-busy', 'false');
     submit.textContent = submit.dataset.label ?? '예약하기';
     if (outcome.ok) {
       writeLastSubmit(store, Date.now());
+      rememberSubmit(row);
+      showSummary(result, summaryRows(row, currentCenter()?.name ?? '', event ? summaryEvent(event) : null));
       done();
       return;
     }
@@ -422,6 +427,12 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       submitError.hidden = false;
       submitError.scrollIntoView({ block: 'center' });
     }
+  });
+
+  // [다른 자녀 예약하기]: 접수 안내 때 숨긴 머리 줄(안내 · 일정)을 되살리고 학생 칸만 비운 양식으로
+  result.querySelector('[data-another]')?.addEventListener('click', () => {
+    for (const el of section.querySelectorAll<HTMLElement>('.pmr__lead, .pmr__event, .pmr__enrolled')) el.hidden = false;
+    restartForSibling(form, result);
   });
 
   section.append(root);

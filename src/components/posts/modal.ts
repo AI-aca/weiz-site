@@ -356,6 +356,8 @@ async function showView(path: string): Promise<void> {
   await adoptStyles(doc);
   if (mine !== ticket || !ui) return;
   const article = document.importNode(source, true);
+  // 글 · 설명회 화면 아래 [링크 복사]는 창 위 막대의 [공유(주소 복사)]와 겹치므로 창 안에서는 뗀다(posts/CopyLink.astro)
+  for (const el of article.querySelectorAll('[data-copy-link]')) el.remove();
   // 글 화면 스크립트는 창 안에서 돌지 않으므로 못 불러온 사진 감추기를 여기서 붙인다(img-hide.ts — 창을 열 때 받는다. 붙기 전에 실패한 사진은 처음 훑기가 잡는다)
   void import('./img-hide').then((m) => m.watchImages(article), () => undefined);
   // 설명회 상세의 id(#event · #event-title)는 /events/ 화면의 조회용 상세와 겹치므로 뗀다(제목은 아래에서 pmodal-title)

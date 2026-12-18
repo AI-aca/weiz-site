@@ -95,10 +95,10 @@
   cursor: not-allowed;
 }
 
-/* 학교 + 학년을 한 줄에 */
+/* 학교 + 학년을 한 줄에. 학년 칸 136px: "유치부(7세)"(16px 글자 76px) + 왼쪽 여백 + 화살표 자리가 들어가는 폭(112px 에서는 "유치부(7ㅅ" — 독립 채점 #254 재채점 막음 1). 360px 에서 학교 칸 134px */
 .bf-pair {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 112px;
+  grid-template-columns: minmax(0, 1fr) 136px;
   gap: 8px;
 }
 
@@ -237,6 +237,23 @@
   font-weight: 500;
 }
 
+/* 날짜 · 시간 알림 줄(role=status)은 hidden 없이 늘 그려 둔다 — 화면 읽기가 바뀐 글을 놓치지 않게. 빈 줄은 칸 사이 간격도 지운다 */
+.bf-field > [data-day-hint]:empty,
+.bf-field > [data-time-hint]:empty {
+  margin-top: calc(var(--bf-label-gap) * -1);
+}
+
+/* 고를 시간이 없는 날 · 일요일 안내 뒤의 센터 전화 걸기(터치 44px) */
+.bf-call {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--c-ink);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .bf-actions {
   display: flex;
   flex-wrap: wrap;
@@ -274,6 +291,35 @@
   font-size: var(--fs-body);
   line-height: 1.7;
   color: var(--c-body);
+}
+
+/* 접수 요약(방금 보낸 내용): 이름 칸 | 값 두 열 */
+.bf-summary {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--c-bg-alt);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.bf-summary div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.bf-summary dt {
+  color: var(--c-muted);
+}
+
+.bf-summary dd {
+  margin: 0;
+  color: var(--c-ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
 .bf-phone-empty {
