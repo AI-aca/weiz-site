@@ -603,9 +603,9 @@ test('맨 위 넘김 화면(센터 5곳): 센터 소개 → 그 센터 실적(�
         : []),
       { kind: 'reserve', label: name, title: '진단 테스트 · 상담 예약', stats: [], links: ['진단 테스트 예약 #reserve'], lazy: ['lazy'] },
       id === 'songdo'
-        ? { kind: 'event', label: '송도센터 · 간담회', title: '[가짜] 중등 학부모 간담회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_OPEN}&center=songdo`], lazy: ['lazy'] }
+        ? { kind: 'event', label: '송도센터 · 간담회', title: '[가짜] 중등 학부모 간담회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_OPEN}&center=songdo`, '일정 전체 보기 /events/?center=songdo'], lazy: ['lazy'] }
         : // 통합 설명회([가짜] ev-234)는 재원생 대상 — 라벨 끝에 "재원생 대상"(PR #250 재채점 고칠 것 #4)
-          { kind: 'event', label: `${HUB_SCOPE} · 설명회 · 재원생 대상`, title: '[가짜] 5개 센터 통합 설명회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_HUB}`], lazy: ['lazy'] },
+          { kind: 'event', label: `${HUB_SCOPE} · 설명회 · 재원생 대상`, title: '[가짜] 5개 센터 통합 설명회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_HUB}`, `일정 전체 보기 /events/?center=${id}`], lazy: ['lazy'] },
       id === 'songdo'
         ? { kind: 'notice', label: '송도센터 · 일반 공지', title: '[가짜] 송도 고정 공지', stats: [], links: ['공지 보기 → /songdo/notices/201/'], lazy: ['lazy'] }
         : { kind: 'notice', label: `${HUB_SCOPE} · 일반 공지`, title: '[가짜] 통합 공지', stats: [], links: ['공지 보기 → /notices/203/'], lazy: ['lazy'] },
