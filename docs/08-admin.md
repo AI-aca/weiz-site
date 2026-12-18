@@ -79,7 +79,7 @@ DB 묶음 MC(docs/07 "센터 관리자 여러 센터", **운영 DB 미적용**)�
   - 묶음이 없는 DB(지금 운영): 지금처럼 센터 1곳 고르기(체크 상자를 보이지 않음). 서버 함수도 2곳 이상을 409 로 막는다(조용히 줄이지 않음).
 - 시험: `src/lib/admin/__tests__/multi-center.e2e.mjs`(admin-mock 단계 — ONLY=여러 센터, 360 · 1280) · `my-centers.test.ts`. 캡처 `reports/multi-center/`.
 
-## 정원 자동 마감 · 불참 · 명단 내려받기 기록 (Item 166, 원장님 결정 2026-12-18 — 묶음 SX `supabase/seats-export.sql`, **운영 DB 미적용**)
+## 정원 자동 마감 · 불참 · 명단 내려받기 기록 (Item 166, 원장님 결정 2026-12-18 — 묶음 SX `supabase/seats-export.sql`, **2026-12-18 운영 DB 적용됨(시험 줄: AUDIT_LOGS_TEST total=75 mismatches=0, SEATS_EXPORT_TEST total=95 mismatches=0, EDIT_REQUESTS_TEST total=108 mismatches=0)**)
 
 DB 는 docs/07 "정원 자동 마감 · 불참 · 명단 내려받기 기록(묶음 SX)". 화면은 묶음이 없는 DB 에서도 지금처럼 움직인다(아래 "묶음 없는 DB").
 
@@ -97,7 +97,7 @@ DB 는 docs/07 "정원 자동 마감 · 불참 · 명단 내려받기 기록(묶
 - **묶음 없는 DB**: 확인 함수가 없거나(404) 11초 안에 답이 없으면 지금처럼 — 손으로만 마감("정원이 차도 저절로 닫히지 않습니다" 안내), 불참 칩 · 단추 없음, 센터 관리자 내려받기 단추 없음, 총괄은 기록 없이 내려받기(기록 요청도 보내지 않음). 방문자 화면은 새 함수를 부르지 않는다.
 - 시험: 단위 `__tests__/export-log.test.ts` · `db-rules.test.mjs`(가짜 판정), 화면 `__tests__/seats-export.e2e.mjs`(admin-mock 단계) · `forms.e2e.ts`(마지막 자리 동시 누르기) · `reserve.e2e.mjs`(창 안 예약), SQL `supabase/tests/seats-export-test.sql` · `seats-export-pglite.test.mjs`.
 
-## 공개된 글의 수정 요청 (Item 166, 원장님 결정 2026-12-18 — 묶음 ER `supabase/edit-requests.sql`, **운영 DB 미적용**)
+## 공개된 글의 수정 요청 (Item 166, 원장님 결정 2026-12-18 — 묶음 ER `supabase/edit-requests.sql`, **2026-12-18 운영 DB 적용됨(시험 줄: AUDIT_LOGS_TEST total=75 mismatches=0, SEATS_EXPORT_TEST total=95 mismatches=0, EDIT_REQUESTS_TEST total=108 mismatches=0)**)
 
 DB 는 docs/07 "공개된 글의 수정 요청(묶음 ER)". 화면 `src/lib/admin/edit-request.ts`(읽기 · 바뀐 칸 고르기 · 전후 줄 · 파일 정리) · `screens/posts.ts`(공지사항 · 센터 이야기) · `screens/write.ts`(설명회·간담회 안내 글) · `screens/edit-requests.ts`(총괄 확인 화면).
 
@@ -114,7 +114,7 @@ DB 는 docs/07 "공개된 글의 수정 요청(묶음 ER)". 화면 `src/lib/admi
   - 머리 메뉴 · 대시보드의 "확인 대기" 숫자에 열린 수정 요청이 들어간다. 대시보드에 "공개 글 수정 요청 N건이 확인을 기다립니다" 한 줄.
   - 총괄이 글 편집 화면에서 직접 고치면 지금처럼 바로 바뀐다. 열린 요청이 있는 글이면 머리에 안내 + [수정 요청 보기].
 - **파일**: 요청에 넣은 새 사진 · 첨부는 요청이 남아 있는 동안 지우지 않는다(남은 파일 정리가 요청의 주소도 쓰는 파일로 센다). 거두면 요청에만 있던 파일을, 반영하면 공개 글에서 빠진 옛 파일을 지운다.
-- **묶음 없는 DB**(지금 운영): 요청 표가 없으면(PGRST205) 지금처럼 — 센터 관리자에게 공개 글은 잠김 · [내리기]만, 목록 꼬리표 · 확인 대기 화면의 수정 요청 칸 없음. 읽기가 다른 이유로 실패하면 잠긴 채 두고 보내지 않는다(값을 조용히 잃지 않게).
+- **묶음 없는 DB**(2026-12-18 적용 전 운영 · 되돌린 DB): 요청 표가 없으면(PGRST205) 지금처럼 — 센터 관리자에게 공개 글은 잠김 · [내리기]만, 목록 꼬리표 · 확인 대기 화면의 수정 요청 칸 없음. 읽기가 다른 이유로 실패하면 잠긴 채 두고 보내지 않는다(값을 조용히 잃지 않게).
 - 시험: 단위 `__tests__/edit-request.test.ts`, 화면 `__tests__/edit-request.e2e.mjs`(admin-mock 단계, 가짜 응답 `db-rules.mjs editRequestRest`), SQL `supabase/tests/edit-requests-test.sql` · `edit-requests-pglite.test.mjs`.
 
 ## 활동 로그 (`/admin/logs/`, 총괄 관리자만 — Item 155, 원장님 승인 2026-12-17 1안)

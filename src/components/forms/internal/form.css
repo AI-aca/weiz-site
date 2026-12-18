@@ -221,9 +221,10 @@
   color: var(--c-ink);
 }
 
+/* 재원생 대상 배지: 창 안 예약(posts/modal.css .pmr__enrolled-badge) · 설명회 상세(hub/EventDetail .detail__enrolled-badge)와 같은 크기 */
 .bf-badge {
   display: inline-block;
-  padding: 1px 8px;
+  padding: 2px 10px;
   border-radius: var(--radius-pill);
   background: var(--c-accent);
   color: var(--c-on-dark);
