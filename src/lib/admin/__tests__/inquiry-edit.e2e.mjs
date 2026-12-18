@@ -262,7 +262,7 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
       await dlg.locator('[data-create-save]').click();
       const detail = page.locator('dialog[open]:not([data-create-dialog])');
       await detail.waitFor();
-      await detail.locator('[data-detail-notice]').getByText('전화예약 님의 예약을 넣었습니다. 상태를 골라 두세요.').waitFor();
+      await detail.locator('[data-detail-notice]').getByText('전화예약 님의 예약을 넣었습니다. 상태는 "예약확정"입니다.').waitFor();
       await detail.getByText(`관리자가 넣음 (${MANAGER.name})`).waitFor();
       await detail.getByText('전화 · 방문으로 구두 안내함').waitFor();
       await page.screenshot({ path: path.join(OUT, `create-done-${width}.png`) });

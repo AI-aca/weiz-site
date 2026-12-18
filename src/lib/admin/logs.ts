@@ -223,10 +223,12 @@ export const fieldLabel = (key: string): string => FIELD_LABEL[key] ?? key;
 
 // ── 기간 ─────────────────────────────────────────────
 
-export type Period = 'today' | '7d' | '30d' | 'all' | 'custom';
+export type Period = 'today' | 'yesterday' | '7d' | '30d' | 'all' | 'custom';
 
 export const PERIOD_OPTIONS: readonly { value: Period; label: string }[] = [
   { value: 'today', label: '오늘' },
+  // "누가 어제 무엇을 했나"를 날짜 두 번 고르지 않고(관리자 점검 1219 D-5)
+  { value: 'yesterday', label: '어제' },
   { value: '7d', label: '최근 7일' },
   { value: '30d', label: '최근 30일' },
   { value: 'all', label: '전체' },
@@ -258,13 +260,14 @@ export interface Range {
 }
 
 /**
- * 기간 → 조회 범위(한국 시간 하루 단위). 오늘 · 최근 7일(오늘 포함 7일) · 최근 30일 · 전체(범위 없음) · 직접 선택(시작일 0시 ~ 종료일 다음 날 0시 전).
+ * 기간 → 조회 범위(한국 시간 하루 단위). 오늘 · 어제(어제 0시 ~ 오늘 0시 전) · 최근 7일(오늘 포함 7일) · 최근 30일 · 전체(범위 없음) · 직접 선택(시작일 0시 ~ 종료일 다음 날 0시 전).
  * 직접 선택은 날짜 하나만 넣어도 된다(한쪽만 걸림). 시작일이 종료일보다 늦거나 꼴이 틀리면 { error }.
  */
 export function periodRange(period: Period, nowMs: number, fromDay = '', toDay = ''): Range | { error: string } {
   const todayStart = Date.parse(`${kstToday(nowMs)}T00:00:00+09:00`);
   const back = (days: number): Range => ({ from: new Date(todayStart - days * DAY_MS).toISOString(), to: null });
   if (period === 'today') return back(0);
+  if (period === 'yesterday') return { from: new Date(todayStart - DAY_MS).toISOString(), to: new Date(todayStart).toISOString() };
   if (period === '7d') return back(6);
   if (period === '30d') return back(29);
   if (period === 'all') return { from: null, to: null };

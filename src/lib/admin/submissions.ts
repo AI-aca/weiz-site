@@ -20,6 +20,7 @@ import { EXPORT_LOG_TEXT, mayDownload, type ExportFilters, type ExportLogResult,
 import { clear, emptyText, errorRow, errorText, formatPhone, h, loadErrorText, maskPhone, notice, telHref, toast, uid } from './dom';
 import { euroRo, eulReul } from '../josa';
 import { revealBox } from './field-error';
+import { MEMO_DRAFT, readKeep, writeKeep } from './session-keep';
 import { labelOf, type Option } from './labels';
 
 /** 여러 센터 관리자가 "맡은 센터 전체"를 볼 때 내려받기 안내(Item 166 — 내려받기는 센터마다) */
@@ -71,6 +72,31 @@ export interface SubmissionConfig {
   gate?: SubmissionGate;
   /** 내용 고치기(상세 창 안) · 직접 넣기(단추 줄)(예약함 — ./screens/inbox-edit.ts · 묶음 IE) */
   edit?: SubmissionEdit;
+  /**
+   * 상태 이름(예약함 — 설명회 참석 예약의 완료 = "참석", 관리자 점검 1219 B-6). kind: 그 줄의 종류(상태 칩은 거른 종류, 모르면 null).
+   * 없으면 statuses 이름 그대로. 값은 DB 그대로 — 이름만 바뀐다.
+   */
+  statusLabel?: (value: string, kind: string | null) => string;
+  /** 거르기 상자 아래 도구 줄(예약함 — 설명회를 고르면 [참석 · 불참 한꺼번에 표시], ./screens/inbox-tools.ts). sync 는 목록을 처음부터 다시 읽을 때마다 */
+  tools?: (ctx: AdminContext, api: SubmissionApi) => { node: HTMLElement; sync: () => void } | null;
+  /** 목록을 그린 뒤 덧붙일 것을 읽는다(예약함 — 설명회 줄 · 같은 연락처). true 면 목록을 다시 그린다 */
+  afterLoad?: (rows: Submission[], ctx: AdminContext) => Promise<boolean>;
+  /** 상세 창 상태 단추 아래에 덧붙일 줄(예약함 — 같은 연락처 · 설명회 자리) */
+  detailExtra?: (row: Submission, ctx: AdminContext, api: SubmissionApi) => (HTMLElement | null)[];
+  /** 상태를 바꾼 뒤 더할 글(예약함 — 취소 · 불참으로 자리가 남 · 되살려 정원이 참). 없으면 null */
+  statusChanged?: (row: Submission, from: string, ctx: AdminContext) => Promise<string | null>;
+}
+
+/** 설정이 목록 화면에 부탁하는 일(도구 줄 · 상세 덧붙임) */
+export interface SubmissionApi {
+  /** 지금 고른 설명회 id(찾기 설정 — 없으면 '') */
+  eventId(): string;
+  /** 지금 상태 단추에 보이는 상태(묶음 확인 뒤에는 불참 포함) */
+  statuses(): readonly Option[];
+  /** 목록을 처음부터 다시 읽는다 */
+  reload(): Promise<void>;
+  /** 글자 찾기로 찾는다(찾기 칸에 넣고 다시 읽는다 — 열린 상세 창은 닫는다). 찾는 글은 요청 · 주소에 싣지 않는다(찾기 설정 그대로) */
+  search(text: string): void;
 }
 
 export interface SubmissionEdit {
@@ -118,6 +144,12 @@ export interface SubmissionFind {
   conditions?: () => ExportFilters;
   /** 칸을 처음으로(바꿈 알림 없이) */
   reset: () => void;
+  /** 고른 설명회 id(없으면 '') — 상태 칩 이름 · 도구 줄 */
+  eventId?: () => string;
+  /** 찾기 칸에 글을 넣는다(바꿈 알림 없이 — 부른 쪽이 다시 읽는다) */
+  setText?: (text: string) => void;
+  /** 찾기 칸 밖 조건(설명회 · 기간)이 걸렸나 — 휴대폰에서 접힌 거르기 칸을 열어 둔다 */
+  tailActive?: () => boolean;
   /** 글자로 찾을 때 읽는 최대 줄 수 · 넘었을 때 글 · 찾는 동안 건수 줄 글 · [조건 지우기] 이름 */
   limit: number;
   cappedText: (n: number) => string;
@@ -149,6 +181,34 @@ export interface SubmissionRemove {
 
 const PAGE = 20;
 const CSV_LIMIT = 5000;
+
+/**
+ * 저장하지 못한 관리자 메모를 이 창(탭)에 잠시 남긴다(sessionStorage — 탭을 닫으면 사라진다, 관리자 점검 1219 A-6).
+ * 열쇠 = 앞글자 + 관리자 id + 표 + 예약 id, 로그아웃하면 지운다(session-keep.ts). 값 = { text: 적은 글, base: 그때 서버 메모 } —
+ * 되살릴 때 서버 메모가 그 사이 바뀌었으면 알린다(채점 #269 권고 R1).
+ */
+interface MemoDraft {
+  text: string;
+  base: string;
+}
+function readMemoDraft(key: string): MemoDraft | null {
+  const raw = readKeep(key);
+  if (raw === null) return null;
+  try {
+    const v = JSON.parse(raw) as Partial<MemoDraft>;
+    return typeof v.text === 'string' && typeof v.base === 'string' ? { text: v.text, base: v.base } : null;
+  } catch {
+    return null;
+  }
+}
+export const MEMO_TEXT = {
+  kept: '적은 메모는 이 창에 남겨 두었습니다. 다시 로그인한 뒤 이 예약을 열면 되살아납니다(창을 닫으면 사라집니다).',
+  notKept: '적은 메모를 이 기기에 남기지 못했습니다. 따로 적어 두세요.',
+  restored: '저장하지 못했던 메모를 되살렸습니다. [메모 저장]을 눌러야 저장됩니다.',
+  /** 되살린 글을 적은 뒤 다른 관리자가 서버 메모를 바꿨을 때 */
+  changed: (server: string) => `그 사이 서버 메모가 바뀌었습니다. 지금 서버 메모: "${server || '(비어 있음)'}". [메모 저장]을 누르면 아래 글로 바뀝니다 — 서버 메모를 함께 옮겨 적을지 확인하세요.`,
+} as const;
+
 
 /** 화면 주소에서 조건 이름을 지운다(방문 기록을 늘리지 않음) */
 export function dropParams(names: readonly string[]): void {
@@ -212,7 +272,21 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   if (createNode) newRow.append(createNode);
   if (ctx.isOwner) newRow.append(exportBtn);
   if (createNode || ctx.isOwner) body.append(newRow);
-  body.append(chips, filterBox, hideBar, undoBox, count, capNote, list, more);
+  /** 설정(도구 줄 · 상세 덧붙임)이 부탁하는 일 */
+  const api: SubmissionApi = {
+    eventId: () => find?.eventId?.() ?? '',
+    statuses: () => statuses,
+    reload: () => load(true),
+    search: (text: string) => {
+      if (!find?.setText) return;
+      for (const d of document.querySelectorAll<HTMLDialogElement>('dialog.adm-dialog[open]')) d.close();
+      find.setText(text);
+      clearUndo();
+      void load(true);
+    },
+  };
+  const tools = config.tools?.(ctx, api) ?? null;
+  body.append(chips, filterBox, ...(tools ? [tools.node] : []), hideBar, undoBox, count, capNote, list, more);
   /** 묶음 확인(gate): 늦거나 실패하면 지금처럼(센터 관리자 단추 없음 · 불참 없음) */
   const ready: Promise<ExportReadiness> = gate ? gate.ready(ctx) : Promise.resolve({ state: 'missing' });
   void ready.then((r) => {
@@ -255,9 +329,14 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     void load(false);
   });
 
+  /** 상태 이름(설정 statusLabel — 설명회 참석 예약의 완료는 "참석") */
+  const statusName = (value: string, kind: string | null): string => config.statusLabel?.(value, kind) ?? labelOf(config.statuses, value);
+  /** 상태 칩의 종류: 종류 고르기 칸 값, 없으면 설명회를 골랐을 때 'event', 아니면 모름(null) */
+  const chipKind = (): string | null => filterValues.kind || (find?.eventId?.() ? 'event' : null);
+
   function renderChips(): void {
     clear(chips);
-    for (const option of [{ value: '', label: '전체' }, ...statuses]) {
+    for (const option of [{ value: '', label: '전체' }, ...statuses.map((s) => ({ value: s.value, label: statusName(s.value, chipKind()) }))]) {
       chips.append(
         h(
           'button',
@@ -281,10 +360,31 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   async function setupFilters(): Promise<void> {
     const changed = () => {
       clearUndo();
+      renderChips();
+      syncMore();
       void load(true);
     };
     const parts = find?.mount(ctx, changed) ?? { head: [], tail: [] };
     filterBox.append(...parts.head);
+    // 휴대폰(767px 이하)의 찾기 상자: 찾기 칸 · [오늘 방문 예정] 아래 칸(종류 · 설명회 · 기간 · [조건 지우기])은 접어 둔다 — 첫 카드가 첫 화면에 보이게(관리자 점검 1219 A-5).
+    // 걸린 조건이 있으면 열어 두고 접힌 줄에 "걸림"을 보인다. 넓은 화면은 지금처럼 모두 펼친다.
+    const narrow = !!find && typeof matchMedia === 'function' && !matchMedia('(min-width: 768px)').matches;
+    const moreBox = narrow ? h('details', { class: 'adm-find-more', 'data-find-more': '' }) : null;
+    const moreSummary = h('summary', { class: 'adm-find-more__summary' });
+    const moreInner = h('div', { class: 'adm-find-more__inner' });
+    const target: HTMLElement = moreInner;
+    if (moreBox) {
+      moreBox.append(moreSummary, moreInner);
+      filterBox.append(moreBox);
+    }
+    function syncMore(): void {
+      if (!moreBox) return;
+      const on = Object.values(filterValues).some(Boolean) || !!find?.tailActive?.();
+      moreSummary.textContent = on ? '종류 · 설명회 · 기간으로 거르기 (조건 걸림)' : '종류 · 설명회 · 기간으로 거르기';
+      if (on) moreBox.open = true;
+    }
+    syncMore();
+    const box = moreBox ? target : filterBox;
     const filters = await config.filters(ctx);
     for (const f of filters) {
       const id = uid('filter');
@@ -303,11 +403,12 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         f.options.map((o) => h('option', { value: o.value }, o.label)),
       );
       selects.push(select);
-      filterBox.append(h('div', { class: 'adm-filter' }, h('label', { for: id }, f.label), select));
+      box.append(h('div', { class: 'adm-filter' }, h('label', { for: id }, f.label), select));
     }
-    filterBox.append(...parts.tail);
+    box.append(...parts.tail);
     if (find) {
-      // [조건 지우기]: 상태 칩 · 고르기 · 찾기 · 기간 · 설명회를 처음으로(숨긴 것 보기는 따로 — 그 줄의 칩)
+      // [조건 지우기]: 상태 칩 · 고르기 · 찾기 · 기간 · 설명회를 처음으로(숨긴 것 보기는 따로 — 그 줄의 칩).
+      // 휴대폰에서도 접힌 칸 밖에 둔다(찾는 글자만 걸었을 때도 바로 지울 수 있게)
       filterBox.append(
         h(
           'div',
@@ -538,6 +639,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       capNote.textContent = find.cappedText(find.limit);
       capNote.hidden = !read.capped;
       renderList();
+      afterLoad(my);
+      tools?.sync();
       return;
     }
     searching = false;
@@ -567,6 +670,17 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     rows = rows.concat(page);
     more.hidden = page.length < PAGE;
     renderList();
+    afterLoad(my);
+    if (reset) tools?.sync();
+  }
+
+  /** 목록을 그린 뒤 덧붙일 것(설정 afterLoad)을 읽어, 바뀌었으면 다시 그린다(그 사이 거르기를 바꿨으면 버린다) */
+  function afterLoad(my: number): void {
+    if (!config.afterLoad) return;
+    const visible = searching ? rows.slice(0, shown) : rows;
+    void config.afterLoad(visible, ctx).then((changed) => {
+      if (changed && my === gen) renderList();
+    });
   }
 
   const isHidden = (row: Submission): boolean => !!hide && row[hide.column] != null;
@@ -590,10 +704,11 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   }
 
   /** 상태 꼬리표 — 목록 카드와 상세 창이 같은 모양(총괄 결정 D2) */
-  function statusBadge(value: string): HTMLElement {
+  function statusBadge(value: string, kind: string | null): HTMLElement {
     const tone = config.statusTone?.[value];
-    return h('span', { class: `adm-badge${tone ? ` ${tone}` : ''}`, 'data-status-badge': value }, labelOf(config.statuses, value));
+    return h('span', { class: `adm-badge${tone ? ` ${tone}` : ''}`, 'data-status-badge': value }, statusName(value, kind));
   }
+  const kindOf = (row: Submission): string | null => (typeof row.kind === 'string' ? row.kind : null);
 
   function renderCard(row: Submission): HTMLElement {
     const view = config.card(row);
@@ -614,7 +729,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         h(
           'span',
           { class: 'adm-badges' },
-          statusBadge(row.status),
+          statusBadge(row.status, kindOf(row)),
           isHidden(row) ? h('span', { class: 'adm-badge', 'data-hidden-badge': '' }, hide?.text.badge ?? '') : null,
           ctx.scope ? null : h('span', { class: 'adm-badge' }, ctx.centerName(config.centerOf(row))),
           view.badges.map((b) => h('span', { class: 'adm-badge adm-badge--soft' }, b)),
@@ -684,7 +799,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     // 바꾼 결과도 창 안에(알림 띠는 창 뒤라 보이지도 읽히지도 않는다)
     const statusDone = h('p', { class: 'adm-help', role: 'status', hidden: true, 'data-status-done': '' });
     const renderStatus = () => {
-      statusNow.replaceChildren(statusBadge(row.status));
+      statusNow.replaceChildren(statusBadge(row.status, kindOf(row)));
       clear(statusGroup);
       for (const option of statuses) {
         statusGroup.append(
@@ -696,7 +811,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
               'aria-pressed': String(row.status === option.value),
               onclick: () => void changeStatus(option.value),
             },
-            option.label,
+            statusName(option.value, kindOf(row)),
           ),
         );
       }
@@ -713,12 +828,16 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         revealBox(statusError);
         return;
       }
+      const from = row.status;
       row.status = value;
       renderStatus();
       renderList();
-      const label = labelOf(config.statuses, value);
+      const label = statusName(value, kindOf(row));
       statusDone.textContent = `상태를 "${label}"${euroRo(label)} 바꿨습니다.`;
       statusDone.hidden = false;
+      // 설명회 자리(취소 · 불참으로 남음 · 되살려 참) — 응답이 늦어 그 사이 다른 상태를 눌렀으면 붙이지 않는다
+      const extra = config.statusChanged ? await config.statusChanged(row, from, ctx) : null;
+      if (extra && row.status === value) statusDone.textContent = `${statusDone.textContent} ${extra}`;
     }
 
     let memoBlock: HTMLElement | null = null;
@@ -727,6 +846,20 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       const id = uid('memo');
       const area = h('textarea', { id, class: 'adm-input adm-textarea', rows: 4 });
       area.value = typeof row[memoColumn] === 'string' ? (row[memoColumn] as string) : '';
+      // 저장하지 못한 메모(로그인 만료 · 끊김)를 이 창(탭)에 남겨 두었으면 되살린다(관리자 점검 1219 A-6 — 탭을 닫으면 사라지는 보관함)
+      const draftKey = `${MEMO_DRAFT}${ctx.admin.id}.${config.table}.${row.id}`;
+      const draft = readMemoDraft(draftKey);
+      const server = area.value;
+      const restored =
+        draft && draft.text !== server
+          ? h(
+              'div',
+              { 'data-memo-restored': '' },
+              h('p', { class: 'adm-help', role: 'status' }, MEMO_TEXT.restored),
+              draft.base !== server ? h('p', { class: 'adm-lock-note', role: 'note', 'data-memo-changed': '' }, MEMO_TEXT.changed(server)) : null,
+            )
+          : null;
+      if (restored && draft) area.value = draft.text;
       const save = h('button', { type: 'button', class: 'adm-btn' }, '메모 저장');
       // 서버가 거절한 글: [메모 저장] 바로 아래(단추 가까이 — 총괄 결정 2026-12-15, 4초 뒤 사라지는 알림 띠 대신)
       const memoError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-memo-error': '' });
@@ -739,11 +872,15 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         const { error } = await ctx.supabase.from(config.table).update({ [memoColumn]: value }).eq('id', row.id);
         save.disabled = false;
         if (error) {
-          memoError.textContent = errorText(error);
+          const base = typeof row[memoColumn] === 'string' ? (row[memoColumn] as string) : '';
+          const kept = writeKeep(draftKey, JSON.stringify({ text: area.value, base } satisfies MemoDraft));
+          memoError.textContent = `${errorText(error)} ${kept ? MEMO_TEXT.kept : MEMO_TEXT.notKept}`;
           memoError.hidden = false;
           revealBox(memoError);
           return;
         }
+        writeKeep(draftKey, null);
+        restored?.remove();
         row[memoColumn] = value;
         memoDone.textContent = '메모를 저장했습니다.';
         memoDone.hidden = false;
@@ -755,6 +892,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         h('label', { for: id }, '관리자 메모', h('span', { class: 'adm-req' }, ' (선택)')),
         area,
         h('p', { class: 'adm-help' }, '방문자에게는 보이지 않습니다.'),
+        restored,
         save,
         memoError,
         memoDone,
@@ -896,6 +1034,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         statusGroup,
         statusError,
         statusDone,
+        config.detailExtra?.(row, ctx, api) ?? null,
         h(
           'dl',
           { class: 'adm-dl' },

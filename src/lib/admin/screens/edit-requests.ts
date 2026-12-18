@@ -38,6 +38,7 @@ import { PHOTO_REVIEW_TEXT, photoReview, reasonInput as makeReasonInput } from '
 import { RULE_TEXT, REASON_MAX } from '../review';
 import { refreshNavCount } from '../review-queue';
 import { loadEvent, previewEvent } from '../event-pair';
+import { MOVED_TEXT, movedFields, movedNote } from '../event-moved';
 import { eventCheckTexts, validateEventRow } from '../post-event-input';
 import { CONSENT_LABEL, POST_TYPE_LABEL, needsConsent, toFiles, toImages, toPost, type Post, type PostType } from '../../posts';
 import { templateBlockText } from '../../post-template';
@@ -294,6 +295,9 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
   }
 
   fillGates();
+  // 공개된 설명회의 날짜 · 장소가 바뀌면 이미 신청한 학부모에게 따로 연락(관리자 점검 1219 B-3 — 예약 알림 방식 미정이라 화면은 알리지 않는다)
+  const moved = event && eventAfter && published ? movedNote(ctx.supabase, str(event.id), movedFields(event, eventAfter), MOVED_TEXT.owner) : null;
+  if (moved) errorBox.before(moved);
 
   async function apply(): Promise<void> {
     errorBox.hidden = true;

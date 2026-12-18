@@ -237,7 +237,7 @@ supabase.from('posts').update({ status: 'pending' }).eq('id', 123);
 | `ends_at` | 끝나는 시각(비면 시작 시각을 끝으로 봄). 시작보다 뒤 | 화면 |
 | `apply_until` | 신청 마감(비면 시작 시각까지). 시작 시각 이하 | 화면 |
 | `target` | 대상(60자, 예: 중1~중2 학부모) | 화면 |
-| `is_closed` | 마감. 운영실·원장님이 [마감]/[마감 풀기]로 바꾼다. 자동 마감 없음 | 화면 |
+| `is_closed` | 마감. 운영실·원장님이 [마감]/[마감 풀기]로 바꾼다. 묶음 SX(2026-12-18 운영 적용) 뒤로는 정원이 차면 저절로 마감(`closed_reason='full'`, 아래 "정원 자동 마감" 절) | 화면 |
 | `closed_at`, `closed_by` | 마감 누른 시각 · 사람(풀면 비움) | 트리거만(화면 값 버림) |
 | `updated_at` | 고친 시각. 고칠 때 "읽은 값과 같을 때만" 조건에 쓴다 | 트리거(`events_touch`) |
 | `status`, `is_visible`, `requested_*`, `reviewed_*`, `return_reason`, `published_at` | (1단계) 확인 흐름 칸 — 위 "확인 흐름" 절 | 트리거 |
@@ -1006,6 +1006,18 @@ PR #256(묶음 SX)과의 차례: 서로 같은 함수를 고치지 않는다(SX 
 - 적용 전 확인: 묶음 SX 가 있음 · 신청 가드 본문 md5 가 SX(5c624518d848e47eb6087ea096ebe6d6) 또는 IE(a680dedfacc092f32f9a2215405ea5e9) — 다르면 55000 으로 멈춤. md5 는 PGlite(PostgreSQL 17)에서 잰 값이다(운영 DB 값은 적용 전 확인 구문으로 본다).
 - 적용 차례: [읽기] 신청 가드 md5 → 5c624518… 가 아니면 적용하지 않고 그 값을 워커에게 넘겨 운영 본문과 SX-4 본문을 대조(대조 전에는 md5 목록을 늘리지 않음) → [시험] tests/inquiry-admin-edit-test.sql → [적용] inquiry-admin-edit.sql → [확인] 머리말 "적용 뒤 확인" → [확인] 다시 연 일정(`over_capacity_ok and not is_closed`)의 자리 수. 화면을 먼저 배포한다(묶음이 없으면 두 단추만 "준비 중").
 - 되돌림: inquiry-admin-edit-revert.sql — 관리자가 넣은 예약이 한 건이라도 있으면 55000 으로 멈춘다(동의 받은 방법 기록을 지우지 않게). 신청 가드는 SX 본문 글자 그대로 돌아간다(PGlite 시험이 md5 로 확인). 관리자 입력이 있어 되돌림이 멈출 때 급히 멈추는 길: 함수 넷만 지운다(구문은 적용 파일 머리말) — 칸 · 기록 · 트리거는 남고 화면 두 단추는 "준비 중", 방문자 신청은 SX 와 같다(PGlite 시험). 다시 쓰려면 적용 파일을 다시 실행.
+
+## 센터 정기 휴무 요일 칸 — 묶음 CD (관리자 점검 1219 D-3, 총괄 지시 2026-12-19) · **운영 DB 미적용 — 적용은 총괄이 원장님께 여쭌 뒤**
+
+파일: `supabase/center-closed-days.sql` · 되돌림 `center-closed-days-revert.sql` · 시험 `supabase/tests/center-closed-days-test.sql`(12건) · `center-closed-days-pglite.test.mjs`(적용 전 실패 · 적용 · 다시 적용 · 되돌림 · 다시 적용, 그리고 운영과 같은 차례 — 묶음 IE · HV · SX 가 있는 DB 위에서 방문자(anon) · 센터 관리자 역할로: 월요일 거절 · 전에 받은 월요일 예약의 상태 · 메모 · 이름 고치기 · 숨기기 받음 · 다른 월요일로 옮기기 · 넣기 거절 · 관리자 일요일은 IE 문구 · 방문자는 휴무 칸 못 고침 — 채점 #269 R4).
+
+| 번호 | 바꾸는 것 |
+|---|---|
+| CD-1 | `centers.closed_weekdays smallint[]`(null 허용, 1=월 … 6=토). null = 고르지 않음(화면은 운영 요일 글 `hours` 읽기), `{}` = 정기 휴무 없음. 제약 `centers_closed_weekdays_check`(1~6 밖 · null 원소 거절). 일요일은 넣지 않는다(늘 막힘). 읽기 · 고치기 권한은 centers 표 그대로 |
+| CD-2 | 처음 값(지금 운영 글에서 읽히는 값과 같음 — `closed-days.test.ts` 가 견줌): 송도 · 김포한강 `{1}`, 청라 · 시흥배곧 `{}`. 산본 등은 null(글 읽기 그대로). 값이 있는 센터는 다시 실행해도 그대로 |
+| CD-3 | 트리거 `inquiries_closed_day_guard`(넣기 · 희망 날짜나 센터를 바꾸는 고치기 전, security definer, 실행 권한 회수): 희망 날짜 요일이 그 센터 칸에 있으면 22023 "○○센터은(는) 월요일 정기휴무입니다. 다른 날짜를 골라 주세요." 칸이 null · 날짜 없음 · 일요일은 보지 않는다. 상태 · 메모만 바꾸는 고치기는 보지 않는다 |
+
+바꾸지 않는 것: RLS · 표 권한 · `centers.hours` · 묶음 IE `inquiries_entry_stamp`(일요일) · SX · HV · MC 함수. 칸이 없는 DB 에서도 화면(센터 정보 · 방문자 예약 · 관리자 예약)은 지금처럼 움직인다.
 
 ## T4 완료 조건 확인 절차 (실제 프로젝트)
 

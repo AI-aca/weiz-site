@@ -4,7 +4,8 @@
  * - 첫 화면 JS 예산(docs/09, 센터 메인이 거의 참)에 넣지 않으려고 따로 둔다: 세 예약 화면(forms booking-client)은 양식을 처음 만질 때 · 제출 때
  *   import() 로 받고, 글 속 예약 창(posts/reserve.ts — 이미 늦게 받는 조각)은 바로 가져온다. 두 곳이 같은 조각을 받으므로 아래
  *   "마지막 접수" 기억도 한 화면 안에서 같이 쓴다.
- * - 센터 휴무 요일은 센터 정보의 운영 요일 글(centers.hours, 예: "화–금 · 토 운영 (일 · 월 정기휴무)")에서 읽는다. 요일을 코드에 적어 두지 않는다.
+ * - 센터 휴무 요일은 센터 정보 화면에서 고른 정기 휴무 칸(centers.closed_weekdays — 묶음 CD, 관리자 점검 1219 D-3)을 쓴다(centerClosedDays).
+ *   칸이 없는 DB · 아직 고르지 않은 센터(null)는 운영 요일 글(centers.hours, 예: "화–금 · 토 운영 (일 · 월 정기휴무)")에서 읽는다. 요일을 코드에 적어 두지 않는다.
  *   글에서 읽을 수 없으면(null) 막지 않는다.
  * - 시간은 한국 시간(UTC+9 고정, 서머타임 없음 — post-event.ts 와 같은 셈)으로 판정한다. 기기 시간대와 상관없다.
  * - 개인정보(학생 이름 · 연락처)는 화면(textContent)과 이 조각의 변수에만 둔다. 주소 · 저장소(localStorage 등)에 쓰지 않는다.
@@ -69,6 +70,34 @@ export function closedWeekdays(hours: string | null | undefined): number[] | nul
   const open = /^(.*?)운영/.exec(s);
   const days = open ? parseDays(open[1]) : null;
   return days?.length ? [0, 1, 2, 3, 4, 5, 6].filter((d) => !days.includes(d)) : null;
+}
+
+/** 정기 휴무 칸 값(1=월 … 6=토 배열, 묶음 CD) → 요일 배열(작은 순). 배열이 아니면 null(칸 없는 DB · 고르지 않음) */
+export function closedWeekdaysColumn(v: unknown): number[] | null {
+  if (!Array.isArray(v)) return null;
+  const days = v.map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 6);
+  return [...new Set(days)].sort((a, b) => a - b);
+}
+
+/**
+ * 서버(묶음 CD 트리거 inquiries_closed_day_guard)가 정기 휴무로 거절한 글 → 방문자 안내(채점 #269 권고 R2). 정기 휴무 거절이 아니면 null.
+ * 센터 정보에서 휴무 요일을 바꾼 뒤 사이트를 다시 반영하기 전에는 양식이 옛 요일로 날짜를 받으므로, 서버 거절을 "잠시 후 다시 시도" 대신 이 글로 보인다.
+ * DB 글: "송도센터은(는) 월요일 정기휴무입니다. 다른 날짜를 골라 주세요."(supabase/center-closed-days.sql — 시험이 SQL 의 글과 짝을 본다)
+ */
+const CLOSED_DAY_DB = /(\S+)은\(는\) ([월화수목금토])요일 정기휴무입니다/;
+export function closedDayRejectText(error: string | undefined): string | null {
+  const m = error ? CLOSED_DAY_DB.exec(error) : null;
+  if (!m) return null;
+  return `고른 날짜는 ${m[1]} 정기 휴무일(${m[2]}요일)입니다. 휴무 요일이 최근에 바뀌었을 수 있습니다. 다른 날짜를 골라 주세요.`;
+}
+
+/**
+ * 센터의 쉬는 요일(0=일 … 6=토). 정기 휴무 칸이 있으면 일요일 + 그 요일, 칸이 없거나 비었으면(null — 옛 DB) 운영 요일 글 읽기(closedWeekdays).
+ * 방문자 예약(BookingForm) · 관리자 예약 고치기 · 넣기(admin/inquiry-edit.ts scheduleCenter)가 같은 함수를 쓴다. 서버는 트리거 inquiries_closed_day_guard.
+ */
+export function centerClosedDays(c: { closed_weekdays?: unknown; hours?: string | null }): number[] | null {
+  const picked = closedWeekdaysColumn(c.closed_weekdays);
+  return picked ? [0, ...picked] : closedWeekdays(c.hours ?? null);
 }
 
 /** 쉬는 요일 글자: [0,1] → "일 · 월요일" */

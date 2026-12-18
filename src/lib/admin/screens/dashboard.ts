@@ -11,6 +11,9 @@
  * 이번 달 예약 · 센터별(Item 166 가-13): 건수 칸 바로 아래 표 — 센터마다 종류별 건수 · 합계 · 새 예약(아직 상태를 바꾸지 않은 건).
  *   이번 달 = 한국 시간 1일 0시부터 접수, 취소도 세고 숨긴 예약은 세지 않는다(새 예약 건수 칸과 같은 규칙). 원장님은 머리글 센터 선택을 따르고
  *   (전체면 다섯 센터 모두 + 합계 줄), 운영실은 자기 센터 한 줄(ctx.scope · RLS 같은 범위). 줄 칸(center_id · kind · status)만 읽어 화면에서 센다.
+ * 새 예약 기준 하나(관리자 점검 1219 A-3): 위 "새 예약" 칸과 표의 "새 예약" 칸 모두 "처리 전(상태 새 예약) · 접수 달과 관계없이 · 숨긴 예약 빼고".
+ *   표의 종류 · 합계 칸만 이번 달 접수다. 표의 새 예약 칸은 처리 전 줄의 center_id 만 따로 읽어 센터별로 센다(합계 줄 = 위 칸 숫자). 무엇을 센 것인지 작은 글로.
+ * 이번 주 설명회 카드(B-2): 신청 수 · 정원 · 마감(설명회 화면 · 예약함과 같은 count head — ../event-pair.ts applyCount, 글은 ../inbox-more.ts seatLine).
  */
 import type { AdminContext } from '../boot';
 import { managedCenters } from '../my-centers';
@@ -22,6 +25,8 @@ import { POST_TYPE_LABEL, type PostType } from '../../posts';
 import { kstMonthRange } from '../inquiry-find';
 import { INQUIRY_KIND } from '../labels';
 import { countOpenRequests } from '../edit-request';
+import { applyCount } from '../event-pair';
+import { seatLine } from '../inbox-more';
 
 /** 대시보드 확인 대기 목록에 보이는 건수(시안: 오래된 순 3건) */
 const QUEUE_PREVIEW = 3;
@@ -88,12 +93,15 @@ const MONTH_MAX = 20000;
 
 type MonthRow = { center_id: string | null; kind: string | null; status: string | null };
 
+/** 위 "새 예약" 칸의 작은 글(A-3 — 표의 새 예약 칸과 같은 기준) */
+export const NEW_NOTE = '아직 처리 상태를 바꾸지 않은 예약입니다(접수한 달과 관계없이, 숨긴 예약 빼고).';
+
 export const MONTH_TEXT = {
   title: (label: string) => `이번 달 예약 · 센터별(${label})`,
-  help: '이번 달 1일부터 접수한 예약입니다. 취소한 예약도 세고, 숨긴 예약은 세지 않습니다. 새 예약은 아직 처리 상태를 바꾸지 않은 건입니다.',
+  help: '종류 · 합계 칸은 이번 달 1일부터 접수한 예약입니다(취소한 예약도 세고, 숨긴 예약은 세지 않음). 새 예약 칸은 접수한 달과 관계없이 아직 처리 상태를 바꾸지 않은 예약이라 위 "새 예약" 숫자와 같습니다.',
   center: '센터',
   total: '합계',
-  fresh: '새 예약',
+  fresh: '새 예약(전체 기간)',
   /** 표 상자(좁으면 옆으로 밀림 — 키보드로도 밀 수 있게 초점을 받는다) 이름. 칸 제목과 다르게(같은 이름 영역 둘 — axe landmark-unique) */
   tableLabel: '센터별 예약 건수 표',
   all: '전체',
@@ -101,12 +109,17 @@ export const MONTH_TEXT = {
   capped: (n: number) => `건수가 많아 앞 ${n}건만 셌습니다.`,
 } as const;
 
-/** 이번 달 예약 줄(center_id · kind · status)을 다 읽는다. 숨김 칸이 없는 DB(묶음 HV 미적용)면 칸 없이 다시 */
-async function readMonth(ctx: AdminContext, range: { gte: string; lt: string }, hiddenReady: () => Promise<boolean | null>): Promise<{ rows: MonthRow[]; capped: boolean } | { error: { message?: string; code?: string } }> {
+/**
+ * 이번 달 예약 줄(center_id · kind · status)을 다 읽는다. range 가 null 이면 처리 전(status=new) 줄의 center_id 만 접수 달과 관계없이(A-3 표의 새 예약 칸).
+ * 숨김 칸이 없는 DB(묶음 HV 미적용)면 칸 없이 다시
+ */
+async function readMonth(ctx: AdminContext, range: { gte: string; lt: string } | null, hiddenReady: () => Promise<boolean | null>): Promise<{ rows: MonthRow[]; capped: boolean } | { error: { message?: string; code?: string } }> {
   const read = async (withHidden: boolean) => {
     const rows: MonthRow[] = [];
     for (let from = 0; from < MONTH_MAX; from += MONTH_PAGE) {
-      let q = ctx.supabase.from('inquiries').select('center_id,kind,status').gte('created_at', range.gte).lt('created_at', range.lt);
+      let q = range
+        ? ctx.supabase.from('inquiries').select('center_id,kind,status').gte('created_at', range.gte).lt('created_at', range.lt)
+        : ctx.supabase.from('inquiries').select('center_id').eq('status', 'new');
       if (ctx.scope) q = q.eq('center_id', ctx.scope);
       if (withHidden) q = q.is(HIDDEN_COLUMN, null);
       const { data, error } = await q.order('created_at', { ascending: false }).range(from, from + MONTH_PAGE - 1);
@@ -123,13 +136,13 @@ async function readMonth(ctx: AdminContext, range: { gte: string; lt: string }, 
 }
 
 /** 센터별 표: 줄 = 센터(범위 안), 칸 = 종류별 · 합계 · 새 예약. 센터가 둘 이상이면 맨 아래 합계 줄 */
-function monthTable(rows: MonthRow[], ctx: AdminContext, label: string): HTMLElement {
+function monthTable(rows: MonthRow[], fresh: MonthRow[], ctx: AdminContext, label: string): HTMLElement {
   // 여러 센터를 맡은 센터 관리자가 "맡은 센터 전체"를 보면 맡은 센터 줄만(Item 166)
   const centers = ctx.scope ? [ctx.scope] : ctx.isOwner ? ctx.centers.map((c) => c.id) : ctx.centers.map((c) => c.id).filter((id) => managedCenters(ctx.admin).includes(id));
   const kinds = INQUIRY_KIND.map((k) => k.value);
   const tally = (pick: (r: MonthRow) => boolean) => {
     const of = rows.filter(pick);
-    return [...kinds.map((k) => of.filter((r) => r.kind === k).length), of.length, of.filter((r) => r.status === 'new').length];
+    return [...kinds.map((k) => of.filter((r) => r.kind === k).length), of.length, fresh.filter(pick).length];
   };
   const line = (name: string, nums: number[], id: string | null, foot = false) =>
     h(
@@ -191,18 +204,19 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   })();
 
   const { start, end } = kstWeekRange();
-  let events = ctx.supabase.from('events').select('id,title,event_at,location,center_id').gte('event_at', start).lt('event_at', end).order('event_at');
+  // 정원 · 마감 칸(묶음 SX 의 closed_reason 등)은 DB 마다 달라 * 로 읽는다(설명회 화면과 같게)
+  let events = ctx.supabase.from('events').select('*').gte('event_at', start).lt('event_at', end).order('event_at');
   if (ctx.scope) events = events.or(`center_id.eq.${ctx.scope},center_id.is.null`);
   else if (!ctx.isOwner && managedCenters(ctx.admin).length) events = events.or(`center_id.in.(${managedCenters(ctx.admin).join(',')}),center_id.is.null`);
 
   // 이번 달 요약은 다른 칸을 기다리지 않고 따로 그린다(못 읽으면 이 칸에만 안내)
-  void readMonth(ctx, month, hiddenReady).then((m) => {
+  void Promise.all([readMonth(ctx, month, hiddenReady), readMonth(ctx, null, hiddenReady)]).then(([m, fresh]) => {
     monthBox.querySelector('[data-month-loading]')?.remove();
-    if ('error' in m) {
-      monthBox.append(notice(`${MONTH_TEXT.error} ${loadErrorText(m.error)}`, 'error'));
+    if ('error' in m || 'error' in fresh) {
+      monthBox.append(notice(`${MONTH_TEXT.error} ${loadErrorText('error' in m ? m.error : 'error' in fresh ? fresh.error : {})}`, 'error'));
       return;
     }
-    monthBox.append(monthTable(m.rows, ctx, month.label));
+    monthBox.append(monthTable(m.rows, fresh.rows, ctx, month.label));
     if (m.capped) monthBox.append(h('p', { class: 'adm-help' }, MONTH_TEXT.capped(m.rows.length)));
   });
 
@@ -226,7 +240,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   }
 
   const inqCount = inq.error || inq.count === null ? null : inq.count;
-  const inquiryStat = stat('새 예약', countText(inqCount), { href: '/admin/inquiries/?status=new', text: '예약함 열기' });
+  const inquiryStat = stat('새 예약', countText(inqCount), { href: '/admin/inquiries/?status=new', text: '예약함 열기' }, '', NEW_NOTE);
   if (queue) {
     const n = queue.error || edits === null ? null : queue.items.length + edits;
     stats.replaceChildren(stat('확인 대기', countText(n), { href: '/admin/review/', text: '확인 대기 열기', primary: true }, ' adm-stat--wait'), inquiryStat);
@@ -264,24 +278,29 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
     weekBox.append(notice(`설명회를 불러오지 못했습니다. ${loadErrorText(ev.error)}`, 'error'));
     return;
   }
-  const rows = (ev.data ?? []) as { id: string; title: string; event_at: string; location: string | null; center_id: string | null }[];
+  const rows = (ev.data ?? []) as { id: string; title: string; event_at: string; location: string | null; center_id: string | null; capacity?: unknown; is_closed?: unknown; closed_reason?: unknown }[];
   if (rows.length === 0) {
     weekBox.append(notice('이번 주 설명회가 없습니다.'));
     return;
   }
+  // 신청 수(취소 · 불참 빼고) — 못 세면 "신청 —"
+  const applied = await Promise.all(rows.map((r) => applyCount(ctx.supabase, r.id)));
+  const seat = (r: (typeof rows)[number], i: number) =>
+    seatLine({ capacity: typeof r.capacity === 'number' ? r.capacity : null, count: applied[i] ?? null, closed: r.is_closed === true, reason: typeof r.closed_reason === 'string' ? r.closed_reason : null });
   weekBox.append(
     h(
       'ul',
       { class: 'adm-list' },
-      rows.map((r) =>
+      rows.map((r, i) =>
         h(
           'li',
-          { class: 'adm-card' },
-          // 꼬리표 줄을 제목 위에(총괄 결정 D1)
-          h('p', { class: 'adm-badges' }, h('span', { class: 'adm-badge' }, ctx.centerName(r.center_id))),
+          { class: 'adm-card', 'data-week-event': r.id },
+          // 꼬리표 줄을 제목 위에(총괄 결정 D1). 마감이면 꼬리표로도(B-2)
+          h('p', { class: 'adm-badges' }, h('span', { class: 'adm-badge' }, ctx.centerName(r.center_id)), r.is_closed === true ? h('span', { class: 'adm-badge adm-badge--wait', 'data-week-closed': '' }, '마감') : null),
           h('p', { class: 'adm-card__title' }, r.title),
           h('p', { class: 'adm-card__meta' }, formatDateTime(r.event_at)),
           r.location ? h('p', { class: 'adm-card__meta' }, r.location) : null,
+          h('p', { class: 'adm-card__meta', 'data-week-seat': '' }, seat(r, i)),
           // 그 일정 열기(설명회·간담회 목록의 #edit-{id} — 안내 글이 있는 일정은 글 만들기 화면으로 이어진다, resource.ts openFromHash)
           h('div', { class: 'adm-card__actions' }, h('a', { class: 'adm-btn', href: `/admin/events/#edit-${r.id}`, 'data-week-open': r.id }, '설명회·간담회에서 보기')),
         ),

@@ -24,6 +24,8 @@ export interface Center {
   phone: string | null;
   kakao_url: string | null;
   hours: string | null;
+  /** 정기 휴무 요일(1=월 … 6=토, 묶음 CD — 관리자 점검 1219 D-3). 칸이 없는 DB · 고르지 않은 센터 · 폴백은 null(예약 양식이 hours 글을 읽음) */
+  closed_weekdays: number[] | null;
   map_url: string | null;
   lat: number | null;
   lng: number | null;
@@ -73,6 +75,7 @@ function normalize(row: Record<string, unknown>): Center {
     phone: text(row.phone),
     kakao_url: httpsUrl(row.kakao_url),
     hours: text(row.hours),
+    closed_weekdays: Array.isArray(row.closed_weekdays) ? row.closed_weekdays.map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 6) : null,
     map_url: httpsUrl(row.map_url),
     lat: num(row.lat),
     lng: num(row.lng),

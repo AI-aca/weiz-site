@@ -10,6 +10,7 @@ import {
   CATEGORY_OPTIONS,
   DEFAULT_PERIOD,
   PAGE_SIZE,
+  PERIOD_OPTIONS,
   countText,
   cursorFilter,
   detailLines,
@@ -37,6 +38,12 @@ test('기간: 오늘 · 최근 7일(오늘 포함) · 최근 30일 · 전체(범
   assert.deepEqual(periodRange('7d', NOW), { from: '2026-12-10T15:00:00.000Z', to: null });
   assert.deepEqual(periodRange('30d', NOW), { from: '2026-11-17T15:00:00.000Z', to: null });
   assert.deepEqual(periodRange('all', NOW), { from: null, to: null });
+});
+
+test('기간 어제(관리자 점검 1219 D-5): 어제 0시 ~ 오늘 0시 전(한국 시간) · 고르기 칸에 오늘 다음', () => {
+  assert.deepEqual(periodRange('yesterday', NOW), { from: '2026-12-15T15:00:00.000Z', to: '2026-12-16T15:00:00.000Z' });
+  assert.deepEqual(PERIOD_OPTIONS.map((o) => o.label), ['오늘', '어제', '최근 7일', '최근 30일', '전체', '직접 선택']);
+  assert.equal(periodText('yesterday'), '어제');
 });
 
 test('직접 선택: 시작일 0시 ~ 종료일 다음 날 0시 전(한국 시간), 한쪽만 · 거꾸로 · 꼴 틀림', () => {

@@ -25,6 +25,7 @@ import { seatsExportScenarios } from './seats-export.e2e.mjs';
 import { editRequestScenarios } from './edit-request.e2e.mjs';
 import { adminFixScenarios } from './admin-fix.e2e.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
+import { adminFix2AccountScenarios, adminFix2ClosedScenarios, adminFix2DashScenarios, adminFix2InboxScenarios, adminFix2ResultScenarios } from './admin-fix2.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
 const PORT = Number(process.env.ADMIN_MOCK_PORT ?? 4405);
@@ -446,7 +447,7 @@ async function main() {
       await page.goto(`${BASE}/admin/inquiries/`);
       // 빈 목록 두 가지(총괄 결정 D8): 아무것도 없음 / 거르기에 맞는 것 없음
       await page.getByText('아직 예약이 없습니다.').waitFor();
-      await page.getByRole('button', { name: '완료', exact: true }).click();
+      await page.getByRole('button', { name: '완료 · 참석', exact: true }).click();
       await page.getByText('조건에 맞는 예약이 없습니다.').waitFor();
     });
 
@@ -2962,6 +2963,13 @@ async function main() {
 
     // 묶음 IE(예약 내용 고치기 · 관리자 직접 예약 넣기 — 바뀐 칸만 · 일요일 · 휴무일 · 일정 옮기기 확인 · 구두 안내 · 준비 중 · 여러 센터, inquiry-edit.e2e.mjs)
     await inquiryEditScenarios({ scenario, newPage, ref, base: BASE });
+
+    // 관리자 점검 고침 2차(예약함: 한꺼번에 참석 · 같은 연락처 · 직접 넣기 예약확정 · 설명회 자리 · 접기 · 메모 되살리기, admin-fix2.e2e.mjs)
+    await adminFix2InboxScenarios({ scenario, newPage, ref, base: BASE });
+    await adminFix2DashScenarios({ scenario, newPage, ref, base: BASE });
+    await adminFix2ResultScenarios({ scenario, newPage, ref, base: BASE });
+    await adminFix2ClosedScenarios({ scenario, newPage, ref, base: BASE });
+    await adminFix2AccountScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

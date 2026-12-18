@@ -272,16 +272,54 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       }
     });
     const label = r.role ? (r.role === 'owner' ? OWNER_LABEL : `${centerNames(ctx, centersOf(r))} 관리자`) : '—';
-    return h(
-      'li',
-      { class: 'adm-card', 'data-pre-card': r.email },
+    // 고치기(관리자 점검 1219 D-4): 이름 · 역할 · 맡길 센터를 바꿔 같은 이메일로 다시 사전 등록(함수 pre_approve 가 그 줄을 고친다 — 취소 · 다시 등록 없이)
+    const nameId = uid('pre-edit-name');
+    const nameInput = h('input', { id: nameId, type: 'text', class: 'adm-input', maxlength: 50, value: r.name }) as HTMLInputElement;
+    const pair = roleCenterPair(ctx, { role: r.role ?? 'manager', center_id: r.center_id, center_ids: r.center_ids }, 'pre-edit', multi);
+    const saveEdit = h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-pre-save': '' }, '고친 내용 저장');
+    const card: HTMLElement = h('li', { class: 'adm-card', 'data-pre-card': r.email });
+    saveEdit.addEventListener('click', async () => {
+      err.hide();
+      clearFieldErrors(card);
+      const name = nameInput.value.trim();
+      if (!name) {
+        showFieldErrors([[nameInput, '이름을 적으세요.']]);
+        return;
+      }
+      const target = pair.target();
+      if (!target) {
+        showFieldErrors([[pair.center, pair.need]]);
+        return;
+      }
+      if (target.role === 'owner' && r.role !== 'owner' && !window.confirm(`${r.email} 계정을 총괄 관리자로 등록할까요? ${OWNER_WARN}`)) return;
+      saveEdit.disabled = true;
+      try {
+        await callAccounts(ctx.supabase, { action: 'pre_approve', email: r.email, name, ...target });
+        toast('사전 등록을 고쳤습니다.');
+        await load();
+      } catch (e) {
+        err.show(e);
+        saveEdit.disabled = false;
+      }
+    });
+    const edit = h(
+      'details',
+      { class: 'adm-pre-edit', 'data-pre-edit': '' },
+      h('summary', { class: 'adm-find-more__summary' }, '고치기(이름 · 역할 · 센터)'),
+      h('div', { class: 'adm-field' }, h('label', { for: nameId }, '이름(화면 표시용)', REQ()), nameInput),
+      pair.fields,
+      h('div', { class: 'adm-card__actions' }, saveEdit),
+    );
+    card.append(
       h('p', { class: 'adm-badges' }, h('span', { class: 'adm-badge' }, label), h('span', { class: 'adm-badge' }, '첫 로그인 전')),
       h('p', { class: 'adm-card__title' }, r.name),
       h('p', { class: 'adm-card__meta' }, r.email),
       h('p', { class: 'adm-card__meta' }, `등록 ${formatDateTime(r.updated_at ?? r.created_at)}`),
+      edit,
       h('div', { class: 'adm-card__actions' }, cancel),
       err.box,
     );
+    return card;
   }
 
   function accountCard(a: AccountRow): HTMLElement {
