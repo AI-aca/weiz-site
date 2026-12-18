@@ -297,7 +297,7 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
     assert.deepEqual(await page.locator('dialog.pmodal .pmr__event dt').allTextContents(), ['간담회', '일시', '장소', '대상', '신청'], '일정 정보 줄 차례');
     assert.ok(facts.includes('[가짜] 중1~중2 학부모'), facts);
     // 학년은 초1~고1(원장님 결정 2026-12-18) — 세 예약 화면과 같은 고르기 칸
-    assert.deepEqual(await page.locator('dialog.pmodal [name="grade"] option').allTextContents(), ['선택', '초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1']);
+    assert.deepEqual(await page.locator('dialog.pmodal [name="grade"] option').allTextContents(), ['선택', '유치부(7세)', '초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1']);
     assert.match(await page.locator('dialog.pmodal .pmr__lead').textContent(), /송도센터로 예약됩니다/);
     // 세 예약 화면과 같은 칸 · 순서에서 누른 단추로 정해진 것(종류 · 설명회 · 센터)만 위 글로. 날짜 · 시간 · 상담 방식 · 관심 분야 · 과목은 설명회 참석이라 숨김(과목: live-ui-audit U2)
     assert.deepEqual(await visibleLabels(page), ['학생 이름', '학교', '학년', '학부모 연락처']);
@@ -391,7 +391,25 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
     t.setDate(t.getDate() + ((3 - t.getDay() + 7) % 7)); // 수요일(모든 센터가 여는 평일 — 평일 희망 시간과 맞게, Item 166)
     return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
   });
+  // 일요일: 어느 센터나 온라인 예약을 받지 않음 — 날짜 칸 아래 안내 + 센터 전화(가짜 DB 는 번호 자리표시), 보내면 같은 말 · 시간 칸 오류 없음(독립 채점 #254 막음 1)
+  const sunday = await page.evaluate(() => {
+    const t = new Date(Date.now() + 3 * 86400000);
+    t.setDate(t.getDate() + ((7 - t.getDay()) % 7));
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+  });
+  const SUNDAY = '일요일은 온라인 예약을 받지 않습니다. 평일 · 토요일 날짜를 골라 주세요.';
+  assert.equal(await d.locator('[data-day-hint]').getAttribute('hidden'), null, '알림 줄은 hidden 없이 늘 그려 둔다');
+  await d.locator('[name="preferred_date"]').fill(sunday);
+  await page.waitForFunction((s) => (document.querySelector('dialog.pmodal [data-day-hint]')?.textContent ?? '').startsWith(s), SUNDAY);
+  assert.equal(await d.locator('[data-day-hint]').textContent(), `${SUNDAY} ([송도센터 전화번호])`);
+  await d.locator('[name="privacy_agreed"]').check();
+  await d.locator('[data-submit]').click();
+  await d.locator('[data-error-for="preferred_date"]:not([hidden])').waitFor();
+  assert.equal((await d.locator('[data-error-for="preferred_date"] [data-error-text]').textContent()).trim(), SUNDAY);
+  assert.equal(await d.locator('[data-error-for="preferred_time"]').isHidden(), true, '모순된 "희망 시간을 선택해 주세요." 없음');
+  assert.equal(posts.length, 0);
   await d.locator('[name="preferred_date"]').fill(day);
+  await page.waitForFunction(() => (document.querySelector('dialog.pmodal [data-day-hint]')?.textContent ?? '') === '');
   // 희망 시간은 처음에 "선택"(빈 값) — 고르지 않고 누르면 그 칸 오류, 보내지 않음(점검 F2: 예전에는 첫 시간으로 접수됨)
   assert.equal(await d.locator('[name="preferred_time"]').inputValue(), '');
   await d.locator('[data-submit]').click();
@@ -418,14 +436,19 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
   assert.equal(await d.locator('[name="parent_phone"]').inputValue(), '010-0000-0000');
   assert.equal(await d.locator('[name="preferred_date"]').inputValue(), day);
   assert.equal(await d.locator('[data-booking-summary]').isHidden(), true, '요약은 지움');
+  assert.equal(await d.locator('[name="privacy_agreed"]').isChecked(), false, '개인정보 동의는 다시 받는다');
+  await d.locator('[name="privacy_agreed"]').check();
   await d.locator('[name="student_name"]').fill('가짜동생');
-  await d.locator('[name="school"]').fill('[가짜]가람초');
-  await d.locator('[name="grade"]').selectOption('초5');
+  // 유치부(7세): 학교 칸은 "유치원 (선택)" — 비워도 접수(원장님 2026-12-18)
+  await d.locator('[name="grade"]').selectOption('유치부(7세)');
+  assert.equal(await d.locator('[data-school-label]').textContent(), '유치원 (선택)');
   await d.locator('[data-submit]').click();
   await d.locator('[data-booking-result]:not([hidden])').waitFor();
   assert.equal(posts.length, 2, '다른 자녀는 1분 안에도 접수');
   assert.equal(posts[1].body.student_name, '가짜동생');
   assert.equal(posts[1].body.parent_phone, '01000000000');
+  assert.equal(posts[1].body.grade, '유치부(7세)');
+  assert.equal(posts[1].body.school, '');
   assert.deepEqual(errors, []);
   await context.close();
 });

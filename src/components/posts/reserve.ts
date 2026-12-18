@@ -19,7 +19,7 @@ import {
   eventLabel,
   eventRejectText,
   INTEREST_OTHER,
-  localDateString,
+  kstToday,
   readLastSubmit,
   spamCheck,
   submitInquiry,
@@ -30,7 +30,7 @@ import {
   type FieldErrors,
   type InquiryInput,
 } from '../../lib/booking';
-import { allowRepeat, rememberSubmit, restartForSibling, scheduleErrors, showSummary, summaryEvent, summaryRows, syncSchedule } from '../../lib/booking-more';
+import { allowRepeat, bookingErrors, rememberSubmit, restartForSibling, syncSchool, showSummary, summaryEvent, summaryRows, syncSchedule } from '../../lib/booking-more';
 import { euroRo } from '../../lib/josa';
 import { lazySupabase } from '../../lib/lazy-data';
 import {
@@ -254,6 +254,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   }
   // 대상 학년 밖 학생 알림(막지 않음, 화면 읽기에도 들리게)
   const gradeSelect = control(form, 'grade');
+  // 유치부(7세)면 학교 칸 필수 아님 · 칸 이름 "유치원 (선택)"(세 예약 화면과 같게)
+  gradeSelect?.addEventListener('change', () => syncSchool(form));
   const gradeMismatch = form.querySelector<HTMLElement>('[data-grade-mismatch]');
   if (gradeSelect && gradeMismatch && event) {
     const syncGrade = () => {
@@ -366,7 +368,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       interest_other: value(form, 'interest_other'),
       privacy_agreed: Boolean(form.querySelector<HTMLInputElement>('[name="privacy_agreed"]')?.checked),
     };
-    const errors = { ...scheduleErrors(input, currentCenter()), ...validateInquiry(input, localDateString(new Date()), centerIds) };
+    // 오늘은 한국 시간으로 · 날짜에 걸린 날(일요일 · 쉬는 날 · 고를 시간 없음)에는 "희망 시간을 선택해 주세요."를 내지 않는다
+    const errors = bookingErrors(validateInquiry(input, kstToday(), centerIds), input, currentCenter());
     // 숨긴 칸(종류 · 설명회 · 센터)에 걸리면 고칠 수 없으므로 양식 위 안내로 알린다
     const hiddenErr = Object.keys(errors).filter((n) => form.querySelector(`[name="${n}"]`)?.closest('[data-pmr-hidden]'));
     if (showErrors(form, errors)) {
