@@ -372,6 +372,53 @@ export function keptDiffRows(server: AnyRow, kept: KeptPost): DiffRow[] {
   return out;
 }
 
+/** 설명회 일정 입력 칸(post-event-input.ts EventForm 과 같은 모양 — 이 파일은 그 모듈을 읽지 않으므로 모양만) */
+export interface KeptEvent {
+  kind: string;
+  at: string;
+  end: string;
+  apply: string;
+  location: string;
+  target: string;
+  target_grades: readonly string[];
+  enrolled_only: boolean;
+  capacity: string;
+}
+/** 입력 칸 → 일정 칸 이름(수정 요청의 바뀐 곳과 같은 칸 이름 · 꼴, EVENT_LABEL) */
+const KEPT_EVENT_KEYS: ReadonlyArray<[keyof KeptEvent, (typeof EVENT_KEYS)[number]]> = [
+  ['kind', 'kind'],
+  ['at', 'event_at'],
+  ['end', 'ends_at'],
+  ['apply', 'apply_until'],
+  ['location', 'location'],
+  ['target', 'target'],
+  ['target_grades', 'target_grades'],
+  ['enrolled_only', 'enrolled_only'],
+  ['capacity', 'capacity'],
+];
+/** 입력 칸 값 보이는 꼴: 날짜 · 시각은 "2026-12-20 14:00"(입력 칸 글자 그대로, T 만 띄어 씀) */
+const keptEventValue = (k: keyof KeptEvent, v: unknown): unknown => {
+  if (k === 'target_grades') return Array.isArray(v) ? [...v] : [];
+  if (k === 'enrolled_only') return v === true;
+  const t = typeof v === 'string' ? v.trim() : '';
+  return k === 'at' ? t.replace('T', ' ') : t;
+};
+/**
+ * 설명회 글: 이 기기에 남은 일정 입력 값과 지금 서버 일정이 다른 칸(관리자 고침 3차 4 — 권고 8). 칸 이름은 수정 요청의 바뀐 곳과 같다.
+ * 날짜 · 시각 칸은 입력 칸 글자로 견준다(두 쪽 모두 eventFormOf · 입력 칸 꼴 — 시간대 바꿈 없음).
+ */
+export function keptEventRows(server: KeptEvent, kept: KeptEvent): DiffRow[] {
+  const out: DiffRow[] = [];
+  for (const [k, col] of KEPT_EVENT_KEYS) {
+    const before = keptEventValue(k, server[k]);
+    const after = keptEventValue(k, kept[k]);
+    if (JSON.stringify(before) === JSON.stringify(after)) continue;
+    const [label, kind] = EVENT_LABEL[col];
+    out.push({ key: `event.${col}`, label, kind: kind === 'datetime' ? 'text' : kind, before, after });
+  }
+  return out;
+}
+
 /**
  * 요청을 만든 뒤 공개 글(설명회 안내 글이면 짝 일정도)이 바뀌었는가 — 요청할 때 기록한 시각과 지금 고친 시각이 다르면.
  * 기록이 없으면(알 수 없음) 바뀐 것으로 본다(DB post_edit_request_apply 와 같은 판단 — 확인 없이 덮어쓰지 않게).

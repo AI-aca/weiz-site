@@ -104,7 +104,7 @@ import {
 import { PHOTO_GATE_TEXT, maskedPhotos, notebookPost, photoGate, templateGate, writeOpens } from '../template-gate';
 import { orderChecks, readPhotoChecks, type PhotoCheck } from '../editor/mask/record';
 import { DIRECT_STORY_CARDS, directStoryHref, templateCategory, templateGroups } from '../editor/template-pick';
-import { KEEP_NOTE, clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
+import { KEEP_NOTE, clearDraft, draftKey, keepMaskNote, keepSafe, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
 import { autoStore, cleanupMedia, dropNotes, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
@@ -191,6 +191,7 @@ import {
   eventWithRequest,
   failKeptText,
   keptDiffRows,
+  keptEventRows,
   loadEditRequest,
   mediaAfterSubmit,
   mediaAfterWithdraw,
@@ -201,6 +202,7 @@ import {
   withdrawEditRequest,
   type EditLoad,
   type EditRequest,
+  type DiffRow,
 } from '../edit-request';
 import { KEPT_TAGS, keptDiff } from '../editor/diff-view';
 import { PAIR_TEXT, createPair, deletePair, eventPayload, isLostRequest, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, probeEventTargetCols, setPairStatus, updatePair, hasSeatsBundle } from '../event-pair';
@@ -848,7 +850,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const ok = keep ? saveDraft(keyNow(), d) : (clearDraft(keyNow()), false);
     storeFailed = keep && !ok;
     // 확인 요청 · 수정 요청을 보낸 뒤에는 "서버에는 저장 전"을 남기지 않는다(관리자 점검 1219 C-5)
-    autosaveText = ok && !afterRequest ? `이 기기에 자동 보관 ${formatDateTime(new Date(d.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE} · 서버에는 저장 전` : '';
+    autosaveText = ok && !afterRequest ? `이 기기에 자동 보관 ${formatDateTime(new Date(d.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE}${keepMaskNote(keepSafe(d).masked)} · 서버에는 저장 전` : '';
     const el = root.querySelector('[data-autosave]');
     if (el) el.textContent = autosaveText;
   }
@@ -1272,6 +1274,22 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     );
   }
 
+  /**
+   * 보관본과 서버 글의 다른 칸(E-1). 설명회 글은 틀 자료를 주제 목록끼리 견주고(보관본 틀 자료에 든 일정 입력 값은 빼고),
+   * 일정 칸(날짜 · 시각 · 장소 · 정원 · 대상 …)을 따로 견준다(관리자 고침 3차 4 — 권고 8)
+   */
+  function conflictRows(d: Draft): DiffRow[] {
+    if (!row) return [];
+    const base = asking() && ereq ? withRequest(row, ereq) : row;
+    if (!isEventRow) return keptDiffRows(base, d);
+    const ev = asking() && ereq && eventRow ? eventWithRequest(eventRow, ereq) : eventRow;
+    const mine = draftEvent(d);
+    return [
+      ...keptDiffRows({ ...base, template_data: { topics: topicsOf(base.template_data) } }, { ...d, templateData: mine.templateData }),
+      ...keptEventRows(eventFormOf(ev), mine.event),
+    ];
+  }
+
   /** 보관 뒤 서버 글이 바뀌었다(다른 기기 · 다른 사람이 저장): 어느 것으로 이어 할지 먼저 묻는다(W4, 글쓰기 화면과 같게 묻고 시작) */
   function drawConflict(d: Draft): void {
     const choose = async (useLocal: boolean) => {
@@ -1300,7 +1318,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         ),
         h('p', { class: 'adm-help' }, '어느 것으로 이어 할지 고르세요. 서버 글로 열면 이 기기에 남은 내용은 지웁니다.'),
         // E-1: 다른 칸(지금 서버 / 내 글)을 먼저 보인다 — 수정 요청의 바뀐 곳과 같은 부품
-        row ? keptDiff(keptDiffRows(asking() && ereq ? withRequest(row, ereq) : row, d)) : null,
+        row ? keptDiff(conflictRows(d)) : null,
         h(
           'div',
           { class: 'adm-form__actions' },

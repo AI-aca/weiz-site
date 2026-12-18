@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keptDiffRows, type KeptPost } from '../edit-request.ts';
+import { keptDiffRows, keptEventRows, type KeptEvent, type KeptPost } from '../edit-request.ts';
 
 const server = {
   title: '[가짜] 겨울 특강 안내',
@@ -52,4 +52,22 @@ test('사진 · 첨부 · 대표 이미지도 비교한다', () => {
     rows.map((r) => r.key),
     ['post.cover_url', 'post.images', 'post.attachments'],
   );
+});
+
+test('설명회 글: 일정 칸(날짜 · 시각 · 장소 · 정원 · 대상)도 "지금 서버 → 내 글"로 견준다(관리자 고침 3차 4 — 권고 8)', () => {
+  const ev: KeptEvent = { kind: 'briefing', at: '2026-12-20T14:00', end: '15:30', apply: '', location: '[가짜] 송도센터 2층', target: '', target_grades: ['중1', '중2'], enrolled_only: false, capacity: '20' };
+  assert.deepEqual(keptEventRows(ev, { ...ev, target_grades: ['중1', '중2'] }), [], '같으면 다른 곳 없음');
+  const mine: KeptEvent = { ...ev, at: '2026-12-21T10:00', location: '[가짜] 송도센터 3층', capacity: '30', target_grades: ['중2'], enrolled_only: true };
+  const rows = keptEventRows(ev, mine);
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.label, r.before, r.after]),
+    [
+      ['event.event_at', '설명회 날짜 · 시각', '2026-12-20 14:00', '2026-12-21 10:00'],
+      ['event.location', '장소', '[가짜] 송도센터 2층', '[가짜] 송도센터 3층'],
+      ['event.target_grades', '대상 학년', ['중1', '중2'], ['중2']],
+      ['event.enrolled_only', '재원생 대상', false, true],
+      ['event.capacity', '정원', '20', '30'],
+    ],
+  );
+  assert.ok(rows.every((r) => r.kind !== 'datetime'), '입력 칸 글자로 보인다(시간대 바꿈 없음)');
 });
