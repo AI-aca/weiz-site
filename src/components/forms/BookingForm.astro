@@ -36,6 +36,7 @@ import {
   telHref,
   type InquiryKind,
 } from '../../lib/booking';
+import { closedWeekdays } from '../../lib/booking-more';
 
 interface Props {
   mode: 'hub' | 'center';
@@ -70,6 +71,8 @@ const centerData = centers.map((c) => ({
   corpDb: c.corp_name != null,
   phone: c.phone,
   phoneText: phoneOf(c),
+  /** 쉬는 요일(0=일 … 6=토) — 센터 정보의 운영 요일 글(hours)에서 읽는다. 읽을 수 없으면 null(막지 않음, lib/booking-more.ts) */
+  closed: closedWeekdays(c.hours),
 }));
 
 const f = (name: string) => `${id}-${name}`;
@@ -190,7 +193,8 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
     <div class="bf-field">
       <div class="bf-pair">
         <div class="bf-field">
-          <label class="bf-label" for={f('school')}>학교</label>
+          {/* 학년이 유치부(7세)면 "유치원 (선택)" · 필수 아님(lib/booking-more.ts syncSchool) */}
+          <label class="bf-label" for={f('school')}><span data-school-label>학교</span></label>
           <input
             class="bf-input"
             id={f('school')}
@@ -241,21 +245,23 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
         name="preferred_date"
         type="date"
         required
-        aria-describedby={`${f('sunday')} ${err('preferred_date')}`}
+        aria-describedby={`${f('day-hint')} ${err('preferred_date')}`}
       />
-      <p class="bf-hint" id={f('sunday')} data-sunday-hint hidden>
-        일요일을 고르셨습니다. 일요일은 상담이 불가합니다.
-      </p>
+      {/* 일요일(온라인 예약 없음) · 고른 센터가 쉬는 요일(센터 정보의 운영 요일 글에서 읽음) · 그날 고를 희망 시간이 없음 + 센터 전화 걸기 — lib/booking-more.ts syncSchedule.
+          hidden 없이 늘 그려 두는 알림 줄(빈 줄은 높이 0 — form.css) */}
+      <p class="bf-hint bf-warn" id={f('day-hint')} data-day-hint role="status"></p>
       <FieldError name="preferred_date" id={err('preferred_date')} />
     </div>
 
     <div class="bf-field bf-full" data-when="schedule" hidden={initialKind === 'event'}>
       <label class="bf-label" for={f('preferred_time')}>희망 시간</label>
       {/* 처음부터 골라진 시간이 없게 "선택"(빈 값)을 맨 앞에 — 고르지 않으면 학년처럼 검증이 막는다(점검 F2, 2026-12-15) */}
-      <select class="bf-input" id={f('preferred_time')} name="preferred_time" required aria-describedby={err('preferred_time')}>
+      {/* 고른 날짜와 맞지 않는 시간(평일 날짜의 토요일 시간 · 오늘 지난 시간)은 고를 수 없게 하고, 고른 시간이 맞지 않게 되면 비운 사실을 아래 줄에 알린다 */}
+      <select class="bf-input" id={f('preferred_time')} name="preferred_time" required aria-describedby={`${f('time-hint')} ${err('preferred_time')}`}>
         <option value="">선택</option>
         {TIME_OPTIONS.map((t) => <option value={t}>{t}</option>)}
       </select>
+      <p class="bf-hint bf-warn" id={f('time-hint')} data-time-hint role="status"></p>
       <FieldError name="preferred_time" id={err('preferred_time')} />
     </div>
 
@@ -327,6 +333,11 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
     <p class="bf-result__body">
       <span data-center-name>{preset?.name ?? '센터'}</span>에서 확인 후 약 1~2일 이내에 연락드립니다.
     </p>
+    {/* 방금 보낸 내용(센터 · 예약 종류 · 학생 이름 · 희망 날짜 · 시간 또는 일정 · 일시 · 장소) — 화면에만 그린다(주소 · 저장소에 남기지 않음, lib/booking-more.ts) */}
+    <dl class="bf-summary" data-booking-summary hidden></dl>
+    <p class="bf-result__body">
+      예약을 바꾸거나 취소하시려면 <span data-center-name>{preset?.name ?? '센터'}</span>(<span data-center-phone-text>{preset ? phoneOf(preset) : '센터 전화'}</span>)<span data-center-phone-josa>{euroRo(preset ? phoneOf(preset) : '센터 전화')}</span> 전화해 주세요.
+    </p>
     <div class="bf-actions">
       <Button href={preset?.phone ? telHref(preset.phone) : '#'} data-center-phone-link hidden={!preset?.phone}>
         센터 전화 걸기
@@ -334,6 +345,8 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
       <span class="bf-phone-empty" data-center-phone-empty hidden={!preset || Boolean(preset.phone)}>
         <span data-center-phone-text>{preset ? phoneOf(preset) : ''}</span>
       </span>
+      {/* 형제 · 남매: 보호자 연락처 · 센터 · 예약 종류 · 일정은 그대로 두고 학생 칸만 비운 양식으로 */}
+      <Button variant="secondary" data-another>다른 자녀 예약하기</Button>
       <Button variant="secondary" href={homeHref}>홈으로</Button>
     </div>
   </div>

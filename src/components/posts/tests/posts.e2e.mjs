@@ -2516,3 +2516,51 @@ test('[참고] 개념 상자: 가짜 글 241 · 242 · 243 — 360 · 1280 상�
     }
   }
 });
+
+test('[링크 복사](운영 점검 Item 166): 글 · 설명회 상세 아래 — 복사되면 알림(화면 읽기 status) · 막히면 주소 칸을 골라 둠 · 바로 보기 창 안에는 없음 · 360 · 1280', async () => {
+  for (const width of [360, 1280]) {
+    for (const [name, p] of [['post', '/songdo/notices/202/'], ['event', `/events/${EV_OPEN}/`]]) {
+      const { page, errors, context } = await open(p, width);
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+      const btn = page.locator('[data-copy-btn]');
+      assert.equal(await btn.count(), 1, `${name} ${width}: 단추 하나`);
+      assert.equal((await btn.textContent()).trim(), '링크 복사');
+      assert.ok((await btn.boundingBox()).height >= 44, '터치 44px');
+      const note = page.locator('[data-copy-note]');
+      assert.equal(await note.getAttribute('role'), 'status');
+      await btn.click();
+      await page.waitForFunction(() => document.querySelector('[data-copy-note]')?.textContent === '링크를 복사했습니다.');
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), BASE + p, `${name}: 지금 화면 주소`);
+      assert.equal(await page.locator('[data-copy-fallback]').isHidden(), true);
+      await btn.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(SHOTS, `copy-link-${name}-${width}.png`) });
+      await axe(page, `링크 복사 ${name} ${width}`);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  }
+  // 복사가 막힌 브라우저: 알림 + 주소 칸(골라 둠)
+  const blocked = () => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('막힘')) } });
+  const { page, errors, context } = await open('/songdo/notices/202/', 360, { init: blocked });
+  await page.locator('[data-copy-btn]').click();
+  await page.locator('[data-copy-fallback]').waitFor({ state: 'visible' });
+  assert.match(await page.locator('[data-copy-note]').textContent(), /자동으로 복사하지 못했습니다/);
+  const sel = await page.evaluate(() => {
+    const el = document.activeElement;
+    return el instanceof HTMLInputElement ? { v: el.value, s: el.selectionStart, e: el.selectionEnd } : null;
+  });
+  assert.deepEqual(sel, { v: `${BASE}/songdo/notices/202/`, s: 0, e: `${BASE}/songdo/notices/202/`.length }, '주소 칸에 초점 · 전체 고름');
+  assert.equal(await page.locator('[data-copy-input]').getAttribute('readonly'), '');
+  await axe(page, '링크 복사 막힘 360');
+  await page.locator('[data-copy-fallback]').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(SHOTS, 'copy-link-blocked-360.png') });
+  assert.deepEqual(errors, []);
+  await context.close();
+
+  // 바로 보기 창: 창 위 막대의 [공유(주소 복사)]가 있으므로 글 아래 [링크 복사]는 뗀다
+  const m = await open('/songdo/notices/', 390);
+  await m.page.locator('[data-list] a[href="/songdo/notices/202/"]').click();
+  await m.page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+  assert.equal(await m.page.locator('dialog.pmodal [data-copy-link]').count(), 0);
+  await m.context.close();
+});
