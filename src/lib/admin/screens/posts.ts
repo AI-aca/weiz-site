@@ -60,11 +60,13 @@ import { HANDOFF_TEXT, handoffDraft, takeHandoff } from '../make-from-handoff';
 import { presetCategory } from '../editor/template-pick';
 import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
 import { rosterPanel } from '../editor/roster-input';
+import { KEPT_TAGS, keptDiff } from '../editor/diff-view';
 import { POST_FIND_MAX, POST_FIND_TEXT, postFindFilter } from '../post-find';
 import { DONE_TEXT, editedTime, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
   EDIT_TEXT,
   failKeptText,
+  keptDiffRows,
   loadEditRequest,
   loadEditRequests,
   mediaAfterSubmit,
@@ -604,6 +606,14 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         )
       : null;
 
+    /** 남은 글과 서버 글의 센터가 다르면 그 칸 하나(센터 이름으로) */
+    const centerDiff = (server: Row, kept: Draft) => {
+      const a = (server.center_id as string | null) ?? null;
+      const b = kept.fields.center_id ?? null;
+      if (type === 'admission' || a === b) return null;
+      const name = (id: string | null) => (id ? (pickableCenters(ctx).find((c) => c.id === id)?.name ?? id) : '통합');
+      return { key: 'post.center_id', label: '센터', kind: 'text' as const, before: name(a), after: name(b) };
+    };
     // ── 기기 보관본이 있으면 이어 쓸지 묻기
     let banner: HTMLElement | null = null;
     const stored = restore ? null : loadDraft(key);
@@ -613,7 +623,9 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         'div',
         { class: 'adm-local', role: 'region', 'aria-label': '이 기기에 남은 글', 'data-restore': '' },
         h('p', {}, h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에 남은 글'), ` ${formatDateTime(new Date(stored.savedAt).toISOString())}에 자동 보관한 내용이 있습니다.`),
-        newerOnServer ? h('p', { class: 'adm-help' }, '그 뒤에 서버의 글이 바뀌었습니다. 이어 쓰고 저장하면 서버 내용을 덮어씁니다.') : null,
+        newerOnServer ? h('p', { class: 'adm-help' }, KEPT_TAGS.newer) : null,
+        // E-1: 다른 사람(다른 기기)이 먼저 고친 글 — 덮어쓰기 전에 다른 칸(지금 서버 / 내 글)을 보이고 고르게 한다
+        newerOnServer && reqRow ? keptDiff(keptDiffRows(reqRow, stored), centerDiff(reqRow, stored)) : null,
         h(
           'div',
           { class: 'adm-form__actions' },
@@ -629,7 +641,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
                 openEditor(row, stored, false, edit);
               },
             },
-            '이어 쓰기',
+            newerOnServer ? KEPT_TAGS.useMine : '이어 쓰기',
           ),
           h(
             'button',
@@ -645,7 +657,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
                 for (const url of stored.fresh) if (!inRow.has(url)) await removeMedia(ctx.supabase, url);
               },
             },
-            '버리기',
+            newerOnServer ? KEPT_TAGS.useServer : '버리기',
           ),
         ),
       );

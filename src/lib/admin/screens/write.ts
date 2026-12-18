@@ -190,6 +190,7 @@ import {
   eventChanges,
   eventWithRequest,
   failKeptText,
+  keptDiffRows,
   loadEditRequest,
   mediaAfterSubmit,
   mediaAfterWithdraw,
@@ -201,6 +202,7 @@ import {
   type EditLoad,
   type EditRequest,
 } from '../edit-request';
+import { KEPT_TAGS, keptDiff } from '../editor/diff-view';
 import { PAIR_TEXT, createPair, deletePair, eventPayload, isLostRequest, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, probeEventTargetCols, setPairStatus, updatePair, hasSeatsBundle } from '../event-pair';
 import {
   EMPTY_EVENT_FORM,
@@ -1291,11 +1293,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           ` ${formatDateTime(new Date(d.savedAt).toISOString())}에 이 기기에 자동 보관한 뒤 서버의 글이 바뀌었습니다(서버 ${formatDateTime(str(row?.updated_at))}).`,
         ),
         h('p', { class: 'adm-help' }, '어느 것으로 이어 할지 고르세요. 서버 글로 열면 이 기기에 남은 내용은 지웁니다.'),
+        // E-1: 다른 칸(지금 서버 / 내 글)을 먼저 보인다 — 수정 요청의 바뀐 곳과 같은 부품
+        row ? keptDiff(keptDiffRows(asking() && ereq ? withRequest(row, ereq) : row, d)) : null,
         h(
           'div',
           { class: 'adm-form__actions' },
           h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-conflict-server': '', onclick: () => void choose(false) }, '서버 글로 열기'),
-          h('button', { type: 'button', class: 'adm-btn', 'data-conflict-local': '', onclick: () => void choose(true) }, '이 기기 글로 이어 하기'),
+          h('button', { type: 'button', class: 'adm-btn', 'data-conflict-local': '', onclick: () => void choose(true) }, KEPT_TAGS.useMine),
         ),
       ),
     );

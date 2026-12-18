@@ -335,6 +335,43 @@ export function diffRows(post: AnyRow, event: AnyRow | null, req: EditRequest): 
   return out;
 }
 
+/** 이 기기에 남은 글(자동 보관본)의 칸 — editor/draft.ts Draft 와 같은 모양(이 파일은 DOM · 보관소를 읽지 않으므로 모양만) */
+export interface KeptPost {
+  fields: { center_id: string | null; title: string; category: string; summary: string; body: string; pinned: boolean; consent: boolean };
+  templateData?: unknown;
+  cover: string | null;
+  images: unknown[];
+  files: unknown[];
+}
+
+/**
+ * 이 기기에 남은 글과 지금 서버 글이 다른 칸만 "지금 서버 → 내 글"로(E-1 — 다른 사람이 먼저 고친 글을 [이어 쓰기]로 덮어쓰기 전에 보여 준다).
+ * 칸 이름 · 보이는 꼴은 수정 요청의 바뀐 곳과 같다(맨 위 고정만 더함 — 수정 요청에는 없는 칸).
+ */
+export function keptDiffRows(server: AnyRow, kept: KeptPost): DiffRow[] {
+  const mine: Record<string, unknown> = {
+    title: kept.fields.title,
+    category: kept.fields.category,
+    summary: kept.fields.summary,
+    body: kept.fields.body,
+    cover_url: kept.cover,
+    images: kept.images,
+    attachments: kept.files,
+    consent_confirmed: kept.fields.consent,
+    template_data: kept.templateData ?? null,
+  };
+  const out: DiffRow[] = [];
+  for (const k of POST_KEYS) {
+    const before = normPostValue(k, server[k]);
+    const after = normPostValue(k, mine[k]);
+    if (sameValue(before, after)) continue;
+    const [label, kind] = POST_LABEL[k];
+    out.push({ key: `post.${k}`, label, kind, before, after });
+  }
+  if ((server.pinned === true) !== (kept.fields.pinned === true)) out.push({ key: 'post.pinned', label: '맨 위 고정', kind: 'bool', before: server.pinned === true, after: kept.fields.pinned === true });
+  return out;
+}
+
 /**
  * 요청을 만든 뒤 공개 글(설명회 안내 글이면 짝 일정도)이 바뀌었는가 — 요청할 때 기록한 시각과 지금 고친 시각이 다르면.
  * 기록이 없으면(알 수 없음) 바뀐 것으로 본다(DB post_edit_request_apply 와 같은 판단 — 확인 없이 덮어쓰지 않게).
