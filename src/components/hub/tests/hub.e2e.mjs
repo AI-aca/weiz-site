@@ -930,6 +930,19 @@ test('센터 선택: 좌표가 있는 센터가 있으면 [내 위치에서 가�
     assert.deepEqual(errors, []);
     await context.close();
   }
+  // 위치 권한 거부: 차례는 그대로, 다음 할 일(목록에서 직접 고르기)을 알림(채점 #268 권고 2)
+  const { page, errors, context } = await open('/', 360);
+  const picker = page.locator('#centers');
+  await picker.scrollIntoViewIfNeeded();
+  const before = await picker.locator('.picker__name').allTextContents();
+  await picker.locator('[data-locate]').click();
+  await page.waitForFunction(() => /기본 순서/.test(document.querySelector('#centers [data-notice]')?.textContent ?? ''));
+  assert.equal(await picker.locator('[data-notice]').textContent(), '위치 사용을 허용하지 않아 기본 순서로 보여 드립니다. 아래 목록에서 센터를 직접 골라 주세요.');
+  assert.deepEqual(await picker.locator('.picker__name').allTextContents(), before, '거부: 차례 그대로');
+  assert.equal(await picker.locator('[data-locate]').isDisabled(), false);
+  await picker.screenshot({ path: path.join(SHOTS, 'centers-locate-denied-360.png') });
+  assert.deepEqual(errors, []);
+  await context.close();
 });
 
 /** 넘김 장면 제목(.hs__title): 줄마다 첫 글자 · 잘림(그려진 높이 < 글 높이). text 를 주면 제목 글자를 바꿔 잰다(빌드 자료는 짧은 제목뿐) */
