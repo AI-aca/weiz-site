@@ -1599,6 +1599,40 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     color: var(--c-ink);
   }
 
+  .post-body :global(.post-ev__enrolled) {
+    padding: 2px 10px;
+    border: 1px solid var(--c-on-dark);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
+    font-family: 'WEIZ Post Title', var(--f-body);
+    font-weight: 700;
+    color: var(--c-ink);
+  }
+
+  .post-body :global(.post-ev--closed .post-ev__enrolled),
+  .post-body :global(.post-ev--past .post-ev__enrolled) {
+    border-color: var(--c-accent);
+    background: var(--c-accent);
+    color: var(--c-on-dark);
+  }
+
+  .post-body :global(.post-ev__enrolled-note) {
+    margin-top: 12px;
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--c-surface);
+    font-family: 'WEIZ Post Title', var(--f-body);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--c-ink);
+  }
+
+  .post-body :global(.post-ev--closed .post-ev__enrolled-note),
+  .post-body :global(.post-ev--past .post-ev__enrolled-note) {
+    border: 1px solid var(--c-line-strong);
+    background: var(--c-bg-tint);
+  }
+
   .post-body :global(.post-ev__state) {
     color: var(--c-on-dark-muted);
   }

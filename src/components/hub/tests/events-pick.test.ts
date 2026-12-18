@@ -21,6 +21,8 @@ const ev = (id: string, event_at: string, extra: Partial<PostEvent> = {}): PostE
   apply_until: null,
   location: null,
   target: null,
+  target_grades: [],
+  enrolled_only: false,
   is_visible: true,
   is_closed: false,
   ...extra,

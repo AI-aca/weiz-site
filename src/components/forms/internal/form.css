@@ -221,6 +221,22 @@
   color: var(--c-ink);
 }
 
+.bf-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--c-accent);
+  color: var(--c-on-dark);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.bf-warn {
+  color: var(--c-accent);
+  font-weight: 500;
+}
+
 .bf-actions {
   display: flex;
   flex-wrap: wrap;

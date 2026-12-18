@@ -13,7 +13,19 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { centerBoardCells, hubBoardCells, type BoardCell, type ResultCategory, type ResultTotal, type ResultsLoad } from './results.ts';
-import { EVENT_KIND_LABEL, EVENT_PUBLIC_COLUMNS, canApply, eventEndMs, isEventPast, toPostEvent, type EventKind, type PostEvent } from './post-event.ts';
+import {
+  ENROLLED_BADGE,
+  EVENT_KIND_LABEL,
+  EVENT_PUBLIC_COLUMNS,
+  EVENT_PUBLIC_COLUMNS_LEGACY,
+  canApply,
+  eventEndMs,
+  isEventPast,
+  isMissingEventTargetColumn,
+  toPostEvent,
+  type EventKind,
+  type PostEvent,
+} from './post-event.ts';
 import { noticeKind, type PostSummary } from './posts.ts';
 
 /** 넘김 장면 수 상한(원장님 결정 2026-12-17 Item 157) */
@@ -53,11 +65,16 @@ export function pickHeroEvent<T extends PostEvent>(events: readonly T[], now: nu
 
 /**
  * 설명회 · 간담회 장면 라벨: 어느 센터 일정인지 + 종류("송도센터 · 설명회"). 통합 일정(center_id null)은 hubLabel("다섯 개 센터 통합").
- * 센터 이름을 모르면(감춘 센터 등) 종류만.
+ * 센터 이름을 모르면(감춘 센터 등) 종류만. 재원생 대상 일정은 끝에 " · 재원생 대상"(예약 칸을 열기 전에도 보이게 — PR #250 재채점 고칠 것 #4).
  */
-export function heroEventLabel(e: Pick<PostEvent, 'center_id' | 'kind'>, centerNames: Readonly<Record<string, string>>, hubLabel: string): string {
+export function heroEventLabel(
+  e: Pick<PostEvent, 'center_id' | 'kind'> & { enrolled_only?: boolean },
+  centerNames: Readonly<Record<string, string>>,
+  hubLabel: string,
+): string {
   const scope = e.center_id === null ? hubLabel : (centerNames[e.center_id] ?? null);
-  return scope ? `${scope} · ${EVENT_KIND_LABEL[e.kind]}` : EVENT_KIND_LABEL[e.kind];
+  const base = scope ? `${scope} · ${EVENT_KIND_LABEL[e.kind]}` : EVENT_KIND_LABEL[e.kind];
+  return e.enrolled_only === true ? `${base} · ${ENROLLED_BADGE}` : base;
 }
 
 /** 공지 장면에 줄 수 있는 자리: 다른 장면 수(others)를 빼고 남은 자리, 0 ~ HERO_MAX_NOTICES */
@@ -92,7 +109,9 @@ let cache: Promise<PostEvent[]> | undefined;
 export function readHeroEvents(sb: SupabaseClient | null): Promise<PostEvent[]> {
   cache ??= (async () => {
     if (!sb) return [];
-    const { data, error } = await sb.from('events').select(EVENT_PUBLIC_COLUMNS).eq('is_visible', true).order('event_at', { ascending: true });
+    const query = (cols: string) => sb.from('events').select(cols).eq('is_visible', true).order('event_at', { ascending: true });
+    let { data, error } = await query(EVENT_PUBLIC_COLUMNS);
+    if (error && isMissingEventTargetColumn(error)) ({ data, error } = await query(EVENT_PUBLIC_COLUMNS_LEGACY));
     if (error || !data) {
       console.warn(`[hero] 빌드 시 설명회 조회 실패 → 설명회 장면 없이 빌드 (${error?.message ?? '응답 없음'})`);
       return [];

@@ -23,6 +23,7 @@ export const EDITOR_GROUPS = {
   'ai-write': 2, // 2.0 + 늦은 응답 1건
   'admission-write': 1, // 0.3
   'ai-off': 1, // 관리자 점검 1218 F1 · N2(이 표의 시간을 잰 뒤에 더해짐)
+  'event-target': 1, // PR #250 재채점 2차(설명회 대상 칸 잠금 · 재원생 알림 — 이 표의 시간을 잰 뒤에 더해짐)
   'name-check': 1, // 0.4
   'photo-mask': 1, // 6.6
   'write-concept': 1, // 0.4

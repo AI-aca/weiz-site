@@ -10,6 +10,7 @@
  */
 import { TEMPLATES, templateReady, type ClassRow, type TemplateCode } from '../post-template.ts';
 import type { EventForm } from './post-event-input.ts';
+import { extractTargetGrades, mentionsEnrolled } from './editor/grade-pick.ts';
 import { scopeAllowed } from '../posts.ts';
 import { euroRo } from '../josa.ts';
 
@@ -751,17 +752,28 @@ export function classRows(x: MfExtracted): ClassRow[] {
 /** 설명회 일정 칸(일시는 날짜와 시작 시각이 둘 다 있을 때만 — 지어내지 않는다) */
 export function eventForm(x: MfExtracted, empty: EventForm): EventForm {
   const e = x.facts.event;
-  if (!e) return { ...empty };
+  if (!e) return { ...empty, target_grades: [...empty.target_grades] };
   const date = val(e.date);
   const start = val(e.start_time);
+  const rawTarget = val(e.target);
+  const split = extractTargetGrades(rawTarget);
   return {
     ...empty,
     at: date && start ? `${date}T${start}` : '',
     end: date && start ? val(e.end_time) : '',
     location: val(e.place),
-    target: val(e.target),
+    target: split.rest,
+    target_grades: split.grades,
+    // 재원생 대상은 자료에서 켜지 않는다(부정문 · 섞인 글을 가를 수 없다) — eventEnrolledHint 로 알림만
+    enrolled_only: false,
     capacity: /^\d+$/.test(val(e.capacity)) ? val(e.capacity) : '',
   };
+}
+
+/** 자료(보낸 원문 · 뽑은 대상)에 "재원생"이라는 말이 있는가 — 글 만들기 화면이 재원생 대상 체크 옆에 알림만 보인다(체크는 켜지 않음) */
+export function eventEnrolledHint(x: MfExtracted, sourceText: string): boolean {
+  const t = x.facts.event?.target;
+  return mentionsEnrolled(`${sourceText} ${t ? val(t) : ''}`);
 }
 
 // ── 원장님 확인용 기록 ─────────────────────────────────────

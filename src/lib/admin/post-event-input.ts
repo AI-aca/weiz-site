@@ -17,10 +17,22 @@
 import { textProblem } from '../text-guard.ts';
 import { eunNeun } from '../josa.ts';
 import { MAX_TOPICS, TOPIC_MAX } from '../post-template.ts';
-import { isEventKind, type EventKind } from '../post-event.ts';
+import { isEventKind, normalizeTargetGrades, type EventKind, type EventTargetGrade } from '../post-event.ts';
 
 /** 종류 목록 · 이름 · 검사는 방문자 쪽 공용 파일(post-event.ts) 한 곳에 둔다 — 관리자 화면과 방문자 글의 종류 이름이 갈라지지 않게 */
-export { EVENT_KINDS, EVENT_KIND_LABEL, isEventKind, type EventKind } from '../post-event.ts';
+export {
+  ENROLLED_BADGE,
+  EVENT_KINDS,
+  EVENT_KIND_LABEL,
+  EVENT_TARGET_GRADES,
+  enrolledNoticeText,
+  eventTargetText,
+  formatTargetGrades,
+  isEventKind,
+  normalizeTargetGrades,
+  type EventKind,
+  type EventTargetGrade,
+} from '../post-event.ts';
 
 /** DB 제약(event-notice.sql 5A)과 같은 한도 */
 export const EVENT_LIMITS = { title: 200, location: 100, target: 60, capacityMin: 1, capacityMax: 10000 } as const;
@@ -43,11 +55,25 @@ export interface EventForm {
   apply: string;
   location: string;
   target: string;
+  /** 대상 학년(초1~고3 가운데 여러 개, 비면 제한 없음) */
+  target_grades: EventTargetGrade[];
+  /** 재원생 대상 여부(기본 false) */
+  enrolled_only: boolean;
   /** 정원(숫자 글자, 비우면 없음) — 방문자에게 보이지 않는다 */
   capacity: string;
 }
 
-export const EMPTY_EVENT_FORM: EventForm = { kind: 'briefing', at: '', end: '', apply: '', location: '', target: '', capacity: '' };
+export const EMPTY_EVENT_FORM: EventForm = {
+  kind: 'briefing',
+  at: '',
+  end: '',
+  apply: '',
+  location: '',
+  target: '',
+  target_grades: [],
+  enrolled_only: false,
+  capacity: '',
+};
 
 /** 일정 표(events)에 보낼 값 — event_notice_create 의 p_event 와 events 고치기에 같은 칸 */
 export interface EventValues {
@@ -58,6 +84,8 @@ export interface EventValues {
   apply_until: string | null;
   location: string | null;
   target: string | null;
+  target_grades: EventTargetGrade[];
+  enrolled_only: boolean;
   capacity: number | null;
 }
 
@@ -106,7 +134,7 @@ export function applyUntilIso(applyDate: string, eventAtIso: string | null): str
 
 /** 일정 한 줄(events) → 화면 입력 값 */
 export function eventFormOf(row: Readonly<Record<string, unknown>> | null | undefined): EventForm {
-  if (!row) return { ...EMPTY_EVENT_FORM };
+  if (!row) return { ...EMPTY_EVENT_FORM, target_grades: [] };
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
   const at = kstParts(str(row.event_at));
   const end = kstParts(str(row.ends_at));
@@ -118,6 +146,8 @@ export function eventFormOf(row: Readonly<Record<string, unknown>> | null | unde
     apply: apply ? apply.date : '',
     location: str(row.location),
     target: str(row.target),
+    target_grades: normalizeTargetGrades(row.target_grades),
+    enrolled_only: row.enrolled_only === true,
     capacity: typeof row.capacity === 'number' ? String(row.capacity) : '',
   };
 }
@@ -125,8 +155,18 @@ export function eventFormOf(row: Readonly<Record<string, unknown>> | null | unde
 /** 기기 보관본 · 알 수 없는 값 → 입력 값(모양이 틀린 칸은 비움) */
 export function toEventForm(v: unknown): EventForm {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-  const s = (k: keyof EventForm) => (typeof o[k] === 'string' ? (o[k] as string) : EMPTY_EVENT_FORM[k]);
-  return { kind: s('kind'), at: s('at'), end: s('end'), apply: s('apply'), location: s('location'), target: s('target'), capacity: s('capacity') };
+  const s = (k: 'kind' | 'at' | 'end' | 'apply' | 'location' | 'target' | 'capacity') => (typeof o[k] === 'string' ? (o[k] as string) : EMPTY_EVENT_FORM[k]);
+  return {
+    kind: s('kind'),
+    at: s('at'),
+    end: s('end'),
+    apply: s('apply'),
+    location: s('location'),
+    target: s('target'),
+    target_grades: normalizeTargetGrades(o.target_grades),
+    enrolled_only: o.enrolled_only === true,
+    capacity: s('capacity'),
+  };
 }
 
 function lineProblem(text: string, label: string, max: number): string | null {
@@ -191,7 +231,18 @@ export function validateEventForm(form: EventForm, title: string): { problems: E
   if (problems.length || !eventAt || !isEventKind(form.kind)) return { problems, values: null };
   return {
     problems,
-    values: { kind: form.kind, title: t, event_at: eventAt, ends_at: endsAt, apply_until: applyUntil, location: location || null, target: target || null, capacity },
+    values: {
+      kind: form.kind,
+      title: t,
+      event_at: eventAt,
+      ends_at: endsAt,
+      apply_until: applyUntil,
+      location: location || null,
+      target: target || null,
+      target_grades: normalizeTargetGrades(form.target_grades),
+      enrolled_only: form.enrolled_only === true,
+      capacity,
+    },
   };
 }
 

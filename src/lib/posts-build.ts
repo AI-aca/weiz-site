@@ -6,7 +6,7 @@
 import { getSupabase } from './supabase';
 import { POST_COLUMNS, comparePosts, toPost, type Post, type PostType } from './posts';
 import { inScope, type Scope } from './posts-data';
-import { EVENT_PUBLIC_COLUMNS, toPostEvent, type PostEvent } from './post-event';
+import { EVENT_PUBLIC_COLUMNS, EVENT_PUBLIC_COLUMNS_LEGACY, isMissingEventTargetColumn, toPostEvent, type PostEvent } from './post-event';
 import { STORY_PHOTO_PREFIX, photoOrder } from './notice-photo';
 import { photoCountOf, postPhotoSet } from './images';
 import { admissionTable } from './card-table';
@@ -43,7 +43,9 @@ async function loadEvents(): Promise<Map<string, PostEvent>> {
   const sb = getSupabase();
   if (!sb || ids.size === 0) return map;
   try {
-    const { data, error } = await sb.from('events').select(EVENT_PUBLIC_COLUMNS).eq('is_visible', true).limit(5000);
+    const query = (cols: string) => sb.from('events').select(cols).eq('is_visible', true).limit(5000);
+    let { data, error } = await query(EVENT_PUBLIC_COLUMNS);
+    if (error && isMissingEventTargetColumn(error)) ({ data, error } = await query(EVENT_PUBLIC_COLUMNS_LEGACY));
     if (error || !data) {
       console.warn(`[posts] 빌드 시 안내 글 일정 조회 실패 → 일정 상자 없이 빌드 (${error?.message ?? '응답 없음'})`);
       return map;

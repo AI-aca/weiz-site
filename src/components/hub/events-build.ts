@@ -5,25 +5,24 @@
  */
 import { getCenters } from '../../lib/centers';
 import { getSupabase } from '../../lib/supabase';
-import { EVENT_COLUMNS, eventShown, pickListEvents, toEvent, type EventRow } from './hub-data';
+import { EVENT_COLUMNS, EVENT_COLUMNS_LEGACY, eventShown, pickListEvents, toEvent, type EventRow } from './hub-data';
+import { isMissingEventTargetColumn } from '../../lib/post-event';
 
 let cache: Promise<EventRow[]> | undefined;
 
 async function load(): Promise<EventRow[]> {
   const sb = getSupabase();
   if (!sb) return [];
-  const { data, error } = await sb
-    .from('events')
-    .select(EVENT_COLUMNS)
-    .eq('is_visible', true)
-    .order('event_at', { ascending: true });
+  const query = (cols: string) => sb.from('events').select(cols).eq('is_visible', true).order('event_at', { ascending: true });
+  let { data, error } = await query(EVENT_COLUMNS);
+  if (error && isMissingEventTargetColumn(error)) ({ data, error } = await query(EVENT_COLUMNS_LEGACY));
   if (error || !data) {
     console.warn(`[events] 빌드 시 설명회 조회 실패 → 상세 페이지 없이 빌드 (${error?.message ?? '응답 없음'})`);
     return [];
   }
   // 감춘 센터의 일정은 뺀다(상세 페이지 · 목록 · 구조화 자료에 나오지 않게)
   const names = Object.fromEntries((await getCenters()).map((c) => [c.id, c.name]));
-  return (data as Record<string, unknown>[])
+  return (data as unknown as Record<string, unknown>[])
     .map(toEvent)
     .filter((e): e is EventRow => e !== null && eventShown(e.center_id, names));
 }

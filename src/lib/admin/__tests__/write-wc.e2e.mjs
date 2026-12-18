@@ -275,7 +275,9 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-memo-result="ok"]').waitFor();
       assert.equal(await page.locator('[data-field="ev_at"]').inputValue(), '2027-01-16T10:30');
       assert.equal(await page.locator('[data-field="ev_location"]').inputValue(), '3층 강의실');
-      assert.equal(await page.locator('[data-field="ev_target"]').inputValue(), '중1~2 학부모');
+      assert.equal(await page.locator('[data-field="ev_target"]').inputValue(), '학부모');
+      assert.equal(await page.locator('[data-target-grades-pick] [data-grade-btn="중1"]').getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('[data-target-grades-pick] [data-grade-btn="중2"]').getAttribute('aria-pressed'), 'true');
       assert.equal(await page.locator('[data-field="ev_capacity"]').inputValue(), '30');
       assert.equal(await fold.evaluate((d) => d.open), true, '값이 든 접기가 펼쳐지지 않았습니다');
       assert.equal(await moreLabelLines(page, 'event_notice'), 1, '[더 넣기] 글자가 두 줄로 꺾입니다');

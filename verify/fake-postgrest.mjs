@@ -93,8 +93,8 @@ function orCondition(expr) {
 
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or', 'columns']);
 
-/** anon 이 읽을 수 있는 events 칸(운영 칸 권한 — supabase/schema.sql 5F-1 grant 에서 5F-2 capacity 회수) */
-export const ANON_EVENT_COLUMNS = new Set(['id', 'center_id', 'kind', 'title', 'event_at', 'ends_at', 'apply_until', 'location', 'target', 'body', 'is_visible', 'is_closed', 'status', 'published_at', 'updated_at']);
+/** anon 이 읽을 수 있는 events 칸(운영 칸 권한 — supabase/schema.sql 5F-1 · 5F-2 + 묶음 ET target_grades · enrolled_only) */
+export const ANON_EVENT_COLUMNS = new Set(['id', 'center_id', 'kind', 'title', 'event_at', 'ends_at', 'apply_until', 'location', 'target', 'target_grades', 'enrolled_only', 'body', 'is_visible', 'is_closed', 'status', 'published_at', 'updated_at']);
 
 /** 칸 목록 글자("id, kind" · "" · "*")가 anon events 칸 권한 안인가. 빈 목록 · * 는 표 전체 권한이 필요해 거절 */
 function anonEventColumnsOk(cols) {

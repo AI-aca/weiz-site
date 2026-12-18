@@ -7,7 +7,23 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { phoneTelHref } from './phone.ts';
-import { canApply, EVENT_KIND_LABEL, eventWhenText, toPostEvent, type EventKind } from './post-event.ts';
+import {
+  canApply,
+  ENROLLED_BADGE,
+  enrolledNoticeText,
+  EVENT_KIND_LABEL,
+  EVENT_PUBLIC_COLUMNS,
+  EVENT_PUBLIC_COLUMNS_LEGACY,
+  eventTargetText,
+  eventWhenText,
+  gradeMismatchNotice,
+  isMissingEventTargetColumn,
+  toPostEvent,
+  type EventKind,
+  type EventTargetGrade,
+} from './post-event.ts';
+
+export { ENROLLED_BADGE, enrolledNoticeText, eventTargetText, gradeMismatchNotice };
 
 // ── 선택지 ────────────────────────────────────────────────
 
@@ -372,6 +388,10 @@ export interface UpcomingEvent {
   /** 종류(설명회 · 간담회 · 행사 — 고르기 칸의 일정마다 앞에 보인다, 원장님 2026-12-18) · 대상(있으면 고른 일정 줄에 "대상: …") */
   kind?: EventKind;
   target?: string | null;
+  /** 대상 학년(초1~고3 가운데 여러 개, 비면 제한 없음) */
+  target_grades?: EventTargetGrade[];
+  /** 재원생 대상 여부(기본 false) */
+  enrolled_only?: boolean;
 }
 
 /**
@@ -379,6 +399,7 @@ export interface UpcomingEvent {
  * 정원(capacity)은 읽지 않는다. 걸러도 목록을 띄운 뒤 마감될 수 있어 DB 가 한 번 더 막는다(eventRejectText).
  * 설정이 없거나(client null) 조회에 실패하면 null — 화면은 0건(종류 바꾸기 단추 안내)과 나눠
  * "불러오지 못했습니다" + 다시 불러오기를 보인다(최종 점검 2부 D 2-②, 2026-12-16). 센터 id 꼴이 틀리면 빈 목록.
+ * 새 칸(target_grades · enrolled_only)이 아직 없는 운영 DB 에서는 기존 칸 목록으로 1회 다시 읽어 깨지지 않게 한다.
  */
 export async function fetchUpcomingEvents(
   client: Client | null,
@@ -388,21 +409,35 @@ export async function fetchUpcomingEvents(
   if (!/^[a-z]+$/.test(centerId)) return [];
   if (!client) return null;
   try {
-    const { data, error } = await client
-      .from('events')
-      .select('id,kind,title,event_at,ends_at,center_id,location,target,apply_until,is_visible,is_closed')
-      .eq('is_visible', true)
-      .eq('is_closed', false)
-      .gte('event_at', now.toISOString())
-      .or(`center_id.eq.${centerId},center_id.is.null`)
-      .order('event_at')
-      .limit(50);
+    const query = (cols: string) =>
+      client
+        .from('events')
+        .select(cols)
+        .eq('is_visible', true)
+        .eq('is_closed', false)
+        .gte('event_at', now.toISOString())
+        .or(`center_id.eq.${centerId},center_id.is.null`)
+        .order('event_at')
+        .limit(50);
+    let { data, error } = await query(EVENT_PUBLIC_COLUMNS);
+    if (error && isMissingEventTargetColumn(error)) ({ data, error } = await query(EVENT_PUBLIC_COLUMNS_LEGACY));
     if (error || !Array.isArray(data)) return null;
     return (data as unknown[])
       .map((r) => toPostEvent(r))
       .filter((e): e is NonNullable<typeof e> => e !== null && canApply(e, now.getTime()))
       .slice(0, 20)
-      .map((e) => ({ id: e.id, kind: e.kind, title: e.title, event_at: e.event_at, center_id: e.center_id, ends_at: e.ends_at, location: e.location, target: e.target }));
+      .map((e) => ({
+        id: e.id,
+        kind: e.kind,
+        title: e.title,
+        event_at: e.event_at,
+        center_id: e.center_id,
+        ends_at: e.ends_at,
+        location: e.location,
+        target: e.target,
+        target_grades: e.target_grades,
+        enrolled_only: e.enrolled_only,
+      }));
   } catch {
     return null;
   }
@@ -421,12 +456,18 @@ export function eventLabel(event: Pick<UpcomingEvent, 'title' | 'event_at' | 'en
 /**
  * 고른 설명회 줄(점검 M6): 고르기 칸은 좁은 폭(360)에서 이름이 잘리므로 칸 아래에 이름 · 일시 · 장소를 따로 보인다.
  * 창 안 예약의 일정 줄(posts/reserve.ts)과 같은 글: 일시는 고르기 칸과 같은 eventWhenText, 장소는 있을 때만.
- * target: 대상(events.target)이 있을 때만 "대상: …"(원장님 2026-12-18), 없으면 null — 화면은 그 줄을 숨긴다.
+ * target: 대상 학년 범위 + 덧붙이는 말이 있을 때만 "대상: …"(원장님 2026-12-18), 없으면 null — 화면은 그 줄을 숨긴다.
+ * enrolled: 재원생 대상이면 종류에 맞춘 안내 한 줄(배지와 함께), 아니면 null.
  */
-export function eventPickText(event: UpcomingEvent, now?: string | number | Date): { title: string; detail: string; target: string | null } {
+export function eventPickText(
+  event: UpcomingEvent,
+  now?: string | number | Date,
+): { title: string; detail: string; target: string | null; enrolled: string | null } {
   const when = eventWhenText({ event_at: event.event_at, ends_at: event.ends_at ?? null }, now);
-  const target = event.target?.trim() ? `대상: ${event.target.trim()}` : null;
-  return { title: event.title, detail: event.location ? `${when} · ${event.location}` : when, target };
+  const t = eventTargetText(event);
+  const target = t ? `대상: ${t}` : null;
+  const enrolled = event.enrolled_only ? enrolledNoticeText(event.kind ?? 'briefing') : null;
+  return { title: event.title, detail: event.location ? `${when} · ${event.location}` : when, target, enrolled };
 }
 
 /** 화면에 보일 전화 링크. 첫 번호의 숫자·+ 만 남긴다("032-831-1552 / 1553" → tel:0328311552, src/lib/phone.ts). */
