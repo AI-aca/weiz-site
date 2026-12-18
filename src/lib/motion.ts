@@ -58,6 +58,30 @@ function animate(el: Element, keyframes: Keyframe[], { delay, duration, easing =
   );
 }
 
+/** 올라오기만(투명도 그대로) — 단추는 흐리게 보이는 구간 없이(다듬기 9차 5) */
+function riseUp(distance: number): Keyframe[] {
+  const y = Math.round(distance * factor());
+  return [{ transform: `translateY(${y}px)` }, { transform: 'translateY(0)' }];
+}
+
+/**
+ * keep(머리 [상담 예약] 단추)을 담지 않은 가장 큰 가지들 — 머리를 통째로 흐리게 하면 단추도 흐려지므로, 단추를 뺀 나머지만 흐렸다 보이게 한다.
+ * keep 이 없으면 root 하나.
+ */
+export function fadeTargetsAround(root: Element, keep: Element | null): Element[] {
+  if (!keep || !root.contains(keep)) return [root];
+  const out: Element[] = [];
+  const visit = (node: Element) => {
+    for (const child of node.children) {
+      if (child === keep) continue;
+      if (child.contains(keep)) visit(child);
+      else out.push(child);
+    }
+  };
+  visit(root);
+  return out;
+}
+
 function fadeUp(distance: number): Keyframe[] {
   const y = Math.round(distance * factor());
   return [
@@ -112,8 +136,13 @@ function runIntro() {
   const fcp = performance.getEntriesByName('first-contentful-paint')[0];
   if (fcp && performance.now() - fcp.startTime > 300) return;
 
+  // 머리: 투명 → 보임. 단 [상담 예약] 단추는 처음부터 또렷하게(흐린 단추가 캡처 · 느린 기기에서 오래 보였다 — 다듬기 9차 5)
   const header = document.querySelector(sel('hero-header'));
-  if (header) animate(header, [{ opacity: 0 }, { opacity: 1 }], { delay: 0.05, duration: 1.0 });
+  if (header) {
+    for (const part of fadeTargetsAround(header, header.querySelector('.site-header__cta, .center-header__cta'))) {
+      animate(part, [{ opacity: 0 }, { opacity: 1 }], { delay: 0.05, duration: 1.0 });
+    }
+  }
 
   if (media) {
     animate(media, [{ clipPath: 'inset(100% 0 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], {
@@ -143,8 +172,9 @@ function runIntro() {
 
   const desc = document.querySelector(sel('hero-desc'));
   if (desc) animate(desc, fadeUp(20), { delay: 0.8, duration: 1.0 });
+  // 단추 줄: 올라오기만(투명도는 처음부터 1). 전에는 페이드 업이라 0.2~1.4초(느린 기기 2.5~4.5초) 흐린 단추가 보였다(다듬기 9차 5)
   const actions = document.querySelector(sel('hero-actions'));
-  if (actions) animate(actions, fadeUp(20), { delay: 1.0, duration: 1.0 });
+  if (actions) animate(actions, riseUp(20), { delay: 1.0, duration: 1.0 });
 
   const all = introAnimations.map((a) => a.finished);
   Promise.allSettled(all).then(() => restoreTitle?.());

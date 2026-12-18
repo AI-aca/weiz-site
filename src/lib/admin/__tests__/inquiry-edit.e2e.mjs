@@ -278,6 +278,11 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
       await page.locator('.adm-card', { hasText: '전화예약' }).waitFor();
       // 목록 카드에도 상세 창과 같은 "관리자가 넣음 (넣은 사람)"(첫 채점 권고 7)
       assert.ok((await page.locator('.adm-card', { hasText: '전화예약' }).locator('.adm-card__meta').allTextContents()).includes(`관리자가 넣음 (${MANAGER.name})`), `${width}: 카드에 관리자가 넣음`);
+      // 글자 찾기 중인 카드에도(묶음이 있을 때 그 칸을 더 읽음, 다듬기 9차 2)
+      await page.locator('[data-find-text]').fill('전화예약');
+      await page.locator('[data-find-submit]').click();
+      await page.locator('.adm-count', { hasText: '1' }).first().waitFor();
+      assert.ok((await page.locator('.adm-card', { hasText: '전화예약' }).locator('.adm-card__meta').allTextContents()).includes(`관리자가 넣음 (${MANAGER.name})`), `${width}: 찾기 카드에 관리자가 넣음`);
     });
   }
 
@@ -345,10 +350,15 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
     // 유치부를 고르면 방문자 양식처럼 "유치원 (선택)", 되돌리면 "학교 (필수)"(PR #260 재채점 권고 1)
     const schoolLabel = form.locator('.adm-field > label').filter({ hasText: /^(학교|유치원)/ });
     const g0 = await form.getByLabel('학년').inputValue();
+    // 도움말 "유치부(7세)는 비워도 됩니다."는 넣기 양식처럼 유치부일 때만(PR #265 채점 권고 3)
+    const kinderHelp = form.getByText('유치부(7세)는 비워도 됩니다.');
+    assert.equal(await kinderHelp.isVisible(), false, '유치부가 아닌데 도움말이 보임');
     await form.getByLabel('학년').selectOption('유치부(7세)');
     assert.equal((await schoolLabel.innerText()).replace(/\s+/g, ' ').trim(), '유치원 (선택)');
+    assert.equal(await kinderHelp.isVisible(), true);
     await form.getByLabel('학년').selectOption(g0);
     assert.equal((await schoolLabel.innerText()).replace(/\s+/g, ' ').trim(), '학교 (필수)');
+    assert.equal(await kinderHelp.isVisible(), false);
     await form.getByLabel('학교').fill('청라중');
     await form.locator('[data-edit-save]').click();
     await page.locator('dialog[open] [data-detail-notice]').waitFor();

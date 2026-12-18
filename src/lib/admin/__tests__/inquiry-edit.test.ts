@@ -18,6 +18,7 @@ import {
   editInitial,
   entryText,
   adminEntryLabel,
+  INQUIRY_ENTRY_COLUMNS,
   inquiryEditReady,
   isMissingFn,
   saveInquiryEdit,
@@ -141,7 +142,7 @@ test('접수한 곳 줄: 칸이 없는 DB 면 없음 · 관리자 입력은 넣�
 test('예약함 설정 · 목록 엔진이 고치기 · 넣기를 잇는다(상세 창 안 묶음 · 단추 줄 맨 앞 · 접수한 곳 줄 · 상세 다시 열기)', () => {
   const read = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const inbox = read('screens/inbox.ts');
-  assert.match(inbox, /edit: \{\n\s+ready: editReadiness,\n\s+block: \(row, ctx, ready, refresh\) => editBlock\(/);
+  assert.match(inbox, /edit: \{\n\s+ready: editReadiness,\n\s+listColumns: INQUIRY_ENTRY_COLUMNS,\n\s+block: \(row, ctx, ready, refresh\) => editBlock\(/);
   assert.match(inbox, /createButton: \(ctx, ready, opened\) => createButton\(/);
   assert.match(inbox, /\['접수한 곳', entry\.by\]/);
   assert.match(inbox, /entry\?\.consent \?\? '동의함'/);
@@ -163,4 +164,15 @@ test('목록 카드 · 내려받기 파일의 "관리자가 넣음": 관리자�
 
 test('넣기 단추 이름은 관리자 화면의 새로 만들기 단추 꼴(D4 "새 ○○ 넣기")', () => {
   assert.match(INQUIRY_EDIT_TEXT.create, /^새 .+ \S*(쓰기|만들기|넣기)$/);
+});
+
+test('내려받기 파일은 직원 이름 없이 "관리자가 넣음"만(PR #265 채점 권고 4), 화면 카드는 이름까지 · 찾기 카드에 더 읽는 칸', () => {
+  const row = { privacy_method: 'verbal', entered_by: 'u1', entered_by_name: '송도 관리자' };
+  assert.equal(adminEntryLabel(row, false), '관리자가 넣음');
+  assert.equal(adminEntryLabel(row), '관리자가 넣음 (송도 관리자)');
+  assert.equal(adminEntryLabel({ privacy_method: 'form', entered_by: null }, false), '');
+  assert.equal(INQUIRY_ENTRY_COLUMNS, 'entered_by,entered_by_name,privacy_method');
+  const inbox = readFileSync(new URL('../screens/inbox.ts', import.meta.url), 'utf8');
+  assert.match(inbox, /adminEntryLabel\(r, false\)/, '내려받기 줄은 이름 없이');
+  assert.doesNotMatch(inbox, /adminEntryLabel\(r\)/);
 });

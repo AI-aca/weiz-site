@@ -138,7 +138,7 @@ for (const width of [360, 1280]) {
     assert.equal(await img.isVisible(), true);
     assert.match(await img.getAttribute('src'), /^blob:/);
     assert.equal(await img.evaluate((el) => el.complete && el.naturalWidth), 48);
-    assert.equal(await panel.getAttribute('data-ai-image-edge'), '21,46,88', '가장자리 평균 색(#152E58)');
+    assert.equal(await panel.getAttribute('data-ai-image-edge'), '36,68,120', '가장자리 평균 색(#244478 — 다듬기 9차 새 톤)');
     assert.equal(uploads(log).length, 0, '미리보기에서 올림');
     await checkScreen(page, `미리보기 ${width}`, width);
     await panel.scrollIntoViewIfNeeded();

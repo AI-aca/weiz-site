@@ -462,8 +462,9 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-photo-open="1"]').click();
     await page.locator('[data-photo-big][open]').waitFor();
     await page.locator('[data-photo-big-close]').click();
+    // 사진을 열면 안내가 바로 지워진다(칸을 다시 누르기 전에도, PR #265 채점 권고 2)
+    assert.equal(await page.locator('[data-photo-seen-hint]').textContent(), '', '사진을 연 뒤에도 안내가 남음');
     await page.locator('[data-photo-seen]').check();
-    assert.equal(await page.locator('[data-photo-seen-hint]').textContent(), '');
     await applyTwice(page);
     assert.equal(rpcs(log, 'post_edit_request_apply').length, 1, '옛 사진 글의 요청을 반영하지 못했습니다');
     await page.getByText('반영했습니다. 공개 글이 바뀌었습니다.').waitFor();

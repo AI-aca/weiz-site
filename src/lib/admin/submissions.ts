@@ -76,6 +76,8 @@ export interface SubmissionConfig {
 export interface SubmissionEdit {
   /** 화면을 열 때 한 번: 묶음이 있는지(없으면 두 단추가 "준비 중") */
   ready(ctx: AdminContext): Promise<string>;
+  /** 묶음이 있을 때(ready 가 'ready' · 'denied' — 함수가 있으면 칸도 있다) 글자 찾기 카드에 더 읽는 칸(listSelect 뒤에 붙임) */
+  listColumns?: string;
   /** 상세 창 안 고치기 묶음(null 이면 없음). 저장하면 refresh(글) — 그 줄을 다시 읽어 상세를 새로 연다 */
   block(row: Submission, ctx: AdminContext, ready: Promise<string>, refresh: (message: string) => Promise<void>): HTMLElement | null;
   /** 단추 줄의 직접 넣기(null 이면 없음). 넣으면 opened(새 줄 id, 글) — 목록을 다시 읽고 새 줄 상세를 연다 */
@@ -202,6 +204,11 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   // 직접 넣기(예약함 — 묶음 IE): 단추 줄 맨 앞. 묶음 확인은 화면을 열 때 한 번(상세 창 고치기와 같이 쓴다)
   const editReady: Promise<string> | null = config.edit ? config.edit.ready(ctx) : null;
   const createNode = config.edit && editReady ? (config.edit.createButton?.(ctx, editReady, openNew) ?? null) : null;
+  // 글자 찾기 카드에도 "관리자가 넣음"(다듬기 9차 2): 묶음이 있다고 확인된 뒤에만 그 칸을 더 읽는다(묶음 전 DB 에서 찾기가 깨지지 않게)
+  let editCols = '';
+  void editReady?.then((s) => {
+    if (config.edit?.listColumns && (s === 'ready' || s === 'denied')) editCols = `,${config.edit.listColumns}`;
+  });
   if (createNode) newRow.append(createNode);
   if (ctx.isOwner) newRow.append(exportBtn);
   if (createNode || ctx.isOwner) body.append(newRow);
@@ -419,7 +426,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   type Read = { rows: Submission[]; capped: boolean; error: null } | { rows: null; error: { message?: string; code?: string }; filtered: boolean } | { rows: null; invalid: string; error: null };
 
   /** 글자 찾기에 읽는 칸: listSelect + 숨김 칸(칸이 있는 DB) */
-  const findSelect = (): string => (config.listSelect ? `${config.listSelect}${hide && hideReady !== false ? `,${hide.column}` : ''}` : config.select);
+  const findSelect = (): string => (config.listSelect ? `${config.listSelect}${hide && hideReady !== false ? `,${hide.column}` : ''}${editCols}` : config.select);
   /** listSelect 로 읽은 줄(상세를 열 때 나머지 칸을 한 건 읽는다) */
   const partial = new WeakSet<Submission>();
   /** matchSelect 로만 읽은 줄(카드를 그리기 전에 listSelect 칸을 읽는다) */
