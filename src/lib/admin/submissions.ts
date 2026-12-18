@@ -20,6 +20,7 @@ import { EXPORT_LOG_TEXT, mayDownload, type ExportFilters, type ExportLogResult,
 import { clear, emptyText, errorRow, errorText, formatPhone, h, loadErrorText, maskPhone, notice, telHref, toast, uid } from './dom';
 import { euroRo, eulReul } from '../josa';
 import { revealBox } from './field-error';
+import { MEMO_DRAFT, readKeep, writeKeep } from './session-keep';
 import { labelOf, type Option } from './labels';
 
 /** 여러 센터 관리자가 "맡은 센터 전체"를 볼 때 내려받기 안내(Item 166 — 내려받기는 센터마다) */
@@ -181,32 +182,33 @@ export interface SubmissionRemove {
 const PAGE = 20;
 const CSV_LIMIT = 5000;
 
-/** 저장하지 못한 관리자 메모를 이 창(탭)에 잠시 남기는 열쇠 앞글자(sessionStorage — 탭을 닫으면 사라진다, 관리자 점검 1219 A-6) */
-const MEMO_DRAFT = 'weiz.admin.memo-draft.';
-export const MEMO_TEXT = {
-  kept: '적은 메모는 이 창에 남겨 두었습니다. 다시 로그인한 뒤 이 예약을 열면 되살아납니다(창을 닫으면 사라집니다).',
-  notKept: '적은 메모를 이 기기에 남기지 못했습니다. 따로 적어 두세요.',
-  restored: '저장하지 못했던 메모를 되살렸습니다. [메모 저장]을 눌러야 저장됩니다.',
-} as const;
-
-function readDraft(key: string): string | null {
+/**
+ * 저장하지 못한 관리자 메모를 이 창(탭)에 잠시 남긴다(sessionStorage — 탭을 닫으면 사라진다, 관리자 점검 1219 A-6).
+ * 열쇠 = 앞글자 + 관리자 id + 표 + 예약 id, 로그아웃하면 지운다(session-keep.ts). 값 = { text: 적은 글, base: 그때 서버 메모 } —
+ * 되살릴 때 서버 메모가 그 사이 바뀌었으면 알린다(채점 #269 권고 R1).
+ */
+interface MemoDraft {
+  text: string;
+  base: string;
+}
+function readMemoDraft(key: string): MemoDraft | null {
+  const raw = readKeep(key);
+  if (raw === null) return null;
   try {
-    return sessionStorage.getItem(key);
+    const v = JSON.parse(raw) as Partial<MemoDraft>;
+    return typeof v.text === 'string' && typeof v.base === 'string' ? { text: v.text, base: v.base } : null;
   } catch {
     return null;
   }
 }
+export const MEMO_TEXT = {
+  kept: '적은 메모는 이 창에 남겨 두었습니다. 다시 로그인한 뒤 이 예약을 열면 되살아납니다(창을 닫으면 사라집니다).',
+  notKept: '적은 메모를 이 기기에 남기지 못했습니다. 따로 적어 두세요.',
+  restored: '저장하지 못했던 메모를 되살렸습니다. [메모 저장]을 눌러야 저장됩니다.',
+  /** 되살린 글을 적은 뒤 다른 관리자가 서버 메모를 바꿨을 때 */
+  changed: (server: string) => `그 사이 서버 메모가 바뀌었습니다. 지금 서버 메모: "${server || '(비어 있음)'}". [메모 저장]을 누르면 아래 글로 바뀝니다 — 서버 메모를 함께 옮겨 적을지 확인하세요.`,
+} as const;
 
-/** value null 이면 지운다. 남겼으면 true */
-function writeDraft(key: string, value: string | null): boolean {
-  try {
-    if (value === null) sessionStorage.removeItem(key);
-    else sessionStorage.setItem(key, value);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** 화면 주소에서 조건 이름을 지운다(방문 기록을 늘리지 않음) */
 export function dropParams(names: readonly string[]): void {
@@ -845,10 +847,19 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       const area = h('textarea', { id, class: 'adm-input adm-textarea', rows: 4 });
       area.value = typeof row[memoColumn] === 'string' ? (row[memoColumn] as string) : '';
       // 저장하지 못한 메모(로그인 만료 · 끊김)를 이 창(탭)에 남겨 두었으면 되살린다(관리자 점검 1219 A-6 — 탭을 닫으면 사라지는 보관함)
-      const draftKey = `${MEMO_DRAFT}${config.table}.${row.id}`;
-      const draft = readDraft(draftKey);
-      const restored = draft !== null && draft !== area.value ? h('p', { class: 'adm-help', role: 'status', 'data-memo-restored': '' }, MEMO_TEXT.restored) : null;
-      if (restored && draft !== null) area.value = draft;
+      const draftKey = `${MEMO_DRAFT}${ctx.admin.id}.${config.table}.${row.id}`;
+      const draft = readMemoDraft(draftKey);
+      const server = area.value;
+      const restored =
+        draft && draft.text !== server
+          ? h(
+              'div',
+              { 'data-memo-restored': '' },
+              h('p', { class: 'adm-help', role: 'status' }, MEMO_TEXT.restored),
+              draft.base !== server ? h('p', { class: 'adm-lock-note', role: 'note', 'data-memo-changed': '' }, MEMO_TEXT.changed(server)) : null,
+            )
+          : null;
+      if (restored && draft) area.value = draft.text;
       const save = h('button', { type: 'button', class: 'adm-btn' }, '메모 저장');
       // 서버가 거절한 글: [메모 저장] 바로 아래(단추 가까이 — 총괄 결정 2026-12-15, 4초 뒤 사라지는 알림 띠 대신)
       const memoError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-memo-error': '' });
@@ -861,13 +872,14 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         const { error } = await ctx.supabase.from(config.table).update({ [memoColumn]: value }).eq('id', row.id);
         save.disabled = false;
         if (error) {
-          const kept = writeDraft(draftKey, area.value);
+          const base = typeof row[memoColumn] === 'string' ? (row[memoColumn] as string) : '';
+          const kept = writeKeep(draftKey, JSON.stringify({ text: area.value, base } satisfies MemoDraft));
           memoError.textContent = `${errorText(error)} ${kept ? MEMO_TEXT.kept : MEMO_TEXT.notKept}`;
           memoError.hidden = false;
           revealBox(memoError);
           return;
         }
-        writeDraft(draftKey, null);
+        writeKeep(draftKey, null);
         restored?.remove();
         row[memoColumn] = value;
         memoDone.textContent = '메모를 저장했습니다.';

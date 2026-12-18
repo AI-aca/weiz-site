@@ -12,6 +12,7 @@ import { clear, h } from './dom';
 import { accountDraftCount, forgetAccount, notePurged, purgeExpired, purgedText, takePurged, watchOtherTabLogout } from './editor/draft';
 import { FLUSH_EVENT } from './editor/post-form';
 import { forgetHandoffs } from './make-from-handoff';
+import { forgetSessionKeeps } from './session-keep';
 import { removeMedia } from './media';
 import { sweepOrphans } from './editor/orphans';
 import { refreshNavCount } from './review-queue';
@@ -195,6 +196,8 @@ export async function logout(supabase: SupabaseClient, adminId: string | null): 
   }
   // 자료로 만들기가 이 탭에 잠깐 둔 넘기기 글도(관리자와 관계없이 — 다음 사람이 같은 탭에서 읽지 못하게)
   forgetHandoffs();
+  // 저장 못 한 예약 메모 · 묶음 표시 되돌리기 기록(이 탭 sessionStorage, 채점 #269 권고 R1)
+  forgetSessionKeeps();
   await supabase.auth.signOut();
   location.assign('/admin/login/');
 }
@@ -339,6 +342,7 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
   watchOtherTabLogout(() => {
     otherTabLogout = true;
     forgetHandoffs();
+    forgetSessionKeeps();
     runUnmounts();
     signedOut();
   });
