@@ -15,7 +15,6 @@ import {
   INTEREST_OPTIONS,
   MESSAGE_MAX,
   eventRejectText,
-  isSunday,
   isValidPhone,
   normalizePhone,
   readLastSubmit,
@@ -56,12 +55,6 @@ test('연락처: 하이픈 제거 후 01X 형식만 통과', () => {
   assert.ok(!isValidPhone('0212345678'));
   assert.ok(!isValidPhone('01212345678'));
   assert.ok(!isValidPhone('010123456789'));
-});
-
-test('일요일 판정', () => {
-  assert.ok(isSunday('2026-11-29'));
-  assert.ok(!isSunday('2026-11-30'));
-  assert.ok(!isSunday('not-a-date'));
 });
 
 test('예약 검증: 올바른 입력은 오류 없음', () => {

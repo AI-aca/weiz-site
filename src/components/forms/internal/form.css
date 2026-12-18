@@ -276,6 +276,35 @@
   color: var(--c-body);
 }
 
+/* 접수 요약(방금 보낸 내용): 이름 칸 | 값 두 열 */
+.bf-summary {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--c-bg-alt);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.bf-summary div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.bf-summary dt {
+  color: var(--c-muted);
+}
+
+.bf-summary dd {
+  margin: 0;
+  color: var(--c-ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
 .bf-phone-empty {
   display: inline-flex;
   align-items: center;

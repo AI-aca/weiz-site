@@ -3,6 +3,8 @@
  * - 예약 종류에 따라 설명회·상담 방식·희망 일시 칸을 보이거나 숨긴다.
  * - 통합 양식은 센터를 바꾸면 동의문 법인명·방침 링크·전화 안내를 바꾼다.
  * - 제출: 검증 → 스팸 1단계 → inquiries.insert() → 접수 완료 화면.
+ * - 날짜 · 시간 맞추기(센터 쉬는 요일 · 평일/토요일 · 오늘 지난 시간), 접수 요약, [다른 자녀 예약하기]는 lib/booking-more.ts —
+ *   첫 화면 JS 예산(docs/09) 밖에서 양식을 처음 만질 때 · 제출 때 받는다(글 속 예약 창 posts/reserve.ts 와 같은 조각).
  */
 import {
   EVENT_GROUP,
@@ -13,7 +15,6 @@ import {
   gradeMismatchNotice,
   INTEREST_OTHER,
   isKind,
-  isSunday,
   localDateString,
   readLastSubmit,
   reserveTitle,
@@ -37,6 +38,8 @@ interface CenterInfo {
   corpDb: boolean;
   phone: string | null;
   phoneText: string;
+  /** 쉬는 요일(0=일 … 6=토, 센터 정보에서 읽음). null 이면 막지 않음 */
+  closed: number[] | null;
 }
 
 /** T2 가 센터 페이지에서 저장하는 "마지막으로 본 센터"(docs/05). */
@@ -55,6 +58,10 @@ export const EVENTS_LOAD_FAIL = `${EVENT_GROUP} 일정을 불러오지 못했습
 export const EVENTS_EMPTY = `지금 신청할 수 있는 ${EVENT_GROUP}가 없습니다. 진단 테스트나 상담으로 예약해 주세요.`;
 
 /** supabase-js 는 설명회 목록·제출이 필요할 때 불러온다(첫 화면 JS 에 넣지 않음, docs/09). */
+/** 받은 뒤에는 바로 쓴다 — 빈 칸 오류는 받기를 기다리지 않고 곧바로 보인다 */
+let moreMod: typeof import('../../../lib/booking-more') | null = null;
+const more = () => import('../../../lib/booking-more').then((m) => (moreMod = m));
+
 async function loadClient() {
   const { getSupabase } = await import('../../../lib/supabase');
   return getSupabase();
@@ -109,11 +116,12 @@ function init(root: HTMLElement): void {
   const gradeSelect = control(form, 'grade') as HTMLSelectElement | null;
   const gradeMismatch = form.querySelector<HTMLElement>('[data-grade-mismatch]');
   const dateInput = control(form, 'preferred_date') as HTMLInputElement | null;
-  const sundayHint = form.querySelector<HTMLElement>('[data-sunday-hint]');
   const notice = form.querySelector<HTMLElement>('[data-form-notice]');
   const submitError = form.querySelector<HTMLElement>('[data-submit-error]');
 
   const currentCenter = (): CenterInfo | undefined => centers.find((c) => c.id === centerControl?.value);
+  /** 날짜 · 시간 칸을 고른 센터 · 날짜에 맞춘다(쉬는 날 안내 · 맞지 않는 시간 막기 — lib/booking-more.ts) */
+  const syncSchedule = () => more().then((m) => m.syncSchedule(form, currentCenter()));
 
   // ── 미리 선택: ?center=&type=&event= (readQuery) → 마지막으로 본 센터 ──
   // event: 설명회 상세의 [설명회 참석 예약]이 넘기는 설명회 id. 목록을 불러온 뒤 그 설명회를 고른다.
@@ -330,16 +338,17 @@ function init(root: HTMLElement): void {
       el.hidden = !center || Boolean(center.phone);
     }
     if (kindSelect?.value === 'event') void loadEvents();
+    if (dateInput?.value) void syncSchedule();
   };
 
-  // ── 날짜: 오늘 이후, 일요일 안내 ──
-  const today = localDateString(new Date());
+  // ── 날짜: 오늘 이후(처음 만질 때 한국 시간 오늘로 고침), 센터 쉬는 날 · 고른 날짜에 맞는 희망 시간 ──
   if (dateInput) {
-    dateInput.min = today;
-    dateInput.addEventListener('change', () => {
-      if (sundayHint) sundayHint.hidden = !isSunday(dateInput.value);
-    });
+    dateInput.min = localDateString(new Date());
+    dateInput.addEventListener('change', () => void syncSchedule());
   }
+  form.addEventListener('focusin', () => void syncSchedule(), { once: true });
+  // 접수 완료 화면의 [다른 자녀 예약하기]: 학생 칸만 비운 같은 양식으로
+  root.querySelector('[data-another]')?.addEventListener('click', () => void more().then((m) => result && m.restartForSibling(form, result)));
 
   kindSelect?.addEventListener('change', applyKind);
   bindInterestOther(form);
@@ -375,15 +384,22 @@ function init(root: HTMLElement): void {
       privacy_agreed: checked(form, 'privacy_agreed'),
     };
 
-    if (showErrors(form, validateInquiry(input, localDateString(new Date()), centerIds))) return;
+    const center = currentCenter();
+    const base = validateInquiry(input, localDateString(new Date()), centerIds);
+    // 빈 칸 · 형식 오류가 있으면 날짜 · 시간 검사 조각을 기다리지 않고 바로 알린다(받아 둔 뒤면 같이)
+    const early = moreMod ?? (Object.keys(base).length ? null : await more());
+    if (showErrors(form, { ...early?.scheduleErrors(input, center), ...base })) return;
+    const m = early ?? (await more());
 
+    const row = toInquiryRow(input);
     const store = storage();
     const now = Date.now();
     const verdict = spamCheck({
       honeypot: value(form, 'website'),
       loadedAt,
       now,
-      lastSubmitAt: readLastSubmit(store),
+      // 이 화면에서 방금 보낸 것과 내용이 다르면(다른 자녀) 1분 제한을 보지 않는다. 같은 내용 · 새로 고친 화면은 전처럼 막는다
+      lastSubmitAt: m.allowRepeat(row) ? null : readLastSubmit(store),
     });
     if (verdict === 'honeypot') {
       showResult(form, result);
@@ -396,12 +412,15 @@ function init(root: HTMLElement): void {
 
     sending = true;
     setSending(submit, true, '예약 중…');
-    const outcome = await submitInquiry(await loadClient(), toInquiryRow(input));
+    const outcome = await submitInquiry(await loadClient(), row);
     sending = false;
     setSending(submit, false, '예약 중…');
 
     if (outcome.ok) {
       writeLastSubmit(store, Date.now());
+      m.rememberSubmit(row);
+      const picked = listed.get(row.event_id ?? '');
+      if (result) m.showSummary(result, m.summaryRows(row, center?.name ?? '', picked ? m.summaryEvent(picked) : null));
       showResult(form, result);
     } else {
       console.warn('[BookingForm] 예약 전송 실패:', outcome.error);

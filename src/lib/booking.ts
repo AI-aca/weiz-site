@@ -60,7 +60,11 @@ export const METHOD_OPTIONS: readonly { value: ConsultMethod; label: string }[] 
  */
 export const GRADE_OPTIONS: readonly string[] = ['초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1'];
 
-/** 희망 시간(docs/06). 저장 값과 화면 글자가 같다. 센터별로 다르면 centers.hours 기반으로 확장한다. */
+/**
+ * 희망 시간(docs/06). 저장 값과 화면 글자가 같다. 센터별로 다르면 centers.hours 기반으로 확장한다.
+ * 고른 날짜의 요일(평일 · 토요일) · 오늘 지난 시간과 맞추기, 센터 쉬는 요일은 lib/booking-more.ts(운영 점검 Item 166).
+ * 일요일 시간은 아직 없다(청라센터 일요일 운영 — 원장님 답을 기다림): 일요일을 고르면 "고를 수 있는 희망 시간이 없습니다" 안내.
+ */
 export const TIME_OPTIONS: readonly string[] = [
   '평일 14:00–16:00',
   '평일 16:00–18:00',
@@ -163,13 +167,6 @@ export function localDateString(date: Date): string {
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
-}
-
-/** YYYY-MM-DD 가 일요일인지(현지 달력 기준). 형식이 틀리면 false. */
-export function isSunday(isoDate: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
-  if (!m) return false;
-  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay() === 0;
 }
 
 function clean(value: string | undefined | null): string {
