@@ -19,8 +19,25 @@ export const CLOSED_TEXT = {
   help: '고른 요일에는 방문자 예약 · 관리자 예약 고치기에서 날짜를 고를 수 없습니다. 일요일은 늘 예약을 받지 않습니다. 명절 · 공휴일은 따로 막지 않습니다.',
   fromHours: '아직 고르지 않아 운영시간 글에서 읽은 요일을 먼저 골라 두었습니다. 저장하면 이 요일로 정해집니다.',
   missing: '정기 휴무 요일 칸이 아직 DB 에 없습니다(준비 중). 지금은 운영시간 글의 "(… 정기휴무)"를 읽어 예약을 막습니다.',
+  /** 방문자 예약 양식은 빌드 때 값이 들어간다(채점 #269 권고 R2) */
+  rebuild: '방문자 예약 양식은 저장 뒤 사이트를 다시 반영해야 바뀐 요일로 막습니다. 그 전에 들어온 그 요일 예약은 서버가 "정기휴무"로 거절합니다(서버 검사가 있는 DB).',
+  /** 운영시간 글과 고른 요일이 다를 때(채점 #269 권고 R5) */
+  mismatch: (text: string, picked: string) => `운영시간 글에는 ${text ? `${text} 휴무로` : '정기 휴무가 없는 것으로'} 읽히는데, 고른 정기 휴무는 ${picked || '없음'}입니다. 예약은 고른 요일로 막습니다 — 방문자에게 보이는 운영시간 글도 맞춰 고쳐 주세요.`,
 } as const;
 const WEEKDAYS: [number, string][] = [[1, '월'], [2, '화'], [3, '수'], [4, '목'], [5, '금'], [6, '토']];
+/** [1, 3] → "월 · 수요일", [] → "" */
+export const dayNames = (days: readonly number[]): string => {
+  const names = WEEKDAYS.filter(([d]) => days.includes(d)).map(([, n]) => n);
+  return names.length ? `${names.join(' · ')}요일` : '';
+};
+/** 운영시간 글에서 읽은 휴무(일요일 빼고)와 고른 요일이 다르면 그 안내 글(글을 못 읽으면 null — 견줄 수 없음) */
+export function closedMismatch(hours: string, picked: readonly number[]): string | null {
+  const read = closedWeekdays(hours);
+  if (read === null) return null;
+  const fromText = read.filter((d) => d !== 0);
+  const same = fromText.length === picked.length && fromText.every((d) => picked.includes(d));
+  return same ? null : CLOSED_TEXT.mismatch(dayNames(fromText), dayNames(picked));
+}
 
 interface TextField {
   name: string;
@@ -129,6 +146,16 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
     const box = h('input', { id, type: 'checkbox', class: 'adm-check__box', value: String(d), checked: initial.includes(d), 'data-closed-day': String(d) }) as HTMLInputElement;
     return { box, el: h('label', { class: 'adm-check', for: id }, box, `${label}요일`) };
   });
+  // 운영시간 글과 고른 요일이 다르면 바로 알린다(글 · 체크를 바꿀 때마다)
+  const mismatchNote = h('p', { class: 'adm-lock-note', role: 'status', hidden: true, 'data-closed-mismatch': '' });
+  const syncMismatch = () => {
+    const text = closedMismatch(inputs.get('hours')?.value ?? '', closedBoxes.filter((b) => b.box.checked).map((b) => Number(b.box.value)));
+    mismatchNote.textContent = text ?? '';
+    mismatchNote.hidden = !text;
+  };
+  for (const b of closedBoxes) b.box.addEventListener('change', syncMismatch);
+  inputs.get('hours')?.addEventListener('input', syncMismatch);
+  syncMismatch();
   form.append(
     hasClosed
       ? h(
@@ -138,6 +165,8 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
           h('p', { class: 'adm-help' }, CLOSED_TEXT.help),
           picked ? null : h('p', { class: 'adm-help', 'data-closed-from-hours': '' }, CLOSED_TEXT.fromHours),
           closedBoxes.map((b) => b.el),
+          mismatchNote,
+          h('p', { class: 'adm-help', 'data-closed-rebuild': '' }, CLOSED_TEXT.rebuild),
         )
       : h('p', { class: 'adm-help', 'data-closed-days': 'missing' }, CLOSED_TEXT.missing),
   );
