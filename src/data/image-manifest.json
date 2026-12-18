@@ -13,16 +13,16 @@
       ],
       "bytes": {
         "640": {
-          "avif": 6534,
-          "webp": 8916
+          "avif": 6952,
+          "webp": 9122
         },
         "800": {
-          "avif": 8973,
-          "webp": 11726
+          "avif": 9592,
+          "webp": 12100
         },
         "1080": {
-          "avif": 13350,
-          "webp": 17744
+          "avif": 14792,
+          "webp": 18782
         }
       },
       "source": "v2/V2-hero-wide.jpg",
@@ -40,16 +40,16 @@
       ],
       "bytes": {
         "400": {
-          "avif": 5070,
-          "webp": 7662
+          "avif": 5260,
+          "webp": 7802
         },
         "600": {
-          "avif": 8531,
-          "webp": 12834
+          "avif": 8897,
+          "webp": 12920
         },
         "864": {
-          "avif": 14416,
-          "webp": 21104
+          "avif": 15743,
+          "webp": 21982
         }
       },
       "source": "v2/V2-hero-tall.jpg",
@@ -66,12 +66,12 @@
       ],
       "bytes": {
         "800": {
-          "avif": 9207,
-          "webp": 11958
+          "avif": 9368,
+          "webp": 11816
         },
         "1376": {
-          "avif": 20918,
-          "webp": 26020
+          "avif": 21285,
+          "webp": 26364
         }
       },
       "source": "v2/N1-band-hub.jpg",
@@ -88,12 +88,12 @@
       ],
       "bytes": {
         "800": {
-          "avif": 5887,
-          "webp": 8014
+          "avif": 6052,
+          "webp": 8230
         },
         "1344": {
-          "avif": 11899,
-          "webp": 15056
+          "avif": 12951,
+          "webp": 15550
         }
       },
       "source": "v2/N2-band-center.jpg",
@@ -110,12 +110,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 4162,
-          "webp": 4902
+          "avif": 4187,
+          "webp": 5054
         },
         "880": {
-          "avif": 9182,
-          "webp": 10896
+          "avif": 9363,
+          "webp": 10968
         }
       },
       "source": "v2/N3-math-card.jpg",
@@ -132,12 +132,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 5894,
-          "webp": 7926
+          "avif": 5912,
+          "webp": 7856
         },
         "880": {
-          "avif": 13970,
-          "webp": 18116
+          "avif": 14048,
+          "webp": 18284
         }
       },
       "source": "v2/V2-card.jpg",
@@ -154,12 +154,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 4198,
-          "webp": 5550
+          "avif": 4294,
+          "webp": 5664
         },
         "880": {
-          "avif": 9868,
-          "webp": 12548
+          "avif": 10256,
+          "webp": 12784
         }
       },
       "source": "v2/N4-reserve.jpg",
@@ -176,12 +176,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 5926,
-          "webp": 9312
+          "avif": 6138,
+          "webp": 9492
         },
         "880": {
-          "avif": 14694,
-          "webp": 20574
+          "avif": 15487,
+          "webp": 21156
         }
       },
       "source": "v2/C1-center.jpg",
@@ -198,12 +198,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 4746,
-          "webp": 6182
+          "avif": 5004,
+          "webp": 6266
         },
         "760": {
-          "avif": 9215,
-          "webp": 12752
+          "avif": 9858,
+          "webp": 13178
         }
       },
       "source": "v2/C2-center.jpg",
@@ -220,12 +220,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 6448,
-          "webp": 9638
+          "avif": 6583,
+          "webp": 9814
         },
         "800": {
-          "avif": 13232,
-          "webp": 18444
+          "avif": 13618,
+          "webp": 18916
         }
       },
       "source": "v2/C3-center.jpg",
@@ -242,12 +242,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 4760,
-          "webp": 6220
+          "avif": 4824,
+          "webp": 6362
         },
         "720": {
-          "avif": 7802,
-          "webp": 10938
+          "avif": 8098,
+          "webp": 11308
         }
       },
       "source": "v2/C4-center.jpg",
@@ -264,12 +264,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 4108,
-          "webp": 5328
+          "avif": 4292,
+          "webp": 5434
         },
         "840": {
-          "avif": 9727,
-          "webp": 11442
+          "avif": 10367,
+          "webp": 11770
         }
       },
       "source": "v2/C5-center.jpg",
@@ -286,12 +286,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 2724,
-          "webp": 3404
+          "avif": 2849,
+          "webp": 3446
         },
         "900": {
-          "avif": 6443,
-          "webp": 7482
+          "avif": 6914,
+          "webp": 7904
         }
       },
       "source": "v2/P1-admission.jpg",
@@ -308,12 +308,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3289,
-          "webp": 4528
+          "avif": 3381,
+          "webp": 4596
         },
         "900": {
-          "avif": 7731,
-          "webp": 9810
+          "avif": 8363,
+          "webp": 10142
         }
       },
       "source": "v2/P2-analysis.jpg",
@@ -330,12 +330,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 4363,
-          "webp": 5438
+          "avif": 4434,
+          "webp": 5478
         },
         "900": {
-          "avif": 11269,
-          "webp": 13028
+          "avif": 11618,
+          "webp": 13272
         }
       },
       "source": "v2/P3-class.jpg",
@@ -352,12 +352,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3025,
-          "webp": 4078
+          "avif": 3183,
+          "webp": 4274
         },
         "900": {
-          "avif": 6818,
-          "webp": 8934
+          "avif": 7594,
+          "webp": 9302
         }
       },
       "source": "v2/P4-notice.jpg",
@@ -374,12 +374,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3217,
-          "webp": 3768
+          "avif": 3264,
+          "webp": 3890
         },
         "810": {
-          "avif": 6474,
-          "webp": 7404
+          "avif": 6934,
+          "webp": 7614
         }
       },
       "source": "v2/P5-event.jpg",
@@ -440,12 +440,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3969,
-          "webp": 5066
+          "avif": 4060,
+          "webp": 5086
         },
         "900": {
-          "avif": 9615,
-          "webp": 11918
+          "avif": 10035,
+          "webp": 12062
         }
       },
       "source": "v2/ND-briefing-a.jpg",
@@ -462,12 +462,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3755,
-          "webp": 4996
+          "avif": 3833,
+          "webp": 5018
         },
         "900": {
-          "avif": 8541,
-          "webp": 10564
+          "avif": 8939,
+          "webp": 10826
         }
       },
       "source": "v2/ND-briefing-b.jpg",
@@ -616,12 +616,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3262,
-          "webp": 4070
+          "avif": 3411,
+          "webp": 4138
         },
         "900": {
-          "avif": 8455,
-          "webp": 9544
+          "avif": 8832,
+          "webp": 9862
         }
       },
       "source": "v2/ND-admission-a.jpg",
@@ -638,12 +638,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3874,
-          "webp": 5034
+          "avif": 3940,
+          "webp": 5074
         },
         "900": {
-          "avif": 10168,
-          "webp": 12252
+          "avif": 10472,
+          "webp": 12460
         }
       },
       "source": "v2/ND-admission-b.jpg",
@@ -660,12 +660,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3954,
-          "webp": 5256
+          "avif": 4121,
+          "webp": 5420
         },
         "900": {
-          "avif": 10322,
-          "webp": 12186
+          "avif": 10915,
+          "webp": 12710
         }
       },
       "source": "v2/ND-admission-c.jpg",
@@ -713,7 +713,7 @@
         }
       },
       "source": "v2/AT-gifted-b.jpg",
-      "note": "황동 정육면체 · 황동 다면체 · 황동 컴퍼스 · 남색 공책 (영재학교)"
+      "note": "황동 정육면체 · 황동 다면체 · 황동 컴퍼스 · 남색 돌판 (영재학교)"
     },
     "admission-science-a": {
       "ratio": [
@@ -946,12 +946,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3713,
-          "webp": 4648
+          "avif": 3823,
+          "webp": 4728
         },
         "900": {
-          "avif": 8947,
-          "webp": 10580
+          "avif": 9277,
+          "webp": 10752
         }
       },
       "source": "v2/SD-analysis-b.jpg",
@@ -968,12 +968,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 2945,
-          "webp": 3748
+          "avif": 3118,
+          "webp": 3834
         },
         "900": {
-          "avif": 6796,
-          "webp": 8458
+          "avif": 7406,
+          "webp": 8894
         }
       },
       "source": "v2/SD-analysis-c.jpg",
@@ -990,12 +990,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3794,
-          "webp": 5166
+          "avif": 3886,
+          "webp": 5248
         },
         "900": {
-          "avif": 9677,
-          "webp": 13008
+          "avif": 10334,
+          "webp": 13266
         }
       },
       "source": "v2/SD-honors-a.jpg",
@@ -1012,12 +1012,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 4461,
-          "webp": 6400
+          "avif": 4638,
+          "webp": 6500
         },
         "900": {
-          "avif": 10803,
-          "webp": 14870
+          "avif": 11510,
+          "webp": 15268
         }
       },
       "source": "v2/SD-honors-b.jpg",
@@ -1034,12 +1034,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3590,
-          "webp": 4610
+          "avif": 3749,
+          "webp": 4726
         },
         "900": {
-          "avif": 8348,
-          "webp": 10462
+          "avif": 8938,
+          "webp": 10876
         }
       },
       "source": "v2/SD-honors-c.jpg",
@@ -1056,12 +1056,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3676,
-          "webp": 4786
+          "avif": 3756,
+          "webp": 4820
         },
         "900": {
-          "avif": 10118,
-          "webp": 11626
+          "avif": 10843,
+          "webp": 12224
         }
       },
       "source": "v2/SD-class-b.jpg",
@@ -1078,12 +1078,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3626,
-          "webp": 4724
+          "avif": 3785,
+          "webp": 4810
         },
         "900": {
-          "avif": 9318,
-          "webp": 11432
+          "avif": 9869,
+          "webp": 11766
         }
       },
       "source": "v2/SD-class-c.jpg",
@@ -1100,12 +1100,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3155,
-          "webp": 3884
+          "avif": 3270,
+          "webp": 4006
         },
         "900": {
-          "avif": 8817,
-          "webp": 10344
+          "avif": 9246,
+          "webp": 10648
         }
       },
       "source": "v2/SD-note-a.jpg",
@@ -1122,12 +1122,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3811,
-          "webp": 4902
+          "avif": 3870,
+          "webp": 4934
         },
         "900": {
-          "avif": 9231,
-          "webp": 10774
+          "avif": 9711,
+          "webp": 11124
         }
       },
       "source": "v2/SD-note-b.jpg",
@@ -1144,12 +1144,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3878,
-          "webp": 5452
+          "avif": 3969,
+          "webp": 5506
         },
         "900": {
-          "avif": 9624,
-          "webp": 12206
+          "avif": 10278,
+          "webp": 12608
         }
       },
       "source": "v2/SD-note-c.jpg",
@@ -1166,12 +1166,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3826,
-          "webp": 4990
+          "avif": 3972,
+          "webp": 5036
         },
         "900": {
-          "avif": 9727,
-          "webp": 11726
+          "avif": 10440,
+          "webp": 12148
         }
       },
       "source": "v2/SD-daily-b.jpg",
@@ -1188,12 +1188,12 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3962,
-          "webp": 5018
+          "avif": 4022,
+          "webp": 5058
         },
         "900": {
-          "avif": 9918,
-          "webp": 12040
+          "avif": 10358,
+          "webp": 12272
         }
       },
       "source": "v2/SD-daily-c.jpg",
