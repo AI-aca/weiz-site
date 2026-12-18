@@ -219,7 +219,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
         renderList();
       }, FIND_WAIT_MS);
     });
-    return h('div', { class: 'adm-field adm-res-find' }, h('label', { for: id }, RESULT_FIND_TEXT.label), input, h('p', { class: 'adm-help', id: helpId }, RESULT_FIND_TEXT.help));
+    return h('div', { class: 'adm-filter adm-res-find' }, h('label', { for: id }, RESULT_FIND_TEXT.label), input, h('p', { class: 'adm-help', id: helpId }, RESULT_FIND_TEXT.help));
   }
 
   function filtered(): AdminEntry[] {
