@@ -195,28 +195,57 @@ test('설명 낱말이 있어도 성 + 이름 꼴로 시작하는 줄 · 고정 
   for (const body of blocked) assert.equal(verdict(publishCheck(postCheckFields(post(body)))), 'blocked', body);
 });
 
-test('이 기기 보관본: 내신 우수자 글은 걸리는 가리지 않은 이름을 가린 꼴로 바꿔 넣는다(고침 3차 3 — 권고 3, 옛 코드에서 실패)', async () => {
-  const { keepSafe, keepMaskNote } = await import('../editor/draft.ts');
+/** 관리자 고침 4차 1(독립 채점 271 막는 문제 1): 줄 앞 낱말만으로는 학생 줄에서 빼지 않는다 — 건너뛴 다음 낱말을 첫 낱말로 본다(옛 코드에서 실패) */
+test('앞 낱말(올해 · 우리 · 이번 학기 · 센터) 뒤에 실명과 점수가 오는 줄 · 표 줄은 막는다(고침 4차 1)', () => {
+  const blocked = [
+    '올해 김민수 95점', '- 우리 김민수 95점', '이번 학기 김민수 A중 2 95', '센터 김민수 95', '우리 반 정하늘 98', '1. 올해 수학 김민수 97점', '지난 학기 빛나라 95',
+  ];
+  for (const line of blocked) {
+    const hits = okHonor(`[가짜] 소개\n${line}`);
+    assert.ok(hits.some((x) => x.kind === 'roster_name' && x.why === HONOR_FIRST_WHY), line);
+    assert.ok(!JSON.stringify(hits).includes('김민수'), '실명 글자는 검사 결과에 적지 않는다');
+  }
+  for (const body of ['[가짜] 소개\n| 올해 | 김민수 | 95 |', ['| 구분 | 이름 | 점수 |', '| --- | --- | --- |', '| 올해 | 김민수 | 95 |'].join('\n')]) {
+    assert.equal(verdict(publishCheck(postCheckFields(post(body)))), 'blocked', body);
+  }
+  // 가린 꼴은 앞 낱말이 있어도 통과
+  for (const line of ['올해 김O수 95점', '- 우리 김O수 95점', '이번 학기 김O수 A중 2 95']) assert.deepEqual(okHonor(`[가짜] 소개\n${line}`), [], line);
+});
+
+test('묶음 낱말(평균 · 총 · n명 · 이상 · 이하 · 비율 · %)이 든 설명 문장 · 학교로 시작하는 줄 · 가린 꼴 줄은 통과(고침 4차 1)', () => {
+  const lines = ['올해 수학 평균 96점', '총 12명이 90점 이상', '가짜중학교 수학 평균 82점', '김O수 A중 2 95', '우리 센터 90점 이상 비율 80', '올해 우수자 비율 45%', '올해 전체 95'];
+  for (const line of lines) assert.deepEqual(okHonor(`[가짜] 소개\n${line}`), [], line);
+});
+
+test('이 기기 보관본: 내신 우수자 글은 검사에 걸린 이름 자리만 가린 꼴로 바꿔 넣는다(고침 3차 3 · 4차 가 — 학교 · 다른 낱말 속 글자는 그대로, 옛 코드에서 실패)', async () => {
+  const { keepSafe, keepMaskNote, keepRestoreNote } = await import('../editor/draft.ts');
   const body = [
-    '김민수 학생이 1등입니다.', '',
-    '| 이름 | 학교 | 점수 |', '| --- | --- | --- |', '| 김민수 | 가짜중 | 98 |', '| 이O진 | 가짜중 | 95 |', '',
-    '- 정하늘 가짜중 수학 98', '올해 수학 평균 96점', '',
-    '::: 명단: 중2 · 1명', '| 이름 | 학교 | 학년 | 점수 |', '| --- | --- | --- | --- |', '| 박서연 | 가짜중 | 중2 | 97 |', ':::',
+    '김민수 학생이 송도중학교 1등입니다.', '',
+    '| 이름 | 학교 | 점수 |', '| --- | --- | --- |', '| 김민수 | 송도중학교 | 98 |', '| 이O진 | 가짜중 | 95 |', '',
+    '- 정하늘 가짜중 수학 98', '올해 수학 평균 96점', '올해 송도 95점', '',
+    '::: 명단: 중2 · 1명', '| 이름 | 학교 | 학년 | 점수 |', '| --- | --- | --- | --- |', '| 박서연 | 박서연학교 | 중2 | 97 |', ':::',
   ].join('\n');
   const draft = { v: 1 as const, savedAt: 1, baseUpdatedAt: null, fields: { center_id: 'songdo', title: '[가짜] 우수자', category: HONOR_CATEGORY, summary: '', body, pinned: false, consent: true }, cover: null, images: [], files: [], fresh: [] };
-  const { draft: safe, masked } = keepSafe(draft);
-  assert.equal(masked, 3);
-  assert.doesNotMatch(safe.fields.body, /김민수|정하늘|박서연/, '보관본에 실명이 남았습니다');
-  assert.match(safe.fields.body, /김O수 학생이 1등입니다/);
-  assert.match(safe.fields.body, /\| 김O수 \| 가짜중 \| 98 \|/);
-  assert.match(safe.fields.body, /- 정O늘 가짜중 수학 98/);
-  assert.match(safe.fields.body, /\| 박O연 \| 가짜중 \| 중2 \| 97 \|/);
-  assert.match(safe.fields.body, /\| 이O진 \| 가짜중 \| 95 \|/, "가린 이름은 그대로");
-  assert.match(safe.fields.body, /올해 수학 평균 96점/, '설명 문장은 그대로');
+  const { draft: safe, masked, lines } = keepSafe(draft);
+  assert.equal(masked, 4);
+  assert.deepEqual(lines, [5, 8, 10, 15]);
+  const out = safe.fields.body.split('\n');
+  assert.equal(out[0], '김민수 학생이 송도중학교 1등입니다.', '검사에 걸린 자리가 아닌 문장은 그대로');
+  assert.equal(out[4], '| 김O수 | 송도중학교 | 98 |', '학교 칸의 같은 글자(송도)는 그대로');
+  assert.equal(out[5], '| 이O진 | 가짜중 | 95 |', '가린 이름은 그대로');
+  assert.equal(out[7], '- 정O늘 가짜중 수학 98');
+  assert.equal(out[8], '올해 수학 평균 96점', '설명 문장은 그대로');
+  assert.equal(out[9], '올해 송O 95점', '앞 낱말 뒤 첫 낱말 자리');
+  assert.equal(out[14], '| 박O연 | 박서연학교 | 중2 | 97 |', '이름 칸만(학교 칸 속 같은 글자는 그대로)');
+  assert.equal(safe.masked?.count, 4);
+  assert.deepEqual(safe.masked?.lines, [5, 8, 10, 15]);
   assert.equal(draft.fields.body, body, '화면 칸의 글자(원래 값)는 바꾸지 않는다');
-  assert.match(keepMaskNote(masked), /가리지 않은 이름 3개는 이 기기에 가린 꼴로 보관/);
+  assert.equal(keepMaskNote(masked, lines), ' · 이름 4곳은 이 기기에 가린 꼴로 보관(본문 5째 · 8째 · 10째 · 15째 줄)');
+  assert.match(keepRestoreNote(safe), /^이 기기에는 이름 4곳을 가려 남겼습니다\(본문 5째 · 8째 · 10째 · 15째 줄\)/);
+  assert.ok(!JSON.stringify(safe.masked).includes('김'), '가린 자리 기록에 이름 글자를 넣지 않는다');
   // 다른 분류 · 걸리는 이름이 없으면 그대로
   assert.equal(keepSafe({ ...draft, fields: { ...draft.fields, category: '센터 이모저모' } }).masked, 0);
   assert.equal(keepSafe({ ...draft, fields: { ...draft.fields, body: '| 이름 | 점수 |\n| --- | --- |\n| 김O수 | 95 |' } }).masked, 0);
   assert.equal(keepMaskNote(0), '');
+  assert.equal(keepRestoreNote(draft), '');
 });

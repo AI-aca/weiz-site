@@ -133,6 +133,24 @@ begin
   v_total := v_total + 1;
   if not exists (select 1 from pg_trigger where tgname = 'posts_honor_roster_guard' and tgrelid = 'public.posts'::regclass) then v_bad := v_bad + 1; end if;
 
+  -- (15) 실행 권한(고침 4차 나): 함수 여섯 개 모두 anon · authenticated 가 부를 수 없고 service_role 은 부른다. 트리거 함수는 security definer
+  v_total := v_total + 1;
+  if exists (
+       select 1 from unnest(array['public.honor_roster_trim(text)', 'public.honor_roster_cells(text)', 'public.honor_roster_bad_name(text)',
+                                  'public.honor_roster_bad_score(text)', 'public.honor_roster_problems(text)', 'public.posts_honor_roster_guard()']) f
+        where has_function_privilege('anon', f, 'execute') or has_function_privilege('authenticated', f, 'execute') or not has_function_privilege('service_role', f, 'execute'))
+     or not (select prosecdef from pg_proc where oid = 'public.posts_honor_roster_guard()'::regprocedure) then
+    v_bad := v_bad + 1; raise notice '(15)';
+  end if;
+
+  -- (16) 명단 여는 줄은 화면 규칙과 같다(고침 4차 2): 제목이 기호로 시작해도 명단 — 점수 칸은 "점수" 머리 칸만, 이름 칸은 그대로 본다
+  v_total := v_total + 1;
+  if cardinality(public.honor_roster_problems(E'::: 명단: [2학기] 수학\n| 이름 | 학교 | 성적 |\n| --- | --- | --- |\n| 김O수 | 가짜중 | 85 |\n:::')) <> 0
+     or cardinality(public.honor_roster_problems(E'::: 명단: ★ 수학\n| 이름 | 내신 점수 |\n| --- | --- |\n| 김O수 | A |\n:::')) <> 0
+     or public.honor_roster_problems(E'::: 명단: (가)\n| 이름 | 성적 |\n| --- | --- |\n| 김민수 | 85 |\n:::') is distinct from array['명단 1번째 1째 줄 이름'] then
+    v_bad := v_bad + 1; raise notice '(16)';
+  end if;
+
   raise exception 'HONOR_ROSTER_TEST total=% mismatches=%', v_total, v_bad using errcode = 'P0001';
 end
 $$;

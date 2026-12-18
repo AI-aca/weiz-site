@@ -244,24 +244,54 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
     await shot(page, 'guide-360', 'fix2');
   });
 
-  // 관리자 고침 3차 3(권고 3): 내신 우수자 글 본문에 친 실명은 이 기기 보관본에 가린 꼴로 들어간다(옛 코드에서 실패 — 실명이 그대로 남음)
-  await scenario('점검1219 X3 360px: 내신 우수자 본문 실명 → 이 기기 보관본에는 가린 꼴 · 자동 보관 줄 안내(칸 글자는 그대로)', async () => {
+  // 관리자 고침 4차 1(독립 채점 271 막는 문제 1): 줄 앞 낱말(올해 · 우리) 뒤 실명 + 점수 줄은 [확인 요청]에서 막는다(옛 코드에서 실패 — pending 으로 나감)
+  for (const line of ['올해 김민수 95점', '- 우리 김민수 95점']) {
+    await scenario(`점검1219 X2 4차 360px 길1: "${line}" → [확인 요청] 막힘 · 글 저장 없음(실명 없음)`, async () => {
+      const page = await newPage(360);
+      const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
+      await openHonor(page, base);
+      await page.locator('[data-field="body"]').fill(`2학기 내신 우수자입니다.\n\n${line}`);
+      for (let i = 0; i < 2; i += 1) {
+        await page.locator('[data-post-actions] [data-action="request"]').click();
+        const err = page.locator('[data-post-error]:not([hidden])');
+        await err.waitFor();
+        const said = await err.innerText();
+        assert.match(said, /본문 3째 줄 첫 낱말/, `오류 줄에 줄 자리가 없습니다 — ${said}`);
+        assert.doesNotMatch(said, /김민수/);
+      }
+      await page.waitForTimeout(300);
+      assert.equal(writes(log).length, 0, '막힌 글이 저장되었습니다');
+      await checkScreen(page, 'X2 4차 360', 360);
+    });
+  }
+
+  // 관리자 고침 3차 3(권고 3) · 4차 가: 내신 우수자 글 본문에서 검사에 걸린 이름 자리만 이 기기 보관본에 가린 꼴로 들어간다 — 학교 이름 속 같은 글자는 그대로,
+  // 다시 열면 이어 쓰기 안내에 가린 곳 수 · 줄을 알린다(옛 코드에서 실패 — 송도중학교 → 송O중학교, 안내 없음)
+  await scenario('점검1219 X3 360px: 내신 우수자 본문 실명 → 이 기기 보관본에는 걸린 이름 자리만 가린 꼴 · 자동 보관 줄 · 이어 쓰기 안내(칸 글자는 그대로)', async () => {
     const page = await newPage(360);
     const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
     await openHonor(page, base);
-    const body = '2학기 내신 우수자입니다.\n\n| 이름 | 학교 | 점수 |\n| --- | --- | --- |\n| 김민수 | 가짜중 | 98 |\n\n- 정하늘 가짜중 수학 98';
+    const body = '2학기 내신 우수자입니다.\n\n| 이름 | 학교 | 점수 |\n| --- | --- | --- |\n| 송도 | 송도중학교 | 98 |\n\n- 정하늘 가짜중 수학 98';
     await page.locator('[data-field="body"]').fill(body);
     await page.locator('[data-autosave]', { hasText: '이 기기에 자동 보관' }).waitFor({ timeout: 15_000 });
     const kept = await page.evaluate((prefix) => Object.keys(localStorage).filter((k) => k.startsWith(prefix)).map((k) => localStorage.getItem(k)).join('\n'), DRAFT);
     assert.ok(kept.length > 0, '보관본이 없습니다');
-    assert.doesNotMatch(kept, /김민수|정하늘/, '이 기기 보관본에 실명이 남았습니다');
-    assert.match(kept, /김O수/);
+    assert.doesNotMatch(kept, /\| 송도 \||정하늘/, '이 기기 보관본에 실명이 남았습니다');
+    assert.match(kept, /\| 송O \| 송도중학교 \| 98 \|/, '학교 칸의 같은 글자는 그대로 두고 이름 칸만 가립니다');
     assert.match(kept, /정O늘/);
-    assert.match(await page.locator('[data-autosave]').innerText(), /가리지 않은 이름 2개는 이 기기에 가린 꼴로 보관/);
+    assert.match(await page.locator('[data-autosave]').innerText(), /이름 2곳은 이 기기에 가린 꼴로 보관\(본문 5째 · 7째 줄\)/);
     assert.equal(await page.locator('[data-field="body"]').inputValue(), body, '칸의 글자가 바뀌었습니다');
     assert.equal(writes(log).length, 0);
     await checkScreen(page, 'X3 360', 360);
     await shot(page, 'x3-keep-360', 'fix3');
+    // 다시 열면: 이어 쓰기 안내에 가린 곳 수 · 줄
+    await page.reload();
+    const note = page.locator('[data-restore] [data-keep-masked]');
+    await note.waitFor({ timeout: 15_000 });
+    assert.match(await note.innerText(), /^이 기기에는 이름 2곳을 가려 남겼습니다\(본문 5째 · 7째 줄\)/);
+    assert.doesNotMatch(await page.locator('[data-restore]').innerText(), /정하늘|송도 /);
+    await checkScreen(page, 'X3 이어 쓰기 360', 360);
+    await shot(page, 'x3-restore-360', 'fix4');
   });
 
   // 관리자 고침 3차 2(권고 4): 명단 한 줄을 낮게(360 은 이름 · 점수 · [빼기] 한 줄 + 학교 · 학년 · 과목 한 줄), [줄 더하기]는 학교 · 학년 · 과목을 위 줄 값으로
@@ -296,6 +326,14 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
       assert.deepEqual([await v('school'), await v('grade'), await v('subject'), await v('name'), await v('score')], ['가짜중학교', '중2', '수학', '', '']);
       assert.equal(await added.locator('[data-roster-error]').isHidden(), true, '아직 넣지 않은 줄에 까닭이 보입니다');
       assert.doesNotMatch(await panel.locator('[data-roster-status]').innerText(), /넣지 못한 줄/);
+      // 학교 칸에 여섯 글자 학교 이름이 잘리지 않는다(고침 4차 권고 4 — 옛 360 학교 칸 100px 에서 실패)
+      const school = added.locator('[data-roster-field="school"]');
+      await school.fill('가짜고등학교');
+      const fit = await school.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, w: Math.round(el.getBoundingClientRect().width) }));
+      console.log(`  X4 ${width}px 학교 칸 ${fit.w}px(글자 ${fit.sw} · 칸 안 ${fit.cw})`);
+      assert.ok(fit.sw <= fit.cw, `학교 칸에서 "가짜고등학교"가 잘립니다(${fit.sw} > ${fit.cw})`);
+      const dropW = Math.round(await added.locator('.adm-roster__drop').evaluate((el) => el.getBoundingClientRect().width));
+      assert.ok(dropW >= (width < 768 ? 48 : 44), `[빼기] 폭 ${dropW}px`);
       await checkScreen(page, `X4 ${width}`, width);
     });
   }

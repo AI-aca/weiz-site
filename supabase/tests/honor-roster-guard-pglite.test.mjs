@@ -107,6 +107,15 @@ const SAMPLES = [
   [T('| 구분 | 학교 | 점수 |', '| 김민수 | 가짜중 | 95 |'), null],
   [`${T('| 이름 | 점수 |', '| 김O수 | 95 |')}\n| 김민수 | 85 |`, true], // 표에 이어진 | 줄은 표의 줄
   [`[가짜] 소개\r\n\r\n${R('수학 · 1명', '| 이름 | 점수 |', '| 김민수 | 95 |').replace(/\n/g, '\r\n')}`, true],
+  // 명단 여는 줄 제목이 기호로 시작 · 점수 머리 칸이 "성적" · "내신 점수"(독립 채점 271 막는 문제 2 — 옛 DB 규칙은 보통 표로 보아 막았다)
+  [R('[2학기] 수학', '| 이름 | 학교 | 성적 |', '| 김O수 | 가짜중 | 85 |'), false],
+  [R('★ 수학', '| 이름 | 내신 점수 |', '| 김O수 | A |'), false],
+  [R('(가)', '| 이름 | 학교 | 학년 | 성적 |', '| 김O수 | 가짜중 | 중2 | 85 |'), false],
+  [R(`${IDEO}[2학기] 수학`, '| 이름 | 성적 |', '| 김O수 | 85 |'), false],
+  [`::: 명단\u180e: 수학\n${T('| 이름 | 성적 |', '| 김O수 | 85 |')}\n:::`, false], // 화면은 서식 문자를 지워 명단으로 본다 · DB 는 안전망(::: + 명단 줄 아래 표는 보지 않음)
+  [`:::${NBSP}명단${IDEO}펼침${NBSP}:${IDEO}<수학>\n${T('| 이름 | 성적 |', '| 김O수 | 85 |')}\n:::`, false],
+  [R('[2학기] 수학', '| 이름 | 성적 |', '| 김민수 | 95 |'), true],
+  [R('★ 수학', '| 이름 | 점수 |', '| 김O수 | 85 |'), true],
   ['', false],
 ];
 
@@ -127,7 +136,7 @@ test('묶음 HR: 적용 전 시험 실패(헛시험 아님) · 적용 · 재실�
     // 2) 적용 1회 + 다시 실행 1회
     await db.exec(applySql);
     await db.exec(applySql);
-    assert.match(await runTest(db, testSql), /^HONOR_ROSTER_TEST total=14 mismatches=0$/);
+    assert.match(await runTest(db, testSql), /^HONOR_ROSTER_TEST total=16 mismatches=0$/);
 
     // 3) 대조: DB 가 막으면 화면도 막는다. 표본의 기대(true · false)와 두 쪽이 맞는다
     for (const [body, want] of SAMPLES) {
@@ -168,9 +177,27 @@ test('묶음 HR: 적용 전 시험 실패(헛시험 아님) · 적용 · 재실�
     assert.equal(left.rows[0].n, 0);
     await db.exec(`insert into public.posts (type, center_id, category, title, body, status, consent_confirmed) values ('story', 'songdo', '내신 우수자', '[가짜] 되돌린 뒤', $b$${SAMPLES[0][0]}$b$, 'published', true)`);
 
+    // 5-1) 실행 권한(고침 4차 나): anon · authenticated 는 함수를 직접 부르지 못한다. authenticated 로 글을 저장해도 트리거는 돈다(23514 — 42501 아님)
+    await db.exec(applySql);
+    for (const role of ['anon', 'authenticated']) {
+      await db.exec(`set role ${role}`);
+      await assert.rejects(db.query("select public.honor_roster_problems('x')"), (e) => e.code === '42501', `${role} 가 판정 함수를 부릅니다`);
+      await db.exec('reset role');
+    }
+    await db.exec('create role hr_probe bypassrls; grant authenticated to hr_probe; grant insert, select on public.posts to hr_probe; grant usage, select on all sequences in schema public to hr_probe;');
+    await db.exec('set role hr_probe');
+    try {
+      const ins = (body) => db.query("insert into public.posts (type, center_id, category, title, body, status, consent_confirmed) values ('story', 'songdo', '내신 우수자', '[가짜] 권한', $1, 'published', true)", [body]);
+      await assert.rejects(ins(SAMPLES[0][0]), (e) => e.code === '23514', 'authenticated 저장에서 트리거가 23514 로 막지 않습니다');
+      await ins(SAMPLES[6][0]);
+    } finally {
+      await db.exec('reset role');
+    }
+    await db.exec(revertSql);
+
     // 6) 되돌림 뒤 다시 적용해도 통과
     await db.exec(applySql);
-    assert.match(await runTest(db, testSql), /^HONOR_ROSTER_TEST total=14 mismatches=0$/);
+    assert.match(await runTest(db, testSql), /^HONOR_ROSTER_TEST total=16 mismatches=0$/);
   } finally {
     await db.close();
   }
