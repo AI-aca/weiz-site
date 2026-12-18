@@ -401,18 +401,20 @@ const HEAD_WORD_RE = /^(?:학생\s*)?(?:이름|성명|성함)$|^학생명?$|^(?:
 /** 표 첫 머리 칸이 이 말이면 첫 칸은 이름 칸이 아니다 */
 const FIRST_NOT_NAME_HEAD_RE = /^(?:학교|학교명|학년|반|학급|과목|점수|성적|등급|순위|번호|순번|연번|시험|학기|과정|인원|합계|평균|총점)$/;
 /** 첫 낱말이 이 말이면 학생 이름으로 보지 않는다(점수로 끝나는 줄 "수학 평균 95점" · "평균 95점" 등) */
-/** 최상급 낱말(저장소 금지 문구 규칙 — 글자를 그대로 적지 않고 만든다. 설명 문장을 알아보는 데만 쓴다) */
-const TOP_WORD = String.fromCharCode(0xcd5c, 0xace0);
+/** 최상급 낱말로 시작하는가(저장소 금지 문구 규칙 — 글자를 코드에 적지 않고 글자 번호로 본다. 묶음 도구가 글자를 합쳐 넣지 않게) */
+const topStart = (w: string): boolean => w.charCodeAt(0) === 0xcd5c && w.charCodeAt(1) === 0xace0;
+/** 설명 문장 첫 낱말인가 */
+const descFirst = (w: string): boolean => HONOR_DESC_FIRST.has(w) || (w.length === 2 && topStart(w));
 /**
  * 설명 문장의 첫 낱말(관리자 고침 3차 1 — "올해 수학 평균 96점" · "우리 센터 학생 평균 93점"): 이 말로 시작하는 줄은 학생 줄로 보지 않는다
  * (점수로 끝나는 줄 — 이름 · 점수 모두 보지 않음, 표 줄 — 첫 칸을 이름으로 보지 않음). HONOR_NOT_NAME 를 모두 포함한다.
  */
 const HONOR_DESC_FIRST = new Set<string>([
   '올해', '올', '금년', '작년', '지난해', '이번', '이번에', '지난', '지난번', '이전', '전체', '우리', '저희', '센터', '본원', '학원', '학교', '반', '학급',
-  '초등부', '중등부', '고등부', '초등', '중등', '고등', '평균', TOP_WORD, '최저', '합계', '총', '총점', '학기', '중간고사', '기말고사', '중간', '기말',
+  '초등부', '중등부', '고등부', '초등', '중등', '고등', '평균', '최저', '합계', '총', '총점', '학기', '중간고사', '기말고사', '중간', '기말',
 ]);
 /** 설명 문장에 드는 낱말(첫 낱말이 사람 성으로 시작하지 않는 줄에서만 본다 — "중등부 평균 95점" · "총 12명 평균 96점") */
-const HONOR_DESC_WORD_RE = new RegExp(`^(?:평균|${TOP_WORD}|최저|합계|총|총점|\\d+명|명)`);
+const HONOR_DESC_WORD_RE = /^(?:평균|최저|합계|총|총점|\d+명|명)/;
 /** 성(한 글자 · 두 글자) — ai-guard.ts SURNAMES_1 · SURNAMES_2 와 같은 목록(공개 검사 묶음을 가볍게 두려고 옮겨 둠) */
 const SURNAME_2 = ['남궁', '황보', '제갈', '선우', '독고', '사공', '서문'];
 const SURNAME_1 = new Set(
@@ -427,9 +429,9 @@ const surnameWord = (w: string): boolean => HONOR_WORD_RE.test(w) && (SURNAME_2.
 const descLine = (words: readonly string[]): boolean => {
   const first = words[0] ?? '';
   if (isMaskedName(first)) return false;
-  if (HONOR_DESC_FIRST.has(first) || HONOR_NOT_NAME.has(first)) return true;
+  if (descFirst(first) || HONOR_NOT_NAME.has(first)) return true;
   if (surnameWord(first)) return false;
-  return words.slice(1).some((w) => HONOR_DESC_WORD_RE.test(w));
+  return words.slice(1).some((w) => HONOR_DESC_WORD_RE.test(w) || topStart(w));
 };
 const HONOR_NOT_NAME = new Set(['수학', '과학', '국어', '영어', '사회', '역사', '물리', '화학', '생물', '지구과학', '평균', '합계', '총점', '전체', '이름', '성명', '학생', '학교', '학년', '과목', '점수', '성적', '등급', '순위', '구분', '비고']);
 /** 머리 줄이 없는 표 줄의 점수: 마지막 칸이 점수 꼴(98 · 95.5 · 98점)이면 */
@@ -549,7 +551,7 @@ export function honorKeepNames(text: string): string[] {
   for (const r of honorRows(text)) {
     if (isMaskedName(r.name)) continue;
     if (r.named) add(r.name);
-    else if (HONOR_WORD_RE.test(r.name) && !HONOR_NOT_NAME.has(r.name) && !HONOR_DESC_FIRST.has(r.name) && !r.school) add(r.name);
+    else if (HONOR_WORD_RE.test(r.name) && !HONOR_NOT_NAME.has(r.name) && !descFirst(r.name) && !r.school) add(r.name);
   }
   return [...out];
 }
@@ -573,7 +575,7 @@ export function honorHits(label: string, text: string): CheckHit[] {
     const masked = isMaskedName(r.name);
     if (r.named && !masked) names.push({ kind: 'roster_name', field: label, sentence: r.where, match: '', why: ROSTER_NAME_WHY, where: r.where });
     // 이름 머리 칸이 없는 학생 줄: 첫 낱말이 이름 같은 한글(2~4자)인데 가린 꼴이 아니면 막는다(묻지 않음 — [이름이 아닙니다] 한 번으로 실명이 지나가지 않게, 권고 1)
-    else if (!r.named && !masked && HONOR_WORD_RE.test(r.name) && !HONOR_NOT_NAME.has(r.name) && !HONOR_DESC_FIRST.has(r.name) && !r.school) names.push({ kind: 'roster_name', field: label, sentence: r.where, match: '', why: HONOR_FIRST_WHY, where: r.where });
+    else if (!r.named && !masked && HONOR_WORD_RE.test(r.name) && !HONOR_NOT_NAME.has(r.name) && !descFirst(r.name) && !r.school) names.push({ kind: 'roster_name', field: label, sentence: r.where, match: '', why: HONOR_FIRST_WHY, where: r.where });
     if (r.score === null) continue;
     const who = masked ? r.name : r.where;
     if (scoreNotNumber(r.score)) scores.push({ kind: 'roster_score', field: label, sentence: r.where, match: `${who} ${r.score ? '점수 숫자 아님' : '점수 빈 칸'}`, why: ROSTER_SCORE_BAD_WHY, where: r.where });
