@@ -43,13 +43,17 @@
 --   * 묶음 SX 가 있음(events.closed_reason · event_seat_count(uuid) · inquiries_seats_restore 트리거)
 --   * inquiries_event_guard 본문 md5 가 묶음 SX 값 또는 이 묶음 값(아래) — 다른 묶음이 가드를 바꿨으면 멈춘다
 --   md5 = md5(replace(pg_get_functiondef(oid), E'\r', '')) — PGlite(PostgreSQL 17)에서 저장소 원본 위에서 잼:
---     SX 가드 5c624518d848e47eb6087ea096ebe6d6 · 이 묶음 가드 f97efe15876ad1cedf9c13312466ba87
+--     SX 가드 5c624518d848e47eb6087ea096ebe6d6 · 이 묶음 가드 a680dedfacc092f32f9a2215405ea5e9
 --   읽기 전용 확인 구문: select md5(replace(pg_get_functiondef('public.inquiries_event_guard()'::regprocedure), E'\r', ''));
 --
 -- 적용 차례(총괄 — [시험]은 저장하지 않고 [적용]만 운영을 바꾼다. mismatches 가 0 이 아니면 멈춘다):
---   1. [시험] supabase/tests/inquiry-admin-edit-test.sql → "INQUIRY_ADMIN_EDIT_TEST total=74 mismatches=0"(이 본문 + 시험 + 되돌림을 한 거래로, 끝은 rollback)
+--   0. [읽기] 위 읽기 전용 확인 구문 → 5c624518d848e47eb6087ea096ebe6d6(묶음 SX)인지 본다. 다르면 적용하지 말고 그 값을 워커에게 넘겨
+--      운영 본문(pg_get_functiondef)과 저장소 SX-4 본문을 대조하게 한다. 위 md5 목록은 본문을 대조하기 전에는 늘리지 않는다.
+--   1. [시험] supabase/tests/inquiry-admin-edit-test.sql → "INQUIRY_ADMIN_EDIT_TEST total=91 mismatches=0"(이 본문 + 시험 + 되돌림을 한 거래로, 끝은 rollback)
 --   2. [적용] supabase/inquiry-admin-edit.sql(이 파일)
 --   3. [확인] 아래 "적용 뒤 확인"(읽기 전용)
+--   4. [확인] [마감 풀기]로 다시 연 일정(select id, capacity from public.events where over_capacity_ok and not is_closed;)이 있으면
+--      자리 수(public.event_seat_count(id))를 한 번 본다 — 자리가 남은 채 연 일정은 다시 차는 순간 SX 처럼 또 닫힌다(시험 5xx).
 --   묶음 MC 를 나중에 적용해도 이 묶음을 다시 실행할 필요는 없다(can_manage 하나로 함께 바뀐다).
 -- 사용법: SQL Editor 에 붙여넣고 Run(begin … commit 한 거래), 또는
 --   npx --no-install supabase db query --remote=<project-ref> --yes -f supabase/inquiry-admin-edit.sql
@@ -57,9 +61,13 @@
 -- 적용 뒤 확인(읽기 전용):
 --   select column_name, data_type, column_default from information_schema.columns where table_name = 'inquiries' and column_name in ('entered_by', 'entered_by_name', 'privacy_method');
 --   select tgname from pg_trigger where tgrelid = 'public.inquiries'::regclass and tgname in ('inquiries_entry_stamp', 'inquiries_event_move');   → 2줄
---   select proname, proacl from pg_proc where proname like 'inquiry_admin_%';   → 셋, authenticated 만 실행(anon 없음)
+--   select proname, proacl from pg_proc where proname like 'inquiry_admin_%';   → 넷(ready · update · create · check), authenticated 만 실행(anon 없음)
 --   Data API(anon key): rpc/inquiry_admin_create → 401(42501)
 -- 되돌리기: supabase/inquiry-admin-edit-revert.sql(관리자가 넣은 예약이 있으면 멈춘다 — 동의 방법 기록을 지우지 않게. 그 파일 머리말).
+--   급히 멈출 때(관리자가 넣은 예약이 이미 있어 되돌림이 멈출 때): 함수 넷만 지운다 — 칸 · 기록 · 트리거는 그대로, 화면 두 단추는 "준비 중"(PGRST202).
+--     begin; drop function if exists public.inquiry_admin_create(jsonb, boolean), public.inquiry_admin_update(uuid, jsonb, boolean),
+--       public.inquiry_admin_ready(), public.inquiry_admin_check(text, jsonb, boolean); commit; notify pgrst, 'reload schema';
+--     남는 트리거는 함수 없이 SX 와 같게 움직인다(넘기기 설정 값은 지운 함수만 켠다 · 옮기기는 정원을 본다). 다시 쓰려면 이 파일을 다시 실행한다(시험 PGlite).
 -- 시험: supabase/tests/inquiry-admin-edit-test.sql(운영 · PGlite 같은 파일) · node --test supabase/tests/inquiry-admin-edit-pglite.test.mjs
 -- =====================================================================
 begin;
@@ -76,7 +84,7 @@ begin
     raise exception '묶음 SX(seats-export.sql)가 먼저 적용되어야 합니다. 아무것도 바꾸지 않고 멈춥니다.' using errcode = '55000';
   end if;
   v_guard := md5(replace(pg_get_functiondef('public.inquiries_event_guard()'::regprocedure), E'\r', ''));
-  if v_guard not in ('5c624518d848e47eb6087ea096ebe6d6', 'f97efe15876ad1cedf9c13312466ba87') then
+  if v_guard not in ('5c624518d848e47eb6087ea096ebe6d6', 'a680dedfacc092f32f9a2215405ea5e9') then
     raise exception '신청 가드(inquiries_event_guard) 본문이 저장소의 묶음 SX · IE 와 다릅니다(md5 %). 아무것도 바꾸지 않고 멈춥니다.', v_guard
       using errcode = '55000';
   end if;
@@ -172,7 +180,7 @@ begin
     if n >= e.capacity and not e.over_capacity_ok and not v_over then
       raise exception '정원이 차서 신청이 마감된 설명회입니다.' using errcode = '42501';
     end if;
-    if not e.is_closed and not e.over_capacity_ok and n + 1 >= e.capacity then
+    if not e.is_closed and n < e.capacity and n + 1 >= e.capacity then
       update public.events
          set is_closed = true, closed_reason = 'full', closed_at = now(), closed_by = null, over_capacity_ok = false
        where id = new.event_id;
@@ -234,7 +242,7 @@ begin
     if n >= e.capacity and not e.over_capacity_ok and not v_over then
       raise exception '정원이 차서 신청이 마감된 설명회입니다.' using errcode = '42501';
     end if;
-    if not e.is_closed and not e.over_capacity_ok and n + 1 >= e.capacity then
+    if not e.is_closed and n < e.capacity and n + 1 >= e.capacity then
       update public.events
          set is_closed = true, closed_reason = 'full', closed_at = now(), closed_by = null, over_capacity_ok = false
        where id = new.event_id;
@@ -350,7 +358,7 @@ begin
     raise exception '고칠 수 없는 예약입니다(이미 지워졌거나 맡은 센터 예약이 아님).' using errcode = '42501';
   end if;
   perform public.inquiry_admin_check(r.kind, v, false);
-  if v ? 'event_id' and (v ->> 'event_id')::uuid is distinct from r.event_id then
+  if v ? 'event_id' and nullif(v ->> 'event_id', '')::uuid is distinct from r.event_id then
     v_moved := true;
     select coalesce(is_closed, false) into v_from_closed from public.events where id = r.event_id;
     v_from_closed := coalesce(v_from_closed, false);
@@ -361,11 +369,11 @@ begin
     school         = case when v ? 'school' then btrim(coalesce(v ->> 'school', '')) else school end,
     grade          = case when v ? 'grade' then btrim(v ->> 'grade') else grade end,
     parent_phone   = case when v ? 'parent_phone' then v ->> 'parent_phone' else parent_phone end,
-    preferred_date = case when v ? 'preferred_date' then (v ->> 'preferred_date')::date else preferred_date end,
+    preferred_date = case when v ? 'preferred_date' then nullif(v ->> 'preferred_date', '')::date else preferred_date end,
     preferred_time = case when v ? 'preferred_time' then btrim(v ->> 'preferred_time') else preferred_time end,
     subject        = case when v ? 'subject' then nullif(v ->> 'subject', '') else subject end,
     method         = case when v ? 'method' then nullif(v ->> 'method', '') else method end,
-    event_id       = case when v ? 'event_id' then (v ->> 'event_id')::uuid else event_id end
+    event_id       = case when v ? 'event_id' then nullif(v ->> 'event_id', '')::uuid else event_id end
   where id = p_id;
   if not found then
     perform set_config('weiz.inquiry_full_ok', '', true);

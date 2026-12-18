@@ -29,7 +29,7 @@ function eventCheck(tables, eventId, centerId, fullOk, now, skipId, moving) {
   if (e.capacity != null) {
     const n = seats(tables, eventId, skipId);
     if (n >= e.capacity && !e.over_capacity_ok && !fullOk) return fail('42501', '정원이 차서 신청이 마감된 설명회입니다.');
-    if (!e.is_closed && !e.over_capacity_ok && n + 1 >= e.capacity) Object.assign(e, { is_closed: true, closed_reason: 'full' });
+    if (!e.is_closed && n < e.capacity && n + 1 >= e.capacity) Object.assign(e, { is_closed: true, closed_reason: 'full' });
   }
   return { event: e };
 }

@@ -72,6 +72,7 @@ end
 $mc$;
 -- 넣기: E1 정원 1(가득 차 자동 마감됨) · E2 관리자 마감 · E3 신청 기간 끝 · E4 이미 시작 · E5 청라 · E6 정원 1 열림 · E7 정원 2(방문자 SX 규칙)
 -- 옮기기: M1 정원 2 · M2 정원 1 빈 · M3 정원 1(가득 차 마감됨) · M4 공통(센터 없음) · M5 청라
+-- 다시 연 일정(5xx — [마감 풀기] 뒤 다시 차면 또 저절로 마감, SX 와 같게): R1 정원 2 방문자 · R2 정원 2 관리자 넣기 · R3 정원 1 옮기기 · R4 옮길 예약이 있는 곳 · R5 정원 1 찬 채로 다시 엶
 insert into public.events (id, center_id, title, event_at, apply_until, status, capacity, is_closed) values
   ('00000000-0000-4000-8000-0000006ee001', 'songdo', '[가짜]찬 설명회', now() + interval '30 days', null, 'published', 1, false),
   ('00000000-0000-4000-8000-0000006ee002', 'songdo', '[가짜]관리자 마감 설명회', now() + interval '30 days', null, 'published', 5, true),
@@ -84,7 +85,12 @@ insert into public.events (id, center_id, title, event_at, apply_until, status, 
   ('00000000-0000-4000-8000-0000006ee012', 'songdo', '[가짜]옮기기 정원 1 빈', now() + interval '20 days', null, 'published', 1, false),
   ('00000000-0000-4000-8000-0000006ee013', 'songdo', '[가짜]옮기기 정원 1 찬', now() + interval '20 days', null, 'published', 1, false),
   ('00000000-0000-4000-8000-0000006ee014', null, '[가짜]공통 설명회', now() + interval '20 days', null, 'published', 10, false),
-  ('00000000-0000-4000-8000-0000006ee015', 'cheongna', '[가짜]옮기기 청라', now() + interval '20 days', null, 'published', 10, false);
+  ('00000000-0000-4000-8000-0000006ee015', 'cheongna', '[가짜]옮기기 청라', now() + interval '20 days', null, 'published', 10, false),
+  ('00000000-0000-4000-8000-0000006ee021', 'songdo', '[가짜]다시 연 정원 2(방문자)', now() + interval '25 days', null, 'published', 2, false),
+  ('00000000-0000-4000-8000-0000006ee022', 'songdo', '[가짜]다시 연 정원 2(관리자)', now() + interval '25 days', null, 'published', 2, false),
+  ('00000000-0000-4000-8000-0000006ee023', 'songdo', '[가짜]다시 연 정원 1(옮기기)', now() + interval '25 days', null, 'published', 1, false),
+  ('00000000-0000-4000-8000-0000006ee024', 'songdo', '[가짜]다시 연 일정으로 옮길 곳', now() + interval '25 days', null, 'published', 10, false),
+  ('00000000-0000-4000-8000-0000006ee025', 'songdo', '[가짜]찬 채로 다시 연 정원 1', now() + interval '25 days', null, 'published', 1, false);
 -- E1 · M3 를 정원만큼 채운다(신청 가드가 'full' 로 닫음) · 옮길 예약 · 고칠 예약
 insert into public.inquiries (id, center_id, kind, event_id, preferred_date, preferred_time, subject, student_name, school, grade, parent_phone, privacy_agreed, status) values
   ('00000000-0000-4000-8000-0000006ea001', 'songdo', 'event', '00000000-0000-4000-8000-0000006ee001', null, null, null, '[가짜]먼저', '송도초', '초3', '01000000000', true, 'new'),
@@ -95,6 +101,15 @@ insert into public.inquiries (id, center_id, kind, event_id, preferred_date, pre
   ('00000000-0000-4000-8000-0000006ea104', 'songdo', 'event', '00000000-0000-4000-8000-0000006ee011', null, null, null, '[가짜]취소한', '송도초', '초5', '01033334444', true, 'canceled'),
   ('00000000-0000-4000-8000-0000006ea105', 'baegot', 'consult', null, current_date + 8 - extract(dow from current_date)::int, '평일 16:00–18:00', null, '[가짜]배곧', '배곧초', '초6', '01055556666', true, 'new');
 update public.inquiries set method = 'phone' where id = '00000000-0000-4000-8000-0000006ea105';
+-- R1 · R2 · R3 · R5 를 정원만큼 채워 'full' 로 닫고, R4 에 옮길 예약 셋
+insert into public.inquiries (id, center_id, kind, event_id, student_name, school, grade, parent_phone, privacy_agreed, status) values ('00000000-0000-4000-8000-0000006ea211', 'songdo', 'event', '00000000-0000-4000-8000-0000006ee021', '[가짜]R1가', '송도초', '초3', '01000000000', true, 'new');
+insert into public.inquiries (id, center_id, kind, event_id, student_name, school, grade, parent_phone, privacy_agreed, status) values ('00000000-0000-4000-8000-0000006ea212', 'songdo', 'event', '00000000-0000-4000-8000-0000006ee021', '[가짜]R1나', '송도초', '초3', '01000000000', true, 'new');
+insert into public.inquiries (id, center_id, kind, event_id, student_name, school, grade, parent_phone, privacy_agreed, status) values ('00000000-0000-4000-8000-0000006ea221', 'songdo', 'event', '00000000-0000-4000-8000-0000006ee022', '[가짜]R2가', '송도초', '초3', '01000000000', true, 'new');
+insert into public.inquiries (id, center_id, kind, event_id, student_name, school, grade, parent_phone, privacy_agreed, status) values ('00000000-0000-4000-8000-0000006ea222', 'songdo', 'event', '00000000-0000-4000-8000-0000006ee022', '[가짜]R2나', '송도초', '초3', '01000000000', true, 'new');
+insert into public.inquiries (id, center_id, kind, event_id, student_name, school, grade, parent_phone, privacy_agreed, status) values ('00000000-0000-4000-8000-0000006ea231', 'songdo', 'event', '00000000-0000-4000-8000-0000006ee023', '[가짜]R3가', '송도초', '초3', '01000000000', true, 'new');
+insert into public.inquiries (id, center_id, kind, event_id, student_name, school, grade, parent_phone, privacy_agreed, status) values ('00000000-0000-4000-8000-0000006ea241', 'songdo', 'event', '00000000-0000-4000-8000-0000006ee024', '[가짜]R4가', '송도초', '초3', '01000000000', true, 'new');
+insert into public.inquiries (id, center_id, kind, event_id, student_name, school, grade, parent_phone, privacy_agreed, status) values ('00000000-0000-4000-8000-0000006ea242', 'songdo', 'event', '00000000-0000-4000-8000-0000006ee024', '[가짜]R4나', '송도초', '초3', '01000000000', true, 'new');
+insert into public.inquiries (id, center_id, kind, event_id, student_name, school, grade, parent_phone, privacy_agreed, status) values ('00000000-0000-4000-8000-0000006ea251', 'songdo', 'event', '00000000-0000-4000-8000-0000006ee025', '[가짜]R5가', '송도초', '초3', '01000000000', true, 'new');
 
 -- ===== 묶음 IE 적용(거래 안에서만 — 두 번) =====
 -- ---- 묶음 IE 본문 시작 ----
@@ -108,7 +123,7 @@ begin
     raise exception '묶음 SX(seats-export.sql)가 먼저 적용되어야 합니다. 아무것도 바꾸지 않고 멈춥니다.' using errcode = '55000';
   end if;
   v_guard := md5(replace(pg_get_functiondef('public.inquiries_event_guard()'::regprocedure), E'\r', ''));
-  if v_guard not in ('5c624518d848e47eb6087ea096ebe6d6', 'f97efe15876ad1cedf9c13312466ba87') then
+  if v_guard not in ('5c624518d848e47eb6087ea096ebe6d6', 'a680dedfacc092f32f9a2215405ea5e9') then
     raise exception '신청 가드(inquiries_event_guard) 본문이 저장소의 묶음 SX · IE 와 다릅니다(md5 %). 아무것도 바꾸지 않고 멈춥니다.', v_guard
       using errcode = '55000';
   end if;
@@ -204,7 +219,7 @@ begin
     if n >= e.capacity and not e.over_capacity_ok and not v_over then
       raise exception '정원이 차서 신청이 마감된 설명회입니다.' using errcode = '42501';
     end if;
-    if not e.is_closed and not e.over_capacity_ok and n + 1 >= e.capacity then
+    if not e.is_closed and n < e.capacity and n + 1 >= e.capacity then
       update public.events
          set is_closed = true, closed_reason = 'full', closed_at = now(), closed_by = null, over_capacity_ok = false
        where id = new.event_id;
@@ -266,7 +281,7 @@ begin
     if n >= e.capacity and not e.over_capacity_ok and not v_over then
       raise exception '정원이 차서 신청이 마감된 설명회입니다.' using errcode = '42501';
     end if;
-    if not e.is_closed and not e.over_capacity_ok and n + 1 >= e.capacity then
+    if not e.is_closed and n < e.capacity and n + 1 >= e.capacity then
       update public.events
          set is_closed = true, closed_reason = 'full', closed_at = now(), closed_by = null, over_capacity_ok = false
        where id = new.event_id;
@@ -382,7 +397,7 @@ begin
     raise exception '고칠 수 없는 예약입니다(이미 지워졌거나 맡은 센터 예약이 아님).' using errcode = '42501';
   end if;
   perform public.inquiry_admin_check(r.kind, v, false);
-  if v ? 'event_id' and (v ->> 'event_id')::uuid is distinct from r.event_id then
+  if v ? 'event_id' and nullif(v ->> 'event_id', '')::uuid is distinct from r.event_id then
     v_moved := true;
     select coalesce(is_closed, false) into v_from_closed from public.events where id = r.event_id;
     v_from_closed := coalesce(v_from_closed, false);
@@ -393,11 +408,11 @@ begin
     school         = case when v ? 'school' then btrim(coalesce(v ->> 'school', '')) else school end,
     grade          = case when v ? 'grade' then btrim(v ->> 'grade') else grade end,
     parent_phone   = case when v ? 'parent_phone' then v ->> 'parent_phone' else parent_phone end,
-    preferred_date = case when v ? 'preferred_date' then (v ->> 'preferred_date')::date else preferred_date end,
+    preferred_date = case when v ? 'preferred_date' then nullif(v ->> 'preferred_date', '')::date else preferred_date end,
     preferred_time = case when v ? 'preferred_time' then btrim(v ->> 'preferred_time') else preferred_time end,
     subject        = case when v ? 'subject' then nullif(v ->> 'subject', '') else subject end,
     method         = case when v ? 'method' then nullif(v ->> 'method', '') else method end,
-    event_id       = case when v ? 'event_id' then (v ->> 'event_id')::uuid else event_id end
+    event_id       = case when v ? 'event_id' then nullif(v ->> 'event_id', '')::uuid else event_id end
   where id = p_id;
   if not found then
     perform set_config('weiz.inquiry_full_ok', '', true);
@@ -478,7 +493,7 @@ begin
     raise exception '묶음 SX(seats-export.sql)가 먼저 적용되어야 합니다. 아무것도 바꾸지 않고 멈춥니다.' using errcode = '55000';
   end if;
   v_guard := md5(replace(pg_get_functiondef('public.inquiries_event_guard()'::regprocedure), E'\r', ''));
-  if v_guard not in ('5c624518d848e47eb6087ea096ebe6d6', 'f97efe15876ad1cedf9c13312466ba87') then
+  if v_guard not in ('5c624518d848e47eb6087ea096ebe6d6', 'a680dedfacc092f32f9a2215405ea5e9') then
     raise exception '신청 가드(inquiries_event_guard) 본문이 저장소의 묶음 SX · IE 와 다릅니다(md5 %). 아무것도 바꾸지 않고 멈춥니다.', v_guard
       using errcode = '55000';
   end if;
@@ -574,7 +589,7 @@ begin
     if n >= e.capacity and not e.over_capacity_ok and not v_over then
       raise exception '정원이 차서 신청이 마감된 설명회입니다.' using errcode = '42501';
     end if;
-    if not e.is_closed and not e.over_capacity_ok and n + 1 >= e.capacity then
+    if not e.is_closed and n < e.capacity and n + 1 >= e.capacity then
       update public.events
          set is_closed = true, closed_reason = 'full', closed_at = now(), closed_by = null, over_capacity_ok = false
        where id = new.event_id;
@@ -636,7 +651,7 @@ begin
     if n >= e.capacity and not e.over_capacity_ok and not v_over then
       raise exception '정원이 차서 신청이 마감된 설명회입니다.' using errcode = '42501';
     end if;
-    if not e.is_closed and not e.over_capacity_ok and n + 1 >= e.capacity then
+    if not e.is_closed and n < e.capacity and n + 1 >= e.capacity then
       update public.events
          set is_closed = true, closed_reason = 'full', closed_at = now(), closed_by = null, over_capacity_ok = false
        where id = new.event_id;
@@ -752,7 +767,7 @@ begin
     raise exception '고칠 수 없는 예약입니다(이미 지워졌거나 맡은 센터 예약이 아님).' using errcode = '42501';
   end if;
   perform public.inquiry_admin_check(r.kind, v, false);
-  if v ? 'event_id' and (v ->> 'event_id')::uuid is distinct from r.event_id then
+  if v ? 'event_id' and nullif(v ->> 'event_id', '')::uuid is distinct from r.event_id then
     v_moved := true;
     select coalesce(is_closed, false) into v_from_closed from public.events where id = r.event_id;
     v_from_closed := coalesce(v_from_closed, false);
@@ -763,11 +778,11 @@ begin
     school         = case when v ? 'school' then btrim(coalesce(v ->> 'school', '')) else school end,
     grade          = case when v ? 'grade' then btrim(v ->> 'grade') else grade end,
     parent_phone   = case when v ? 'parent_phone' then v ->> 'parent_phone' else parent_phone end,
-    preferred_date = case when v ? 'preferred_date' then (v ->> 'preferred_date')::date else preferred_date end,
+    preferred_date = case when v ? 'preferred_date' then nullif(v ->> 'preferred_date', '')::date else preferred_date end,
     preferred_time = case when v ? 'preferred_time' then btrim(v ->> 'preferred_time') else preferred_time end,
     subject        = case when v ? 'subject' then nullif(v ->> 'subject', '') else subject end,
     method         = case when v ? 'method' then nullif(v ->> 'method', '') else method end,
-    event_id       = case when v ? 'event_id' then (v ->> 'event_id')::uuid else event_id end
+    event_id       = case when v ? 'event_id' then nullif(v ->> 'event_id', '')::uuid else event_id end
   where id = p_id;
   if not found then
     perform set_config('weiz.inquiry_full_ok', '', true);
@@ -1024,6 +1039,10 @@ select public._ie_try(416, '더 맡은 센터(시흥배곧) 예약 고치기 —
   select public.inquiry_admin_update('00000000-0000-4000-8000-0000006ea105', '{"method":"visit"}'::jsonb)$q$);
 select public._ie_try(417, '옮기기: 공통 일정(M4)', 'ok:1', $q$
   select public.inquiry_admin_update('00000000-0000-4000-8000-0000006ea103', '{"event_id":"00000000-0000-4000-8000-0000006ee014"}'::jsonb)$q$);
+select public._ie_try(427, '진단 테스트에 빈 일정 글("") → 빈 일정으로 봄(영문 22P02 아님)', 'ok:1', $q$
+  select public.inquiry_admin_update('00000000-0000-4000-8000-0000006ea101', '{"event_id":""}'::jsonb)$q$);
+select public._ie_try(428, '설명회 참석 예약에 빈 희망 날짜("") → 빈 날짜로 봄(영문 22007 아님)', 'ok:1', $q$
+  select public.inquiry_admin_update('00000000-0000-4000-8000-0000006ea103', '{"preferred_date":""}'::jsonb)$q$);
 reset role;
 select public._ie_check(418, '고친 값(이름 앞뒤 빈칸 지움 · 연락처 · 학년 · 학교 · 희망 일시 · 과목)',
   (select student_name = '[가짜]고친이름' and parent_phone = '01099998888' and grade = '초5' and school = '송도중'
@@ -1057,6 +1076,50 @@ set local role anon;
 select public._ie_try(426, '방문자(anon): 고치기 함수 → 42501', 'fail:42501', $q$
   select public.inquiry_admin_update('00000000-0000-4000-8000-0000006ea101', '{"student_name":"[가짜]방문자"}'::jsonb)$q$);
 reset role;
+
+-- ===== 5xx [마감 풀기]로 다시 연 일정(SX 규칙 — 자리가 남은 채 다시 열면 다시 차는 순간 또 저절로 마감, 찬 채로 다시 열면 [마감]까지 넘겨 받음) =====
+select public._ie_check(501, '처음: R1 · R2 · R3 · R5 는 정원이 차 full 로 닫힘',
+  (select concat_ws('/', case when is_closed then 'closed' else 'open' end, closed_reason, case when over_capacity_ok then 'over' end, public.event_seat_count(id)) = 'closed/full/2' from public.events where id = '00000000-0000-4000-8000-0000006ee021') and (select concat_ws('/', case when is_closed then 'closed' else 'open' end, closed_reason, case when over_capacity_ok then 'over' end, public.event_seat_count(id)) = 'closed/full/2' from public.events where id = '00000000-0000-4000-8000-0000006ee022')
+  and (select concat_ws('/', case when is_closed then 'closed' else 'open' end, closed_reason, case when over_capacity_ok then 'over' end, public.event_seat_count(id)) = 'closed/full/1' from public.events where id = '00000000-0000-4000-8000-0000006ee023') and (select concat_ws('/', case when is_closed then 'closed' else 'open' end, closed_reason, case when over_capacity_ok then 'over' end, public.event_seat_count(id)) = 'closed/full/1' from public.events where id = '00000000-0000-4000-8000-0000006ee025'));
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000006e0002","role":"authenticated"}', true);
+set local role authenticated;
+select public._ie_try(502, '송도 관리자: R1 · R2 예약 하나씩 취소', 'ok:2', $q$
+  update public.inquiries set status = 'canceled' where id in ('00000000-0000-4000-8000-0000006ea212', '00000000-0000-4000-8000-0000006ea222')$q$);
+select public._ie_try(503, '송도 관리자: R3 예약을 R4 로 옮겨 냄(R3 는 닫힌 채)', 'ok:1', $q$
+  select public.inquiry_admin_update('00000000-0000-4000-8000-0000006ea231', '{"event_id":"00000000-0000-4000-8000-0000006ee024"}'::jsonb)$q$);
+select public._ie_try(504, '송도 관리자: R1 · R2 · R3 · R5 [마감 풀기]', 'ok:4', $q$
+  update public.events set is_closed = false where id in ('00000000-0000-4000-8000-0000006ee021', '00000000-0000-4000-8000-0000006ee022', '00000000-0000-4000-8000-0000006ee023', '00000000-0000-4000-8000-0000006ee025')$q$);
+reset role;
+select public._ie_check(505, '다시 연 뒤: 넘어 받기 켜짐 · R1 · R2 1자리 · R3 0자리 남음 · R5 찬 채',
+  (select concat_ws('/', case when is_closed then 'closed' else 'open' end, closed_reason, case when over_capacity_ok then 'over' end, public.event_seat_count(id)) = 'open/over/1' from public.events where id = '00000000-0000-4000-8000-0000006ee021') and (select concat_ws('/', case when is_closed then 'closed' else 'open' end, closed_reason, case when over_capacity_ok then 'over' end, public.event_seat_count(id)) = 'open/over/1' from public.events where id = '00000000-0000-4000-8000-0000006ee022')
+  and (select concat_ws('/', case when is_closed then 'closed' else 'open' end, closed_reason, case when over_capacity_ok then 'over' end, public.event_seat_count(id)) = 'open/over/0' from public.events where id = '00000000-0000-4000-8000-0000006ee023') and (select concat_ws('/', case when is_closed then 'closed' else 'open' end, closed_reason, case when over_capacity_ok then 'over' end, public.event_seat_count(id)) = 'open/over/1' from public.events where id = '00000000-0000-4000-8000-0000006ee025'));
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
+set local role anon;
+select public._ie_try(506, '방문자: 다시 연 R1 에 신청(다시 참)', 'ok:1', $q$
+  insert into public.inquiries (center_id, kind, event_id, student_name, school, grade, parent_phone, privacy_agreed)
+  values ('songdo', 'event', '00000000-0000-4000-8000-0000006ee021', '[가짜]R1다', '송도초', '초2', '01012345678', true)$q$);
+select public._ie_try_msg(507, '방문자: R1 다음 신청 → 정원 문구(또 저절로 마감)', '정원이 차서 신청이 마감된 설명회입니다.', $q$
+  insert into public.inquiries (center_id, kind, event_id, student_name, school, grade, parent_phone, privacy_agreed)
+  values ('songdo', 'event', '00000000-0000-4000-8000-0000006ee021', '[가짜]R1라', '송도초', '초2', '01012345678', true)$q$);
+select public._ie_try(508, '방문자: 찬 채로 다시 연 R5 는 넘겨 받음', 'ok:1', $q$
+  insert into public.inquiries (center_id, kind, event_id, student_name, school, grade, parent_phone, privacy_agreed)
+  values ('songdo', 'event', '00000000-0000-4000-8000-0000006ee025', '[가짜]R5나', '송도초', '초2', '01012345678', true)$q$);
+reset role;
+select public._ie_check(509, 'R1 은 다시 차서 full 로 닫힘 · 2자리(정원을 넘지 않음)', (select concat_ws('/', case when is_closed then 'closed' else 'open' end, closed_reason, case when over_capacity_ok then 'over' end, public.event_seat_count(id)) = 'closed/full/2' from public.events where id = '00000000-0000-4000-8000-0000006ee021'));
+select public._ie_check(510, 'R5 는 [마감]을 누를 때까지 열린 채 넘겨 받음(2/1)', (select concat_ws('/', case when is_closed then 'closed' else 'open' end, closed_reason, case when over_capacity_ok then 'over' end, public.event_seat_count(id)) = 'open/over/2' from public.events where id = '00000000-0000-4000-8000-0000006ee025'));
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000006e0002","role":"authenticated"}', true);
+set local role authenticated;
+select public._ie_try(511, '관리자 넣기: 다시 연 R2 에 넣음(다시 참)', 'ok:1', $q$
+  select public.inquiry_admin_create('{"center_id":"songdo","kind":"event","event_id":"00000000-0000-4000-8000-0000006ee022","student_name":"[가짜]R2다","school":"송도초","grade":"초2","parent_phone":"01012345678","privacy_verbal":true}'::jsonb)$q$);
+select public._ie_try_msg(512, '관리자 넣기: R2 다음(확인 없이) → 정원 문구', '정원이 차서 신청이 마감된 설명회입니다.', $q$
+  select public.inquiry_admin_create('{"center_id":"songdo","kind":"event","event_id":"00000000-0000-4000-8000-0000006ee022","student_name":"[가짜]R2라","school":"송도초","grade":"초2","parent_phone":"01012345678","privacy_verbal":true}'::jsonb)$q$);
+select public._ie_try(513, '옮기기: R4 예약을 다시 연 R3 로(다시 참)', 'ok:1', $q$
+  select public.inquiry_admin_update('00000000-0000-4000-8000-0000006ea241', '{"event_id":"00000000-0000-4000-8000-0000006ee023"}'::jsonb)$q$);
+select public._ie_try_msg(514, '옮기기: R4 다른 예약을 R3 로(확인 없이) → 정원 문구', '정원이 차서 신청이 마감된 설명회입니다.', $q$
+  select public.inquiry_admin_update('00000000-0000-4000-8000-0000006ea242', '{"event_id":"00000000-0000-4000-8000-0000006ee023"}'::jsonb)$q$);
+reset role;
+select public._ie_check(515, 'R2 · R3 는 다시 차서 full 로 닫힘(R2 2/2 · R3 1/1)',
+  (select concat_ws('/', case when is_closed then 'closed' else 'open' end, closed_reason, case when over_capacity_ok then 'over' end, public.event_seat_count(id)) = 'closed/full/2' from public.events where id = '00000000-0000-4000-8000-0000006ee022') and (select concat_ws('/', case when is_closed then 'closed' else 'open' end, closed_reason, case when over_capacity_ok then 'over' end, public.event_seat_count(id)) = 'closed/full/1' from public.events where id = '00000000-0000-4000-8000-0000006ee023'));
 
 -- ===== 9xx 되돌림 · 다시 적용 =====
 -- 관리자가 넣은 예약이 있으면 되돌림이 멈춘다(동의 방법 기록) — PGlite 시험이 파일로 확인한다. 여기서는 그 예약을 지운 뒤 되돌린다
@@ -1154,7 +1217,7 @@ begin
     raise exception '묶음 SX(seats-export.sql)가 먼저 적용되어야 합니다. 아무것도 바꾸지 않고 멈춥니다.' using errcode = '55000';
   end if;
   v_guard := md5(replace(pg_get_functiondef('public.inquiries_event_guard()'::regprocedure), E'\r', ''));
-  if v_guard not in ('5c624518d848e47eb6087ea096ebe6d6', 'f97efe15876ad1cedf9c13312466ba87') then
+  if v_guard not in ('5c624518d848e47eb6087ea096ebe6d6', 'a680dedfacc092f32f9a2215405ea5e9') then
     raise exception '신청 가드(inquiries_event_guard) 본문이 저장소의 묶음 SX · IE 와 다릅니다(md5 %). 아무것도 바꾸지 않고 멈춥니다.', v_guard
       using errcode = '55000';
   end if;
@@ -1250,7 +1313,7 @@ begin
     if n >= e.capacity and not e.over_capacity_ok and not v_over then
       raise exception '정원이 차서 신청이 마감된 설명회입니다.' using errcode = '42501';
     end if;
-    if not e.is_closed and not e.over_capacity_ok and n + 1 >= e.capacity then
+    if not e.is_closed and n < e.capacity and n + 1 >= e.capacity then
       update public.events
          set is_closed = true, closed_reason = 'full', closed_at = now(), closed_by = null, over_capacity_ok = false
        where id = new.event_id;
@@ -1312,7 +1375,7 @@ begin
     if n >= e.capacity and not e.over_capacity_ok and not v_over then
       raise exception '정원이 차서 신청이 마감된 설명회입니다.' using errcode = '42501';
     end if;
-    if not e.is_closed and not e.over_capacity_ok and n + 1 >= e.capacity then
+    if not e.is_closed and n < e.capacity and n + 1 >= e.capacity then
       update public.events
          set is_closed = true, closed_reason = 'full', closed_at = now(), closed_by = null, over_capacity_ok = false
        where id = new.event_id;
@@ -1428,7 +1491,7 @@ begin
     raise exception '고칠 수 없는 예약입니다(이미 지워졌거나 맡은 센터 예약이 아님).' using errcode = '42501';
   end if;
   perform public.inquiry_admin_check(r.kind, v, false);
-  if v ? 'event_id' and (v ->> 'event_id')::uuid is distinct from r.event_id then
+  if v ? 'event_id' and nullif(v ->> 'event_id', '')::uuid is distinct from r.event_id then
     v_moved := true;
     select coalesce(is_closed, false) into v_from_closed from public.events where id = r.event_id;
     v_from_closed := coalesce(v_from_closed, false);
@@ -1439,11 +1502,11 @@ begin
     school         = case when v ? 'school' then btrim(coalesce(v ->> 'school', '')) else school end,
     grade          = case when v ? 'grade' then btrim(v ->> 'grade') else grade end,
     parent_phone   = case when v ? 'parent_phone' then v ->> 'parent_phone' else parent_phone end,
-    preferred_date = case when v ? 'preferred_date' then (v ->> 'preferred_date')::date else preferred_date end,
+    preferred_date = case when v ? 'preferred_date' then nullif(v ->> 'preferred_date', '')::date else preferred_date end,
     preferred_time = case when v ? 'preferred_time' then btrim(v ->> 'preferred_time') else preferred_time end,
     subject        = case when v ? 'subject' then nullif(v ->> 'subject', '') else subject end,
     method         = case when v ? 'method' then nullif(v ->> 'method', '') else method end,
-    event_id       = case when v ? 'event_id' then (v ->> 'event_id')::uuid else event_id end
+    event_id       = case when v ? 'event_id' then nullif(v ->> 'event_id', '')::uuid else event_id end
   where id = p_id;
   if not found then
     perform set_config('weiz.inquiry_full_ok', '', true);
@@ -1517,7 +1580,7 @@ select public._ie_check(903, '되돌린 뒤 다시 적용: 칸 · 트리거 · �
   (select count(*) = 3 from information_schema.columns where table_schema = 'public' and table_name = 'inquiries'
      and column_name in ('entered_by', 'entered_by_name', 'privacy_method'))
   and to_regprocedure('public.inquiry_admin_create(jsonb, boolean)') is not null
-  and md5(replace(pg_get_functiondef('public.inquiries_event_guard()'::regprocedure), E'\r', '')) = 'f97efe15876ad1cedf9c13312466ba87');
+  and md5(replace(pg_get_functiondef('public.inquiries_event_guard()'::regprocedure), E'\r', '')) = 'a680dedfacc092f32f9a2215405ea5e9');
 
 -- ===== 결과(예외로 돌려받고 거래 실패 → 아무것도 남지 않음) =====
 do $$

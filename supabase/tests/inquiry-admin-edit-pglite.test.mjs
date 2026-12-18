@@ -3,6 +3,7 @@
  *   - 운영 DB 와 같은 차례(schema.sql 위에 GA · ID · ET · HV · SX · ER) 위에서 시험 SQL 전체 mismatches=0 — 묶음 MC 전 · 뒤 두 번(같은 total)
  *   - 묶음 본문을 빼고 시험 SQL 을 돌리면(고치기 전 코드) 떨어진다 — 헛시험 아님
  *   - 적용 두 번 · 되돌림 두 번 · 다시 적용, 관리자가 넣은 예약이 있으면 되돌림이 55000 으로 멈춤, 되돌린 가드는 SX 본문 글자 그대로
+ *   - 급히 멈추기(머리말 구문 — 함수 넷만 지움): 칸 · 기록 · 트리거는 남고 방문자 신청은 SX 처럼, 다시 적용하면 돌아옴
  * 운영 DB 에는 접속하지 않는다.
  * 실행: node --test supabase/tests/inquiry-admin-edit-pglite.test.mjs
  */
@@ -77,7 +78,7 @@ const TEST = read('supabase/tests/inquiry-admin-edit-test.sql');
 const SX = read('supabase/seats-export.sql');
 const BODY = between(APPLY, '-- ---- 묶음 IE 본문 시작 ----\n', '-- ---- 묶음 IE 본문 끝 ----', 'inquiry-admin-edit.sql');
 const REVERT = between(REVERT_FILE, '-- ---- 되돌림 IE 본문 시작 ----\n', '-- ---- 되돌림 IE 본문 끝 ----', 'inquiry-admin-edit-revert.sql');
-const TOTAL = 74;
+const TOTAL = 91;
 const PASS = new RegExp(`^INQUIRY_ADMIN_EDIT_TEST total=${TOTAL} mismatches=0$`);
 const GUARD_MD5 = `select md5(replace(pg_get_functiondef('public.inquiries_event_guard()'::regprocedure), E'\\r', '')) as m`;
 
@@ -197,6 +198,53 @@ test('적용 두 번 · 되돌림(관리자가 넣은 예약이 있으면 멈춤
     await db.exec(APPLY);
     r = await db.query(`select count(*)::int as n from pg_trigger where tgrelid = 'public.inquiries'::regclass and tgname in ('inquiries_entry_stamp', 'inquiries_event_move')`);
     assert.equal(r.rows[0].n, 2);
+  } finally {
+    await db.close();
+  }
+});
+
+test('급히 멈추기(머리말의 함수 넷만 지우기): 칸 · 기록 · 트리거는 남고, 방문자 신청은 SX 처럼 · 다시 적용하면 돌아옴', { timeout: 180_000 }, async () => {
+  const m = APPLY.match(/--     (begin; drop function[\s\S]*?notify pgrst, 'reload schema';)/);
+  assert.ok(m, '머리말에 급히 멈추는 구문이 있다');
+  const STOP = m[1].replace(/\n--\s+/g, ' ');
+  const FNS = ['inquiry_admin_create(jsonb, boolean)', 'inquiry_admin_update(uuid, jsonb, boolean)', 'inquiry_admin_ready()', 'inquiry_admin_check(text, jsonb, boolean)'];
+  const fnCount = async () => (await db.query(`select ${FNS.map((f) => `(to_regprocedure('public.${f}') is not null)::int`).join(' + ')} as n`)).rows[0].n;
+  const db = await createBaseDb();
+  try {
+    await db.exec(APPLY);
+    const ieMd5 = (await db.query(GUARD_MD5)).rows[0].m;
+    await db.exec(`
+      insert into auth.users (id, email) values ('00000000-0000-4000-8000-0000006f0002', 'ie-stop@example.invalid');
+      insert into public.admins (id, name, role, center_id, is_active) values ('00000000-0000-4000-8000-0000006f0002', '[가짜]송도', 'manager', 'songdo', true);
+      insert into public.events (id, center_id, title, event_at, apply_until, status, capacity, is_closed) values
+        ('00000000-0000-4000-8000-0000006fe001', 'songdo', '[가짜]급히 멈춘 뒤 정원 2', now() + interval '30 days', null, 'published', 2, false);
+      begin;
+      select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000006f0002","role":"authenticated"}', true);
+      set local role authenticated;
+      select public.inquiry_admin_create('{"center_id":"songdo","kind":"event","event_id":"00000000-0000-4000-8000-0000006fe001","student_name":"[가짜]멈춤전","school":"송도초","grade":"초3","parent_phone":"01012345678","privacy_verbal":true}'::jsonb);
+      commit;
+    `);
+    assert.equal(await fnCount(), 4);
+    await db.exec(STOP);
+    assert.equal(await fnCount(), 0, '함수 넷이 없어진다(화면은 준비 중)');
+    let r = await db.query(`select privacy_method, entered_by_name from public.inquiries where student_name = '[가짜]멈춤전'`);
+    assert.deepEqual(r.rows[0], { privacy_method: 'verbal', entered_by_name: '[가짜]송도' }, '관리자 입력 기록은 남는다');
+    r = await db.query(`select count(*)::int as n from pg_trigger where tgrelid = 'public.inquiries'::regclass and tgname in ('inquiries_entry_stamp', 'inquiries_event_move', 'inquiries_event_guard')`);
+    assert.equal(r.rows[0].n, 3);
+    assert.equal((await db.query(GUARD_MD5)).rows[0].m, ieMd5);
+    // 방문자 신청: 정원 2 의 둘째에서 저절로 마감, 셋째는 거절(SX 와 같음) · 방문자가 넘기기 설정 값을 흉내 내도 넘기지 못함
+    const visit = (name) => `begin; set local role anon; select set_config('weiz.inquiry_full_ok', 'on', true);
+      insert into public.inquiries (center_id, kind, event_id, student_name, school, grade, parent_phone, privacy_agreed)
+      values ('songdo', 'event', '00000000-0000-4000-8000-0000006fe001', '${name}', '송도초', '초2', '01012345678', true); commit;`;
+    await db.exec(visit('[가짜]멈춤뒤1'));
+    r = await db.query(`select is_closed, closed_reason from public.events where id = '00000000-0000-4000-8000-0000006fe001'`);
+    assert.deepEqual(r.rows[0], { is_closed: true, closed_reason: 'full' });
+    await assert.rejects(db.exec(visit('[가짜]멈춤뒤2')), /정원이 차서 신청이 마감된 설명회입니다/);
+    await db.exec('rollback').catch(() => {});
+    r = await db.query(`select privacy_method from public.inquiries where student_name = '[가짜]멈춤뒤1'`);
+    assert.equal(r.rows[0].privacy_method, 'form');
+    await db.exec(APPLY);
+    assert.equal(await fnCount(), 4, '다시 적용하면 함수가 돌아온다');
   } finally {
     await db.close();
   }
