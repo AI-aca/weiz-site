@@ -266,7 +266,10 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       const fold = page.locator('[data-more="event_notice"]');
       assert.equal(await fold.evaluate((d) => d.open), false, '설명회 선택 칸이 펼쳐져 있습니다');
       assert.equal(await moreLabelLines(page, 'event_notice'), 1, '[더 넣기] 글자가 두 줄로 꺾입니다');
-      for (const f of ['ev_end', 'ev_apply', 'ev_capacity']) assert.equal(await page.locator(`[data-field="${f}"]`).isVisible(), false, `${f} 가 보입니다`);
+      for (const f of ['ev_end', 'ev_apply']) assert.equal(await page.locator(`[data-field="${f}"]`).isVisible(), false, `${f} 가 보입니다`);
+      // 정원은 접기 밖, 대상 학년 바로 아래(관리자 점검 1219 B-5) + 한 줄 안내
+      assert.equal(await page.locator('[data-field="ev_capacity"]').isVisible(), true, '정원 칸이 접혀 있습니다');
+      assert.match(await page.locator('[data-field="ev_capacity"]').locator('xpath=ancestor::*[contains(@class,"adm-field")][1]').textContent(), /비우면 정원 없이 받습니다 · 넣으면 차는 순간 저절로 마감됩니다/);
       assert.equal(await page.locator('[data-field="ev_at"]').isVisible(), true);
       await checkScreen(page, `W-C 설명회 접힘 ${width}`, width);
       await shotWc(page, `4-event-folded-${width}.png`);
@@ -279,7 +282,8 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await page.locator('[data-target-grades-pick] [data-grade-btn="중1"]').getAttribute('aria-pressed'), 'true');
       assert.equal(await page.locator('[data-target-grades-pick] [data-grade-btn="중2"]').getAttribute('aria-pressed'), 'true');
       assert.equal(await page.locator('[data-field="ev_capacity"]').inputValue(), '30');
-      assert.equal(await fold.evaluate((d) => d.open), true, '값이 든 접기가 펼쳐지지 않았습니다');
+      // 메모가 채운 칸(일시 · 장소 · 대상 · 정원)은 모두 접기 밖이라 접기는 그대로(정원 — B-5)
+      assert.equal(await fold.evaluate((d) => d.open), false, '채운 칸이 없는 접기가 펼쳐졌습니다');
       assert.equal(await moreLabelLines(page, 'event_notice'), 1, '[더 넣기] 글자가 두 줄로 꺾입니다');
       assert.equal(await page.locator('[data-memo-key="ev.end"]').textContent(), '메모에 없음');
       assert.deepEqual(await page.locator('[data-memo-mark="guess"]').evaluateAll((els) => els.map((e) => e.dataset.memoKey)), ['ev.at']);

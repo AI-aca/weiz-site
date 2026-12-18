@@ -31,7 +31,7 @@
  *   학급개설안내 · 설명회는 주요 정보 맨 위에 메모 칸과 [칸 채우기](../memo-parse.ts 규칙 읽기, AI 없음) — 채우기 계획 · 표시는 ../editor/memo-fill.ts.
  *   손으로 넣은 칸은 덮어쓰지 않고, 짐작 값은 노란 칸([맞음] 전에는 다음 걸음으로 가지 않음), [채우기 되돌리기]는 채우기 직전 값으로 한 번에.
  *   메모 글자는 화면 메모리에만 둔다(기기 보관본에는 남은 노란 칸의 칸 이름 · 값 · 짐작 종류만 — Draft.fill).
- *   학급개설안내 본문 · 사진, 설명회 끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진은 [더 넣기]로 접는다(값이 있거나 검사에 걸리면 펼침).
+ *   학급개설안내 본문 · 사진, 설명회 끝 시각 · 신청 마감 · 다루는 내용 · 사진은 [더 넣기]로 접는다(정원은 대상 학년 아래 — 관리자 점검 1219 B-5)(값이 있거나 검사에 걸리면 펼침).
  *   학급개설안내는 같은 센터의 지난 글에서 반을 가져올 수 있다(개강일은 비움).
  * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs, 설명회 event.e2e.mjs).
  */
@@ -2231,14 +2231,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (classMore) {
       form.append(moreFold(isAdm() ? 'admission_body' : 'class_open', '본문 · 사진', Boolean(state.body.trim()) || hasPhotos || aiOff, [bodyBox.el, photos?.el ?? null]));
     } else if (evFields) {
-      // 설명회 · 간담회: 끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진은 [더 넣기](값이 있거나 노란 칸 · 다른 값이 있으면 펼침)
-      const markOpen = (['end', 'capacity'] as const).some((k) => {
+      // 설명회 · 간담회: 끝 시각 · 신청 마감 · 다루는 내용 · 사진은 [더 넣기](값이 있거나 노란 칸 · 다른 값이 있으면 펼침). 정원은 접기 밖(B-5)
+      const markOpen = (['end'] as const).some((k) => {
         const m = fill.marks.get(eventMarkKey(k));
         const st = m ? liveState(m, eventValue(state.event, k)) : null;
         return st === 'guess' || st === 'differs';
       });
-      const evOpen = Boolean(state.event.end.trim() || state.event.apply.trim() || state.event.capacity.trim()) || topicsOf(state.templateData).some((x) => x.trim()) || hasPhotos || markOpen;
-      form.append(moreFold('event_notice', '끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진', evOpen, [...evFields.more, topicsPanel(), photos?.el ?? null]));
+      const evOpen = Boolean(state.event.end.trim() || state.event.apply.trim()) || topicsOf(state.templateData).some((x) => x.trim()) || hasPhotos || markOpen;
+      form.append(moreFold('event_notice', '끝 시각 · 신청 마감 · 다루는 내용 · 사진', evOpen, [...evFields.more, topicsPanel(), photos?.el ?? null]));
     } else {
       form.append(photos.el);
     }
@@ -2297,7 +2297,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     return field('종류', id, sel, null, true);
   }
 
-  /** 일정 칸: main 은 늘 보이는 칸(일시 · 장소 · 대상 학년 · 대상 덧붙이는 말 · 재원생 대상), more 는 [더 넣기] 안(끝 시각 · 신청 마감 · 정원 — W-C A5) */
+  /** 일정 칸: main 은 늘 보이는 칸(일시 · 장소 · 대상 학년 · 정원 · 대상 덧붙이는 말 · 재원생 대상), more 는 [더 넣기] 안(끝 시각 · 신청 마감 — W-C A5) */
   function eventFields(): { main: HTMLElement[]; more: HTMLElement[] } {
     type StrKey = 'kind' | 'at' | 'end' | 'apply' | 'location' | 'target' | 'capacity';
     const input = (key: StrKey, fieldKey: string, attrs: Record<string, unknown>) => {
@@ -2385,22 +2385,26 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         marked('location', field('장소', loc.id, loc.el, `${EVENT_LIMITS.location}자까지`, false)),
         ...(lockNote ? [lockNote] : []),
         gradesPick.el,
+        // 정원은 대상 학년 바로 아래(관리자 점검 1219 B-5 — 자동 마감에 쓰이는데 [자세히] 안에 접혀 있어 놓쳤다)
+        marked('capacity', field('정원', cap.id, cap.el, capacityHelp(eventRow), false)),
         marked('target', field('대상 덧붙이는 말', target.id, target.el, `선택 · 예: 학부모 (${EVENT_LIMITS.target}자까지)`, false)),
         enrolledWrap,
       ],
       more: [
         marked('end', field('끝 시각', end.id, end.el, '같은 날 끝나는 시각. 비우면 시작 시각만 보입니다.', false)),
         field('신청 마감', apply.id, apply.el, '날짜만 고르면 그날 23:59(한국 시간)까지 받습니다. 행사 당일을 고르면 시작 시각까지 받습니다. 비우면 시작 시각까지 받습니다.', false),
-        marked('capacity', field('정원', cap.id, cap.el, capacityHelp(eventRow), false)),
       ],
     };
   }
 
-  /** 정원 칸 도움말 — 저장된 짝은 읽은 일정 줄로 묶음 SX(정원 자동 마감) 유무를 안다. 새 글은 모르므로 마감 문장을 빼고 둔다 */
+  /**
+   * 정원 칸 도움말 한 줄(관리자 점검 1219 B-5): "비우면 정원 없이 받습니다 · 넣으면 차는 순간 저절로 마감됩니다." + 방문자에게 안 보임.
+   * 묶음 SX(정원 자동 마감)는 운영 DB 에 적용됨(2026-12-18) — 새 글은 그 문장. 읽은 일정 줄에 묶음 칸이 없는 DB 면 닫히지 않는다고 적는다.
+   */
   function capacityHelp(ev: Record<string, unknown> | null): string {
-    const base = '방문자에게 보이지 않습니다. 설명회 화면에 "신청 n / 정원 m"으로 보입니다.';
-    if (!ev) return base;
-    return hasSeatsBundle(ev) ? `${base} 정원이 차면 저절로 마감됩니다.` : `${base} 정원이 차도 저절로 닫히지 않습니다.`;
+    const tail = '방문자에게는 보이지 않고, 설명회 화면에 "신청 n / 정원 m"으로 보입니다.';
+    if (ev && !hasSeatsBundle(ev)) return `비우면 정원 없이 받습니다. 넣어도 차는 순간 저절로 닫히지는 않습니다. ${tail}`;
+    return `비우면 정원 없이 받습니다 · 넣으면 차는 순간 저절로 마감됩니다. ${tail}`;
   }
 
   /** 다루는 내용(0~10줄, 줄마다 60자) — 틀 자료 template_data.topics */
