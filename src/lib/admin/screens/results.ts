@@ -19,6 +19,7 @@ import { euroRo } from '../../josa';
 import { CSV_BUTTON, csvConfirmText, csvDoneText, downloadCsv } from '../csv';
 import { EXPORT_LOG_TEXT, exportReady, logExport, mayDownload } from '../export-log';
 import { resultsCsv } from '../result-csv';
+import { FIND_WAIT_MS, RESULT_FIND_TEXT, entryFindKey, findMatches } from '../result-find';
 import { clear, emptyText, h, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from '../publish-check';
@@ -116,6 +117,9 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
   // 처음 값만 머리글 선택을 따르고, 넣은 센터 · 학년도 보기 범위의 처음 값은 이 화면의 보이는 센터를 따른다.
   hideScope();
   let shown = PAGE;
+  /** 이름 · 학교 찾기(D-1): 찾는 글자 · 줄마다 미리 만든 찾기 글자(실명 포함 — 화면 안에서만) */
+  let query = '';
+  let findKeys = new Map<string, string>();
   /** 창을 닫고 목록을 다시 그린 뒤 돌려줄 초점(같은 줄 카드의 [수정] · 새 줄이면 [한 줄 넣기] · 붙여넣기면 [여러 줄 붙여넣기]) */
   let refocus: (() => void) | null = null;
   /** 학년도 보기 설정 범위를 목록 거르기(보이는 센터)에 맞춘다 — settingsSection 이 그릴 때 정한다(원장님 화면만) */
@@ -136,6 +140,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     entries = r.data;
     const p = await readEntryPrivate(ctx.supabase, null);
     priv = p.ok ? p.data : new Map();
+    findKeys = new Map(entries.map((e) => [e.id, entryFindKey(e, priv.get(e.id)?.student_name ?? null)]));
     clear(main);
     if (!p.ok) main.append(notice(T.privateFail, 'error'));
     main.append(toolbar(), status, bulk, list, more);
@@ -195,7 +200,26 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
         sel('구분', 'category', [['', '전체'], ...RESULT_CATEGORIES.map((c): [string, string] => [c, CATEGORY_INFO[c].label])], 'data-filter-category'),
         sel('공개 여부', 'visible', [['', '전체'], ['shown', '공개'], ['hidden', '숨김']], 'data-filter-visible'),
       ),
+      findBox(),
     );
+  }
+
+  /** 이름 · 학교로 찾기 칸(D-1). 적는 동안 0.15초 기다렸다 화면 안에서 거른다 — 요청 없음 */
+  function findBox(): HTMLElement {
+    const id = uid('res-find');
+    const helpId = `${id}-help`;
+    const input = h('input', { id, type: 'search', class: 'adm-input', value: query, placeholder: RESULT_FIND_TEXT.placeholder, autocomplete: 'off', spellcheck: 'false', 'aria-describedby': helpId, 'data-results-find': '' }) as HTMLInputElement;
+    let timer = 0;
+    input.addEventListener('input', () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (input.value === query) return;
+        query = input.value;
+        shown = PAGE;
+        renderList();
+      }, FIND_WAIT_MS);
+    });
+    return h('div', { class: 'adm-field adm-res-find' }, h('label', { for: id }, RESULT_FIND_TEXT.label), input, h('p', { class: 'adm-help', id: helpId }, RESULT_FIND_TEXT.help));
   }
 
   function filtered(): AdminEntry[] {
@@ -213,12 +237,14 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
   }
 
   function renderList(): void {
-    const rows = filtered();
+    const all = filtered();
+    const q = query.trim();
+    const rows = q ? all.filter((e) => findMatches(findKeys.get(e.id) ?? '', q)) : all;
     clear(list);
     clear(bulk);
     const on = rows.filter((e) => e.is_visible).length;
-    status.textContent = rows.length ? `${rows.length}줄 · 공개 ${on} · 숨김 ${rows.length - on}` : '';
-    if (!rows.length) list.append(h('li', {}, notice(entries.length ? T.emptyFiltered : T.empty)));
+    status.textContent = rows.length ? `${q ? `${RESULT_FIND_TEXT.count(rows.length, all.length)} · ` : `${rows.length}줄 · `}공개 ${on} · 숨김 ${rows.length - on}` : '';
+    if (!rows.length) list.append(h('li', {}, notice(q && all.length ? RESULT_FIND_TEXT.none(q) : entries.length ? T.emptyFiltered : T.empty)));
     for (const e of rows.slice(0, shown)) list.append(card(e));
     more.hidden = rows.length <= shown;
     const hidden = rows.filter((e) => !e.is_visible && canManage(e));
