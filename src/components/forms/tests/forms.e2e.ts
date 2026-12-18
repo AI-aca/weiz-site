@@ -434,6 +434,49 @@ test('설명회 참석: 마감 · 신청 기간 지난 일정은 목록에서 �
   await page.context().close();
 });
 
+test('설명회 참석: 마지막 자리를 두 사람이 함께 누르면 먼저 닿은 사람만 받고, 늦은 사람은 "방금 마감되었습니다" + 센터 전화(묶음 SX) · 360 · 1280', async () => {
+  const id = '00000000-0000-4000-8000-000000000051';
+  // 두 화면이 같은 가짜 DB(정원 2 · 이미 1명)를 본다 — 앞 신청이 마지막 자리를 채우면 일정이 닫힌다(inquiry-guard.mjs, DB 는 일정 줄 잠금으로 한 줄씩)
+  const dbEvents = [{ id, status: 'published', is_closed: false, center_id: 'songdo', event_at: '2099-12-20T05:00:00Z', apply_until: null, capacity: 2, seats: 1 }];
+  const listed = [{ id, kind: 'briefing', title: '가짜 마지막 자리 설명회', event_at: '2099-12-20T05:00:00Z', center_id: 'songdo', apply_until: null, is_visible: true, is_closed: false }];
+  const pages: Page[] = [];
+  const caps: Captured[] = [];
+  for (const width of [360, 1280]) {
+    const page = await open(width);
+    caps.push(await mockSupabase(page, { events: listed, dbEvents }));
+    await page.goto(`${BASE}/reserve/?center=songdo&type=event&event=${id}`);
+    await page.clock.fastForward(4_000);
+    await page.waitForFunction(() => document.querySelectorAll('[name="event_id"] option').length > 1);
+    await fillValid(page);
+    pages.push(page);
+  }
+  // 두 사람 모두 열린 목록을 보고 같은 자리를 누른다
+  await Promise.all(pages.map((p) => p.locator('[data-booking-form] [data-submit]').click()));
+  // 둘 다 답을 받을 때까지(접수 화면 또는 오류 상자)
+  await Promise.all(pages.map((p) => p.waitForFunction(() => !document.querySelector<HTMLElement>('[data-booking-result]')?.hidden || !document.querySelector<HTMLElement>('[data-submit-error]')?.hidden)));
+  const done = await Promise.all(pages.map((p) => p.locator('[data-booking-result]').isVisible()));
+  assert.equal(dbEvents[0].seats, 2, '정원을 넘지 않음');
+  assert.equal(dbEvents[0].is_closed, true, '마지막 자리가 차면 닫힘');
+  const late: Page[] = [];
+  for (const p of pages) {
+    if (await p.locator('[data-submit-error]').isVisible()) late.push(p);
+  }
+  assert.equal(late.length, 1, `한 사람만 늦음(접수 화면 ${done.filter(Boolean).length})`);
+  const reason = (await late[0].locator('[data-submit-reason]').textContent()) ?? '';
+  // 센터 전화: 확정된 번호면 번호 + [센터 전화 걸기], 아직 자리표시([…전화번호])면 그 글 그대로(걸기 단추는 번호가 있을 때만 — 다른 안내와 같다)
+  const m = /^방금 마감되었습니다\. 남은 자리는 (\d[\d-]+|\[[^\]]+\])(으로|로) 문의해 주세요\.$/.exec(reason);
+  assert.ok(m, reason);
+  assert.equal(await late[0].locator('[data-submit-generic]').isHidden(), true);
+  assert.equal(await late[0].locator('[data-submit-error] [data-center-phone-link]').isVisible(), /^\d/.test(m[1]), '센터 전화 걸기(번호가 있을 때만)');
+  assert.equal(caps.reduce((n, c) => n + c.posts.length, 0), 2);
+  // 늦은 사람의 목록은 다시 불러온다(닫힌 일정은 이제 고를 수 없음 — 가짜 목록은 그대로라 다시 읽은 것만 본다)
+  await late[0].waitForFunction(() => /설명회·간담회/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
+  const w = late[0].viewportSize()?.width ?? 360;
+  await late[0].locator('[data-submit-error]').scrollIntoViewIfNeeded();
+  await late[0].screenshot({ path: `reports/forms-event-full-${w}.png` });
+  for (const p of pages) await p.context().close();
+});
+
 test('설명회 참석: 주소(event=)의 일정이 마감 · 끝남 · 없음이면 조용히 넘기지 않고 한 줄 알린다', async () => {
   const ok = '00000000-0000-4000-8000-000000000021';
   const events = [
