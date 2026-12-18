@@ -609,7 +609,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       );
       centerSelect.value = row || restore ? (start.center_id ?? '') : (ctx.scope ?? '');
       // 여러 센터 관리자는 통합이 없어 센터가 꼭 있어야 한다(글 만들기 화면과 같게 (필수))
-      form.append(field('센터', id, centerSelect, hubOption ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.' : null, !ctx.isOwner));
+      form.append(field('센터', id, centerSelect, hubOption ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.' : null, ctx.isOwner ? undefined : true));
     }
     const centerId = (): string | null => {
       if (type === 'admission') return null;
