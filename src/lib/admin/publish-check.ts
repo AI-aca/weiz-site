@@ -87,12 +87,28 @@ export const CHECK_LABEL: Record<CheckKind, { ok: string; bad: (n: number) => st
 export const ROSTER_NAME_WHY = '가린 이름 꼴이 아닙니다.';
 export const ROSTER_NAME_FIX = '첫 글자와 끝 글자 말고는 모두 영문 대문자 O 로 바꿔 주세요(예: 김O현 · 이O · 남OO수).';
 export const ROSTER_NAME_NOTE = `${ROSTER_NAME_FIX} 동그라미(○) · 숫자 0 · 소문자 o 는 가린 꼴로 보지 않습니다.`;
-/** 가린 꼴이 아닌 이름 줄(줄 자리만, 3줄까지) */
+/** 내신 우수자 학생 줄 첫 낱말을 고치는 법(이름이면 가린 꼴, 이름이 아니면 옮기기 — 오류 줄 · 검사 목록에 그대로 보인다, PR #266 재채점 막는 문제 1) */
+export const HONOR_FIRST_FIX = '학생 이름이면 가린 꼴(예: 김O현)로 고치고, 이름이 아니면 그 낱말을 줄 앞에서 옮기거나 문장으로 바꿔 주세요.';
+/** 내신 우수자 글에서 학생 줄(점수로 끝나는 줄 · 이름 머리 칸 없는 표 줄)의 첫 낱말이 가린 꼴이 아닐 때(권고 1 — [이름이 아닙니다]로 지나가지 않게 막음) */
+export const HONOR_FIRST_WHY = `내신 우수자 글에서 점수로 끝나는 줄 · 표 줄의 첫 낱말은 학생 이름으로 봅니다. ${HONOR_FIRST_FIX}`;
+const isFirstHit = (x: CheckHit): boolean => x.kind === 'roster_name' && x.why === HONOR_FIRST_WHY;
+const shownWhere = (rows: readonly CheckHit[]): string => `${rows.slice(0, 3).map((x) => x.where ?? x.sentence).join(', ')}${rows.length > 3 ? ` 외 ${rows.length - 3}줄` : ''}`;
+/** 가린 꼴이 아닌 이름 줄(줄 자리만, 3줄까지). 학생 줄 첫 낱말(HONOR_FIRST_WHY)은 따로 한 문장 — 이름이 아닐 수 있으므로 "가리지 않은 이름"이라 하지 않는다 */
 export function rosterNameText(hits: readonly CheckHit[]): string {
-  const rows = hits.filter((x) => x.kind === 'roster_name');
-  const shown = rows.slice(0, 3).map((x) => x.where ?? x.sentence).join(', ');
-  const more = rows.length > 3 ? ` 외 ${rows.length - 3}줄` : '';
-  return `명단에 가리지 않은 이름이 ${rows.length}개 있습니다(${shown}${more}). ${ROSTER_NAME_FIX}`;
+  const rows = hits.filter((x) => x.kind === 'roster_name' && !isFirstHit(x));
+  const first = hits.filter(isFirstHit);
+  return [
+    rows.length ? `명단에 가리지 않은 이름이 ${rows.length}개 있습니다(${shownWhere(rows)}). ${ROSTER_NAME_FIX}` : '',
+    first.length ? `학생 줄의 첫 낱말이 가린 이름 꼴이 아닙니다(${shownWhere(first)} 첫 낱말). ${HONOR_FIRST_FIX}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+/** 검사 목록의 명단 이름 줄 제목(학생 줄 첫 낱말만 걸렸으면 "가리지 않은 이름"이라 하지 않는다) */
+export function rosterNameLabel(hits: readonly CheckHit[]): string {
+  const first = hits.filter(isFirstHit).length;
+  const rest = hits.filter((x) => x.kind === 'roster_name').length - first;
+  return [rest ? CHECK_LABEL.roster_name.bad(rest) : '', first ? `학생 줄 첫 낱말 ${first}건 확인` : ''].filter(Boolean).join(' · ');
 }
 /** 명단 점수 줄 이유 */
 export const ROSTER_SCORE_WHY = `내신 우수자 명단은 ${ROSTER_SCORE_MIN}점 이상만 싣습니다.`;
@@ -373,24 +389,24 @@ export function rosterHits(fields: readonly CheckField[]): CheckHit[] {
 
 /** 내신 우수자 분류(posts.ts CONSENT_CATEGORIES · DB posts_consent_check 와 같은 이름) */
 export const HONOR_CATEGORY = '내신 우수자';
-/** 표 머리 칸이 이름 칸인가("이름" · "성명" · "학생" · "학생 이름" · "학생명") */
-const NAME_HEAD_RE = /^(?:학생\s*)?(?:이름|성명)$|^학생명?$/;
+/** 표 머리 칸이 이름 칸인가("이름" · "성명" · "성함" · "학생" · "학생 이름" · "학생명") */
+const NAME_HEAD_RE = /^(?:학생\s*)?(?:이름|성명|성함)$|^학생명?$/;
 /** 이름으로 볼 낱말: 한글만 2~4자 */
 export const HONOR_WORD_RE = /^[가-힣]{2,4}$/;
 /** 점수 머리 칸(붙여넣기 editor/roster-input.ts 와 같은 말 — "점수" · "성적". "등급"은 점수로 보지 않음) */
 const SCORE_HEAD_RE = /점수|성적/;
 /** 머리 칸 낱말(이 낱말로만 된 표 첫 줄은 머리 줄 — 아니면 첫 줄도 학생 줄로 본다, PR #266 채점 막는 문제 1) */
-const HEAD_WORD_RE = /^(?:학생\s*)?(?:이름|성명)$|^학생명?$|^(?:학교|학교명|학년|반|과목|점수|성적|등급|순위|번호|비고|구분|과정|시험|내신|학기|합계|평균|총점|인원|명|No\.?|#)$/i;
+const HEAD_WORD_RE = /^(?:학생\s*)?(?:이름|성명|성함)$|^학생명?$|^(?:학교|학교명|학년|반|학급|순번|연번|과목|점수|성적|등급|순위|번호|비고|구분|과정|시험|내신|학기|합계|평균|총점|인원|명|No\.?|#)$/i;
 /** 표 첫 머리 칸이 이 말이면 첫 칸은 이름 칸이 아니다 */
-const FIRST_NOT_NAME_HEAD_RE = /^(?:학교|학교명|학년|반|과목|점수|성적|등급|순위|번호|시험|학기|과정|인원|합계|평균|총점)$/;
+const FIRST_NOT_NAME_HEAD_RE = /^(?:학교|학교명|학년|반|학급|과목|점수|성적|등급|순위|번호|순번|연번|시험|학기|과정|인원|합계|평균|총점)$/;
 /** 첫 낱말이 이 말이면 학생 이름으로 보지 않는다(점수로 끝나는 줄 "수학 평균 95점" · "평균 95점" 등) */
 const HONOR_NOT_NAME = new Set(['수학', '과학', '국어', '영어', '사회', '역사', '물리', '화학', '생물', '지구과학', '평균', '합계', '총점', '전체', '이름', '성명', '학생', '학교', '학년', '과목', '점수', '성적', '등급', '순위', '구분', '비고']);
 /** 머리 줄이 없는 표 줄의 점수: 마지막 칸이 점수 꼴(98 · 95.5 · 98점)이면 */
 const CELL_SCORE_RE = /^(\d{1,3}(?:\.\d{1,2})?)\s*점?$/;
 /** 표 나눔 줄(| --- | :---: |) */
 const TABLE_SEP_RE = /^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/;
-/** 내신 우수자 글에서 학생 줄(점수로 끝나는 줄 · 이름 머리 칸 없는 표 줄)의 첫 낱말이 가린 꼴이 아닐 때(권고 1 — [이름이 아닙니다]로 지나가지 않게 막음) */
-export const HONOR_FIRST_WHY = '내신 우수자 글에서 점수로 끝나는 줄 · 표 줄의 첫 낱말은 학생 이름으로 봅니다. 학생 이름이면 가린 꼴(예: 김O현)로 고치고, 이름이 아니면 그 낱말을 줄 앞에서 옮겨 주세요.';
+/** 학교 이름 꼴(가짜중 · 송도고 · 가짜초등학교 · 가짜여고): 학생 줄 첫 낱말이 이 꼴이면 이름으로 보지 않는다(끝 글자가 초 · 중 · 고인 세 글자 이름은 지나간다 — docs/08 알려진 한계) */
+const SCHOOL_WORD_RE = /^[가-힣]{2,10}(?:초|중|고|여중|여고|학교)$/;
 
 const splitCells = (line: string): string[] => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
 const isHeadRow = (cells: readonly string[]): boolean => cells.some(Boolean) && cells.every((c) => !c || HEAD_WORD_RE.test(c) || SCORE_HEAD_RE.test(c) || NAME_HEAD_RE.test(c));
@@ -469,7 +485,8 @@ export function honorRows(text: string): HonorRow[] {
     const m = LINE_SCORE_RE.exec(s);
     if (!m) return;
     const first = s.replace(LIST_MARK_RE, '').split(/[\s,·/]+/)[0] ?? '';
-    if (!(isMaskedName(first) || HONOR_WORD_RE.test(first))) return;
+    // 학교 이름으로 시작하는 줄("가짜중 수학 95점")은 학생 줄이 아니다(이름 · 점수 모두 보지 않음)
+    if (!(isMaskedName(first) || HONOR_WORD_RE.test(first)) || SCHOOL_WORD_RE.test(first)) return;
     out.push({ where: `본문 ${i + 1}째 줄`, sentence: s, name: first, named: false, score: m[1] });
   });
   return out;
@@ -486,7 +503,7 @@ export function honorHits(label: string, text: string): CheckHit[] {
     const masked = isMaskedName(r.name);
     if (r.named && !masked) names.push({ kind: 'roster_name', field: label, sentence: r.where, match: '', why: ROSTER_NAME_WHY, where: r.where });
     // 이름 머리 칸이 없는 학생 줄: 첫 낱말이 이름 같은 한글(2~4자)인데 가린 꼴이 아니면 막는다(묻지 않음 — [이름이 아닙니다] 한 번으로 실명이 지나가지 않게, 권고 1)
-    else if (!r.named && !masked && HONOR_WORD_RE.test(r.name) && !HONOR_NOT_NAME.has(r.name)) names.push({ kind: 'roster_name', field: label, sentence: r.where, match: '', why: HONOR_FIRST_WHY, where: r.where });
+    else if (!r.named && !masked && HONOR_WORD_RE.test(r.name) && !HONOR_NOT_NAME.has(r.name) && !SCHOOL_WORD_RE.test(r.name)) names.push({ kind: 'roster_name', field: label, sentence: r.where, match: '', why: HONOR_FIRST_WHY, where: r.where });
     if (r.score === null) continue;
     const who = masked ? r.name : r.where;
     if (scoreNotNumber(r.score)) scores.push({ kind: 'roster_score', field: label, sentence: r.where, match: `${who} ${r.score ? '점수 숫자 아님' : '점수 빈 칸'}`, why: ROSTER_SCORE_BAD_WHY, where: r.where });
@@ -532,6 +549,7 @@ export function hitLine(hit: CheckHit): string {
  * 이름이 가린 꼴이 아닌 점수 줄은 match 가 줄 자리로 시작하므로 앞 자리를 떼어 두 번 적지 않는다(명단 "중1 · 4명" 4째 줄: 85점).
  */
 export function rosterNameLine(hit: CheckHit): string {
+  if (isFirstHit(hit)) return `${hit.sentence} 첫 낱말`;
   if (!hit.match) return hit.sentence;
   const rest = hit.where && hit.match.startsWith(`${hit.where} `) ? hit.match.slice(hit.where.length + 1) : hit.match;
   return `${hit.sentence}: ${rest}`;
@@ -577,9 +595,10 @@ export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | 
         h(
           'div',
           {},
-          h('p', { class: 'adm-progress__t' }, mine.length ? CHECK_LABEL[kind].bad(mine.length) : CHECK_LABEL[kind].ok),
+          h('p', { class: 'adm-progress__t' }, !mine.length ? CHECK_LABEL[kind].ok : kind === 'roster_name' ? rosterNameLabel(mine) : CHECK_LABEL[kind].bad(mine.length)),
           mine.length && kind === 'placeholder' ? h('p', { class: 'adm-help', 'data-check-note': '' }, PLACEHOLDER_NOTE) : null,
-          mine.length && kind === 'roster_name' ? h('p', { class: 'adm-help', 'data-check-note': '' }, ROSTER_NAME_NOTE) : null,
+          mine.some((x) => kind === 'roster_name' && !isFirstHit(x)) ? h('p', { class: 'adm-help', 'data-check-note': '' }, ROSTER_NAME_NOTE) : null,
+          mine.some(isFirstHit) ? h('p', { class: 'adm-help', 'data-check-note': 'honor-first' }, HONOR_FIRST_FIX) : null,
           mine.length
             ? h('ul', { class: 'adm-check-hits' }, mine.map((x) => h('li', { 'data-check-hit': '' }, kind === 'placeholder' ? placeholderLine(x) : kind === 'roster_name' || kind === 'roster_score' ? rosterNameLine(x) : hitLine(x))))
             : null,
