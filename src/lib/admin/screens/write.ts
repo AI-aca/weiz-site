@@ -2065,7 +2065,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     });
     const aiTitle = aiTemplate(state.template) && !aiOff;
     // 입시정보는 제목 칸을 두지 않는다(필수 두 칸 + 메모만 — 제목은 AI 가 쓰고 미리보기에서 고친다)
-    if (!isAdm()) form.append(field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : aiTitle ? AI_TEXT.titleHelp : null, !aiTitle));
+    if (!isAdm()) form.append(field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : aiTitle ? AI_TEXT.titleHelp : null, true));
     const evFields = isEv() ? eventFields() : null;
     if (evFields) form.append(...evFields.main);
 

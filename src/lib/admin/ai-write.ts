@@ -227,7 +227,8 @@ export const AI_TEXT = {
   code: (c: string) => `코드: ${c}`,
   mode: (m: string) => `동작 방식: ${m}`,
   runIds: runIdsText,
-  titleHelp: '비워 두고 다음 걸음에서 AI 로 만들 수 있습니다.',
+  // 관리자 점검 1219 C-3: 칸은 (필수)로 보이고(임시저장 · 미리보기에 제목이 있어야 함), 비운 채 [다음]을 누르는 AI 길을 함께 적는다
+  titleHelp: '임시저장 · 미리보기에는 제목이 있어야 합니다. 비워 둔 채 [다음]을 누르면 다음 걸음에서 AI 로 만들 수 있습니다.',
   replaceAsk: '지금 제목 · 요약 · 본문 칸의 글을 AI 가 쓴 글로 바꿀까요?',
   sourcesFailedRequest: (e: string) => `AI 가 쓴 글 기록을 저장하지 못해 확인 요청하지 않았습니다. 글은 임시저장했습니다. ${e}`,
   sourcesNoInput: 'AI 에 보낸 자료를 다시 만들지 못했습니다(글 틀 없음).',
