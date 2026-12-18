@@ -48,12 +48,86 @@ export const BULK_TEXT = {
   /** 표시 전 확인 한 줄 */
   confirm: (n: number, label: string) => `${n}명을 "${label}"${euroRo(label)} 표시합니다. 맞으면 [표시하기]를 누르세요.`,
   done: (n: number, label: string) => `${n}명을 "${label}"${euroRo(label)} 표시했습니다.`,
-  partial: (ok: number, fail: number, label: string) => `${ok}명은 "${label}"${euroRo(label)} 표시했고, ${fail}명은 표시하지 못했습니다(그 사이 지워졌거나 권한이 없음). 목록을 다시 확인하세요.`,
+  partial: (ok: number, fail: number, label: string) => `${ok}명은 "${label}"${euroRo(label)} 표시했고, ${fail}명은 표시하지 못했습니다(연결이 끊겼거나, 권한이 없거나, 그 사이 지워졌을 수 있습니다). 아래 사람은 표시 전 상태 그대로입니다.`,
+  /** 다시 시도 뒤에도 남은 실패 */
+  retryPartial: (ok: number, fail: number, label: string) => `다시 시도해 ${ok}명을 "${label}"${euroRo(label)} 표시했고, ${fail}명은 또 표시하지 못했습니다(연결이 끊겼거나, 권한이 없거나, 그 사이 지워졌을 수 있습니다).`,
+  failedHead: '표시하지 못한 사람(지금 상태 그대로)',
+  retry: (n: number) => `실패한 ${n}명 다시 시도`,
   undone: (n: number) => `${n}명을 표시하기 전 상태로 되돌렸습니다.`,
-  undoPartial: (ok: number, fail: number) => `${ok}명은 되돌렸고, ${fail}명은 되돌리지 못했습니다. 목록을 다시 확인하세요.`,
+  undoPartial: (ok: number, left: number, label: string) => `${ok}명은 되돌렸고, ${left}명은 되돌리지 못했습니다(연결이 끊겼거나, 권한이 없거나, 그 사이 지워졌을 수 있습니다). 아래 ${left}명은 아직 "${label}" 상태입니다.`,
+  undoLeftHead: '아직 되돌리지 못한 사람 — 표시 전 상태',
+  undoRetry: (n: number) => `남은 ${n}명 다시 되돌리기`,
+  beforeHead: (n: number) => `표시 전 상태 보기(${n}명)`,
+  /** 창을 닫았다 열었을 때(이 탭 동안 남는 방금 한 묶음 표시) */
+  restored: '방금 한 묶음 표시입니다. 이 탭을 닫기 전까지는 창을 닫았다 열어도 되돌릴 수 있습니다. 새로 표시하면 이 기록은 새 표시로 바뀝니다.',
+  person: (name: string, phone: string, state: string) => `${name} · ${phone} — ${state}`,
+  before: (label: string) => `표시 전 "${label}"`,
+  now: (label: string) => `지금 "${label}"`,
+  missing: '목록에 없는 예약(숨겼거나 지워졌을 수 있음)',
   /** 묶음 SX(불참 상태)가 없는 DB */
   noShowMissing: '이 서버에는 "불참" 상태가 아직 없어 참석만 표시할 수 있습니다.',
 } as const;
+
+/**
+ * 방금 한 묶음 표시(되돌리기 · 다시 시도 기록). 이 탭 sessionStorage 에 id · 표시 전 상태만 남긴다(이름 · 연락처는 남기지 않고 창을 열 때 다시 읽는다).
+ * - marked: 바꾼 줄(되돌리기 대상, from = 표시 전 상태). 되돌리기에 성공한 줄만 빠진다 — 다 빠질 때까지 [되돌리기]가 남는다.
+ * - failed: 바꾸지 못한 줄(지금도 from 상태). [실패한 n명 다시 시도] 대상. 되돌리기를 누르면 비운다(바꾸지 않았으므로 이미 표시 전 상태).
+ */
+export interface BulkStep {
+  id: string;
+  from: string;
+}
+export interface BulkBatch {
+  to: string;
+  marked: BulkStep[];
+  failed: BulkStep[];
+  /** 되돌리기를 한 번이라도 눌렀음(남은 marked = 되돌리지 못한 사람) */
+  undoTried: boolean;
+}
+
+/** 표시(또는 실패한 사람 다시 시도) 뒤: 성공은 marked 에 더하고(먼저 있던 표시 전 상태 유지), 이번에 해 본 줄의 실패만 failed 에 남긴다 */
+export function batchAfterMark(prev: BulkBatch | null, to: string, tried: readonly BulkStep[], okIds: readonly string[]): BulkBatch {
+  const ok = new Set(okIds);
+  const base: BulkBatch = prev && prev.to === to && !prev.undoTried ? prev : { to, marked: [], failed: [], undoTried: false };
+  const triedIds = new Set(tried.map((s) => s.id));
+  const marked = [...base.marked];
+  for (const s of tried) if (ok.has(s.id) && !marked.some((m) => m.id === s.id)) marked.push(s);
+  const failed = [...base.failed.filter((f) => !triedIds.has(f.id)), ...tried.filter((s) => !ok.has(s.id))];
+  return { to, marked, failed, undoTried: false };
+}
+
+/** 되돌리기 뒤: 되돌린 줄만 marked 에서 뺀다. failed 는 비운다(바꾸지 않은 줄은 이미 표시 전 상태) */
+export function batchAfterUndo(prev: BulkBatch, okIds: readonly string[]): BulkBatch {
+  const ok = new Set(okIds);
+  return { ...prev, marked: prev.marked.filter((m) => !ok.has(m.id)), failed: [], undoTried: true };
+}
+
+/** 남길 것이 있는 기록인가(없으면 지운다) */
+export const batchOpen = (b: BulkBatch | null): b is BulkBatch => !!b && (b.marked.length > 0 || b.failed.length > 0);
+
+/** 저장소 글 → 기록(꼴이 맞지 않으면 null) */
+export function parseBatch(text: string | null): BulkBatch | null {
+  if (!text) return null;
+  try {
+    const v = JSON.parse(text) as Partial<BulkBatch>;
+    const steps = (x: unknown): BulkStep[] | null =>
+      Array.isArray(x) && x.every((s) => s && typeof s.id === 'string' && typeof s.from === 'string') ? x.map((s) => ({ id: s.id, from: s.from })) : null;
+    const marked = steps(v.marked);
+    const failed = steps(v.failed);
+    if (typeof v.to !== 'string' || !marked || !failed) return null;
+    return { to: v.to, marked, failed, undoTried: v.undoTried === true };
+  } catch {
+    return null;
+  }
+}
+
+/** 바뀐 줄이 자리를 새로 차지(불참 → 참석)했는지 · 비웠는지(참석 → 불참) — 자리 알림(채점 #269 권고 R6) */
+export function seatMove(steps: readonly { from: string; to: string }[]): { taken: boolean; freed: boolean } {
+  return {
+    taken: steps.some((s) => SEATLESS.includes(s.from) && !SEATLESS.includes(s.to)),
+    freed: steps.some((s) => !SEATLESS.includes(s.from) && SEATLESS.includes(s.to)),
+  };
+}
 
 /** 고를 수 있는 신청자: 취소한 신청은 뺀다(자리를 차지하지 않으므로 참석 · 불참 표시 대상이 아님) */
 export function bulkCandidates<T extends { status?: unknown }>(rows: readonly T[]): T[] {

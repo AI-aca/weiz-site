@@ -9,7 +9,12 @@ import {
   CONTACT_TEXT,
   CREATE_STATUS,
   bulkCandidates,
+  batchAfterMark,
+  batchAfterUndo,
+  batchOpen,
   bulkPlan,
+  parseBatch,
+  seatMove,
   contactIndex,
   inquiryStatusLabel,
   phoneKey,
@@ -90,4 +95,51 @@ test('A-2 · B-4: 설명회 자리 한 줄 — 정원 · 신청 수 · 마감 �
 test('A-4: 관리자가 직접 넣는 예약의 처음 상태는 예약확정(booked — 원장님 결정 2026-12-19)', () => {
   assert.equal(CREATE_STATUS, 'booked');
   assert.equal(INQUIRY_STATUS.find((o) => o.value === CREATE_STATUS)?.label, '예약확정');
+});
+
+// 채점 #269 막는 문제 B1 — 일부 실패 · 되돌리기 일부 실패에도 누가 어떻게 남았는지 기록이 남는다
+test('묶음 표시 기록: 실패한 사람은 failed(다시 시도), 성공은 marked(표시 전 상태), 되돌리기 성공한 줄만 빠지고 다 빠질 때까지 남는다', () => {
+  const tried = [
+    { id: 'a', from: 'new' },
+    { id: 'b', from: 'booked' },
+    { id: 'c', from: 'no_show' },
+  ];
+  let b = batchAfterMark(null, 'done', tried, ['a', 'c']);
+  assert.deepEqual(b, { to: 'done', marked: [tried[0], tried[2]], failed: [tried[1]], undoTried: false });
+  // 다시 시도: b 성공 → marked 에 더함(표시 전 상태 booked 그대로), failed 비움
+  b = batchAfterMark(b, 'done', b.failed, ['b']);
+  assert.deepEqual(b.marked.map((m) => [m.id, m.from]), [['a', 'new'], ['c', 'no_show'], ['b', 'booked']]);
+  assert.deepEqual(b.failed, []);
+  // 되돌리기: a 만 실패 → a 가 남고(표시 전 new), 다시 되돌리기 대상
+  b = batchAfterUndo(b, ['c', 'b']);
+  assert.deepEqual(b, { to: 'done', marked: [{ id: 'a', from: 'new' }], failed: [], undoTried: true });
+  assert.equal(batchOpen(b), true);
+  b = batchAfterUndo(b, ['a']);
+  assert.equal(batchOpen(b), false, '모두 되돌리면 기록이 닫힌다');
+  // 되돌리기를 누르면 바꾸지 못한 사람(이미 표시 전 상태)은 목록에서 뺀다
+  assert.deepEqual(batchAfterUndo(batchAfterMark(null, 'no_show', tried, ['a']), ['a']).failed, []);
+  // 새 표시는 앞 기록을 바꾼다(다른 상태 · 되돌리기를 누른 기록)
+  assert.deepEqual(batchAfterMark({ to: 'done', marked: [{ id: 'z', from: 'new' }], failed: [], undoTried: true }, 'done', [tried[0]], ['a']).marked, [tried[0]]);
+});
+
+test('묶음 표시 기록 저장 글: id · 표시 전 상태만, 꼴이 틀리면 null', () => {
+  const b = batchAfterMark(null, 'done', [{ id: 'a', from: 'new' }], []);
+  assert.deepEqual(parseBatch(JSON.stringify(b)), b);
+  assert.equal(JSON.stringify(b).includes('010'), false);
+  assert.equal(parseBatch('{"to":"done","marked":[{"id":1}],"failed":[]}'), null);
+  assert.equal(parseBatch('not json'), null);
+  assert.equal(parseBatch(null), null);
+});
+
+test('자리 움직임(채점 #269 권고 R6): 불참 → 참석은 차지, 참석 → 불참은 비움, 새 예약 → 참석은 그대로', () => {
+  assert.deepEqual(seatMove([{ from: 'no_show', to: 'done' }]), { taken: true, freed: false });
+  assert.deepEqual(seatMove([{ from: 'done', to: 'no_show' }]), { taken: false, freed: true });
+  assert.deepEqual(seatMove([{ from: 'new', to: 'done' }]), { taken: false, freed: false });
+});
+
+test('일부 실패 글: 사유를 넓게(끊김 · 권한 · 지워짐), 되돌리기 남은 사람 수 · 다시 시도 단추 이름', () => {
+  assert.equal(BULK_TEXT.partial(2, 1, '참석'), '2명은 "참석"으로 표시했고, 1명은 표시하지 못했습니다(연결이 끊겼거나, 권한이 없거나, 그 사이 지워졌을 수 있습니다). 아래 사람은 표시 전 상태 그대로입니다.');
+  assert.equal(BULK_TEXT.undoPartial(0, 1, '참석'), '0명은 되돌렸고, 1명은 되돌리지 못했습니다(연결이 끊겼거나, 권한이 없거나, 그 사이 지워졌을 수 있습니다). 아래 1명은 아직 "참석" 상태입니다.');
+  assert.equal(BULK_TEXT.retry(1), '실패한 1명 다시 시도');
+  assert.equal(BULK_TEXT.undoRetry(1), '남은 1명 다시 되돌리기');
 });
