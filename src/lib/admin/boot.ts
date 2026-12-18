@@ -400,7 +400,8 @@ function setupChrome(ctx: AdminContext): void {
     // 여러 센터를 맡은 센터 관리자: 맡은 센터 전체 + 맡은 센터마다(통합 · 남의 센터는 없음)
     clear(scopeSelect);
     scopeSelect.append(h('option', { value: '' }, MINE_ALL_LABEL));
-    for (const id of ctx.admin.center_ids ?? []) scopeSelect.append(h('option', { value: id }, ctx.centerName(id)));
+    // 감춘 센터는 총괄 머리글과 같게 "(숨김)"을 붙인다
+    for (const id of ctx.admin.center_ids ?? []) scopeSelect.append(h('option', { value: id }, ctx.centers.find((c) => c.id === id)?.is_visible === false ? `${ctx.centerName(id)} (숨김)` : ctx.centerName(id)));
     scopeSelect.value = ctx.scope ?? '';
     scopeBox.hidden = false;
   }

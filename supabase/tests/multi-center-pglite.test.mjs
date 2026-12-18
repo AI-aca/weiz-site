@@ -107,6 +107,8 @@ test('저장소 원본 위에서 시험 SQL(묶음 전 · 뒤 · 다시 적용 �
     assert.match(msg, /^MULTI_CENTER_TEST total=\d+ mismatches=0\n?$/, msg);
     const total = Number(/total=(\d+)/.exec(msg)[1]);
     assert.ok(total >= 400, `시험 건수가 너무 적다: ${total}`);
+    // docs/07 에 적은 결과 줄과 같아야 한다: 묶음 SX 없는 DB 607 · SX 를 먼저 적용한 DB 643(내려받기 확인 36건)
+    assert.equal(total, existsSync(path('supabase/seats-export.sql')) ? 643 : 607, msg);
     // 시험은 아무것도 남기지 않는다
     assert.equal(await has(db, 'public.admin_centers'), false);
     assert.equal(await has(db, 'public._mc_result'), false);

@@ -10,7 +10,7 @@
  *   - DB 가 거절하면 트리거의 한국어 문구를 그대로 보여 준다(dom.ts errorText).
  */
 import type { AdminContext } from './boot';
-import { canPickCenter, pickableCenters } from './my-centers';
+import { canPickCenter, mineWhenAll, pickableCenters } from './my-centers';
 import { clear, emptyText, errorRow, errorText, fromKstInput, h, loadErrorText, notice, toKstInput, toast, uid } from './dom';
 import type { Option } from './labels';
 import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from './publish-check';
@@ -156,6 +156,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
   function scopedQuery() {
     let query = ctx.supabase.from(config.table).select('*');
     if (ctx.scope) query = query.eq('center_id', ctx.scope);
+    else if (mineWhenAll(ctx)) query = query.in('center_id', mineWhenAll(ctx) as string[]);
     for (const [column, value] of Object.entries(filterValues)) if (value) query = query.eq(column, value);
     for (const o of config.order) query = query.order(o.column, { ascending: o.ascending, nullsFirst: false });
     return query;

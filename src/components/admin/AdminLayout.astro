@@ -2605,6 +2605,8 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     display: grid;
     gap: 8px 12px;
     margin-top: 12px;
+    /* 옆 칸(맡을 센터 체크 상자 묶음)이 높아도 권한 고르기 칸이 따라 늘어나지 않게(PR #257 채점 고칠 것 1) */
+    align-items: start;
   }
 
   .adm-card__fields .adm-field {

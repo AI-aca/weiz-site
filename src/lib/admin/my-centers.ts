@@ -34,6 +34,21 @@ export function pickableCenters(ctx: Pick<AdminContext, 'isOwner' | 'multi' | 'c
   return ctx.centers.filter((c) => mine.includes(c.id));
 }
 
+/**
+ * 여러 센터 관리자가 "맡은 센터 전체"를 볼 때 목록을 거를 센터. 그 밖(총괄 · 센터를 고른 때 · 센터 1곳)은 null — 부르는 쪽이 지금처럼 ctx.scope 로 거른다.
+ * 공개 글 · 공개 설명회는 DB 가 로그인한 누구에게나 돌려주므로(posts_read · events_read) 화면이 맡은 센터로 걸러야 남의 센터 줄이 섞이지 않는다(PR #257 채점 막음 2).
+ */
+export function mineWhenAll(ctx: Pick<AdminContext, 'isOwner' | 'scope' | 'admin'>): string[] | null {
+  if (ctx.isOwner || ctx.scope) return null;
+  const mine = managedCenters(ctx.admin);
+  return mine.length ? mine : null;
+}
+
+/** PostgREST or 조건: 맡은 센터 + 통합 일정(설명회 고르기 — 센터를 고른 때의 "그 센터 + 통합"과 같은 꼴) */
+export function mineOrCommon(mine: readonly string[]): string {
+  return `center_id.in.(${mine.join(',')}),center_id.is.null`;
+}
+
 /** 머리글 "전체"를 고른 때의 말: 총괄은 5개 센터 전체, 센터 관리자는 맡은 센터 전체 */
 export function allScopeLabel(ctx: Pick<AdminContext, 'isOwner'>): string {
   return ctx.isOwner ? '5개 센터 전체' : '맡은 센터 전체';

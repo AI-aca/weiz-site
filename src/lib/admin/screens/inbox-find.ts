@@ -9,6 +9,7 @@
  * - 센터 관리자 범위 · 숨긴 예약 규칙은 ../submissions.ts 그대로(이 설정은 조건을 더하기만 한다).
  */
 import type { AdminContext } from '../boot';
+import { mineOrCommon, mineWhenAll } from '../my-centers';
 import { formatDate, h, uid } from '../dom';
 import {
   FIND_LIMIT,
@@ -126,6 +127,7 @@ export function inquiryFind(): SubmissionFind {
     void (async () => {
       let q = ctx.supabase.from('events').select('id,title,event_at,center_id');
       if (ctx.scope) q = q.or(`center_id.eq.${ctx.scope},center_id.is.null`);
+      else if (mineWhenAll(ctx)) q = q.or(mineOrCommon(mineWhenAll(ctx) as string[]));
       const { data, error } = await q.order('event_at', { ascending: false }).limit(EVENT_OPTIONS);
       const rows = (data ?? []) as EventRow[];
       // 설명회 화면에서 고르고 온 일정이 목록 밖(오래된 일정)이면 그 한 건만 더 읽는다 — 목록과 같은 센터 범위(자기 센터 · 통합 일정)로만(PR #253 채점 권고 #1)
@@ -133,6 +135,7 @@ export function inquiryFind(): SubmissionFind {
       if (eventId && !rows.some((r) => r.id === eventId)) {
         let oq = ctx.supabase.from('events').select('id,title,event_at,center_id').eq('id', eventId);
         if (ctx.scope) oq = oq.or(`center_id.eq.${ctx.scope},center_id.is.null`);
+        else if (mineWhenAll(ctx)) oq = oq.or(mineOrCommon(mineWhenAll(ctx) as string[]));
         const one = await oq.limit(1);
         oneError = !!one.error;
         const found = ((one.data ?? []) as EventRow[])[0];
@@ -247,6 +250,7 @@ export function inquiryFind(): SubmissionFind {
         if (vt.gte) eq = eq.gte('event_at', vt.gte);
         if (vt.lt) eq = eq.lt('event_at', vt.lt);
         if (ctx.scope) eq = eq.or(`center_id.eq.${ctx.scope},center_id.is.null`);
+        else if (mineWhenAll(ctx)) eq = eq.or(mineOrCommon(mineWhenAll(ctx) as string[]));
         const { data, error } = await eq.limit(EVENT_IDS);
         if (error) return { error };
         const or = visitOrFilter(v, ((data ?? []) as { id: string }[]).map((e) => String(e.id)));

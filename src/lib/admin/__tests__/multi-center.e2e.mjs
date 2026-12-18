@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
+import { tables as fakeTables } from '../../../../scripts/admin-audit/screens.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'multi-center');
 const TWO = { ...MANAGER, id: '00000000-0000-0000-0000-0000000000a2', name: '두센터 실장' };
@@ -24,6 +25,21 @@ async function noTable(page) {
   await page.route(/\/rest\/v1\/admin_centers/, (route) =>
     route.fulfill({ status: NO_TABLE.http, headers: { 'access-control-allow-origin': '*' }, json: NO_TABLE.body }),
   );
+}
+
+/** 남의 센터(배곧) · 통합 공개 줄을 더한 가짜 자료(공개 글 · 공개 설명회는 DB 가 로그인한 누구에게나 돌려준다 — posts_read · events_read) */
+function mixedTables() {
+  const t = fakeTables();
+  const p13 = t.posts.find((r) => String(r.id) === '13');
+  t.posts.push(
+    { ...p13, id: 15, center_id: 'cheongna', title: '[가짜] 청라 공지' },
+    { ...p13, id: 16, center_id: 'baegot', title: '[가짜] 배곧 공지(남의 센터)' },
+    { ...p13, id: 17, center_id: null, title: '[가짜] 통합 공지' },
+  );
+  const ev = t.events.find((r) => r.id === 'ev-1');
+  t.events.push({ ...ev, id: 'ev-c', center_id: 'cheongna', title: '[가짜] 청라 설명회' }, { ...ev, id: 'ev-b', center_id: 'baegot', title: '[가짜] 배곧 설명회(남의 센터)' });
+  t.admin_centers = EXTRA;
+  return t;
 }
 
 const scopeOptions = (page) => page.locator('[data-admin-scope-select] option').allTextContents();
@@ -116,6 +132,45 @@ export async function multiCenterScenarios({ scenario, newPage, ref, base }) {
     }
   });
 
+  for (const width of [360, 1280]) {
+    await scenario(`여러 센터 ${width}px 두 센터 관리자 "맡은 센터 전체": 공지 · 설명회 목록 · 예약함 설명회 고르기에 남의 센터(배곧) · 통합 공개 줄이 섞이지 않음(PR #257 채점 막음 2)`, async () => {
+      const page = await newPage(width);
+      const log = await mock(page, ref, { admin: TWO, tables: mixedTables(), dates: true });
+      await page.goto(`${base}/admin/notices/`);
+      await page.locator('.adm-card', { hasText: '[가짜] 청라 공지' }).waitFor();
+      const notices = await page.locator('.adm-list').first().innerText();
+      assert.ok(!notices.includes('배곧 공지') && !notices.includes('통합 공지'), '남의 센터 · 통합 공지가 보입니다');
+      const pq = log.filter((l) => l.table === 'posts' && l.method === 'GET').at(-1);
+      assert.ok(pq.search.includes('center_id=in.(songdo,cheongna)'), pq.search);
+      await page.screenshot({ path: path.join(OUT, `fix1-notices-all-${width}.png`), fullPage: width < 1000 });
+      await page.goto(`${base}/admin/events/`);
+      await page.locator('.adm-card', { hasText: '[가짜] 청라 설명회' }).waitFor();
+      const events = await page.locator('.adm-list').first().innerText();
+      assert.ok(!events.includes('배곧 설명회'), '남의 센터 설명회가 보입니다');
+      await page.screenshot({ path: path.join(OUT, `fix1-events-all-${width}.png`), fullPage: width < 1000 });
+      await page.goto(`${base}/admin/inquiries/`);
+      const sel = page.locator('[data-find-event]');
+      await sel.locator('option', { hasText: '청라 설명회' }).waitFor({ state: 'attached' });
+      const opts = (await sel.locator('option').allTextContents()).join(' | ');
+      assert.ok(!opts.includes('배곧 설명회'), `예약함 설명회 고르기에 남의 센터: ${opts}`);
+      await page.context().close();
+    });
+  }
+
+  await scenario('여러 센터 360px 남의 센터 공개 설명회 카드가 오더라도 [마감] · [내리기] 단추가 없다(맡은 센터만 — PR #257 채점 막음 2)', async () => {
+    const page = await newPage(360);
+    // 거르지 않는 가짜 응답(dates 없음)으로 남의 센터 줄을 일부러 받는다
+    await mock(page, ref, { admin: TWO, tables: mixedTables() });
+    await page.goto(`${base}/admin/events/`);
+    const other = page.locator('.adm-card', { hasText: '[가짜] 배곧 설명회' });
+    const mine = page.locator('.adm-card', { hasText: '[가짜] 청라 설명회' });
+    await mine.waitFor();
+    assert.equal(await mine.locator('[data-row-action="close"]').count(), 1, '맡은 센터 공개 설명회에 [마감]이 없습니다');
+    assert.equal(await other.count(), 1, '시험 준비: 남의 센터 줄이 와야 합니다');
+    assert.equal(await other.locator('[data-row-action="close"], [data-row-action="unpublish-pair"]').count(), 0, '남의 센터 설명회에 [마감]이 보입니다');
+    await page.context().close();
+  });
+
   await scenario('여러 센터 360px 두 센터 관리자 대시보드: 맡은 센터 전체면 확인 대기 건수 · 이번 주 설명회가 맡은 두 센터(in), 청라를 고르면 청라만', async () => {
     const page = await newPage(360);
     const log = await mock(page, ref, { admin: TWO, tables: { admin_centers: EXTRA } });
@@ -190,6 +245,9 @@ export async function multiCenterScenarios({ scenario, newPage, ref, base }) {
       await req.locator('.adm-field__error').getByText('맡을 센터를 1곳 이상 고르세요.').waitFor();
       assert.equal(fn('approve_request').length, 0);
       await checkScreen(page, `여러 센터 관리자 계정 ${width}`, width);
+      // 권한 고르기 칸은 옆 체크 상자 묶음 높이를 따라 늘지 않는다(입력 칸 52px 안팎 — PR #257 채점 고칠 것 1)
+      const roleBox = await req.getByLabel('권한').boundingBox();
+      assert.ok(roleBox.height <= 60, `권한 고르기 칸 높이 ${roleBox.height}px`);
       await req.screenshot({ path: path.join(OUT, `accounts-pending-multi-${width}.png`) });
       await req.getByLabel('청라센터').check();
       await req.getByLabel('김포한강센터').check();
@@ -206,6 +264,8 @@ export async function multiCenterScenarios({ scenario, newPage, ref, base }) {
       await form.getByRole('button', { name: '사전 등록' }).click();
       for (let i = 0; i < 100 && fn('pre_approve').length < 1; i += 1) await page.waitForTimeout(50);
       assert.deepEqual(fn('pre_approve')[0], { action: 'pre_approve', email: 'two@example.test', name: '둘 실장', role: 'manager', center_id: 'songdo', center_ids: ['songdo', 'sanbon'] });
+      // 등록 뒤 칸 비우기(form.reset)가 끝난 다음에 고른다 — 먼저 고르면 비우기가 권한을 센터 관리자로 되돌린다
+      await page.getByText('사전 등록했습니다.', { exact: false }).first().waitFor();
       await page.locator('[data-pre-form] [data-acc-centers]').waitFor();
       const form2 = page.locator('[data-pre-form]');
       await form2.getByLabel('권한').selectOption('owner');

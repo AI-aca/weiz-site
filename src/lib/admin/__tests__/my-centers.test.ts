@@ -76,3 +76,12 @@ test('계정 화면 여러 센터: 대표 센터는 지금 값이 남으면 그�
   assert.equal(sameCenters(['songdo', 'baegot'], ['baegot', 'songdo']), true);
   assert.equal(sameCenters(['songdo'], ['songdo', 'baegot']), false);
 });
+
+test('맡은 센터 전체로 거르기: 여러 센터 관리자가 센터를 고르지 않았을 때만 맡은 센터, 그 밖은 null(ctx.scope 로)', async () => {
+  const { mineWhenAll, mineOrCommon } = await import('../my-centers.ts');
+  assert.deepEqual(mineWhenAll(ctx(TWO, null)), ['songdo', 'cheongna']);
+  assert.equal(mineWhenAll(ctx(TWO, 'cheongna')), null);
+  assert.equal(mineWhenAll(ctx(OWNER, null)), null);
+  assert.equal(mineWhenAll(ctx(ONE, 'songdo')), null);
+  assert.equal(mineOrCommon(['songdo', 'cheongna']), 'center_id.in.(songdo,cheongna),center_id.is.null');
+});

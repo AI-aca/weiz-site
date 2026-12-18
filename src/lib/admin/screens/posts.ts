@@ -20,7 +20,7 @@
 import { type AdminContext, type Mount, hideScope, showScope } from '../boot';
 import { clear, emptyText, errorRow, errorText, formatDate, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia, uploadMedia } from '../media';
-import { canPickCenter, pickableCenters } from '../my-centers';
+import { canPickCenter, mineWhenAll, pickableCenters } from '../my-centers';
 import {
   CONSENT_LABEL,
   POST_TYPE_LABEL,
@@ -307,6 +307,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       let q = ctx.supabase.from('posts').select(LIST_COLUMNS + THUMB_COLUMNS[type]).eq('type', type);
       if (type === 'admission') q = q.is('center_id', null);
       else if (ctx.scope) q = q.eq('center_id', ctx.scope);
+      else if (mineWhenAll(ctx)) q = q.in('center_id', mineWhenAll(ctx) as string[]);
       if (filters.category) q = q.eq('category', filters.category);
       if (filters.status) q = q.eq('status', filters.status);
       const found = postFindFilter(findText);
@@ -607,7 +608,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         pickableCenters(ctx).map((c) => h('option', { value: c.id }, c.name)),
       );
       centerSelect.value = row || restore ? (start.center_id ?? '') : (ctx.scope ?? '');
-      form.append(field('센터', id, centerSelect, hubOption ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.' : null));
+      // 여러 센터 관리자는 통합이 없어 센터가 꼭 있어야 한다(글 만들기 화면과 같게 (필수))
+      form.append(field('센터', id, centerSelect, hubOption ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.' : null, !ctx.isOwner));
     }
     const centerId = (): string | null => {
       if (type === 'admission') return null;
