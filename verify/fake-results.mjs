@@ -57,12 +57,12 @@ const PERIODS = ['this_year', 'last_year', 'range'];
 const GUARD_SKIP = ['is_visible', 'updated_at', 'reviewed_at', 'reviewed_by', 'masked_name'];
 
 export const TEXT = {
-  deleteOwner: '실적 줄은 원장님만 지울 수 있습니다. 숨기기를 쓰세요.',
-  insertVisible: '실적 공개는 원장님만 할 수 있습니다. 숨긴 상태로 저장하세요.',
-  insertCenters: '운영실은 자기 센터만 보일 센터로 넣을 수 있습니다. 다른 센터 추가는 원장님께 요청하세요.',
-  centersOwner: '보일 센터는 원장님만 바꿀 수 있습니다.',
-  visibleLocked: '공개 중인 실적은 원장님만 고칠 수 있습니다. 숨기기만 할 수 있습니다.',
-  publishOwner: '실적 공개는 원장님만 할 수 있습니다.',
+  deleteOwner: '실적 줄은 총괄 관리자만 지울 수 있습니다. 숨기기를 쓰세요.',
+  insertVisible: '실적 공개는 총괄 관리자만 할 수 있습니다. 숨긴 상태로 저장하세요.',
+  insertCenters: '센터 관리자는 자기 센터만 보일 센터로 넣을 수 있습니다. 다른 센터 추가는 총괄 관리자에게 요청하세요.',
+  centersOwner: '보일 센터는 총괄 관리자만 바꿀 수 있습니다.',
+  visibleLocked: '공개 중인 실적은 총괄 관리자만 고칠 수 있습니다. 숨기기만 할 수 있습니다.',
+  publishOwner: '실적 공개는 총괄 관리자만 할 수 있습니다.',
   dupCenter: '보일 센터에 같은 센터가 두 번 있습니다.',
   unknownCenter: '보일 센터에 없는 센터가 있습니다.',
   settingsScope: '설정 범위는 all 또는 센터 id 입니다.',

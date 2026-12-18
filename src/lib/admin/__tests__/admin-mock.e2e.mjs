@@ -1152,7 +1152,7 @@ async function main() {
       await page2.getByRole('button', { name: '지우기' }).waitFor();
       Object.assign(rows2[0], { status: 'pending', requested_at: '2026-12-06T09:30:00Z', updated_at: '2026-12-06T09:30:00Z' });
       await page2.getByRole('button', { name: '지우기' }).click();
-      await page2.getByText('확인 대기 중이거나 공개된 적이 있는 글은 원장님만 지울 수 있습니다.', { exact: false }).waitFor();
+      await page2.getByText('확인 대기 중이거나 공개된 적이 있는 글은 총괄 관리자만 지울 수 있습니다.', { exact: false }).waitFor();
       assert.equal(await page2.getByText('권한이 없습니다').count(), 0, 'DB 문구 대신 일반 문구가 나왔습니다');
       assert.equal(rows2.length, 4, '거절됐는데 줄이 지워졌습니다');
       assert.equal(log2.filter((l) => l.method === 'DELETE').length, 1);
@@ -1308,7 +1308,7 @@ async function main() {
       dialog = page.locator('dialog[open]');
       Object.assign(rows.find((r) => r.id === 'ev-d3'), { status: 'pending', requested_at: '2026-12-06T09:30:00Z' });
       await dialog.getByRole('button', { name: '지우기' }).click();
-      await dialog.getByText('확인 대기 중이거나 공개된 적이 있는 일정은 원장님만 지울 수 있습니다.').waitFor();
+      await dialog.getByText('확인 대기 중이거나 공개된 적이 있는 일정은 총괄 관리자만 지울 수 있습니다.').waitFor();
       assert.ok(rows.some((r) => r.id === 'ev-d3'), '거절됐는데 지워졌습니다');
       assert.equal(log.filter((l) => l.method === 'DELETE').length, 2);
     });

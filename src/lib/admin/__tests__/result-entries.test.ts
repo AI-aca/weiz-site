@@ -111,7 +111,7 @@ test('관리자 쓰기: 운영실 넣기(숨김) → 고치기(충돌) → 원�
   assert.ok(ins.data.every((r) => r.is_visible === false));
   const [a, b] = ins.data;
   const denied = await insertEntries(m, [{ ...INPUT, is_visible: true }]);
-  assert.ok(!denied.ok && denied.message === '실적 공개는 원장님만 할 수 있습니다. 숨긴 상태로 저장하세요.');
+  assert.ok(!denied.ok && denied.message === '실적 공개는 총괄 관리자만 할 수 있습니다. 숨긴 상태로 저장하세요.');
   const bad = await insertEntries(m, [{ ...INPUT, origin_grade: 9 }]);
   assert.ok(!bad.ok && bad.message === '학년은 1~6 입니다.');
   const upd = await updateEntry(m, a.id, { sort_key: 2, student_name: ' 가짜고침 ' }, a.updated_at);
@@ -119,12 +119,12 @@ test('관리자 쓰기: 운영실 넣기(숨김) → 고치기(충돌) → 원�
   const stale = await updateEntry(m, a.id, { sort_key: 3 }, a.updated_at);
   assert.deepEqual(stale, { ok: false, reason: 'conflict', message: '다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않았습니다. 다시 열어 확인하세요.' });
   const mDel = await deleteEntry(m, b.id);
-  assert.ok(!mDel.ok && mDel.message === '실적 줄은 원장님만 지울 수 있습니다. 숨기기를 쓰세요.');
+  assert.ok(!mDel.ok && mDel.message === '실적 줄은 총괄 관리자만 지울 수 있습니다. 숨기기를 쓰세요.');
   const o = fakeClient(OWNER, tables).sb;
   const pub = await setEntriesVisible(o, [a.id, b.id], true);
   assert.ok(pub.ok && pub.data.length === 2 && pub.data.every((r) => r.is_visible));
   const hide = await setEntriesVisible(m, [a.id, b.id], false);
-  assert.ok(hide.ok && hide.data.length === 2, '운영실은 공개 줄 숨기기 가능');
+  assert.ok(hide.ok && hide.data.length === 2, '센터 관리자는 공개 줄 숨기기 가능');
   const other = await setEntriesVisible(fakeClient(CHEONGNA, tables).sb, [a.id], true);
   assert.ok(other.ok && other.data.length === 0, '다른 센터 줄은 0줄');
   const del = await deleteEntry(o, b.id);

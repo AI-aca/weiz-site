@@ -58,7 +58,8 @@ after(async () => {
   server?.kill();
 });
 
-async function open(pathname, width = 360, { findFile = true } = {}) {
+async function open(pathname, width = 360, { findFile = true, extra = [] } = {}) {
+  const data = extra.length ? { ...DATA, posts: [...DATA.posts, ...extra] } : DATA;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
   const rest = [];
   const finds = [];
@@ -67,7 +68,7 @@ async function open(pathname, width = 360, { findFile = true } = {}) {
     rest.push(req.url());
     let rows;
     try {
-      rows = respond(req.url(), DATA);
+      rows = respond(req.url(), data);
     } catch (e) {
       if (e.status) return route.fulfill({ status: e.status, json: e.body });
       throw e;
@@ -82,6 +83,11 @@ async function open(pathname, width = 360, { findFile = true } = {}) {
   await context.route('**/post-find/**', async (route) => {
     finds.push(route.request().url());
     if (!findFile) return route.abort('failed');
+    // 'hang': 답 없이 오래 매달리는 회선(찾기 코드의 시간 제한 FIND_TIMEOUT_MS 8초보다 길게)
+    if (findFile === 'hang') {
+      await new Promise((r) => setTimeout(r, 15_000));
+      return route.abort('timedout').catch(() => {});
+    }
     if (!route.request().url().endsWith('/songdo-notice.json')) return route.fallback();
     const res = await route.fetch();
     return route.fulfill({ response: res, json: [...(await res.json()), OLD_ENTRY] });
@@ -226,6 +232,96 @@ test('글 찾기 360px 찾기 파일을 못 받음: 지금 화면 카드에서�
   assert.equal(await foundText(page), "'방과후' 찾은 글 0건");
   assert.equal(await note.isVisible(), true);
   await page.screenshot({ path: path.join(SHOTS, 'find-partial-360.png') });
+  await context.close();
+});
+
+test('글 찾기 360px 찾기 파일 요청이 답 없이 매달림: 8초 뒤 끊고 화면 카드에서만 찾고 알림 한 줄(PR #255 채점 권고 1)', async () => {
+  const { page, context } = await open('/songdo/notices/', 360, { findFile: 'hang' });
+  await settle(page);
+  await page.locator('[data-find-input]').fill('소식지');
+  await page.locator('[data-find-form] button[type="submit"]').click();
+  const started = Date.now();
+  await page.locator('[data-found-text]', { hasText: "'소식지' 찾은 글" }).waitFor({ timeout: 12_000 });
+  const waited = Date.now() - started;
+  assert.ok(waited >= 7_000 && waited < 11_000, `시간 제한이 8초 언저리가 아님: ${waited}ms`);
+  assert.equal(await page.locator('[data-find-note]').isVisible(), true, '부분 알림 한 줄');
+  assert.ok((await titles(page)).length >= 1, '화면 카드에서 찾지 못함');
+  assert.equal(await page.locator('[data-list]').getAttribute('aria-busy'), null);
+  await context.close();
+});
+
+test('글 찾기 360px 한글 조합 중 엔터는 보내지 않고, 조합을 마친 엔터는 보낸다(PR #255 채점 권고 3)', async () => {
+  const { page, context } = await open('/songdo/notices/');
+  await settle(page);
+  const input = page.locator('[data-find-input]');
+  await input.fill('소식지');
+  // 조합 중(isComposing) 엔터: 기본 동작(제출)을 막아야 한다
+  const composing = await input.evaluate((el) => {
+    const e = new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true });
+    el.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  assert.equal(composing, true, '조합 중 엔터가 막히지 않음');
+  const ime = await input.evaluate((el) => {
+    const e = new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true });
+    el.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  assert.equal(ime, true, '입력기 처리 중(keyCode 229) 엔터가 막히지 않음');
+  assert.equal(q(page), null, '조합 중 엔터로 찾기가 보내짐');
+  // 조합이 끝난 엔터는 그대로 찾는다
+  await input.press('Enter');
+  await page.locator('[data-found-text]', { hasText: "'소식지' 찾은 글" }).waitFor();
+  assert.equal(q(page), '소식지');
+  await context.close();
+});
+
+test('글 목록 0건("준비 중입니다")이면 찾기 칸을 감추고, 최신 조회에서 글이 생기면 보인다(운영 점검 live-1218d 고칠 것 2)', async () => {
+  const { page, context } = await open('/baegot/stories/');
+  await settle(page);
+  assert.equal(await page.locator('[data-list] > li').count(), 0, '시험 전제: 배곧 이야기 0건');
+  assert.equal(await page.locator('[data-status]').isVisible(), true);
+  assert.equal(await page.locator('[data-find-form]').isVisible(), false, '빈 목록에 찾기 칸이 보임');
+  await axe(page, '빈 목록');
+  await page.screenshot({ path: path.join(SHOTS, 'find-empty-list-360.png') });
+  await context.close();
+
+  // 빌드 뒤 배곧 이야기가 새로 발행되면(최신 조회) 찾기 칸이 보인다
+  const late = { ...LATE_POSTS[0], id: 109, center_id: 'baegot', title: '[가짜] 배곧 빌드 뒤 이야기' };
+  const b = await open('/baegot/stories/', 360, { extra: [late] });
+  await settle(b.page);
+  await b.page.locator('[data-list] > li').first().waitFor();
+  assert.equal(await b.page.locator('[data-find-form]').isVisible(), true, '글이 생겼는데 찾기 칸이 감춰짐');
+  await b.context.close();
+
+  // 주소에 찾는 말이 있으면(공유 주소) 빈 목록이어도 칸이 보인다 — 찾는 말을 고치거나 지울 수 있게
+  const c = await open('/baegot/stories/?q=수학');
+  await c.page.locator('[data-found-text]', { hasText: "'수학' 찾은 글 0건" }).waitFor();
+  assert.equal(await c.page.locator('[data-find-form]').isVisible(), true);
+  await c.context.close();
+});
+
+test('글 목록: 분류 칩으로 걸러 0건 · 찾아서 0건이면 찾기 칸은 그대로 보인다', async () => {
+  const { page, context } = await open('/cheongna/stories/');
+  await settle(page);
+  assert.ok((await page.locator('[data-list] > li').count()) > 0, '시험 전제: 청라 이야기에 글이 있음');
+  const cats = JSON.parse((await page.locator('[data-post-list]').getAttribute('data-categories')) ?? '[]');
+  let emptyCat = null;
+  for (const c of cats) {
+    await page.goto(`${BASE}/cheongna/stories/?category=${encodeURIComponent(c)}`);
+    await settle(page);
+    if ((await page.locator('[data-list] > li').count()) === 0) {
+      emptyCat = c;
+      break;
+    }
+  }
+  assert.ok(emptyCat, '시험 전제: 청라 이야기에 글이 없는 분류가 하나도 없음');
+  assert.equal(await page.locator('[data-status]').isVisible(), true);
+  assert.equal(await page.locator('[data-find-form]').isVisible(), true, '분류로 걸러 0건인데 찾기 칸이 감춰짐');
+  await page.goto(`${BASE}/cheongna/stories/`);
+  await settle(page);
+  await search(page, '없는낱말');
+  assert.equal(await page.locator('[data-find-form]').isVisible(), true, '찾아서 0건인데 찾기 칸이 감춰짐');
   await context.close();
 });
 

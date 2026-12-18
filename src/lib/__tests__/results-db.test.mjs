@@ -117,7 +117,7 @@ test('M 송도 운영실: 숨긴 줄만 넣고 고침 · 공개 줄은 숨기기
   const M = SONGDO;
   assert.equal(run(M, ins({ id: F(1), center_id: 'songdo', center_ids: ['songdo'], category: 'elite_hs', institution: '[가짜] 마루고', school_year: 2027, student_name: '하나둘셋', origin_school: '[가짜]가람중', origin_grade: 3, memo: '[가짜] 운영실 비고' })), 'ok:1'); // 101
   assert.equal(run(M, ins({ ...ROW, is_visible: true })), 'fail:42501'); // 102
-  assert.equal(q.last.json.message, '실적 공개는 원장님만 할 수 있습니다. 숨긴 상태로 저장하세요.');
+  assert.equal(q.last.json.message, '실적 공개는 총괄 관리자만 할 수 있습니다. 숨긴 상태로 저장하세요.');
   assert.equal(run(M, ins({ ...ROW, center_ids: ['songdo', 'cheongna'] })), 'fail:42501'); // 103
   assert.equal(run(M, ins({ ...ROW, center_id: 'cheongna', center_ids: ['cheongna'] })), 'fail:42501'); // 104
   assert.equal(run(M, ins({ ...ROW, masked_name: '가O다' })), 'fail:428C9'); // 105
@@ -127,7 +127,7 @@ test('M 송도 운영실: 숨긴 줄만 넣고 고침 · 공개 줄은 숨기기
   assert.equal(run(M, upd(E(2), { student_name: '가나다마' })), 'fail:42501'); // 109
   assert.equal(run(M, upd(E(2), { is_visible: false })), 'ok:1'); // 110
   assert.equal(run(M, del(E(3))), 'fail:42501'); // 111
-  assert.equal(q.last.json.message, '실적 줄은 원장님만 지울 수 있습니다. 숨기기를 쓰세요.');
+  assert.equal(q.last.json.message, '실적 줄은 총괄 관리자만 지울 수 있습니다. 숨기기를 쓰세요.');
   assert.equal(run(M, del(E(1))), 'fail:42501'); // 112
   assert.equal(run(M, upd(E(3), { center_ids: ['songdo', 'gimpo'] })), 'fail:42501'); // 113
   assert.equal(run(M, upd(E(3), { center_id: 'cheongna', center_ids: ['cheongna'] })), 'fail:42501'); // 114
