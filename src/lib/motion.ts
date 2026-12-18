@@ -136,7 +136,7 @@ function runIntro() {
   const fcp = performance.getEntriesByName('first-contentful-paint')[0];
   if (fcp && performance.now() - fcp.startTime > 300) return;
 
-  // 머리: 투명 → 보임. 단 [상담 예약] 단추는 처음부터 또렷하게(흐린 단추가 캡처 · 느린 기기에서 오래 보였다 — 다듬기 9차 5)
+  // 머리: 투명 → 보임. 단 [예약하기] 단추는 처음부터 또렷하게(흐린 단추가 캡처 · 느린 기기에서 오래 보였다 — 다듬기 9차 5)
   const header = document.querySelector(sel('hero-header'));
   if (header) {
     for (const part of fadeTargetsAround(header, header.querySelector('.site-header__cta, .center-header__cta'))) {
