@@ -3,12 +3,16 @@
  * 공지사항(#notice, 교차 바탕, 원장님 결정 2026-11-30): 이 센터 + 통합 공지 최근 3개(상단 고정 먼저).
  * 카드(대표 이미지가 없으면 종류별 기본 사진, PostCard notice)로 보이고, 누르면 같은 화면 위 바로 보기 창(PostModal, 계획서 Ux8Kd3Rp6Tn2Wq5).
  * 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다. 글이 0건이면 칸과 칩은 그대로 두고 '준비 중입니다'를 보인다(원장님 결정 2026-12-05).
+ * 머리 아래 [전체 보기 →] 밑에 이 센터로 거른 일정 목록(/events/?center=) 링크를 늘 둔다 — 센터 상단 메뉴는 그대로 두고(원장님 결정),
+ *   센터 화면에서 설명회 · 간담회 · 행사 일정으로 가는 길(방문자 점검 2026-12-19 나1). 공지 0건이어도 보인다(전체 보기만 감춤).
+ *   모양은 같은 알약(.more-link), 구역 머리 규칙(docs/03 — 카드 줄 더 보기는 머리 아래 가운데 "전체 보기 →" 하나)을 지키려고 그 아래 줄에 둔다.
  * 배치 · 카드 규격은 센터 이야기(CenterStories)와 같다(card-row.css — 360 가로 넘김 78% · 넓은 화면 3칸 · 1 · 2장과 줄 끝에 남은 카드도 왼쪽부터, 머리의 "전체 보기 →" 자리 · 모양도 같게).
  */
 import PostCard from '../posts/PostCard.astro';
 import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { listPath, postHref } from '../../lib/posts';
+import { EVENTS_LIST_TITLE, eventsListHref } from '../../lib/post-event';
 import { builtIds, builtList, builtPhotoOrderFor, builtPostEvent } from '../../lib/posts-build';
 import { POSTS_PREPARING } from '../posts/empty';
 import '../posts/card-event.css';
@@ -43,6 +47,7 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
         <h2 id="notice-title" class="h-section">공지사항</h2>
       </div>
       <a class="more-link" data-more hidden={initial.length === 0} href={listPath('notice', center.id)} aria-label="공지사항 전체 보기">전체 보기 <span aria-hidden="true">→</span></a>
+      <a class="more-link" href={eventsListHref(center.id)} data-events-link>{EVENTS_LIST_TITLE} <span aria-hidden="true">→</span></a>
     </header>
     {/* 글이 있으면 글자 없이(숨은 '준비 중입니다'를 HTML 에 남기지 않음 — posts/empty.ts), 화면에서 0건이 되면 showEmpty 가 넣는다 */}
     <p class="crow-empty notice__empty" data-empty hidden={initial.length > 0}>{initial.length > 0 ? null : POSTS_PREPARING}</p>

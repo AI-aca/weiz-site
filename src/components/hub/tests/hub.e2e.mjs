@@ -681,7 +681,8 @@ test('맨 위 넘김 화면(통합 메인): 소개 → 합격 실적(영재학�
         title: '[가짜] 중등 학부모 간담회',
         desc: '2099년 5월\u00a015일\u2060(금) 10:30\u2060–\u206012:00',
         stats: [],
-        links: [`참석 예약 /reserve/?type=event&event=${EV_OPEN}&center=songdo`],
+        // 센터 장면과 같은 모양 · 차례로 [일정 전체 보기](방문자 점검 2026-12-19 다2)
+        links: [`참석 예약 /reserve/?type=event&event=${EV_OPEN}&center=songdo`, '일정 전체 보기 /events/'],
         lazy: ['lazy'],
       },
     ]);
@@ -733,7 +734,7 @@ test('맨 위 넘김 화면(통합 메인): 조작 칩 — 6개 크기에서 단
   }
 });
 
-test('통합 메인 첫 화면(360): 뜨는 동안 [진단 테스트 예약] · [상담 예약] 단추가 흐리게 보이지 않음(단추 줄은 올라오기만, 머리 단추는 머리 페이드에서 뺌 — 다듬기 9차 5)', async () => {
+test('통합 메인 첫 화면(360): 뜨는 동안 [진단 테스트 예약] · 머리 [예약하기] 단추가 흐리게 보이지 않음(단추 줄은 올라오기만, 머리 단추는 머리 페이드에서 뺌 — 다듬기 9차 5)', async () => {
   const r = await checkButtonsSolid(browser, `${BASE}/`);
   assert.equal(r.faded, 0, `흐린 프레임 ${r.faded} / ${r.frames}`);
 });
@@ -840,7 +841,20 @@ test('설명회 목록 센터별 골라 보기(운영 점검 Item 166): 입시�
   const e = await open('/events/?center=gimpo', 360, { data: { ...DATA, events: EVENTS.filter((x) => x.center_id === 'songdo') } });
   await e.page.waitForFunction(() => document.querySelector('[data-event-list]')?.getAttribute('data-loaded') === '1');
   assert.equal((await e.page.locator('.events__empty').textContent()).trim(), "'김포한강센터' 일정이 없습니다. 다른 센터나 전체 일정을 확인해 주세요.");
+  // 0건이면 그 아래에 다른 센터의 신청 받는 일정을 곧바로 보인다([전체]를 한 번 더 누르지 않게 — 방문자 점검 2026-12-19 나1). 끝난 일정(40일 전 행사)은 빼고
+  assert.equal((await e.page.locator('[data-others-title]').textContent()).trim(), '다른 센터 일정');
+  assert.equal(await e.page.locator('[data-others-title]').evaluate((h) => h.tagName), 'H3');
+  assert.deepEqual(await e.page.locator('[data-others] .events__name').allTextContents(), ['<img src=x onerror="window.__xss=1">[가짜] 송도 설명회']);
+  assert.equal(await e.page.locator('[data-others] .events__reserve').first().isVisible(), true, '다른 센터 일정에도 [참석 예약]');
+  assert.equal(await e.page.evaluate(() => window.__xss), undefined);
+  await axe(e.page, '설명회 센터 0건 + 다른 센터 일정 360');
+  await e.page.screenshot({ path: path.join(SHOTS, 'events-filter-empty-others-360.png'), fullPage: true });
   await e.context.close();
+  // 다른 센터에도 신청 받는 일정이 없으면 안내 한 줄만(머리 없음)
+  const none = await open('/events/?center=gimpo', 360, { data: { ...DATA, events: EVENTS.filter((x) => x.id === EVENT_OLD) } });
+  await none.page.waitForFunction(() => document.querySelector('[data-event-list]')?.getAttribute('data-loaded') === '1');
+  assert.equal(await none.page.locator('[data-others-title]').count(), 0);
+  await none.context.close();
   // 모르는 값은 전체
   const u = await open('/events/?center=nowhere', 360);
   await u.page.locator('[data-event-list][data-loaded="1"] .events__list li').first().waitFor({ timeout: 10_000 });
@@ -849,9 +863,9 @@ test('설명회 목록 센터별 골라 보기(운영 점검 Item 166): 입시�
   await u.context.close();
 });
 
-// 통합 머리 PC 메뉴(1024 부터 가운데 메뉴): 로고 · 메뉴 · [상담 예약] 사이 빈자리 하한. 메뉴 이름이 길어지면(다듬기 7차 "설명회·간담회·행사 일정") 1024 에서 양쪽 21px 만 남았다(PR #264 채점 권고 2)
+// 통합 머리 PC 메뉴(1024 부터 가운데 메뉴): 로고 · 메뉴 · [예약하기] 사이 빈자리 하한. 메뉴 이름이 길어지면(다듬기 7차 "설명회·간담회·행사 일정") 1024 에서 양쪽 21px 만 남았다(PR #264 채점 권고 2)
 const HEADER_GAP_MIN = 16;
-test(`통합 머리 PC 메뉴: 1024 · 1280 · 1440 에서 로고 ↔ 메뉴 ↔ [상담 예약] 빈자리 ${HEADER_GAP_MIN}px 이상 · 메뉴 이름 한 줄 · 가로 넘침 없음`, async () => {
+test(`통합 머리 PC 메뉴: 1024 · 1280 · 1440 에서 로고 ↔ 메뉴 ↔ [예약하기] 빈자리 ${HEADER_GAP_MIN}px 이상 · 메뉴 이름 한 줄 · 가로 넘침 없음`, async () => {
   for (const width of [1024, 1280, 1440]) {
     for (const at of ['/', '/events/']) {
       const { page, errors, context } = await open(at, width);
@@ -873,10 +887,137 @@ test(`통합 머리 PC 메뉴: 1024 · 1280 · 1440 에서 로고 ↔ 메뉴 ↔
       });
       const tag = `${at} ${width}: ${JSON.stringify(m)}`;
       assert.ok(m.left >= HEADER_GAP_MIN, `${tag} 로고 ↔ 메뉴`);
-      assert.ok(m.right >= HEADER_GAP_MIN, `${tag} 메뉴 ↔ [상담 예약]`);
+      assert.ok(m.right >= HEADER_GAP_MIN, `${tag} 메뉴 ↔ [예약하기]`);
       assert.deepEqual(m.wrapped, [], tag);
       assert.equal(m.scroll, 0, tag);
       assert.deepEqual(errors, [], tag);
+      await context.close();
+    }
+  }
+});
+
+test('센터 선택: 좌표가 있는 센터가 있으면 [내 위치에서 가까운 센터]가 보이고 거리순 정렬 · 좌표 없는 센터는 맨 뒤(방문자 점검 2026-12-19 가1 — 좌표가 하나도 없을 때 단추를 숨기는 것은 locate.test.ts 가 일반 빌드에서 본다)', async () => {
+  // 가짜 센터 좌표: 송도 37.0 · 시흥배곧 37.1 · 청라 37.2(경도 127.0), 김포한강 · 산본은 없음(verify/fake-data.mjs FAKE_COORDS)
+  const html = await (await fetch(`${BASE}/`)).text();
+  assert.ok(html.includes('data-locate'), '좌표가 있는데 빌드 HTML 에 단추가 없음');
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open('/', width, { ctx: { geolocation: { latitude: 37.21, longitude: 127.0 }, permissions: ['geolocation'] } });
+    const picker = page.locator('#centers');
+    await picker.scrollIntoViewIfNeeded();
+    const names = () => picker.locator('.picker__name').allTextContents();
+    const before = await names();
+    assert.deepEqual(before.slice(0, 2), ['송도센터', '청라센터'], `${width}: 처음 차례`);
+    await picker.locator('[data-locate]').click();
+    await page.waitForFunction(() => document.querySelector('#centers [data-notice]')?.textContent === '가까운 순으로 정렬했습니다.');
+    const after = await names();
+    assert.deepEqual(after.slice(0, 3), ['청라센터', '시흥배곧센터', '송도센터'], `${width}: 가까운 순`);
+    assert.deepEqual(after.slice(3), before.filter((n) => !after.slice(0, 3).includes(n)), `${width}: 좌표 없는 센터는 맨 뒤 · 원래 차례`);
+    const dist = await picker.locator('[data-distance]').allTextContents();
+    assert.match(dist[0], /^\u00a0· 약\u00a0\d/, `${width}: 거리 표시(줄은 "·" 뒤에서만 바뀜)`);
+    // "약 12km" 는 한 줄, "·" 는 앞 글자(동 이름)와 같은 줄 — 줄 첫머리 "·" 없음
+    const split = await picker.locator('[data-distance]').evaluateAll((els) => els.filter((el) => el.firstChild).flatMap((el) => {
+      const t = el.firstChild;
+      const top = (node, from, to) => { const r = document.createRange(); r.setStart(node, from); r.setEnd(node, to); return [...new Set([...r.getClientRects()].map((x) => Math.round(x.top)))]; };
+      const prev = el.previousSibling ?? el.parentElement.firstChild;
+      const before = top(prev, Math.max(0, prev.textContent.trimEnd().length - 1), prev.textContent.trimEnd().length);
+      const dot = top(t, 1, 2);
+      const km = top(t, 3, t.textContent.length);
+      return km.length !== 1 || dot[0] !== before.at(-1) ? [el.parentElement.textContent.trim()] : [];
+    }));
+    assert.deepEqual(split, [], `${width}: 거리 줄바꿈`);
+    assert.equal(dist.at(-1), '', `${width}: 좌표 없는 센터는 거리 없음`);
+    await picker.screenshot({ path: path.join(SHOTS, `centers-locate-sorted-${width}.png`) });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  // 위치 권한 거부: 차례는 그대로, 다음 할 일(목록에서 직접 고르기)을 알림(채점 #268 권고 2)
+  const { page, errors, context } = await open('/', 360);
+  const picker = page.locator('#centers');
+  await picker.scrollIntoViewIfNeeded();
+  const before = await picker.locator('.picker__name').allTextContents();
+  await picker.locator('[data-locate]').click();
+  await page.waitForFunction(() => /기본 순서/.test(document.querySelector('#centers [data-notice]')?.textContent ?? ''));
+  assert.equal(await picker.locator('[data-notice]').textContent(), '위치 사용을 허용하지 않아 기본 순서로 보여 드립니다. 아래 목록에서 센터를 직접 골라 주세요.');
+  assert.deepEqual(await picker.locator('.picker__name').allTextContents(), before, '거부: 차례 그대로');
+  assert.equal(await picker.locator('[data-locate]').isDisabled(), false);
+  await picker.screenshot({ path: path.join(SHOTS, 'centers-locate-denied-360.png') });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+/** 넘김 장면 제목(.hs__title): 줄마다 첫 글자 · 잘림(그려진 높이 < 글 높이). text 를 주면 제목 글자를 바꿔 잰다(빌드 자료는 짧은 제목뿐) */
+const heroTitle = (page, root, kind, text = null) =>
+  page.evaluate(
+    ([root, kind, text]) => {
+      const h = document.querySelector(`${root} [data-hc-kind="${kind}"] .hs__title`);
+      if (text !== null) h.textContent = text;
+      const node = h.firstChild;
+      const tops = new Map();
+      for (let i = 0; i < node.length; i += 1) {
+        const r = document.createRange();
+        r.setStart(node, i);
+        r.setEnd(node, i + 1);
+        const box = [...r.getClientRects()].find((b) => b.width > 0);
+        if (!box) continue;
+        const top = Math.round(box.top);
+        if (!tops.has(top)) tops.set(top, node.data[i]);
+      }
+      const heads = [...tops.values()];
+      return { lines: heads.length, heads, clipped: h.scrollHeight > h.clientHeight + 1, fontSize: getComputedStyle(h).fontSize };
+    },
+    [root, kind, text],
+  );
+
+// 실제 샘플 설명회 제목 꼴(점검 보고 다1)과 40자 제목. "·" 앞에서 줄이 나뉘면 줄 첫머리가 "·" 가 된다
+const SAMPLE_TITLE = '[가짜] 중학 수학·과학으로 넘어가는 초5·6 학부모 설명회';
+const LONG_TITLE = '[가짜] 중학 수학·과학으로 넘어가는 초5·6 학부모 겨울 설명회·간담회';
+test('맨 위 넘김 화면 설명회 장면 제목: 360 · 390 · 768 · 1024 · 1280 에서 빌드 · 샘플 · 40자 제목이 잘리지 않고 줄 첫머리가 "·" 가 아니다(방문자 점검 2026-12-19 다1)', async () => {
+  assert.equal([...LONG_TITLE].length, 40);
+  for (const [at, root] of [
+    ['/', '#brand'],
+    ['/songdo/', '#about'],
+  ]) {
+    for (const width of [360, 390, 768, 1024, 1280]) {
+      const { page, errors, context } = await open(at, width);
+      await page.waitForLoadState('load');
+      await page.evaluate(() => document.fonts.ready);
+      for (const text of [null, SAMPLE_TITLE, LONG_TITLE]) {
+        const t = await heroTitle(page, root, 'event', text);
+        const tag = `${at} ${width} ${text ? [...text].length : '빌드'}자 ${JSON.stringify(t)}`;
+        assert.equal(t.clipped, false, `${tag}: 제목이 잘림`);
+        assert.ok(!t.heads.includes('·'), `${tag}: 줄 첫머리가 "·"`);
+      }
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  }
+});
+
+test('머리 예약 단추 이름은 하단 바와 같은 [예약하기](방문자 점검 2026-12-19 다3) · 320 · 360 에서 머리가 넘치지 않는다', async () => {
+  for (const [at, sel] of [
+    ['/', '.site-header__cta'],
+    ['/events/', '.site-header__cta'],
+    ['/songdo/', '.center-header__cta'],
+    ['/baegot/', '.center-header__cta'],
+    ['/gimpo/', '.center-header__cta'],
+  ]) {
+    for (const width of [320, 360, 1280]) {
+      const { page, errors, context } = await open(at, width);
+      await page.waitForLoadState('load');
+      const cta = page.locator(sel);
+      assert.equal((await cta.textContent()).trim(), '예약하기', `${at} ${width}`);
+      if (width < 1024) assert.equal((await page.locator('[data-bottom-bar] .bottom-bar__item').last().textContent()).trim(), '예약하기', `${at} ${width}: 하단 바와 같은 이름`);
+      const m = await cta.evaluate((a) => {
+        const r = a.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(a);
+        return { right: r.right, lines: new Set([...range.getClientRects()].filter((b) => b.width > 0).map((b) => Math.round(b.top))).size, scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      assert.ok(m.right <= width, `${at} ${width}: 단추가 화면 밖 ${JSON.stringify(m)}`);
+      assert.equal(m.lines, 1, `${at} ${width}: 단추 글자 줄바꿈`);
+      assert.equal(m.scroll, 0, `${at} ${width}: 가로 넘침`);
+      if (width === 360) await page.locator('header').first().screenshot({ path: path.join(SHOTS, `header-cta-${at.replace(/\//g, '') || 'hub'}-${width}.png`) });
+      assert.deepEqual(errors, []);
       await context.close();
     }
   }

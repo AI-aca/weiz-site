@@ -173,12 +173,12 @@ test('11. wrap 오탐 방지: [data-allow-wrap] · 카드(.ocard)는 여러 줄�
 const NARROW_CSS = '.bar{display:flex;align-items:center;gap:12px;height:60px;padding:0 20px}.bar>*{flex-shrink:0}.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.chips{display:flex;overflow-x:auto}.chips a{flex-shrink:0;padding:0 40px}';
 const NARROW = {
   // 로고 글자가 넓어 메뉴 단추가 화면 밖으로(가로 넘침)
-  hubOver: doc('<header data-site-header><div class="bar"><a href="/" style="width:200px">[시험] WEIZMANN</a><a href="/reserve/">상담 예약</a><button type="button" aria-label="메뉴 열기">≡</button></div><nav hidden><a href="/x/">[시험] 숨은 메뉴</a></nav></header>', NARROW_CSS),
-  hubOk: doc('<header data-site-header><div class="bar"><a href="/" style="width:140px">[시험] WEIZMANN</a><a href="/reserve/">상담 예약</a><button type="button" aria-label="메뉴 열기">≡</button></div></header>', NARROW_CSS),
+  hubOver: doc('<header data-site-header><div class="bar"><a href="/" style="width:200px">[시험] WEIZMANN</a><a href="/reserve/">예약하기</a><button type="button" aria-label="메뉴 열기">≡</button></div><nav hidden><a href="/x/">[시험] 숨은 메뉴</a></nav></header>', NARROW_CSS),
+  hubOk: doc('<header data-site-header><div class="bar"><a href="/" style="width:140px">[시험] WEIZMANN</a><a href="/reserve/">예약하기</a><button type="button" aria-label="메뉴 열기">≡</button></div></header>', NARROW_CSS),
   // 센터 이름 칸이 좁아 "시흥…" 말줄임
-  centerCut: doc('<header data-center-header><div class="bar"><a href="/" aria-label="통합 메인으로">‹</a><button type="button" style="display:flex;min-width:0;flex-shrink:1"><span style="flex-shrink:0">WEIZMANN 로고 글자</span><span class="name">시흥배곧센터</span></button><a href="#reserve">상담 예약</a></div></header>', NARROW_CSS),
+  centerCut: doc('<header data-center-header><div class="bar"><a href="/" aria-label="통합 메인으로">‹</a><button type="button" style="display:flex;min-width:0;flex-shrink:1"><span style="flex-shrink:0">WEIZMANN 로고 글자</span><span class="name">시흥배곧센터</span></button><a href="#reserve">예약하기</a></div></header>', NARROW_CSS),
   // 이름이 다 보이고, 칩 띠(가로 스크롤 상자) 안 화면 밖 칩은 문제 아님
-  centerOk: doc('<header data-center-header><div class="bar"><a href="/" aria-label="통합 메인으로">‹</a><button type="button" style="display:flex;min-width:0;flex-shrink:1"><span class="name">시흥배곧센터</span></button><a href="#reserve">상담 예약</a></div><nav><ul class="chips"><li><a href="#a">센터 소개</a></li><li><a href="#b">과정</a></li><li><a href="#c">로드맵</a></li><li><a href="#d">센터 이야기</a></li></ul></nav></header>', NARROW_CSS),
+  centerOk: doc('<header data-center-header><div class="bar"><a href="/" aria-label="통합 메인으로">‹</a><button type="button" style="display:flex;min-width:0;flex-shrink:1"><span class="name">시흥배곧센터</span></button><a href="#reserve">예약하기</a></div><nav><ul class="chips"><li><a href="#a">센터 소개</a></li><li><a href="#b">과정</a></li><li><a href="#c">로드맵</a></li><li><a href="#d">센터 이야기</a></li></ul></nav></header>', NARROW_CSS),
 };
 
 async function narrow(html, width = 320) {

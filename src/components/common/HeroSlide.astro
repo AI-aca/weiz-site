@@ -16,6 +16,9 @@
  * - 빌드 결과에서 inert(보이지 않음). 넘김 스크립트가 보일 장면만 inert 를 푼다.
  * - 합격 실적 숫자(stats): 넘겨받은 칸 그대로(운영 DB 합계, 0 인 칸은 부르는 쪽이 뺀다). 숫자는 골드, 화면 읽기는 "6명" 한 번.
  * - slot "actions" = 단추 줄.
+ * - 제목 줄바꿈(방문자 점검 2026-12-19 다1): 낱말 사이에서만 나눈다(word-break: keep-all — "수학 / ·과학으로"처럼 줄 첫머리가 "·" 가 되지 않게).
+ *   운영 DB 제목(설명회 · 공지 장면, hs__title--db)은 길이를 모르므로 768px 이상에서 글자를 폭에 맞춰 줄이고(768 에서 글 칸이 휴대폰과 같은 328px 이라
+ *   52px 이면 33자 제목이 4줄 넘게 잘렸다) 네 줄까지 보인다. 시험: hub.e2e.mjs "설명회 장면 제목"(360 · 390 · 768 · 1024 · 1280 × 짧은 · 샘플 · 40자).
  * - 공지 장면(센터 페이지, Item 157 원장님 결정 2026-12-17): cover(글 대표 이미지 주소)가 있으면 정물 대신 그 그림을 같은 칸 · 같은 우선순위로 그리고,
  *   href(글 주소)가 있으면 제목이 그 글로 가는 링크가 된다(단추와 함께). 그림 칸은 링크로 두지 않는다 — 휴대폰에서 넘김 조작 칩이
  *   그림 위에 떠 있어 그림 가운데를 누르면 칩이 눌린다(scripts/ui-audit/overlap.e2e.mjs 누를 것 가림).
@@ -58,7 +61,7 @@ const Title = href ? 'a' : Fragment;
 <div class="hs" data-hc-slide data-hc-kind={kind} data-hc-until={until === undefined ? undefined : String(until)} inert>
   <div class="hs__text">
     <p class="hs__label">{label}</p>
-    <h2 class="hs__title" data-db-text={db}>
+    <h2 class:list={['hs__title', db !== undefined && 'hs__title--db']} data-db-text={db}>
       <Title {...(href ? { href, class: 'hs__link' } : {})}>
         {
           title.map((line, i) => (
@@ -139,12 +142,13 @@ const Title = href ? 'a' : Fragment;
     font-size: clamp(30px, 7.6vw, 52px);
     line-height: 1.3;
     letter-spacing: -0.02em;
+    word-break: keep-all;
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
+    -webkit-line-clamp: 4;
   }
 
-  /* 공지 장면 제목 링크: 제목 모양 그대로(세 줄까지), 누르는 높이 44px 이상 */
+  /* 공지 장면 제목 링크: 제목 모양 그대로(네 줄까지), 누르는 높이 44px 이상 */
   .hs__link {
     display: -webkit-box;
     min-height: var(--tap);
@@ -152,7 +156,7 @@ const Title = href ? 'a' : Fragment;
     color: inherit;
     text-decoration: none;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
+    -webkit-line-clamp: 4;
   }
 
   .hs__link:hover {
@@ -267,6 +271,11 @@ const Title = href ? 'a' : Fragment;
       max-height: none;
       margin-top: 0;
       aspect-ratio: 4 / 3;
+    }
+
+    /* 운영 DB 제목(설명회 · 공지): 글 칸 폭(768 에서 328px)에 맞춰 줄임 — 768 34px · 1024 45px · 1182 이상 52px */
+    .hs__title--db {
+      font-size: clamp(30px, 4.4vw, 52px);
     }
   }
 
