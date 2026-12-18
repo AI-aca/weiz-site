@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import fallback from '../../../data/centers.fallback.json' with { type: 'json' };
-import { centerClosedDays, closedWeekdays, closedWeekdaysColumn } from '../../../lib/booking-more.ts';
+import { centerClosedDays, closedDayRejectText, closedWeekdays, closedWeekdaysColumn } from '../../../lib/booking-more.ts';
 
 const hoursOf = (id: string) => (fallback as { id: string; hours?: string }[]).find((c) => c.id === id)?.hours ?? null;
 const SQL = readFileSync(new URL('../../../../supabase/center-closed-days.sql', import.meta.url), 'utf8');
@@ -48,4 +48,15 @@ test('SQL 처음 값 = 지금 운영 글에서 읽히는 값(송도 · 김포한
     // 칸으로 옮겨도 막는 날이 같다(일요일은 칸 밖 — 늘 막힘)
     assert.deepEqual([0, ...days], [...new Set([0, ...fromText])].sort((a, b) => a - b), `${id}: 칸 ${days} · 글 ${fromText}`);
   }
+});
+
+test('서버 정기 휴무 거절 글 짝짓기(채점 #269 권고 R2): SQL 의 raise 글을 채운 그대로 받으면 방문자 안내, 다른 거절은 null', () => {
+  const raise = /raise exception '([^']+)'/.exec(SQL)?.[1] ?? '';
+  assert.ok(raise.includes('%은(는) %요일 정기휴무입니다'), raise);
+  const db = raise.replace('%', '송도센터').replace('%', '월');
+  assert.equal(closedDayRejectText(db), '고른 날짜는 송도센터 정기 휴무일(월요일)입니다. 휴무 요일이 최근에 바뀌었을 수 있습니다. 다른 날짜를 골라 주세요.');
+  assert.equal(closedDayRejectText('김포한강센터은(는) 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.'), '고른 날짜는 김포한강센터 정기 휴무일(월요일)입니다. 휴무 요일이 최근에 바뀌었을 수 있습니다. 다른 날짜를 골라 주세요.');
+  assert.equal(closedDayRejectText('일요일은 예약을 받지 않습니다. 평일 · 토요일 날짜를 골라 주세요.'), null);
+  assert.equal(closedDayRejectText('Failed to fetch'), null);
+  assert.equal(closedDayRejectText(undefined), null);
 });

@@ -15,7 +15,7 @@ import {
   type InquiryInput,
   type UpcomingEvent,
 } from '../../../lib/booking';
-import { allowRepeat, rememberSubmit, showSummary, summaryEvent, summaryRows } from '../../../lib/booking-more';
+import { allowRepeat, closedDayRejectText, rememberSubmit, showSummary, summaryEvent, summaryRows } from '../../../lib/booking-more';
 import { setNotice, setSending, showResult, storage, value } from './form-client';
 
 export * from '../../../lib/booking-more';
@@ -84,7 +84,8 @@ export async function sendBooking(c: {
   console.warn('[BookingForm] 예약 전송 실패:', outcome.error);
   // 설명회 신청을 DB 가 거절함(마감 · 신청 기간 지남 · 비공개 · 다른 센터, docs/06 "설명회 신청 조건"): 까닭을 알리고 목록을 다시 불러온다
   // 정원이 차서 막 닫힌 일정(마지막 자리를 놓침)은 "방금 마감" + 고른 센터 전화(lib/booking eventFullText — 네 예약 화면 같은 글)
-  const rejected = input.kind === 'event' ? eventRejectText(outcome.error, c.centerPhone) : null;
+  // 진단 테스트 · 상담: 서버가 정기 휴무로 거절함(센터 정보에서 휴무 요일을 바꾼 뒤 사이트 반영 전 — 채점 #269 권고 R2)
+  const rejected = input.kind === 'event' ? eventRejectText(outcome.error, c.centerPhone) : closedDayRejectText(outcome.error);
   const reason = form.querySelector<HTMLElement>('[data-submit-reason]');
   const generic = form.querySelector<HTMLElement>('[data-submit-generic]');
   if (reason) {
@@ -92,7 +93,7 @@ export async function sendBooking(c: {
     reason.hidden = !rejected;
   }
   if (generic) generic.hidden = Boolean(rejected);
-  if (rejected) c.onRejected();
+  if (rejected && input.kind === 'event') c.onRejected();
   if (c.submitError) {
     c.submitError.hidden = false;
     c.submitError.scrollIntoView({ block: 'center' });
