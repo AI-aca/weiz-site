@@ -15,7 +15,9 @@ import { exportReady, logExport } from '../export-log';
 import { canDeleteInquiry, deleteInquiry, deleteOutcomeText, INQUIRY_DELETE_TEXT } from '../inquiry-delete';
 import { canHideInquiry, HIDDEN_COLUMN, hideOutcomeText, INQUIRY_HIDE_TEXT, isMissingHiddenColumn, setInquiryHidden } from '../inquiry-hide';
 import { mountSubmissions, type Submission, type SubmissionConfig } from '../submissions';
+import { entryText } from '../inquiry-edit';
 import { inquiryFind } from './inbox-find';
+import { createButton, editBlock, editReadiness } from './inbox-edit';
 
 /** 글자 찾기 목록 칸(카드: 이름 · 종류 · 상태 · 센터 · 연락처(가림) · 학교 · 학년 · 희망 일시 · 접수 · 관심 분야 꼬리표, 찾기: 이름 · 학교 · 연락처) */
 export const INQUIRY_LIST_COLUMNS = 'id,center_id,kind,status,student_name,school,grade,parent_phone,preferred_date,preferred_time,message,created_at';
@@ -89,6 +91,8 @@ export const inquiriesConfig: SubmissionConfig = {
   }),
   details: (row, ctx) => {
     const ev = eventOf(row);
+    // 접수한 곳(묶음 IE — 칸이 없는 DB 면 줄 없음): 관리자가 넣은 예약은 넣은 사람 · 구두 안내
+    const entry = entryText(row);
     return [
       ['센터', ctx.centerName(str(row.center_id))],
       ['종류', labelOf(INQUIRY_KIND, str(row.kind))],
@@ -104,8 +108,9 @@ export const inquiriesConfig: SubmissionConfig = {
       ['학부모 연락처', formatPhone(str(row.parent_phone))],
       ...interestRow(row),
       ['접수', formatDateTime(str(row.created_at))],
+      ...(entry ? ([['접수한 곳', entry.by]] as [string, string][]) : []),
       // 만 14세 미만이면 확인 전화에서 보호자 동의를 다시 확인한다(동의 묶음 · 처리방침 6절과 같은 약속, src/lib/privacy.ts)
-      ['개인정보 동의', h('span', {}, row.privacy_agreed === true ? '동의함' : '—', h('span', { class: 'adm-help', style: 'display: block' }, GUARDIAN_ADMIN_HINT))],
+      ['개인정보 동의', h('span', {}, row.privacy_agreed === true ? (entry?.consent ?? '동의함') : '—', h('span', { class: 'adm-help', style: 'display: block' }, GUARDIAN_ADMIN_HINT))],
     ];
   },
   csv: {
@@ -149,6 +154,12 @@ export const inquiriesConfig: SubmissionConfig = {
       if (outcome.kind === 'done') return { ok: true, message };
       return { ok: false, message, reload: outcome.kind === 'gone' || outcome.kind === 'already', notReady: outcome.kind === 'notReady' };
     },
+  },
+  // 예약 내용 고치기 · 직접 예약 넣기(묶음 IE — ./inbox-edit.ts). 묶음이 없는 DB 면 두 단추만 "준비 중"
+  edit: {
+    ready: editReadiness,
+    block: (row, ctx, ready, refresh) => editBlock(row, ctx, ready as ReturnType<typeof editReadiness>, refresh),
+    createButton: (ctx, ready, opened) => createButton(ctx, ready as ReturnType<typeof editReadiness>, opened),
   },
   // ② 완전 삭제 — 총괄 관리자만(../inquiry-delete.ts INQUIRY_DELETE_RULE), 확인 창에 이름 · 접수 일시 · "되돌릴 수 없습니다"
   remove: {
