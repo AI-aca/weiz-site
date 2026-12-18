@@ -29,7 +29,7 @@ import {
   type FieldErrors,
   type InquiryInput,
 } from '../booking.ts';
-import { SUNDAY_TEXT, bookingErrors, closedWeekdays, noSlotText, type ScheduleCenter } from '../booking-more.ts';
+import { SUNDAY_TEXT, bookingErrors, centerClosedDays, noSlotText, type ScheduleCenter } from '../booking-more.ts';
 import { PURPOSE, REQUIRED_ITEMS, RETENTION_PERIOD, SCHEDULE_ITEM } from '../privacy.ts';
 import { managesCenter } from './my-centers.ts';
 
@@ -142,10 +142,10 @@ export function adminScheduleText(errors: FieldErrors, centerName?: string): Fie
   return out;
 }
 
-/** 센터 운영 요일 글 → 날짜 검사에 넘길 센터(방문자 양식 BookingForm 과 같은 셈) */
-export function scheduleCenter(c: { name: string; hours?: string | null } | null | undefined): ScheduleCenter | undefined {
+/** 센터 정기 휴무 칸(없으면 운영 요일 글) → 날짜 검사에 넘길 센터(방문자 양식 BookingForm 과 같은 셈 — centerClosedDays) */
+export function scheduleCenter(c: { name: string; hours?: string | null; closed_weekdays?: unknown } | null | undefined): ScheduleCenter | undefined {
   if (!c) return undefined;
-  return { name: c.name, closed: closedWeekdays(c.hours ?? null) };
+  return { name: c.name, closed: centerClosedDays(c) };
 }
 
 // ── 고치기 ───────────────────────────────────────────────

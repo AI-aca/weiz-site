@@ -67,6 +67,8 @@ interface CenterHours {
   id: string;
   name: string;
   hours: string | null;
+  /** 정기 휴무 칸(묶음 CD) — 칸 없는 DB 면 없음 */
+  closed_weekdays?: unknown;
 }
 
 interface EventChoice {
@@ -80,11 +82,11 @@ interface EventChoice {
   kind?: EventKind;
 }
 
-/** 화면 한 번에 한 번만 읽는다(센터 운영 요일 글 — 정기 휴무 판정) */
+/** 화면 한 번에 한 번만 읽는다(센터 정기 휴무 칸 · 운영 요일 글 — 정기 휴무 판정). 칸이 없는 DB 에서도 되게 * 로 읽는다 */
 let centersCache: Promise<CenterHours[]> | null = null;
 function centerHours(ctx: AdminContext): Promise<CenterHours[]> {
   centersCache ??= (async () => {
-    const { data, error } = await ctx.supabase.from('centers').select('id,name,hours');
+    const { data, error } = await ctx.supabase.from('centers').select('*');
     if (error) {
       centersCache = null;
       return [];

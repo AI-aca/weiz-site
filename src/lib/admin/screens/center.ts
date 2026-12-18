@@ -2,6 +2,8 @@
  * 센터 정보(docs/08): 주소·전화·운영시간·지도 링크·좌표·법인 정보·개인정보 보호책임자.
  * 카카오톡 채널(kakao_url)은 쓰지 않아 입력 칸이 없다(원장 결정 2026-12-12). DB 칸은 남아 있고 저장 때 건드리지 않는다.
  * 센터 관리자는 자기 센터만(RLS centers_update). 노출·순서는 통합 관리자만.
+ * 정기 휴무 요일(관리자 점검 1219 D-3 — 묶음 CD centers.closed_weekdays): 월~토 고르기 칸(일요일은 늘 막힘). 방문자 예약 · 관리자 예약 고치기 · 서버 트리거가 이 값을 쓴다.
+ *   칸이 없는 DB(묶음 CD 미적용)에서는 고르기 칸 대신 안내 한 줄 — 예약은 지금처럼 운영시간 글을 읽어 막는다. 아직 고르지 않은 센터(null)는 운영시간 글에서 읽은 요일을 처음 값으로 보인다.
  * 센터 정보는 빌드 시 정적으로 만들어지므로 저장 후 사이트를 다시 빌드해야 방문자 화면에 반영된다(docs/02).
  */
 import type { AdminContext } from '../boot';
@@ -9,6 +11,15 @@ import { errorText, h, loadErrorText, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 import { SUBJECT } from '../labels';
 import { coordCheck, type CoordName } from '../center-coord';
+import { closedWeekdays, closedWeekdaysColumn } from '../../booking-more';
+
+export const CLOSED_TEXT = {
+  legend: '정기 휴무 요일',
+  help: '고른 요일에는 방문자 예약 · 관리자 예약 고치기에서 날짜를 고를 수 없습니다. 일요일은 늘 예약을 받지 않습니다. 명절 · 공휴일은 따로 막지 않습니다.',
+  fromHours: '아직 고르지 않아 운영시간 글에서 읽은 요일을 먼저 골라 두었습니다. 저장하면 이 요일로 정해집니다.',
+  missing: '정기 휴무 요일 칸이 아직 DB 에 없습니다(준비 중). 지금은 운영시간 글의 "(… 정기휴무)"를 읽어 예약을 막습니다.',
+} as const;
+const WEEKDAYS: [number, string][] = [[1, '월'], [2, '화'], [3, '수'], [4, '목'], [5, '금'], [6, '토']];
 
 interface TextField {
   name: string;
@@ -108,6 +119,28 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
   const settings = h('fieldset', { class: 'adm-fieldset' }, h('legend', {}, '개설 과목', h('span', { class: 'adm-req' }, ' (필수)')), subjectBoxes.map((s) => s.el));
   form.append(settings);
 
+  // 정기 휴무 요일(D-3): 칸이 있는 DB 에서만 고르기 칸(select * 에 칸 이름이 있으면 있는 것)
+  const hasClosed = 'closed_weekdays' in row;
+  const picked = closedWeekdaysColumn(row.closed_weekdays);
+  const initial = picked ?? (closedWeekdays(typeof row.hours === 'string' ? row.hours : null) ?? []).filter((d) => d !== 0);
+  const closedBoxes = WEEKDAYS.map(([d, label]) => {
+    const id = uid('closed');
+    const box = h('input', { id, type: 'checkbox', class: 'adm-check__box', value: String(d), checked: initial.includes(d), 'data-closed-day': String(d) }) as HTMLInputElement;
+    return { box, el: h('label', { class: 'adm-check', for: id }, box, `${label}요일`) };
+  });
+  form.append(
+    hasClosed
+      ? h(
+          'fieldset',
+          { class: 'adm-fieldset', 'data-closed-days': picked ? 'set' : 'from-hours' },
+          h('legend', {}, CLOSED_TEXT.legend, h('span', { class: 'adm-req' }, ' (선택)')),
+          h('p', { class: 'adm-help' }, CLOSED_TEXT.help),
+          picked ? null : h('p', { class: 'adm-help', 'data-closed-from-hours': '' }, CLOSED_TEXT.fromHours),
+          closedBoxes.map((b) => b.el),
+        )
+      : h('p', { class: 'adm-help', 'data-closed-days': 'missing' }, CLOSED_TEXT.missing),
+  );
+
   let visibleBox: HTMLInputElement | null = null;
   let sortInput: HTMLInputElement | null = null;
   if (ctx.isOwner) {
@@ -166,6 +199,7 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
       return;
     }
     payload.subjects = chosen;
+    if (hasClosed) payload.closed_weekdays = closedBoxes.filter((b) => b.box.checked).map((b) => Number(b.box.value));
     if (visibleBox && sortInput) {
       payload.is_visible = visibleBox.checked;
       payload.sort_order = Number.parseInt(sortInput.value, 10) || 0;
