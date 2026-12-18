@@ -169,8 +169,19 @@ export const EDGE_RATIO = 0.08;
  * 네이비 범위(wij-prep.md 2-2 1단계 — 시안 V2 정물 배경 #0E2240~#234680 근처, 남색을 조금 뺀 새 지시 톤 #1E3D6E~#2E5594 도 들어감 — PR #263):
  * R ≤ 65, G ≤ 110, B ≤ 175, B > R + 15, B > G(짙은 녹색 [0, 95, 16] 거절), 밝기(상대 휘도) ≤ 0.35.
  * G · B 상한은 새 지시 윗값 #2E5594(B 148)에 조명으로 가장자리가 15% 밝아진 값(약 #3562AA)까지 받게 여유를 두었다(전에는 G 95 · B 150 — PR #265 채점 권고 1).
+ * 색조(hue)는 208~232도(남색 톤은 모두 216~221도): 상한을 넓히며 함께 들어오던 남보라 #4020A8(254도) · 원색 파랑 #0000AF(240도) ·
+ * 청록 #006E8C(193도) · 파랑 #146EAF(205도)를 거절한다(PR #267 채점 권고 1).
  */
-export const NAVY_RANGE = { maxR: 65, maxG: 110, maxB: 175, minBlueOverRed: 15, maxLuma: 0.35 } as const;
+export const NAVY_RANGE = { maxR: 65, maxG: 110, maxB: 175, minBlueOverRed: 15, maxLuma: 0.35, minHue: 208, maxHue: 232 } as const;
+
+/** RGB(0~255) → 색조(도, 0~360). 무채색이면 null */
+export function hueOf(r: number, g: number, b: number): number | null {
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  if (d === 0) return null;
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
 
 export interface PixelData {
   data: ArrayLike<number>;
@@ -223,7 +234,8 @@ export function checkEdgeNavy(img: PixelData, ratio = EDGE_RATIO): EdgeResult {
   const B = b / n;
   const luma = luminance(R, G, B);
   const N = NAVY_RANGE;
-  const ok = R <= N.maxR && G <= N.maxG && B <= N.maxB && B > R + N.minBlueOverRed && B > G && luma <= N.maxLuma;
+  const hue = hueOf(R, G, B);
+  const ok = R <= N.maxR && G <= N.maxG && B <= N.maxB && B > R + N.minBlueOverRed && B > G && luma <= N.maxLuma && hue !== null && hue >= N.minHue && hue <= N.maxHue;
   return { ok, r: Math.round(R), g: Math.round(G), b: Math.round(B), luma: Math.round(luma * 1000) / 1000, pixels: n };
 }
 

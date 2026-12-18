@@ -292,6 +292,8 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
     // 1단계: 찾기 비교 칸만 상한까지 · 2단계: 맞은 줄(화면에 보일 줄)만 id 로 카드 칸
     assert.deepEqual(finds.map(selectOf), [MATCH_SELECT, LIST_SELECT], `찾기 읽기 칸 ${finds.map(selectOf)}`);
     assert.match(finds[1].search, /id=in\.\(inq-2\)/);
+    // 묶음 IE 가 없는 옛 DB(inquiry_admin_ready 없음 — PGRST202): 넣은 사람 칸을 붙이지 않는다(PR #267 채점 권고 3)
+    for (const f of finds) assert.ok(!/entered_by|privacy_method/.test(f.search), `옛 DB 찾기에 넣은 사람 칸: ${f.search}`);
     assert.match(finds[1].search, /center_id=eq\.songdo/);
     for (const f of finds) assert.ok(!f.search.includes('admin_memo') && !f.search.includes('*'), f.search);
     // 상세: 그 한 건만(id) 나머지 칸까지 읽어 관리자 메모가 보인다
