@@ -1144,6 +1144,109 @@ test('날짜와 희망 시간: 평일에는 평일 시간만 · 토요일에는 
   await page.context().close();
 });
 
+test('"고르셨던 희망 시간(…)은 …에는 고를 수 없는 시간이라 비웠습니다" 알림은 날짜를 다시 바꾸면 거둔다 — /reserve/ · 통합 메인 · 센터 페이지(방문자 점검 2026-12-19 나3)', async () => {
+  for (const path of ['/reserve/?center=songdo&type=test', '/', '/songdo/']) {
+    const page = await open();
+    await mockSupabase(page);
+    await page.goto(`${BASE}${path}`);
+    await page.clock.fastForward(4_000);
+    const form = '[data-booking-form]';
+    if (path === '/') await page.selectOption(`${form} [name="center_id"]`, 'songdo');
+    await page.locator(form).scrollIntoViewIfNeeded();
+    const timeHint = page.locator(`${form} [data-time-hint]`);
+    // 토요일 → 토요일 오후 → 일요일(비움 · 알림) → 수요일: 알림이 남지 않는다(점검 재현)
+    await page.fill(`${form} [name="preferred_date"]`, nextDay(6));
+    await page.waitForFunction(() => document.querySelector<HTMLOptionElement>('[data-booking-form] [name="preferred_time"] option[value="토요일 오후"]')?.disabled === false);
+    await page.selectOption(`${form} [name="preferred_time"]`, '토요일 오후');
+    await page.fill(`${form} [name="preferred_date"]`, nextDay(0));
+    await timeHint.waitFor({ state: 'visible' });
+    assert.match((await timeHint.textContent()) ?? '', /고르셨던 희망 시간\(토요일 오후\)은 \d+월 \d+일\(일\)에는 고를 수 없는 시간이라 비웠습니다/, path);
+    await page.fill(`${form} [name="preferred_date"]`, nextDay(3));
+    await page.waitForFunction(() => (document.querySelector('[data-booking-form] [data-day-hint]')?.textContent ?? '') === '');
+    await page.waitForTimeout(100);
+    assert.equal(((await timeHint.textContent()) ?? '').trim(), '', `${path}: 날짜를 바꾼 뒤에도 앞 날짜의 "비웠습니다" 알림이 남음`);
+    assert.equal(await timeHint.isHidden(), true, path);
+    // 다시 맞지 않게 되면(평일 시간 → 토요일) 새 알림, 시간을 새로 고르면 거둔다
+    await page.selectOption(`${form} [name="preferred_time"]`, '평일 14:00–16:00');
+    await page.fill(`${form} [name="preferred_date"]`, nextDay(6));
+    await timeHint.waitFor({ state: 'visible' });
+    assert.match((await timeHint.textContent()) ?? '', /\(토\)에는 고를 수 없는 시간이라 비웠습니다/, path);
+    await page.selectOption(`${form} [name="preferred_time"]`, '토요일 오전');
+    assert.equal(await timeHint.isHidden(), true, `${path}: 시간을 새로 고르면 거둔다`);
+    await page.context().close();
+  }
+});
+
+/** 학생 이름 칸 아래 형제 · 남매 안내 한 줄(방문자 점검 2026-12-19 다7) */
+const SIBLING_TEXT = "학생마다 따로 예약해 주세요. 접수한 뒤 연락처 · 센터를 그대로 두고 다음 학생을 예약할 수 있습니다.";
+test('학생 이름 칸 아래 형제 · 남매 안내 한 줄: 진단 테스트 · 상담 · 참석 모두 보이고 이름 칸 설명으로 읽힌다 · 참석 예약도 [다른 자녀 예약하기]가 학부모 연락처 · 센터 · 일정을 이어 준다(방문자 점검 2026-12-19 다7)', async () => {
+  for (const path of ['/reserve/?center=songdo&type=test', '/', '/songdo/']) {
+    const page = await open();
+    await mockSupabase(page, { events: [] });
+    await page.goto(`${BASE}${path}`);
+    const form = '[data-booking-form]';
+    for (const kind of ['test', 'consult']) {
+      await page.selectOption(`${form} [name="kind"]`, kind);
+      const line = page.locator(`${form} [data-sibling-hint]`);
+      assert.equal(((await line.textContent()) ?? '').trim(), SIBLING_TEXT, `${path} ${kind}`);
+      assert.equal(await line.isVisible(), true, `${path} ${kind}`);
+      // 360 에서 두 줄 이내(채점 #268 권고 4 — 세 줄이던 것)
+      const lines = await line.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+      assert.ok(lines <= 2, `${path} ${kind}: 360 에서 ${lines}줄`);
+      // 학생 이름 칸 바로 아래
+      const nameBox = await page.locator(`${form} [name="student_name"]`).boundingBox();
+      const lineBox = await line.boundingBox();
+      assert.ok(nameBox && lineBox && lineBox.y >= nameBox.y + nameBox.height && lineBox.y - (nameBox.y + nameBox.height) < 40, `${path} ${kind}: 이름 칸 바로 아래가 아님`);
+      const desc = await page.locator(`${form} [name="student_name"]`).getAttribute('aria-describedby');
+      assert.ok((desc ?? '').split(' ').includes((await line.getAttribute('id')) ?? '-'), `${path} ${kind}: 이름 칸 설명(aria-describedby)에 없음`);
+    }
+    await page.context().close();
+  }
+  // 참석 예약: 고를 일정이 있으면 안내 줄이 보이고, 접수 뒤 [다른 자녀 예약하기]가 학부모 연락처 · 센터 · 일정을 이어 준다(가짜 서버)
+  const page = await open();
+  const at = new Date(Date.now() + 30 * 86_400_000);
+  at.setUTCHours(5, 0, 0, 0);
+  const ev = { id: '00000000-0000-4000-8000-000000000031', kind: 'briefing', title: '[가짜] 형제 시험 설명회', event_at: at.toISOString(), ends_at: null, center_id: 'songdo', location: null, target: null };
+  const captured = await mockSupabase(page, { events: [ev] });
+  await page.goto(`${BASE}/reserve/?center=songdo&type=event`);
+  await page.clock.fastForward(4_000);
+  const form = '[data-booking-form]';
+  await page.waitForFunction(() => document.querySelectorAll('[name="event_id"] option').length > 1);
+  await page.selectOption(`${form} [name="event_id"]`, ev.id);
+  assert.equal(await page.locator(`${form} [data-sibling-hint]`).isVisible(), true, '참석: 안내 줄');
+  await page.fill(`${form} [name="student_name"]`, '홍길동');
+  await page.fill(`${form} [name="school"]`, '송도중');
+  await page.selectOption(`${form} [name="grade"]`, '중1');
+  await page.fill(`${form} [name="parent_phone"]`, '01012345678');
+  await page.check(`${form} [name="privacy_agreed"]`);
+  await page.locator(`${form} [data-submit]`).click();
+  const result = page.locator('[data-booking-result]');
+  await result.waitFor({ state: 'visible' });
+  await result.locator('[data-another]').click();
+  await page.locator(form).waitFor({ state: 'visible' });
+  assert.equal(await page.locator(`${form} [name="parent_phone"]`).inputValue(), '01012345678', '참석: 학부모 연락처 그대로');
+  assert.equal(await page.locator(`${form} [name="center_id"]`).inputValue(), 'songdo', '참석: 센터 그대로');
+  assert.equal(await page.locator(`${form} [name="event_id"]`).inputValue(), ev.id, '참석: 일정 그대로');
+  assert.equal(await page.locator(`${form} [name="student_name"]`).inputValue(), '', '참석: 학생 이름 비움');
+  await page.fill(`${form} [name="student_name"]`, '홍길순');
+  await page.fill(`${form} [name="school"]`, '송도초');
+  await page.selectOption(`${form} [name="grade"]`, '초5');
+  await page.check(`${form} [name="privacy_agreed"]`);
+  await page.locator(`${form} [data-submit]`).click();
+  await result.waitFor({ state: 'visible' });
+  assert.equal(captured.posts.length, 2);
+  const phone = captured.posts[0].body.parent_phone;
+  assert.ok(phone);
+  assert.deepEqual(
+    captured.posts.map((p) => [p.body.kind, p.body.parent_phone, p.body.center_id, p.body.event_id, p.body.student_name]),
+    [
+      ['event', phone, 'songdo', ev.id, '홍길동'],
+      ['event', phone, 'songdo', ev.id, '홍길순'],
+    ],
+  );
+  await page.context().close();
+});
+
 test('오늘 이미 지난 시간대는 고를 수 없다(한국 시간, 기기 시간대와 상관없음)', async () => {
   // 2027-01-06(수) 한국 15:00 = 06:00Z, 기기는 미국 동부(아직 1월 6일 새벽 1시)
   const context = await browser.newContext({ viewport: { width: 360, height: 780 }, locale: 'en-US', timezoneId: 'America/New_York' });

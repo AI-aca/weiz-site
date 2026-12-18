@@ -1,7 +1,7 @@
 ---
 /**
  * 센터 페이지 헤더(docs/05 0절, 하위 페이지 공통).
- * ‹ + 로고 그림(통합 메인으로) · WEIZMANN + 센터명 ▾(5개 센터 목록 펼침) · [상담 예약]
+ * ‹ + 로고 그림(통합 메인으로) · WEIZMANN + 센터명 ▾(5개 센터 목록 펼침) · [예약하기]
  * 로고 그림은 통합 메인으로 가는 링크 안에 둔다(alt="" — 링크 이름은 "통합 메인으로", 사이트 이름은 옆 글자로 한 번만 읽힌다).
  * 아래 48px 칩 띠(가로 스크롤). 칩은 /{센터}/#섹션 링크라 하위 페이지에서도 그대로 동작한다.
  * href 가 있는 칩(입시정보 → /admission/)은 섹션이 아닌 다른 쪽 링크라 data-chip 없이 그린다(강조 · 구역 이동 대상 아님).
@@ -50,7 +50,7 @@ const listId = `center-switch-${center.id}`;
         </svg>
       </button>
     </div>
-    <a class="center-header__cta" href={`${base}#reserve`}>상담 예약</a>
+    <a class="center-header__cta" href={`${base}#reserve`}>예약하기</a>
   </div>
 
   <nav id={listId} class="center-header__switch-list" aria-label="센터 바꾸기" hidden data-switch-list>
@@ -113,7 +113,7 @@ const listId = `center-switch-${center.id}`;
     };
 
     toggle.addEventListener('click', () => setOpen(toggle.getAttribute('aria-expanded') !== 'true'));
-    // 목록을 연 채 칩 · 상담 예약 · 하단 바 예약 같은 링크를 누르면 닫고 이동한다 — 열린 목록(360 에서 277px)이 머리를 키워
+    // 목록을 연 채 칩 · 머리 예약하기 · 하단 바 예약하기 같은 링크를 누르면 닫고 이동한다 — 열린 목록(360 에서 277px)이 머리를 키워
     // 도착한 구역의 이름표 · 제목이 그 밑에 깔렸다(채점 #158 B2). 기본 이동보다 먼저 닫혀 이동이 닫힌 머리 기준으로 자리를 잡는다.
     document.addEventListener('click', (event) => {
       const t = event.target;
@@ -160,7 +160,7 @@ const listId = `center-switch-${center.id}`;
   /*
    * ‹ 와 로고 그림을 한 링크(누르는 자리 높이 44px)로. ‹ 는 전과 같은 자리(왼쪽 12px 안쪽)에 둔다.
    * 360px 에서 가장 긴 센터명(시흥배곧센터 · 김포한강센터)까지 한 줄에 들어가게 휴대폰은 그림 24px,
-   * 센터 바꾸기 단추 · 상담 예약의 안쪽 여백을 조금 줄였다(2026-12-15). 768px 부터 그림 36px.
+   * 센터 바꾸기 단추 · 예약하기의 안쪽 여백을 조금 줄였다(2026-12-15). 768px 부터 그림 36px.
    */
   .center-header__back {
     display: inline-flex;
