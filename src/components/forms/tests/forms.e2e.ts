@@ -1151,7 +1151,12 @@ test('센터 정기 휴무 칸(묶음 CD, 관리자 점검 1219 D-3): 칸 값이
     const form = '[data-booking-form]';
     if (path !== '/songdo/') await page.selectOption(`${form} [name="center_id"]`, 'songdo');
     await page.locator(form).scrollIntoViewIfNeeded();
-    await fillValid(page);
+    // fillValid 의 날짜(SOON)가 칸의 휴무일(수요일)일 수 있어 날짜 · 시간 말고 나머지만 채운다
+    await page.fill(`${form} [name="student_name"]`, '홍길동');
+    await page.fill(`${form} [name="school"]`, '송도중');
+    await page.selectOption(`${form} [name="grade"]`, '중2');
+    await page.fill(`${form} [name="parent_phone"]`, '01012345678');
+    await page.check(`${form} [name="privacy_agreed"]`);
     await page.fill(`${form} [name="preferred_date"]`, nextDay(3));
     await page.waitForFunction((t) => (document.querySelector('[data-booking-form] [data-day-hint]')?.textContent ?? '').startsWith(t), CLOSED);
     await page.locator(`${form} [data-submit]`).click();
