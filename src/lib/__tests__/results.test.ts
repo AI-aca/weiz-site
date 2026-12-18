@@ -18,6 +18,7 @@ import {
   defaultSettings,
   ENTRY_PUBLIC_COLUMNS,
   entriesForScope,
+  withVisibleCenters,
   entryMarks,
   formatCount,
   groupEntries,
@@ -233,4 +234,15 @@ test('숫자판 숫자 글자: 1,000 이상 천 단위 쉼표 · 글자 폭(--nu
   assert.equal(countEm('1,234'), 2.798);
   assert.equal(countEm('12,345'), 3.432);
   assert.equal(countEm('123,456'), 4.066);
+});
+
+test('감춘 센터 id 빼기(withVisibleCenters): 줄은 그대로 · 보이는 센터 id 만 남김 · 다시 켜면 그대로 · 원본은 바꾸지 않음(다듬기 7차 3-6)', () => {
+  const rows = [{ id: 'a', center_ids: ['sanbon'] }, { id: 'b', center_ids: ['sanbon', 'songdo'] }, { id: 'c', center_ids: ['gimpo'] }];
+  const out = withVisibleCenters(rows, ['songdo', 'cheongna', 'baegot', 'gimpo']);
+  assert.deepEqual(out, [{ id: 'a', center_ids: [] }, { id: 'b', center_ids: ['songdo'] }, { id: 'c', center_ids: ['gimpo'] }]);
+  assert.equal(entriesForScope(out, 'all').length, 3, '통합 숫자(줄 수)는 그대로');
+  assert.deepEqual(entriesForScope(out, 'sanbon'), [], '감춘 센터 범위는 0줄');
+  assert.equal(out[2], rows[2], '바뀌지 않는 줄은 같은 객체');
+  assert.deepEqual(rows[1].center_ids, ['sanbon', 'songdo'], '원본은 그대로');
+  assert.deepEqual(withVisibleCenters(rows, ['songdo', 'sanbon', 'gimpo']).map((r) => r.center_ids), [['sanbon'], ['sanbon', 'songdo'], ['gimpo']], '다시 켜면 그대로');
 });
