@@ -264,6 +264,42 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
     await shot(page, 'x3-keep-360', 'fix3');
   });
 
+  // 관리자 고침 3차 2(권고 4): 명단 한 줄을 낮게(360 은 이름 · 점수 · [빼기] 한 줄 + 학교 · 학년 · 과목 한 줄), [줄 더하기]는 학교 · 학년 · 과목을 위 줄 값으로
+  for (const width of [360, 1280]) {
+    await scenario(`점검1219 X4 ${width}px: 명단 20명 붙여넣기 — 한 줄 높이 · 화면 길이를 재고, [줄 더하기]는 학교 · 학년 · 과목을 위 줄 값으로`, async () => {
+      const page = await newPage(width);
+      await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
+      await openHonor(page, base);
+      const panel = page.locator('[data-roster-panel]');
+      await panel.waitFor();
+      const before = await page.evaluate(() => document.documentElement.scrollHeight);
+      const names = ['김도윤', '이서준', '박하준', '최지호', '정은우', '강시우', '조유준', '윤서윤', '장지우', '임하윤', '한지민', '오서연', '서민준', '신예준', '권주원', '황지안', '안수아', '송다은', '류채원', '홍지유'];
+      const tsv = names.map((n, i) => `${n}\t가짜중학교\t중${(i % 3) + 1}\t수학\t${90 + (i % 10)}`).join('\n');
+      await panel.locator('[data-roster-row="0"] [data-roster-field="name"]').evaluate((el, text) => {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', text);
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      }, tsv);
+      assert.equal(await panel.locator('[data-roster-row]').count(), 20);
+      const rowH = await panel.locator('[data-roster-row]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+      const listH = Math.round(await panel.locator('[data-roster-list]').evaluate((e) => e.getBoundingClientRect().height));
+      const after = await page.evaluate(() => document.documentElement.scrollHeight);
+      console.log(`  X4 ${width}px 한 줄 높이 ${Math.max(...rowH)}px · 명단 20줄 ${listH}px · 화면 길이 ${before}px → ${after}px`);
+      await panel.locator('[data-roster-row="0"]').scrollIntoViewIfNeeded();
+      await shot(page, `x4-roster20-${width}`, 'fix3');
+      const limit = width < 768 ? 210 : 130;
+      assert.ok(Math.max(...rowH) <= limit, `명단 한 줄이 ${Math.max(...rowH)}px 입니다(${limit}px 이하여야 함)`);
+      // [줄 더하기]: 학교 · 학년 · 과목은 위 줄 값, 이름 · 점수는 빈 칸. 아직 이름 · 점수를 넣지 않은 줄은 까닭을 보이지 않는다
+      await panel.locator('[data-roster-add]').click();
+      const added = panel.locator('[data-roster-row="20"]');
+      const v = async (k) => added.locator(`[data-roster-field="${k}"]`).inputValue();
+      assert.deepEqual([await v('school'), await v('grade'), await v('subject'), await v('name'), await v('score')], ['가짜중학교', '중2', '수학', '', '']);
+      assert.equal(await added.locator('[data-roster-error]').isHidden(), true, '아직 넣지 않은 줄에 까닭이 보입니다');
+      assert.doesNotMatch(await panel.locator('[data-roster-status]').innerText(), /넣지 못한 줄/);
+      await checkScreen(page, `X4 ${width}`, width);
+    });
+  }
+
   await scenario('점검1219 X1 360px: 명단 칸 — 이름 가린 꼴 · 85점 줄 알림 · 붙여넣기 · 본문 명단 문법 · 보내는 값에 실명 없음', async () => {
     const page = await newPage(360);
     const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });

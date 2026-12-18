@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { parseBody } from '../../post-body.ts';
 import { isMaskedName } from '../../roster-rules.ts';
 import { HONOR_CATEGORY, postCheckFields, publishCheck, rosterSummary } from '../publish-check.ts';
-import { maskRosterName, oldRosterCount, parseRosterPaste, replaceRosters, rosterMarkdown, rosterRowError, rostersFromBody, ROSTER_TEXT, type RosterRow } from '../editor/roster-input.ts';
+import { blankRosterRow, maskRosterName, nextRosterRow, oldRosterCount, parseRosterPaste, replaceRosters, rosterMarkdown, rosterRowError, rostersFromBody, ROSTER_TEXT, type RosterRow } from '../editor/roster-input.ts';
 
 const row = (name: string, school: string, grade: string, subject: string, score: string): RosterRow => ({ name, school, grade, subject, score });
 
@@ -82,4 +82,18 @@ test('점수 칸 없는 옛 3칸 명단은 명단 칸이 맡지 않고 본문에
   // 칸이 비어도(새 명단 없음) 옛 명단은 남는다
   assert.ok(replaceRosters(body, '').includes(old));
   assert.match(ROSTER_TEXT.old(1), /옛 명단 1개/);
+});
+
+test('[줄 더하기]는 학교 · 학년 · 과목을 마지막으로 값이 있는 줄과 같게, 이름 · 점수는 빈 칸(고침 3차 2 — 옛 코드에서 실패)', () => {
+  const rows: RosterRow[] = [
+    { name: '김O수', school: '가짜중학교', grade: '중2', subject: '수학', score: '95' },
+    { name: '', school: '', grade: '', subject: '', score: '' },
+  ];
+  assert.deepEqual(nextRosterRow(rows), { name: '', school: '가짜중학교', grade: '중2', subject: '수학', score: '' });
+  assert.deepEqual(nextRosterRow([]), { name: '', school: '', grade: '', subject: '', score: '' });
+  // 학교 · 학년 · 과목만 찬 줄은 아직 넣지 않은 줄(까닭 없음 · 본문에 넣지 않음)
+  const filled = nextRosterRow(rows);
+  assert.equal(blankRosterRow(filled), true);
+  assert.equal(rosterMarkdown([rows[0], filled]).match(/\| .O. \|/g)?.length, 1);
+  assert.equal(blankRosterRow({ ...filled, score: '95' }), false, '점수를 넣으면 이름이 없다는 까닭을 보인다');
 });
