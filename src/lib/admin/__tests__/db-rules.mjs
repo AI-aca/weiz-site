@@ -27,6 +27,8 @@
  */
 import { entryWrite, resultRpc } from '../../../../verify/fake-results.mjs';
 import { eventChanges, normPostValue, postChanges } from '../edit-request.ts';
+// 묶음 IE(예약 내용 고치기 · 직접 넣기) 함수 흉내 — tables.inquiry_edit_bundle 이 있을 때만
+import { inquiryEditRpc } from './inquiry-edit-rules.mjs';
 
 /** 이 규칙을 적용하는 표 */
 export const GUARDED = new Set(['posts', 'events', 'results', 'result_entries']);
@@ -481,6 +483,8 @@ function exportRpc({ fn, args, admin, tables, now }) {
 export function rpcCall({ fn, args, admin, tables, now }) {
   const exported = exportRpc({ fn, args, admin, tables, now });
   if (exported) return exported;
+  const inquiryEdit = inquiryEditRpc({ fn, args, admin, tables, now });
+  if (inquiryEdit) return inquiryEdit;
   if (fn === 'media_referenced') return mediaReferenced({ args, admin, tables });
   if (fn === 'increment_post_view') return incrementPostView({ args, admin, tables, now });
   // 9단계 실명 함수(security definer, 읽기만): verify/fake-results.mjs

@@ -989,6 +989,24 @@ PR #256(묶음 SX)과의 차례: 서로 같은 함수를 고치지 않는다(SX 
 
 되돌리기: `supabase/edit-requests-revert.sql`(남은 요청이 있으면 55000 으로 멈춘다 — 반영하거나 돌려보낸 뒤 거둔 다음 되돌린다). 화면은 묶음이 없는 DB 에서 지금처럼 움직이므로(표 없음 PGRST205 → 공개 글은 잠김 · [내리기]만) 배포는 화면 먼저, SQL 나중.
 
+## 예약 내용 고치기 · 관리자 직접 예약 넣기 — 묶음 IE (총괄 지시 2026-12-18) · **운영 DB 미적용 — 적용은 총괄이 원장님께 여쭌 뒤**
+
+파일: `supabase/inquiry-admin-edit.sql`(본문 · 머리말에 적용 차례) · `inquiry-admin-edit-revert.sql` · `tests/inquiry-admin-edit-test.sql`(한 거래, 끝은 결과를 담은 예외 → rollback, "INQUIRY_ADMIN_EDIT_TEST total=91 mismatches=0") · `tests/inquiry-admin-edit-pglite.test.mjs`. 전제: 묶음 SX. 묶음 MC 는 있어도 없어도 된다(권한은 모두 `can_manage` — 시험 SQL 이 MC 전 · 뒤 같은 total 로 통과).
+
+| 바뀌는 것 | 내용 |
+|---|---|
+| inquiries 칸 셋 | `entered_by`(넣은 관리자 id, 외래 키 없음) · `entered_by_name`(넣을 때 이름) · `privacy_method`('form' 방문자 양식 체크 · 'verbal' 관리자가 전화 · 방문으로 구두 안내, 기본 'form'). 트리거 `inquiries_entry_stamp` 가 정한다 — 보낸 값은 버리고, 넣은 뒤 바뀌지 않는다. 관리자 입력은 아래 함수로 넣은 예약만(관리자가 로그인한 브라우저에서 방문자 양식으로 낸 예약은 'form') |
+| 일요일 | 관리자가 넣거나 날짜를 바꾼 예약의 희망 날짜가 일요일이면 22023. 센터 정기 휴무일은 화면이 막는다(운영 요일 글을 DB 에서 가르지 않음). 방문자 넣기는 DB 가 보지 않는다(지금 그대로 — 양식이 막음) |
+| inquiries_event_guard | 묶음 SX 와 같게 움직이고(닫기 조건도 SX 와 같다 — [마감 풀기]로 자리가 남은 채 다시 연 일정은 다시 차는 순간 또 'full' 로 닫히고, 찬 채로 다시 연 일정은 [마감]까지 넘겨 받는다. 시험 5xx), 함수가 "찬 일정이어도 넣음"으로 부른 넣기만(그 센터를 맡은 관리자일 때) 찬 · 마감 · 기간 끝 일정에도 받는다. 시작한 일정은 거절. 방문자는 설정 값을 흉내 내도 넘기지 못한다(auth.uid · can_manage 확인) |
+| inquiries_event_move(새) | `before update of event_id` — 지금은 일정 바꾸기에 정원 확인이 없다. 두 일정 줄을 id 순서로 잠그고 넣기와 같은 규칙(공개 · 같은 센터 또는 공통 · 마감 · 기간 · 정원), 차면 'full' 로 닫음(닫기 조건은 SX 와 같음 — 다시 연 일정 포함). 옮기기 전 일정은 저절로 다시 열지 않는다. 함수를 거치지 않은 일정 바꾸기도 같은 규칙 |
+| 함수(authenticated, 부른 사람 권한 — RLS 그대로) | `inquiry_admin_ready()` · `inquiry_admin_update(id, 값, 찬 일정 넘김)` → { moved, from_closed } · `inquiry_admin_create(값, 찬 일정 넘김)` → 새 id · `inquiry_admin_check`(값 꼴 — 안에서 씀. 두 함수가 부른 사람 권한이라 관리자에게 실행 권한이 있어야 한다 — 표를 읽거나 쓰지 않는 값 꼴 확인뿐). 방문자 실행 권한 없음 |
+| 바꾸지 않음 | RLS 정책 · 표 권한 · can_manage · is_owner · audit_* · event_seat_count · events_seats · inquiries_seats_restore · 묶음 HV · ID · ER · MC 함수 |
+
+- 활동 로그: audit_row_change(묶음 AL) 그대로 — 넣기 inquiry.create "예약(종류) 관리자 입력", 고치기 inquiry.update + 바뀐 칸 이름(값 · 연락처는 적지 않음 — 시험 420), 정원에 닿으면 event.autoclose.
+- 적용 전 확인: 묶음 SX 가 있음 · 신청 가드 본문 md5 가 SX(5c624518d848e47eb6087ea096ebe6d6) 또는 IE(a680dedfacc092f32f9a2215405ea5e9) — 다르면 55000 으로 멈춤. md5 는 PGlite(PostgreSQL 17)에서 잰 값이다(운영 DB 값은 적용 전 확인 구문으로 본다).
+- 적용 차례: [읽기] 신청 가드 md5 → 5c624518… 가 아니면 적용하지 않고 그 값을 워커에게 넘겨 운영 본문과 SX-4 본문을 대조(대조 전에는 md5 목록을 늘리지 않음) → [시험] tests/inquiry-admin-edit-test.sql → [적용] inquiry-admin-edit.sql → [확인] 머리말 "적용 뒤 확인" → [확인] 다시 연 일정(`over_capacity_ok and not is_closed`)의 자리 수. 화면을 먼저 배포한다(묶음이 없으면 두 단추만 "준비 중").
+- 되돌림: inquiry-admin-edit-revert.sql — 관리자가 넣은 예약이 한 건이라도 있으면 55000 으로 멈춘다(동의 받은 방법 기록을 지우지 않게). 신청 가드는 SX 본문 글자 그대로 돌아간다(PGlite 시험이 md5 로 확인). 관리자 입력이 있어 되돌림이 멈출 때 급히 멈추는 길: 함수 넷만 지운다(구문은 적용 파일 머리말) — 칸 · 기록 · 트리거는 남고 화면 두 단추는 "준비 중", 방문자 신청은 SX 와 같다(PGlite 시험). 다시 쓰려면 적용 파일을 다시 실행.
+
 ## T4 완료 조건 확인 절차 (실제 프로젝트)
 
 docs/08 완료 조건 3가지를 실제 Supabase 프로젝트에서 확인한 기록은 T4 PR 에 붙인다. 순서:

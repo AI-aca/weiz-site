@@ -69,6 +69,17 @@ export interface SubmissionConfig {
   find?: SubmissionFind;
   /** 서버 묶음(예약함 — 묶음 SX): 센터 관리자 내려받기 · 내려받기 기록 · 묶음이 있어야 보이는 상태 */
   gate?: SubmissionGate;
+  /** 내용 고치기(상세 창 안) · 직접 넣기(단추 줄)(예약함 — ./screens/inbox-edit.ts · 묶음 IE) */
+  edit?: SubmissionEdit;
+}
+
+export interface SubmissionEdit {
+  /** 화면을 열 때 한 번: 묶음이 있는지(없으면 두 단추가 "준비 중") */
+  ready(ctx: AdminContext): Promise<string>;
+  /** 상세 창 안 고치기 묶음(null 이면 없음). 저장하면 refresh(글) — 그 줄을 다시 읽어 상세를 새로 연다 */
+  block(row: Submission, ctx: AdminContext, ready: Promise<string>, refresh: (message: string) => Promise<void>): HTMLElement | null;
+  /** 단추 줄의 직접 넣기(null 이면 없음). 넣으면 opened(새 줄 id, 글) — 목록을 다시 읽고 새 줄 상세를 연다 */
+  createButton?(ctx: AdminContext, ready: Promise<string>, opened: (id: string, message: string) => Promise<void>): HTMLElement | null;
 }
 
 export interface SubmissionGate {
@@ -188,10 +199,12 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   const hideBar = h('div', { class: 'adm-toolbar', 'data-hide-bar': '', hidden: true });
   const undoBox = h('div', { class: 'adm-undo', role: 'status', 'data-hide-undo': '', hidden: true });
   const exportBtn = h('button', { type: 'button', class: 'adm-btn', onclick: () => void exportCsv() }, CSV_BUTTON);
-  if (ctx.isOwner) {
-    newRow.append(exportBtn);
-    body.append(newRow);
-  }
+  // 직접 넣기(예약함 — 묶음 IE): 단추 줄 맨 앞. 묶음 확인은 화면을 열 때 한 번(상세 창 고치기와 같이 쓴다)
+  const editReady: Promise<string> | null = config.edit ? config.edit.ready(ctx) : null;
+  const createNode = config.edit && editReady ? (config.edit.createButton?.(ctx, editReady, openNew) ?? null) : null;
+  if (createNode) newRow.append(createNode);
+  if (ctx.isOwner) newRow.append(exportBtn);
+  if (createNode || ctx.isOwner) body.append(newRow);
   body.append(chips, filterBox, hideBar, undoBox, count, capNote, list, more);
   /** 묶음 확인(gate): 늦거나 실패하면 지금처럼(센터 관리자 단추 없음 · 불참 없음) */
   const ready: Promise<ExportReadiness> = gate ? gate.ready(ctx) : Promise.resolve({ state: 'missing' });
@@ -609,6 +622,23 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   /** 상세 한 건을 읽는 중인가(그 사이 다시 누르면 무시 — 창이 겹쳐 열리지 않게, PR #253 채점 권고 #2) */
   let opening = false;
 
+  /** 한 줄을 select 칸으로 다시 읽는다(없으면 null — 지워졌거나 볼 수 없음) */
+  async function readRow(id: string): Promise<{ row: Submission | null; error: { message?: string; code?: string } | null }> {
+    let q = ctx.supabase.from(config.table).select(config.select).eq('id', id);
+    if (ctx.scope) q = q.eq(config.centerColumn, ctx.scope);
+    const { data, error } = await q.limit(1);
+    if (error) return { row: null, error };
+    return { row: ((data ?? []) as unknown as Submission[])[0] ?? null, error: null };
+  }
+
+  /** 직접 넣은 뒤: 목록을 처음부터 다시 읽고 새 줄 상세를 연다(상태를 바로 고르게) */
+  async function openNew(id: string, message: string): Promise<void> {
+    await load(true);
+    const { row } = await readRow(id);
+    if (row) showDetail(row, message);
+    else toast(message);
+  }
+
   /** 상세 열기: 글자 찾기로 읽은 줄(listSelect 칸만)이면 그 한 건의 나머지 칸을 읽은 뒤 연다 */
   async function openDetail(row: Submission): Promise<void> {
     if (!partial.has(row)) return showDetail(row);
@@ -616,16 +646,13 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     opening = true;
     // 읽는 사이 거르기를 바꿨으면(조건 지우기 · 다시 찾기 — 목록 번호가 바뀜) 옛 상세 창을 새 목록 위에 열지 않는다
     const my = gen;
-    let q = ctx.supabase.from(config.table).select(config.select).eq('id', row.id);
-    if (ctx.scope) q = q.eq(config.centerColumn, ctx.scope);
-    const { data, error } = await q.limit(1);
+    const { row: full, error } = await readRow(row.id);
     opening = false;
     if (my !== gen) return;
     if (error) {
       toast(`${config.noun}${eulReul(config.noun)} 열지 못했습니다. ${loadErrorText(error)}`, 'error');
       return;
     }
-    const full = ((data ?? []) as unknown as Submission[])[0];
     if (!full) {
       toast(`이미 지워졌거나 볼 수 없는 ${config.noun}입니다.`, 'error');
       await load(true);
@@ -637,7 +664,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     showDetail(full);
   }
 
-  function showDetail(row: Submission): void {
+  /** notice: 창 맨 위 한 줄(고친 뒤 · 넣은 뒤 결과 — 알림 띠는 창 뒤라 보이지 않는다) */
+  function showDetail(row: Submission, notice?: string): void {
     const titleId = uid('dlg');
     const dialog = h('dialog', { class: 'adm-dialog', 'aria-labelledby': titleId });
     const tel = telHref(row.parent_phone);
@@ -725,6 +753,23 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         memoDone,
       );
     }
+
+    /** 고친 뒤: 그 줄을 다시 읽어 목록 줄을 바꾸고 상세를 새로 연다(창 맨 위에 결과 글) */
+    const refresh = async (message: string): Promise<void> => {
+      const { row: full } = await readRow(row.id);
+      if (!full) {
+        dialog.close();
+        toast(message);
+        await load(true);
+        return;
+      }
+      const at = rows.findIndex((r) => r.id === row.id);
+      if (at >= 0) rows[at] = full;
+      renderList();
+      dialog.close();
+      showDetail(full, message);
+    };
+    const editNode = config.edit && editReady ? config.edit.block(row, ctx, editReady, refresh) : null;
 
     /** 창을 닫은 까닭: 지움(건수 줄로 초점) · 숨김(되돌리기 단추로 초점) */
     let removed = false;
@@ -835,6 +880,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       h(
         'div',
         { class: 'adm-detail' },
+        notice ? h('p', { class: 'adm-help', role: 'status', 'data-detail-notice': '' }, notice) : null,
         statusNow,
         tel
           ? h('a', { class: 'adm-btn adm-btn--primary adm-btn--block adm-call', href: tel }, `전화 걸기 ${formatPhone(row.parent_phone)}`)
@@ -848,6 +894,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           { class: 'adm-dl' },
           config.details(row, ctx).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v || '—')]),
         ),
+        editNode,
         memoBlock,
         hideBlock(),
         removeBlock(),

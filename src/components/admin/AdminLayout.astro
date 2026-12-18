@@ -3461,6 +3461,25 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     border-top: 1px solid var(--c-line);
   }
 
+  /* 상세 창 안 [예약 내용 고치기](예약함 — screens/inbox-edit.ts): 위 칸들과 선으로 떼고, 열면 그 자리에 양식(칸 한 줄에 하나 · 저장 · 닫기는 폭 전체) */
+  .adm-detail__edit {
+    display: grid;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 16px;
+    border-top: 1px solid var(--c-line);
+  }
+
+  .adm-edit-form {
+    margin-top: 8px;
+  }
+
+  /* 단추 줄의 [직접 예약 넣기] 묶음(준비 중이면 아래 한 줄) */
+  .adm-create {
+    display: grid;
+    gap: 4px;
+  }
+
   /* 숨긴 뒤 목록 위 한 줄(예약함 — inquiry-hide.ts): 결과 글 + [되돌리기]. 좁으면 단추가 글 아래로 꺾인다. 아래 건수 줄과 12px 띄운다 */
   .adm-undo {
     display: flex;
