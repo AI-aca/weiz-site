@@ -36,7 +36,7 @@ import {
   telHref,
   type InquiryKind,
 } from '../../lib/booking';
-import { closedWeekdays } from '../../lib/booking-more';
+import { centerClosedDays } from '../../lib/booking-more';
 
 interface Props {
   mode: 'hub' | 'center';
@@ -71,8 +71,8 @@ const centerData = centers.map((c) => ({
   corpDb: c.corp_name != null,
   phone: c.phone,
   phoneText: phoneOf(c),
-  /** 쉬는 요일(0=일 … 6=토) — 센터 정보의 운영 요일 글(hours)에서 읽는다. 읽을 수 없으면 null(막지 않음, lib/booking-more.ts) */
-  closed: closedWeekdays(c.hours),
+  /** 쉬는 요일(0=일 … 6=토) — 센터 정보의 정기 휴무 칸, 없으면 운영 요일 글(hours)에서 읽는다. 읽을 수 없으면 null(막지 않음, lib/booking-more.ts centerClosedDays) */
+  closed: centerClosedDays(c),
 }));
 
 const f = (name: string) => `${id}-${name}`;

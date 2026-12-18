@@ -471,6 +471,29 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
     assert.equal(t.posts.find((p) => p.id === 21).title, '[가짜] 이야기 고친 제목');
   });
 
+  await scenario('PR #267 채점 권고 3 총괄 360px: "가리기 안 거침" 옛 사진이 두 장이면 한 장만 연 뒤 안내가 남은 사진 이름으로 바뀌고, 둘 다 열면 지워짐', async () => {
+    const OLD1 = 'https://example.invalid/old-story-1.webp';
+    const OLD2 = 'https://example.invalid/old-story-2.webp';
+    const t = bundleTables([request({ post_id: 21, post_values: { title: '[가짜] 이야기 고친 제목' } })]);
+    Object.assign(t.posts.find((p) => p.id === 21), { images: [{ url: OLD1, alt: '수업' }, { url: OLD2, alt: '실험' }], cover_url: OLD1, body: `[가짜] 본문입니다.\n![수업](${OLD1})\n![실험](${OLD2})`, template_data: null });
+    const { page } = await owner(360, t);
+    await page.goto(`${base}/admin/review/#edit-21`);
+    await page.locator('[data-review-photos]').waitFor();
+    await page.locator('[data-photo-seen]').click();
+    assert.match(await page.locator('[data-photo-seen-hint]').textContent(), /\[이미지 1\]/);
+    await page.locator('[data-photo-open="1"]').click();
+    await page.locator('[data-photo-big][open]').waitFor();
+    await page.locator('[data-photo-big-close]').click();
+    // 한 장만 열었으면 남은 사진 이름으로 바뀐다(지워지지 않음)
+    assert.equal(await page.locator('[data-photo-seen-hint]').textContent(), '"가리기 안 거침" 사진은 한 번 크게 열어 본 뒤 확인할 수 있습니다: [이미지 2]. 그림을 눌러 확인해 주세요.');
+    await page.locator('[data-photo-open="2"]').click();
+    await page.locator('[data-photo-big][open]').waitFor();
+    await page.locator('[data-photo-big-close]').click();
+    assert.equal(await page.locator('[data-photo-seen-hint]').textContent(), '', '두 장을 다 연 뒤에도 안내가 남음');
+    await page.locator('[data-photo-seen]').check();
+    assert.equal(await page.locator('[data-photo-seen]').isChecked(), true);
+  });
+
   await scenario('묶음 ER 권고 6 총괄 360px: 옛 이야기라도 요청에 새로 넣은 사진은 가림 기록이 없으면 그대로 막힘', async () => {
     const OLD = 'https://example.invalid/old-story.webp';
     const t = bundleTables([request({ post_id: 21, post_values: { images: [{ url: OLD, alt: '수업' }, { url: 'https://example.invalid/raw-new.webp', alt: '새' }] } })]);

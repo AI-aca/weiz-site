@@ -15,6 +15,7 @@ import {
   MAX_IMAGE_TRIES,
   buildImageRequest,
   checkEdgeNavy,
+  hueOf,
   imageFailText,
   readImageResponse,
   rejectedText,
@@ -90,6 +91,30 @@ test('checkEdgeNavy: 남색을 조금 뺀 새 지시 톤(#1E3D6E · #244478 · #
     const r = checkEdgeNavy(pixels(120, 80, navy, [240, 220, 160]));
     assert.equal(r.ok, true, JSON.stringify(r));
   }
+});
+
+test('checkEdgeNavy: 남색 상한을 넓혀도 남보라 #4020A8 · 보라 #4100AF · 청록 #006E8C · #1E6E96 · 파랑 #146EAF · 원색 파랑 #0000AF 는 거절(색조 208~232도, PR #267 채점 권고 1)', () => {
+  for (const bad of [
+    [0x40, 0x20, 0xa8],
+    [0x41, 0x00, 0xaf],
+    [0x00, 0x6e, 0x8c],
+    [0x1e, 0x6e, 0x96],
+    [0x14, 0x6e, 0xaf],
+    [0x00, 0x00, 0xaf],
+  ] as RGB[]) {
+    const r = checkEdgeNavy(pixels(120, 80, bad, [240, 220, 160]));
+    assert.equal(r.ok, false, JSON.stringify(r));
+  }
+  // 남색 톤(시안 V2 · 새 지시 · 밝힌 윗값 · 청회색)은 색조 216~221도라 그대로 통과
+  for (const navy of [
+    [0x0e, 0x22, 0x40],
+    [0x23, 0x46, 0x80],
+    [0x3c, 0x50, 0x6e],
+  ] as RGB[]) {
+    assert.equal(checkEdgeNavy(pixels(120, 80, navy, [240, 220, 160])).ok, true, navy.join(','));
+  }
+  assert.equal(hueOf(0x80, 0x80, 0x80), null);
+  assert.equal(Math.round(hueOf(0x24, 0x44, 0x78) ?? 0), 217);
 });
 
 test('checkEdgeNavy: 흰색 · 밝은 회색 · 초록 · 검정에 가까운 회색 · 보라 · 빨강 바탕은 거절', () => {

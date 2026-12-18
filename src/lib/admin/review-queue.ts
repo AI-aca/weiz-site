@@ -15,7 +15,7 @@ import { formatDateTime, h } from './dom.ts';
 import { POST_TYPE_LABEL, type PostType } from '../posts.ts';
 import { PAIR_TEXT } from './event-pair.ts';
 import { requestText, requesterOf, type Requester } from './requester.ts';
-import { countOpenRequests } from './edit-request.ts';
+import { countOpenRequests, missingFeature, TABLE as EDIT_TABLE } from './edit-request.ts';
 
 export { requesterOf, requestText, type Requester } from './requester.ts';
 
@@ -153,9 +153,31 @@ const places = (counts: Partial<Record<CountPlace['key'], number | null>>): Coun
     .filter((p) => p.n > 0);
 
 /**
+ * 돌려보낸 공개 글 수정 요청(묶음 ER, 관리자 점검 1219 C-2) — 종류별 건수. 글 목록 카드의 "수정 요청 돌려보냄"과 같은 기준.
+ * 요청 표에는 센터 칸이 없어 돌려보낸 요청의 글 번호를 읽고(RLS: 맡은 센터 글만), 그 글의 센터 · 종류를 읽는다. 표가 없는 DB 는 0, 못 읽으면 null.
+ */
+export async function returnedEditCounts(supabase: SupabaseClient, ids: readonly string[]): Promise<{ notice: number; story: number; event: number } | null> {
+  const zero = { notice: 0, story: 0, event: 0 };
+  const req = await supabase.from(EDIT_TABLE).select('post_id').eq('status', 'returned').limit(1000);
+  if (req.error) return missingFeature(req.error) ? zero : null;
+  const postIds = ((req.data ?? []) as { post_id: unknown }[]).map((r) => r.post_id).filter((v) => v !== null && v !== undefined);
+  if (!postIds.length) return zero;
+  const { data, error } = await supabase.from('posts').select('id,type,template,center_id').in('id', postIds as (string | number)[]);
+  if (error) return null;
+  for (const p of (data ?? []) as Record<string, unknown>[]) {
+    if (!ids.includes(str(p.center_id))) continue;
+    if (p.template === 'event_notice') zero.event += 1;
+    else if (p.type === 'story') zero.story += 1;
+    else if (p.type === 'notice') zero.notice += 1;
+  }
+  return zero;
+}
+
+/**
  * 운영실 대시보드: 자기 센터의 확인 대기 · 돌려보냄 건수.
  * pendingAt · returnedAt: 종류별 건수와 그 글이 보이는 목록(0건인 종류는 뺀다 — 대시보드 카드의 가는 길).
- * 확인 대기 = 글·일정 pending + 숨긴 실적 줄, 돌려보냄 = 글·일정 중 돌려보낸 사유가 남은 임시저장(다시 요청하면 DB 가 사유를 지운다).
+ * 확인 대기 = 글·일정 pending + 숨긴 실적 줄, 돌려보냄 = 글·일정 중 돌려보낸 사유가 남은 임시저장(다시 요청하면 DB 가 사유를 지운다)
+ *   + 돌려보낸 공개 글 수정 요청(returnedEditCounts — 같은 종류 칸에 더한다, C-2).
  */
 export async function centerReviewCounts(
   supabase: SupabaseClient,
@@ -165,7 +187,7 @@ export async function centerReviewCounts(
   const ids = typeof centerIds === 'string' ? [centerIds] : [...centerIds];
   const at = (table: string) => (ids.length === 1 ? head(supabase, table).eq('center_id', ids[0]) : head(supabase, table).in('center_id', ids));
   const posts = (type: 'notice' | 'story') => at('posts').eq('type', type);
-  const [pn, ps, ep, rp, rn, rs, er, ppair, rpair] = await Promise.all([
+  const [pn, ps, ep, rp, rn, rs, er, ppair, rpair, edits] = await Promise.all([
     posts('notice').eq('status', 'pending'),
     posts('story').eq('status', 'pending'),
     at('events').eq('status', 'pending'),
@@ -175,12 +197,14 @@ export async function centerReviewCounts(
     at('events').eq('status', 'draft').not('return_reason', 'is', null),
     at('posts').eq('status', 'pending').eq('template', 'event_notice'),
     at('posts').eq('status', 'draft').eq('template', 'event_notice').not('return_reason', 'is', null),
+    returnedEditCounts(supabase, ids),
   ]);
   const sum = (...xs: (number | null)[]) => (xs.some((x) => x === null) ? null : xs.reduce<number>((s, x) => s + (x ?? 0), 0));
   // 짝(안내 글 + 일정)은 한 건으로 센다 — 설명회·간담회 목록 쪽(일정 줄)으로 세고 공지사항에서는 뺀다
   const less = (a: number | null, b: number | null) => (a === null || b === null ? null : Math.max(0, a - b));
   const pending = { notice: less(n(pn), n(ppair)), story: n(ps), event: n(ep), result: n(rp) };
-  const returned = { notice: less(n(rn), n(rpair)), story: n(rs), event: n(er) };
+  const plus = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
+  const returned = { notice: plus(less(n(rn), n(rpair)), edits?.notice ?? null), story: plus(n(rs), edits?.story ?? null), event: plus(n(er), edits?.event ?? null) };
   return {
     pending: sum(pending.notice, pending.story, pending.event, pending.result),
     returned: sum(returned.notice, returned.story, returned.event),

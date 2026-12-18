@@ -152,6 +152,8 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
     await mock(page, ref, { admin: MANAGER, tables: tables(), dates: true });
     await openList(page, base);
     await settle(page, '8건');
+    // 휴대폰은 기간 칸이 접혀 있다(관리자 점검 1219 A-5) — 펼친 뒤 고른다
+    await page.locator('[data-find-more] summary').click();
     await page.locator('[data-find-received]').selectOption('custom');
     await page.locator('[data-find-received-from]').waitFor();
     await page.locator('[data-find-received-from]').fill('2026-11-26');
@@ -269,7 +271,7 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
   });
 
   // ── PR #253 채점 고침: 찾기 읽기 칸 · 상세 한 건 · 주소 조건 · 다른 센터 일정 · 화면 읽기 · 상한 판정 · 다시 시도 ──
-  const LIST_SELECT = 'id,center_id,kind,status,student_name,school,grade,parent_phone,preferred_date,preferred_time,message,created_at,hidden_at';
+  const LIST_SELECT = 'id,center_id,kind,status,student_name,school,grade,parent_phone,preferred_date,preferred_time,message,created_at,event_id,events(title,event_at),hidden_at';
   const inqGets = (log) => log.filter((l) => l.table === 'inquiries' && l.method === 'GET');
   /** 글자 찾기 1단계 칸(PR #253 채점 권고 #1 — 찾기 비교 칸만, message 없음) */
   const MATCH_SELECT = 'id,student_name,school,parent_phone';
@@ -292,6 +294,8 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
     // 1단계: 찾기 비교 칸만 상한까지 · 2단계: 맞은 줄(화면에 보일 줄)만 id 로 카드 칸
     assert.deepEqual(finds.map(selectOf), [MATCH_SELECT, LIST_SELECT], `찾기 읽기 칸 ${finds.map(selectOf)}`);
     assert.match(finds[1].search, /id=in\.\(inq-2\)/);
+    // 묶음 IE 가 없는 옛 DB(inquiry_admin_ready 없음 — PGRST202): 넣은 사람 칸을 붙이지 않는다(PR #267 채점 권고 3)
+    for (const f of finds) assert.ok(!/entered_by|privacy_method/.test(f.search), `옛 DB 찾기에 넣은 사람 칸: ${f.search}`);
     assert.match(finds[1].search, /center_id=eq\.songdo/);
     for (const f of finds) assert.ok(!f.search.includes('admin_memo') && !f.search.includes('*'), f.search);
     // 상세: 그 한 건만(id) 나머지 칸까지 읽어 관리자 메모가 보인다
@@ -493,10 +497,11 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/`);
       await page.locator('[data-month-table]').waitFor();
       assert.match(await page.locator('#adm-month').textContent(), /^이번 달 예약 · 센터별\(\d{4}년 \d{1,2}월\)$/);
-      assert.deepEqual(await page.locator('[data-month-table] thead th').allTextContents(), ['센터', '진단 테스트', '상담', '설명회·간담회·행사 참석', '합계', '새 예약']);
-      assert.deepEqual(await cells(page, '[data-month-center="songdo"]'), ['1', '1', '1', '3', '2']);
+      assert.deepEqual(await page.locator('[data-month-table] thead th').allTextContents(), ['센터', '진단 테스트', '상담', '설명회·간담회·행사 참석', '합계', '새 예약(전체 기간)']);
+      // 새 예약 칸은 접수 달과 관계없이 처리 전(지난달 송도 m6 도 셈 — 위 "새 예약" 숫자와 같은 기준, 관리자 점검 1219 A-3)
+      assert.deepEqual(await cells(page, '[data-month-center="songdo"]'), ['1', '1', '1', '3', '3']);
       assert.deepEqual(await cells(page, '[data-month-center="cheongna"]'), ['1', '0', '0', '1', '1']);
-      assert.deepEqual(await cells(page, '[data-month-total]'), ['2', '1', '1', '4', '3']);
+      assert.deepEqual(await cells(page, '[data-month-total]'), ['2', '1', '1', '4', '4']);
       // 가로 넘침은 표 상자 안에서만(화면은 넘치지 않음 — checkScreen)
       await checkScreen(page, `대시보드 이번 달 예약 총괄 ${width}`, width);
       await shot(page, `dashboard-owner-${width}`);
@@ -509,7 +514,7 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/admin/`);
     await page.locator('[data-month-table]').waitFor();
     assert.equal(await page.locator('[data-month-table] tbody tr').count(), 1);
-    assert.deepEqual(await cells(page, '[data-month-center="songdo"]'), ['1', '1', '1', '3', '2']);
+    assert.deepEqual(await cells(page, '[data-month-center="songdo"]'), ['1', '1', '1', '3', '3']);
     assert.equal(await page.locator('[data-month-total]').count(), 0);
     assert.ok(log.some((l) => l.table === 'inquiries' && l.method === 'GET' && l.search.includes('center_id=eq.songdo') && l.search.includes('created_at=gte.')), '센터 범위 · 이번 달 조건');
     await checkScreen(page, '대시보드 이번 달 예약 센터 관리자 360', 360);

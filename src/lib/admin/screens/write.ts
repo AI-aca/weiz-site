@@ -224,6 +224,7 @@ import {
   validateEventForm,
   type EventForm,
 } from '../post-event-input';
+import { MOVED_TEXT, movedFields, movedNote } from '../event-moved';
 import { targetGradesPicker } from '../editor/grade-pick';
 
 type Row = Record<string, unknown> & { id: number };
@@ -4063,6 +4064,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       h('p', { class: 'adm-return-box__t' }, returned ? `수정 요청 ${EDIT_TEXT.returned}` : EDIT_TEXT.open, when ? h('span', { class: 'adm-help' }, ` · ${when}`) : null),
       returned && ereq.return_reason ? h('p', { 'data-edit-reason': '' }, `돌려보낸 사유: ${ereq.return_reason}`) : null,
       h('p', {}, returned ? EDIT_TEXT.returnedNote : EDIT_TEXT.openNote),
+      // 요청에 일정 날짜 · 장소 변경이 있으면 반영 뒤 신청자 연락 안내(관리자 점검 1219 B-3)
+      !returned && eventRow && ereq.event_values ? movedNote(ctx.supabase, String(eventRow.id ?? ''), movedFields(eventRow, ereq.event_values), MOVED_TEXT.manager) : null,
       h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-action': 'edit-withdraw', onclick: () => void withdrawRequest() }, EDIT_TEXT.withdraw),
     );
   }

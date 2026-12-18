@@ -75,6 +75,9 @@ test('값 검사(checkEntryInput)는 DB 제약과 같은 범위 · 문구에 이
   assert.deepEqual(checkEntryInput({ ...INPUT, center_ids: ['songdo', 'songdo'] }), ['보일 센터에 같은 센터가 두 번 있습니다.']);
   assert.deepEqual(checkEntryInput({ ...INPUT, center_ids: ['songdo', 'nowhere'] }, ['songdo']), ['보일 센터에 없는 센터가 있습니다.']);
   assert.deepEqual(checkEntryInput({ ...INPUT, year_before: true, school_year: null }), ['"이전" 묶음은 학년도가 있어야 합니다.']);
+  // 빈 이름 · 빈칸뿐인 이름은 "이름이 비었습니다.", 긴 이름 · 줄바꿈은 예전 문구(D-6)
+  assert.deepEqual(checkEntryInput({ ...INPUT, student_name: '  ' }), ['이름이 비었습니다.']);
+  assert.deepEqual(checkEntryInput({ ...INPUT, student_name: '가'.repeat(21) }), ['이름은 1~20자이고 줄바꿈 · 탭을 넣을 수 없습니다.']);
   const row = toInsertRow({ ...INPUT, detail: '  ', memo: '' });
   assert.equal(row.student_name, '가짜새줄');
   assert.equal(row.detail, null);
@@ -206,7 +209,8 @@ test('붙여넣기: 문제 줄 표시(구분 · 학년도 · 이름 · 연도 �
   assert.equal(rows.length, 6);
   assert.match(rows[0].problems.join(' '), /구분을 알 수 없습니다/);
   assert.match(rows[1].problems.join(' '), /학년도는 2027/);
-  assert.deepEqual(rows[2].problems, ['합격 학교 · 기관 · 대회 이름은 1~60자입니다.', '이름은 1~20자이고 줄바꿈 · 탭을 넣을 수 없습니다.']);
+  // 이름 칸이 빈 줄은 "이름이 비었습니다."(관리자 점검 1219 D-6)
+  assert.deepEqual(rows[2].problems, ['합격 학교 · 기관 · 대회 이름은 1~60자입니다.', '이름이 비었습니다.']);
   assert.deepEqual(rows[3].problems, [YEARLESS_TEXT]);
   assert.match(rows[4].problems.join(' '), /학년은 1~6/);
   assert.match(rows[5].problems.join(' '), /칸이 9개입니다/);
