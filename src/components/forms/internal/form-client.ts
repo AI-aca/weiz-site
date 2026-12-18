@@ -29,9 +29,13 @@ function errorBox(form: HTMLFormElement, name: string): HTMLElement | null {
   return form.querySelector<HTMLElement>(`[data-error-for="${name}"]`);
 }
 
+/** 오류 상자를 숨기고 글자도 비운다 — 칸의 aria-describedby 가 가리키는 상자는 hidden 이어도 글자가 칸 설명에 들어가, 고친 칸에서 지난 오류를 화면 읽기가 계속 읽는다(PR #258 채점 고칠 것 1) */
 export function clearError(form: HTMLFormElement, name: string): void {
   const box = errorBox(form, name);
-  if (box) box.hidden = true;
+  if (box) {
+    box.hidden = true;
+    box.querySelector('[data-error-text]')?.replaceChildren();
+  }
   control(form, name)?.removeAttribute('aria-invalid');
 }
 
