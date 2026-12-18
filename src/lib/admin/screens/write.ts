@@ -259,6 +259,12 @@ export const TEMPLATE_DESC: Record<TemplateCode, string> = {
 
 const LIST_HREF: Record<PostType, string> = { notice: '/admin/notices/', story: '/admin/stories/', admission: '/admin/admission/' };
 /** 설명회·간담회 화면(?from=events 로 연 설명회 짝 글이 돌아갈 곳 — 목록 · 저장 완료 · 짝 지우기 · 불러오기 실패) */
+/** 이 기기에 남은 새 글을 서버에 임시저장하고 다른 글을 시작하는 길(C-1) */
+export const RESUME_OTHER = {
+  help: '새로 쓰는 글은 이 기기에 한 건만 남습니다. 다른 틀의 글을 쓰려면 이 글을 [임시저장하고 새 글 쓰기]로 서버에 남긴 뒤 시작하세요(버리지 않아도 됩니다). 임시저장한 글은 글 목록에서 다시 엽니다.',
+  button: '임시저장하고 새 글 쓰기',
+} as const;
+
 const EVENTS_HREF = '/admin/events/';
 const EVENTS_LIST_LABEL = '설명회·간담회 목록으로';
 const EVENTS_NEW_HREF = '/admin/write/?from=events&template=event_notice';
@@ -1313,23 +1319,45 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       { class: 'adm-local', role: 'region', 'aria-label': '이 기기에 남은 글', 'data-resume': '' },
       h('p', {}, h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에 남은 글'), ` ${at}에 자동 보관한 내용으로 이어 합니다.`),
       newer ? h('p', { class: 'adm-help' }, '그 뒤에 서버의 글이 바뀌었습니다. 이어 쓰고 저장하면 서버 내용을 덮어씁니다.') : null,
+      // 새 글은 이 기기에 한 건만 남는다(관리자 점검 1219 C-1): 다른 틀을 쓰려고 버리지 않아도 되게, 서버에 임시저장한 뒤 새로 시작하는 길
+      row ? null : h('p', { class: 'adm-help', 'data-resume-other-help': '' }, RESUME_OTHER.help),
       h(
-        'button',
-        {
-          type: 'button',
-          class: 'adm-btn',
-          'data-resume-drop': '',
-          onclick: async () => {
-            if (!window.confirm('이 기기에 남은 내용을 버릴까요? 되돌릴 수 없습니다.')) return;
-            window.clearTimeout(timer);
-            dirty = false;
-            clearDraft(keyNow());
-            const inRow = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
-            for (const url of fresh) if (!inRow.has(url)) await removeMedia(ctx.supabase, url);
-            location.reload();
+        'div',
+        { class: 'adm-form__actions' },
+        row || fixing()
+          ? null
+          : h(
+              'button',
+              {
+                type: 'button',
+                class: 'adm-btn',
+                'data-resume-other': '',
+                onclick: async () => {
+                  await saveDraftToServer();
+                  // 저장이 됐으면(새 글 번호가 생기고 고친 것 없음) 빈 글 만들기로. 막혔으면 그 까닭이 화면에 남는다
+                  if (row && !dirty) location.assign('/admin/write/');
+                },
+              },
+              RESUME_OTHER.button,
+            ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'adm-btn',
+            'data-resume-drop': '',
+            onclick: async () => {
+              if (!window.confirm('이 기기에 남은 내용을 버릴까요? 되돌릴 수 없습니다.')) return;
+              window.clearTimeout(timer);
+              dirty = false;
+              clearDraft(keyNow());
+              const inRow = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
+              for (const url of fresh) if (!inRow.has(url)) await removeMedia(ctx.supabase, url);
+              location.reload();
+            },
           },
-        },
-        '버리고 처음부터',
+          '버리고 처음부터',
+        ),
       ),
     );
   }
