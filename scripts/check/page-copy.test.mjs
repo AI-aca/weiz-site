@@ -49,11 +49,16 @@ function all(html, re) {
   return [...html.matchAll(re)].map((m) => decode(m[1]));
 }
 
-test('통합 4쪽 소스: description 속성이 확정 문구 그대로', () => {
+// 통합 4쪽의 센터 이름 묶음은 보이는 센터로 만든다(hubCentersPhrase — 감춘 센터가 설명 글에 남지 않게, PR #264 채점 권고 1). 나머지 글은 확정 문구 그대로.
+const HUB_CENTERS = '송도 · 청라 · 시흥배곧 · 김포한강센터';
+
+test('통합 4쪽 소스: description 이 "와이즈만 " + 보이는 센터 이름 묶음 + 확정 문구 그대로', () => {
   for (const [route, file, text] of DESCRIPTIONS) {
     if (!file) continue;
     const src = readFileSync(path.join(ROOT, file), 'utf8');
-    assert.ok(src.includes(`description="${text}"`), `${route} (${file}) 에 확정 설명 글이 없다`);
+    assert.ok(text.startsWith(`와이즈만 ${HUB_CENTERS}`), route);
+    const tail = text.slice(`와이즈만 ${HUB_CENTERS}`.length);
+    assert.ok(src.includes('description={`와이즈만 ${hubCentersPhrase(centers.map((c) => c.name))}' + tail + '`}'), `${route} (${file}) 에 확정 설명 글(센터 이름은 보이는 센터로)이 없다`);
   }
 });
 

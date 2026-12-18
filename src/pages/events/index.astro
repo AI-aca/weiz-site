@@ -1,7 +1,7 @@
 ---
 /**
  * 설명회(docs/02 공통 메뉴, docs/04 6절).
- * - /events/        : 설명회 및 간담회 일정 목록(다가오는 일정 + 끝난 지 30일 안 일정 — hub-data.ts pickListEvents)
+ * - /events/        : 설명회·간담회·행사 일정 목록(다가오는 일정 + 끝난 지 30일 안 일정 — hub-data.ts pickListEvents)
  * - /events/?id=…   : 빌드 이후 등록된 설명회의 상세(브라우저 조회). 빌드 때 있던 설명회는 /events/{id}/.
  */
 import HubLayout from '../../layouts/HubLayout.astro';
@@ -10,6 +10,7 @@ import EventList from '../../components/hub/EventList.astro';
 import EventDetail from '../../components/hub/EventDetail.astro';
 import { getBuiltEvents, getListedEvents } from '../../components/hub/events-build';
 import { getCenters } from '../../lib/centers';
+import { hubCentersPhrase } from '../../lib/center-phrase';
 import { EVENTS_LIST_TITLE } from '../../lib/post-event';
 import { hubScopeLabel } from '../../lib/scope-label';
 import { BRAND } from '../../lib/site';
@@ -23,7 +24,7 @@ const builtIds = builtEvents.map((e) => e.id);
 const initial = await getListedEvents(Date.now());
 ---
 
-<HubLayout title={`${EVENTS_LIST_TITLE} | ${BRAND}`} description="와이즈만 송도 · 청라 · 시흥배곧 · 김포한강센터의 설명회 · 간담회 일정을 안내하고 참석을 예약할 수 있습니다.">
+<HubLayout title={`${EVENTS_LIST_TITLE} | ${BRAND}`} description={`와이즈만 ${hubCentersPhrase(centers.map((c) => c.name))}의 설명회 · 간담회 일정을 안내하고 참석을 예약할 수 있습니다.`}>
   <PageHead title={EVENTS_LIST_TITLE} kicker={hubScopeLabel(centers.length)} />
   <EventList variant="page" centers={centers} builtIds={builtIds} initial={initial} />
   <EventDetail centers={centers} />

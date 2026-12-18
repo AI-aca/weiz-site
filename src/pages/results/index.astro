@@ -9,6 +9,7 @@ import PageHead from '../../components/common/PageHead.astro';
 import ResultsPage from '../../components/hub/ResultsPage.astro';
 import { getBuiltResults } from '../../components/hub/results-build';
 import { getCenters } from '../../lib/centers';
+import { hubCentersPhrase } from '../../lib/center-phrase';
 import { SCOPE_ALL } from '../../lib/results';
 import { hubCentersLabel, resultsIntro, resultsScopeLabel } from '../../lib/scope-label';
 import { BRAND } from '../../lib/site';
@@ -17,7 +18,7 @@ const centers = await getCenters();
 const built = await getBuiltResults([SCOPE_ALL, ...centers.map((c) => c.id)]);
 ---
 
-<HubLayout title={`합격 실적 | ${BRAND}`} description="와이즈만 송도 · 청라 · 시흥배곧 · 김포한강센터의 영재학교 · 과학고 · 영재교육원 합격 실적을 센터별로 안내합니다.">
+<HubLayout title={`합격 실적 | ${BRAND}`} description={`와이즈만 ${hubCentersPhrase(centers.map((c) => c.name))}의 영재학교 · 과학고 · 영재교육원 합격 실적을 센터별로 안내합니다.`}>
   <PageHead title="합격 실적" kicker={resultsScopeLabel(centers.length)}>
     <p data-res-intro>{resultsIntro(hubCentersLabel(centers.length))}</p>
   </PageHead>
