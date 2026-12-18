@@ -12,6 +12,7 @@
  * - 표가 없으면(운영 DB 적용 전) "준비 중입니다"(RESULTS_PREPARING)와 이유만 보인다.
  */
 import { hideScope, type AdminContext } from '../boot';
+import { canPickCenter, managesCenter, pickableCenters } from '../my-centers';
 import { euroRo } from '../../josa';
 import { CSV_BUTTON, csvConfirmText, csvDoneText, downloadCsv } from '../csv';
 import { resultsCsv } from '../result-csv';
@@ -95,7 +96,10 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
   const T = RESULTS_SCREEN_TEXT;
   const isOwner = ctx.isOwner;
   const myCenter = ctx.admin.center_id;
-  const canManage = (e: AdminEntry) => isOwner || e.center_id === myCenter;
+  // 여러 센터를 맡은 센터 관리자는 맡은 센터 줄을 모두 다룬다(Item 166). 센터 1곳이면 지금과 같다
+  const canManage = (e: AdminEntry) => managesCenter(ctx.admin, e.center_id);
+  const multi = !isOwner && canPickCenter(ctx);
+  const mine = pickableCenters(ctx);
   const gate = confirmGate();
 
   body.append(h('p', { class: 'adm-intro' }, T.intro, isOwner ? '' : ` ${T.managerIntro}`));
@@ -104,7 +108,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
 
   let entries: AdminEntry[] = [];
   let priv = new Map<string, EntryPrivate>();
-  const filter = { center: (isOwner ? ctx.scope : myCenter) ?? '', category: '' as ResultCategory | '', visible: '' as Visible };
+  const filter = { center: (isOwner || multi ? ctx.scope : myCenter) ?? '', category: '' as ResultCategory | '', visible: '' as Visible };
   // 이 화면은 자기 거르기(보이는 센터)를 쓴다 — 머리글 센터 선택과 두 개가 겹치지 않게 숨긴다(확인 대기 화면과 같게, 관리자 점검 F9).
   // 처음 값만 머리글 선택을 따르고, 넣은 센터 · 학년도 보기 범위의 처음 값은 이 화면의 보이는 센터를 따른다.
   hideScope();
@@ -333,7 +337,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     // 넣은 센터 · 보일 센터
     let centerSel: HTMLSelectElement | null = null;
     const centerBoxes = new Map<string, HTMLInputElement>();
-    const ownCenter = () => (isOwner ? centerSel?.value ?? '' : (row?.center_id ?? myCenter ?? ''));
+    const ownCenter = () => (isOwner || (multi && !row) ? centerSel?.value ?? '' : (row?.center_id ?? myCenter ?? ''));
     if (isOwner) {
       centerSel = h('select', { id: uid('center'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), ctx.centers.map((c) => h('option', { value: c.id }, c.name)));
       centerSel.value = row?.center_id ?? filter.center;
@@ -354,6 +358,11 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       };
       centerSel.addEventListener('change', syncCenters);
       syncCenters();
+    } else if (multi && !row) {
+      // 여러 센터를 맡은 센터 관리자: 새 줄은 맡은 센터 중 하나로(보일 센터는 그 센터 하나 — DB 검사 result_entries_guard 와 같음)
+      centerSel = h('select', { id: uid('center'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), mine.map((c) => h('option', { value: c.id }, c.name)));
+      centerSel.value = mine.some((c) => c.id === filter.center) ? filter.center : '';
+      form.append(field('넣은 센터', 'req', centerSel));
     } else {
       form.append(h('p', { class: 'adm-card__meta' }, `넣은 센터 ${ctx.centerName(ownCenter())}`));
     }
@@ -596,6 +605,10 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       centerSel = h('select', { id: uid('pc'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), ctx.centers.map((c) => h('option', { value: c.id }, c.name)));
       centerSel.value = filter.center;
       form.append(field('넣은 센터', 'req', centerSel, h('p', { class: 'adm-help' }, '붙여 넣은 줄은 모두 이 센터 줄로 숨긴 채 저장됩니다. 보일 센터 추가 · 공개는 저장한 뒤 목록에서 합니다.')));
+    } else if (multi) {
+      centerSel = h('select', { id: uid('pc'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), mine.map((c) => h('option', { value: c.id }, c.name)));
+      centerSel.value = mine.some((c) => c.id === filter.center) ? filter.center : '';
+      form.append(field('넣은 센터', 'req', centerSel, h('p', { class: 'adm-help' }, '붙여 넣은 줄은 모두 이 센터 줄로 숨긴 채 저장됩니다.')));
     } else {
       form.append(h('p', { class: 'adm-card__meta' }, `넣은 센터 ${ctx.centerName(myCenter)}`));
     }
@@ -645,7 +658,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       rows = [];
       saveBtn.disabled = true;
       saveBtn.textContent = '숨긴 채 저장';
-      const center = isOwner ? centerSel?.value ?? '' : myCenter ?? '';
+      const center = isOwner || multi ? centerSel?.value ?? '' : myCenter ?? '';
       // 칸 오류: 그 칸 바로 아래 글만(건수 줄에 같은 글을 또 쓰지 않는다 — PR #149 후속). 걸린 칸이 없을 때만 건수 줄에
       clearFieldErrors(form);
       const stop = (el: HTMLElement | null, msg: string) => {

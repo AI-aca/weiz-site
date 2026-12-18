@@ -10,6 +10,7 @@
  *   - DB 가 거절하면 트리거의 한국어 문구를 그대로 보여 준다(dom.ts errorText).
  */
 import type { AdminContext } from './boot';
+import { canPickCenter, pickableCenters } from './my-centers';
 import { clear, emptyText, errorRow, errorText, fromKstInput, h, loadErrorText, notice, toKstInput, toast, uid } from './dom';
 import type { Option } from './labels';
 import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from './publish-check';
@@ -325,21 +326,22 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true });
     const controls = new Map<string, () => Promise<unknown>>();
 
-    // 센터 칸
+    // 센터 칸(총괄 관리자는 5개 센터 · 통합, 여러 센터를 맡은 센터 관리자는 맡은 센터 가운데 — 센터 1곳이면 칸 없이 그 센터)
     let centerSelect: HTMLSelectElement | null = null;
+    const allowCommon = config.allowCommon && ctx.isOwner;
     const currentCenter = (): string | null => {
-      if (!ctx.isOwner) return ctx.admin.center_id;
       if (centerSelect) return centerSelect.value || null;
+      if (!ctx.isOwner) return ctx.admin.center_id;
       return ctx.scope;
     };
-    if (ctx.isOwner) {
+    if (canPickCenter(ctx)) {
       const id = uid('center');
       const initial = row ? ((row.center_id as string | null) ?? '') : (ctx.scope ?? '');
       centerSelect = h(
         'select',
-        { id, class: 'adm-input', required: !config.allowCommon },
-        config.allowCommon ? h('option', { value: '' }, '통합 (5개 센터 공통)') : h('option', { value: '' }, '센터를 고르세요'),
-        ctx.centers.map((c) => h('option', { value: c.id }, c.name)),
+        { id, class: 'adm-input', required: !allowCommon },
+        allowCommon ? h('option', { value: '' }, '통합 (5개 센터 공통)') : h('option', { value: '' }, '센터를 고르세요'),
+        pickableCenters(ctx).map((c) => h('option', { value: c.id }, c.name)),
       );
       centerSelect.value = initial;
       form.append(
@@ -348,7 +350,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
           { class: 'adm-field' },
           h('label', { for: id }, '센터'),
           centerSelect,
-          config.allowCommon
+          allowCommon
             ? h('p', { class: 'adm-help' }, '통합을 고르면 통합 메인과 5개 센터 페이지에 함께 표시됩니다.')
             : null,
         ),
@@ -566,7 +568,8 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       const missingText = (f: Field) => f.missing ?? '필수 칸을 채우세요.';
       const bad: [HTMLElement | null, string][] = missing.map((f) => [fieldEl(f.name), missingText(f)]);
       const say: string[] = missing.length ? [`필수 칸을 채우세요: ${missing.map((f) => f.label).join(', ')}`] : [];
-      if (ctx.isOwner && !config.allowCommon && !currentCenter()) {
+      // 센터를 고르는 사람(총괄 · 여러 센터)이 비웠고 통합을 받지 않으면(센터 관리자는 통합 없음)
+      if (centerSelect && !allowCommon && !currentCenter()) {
         bad.unshift([centerSelect, '센터를 고르세요.']);
         say.unshift('센터를 고르세요.');
       }

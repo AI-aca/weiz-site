@@ -15,6 +15,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 // .ts 확장자: 단위 시험(node 형 지우기)이 바로 읽는다(dom.ts 와 같음)
 import { errorText } from './dom.ts';
+import { managesCenter } from './my-centers.ts';
 
 export type InquiryDeleteRule = 'owner' | 'center';
 
@@ -23,12 +24,13 @@ export const INQUIRY_DELETE_RULE: InquiryDeleteRule = 'owner';
 
 /** 이 관리자에게 [완전 삭제]를 보이는가(DB 가 마지막으로 막는다 — 화면은 보이기만 정한다) */
 export function canDeleteInquiry(
-  admin: { role: string; center_id: string | null },
+  admin: { role: string; center_id: string | null; center_ids?: readonly string[] },
   rowCenter: string | null,
   rule: InquiryDeleteRule = INQUIRY_DELETE_RULE,
 ): boolean {
   if (admin.role === 'owner') return true;
-  return rule === 'center' && admin.role === 'manager' && !!rowCenter && admin.center_id === rowCenter;
+  // 센터 관리자: 맡은 센터(대표 · 더 맡은 센터 — 묶음 MC)의 예약만
+  return rule === 'center' && admin.role === 'manager' && !!rowCenter && managesCenter({ ...admin, role: 'manager' }, rowCenter);
 }
 
 export const INQUIRY_DELETE_TEXT = {

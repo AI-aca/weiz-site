@@ -17,7 +17,7 @@
  * data-mf-stage · data-mf-* 로 시험한다(__tests__/make-from.e2e.mjs).
  */
 import { markNavHref, type AdminContext, type Mount } from '../boot';
-import { h } from '../dom';
+import { h, notice } from '../dom';
 import { AI_TEXT, noAnswers, setAnswer, type AiUsed, type AskItem } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
 import { applyHold, holdOf, waitingAsk } from '../ask-hold';
@@ -91,12 +91,21 @@ type Stage = 'input' | 'kind' | 'check';
 
 export const makeFromScreen: Mount = (body, ctx) => mountMakeFrom(body, ctx);
 
+/** 여러 센터를 맡은 센터 관리자가 "맡은 센터 전체"로 연 때(Item 166) */
+export const MF_PICK_CENTER_TEXT = '위의 "센터 선택"에서 자료로 글을 만들 센터를 고르세요.';
+
 function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   // 들어온 목록 메뉴를 지금 위치로(관리자 점검 F5): 글 만들기 틀 고르기의 [자료로 만들기]가 ?from= 을 넘긴다. 없으면 글 만들기와 같게 공지사항
   const from = new URLSearchParams(location.search).get('from');
   markNavHref(makeFromList(from));
   const writeHref = makeFromBack(from);
-  const centerId = ctx.isOwner ? ctx.scope : ctx.admin.center_id;
+  // 지금 보는 센터(센터 1곳만 맡은 사람은 늘 그 센터). 여러 센터를 맡은 센터 관리자가 "맡은 센터 전체"면 센터부터 고르게
+  //   (AI 자료 읽기는 센터 하나의 자료만 받는다 — 서버 함수 not_own_center)
+  const centerId = ctx.scope;
+  if (!ctx.isOwner && !centerId) {
+    root.append(notice(MF_PICK_CENTER_TEXT));
+    return;
+  }
   const choices = kindChoices(centerId);
   const st: InputState & {
     stage: Stage;

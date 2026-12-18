@@ -20,6 +20,7 @@
 import { type AdminContext, type Mount, hideScope, showScope } from '../boot';
 import { clear, emptyText, errorRow, errorText, formatDate, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia, uploadMedia } from '../media';
+import { canPickCenter, pickableCenters } from '../my-centers';
 import {
   CONSENT_LABEL,
   POST_TYPE_LABEL,
@@ -129,10 +130,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     leaveEditor = null;
     clear(body);
     const hash = location.hash;
-    // 편집 화면에는 [센터] 칸이 따로 있어 머리글 센터 선택을 숨기고(바꾸면 편집 화면이 다시 그려진다), 목록으로 오면 다시 보인다(원장님만)
+    // 편집 화면에는 [센터] 칸이 따로 있어 머리글 센터 선택을 숨기고(바꾸면 편집 화면이 다시 그려진다), 목록으로 오면 다시 보인다(총괄 · 여러 센터를 맡은 센터 관리자)
     // 입시정보는 통합 글만이라(center_id 없음) 머리글 센터 선택을 어디에도 쓰지 않는다 — 목록에서도 숨긴다(관리자 점검 F9)
     if (hash === '#new' || /^#edit-\d+$/.test(hash) || type === 'admission') hideScope();
-    else if (ctx.isOwner) showScope();
+    else if (canPickCenter(ctx)) showScope();
     if (hash === '#new') {
       presetOnce = presetCategory(location.search, type);
       const q = new URLSearchParams(location.search);
@@ -594,23 +595,24 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       );
     }
 
-    // ── 센터(통합 관리자만 고른다. 센터 관리자는 자기 센터로 정해짐)
+    // ── 센터(총괄 관리자는 5개 센터 · 통합, 여러 센터를 맡은 센터 관리자는 맡은 센터 가운데 고른다. 센터 1곳이면 그 센터로 정해짐)
     let centerSelect: HTMLSelectElement | null = null;
-    if (type !== 'admission' && ctx.isOwner) {
+    const hubOption = type === 'notice' && ctx.isOwner;
+    if (type !== 'admission' && canPickCenter(ctx)) {
       const id = uid('center');
       centerSelect = h(
         'select',
         { id, class: 'adm-input', 'data-field': 'center_id' },
-        type === 'notice' ? h('option', { value: '' }, '통합 (5개 센터 공통)') : h('option', { value: '' }, '센터를 고르세요'),
-        ctx.centers.map((c) => h('option', { value: c.id }, c.name)),
+        hubOption ? h('option', { value: '' }, '통합 (5개 센터 공통)') : h('option', { value: '' }, '센터를 고르세요'),
+        pickableCenters(ctx).map((c) => h('option', { value: c.id }, c.name)),
       );
       centerSelect.value = row || restore ? (start.center_id ?? '') : (ctx.scope ?? '');
-      form.append(field('센터', id, centerSelect, type === 'notice' ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.' : null));
+      form.append(field('센터', id, centerSelect, hubOption ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.' : null));
     }
     const centerId = (): string | null => {
       if (type === 'admission') return null;
-      if (!ctx.isOwner) return ctx.admin.center_id;
-      return centerSelect?.value || null;
+      if (!centerSelect) return ctx.admin.center_id;
+      return centerSelect.value || null;
     };
 
     // ── 제목
@@ -1222,7 +1224,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const needs = needsConsent(category?.value);
       const bad: [HTMLElement | null, string][] = [];
       if (!t) bad.push([title, '제목을 입력하세요.']);
-      if (!scopeAllowed(type, center)) bad.push([centerSelect, '센터를 고르세요.']);
+      // 센터 관리자는 통합(센터 없음) 글을 쓰지 않는다 — 여러 센터를 맡았으면 저장 전에 고르게(DB 도 막음)
+      if (!scopeAllowed(type, center) || (!ctx.isOwner && type !== 'admission' && !center)) bad.push([centerSelect, '센터를 고르세요.']);
       if (category && !category.value) bad.push([category, '분류를 고르세요.']);
       if (next !== 'draft' && needs && !consent.checked) bad.push([consent, `${ACTION_LABEL[action]}하려면 확인이 필요합니다: ${CONSENT_LABEL}`]);
       if (bad.length) {

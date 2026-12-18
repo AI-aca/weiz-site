@@ -1,6 +1,8 @@
 /**
  * 관리자 화면 공통 시작 절차(docs/08 로그인).
- * 1) Supabase 설정 확인 → 2) 세션 확인 → 3) admins 에서 역할·센터 조회 → 4) 센터 목록 → 5) 화면 그리기
+ * 1) Supabase 설정 확인 → 2) 세션 확인 → 3) admins 에서 역할·센터 조회(+ 더 맡은 센터 admin_centers) → 4) 센터 목록 → 5) 화면 그리기
+ * 여러 센터를 맡은 센터 관리자(Item 166 — 묶음 MC, supabase/multi-center.sql): 머리글에 "지금 보는 센터" 고르기(맡은 센터 전체 · 센터마다).
+ *   센터 1곳만 맡은 사람 · 묶음이 없는 DB(표 없음)는 지금과 같다(고르기 칸 없음).
  * 화면 권한은 편의일 뿐이고, 실제 보안은 DB 의 RLS(can_manage)가 맡는다.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -20,7 +22,13 @@ export interface AdminRow {
   id: string;
   name: string;
   role: Role;
+  /** 대표 센터(센터 관리자). 총괄 관리자는 null */
   center_id: string | null;
+  /**
+   * 맡은 센터 전체(대표 센터 + 더 맡은 센터, 센터 차례). 센터 1곳이면 [center_id], 총괄 관리자는 [].
+   * 없으면(시험 · 예전 값) [center_id] 로 본다 — ./my-centers.ts managedCenters
+   */
+  center_ids?: string[];
 }
 
 export interface CenterLite {
@@ -36,8 +44,13 @@ export interface AdminContext {
   email: string;
   isOwner: boolean;
   centers: CenterLite[];
-  /** 지금 보고 있는 센터. null = 통합(5개 센터 전체 + 통합 콘텐츠). 통합 관리자만 null 이 될 수 있다. */
+  /**
+   * 지금 보고 있는 센터. null = 총괄 관리자는 통합(5개 센터 전체 + 통합 콘텐츠), 여러 센터를 맡은 센터 관리자는 "맡은 센터 전체".
+   * 센터 1곳만 맡은 센터 관리자는 늘 그 센터.
+   */
   scope: string | null;
+  /** 여러 센터를 맡은 센터 관리자(머리글 고르기 칸 · 글 쓸 때 센터 고르기). 총괄 · 센터 1곳은 false */
+  multi?: boolean;
   centerName(id: string | null | undefined): string;
 }
 
@@ -58,7 +71,7 @@ export function hideScope(): void {
   if (box) box.hidden = true;
 }
 
-/** hideScope 의 짝: 목록으로 돌아오면 머리글 센터 선택을 다시 보인다(원장님만 부른다 — 센터 관리자에게는 처음부터 숨김) */
+/** hideScope 의 짝: 목록으로 돌아오면 머리글 센터 선택을 다시 보인다(총괄 · 여러 센터를 맡은 센터 관리자만 부른다 — 센터 1곳이면 처음부터 숨김) */
 export function showScope(): void {
   const box = document.querySelector<HTMLElement>('[data-admin-scope]');
   if (box) box.hidden = false;
@@ -95,6 +108,35 @@ export interface BootOptions {
 
 const SCOPE_KEY = 'weiz.admin.scope';
 export const COMMON_LABEL = '통합';
+/** 여러 센터를 맡은 센터 관리자의 머리글 "전체" */
+export const MINE_ALL_LABEL = '맡은 센터 전체';
+export const CENTERS_FAILED_TEXT = '맡은 센터 목록을 다 불러오지 못해 대표 센터만 보입니다. 새로 고쳐 보세요.';
+
+/** 센터 id 목록을 센터 차례(centers.sort_order)로, 겹침 · 빈 값 없이. 목록에 없는 id 는 뒤에 그대로 */
+export function orderCenters(ids: readonly (string | null | undefined)[], centers: readonly CenterLite[]): string[] {
+  const uniq = [...new Set(ids.filter((x): x is string => !!x))];
+  const at = (id: string) => {
+    const i = centers.findIndex((c) => c.id === id);
+    return i < 0 ? centers.length : i;
+  };
+  return uniq.sort((a, b) => at(a) - at(b));
+}
+
+/** 표 · 칸이 없다는 오류(묶음 MC 전 DB): Data API 의 PGRST205 · PGRST204, PostgreSQL 42P01 · 42703 */
+export function isMissingRelation(error: { code?: string } | null | undefined): boolean {
+  return !!error && ['PGRST205', 'PGRST204', '42P01', '42703'].includes(error.code ?? '');
+}
+
+/** 더 맡은 센터(admin_centers — 자기 줄만 읽힘). 표가 없으면 빈 목록, 그 밖의 오류는 failed */
+export async function readExtraCenters(supabase: SupabaseClient, adminId: string): Promise<{ centers: string[]; failed: boolean }> {
+  try {
+    const { data, error } = await supabase.from('admin_centers').select('center_id').eq('admin_id', adminId);
+    if (error) return { centers: [], failed: !isMissingRelation(error) };
+    return { centers: ((data ?? []) as { center_id: string }[]).map((r) => r.center_id), failed: false };
+  } catch {
+    return { centers: [], failed: true };
+  }
+}
 
 function q<T extends HTMLElement>(selector: string): T | null {
   return document.querySelector<T>(selector);
@@ -210,6 +252,14 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
   }
   const admin = adminRow as AdminRow;
   const isOwner = admin.role === 'owner';
+  // 더 맡은 센터(묶음 MC). 표가 없는 DB 는 대표 센터만(지금과 같음). 그 밖에 못 읽으면 대표 센터만 보이고 알린다(DB 권한은 그대로라 자료는 안전)
+  let extra: string[] = [];
+  let extraFailed = false;
+  if (!isOwner && admin.center_id) {
+    const r = await readExtraCenters(supabase, admin.id);
+    extra = r.centers;
+    extraFailed = r.failed;
+  }
 
   const { data: centerRows, error: centerError } = await supabase
     .from('centers')
@@ -223,11 +273,17 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
   }
   const centers = (centerRows ?? []) as CenterLite[];
   const names = new Map(centers.map((c) => [c.id, c.name]));
+  admin.center_ids = isOwner ? [] : orderCenters([admin.center_id, ...extra], centers);
+  const multi = !isOwner && admin.center_ids.length > 1;
 
   let scope: string | null;
   if (isOwner) {
     const stored = readStoredScope();
     scope = stored && names.has(stored) ? stored : null;
+  } else if (multi) {
+    // 여러 센터: 지난번 고른 센터(맡은 센터일 때만), 아니면 맡은 센터 전체
+    const stored = readStoredScope();
+    scope = stored && admin.center_ids.includes(stored) ? stored : null;
   } else {
     scope = admin.center_id;
   }
@@ -239,6 +295,7 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
     isOwner,
     centers,
     scope,
+    multi,
     centerName: (id) => (id ? (names.get(id) ?? id) : COMMON_LABEL),
   };
 
@@ -292,6 +349,9 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
   await render();
   // 기한이 지나 버린 보관본에만 있던 새 파일: 서버 글을 확인해 어느 글에도 붙지 않은 것만 보관함에서 조용히 지운다(editor/orphans.ts)
   void sweepOrphans(supabase, admin).catch(() => 0);
+  if (extraFailed) {
+    body.before(h('p', { class: 'adm-notice adm-notice--error', role: 'alert', 'data-centers-failed': '' }, CENTERS_FAILED_TEXT));
+  }
   const purged = takePurged();
   if (purged) body.before(h('p', { class: 'adm-notice adm-notice--empty', role: 'status', 'data-draft-purged': String(purged) }, purgedText(purged)));
 }
@@ -300,7 +360,7 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
 function setupChrome(ctx: AdminContext): void {
   const user = q<HTMLElement>('[data-admin-user]');
   if (user) {
-    const where = roleLabel(ctx.admin.role, ctx.centerName(ctx.admin.center_id));
+    const where = roleLabel(ctx.admin.role, (ctx.admin.center_ids?.length ? ctx.admin.center_ids : [ctx.admin.center_id]).map((c) => ctx.centerName(c)).join(' · '));
     // 휴대폰에서는 이름·역할을 두 줄로 쌓고 말줄임한다(AdminLayout 의 .adm-top__name). 전체 글은 title 로도 남긴다.
     user.replaceChildren(
       h('span', { class: 'adm-top__who' }, ctx.admin.name),
@@ -334,6 +394,13 @@ function setupChrome(ctx: AdminContext): void {
     for (const c of ctx.centers) {
       scopeSelect.append(h('option', { value: c.id }, c.is_visible ? c.name : `${c.name} (숨김)`));
     }
+    scopeSelect.value = ctx.scope ?? '';
+    scopeBox.hidden = false;
+  } else if (ctx.multi && scopeBox && scopeSelect) {
+    // 여러 센터를 맡은 센터 관리자: 맡은 센터 전체 + 맡은 센터마다(통합 · 남의 센터는 없음)
+    clear(scopeSelect);
+    scopeSelect.append(h('option', { value: '' }, MINE_ALL_LABEL));
+    for (const id of ctx.admin.center_ids ?? []) scopeSelect.append(h('option', { value: id }, ctx.centerName(id)));
     scopeSelect.value = ctx.scope ?? '';
     scopeBox.hidden = false;
   }

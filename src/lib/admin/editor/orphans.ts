@@ -116,11 +116,16 @@ async function rpcReferenced(supabase: SupabaseClient, urls: readonly string[]):
  * 살아 있는 보관본의 파일은 그 보관본이 기한을 넘기면 다시 적힌다).
  * 서버 확인 실패 · 지우기 실패는 목록에 남겨 다음에 다시 한다.
  */
-export async function sweepOrphans(supabase: SupabaseClient, admin: { id: string; role: string; center_id: string | null }): Promise<number> {
+export async function sweepOrphans(
+  supabase: SupabaseClient,
+  admin: { id: string; role: string; center_id: string | null; center_ids?: readonly string[] },
+): Promise<number> {
   const urls = read(admin.id);
   if (!urls.length) return 0;
   const isOwner = admin.role === 'owner';
-  const canFolder = (folder: string) => isOwner || (folder !== 'common' && folder === admin.center_id);
+  // 센터 관리자: 맡은 센터(대표 · 더 맡은 센터 — 묶음 MC) 폴더만(보관함 정책 can_manage 와 같음)
+  const mine = admin.center_ids?.length ? admin.center_ids : [admin.center_id];
+  const canFolder = (folder: string) => isOwner || (folder !== 'common' && mine.includes(folder));
   // 운영실은 자기가 다룰 수 있는 폴더의 주소만 함수에 묻는다(그 밖은 어차피 지우지 않음)
   const referenced = isOwner ? await serverUrls(supabase) : await rpcReferenced(supabase, urls.filter((u) => folderOf(u) !== null && canFolder(folderOf(u)!)));
   if (!referenced) return 0;
