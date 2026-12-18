@@ -288,13 +288,17 @@ export function failText(outcome: SaveOutcome): string {
   }
 }
 
+/** 글자 찾기 카드에 더 읽는 칸(묶음 IE 가 있을 때만 — submissions.ts 가 묶음 확인 뒤 붙인다, 다듬기 9차 2) */
+export const INQUIRY_ENTRY_COLUMNS = 'entered_by,entered_by_name,privacy_method';
+
 /**
- * 목록 카드 · 내려받기 파일의 "관리자가 넣음 (넣은 사람)" 글자. 방문자 예약 · 칸이 없는 DB(묶음 전)면 ''(첫 채점 Hq7Tz2Lm9Wx4Rb8 권고 7 — 상세 창에만 있었음).
- * 글자 찾기로 읽은 줄(INQUIRY_LIST_COLUMNS — 묶음 전 DB 에서도 되게 이 칸을 고르지 않음)은 칸이 없어 ''.
+ * 목록 카드의 "관리자가 넣음 (넣은 사람)" 글자. 방문자 예약 · 칸이 없는 DB(묶음 전)면 ''(첫 채점 Hq7Tz2Lm9Wx4Rb8 권고 7 — 상세 창에만 있었음).
+ * withName false: 내려받기 파일용 — 넣은 직원 이름 없이 "관리자가 넣음"만(센터 관리자 파일에 다른 직원 이름이 나가지 않게, 누가 넣었는지는 화면 · 활동 기록, PR #265 채점 권고 4).
  */
-export function adminEntryLabel(row: Record<string, unknown>): string {
+export function adminEntryLabel(row: Record<string, unknown>, withName = true): string {
   const entry = entryText(row);
-  return entry && entry.by !== INQUIRY_EDIT_TEXT.visitor ? entry.by : '';
+  if (!entry || entry.by === INQUIRY_EDIT_TEXT.visitor) return '';
+  return withName ? entry.by : INQUIRY_EDIT_TEXT.enteredBy(null);
 }
 
 /** 상세 창 "접수" 줄: 관리자가 넣은 예약은 넣은 사람 · 구두 안내, 방문자 예약은 양식. 칸이 없는 DB(묶음 전)면 null(줄 없음) */

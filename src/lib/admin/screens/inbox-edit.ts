@@ -202,8 +202,14 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
       labelled(ids.parent_phone, '학부모 연락처', REQ(), controls.parent_phone as HTMLElement, '숫자만 적어도 됩니다. 예: 01012345678'),
     ];
     const schoolLabel = fields[1].querySelector('label');
-    setSchoolLabel(schoolLabel, before.grade);
-    controls.grade?.addEventListener('change', () => setSchoolLabel(schoolLabel, controls.grade?.value ?? ''));
+    // 도움말 "유치부(7세)는 비워도 됩니다."는 넣기 양식처럼 유치부일 때만(PR #265 채점 권고 3)
+    const schoolHelp = fields[1].querySelector<HTMLElement>('.adm-help');
+    const syncSchool = (grade: string) => {
+      setSchoolLabel(schoolLabel, grade);
+      if (schoolHelp) schoolHelp.hidden = grade !== KINDER_GRADE;
+    };
+    syncSchool(before.grade);
+    controls.grade?.addEventListener('change', () => syncSchool(controls.grade?.value ?? ''));
     let choices: EventChoice[] = [];
     if (kind === 'event') {
       const list = (await eventChoices(ctx, str(row.center_id))) ?? [];
