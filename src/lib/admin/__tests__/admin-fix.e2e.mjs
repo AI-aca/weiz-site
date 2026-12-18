@@ -244,8 +244,8 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
     await shot(page, 'guide-360', 'fix2');
   });
 
-  // 관리자 고침 4차 1(독립 채점 271 막는 문제 1): 줄 앞 낱말(올해 · 우리) 뒤 실명 + 점수 줄은 [확인 요청]에서 막는다(옛 코드에서 실패 — pending 으로 나감)
-  for (const line of ['올해 김민수 95점', '- 우리 김민수 95점']) {
+  // 관리자 고침 4차 1 · 5차(독립 채점 271 막는 문제 1): 줄 앞 낱말(올해 · 우리) 뒤 실명 + 점수 줄은 main 처럼 첫 낱말로 [확인 요청]에서 막는다("올해 2학기 …"는 4차 코드에서 실패 — pending 으로 나감)
+  for (const line of ['올해 김민수 95점', '올해 2학기 김민수 95점', '- 우리 김민수 95점']) {
     await scenario(`점검1219 X2 4차 360px 길1: "${line}" → [확인 요청] 막힘 · 글 저장 없음(실명 없음)`, async () => {
       const page = await newPage(360);
       const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
@@ -332,6 +332,14 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
       const fit = await school.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, w: Math.round(el.getBoundingClientRect().width) }));
       console.log(`  X4 ${width}px 학교 칸 ${fit.w}px(글자 ${fit.sw} · 칸 안 ${fit.cw})`);
       assert.ok(fit.sw <= fit.cw, `학교 칸에서 "가짜고등학교"가 잘립니다(${fit.sw} > ${fit.cw})`);
+      // 과목 · 학년 칸도 잘리지 않는다(고침 5차 권고 3 — 4차 360 과목 칸 60px 에서 "공통수학1"이 잘림)
+      for (const [k, val] of [['subject', '공통수학1'], ['grade', '중2'], ['score', '100']]) {
+        const box = added.locator(`[data-roster-field="${k}"]`);
+        await box.fill(val);
+        const m = await box.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, w: Math.round(el.getBoundingClientRect().width) }));
+        console.log(`  X4 ${width}px ${k} 칸 ${m.w}px(글자 ${m.sw} · 칸 안 ${m.cw})`);
+        assert.ok(m.sw <= m.cw, `${k} 칸에서 "${val}"가 잘립니다(${m.sw} > ${m.cw})`);
+      }
       const dropW = Math.round(await added.locator('.adm-roster__drop').evaluate((el) => el.getBoundingClientRect().width));
       assert.ok(dropW >= (width < 768 ? 48 : 44), `[빼기] 폭 ${dropW}px`);
       await checkScreen(page, `X4 ${width}`, width);
