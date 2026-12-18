@@ -341,6 +341,11 @@ jobs:
       - name: 겹침 · 가림 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: node scripts/quality/record.mjs ui-overlap -- node scripts/ui-audit/overlap.e2e.mjs
+      # 남색 기울기 위 글자 실제 픽셀 대비(ci:local 의 navy-contrast): 통합 메인 · 센터 메인 × 360 · 1280, 넘김 장면마다. 기울기 위 반투명 칸은
+      # axe 가 바탕을 계산하지 못해 넘긴다(PR #263 채점 — 목표별 트랙 칸 골드 3.65). 글자를 지운 화면 픽셀로 4.5:1(큰 글자 3:1)을 잰다
+      - name: 남색 기울기 위 글자 대비 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: node scripts/quality/record.mjs navy-contrast -- node scripts/ui-audit/navy-contrast.e2e.mjs
       # 실적 숫자판 배치(ci:local 의 results-board). 리눅스 글꼴에서 세는 동안 단위가 약 3px 움직이던 것(PR #137 실행 49317283945)은
       # 세기 시작할 때 실제 끝값 폭을 재어 숫자 칸 최소 폭으로 두는 것으로 고쳤다(src/lib/motion.ts stat-count).
       - name: 실적 숫자판 배치 시험(가짜 응답)

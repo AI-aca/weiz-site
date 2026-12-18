@@ -210,6 +210,8 @@ async function planSteps(ports) {
       { name: 'ui-overlap', label: '겹침 · 가림 시험', cmd: node('scripts/ui-audit/overlap.e2e.mjs'), env: { UI_OVERLAP_PORT: String(ports.UI_SAME_PORT) }, ...fake },
       // 구역 이동 자리(#구역 링크 · 해시 주소로 도착한 구역 위 끝이 머리 아래 −4~+24px, 최종 점검 2026-12-16) — 같은 포트를 차례로 쓴다
       { name: 'ui-jump', label: '구역 이동 자리 시험', cmd: node('scripts/ui-audit/jump.e2e.mjs'), env: { UI_JUMP_PORT: String(ports.UI_SAME_PORT) }, ...fake },
+      // 남색 기울기 위 글자 실제 픽셀 대비(반투명 칸 위 글자를 axe 가 "판단 보류"로 넘김 — PR #263 채점) — 같은 포트를 차례로 쓴다
+      { name: 'navy-contrast', label: '남색 기울기 위 글자 대비 시험', cmd: node('scripts/ui-audit/navy-contrast.e2e.mjs'), env: { NAVY_CONTRAST_PORT: String(ports.UI_SAME_PORT) }, ...fake },
       ...(ADMIN_E2E ? mask : []),
       // 드문 글자 빌드(관리자 글자 칸을 s 밖 음절로 바꾼 가짜 자료)로 다시 빌드해 DB 글자 자리 표시 빠짐을 잡는다 — dist 를 바꾸므로 되돌림 바로 앞
       { name: 'db-glyphs', label: '드문 글자 빌드 시험(DB 글자 자리)', cmd: node('scripts/check/db-glyphs.mjs'), ...fake },
