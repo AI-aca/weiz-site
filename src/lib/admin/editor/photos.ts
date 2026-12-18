@@ -487,7 +487,7 @@ export function photoManager(o: PhotosOptions): Photos {
         const altId = uid('alt');
         const isCover = item.url !== null && item.url === cover;
         const thumb = item.local ?? item.thumb ?? item.url;
-        // 가리기 모드: 기록 배지(얼굴 3 · 이름 1 가림 / 가린 곳 없음 — 선생님 확인 / 가리기 안 거침)
+        // 가리기 모드: 기록 배지(얼굴 3 · 이름 1 가림 / 가린 곳 없음 — 올린 관리자 확인 / 가리기 안 거침)
         const fromWhub = Boolean(item.url && o.whub?.(item.url));
         const checkState = !masked || item.status !== 'ready' ? null : item.check ? (item.check.none ? 'none' : 'masked') : fromWhub ? 'whub' : 'missing';
         const state =

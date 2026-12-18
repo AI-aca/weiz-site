@@ -23,6 +23,7 @@ import { multiCenterScenarios } from './multi-center.e2e.mjs';
 import { inquiryEditScenarios } from './inquiry-edit.e2e.mjs';
 import { seatsExportScenarios } from './seats-export.e2e.mjs';
 import { editRequestScenarios } from './edit-request.e2e.mjs';
+import { adminFixScenarios } from './admin-fix.e2e.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
@@ -2098,7 +2099,8 @@ async function main() {
         await page.getByLabel('제목').fill('[가짜] 2027 1학기 중간고사 내신 우수자 명단');
         await page.getByLabel('분류').selectOption('내신 우수자');
         const body = page.getByLabel('본문', { exact: true });
-        const table = '| 이름 | 학교 | 학년 | 점수 |\n| --- | --- | --- | --- |\n| 김O현 | 가짜중 | 중2 | 98 |\n| 남궁O현 | 가짜중 | 중2 | 97 |\n| 김○현 | 가짜중 | 중3 | 96 |';
+        const table = '| 이름 | 학교 | 학년 | 점수 |\n| --- | --- | --- | --- |\n| 김O현 | 가짜중 | 중2 | 98 |\n| 남OO현 | 가짜중 | 중2 | 97 |\n| 이O | 가짜중 | 중3 | 96 |';
+        // 관리자 점검 1219 X2: 내신 우수자 글의 본문 표도 명단 규칙(roster-rules.ts isMaskedName)으로 본다 — 남궁O현 · 김○현(동그라미)은 명단처럼 막히므로 규칙에 맞는 가린 꼴만 쓴다
         // 먼저 호칭 붙은 실명을 넣으면 막힌다(저장 요청 없음)
         await body.fill(`[가짜] 90점 이상 우수 성적을 거둔 김도현 학생들입니다.\n\n${table}`);
         await page.getByLabel('본인·학부모 동의를 받았습니다.').check();
@@ -2954,6 +2956,9 @@ async function main() {
 
     // 묶음 ER(Item 166 — 공개 글 수정 요청 · 총괄 반영 · 돌려보내기, edit-request.e2e.mjs)
     await editRequestScenarios({ scenario, newPage, ref, base: BASE });
+
+    // 관리자 점검 1219 고침(admin-fix-1 — 내신 우수자 명단 · 글쓰기 표시 · 남은 글 비교, admin-fix.e2e.mjs)
+    await adminFixScenarios({ scenario, newPage, ref, base: BASE });
 
     // 묶음 IE(예약 내용 고치기 · 관리자 직접 예약 넣기 — 바뀐 칸만 · 일요일 · 휴무일 · 일정 옮기기 확인 · 구두 안내 · 준비 중 · 여러 센터, inquiry-edit.e2e.mjs)
     await inquiryEditScenarios({ scenario, newPage, ref, base: BASE });

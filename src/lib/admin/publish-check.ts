@@ -29,6 +29,14 @@
  *     ROSTER_SCORE_MIN · scoreBelowMin · scoreNotNumber, 서버 수신 함수의 score_below_min · bad_score 와 같은 판정).
  *     문구에는 가린 이름 · 점수(이름이 가린 꼴이 아니면 줄 자리 · 점수). 숫자가 아닌 칸은 칸 글자를 옮겨 적지 않고 "점수 숫자 아님" · "점수 빈 칸"만.
  *     점수 칸이 없는 옛 3칸 명단은 세지 않는다.
+ *   내신 우수자 글(분류 HONOR_CATEGORY)은 명단 블록 밖의 본문 표 · 줄도 같은 규칙으로 본다(honorHits — 관리자 점검 1219 X2):
+ *   - 머리 칸이 "이름" · "성명" · "학생"인 표: 그 칸이 가린 꼴이 아니면 roster_name(막음). "점수" · "성적"이 든 머리 칸: roster_score(90점 미만 · 숫자 아님).
+ *   - 표 첫 줄이 머리 칸 낱말(이름 · 학교 · 학년 · 점수 …)로만 되어 있지 않으면 첫 줄도 학생 줄로 본다(PR #266 채점 막는 문제 1). 그 표 · 나눔 줄 없는 | 줄은
+ *     마지막 칸이 점수 꼴이면 그 칸을 점수로 본다.
+ *   - 이름 머리 칸이 없는 표 줄 · 점수로 끝나는 줄("- 김민수 가짜중 수학 98")의 첫 낱말: 한글 2~4자이고 가린 꼴이 아니면 roster_name 으로 막는다
+ *     (HONOR_FIRST_WHY — 묻지 않음: [이름이 아닙니다] 한 번으로 실명이 지나가거나 그 낱말이 post_sources 로 가지 않게, 권고 1). 과목 · 평균 같은 말(HONOR_NOT_NAME)은 빼고.
+ *     그 줄의 점수가 90점 미만이면 roster_score.
+ *   다른 분류의 글에는 걸지 않는다.
  *   글쓰기 화면 [확인 요청](screens/posts.ts)은 공개 검사를 모두 돌려 목록에 실제 결과를 그리고, 막는 것은 이름 줄(roster_name ·
  *   roster_score · person_name)만이다(docs/08 — 다른 검사는 [공개] 때 막는다).
  */
@@ -49,6 +57,8 @@ export interface CheckField {
   text: string | null | undefined;
   /** 칸 종류: 'body' = 글 본문(소제목 줄이 있는 칸 — postCheckFields 가 붙인다). 보이는 이름(label)은 바뀔 수 있어 규칙은 이 표식으로 가른다 */
   kind?: 'body';
+  /** 내신 우수자 글의 본문(postCheckFields 가 분류로 붙인다) — 명단 블록 밖의 표 · 줄에도 명단 규칙을 건다(honorHits · name-check.ts) */
+  honor?: boolean;
 }
 
 export interface CheckHit {
@@ -77,12 +87,28 @@ export const CHECK_LABEL: Record<CheckKind, { ok: string; bad: (n: number) => st
 export const ROSTER_NAME_WHY = '가린 이름 꼴이 아닙니다.';
 export const ROSTER_NAME_FIX = '첫 글자와 끝 글자 말고는 모두 영문 대문자 O 로 바꿔 주세요(예: 김O현 · 이O · 남OO수).';
 export const ROSTER_NAME_NOTE = `${ROSTER_NAME_FIX} 동그라미(○) · 숫자 0 · 소문자 o 는 가린 꼴로 보지 않습니다.`;
-/** 가린 꼴이 아닌 이름 줄(줄 자리만, 3줄까지) */
+/** 내신 우수자 학생 줄 첫 낱말을 고치는 법(이름이면 가린 꼴, 이름이 아니면 옮기기 — 오류 줄 · 검사 목록에 그대로 보인다, PR #266 재채점 막는 문제 1) */
+export const HONOR_FIRST_FIX = '학생 이름이면 가린 꼴(예: 김O현)로 고치고, 이름이 아니면 그 낱말을 줄 앞에서 옮기거나 문장으로 바꿔 주세요. 학교 이름이면 ○○중학교처럼 적어 주세요.';
+/** 내신 우수자 글에서 학생 줄(점수로 끝나는 줄 · 이름 머리 칸 없는 표 줄)의 첫 낱말이 가린 꼴이 아닐 때(권고 1 — [이름이 아닙니다]로 지나가지 않게 막음) */
+export const HONOR_FIRST_WHY = `내신 우수자 글에서 점수로 끝나는 줄 · 표 줄의 첫 낱말은 학생 이름으로 봅니다. ${HONOR_FIRST_FIX}`;
+const isFirstHit = (x: CheckHit): boolean => x.kind === 'roster_name' && x.why === HONOR_FIRST_WHY;
+const shownWhere = (rows: readonly CheckHit[]): string => `${rows.slice(0, 3).map((x) => x.where ?? x.sentence).join(', ')}${rows.length > 3 ? ` 외 ${rows.length - 3}줄` : ''}`;
+/** 가린 꼴이 아닌 이름 줄(줄 자리만, 3줄까지). 학생 줄 첫 낱말(HONOR_FIRST_WHY)은 따로 한 문장 — 이름이 아닐 수 있으므로 "가리지 않은 이름"이라 하지 않는다 */
 export function rosterNameText(hits: readonly CheckHit[]): string {
-  const rows = hits.filter((x) => x.kind === 'roster_name');
-  const shown = rows.slice(0, 3).map((x) => x.where ?? x.sentence).join(', ');
-  const more = rows.length > 3 ? ` 외 ${rows.length - 3}줄` : '';
-  return `명단에 가리지 않은 이름이 ${rows.length}개 있습니다(${shown}${more}). ${ROSTER_NAME_FIX}`;
+  const rows = hits.filter((x) => x.kind === 'roster_name' && !isFirstHit(x));
+  const first = hits.filter(isFirstHit);
+  return [
+    rows.length ? `명단에 가리지 않은 이름이 ${rows.length}개 있습니다(${shownWhere(rows)}). ${ROSTER_NAME_FIX}` : '',
+    first.length ? `학생 줄의 첫 낱말이 가린 이름 꼴이 아닙니다(${shownWhere(first)} 첫 낱말). ${HONOR_FIRST_FIX}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+/** 검사 목록의 명단 이름 줄 제목(학생 줄 첫 낱말만 걸렸으면 "가리지 않은 이름"이라 하지 않는다) */
+export function rosterNameLabel(hits: readonly CheckHit[]): string {
+  const first = hits.filter(isFirstHit).length;
+  const rest = hits.filter((x) => x.kind === 'roster_name').length - first;
+  return [rest ? CHECK_LABEL.roster_name.bad(rest) : '', first ? `학생 줄 첫 낱말 ${first}건 확인` : ''].filter(Boolean).join(' · ');
 }
 /** 명단 점수 줄 이유 */
 export const ROSTER_SCORE_WHY = `내신 우수자 명단은 ${ROSTER_SCORE_MIN}점 이상만 싣습니다.`;
@@ -288,7 +314,7 @@ export function conceptPost(p: { type?: unknown; template?: unknown; category?: 
 export function publishCheck(fields: CheckField[], options: CheckOptions = {}): CheckHit[] {
   const allow = new Set(options.allowPhones ?? []);
   const hits: CheckHit[] = [];
-  for (const { label, text: raw, kind } of fields) {
+  for (const { label, text: raw, kind, honor } of fields) {
     if (!raw) continue;
     const conceptHeads = Boolean(options.allowConceptHeading) && kind === 'body';
     // 금지 문구 · 개인정보 모양 · 대괄호는 보이지 않는 글자(폭 없는 글자 등)를 지운 글자로 찾는다 — 010(U+200B)-1234-5678 이
@@ -324,6 +350,8 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
 
     // 명단 블록(본문): 가린 꼴이 아닌 이름 · 90점 미만 줄은 막는다(rosterHits)
     if (label === '본문') hits.push(...rosterHits([{ label, text: raw }]));
+    // 내신 우수자 글: 명단 블록 밖의 표 · 줄도(honorHits)
+    if (label === '본문' && honor) hits.push(...honorHits(label, raw));
   }
   return hits;
 }
@@ -359,6 +387,142 @@ export function rosterHits(fields: readonly CheckField[]): CheckHit[] {
   return [...names, ...scores];
 }
 
+/** 내신 우수자 분류(posts.ts CONSENT_CATEGORIES · DB posts_consent_check 와 같은 이름) */
+export const HONOR_CATEGORY = '내신 우수자';
+/** 표 머리 칸이 이름 칸인가("이름" · "성명" · "성함" · "학생" · "학생 이름" · "학생명") */
+const NAME_HEAD_RE = /^(?:학생\s*)?(?:이름|성명|성함)$|^학생명?$/;
+/** 이름으로 볼 낱말: 한글만 2~4자 */
+export const HONOR_WORD_RE = /^[가-힣]{2,4}$/;
+/** 점수 머리 칸(붙여넣기 editor/roster-input.ts 와 같은 말 — "점수" · "성적". "등급"은 점수로 보지 않음) */
+const SCORE_HEAD_RE = /점수|성적/;
+/** 머리 칸 낱말(이 낱말로만 된 표 첫 줄은 머리 줄 — 아니면 첫 줄도 학생 줄로 본다, PR #266 채점 막는 문제 1) */
+const HEAD_WORD_RE = /^(?:학생\s*)?(?:이름|성명|성함)$|^학생명?$|^(?:학교|학교명|학년|반|학급|순번|연번|과목|점수|성적|등급|순위|번호|비고|구분|과정|시험|내신|학기|합계|평균|총점|인원|명|No\.?|#)$/i;
+/** 표 첫 머리 칸이 이 말이면 첫 칸은 이름 칸이 아니다 */
+const FIRST_NOT_NAME_HEAD_RE = /^(?:학교|학교명|학년|반|학급|과목|점수|성적|등급|순위|번호|순번|연번|시험|학기|과정|인원|합계|평균|총점)$/;
+/** 첫 낱말이 이 말이면 학생 이름으로 보지 않는다(점수로 끝나는 줄 "수학 평균 95점" · "평균 95점" 등) */
+const HONOR_NOT_NAME = new Set(['수학', '과학', '국어', '영어', '사회', '역사', '물리', '화학', '생물', '지구과학', '평균', '합계', '총점', '전체', '이름', '성명', '학생', '학교', '학년', '과목', '점수', '성적', '등급', '순위', '구분', '비고']);
+/** 머리 줄이 없는 표 줄의 점수: 마지막 칸이 점수 꼴(98 · 95.5 · 98점)이면 */
+const CELL_SCORE_RE = /^(\d{1,3}(?:\.\d{1,2})?)\s*점?$/;
+/** 표 나눔 줄(| --- | :---: |) */
+const TABLE_SEP_RE = /^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+/**
+ * 학생 줄 첫 낱말을 학교 이름으로 보는 꼴: "…학교 · …여중 · …여고"로 끝나거나, 초 · 중 · 고로 끝나는 4글자 이상(가짜중학교 · 신송여중 · 가짜초등학교 · 송도신도중).
+ * 세 글자(가짜중 · 김현중 · 최성고)는 이름일 수 있어 학교로 보지 않는다(학생 줄 첫 낱말 검사 그대로 — 막히면 "○○중학교처럼" 안내).
+ */
+const SCHOOL_FIRST_RE = /^(?:[가-힣]+(?:학교|여중|여고)|[가-힣]{3,}[초중고])$/;
+/** 같은 줄 뒤쪽의 학교 이름 꼴 낱말(신송중 · A중 · 가짜중학교) — 있으면 첫 낱말은 학교가 아니라 이름으로 본다("남궁현중 신송중 2 95") */
+const SCHOOL_ANY_RE = /^[가-힣A-Za-z]+(?:초|중|고|학교)$/;
+/** 첫 낱말이 학교 이름이라 학생 줄 첫 낱말 검사(이름 · 줄 끝 점수)에서 빼는가 */
+const schoolFirst = (words: readonly string[]): boolean => SCHOOL_FIRST_RE.test(words[0] ?? '') && !words.slice(1).some((w) => SCHOOL_ANY_RE.test(w));
+
+const splitCells = (line: string): string[] => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+const isHeadRow = (cells: readonly string[]): boolean => cells.some(Boolean) && cells.every((c) => !c || HEAD_WORD_RE.test(c) || SCORE_HEAD_RE.test(c) || NAME_HEAD_RE.test(c));
+/** 머리 줄 없이 학생 줄만 쓴 줄(표 첫 줄 · 나눔 줄 없는 | 줄)의 점수: 마지막 칸이 점수 꼴이면 그 칸 */
+const tailScore = (cells: readonly string[]): string | null => {
+  const last = [...cells].reverse().find(Boolean) ?? '';
+  const m = CELL_SCORE_RE.exec(last);
+  return m ? last : null;
+};
+/** 점수로 끝나는 줄의 점수(98 · 95.5 · 98점) */
+const LINE_SCORE_RE = /(?:^|\s)(\d{1,3}(?:\.\d{1,2})?)\s*점?\s*$/;
+const LIST_MARK_RE = /^\s*(?:[-*•·]|\d{1,3}[.)])\s+/;
+
+/** 내신 우수자 본문의 명단 같은 줄(명단 블록 밖) — 표 줄 · 점수로 끝나는 줄 */
+export interface HonorRow {
+  /** 줄 자리("본문 1번째 표 2째 줄" · "본문 5째 줄") */
+  where: string;
+  /** 줄 글자(표는 칸을 " · "로 이음) */
+  sentence: string;
+  /** 이름 칸(머리 칸이 이름인 표) 또는 첫 칸 · 첫 낱말 */
+  name: string;
+  /** 머리 칸이 이름이라 이름 칸임이 확실한가 */
+  named: boolean;
+  /** 점수 글자(점수 머리 칸 · 줄 끝 점수). 없으면 null */
+  score: string | null;
+  /** 첫 낱말 · 첫 칸이 학교 이름 꼴(schoolFirst)이라 이름으로 보지 않는가 */
+  school?: boolean;
+}
+
+/** 내신 우수자 본문에서 명단 블록 밖의 표 줄 · 점수로 끝나는 줄. 이름 꼴 · 점수 판정은 부르는 쪽이 한다 */
+export function honorRows(text: string): HonorRow[] {
+  const clean = stripHidden(text);
+  const out: HonorRow[] = [];
+  let t = 0;
+  for (const b of parseBody(clean).blocks) {
+    if (b.t !== 'table') continue;
+    t += 1;
+    const head = b.head.map((x) => inlineText(x).trim());
+    // 첫 줄이 머리 칸 낱말로만 되어 있지 않으면 학생 줄이다(본문 문법은 표 첫 줄을 늘 머리 줄로 그리지만, 학생을 적었을 수 있다)
+    const headIsRow = !isHeadRow(head);
+    const nameCol = headIsRow ? -1 : head.findIndex((x) => NAME_HEAD_RE.test(x));
+    const scoreCol = headIsRow ? -1 : head.findIndex((x) => SCORE_HEAD_RE.test(x));
+    // 첫 머리 칸이 이름이 아닌 것이 분명한 말(학교 · 학년 · 과목 …)이면 첫 칸을 이름으로 보지 않는다("구분" 처럼 무엇이든 올 수 있는 말은 이름으로 본다)
+    const firstNotName = !headIsRow && nameCol < 0 && FIRST_NOT_NAME_HEAD_RE.test(head[0] ?? '');
+    const rows = [...(headIsRow ? [head] : []), ...b.rows.map((row) => row.map((c) => inlineText(c).trim()))];
+    rows.forEach((cells, j) => {
+      out.push({
+        where: `본문 ${t}번째 표 ${j + 1}째 줄`,
+        sentence: cells.join(' · '),
+        name: firstNotName ? '' : (cells[nameCol >= 0 ? nameCol : 0] ?? ''),
+        named: nameCol >= 0,
+        school: nameCol < 0 && schoolFirst(cells),
+        score: scoreCol >= 0 ? (cells[scoreCol] ?? '') : headIsRow ? tailScore(cells) : null,
+      });
+    });
+  }
+  // 나눔 줄 없는 | 줄(표가 아니라 글자로 보임): 칸으로 나눠 머리 줄 없는 표 줄과 같이 본다. 나눔 줄이 있는 묶음은 위 표(또는 명단 블록)가 본다
+  const lines = clean.split('\n');
+  for (let i = 0; i < lines.length; ) {
+    if (!lines[i].trim().startsWith('|')) {
+      i += 1;
+      continue;
+    }
+    let k = i;
+    while (k < lines.length && lines[k].trim().startsWith('|')) k += 1;
+    const run = lines.slice(i, k);
+    if (!run.some((l) => TABLE_SEP_RE.test(l.trim()))) {
+      run.forEach((l, n) => {
+        const cells = splitCells(l);
+        if (isHeadRow(cells)) return;
+        out.push({ where: `본문 ${i + n + 1}째 줄`, sentence: cells.join(' · '), name: cells[0] ?? '', named: false, score: tailScore(cells), school: schoolFirst(cells) });
+      });
+    }
+    i = k;
+  }
+  lines.forEach((line, i) => {
+    const s = line.trim();
+    if (!s || s.startsWith('|') || s.startsWith(':::') || s.startsWith('#')) return;
+    const m = LINE_SCORE_RE.exec(s);
+    if (!m) return;
+    const words = s.replace(LIST_MARK_RE, '').split(/[\s,·/]+/);
+    const first = words[0] ?? '';
+    // 학교 이름으로 시작하는 줄("가짜중학교 수학 평균 82점")은 학생 줄이 아니다(이름 · 점수 모두 보지 않음). 세 글자 "…중"이나 뒤에 학교가 또 있으면 학생 줄
+    if (!(isMaskedName(first) || HONOR_WORD_RE.test(first)) || schoolFirst(words)) return;
+    out.push({ where: `본문 ${i + 1}째 줄`, sentence: s, name: first, named: false, score: m[1] });
+  });
+  return out;
+}
+
+/**
+ * 내신 우수자 본문의 명단 블록 밖 표 · 줄 검사(막음): 이름 머리 칸의 가리지 않은 이름(roster_name — 이름 글자는 적지 않음) ·
+ * 90점 미만 · 숫자가 아닌 점수(roster_score). 이름 머리 칸이 없는 줄의 이름 같은 낱말은 name-check.ts 가 묻는다.
+ */
+export function honorHits(label: string, text: string): CheckHit[] {
+  const names: CheckHit[] = [];
+  const scores: CheckHit[] = [];
+  for (const r of honorRows(text)) {
+    const masked = isMaskedName(r.name);
+    if (r.named && !masked) names.push({ kind: 'roster_name', field: label, sentence: r.where, match: '', why: ROSTER_NAME_WHY, where: r.where });
+    // 이름 머리 칸이 없는 학생 줄: 첫 낱말이 이름 같은 한글(2~4자)인데 가린 꼴이 아니면 막는다(묻지 않음 — [이름이 아닙니다] 한 번으로 실명이 지나가지 않게, 권고 1)
+    else if (!r.named && !masked && HONOR_WORD_RE.test(r.name) && !HONOR_NOT_NAME.has(r.name) && !r.school) names.push({ kind: 'roster_name', field: label, sentence: r.where, match: '', why: HONOR_FIRST_WHY, where: r.where });
+    if (r.score === null) continue;
+    const who = masked ? r.name : r.where;
+    if (scoreNotNumber(r.score)) scores.push({ kind: 'roster_score', field: label, sentence: r.where, match: `${who} ${r.score ? '점수 숫자 아님' : '점수 빈 칸'}`, why: ROSTER_SCORE_BAD_WHY, where: r.where });
+    else if (scoreBelowMin(r.score) !== null) scores.push({ kind: 'roster_score', field: label, sentence: r.where, match: `${who} ${r.score}점`, why: ROSTER_SCORE_WHY, where: r.where });
+  }
+  return [...names, ...scores];
+}
+
 /**
  * 글(posts)에서 방문자에게 보이는 글자 칸: 제목 · 요약 · 본문 · 사진 설명 · 첨부 이름 + 틀 자료 안의 글자
  * (학급개설안내의 반 이름 · 한 줄 설명 · 과목 · 학년, 소식지의 일정 내용 · 공휴일 이름 · 납부 문구 · 소식 카드 · 카드 표,
@@ -372,13 +536,14 @@ export function postCheckFields(p: {
   attachments?: readonly { name?: string }[];
   template?: unknown;
   template_data?: unknown;
+  category?: unknown;
 }): CheckField[] {
   const str = (v: unknown) => (typeof v === 'string' ? v : null);
   const template = isTemplateCode(p.template) ? p.template : null;
   return [
     { label: '제목', text: str(p.title) },
     { label: '요약', text: str(p.summary) },
-    { label: '본문', text: str(p.body), kind: 'body' },
+    { label: '본문', text: str(p.body), kind: 'body', ...(p.category === HONOR_CATEGORY ? { honor: true } : {}) },
     { label: '사진 설명', text: (p.images ?? []).map((i) => i.alt ?? '').filter(Boolean).join('\n') },
     { label: '첨부 이름', text: (p.attachments ?? []).map((f) => f.name ?? '').filter(Boolean).join('\n') },
     ...templateTexts({ template, template_data: p.template_data ?? null }),
@@ -395,6 +560,7 @@ export function hitLine(hit: CheckHit): string {
  * 이름이 가린 꼴이 아닌 점수 줄은 match 가 줄 자리로 시작하므로 앞 자리를 떼어 두 번 적지 않는다(명단 "중1 · 4명" 4째 줄: 85점).
  */
 export function rosterNameLine(hit: CheckHit): string {
+  if (isFirstHit(hit)) return `${hit.sentence} 첫 낱말`;
   if (!hit.match) return hit.sentence;
   const rest = hit.where && hit.match.startsWith(`${hit.where} `) ? hit.match.slice(hit.where.length + 1) : hit.match;
   return `${hit.sentence}: ${rest}`;
@@ -440,9 +606,10 @@ export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | 
         h(
           'div',
           {},
-          h('p', { class: 'adm-progress__t' }, mine.length ? CHECK_LABEL[kind].bad(mine.length) : CHECK_LABEL[kind].ok),
+          h('p', { class: 'adm-progress__t' }, !mine.length ? CHECK_LABEL[kind].ok : kind === 'roster_name' ? rosterNameLabel(mine) : CHECK_LABEL[kind].bad(mine.length)),
           mine.length && kind === 'placeholder' ? h('p', { class: 'adm-help', 'data-check-note': '' }, PLACEHOLDER_NOTE) : null,
-          mine.length && kind === 'roster_name' ? h('p', { class: 'adm-help', 'data-check-note': '' }, ROSTER_NAME_NOTE) : null,
+          mine.some((x) => kind === 'roster_name' && !isFirstHit(x)) ? h('p', { class: 'adm-help', 'data-check-note': '' }, ROSTER_NAME_NOTE) : null,
+          mine.some(isFirstHit) ? h('p', { class: 'adm-help', 'data-check-note': 'honor-first' }, HONOR_FIRST_FIX) : null,
           mine.length
             ? h('ul', { class: 'adm-check-hits' }, mine.map((x) => h('li', { 'data-check-hit': '' }, kind === 'placeholder' ? placeholderLine(x) : kind === 'roster_name' || kind === 'roster_score' ? rosterNameLine(x) : hitLine(x))))
             : null,
