@@ -10,6 +10,8 @@
  * - 줄이 수백 개라 구분 칸은 content-visibility: auto 로 화면 가까이에서 그린다(hidden 이 아니라 접근성 나무 · 찾기 · 인쇄에 남는다).
  *   학교 이름 · 학생 줄은 첫 화면이 끝날 때까지 기기 글꼴(data-res-lite) — 흔하지 않은 글자의 웹 글꼴 조각을 첫 화면에 받지 않게.
  *   굵은 글자는 --f-display(Bold 실제 굵기) — 본문 글꼴(400 · 500)에 600 · 700 을 주면 Medium 조각을 따로 받는다.
+ * - 긴 구분(줄 30개 넘음)은 앞 10줄만 보이고 [○명 모두 보기]로 편다(Item 131, results-view.ts · results-fold.ts). HTML 에는 모든 줄이 있고
+ *   아래 인라인 스크립트가 html[data-res-fold] 를 붙일 때만 접는다 — 스크립트 꺼짐 · 검색 로봇 · 인쇄는 모두 펼친 꼴.
  */
 import type { Center } from '../../lib/centers';
 import { SCOPE_ALL, withVisibleCenters } from '../../lib/results';
@@ -57,6 +59,8 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
 <script is:inline>
   // 센터 범위 주소면 통합 목록을 그리기 전까지 감춘다(통합 숫자가 잠깐 보였다 바뀌지 않게). 아래 모듈이 다시 그린 뒤 푼다.
   if (/[?&]center=/.test(location.search)) document.documentElement.setAttribute('data-res-wait', '');
+  // 스크립트가 켜졌으면 긴 구분을 첫 그리기 전부터 접는다(그린 뒤 접으면 화면이 밀림). 펴기 단추는 results-fold.ts.
+  document.documentElement.setAttribute('data-res-fold', '');
 </script>
 
 <section id="results" class="res" aria-labelledby="res-title" data-results-page>
@@ -74,6 +78,7 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
   import { revealChip } from '../../lib/chip-row';
   import { entriesKey, renderResults, validPeriod } from './results-view';
   import { countUp } from '../../lib/motion';
+  import { setupFold } from './results-fold';
 
   interface PageData {
     entries: ResultEntry[] | null;
@@ -115,6 +120,7 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
     const render = () => {
       period = validPeriod(period, settings);
       body.innerHTML = renderResults({ entries, scope, scopeName, settings, period });
+      setupFold(body);
       countTotals();
     };
     // 큰 합계 숫자는 통합 메인 · 센터 숫자판처럼 0 → 끝값으로 센다(움직임 줄이기면 그대로, 총괄 13)
@@ -133,7 +139,10 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
     });
 
     if (scope !== SCOPE_ALL) render();
-    else countTotals();
+    else {
+      setupFold(body);
+      countTotals();
+    }
     document.documentElement.removeAttribute('data-res-wait');
     // 첫 화면이 끝나면 학생 줄도 웹 글꼴로(그 전에는 기기 글꼴 — 첫 화면 글꼴 조각을 줄인다, 아래 style data-res-lite)
     void afterFirstScreen().then(() => body.removeAttribute('data-res-lite'));
@@ -566,10 +575,91 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
 
   }
 
-  /* 인쇄: 화면 밖 칸도 모두 그린다 */
+  /* 긴 구분 접기(Item 131): 펴기 단추는 스크립트가 켜졌을 때만(html[data-res-fold]) 보인다.
+     나머지 칸은 화면에서만 감춘다 — until-found 를 아는 브라우저는 results-fold.ts 가 hidden="until-found"(찾기에 걸림)로 바꾸고
+     html[data-res-find] 를 붙인다. 인쇄는 아래 @media print 에서 모두 펼친 꼴. */
+  .res :global(.res-fold) {
+    display: none;
+  }
+
+  :global(html[data-res-fold]) .res :global(.res-fold) {
+    display: block;
+    margin-top: 16px;
+  }
+
+  @media screen {
+    :global(html[data-res-fold]:not([data-res-find])) .res :global(.res-cat:not([data-open]) .res-more) {
+      display: none;
+    }
+  }
+
+  /* until-found 칸은 브라우저가 그리기만 미룬다(content-visibility: hidden — 높이 0, 찾기에 걸림). 공용 [hidden] { display: none !important }
+     (global.css)를 이 칸에서만 되돌린다 — display: none 이면 찾기가 못 찾는다. */
+  .res :global(.res-more[hidden='until-found']) {
+    display: block !important;
+  }
+
+  .res :global(ul.res-more[hidden='until-found']) {
+    display: grid !important;
+  }
+
+  .res :global(.res-fold__btn) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: var(--btn-h);
+    padding: 0 16px;
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
+    color: var(--c-ink);
+    font-family: var(--f-display);
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.3;
+    cursor: pointer;
+  }
+
+  .res :global(.res-fold__btn::after) {
+    content: '';
+    width: 8px;
+    height: 8px;
+    margin-left: 10px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+  }
+
+  .res :global(.res-fold__btn[aria-expanded='true']::after) {
+    transform: translateY(2px) rotate(-135deg);
+  }
+
+  .res :global(.res-fold__btn:focus-visible) {
+    outline: 2px solid var(--c-accent);
+    outline-offset: 2px;
+  }
+
+  @media (min-width: 768px) {
+    .res :global(.res-fold__btn) {
+      max-width: 320px;
+      margin-right: auto;
+      margin-left: auto;
+    }
+  }
+
+  /* 인쇄: 화면 밖 칸도 모두 그린다. 접힌 나머지 칸도 펼친 꼴, 펴기 단추는 찍지 않는다 */
   @media print {
     .res :global(.res-cat) {
       content-visibility: visible;
+    }
+
+    .res :global(.res-more[hidden='until-found']) {
+      content-visibility: visible;
+    }
+
+    .res :global(.res-fold) {
+      display: none;
     }
 
     .res :global(.res-jump) {
