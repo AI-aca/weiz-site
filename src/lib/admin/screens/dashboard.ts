@@ -8,6 +8,9 @@
  *   이번 주 설명회 카드마다 [설명회·간담회에서 보기](그 일정 열기, 관리자 점검 N4).
  * 조회수 많은 글(Item 156, 원장님 승인 2026-12-17): 이번 주 설명회 아래에 공개 글 5건(조회 1회 이상, 많은 순).
  *   원장님은 머리글 센터 선택을 따르고(전체면 통합 글 포함 모두), 운영실은 자기 센터 글만(RLS 도 같은 범위). 위 요약 칸 수는 그대로.
+ * 이번 달 예약 · 센터별(Item 166 가-13): 건수 칸 바로 아래 표 — 센터마다 종류별 건수 · 합계 · 새 예약(아직 상태를 바꾸지 않은 건).
+ *   이번 달 = 한국 시간 1일 0시부터 접수, 취소도 세고 숨긴 예약은 세지 않는다(새 예약 건수 칸과 같은 규칙). 원장님은 머리글 센터 선택을 따르고
+ *   (전체면 다섯 센터 모두 + 합계 줄), 운영실은 자기 센터 한 줄(ctx.scope · RLS 같은 범위). 줄 칸(center_id · kind · status)만 읽어 화면에서 센다.
  */
 import type { AdminContext } from '../boot';
 import { emptyText, formatDateTime, h, loadErrorText, notice } from '../dom';
@@ -15,6 +18,8 @@ import { centerReviewCounts, loadQueue, queueCard, type CountPlace } from '../re
 import { readTopViews, viewsCount, type TopView } from '../post-views';
 import { HIDDEN_COLUMN, hiddenColumnReady } from '../inquiry-hide';
 import { POST_TYPE_LABEL, type PostType } from '../../posts';
+import { kstMonthRange } from '../inquiry-find';
+import { INQUIRY_KIND } from '../labels';
 
 /** 대시보드 확인 대기 목록에 보이는 건수(시안: 오래된 순 3건) */
 const QUEUE_PREVIEW = 3;
@@ -75,6 +80,76 @@ function viewCard(item: TopView, ctx: AdminContext): HTMLElement {
   );
 }
 
+/** 이번 달 요약에서 한 번에 읽는 줄 수 · 최대(넘으면 안내) */
+const MONTH_PAGE = 1000;
+const MONTH_MAX = 20000;
+
+type MonthRow = { center_id: string | null; kind: string | null; status: string | null };
+
+export const MONTH_TEXT = {
+  title: (label: string) => `이번 달 예약 · 센터별(${label})`,
+  help: '이번 달 1일부터 접수한 예약입니다. 취소한 예약도 세고, 숨긴 예약은 세지 않습니다. 새 예약은 아직 처리 상태를 바꾸지 않은 건입니다.',
+  center: '센터',
+  total: '합계',
+  fresh: '새 예약',
+  /** 표 상자(좁으면 옆으로 밀림 — 키보드로도 밀 수 있게 초점을 받는다) 이름. 칸 제목과 다르게(같은 이름 영역 둘 — axe landmark-unique) */
+  tableLabel: '센터별 예약 건수 표',
+  all: '전체',
+  error: '이번 달 예약을 불러오지 못했습니다.',
+  capped: (n: number) => `건수가 많아 앞 ${n}건만 셌습니다.`,
+} as const;
+
+/** 이번 달 예약 줄(center_id · kind · status)을 다 읽는다. 숨김 칸이 없는 DB(묶음 HV 미적용)면 칸 없이 다시 */
+async function readMonth(ctx: AdminContext, range: { gte: string; lt: string }, hiddenReady: () => Promise<boolean | null>): Promise<{ rows: MonthRow[]; capped: boolean } | { error: { message?: string; code?: string } }> {
+  const read = async (withHidden: boolean) => {
+    const rows: MonthRow[] = [];
+    for (let from = 0; from < MONTH_MAX; from += MONTH_PAGE) {
+      let q = ctx.supabase.from('inquiries').select('center_id,kind,status').gte('created_at', range.gte).lt('created_at', range.lt);
+      if (ctx.scope) q = q.eq('center_id', ctx.scope);
+      if (withHidden) q = q.is(HIDDEN_COLUMN, null);
+      const { data, error } = await q.order('created_at', { ascending: false }).range(from, from + MONTH_PAGE - 1);
+      if (error) return { error };
+      const page = (data ?? []) as MonthRow[];
+      rows.push(...page);
+      if (page.length < MONTH_PAGE) return { rows, capped: false };
+    }
+    return { rows, capped: true };
+  };
+  const first = await read(true);
+  if (!('error' in first)) return first;
+  return (await hiddenReady()) === false ? read(false) : first;
+}
+
+/** 센터별 표: 줄 = 센터(범위 안), 칸 = 종류별 · 합계 · 새 예약. 센터가 둘 이상이면 맨 아래 합계 줄 */
+function monthTable(rows: MonthRow[], ctx: AdminContext, label: string): HTMLElement {
+  const centers = ctx.scope ? [ctx.scope] : ctx.centers.map((c) => c.id);
+  const kinds = INQUIRY_KIND.map((k) => k.value);
+  const tally = (pick: (r: MonthRow) => boolean) => {
+    const of = rows.filter(pick);
+    return [...kinds.map((k) => of.filter((r) => r.kind === k).length), of.length, of.filter((r) => r.status === 'new').length];
+  };
+  const line = (name: string, nums: number[], id: string | null, foot = false) =>
+    h(
+      'tr',
+      foot ? { 'data-month-total': '' } : { 'data-month-center': id ?? '' },
+      h('th', { scope: 'row' }, name),
+      nums.map((n, i) => h('td', i === nums.length - 1 && n > 0 ? { 'data-month-new': String(n), class: 'adm-month__new' } : {}, String(n))),
+    );
+  const body = centers.map((id) => line(ctx.centerName(id), tally((r) => r.center_id === id), id));
+  return h(
+    'div',
+    { class: 'adm-month-wrap', role: 'region', 'aria-label': MONTH_TEXT.tableLabel, tabindex: 0 },
+    h(
+      'table',
+      { class: 'adm-month', 'data-month-table': '' },
+      h('caption', { class: 'sr-only' }, MONTH_TEXT.title(label)),
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, MONTH_TEXT.center), INQUIRY_KIND.map((k) => h('th', { scope: 'col' }, k.label)), h('th', { scope: 'col' }, MONTH_TEXT.total), h('th', { scope: 'col' }, MONTH_TEXT.fresh))),
+      h('tbody', {}, body),
+      centers.length > 1 ? h('tfoot', {}, line(MONTH_TEXT.all, tally(() => true), null, true)) : null,
+    ),
+  );
+}
+
 export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Promise<void> {
   const stats = h('div', { class: 'adm-stats' }, h('p', { class: 'adm-count', role: 'status' }, '불러오는 중…'));
   const queueBox = ctx.isOwner
@@ -86,10 +161,21 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
     { class: 'adm-section', 'aria-labelledby': 'adm-views', 'data-dashboard-views': '' },
     h('h2', { id: 'adm-views', class: 'adm-h2' }, '조회수 많은 글'),
   );
-  body.append(stats, ...(queueBox ? [queueBox] : []), weekBox, viewsBox);
+  const month = kstMonthRange(Date.now());
+  const monthBox = h(
+    'section',
+    { class: 'adm-section', 'aria-labelledby': 'adm-month', 'data-dashboard-month': '' },
+    h('h2', { id: 'adm-month', class: 'adm-h2' }, MONTH_TEXT.title(month.label)),
+    h('p', { class: 'adm-help' }, MONTH_TEXT.help),
+    h('p', { class: 'adm-count', role: 'status', 'data-month-loading': '' }, '불러오는 중…'),
+  );
+  body.append(stats, monthBox, ...(queueBox ? [queueBox] : []), weekBox, viewsBox);
 
   // 새 예약 수: 숨긴 예약은 빼고 센다(Item 160 숨기기). 숨김 칸이 없는 DB(묶음 HV 미적용)면 칸 없이 다시 센다 — 건수는 HEAD 라 오류 글이 비므로
   // 실패하면 칸이 있는지 한 번 물어본다(../inquiry-hide.ts hiddenColumnReady)
+  // 숨김 칸이 있는지는 한 번만 묻는다(새 예약 건수 · 이번 달 표가 같이 쓴다)
+  let hiddenAsk: Promise<boolean | null> | null = null;
+  const hiddenReady = () => (hiddenAsk ??= hiddenColumnReady(ctx.supabase));
   const countNew = (withHidden: boolean) => {
     let q = ctx.supabase.from('inquiries').select('id', { count: 'exact', head: true }).eq('status', 'new');
     if (ctx.scope) q = q.eq('center_id', ctx.scope);
@@ -98,12 +184,23 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   const inquiries = (async () => {
     const first = await countNew(true);
     if (!first.error) return first;
-    return (await hiddenColumnReady(ctx.supabase)) === false ? countNew(false) : first;
+    return (await hiddenReady()) === false ? countNew(false) : first;
   })();
 
   const { start, end } = kstWeekRange();
   let events = ctx.supabase.from('events').select('id,title,event_at,location,center_id').gte('event_at', start).lt('event_at', end).order('event_at');
   if (ctx.scope) events = events.or(`center_id.eq.${ctx.scope},center_id.is.null`);
+
+  // 이번 달 요약은 다른 칸을 기다리지 않고 따로 그린다(못 읽으면 이 칸에만 안내)
+  void readMonth(ctx, month, hiddenReady).then((m) => {
+    monthBox.querySelector('[data-month-loading]')?.remove();
+    if ('error' in m) {
+      monthBox.append(notice(`${MONTH_TEXT.error} ${loadErrorText(m.error)}`, 'error'));
+      return;
+    }
+    monthBox.append(monthTable(m.rows, ctx, month.label));
+    if (m.capped) monthBox.append(h('p', { class: 'adm-help' }, MONTH_TEXT.capped(m.rows.length)));
+  });
 
   const [inq, ev, queue, own, top] = await Promise.all([
     inquiries,

@@ -18,6 +18,7 @@ import { resultScenarios } from './results.e2e.mjs';
 import { polishScenarios } from './polish.e2e.mjs';
 import { inquiryDeleteScenarios } from './inquiry-delete.e2e.mjs';
 import { inquiryHideScenarios } from './inquiry-hide.e2e.mjs';
+import { inquiryFindScenarios } from './inquiry-find.e2e.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
@@ -2936,6 +2937,9 @@ async function main() {
 
     // 예약 숨기기(Item 160 1단계 — 센터 관리자 · 총괄 · 숨긴 예약 보기 · 되돌리기 · 칸 없는 DB · 대시보드 건수 · 늦은 응답, inquiry-hide.e2e.mjs)
     await inquiryHideScenarios({ scenario, newPage, ref, base: BASE });
+
+    // 운영 점검 1차(Item 166 — 예약함 찾기 · 기간 · 설명회 거르기 · 신청자 보기 · 대시보드 이번 달 예약 · 합격 실적 내려받기, inquiry-find.e2e.mjs)
+    await inquiryFindScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

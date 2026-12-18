@@ -290,8 +290,13 @@ export async function inquiryHideScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/`);
       await page.locator('[data-stat="새 예약"] .adm-stat__value', { hasText: '7건' }).waitFor();
       assert.equal(await page.locator('.adm-stats .adm-notice--error').count(), 0, '건수 오류가 보임');
-      const asked = log.filter((l) => l.table === 'inquiries').map((l) => `${l.method} ${l.search.includes('hidden_at') ? 'hidden' : 'plain'}`);
+      // 이번 달 예약 표(Item 166 — select=center_id,kind,status)는 따로 센다: 같은 규칙(숨김 칸으로 → 없으면 칸 없이)
+      const month = (l) => l.search.includes('select=center_id,kind,status');
+      const asked = log.filter((l) => l.table === 'inquiries' && !month(l)).map((l) => `${l.method} ${l.search.includes('hidden_at') ? 'hidden' : 'plain'}`);
       assert.deepEqual(asked, ['HEAD hidden', 'GET hidden', 'HEAD plain']);
+      const monthAsked = log.filter((l) => l.table === 'inquiries' && month(l)).map((l) => (l.search.includes('hidden_at') ? 'hidden' : 'plain'));
+      assert.deepEqual(monthAsked, ['hidden', 'plain'], `이번 달 표 읽기 ${monthAsked}`);
+      await page.locator('[data-month-table]').waitFor();
     }
   });
 
