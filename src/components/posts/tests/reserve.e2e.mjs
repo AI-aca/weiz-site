@@ -418,7 +418,7 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
   const SUNDAY = '일요일은 온라인 예약을 받지 않습니다. 평일 · 토요일 날짜를 골라 주세요.';
   assert.equal(await d.locator('[data-day-hint]').getAttribute('hidden'), null, '알림 줄은 hidden 없이 늘 그려 둔다');
   // 학생 이름 칸 아래 형제 · 남매 안내(창 안 예약도 같은 양식 — 방문자 점검 2026-12-19 다7)
-  assert.match((await d.locator('[data-sibling-hint]').textContent()) ?? '', /^자녀가 둘 이상이면 한 명씩 예약해 주세요\./);
+  assert.match((await d.locator('[data-sibling-hint]').textContent()) ?? '', /^학생이 둘 이상이면 한 명마다 따로 예약해 주세요\./);
   assert.equal(await d.locator('[data-sibling-hint]').isVisible(), true, '창 안 예약: 형제 안내 줄');
   // 토요일 오후를 고른 뒤 일요일로 바꾸면 비웠다고 알리고, 평일로 다시 바꾸면 그 알림을 거둔다(방문자 점검 2026-12-19 나3)
   const saturday = await page.evaluate(() => {
