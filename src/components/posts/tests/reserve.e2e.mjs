@@ -451,6 +451,31 @@ test('창 안 예약: 통합 설명회는 통합 화면에서 센터를 고른�
   }
 });
 
+test('창 안 예약: 정원이 차서 막 닫힌 일정(마지막 자리를 놓침, 묶음 SX)은 "방금 마감되었습니다" + 센터 전화 · 360 · 1280', async () => {
+  for (const width of [360, 1280]) {
+    const r = await open('/songdo/notices/', width, { reject: '정원이 차서 신청이 마감된 설명회입니다.' });
+    await settle(r.page);
+    await card(r.page, '[가짜] 중등 학부모 간담회 안내').locator('[data-slot="ev-reserve"]').click();
+    await reserveReady(r.page);
+    await r.page.evaluate(() => new Promise((res) => setTimeout(res, 3100)));
+    await fillPerson(r.page);
+    await r.page.locator('dialog.pmodal [data-submit]').click();
+    await r.page.locator('dialog.pmodal [data-submit-error]:not([hidden])').waitFor();
+    assert.equal(r.posts.length, 1);
+    const reason = (await r.page.locator('dialog.pmodal [data-submit-reason]').textContent()) ?? '';
+    // 센터 전화: 확정된 번호면 번호 + [센터 전화 걸기](tel:), 아직 자리표시([…전화번호])면 그 글 그대로(걸기 단추는 번호가 있을 때만)
+    const m = /^방금 마감되었습니다\. 남은 자리는 (\d[\d-]+|\[[^\]]+\])(으로|로) 문의해 주세요\.$/.exec(reason);
+    assert.ok(m, reason);
+    assert.equal(await r.page.locator('dialog.pmodal [data-submit-generic]').isHidden(), true);
+    const call = r.page.locator('dialog.pmodal [data-submit-error] [data-center-phone-link]');
+    assert.equal(await call.isVisible(), /^\d/.test(m[1]), '센터 전화 걸기 단추(번호가 있을 때만)');
+    if (/^\d/.test(m[1])) assert.match((await call.getAttribute('href')) ?? '', /^tel:\d+$/);
+    await shot(r.page, `reserve-full-${width}.png`);
+    assert.deepEqual(r.errors, []);
+    await r.context.close();
+  }
+});
+
 test('스크립트가 없으면 카드 [참석 예약]은 예약 화면으로 그냥 이동', async () => {
   const { page, context } = await open('/songdo/notices/', 360, { js: false });
   await card(page, '[가짜] 중등 학부모 간담회 안내').locator('[data-slot="ev-reserve"]').click();

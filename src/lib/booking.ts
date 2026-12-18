@@ -2,10 +2,11 @@
  * 예약(inquiries) 제출 규칙(docs/06). 수강신청은 쓰지 않는다(원장님 결정 2026-11-30: 진단 후 운영실이 반 배정).
  * - 입력 정리·검증, DB 행 만들기, 스팸 1단계(허니팟·3초·1분), 제출(.insert() 만)을 담는다.
  * - Supabase 클라이언트는 호출하는 쪽이 getSupabase() 로 받아 넘긴다.
- *   이 파일은 ./phone.ts · ./post-event.ts(설명회 신청 가능 판정, 다른 모듈을 import 하지 않음) 말고 다른 모듈을 import 하지 않아 node --test 로 바로 시험할 수 있다
+ *   이 파일은 ./phone.ts · ./post-event.ts(설명회 신청 가능 판정, 다른 모듈을 import 하지 않음) · ./josa.ts(조사, import 없음) 말고 다른 모듈을 import 하지 않아 node --test 로 바로 시험할 수 있다
  *   (src/components/forms/tests/).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { euroRo } from './josa.ts';
 import { phoneTelHref } from './phone.ts';
 import {
   canApply,
@@ -372,8 +373,23 @@ export const EVENT_REJECT_TEXT: readonly { db: string; text: string }[] = [
   { db: '신청할 수 없는 설명회입니다.', text: '고른 설명회·간담회·행사는 지금 신청할 수 없습니다. 목록을 새로 불러왔으니 다른 일정을 골라 주세요.' },
 ];
 
-export function eventRejectText(error: string | undefined): string | null {
+/**
+ * 정원이 차서 닫힌 일정에 늦게 낸 신청(마지막 자리를 놓침 — supabase/seats-export.sql 묶음 SX 의 inquiries_event_guard).
+ * 묶음이 없는 DB 는 이 문구를 보내지 않는다(관리자가 [마감]한 일정은 위 '신청이 마감된 설명회입니다.' 그대로).
+ */
+export const EVENT_FULL_DB = '정원이 차서 신청이 마감된 설명회입니다.';
+
+/** 마지막 자리를 놓친 사람에게(네 예약 화면 같은 글 — 통합 메인 · 센터 메인 · /reserve/ · 글 안 예약 창): "방금 마감" + 센터 전화 */
+export function eventFullText(phoneText: string): string {
+  const phone = phoneText.trim() || '센터 전화';
+  return `방금 마감되었습니다. 남은 자리는 ${phone}${euroRo(phone)} 문의해 주세요.`;
+}
+
+/** 거절 문구 → 방문자 안내. phoneText: 고른 센터 전화 글(정원이 차서 닫힘 안내에 넣는다 — 없으면 "센터 전화") */
+export function eventRejectText(error: string | undefined, phoneText = '센터 전화'): string | null {
   if (!error) return null;
+  // 정원 문구가 '신청이 마감된 설명회입니다.'를 품고 있어 먼저 본다
+  if (error.includes(EVENT_FULL_DB)) return eventFullText(phoneText);
   return EVENT_REJECT_TEXT.find((r) => error.includes(r.db))?.text ?? null;
 }
 
