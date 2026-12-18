@@ -3277,6 +3277,13 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     color: var(--c-muted);
   }
 
+  /* 상태 줄 조각은 줄 폭을 넘지 않게(관리자 점검 1219 R-1 — 360 에서 "저장 안 됨"이 오른쪽에서 잘린 캡처, 이 환경 Chromium 에서는 재현 안 됨) */
+  .adm-status-line > * {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
   .adm-done-box {
     display: grid;
     gap: 6px;
@@ -4692,6 +4699,7 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
 
   .adm-diff__head {
     margin: 0;
+    font-size: 16px;
     font-weight: 700;
   }
 

@@ -380,7 +380,7 @@ const LIST_MARK_RE = /^\s*(?:[-*•·]|\d{1,3}[.)])\s+/;
 
 /** 내신 우수자 본문의 명단 같은 줄(명단 블록 밖) — 표 줄 · 점수로 끝나는 줄 */
 export interface HonorRow {
-  /** 줄 자리("본문 표 1 2째 줄" · "본문 5째 줄") */
+  /** 줄 자리("본문 1번째 표 2째 줄" · "본문 5째 줄") */
   where: string;
   /** 줄 글자(표는 칸을 " · "로 이음) */
   sentence: string;
@@ -406,7 +406,7 @@ export function honorRows(text: string): HonorRow[] {
     b.rows.forEach((row, j) => {
       const cells = row.map((c) => inlineText(c).trim());
       out.push({
-        where: `본문 표 ${t} ${j + 1}째 줄`,
+        where: `본문 ${t}번째 표 ${j + 1}째 줄`,
         sentence: cells.join(' · '),
         name: cells[nameCol >= 0 ? nameCol : 0] ?? '',
         named: nameCol >= 0,

@@ -18,7 +18,7 @@ test('내신 우수자 글: 이름 머리 칸이 있는 본문 표 — 실명 �
   const names = hits.filter((x) => x.kind === 'roster_name');
   const scores = hits.filter((x) => x.kind === 'roster_score');
   assert.equal(names.length, 1);
-  assert.equal(names[0].where, '본문 표 1 1째 줄');
+  assert.equal(names[0].where, '본문 1번째 표 1째 줄');
   assert.equal(names[0].match, '');
   assert.ok(!JSON.stringify(hits).includes('김민수'), '실명 글자는 검사 결과에 적지 않는다');
   assert.equal(scores.length, 1);

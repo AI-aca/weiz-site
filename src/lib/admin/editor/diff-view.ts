@@ -107,7 +107,7 @@ export function keptDiff(rows: readonly DiffRow[], extra: DiffRow | null = null)
   return h(
     'div',
     { class: 'adm-diff', 'data-kept-diff': '' },
-    h('p', { class: 'adm-diff__head' }, `${KEPT_TAGS.head} ${all.length}곳`),
+    h('h2', { class: 'adm-diff__head' }, `${KEPT_TAGS.head} ${all.length}곳`),
     all.length ? all.map((r) => diffBlock(r, KEPT_TAGS)) : h('p', { class: 'adm-help' }, KEPT_TAGS.same),
   );
 }
