@@ -1,0 +1,545 @@
+/**
+ * 관리자 점검 고침 2차(Item 166 — 보고서 admin-walk-1219 R6qat57P7ygfkGA) 가짜 응답 시험. 실제 DB 에 닿지 않는다.
+ * admin-mock.e2e.mjs 가 같은 미리보기 서버 · 브라우저로 이어서 부른다(CI 의 admin-mock 단계). 일부만: ONLY=점검 고침 2차.
+ * 예약함: B-1 한꺼번에 참석 · 불참(+ 되돌리기) · B-6 설명회 참석 이름 · A-1 같은 연락처 · A-4 직접 넣은 예약 예약확정 · A-2/B-4 설명회 줄 · 자리 ·
+ *   A-5 휴대폰 거르기 접기 · A-6 저장 못 한 메모 되살리기 · X-1 날짜 꼴. 캡처: reports/admin-mock/fix2-*.png
+ */
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { MANAGER, OWNER, ROOT, CENTERS, checkScreen, mock } from './mock.mjs';
+import { tables as auditTables } from '../../../../scripts/admin-audit/screens.mjs';
+import { EV as EVA, NP as NPA } from './event.e2e.mjs';
+import { FAKE_RESULT_ENTRIES } from '../../../../verify/fake-data.mjs';
+
+const OUT = path.join(ROOT, 'reports', 'admin-mock');
+const shot = (page, name) => page.screenshot({ path: path.join(OUT, `fix2-${name}.png`), fullPage: true });
+const EV = { title: '[가짜] 겨울 설명회', event_at: '2099-01-10T05:00:00Z' };
+
+/** 묶음 SX(불참) · IE(직접 넣기)가 있는 DB + 설명회 ev-1 신청자 */
+function fixTables() {
+  const t = auditTables();
+  t.seats_bundle = {};
+  t.inquiry_edit_bundle = {};
+  t.audit_logs = [];
+  for (const e of t.events) Object.assign(e, { closed_reason: null, over_capacity_ok: false });
+  for (const r of t.inquiries) Object.assign(r, { privacy_method: 'form', entered_by: null, entered_by_name: null });
+  const base = t.inquiries.find((r) => r.id === 'inq-3');
+  t.inquiries.push(
+    { ...base, id: 'inq-e1', student_name: '가짜참가일', parent_phone: '01020202020', status: 'new', created_at: '2026-11-20T01:00:00Z', events: { ...EV } },
+    { ...base, id: 'inq-e2', student_name: '가짜참가이', parent_phone: '01030303030', status: 'booked', created_at: '2026-11-19T01:00:00Z', events: { ...EV } },
+    { ...base, id: 'inq-e3', student_name: '가짜취소생', parent_phone: '01040404040', status: 'canceled', created_at: '2026-11-18T01:00:00Z', events: { ...EV } },
+    // 진단 테스트 완료(이름은 "완료" 그대로)
+    { ...t.inquiries.find((r) => r.id === 'inq-4'), id: 'inq-td', student_name: '가짜진단끝', parent_phone: '01050505050', status: 'done', created_at: '2026-11-17T01:00:00Z' },
+  );
+  t.centers = CENTERS.map((c) => ({ ...c, hours: '월–토 운영 (일 휴무)' }));
+  return t;
+}
+
+/** 신청 수(취소 · 불참 제외) HEAD: 지금 표로 센다(상태를 바꾸면 따라 바뀐다) */
+const seatCounts = (t) => ({
+  inquiries: (search) => {
+    const m = /event_id=eq\.([^&]+)/.exec(search);
+    if (!m) return t.inquiries.filter((r) => r.status === 'new').length;
+    return t.inquiries.filter((r) => r.event_id === m[1] && !['canceled', 'no_show'].includes(r.status)).length;
+  },
+});
+
+function dialogs(page) {
+  const seen = [];
+  page.removeAllListeners('dialog');
+  page.on('dialog', (d) => {
+    seen.push(d.message());
+    void d.accept();
+  });
+  return seen;
+}
+
+async function catchDownloads(page) {
+  await page.addInitScript(() => {
+    window.__downloads = [];
+    const make = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob) => {
+      window.__lastBlob = blob;
+      return make(blob);
+    };
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.download) {
+        const blob = window.__lastBlob;
+        window.__downloads.push({ name: this.download, text: blob ? blob.text() : Promise.resolve('') });
+        return;
+      }
+      return click.call(this);
+    };
+  });
+  return () => page.evaluate(() => Promise.all(window.__downloads.map(async (d) => ({ name: d.name, text: await d.text }))));
+}
+
+/** 가짜 응답은 .select() 없는 고치기(상세 창 상태 단추)를 표에 남기지 않는다 — 상태만 표에 옮겨 신청 수(HEAD)가 따라오게 */
+const keepStatus = ({ table, method, body, row }) => {
+  if (table === 'inquiries' && method === 'PATCH' && row && typeof body?.status === 'string') row.status = body.status;
+  return null;
+};
+/** 오늘(서울)부터 이틀 넘게 지난 토요일 */
+function nextSaturday() {
+  const d = new Date(Date.now() + 9 * 3_600_000);
+  d.setUTCDate(d.getUTCDate() + 2);
+  while (d.getUTCDay() !== 6) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+const statusOf = (t, id) => t.inquiries.find((r) => r.id === id)?.status;
+const card = (page, name) => page.locator('.adm-list .adm-card', { hasText: name }).first();
+
+export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) {
+  for (const width of [360, 1280]) {
+    await scenario(`점검 고침 2차 B-1 ${width}px 센터 관리자: 설명회를 고르면 [참석 · 불참 한꺼번에 표시] — 고르기 · 한 줄 확인 · 표시 · [되돌리기] · 불참`, async () => {
+      const page = await newPage(width);
+      const t = fixTables();
+      await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t) });
+      dialogs(page);
+      await page.goto(`${base}/admin/inquiries/?event=ev-1`);
+      const tools = page.locator('[data-bulk-tools]:not([hidden])');
+      await tools.waitFor();
+      await page.locator('[data-event-seat]', { hasText: '정원 30명 중' }).waitFor();
+      assert.match(await page.locator('[data-event-seat]').textContent(), /^고른 설명회: 정원 30명 중 3명 · 받는 중$/);
+      await card(page, '가짜참가일').waitFor();
+      await shot(page, `bulk-list-${width}`);
+      await page.locator('[data-bulk-open]').click();
+      const dlg = page.locator('dialog[open][data-bulk-dialog]');
+      await dlg.locator('[data-bulk-row]').first().waitFor();
+      // 취소한 신청은 고르기에 없다 · 이름순
+      const names = await dlg.locator('.adm-bulk__rows li').allTextContents();
+      assert.ok(!names.some((n) => n.includes('가짜취소생')), names.join('|'));
+      assert.ok(names.some((n) => n.includes('가짜셋') && n.includes('참석')), '완료(done)는 참석으로 보임');
+      await dlg.locator('[data-bulk-row="inq-e1"]').check();
+      await dlg.locator('[data-bulk-row="inq-e2"]').check();
+      await dlg.locator('[data-bulk-to="done"]').click();
+      assert.equal(await dlg.locator('[data-bulk-confirm-text]').textContent(), '2명을 "참석"(으)로 표시합니다. 맞으면 [표시하기]를 누르세요.');
+      // 확인 전에는 아무것도 바뀌지 않는다
+      assert.equal(statusOf(t, 'inq-e1'), 'new');
+      await checkScreen(page, `한꺼번에 표시 확인 ${width}`, width);
+      await shot(page, `bulk-confirm-${width}`);
+      await dlg.locator('[data-bulk-go]').click();
+      await dlg.locator('[data-bulk-result-text]', { hasText: '표시했습니다' }).waitFor();
+      assert.equal(await dlg.locator('[data-bulk-result-text]').textContent(), '2명을 "참석"(으)로 표시했습니다.');
+      assert.equal(statusOf(t, 'inq-e1'), 'done');
+      assert.equal(statusOf(t, 'inq-e2'), 'done');
+      await shot(page, `bulk-done-${width}`);
+      // 되돌리기: 바꾸기 전 상태(새 예약 · 예약확정)로
+      await dlg.locator('[data-bulk-undo]').click();
+      await dlg.locator('[data-bulk-result-text]', { hasText: '되돌렸습니다' }).waitFor();
+      assert.equal(statusOf(t, 'inq-e1'), 'new');
+      assert.equal(statusOf(t, 'inq-e2'), 'booked');
+      // 불참(묶음 SX 가 있는 DB)
+      await dlg.locator('[data-bulk-row="inq-e2"]').check();
+      await dlg.locator('[data-bulk-to="no_show"]').click();
+      await dlg.locator('[data-bulk-go]').click();
+      await dlg.locator('[data-bulk-result-text]', { hasText: '"불참"(으)로 표시했습니다' }).waitFor();
+      assert.equal(statusOf(t, 'inq-e2'), 'no_show');
+      // 닫으면 목록을 다시 읽어 카드 상태가 바뀐다
+      await dlg.locator('[data-bulk-close]').click();
+      await card(page, '가짜참가이').locator('[data-status-badge="no_show"]').waitFor();
+    });
+  }
+
+  await scenario('점검 고침 2차 B-6 360px 센터 관리자: 설명회 참석 예약의 완료는 "참석"(카드 · 상세 · 칩), 진단 테스트 완료는 "완료" 그대로', async () => {
+    const page = await newPage(360);
+    const t = fixTables();
+    await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t) });
+    await page.goto(`${base}/admin/inquiries/`);
+    await card(page, '가짜셋').waitFor();
+    assert.equal(await card(page, '가짜셋').locator('[data-status-badge]').textContent(), '참석');
+    assert.equal(await card(page, '가짜진단끝').locator('[data-status-badge]').textContent(), '완료');
+    // 종류를 고르지 않은 상태 칩: "완료 · 참석"
+    assert.ok((await page.locator('[data-list-filter].adm-chips .adm-chip').allTextContents()).includes('완료 · 참석'));
+    await card(page, '가짜셋').click();
+    const dlg = page.locator('dialog[open]');
+    await dlg.waitFor();
+    const buttons = await dlg.locator('.adm-chips .adm-chip').allTextContents();
+    assert.ok(buttons.includes('참석') && !buttons.includes('완료'), buttons.join('|'));
+    await shot(page, 'attend-detail-360');
+    await page.keyboard.press('Escape');
+    // 설명회를 고르면 칩도 "참석"
+    await page.goto(`${base}/admin/inquiries/?event=ev-1`);
+    await page.locator('[data-bulk-tools]:not([hidden])').waitFor();
+    assert.ok((await page.locator('[data-list-filter].adm-chips .adm-chip').allTextContents()).includes('참석'));
+  });
+
+  await scenario('점검 고침 2차 B-6 · X-1 1280px 총괄 내려받기: 상태 칸 "참석" · 희망일도 "2026. 12. 05." 꼴(한 파일 한 꼴)', async () => {
+    const page = await newPage(1280);
+    const t = fixTables();
+    const files = await catchDownloads(page);
+    await mock(page, ref, { admin: OWNER, tables: t, counts: seatCounts(t) });
+    dialogs(page);
+    await page.goto(`${base}/admin/inquiries/`);
+    await card(page, '가짜셋').waitFor();
+    await page.getByRole('button', { name: '엑셀용 파일 내려받기' }).click();
+    await page.waitForFunction(() => window.__downloads.length > 0);
+    const [file] = await files();
+    const lines = file.text.replace(/^\uFEFF/, '').split(/\r?\n/);
+    const row = lines.find((l) => l.includes('가짜셋'));
+    assert.match(row, /,참석,/, row);
+    const test = lines.find((l) => l.includes('가짜학생'));
+    assert.match(test, /2026\. 12\. 05\./, test);
+    assert.doesNotMatch(test, /2026-12-05/, test);
+    assert.match(lines.find((l) => l.includes('가짜진단끝')), /,완료,/);
+  });
+
+  for (const width of [360, 1280]) {
+    await scenario(`점검 고침 2차 A-1 ${width}px 센터 관리자: 같은 연락처의 다른 열린 예약 — 카드 꼬리표 · 상세 한 줄 · [같은 연락처 예약 보기] · 넣기 양식 알림(막지 않음)`, async () => {
+      const page = await newPage(width);
+      const t = fixTables();
+      // 가짜학생(010-1234-5678, 새 예약)과 같은 번호의 형제 예약(숫자만 적음) · 끝난 예약(완료 — 세지 않음)
+      t.inquiries.push(
+        { ...t.inquiries.find((r) => r.id === 'inq-1'), id: 'inq-sib', student_name: '가짜형제', parent_phone: '01012345678', status: 'booked', created_at: '2026-11-21T01:00:00Z' },
+        { ...t.inquiries.find((r) => r.id === 'inq-1'), id: 'inq-old', student_name: '가짜지난번', parent_phone: '01012345678', status: 'done', created_at: '2026-10-01T01:00:00Z' },
+      );
+      const log = await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t) });
+      dialogs(page);
+      await page.goto(`${base}/admin/inquiries/`);
+      await card(page, '가짜학생').locator('.adm-badge', { hasText: '같은 연락처 1건 더' }).waitFor();
+      assert.equal(await card(page, '가짜지난번').locator('.adm-badge', { hasText: '같은 연락처' }).count(), 0, '끝난 예약에 꼬리표');
+      // 연락처는 요청 주소에 싣지 않는다(열린 예약을 읽어 화면에서 견줌)
+      assert.ok(!log.some((l) => l.table === 'inquiries' && /1234-?5678|12345678/.test(decodeURIComponent(l.search))), '연락처가 요청에 실림');
+      await shot(page, `same-contact-list-${width}`);
+      await card(page, '가짜학생').click();
+      const dlg = page.locator('dialog[open]');
+      await dlg.locator('[data-same-contact="1"]').waitFor();
+      assert.match(await dlg.locator('[data-same-contact]').textContent(), /같은 연락처의 다른 예약 1건이 열려 있습니다\. 형제 · 남매 예약일 수도 있으니 확인해 보세요\./);
+      await dlg.locator('[data-same-contact]').scrollIntoViewIfNeeded();
+      await shot(page, `same-contact-detail-${width}`);
+      await dlg.locator('[data-same-contact-show]').click();
+      await page.locator('.adm-count', { hasText: '3건' }).waitFor();
+      assert.deepEqual((await page.locator('.adm-list .adm-card__title').allTextContents()).map((s) => s.split(' · ')[0]).sort(), ['가짜지난번', '가짜학생', '가짜형제']);
+      // 넣기 양식: 연락처를 적으면 알림(형제일 수 있음 · 막지 않음)
+      await page.locator('[data-create-open]').click();
+      const form = page.locator('dialog[open][data-create-dialog]');
+      await form.getByLabel('학부모 연락처').fill('010-1234-5678');
+      await form.getByLabel('학부모 연락처').blur();
+      await form.locator('[data-form-same-contact="2"]').waitFor();
+      assert.match(await form.locator('[data-form-same-contact]').textContent(), /같은 연락처의 다른 예약 2건이 열려 있습니다\(형제 · 남매 예약일 수 있음/);
+      await form.locator('[data-form-same-contact] summary').click();
+      assert.match(await form.locator('.adm-same-contact').textContent(), /가짜형제 · 진단 테스트 · 예약확정/);
+      await checkScreen(page, `넣기 같은 연락처 ${width}`, width);
+      await shot(page, `same-contact-create-${width}`);
+    });
+  }
+
+  for (const width of [360, 1280]) {
+    await scenario(`점검 고침 2차 A-4 ${width}px 센터 관리자: 직접 넣은 예약의 처음 상태는 "예약확정"(넣은 뒤 상태 단추 고치기) · 실패면 새 예약으로 남았다고 알림`, async () => {
+      for (const fail of [false, true]) {
+        const page = await newPage(width);
+        const t = fixTables();
+        await mock(page, ref, {
+          admin: MANAGER,
+          tables: t,
+          counts: seatCounts(t),
+          keepInserts: true,
+          reject: fail ? ({ table, method, body }) => (table === 'inquiries' && method === 'PATCH' && body?.status ? '권한이 없습니다' : null) : null,
+        });
+        dialogs(page);
+        await page.goto(`${base}/admin/inquiries/`);
+        await page.locator('[data-create-open]').click();
+        const form = page.locator('dialog[open][data-create-dialog]');
+        await form.getByLabel('상담', { exact: true }).check();
+        await form.getByLabel('상담 방식').selectOption('phone');
+        await form.getByLabel('희망 날짜').fill(nextSaturday());
+        await form.getByLabel('희망 시간').selectOption('토요일 오후');
+        await form.getByLabel('학생 이름').fill('가짜전화생');
+        await form.getByLabel('학년').selectOption('유치부(7세)');
+        await form.getByLabel('학부모 연락처').fill('010-7777-0000');
+        await form.getByLabel('수학 교과').check();
+        await form.getByLabel('전화 · 방문으로 구두 안내함').check();
+        await form.locator('[data-create-save]').click();
+        const notice = page.locator('dialog[open]:not([data-create-dialog]) [data-detail-notice]');
+        await notice.waitFor();
+        const made = t.inquiries.find((r) => r.student_name === '가짜전화생');
+        assert.ok(made, '넣은 줄');
+        if (!fail) {
+          assert.equal(await notice.textContent(), '가짜전화생 님의 예약을 넣었습니다. 상태는 "예약확정"입니다.');
+          assert.equal(made.status, 'booked');
+          assert.equal(await page.locator('dialog[open]:not([data-create-dialog]) .adm-chips .adm-chip[aria-pressed="true"]').textContent(), '예약확정');
+          await shot(page, `create-booked-${width}`);
+        } else {
+          assert.match(await notice.textContent(), /상태를 "예약확정"으로 바꾸지 못해 "새 예약"으로 남았습니다/);
+          assert.equal(made.status, 'new');
+        }
+        await page.context().close();
+      }
+    });
+  }
+
+  for (const width of [360, 1280]) {
+    await scenario(`점검 고침 2차 A-2 · B-4 ${width}px 센터 관리자: 카드에 설명회 이름 · 일시, 자동 마감된 설명회 신청을 취소하면 "자리가 났습니다 · [마감 풀기]"`, async () => {
+      const page = await newPage(width);
+      const t = fixTables();
+      Object.assign(t.events.find((e) => e.id === 'ev-1'), { capacity: 3, is_closed: true, closed_reason: 'full' });
+      await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t), reject: keepStatus });
+      dialogs(page);
+      await page.goto(`${base}/admin/inquiries/`);
+      const meta = card(page, '가짜참가이').locator('.adm-card__meta', { hasText: '설명회:' });
+      await meta.waitFor();
+      await page.locator('.adm-card__meta', { hasText: '마감됨' }).first().waitFor();
+      assert.equal(await meta.textContent(), '설명회: [가짜] 겨울 설명회 · 2099. 01. 10. 14:00 · 마감됨');
+      await shot(page, `event-card-${width}`);
+      await card(page, '가짜참가이').click();
+      const dlg = page.locator('dialog[open]');
+      await dlg.locator('[data-detail-seat]', { hasText: '정원 3명 중 3명' }).waitFor();
+      assert.equal(await dlg.locator('[data-detail-seat]').textContent(), '설명회 자리: 정원 3명 중 3명 · 마감됨(정원이 차서 자동 마감)');
+      await dlg.getByRole('button', { name: '취소', exact: true }).click();
+      await dlg.locator('[data-status-done]', { hasText: '자리가 났습니다' }).waitFor();
+      assert.equal(
+        await dlg.locator('[data-status-done]').textContent(),
+        '상태를 "취소"로 바꿨습니다. 자리가 났습니다(정원 3명 중 2명 · 마감됨(정원이 차서 자동 마감)). 다시 받으려면 설명회·간담회 화면에서 [마감 풀기]를 누르세요.',
+      );
+      await checkScreen(page, `자리 남 안내 ${width}`, width);
+      await shot(page, `seat-freed-${width}`);
+    });
+  }
+
+  await scenario('점검 고침 2차 A-5 360px: 휴대폰 예약함은 찾기 칸 아래 거르기 칸을 접어 첫 카드가 첫 화면에 보인다(조건이 걸리면 펼침) · 1280 은 그대로', async () => {
+    const page = await newPage(360);
+    const t = fixTables();
+    await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t) });
+    await page.goto(`${base}/admin/inquiries/`);
+    await card(page, '가짜학생').waitFor();
+    const more = page.locator('[data-find-more]');
+    assert.equal(await more.evaluate((d) => d.open), false);
+    const top = await page.locator('.adm-list .adm-card').first().evaluate((el) => el.getBoundingClientRect().top);
+    assert.ok(top < 844, `첫 카드 위치 ${top}px(첫 화면 844px 안이어야)`);
+    await shot(page, 'filters-folded-360');
+    await more.locator('summary').click();
+    await page.locator('[data-filter-column="kind"]').selectOption('event');
+    await page.locator('[data-find-more] summary', { hasText: '조건 걸림' }).waitFor();
+    // 조건이 걸린 채 다시 열면(주소 ?event=) 펼쳐 둔다
+    await page.goto(`${base}/admin/inquiries/?event=ev-1`);
+    await page.locator('[data-bulk-tools]:not([hidden])').waitFor();
+    assert.equal(await page.locator('[data-find-more]').evaluate((d) => d.open), true);
+    await checkScreen(page, '예약함 거르기 접기 360', 360);
+    const wide = await newPage(1280);
+    await mock(wide, ref, { admin: MANAGER, tables: fixTables() });
+    await wide.goto(`${base}/admin/inquiries/`);
+    await card(wide, '가짜학생').waitFor();
+    assert.equal(await wide.locator('[data-find-more]').count(), 0);
+    await shot(wide, 'filters-1280');
+  });
+
+  await scenario('점검 고침 2차 A-6 360px: 메모 저장이 실패하면(로그인 만료 등) 적은 메모를 이 창에 남기고, 다시 열면 되살린다 · 저장하면 지운다', async () => {
+    const page = await newPage(360);
+    const t = fixTables();
+    let block = true;
+    await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t), reject: ({ table, method, body }) => (block && table === 'inquiries' && method === 'PATCH' && body && 'admin_memo' in body ? 'JWT expired' : null) });
+    await page.goto(`${base}/admin/inquiries/`);
+    await card(page, '가짜학생').click();
+    let dlg = page.locator('dialog[open]');
+    await dlg.locator('textarea').fill('[가짜] 내일 다시 전화');
+    await dlg.getByRole('button', { name: '메모 저장' }).click();
+    await dlg.locator('[data-memo-error]:not([hidden])').waitFor();
+    assert.match(await dlg.locator('[data-memo-error]').textContent(), /적은 메모는 이 창에 남겨 두었습니다/);
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await card(page, '가짜학생').click();
+    dlg = page.locator('dialog[open]');
+    await dlg.locator('[data-memo-restored]').waitFor();
+    assert.equal(await dlg.locator('textarea').inputValue(), '[가짜] 내일 다시 전화');
+    await shot(page, 'memo-restored-360');
+    block = false;
+    await dlg.getByRole('button', { name: '메모 저장' }).click();
+    await dlg.locator('[data-memo-done]:not([hidden])').waitFor();
+    assert.equal(await dlg.locator('[data-memo-restored]').count(), 0);
+    assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('weiz.admin.memo-draft.')).length), 0);
+  });
+
+  await scenario('점검 고침 2차 X-1 360px: 직접 넣기 설명회 고르기 · 예약함 설명회 거르기 모두 "2099. 01. 10. 14:00" 꼴', async () => {
+    const page = await newPage(360);
+    const t = fixTables();
+    await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t) });
+    dialogs(page);
+    await page.goto(`${base}/admin/inquiries/`);
+    await card(page, '가짜학생').waitFor();
+    const opts = await page.locator('[data-find-event] option').allTextContents();
+    assert.ok(opts.includes('2099. 01. 10. 14:00 [가짜] 겨울 설명회'), opts.join('|'));
+    await page.locator('[data-create-open]').click();
+    const form = page.locator('dialog[open][data-create-dialog]');
+    await form.locator('[data-create-kind="event"]').check();
+    await form.locator('#' + (await form.getByLabel(/참석할/).getAttribute('id')) + ' option', { hasText: '[가짜] 겨울 설명회' }).waitFor({ state: 'attached' });
+    const evOpts = await form.getByLabel(/참석할/).locator('option').allTextContents();
+    assert.ok(evOpts.some((o) => o.startsWith('2099. 01. 10. 14:00 [가짜] 겨울 설명회')), evOpts.join('|'));
+  });
+}
+
+/** 대시보드(A-3 · B-2 · C-2) · 설명회 날짜 · 장소 바뀜 안내(B-3) */
+export async function adminFix2DashScenarios({ scenario, newPage, ref, base }) {
+  const NOW = new Date().toISOString();
+  const lastMonth = new Date(Date.parse(`${new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 8)}01T00:00:00+09:00`) - 86_400_000).toISOString();
+  /** 이번 주 설명회 둘(정원 3 · 자동 마감 / 정원 없음) + 처리 전 예약: 이번 달 송도 1 · 지난달 송도 1 · 숨김 1 · 청라 1 */
+  const dashTables = () => {
+    const t = fixTables();
+    t.events = [
+      { ...t.events[0], id: 'ev-w1', title: '[가짜] 이번 주 설명회', event_at: NOW, capacity: 3, is_closed: true, closed_reason: 'full', status: 'published' },
+      { ...t.events[0], id: 'ev-w2', title: '[가짜] 이번 주 간담회', event_at: NOW, capacity: null, is_closed: false, closed_reason: null, status: 'published' },
+    ];
+    const base0 = t.inquiries.find((r) => r.id === 'inq-1');
+    t.inquiries = [
+      { ...base0, id: 'd1', status: 'new', created_at: NOW },
+      { ...base0, id: 'd2', status: 'new', created_at: lastMonth },
+      { ...base0, id: 'd3', status: 'new', created_at: NOW, hidden_at: NOW },
+      { ...base0, id: 'd4', status: 'contacted', created_at: NOW },
+      { ...base0, id: 'd5', center_id: 'cheongna', status: 'new', created_at: NOW },
+      ...[1, 2, 3].map((i) => ({ ...base0, id: `w${i}`, kind: 'event', event_id: 'ev-w1', status: 'booked', created_at: lastMonth })),
+    ];
+    return t;
+  };
+  /** HEAD: 새 예약(처리 전 · 숨김 빼고)과 설명회 신청 수를 지금 표로 */
+  const dashCounts = (t) => ({
+    inquiries: (s) => {
+      const m = /event_id=eq\.([^&]+)/.exec(s);
+      if (m) return t.inquiries.filter((r) => r.event_id === m[1] && !['canceled', 'no_show'].includes(r.status)).length;
+      const scope = /center_id=eq\.([^&]+)/.exec(s)?.[1];
+      return t.inquiries.filter((r) => r.status === 'new' && !r.hidden_at && (!scope || r.center_id === scope)).length;
+    },
+  });
+
+  for (const width of [360, 1280]) {
+    await scenario(`점검 고침 2차 A-3 · B-2 ${width}px 총괄 대시보드: "새 예약" 숫자와 표의 새 예약 칸이 같은 기준(처리 전 · 전체 기간) · 작은 글 · 이번 주 설명회 신청 · 정원 · 마감`, async () => {
+      const page = await newPage(width);
+      const t = dashTables();
+      await mock(page, ref, { admin: OWNER, tables: t, counts: dashCounts(t), dates: true });
+      await page.goto(`${base}/admin/`);
+      await page.locator('[data-month-table]').waitFor();
+      const top = await page.locator('[data-stat="새 예약"] .adm-stat__value').textContent();
+      assert.equal(top, '3건');
+      assert.equal(await page.locator('[data-stat="새 예약"] [data-stat-note]').textContent(), '아직 처리 상태를 바꾸지 않은 예약입니다(접수한 달과 관계없이, 숨긴 예약 빼고).');
+      assert.equal((await page.locator('[data-month-table] thead th').allTextContents()).at(-1), '새 예약(전체 기간)');
+      // 합계 줄의 새 예약 = 위 칸 숫자(지난달 접수 · 처리 전 송도 1건도 셈, 숨긴 1건은 뺌)
+      const total = await page.locator('[data-month-total] td').allTextContents();
+      assert.equal(`${total.at(-1)}건`, top);
+      assert.equal((await page.locator('[data-month-center="songdo"] td').allTextContents()).at(-1), '2');
+      assert.match(await page.locator('[data-dashboard-month] .adm-help').first().textContent(), /새 예약 칸은 접수한 달과 관계없이/);
+      const w1 = page.locator('[data-week-event="ev-w1"]');
+      assert.equal(await w1.locator('[data-week-seat]').textContent(), '정원 3명 중 3명 · 마감됨(정원이 차서 자동 마감)');
+      assert.equal(await w1.locator('[data-week-closed]').count(), 1);
+      assert.equal(await page.locator('[data-week-event="ev-w2"] [data-week-seat]').textContent(), '신청 0명 · 정원 없음 · 받는 중');
+      assert.equal(await page.locator('[data-week-event="ev-w2"] [data-week-closed]').count(), 0);
+      await checkScreen(page, `대시보드 새 예약 기준 · 이번 주 설명회 ${width}`, width);
+      await shot(page, `dashboard-${width}`);
+    });
+  }
+
+  for (const width of [360, 1280]) {
+    await scenario(`점검 고침 2차 C-2 ${width}px 센터 관리자 대시보드: 돌려보낸 공개 글 수정 요청도 "돌려보냄"에 센다(센터 이야기 1건 보기)`, async () => {
+      const page = await newPage(width);
+      const t = fixTables();
+      t.post_edit_requests = [
+        { post_id: 21, status: 'returned', post_values: { title: '[가짜] 고친 제목' }, event_values: null, base_updated_at: null, requested_by: MANAGER.id, requested_at: '2026-12-06T03:00:00Z', return_reason: '[가짜] 사진 확인', reviewed_at: '2026-12-07T00:00:00Z', updated_at: '2026-12-07T00:00:00Z' },
+        { post_id: 13, status: 'open', post_values: { title: '[가짜] 열린 요청' }, event_values: null, base_updated_at: null, requested_by: MANAGER.id, requested_at: '2026-12-06T03:00:00Z', return_reason: null, reviewed_at: null, updated_at: '2026-12-06T03:00:00Z' },
+      ];
+      await mock(page, ref, { admin: MANAGER, tables: t, counts: { inquiries: 0 } });
+      await page.goto(`${base}/admin/`);
+      await page.locator('[data-stat="돌려보냄"]').waitFor();
+      assert.equal(await page.locator('[data-stat="돌려보냄"] .adm-stat__value').textContent(), '1건');
+      assert.deepEqual(await page.locator('[data-stat="돌려보냄"] .adm-btn').allTextContents(), ['센터 이야기 1건 보기']);
+      await checkScreen(page, `센터 대시보드 돌려보낸 수정 요청 ${width}`, width);
+      await shot(page, `returned-edit-${width}`);
+    });
+  }
+
+  const movedTables = (eventValues) => {
+    const t = fixTables();
+    const ev = EVA({ status: 'published', is_visible: true, published_at: '2026-12-04T00:00:00Z' });
+    t.events = [ev];
+    t.posts = [NPA({ status: 'published', published_at: '2026-12-04T00:00:00Z' })];
+    const b = t.inquiries.find((r) => r.id === 'inq-3');
+    t.inquiries = [1, 2, 3].map((i) => ({ ...b, id: `mv${i}`, event_id: 'ev-a', status: i === 3 ? 'canceled' : 'booked', events: { title: ev.title, event_at: ev.event_at } }));
+    t.post_edit_requests = [{ post_id: 801, status: 'open', post_values: {}, event_values: eventValues, base_updated_at: '2026-12-05T00:00:00Z', base_event_updated_at: '2026-12-05T00:00:00Z', requested_by: MANAGER.id, requested_at: '2026-12-06T03:00:00Z', return_reason: null, reviewed_at: null, updated_at: '2026-12-06T03:00:00Z' }];
+    return t;
+  };
+
+  for (const width of [360, 1280]) {
+    await scenario(`점검 고침 2차 B-3 ${width}px 총괄 수정 요청 확인: 공개 설명회의 날짜 · 장소가 바뀌면 "신청자 2명에게 따로 연락" 한 줄 + 신청자 보기`, async () => {
+      const page = await newPage(width);
+      const t = movedTables({ location: '[가짜] 5층 강의실', event_at: '2099-01-17T01:30:00Z' });
+      await mock(page, ref, { admin: OWNER, tables: t, counts: dashCounts(t) });
+      await page.goto(`${base}/admin/review/#edit-801`);
+      const moved = page.locator('[data-event-moved]');
+      await moved.locator('[data-event-moved-text]', { hasText: '2명' }).waitFor();
+      assert.equal(await moved.getAttribute('data-event-moved'), '날짜 · 시각,장소');
+      assert.equal(
+        await moved.locator('[data-event-moved-text]').textContent(),
+        '반영하면 이 설명회의 날짜 · 시각, 장소이(가) 바뀝니다. 신청자 2명에게 바뀐 내용을 따로 연락해 주세요. 예약 알림은 자동으로 가지 않습니다.',
+      );
+      assert.equal(await moved.locator('a').getAttribute('href'), '/admin/inquiries/?event=ev-a');
+      await moved.scrollIntoViewIfNeeded();
+      await checkScreen(page, `수정 요청 날짜 장소 바뀜 ${width}`, width);
+      await shot(page, `moved-owner-${width}`);
+    });
+  }
+
+  await scenario('점검 고침 2차 B-3 360px: 정원 · 설명만 바뀌는 요청에는 연락 안내 없음(총괄) · 센터 관리자 글 화면의 수정 요청 상자에는 "총괄 관리자가 반영하면 …"', async () => {
+    {
+      const page = await newPage(360);
+      const t = movedTables({ capacity: 40 });
+      await mock(page, ref, { admin: OWNER, tables: t, counts: dashCounts(t) });
+      await page.goto(`${base}/admin/review/#edit-801`);
+      await page.locator('[data-edit-diff]').waitFor();
+      await page.locator('[data-edit-check]:not([data-edit-check="loading"])').waitFor();
+      assert.equal(await page.locator('[data-event-moved]').count(), 0);
+    }
+    const page = await newPage(360);
+    const t = movedTables({ location: '[가짜] 5층 강의실' });
+    await mock(page, ref, { admin: MANAGER, tables: t, counts: dashCounts(t) });
+    await page.goto(`${base}/admin/write/?id=801`);
+    const moved = page.locator('[data-edit-box="open"] [data-event-moved]');
+    await moved.locator('[data-event-moved-text]', { hasText: '2명' }).waitFor();
+    assert.equal(await moved.locator('[data-event-moved-text]').textContent(), '총괄 관리자가 반영하면 이 설명회의 장소이(가) 바뀝니다. 신청자 2명에게 바뀐 내용을 따로 연락해 주세요. 예약 알림은 자동으로 가지 않습니다.');
+    await checkScreen(page, '센터 관리자 수정 요청 날짜 장소 바뀜 360', 360);
+    await shot(page, 'moved-manager-360');
+  });
+}
+
+/** 합격 실적 이름 · 학교 찾기(D-1) */
+export async function adminFix2ResultScenarios({ scenario, newPage, ref, base }) {
+  const many = (n) =>
+    Array.from({ length: n }, (_, i) => ({
+      ...FAKE_RESULT_ENTRIES[1],
+      id: `bbbbbbbb-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      student_name: `대량학생${i}`,
+      masked_name: '대OOO0',
+      institution: `[가짜] 대량학교${i % 40}`,
+      origin_school: null,
+      is_visible: true,
+    }));
+  for (const width of [360, 1280]) {
+    await scenario(`점검 고침 2차 D-1 ${width}px 센터 관리자: 합격 실적 1,214줄에서 이름 일부 · 학교로 찾기(화면 안에서만 — 요청 없음, 실명은 관리자 화면에만)`, async () => {
+      const page = await newPage(width);
+      const t = { result_entries: [...structuredClone(FAKE_RESULT_ENTRIES), ...many(1200)], result_settings: [] };
+      const log = await mock(page, ref, { admin: MANAGER, tables: t });
+      await page.goto(`${base}/admin/results/`);
+      await page.locator('[data-results-count]', { hasText: '1214줄' }).waitFor();
+      const find = page.getByLabel('이름 · 학교로 찾기');
+      const before = log.length;
+      const t0 = Date.now();
+      await find.fill('짜둘');
+      await page.locator('[data-results-count]', { hasText: '찾은 1줄' }).waitFor();
+      const ms = Date.now() - t0;
+      assert.ok(ms < 1500, `찾기 ${ms}ms`);
+      assert.equal(await page.locator('[data-results-count]').textContent(), '찾은 1줄 / 거른 1214줄 · 공개 1 · 숨김 0');
+      assert.equal(await page.locator('[data-results-list] [data-entry-name]').first().textContent(), '가짜둘');
+      // 학교로(합격 학교 일부, 빈칸 무시)
+      await find.fill('대량 학교7');
+      await page.locator('[data-results-count]', { hasText: '찾은 30줄' }).waitFor();
+      assert.match(await page.locator('[data-results-count]').textContent(), /^찾은 30줄 \/ 거른 1214줄/);
+      // 찾는 글자는 서버로 가지 않는다
+      assert.ok(!log.slice(before).some((l) => /짜둘|대량/.test(l.search)), '찾는 글자가 요청에 실림');
+      // 다른 센터 줄(가린 이름)은 실명으로 맞지 않는다: 가짜넷(김포 줄)
+      await find.fill('가짜넷');
+      await page.getByText('"가짜넷"(으)로 찾은 줄이 없습니다.', { exact: false }).waitFor();
+      await find.fill('가짜둘');
+      await page.locator('[data-results-count]', { hasText: '찾은 1줄' }).waitFor();
+      await checkScreen(page, `합격 실적 찾기 ${width}`, width);
+      await shot(page, `results-find-${width}`);
+      await find.fill('');
+      await page.locator('[data-results-count]', { hasText: '1214줄 · 공개' }).waitFor();
+    });
+  }
+}
