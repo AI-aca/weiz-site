@@ -185,7 +185,7 @@ export async function polishScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/results/`);
       await page.locator('[data-entry-id]').first().waitFor();
       assert.equal(await page.locator('[data-admin-scope]').isVisible(), false, '합격 실적에 머리글 센터 선택이 보입니다');
-      assert.deepEqual(await page.locator('[data-list-new] .adm-btn').allTextContents(), ['새 합격 실적 한 줄 넣기', '새 합격 실적 여러 줄 붙여넣기']);
+      assert.deepEqual(await page.locator('[data-list-new] .adm-btn').allTextContents(), ['새 합격 실적 한 줄 넣기', '새 합격 실적 여러 줄 붙여넣기', '엑셀용 파일 내려받기']);
       // 넣은 센터의 처음 값은 이 화면의 보이는 센터를 따른다
       await page.locator('[data-filter-center]').selectOption('cheongna');
       await page.locator('[data-results-new]').click();

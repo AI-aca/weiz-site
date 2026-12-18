@@ -13,6 +13,10 @@ import {
 import { canDeleteInquiry, deleteInquiry, deleteOutcomeText, INQUIRY_DELETE_TEXT } from '../inquiry-delete';
 import { canHideInquiry, HIDDEN_COLUMN, hideOutcomeText, INQUIRY_HIDE_TEXT, isMissingHiddenColumn, setInquiryHidden } from '../inquiry-hide';
 import { mountSubmissions, type Submission, type SubmissionConfig } from '../submissions';
+import { inquiryFind } from './inbox-find';
+
+/** 글자 찾기 목록 칸(카드: 이름 · 종류 · 상태 · 센터 · 연락처(가림) · 학교 · 학년 · 희망 일시 · 접수 · 관심 분야 꼬리표, 찾기: 이름 · 학교 · 연락처) */
+export const INQUIRY_LIST_COLUMNS = 'id,center_id,kind,status,student_name,school,grade,parent_phone,preferred_date,preferred_time,message,created_at';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -60,6 +64,9 @@ export const inquiriesConfig: SubmissionConfig = {
   table: 'inquiries',
   noun: '예약',
   select: '*, events(title,event_at)',
+  // 글자 찾기(최대 2000건)는 카드 · 찾기 비교에 쓰는 칸만 — 관리자 메모 · 숨긴 사람 · 동의 · 과목 · 방식 · 일정 잇기는 상세를 열 때 한 건만(PR #253 채점 막는 문제 #2).
+  // message 는 카드의 관심 분야 꼬리표(parseInterest)에 쓴다
+  listSelect: INQUIRY_LIST_COLUMNS,
   centerColumn: 'center_id',
   statuses: INQUIRY_STATUS,
   memoColumn: 'admin_memo',
@@ -145,4 +152,5 @@ export const inquiriesConfig: SubmissionConfig = {
   },
 };
 
-export const inquiriesScreen = (body: HTMLElement, ctx: AdminContext) => mountSubmissions(body, ctx, inquiriesConfig);
+// 찾기 · 기간 · 설명회(Item 166): 화면을 새로 그릴 때마다(센터를 바꾸면 boot.ts 가 다시 그림) 새 칸 · 새 상태로
+export const inquiriesScreen = (body: HTMLElement, ctx: AdminContext) => mountSubmissions(body, ctx, { ...inquiriesConfig, find: inquiryFind() });
