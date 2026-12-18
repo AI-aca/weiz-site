@@ -734,7 +734,8 @@ test('맨 위 넘김 화면(통합 메인): 조작 칩 — 6개 크기에서 단
 });
 
 test('통합 메인 첫 화면(360): 뜨는 동안 [진단 테스트 예약] · [상담 예약] 단추가 흐리게 보이지 않음(단추 줄은 올라오기만, 머리 단추는 머리 페이드에서 뺌 — 다듬기 9차 5)', async () => {
-  await checkButtonsSolid(browser, `${BASE}/`);
+  const r = await checkButtonsSolid(browser, `${BASE}/`);
+  assert.equal(r.faded, 0, `흐린 프레임 ${r.faded} / ${r.frames}`);
 });
 
 test('맨 위 넘김 화면(통합 메인): 움직임 줄이기 — 저절로 넘기지 않고 단추로만 · 스크립트 꺼짐 — 첫 장면만 · 높이 같음 · 끝난 설명회 장면은 뺌', async () => {

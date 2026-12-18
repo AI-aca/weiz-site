@@ -354,4 +354,5 @@ export async function checkButtonsSolid(browser, url) {
   assert.ok(samples.every((s) => s.n >= 2), `${url}: 단추 줄 · 머리 단추를 못 찾음`);
   const faded = samples.filter((s) => s.min < 0.99);
   assert.deepEqual(faded.slice(0, 3), [], `${url}: 첫 화면이 뜨는 동안 흐린 단추(투명도 < 0.99) ${faded.length}프레임`);
+  return { frames: samples.length, faded: faded.length };
 }

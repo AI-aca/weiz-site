@@ -730,7 +730,8 @@ test('맨 위 넘김 화면(센터): 6초 넘김 · 이전/멈춤/다음 · 키�
 });
 
 test('센터 첫 화면(360): 뜨는 동안 [진단 테스트 예약] · [오시는 길] · [상담 예약] 단추가 흐리게 보이지 않음(다듬기 9차 5)', async () => {
-  await checkButtonsSolid(browser, `${BASE}/songdo/`);
+  const r = await checkButtonsSolid(browser, `${BASE}/songdo/`);
+  assert.equal(r.faded, 0, `흐린 프레임 ${r.faded} / ${r.frames}`);
 });
 
 test('조회는 모두 GET(읽기)만', () => {
