@@ -98,6 +98,8 @@ type Row = Record<string, unknown> & { id: number };
 const REQUEST_BLOCKS: ReadonlySet<CheckKind> = new Set<CheckKind>(['person_name', 'roster_name', 'roster_score']);
 
 const PAGE = 20;
+/** 공개 글 수정 요청의 걸음 이름(글 만들기 화면 screens/write.ts 의 수정 요청 걸음과 같은 말 — 틀 고르기는 이 화면에 없음) */
+const ASK_STEPS = ['주요 정보', '미리보기', '수정 요청'] as const;
 const LIST_COLUMNS =
   'id,type,center_id,category,title,status,pinned,cover_url,published_at,updated_at,created_at,requested_at,reviewed_at,return_reason,template';
 /**
@@ -1052,7 +1054,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     // ── 아래 고정 버튼 줄: 미리보기 + 역할 × 상태별 버튼(../review.ts postPlan) + 자동 보관 표시 + 오류
     const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-post-error': '' });
     const autosave = h('p', { class: 'adm-autosave', 'aria-live': 'polite', 'data-autosave': '' });
-    const shown = soon ? plan.actions.filter((a) => a === 'cancel' || a === 'unpublish' || a === 'return') : plan.actions;
+    const shown0 = soon ? plan.actions.filter((a) => a === 'cancel' || a === 'unpublish' || a === 'return') : plan.actions;
+    // 수정 요청(센터 관리자의 공개 글): 글 만들기 화면의 수정 요청 걸음과 같게 고정 줄은 [미리보기] [수정 요청 보내기] 둘, [내리기]는 글 아래 따로(관리자 점검 1219 C-4)
+    const asideDown = asking && !soon && shown0.includes('unpublish');
+    const shown = asideDown ? shown0.filter((a) => a !== 'unpublish') : shown0;
     const actions = h('div', { class: 'adm-form__actions', 'data-count': String(shown.length + 1) });
     const previewBtn = h('button', { type: 'button', class: 'adm-btn', 'data-action': 'preview', onclick: () => preview() }, '미리보기');
     const buttons = [
@@ -1073,6 +1078,17 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const notes = h('div', { class: 'adm-post-notes', 'data-post-notes': '' }, errorBox, autosave);
     const bar = h('div', { class: 'adm-post-actions', 'data-post-actions': '' }, actions);
     form.append(notes, bar);
+    if (asideDown) {
+      form.append(
+        h(
+          'section',
+          { class: 'adm-section', 'aria-labelledby': 'post-down-h', 'data-unpublish-box': '' },
+          h('h2', { class: 'adm-h2', id: 'post-down-h' }, '내리기'),
+          h('p', { class: 'adm-help' }, '수정 요청을 보내지 않고 이 글을 방문자 화면에서 내릴 수도 있습니다.'),
+          h('button', { type: 'button', class: 'adm-btn', 'data-action': 'unpublish', onclick: () => void act('unpublish') }, ACTION_LABEL.unpublish),
+        ),
+      );
+    }
     if (row && (plan.canDelete || plan.deleteNote)) {
       form.append(
         h(
@@ -1115,7 +1131,15 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
           ),
         )
       : null;
-    body.append(head, ...[handNote, lockNote, editBox, reasonNote, oldNote, banner].filter((el): el is HTMLElement => el !== null), form);
+    // 걸음 표시(C-4): 한 장 화면이라 누르는 걸음은 아니고, 글 만들기 화면 수정 요청과 같은 이름 · 꼴로 지금 할 일을 보인다
+    const askSteps = asking
+      ? h(
+          'ol',
+          { class: 'adm-steps', 'aria-label': '공개 글 수정 요청 단계', 'data-step-nav': '' },
+          ASK_STEPS.map((label, i) => h('li', { 'data-done': false, 'aria-current': i === 0 ? 'step' : undefined }, label)),
+        )
+      : null;
+    body.append(head, ...[askSteps, handNote, lockNote, editBox, reasonNote, oldNote, banner].filter((el): el is HTMLElement => el !== null), form);
     const stopKeyboard = followKeyboard(bar);
     // 초점 받은 칸이 아래 고정 줄에 겹치지 않게(360px · 버튼 넷에서 본문 칸 아래가 가려졌다)
     const stopFocusFit = keepFocusAboveBar(form, bar);
