@@ -464,7 +464,12 @@ test('설명회 참석: 마지막 자리를 두 사람이 함께 누르면 먼�
   assert.equal(late.length, 1, `한 사람만 늦음(접수 화면 ${done.filter(Boolean).length})`);
   const reason = (await late[0].locator('[data-submit-reason]').textContent()) ?? '';
   // 센터 전화: 확정된 번호면 번호 + [센터 전화 걸기], 아직 자리표시([…전화번호])면 그 글 그대로(걸기 단추는 번호가 있을 때만 — 다른 안내와 같다)
-  const m = /^방금 마감되었습니다\. 남은 자리는 (\d[\d-]+|\[[^\]]+\])(으로|로) 문의해 주세요\.$/.exec(reason);
+  // 실제 센터 전화 꼴(centers.fallback.json — 송도 "032-831-1552 / 1553")도 받는지 먼저 본다(가짜 빌드는 자리표시만 들어감)
+  const fullRe = /^방금 마감되었습니다\. 남은 자리는 (\d[\d -]*\d(?: \/ \d+)?|\[[^\]]+\]|센터 전화)(으로|로) 문의해 주세요\.$/;
+  for (const phone of ['032-831-1552 / 1553', '032-716-6060', '[송도센터 전화번호]', '센터 전화']) {
+    assert.ok(fullRe.test(`방금 마감되었습니다. 남은 자리는 ${phone}로 문의해 주세요.`), phone);
+  }
+  const m = fullRe.exec(reason);
   assert.ok(m, reason);
   assert.equal(await late[0].locator('[data-submit-generic]').isHidden(), true);
   assert.equal(await late[0].locator('[data-submit-error] [data-center-phone-link]').isVisible(), /^\d/.test(m[1]), '센터 전화 걸기(번호가 있을 때만)');

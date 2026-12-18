@@ -464,7 +464,12 @@ test('창 안 예약: 정원이 차서 막 닫힌 일정(마지막 자리를 놓
     assert.equal(r.posts.length, 1);
     const reason = (await r.page.locator('dialog.pmodal [data-submit-reason]').textContent()) ?? '';
     // 센터 전화: 확정된 번호면 번호 + [센터 전화 걸기](tel:), 아직 자리표시([…전화번호])면 그 글 그대로(걸기 단추는 번호가 있을 때만)
-    const m = /^방금 마감되었습니다\. 남은 자리는 (\d[\d-]+|\[[^\]]+\])(으로|로) 문의해 주세요\.$/.exec(reason);
+    // 실제 센터 전화 꼴(centers.fallback.json — 송도 "032-831-1552 / 1553")도 받는지 먼저 본다(가짜 빌드는 자리표시만 들어감)
+    const fullRe = /^방금 마감되었습니다\. 남은 자리는 (\d[\d -]*\d(?: \/ \d+)?|\[[^\]]+\]|센터 전화)(으로|로) 문의해 주세요\.$/;
+    for (const phone of ['032-831-1552 / 1553', '032-716-6060', '[송도센터 전화번호]', '센터 전화']) {
+      assert.ok(fullRe.test(`방금 마감되었습니다. 남은 자리는 ${phone}로 문의해 주세요.`), phone);
+    }
+    const m = fullRe.exec(reason);
     assert.ok(m, reason);
     assert.equal(await r.page.locator('dialog.pmodal [data-submit-generic]').isHidden(), true);
     const call = r.page.locator('dialog.pmodal [data-submit-error] [data-center-phone-link]');
