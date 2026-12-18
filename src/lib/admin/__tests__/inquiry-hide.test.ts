@@ -152,7 +152,9 @@ test('잇기: 목록은 숨김 칸으로 거르고(숨긴 것 보기면 반대),
   for (const piece of [
     'function query(hiddenView = showHidden) {',
     'if (hide && hideReady !== false) q = hiddenView ? q.not(hide.column, \'is\', null) : q.is(hide.column, null);',
-    'const filtered = !!hide && hideReady !== false;\n    const { data, error } = await query().range(from, from + PAGE - 1);',
+    // 읽기 시작 때의 숨김 칸 상태로 거른다(Item 166 찾기 · 기간 조건을 만든 뒤에도 같은 값)
+    'const filtered = !!hide && hideReady !== false;\n    const built = await query(hiddenView);',
+    'const { data, error } = await built.q.range(from, from + PAGE - 1);',
     'if (error && filtered && hide?.isMissing(error)) {',
     'if (hideReady !== false) markHideMissing();\n      return load(true);',
     'const my = ++gen;',
@@ -167,8 +169,9 @@ test('잇기: 내려받기는 확인 창을 띄운 때의 숨긴 것 보기로 �
   for (const piece of [
     'const hiddenOnly = !!hide && hideReady !== false && showHidden;',
     'const what = hiddenOnly ? \`숨긴 \${config.noun}\` : config.noun;',
-    'await query(hiddenOnly).range(from, from + 999);',
-    'if (read.error && read.filtered && !hiddenOnly && hide?.isMissing(read.error)) {',
+    'let read = await readAll(hiddenOnly, CSV_LIMIT);',
+    'await built.q.range(from, Math.min(from + 999, limit - 1));',
+    "if (read.error && 'filtered' in read && read.filtered && !hiddenOnly && hide?.isMissing(read.error)) {",
     "\${config.csv.filename}\${hiddenOnly ? '-hidden' : ''}-",
   ]) assert.ok(sub.includes(piece), piece);
 });
@@ -190,5 +193,8 @@ test('잇기: 숨기기 · 완전 삭제는 한쪽 응답을 기다리는 동안
 test('잇기: 대시보드 새 예약 수는 숨김을 빼고, 실패하면 칸이 있는지 물어 없을 때만 칸 없이 다시 센다', () => {
   const dash = src('screens/dashboard.ts');
   assert.ok(dash.includes('return withHidden ? q.is(HIDDEN_COLUMN, null) : q;'));
-  assert.ok(dash.includes('return (await hiddenColumnReady(ctx.supabase)) === false ? countNew(false) : first;'));
+  // 칸이 있는지는 한 번만 묻고 이번 달 표(Item 166)와 같이 쓴다
+  assert.ok(dash.includes('const hiddenReady = () => (hiddenAsk ??= hiddenColumnReady(ctx.supabase));'));
+  assert.ok(dash.includes('return (await hiddenReady()) === false ? countNew(false) : first;'));
+  assert.ok(dash.includes('return (await hiddenReady()) === false ? read(false) : first;'));
 });

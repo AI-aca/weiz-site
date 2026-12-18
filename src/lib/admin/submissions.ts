@@ -130,8 +130,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   // 목록 화면 차례(총괄 결정 D4): 단추 줄 → 거르기 줄(칩 · 고르기) → 건수 → 목록. 단추 줄은 CSV 내보내기(통합 관리자만)
   const newRow = h('div', { class: 'adm-toolbar', 'data-list-new': '' });
   const chips = h('div', { class: 'adm-chips', role: 'group', 'aria-label': '상태로 거르기', 'data-list-filter': '' });
-  // 찾기 설정이 있으면 거르기 상자를 한 줄 전체로(찾기 칸 · 기간 칸이 많다 — .adm-find-box)
-  const filterBox = h('div', { class: `adm-toolbar${config.find ? ' adm-find-box' : ''}`, 'data-list-filter': '' });
+  // 찾기 설정이 있으면 거르기 상자를 한 줄 전체 찾기 상자로(찾기 칸 · 기간 칸 · [찾기] · [조건 지우기] — 활동 로그 거르기 칸과 같은 꼴, .adm-find-box)
+  const filterBox = h('div', { class: config.find ? 'adm-find-box' : 'adm-toolbar', 'data-list-filter': '' });
   const count = h('p', { class: 'adm-count', role: 'status' });
   // 글자로 찾을 때 읽은 줄이 상한에 닿았으면 건수 아래 한 줄(더 오래된 예약은 기간을 골라 찾게)
   const capNote = h('p', { class: 'adm-help adm-find-capped', 'data-find-capped': '', hidden: true });

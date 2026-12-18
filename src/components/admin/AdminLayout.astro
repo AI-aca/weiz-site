@@ -2481,9 +2481,17 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
    * 예약함 찾기 · 기간 · 설명회 거르기(Item 166, screens/inbox-find.ts): 거르기 상자 안에서 찾기 칸 · [오늘 방문 예정] · [조건 지우기]는 한 줄 전체,
    * 찾기 입력 칸 옆에 [찾기] 단추. 직접 선택 날짜 칸은 "직접 선택"을 고른 때만 보인다(hidden).
    */
-  .adm-toolbar .adm-find,
-  .adm-toolbar .adm-find-today,
-  .adm-toolbar .adm-find-reset {
+  .adm-find-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .adm-find-box .adm-find,
+  .adm-find-box .adm-find-today,
+  .adm-find-box .adm-find-reset {
     flex: 1 1 100%;
   }
 
@@ -4085,7 +4093,9 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
   }
 
   /* 목록 거르기 줄: 활동 로그 거르기 칸(.adm-logs-filters)과 같은 둥근 흰 칸 14px(관리자 점검 F10) — 종류 칩 줄(.adm-chips)은 알약 그대로 */
-  .adm-toolbar[data-list-filter] {
+  /* 예약함 찾기 상자(.adm-find-box — 거르기 칸 사이에 [찾기] · [조건 지우기] 단추가 있어 활동 로그 거르기 칸처럼 단추 줄 검사 밖, Item 166)도 같은 칸 */
+  .adm-toolbar[data-list-filter],
+  .adm-find-box {
     padding: 12px 16px;
     border: 1px solid var(--c-line);
     border-radius: var(--adm-r-card);

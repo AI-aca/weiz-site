@@ -100,7 +100,7 @@ export const MONTH_TEXT = {
 } as const;
 
 /** 이번 달 예약 줄(center_id · kind · status)을 다 읽는다. 숨김 칸이 없는 DB(묶음 HV 미적용)면 칸 없이 다시 */
-async function readMonth(ctx: AdminContext, range: { gte: string; lt: string }): Promise<{ rows: MonthRow[]; capped: boolean } | { error: { message?: string; code?: string } }> {
+async function readMonth(ctx: AdminContext, range: { gte: string; lt: string }, hiddenReady: () => Promise<boolean | null>): Promise<{ rows: MonthRow[]; capped: boolean } | { error: { message?: string; code?: string } }> {
   const read = async (withHidden: boolean) => {
     const rows: MonthRow[] = [];
     for (let from = 0; from < MONTH_MAX; from += MONTH_PAGE) {
@@ -117,7 +117,7 @@ async function readMonth(ctx: AdminContext, range: { gte: string; lt: string }):
   };
   const first = await read(true);
   if (!('error' in first)) return first;
-  return (await hiddenColumnReady(ctx.supabase)) === false ? read(false) : first;
+  return (await hiddenReady()) === false ? read(false) : first;
 }
 
 /** 센터별 표: 줄 = 센터(범위 안), 칸 = 종류별 · 합계 · 새 예약. 센터가 둘 이상이면 맨 아래 합계 줄 */
@@ -173,6 +173,9 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
 
   // 새 예약 수: 숨긴 예약은 빼고 센다(Item 160 숨기기). 숨김 칸이 없는 DB(묶음 HV 미적용)면 칸 없이 다시 센다 — 건수는 HEAD 라 오류 글이 비므로
   // 실패하면 칸이 있는지 한 번 물어본다(../inquiry-hide.ts hiddenColumnReady)
+  // 숨김 칸이 있는지는 한 번만 묻는다(새 예약 건수 · 이번 달 표가 같이 쓴다)
+  let hiddenAsk: Promise<boolean | null> | null = null;
+  const hiddenReady = () => (hiddenAsk ??= hiddenColumnReady(ctx.supabase));
   const countNew = (withHidden: boolean) => {
     let q = ctx.supabase.from('inquiries').select('id', { count: 'exact', head: true }).eq('status', 'new');
     if (ctx.scope) q = q.eq('center_id', ctx.scope);
@@ -181,7 +184,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   const inquiries = (async () => {
     const first = await countNew(true);
     if (!first.error) return first;
-    return (await hiddenColumnReady(ctx.supabase)) === false ? countNew(false) : first;
+    return (await hiddenReady()) === false ? countNew(false) : first;
   })();
 
   const { start, end } = kstWeekRange();
@@ -189,7 +192,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   if (ctx.scope) events = events.or(`center_id.eq.${ctx.scope},center_id.is.null`);
 
   // 이번 달 요약은 다른 칸을 기다리지 않고 따로 그린다(못 읽으면 이 칸에만 안내)
-  void readMonth(ctx, month).then((m) => {
+  void readMonth(ctx, month, hiddenReady).then((m) => {
     monthBox.querySelector('[data-month-loading]')?.remove();
     if ('error' in m) {
       monthBox.append(notice(`${MONTH_TEXT.error} ${loadErrorText(m.error)}`, 'error'));
