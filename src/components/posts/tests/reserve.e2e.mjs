@@ -101,6 +101,19 @@ async function axe(page, label) {
   assert.deepEqual(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`), [], `${label}: axe 위반`);
 }
 
+/** Chrome 접근성 트리가 계산한 칸 설명(accessible description) — 화면 읽기 프로그램이 칸에 들어갈 때 읽는 글 */
+async function axDescription(page, selector) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+    const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+    return String(nodes[0]?.description?.value ?? '');
+  } finally {
+    await cdp.detach();
+  }
+}
+
 async function shot(page, file, fullPage = false) {
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
   await page.screenshot({ path: path.join(SHOTS, file), fullPage });
@@ -425,6 +438,9 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
   await page.waitForFunction(() => document.querySelector('dialog.pmodal [name="preferred_date"]')?.getAttribute('aria-invalid') === 'true');
   assert.equal(await d.locator('[name="preferred_date"]').evaluate((el) => el === document.activeElement), true, '날짜 칸으로 초점');
   assert.equal((await d.locator('[data-booking-form]').evaluate((el) => el.innerText)).split(SUNDAY).length - 1, 1, '일요일 안내는 한 번만');
+  // 화면 읽기도 한 번만: 날짜 칸 설명(aria-describedby 가 숨긴 오류 상자 글자까지 읽음)에 같은 말이 두 번 들어가지 않는다(PR #258 채점 고칠 것 1)
+  const desc = await axDescription(page, 'dialog.pmodal [name="preferred_date"]');
+  assert.equal(desc.split(SUNDAY).length - 1, 1, `날짜 칸 설명(화면 읽기)에 일요일 안내 한 번만 — "${desc}"`);
   assert.equal(await d.locator('[data-error-for="preferred_time"]').isHidden(), true, '모순된 "희망 시간을 선택해 주세요." 없음');
   assert.equal(posts.length, 0);
   await d.locator('[name="preferred_date"]').fill(day);
@@ -435,6 +451,8 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
   await d.locator('[data-error-for="preferred_time"]:not([hidden])').waitFor();
   assert.equal(posts.length, 0);
   await d.locator('[name="preferred_time"]').selectOption('평일 14:00–16:00');
+  // 고친 칸 설명(화면 읽기)에 지난 오류 "희망 시간을 선택해 주세요."가 남지 않는다(PR #258 채점 고칠 것 1)
+  assert.doesNotMatch(await axDescription(page, 'dialog.pmodal [name="preferred_time"]'), /선택해 주세요/, '고친 시간 칸 설명에 지난 오류 없음');
   await d.locator('[data-submit]').click();
   await d.locator('[data-booking-result]:not([hidden])').waitFor();
   assert.equal(posts.length, 1);
