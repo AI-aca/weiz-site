@@ -105,6 +105,8 @@ export async function seatsExportScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await page.locator('[data-new-note]').textContent(), '설명회·간담회는 글 만들기의 "설명회·간담회" 틀로 일정과 안내 글을 함께 만듭니다. 정원이 차도 저절로 닫히지 않습니다. 신청 수를 보고 [마감]을 누르세요.');
     assert.equal(await page.getByText('정원이 차서 자동 마감').count(), 0);
     assert.equal(await page.locator('[data-reopen-help], [data-over-help]').count(), 0);
+    // 적용 전(묶음 없는 DB = 지금 운영) 모습 — 전 · 후 비교용
+    await shot(page, 'before-events-360');
   });
 
   // ── 예약함: 센터 관리자 내려받기 · 기록 ──
@@ -195,6 +197,7 @@ export async function seatsExportScenarios({ scenario, newPage, ref, base }) {
     await page.waitForTimeout(300);
     assert.equal(await page.getByRole('button', { name: EXPORT_BTN }).count(), 0);
     assert.deepEqual(await chipTexts(page), ['전체', '새 예약', '연락함', '예약확정', '완료', '취소']);
+    await shot(page, 'before-inbox-manager-360');
     await page.locator('.adm-card--button').first().click();
     const dialog = page.locator('dialog[open]');
     await dialog.waitFor();
