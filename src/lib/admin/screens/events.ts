@@ -15,7 +15,7 @@
 import type { AdminContext, Mount } from '../boot';
 import { h, toast } from '../dom';
 import { managesCenter } from '../my-centers';
-import { PAIR_TEXT, applyCount, applyLine, hasSeatsBundle, isFull, pairErrorText, pairPosts, setClosed, setPairStatus } from '../event-pair';
+import { PAIR_TEXT, REOPEN_RULE, applyCount, applyLine, hasSeatsBundle, isFull, pairErrorText, pairPosts, setClosed, setPairStatus } from '../event-pair';
 import { mountResource, type ResourceConfig, type Row } from '../resource';
 import { ACTION_LABEL, statusOf } from '../review';
 import { DONE_TEXT } from '../review-ui';
@@ -28,7 +28,7 @@ export const APPLICANTS_TEXT = '신청자 보기';
 export const EVENTS_NOTE = {
   base: '설명회·간담회는 글 만들기의 "설명회·간담회" 틀로 일정과 안내 글을 함께 만듭니다.',
   manual: '정원이 차도 저절로 닫히지 않습니다. 신청 수를 보고 [마감]을 누르세요.',
-  auto: '정원을 채우는 신청이 들어오면 저절로 마감됩니다. [마감 풀기]를 누르면 정원을 넘겨 받습니다.',
+  auto: `정원을 채우는 신청이 들어오면 저절로 마감됩니다. ${REOPEN_RULE}`,
 } as const;
 
 export const CLOSE_TEXT = {
@@ -115,7 +115,7 @@ export function eventsScreenConfig(): ResourceConfig {
         full && !closed && !seats ? h('p', { class: 'adm-help', 'data-full-help': '' }, PAIR_TEXT.fullHelp) : null,
         over ? h('p', { class: 'adm-help', 'data-over-help': '' }, PAIR_TEXT.overCapacity) : null,
         closed && row.closed_reason === 'full' && canAct
-          ? h('p', { class: 'adm-help', 'data-reopen-help': '' }, n !== null && !full ? PAIR_TEXT.reopenHelpLeft : PAIR_TEXT.reopenHelp)
+          ? h('p', { class: 'adm-help', 'data-reopen-help': '' }, PAIR_TEXT.reopenHelp)
           : null,
         common && !ctx.isOwner ? h('p', { class: 'adm-help' }, PAIR_TEXT.commonOwner) : null,
       ],
