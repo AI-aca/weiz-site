@@ -7,8 +7,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HONOR_CATEGORY, honorHits, honorRows, postCheckFields, publishCheck, verdict, verdictText } from '../publish-check.ts';
-import { HONOR_NAME_WHY, personNameHits } from '../name-check.ts';
+import { HONOR_CATEGORY, HONOR_FIRST_WHY, honorHits, honorRows, postCheckFields, publishCheck, verdict, verdictText } from '../publish-check.ts';
+import { personNameHits } from '../name-check.ts';
 
 const TABLE_BODY = ['2학기 기말 수학 우수자입니다.', '', '| 이름 | 학교 | 과목 | 점수 |', '| --- | --- | --- | --- |', '| 김민수 | 가짜중 | 수학 | 98 |', '| 이O진 | 가짜중 | 수학 | 85 |', '| 박O연 | 가짜중 | 수학 | 95 |'].join('\n');
 const post = (body: string, category: string | null = HONOR_CATEGORY) => ({ title: '[가짜] 우수자', summary: null, body, category });
@@ -32,27 +32,62 @@ test('다른 분류의 글에는 번지지 않는다(같은 표 · 줄이어도 
   for (const category of [null, '내신분석', '센터 이모저모']) {
     const hits = publishCheck(postCheckFields(post(TABLE_BODY, category)));
     assert.equal(hits.filter((x) => x.kind === 'roster_name' || x.kind === 'roster_score').length, 0, String(category));
-    assert.equal(personNameHits(postCheckFields(post('- 김민수 가짜중 수학 98', category))).filter((x) => x.why === HONOR_NAME_WHY).length, 0);
+    assert.equal(publishCheck(postCheckFields(post('- 김민수 가짜중 수학 98', category))).filter((x) => x.why === HONOR_FIRST_WHY).length, 0);
+    assert.equal(publishCheck(postCheckFields(post(HEADLESS, category))).filter((x) => x.kind === 'roster_name' || x.kind === 'roster_score').length, 0);
   }
 });
 
-test('이름 머리 칸이 없는 표의 첫 칸 · 점수로 끝나는 줄의 첫 낱말은 지어내지 않고 묻는다(person_name — 이름이 아닙니다로 답할 수 있음)', () => {
-  const body = ['| 가짜 | 학교 | 점수 |', '| --- | --- | --- |', '| 최가람 | 가짜중 | 99 |', '', '- 정하늘 가짜중 수학 98', '- 한O솔 가짜중 수학 85점', '수학 평균 85점 이상인 학생을 실었습니다.'].join('\n');
-  const asked = personNameHits(postCheckFields(post(body))).filter((x) => x.why === HONOR_NAME_WHY);
-  assert.deepEqual(asked.map((x) => x.match).sort(), ['정하늘', '최가람']);
-  assert.ok(asked.every((x) => x.kind === 'person_name' && x.field === '본문'));
-  // 답한 낱말은 다시 묻지 않는다
-  assert.deepEqual(personNameHits(postCheckFields(post(body)), ['최가람']).filter((x) => x.why === HONOR_NAME_WHY).map((x) => x.match), ['정하늘']);
-  // 줄 끝 점수: 가린 이름 줄의 85점은 막고, 문장 속 "85점 이상"은 명단 줄로 보지 않는다
-  const scores = publishCheck(postCheckFields(post(body))).filter((x) => x.kind === 'roster_score');
+test('이름 머리 칸이 없는 표 줄 · 점수로 끝나는 줄의 첫 낱말은 가린 꼴만(roster_name 으로 막음 — [이름이 아닙니다]로 지나가지 않음 · 묻지 않음, 권고 1)', () => {
+  const body = ['| 구분 | 학교 | 점수 |', '| --- | --- | --- |', '| 최가람 | 가짜중 | 99 |', '', '- 정하늘 가짜중 수학 98', '- 한O솔 가짜중 수학 85점', '수학 평균 85점 이상인 학생을 실었습니다.', '평균 95점'].join('\n');
+  const hits = publishCheck(postCheckFields(post(body)));
+  const first = hits.filter((x) => x.why === HONOR_FIRST_WHY);
+  assert.deepEqual(first.map((x) => x.where), ['본문 1번째 표 1째 줄', '본문 5째 줄']);
+  assert.ok(first.every((x) => x.kind === 'roster_name' && x.match === ''));
+  assert.ok(!JSON.stringify(hits).includes('최가람') && !JSON.stringify(hits).includes('정하늘'), '실명 글자는 검사 결과에 적지 않는다');
+  assert.equal(verdict(hits), 'blocked');
+  // 묻지 않으므로 "이름 아님" 답(post_sources 로 가는 낱말)이 생기지 않고, 답이 있어도 막힘은 그대로
+  assert.equal(personNameHits(postCheckFields(post(body))).filter((x) => ['최가람', '정하늘'].includes(x.match)).length, 0);
+  // 줄 끝 점수: 가린 이름 줄의 85점은 막고, 문장 속 "85점 이상" · "평균 95점"은 학생 줄로 보지 않는다
+  const scores = hits.filter((x) => x.kind === 'roster_score');
   assert.deepEqual(scores.map((x) => x.match), ['한O솔 85점']);
+});
+
+/** 머리 칸 없이 학생 줄부터 쓴 표(본문 문법은 첫 줄을 머리 줄로 그린다 — PR #266 채점 막는 문제 1) */
+const HEADLESS = ['[가짜] 소개', '', '| 김민수 | 가짜중 | 2 | 85 |', '| --- | --- | --- | --- |'].join('\n');
+
+test('표 첫 줄(머리 줄 자리)에 학생을 적은 표 — 실명 · 90점 미만을 막는다(막는 문제 1)', () => {
+  const hits = publishCheck(postCheckFields(post(HEADLESS)));
+  assert.deepEqual(hits.filter((x) => x.kind === 'roster_name').map((x) => x.where), ['본문 1번째 표 1째 줄']);
+  assert.deepEqual(hits.filter((x) => x.kind === 'roster_score').map((x) => x.match), ['본문 1번째 표 1째 줄 85점']);
+  assert.ok(!JSON.stringify(hits).includes('김민수'));
+  assert.equal(verdict(hits), 'blocked');
+  // 둘째 줄이 있어도 첫 줄 · 둘째 줄 모두
+  const two = publishCheck(postCheckFields(post(`${HEADLESS}\n| 이O진 | 가짜중 | 2 | 80 |`)));
+  assert.deepEqual(two.filter((x) => x.kind === 'roster_score').map((x) => x.match), ['본문 1번째 표 1째 줄 85점', '이O진 80점']);
+  // 가린 꼴 · 90점 이상이면 통과
+  assert.deepEqual(publishCheck(postCheckFields(post(['| 김O수 | 가짜중 | 2 | 95 |', '| --- | --- | --- | --- |'].join('\n')))).filter((x) => x.kind === 'roster_name' || x.kind === 'roster_score'), []);
+});
+
+test('나눔 줄 없는 | 줄(글자로 보이는 표 줄)도 같은 검사', () => {
+  const hits = publishCheck(postCheckFields(post(['[가짜] 소개', '| 김민수 | 가짜중 | 2 | 95 |', '| 이O진 | 가짜중 | 2 | 85 |'].join('\n'))));
+  assert.deepEqual(hits.filter((x) => x.kind === 'roster_name').map((x) => x.where), ['본문 2째 줄']);
+  assert.deepEqual(hits.filter((x) => x.kind === 'roster_score').map((x) => x.match), ['이O진 85점']);
+});
+
+test('점수 머리 칸은 "점수" · "성적"(붙여넣기와 같은 말), "등급"은 점수로 보지 않는다(권고 5)', () => {
+  const grade = (head: string, v: string) => ['| 이름 | ' + head + ' |', '| --- | --- |', '| 김O수 | ' + v + ' |'].join('\n');
+  assert.deepEqual(honorHits('본문', grade('성적', '85')).map((x) => x.match), ['김O수 85점']);
+  assert.deepEqual(honorHits('본문', grade('중간고사 점수', '85')).map((x) => x.match), ['김O수 85점']);
+  assert.deepEqual(honorHits('본문', grade('등급', '1')), []);
+  // 첫 머리 칸이 학교 · 과목처럼 이름이 아닌 것이 분명하면 첫 칸(학교 이름)은 막지 않는다
+  assert.deepEqual(honorHits('본문', ['| 학교 | 인원 |', '| --- | --- |', '| 가짜중 | 3 |'].join('\n')), []);
 });
 
 test('가린 이름 · 90점 이상만 쓴 표와 줄은 통과한다(접는 명단 블록은 지금 규칙 그대로)', () => {
   const body = ['| 이름 | 학교 | 점수 |', '| --- | --- | --- |', '| 김O수 | 가짜중 | 98 |', '| 남OO수 | 가짜고 | 90 |', '', '- 이O진 가짜중 수학 95.5', '', '::: 명단: 중2 · 1명', '| 이름 | 학교 | 학년 | 점수 |', '| --- | --- | --- | --- |', '| 박O연 | 가짜중 | 중2 | 97 |', ':::'].join('\n');
   const fields = postCheckFields(post(body));
   assert.deepEqual(publishCheck(fields).filter((x) => x.kind !== 'placeholder'), []);
-  assert.equal(personNameHits(fields).filter((x) => x.why === HONOR_NAME_WHY).length, 0);
+  assert.equal(personNameHits(fields).length, 0);
   // 명단 블록 줄은 honorRows 에 다시 들어가지 않는다(roster_name 이 이미 본다)
   assert.ok(honorRows(body).every((r) => !r.where.startsWith('명단')));
   assert.equal(honorRows(body).length, 3);
