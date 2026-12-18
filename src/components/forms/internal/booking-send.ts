@@ -1,0 +1,97 @@
+/**
+ * 세 예약 화면(BookingForm)의 보내기 — 검사를 통과한 뒤의 길: 스팸 1단계 → inquiries.insert() → 접수 완료 화면(요약) · 실패 안내.
+ * 첫 화면 JS 예산(docs/09, 센터 메인 24.7/25KB)을 덜려고 booking-client.ts 에서 떼어 늦게 받는 조각에 둔다(독립 채점 #254 권고 5).
+ * 빈 칸 · 형식 검사(validateInquiry)는 booking-client 에 남아 받기를 기다리지 않고 곧바로 보인다.
+ * 날짜 · 시간 맞추기 · 요약 · 다른 자녀(lib/booking-more.ts)도 이 조각으로 같이 받는다(아래 export *).
+ */
+import {
+  eventRejectText,
+  fetchUpcomingEvents,
+  readLastSubmit,
+  spamCheck,
+  submitInquiry,
+  toInquiryRow,
+  writeLastSubmit,
+  type InquiryInput,
+  type UpcomingEvent,
+} from '../../../lib/booking';
+import { allowRepeat, rememberSubmit, showSummary, summaryEvent, summaryRows } from '../../../lib/booking-more';
+import { setNotice, setSending, showResult, storage, value } from './form-client';
+
+export * from '../../../lib/booking-more';
+
+const NOTICE = {
+  tooFast: '입력 내용을 확인한 뒤 잠시 후 다시 눌러 주세요.',
+  repeat: '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.',
+};
+
+async function loadClient() {
+  const { getSupabase } = await import('../../../lib/supabase');
+  return getSupabase();
+}
+
+/** 고른 센터에서 신청할 수 있는 일정(설명회 참석 칸). 조회 실패는 null(화면은 "불러오지 못했습니다" + 다시 불러오기) */
+export async function loadUpcoming(centerId: string) {
+  return fetchUpcomingEvents(await loadClient().catch(() => null), centerId);
+}
+
+/** 검사를 통과한 예약을 보낸다. onRejected: 설명회 신청을 DB 가 거절했을 때(목록 다시 불러오기) */
+export async function sendBooking(c: {
+  form: HTMLFormElement;
+  submit: HTMLButtonElement;
+  result: HTMLElement | null;
+  notice: HTMLElement | null;
+  submitError: HTMLElement | null;
+  input: InquiryInput;
+  loadedAt: number;
+  centerName: string;
+  picked: UpcomingEvent | undefined;
+  onRejected: () => void;
+}): Promise<void> {
+  const { form, result, input } = c;
+  const row = toInquiryRow(input);
+  const store = storage();
+  const now = Date.now();
+  const verdict = spamCheck({
+    honeypot: value(form, 'website'),
+    loadedAt: c.loadedAt,
+    now,
+    // 이 화면에서 보낸 것과 내용이 모두 다르면(다른 자녀) 1분 제한을 보지 않는다(1분 안 건수 상한). 같은 내용 · 새로 고친 화면은 전처럼 막는다
+    lastSubmitAt: allowRepeat(row, now) ? null : readLastSubmit(store),
+  });
+  if (verdict === 'honeypot') {
+    showResult(form, result);
+    return;
+  }
+  if (verdict === 'too-fast' || verdict === 'repeat') {
+    setNotice(c.notice, verdict === 'too-fast' ? NOTICE.tooFast : NOTICE.repeat);
+    return;
+  }
+
+  setSending(c.submit, true, '예약 중…');
+  const outcome = await submitInquiry(await loadClient(), row);
+  setSending(c.submit, false, '예약 중…');
+
+  if (outcome.ok) {
+    writeLastSubmit(store, Date.now());
+    rememberSubmit(row);
+    if (result) showSummary(result, summaryRows(row, c.centerName, c.picked ? summaryEvent(c.picked) : null));
+    showResult(form, result);
+    return;
+  }
+  console.warn('[BookingForm] 예약 전송 실패:', outcome.error);
+  // 설명회 신청을 DB 가 거절함(마감 · 신청 기간 지남 · 비공개 · 다른 센터, docs/06 "설명회 신청 조건"): 까닭을 알리고 목록을 다시 불러온다
+  const rejected = input.kind === 'event' ? eventRejectText(outcome.error) : null;
+  const reason = form.querySelector<HTMLElement>('[data-submit-reason]');
+  const generic = form.querySelector<HTMLElement>('[data-submit-generic]');
+  if (reason) {
+    reason.textContent = rejected ?? '';
+    reason.hidden = !rejected;
+  }
+  if (generic) generic.hidden = Boolean(rejected);
+  if (rejected) c.onRejected();
+  if (c.submitError) {
+    c.submitError.hidden = false;
+    c.submitError.scrollIntoView({ block: 'center' });
+  }
+}

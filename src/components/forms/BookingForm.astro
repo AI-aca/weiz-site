@@ -193,7 +193,8 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
     <div class="bf-field">
       <div class="bf-pair">
         <div class="bf-field">
-          <label class="bf-label" for={f('school')}>학교</label>
+          {/* 학년이 유치부(7세)면 "유치원 (선택)" · 필수 아님(lib/booking-more.ts syncSchool) */}
+          <label class="bf-label" for={f('school')}><span data-school-label>학교</span></label>
           <input
             class="bf-input"
             id={f('school')}
@@ -246,8 +247,9 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
         required
         aria-describedby={`${f('day-hint')} ${err('preferred_date')}`}
       />
-      {/* 고른 센터가 쉬는 요일 · 그날 고를 희망 시간이 없음(센터 정보의 운영 요일 글에서 읽음 — lib/booking-more.ts syncSchedule) */}
-      <p class="bf-hint bf-warn" id={f('day-hint')} data-day-hint role="status" hidden></p>
+      {/* 일요일(온라인 예약 없음) · 고른 센터가 쉬는 요일(센터 정보의 운영 요일 글에서 읽음) · 그날 고를 희망 시간이 없음 + 센터 전화 걸기 — lib/booking-more.ts syncSchedule.
+          hidden 없이 늘 그려 두는 알림 줄(빈 줄은 높이 0 — form.css) */}
+      <p class="bf-hint bf-warn" id={f('day-hint')} data-day-hint role="status"></p>
       <FieldError name="preferred_date" id={err('preferred_date')} />
     </div>
 
@@ -259,7 +261,7 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
         <option value="">선택</option>
         {TIME_OPTIONS.map((t) => <option value={t}>{t}</option>)}
       </select>
-      <p class="bf-hint bf-warn" id={f('time-hint')} data-time-hint role="status" hidden></p>
+      <p class="bf-hint bf-warn" id={f('time-hint')} data-time-hint role="status"></p>
       <FieldError name="preferred_time" id={err('preferred_time')} />
     </div>
 
