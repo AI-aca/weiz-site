@@ -35,7 +35,7 @@ import {
   type PostImage,
   type PostType,
 } from '../../posts';
-import { KEEP_NOTE, clearDraft, draftIds, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
+import { KEEP_NOTE, clearDraft, draftIds, draftKey, keepMaskNote, keepSafe, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { bodyField } from '../editor/body-field';
 import { classPanel, type ClassPanel } from '../editor/classes';
 import { validateConcept } from '../../post-concept';
@@ -1175,7 +1175,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       savedLocally = keep ? saveDraft(key, draft) : (clearDraft(key), false);
       storeFailed = keep && !savedLocally;
       autosave.textContent = savedLocally
-        ? `이 기기에 자동 보관 ${formatDateTime(new Date(draft.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE} · 서버에는 저장 전`
+        ? `이 기기에 자동 보관 ${formatDateTime(new Date(draft.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE}${keepMaskNote(keepSafe(draft).masked)} · 서버에는 저장 전`
         : '';
     };
     function syncRoster(): void {

@@ -48,6 +48,7 @@ import { ROSTER_SCORE_MIN, isMaskedName, rosterScoreColumn, scoreBelowMin, score
 import { emailPattern, phoneKey, phonePattern, rrnPattern } from '../privacy-patterns.ts';
 import { hiddenTextHits, stripHidden } from '../text-guard.ts';
 import { h } from './dom.ts';
+import { maskRosterName } from './editor/roster-input.ts';
 
 export type CheckKind = 'banned' | 'privacy' | 'hidden' | 'placeholder' | 'roster_name' | 'roster_score' | 'person_name';
 
@@ -532,6 +533,33 @@ export function honorRows(text: string): HonorRow[] {
     out.push({ where: `본문 ${i + 1}째 줄`, sentence: s, name: first, named: false, score: m[1] });
   });
   return out;
+}
+
+/**
+ * 내신 우수자 본문에서 검사에 걸리는 가리지 않은 이름(명단 블록 이름 칸 · 이름 머리 칸 · 학생 줄 첫 낱말 — rosterHits · honorHits 와 같은 판정).
+ * 이 기기 보관본(editor/draft.ts)에 넣기 전에 가린 꼴로 바꾸는 데 쓴다(관리자 고침 3차 3 — 권고 3). 글자 · 숫자만이 아닌 말은 빼지 않는다.
+ */
+export function honorKeepNames(text: string): string[] {
+  const out = new Set<string>();
+  const add = (raw: string) => {
+    const n = raw.trim();
+    if (n.length >= 2 && n.length <= 20 && /[가-힣A-Za-z]/.test(n) && !isMaskedName(n)) out.add(n);
+  };
+  for (const b of parseBody(stripHidden(text)).blocks) if (b.t === 'roster') for (const row of b.table.rows) add(inlineText(row[0] ?? []));
+  for (const r of honorRows(text)) {
+    if (isMaskedName(r.name)) continue;
+    if (r.named) add(r.name);
+    else if (HONOR_WORD_RE.test(r.name) && !HONOR_NOT_NAME.has(r.name) && !HONOR_DESC_FIRST.has(r.name) && !r.school) add(r.name);
+  }
+  return [...out];
+}
+
+/** 보관본에 넣을 본문: 걸리는 이름(honorKeepNames)을 본문 어디에 있든 가린 꼴(김O수)로 바꾼다. masked = 바꾼 이름 수 */
+export function honorKeepBody(text: string): { body: string; masked: number } {
+  const names = honorKeepNames(text).sort((a, b) => b.length - a.length);
+  let body = text;
+  for (const n of names) body = body.split(n).join(maskRosterName(n) || 'O');
+  return { body, masked: names.length };
 }
 
 /**

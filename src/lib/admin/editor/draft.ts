@@ -18,6 +18,7 @@
  */
 import type { PostFile, PostImage, PostType } from '../../posts';
 import type { TemplateCode } from '../../post-template';
+import { HONOR_CATEGORY, honorKeepBody } from '../publish-check.ts';
 
 export interface DraftFields {
   center_id: string | null;
@@ -132,12 +133,26 @@ function sameContent(a: Draft, b: Draft): boolean {
 /**
  * 보관한다. 이미 있는 보관본과 내용이 같으면(열기만 했거나 걸음만 옮김) 보관 시각을 그대로 둔다 — draft.savedAt 도 그 값으로 바꾼다(N5).
  */
-export function saveDraft(key: string, draft: Draft): boolean {
+/**
+ * 보관본에 넣을 꼴(관리자 고침 3차 3 — 권고 3): 내신 우수자 글이면 본문에서 검사에 걸리는 가리지 않은 이름을 가린 꼴로 바꿔 넣는다
+ * (서버에는 쓰지 않으므로 칸의 글자는 그대로 — 이 기기에 실명이 남지 않게만). masked = 바꾼 이름 수(자동 보관 줄 안내)
+ */
+export function keepSafe(draft: Draft): { draft: Draft; masked: number } {
+  if (draft.fields.category !== HONOR_CATEGORY || !draft.fields.body) return { draft, masked: 0 };
+  const { body, masked } = honorKeepBody(draft.fields.body);
+  return masked ? { draft: { ...draft, fields: { ...draft.fields, body } }, masked } : { draft, masked: 0 };
+}
+/** 자동 보관 줄에 덧붙이는 말(가린 꼴로 바꿔 보관한 이름이 있을 때만) */
+export const keepMaskNote = (masked: number): string => (masked ? ` · 가리지 않은 이름 ${masked}개는 이 기기에 가린 꼴로 보관` : '');
+
+export function saveDraft(key: string, original: Draft): boolean {
   if (stopped) return false;
+  const draft = keepSafe(original).draft;
   const prev = loadDraft(key);
   if (prev && typeof prev.savedAt === 'number' && sameContent(prev, draft)) draft.savedAt = prev.savedAt;
   try {
     window.localStorage.setItem(key, JSON.stringify(draft));
+    original.savedAt = draft.savedAt;
     return true;
   } catch {
     return false;
