@@ -335,6 +335,8 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
     await openList(page, base);
     let dialog = await openCard(page, '가짜청라');
     const form = await openEdit(dialog);
+    // 학교 칸도 넣기 양식처럼 (필수) 표시(유치부만 비워도 됨 — 안내 글)
+    assert.match(await form.locator('label', { hasText: '학교' }).innerText(), /\(필수\)/);
     await form.getByLabel('학교').fill('청라중');
     await form.locator('[data-edit-save]').click();
     await page.locator('dialog[open] [data-detail-notice]').waitFor();

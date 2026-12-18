@@ -190,7 +190,7 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
     };
     const fields: HTMLElement[] = [
       labelled(ids.student_name, '학생 이름', REQ(), controls.student_name as HTMLElement),
-      labelled(ids.school, '학교', null, controls.school as HTMLElement, '유치부(7세)는 비워도 됩니다.'),
+      labelled(ids.school, '학교', REQ(), controls.school as HTMLElement, '유치부(7세)는 비워도 됩니다.'),
       labelled(ids.grade, '학년', REQ(), controls.grade as HTMLElement),
       labelled(ids.parent_phone, '학부모 연락처', REQ(), controls.parent_phone as HTMLElement, '숫자만 적어도 됩니다. 예: 01012345678'),
     ];
