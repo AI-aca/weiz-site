@@ -47,7 +47,7 @@ const REVERT_FILE = read('supabase/seats-export-revert.sql');
 const TEST = read('supabase/tests/seats-export-test.sql');
 const BODY = between(APPLY, '-- ---- 묶음 SX 본문 시작 ----\n', '-- ---- 묶음 SX 본문 끝 ----', 'seats-export.sql');
 const REVERT = between(REVERT_FILE, '-- ---- 되돌림 SX 본문 시작 ----\n', '-- ---- 되돌림 SX 본문 끝 ----', 'seats-export-revert.sql');
-const TOTAL = 86;
+const TOTAL = 95;
 const PASS = new RegExp(`^SEATS_EXPORT_TEST total=${TOTAL} mismatches=0$`);
 
 /** 운영 DB 와 같은 차례: schema.sql(묶음 AL 포함) 위에 묶음 ET · HV */
@@ -93,6 +93,10 @@ test('보안 조각: 일정 줄 잠금 · 내부 함수 권한 회수 · 기록 
   assert.ok(BODY.includes('from public.events where id = new.event_id for update;'), '신청 가드는 일정 줄을 잠근다(동시에 누르기)');
   assert.ok(BODY.includes('revoke all on function public.event_seat_count(uuid) from public, anon, authenticated;'));
   assert.ok(BODY.includes('revoke all on function public.events_seats() from public, anon, authenticated;'));
+  assert.ok(BODY.includes('revoke all on function public.inquiries_event_guard() from public, anon, authenticated;'), '신청 가드 실행 권한 회수');
+  assert.ok(BODY.includes('revoke all on function public.inquiries_seats_restore() from public, anon, authenticated;'), '되살리기 트리거 함수 실행 권한 회수');
+  assert.ok(BODY.includes('create trigger events_seats before insert or update on public.events'), '새 일정에도 까닭 · 넘어 받기를 DB 가 정함');
+  assert.equal((BODY.match(/security definer set search_path = public as/g) ?? []).length, 0, 'security definer 함수는 모두 pg_temp 를 붙인다');
   assert.ok(BODY.includes('revoke all on function public.admin_export_log(text, text, int, jsonb) from public, anon;'));
   assert.ok(BODY.includes('grant execute on function public.admin_export_log(text, text, int, jsonb) to authenticated;'));
   assert.equal(/grant [^;]*\bto anon\b/.test(BODY), false, '방문자에게 새 권한을 주지 않는다');

@@ -66,13 +66,16 @@ insert into public.admins (id, name, role, center_id, is_active) values
   ('00000000-0000-4000-8000-0000005a0003', '[가짜]청라', 'manager', 'cheongna', true),
   ('00000000-0000-4000-8000-0000005a0004', '[가짜]꺼진총괄', 'owner', null, false);
 -- E1 정원 2 · E2 정원 없음 · E3 정원 3(정원 고치기) · E4 정원 1(이미 찬 채 열림) · E5 정원 1(관리자 입력) · E6 정원 1(적용 전에 이미 찬 채 열림 — 옮길 자료)
+-- E7 청라(다른 센터 일정 제목 — 기록 조건) · E9 정원 1(센터 관리자가 취소를 되살림) · E8 은 시험 안에서 총괄이 새로 넣음
 insert into public.events (id, center_id, title, event_at, status, capacity) values
   ('00000000-0000-4000-8000-0000005ae001', 'songdo', '[가짜]정원 2 설명회', now() + interval '30 days', 'published', 2),
   ('00000000-0000-4000-8000-0000005ae002', 'songdo', '[가짜]정원 없는 설명회', now() + interval '30 days', 'published', null),
   ('00000000-0000-4000-8000-0000005ae003', 'songdo', '[가짜]정원 3 설명회', now() + interval '30 days', 'published', 3),
   ('00000000-0000-4000-8000-0000005ae004', 'songdo', '[가짜]정원 1 설명회', now() + interval '30 days', 'published', 1),
   ('00000000-0000-4000-8000-0000005ae005', 'songdo', '[가짜]관리자 입력 설명회', now() + interval '30 days', 'published', 1),
-  ('00000000-0000-4000-8000-0000005ae006', 'songdo', '[가짜]이미 찬 설명회', now() + interval '30 days', 'published', 1);
+  ('00000000-0000-4000-8000-0000005ae006', 'songdo', '[가짜]이미 찬 설명회', now() + interval '30 days', 'published', 1),
+  ('00000000-0000-4000-8000-0000005ae007', 'cheongna', '[가짜]청라 비밀 설명회', now() + interval '30 days', 'published', null),
+  ('00000000-0000-4000-8000-0000005ae009', 'songdo', '[가짜]되살리기 설명회', now() + interval '30 days', 'published', 1);
 
 -- 적용 전(옛 가드 — 정원을 보지 않음)에 정원만큼 찬 채 열린 일정 · 다른 센터 예약 한 건
 insert into public.inquiries (center_id, kind, event_id, student_name, parent_phone, privacy_agreed) values
@@ -126,7 +129,13 @@ language plpgsql security definer set search_path = public, pg_temp as $s$
 declare
   n int;
 begin
-  -- 신청 가드(inquiries_event_guard)가 정원이 차서 닫는 고치기: 가드가 정한 값 그대로
+  -- 새 일정: 까닭 없음 · 넘어 받기 꺼짐(화면 · Data API 가 보낸 값은 버림 — 닫힌 채 넣은 일정은 관리자 마감으로 본다)
+  if tg_op = 'INSERT' then
+    new.closed_reason := null;
+    new.over_capacity_ok := false;
+    return new;
+  end if;
+  -- 신청 가드(inquiries_event_guard) · 되살리기(inquiries_seats_restore)가 정원이 차서 닫는 고치기: 그 값 그대로
   if pg_trigger_depth() > 1 then
     return new;
   end if;
@@ -158,12 +167,12 @@ end
 $s$;
 revoke all on function public.events_seats() from public, anon, authenticated;
 -- 이름 순서: events_guard(g) → events_seats(s) → events_touch(t). guard 가 내용 · 권한을 먼저 본다(센터 관리자가 까닭 칸을 보내면 same_content 가 거절).
-create trigger events_seats before update on public.events
+create trigger events_seats before insert or update on public.events
   for each row execute function public.events_seats();
 
 -- SX-4 신청 접수 막기 + 자동 마감
 create or replace function public.inquiries_event_guard() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   e record;
   n int;
@@ -202,9 +211,36 @@ begin
   return new;
 end
 $$;
+revoke all on function public.inquiries_event_guard() from public, anon, authenticated;
 drop trigger if exists inquiries_event_guard on public.inquiries;
 create trigger inquiries_event_guard before insert on public.inquiries
   for each row execute function public.inquiries_event_guard();
+
+-- SX-4b 취소 · 불참을 되살려 정원에 닿으면 자동 마감(열린 채 신청마다 거절만 되는 일이 없게)
+create or replace function public.inquiries_seats_restore() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $r$
+declare
+  e record;
+begin
+  if new.event_id is null
+     or coalesce(old.status, 'new') not in ('canceled', 'no_show')
+     or coalesce(new.status, 'new') in ('canceled', 'no_show') then
+    return null;
+  end if;
+  select is_closed, over_capacity_ok, capacity into e from public.events where id = new.event_id for update;
+  if found and not e.is_closed and not e.over_capacity_ok and e.capacity is not null
+     and public.event_seat_count(new.event_id) >= e.capacity then
+    update public.events
+       set is_closed = true, closed_reason = 'full', closed_at = now(), closed_by = null, over_capacity_ok = false
+     where id = new.event_id;
+  end if;
+  return null;
+end
+$r$;
+revoke all on function public.inquiries_seats_restore() from public, anon, authenticated;
+drop trigger if exists inquiries_seats_restore on public.inquiries;
+create trigger inquiries_seats_restore after update of status on public.inquiries
+  for each row execute function public.inquiries_seats_restore();
 
 -- SX-6 명단 내려받기: 할 수 있나 · 기록
 create or replace function public.admin_export_check(p_kind text, p_center text default null) returns boolean
@@ -250,6 +286,10 @@ begin
     elsif p_kind = 'inquiries' and v_key = 'kind' and v_val in ('test', 'consult', 'event') then
       v_parts := v_parts || ('종류 ' || case v_val when 'test' then '진단 테스트' when 'consult' then '상담' else '설명회·간담회·행사 참석' end);
     elsif p_kind = 'inquiries' and v_key = 'event' and v_val ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+      -- 다른 센터 일정의 제목은 적지 않는다(센터 관리자가 남의 일정 id 를 넣으면 거절)
+      if exists (select 1 from public.events where id = v_val::uuid and p_center is not null and center_id is not null and center_id <> p_center) then
+        raise exception '조건 꼴이 맞지 않습니다: event' using errcode = '22023';
+      end if;
       select left(title, 40) into v_title from public.events where id = v_val::uuid;
       v_parts := v_parts || ('설명회 ' || coalesce(v_title, '(지워진 일정)'));
     elsif p_kind = 'inquiries' and v_key in ('received_from', 'received_to', 'visit_from', 'visit_to') and v_val ~ '^\d{4}-\d{2}-\d{2}$' then
@@ -334,7 +374,13 @@ language plpgsql security definer set search_path = public, pg_temp as $s$
 declare
   n int;
 begin
-  -- 신청 가드(inquiries_event_guard)가 정원이 차서 닫는 고치기: 가드가 정한 값 그대로
+  -- 새 일정: 까닭 없음 · 넘어 받기 꺼짐(화면 · Data API 가 보낸 값은 버림 — 닫힌 채 넣은 일정은 관리자 마감으로 본다)
+  if tg_op = 'INSERT' then
+    new.closed_reason := null;
+    new.over_capacity_ok := false;
+    return new;
+  end if;
+  -- 신청 가드(inquiries_event_guard) · 되살리기(inquiries_seats_restore)가 정원이 차서 닫는 고치기: 그 값 그대로
   if pg_trigger_depth() > 1 then
     return new;
   end if;
@@ -366,12 +412,12 @@ end
 $s$;
 revoke all on function public.events_seats() from public, anon, authenticated;
 -- 이름 순서: events_guard(g) → events_seats(s) → events_touch(t). guard 가 내용 · 권한을 먼저 본다(센터 관리자가 까닭 칸을 보내면 same_content 가 거절).
-create trigger events_seats before update on public.events
+create trigger events_seats before insert or update on public.events
   for each row execute function public.events_seats();
 
 -- SX-4 신청 접수 막기 + 자동 마감
 create or replace function public.inquiries_event_guard() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   e record;
   n int;
@@ -410,9 +456,36 @@ begin
   return new;
 end
 $$;
+revoke all on function public.inquiries_event_guard() from public, anon, authenticated;
 drop trigger if exists inquiries_event_guard on public.inquiries;
 create trigger inquiries_event_guard before insert on public.inquiries
   for each row execute function public.inquiries_event_guard();
+
+-- SX-4b 취소 · 불참을 되살려 정원에 닿으면 자동 마감(열린 채 신청마다 거절만 되는 일이 없게)
+create or replace function public.inquiries_seats_restore() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $r$
+declare
+  e record;
+begin
+  if new.event_id is null
+     or coalesce(old.status, 'new') not in ('canceled', 'no_show')
+     or coalesce(new.status, 'new') in ('canceled', 'no_show') then
+    return null;
+  end if;
+  select is_closed, over_capacity_ok, capacity into e from public.events where id = new.event_id for update;
+  if found and not e.is_closed and not e.over_capacity_ok and e.capacity is not null
+     and public.event_seat_count(new.event_id) >= e.capacity then
+    update public.events
+       set is_closed = true, closed_reason = 'full', closed_at = now(), closed_by = null, over_capacity_ok = false
+     where id = new.event_id;
+  end if;
+  return null;
+end
+$r$;
+revoke all on function public.inquiries_seats_restore() from public, anon, authenticated;
+drop trigger if exists inquiries_seats_restore on public.inquiries;
+create trigger inquiries_seats_restore after update of status on public.inquiries
+  for each row execute function public.inquiries_seats_restore();
 
 -- SX-6 명단 내려받기: 할 수 있나 · 기록
 create or replace function public.admin_export_check(p_kind text, p_center text default null) returns boolean
@@ -458,6 +531,10 @@ begin
     elsif p_kind = 'inquiries' and v_key = 'kind' and v_val in ('test', 'consult', 'event') then
       v_parts := v_parts || ('종류 ' || case v_val when 'test' then '진단 테스트' when 'consult' then '상담' else '설명회·간담회·행사 참석' end);
     elsif p_kind = 'inquiries' and v_key = 'event' and v_val ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+      -- 다른 센터 일정의 제목은 적지 않는다(센터 관리자가 남의 일정 id 를 넣으면 거절)
+      if exists (select 1 from public.events where id = v_val::uuid and p_center is not null and center_id is not null and center_id <> p_center) then
+        raise exception '조건 꼴이 맞지 않습니다: event' using errcode = '22023';
+      end if;
       select left(title, 40) into v_title from public.events where id = v_val::uuid;
       v_parts := v_parts || ('설명회 ' || coalesce(v_title, '(지워진 일정)'));
     elsif p_kind = 'inquiries' and v_key in ('received_from', 'received_to', 'visit_from', 'visit_to') and v_val ~ '^\d{4}-\d{2}-\d{2}$' then
@@ -536,6 +613,11 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000005
 set local role authenticated;
 select public._sx_try(110, '관리자: 신청 수 함수 직접 부르기 거절', 'fail:42501', $q$select public.event_seat_count('00000000-0000-4000-8000-0000005ae001')$q$);
 reset role;
+select public._sx_check(111, '신청 가드: search_path 에 pg_temp(다른 security definer 함수와 같게)',
+  (select array_to_string(proconfig, ',') like '%search_path=public, pg_temp%' from pg_proc where oid = 'public.inquiries_event_guard()'::regprocedure));
+select public._sx_check(112, '신청 가드: 방문자 · 로그인 역할 실행 권한 없음(트리거로만)',
+  not has_function_privilege('anon', 'public.inquiries_event_guard()', 'execute')
+  and not has_function_privilege('authenticated', 'public.inquiries_event_guard()', 'execute'));
 
 -- ===== 2xx 자동 마감(방문자 접수) =====
 select set_config('request.jwt.claims', '{"role":"anon"}', true);
@@ -634,10 +716,10 @@ select public._sx_check(234, '정원을 신청 수로 줄이면 바로 정원이
 insert into public.inquiries (center_id, kind, event_id, student_name, parent_phone, privacy_agreed, status)
   values ('songdo', 'event', '00000000-0000-4000-8000-0000005ae004', '[가짜]취소', '01000000000', true, 'canceled');
 update public.inquiries set status = 'new' where event_id = '00000000-0000-4000-8000-0000005ae004';
-select public._sx_check(235, '(준비) 정원 1 · 신청 1 · 열린 채 · 넘어 받기 꺼짐', public._sx_state('00000000-0000-4000-8000-0000005ae004') = 'open/-/cap/1');
+select public._sx_check(235, '취소를 되살려 정원에 닿으면 정원이 차서 마감(열린 채 거절만 되지 않게)', public._sx_state('00000000-0000-4000-8000-0000005ae004') = 'closed/full/cap/1');
 select set_config('request.jwt.claims', '{"role":"anon"}', true);
 set local role anon;
-select public._sx_try_msg(236, '찬 채 열린 일정(넘어 받기 꺼짐)은 거절', '정원이 차서 신청이 마감된 설명회입니다.', public._sx_apply('00000000-0000-4000-8000-0000005ae004'));
+select public._sx_try_msg(236, '되살려 닫힌 일정은 "방금 마감" 문구로 거절', '정원이 차서 신청이 마감된 설명회입니다.', public._sx_apply('00000000-0000-4000-8000-0000005ae004'));
 select public._sx_try(237, '적용 전에 이미 찬 채 열려 있던 일정: 지금처럼 계속 받음', 'ok:1', public._sx_apply('00000000-0000-4000-8000-0000005ae006'));
 reset role;
 select public._sx_check(242, '적용 전에 찬 채 열린 일정은 넘어 받기로 옮김(적용만으로 닫지 않음)', public._sx_state('00000000-0000-4000-8000-0000005ae006') = 'open/-/over/2');
@@ -653,6 +735,27 @@ select public._sx_check(240, '활동 로그: event.autoclose "정원이 차서 �
            and summary like '%정원이 차서 자동 마감%'));
 select public._sx_check(241, '방문자 접수로 생긴 자동 마감은 활동 로그에 적지 않음(원장님 결정 — 관리자 활동만)',
   not exists (select 1 from public.audit_logs where action = 'event.autoclose' and target_id = '00000000-0000-4000-8000-0000005ae001'));
+
+-- 새 일정: 마감 까닭 · 넘어 받기를 보내도 DB 가 비움(넣기에도 events_seats)
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000005a0001","role":"authenticated"}', true);
+set local role authenticated;
+select public._sx_try(243, '총괄: 까닭 full · 넘어 받기 켠 새 일정 넣기', 'ok:1',
+  $q$insert into public.events (id, center_id, title, event_at, status, capacity, closed_reason, over_capacity_ok)
+     values ('00000000-0000-4000-8000-0000005ae008', 'songdo', '[가짜]새 일정', now() + interval '40 days', 'draft', 2, 'full', true)$q$);
+reset role;
+select public._sx_check(244, '새 일정은 까닭 없음 · 넘어 받기 꺼짐(보낸 값은 버림)', public._sx_state('00000000-0000-4000-8000-0000005ae008') = 'open/-/cap/0');
+
+-- 센터 관리자가 취소를 되살려 정원에 닿음 → 정원이 차서 마감 · 활동 로그
+insert into public.inquiries (center_id, kind, event_id, student_name, parent_phone, privacy_agreed, status)
+  values ('songdo', 'event', '00000000-0000-4000-8000-0000005ae009', '[가짜]되살림', '01000000000', true, 'canceled');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000005a0002","role":"authenticated"}', true);
+set local role authenticated;
+select public._sx_try(245, '송도 관리자: 취소를 예약확정으로 되살림', 'ok:1',
+  $q$update public.inquiries set status = 'booked' where event_id = '00000000-0000-4000-8000-0000005ae009'$q$);
+reset role;
+select public._sx_check(246, '되살려 정원에 닿으면 정원이 차서 마감', public._sx_state('00000000-0000-4000-8000-0000005ae009') = 'closed/full/cap/1');
+select public._sx_check(247, '활동 로그: 되살려 닫힌 것도 event.autoclose',
+  exists (select 1 from public.audit_logs where action = 'event.autoclose' and target_id = '00000000-0000-4000-8000-0000005ae009'));
 
 -- ===== 3xx 명단 내려받기 기록 =====
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000005a0002","role":"authenticated"}', true);
@@ -701,6 +804,13 @@ select public._sx_check(324, '총괄 기록: 5개 센터 전체 · 숨긴 예약
 select public._sx_check(325, '합격 실적 기록: result.export · 조건',
   exists (select 1 from public.audit_logs where action = 'result.export' and category = 'result' and summary = '합격 실적 내려받기: 송도센터 7건'
            and meta ->> 'conditions' = '구분 science_hs · 보이는 센터 송도센터 · 공개만'));
+
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000005a0002","role":"authenticated"}', true);
+set local role authenticated;
+select public._sx_try(328, '송도 관리자: 청라 일정을 조건에 넣은 기록 거절', 'fail:22023',
+  $q$select public.admin_export_log('inquiries', 'songdo', 1, '{"event":"00000000-0000-4000-8000-0000005ae007"}')$q$);
+reset role;
+select public._sx_check(329, '다른 센터 일정 제목은 활동 로그에 적히지 않음', not exists (select 1 from public.audit_logs where (summary || meta::text) like '%청라 비밀%'));
 
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000005a0004","role":"authenticated"}', true);
 set local role authenticated;
@@ -753,6 +863,8 @@ drop trigger if exists inquiries_event_guard on public.inquiries;
 create trigger inquiries_event_guard before insert on public.inquiries
   for each row execute function public.inquiries_event_guard();
 
+drop trigger if exists inquiries_seats_restore on public.inquiries;
+drop function if exists public.inquiries_seats_restore();
 drop trigger if exists events_seats on public.events;
 drop function if exists public.events_seats();
 drop function if exists public.event_seat_count(uuid);
@@ -808,6 +920,8 @@ drop trigger if exists inquiries_event_guard on public.inquiries;
 create trigger inquiries_event_guard before insert on public.inquiries
   for each row execute function public.inquiries_event_guard();
 
+drop trigger if exists inquiries_seats_restore on public.inquiries;
+drop function if exists public.inquiries_seats_restore();
 drop trigger if exists events_seats on public.events;
 drop function if exists public.events_seats();
 drop function if exists public.event_seat_count(uuid);
@@ -822,6 +936,8 @@ alter table public.events drop column if exists over_capacity_ok, drop column if
 select public._sx_check(903, '되돌림: 칸 · 제약 · 트리거 · 함수 없음',
   (select count(*) = 0 from information_schema.columns where table_schema = 'public' and table_name = 'events' and column_name in ('closed_reason', 'over_capacity_ok'))
   and not exists (select 1 from pg_trigger where tgrelid = 'public.events'::regclass and tgname = 'events_seats')
+  and not exists (select 1 from pg_trigger where tgrelid = 'public.inquiries'::regclass and tgname = 'inquiries_seats_restore')
+  and to_regprocedure('public.inquiries_seats_restore()') is null
   and to_regprocedure('public.admin_export_log(text, text, integer, jsonb)') is null
   and to_regprocedure('public.admin_export_check(text, text)') is null
   and to_regprocedure('public.event_seat_count(uuid)') is null);
@@ -882,7 +998,13 @@ language plpgsql security definer set search_path = public, pg_temp as $s$
 declare
   n int;
 begin
-  -- 신청 가드(inquiries_event_guard)가 정원이 차서 닫는 고치기: 가드가 정한 값 그대로
+  -- 새 일정: 까닭 없음 · 넘어 받기 꺼짐(화면 · Data API 가 보낸 값은 버림 — 닫힌 채 넣은 일정은 관리자 마감으로 본다)
+  if tg_op = 'INSERT' then
+    new.closed_reason := null;
+    new.over_capacity_ok := false;
+    return new;
+  end if;
+  -- 신청 가드(inquiries_event_guard) · 되살리기(inquiries_seats_restore)가 정원이 차서 닫는 고치기: 그 값 그대로
   if pg_trigger_depth() > 1 then
     return new;
   end if;
@@ -914,12 +1036,12 @@ end
 $s$;
 revoke all on function public.events_seats() from public, anon, authenticated;
 -- 이름 순서: events_guard(g) → events_seats(s) → events_touch(t). guard 가 내용 · 권한을 먼저 본다(센터 관리자가 까닭 칸을 보내면 same_content 가 거절).
-create trigger events_seats before update on public.events
+create trigger events_seats before insert or update on public.events
   for each row execute function public.events_seats();
 
 -- SX-4 신청 접수 막기 + 자동 마감
 create or replace function public.inquiries_event_guard() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   e record;
   n int;
@@ -958,9 +1080,36 @@ begin
   return new;
 end
 $$;
+revoke all on function public.inquiries_event_guard() from public, anon, authenticated;
 drop trigger if exists inquiries_event_guard on public.inquiries;
 create trigger inquiries_event_guard before insert on public.inquiries
   for each row execute function public.inquiries_event_guard();
+
+-- SX-4b 취소 · 불참을 되살려 정원에 닿으면 자동 마감(열린 채 신청마다 거절만 되는 일이 없게)
+create or replace function public.inquiries_seats_restore() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $r$
+declare
+  e record;
+begin
+  if new.event_id is null
+     or coalesce(old.status, 'new') not in ('canceled', 'no_show')
+     or coalesce(new.status, 'new') in ('canceled', 'no_show') then
+    return null;
+  end if;
+  select is_closed, over_capacity_ok, capacity into e from public.events where id = new.event_id for update;
+  if found and not e.is_closed and not e.over_capacity_ok and e.capacity is not null
+     and public.event_seat_count(new.event_id) >= e.capacity then
+    update public.events
+       set is_closed = true, closed_reason = 'full', closed_at = now(), closed_by = null, over_capacity_ok = false
+     where id = new.event_id;
+  end if;
+  return null;
+end
+$r$;
+revoke all on function public.inquiries_seats_restore() from public, anon, authenticated;
+drop trigger if exists inquiries_seats_restore on public.inquiries;
+create trigger inquiries_seats_restore after update of status on public.inquiries
+  for each row execute function public.inquiries_seats_restore();
 
 -- SX-6 명단 내려받기: 할 수 있나 · 기록
 create or replace function public.admin_export_check(p_kind text, p_center text default null) returns boolean
@@ -1006,6 +1155,10 @@ begin
     elsif p_kind = 'inquiries' and v_key = 'kind' and v_val in ('test', 'consult', 'event') then
       v_parts := v_parts || ('종류 ' || case v_val when 'test' then '진단 테스트' when 'consult' then '상담' else '설명회·간담회·행사 참석' end);
     elsif p_kind = 'inquiries' and v_key = 'event' and v_val ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+      -- 다른 센터 일정의 제목은 적지 않는다(센터 관리자가 남의 일정 id 를 넣으면 거절)
+      if exists (select 1 from public.events where id = v_val::uuid and p_center is not null and center_id is not null and center_id <> p_center) then
+        raise exception '조건 꼴이 맞지 않습니다: event' using errcode = '22023';
+      end if;
       select left(title, 40) into v_title from public.events where id = v_val::uuid;
       v_parts := v_parts || ('설명회 ' || coalesce(v_title, '(지워진 일정)'));
     elsif p_kind = 'inquiries' and v_key in ('received_from', 'received_to', 'visit_from', 'visit_to') and v_val ~ '^\d{4}-\d{2}-\d{2}$' then
@@ -1047,6 +1200,7 @@ grant execute on function public.admin_export_log(text, text, int, jsonb) to aut
 select public._sx_check(907, '되돌린 뒤 다시 적용: 칸 · 트리거 · 함수 있음',
   (select count(*) = 2 from information_schema.columns where table_schema = 'public' and table_name = 'events' and column_name in ('closed_reason', 'over_capacity_ok'))
   and exists (select 1 from pg_trigger where tgrelid = 'public.events'::regclass and tgname = 'events_seats')
+  and exists (select 1 from pg_trigger where tgrelid = 'public.inquiries'::regclass and tgname = 'inquiries_seats_restore')
   and to_regprocedure('public.admin_export_log(text, text, integer, jsonb)') is not null);
 
 -- ===== 결과(예외로 돌려받고 거래 실패 → 아무것도 남지 않음) =====

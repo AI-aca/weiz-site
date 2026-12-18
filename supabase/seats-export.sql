@@ -20,7 +20,11 @@
 --        이미 찬 일정(드묾)은 거절, 다시 연 일정(over_capacity_ok)은 정원을 넘어도 받는다. 정원이 없는 일정은 지금처럼 자동 마감 없음.
 --        정원이 차서 닫힌 일정에 늦게 낸 신청은 '정원이 차서 신청이 마감된 설명회입니다.'(방문자 화면 "방금 마감되었습니다" + 센터 전화).
 --        나머지 거절(공개 전 · 다른 센터 · 관리자 마감 · 신청 기간 끝)은 지금 문구 그대로.
---   SX-5 트리거 events_seats(일정 고치기 전 — events_guard 다음, events_touch 앞): 마감 까닭 · 넘어 받기는 DB 가 정한다(화면이 보낸 값은 버림).
+--        신청 가드는 search_path 에 pg_temp 를 더하고 실행 권한을 거둔다(트리거로만 돈다 — 다른 security definer 함수와 같게).
+--   SX-4b 트리거 inquiries_seats_restore(예약 상태 고친 뒤): 관리자가 취소 · 불참을 다른 상태로 되살려 신청 수가 정원에 닿으면
+--        열린 일정(넘어 받기 꺼짐)을 'full' 로 닫는다(열린 채 방문자 신청마다 "방금 마감"으로 거절만 되는 일이 없게). 활동 로그는 event.autoclose.
+--   SX-5 트리거 events_seats(일정 넣기 · 고치기 전 — events_guard 다음, events_touch 앞): 마감 까닭 · 넘어 받기는 DB 가 정한다(화면이 보낸 값은 버림).
+--        새 일정은 까닭 없음 · 넘어 받기 꺼짐으로 넣는다.
 --        [마감] → 'manual'. [마감 풀기] → 까닭 비움 + over_capacity_ok = true(다시 연 규칙: 자리가 남아 있으면 다시 차는 순간 또 저절로 마감,
 --        정원이 찬 채로 열면 관리자가 [마감]을 누를 때까지 정원을 넘어 받는다). 열린 일정의 정원을 고치면 새 정원으로 다시 센다(넘어 받기 끔,
 --        이미 새 정원만큼 찼으면 바로 'full' 마감). 신청 가드가 닫는 고치기(트리거 안의 고치기)는 그 값 그대로 둔다.
@@ -28,7 +32,8 @@
 --        admin_export_check(종류, 센터) → 내려받을 수 있나(서버가 판정). 예약 명단: 센터 = 그 센터 관리자 · 총괄, 센터 비움(5개 센터 전체) = 총괄만. 합격 실적: 총괄만.
 --        admin_export_log(종류, 센터, 건수, 조건) → 활동 로그 한 줄(audit_logs — inquiry.export · result.export). 누가(로그인한 계정 — admins 의 이름 · 권한) ·
 --        언제(DB 시각) · 어느 센터 · 몇 건 · 어떤 조건을 서버가 적는다. 권한이 없으면 42501(다른 센터 이름으로 적을 수 없음), 조건 값이 정해진 꼴이 아니면 22023.
---        조건에는 찾는 글(이름 · 연락처 · 학교)을 적지 않는다 — "글자 찾기 씀"만. 화면은 이 함수가 실패하면 파일을 주지 않는다.
+--        조건에는 찾는 글(이름 · 연락처 · 학교)을 적지 않는다 — "글자 찾기 씀"만. 다른 센터 일정을 조건에 넣으면 22023(그 제목을 적지 않음).
+--        화면은 이 함수가 실패하면 파일을 주지 않는다.
 --        건수는 화면이 읽은 줄 수(0~5000 — 예약함 내려받기 상한, 합격 실적은 0~100000)를 받는다(파일은 브라우저가 만든다 — 서버가 다시 세지 않음).
 -- 바꾸지 않는 것
 --   RLS 정책 · 표 권한(grant) · events_guard · same_content · event_pair_check · 짝 함수(event_notice_*) · can_manage() · is_owner() ·
@@ -38,7 +43,7 @@
 -- 적용 차례(총괄 — [시험]은 저장하지 않고 [적용]만 운영을 바꾼다. 어느 시험이든 mismatches 가 0 이 아니면 멈춘다):
 --   1. [시험] supabase/tests/audit-logs-test.sql   → "AUDIT_LOGS_TEST total=75 mismatches=0"(운영 DB — 고친 AL 본문이 지금 운영 DB 에서도 그대로 통과하는지)
 --   2. [적용] supabase/audit-logs.sql 다시 실행     (불참 · 자동 마감 표시 글. 다시 실행해도 안전 — 새 칸이 없으면 지금과 같은 기록)
---   3. [시험] supabase/tests/seats-export-test.sql → "SEATS_EXPORT_TEST total=86 mismatches=0"(이 묶음 본문 + 시험 + 되돌림을 한 거래로, 끝은 rollback)
+--   3. [시험] supabase/tests/seats-export-test.sql → "SEATS_EXPORT_TEST total=95 mismatches=0"(이 묶음 본문 + 시험 + 되돌림을 한 거래로, 끝은 rollback)
 --   4. [적용] supabase/seats-export.sql            (이 파일)
 --   5. [확인] 아래 "적용 뒤 확인"(읽기 전용)
 --   화면 코드(같은 PR)는 이 묶음이 없는 DB 에서도 지금처럼 움직인다(자동 마감 없음 · 불참 단추 없음 · 센터 관리자 내려받기 단추 없음).
@@ -100,7 +105,13 @@ language plpgsql security definer set search_path = public, pg_temp as $s$
 declare
   n int;
 begin
-  -- 신청 가드(inquiries_event_guard)가 정원이 차서 닫는 고치기: 가드가 정한 값 그대로
+  -- 새 일정: 까닭 없음 · 넘어 받기 꺼짐(화면 · Data API 가 보낸 값은 버림 — 닫힌 채 넣은 일정은 관리자 마감으로 본다)
+  if tg_op = 'INSERT' then
+    new.closed_reason := null;
+    new.over_capacity_ok := false;
+    return new;
+  end if;
+  -- 신청 가드(inquiries_event_guard) · 되살리기(inquiries_seats_restore)가 정원이 차서 닫는 고치기: 그 값 그대로
   if pg_trigger_depth() > 1 then
     return new;
   end if;
@@ -132,12 +143,12 @@ end
 $s$;
 revoke all on function public.events_seats() from public, anon, authenticated;
 -- 이름 순서: events_guard(g) → events_seats(s) → events_touch(t). guard 가 내용 · 권한을 먼저 본다(센터 관리자가 까닭 칸을 보내면 same_content 가 거절).
-create trigger events_seats before update on public.events
+create trigger events_seats before insert or update on public.events
   for each row execute function public.events_seats();
 
 -- SX-4 신청 접수 막기 + 자동 마감
 create or replace function public.inquiries_event_guard() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   e record;
   n int;
@@ -176,9 +187,36 @@ begin
   return new;
 end
 $$;
+revoke all on function public.inquiries_event_guard() from public, anon, authenticated;
 drop trigger if exists inquiries_event_guard on public.inquiries;
 create trigger inquiries_event_guard before insert on public.inquiries
   for each row execute function public.inquiries_event_guard();
+
+-- SX-4b 취소 · 불참을 되살려 정원에 닿으면 자동 마감(열린 채 신청마다 거절만 되는 일이 없게)
+create or replace function public.inquiries_seats_restore() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $r$
+declare
+  e record;
+begin
+  if new.event_id is null
+     or coalesce(old.status, 'new') not in ('canceled', 'no_show')
+     or coalesce(new.status, 'new') in ('canceled', 'no_show') then
+    return null;
+  end if;
+  select is_closed, over_capacity_ok, capacity into e from public.events where id = new.event_id for update;
+  if found and not e.is_closed and not e.over_capacity_ok and e.capacity is not null
+     and public.event_seat_count(new.event_id) >= e.capacity then
+    update public.events
+       set is_closed = true, closed_reason = 'full', closed_at = now(), closed_by = null, over_capacity_ok = false
+     where id = new.event_id;
+  end if;
+  return null;
+end
+$r$;
+revoke all on function public.inquiries_seats_restore() from public, anon, authenticated;
+drop trigger if exists inquiries_seats_restore on public.inquiries;
+create trigger inquiries_seats_restore after update of status on public.inquiries
+  for each row execute function public.inquiries_seats_restore();
 
 -- SX-6 명단 내려받기: 할 수 있나 · 기록
 create or replace function public.admin_export_check(p_kind text, p_center text default null) returns boolean
@@ -224,6 +262,10 @@ begin
     elsif p_kind = 'inquiries' and v_key = 'kind' and v_val in ('test', 'consult', 'event') then
       v_parts := v_parts || ('종류 ' || case v_val when 'test' then '진단 테스트' when 'consult' then '상담' else '설명회·간담회·행사 참석' end);
     elsif p_kind = 'inquiries' and v_key = 'event' and v_val ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+      -- 다른 센터 일정의 제목은 적지 않는다(센터 관리자가 남의 일정 id 를 넣으면 거절)
+      if exists (select 1 from public.events where id = v_val::uuid and p_center is not null and center_id is not null and center_id <> p_center) then
+        raise exception '조건 꼴이 맞지 않습니다: event' using errcode = '22023';
+      end if;
       select left(title, 40) into v_title from public.events where id = v_val::uuid;
       v_parts := v_parts || ('설명회 ' || coalesce(v_title, '(지워진 일정)'));
     elsif p_kind = 'inquiries' and v_key in ('received_from', 'received_to', 'visit_from', 'visit_to') and v_val ~ '^\d{4}-\d{2}-\d{2}$' then
@@ -271,8 +313,9 @@ notify pgrst, 'reload schema';   -- Data API 가 새 함수 · 칸을 바로 알
 --    where table_schema = 'public' and table_name = 'events' and column_name in ('closed_reason', 'over_capacity_ok') order by 1;      → 2줄
 --   select conname, pg_get_constraintdef(oid) from pg_constraint where conrelid = 'public.inquiries'::regclass and conname = 'inquiries_status_check';  → no_show 포함
 --   select tgname from pg_trigger where tgrelid = 'public.events'::regclass and not tgisinternal order by 1;                                 → events_seats 포함
---   select proname, prosecdef, proacl from pg_proc where proname in ('event_seat_count', 'events_seats', 'admin_export_check', 'admin_export_log', 'inquiries_event_guard');
---     → event_seat_count · events_seats 는 anon · authenticated 실행 권한 없음, admin_export_* 는 authenticated 만
+--   select tgname from pg_trigger where tgrelid = 'public.inquiries'::regclass and tgname = 'inquiries_seats_restore';                       → 1줄
+--   select proname, prosecdef, proacl from pg_proc where proname in ('event_seat_count', 'events_seats', 'admin_export_check', 'admin_export_log', 'inquiries_event_guard', 'inquiries_seats_restore');
+--     → event_seat_count · events_seats · inquiries_event_guard · inquiries_seats_restore 는 anon · authenticated 실행 권한 없음, admin_export_* 는 authenticated 만
 --   select attname, attacl from pg_attribute where attrelid = 'public.events'::regclass and attname in ('closed_reason', 'over_capacity_ok');  → anon 없음
 --   select id, title, capacity, public.event_seat_count(id) as n from public.events where over_capacity_ok;   → 적용 때 이미 찬 채 열려 있던 일정(지금처럼 계속 받음)
 --   Data API(anon key): rpc/admin_export_log · rpc/admin_export_check → 401

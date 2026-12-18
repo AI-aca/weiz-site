@@ -3,7 +3,8 @@
 --
 -- ** 운영 DB 미적용(묶음 SX 가 적용된 뒤에만 쓴다). **
 --   되돌리면: 자동 마감이 없어지고(신청 가드는 5E 그대로), 마감 까닭 · 넘어 받기 칸과 그 값이 사라지며(닫힌 일정은 닫힌 채 — is_closed 는 그대로),
---   명단 내려받기 기록 함수가 없어진다(화면은 센터 관리자 내려받기 단추를 감추고, 총괄 관리자는 기록 없이 지금처럼 내려받는다 — 이미 남은 기록은 그대로).
+--   취소 · 불참 되살리기 자동 마감 트리거와 명단 내려받기 기록 함수가 없어진다(화면은 센터 관리자 내려받기 단추를 감추고, 총괄 관리자는 기록 없이 지금처럼 내려받는다 — 이미 남은 기록은 그대로).
+--   신청 가드의 실행 권한 회수(트리거 함수라 동작과 무관)는 그대로 둔다.
 --   불참(no_show) 예약이 한 건이라도 있으면 아무것도 바꾸지 않고 55000 으로 멈춘다 — 먼저 예약함에서 다른 상태로 바꾼다
 --   (select count(*) from public.inquiries where status = 'no_show';).
 --   사용법: SQL Editor 에 붙여넣고 Run(begin … commit 한 거래). 다시 실행해도 안전하다.
@@ -50,6 +51,8 @@ drop trigger if exists inquiries_event_guard on public.inquiries;
 create trigger inquiries_event_guard before insert on public.inquiries
   for each row execute function public.inquiries_event_guard();
 
+drop trigger if exists inquiries_seats_restore on public.inquiries;
+drop function if exists public.inquiries_seats_restore();
 drop trigger if exists events_seats on public.events;
 drop function if exists public.events_seats();
 drop function if exists public.event_seat_count(uuid);
