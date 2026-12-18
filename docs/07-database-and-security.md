@@ -888,7 +888,7 @@ SQL 이 없는 DB(개발용 등)에서 화면: 예약함은 칸 없음 오류(42
 |---|---|
 | `supabase/multi-center.sql` | MC-1 표 `admin_centers(admin_id, center_id)`(RLS: 자기 줄 · 총괄만 읽기, 쓰기는 service_role 만) · MC-2 `admin_approvals.extra_center_ids text[]`(사전 등록의 더 맡을 센터, 제약 `admin_approvals_extra_check`: 4곳까지 · 센터 관리자만 · 대표 센터와 겹침 없음) · MC-3 맞추기 함수 `admin_centers_set(uuid, text[])`(service_role 만 — 대표 센터 + 더 맡은 센터를 한 거래로) · MC-4 `can_manage(c)` 에 "더 맡은 센터" 조건 한 줄 · MC-5 `ai_run_begin` 의 센터 판정 한 줄 |
 | `supabase/multi-center-revert.sql` | 되돌림(아래) |
-| `supabase/tests/multi-center-test.sql` | 한 거래 · rollback. 결과 "MULTI_CENTER_TEST total=607 mismatches=0"(PGlite 17, 2026-12-18) |
+| `supabase/tests/multi-center-test.sql` | 한 거래 · rollback. 결과 "MULTI_CENTER_TEST total=607 mismatches=0"(묶음 SX 없는 DB), 묶음 SX(`seats-export.sql`)를 먼저 적용한 DB 는 "total=643 mismatches=0"(내려받기 확인 시험 36건이 더 걸림)(PGlite 17, 2026-12-18) |
 | `supabase/tests/multi-center-pglite.test.mjs` · `multi-center-sql.test.mjs` | PGlite 자동 시험(헛시험 아님 확인 — 묶음 본문을 빼면 떨어짐 · 다시 적용 · 되돌림 · 모르는 본문이면 멈춤) · 본문 같음 |
 
 ### 권한이 바뀌는 곳 (권한 정리표 — 위 "테이블" 표의 "자기 센터")
@@ -917,7 +917,7 @@ SQL 이 없는 DB(개발용 등)에서 화면: 예약함은 칸 없음 오류(42
 1. 이 PR 병합 → 사이트 배포(Cloudflare 자동). 운영 DB 는 그대로라 화면은 지금과 같다(계정 화면은 센터 1곳 고르기).
 2. 서버 함수 다시 설치(총괄): `invite-admin` · `ai-write` · `ai-extract`.
 3. [읽기 전용 확인] `supabase/multi-center.sql` 머리말의 md5 구문 → can_manage a3b4e63ebeb8f17044ea70895a9fd8f6 · ai_run_begin 738ecb92fafb9c70f75458eb69d9c171, admins · center_id 를 읽는 함수 목록, admins 를 읽는 정책 목록. 다르면 멈추고 알린다(파일 첫 블록도 같은 확인을 하고 55000 으로 멈춘다).
-4. [시험] `supabase/tests/multi-center-test.sql` → "MULTI_CENTER_TEST total=607 mismatches=0"(한 거래 · rollback). 0 이 아니면 멈춘다.
+4. [시험] `supabase/tests/multi-center-test.sql` → 묶음 SX 를 아직 적용하지 않았으면 "MULTI_CENTER_TEST total=607 mismatches=0", SX 를 먼저 적용했으면 "MULTI_CENTER_TEST total=643 mismatches=0"(한 거래 · rollback). mismatches 가 0 이 아니면 멈춘다.
 5. [적용] `supabase/multi-center.sql`(한 거래). 다시 실행해도 같은 결과.
 6. [확인] 머리말의 "적용 뒤 확인"(읽기 전용) → can_manage fd5cda67a8baee2af76560e192106c88 · ai_run_begin fe78bcbb66b2a5ad0c0925a001cc2bd5.
 7. 관리자 계정 화면을 새로 고치면 센터 칸이 체크 상자가 된다. 센터를 더 맡긴 사람은 다시 로그인하거나 새로 고치면 머리글에 "센터 선택"이 생긴다.
