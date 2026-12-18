@@ -6,6 +6,8 @@
 --   ** 2026-12-18 고침(운영 DB 적용됨 — 2026-12-18 03:38(원장님 승인, 총괄 적용 — audit-logs.sql 다시 실행 → inquiries-hide.sql → inquiries-delete.sql 순서, 시험 셋 모두 mismatches=0, 적용 뒤 확인 통과)): audit_row_change 에 예약 숨기기 · 다시 보이기 줄(inquiry.hide · inquiry.unhide — 묶음 HV supabase/inquiries-hide.sql 의
 --     hidden_at 칸)을 더했다. 묶음 HV 를 적용하기 전에 이 파일을 한 번 더 실행한다(다시 실행해도 안전 —
 --     순서는 docs/07 "예약 숨기기 · 완전 삭제 SQL 적용 순서" 3번). 칸이 없는 DB 에서는 새 줄이 걸리지 않아 지금과 같다. **
+--   ** 2026-12-18 고침 2(운영 DB 미적용 — 묶음 SX supabase/seats-export.sql 적용 차례 1 · 2): audit_row_change 의 예약 상태 글에 불참(no_show),
+--     일정 마감 줄에 "정원이 차서 자동 마감"(event.autoclose — 묶음 SX 의 closed_reason = 'full')을 더했다. 칸 · 값이 없는 DB 에서는 지금과 같은 기록. **
 --   선행: 묶음 GA(supabase/google-auth.sql — is_owner() 의 is_active 0초 차단)를 먼저 적용한다.
 --   시험: supabase/tests/audit-logs-test.sql(이 묶음 본문 + 시험 + 되돌림 본문을 한 거래로, 끝은 rollback — DB 에 남는 것 없음).
 --   본문 같음 확인: supabase/tests/audit-logs-sql.test.mjs(이 파일 · schema.sql · 시험 SQL 의 본문이 글자 그대로 같은지).
@@ -261,8 +263,10 @@ begin
           else '상태 변경' end, v_title);
         v_meta := v_meta || jsonb_build_object('from', v_from, 'to', v_to);
       elsif tg_table_name = 'events' and (v_new -> 'is_closed') is distinct from (v_old -> 'is_closed') then
-        v_act := case when (v_new ->> 'is_closed')::boolean then 'event.close' else 'event.reopen' end;
-        v_sum := format('%s %s: %s', v_kind, case when (v_new ->> 'is_closed')::boolean then '신청 마감' else '신청 다시 받기' end, v_title);
+        -- 정원이 차서 닫힘(묶음 SX supabase/seats-export.sql 의 closed_reason — 칸이 없는 DB 에서는 걸리지 않는다)
+        v_act := case when (v_new ->> 'is_closed')::boolean and v_new ->> 'closed_reason' = 'full' then 'event.autoclose'
+                      when (v_new ->> 'is_closed')::boolean then 'event.close' else 'event.reopen' end;
+        v_sum := format('%s %s: %s', v_kind, case v_act when 'event.autoclose' then '정원이 차서 자동 마감' when 'event.close' then '신청 마감' else '신청 다시 받기' end, v_title);
       else
         v_act := v_pfx || '.update';
         v_sum := format('%s 고침: %s', v_kind, v_title);
@@ -285,8 +289,8 @@ begin
         v_to := v_new ->> 'status';
         perform public.audit_log_write(v_uid, 'inquiry', 'inquiry.status_change', 'inquiries', v_target, v_center,
           format('예약(%s) 상태 변경: %s → %s', v_kind,
-            case v_from when 'new' then '새 예약' when 'contacted' then '연락함' when 'booked' then '예약확정' when 'done' then '완료' when 'canceled' then '취소' else coalesce(v_from, '없음') end,
-            case v_to when 'new' then '새 예약' when 'contacted' then '연락함' when 'booked' then '예약확정' when 'done' then '완료' when 'canceled' then '취소' else coalesce(v_to, '없음') end),
+            case v_from when 'new' then '새 예약' when 'contacted' then '연락함' when 'booked' then '예약확정' when 'done' then '완료' when 'no_show' then '불참' when 'canceled' then '취소' else coalesce(v_from, '없음') end,
+            case v_to when 'new' then '새 예약' when 'contacted' then '연락함' when 'booked' then '예약확정' when 'done' then '완료' when 'no_show' then '불참' when 'canceled' then '취소' else coalesce(v_to, '없음') end),
           v_meta || jsonb_build_object('from', v_from, 'to', v_to), v_role, v_name);
       end if;
       if 'admin_memo' = any(v_fields) then

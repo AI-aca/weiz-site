@@ -16,6 +16,8 @@
  */
 import {
   BOOKING_HEADING,
+  EVENT_FULL_DB,
+  eventFullText,
   eventLabel,
   eventRejectText,
   INTEREST_OTHER,
@@ -419,7 +421,9 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     const generic = form.querySelector<HTMLElement>('[data-submit-generic]');
     if (reason) {
       // 창 안에서는 일정을 다시 고를 수 없으므로 "목록을 새로 불러왔으니" 대신 설명회 목록으로 안내한다
-      reason.textContent = rejected ? `${NOTICE.unavailable} 다른 일정은 설명회 목록에서 확인해 주세요.` : '';
+      // 정원이 차서 막 닫힘(마지막 자리를 놓침)은 예약 화면과 같은 "방금 마감" + 센터 전화(lib/booking eventFullText)
+      const full = rejected !== null && (outcome.error ?? '').includes(EVENT_FULL_DB);
+      reason.textContent = full ? eventFullText(currentCenter()?.phoneText ?? '') : rejected ? `${NOTICE.unavailable} 다른 일정은 설명회 목록에서 확인해 주세요.` : '';
       reason.hidden = !rejected;
     }
     if (generic) generic.hidden = Boolean(rejected);

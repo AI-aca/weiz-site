@@ -17,6 +17,7 @@ import {
   VISIT_OPTIONS,
   dayRangeToTimes,
   eventOptionLabel,
+  findConditions,
   matchesFind,
   receivedDays,
   tidyFind,
@@ -164,6 +165,8 @@ export function inquiryFind(): SubmissionFind {
     text: () => text,
     match: (row: Submission, q: string) => matchesFind(row, q),
     active: () => Boolean(text || eventId || received.value || visit.value),
+    // 내려받기 기록 조건(찾는 글은 넣지 않음 — ../inquiry-find.ts findConditions)
+    conditions: () => findConditions({ eventId, text, received, visit }, Date.now()),
     reset: () => {
       text = '';
       for (const r of resets) r();

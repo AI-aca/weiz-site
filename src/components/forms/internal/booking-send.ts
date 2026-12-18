@@ -45,6 +45,8 @@ export async function sendBooking(c: {
   input: InquiryInput;
   loadedAt: number;
   centerName: string;
+  /** 고른 센터 전화 글 — 마지막 자리를 놓친 설명회 신청 안내("방금 마감" + 센터 전화)에 넣는다 */
+  centerPhone?: string;
   picked: UpcomingEvent | undefined;
   onRejected: () => void;
 }): Promise<void> {
@@ -81,7 +83,8 @@ export async function sendBooking(c: {
   }
   console.warn('[BookingForm] 예약 전송 실패:', outcome.error);
   // 설명회 신청을 DB 가 거절함(마감 · 신청 기간 지남 · 비공개 · 다른 센터, docs/06 "설명회 신청 조건"): 까닭을 알리고 목록을 다시 불러온다
-  const rejected = input.kind === 'event' ? eventRejectText(outcome.error) : null;
+  // 정원이 차서 막 닫힌 일정(마지막 자리를 놓침)은 "방금 마감" + 고른 센터 전화(lib/booking eventFullText — 네 예약 화면 같은 글)
+  const rejected = input.kind === 'event' ? eventRejectText(outcome.error, c.centerPhone) : null;
   const reason = form.querySelector<HTMLElement>('[data-submit-reason]');
   const generic = form.querySelector<HTMLElement>('[data-submit-generic]');
   if (reason) {

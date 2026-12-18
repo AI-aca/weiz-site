@@ -7,8 +7,11 @@
  *   상태 바꾸기  event_notice_set_status(p_post, p_action, p_reason, 두 줄 updated_at)   request · cancel · unpublish · publish · return
  *   지우기       event_notice_delete(p_post)                                  신청이 있으면 거절(내리기를 쓴다)
  * 고치기가 실패하면(거절 · 충돌 · 제약) 거래 전체가 취소되어 두 줄 모두 그대로다 — 일정만 바뀌는 길이 없다.
- * [마감] / [마감 풀기]는 is_closed 만 보낸다(updated_at 조건). 운영실도 공개 · 확인 대기 일정에서 할 수 있다(5B). 자동 마감은 없다.
- * 신청 수는 count head 조회만 한다(신청자 정보는 읽지 않는다). 취소(canceled)는 세지 않는다.
+ * [마감] / [마감 풀기]는 is_closed 만 보낸다(updated_at 조건). 운영실도 공개 · 확인 대기 일정에서 할 수 있다(5B).
+ * 정원 자동 마감(묶음 SX, supabase/seats-export.sql): 묶음이 있는 DB 에서는 정원을 채우는 신청이 들어오면 DB 가 일정을 닫는다(closed_reason 'full').
+ *   [마감 풀기]를 누르면 정원을 넘겨 받는다(over_capacity_ok) — 다시 닫으려면 [마감]. 묶음이 없는 DB 는 예전처럼 손으로만 닫는다.
+ *   묶음 유무는 일정 줄에 closed_reason 칸이 있는지로 본다(select * 로 읽으므로 따로 묻지 않는다).
+ * 신청 수는 count head 조회만 한다(신청자 정보는 읽지 않는다). 취소(canceled) · 불참(no_show)은 세지 않는다(DB event_seat_count 와 같은 규칙).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { errorText } from './dom.ts';
@@ -24,7 +27,16 @@ export const PAIR_TEXT = {
   queue: '일정 1건 함께 공개',
   together: '안내 글과 일정은 함께 확인 요청 · 공개 · 내리기 합니다.',
   full: '정원 다 참',
+  /** 묶음 SX 가 없는 DB(손으로만 닫는다) */
   fullHelp: '정원이 차도 저절로 닫히지 않습니다. 더 받지 않으려면 [마감]을 누르세요.',
+  /** 묶음 SX: 정원을 채운 신청으로 DB 가 닫은 일정 */
+  autoClosed: '정원이 차서 자동 마감',
+  /** 묶음 SX: 마감을 푼 뒤 정원을 넘겨 받는 중 */
+  overCapacity: '마감을 풀어 정원을 넘겨 받는 중입니다. 더 받지 않으려면 [마감]을 누르세요.',
+  /** 묶음 SX: 마감 풀기 안내(정원이 찬 일정) */
+  reopenHelp: '[마감 풀기]를 누르면 정원을 넘겨 신청을 받습니다. 다시 닫으려면 [마감]을 누르세요.',
+  /** 묶음 SX: 자동 마감 뒤 취소 · 불참으로 자리가 남은 일정 */
+  reopenHelpLeft: '[마감 풀기]를 누르면 남은 자리만큼 다시 받고, 정원이 다시 차면 저절로 마감됩니다.',
   commonOwner: '통합 설명회는 총괄 관리자만 마감 · 내리기를 할 수 있습니다.',
   centerLocked: '센터는 저장한 뒤 바꿀 수 없습니다(안내 글과 일정이 같은 센터여야 합니다).',
   noFunction: '설명회 함수를 서버에서 찾지 못했습니다. 저장하지 않았습니다. 총괄 관리자에게 알리세요.',
@@ -237,9 +249,9 @@ export async function pairPosts(supabase: SupabaseClient, eventIds: string[]): P
   return { map, error: null };
 }
 
-/** 신청 수(취소 제외) — count head 조회만(신청자 칸은 읽지 않는다). 못 세면 null. */
+/** 신청 수(취소 · 불참 제외) — count head 조회만(신청자 칸은 읽지 않는다). 못 세면 null. */
 export async function applyCount(supabase: SupabaseClient, eventId: string): Promise<number | null> {
-  const { count, error } = await supabase.from('inquiries').select('id', { count: 'exact', head: true }).eq('event_id', eventId).neq('status', 'canceled');
+  const { count, error } = await supabase.from('inquiries').select('id', { count: 'exact', head: true }).eq('event_id', eventId).not('status', 'in', '(canceled,no_show)');
   return error || count === null ? null : count;
 }
 
@@ -250,7 +262,12 @@ export function applyLine(n: number | null, capacity: unknown): string {
   return cap === null ? got : `${got} / 정원 ${cap}`;
 }
 
-/** 정원 다 참(표시만 — 자동으로 닫지 않는다) */
+/** 묶음 SX(정원 자동 마감)가 있는 DB 에서 읽은 일정 줄인가 — select * 에 closed_reason 칸이 있다 */
+export function hasSeatsBundle(row: Readonly<Record<string, unknown>>): boolean {
+  return Object.prototype.hasOwnProperty.call(row, 'closed_reason');
+}
+
+/** 정원 다 참(표시만 — 닫는 것은 DB 묶음 SX 또는 [마감]) */
 export function isFull(n: number | null, capacity: unknown): boolean {
   return n !== null && typeof capacity === 'number' && n >= capacity;
 }

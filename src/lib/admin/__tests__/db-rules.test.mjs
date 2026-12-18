@@ -376,3 +376,20 @@ test('관리자 가짜 응답(db-rules.mjs)도 같은 규칙: GUARDED · dbWrite
   assert.equal(rpcCall({ fn: 'result_entries_private', args: { p_ids: null }, admin: R_CHEONGNA, tables: t, now: R_T0 }).data.length, 0);
   assert.equal(rpcCall({ fn: 'result_entries_private', args: {}, admin: null, tables: t, now: R_T0 }).error.code, '42501');
 });
+
+test('묶음 SX 내려받기 기록(가짜 응답 exportRpc — supabase/seats-export.sql 과 같은 판정): 센터 관리자는 자기 센터만, 다른 센터 이름 · 5개 센터 전체 · 합격 실적은 42501, 묶음 없는 DB 는 PGRST202', () => {
+  const t = { seats_bundle: {}, audit_logs: [] };
+  const chk = (admin, p_kind, p_center) => rpcCall({ fn: 'admin_export_check', args: { p_kind, p_center }, admin, tables: t, now: NOW });
+  const log = (admin, p_kind, p_center) => rpcCall({ fn: 'admin_export_log', args: { p_kind, p_center, p_count: 2, p_filters: {} }, admin, tables: t, now: NOW });
+  assert.equal(chk(MGR, 'inquiries', 'songdo').data, true);
+  for (const [k, c] of [['inquiries', 'cheongna'], ['inquiries', null], ['results', null], ['results', 'songdo']]) {
+    assert.equal(chk(MGR, k, c).data, false, `${k} ${c}`);
+    assert.equal(log(MGR, k, c).error.code, '42501', `${k} ${c}`);
+  }
+  assert.equal(t.audit_logs.length, 0, '거절된 기록이 남았습니다');
+  assert.equal(log(MGR, 'inquiries', 'songdo').data, null);
+  assert.deepEqual([t.audit_logs[0].action, t.audit_logs[0].center_id, t.audit_logs[0].meta.rows], ['inquiry.export', 'songdo', 2]);
+  for (const [k, c] of [['inquiries', null], ['inquiries', 'cheongna'], ['results', null]]) assert.equal(chk(OWN, k, c).data, true);
+  assert.equal(log(null, 'inquiries', 'songdo').error.code, '42501', '로그인 안 한 사람');
+  assert.equal(rpcCall({ fn: 'admin_export_check', args: { p_kind: 'inquiries', p_center: 'songdo' }, admin: OWN, tables: {}, now: NOW }).error.code, 'PGRST202');
+});

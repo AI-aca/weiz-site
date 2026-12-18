@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   eventLabel,
   eventPickText,
@@ -16,6 +17,8 @@ import {
   INTEREST_OPTIONS,
   MESSAGE_MAX,
   eventRejectText,
+  eventFullText,
+  EVENT_FULL_DB,
   isValidPhone,
   normalizePhone,
   readLastSubmit,
@@ -376,4 +379,18 @@ test('설명회 신청 거절 문구: DB 거절(5E)은 까닭을 알리고, 그 
   assert.match(eventRejectText('신청할 수 없는 설명회입니다.') ?? '', /지금 신청할 수 없습니다/);
   assert.equal(eventRejectText('Failed to fetch'), null);
   assert.equal(eventRejectText(undefined), null);
+});
+
+test('정원이 차서 막 닫힌 일정(묶음 SX — 마지막 자리를 놓침): "방금 마감되었습니다" + 고른 센터 전화, 관리자 마감 문구와 섞이지 않는다', () => {
+  const full = '정원이 차서 신청이 마감된 설명회입니다.';
+  assert.equal(EVENT_FULL_DB, full, 'DB 문구(supabase/seats-export.sql)와 같은 글');
+  assert.equal(eventRejectText(full, '032-831-1552'), '방금 마감되었습니다. 남은 자리는 032-831-1552로 문의해 주세요.');
+  assert.equal(eventRejectText(full), '방금 마감되었습니다. 남은 자리는 센터 전화로 문의해 주세요.', '전화가 없으면 센터 전화');
+  assert.equal(eventFullText('  '), '방금 마감되었습니다. 남은 자리는 센터 전화로 문의해 주세요.');
+  // PostgREST 가 돌려주는 글(앞뒤 덧붙음)도 같은 안내
+  assert.match(eventRejectText(`P0001: ${full}`, '031-000-0000') ?? '', /^방금 마감되었습니다\./);
+  // 관리자가 [마감]한 일정은 지금 문구 그대로
+  assert.doesNotMatch(eventRejectText('신청이 마감된 설명회입니다.', '032-831-1552') ?? '', /방금/);
+  const sql = readFileSync(new URL('../../../../supabase/seats-export.sql', import.meta.url), 'utf8');
+  assert.ok(sql.includes(`raise exception '${full}'`), 'DB 가 이 문구로 거절한다');
 });

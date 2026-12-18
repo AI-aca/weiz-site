@@ -6,6 +6,7 @@
  */
 import type { AdminContext, Mount } from '../boot';
 import { formatDateTime } from '../dom';
+import { PAIR_TEXT } from '../event-pair';
 import { RESULT_CATEGORY_HINTS } from '../labels';
 import { ENROLLED_BADGE, EVENT_KIND_LABEL, eventTargetText, isEventKind, normalizeTargetGrades } from '../post-event-input';
 import { mountResource, type ResourceConfig, type Row } from '../resource';
@@ -40,7 +41,8 @@ export const eventsConfig: ResourceConfig = {
         isEventKind(row.kind) && row.kind !== 'briefing' ? EVENT_KIND_LABEL[row.kind] : '',
         row.enrolled_only === true ? ENROLLED_BADGE : '',
         past ? '지난 설명회' : '',
-        row.is_closed === true ? '마감' : '',
+        // 묶음 SX: 정원을 채운 신청으로 DB 가 닫은 일정은 따로 적는다(묶음이 없는 DB 는 closed_reason 칸이 없다)
+        row.is_closed === true ? (row.closed_reason === 'full' ? PAIR_TEXT.autoClosed : '마감') : '',
       ].filter(Boolean),
       // 정원은 신청 수와 함께 "신청 n / 정원 m"으로(screens/events.ts)
       meta: [`${formatDateTime(at)}${end ? ` – ${end}` : ''}`, str(row.location), target ? `대상 ${target}` : ''],
