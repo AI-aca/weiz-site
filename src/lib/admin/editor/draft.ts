@@ -57,6 +57,11 @@ export interface Draft {
    * 새로 고침 뒤에도 [맞음]을 누르기 전에는 다음 걸음으로 가지 않게 둔다. 메모 글자 · 원문 조각은 넣지 않는다.
    */
   fill?: unknown;
+  /**
+   * 내신 우수자 글 본문에서 가린 꼴로 바꿔 보관한 이름 자리(관리자 고침 4차 가): 곳 수 · 줄 번호(1부터). 이어 쓸 때 무엇을 가렸는지 알린다(keepRestoreNote).
+   * 이름 글자는 넣지 않는다.
+   */
+  masked?: { count: number; lines: number[] };
 }
 
 const PREFIX = 'weiz.admin.draft';
@@ -137,13 +142,21 @@ function sameContent(a: Draft, b: Draft): boolean {
  * 보관본에 넣을 꼴(관리자 고침 3차 3 — 권고 3): 내신 우수자 글이면 본문에서 검사에 걸리는 가리지 않은 이름을 가린 꼴로 바꿔 넣는다
  * (서버에는 쓰지 않으므로 칸의 글자는 그대로 — 이 기기에 실명이 남지 않게만). masked = 바꾼 이름 수(자동 보관 줄 안내)
  */
-export function keepSafe(draft: Draft): { draft: Draft; masked: number } {
-  if (draft.fields.category !== HONOR_CATEGORY || !draft.fields.body) return { draft, masked: 0 };
-  const { body, masked } = honorKeepBody(draft.fields.body);
-  return masked ? { draft: { ...draft, fields: { ...draft.fields, body } }, masked } : { draft, masked: 0 };
+export function keepSafe(draft: Draft): { draft: Draft; masked: number; lines: number[] } {
+  if (draft.fields.category !== HONOR_CATEGORY || !draft.fields.body) return { draft, masked: 0, lines: [] };
+  const { body, masked, lines } = honorKeepBody(draft.fields.body);
+  return masked ? { draft: { ...draft, fields: { ...draft.fields, body }, masked: { count: masked, lines } }, masked, lines } : { draft, masked: 0, lines: [] };
 }
+/** 줄 번호 목록 글자("본문 3째 · 5째 줄") */
+const lineList = (lines: readonly number[]): string => (lines.length ? `(본문 ${lines.map((n) => `${n}째`).join(' · ')} 줄)` : '');
 /** 자동 보관 줄에 덧붙이는 말(가린 꼴로 바꿔 보관한 이름이 있을 때만) */
-export const keepMaskNote = (masked: number): string => (masked ? ` · 가리지 않은 이름 ${masked}개는 이 기기에 가린 꼴로 보관` : '');
+export const keepMaskNote = (masked: number, lines: readonly number[] = []): string => (masked ? ` · 이름 ${masked}곳은 이 기기에 가린 꼴로 보관${lineList(lines)}` : '');
+/** 이어 쓰기 안내에 덧붙이는 말(보관본에 가린 자리가 있을 때만, 관리자 고침 4차 가) */
+export function keepRestoreNote(d: Draft | null | undefined): string {
+  const m = d?.masked;
+  if (!m || !(m.count > 0)) return '';
+  return `이 기기에는 이름 ${m.count}곳을 가려 남겼습니다${lineList(Array.isArray(m.lines) ? m.lines.filter((n) => Number.isInteger(n)) : [])}. 이어 쓰면 그 자리는 가린 꼴(김O수)로 들어갑니다.`;
+}
 
 export function saveDraft(key: string, original: Draft): boolean {
   if (stopped) return false;

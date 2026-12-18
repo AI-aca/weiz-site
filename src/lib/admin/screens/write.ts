@@ -104,7 +104,7 @@ import {
 import { PHOTO_GATE_TEXT, maskedPhotos, notebookPost, photoGate, templateGate, writeOpens } from '../template-gate';
 import { orderChecks, readPhotoChecks, type PhotoCheck } from '../editor/mask/record';
 import { DIRECT_STORY_CARDS, directStoryHref, templateCategory, templateGroups } from '../editor/template-pick';
-import { KEEP_NOTE, clearDraft, draftKey, keepMaskNote, keepSafe, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
+import { KEEP_NOTE, clearDraft, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
 import { autoStore, cleanupMedia, dropNotes, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
@@ -850,7 +850,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const ok = keep ? saveDraft(keyNow(), d) : (clearDraft(keyNow()), false);
     storeFailed = keep && !ok;
     // 확인 요청 · 수정 요청을 보낸 뒤에는 "서버에는 저장 전"을 남기지 않는다(관리자 점검 1219 C-5)
-    autosaveText = ok && !afterRequest ? `이 기기에 자동 보관 ${formatDateTime(new Date(d.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE}${keepMaskNote(keepSafe(d).masked)} · 서버에는 저장 전` : '';
+    autosaveText = ok && !afterRequest ? `이 기기에 자동 보관 ${formatDateTime(new Date(d.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE}${((k) => keepMaskNote(k.masked, k.lines))(keepSafe(d))} · 서버에는 저장 전` : '';
     const el = root.querySelector('[data-autosave]');
     if (el) el.textContent = autosaveText;
   }
@@ -1317,6 +1317,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           ` ${formatDateTime(new Date(d.savedAt).toISOString())}에 이 기기에 자동 보관한 뒤 서버의 글이 바뀌었습니다(서버 ${formatDateTime(str(row?.updated_at))}).`,
         ),
         h('p', { class: 'adm-help' }, '어느 것으로 이어 할지 고르세요. 서버 글로 열면 이 기기에 남은 내용은 지웁니다.'),
+        keepRestoreNote(d) ? h('p', { class: 'adm-help', 'data-keep-masked': '' }, keepRestoreNote(d)) : null,
         // E-1: 다른 칸(지금 서버 / 내 글)을 먼저 보인다 — 수정 요청의 바뀐 곳과 같은 부품
         row ? keptDiff(conflictRows(d)) : null,
         h(
@@ -1337,6 +1338,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       { class: 'adm-local', role: 'region', 'aria-label': '이 기기에 남은 글', 'data-resume': '' },
       h('p', {}, h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에 남은 글'), ` ${at}에 자동 보관한 내용으로 이어 합니다.`),
       newer ? h('p', { class: 'adm-help' }, '그 뒤에 서버의 글이 바뀌었습니다. 이어 쓰고 저장하면 서버 내용을 덮어씁니다.') : null,
+      keepRestoreNote(resumed) ? h('p', { class: 'adm-help', 'data-keep-masked': '' }, keepRestoreNote(resumed)) : null,
       // 새 글은 이 기기에 한 건만 남는다(관리자 점검 1219 C-1): 다른 틀을 쓰려고 버리지 않아도 되게, 서버에 임시저장한 뒤 새로 시작하는 길
       row ? null : h('p', { class: 'adm-help', 'data-resume-other-help': '' }, RESUME_OTHER.help),
       h(
