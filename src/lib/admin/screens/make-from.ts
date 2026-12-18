@@ -1432,7 +1432,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   // AI 스위치(F1): 꺼짐(false)이면 자료 넣기 대신 꺼짐 안내와 [직접 쓰기]만(이미 메모 · 파일을 넣었으면 지우지 않고 맨 위 안내만). 못 읽으면(null) 지금 화면 그대로
   void readAiEnabled(ctx.supabase).then((on) => {
     if (on !== false) return;
-    st.aiOff = true;
-    if (st.stage === 'input' && !st.busy) input.redraw();
+    // 읽는 중(busy)이면 표시만 — 응답이 오면 read() 가 꺼짐 화면으로 정리한다(서버 오류로 끝나도)
+    if (st.stage === 'input' && !st.busy) input.goOff();
+    else st.aiOff = true;
   });
 }

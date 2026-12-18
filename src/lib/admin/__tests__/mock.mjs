@@ -403,6 +403,9 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     if (hq === 'is.null') rows = rows.filter((r) => r.hidden_at == null);
     else if (hq === 'not.is.null') rows = rows.filter((r) => r.hidden_at != null);
     if (dates && method === 'GET') rows = rowsWhere(rows, url.searchParams);
+    // 관리자 글 찾기(Item 166 가-9): or=(and(or(title.ilike.*낱말*,…),…)) 를 건다
+    const postOr = table === 'posts' && method === 'GET' ? url.searchParams.get('or') : null;
+    if (postOr?.includes('.ilike.')) rows = rows.filter((r) => termOk(r, postOr.replace(/^\(|\)$/g, '')));
     const evq = url.searchParams.get('event_id');
     if (evq?.startsWith('eq.')) rows = rows.filter((r) => String(r.event_id) === evq.slice(3));
     else if (evq?.startsWith('in.')) rows = rows.filter((r) => inList(evq).includes(String(r.event_id)));
@@ -499,6 +502,14 @@ const cmpVal = (a, b) => (/^\d{4}-\d{2}-\d{2}$/.test(b) ? String(a ?? '').slice(
 function termOk(row, term) {
   const and = /^and\((.*)\)$/.exec(term);
   if (and) return splitTop(and[1]).every((t) => termOk(row, t));
+  const or = /^or\((.*)\)$/.exec(term);
+  if (or) return splitTop(or[1]).some((t) => termOk(row, t));
+  // 글 찾기(Item 166 가-9, ../post-find.ts): col.ilike.*낱말* — 대소문자 무시 포함
+  const like = /^([a-z_]+)\.ilike\.(.*)$/.exec(term);
+  if (like) {
+    const want = like[2].replace(/^\*|\*$/g, '').toLowerCase();
+    return String(row[like[1]] ?? '').toLowerCase().includes(want);
+  }
   const m = /^([a-z_]+)\.(not\.is|is|eq|gte|lte|lt|gt|in)\.(.*)$/.exec(term);
   if (!m) return true;
   const [, col, op, val] = m;

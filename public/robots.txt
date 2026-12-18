@@ -3,3 +3,5 @@
 User-agent: *
 Allow: /
 Disallow: /admin/
+# 글 목록 찾기 자료(목록 화면이 찾을 때만 받는 파일, src/lib/post-find.ts) — 페이지가 아니다
+Disallow: /post-find/

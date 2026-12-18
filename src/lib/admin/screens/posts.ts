@@ -57,6 +57,7 @@ import { eulReul } from '../../josa';
 import { HANDOFF_TEXT, handoffDraft, takeHandoff } from '../make-from-handoff';
 import { presetCategory } from '../editor/template-pick';
 import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
+import { POST_FIND_MAX, POST_FIND_TEXT, postFindFilter } from '../post-find';
 import { DONE_TEXT, editedTime, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
   ACTION_LABEL,
@@ -178,6 +179,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
 
   function renderList(): void {
     const filters = { category: '', status: '' };
+    /** 찾는 말(운영 점검 1차 Item 166 가-9 — 제목 · 요약 · 본문 낱말, ../post-find.ts). [찾기](또는 Enter)를 눌러야 찾는다 */
+    let findText = '';
     let rows: Row[] = [];
     const list = h('ul', { class: 'adm-list', 'aria-live': 'polite' });
     const more = h('button', { type: 'button', class: 'adm-btn adm-more', hidden: true }, '더 보기');
@@ -203,6 +206,44 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       return h('div', { class: 'adm-filter' }, h('label', { for: id }, label), el);
     };
 
+    // 찾기 칸: 예약함 찾기 칸(screens/inbox-find.ts)과 같은 꼴 — 칸 이름 · 칸 + [찾기] · 도움말, 거르기 상자 맨 앞 한 줄 전체
+    const findId = uid('find');
+    const findHelpId = uid('find');
+    const findInput = h('input', {
+      id: findId,
+      type: 'search',
+      class: 'adm-input',
+      autocomplete: 'off',
+      spellcheck: 'false',
+      enterkeyhint: 'search',
+      maxlength: POST_FIND_MAX,
+      placeholder: POST_FIND_TEXT.placeholder,
+      'aria-describedby': findHelpId,
+      'data-find-text': '',
+    });
+    const findForm = h(
+      'form',
+      { class: 'adm-filter adm-find', role: 'search', 'data-find-form': '' },
+      h('label', { for: findId }, POST_FIND_TEXT.label),
+      h('div', { class: 'adm-find__row' }, findInput, h('button', { type: 'submit', class: 'adm-btn', 'data-find-submit': '' }, POST_FIND_TEXT.submit)),
+      h('p', { class: 'adm-help', id: findHelpId }, POST_FIND_TEXT.help),
+    );
+    findForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const next = findInput.value.trim().replace(/\s+/g, ' ');
+      findInput.value = next;
+      if (!next && !findText) return;
+      findText = next;
+      void load(true);
+    });
+    // 찾기 칸의 지우기(×)로 비우면 바로 전체로
+    findInput.addEventListener('search', () => {
+      if (!findInput.value && findText) {
+        findText = '';
+        void load(true);
+      }
+    });
+
     const newDraft = local.has(null) ? loadDraft(keyOf(null)) : null;
     // 글 만들기 화면(screens/write.ts)에서 쓰다 만 새 글(이 영역의 틀을 골랐을 때 — 입시정보는 통합 입시정보 틀 admission_info)
     const writeDraft = loadDraft(writeKey(ctx.admin.id));
@@ -223,7 +264,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       ),
       h(
         'div',
-        { class: 'adm-toolbar', 'data-list-filter': '' },
+        { class: 'adm-find-box', 'data-list-filter': '' },
+        findForm,
         categories.length
           ? select('분류', [{ value: '', label: '전체' }, ...categories.map((c) => ({ value: c, label: c }))], 'category')
           : null,
@@ -258,7 +300,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (reset) {
         rows = [];
         clear(list);
-        status.textContent = '불러오는 중…';
+        status.textContent = findText ? POST_FIND_TEXT.searching : '불러오는 중…';
       }
       more.disabled = true;
       let q = ctx.supabase.from('posts').select(LIST_COLUMNS + THUMB_COLUMNS[type]).eq('type', type);
@@ -266,6 +308,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       else if (ctx.scope) q = q.eq('center_id', ctx.scope);
       if (filters.category) q = q.eq('category', filters.category);
       if (filters.status) q = q.eq('status', filters.status);
+      const found = postFindFilter(findText);
+      if (found) q = q.or(found);
       const from = rows.length;
       const { data, error } = await q
         .order('pinned', { ascending: false })
@@ -285,8 +329,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       more.hidden = page.length < PAGE;
       clear(list);
       if (rows.length === 0) {
-        status.textContent = '';
-        list.append(h('li', {}, notice(emptyText(`${noun} 글`, Boolean(filters.category || filters.status)))));
+        const filtered = Boolean(filters.category || filters.status || findText);
+        // 빈 목록: 건수 줄(role=status)은 눈에는 비우고 화면 읽기용 짧은 글만(예약함 빈 목록과 같은 꼴) — "찾는 중…" 뒤 결과가 읽히게
+        status.replaceChildren(h('span', { class: 'sr-only', 'data-empty-status': '' }, `${filtered ? '맞는 ' : ''}${noun} 글 없음`));
+        list.append(h('li', {}, notice(emptyText(`${noun} 글`, filtered))));
         return;
       }
       const drafts = rows.filter((r) => statusOf(r) === 'draft').length;
