@@ -74,13 +74,18 @@ export async function seatsExportScenarios({ scenario, newPage, ref, base }) {
       Object.assign(t.events[0], { is_closed: true, closed_reason: 'full', closed_at: '2026-12-10T00:00:00Z', closed_by: null });
       t.events.push({ ...t.events[0], id: 'ev-over', title: '[가짜] 넘겨 받는 설명회', capacity: 2, is_closed: false, closed_reason: null, over_capacity_ok: true, closed_at: null });
       t.events.push({ ...t.events[0], id: 'ev-hand', title: '[가짜] 손으로 닫은 설명회', capacity: 10, is_closed: true, closed_reason: 'manual' });
-      const n = { 'ev-1': 30, 'ev-over': 3, 'ev-hand': 4 };
+      // 자동 마감 뒤 취소로 자리가 남은 일정
+      t.events.push({ ...t.events[0], id: 'ev-left', title: '[가짜] 자리 남은 설명회', capacity: 10, is_closed: true, closed_reason: 'full' });
+      const n = { 'ev-1': 30, 'ev-over': 3, 'ev-hand': 4, 'ev-left': 8 };
       await mock(page, ref, { admin: MANAGER, tables: t, counts: { inquiries: (s) => n[/event_id=eq\.([\w-]+)/.exec(s)?.[1]] ?? 0 } });
       await page.goto(`${base}/admin/events/`);
       const auto = page.locator('.adm-card', { hasText: '[가짜] 겨울 설명회' });
       await auto.locator('[data-apply-count="30"]').waitFor();
       assert.ok((await auto.locator('.adm-badge').allTextContents()).includes('정원이 차서 자동 마감'));
       assert.equal(await auto.locator('[data-reopen-help]').textContent(), '[마감 풀기]를 누르면 정원을 넘겨 신청을 받습니다. 다시 닫으려면 [마감]을 누르세요.');
+      const left = page.locator('.adm-card', { hasText: '[가짜] 자리 남은 설명회' });
+      await left.locator('[data-apply-count="8"]').waitFor();
+      assert.equal(await left.locator('[data-reopen-help]').textContent(), '[마감 풀기]를 누르면 남은 자리만큼 다시 받고, 정원이 다시 차면 저절로 마감됩니다.');
       const over = page.locator('.adm-card', { hasText: '[가짜] 넘겨 받는 설명회' });
       await over.locator('[data-apply-count="3"]').waitFor();
       assert.equal(await over.locator('[data-over-help]').textContent(), '마감을 풀어 정원을 넘겨 받는 중입니다. 더 받지 않으려면 [마감]을 누르세요.');

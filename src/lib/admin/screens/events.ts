@@ -112,7 +112,9 @@ export function eventsScreenConfig(): ResourceConfig {
         // 묶음 없는 DB: 손으로 닫으라는 안내. 묶음 있는 DB: 마감을 풀어 넘겨 받는 중 · 자동 마감된 일정의 [마감 풀기] 안내
         full && !closed && !seats ? h('p', { class: 'adm-help', 'data-full-help': '' }, PAIR_TEXT.fullHelp) : null,
         over ? h('p', { class: 'adm-help', 'data-over-help': '' }, PAIR_TEXT.overCapacity) : null,
-        closed && row.closed_reason === 'full' && canAct ? h('p', { class: 'adm-help', 'data-reopen-help': '' }, PAIR_TEXT.reopenHelp) : null,
+        closed && row.closed_reason === 'full' && canAct
+          ? h('p', { class: 'adm-help', 'data-reopen-help': '' }, n !== null && !full ? PAIR_TEXT.reopenHelpLeft : PAIR_TEXT.reopenHelp)
+          : null,
         common && !ctx.isOwner ? h('p', { class: 'adm-help' }, PAIR_TEXT.commonOwner) : null,
       ],
       actions: [
