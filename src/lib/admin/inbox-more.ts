@@ -70,6 +70,8 @@ export const BULK_TEXT = {
   undoRetry: (n: number) => `남은 ${n}명 다시 되돌리기`,
   beforeHead: (n: number) => `표시 전 상태 보기(${n}명)`,
   /** 창을 닫았다 열었을 때(이 탭 동안 남는 방금 한 묶음 표시) */
+  /** [되돌리기] 앞 확인 글(채점 #272 W8): 그 사이 다른 관리자가 바꾼 줄은 지금 받는 값(상태만 — 고친 시각 · 사람 없음)으로 가를 수 없다 */
+  undoNote: '표시 전 상태로 돌아갑니다. 그 사이 다른 사람이 바꾼 것도 함께 돌아갈 수 있습니다.',
   restored: '방금 한 묶음 표시입니다. 이 탭을 닫기 전까지는 창을 닫았다 열어도 되돌릴 수 있습니다. 새로 표시하면 이 기록은 새 표시로 바뀝니다.',
   person: (name: string, phone: string, state: string) => `${name} · ${phone} — ${state}`,
   before: (label: string) => `표시 전 "${label}"`,

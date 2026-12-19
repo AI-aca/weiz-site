@@ -125,6 +125,8 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
       assert.equal(statusOf(t, 'inq-e1'), 'done');
       assert.equal(statusOf(t, 'inq-e2'), 'done');
       await shot(page, `bulk-done-${width}`);
+      // 되돌리기 앞 확인 글(채점 #272 W8 — 다른 사람이 바꾼 줄은 가를 수 없어 알림만)
+      assert.equal(await dlg.locator('[data-bulk-undo-note]').textContent(), '표시 전 상태로 돌아갑니다. 그 사이 다른 사람이 바꾼 것도 함께 돌아갈 수 있습니다.');
       // 되돌리기: 바꾸기 전 상태(새 예약 · 예약확정)로
       await dlg.locator('[data-bulk-undo]').click();
       await dlg.locator('[data-bulk-result-text]', { hasText: '되돌렸습니다' }).waitFor();
@@ -950,6 +952,8 @@ export async function adminFix2ClosedScenarios({ scenario, newPage, ref, base })
     await page.goto(`${base}/admin/center/`);
     const box = page.locator('[data-closed-days="from-hours"]');
     await box.waitFor();
+    // 운영시간 칸 예시는 실제 값과 다른 설명 꼴(채점 #274 R1 — 값이 들어 있는 것처럼 보이지 않게)
+    assert.equal(await page.getByLabel('운영시간', { exact: false }).getAttribute('placeholder'), '예: 운영 요일과 정기 휴무 요일을 한 줄로');
     for (const d of [1, 2, 3, 4, 5, 6]) assert.equal(await page.locator(`[data-closed-day="${d}"]`).isChecked(), false, `${d}요일이 먼저 체크됨`);
     assert.equal(await page.locator('[data-closed-mismatch]:not([hidden])').count(), 0);
     await box.scrollIntoViewIfNeeded();

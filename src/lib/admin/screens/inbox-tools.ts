@@ -580,7 +580,7 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
         }
         if (carryLines.length) result.append(h('div', { 'data-bulk-carry': String(carryLines.length) }, h('p', { class: 'adm-help' }, BULK_TEXT.carryHead), h('ul', { class: 'adm-bulk__rows' }, carryLines)));
       }
-      result.append(undoBtn);
+      result.append(h('p', { class: 'adm-help', 'data-bulk-undo-note': '' }, BULK_TEXT.undoNote), undoBtn);
     }
     result.hidden = !result.childNodes.length;
   }
