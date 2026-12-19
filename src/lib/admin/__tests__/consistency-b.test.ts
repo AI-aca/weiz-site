@@ -61,7 +61,7 @@ test('빈 목록: 굵은 제목 "○○ 없음" / "맞는 ○○ 없음" + 설�
 test('단추 글자: [센터 정보 저장] · [완전히 지우기](확인 창 말도) · 확인 대기 안내 "숨긴 줄"', () => {
   assert.match(src('screens/center.ts'), /'센터 정보 저장'\)/);
   assert.equal(INQUIRY_DELETE_TEXT.button, '완전히 지우기');
-  assert.equal(INQUIRY_DELETE_TEXT.confirm('[가짜]하나', '2026. 12. 18. 14:05'), '[가짜]하나 님의 예약(접수 2026. 12. 18. 14:05)을 완전히 지웁니다.\n되돌릴 수 없습니다.');
+  assert.equal(INQUIRY_DELETE_TEXT.confirm('[가짜]하나', '2026. 12. 18. 14:05'), '[가짜]하나 님의 예약(접수 2026. 12. 18. 14:05)을 완전히 지울까요?\n되돌릴 수 없습니다.');
   for (const v of Object.values(INQUIRY_DELETE_TEXT)) {
     const t = typeof v === 'function' ? (v as (a: string, b: string) => string)('가', '나') : v;
     assert.doesNotMatch(t, /완전 삭제/, t);

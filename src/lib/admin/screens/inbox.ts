@@ -60,6 +60,9 @@ function interestRow(row: Submission): [string, string | Node][] {
 }
 
 /** 그 종류에 받는 칸이면 줄을 두고, 받지 않는 칸은 값이 있을 때(예전 글)만 둔다 — 빈 "—" 줄을 만들지 않는다 */
+/** 과목 없는 진단 테스트 예약의 과목 칸 글 */
+export const SUBJECT_UNSET = '과목 미정';
+
 function fieldRow(asked: boolean, label: string, raw: unknown, shown: string): [string, string][] {
   return asked || str(raw) ? [[label, shown]] : [];
 }
@@ -103,7 +106,8 @@ export const inquiriesConfig: SubmissionConfig = {
       ...(ev ? ([['설명회·간담회·행사', `${ev.title ?? ''} (${formatEventAt(ev.event_at)})`]] as [string, string][]) : []),
       // 종류마다 받는 칸만 줄로(원장님 결정 2026-12-14): 과목은 진단 테스트만(설명회 참석은 live-ui-audit U2), 방식은 상담만, 희망 일시는 설명회 참석 아님.
       // 받지 않는 칸도 값이 있는 예전 글(과목이 저장된 예전 설명회 참석 등)은 그대로 보인다
-      ...fieldRow(row.kind === 'test', '과목', row.subject, labelOf(INQUIRY_SUBJECT, str(row.subject))),
+      // 진단 테스트인데 과목이 비었으면(서버는 subject 없는 진단 예약도 받는다 — 화면 밖 요청) "—" 대신 "과목 미정"
+      ...fieldRow(row.kind === 'test', '과목', row.subject, row.kind === 'test' && !str(row.subject) ? SUBJECT_UNSET : labelOf(INQUIRY_SUBJECT, str(row.subject))),
       ...fieldRow(row.kind === 'consult', '방식', row.method, labelOf(METHOD, str(row.method))),
       ...fieldRow(row.kind !== 'event', '희망 일시', preferred(row), preferred(row)),
       ['학생', str(row.student_name)],

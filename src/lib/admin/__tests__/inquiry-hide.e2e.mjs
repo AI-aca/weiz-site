@@ -237,7 +237,7 @@ export async function inquiryHideScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-admin-toast]', { hasText: '가짜청라 님의 예약을 완전히 지웠습니다.' }).waitFor();
       assert.equal(seen.length, 1);
       assert.equal(seen[0].type, 'confirm');
-      assert.equal(seen[0].message, '가짜청라 님의 예약(접수 2026. 11. 24. 10:00)을 완전히 지웁니다.\n되돌릴 수 없습니다.');
+      assert.equal(seen[0].message, '가짜청라 님의 예약(접수 2026. 11. 24. 10:00)을 완전히 지울까요?\n되돌릴 수 없습니다.');
       assert.equal(t.inquiries.some((r) => r.id === 'inq-c1'), false);
       await page.getByText('아직 숨긴 예약이 없습니다.').waitFor();
     });

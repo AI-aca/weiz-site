@@ -57,7 +57,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await card(page, 4).locator('[data-entry-masked]').textContent(), '다른 센터가 넣은 줄이라 가린 이름만 보입니다.');
       assert.equal(await card(page, 4).locator('button').count(), 0, '다른 센터 줄에 버튼');
       assert.deepEqual(await card(page, 2).locator('button').allTextContents(), ['열어 보기', '숨기기'], '운영실 공개 줄 = 숨기기만');
-      assert.deepEqual(await card(page, 18).locator('button').allTextContents(), ['수정'], '운영실 숨긴 줄에 공개 버튼');
+      assert.deepEqual(await card(page, 18).locator('button').allTextContents(), ['고치기'], '운영실 숨긴 줄에 공개 버튼');
       assert.equal(await page.locator('[data-results-publish-all]').count(), 0, '운영실에게 모두 공개 버튼');
       assert.equal(await page.locator('[data-results-settings]').count(), 0, '운영실에게 학년도 보기 설정');
       assert.equal(await page.getByText('가짜숨김둘').count(), 0, '다른 센터 숨긴 줄이 보입니다');
@@ -216,8 +216,8 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await page.locator('[data-results-count]').textContent(), '19줄 · 공개 17 · 숨김 2');
       assert.equal(await card(page, 4).locator('[data-entry-name]').textContent(), '가짜넷', '원장님은 모든 줄 실명');
       assert.equal(await card(page, 10).locator('.adm-card__meta').last().textContent(), '넣은 센터 시흥배곧센터 · 보일 센터 시흥배곧센터 · 송도센터 · 김포한강센터');
-      assert.deepEqual(await card(page, 18).locator('button').allTextContents(), ['수정', '공개']);
-      assert.deepEqual(await card(page, 2).locator('button').allTextContents(), ['수정', '숨기기']);
+      assert.deepEqual(await card(page, 18).locator('button').allTextContents(), ['고치기', '공개']);
+      assert.deepEqual(await card(page, 2).locator('button').allTextContents(), ['고치기', '숨기기']);
       assert.equal(await page.locator('[data-results-publish-all]').textContent(), '숨긴 줄 2건 모두 공개');
       await checkScreen(page, `실적 목록(원장님) ${width}`, width);
       await shot(page, `list-owner-${width}`);
@@ -243,7 +243,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       assert.equal(t.result_entries.find((r) => r.id === id(18)).is_visible, true);
 
       // 고치기: 보일 센터 더하기(원장님만) · 넣은 센터는 늘 켜짐
-      await card(page, 3).getByRole('button', { name: '수정' }).click();
+      await card(page, 3).getByRole('button', { name: '고치기' }).click();
       const d = page.locator('dialog[open]');
       assert.deepEqual(await d.locator('.adm-dialog__footer button').allTextContents(), ['저장', '숨기기', '취소', '지우기']);
       assert.equal(await d.locator('[data-field="student_name"]').inputValue(), '가짜셋');
@@ -269,7 +269,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       assert.ok(patches(log).pop().search.includes(`id=in.(${id(19)})`));
 
       // 지우기
-      await card(page, 17).getByRole('button', { name: '수정' }).click();
+      await card(page, 17).getByRole('button', { name: '고치기' }).click();
       await page.locator('dialog[open]').getByRole('button', { name: '지우기' }).click();
       await page.getByText('지웠습니다.').waitFor();
       assert.equal(t.result_entries.some((r) => r.id === id(17)), false);
@@ -340,7 +340,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
     const page = await newPage(360);
     const t = tables();
     const log = await open(page, MANAGER, t);
-    await card(page, 18).getByRole('button', { name: '수정' }).click();
+    await card(page, 18).getByRole('button', { name: '고치기' }).click();
     const d = page.locator('dialog[open]');
     await d.locator('[data-field="institution"]').fill('[가짜] 내가 고친 학교');
     const row = t.result_entries.find((r) => r.id === id(18));
@@ -356,7 +356,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
     const page = await newPage(360);
     const t = tables();
     const log = await open(page, OWNER, t);
-    await card(page, 2).getByRole('button', { name: '수정' }).click();
+    await card(page, 2).getByRole('button', { name: '고치기' }).click();
     const d = page.locator('dialog[open]');
     for (const [label, text, why] of [
       ['금지 문구', `가짜 시험 ${BEST} 학교`, '비교·최상급 표현'],
@@ -379,7 +379,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
     await page.getByText('저장했습니다.').waitFor();
     assert.equal(patches(log).length, 1);
     // 숨긴 줄은 방문자에게 보이지 않으므로 저장 때 검사하지 않는다(공개할 때 검사)
-    await card(page, 18).getByRole('button', { name: '수정' }).click();
+    await card(page, 18).getByRole('button', { name: '고치기' }).click();
     await page.locator('dialog[open] [data-field="origin_school"]').fill(`가짜 ${PHONE}`);
     await page.locator('dialog[open]').getByRole('button', { name: '저장', exact: true }).click();
     await page.getByText('저장했습니다.').last().waitFor();
@@ -394,7 +394,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
     const page = await newPage(360);
     const t = tables();
     const log = await open(page, OWNER, t);
-    await card(page, 18).getByRole('button', { name: '수정' }).click();
+    await card(page, 18).getByRole('button', { name: '고치기' }).click();
     const d = page.locator('dialog[open]');
     await d.locator('[data-field="detail"]').fill(`가짜 ${BEST} 과정`);
     await d.getByRole('button', { name: '고쳐서 공개' }).click();

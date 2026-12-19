@@ -101,18 +101,20 @@ const NOW = Date.parse('2026-12-18T01:00:00Z'); // 2026-12-18(금) 한국 10:00
 
 test('날짜 검사: 센터가 쉬는 요일은 막고, 쉬지 않는 센터에는 "상담 불가"를 내지 않는다', () => {
   const mon = { kind: 'test', preferred_date: '2026-12-21', preferred_time: '평일 14:00–16:00' };
-  assert.deepEqual(scheduleErrors(mon, monClosed, NOW), { preferred_date: '가짜월휴무센터는 일 · 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.' });
+  assert.deepEqual(scheduleErrors(mon, monClosed, NOW), { preferred_date: '가짜월휴무센터는 월요일 정기 휴무입니다. 다른 날짜를 골라 주세요.' });
   assert.deepEqual(scheduleErrors(mon, songdo, NOW), {}, '송도는 월요일 운영');
   assert.deepEqual(scheduleErrors(mon, baegot, NOW), {}, '배곧은 월요일 운영');
   assert.deepEqual(scheduleErrors(mon, cheongna, NOW), {});
   const sun = { kind: 'consult', preferred_date: '2026-12-20', preferred_time: '평일 14:00–16:00' };
   assert.equal(scheduleErrors(sun, baegot, NOW).preferred_date, SUNDAY_TEXT, '일요일은 어느 센터나 같은 안내');
-  assert.equal(scheduleErrors({ ...mon, preferred_date: '2026-12-21' }, { name: '시흥배곧센터', closed: [1] }, NOW).preferred_date, '시흥배곧센터는 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.', '센터가 쉬는 다른 요일은 그대로');
+  assert.equal(scheduleErrors({ ...mon, preferred_date: '2026-12-21' }, { name: '시흥배곧센터', closed: [1] }, NOW).preferred_date, '시흥배곧센터는 월요일 정기 휴무입니다. 다른 날짜를 골라 주세요.', '센터가 쉬는 다른 요일은 그대로');
   // 일요일은 다섯 센터 모두 온라인 예약을 받지 않음(원장님 2026-12-18) — 일요일은 "휴무" · "상담 불가"가 아니라 같은 일요일 안내
   assert.deepEqual(scheduleErrors(sun, cheongna, NOW), { preferred_date: SUNDAY_TEXT });
   assert.equal(SUNDAY_TEXT, '일요일은 온라인 예약을 받지 않습니다. 평일 · 토요일 날짜를 골라 주세요.');
   assert.doesNotMatch(SUNDAY_TEXT, /불가|휴무/);
-  assert.equal(closedText('청라센터', [0]), '청라센터는 일요일 정기휴무입니다. 다른 날짜를 골라 주세요.');
+  // 고른 날의 요일만 · 띄어 쓴 "정기 휴무"(통합 점검 2 4-1 · 4-2)
+  assert.equal(closedText('송도센터', 3), '송도센터는 수요일 정기 휴무입니다. 다른 날짜를 골라 주세요.');
+  assert.equal(closedText('청라센터', 1), '청라센터는 월요일 정기 휴무입니다. 다른 날짜를 골라 주세요.');
 });
 
 test('날짜 검사: 요일과 맞지 않는 시간 · 지난 시간 · 지난 날짜(한국 시간) · 설명회는 보지 않음', () => {
