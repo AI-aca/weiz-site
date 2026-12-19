@@ -62,8 +62,8 @@ export async function inquiryHideScenarios({ scenario, newPage, ref, base }) {
       const dialog = await openCard(page, '가짜둘');
       const btn = dialog.getByRole('button', { name: '숨기기', exact: true });
       assert.equal(await btn.count(), 1);
-      assert.equal(await dialog.getByRole('button', { name: '완전 삭제' }).count(), 0, '센터 관리자에게 완전 삭제 단추');
-      assert.equal(await dialog.getByText('완전 삭제', { exact: false }).count(), 0);
+      assert.equal(await dialog.getByRole('button', { name: '완전히 지우기' }).count(), 0, '센터 관리자에게 완전 삭제 단추');
+      assert.equal(await dialog.getByText('완전히 지우기', { exact: false }).count(), 0);
       await dialog.getByText('지워지지 않고, [숨긴 예약 보기]에서 다시 보이게 할 수 있습니다.', { exact: false }).waitFor();
       await dialog.evaluate((d) => d.scrollTo(0, d.scrollHeight));
       await checkScreen(page, `예약 상세(숨기기 단추) 센터 관리자 ${width}`, width);
@@ -219,7 +219,7 @@ export async function inquiryHideScenarios({ scenario, newPage, ref, base }) {
 
       // 다른 센터 줄도 숨긴다(총괄)
       let dialog = await openCard(page, '가짜청라');
-      assert.equal(await dialog.getByRole('button', { name: '완전 삭제' }).count(), 1);
+      assert.equal(await dialog.getByRole('button', { name: '완전히 지우기' }).count(), 1);
       await dialog.evaluate((d) => d.scrollTo(0, d.scrollHeight));
       await checkScreen(page, `예약 상세(숨기기 · 완전 삭제) 총괄 관리자 ${width}`, width);
       await dialog.getByRole('button', { name: '숨기기', exact: true }).click();
@@ -233,11 +233,11 @@ export async function inquiryHideScenarios({ scenario, newPage, ref, base }) {
       await page.locator('.adm-count', { hasText: '숨긴 예약 1건' }).waitFor();
       dialog = await openCard(page, '가짜청라');
       await dialog.getByRole('button', { name: '다시 보이기' }).waitFor();
-      await dialog.getByRole('button', { name: '완전 삭제' }).click();
-      await page.locator('[data-admin-toast]', { hasText: '가짜청라 님의 예약을 완전 삭제했습니다.' }).waitFor();
+      await dialog.getByRole('button', { name: '완전히 지우기' }).click();
+      await page.locator('[data-admin-toast]', { hasText: '가짜청라 님의 예약을 완전히 지웠습니다.' }).waitFor();
       assert.equal(seen.length, 1);
       assert.equal(seen[0].type, 'confirm');
-      assert.equal(seen[0].message, '가짜청라 님의 예약(접수 2026. 11. 24. 10:00)을 완전 삭제합니다.\n되돌릴 수 없습니다.');
+      assert.equal(seen[0].message, '가짜청라 님의 예약(접수 2026. 11. 24. 10:00)을 완전히 지웁니다.\n되돌릴 수 없습니다.');
       assert.equal(t.inquiries.some((r) => r.id === 'inq-c1'), false);
       await page.getByText('아직 숨긴 예약이 없습니다.').waitFor();
     });
@@ -264,7 +264,7 @@ export async function inquiryHideScenarios({ scenario, newPage, ref, base }) {
         assert.ok(gets.some((l) => !l.search.includes('hidden_at')));
         const dialog = await openCard(page, '가짜학생');
         assert.equal(await dialog.locator('[data-hide-row]').count(), 0, '칸 없는 DB 에서 숨기기 단추');
-        assert.equal(await dialog.getByRole('button', { name: '완전 삭제' }).count(), who.role === 'owner' ? 1 : 0);
+        assert.equal(await dialog.getByRole('button', { name: '완전히 지우기' }).count(), who.role === 'owner' ? 1 : 0);
         await dialog.getByRole('button', { name: '닫기' }).click();
         await checkScreen(page, `예약함(숨김 칸 없는 DB) ${label} ${width}`, width);
         assert.deepEqual(errors, []);
@@ -520,11 +520,11 @@ export async function inquiryHideScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await dialog.locator('[data-delete-row]').isEnabled(), true);
 
     // 완전 삭제 → 기다리는 동안 [숨기기]도 잠김 → 창을 닫음 → 목록 위에 실패 안내
-    await dialog.getByRole('button', { name: '완전 삭제' }).click();
+    await dialog.getByRole('button', { name: '완전히 지우기' }).click();
     assert.equal(await dialog.locator('[data-hide-row]').isDisabled(), true, '완전 삭제를 기다리는 동안 숨기기가 눌림');
     assert.equal(await dialog.locator('[data-delete-row]').isDisabled(), true);
     await dialog.getByRole('button', { name: '닫기' }).click();
-    await box.getByText('삭제됐는지는 목록을 새로 불러와 확인하세요.', { exact: false }).waitFor();
+    await box.getByText('지워졌는지는 목록을 새로 불러와 확인하세요.', { exact: false }).waitFor();
     assert.equal(await box.getAttribute('data-tone'), 'error');
     assert.equal(t.inquiries.some((r) => r.id === 'inq-2'), true);
     await checkScreen(page, '예약함(창을 닫은 뒤 실패 안내) 1280', 1280);
