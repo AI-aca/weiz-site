@@ -26,6 +26,7 @@ import {
   bulkPlan,
   parseBatch,
   seatMove,
+  settleInterrupted,
   undoLeft,
   undoPlan,
   type BulkBatch,
@@ -238,11 +239,18 @@ async function readApplicants(ctx: AdminContext, eventId: string): Promise<{ row
 }
 
 /** 한 명씩 상태 바꾸기(상세 창 상태 단추와 같은 고치기). RLS 가 막은 줄(0줄)도 실패로 센다 */
-async function setStatuses(ctx: AdminContext, plan: { id: string; to: string }[], progress: (done: number, id: string, ok: boolean) => void): Promise<{ ok: string[]; fail: string[] }> {
+async function setStatuses(
+  ctx: AdminContext,
+  plan: { id: string; to: string }[],
+  progress: (done: number, id: string, ok: boolean) => void,
+  before: (id: string) => void = () => {},
+): Promise<{ ok: string[]; fail: string[] }> {
   const ok: string[] = [];
   const fail: string[] = [];
   let done = 0;
   for (const p of plan) {
+    // 보내기 전에 기록부터(채점 #272 X1 — 떠나는 순간 보내던 줄도 다시 열 때 서버 상태로 가린다)
+    before(p.id);
     const { data, error } = await ctx.supabase.from('inquiries').update({ status: p.to }).eq('id', p.id).select('id');
     const good = !error && (data ?? []).length > 0;
     (good ? ok : fail).push(p.id);
@@ -431,8 +439,12 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
         if (step) batch = batchAfterMark(batch, to, [step], good ? [id] : []);
         saveBatch();
       },
+      (id) => {
+        if (batch) batch = { ...batch, sending: tried.find((p) => p.id === id) ?? null };
+        saveBatch();
+      },
     );
-    if (batch) batch.running = false;
+    if (batch) batch = { ...batch, running: false, sending: null };
     saveBatch();
     setWorking(false);
     changedAny = changedAny || outcome.ok.length > 0;
@@ -458,7 +470,7 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
     for (const x of result.querySelectorAll('button')) x.disabled = true;
     const progress = h('p', { class: 'adm-help', role: 'status', 'data-bulk-progress': '' }, BULK_TEXT.undoing(0, plan.length));
     result.prepend(progress);
-    batch = { ...b, running: true };
+    batch = { ...b, running: true, undoing: true };
     saveBatch();
     const back = await setStatuses(ctx, plan, (d, id, good) => {
       progress.textContent = BULK_TEXT.undoing(d, plan.length);
@@ -468,8 +480,7 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
     changedAny = true;
     const toOf = new Map<string, string>([...b.marked.map((m): [string, string] => [m.id, b.to]), ...b.carry.map((c): [string, string] => [c.id, c.to])]);
     const okSteps = plan.filter((p) => back.ok.includes(p.id)).map((p) => ({ from: toOf.get(p.id) ?? b.to, to: p.to }));
-    batch = batchAfterUndo(batch ?? b, back.ok);
-    batch.running = false;
+    batch = { ...batchAfterUndo(batch ?? b, back.ok), running: false, undoing: false };
     const left = batch.marked.length + batch.carry.length;
     saveBatch();
     setWorking(false);
@@ -497,8 +508,11 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
     const back = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-bulk-back': '' }, BULK_TEXT.back);
     const first = left.length ? h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-bulk-carry-first': '' }, BULK_TEXT.carryFirst(left.length)) : null;
     if (!left.length) result.hidden = true;
+    // 되돌리기를 아직 누르지 않은 앞 표시는 새 표시가 바꾼다 — 그 사실을 한 줄 알린다(채점 #272 W5)
+    const replaced = !left.length && batch && !batch.undoTried && batch.marked.length ? batch.marked.length : 0;
     confirmBox.append(
       h('p', { 'data-bulk-confirm-text': '' }, BULK_TEXT.confirm(n, label)),
+      ...(replaced ? [h('p', { class: 'adm-help', 'data-bulk-replace-note': String(replaced) }, BULK_TEXT.replaceNote(replaced))] : []),
       ...(left.length
         ? [h(
             'div',
@@ -575,11 +589,12 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
   noShowBtn?.addEventListener('click', () => ask('no_show'));
   // 창을 다시 열었을 때: 남은 기록이 있으면 신청자를 읽은 뒤 그대로 보인다
   void reloadRows(new Set()).then(() => {
-    if (batch) showResult(batch.running ? BULK_TEXT.interrupted : BULK_TEXT.restored, batch.running || batch.undoTried || batch.failed.length > 0 || batch.carry.length > 0);
-    // 멈춘 기록은 한 번 알린 뒤 보통 기록으로(다음에 열 때 또 "도중에 멈춤"이라 하지 않음)
-    if (batch?.running) {
-      batch.running = false;
+    // 멈춘 기록: 다시 읽은 목록(서버의 지금 상태)으로 바뀜 · 안 바뀜을 가리고, 한 번 알린 뒤 보통 기록으로
+    const stopped = !!batch?.running;
+    if (batch && stopped) {
+      batch = settleInterrupted(batch, (id) => rows.find((x) => x.id === id)?.status);
       saveBatch();
     }
+    if (batch || stopped) showResult(stopped ? BULK_TEXT.interrupted : BULK_TEXT.restored, stopped || !!batch?.undoTried || !!batch?.failed.length || !!batch?.carry.length);
   });
 }

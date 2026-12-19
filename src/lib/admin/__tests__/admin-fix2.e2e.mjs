@@ -368,6 +368,91 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
     });
   }
 
+  // 채점 #272 X1: 떠나는 순간 보내던 한 줄은 서버가 이미 바꿨을 수 있다 — 다시 열 때 서버의 지금 상태로 가려, 그 사람도 [되돌리기]에 든다
+  for (const width of [360, 1280]) {
+    await scenario(`점검 고침 2차 X1 ${width}px 센터 관리자: 표시 도중 떠남(보내던 줄은 서버에서 바뀜, 답은 못 받음) → 다시 열면 바뀐 2명(바뀐 사람은 실패 목록에 없음) → [되돌리기]로 둘 다 표시 전 상태`, async () => {
+      const page = await newPage(width);
+      const t = fixTables();
+      t.inquiries.find((r) => r.id === 'inq-e3').status = 'booked';
+      const ids = ['inq-e1', 'inq-e2', 'inq-e3'];
+      const before = Object.fromEntries(ids.map((id) => [id, statusOf(t, id)]));
+      await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t) });
+      dialogs(page);
+      // 둘째 고치기: 서버(가짜 표)는 받자마자 바꾸고, 답은 보내지 않는다(그 사이 화면을 떠남)
+      let patches = 0;
+      let heldId = null;
+      await page.route('**/rest/v1/inquiries**', (route) => {
+        if (route.request().method() !== 'PATCH' || heldId === 'done') return route.fallback();
+        patches += 1;
+        if (patches !== 2) return route.fallback();
+        heldId = /id=eq\.([^&]+)/.exec(route.request().url())?.[1] ?? null;
+        const row = t.inquiries.find((r) => r.id === heldId);
+        if (row) row.status = JSON.parse(route.request().postData() ?? '{}').status;
+      });
+      await page.goto(`${base}/admin/inquiries/?event=ev-1`);
+      await page.locator('[data-bulk-tools]:not([hidden])').waitFor();
+      await page.locator('[data-bulk-open]').click();
+      let dlg = page.locator('dialog[open][data-bulk-dialog]');
+      await dlg.locator('[data-bulk-row]').first().waitFor();
+      for (const id of ids) await dlg.locator(`[data-bulk-row="${id}"]`).check();
+      await dlg.locator('[data-bulk-to="done"]').click();
+      await dlg.locator('[data-bulk-go]').click();
+      await dlg.locator('[data-bulk-progress]').filter({ hasText: '1 / 3명' }).waitFor();
+      for (let i = 0; i < 100 && !heldId; i += 1) await page.waitForTimeout(50);
+      assert.ok(heldId, '둘째 요청을 붙잡지 못함');
+      const changed = ids.filter((id) => statusOf(t, id) === 'done');
+      assert.equal(changed.length, 2, '서버(가짜 표)에서는 2명이 바뀜');
+      const untouched = ids.find((id) => !changed.includes(id));
+      // 화면을 떠났다가 다시 연다
+      heldId = 'done';
+      await page.goto(`${base}/admin/inquiries/?event=ev-1`);
+      await page.locator('[data-bulk-tools]:not([hidden])').waitFor();
+      await page.locator('[data-bulk-open]').click();
+      dlg = page.locator('dialog[open][data-bulk-dialog]');
+      const text = dlg.locator('[data-bulk-result-text]');
+      await text.waitFor();
+      assert.match(await text.textContent(), /^표시 · 되돌리기 도중에 화면을 떠나 멈췄습니다\. 서버의 지금 상태를 다시 읽어/);
+      assert.equal(await dlg.locator('[data-bulk-before]').getAttribute('data-bulk-before'), '2', '보내던 줄도 바뀐 사람으로');
+      // 바뀐 사람은 "표시하지 못함"에 없다. 끊긴 요청 뒤 차례가 온 셋째는(보내기 직전 기록만 남음) 서버에서 그대로라 "지금 상태 그대로"로 적혀도 맞다
+      for (const id of changed) assert.equal(await dlg.locator(`[data-bulk-failed] [data-bulk-person="${id}"]`).count(), 0, `${id}: 바뀐 사람을 "표시하지 못함"으로 적음`);
+      const failedIds = await dlg.locator('[data-bulk-failed] [data-bulk-person]').evaluateAll((els) => els.map((e) => e.getAttribute('data-bulk-person')));
+      assert.ok(failedIds.every((id) => id === untouched), failedIds.join(','));
+      await dlg.locator('[data-bulk-before] summary').click();
+      const lines = await dlg.locator('[data-bulk-before] [data-bulk-person]').allTextContents();
+      assert.equal(lines.length, 2);
+      for (const id of changed) assert.equal(await dlg.locator(`[data-bulk-before] [data-bulk-person="${id}"]`).count(), 1, id);
+      await checkScreen(page, `도중 떠남 뒤 다시 열기 ${width}`, width);
+      await shot(page, `bulk-interrupted-sending-${width}`);
+      // 되돌리기: 바뀐 2명 모두 표시 전 상태로, 보내지 않은 사람은 그대로
+      await dlg.locator('[data-bulk-undo]').click();
+      await text.filter({ hasText: '2명을 표시하기 전 상태로 되돌렸습니다.' }).waitFor();
+      for (const id of ids) assert.equal(statusOf(t, id), before[id], id);
+      assert.equal(statusOf(t, untouched), before[untouched]);
+      assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('weiz.admin.bulk.')).length), 0);
+    });
+  }
+
+  // 채점 #272 W5: 되돌리기를 아직 누르지 않은 앞 표시를 새 표시가 바꿀 때 한 줄 알림
+  await scenario('점검 고침 2차 W5 360px: 앞 표시(되돌리기 전)가 있는 채 새로 표시하면 확인 글에 "앞 표시 n명의 [되돌리기] 기록은 새 표시로 바뀌어…"', async () => {
+    const page = await newPage(360);
+    const t = fixTables();
+    await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t) });
+    dialogs(page);
+    await page.goto(`${base}/admin/inquiries/?event=ev-1`);
+    await page.locator('[data-bulk-tools]:not([hidden])').waitFor();
+    await page.locator('[data-bulk-open]').click();
+    const dlg = page.locator('dialog[open][data-bulk-dialog]');
+    await dlg.locator('[data-bulk-row="inq-e1"]').check();
+    await dlg.locator('[data-bulk-to="done"]').click();
+    assert.equal(await dlg.locator('[data-bulk-replace-note]').count(), 0, '앞 기록이 없으면 알림 없음');
+    await dlg.locator('[data-bulk-go]').click();
+    await dlg.locator('[data-bulk-result-text]', { hasText: '1명을 "참석"으로 표시했습니다.' }).waitFor();
+    await dlg.locator('[data-bulk-row="inq-e2"]').check();
+    await dlg.locator('[data-bulk-to="no_show"]').click();
+    assert.equal(await dlg.locator('[data-bulk-replace-note]').textContent(), '앞 표시 1명의 [되돌리기] 기록은 새 표시로 바뀌어, 새로 표시한 뒤에는 앞 표시를 되돌릴 수 없습니다.');
+    await shot(page, 'bulk-replace-note-360');
+  });
+
   await scenario('점검 고침 2차 R6 360px: 한꺼번에 불참 → 참석으로 정원이 차면 창 안에 "정원이 찼습니다" 알림', async () => {
     const page = await newPage(360);
     const t = fixTables();

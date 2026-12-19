@@ -47,7 +47,8 @@ export const BULK_TEXT = {
   working: (done: number, total: number) => `표시하는 중… ${done} / ${total}명 — 끝날 때까지 창을 닫을 수 없습니다.`,
   undoing: (done: number, total: number) => `되돌리는 중… ${done} / ${total}명 — 끝날 때까지 창을 닫을 수 없습니다.`,
   /** 도중에 화면을 떠났다가(새로 고침 · 다른 화면) 다시 열었을 때 */
-  interrupted: '표시 · 되돌리기 도중에 화면을 떠나 멈췄습니다. 아래는 그때까지 바꾼 사람이고, 나머지는 바꾸지 않았습니다. 목록의 상태를 확인하세요.',
+  interrupted: '표시 · 되돌리기 도중에 화면을 떠나 멈췄습니다. 서버의 지금 상태를 다시 읽어 바뀐 사람과 바뀌지 않은 사람을 아래에 나눠 적었습니다. 차례가 오지 않은 나머지는 바꾸지 않았습니다.',
+  replaceNote: (n: number) => `앞 표시 ${n}명의 [되돌리기] 기록은 새 표시로 바뀌어, 새로 표시한 뒤에는 앞 표시를 되돌릴 수 없습니다.`,
   /** 새 표시 전: 앞 표시에서 되돌리지 못한 사람이 있음(채점 #269 W1) */
   carryWarn: (n: number) => `앞 표시에서 되돌리지 못한 ${n}명이 있습니다. 새로 표시해도 이 기록은 남아 [되돌리기]로 함께 되돌릴 수 있습니다. 먼저 되돌릴지, 그대로 새로 표시할지 고르세요.`,
   carryFirst: (n: number) => `앞 표시 ${n}명 먼저 되돌리기`,
@@ -84,6 +85,9 @@ export const BULK_TEXT = {
  * - failed: 바꾸지 못한 줄(지금도 from 상태). [실패한 n명 다시 시도] 대상. 되돌리기를 누르면 비운다(바꾸지 않았으므로 이미 표시 전 상태).
  * - carry: 앞 표시에서 되돌리지 못한 채 새로 표시했을 때 이어 온 줄(to = 그때 표시한 상태). 새 기록과 함께 되돌린다(채점 #269 W1 — 기록을 잃지 않음).
  * - running: 표시 · 되돌리기 도중(한 줄마다 저장). 도중에 화면을 떠났다가 다시 열면 "도중에 멈춤"으로 알린다.
+ * - undoing: running 이 되돌리기인가(아니면 표시).
+ * - sending: 표시 요청을 보내기 직전에 남긴 그 줄(id · 표시 전 상태). 답을 받으면 비운다. 떠나는 순간 보내던 줄은 서버가 이미 바꿨을 수 있어
+ *   다시 열 때 서버의 지금 상태로 "바뀜 / 안 바뀜"을 가린다(채점 #272 X1 — 추측으로 적지 않음).
  */
 export interface BulkStep {
   id: string;
@@ -100,6 +104,8 @@ export interface BulkBatch {
   undoTried: boolean;
   carry: CarryStep[];
   running: boolean;
+  undoing: boolean;
+  sending: BulkStep | null;
 }
 
 /** 아직 되돌리지 못한 사람: 되돌리기를 눌렀는데 남은 marked + 앞 표시에서 이어 온 carry. 새 표시 전에 알린다 */
@@ -116,7 +122,7 @@ export function undoLeft(b: BulkBatch | null): CarryStep[] {
 export function batchAfterMark(prev: BulkBatch | null, to: string, tried: readonly BulkStep[], okIds: readonly string[], carryFrom: BulkBatch | null = null): BulkBatch {
   const ok = new Set(okIds);
   const base: BulkBatch =
-    prev && prev.to === to && !prev.undoTried ? prev : { to, marked: [], failed: [], undoTried: false, carry: undoLeft(carryFrom), running: false };
+    prev && prev.to === to && !prev.undoTried ? prev : { to, marked: [], failed: [], undoTried: false, carry: undoLeft(carryFrom), running: false, undoing: false, sending: null };
   const triedIds = new Set(tried.map((s) => s.id));
   let carry = [...base.carry];
   const marked = [...base.marked];
@@ -127,7 +133,31 @@ export function batchAfterMark(prev: BulkBatch | null, to: string, tried: readon
     marked.push(earlier ? { id: s.id, from: earlier.from } : s);
   }
   const failed = [...base.failed.filter((f) => !triedIds.has(f.id)), ...tried.filter((s) => !ok.has(s.id))];
-  return { to, marked, failed, undoTried: false, carry, running: base.running };
+  // 해 본 줄(답을 받은 줄)이면 "보내는 중"을 비운다
+  const sending = base.sending && !triedIds.has(base.sending.id) ? base.sending : null;
+  return { to, marked, failed, undoTried: false, carry, running: base.running, undoing: false, sending };
+}
+
+/**
+ * 도중에 멈춘 기록(running)을 다시 열 때: 서버의 지금 상태(statusOf — 다시 읽은 목록)로 바뀐 줄을 가린다(채점 #272 X1).
+ * - 표시 도중: 보내던 줄(sending)과 실패로 적힌 줄(떠날 때 끊긴 요청은 오류로 끝난다)이 지금 표시한 상태면 바뀐 것 → marked(표시 전 상태 그대로),
+ *   아니면 바뀌지 않은 것 → failed. 이미 그 상태인 줄은 처음부터 보내지 않으므로(bulkPlan) "지금 표시한 상태 = 이번에 바뀜"이다.
+ * - 되돌리기 도중: 남은 줄(marked · carry)이 지금 표시 전 상태면 되돌려진 것 → 뺀다.
+ * - 목록에 없는 줄(그 사이 취소 · 삭제)은 바뀌었다고 하지 않는다(표시 중이면 failed 에 남아 "목록에 없음"으로 보인다).
+ */
+export function settleInterrupted(b: BulkBatch, statusOf: (id: string) => string | undefined): BulkBatch {
+  if (!b.running) return b;
+  const base: BulkBatch = { ...b, running: false, undoing: false, sending: null };
+  if (b.undoing) {
+    const back = [...b.marked.map((m) => ({ id: m.id, from: m.from, now: b.to })), ...b.carry.map((c) => ({ id: c.id, from: c.from, now: c.to }))]
+      .filter((s) => s.from !== s.now && statusOf(s.id) === s.from)
+      .map((s) => s.id);
+    return batchAfterUndo(base, back);
+  }
+  const s = b.sending;
+  const pending = [...b.failed, ...(s && !b.marked.some((m) => m.id === s.id) && !b.failed.some((f) => f.id === s.id) ? [s] : [])];
+  const changed = pending.filter((p) => statusOf(p.id) === b.to).map((p) => p.id);
+  return batchAfterMark(base, b.to, pending, changed);
 }
 
 /** 되돌릴 줄(새 기록 + 이어 온 줄) — 각자 표시 전 상태로 */
@@ -154,7 +184,8 @@ export function parseBatch(text: string | null): BulkBatch | null {
     if (typeof v.to !== 'string' || !marked || !failed) return null;
     // carry · running 은 뒤에 더한 칸(없으면 빈 값 — 앞 판 기록도 읽는다)
     const carry = Array.isArray(v.carry) ? v.carry.filter((c) => c && typeof c.id === 'string' && typeof c.from === 'string' && typeof c.to === 'string').map((c) => ({ id: c.id, from: c.from, to: c.to })) : [];
-    return { to: v.to, marked, failed, undoTried: v.undoTried === true, carry, running: v.running === true };
+    const sending = v.sending && typeof v.sending.id === 'string' && typeof v.sending.from === 'string' ? { id: v.sending.id, from: v.sending.from } : null;
+    return { to: v.to, marked, failed, undoTried: v.undoTried === true, carry, running: v.running === true, undoing: v.undoing === true, sending };
   } catch {
     return null;
   }
