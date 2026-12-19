@@ -359,7 +359,7 @@ export function eventGlyphs(e: PostEvent): { text: string; medium: string; bold:
   return {
     text: ['일시 장소 대상', eventStateText(e, 'open'), ...states.map((s) => eventNoteText(e, s) ?? ''), EVENT_GONE_NOTE, EVENTS_LIST_LABEL, RESERVE_TEXT, enr, '→'].join(' '),
     medium: [EVENT_KIND_LABEL[e.kind], e.location ?? '', target, enr].join(' '),
-    bold: [eventWhen(e), eventStateText(e, 'closed'), eventStateText(e, 'past'), EVENT_GONE_STATE, RESERVE_LABEL, RESERVE_TITLE, enr, '→'].join(' '),
+    bold: [eventWhen(e), eventStateText(e, 'closed'), eventStateText(e, 'past'), EVENT_GONE_STATE, RESERVE_LABEL, RESERVE_TITLE, enr].join(' '),
   };
 }
 
@@ -393,7 +393,8 @@ export function eventBoxNode(e: PostEvent, state: EventState): EvNode {
   if (e.enrolled_only) kids.push(n('p', { class: 'post-ev__enrolled-note' }, enrolledNoticeText(e.kind)));
   kids.push(n('dl', { class: 'post-ev__facts' }, ...facts));
   if (state === 'open') {
-    kids.push(n('p', { class: 'post-ev__actions' }, n('a', { class: 'post-ev__btn', href: eventReserveHref(e) }, `${RESERVE_LABEL} `, arrow())));
+    // 예약 행동 단추는 → 없음(→ 는 다른 쪽으로 넘어가는 더 보기 단추만 — 화면 통일 점검 2026-12-19 가1)
+    kids.push(n('p', { class: 'post-ev__actions' }, n('a', { class: 'post-ev__btn', href: eventReserveHref(e) }, RESERVE_LABEL)));
   } else {
     kids.push(n('p', { class: 'post-ev__note' }, eventNoteText(e, state) ?? ''));
   }
@@ -412,7 +413,7 @@ export function eventEndNode(e: PostEvent, state: EventState): EvNode {
       'div',
       { class: 'post-cta-box', 'data-ev': 'end' },
       n('div', { class: 'post-cta-box__text' }, n('p', { class: 'post-cta-box__t' }, RESERVE_TITLE), n('p', { class: 'post-cta-box__d' }, RESERVE_TEXT)),
-      n('a', { class: 'post-cta-box__btn', href: eventReserveHref(e) }, `${RESERVE_LABEL} `, arrow()),
+      n('a', { class: 'post-cta-box__btn', href: eventReserveHref(e) }, RESERVE_LABEL),
     );
   }
   return eventListLinkNode(e);
