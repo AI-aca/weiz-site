@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HERO_INTERVAL_MS, counterText, keepSlides, spotOffset, swipeStep, wrapIndex } from '../hero-carousel.ts';
-import { HERO_MAX_SLIDES, centerHeroResults, heroEventLabel, heroEventUntil, heroNoticeRoom, hubHeroResults, pickHeroEvent, pickHeroNotices } from '../hero-slides.ts';
+import { HERO_MAX_SLIDES, centerHeroResults, heroEventLabel, heroEventUntil, heroNoticeRoom, hubHeroResults, openEventEnds, pickHeroEvent, pickHeroNotices } from '../hero-slides.ts';
 import type { ResultTotal, ResultsLoad } from '../results.ts';
 import type { PostEvent } from '../post-event.ts';
 import type { PostSummary } from '../posts.ts';
@@ -106,6 +106,22 @@ test('설명회 · 간담회 장면: 행사 빼고 · 끝난 것 빼고 · 신�
   assert.equal(pickHeroEvent([list[0], list[1]], NOW, null), null, '끝난 것 · 행사(other)는 장면 없음');
   assert.equal(pickHeroEvent([list[4], list[5]], NOW, null)?.id, 'meeting-gimpo', '통합 메인: 간담회가 더 가까우면 간담회');
   assert.equal(pickHeroEvent(list, NOW, 'baegot')?.id, 'hub');
+});
+
+test('센터 메인 일정 한 줄(통합 점검 2 6-1): 그 센터 + 통합 일정 중 신청 받는 것만(행사도 셈) · 신청 끝 시각 빠른 순 · 없으면 빈 배열', () => {
+  const list = [
+    ev('past', { center_id: 'songdo', event_at: iso(-2) }),
+    ev('closed-songdo', { center_id: 'songdo', event_at: iso(2), is_closed: true }),
+    ev('deadline-gone', { center_id: 'songdo', event_at: iso(6), apply_until: iso(-1) }),
+    ev('other-songdo', { kind: 'other', center_id: 'songdo', event_at: iso(8), apply_until: iso(7) }),
+    ev('hub', { event_at: iso(9) }),
+    ev('cheongna', { center_id: 'cheongna', event_at: iso(3) }),
+    ev('hidden', { center_id: 'songdo', event_at: iso(1), is_visible: false }),
+  ];
+  assert.deepEqual(openEventEnds(list, NOW, 'songdo'), [NOW + 7 * DAY, NOW + 9 * DAY]);
+  assert.deepEqual(openEventEnds(list, NOW, 'cheongna'), [NOW + 3 * DAY, NOW + 9 * DAY]);
+  assert.deepEqual(openEventEnds(list.filter((e) => e.id !== 'hub'), NOW, 'gimpo'), [], '0건이면 줄 없음');
+  assert.deepEqual(openEventEnds(list, NOW + 10 * DAY, 'songdo'), [], '모두 마감 · 끝남');
 });
 
 test('설명회 · 간담회 장면 라벨: 센터 이름 · 종류, 통합 일정은 통합 범위 글자', () => {
