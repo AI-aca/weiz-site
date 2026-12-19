@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { EVENT_FULL_DB, EVENT_REJECT_TEXT, POST_REJECT_TAIL, eventRejectInPost, eventRejectText } from '../../../lib/booking.ts';
+import { EVENT_FULL_DB, EVENT_REJECT_TEXT, POST_REJECT_LINK_TEXT, POST_REJECT_TAIL, eventRejectInPost, eventRejectText } from '../../../lib/booking.ts';
 import { SUBMIT_NOTICE, closedDayRejectText } from '../../../lib/booking-more.ts';
 
 const src = (rel: string) => readFileSync(new URL(`../../../${rel}`, import.meta.url), 'utf8');
@@ -21,8 +21,18 @@ test('설명회 거절: 글 안 창은 예약 화면과 첫 문장(까닭)이 �
     assert.equal(post, forms.includes('목록을 새로 불러왔으니') ? `${firstSentence(forms)} ${POST_REJECT_TAIL}` : forms, db);
   }
   assert.equal(eventRejectInPost('고른 센터의 설명회가 아닙니다.'), '고른 설명회·간담회·행사는 이 센터의 일정이 아닙니다. 센터를 확인하고 일정을 다시 골라 주세요.');
-  assert.equal(eventRejectInPost('신청이 마감된 설명회입니다.'), '고른 설명회·간담회·행사는 신청이 마감되었습니다. 다른 일정은 설명회 목록에서 확인해 주세요.');
-  assert.equal(eventRejectInPost('신청 기간이 끝난 설명회입니다.'), '고른 설명회·간담회·행사는 신청 기간이 끝났습니다. 다른 일정은 설명회 목록에서 확인해 주세요.');
+  assert.equal(eventRejectInPost('신청이 마감된 설명회입니다.'), '고른 설명회·간담회·행사는 신청이 마감되었습니다. 다른 일정은 설명회·간담회·행사 일정 보기 →에서 확인해 주세요.');
+  assert.equal(eventRejectInPost('신청 기간이 끝난 설명회입니다.'), '고른 설명회·간담회·행사는 신청 기간이 끝났습니다. 다른 일정은 설명회·간담회·행사 일정 보기 →에서 확인해 주세요.');
+});
+
+test('창 끝말은 화면에 있는 이름(설명회·간담회·행사 일정 보기 →)을 가리키고 창은 그 글자를 링크로 그린다 — "설명회 목록" 없음(화면 통일 점검 1219 가3)', () => {
+  assert.equal(POST_REJECT_LINK_TEXT, '설명회·간담회·행사 일정 보기 →');
+  assert.ok(POST_REJECT_TAIL.includes(POST_REJECT_LINK_TEXT));
+  for (const { db } of EVENT_REJECT_TEXT) assert.doesNotMatch(eventRejectInPost(db) ?? '', /설명회 목록/, db);
+  // 마감 까닭은 다섯 곳 모두 같은 첫 문장
+  assert.ok(eventRejectInPost('신청이 마감된 설명회입니다.')?.startsWith('고른 설명회·간담회·행사는 신청이 마감되었습니다.'));
+  assert.ok(eventRejectText('신청이 마감된 설명회입니다.')?.startsWith('고른 설명회·간담회·행사는 신청이 마감되었습니다.'));
+  assert.match(src('components/posts/reserve.ts'), /make\('a', \{ href: eventsListHref\(/);
 });
 
 test('정원이 차서 막 닫힘 · 모르는 거절: 두 곳이 같은 함수(같은 글 · 같은 null)', () => {
