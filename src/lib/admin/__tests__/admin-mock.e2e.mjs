@@ -227,8 +227,12 @@ async function auditRoute(page, rows) {
 }
 
 const results = [];
+// PART=n/m: 장면을 차례대로 m 묶음으로 나눠 n 번째 묶음만 돈다(한 번에 10분 안 — 전체는 20분 남짓). ONLY 와 함께 쓸 수 있다
+const PART = /^(\d+)\/(\d+)$/.exec(process.env.PART ?? '');
+let scenarioIndex = 0;
 async function scenario(name, fn) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+  if (PART && scenarioIndex++ % Number(PART[2]) !== Number(PART[1]) - 1) return;
   try {
     await fn();
     results.push({ name, ok: true });
@@ -1185,7 +1189,7 @@ async function main() {
       const owner = await newPage(360);
       const log2 = await mock(owner, ref, { admin: OWNER, tables: { events: [ev('pending')] } });
       await owner.goto(`${BASE}/admin/events/`);
-      await owner.locator('[data-row-id="ev-pending"]').getByRole('button', { name: '수정' }).click();
+      await owner.locator('[data-row-id="ev-pending"]').getByRole('button', { name: '고치기' }).click();
       const d2 = owner.locator('dialog[open]');
       assert.deepEqual(await d2.locator('.adm-dialog__footer button').allTextContents(), ['돌려보내기', '고쳐서 공개', '공개', '취소', '지우기']);
       await owner.screenshot({ path: path.join(OUT, 'review-event-owner-pending-360.png'), fullPage: true });
@@ -1214,7 +1218,7 @@ async function main() {
         const rows = [evRow(start)];
         const log = await mock(page, ref, { admin: MANAGER, tables: { events: rows } });
         await page.goto(`${BASE}/admin/events/`);
-        await page.locator('[data-row-id="ev-c"]').getByRole('button', { name: '수정' }).click();
+        await page.locator('[data-row-id="ev-c"]').getByRole('button', { name: '고치기' }).click();
         const dialog = page.locator('dialog[open]');
         await dialog.getByLabel('제목').fill('[가짜] 내가 고친 제목');
         Object.assign(rows[0], change); // 다른 기기에서 먼저 저장
@@ -1240,7 +1244,7 @@ async function main() {
       const rows = [evRow({ body: LONG })];
       const log = await mock(page, ref, { admin: MANAGER, tables: { events: rows } });
       await page.goto(`${BASE}/admin/events/`);
-      await page.locator('[data-row-id="ev-c"]').getByRole('button', { name: '수정' }).click();
+      await page.locator('[data-row-id="ev-c"]').getByRole('button', { name: '고치기' }).click();
       const dialog = page.locator('dialog[open]');
       await dialog.getByLabel('제목').fill('[가짜] 내가 고친 제목');
       await dialog.getByRole('button', { name: '임시저장' }).click();
@@ -1298,18 +1302,18 @@ async function main() {
       ];
       const log = await mock(page, ref, { admin: MANAGER, tables: { events: rows } });
       await page.goto(`${BASE}/admin/events/`);
-      await page.locator('[data-row-id="ev-d2"]').getByRole('button', { name: '수정' }).click();
+      await page.locator('[data-row-id="ev-d2"]').getByRole('button', { name: '고치기' }).click();
       let dialog = page.locator('dialog[open]');
       assert.equal(await dialog.getByRole('button', { name: '지우기' }).count(), 0, '공개된 적 있는 일정에 운영실 지우기 버튼');
       assert.equal(await dialog.locator('[data-delete-note]').textContent(), '확인 대기 중이거나 공개된 적이 있는 일정은 총괄 관리자만 지울 수 있습니다.');
       await dialog.getByRole('button', { name: '취소' }).click();
 
-      await page.locator('[data-row-id="ev-d1"]').getByRole('button', { name: '수정' }).click();
+      await page.locator('[data-row-id="ev-d1"]').getByRole('button', { name: '고치기' }).click();
       await page.locator('dialog[open]').getByRole('button', { name: '지우기' }).click();
       await page.getByText('지웠습니다.').waitFor();
       assert.equal(rows.some((r) => r.id === 'ev-d1'), false);
 
-      await page.locator('[data-row-id="ev-d3"]').getByRole('button', { name: '수정' }).click();
+      await page.locator('[data-row-id="ev-d3"]').getByRole('button', { name: '고치기' }).click();
       dialog = page.locator('dialog[open]');
       Object.assign(rows.find((r) => r.id === 'ev-d3'), { status: 'pending', requested_at: '2026-12-06T09:30:00Z' });
       await dialog.getByRole('button', { name: '지우기' }).click();

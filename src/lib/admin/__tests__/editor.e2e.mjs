@@ -48,6 +48,8 @@ const ONLY = process.env.EDITOR_ONLY ? new RegExp(process.env.EDITOR_ONLY) : nul
 const SHARD = parseShard(process.env.EDITOR_SHARD);
 /** 목록만: EDITOR_LIST=1 이면 시나리오를 돌리지 않고 "· [묶음] 이름" 만 찍는다(조각 나눔 확인용) */
 const LIST = process.env.EDITOR_LIST === '1';
+/** 묶음만: EDITOR_GROUP=photo-mask,write 이면 그 묶음만(한 번에 10분 안으로 나눠 돌릴 때 — CI 는 쓰지 않음) */
+const GROUP_ONLY = process.env.EDITOR_GROUP ? process.env.EDITOR_GROUP.split(',').map((s) => s.trim()) : null;
 /** 지금 돌고 있는 묶음(group 으로 바꾼다). 처음은 이 파일의 시나리오 묶음 */
 let current = 'editor';
 const listed = [];
@@ -55,6 +57,7 @@ async function group(name, run) {
   inShard(name, SHARD); // 모르는 묶음이면 여기서 오류
   // 다른 조각 묶음은 모듈 run() 자체를 부르지 않는다(빈 결과 파일 · 폴더 · 가짜 사진 준비가 돌지 않게)
   if (SHARD && !inShard(name, SHARD)) return;
+  if (GROUP_ONLY && !GROUP_ONLY.includes(name)) return;
   current = name;
   try {
     await run();
@@ -65,6 +68,7 @@ async function group(name, run) {
 async function scenario(name, fn) {
   if (ONLY && !ONLY.test(name)) return;
   if (!inShard(current, SHARD)) return;
+  if (GROUP_ONLY && !GROUP_ONLY.includes(current)) return;
   if (LIST) {
     listed.push(name);
     console.log(`· [${current}] ${name}`);
