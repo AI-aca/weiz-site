@@ -13,6 +13,15 @@ import { HONOR_CATEGORY, postCheckFields, publishCheck } from '../../src/lib/adm
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 
+// 운영에서 돌리는 시험 SQL 은 Supabase SQL 실행 계정이 바꿀 수 없는 설정(session_replication_role — 42501)을 쓰지 않는다(2026-12-19 운영 실행에서 멈춤).
+// 트리거를 건너뛰어야 하면 그 트리거만 alter table … disable/enable trigger 로(이 거래 안에서만 — google-auth-test · ai-extract-test 와 같음).
+test('묶음 HR 시험 SQL: 운영 실행 계정이 못 바꾸는 session_replication_role 을 쓰지 않는다', () => {
+  const sql = read('supabase/tests/honor-roster-guard-test.sql').replace(/--[^\n]*/g, '');
+  assert.doesNotMatch(sql, /session_replication_role/);
+  assert.match(sql, /alter table public\.posts disable trigger posts_honor_roster_guard/);
+  assert.match(sql, /alter table public\.posts enable trigger posts_honor_roster_guard/);
+});
+
 const SUPABASE_STUB = `
 create role anon nologin;
 create role authenticated nologin;
