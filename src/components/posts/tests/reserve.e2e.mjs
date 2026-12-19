@@ -1224,12 +1224,15 @@ test('재원생 대상 배지: /reserve/ · 통합 메인 · 센터 페이지 �
     }
     {
       const { page, context } = await open(`/events/${EV_HUB}/`, width);
+      // 브라우저 다시 판정이 일정 상자를 새로 그린 뒤에 잰다(그리는 사이 옛 칸을 재면 떨어진 칸이라 모양이 빈 값)
+      await page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
       seen.detail = await look(page.locator('#event .post-ev__enrolled').first());
       await context.close();
     }
     {
       // 일정 상세의 일정 상자는 글 안 일정 상자와 같은 부품(화면 통일 가2) — 배지도 같은 모양
       const { page, context } = await open('/notices/234/', width);
+      await page.locator('[data-post-article][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
       seen.post = await look(page.locator('.post-body .post-ev__enrolled').first());
       await context.close();
     }
