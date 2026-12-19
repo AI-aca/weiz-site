@@ -56,8 +56,8 @@ after(async () => {
   server?.kill();
 });
 
-/** posts: 받은 예약(inquiries POST 본문). reject: 예약 저장을 DB 거절 문구로 실패시킨다. */
-async function open(pathname, width = 360, { data = DATA, js = true, reject = null } = {}) {
+/** posts: 받은 예약(inquiries POST 본문). reject: 예약 저장을 DB 거절 문구로 실패시킨다. fail: 예약 저장을 서버 오류(500)로 실패시킨다. */
+async function open(pathname, width = 360, { data = DATA, js = true, reject = null, fail = false } = {}) {
   const context = await browser.newContext({
     viewport: { width, height: 800 },
     isMobile: width < 1024,
@@ -75,6 +75,7 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
     if (req.method() === 'POST') {
       posts.push({ url: req.url(), body: JSON.parse(req.postData() ?? 'null') });
       if (reject) return route.fulfill({ status: 400, json: { code: 'P0001', message: reject } });
+      if (fail) return route.fulfill({ status: 500, json: { message: 'Internal Server Error' } });
       return route.fulfill({ status: 201, body: '' });
     }
     let rows;
@@ -133,6 +134,8 @@ async function fillPerson(page) {
   await d.locator('[name="school"]').fill('[가짜]가람중');
   await d.locator('[name="grade"]').selectOption('중1');
   await d.locator('[name="parent_phone"]').fill('010-0000-0000');
+  // 과목은 처음에 고르지 않은 "선택"(화면 통일 점검 1219 C-2) — 진단 테스트 창이면 고른다
+  if (await d.locator('[name="subject"]').isVisible()) await d.locator('[name="subject"]').selectOption('math');
   await d.locator('[name="privacy_agreed"]').check();
 }
 
@@ -608,7 +611,9 @@ test('창 안 예약: 통합 설명회는 통합 화면에서 센터를 고른�
   await r.page.locator('dialog.pmodal [data-submit-error]:not([hidden])').waitFor();
   assert.equal(r.posts[0].body.center_id, 'cheongna');
   // 까닭은 세 예약 화면과 같은 첫 문장, 끝말만 창에 맞게(채점 #269 W2 — lib/booking eventRejectInPost)
-  assert.equal(await r.page.locator('dialog.pmodal [data-submit-reason]').textContent(), '고른 설명회·간담회·행사는 신청이 마감되었습니다. 다른 일정은 설명회 목록에서 확인해 주세요.');
+  assert.equal(await r.page.locator('dialog.pmodal [data-submit-reason]').textContent(), '고른 설명회·간담회·행사는 신청이 마감되었습니다. 다른 일정은 설명회·간담회·행사 일정 보기 →에서 확인해 주세요.');
+  // 끝말의 "설명회·간담회·행사 일정 보기 →"는 실제 링크 — 통합 일정이라도 고른 센터(청라)로 거른 목록(화면 통일 점검 1219 가3)
+  assert.equal(await r.page.locator('dialog.pmodal [data-submit-reason] a').getAttribute('href'), '/events/?center=cheongna');
   await shot(r.page, 'reserve-rejected-360.png');
   assert.deepEqual(r.errors, []);
   await r.context.close();
@@ -1252,4 +1257,151 @@ test('창 안 예약이 뜬 채 새로 고침 → 독립 예약 화면에 같은
     assert.deepEqual(errors, []);
     await context.close();
   }
+});
+
+// ── 예약 다섯 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창 · 일정 목록 창)에 같은 가짜 거절을 보내 보이는 글을 한 시험으로 본다(화면 통일 점검 1219 C · 가3 · 가4) ──
+const FIVE = [
+  { key: 'hub', name: '통합 메인', path: '/' },
+  { key: 'center', name: '센터 메인', path: '/songdo/' },
+  { key: 'reserve', name: '/reserve/', path: '/reserve/' },
+  { key: 'post', name: '글 안 창', path: '/songdo/notices/' },
+  { key: 'events', name: '일정 목록 창', path: '/events/' }, // 설명회 참석만(진단 테스트 · 상담 없음)
+];
+const fiveWed = () => {
+  const t = new Date(Date.now() + 3 * 86400000);
+  t.setDate(t.getDate() + ((3 - t.getDay() + 7) % 7));
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+};
+/** 한 곳을 열어 송도센터 · kind(test | event)로 채운다. subject=false 면 과목을 고르지 않는다. 돌려주는 form 은 그 곳의 예약 양식 */
+async function openFive(place, kind, opts = {}, { subject = true } = {}) {
+  const r = await open(place.path, 360, opts);
+  const { page } = r;
+  let form;
+  if (place.key === 'post') {
+    await settle(page);
+    const postId = kind === 'event' ? 231 : 202;
+    await page.locator(`[data-list] a[href="/songdo/notices/${postId}/"]`).click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+    await page.locator(kind === 'event' ? 'dialog.pmodal .post-ev__btn' : 'dialog.pmodal .post__cta a').click();
+    await reserveReady(page);
+    form = page.locator('dialog.pmodal [data-booking-form]');
+  } else if (place.key === 'events') {
+    await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: STALL_WAIT_MS });
+    await page.locator('#events .events__card').first().locator('.events__reserve').click();
+    await reserveReady(page);
+    form = page.locator('dialog.pmodal [data-booking-form]');
+  } else {
+    form = page.locator('[data-booking-form]').first();
+    await form.locator('[name="kind"]').selectOption(kind);
+    if ((await form.locator('[name="center_id"]').inputValue()) !== 'songdo') await form.locator('[name="center_id"]').selectOption('songdo');
+    if (kind === 'event') {
+      await page.waitForFunction(() => document.querySelectorAll('[data-booking-form] [name="event_id"] option').length > 1);
+      await form.locator('[name="event_id"]').selectOption(EV_OPEN);
+    }
+  }
+  await page.evaluate(() => new Promise((res) => setTimeout(res, 3100))); // 3초 안 제출 차단을 넘긴다
+  await form.locator('[name="student_name"]').fill('가짜학생');
+  await form.locator('[name="school"]').fill('[가짜]가람중');
+  await form.locator('[name="grade"]').selectOption('중1');
+  await form.locator('[name="parent_phone"]').fill('010-0000-0000');
+  if (kind === 'test') {
+    if (subject) await form.locator('[name="subject"]').selectOption('math');
+    await form.locator('[name="preferred_date"]').fill(fiveWed());
+    await form.locator('[name="preferred_time"]').selectOption('평일 14:00–16:00');
+  }
+  await form.locator('[name="privacy_agreed"]').check();
+  return { ...r, form };
+}
+const fiveText = (loc) => loc.evaluate((el) => el.textContent.replace(/\s+/g, ' ').trim());
+
+test('예약 다섯 곳 · 같은 가짜 거절(마감 · 정원 · 정기 휴무 · 1분 · 500) · 과목 빈 칸: 보이는 글이 정한 대로 · 360(화면 통일 점검 1219 가3 · 가4 · C-2)', async () => {
+  const CLOSED_DB = '신청이 마감된 설명회입니다.';
+  const FULL_DB = '정원이 차서 신청이 마감된 설명회입니다.';
+  const CD_DB = '송도센터은(는) 수요일 정기휴무입니다. 다른 날짜를 골라 주세요.';
+  const CLOSED_LEAD = '고른 설명회·간담회·행사는 신청이 마감되었습니다.';
+  const seen = { full: new Set(), generic: new Set() };
+  for (const place of FIVE) {
+    const where = place.name;
+    const isWindow = place.key === 'post' || place.key === 'events';
+    // 1) 관리자 마감: 다섯 곳 모두 "…신청이 마감되었습니다."로 시작. 창 두 곳은 뒷말만 "다른 일정은 [설명회·간담회·행사 일정 보기 →]에서 확인해 주세요." + 실제 링크
+    {
+      const { page, form, context, errors } = await openFive(place, 'event', { reject: CLOSED_DB });
+      await form.locator('[data-submit]').click();
+      await form.locator('[data-submit-error]:not([hidden])').waitFor();
+      await shot(page, `five-closed-${place.key}-360.png`);
+      const reason = await fiveText(form.locator('[data-submit-reason]'));
+      assert.ok(reason.startsWith(CLOSED_LEAD), `${where} 마감: ${reason}`);
+      assert.doesNotMatch(reason, /설명회 목록/, `${where}: 화면에 없는 이름 "설명회 목록"을 쓰지 않음`);
+      if (isWindow) {
+        assert.equal(reason, `${CLOSED_LEAD} 다른 일정은 설명회·간담회·행사 일정 보기 →에서 확인해 주세요.`, where);
+        const link = form.locator('[data-submit-reason] a');
+        assert.equal(await link.textContent(), '설명회·간담회·행사 일정 보기 →', where);
+        assert.equal(await link.getAttribute('href'), '/events/?center=songdo', `${where}: 센터가 정해져 있으면 ?center=`);
+      } else {
+        assert.equal(reason, `${CLOSED_LEAD} 목록을 새로 불러왔으니 다른 일정을 고르시거나 진단 테스트 · 상담으로 예약해 주세요.`, where);
+      }
+      assert.equal(await form.locator('[data-submit-generic]').isHidden(), true, `${where} 마감: "잠시 후 다시" 숨김`);
+      assert.deepEqual(errors, [], where);
+      await context.close();
+    }
+    // 2) 정원이 차서 막 닫힘: 다섯 곳 같은 글(센터 전화)
+    {
+      const { page, form, context } = await openFive(place, 'event', { reject: FULL_DB });
+      await form.locator('[data-submit]').click();
+      await form.locator('[data-submit-error]:not([hidden])').waitFor();
+      await shot(page, `five-full-${place.key}-360.png`);
+      const reason = await fiveText(form.locator('[data-submit-reason]'));
+      assert.match(reason, /^방금 마감되었습니다\. 남은 자리는 .+ 문의해 주세요\.$/, `${where} 정원: ${reason}`);
+      seen.full.add(reason);
+      await context.close();
+    }
+    // 3) 정기 휴무 서버 거절(진단 테스트): 일정 목록 창은 참석만이라 없음
+    if (place.key !== 'events') {
+      const { page, form, context } = await openFive(place, 'test', { reject: CD_DB });
+      await form.locator('[data-submit]').click();
+      await form.locator('[data-submit-error]:not([hidden])').waitFor();
+      await shot(page, `five-closedday-${place.key}-360.png`);
+      assert.equal(await fiveText(form.locator('[data-submit-reason]')), '고른 날짜는 송도센터 정기 휴무일(수요일)입니다. 휴무 요일이 최근에 바뀌었을 수 있습니다. 다른 날짜를 골라 주세요.', `${where} 정기 휴무`);
+      assert.equal(await form.locator('[data-submit-generic]').isHidden(), true, `${where} 정기 휴무: "잠시 후 다시" 숨김`);
+      await context.close();
+    }
+    // 4) 1분 안 다시 보내기: 보내지 않고 같은 안내(일정 목록 창은 참석으로)
+    {
+      const kind = place.key === 'events' ? 'event' : 'test';
+      const { page, form, context, posts } = await openFive(place, kind);
+      await page.evaluate(() => localStorage.setItem('weiz.booking.lastSubmit', String(Date.now())));
+      await form.locator('[data-submit]').click();
+      await form.locator('[data-form-notice]:not([hidden])').waitFor();
+      assert.equal(await fiveText(form.locator('[data-form-notice]')), '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.', `${where} 1분`);
+      assert.equal(posts.length, 0, `${where} 1분: 보내지 않음`);
+      await context.close();
+    }
+    // 5) 서버 오류(500): 까닭 줄은 숨고 "잠시 후 다시 시도 … 연락 주세요." — 다섯 곳 같은 글
+    {
+      const kind = place.key === 'events' ? 'event' : 'test';
+      const { page, form, context } = await openFive(place, kind, { fail: true });
+      await form.locator('[data-submit]').click();
+      await form.locator('[data-submit-error]:not([hidden])').waitFor();
+      await shot(page, `five-500-${place.key}-360.png`);
+      assert.equal(await form.locator('[data-submit-reason]').isHidden(), true, `${where} 500: 까닭 줄 없음`);
+      const generic = await fiveText(form.locator('[data-submit-generic]'));
+      assert.match(generic, /^잠시 후 다시 시도해 주세요\. 급하시면 .+ 연락 주세요\.$/, `${where} 500: ${generic}`);
+      seen.generic.add(generic);
+      await context.close();
+    }
+    // 6) 진단 테스트 과목: 처음에는 고르지 않은 "선택", 고르지 않고 보내면 "과목을 선택해 주세요."(일정 목록 창은 과목 칸 없음)
+    if (place.key !== 'events') {
+      const { page, form, context, posts } = await openFive(place, 'test', {}, { subject: false });
+      assert.equal(await form.locator('[name="subject"]').inputValue(), '', `${where}: 과목이 처음부터 골라져 있지 않음`);
+      assert.equal(await form.locator('[name="subject"] option:checked').textContent(), '선택', where);
+      await form.locator('[data-submit]').click();
+      await form.locator('[data-error-for="subject"]').waitFor();
+      assert.equal(await fiveText(form.locator('[data-error-for="subject"]')), '과목을 선택해 주세요.', `${where} 과목 빈 칸`);
+      assert.equal(posts.length, 0, `${where}: 과목 없이 보내지 않음`);
+      await shot(page, `five-subject-${place.key}-360.png`);
+      await context.close();
+    }
+  }
+  assert.equal(seen.full.size, 1, `정원 거절 글이 다섯 곳 같음: ${[...seen.full].join(' | ')}`);
+  assert.equal(seen.generic.size, 1, `500 안내가 다섯 곳 같음: ${[...seen.generic].join(' | ')}`);
 });
