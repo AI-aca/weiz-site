@@ -6,6 +6,7 @@
  */
 import HubLayout from '../../layouts/HubLayout.astro';
 import PageHead from '../../components/common/PageHead.astro';
+import FromCenterBack from '../../components/hub/FromCenterBack.astro';
 import EventList from '../../components/hub/EventList.astro';
 import EventDetail from '../../components/hub/EventDetail.astro';
 import { getBuiltEvents, getListedEvents } from '../../components/hub/events-build';
@@ -25,6 +26,8 @@ const initial = await getListedEvents(Date.now());
 ---
 
 <HubLayout title={`${EVENTS_LIST_TITLE} | ${BRAND}`} description={`와이즈만 ${hubCentersPhrase(centers.map((c) => c.name))}의 설명회 · 간담회 일정을 안내하고 참석을 예약할 수 있습니다.`}>
+  {/* 센터에서 들어왔으면 "← {센터}로 돌아가기" 줄(입시정보와 같은 부품 — 통합 점검 2 6-2, 머리줄 · 상단 메뉴는 그대로) */}
+  <FromCenterBack carry="/events/" extras={false} />
   <PageHead title={EVENTS_LIST_TITLE} kicker={hubScopeLabel(centers.length)} />
   <EventList variant="page" centers={centers} builtIds={builtIds} initial={initial} />
   <EventDetail centers={centers} />

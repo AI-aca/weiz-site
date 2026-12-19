@@ -6,6 +6,7 @@
 import type { GetStaticPaths } from 'astro';
 import HubLayout from '../../layouts/HubLayout.astro';
 import EventDetail from '../../components/hub/EventDetail.astro';
+import FromCenterBack from '../../components/hub/FromCenterBack.astro';
 import EventFonts from '../../components/hub/EventFonts.astro';
 import EventJsonLd from '../../components/seo/EventJsonLd.astro';
 import { getBuiltEvents } from '../../components/hub/events-build';
@@ -39,6 +40,8 @@ const barCenter = event.center_id ? centers.find((c) => c.id === event.center_id
 <HubLayout title={`${event.title} | ${EVENTS_LIST_TITLE} | ${BRAND}`} description={description} seo={notice ? { canonical: postPath(notice) } : undefined} barCenter={barCenter}>
   <EventJsonLd slot="head" events={[event]} centers={centers} pagePath={`/events/${event.id}/`} />
   <EventFonts slot="head" event={event} names={names} />
+  {/* 센터에서 들어왔으면 "← {센터}로 돌아가기" 줄(입시정보와 같은 부품 — 통합 점검 2 6-2) */}
+  <FromCenterBack carry="/events/" extras={false} />
   <div class="event-page">
     <EventDetail centers={centers} event={event} noticeHref={notice ? postPath(notice) : null} />
   </div>
