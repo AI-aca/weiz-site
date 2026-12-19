@@ -1372,7 +1372,8 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
       if (no === 231) {
         assert.equal(m.state, 'open');
         assert.equal(m.kind, '간담회');
-        assert.match(m.stateText, /^신청\s받는\s중\s·\s5월\s13일\u2060\([월화수목금토일]\)\s마감$/);
+        // 마감 날짜에 해: 일정(2099년)이 올해가 아니라 해를 붙인다(화면 통일 B-4)
+        assert.match(m.stateText, /^신청\s받는\s중\s·\s2099년\s5월\s13일\u2060\([월화수목금토일]\)\s마감$/);
         assert.deepEqual(m.facts.map((f) => f.split('=')[0]), ['일시', '장소', '대상']);
         assert.match(m.facts[0], /^일시=2099년\s5월\s15일\u2060\([월화수목금토일]\) 10:30\u2060–\u206012:00$/);
         assert.equal(m.btnHref, `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
@@ -1696,7 +1697,8 @@ test('설명회 상세(/events/{id}/) 다시 읽기: 빈 응답은 공개 끝남
       const m = await detail(page);
       assert.match(m.state, state, `${events} ${time}`);
       assert.equal(m.reserveHidden, hidden, `${events} ${time}: 참석 예약`);
-      assert.equal(m.gone, null);
+      // 공개 끝남 안내는 없다(신청 마감이면 글 안 일정 상자와 같은 마감 안내 한 줄은 있다 — 같은 부품, 화면 통일 가2)
+      assert.doesNotMatch(m.gone ?? '', /공개가 끝난/, `${events} ${time}`);
       assert.deepEqual(errors, []);
       await context.close();
     }

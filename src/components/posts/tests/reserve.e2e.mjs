@@ -269,7 +269,7 @@ test('설명회 안내 글 카드: 신청 받는 중 · 마감일 + [참석 예�
     const { page, errors, context } = await open('/songdo/notices/', width);
     await settle(page);
     const open_ = card(page, '[가짜] 중등 학부모 간담회 안내');
-    assert.match(await open_.locator('[data-slot="ev-state"]').textContent(), /^신청\s받는\s중\s·\s5월\s13일\u2060\([일월화수목금토]\)\s마감$/);
+    assert.match(await open_.locator('[data-slot="ev-state"]').textContent(), /^신청\s받는\s중\s·\s2099년\s5월\s13일\u2060\([일월화수목금토]\)\s마감$/);
     const btn = open_.locator('[data-slot="ev-reserve"]');
     assert.equal(await btn.isVisible(), true);
     assert.equal(await btn.getAttribute('href'), `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
@@ -684,7 +684,8 @@ test('설명회 일정(/events/ · 통합 메인): 카드 + 상태 · 마감일 
     const cards = page.locator('#events .events__card');
     const states = await cards.locator('.events__state').allTextContents();
     assert.equal(states.length, 3, '다가오는 일정 3개(지난 일정 제외)');
-    assert.match(states[0], /^신청\s받는\s중\s·\s5월\s13일/);
+    // 일정(2099년)이 올해가 아니라 마감 날짜에 해를 붙인다(화면 통일 B-4)
+    assert.match(states[0], /^신청\s받는\s중\s·\s2099년\s5월\s13일/);
     assert.equal(states[1], '신청 마감');
     assert.equal(states[2], '신청 받는 중');
     assert.deepEqual(await cards.locator('.events__kind').allTextContents(), ['간담회', '설명회', '설명회']);
