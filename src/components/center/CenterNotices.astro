@@ -61,9 +61,9 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
 
 <script>
   import { fetchPostEvents, fetchPostPage } from '../../lib/posts-data';
-  import { fillCard, readBuilt } from '../posts/client';
+  import { readBuilt } from '../posts/built';
   import { judgeCards } from '../posts/card-event';
-  import { showEmpty, whenNear } from './lib/dom';
+  import { whenNear } from './lib/dom';
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-center-notices]')) {
     const centerId = root.dataset.centerNotices ?? '';
@@ -72,7 +72,12 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
     const list = root.querySelector<HTMLElement>('[data-list]')!;
     judgeCards(list);
     const refresh = async () => {
-      const loaded = await fetchPostPage({ type: 'notice', centerId, withHub: true }, 0, limit);
+      // 카드 채우기(사진 표 · 표 미리보기 · 주제 낱말 — posts/client.ts)는 칸이 가까워질 때 조회와 함께 받는다
+      // (센터 첫 화면 JS 예산 25KB gzip — 통합 메인 입시정보 칸 AdmissionPosts.astro 와 같은 방법)
+      const [loaded, { fillCard, showEmpty }] = await Promise.all([
+        fetchPostPage({ type: 'notice', centerId, withHub: true }, 0, limit),
+        import('../posts/client'),
+      ]);
       if (!loaded.ok) {
         root.dataset.loaded = loaded.reason; // 조회 끝 표시(시험이 기다림 — CenterResults 와 같음)
         return; // 조회를 못 하면 빌드 때 그린 대로 둔다(0건이었으면 '준비 중입니다' 그대로).
