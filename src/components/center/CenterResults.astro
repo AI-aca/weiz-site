@@ -11,25 +11,43 @@
  * - 숫자 기준 각주는 넣지 않는다(소유자 결정: 각주 없음).
  * - 숫자판 꼴은 통합 메인과 하나(채점 #138 R1 — 통합 꼴이 기준): 칸 HTML common/results-board.ts, 모양 common/results-board.css.
  *   칸 안은 숫자 위 · 이름 아래, 숫자는 세며 올라옴(stat-count, 움직임 줄이기면 바로), "역대 누적"은 작은 윗글("송도센터 · 역대 누적").
+ * - 머리 위 한 줄 "신청 받는 설명회·간담회·행사 ○건 · 일정 보기 →"(통합 점검 2 6-1): 그 센터 + 통합 일정 중 신청 받는 일정이 있을 때만
+ *   (빌드 때 세어 그림 — hero-slides.ts openEventEnds). 0건이면 줄도 틈도 없다. 브라우저는 빌드 때 신청 끝 시각으로 지금 다시 센다
+ *   (마감이 지나면 숫자가 줄고, 0 이면 줄을 숨김). 새 구역 · 카드는 아니다 — 첫 화면 바로 아래에서 일정 목록으로 가는 길(공지 칸 링크는 그대로).
  */
 import type { Center } from '../../lib/centers';
 import { RESULTS_PREPARING, boardFitStyle, type ResultTotal, type ResultsLoad } from '../../lib/results';
 import { boardHtml, centerBoard, resultsHref } from './lib/results-view';
 import { centerResultsLabel } from '../../lib/scope-label';
+import { eventsListHref } from '../../lib/post-event';
 import '../common/results-board.css';
 
 interface Props {
   center: Pick<Center, 'id' | 'name'>;
   initial: ResultsLoad<ResultTotal[]>;
+  /** 지금 신청 받는 일정의 신청 끝 시각(ms) — 빈 배열이면 일정 줄 없음 */
+  openEnds?: readonly number[];
 }
 
-const { center, initial } = Astro.props;
+const { center, initial, openEnds = [] } = Astro.props;
 const cells = centerBoard(initial, center.id);
 const preparing = cells.length === 0;
 ---
 
 <section id="results" class="cres" aria-labelledby="results-title" data-center-results={center.id}>
   <div class="container">
+    {
+      openEnds.length > 0 && (
+        <p class="cres__events" data-open-events={JSON.stringify(openEnds)}>
+          <a href={eventsListHref(center.id)}>
+            <span>
+              신청 받는 설명회·간담회·행사 <span data-open-count>{openEnds.length}</span>건 · 일정 보기
+            </span>
+            <span aria-hidden="true">→</span>
+          </a>
+        </p>
+      )
+    }
     <div class="board__head" data-motion="fade-up">
       <p class="kicker">{centerResultsLabel(center.name)}</p>
       <h2 id="results-title" class="h-section">합격 실적</h2>
@@ -48,6 +66,21 @@ const preparing = cells.length === 0;
   import { lazySupabase } from '../../lib/lazy-data';
   import { boardHtml, boardKey, centerBoard, shownBoardKey } from './lib/results-view';
   import { whenNear } from './lib/dom';
+
+  // 일정 줄: 빌드 때 센 신청 받는 일정을 지금 시각으로 다시 센다(마감이 지난 것은 빼고, 0 이면 줄을 숨김)
+  for (const line of document.querySelectorAll<HTMLElement>('[data-open-events]')) {
+    let ends: unknown = [];
+    try {
+      ends = JSON.parse(line.dataset.openEvents ?? '[]');
+    } catch {
+      ends = [];
+    }
+    const now = Date.now();
+    const n = Array.isArray(ends) ? ends.filter((t) => typeof t === 'number' && now < t).length : 0;
+    const count = line.querySelector('[data-open-count]');
+    if (count) count.textContent = String(n);
+    line.hidden = n === 0;
+  }
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-center-results]')) {
     const centerId = root.dataset.centerResults ?? '';
@@ -86,5 +119,30 @@ const preparing = cells.length === 0;
     background: var(--c-bg-alt);
     color: var(--c-ink);
     text-align: center;
+  }
+
+  /* 일정 한 줄: 구역 머리 위, 가운데. 글자 링크(새 카드 · 단추 아님) — 다른 쪽으로 가는 더 보기라 → */
+  .cres__events {
+    margin-bottom: 16px;
+  }
+
+  .cres__events[hidden] {
+    display: none;
+  }
+
+  .cres__events a {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    min-height: var(--tap);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--c-ink);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  .cres__events a:hover {
+    color: var(--c-accent);
   }
 </style>

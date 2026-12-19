@@ -29,7 +29,7 @@ import { centerDescription } from '../../components/center/lib/intro';
 import type { Subject } from '../../components/center/lib/format';
 import { readResultTotals } from '../../lib/results';
 import { getSupabase } from '../../lib/supabase';
-import { centerHeroResults, pickHeroEvent, readHeroEvents } from '../../lib/hero-slides';
+import { centerHeroResults, openEventEnds, pickHeroEvent, readHeroEvents } from '../../lib/hero-slides';
 import type { Center } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
 
@@ -47,7 +47,10 @@ const subjects = offered.length ? offered : ALL_SUBJECTS;
 const initialResults = await readResultTotals(getSupabase(), center.id);
 // 맨 위 넘김 화면: 그 센터 합격 실적 장면(영재학교 · 과학고, 둘 다 0 이면 없음) · 그 센터(또는 통합) 설명회 장면(있을 때만)
 const heroResults = centerHeroResults(initialResults, center.id);
-const heroEvent = pickHeroEvent(await readHeroEvents(getSupabase()), Date.now(), center.id);
+const heroEvents = await readHeroEvents(getSupabase());
+const heroEvent = pickHeroEvent(heroEvents, Date.now(), center.id);
+// 첫 화면 바로 아래(실적 숫자 앞) 일정 한 줄: 신청 받는 일정이 있을 때만(통합 점검 2 6-1 — 공지 칸 안 일정 링크는 그대로)
+const openEnds = openEventEnds(heroEvents, Date.now(), center.id);
 ---
 
 <CenterLayout
@@ -58,7 +61,7 @@ const heroEvent = pickHeroEvent(await readHeroEvents(getSupabase()), Date.now(),
   <ImagePreload slot="head" name={centerImage(center.id)} sizes={heroSizes} />
   <CenterJsonLd slot="head" center={center} />
   <CenterHero center={center} results={heroResults} event={heroEvent} />
-  <CenterResults center={center} initial={initialResults} />
+  <CenterResults center={center} initial={initialResults} openEnds={openEnds} />
   <CenterStories center={center} />
   <CenterNotices center={center} />
   <CenterProgram center={center} />

@@ -18,6 +18,7 @@ import {
   EVENT_KIND_LABEL,
   EVENT_PUBLIC_COLUMNS,
   EVENT_PUBLIC_COLUMNS_LEGACY,
+  applyEndMs,
   canApply,
   eventEndMs,
   isEventPast,
@@ -49,6 +50,18 @@ export function hubHeroResults(load: ResultsLoad<ResultTotal[]>): BoardCell[] {
 /** 센터 실적 장면 칸. 빈 배열 = 장면 없음 */
 export function centerHeroResults(load: ResultsLoad<ResultTotal[]>, centerId: string): BoardCell[] {
   return load.ok ? pickCells(centerBoardCells(load.data, centerId)) : [];
+}
+
+/**
+ * 센터 메인 "신청 받는 설명회·간담회·행사 ○건 · 일정 보기 →" 줄(통합 점검 2 6-1)의 일정들 — 그 센터 일정 목록(/events/?center=)과 같은 범위
+ * (그 센터 + 통합 일정)에서 지금 신청 받는 일정의 신청 끝 시각(ms, 빠른 순). 빌드 때 세고, 브라우저는 이 시각만으로 지금 다시 센다
+ * (빌드 뒤 마감 시각이 지나면 줄이 줄거나 사라진다 — CenterResults.astro).
+ */
+export function openEventEnds(events: readonly PostEvent[], now: number, centerId: string): number[] {
+  return events
+    .filter((e) => (e.center_id === null || e.center_id === centerId) && canApply(e, now))
+    .map((e) => applyEndMs(e))
+    .sort((a, b) => a - b);
 }
 
 /**
