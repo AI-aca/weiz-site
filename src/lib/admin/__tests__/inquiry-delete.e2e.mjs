@@ -11,7 +11,7 @@ import { tables } from '../../../../scripts/admin-audit/screens.mjs';
 
 // 확인 창: 이름 · 접수 일시(한국 시간) · "되돌릴 수 없습니다"
 const RECEIVED = { 가짜학생: '2026. 11. 29. 10:00' };
-const CONFIRM = (name) => `${name} 님의 예약(접수 ${RECEIVED[name]})을 완전히 지웁니다.\n되돌릴 수 없습니다.`;
+const CONFIRM = (name) => `${name} 님의 예약(접수 ${RECEIVED[name]})을 완전히 지울까요?\n되돌릴 수 없습니다.`;
 const AFTER_ID = (a) => a.role === 'owner';
 
 /** 확인 창을 answers 차례로 답하고(true 수락 · false 취소) 글을 모은다 — newPage 의 자동 수락을 끈다 */

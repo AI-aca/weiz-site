@@ -182,7 +182,7 @@ import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionR
 import type { AiRequestTemplate } from '../ai-sources';
 import { MF_TEXT, makeFromHref } from '../make-from-read';
 import { centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
-import { DONE_TEXT, SITE_TEXT, editedTime, returnedBadge, statusBadge } from '../review-ui';
+import { DONE_TEXT, SITE_TEXT, UNPUBLISH_CONFIRM, editedTime, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
 import {
@@ -4462,7 +4462,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 짝 상태만 바꾸기(요청 취소 · 내리기) — event_notice_set_status */
   async function pairStatus(action: 'cancel' | 'unpublish'): Promise<void> {
     if (!row || !eventRow) return;
-    if (action === 'unpublish' && !window.confirm('내릴까요? 안내 글과 일정이 함께 방문자 화면에서 빠집니다.')) return;
+    if (action === 'unpublish' && !window.confirm(UNPUBLISH_CONFIRM.pair)) return;
     setBusy(true);
     const err = await setPairStatus(ctx.supabase, row, eventRow, action);
     const again = await reloadPair(row.id);
@@ -4502,7 +4502,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 원장님이 공개 글을 내린다(임시저장으로, 글쓰기 화면 posts.ts 의 [내리기]와 같은 요청 — 상태만 바꾼다. 고친 내용은 저장하지 않는다) */
   async function unpublish(): Promise<void> {
     if (!row || !canUnpublish()) return;
-    if (!window.confirm('내릴까요? 방문자 화면에서 이 글이 빠집니다. 이 화면에서 고친 내용은 저장하지 않습니다.')) return;
+    if (!window.confirm(`${UNPUBLISH_CONFIRM.post} 이 화면에서 고친 내용은 저장하지 않습니다.`)) return;
     setBusy(true);
     const result = await updatePostIfSame(ctx.supabase, row, statusPayload('unpublish'));
     if (result.error) return fail(errorText(result.error));

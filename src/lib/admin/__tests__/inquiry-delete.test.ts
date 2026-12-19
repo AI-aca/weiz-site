@@ -42,7 +42,7 @@ test("'center': 센터 관리자는 자기 센터만 · 총괄 관리자는 모�
 
 test('확인 창에 이름 · 접수 일시 · "되돌릴 수 없습니다", 지운 뒤 글에 이름, 실패 글 넷은 서로 다르다', () => {
   assert.equal(INQUIRY_DELETE_TEXT.button, '완전히 지우기');
-  assert.equal(INQUIRY_DELETE_TEXT.confirm('[가짜]하나', '2026. 12. 18. 14:05'), '[가짜]하나 님의 예약(접수 2026. 12. 18. 14:05)을 완전히 지웁니다.\n되돌릴 수 없습니다.');
+  assert.equal(INQUIRY_DELETE_TEXT.confirm('[가짜]하나', '2026. 12. 18. 14:05'), '[가짜]하나 님의 예약(접수 2026. 12. 18. 14:05)을 완전히 지울까요?\n되돌릴 수 없습니다.');
   assert.equal(deleteOutcomeText({ kind: 'deleted' }, '[가짜]하나'), '[가짜]하나 님의 예약을 완전히 지웠습니다.');
   const texts = (['denied', 'gone', 'network'] as const).map((kind) => deleteOutcomeText({ kind }, 'x'));
   texts.push(deleteOutcomeText({ kind: 'error', message: '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.' }, 'x'));
