@@ -1109,7 +1109,7 @@ test('실제 운영 요일(원장님 확정 2026-12-19): 다섯 센터 모두 �
 
 test('센터 쉬는 요일(가짜 자료 — 송도 자리에 "일 · 월 정기휴무" 글을 넣음, 실제 값 아님): 월요일은 희망 시간을 모두 막고 휴무 안내 + 전화 걸기 한 번만 · 제출 막음, 배곧 월요일은 그대로 — /reserve/ · 통합 메인 · 센터 페이지', async () => {
   const TEL = '032-000-0000';
-  const CLOSED = '송도센터는 일 · 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.';
+  const CLOSED = '송도센터는 월요일 정기 휴무입니다. 다른 날짜를 골라 주세요.';
   for (const path of ['/reserve/?center=songdo&type=consult', '/', '/songdo/']) {
     const page = await open();
     await withRealHours(page, TEL, { songdo: FAKE_HOURS_MON_CLOSED });
@@ -1173,7 +1173,7 @@ async function withClosedColumn(page: Page, column: Record<string, number[]>, fa
 }
 
 test('센터 정기 휴무 칸(묶음 CD, 관리자 점검 1219 D-3): 칸 값이 있으면 그 요일만 막는다 — 송도 칸 = 수요일이면 운영시간 글(가짜 자료 "일 · 월 정기휴무")의 월요일은 받고 수요일은 휴무 안내 · 보내지 않음 — /reserve/ · 통합 메인 · 센터 페이지', async () => {
-  const CLOSED = '송도센터는 일 · 수요일 정기휴무입니다. 다른 날짜를 골라 주세요.';
+  const CLOSED = '송도센터는 수요일 정기 휴무입니다. 다른 날짜를 골라 주세요.';
   for (const path of ['/reserve/?center=songdo&type=consult', '/', '/songdo/']) {
     const page = await open();
     // 실제 다섯 센터 글은 일요일만 쉼(원장님 확정 2026-12-19) — 칸이 글보다 앞서는지 보려고 송도 글은 가짜로 "일 · 월 정기휴무"
