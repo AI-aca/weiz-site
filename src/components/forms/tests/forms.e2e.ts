@@ -17,6 +17,7 @@ import { chromium, type Browser, type Page, type Route } from 'playwright';
 // 신청 넣기 DB 판정(트리거 inquiries_event_guard · 제약 inquiries_event_kind_check)을 흉내 내는 공용 시험 도우미 — 관리자 가짜 DB(mock.mjs)와 같은 것
 import { inquiryInsertCheck, inquiryRefuseStatus } from '../../../lib/__tests__/inquiry-guard.mjs';
 import { axDescription } from '../../../../scripts/lib/ax-description.mjs';
+import { FAKE_HOURS_MON_CLOSED } from '../../../../verify/fake-data.mjs';
 
 const BASE = process.env.WEIZ_BASE ?? 'http://localhost:4374';
 const LIVE = process.env.WEIZ_LIVE_INSERT === '1';
@@ -1102,7 +1103,7 @@ test('센터 쉬는 요일(가짜 자료 — 송도 자리에 "일 · 월 정기
   const CLOSED = '송도센터는 일 · 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.';
   for (const path of ['/reserve/?center=songdo&type=consult', '/', '/songdo/']) {
     const page = await open();
-    await withRealHours(page, TEL, { songdo: '화–금 · 토 운영 (일 · 월 정기휴무)' });
+    await withRealHours(page, TEL, { songdo: FAKE_HOURS_MON_CLOSED });
     const captured = await mockSupabase(page);
     await page.goto(`${BASE}${path}`);
     await page.clock.fastForward(4_000);
@@ -1167,7 +1168,7 @@ test('센터 정기 휴무 칸(묶음 CD, 관리자 점검 1219 D-3): 칸 값이
   for (const path of ['/reserve/?center=songdo&type=consult', '/', '/songdo/']) {
     const page = await open();
     // 실제 다섯 센터 글은 일요일만 쉼(원장님 확정 2026-12-19) — 칸이 글보다 앞서는지 보려고 송도 글은 가짜로 "일 · 월 정기휴무"
-    await withClosedColumn(page, { songdo: [3] }, { songdo: '화–금 · 토 운영 (일 · 월 정기휴무)' });
+    await withClosedColumn(page, { songdo: [3] }, { songdo: FAKE_HOURS_MON_CLOSED });
     const captured = await mockSupabase(page);
     await page.goto(`${BASE}${path}`);
     await page.clock.fastForward(4_000);
