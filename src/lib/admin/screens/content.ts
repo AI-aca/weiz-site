@@ -5,6 +5,7 @@
  * 실적은 공개(is_visible)를 원장님만 켠다. 버튼은 resource.ts 가 역할 × 상태로 정한다(supabase/review-flow.sql).
  */
 import type { AdminContext, Mount } from '../boot';
+import { EVENT_GROUP } from '../../booking';
 import { formatDateTime, formatEventAt } from '../dom';
 import { PAIR_TEXT } from '../event-pair';
 import { RESULT_CATEGORY_HINTS } from '../labels';
@@ -17,6 +18,7 @@ const num = (v: unknown): number | null => (typeof v === 'number' ? v : null);
 export const eventsConfig: ResourceConfig = {
   table: 'events',
   noun: '일정',
+  editTitleNoun: EVENT_GROUP,
   allowCommon: true,
   review: 'events',
   order: [{ column: 'event_at', ascending: false }],

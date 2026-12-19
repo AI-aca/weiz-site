@@ -45,8 +45,10 @@ test('3-4 관리자 단추 · 창 제목 동사는 "고치기", 기능 이름 "�
   }
   const res = src('resource.ts');
   assert.match(res, /'고치기'/);
-  assert.match(res, /`\$\{config\.noun\} 고치기`/);
   assert.doesNotMatch(res, /`\$\{config\.noun\} 수정`/);
+  // 설명회 일정 창 제목은 묶음 이름(PR 277 의 "설명회·간담회·행사") + 고치기
+  assert.match(res, /`\$\{config\.editTitleNoun \?\? config\.noun\} 고치기`/);
+  assert.match(src('screens/content.ts'), /editTitleNoun: EVENT_GROUP,/);
   assert.match(src('screens/results.ts'), /'고치기'/);
   const posts = src('screens/posts.ts');
   assert.match(posts, /'고치기'/);

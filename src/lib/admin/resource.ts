@@ -69,6 +69,8 @@ export interface ResourceConfig {
   table: string;
   /** 대화상자 제목 등에 쓰는 이름(예: 공지) — 창 제목은 "○○ 고치기"(관리자 동사는 고치기, 통합 점검 2 3-4) */
   noun: string;
+  /** 고치기 창 제목에만 쓰는 이름(없으면 noun). 설명회 일정은 화면 묶음 이름 "설명회·간담회·행사 고치기"(다듬기 12, 목록 · 빈 목록 글은 noun "일정") */
+  editTitleNoun?: string;
   /** center_id 가 null(통합)일 수 있는 표: 설명회 */
   allowCommon?: boolean;
   order: { column: string; ascending: boolean }[];
@@ -525,7 +527,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       h(
         'div',
         { class: 'adm-dialog__head' },
-        h('h2', { id: titleId, class: 'adm-dialog__title' }, isNew ? `새 ${config.noun}` : `${config.noun} 고치기`),
+        h('h2', { id: titleId, class: 'adm-dialog__title' }, isNew ? `새 ${config.noun}` : `${config.editTitleNoun ?? config.noun} 고치기`),
         h('button', { type: 'button', class: 'adm-btn adm-btn--icon', 'aria-label': '닫기', onclick: () => dialog.close() }, '×'),
       ),
       form,
