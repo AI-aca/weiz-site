@@ -35,7 +35,7 @@ import {
   type PostImage,
   type PostType,
 } from '../../posts';
-import { KEEP_NOTE, clearDraft, draftIds, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
+import { KEEP_NOTE, clearDraft, draftIds, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { bodyField } from '../editor/body-field';
 import { classPanel, type ClassPanel } from '../editor/classes';
 import { validateConcept } from '../../post-concept';
@@ -626,6 +626,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         { class: 'adm-local', role: 'region', 'aria-label': '이 기기에 남은 글', 'data-restore': '' },
         h('p', {}, h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에 남은 글'), ` ${formatDateTime(new Date(stored.savedAt).toISOString())}에 자동 보관한 내용이 있습니다.`),
         newerOnServer ? h('p', { class: 'adm-help' }, KEPT_TAGS.newer) : null,
+        // 가린 이름 자리(관리자 고침 4차 가)
+        keepRestoreNote(stored) ? h('p', { class: 'adm-help', 'data-keep-masked': '' }, keepRestoreNote(stored)) : null,
         // E-1: 다른 사람(다른 기기)이 먼저 고친 글 — 덮어쓰기 전에 다른 칸(지금 서버 / 내 글)을 보이고 고르게 한다
         newerOnServer && reqRow ? keptDiff(keptDiffRows(reqRow, stored), centerDiff(reqRow, stored)) : null,
         h(
@@ -1175,7 +1177,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       savedLocally = keep ? saveDraft(key, draft) : (clearDraft(key), false);
       storeFailed = keep && !savedLocally;
       autosave.textContent = savedLocally
-        ? `이 기기에 자동 보관 ${formatDateTime(new Date(draft.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE} · 서버에는 저장 전`
+        ? `이 기기에 자동 보관 ${formatDateTime(new Date(draft.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE}${((k) => keepMaskNote(k.masked, k.lines))(keepSafe(draft))} · 서버에는 저장 전`
         : '';
     };
     function syncRoster(): void {

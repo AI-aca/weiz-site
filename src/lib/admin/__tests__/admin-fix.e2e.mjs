@@ -220,7 +220,7 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
     const page = await newPage(360);
     const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
     await openHonor(page, base);
-    await page.locator('[data-field="body"]').fill('2학기 내신 우수자입니다.\n\n올해 수학 평균 96점');
+    await page.locator('[data-field="body"]').fill('2학기 내신 우수자입니다.\n\n새봄반 수학 96점');
     for (let i = 0; i < 2; i += 1) {
       await page.locator('[data-post-actions] [data-action="request"]').click();
       const err = page.locator('[data-post-error]:not([hidden])');
@@ -229,7 +229,7 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
       assert.match(said, /본문 3째 줄 첫 낱말/, `오류 줄에 줄 자리가 없습니다 — ${said}`);
       assert.match(said, /학생 이름이면 가린 꼴\(예: 김O현\)로/, `오류 줄에 가린 꼴 안내가 없습니다 — ${said}`);
       assert.match(said, /이름이 아니면 그 낱말을 줄 앞에서 옮기거나 문장으로/, `오류 줄에 옮기기 안내가 없습니다 — ${said}`);
-      assert.doesNotMatch(said, /가리지 않은 이름|올해/, `이름이 아닐 수 있는 낱말을 "가리지 않은 이름"이라 했거나 낱말을 적었습니다 — ${said}`);
+      assert.doesNotMatch(said, /가리지 않은 이름|새봄반/, `이름이 아닐 수 있는 낱말을 "가리지 않은 이름"이라 했거나 낱말을 적었습니다 — ${said}`);
     }
     const item = page.locator('[data-check-report] [data-check-kind="roster_name"]');
     await item.waitFor();
@@ -237,12 +237,114 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
     assert.match(await item.locator('[data-check-note="honor-first"]').innerText(), /학생 이름이면 가린 꼴.*이름이 아니면 그 낱말을 줄 앞에서 옮기거나 문장으로/);
     assert.equal(await item.locator('[data-check-note=""]').count(), 0, '첫 낱말만 걸렸는데 "O 로 바꾸라" 안내가 나옵니다');
     assert.equal((await item.locator('[data-check-hit]').innerText()).trim(), '본문 3째 줄 첫 낱말');
-    assert.doesNotMatch(await item.innerText(), /가리지 않은 이름|올해/);
+    assert.doesNotMatch(await item.innerText(), /가리지 않은 이름|새봄반/);
     await page.waitForTimeout(300);
     assert.equal(writes(log).length, 0, '막힌 글이 저장되었습니다');
     await checkScreen(page, 'X2 재채점 안내 360', 360);
     await shot(page, 'guide-360', 'fix2');
   });
+
+  // 관리자 고침 4차 1 · 5차(독립 채점 271 막는 문제 1): 줄 앞 낱말(올해 · 우리) 뒤 실명 + 점수 줄은 main 처럼 첫 낱말로 [확인 요청]에서 막는다("올해 2학기 …"는 4차 코드에서 실패 — pending 으로 나감)
+  for (const line of ['올해 김민수 95점', '올해 2학기 김민수 95점', '- 우리 김민수 95점']) {
+    await scenario(`점검1219 X2 4차 360px 길1: "${line}" → [확인 요청] 막힘 · 글 저장 없음(실명 없음)`, async () => {
+      const page = await newPage(360);
+      const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
+      await openHonor(page, base);
+      await page.locator('[data-field="body"]').fill(`2학기 내신 우수자입니다.\n\n${line}`);
+      for (let i = 0; i < 2; i += 1) {
+        await page.locator('[data-post-actions] [data-action="request"]').click();
+        const err = page.locator('[data-post-error]:not([hidden])');
+        await err.waitFor();
+        const said = await err.innerText();
+        assert.match(said, /본문 3째 줄 첫 낱말/, `오류 줄에 줄 자리가 없습니다 — ${said}`);
+        assert.doesNotMatch(said, /김민수/);
+      }
+      await page.waitForTimeout(300);
+      assert.equal(writes(log).length, 0, '막힌 글이 저장되었습니다');
+      await checkScreen(page, 'X2 4차 360', 360);
+    });
+  }
+
+  // 관리자 고침 3차 3(권고 3) · 4차 가: 내신 우수자 글 본문에서 검사에 걸린 이름 자리만 이 기기 보관본에 가린 꼴로 들어간다 — 학교 이름 속 같은 글자는 그대로,
+  // 다시 열면 이어 쓰기 안내에 가린 곳 수 · 줄을 알린다(옛 코드에서 실패 — 송도중학교 → 송O중학교, 안내 없음)
+  await scenario('점검1219 X3 360px: 내신 우수자 본문 실명 → 이 기기 보관본에는 걸린 이름 자리만 가린 꼴 · 자동 보관 줄 · 이어 쓰기 안내(칸 글자는 그대로)', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
+    await openHonor(page, base);
+    const body = '2학기 내신 우수자입니다.\n\n| 이름 | 학교 | 점수 |\n| --- | --- | --- |\n| 송도 | 송도중학교 | 98 |\n\n- 정하늘 가짜중 수학 98';
+    await page.locator('[data-field="body"]').fill(body);
+    await page.locator('[data-autosave]', { hasText: '이 기기에 자동 보관' }).waitFor({ timeout: 15_000 });
+    const kept = await page.evaluate((prefix) => Object.keys(localStorage).filter((k) => k.startsWith(prefix)).map((k) => localStorage.getItem(k)).join('\n'), DRAFT);
+    assert.ok(kept.length > 0, '보관본이 없습니다');
+    assert.doesNotMatch(kept, /\| 송도 \||정하늘/, '이 기기 보관본에 실명이 남았습니다');
+    assert.match(kept, /\| 송O \| 송도중학교 \| 98 \|/, '학교 칸의 같은 글자는 그대로 두고 이름 칸만 가립니다');
+    assert.match(kept, /정O늘/);
+    assert.match(await page.locator('[data-autosave]').innerText(), /이름 2곳은 이 기기에 가린 꼴로 보관\(본문 5째 · 7째 줄\)/);
+    assert.equal(await page.locator('[data-field="body"]').inputValue(), body, '칸의 글자가 바뀌었습니다');
+    assert.equal(writes(log).length, 0);
+    await checkScreen(page, 'X3 360', 360);
+    await shot(page, 'x3-keep-360', 'fix3');
+    // 다시 열면: 이어 쓰기 안내에 가린 곳 수 · 줄
+    await page.reload();
+    const note = page.locator('[data-restore] [data-keep-masked]');
+    await note.waitFor({ timeout: 15_000 });
+    assert.match(await note.innerText(), /^이 기기에는 이름 2곳을 가려 남겼습니다\(본문 5째 · 7째 줄\)/);
+    assert.doesNotMatch(await page.locator('[data-restore]').innerText(), /정하늘|송도 /);
+    await checkScreen(page, 'X3 이어 쓰기 360', 360);
+    await shot(page, 'x3-restore-360', 'fix4');
+  });
+
+  // 관리자 고침 3차 2(권고 4): 명단 한 줄을 낮게(360 은 이름 · 점수 · [빼기] 한 줄 + 학교 · 학년 · 과목 한 줄), [줄 더하기]는 학교 · 학년 · 과목을 위 줄 값으로
+  for (const width of [360, 1280]) {
+    await scenario(`점검1219 X4 ${width}px: 명단 20명 붙여넣기 — 한 줄 높이 · 화면 길이를 재고, [줄 더하기]는 학교 · 학년 · 과목을 위 줄 값으로`, async () => {
+      const page = await newPage(width);
+      await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
+      await openHonor(page, base);
+      const panel = page.locator('[data-roster-panel]');
+      await panel.waitFor();
+      const before = await page.evaluate(() => document.documentElement.scrollHeight);
+      const names = ['김도윤', '이서준', '박하준', '최지호', '정은우', '강시우', '조유준', '윤서윤', '장지우', '임하윤', '한지민', '오서연', '서민준', '신예준', '권주원', '황지안', '안수아', '송다은', '류채원', '홍지유'];
+      const tsv = names.map((n, i) => `${n}\t가짜중학교\t중${(i % 3) + 1}\t수학\t${90 + (i % 10)}`).join('\n');
+      await panel.locator('[data-roster-row="0"] [data-roster-field="name"]').evaluate((el, text) => {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', text);
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      }, tsv);
+      assert.equal(await panel.locator('[data-roster-row]').count(), 20);
+      const rowH = await panel.locator('[data-roster-row]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+      const listH = Math.round(await panel.locator('[data-roster-list]').evaluate((e) => e.getBoundingClientRect().height));
+      const after = await page.evaluate(() => document.documentElement.scrollHeight);
+      console.log(`  X4 ${width}px 한 줄 높이 ${Math.max(...rowH)}px · 명단 20줄 ${listH}px · 화면 길이 ${before}px → ${after}px`);
+      await panel.locator('[data-roster-row="0"]').scrollIntoViewIfNeeded();
+      await shot(page, `x4-roster20-${width}`, 'fix3');
+      const limit = width < 768 ? 210 : 130;
+      assert.ok(Math.max(...rowH) <= limit, `명단 한 줄이 ${Math.max(...rowH)}px 입니다(${limit}px 이하여야 함)`);
+      // [줄 더하기]: 학교 · 학년 · 과목은 위 줄 값, 이름 · 점수는 빈 칸. 아직 이름 · 점수를 넣지 않은 줄은 까닭을 보이지 않는다
+      await panel.locator('[data-roster-add]').click();
+      const added = panel.locator('[data-roster-row="20"]');
+      const v = async (k) => added.locator(`[data-roster-field="${k}"]`).inputValue();
+      assert.deepEqual([await v('school'), await v('grade'), await v('subject'), await v('name'), await v('score')], ['가짜중학교', '중2', '수학', '', '']);
+      assert.equal(await added.locator('[data-roster-error]').isHidden(), true, '아직 넣지 않은 줄에 까닭이 보입니다');
+      assert.doesNotMatch(await panel.locator('[data-roster-status]').innerText(), /넣지 못한 줄/);
+      // 학교 칸에 여섯 글자 학교 이름이 잘리지 않는다(고침 4차 권고 4 — 옛 360 학교 칸 100px 에서 실패)
+      const school = added.locator('[data-roster-field="school"]');
+      await school.fill('가짜고등학교');
+      const fit = await school.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, w: Math.round(el.getBoundingClientRect().width) }));
+      console.log(`  X4 ${width}px 학교 칸 ${fit.w}px(글자 ${fit.sw} · 칸 안 ${fit.cw})`);
+      assert.ok(fit.sw <= fit.cw, `학교 칸에서 "가짜고등학교"가 잘립니다(${fit.sw} > ${fit.cw})`);
+      // 과목 · 학년 칸도 잘리지 않는다(고침 5차 권고 3 — 4차 360 과목 칸 60px 에서 "공통수학1"이 잘림)
+      for (const [k, val] of [['subject', '공통수학1'], ['grade', '중2'], ['score', '100']]) {
+        const box = added.locator(`[data-roster-field="${k}"]`);
+        await box.fill(val);
+        const m = await box.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, w: Math.round(el.getBoundingClientRect().width) }));
+        console.log(`  X4 ${width}px ${k} 칸 ${m.w}px(글자 ${m.sw} · 칸 안 ${m.cw})`);
+        assert.ok(m.sw <= m.cw, `${k} 칸에서 "${val}"가 잘립니다(${m.sw} > ${m.cw})`);
+      }
+      const dropW = Math.round(await added.locator('.adm-roster__drop').evaluate((el) => el.getBoundingClientRect().width));
+      assert.ok(dropW >= (width < 768 ? 48 : 44), `[빼기] 폭 ${dropW}px`);
+      await checkScreen(page, `X4 ${width}`, width);
+    });
+  }
 
   await scenario('점검1219 X1 360px: 명단 칸 — 이름 가린 꼴 · 85점 줄 알림 · 붙여넣기 · 본문 명단 문법 · 보내는 값에 실명 없음', async () => {
     const page = await newPage(360);
@@ -336,6 +438,43 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
       await shot(page, `e1-kept-diff-${width}`);
       await box.locator('[data-restore-use]').click();
       await page.waitForFunction(() => (document.querySelector('[data-field="title"]'))?.value === '[가짜] 이 기기에서 고친 제목');
+    });
+  }
+
+  // 관리자 고침 3차 4(권고 8): 설명회 글의 E-1 비교에 일정 칸(장소 · 정원 …)도 든다(옛 코드에서 실패 — 일정 칸 줄 없음)
+  for (const width of [360, 1280]) {
+    await scenario(`점검1219 E-1 설명회 ${width}px: 글 만들기 화면 충돌 상자에 일정 칸(장소 · 정원)도 "지금 서버 / 내 글"로`, async () => {
+      const page = await newPage(width);
+      const t = auditTables();
+      t.posts = [NP({ status: 'draft' })];
+      t.events = [EV({ status: 'draft' })];
+      await mock(page, ref, { admin: MANAGER, tables: t });
+      const draft = {
+        v: 1, savedAt: Date.now() - 60_000, baseUpdatedAt: '2026-12-01T00:00:00Z|2026-12-01T00:00:00Z', step: 'info', template: 'event_notice',
+        fields: { center_id: 'songdo', title: t.posts[0].title, category: '', summary: '', body: t.posts[0].body, pinned: false, consent: false },
+        templateData: {
+          topics: ['가짜 시험 영재원 준비'],
+          event: { kind: 'briefing', at: '2099-01-16T10:30', end: '12:00', apply: '2099-01-13', location: '가짜 시험 2층 작은 강의실', target: '중1~중2 학부모', target_grades: [], enrolled_only: false, capacity: '30' },
+        },
+        cover: null, images: [], files: [], fresh: [],
+      };
+      await page.addInitScript(([k, v]) => { if (!sessionStorage.getItem('fix3-seeded')) { localStorage.setItem(k, v); sessionStorage.setItem('fix3-seeded', '1'); } }, [`${DRAFT}:${MANAGER.id}:notice:801`, JSON.stringify(draft)]);
+      await page.goto(`${base}/admin/write/?id=801`);
+      const box = page.locator('[data-conflict]');
+      await box.waitFor();
+      const diff = box.locator('[data-kept-diff]');
+      await diff.waitFor();
+      const loc = diff.locator('[data-diff="event.location"]');
+      assert.equal(await loc.count(), 1, `일정 장소 칸이 다른 곳 목록에 없습니다 — ${await diff.innerText()}`);
+      assert.equal(await loc.locator('.adm-diff__label').innerText(), '장소');
+      assert.match(await loc.locator('[data-side="before"]').innerText(), /지금 서버[\s\S]*가짜 시험 3층 강의실/);
+      assert.match(await loc.locator('[data-side="after"]').innerText(), /내 글\(이 기기\)[\s\S]*가짜 시험 2층 작은 강의실/);
+      const cap = diff.locator('[data-diff="event.capacity"]');
+      assert.match(await cap.locator('[data-side="before"]').innerText(), /20명/);
+      assert.match(await cap.locator('[data-side="after"]').innerText(), /30명/);
+      assert.equal(await diff.locator('[data-diff="post.template_data"]').count(), 0, '주제 목록이 같은데 "표 · 목록 내용이 다릅니다"가 나옵니다');
+      await checkScreen(page, `E-1 설명회 ${width}`, width);
+      await shot(page, `e1-event-diff-${width}`, 'fix3');
     });
   }
 
