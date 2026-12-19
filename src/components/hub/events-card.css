@@ -204,11 +204,14 @@
   background: var(--c-surface);
 }
 
+/* 줄 높이 20px: 두 줄(마감 날짜에 해가 붙는 "신청 받는 중 · 2027년 1월 5일(화) 마감" — 화면 통일 B-4)이어도 아래 줄 최소 높이 62px 안에 들어
+   같은 목록 안 카드 높이가 같다(본문 줄 높이 24.5px 이면 두 줄에서 67px 로 늘었다) */
 .events .events__state {
   flex: 1 1 auto;
   min-width: 0;
   text-wrap: balance;
   font-size: 14px;
+  line-height: 20px;
   font-weight: 700;
   color: var(--c-accent);
 }
