@@ -185,6 +185,23 @@
   margin-top: 32px;
 }
 
+/* 일정 상세 쪽: 마감 · 끝남 안내 아래 일정 목록 링크 한 줄(post-event.ts eventBoxNode listLink, PR #277 채점 권고 3) */
+:is(.post-body, .ev-box-host)[class] .post-ev__list {
+  margin-top: 8px;
+}
+
+:is(.post-body, .ev-box-host)[class] .post-ev__list a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--tap);
+  font-family: 'WEIZ Post Text', var(--f-body);
+  font-size: 15px;
+  color: var(--c-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 :is(.post-body, .ev-box-host)[class] .post-ev-link a {
   display: inline-flex;
   align-items: center;
