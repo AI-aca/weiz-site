@@ -166,8 +166,9 @@ const count = others + notices.length;
     --c-focus: var(--c-accent-soft);
     --hero-pad: max(var(--gutter), calc((100vw - var(--container)) / 2 + var(--gutter)));
 
-    /* 위 여백 20px: 칩 띠(70px) 아래 사진이 휴대폰 첫 화면에 보이게(360×640 40px · 360×740 120px 이상 — 소개가 세 줄인 김포한강도, 겹침 시험) */
-    padding: 20px var(--gutter) 24px;
+    /* 위 여백 16px: 칩 띠(70px) 아래 사진이 휴대폰 첫 화면에 보이게(360×640 40px · 360×740 120px 이상 — 소개가 세 줄인 김포한강도, 겹침 시험).
+       첫 화면 단추가 56px 로 커져(화면 통일 A-2, 전에는 52) 20 → 16 — 김포한강 360×640 사진 37 → 41px */
+    padding: 16px var(--gutter) 24px;
     background: var(--g-navy);
     color: var(--c-on-dark);
   }
