@@ -132,7 +132,7 @@ const filterCenters = variant === 'page' ? centers : [];
       !initial ? (
         <SkeletonBlock height={336} label={`${EVENTS_LIST_TITLE}을 불러오는 중`} />
       ) : initial.length === 0 ? (
-        <p class="events__empty">예정된 설명회가 없습니다. 일정이 정해지면 이 페이지에 안내합니다.</p>
+        <p class="events__empty">예정된 일정이 없습니다. 일정이 정해지면 이 페이지에 안내합니다.</p>
       ) : (
         <ul class="events__list">
           {initial.map((e, i) => {
@@ -225,7 +225,7 @@ const filterCenters = variant === 'page' ? centers : [];
   </template>
   <template data-tpl-empty>
     <p class="events__empty">
-      예정된 설명회가 없습니다. 일정이 정해지면 이 페이지에 안내합니다.
+      예정된 일정이 없습니다. 일정이 정해지면 이 페이지에 안내합니다.
     </p>
   </template>
 </section>

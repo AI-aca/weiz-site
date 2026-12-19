@@ -504,5 +504,5 @@ test('설명회 종류 이름 · 검사 · 목록은 방문자 쪽 공용 파일
 
 test('운영실이 여는 공개 설명회 짝 안내: 센터 짝은 내리기 · 마감, 통합(5개 센터) 짝은 원장님만(채점 stage5 재작업 2)', () => {
   assert.equal(RULE_TEXT.eventPublishedLocked, '공개된 일정은 총괄 관리자만 고칠 수 있습니다. 센터 관리자는 내리기와 마감만 할 수 있습니다.');
-  assert.equal(RULE_TEXT.eventCommonLocked, '5개 센터 통합 설명회·간담회는 총괄 관리자만 고치거나 내리거나 마감할 수 있습니다.');
+  assert.equal(RULE_TEXT.eventCommonLocked, '5개 센터 통합 일정은 총괄 관리자만 고치거나 내리거나 마감할 수 있습니다.');
 });

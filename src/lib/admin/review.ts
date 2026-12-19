@@ -44,7 +44,7 @@ export const RULE_TEXT = {
   // 5단계(event-notice.sql 5B): 운영실은 공개 일정의 마감(is_closed)도 바꿀 수 있다
   eventPublishedLocked: '공개된 일정은 총괄 관리자만 고칠 수 있습니다. 센터 관리자는 내리기와 마감만 할 수 있습니다.',
   // 통합(5개 센터, center_id null) 일정은 RLS can_manage(null) 이 원장님만 통과시킨다(supabase/schema.sql events_write) — 운영실은 내리기 · 마감도 못 한다
-  eventCommonLocked: '5개 센터 통합 설명회·간담회는 총괄 관리자만 고치거나 내리거나 마감할 수 있습니다.',
+  eventCommonLocked: '5개 센터 통합 일정은 총괄 관리자만 고치거나 내리거나 마감할 수 있습니다.',
   eventDeleteLocked: '확인 대기 중이거나 공개된 적이 있는 일정은 총괄 관리자만 지울 수 있습니다.',
   resultPublishedLocked: '공개 중인 실적은 총괄 관리자만 고칠 수 있습니다. 숨기기만 할 수 있습니다.',
   resultDeleteLocked: '공개 중인 실적은 총괄 관리자만 지울 수 있습니다.',

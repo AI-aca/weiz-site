@@ -16,7 +16,7 @@ const num = (v: unknown): number | null => (typeof v === 'number' ? v : null);
 
 export const eventsConfig: ResourceConfig = {
   table: 'events',
-  noun: '설명회',
+  noun: '일정',
   allowCommon: true,
   review: 'events',
   order: [{ column: 'event_at', ascending: false }],
@@ -37,10 +37,10 @@ export const eventsConfig: ResourceConfig = {
     return {
       title: str(row.title),
       badges: [
-        row.center_id === null ? '통합 설명회' : '',
+        row.center_id === null ? '통합 일정' : '',
         isEventKind(row.kind) && row.kind !== 'briefing' ? EVENT_KIND_LABEL[row.kind] : '',
         row.enrolled_only === true ? ENROLLED_BADGE : '',
-        past ? '지난 설명회' : '',
+        past ? '지난 일정' : '',
         // 묶음 SX: 정원을 채운 신청으로 DB 가 닫은 일정은 따로 적는다(묶음이 없는 DB 는 closed_reason 칸이 없다)
         row.is_closed === true ? (row.closed_reason === 'full' ? PAIR_TEXT.autoClosed : '마감') : '',
       ].filter(Boolean),

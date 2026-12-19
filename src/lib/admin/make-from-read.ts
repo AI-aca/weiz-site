@@ -147,7 +147,7 @@ export const MF_TEXT = {
   tables: '표',
   dates: '일정',
   classN: (n: number) => `반 ${n}`,
-  event: '설명회 · 간담회 일정',
+  event: '설명회·간담회·행사 일정',
   noTitle: '(제목 없음 — 다음 걸음에서 넣어 주세요)',
   next: '이어서 글 만들기',
   restart: '처음부터 다시',

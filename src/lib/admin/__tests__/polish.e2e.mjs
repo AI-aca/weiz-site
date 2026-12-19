@@ -118,13 +118,13 @@ export async function polishScenarios({ scenario, newPage, ref, base }) {
       await mock(page, ref, { admin: MANAGER, tables: tables() });
       await page.goto(`${base}/admin/events/`);
       await page.locator('.adm-card').first().waitFor();
-      assert.equal(await page.locator('.adm-h1').textContent(), '설명회·간담회');
+      assert.equal(await page.locator('.adm-h1').textContent(), '설명회·간담회·행사');
       assert.match(await page.title(), /^설명회·간담회 \|/);
 
       // 설명회 만들기(?from=events&template=event_notice): 설명회·간담회 메뉴가 지금 위치, 휴대폰 가로 메뉴에서도 보임
       await page.goto(`${base}/admin/write/?from=events&template=event_notice`);
       await page.locator('[data-write-step="info"]').waitFor();
-      assert.deepEqual(await navNow(page), { text: '설명회·간담회', all: 1, inView: true });
+      assert.deepEqual(await navNow(page), { text: '설명회·간담회·행사', all: 1, inView: true });
 
       // 글 만들기 틀 고르기(센터 이야기에서 옴) → [자료로 만들기]가 들어온 목록을 넘기고, 자료로 만들기는 그 메뉴를 지금 위치로
       await page.goto(`${base}/admin/write/?from=story`);

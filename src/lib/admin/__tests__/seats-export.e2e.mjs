@@ -95,7 +95,7 @@ export async function seatsExportScenarios({ scenario, newPage, ref, base }) {
       assert.ok((await hand.locator('.adm-badge').allTextContents()).includes('마감'));
       assert.ok(!(await hand.locator('.adm-badge').allTextContents()).includes('정원이 차서 자동 마감'));
       assert.equal(await page.locator('[data-full-help]').count(), 0, '묶음 있는 DB 에 "저절로 닫히지 않습니다"');
-      assert.equal(await page.locator('[data-new-note]').textContent(), `설명회·간담회는 글 만들기의 "설명회·간담회" 틀로 일정과 안내 글을 함께 만듭니다. 정원을 채우는 신청이 들어오면 저절로 마감됩니다. ${RULE}`);
+      assert.equal(await page.locator('[data-new-note]').textContent(), `설명회·간담회·행사는 글 만들기의 "설명회·간담회·행사" 틀로 일정과 안내 글을 함께 만듭니다. 정원을 채우는 신청이 들어오면 저절로 마감됩니다. ${RULE}`);
       assert.ok(!(await page.locator('body').textContent()).includes('저절로 닫히지 않'));
       await checkScreen(page, `설명회 자동 마감 ${width}`, width);
       await shot(page, `events-autoclose-${width}`);
@@ -109,7 +109,7 @@ export async function seatsExportScenarios({ scenario, newPage, ref, base }) {
     await mock(page, ref, { admin: MANAGER, tables: t, counts: { inquiries: 30 } });
     await page.goto(`${base}/admin/events/`);
     await page.locator('[data-apply-count="30"]').first().waitFor();
-    assert.equal(await page.locator('[data-new-note]').textContent(), '설명회·간담회는 글 만들기의 "설명회·간담회" 틀로 일정과 안내 글을 함께 만듭니다. 정원이 차도 저절로 닫히지 않습니다. 신청 수를 보고 [마감]을 누르세요.');
+    assert.equal(await page.locator('[data-new-note]').textContent(), '설명회·간담회·행사는 글 만들기의 "설명회·간담회·행사" 틀로 일정과 안내 글을 함께 만듭니다. 정원이 차도 저절로 닫히지 않습니다. 신청 수를 보고 [마감]을 누르세요.');
     assert.equal(await page.getByText('정원이 차서 자동 마감').count(), 0);
     assert.equal(await page.locator('[data-reopen-help], [data-over-help]').count(), 0);
     // 적용 전(묶음 없는 DB = 지금 운영) 모습 — 전 · 후 비교용

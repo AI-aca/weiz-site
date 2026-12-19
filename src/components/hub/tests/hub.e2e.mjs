@@ -561,7 +561,7 @@ test('설명회·간담회·행사 일정 목록: 다가오는 일정 가까운 
   const { page, errors, context } = await open('/events/', 390, { data: { ...DATA, events: [] } });
   await page.locator('#events').scrollIntoViewIfNeeded();
   await page.locator('.events__empty').waitFor({ timeout: 10_000 });
-  assert.equal((await page.locator('.events__empty').textContent()).trim(), '예정된 설명회가 없습니다. 일정이 정해지면 이 페이지에 안내합니다.');
+  assert.equal((await page.locator('.events__empty').textContent()).trim(), '예정된 일정이 없습니다. 일정이 정해지면 이 페이지에 안내합니다.');
   assert.deepEqual(errors, []);
   await context.close();
 });

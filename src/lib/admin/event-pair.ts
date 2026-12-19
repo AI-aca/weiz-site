@@ -64,7 +64,7 @@ export function pairErrorText(error: SaveError | null | undefined, opts: { commo
   if (/invalid input syntax for type integer/i.test(msg)) return CHECK_TEXT.events_capacity_chk;
   if (opts.common && !opts.isOwner && (error?.code === '42501' || /row-level security|permission denied/i.test(msg))) return PAIR_TEXT.commonOwner;
   if (/posts_event_id_fkey/.test(msg)) return '안내 글이 연결된 일정은 따로 지울 수 없습니다. 안내 글 화면에서 함께 지우세요.';
-  if (/inquiries_event_id_fkey/.test(msg)) return '신청이 있는 설명회·간담회는 지울 수 없습니다. 내리기를 쓰세요.';
+  if (/inquiries_event_id_fkey/.test(msg)) return '신청이 있는 일정은 지울 수 없습니다. 내리기를 쓰세요.';
   const check = /check constraint "(events_\w+|posts_event_required)"/.exec(msg)?.[1];
   if (check) return CHECK_TEXT[check] ?? errorText(error);
   return errorText(error);
@@ -80,7 +80,7 @@ const CHECK_TEXT: Record<string, string> = {
   events_capacity_chk: '정원은 1~10000 사이 정수로 씁니다.',
   events_ends_chk: '끝 시각은 시작 시각보다 늦어야 합니다.',
   events_apply_chk: '신청 마감은 시작 시각보다 늦을 수 없습니다.',
-  posts_event_required: '설명회·간담회 안내 글은 일정과 함께 만듭니다.',
+  posts_event_required: '설명회·간담회·행사 안내 글은 일정과 함께 만듭니다.',
 };
 
 /** 일정 표에 보낼 값(event_notice_create 의 p_event · 내용 고치기) */
