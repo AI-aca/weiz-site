@@ -19,6 +19,7 @@ import {
   eventLabel,
   eventRejectInPost,
   INTEREST_OTHER,
+  POST_REJECT_LINK_TEXT,
   kstToday,
   readLastSubmit,
   spamCheck,
@@ -441,7 +442,12 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     const reason = form.querySelector<HTMLElement>('[data-submit-reason]');
     const generic = form.querySelector<HTMLElement>('[data-submit-generic]');
     if (reason) {
-      reason.textContent = rejected ?? '';
+      // 설명회 끝말의 "설명회·간담회·행사 일정 보기 →"는 실제 링크(센터가 정해져 있으면 그 센터로 거른 목록 — 화면 통일 점검 1219 가3)
+      const at = rejected ? rejected.indexOf(POST_REJECT_LINK_TEXT) : -1;
+      if (rejected && at >= 0) {
+        const link = make('a', { href: eventsListHref(event?.center_id ?? currentCenter()?.id) }, POST_REJECT_LINK_TEXT);
+        reason.replaceChildren(rejected.slice(0, at), link, rejected.slice(at + POST_REJECT_LINK_TEXT.length));
+      } else reason.textContent = rejected ?? '';
       reason.hidden = !rejected;
     }
     if (generic) generic.hidden = Boolean(rejected);

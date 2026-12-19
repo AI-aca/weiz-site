@@ -125,6 +125,10 @@ test('키보드만으로 예약 제출 → 접수 완료 화면', async () => {
 
   const form = '[data-booking-form]';
   await tabTo(page, `${form} [name="kind"]`);
+  // 과목은 처음에 "선택"(빈 값) — 골라야 보내진다(화면 통일 점검 1219 C-2)
+  await tabTo(page, `${form} [name="subject"]`);
+  assert.equal(await page.locator(`${form} [name="subject"]`).inputValue(), '');
+  await page.keyboard.press('ArrowDown'); // 선택 → 수학
   await tabTo(page, `${form} [name="student_name"]`);
   await page.keyboard.type(LIVE ? '[테스트] 키보드제출' : '홍길동');
   await tabTo(page, `${form} [name="school"]`);
@@ -155,6 +159,7 @@ test('키보드만으로 예약 제출 → 접수 완료 화면', async () => {
   assert.equal(table, 'inquiries');
   assert.equal(body.center_id, 'songdo');
   assert.equal(body.kind, 'test');
+  assert.equal(body.subject, 'math');
   assert.equal(body.grade, '중1');
   assert.equal(body.preferred_date, SOON.iso);
   assert.equal(body.preferred_time, '평일 16:00–18:00');
@@ -176,7 +181,9 @@ test('빈 양식 제출: 칸 아래 오류 + 첫 오류 칸 포커스, 전송 �
   const shown = await page.locator('[data-booking-form] [data-error-for]:not([hidden])').evaluateAll((els) =>
     els.map((el) => (el as HTMLElement).dataset.errorFor),
   );
-  assert.deepEqual(shown, ['center_id', 'student_name', 'school', 'grade', 'parent_phone', 'preferred_date', 'preferred_time', 'privacy_agreed']);
+  // 과목도 처음에는 고르지 않은 "선택" → "과목을 선택해 주세요."(화면 통일 점검 1219 C-2)
+  assert.deepEqual(shown, ['center_id', 'subject', 'student_name', 'school', 'grade', 'parent_phone', 'preferred_date', 'preferred_time', 'privacy_agreed']);
+  assert.equal((await page.locator('[data-booking-form] [data-error-for="subject"]').textContent())?.trim(), '과목을 선택해 주세요.');
   assert.equal(captured.posts.length, 0);
 
   // 칸을 고치면 그 칸 오류가 사라진다
@@ -196,6 +203,8 @@ async function fillValid(page: Page): Promise<void> {
   await page.fill(`${form} [name="school"]`, '송도중');
   await page.selectOption(`${form} [name="grade"]`, '중2');
   await page.fill(`${form} [name="parent_phone"]`, '01012345678');
+  // 과목은 처음에 고르지 않은 "선택"(화면 통일 점검 1219 C-2) — 진단 테스트면 고른다
+  if (await page.locator(`${form} [name="subject"]`).isVisible()) await page.selectOption(`${form} [name="subject"]`, 'math');
   if (await page.locator(`${form} [name="preferred_date"]`).isVisible()) {
     await page.fill(`${form} [name="preferred_date"]`, SOON.iso);
     await page.selectOption(`${form} [name="preferred_time"]`, '평일 14:00–16:00');
@@ -1156,6 +1165,7 @@ test('센터 정기 휴무 칸(묶음 CD, 관리자 점검 1219 D-3): 칸 값이
     await page.fill(`${form} [name="school"]`, '송도중');
     await page.selectOption(`${form} [name="grade"]`, '중2');
     await page.fill(`${form} [name="parent_phone"]`, '01012345678');
+    if (await page.locator(`${form} [name="subject"]`).isVisible()) await page.selectOption(`${form} [name="subject"]`, 'math');
     await page.check(`${form} [name="privacy_agreed"]`);
     await page.fill(`${form} [name="preferred_date"]`, nextDay(3));
     await page.waitForFunction((t) => (document.querySelector('[data-booking-form] [data-day-hint]')?.textContent ?? '').startsWith(t), CLOSED);

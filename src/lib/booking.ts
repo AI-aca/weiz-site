@@ -15,6 +15,7 @@ import {
   EVENT_KIND_LABEL,
   EVENT_PUBLIC_COLUMNS,
   EVENT_PUBLIC_COLUMNS_LEGACY,
+  EVENTS_LIST_LABEL,
   eventTargetText,
   eventWhenText,
   gradeMismatchNotice,
@@ -37,6 +38,8 @@ export type ConsultMethod = 'visit' | 'phone';
  * 예약 종류 · 고르기 칸 · 안내 · 오류가 이 이름을 쓴다. 저장 값(kind=event)은 그대로.
  */
 export const EVENT_GROUP = '설명회·간담회·행사';
+/** 일정 고르기 칸 이름 — 방문자 예약 양식 · 관리자 [새 예약 직접 넣기] · [예약 내용 고치기]가 같은 이름(화면 통일 점검 1219 가5) */
+export const EVENT_PICK_LABEL = `${EVENT_GROUP} 선택`;
 
 export const KIND_OPTIONS: readonly { value: InquiryKind; label: string }[] = [
   { value: 'test', label: '진단 테스트' },
@@ -401,8 +404,11 @@ export function eventFullText(phoneText: string): string {
  * 창 안에서는 일정을 다시 고를 수 없어 "목록을 새로 불러왔으니" 대신 일정 목록으로 안내한다. 정원이 차서 막 닫힘은 같은 "방금 마감" + 센터 전화.
  * 끝말이 목록 이야기가 아닌 거절("다른 센터" — 센터를 확인하고 다시 고르기, 창도 통합 설명회는 센터를 고른다)은 예약 화면 글 그대로(채점 #272 W6).
  * 거절 문구가 아니면 null(지금의 "잠시 후 다시 시도" 안내). 네 예약 곳 대조: polish-10 보고.
+ * 끝말이 가리키는 곳은 화면에 있는 이름 그대로 "설명회·간담회·행사 일정 보기 →"이고, 창은 이 글자를 실제 링크(/events/, 센터가 정해져 있으면 ?center=)로 그린다
+ * (화면 통일 점검 1219 가3 — 화면에 없는 이름 "설명회 목록"을 쓰지 않는다).
  */
-export const POST_REJECT_TAIL = '다른 일정은 설명회 목록에서 확인해 주세요.';
+export const POST_REJECT_LINK_TEXT = `${EVENTS_LIST_LABEL} →`;
+export const POST_REJECT_TAIL = `다른 일정은 ${POST_REJECT_LINK_TEXT}에서 확인해 주세요.`;
 export function eventRejectInPost(error: string | undefined, phoneText = '센터 전화'): string | null {
   if (!error) return null;
   if (error.includes(EVENT_FULL_DB)) return eventFullText(phoneText);
