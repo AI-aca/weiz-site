@@ -39,7 +39,8 @@ const MON = '2026-12-21';
 const SAT = '2026-12-19';
 const SUN = '2026-12-20';
 
-const SONGDO = scheduleCenter({ name: '송도센터', hours: '화–금 · 토 운영 (일 · 월 정기휴무)' });
+/** 가짜 자료: 일 · 월 정기휴무 센터(실제 다섯 센터는 일요일만 쉼 — 원장님 확정 2026-12-19). 월요일 휴무 장면은 이 센터로 */
+const SONGDO = scheduleCenter({ name: '가짜월휴무센터', hours: '화–금 · 토 운영 (일 · 월 정기휴무)' });
 
 // 센터 정기 휴무 요일 칸(관리자 점검 1219 D-3): 관리자 고치기 · 넣기도 방문자 양식과 같은 값(booking-more centerClosedDays)
 test('관리자 예약 고치기 · 넣기도 같은 값(scheduleCenter) — 칸이 있으면 휴무 안내, 글만 있으면 지금처럼', () => {
@@ -49,7 +50,7 @@ test('관리자 예약 고치기 · 넣기도 같은 값(scheduleCenter) — 칸
   assert.equal(scheduleErrors({ kind: 'test', preferred_date: monday, preferred_time: '' }, withCol, Date.parse('2098-12-20T00:00:00Z')).preferred_date, closedText('청라센터', [0, 1]));
   assert.equal(scheduleErrors({ kind: 'test', preferred_date: monday, preferred_time: '' }, scheduleCenter({ name: '청라센터', hours: hoursOf('cheongna') }), Date.parse('2098-12-20T00:00:00Z')).preferred_date, undefined, '글만 있으면 청라 월요일은 받음');
   const textOnly = scheduleCenter({ name: '청라센터', hours: hoursOf('cheongna') });
-  assert.deepEqual(textOnly?.closed, []);
+  assert.deepEqual(textOnly?.closed, [0], '청라 글: 일요일만(원장님 확정 2026-12-19)');
 });
 
 test('고치기 단추: 총괄 모든 센터 · 센터 관리자는 맡은 센터(대표 + 더 맡은 센터)만', () => {
@@ -70,9 +71,9 @@ test('바뀐 칸만 보낸다: 앞뒤 빈칸 · 연락처 하이픈은 바뀐 �
 
 test('고치기 검사: 일요일 · 정기 휴무일은 관리자도 못 고름, 바꾸지 않은 지난 날짜는 보지 않음', () => {
   const base = { student_name: '김하나', school: '송도초', grade: '초4', parent_phone: '01011112222', preferred_date: MON, preferred_time: '평일 16:00–18:00', subject: 'math', method: '', event_id: '' };
-  // 송도는 월요일 정기휴무
+  // 가짜 자료 센터는 월요일 정기휴무
   let errs = validateEdit('test', base, { preferred_date: MON }, SONGDO, NOW);
-  assert.match(errs.preferred_date, /송도센터는 일 · 월요일 정기휴무입니다/);
+  assert.match(errs.preferred_date, /가짜월휴무센터는 일 · 월요일 정기휴무입니다/);
   errs = validateEdit('test', { ...base, preferred_date: SUN }, { preferred_date: SUN }, SONGDO, NOW);
   assert.equal(errs.preferred_date, ADMIN_SUNDAY_TEXT);
   assert.doesNotMatch(ADMIN_SUNDAY_TEXT, /온라인/);
