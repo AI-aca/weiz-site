@@ -144,6 +144,11 @@ test('묶음 CD: 운영 차례(IE · HV · SX) 위에서 방문자 월요일 거
       insert into public.admins (id, name, role, center_id, is_active) values ('${MANAGER}', '[가짜]송도', 'manager', 'songdo', true);`);
 
     await db.exec(read('supabase/center-closed-days.sql'));
+    // 처음 값은 다섯 센터 모두 {}(정기 휴무 없음 — 원장님 확정 2026-12-19)
+    const seeds = await db.query(`select id, closed_weekdays from public.centers where id in ('songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon') order by id`);
+    assert.deepEqual(seeds.rows.map((r) => [r.id, r.closed_weekdays]), [['baegot', []], ['cheongna', []], ['gimpo', []], ['sanbon', []], ['songdo', []]]);
+    // 시험 자료(운영 값 아님): 막기 동작을 보려고 송도에 월요일 휴무를 골랐다고 친다
+    await db.exec(`update public.centers set closed_weekdays = '{1}' where id = 'songdo'`);
 
     // 방문자: 송도 월요일 거절(정기 휴무 문구) · 화요일 받음 · 일요일은 이 묶음이 보지 않음(방문자 일요일은 양식이 막는다 — 지금 운영과 같음)
     await rejects(db, visit('2099-01-05', '[가짜]방문월'), /송도센터은\(는\) 월요일 정기휴무입니다/);
