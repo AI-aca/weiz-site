@@ -180,6 +180,9 @@ function needsConfirm(e: EventChoice | undefined): string | null {
   return null;
 }
 
+/** 고르기 칸 첫 줄(빈 값): 방문자 예약 양식과 같은 말(통합 점검 2 · 채점 #275 권고 1) */
+const PICK = '선택';
+
 function select(id: string, options: readonly { value: string; label: string }[], value: string, placeholder?: string): HTMLSelectElement {
   const el = h('select', { id, class: 'adm-input' }, placeholder ? h('option', { value: '' }, placeholder) : null, options.map((o) => h('option', { value: o.value }, o.label)));
   el.value = value;
@@ -247,7 +250,7 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
     const controls: Partial<Record<EditField, HTMLInputElement | HTMLSelectElement>> = {
       student_name: input(ids.student_name, before.student_name, { maxlength: 20, autocomplete: 'off' }),
       school: input(ids.school, before.school, { maxlength: 40, autocomplete: 'off' }),
-      grade: select(ids.grade, grades.map((g) => ({ value: g, label: g })), before.grade, '학년 고르기'),
+      grade: select(ids.grade, grades.map((g) => ({ value: g, label: g })), before.grade, PICK),
       parent_phone: input(ids.parent_phone, before.parent_phone, { type: 'tel', inputmode: 'numeric', autocomplete: 'off', maxlength: 13 }),
     };
     const person: HTMLElement[] = [
@@ -280,7 +283,7 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
       lead.push(labelled(ids.event_id, EVENT_PICK_LABEL, REQ(), controls.event_id, '다른 일정으로 옮기면 두 일정의 신청 수가 함께 바뀝니다. 찬 일정 · 마감된 일정은 확인한 뒤 옮깁니다.'));
     } else {
       controls.preferred_date = input(ids.preferred_date, before.preferred_date, { type: 'date', min: kstToday() });
-      controls.preferred_time = select(ids.preferred_time, TIME_OPTIONS.map((t) => ({ value: t, label: t })), before.preferred_time, '희망 시간 고르기');
+      controls.preferred_time = select(ids.preferred_time, TIME_OPTIONS.map((t) => ({ value: t, label: t })), before.preferred_time, PICK);
       if (before.preferred_time && !TIME_OPTIONS.includes(before.preferred_time)) {
         controls.preferred_time.prepend(h('option', { value: before.preferred_time }, `${before.preferred_time} (지금 값)`));
         controls.preferred_time.value = before.preferred_time;
@@ -290,11 +293,11 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
         labelled(ids.preferred_time, '희망 시간', REQ(), controls.preferred_time),
       );
       if (kind === 'test') {
-        controls.subject = select(ids.subject, SUBJECT_OPTIONS, before.subject, '과목 고르기');
+        controls.subject = select(ids.subject, SUBJECT_OPTIONS, before.subject, PICK);
         lead.push(labelled(ids.subject, '과목', REQ(), controls.subject));
       }
       if (kind === 'consult') {
-        controls.method = select(ids.method, METHOD_OPTIONS, before.method, '상담 방식 고르기');
+        controls.method = select(ids.method, METHOD_OPTIONS, before.method, PICK);
         lead.push(labelled(ids.method, '상담 방식', REQ(), controls.method));
       }
     }
@@ -419,17 +422,17 @@ function openCreate(ctx: AdminContext, centers: { id: string; name: string }[], 
     KIND_OPTIONS.map((o, i) => h('label', { class: 'adm-check' }, kindBoxes[i], o.label)),
   );
 
-  const subject = select(id('subject'), SUBJECT_OPTIONS, '', '과목 고르기');
-  const method = select(id('method'), METHOD_OPTIONS, '', '상담 방식 고르기');
+  const subject = select(id('subject'), SUBJECT_OPTIONS, '', PICK);
+  const method = select(id('method'), METHOD_OPTIONS, '', PICK);
   const eventSel = select(id('event'), [], '', `${EVENT_GROUP} 고르기`);
   const eventNote = h('p', { class: 'adm-help', role: 'status', 'data-create-event-note': '' });
   const date = input(id('date'), '', { type: 'date', min: kstToday() });
-  const time = select(id('time'), TIME_OPTIONS.map((t) => ({ value: t, label: t })), '', '희망 시간 고르기');
+  const time = select(id('time'), TIME_OPTIONS.map((t) => ({ value: t, label: t })), '', PICK);
   const interestBoxes = [...INTEREST_OPTIONS, INTEREST_OTHER].map((v) => h('input', { type: 'checkbox', class: 'adm-check__box', value: v }));
   const other = input(id('other'), '', { maxlength: INTEREST_OTHER_MAX, placeholder: INTEREST_OTHER_LABEL, 'aria-label': INTEREST_OTHER_LABEL });
   const name = input(id('name'), '', { maxlength: 20, autocomplete: 'off' });
   const school = input(id('school'), '', { maxlength: 40, autocomplete: 'off' });
-  const grade = select(id('grade'), GRADE_OPTIONS.map((g) => ({ value: g, label: g })), '', '학년 고르기');
+  const grade = select(id('grade'), GRADE_OPTIONS.map((g) => ({ value: g, label: g })), '', PICK);
   const phone = input(id('phone'), '', { type: 'tel', inputmode: 'numeric', autocomplete: 'off', maxlength: 13 });
   const verbal = h('input', { id: id('verbal'), type: 'checkbox', class: 'adm-check__box', 'data-create-verbal': '' });
 
