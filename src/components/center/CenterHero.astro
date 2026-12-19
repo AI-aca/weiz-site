@@ -237,7 +237,8 @@ const count = others + notices.length;
     align-items: center;
     justify-content: center;
     min-width: 0;
-    min-height: var(--btn-h);
+    /* 첫 화면 큰 단추 56px(통합 첫 화면 Button size="lg" 와 같음 — 화면 통일 점검 2026-12-19 A-2, 전에는 1024 아래 52px) */
+    min-height: var(--btn-h-lg);
     padding: 0 12px;
     border: 1px solid var(--c-gold);
     border-radius: var(--radius-pill);
@@ -370,7 +371,6 @@ const count = others + notices.length;
     }
 
     .hero__btn {
-      min-height: var(--btn-h-lg);
       padding: 0 30px;
     }
 
