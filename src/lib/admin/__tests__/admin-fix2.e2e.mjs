@@ -910,6 +910,7 @@ export async function adminFix2ResultScenarios({ scenario, newPage, ref, base })
 
 /** 센터 정기 휴무 요일 칸(D-3 — 묶음 CD centers.closed_weekdays) */
 export async function adminFix2ClosedScenarios({ scenario, newPage, ref, base }) {
+  // 가짜 자료: 송도 자리에 "일 · 월 정기휴무" 글(실제 다섯 센터는 일요일만 쉼 — 원장님 확정 2026-12-19). 글 읽기로 월요일을 먼저 골라 두는 동작을 보려는 값
   const SONGDO_HOURS = '화–금 · 토 운영 (일 · 월 정기휴무)';
   const centersWith = (closed) => CENTERS.map((c) => ({ ...c, subjects: ['math', 'science'], hours: c.id === 'songdo' ? SONGDO_HOURS : '월–토 운영 (일 휴무)', ...(closed === undefined ? {} : { closed_weekdays: c.id === 'songdo' ? closed : [] }) }));
   /** 오늘(서울)부터 이틀 넘게 지난 그 요일 */
@@ -941,6 +942,22 @@ export async function adminFix2ClosedScenarios({ scenario, newPage, ref, base })
       assert.deepEqual(patch.body.closed_weekdays, [1, 6]);
     });
   }
+
+  // 운영 요일 바로잡기(원장님 확정 2026-12-19): 지금 운영 글 "월–금 · 토 운영 (일 정기휴무)"이면 아무 요일도 먼저 고르지 않는다
+  await scenario('운영 요일 바로잡기 360px 센터 정보: 고르지 않은 센터의 운영 글이 "월–금 · 토 운영 (일 정기휴무)"(지금 다섯 센터)면 월~토 어느 것도 먼저 체크하지 않음 · 어긋남 안내 없음 · 저장하면 빈 묶음', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { centers: CENTERS.map((c) => ({ ...c, subjects: ['math', 'science'], hours: '월–금 · 토 운영 (일 정기휴무)', closed_weekdays: null })) } });
+    await page.goto(`${base}/admin/center/`);
+    const box = page.locator('[data-closed-days="from-hours"]');
+    await box.waitFor();
+    for (const d of [1, 2, 3, 4, 5, 6]) assert.equal(await page.locator(`[data-closed-day="${d}"]`).isChecked(), false, `${d}요일이 먼저 체크됨`);
+    assert.equal(await page.locator('[data-closed-mismatch]:not([hidden])').count(), 0);
+    await box.scrollIntoViewIfNeeded();
+    await shot(page, 'closed-days-sunday-only-360');
+    await page.getByRole('button', { name: '저장' }).click();
+    await page.getByText('센터 정보를 저장했습니다.', { exact: false }).waitFor();
+    assert.deepEqual(log.find((l) => l.method === 'PATCH' && l.table === 'centers').body.closed_weekdays, []);
+  });
 
   await scenario('점검 고침 2차 R5 360px 센터 정보: 운영시간 글과 고른 정기 휴무가 다르면 안내(글을 고치거나 요일을 맞추면 사라짐) · 다시 반영 안내', async () => {
     const page = await newPage(360);

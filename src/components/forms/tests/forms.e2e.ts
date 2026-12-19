@@ -984,12 +984,13 @@ test('PR #248 권고 #1 · #2: 로딩 중 센터 비우기(disabled 복구 · �
 
 /**
  * 가짜 DB 빌드는 센터 운영 요일 글(hours)이 비어 있어 쉬는 요일이 없다(막지 않음). 이 시험만 화면의 센터 자료(data-centers)에
- * 운영 DB 와 같은 값(centers.fallback.json 의 hours)에서 읽은 쉬는 요일을 넣는다 — 읽는 함수는 빌드와 같은 closedWeekdays.
+ * 운영 DB 와 같은 값(centers.fallback.json 의 hours — 다섯 센터 모두 일요일만 쉼, 원장님 확정 2026-12-19)에서 읽은 쉬는 요일을 넣는다 — 읽는 함수는 빌드와 같은 closedWeekdays.
+ * fake: 센터 id → 가짜 운영 글(운영 값 아님). 월요일 휴무 장면처럼 실제 센터에 없는 경우를 만들 때만 쓴다.
  */
-async function withRealHours(page: Page, phone?: string): Promise<void> {
+async function withRealHours(page: Page, phone?: string, fake: Record<string, string> = {}): Promise<void> {
   const { closedWeekdays } = await import('../../../lib/booking-more.ts');
   const { default: rows } = await import('../../../data/centers.fallback.json', { with: { type: 'json' } });
-  const hours = new Map((rows as { id: string; hours?: string }[]).map((c) => [c.id, c.hours ?? null]));
+  const hours = new Map((rows as { id: string; hours?: string }[]).map((c) => [c.id, fake[c.id] ?? c.hours ?? null]));
   await page.route(
     (url) => /^\/(reserve\/|songdo\/|cheongna\/|baegot\/|gimpo\/)?$/.test(url.pathname),
     async (route) => {
@@ -1052,7 +1053,7 @@ test('일요일: 어느 센터나 온라인 예약 날짜로 받지 않고 전�
     await dayHint.waitFor({ state: 'visible' });
     const text = (await dayHint.textContent()) ?? '';
     assert.ok(text.startsWith(SUNDAY), `${path}: ${text}`);
-    assert.doesNotMatch(text, /불가|휴무/, '청라는 일요일에 쉬지 않는다');
+    assert.doesNotMatch(text, /불가|휴무/, '일요일은 휴무 안내가 아니라 같은 일요일 안내');
     const call = dayHint.locator('a.bf-call');
     assert.equal(await call.getAttribute('href'), 'tel:0320000000', path);
     assert.equal(await call.textContent(), `${TEL} 전화 걸기`);
@@ -1075,19 +1076,40 @@ test('일요일: 어느 센터나 온라인 예약 날짜로 받지 않고 전�
   }
 });
 
-test('센터 쉬는 요일: 송도 월요일은 희망 시간을 모두 막고 휴무 안내 + 전화 걸기 한 번만 · 제출 막음, 배곧 월요일은 그대로 — /reserve/ · 통합 메인 · 센터 페이지', async () => {
+test('실제 운영 요일(원장님 확정 2026-12-19): 다섯 센터 모두 월요일 · 토요일은 받고 휴무 안내가 없다 — /reserve/', async () => {
+  const page = await open();
+  await withRealHours(page);
+  await mockSupabase(page);
+  await page.goto(`${BASE}/reserve/?type=consult`);
+  await page.clock.fastForward(4_000);
+  const form = '[data-booking-form]';
+  const ids = await page.locator(`${form} [name="center_id"] option:not([value=""])`).evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+  assert.ok(ids.length >= 4, ids.join(','));
+  for (const id of ids) {
+    await page.selectOption(`${form} [name="center_id"]`, id);
+    for (const day of [1, 6]) {
+      await page.fill(`${form} [name="preferred_date"]`, nextDay(day));
+      await page.waitForFunction(() => (document.querySelector('[data-booking-form] [data-day-hint]')?.textContent ?? '') === '');
+      const open = await page.locator(`${form} [name="preferred_time"] option:not([value=""])`).evaluateAll((os) => os.filter((o) => !(o as HTMLOptionElement).disabled).length);
+      assert.ok(open > 0, `${id} ${day}요일: 고를 시간이 있어야 함`);
+    }
+  }
+  await page.context().close();
+});
+
+test('센터 쉬는 요일(가짜 자료 — 송도 자리에 "일 · 월 정기휴무" 글을 넣음, 실제 값 아님): 월요일은 희망 시간을 모두 막고 휴무 안내 + 전화 걸기 한 번만 · 제출 막음, 배곧 월요일은 그대로 — /reserve/ · 통합 메인 · 센터 페이지', async () => {
   const TEL = '032-000-0000';
   const CLOSED = '송도센터는 일 · 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.';
   for (const path of ['/reserve/?center=songdo&type=consult', '/', '/songdo/']) {
     const page = await open();
-    await withRealHours(page, TEL);
+    await withRealHours(page, TEL, { songdo: '화–금 · 토 운영 (일 · 월 정기휴무)' });
     const captured = await mockSupabase(page);
     await page.goto(`${BASE}${path}`);
     await page.clock.fastForward(4_000);
     const form = '[data-booking-form]';
     if (path !== '/songdo/') await page.selectOption(`${form} [name="center_id"]`, 'songdo');
     await page.locator(form).scrollIntoViewIfNeeded();
-    // 평일 시간을 골라 둔 뒤 송도(일 · 월 휴무) 월요일로 바꾼다
+    // 평일 시간을 골라 둔 뒤 가짜 일 · 월 휴무 센터(송도 자리)의 월요일로 바꾼다
     await fillValid(page);
     await page.fill(`${form} [name="preferred_date"]`, nextDay(1));
     const dayHint = page.locator(`${form} [data-day-hint]`);
@@ -1121,10 +1143,10 @@ test('센터 쉬는 요일: 송도 월요일은 희망 시간을 모두 막고 �
 });
 
 /** 센터 정기 휴무 칸(묶음 CD closed_weekdays)이 있는 DB 로 빌드한 것처럼: data-centers 의 쉬는 요일을 빌드 함수(centerClosedDays)로 다시 계산한다 */
-async function withClosedColumn(page: Page, column: Record<string, number[]>): Promise<void> {
+async function withClosedColumn(page: Page, column: Record<string, number[]>, fakeHours: Record<string, string> = {}): Promise<void> {
   const { centerClosedDays } = await import('../../../lib/booking-more.ts');
   const { default: rows } = await import('../../../data/centers.fallback.json', { with: { type: 'json' } });
-  const hours = new Map((rows as { id: string; hours?: string }[]).map((c) => [c.id, c.hours ?? null]));
+  const hours = new Map((rows as { id: string; hours?: string }[]).map((c) => [c.id, fakeHours[c.id] ?? c.hours ?? null]));
   await page.route(
     (url) => /^\/(reserve\/|songdo\/|cheongna\/|baegot\/|gimpo\/)?$/.test(url.pathname),
     async (route) => {
@@ -1140,11 +1162,12 @@ async function withClosedColumn(page: Page, column: Record<string, number[]>): P
   );
 }
 
-test('센터 정기 휴무 칸(묶음 CD, 관리자 점검 1219 D-3): 칸 값이 있으면 그 요일만 막는다 — 송도 칸 = 수요일이면 운영시간 글의 월요일은 받고 수요일은 휴무 안내 · 보내지 않음 — /reserve/ · 통합 메인 · 센터 페이지', async () => {
+test('센터 정기 휴무 칸(묶음 CD, 관리자 점검 1219 D-3): 칸 값이 있으면 그 요일만 막는다 — 송도 칸 = 수요일이면 운영시간 글(가짜 자료 "일 · 월 정기휴무")의 월요일은 받고 수요일은 휴무 안내 · 보내지 않음 — /reserve/ · 통합 메인 · 센터 페이지', async () => {
   const CLOSED = '송도센터는 일 · 수요일 정기휴무입니다. 다른 날짜를 골라 주세요.';
   for (const path of ['/reserve/?center=songdo&type=consult', '/', '/songdo/']) {
     const page = await open();
-    await withClosedColumn(page, { songdo: [3] });
+    // 실제 다섯 센터 글은 일요일만 쉼(원장님 확정 2026-12-19) — 칸이 글보다 앞서는지 보려고 송도 글은 가짜로 "일 · 월 정기휴무"
+    await withClosedColumn(page, { songdo: [3] }, { songdo: '화–금 · 토 운영 (일 · 월 정기휴무)' });
     const captured = await mockSupabase(page);
     await page.goto(`${BASE}${path}`);
     await page.clock.fastForward(4_000);
@@ -1163,7 +1186,7 @@ test('센터 정기 휴무 칸(묶음 CD, 관리자 점검 1219 D-3): 칸 값이
     await dayErrorOnce(page, form, CLOSED, path);
     assert.equal(captured.posts.length, 0, `${path}: 칸의 휴무일은 보내지 않음`);
     if (path === '/songdo/') await page.screenshot({ path: 'reports/forms-closed-column-360.png', fullPage: false });
-    // 운영시간 글에는 월요일 휴무가 있지만 칸 값(수요일)을 따른다 — 월요일은 받는다
+    // 가짜 운영시간 글에는 월요일 휴무가 있지만 칸 값(수요일)을 따른다 — 월요일은 받는다
     await page.fill(`${form} [name="preferred_date"]`, nextDay(1));
     await page.waitForFunction(() => (document.querySelector('[data-booking-form] [data-day-hint]')?.textContent ?? '') === '');
     await page.selectOption(`${form} [name="preferred_time"]`, '평일 14:00–16:00');

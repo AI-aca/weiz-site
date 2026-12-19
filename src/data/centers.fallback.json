@@ -5,7 +5,7 @@
     "sort_order": 1,
     "address": "인천 연수구 신송로 153 마란츠 7층",
     "phone": "032-831-1552 / 1553",
-    "hours": "화–금 · 토 운영 (일 · 월 정기휴무)",
+    "hours": "월–금 · 토 운영 (일 정기휴무)",
     "map_url": "https://map.naver.com/p/entry/place/20264401",
     "corp_name": "주식회사 송도와이즈만영재교육학원",
     "ceo_name": "박영옥",
@@ -19,7 +19,7 @@
     "sort_order": 2,
     "address": "인천 서구 청라루비로 99 대우메디피아 8층",
     "phone": "032-716-6060",
-    "hours": "매일 운영 (월–일)",
+    "hours": "월–금 · 토 운영 (일 정기휴무)",
     "map_url": "https://map.naver.com/p/entry/place/85131467",
     "corp_name": "주식회사 와이즈만교육",
     "ceo_name": "이재명",
@@ -47,7 +47,7 @@
     "sort_order": 4,
     "address": "경기 김포시 김포한강11로 133 중앙프라자 7층",
     "phone": "031-996-5880",
-    "hours": "화–금 · 토 운영 (일 · 월 정기휴무)",
+    "hours": "월–금 · 토 운영 (일 정기휴무)",
     "map_url": "https://map.naver.com/p/entry/place/38300987",
     "corp_name": "한강와이즈만영재교육학원",
     "ceo_name": "박영옥",
@@ -62,7 +62,7 @@
     "is_visible": false,
     "address": "경기 군포시 산본로 394 대림프라자 401호",
     "phone": "031-399-3912",
-    "hours": "화–금 · 토 운영 (일 · 월 정기휴무)",
+    "hours": "월–금 · 토 운영 (일 정기휴무)",
     "map_url": "https://map.naver.com/p/entry/place/13280393"
   }
 ]

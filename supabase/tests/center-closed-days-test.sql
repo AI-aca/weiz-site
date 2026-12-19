@@ -23,13 +23,15 @@ begin
    where table_schema = 'public' and table_name = 'centers' and column_name = 'closed_weekdays';
   if v_cnt <> 1 then v_bad := v_bad + 1; raise notice '(1) 칸 없음'; end if;
 
-  -- (2) 처음 값: 송도 · 김포 {1}, 청라 · 배곧 {}, 산본 null(글 읽기)
+  -- (2) 처음 값: 다섯 센터 모두 {}(정기 휴무 없음 — 월~토 운영, 원장님 확정 2026-12-19)
   v_total := v_total + 1;
   select count(*) into v_cnt from public.centers
-   where (id = 'songdo' and closed_weekdays = '{1}') or (id = 'gimpo' and closed_weekdays = '{1}')
-      or (id = 'cheongna' and closed_weekdays = '{}') or (id = 'baegot' and closed_weekdays = '{}')
-      or (id = 'sanbon' and closed_weekdays is null);
+   where id in ('songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon') and closed_weekdays = '{}';
   if v_cnt <> 5 then v_bad := v_bad + 1; raise notice '(2) 처음 값 %', v_cnt; end if;
+
+  -- 시험 자료(운영 값 아님 — 이 거래 안에서만, rollback): 막기 동작을 보려고 송도 · 김포한강은 월요일 휴무를 골랐다고 치고, 산본은 고르지 않음(null)으로 둔다
+  update public.centers set closed_weekdays = '{1}' where id in ('songdo', 'gimpo');
+  update public.centers set closed_weekdays = null where id = 'sanbon';
 
   -- (3) 송도 월요일 넣기 → 22023 · 문구
   v_total := v_total + 1;

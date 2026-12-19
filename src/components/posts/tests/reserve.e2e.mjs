@@ -492,12 +492,13 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
   await context.close();
 });
 
-test('창 안 진단 테스트 예약 · 센터 쉬는 요일: 송도 월요일은 날짜 칸 아래 휴무 안내 + 센터 전화 한 번만 · 희망 시간 모두 막음 · 보내지 않음, 여는 날로 바꾸면 풀림(PR #262 채점 권고 3) · 390', async () => {
+test('창 안 진단 테스트 예약 · 센터 쉬는 요일(가짜 자료 — 송도 자리에 "일 · 월 정기휴무" 글, 실제 값 아님): 월요일은 날짜 칸 아래 휴무 안내 + 센터 전화 한 번만 · 희망 시간 모두 막음 · 보내지 않음, 여는 날로 바꾸면 풀림(PR #262 채점 권고 3) · 390', async () => {
   const { page, errors, context, posts } = await open('/songdo/notices/', 390);
-  // 가짜 DB 센터에는 운영 시간이 없다 — 창이 읽는 예약 화면 문서(/reserve/)의 data-centers 에 실제 운영 시간(centers.fallback.json)의 쉬는 요일을 넣는다(forms.e2e withRealHours 와 같은 방법)
+  // 가짜 DB 센터에는 운영 시간이 없다 — 창이 읽는 예약 화면 문서(/reserve/)의 data-centers 에 운영 시간(centers.fallback.json)의 쉬는 요일을 넣는다(forms.e2e withRealHours 와 같은 방법).
+  // 실제 다섯 센터는 일요일만 쉰다(원장님 확정 2026-12-19) — 월요일 휴무 장면은 송도 자리에 가짜 글을 넣어 만든다(운영 값에 기대지 않음)
   const { closedWeekdays } = await import('../../../lib/booking-more.ts');
   const { default: rows } = await import('../../../data/centers.fallback.json', { with: { type: 'json' } });
-  const hours = new Map(rows.map((c) => [c.id, c.hours ?? null]));
+  const hours = new Map(rows.map((c) => [c.id, c.id === 'songdo' ? '화–금 · 토 운영 (일 · 월 정기휴무)' : (c.hours ?? null)]));
   await context.route((url) => url.pathname === '/reserve/', async (route) => {
     const res = await route.fetch();
     const html = (await res.text()).replace(/data-centers="([^"]*)"/g, (_m, raw) => {
