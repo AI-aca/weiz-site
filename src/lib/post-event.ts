@@ -450,13 +450,9 @@ export function evDom(doc: Document, node: EvNode): Node {
  * 칸이 없으면(빌드 때 일정을 못 읽음) 본문 맨 앞 · 맨 뒤에 넣는다 — 새로 그린 글과 같은 자리.
  */
 export function redrawEvent(body: HTMLElement, e: PostEvent, state: EventState): void {
-  const doc = body.ownerDocument;
-  const box = evDom(doc, eventBoxNode(e, state));
-  const end = evDom(doc, eventEndNode(e, state));
-  const oldBox = body.querySelector('[data-ev="box"]');
+  redrawEventBox(body, e, state);
+  const end = evDom(body.ownerDocument, eventEndNode(e, state));
   const oldEnd = body.querySelector('[data-ev="end"]');
-  if (oldBox) oldBox.replaceWith(box);
-  else body.prepend(box);
   if (oldEnd) oldEnd.replaceWith(end);
   else body.append(end);
 }
