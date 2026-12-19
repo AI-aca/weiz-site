@@ -17,8 +17,10 @@ test('설명회 거절: 글 안 창은 예약 화면과 첫 문장(까닭)이 �
     const forms = eventRejectText(db) ?? '';
     const post = eventRejectInPost(db) ?? '';
     assert.ok(forms && post, db);
-    assert.equal(post, `${firstSentence(forms)} ${POST_REJECT_TAIL}`, db);
+    // 끝말이 "목록을 새로 불러왔으니"인 글만 창 안내로 바꾸고, "센터를 확인하고"(다른 센터)는 그대로(채점 #272 W6)
+    assert.equal(post, forms.includes('목록을 새로 불러왔으니') ? `${firstSentence(forms)} ${POST_REJECT_TAIL}` : forms, db);
   }
+  assert.equal(eventRejectInPost('고른 센터의 설명회가 아닙니다.'), '고른 설명회·간담회·행사는 이 센터의 일정이 아닙니다. 센터를 확인하고 일정을 다시 골라 주세요.');
   assert.equal(eventRejectInPost('신청이 마감된 설명회입니다.'), '고른 설명회·간담회·행사는 신청이 마감되었습니다. 다른 일정은 설명회 목록에서 확인해 주세요.');
   assert.equal(eventRejectInPost('신청 기간이 끝난 설명회입니다.'), '고른 설명회·간담회·행사는 신청 기간이 끝났습니다. 다른 일정은 설명회 목록에서 확인해 주세요.');
 });
