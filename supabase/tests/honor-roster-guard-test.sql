@@ -151,6 +151,16 @@ begin
     v_bad := v_bad + 1; raise notice '(16)';
   end if;
 
+  -- (17) 안전망(채점 271 권고 2): 화면이 명단으로 보지 않는 ::: 줄("::: 명단 안내" · "::: 명단" · ":::명단 목록") + 실명 표 + 닫는 줄은 본문 표 규칙으로 막고,
+  --      보이지 않는 글자만 다른 여는 줄("::: 명단" + U+180E + ": 수학")은 지금처럼 건너뛴다
+  v_total := v_total + 1;
+  if public.honor_roster_problems(E'::: 명단 안내\n| 이름 | 점수 |\n| --- | --- |\n| 김민수 | 95 |\n:::') is distinct from array['본문 1번째 표 1째 줄 이름']
+     or public.honor_roster_problems(E'::: 명단\n| 이름 | 점수 |\n| --- | --- |\n| 김민수 | 95 |\n:::') is distinct from array['본문 1번째 표 1째 줄 이름']
+     or public.honor_roster_problems(E':::명단 목록\n| 이름 | 점수 |\n| --- | --- |\n| 김민수 | 95 |\n:::') is distinct from array['본문 1번째 표 1째 줄 이름']
+     or cardinality(public.honor_roster_problems(E'::: 명단\u180e: 수학\n| 이름 | 점수 |\n| --- | --- |\n| 김민수 | 95 |\n:::')) <> 0 then
+    v_bad := v_bad + 1; raise notice '(17)';
+  end if;
+
   raise exception 'HONOR_ROSTER_TEST total=% mismatches=%', v_total, v_bad using errcode = 'P0001';
 end
 $$;

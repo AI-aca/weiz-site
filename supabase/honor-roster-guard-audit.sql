@@ -124,10 +124,12 @@ begin
         continue;
       end if;
     end if;
-    -- 안전망(고침 4차 2 · 5차): 위 규칙에 맞지 않아도 ::: 로 시작하고 "명단"이 든 줄 바로 아래 표가 닫는 줄(:::)로 끝나면 보지 않는다(DB 는 화면보다 느슨하게만 — 보이지 않는 글자 차이 등).
-    -- 닫는 줄이 없으면 화면도 명단이 아니라 보통 표로 보므로 아래 본문 표 규칙으로 본다
-    if left(pg_temp.honor_roster_trim(v_lines[i]), 3) = ':::' and strpos(v_lines[i], '명단') > 0 and i < n and v_span[i + 1] > 0
-       and v_span[i + 1] < n and pg_temp.honor_roster_trim(v_lines[v_span[i + 1] + 1]) = ':::' then
+    -- 안전망(고침 4차 2 · 5차 · 채점 271 권고 2): 여는 줄에서 보이지 않는 글자(제어 문자 · 서식 문자 Cf 전부 — 화면 stripHidden 과 같은 목록)를 지우면
+    -- 위 여는 줄 규칙과 맞고, 바로 아래 2~4칸 표가 닫는 줄(:::)로 끝나면 화면은 명단으로 본다 — 그 표는 보지 않는다(DB 는 화면보다 느슨하게만).
+    -- 그 밖의 ::: 줄("::: 명단 안내" · "::: 명단" · ":::명단 목록")은 화면도 보통 표로 보므로 아래 본문 표 규칙으로 본다
+    if i < n and v_span[i + 1] > 0 and v_span[i + 1] < n and pg_temp.honor_roster_trim(v_lines[v_span[i + 1] + 1]) = ':::'
+       and cardinality(pg_temp.honor_roster_cells(v_lines[i + 1])) between 2 and 4
+       and pg_temp.honor_roster_trim(regexp_replace(v_lines[i], '[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f]', '', 'g')) ~ '^:::[ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*명단([ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+펼침)?[ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*:[ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*[^ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff][^\u2028\u2029]*$' then
       i := v_span[i + 1] + 1;
       continue;
     end if;
