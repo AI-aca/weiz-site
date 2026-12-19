@@ -474,10 +474,13 @@ export function markEventGone(body: HTMLElement, centerId?: string | null): void
 /**
  * 일정 상자만 다시 그린다(일정 상세 쪽 — 글 아래 칸이 없음, hub/EventDetail.astro · 바로 보기 창 posts/event-recheck.ts recheckDetail).
  * 상자가 없으면 host 맨 앞에 넣는다. 글 안 상자와 같은 부품(eventBoxNode, 화면 통일 점검 2026-12-19 가2).
+ * 다시 그린 상자가 빌드 때 상자와 같으면 바꾸지 않는다 — 바꾸면 상자의 큰 글자(일시 줄)가 조회 뒤에 새로 그려져
+ * 첫 큰 그림(LCP)이 그만큼 늦어졌다(PR #277 채점 권고 1: 일정 상세 LCP 1.96 → 2.6초).
  */
 export function redrawEventBox(host: HTMLElement, e: PostEvent, state: EventState): void {
   const box = evDom(host.ownerDocument, eventBoxNode(e, state));
   const old = host.querySelector('[data-ev="box"]');
+  if (old?.isEqualNode(box)) return;
   if (old) old.replaceWith(box);
   else host.prepend(box);
 }
