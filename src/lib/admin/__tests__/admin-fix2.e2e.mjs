@@ -9,7 +9,7 @@ import path from 'node:path';
 import { MANAGER, OWNER, ROOT, CENTERS, checkScreen, mock } from './mock.mjs';
 import { tables as auditTables } from '../../../../scripts/admin-audit/screens.mjs';
 import { EV as EVA, NP as NPA } from './event.e2e.mjs';
-import { FAKE_RESULT_ENTRIES } from '../../../../verify/fake-data.mjs';
+import { FAKE_HOURS_MON_CLOSED, FAKE_RESULT_ENTRIES } from '../../../../verify/fake-data.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, `fix2-${name}.png`), fullPage: true });
@@ -911,7 +911,7 @@ export async function adminFix2ResultScenarios({ scenario, newPage, ref, base })
 /** 센터 정기 휴무 요일 칸(D-3 — 묶음 CD centers.closed_weekdays) */
 export async function adminFix2ClosedScenarios({ scenario, newPage, ref, base }) {
   // 가짜 자료: 송도 자리에 "일 · 월 정기휴무" 글(실제 다섯 센터는 일요일만 쉼 — 원장님 확정 2026-12-19). 글 읽기로 월요일을 먼저 골라 두는 동작을 보려는 값
-  const SONGDO_HOURS = '화–금 · 토 운영 (일 · 월 정기휴무)';
+  const SONGDO_HOURS = FAKE_HOURS_MON_CLOSED;
   const centersWith = (closed) => CENTERS.map((c) => ({ ...c, subjects: ['math', 'science'], hours: c.id === 'songdo' ? SONGDO_HOURS : '월–토 운영 (일 휴무)', ...(closed === undefined ? {} : { closed_weekdays: c.id === 'songdo' ? closed : [] }) }));
   /** 오늘(서울)부터 이틀 넘게 지난 그 요일 */
   const nextDow = (dow) => {

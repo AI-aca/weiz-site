@@ -30,6 +30,7 @@ import {
 import { PURPOSE, RETENTION_PERIOD } from '../../privacy.ts';
 import { closedText, scheduleErrors } from '../../booking-more.ts';
 import fallback from '../../../data/centers.fallback.json' with { type: 'json' };
+import { FAKE_HOURS_MON_CLOSED } from '../../../../verify/fake-data.mjs';
 
 const hoursOf = (id: string) => (fallback as { id: string; hours?: string }[]).find((c) => c.id === id)?.hours ?? null;
 
@@ -40,7 +41,7 @@ const SAT = '2026-12-19';
 const SUN = '2026-12-20';
 
 /** 가짜 자료: 일 · 월 정기휴무 센터(실제 다섯 센터는 일요일만 쉼 — 원장님 확정 2026-12-19). 월요일 휴무 장면은 이 센터로 */
-const SONGDO = scheduleCenter({ name: '가짜월휴무센터', hours: '화–금 · 토 운영 (일 · 월 정기휴무)' });
+const SONGDO = scheduleCenter({ name: '가짜월휴무센터', hours: FAKE_HOURS_MON_CLOSED });
 
 // 센터 정기 휴무 요일 칸(관리자 점검 1219 D-3): 관리자 고치기 · 넣기도 방문자 양식과 같은 값(booking-more centerClosedDays)
 test('관리자 예약 고치기 · 넣기도 같은 값(scheduleCenter) — 칸이 있으면 휴무 안내, 글만 있으면 지금처럼', () => {
