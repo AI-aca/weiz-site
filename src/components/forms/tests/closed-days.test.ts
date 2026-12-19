@@ -23,24 +23,22 @@ test('칸이 있으면 칸 값 + 일요일, 글과 달라도 칸을 따른다', 
 });
 
 test('칸이 없는 DB · 고르지 않은 센터(null)는 지금처럼 글 읽기', () => {
-  assert.deepEqual(centerClosedDays({ hours: hoursOf('songdo') }), [0, 1]);
-  assert.deepEqual(centerClosedDays({ closed_weekdays: null, hours: hoursOf('baegot') }), [0]);
+  for (const id of ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon']) assert.deepEqual(centerClosedDays({ closed_weekdays: null, hours: hoursOf(id) }), [0], `${id}: 일요일만(원장님 확정 2026-12-19)`);
+  // 가짜 자료: 일 · 월 정기휴무 글이면 월요일도
+  assert.deepEqual(centerClosedDays({ hours: '화–금 · 토 운영 (일 · 월 정기휴무)' }), [0, 1]);
   assert.equal(centerClosedDays({ closed_weekdays: undefined, hours: '[운영 시간]' }), null, '못 읽으면 막지 않음 그대로');
   assert.equal(closedWeekdaysColumn('{1}'), null, '배열이 아니면 고르지 않음');
   assert.deepEqual(closedWeekdaysColumn([0, 1, 7, '3']), [1, 3], '1~6 밖 값은 버림');
 });
 
-test('SQL 처음 값 = 지금 운영 글에서 읽히는 값(송도 · 김포한강 월요일, 청라 · 시흥배곧 없음)', () => {
+test('SQL 처음 값 = 지금 운영 글에서 읽히는 값(다섯 센터 모두 정기 휴무 없음 — 일요일만, 원장님 확정 2026-12-19)', () => {
   const seeds = new Map<string, number[]>();
   for (const m of SQL.matchAll(/update public\.centers set closed_weekdays = '\{([\d,]*)\}' where id in \(([^)]*)\) and closed_weekdays is null;/g)) {
     const days = m[1] ? m[1].split(',').map(Number) : [];
     for (const id of m[2].split(',').map((s) => s.trim().replace(/'/g, ''))) seeds.set(id, days);
   }
-  assert.deepEqual([...seeds.keys()].sort(), ['baegot', 'cheongna', 'gimpo', 'songdo']);
-  assert.deepEqual(seeds.get('songdo'), [1]);
-  assert.deepEqual(seeds.get('gimpo'), [1]);
-  assert.deepEqual(seeds.get('cheongna'), []);
-  assert.deepEqual(seeds.get('baegot'), []);
+  assert.deepEqual([...seeds.keys()].sort(), ['baegot', 'cheongna', 'gimpo', 'sanbon', 'songdo']);
+  for (const [id, days] of seeds) assert.deepEqual(days, [], `${id} 처음 값`);
   for (const [id, days] of seeds) {
     const fromText = closedWeekdays(hoursOf(id));
     assert.ok(fromText, `${id} 글을 읽지 못함`);

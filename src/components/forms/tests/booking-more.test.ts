@@ -26,14 +26,16 @@ import {
 } from '../../../lib/booking-more.ts';
 import { kstToday, spamCheck, toInquiryRow, validateInquiry, type InquiryInput } from '../../../lib/booking.ts';
 
+/** 가짜 자료: 일 · 월 정기휴무 센터 글(실제 다섯 센터는 일요일만 쉼 — 월요일 휴무 장면은 이 글로 만든다) */
+const FAKE_MON_CLOSED = '화–금 · 토 운영 (일 · 월 정기휴무)';
 const hoursOf = (id: string) => (fallback as { id: string; hours?: string }[]).find((c) => c.id === id)?.hours ?? null;
 
 test('쉬는 요일: 센터 정보의 운영 요일 글에서 읽는다(코드에 적어 두지 않음)', () => {
-  assert.deepEqual(closedWeekdays(hoursOf('songdo')), [0, 1], '송도 일 · 월');
-  assert.deepEqual(closedWeekdays(hoursOf('gimpo')), [0, 1], '김포한강 일 · 월');
-  assert.deepEqual(closedWeekdays(hoursOf('sanbon')), [0, 1], '산본 일 · 월');
-  assert.deepEqual(closedWeekdays(hoursOf('baegot')), [0], '시흥배곧 일');
-  assert.deepEqual(closedWeekdays(hoursOf('cheongna')), [], '청라 매일 운영');
+  // 다섯 센터 모두 월~토 운영 · 일요일만 정기휴무(원장님 확정 2026-12-19 — 12-01 에 옮긴 "일 · 월" · "매일 운영"은 틀린 값이었음)
+  for (const id of ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon']) assert.deepEqual(closedWeekdays(hoursOf(id)), [0], `${id} 일요일만`);
+  // 월요일도 쉬는 · 매일 여는 센터 글(가짜 자료 — 운영 값에 기대지 않음)
+  assert.deepEqual(closedWeekdays(FAKE_MON_CLOSED), [0, 1]);
+  assert.deepEqual(closedWeekdays('매일 운영 (월–일)'), []);
   // 글이 바뀌면 따라간다
   assert.deepEqual(closedWeekdays('월–금 운영'), [0, 6], '휴무 말이 없으면 운영 요일 밖');
   assert.deepEqual(closedWeekdays('화–토 운영 (일 · 월 휴무)'), [0, 1]);
@@ -91,19 +93,21 @@ test('희망 시간: 오늘(한국 시간) 이미 시작한 시간대는 고를 
 });
 
 const songdo = { name: '송도센터', closed: closedWeekdays(hoursOf('songdo')) };
+const monClosed = { name: '가짜월휴무센터', closed: closedWeekdays(FAKE_MON_CLOSED) };
 const cheongna = { name: '청라센터', closed: closedWeekdays(hoursOf('cheongna')) };
 const baegot = { name: '시흥배곧센터', closed: closedWeekdays(hoursOf('baegot')) };
 const NOW = Date.parse('2026-12-18T01:00:00Z'); // 2026-12-18(금) 한국 10:00
 
 test('날짜 검사: 센터가 쉬는 요일은 막고, 쉬지 않는 센터에는 "상담 불가"를 내지 않는다', () => {
   const mon = { kind: 'test', preferred_date: '2026-12-21', preferred_time: '평일 14:00–16:00' };
-  assert.deepEqual(scheduleErrors(mon, songdo, NOW), { preferred_date: '송도센터는 일 · 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.' });
+  assert.deepEqual(scheduleErrors(mon, monClosed, NOW), { preferred_date: '가짜월휴무센터는 일 · 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.' });
+  assert.deepEqual(scheduleErrors(mon, songdo, NOW), {}, '송도는 월요일 운영');
   assert.deepEqual(scheduleErrors(mon, baegot, NOW), {}, '배곧은 월요일 운영');
   assert.deepEqual(scheduleErrors(mon, cheongna, NOW), {});
   const sun = { kind: 'consult', preferred_date: '2026-12-20', preferred_time: '평일 14:00–16:00' };
   assert.equal(scheduleErrors(sun, baegot, NOW).preferred_date, SUNDAY_TEXT, '일요일은 어느 센터나 같은 안내');
   assert.equal(scheduleErrors({ ...mon, preferred_date: '2026-12-21' }, { name: '시흥배곧센터', closed: [1] }, NOW).preferred_date, '시흥배곧센터는 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.', '센터가 쉬는 다른 요일은 그대로');
-  // 일요일은 다섯 센터 모두 온라인 예약을 받지 않음(원장님 2026-12-18) — 청라는 일요일에 쉬지 않으므로 "휴무" · "상담 불가"라고 하지 않는다
+  // 일요일은 다섯 센터 모두 온라인 예약을 받지 않음(원장님 2026-12-18) — 일요일은 "휴무" · "상담 불가"가 아니라 같은 일요일 안내
   assert.deepEqual(scheduleErrors(sun, cheongna, NOW), { preferred_date: SUNDAY_TEXT });
   assert.equal(SUNDAY_TEXT, '일요일은 온라인 예약을 받지 않습니다. 평일 · 토요일 날짜를 골라 주세요.');
   assert.doesNotMatch(SUNDAY_TEXT, /불가|휴무/);
