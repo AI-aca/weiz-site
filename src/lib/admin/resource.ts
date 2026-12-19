@@ -11,7 +11,7 @@
  */
 import type { AdminContext } from './boot';
 import { canPickCenter, mineWhenAll, pickableCenters } from './my-centers';
-import { clear, emptyText, errorRow, errorText, fromKstInput, h, loadErrorText, notice, toKstInput, toast, uid } from './dom';
+import { clear, emptyNotice, errorRow, errorText, fromKstInput, h, loadErrorText, toKstInput, toast, uid } from './dom';
 import type { Option } from './labels';
 import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from './publish-check';
 import { updateRowIfSame } from './save';
@@ -192,7 +192,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     clear(list);
     if (rows.length === 0) {
       status.textContent = '';
-      list.append(h('li', {}, notice(emptyText(config.noun, Object.values(filterValues).some(Boolean)))));
+      list.append(h('li', {}, emptyNotice(config.noun, Object.values(filterValues).some(Boolean))));
       return;
     }
     status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'}`;

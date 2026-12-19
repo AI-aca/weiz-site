@@ -34,17 +34,18 @@ export function canDeleteInquiry(
 }
 
 export const INQUIRY_DELETE_TEXT = {
-  button: '완전 삭제',
-  help: '완전 삭제는 되돌릴 수 없습니다. 삭제 요청을 받았을 때 씁니다.',
+  // 지우는 말은 글 · 설명회 [지우기]와 같은 낱말 — 숨기기와 구별하려 "완전히"를 붙인다(화면 통일 점검 1219 E-2)
+  button: '완전히 지우기',
+  help: '완전히 지우면 되돌릴 수 없습니다. 삭제 요청을 받았을 때 씁니다.',
   /** 확인 창: 예약자 이름 · 접수 일시 · "되돌릴 수 없습니다"(실수 방지 — 완전 삭제만 확인 창) */
-  confirm: (name: string, received: string) => `${name} 님의 예약(접수 ${received})을 완전 삭제합니다.\n되돌릴 수 없습니다.`,
-  done: (name: string) => `${name} 님의 예약을 완전 삭제했습니다.`,
+  confirm: (name: string, received: string) => `${name} 님의 예약(접수 ${received})을 완전히 지웁니다.\n되돌릴 수 없습니다.`,
+  done: (name: string) => `${name} 님의 예약을 완전히 지웠습니다.`,
   denied: (rule: InquiryDeleteRule = INQUIRY_DELETE_RULE) =>
     rule === 'owner'
-      ? '삭제하지 못했습니다. 완전 삭제는 총괄 관리자만 할 수 있습니다.'
-      : '삭제하지 못했습니다. 자기 센터 예약만 완전 삭제할 수 있습니다.',
+      ? '지우지 못했습니다. 완전히 지우기는 총괄 관리자만 할 수 있습니다.'
+      : '지우지 못했습니다. 자기 센터 예약만 완전히 지울 수 있습니다.',
   gone: '이미 지워진 예약입니다. 목록을 새로 불러왔습니다.',
-  network: '서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 누르세요. 삭제됐는지는 목록을 새로 불러와 확인하세요.',
+  network: '서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 누르세요. 지워졌는지는 목록을 새로 불러와 확인하세요.',
 } as const;
 
 export type InquiryDeleteOutcome =

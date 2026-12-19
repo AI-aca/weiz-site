@@ -180,7 +180,7 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
     await openList(page, base);
     const dialog = await openCard(page, '가짜셋');
     const form = await openEdit(dialog);
-    const pick = form.getByLabel('참석할 설명회·간담회·행사');
+    const pick = form.getByLabel('설명회·간담회·행사 선택');
     assert.ok((await pick.locator('option').allTextContents()).some((o) => o.includes('[가짜] 마감된 설명회') && o.endsWith('(마감)')), '마감 표시 없음');
     await pick.selectOption('ev-closed');
     await form.locator('[data-edit-save]').click();
@@ -204,7 +204,7 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
     await openList(page, base);
     const dialog = await openCard(page, '가짜셋');
     const form = await openEdit(dialog);
-    await form.getByLabel('참석할 설명회·간담회·행사').selectOption('ev-tight');
+    await form.getByLabel('설명회·간담회·행사 선택').selectOption('ev-tight');
     await form.locator('[data-edit-save]').click();
     await page.locator('dialog[open] [data-detail-notice]').waitFor();
     assert.equal(seen.length, 1);
@@ -234,7 +234,7 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
       await dlg.getByLabel('설명회·간담회·행사 참석').check();
       assert.equal(await dlg.getByLabel('희망 날짜').isVisible(), false);
       assert.equal(await dlg.getByText('관심 분야').isVisible(), false);
-      assert.equal(await dlg.getByLabel('참석할 설명회·간담회·행사').isVisible(), true);
+      assert.equal(await dlg.getByLabel('설명회·간담회·행사 선택').isVisible(), true);
       // 상담: 희망 일시 · 상담 방식 · 관심 분야
       await dlg.getByLabel('상담', { exact: true }).check();
       assert.equal(await dlg.getByLabel('희망 날짜').isVisible(), true);
@@ -373,5 +373,52 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
     const dlg = page.locator('dialog[open][data-create-dialog]');
     await dlg.waitFor();
     assert.deepEqual(await dlg.getByLabel('센터').locator('option').allTextContents(), ['센터 고르기', '송도센터', '청라센터']);
+  });
+
+  // 화면 통일 점검 1219 가5: [새 예약 직접 넣기] · [예약 내용 고치기]의 칸 이름 차례 = 방문자 /reserve/ 칸 이름 차례(종류마다, 같은 미리보기 빌드에서 읽음)
+  await scenario('예약 고치기 360px 칸 차례: 직접 넣기 · 고치기 = 방문자 /reserve/(진단 테스트 · 상담 · 설명회 참석) · 일정 칸 이름 "설명회·간담회·행사 선택"', async () => {
+    const norm = (s) => s.replace(/\((필수|선택)\)/g, '').replace(/\s+/g, ' ').trim();
+    const shown = async (loc, sel) => (await loc.locator(sel).evaluateAll((ls) => ls.filter((l) => l.getClientRects().length > 0).map((l) => l.textContent))).map(norm);
+    const page = await newPage(360);
+    const t = bundleTables();
+    t.admin_centers = [{ admin_id: TWO.id, center_id: 'cheongna' }];
+    await mock(page, ref, { admin: { ...TWO, center_ids: ['songdo', 'cheongna'] }, tables: t });
+    dialogs(page);
+    // 방문자 /reserve/
+    await page.goto(`${base}/reserve/`);
+    const vform = page.locator('[data-booking-form]').first();
+    const visitor = {};
+    for (const kind of ['test', 'consult', 'event']) {
+      await vform.locator('[name="kind"]').selectOption(kind);
+      visitor[kind] = await shown(vform, '.bf-label');
+    }
+    const person = ['학생 이름', '학교', '학년', '학부모 연락처'];
+    assert.deepEqual(visitor.test, ['예약 종류', '센터', '과목', ...person, '희망 날짜', '희망 시간', '관심 분야']);
+    assert.deepEqual(visitor.consult, ['예약 종류', '센터', '상담 방식', ...person, '희망 날짜', '희망 시간', '관심 분야']);
+    assert.deepEqual(visitor.event, ['예약 종류', '센터', '설명회·간담회·행사 선택', ...person]);
+    // 관리자 [새 예약 직접 넣기]: 방문자 칸은 같은 차례, 더한 칸은 구두 안내 체크 하나뿐
+    await openList(page, base);
+    await page.locator('[data-create-open]').click();
+    const dlg = page.locator('dialog[open][data-create-dialog]');
+    await dlg.waitFor();
+    const FIELD = '.adm-field > label, .adm-fieldset > legend';
+    for (const [kind, radio] of [['test', '진단 테스트'], ['consult', '상담'], ['event', '설명회·간담회·행사 참석']]) {
+      await dlg.getByLabel(radio, { exact: true }).check();
+      const admin = await shown(dlg, FIELD);
+      assert.deepEqual(admin.filter((l) => visitor[kind].includes(l)), visitor[kind], `직접 넣기 ${kind}: ${admin.join(' > ')}`);
+      assert.equal(admin.filter((l) => !visitor[kind].includes(l)).length, 1, `직접 넣기 ${kind} 더한 칸: ${admin.join(' > ')}`);
+      if (kind === 'test') await page.screenshot({ path: path.join(OUT, 'order-create-test-360.png'), fullPage: false });
+    }
+    await dlg.locator('[data-create-cancel]').click();
+    // 관리자 [예약 내용 고치기]: 종류 · 센터 · 관심 분야는 고치지 않는다 — 나머지가 방문자와 같은 차례
+    for (const [kind, name] of [['test', '가짜학생'], ['consult', '가짜둘'], ['event', '가짜셋']]) {
+      const dialog = await openCard(page, name);
+      const form = await openEdit(dialog);
+      const want = visitor[kind].filter((l) => !['예약 종류', '센터', '관심 분야'].includes(l));
+      assert.deepEqual(await shown(form, FIELD), want, `고치기 ${kind}`);
+      if (kind === 'test') await page.screenshot({ path: path.join(OUT, 'order-edit-test-360.png'), fullPage: false });
+      await page.locator('dialog[open]').getByRole('button', { name: '닫기', exact: true }).click();
+      await page.locator('dialog[open]').waitFor({ state: 'detached' }).catch(() => {});
+    }
   });
 }

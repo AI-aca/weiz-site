@@ -11,7 +11,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AdminContext } from './boot';
-import { formatDateTime, h } from './dom.ts';
+import { formatDateTime, formatEventAt, h } from './dom.ts';
 import { POST_TYPE_LABEL, type PostType } from '../posts.ts';
 import { PAIR_TEXT } from './event-pair.ts';
 import { requestText, requesterOf, type Requester } from './requester.ts';
@@ -96,7 +96,7 @@ export async function loadQueue(supabase: SupabaseClient, opts: { withText?: boo
   }
   for (const r of (events.data ?? []) as Record<string, unknown>[]) {
     if (paired.has(String(r.id))) continue;
-    items.push({ kind: 'event', id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.event_at) ? formatDateTime(str(r.event_at)) : null, at: str(r.requested_at) || null, href: reviewHref('event', String(r.id)), from: requesterOf(r) });
+    items.push({ kind: 'event', id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.event_at) ? formatEventAt(str(r.event_at)) : null, at: str(r.requested_at) || null, href: reviewHref('event', String(r.id)), from: requesterOf(r) });
   }
   for (const r of (results.data ?? []) as Record<string, unknown>[]) {
     items.push({ kind: 'result', id: String(r.id), centerId: str(r.center_id) || null, title: resultTitle(r), sub: null, at: str(r.created_at) || null, href: reviewHref('result', String(r.id)) });

@@ -190,7 +190,8 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
   }
 
   const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true });
-  const save = h('button', { type: 'submit', class: 'adm-btn adm-btn--primary' }, '저장');
+  // 무엇을 저장하는지 단추 글자에(다른 화면의 "고친 내용 저장" · "메모 저장"과 같은 꼴 — 화면 통일 점검 1219 E-2)
+  const save = h('button', { type: 'submit', class: 'adm-btn adm-btn--primary' }, '센터 정보 저장');
   form.append(errorBox, h('div', { class: 'adm-form__actions' }, save));
   body.append(form);
 

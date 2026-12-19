@@ -226,7 +226,7 @@ export const SCREENS = [
   {
     key: 'center-saved', name: '센터 정보(저장 알림)', path: '/admin/center/', roles: ['manager'], ready: 'form', centers: [CENTER_ROW],
     open: async (page) => {
-      await page.getByRole('button', { name: '저장', exact: true }).click();
+      await page.getByRole('button', { name: '센터 정보 저장', exact: true }).click();
       await page.locator('.adm-toast').first().waitFor();
     },
   },
@@ -245,7 +245,7 @@ export const SCREENS = [
     open: async (page) => {
       // 개설 과목을 모두 끈다(체크 칸을 눌러 끄면 다음 칸 자리가 바뀌어 기다림이 길어진다 — 값만 바꾼다)
       await page.locator('form input[type=checkbox]').evaluateAll((els) => els.forEach((e) => (e.checked = false)));
-      await page.getByRole('button', { name: '저장', exact: true }).click();
+      await page.getByRole('button', { name: '센터 정보 저장', exact: true }).click();
       await page.locator('[data-field-error], .adm-form__error:not([hidden])').first().waitFor();
     },
   },
@@ -366,7 +366,7 @@ export const SCREENS = [
     key: 'center-server', error: 'server', name: '센터 정보(서버 거절)', path: '/admin/center/', roles: ['manager'], ready: 'form', centers: [CENTER_ROW],
     before: (page) => failWrite(page, 'centers'),
     open: async (page) => {
-      await page.getByRole('button', { name: '저장', exact: true }).click();
+      await page.getByRole('button', { name: '센터 정보 저장', exact: true }).click();
       await page.locator('.adm-form__error:not([hidden])').waitFor();
     },
   },

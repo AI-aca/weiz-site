@@ -11,7 +11,7 @@
  *   고치기 · 넣기 양식(./inbox-edit.ts contactLookup).
  */
 import type { AdminContext } from '../boot';
-import { clear, formatDateTime, h, loadErrorText, maskPhone, uid } from '../dom';
+import { clear, formatEventAt, h, loadErrorText, maskPhone, uid } from '../dom';
 import { applyCount } from '../event-pair';
 import { HIDDEN_COLUMN, isMissingHiddenColumn } from '../inquiry-hide';
 import {
@@ -131,7 +131,7 @@ export function inboxExtras(): InboxExtras {
     const title = cached?.title || ev?.title || '';
     const at = cached?.event_at || ev?.event_at || '';
     if (!title && !at) return '';
-    return `${title}${at ? ` · ${formatDateTime(at)}` : ''}${cached?.seat.closed ? ' · 마감됨' : ''}`;
+    return `${title}${at ? ` · ${formatEventAt(at)}` : ''}${cached?.seat.closed ? ' · 마감됨' : ''}`;
   }
 
   async function seatOf(ctx: AdminContext, eventId: string): Promise<SeatInfo | null> {

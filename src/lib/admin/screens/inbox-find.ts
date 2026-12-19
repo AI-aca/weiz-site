@@ -10,7 +10,7 @@
  */
 import type { AdminContext } from '../boot';
 import { mineOrCommon, mineWhenAll } from '../my-centers';
-import { formatDateTime, h, uid } from '../dom';
+import { formatEventAt, h, uid } from '../dom';
 import {
   FIND_LIMIT,
   FIND_TEXT,
@@ -125,7 +125,7 @@ export function inquiryFind(): SubmissionFind {
       select.value = '';
       note.hidden = true;
     });
-    const label = (e: EventRow) => eventOptionLabel(e, e.event_at ? formatDateTime(e.event_at) : '', ctx.scope ? null : ctx.centerName(e.center_id));
+    const label = (e: EventRow) => eventOptionLabel(e, e.event_at ? formatEventAt(e.event_at) : '', ctx.scope ? null : ctx.centerName(e.center_id));
     void (async () => {
       let q = ctx.supabase.from('events').select('id,title,event_at,center_id');
       if (ctx.scope) q = q.or(`center_id.eq.${ctx.scope},center_id.is.null`);

@@ -29,8 +29,9 @@ export function findMatches(key: string, query: string): boolean {
 }
 
 export const RESULT_FIND_TEXT = {
-  label: '이름 · 학교로 찾기',
-  placeholder: '예: 김민, 송도중',
+  // 찾기 칸 이름 · 안 글씨 꼴은 관리자 목록 세 곳이 같게(화면 통일 점검 1219 E-1). 누르지 않아도 바로 거르는 동작은 그대로
+  label: '찾기',
+  placeholder: '이름 · 학교로 찾기',
   help: '학생 이름은 일부만 적어도 됩니다. 실명은 이 관리자 화면에서만 견주고 서버로 보내지 않습니다. 엑셀용 파일은 찾기와 관계없이 위 거르기 조건대로 내려받습니다.',
   none: (q: string) => `"${q}" — 찾은 줄이 없습니다. 이름 일부나 학교 이름을 다시 적어 보세요.`,
   count: (n: number, total: number) => `찾은 ${n}줄 / 거른 ${total}줄`,

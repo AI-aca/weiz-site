@@ -10,6 +10,7 @@
 import type { AdminContext } from '../boot';
 import {
   EVENT_GROUP,
+  EVENT_PICK_LABEL,
   GRADE_OPTIONS,
   INTEREST_OPTIONS,
   INTEREST_OTHER,
@@ -24,7 +25,7 @@ import {
   type InquiryKind,
 } from '../../booking';
 import type { EventKind } from '../../post-event';
-import { clear, formatDateTime, h, toast, uid } from '../dom';
+import { clear, formatDateTime, formatEventAt, h, toast, uid } from '../dom';
 import { CONTACT_TEXT, CREATE_STATUS, CREATE_TEXT, inquiryStatusLabel, seatFilledText, type ContactRow } from '../inbox-more';
 import { INQUIRY_KIND, labelOf } from '../labels';
 import type { InboxExtras } from './inbox-tools';
@@ -165,7 +166,7 @@ function contactNote(phone: HTMLInputElement, selfId: string | null, ctx: AdminC
 
 /** 고르기 칸에 보일 일정 이름: "2026. 12. 26. 10:00 제목" — 관리자 화면 날짜 꼴 하나(관리자 점검 1219 X-1). 마감 · 기간 끝이면 뒤에 붙인다(관리자는 확인하고 넣을 수 있음) */
 function choiceLabel(e: EventChoice): string {
-  const base = `${formatDateTime(e.event_at)} ${e.title}`;
+  const base = `${formatEventAt(e.event_at)} ${e.title}`;
   if (e.is_closed) return `${base} (마감)`;
   if (e.apply_until && e.apply_until <= new Date().toISOString()) return `${base} (신청 기간 끝)`;
   return base;
@@ -249,16 +250,19 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
       grade: select(ids.grade, grades.map((g) => ({ value: g, label: g })), before.grade, '학년 고르기'),
       parent_phone: input(ids.parent_phone, before.parent_phone, { type: 'tel', inputmode: 'numeric', autocomplete: 'off', maxlength: 13 }),
     };
-    const fields: HTMLElement[] = [
+    const person: HTMLElement[] = [
       labelled(ids.student_name, '학생 이름', REQ(), controls.student_name as HTMLElement),
       labelled(ids.school, '학교', REQ(), controls.school as HTMLElement, '유치부(7세)는 비워도 됩니다.'),
       labelled(ids.grade, '학년', REQ(), controls.grade as HTMLElement),
       labelled(ids.parent_phone, '학부모 연락처', REQ(), controls.parent_phone as HTMLElement, '숫자만 적어도 됩니다. 예: 01012345678'),
     ];
-    fields[3].append(contactNote(controls.parent_phone as HTMLInputElement, row.id, ctx));
-    const schoolLabel = fields[1].querySelector('label');
+    person[3].append(contactNote(controls.parent_phone as HTMLInputElement, row.id, ctx));
+    const schoolLabel = person[1].querySelector('label');
     // 도움말 "유치부(7세)는 비워도 됩니다."는 넣기 양식처럼 유치부일 때만(PR #265 채점 권고 3)
-    const schoolHelp = fields[1].querySelector<HTMLElement>('.adm-help');
+    const schoolHelp = person[1].querySelector<HTMLElement>('.adm-help');
+    // 칸 차례는 방문자 예약 양식(/reserve/)과 같게: 과목 · 상담 방식 · 일정 선택 → 학생 이름 · 학교 · 학년 · 학부모 연락처 → 희망 날짜 · 희망 시간(화면 통일 점검 1219 가5)
+    const lead: HTMLElement[] = [];
+    const tail: HTMLElement[] = [];
     const syncSchool = (grade: string) => {
       setSchoolLabel(schoolLabel, grade);
       if (schoolHelp) schoolHelp.hidden = grade !== KINDER_GRADE;
@@ -273,7 +277,7 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
       const opts = list.map((e) => ({ value: e.id, label: choiceLabel(e) }));
       if (before.event_id && !list.some((e) => e.id === before.event_id)) opts.unshift({ value: before.event_id, label: `${ev?.title ?? '지금 일정'} (지금 일정)` });
       controls.event_id = select(ids.event_id, opts, before.event_id, `${EVENT_GROUP} 고르기`);
-      fields.push(labelled(ids.event_id, `참석할 ${EVENT_GROUP}`, REQ(), controls.event_id, '다른 일정으로 옮기면 두 일정의 신청 수가 함께 바뀝니다. 찬 일정 · 마감된 일정은 확인한 뒤 옮깁니다.'));
+      lead.push(labelled(ids.event_id, EVENT_PICK_LABEL, REQ(), controls.event_id, '다른 일정으로 옮기면 두 일정의 신청 수가 함께 바뀝니다. 찬 일정 · 마감된 일정은 확인한 뒤 옮깁니다.'));
     } else {
       controls.preferred_date = input(ids.preferred_date, before.preferred_date, { type: 'date', min: kstToday() });
       controls.preferred_time = select(ids.preferred_time, TIME_OPTIONS.map((t) => ({ value: t, label: t })), before.preferred_time, '희망 시간 고르기');
@@ -281,19 +285,20 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
         controls.preferred_time.prepend(h('option', { value: before.preferred_time }, `${before.preferred_time} (지금 값)`));
         controls.preferred_time.value = before.preferred_time;
       }
-      fields.push(
+      tail.push(
         labelled(ids.preferred_date, '희망 날짜', REQ(), controls.preferred_date, '일요일 · 센터 정기 휴무일은 고를 수 없습니다.'),
         labelled(ids.preferred_time, '희망 시간', REQ(), controls.preferred_time),
       );
       if (kind === 'test') {
         controls.subject = select(ids.subject, SUBJECT_OPTIONS, before.subject, '과목 고르기');
-        fields.push(labelled(ids.subject, '과목', REQ(), controls.subject));
+        lead.push(labelled(ids.subject, '과목', REQ(), controls.subject));
       }
       if (kind === 'consult') {
         controls.method = select(ids.method, METHOD_OPTIONS, before.method, '상담 방식 고르기');
-        fields.push(labelled(ids.method, '상담 방식', REQ(), controls.method));
+        lead.push(labelled(ids.method, '상담 방식', REQ(), controls.method));
       }
     }
+    const fields = [...lead, ...person, ...tail];
     const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-edit-error': '' });
     const save = h('button', { type: 'submit', class: 'adm-btn adm-btn--primary adm-btn--block', 'data-edit-save': '' }, INQUIRY_EDIT_TEXT.save);
     const cancel = h('button', { type: 'button', class: 'adm-btn adm-btn--block', 'data-edit-cancel': '' }, INQUIRY_EDIT_TEXT.cancel);
@@ -430,7 +435,7 @@ function openCreate(ctx: AdminContext, centers: { id: string; name: string }[], 
 
   const subjectField = labelled(id('subject'), '과목', REQ(), subject);
   const methodField = labelled(id('method'), '상담 방식', REQ(), method);
-  const eventField = h('div', { class: 'adm-field' }, h('label', { for: id('event') }, `참석할 ${EVENT_GROUP}`, REQ()), eventSel, eventNote);
+  const eventField = h('div', { class: 'adm-field' }, h('label', { for: id('event') }, EVENT_PICK_LABEL, REQ()), eventSel, eventNote);
   const dateField = labelled(id('date'), '희망 날짜', REQ(), date, '일요일 · 센터 정기 휴무일은 고를 수 없습니다.');
   const timeField = labelled(id('time'), '희망 시간', REQ(), time);
   const interestField = h(
@@ -449,17 +454,18 @@ function openCreate(ctx: AdminContext, centers: { id: string; name: string }[], 
     'form',
     { class: 'adm-form', novalidate: true, 'data-create-form': '' },
     h('p', { class: 'adm-help' }, '전화 · 방문으로 받은 예약을 방문자 예약 양식과 같은 칸으로 넣습니다. "관리자가 넣음"과 넣은 사람이 남습니다.'),
-    centerField,
+    // 칸 차례는 방문자 예약 양식(/reserve/)과 같게 — 전화 받으며 적는 차례 = 학부모가 적은 차례(화면 통일 점검 1219 가5)
     kindField,
+    centerField,
     subjectField,
     methodField,
     eventField,
-    dateField,
-    timeField,
     labelled(id('name'), '학생 이름', REQ(), name),
     h('div', { class: 'adm-field' }, h('label', { for: id('school') }, '학교', REQ()), school, schoolHelp),
     labelled(id('grade'), '학년', REQ(), grade),
     h('div', { class: 'adm-field' }, h('label', { for: id('phone') }, '학부모 연락처', REQ()), phone, h('p', { class: 'adm-help' }, '숫자만 적어도 됩니다. 예: 01012345678'), contactNote(phone, null, ctx)),
+    dateField,
+    timeField,
     interestField,
     h('div', { class: 'adm-field' }, h('label', { class: 'adm-check', for: id('verbal') }, verbal, h('span', {}, VERBAL_CONSENT_LABEL, REQ())), h('p', { class: 'adm-help' }, VERBAL_CONSENT_HELP)),
     errorBox,

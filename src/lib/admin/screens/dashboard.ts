@@ -17,7 +17,7 @@
  */
 import type { AdminContext } from '../boot';
 import { managedCenters } from '../my-centers';
-import { emptyText, formatDateTime, h, loadErrorText, notice } from '../dom';
+import { emptyText, formatEventAt, h, loadErrorText, notice } from '../dom';
 import { centerReviewCounts, loadQueue, queueCard, type CountPlace } from '../review-queue';
 import { readTopViews, viewsCount, type TopView } from '../post-views';
 import { HIDDEN_COLUMN, hiddenColumnReady } from '../inquiry-hide';
@@ -298,7 +298,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
           // 꼬리표 줄을 제목 위에(총괄 결정 D1). 마감이면 꼬리표로도(B-2)
           h('p', { class: 'adm-badges' }, h('span', { class: 'adm-badge' }, ctx.centerName(r.center_id)), r.is_closed === true ? h('span', { class: 'adm-badge adm-badge--wait', 'data-week-closed': '' }, '마감') : null),
           h('p', { class: 'adm-card__title' }, r.title),
-          h('p', { class: 'adm-card__meta' }, formatDateTime(r.event_at)),
+          h('p', { class: 'adm-card__meta' }, formatEventAt(r.event_at)),
           r.location ? h('p', { class: 'adm-card__meta' }, r.location) : null,
           h('p', { class: 'adm-card__meta', 'data-week-seat': '' }, seat(r, i)),
           // 그 일정 열기(설명회·간담회 목록의 #edit-{id} — 안내 글이 있는 일정은 글 만들기 화면으로 이어진다, resource.ts openFromHash)

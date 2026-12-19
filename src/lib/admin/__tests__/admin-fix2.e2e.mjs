@@ -612,7 +612,7 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
       const meta = card(page, '가짜참가이').locator('.adm-card__meta', { hasText: '설명회:' });
       await meta.waitFor();
       await page.locator('.adm-card__meta', { hasText: '마감됨' }).first().waitFor();
-      assert.equal(await meta.textContent(), '설명회: [가짜] 겨울 설명회 · 2099. 01. 10. 14:00 · 마감됨');
+      assert.equal(await meta.textContent(), '설명회: [가짜] 겨울 설명회 · 2099. 01. 10.(토) 14:00 · 마감됨');
       await shot(page, `event-card-${width}`);
       await card(page, '가짜참가이').click();
       const dlg = page.locator('dialog[open]');
@@ -716,7 +716,7 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
     assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('weiz.admin.memo-draft.') || k.startsWith('weiz.admin.bulk.')).length), 0);
   });
 
-  await scenario('점검 고침 2차 X-1 360px: 직접 넣기 설명회 고르기 · 예약함 설명회 거르기 모두 "2099. 01. 10. 14:00" 꼴', async () => {
+  await scenario('점검 고침 2차 X-1 360px: 직접 넣기 설명회 고르기 · 예약함 설명회 거르기 모두 "2099. 01. 10.(토) 14:00" 꼴(요일 — 화면 통일 점검 1219 B-4)', async () => {
     const page = await newPage(360);
     const t = fixTables();
     await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t) });
@@ -724,13 +724,13 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
     await page.goto(`${base}/admin/inquiries/`);
     await card(page, '가짜학생').waitFor();
     const opts = await page.locator('[data-find-event] option').allTextContents();
-    assert.ok(opts.includes('2099. 01. 10. 14:00 [가짜] 겨울 설명회'), opts.join('|'));
+    assert.ok(opts.includes('2099. 01. 10.(토) 14:00 [가짜] 겨울 설명회'), opts.join('|'));
     await page.locator('[data-create-open]').click();
     const form = page.locator('dialog[open][data-create-dialog]');
     await form.locator('[data-create-kind="event"]').check();
-    await form.locator('#' + (await form.getByLabel(/참석할/).getAttribute('id')) + ' option', { hasText: '[가짜] 겨울 설명회' }).waitFor({ state: 'attached' });
-    const evOpts = await form.getByLabel(/참석할/).locator('option').allTextContents();
-    assert.ok(evOpts.some((o) => o.startsWith('2099. 01. 10. 14:00 [가짜] 겨울 설명회')), evOpts.join('|'));
+    await form.locator('#' + (await form.getByLabel(/설명회·간담회·행사 선택/).getAttribute('id')) + ' option', { hasText: '[가짜] 겨울 설명회' }).waitFor({ state: 'attached' });
+    const evOpts = await form.getByLabel(/설명회·간담회·행사 선택/).locator('option').allTextContents();
+    assert.ok(evOpts.some((o) => o.startsWith('2099. 01. 10.(토) 14:00 [가짜] 겨울 설명회')), evOpts.join('|'));
   });
 }
 
@@ -882,7 +882,7 @@ export async function adminFix2ResultScenarios({ scenario, newPage, ref, base })
       const log = await mock(page, ref, { admin: MANAGER, tables: t });
       await page.goto(`${base}/admin/results/`);
       await page.locator('[data-results-count]', { hasText: '1214줄' }).waitFor();
-      const find = page.getByLabel('이름 · 학교로 찾기');
+      const find = page.locator('[data-results-find]');
       const before = log.length;
       const t0 = Date.now();
       await find.fill('짜둘');

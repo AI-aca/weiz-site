@@ -20,7 +20,7 @@ import { CSV_BUTTON, csvConfirmText, csvDoneText, downloadCsv } from '../csv';
 import { EXPORT_LOG_TEXT, exportReady, logExport, mayDownload } from '../export-log';
 import { resultsCsv } from '../result-csv';
 import { FIND_WAIT_MS, RESULT_FIND_TEXT, entryFindKey, findMatches } from '../result-find';
-import { clear, emptyText, h, notice, toast, uid } from '../dom';
+import { clear, emptyBox, emptyText, emptyTitle, h, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from '../publish-check';
 import {
@@ -244,7 +244,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     clear(bulk);
     const on = rows.filter((e) => e.is_visible).length;
     status.textContent = rows.length ? `${q ? `${RESULT_FIND_TEXT.count(rows.length, all.length)} · ` : `${rows.length}줄 · `}공개 ${on} · 숨김 ${rows.length - on}` : '';
-    if (!rows.length) list.append(h('li', {}, notice(q && all.length ? RESULT_FIND_TEXT.none(q) : entries.length ? T.emptyFiltered : T.empty)));
+    if (!rows.length) list.append(h('li', {}, emptyBox(emptyTitle('합격 실적', Boolean(q && all.length) || entries.length > 0), q && all.length ? RESULT_FIND_TEXT.none(q) : entries.length ? T.emptyFiltered : T.empty)));
     for (const e of rows.slice(0, shown)) list.append(card(e));
     more.hidden = rows.length <= shown;
     const hidden = rows.filter((e) => !e.is_visible && canManage(e));

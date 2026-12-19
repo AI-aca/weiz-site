@@ -45,7 +45,7 @@
 - (해결 2026-12-15) 동의문 · 처리방침 공통 문안: 원장님 위임으로 총괄이 정한 문구로 채웠다(docs/11 2절, `src/lib/privacy.ts`). 센터별 "개인정보처리방침 문안" 자리표시 문단은 공통 문안이 맡아 지웠다.
 - 남은 것: `[시행일 — 확정 필요]` 하나(공개 날짜가 정해지면). 처리 위탁 표의 `[위탁 업무 — 확정 필요]` 는 2026-12-18 빌드에 없다(해결). 센터별 법인 · 보호책임자는 1-1.
 - 운영 공개 주소의 호스팅이 정해지면 /privacy/ 위탁 표에서 쓰지 않는 쪽(Cloudflare 또는 GitHub) 줄을 뺀다(`src/pages/privacy/index.astro` processors — 지금 배포 워크플로는 GitHub Pages, Cloudflare 는 테스트 주소 *.pages.dev).
-- 보관 기간 자동 삭제: `supabase/inquiries-retention.sql` 은 **적용하지 않음(원장님 결정 2026-12-17)** — 공개 날 실행하지 않는다. 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(삭제 요청을 받으면 바로 지운다). 지우는 방법은 두 단계(Item 160 — docs/08 "예약 숨기기 · 완전 삭제"): [숨기기](센터 관리자 · 총괄, 되돌릴 수 있음) · [완전 삭제](총괄 관리자만, 확인 창). SQL 둘 다 **운영 DB 적용됨 — 2026-12-18 03:38**(원장님 승인, 총괄이 docs/07 "예약 숨기기 · 완전 삭제 SQL 적용 순서"대로 — 시험 inquiries-delete-test.sql → 시험 audit-logs-test.sql → 적용 audit-logs.sql 다시 실행 → 시험 inquiries-hide-test.sql → 적용 inquiries-hide.sql → 적용 inquiries-delete.sql → 확인, 시험 셋 모두 mismatches=0 · audit-logs-test 는 운영 75건). 공개 날 할 일 없음.
+- 보관 기간 자동 삭제: `supabase/inquiries-retention.sql` 은 **적용하지 않음(원장님 결정 2026-12-17)** — 공개 날 실행하지 않는다. 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(삭제 요청을 받으면 바로 지운다). 지우는 방법은 두 단계(Item 160 — docs/08 "예약 숨기기 · 완전 삭제"): [숨기기](센터 관리자 · 총괄, 되돌릴 수 있음) · [완전히 지우기](총괄 관리자만, 확인 창). SQL 둘 다 **운영 DB 적용됨 — 2026-12-18 03:38**(원장님 승인, 총괄이 docs/07 "예약 숨기기 · 완전 삭제 SQL 적용 순서"대로 — 시험 inquiries-delete-test.sql → 시험 audit-logs-test.sql → 적용 audit-logs.sql 다시 실행 → 시험 inquiries-hide-test.sql → 적용 inquiries-hide.sql → 적용 inquiries-delete.sql → 확인, 시험 셋 모두 mismatches=0 · audit-logs-test 는 운영 75건). 공개 날 할 일 없음.
 
 ### 1-4. 검색·공유 설명 문구 → 페이지 메타 description — (해결)
 

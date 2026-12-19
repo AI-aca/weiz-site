@@ -20,7 +20,7 @@
  *   짝 일정 주소(#event-id)로 오면 안내 글(#post-번호)로 넘긴다.
  */
 import type { AdminContext, Mount } from '../boot';
-import { emptyText, errorText, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
+import { emptyBox, emptyText, emptyTitle, errorText, formatDateTime, formatEventAt, h, loadErrorText, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
 import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameFixQuery, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
 import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
@@ -116,7 +116,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
     h('option', { value: 'new' }, '최근 순'),
   );
   body.append(
-    h('p', { class: 'adm-intro' }, '센터 관리자가 확인을 요청한 글 · 일정, W-HUB 에서 받은 글과 숨긴 실적입니다. 실적은 직접 숨기거나 내린 줄도 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
+    h('p', { class: 'adm-intro' }, '센터 관리자가 확인을 요청한 글 · 일정, W-HUB 에서 받은 글과 숨긴 실적입니다. 실적은 직접 숨긴 줄도 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
     // 공개 글 수정 요청(묶음 ER): 표가 있을 때만 보인다(적용 전 DB 에서는 칸이 스스로 빠진다)
     editRequestSection(ctx),
     // 목록 화면 차례(총괄 결정 D4): 머리말 → 거르기 줄 → 건수 → 목록(새로 만들기 단추 없음)
@@ -166,7 +166,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
     // 빈 목록이면 건수 줄을 비운다(다른 목록과 같게). 거르지 않은 빈 목록은 "아직" 대신 처리 끝난 대기열 말(총괄 결정, 재작업 2)
     const filtered = Boolean(filters.kind || filters.center);
     count.textContent = shown.length ? `${shown.length}건` : '';
-    list.replaceChildren(...(shown.length ? shown.map((x) => queueCard(x, ctx)) : [h('li', {}, notice(filtered ? emptyText('확인 대기', true) : '확인을 기다리는 글이 없습니다.'))]));
+    list.replaceChildren(...(shown.length ? shown.map((x) => queueCard(x, ctx)) : [h('li', {}, emptyBox(emptyTitle('확인 대기', filtered), filtered ? emptyText('확인 대기', true) : '확인을 기다리는 글이 없습니다.'))]));
     markWarns();
   };
   // 글 카드의 참고 경고(이름 · 이름 의심 · 말투 — ../review-warnings.ts). 검사 모듈은 늦게 받아 목록 첫 그림을 늦추지 않는다.
@@ -370,7 +370,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       part === 'event'
         ? [
             ['제목', str(row.title)],
-            ['일시', formatDateTime(str(row.event_at))],
+            ['일시', formatEventAt(str(row.event_at))],
             ['장소', str(row.location)],
             ['정원', typeof row.capacity === 'number' ? `${row.capacity}명` : ''],
             ['내용', str(row.body)],
@@ -672,7 +672,7 @@ function eventBox(event: Row, post: Row): HTMLElement {
   const pairs: [string, string][] = [
     ['종류', isEventKind(event.kind) ? EVENT_KIND_LABEL[event.kind] : ''],
     ['일정 제목', str(event.title)],
-    ['일시', `${formatDateTime(str(event.event_at))}${end ? ` – ${end}` : ''}`],
+    ['일시', `${formatEventAt(str(event.event_at))}${end ? ` – ${end}` : ''}`],
     ['신청 마감', formatDateTime(str(event.apply_until) || str(event.event_at))],
     ['장소', str(event.location)],
     ['대상', target],
