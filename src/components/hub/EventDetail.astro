@@ -28,7 +28,7 @@ const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 const Heading = event ? 'h1' : 'h2';
 
 const state = event ? eventState(event, Date.now()) : 'open';
-const boxHtml = event ? evHtml(eventBoxNode(event, state)) : '';
+const boxHtml = event ? evHtml(eventBoxNode(event, state, true)) : '';
 ---
 
 <article
@@ -46,7 +46,7 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state)) : '';
     <p class="detail__owner" data-f="owner">{event ? `${eventOwnerLabel(event.center_id, names)} · ${EVENT_KIND_LABEL[event.kind]}` : ''}</p>
     <Heading id="event-title" class="detail__title" data-f="title">{event?.title ?? '설명회'}</Heading>
     {/* 일정 상자: 빌드 때 그리고(정적), 브라우저가 지금 시각으로 다시 그린다(redrawEventBox) — 조회 모드는 브라우저가 처음 그린다 */}
-    <div class="detail__box ev-box-host" data-ev-host set:html={boxHtml} />
+    <div class="detail__box ev-box-host" data-ev-host data-ev-list set:html={boxHtml} />
     <p class="detail__body" data-f="body" hidden={!event?.body}>{event?.body ?? ''}</p>
     <p class="detail__notice" data-notice hidden={!noticeHref}>
       <a href={noticeHref ?? '/events/'} data-notice-link>안내 글 보기 <span aria-hidden="true">→</span></a>
