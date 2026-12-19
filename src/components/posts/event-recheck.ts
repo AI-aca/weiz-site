@@ -37,46 +37,19 @@ export async function recheckEvent(root: HTMLElement, eventId: string): Promise<
 }
 
 /**
- * 설명회 상세(/events/{id}/ 의 article[data-event-detail])를 바로 보기 창에 넣었을 때(묶음 4): 상태 줄 · [참석 예약]을 지금 시각으로 다시 판정한다.
- * 상세 화면 스크립트(hub EventDetail.astro)와 같은 규칙 — 빈 응답이면 공개 끝남, 읽기 실패면 빌드 때 일정(data-event)으로.
+ * 설명회 상세(/events/{id}/ 의 article[data-event-detail])를 바로 보기 창에 넣었을 때(묶음 4): 일정 상자(상태 · [참석 예약])를 지금 시각으로 다시 그린다.
+ * 상세 화면 스크립트(hub EventDetail.astro)와 같은 규칙 · 같은 부품(post-event.ts redrawEventBox — 글 안 일정 상자와 같음, 화면 통일 가2) —
+ * 빈 응답이면 공개 끝남, 읽기 실패면 빌드 때 일정(data-event)으로.
  */
 export async function recheckDetail(root: HTMLElement, eventId: string): Promise<void> {
-  const q = (sel: string) => root.querySelector<HTMLElement>(sel);
+  const host = root.querySelector<HTMLElement>('[data-ev-host]');
   const [loaded, ev] = await Promise.all([fetchPostEvent(eventId), import('../../lib/post-event')]);
   const judge = (event: import('../../lib/post-event').PostEvent) => {
-    const state = ev.eventState(event, Date.now());
-    // 일시도 보는 때 기준으로(연도는 "올해가 아니면" — 빌드 때 굳은 글자는 해가 바뀌면 틀릴 수 있다)
-    const date = q('[data-f="date"]');
-    if (date) date.textContent = ev.eventWhen(event);
-    const targetText = ev.eventTargetText(event);
-    const targetEl = q('[data-f="target"]');
-    const targetRow = q('[data-row="target"]');
-    if (targetEl) targetEl.textContent = targetText ?? '';
-    if (targetRow) targetRow.hidden = !targetText;
-    const enrBox = q('[data-enrolled]');
-    const enrNote = q('[data-f="enrolled-note"]');
-    if (enrBox) enrBox.hidden = !event.enrolled_only;
-    if (enrNote) enrNote.textContent = event.enrolled_only ? ev.enrolledNoticeText(event.kind) : '';
-    const line = q('[data-f="state"]');
-    if (line) {
-      line.textContent = ev.eventStateText(event, state);
-      line.dataset.state = state;
-    }
-    const reserve = q('[data-reserve]');
-    if (reserve) reserve.hidden = state !== 'open';
-    q('[data-reserve-link]')?.setAttribute('href', ev.eventReserveHref(event));
+    if (host) ev.redrawEventBox(host, event, ev.eventState(event, Date.now()));
   };
   if (loaded.ok && loaded.data) judge(loaded.data);
   else if (loaded.ok) {
-    const line = q('[data-f="state"]');
-    if (line) {
-      line.textContent = ev.EVENT_GONE_STATE;
-      line.dataset.state = 'closed';
-    }
-    const gone = q('[data-gone]');
-    if (gone) gone.hidden = false;
-    const reserve = q('[data-reserve]');
-    if (reserve) reserve.hidden = true;
+    if (host) ev.markEventBoxGone(host);
   } else {
     let built: unknown = null;
     try {

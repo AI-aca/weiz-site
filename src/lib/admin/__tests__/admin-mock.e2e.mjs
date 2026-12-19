@@ -268,7 +268,7 @@ async function main() {
       assert.ok(head.find((l) => l.table === 'inquiries' && l.search.includes('center_id=eq.songdo')), '예약 건수 조회에 송도 필터가 없습니다');
       assert.deepEqual(
         await page.locator('.adm-nav a').allTextContents(),
-        ['대시보드', '예약함', '공지사항', '센터 이야기', '설명회·간담회', '합격 실적', '센터 정보'],
+        ['대시보드', '예약함', '공지사항', '센터 이야기', '설명회·간담회·행사', '합격 실적', '센터 정보'],
         '센터 관리자 메뉴',
       );
       assert.equal(await page.locator('[data-admin-scope]').isVisible(), false, '센터 관리자에게 센터 선택이 보입니다');
@@ -581,7 +581,7 @@ async function main() {
       await page.locator('[data-review-count]').waitFor();
       assert.deepEqual(
         (await page.locator('.adm-nav a').allTextContents()).map((t) => t.replace(/\d+건$/, '')),
-        ['대시보드', '확인 대기', '예약함', '공지사항', '센터 이야기', '설명회·간담회', '합격 실적', '입시정보', '센터 정보', '관리자 계정', '활동 로그'],
+        ['대시보드', '확인 대기', '예약함', '공지사항', '센터 이야기', '설명회·간담회·행사', '합격 실적', '입시정보', '센터 정보', '관리자 계정', '활동 로그'],
       );
       await page.getByText('아직 공지사항 글이 없습니다.').waitFor();
       const list = log.find((l) => l.method === 'GET' && l.table === 'posts');
@@ -1590,14 +1590,14 @@ async function main() {
         assert.match(await first.textContent(), /\[가짜\] 3층 강의실/);
         const second = page.locator('.adm-card').nth(1);
         assert.deepEqual(await first.locator('.adm-badges').first().locator('.adm-badge').allTextContents(), ['공개']);
-        assert.deepEqual(await second.locator('.adm-badges').first().locator('.adm-badge').allTextContents(), ['임시저장', '지난 설명회']);
+        assert.deepEqual(await second.locator('.adm-badges').first().locator('.adm-badge').allTextContents(), ['임시저장', '지난 일정']);
         assert.equal(await page.getByRole('button', { name: '보이기' }).count(), 0, '예전 보이기 버튼이 남아 있습니다');
         assert.equal(await first.getByRole('button', { name: '열어 보기' }).count(), 1, '공개 일정은 운영실이 고칠 수 없다');
         await page.screenshot({ path: path.join(OUT, `events-list-${width}.png`), fullPage: true });
         await checkScreen(page, `설명회 목록 ${width}`, width);
 
         // 5단계 ②: [새 설명회] 대화상자 없음 → 글 만들기(설명회·간담회 틀)로
-        assert.equal(await page.getByRole('button', { name: '새 설명회' }).count(), 0, '[새 설명회] 대화상자가 남아 있습니다');
+        assert.equal(await page.getByRole('button', { name: '새 일정' }).count(), 0, '[새 일정] 대화상자가 남아 있습니다');
         assert.equal(await page.locator('[data-new-link]').getAttribute('href'), '/admin/write/?from=events&template=event_notice');
 
         await page.locator('.adm-card').first().getByRole('button', { name: '열어 보기' }).click();
@@ -1623,10 +1623,10 @@ async function main() {
       await page.getByText('[가짜] 통합 설명회').waitFor();
       const list = log.find((l) => l.method === 'GET' && l.table === 'events');
       assert.ok(!list.search.includes('center_id='), '통합 범위에서 센터를 거르면 안 됩니다');
-      assert.deepEqual(await page.locator('.adm-card').first().locator('.adm-badges').first().locator('.adm-badge').allTextContents(), ['공개', '통합', '통합 설명회']);
+      assert.deepEqual(await page.locator('.adm-card').first().locator('.adm-badges').first().locator('.adm-badge').allTextContents(), ['공개', '통합', '통합 일정']);
       // 통합 일정의 [마감] · 신청 수는 원장님에게 보인다(운영실은 통합 일정을 바꿀 수 없다 — RLS)
       assert.equal(await page.locator('.adm-card').first().locator('[data-row-action="close"]').count(), 1);
-      assert.equal(await page.getByRole('button', { name: '새 설명회' }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: '새 일정' }).count(), 0);
     });
 
     // ── 확인 대기(2단계-나): 원장님 대시보드 · 확인 대기 목록 · 글 확인 · 공개 버튼 자동 검사 / 운영실 대시보드 ──

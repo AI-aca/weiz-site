@@ -7,6 +7,7 @@ import path from 'node:path';
 import { BANNED_PHRASES } from '../../src/lib/content-rules.ts';
 import { PROMPT_MARKER } from '../../supabase/functions/_shared/prompt-marker.ts';
 import { checkRemovedFeatures, isRemovedFeaturesTarget } from './removed-features.mjs';
+import { checkEventNames, isEventNamesTarget } from './event-names.mjs';
 import { checkInvokeSignal, checkSupabaseTimeout, isInvokeTarget } from './fetch-timeout.mjs';
 import { findExaggeration } from '../../src/lib/tone.ts';
 
@@ -538,6 +539,13 @@ export const rules = [
     scope: 'both',
     applies: isRemovedFeaturesTarget,
     check: checkRemovedFeatures,
+  },
+  {
+    // 일정 묶음 이름 하나("설명회·간담회·행사", 줄여 "일정") — 코드 문자열(관리자 포함) · 빌드된 화면. 화면 통일 가6, scripts/check/event-names.mjs
+    id: 'event-names',
+    scope: 'both',
+    applies: isEventNamesTarget,
+    check: checkEventNames,
   },
   {
     // 로고 자리: 머리 · 관리자 머리 = 원 + W(<Logo mark>), 바닥 = 전체 로고(mark 없음). 원장님 결정 2026-12-15. 아이콘은 scripts/logo.mjs 가 원 + W 로 만든다.

@@ -171,7 +171,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   const queueBox = ctx.isOwner
     ? h('section', { class: 'adm-section', 'aria-labelledby': 'adm-queue', 'data-dashboard-queue': '' }, h('h2', { id: 'adm-queue', class: 'adm-h2' }, '확인 대기 · 오래된 순'))
     : null;
-  const weekBox = h('section', { class: 'adm-section', 'aria-labelledby': 'adm-week' }, h('h2', { id: 'adm-week', class: 'adm-h2' }, '이번 주 설명회'));
+  const weekBox = h('section', { class: 'adm-section', 'aria-labelledby': 'adm-week' }, h('h2', { id: 'adm-week', class: 'adm-h2' }, '이번 주 일정'));
   const viewsBox = h(
     'section',
     { class: 'adm-section', 'aria-labelledby': 'adm-views', 'data-dashboard-views': '' },
@@ -275,12 +275,12 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   }
 
   if (ev.error) {
-    weekBox.append(notice(`설명회를 불러오지 못했습니다. ${loadErrorText(ev.error)}`, 'error'));
+    weekBox.append(notice(`일정을 불러오지 못했습니다. ${loadErrorText(ev.error)}`, 'error'));
     return;
   }
   const rows = (ev.data ?? []) as { id: string; title: string; event_at: string; location: string | null; center_id: string | null; capacity?: unknown; is_closed?: unknown; closed_reason?: unknown }[];
   if (rows.length === 0) {
-    weekBox.append(notice('이번 주 설명회가 없습니다.'));
+    weekBox.append(notice('이번 주 일정이 없습니다.'));
     return;
   }
   // 신청 수(취소 · 불참 빼고) — 못 세면 "신청 —"
@@ -302,7 +302,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
           r.location ? h('p', { class: 'adm-card__meta' }, r.location) : null,
           h('p', { class: 'adm-card__meta', 'data-week-seat': '' }, seat(r, i)),
           // 그 일정 열기(설명회·간담회 목록의 #edit-{id} — 안내 글이 있는 일정은 글 만들기 화면으로 이어진다, resource.ts openFromHash)
-          h('div', { class: 'adm-card__actions' }, h('a', { class: 'adm-btn', href: `/admin/events/#edit-${r.id}`, 'data-week-open': r.id }, '설명회·간담회에서 보기')),
+          h('div', { class: 'adm-card__actions' }, h('a', { class: 'adm-btn', href: `/admin/events/#edit-${r.id}`, 'data-week-open': r.id }, '설명회·간담회·행사에서 보기')),
         ),
       ),
     ),

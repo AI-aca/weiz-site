@@ -199,7 +199,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await mock(page, ref, { admin: MANAGER, tables: t });
     await page.goto(`${base}/admin/events/`);
     await page.locator('[data-apply]').first().waitFor();
-    assert.equal(await page.getByRole('button', { name: '새 설명회' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: '새 일정' }).count(), 0);
     assert.equal(await page.locator('[data-new-link]').getAttribute('href'), '/admin/write/?from=events&template=event_notice');
     assert.equal(await page.locator('.adm-card [data-row-edit]').getAttribute('href'), '/admin/write/?id=801&from=events');
     assert.equal(await page.locator('[data-standalone]').count(), 0);
@@ -261,7 +261,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
       await requestPair(page);
       assert.equal(t.posts[0].status, 'pending');
       assert.equal(await listBtn(page).getAttribute('href'), '/admin/events/');
-      assert.equal((await listBtn(page).textContent()).trim(), '설명회·간담회 목록으로');
+      assert.equal((await listBtn(page).textContent()).trim(), '설명회·간담회·행사 목록으로');
       assert.equal(await page.locator('[data-action="new"]').last().getAttribute('href'), '/admin/write/?from=events&template=event_notice');
       assert.equal(await page.locator('.adm-nav__link[aria-current="page"]').getAttribute('href'), '/admin/events/');
       await checkScreen(page, `설명회 짝 글 확인 요청 완료(설명회에서) ${width}`, width);
@@ -515,6 +515,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await mock(page, ref, { admin: OWNER, tables: t });
     await page.goto(`${base}/admin/write/?id=801`);
     await page.locator('[data-pair-manage] [data-action="delete"]').click();
+    // DB 가 보낸 한국어 거절 문구는 그대로 보인다(supabase/event-notice.sql — 운영 DB 문구는 이 PR 범위 밖이라 그대로)
     await page.getByText('신청이 있는 설명회·간담회는 지울 수 없습니다. 내리기를 쓰세요.').waitFor();
     assert.equal(t.posts.length, 1);
   });
@@ -605,7 +606,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     const log = await mock(page, ref, { admin: MANAGER, tables: pair('published', { center_id: null }, { center_id: null }) });
     await page.goto(`${base}/admin/write/?id=801`);
     await page.locator('[data-lock-note]').waitFor();
-    assert.equal(await page.locator('[data-lock-note]').textContent(), '5개 센터 통합 설명회·간담회는 총괄 관리자만 고치거나 내리거나 마감할 수 있습니다.');
+    assert.equal(await page.locator('[data-lock-note]').textContent(), '5개 센터 통합 일정은 총괄 관리자만 고치거나 내리거나 마감할 수 있습니다.');
     assert.equal(await page.locator('[data-action="unpublish"]').count(), 0, '운영실에게 통합 짝 [내리기]가 보입니다');
     assert.equal(await page.locator('[data-write-step="info"]').count(), 0);
     assert.equal(log.filter((l) => l.method === 'PATCH' || (l.method === 'POST' && !/^(token|user)$/.test(l.table))).length, 0);

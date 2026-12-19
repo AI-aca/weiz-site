@@ -1,7 +1,7 @@
 // 화면끼리 같은 요소 검사(same-rules.mjs) 자가 시험: 같은 값이면 통과, 한 곳만 다르게 고치면 실패하는지
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkSame } from './same-rules.mjs';
+import { checkActions, checkNavNow, checkSame } from './same-rules.mjs';
 
 const head = (tag = 'h2', kicker = null) => ({ tag, fs: 30, fw: '700', ls: '-0.9px', lh: '39px', kicker });
 const kicker = { text: '다섯 개 센터 통합', fs: 13, fw: '700', color: 'rgb(1, 2, 3)', gap: 4 };
@@ -169,3 +169,41 @@ for (const [name, mutate] of Object.entries(cases)) {
     assert.ok(checkSame(v).fails.length >= 1, name);
   });
 }
+
+// 같은 글자 행동 단추(화면 통일 가1 · A-2): 첫 화면 56/16 · 본문 52/16 · 카드끼리 같음 · 화살표 없음 · 바탕 같음
+const act = (o) => ({ page: '/', width: 360, text: '참석 예약', arrow: false, bg: 'gold', h: 52, fs: 16, fw: 700, where: 'body', ...o });
+const actsOk = () => [
+  act({ where: 'hero', h: 56 }),
+  act({ page: '/events/x/' }),
+  act({ page: '/songdo/notices/231/' }),
+  act({ page: '/events/', where: 'card', h: 44, fs: 14, bg: 'navy' }),
+  act({ page: '/songdo/notices/', where: 'card', h: 44, fs: 14, bg: 'navy' }),
+  act({ text: '진단 테스트 예약', where: 'hero', h: 56 }),
+  act({ text: '진단 테스트 예약', page: '/admission/302/' }),
+];
+test('같은 글자 단추: 같은 규칙이면 통과, 화살표 · 크기 · 바탕 · 카드끼리 다름은 실패', () => {
+  assert.deepEqual(checkActions(actsOk()).fails, []);
+  const bad = (i, o, re) => {
+    const xs = actsOk();
+    xs[i] = { ...xs[i], ...o };
+    assert.match(checkActions(xs).fails.join('\n'), re);
+  };
+  bad(2, { arrow: true }, /화살표/);
+  bad(1, { fs: 15 }, /크기/);
+  bad(0, { h: 52 }, /크기/);
+  bad(6, { h: 56 }, /크기/);
+  bad(1, { bg: 'navy' }, /바탕/);
+  bad(4, { h: 52 }, /카드 안 작은 단추/);
+  bad(5, { fw: 600 }, /굵기/);
+  assert.match(checkActions(actsOk().filter((a) => a.text !== '진단 테스트 예약')).fails.join('\n'), /못 찾음/);
+});
+
+test('머리 메뉴 지금 쪽: 같은 주소 · 하위 쪽 링크만 aria-current + 금색 700', () => {
+  const links = (cur) => ['/#brand', '/results/', '/admission/', '/events/'].map((href) => ({ href, current: href === cur ? 'page' : null, color: href === cur ? 'gold' : 'ink', fw: href === cur ? 700 : 500 }));
+  const nav = { '/results/@1440': { path: '/results/', links: links('/results/'), accent: 'gold' }, '/@1440': { path: '/', links: links(null), accent: 'gold' } };
+  assert.deepEqual(checkNavNow(nav).fails, []);
+  assert.match(checkNavNow({ x: { path: '/events/abc/', links: links(null), accent: 'gold' } }).fails.join(), /aria-current 없음/);
+  assert.match(checkNavNow({ x: { path: '/', links: links('/results/'), accent: 'gold' } }).fails.join(), /아닌/);
+  const dull = links('/results/').map((l) => (l.current ? { ...l, color: 'ink' } : l));
+  assert.match(checkNavNow({ x: { path: '/results/', links: dull, accent: 'gold' } }).fails.join(), /표시/);
+});

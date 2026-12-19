@@ -35,7 +35,7 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = [
     items: [
       { key: 'notices', label: '공지사항', href: '/admin/notices/' },
       { key: 'stories', label: '센터 이야기', href: '/admin/stories/' },
-      { key: 'events', label: '설명회·간담회', href: '/admin/events/' },
+      { key: 'events', label: '설명회·간담회·행사', href: '/admin/events/' },
       { key: 'results', label: '합격 실적', href: '/admin/results/' },
       { key: 'admission', label: '입시정보', href: '/admin/admission/', ownerOnly: true },
     ],

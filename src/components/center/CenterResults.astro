@@ -38,7 +38,7 @@ const preparing = cells.length === 0;
     <p class="board__empty" data-empty hidden={!preparing}>{preparing ? RESULTS_PREPARING : null}</p>
     <div data-body hidden={preparing}>
       <dl class="board__stats" data-board data-motion="stat-count" style={boardFitStyle(cells.map((c) => c.n))} set:html={boardHtml(cells)} />
-      <a class="board__more" href={resultsHref(center.id)}>실적 전체 보기 <span aria-hidden="true">→</span></a>
+      <a class="more-link board__more" href={resultsHref(center.id)}>실적 전체 보기 <span aria-hidden="true">→</span></a>
     </div>
   </div>
 </section>

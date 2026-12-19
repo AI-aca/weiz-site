@@ -269,7 +269,7 @@ export const RESUME_OTHER = {
 } as const;
 
 const EVENTS_HREF = '/admin/events/';
-const EVENTS_LIST_LABEL = '설명회·간담회 목록으로';
+const EVENTS_LIST_LABEL = '설명회·간담회·행사 목록으로';
 const EVENTS_NEW_HREF = '/admin/write/?from=events&template=event_notice';
 
 /** 공개 글의 센터 칸(잠김) 도움말 */
@@ -4198,7 +4198,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
                 ? SAVED_FIX_TEXT
                 : SITE_TEXT.now
               : isEv()
-                ? `총괄 관리자가 공개하면 안내 글은 홈페이지 ${POST_TYPE_LABEL[type]}에, 일정은 설명회 목록에 함께 올라갑니다. 돌려보내면 사유와 함께 둘 다 임시저장으로 돌아옵니다.`
+                ? `총괄 관리자가 공개하면 안내 글은 홈페이지 ${POST_TYPE_LABEL[type]}에, 일정은 설명회·간담회·행사 일정 목록에 함께 올라갑니다. 돌려보내면 사유와 함께 둘 다 임시저장으로 돌아옵니다.`
                 : `총괄 관리자가 공개하면 홈페이지 ${POST_TYPE_LABEL[type]}에 올라갑니다. 돌려보내면 사유와 함께 이 글이 임시저장으로 돌아옵니다.`,
           ),
         ),
@@ -4238,7 +4238,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       scope,
       footer([
         h('a', { class: 'adm-btn', href: listHref(), 'data-action': 'list' }, fromEvents() ? EVENTS_LIST_LABEL : `${POST_TYPE_LABEL[type]} 목록으로`),
-        h('a', { class: 'adm-btn adm-btn--primary', href: fromEvents() ? EVENTS_NEW_HREF : `/admin/write/?from=${type}`, 'data-action': 'new' }, fromEvents() ? '새 설명회·간담회 만들기' : '새 글 만들기'),
+        h('a', { class: 'adm-btn adm-btn--primary', href: fromEvents() ? EVENTS_NEW_HREF : `/admin/write/?from=${type}`, 'data-action': 'new' }, fromEvents() ? '새 설명회·간담회·행사 만들기' : '새 글 만들기'),
       ]),
     );
   }

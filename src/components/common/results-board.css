@@ -170,24 +170,10 @@
 }
 
 /* "실적 전체 보기": 골드 알약 단추 */
+/* "실적 전체 보기 →": 다른 구역 [전체 보기 →]와 같은 흰 테두리 알약(.more-link, global.css — 노랑은 예약 행동 단추에만, 화면 통일 점검 2026-12-19 A-2).
+   자리는 숫자판 다음 구역 끝(숫자를 다 본 뒤 누르게) */
 .board__more {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--tap);
   margin-top: 20px;
-  padding: 0 22px;
-  border-radius: var(--radius-pill);
-  background: var(--c-gold);
-  color: var(--c-ink);
-  font-size: 15px;
-  font-weight: 700;
-  text-decoration: none;
-}
-
-.board__more:hover {
-  color: var(--c-ink);
-  background: var(--c-accent-soft);
 }
 
 /* 넓은 화면: 칸 수(1~5)와 상관없이 한 줄 · 같은 너비(빈 칸 없음) */

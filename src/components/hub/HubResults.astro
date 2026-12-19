@@ -35,7 +35,7 @@ const ready = cells.length > 0;
     {/* 숫자가 있으면 글자 없이(숨은 '준비 중입니다'를 HTML 에 남기지 않음), 다시 조회해 0이 되면 아래 스크립트가 넣는다 */}
     <p class="board__empty" data-empty hidden={ready}>{ready ? null : RESULTS_PREPARING}</p>
 
-    <a class="board__more" href="/results/">
+    <a class="more-link board__more" href="/results/">
       실적 전체 보기 <span aria-hidden="true">→</span>
     </a>
   </div>
@@ -74,7 +74,7 @@ const ready = cells.length > 0;
 
 <style>
   /* 확정 톤 시안 G(2026-12-11): 밝은 바탕 구역, 제목 가운데 + 작은 라벨, 영재학교 · 과학고는 남색 칸 + 골드 숫자, 나머지는 흰 칸 + 남색 숫자,
-     "실적 전체 보기"는 골드 알약. 칸 크기 · 숫자 크기 규칙(PR #96)은 그대로 두고 색 · 모양만 입혔다:
+     "실적 전체 보기"는 다른 구역 [전체 보기 →]와 같은 흰 테두리 알약(.more-link — 화면 통일 2026-12-19, 전에는 골드). 칸 크기 · 숫자 크기 규칙(PR #96)은 그대로 두고 색 · 모양만 입혔다:
      칸은 서로 붙어 있고(줄을 합치면 판 너비 · 줄 첫 칸 말고 왼쪽 선 1px · 모든 칸 아래 선 1px — 선은 투명),
      보이는 둥근 칸은 칸 안쪽에 --board-inset 만큼 들여 그린 바탕(::before)이다. 그래서 칸 사이가 2 × --board-inset 만큼 벌어져 보인다. */
   .board {

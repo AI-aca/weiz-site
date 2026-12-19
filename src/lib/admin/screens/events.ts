@@ -27,7 +27,7 @@ export const APPLICANTS_TEXT = '신청자 보기';
 
 /** 목록 위 안내(묶음 SX 유무에 따라 끝 문장이 다르다 — 목록을 읽은 뒤 맞춘다) */
 export const EVENTS_NOTE = {
-  base: '설명회·간담회는 글 만들기의 "설명회·간담회" 틀로 일정과 안내 글을 함께 만듭니다.',
+  base: '설명회·간담회·행사는 글 만들기의 "설명회·간담회·행사" 틀로 일정과 안내 글을 함께 만듭니다.',
   manual: '정원이 차도 저절로 닫히지 않습니다. 신청 수를 보고 [마감]을 누르세요.',
   auto: `정원을 채우는 신청이 들어오면 저절로 마감됩니다. ${REOPEN_RULE}`,
 } as const;
@@ -135,7 +135,7 @@ export function eventsScreenConfig(): ResourceConfig {
     newLink: {
       // 설명회·간담회 틀이 골라진 채 주요 정보 걸음으로(재작업 2). ← 목록으로는 설명회 목록(write.ts listHref)
       href: '/admin/write/?from=events&template=event_notice',
-      label: '새 설명회·간담회 만들기',
+      label: '새 설명회·간담회·행사 만들기',
       note: EVENTS_NOTE.base,
     },
     enrich,
