@@ -143,7 +143,7 @@ const PLACE: Record<CountPlace['key'], { label: string; href: string | null }> =
   notice: { label: POST_TYPE_LABEL.notice, href: '/admin/notices/' },
   story: { label: POST_TYPE_LABEL.story, href: '/admin/stories/' },
   // 설명회·간담회 안내 글(짝)은 설명회·간담회 목록에서 일정과 한 줄로 본다
-  event: { label: '설명회·간담회', href: '/admin/events/' },
+  event: { label: '설명회·간담회·행사', href: '/admin/events/' },
   result: { label: '옛 합격 실적', href: null },
 };
 

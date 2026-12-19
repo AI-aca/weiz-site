@@ -10,17 +10,22 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { FAKE_TABLES } from '../../verify/fake-data.mjs';
+import { EV_OPEN, FAKE_TABLES } from '../../verify/fake-data.mjs';
 import { ROOT, launch, openPage, settle, startPreview, withPosts } from './harness.mjs';
 import { idle } from '../lib/stall-safe.mjs';
 import { chipRowsInPage, sectionsInPage } from './extract.mjs';
-import { CARD_ROWS, ROW_COLUMNS_1440, checkSame } from './same-rules.mjs';
+import { ACTION_LOOK, CARD_ROWS, ROW_COLUMNS_1440, checkSame } from './same-rules.mjs';
 
 const PORT = Number(process.env.UI_SAME_PORT ?? 4492);
 const WIDTHS = [360, 1440];
 /** 같은 요소가 나오는 방문자 화면 */
 const PAGES = ['/', '/songdo/', '/notices/', '/songdo/notices/', '/songdo/stories/', '/admission/', '/events/', '/results/', '/reserve/', '/privacy/'];
 const CHIP_PAGES = ['/notices/', '/songdo/notices/', '/songdo/stories/', '/admission/', '/results/'];
+/** 같은 글자 행동 단추가 나오는 쪽: 통합 · 센터 첫 화면, 일정 목록 · 상세, 일정 안내 글(상자 · 아래 상자), 공지 목록 카드, 틀 예약 상자 · 글 화면 아래 한 줄 */
+const ACTION_PAGES = ['/', '/songdo/', '/events/', `/events/${EV_OPEN}/`, '/songdo/notices/231/', '/songdo/notices/', '/songdo/notices/211/', '/songdo/stories/101/', '/admission/302/'];
+const ACTION_LABELS = Object.keys(ACTION_LOOK);
+/** 통합 머리 메뉴 지금 쪽 표시를 보는 쪽(하위 쪽 포함) */
+const NAV_PAGES = ['/', '/results/', '/events/', `/events/${EV_OPEN}/`, '/admission/', '/admission/302/', '/reserve/'];
 
 const { base, stop } = await startPreview(PORT);
 const browser = await launch();
@@ -359,6 +364,49 @@ try {
       v.lazy['요청 막힘 /songdo/@360'] = { loaded: await loadedOf(page, ['results', 'stories', 'notice']), ms: Date.now() - t, before, after: await cards(), deadline: DEADLINE + 5000 };
       await context.close();
     }
+  }
+  // 같은 글자 행동 단추(화면 통일 가1 · A-2, same-rules.mjs ACTION_LOOK): [참석 예약] · [진단 테스트 예약] 이 나오는 쪽마다 바탕 · 높이 · 글자 · 끝 →
+  v.actions = [];
+  for (const width of WIDTHS) {
+    for (const p of ACTION_PAGES) {
+      const { page, context } = await openPage(browser, base + p, { width });
+      await settle(page);
+      await page.waitForFunction(() => !document.querySelector('[data-event-detail][data-mode="static"]') || document.querySelector('[data-event-detail]').dataset.evReady, null, { timeout: 10_000 }).catch(() => undefined);
+      const found = await page.evaluate((labels) => {
+        const norm = (t) => t.replace(/\s+/g, ' ').trim();
+        return [...document.querySelectorAll('main a, main button')]
+          .filter((e) => e.getClientRects().length && !e.closest('[hidden]'))
+          .map((e) => {
+            const full = norm(e.textContent ?? '');
+            const text = norm(full.replace(/→\s*$/, ''));
+            if (!labels.includes(text)) return null;
+            const cs = getComputedStyle(e);
+            const where = e.closest('.hero') ? 'hero' : e.closest('.events__card, .pcard') ? 'card' : 'body';
+            return { text, arrow: /→\s*$/.test(full), bg: cs.backgroundColor, h: Math.round(e.getBoundingClientRect().height), fs: parseFloat(cs.fontSize), fw: Number(cs.fontWeight), where };
+          })
+          .filter(Boolean);
+      }, ACTION_LABELS);
+      for (const a of found) v.actions.push({ page: p, width, ...a });
+      await context.close();
+    }
+  }
+  // 통합 머리 메뉴 지금 쪽 표시(화면 통일 D, same-rules.mjs checkNavNow): PC 메뉴 링크마다 aria-current · 색 · 굵기, 센터 머리 금색(--c-accent)
+  v.navNow = {};
+  for (const p of NAV_PAGES) {
+    const { page, context } = await openPage(browser, base + p, { width: 1440 });
+    v.navNow[`${p}@1440`] = await page.evaluate((path) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--c-accent)';
+      document.body.append(probe);
+      const accent = getComputedStyle(probe).color;
+      probe.remove();
+      const links = [...document.querySelectorAll('.site-header__desk a')].map((a) => {
+        const cs = getComputedStyle(a);
+        return { href: a.getAttribute('href') ?? '', current: a.getAttribute('aria-current'), color: cs.color, fw: Number(cs.fontWeight) };
+      });
+      return { path, links, accent };
+    }, p);
+    await context.close();
   }
 } finally {
   await browser.close();

@@ -123,7 +123,7 @@ test('D8 빈 목록 문구: 두 가지 꼴 · 조사 맞춤', () => {
   assert.equal(emptyProblem('아직 예약이 없습니다.'), null);
   assert.equal(emptyProblem('조건에 맞는 공지사항 글이 없습니다.'), null);
   assert.equal(emptyProblem('아직 관리자가 없습니다.'), null);
-  assert.equal(emptyProblem('아직 이번 주 설명회가 없습니다.'), null);
+  assert.equal(emptyProblem('아직 이번 주 일정이 없습니다.'), null);
   // 재작업 2 예외(INTENDED.emptyText)는 검사에서 통과
   const ok = run([page('review', [item('notice', 'adm-notice', '확인을 기다리는 글이 없습니다.', { fs: 16 }, 'main', 'adm-notice adm-notice--empty')])]);
   assert.equal(ok.fails.filter((f) => f.startsWith('빈 목록 문구(D8)')).length, 0, ok.fails.join('\n'));

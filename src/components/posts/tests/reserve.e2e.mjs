@@ -269,7 +269,7 @@ test('설명회 안내 글 카드: 신청 받는 중 · 마감일 + [참석 예�
     const { page, errors, context } = await open('/songdo/notices/', width);
     await settle(page);
     const open_ = card(page, '[가짜] 중등 학부모 간담회 안내');
-    assert.match(await open_.locator('[data-slot="ev-state"]').textContent(), /^신청\s받는\s중\s·\s5월\s13일\u2060\([일월화수목금토]\)\s마감$/);
+    assert.match(await open_.locator('[data-slot="ev-state"]').textContent(), /^신청\s받는\s중\s·\s2099년\s5월\s13일\u2060\([일월화수목금토]\)\s마감$/);
     const btn = open_.locator('[data-slot="ev-reserve"]');
     assert.equal(await btn.isVisible(), true);
     assert.equal(await btn.getAttribute('href'), `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
@@ -684,7 +684,8 @@ test('설명회 일정(/events/ · 통합 메인): 카드 + 상태 · 마감일 
     const cards = page.locator('#events .events__card');
     const states = await cards.locator('.events__state').allTextContents();
     assert.equal(states.length, 3, '다가오는 일정 3개(지난 일정 제외)');
-    assert.match(states[0], /^신청\s받는\s중\s·\s5월\s13일/);
+    // 일정(2099년)이 올해가 아니라 마감 날짜에 해를 붙인다(화면 통일 B-4)
+    assert.match(states[0], /^신청\s받는\s중\s·\s2099년\s5월\s13일/);
     assert.equal(states[1], '신청 마감');
     assert.equal(states[2], '신청 받는 중');
     assert.deepEqual(await cards.locator('.events__kind').allTextContents(), ['간담회', '설명회', '설명회']);
@@ -701,7 +702,7 @@ test('설명회 일정(/events/ · 통합 메인): 카드 + 상태 · 마감일 
     assert.equal(await page.locator('[id="event"]').count(), 1, '상세 id 가 겹치지 않음');
     await axe(page, `설명회 상세 창 ${width}`);
     await shot(page, `events-modal-${width}.png`);
-    await page.locator('dialog.pmodal [data-reserve-link]').click();
+    await page.locator('dialog.pmodal .post-ev__btn').click();
     await reserveReady(page);
     assert.equal(await page.locator('dialog.pmodal #pmodal-title').textContent(), '참석 예약');
     await shot(page, `events-modal-reserve-${width}.png`);
@@ -1223,12 +1224,22 @@ test('재원생 대상 배지: /reserve/ · 통합 메인 · 센터 페이지 �
     }
     {
       const { page, context } = await open(`/events/${EV_HUB}/`, width);
-      seen.detail = await look(page.locator('.detail__enrolled-badge').first());
+      // 브라우저 다시 판정이 일정 상자를 새로 그린 뒤에 잰다(그리는 사이 옛 칸을 재면 떨어진 칸이라 모양이 빈 값)
+      await page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
+      seen.detail = await look(page.locator('#event .post-ev__enrolled').first());
+      await context.close();
+    }
+    {
+      // 일정 상세의 일정 상자는 글 안 일정 상자와 같은 부품(화면 통일 가2) — 배지도 같은 모양
+      const { page, context } = await open('/notices/234/', width);
+      await page.locator('[data-post-article][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
+      seen.post = await look(page.locator('.post-body .post-ev__enrolled').first());
       await context.close();
     }
     assert.equal(seen.reserve.text, '재원생 대상');
     assert.deepEqual(seen.reserve, seen.popup, `${width}: /reserve/ 와 창 안 예약 배지가 다름`);
-    assert.deepEqual(seen.reserve, seen.detail, `${width}: /reserve/ 와 설명회 상세 배지가 다름`);
+    assert.equal(seen.detail.text, '재원생 대상');
+    assert.deepEqual(seen.detail, seen.post, `${width}: 설명회 상세와 글 안 일정 상자 배지가 다름(같은 부품 — post-event.ts eventBoxNode)`);
     assert.deepEqual(seen.reserve, seen.hub, `${width}: /reserve/ 와 통합 메인 예약 구역 배지가 다름`);
     assert.deepEqual(seen.reserve, seen.center, `${width}: /reserve/ 와 센터 페이지 예약 구역 배지가 다름`);
   }

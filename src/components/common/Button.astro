@@ -3,6 +3,8 @@
  * 주요·보조 버튼(docs/03 컴포넌트 규격). 확정 톤 시안 G(2026-12-11): 알약 모양.
  * - primary: 골드 바탕 + 남색 글자(8.7:1) · secondary: 흰 바탕 + 가는 테두리 · on-dark: 남색 바탕 위 보조(투명 + 흰 테두리)
  * href 가 있으면 <a>, 없으면 <button>. 높이 52px(size="lg"는 56px), 터치 44px 이상.
+ * 노란 주 단추(primary)는 두 벌(화면 통일 점검 2026-12-19 A-2, 총괄 결정): 첫 화면 큰 단추 lg 56px · 16px, 본문 안 단추 md 52px · 16px.
+ * 보조 단추(secondary · on-dark) md 는 15px.
  */
 import type { HTMLAttributes } from 'astro/types';
 
@@ -71,6 +73,7 @@ const classes = ['btn', `btn--${variant}`, `btn--${size}`, block && 'btn--block'
   }
 
   .btn--primary {
+    font-size: 16px;
     background: var(--c-gold);
     border-color: var(--c-gold);
     color: var(--c-ink);

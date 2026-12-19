@@ -28,7 +28,8 @@ const builtSet = new Set(built);
       <span class="nbar__tag">공지</span>
       <span class="nbar__title" data-slot="title">{initial?.title}</span>
     </a>
-    <a class="nbar__all" href={listPath('notice', null)}>전체<span class="sr-only"> 공지사항 보기</span></a>
+    {/* 다른 쪽으로 가는 더 보기라 →(화면 통일 2026-12-19 A-2 — 예약 행동 단추 · 같은 쪽 안에서 여는 것만 → 없음) */}
+    <a class="nbar__all" href={listPath('notice', null)}>전체<span class="sr-only"> 공지사항 보기</span> <span aria-hidden="true">→</span></a>
   </div>
 </section>
 <PostModal />
@@ -107,6 +108,7 @@ const builtSet = new Set(built);
   .nbar__all {
     display: inline-flex;
     flex: none;
+    gap: 4px;
     align-items: center;
     justify-content: center;
     min-width: var(--tap);

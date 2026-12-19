@@ -212,6 +212,14 @@ const cases = [
   // 시험 파일은 보지 않는다
   { tool: 'rules', rule: 'fn-invoke-signal', expect: 'pass', file: 'src/lib/admin/__tests__/x.test.ts', code: "export const call = (sb, body) => sb.functions.invoke('ai-write', { body });" },
 
+  // ── 일정 묶음 이름(event-names: "설명회·간담회·행사" · 줄여 "일정", 화면 통일 가6) ──
+  { tool: 'rules', rule: 'event-names', expect: 'fail', file: 'src/components/hub/EventList.astro', code: '<p class="events__empty">예정된 설명회가 없습니다.</p>' },
+  { tool: 'rules', rule: 'event-names', expect: 'fail', file: 'src/lib/admin/screens/dashboard.ts', code: "const t = '이번 주 설명회';" },
+  { tool: 'rules', rule: 'event-names', expect: 'fail', file: 'src/components/admin/nav.ts', code: "export const x = { label: '설명회·간담회' };" },
+  { tool: 'rules', rule: 'event-names', expect: 'fail', file: 'dist/events/index.html', code: '<p>다른 일정은 설명회 목록에서 확인해 주세요.</p>' },
+  { tool: 'rules', rule: 'event-names', expect: 'pass', file: 'src/components/admin/nav.ts', code: "export const x = { label: '설명회·간담회·행사' };" },
+  { tool: 'rules', rule: 'event-names', expect: 'pass', file: 'src/lib/posts.ts', code: "export const k = '설명회 및 간담회'; // 설명회·간담회 묶음(주석은 보지 않음)" },
+  { tool: 'rules', rule: 'event-names', expect: 'pass', file: 'src/lib/admin/__tests__/x.test.ts', code: "assert.equal(t, '이번 주 설명회');" },
   // ── 없앤 기능 낱말(removed-features: 카카오톡 상담 · 수강신청 · 수강후기 · 시간표 · 내신분석 칸 — 원장님 결정) ──
   // 일부러 넣은 잘못: 문서에 있는 기능처럼 남음(PR #105 에서 채점자가 찾은 꼴)
   { tool: 'rules', rule: 'removed-features', expect: 'fail', file: 'docs/13-tasks-for-orca.md', code: '- 실적(센터별, 각주), 학년별 로드맵, 수강신청 탭(센터 subjects 기준)' },

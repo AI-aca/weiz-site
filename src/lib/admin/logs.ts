@@ -15,7 +15,7 @@ export const PAGE_SIZE = 30;
 /** 종류(category) — supabase/audit-logs.sql audit_logs_category_chk 와 같은 값 */
 export const CATEGORY_OPTIONS: readonly LogOption[] = [
   { value: 'post', label: '글(공지·이야기·입시)' },
-  { value: 'event', label: '설명회·간담회' },
+  { value: 'event', label: '설명회·간담회·행사' },
   { value: 'inquiry', label: '예약함' },
   { value: 'result', label: '합격 실적' },
   { value: 'center', label: '센터 정보' },
@@ -39,7 +39,7 @@ export const CATEGORY_SHORT: Readonly<Record<string, string>> = {
 /** 대상(target_type) — 기록한 표 이름 */
 export const TARGET_OPTIONS: readonly LogOption[] = [
   { value: 'posts', label: '글' },
-  { value: 'events', label: '설명회·간담회 일정' },
+  { value: 'events', label: '설명회·간담회·행사 일정' },
   { value: 'inquiries', label: '예약' },
   { value: 'result_entries', label: '합격 실적(학생별)' },
   { value: 'results', label: '합격 실적(합계)' },

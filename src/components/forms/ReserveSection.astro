@@ -33,7 +33,7 @@ const [titleA, titleB] = RESERVE_TITLE.split(' · ');
 <section
   id="reserve"
   data-reserve-section
-  class="reserve"
+  class:list={['reserve', level === 'h1' && 'reserve--page']}
   style={[tone === 'alt' ? 'background: var(--c-bg-alt)' : '', mode === 'center' ? '--rs-chips: var(--chips-h)' : ''].filter(Boolean).join('; ') || undefined}
   aria-labelledby="reserve-title"
 >
@@ -71,6 +71,11 @@ const [titleA, titleB] = RESERVE_TITLE.split(' · ');
 
   .reserve__head {
     text-align: center;
+  }
+
+  /* 예약 쪽(/reserve/, 제목 h1)은 다른 목록 쪽 제목(PageHead)처럼 휴대폰에서도 왼쪽(화면 통일 점검 2026-12-19 B-1) */
+  .reserve--page .reserve__head {
+    text-align: left;
   }
 
   .reserve__steps {

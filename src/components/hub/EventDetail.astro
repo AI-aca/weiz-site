@@ -7,12 +7,14 @@
  * 상태(신청 받는 중 · 신청 마감 · 끝난 행사)는 src/lib/post-event.ts 로 판정하고, 정적 페이지도 브라우저에서 일정을 다시 읽어
  * 지금 시각으로 다시 판정한다(빌드 뒤 마감 · 지남이 다음 빌드까지 남지 않게). 신청 받는 중일 때만 참석 예약 버튼을 보인다.
  * 안내 글(설명회·간담회 틀 글)이 있으면 "안내 글 보기" 링크(정적은 빌드 때, 조회 모드는 브라우저가 찾는다).
+ * 일정 정보(종류 꼬리표 · 신청 상태 · 일시 · 장소 · 대상 · 재원생 안내 · [참석 예약] · 마감 · 끝남 안내)는 글 안 일정 상자와 같은 부품
+ * (lib/post-event.ts eventBoxNode · posts/event-box.css — 화면 통일 점검 2026-12-19 가2: 상세 쪽은 흰 표, 글 안은 남색 상자로 달랐다).
  */
-import Button from '../common/Button.astro';
+import '../posts/event-box.css';
 import CopyLink from '../posts/CopyLink.astro';
 import type { Center } from '../../lib/centers';
-import { DETAIL_MSG, eventOwnerLabel, eventReserveHref, type EventRow } from './hub-data';
-import { ENROLLED_BADGE, EVENT_GONE_NOTE, EVENT_KIND_LABEL, enrolledNoticeText, eventState, eventStateText, eventTargetText, eventWhen } from '../../lib/post-event';
+import { DETAIL_MSG, eventOwnerLabel, type EventRow } from './hub-data';
+import { EVENT_KIND_LABEL, eventBoxNode, eventState, evHtml } from '../../lib/post-event';
 
 interface Props {
   centers: readonly Pick<Center, 'id' | 'name'>[];
@@ -26,7 +28,7 @@ const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 const Heading = event ? 'h1' : 'h2';
 
 const state = event ? eventState(event, Date.now()) : 'open';
-const targetText = event ? eventTargetText(event) : null;
+const boxHtml = event ? evHtml(eventBoxNode(event, state)) : '';
 ---
 
 <article
@@ -43,33 +45,12 @@ const targetText = event ? eventTargetText(event) : null;
   <div data-found hidden={!event}>
     <p class="detail__owner" data-f="owner">{event ? `${eventOwnerLabel(event.center_id, names)} · ${EVENT_KIND_LABEL[event.kind]}` : ''}</p>
     <Heading id="event-title" class="detail__title" data-f="title">{event?.title ?? '설명회'}</Heading>
-    <p class="detail__state" data-f="state" data-state={state}>{event ? eventStateText(event, state) : ''}</p>
-    <p class="detail__enrolled" data-enrolled hidden={!event?.enrolled_only}>
-      <span class="detail__enrolled-badge">{ENROLLED_BADGE}</span>
-      <span data-f="enrolled-note">{event?.enrolled_only ? enrolledNoticeText(event.kind) : ''}</span>
-    </p>
-    <p class="detail__gone" data-gone hidden>{EVENT_GONE_NOTE}</p>
-    <dl class="detail__facts">
-      <div>
-        <dt>일시</dt>
-        <dd data-f="date">{event ? eventWhen(event) : ''}</dd>
-      </div>
-      <div data-row="location" hidden={!event?.location}>
-        <dt>장소</dt>
-        <dd data-f="location">{event?.location ?? ''}</dd>
-      </div>
-      <div data-row="target" hidden={!targetText}>
-        <dt>대상</dt>
-        <dd data-f="target">{targetText ?? ''}</dd>
-      </div>
-    </dl>
+    {/* 일정 상자: 빌드 때 그리고(정적), 브라우저가 지금 시각으로 다시 그린다(redrawEventBox) — 조회 모드는 브라우저가 처음 그린다 */}
+    <div class="detail__box ev-box-host" data-ev-host set:html={boxHtml} />
     <p class="detail__body" data-f="body" hidden={!event?.body}>{event?.body ?? ''}</p>
     <p class="detail__notice" data-notice hidden={!noticeHref}>
       <a href={noticeHref ?? '/events/'} data-notice-link>안내 글 보기 <span aria-hidden="true">→</span></a>
     </p>
-    <div class="detail__actions" data-reserve hidden={state !== 'open'}>
-      <Button href={event ? eventReserveHref(event) : '/reserve/?type=event'} data-reserve-link>참석 예약</Button>
-    </div>
     {/* [링크 복사](운영 점검 Item 166) — 찾은 일정에만(못 찾음 · 불러오는 중에는 이 묶음째 숨음) */}
     <CopyLink id="event-copy" />
   </div>
@@ -87,8 +68,8 @@ const targetText = event ? eventTargetText(event) : null;
 </article>
 
 <script>
-  import { DETAIL_MSG, eventOwnerLabel, eventReserveHref, eventShown, fetchEvent, toEvent, type EventRow } from './hub-data';
-  import { EVENT_GONE_STATE, EVENT_KIND_LABEL, enrolledNoticeText, eventState, eventStateText, eventTargetText, eventWhen } from '../../lib/post-event';
+  import { DETAIL_MSG, eventOwnerLabel, eventShown, fetchEvent, toEvent, type EventRow } from './hub-data';
+  import { EVENT_KIND_LABEL, eventState, markEventBoxGone, redrawEventBox } from '../../lib/post-event';
   import { afterFirstScreen } from '../../lib/lazy-data';
   import { fetchEventPost } from '../../lib/posts-data';
   import { postHref } from '../../lib/posts';
@@ -99,25 +80,13 @@ const targetText = event ? eventTargetText(event) : null;
   if (root) {
     const names = JSON.parse(root.dataset.names ?? '{}') as Record<string, string>;
     const q = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
-    const set = (field: string, value: string | null, row?: string) => {
+    const set = (field: string, value: string | null) => {
       q(`[data-f="${field}"]`).textContent = value ?? '';
-      if (row) q(`[data-row="${row}"]`).hidden = !value;
     };
-    /** 상태(신청 받는 중 · 마감 · 끝남)를 지금 시각으로 다시 판정 — 정적 · 조회 모드 모두 */
+    /** 상태(신청 받는 중 · 마감 · 끝남)를 지금 시각으로 다시 판정해 일정 상자를 다시 그린다 — 정적 · 조회 모드 모두.
+     *  일시도 보는 때 기준(연도는 "올해가 아니면"이라 빌드 때 굳은 글자는 해가 바뀌면 틀릴 수 있다) */
     const judge = (event: EventRow) => {
-      const state = eventState(event, Date.now());
-      // 일시도 보는 때 기준으로 다시 그린다 — 연도는 "올해가 아니면"이라 빌드 때 굳은 글자는 해가 바뀌면 틀릴 수 있다
-      set('date', eventWhen(event));
-      set('target', eventTargetText(event), 'target');
-      const enrBox = root.querySelector<HTMLElement>('[data-enrolled]');
-      const enrNote = root.querySelector<HTMLElement>('[data-f="enrolled-note"]');
-      if (enrBox) enrBox.hidden = !event.enrolled_only;
-      if (enrNote) enrNote.textContent = event.enrolled_only ? enrolledNoticeText(event.kind) : '';
-      const line = q('[data-f="state"]');
-      line.textContent = eventStateText(event, state);
-      line.dataset.state = state;
-      q('[data-reserve]').hidden = state !== 'open';
-      q<HTMLAnchorElement>('[data-reserve-link]').href = eventReserveHref(event);
+      redrawEventBox(q('[data-ev-host]'), event, eventState(event, Date.now()));
       root.dataset.evReady = '1';
     };
 
@@ -137,9 +106,6 @@ const targetText = event ? eventTargetText(event) : null;
         }
         set('owner', `${eventOwnerLabel(event.center_id, names)} · ${EVENT_KIND_LABEL[event.kind]}`);
         set('title', event.title);
-        set('date', eventWhen(event));
-        set('location', event.location, 'location');
-        set('target', eventTargetText(event), 'target');
         set('body', event.body);
         q('[data-f="body"]').hidden = !event.body;
         judge(event);
@@ -162,11 +128,7 @@ const targetText = event ? eventTargetText(event) : null;
         .then((loaded) => {
           if (loaded.ok && loaded.data) return judge(loaded.data);
           if (loaded.ok) {
-            const line = q('[data-f="state"]');
-            line.textContent = EVENT_GONE_STATE;
-            line.dataset.state = 'closed';
-            q('[data-gone]').hidden = false;
-            q('[data-reserve]').hidden = true;
+            markEventBoxGone(q('[data-ev-host]'));
             root.dataset.evReady = '1';
             return;
           }
@@ -194,11 +156,8 @@ const targetText = event ? eventTargetText(event) : null;
   }
 
   .detail__owner,
-  .detail__facts,
   .detail__body,
-  .detail__gone,
-  .detail__notice a,
-  .detail__actions :global(a) {
+  .detail__notice a {
     font-family: 'WEIZ Post Text', var(--f-body);
   }
 
@@ -231,56 +190,6 @@ const targetText = event ? eventTargetText(event) : null;
     }
   }
 
-  .detail__state {
-    font-family: 'WEIZ Post Title', var(--f-body);
-    margin-top: 8px;
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--c-accent);
-  }
-
-  .detail__state[data-state='closed'],
-  .detail__state[data-state='past'] {
-    color: var(--c-muted);
-  }
-
-  .detail__enrolled {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin-top: 14px;
-    padding: 12px 16px;
-    border: 1px solid var(--c-accent);
-    border-radius: var(--radius-sm);
-    background: var(--c-bg-tint);
-    font-family: 'WEIZ Post Title', var(--f-body);
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--c-ink);
-  }
-
-  .detail__enrolled[hidden] {
-    display: none;
-  }
-
-  .detail__enrolled-badge {
-    display: inline-block;
-    padding: 2px 10px;
-    border-radius: var(--radius-pill);
-    background: var(--c-accent);
-    color: var(--c-on-dark);
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 20px;
-  }
-
-  .detail__gone {
-    margin-top: 8px;
-    font-size: var(--fs-body);
-    color: var(--c-body);
-  }
-
   .detail__notice a {
     display: inline-flex;
     align-items: center;
@@ -290,33 +199,15 @@ const targetText = event ? eventTargetText(event) : null;
     font-size: 15px;
   }
 
-  .detail__facts {
-    margin-top: 24px;
-    padding: 4px 20px;
-    border: 1px solid var(--c-line);
-    border-radius: var(--radius);
-    background: var(--c-surface);
+  /* 일정 상자(posts/event-box.css): 글 안 상자와 같은 폭(본문 칸 720px) · 제목 아래 간격 */
+  .detail__box {
+    max-width: 720px;
+    margin-top: 20px;
   }
 
-  .detail__facts > div {
-    display: grid;
-    grid-template-columns: 64px minmax(0, 1fr);
-    gap: 12px;
-    padding: 14px 0;
-    border-bottom: 1px solid var(--c-line);
-  }
-
-  .detail__facts > div:last-child {
-    border-bottom: 0;
-  }
-
-  .detail__facts dt {
-    font-size: 14px;
-    color: var(--c-muted);
-  }
-
-  .detail__facts dd {
-    font-size: var(--fs-body);
+  /* 글 안 상자의 아래 여백(32px)은 본문 글 앞 간격 — 상세는 아래 칸이 각자 margin-top 을 가지므로 0(event-box.css 보다 세게) */
+  .detail__box :global(.post-ev[data-ev]) {
+    margin-bottom: 0;
   }
 
   .detail__body {
@@ -326,10 +217,6 @@ const targetText = event ? eventTargetText(event) : null;
     line-height: var(--lh-body);
     color: var(--c-body);
     white-space: pre-line;
-  }
-
-  .detail__actions {
-    margin-top: 32px;
   }
 
   .detail__missing,
