@@ -785,11 +785,16 @@ test('글 글꼴 굵기: 표 머리 · 줄 머리(휴대폰 600) · 예약 상�
   for (const sel of ['.post-table thead th', '.post-table tbody th', '.post-table--classes tbody th strong', '.post-cta-box__t', '.post-cta-box__btn']) {
     assert.match(rule(sel), /font-family: 'WEIZ Post Title'/, `${sel}: 600 은 Bold face`);
   }
-  const when = rule('.post-ev__facts dd.post-ev__when');
+  // 일정 상자 CSS 는 일정 상세 쪽과 함께 쓰는 event-box.css(화면 통일 가2)
+  const evCss = readFileSync(new URL('../../components/posts/event-box.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const whenSel = ':is(.post-body, .ev-box-host)[class] .post-ev__facts dd.post-ev__when {';
+  const at = evCss.indexOf(whenSel);
+  assert.ok(at >= 0, '.post-ev__facts dd.post-ev__when');
+  const when = evCss.slice(at, evCss.indexOf('}', at));
   for (const want of [/font-family: 'WEIZ Post Title'/, /font-size: 17px/, /font-weight: 600/]) assert.match(when, want);
   // 시안 19px 는 360 부터 — 320 은 17px(다른 해 · 다른 날 범위의 날짜 한 덩어리가 칸보다 넓어 날짜 가운데서 강제로 끊기지 않게, 채점 #144)
-  const wide = css.slice(css.indexOf('@media (min-width: 360px)', css.indexOf('.post-ev__facts dd.post-ev__when')));
-  assert.match(wide.slice(0, wide.indexOf('}')), /\.post-ev__facts dd\.post-ev__when\) \{\s*font-size: 19px/);
+  const wide = evCss.slice(evCss.indexOf('@media (min-width: 360px)', at));
+  assert.match(wide.slice(0, wide.indexOf('}')), /\.post-ev__facts dd\.post-ev__when \{\s*font-size: 19px/);
 });
 
 // ── 2026-12-07 채점(docs/quality/2026-12-07-stage3bc.md) 재작업 ─────────────
@@ -986,18 +991,20 @@ test('일정 표시: 사이트 날짜 표기 하나(NOTATION · formatKoDate) �
   assert.match(applyUntilText({ apply_until: '2100-01-01T14:59:00Z' }, IN_2026)!, /^2100년 1월\u00a01일\u2060\(금\) 마감$/);
   // 마감: 23:59 는 날짜만, 아니면 시각까지(24시간)
   assert.equal(plainWhen(applyUntilText(e, IN_2027)!), '5월 13일(목) 마감');
-  // 마감일의 해가 일정 시작일의 해와 같으면 연도를 붙이지 않는다(일정 날짜가 연도와 함께 바로 위에 보임, 총괄 결정 2026-12-15)
-  assert.equal(plainWhen(applyUntilText(e, IN_2026)!), '5월 13일(목) 마감');
-  assert.equal(plainWhen(eventStateText(e, 'open')), '신청 받는 중 · 5월 13일(목) 마감', '보는 해와 상관없이 같은 해 마감은 연도 없음');
-  // 해가 다르면(일정 2027년 1월 3일, 마감 2026년 12월 30일) 보는 해 기준: 2026년에 보면 연도 없음 · 2027년에 보면 연도
+  // 마감 줄 연도(화면 통일 점검 2026-12-19 B-4, 총괄 결정 — 예전 2026-12-15 "일정과 같은 해면 생략"을 바꿈):
+  //   마감일의 해가 일정 시작일의 해와 다르거나 올해가 아니면 연도를 붙인다. 둘 다 같은 올해일 때만 생략.
+  assert.equal(plainWhen(applyUntilText(e, IN_2026)!), '2027년 5월 13일(목) 마감', '일정과 같은 해라도 올해가 아니면 연도');
+  const thisYear = Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Asia/Seoul' }).format(new Date()));
+  assert.equal(plainWhen(eventStateText(e, 'open')), `신청 받는 중 · ${thisYear === 2027 ? '' : '2027년 '}5월 13일(목) 마감`, '보는 해 기준');
+  // 해가 다르면(일정 2027년 1월 3일, 마감 2026년 12월 30일) 보는 해와 상관없이 연도
   const cross = { event_at: '2027-01-03T05:00:00Z', apply_until: '2026-12-30T14:59:00Z' };
-  assert.equal(plainWhen(applyUntilText(cross, IN_2026)!), '12월 30일(수) 마감');
+  assert.equal(plainWhen(applyUntilText(cross, IN_2026)!), '2026년 12월 30일(수) 마감', '일정과 해가 다르면 올해라도 연도');
   assert.equal(plainWhen(applyUntilText(cross, IN_2027)!), '2026년 12월 30일(수) 마감');
   // 시작일을 모르면 보는 해 기준
   assert.equal(plainWhen(applyUntilText({ apply_until: e.apply_until }, IN_2026)!), '2027년 5월 13일(목) 마감');
   assert.equal(plainWhen(applyUntilText({ apply_until: '2027-05-15T01:30:00Z' }, IN_2027)!), '5월 15일(토) 10:30 마감');
   assert.equal(applyUntilText({ apply_until: null }), null);
-  assert.equal(eventStateText(e, 'open'), '신청\u00a0받는\u00a0중\u00a0· 5월\u00a013일\u2060(목) 마감', '시각 없는 마감은 날짜 덩어리 뒤에서 끊길 수 있음(좁은 칸에서 "마/감" 접힘 방지, #147)');
+  assert.equal(eventStateText(e, 'open'), `신청\u00a0받는\u00a0중\u00a0· ${thisYear === 2027 ? '' : '2027년 '}5월\u00a013일\u2060(목) 마감`, '시각 없는 마감은 날짜 덩어리 뒤에서 끊길 수 있음(좁은 칸에서 "마/감" 접힘 방지, #147)');
   assert.equal(eventStateText({ ...e, apply_until: '2027-05-15T01:30:00Z' }, 'open'), '신청\u00a0받는\u00a0중\u00a0· 5월\u00a015일\u2060(토) 10:30\u00a0마감');
   assert.equal(eventStateText({ apply_until: null }, 'open'), '신청 받는 중');
   assert.equal(eventStateText(e, 'closed'), '신청 마감');

@@ -281,8 +281,9 @@ export function eventWhen(e: Timing, now?: Now): string {
 
 /** 신청 마감 글자: "5월 13일(목) 마감"(그날 23:59 이면 날짜만) · "5월 15일(토) 10:30 마감". 신청 마감 칸이 없으면 null */
 /**
- * 마감 글자의 연도(총괄 결정 2026-12-15): 바로 위 · 옆에 일정 날짜가 연도와 함께 보이므로, 마감일의 해가 그 일정 시작일의 해와 같으면 연도를 붙이지 않는다
- * (내년 1월 설명회의 "2027년 1월 15일(금) 마감" 이 길어져 360 카드 단추 · 글 상자 꼬리표가 밀림). 해가 다르거나 시작일을 모르면 "올해가 아니면 연도".
+ * 마감 글자의 연도(화면 통일 점검 2026-12-19 B-4, 총괄 결정 — 예전 2026-12-15 "일정 시작일과 같은 해면 생략"을 바꿈): 마감일의 해가 일정 시작일의 해와
+ * 다르거나 올해가 아니면 연도를 붙인다(일정이 다른 해일 때 "5월 13일(수) 마감"만으로는 어느 해인지 헷갈림). 시작일을 모르면 "올해가 아니면 연도".
+ * 길어진 "2027년 1월 15일(금) 마감"은 "년" 뒤에서 끊길 수 있다(dayText) — 카드 신청 줄은 두 줄까지(card-event.css · events-card.css).
  */
 export function applyUntilText(e: Pick<PostEvent, 'apply_until'> & { event_at?: string }, now?: Now): string | null {
   if (!e.apply_until) return null;
@@ -290,7 +291,8 @@ export function applyUntilText(e: Pick<PostEvent, 'apply_until'> & { event_at?: 
   if (!Number.isFinite(ms)) return null;
   const k = kst(ms);
   const startMs = e.event_at ? Date.parse(e.event_at) : NaN;
-  const ref = Number.isFinite(startMs) && kst(startMs).y === k.y ? k.y : nowYear(now);
+  // 시작일과 해가 다르면 연도를 꼭 붙인다(ref 를 마감 해가 아닌 값으로), 같으면 "올해가 아니면"
+  const ref = Number.isFinite(startMs) && kst(startMs).y !== k.y ? k.y + 1 : nowYear(now);
   return k.hm === '23:59' ? `${dayText(k, ref)} 마감` : `${dayText(k, ref)} ${k.hm} 마감`;
 }
 
@@ -466,8 +468,29 @@ export function redrawEvent(body: HTMLElement, e: PostEvent, state: EventState):
  */
 export function markEventGone(body: HTMLElement, centerId?: string | null): void {
   const doc = body.ownerDocument;
-  const box = body.querySelector<HTMLElement>('[data-ev="box"]');
-  if (!box) return;
+  if (!markEventBoxGone(body)) return;
+  const end = evDom(doc, eventListLinkNode({ center_id: centerId ?? null }));
+  const oldEnd = body.querySelector('[data-ev="end"]');
+  if (oldEnd) oldEnd.replaceWith(end);
+  else body.append(end);
+}
+
+/**
+ * 일정 상자만 다시 그린다(일정 상세 쪽 — 글 아래 칸이 없음, hub/EventDetail.astro · 바로 보기 창 posts/event-recheck.ts recheckDetail).
+ * 상자가 없으면 host 맨 앞에 넣는다. 글 안 상자와 같은 부품(eventBoxNode, 화면 통일 점검 2026-12-19 가2).
+ */
+export function redrawEventBox(host: HTMLElement, e: PostEvent, state: EventState): void {
+  const box = evDom(host.ownerDocument, eventBoxNode(e, state));
+  const old = host.querySelector('[data-ev="box"]');
+  if (old) old.replaceWith(box);
+  else host.prepend(box);
+}
+
+/** 일정 상자를 "공개 끝남"으로(참석 예약 단추를 빼고 안내 한 줄). 일시 · 장소 줄은 그대로. 상자가 없으면 false */
+export function markEventBoxGone(host: HTMLElement): boolean {
+  const doc = host.ownerDocument;
+  const box = host.querySelector<HTMLElement>('[data-ev="box"]');
+  if (!box) return false;
   box.setAttribute('class', 'post-ev post-ev--closed');
   const st = box.querySelector('.post-ev__state');
   if (st) st.textContent = EVENT_GONE_STATE;
@@ -479,8 +502,5 @@ export function markEventGone(body: HTMLElement, centerId?: string | null): void
     box.append(note);
   }
   note.textContent = EVENT_GONE_NOTE;
-  const end = evDom(doc, eventListLinkNode({ center_id: centerId ?? null }));
-  const oldEnd = body.querySelector('[data-ev="end"]');
-  if (oldEnd) oldEnd.replaceWith(end);
-  else body.append(end);
+  return true;
 }

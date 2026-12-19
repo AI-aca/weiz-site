@@ -701,7 +701,7 @@ test('설명회 일정(/events/ · 통합 메인): 카드 + 상태 · 마감일 
     assert.equal(await page.locator('[id="event"]').count(), 1, '상세 id 가 겹치지 않음');
     await axe(page, `설명회 상세 창 ${width}`);
     await shot(page, `events-modal-${width}.png`);
-    await page.locator('dialog.pmodal [data-reserve-link]').click();
+    await page.locator('dialog.pmodal .post-ev__btn').click();
     await reserveReady(page);
     assert.equal(await page.locator('dialog.pmodal #pmodal-title').textContent(), '참석 예약');
     await shot(page, `events-modal-reserve-${width}.png`);
@@ -1223,12 +1223,19 @@ test('재원생 대상 배지: /reserve/ · 통합 메인 · 센터 페이지 �
     }
     {
       const { page, context } = await open(`/events/${EV_HUB}/`, width);
-      seen.detail = await look(page.locator('.detail__enrolled-badge').first());
+      seen.detail = await look(page.locator('#event .post-ev__enrolled').first());
+      await context.close();
+    }
+    {
+      // 일정 상세의 일정 상자는 글 안 일정 상자와 같은 부품(화면 통일 가2) — 배지도 같은 모양
+      const { page, context } = await open('/notices/234/', width);
+      seen.post = await look(page.locator('.post-body .post-ev__enrolled').first());
       await context.close();
     }
     assert.equal(seen.reserve.text, '재원생 대상');
     assert.deepEqual(seen.reserve, seen.popup, `${width}: /reserve/ 와 창 안 예약 배지가 다름`);
-    assert.deepEqual(seen.reserve, seen.detail, `${width}: /reserve/ 와 설명회 상세 배지가 다름`);
+    assert.equal(seen.detail.text, '재원생 대상');
+    assert.deepEqual(seen.detail, seen.post, `${width}: 설명회 상세와 글 안 일정 상자 배지가 다름(같은 부품 — post-event.ts eventBoxNode)`);
     assert.deepEqual(seen.reserve, seen.hub, `${width}: /reserve/ 와 통합 메인 예약 구역 배지가 다름`);
     assert.deepEqual(seen.reserve, seen.center, `${width}: /reserve/ 와 센터 페이지 예약 구역 배지가 다름`);
   }
