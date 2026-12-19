@@ -247,3 +247,32 @@ test('이 기기 보관본: 내신 우수자 글은 검사에 걸린 이름 자�
   assert.equal(keepMaskNote(0), '');
   assert.equal(keepRestoreNote(draft), '');
 });
+
+/** 채점 271 권고 1: 막힌 줄의 첫 낱말이 이름 꼴이 아니면 보관본에서 첫 낱말 대신 그 줄의 성 + 이름 꼴 낱말을 가린다(옛 코드에서 실패 — "올O 김민수" · "송O중") */
+test('이 기기 보관본: 첫 낱말이 설명 낱말 · 학교 이름 꼴인 막힌 줄은 첫 낱말 대신 그 줄의 성 + 이름 꼴 낱말만 가린다(권고 1)', async () => {
+  const { honorKeepBody } = await import('../publish-check.ts');
+  const kept = (line: string) => honorKeepBody(`[가짜] 소개\n${line}`).body.split('\n')[1];
+  const cases: [string, string][] = [
+    ['올해 김민수 95점', '올해 김O수 95점'],
+    ['- 우리 김민수 95점', '- 우리 김O수 95점'],
+    ['올해 2학기 김민수 95점', '올해 2학기 김O수 95점'],
+    ['이번 학기 김민수 A중 2 95', '이번 학기 김O수 A중 2 95'],
+    ['우리 반 정하늘 98', '우리 반 정O늘 98'],
+    ['1. 올해 수학 김민수 97점', '1. 올해 수학 김O수 97점'],
+    ['송도중 수학 95점', '송도중 수학 95점'],
+    ['이번 학기 수학 95점', '이번 학기 수학 95점'],
+    ['올해 수학 만점 100점', '올해 수학 만점 100점'],
+    ['| 올해 | 김민수 | 95 |', '| 올해 | 김O수 | 95 |'],
+    ['| 송도중 | 수학 | 95 |', '| 송도중 | 수학 | 95 |'],
+    // 첫 낱말이 이름 꼴이면 지금처럼 첫 낱말
+    ['김민수 A중 2 95', '김O수 A중 2 95'],
+    ['김현중 신송중 2 85', '김O중 신송중 2 85'],
+    ['빛나라 95', '빛O라 95'],
+  ];
+  for (const [line, want] of cases) assert.equal(kept(line), want, line);
+  const k = honorKeepBody('[가짜] 소개\n올해 김민수 95점\n송도중 수학 95점\n- 정하늘 가짜중 수학 98');
+  assert.equal(k.masked, 2);
+  assert.deepEqual(k.lines, [2, 4]);
+  // 공개 판정은 그대로(막힘)
+  for (const [line] of cases) assert.equal(verdict(publishCheck(postCheckFields(post(`[가짜] 소개\n${line}`)))), 'blocked', line);
+});
