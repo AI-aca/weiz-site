@@ -1518,7 +1518,7 @@ test('설명회·간담회 안내 글: 정적 글도 브라우저에서 다시 �
 });
 
 /** 시계 · 조회 실패를 고른 열기(채점 stage5 재작업 5 · 9). events: 'ok' | 'abort'(네트워크 끊김) | '500' | 'empty' */
-async function openEv(pathname, { time = null, events = 'ok', width = 360 } = {}) {
+async function openEv(pathname, { time = null, events = 'ok', width = 360, init = null } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
   await context.route('**/rest/v1/**', async (route) => {
     const req = route.request();
@@ -1540,6 +1540,7 @@ async function openEv(pathname, { time = null, events = 'ok', width = 360 } = {}
   });
   const page = await context.newPage();
   if (time) await page.clock.install({ time: new Date(time) });
+  if (init) await page.addInitScript(init);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(BASE + pathname);
@@ -1672,6 +1673,26 @@ test('설명회 상세(/events/{id}/): 정원 없음 · 안내 글 링크 · 브
   assert.equal(await c.page.locator('#event .post-ev__state').textContent(), '끝난 행사입니다');
   assert.equal(await c.page.locator('#event .post-ev__btn').count(), 0);
   await c.context.close();
+});
+
+test('일정 상자 다시 판정: 결과가 빌드 때 상자와 같으면 상자를 바꾸지 않는다(일정 상세 · 글 — 바꾸면 일시 줄이 조회 뒤 다시 그려져 LCP 가 늦어짐, PR #277 채점 권고 1) · 다르면 바꾼다', async () => {
+  // 처음 그려진 상자를 잡아 두고(문서가 다 읽힌 때), 다시 판정이 끝난 뒤 같은 칸인지 본다
+  const keep = () => document.addEventListener('DOMContentLoaded', () => { window.__firstBox = document.querySelector('[data-ev="box"]'); });
+  const same = (page) => page.evaluate(() => { const now = document.querySelector('[data-ev="box"]'); return Boolean(window.__firstBox) && now === window.__firstBox && now.isConnected; });
+  for (const [p, ready] of [[`/events/${EV_OPEN}/`, '[data-event-detail][data-ev-ready="1"]'], ['/songdo/notices/231/', '[data-post-article][data-ev-ready="1"]']]) {
+    // 시계는 그대로(빌드 때와 같은 해 — 2099 로 돌리면 마감 줄 연도 표기가 달라져 새로 그리는 것이 맞다)
+    const open = await openEv(p, { init: keep });
+    await open.page.locator(ready).waitFor({ timeout: STALL_WAIT_MS });
+    assert.equal(await same(open.page), true, `${p}: 판정이 같은데 일정 상자를 새로 그림`);
+    assert.deepEqual(open.errors, []);
+    await open.context.close();
+    // 마감 뒤 시각이면 상태가 달라 새로 그린다([참석 예약] 빠짐)
+    const closed = await openEv(p, { time: AFTER_APPLY_END, init: keep });
+    await closed.page.locator(ready).waitFor({ timeout: STALL_WAIT_MS });
+    assert.equal(await same(closed.page), false, `${p}: 판정이 달라졌는데 상자를 그대로 둠`);
+    assert.equal(await closed.page.locator('[data-ev="box"] .post-ev__btn').count(), 0);
+    await closed.context.close();
+  }
 });
 
 test('설명회 상세(/events/{id}/) 다시 읽기: 빈 응답은 공개 끝남 · 실패는 빌드 때 일정으로 지금 시각에 다시 판정 · 시계 바꾸기', async () => {
