@@ -31,7 +31,7 @@ export const OFF_NAMES = [
  * @type {Record<string, [string, string][]>}
  */
 export const PENDING = {
-  'src/components/posts/reserve.ts': [['다른 일정은 설명회 목록에서 확인해 주세요', '예약 거절 문구 — 화면 통일 가3 PR 이 고침(2026-12-19)']],
+  'src/lib/booking.ts': [['다른 일정은 설명회 목록에서 확인해 주세요', '글 안 예약 창 거절 끝말(POST_REJECT_TAIL) — 화면 통일 가3 PR 이 고침(2026-12-19)']],
   'src/lib/admin/inbox-more.ts': [['설명회·간담회 화면에서 [마감 풀기]', '관리자 예약함 — 예약함 PR 이 고침(2026-12-19)']],
 };
 
