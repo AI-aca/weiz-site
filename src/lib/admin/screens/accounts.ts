@@ -26,7 +26,7 @@ import {
 } from '../accounts';
 import { type AdminContext, hideScope } from '../boot';
 import { eulReul } from '../../josa';
-import { clear, emptyText, formatDateTime, h, notice, toast, uid } from '../dom';
+import { clear, emptyBox, emptyNotice, formatDateTime, h, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 
 const REQ = () => h('span', { class: 'adm-req' }, ' (필수)');
@@ -185,13 +185,13 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       // 승인 대기가 있으면 맨 위 칸을 강조(1건 이상)
       pending.box.classList.toggle('adm-section--alert', waiting.length > 0);
       pending.status.textContent = waiting.length ? `${waiting.length}건 — 역할과 센터를 골라 승인하세요` : '0건';
-      if (!waiting.length) pending.list.append(h('li', {}, notice(QUEUE_EMPTY_TEXT)));
+      if (!waiting.length) pending.list.append(h('li', {}, emptyBox('승인 대기 없음', QUEUE_EMPTY_TEXT)));
       for (const r of waiting) pending.list.append(pendingCard(r));
       pre.status.textContent = `${preList.length}건`;
-      if (!preList.length) pre.list.append(h('li', {}, notice(emptyText('사전 등록', false))));
+      if (!preList.length) pre.list.append(h('li', {}, emptyNotice('사전 등록', false)));
       for (const r of preList) pre.list.append(preCard(r));
       admins.status.textContent = `${rows.length}명`;
-      if (!rows.length) admins.list.append(h('li', {}, notice(emptyText('관리자', false))));
+      if (!rows.length) admins.list.append(h('li', {}, emptyNotice('관리자', false)));
       for (const a of rows) admins.list.append(accountCard(a));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

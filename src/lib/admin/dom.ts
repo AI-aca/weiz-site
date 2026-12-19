@@ -69,6 +69,32 @@ export function formatDate(value: string | null | undefined): string {
   return d.toLocaleDateString('ko-KR', { timeZone: KST, year: 'numeric', month: '2-digit', day: '2-digit' });
 }
 
+const WEEKDAY = '일월화수목금토';
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/** 한국 시간(UTC+9, 서머타임 없음)의 연 · 월 · 일 · 요일 · 시 · 분 */
+function kstParts(value: string): { y: number; m: number; d: number; w: number; hh: number; mm: number } | null {
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const t = dateOnly ? Date.UTC(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3])) : new Date(value).getTime() + 9 * 3_600_000;
+  if (Number.isNaN(t)) return null;
+  const s = new Date(t);
+  return { y: s.getUTCFullYear(), m: s.getUTCMonth() + 1, d: s.getUTCDate(), w: s.getUTCDay(), hh: s.getUTCHours(), mm: s.getUTCMinutes() };
+}
+
+/**
+ * 일정 · 희망 날짜 글: "2026. 12. 05.(토)" — 학부모 화면 · 접수 요약이 "12월 5일(토)"처럼 요일을 보이므로 관리자도 요일을 함께(화면 통일 점검 1219 B-4).
+ * date 칸(YYYY-MM-DD)은 시간대 변환 없이 그 날짜.
+ */
+export function formatDay(value: string | null | undefined): string {
+  const p = value ? kstParts(value) : null;
+  return p ? `${p.y}. ${pad2(p.m)}. ${pad2(p.d)}.(${WEEKDAY[p.w]})` : '—';
+}
+
+/** 일정 일시 글: "2099. 01. 10.(토) 14:00"(한국 시간) */
+export function formatEventAt(value: string | null | undefined): string {
+  const p = value ? kstParts(value) : null;
+  return p ? `${formatDay(value)} ${pad2(p.hh)}:${pad2(p.mm)}` : '—';
+}
+
 /** timestamptz → datetime-local 입력값(한국 시간 기준 YYYY-MM-DDTHH:mm) */
 export function toKstInput(value: string | null | undefined): string {
   if (!value) return '';
@@ -227,6 +253,24 @@ export function errorRow(text: string, retry: () => void): HTMLElement {
  */
 export function emptyText(noun: string, filtered: boolean): string {
   return `${filtered ? '조건에 맞는' : '아직'} ${noun}${iGa(noun)} 없습니다.`;
+}
+
+/** 빈 목록 굵은 제목: "○○ 없음" / 거른 목록 "맞는 ○○ 없음"(건수 줄의 화면 읽기용 글과 같은 말) */
+export function emptyTitle(noun: string, filtered: boolean): string {
+  return `${filtered ? '맞는 ' : ''}${noun} 없음`;
+}
+
+/**
+ * 빈 목록 상자: 굵은 제목 한 줄 + 설명 한 줄 — 관리자 목록 화면(예약함 · 글 · 설명회 · 합격 실적 · 확인 대기 · 관리자 계정 · 활동 로그)이 모두 같은 꼴(화면 통일 점검 1219 E-1).
+ * 설명 줄은 지금 빈 목록 알림(.adm-notice--empty, 두 가지 꼴 D8) 그대로이고 상자(.adm-empty)가 바탕 · 여백을 맡는다.
+ */
+export function emptyBox(title: string, text: string): HTMLElement {
+  return h('div', { class: 'adm-empty', 'data-empty': '' }, h('p', { class: 'adm-empty__title' }, title), notice(text));
+}
+
+/** emptyBox(emptyTitle, emptyText) */
+export function emptyNotice(noun: string, filtered: boolean): HTMLElement {
+  return emptyBox(emptyTitle(noun, filtered), emptyText(noun, filtered));
 }
 
 /** 고유 id(라벨 연결용) */

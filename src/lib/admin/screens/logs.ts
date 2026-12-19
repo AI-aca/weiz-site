@@ -11,7 +11,7 @@
  * - 기록은 고치거나 지울 수 없다(단추 없음 — DB 도 42501).
  */
 import { hideScope, type AdminContext, type Mount } from '../boot';
-import { emptyText, formatDateTime, h, loadErrorText, notice, uid } from '../dom';
+import { emptyNotice, formatDateTime, h, loadErrorText, notice, uid } from '../dom';
 import {
   CATEGORY_OPTIONS,
   CATEGORY_SHORT,
@@ -227,7 +227,7 @@ export const logsScreen: Mount = (body, ctx) => {
     more.hidden = page.length < PAGE_SIZE || (total !== null && rows.length >= total);
     if (rows.length === 0) {
       count.textContent = '';
-      empty.replaceChildren(notice(emptyText('활동 로그', isFiltered())));
+      empty.replaceChildren(emptyNotice('활동 로그', isFiltered()));
       return;
     }
     empty.replaceChildren();

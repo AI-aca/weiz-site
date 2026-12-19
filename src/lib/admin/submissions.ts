@@ -17,7 +17,7 @@
 import type { AdminContext } from './boot';
 import { CSV_BUTTON, csvConfirmText, csvDoneText, csvStamp, downloadCsv, toCsv } from './csv';
 import { EXPORT_LOG_TEXT, mayDownload, type ExportFilters, type ExportLogResult, type ExportReadiness } from './export-log';
-import { clear, emptyText, errorRow, errorText, formatPhone, h, loadErrorText, maskPhone, notice, telHref, toast, uid } from './dom';
+import { clear, emptyBox, emptyText, emptyTitle, errorRow, errorText, formatPhone, h, loadErrorText, maskPhone, notice, telHref, toast, uid } from './dom';
 import { euroRo, eulReul } from '../josa';
 import { revealBox } from './field-error';
 import { MEMO_DRAFT, readKeep, writeKeep } from './session-keep';
@@ -690,10 +690,11 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     if (rows.length === 0) {
       more.hidden = true;
       const filtered = status !== '' || Object.values(filterValues).some(Boolean) || !!find?.active();
-      const empty = emptyText(showHidden ? `숨긴 ${config.noun}` : config.noun, filtered);
+      const noun = showHidden ? `숨긴 ${config.noun}` : config.noun;
+      const empty = emptyText(noun, filtered);
       // 빈 목록이면 건수 줄(role=status)은 눈에는 비우고(admin-same "빈 목록 건수 줄") 화면 읽기용 짧은 글만 — "찾는 중…" 뒤 결과가 읽히게(PR #253 채점 권고 #3)
-      count.replaceChildren(h('span', { class: 'sr-only', 'data-empty-status': '' }, `${filtered ? '맞는 ' : ''}${showHidden ? `숨긴 ${config.noun}` : config.noun} 없음`));
-      list.append(h('li', {}, notice(empty)));
+      count.replaceChildren(h('span', { class: 'sr-only', 'data-empty-status': '' }, emptyTitle(noun, filtered)));
+      list.append(h('li', {}, emptyBox(emptyTitle(noun, filtered), empty)));
       return;
     }
     // 글자로 찾은 목록은 다 읽은 줄이라 총 건수를 알고, [더 보기]는 화면에서 PAGE 건씩

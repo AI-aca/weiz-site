@@ -28,8 +28,9 @@ export function postFindFilter(raw: string): string | null {
 }
 
 export const POST_FIND_TEXT = {
-  label: '글 찾기',
-  placeholder: '제목 · 낱말',
+  // 찾기 칸 이름 · 안 글씨 꼴은 관리자 목록 세 곳(예약함 · 글 · 합격 실적)이 같게 — 이름 "찾기", 안 글씨 "… 로 찾기"(화면 통일 점검 1219 E-1)
+  label: '찾기',
+  placeholder: '제목 · 낱말로 찾기',
   submit: '찾기',
   help: '제목 · 요약 · 본문의 낱말로 찾습니다. 낱말을 여러 개 적으면 모두 든 글만 보입니다.',
   searching: '찾는 중…',

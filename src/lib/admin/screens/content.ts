@@ -5,7 +5,7 @@
  * 실적은 공개(is_visible)를 원장님만 켠다. 버튼은 resource.ts 가 역할 × 상태로 정한다(supabase/review-flow.sql).
  */
 import type { AdminContext, Mount } from '../boot';
-import { formatDateTime } from '../dom';
+import { formatDateTime, formatEventAt } from '../dom';
 import { PAIR_TEXT } from '../event-pair';
 import { RESULT_CATEGORY_HINTS } from '../labels';
 import { ENROLLED_BADGE, EVENT_KIND_LABEL, eventTargetText, isEventKind, normalizeTargetGrades } from '../post-event-input';
@@ -45,7 +45,7 @@ export const eventsConfig: ResourceConfig = {
         row.is_closed === true ? (row.closed_reason === 'full' ? PAIR_TEXT.autoClosed : '마감') : '',
       ].filter(Boolean),
       // 정원은 신청 수와 함께 "신청 n / 정원 m"으로(screens/events.ts)
-      meta: [`${formatDateTime(at)}${end ? ` – ${end}` : ''}`, str(row.location), target ? `대상 ${target}` : ''],
+      meta: [`${formatEventAt(at)}${end ? ` – ${end}` : ''}`, str(row.location), target ? `대상 ${target}` : ''],
     };
   },
 };
