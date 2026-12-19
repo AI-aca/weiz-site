@@ -115,7 +115,15 @@ const SAMPLES = [
   [R('★ 수학', '| 이름 | 내신 점수 |', '| 김O수 | A |'), false],
   [R('(가)', '| 이름 | 학교 | 학년 | 성적 |', '| 김O수 | 가짜중 | 중2 | 85 |'), false],
   [R(`${IDEO}[2학기] 수학`, '| 이름 | 성적 |', '| 김O수 | 85 |'), false],
-  [`::: 명단\u180e: 수학\n${T('| 이름 | 성적 |', '| 김O수 | 85 |')}\n:::`, false], // 화면은 서식 문자를 지워 명단으로 본다 · DB 는 안전망(::: + 명단 줄 아래 표는 보지 않음)
+  [`::: 명단\u180e: 수학\n${T('| 이름 | 성적 |', '| 김O수 | 85 |')}\n:::`, false], // 화면은 서식 문자를 지워 명단으로 본다 · DB 는 안전망(보이지 않는 글자를 지우면 여는 줄 규칙과 맞음)
+  // 채점 271 권고 2: 화면이 명단으로 보지 않는 ::: 줄 + 실명 표 + 닫는 줄 — DB 도 본문 표 규칙으로 막는다(옛 안전망은 건너뜀)
+  [R('', '| 이름 | 점수 |', '| 김민수 | 95 |').replace('::: 명단: ', '::: 명단 안내'), true],
+  [R('', '| 이름 | 점수 |', '| 김민수 | 95 |').replace('::: 명단: ', '::: 명단'), true],
+  [R('', '| 이름 | 점수 |', '| 김민수 | 95 |').replace('::: 명단: ', ':::명단 목록'), true],
+  [R('', '| 이름 | 학교 | 학년 | 과목 | 점수 |', '| 김민수 | 가짜중 | 중2 | 수학 | 95 |').replace('::: 명단: ', '::: 명단\u180e: 수학'), null], // 5칸: 화면도 보통 표
+  // 안전망 그대로: 보이지 않는 글자 하나 차이 + 실명 명단 + 닫는 줄 — 화면은 명단으로 보아 막고 DB 는 지나감(느슨)
+  [R('', '| 이름 | 점수 |', '| 김민수 | 95 |').replace('::: 명단: ', '::: 명단\u180e: 수학'), null],
+  [R('', '| 이름 | 점수 |', '| 김민수 | 95 |').replace('::: 명단: ', '::: 명\u200b단: 수학'), null],
   [`:::${NBSP}명단${IDEO}펼침${NBSP}:${IDEO}<수학>\n${T('| 이름 | 성적 |', '| 김O수 | 85 |')}\n:::`, false],
   [R('[2학기] 수학', '| 이름 | 성적 |', '| 김민수 | 95 |'), true],
   [R('★ 수학', '| 이름 | 점수 |', '| 김O수 | 85 |'), true],
@@ -139,7 +147,7 @@ test('묶음 HR: 적용 전 시험 실패(헛시험 아님) · 적용 · 재실�
     // 2) 적용 1회 + 다시 실행 1회
     await db.exec(applySql);
     await db.exec(applySql);
-    assert.match(await runTest(db, testSql), /^HONOR_ROSTER_TEST total=16 mismatches=0$/);
+    assert.match(await runTest(db, testSql), /^HONOR_ROSTER_TEST total=17 mismatches=0$/);
 
     // 3) 대조: DB 가 막으면 화면도 막는다. 표본의 기대(true · false)와 두 쪽이 맞는다
     for (const [body, want] of SAMPLES) {
@@ -151,6 +159,23 @@ test('묶음 HR: 적용 전 시험 실패(헛시험 아님) · 적용 · 재실�
       if (want === false) assert.ok(!dbBlocks && !screen, `둘 다 통과해야 합니다: ${JSON.stringify(body)} (DB ${dbBlocks} · 화면 ${screen})`);
       if (dbBlocks) assert.ok(!rows[0].p.join(' ').match(/김민수|박서연|James/), '자리에 이름 글자를 적었습니다');
     }
+
+    // 3-1) 여는 줄 × 표 × 닫는 줄 조합(권고 2): DB 만 막는 꼴이 없다(화면에서 통과하는 글은 DB 에서도 통과)
+    const OPENERS = ['::: 명단: 수학', '::: 명단 펼침: 수학', '::: 명단:', '::: 명단', '::: 명단 안내', ':::명단 목록', '::: 명단\u180e: 수학', '::: 명\u200b단: 수학',
+      '::: 명단:\u00ad[2학기]', `:::${NBSP}명단${IDEO}:${IDEO}★`, '::: 명단 펼침:', '::: 명단펼침: 수학', '::: 명 단: 수학', ':::  명단 :  수학', '\u200b::: 명단: 수학', '::: 명단: 수학 \u2028 끝'];
+    const HEADS = ['| 이름 | 점수 |', '| 이름 | 학교 | 학년 | 점수 |', '| 이름 | 성적 |', '| 성명 | 학교 | 학년 | 과목 | 점수 |', '| 학교 | 점수 |'];
+    const ROWS = ['김민수 | 95', '김O수 | 85', '김O수 | 95', '김민수 | 85', 'JOOOO | A'];
+    let combos = 0;
+    for (const o of OPENERS) for (const hd of HEADS) for (const rw of ROWS) for (const close of [true, false]) {
+      const cols = hd.split('|').length - 2;
+      const cells = rw.split(' | ');
+      const row = `| ${[cells[0], ...Array(Math.max(0, cols - 2)).fill('가짜중'), cells[1]].slice(0, cols).join(' | ')} |`;
+      const body = [o, T(hd, row), ...(close ? [':::'] : [])].join('\n');
+      const { rows } = await db.query('select public.honor_roster_problems($1) as p', [body]);
+      combos += 1;
+      assert.ok(!(rows[0].p.length > 0) || screenBlocks(body), `DB 만 막습니다(화면은 통과): ${JSON.stringify(body)} → ${rows[0].p.join(', ')}`);
+    }
+    assert.equal(combos, 800);
 
     // 4) 미리 보기: 함수 본문이 적용 파일과 같고(이름 앞만 pg_temp), 걸린 글만 보인다 · 끝은 rollback(임시 함수 없음)
     const fnPart = (sql, schema) => sql.slice(sql.indexOf(`create or replace function ${schema}.honor_roster_trim`), sql.indexOf(schema === 'public' ? 'create or replace function public.posts_honor_roster_guard' : '-- 결과 1')).trim();
@@ -200,7 +225,7 @@ test('묶음 HR: 적용 전 시험 실패(헛시험 아님) · 적용 · 재실�
 
     // 6) 되돌림 뒤 다시 적용해도 통과
     await db.exec(applySql);
-    assert.match(await runTest(db, testSql), /^HONOR_ROSTER_TEST total=16 mismatches=0$/);
+    assert.match(await runTest(db, testSql), /^HONOR_ROSTER_TEST total=17 mismatches=0$/);
   } finally {
     await db.close();
   }
