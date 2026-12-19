@@ -3,6 +3,8 @@
  * 통합 헤더(docs/03 상단 헤더, docs/04 0절).
  * 모바일: 로고(그림 + 이름 글자) · [예약하기] · 햄버거 → 펼침 메뉴(항목 52px, 18px).
  * PC(1024+): 가운데 메뉴 노출, 햄버거 숨김. 방문자 로그인 링크는 두지 않는다.
+ * 지금 보는 쪽의 메뉴에 aria-current(그 쪽이면 page, 그 아래 쪽이면 true)와 센터 머리 칩과 같은
+ * 금색 · 700 표시를 붙인다. '#' 이 든 메뉴(같은 첫 화면 안 구역)는 표시하지 않는다(화면 통일 B-3).
  */
 import { BRAND, HUB_NAV } from '../../lib/site';
 import Logo from './Logo.astro';
@@ -13,13 +15,23 @@ interface Props {
 }
 
 const { reserveHref = '/reserve/' } = Astro.props;
+
+const here = Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${Astro.url.pathname}/`;
+const current = (href: string) =>
+  href.includes('#') || !here.startsWith(href) ? undefined : here === href ? 'page' : 'true';
 ---
 
 <header class="site-header" data-site-header data-motion="hero-header">
   <div class="container site-header__bar">
     <a class="site-header__logo" href="/"><Logo tone="light" mark />{BRAND}</a>
     <nav class="site-header__desk" aria-label="주 메뉴">
-      {HUB_NAV.map((item) => <a href={item.href}>{item.label}</a>)}
+      {
+        HUB_NAV.map((item) => (
+          <a href={item.href} aria-current={current(item.href)}>
+            {item.label}
+          </a>
+        ))
+      }
     </nav>
     <div class="site-header__actions">
       <a class="site-header__cta" href={reserveHref}>예약하기</a>
@@ -42,7 +54,9 @@ const { reserveHref = '/reserve/' } = Astro.props;
       {
         HUB_NAV.map((item) => (
           <li>
-            <a href={item.href}>{item.label}</a>
+            <a href={item.href} aria-current={current(item.href)}>
+              {item.label}
+            </a>
           </li>
         ))
       }
@@ -187,6 +201,13 @@ const { reserveHref = '/reserve/' } = Astro.props;
     min-height: 52px;
     font-size: 18px;
     text-decoration: none;
+  }
+
+  /* 지금 보는 쪽(센터 머리 .center-header__chips a[aria-current='true'] 와 같은 표시) */
+  .site-header__desk a[aria-current],
+  .site-header__menu a[aria-current] {
+    font-weight: 700;
+    color: var(--c-accent);
   }
 
   @media (min-width: 360px) {
