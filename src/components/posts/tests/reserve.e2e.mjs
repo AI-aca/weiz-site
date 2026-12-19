@@ -92,8 +92,12 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // 다섯 곳 거절 시험이 가끔 "잠시 후 다시"로 떨어진 까닭을 보려고(다듬기 12 항목 9): 보내기 실패 콘솔 글 · 끊긴 요청을 모아 둔다
+  const sendLog = [];
+  page.on('console', (m) => { if (/예약 전송 실패/.test(m.text())) sendLog.push(m.text()); });
+  page.on('requestfailed', (q) => { if (/rest\/v1|\.js(\?|$)/.test(q.url())) sendLog.push(`끊긴 요청 ${q.method()} ${q.url()} ${q.failure()?.errorText ?? ''}`); });
   await page.goto(BASE + pathname);
-  return { page, errors, context, posts, requests, denied };
+  return { page, errors, context, posts, requests, denied, sendLog };
 }
 
 async function axe(page, label) {
@@ -525,7 +529,7 @@ test('창 안 진단 테스트 예약 · 센터 쉬는 요일(가짜 자료 — 
     t.setDate(t.getDate() + ((w - t.getDay() + 7) % 7));
     return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
   }, weekday);
-  const CLOSED = '송도센터는 일 · 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.';
+  const CLOSED = '송도센터는 월요일 정기 휴무입니다. 다른 날짜를 골라 주세요.';
   // 평일 시간을 골라 둔 뒤 월요일로 바꾼다 → 골라 둔 시간은 비우고 모두 막음
   await d.locator('[name="preferred_date"]').fill(await dayOf(3));
   await d.locator('[name="preferred_time"]').selectOption('평일 14:00–16:00');
@@ -1301,6 +1305,15 @@ async function openFive(place, kind, opts = {}, { subject = true } = {}) {
     }
   }
   await page.evaluate(() => new Promise((res) => setTimeout(res, 3100))); // 3초 안 제출 차단을 넘긴다
+  if (place.key !== 'post' && place.key !== 'events') {
+    // 페이지 양식: 기다리는 동안 일정 목록을 다시 받아 고른 값이 풀렸으면 다시 고른다(풀린 일은 진단 글에 남김)
+    if ((await form.locator('[name="kind"]').inputValue()) !== kind) { r.sendLog.push(`종류가 풀림 → 다시 고름`); await form.locator('[name="kind"]').selectOption(kind); }
+    if (kind === 'event' && (await form.locator('[name="event_id"]').inputValue()) !== EV_OPEN) {
+      r.sendLog.push('설명회 고른 값이 풀림 → 다시 고름');
+      await page.waitForFunction((id) => [...document.querySelectorAll('[data-booking-form] [name="event_id"] option')].some((o) => o.value === id), EV_OPEN);
+      await form.locator('[name="event_id"]').selectOption(EV_OPEN);
+    }
+  }
   await form.locator('[name="student_name"]').fill('가짜학생');
   await form.locator('[name="school"]').fill('[가짜]가람중');
   await form.locator('[name="grade"]').selectOption('중1');
@@ -1314,6 +1327,8 @@ async function openFive(place, kind, opts = {}, { subject = true } = {}) {
   return { ...r, form };
 }
 const fiveText = (loc) => loc.evaluate((el) => el.textContent.replace(/\s+/g, ' ').trim());
+/** 실패 글에 붙이는 진단(보내기 실패 콘솔 글 · 끊긴 요청 · 다시 고른 일 · 보낸 POST 수) */
+const fiveWhy = (r) => ` [POST ${r.posts.length}건${r.sendLog.length ? ` · ${r.sendLog.join(' | ')}` : ''}]`;
 
 test('예약 다섯 곳 · 같은 가짜 거절(마감 · 정원 · 정기 휴무 · 1분 · 500) · 과목 빈 칸: 보이는 글이 정한 대로 · 360(화면 통일 점검 1219 가3 · 가4 · C-2)', async () => {
   const CLOSED_DB = '신청이 마감된 설명회입니다.';
@@ -1326,12 +1341,13 @@ test('예약 다섯 곳 · 같은 가짜 거절(마감 · 정원 · 정기 휴�
     const isWindow = place.key === 'post' || place.key === 'events';
     // 1) 관리자 마감: 다섯 곳 모두 "…신청이 마감되었습니다."로 시작. 창 두 곳은 뒷말만 "다른 일정은 [설명회·간담회·행사 일정 보기 →]에서 확인해 주세요." + 실제 링크
     {
-      const { page, form, context, errors } = await openFive(place, 'event', { reject: CLOSED_DB });
+      const five = await openFive(place, 'event', { reject: CLOSED_DB });
+      const { page, form, context, errors } = five;
       await form.locator('[data-submit]').click();
       await form.locator('[data-submit-error]:not([hidden])').waitFor();
       await shot(page, `five-closed-${place.key}-360.png`);
       const reason = await fiveText(form.locator('[data-submit-reason]'));
-      assert.ok(reason.startsWith(CLOSED_LEAD), `${where} 마감: ${reason}`);
+      assert.ok(reason.startsWith(CLOSED_LEAD), `${where} 마감: ${reason}${fiveWhy(five)}`);
       assert.doesNotMatch(reason, /설명회 목록/, `${where}: 화면에 없는 이름 "설명회 목록"을 쓰지 않음`);
       if (isWindow) {
         assert.equal(reason, `${CLOSED_LEAD} 다른 일정은 설명회·간담회·행사 일정 보기 →에서 확인해 주세요.`, where);
@@ -1347,22 +1363,24 @@ test('예약 다섯 곳 · 같은 가짜 거절(마감 · 정원 · 정기 휴�
     }
     // 2) 정원이 차서 막 닫힘: 다섯 곳 같은 글(센터 전화)
     {
-      const { page, form, context } = await openFive(place, 'event', { reject: FULL_DB });
+      const five = await openFive(place, 'event', { reject: FULL_DB });
+      const { page, form, context } = five;
       await form.locator('[data-submit]').click();
       await form.locator('[data-submit-error]:not([hidden])').waitFor();
       await shot(page, `five-full-${place.key}-360.png`);
       const reason = await fiveText(form.locator('[data-submit-reason]'));
-      assert.match(reason, /^방금 마감되었습니다\. 남은 자리는 .+ 문의해 주세요\.$/, `${where} 정원: ${reason}`);
+      assert.match(reason, /^방금 마감되었습니다\. 남은 자리는 .+ 문의해 주세요\.$/, `${where} 정원: ${reason}${fiveWhy(five)}`);
       seen.full.add(reason);
       await context.close();
     }
     // 3) 정기 휴무 서버 거절(진단 테스트): 일정 목록 창은 참석만이라 없음
     if (place.key !== 'events') {
-      const { page, form, context } = await openFive(place, 'test', { reject: CD_DB });
+      const five = await openFive(place, 'test', { reject: CD_DB });
+      const { page, form, context } = five;
       await form.locator('[data-submit]').click();
       await form.locator('[data-submit-error]:not([hidden])').waitFor();
       await shot(page, `five-closedday-${place.key}-360.png`);
-      assert.equal(await fiveText(form.locator('[data-submit-reason]')), '고른 날짜는 송도센터 정기 휴무일(수요일)입니다. 휴무 요일이 최근에 바뀌었을 수 있습니다. 다른 날짜를 골라 주세요.', `${where} 정기 휴무`);
+      assert.equal(await fiveText(form.locator('[data-submit-reason]')), '고른 날짜는 송도센터 정기 휴무일(수요일)입니다. 휴무 요일이 최근에 바뀌었을 수 있습니다. 다른 날짜를 골라 주세요.', `${where} 정기 휴무${fiveWhy(five)}`);
       assert.equal(await form.locator('[data-submit-generic]').isHidden(), true, `${where} 정기 휴무: "잠시 후 다시" 숨김`);
       await context.close();
     }
