@@ -515,7 +515,8 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await mock(page, ref, { admin: OWNER, tables: t });
     await page.goto(`${base}/admin/write/?id=801`);
     await page.locator('[data-pair-manage] [data-action="delete"]').click();
-    await page.getByText('신청이 있는 일정은 지울 수 없습니다. 내리기를 쓰세요.').waitFor();
+    // DB 가 보낸 한국어 거절 문구는 그대로 보인다(supabase/event-notice.sql — 운영 DB 문구는 이 PR 범위 밖이라 그대로)
+    await page.getByText('신청이 있는 설명회·간담회는 지울 수 없습니다. 내리기를 쓰세요.').waitFor();
     assert.equal(t.posts.length, 1);
   });
 
