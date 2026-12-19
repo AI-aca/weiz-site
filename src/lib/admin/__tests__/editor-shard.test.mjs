@@ -49,8 +49,8 @@ test('조각 1/2 + 2/2 = 전체 묶음, 겹침 0, 빈 조각 없음', () => {
 
 /** editor.e2e.mjs 의 group 함수 본문을 그대로 꺼내 SHARD 만 바꿔 만든다(브라우저 없이 실제 코드로 확인) */
 const groupSrc = /^async function group\(name, run\) \{\r?\n[\s\S]*?\r?\n\}/m.exec(src)?.[0];
-function makeGroup(SHARD) {
-  return new Function('inShard', 'SHARD', `let current = 'editor';\n${groupSrc}\nreturn group;`)(inShard, SHARD);
+function makeGroup(SHARD, GROUP_ONLY = null) {
+  return new Function('inShard', 'SHARD', 'GROUP_ONLY', `let current = 'editor';\n${groupSrc}\nreturn group;`)(inShard, SHARD, GROUP_ONLY);
 }
 
 test('group(): 다른 조각 묶음은 모듈 run() 을 부르지 않고, 조각이 없으면 모두 부른다', async () => {
@@ -68,6 +68,11 @@ test('group(): 다른 조각 묶음은 모듈 run() 을 부르지 않고, 조각
     called = true;
   });
   assert.equal(called, false);
+  // EDITOR_GROUP(혼자 돌리기 — 한 번에 10분 안으로 나눌 때): 적은 묶음만 부른다
+  const ran = [];
+  const only = makeGroup(null, ['write', 'newsletter']);
+  for (const g of all.filter((x) => x !== 'editor')) await only(g, async () => ran.push(g));
+  assert.deepEqual(ran, all.filter((g) => g === 'write' || g === 'newsletter'));
 });
 
 test('group(): 모르는 묶음은 조각이 있든 없든 run() 전에 오류', async () => {
