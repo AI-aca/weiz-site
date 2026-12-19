@@ -103,10 +103,15 @@ begin
 
   -- (12) 이미 공개된 옛 글(관문 전에 들어간 글): 본문을 고치지 않는 변경(맨 위 고정)은 막지 않는다
   v_total := v_total + 1;
-  perform set_config('session_replication_role', 'replica', true); -- 관문 전에 들어간 글 흉내(트리거를 건너뜀, 이 거래 안에서만)
+  -- 관문 전에 들어간 글 흉내: 이 관문 트리거만 잠깐 끈다(이 거래 안에서만 — rollback 으로 끝남).
+  -- session_replication_role 은 Supabase SQL 실행 계정이 바꿀 수 없어(42501) 운영에서 멈췄다(2026-12-19). 다른 묶음 시험(google-auth-test · ai-extract-test)과 같은 방식.
+  -- posts 에는 미룬 검사 트리거(event_pair_check)가 있어, 앞서 넣은 글의 미룬 검사가 남아 있으면 alter table 이 거절된다 — 먼저 지금 돌린다.
+  set constraints all immediate;
+  execute 'alter table public.posts disable trigger posts_honor_roster_guard';
   insert into public.posts (type, center_id, category, title, body, status, consent_confirmed)
   values ('story', 'songdo', '내신 우수자', '[가짜] 옛 글', v_roster_bad, 'published', true) returning id into v_old;
-  perform set_config('session_replication_role', 'origin', true);
+  execute 'alter table public.posts enable trigger posts_honor_roster_guard';
+  set constraints all deferred;
   begin
     update public.posts set pinned = true where id = v_old;
   exception when others then

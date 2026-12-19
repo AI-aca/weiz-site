@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import fallback from '../../../data/centers.fallback.json' with { type: 'json' };
+import { FAKE_HOURS_MON_CLOSED } from '../../../../verify/fake-data.mjs';
 import { centerClosedDays, closedDayRejectText, closedWeekdays, closedWeekdaysColumn } from '../../../lib/booking-more.ts';
 
 const hoursOf = (id: string) => (fallback as { id: string; hours?: string }[]).find((c) => c.id === id)?.hours ?? null;
@@ -25,7 +26,7 @@ test('칸이 있으면 칸 값 + 일요일, 글과 달라도 칸을 따른다', 
 test('칸이 없는 DB · 고르지 않은 센터(null)는 지금처럼 글 읽기', () => {
   for (const id of ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon']) assert.deepEqual(centerClosedDays({ closed_weekdays: null, hours: hoursOf(id) }), [0], `${id}: 일요일만(원장님 확정 2026-12-19)`);
   // 가짜 자료: 일 · 월 정기휴무 글이면 월요일도
-  assert.deepEqual(centerClosedDays({ hours: '화–금 · 토 운영 (일 · 월 정기휴무)' }), [0, 1]);
+  assert.deepEqual(centerClosedDays({ hours: FAKE_HOURS_MON_CLOSED }), [0, 1]);
   assert.equal(centerClosedDays({ closed_weekdays: undefined, hours: '[운영 시간]' }), null, '못 읽으면 막지 않음 그대로');
   assert.equal(closedWeekdaysColumn('{1}'), null, '배열이 아니면 고르지 않음');
   assert.deepEqual(closedWeekdaysColumn([0, 1, 7, '3']), [1, 3], '1~6 밖 값은 버림');

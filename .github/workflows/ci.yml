@@ -381,6 +381,10 @@ jobs:
           npx astro preview --host 127.0.0.1 --port 4374 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:4374/ > /dev/null && break; sleep 0.5; done
           WEIZ_BASE=http://127.0.0.1:4374 node scripts/quality/record.mjs forms-e2e -- node --test src/components/forms/tests/forms.e2e.ts
+      # 빌드가 DB 정기 휴무 칸(closed_weekdays)을 예약 양식에 넣는지(채점 #274 W7) — 이 시험만 쓰는 가짜 서버로 따로 빌드(reports/closed-build/dist, dist 는 그대로)
+      - name: 정기 휴무 칸 빌드 시험
+        if: ${{ !cancelled() }}
+        run: node scripts/quality/record.mjs closed-build -- node --test --test-concurrency=1 src/components/forms/tests/closed-build.e2e.mjs
       - *upload-part
 
   # Lighthouse 모바일(가짜 글 빌드, 3회 가운데 값). 러너마다 점수가 흔들려 실패 조건으로 쓰지 않고 기록만 남긴다

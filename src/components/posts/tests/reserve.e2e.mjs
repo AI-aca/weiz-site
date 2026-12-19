@@ -20,7 +20,7 @@ import { STALL_WAIT_MS, idle, stallSafe, LISTS_SETTLED } from '../../../../scrip
 import { axDescription } from '../../../../scripts/lib/ax-description.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
-import { EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
+import { EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_HOURS_MON_CLOSED, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
 import { inspectFormGaps } from '../../../../scripts/verify.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -501,7 +501,7 @@ test('창 안 진단 테스트 예약 · 센터 쉬는 요일(가짜 자료 — 
   // 실제 다섯 센터는 일요일만 쉰다(원장님 확정 2026-12-19) — 월요일 휴무 장면은 송도 자리에 가짜 글을 넣어 만든다(운영 값에 기대지 않음)
   const { closedWeekdays } = await import('../../../lib/booking-more.ts');
   const { default: rows } = await import('../../../data/centers.fallback.json', { with: { type: 'json' } });
-  const hours = new Map(rows.map((c) => [c.id, c.id === 'songdo' ? '화–금 · 토 운영 (일 · 월 정기휴무)' : (c.hours ?? null)]));
+  const hours = new Map(rows.map((c) => [c.id, c.id === 'songdo' ? FAKE_HOURS_MON_CLOSED : (c.hours ?? null)]));
   await context.route((url) => url.pathname === '/reserve/', async (route) => {
     const res = await route.fetch();
     const html = (await res.text()).replace(/data-centers="([^"]*)"/g, (_m, raw) => {

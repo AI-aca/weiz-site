@@ -16,6 +16,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { CENTERS, MANAGER, ROOT, checkScreen, mock } from './mock.mjs';
 import { tables as fakeTables } from '../../../../scripts/admin-audit/screens.mjs';
+import { FAKE_HOURS_MON_CLOSED } from '../../../../verify/fake-data.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'inbox-edit');
 const TEXT = {
@@ -39,7 +40,7 @@ function nextDow(dow, minDays = 2) {
 }
 
 /** 가짜 자료: 송도 자리에 "일 · 월 정기휴무" 글(실제 다섯 센터는 일요일만 쉼 — 원장님 확정 2026-12-19). 정기 휴무일 막기를 보려는 값 */
-const centersWithHours = () => CENTERS.map((c) => ({ ...c, hours: c.id === 'songdo' ? '화–금 · 토 운영 (일 · 월 정기휴무)' : '월–토 운영 (일 휴무)' }));
+const centersWithHours = () => CENTERS.map((c) => ({ ...c, hours: c.id === 'songdo' ? FAKE_HOURS_MON_CLOSED : '월–토 운영 (일 휴무)' }));
 
 /** 묶음 IE 가 있는 DB: 기존 줄은 방문자 양식(form), 옮길 일정 셋(마감 · 열렸지만 찬 · 열림) */
 function bundleTables(extra = {}) {

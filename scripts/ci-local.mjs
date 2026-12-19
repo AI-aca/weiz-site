@@ -27,7 +27,7 @@
  *   총괄 · 채점자는 이 파일의 commit 이 PR 머리와 같고 clean 이 true 이면 같은 검사를 다시 돌리지 않아도 된다.
  *
  * 공통 제약(AGENTS.md 5절 "공통 제약" — 워커 지시문에 다시 적지 않아도 이 명령이 지킨다):
- *   1. 포트 4321 금지: CI_LOCAL_PORT_BASE(기본 4460)부터 14개(PORT_KEYS)를 단계마다 나눠 쓴다. 가짜 Supabase 는 CI_LOCAL_FAKE_DB_PORT(기본 50000+기준).
+ *   1. 포트 4321 금지: CI_LOCAL_PORT_BASE(기본 4460)부터 15개(PORT_KEYS)를 단계마다 나눠 쓴다. 가짜 Supabase 는 CI_LOCAL_FAKE_DB_PORT(기본 50000+기준).
  *      기준을 주지 않았는데 포트가 차 있으면(다른 작업공간의 시험) 20씩 올려 빈 묶음을 찾는다. 단계별 환경 변수(VERIFY_PORT 등)를 직접 주면 그 값을 쓴다.
  *   2. 브라우저 시험은 한 번에 하나: 단계를 순서대로 돌리고, node --test 는 --test-concurrency=1(workers=1).
  *   3. 운영 DB 는 읽기만: 어느 단계에도 WEIZ_LIVE_INSERT 를 넘기지 않고, 브라우저 시험은 가짜 Supabase(127.0.0.1)만 본다. 운영 조회는 --with-live(읽기 전용)뿐.
@@ -105,7 +105,7 @@ function portFree(port) {
 }
 
 // 기준 + 0 ~ 12. MASK_PORT · MASK_DETECT_PORT 는 사진 가리기 시험(두 시험 파일이 모두 MASK_PORT 를 읽으므로 단계 env 로 MASK_PORT 에 넣어 준다)
-export const PORT_KEYS = ['VERIFY_PORT', 'QUALITY_PORT', 'POSTS_PORT', 'FAKE_PORT', 'HUB_PORT', 'BOARD_PORT', 'ADMIN_MOCK_PORT', 'EDITOR_MOCK_PORT', 'FORMS_PORT', 'MODAL_PORT', 'MASK_PORT', 'MASK_DETECT_PORT', 'RESERVE_PORT', 'UI_SAME_PORT'];
+export const PORT_KEYS = ['VERIFY_PORT', 'QUALITY_PORT', 'POSTS_PORT', 'FAKE_PORT', 'HUB_PORT', 'BOARD_PORT', 'ADMIN_MOCK_PORT', 'EDITOR_MOCK_PORT', 'FORMS_PORT', 'MODAL_PORT', 'MASK_PORT', 'MASK_DETECT_PORT', 'RESERVE_PORT', 'UI_SAME_PORT', 'CLOSED_BUILD_PORT'];
 
 async function pickPorts() {
   const fixedBase = process.env.CI_LOCAL_PORT_BASE ? Number(process.env.CI_LOCAL_PORT_BASE) : null;
@@ -114,6 +114,8 @@ async function pickPorts() {
     const ports = {};
     PORT_KEYS.forEach((k, i) => (ports[k] = process.env[k] ? Number(process.env[k]) : base + i));
     ports.FAKE_SUPABASE_PORT = Number(process.env.FAKE_SUPABASE_PORT ?? process.env.CI_LOCAL_FAKE_DB_PORT ?? 50000 + base);
+    // 정기 휴무 칸 빌드 시험(closed-build)이 따로 띄우는 가짜 Supabase
+    ports.CLOSED_BUILD_DB_PORT = Number(process.env.CLOSED_BUILD_DB_PORT ?? 50000 + ports.CLOSED_BUILD_PORT);
     const values = Object.values(ports);
     if (values.includes(FORBIDDEN_PORT)) {
       if (fixedBase) throw new Error(`포트 ${FORBIDDEN_PORT} 은 쓰지 않습니다. CI_LOCAL_PORT_BASE · 포트 환경 변수를 바꾸세요.`);
@@ -204,6 +206,8 @@ async function planSteps(ports) {
       adminSame,
       editor,
       { name: 'forms-e2e', label: '예약 폼 시험', cmd: t('src/components/forms/tests/forms.e2e.ts'), env: { WEIZ_BASE: `http://127.0.0.1:${ports.FORMS_PORT}` }, ...fake, preview: true },
+      // 빌드가 DB 정기 휴무 칸(closed_weekdays)을 예약 양식에 넣는지(채점 #274 W7) — 이 시험만 쓰는 가짜 서버로 따로 빌드(reports/closed-build/dist, dist 는 그대로)
+      { name: 'closed-build', label: '정기 휴무 칸 빌드 시험', cmd: t('src/components/forms/tests/closed-build.e2e.mjs'), env: { CLOSED_BUILD_PORT: String(ports.CLOSED_BUILD_PORT), CLOSED_BUILD_DB_PORT: String(ports.CLOSED_BUILD_DB_PORT) }, browser: true },
       // 화면끼리 같은 요소(구역 머리 · 더 보기 · 글 카드 · 칩 · 움직임 유무, 360 · 1440) — 의도된 차이는 scripts/ui-audit/same-rules.mjs INTENDED
       { name: 'ui-same', label: '화면끼리 같은 요소 시험', cmd: node('scripts/ui-audit/same.e2e.mjs'), ...fake },
       // 겹침 · 가림(맨 위 넘김 조절 묶음 · 누를 것 가림 · 전화 시트 뒤 굴림 · 설명회 자리 상자 글, 겹침 점검 2026-12-15) — ui-same 과 차례로 돌므로 같은 포트를 쓴다

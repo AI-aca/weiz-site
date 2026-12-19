@@ -8,6 +8,12 @@ import { entryTotals, maskName } from './fake-results.mjs';
 
 const fallback = JSON.parse(readFileSync(new URL('../src/data/centers.fallback.json', import.meta.url), 'utf8'));
 
+/**
+ * 시험 전용 가짜 운영 글: 일 · 월 정기휴무 센터(실제 다섯 센터는 일요일만 쉼 — 원장님 확정 2026-12-19).
+ * 월요일 휴무 장면이 필요한 시험은 실제 센터 값 대신 이 글을 쓴다(한곳 — 채점 #274 권고 R3).
+ */
+export const FAKE_HOURS_MON_CLOSED = '화–금 · 토 운영 (일 · 월 정기휴무)';
+
 export const FAKE_PORT = Number(process.env.FAKE_SUPABASE_PORT ?? 54329);
 export const FAKE_URL = `http://127.0.0.1:${FAKE_PORT}`;
 

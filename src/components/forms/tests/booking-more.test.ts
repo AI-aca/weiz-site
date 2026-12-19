@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fallback from '../../../data/centers.fallback.json' with { type: 'json' };
+import { FAKE_HOURS_MON_CLOSED } from '../../../../verify/fake-data.mjs';
 import {
   allowRepeat,
   closedText,
@@ -27,7 +28,7 @@ import {
 import { kstToday, spamCheck, toInquiryRow, validateInquiry, type InquiryInput } from '../../../lib/booking.ts';
 
 /** 가짜 자료: 일 · 월 정기휴무 센터 글(실제 다섯 센터는 일요일만 쉼 — 월요일 휴무 장면은 이 글로 만든다) */
-const FAKE_MON_CLOSED = '화–금 · 토 운영 (일 · 월 정기휴무)';
+const FAKE_MON_CLOSED = FAKE_HOURS_MON_CLOSED;
 const hoursOf = (id: string) => (fallback as { id: string; hours?: string }[]).find((c) => c.id === id)?.hours ?? null;
 
 test('쉬는 요일: 센터 정보의 운영 요일 글에서 읽는다(코드에 적어 두지 않음)', () => {
