@@ -470,6 +470,8 @@ export interface HonorRow {
   school?: boolean;
   /** 표 밖 줄(점수로 끝나는 줄 · 나눔 줄 없는 | 줄)의 줄 번호(0부터). 본문 표 줄에는 없다 */
   line?: number;
+  /** 표 줄 · 나눔 줄 없는 | 줄의 칸(보관본 가리기가 쓴다 — 판정에는 쓰지 않음) */
+  cells?: string[];
 }
 
 /** 내신 우수자 본문에서 명단 블록 밖의 표 줄 · 점수로 끝나는 줄. 이름 꼴 · 점수 판정은 부르는 쪽이 한다 */
@@ -496,6 +498,7 @@ export function honorRows(text: string): HonorRow[] {
         named: nameCol >= 0,
         school: nameCol < 0 && schoolFirst(cells),
         score: scoreCol >= 0 ? (cells[scoreCol] ?? '') : headIsRow ? tailScore(cells) : null,
+        cells,
       });
     });
   }
@@ -513,7 +516,7 @@ export function honorRows(text: string): HonorRow[] {
       run.forEach((l, n) => {
         const cells = splitCells(l);
         if (isHeadRow(cells)) return;
-        out.push({ where: `본문 ${i + n + 1}째 줄`, sentence: cells.join(' · '), name: cells[0] ?? '', named: false, score: tailScore(cells), school: schoolFirst(cells), line: i + n });
+        out.push({ where: `본문 ${i + n + 1}째 줄`, sentence: cells.join(' · '), name: cells[0] ?? '', named: false, score: tailScore(cells), school: schoolFirst(cells), line: i + n, cells });
       });
     }
     i = k;
@@ -541,9 +544,29 @@ export interface HonorKeep {
 }
 
 /**
- * 보관본에 넣을 본문(관리자 고침 3차 3 · 4차 가): 검사에 걸린 그 이름 자리만 가린 꼴(김O수)로 바꾼다 — rosterHits · honorHits 와 같은 판정.
+ * 보관본 가리기에서 이름으로 보지 않는 첫 낱말(채점 271 권고 1): 성 글자로 시작하는 설명 낱말(LEAD_NOT_NAME) · 시기 · 과정 낱말 ·
+ * 두 글자 최상급 낱말 · 학교 이름 꼴(…초 · …중 · …고 · …학교, 같은 줄 뒤쪽에 학교 이름이 또 있으면 이름으로 봄 — "김현중 신송중 2 85").
+ * 공개 판정(honorHits)에는 쓰지 않는다 — 보관본에서 어느 낱말을 가릴지만 정한다.
+ */
+const KEEP_LEAD = new Set(['올', '초등부', '중등부', '고등부', '초등', '중등', '고등', '학기', '중간고사', '기말고사', '중간', '기말']);
+const keepNotName = (w: string, rest: readonly string[]): boolean =>
+  LEAD_NOT_NAME.has(w) || KEEP_LEAD.has(w) || HONOR_NOT_NAME.has(w) || (w.length === 2 && topStart(w)) || (SCHOOL_ANY_RE.test(w) && !rest.some((x) => SCHOOL_ANY_RE.test(x)));
+/**
+ * 막힌 줄에서 보관본에 가릴 낱말: 첫 낱말이 이름 꼴이면 첫 낱말, 아니면("올해 김민수 95점" · "송도중 수학 95점") 그 줄의 성 + 이름 꼴 낱말
+ * (가린 꼴 · 설명 낱말 · 학교 이름 꼴 빼고). 없으면 빈 목록(그 줄은 바꾸지 않는다).
+ */
+function keepTargets(words: readonly string[]): string[] {
+  const parts = words.map((w) => w.trim()).filter(Boolean);
+  const first = parts[0] ?? '';
+  if (!keepNotName(first, parts.slice(1))) return [first];
+  return [...new Set(parts.slice(1).filter((w, k, all) => surnameWord(w) && !isMaskedName(w) && !keepNotName(w, all.slice(k + 1))))];
+}
+
+/**
+ * 보관본에 넣을 본문(관리자 고침 3차 3 · 4차 가 · 채점 271 권고 1): 검사에 걸린 그 이름 자리만 가린 꼴(김O수)로 바꾼다 — rosterHits · honorHits 와 같은 판정.
  *   - 표 줄(| 로 시작 — 명단 블록 · 본문 표 · 나눔 줄 없는 | 줄): 걸린 이름과 글자가 같은 칸만
  *   - 점수로 끝나는 학생 줄: 그 줄의 첫 낱말 자리만
+ *   - 이름 머리 칸 없는 막힌 줄의 첫 낱말 · 첫 칸이 이름 꼴이 아니면(keepTargets — "올해 김민수 95점"): 첫 낱말 대신 그 줄의 성 + 이름 꼴 낱말 · 칸
  * 학교 · 반 이름이나 다른 낱말 속 같은 글자(송도중학교 · "김민수 학생이 1등입니다" 같은 문장)는 바꾸지 않는다.
  */
 export function honorKeepBody(text: string): HonorKeep {
@@ -553,7 +576,7 @@ export function honorKeepBody(text: string): HonorKeep {
     return n.length >= 2 && n.length <= 20 && /[가-힣A-Za-z]/.test(n) && !isMaskedName(n);
   };
   const cellNames = new Set<string>();
-  const lineNames = new Map<number, string>();
+  const lineNames = new Map<number, string[]>();
   for (const bl of parseBody(stripHidden(text)).blocks) if (bl.t === 'roster') for (const row of bl.table.rows) {
     const n = inlineText(row[0] ?? []).trim();
     if (ok(n)) cellNames.add(n);
@@ -562,21 +585,36 @@ export function honorKeepBody(text: string): HonorKeep {
     if (isMaskedName(r.name)) continue;
     const hit = r.named ? ok(r.name) : HONOR_WORD_RE.test(r.name) && !HONOR_NOT_NAME.has(r.name) && !r.school;
     if (!hit) continue;
-    if (r.line !== undefined && !(lines[r.line] ?? '').trim().startsWith('|')) lineNames.set(r.line, r.name.trim());
-    else cellNames.add(r.name.trim());
+    const isLine = r.line !== undefined && !(lines[r.line] ?? '').trim().startsWith('|');
+    if (r.named) {
+      cellNames.add(r.name.trim());
+      continue;
+    }
+    const words = isLine ? stripHidden(lines[r.line as number]).trim().replace(LIST_MARK_RE, '').split(/[\s,·/]+/) : (r.cells ?? [r.name]);
+    const targets = keepTargets(words);
+    if (isLine) {
+      if (targets.length) lineNames.set(r.line as number, targets);
+    } else for (const w of targets) cellNames.add(w);
   }
   const at = new Set<number>();
   let masked = 0;
   const out = lines.map((line, i) => {
-    const name = lineNames.get(i);
-    if (name) {
-      // 첫 낱말 자리: 앞뒤가 줄 끝 · 빈칸 · 쉼표 · 가운뎃점 · 빗금인 첫 자리. 숨은 글자가 끼어 있으면 숨은 글자를 지운 줄에서 찾는다
-      const re = new RegExp(`(^|[\\s,·/]|^\\s*(?:[-*•·]|\\d{1,3}[.)])\\s+)${name}(?=$|[\\s,·/])`);
-      const src = re.test(line) ? line : stripHidden(line);
-      if (!re.test(src)) return line;
-      masked += 1;
+    const names = lineNames.get(i);
+    if (names) {
+      // 낱말 자리: 앞뒤가 줄 끝 · 빈칸 · 쉼표 · 가운뎃점 · 빗금인 첫 자리. 숨은 글자가 끼어 있으면 숨은 글자를 지운 줄에서 찾는다
+      let src = line;
+      let n = 0;
+      for (const name of names) {
+        const re = new RegExp(`(^|[\\s,·/]|^\\s*(?:[-*•·]|\\d{1,3}[.)])\\s+)${name}(?=$|[\\s,·/])`);
+        if (!re.test(src)) src = stripHidden(src);
+        if (!re.test(src)) continue;
+        src = src.replace(re, (_m, p: string) => p + (maskRosterName(name) || 'O'));
+        n += 1;
+      }
+      if (!n) return line;
+      masked += n;
       at.add(i + 1);
-      return src.replace(re, (_m, p: string) => p + (maskRosterName(name) || 'O'));
+      return src;
     }
     if (!cellNames.size || !line.trim().startsWith('|')) return line;
     let n = 0;
