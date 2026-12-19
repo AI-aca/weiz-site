@@ -368,7 +368,7 @@ test('틀 그리기: 학급개설안내 → 본문 + 개설 반 표(첫 칸 반 
   assert.ok(html.body.includes('<td role="cell" data-label="개강일">6월 7일(월)</td>'));
   assert.ok(html.body.includes('<th scope="row" role="rowheader" data-label="반"><strong>[가짜] 반 B</strong></th>'), '설명이 없으면 줄바꿈 없음');
   assert.ok(html.body.includes('<td role="cell" data-label="시간">16:00</td><td role="cell" data-label="개강일"></td>'), '빈 선택 칸은 빈 칸(카드에서는 줄을 만들지 않음)');
-  assert.ok(html.body.endsWith('<a class="post-cta-box__btn" href="/reserve/?center=songdo&amp;type=test">진단 테스트 예약 <span aria-hidden="true">→</span></a></div>'));
+  assert.ok(html.body.endsWith('<a class="post-cta-box__btn" href="/reserve/?center=songdo&amp;type=test">진단 테스트 예약</a></div>'));
 });
 
 test('틀 그리기: 모양이 틀리면 본문만(화면을 깨뜨리지 않음) · 틀 없음 · 자료 없는 틀 · 등록만 한 틀은 지금 글 모양', async () => {
@@ -1438,7 +1438,7 @@ test('8단계 그리기: 수업 살펴보기 · 우수 학습노트 — 요점 �
   assert.equal(
     look.tail,
     '<div class="post-cta-box"><div class="post-cta-box__text"><p class="post-cta-box__t">진단 테스트 예약</p><p class="post-cta-box__d">반을 정하기 전에 지금 수준을 확인합니다. 회원가입 없이 예약할 수 있습니다.</p></div>' +
-      '<a class="post-cta-box__btn" href="/reserve/?center=songdo&amp;type=test">진단 테스트 예약 <span aria-hidden="true">→</span></a></div>',
+      '<a class="post-cta-box__btn" href="/reserve/?center=songdo&amp;type=test">진단 테스트 예약</a></div>',
     '예약 상자는 글 끝 칸(tail)',
   );
   assert.ok(look.gallery.includes('<figure class="post-figure"><img src="https://example.com/fake-1.png"'), '사진은 본문 아래 사진 칸');
@@ -1582,7 +1582,7 @@ const ADM_MIN = { topic: '[가짜] 주제 한 줄', schools: [], schedules: [], 
 const ADM_OPTS = { reserveHref: '/reserve/?type=test' };
 const ADM_CTA =
   '<div class="post-cta-box"><div class="post-cta-box__text"><p class="post-cta-box__t">진단 테스트 예약</p><p class="post-cta-box__d">반을 정하기 전에 지금 수준을 확인합니다. 회원가입 없이 예약할 수 있습니다.</p></div>' +
-  '<a class="post-cta-box__btn" href="/reserve/?type=test">진단 테스트 예약 <span aria-hidden="true">→</span></a></div>';
+  '<a class="post-cta-box__btn" href="/reserve/?type=test">진단 테스트 예약</a></div>';
 const ADM_NOTE = '<p class="post-adm-note">※ 일정은 학교 발표에 따라 바뀔 수 있습니다. 학교 모집 요강 원문을 꼭 확인해 주세요.</p>';
 /** 빈 상자 · 빈 목록 · 빈 제목 · 빈 줄이 마크업에 남지 않았는가(1-D "빈 상자 · 빈 줄 없음") */
 function assertNoEmpty(html: string, what: string): void {

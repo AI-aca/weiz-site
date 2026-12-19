@@ -1263,7 +1263,7 @@ function ctaHtml(b: CtaBlock): string {
   return (
     `<div class="post-cta-box"><div class="post-cta-box__text"><p class="post-cta-box__t">${escapeHtml(b.title)}</p>` +
     `<p class="post-cta-box__d">${escapeHtml(b.text)}</p></div>` +
-    `<a class="post-cta-box__btn" href="${escapeHtml(b.href)}">${escapeHtml(b.label)} <span aria-hidden="true">→</span></a></div>`
+    `<a class="post-cta-box__btn" href="${escapeHtml(b.href)}">${escapeHtml(b.label)}</a></div>`
   );
 }
 
@@ -1311,12 +1311,9 @@ function ctaDom(doc: Document, b: CtaBlock): HTMLElement {
   const box = el('div', 'post-cta-box');
   const text = el('div', 'post-cta-box__text');
   text.append(el('p', 'post-cta-box__t', b.title), el('p', 'post-cta-box__d', b.text));
-  const a = el('a', 'post-cta-box__btn', `${b.label} `) as HTMLAnchorElement;
+  // 예약 행동 단추는 → 없음(화면 통일 점검 2026-12-19 A-2 — → 는 다른 쪽으로 넘어가는 더 보기 단추만)
+  const a = el('a', 'post-cta-box__btn', b.label) as HTMLAnchorElement;
   a.setAttribute('href', b.href);
-  const arrow = doc.createElement('span');
-  arrow.setAttribute('aria-hidden', 'true');
-  arrow.textContent = '→';
-  a.append(arrow);
   box.append(text, a);
   return box;
 }

@@ -1124,7 +1124,7 @@ test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색
       assert.deepEqual(m.left, ['4px', 'solid', m.accentRgb], `${at}: 금색 왼쪽 줄`);
       assert.deepEqual(m.top, ['1px', 'solid'], `${at}: 테두리`);
       assert.equal(m.bg, 'rgba(0, 0, 0, 0)', `${at}: 회색 바탕 없음`);
-      if (want === 'default') assert.equal(m.text, '회원가입 없이 예약할 수 있습니다.진단 테스트 예약 →', at);
+      if (want === 'default') assert.equal(m.text, '회원가입 없이 예약할 수 있습니다.진단 테스트 예약', at);
       else assert.match(m.text, /^(진단 테스트 예약|.+ 예약)/, at);
       assert.ok(m.btn >= 44, `${at}: 단추 44px`);
       assert.ok(m.scroll <= 0, `${at}: 가로 스크롤`);
