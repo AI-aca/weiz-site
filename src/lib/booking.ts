@@ -396,6 +396,23 @@ export function eventFullText(phoneText: string): string {
   return `방금 마감되었습니다. 남은 자리는 ${phone}${euroRo(phone)} 문의해 주세요.`;
 }
 
+/**
+ * 글 안 예약 창(posts/reserve.ts)의 설명회 거절 안내: 까닭(첫 문장)은 예약 화면(eventRejectText)과 같은 말, 끝말만 창에 맞게 —
+ * 창 안에서는 일정을 다시 고를 수 없어 "목록을 새로 불러왔으니" 대신 일정 목록으로 안내한다. 정원이 차서 막 닫힘은 같은 "방금 마감" + 센터 전화.
+ * 끝말이 목록 이야기가 아닌 거절("다른 센터" — 센터를 확인하고 다시 고르기, 창도 통합 설명회는 센터를 고른다)은 예약 화면 글 그대로(채점 #272 W6).
+ * 거절 문구가 아니면 null(지금의 "잠시 후 다시 시도" 안내). 네 예약 곳 대조: polish-10 보고.
+ */
+export const POST_REJECT_TAIL = '다른 일정은 설명회 목록에서 확인해 주세요.';
+export function eventRejectInPost(error: string | undefined, phoneText = '센터 전화'): string | null {
+  if (!error) return null;
+  if (error.includes(EVENT_FULL_DB)) return eventFullText(phoneText);
+  const text = EVENT_REJECT_TEXT.find((r) => error.includes(r.db))?.text;
+  if (!text) return null;
+  if (!text.includes('목록을 새로 불러왔으니')) return text;
+  const end = text.indexOf('. ');
+  return `${end >= 0 ? text.slice(0, end + 1) : text} ${POST_REJECT_TAIL}`;
+}
+
 /** 거절 문구 → 방문자 안내. phoneText: 고른 센터 전화 글(정원이 차서 닫힘 안내에 넣는다 — 없으면 "센터 전화") */
 export function eventRejectText(error: string | undefined, phoneText = '센터 전화'): string | null {
   if (!error) return null;

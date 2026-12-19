@@ -15,15 +15,10 @@ import {
   type InquiryInput,
   type UpcomingEvent,
 } from '../../../lib/booking';
-import { allowRepeat, closedDayRejectText, rememberSubmit, showSummary, summaryEvent, summaryRows } from '../../../lib/booking-more';
+import { allowRepeat, closedDayRejectText, rememberSubmit, showSummary, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows } from '../../../lib/booking-more';
 import { setNotice, setSending, showResult, storage, value } from './form-client';
 
 export * from '../../../lib/booking-more';
-
-const NOTICE = {
-  tooFast: '입력 내용을 확인한 뒤 잠시 후 다시 눌러 주세요.',
-  repeat: '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.',
-};
 
 async function loadClient() {
   const { getSupabase } = await import('../../../lib/supabase');

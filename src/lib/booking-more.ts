@@ -79,12 +79,19 @@ export function closedWeekdaysColumn(v: unknown): number[] | null {
   return [...new Set(days)].sort((a, b) => a - b);
 }
 
+/** 스팸 1단계에 걸렸을 때: 네 예약 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 예약 창)이 같은 말을 쓴다 */
+export const SUBMIT_NOTICE = {
+  tooFast: '입력 내용을 확인한 뒤 잠시 후 다시 눌러 주세요.',
+  repeat: '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.',
+} as const;
+
 /**
  * 서버(묶음 CD 트리거 inquiries_closed_day_guard)가 정기 휴무로 거절한 글 → 방문자 안내(채점 #269 권고 R2). 정기 휴무 거절이 아니면 null.
  * 센터 정보에서 휴무 요일을 바꾼 뒤 사이트를 다시 반영하기 전에는 양식이 옛 요일로 날짜를 받으므로, 서버 거절을 "잠시 후 다시 시도" 대신 이 글로 보인다.
  * DB 글: "송도센터은(는) 월요일 정기휴무입니다. 다른 날짜를 골라 주세요."(supabase/center-closed-days.sql — 시험이 SQL 의 글과 짝을 본다)
  */
-const CLOSED_DAY_DB = /(\S+)은\(는\) ([월화수목금토])요일 정기휴무입니다/;
+// 센터 이름은 글 처음부터(빈칸이 있는 이름도 통째로 — 채점 #269 W3)
+const CLOSED_DAY_DB = /^\s*(.+?)은\(는\) ([월화수목금토])요일 정기휴무입니다/;
 export function closedDayRejectText(error: string | undefined): string | null {
   const m = error ? CLOSED_DAY_DB.exec(error) : null;
   if (!m) return null;

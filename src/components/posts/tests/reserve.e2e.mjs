@@ -554,6 +554,37 @@ test('창 안 진단 테스트 예약 · 센터 쉬는 요일: 송도 월요일�
   await context.close();
 });
 
+test('창 안 진단 테스트 예약: 서버가 정기 휴무로 거절하면(사이트 반영 전 휴무 요일이 바뀜) 세 예약 화면과 같은 "고른 날짜는 ○○센터 정기 휴무일" · "잠시 후 다시" 안내는 숨김(채점 #269 W2) · 360 · 1280', async () => {
+  const CD = '송도센터은(는) 수요일 정기휴무입니다. 다른 날짜를 골라 주세요.';
+  for (const width of [360, 1280]) {
+    const { page, errors, context, posts } = await open('/songdo/notices/', width, { reject: CD });
+    await settle(page);
+    await page.locator('[data-list] a[href="/songdo/notices/202/"]').click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+    await page.locator('dialog.pmodal .post__cta a').click();
+    await reserveReady(page);
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 3100)));
+    await fillPerson(page);
+    const d = page.locator('dialog.pmodal');
+    const wed = await page.evaluate(() => {
+      const t = new Date(Date.now() + 3 * 86400000);
+      t.setDate(t.getDate() + ((3 - t.getDay() + 7) % 7));
+      return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    });
+    await d.locator('[name="preferred_date"]').fill(wed);
+    await d.locator('[name="preferred_time"]').selectOption('평일 14:00–16:00');
+    await d.locator('[data-submit]').click();
+    await d.locator('[data-submit-error]:not([hidden])').waitFor();
+    assert.equal(posts.length, 1);
+    assert.equal(await d.locator('[data-submit-reason]').textContent(), '고른 날짜는 송도센터 정기 휴무일(수요일)입니다. 휴무 요일이 최근에 바뀌었을 수 있습니다. 다른 날짜를 골라 주세요.');
+    assert.equal(await d.locator('[data-submit-generic]').isHidden(), true, '"잠시 후 다시" 안내는 숨김');
+    await d.locator('[data-submit-error]').scrollIntoViewIfNeeded();
+    await shot(page, `reserve-closed-reject-${width}.png`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test('창 안 예약: 통합 설명회는 통합 화면에서 센터를 고른다 · DB 거절(마감)은 까닭 안내 · 마감 설명회 주소는 양식 대신 안내', async () => {
   // 통합 공지 목록 → 통합 설명회 [참석 예약]: 센터 칸이 보이고 고르지 않으면 오류
   let r = await open('/notices/', 360, { reject: '신청이 마감된 설명회입니다.' });
@@ -576,7 +607,8 @@ test('창 안 예약: 통합 설명회는 통합 화면에서 센터를 고른�
   await r.page.locator('dialog.pmodal [data-submit]').click();
   await r.page.locator('dialog.pmodal [data-submit-error]:not([hidden])').waitFor();
   assert.equal(r.posts[0].body.center_id, 'cheongna');
-  assert.match(await r.page.locator('dialog.pmodal [data-submit-reason]').textContent(), /지금 신청할 수 없습니다/);
+  // 까닭은 세 예약 화면과 같은 첫 문장, 끝말만 창에 맞게(채점 #269 W2 — lib/booking eventRejectInPost)
+  assert.equal(await r.page.locator('dialog.pmodal [data-submit-reason]').textContent(), '고른 설명회·간담회·행사는 신청이 마감되었습니다. 다른 일정은 설명회 목록에서 확인해 주세요.');
   await shot(r.page, 'reserve-rejected-360.png');
   assert.deepEqual(r.errors, []);
   await r.context.close();

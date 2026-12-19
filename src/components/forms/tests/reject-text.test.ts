@@ -1,0 +1,53 @@
+/**
+ * 네 예약 곳(통합 메인 · 센터 메인 · /reserve/ — forms BookingForm 의 booking-send.ts, 글 안 예약 창 — posts/reserve.ts)이
+ * 서버 거절 · 스팸 1단계에서 같은 말을 쓰는지(채점 #269 W2, polish-10 대조 표). DB 없음.
+ * 실행: node --test --experimental-strip-types src/components/forms/tests/reject-text.test.ts
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { EVENT_FULL_DB, EVENT_REJECT_TEXT, POST_REJECT_TAIL, eventRejectInPost, eventRejectText } from '../../../lib/booking.ts';
+import { SUBMIT_NOTICE, closedDayRejectText } from '../../../lib/booking-more.ts';
+
+const src = (rel: string) => readFileSync(new URL(`../../../${rel}`, import.meta.url), 'utf8');
+const firstSentence = (t: string) => t.slice(0, t.indexOf('. ') + 1);
+
+test('설명회 거절: 글 안 창은 예약 화면과 첫 문장(까닭)이 같고 끝말만 일정 목록 안내', () => {
+  for (const { db } of EVENT_REJECT_TEXT) {
+    const forms = eventRejectText(db) ?? '';
+    const post = eventRejectInPost(db) ?? '';
+    assert.ok(forms && post, db);
+    // 끝말이 "목록을 새로 불러왔으니"인 글만 창 안내로 바꾸고, "센터를 확인하고"(다른 센터)는 그대로(채점 #272 W6)
+    assert.equal(post, forms.includes('목록을 새로 불러왔으니') ? `${firstSentence(forms)} ${POST_REJECT_TAIL}` : forms, db);
+  }
+  assert.equal(eventRejectInPost('고른 센터의 설명회가 아닙니다.'), '고른 설명회·간담회·행사는 이 센터의 일정이 아닙니다. 센터를 확인하고 일정을 다시 골라 주세요.');
+  assert.equal(eventRejectInPost('신청이 마감된 설명회입니다.'), '고른 설명회·간담회·행사는 신청이 마감되었습니다. 다른 일정은 설명회 목록에서 확인해 주세요.');
+  assert.equal(eventRejectInPost('신청 기간이 끝난 설명회입니다.'), '고른 설명회·간담회·행사는 신청 기간이 끝났습니다. 다른 일정은 설명회 목록에서 확인해 주세요.');
+});
+
+test('정원이 차서 막 닫힘 · 모르는 거절: 두 곳이 같은 함수(같은 글 · 같은 null)', () => {
+  assert.equal(eventRejectInPost(EVENT_FULL_DB, '032-000-0000'), eventRejectText(EVENT_FULL_DB, '032-000-0000'));
+  assert.equal(eventRejectInPost(EVENT_FULL_DB, ''), '방금 마감되었습니다. 남은 자리는 센터 전화로 문의해 주세요.');
+  for (const e of ['Failed to fetch', '', undefined]) {
+    assert.equal(eventRejectInPost(e), null);
+    assert.equal(eventRejectText(e), null);
+  }
+});
+
+test('정기 휴무 거절 · 스팸 1단계: 네 곳이 같은 함수 · 같은 글을 쓴다(소스에 따로 적은 글이 없다)', () => {
+  const send = src('components/forms/internal/booking-send.ts');
+  const post = src('components/posts/reserve.ts');
+  for (const s of [send, post]) {
+    assert.match(s, /closedDayRejectText\(outcome\.error\)/);
+    assert.match(s, /SUBMIT_NOTICE/);
+    assert.doesNotMatch(s, /1분 뒤에 시도해 주세요|잠시 후 다시 눌러 주세요/, '스팸 글을 따로 적지 않음');
+  }
+  assert.match(post, /eventRejectInPost\(outcome\.error/);
+  assert.match(send, /eventRejectText\(outcome\.error/);
+  assert.equal(SUBMIT_NOTICE.repeat, '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.');
+});
+
+test('정기 휴무 거절: 센터 이름에 빈칸이 있어도 통째로(채점 #269 W3)', () => {
+  assert.equal(closedDayRejectText('산본 센터은(는) 월요일 정기휴무입니다. 다른 날짜를 골라 주세요.'), '고른 날짜는 산본 센터 정기 휴무일(월요일)입니다. 휴무 요일이 최근에 바뀌었을 수 있습니다. 다른 날짜를 골라 주세요.');
+  assert.equal(closedDayRejectText('송도센터은(는) 토요일 정기휴무입니다. 다른 날짜를 골라 주세요.'), '고른 날짜는 송도센터 정기 휴무일(토요일)입니다. 휴무 요일이 최근에 바뀌었을 수 있습니다. 다른 날짜를 골라 주세요.');
+});

@@ -26,6 +26,9 @@ import {
   bulkPlan,
   parseBatch,
   seatMove,
+  settleInterrupted,
+  undoLeft,
+  undoPlan,
   type BulkBatch,
   type BulkStep,
   contactIndex,
@@ -236,16 +239,23 @@ async function readApplicants(ctx: AdminContext, eventId: string): Promise<{ row
 }
 
 /** 한 명씩 상태 바꾸기(상세 창 상태 단추와 같은 고치기). RLS 가 막은 줄(0줄)도 실패로 센다 */
-async function setStatuses(ctx: AdminContext, plan: { id: string; to: string }[], progress: (done: number) => void): Promise<{ ok: string[]; fail: string[] }> {
+async function setStatuses(
+  ctx: AdminContext,
+  plan: { id: string; to: string }[],
+  progress: (done: number, id: string, ok: boolean) => void,
+  before: (id: string) => void = () => {},
+): Promise<{ ok: string[]; fail: string[] }> {
   const ok: string[] = [];
   const fail: string[] = [];
   let done = 0;
   for (const p of plan) {
+    // 보내기 전에 기록부터(채점 #272 X1 — 떠나는 순간 보내던 줄도 다시 열 때 서버 상태로 가린다)
+    before(p.id);
     const { data, error } = await ctx.supabase.from('inquiries').update({ status: p.to }).eq('id', p.id).select('id');
-    if (error || !(data ?? []).length) fail.push(p.id);
-    else ok.push(p.id);
+    const good = !error && (data ?? []).length > 0;
+    (good ? ok : fail).push(p.id);
     done += 1;
-    progress(done);
+    progress(done, p.id, good);
   }
   return { ok, fail };
 }
@@ -264,12 +274,13 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
   const confirmBox = h('div', { class: 'adm-lock-note', role: 'alert', hidden: true, 'data-bulk-confirm': '' });
   const result = h('div', { class: 'adm-undo', role: 'status', hidden: true, 'data-bulk-result': '' });
   const closeBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--block', 'data-bulk-close': '' }, BULK_TEXT.close);
+  const headClose = h('button', { type: 'button', class: 'adm-btn adm-btn--icon', 'aria-label': '닫기', 'data-bulk-head-close': '', onclick: () => dialog.close() }, '×');
   dialog.append(
     h(
       'div',
       { class: 'adm-dialog__head' },
       h('h2', { id: titleId, class: 'adm-dialog__title' }, BULK_TEXT.title),
-      h('button', { type: 'button', class: 'adm-btn adm-btn--icon', 'aria-label': '닫기', onclick: () => dialog.close() }, '×'),
+      headClose,
     ),
     h(
       'div',
@@ -285,7 +296,26 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
   );
   closeBtn.addEventListener('click', () => dialog.close());
   let changedAny = false;
+  // 표시 · 되돌리기 도중(한 줄씩 요청 — 30명이면 30번)에는 창을 닫지 않는다: [닫기] · [×] 잠금, Esc 막음, 화면을 떠나려 하면 브라우저가 묻는다.
+  // 그래도 떠나면 한 줄마다 남긴 기록(running)으로 다시 열 때 "도중에 멈춤"과 그때까지 바꾼 사람을 보인다.
+  let working = false;
+  const leaveGuard = (e: BeforeUnloadEvent) => {
+    e.preventDefault();
+    e.returnValue = '';
+  };
+  const setWorking = (on: boolean) => {
+    working = on;
+    headClose.disabled = on;
+    if (on) window.addEventListener('beforeunload', leaveGuard);
+    else window.removeEventListener('beforeunload', leaveGuard);
+    // 브라우저가 Esc 막기를 넘겨 창이 닫혔어도(같은 창에서 Esc 를 거듭 누름) 요청은 끝까지 가고 기록은 남는다 — 끝나면 목록을 다시 읽는다
+    if (!on && !dialog.isConnected) void api.reload();
+  };
+  dialog.addEventListener('cancel', (e) => {
+    if (working) e.preventDefault();
+  });
   dialog.addEventListener('close', () => {
+    if (!working) window.removeEventListener('beforeunload', leaveGuard);
     dialog.remove();
     if (changedAny) void api.reload();
     if (opener.isConnected) opener.focus();
@@ -370,7 +400,7 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
   const keepKey = `${BULK_KEEP}${ctx.admin.id}.${eventId}`;
   let batch: BulkBatch | null = parseBatch(readKeep(keepKey));
   const saveBatch = () => {
-    if (!batchOpen(batch)) batch = null;
+    if (!batch?.running && !batchOpen(batch)) batch = null;
     writeKeep(keepKey, batch ? JSON.stringify(batch) : null);
   };
   /** 지금 목록에서 그 사람 한 줄(이름 · 가린 연락처 — 관리자 화면이므로 학생 이름 그대로) */
@@ -392,18 +422,32 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
   async function mark(to: string, tried: BulkStep[], retry: boolean, already: number): Promise<void> {
     const label = inquiryStatusLabel('event', to);
     lock(true);
-    const progress = h('p', { class: 'adm-help', role: 'status' });
+    setWorking(true);
+    const progress = h('p', { class: 'adm-help', role: 'status', 'data-bulk-progress': '' }, BULK_TEXT.working(0, tried.length));
     result.replaceChildren(progress);
     result.hidden = false;
     const keep = picked();
+    // 새 표시는 앞 기록에서 되돌리지 못한 사람을 이어 오고(W1), 한 줄마다 기록을 남긴다(도중에 떠나도 바꾼 사람을 안다)
+    batch = { ...batchAfterMark(retry ? batch : null, to, [], [], retry ? null : batch), running: true };
+    saveBatch();
     const outcome = await setStatuses(
       ctx,
       tried.map((p) => ({ id: p.id, to })),
-      (d) => (progress.textContent = BULK_TEXT.working(d, tried.length)),
+      (d, id, good) => {
+        progress.textContent = BULK_TEXT.working(d, tried.length);
+        const step = tried.find((p) => p.id === id);
+        if (step) batch = batchAfterMark(batch, to, [step], good ? [id] : []);
+        saveBatch();
+      },
+      (id) => {
+        if (batch) batch = { ...batch, sending: tried.find((p) => p.id === id) ?? null };
+        saveBatch();
+      },
     );
-    changedAny = changedAny || outcome.ok.length > 0;
-    batch = batchAfterMark(retry ? batch : null, to, tried, outcome.ok);
+    if (batch) batch = { ...batch, running: false, sending: null };
     saveBatch();
+    setWorking(false);
+    changedAny = changedAny || outcome.ok.length > 0;
     const okSteps = tried.filter((p) => outcome.ok.includes(p.id)).map((p) => ({ from: p.from, to }));
     const text = retry
       ? outcome.fail.length
@@ -420,22 +464,29 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
   async function undo(): Promise<void> {
     if (!batch) return;
     const b = batch;
+    const plan = undoPlan(b);
     lock(true);
+    setWorking(true);
     for (const x of result.querySelectorAll('button')) x.disabled = true;
-    const back = await setStatuses(
-      ctx,
-      b.marked.map((p) => ({ id: p.id, to: p.from })),
-      () => {},
-    );
-    changedAny = true;
-    const okSteps = b.marked.filter((p) => back.ok.includes(p.id)).map((p) => ({ from: b.to, to: p.from }));
-    batch = batchAfterUndo(b, back.ok);
-    const left = batch.marked.length;
+    const progress = h('p', { class: 'adm-help', role: 'status', 'data-bulk-progress': '' }, BULK_TEXT.undoing(0, plan.length));
+    result.prepend(progress);
+    batch = { ...b, running: true, undoing: true };
     saveBatch();
+    const back = await setStatuses(ctx, plan, (d, id, good) => {
+      progress.textContent = BULK_TEXT.undoing(d, plan.length);
+      if (good && batch) batch = batchAfterUndo(batch, [id]);
+      saveBatch();
+    });
+    changedAny = true;
+    const toOf = new Map<string, string>([...b.marked.map((m): [string, string] => [m.id, b.to]), ...b.carry.map((c): [string, string] => [c.id, c.to])]);
+    const okSteps = plan.filter((p) => back.ok.includes(p.id)).map((p) => ({ from: toOf.get(p.id) ?? b.to, to: p.to }));
+    batch = { ...batchAfterUndo(batch ?? b, back.ok), running: false, undoing: false };
+    const left = batch.marked.length + batch.carry.length;
+    saveBatch();
+    setWorking(false);
     lock(false);
     await reloadRows(new Set());
-    const label = inquiryStatusLabel('event', b.to);
-    showResult(left ? BULK_TEXT.undoPartial(back.ok.length, left, label) : BULK_TEXT.undone(back.ok.length), left > 0, await seatNote(okSteps));
+    showResult(left ? BULK_TEXT.undoPartial(back.ok.length, left) : BULK_TEXT.undone(back.ok.length), left > 0, await seatNote(okSteps));
     result.tabIndex = -1;
     result.focus();
   }
@@ -444,21 +495,43 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
     const label = inquiryStatusLabel('event', to);
     const plan = bulkPlan(rows, picked(), to);
     clear(confirmBox);
-    result.hidden = true;
     if (!picked().size) {
+      result.hidden = true;
       confirmBox.append(h('p', {}, BULK_TEXT.pickFirst));
       confirmBox.hidden = false;
       return;
     }
     const n = picked().size;
-    const go = h('button', { type: 'button', class: 'adm-btn adm-btn--primary adm-btn--small', 'data-bulk-go': '' }, BULK_TEXT.confirmGo);
+    // 앞 표시에서 되돌리지 못한 사람이 있으면 먼저 알리고 고르게 한다(채점 #269 W1). 그대로 표시해도 기록은 carry 로 남는다
+    const left = undoLeft(batch);
+    const go = h('button', { type: 'button', class: 'adm-btn adm-btn--primary adm-btn--small', 'data-bulk-go': '' }, left.length ? BULK_TEXT.carryGo : BULK_TEXT.confirmGo);
     const back = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-bulk-back': '' }, BULK_TEXT.back);
-    confirmBox.append(h('p', { 'data-bulk-confirm-text': '' }, BULK_TEXT.confirm(n, label)), h('div', { class: 'adm-card__actions' }, go, back));
+    const first = left.length ? h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-bulk-carry-first': '' }, BULK_TEXT.carryFirst(left.length)) : null;
+    if (!left.length) result.hidden = true;
+    // 되돌리기를 아직 누르지 않은 앞 표시는 새 표시가 바꾼다 — 그 사실을 한 줄 알린다(채점 #272 W5)
+    const replaced = !left.length && batch && !batch.undoTried && batch.marked.length ? batch.marked.length : 0;
+    confirmBox.append(
+      h('p', { 'data-bulk-confirm-text': '' }, BULK_TEXT.confirm(n, label)),
+      ...(replaced ? [h('p', { class: 'adm-help', 'data-bulk-replace-note': String(replaced) }, BULK_TEXT.replaceNote(replaced))] : []),
+      ...(left.length
+        ? [h(
+            'div',
+            { 'data-bulk-carry-warn': String(left.length) },
+            h('p', {}, BULK_TEXT.carryWarn(left.length)),
+            h('ul', { class: 'adm-bulk__rows' }, left.map((c) => personLine(c.id, BULK_TEXT.carryLine(inquiryStatusLabel('event', c.from), inquiryStatusLabel('event', c.to))))),
+          )]
+        : []),
+      h('div', { class: 'adm-card__actions' }, go, first, back),
+    );
     confirmBox.hidden = false;
     go.focus();
     back.addEventListener('click', () => {
       confirmBox.hidden = true;
       attendBtn.focus();
+    });
+    first?.addEventListener('click', () => {
+      confirmBox.hidden = true;
+      void undo();
     });
     go.addEventListener('click', () => {
       confirmBox.hidden = true;
@@ -467,7 +540,7 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
     });
   }
 
-  /** 결과 한 줄 + 실패한 사람(다시 시도) · 되돌리기(남은 사람 · 표시 전 상태). 기록이 남아 있는 동안 늘 보인다 */
+  /** 결과 한 줄 + 실패한 사람(다시 시도) · 되돌리기(남은 사람 · 표시 전 상태 · 앞 표시에서 이어 온 사람). 기록이 남아 있는 동안 늘 보인다 */
   function showResult(text: string | null, bad: boolean, extra: string | null = null): void {
     result.dataset.tone = bad ? 'error' : 'ok';
     result.replaceChildren();
@@ -487,17 +560,27 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
         ),
       );
     }
-    if (b?.marked.length) {
-      const list = h('ul', { class: 'adm-bulk__rows' }, b.marked.map((p) => personLine(p.id, BULK_TEXT.before(inquiryStatusLabel('event', p.from)))));
-      const undoBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-bulk-undo': '' }, b.undoTried ? BULK_TEXT.undoRetry(b.marked.length) : BULK_TEXT.undo);
-      undoBtn.addEventListener('click', () => void undo());
-      // 되돌리기에 한 번 실패했으면 남은 사람을 펼쳐 보이고, 아직이면 접어 둔다
-      result.append(
-        b.undoTried
-          ? h('div', { 'data-bulk-undo-left': String(b.marked.length) }, h('p', { class: 'adm-help' }, BULK_TEXT.undoLeftHead), list)
-          : h('details', { class: 'adm-find-more', 'data-bulk-before': String(b.marked.length) }, h('summary', { class: 'adm-find-more__summary' }, BULK_TEXT.beforeHead(b.marked.length)), list),
-        undoBtn,
+    if (b && (b.marked.length || b.carry.length)) {
+      const total = b.marked.length + b.carry.length;
+      const carryLines = b.carry.map((c) => personLine(c.id, BULK_TEXT.carryLine(inquiryStatusLabel('event', c.from), inquiryStatusLabel('event', c.to))));
+      const undoBtn = h(
+        'button',
+        { type: 'button', class: 'adm-btn adm-btn--small', 'data-bulk-undo': '' },
+        b.undoTried ? BULK_TEXT.undoRetry(total) : b.carry.length ? BULK_TEXT.undoWith(total) : BULK_TEXT.undo,
       );
+      undoBtn.addEventListener('click', () => void undo());
+      if (b.undoTried) {
+        // 되돌리기에 한 번 실패했으면 남은 사람을 펼쳐 보인다
+        const lines = [...b.marked.map((p) => personLine(p.id, BULK_TEXT.before(inquiryStatusLabel('event', p.from)))), ...carryLines];
+        result.append(h('div', { 'data-bulk-undo-left': String(total) }, h('p', { class: 'adm-help' }, BULK_TEXT.undoLeftHead), h('ul', { class: 'adm-bulk__rows' }, lines)));
+      } else {
+        if (b.marked.length) {
+          const list = h('ul', { class: 'adm-bulk__rows' }, b.marked.map((p) => personLine(p.id, BULK_TEXT.before(inquiryStatusLabel('event', p.from)))));
+          result.append(h('details', { class: 'adm-find-more', 'data-bulk-before': String(b.marked.length) }, h('summary', { class: 'adm-find-more__summary' }, BULK_TEXT.beforeHead(b.marked.length)), list));
+        }
+        if (carryLines.length) result.append(h('div', { 'data-bulk-carry': String(carryLines.length) }, h('p', { class: 'adm-help' }, BULK_TEXT.carryHead), h('ul', { class: 'adm-bulk__rows' }, carryLines)));
+      }
+      result.append(undoBtn);
     }
     result.hidden = !result.childNodes.length;
   }
@@ -506,6 +589,12 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
   noShowBtn?.addEventListener('click', () => ask('no_show'));
   // 창을 다시 열었을 때: 남은 기록이 있으면 신청자를 읽은 뒤 그대로 보인다
   void reloadRows(new Set()).then(() => {
-    if (batch) showResult(BULK_TEXT.restored, batch.undoTried || batch.failed.length > 0);
+    // 멈춘 기록: 다시 읽은 목록(서버의 지금 상태)으로 바뀜 · 안 바뀜을 가리고, 한 번 알린 뒤 보통 기록으로
+    const stopped = !!batch?.running;
+    if (batch && stopped) {
+      batch = settleInterrupted(batch, (id) => rows.find((x) => x.id === id)?.status);
+      saveBatch();
+    }
+    if (batch || stopped) showResult(stopped ? BULK_TEXT.interrupted : BULK_TEXT.restored, stopped || !!batch?.undoTried || !!batch?.failed.length || !!batch?.carry.length);
   });
 }

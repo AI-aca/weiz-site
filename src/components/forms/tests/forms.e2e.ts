@@ -1120,6 +1120,88 @@ test('센터 쉬는 요일: 송도 월요일은 희망 시간을 모두 막고 �
   }
 });
 
+/** 센터 정기 휴무 칸(묶음 CD closed_weekdays)이 있는 DB 로 빌드한 것처럼: data-centers 의 쉬는 요일을 빌드 함수(centerClosedDays)로 다시 계산한다 */
+async function withClosedColumn(page: Page, column: Record<string, number[]>): Promise<void> {
+  const { centerClosedDays } = await import('../../../lib/booking-more.ts');
+  const { default: rows } = await import('../../../data/centers.fallback.json', { with: { type: 'json' } });
+  const hours = new Map((rows as { id: string; hours?: string }[]).map((c) => [c.id, c.hours ?? null]));
+  await page.route(
+    (url) => /^\/(reserve\/|songdo\/|cheongna\/|baegot\/|gimpo\/)?$/.test(url.pathname),
+    async (route) => {
+      if (route.request().resourceType() !== 'document') return route.continue();
+      const res = await route.fetch();
+      const html = (await res.text()).replace(/data-centers="([^"]*)"/g, (_m, raw: string) => {
+        const list = JSON.parse(raw.replace(/&quot;/g, '"').replace(/&amp;/g, '&')) as { id: string; closed: number[] | null }[];
+        for (const c of list) c.closed = centerClosedDays({ closed_weekdays: column[c.id] ?? null, hours: hours.get(c.id) });
+        return `data-centers="${JSON.stringify(list).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`;
+      });
+      await route.fulfill({ response: res, body: html });
+    },
+  );
+}
+
+test('센터 정기 휴무 칸(묶음 CD, 관리자 점검 1219 D-3): 칸 값이 있으면 그 요일만 막는다 — 송도 칸 = 수요일이면 운영시간 글의 월요일은 받고 수요일은 휴무 안내 · 보내지 않음 — /reserve/ · 통합 메인 · 센터 페이지', async () => {
+  const CLOSED = '송도센터는 일 · 수요일 정기휴무입니다. 다른 날짜를 골라 주세요.';
+  for (const path of ['/reserve/?center=songdo&type=consult', '/', '/songdo/']) {
+    const page = await open();
+    await withClosedColumn(page, { songdo: [3] });
+    const captured = await mockSupabase(page);
+    await page.goto(`${BASE}${path}`);
+    await page.clock.fastForward(4_000);
+    const form = '[data-booking-form]';
+    if (path !== '/songdo/') await page.selectOption(`${form} [name="center_id"]`, 'songdo');
+    await page.locator(form).scrollIntoViewIfNeeded();
+    // fillValid 의 날짜(SOON)가 칸의 휴무일(수요일)일 수 있어 날짜 · 시간 말고 나머지만 채운다
+    await page.fill(`${form} [name="student_name"]`, '홍길동');
+    await page.fill(`${form} [name="school"]`, '송도중');
+    await page.selectOption(`${form} [name="grade"]`, '중2');
+    await page.fill(`${form} [name="parent_phone"]`, '01012345678');
+    await page.check(`${form} [name="privacy_agreed"]`);
+    await page.fill(`${form} [name="preferred_date"]`, nextDay(3));
+    await page.waitForFunction((t) => (document.querySelector('[data-booking-form] [data-day-hint]')?.textContent ?? '').startsWith(t), CLOSED);
+    await page.locator(`${form} [data-submit]`).click();
+    await dayErrorOnce(page, form, CLOSED, path);
+    assert.equal(captured.posts.length, 0, `${path}: 칸의 휴무일은 보내지 않음`);
+    if (path === '/songdo/') await page.screenshot({ path: 'reports/forms-closed-column-360.png', fullPage: false });
+    // 운영시간 글에는 월요일 휴무가 있지만 칸 값(수요일)을 따른다 — 월요일은 받는다
+    await page.fill(`${form} [name="preferred_date"]`, nextDay(1));
+    await page.waitForFunction(() => (document.querySelector('[data-booking-form] [data-day-hint]')?.textContent ?? '') === '');
+    await page.selectOption(`${form} [name="preferred_time"]`, '평일 14:00–16:00');
+    await page.locator(`${form} [data-submit]`).click();
+    await page.locator('[data-booking-result]').waitFor({ state: 'visible' });
+    assert.equal(captured.posts[0].body.preferred_date, nextDay(1), `${path}: 글의 월요일은 칸 값을 따라 받는다`);
+    await page.context().close();
+  }
+});
+
+test('서버가 정기 휴무로 거절(사이트 반영 전 휴무 요일이 바뀜): "고른 날짜는 ○○센터 정기 휴무일" · "잠시 후 다시" 안내는 숨김 — /reserve/ · 통합 메인 · 센터 페이지 · 360 · 1280(채점 #269 R2 · W2)', async () => {
+  const CD = '송도센터은(는) 수요일 정기휴무입니다. 다른 날짜를 골라 주세요.';
+  for (const [path, width] of [['/reserve/?center=songdo&type=consult', 360], ['/', 1280], ['/songdo/', 360]] as const) {
+    const page = await open(width);
+    const captured = await mockSupabase(page);
+    await page.route('**/rest/v1/inquiries**', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: '22023', message: CD, details: null, hint: null }) })
+        : route.fallback(),
+    );
+    await page.goto(`${BASE}${path}`);
+    await page.clock.fastForward(4_000);
+    const form = '[data-booking-form]';
+    if (path !== '/songdo/') await page.selectOption(`${form} [name="center_id"]`, 'songdo');
+    await page.locator(form).scrollIntoViewIfNeeded();
+    await fillValid(page);
+    await page.fill(`${form} [name="preferred_date"]`, nextDay(3));
+    await page.selectOption(`${form} [name="preferred_time"]`, '평일 14:00–16:00');
+    await page.locator(`${form} [data-submit]`).click();
+    await page.locator(`${form} [data-submit-error]:not([hidden])`).waitFor();
+    assert.equal(captured.posts.length, 0, '거절은 가짜 DB 앞에서(아래 경로가 받음)');
+    assert.equal(await page.locator(`${form} [data-submit-reason]`).textContent(), '고른 날짜는 송도센터 정기 휴무일(수요일)입니다. 휴무 요일이 최근에 바뀌었을 수 있습니다. 다른 날짜를 골라 주세요.', path);
+    assert.equal(await page.locator(`${form} [data-submit-generic]`).isHidden(), true, `${path}: "잠시 후 다시" 안내는 숨김`);
+    await page.screenshot({ path: `reports/forms-closed-reject-${width}${path === '/songdo/' ? '-center' : ''}.png`, fullPage: false });
+    await page.context().close();
+  }
+});
+
 test('날짜와 희망 시간: 평일에는 평일 시간만 · 토요일에는 토요일 시간만, 날짜를 바꿔 맞지 않게 된 시간은 비우고 알린다', async () => {
   const page = await open();
   await mockSupabase(page);
