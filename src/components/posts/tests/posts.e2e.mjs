@@ -1695,6 +1695,39 @@ test('일정 상자 다시 판정: 결과가 빌드 때 상자와 같으면 상�
   }
 });
 
+test('일정 상세 마감 · 끝남 · 공개 끝남 안내 아래 일정 목록 링크(PR #277 채점 권고 3): 그 센터 목록으로 · 44px · 다시 판정해도 같은 칸 · 글 안 상자에는 없음(글 끝에 같은 링크) (360 · 1280)', async () => {
+  const list = (page) =>
+    page.locator('#event [data-ev="box"] .post-ev__list a').evaluateAll((els) =>
+      els.map((a) => ({ text: a.textContent.replace(/\s+/g, ' ').trim(), href: a.getAttribute('href'), h: Math.round(a.getBoundingClientRect().height) })),
+    );
+  for (const width of [360, 1280]) {
+    for (const id of [EV_CLOSED, EV_PAST]) {
+      const { page, errors, context } = await openEv(`/events/${id}/`, { width });
+      await page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
+      assert.deepEqual(await list(page), [{ text: '설명회·간담회·행사 일정 보기 →', href: '/events/?center=songdo', h: 44 }], `${width} ${id.slice(-3)}`);
+      assert.equal(await page.locator('#event [data-ev="box"] .post-ev__note').count(), 1);
+      if (width === 360) await page.locator('#event [data-ev="box"]').screenshot({ path: path.join(SHOTS, `event-detail-list-${id.slice(-3)}-360.png`) });
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+    // 신청 받는 중이면 링크 없음([참석 예약])
+    const open_ = await openEv(`/events/${EV_OPEN}/`, { width });
+    await open_.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
+    assert.deepEqual(await list(open_.page), []);
+    await open_.context.close();
+    // 공개 끝남(빈 응답): 전체 목록으로 한 줄
+    const gone = await openEv(`/events/${EV_OPEN}/`, { width, events: 'empty' });
+    await gone.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
+    assert.deepEqual(await list(gone.page), [{ text: '설명회·간담회·행사 일정 보기 →', href: '/events/', h: 44 }]);
+    await gone.context.close();
+    // 글 안 상자는 그대로(링크는 글 맨 아래)
+    const post = await openEv('/songdo/notices/232/', { width });
+    await post.page.locator('[data-post-article][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
+    assert.equal(await post.page.locator('.post-body [data-ev="box"] .post-ev__list').count(), 0);
+    await post.context.close();
+  }
+});
+
 test('설명회 상세(/events/{id}/) 다시 읽기: 빈 응답은 공개 끝남 · 실패는 빌드 때 일정으로 지금 시각에 다시 판정 · 시계 바꾸기', async () => {
   const detail = async (page) => {
     await page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: 45_000 });
