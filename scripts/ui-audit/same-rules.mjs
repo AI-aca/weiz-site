@@ -121,6 +121,69 @@ function oneLook(items, keys, label, fails) {
  * @param {{ pages: Record<string, { path: string, width: number, sections: any[], chips: any[] }>, chipSelect: Record<string, { selected: string|null, inView: boolean }[]>, single: Record<string, { card: number, list: number }>, empty: Record<string, string|null> }} v
  * @returns {{ fails: string[], checks: number }}
  */
+/**
+ * 같은 글자 행동 단추(화면 통일 점검 2026-12-19 가1 · A-2, 총괄 결정): 노란 주 단추는 두 벌 — 첫 화면(.hero 안) 56px · 16px, 본문 안 52px · 16px.
+ * 목록 카드 안 [참석 예약](남색 44px · 14px)은 "카드 안 작은 단추"로 따로 두되 카드끼리는 같은 모양. 예약 행동 단추는 끝에 → 를 붙이지 않는다
+ * (→ 는 다른 쪽으로 넘어가는 더 보기 단추에만). 굵기는 모두 700. 키: 단추 글자(→ 뺀 것)
+ */
+export const ACTION_LOOK = {
+  '참석 예약': { hero: { h: 56, fs: 16 }, body: { h: 52, fs: 16 } },
+  '진단 테스트 예약': { hero: { h: 56, fs: 16 }, body: { h: 52, fs: 16 } },
+};
+
+/**
+ * @param {{ page: string, width: number, text: string, arrow: boolean, bg: string, h: number, fs: number, fw: number, where: 'hero' | 'body' | 'card' }[]} items
+ * @returns {{ fails: string[], checks: number }}
+ */
+export function checkActions(items) {
+  const fails = [];
+  let checks = 0;
+  const at = (a) => `${a.page}@${a.width} [${a.text}${a.arrow ? ' →' : ''}](${a.where} ${a.h}px · ${a.fs}px · ${a.fw} · ${a.bg})`;
+  for (const [label, look] of Object.entries(ACTION_LOOK)) {
+    const mine = items.filter((a) => a.text === label);
+    checks += 1;
+    if (!mine.length) {
+      fails.push(`같은 글자 단추: [${label}] 를 한 곳도 못 찾음(same.e2e.mjs ACTION_PAGES 를 고치세요)`);
+      continue;
+    }
+    for (const a of mine) {
+      checks += 1;
+      if (a.arrow) fails.push(`같은 글자 단추 화살표: ${at(a)} — 예약 행동 단추는 → 없음(→ 는 다른 쪽으로 가는 더 보기 단추만)`);
+      if (a.fw !== 700) fails.push(`같은 글자 단추 굵기: ${at(a)} — 700 이어야 함`);
+      const want = look[a.where];
+      if (want && (Math.abs(a.h - want.h) > 1 || a.fs !== want.fs)) fails.push(`같은 글자 단추 크기: ${at(a)} — ${a.where === 'hero' ? '첫 화면 큰 단추' : '본문 안 단추'}는 ${want.h}px · ${want.fs}px(common/Button.astro)`);
+    }
+    const main = mine.filter((a) => a.where !== 'card');
+    checks += 1;
+    if (new Set(main.map((a) => a.bg)).size > 1) fails.push(`같은 글자 단추 바탕: [${label}] 첫 화면 · 본문 단추 바탕이 쪽마다 다름\n${main.map(at).join('\n')}`);
+    const cards = mine.filter((a) => a.where === 'card');
+    checks += 1;
+    if (new Set(cards.map((a) => JSON.stringify([a.bg, a.h, a.fs]))).size > 1) fails.push(`카드 안 작은 단추: [${label}] 카드마다 모양이 다름\n${cards.map(at).join('\n')}`);
+  }
+  return { fails, checks };
+}
+
+/**
+ * 통합 머리 메뉴 지금 쪽 표시(화면 통일 점검 D): 지금 주소와 같은 메뉴 링크(주소 앞부분이 같은 하위 쪽 포함)만 aria-current,
+ * 센터 머리 구역 표시와 같은 금색(--c-accent) · 700. '#' 로 가는 메뉴(브랜드 소개 등)는 표시하지 않는다.
+ * @param {Record<string, { path: string, links: { href: string, current: string | null, color: string, fw: number }[], accent: string }>} nav
+ */
+export function checkNavNow(nav) {
+  const fails = [];
+  let checks = 0;
+  for (const [where, n] of Object.entries(nav)) {
+    for (const l of n.links) {
+      const own = !l.href.includes('#') && n.path.startsWith(l.href);
+      checks += 1;
+      if (own && !l.current) fails.push(`머리 메뉴 지금 쪽: ${where} "${l.href}" 에 aria-current 없음(common/SiteHeader.astro)`);
+      if (!own && l.current) fails.push(`머리 메뉴 지금 쪽: ${where} 지금 쪽이 아닌 "${l.href}" 에 aria-current=${l.current}`);
+      if (own && l.current && (l.color !== n.accent || l.fw !== 700)) fails.push(`머리 메뉴 지금 쪽 표시: ${where} "${l.href}" 색 ${l.color} · ${l.fw}(센터 머리와 같은 ${n.accent} · 700 — CenterHeader .center-header__chips)`);
+    }
+  }
+  return { fails, checks };
+}
+
+
 export function checkSame(v) {
   const fails = [];
   let checks = 0;
@@ -317,5 +380,10 @@ export function checkSame(v) {
     checks += 1;
     if (!(names.indexOf('center_id') >= 0 && names.indexOf('center_id') < names.indexOf('event_id'))) fails.push(`예약 양식 칸 차례: ${k} 설명회 칸이 센터 칸보다 앞(${o}) — 센터를 먼저 고르게(docs/06 A)`);
   }
+  // 뽑은 값이 있을 때만(자가 시험의 작은 v 에는 없다)
+  const acts = v.actions ? checkActions(v.actions) : { fails: [], checks: 0 };
+  const navs = checkNavNow(v.navNow ?? {});
+  fails.push(...acts.fails, ...navs.fails);
+  checks += acts.checks + navs.checks;
   return { fails, checks };
 }
