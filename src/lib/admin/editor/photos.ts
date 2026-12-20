@@ -51,6 +51,8 @@ interface Item {
   swap?: string;
   /** [바꾸기] 실패 글자(옛 사진은 그대로) */
   swapError?: string;
+  /** 가리기 모드가 아니어도 가리기 화면을 거쳐 올린다(문서 속 그림 — addFiles) */
+  mustMask?: boolean;
 }
 
 export interface PhotosOptions {
@@ -86,6 +88,11 @@ export interface Photos {
   focusItem(n: number): HTMLElement | null;
   /** 파일 고르기 창을 연다. insert 면 다 올린 뒤 본문 커서 자리에 넣는다. */
   pick(insert: boolean): void;
+  /**
+   * 파일을 사진 칸에 더한다. mask 면 가리기 모드가 아닌 글에서도 장마다 얼굴 가리기 화면을 거쳐 가린 그림만 올린다
+   * (자료로 만들기의 문서 속 그림 — 사람이 나온 사진일 수 있다, ../doc-images.ts). 가리기 화면을 닫으면 그 장은 올리지 않는다.
+   */
+  addFiles(files: readonly File[], o: { mask: boolean }): void;
   busy(): boolean;
   redraw(): void;
 }
@@ -172,22 +179,29 @@ export function photoManager(o: PhotosOptions): Photos {
     if (swapping()) return; // 바꾸는 중에는 막혀 있다(막히기 직전에 열린 고르기 창 등)
     const insert = pickInsert;
     pickInsert = false;
+    addPicked(picked, insert, false, input);
+  });
+
+  /** 고른 파일을 칸에 더하고 가리기(가리기 모드 · mustMask) 또는 올리기를 시작한다 */
+  function addPicked(picked: readonly File[], insert: boolean, mustMask: boolean, opener: HTMLElement | null): void {
+    const maskIt = masked || mustMask;
     for (const file of picked) {
       const item: Item = {
         key: `p${(seq += 1)}`,
         url: null,
         alt: '',
-        status: masked ? 'masking' : 'working',
-        step: masked ? '가리기 기다리는 중' : '기다리는 중',
+        status: maskIt ? 'masking' : 'working',
+        step: maskIt ? '가리기 기다리는 중' : '기다리는 중',
         error: '',
         file,
         autoInsert: insert,
+        ...(mustMask ? { mustMask: true } : {}),
       };
       if (!isImageFile(file)) {
         item.status = 'failed';
         item.error = '사진 파일이 아닙니다(JPG·PNG·WebP).';
         item.file = undefined;
-      } else if (!masked) {
+      } else if (!maskIt) {
         try {
           item.local = URL.createObjectURL(file);
         } catch {
@@ -198,9 +212,9 @@ export function photoManager(o: PhotosOptions): Photos {
       if (item.status === 'working') batch += 1;
     }
     draw();
-    if (masked) void maskAll(input);
+    if (maskIt) void maskAll(opener);
     else void run();
-  });
+  }
 
   /** 가리기를 기다리는 사진을 차례로 가리기 화면에 연다(한 번에 한 장). 다 가린 장은 바로 올리기(run)로 넘긴다. */
   async function maskAll(opener: HTMLElement | null): Promise<void> {
@@ -327,7 +341,7 @@ export function photoManager(o: PhotosOptions): Photos {
   function retry(item: Item): void {
     if (!item.file && !item.prepared) return;
     // 가리기 모드에서 가리기 전에 멈춘 장: 가리기 화면을 다시 연다
-    if (masked && !item.prepared) {
+    if ((masked || item.mustMask) && !item.prepared) {
       item.status = 'masking';
       item.step = '가리기 기다리는 중';
       item.error = '';
@@ -619,6 +633,13 @@ export function photoManager(o: PhotosOptions): Photos {
       }
       pickInsert = insert;
       input.click();
+    },
+    addFiles(files, opt) {
+      if (swapping()) {
+        swapNote.textContent = PICK_LOCKED;
+        return;
+      }
+      addPicked(files, false, opt.mask, null);
     },
     busy,
     redraw: draw,
