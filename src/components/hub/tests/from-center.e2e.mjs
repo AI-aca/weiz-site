@@ -342,6 +342,46 @@ test('일정 목록 · 일정 상세(통합 점검 2 6-2): 센터에서 들어�
   }
 });
 
+test('일정 쪽 줄은 그 센터로 고른 목록에서만 이어짐(PR #279 채점 권고 1): 머리 메뉴로 연 전체 일정 · 다른 센터 칩 · 그 목록에서 연 상세는 줄 없음 (360 · 1280)', async () => {
+  for (const width of [360, 1280]) {
+    const fromSongdo = async () => {
+      const p = await newPage(width);
+      await p.page.goto(`${BASE}/songdo/`);
+      await p.page.locator('#notice a[data-events-link]').first().click();
+      await p.page.waitForURL(`${BASE}/events/?center=songdo`);
+      await expectLine(p.page, `${width} 센터 → 일정 목록`);
+      return p;
+    };
+    // 머리 메뉴 [설명회·간담회·행사 일정] → 전체 목록(1280 은 실제 누름, 360 은 메뉴 펼침 대신 같은 앞 화면 주소로 연다)
+    const a = await fromSongdo();
+    if (width >= 1024) {
+      await a.page.locator('.site-header__desk a[href="/events/"]').click();
+      await a.page.waitForURL(`${BASE}/events/`);
+    } else {
+      await a.page.goto(`${BASE}/events/`, { referer: `${BASE}/events/?center=songdo` });
+    }
+    await expectNoLine(a.page, `${width} 머리 메뉴 → 전체 일정`);
+    // 그 전체 목록에서 연 상세도 줄 없음
+    await a.page.goto(`${BASE}/events/${EV_OPEN}/`, { referer: `${BASE}/events/` });
+    await expectNoLine(a.page, `${width} 전체 일정 → 상세`);
+    assert.deepEqual(a.errors, []);
+    await a.context.close();
+    // 다른 센터 칩 → 그 센터 목록 · 그 목록에서 연 상세는 줄 없음(줄이 처음 센터를 가리키지 않게)
+    const b = await fromSongdo();
+    await b.page.locator('[data-center-filter="cheongna"]').click();
+    await b.page.waitForURL(`${BASE}/events/?center=cheongna`);
+    await expectNoLine(b.page, `${width} 다른 센터 칩`);
+    await b.page.goto(`${BASE}/events/${EV_HUB}/`, { referer: `${BASE}/events/?center=cheongna` });
+    await expectNoLine(b.page, `${width} 다른 센터 목록 → 상세`);
+    await b.context.close();
+    // 전체 목록에서 연 상세(같은 탭에서 바로): 센터 목록을 거쳤어도 줄 없음
+    const c = await fromSongdo();
+    await c.page.goto(`${BASE}/events/${EV_OPEN}/`, { referer: `${BASE}/events/` });
+    await expectNoLine(c.page, `${width} 센터 목록 뒤 전체 목록 주소 → 상세`);
+    await c.context.close();
+  }
+});
+
 test('줄이 없는 길: 주소 직접 입력 · 검색 · 통합 홈페이지를 거쳐 다시 · 다른 통합 화면 · 없는 센터 · 이상한 값 — 예약 단추도 그대로 (360 · 1280)', async () => {
   for (const width of [360, 1280]) {
     const { page, context, errors } = await newPage(width);
