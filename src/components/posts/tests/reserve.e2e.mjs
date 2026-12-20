@@ -1190,6 +1190,38 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
   }
 });
 
+test('통합 설명회 상세 → 예약(센터 없음): 센터를 고르기 전에도 고른 일정의 제목 · 일시를 위에 보이고 "참석하실 센터를 골라 주세요." — 센터를 고르면 그 일정이 골라짐 · 신청할 수 없는 일정은 전처럼(방문자 점검 1220 나-2) · 360 · 1280', async () => {
+  for (const width of [360, 1280]) {
+    const { page, context } = await open(`/reserve/?type=event&event=${EV_HUB}`, width);
+    const form = '[data-booking-form]';
+    const pick = page.locator(`${form} [data-event-pick]`);
+    await pick.waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
+    assert.equal(await page.locator(`${form} [name="center_id"]`).inputValue(), '', `${width}: 센터는 아직 고르지 않음`);
+    assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '[가짜] 5개 센터 통합 설명회', `${width}: 제목`);
+    assert.match((await pick.locator('[data-event-pick-detail]').textContent()) ?? '', /\d+월\s*\d+일/, `${width}: 일시`);
+    assert.equal((await page.locator(`${form} [data-event-status]`).textContent())?.trim(), '참석하실 센터를 골라 주세요.', `${width}: 안내`);
+    const box = await pick.boundingBox();
+    const status = await page.locator(`${form} [data-event-status]`).boundingBox();
+    assert.ok(box && status && box.y < status.y, `${width}: 일정 줄이 안내 위`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}: 가로 넘침`);
+    if (width === 360) await page.locator(form).screenshot({ path: path.join(SHOTS, 'hub-event-before-center-360.png') });
+    await page.selectOption(`${form} [name="center_id"]`, 'songdo');
+    await page.waitForFunction((id) => document.querySelector('[data-booking-form] [name="event_id"]')?.value === id, EV_HUB, { timeout: STALL_WAIT_MS });
+    assert.match((await page.locator(`${form} [data-event-status]`).textContent()) ?? '', /^송도센터 및 통합 .+ \d+건$/, `${width}: 센터를 고르면 목록 글`);
+    assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '[가짜] 5개 센터 통합 설명회');
+    await context.close();
+  }
+  // 신청할 수 없는 일정(지난 일정) · 없는 id: 일정 줄 없이 지금 안내 그대로
+  for (const id of [EV_PAST, 'aaaaaaaa-0000-4000-8000-00000000ffff']) {
+    const { page, context, requests } = await open(`/reserve/?type=event&event=${id}`, 360);
+    await page.waitForFunction(() => performance.getEntriesByType('resource').some((r) => r.name.includes('/rest/v1/events')), null, { timeout: STALL_WAIT_MS }).catch(() => {});
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('[data-booking-form] [data-event-pick]').isHidden(), true, `${id}: 일정 줄 없음 ${requests.filter((r) => r.includes('events')).join(' ')}`);
+    assert.equal((await page.locator('[data-booking-form] [data-event-status]').textContent())?.trim(), '센터를 고르면 신청할 수 있는 설명회·간담회·행사를 불러옵니다.');
+    await context.close();
+  }
+});
+
 test('재원생 대상 배지: /reserve/ · 통합 메인 · 센터 페이지 예약 구역의 설명회 고름 · 창 안 예약 · 설명회 상세가 같은 글자 · 모양(다듬기 5차 — /reserve/ 만 안쪽 여백이 작았음, 7차 — 통합 메인 · 센터 페이지 더함) · 360 · 1280', async () => {
   const look = (loc) => loc.evaluate((el) => {
     const s = getComputedStyle(el);

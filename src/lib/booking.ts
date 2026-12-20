@@ -442,18 +442,25 @@ export async function fetchUpcomingEvents(
   now: Date = new Date(),
 ): Promise<UpcomingEvent[] | null> {
   if (!/^[a-z]+$/.test(centerId)) return [];
+  return upcomingEvents(client, { centerId }, now);
+}
+
+/**
+ * 주소(event=)로 고른 일정 하나 — 센터를 고르기 전에도 제목 · 일시를 보이려고(방문자 점검 1220 나-2). 거르기는 fetchUpcomingEvents 와 같다
+ * (공개 · 마감 아님 · 신청 마감 전). 없거나 신청할 수 없으면 null, 조회 실패도 null(화면은 지금의 "센터를 고르면 …" 안내 그대로).
+ */
+export async function fetchUpcomingEvent(client: Client | null, id: string, now: Date = new Date()): Promise<UpcomingEvent | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  return (await upcomingEvents(client, { id }, now))?.[0] ?? null;
+}
+
+async function upcomingEvents(client: Client | null, by: { centerId: string } | { id: string }, now: Date): Promise<UpcomingEvent[] | null> {
   if (!client) return null;
   try {
-    const query = (cols: string) =>
-      client
-        .from('events')
-        .select(cols)
-        .eq('is_visible', true)
-        .eq('is_closed', false)
-        .gte('event_at', now.toISOString())
-        .or(`center_id.eq.${centerId},center_id.is.null`)
-        .order('event_at')
-        .limit(50);
+    const query = (cols: string) => {
+      const q = client.from('events').select(cols).eq('is_visible', true).eq('is_closed', false).gte('event_at', now.toISOString());
+      return ('id' in by ? q.eq('id', by.id) : q.or(`center_id.eq.${by.centerId},center_id.is.null`)).order('event_at').limit(50);
+    };
     let { data, error } = await query(EVENT_PUBLIC_COLUMNS);
     if (error && isMissingEventTargetColumn(error)) ({ data, error } = await query(EVENT_PUBLIC_COLUMNS_LEGACY));
     if (error || !Array.isArray(data)) return null;

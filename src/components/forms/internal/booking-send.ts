@@ -6,6 +6,7 @@
  */
 import {
   eventRejectText,
+  fetchUpcomingEvent,
   fetchUpcomingEvents,
   spamCheck,
   submitInquiry,
@@ -26,6 +27,11 @@ async function loadClient() {
 /** 고른 센터에서 신청할 수 있는 일정(설명회 참석 칸). 조회 실패는 null(화면은 "불러오지 못했습니다" + 다시 불러오기) */
 export async function loadUpcoming(centerId: string) {
   return fetchUpcomingEvents(await loadClient().catch(() => null), centerId);
+}
+
+/** 주소(event=)로 고른 일정 하나(센터를 고르기 전 미리 보기 — 방문자 점검 1220 나-2). 없음 · 신청 불가 · 조회 실패는 null */
+export async function loadEventPreview(id: string) {
+  return fetchUpcomingEvent(await loadClient().catch(() => null), id);
 }
 
 /** 검사를 통과한 예약을 보낸다. onRejected: 설명회 신청을 DB 가 거절했을 때(목록 다시 불러오기) */
