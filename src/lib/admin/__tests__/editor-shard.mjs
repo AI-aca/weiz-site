@@ -33,6 +33,7 @@ export const EDITOR_GROUPS = {
   'draft-orphans': 1, // 0.1
   'photo-replace': 2, // 2.0 + 2건
   'review-big': 1, // 0.1
+  'doc-photos': 2, // 자료로 만들기 문서 속 그림 → 사진 후보 3건(이 표의 시간을 잰 뒤에 더해짐)
 };
 
 /** 조각 수 */
