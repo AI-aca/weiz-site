@@ -292,6 +292,42 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
     await shot(page, 'result-short-360.png');
   });
 
+  // 3-1. 긴 고르는 답(서버 한도 30자 — look-prompt.ts): 360 · 320 에서 두 줄이 되어도 글이 단추 테두리에 닿지 않는다(방문자 점검 1220 나-2 —
+  //      전에는 높이 44px · 위아래 여백 0 이라 두 줄(39px)이 테두리와 2px 남짓). 한 줄 답은 44px 그대로
+  for (const width of [360, 320]) {
+    await scenario(`수업 살펴보기 AI ${width}px 되묻기: 30자 고르는 답은 두 줄이어도 단추 안 위아래 6px 이상 띄움 · 높이 44px 이상`, async () => {
+      const page = await newPage(width);
+      await fakeImages(page);
+      const LONG = '[가짜] 비커 · 알코올램프 · 온도계 · 삼각플라스크';
+      assert.ok(LONG.length >= 29 && LONG.length <= 30, `시험 답 길이 ${LONG.length}`);
+      const first = questions({ questions: [{ id: 'q1', text: '[가짜] 어떤 도구를 썼나요?', choices: [LONG, '초5'] }] });
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(86, {}, { activities: [] })], post_sources: [] }, functions: { 'ai-write': () => first } });
+      await openMake(page, base, 86);
+      await make(page);
+      await page.locator('[data-look-ask]').waitFor();
+      const boxes = await page.locator('[data-look-q="q1"] .adm-look-q__choice').evaluateAll((els) =>
+        els.map((el) => {
+          const b = el.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+          const top = Math.min(...rects.map((r) => r.top));
+          const bottom = Math.max(...rects.map((r) => r.bottom));
+          return { text: el.textContent, h: b.height, lines: new Set(rects.map((r) => Math.round(r.top))).size, gapTop: top - b.top, gapBottom: b.bottom - bottom };
+        }),
+      );
+      const long = boxes.find((b) => b.text === LONG);
+      assert.ok(long && long.lines >= 2, `${width}: 긴 답이 두 줄이 아님(시험 조건) ${JSON.stringify(long)}`);
+      for (const b of boxes) {
+        assert.ok(b.h >= 44, `${width}: 단추 높이 44px 미만 ${JSON.stringify(b)}`);
+        assert.ok(b.gapTop >= 6 && b.gapBottom >= 6, `${width}: 글이 단추 테두리에 붙음 ${JSON.stringify(b)}`);
+      }
+      assert.equal(Math.round(boxes.find((b) => b.text === '초5').h), 44, `${width}: 한 줄 답 단추는 44px 그대로`);
+      await checkScreen(page, `긴 고르는 답 ${width}`, width);
+      await shot(page, `questions-long-choice-${width}.png`);
+    });
+  }
+
   // 4. 이름 확인(물음 걸음 자료표 의심 → 글 쪽 이름 물음)
   await scenario('수업 살펴보기 AI 360px 이름 확인: 자료표 이름 의심 → 답 전 막힘 → "이름 아님" 실어 보냄 → 글 이름 물음 → [이 글 쓰기]', async () => {
     const page = await newPage(360);
