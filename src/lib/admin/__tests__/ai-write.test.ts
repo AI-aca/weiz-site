@@ -176,6 +176,16 @@ test('응답: 실패 reason 10가지(서버 PR #83 의 auth 포함) → failed, 
   assert.equal(FAIL_TEXT.auth, '로그인이 만료되었습니다. 다시 로그인해 주세요.');
 });
 
+test('실패 안내는 실패 칸 제목("글을 만들지 못했습니다")을 되풀이하지 않고 까닭부터 — 끊김 · 그 밖의 오류(error)도(방문자 점검 1220 나-1)', () => {
+  const reasons = ['off', 'key', 'billing', 'limit_ours', 'limit_google', 'timeout', 'blocked', 'input', 'auth', 'error'] as const;
+  for (const reason of reasons) {
+    const text = failText({ reason });
+    assert.ok(!text.includes(AI_TEXT.failTitle), `${reason}: "${text}" 가 제목을 되풀이`);
+  }
+  assert.ok(!POST_LIMIT_TEXT.includes(AI_TEXT.failTitle));
+  assert.equal(FAIL_TEXT.error, '연결이 끊겼거나 서버 오류로 멈췄습니다. 다시 누르거나 직접 써 주세요.');
+});
+
 test('응답: 서버 PR #83 칸(code · tries_left · mode) — 글 1건 횟수 · 닫힌 틀 문구, 실패의 남은 횟수', () => {
   const post = readResponse({ ok: false, reason: 'limit_ours', code: 'ai_limit_post', message: '[가짜] 서버 문구', run_id: null, tries_left: 0, masked: 0 });
   assert.equal(post.kind, 'failed');
