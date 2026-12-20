@@ -8,7 +8,7 @@
  * - A-2 · B-4 설명회 줄 · 자리: 카드에 어느 설명회인지(제목 · 일시), 정원 · 신청 수 · 마감 여부 한 줄, 자리가 난 순간 · 찬 순간 안내.
  * - A-4 직접 넣은 예약의 처음 상태: 예약확정(원장님 결정 2026-12-19 — 화면이 넣은 뒤 상태를 바꾼다. 서버 함수 · SQL 은 그대로).
  */
-import { INQUIRY_STATUS, labelOf, type Option } from './labels.ts';
+import { INQUIRY_STATUS, INQUIRY_SUBJECT, labelOf, type Option } from './labels.ts';
 import { euroRo } from '../josa.ts';
 
 // ── B-6 상태 이름 ─────────────────────────────────────────
@@ -20,6 +20,16 @@ export const DONE_OR_ATTEND = '완료 · 참석';
 export function inquiryStatusLabel(kind: unknown, status: unknown): string {
   if (kind === 'event' && status === 'done') return ATTEND_LABEL;
   return labelOf(INQUIRY_STATUS, typeof status === 'string' ? status : null);
+}
+
+/** 과목이 빈 진단 예약의 과목 이름(상세 · 내려받기 파일 같은 글 — PR #278 채점 권고 R1) */
+export const SUBJECT_UNSET = '과목 미정';
+
+/** 예약 한 건의 과목 이름: 진단 테스트인데 과목이 비면(서버는 subject 없는 진단 예약도 받는다 — 화면 밖 요청) "과목 미정", 다른 종류의 빈 과목은 labels.ts 그대로("—") */
+export function inquirySubjectLabel(kind: unknown, subject: unknown): string {
+  const value = typeof subject === 'string' ? subject : '';
+  if (kind === 'test' && !value) return SUBJECT_UNSET;
+  return labelOf(INQUIRY_SUBJECT, value);
 }
 
 /** 상태 칩 · 단추 목록의 이름: kind 가 'event' 면 done = 참석, 종류를 모르면(null) done = "완료 · 참석" */

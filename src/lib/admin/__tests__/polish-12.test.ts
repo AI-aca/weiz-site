@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { INQUIRY_DELETE_TEXT } from '../inquiry-delete.ts';
+import { inquirySubjectLabel, SUBJECT_UNSET } from '../inbox-more.ts';
 import { closedDayRejectText, closedText, closedWeekdays } from '../../booking-more.ts';
 
 const src = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
@@ -90,7 +91,21 @@ test('7 관리자 예약 넣기 · 고치기 첫 줄은 방문자와 같은 "선
 });
 
 test('8 과목이 빈 진단 예약은 상세에 "과목 미정"', () => {
+  assert.equal(SUBJECT_UNSET, '과목 미정');
+  assert.match(src('screens/inbox.ts'), /fieldRow\(row\.kind === 'test', '과목', row\.subject, inquirySubjectLabel\(row\.kind, row\.subject\)\)/);
+});
+
+test('다듬기 13 R1: 내려받기 파일의 과목 칸도 상세와 같은 "과목 미정" — 다른 종류의 빈 과목은 "—" 그대로', () => {
+  // 과목 이름 규칙(상세 · 파일이 같이 쓴다)
+  assert.equal(inquirySubjectLabel('test', null), '과목 미정');
+  assert.equal(inquirySubjectLabel('test', ''), '과목 미정');
+  assert.equal(inquirySubjectLabel('test', 'math'), '수학');
+  assert.equal(inquirySubjectLabel('consult', null), '—');
+  assert.equal(inquirySubjectLabel('event', ''), '—');
+  assert.equal(inquirySubjectLabel('event', 'science'), '과학');
+  // 파일 줄(csv.row)이 그 규칙을 쓴다 — 예전처럼 labelOf(INQUIRY_SUBJECT, …)만 쓰면 빈 진단 예약이 "—"
   const s = src('screens/inbox.ts');
-  assert.match(s, /export const SUBJECT_UNSET = '과목 미정';/);
-  assert.match(s, /kind === 'test'[^\n]*SUBJECT_UNSET|SUBJECT_UNSET[^\n]*kind === 'test'/);
+  const csv = s.slice(s.indexOf('csv: {'), s.indexOf('statusTone:'));
+  assert.match(csv, /inquirySubjectLabel\(r\.kind, r\.subject\)/);
+  assert.doesNotMatch(csv, /labelOf\(INQUIRY_SUBJECT/);
 });
