@@ -65,12 +65,16 @@ const builtSet = new Set(built);
     const list = root.querySelector<HTMLElement>('[data-list]')!;
     const refresh = async () => {
       // 카드 채우기(posts/client.ts)는 칸이 가까워질 때 조회와 함께 받는다(센터 첫 화면 JS 예산 — CenterNotices.astro 와 같음)
-      const [loaded, { fillCard, showEmpty }] = await Promise.all([fetchPostPage({ type: 'story', centerId }, 0, limit), import('../posts/client')]);
+      const [loaded, { fillCard, showEmpty, swapCards }] = await Promise.all([fetchPostPage({ type: 'story', centerId }, 0, limit), import('../posts/client')]);
       if (!loaded.ok) {
         root.dataset.loaded = loaded.reason; // 조회 끝 표시(시험이 기다림 — CenterResults 와 같음)
         return; // 조회를 못 하면 빌드 때 그린 대로 둔다(0건이었으면 '준비 중입니다' 그대로).
       }
-      list.replaceChildren(...loaded.data.rows.map((post) => fillCard(root, post, built)));
+      // 빌드 때 그린 카드와 같은 자리는 그대로 두고 바뀐 자리만 바꾼다(posts/client.ts swapCards)
+      swapCards(
+        list,
+        loaded.data.rows.map((post) => fillCard(root, post, built)),
+      );
       showEmpty(root, loaded.data.rows.length === 0);
       root.dataset.loaded = 'ok';
     };
