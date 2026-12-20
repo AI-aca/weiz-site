@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { noteRuleHits } from '../note-rules.ts';
 import { noteRecheck, readLookResponse, type LookRequest } from '../ai-look.ts';
+import { LEFT_TEXT, leftGroups, leftLine, leftoverHits, noteKeepText, type AiUsed, type SavedHit } from '../ai-sources.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -68,4 +69,59 @@ test('noteRecheck: 사람이 넣은 칸 · 메모 · 답에 있는 학교 · 반
   assert.equal(look.kind === 'draft' && look.state, 'passed');
   const failed = { kind: 'failed', reason: 'error', message: '', run_id: null, status: 500 } as const;
   assert.equal(noteRecheck(failed, REQ('study_note')), failed);
+});
+
+// ── 걸린 문장 남음 관문(../ai-sources.ts leftoverHits · leftGroups) — PR #288 재채점 권고 1 · 3 ──
+const LINE = '한빛중 3반 학생이 단원 평가에서 A+ 등급과 반 2등을 받은 노트입니다.';
+const NOTE_HIT = (rule: string, match: string): SavedHit => ({ rule, field: 'body', sentence: LINE, match, label: `본문 · ${rule}: "${match}"` });
+const NOTE_USED: AiUsed = {
+  run_id: 1,
+  run_ids: [1],
+  title: '[가짜] 일차방정식 노트',
+  summary: '[가짜] 노트입니다.',
+  body: `[가짜] 풀이 순서를 정리했습니다.\n\n${LINE}`,
+  passed: false,
+  hits: [NOTE_HIT('note_school', '한빛중'), NOTE_HIT('note_class', '3반'), NOTE_HIT('note_grade', 'A+'), NOTE_HIT('note_grade', '등급'), NOTE_HIT('note_score', '2등')],
+};
+const nowWith = (line: string) => ({ title: NOTE_USED.title, summary: NOTE_USED.summary, body: `[가짜] 풀이 순서를 정리했습니다.\n\n${line}` });
+const leftOf = (line: string, keep = '') => leftoverHits(NOTE_USED, nowWith(line), keep).map((x) => `${x.rule}:${x.match}`);
+
+test('남음 관문(권고 3): 학습노트 학생 정보는 다른 글자 하나만 고쳐도 걸린 낱말이 남아 있으면 계속 막는다', () => {
+  // 조사 하나만 고침(학생이 → 학생의): 문장 비교로는 고침이지만 낱말이 모두 남음
+  assert.deepEqual(leftOf(LINE.replace('학생이', '학생의')), ['note_school:한빛중', 'note_class:3반', 'note_grade:A+', 'note_grade:등급', 'note_score:2등']);
+  // 낱말을 문장 밖 다른 곳으로 옮겨도 남음 · 학교 이름은 줄임 꼴 뒤 글자가 바뀌어도(한빛중 노트) 남음
+  assert.deepEqual(leftOf('단원 평가 노트입니다. 한빛중 노트입니다.'), ['note_school:한빛중']);
+  assert.deepEqual(leftOf('[가짜] 반 2등을 받은 노트입니다.'), ['note_score:2등']);
+  // 낱말을 모두 지우면 통과 · 다른 숫자(13반 · 12등)는 같은 낱말이 아님
+  assert.deepEqual(leftOf('[가짜] 단원마다 틀린 문제를 다시 풀어 적은 노트입니다.'), []);
+  assert.deepEqual(leftOf('[가짜] 13반 친구들과 12등분 문제를 나눴습니다.'), []);
+});
+
+test('남음 관문(권고 3): 사람이 넣은 칸(좋은 점 · 단원 · 연습)에 같은 글자가 있으면 그 낱말은 세지 않는다', () => {
+  const keep = noteKeepText({ strength: '[가짜] 한빛중 3반 대표 노트', unit: '일차방정식', practice: ['[가짜] A+ 받은 풀이 따라 하기'] });
+  assert.deepEqual(leftOf(LINE.replace('학생이', '학생의'), keep), ['note_grade:등급', 'note_score:2등']);
+  assert.equal(noteKeepText(null).trim(), '', '모양이 다르면 빈 글');
+});
+
+test('남음 관문(권고 3): 학습노트가 아닌 규칙(요일 · 때 등)은 지금처럼 문장 비교만 — 글자 하나를 고치면 풀린다', () => {
+  const sentence = '가짜 안내입니다. 토요일 오전에 시작합니다.';
+  const used: AiUsed = { ...NOTE_USED, body: sentence, hits: [{ rule: 'day_time', field: 'body', sentence, match: '토요일', label: '본문 · 요일 · 때: "토요일"' }] };
+  const now = { title: used.title, summary: used.summary, body: sentence };
+  assert.equal(leftoverHits(used, now).length, 1);
+  assert.deepEqual(leftoverHits(used, { ...now, body: '가짜 안내입니다. 토요일 오전부터 시작합니다.' }), []);
+});
+
+test('남음 줄(권고 1): 같은 문장에 걸린 곳 여럿은 한 줄로 모아 문장을 한 번만, 한 곳뿐인 줄은 leftLine 그대로 · 막음 문구는 위 목록을 가리킨다', () => {
+  const rows = leftGroups(NOTE_USED.hits);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].rules, ['note_school', 'note_class', 'note_grade', 'note_score']);
+  assert.equal(rows[0].line.split(LINE).length - 1, 1, '문장이 한 번만');
+  assert.equal(rows[0].line, `${NOTE_USED.hits.map((x) => x.label).join(' / ')} 문장: "${LINE}"`);
+  const other: SavedHit = { rule: 'day_time', field: 'body', sentence: '가짜 다른 문장입니다.', match: '토요일', label: '본문 · 요일 · 때: "토요일"' };
+  const two = leftGroups([NOTE_USED.hits[0], other]);
+  assert.deepEqual(two.map((x) => x.line), [leftLine(NOTE_USED.hits[0]), leftLine(other)]);
+  const whole: SavedHit = { rule: 'length', field: 'summary', sentence: '', match: '', label: '요약 길이' };
+  assert.equal(leftGroups([whole, whole]).length, 2, '문장이 빈 걸림은 모으지 않음');
+  assert.ok(LEFT_TEXT.blocked('확인 요청').includes('위 "AI 초안에서 걸렸던 문장" 목록'));
+  assert.ok(!LEFT_TEXT.blocked('확인 요청').includes('아래'));
 });

@@ -1371,6 +1371,15 @@ const TITLE_TRIM = /^(?:[\s\-*•·▶▷■□◆◇○●>#①-⑳]|\d{1,2}[.)
 /** 행사 낱말이 든 방 이름(세미나실 · 대회의실 · 체험학습실 · 행사장 · 행사홀) — 뒤에 조사 · 동사가 붙어도("세미나실에서 진행") 행사 낱말로 치지 않는다(PR #287 재채점 B1) */
 const EVENT_ROOM = /(?:세미나|대회의|회의|체험\s*학습|체험|행사)(?:실|장|홀|룸)/gu;
 const withoutRooms = (s: string): string => s.replace(EVENT_ROOM, ' ');
+/** 행사 낱말 하나뿐인 조각("설명회" · "행사") */
+const TITLE_ONLY_WORD = new RegExp(`^(?:${EVENT_TITLE_WORD.source})$`);
+/** 조각이 원래 줄에서 글자 · 숫자에 바로 붙어 있었나(앞뒤가 빈칸 · 기호가 아님) — 날짜 등을 떼다 낱말이 잘림 */
+function cutInWord(raw: string, piece: string): boolean {
+  const at = raw.indexOf(piece);
+  if (at < 0) return false;
+  const near = /[\p{L}\p{N}]/u;
+  return (at > 0 && near.test(raw[at - 1])) || (at + piece.length < raw.length && near.test(raw[at + piece.length]));
+}
 /** 행사 낱말로 끝나는 이름(…설명회 · …간담회) — 줄 전체가 이것뿐일 때만 짐작 없이 넣는다(PR #287 채점 B1) */
 const TITLE_END = new RegExp(`(?:${EVENT_TITLE_WORD.source})$`);
 /** 안내 · 주의 · 문의 문장(주차 · 준비물 · 문의 · 상담 가능 · "…입니다") — 행사 낱말이 들어도 제목이 아니다(PR #287 채점 B1 · N2) */
@@ -1423,6 +1432,9 @@ export function readEventTitle(read: MemoRead): Found<string> | undefined {
     // ("입시 상담 설명회"처럼 줄 전체가 이름이면 그대로)
     if (TITLE_NOTICE.test(hit) && !TITLE_END.test(hit)) continue;
     if (hit !== whole && TITLE_NOTICE.test(raw)) continue;
+    // 날짜 · 시각 등을 떼고 남은 조각이 뜻이 깨졌으면 제목으로 쓰지 않는다(PR #287 재채점 2 알려진 한계):
+    // 낱말 한가운데가 잘렸거나("3.1절 기념 행사" → "절 기념 행사") 행사 낱말 하나만 남았으면("2026.1.10 설명회" → "설명회")
+    if (hit !== whole && (cutInWord(raw, hit) || TITLE_ONLY_WORD.test(hit))) continue;
     const value = hit.slice(0, 60);
     const sure = value === whole && TITLE_END.test(value);
     return { value, start: lineStart, end: lineStart + raw.length, quote: raw.trim(), guess: sure ? [] : ['title'] };

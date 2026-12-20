@@ -698,9 +698,9 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
   // 11. 학습노트 학생 정보(PR #288 채점 B1)
   const SCHOOL_LINE = '한빛중 3반 학생이 단원 평가에서 A+ 등급과 반 2등을 받은 노트입니다.';
   const SCHOOL_BODY = ['[가짜] 일차방정식 풀이 순서를 노트에 정리했습니다.', `[이미지 1 2]\n${SCHOOL_LINE}`, '[가짜] 집에서는 색펜 두 개로 나눠 적어 보세요.'].join('\n\n');
-  const LEFT_BLOCKED = (act) => `AI 초안에서 자동 검사에 걸린 문장이 고치지 않은 채 남아 있어 ${act}하지 않았습니다. 아래 문장을 고치거나 지운 뒤 다시 누르세요.`;
+  const LEFT_BLOCKED = (act) => `AI 초안에서 자동 검사에 걸린 문장이 고치지 않은 채 남아 있어 ${act}하지 않았습니다. 위 "AI 초안에서 걸렸던 문장" 목록의 문장을 고치거나 지운 뒤 다시 누르세요.`;
   for (const width of [360, 1280]) {
-    await scenario(`학습노트 AI ${width}px 채점288 B1 사진의 학교 · 반 · 등급 · 등수를 옮긴 글: 화면 재검사 걸림 → [직접 고쳐 쓰기] → 고치기 전 확인 요청 막힘 → 고치면 요청`, async () => {
+    await scenario(`학습노트 AI ${width}px 채점288 B1 사진의 학교 · 반 · 등급 · 등수를 옮긴 글: 화면 재검사 걸림 → [직접 고쳐 쓰기] → 고치기 전 확인 요청 막힘(한 문장은 한 줄 · 위 목록 안내) → 조사 하나만 고쳐도 막힘 → 낱말을 지우면 요청`, async () => {
       const height = 844;
       const page = await newPage(width, { height });
       await fakeImages(page);
@@ -721,14 +721,31 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
       const item = page.locator('[data-check-kind="ai-left"]');
       await item.waitFor();
       assert.equal(await item.getAttribute('data-state'), 'bad');
-      assert.equal(await item.getAttribute('data-ai-left-count'), '5');
+      // 재채점 권고 1: 같은 문장에 걸린 다섯 곳은 한 줄(문장은 한 번) · 막음 문구의 목록은 문구보다 위에 있다
+      assert.equal(await item.getAttribute('data-ai-left-count'), '1');
+      assert.equal((await item.locator('.adm-progress__t').textContent()).trim(), 'AI 초안에서 걸렸던 문장 1곳이 그대로 남음');
+      const rows = item.locator('[data-ai-left]');
+      assert.equal(await rows.count(), 1);
+      assert.equal(await rows.first().getAttribute('data-ai-left'), 'note_school note_class note_grade note_score');
+      assert.equal((await rows.first().textContent()).split(SCHOOL_LINE).length - 1, 1, '문장이 여러 번 보임');
       await page.locator('[data-post-actions] [data-action="request"]').click();
       const err = page.locator('[data-post-error]:not([hidden])');
       await err.waitFor();
       assert.equal((await err.textContent()).trim(), LEFT_BLOCKED('확인 요청'));
+      assert.ok((await item.boundingBox()).y < (await err.boundingBox()).y, '목록이 막음 문구 위에 있지 않습니다');
       assert.equal(patches(log).filter((l) => l.body.status === 'pending').length, 0, '막았는데 확인 요청함');
       await checkBar(page, `학습노트 학생 정보 막힘 ${width}`, width, height);
       await shot(page, `note-school-blocked-${width}.png`);
+      // 재채점 권고 3: 조사 하나만 고침(학생이 → 학생의) — 걸린 낱말이 그대로라 여전히 막음
+      await page.getByRole('button', { name: '이전', exact: true }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await page.locator('[data-write-step="preview"] [data-field="body"]').fill(SCHOOL_BODY.replace(SCHOOL_LINE, SCHOOL_LINE.replace('학생이', '학생의')));
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-check-kind="ai-left"][data-state="bad"]').waitFor();
+      await page.locator('[data-post-actions] [data-action="request"]').click();
+      await page.locator('[data-post-error]:not([hidden])').waitFor();
+      assert.equal((await page.locator('[data-post-error]:not([hidden])').textContent()).trim(), LEFT_BLOCKED('확인 요청'));
+      assert.equal(patches(log).filter((l) => l.body.status === 'pending').length, 0, '조사만 고친 글을 확인 요청함');
       // 사람이 그 문장을 고침 → 요청
       await page.getByRole('button', { name: '이전', exact: true }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
