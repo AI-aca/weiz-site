@@ -45,6 +45,7 @@ import {
   summaryRows,
   syncSchedule,
 } from '../../lib/booking-more';
+import { phoneParts } from '../../lib/booking-phone';
 import { euroRo } from '../../lib/josa';
 import { lazySupabase } from '../../lib/lazy-data';
 import {
@@ -319,7 +320,6 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       el.hidden = !center?.phone;
       if (center?.phone) el.href = telHref(center.phone);
     }
-    for (const el of root.querySelectorAll<HTMLElement>('[data-center-phone-empty]')) el.hidden = !center || Boolean(center.phone);
     syncSchedule(form, center);
   };
   centerControl?.addEventListener('change', applyCenter);
@@ -447,7 +447,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       if (rejected && at >= 0) {
         const link = make('a', { href: eventsListHref(event?.center_id ?? currentCenter()?.id) }, POST_REJECT_LINK_TEXT);
         reason.replaceChildren(rejected.slice(0, at), link, rejected.slice(at + POST_REJECT_LINK_TEXT.length));
-      } else reason.textContent = rejected ?? '';
+      } else reason.replaceChildren(...phoneParts(rejected ?? '', currentCenter()?.phoneText)); // 정원 마감 안내의 센터 번호는 한 덩어리(방문자 점검 1220 가-1)
       reason.hidden = !rejected;
     }
     if (generic) generic.hidden = Boolean(rejected);
