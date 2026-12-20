@@ -20,7 +20,7 @@ import './newsletter-fill.test.ts';
 // 브라우저 .docx 구조 뽑기 시험도 함께 돈다(입력 쉽게 W-G)
 import './doc-extract.test.ts';
 import { insertLine, insertLink, normalizeUrl, placedRefs, remapImageRefs, toggleBold, toggleLines } from '../editor/format.ts';
-import { draftKey, shouldOffer, stableJson, type Draft } from '../editor/draft.ts';
+import { draftKey, resumeKindNote, shouldOffer, stableJson, type Draft } from '../editor/draft.ts';
 import { classData, classesFrom, emptyClass, moveClass } from '../editor/classes.ts';
 import { TABLE_LIMITS, emptyHeadAt, emptyTable, filledCount, insertBlock, lostCells, removeCol, removeRow, resizeTable, shrinkConfirmText } from '../editor/table.ts';
 import { parseBody } from '../../post-body.ts';
@@ -442,6 +442,17 @@ const draftOf = (over: Partial<Draft> = {}): Draft => ({
   fresh: [],
   step: 'info',
   ...over,
+});
+
+test('관리자 점검 1220 가-1: 누른 [새 ○○ 쓰기]와 이어 쓰는 글 종류가 다르면 알리고, 같거나 모르면 알리지 않는다', () => {
+  assert.equal(
+    resumeKindNote('공지사항', '설명회·간담회·행사'),
+    '이 기기에 남은 글은 설명회·간담회·행사 글입니다. 공지사항 글을 쓰려면 이 글을 [서버에 두고 새 글 쓰기]로 임시저장하거나 [버리고 처음부터]를 누르세요.',
+  );
+  assert.equal(resumeKindNote('센터 이야기', '공지사항'), '이 기기에 남은 글은 공지사항 글입니다. 센터 이야기 글을 쓰려면 이 글을 [서버에 두고 새 글 쓰기]로 임시저장하거나 [버리고 처음부터]를 누르세요.');
+  assert.equal(resumeKindNote('공지사항', '공지사항'), null, '같은 종류');
+  assert.equal(resumeKindNote(null, '공지사항'), null, '주소에 종류가 없음(/admin/write/)');
+  assert.equal(resumeKindNote('공지사항', null), null, '틀 없는 보관본');
 });
 
 test('기기 보관 기한(N5): 내용이 같으면 보관 시각을 그대로 둔다(열기 · 걸음 옮기기만으로 기한이 늘지 않음) · 고치면 새 시각', async () => {

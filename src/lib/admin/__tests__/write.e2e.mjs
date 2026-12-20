@@ -807,6 +807,64 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await owner.locator('[data-resume]').count(), 0);
   });
 
+  // 관리자 점검 1220 가-1: 쓰다 둔 새 글이 4걸음(확인 요청)으로 남아 있어도 [새 ○○ 쓰기]에 이어 쓰기 안내 · 두 단추가 보이고, 다른 종류면 알린다
+  for (const width of [360, 1280]) {
+    await scenario(`점검1220 가-1 ${width}px: 확인 요청 걸음으로 남은 설명회 글 — [새 공지사항 쓰기]에도 이어 쓰기 안내 · 다른 종류 알림 · [버리고 처음부터](한 번 더 묻기)`, async () => {
+      // 버리기 확인 창: 물은 글을 모으고, answer 대로 [확인] · [취소]
+      const asked = [];
+      let answer = false;
+      const page = await newPage(width, {
+        onDialog: (d) => {
+          asked.push(d.message());
+          return answer ? d.accept() : d.dismiss();
+        },
+      });
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [] } });
+      await page.goto(`${base}/admin/notices/`);
+      const key = `${DRAFT}:${MANAGER.id}:write:new`;
+      const eventDraft = draftOf({
+        template: 'event_notice',
+        step: 'request',
+        fields: { ...draftOf({}).fields, title: '[가짜] 겨울 설명회 안내', body: '가짜 시험 설명회 안내 본문입니다.' },
+        templateData: {
+          topics: ['가짜 시험 영재원 준비'],
+          event: { kind: 'briefing', at: '2099-01-16T10:30', end: '12:00', apply: '2099-01-13', location: '가짜 시험 2층 작은 강의실', target: '중1~중2 학부모', target_grades: [], enrolled_only: false, capacity: '30' },
+        },
+      });
+      await putDraft(page, key, eventDraft);
+      await page.goto(`${base}/admin/write/?from=notice`);
+      const box = page.locator('[data-resume]');
+      await box.waitFor();
+      assert.equal(await stepNow(page), 'request', '확인 요청 걸음으로 이어 쓴다(점검에서 본 상태)');
+      assert.match(await box.textContent(), /자동 보관한 내용으로 이어 합니다\./);
+      assert.equal(
+        await box.locator('[data-resume-kind]').textContent(),
+        '이 기기에 남은 글은 설명회·간담회·행사 글입니다. 공지사항 글을 쓰려면 이 글을 [서버에 두고 새 글 쓰기]로 임시저장하거나 [버리고 처음부터]를 누르세요.',
+      );
+      assert.deepEqual(await box.locator('button').allTextContents(), ['서버에 두고 새 글 쓰기', '버리고 처음부터']);
+      await shot(page, `resume-request-${width}.png`);
+      await checkScreen(page, `확인 요청 걸음 이어 쓰기 ${width}`, width);
+
+      // 같은 종류(설명회 화면에서 연 새 글)면 다른 종류 알림은 없다
+      await page.goto(`${base}/admin/write/?from=events&template=event_notice`);
+      await page.locator('[data-resume]').waitFor();
+      assert.equal(await page.locator('[data-resume-kind]').count(), 0);
+
+      // 버리기는 한 번 더 묻는다: [취소]면 그대로, [확인]이면 지우고 처음부터(누른 종류의 틀 고르기)
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-resume]').waitFor();
+      await page.locator('[data-resume-drop]').click();
+      assert.deepEqual(asked, ['이 기기에 남은 내용을 버릴까요? 되돌릴 수 없습니다.']);
+      assert.deepEqual(await draftKeys(page), [key], '취소했는데 보관본이 지워졌습니다');
+      answer = true;
+      await page.locator('[data-resume-drop]').click();
+      await page.locator('[data-write-step="pick"]').waitFor();
+      assert.equal(await page.locator('[data-resume]').count(), 0);
+      assert.deepEqual(await draftKeys(page), []);
+      assert.deepEqual(writes(log), [], '이 흐름은 서버에 쓰지 않는다');
+    });
+  }
+
   await scenario('W3 확인 대기 글 + 남은 기기 보관본: 요청한 글 카드에 서버 제목, 보관본은 지움', async () => {
     const page = await newPage(390);
     const row = postRow({ id: 71, title: '[가짜] 서버 제목', template: 'general_notice', status: 'pending', requested_at: '2026-12-05T01:00:00Z' });
