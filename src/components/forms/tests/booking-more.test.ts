@@ -21,11 +21,23 @@ import {
   scheduleErrors,
   slotFit,
   slotsFor,
+  timeChoices,
   summaryEvent,
   summaryRows,
   weekdayOf,
 } from '../../../lib/booking-more.ts';
 import { kstToday, spamCheck, toInquiryRow, validateInquiry, type InquiryInput } from '../../../lib/booking.ts';
+
+test('timeChoices(관리자 점검 1220 나-2 — 방문자 양식 · 관리자 직접 넣기가 같이 씀): 날짜 없음 → 모두, 토요일 → 토요일 시간, 평일 → 평일 시간, 정기 휴무 요일 · 일요일 → 없음', () => {
+  const now = Date.parse('2026-12-20T00:00:00Z'); // 한국 시간 12월 20일(일) 오전 9시
+  const open = { name: '송도센터', closed: [0] };
+  assert.deepEqual(timeChoices('', open, now), ['평일 14:00–16:00', '평일 16:00–18:00', '평일 18:00–20:00', '토요일 오전', '토요일 오후']);
+  assert.deepEqual(timeChoices('2026-12-26', open, now), ['토요일 오전', '토요일 오후'], '토요일(12월 26일)');
+  assert.deepEqual(timeChoices('2026-12-28', open, now), ['평일 14:00–16:00', '평일 16:00–18:00', '평일 18:00–20:00'], '월요일');
+  assert.deepEqual(timeChoices('2026-12-27', open, now), [], '일요일');
+  assert.deepEqual(timeChoices('2026-12-30', { name: '송도센터', closed: [0, 3] }, now), [], '정기 휴무 수요일');
+  assert.deepEqual(timeChoices('2026-12-30', undefined, now), ['평일 14:00–16:00', '평일 16:00–18:00', '평일 18:00–20:00'], '센터를 모르면 요일로만');
+});
 
 /** 가짜 자료: 일 · 월 정기휴무 센터 글(실제 다섯 센터는 일요일만 쉼 — 월요일 휴무 장면은 이 글로 만든다) */
 const FAKE_MON_CLOSED = FAKE_HOURS_MON_CLOSED;

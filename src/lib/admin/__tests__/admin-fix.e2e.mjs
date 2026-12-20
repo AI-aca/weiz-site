@@ -332,16 +332,24 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
       const fit = await school.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, w: Math.round(el.getBoundingClientRect().width) }));
       console.log(`  X4 ${width}px 학교 칸 ${fit.w}px(글자 ${fit.sw} · 칸 안 ${fit.cw})`);
       assert.ok(fit.sw <= fit.cw, `학교 칸에서 "가짜고등학교"가 잘립니다(${fit.sw} > ${fit.cw})`);
-      // 과목 · 학년 칸도 잘리지 않는다(고침 5차 권고 3 — 4차 360 과목 칸 60px 에서 "공통수학1"이 잘림)
-      for (const [k, val] of [['subject', '공통수학1'], ['grade', '중2'], ['score', '100']]) {
+      // 과목 · 학년 칸도 잘리지 않는다(고침 5차 권고 3 — 4차 360 과목 칸 60px 에서 "공통수학1"이 잘림,
+      // 점검 1220 나-4 — 옛 360 학년 칸 44px 에서 "예비중1"이 잘림, PR #284 채점 B1 — 점수 칸 48px 에서 "98.75" · "100.00"(여섯 글자, 칸 최대)이 잘림,
+      // 가린 다섯 글자 이름 "제갈O명수"가 잘림)
+      for (const [k, val] of [['subject', '공통수학1'], ['grade', '중2'], ['grade', '예비중1'], ['score', '100'], ['score', '98.75'], ['score', '100.00'], ['name', '김도윤'], ['name', '제갈O명수'], ['school', '가짜고등학교']]) {
         const box = added.locator(`[data-roster-field="${k}"]`);
         await box.fill(val);
+        assert.equal(await box.inputValue(), val, `${k} 칸 값이 바뀌었습니다`);
         const m = await box.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, w: Math.round(el.getBoundingClientRect().width) }));
         console.log(`  X4 ${width}px ${k} 칸 ${m.w}px(글자 ${m.sw} · 칸 안 ${m.cw})`);
         assert.ok(m.sw <= m.cw, `${k} 칸에서 "${val}"가 잘립니다(${m.sw} > ${m.cw})`);
       }
       const dropW = Math.round(await added.locator('.adm-roster__drop').evaluate((el) => el.getBoundingClientRect().width));
       assert.ok(dropW >= (width < 768 ? 48 : 44), `[빼기] 폭 ${dropW}px`);
+      // 칸 · [빼기] 누름 자리 44px 이상, 명단 줄이 묶음 밖으로 넘치지 않는다(점검 1220 나-4)
+      const small = await added.evaluate((row) => [...row.querySelectorAll('input, button')].map((el) => ({ k: el.getAttribute('data-roster-field') || el.className, w: Math.round(el.getBoundingClientRect().width), h: Math.round(el.getBoundingClientRect().height) })).filter((b) => b.w < 44 || b.h < 44));
+      assert.deepEqual(small, [], `누름 자리 44px 미만: ${JSON.stringify(small)}`);
+      const over = await added.evaluate((row) => [...row.querySelectorAll('input, select, button')].filter((el) => el.getBoundingClientRect().right > row.getBoundingClientRect().right + 0.5).map((el) => el.getAttribute('data-roster-field') || el.className));
+      assert.deepEqual(over, [], `명단 줄 밖으로 넘친 칸: ${over.join(', ')}`);
       await checkScreen(page, `X4 ${width}`, width);
     });
   }

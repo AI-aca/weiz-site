@@ -775,9 +775,11 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
 
   /*
    * 내신 우수자 명단 넣는 칸(editor/roster-input.ts): 한 줄을 낮게(관리자 고침 3차 2 — 20명이면 화면이 9,000px 넘던 것).
-   * 360px 은 이름 · 점수 · [빼기] 한 줄 + 학교 · 학년 · 과목 한 줄, 768px 이상은 여섯 칸 한 줄. 입력칸 높이(52px)는 docs/03 그대로.
-   * 360px 둘째 줄은 학교(남는 폭 — "가짜고등학교") · 학년 44px("중2") · 과목(38 + 48px + 칸 사이 — "공통수학1")이 잘리지 않게 칸 폭을 정한다
-   * (고침 4차 권고 4 · 5차 권고 3). 첫째 줄 점수는 학년 + 과목 앞 칸, [빼기]는 48px. 묶음 안쪽 좌우 여백은 360 에서 6px.
+   * 360px 은 이름 · 학년 · 점수 한 줄 + 학교 · 과목 · [빼기] 한 줄, 768px 이상은 여섯 칸 한 줄. 입력칸 높이(52px)는 docs/03 그대로.
+   * 360px 칸 폭(가장 긴 값이 칸 안에 다 들어오게 — 고침 4차 권고 4 · 5차 권고 3, 점검 1220 나-4, PR #284 채점 B1):
+   * 이름 · 학교는 남는 폭(가린 다섯 글자 "제갈O명수" · "가짜고등학교"), 학년 72px("예비중1"),
+   * 점수는 22 + 48px + 칸 사이(여섯 글자 "100.00" — 48px 에서 "98.75"가 잘렸음), 과목은 72 + 22px + 칸 사이("공통수학1"), [빼기]는 48px.
+   * 묶음 안쪽 좌우 여백은 360 에서 6px.
    */
   .adm-roster .adm-roster__set {
     padding: 4px 6px 10px;
@@ -791,10 +793,10 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
 
   .adm-roster__grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px 38px 48px;
+    grid-template-columns: minmax(0, 1fr) 72px 22px 48px;
     grid-template-areas:
-      'name score score drop'
-      'school grade subject subject';
+      'name grade score score'
+      'school subject subject drop';
     gap: 8px;
     align-items: end;
   }

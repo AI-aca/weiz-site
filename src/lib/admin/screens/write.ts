@@ -104,7 +104,7 @@ import {
 import { PHOTO_GATE_TEXT, maskedPhotos, notebookPost, photoGate, templateGate, writeOpens } from '../template-gate';
 import { orderChecks, readPhotoChecks, type PhotoCheck } from '../editor/mask/record';
 import { DIRECT_STORY_CARDS, directStoryHref, templateCategory, templateGroups } from '../editor/template-pick';
-import { KEEP_NOTE, clearDraft, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
+import { KEEP_NOTE, clearDraft, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, resumeKindNote, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
 import { autoStore, cleanupMedia, dropNotes, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
@@ -181,7 +181,7 @@ import { ALLOWED_TEXT, aiAllowedBox, needsRefConfirm } from '../ai-allowed';
 import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionRaw, type AdmissionPanel } from '../editor/admission-fields';
 import type { AiRequestTemplate } from '../ai-sources';
 import { MF_TEXT, makeFromHref } from '../make-from-read';
-import { centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
+import { centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, consentNeededText, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, SITE_TEXT, UNPUBLISH_CONFIRM, editedTime, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
@@ -1186,7 +1186,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       return { message: gated.message, field: 'classes', step: 'info' };
     }
     if (final && needsConsent(state.category) && !state.consent) {
-      return { message: `${ACTION_LABEL[isOwner ? 'publish' : 'request']}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, field: 'consent_confirmed', step: 'info' };
+      return { message: consentNeededText(ACTION_LABEL[isOwner ? 'publish' : 'request']), field: 'consent_confirmed', step: 'info' };
     }
     return null;
   }
@@ -1245,7 +1245,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (reason && step !== 'request') {
       root.append(h('div', { class: 'adm-return-box', role: 'note', 'data-return-reason': '' }, h('p', { class: 'adm-return-box__t' }, '돌려보낸 사유'), h('p', {}, reason)));
     }
-    if (resumed && step !== 'request') root.append(resumeBox());
+    // 확인 요청 걸음으로 이어 쓸 때도 보인다(관리자 점검 1220 가-1 — 쓰다 둔 다른 글을 [확인 요청]으로 바로 보내지 않게). 요청을 보낸 뒤에는 빼다
+    if (resumed && !(step === 'request' && afterRequest)) root.append(resumeBox());
     const eb = editBox();
     if (eb && !(afterRequest && asking())) root.append(eb);
     if (step === 'pick') drawPick();
@@ -1331,15 +1332,30 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     );
   }
 
+  /** 누른 [새 ○○ 쓰기]의 글 종류(주소 from). 설명회 화면에서 연 글은 설명회·간담회·행사 */
+  function clickedKind(): string | null {
+    if (fromParam === 'events') return TEMPLATES.event_notice.label;
+    return fromParam === 'notice' || fromParam === 'story' || fromParam === 'admission' ? POST_TYPE_LABEL[fromParam] : null;
+  }
+  /** 이어 쓰는 보관본의 글 종류(틀이 정함 — 설명회 틀은 설명회·간담회·행사). 틀이 없으면 모름 */
+  function keptKind(): string | null {
+    const t = resumed?.template;
+    if (!t || !(t in TEMPLATES)) return null;
+    return t === 'event_notice' ? TEMPLATES.event_notice.label : POST_TYPE_LABEL[TEMPLATES[t].type];
+  }
+
   function resumeBox(): HTMLElement {
     const at = resumed ? formatDateTime(new Date(resumed.savedAt).toISOString()) : '';
     const newer = row && resumed?.baseUpdatedAt && str(row.updated_at) !== resumed.baseUpdatedAt;
+    const kindNote = row ? null : resumeKindNote(clickedKind(), keptKind());
     return h(
       'div',
       { class: 'adm-local', role: 'region', 'aria-label': '이 기기에 남은 글', 'data-resume': '' },
       h('p', {}, h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에 남은 글'), ` ${at}에 자동 보관한 내용으로 이어 합니다.`),
       newer ? h('p', { class: 'adm-help' }, '그 뒤에 서버의 글이 바뀌었습니다. 이어 쓰고 저장하면 서버 내용을 덮어씁니다.') : null,
       keepRestoreNote(resumed) ? h('p', { class: 'adm-help', 'data-keep-masked': '' }, keepRestoreNote(resumed)) : null,
+      // 누른 [새 ○○ 쓰기]와 다른 종류의 글이면 알린다(관리자 점검 1220 가-1)
+      kindNote ? h('p', { class: 'adm-help', 'data-resume-kind': '' }, kindNote) : null,
       // 새 글은 이 기기에 한 건만 남는다(관리자 점검 1219 C-1): 다른 틀을 쓰려고 버리지 않아도 되게, 서버에 임시저장한 뒤 새로 시작하는 길
       row ? null : h('p', { class: 'adm-help', 'data-resume-other-help': '' }, RESUME_OTHER.help),
       h(

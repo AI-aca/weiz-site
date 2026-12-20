@@ -22,7 +22,7 @@ import { euroRo, eulReul } from '../josa';
 import { revealBox } from './field-error';
 import { MEMO_DRAFT, readKeep, writeKeep } from './session-keep';
 import { labelOf, type Option } from './labels';
-import { createStatusWatch, lateStatusText } from './inbox-more';
+import { STATUS_CHANGE_TEXT, changeStatusChecked, createStatusWatch, lateStatusText } from './inbox-more';
 
 /** 여러 센터 관리자가 "맡은 센터 전체"를 볼 때 내려받기 안내(Item 166 — 내려받기는 센터마다) */
 export const EXPORT_PICK_CENTER_TEXT = '엑셀용 파일은 위의 "센터 선택"에서 센터를 고르면 내려받을 수 있습니다.';
@@ -834,11 +834,13 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       if (value === row.status) return;
       statusError.hidden = true;
       statusDone.hidden = true;
-      const { error } = await ctx.supabase.from(config.table).update({ status: value }).eq('id', row.id);
-      if (error) {
-        statusError.textContent = errorText(error);
+      // 고친 줄 수를 본다(관리자 점검 1220 나-1): 그 사이 지워진 예약이면 "바꿨습니다" 대신 숨기기 · 지우기와 같은 글로 알리고 목록을 다시 읽는다
+      const outcome = await changeStatusChecked(ctx.supabase, config.table, row.id, value);
+      if (outcome.kind !== 'done') {
+        statusError.textContent = outcome.kind === 'error' ? errorText(outcome.error) : STATUS_CHANGE_TEXT[outcome.kind];
         statusError.hidden = false;
         revealBox(statusError);
+        if (outcome.kind !== 'error') void load(true);
         return;
       }
       const from = row.status;

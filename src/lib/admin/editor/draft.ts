@@ -129,6 +129,15 @@ export function writeKey(adminId: string): string {
   return `${PREFIX}:${adminId}:write:new`;
 }
 
+/**
+ * 새 글 보관본은 한 기기에 한 건뿐이라 [새 ○○ 쓰기]를 눌러도 쓰다 둔 다른 종류의 글이 열릴 수 있다(관리자 점검 1220 가-1).
+ * 누른 글 종류(clicked)와 이어 쓰는 글 종류(kept)가 다르면 그 사실과 갈 길을 알리는 한 줄. 같거나 어느 한쪽을 모르면 null.
+ */
+export function resumeKindNote(clicked: string | null, kept: string | null): string | null {
+  if (!clicked || !kept || clicked === kept) return null;
+  return `이 기기에 남은 글은 ${kept} 글입니다. ${clicked} 글을 쓰려면 이 글을 [서버에 두고 새 글 쓰기]로 임시저장하거나 [버리고 처음부터]를 누르세요.`;
+}
+
 /** 보관 시각 · 걸음을 뺀 내용이 같은가(열기 · 걸음 옮기기만으로 기한이 늘지 않게) */
 function sameContent(a: Draft, b: Draft): boolean {
   const body = (d: Draft) => stableJson({ ...d, savedAt: 0, step: null });

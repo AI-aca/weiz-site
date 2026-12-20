@@ -48,7 +48,16 @@ import { ROSTER_SCORE_MIN, isMaskedName, rosterScoreColumn, scoreBelowMin, score
 import { emailPattern, phoneKey, phonePattern, rrnPattern } from '../privacy-patterns.ts';
 import { hiddenTextHits, stripHidden } from '../text-guard.ts';
 import { h } from './dom.ts';
+import { CONSENT_LABEL } from '../posts.ts';
 import { maskRosterName } from './editor/roster-input.ts';
+
+/**
+ * 동의 체크 없이 확인 요청 · 공개 · 반영하려 할 때 글(관리자 점검 1220 나-3): "확인 요청 전에 [본인·학부모 동의를 받았습니다]에 체크해 주세요."
+ * 예전 "확인 요청하려면 확인이 필요합니다: 본인·학부모 동의를 받았습니다."는 "확인"이 두 번 나오고 체크 칸 이름을 그대로 붙여 어색했다.
+ */
+export function consentNeededText(action: string): string {
+  return `${action} 전에 [${CONSENT_LABEL.replace(/\.$/, '')}]에 체크해 주세요.`;
+}
 
 export type CheckKind = 'banned' | 'privacy' | 'hidden' | 'placeholder' | 'roster_name' | 'roster_score' | 'person_name';
 

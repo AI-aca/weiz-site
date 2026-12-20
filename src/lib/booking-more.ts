@@ -202,6 +202,16 @@ export function slotsFor(date: string, now: number = Date.now()): string[] {
 }
 
 /**
+ * 고른 날짜 · 센터에 고를 수 있는 희망 시간 — 방문자 양식(syncSchedule)과 관리자 직접 예약 넣기(관리자 점검 1220 나-2)가 같이 쓴다.
+ * 날짜가 없으면 모두, 센터 정기 휴무 요일이면 없음(일요일은 slotsFor 가 막음), 그 밖은 요일 · 오늘 지난 시간으로(slotsFor).
+ */
+export function timeChoices(iso: string, center: ScheduleCenter | undefined, now: number = Date.now()): readonly string[] {
+  const wd = weekdayOf(iso);
+  if (wd === null) return TIME_OPTIONS;
+  return wd !== 0 && center?.closed?.includes(wd) ? [] : slotsFor(iso, now);
+}
+
+/**
  * 날짜 · 시간 검사(validateInquiry 와 같이 쓴다 — 거기서 형식 · 빈 값을 본 뒤). 설명회 참석은 날짜가 없다.
  * closed: 고른 센터의 쉬는 요일(null 이면 보지 않음). 오늘보다 앞선 날짜도 한국 시간으로 막는다.
  * 날짜에 걸리는 오류(쉬는 날 · 고를 시간이 없는 날)는 날짜 칸에 단다 — 희망 시간이 비어 있어도 먼저 본다.
@@ -287,7 +297,7 @@ export function syncSchedule(form: HTMLFormElement, center: ScheduleCenter | und
   const wd = weekdayOf(iso);
   // 센터가 쉬는 요일은 일요일처럼 희망 시간을 모두 막는다(평일 시간이 열려 있으면 고를 수 있는 것처럼 보임 — 운영 점검 live-1218d 고칠 것 1)
   const closedDay = wd !== null && wd !== 0 && Boolean(center?.closed?.includes(wd));
-  const fits = wd === null ? TIME_OPTIONS : closedDay ? [] : slotsFor(iso, now);
+  const fits = timeChoices(iso, center, now);
   const call = center ?? { name: '센터', closed: null };
   if (wd === 0) say(dayHint, SUNDAY_TEXT, call);
   else if (closedDay && center?.closed) say(dayHint, closedText(center.name, wd as number), call);

@@ -24,6 +24,7 @@ import {
   clearNameBlocked,
   conceptPost,
   confirmGate,
+  consentNeededText,
   nameHits,
   nameUi,
   notNameStore,
@@ -312,7 +313,7 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
     const unopened = photoView?.unopened();
     if (unopened) return fail(unopened.message, unopened.button);
     if (photoView?.confirm && !photoView.confirm.checked) return fail(`${EDIT_TEXT.apply}하려면 확인이 필요합니다: ${PHOTO_REVIEW_TEXT.confirm}`, photoView.confirm);
-    if (consentMissing) return fail(`${EDIT_TEXT.apply}하려면 확인이 필요합니다: ${CONSENT_LABEL} ${EDIT_TEXT.fixByReturn}`);
+    if (consentMissing) return fail(`${consentNeededText(EDIT_TEXT.apply)} ${EDIT_TEXT.fixByReturn}`);
     if (eventBad) return fail(`일정을 고친 뒤 ${EDIT_TEXT.apply}하세요: ${eventBad.message} ${EDIT_TEXT.fixByReturn}`);
     if (staleBox && !staleBox.checked) return fail(EDIT_TEXT.staleNeeds, staleBox);
     if (!window.confirm(EDIT_TEXT.applyConfirm)) return setBusy(false);
