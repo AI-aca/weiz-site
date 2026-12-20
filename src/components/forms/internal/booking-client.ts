@@ -350,6 +350,9 @@ function init(root: HTMLElement): void {
     dateInput.addEventListener('change', () => void syncSchedule());
   }
   form.addEventListener('focusin', () => void syncSchedule(), { once: true });
+  // 양식이 화면 가까이(400px) 오면 늦게 받는 조각을 미리 받는다 — 날짜를 처음 고를 때 일요일 · 쉬는 날 안내가 받기를 기다리지 않게
+  // (센터 메인은 양식이 아래에 있어 날짜를 고른 뒤에야 받았다 — 방문자 점검 1220 뺀 것)
+  new IntersectionObserver((es, io) => es.some((e) => e.isIntersecting) && (io.disconnect(), void more()), { rootMargin: '400px' }).observe(form);
   // 접수 완료 화면의 [다른 자녀 예약하기]: 학생 칸만 비운 같은 양식으로
   root.querySelector('[data-another]')?.addEventListener('click', () => void more().then((m) => result && m.restartForSibling(form, result)));
 
