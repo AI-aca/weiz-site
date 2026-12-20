@@ -76,6 +76,7 @@ export const GUESS_SHORT: Readonly<Record<GuessKind, string>> = {
   prep: '예비 학년',
   weekday: '요일 다름',
   kind: '종류 짐작',
+  title: '제목 짐작',
 };
 
 export type MarkState = 'filled' | 'guess' | 'differs' | 'missing';
@@ -136,6 +137,12 @@ export function remapClassMarks<T extends object>(
 export type EventFillKey = 'at' | 'end' | 'location' | 'target' | 'capacity';
 export const EVENT_FILL_KEYS: readonly EventFillKey[] = ['at', 'end', 'location', 'target', 'capacity'];
 export const eventMarkKey = (key: EventFillKey): MarkKey => `ev.${key}`;
+/** 설명회 제목 칸 표시(제목은 일정 칸이 아니라 글 제목 state.title — 관리자 점검 1220 (가) 7) */
+export const EVENT_TITLE_KEY: MarkKey = 'ev.title';
+/** 메모에서 못 찾은 칸에 무엇을 넣을지(그 칸 아래 "메모에 없음" 옆) */
+export const MISSING_HINT: Readonly<Record<MarkKey, string>> = {
+  [EVENT_TITLE_KEY]: '메모에서 행사 이름(설명회 · 간담회 · 행사 …)을 찾지 못했습니다. 제목 칸에 적어 주세요. 예: 겨울방학 영재원 대비 설명회',
+};
 
 export const CLASS_FILL_KEYS: readonly ClassMarkKey[] = ['name', 'subject', 'grade', 'days', 'start_time', 'end_time', 'start_date'];
 
@@ -257,7 +264,12 @@ export function eventValue(form: EventForm, key: EventFillKey): string {
  * targetLocked(대상 학년 · 재원생 대상을 저장할 수 없는 DB): 대상 학년을 떼어 내지 않고 대상 글 그대로 덧붙이는 말 칸에 넣으며,
  * 두 칸(target_grades · enrolled_only)은 지금 값 그대로 두고 알림도 내지 않는다.
  */
-export function planEventFill(current: EventForm, ev: EventRead, base: string, opts: { targetLocked?: boolean } = {}): FillPlan<EventForm> & { enrolledHint: boolean } {
+export function planEventFill(
+  current: EventForm,
+  ev: EventRead,
+  base: string,
+  opts: { targetLocked?: boolean; title?: string } = {},
+): FillPlan<EventForm> & { enrolledHint: boolean; title: string } {
   const locked = opts.targetLocked === true;
   const next: EventForm = { ...current, target_grades: [...current.target_grades] };
   const marks = new Map<MarkKey, FillMark>();
@@ -296,11 +308,15 @@ export function planEventFill(current: EventForm, ev: EventRead, base: string, o
   // 재원생 대상은 켜지 않는다(부정문 · 섞인 글을 글자로 가를 수 없다) — 메모에 그 말이 있으면 알림만
   const enrolledHint = !locked && mentionsEnrolled(`${ev.read.text} ${ev.target?.value ?? ''}`);
   put('capacity', ev.capacity);
+  // 제목: 메모의 행사 이름(readEventTitle). 손으로 넣은 제목은 덮지 않는다. 못 찾고 비어 있으면 missing(무엇을 넣을지 MISSING_HINT)
+  let title = opts.title ?? '';
+  if (ev.title) settle(marks, EVENT_TITLE_KEY, title, ev.title.value, quoteOf(ev.title), [...ev.title.guess], (v) => (title = v), count);
+  else if (!title.trim()) marks.set(EVENT_TITLE_KEY, { state: 'missing', value: '', quote: '', guess: [] });
   if (ev.end_date) notes.push(`"${ev.end_date.quote.trim()}" — 여러 날 행사의 끝 날은 칸이 없어 넣지 않았습니다. 본문에 적어 주세요.`);
   if (ev.supplies) notes.push(`"${ev.supplies.quote.trim()}" — 준비물은 칸이 없어 넣지 않았습니다. 본문에 적어 주세요.`);
   const label: Record<string, string> = { date: '날짜', time: '시각', place: '장소', target: '대상', capacity: '정원', supplies: '준비물' };
   for (const c of ev.conflicts) notes.push(`${label[c] ?? c}: 메모에 서로 다른 값이 있어 비워 두었습니다.`);
-  return { next, marks, ...count, notes, enrolledHint };
+  return { next, marks, ...count, notes, enrolledHint, title };
 }
 
 /** 기기 보관본에 남기는 노란 칸(원문 조각 없이 — 메모 글자를 보관하지 않는다) */
@@ -362,6 +378,7 @@ export function markEl(key: MarkKey, mark: FillMark, state: MarkState, label: st
   const src = mark.quote ? h('span', { class: 'adm-memo-mark__src' }, `메모: "${mark.quote}"`) : null;
   if (state === 'missing') {
     box.append(h('span', { class: 'adm-memo-mark__src' }, FILL_TEXT.missing));
+    if (MISSING_HINT[key]) box.append(' ', h('span', { class: 'adm-memo-mark__src', 'data-memo-hint': key }, MISSING_HINT[key]));
     return box;
   }
   if (state === 'filled') {
@@ -393,7 +410,7 @@ export function markEl(key: MarkKey, mark: FillMark, state: MarkState, label: st
 export function markLabel(key: MarkKey): string {
   const m = /^(\d+)\.(.+)$/.exec(key);
   if (m) return `반 ${Number(m[1]) + 1} ${CLASS_LABEL[m[2] as ClassMarkKey] ?? m[2]}`;
-  const ev: Record<string, string> = { 'ev.at': '일시', 'ev.end': '끝 시각', 'ev.location': '장소', 'ev.target': '대상', 'ev.capacity': '정원' };
+  const ev: Record<string, string> = { 'ev.title': '제목', 'ev.at': '일시', 'ev.end': '끝 시각', 'ev.location': '장소', 'ev.target': '대상', 'ev.capacity': '정원' };
   return ev[key] ?? key;
 }
 

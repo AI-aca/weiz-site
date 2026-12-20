@@ -65,9 +65,11 @@ export const AI_FUNCTION = 'ai-write';
 
 /**
  * AI 를 붙인 틀(계획서 1-A · 1-H: 학급개설안내 먼저, 설명회·간담회는 학급개설안내 합격 뒤 A6 에서 연다).
+ * 설명회·간담회·행사(event_notice)는 관리자 점검 1220 (가) 2 에서 화면을 열었다 — 종류 · 다루는 내용 · 더 전할 말만 보내고(일시 · 장소 · 대상 · 정원은
+ * 보내지 않음, 서버 request.ts 도 버린다) 일정 상자가 그 값을 그린다. 서버는 비밀 값 AI_WRITE_TEMPLATES 에 event_notice 를 넣어야 열린다(그 전에는 '꺼짐' — 직접 쓰기).
  * 입시정보(admission_info, 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-I W-E)는 원장님 통합 글만 — 운영실 진입은 글 만들기 화면 · 틀 고르기 · 서버(owner_only)가 막는다.
  */
-export const AI_TEMPLATES: readonly TemplateCode[] = ['class_open', 'admission_info', 'class_look'];
+export const AI_TEMPLATES: readonly TemplateCode[] = ['class_open', 'event_notice', 'admission_info', 'class_look'];
 export const aiTemplate = (t: TemplateCode | null | undefined): boolean => t !== null && t !== undefined && AI_TEMPLATES.includes(t);
 
 /** 글 하나에 사람이 [다시 만들기]까지 누를 수 있는 횟수(계획서 1-0). 서버가 tries_left 를 주면 그것을 따른다. */
@@ -183,6 +185,8 @@ export const canRetry = (reason: AiFailReason): boolean => reason !== 'auth' && 
 export const AI_TEXT = {
   section: 'AI 로 글 만들기',
   intro: 'AI 는 제목 · 요약 한 줄 · 안내 문장만 씁니다. 반 이름 · 학년 · 요일 · 시간 · 개강일은 AI 에게 보내지 않고, 넣은 그대로 반 표가 보여 줍니다.',
+  /** 설명회·간담회·행사 만들기 걸음 안내(관리자 점검 1220 (가) 2) — 일정 칸 값은 AI 에게 보내지 않는다 */
+  eventIntro: 'AI 는 제목 · 요약 한 줄 · 안내 문장만 씁니다. 일시 · 장소 · 대상 · 정원은 AI 에게 보내지 않고, 넣은 그대로 일정 상자가 보여 줍니다. AI 에게는 종류 · 다루는 내용 · 더 전할 말만 보냅니다.',
   memoLabel: '더 전할 말',
   memoHelp: `AI 가 참고하는 메모입니다. ${AI_INPUT_LIMITS.memo}자까지. 학생 이름 · 전화번호는 적지 마세요. 이 메모는 이 기기에 자동 보관하지 않습니다.`,
   masked: (n: number) => `전화번호 · 이메일 · 학생 이름으로 보이는 곳 ${n}곳은 가려서 보냅니다.`,
@@ -231,6 +235,10 @@ export const AI_TEXT = {
   runIds: runIdsText,
   // 관리자 점검 1219 C-3: 칸은 (필수)로 보이고(임시저장 · 미리보기에 제목이 있어야 함), 비운 채 [다음]을 누르는 AI 길을 함께 적는다
   titleHelp: '임시저장 · 미리보기에는 제목이 있어야 합니다. 비워 둔 채 [다음]을 누르면 다음 걸음에서 AI 로 만들 수 있습니다.',
+  /** 설명회·간담회·행사 제목 칸: 일정에도 같은 제목 + AI 길 */
+  eventTitleHelp: '안내 글과 일정에 같은 제목이 쓰입니다. 비워 둔 채 [다음]을 누르면 다음 걸음에서 AI 로 만들 수 있습니다.',
+  /** 설명회·간담회·행사 본문 칸 — 비워도 만들기 걸음으로 간다(확인 요청 · 공개 때는 필수) */
+  eventBodyEmpty: '비워 두면 다음 걸음에서 AI 로 만들 수 있습니다.',
   replaceAsk: '지금 제목 · 요약 · 본문 칸의 글을 AI 가 쓴 글로 바꿀까요?',
   sourcesFailedRequest: (e: string) => `AI 가 쓴 글 기록을 저장하지 못해 확인 요청하지 않았습니다. 글은 임시저장했습니다. ${e}`,
   sourcesNoInput: 'AI 에 보낸 자료를 다시 만들지 못했습니다(글 틀 없음).',

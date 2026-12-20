@@ -114,8 +114,9 @@ export const LOOK_TEXT = {
   saving: '사진 가림 기록을 서버에 두려고 먼저 임시저장합니다.',
   bodyEmpty: '비워 두면 다음 걸음에서 AI 로 만들 수 있습니다.',
   needLesson: '"어떤 수업이었나요?"를 한 줄 넣어 주세요.',
-  needPhotos: '수업 사진을 먼저 올려 주세요.',
-  fewPhotos: (n: number) => `사진이 ${n}장입니다. ${CLASS_LOOK_LIMITS.photosMin}장 이상이면 단계를 나눠 쓰기 좋습니다.`,
+  /** 가린 사진이 모자라면 만들기 걸음이 처음부터 이 줄과 [사진 올리러 가기]만 보인다(관리자 점검 1220 (가) 8 — 누른 뒤에야 돌려보내지 않게) */
+  needPhotos: (n: number) => `수업 사진을 ${CLASS_LOOK_LIMITS.photosMin}장 이상 올려야 AI 로 만들 수 있습니다. 지금 ${n}장입니다.`,
+  goPhotos: '사진 올리러 가기',
   unmasked: (n: number) => `가리기를 거치지 않은 사진 ${n}장이 있어 AI 로 보내지 않습니다. 주요 정보의 사진 칸에서 가린 뒤 다시 누르세요.`,
   fixPhotos: '사진 고치기',
   // 되묻기

@@ -113,9 +113,11 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-topic] input').first().fill('가짜 시험 영재원 선발 과정');
       await page.locator('[data-topics-add]').click();
       await page.locator('[data-topic] input').nth(1).fill('가짜 시험 학습 계획');
-      // 본문 없이 다음 → 본문 필수(본문 칸이 있는 정보 걸음에서 막는다)
+      // 본문 없이 다음 → 만들기 걸음(AI — 관리자 점검 1220 (가) 2). AI 없이 [다음]을 누르면 본문 필수로 정보 걸음 본문 칸에서 막는다
       await next(page);
-      assert.equal(await page.locator('[data-write-step="info"]').count(), 1);
+      await page.locator('[data-write-step="make"]').waitFor();
+      await next(page);
+      await page.locator('[data-write-step="info"]').waitFor();
       assert.match(await errorText(page), /본문\(안내 문장\)을 입력하세요/);
       await page.locator('[data-write-step="info"] textarea[data-field="body"]').fill('가짜 시험 안내 문장입니다.');
       await checkScreen(page, `설명회 입력 ${width}`, width);

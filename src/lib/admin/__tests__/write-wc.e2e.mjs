@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { MANAGER, ROOT, checkScreen, mock } from './mock.mjs';
+import { AI_TEXT } from '../ai-write.ts';
 
 const OUT = process.env.WC_SHOT_DIR ? path.resolve(process.env.WC_SHOT_DIR) : path.join(ROOT, 'reports', 'write', 'wc');
 const NOW = new Date('2026-12-09T03:00:00Z');
@@ -296,7 +297,68 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       assert.match(await errorNow(page), /노란 칸 1곳/);
       await page.locator('[data-memo-ok="ev.at"]').click();
       await page.getByRole('button', { name: '다음', exact: true }).click();
-      assert.equal(await errorNow(page), '본문(안내 문장)을 입력하세요.');
+      // 본문이 비면 만들기 걸음(AI)으로 간다 — 본문 필수에 막히지 않는다(관리자 점검 1220 (가) 2)
+      await page.locator('[data-write-step="make"]').waitFor();
+    });
+
+    await scenario(`W-C ${width}px 점검1220 가-7 설명회 메모 → 제목도 채움(행사 이름 줄은 그대로 · 섞인 줄은 노란 칸) · 못 찾으면 제목 칸에 무엇을 넣을지 · [다음]에서 제목에 막히지 않음`, async () => {
+      const page = await newPage(width);
+      await page.clock.setFixedTime(NOW);
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [] } });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-template="event_notice"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      const run = async (memo) => {
+        await page.locator('[data-field="fill_memo"]').fill(memo);
+        await page.locator('[data-memo-fill]').getByRole('button', { name: '칸 채우기' }).click();
+        await page.locator('[data-memo-result]').waitFor();
+      };
+      // 1) 행사 이름이 없는 메모: 제목은 비운 채 제목 칸 아래 "메모에 없음" + 무엇을 넣을지
+      await run('1월 16일 토 10시반 3층 강의실 중1~2 학부모 정원 30명');
+      assert.equal(await page.locator('[data-field="title"]').inputValue(), '');
+      const hint = page.locator('[data-memo-key="ev.title"] [data-memo-hint="ev.title"]');
+      assert.equal(await hint.isVisible(), true, '제목 칸에 무엇을 넣을지가 없습니다');
+      assert.match(await hint.textContent(), /^메모에서 행사 이름\(설명회 · 간담회 · 행사 …\)을 찾지 못했습니다\. 제목 칸에 적어 주세요\. 예: /);
+      const near = await page.evaluate(() => {
+        const t = document.querySelector('[data-field="title"]').getBoundingClientRect();
+        const m = document.querySelector('[data-memo-key="ev.title"]').getBoundingClientRect();
+        return m.top >= t.bottom - 1 && m.top - t.bottom < 120;
+      });
+      assert.equal(near, true, '알림이 제목 칸 바로 아래가 아닙니다');
+      await checkScreen(page, `가-7 제목 없음 ${width}`, width);
+      await shotWc(page, `7-event-title-missing-${width}.png`);
+      // 제목 칸에 적으면 알림이 걷힌다
+      await page.locator('[data-field="title"]').fill('[가짜] 손으로 적은 제목');
+      assert.equal(await page.locator('[data-memo-key="ev.title"]').count(), 0, '제목을 적어도 "메모에 없음"이 남습니다');
+      await page.locator('[data-field="title"]').fill('');
+      await page.locator('[data-memo-undo]').click();
+      // 1-2) PR #287 채점 B1: 행사 이름은 없고 행사 낱말이 든 안내 줄만 있음 → 그 줄을 제목으로 넣지 않고 "메모에 없음"
+      await run('1월 10일 오후 2시 3층\n행사 당일 주차 어려움');
+      assert.equal(await page.locator('[data-field="title"]').inputValue(), '', '안내 줄이 제목으로 들어갔습니다');
+      assert.equal(await page.locator('[data-memo-key="ev.title"] [data-memo-hint="ev.title"]').isVisible(), true, '제목 칸에 무엇을 넣을지가 없습니다');
+      await shotWc(page, `7-event-title-notice-${width}.png`);
+      await page.locator('[data-memo-undo]').click();
+      // 2) 행사 이름만 든 줄: 제목을 채우고 노란 칸 아님
+      await run('겨울방학 영재원 대비 설명회\n1월 16일 토 오전 10시 30분\n3층 강의실\n중1~2 학부모 정원 30명');
+      assert.equal(await page.locator('[data-field="title"]').inputValue(), '겨울방학 영재원 대비 설명회');
+      assert.equal(await page.locator('[data-memo-mark="guess"][data-memo-key="ev.title"]').count(), 0);
+      await page.locator('[data-memo-undo]').click();
+      assert.equal(await page.locator('[data-field="title"]').inputValue(), '', '되돌리기가 제목을 되돌리지 않습니다');
+      // 3) 한 줄에 섞임: 떼어 낸 이름을 노란 칸으로 — [맞음] 전에는 [다음]이 막히고, 맞음 뒤에는 제목에 막히지 않는다
+      await run('1/16(토) 10:30 겨울방학 입시 설명회, 장소 3층 강의실, 정원 30명');
+      assert.equal(await page.locator('[data-field="title"]').inputValue(), '겨울방학 입시 설명회');
+      const mark = page.locator('[data-memo-mark="guess"][data-memo-key="ev.title"]');
+      assert.equal(await mark.isVisible(), true, '제목 짐작이 노란 칸이 아닙니다');
+      assert.match(await mark.textContent(), /제목 짐작/);
+      await shotWc(page, `7-event-title-guess-${width}.png`);
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      assert.match(await errorNow(page), /노란 칸 \d곳/);
+      while (await page.locator('[data-memo-ok]').count()) await page.locator('[data-memo-ok]').first().click();
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      // 제목 · 본문에 막히지 않고 만들기 걸음(AI)으로 간다(본문은 AI 가 쓴다 — (가) 2)
+      await page.locator('[data-write-step="make"]').waitFor();
+      assert.equal(await page.locator('[data-write-step="make"] [data-ai-intro]').textContent(), AI_TEXT.eventIntro);
+      await checkScreen(page, `가-7 제목 확인 뒤 ${width}`, width);
     });
 
     await scenario(`W-C ${width}px 지난 글에서 반 가져오기: 같은 센터 글 · 개강일 비움`, async () => {

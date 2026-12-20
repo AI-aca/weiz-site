@@ -27,6 +27,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MANAGER, OWNER, ROOT, SLOW_MS, checkScreen, mock, slow } from './mock.mjs';
 import { checkBar, fillClass, request, shot, stepNow, waitDrawn } from './write.e2e.mjs';
+import { AI_TEXT, FAIL_TEXT } from '../ai-write.ts';
 
 const OUT = path.join(ROOT, 'reports', 'write');
 const WIDTHS = [360, 390];
@@ -95,6 +96,40 @@ async function ownerToMake(page, base) {
   await page.locator('[data-write-step="make"]').waitFor();
 }
 
+
+/** 설명회·간담회·행사 AI(관리자 점검 1220 (가) 2) — 서버 handler.ts 성공 응답 모양 */
+const EV_PASSED = (left) => ({
+  ok: true,
+  run_id: 301,
+  title: '가짜 학습 계획 세우기 설명회 안내',
+  summary: '가짜 학습 계획 세우기을 소개하는 자리입니다.',
+  body: '가짜 안내 문장입니다. 학습 계획 세우기을 소개합니다.\n\n가짜 이어지는 문단입니다.',
+  checks: { passed: true, hits: [] },
+  tries_left: left,
+  masked: 0,
+  mode: 'fake',
+});
+/** 일정 칸 값 — AI 에게 가면 안 되는 값(날짜 · 시각 · 장소 · 대상 · 정원) */
+const EV_FACTS = ['2099-03-02', '14:30', '가짜 시험 3층 강의실', '중1~중2 학부모', '"30"'];
+/** 운영실 새 설명회: 일정 칸 · 다루는 내용만 넣고(제목 · 본문 비움) [다음] → 만들기 걸음 */
+async function evToMake(page, base) {
+  await page.goto(`${base}/admin/write/?from=notice`);
+  await page.locator('[data-template="event_notice"]').click();
+  await page.locator('[data-write-step="info"]').waitFor();
+  await page.locator('[data-field="ev_at"]').fill('2099-03-02T14:30');
+  await page.locator('[data-field="ev_location"]').fill('가짜 시험 3층 강의실');
+  await page.locator('[data-field="ev_target"]').fill('중1~중2 학부모');
+  await page.locator('[data-field="ev_capacity"]').fill('30');
+  // 다루는 내용은 [더 넣기] 접기 안
+  await page.locator('[data-more="event_notice"] > summary').click();
+  await page.locator('[data-topics-add]').click();
+  await page.locator('[data-topic] input').first().fill('가짜 시험 학습 계획 세우기 소개');
+  assert.match(await page.locator('[data-write-step="info"] [data-field="title"]').locator('xpath=ancestor::*[contains(@class,"adm-field")][1]').textContent(), /비워 둔 채 \[다음\]을 누르면 다음 걸음에서 AI 로 만들 수 있습니다/);
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await page.locator('[data-write-step="make"]').waitFor();
+  assert.equal(await stepNow(page), 'make');
+}
+
 const makeBtn = (page) => page.locator('[data-ai-make]');
 const aiCalls = (log) => log.filter((l) => l.method === 'FN' && l.table === 'ai-write');
 
@@ -159,6 +194,123 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-write-done="pending"]').waitFor();
     });
   }
+
+
+  // ── 설명회·간담회·행사 AI(관리자 점검 1220 (가) 2): 제목 · 본문 없이 만들기 걸음 → 종류 · 다루는 내용 · 더 전할 말만 보냄 → [이 글 쓰기] → 일정 상자는 일정 칸 값 그대로
+  for (const width of [360, 1280]) {
+    await scenario(`설명회 AI ${width}px 점검1220 가-2: 제목 · 본문 비우고 [다음] → 만들기 → 성공 → [이 글 쓰기] → 미리보기(일정 상자는 일정 칸 값) → 확인 요청(임시저장 짝 → 원본 기록 → 요청)`, async () => {
+      const page = await newPage(width, { height: HEIGHT });
+      const tables = { posts: [], events: [], post_sources: [] };
+      const log = await mock(page, ref, { admin: MANAGER, tables, keepInserts: true, functions: { 'ai-write': () => EV_PASSED(2) } });
+      await evToMake(page, base);
+      assert.deepEqual(await page.locator('[data-step-nav] li').evaluateAll((els) => els.map((e) => e.dataset.step)), ['pick', 'info', 'make', 'preview', 'request']);
+      assert.equal(await page.locator('[data-ai-intro]').textContent(), AI_TEXT.eventIntro);
+      await page.getByLabel('더 전할 말').fill('[가짜] 주차는 건물 뒤편입니다. 문의 010-1234-5678');
+      await checkScreen(page, `설명회 만들기 ${width}`, width);
+      await checkBar(page, `설명회 만들기 ${width}`, width, HEIGHT);
+      await shot(page, `ai-event-make-${width}.png`);
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      const sent = aiCalls(log)[0].body;
+      assert.equal(sent.template, 'event_notice');
+      assert.equal(sent.center_id, 'songdo');
+      assert.deepEqual(sent.data, { kind: 'briefing', topics: ['가짜 시험 학습 계획 세우기 소개'] }, '종류 · 다루는 내용만 보내야 함');
+      for (const fact of EV_FACTS) assert.ok(!JSON.stringify(sent).includes(fact), `일정 값 ${fact} 를 보냄`);
+      assert.ok(sent.memo.includes('[전화번호]') && !sent.memo.includes('010-1234-5678'), '메모를 가리지 않고 보냄');
+      await checkScreen(page, `설명회 만들기 성공 ${width}`, width);
+      await shot(page, `ai-event-passed-${width}.png`);
+      await page.getByRole('button', { name: '이 글 쓰기' }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await waitDrawn(page, 0);
+      const frame = page.frameLocator('[data-preview-frame]');
+      assert.equal(await frame.locator('h1').textContent(), EV_PASSED(2).title);
+      assert.equal(await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue(), EV_PASSED(2).body);
+      // 날짜 · 시각 · 장소는 AI 가 아니라 일정 칸이 그린다(지금 규칙 그대로)
+      assert.match(await page.locator('[data-ev-summary]').textContent(), /2099\. 03\. 02\. 14:30/);
+      const box = frame.locator('[data-ev="box"]');
+      await box.waitFor({ timeout: 15_000 });
+      assert.match(await box.textContent(), /가짜 시험 3층 강의실/);
+      await checkScreen(page, `설명회 AI 미리보기 ${width}`, width);
+      await shot(page, `ai-event-preview-${width}.png`);
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await request(page);
+      const order = log.filter((l) => ['event_notice_create', 'event_notice_update', 'post_sources'].includes(l.table) && l.method !== 'GET' && l.method !== 'HEAD').map((l) => `${l.table}${l.body?.p_status ? ` ${l.body.p_status}` : l.body?.p_status_to ? ` ${l.body.p_status_to}` : ''}`);
+      assert.equal(order[0], 'event_notice_create draft', order.join(' / '));
+      assert.equal(order[1], 'post_sources', order.join(' / '));
+      assert.equal(order.length, 3, order.join(' / '));
+      const created = log.find((l) => l.table === 'event_notice_create').body;
+      assert.equal(created.p_event.title, EV_PASSED(2).title, '일정 제목도 AI 가 쓴 제목');
+      assert.equal(created.p_post.body, EV_PASSED(2).body);
+      const src = log.find((l) => l.table === 'post_sources' && l.method === 'POST').body;
+      assert.deepEqual(src.input, { template: 'event_notice', data: { kind: 'briefing', topics: ['가짜 시험 학습 계획 세우기 소개'] } });
+      assert.equal(src.ai_output.title, EV_PASSED(2).title);
+      assert.equal(src.ai_output.passed, true);
+      await page.locator('[data-write-done="pending"]').waitFor();
+      assert.equal(tables.posts[0].status, 'pending');
+      assert.equal(tables.events[0].status, 'pending');
+    });
+  }
+
+  await scenario(`설명회 AI 360px 점검1220 가-2 늦은 응답(${SLOW_MS / 1000}초): 만드는 중 줄 · 버튼 잠김 → 끊지 않고 글을 받는다`, async () => {
+    const page = await newPage(360, { height: HEIGHT });
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [] }, functions: { 'ai-write': slow(() => EV_PASSED(2)) } });
+    await evToMake(page, base);
+    await makeBtn(page).click();
+    await page.locator('[data-ai-busy]:not([hidden])', { hasText: AI_TEXT.busy }).waitFor();
+    assert.equal(await makeBtn(page).isDisabled(), true, '만드는 중 버튼이 잠기지 않음');
+    await page.locator('[data-ai-result]').waitFor({ timeout: SLOW_MS + 20_000 });
+    assert.equal(await page.locator('[data-ai-result]').getAttribute('data-ai-result'), 'passed', await page.locator('[data-ai-result]').innerText());
+    assert.equal(aiCalls(log).length, 1);
+  });
+
+  for (const f of [
+    { name: 'off', reply: { ok: false, reason: 'off', code: 'template_closed', message: '[가짜] 서버 문구', run_id: null, tries_left: null, masked: 0 }, retry: false },
+    { name: 'limit_google', reply: { ok: false, reason: 'limit_google', code: 'http_429', message: '[가짜] 서버 문구', run_id: 7, tries_left: 2, masked: 0 }, retry: true },
+  ]) {
+    await scenario(`설명회 AI 360px 점검1220 가-2 실패(${f.name}) → 쉬운 말 · [직접 쓰기로 계속] → 직접 쓴 제목 · 본문으로 미리보기(직접 쓰는 길 그대로)`, async () => {
+      const page = await newPage(360, { height: HEIGHT });
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => f.reply } });
+      await evToMake(page, base);
+      await makeBtn(page).click();
+      await page.locator(`[data-ai-result="failed-${f.name}"]`).waitFor();
+      assert.equal(await page.locator('[data-ai-fail]').textContent(), FAIL[f.name] ?? FAIL_TEXT[f.name]);
+      assert.equal(await makeBtn(page).count(), f.retry ? 1 : 0);
+      await checkScreen(page, `설명회 AI 실패 ${f.name} 360`, 360);
+      if (f.name === 'off') await shot(page, 'ai-event-off-360.png');
+      await page.getByRole('button', { name: AI_TEXT.direct }).click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'body', '본문 칸으로 가지 않음');
+      await page.locator('[data-write-step="info"] [data-field="title"]').fill('[가짜] 직접 쓴 설명회 제목');
+      await page.locator('[data-write-step="info"] textarea[data-field="body"]').fill('[가짜] 직접 쓴 안내 문장입니다.');
+      // 본문을 직접 썼으면 만들기 걸음을 건너 미리보기로(지금 길 그대로)
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await waitDrawn(page, 0);
+      assert.equal(await page.frameLocator('[data-preview-frame]').locator('h1').textContent(), '[가짜] 직접 쓴 설명회 제목');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await request(page);
+      assert.equal(log.filter((l) => l.table === 'post_sources' && l.method !== 'GET').length, 0, 'AI 글을 쓰지 않았는데 post_sources 기록');
+      await page.locator('[data-write-done="pending"]').waitFor();
+    });
+  }
+
+  await scenario('설명회 AI 360px 점검1220 가-2 만들기 걸음에서 AI 없이 [다음] → 제목 · 본문 필수로 정보 걸음(AI 를 부르지 않음)', async () => {
+    const page = await newPage(360, { height: HEIGHT });
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [] }, functions: { 'ai-write': () => EV_PASSED(2) } });
+    await evToMake(page, base);
+    const err = () => page.locator('[data-post-error]:not([hidden]), [data-field-error]').first().textContent();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(await err(), '제목을 입력하세요.');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'title');
+    await page.locator('[data-write-step="info"] [data-field="title"]').fill('[가짜] 직접 쓴 제목');
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="make"]').waitFor();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.match(await err(), /본문\(안내 문장\)을 입력하세요/);
+    assert.equal(aiCalls(log).length, 0);
+  });
 
   await scenario('AI 만들기 360px: 메모는 다시 열면 비어 있다(기기 보관 안 함) · 만드는 중 버튼 잠김 · 두 번 눌러도 한 번', async () => {
     const page = await newPage(360, { height: HEIGHT });

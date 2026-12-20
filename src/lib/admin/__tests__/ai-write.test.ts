@@ -48,10 +48,11 @@ const CLASSES = {
   ],
 };
 
-test('AI 를 붙인 틀은 학급개설안내 · 통합 입시정보(입시정보 계획서 1-I W-E) · 수업 살펴보기(화면 P5)뿐(설명회·간담회는 A6 뒤)', () => {
-  assert.deepEqual([...AI_TEMPLATES], ['class_open', 'admission_info', 'class_look']);
+test('AI 를 붙인 틀은 학급개설안내 · 설명회·간담회·행사(관리자 점검 1220 (가) 2) · 통합 입시정보(입시정보 계획서 1-I W-E) · 수업 살펴보기(화면 P5)', () => {
+  assert.deepEqual([...AI_TEMPLATES], ['class_open', 'event_notice', 'admission_info', 'class_look']);
   assert.equal(aiTemplate('class_open'), true);
-  assert.equal(aiTemplate('event_notice'), false);
+  assert.equal(aiTemplate('event_notice'), true);
+  assert.equal(aiTemplate('study_note'), false);
   assert.equal(aiTemplate(null), false);
 });
 
@@ -71,6 +72,20 @@ test('보내는 자료: 과목이 빈 반은 보내지 않는다(한 줄 설명�
 test('보내는 자료: 설명회·간담회는 종류 · 다루는 내용만(빈 줄 뺌)', () => {
   const { data } = aiData('event_notice', { topics: ['[가짜] 과정 소개', '  ', '[가짜] 질의응답'] }, 'briefing');
   assert.deepEqual(data, { kind: 'briefing', topics: ['[가짜] 과정 소개', '[가짜] 질의응답'] });
+});
+
+test('요청: 설명회·간담회·행사(관리자 점검 1220 (가) 2)는 종류 · 다루는 내용 · 더 전할 말만 — 일시 · 장소 · 대상 · 정원 · 제목은 틀 자료에 섞여 있어도 보내지 않는다', () => {
+  const { request } = buildRequest({
+    template: 'event_notice',
+    center_id: 'songdo',
+    post_id: null,
+    templateData: { topics: ['[가짜] 겨울방학 과정 소개'], event: { at: '2027-01-16T10:30', location: '[가짜] 3층 강의실', target: '학부모', capacity: '30' } },
+    eventKind: 'briefing',
+    memo: '[가짜] 주차는 건물 뒤편',
+  });
+  assert.deepEqual(request, { template: 'event_notice', center_id: 'songdo', post_id: null, data: { kind: 'briefing', topics: ['[가짜] 겨울방학 과정 소개'] }, memo: '[가짜] 주차는 건물 뒤편' });
+  const sent = JSON.stringify(request);
+  for (const v of ['2027-01-16', '10:30', '3층 강의실', '학부모', '30']) assert.ok(!sent.includes(v), v);
 });
 
 test('요청: 메모 · 한 줄 설명 · 고칠 점은 가린 뒤 보낸다(전화 · 학생 이름), 가린 곳 수와 이름 후보', () => {
