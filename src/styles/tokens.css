@@ -61,9 +61,12 @@
 
   /* 글꼴 */
   /* '… Fallback …' 은 같은 기기 글꼴을 웹 글꼴 크기에 맞춘 것(fonts.css). 기기 글꼴 순서는 그대로다.
-     시안 V2: 제목(--f-display)과 번호·영문 장식(--f-accent)은 같은 굵은 고딕(Pretendard Bold, 'WEIZ Display'). */
-  --f-display: 'WEIZ Display', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'WEIZ Display Fallback Malgun', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
-  --f-body: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard Fallback Malgun', 'Malgun Gothic', 'Pretendard Fallback Noto', sans-serif;
+     시안 V2: 제목(--f-display)과 번호·영문 장식(--f-accent)은 같은 굵은 고딕(Pretendard Bold, 'WEIZ Display').
+     --f-*-sys 는 웹 글꼴을 뺀 기기 글꼴 줄(웹 글꼴을 받기 전 잠시 그리는 곳 — 센터 메인 센터 이야기 칸 CenterStories.astro). */
+  --f-display-sys: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'WEIZ Display Fallback Malgun', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+  --f-body-sys: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard Fallback Malgun', 'Malgun Gothic', 'Pretendard Fallback Noto', sans-serif;
+  --f-display: 'WEIZ Display', var(--f-display-sys);
+  --f-body: 'Pretendard', var(--f-body-sys);
   --f-accent: var(--f-display);
 
   /* 글자 크기 (모바일 기준, PC는 미디어쿼리에서 재정의) */
