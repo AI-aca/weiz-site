@@ -2995,9 +2995,13 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     gap: 8px;
   }
 
+  /* 고르는 답은 30자까지(look-prompt.ts) — 360 · 320 에서 두 줄이 되면 테두리에 닿지 않게 위아래 8px 띄우고 높이를 늘린다(방문자 점검 1220 나-2).
+     한 줄 답은 44px 그대로(8 + 줄 19.5 + 8 + 테두리 2 = 37.5 < 44) */
   .adm-look-q__choice {
     min-height: 44px;
     max-width: 100%;
+    padding-top: 8px;
+    padding-bottom: 8px;
     white-space: normal;
     text-align: left;
   }
