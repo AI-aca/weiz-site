@@ -475,6 +475,8 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     .map((s) => s.text)
     .join('\n');
   const teacherSquash = squashSpace(teacherText);
+  // 학습노트 학생 정보 규칙의 "사람이 넣은 글": 칸 · 메모(m)와 물음 답만 — AI 가 만든 물음 글자는 넣지 않는다(화면 noteRecheck 와 같음, PR #288 재채점 감점)
+  const noteTeacher = [...sources.filter((s) => s.teacher && s.id.startsWith('m')).map((s) => s.text), ...ctx.data.answers.flatMap((a) => (a.answer === null ? [] : [a.answer]))].join('\n');
   const parts = textParagraphs(d);
   const body = parts.map((p) => p.text).join('\n\n');
   // 선생님 글 측정값(재작업 B-1): 숫자 걸림 가운데 같은 숫자 + 단위가 선생님 글에 있는 것은 풀어 allowed 에 남긴다
@@ -550,7 +552,7 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     for (const m of text.matchAll(/친구/g)) add('look_voice', t.field, t.where, text, m[0], WHY.friends);
     for (const m of text.matchAll(RESULT_WORD_RE)) add('look_results', t.field, t.where, text, m[0], WHY.results);
     // 학습노트: 학교 · 반 · 등급 · 점수 · 등수는 선생님 글(사람이 넣은 칸 · 메모 · 답)에 있을 때만 — 사진 자료표는 근거로 치지 않는다(PR #288 채점 B1, ./note-rules.ts)
-    if (template === 'study_note') for (const x of noteRuleHits(text, teacherText)) add(x.rule, t.field, t.where, text, x.match, NOTE_RULE_WHY[x.rule]);
+    if (template === 'study_note') for (const x of noteRuleHits(text, noteTeacher)) add(x.rule, t.field, t.where, text, x.match, NOTE_RULE_WHY[x.rule]);
     // AI 글 규칙(aiText — 이름 모양 · 성 + 두 글자 꼴만 묻는다. 확실 · 답한 이름은 그대로)
     for (const x of maskInput(text, { names: ctx.guard.knownNames ?? [], notNames: ctx.guard.notNames ?? [], aiText: true }).suspects) {
       // 선생님 글에 이미 있던 낱말은 입력 쪽에서 같은 판별을 거쳤다(이름이면 그때 물었다) — AI 가 새로 들인 낱말만 묻는다

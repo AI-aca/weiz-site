@@ -197,6 +197,18 @@ test('PR #288 채점 B1: 사람이 넣은 칸 · 메모에 있는 학교 · 반�
   assert.deepEqual(bad.hits.filter((h) => h.rule.startsWith('note_')).map((h) => h.match), ['새빛고', '1학년 2반', 'B+', '등급']);
 });
 
+test('PR #288 재채점 감점: 되묻기 물음 글자(AI 가 만든 글)는 사람 입력이 아니다 — 답만 허용 근거(화면 noteRecheck 와 같음)', () => {
+  const parsed = parseLookData('first', { strength: '[가짜] 개념마다 색을 나눠 한눈에 보입니다', subject: '', unit: '', practice: [], photos: ['u1'] }, 'study_note');
+  const m = maskLook(parsed.value, '', null, { names: [], not_names: [] }, 0, '송도센터');
+  const draft = { title: '가짜 응답 노트', summary: '가짜 응답 노트입니다.', intro: [{ text: '한빛중학교 학생이 정리한 노트입니다.', from: ['a1'] }], steps: [{ photos: [1], sentences: [{ text: '틀린 풀이 옆에 바른 풀이를 적었습니다.', from: ['m1'] }] }], closing: [{ text: '오답을 고쳐 적는 습관이 좋습니다.', from: ['m1'] }], concept: null, cover_index: 1 };
+  const guard = { knownNames: [], notNames: [], schoolNames: [] };
+  const withAnswer = (answer) => ({ ...m.data, answers: [{ id: 'q1', question: '한빛중학교 학생의 노트인가요?', answer }] });
+  const yes = checkLook(draft, { data: withAnswer('네'), facts: [], guard, centerName: '송도센터' });
+  assert.deepEqual(yes.hits.filter((h) => h.rule.startsWith('note_')).map((h) => h.match), ['한빛중학교'], '물음에만 있는 학교 이름은 막는다');
+  const typed = checkLook(draft, { data: withAnswer('네, 한빛중학교 학생입니다'), facts: [], guard, centerName: '송도센터' });
+  assert.deepEqual(typed.hits.filter((h) => h.rule.startsWith('note_')), [], '사람이 답에 쓴 학교 이름은 막지 않는다');
+});
+
 test('검사 단위: 점수 낱말은 선생님 글에 있을 때만 — 수업 살펴보기에는 걸지 않는다', () => {
   const parsed = parseLookData('first', { strength: '[가짜] 오답을 고쳐 적은 노트', subject: '', unit: '', practice: [], photos: ['u1'] }, 'study_note');
   assert.equal(parsed.ok, true);
