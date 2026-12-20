@@ -67,6 +67,8 @@ export interface Chosen extends MfItem {
   images?: boolean;
   /** 문서 속 그림(사진 후보 — 글 만들기 사진 칸에서 고른다, ../doc-images.ts). AI 에 보내지 않는다 */
   pics?: DocImagesResult;
+  /** 옛 판(하나씩)에서 이 파일이 바꾼 앞 파일 이름(말없이 바뀌지 않게 알린다) */
+  replaced?: string;
   /** 한글 파일 형식(파일 앞머리로 고른 것) */
   format?: HangulFormat;
 }
@@ -291,13 +293,19 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     host.draw('[data-mf-pick-file]');
   }
 
+  /** 옛 판: 이번에 고른 파일이 바꿀 앞 파일 이름(choose 가 처음에 잡아 둔다 — 문서는 읽기 전에 목록을 비우므로) */
+  let replacing: string | undefined;
   function add(c: Chosen): void {
-    st.items = rules() === 'old' ? [c] : [...st.items, c];
+    if (rules() === 'old') {
+      st.items = [replacing && replacing !== c.name ? { ...c, replaced: replacing } : c];
+      replacing = undefined;
+    } else st.items = [...st.items, c];
   }
 
   async function choose(f: File): Promise<void> {
     st.error = '';
     st.fileError = '';
+    replacing = rules() === 'old' ? st.items[0]?.name : undefined;
     const p = pickFile(f);
     if (p.kind === 'bad') return showFileError(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : p.code === 'heic' ? MF_TEXT.heic : MF_TEXT.badType);
     if (rules() === 'new') {
@@ -501,12 +509,13 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       'div',
       { class: 'adm-mf-chosen', 'data-mf-chosen': c.kind, 'data-mf-item': String(i) },
       h('p', {}, h('strong', {}, rules() === 'new' ? `${i + 1}. ` : `${MF_TEXT.chosen}: `), `${c.name} (${sizeText(c.size)})`),
+      c.replaced ? h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-replaced': '' }, MF_TEXT.replaced(c.replaced)) : null,
       c.note ? h('p', { class: 'adm-help', 'data-mf-chosen-note': '' }, c.note) : null,
       c.warnings?.length ? h('ul', { class: 'adm-help', 'data-mf-chosen-warn': String(c.warnings.length) }, c.warnings.map((w) => h('li', {}, w))) : null,
       c.pics && (c.pics.images.length || c.images) ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, docImagesLine(c.pics)) : null,
       c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, MF_FILES_TEXT.docImages) : null,
       c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, MF_TEXT.hwpSkip) : null,
-      h('p', { class: 'adm-help' }, c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote}` : MF_TEXT.fileNote),
+      h('p', { class: 'adm-help' }, c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
       c.kind === 'docx' || c.kind === 'hwp' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
       h(
         'div',
