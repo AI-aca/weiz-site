@@ -1506,7 +1506,9 @@ test('예약 다섯 곳 · 같은 가짜 거절(마감 · 정원 · 정기 휴�
   assert.equal(seen.generic.size, 1, `500 안내가 다섯 곳 같음: ${[...seen.generic].join(' | ')}`);
 });
 
-test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창) [센터 전화 걸기]: 실패 안내와 접수 뒤가 같은 폭 — 320 · 360 · 412 · 540 · 768 · 1280(PR #286 채점 B1)', async () => {
+// 예약 안내 단추 꼴(총괄 결정, PR #286 재채점 B2): 768 미만은 실패 안내 · 접수 뒤 모두 줄 꽉(오른쪽 빈 곳 ≤ 상자 오른쪽 안쪽 여백 + 테두리 —
+// 상자 여백이 달라 px 는 다를 수 있다), 768 이상은 둘이 같은 폭(±1px). 글 안 창은 768 미만에서 화면을 거의 채우고 그 위에서는 560px 넘게 넓다
+test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창) [센터 전화 걸기]: 768 미만 둘 다 줄 꽉, 768 이상 같은 폭 — 320 · 360 · 412 · 540 · 768 · 1280(PR #286 채점 B1 · B2)', async () => {
   const bad = [];
   for (const place of FIVE.filter((p) => p.key !== 'events')) {
     for (const width of [320, 360, 412, 540, 768, 1280]) {
@@ -1519,16 +1521,29 @@ test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창)
           await shot(r.page, `phone-btn-miss-${place.key}-${width}-${fail ? 'fail' : 'ok'}.png`);
           throw new Error(`${place.name} ${width} ${fail ? '실패' : '접수 뒤'}: 단추 안 보임${fiveWhy(r)} — ${e.message.split('\n')[0]}`);
         });
-        const w = (await call.boundingBox())?.width ?? 0;
-        if (place.key === 'post' && width === 1280) await shot(r.page, `phone-btn-${fail ? 'fail' : 'ok'}-post-1280.png`);
+        const m = await call.evaluate((a, sel) => {
+            // 단추 폭 · 오른쪽 빈 곳(상자 오른쪽 끝 − 단추 오른쪽 끝) · 상자 오른쪽 안쪽 여백(+ 테두리)
+            const box = a.closest(sel);
+            const b = a.getBoundingClientRect();
+            const r = box.getBoundingClientRect();
+            const cs = getComputedStyle(box);
+            return { w: b.width, gap: r.right - b.right, pad: parseFloat(cs.paddingRight) + parseFloat(cs.borderRightWidth) };
+          }, fail ? '[data-submit-error]' : '[data-booking-result]');
+        if (place.key === 'post' && (width === 1280 || width === 360)) await shot(r.page, `phone-btn-${fail ? 'fail' : 'ok'}-post-${width}.png`);
         assert.deepEqual(r.errors, [], `${place.name} ${width}`);
         await r.context.close();
-        return w;
+        return m;
       };
       const fail = await widthOf(true);
       const ok = await widthOf(false);
-      if (Math.abs(fail - ok) > 1) bad.push(`${place.name} ${width}: 실패 ${fail} ↔ 접수 뒤 ${ok}`);
+      if (width >= 768) {
+        if (Math.abs(fail.w - ok.w) > 1) bad.push(`${place.name} ${width}: 같은 폭 아님 — 실패 ${fail.w} ↔ 접수 뒤 ${ok.w}`);
+      } else {
+        for (const [name, m] of [['실패', fail], ['접수 뒤', ok]]) {
+          if (m.gap > m.pad + 1) bad.push(`${place.name} ${width} ${name}: 줄 꽉 아님 — ${JSON.stringify(m)}`);
+        }
+      }
     }
   }
-  assert.deepEqual(bad, [], '두 단추 폭이 다른 곳');
+  assert.deepEqual(bad, [], '단추 꼴이 다른 곳');
 });
