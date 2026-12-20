@@ -139,7 +139,7 @@ const findId = `plist-find-${scope.type}`;
   import { fetchPostEvents, fetchPostPage, type Scope } from '../../lib/posts-data';
   import { normalizeNoticeKind } from '../../lib/posts';
   import type { PostEvent } from '../../lib/post-event';
-  import { fillCard, readBuilt } from './client';
+  import { fillCard, readBuilt, swapCards } from './client';
   import { judgeCards } from './card-event';
   import { PAGE_SIZE } from './page-size';
   import type { PostSummary } from '../../lib/posts';
@@ -147,14 +147,6 @@ const findId = `plist-find-${scope.type}`;
 
   /** 찾는 말 다듬기(src/lib/post-find.ts tidyQuery 와 같은 규칙 — 첫 화면 묶음에 그 파일을 넣지 않으려고 여기 한 줄) */
   const tidy = (raw: string | null, max: number) => (raw ?? '').trim().replace(/\s+/g, ' ').slice(0, max).trim();
-
-  /** 목록 항목의 보이는 내용: 링크 주소 · 글자 · 보이는 그림 주소 */
-  const signature = (el: Element) =>
-    JSON.stringify([
-      el.querySelector('[data-slot="link"]')?.getAttribute('href') ?? '',
-      (el.textContent ?? '').replace(/\s+/g, ' ').trim(),
-      [...el.querySelectorAll('img')].filter((img) => !img.closest('[hidden]')).map((img) => img.getAttribute('src') ?? ''),
-    ]);
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-post-list]')) {
     const scope = JSON.parse(root.dataset.scope ?? '{}') as Scope;
@@ -333,9 +325,8 @@ const findId = `plist-find-${scope.type}`;
       }
       const { rows, more: hasMore } = loaded.data;
       if (reset) {
-        // 빌드 때 그린 항목과 보이는 내용이 같으면 그 요소를 그대로 둔다(그림을 다시 받고 그리지 않게, LCP 그림 유지).
-        const old = [...list.children] as HTMLElement[];
-        list.replaceChildren(...render(rows, true, events).map((el, i) => (old[i] && signature(old[i]) === signature(el) ? old[i] : el)));
+        // 빌드 때 그린 항목과 보이는 내용이 같으면 그 요소를 그대로 두고 바뀐 자리만 바꾼다(client.ts swapCards)
+        swapCards(list, render(rows, true, events));
       } else {
         list.append(...render(rows, false, events));
       }
