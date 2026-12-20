@@ -97,6 +97,11 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
       const t = fixTables();
       await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t) });
       dialogs(page);
+      // 묶음 확인(admin_export_check)이 늦게 오는 차례를 늘 만든다 — 불참 상태는 그 답이 온 뒤에야 생긴다(PR #278 채점 권고 R3)
+      await page.route('**/rest/v1/rpc/admin_export_check**', async (route) => {
+        await new Promise((r) => setTimeout(r, 1500));
+        await route.fallback();
+      });
       await page.goto(`${base}/admin/inquiries/?event=ev-1`);
       const tools = page.locator('[data-bulk-tools]:not([hidden])');
       await tools.waitFor();
@@ -104,6 +109,8 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
       assert.match(await page.locator('[data-event-seat]').textContent(), /^고른 설명회: 정원 30명 중 3명 · 받는 중$/);
       await card(page, '가짜참가일').waitFor();
       await shot(page, `bulk-list-${width}`);
+      // 창은 연 순간의 상태 목록으로 [불참] 단추를 만든다 — 목록의 "불참" 상태 칩(묶음 확인 답이 온 뒤 생김)을 기다린 뒤 연다(시간을 늘리지 않고 상태를 기다림)
+      await page.locator('[data-list-filter] .adm-chip', { hasText: '불참' }).waitFor();
       await page.locator('[data-bulk-open]').click();
       const dlg = page.locator('dialog[open][data-bulk-dialog]');
       await dlg.locator('[data-bulk-row]').first().waitFor();

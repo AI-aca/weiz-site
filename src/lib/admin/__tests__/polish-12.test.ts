@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { INQUIRY_DELETE_TEXT } from '../inquiry-delete.ts';
+import { inquirySubjectLabel, SUBJECT_UNSET } from '../inbox-more.ts';
 import { closedDayRejectText, closedText, closedWeekdays } from '../../booking-more.ts';
 
 const src = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
@@ -47,7 +48,8 @@ test('3-4 관리자 단추 · 창 제목 동사는 "고치기", 기능 이름 "�
   assert.match(res, /'고치기'/);
   assert.doesNotMatch(res, /`\$\{config\.noun\} 수정`/);
   // 설명회 일정 창 제목은 묶음 이름(PR 277 의 "설명회·간담회·행사") + 고치기
-  assert.match(res, /`\$\{config\.editTitleNoun \?\? config\.noun\} 고치기`/);
+  // 고칠 수 있는 창은 "… 고치기", 잠긴 창([열어 보기])은 "… 보기"(다듬기 13 — PR #278 채점 R2)
+  assert.match(res, /`\$\{config\.editTitleNoun \?\? config\.noun\} \$\{locked \? '보기' : '고치기'\}`/);
   assert.match(src('screens/content.ts'), /editTitleNoun: EVENT_GROUP,/);
   assert.match(src('screens/results.ts'), /'고치기'/);
   const posts = src('screens/posts.ts');
@@ -90,7 +92,21 @@ test('7 관리자 예약 넣기 · 고치기 첫 줄은 방문자와 같은 "선
 });
 
 test('8 과목이 빈 진단 예약은 상세에 "과목 미정"', () => {
+  assert.equal(SUBJECT_UNSET, '과목 미정');
+  assert.match(src('screens/inbox.ts'), /fieldRow\(row\.kind === 'test', '과목', row\.subject, inquirySubjectLabel\(row\.kind, row\.subject\)\)/);
+});
+
+test('다듬기 13 R1: 내려받기 파일의 과목 칸도 상세와 같은 "과목 미정" — 다른 종류의 빈 과목은 "—" 그대로', () => {
+  // 과목 이름 규칙(상세 · 파일이 같이 쓴다)
+  assert.equal(inquirySubjectLabel('test', null), '과목 미정');
+  assert.equal(inquirySubjectLabel('test', ''), '과목 미정');
+  assert.equal(inquirySubjectLabel('test', 'math'), '수학');
+  assert.equal(inquirySubjectLabel('consult', null), '—');
+  assert.equal(inquirySubjectLabel('event', ''), '—');
+  assert.equal(inquirySubjectLabel('event', 'science'), '과학');
+  // 파일 줄(csv.row)이 그 규칙을 쓴다 — 예전처럼 labelOf(INQUIRY_SUBJECT, …)만 쓰면 빈 진단 예약이 "—"
   const s = src('screens/inbox.ts');
-  assert.match(s, /export const SUBJECT_UNSET = '과목 미정';/);
-  assert.match(s, /kind === 'test'[^\n]*SUBJECT_UNSET|SUBJECT_UNSET[^\n]*kind === 'test'/);
+  const csv = s.slice(s.indexOf('csv: {'), s.indexOf('statusTone:'));
+  assert.match(csv, /inquirySubjectLabel\(r\.kind, r\.subject\)/);
+  assert.doesNotMatch(csv, /labelOf\(INQUIRY_SUBJECT/);
 });
