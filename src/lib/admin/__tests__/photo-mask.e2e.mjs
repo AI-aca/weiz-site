@@ -388,6 +388,9 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-write-step="info"]').waitFor();
     assert.deepEqual(await badges(page), ['이름 2', '가리기 안 거침']);
     assert.equal(await page.locator('.adm-photo[data-photo-check="missing"] [data-cover]').count(), 0, '가리지 않은 사진은 대표로 못 고름');
+    // 학습노트는 만들기(AI) 걸음을 지난다(관리자 점검 1220 (가) 1) — 본문을 쓴 글은 [다음] 한 번
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="make"]').waitFor();
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.locator('[data-write-step="preview"]').waitFor();
     await page.getByRole('button', { name: '다음', exact: true }).click();
@@ -401,6 +404,8 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
     assert.equal(log.filter((l) => l.table === 'posts' && l.method === 'PATCH').length, 0);
     await page.locator('.adm-photo[data-photo-check="missing"] [data-remove]').click();
     await passMask(page, [fx.empty]);
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="make"]').waitFor();
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.locator('[data-write-step="preview"]').waitFor();
     await page.getByRole('button', { name: '다음', exact: true }).click();
@@ -750,6 +755,8 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
     await w.locator('[data-fact-input="strength"]').fill('[가짜] 색을 나눠 정리했습니다');
     await w.locator('[data-write-step] [data-field="body"]').fill(`가짜 본문\n\n![노트](${pu(6)})`);
     await passMask(w, [fx.empty]);
+    await w.getByRole('button', { name: '다음', exact: true }).click();
+    await w.locator('[data-write-step="make"]').waitFor();
     await w.getByRole('button', { name: '다음', exact: true }).click();
     await w.locator('[data-write-step="preview"]').waitFor();
     await w.getByRole('button', { name: '다음', exact: true }).click();

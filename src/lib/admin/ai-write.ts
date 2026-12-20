@@ -69,7 +69,7 @@ export const AI_FUNCTION = 'ai-write';
  * 보내지 않음, 서버 request.ts 도 버린다) 일정 상자가 그 값을 그린다. 서버는 비밀 값 AI_WRITE_TEMPLATES 에 event_notice 를 넣어야 열린다(그 전에는 '꺼짐' — 직접 쓰기).
  * 입시정보(admission_info, 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-I W-E)는 원장님 통합 글만 — 운영실 진입은 글 만들기 화면 · 틀 고르기 · 서버(owner_only)가 막는다.
  */
-export const AI_TEMPLATES: readonly TemplateCode[] = ['class_open', 'event_notice', 'admission_info', 'class_look'];
+export const AI_TEMPLATES: readonly TemplateCode[] = ['class_open', 'event_notice', 'admission_info', 'class_look', 'study_note'];
 export const aiTemplate = (t: TemplateCode | null | undefined): boolean => t !== null && t !== undefined && AI_TEMPLATES.includes(t);
 
 /** 글 하나에 사람이 [다시 만들기]까지 누를 수 있는 횟수(계획서 1-0). 서버가 tries_left 를 주면 그것을 따른다. */

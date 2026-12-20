@@ -4,6 +4,7 @@
  * - readLookResponse: 물음 · 글(통과 · 이름 물음 · 걸림) · 입력 이름 확인 · 실패 · 꺼짐 · 옛 서버(약속 밖 → error)
  * - 물음 답(answersOf · openQuestions · rememberPicks), 넣기(lookPlace · withLookConcept · lookGroups · lookBodyLength), draftAsks, 실패 문구
  * - 대표 사진(cover_index 읽기 · resolveLookCover — Item 147 후속)
+ * - 학습노트 및 우수일기(study_note — 관리자 점검 1220 (가) 1): 요청 모양 · 가리기 · 사진 수 · 문구
  * 화면 흐름은 look-write.e2e.mjs.
  * 따로: node --test src/lib/admin/__tests__/ai-look.test.ts
  */
@@ -11,6 +12,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LOOK_TEXT,
+  NOTE_TEXT,
+  STUDY_NOTE_AI,
   answersOf,
   buildLookRequest,
   draftAsks,
@@ -19,6 +22,8 @@ import {
   lookGroups,
   lookLines,
   lookPhotoFix,
+  lookPhotoRange,
+  lookText,
   lookPlace,
   lookRestart,
   openQuestions,
@@ -72,6 +77,44 @@ test('buildLookRequest name_answers: 이 요청 글에 나오는 낱말의 답�
   const names = { ...noAnswers(), notNames: ['비커', '없는낱말'] };
   const r = buildLookRequest({ center_id: 'c1', post_id: 7, step: 'answers', templateData: DATA, photos: PHOTOS, memo: '', facts: [FACT], names });
   assert.deepEqual(r.request.name_answers, { names: [], not_names: ['비커'] }, '자료표(JSON)에 든 낱말도 넣는다');
+});
+
+const NOTE = { strength: '[가짜] 개념을 색으로 나눠 정리', subject: '수학', unit: '[가짜] 일차방정식', practice: ['[가짜] 색펜 두 개로 나누기', '', '[가짜] 틀린 문제 옆에 까닭 쓰기'] };
+
+test('buildLookRequest study_note: 좋은 점 · 단원 · 따라 하기(빈 줄 뺌), 수업 칸(lesson · grade · activities)은 보내지 않음', () => {
+  const { request, masked } = buildLookRequest({ template: 'study_note', center_id: 'c1', post_id: 7, step: 'first', templateData: NOTE, photos: PHOTOS.slice(0, 1), memo: '' });
+  assert.equal(request.template, 'study_note');
+  assert.deepEqual(request.data, { strength: NOTE.strength, subject: '수학', unit: NOTE.unit, practice: ['[가짜] 색펜 두 개로 나누기', '[가짜] 틀린 문제 옆에 까닭 쓰기'], photos: PHOTOS.slice(0, 1) });
+  assert.equal(masked, 0);
+  const plain = buildLookRequest({ center_id: 'c1', post_id: 7, step: 'first', templateData: NOTE, photos: [], memo: '' });
+  assert.equal(plain.request.template, 'class_look', '틀을 주지 않으면 지금처럼 수업 살펴보기');
+});
+
+test('buildLookRequest study_note: 좋은 점 · 단원 · 따라 하기의 전화번호는 가리고, 이름 의심은 그 칸으로 묻는다', () => {
+  const data = { ...NOTE, strength: '[가짜] 정리 010-1234-5678', unit: '[가짜] 단원 010-2222-3333', practice: ['[가짜] 따라 010-4444-5555'] };
+  const r = buildLookRequest({ template: 'study_note', center_id: 'c1', post_id: 7, step: 'first', templateData: data, photos: PHOTOS, memo: '' });
+  const sent = JSON.stringify(r.request);
+  assert.ok(!/010-\d{4}-\d{4}/.test(sent), sent);
+  assert.equal(r.masked, 3);
+});
+
+test('study_note 사진 수 · 문구: 1~6장, 모자람 · 넘침 문구, 같은 열쇠는 수업 살펴보기 문구를 쓴다', () => {
+  assert.deepEqual(lookPhotoRange('study_note'), { min: 1, max: 6 });
+  assert.equal(lookPhotoRange('class_look').min, 3);
+  assert.equal(STUDY_NOTE_AI.photosMax, 6);
+  assert.match(NOTE_TEXT.needPhotos(0), /노트 사진을 1장 이상 올려야 AI 로 만들 수 있습니다\. 지금 0장입니다/);
+  assert.match(NOTE_TEXT.needPhotos(7), /6장까지 AI 에 보냅니다\. 지금 7장입니다/);
+  const t = lookText('study_note');
+  assert.equal(t.needLesson, NOTE_TEXT.needLesson);
+  assert.equal(t.make, LOOK_TEXT.make);
+  assert.equal(lookText('class_look'), LOOK_TEXT);
+  assert.match(t.intro(2, 0), /^노트 사진 2장 · 좋은 점으로 짧은 글을 만듭니다/);
+  assert.ok(!/\d+\s*점|등수|점수를 /.test(t.intro(2, 1).replace('점수 · 학생 정보는 쓰지 않고', '')), '안내에 점수를 쓰겠다는 말 없음');
+});
+
+test('lookLines study_note: 따라 하기 · 메모의 빈 줄을 빼고 센다', () => {
+  assert.equal(lookLines(NOTE, '', 'study_note'), 2);
+  assert.equal(lookLines(NOTE, '', 'class_look'), 0);
 });
 
 test('lookLines: 한 일 · 메모의 빈 줄을 빼고 센다', () => {

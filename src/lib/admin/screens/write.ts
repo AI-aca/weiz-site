@@ -116,7 +116,7 @@ import { buildImageRequest } from '../ai-image';
 import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
 import { previewPane, redrawPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { AI_INPUT_LIMITS, CLASS_LOOK_LIMITS, type AllowSource } from '../../ai-guard';
+import { AI_INPUT_LIMITS, type AllowSource } from '../../ai-guard';
 import { checkRecentAiRun, type RecoverFound } from '../ai-recover';
 import {
   AI_TEXT,
@@ -152,6 +152,10 @@ import { askBox, focusAsk } from '../ai-ask';
 import {
   LOOK_TEXT,
   LOOK_ASK_HELP_ID,
+  isLookTemplate,
+  lookPhotoRange,
+  lookText,
+  type LookTemplate,
   answersOf,
   buildLookRequest,
   callLook,
@@ -673,7 +677,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** [참고] 빼기로 뺀 값(화면에 있는 동안 [빼기 되돌리기] — 새 AI 글을 넣으면 지움) */
   let conceptUndo: unknown = undefined;
   /** 물음에 답하는 중이거나 만드는 중인가(나갈 때 한 번 알림 — 답 · 자료표는 화면 메모리에만) */
-  const lookActive = (): boolean => state.template === 'class_look' && (ai.busy || (look.questions !== null && look.result === null));
+  /** 사진을 읽어 글을 만드는 틀(수업 살펴보기 · 학습노트 및 우수일기 — 관리자 점검 1220 (가) 1) */
+  const isLook = (): boolean => isLookTemplate(state.template);
+  const lookTpl = (): LookTemplate => (state.template === 'study_note' ? 'study_note' : 'class_look');
+  const lookActive = (): boolean => isLook() && (ai.busy || (look.questions !== null && look.result === null));
   let admPanel: AdmissionPanel | null = null;
   /**
    * 자료로 만들기 기록(post_sources.input.extract — 가린 원문 · 사실 조각, W-H). 화면 메모리에만 둔다(메모와 같은 원칙 — 기기 보관본에 넣지 않음).
@@ -1161,9 +1168,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     if (draftOnly) return null;
     const def = TEMPLATES[state.template];
-    // 수업 살펴보기: 본문은 AI 로 만들 수 있어 확인 요청 · 공개 때만 본다(미리보기 · 만들기 걸음으로 갈 때는 비어도 됨)
-    const lookLater = state.template === 'class_look' && (forPreview || forMake);
-    if (def.data === 'none' && !state.body.trim() && !lookLater) return { message: '본문을 입력하세요.', field: 'body', step: state.template === 'class_look' ? 'preview' : 'info' };
+    // 수업 살펴보기 · 학습노트: 본문은 AI 로 만들 수 있어 확인 요청 · 공개 때만 본다(미리보기 · 만들기 걸음으로 갈 때는 비어도 됨)
+    const lookLater = isLook() && (forPreview || forMake);
+    if (def.data === 'none' && !state.body.trim() && !lookLater) return { message: '본문을 입력하세요.', field: 'body', step: isLook() ? 'preview' : 'info' };
     // 사진 가림 관문(센터 이야기 — ../template-gate.ts photoGate): 확인 요청 · 공개 때만. 걸린 사진 칸으로 초점
     if (final) {
       const pg = photoGate({
@@ -2229,7 +2236,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // 본문(틀 요소 위에 보이는 글) + 서식 버튼 — 글쓰기 화면과 같은 조각(../editor/body-field.ts)
     const bodyBox = bodyField({
       value: state.body,
-      required: (def.data === 'none' && state.template !== 'class_look') || def.data === 'event_notice',
+      required: (def.data === 'none' && !isLook()) || def.data === 'event_notice',
       rows: 10,
       help:
         def.data === 'class_open'
@@ -2238,7 +2245,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             ? `안내 문장을 씁니다. 일시 · 장소 · 대상은 위 일정 칸에 넣습니다. ${aiOff ? '' : `${AI_TEXT.eventBodyEmpty} `}${BODY_HELP}`
             : state.template === 'class_look'
               ? `${aiOff ? '' : `${LOOK_TEXT.bodyEmpty} `}${BODY_HELP} ${LOOK_CONCEPT_TEXT.bodyHelp}`
-              : undefined,
+              : state.template === 'study_note'
+                ? `${aiOff ? '' : `${LOOK_TEXT.bodyEmpty} `}${BODY_HELP}`
+                : undefined,
       onEdit: () => {
         state.body = bodyArea.value;
         changed();
@@ -2707,7 +2716,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   function drawMake(): void {
     if (aiOff) return drawAiOff();
-    if (state.template === 'class_look') return drawLookMake();
+    if (isLook()) return drawLookMake();
     const scope = h('div', { class: 'adm-ai', 'data-write-step': 'make' });
     const memoId = uid('memo');
     const memo = h('textarea', { id: memoId, class: 'adm-input adm-textarea adm-textarea--short', rows: 5, maxlength: AI_INPUT_LIMITS.memo, 'data-field': 'memo' });
@@ -2841,9 +2850,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 부르기 전에 저장(가림 기록 · post_id — 서버 필수). 이미 서버와 같으면 그대로 */
   async function lookSaved(): Promise<boolean> {
     if (row && !unsaved) return true;
-    // 제목은 DB 필수 — 비었으면 '어떤 수업' 줄을 임시 제목으로 둔다(AI 글을 넣으면 바뀐다, 넣은 글이라 지어내지 않음)
+    // 제목은 DB 필수 — 비었으면 '어떤 수업'(학습노트는 '좋은 점') 줄을 임시 제목으로 둔다(AI 글을 넣으면 바뀐다, 넣은 글이라 지어내지 않음)
     if (!state.title.trim()) {
-      const lesson = factsValue('class_look', factsFrom('class_look', state.templateData)).lesson;
+      const lesson = lookFirstLine();
       state.title = typeof lesson === 'string' ? lesson.slice(0, 200) : '';
       look.autoTitle = state.title;
     }
@@ -2858,7 +2867,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     const note = root.querySelector<HTMLElement>('[data-ai-busy]');
     if (note) {
-      note.textContent = LOOK_TEXT.saving;
+      note.textContent = lookText(lookTpl()).saving;
       note.hidden = false;
     }
     setBusy(true);
@@ -2867,15 +2876,27 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     return saved !== null;
   }
 
+  /** 첫 줄(수업 살펴보기 '어떤 수업' · 학습노트 '좋은 점') */
+  function lookFirstLine(): unknown {
+    return state.template === 'study_note'
+      ? factsValue('study_note', factsFrom('study_note', state.templateData)).strength
+      : factsValue('class_look', factsFrom('class_look', state.templateData)).lesson;
+  }
+  /** 사진 수가 AI 로 보낼 수 있는 범위 밖인가(수업 살펴보기는 모자랄 때만, 학습노트는 1~6장) */
+  function lookPhotosOff(n: number): boolean {
+    const r = lookPhotoRange(lookTpl());
+    return n < r.min || (lookTpl() === 'study_note' && n > r.max);
+  }
+
   function drawLookMake(): void {
-    const t = LOOK_TEXT;
+    const t = lookText(lookTpl());
     const scope = h('div', { class: 'adm-ai', 'data-write-step': 'make', 'data-look-make': '' });
     const memoId = uid('memo');
     const memo = h('textarea', { id: memoId, class: 'adm-input adm-textarea adm-textarea--short', rows: 5, maxlength: AI_INPUT_LIMITS.memo, 'data-field': 'memo' });
     memo.value = ai.memo;
     const maskedNote = h('p', { class: 'adm-help', 'aria-live': 'polite', 'data-ai-masked': '' });
     const showMasked = () => {
-      const n = buildLookRequest({ center_id: state.center_id, post_id: null, step: 'first', templateData: state.templateData, photos: [], memo: ai.memo }).masked;
+      const n = buildLookRequest({ template: lookTpl(), center_id: state.center_id, post_id: null, step: 'first', templateData: state.templateData, photos: [], memo: ai.memo }).masked;
       maskedNote.textContent = n ? AI_TEXT.masked(n) : '';
     };
     showMasked();
@@ -2893,14 +2914,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     memo.addEventListener('input', () => {
       ai.memo = memo.value;
       showMasked();
-      thin.hidden = lookLines(state.templateData, ai.memo) > 0;
+      thin.hidden = lookLines(state.templateData, ai.memo, lookTpl()) > 0;
     });
     fillAsks();
-    const lines = lookLines(state.templateData, ai.memo);
+    const lines = lookLines(state.templateData, ai.memo, lookTpl());
     const thin = h('p', { class: 'adm-lock-note', 'data-look-thin': '', hidden: lines > 0 }, t.thin);
     const photosN = (photos?.images() ?? state.images).length;
     // 사진이 모자라면(관리자 점검 1220 (가) 8) "사진 n장으로 글을 만듭니다" · [AI 로 글 만들기] 대신 처음부터 모자란 까닭과 사진 칸으로 가는 단추
-    const fewPhotos = photosN < CLASS_LOOK_LIMITS.photosMin;
+    const fewPhotos = lookPhotosOff(photosN);
     scope.append(
       statusLine(),
       h(
@@ -2994,7 +3015,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   /** 결과 칸: 글(통과 · 이름 물음 · 걸림) · 실패 */
   function lookResult(r: LookDone): HTMLElement {
-    const t = LOOK_TEXT;
+    const t = lookText(lookTpl());
     const box = h('section', { class: 'adm-section adm-ai__result', 'aria-labelledby': 'write-ai-r', 'data-ai-result': r.kind === 'failed' ? `failed-${r.reason}` : r.kind === 'draft' ? r.state : r.kind });
     const add = (...xs: (HTMLElement | null)[]) => box.append(...xs.filter((x): x is HTMLElement => x !== null));
     if (r.kind === 'failed') {
@@ -3149,7 +3170,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function lookFactsView(): HTMLElement | null {
     const facts = look.facts;
     if (!facts || !facts.length) return null;
-    const t = LOOK_TEXT;
+    const t = lookText(lookTpl());
     const list = h('ul', { class: 'adm-look-facts' });
     facts.forEach((f, i) => {
       const off = look.dropped.includes(i);
@@ -3194,10 +3215,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       state.images = photos.images();
       state.checks = photos.checks();
     }
-    const t = LOOK_TEXT;
-    const lesson = factsValue('class_look', factsFrom('class_look', state.templateData)).lesson;
+    const t = lookText(lookTpl());
+    const lesson = lookFirstLine();
     if (typeof lesson !== 'string' || !lesson) return showProblem({ message: t.needLesson, field: 'facts', step: 'info' });
-    if (state.images.length < CLASS_LOOK_LIMITS.photosMin) return showProblem({ message: t.needPhotos(state.images.length), field: 'photos', step: 'info' });
+    if (lookPhotosOff(state.images.length)) return showProblem({ message: t.needPhotos(state.images.length), field: 'photos', step: 'info' });
     const unmasked = lookUnmasked();
     if (unmasked) return showProblem({ message: t.unmasked(unmasked), field: 'photos', step: 'info' });
     let call: LookStep = kind;
@@ -3207,6 +3228,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (!(await lookSaved())) return;
     const facts = look.facts?.filter((_, i) => !look.dropped.includes(i));
     const { request, names, asks } = buildLookRequest({
+      template: lookTpl(),
       center_id: state.center_id,
       post_id: row?.id ?? null,
       step: call,
@@ -3301,7 +3323,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (has && !window.confirm(LOOK_TEXT.replaceAsk)) return;
     const imgs = (photos?.images() ?? state.images).map((i) => i.url);
     const placed = lookPlace(r.draft.body, look.photos, imgs);
-    state.templateData = withLookConcept(state.templateData, r.draft.concept);
+    if (lookTpl() === 'class_look') state.templateData = withLookConcept(state.templateData, r.draft.concept);
     conceptUndo = undefined;
     // 대표 사진(Item 147 후속): 사람이 고른 대표 · 저장된 글의 대표는 그대로, 비었거나 앞서 자동 지정한 것이면 AI 가 고른 사진(주소로 맞춤)
     if (!coverManual()) {
@@ -3583,7 +3605,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     state.title = draft.title;
     state.summary = draft.summary;
     state.body = draft.body;
-    const runId = state.template === 'class_look' ? (look.result && look.result.kind !== 'failed' ? look.result.run_id : null) : ai.result && ai.result.kind !== 'failed' ? ai.result.run_id : null;
+    const runId = isLook() ? (look.result && look.result.kind !== 'failed' ? look.result.run_id : null) : ai.result && ai.result.kind !== 'failed' ? ai.result.run_id : null;
     // 입시정보: 화면 재검사의 허용 낱말 · 출처를 함께 둔다(확인 상자 · post_sources.ai_output.allowed — 1-F)
     const allowed = isAdm() && ai.result && ai.result.kind !== 'failed' ? ai.result.allowed : null;
     ai.used = { run_id: runId, run_ids: [...ai.runIds], title: record.title, summary: record.summary, body: record.body, passed, hits: passed ? [] : hits, ...(allowed ? { allowed: [...allowed] } : {}) };
@@ -3617,17 +3639,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ai.sourcesSaved = true;
       return null;
     }
-    if (state.template === 'class_look') {
-      // 수업 살펴보기: 넣은 글을 만든 요청(사진 주소 · 가린 칸 · 자료표 · 답). 새로 고침으로 잃었으면 지금 칸 값으로 다시 만들고 메모는 서버 기록에서
+    if (isLook()) {
+      // 수업 살펴보기 · 학습노트: 넣은 글을 만든 요청(사진 주소 · 가린 칸 · 자료표 · 답). 새로 고침으로 잃었으면 지금 칸 값으로 다시 만들고 메모는 서버 기록에서
       let lr = look.used;
       if (!lr) {
-        lr = buildLookRequest({ center_id: state.center_id, post_id: row.id, step: 'first', templateData: state.templateData, photos: state.images.map((i) => i.url), memo: '' }).request;
+        lr = buildLookRequest({ template: lookTpl(), center_id: state.center_id, post_id: row.id, step: 'first', templateData: state.templateData, photos: state.images.map((i) => i.url), memo: '' }).request;
         const memo = await serverMemo(ai.used.run_id);
         if (memo === null) used = { ...ai.used, memo_lost: true };
         else lr = { ...lr, memo };
       }
       const { error } = await ctx.supabase.from('post_sources').upsert(
-        { post_id: row.id, input: { template: 'class_look', data: lr.data, step: lr.step }, memo: lr.memo || null, ai_output: { run_id: used.run_id, run_ids: used.run_ids, title: used.title, summary: used.summary, body: used.body, passed: used.passed, hits: used.hits, ...(used.memo_lost ? { memo_lost: true } : {}) } },
+        { post_id: row.id, input: { template: lr.template, data: lr.data, step: lr.step }, memo: lr.memo || null, ai_output: { run_id: used.run_id, run_ids: used.run_ids, title: used.title, summary: used.summary, body: used.body, passed: used.passed, hits: used.hits, ...(used.memo_lost ? { memo_lost: true } : {}) } },
         { onConflict: 'post_id' },
       );
       if (error) return errorText(error);

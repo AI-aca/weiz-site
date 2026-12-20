@@ -14,6 +14,8 @@
  * 8. 새 글: 저장 전이면 먼저 임시저장(제목이 비면 "어떤 수업" 줄을 임시 제목으로) 뒤 post_id 로 부름
  * 9. 대표 사진(Item 147 후속 — cover_index): 대표가 비면 AI 가 고른 사진으로 지정 → 사진 칸 [대표로]로 바꾸면 다시 써도 그대로 ·
  *    저장된 글의 대표(cover_url)는 덮어쓰지 않음 · AI 는 한 번만
+ * 10. 학습노트 및 우수일기(관리자 점검 1220 (가) 1 — 같은 길, 틀 study_note): 충분한 자료(360 · 1280) · 늦은 응답(되묻기 → 답) ·
+ *     꺼짐 → 직접 쓰기 · 한도 실패 → 직접 쓰기로 계속 · 사진 0장 / 7장 → 처음부터 까닭 + [사진 올리러 가기] · 새 글(임시 제목 = 좋은 점 줄)
  * 시험 글자에는 "[가짜]"를 붙인다. 캡처: reports/look-write/*.png
  */
 import assert from 'node:assert/strict';
@@ -22,7 +24,7 @@ import path from 'node:path';
 import { MANAGER, ROOT, SLOW_MS, checkScreen, mock, slow } from './mock.mjs';
 import { checkBar, request, stepNow, waitDrawn } from './write.e2e.mjs';
 import { fakePhotos, passMask } from './photo-mask.e2e.mjs';
-import { LOOK_TEXT } from '../ai-look.ts';
+import { LOOK_TEXT, NOTE_TEXT } from '../ai-look.ts';
 import { failText } from '../ai-write.ts';
 
 const OUT = path.join(ROOT, 'reports', 'look-write');
@@ -528,6 +530,159 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
     await request(page);
     const saved = patches(log).at(-1).body;
     assert.equal(saved.cover_url, u(3), '저장된 대표를 덮어쓰지 않는다');
+  });
+
+  // 10. 학습노트 및 우수일기(관리자 점검 1220 (가) 1): 수업 살펴보기와 같은 길 — 틀만 study_note, [참고] 없음, 사진 1~6장
+  const NOTE_IMAGES = IMAGES.slice(0, 2);
+  const NOTE_CHECKS = CHECKS.slice(0, 2);
+  const NOTE_DATA = { strength: '[가짜] 개념을 색으로 나눠 정리', subject: '수학', unit: '[가짜] 일차방정식', practice: ['[가짜] 색펜 두 개로 나누기'] };
+  const NOTE_BODY = ['[가짜] 일차방정식 풀이 순서를 노트에 정리했습니다.', '[이미지 1 2]\n[가짜] 개념은 파란색, 예제는 빨간색으로 나눴습니다.', '[가짜] 집에서는 색펜 두 개로 나눠 적어 보세요.'].join('\n\n');
+  const noteDraft = (over = {}) => draft({ title: '[가짜] 색으로 나눈 일차방정식 노트', summary: '[가짜] 풀이 순서를 색으로 나눠 정리한 노트입니다.', body: NOTE_BODY, concept: null, cover_index: 1, ...over });
+  const noteRow = (id, over = {}, data = {}) =>
+    lookRow(id, { category: '학습노트 및 우수일기', title: '[가짜] 일차방정식 노트', template: 'study_note', images: NOTE_IMAGES, ...over }, { lesson: undefined, grade: undefined, activities: undefined, ...NOTE_DATA, photo_checks: NOTE_CHECKS, ...data });
+  for (const width of [360, 1280]) {
+    await scenario(`학습노트 AI ${width}px 점검1220 가-1 충분한 자료: 만들기 → 글(통과) → [이 글 쓰기] → 확인 요청(post_sources study_note)`, async () => {
+      const height = 844;
+      const page = await newPage(width, { height });
+      await fakeImages(page);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [noteRow(91)], post_sources: [] }, functions: { 'ai-write': () => noteDraft() } });
+      await openMake(page, base, 91);
+      assert.equal((await page.locator('[data-ai-intro]').textContent()).trim(), NOTE_TEXT.intro(2, 1));
+      assert.equal(await page.locator('[data-look-few]').count(), 0);
+      await checkScreen(page, `학습노트 만들기 ${width}`, width);
+      await checkBar(page, `학습노트 만들기 ${width}`, width, height);
+      await shot(page, `note-make-${width}.png`);
+      await make(page);
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      const [first] = calls(log);
+      assert.equal(first.template, 'study_note');
+      assert.equal(first.step, 'first');
+      assert.equal(first.post_id, 91);
+      assert.deepEqual(first.data, { strength: NOTE_DATA.strength, subject: '수학', unit: NOTE_DATA.unit, practice: NOTE_DATA.practice, photos: NOTE_IMAGES.map((i) => i.url) });
+      assert.equal(await page.locator('[data-look-concept]').count(), 0, '학습노트에 [참고] 안내');
+      await checkScreen(page, `학습노트 결과 ${width}`, width);
+      await shot(page, `note-result-${width}.png`);
+      await page.locator('[data-action="ai-use"]').click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await waitDrawn(page, 0);
+      assert.equal(await page.locator('[data-write-step="preview"] [data-field="title"]').inputValue(), '[가짜] 색으로 나눈 일차방정식 노트');
+      assert.equal(await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue(), NOTE_BODY);
+      assert.equal(await page.locator('[data-concept-check]').count(), 0);
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await request(page);
+      const saved = patches(log).at(-1).body;
+      assert.equal(saved.body, NOTE_BODY);
+      assert.equal(saved.template_data.concept, undefined);
+      assert.equal(saved.template_data.strength, NOTE_DATA.strength);
+      const src = log.filter((l) => l.table === 'post_sources' && l.method !== 'GET').at(-1)?.body;
+      assert.ok(src, 'post_sources 기록이 없습니다');
+      assert.equal(src.input.template, 'study_note');
+      assert.equal(src.input.data.strength, NOTE_DATA.strength);
+      assert.equal(src.ai_output.passed, true);
+    });
+  }
+
+  await scenario(`학습노트 AI 360px 점검1220 가-1 늦은 응답(${SLOW_MS / 1000}초씩): 되묻기 → 답 → 글을 끊지 않고 받는다`, async () => {
+    const page = await newPage(360);
+    await fakeImages(page);
+    const answer = { first: questions(), answers: noteDraft() };
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [noteRow(92, {}, { practice: [] })], post_sources: [] }, functions: { 'ai-write': slow((b) => answer[b.step]) } });
+    await openMake(page, base, 92);
+    assert.equal(await page.locator('[data-look-thin]').isVisible(), true, '자료가 적은데 안내 줄이 없습니다');
+    assert.equal((await page.locator('[data-look-thin]').textContent()).trim(), NOTE_TEXT.thin);
+    await make(page);
+    await page.locator('[data-look-ask], [data-ai-result]').first().waitFor({ timeout: SLOW_MS + 20_000 });
+    assert.equal(await page.locator('[data-ai-result]').count(), 0, '되묻기 대신 결과 상자(늦음 · 실패)가 보임');
+    assert.equal((await page.locator('[data-ai-busy]').textContent()).trim(), NOTE_TEXT.busy);
+    await page.locator('[data-look-q="q1"] [data-look-choice="1"]').click();
+    await page.locator('[data-look-q="q2"] [data-look-skip]').click();
+    await page.locator('[data-look-use]').click();
+    await page.locator('[data-ai-result]').waitFor({ timeout: SLOW_MS + 20_000 });
+    assert.equal(await page.locator('[data-ai-result]').getAttribute('data-ai-result'), 'passed', await page.locator('[data-ai-result]').innerText());
+    assert.deepEqual(calls(log).map((b) => [b.template, b.step]), [['study_note', 'first'], ['study_note', 'answers']]);
+    assert.deepEqual(calls(log)[1].data.answers.map((a) => a.answer), ['초6', null]);
+    assert.equal(log.filter((l) => l.method === 'FN-ABORTED').length, 0, '화면이 서버 함수 요청을 먼저 끊음');
+  });
+
+  const noteFails = [
+    { label: '스위치 꺼짐(기본 닫힘)', fn: () => ({ http: 503, body: { ok: false, reason: 'off', code: 'template_closed', message: '[가짜] 닫힘', run_id: null } }), want: 'failed-off' },
+    { label: '한도(구글)', fn: () => ({ http: 429, body: { ok: false, reason: 'limit_google', code: 'ai_limit_google', message: '[가짜] 한도', run_id: 5, tries_left: 2 } }), want: 'failed-limit_google' },
+  ];
+  for (const c of noteFails) {
+    await scenario(`학습노트 AI 360px 점검1220 가-1 ${c.label} → 쉬운 말 · [직접 쓰기로 계속] → 직접 써서 확인 요청`, async () => {
+      const page = await newPage(360);
+      await fakeImages(page);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [noteRow(93)], post_sources: [] }, functions: { 'ai-write': c.fn } });
+      await openMake(page, base, 93);
+      await make(page);
+      await page.locator(`[data-ai-result="${c.want}"]`).waitFor();
+      await shot(page, `note-${c.want}-360.png`);
+      await page.locator('[data-ai-result] [data-action="ai-direct"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await page.waitForFunction(() => document.activeElement?.getAttribute('data-field') === 'body');
+      await page.locator('[data-write-step="info"] [data-field="body"]').fill('[가짜] 직접 쓴 노트 글입니다.\n\n[이미지 1 2]');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-look-make]').waitFor();
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await request(page);
+      assert.equal(patches(log).at(-1).body.body, '[가짜] 직접 쓴 노트 글입니다.\n\n[이미지 1 2]');
+      assert.equal(log.filter((l) => l.table === 'post_sources' && l.method !== 'GET').length, 0, 'AI 글을 쓰지 않았는데 post_sources 기록');
+    });
+  }
+
+  for (const n of [0, 7]) {
+    for (const width of n ? [360] : [360, 1280]) {
+      await scenario(`학습노트 AI ${width}px 점검1220 가-1 사진 ${n}장: 만들기 걸음이 처음부터 까닭 + [사진 올리러 가기] · [AI 로 글 만들기] 없음`, async () => {
+        const page = await newPage(width);
+        await fakeImages(page);
+        const imgs = Array.from({ length: n }, (_, i) => ({ url: u(i + 1), alt: '', width: 1600, height: 1200, thumb: u(i + 1, true) }));
+        const checks = imgs.map((i) => ({ url: i.url, faces: 0, boxes: 0, auto: 0, none: true }));
+        const row = noteRow(94, { images: imgs }, { photo_checks: checks });
+        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [row], post_sources: [] }, functions: { 'ai-write': () => noteDraft() } });
+        await openMake(page, base, 94);
+        const few = page.locator(`[data-look-make] [data-look-few="${n}"]`);
+        assert.equal(await few.isVisible(), true, '까닭 줄이 없습니다');
+        assert.equal((await few.locator('p').textContent()).trim(), NOTE_TEXT.needPhotos(n));
+        assert.equal(await page.locator('[data-action="ai-make"]').count(), 0, '[AI 로 글 만들기]가 보입니다');
+        assert.equal(await page.locator('[data-action="ai-direct"]').isVisible(), true, '[직접 쓰기]가 없습니다');
+        await checkScreen(page, `학습노트 사진 ${n}장 ${width}`, width);
+        await shot(page, `note-few-photos-${n}-${width}.png`);
+        await page.getByRole('button', { name: LOOK_TEXT.goPhotos }).click();
+        await page.locator('[data-write-step="info"]').waitFor();
+        assert.equal(await page.evaluate(() => !!document.activeElement?.closest('[data-photos]')), true, '사진 칸으로 가지 않았습니다');
+        assert.equal(calls(log).length, 0, 'AI 를 불렀습니다');
+      });
+    }
+  }
+
+  await scenario('학습노트 AI 360px 점검1220 가-1 새 글: 좋은 점 줄을 임시 제목으로 먼저 임시저장 → post_id 로 부름 → [이 글 쓰기]', async () => {
+    const dialogs = [];
+    const page = await newPage(360, { onDialog: (d) => (dialogs.push(d.message()), d.accept()) });
+    const fx = await fakePhotos();
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-write': () => noteDraft() } });
+    await page.goto(`${base}/admin/write/?from=story`);
+    await page.locator('[data-template="study_note"]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.locator('[data-fact="strength"] [data-fact-input]').fill('[가짜] 새 노트 좋은 점');
+    await passMask(page, [fx.empty]);
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-look-make]').waitFor();
+    await make(page);
+    await page.locator('[data-ai-result="passed"]').waitFor();
+    const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
+    assert.equal(post.status, 'draft');
+    assert.equal(post.template, 'study_note');
+    assert.equal(post.title, '[가짜] 새 노트 좋은 점', '임시 제목 = 좋은 점 줄');
+    const [call] = calls(log);
+    assert.equal(call.template, 'study_note');
+    assert.equal(call.data.strength, '[가짜] 새 노트 좋은 점');
+    assert.deepEqual(call.data.photos, post.images.map((i) => i.url));
+    await page.locator('[data-action="ai-use"]').click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    assert.deepEqual(dialogs, [], '임시 제목뿐인데 바꿀지 물음');
+    assert.equal(await page.locator('[data-write-step="preview"] [data-field="title"]').inputValue(), '[가짜] 색으로 나눈 일차방정식 노트');
   });
 }
 

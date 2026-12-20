@@ -10,6 +10,8 @@
  *   class_look 을 모르는 옛 서버 · 꺼진 스위치는 ./ai-write.ts readResponse 의 실패(off · input · error …)로 읽힌다 — 화면은 [직접 쓰기로 계속].
  * - 물음 답(LookPick)은 화면 메모리에만 둔다(메모와 같은 원칙). 같은 물음 글이 다시 오면 앞서 고른 답을 채운다(rememberPicks).
  * - 프롬프트(지시 글)는 이 파일에 없다(서버 함수에만 — check 규칙 ai-prompt-marker).
+ * - 학습노트 및 우수일기(study_note — 관리자 점검 1220 (가) 1)도 같은 길이다. 요청 data 는 { strength(좋은 점), subject, unit(단원), practice[], photos, facts?, answers? }
+ *   이고 사진은 1~6장(STUDY_NOTE_AI), [참고] 개념 상자는 없다. 문구는 NOTE_TEXT(같은 열쇠는 LOOK_TEXT 를 쓴다).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { euroRo } from '../josa.ts';
@@ -24,6 +26,14 @@ const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is st
 const int = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
 
 export type LookStep = 'first' | 'answers' | 'again';
+/** 사진을 읽어 글을 만드는 틀(서버 look-request.ts LOOK_TEMPLATES 와 같은 값) */
+export type LookTemplate = 'class_look' | 'study_note';
+export const isLookTemplate = (t: unknown): t is LookTemplate => t === 'class_look' || t === 'study_note';
+/** 학습노트 AI 사진 수 · 입력 상한(서버 look-request.ts STUDY_NOTE_LIMITS · NOTE_INPUT 과 같은 값) */
+export const STUDY_NOTE_AI = { photosMin: 1, photosMax: 6, strength: 60, unit: 40, practice: 4, practiceLine: 60 } as const;
+/** 틀마다 AI 에 보낼 수 있는 사진 수 */
+export const lookPhotoRange = (t: LookTemplate): { min: number; max: number } =>
+  t === 'study_note' ? { min: STUDY_NOTE_AI.photosMin, max: STUDY_NOTE_AI.photosMax } : { min: CLASS_LOOK_LIMITS.photosMin, max: CLASS_LOOK_LIMITS.photosMax };
 
 /** 자료표 한 줄(서버 facts — 호출 1 이 사진에서 읽은 것, 가린 뒤). 선생님이 지운 줄은 다음 걸음에 보내지 않는다 */
 export interface LookFact {
@@ -177,8 +187,29 @@ export const LOOK_TEXT = {
     look_post_required: '글을 먼저 임시저장해야 AI 로 만들 수 있습니다. [임시저장]을 누른 뒤 다시 눌러 주세요.',
     look_center_only: '센터를 고른 글만 AI 로 만들 수 있습니다.',
     restart: '앞서 읽은 자료가 맞지 않아 처음부터 다시 만들어야 합니다. [처음부터 다시 만들기]를 눌러 주세요.',
+    note_center_only: '센터를 고른 글만 AI 로 만들 수 있습니다.',
   },
 } as const;
+
+/** 학습노트 및 우수일기 만들기 걸음 문구(관리자 점검 1220 (가) 1). 여기 없는 열쇠는 LOOK_TEXT 를 쓴다 */
+export const NOTE_TEXT = {
+  intro: (photos: number, lines: number) =>
+    `노트 사진 ${photos}장 · 좋은 점${lines ? ` · 따라 하기 · 메모 ${lines}줄` : ''}${euroRo(lines ? '줄' : '점')} 짧은 글을 만듭니다. AI 가 노트에 적힌 내용을 읽어 무엇을 어떻게 정리했는지, 좋은 점, 집에서 따라 하기를 씁니다. 노트에 없는 내용 · 점수 · 학생 정보는 쓰지 않고, 사진 속 이름 · 학교는 옮기지 않습니다.`,
+  thin: '노트 글씨가 잘 보이게 찍은 사진일수록 글이 정확해집니다. 메모에 노트에서 꼭 다룰 점을 적어도 됩니다.',
+  memoHelp: `노트 사진에 안 보이는 것(이 노트를 고른 까닭 · 정리한 과정)을 몇 줄로 적습니다. ${AI_INPUT_LIMITS.memo}자까지. 학생 이름 · 학교 · 점수는 적지 마세요. 이 기기에 보관하지 않습니다.`,
+  busy: '노트 사진을 읽고 글을 만드는 중입니다(최대 2분).',
+  saving: '노트 사진 가림 기록을 서버에 두려고 먼저 임시저장합니다.',
+  needLesson: '"이 노트의 좋은 점은 무엇인가요?"를 한 줄 넣어 주세요.',
+  needPhotos: (n: number) =>
+    n > STUDY_NOTE_AI.photosMax
+      ? `노트 사진은 ${STUDY_NOTE_AI.photosMax}장까지 AI 에 보냅니다. 지금 ${n}장입니다. 글에 쓸 사진만 남겨 주세요.`
+      : `가린 노트 사진을 ${STUDY_NOTE_AI.photosMin}장 이상 올려야 AI 로 만들 수 있습니다. 지금 ${n}장입니다.`,
+  short: '자료가 적어 짧게 만들었습니다. 좋은 점 · 메모를 더 넣고 다시 만들면 내용이 늘어납니다.',
+  useHelp: '[이 글 쓰기]를 누르면 제목 · 요약 · 본문에 넣고 미리보기로 갑니다.',
+  facts: (n: number) => `AI 가 노트 사진에서 읽은 것 ${n}줄`,
+} as const;
+/** 틀에 맞는 만들기 걸음 문구 */
+export const lookText = (t: LookTemplate) => (t === 'study_note' ? { ...LOOK_TEXT, ...NOTE_TEXT } : LOOK_TEXT);
 
 /** 처음부터 다시(자료표 · 물음 걸음이 깨짐) 코드 */
 const RESTART_CODES = ['look_bad_facts', 'look_no_facts', 'look_bad_step', 'look_bad_answers', 'look_no_answers'];
@@ -200,6 +231,8 @@ export function lookFailText(r: { reason: string; code?: string; message: string
 // ── 요청 만들기 ─────────────────────────────────────────
 
 export interface LookInput {
+  /** 없으면 수업 살펴보기 */
+  template?: LookTemplate;
   center_id: string | null;
   post_id: number | null;
   step: LookStep;
@@ -214,15 +247,19 @@ export interface LookInput {
   names?: NameAnswers;
 }
 export interface LookRequest {
-  template: 'class_look';
+  template: LookTemplate;
   center_id: string | null;
   post_id: number | null;
   step: LookStep;
+  /** 수업 살펴보기: lesson · grade · activities / 학습노트: strength · unit · practice */
   data: {
-    lesson: string;
+    lesson?: string;
+    strength?: string;
     subject: string;
-    grade: string;
-    activities: string[];
+    grade?: string;
+    activities?: string[];
+    unit?: string;
+    practice?: string[];
     photos: string[];
     facts?: LookFact[];
     answers?: LookAnswer[];
@@ -237,9 +274,14 @@ export interface LookRequest {
 export function lookActivities(templateData: unknown): string[] {
   return strs(obj(templateData).activities).slice(0, 6);
 }
-/** 한 일 · 메모를 합친 줄 수(빈 줄 빼고) — 처음 걸음 안내 · "자료 적음" 한 줄 */
-export function lookLines(templateData: unknown, memo: string): number {
-  return [...lookActivities(templateData), ...memo.split('\n')].filter((x) => x.trim() !== '').length;
+/** 학습노트 틀 자료의 집에서 따라 하기 줄(화면 칸 그대로) */
+export function notePractice(templateData: unknown): string[] {
+  return strs(obj(templateData).practice).slice(0, STUDY_NOTE_AI.practice);
+}
+/** 한 일(학습노트는 따라 하기) · 메모를 합친 줄 수(빈 줄 빼고) — 처음 걸음 안내 · "자료 적음" 한 줄 */
+export function lookLines(templateData: unknown, memo: string, template: LookTemplate = 'class_look'): number {
+  const lines = template === 'study_note' ? notePractice(templateData) : lookActivities(templateData);
+  return [...lines, ...memo.split('\n')].filter((x) => x.trim() !== '').length;
 }
 
 /**
@@ -249,17 +291,21 @@ export function lookLines(templateData: unknown, memo: string): number {
 export function buildLookRequest(o: LookInput): { request: LookRequest; masked: number; names: string[]; asks: AskItem[] } {
   const answers = o.names ?? noAnswers();
   const d = obj(o.templateData);
-  const lesson = str(d.lesson).slice(0, 60);
-  const acts = lookActivities(o.templateData).map((x) => x.slice(0, 60));
+  const note = o.template === 'study_note';
+  // 학습노트: 좋은 점이 첫 줄(서버 근거 m1), 단원 한 칸, 따라 하기 줄이 한 일 자리
+  const lesson = str(note ? d.strength : d.lesson).slice(0, 60);
+  const acts = (note ? notePractice(o.templateData) : lookActivities(o.templateData)).map((x) => x.slice(0, 60));
+  const unitRaw = note ? str(d.unit).slice(0, STUDY_NOTE_AI.unit) : '';
   const answerTexts = (o.answers ?? []).map((a) => (a.answer ?? '').slice(0, 60));
-  const texts = [lesson, ...acts, o.memo.slice(0, AI_INPUT_LIMITS.memo), (o.again ?? '').slice(0, AI_INPUT_LIMITS.againReason), ...answerTexts];
+  const texts = [lesson, ...acts, unitRaw, o.memo.slice(0, AI_INPUT_LIMITS.memo), (o.again ?? '').slice(0, AI_INPUT_LIMITS.againReason), ...answerTexts];
   const known = [...new Set(texts.flatMap((t) => maskInput(t, { asked: answers.names, notNames: answers.notNames }).names))];
   const one = (text: string, limit: number, field: string, item?: number) => {
     const m = maskMemo(text, limit, answers, field, known);
     return { ...m, asks: item === undefined ? m.asks : m.asks.map((a) => ({ ...a, item })) };
   };
-  const l = one(lesson, 60, 'lesson');
-  const a = acts.map((x, i) => (x.trim() ? one(x, 60, 'activity', i) : { text: '', masked: 0, names: [] as string[], asks: [] as AskItem[] }));
+  const l = one(lesson, 60, note ? 'strength' : 'lesson');
+  const a = acts.map((x, i) => (x.trim() ? one(x, 60, note ? 'practice' : 'activity', i) : { text: '', masked: 0, names: [] as string[], asks: [] as AskItem[] }));
+  const u = unitRaw.trim() ? one(unitRaw, STUDY_NOTE_AI.unit, 'unit') : { text: '', masked: 0, names: [] as string[], asks: [] as AskItem[] };
   const memo = one(o.memo, AI_INPUT_LIMITS.memo, 'memo');
   const again = o.again ? one(o.again, AI_INPUT_LIMITS.againReason, 'again') : null;
   const ans = (o.answers ?? []).map((x, i) => {
@@ -269,27 +315,29 @@ export function buildLookRequest(o: LookInput): { request: LookRequest; masked: 
   });
   const subject = str(d.subject) === '수학' || str(d.subject) === '과학' ? str(d.subject) : '';
   const request: LookRequest = {
-    template: 'class_look',
+    template: note ? 'study_note' : 'class_look',
     center_id: o.center_id,
     post_id: o.post_id,
     step: o.step,
-    data: { lesson: l.text, subject, grade: str(d.grade).trim().slice(0, 20), activities: a.map((x) => x.text), photos: [...o.photos] },
+    data: note
+      ? { strength: l.text, subject, unit: u.text, practice: a.map((x) => x.text).filter((x) => x.trim() !== ''), photos: [...o.photos] }
+      : { lesson: l.text, subject, grade: str(d.grade).trim().slice(0, 20), activities: a.map((x) => x.text), photos: [...o.photos] },
     memo: memo.text,
   };
   if (o.step !== 'first') request.data.facts = (o.facts ?? []).map((f) => ({ ...f, tools: [...f.tools] }));
   if (o.answers && o.answers.length) request.data.answers = ans.map((x) => x.out);
   if (again && again.text) request.again_reason = again.text;
-  const masked = l.masked + a.reduce((n, x) => n + x.masked, 0) + memo.masked + (again?.masked ?? 0) + ans.reduce((n, x) => n + x.masked, 0);
+  const masked = l.masked + u.masked + a.reduce((n, x) => n + x.masked, 0) + memo.masked + (again?.masked ?? 0) + ans.reduce((n, x) => n + x.masked, 0);
   if (masked > 0) request.screen_masked = masked;
   const seen = new Set<string>();
-  const asks = [...l.asks, ...a.flatMap((x) => x.asks), ...memo.asks, ...(again?.asks ?? []), ...ans.flatMap((x) => x.asks)].filter((x) => (seen.has(x.key) ? false : (seen.add(x.key), true)));
+  const asks = [...l.asks, ...u.asks, ...a.flatMap((x) => x.asks), ...memo.asks, ...(again?.asks ?? []), ...ans.flatMap((x) => x.asks)].filter((x) => (seen.has(x.key) ? false : (seen.add(x.key), true)));
   // 이 요청 글(자료표 포함)에 나오는 낱말의 답만 서버로(50개까지 — 서버 상한)
   const raw = [...texts, ...(o.answers ?? []).map((x) => x.question), JSON.stringify(o.facts ?? [])].join('\n').replace(/\s+/g, '');
   const inText = (k: string) => seen.has(k) || raw.includes(k);
   const yes = answers.names.filter(inText).slice(0, 50);
   const no = answers.notNames.filter(inText).slice(0, 50);
   if (yes.length || no.length) request.name_answers = { names: yes, not_names: no };
-  const names = [...new Set([...l.names, ...a.flatMap((x) => x.names), ...memo.names, ...(again?.names ?? []), ...ans.flatMap((x) => x.names)])];
+  const names = [...new Set([...l.names, ...u.names, ...a.flatMap((x) => x.names), ...memo.names, ...(again?.names ?? []), ...ans.flatMap((x) => x.names)])];
   return { request, masked, names, asks };
 }
 
