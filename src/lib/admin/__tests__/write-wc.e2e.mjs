@@ -332,6 +332,12 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await page.locator('[data-memo-key="ev.title"]').count(), 0, '제목을 적어도 "메모에 없음"이 남습니다');
       await page.locator('[data-field="title"]').fill('');
       await page.locator('[data-memo-undo]').click();
+      // 1-2) PR #287 채점 B1: 행사 이름은 없고 행사 낱말이 든 안내 줄만 있음 → 그 줄을 제목으로 넣지 않고 "메모에 없음"
+      await run('1월 10일 오후 2시 3층\n행사 당일 주차 어려움');
+      assert.equal(await page.locator('[data-field="title"]').inputValue(), '', '안내 줄이 제목으로 들어갔습니다');
+      assert.equal(await page.locator('[data-memo-key="ev.title"] [data-memo-hint="ev.title"]').isVisible(), true, '제목 칸에 무엇을 넣을지가 없습니다');
+      await shotWc(page, `7-event-title-notice-${width}.png`);
+      await page.locator('[data-memo-undo]').click();
       // 2) 행사 이름만 든 줄: 제목을 채우고 노란 칸 아님
       await run('겨울방학 영재원 대비 설명회\n1월 16일 토 오전 10시 30분\n3층 강의실\n중1~2 학부모 정원 30명');
       assert.equal(await page.locator('[data-field="title"]').inputValue(), '겨울방학 영재원 대비 설명회');

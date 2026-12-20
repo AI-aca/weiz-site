@@ -1367,6 +1367,12 @@ const EVENT_TITLE_WORD = /설명회|간담회|행사|특강|캠프|발표회|대
 const TITLE_LABEL = /^\s*(?:제목|행사\s*명|행사\s*이름|설명회\s*명|주제)\s*[:：]\s*(.+?)\s*$/;
 /** 줄 앞 머리표(- · * · • · 1. · ① · [공지])와 끝 기호 */
 const TITLE_TRIM = /^[\s\-*•·▶▷■□◆◇○●>#\d.)①-⑳]*(?:\[[^\]]*\]\s*)?|[\s,·:：\-–—/|]+$/g;
+/** 행사 낱말로 끝나는 이름(…설명회 · …간담회) — 줄 전체가 이것뿐일 때만 짐작 없이 넣는다(PR #287 채점 B1) */
+const TITLE_END = new RegExp(`(?:${EVENT_TITLE_WORD.source})$`);
+/** 안내 · 주의 · 문의 문장(주차 · 준비물 · 문의 · 상담 가능 · "…입니다") — 행사 낱말이 들어도 제목이 아니다(PR #287 채점 B1 · N2) */
+const TITLE_NOTICE = /주차|준비물|문의|연락|전화|주의|유의|참고|신청|접수|마감|상담|가능|불가|어렵|어려|바랍니다|주세요|하세요|드립니다|입니다|합니다|습니다|됩니다|\d{2,3}-\d{3,4}-\d{4}/;
+/** 방 이름(세미나실 · 대회의실 · 체험학습실 · 행사장 B홀) — 장소이지 행사 이름이 아니다(PR #287 채점 N1) */
+const TITLE_ROOM = /(?:실|홀|룸|강당|교실|행사장)(?:\s*[A-Za-z0-9]+\s*(?:홀|호|관)?)?$/;
 /** 날짜 · 시각을 뺀 뒤 남는 요일 괄호 · 오전 오후 · 이름표 낱말 */
 const TITLE_LEFTOVER = /\(\s*[월화수목금토일](?:요일)?\s*\)|(?:^|\s)(?:오전|오후|일시|장소|대상|정원|시간|날짜|때|곳)\s*[:：]?(?=\s|$)/g;
 
@@ -1374,7 +1380,9 @@ const TITLE_LEFTOVER = /\(\s*[월화수목금토일](?:요일)?\s*\)|(?:^|\s)(?:
  * 설명회 · 간담회 · 행사 메모에서 제목(행사 이름)을 읽는다(방문자 아닌 관리자 점검 1220 (가) 7 — 메모 채우기가 제목을 채우지 않아 [다음]에서 막힘).
  * - "제목: …" 같은 이름표 줄이 있으면 그 값(짐작 아님).
  * - 아니면 행사 낱말(EVENT_TITLE_WORD)이 든 첫 줄에서 읽은 값(날짜 · 시각 · 장소 · 대상 · 정원 · 준비물)을 빼고, 쉼표 · 가운뎃점 등으로 나눈
- *   조각 가운데 행사 낱말이 든 것. 줄이 그 조각 하나뿐이면 짐작 아님, 줄에서 떼어 냈으면 guess 'title'(노란 칸).
+ *   조각 가운데 행사 낱말이 든 것(방 이름 — 세미나실 · 행사장 B홀 — 은 빼고).
+ * - 안내 · 주의 · 문의 줄("행사 당일 주차 어려움" · "모임 뒤 개별 상담 가능" · "이번 설명회는 …입니다")은 제목으로 쓰지 않고 다음 줄을 본다(PR #287 채점 B1).
+ * - 짐작 없이 넣는 것은 줄 전체가 행사 낱말로 끝나는 이름 하나뿐일 때만. 줄에서 떼어 냈거나 행사 낱말로 끝나지 않으면 guess 'title'(노란 칸).
  * - 못 찾으면 undefined(지어내지 않는다 — 화면은 제목 칸에 무엇을 넣을지 알린다).
  */
 export function readEventTitle(read: MemoRead): Found<string> | undefined {
@@ -1404,11 +1412,16 @@ export function readEventTitle(read: MemoRead): Found<string> | undefined {
       .split(/[,，、·/|]|\s[-–—]\s/)
       .map((p) => p.replace(TITLE_TRIM, '').replace(/\s+/g, ' ').trim())
       .filter(Boolean);
-    const hit = parts.find((p) => EVENT_TITLE_WORD.test(p));
+    const hit = parts.find((p) => EVENT_TITLE_WORD.test(p) && !TITLE_ROOM.test(p));
     if (!hit || hit.length < 2) continue;
-    const value = hit.slice(0, 60);
     const whole = raw.replace(TITLE_TRIM, '').replace(/\s+/g, ' ').trim();
-    return { value, start: lineStart, end: lineStart + raw.length, quote: raw.trim(), guess: value === whole ? [] : ['title'] };
+    // 안내 · 주의 줄: 조각이 행사 낱말로 끝나는 이름이 아니면서 안내 말이 들었거나, 조각을 떼어 낸 줄에 안내 말이 있으면 건너뛴다
+    // ("입시 상담 설명회"처럼 줄 전체가 이름이면 그대로)
+    if (TITLE_NOTICE.test(hit) && !TITLE_END.test(hit)) continue;
+    if (hit !== whole && TITLE_NOTICE.test(raw)) continue;
+    const value = hit.slice(0, 60);
+    const sure = value === whole && TITLE_END.test(value);
+    return { value, start: lineStart, end: lineStart + raw.length, quote: raw.trim(), guess: sure ? [] : ['title'] };
   }
   return undefined;
 }

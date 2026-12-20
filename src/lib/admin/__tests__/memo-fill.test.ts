@@ -253,6 +253,34 @@ test('설명회 제목(관리자 점검 1220 (가) 7): 행사 이름 줄 → 제
   assert.equal(plan.marks.get(EVENT_TITLE_KEY)?.state, 'missing');
   assert.match(MISSING_HINT[EVENT_TITLE_KEY], /^메모에서 행사 이름\(설명회 · 간담회 · 행사 …\)을 찾지 못했습니다\. 제목 칸에 적어 주세요\. 예: /);
   assert.equal(markLabel(EVENT_TITLE_KEY), '제목');
+  // PR #287 채점 B1 · N1 · N2: 행사 낱말이 든 안내 · 주의 · 문의 줄과 방 이름은 제목이 아니다 — 넣지 않고 missing(무엇을 넣을지)
+  for (const memo of [
+    '1월 10일 오후 2시 3층\n행사 당일 주차 어려움',
+    '1월 10일 오후 2시 3층\n모임 뒤 개별 상담 가능',
+    '설명회 문의 010-1234-5678 1월 10일',
+    '안녕하세요, 이번 설명회는 1월 10일 오후 2시입니다',
+    '1월 10일 오후 2시 세미나실 정원 30명',
+    '1월 10일 오후 2시 대회의실',
+    '1월 10일 오후 2시 체험학습실',
+    '1월 10일 오후 2시 행사장 B홀',
+    '설명회 준비물: 필기도구',
+  ]) {
+    ev = readEvent(memo, BASE);
+    assert.equal(ev.title, undefined, `${memo} → ${JSON.stringify(ev.title)}`);
+    assert.equal(planEventFill(EMPTY_EVENT_FORM, ev, BASE.base, { title: '' }).marks.get(EVENT_TITLE_KEY)?.state, 'missing', memo);
+  }
+  // 줄 전체가 행사 낱말로 끝나는 이름이면 안내 말("상담")이 들어도 이름
+  ev = readEvent('입시 상담 설명회\n1월 10일 10시', BASE);
+  assert.equal(ev.title?.value, '입시 상담 설명회');
+  assert.deepEqual(ev.title?.guess, []);
+  // 안내 줄 뒤에 이름 줄이 있으면 이름 줄을 쓴다
+  ev = readEvent('행사 당일 주차 어려움\n신입생 학부모 간담회\n1월 10일 10시', BASE);
+  assert.equal(ev.title?.value, '신입생 학부모 간담회');
+  assert.deepEqual(ev.title?.guess, []);
+  // 행사 낱말로 끝나지 않는 이름(근거가 약함)은 넣더라도 노란 칸
+  ev = readEvent('겨울방학 수학 캠프 1기\n1월 10일 10시', BASE);
+  assert.equal(ev.title?.value, '겨울방학 수학 캠프 1기');
+  assert.deepEqual(ev.title?.guess, ['title']);
   // 보관본의 노란 칸에도 제목이 남는다(키 꼴)
   assert.deepEqual(pendingFrom([{ key: EVENT_TITLE_KEY, value: '겨울방학 입시 설명회', guess: ['title'] }]), [{ key: 'ev.title', value: '겨울방학 입시 설명회', guess: ['title'] }]);
 });
