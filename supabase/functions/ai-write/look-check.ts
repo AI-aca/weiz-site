@@ -28,8 +28,9 @@
  */
 import { AI_LIMITS_FOR, aiTextCheck, CLASS_LOOK_LIMITS as LL, maskInput, type AiGuardContext, type AllowedHit } from '../_shared/ai-guard.ts';
 import { otherOrgs } from '../ai-extract/verify.ts';
+import { NOTE_RULE_WHY, noteRuleHits } from './note-rules.ts';
 import { toneGuard } from './handler.ts';
-import { factSources, lookAllowTerms, readFact, teacherSources, type LookFact, type LookSource, type MaskedLook } from './look-request.ts';
+import { factSources, lookAllowTerms, lookLimits, readFact, STUDY_NOTE_AI_LIMITS, teacherSources, type LookFact, type LookSource, type LookTemplate, type MaskedLook } from './look-request.ts';
 import { extraOrgs, measureAllowed, notFormalEndings, RESULT_WORD_RE, teacherMeasures, unsupportedThings } from './look-rules.ts';
 import { REACTION_STEMS } from './look-prompt.ts';
 
@@ -138,7 +139,7 @@ export function coverIndexOf(v: unknown, photoCount: number): number {
   return isInt(v) && v >= 1 && v <= photoCount ? v : 1;
 }
 
-function draftOf(v: unknown, photoCount: number): LookDraft | null | 'bad' {
+function draftOf(v: unknown, photoCount: number, template: LookTemplate = 'class_look'): LookDraft | null | 'bad' {
   if (v === undefined || v === null) return null;
   if (!isRecord(v) || !isStr(v.title) || !isStr(v.summary) || !Array.isArray(v.steps)) return 'bad';
   const intro = sentences(v.intro);
@@ -152,7 +153,8 @@ function draftOf(v: unknown, photoCount: number): LookDraft | null | 'bad' {
     steps.push({ photos: s.photos as number[], sentences: ss });
   }
   if (steps.length === 0) return 'bad';
-  const c = concept(v.concept);
+  // 학습노트는 [참고] 개념 상자가 없다 — AI 가 넣어도 버린다
+  const c = template === 'study_note' ? null : concept(v.concept);
   if (c === 'bad') return 'bad';
   return { title: v.title, summary: v.summary, intro, steps, closing, concept: c, cover_index: coverIndexOf(v.cover_index, photoCount) };
 }
@@ -163,9 +165,17 @@ function draftOf(v: unknown, photoCount: number): LookDraft | null | 'bad' {
  *   물음도 글도 없으면 null. allowQuestions false(이 글에서 이미 물음을 냄)면 물음은 버리고(dropped) 글이 있어야 한다.
  *   호출 2 · 다시 만들기: 글이 있어야 한다(물음 칸은 읽지 않는다 — 되묻기는 한 번).
  */
-export function parseLookOutput(raw: unknown, step: MaskedLook['step'], photoCount: number, requestFacts: readonly LookFact[], allowQuestions = true): LookOutput | null {
+export function parseLookOutput(
+  raw: unknown,
+  step: MaskedLook['step'],
+  photoCount: number,
+  requestFacts: readonly LookFact[],
+  allowQuestions = true,
+  template: LookTemplate = 'class_look',
+): LookOutput | null {
   if (!isRecord(raw)) return null;
-  const draft = draftOf(raw.draft, photoCount);
+  const V = lookLimits(template);
+  const draft = draftOf(raw.draft, photoCount, template);
   if (draft === 'bad') return null;
   const dropped = { facts: 0, groups: 0, questions: 0, choices: 0 };
   if (step !== 'first') {
@@ -183,8 +193,8 @@ export function parseLookOutput(raw: unknown, step: MaskedLook['step'], photoCou
   const used = new Set<number>();
   for (const g of Array.isArray(raw.groups) ? raw.groups : []) {
     const ok =
-      Array.isArray(g) && g.length >= 1 && g.length <= LL.groupMax && g.every((n) => isInt(n) && n >= 1 && n <= photoCount && !used.has(n)) && new Set(g).size === g.length;
-    if (!ok || groups.length >= LL.stepsMax + 2) {
+      Array.isArray(g) && g.length >= 1 && g.length <= V.groupMax && g.every((n) => isInt(n) && n >= 1 && n <= photoCount && !used.has(n)) && new Set(g).size === g.length;
+    if (!ok || groups.length >= V.stepsMax + 2) {
       dropped.groups += 1;
       continue;
     }
@@ -384,11 +394,7 @@ const WHY = {
   friends: '학생은 "학생", "학생들"로 부릅니다("친구들"은 쓰지 않음 — docs/19).',
   photos_bad: '없는 사진 번호입니다.',
   photos_twice: '같은 사진을 두 단계에 넣었습니다.',
-  photos_size: `사진 묶음은 ${LL.groupMax}장까지입니다.`,
   photos_empty: '사진이 없는 단계입니다.',
-  steps: `활동 단계는 ${LL.stepsMax}개까지입니다.`,
-  intro: `도입은 띄어쓰기를 빼고 ${LL.intro}자까지입니다.`,
-  closing: `마무리는 띄어쓰기를 빼고 ${LL.closing}자까지입니다.`,
   concept: `[참고] 글(정의 · 원리 · 생활 예)은 띄어쓰기를 빼고 ${LL.concept}자까지입니다.`,
   examples: `생활 예는 ${LL.examples}개까지입니다.`,
   topic_title: '[참고] 제목과 정의에 주제 낱말이 들어가야 합니다.',
@@ -398,11 +404,26 @@ const WHY = {
   card_kind: '카드 종류는 비교(compare) · 흐름(flow) 가운데 하나입니다.',
   empty: '비어 있습니다.',
   ending: '문장은 합니다체(…습니다 · …ㅂ니다)로 끝냅니다(반말 · 명사형 끝 없음 — docs/19).',
-  results: '수업 살펴보기 글에는 본사 · 합격 · 실적 이야기를 쓰지 않습니다.',
+  results: '이 글에는 본사 · 합격 · 실적 이야기를 쓰지 않습니다.',
   name: '사람 이름일 수 있는 낱말입니다. 이름이면 빼고, 이름이 아니면 "이름 아님"으로 답해 주세요.',
   unsupported: '근거 줄과 선생님 글에 없는 도구 · 재료 · 결과 낱말입니다. 실제 수업에 있었는지 확인해 주세요.',
-  body_short: `본문이 ${LL.bodyMin}자(띄어쓰기 포함)보다 짧습니다. 목표는 ${LL.bodyWantMin}~${LL.bodyWantMax}자입니다. 한 일 · 메모를 더 적어 다시 만들 수 있습니다.`,
 } as const;
+
+/** 틀마다 다른 한도가 들어간 이유 글(수업 살펴보기 · 학습노트) */
+function whyFor(template: LookTemplate) {
+  const V = lookLimits(template);
+  const note = template === 'study_note';
+  return {
+    photos_size: `사진 묶음은 ${V.groupMax}장까지입니다.`,
+    steps: `${note ? '노트 설명 단계' : '활동 단계'}는 ${V.stepsMax}개까지입니다.`,
+    intro: `도입은 띄어쓰기를 빼고 ${V.intro}자까지입니다.`,
+    closing: `마무리는 띄어쓰기를 빼고 ${V.closing}자까지입니다.`,
+    body_short: `본문이 ${V.bodyMin}자(띄어쓰기 포함)보다 짧습니다. 목표는 ${V.bodyWantMin}~${V.bodyWantMax}자입니다. ${note ? '좋은 점 · 메모' : '한 일 · 메모'}를 더 적어 다시 만들 수 있습니다.`,
+  };
+}
+
+/** 점수 · 등수 · 성적 낱말(학습노트) — 규칙은 ./note-rules.ts(화면과 같은 글자) */
+export { NOTE_SCORE_RE } from './note-rules.ts';
 
 const squashSpace = (s: string) => s.normalize('NFC').replace(/\s+/g, '');
 
@@ -426,18 +447,23 @@ function whereOf(sentence: string, parts: readonly { where: string; text: string
  * 자료가 적은지로 정한다 — 물음을 모두 건너뜀 · 단계 3개 미만 · 사진 3장 미만, 또는 한 일과 메모가 합쳐 2줄 이하이고 답한 물음이 없는데 본문이 목표 하한(500자) 미만.
  * 자료가 있는데 본문이 하한에 못 미치면 short 가 아니라 경고 look_body_short(checkLook). 메모가 적어도 사진으로 충분히 쓴 글은 short 가 아니다.
  */
-export function lookShort(data: Pick<MaskedLook, 'activities' | 'memoLines' | 'answers' | 'photoCount'>, steps: number, textLen: number): boolean {
-  const lines = [...data.activities, ...data.memoLines].filter((x) => x.trim() !== '').length;
+export function lookShort(data: Pick<MaskedLook, 'activities' | 'memoLines' | 'answers' | 'photoCount'> & { template?: LookTemplate; practice?: string[] }, steps: number, textLen: number): boolean {
+  const V = lookLimits(data.template ?? 'class_look');
+  const lines = [...data.activities, ...(data.practice ?? []), ...data.memoLines].filter((x) => x.trim() !== '').length;
   const answered = data.answers.filter((a) => a.answer !== null).length;
   const skippedAll = data.answers.length > 0 && answered === 0;
-  const thinShort = lines <= 2 && answered === 0 && textLen < LL.bodyWantMin;
-  return skippedAll || thinShort || steps < LL.stepsMin || data.photoCount < LL.photosMin;
+  // 학습노트는 좋은 점 한 줄 + 노트 사진이 기본 자료다 — 줄 수로 짧게 표시하지 않고 길이로만 본다
+  const thinShort = data.template === 'study_note' ? answered === 0 && textLen < V.bodyMin : lines <= 2 && answered === 0 && textLen < V.bodyWantMin;
+  return skippedAll || thinShort || steps < V.stepsMin || data.photoCount < V.photosMin;
 }
 
 /** 넉넉한 길이(개념 검사는 길이를 따로 본다) */
 const NO_LIMIT = { title: 100000, summary: 100000, paragraph: 100000, paragraphs: 100000, body: 100000 } as const;
 
 export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult {
+  const template: LookTemplate = ctx.data.template === 'study_note' ? 'study_note' : 'class_look';
+  const V = lookLimits(template);
+  const W = whyFor(template);
   const hits: LookHit[] = [];
   const add = (rule: string, field: LookField, where: string, sentence: string, match: string, why: string, level: 'block' | 'warn' = 'block') =>
     hits.push({ rule, field, where, sentence, match, why, level });
@@ -463,7 +489,7 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
   };
 
   // 1) 공용 검사(원칙 1 · 금지 문구 · 개인정보 · 보이지 않는 글자 · 본사 실적 · 길이) + 말투
-  const main = aiTextCheck({ title: d.title, summary: d.summary, body }, { ...ctx.guard, limits: AI_LIMITS_FOR('class_look') });
+  const main = aiTextCheck({ title: d.title, summary: d.summary, body }, { ...ctx.guard, limits: template === 'study_note' ? STUDY_NOTE_AI_LIMITS : AI_LIMITS_FOR('class_look') });
   for (const h of main.hits) {
     if (measured(h, h.field)) continue;
     const field = h.field === 'heading' ? 'body' : h.field;
@@ -523,6 +549,8 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     for (const m of text.matchAll(/[!！]/g)) add('look_voice', t.field, t.where, text, m[0], WHY.exclaim);
     for (const m of text.matchAll(/친구/g)) add('look_voice', t.field, t.where, text, m[0], WHY.friends);
     for (const m of text.matchAll(RESULT_WORD_RE)) add('look_results', t.field, t.where, text, m[0], WHY.results);
+    // 학습노트: 학교 · 반 · 등급 · 점수 · 등수는 선생님 글(사람이 넣은 칸 · 메모 · 답)에 있을 때만 — 사진 자료표는 근거로 치지 않는다(PR #288 채점 B1, ./note-rules.ts)
+    if (template === 'study_note') for (const x of noteRuleHits(text, teacherText)) add(x.rule, t.field, t.where, text, x.match, NOTE_RULE_WHY[x.rule]);
     // AI 글 규칙(aiText — 이름 모양 · 성 + 두 글자 꼴만 묻는다. 확실 · 답한 이름은 그대로)
     for (const x of maskInput(text, { names: ctx.guard.knownNames ?? [], notNames: ctx.guard.notNames ?? [], aiText: true }).suspects) {
       // 선생님 글에 이미 있던 낱말은 입력 쪽에서 같은 판별을 거쳤다(이름이면 그때 물었다) — AI 가 새로 들인 낱말만 묻는다
@@ -549,18 +577,18 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
   d.steps.forEach((s, i) => {
     const where = `step${i + 1}`;
     if (s.photos.length === 0) add('photos', 'body', where, '', '0장', WHY.photos_empty);
-    if (s.photos.length > LL.groupMax) add('photos', 'body', where, '', `${s.photos.length}장`, WHY.photos_size);
+    if (s.photos.length > V.groupMax) add('photos', 'body', where, '', `${s.photos.length}장`, W.photos_size);
     for (const n of s.photos) {
       if (n < 1 || n > ctx.data.photoCount) add('photos', 'body', where, '', String(n), WHY.photos_bad);
       else if (seen.has(n)) add('photos', 'body', where, '', String(n), WHY.photos_twice);
       seen.add(n);
     }
   });
-  if (d.steps.length > LL.stepsMax) add('steps', 'body', 'body', '', `단계 ${d.steps.length}개`, WHY.steps);
+  if (d.steps.length > V.stepsMax) add('steps', 'body', 'body', '', `단계 ${d.steps.length}개`, W.steps);
   const introLen = visible(para(d.intro));
-  if (introLen > LL.intro) add('length', 'body', 'intro', para(d.intro), `${introLen}자`, WHY.intro);
+  if (introLen > V.intro) add('length', 'body', 'intro', para(d.intro), `${introLen}자`, W.intro);
   const closingLen = visible(para(d.closing));
-  if (closingLen > LL.closing) add('length', 'body', 'closing', para(d.closing), `${closingLen}자`, WHY.closing);
+  if (closingLen > V.closing) add('length', 'body', 'closing', para(d.closing), `${closingLen}자`, W.closing);
 
   // 5) [참고]: 공용 검사(길이는 따로) · 말투 걸림 · 주제 낱말 · 길이 · 카드
   if (c) {
@@ -642,8 +670,8 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
   const textLen = [...body].length;
   const short = lookShort(ctx.data, d.steps.length, textLen);
   // 자료가 있는데(짧게 표시가 아닌데) 본문이 하한에 크게 못 미치면 경고만 남긴다(막지 않음 — 다시 부르면 돈이 든다, 실제 AI 1판 F6-2 323자)
-  if (!short && textLen < LL.bodyMin) {
-    unique.push({ rule: 'look_body_short', field: 'body', where: 'body', sentence: '', match: `${textLen}자`, why: WHY.body_short, level: 'warn' });
+  if (!short && textLen < V.bodyMin) {
+    unique.push({ rule: 'look_body_short', field: 'body', where: 'body', sentence: '', match: `${textLen}자`, why: W.body_short, level: 'warn' });
   }
   return { passed: unique.every((h) => h.level === 'warn'), hits: unique, allowed, nameSuspects, evidence, short };
 }

@@ -416,7 +416,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   }
 
   // 4-1) 수업 살펴보기는 사진 관문 · 자료표 · 물음이 따로라 look-handler.ts 로(계획서 Kc7Lq2Wx9Tn4Rb8 6-2)
-  if (req.template === 'class_look') {
+  if (req.template === 'class_look' || req.template === 'study_note') {
     return handleLook({ req: req as AiRequest & { data: LookData }, deps, admin, userId, config, centerName, savedChecks });
   }
 

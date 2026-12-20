@@ -1,5 +1,5 @@
 /**
- * 수업 살펴보기(class_look) 흐름 — handler.ts 가 부른 사람 · 동작 방식 · 연 틀 · 자기 센터 · 글 확인을 마친 뒤 여기로 보낸다.
+ * 수업 살펴보기(class_look) · 학습노트 및 우수일기(study_note — 같은 길, 지시 · 한도 · 검사 일부만 다름) 흐름 — handler.ts 가 부른 사람 · 동작 방식 · 연 틀 · 자기 센터 · 글 확인을 마친 뒤 여기로 보낸다.
  * 요청 · 응답 약속 표는 handler.ts 머리말 "수업 살펴보기" 절.
  *
  *   사진 관문(주소 · 저장된 가림 기록) → 가리기 → (이름 의심이면 확인 필요) → 기록 크기 → [호출 1 만] 사진 읽기
@@ -8,7 +8,7 @@
  * 사진은 기록 시작 전에 읽는다(읽기 실패가 횟수를 쓰지 않게). 사진 주소 · 바이트는 기록(ai_runs)에 남기지 않는다(가림 기록 숫자만).
  */
 import type { AiGuardContext } from '../_shared/ai-guard.ts';
-import { CLASS_LOOK_PROMPT_VERSION, GEMINI_ENDPOINT, MODEL, type AiConfig } from './config.ts';
+import { CLASS_LOOK_PROMPT_VERSION, GEMINI_ENDPOINT, MODEL, STUDY_NOTE_PROMPT_VERSION, type AiConfig } from './config.ts';
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type DbError } from './errors.ts';
 import { fakeFetch } from './fake.ts';
 import { callGemini, type GeminiResult, type Usage } from './gemini.ts';
@@ -16,6 +16,7 @@ import { fail, forLog, INPUT_LOG_MAX_BYTES, jsonBytes, toneGuard, type AdminRow,
 import { checkLook, conceptData, listSuspects, lookBody, maskOutputLists, parseLookOutput, SHORT_MESSAGE, textParagraphs, type LookDraft, type LookHit } from './look-check.ts';
 import { photoGate, readPhotos, type PhotoPart } from './look-photos.ts';
 import { lookRequestBody } from './look-prompt.ts';
+import { noteRequestBody } from './note-prompt.ts';
 import { lookAllowTerms, maskLook, type LookData } from './look-request.ts';
 import { INPUT_MESSAGE, type AiRequest } from './request.ts';
 
@@ -115,10 +116,10 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
       p_user_role: admin.role,
       p_center_id: req.center_id,
       p_post_id: req.post_id,
-      p_template: 'class_look',
+      p_template: data.template,
       p_model: MODEL,
       p_thinking_level: config.thinkingLevel,
-      p_prompt_version: CLASS_LOOK_PROMPT_VERSION,
+      p_prompt_version: data.template === 'study_note' ? STUDY_NOTE_PROMPT_VERSION : CLASS_LOOK_PROMPT_VERSION,
       p_mode: config.mode,
       p_input_masked: inputMasked,
       p_memo_masked: m.memo,
@@ -149,7 +150,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
       fetch: config.mode === 'fake' ? fakeFetch : deps.fetch,
       url: GEMINI_ENDPOINT(MODEL),
       apiKey: config.mode === 'fake' ? '' : (deps.env.GEMINI_API_KEY ?? '').trim(),
-      body: lookRequestBody(m, config.thinkingLevel, photos),
+      body: data.template === 'study_note' ? noteRequestBody(m, config.thinkingLevel, photos) : lookRequestBody(m, config.thinkingLevel, photos),
       now: deps.now,
       sleep: deps.sleep,
       deadlineMs: deps.deadlineMs,
@@ -167,7 +168,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
   }
 
   // 7) 응답 해석
-  const out = parseLookOutput(result.draft.raw, data.step, data.photos.length, m.data.facts);
+  const out = parseLookOutput(result.draft.raw, data.step, data.photos.length, m.data.facts, true, data.template);
   if (!out) {
     await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: null, p_error_code: 'bad_output_shape', p_http_status: result.status, ...tokens });
     deps.log('ai_bad_output_shape');

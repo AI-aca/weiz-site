@@ -221,10 +221,10 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
         if (t.code === 'class_open') {
           await page.getByText('반 목록을 고치세요', { exact: false }).waitFor();
           assert.equal(await page.getByText('제목을 입력하세요.').count(), 0, '학급개설안내 2걸음에서 제목을 요구함');
-        } else if (t.code === 'class_look') {
-          // 수업 살펴보기(화면 P5): 제목도 만들기 걸음에서 AI 로 만들 수 있어 필수 한 줄(어떤 수업)부터 본다
+        } else if (t.code === 'class_look' || t.code === 'study_note') {
+          // 수업 살펴보기(화면 P5) · 학습노트(관리자 점검 1220 (가) 1): 제목도 만들기 걸음에서 AI 로 만들 수 있어 필수 한 줄(어떤 수업)부터 본다
           await page.locator(`[data-fact-error="${t.need.key}"]:not([hidden])`).waitFor();
-          assert.equal(await page.getByText('제목을 입력하세요.').count(), 0, '수업 살펴보기 2걸음에서 제목을 요구함');
+          assert.equal(await page.getByText('제목을 입력하세요.').count(), 0, `${t.label} 2걸음에서 제목을 요구함`);
         } else {
           await page.locator('[data-field-error]').getByText('제목을 입력하세요.').waitFor();
           assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'title');
@@ -255,7 +255,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
           assert.equal(await page.locator('[data-more="class_open"]').evaluate((d) => d.open), false, '학급개설안내 본문 · 사진이 펼쳐져 있습니다');
           await page.locator('[data-more="class_open"] > summary').click();
           await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 안내 문장입니다.');
-        } else if (t.code === 'class_look') {
+        } else if (t.code === 'class_look' || t.code === 'study_note') {
           // 본문은 확인 요청 때만 본다(비우면 만들기 걸음에서 AI 로) — 여기서는 직접 쓴다
           await page.locator('[data-write-step] [data-field="body"]').fill(`가짜 시험 본문입니다. ${t.label}`);
           if (needPhotos(t.code).length) await passMask(page, needPhotos(t.code));
@@ -271,6 +271,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
           await shot(page, `info-${t.code}-${width}.png`);
         }
         await page.getByRole('button', { name: '다음', exact: true }).click();
+        // 학습노트는 본문을 직접 쓰면 만들기 걸음을 건너뛴다(PR #288 채점 감점 — 직접 쓰기 걸음 수 그대로)
         if (t.code === 'class_open' || t.code === 'class_look') {
           // 만들기 걸음(AI): 부르지 않고 직접 쓴 제목 · 본문으로 다음
           await page.locator('[data-write-step="make"]').waitFor();

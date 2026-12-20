@@ -2,7 +2,7 @@
  * ai-write 요청 검사 · 가리기(계획서 1-B 요청 모양 · 3 · 4, 1-C "입력 가리기"). 순수 모듈.
  *
  * 요청 { template, center_id, post_id, data, memo, again_reason? }
- *   template      'class_open' | 'event_notice' | 'admission_info' | 'class_look'
+ *   template      'class_open' | 'event_notice' | 'admission_info' | 'class_look' | 'study_note'
  *   step          (class_look 만) 'first' | 'answers' | 'again' — 수업 살펴보기 data 모양과 걸음은 look-request.ts · handler.ts 머리말 표
  *   center_id     센터 코드 | null(통합 — 원장님만). admission_info 는 null 만(통합 글)
  *   post_id       저장된 글 번호 | null(저장 전)
@@ -55,6 +55,7 @@ export const TEMPLATE_LABEL: Readonly<Record<AiTemplate, string>> = {
   event_notice: '설명회·간담회',
   admission_info: '입시정보',
   class_look: '수업 살펴보기',
+  study_note: '학습노트 및 우수일기',
 };
 
 /** 입시정보 분류(src/lib/posts.ts ADMISSION_CATEGORIES 와 같은 값) */
@@ -297,11 +298,11 @@ export function parseRequest(body: unknown): ParseResult {
   const data = body.data;
   if (!isRecord(data)) return fail('bad_data');
 
-  if (template === 'class_look') {
-    // 수업 살펴보기(계획서 Kc7Lq2Wx9Tn4Rb8 6-2): 센터 글만, 저장한 글만(사진 가림 기록 · 글 1건 횟수가 글 번호에 묶인다). 걸음(step)은 look-request.ts
-    if (center_id === null) return fail('look_center_only');
+  if (template === 'class_look' || template === 'study_note') {
+    // 수업 살펴보기(계획서 Kc7Lq2Wx9Tn4Rb8 6-2) · 학습노트(관리자 점검 1220 (가) 1): 센터 글만, 저장한 글만(사진 가림 기록 · 글 1건 횟수가 글 번호에 묶인다). 걸음(step)은 look-request.ts
+    if (center_id === null) return fail(template === 'study_note' ? 'note_center_only' : 'look_center_only');
     if (post_id === null) return fail('look_post_required');
-    const look = parseLookData(body.step, data);
+    const look = parseLookData(body.step, data, template);
     if (!look.ok) return fail(look.code);
     return { ok: true, value: { template, center_id, post_id, data: look.value, memo: memoRaw, again_reason, screen_masked, name_answers } };
   }

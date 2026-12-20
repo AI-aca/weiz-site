@@ -48,11 +48,12 @@ const CLASSES = {
   ],
 };
 
-test('AI 를 붙인 틀은 학급개설안내 · 설명회·간담회·행사(관리자 점검 1220 (가) 2) · 통합 입시정보(입시정보 계획서 1-I W-E) · 수업 살펴보기(화면 P5)', () => {
-  assert.deepEqual([...AI_TEMPLATES], ['class_open', 'event_notice', 'admission_info', 'class_look']);
+test('AI 를 붙인 틀은 학급개설안내 · 설명회·간담회·행사(관리자 점검 1220 (가) 2) · 통합 입시정보(입시정보 계획서 1-I W-E) · 수업 살펴보기(화면 P5) · 학습노트 및 우수일기(관리자 점검 1220 (가) 1)', () => {
+  assert.deepEqual([...AI_TEMPLATES], ['class_open', 'event_notice', 'admission_info', 'class_look', 'study_note']);
   assert.equal(aiTemplate('class_open'), true);
   assert.equal(aiTemplate('event_notice'), true);
-  assert.equal(aiTemplate('study_note'), false);
+  assert.equal(aiTemplate('study_note'), true);
+  assert.equal(aiTemplate('general_notice'), false);
   assert.equal(aiTemplate(null), false);
 });
 

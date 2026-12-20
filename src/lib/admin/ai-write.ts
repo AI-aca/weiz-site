@@ -43,6 +43,7 @@ import {
 } from '../ai-guard.ts';
 import { findBanned } from '../content-rules.ts';
 import { TONE_RULE_LABEL, findExaggeration, stripToneHidden, toneCheck, type ToneRule } from '../tone.ts';
+import { NOTE_RULE_LABEL, type NoteRule } from './note-rules.ts';
 import type { TemplateCode } from '../post-template';
 import {
   NAME_SLOT,
@@ -69,7 +70,7 @@ export const AI_FUNCTION = 'ai-write';
  * 보내지 않음, 서버 request.ts 도 버린다) 일정 상자가 그 값을 그린다. 서버는 비밀 값 AI_WRITE_TEMPLATES 에 event_notice 를 넣어야 열린다(그 전에는 '꺼짐' — 직접 쓰기).
  * 입시정보(admission_info, 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-I W-E)는 원장님 통합 글만 — 운영실 진입은 글 만들기 화면 · 틀 고르기 · 서버(owner_only)가 막는다.
  */
-export const AI_TEMPLATES: readonly TemplateCode[] = ['class_open', 'event_notice', 'admission_info', 'class_look'];
+export const AI_TEMPLATES: readonly TemplateCode[] = ['class_open', 'event_notice', 'admission_info', 'class_look', 'study_note'];
 export const aiTemplate = (t: TemplateCode | null | undefined): boolean => t !== null && t !== undefined && AI_TEMPLATES.includes(t);
 
 /** 글 하나에 사람이 [다시 만들기]까지 누를 수 있는 횟수(계획서 1-0). 서버가 tries_left 를 주면 그것을 따른다. */
@@ -257,7 +258,7 @@ export const AI_TEXT = {
 /** 걸린 곳 한 줄: "본문 · 요일 · 때: "토요일" — 이유" */
 export function hitLine(hit: Pick<AiHitView, 'rule' | 'field' | 'match' | 'why'>): string {
   const field = FIELD_LABEL[hit.field as AiField] ?? String(hit.field);
-  const rule = RULE_LABEL[hit.rule as AiRule] ?? TONE_LABEL[hit.rule as ToneGuardRule] ?? String(hit.rule);
+  const rule = RULE_LABEL[hit.rule as AiRule] ?? TONE_LABEL[hit.rule as ToneGuardRule] ?? NOTE_RULE_LABEL[hit.rule as NoteRule] ?? String(hit.rule);
   return `${field} · ${rule}: "${hit.match}" — ${plainWhy(hit.why)}`;
 }
 

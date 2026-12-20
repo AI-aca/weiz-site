@@ -11,9 +11,60 @@
  *   m1 = 어떤 수업(lesson), m2… = 한 일 줄(activities) 다음 메모 줄(빈 줄 뺌) — 선생님이 쓴 글
  *   p{n} = 자료표의 사진 n 줄(호출 1 은 같은 응답의 자료표, 호출 2 · 다시 만들기는 요청의 facts — 선생님이 지운 줄은 없음)
  *   a{k} = 물음 q{k} 의 답(건너뛴 물음은 번호가 없다)
+ *
+ * 학습노트 및 우수일기(study_note — 원장님 요구 2026-12-09 "우수 학습노트 = 노트 사진 + 내용 요약", 관리자 점검 1220 (가) 1)도 같은 길을 쓴다.
+ *   요청 data { strength(이 노트의 좋은 점, 필수), subject, unit(단원), practice[](집에서 따라 하기 줄, 선택), photos(가린 노트 사진 1~6장), facts, answers }
+ *   안에서는 LookData 의 lesson = strength, activities = [] 로 두고 unit · practice 칸을 더한다. 근거 번호 m 은 좋은 점 → 단원 → 따라 하기 줄 → 메모 줄 차례.
+ *   한도는 lookLimits('study_note')(짧은 글 — 본문 250~400자, 단계 1~3, 사진 1~6장).
  */
-import { CLASS_LOOK_LIMITS as LL, maskInput, type AllowSource, type NameSuspect } from '../_shared/ai-guard.ts';
+import { CLASS_LOOK_LIMITS as LL, maskInput, type AiLimits, type AllowSource, type NameSuspect } from '../_shared/ai-guard.ts';
 import type { NameAnswers } from './request.ts';
+
+/** 사진을 읽어 글을 만드는 틀(같은 흐름 — look-handler.ts) */
+export const LOOK_TEMPLATES = ['class_look', 'study_note'] as const;
+export type LookTemplate = (typeof LOOK_TEMPLATES)[number];
+export const isLookTemplate = (t: unknown): t is LookTemplate => typeof t === 'string' && (LOOK_TEMPLATES as readonly string[]).includes(t);
+
+/** 틀마다 한도. 학습노트는 수업 살펴보기 한도를 바탕으로 짧은 글 값만 바꾼다(물음 · 답 · 고르는 답 한도는 같다) */
+export type LookLimits = Omit<typeof LL, 'intro' | 'step' | 'closing' | 'stepsMin' | 'stepsWant' | 'stepsMax' | 'photosMax' | 'photosMin' | 'groupMin' | 'groupWant' | 'groupMax' | 'bodyWantMin' | 'bodyWantMax' | 'bodyMin'> & {
+  intro: number;
+  step: number;
+  closing: number;
+  stepsMin: number;
+  stepsWant: number;
+  stepsMax: number;
+  photosMax: number;
+  photosMin: number;
+  groupMin: number;
+  groupWant: number;
+  groupMax: number;
+  bodyWantMin: number;
+  bodyWantMax: number;
+  bodyMin: number;
+};
+/** 학습노트 AI 한도(관리자 화면 src/lib/admin/ai-note.ts STUDY_NOTE_AI 와 같은 값 — "글은 길지 않게, 읽기 쉬운 분량") */
+export const STUDY_NOTE_LIMITS: LookLimits = {
+  ...LL,
+  intro: 80,
+  step: 110,
+  closing: 140,
+  stepsMin: 1,
+  stepsWant: 2,
+  stepsMax: 3,
+  photosMax: 6,
+  photosMin: 1,
+  groupMin: 1,
+  groupWant: 2,
+  groupMax: 3,
+  bodyWantMin: 250,
+  bodyWantMax: 400,
+  bodyMin: 180,
+};
+/** 학습노트 글 길이(aiTextCheck limits — 띄어쓰기 뺀) */
+export const STUDY_NOTE_AI_LIMITS: AiLimits = { title: 40, summary: 120, paragraph: 140, paragraphs: 5, body: 420 };
+export const lookLimits = (t: LookTemplate): LookLimits => (t === 'study_note' ? STUDY_NOTE_LIMITS : LL);
+/** 학습노트 입력 칸 상한(post-template.ts STUDY_NOTE_FIELDS 와 같은 값 — FACT_LINE_MAX · FACT_SHORT_MAX) */
+export const NOTE_INPUT = { strength: 60, unit: 40, practice: 4, practiceLine: 60 } as const;
 
 export const LOOK_STEPS = ['first', 'answers', 'again'] as const;
 export type LookStep = (typeof LOOK_STEPS)[number];
@@ -64,11 +115,17 @@ export interface LookAnswer {
 }
 
 export interface LookData {
+  template: LookTemplate;
   step: LookStep;
+  /** 수업 살펴보기: 어떤 수업 한 줄 / 학습노트: 이 노트의 좋은 점 한 줄 */
   lesson: string;
   subject: string;
   grade: string;
   activities: string[];
+  /** 학습노트: 단원(수업 살펴보기는 빈 글) */
+  unit: string;
+  /** 학습노트: 집에서 따라 하기 줄(수업 살펴보기는 빈 목록) */
+  practice: string[];
   /** 사진 공개 주소(본문 사진 차례 그대로 — [이미지 n] 의 n 은 이 차례의 1부터) */
   photos: string[];
   facts: LookFact[];
@@ -100,6 +157,14 @@ export const LOOK_INPUT_MESSAGE: Readonly<Record<string, string>> = {
   look_bad_answers: '물음 답이 올바르지 않습니다.',
   look_no_answers: '물음 답이 없습니다.',
   look_answer_too_long: `물음 답은 ${LL.answer}자까지입니다.`,
+  note_center_only: '학습노트 및 우수일기는 센터 글에서만 AI 로 만들 수 있습니다.',
+  note_no_strength: '이 노트의 좋은 점을 한 줄로 적어 주세요.',
+  note_strength_too_long: `좋은 점은 ${NOTE_INPUT.strength}자까지입니다.`,
+  note_unit_too_long: `단원은 ${NOTE_INPUT.unit}자까지입니다.`,
+  note_too_many_practice: `집에서 따라 하기는 ${NOTE_INPUT.practice}줄까지입니다.`,
+  note_practice_too_long: `집에서 따라 하기 한 줄은 ${NOTE_INPUT.practiceLine}자까지입니다.`,
+  note_no_photos: '가린 노트 사진을 한 장 이상 올려 주세요.',
+  note_too_many_photos: `노트 사진은 ${STUDY_NOTE_LIMITS.photosMax}장까지 AI 에 보냅니다. 글에 쓸 사진을 골라 주세요.`,
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -131,23 +196,53 @@ export function readFact(v: unknown, photoCount: number): LookFact | null {
   return { photo, scene, tools, printed, handwriting };
 }
 
-/** 요청 data 검사(class_look). center_id · post_id 는 parseRequest 가 이미 읽었다 */
-export function parseLookData(step: unknown, data: Record<string, unknown>): { ok: true; value: LookData } | { ok: false; code: string } {
+/** 학습노트 칸(좋은 점 · 단원 · 따라 하기) 검사 */
+function parseNoteFields(data: Record<string, unknown>): { ok: true; strength: string; unit: string; practice: string[] } | { ok: false; code: string } {
+  const fail = (code: string) => ({ ok: false as const, code });
+  const strength = data.strength;
+  if (typeof strength !== 'string' || strength.trim() === '' || clean(strength) === 0) return fail(strength === undefined || typeof strength === 'string' ? 'note_no_strength' : 'bad_data');
+  if (clean(strength) > NOTE_INPUT.strength) return fail('note_strength_too_long');
+  const unit = data.unit ?? '';
+  if (typeof unit !== 'string') return fail('bad_data');
+  if (clean(unit) > NOTE_INPUT.unit) return fail('note_unit_too_long');
+  const raw = data.practice ?? [];
+  if (!Array.isArray(raw)) return fail('bad_data');
+  if (raw.length > NOTE_INPUT.practice) return fail('note_too_many_practice');
+  const practice: string[] = [];
+  for (const p of raw) {
+    if (typeof p !== 'string') return fail('bad_data');
+    if (clean(p) > NOTE_INPUT.practiceLine) return fail('note_practice_too_long');
+    practice.push(p);
+  }
+  return { ok: true, strength, unit, practice };
+}
+
+/** 요청 data 검사(class_look · study_note). center_id · post_id 는 parseRequest 가 이미 읽었다 */
+export function parseLookData(step: unknown, data: Record<string, unknown>, template: LookTemplate = 'class_look'): { ok: true; value: LookData } | { ok: false; code: string } {
   const fail = (code: string) => ({ ok: false as const, code });
   if (typeof step !== 'string' || !(LOOK_STEPS as readonly string[]).includes(step)) return fail('look_bad_step');
   const s = step as LookStep;
+  const V = lookLimits(template);
+  const note = template === 'study_note';
+  let fields: { lesson: string; unit: string; practice: string[] } | null = null;
+  if (note) {
+    const n = parseNoteFields(data);
+    if (!n.ok) return fail(n.code);
+    fields = { lesson: n.strength, unit: n.unit, practice: n.practice };
+  }
 
-  const lesson = data.lesson;
+  const lesson = note ? fields!.lesson : data.lesson;
   if (typeof lesson !== 'string' || lesson.trim() === '' || clean(lesson) === 0) return fail(lesson === undefined || typeof lesson === 'string' ? 'look_no_lesson' : 'bad_data');
-  if (clean(lesson) > LOOK_INPUT.line) return fail('look_lesson_too_long');
+  if (!note && clean(lesson) > LOOK_INPUT.line) return fail('look_lesson_too_long');
 
   const subject = data.subject ?? '';
   if (typeof subject !== 'string' || (subject !== '' && !(LOOK_SUBJECTS as readonly string[]).includes(subject))) return fail('look_bad_subject');
-  const grade = data.grade ?? '';
+  // 학습노트는 학년 · 한 일 칸이 없다(보내도 읽지 않는다)
+  const grade = note ? '' : (data.grade ?? '');
   if (typeof grade !== 'string') return fail('bad_data');
   if (clean(grade) > LOOK_INPUT.grade) return fail('look_grade_too_long');
 
-  const rawActs = data.activities ?? [];
+  const rawActs = note ? [] : (data.activities ?? []);
   if (!Array.isArray(rawActs)) return fail('bad_data');
   if (rawActs.length > LOOK_INPUT.activities) return fail('look_too_many_activities');
   const activities: string[] = [];
@@ -159,9 +254,9 @@ export function parseLookData(step: unknown, data: Record<string, unknown>): { o
   }
 
   const rawPhotos = data.photos;
-  if (rawPhotos === undefined || rawPhotos === null || (Array.isArray(rawPhotos) && rawPhotos.length === 0)) return fail('look_no_photos');
+  if (rawPhotos === undefined || rawPhotos === null || (Array.isArray(rawPhotos) && rawPhotos.length === 0)) return fail(note ? 'note_no_photos' : 'look_no_photos');
   if (!Array.isArray(rawPhotos)) return fail('bad_data');
-  if (rawPhotos.length > LL.photosMax) return fail('look_too_many_photos');
+  if (rawPhotos.length > V.photosMax) return fail(note ? 'note_too_many_photos' : 'look_too_many_photos');
   const photos: string[] = [];
   for (const p of rawPhotos) {
     if (typeof p !== 'string' || p.length === 0 || p.length > LOOK_INPUT.url) return fail('look_bad_photo');
@@ -200,7 +295,7 @@ export function parseLookData(step: unknown, data: Record<string, unknown>): { o
   }
   if (s === 'answers' && answers.length === 0) return fail('look_no_answers');
 
-  return { ok: true, value: { step: s, lesson, subject, grade, activities, photos, facts, answers } };
+  return { ok: true, value: { template, step: s, lesson, subject, grade, activities, unit: fields?.unit ?? '', practice: fields?.practice ?? [], photos, facts, answers } };
 }
 
 // ── 가리기 ──────────────────────────────────────────────
@@ -216,13 +311,17 @@ export interface LookSource {
 }
 
 export interface MaskedLook {
-  template: 'class_look';
+  template: LookTemplate;
   center: string;
   step: LookStep;
+  /** 수업 살펴보기: 어떤 수업 / 학습노트: 좋은 점 */
   lesson: string;
   subject: string;
   grade: string;
   activities: string[];
+  /** 학습노트: 단원 · 따라 하기 줄(가린 뒤, 빈 줄 뺌). 수업 살펴보기는 비움(앞선 판 기록 · 시험이 만든 자료에는 없다) */
+  unit?: string;
+  practice?: string[];
   /** 메모 줄(가린 뒤, 빈 줄 뺌) */
   memoLines: string[];
   /** 사진 수(주소는 AI · 기록에 넣지 않는다) */
@@ -232,7 +331,7 @@ export interface MaskedLook {
 }
 
 export interface LookSuspect extends NameSuspect {
-  field: 'lesson' | 'activity' | 'memo' | 'again' | 'fact' | 'answer';
+  field: 'lesson' | 'activity' | 'memo' | 'again' | 'fact' | 'answer' | 'strength' | 'unit' | 'practice';
   item?: number;
 }
 
@@ -278,7 +377,7 @@ export function maskLook(
   const notNames = answersFor.not_names;
   const factTexts = data.facts.flatMap((f) => [f.scene, ...f.tools, f.printed, f.handwriting]);
   const answerTexts = data.answers.flatMap((a) => [a.question, a.answer ?? '']);
-  const texts = [data.lesson, ...data.activities, memo, again ?? '', ...factTexts, ...answerTexts];
+  const texts = [data.lesson, ...data.activities, data.unit ?? '', ...(data.practice ?? []), memo, again ?? '', ...factTexts, ...answerTexts];
   const known = [...new Set(texts.flatMap((t) => maskInput(t, { asked, notNames }).names))];
   // aiText: 호출 1 에서 AI 가 만든 자료 줄 · 물음 글은 AI 글 규칙으로 본다(2판 F5-2 가 답 걸음에서 이 글로 멈춤). 선생님이 넣은 칸 · 답은 입력 규칙
   const mask = (s: string, field: LookSuspect['field'], item?: number, aiText = false) => {
@@ -289,8 +388,12 @@ export function maskLook(
     for (const x of r.suspects) suspects.push({ ...x, index: x.index - lead, end: x.end - lead, field, ...(item === undefined ? {} : { item }) });
     return r.text.trim();
   };
-  const lesson = mask(data.lesson, 'lesson');
+  // 앞선 판의 시험 · 기록이 만든 자료(template · unit · practice 없음)는 수업 살펴보기로 읽는다
+  const note = data.template === 'study_note';
+  const lesson = mask(data.lesson, note ? 'strength' : 'lesson');
   const activities = data.activities.map((a, i) => mask(a, 'activity', i)).filter(Boolean);
+  const unit = note ? mask(data.unit, 'unit') : '';
+  const practice = note ? data.practice.map((p, i) => mask(p, 'practice', i)).filter(Boolean) : [];
   const memoText = mask(memo, 'memo');
   const facts = data.facts.map((f, i) => ({
     photo: f.photo,
@@ -308,13 +411,15 @@ export function maskLook(
   const againText = again === null ? null : mask(again, 'again') || null;
   return {
     data: {
-      template: 'class_look',
+      template: note ? 'study_note' : 'class_look',
       center: centerName,
       step: data.step,
       lesson,
       subject: data.subject,
       grade: data.grade.trim(),
       activities,
+      unit,
+      practice,
       memoLines: memoLines(memoText),
       photoCount: data.photos.length,
       facts,
@@ -340,7 +445,9 @@ export const factText = (f: LookFact) =>
 
 /** 선생님 글 근거 줄(m · a). 자료표(p)는 facts 를 따로 받는다(호출 1 은 응답의 자료표) */
 export function teacherSources(d: MaskedLook): LookSource[] {
-  const m = [d.lesson, ...d.activities, ...d.memoLines].map((text, i) => ({ id: `m${i + 1}`, teacher: true, text }));
+  // 학습노트: 좋은 점 → 단원 → 따라 하기 줄 → 메모 줄(빈 단원은 번호를 받지 않는다)
+  const lines = d.template === 'study_note' ? [d.lesson, ...(d.unit ? [d.unit] : []), ...(d.practice ?? []), ...d.memoLines] : [d.lesson, ...d.activities, ...d.memoLines];
+  const m = lines.map((text, i) => ({ id: `m${i + 1}`, teacher: true, text }));
   const a = d.answers
     .map((x) => ({ x, k: Number(x.id.slice(1)) }))
     .filter(({ x }) => x.answer !== null)
@@ -360,10 +467,13 @@ export function lookAllowTerms(d: MaskedLook, facts: readonly LookFact[]): Allow
   const add = (source: string, text: string, fromReference = false) => {
     if (text.trim() !== '') out.push({ source, text, fromReference });
   };
-  add('어떤 수업', d.lesson);
+  const note = d.template === 'study_note';
+  add(note ? '좋은 점' : '어떤 수업', d.lesson);
   add('과목', d.subject);
   add('학년', d.grade);
   d.activities.forEach((a, i) => add(`한 일 ${i + 1}줄`, a));
+  add('단원', d.unit ?? '');
+  (d.practice ?? []).forEach((p, i) => add(`따라 하기 ${i + 1}줄`, p));
   d.memoLines.forEach((l, i) => add(`메모 ${i + 1}줄`, l));
   d.answers.forEach((a) => {
     if (a.answer !== null) add(`물음 ${a.id.slice(1)} 답`, a.answer);
