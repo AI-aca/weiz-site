@@ -229,6 +229,29 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
     });
   }
 
+  // 관리자 점검 1220 나-1: 창을 열어 둔 사이 지워진 예약의 상태를 누르면 "바꿨습니다"가 아니라 숨기기 · 지우기와 같은 "이미 지워진 예약" 글
+  for (const width of [360, 1280]) {
+    await scenario(`점검1220 나-1 ${width}px 센터 관리자: 그 사이 지워진 예약의 상태를 누르면 "이미 지워진 예약입니다" · 목록을 다시 읽음`, async () => {
+      const page = await newPage(width);
+      const t = fixTables();
+      await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t), reject: keepStatus });
+      dialogs(page);
+      await page.goto(`${base}/admin/inquiries/`);
+      await card(page, '가짜참가이').click();
+      const detail = page.locator('dialog[open]');
+      await detail.locator('[data-detail-status]').waitFor();
+      // 그 사이 총괄이 [완전히 지우기]로 지움
+      t.inquiries = t.inquiries.filter((r) => r.id !== 'inq-e2');
+      await detail.getByRole('button', { name: '연락함', exact: true }).click();
+      const err = detail.locator('[data-status-error]');
+      await err.waitFor();
+      assert.equal(await err.textContent(), '이미 지워진 예약입니다. 목록을 새로 불러왔습니다.');
+      assert.equal(await detail.locator('[data-status-done]').isHidden(), true, '"바꿨습니다"가 나오지 않는다');
+      await page.locator('.adm-list .adm-card', { hasText: '가짜참가이' }).waitFor({ state: 'detached' });
+      await shot(page, `status-gone-${width}`);
+    });
+  }
+
   // 채점 #269 막는 문제 B1: 일부 실패 · 되돌리기 일부 실패에도 누가 어떻게 남았는지 이름으로 보이고, 끝까지 다시 시도할 수 있다
   for (const width of [360, 1280]) {
     await scenario(`점검 고침 2차 B1 ${width}px 센터 관리자: 한꺼번에 표시 일부 실패 — 실패한 사람 이름 · [실패한 n명 다시 시도], 되돌리기 일부 실패 — 남은 사람 · 표시 전 상태 · [남은 n명 다시 되돌리기], 창을 닫았다 열어도 이어서`, async () => {

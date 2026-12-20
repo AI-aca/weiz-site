@@ -8,7 +8,9 @@
  * - A-2 · B-4 설명회 줄 · 자리: 카드에 어느 설명회인지(제목 · 일시), 정원 · 신청 수 · 마감 여부 한 줄, 자리가 난 순간 · 찬 순간 안내.
  * - A-4 직접 넣은 예약의 처음 상태: 예약확정(원장님 결정 2026-12-19 — 화면이 넣은 뒤 상태를 바꾼다. 서버 함수 · SQL 은 그대로).
  */
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { INQUIRY_STATUS, INQUIRY_SUBJECT, labelOf, type Option } from './labels.ts';
+import { INQUIRY_HIDE_TEXT } from './inquiry-hide.ts';
 import { euroRo } from '../josa.ts';
 
 // ── B-6 상태 이름 ─────────────────────────────────────────
@@ -35,6 +37,29 @@ export function inquirySubjectLabel(kind: unknown, subject: unknown): string {
 /** 상태 칩 · 단추 목록의 이름: kind 가 'event' 면 done = 참석, 종류를 모르면(null) done = "완료 · 참석" */
 export function statusOptionsFor(options: readonly Option[], kind: string | null): Option[] {
   return options.map((o) => (o.value !== 'done' ? o : { ...o, label: kind === 'event' ? ATTEND_LABEL : kind ? o.label : DONE_OR_ATTEND }));
+}
+
+// ── 상태 바꾸기: 고친 줄 수를 본다(관리자 점검 1220 나-1) ──────────
+
+/** 상태를 바꾸지 못한 까닭 글(지워진 예약은 숨기기 · 지우기 · 고치기와 같은 글) */
+export const STATUS_CHANGE_TEXT = {
+  gone: INQUIRY_HIDE_TEXT.gone,
+  denied: '상태를 바꾸지 못했습니다. 목록을 새로 불러왔습니다.',
+} as const;
+
+export type StatusChangeOutcome = { kind: 'done' } | { kind: 'gone' } | { kind: 'denied' } | { kind: 'error'; error: { message?: string; code?: string } };
+
+/**
+ * 상태 바꾸기: 고친 줄을 돌려받아(select) 0줄이면 다시 읽어, 없으면 이미 지워짐(gone) · 있으면 못 바꿈(denied — 권한 · 조건).
+ * 예전에는 고친 줄을 보지 않아 이미 지워진 예약도 "바꿨습니다"로 보였다.
+ */
+export async function changeStatusChecked(supabase: SupabaseClient, table: string, id: unknown, value: string): Promise<StatusChangeOutcome> {
+  const res = await supabase.from(table).update({ status: value }).eq('id', id).select('id');
+  if (res.error) return { kind: 'error', error: res.error };
+  if ((res.data ?? []).length > 0) return { kind: 'done' };
+  const again = await supabase.from(table).select('id').eq('id', id).maybeSingle();
+  if (again.error) return { kind: 'error', error: again.error };
+  return again.data ? { kind: 'denied' } : { kind: 'gone' };
 }
 
 // ── 늦게 온 상태 목록(PR #280 채점 R2) ────────────────────

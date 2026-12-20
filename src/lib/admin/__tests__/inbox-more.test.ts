@@ -28,6 +28,8 @@ import {
   statusOptionsFor,
   createStatusWatch,
   lateStatusText,
+  changeStatusChecked,
+  STATUS_CHANGE_TEXT,
   offersNoShow,
 } from '../inbox-more.ts';
 
@@ -251,6 +253,38 @@ test('늦게 온 상태 목록(채점 #280 R2): 걸린 창마다 알리고, 뗀 
   offDetail();
   assert.equal(w.notify(noNoShow), true);
   assert.deepEqual(calls, ['상세', '한꺼번에', '셋째', '셋째'], '닫은 창(뗀 알림)은 다시 불리지 않는다');
+});
+
+// 관리자 점검 1220 나-1: 상태 바꾸기는 고친 줄 수를 본다 — 0줄이면 다시 읽어 지워졌는지(gone) · 못 바꿨는지(denied)
+function statusClient(updated: unknown[] | null, again: unknown, err: { message: string } | null = null) {
+  const calls: string[] = [];
+  const client = {
+    from: (table: string) => ({
+      update: (v: Record<string, unknown>) => ({
+        eq: (c: string, id: unknown) => ({
+          select: async (cols: string) => (calls.push(`update ${table} ${JSON.stringify(v)} ${c}=${String(id)} → ${cols}`), { data: updated, error: err }),
+        }),
+      }),
+      select: (cols: string) => ({
+        eq: (c: string, id: unknown) => ({ maybeSingle: async () => (calls.push(`read ${table} ${cols} ${c}=${String(id)}`), { data: again, error: null }) }),
+      }),
+    }),
+  };
+  return { client: client as unknown as Parameters<typeof changeStatusChecked>[0], calls };
+}
+
+test('상태 바꾸기(관리자 점검 1220 나-1): 고친 줄이 있으면 done, 0줄이고 없으면 gone("이미 지워진 예약"), 0줄이고 있으면 denied', async () => {
+  const ok = statusClient([{ id: 'inq-1' }], null);
+  assert.deepEqual(await changeStatusChecked(ok.client, 'inquiries', 'inq-1', 'contacted'), { kind: 'done' });
+  assert.deepEqual(ok.calls, ['update inquiries {"status":"contacted"} id=inq-1 → id'], '고친 줄을 돌려받는다 · 다시 읽지 않는다');
+  const gone = statusClient([], null);
+  assert.deepEqual(await changeStatusChecked(gone.client, 'inquiries', 'inq-1', 'contacted'), { kind: 'gone' });
+  assert.deepEqual(gone.calls, ['update inquiries {"status":"contacted"} id=inq-1 → id', 'read inquiries id id=inq-1']);
+  assert.equal(STATUS_CHANGE_TEXT.gone, '이미 지워진 예약입니다. 목록을 새로 불러왔습니다.');
+  const denied = statusClient([], { id: 'inq-1' });
+  assert.deepEqual(await changeStatusChecked(denied.client, 'inquiries', 'inq-1', 'contacted'), { kind: 'denied' });
+  const failed = statusClient(null, null, { message: 'Failed to fetch' });
+  assert.deepEqual(await changeStatusChecked(failed.client, 'inquiries', 'inq-1', 'contacted'), { kind: 'error', error: { message: 'Failed to fetch' } });
 });
 
 // 채점 #281 R2: 상태 목록이 전과 같으면 부르지 않는다 — 열린 상세 창의 상태 단추를 괜히 다시 그려 초점을 잃지 않게
