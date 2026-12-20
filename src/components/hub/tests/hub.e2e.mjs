@@ -1327,3 +1327,30 @@ test('합격 실적 긴 구분 접기: 펼친 목록 깊은 곳에서 떠났다�
     for (const [name, b] of engines) if (name !== 'chromium') await b.close();
   }
 });
+
+test('합격 실적: 다른 사이트에 갔다가 뒤로 가기하면 뒤로 가기 캐시(bfcache)에서 그대로 돌아온다 — 떠날 때 기록 적기가 캐시에서 내쫓지 않음(방문자 다듬기 4, Lighthouse bf-cache 실패 IgnoreEventAndEvict)', async () => {
+  // Playwright 기본 실행은 bfcache 를 끈다(--disable-back-forward-cache) — 이 시험만 켠 Chromium(헤드리스 셸이 아닌 브라우저)으로 연다
+  const bf = await chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] });
+  try {
+    const context = await bf.newContext({ viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true, locale: 'ko-KR' });
+    const page = await context.newPage();
+    await page.goto(`${BASE}/results/`, { waitUntil: 'load' });
+    await page.evaluate(() => window.scrollTo({ top: 600, behavior: 'instant' }));
+    await page.waitForTimeout(700); // 스크롤이 멈추면 자리를 적는다(300ms)
+    await page.evaluate(() => (window.__kept = 'same-page'));
+    // 다른 사이트로(Lighthouse bf-cache 검사와 같은 길) → 뒤로
+    await page.goto('about:blank');
+    await page.goBack({ waitUntil: 'commit' });
+    await page.waitForFunction(() => location.pathname === '/results/');
+    const state = await page.evaluate(() => ({
+      kept: window.__kept ?? null,
+      reasons: JSON.stringify(performance.getEntriesByType('navigation')[0]?.notRestoredReasons ?? null),
+      y: Math.round(scrollY),
+    }));
+    assert.equal(state.kept, 'same-page', `bfcache 에서 돌아오지 않고 새로 읽음(notRestoredReasons ${state.reasons})`);
+    assert.equal(state.y, 600, '돌아온 자리 그대로');
+    await context.close();
+  } finally {
+    await bf.close();
+  }
+});
