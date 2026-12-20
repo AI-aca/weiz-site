@@ -129,9 +129,10 @@ after(async () => {
  * data: 브라우저 조회에 돌려줄 표. fail 이면 조회가 실패(500)한다.
  * ctx: 브라우저 창 설정 덧붙임(reducedMotion 등). clock: 시계를 흉내 내어(page.clock) 6초 넘김을 기다리지 않고 돌린다.
  */
-async function open(pathname, width = 390, { data = DATA, fail = false, ctx = {}, clock = false } = {}) {
+async function open(pathname, width = 390, { data = DATA, fail = false, ctx = {}, clock = false, init } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', ...ctx });
   if (clock) await context.clock.install();
+  if (init) await context.addInitScript(init);
   const restUrls = [];
   await context.route('**/rest/v1/**', (route) => {
     requests.push(route.request().method());
@@ -727,6 +728,59 @@ test('맨 위 넘김 화면(센터): 6초 넘김 · 이전/멈춤/다음 · 키�
   await checkNoScript(n.page, '#about');
   assert.equal(Math.round(await n.page.locator('#about [data-hc]').evaluate((el) => el.getBoundingClientRect().height)), withJs, '스크립트 전후 높이 같음(CLS 0)');
   await n.context.close();
+});
+
+/** ResizeObserver 를 감싸 콜백 앞뒤로 지켜보는 요소의 크기가 바뀌면 적는다(window.__roChanged). WebKit 은 이를 "ResizeObserver loop" 페이지 오류로 낸다 */
+function watchObserverCallbacks() {
+  const Native = window.ResizeObserver;
+  window.__roChanged = [];
+  window.ResizeObserver = class extends Native {
+    constructor(callback) {
+      super((entries, observer) => {
+        const size = (el) => {
+          const r = el.getBoundingClientRect();
+          return `${r.width}x${r.height}`;
+        };
+        const before = entries.map((e) => size(e.target));
+        callback(entries, observer);
+        entries.forEach((e, i) => {
+          const now = size(e.target);
+          if (now !== before[i]) window.__roChanged.push(`${innerWidth}px ${e.target.className}: ${before[i]} → ${now}`);
+        });
+      });
+    }
+  };
+}
+
+const nextFrames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => r())))));
+
+/** 넘김 화면 높이 · 칩 자리(넘김 화면 위 끝 기준) · 다른 장면 사진 칸 인라인 높이 */
+const heroLayout = (page) =>
+  page.locator('#about [data-hc]').evaluate((hc) => {
+    const top = hc.getBoundingClientRect().top;
+    const bar = hc.querySelector('[data-hc-bar]').getBoundingClientRect();
+    return { height: hc.getBoundingClientRect().height, bar: [bar.top - top, bar.height], media: [...hc.querySelectorAll('[data-hc-media]')].map((m) => m.style.height) };
+  });
+
+test('맨 위 넘김 화면(센터 5곳): 화면 폭이 540 → 768 로 바뀌어도 ResizeObserver 콜백 안에서 장면 크기를 바꾸지 않음(WebKit "ResizeObserver loop" 페이지 오류, 점검 1221 (1)) · 바뀐 뒤 모양은 768 로 새로 연 것과 같음', async () => {
+  for (const id of ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon']) {
+    const fresh = await open(`/${id}/`, 768);
+    await fresh.page.waitForLoadState('load');
+    await nextFrames(fresh.page);
+    const want = await heroLayout(fresh.page);
+    await fresh.context.close();
+
+    const { page, errors, context } = await open(`/${id}/`, 540, { init: watchObserverCallbacks });
+    await page.waitForLoadState('load');
+    await nextFrames(page);
+    await page.setViewportSize({ width: 768, height: 800 });
+    await nextFrames(page);
+    await page.waitForTimeout(200);
+    assert.deepEqual(await page.evaluate(() => window.__roChanged), [], `${id}: 콜백 안에서 크기가 바뀜`);
+    assert.deepEqual(await heroLayout(page), want, `${id}: 540 → 768 뒤 모양이 768 로 새로 연 것과 다름`);
+    assert.deepEqual(errors, [], id);
+    await context.close();
+  }
 });
 
 test('공지사항 구역 머리: [전체 보기 →] 옆에 이 센터로 거른 일정 목록 링크 — 네 센터 모두 · 글 0건이어도 보임(방문자 점검 2026-12-19 나1)', async () => {
