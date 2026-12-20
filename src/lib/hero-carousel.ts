@@ -10,7 +10,6 @@
  * - 보이지 않는 장면은 inert(포커스 · 화면 읽기 · 누르기 모두 안 됨). 빌드 결과도 2번째 장면부터 inert 라 스크립트가 없으면 첫 장면만 보인다.
  * - 저절로 넘어가는 동안 장면 글은 aria-live="off", 멈춘 뒤에는 "polite"(단추로 넘기면 새 장면을 읽어 준다).
  * - 빌드 뒤 끝난 설명회 장면(data-hc-until 이 지난 것)은 처음에 뺀다.
- * - 숨은 장면 미룸(data-hc-hold, HeroCarousel.astro): 첫 페인트 뒤(또는 다른 장면을 보이기 직전) 푼다 — 그때 숨은 장면의 그림 · 글꼴 조각을 받는다.
  *
  * 첫 화면 JS 예산(docs/09) 안에 들도록 의존 없이 작게 둔다. 이 파일은 다른 모듈을 import 하지 않는다(node --test 로 순수 함수를 시험).
  */
@@ -46,45 +45,13 @@ type Hold = 'hover' | 'focus' | 'touch' | 'offscreen' | 'tab';
 const PAUSE_LABEL = '자동 넘김 멈춤';
 const PLAY_LABEL = '자동 넘김 재생';
 
-/** 첫 페인트(first-contentful-paint)가 지난 뒤 fn 을 한 번 부른다. 이미 지났거나 잴 수 없으면 바로, 끝내 오지 않으면 3초 뒤. */
-export function afterFirstPaint(fn: () => void, timeout = 3000): void {
-  const painted = () => performance.getEntriesByType('paint').some((e) => e.name === 'first-contentful-paint');
-  if (typeof PerformanceObserver === 'undefined' || painted()) {
-    fn();
-    return;
-  }
-  let done = false;
-  let po: PerformanceObserver | null = null;
-  const run = () => {
-    if (done) return;
-    done = true;
-    window.clearTimeout(timer);
-    po?.disconnect();
-    fn();
-  };
-  const timer = window.setTimeout(run, timeout);
-  try {
-    po = new PerformanceObserver(() => {
-      if (painted()) run();
-    });
-    po.observe({ type: 'paint', buffered: true });
-  } catch {
-    run();
-  }
-}
-
 export function setupCarousel(root: HTMLElement): void {
   if (root.dataset.ready !== undefined) return;
-  // 숨은 장면 미룸 풀기(HeroCarousel.astro): 아래에서 다른 장면을 보이기 직전에도 부른다
-  const release = () => root.removeAttribute('data-hc-hold');
   const track = root.querySelector<HTMLElement>('[data-hc-track]');
   const toggle = root.querySelector<HTMLButtonElement>('[data-hc-toggle]');
   const now = root.querySelector<HTMLElement>('[data-hc-now]');
   const total = root.querySelector<HTMLElement>('[data-hc-total]');
-  if (!track || !toggle || !now || !total) {
-    release();
-    return;
-  }
+  if (!track || !toggle || !now || !total) return;
 
   const all = [...track.children].filter((el): el is HTMLElement => el instanceof HTMLElement && el.hasAttribute('data-hc-slide'));
   const keep = keepSlides(
@@ -99,7 +66,6 @@ export function setupCarousel(root: HTMLElement): void {
   total.textContent = String(n);
   if (n < 2) {
     root.querySelector<HTMLElement>('[data-hc-bar]')?.setAttribute('hidden', '');
-    release();
     return;
   }
   slides.forEach((el, i) => {
@@ -117,7 +83,6 @@ export function setupCarousel(root: HTMLElement): void {
 
   const show = (i: number) => {
     index = wrapIndex(i, n);
-    if (index !== 0) release();
     slides.forEach((el, k) => {
       el.inert = k !== index;
       el.toggleAttribute('data-active', k === index);
@@ -205,7 +170,6 @@ export function setupCarousel(root: HTMLElement): void {
   show(0);
   sync();
   root.dataset.ready = '';
-  afterFirstPaint(release);
 }
 
 /**

@@ -11,12 +11,6 @@
  *   하단 고정 바가 있는 폭(1024px 미만)은 하단 바(높이 + 위 선 1px + 안전 영역) 위 8px, 그 밖은 화면 아래 16px.
  *   넘김 영역이 화면보다 길면 칩이 하단 바 바로 위에 떠 있고, 넘김 영역 끝까지 내리면 제자리에 놓인다(다음 칸으로 넘어가지 않음).
  *   사진 위에 겹쳐도 읽히게 남색 칸 바탕 + 흰 16% 테두리 알약(그림자 없음). 칩은 내용 폭만큼만 차지한다.
- * 숨은 장면 미룸(방문자 다듬기 4, 센터 메인 속도): 숨은 장면(2번째부터, inert)도 자리는 배치되므로 그 안 그림(lazy)과 운영 DB 제목 · 일시의
- *   글꼴 조각(c1 · c3 등, 각 30~40KB)을 첫 페인트 전에 받았다(운영 사이트 송도센터 — 첫 화면 정물 · 글꼴과 함께 받아 FCP · LCP 가 늦음).
- *   스크립트가 켜졌으면 data-hc-hold 를 붙여 첫 페인트 전까지 숨은 장면의 그림은 그리지 않고(display: none — 그림 칸 크기는 칸 CSS 가 정해 그대로)
- *   운영 DB 글(설명회 · 공지 제목 · 일시 · 장소, data-db-text — 사이트 글자 조각 s · k0 밖 글자가 있을 수 있음)은 기기 글꼴(웹 글꼴과 크기를 맞춘
- *   대체 글꼴, fonts.css)로 배치만 한다. 고정 문구는 s · k0 안이라 그대로 둔다(다시 배치할 글을 줄임). 첫 페인트 뒤 · 다른 장면을 보이기 직전에 푼다(hero-carousel.ts).
- *   숨은 장면은 보이지 않으므로 보이는 모양은 같다. 스크립트 꺼짐이면 붙이지 않는다(숨은 장면은 어차피 보이지 않음).
  */
 interface Props {
   /** 넘김 화면 이름(화면 읽기) */
@@ -37,14 +31,6 @@ const many = count > 1;
   aria-roledescription={many ? 'carousel' : undefined}
   aria-label={many ? label : undefined}
 >
-  {/* 숨은 장면 미룸 표시(위 설명): 장면을 배치하기 전에 붙인다 */}
-  {
-    many && (
-      <script is:inline>
-        document.currentScript.parentElement.setAttribute('data-hc-hold', '');
-      </script>
-    )
-  }
   <div class="hc__track" data-hc-track>
     <slot />
   </div>
@@ -111,22 +97,6 @@ const many = count > 1;
   .hc__track > :global([data-hc-slide][inert]) {
     visibility: hidden;
     opacity: 0;
-  }
-
-  /* 숨은 장면 미룸(맨 위 설명): 첫 페인트 전에는 숨은 장면의 그림을 받지 않고(lazy 그림은 그리지 않으면 받지 않음) 운영 DB 글은 기기 글꼴로 배치만 한다 */
-  .hc[data-hc-hold] .hc__track > :global([data-hc-slide][inert] [data-db-text]) {
-    --f-body: var(--f-body-sys);
-    --f-display: var(--f-display-sys);
-    --f-accent: var(--f-display-sys);
-  }
-
-  /* 글꼴을 스스로 정하지 않고 물려받는 글(일시 · 장소)도 기기 글꼴로. 스스로 정하는 제목(var(--f-display))은 위 값으로 바뀌므로 그 선언을 이기지 않게 :where */
-  :global(:where(.hc[data-hc-hold] [data-hc-slide][inert] [data-db-text])) {
-    font-family: var(--f-body);
-  }
-
-  .hc[data-hc-hold] .hc__track > :global([data-hc-slide][inert] img) {
-    display: none;
   }
 
   .hc__bar {
