@@ -15,12 +15,22 @@ import { composeText, type MfExtracted } from './make-from-read.ts';
 const PREFIX = 'weiz.admin.mf-handoff';
 /** 넘긴 값을 읽을 수 있는 시간(ms) */
 export const HANDOFF_MS = 10 * 60 * 1000;
-/** 센터 이야기 분류(posts.ts STORY_CATEGORIES) */
+/** 센터 이야기 분류(posts.ts STORY_CATEGORIES) — AI 가 센터 이모저모로 보았을 때 */
 export const HANDOFF_CATEGORY = '센터 이모저모';
+/**
+ * 제목 · 본문 글자를 센터 이야기 글쓰기로 넘길 수 있는 분류(틀 없는 분류 가운데 파일에서 시작하기 자연스러운 것). ② [다른 종류]에서 고른다.
+ * 내신 우수자는 학생 이름 · 동의가 걸린 분류라 넘기지 않는다(그 화면에서 직접 씀).
+ */
+export const HANDOFF_CATEGORIES = [HANDOFF_CATEGORY, '내신분석'] as const;
+export type HandoffCategory = (typeof HANDOFF_CATEGORIES)[number];
+const isHandoffCategory = (v: unknown): v is HandoffCategory => (HANDOFF_CATEGORIES as readonly unknown[]).includes(v);
 
 export const HANDOFF_TEXT = {
   /** ② · ③ 이모저모 관문 상자(① 종류 칸 관문은 넘기지 않으므로 MF_TEXT.gateNoText 그대로) */
   pass: '제목 · 본문 글자만 넘어갑니다. 사진은 넘어가지 않습니다. 그 화면에서 사진을 넣어 주세요.',
+  /** ② [다른 종류] 아래 센터 이야기로 넘기기 묶음 */
+  passTitle: '센터 이야기로 넘기기',
+  passGo: (c: string) => `${c} — 센터 이야기 글쓰기로`,
   /** 넘겨받은 글쓰기 화면 맨 위 한 줄 */
   note: '자료로 만들기에서 가져온 제목 · 본문입니다. 사진은 이 화면에서 넣어 주세요.',
   close: '안내 닫기',
@@ -29,6 +39,8 @@ export const HANDOFF_TEXT = {
 export interface MfHandoff {
   title: string;
   body: string;
+  /** 분류(없거나 모르는 값이면 센터 이모저모 — 이 칸이 생기기 전 값) */
+  category?: HandoffCategory;
   center_id: string | null;
   /** 넣은 시각(ms) */
   at: number;
@@ -64,7 +76,7 @@ export function takeHandoff(adminId: string, now = Date.now()): MfHandoff | null
     const o = JSON.parse(raw) as Partial<MfHandoff>;
     if (typeof o.title !== 'string' || typeof o.body !== 'string' || typeof o.at !== 'number') return null;
     if (now - o.at > HANDOFF_MS || now < o.at) return null;
-    return { title: o.title, body: o.body, center_id: typeof o.center_id === 'string' ? o.center_id : null, at: o.at };
+    return { title: o.title, body: o.body, category: isHandoffCategory(o.category) ? o.category : HANDOFF_CATEGORY, center_id: typeof o.center_id === 'string' ? o.center_id : null, at: o.at };
   } catch {
     return null;
   }
@@ -91,7 +103,7 @@ export function handoffDraft(v: MfHandoff, now = Date.now()): Draft {
     v: 1,
     savedAt: now,
     baseUpdatedAt: null,
-    fields: { center_id: v.center_id, title: v.title, category: HANDOFF_CATEGORY, summary: '', body: v.body, pinned: false, consent: false },
+    fields: { center_id: v.center_id, title: v.title, category: v.category ?? HANDOFF_CATEGORY, summary: '', body: v.body, pinned: false, consent: false },
     template: null,
     templateData: null,
     cover: null,
