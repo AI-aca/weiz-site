@@ -696,8 +696,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function restoreAi(d: Draft | null): void {
     if (!d || d.ai === undefined || ai.sourcesSaved) return;
     const fromExtract = (d.ai as { from?: unknown } | null)?.from === 'extract';
-    // 설명회 글은 AI 문장을 보관하지 않는다 — 자료로 만든 설명회 글만 예외(저장할 때 자료 원문 기록 없음으로 남기게)
-    if (isEventRow && !fromExtract) return;
+    // 설명회 글도 AI 문장을 보관한다(관리자 점검 1220 (가) 2 — 만들기 걸음을 열었다. 앞서는 자료로 만든 글만)
     const kept = readAiOutput(d.ai);
     if (!kept) return;
     ai.used = kept;
@@ -823,7 +822,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       fresh: [...fresh],
       step,
       // AI 문장: 초안 · 걸린 곳까지만(메모 · 보낸 자료는 보관하지 않음)
-      ...(ai.used && (!isEv() || ai.fromExtract)
+      ...(ai.used
         ? {
             ai: {
               run_id: ai.used.run_id,
@@ -1131,10 +1130,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     if (isEv()) {
       // 설명회·간담회: DB 제약과 같은 일정 검사(../post-event-input.ts) — 임시저장도 일정 표에 들어가므로 같은 검사를 거친다
-      const first = validateEventForm(state.event, state.title).problems[0];
+      // 만들기 걸음으로 갈 때는 빈 제목 · 빈 본문을 보지 않는다(AI 가 만들거나 그 걸음에서 직접 쓰는 길로 — 관리자 점검 1220 (가) 2). AI 가 꺼져 있으면 지금처럼 여기서 본다
+      const aiMake = forMake && !aiOff;
+      const first = validateEventForm(state.event, state.title).problems.filter((x) => !(aiMake && x.field === 'title' && !state.title.trim()))[0];
       if (first) return { message: first.message, field: first.field, step: 'info' };
       if (draftOnly) return null;
-      if (!state.body.trim()) return { message: '본문(안내 문장)을 입력하세요.', field: 'body', step: 'info' };
+      if (!state.body.trim() && !aiMake) return { message: '본문(안내 문장)을 입력하세요.', field: 'body', step: 'info' };
       const gated = templateGate({ template: state.template, template_data: tdata() });
       if (!gated.ok) return { message: gated.message, field: 'topics', step: 'info' };
       return null;
@@ -2150,7 +2151,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const aiTitle = aiTemplate(state.template) && !aiOff;
     // 입시정보는 제목 칸을 두지 않는다(필수 두 칸 + 메모만 — 제목은 AI 가 쓰고 미리보기에서 고친다)
     if (!isAdm()) {
-      const titleField = field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : aiTitle ? AI_TEXT.titleHelp : null, true);
+      const titleField = field('제목', titleId, title, isEv() ? (aiTitle ? AI_TEXT.eventTitleHelp : '안내 글과 일정에 같은 제목이 쓰입니다.') : aiTitle ? AI_TEXT.titleHelp : null, true);
       form.append(titleField);
       // 설명회: 메모 채우기 표시(노란 칸 · 메모에 없음 + 무엇을 넣을지)
       if (isEv()) slotMark(EVENT_TITLE_KEY, titleField, () => state.title.trim());
@@ -2234,7 +2235,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         def.data === 'class_open'
           ? `반 표 위에 보입니다. ${BODY_HELP}`
           : def.data === 'event_notice'
-            ? `안내 문장을 씁니다. 일시 · 장소 · 대상은 위 일정 칸에 넣습니다. ${BODY_HELP}`
+            ? `안내 문장을 씁니다. 일시 · 장소 · 대상은 위 일정 칸에 넣습니다. ${aiOff ? '' : `${AI_TEXT.eventBodyEmpty} `}${BODY_HELP}`
             : state.template === 'class_look'
               ? `${aiOff ? '' : `${LOOK_TEXT.bodyEmpty} `}${BODY_HELP} ${LOOK_CONCEPT_TEXT.bodyHelp}`
               : undefined,
@@ -2366,7 +2367,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const buttons = [
       row ? null : btn('이전', 'prev', () => leave('pick')),
       canDraft() ? btn('임시저장', 'draft', () => void saveDraftToServer()) : null,
-      btn('다음', 'next', () => leave(aiTemplate(state.template) ? 'make' : 'preview'), true),
+      // 설명회·간담회·행사: 본문을 직접 썼으면 지금처럼 미리보기로(직접 쓰는 길 그대로), 비었으면 만들기 걸음(AI — 관리자 점검 1220 (가) 2)
+      btn('다음', 'next', () => leave(aiTemplate(state.template) && !(isEv() && state.body.trim()) ? 'make' : 'preview'), true),
     ].filter((b): b is HTMLButtonElement => b !== null);
     root.append(form);
     mountFooter(form, footer(buttons));
@@ -2761,7 +2763,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         'section',
         { class: 'adm-section', 'aria-labelledby': 'write-ai' },
         h('h2', { class: 'adm-h2', id: 'write-ai' }, AI_TEXT.section),
-        h('p', { class: 'adm-help', 'data-ai-intro': '' }, isAdm() ? ADM_TEXT.aiIntro : AI_TEXT.intro),
+        h('p', { class: 'adm-help', 'data-ai-intro': '' }, isAdm() ? ADM_TEXT.aiIntro : isEv() ? AI_TEXT.eventIntro : AI_TEXT.intro),
         // 입시정보: 하고 싶은 말 · 참고 자료는 주요 정보 걸음의 입시정보 칸에 있다(같은 화면 메모리 — 두 곳에 칸을 두지 않음)
         isAdm()
           ? h('p', { class: 'adm-help', 'data-adm-memo-where': '' }, ADM_TEXT.memoWhere, ' ', h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info', 'adm:memo') }, '주요 정보 고치기'))
@@ -3655,17 +3657,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const memo = (data as { memo_masked?: unknown }).memo_masked;
     return typeof memo === 'string' ? memo : '';
   }
-  // 설명회는 AI 문장을 쓰지 않지만 자료로 만든 글이면 자료 기록을 남긴다(W-H)
-  const needsSources = (): boolean => ai.used !== null && !ai.sourcesSaved && (!isEv() || ai.fromExtract);
+  // 설명회도 AI 문장을 쓴 글이면 원본 기록을 남긴다(관리자 점검 1220 (가) 2 — 앞서는 자료로 만든 글만)
+  const needsSources = (): boolean => ai.used !== null && !ai.sourcesSaved;
   const rebuildRequest = (): AiRequest | null => {
     const tpl = aiTpl();
     // 입시정보의 참고 자료는 화면 메모리에만 있어 새로 고침 뒤에는 빈 글로 다시 만든다(메모와 같은 원칙)
     return tpl ? aiRequest(tpl, '', '', noAnswers()).request : null;
   };
   /** 걸린 초안에서 지금 글에 그대로 남은 문장(통과한 문장 · 직접 쓴 글은 빈 목록) */
-  const aiLeft = () => leftoverHits(isEv() ? null : ai.used, { title: state.title, summary: state.summary, body: state.body });
+  const aiLeft = () => leftoverHits(ai.used, { title: state.title, summary: state.summary, body: state.body });
   /** 걸린 초안을 넣은 글인가(확인 칸에 "걸렸던 문장" 줄을 보일지) */
-  const aiWatched = (): boolean => !isEv() && ai.used !== null && !ai.used.passed && ai.used.hits.length > 0;
+  const aiWatched = (): boolean => ai.used !== null && !ai.used.passed && ai.used.hits.length > 0;
 
   // ── 3. 미리보기와 고치기(시안 op-4). 실제 글과 같은 그리기 코드(방문자 글 페이지 iframe). "다시 만들기"(AI)는 넣지 않는다.
   function drawPreview(): void {

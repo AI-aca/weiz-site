@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { MANAGER, ROOT, checkScreen, mock } from './mock.mjs';
+import { AI_TEXT } from '../ai-write.ts';
 
 const OUT = process.env.WC_SHOT_DIR ? path.resolve(process.env.WC_SHOT_DIR) : path.join(ROOT, 'reports', 'write', 'wc');
 const NOW = new Date('2026-12-09T03:00:00Z');
@@ -296,7 +297,8 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       assert.match(await errorNow(page), /노란 칸 1곳/);
       await page.locator('[data-memo-ok="ev.at"]').click();
       await page.getByRole('button', { name: '다음', exact: true }).click();
-      assert.equal(await errorNow(page), '본문(안내 문장)을 입력하세요.');
+      // 본문이 비면 만들기 걸음(AI)으로 간다 — 본문 필수에 막히지 않는다(관리자 점검 1220 (가) 2)
+      await page.locator('[data-write-step="make"]').waitFor();
     });
 
     await scenario(`W-C ${width}px 점검1220 가-7 설명회 메모 → 제목도 채움(행사 이름 줄은 그대로 · 섞인 줄은 노란 칸) · 못 찾으면 제목 칸에 무엇을 넣을지 · [다음]에서 제목에 막히지 않음`, async () => {
@@ -347,8 +349,9 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       assert.match(await errorNow(page), /노란 칸 \d곳/);
       while (await page.locator('[data-memo-ok]').count()) await page.locator('[data-memo-ok]').first().click();
       await page.getByRole('button', { name: '다음', exact: true }).click();
-      // 제목은 통과 — 다음 검사(본문)에서 멈춘다
-      assert.equal(await errorNow(page), '본문(안내 문장)을 입력하세요.', '메모로 채운 뒤에도 제목에 막힙니다');
+      // 제목 · 본문에 막히지 않고 만들기 걸음(AI)으로 간다(본문은 AI 가 쓴다 — (가) 2)
+      await page.locator('[data-write-step="make"]').waitFor();
+      assert.equal(await page.locator('[data-write-step="make"] [data-ai-intro]').textContent(), AI_TEXT.eventIntro);
       await checkScreen(page, `가-7 제목 확인 뒤 ${width}`, width);
     });
 
