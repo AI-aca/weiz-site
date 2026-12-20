@@ -140,7 +140,9 @@ export const FAIL_TEXT: Readonly<Record<AiFailReason, string>> = {
   blocked: '메모에 개인정보로 보이는 내용이 있어 만들지 못했습니다. 메모를 고치거나 직접 써 주세요.',
   input: '넣은 내용에 맞지 않는 곳이 있어 만들지 못했습니다. 메모와 주요 정보를 확인하거나 직접 써 주세요.',
   auth: '로그인이 만료되었습니다. 다시 로그인해 주세요.',
-  error: '글을 만들지 못했습니다. 다시 누르거나 직접 써 주세요.',
+  // 실패 칸 제목(AI_TEXT.failTitle "글을 만들지 못했습니다")을 되풀이하지 않고 까닭부터(방문자 점검 1220 나-1 — 끊김 · HTTP 오류 · 응답 모양 다름이 모두 이 칸).
+  // 서버 FAIL_MESSAGE.error(supabase/functions/ai-write/errors.ts)는 참고용이라 화면에 나오지 않는다
+  error: '연결이 끊겼거나 서버 오류로 멈췄습니다. 다시 누르거나 직접 써 주세요.',
 };
 
 /** 원장님에게 더 보이는 줄(계획서 1-F 오른쪽 칸. 표에 숫자가 있는 칸은 서버 설명 message 로 보인다) */
