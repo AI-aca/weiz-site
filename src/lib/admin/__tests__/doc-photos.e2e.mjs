@@ -126,7 +126,7 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
       const box = page.locator('[data-doc-pics]');
       await box.waitFor();
       assert.equal(await box.getAttribute('data-doc-pics'), '2');
-      assert.equal(await box.locator('h3').textContent(), '문서 속 그림 2장 — 사진 후보');
+      assert.equal(await box.locator('h3').textContent(), '자료 그림 2장 — 사진 후보');
       assert.equal(await box.locator('img').count(), 2);
       assert.ok(await box.isVisible(), '후보 상자가 접혀 보이지 않음');
       await checkScreen(page, `문서 그림 후보 ${width}`, width);
@@ -174,5 +174,90 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
     const plain = { name: '[가짜] 안내.docx', mimeType: 'application/octet-stream', buffer: Buffer.from(docxWithPics(LINES, [])) };
     await toWrite(page, site, plain);
     assert.equal(await page.locator('[data-doc-pics]').count(), 0);
+  });
+
+  const MEMO_MEET = '[가짜] 학부모 간담회 안내\n[가짜] 학부모님과 수업 방향을 이야기하는 자리입니다. 센터 강의실에서 엽니다.';
+  const MEMO_EXAM = '[가짜] 중2 기말고사 수학 분석\n[가짜] 함수 단원 문항이 늘었고 서술형 비중이 커졌습니다. 다음 학기 대비 방향을 정리합니다.';
+
+  // ── 스크린샷만(사진 · 캡처) · 간담회 종류 · 내신분석 넘기기(자료로 만들기 넓히기 2) ─────────────
+  await scenario('자료로 만들기 360px 스크린샷만(지금 판 — 하나씩): 두 번째 캡처가 앞 캡처를 바꾸면 알림 · 읽은 캡처는 글 만들기 사진 후보 1장 → 고르면 얼굴 가리기 거쳐 올림', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn() } });
+    const shotPng = await pic('#f0f0f0', 'png');
+    await page.goto(`${site}/admin/make-from/`);
+    await page.locator('[data-mf-level="old"]').waitFor();
+    await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 캡처 1.png', mimeType: 'image/png', buffer: shotPng });
+    await page.locator('[data-mf-chosen="image"]').waitFor();
+    assert.equal(await page.locator('[data-mf-replaced]').count(), 0);
+    assert.ok((await page.locator('[data-mf-chosen="image"]').textContent()).includes('사진 후보로 고를 수 있습니다'));
+    await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 캡처 2.png', mimeType: 'image/png', buffer: shotPng });
+    await page.locator('[data-mf-replaced]').waitFor();
+    assert.equal(await page.locator('[data-mf-chosen]').count(), 1);
+    assert.match(await page.locator('[data-mf-replaced]').textContent(), /^앞에 고른 자료\(\[가짜\] 캡처 1\.png\)는 뺐습니다\. 지금은 파일을 하나씩만 읽습니다/);
+    await shot(page, 'shot-input-360.png');
+    await page.locator('[data-mf-read]').click();
+    await page.locator('[data-mf-stage="kind"]').waitFor();
+    await page.locator('[data-mf-other] summary').click();
+    await page.locator('[data-mf-kind="general_notice"]').click();
+    await page.locator('[data-mf-stage="check"]').waitFor();
+    if (await page.locator('[data-mf-ok-all]').count()) await page.locator('[data-mf-ok-all]').click();
+    await page.locator('[data-mf-next]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    const box = page.locator('[data-doc-pics]');
+    await box.waitFor();
+    assert.equal(await box.getAttribute('data-doc-pics'), '1');
+    await shot(page, 'shot-box-360.png');
+    assert.equal(uploads(log).length, 0, '고르지 않았는데 올림');
+    await box.locator('[data-doc-pic="0"]').check();
+    await box.locator('[data-doc-pics-use]').click();
+    await waitMask(page);
+    await confirmMask(page);
+    await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 1, null, { timeout: 60_000 });
+    assert.ok(uploads(log).length >= 1);
+  });
+
+  await scenario('자료로 만들기 360px 간담회 자료 → 설명회·간담회·행사 틀 종류는 간담회(자료 글자로 — AI 를 부르지 않음)', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn() } });
+    await page.goto(`${site}/admin/make-from/`);
+    await page.getByLabel('메모 붙여넣기').fill(MEMO_MEET);
+    await page.locator('[data-mf-read]').click();
+    await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-ai-ask="input"], [data-mf-error]:not([hidden])').first().waitFor();
+    if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+    await page.locator('[data-mf-stage="kind"]').waitFor();
+    await page.locator('[data-mf-other] summary').click();
+    await page.locator('[data-mf-kind="event_notice"]').click();
+    await page.locator('[data-mf-stage="check"]').waitFor();
+    if (await page.locator('[data-mf-ok-all]').count()) await page.locator('[data-mf-ok-all]').click();
+    await page.locator('[data-mf-next]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(await page.locator('[data-field="ev_kind"]').inputValue(), 'meeting', '간담회 자료가 설명회로 들어감');
+    assert.equal(fnCalls(log).length, 1, '종류를 고르려 AI 를 더 부름');
+    await shot(page, 'meeting-info-360.png');
+  });
+
+  await scenario('자료로 만들기 1280px ② [다른 종류] → 내신분석: 제목 · 본문 글자만 센터 이야기 글쓰기로(분류 내신분석 · 사진 0)', async () => {
+    const page = await newPage(1280);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn() } });
+    await page.goto(`${site}/admin/make-from/`);
+    await page.getByLabel('메모 붙여넣기').fill(MEMO_EXAM);
+    await page.locator('[data-mf-read]').click();
+    await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-ai-ask="input"], [data-mf-error]:not([hidden])').first().waitFor();
+    if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+    await page.locator('[data-mf-stage="kind"]').waitFor();
+    await page.locator('[data-mf-other] summary').click();
+    const pass = page.locator('[data-mf-pass="내신분석"]');
+    assert.equal(await pass.textContent(), '내신분석 — 센터 이야기 글쓰기로');
+    assert.equal(await page.locator('[data-mf-pass]').count(), 2, '센터 이모저모 · 내신분석');
+    await shot(page, 'exam-kind-1280.png');
+    await pass.click();
+    await page.waitForURL(/\/admin\/stories\/#new$/);
+    await page.locator('[data-post-form]').waitFor();
+    assert.equal(await page.getByLabel('분류').inputValue(), '내신분석');
+    assert.ok((await page.getByLabel('제목').inputValue()).length > 0, '제목이 넘어오지 않음');
+    assert.ok((await page.locator('textarea[data-field="body"]').inputValue()).length > 0, '본문이 넘어오지 않음');
+    assert.equal(await page.locator('.adm-photo').count(), 0);
+    assert.equal(fnCalls(log).length, 1);
+    await shot(page, 'exam-write-1280.png');
   });
 }
