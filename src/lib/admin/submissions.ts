@@ -22,7 +22,7 @@ import { euroRo, eulReul } from '../josa';
 import { revealBox } from './field-error';
 import { MEMO_DRAFT, readKeep, writeKeep } from './session-keep';
 import { labelOf, type Option } from './labels';
-import { createStatusWatch } from './inbox-more';
+import { createStatusWatch, lateStatusText } from './inbox-more';
 
 /** 여러 센터 관리자가 "맡은 센터 전체"를 볼 때 내려받기 안내(Item 166 — 내려받기는 센터마다) */
 export const EXPORT_PICK_CENTER_TEXT = '엑셀용 파일은 위의 "센터 선택"에서 센터를 고르면 내려받을 수 있습니다.';
@@ -232,7 +232,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   /** 칩 · 상태 단추에 보일 상태: 묶음이 있어야 보이는 상태(불참)는 서버 확인 뒤에 더한다(묶음 없는 DB 에서는 끝까지 없음) */
   let statuses: readonly Option[] = gate ? config.statuses.filter((s) => !gate.newStatuses.includes(s.value)) : config.statuses;
   /** 열린 창(상세 · 한꺼번에 표시)이 상태 목록이 바뀔 때 단추를 다시 그리게 — 창을 연 순간의 목록에 묶이지 않는다(PR #280 채점 R2) */
-  const statusWatch = createStatusWatch();
+  const statusWatch = createStatusWatch(statuses);
   /** 내려받기 단추: 총괄 관리자는 처음부터(지금처럼), 센터 관리자는 서버가 허락하면(gate) */
   let canExport = ctx.isOwner;
   let status = statuses.some((s) => s.value === initialStatus) ? (initialStatus as string) : '';
@@ -303,7 +303,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       void load(true);
     }
     renderChips();
-    statusWatch.notify();
+    statusWatch.notify(statuses);
     if (r.allowed && !canExport) {
       canExport = true;
       newRow.append(exportBtn);
@@ -806,7 +806,12 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     const statusError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-status-error': '' });
     // 바꾼 결과도 창 안에(알림 띠는 창 뒤라 보이지도 읽히지도 않는다)
     const statusDone = h('p', { class: 'adm-help', role: 'status', hidden: true, 'data-status-done': '' });
+    // 창을 연 뒤에 생긴 상태 단추(불참)를 화면 읽기에 알리는 줄 — 처음부터 빈 채로 두어야 읽힌다. 눈에는 숨김(자리 · 모양 그대로), 초점은 옮기지 않는다(PR #281 채점 R1)
+    const statusLate = h('p', { class: 'sr-only', role: 'status', 'data-status-late': '' });
+    /** 지금 상태 단추에 그린 상태 값(늦게 생긴 것을 가리려고) */
+    let drawn: string[] = [];
     const renderStatus = () => {
+      drawn = statuses.map((s) => s.value);
       statusNow.replaceChildren(statusBadge(row.status, kindOf(row)));
       clear(statusGroup);
       for (const option of statuses) {
@@ -1040,6 +1045,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           : h('p', { class: 'adm-notice' }, `연락처: ${row.parent_phone || '—'}`),
         h('p', { class: 'adm-detail__label', id: `${titleId}-st` }, '상태 (누르면 바로 저장)'),
         statusGroup,
+        statusLate,
         statusError,
         statusDone,
         config.detailExtra?.(row, ctx, api) ?? null,
@@ -1056,7 +1062,12 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     );
     renderStatus();
     // 묶음 확인 답이 창을 연 뒤에 오면(느린 회선) 상태 단추를 다시 그린다 — 불참이 빠진 채 남지 않는다
-    const unwatch = statusWatch.watch(renderStatus);
+    const unwatch = statusWatch.watch(() => {
+      const before = drawn;
+      renderStatus();
+      const added = statuses.filter((s) => !before.includes(s.value));
+      if (added.length) statusLate.textContent = lateStatusText(added.map((s) => statusName(s.value, kindOf(row))));
+    });
 
     dialog.addEventListener('close', () => {
       unwatch();

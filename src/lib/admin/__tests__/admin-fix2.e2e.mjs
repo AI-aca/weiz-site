@@ -182,7 +182,16 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
       const detail = page.locator('dialog[open]');
       await detail.locator('[data-detail-status]').waitFor();
       assert.equal(await detail.getByRole('button', { name: '불참', exact: true }).count(), 0, '답 전에는 상세에 [불참]이 없다');
+      // 채점 #281 R1: 늦게 생긴 [불참]을 화면 읽기에 알리는 줄 — 처음부터 빈 role=status 줄(눈에는 숨김), 초점은 옮기지 않는다
+      const lateLine = detail.locator('[data-status-late]');
+      assert.equal(await lateLine.getAttribute('role'), 'status');
+      assert.equal(await lateLine.textContent(), '');
+      await detail.getByRole('button', { name: '닫기' }).focus();
       release();
+      await detail.getByRole('button', { name: '불참', exact: true }).waitFor();
+      assert.equal(await lateLine.textContent(), '"불참" 상태로도 바꿀 수 있습니다.');
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), '닫기', '알림이 초점을 옮기지 않는다');
+      assert.equal(await lateLine.evaluate((el) => getComputedStyle(el).position), 'absolute', '눈에는 숨긴 줄(자리 · 모양 그대로)');
       await detail.getByRole('button', { name: '불참', exact: true }).click();
       await page.waitForFunction(() => document.querySelector('dialog[open] [data-detail-status]')?.textContent?.includes('불참'));
       assert.equal(statusOf(t, 'inq-e2'), 'no_show');
@@ -202,7 +211,14 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
       assert.equal(await dlg.locator('[data-bulk-to="no_show"]').count(), 0, '답 전에는 [불참]이 없다');
       assert.equal(await dlg.locator('[data-bulk-no-show-missing]').count(), 1);
       await dlg.locator('[data-bulk-row="inq-e2"]').check();
+      const bulkLate = dlg.locator('[data-bulk-no-show-late]');
+      assert.equal(await bulkLate.getAttribute('role'), 'status');
+      assert.equal(await bulkLate.textContent(), '');
       release2();
+      await dlg.locator('[data-bulk-to="no_show"]').waitFor();
+      assert.equal(await bulkLate.textContent(), '불참으로도 표시할 수 있습니다.');
+      assert.equal(await p2.evaluate(() => document.activeElement?.getAttribute('data-bulk-row')), 'inq-e2', '알림이 초점을 옮기지 않는다');
+      assert.equal(await bulkLate.evaluate((el) => getComputedStyle(el).position), 'absolute', '눈에는 숨긴 줄(자리 · 모양 그대로)');
       await dlg.locator('[data-bulk-to="no_show"]').click();
       assert.equal(await dlg.locator('[data-bulk-no-show-missing]').count(), 0, '불참이 생기면 "불참 없음" 안내는 빠진다');
       assert.deepEqual(await dlg.locator('.adm-form__actions button').allTextContents(), ['참석으로 표시', '불참으로 표시', '닫기']);

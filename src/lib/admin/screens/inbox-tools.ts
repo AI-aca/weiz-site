@@ -274,6 +274,8 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
   // [불참] 단추는 불참 상태가 있을 때만 화면에 둔다. 묶음 확인 답이 창을 연 뒤에 오면 그때 넣는다(PR #280 채점 R2 — 창을 연 순간의 목록에 묶이지 않게)
   const noShowBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--block', 'data-bulk-to': 'no_show', disabled: true }, BULK_TEXT.noShow);
   const noShowMissing = h('p', { class: 'adm-help', 'data-bulk-no-show-missing': '' }, BULK_TEXT.noShowMissing);
+  // [불참으로 표시]가 창을 연 뒤에 생기면 화면 읽기에 알리는 줄 — 처음부터 빈 채로 둔다(눈에는 숨김 · 자리 없음, 초점은 옮기지 않음 — PR #281 채점 R1)
+  const noShowLate = h('p', { class: 'sr-only', role: 'status', 'data-bulk-no-show-late': '' });
   const confirmBox = h('div', { class: 'adm-lock-note', role: 'alert', hidden: true, 'data-bulk-confirm': '' });
   const result = h('div', { class: 'adm-undo', role: 'status', hidden: true, 'data-bulk-result': '' });
   const closeBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--block', 'data-bulk-close': '' }, BULK_TEXT.close);
@@ -295,6 +297,7 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
       confirmBox,
       result,
       h('div', { class: 'adm-form__actions' }, attendBtn, noShowOk() ? noShowBtn : null, closeBtn),
+      noShowLate,
     ),
   );
   closeBtn.addEventListener('click', () => dialog.close());
@@ -322,6 +325,7 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
     noShowBtn.disabled = attendBtn.disabled;
     attendBtn.after(noShowBtn);
     noShowMissing.remove();
+    noShowLate.textContent = BULK_TEXT.noShowReady;
   });
   dialog.addEventListener('close', () => {
     unwatch();

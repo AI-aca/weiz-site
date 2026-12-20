@@ -27,6 +27,7 @@ import {
   seatLine,
   statusOptionsFor,
   createStatusWatch,
+  lateStatusText,
   offersNoShow,
 } from '../inbox-more.ts';
 
@@ -235,7 +236,8 @@ test('되돌리기 앞 확인 글(채점 #272 W8)', () => {
 
 // 채점 #280 R2: 창(상세 · 한꺼번에 표시)을 연 뒤에 상태 목록이 와도 단추를 다시 그린다 — 열린 창마다 알림을 걸고 닫으면 뗀다
 test('늦게 온 상태 목록(채점 #280 R2): 걸린 창마다 알리고, 뗀 창은 부르지 않고, 알리는 사이에 떼어도 나머지는 불린다', () => {
-  const w = createStatusWatch();
+  const noNoShow = INQUIRY_STATUS.filter((s) => s.value !== 'no_show');
+  const w = createStatusWatch(noNoShow);
   const calls: string[] = [];
   const offDetail = w.watch(() => calls.push('상세'));
   let offBulk = (): void => {};
@@ -244,11 +246,35 @@ test('늦게 온 상태 목록(채점 #280 R2): 걸린 창마다 알리고, 뗀 
     offBulk(); // 한 번 다시 그리면 스스로 뗀다(알리는 도중)
   });
   w.watch(() => calls.push('셋째'));
-  w.notify();
+  assert.equal(w.notify(INQUIRY_STATUS), true);
   assert.deepEqual(calls, ['상세', '한꺼번에', '셋째']);
   offDetail();
-  w.notify();
+  assert.equal(w.notify(noNoShow), true);
   assert.deepEqual(calls, ['상세', '한꺼번에', '셋째', '셋째'], '닫은 창(뗀 알림)은 다시 불리지 않는다');
+});
+
+// 채점 #281 R2: 상태 목록이 전과 같으면 부르지 않는다 — 열린 상세 창의 상태 단추를 괜히 다시 그려 초점을 잃지 않게
+test('늦게 온 상태 목록(채점 #281 R2): 목록이 전과 같으면(값 · 차례) 알리지 않고, 바뀐 때만 알린다', () => {
+  const noNoShow = INQUIRY_STATUS.filter((s) => s.value !== 'no_show');
+  const w = createStatusWatch(noNoShow);
+  let calls = 0;
+  w.watch(() => (calls += 1));
+  assert.equal(w.notify(noNoShow), false, '처음 그린 목록 그대로');
+  assert.equal(w.notify(noNoShow.map((s) => ({ ...s }))), false, '새 배열이어도 값이 같으면 그대로');
+  assert.equal(calls, 0);
+  assert.equal(w.notify(INQUIRY_STATUS), true, '불참이 더해짐');
+  assert.equal(calls, 1);
+  assert.equal(w.notify(INQUIRY_STATUS), false, '같은 답이 또 와도 다시 그리지 않음');
+  assert.equal(calls, 1);
+  assert.equal(w.notify([...INQUIRY_STATUS].reverse()), true, '차례가 바뀌면 단추 차례도 바뀌므로 알림');
+  assert.equal(calls, 2);
+});
+
+// 채점 #281 R1: 창을 연 뒤에 생긴 [불참]을 화면 읽기에 알리는 글(눈에는 숨긴 role=status 줄)
+test('늦게 생긴 상태 알림 글(채점 #281 R1): 상세는 생긴 상태 이름, 한꺼번에 표시는 불참 한 줄', () => {
+  assert.equal(lateStatusText(['불참']), '"불참" 상태로도 바꿀 수 있습니다.');
+  assert.equal(lateStatusText(['불참', '보류']), '"불참" · "보류" 상태로도 바꿀 수 있습니다.');
+  assert.equal(BULK_TEXT.noShowReady, '불참으로도 표시할 수 있습니다.');
 });
 
 test('한꺼번에 표시 [불참] 단추(채점 #280 R2): 상태 목록에 불참이 있을 때만', () => {
