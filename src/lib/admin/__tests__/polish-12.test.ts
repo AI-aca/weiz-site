@@ -47,10 +47,7 @@ test('3-4 관리자 단추 · 창 제목 동사는 "고치기", 기능 이름 "�
   const res = src('resource.ts');
   assert.match(res, /'고치기'/);
   assert.doesNotMatch(res, /`\$\{config\.noun\} 수정`/);
-  // 설명회 일정 창 제목은 묶음 이름(PR 277 의 "설명회·간담회·행사") + 고치기
-  // 고칠 수 있는 창은 "… 고치기", 잠긴 창([열어 보기])은 "… 보기"(다듬기 13 — PR #278 채점 R2)
-  assert.match(res, /`\$\{config\.editTitleNoun \?\? config\.noun\} \$\{locked \? '보기' : '고치기'\}`/);
-  assert.match(src('screens/content.ts'), /editTitleNoun: EVENT_GROUP,/);
+  // 창 제목(설명회 "설명회·간담회·행사 고치기 · 보기", 합격 실적 "합격 실적 고치기 · 보기")은 화면 시험이 본다 — admin-mock "설명회 확인 흐름" · "설명회 관리" · results e2e(PR #280 채점 R1: 원문 꼴 단언을 줄임)
   assert.match(src('screens/results.ts'), /'고치기'/);
   const posts = src('screens/posts.ts');
   assert.match(posts, /'고치기'/);
@@ -93,7 +90,10 @@ test('7 관리자 예약 넣기 · 고치기 첫 줄은 방문자와 같은 "선
 
 test('8 과목이 빈 진단 예약은 상세에 "과목 미정"', () => {
   assert.equal(SUBJECT_UNSET, '과목 미정');
-  assert.match(src('screens/inbox.ts'), /fieldRow\(row\.kind === 'test', '과목', row\.subject, inquirySubjectLabel\(row\.kind, row\.subject\)\)/);
+  // 상세 줄이 과목 이름 규칙을 쓴다(인자 꼴은 묻지 않음 — PR #280 채점 R1). 규칙 자체는 아래 시험이 값으로 본다
+  const s = src('screens/inbox.ts');
+  const details = s.slice(s.indexOf('details: (row'), s.indexOf('csv: {'));
+  assert.match(details, /inquirySubjectLabel\(/);
 });
 
 test('다듬기 13 R1: 내려받기 파일의 과목 칸도 상세와 같은 "과목 미정" — 다른 종류의 빈 과목은 "—" 그대로', () => {
@@ -107,6 +107,6 @@ test('다듬기 13 R1: 내려받기 파일의 과목 칸도 상세와 같은 "�
   // 파일 줄(csv.row)이 그 규칙을 쓴다 — 예전처럼 labelOf(INQUIRY_SUBJECT, …)만 쓰면 빈 진단 예약이 "—"
   const s = src('screens/inbox.ts');
   const csv = s.slice(s.indexOf('csv: {'), s.indexOf('statusTone:'));
-  assert.match(csv, /inquirySubjectLabel\(r\.kind, r\.subject\)/);
+  assert.match(csv, /inquirySubjectLabel\(/);
   assert.doesNotMatch(csv, /labelOf\(INQUIRY_SUBJECT/);
 });
