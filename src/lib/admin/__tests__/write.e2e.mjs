@@ -215,7 +215,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
         await page.locator('[data-write-step="info"]').waitFor();
         assert.equal(await stepNow(page), 'info');
         assert.equal(await page.getByLabel('센터', { exact: true }).count(), 0, '운영실에게 센터 칸');
-        assert.equal(await page.getByLabel('더 전할 말').count(), 0, 'AI 전용 메모 칸이 있습니다');
+        assert.equal(await page.getByLabel('AI 에게 전할 말').count(), 0, 'AI 전용 메모 칸이 있습니다');
         // 빈 칸으로 다음 → 막힘 · 제목 칸에 초점(학급개설안내는 제목을 만들기 걸음에서 AI 로 만들 수 있어 반 목록부터 본다)
         await page.getByRole('button', { name: '다음', exact: true }).click();
         if (t.code === 'class_open') {
@@ -562,7 +562,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
-  await scenario('글 만들기 1440px 원장님: 센터 고르기 · 마지막 걸음 [공개] → 공개했습니다', async () => {
+  await scenario('글 만들기 1440px 원장님: 센터는 기본값 없이 고르기(통합도 보기 — 원장 결정 2026-12-21) · 마지막 걸음 [공개] → 공개했습니다', async () => {
     const page = await newPage(1440);
     const log = await mock(page, ref, { admin: OWNER, tables: { posts: [] } });
     await page.goto(`${base}/admin/write/?from=notice`);
@@ -571,9 +571,19 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-template="general_notice"]').click();
     const center = page.locator('[data-write-step] [data-field="center_id"]');
     await center.waitFor();
-    assert.ok((await center.locator('option').first().textContent()).startsWith('통합'));
+    // 원장 결정 2026-12-21: 첫 보기는 "센터를 고르세요"(기본값 없음), 통합은 고르는 보기 하나
+    assert.equal((await center.locator('option').first().textContent()).trim(), '센터를 고르세요');
+    assert.equal(await center.inputValue(), '');
+    assert.ok((await center.locator('option').allTextContents()).includes('통합 (5개 센터 공통)'));
     await page.getByLabel('제목').fill('가짜 시험 통합 공지');
     await page.locator('[data-write-step] [data-field="body"]').fill('가짜 시험 본문입니다.');
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    // 고르지 않고 [다음] → 센터 칸에서 멈춘다
+    await page.locator('[data-post-error]:not([hidden]), [data-field-error]').first().waitFor();
+    assert.match(await page.locator('[data-post-error]:not([hidden]), [data-field-error]').first().textContent(), /센터를 고르세요/);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'center_id');
+    assert.equal(await page.locator('[data-write-step="info"]').count(), 1);
+    await center.selectOption({ label: '통합 (5개 센터 공통)' });
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.locator('[data-write-check="ok"]').waitFor();
