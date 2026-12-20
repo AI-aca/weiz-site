@@ -78,6 +78,8 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       // 공개 줄 열어 보기: 칸 잠김 · 숨기기만 · 지우기 없음
       await card(page, 2).getByRole('button', { name: '열어 보기' }).click();
       const locked = page.locator('dialog[open]');
+      // 잠긴 창 제목은 "보기"(다듬기 14 — 설명회 창과 같은 꼴)
+      assert.equal(await locked.locator('.adm-dialog__title').textContent(), '합격 실적 보기');
       assert.equal(await locked.locator('[data-lock-note]').textContent(), '공개 중인 실적은 총괄 관리자만 고칠 수 있습니다. 숨기기만 할 수 있습니다.');
       assert.deepEqual(await locked.locator('.adm-dialog__footer button').allTextContents(), ['숨기기', '취소']);
       assert.equal(await locked.locator('[data-field="institution"]').isDisabled(), true);
@@ -245,6 +247,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       // 고치기: 보일 센터 더하기(원장님만) · 넣은 센터는 늘 켜짐
       await card(page, 3).getByRole('button', { name: '고치기' }).click();
       const d = page.locator('dialog[open]');
+      assert.equal(await d.locator('.adm-dialog__title').textContent(), '합격 실적 고치기', '고칠 수 있는 창은 "고치기"');
       assert.deepEqual(await d.locator('.adm-dialog__footer button').allTextContents(), ['저장', '숨기기', '취소', '지우기']);
       assert.equal(await d.locator('[data-field="student_name"]').inputValue(), '가짜셋');
       assert.equal(await d.locator('[data-field="center_ids"] input[value="songdo"]').isDisabled(), true);

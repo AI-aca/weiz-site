@@ -37,6 +37,34 @@ export function statusOptionsFor(options: readonly Option[], kind: string | null
   return options.map((o) => (o.value !== 'done' ? o : { ...o, label: kind === 'event' ? ATTEND_LABEL : kind ? o.label : DONE_OR_ATTEND }));
 }
 
+// ── 늦게 온 상태 목록(PR #280 채점 R2) ────────────────────
+
+/** 상태 목록이 바뀌면(묶음 확인 답이 창을 연 뒤에 옴) 열린 창들에 알린다. 창은 열 때 걸고 닫을 때 뗀다 — 창을 연 순간의 목록에 묶이지 않게 */
+export interface StatusWatch {
+  /** 알림을 건다. 돌려받은 함수로 뗀다 */
+  watch(fn: () => void): () => void;
+  /** 걸린 함수를 모두 부른다(부르는 사이에 떼어도 나머지는 불린다) */
+  notify(): void;
+}
+
+export function createStatusWatch(): StatusWatch {
+  const fns = new Set<() => void>();
+  return {
+    watch(fn) {
+      fns.add(fn);
+      return () => void fns.delete(fn);
+    },
+    notify() {
+      for (const fn of [...fns]) fn();
+    },
+  };
+}
+
+/** 한꺼번에 표시 [불참] 단추를 둘지: 지금 상태 목록에 불참이 있을 때만(묶음 없는 DB · 답 전에는 없음) */
+export function offersNoShow(statuses: readonly Option[]): boolean {
+  return statuses.some((s) => s.value === 'no_show');
+}
+
 // ── B-1 한꺼번에 참석 · 불참 ───────────────────────────────
 
 export const BULK_TEXT = {

@@ -37,6 +37,7 @@ import {
   seatFilledText,
   seatFreedText,
   seatLine,
+  offersNoShow,
   type ContactRow,
   type SeatInfo,
 } from '../inbox-more';
@@ -268,9 +269,11 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
   const listBox = h('div', { class: 'adm-bulk__list', 'data-bulk-list': '' }, h('p', { class: 'adm-count', role: 'status' }, BULK_TEXT.loading));
   const all = h('input', { type: 'checkbox', class: 'adm-check__box', 'data-bulk-all': '' });
   const allRow = h('label', { class: 'adm-check', hidden: true }, all, BULK_TEXT.all);
-  const noShowOk = api.statuses().some((s) => s.value === 'no_show');
+  const noShowOk = (): boolean => offersNoShow(api.statuses());
   const attendBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--primary adm-btn--block', 'data-bulk-to': 'done', disabled: true }, BULK_TEXT.attend);
-  const noShowBtn = noShowOk ? h('button', { type: 'button', class: 'adm-btn adm-btn--block', 'data-bulk-to': 'no_show', disabled: true }, BULK_TEXT.noShow) : null;
+  // [불참] 단추는 불참 상태가 있을 때만 화면에 둔다. 묶음 확인 답이 창을 연 뒤에 오면 그때 넣는다(PR #280 채점 R2 — 창을 연 순간의 목록에 묶이지 않게)
+  const noShowBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--block', 'data-bulk-to': 'no_show', disabled: true }, BULK_TEXT.noShow);
+  const noShowMissing = h('p', { class: 'adm-help', 'data-bulk-no-show-missing': '' }, BULK_TEXT.noShowMissing);
   const confirmBox = h('div', { class: 'adm-lock-note', role: 'alert', hidden: true, 'data-bulk-confirm': '' });
   const result = h('div', { class: 'adm-undo', role: 'status', hidden: true, 'data-bulk-result': '' });
   const closeBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--block', 'data-bulk-close': '' }, BULK_TEXT.close);
@@ -286,12 +289,12 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
       'div',
       { class: 'adm-detail' },
       h('p', { class: 'adm-help' }, BULK_TEXT.help),
-      noShowOk ? null : h('p', { class: 'adm-help', 'data-bulk-no-show-missing': '' }, BULK_TEXT.noShowMissing),
+      noShowOk() ? null : noShowMissing,
       allRow,
       listBox,
       confirmBox,
       result,
-      h('div', { class: 'adm-form__actions' }, attendBtn, noShowBtn, closeBtn),
+      h('div', { class: 'adm-form__actions' }, attendBtn, noShowOk() ? noShowBtn : null, closeBtn),
     ),
   );
   closeBtn.addEventListener('click', () => dialog.close());
@@ -314,7 +317,14 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
   dialog.addEventListener('cancel', (e) => {
     if (working) e.preventDefault();
   });
+  const unwatch = api.onStatuses(() => {
+    if (!noShowOk() || noShowBtn.isConnected) return;
+    noShowBtn.disabled = attendBtn.disabled;
+    attendBtn.after(noShowBtn);
+    noShowMissing.remove();
+  });
   dialog.addEventListener('close', () => {
+    unwatch();
     if (!working) window.removeEventListener('beforeunload', leaveGuard);
     dialog.remove();
     if (changedAny) void api.reload();
@@ -329,7 +339,7 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
   const syncButtons = () => {
     const n = picked().size;
     attendBtn.disabled = n === 0;
-    if (noShowBtn) noShowBtn.disabled = n === 0;
+    noShowBtn.disabled = n === 0;
     all.checked = n > 0 && n === boxes.size;
     all.indeterminate = n > 0 && n < boxes.size;
   };
@@ -390,7 +400,7 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
 
   const lock = (on: boolean) => {
     attendBtn.disabled = on || picked().size === 0;
-    if (noShowBtn) noShowBtn.disabled = on || picked().size === 0;
+    noShowBtn.disabled = on || picked().size === 0;
     closeBtn.disabled = on;
     for (const b of boxes.values()) b.disabled = on;
     all.disabled = on;
@@ -586,7 +596,7 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
   }
 
   attendBtn.addEventListener('click', () => ask('done'));
-  noShowBtn?.addEventListener('click', () => ask('no_show'));
+  noShowBtn.addEventListener('click', () => ask('no_show'));
   // 창을 다시 열었을 때: 남은 기록이 있으면 신청자를 읽은 뒤 그대로 보인다
   void reloadRows(new Set()).then(() => {
     // 멈춘 기록: 다시 읽은 목록(서버의 지금 상태)으로 바뀜 · 안 바뀜을 가리고, 한 번 알린 뒤 보통 기록으로
