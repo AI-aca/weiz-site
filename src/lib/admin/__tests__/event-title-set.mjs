@@ -1,5 +1,5 @@
 // PR #287 재채점 고정 입력 26개(채점 보고 Gx8Tn3Wq6Rb1Kz5 — 채점자가 코드 보기 전에 정함, 바꾸지 않는다). 채점자 ai287/set2.mjs 를 글자 그대로 옮김.
-// 쓰는 곳: event-title-set.test.ts(화면 원본 memo-parse.ts · 서버 복사본 memo-rules.ts 둘 다)
+// 쓰는 곳: event-title-set.test.ts(화면 원본 memo-parse.ts · 서버 복사본 memo-rules.ts 둘 다). 맨 아래 LIMITS 2개는 뒤에 더한 것(묶음 28개).
 // want: 'name:<값>' 확인 없이 그 값 | 'guess' 노란 칸(값 무엇이든) | 'none' 제목 없음 | 'guess|none' 둘 중 하나 | 'not:<값>' 확인 없이 그 값이 아니어야(노란 칸 · 없음 허용)
 export const PREV = [
   ['p-name', '겨울방학 영재원 대비 설명회\n1월 10일 토요일 오후 2시\n송도센터 3층 세미나실\n정원 30명', 'name:겨울방학 영재원 대비 설명회'],
@@ -31,4 +31,9 @@ export const REAL = [
   ['r10', '과학 실험 체험 캠프\n1월 20일~22일 오전 9시\n센터 실험실', 'name:과학 실험 체험 캠프'],
   ['r11', '간담회 일정 변경 안내드립니다. 1월 10일 → 1월 17일', 'guess|none'],
   ['r12', '1월 10일 오후 2시 송도센터 세미나실에서 진행', 'none'],
+];
+// PR #287 재채점 2(Qm4Zb7Lt2Wx9Fe6) 알려진 한계 2개 — 날짜를 떼고 남은 조각이 뜻이 깨지면 제목을 비운다(총괄 지시 2026-12-21, 묶음 28개)
+export const LIMITS = [
+  ['k1', '3.1절 기념 행사', 'none'],
+  ['k2', '2026.1.10 설명회', 'none'],
 ];
