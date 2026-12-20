@@ -527,7 +527,8 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       h(
         'div',
         { class: 'adm-dialog__head' },
-        h('h2', { id: titleId, class: 'adm-dialog__title' }, isNew ? `새 ${config.noun}` : `${config.editTitleNoun ?? config.noun} 고치기`),
+        // 잠긴 창(목록 단추 [열어 보기] — 칸을 고칠 수 없음)은 "… 보기", 고칠 수 있는 창은 "… 고치기"(PR #278 채점 권고 R2)
+        h('h2', { id: titleId, class: 'adm-dialog__title' }, isNew ? `새 ${config.noun}` : `${config.editTitleNoun ?? config.noun} ${locked ? '보기' : '고치기'}`),
         h('button', { type: 'button', class: 'adm-btn adm-btn--icon', 'aria-label': '닫기', onclick: () => dialog.close() }, '×'),
       ),
       form,

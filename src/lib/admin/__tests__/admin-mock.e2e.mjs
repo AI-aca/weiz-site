@@ -1178,6 +1178,8 @@ async function main() {
       await card.getByRole('button', { name: '열어 보기' }).click();
       const dialog = page.locator('dialog[open]');
       assert.equal(await dialog.locator('[data-lock-note]').textContent(), '확인 대기 중인 일정은 고칠 수 없습니다. 요청을 취소한 뒤 고치세요.');
+      // 잠긴 창 제목은 "… 보기"(PR #278 채점 권고 R2)
+      assert.equal(await dialog.locator('.adm-dialog__title').textContent(), '설명회·간담회·행사 보기');
       assert.deepEqual(await dialog.locator('.adm-dialog__footer button').allTextContents(), ['요청 취소하고 고치기', '취소']);
       await checkButtonRow(page, 'dialog[open] .adm-dialog__footer button', '설명회 확인 대기(운영실) 360', 360);
       await page.screenshot({ path: path.join(OUT, 'review-event-manager-pending-360.png'), fullPage: true });
@@ -1191,6 +1193,7 @@ async function main() {
       await owner.goto(`${BASE}/admin/events/`);
       await owner.locator('[data-row-id="ev-pending"]').getByRole('button', { name: '고치기' }).click();
       const d2 = owner.locator('dialog[open]');
+      assert.equal(await d2.locator('.adm-dialog__title').textContent(), '설명회·간담회·행사 고치기', '고칠 수 있는 창은 "… 고치기"');
       assert.deepEqual(await d2.locator('.adm-dialog__footer button').allTextContents(), ['돌려보내기', '고쳐서 공개', '공개', '취소', '지우기']);
       await owner.screenshot({ path: path.join(OUT, 'review-event-owner-pending-360.png'), fullPage: true });
       await checkScreen(owner, '설명회 확인 대기(원장님)', 360);
@@ -1605,6 +1608,8 @@ async function main() {
         await opened.locator('[data-lock-note]').waitFor();
         assert.equal(await opened.locator('[data-lock-note]').textContent(), '공개된 일정은 총괄 관리자만 고칠 수 있습니다. 센터 관리자는 내리기와 마감만 할 수 있습니다.');
         assert.equal(await opened.getByLabel('제목').isDisabled(), true);
+        // [열어 보기](읽기 전용) 창 제목은 "… 고치기"가 아니라 "… 보기"(PR #278 채점 권고 R2)
+        assert.equal(await opened.locator('.adm-dialog__title').textContent(), '설명회·간담회·행사 보기');
         assert.deepEqual(await opened.locator('.adm-dialog__footer button').allTextContents(), ['내리기', '취소']);
         await opened.getByRole('button', { name: '내리기' }).click();
         await page.getByText('내렸습니다.', { exact: false }).waitFor();
