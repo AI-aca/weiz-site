@@ -51,6 +51,7 @@ export const GUESS_TEXT: Readonly<Record<GuessKind, string>> = {
   prep: '"예비" 학년입니다. 수업할 때의 학년이 맞는지 확인하세요.',
   weekday: '자료에 적힌 요일과 날짜의 요일이 다릅니다.',
   kind: '한 줄에 종류 낱말이 여럿이거나 "아님" 같은 말이 있어 종류를 짐작했습니다.',
+  title: '자료 한 줄에서 날짜 · 시각 · 장소 같은 값을 빼고 행사 이름만 남겨 제목으로 넣었습니다.',
 };
 
 export type Problem =
