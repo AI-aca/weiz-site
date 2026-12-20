@@ -1880,6 +1880,58 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     }
   }
 
+  /* 문서 속 그림 사진 후보(screens/write.ts docPhotoBox) — 360 두 줄, 넓으면 네 줄 */
+  .adm-doc-pics {
+    display: grid;
+    gap: 8px;
+    margin: 12px 0;
+    padding: 12px;
+    border: 1px solid var(--c-line);
+    background: var(--c-surface);
+  }
+
+  .adm-doc-pics__t {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  .adm-doc-pics__list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  @media (min-width: 768px) {
+    .adm-doc-pics__list {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .adm-doc-pics__item {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    cursor: pointer;
+  }
+
+  .adm-doc-pics__item img {
+    display: block;
+    width: 100%;
+    height: 120px;
+    object-fit: cover;
+    border: 1px solid var(--c-line);
+  }
+
+  .adm-doc-pics__name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+  }
+
   /* 사진 여러 장(editor/photos.ts) */
   .adm-photos {
     display: grid;

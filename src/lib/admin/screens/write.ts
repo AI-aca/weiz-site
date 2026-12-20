@@ -233,6 +233,7 @@ import {
   type EventForm,
 } from '../post-event-input';
 import { MOVED_TEXT, movedFields, movedNote } from '../event-moved';
+import { DOC_PHOTO_TEXT } from '../doc-images';
 import { targetGradesPicker } from '../editor/grade-pick';
 
 type Row = Record<string, unknown> & { id: number };
@@ -358,6 +359,8 @@ export interface WriteHandoff {
   step: 'pick' | 'info';
   extract: Record<string, unknown>;
   used: AiUsed;
+  /** 자료로 만들기가 꺼낸 문서 속 그림(사진 후보 — 사진 칸 위 상자에서 고른 것만 얼굴 가리기를 거쳐 올린다, ../doc-images.ts) */
+  docImages?: File[];
 }
 
 /** 자료로 만들기 → 글 만들기(주요 정보 또는 틀 고르기)로 이어 간다. 주소를 /admin/write/ 로 바꾼 뒤 부른다 */
@@ -730,6 +733,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
    * 저장된 글은 서버 기록에서 읽어 둔다 — AI 문장 기록을 다시 쓸 때(upsert) 자료 기록이 지워지지 않게 합친다.
    */
   let ext: Record<string, unknown> | null = handoff ? handoff.extract : null;
+  /** 문서 속 그림 사진 후보(docPhotoBox). on = 고름 */
+  let docPics: { file: File; url: string | null; on: boolean }[] = (handoff?.docImages ?? []).map((file) => ({ file, url: null, on: false }));
   if (handoff) {
     ai.used = handoff.used;
     ai.fromExtract = true;
@@ -2437,7 +2442,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       aiCover = panel;
       photos.el.append(panel.el);
     }
-    const hasPhotos = state.images.length > 0 || Boolean(state.cover);
+    // 문서 속 그림(사진 후보)은 사진 칸 맨 위 — 후보가 남아 있으면 접힌 칸도 펼친다
+    const pics = photos ? docPhotoBox() : null;
+    if (pics && photos) photos.el.querySelector('legend')?.after(pics);
+    const hasPhotos = state.images.length > 0 || Boolean(state.cover) || pics !== null;
     if (classMore) {
       form.append(moreFold(isAdm() ? 'admission_body' : 'class_open', '본문 · 사진', Boolean(state.body.trim()) || hasPhotos || aiOff, [bodyBox.el, photos?.el ?? null]));
     } else if (evFields) {
@@ -3722,6 +3730,71 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     draw();
     toast(MAKE_TEXT.undone);
     root.querySelector<HTMLElement>('[data-write-step="preview"] [data-field="title"]')?.focus();
+  }
+
+  /**
+   * 문서 속 그림 사진 후보(자료로 만들기 — ../doc-images.ts): 고른 그림만 사진 칸(addFiles mask)으로 넘겨 장마다 얼굴 가리기를 거쳐 올린다.
+   * 고르지 않으면 아무것도 올리지 않는다. 후보는 화면 메모리에만(기기 보관본 · 서버에 두지 않음) — 이 화면을 떠나면 사라진다.
+   */
+  function docPhotoBox(): HTMLElement | null {
+    if (!docPics.length) return null;
+    const t = DOC_PHOTO_TEXT;
+    const use = h('button', { type: 'button', class: 'adm-btn', 'data-doc-pics-use': '' }, t.use);
+    const note = h('p', { class: 'adm-help', role: 'status', 'aria-live': 'polite', 'data-doc-pics-note': '' });
+    const sync = () => {
+      const n = docPics.filter((p) => p.on).length;
+      use.textContent = n ? t.useN(n) : t.use;
+      if (n) note.textContent = '';
+    };
+    const list = h('ul', { class: 'adm-doc-pics__list' });
+    docPics.forEach((p, i) => {
+      if (!p.url) {
+        try {
+          p.url = URL.createObjectURL(p.file);
+        } catch {
+          // 썸네일만 못 볼 뿐
+        }
+      }
+      const id = uid('docpic');
+      const cb = h('input', { type: 'checkbox', id, class: 'adm-check__box', 'data-doc-pic': String(i) });
+      cb.checked = p.on;
+      cb.addEventListener('change', () => {
+        p.on = cb.checked;
+        sync();
+      });
+      list.append(
+        h(
+          'li',
+          {},
+          h('label', { for: id, class: 'adm-doc-pics__item' }, p.url ? h('img', { src: p.url, alt: '' }) : null, h('span', { class: 'adm-doc-pics__name' }, cb, ` ${t.alt} ${i + 1}`)),
+        ),
+      );
+    });
+    use.addEventListener('click', () => {
+      const picked = docPics.filter((p) => p.on);
+      if (!picked.length) {
+        note.textContent = t.none;
+        return;
+      }
+      if (!photos) return;
+      docPics = docPics.filter((p) => !p.on);
+      for (const p of picked) if (p.url) URL.revokeObjectURL(p.url);
+      photos.addFiles(picked.map((p) => p.file), { mask: true });
+      const next = docPhotoBox();
+      const box = root.querySelector('[data-doc-pics]');
+      if (next) box?.replaceWith(next);
+      else box?.remove();
+    });
+    sync();
+    return h(
+      'section',
+      { class: 'adm-doc-pics', 'aria-labelledby': 'doc-pics-h', 'data-doc-pics': String(docPics.length) },
+      h('h3', { class: 'adm-doc-pics__t', id: 'doc-pics-h' }, t.title(docPics.length)),
+      h('p', { class: 'adm-help' }, t.help),
+      list,
+      h('p', { class: 'adm-form__actions' }, use),
+      note,
+    );
   }
 
   /** AI 문장을 쓴 글의 운영실 원본(post_sources) 기록. 실패하면 오류 글자를 돌려준다. */
