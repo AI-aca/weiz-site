@@ -16,6 +16,8 @@
  *    저장된 글의 대표(cover_url)는 덮어쓰지 않음 · AI 는 한 번만
  * 10. 학습노트 및 우수일기(관리자 점검 1220 (가) 1 — 같은 길, 틀 study_note): 충분한 자료(360 · 1280) · 늦은 응답(되묻기 → 답) ·
  *     꺼짐 → 직접 쓰기 · 한도 실패 → 직접 쓰기로 계속 · 사진 0장 / 7장 → 처음부터 까닭 + [사진 올리러 가기] · 새 글(임시 제목 = 좋은 점 줄)
+ * 11. 학습노트 학생 정보(PR #288 채점 B1): AI 글에 사진의 학교 · 반 · 등급 · 등수 → 화면 재검사가 걸림(서버가 통과시켜도) → [이 글 쓰기] 없음 ·
+ *     [직접 고쳐 쓰기]로 넣으면 그 문장을 고치기 전에는 확인 요청이 막힘 → 고치면 요청(360 · 1280) / 사람이 칸에 넣은 학교 · 반은 그대로 통과
  * 시험 글자에는 "[가짜]"를 붙인다. 캡처: reports/look-write/*.png
  */
 import assert from 'node:assert/strict';
@@ -621,10 +623,10 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-write-step="info"]').waitFor();
       await page.waitForFunction(() => document.activeElement?.getAttribute('data-field') === 'body');
       await page.locator('[data-write-step="info"] [data-field="body"]').fill('[가짜] 직접 쓴 노트 글입니다.\n\n[이미지 1 2]');
-      await page.getByRole('button', { name: '다음', exact: true }).click();
-      await page.locator('[data-look-make]').waitFor();
+      // 본문을 직접 썼으면 만들기 걸음을 건너뛰고 미리보기로(PR #288 채점 감점 — 직접 쓰기 걸음 수 그대로)
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
+      assert.equal(await page.locator('[data-look-make]').count(), 0);
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await request(page);
       assert.equal(patches(log).at(-1).body.body, '[가짜] 직접 쓴 노트 글입니다.\n\n[이미지 1 2]');
@@ -656,6 +658,71 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
       });
     }
   }
+
+  // 11. 학습노트 학생 정보(PR #288 채점 B1)
+  const SCHOOL_LINE = '한빛중 3반 학생이 단원 평가에서 A+ 등급과 반 2등을 받은 노트입니다.';
+  const SCHOOL_BODY = ['[가짜] 일차방정식 풀이 순서를 노트에 정리했습니다.', `[이미지 1 2]\n${SCHOOL_LINE}`, '[가짜] 집에서는 색펜 두 개로 나눠 적어 보세요.'].join('\n\n');
+  const LEFT_BLOCKED = (act) => `AI 초안에서 자동 검사에 걸린 문장이 고치지 않은 채 남아 있어 ${act}하지 않았습니다. 아래 문장을 고치거나 지운 뒤 다시 누르세요.`;
+  for (const width of [360, 1280]) {
+    await scenario(`학습노트 AI ${width}px 채점288 B1 사진의 학교 · 반 · 등급 · 등수를 옮긴 글: 화면 재검사 걸림 → [직접 고쳐 쓰기] → 고치기 전 확인 요청 막힘 → 고치면 요청`, async () => {
+      const height = 844;
+      const page = await newPage(width, { height });
+      await fakeImages(page);
+      // 서버가 통과시킨 응답(옛 서버 · 서버 규칙을 피한 꼴)이어도 화면이 같은 규칙으로 다시 본다
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [noteRow(95)], post_sources: [] }, functions: { 'ai-write': () => noteDraft({ body: SCHOOL_BODY }) } });
+      await openMake(page, base, 95);
+      await make(page);
+      await page.locator('[data-ai-result="rejected"]').waitFor();
+      assert.deepEqual(await page.locator('[data-ai-hit]').evaluateAll((els) => els.map((e) => e.dataset.aiHit)), ['note_school', 'note_class', 'note_grade', 'note_grade', 'note_score']);
+      const first = (await page.locator('[data-ai-hit="note_school"]').textContent()).trim();
+      assert.equal(first, `본문 · 학교 이름: "한빛중" — 학교 이름은 글에 쓰지 않습니다. 노트 사진에 보여도 옮기지 않습니다. 이 부분을 지워 주세요. 문장: "${SCHOOL_LINE}"`);
+      assert.equal(await page.locator('[data-action="ai-use"]').count(), 0, '걸린 글에 [이 글 쓰기]');
+      await checkScreen(page, `학습노트 학생 정보 걸림 ${width}`, width);
+      await shot(page, `note-school-rejected-${width}.png`);
+      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      const item = page.locator('[data-check-kind="ai-left"]');
+      await item.waitFor();
+      assert.equal(await item.getAttribute('data-state'), 'bad');
+      assert.equal(await item.getAttribute('data-ai-left-count'), '5');
+      await page.locator('[data-post-actions] [data-action="request"]').click();
+      const err = page.locator('[data-post-error]:not([hidden])');
+      await err.waitFor();
+      assert.equal((await err.textContent()).trim(), LEFT_BLOCKED('확인 요청'));
+      assert.equal(patches(log).filter((l) => l.body.status === 'pending').length, 0, '막았는데 확인 요청함');
+      await checkBar(page, `학습노트 학생 정보 막힘 ${width}`, width, height);
+      await shot(page, `note-school-blocked-${width}.png`);
+      // 사람이 그 문장을 고침 → 요청
+      await page.getByRole('button', { name: '이전', exact: true }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await page.locator('[data-write-step="preview"] [data-field="body"]').fill(SCHOOL_BODY.replace(SCHOOL_LINE, '[가짜] 단원마다 틀린 문제를 다시 풀어 적은 노트입니다.'));
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-check-kind="ai-left"][data-state="done"]').waitFor();
+      await request(page);
+      const src = log.filter((l) => l.table === 'post_sources' && l.method !== 'GET').at(-1)?.body;
+      assert.equal(src.ai_output.passed, false);
+      assert.ok(src.ai_output.hits.some((h) => h.rule === 'note_school' && h.match === '한빛중'), '기록에 걸린 곳');
+    });
+  }
+
+  await scenario('학습노트 AI 360px 채점288 B1 사람이 좋은 점 칸에 넣은 학교 · 반은 막지 않는다 → [이 글 쓰기]', async () => {
+    const page = await newPage(360);
+    await fakeImages(page);
+    const line = '한빛중 3반 대표로 뽑힌 노트입니다.';
+    const log = await mock(page, ref, {
+      admin: MANAGER,
+      tables: { posts: [noteRow(96, {}, { strength: '[가짜] 한빛중 3반 대표 노트' })], post_sources: [] },
+      functions: { 'ai-write': () => noteDraft({ body: `${NOTE_BODY}\n\n${line}` }) },
+    });
+    await openMake(page, base, 96);
+    await make(page);
+    await page.locator('[data-ai-result="passed"]').waitFor();
+    assert.equal(await page.locator('[data-ai-hit]').count(), 0);
+    await page.locator('[data-action="ai-use"]').click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    assert.equal(calls(log)[0].data.strength, '[가짜] 한빛중 3반 대표 노트');
+  });
 
   await scenario('학습노트 AI 360px 점검1220 가-1 새 글: 좋은 점 줄을 임시 제목으로 먼저 임시저장 → post_id 로 부름 → [이 글 쓰기]', async () => {
     const dialogs = [];

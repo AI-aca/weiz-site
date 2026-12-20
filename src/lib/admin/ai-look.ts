@@ -18,6 +18,7 @@ import { euroRo } from '../josa.ts';
 import { AI_INPUT_LIMITS, CLASS_LOOK_LIMITS, maskInput } from '../ai-guard.ts';
 import { AI_FUNCTION, AI_WAIT_MS, maskMemo, noAnswers, readResponse, type AiResult, type AskItem, type NameAnswers } from './ai-write.ts';
 import { imageGroupRef, placedRefs, remapImageRefs } from './editor/format.ts';
+import { NOTE_RULE_WHY, noteRuleHits } from './note-rules.ts';
 
 type Rec = Record<string, unknown>;
 const obj = (v: unknown): Rec => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : {});
@@ -439,6 +440,40 @@ export function readLookResponse(body: unknown, status: number | null = 200): Lo
   return { ...BAD, run_id: r.run_id };
 }
 
+/** 학습노트 요청의 선생님 글(사람이 넣은 칸 · 메모 · 물음 답) — 서버 teacherSources 와 같은 칸 */
+function noteTeacherText(request: LookRequest): string {
+  const d = request.data;
+  return [d.strength ?? '', d.unit ?? '', ...(d.practice ?? []), request.memo ?? '', ...(d.answers ?? []).map((a) => a.answer ?? '')].join('\n');
+}
+/** 걸린 낱말이 든 문장 하나(걸린 문장 남음 검사가 그 문장을 찾는다) */
+function sentenceWith(text: string, match: string): string {
+  const parts = text.split(/\n+|(?<=[.?!。])\s+/u).map((x) => x.trim());
+  return parts.find((x) => x.includes(match)) ?? text.trim();
+}
+
+/**
+ * 학습노트 화면 재검사(PR #288 채점 B1): 서버와 같은 규칙(./note-rules.ts)으로 AI 글의 학교 · 반 · 등급 · 점수 · 등수를 다시 본다.
+ * 서버가 놓친 것(옛 서버 등)이 있으면 막는 걸림으로 더하고 결과를 rejected 로 바꾼다 — [이 글 쓰기]는 없고 [직접 고쳐 쓰기]로 넣으면
+ * 그 문장을 고치기 전에는 확인 요청 · 공개가 막힌다(걸린 문장 남음 관문). 수업 살펴보기 · 다른 결과는 그대로.
+ */
+export function noteRecheck(r: LookResult, request: LookRequest): LookResult {
+  if (request.template !== 'study_note' || r.kind !== 'draft') return r;
+  const teacher = noteTeacherText(request);
+  const have = new Set(r.hits.map((x) => `${x.rule}\n${x.match}`));
+  const added: LookHit[] = [];
+  for (const field of ['title', 'summary', 'body'] as const) {
+    const text = r.draft[field];
+    for (const x of noteRuleHits(text, teacher)) {
+      const key = `${x.rule}\n${x.match}`;
+      if (have.has(key)) continue;
+      have.add(key);
+      added.push({ rule: x.rule, field, where: field, sentence: sentenceWith(text, x.match), match: x.match, why: NOTE_RULE_WHY[x.rule], level: 'block' });
+    }
+  }
+  if (!added.length) return r;
+  return { ...r, state: 'rejected', hits: [...r.hits, ...added] };
+}
+
 /** supabase.functions.invoke 를 불러 결과로 나눈다. 던지지 않는다(./ai-write.ts callAiWrite 와 같은 방법). */
 export async function callLook(supabase: SupabaseClient, request: LookRequest, waitMs: number = AI_WAIT_MS): Promise<LookResult> {
   const ctrl = new AbortController();
@@ -450,7 +485,7 @@ export async function callLook(supabase: SupabaseClient, request: LookRequest, w
   const late = (): LookResult => ({ kind: 'failed', reason: 'timeout', message: `${Math.round(waitMs / 1000)}초 동안 응답이 없었습니다.`, run_id: null, status: null });
   try {
     const { data, error } = await supabase.functions.invoke(AI_FUNCTION, { body: request, signal: ctrl.signal });
-    if (!error) return readLookResponse(data, 200);
+    if (!error) return noteRecheck(readLookResponse(data, 200), request);
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) {
       let body: unknown = null;
