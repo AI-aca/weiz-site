@@ -104,12 +104,12 @@ Deno.serve(async (req: Request) => {
       return new Uint8Array(await data.arrayBuffer());
     },
     async askedBefore(postId) {
-      // 이 글의 앞선 class_look 기록에 물음 응답이 있었는가(응답 asked_before 알림만 — 물음 여부는 바꾸지 않음, 2026-12-16. 서버 접속 — ai_runs select 는 service_role 에 허용됨)
+      // 이 글의 앞선 class_look · study_note 기록에 물음 응답이 있었는가(응답 asked_before 알림만 — 물음 여부는 바꾸지 않음, 2026-12-16. 서버 접속 — ai_runs select 는 service_role 에 허용됨)
       const { data, error } = await server
         .from('ai_runs')
         .select('id')
         .eq('post_id', postId)
-        .eq('template', 'class_look')
+        .in('template', ['class_look', 'study_note'])
         .eq('output_masked->>kind', 'questions')
         .limit(1);
       if (error) throw new Error('db');

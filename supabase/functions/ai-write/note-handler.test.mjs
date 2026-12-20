@@ -1,0 +1,221 @@
+/**
+ * 학습노트 및 우수일기(study_note) AI 흐름 시험(관리자 점검 1220 (가) 1): 기본 닫힘 · 센터 글 · 저장한 글 · 요청 칸(좋은 점 · 단원 · 따라 하기 · 사진 1~6장) ·
+ * 수업 살펴보기와 같은 사진 관문 · 가리기 · 되묻기(건너뛰기) · 대표 사진 · 지어내기 막는 검사(근거 · 점수 · 이름 · 학교) · 가짜 모드 ·
+ * 늦은 응답(10초 넘김 — 끊지 않음) · 실패 걸음(한도 · 고장 · 응답 모양).
+ * 로그인 · DB · 저장소 · 제미나이는 모두 가짜(deps). 실행: node --test supabase/functions/ai-write/note-handler.test.mjs
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MODEL, STUDY_NOTE_PROMPT_VERSION } from './config.ts';
+import { handle } from './handler.ts';
+import { checkLook } from './look-check.ts';
+import { maskLook, parseLookData, STUDY_NOTE_LIMITS } from './look-request.ts';
+import { noteFakeReply } from './note-fake.ts';
+import { NOTE_FACT_RULE, NOTE_TEMPLATE_NAME, noteInstruction } from './note-prompt.ts';
+
+const BASE = 'https://fakeproj.supabase.co/storage/v1/object/public/media/';
+const uuid = (i) => `${String(i).padStart(8, '0')}-aaaa-4bbb-8ccc-${String(i).padStart(12, '0')}`;
+const url = (i, center = 'songdo') => `${BASE}${center}/posts/2026/${uuid(i)}.webp`;
+const urls = (n) => Array.from({ length: n }, (_, i) => url(i + 1));
+const checksFor = (list) => list.map((u) => ({ url: u, faces: 0, boxes: 1, auto: 0, none: false }));
+const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 7, 7]);
+
+const OPEN = { AI_WRITE_MODE: 'fake', AI_WRITE_TEMPLATES: 'class_open,class_look,study_note' };
+
+function world(over = {}) {
+  const photos = over.saved ?? urls(6);
+  const w = { begins: [], finishes: [], reads: [], fetches: [], logs: [], ...over };
+  w.deps = {
+    env: over.env ?? OPEN,
+    userId: async (h) => ({ 'Bearer t-songdo': 'u-songdo', 'Bearer t-owner': 'u-owner' })[h] ?? null,
+    admin: async (id) => ({ 'u-songdo': { role: 'manager', center_id: 'songdo' }, 'u-owner': { role: 'owner', center_id: null } })[id] ?? null,
+    centerName: async (c) => ({ songdo: '송도센터', cheongna: '청라센터' })[c] ?? null,
+    post: async (p) => (p === 7 ? { center_id: 'songdo', template: 'study_note', photo_checks: 'photoChecks' in over ? over.photoChecks : checksFor(photos) } : p === 5 ? { center_id: 'songdo', template: 'class_look', photo_checks: checksFor(photos) } : null),
+    schoolNames: async () => ['가짜중학교'],
+    begin: async (args) => {
+      w.begins.push(args);
+      return { data: { run_id: 88, tries_left: 2 }, error: null };
+    },
+    finish: async (args) => {
+      w.finishes.push(args);
+      return { error: null };
+    },
+    fetch: async (u, init) => {
+      w.fetches.push({ u, body: JSON.parse(init.body) });
+      return over.live ? over.live(JSON.parse(init.body)) : { status: 500, text: async () => '' };
+    },
+    now: over.now ?? (() => 0),
+    sleep: async () => {},
+    log: (c) => w.logs.push(c),
+    mediaBase: BASE,
+    photo: async (path) => {
+      w.reads.push(path);
+      return WEBP;
+    },
+  };
+  return w;
+}
+
+const req = (over = {}, data = {}) => ({
+  template: 'study_note',
+  center_id: 'songdo',
+  post_id: 7,
+  step: 'first',
+  memo: '',
+  ...over,
+  data: { strength: '[가짜] 개념마다 색을 나눠 한눈에 보입니다', subject: '과학', unit: '[가짜] 물질의 상태', practice: [], photos: urls(2), ...data },
+});
+const call = (w, body, token = 'Bearer t-songdo') => handle('POST', token, async () => body, w.deps).then((r) => r.body);
+const rules = (b) => (b.hits ?? []).map((h) => h.rule);
+function geminiOk(obj) {
+  return { status: 200, text: async () => JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(obj) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 9 } }) };
+}
+
+test('기본 닫힘: AI_WRITE_TEMPLATES 에 study_note 가 없으면 template_closed(수업 살펴보기를 열어도) — 사진 읽기 · 기록 없음', async () => {
+  for (const env of [{ AI_WRITE_MODE: 'fake' }, { AI_WRITE_MODE: 'fake', AI_WRITE_TEMPLATES: 'class_open,class_look' }]) {
+    const w = world({ env });
+    const b = await call(w, req());
+    assert.deepEqual([b.ok, b.reason, b.code], [false, 'off', 'template_closed']);
+    assert.equal(w.reads.length + w.begins.length + w.fetches.length, 0);
+  }
+  assert.equal((await call(world({ env: { AI_WRITE_TEMPLATES: 'study_note' } }), req())).reason, 'off', '동작 방식이 off 면 닫힘');
+});
+
+test('글 확인 · 요청 칸: 센터 글만 · 저장한 글만 · 같은 틀 글 · 좋은 점 필수 · 사진 1~6장 · 따라 하기 4줄', async () => {
+  const w = world();
+  assert.equal((await call(w, req({ center_id: null }), 'Bearer t-owner')).code, 'note_center_only');
+  assert.equal((await call(w, req({ post_id: null }))).code, 'look_post_required');
+  assert.equal((await call(w, req({ post_id: 5 }))).code, 'post_mismatch', '수업 살펴보기 글 번호로 학습노트를 부를 수 없다');
+  assert.equal((await call(w, req({}, { strength: '  ' }))).code, 'note_no_strength');
+  assert.equal((await call(w, req({}, { strength: 'ㄱ'.repeat(61) }))).code, 'note_strength_too_long');
+  assert.equal((await call(w, req({}, { unit: 'ㄱ'.repeat(41) }))).code, 'note_unit_too_long');
+  assert.equal((await call(w, req({}, { practice: ['a', 'b', 'c', 'd', 'e'] }))).code, 'note_too_many_practice');
+  assert.equal((await call(w, req({}, { photos: [] }))).code, 'note_no_photos');
+  assert.equal((await call(w, req({}, { photos: urls(7) }))).code, 'note_too_many_photos');
+  assert.equal(w.reads.length + w.begins.length, 0);
+});
+
+test('사진 관문: 가림 기록이 없는 노트 사진이 하나라도 있으면 전체 거절(수업 살펴보기와 같은 관문)', async () => {
+  const w = world({ photoChecks: checksFor(urls(1)) });
+  const b = await call(w, req({}, { photos: urls(2) }));
+  assert.deepEqual([b.reason, b.code], ['input', 'look_photo_unchecked']);
+  assert.deepEqual([w.reads.length, w.begins.length, w.fetches.length], [0, 0, 0]);
+});
+
+test('가짜 모드 호출 1: 가린 노트 사진만 붙여 글(통과) — 학습노트 지시 · 기록(틀 · 판) · 대표 사진 · [참고] 없음 · 짧은 글 · 주소 · 바이트 기록 없음', async () => {
+  const w = world();
+  const b = await call(w, req());
+  assert.equal(b.ok, true, JSON.stringify(b.hits));
+  assert.equal(b.kind, 'draft');
+  assert.deepEqual(w.reads, urls(2).map((u) => u.slice(BASE.length)));
+  const begin = w.begins[0];
+  assert.deepEqual([begin.p_template, begin.p_prompt_version, begin.p_model, begin.p_post_id], ['study_note', STUDY_NOTE_PROMPT_VERSION, MODEL, 7]);
+  assert.equal(b.concept, null, '학습노트는 [참고] 개념 상자가 없다');
+  assert.equal(b.cover_index, 2, '사진 2장 이상이면 가짜 대표 사진 2');
+  assert.match(b.body, /^\S.*\n\n\[이미지 1 2\]\n/su, '도입 → [이미지 n] 묶음 → 설명');
+  const len = [...b.body.replace(/\[이미지[^\]]*\]\n?/g, '')].length;
+  assert.ok(len <= STUDY_NOTE_LIMITS.bodyWantMax + 40, `본문이 길다(${len}자)`);
+  const logged = JSON.stringify([w.begins, w.finishes]);
+  assert.equal(logged.includes('supabase.co'), false, '사진 주소가 기록에 없다');
+  assert.equal(logged.includes('UklGR'), false, '사진 바이트가 기록에 없다');
+});
+
+test('지시 · 자료: 학습노트 틀 이름 · 지어내기 막는 규칙(노트에 없는 내용 · 점수 · 학생 정보) · 사진 속 이름 · 학교 옮기지 않음 · 짧은 글, 사진 조각은 호출 1 에만', async () => {
+  const w = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk(noteFakeReply({ step: 'first', photoCount: 2, m: ['m1', 'm2'], p: [], a: [], memo: '' })) });
+  const b = await call(w, req({ memo: '[가짜] 집에서는 단원마다 표를 만들어 보기' }));
+  assert.equal(b.ok, true, JSON.stringify(b.hits));
+  const sent = w.fetches[0].body;
+  const sys = sent.system_instruction.parts[0].text;
+  assert.ok(sys.includes(NOTE_FACT_RULE));
+  assert.match(sys, /사진 속 이름 · 학교 · 반 이름 · 점수는 읽어도 옮기지 않는다/);
+  assert.match(sys, /글은 길지 않게 쓴다/);
+  assert.equal(sys, noteInstruction('first'));
+  const data = JSON.parse(sent.contents[0].parts[0].text.split('\n')[1]);
+  assert.equal(data['틀'], NOTE_TEMPLATE_NAME);
+  assert.deepEqual(data['선생님 글'].map((x) => x['번호']), ['m1', 'm2', 'm3'], '좋은 점 → 단원 → 메모 줄');
+  assert.equal(JSON.stringify(data).includes('supabase.co'), false, '사진 주소를 AI 자료에 넣지 않는다');
+  assert.equal(sent.contents[0].parts.filter((p) => p.inline_data).length, 2);
+  assert.ok(!('concept' in sent.generationConfig.responseJsonSchema.properties.draft.properties), '응답 모양에 [참고] 없음');
+});
+
+test('가리기: 좋은 점 · 메모의 학생 이름 · 전화는 AI 자료 · 기록 전에 가린다', async () => {
+  const w = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk(noteFakeReply({ step: 'first', photoCount: 2, m: ['m1'], p: [], a: [], memo: '' })) });
+  await call(w, req({ memo: '문의 010-1234-5678' }, { strength: '김가짜 학생이 개념마다 색을 나눴습니다' }));
+  const text = w.fetches[0].body.contents[0].parts[0].text;
+  assert.equal(text.includes('010-1234-5678'), false);
+  assert.equal(text.includes('김가짜'), false, '이름이 AI 자료에 남음');
+  assert.equal(JSON.stringify(w.begins).includes('김가짜'), false, '이름이 기록에 남음');
+});
+
+test('되묻기: 호출 1 은 물음(글 없음) → 답 걸음은 답(a1)을 근거로 쓴 글, 모두 건너뛰면 짧은 글(short)', async () => {
+  const w = world();
+  const q = await call(w, req({ memo: '[가짜:되묻기]' }));
+  assert.equal(q.kind, 'questions');
+  assert.equal(q.questions.length, 2);
+  const facts = q.facts;
+  const answered = await call(w, req({ step: 'answers', memo: '[가짜:되묻기]' }, { facts, answers: [{ id: 'q1', question: q.questions[0].text, answer: '고체 · 액체 · 기체' }, { id: 'q2', question: q.questions[1].text, answer: null }] }));
+  assert.equal(answered.ok, true, JSON.stringify(answered.hits));
+  assert.ok(answered.evidence.some((e) => e.from.includes('a1')), '답을 근거로 썼다');
+  const skipped = await call(w, req({ step: 'answers', memo: '[가짜:되묻기]' }, { facts, answers: q.questions.map((x) => ({ id: x.id, question: x.text, answer: null })) }));
+  assert.equal(skipped.ok, true, JSON.stringify(skipped.hits));
+  assert.equal(skipped.short, true, '모두 건너뛰면 짧게 표시');
+});
+
+test('지어내기 막는 검사: 학생 이름 · 학교 · 점수 · 느낌표 · 과장 → 걸림(rejected), 근거 없는 문장 · 없는 번호 → 걸림', async () => {
+  const w = world();
+  const mixed = await call(w, req({ memo: '[가짜:섞임]' }));
+  assert.equal(mixed.ok, false);
+  assert.equal(mixed.reason, 'rejected', JSON.stringify(mixed));
+  const r = rules(mixed);
+  for (const want of ['note_score', 'look_voice']) assert.ok(r.includes(want), `${want} 없음: ${r.join(',')}`);
+  assert.ok(r.includes('school') || r.includes('name') || r.includes('name_suspect'), `학교 · 이름 걸림 없음: ${r.join(',')}`);
+  const noEvidence = await call(w, req({ memo: '[가짜:근거없음]' }));
+  assert.equal(noEvidence.reason, 'rejected');
+  assert.ok(rules(noEvidence).includes('evidence_missing'));
+  assert.ok(rules(noEvidence).includes('evidence_unknown'));
+});
+
+test('검사 단위: 점수 낱말은 선생님 글에 있을 때만 — 수업 살펴보기에는 걸지 않는다', () => {
+  const parsed = parseLookData('first', { strength: '[가짜] 오답을 고쳐 적은 노트', subject: '', unit: '', practice: [], photos: ['u1'] }, 'study_note');
+  assert.equal(parsed.ok, true);
+  const m = maskLook(parsed.value, '', null, { names: [], not_names: [] }, 0, '송도센터');
+  const draft = (s) => ({ title: '가짜 응답 노트', summary: '가짜 응답 오답을 고쳐 적은 노트입니다.', intro: [{ text: s, from: ['m1'] }], steps: [{ photos: [1], sentences: [{ text: '틀린 풀이 옆에 바른 풀이를 적었습니다.', from: ['m1'] }] }], closing: [{ text: '오답을 고쳐 적는 습관이 좋습니다.', from: ['m1'] }], concept: null, cover_index: 1 });
+  const guard = { knownNames: [], notNames: [], schoolNames: [] };
+  const bad = checkLook(draft('시험 점수를 올린 노트입니다.'), { data: m.data, facts: [], guard, centerName: '송도센터' });
+  assert.ok(bad.hits.some((h) => h.rule === 'note_score'));
+  const look = parseLookData('first', { lesson: '[가짜] 수업', photos: ['u1'] });
+  const ml = maskLook(look.value, '', null, { names: [], not_names: [] }, 0, '송도센터');
+  const lookCheck = checkLook(draft('시험 점수를 올린 노트입니다.'), { data: ml.data, facts: [], guard, centerName: '송도센터' });
+  assert.equal(lookCheck.hits.some((h) => h.rule === 'note_score'), false);
+});
+
+test('늦은 응답(10초 넘김): 서버는 끊지 않고 글을 돌려준다 · 기록에 걸린 시간', async () => {
+  const start = Date.now();
+  const w = world({
+    env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' },
+    now: () => Date.now(),
+    live: async () => {
+      await new Promise((r) => setTimeout(r, 10_500));
+      return geminiOk(noteFakeReply({ step: 'first', photoCount: 2, m: ['m1', 'm2'], p: [], a: [], memo: '' }));
+    },
+  });
+  const b = await call(w, req());
+  assert.ok(Date.now() - start >= 10_000);
+  assert.equal(b.ok, true, JSON.stringify(b.hits));
+  assert.ok(w.finishes[0].p_latency_ms >= 10_000, `걸린 시간 ${w.finishes[0].p_latency_ms}`);
+});
+
+test('실패 걸음: 구글 한도 · 고장 · 응답 모양 · 차단 → 실패 응답(기록 마침 failed, 남은 횟수 그대로)', async () => {
+  for (const [mark, reason] of [
+    ['[가짜:한도]', 'limit_google'],
+    ['[가짜:고장]', 'error'],
+    ['[가짜:모양]', 'error'],
+    ['[가짜:차단]', 'blocked'],
+  ]) {
+    const w = world();
+    const b = await call(w, req({ memo: mark }));
+    assert.deepEqual([b.ok, b.reason], [false, reason], mark);
+    assert.equal(b.tries_left, 2);
+    assert.equal(w.finishes[0].p_outcome, 'failed', mark);
+  }
+});

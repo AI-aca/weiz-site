@@ -28,8 +28,8 @@ export const REACTION_STEMS = [
   '다음 시간', '다음 수업', '다음 차시', '다음에는', '예정',
 ] as const;
 
-/** 글 문장 모양(문장마다 근거 번호) */
-const SENTENCES = {
+/** 글 문장 모양(문장마다 근거 번호) — 학습노트(note-prompt.ts)도 같은 모양 */
+export const SENTENCES = {
   type: 'array',
   minItems: 1,
   maxItems: 3,
@@ -188,11 +188,11 @@ export const LOOK_CONCEPT_RULE = [
   '흔한 오개념을 만들 수 있는 줄인 표현을 쓰지 않는다. 확실하지 않은 생활 예는 빼고, 맞는 예 하나만 써도 된다.',
 ].join(' ');
 
-const STEP_LABEL: Readonly<Record<MaskedLook['step'], string>> = { first: '처음', answers: '물음 답 뒤', again: '다시 만들기' };
+export const STEP_LABEL: Readonly<Record<MaskedLook['step'], string>> = { first: '처음', answers: '물음 답 뒤', again: '다시 만들기' };
 
 /** 딱딱한 연결어 · 비어 보이는 수식어(docs/19 말투 기준 경고 목록 — tone.ts 값에서 만든다) */
-const LITERARY_LINE = LITERARY.map((x) => `${x.word}(→ ${x.use})`).join(', ');
-const EMPTY_LINE = EMPTY_WORDS.map((x) => x.word).join(' · ');
+export const LITERARY_LINE = LITERARY.map((x) => `${x.word}(→ ${x.use})`).join(', ');
+export const EMPTY_LINE = EMPTY_WORDS.map((x) => x.word).join(' · ');
 /** 요약 목표 글자 수(말투 경고 SUMMARY.recommend 보다 조금 짧게 — 1판 요약 61~70자 경고 6건) */
 export const LOOK_SUMMARY_WANT = SUMMARY.recommend - 2;
 
