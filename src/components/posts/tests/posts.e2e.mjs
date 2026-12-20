@@ -234,8 +234,13 @@ test('글 목록 첫 화면 뒤 카드 그리기 미룸(송도 공지 목록 성
 });
 
 test('미뤄 그린 카드(4번째)의 키보드 초점 테두리 네 변이 다 보인다(PR #283 채점 B1 — content-visibility 페인트 가둠이 테두리를 자름): 크롬 · WebKit · Firefox × 이야기 · 공지 · 입시정보 목록 × 360 · 768 · 1280', async () => {
+  // CI 는 Chromium 만 설치한다 — WebKit · Firefox 는 이 PC 처럼 깔려 있을 때만 잰다(hub.e2e 합격 실적 긴 구분 접기와 같은 방식)
   for (const [name, type] of [['chromium', chromium], ['webkit', webkit], ['firefox', firefox]]) {
-    const engine = await type.launch();
+    const engine = name === 'chromium' ? await type.launch() : await type.launch().catch(() => null);
+    if (!engine) {
+      console.log(`  ${name}: 설치되지 않아 건너뜀`);
+      continue;
+    }
     try {
       for (const pathname of ['/songdo/stories/', '/songdo/notices/', '/admission/']) {
         for (const width of [360, 768, 1280]) {
