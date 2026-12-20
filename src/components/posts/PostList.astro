@@ -470,6 +470,18 @@ const findId = `plist-find-${scope.type}`;
     list-style: none;
   }
 
+  /*
+   * 첫 화면 뒤 카드 그리기 미룸(docs/09 "첫 화면 뒤 칸" — 통합 · 센터 메인과 같은 방법, 방문자 다듬기 2): 4번째 카드부터 화면에 가까워질 때 그린다.
+   * 안 미루면 첫 페인트 전에 목록 전체를 배치하고, 아래 카드 제목이 쓰는 글꼴 조각(c1~c4, 각 30~40KB)까지 첫 페인트 전에 받았다
+   * (송도 공지 목록 휴대폰 성능 88 → 98, FCP 2.73 → 1.76s). 글은 DOM 에 그대로 있어 찾기 · 화면 읽기 · 검색은 같다.
+   * 어림 높이 = 카드 글 칸(177px) + 사진(카드 폭 × 2/3, PostCard 3:2) — 열 수 · 여백(--gutter)에 맞춰 폭을 셈한다. 실제와 거의 같아
+   * 새로 고침 · 뒤로 와서 브라우저가 되살린 자리가 어긋나지 않는다(auto: 한 번 그린 뒤에는 실제 높이를 기억).
+   */
+  .plist__list > :global(li:nth-child(n + 4)) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto calc(177px + (100vw - 40px) * 2 / 3);
+  }
+
   /* 빈 상자는 어디서나 같은 꼴 — 안쪽 24px 16px · 15px 본문 색 · 가운데(posts/card-row.css .crow-empty 기준, 채점 #138 뒤 총괄 6). 바탕은 구역 바탕과 나뉘게 곳마다 */
   .plist__status {
     padding: 24px 16px;
@@ -506,6 +518,10 @@ const findId = `plist-find-${scope.type}`;
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
+    .plist__list > :global(li:nth-child(n + 4)) {
+      contain-intrinsic-size: auto calc(177px + (100vw - 96px) / 3);
+    }
+
     .plist__more {
       max-width: 320px;
       margin-right: auto;
@@ -520,6 +536,10 @@ const findId = `plist-find-${scope.type}`;
 
     .plist__list {
       grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .plist__list > :global(li:nth-child(n + 4)) {
+      contain-intrinsic-size: auto calc(177px + (min(100vw, 1320px) - 112px) * 2 / 9);
     }
   }
 </style>
