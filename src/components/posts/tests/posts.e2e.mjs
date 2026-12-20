@@ -13,7 +13,8 @@ import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
+import sharp from 'sharp';
 import { STALL_WAIT_MS, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
@@ -229,6 +230,64 @@ test('글 목록 첫 화면 뒤 카드 그리기 미룸(송도 공지 목록 성
     assert.ok(Math.abs(top - 100) <= 60, `${width}: 새로 고침 뒤 ${n}번째 카드 위 끝 ${Math.round(top)}px(100px 근처여야 함)`);
     assert.deepEqual(errors, []);
     await context.close();
+  }
+});
+
+test('미뤄 그린 카드(4번째)의 키보드 초점 테두리 네 변이 다 보인다(PR #283 채점 B1 — content-visibility 페인트 가둠이 테두리를 자름): 크롬 · WebKit · Firefox × 이야기 · 공지 · 입시정보 목록 × 360 · 768 · 1280', async () => {
+  for (const [name, type] of [['chromium', chromium], ['webkit', webkit], ['firefox', firefox]]) {
+    const engine = await type.launch();
+    try {
+      for (const pathname of ['/songdo/stories/', '/songdo/notices/', '/admission/']) {
+        for (const width of [360, 768, 1280]) {
+          const context = await engine.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 1, locale: 'ko-KR' });
+          // 빌드 때 그린 카드 그대로(조회 없이) · 가짜 사진 서버 주소는 바로 끊는다(load 를 기다리지 않게)
+          await context.route(/127\.0\.0\.1:54\d\d\d\//, (route) => route.abort());
+          const page = await context.newPage();
+          await page.goto(BASE + pathname, { waitUntil: 'domcontentloaded' });
+          await page.waitForLoadState('load', { timeout: 10_000 }).catch(() => undefined);
+          const label = `${name} ${pathname} ${width}`;
+          // 4번째(미뤄 그린 카드) 링크에 키보드 초점: 크롬 · Firefox 는 3번째에서 Tab, WebKit 은 기본 설정에서 Tab 이 링크로 가지 않아
+          // 키를 누른 뒤 스크립트로 초점(키보드로 옮긴 초점과 같이 :focus-visible)
+          const link = page.locator('[data-post-list] [data-list] > li:nth-child(4) a[data-slot="link"]');
+          await page.locator('[data-post-list] [data-list] > li:nth-child(3) a[data-slot="link"]').focus();
+          await page.keyboard.press('Tab');
+          if (!(await link.evaluate((a) => a === document.activeElement))) {
+            await page.keyboard.press('Shift');
+            await link.focus();
+          }
+          assert.equal(await link.evaluate((a) => a === document.activeElement && a.matches(':focus-visible')), true, `${label}: 4번째 카드 링크에 초점(보임)`);
+          await link.evaluate((a) => a.scrollIntoView({ block: 'center' }));
+          await page.waitForTimeout(300);
+          const box = await link.evaluate((a) => {
+            const r = a.getBoundingClientRect();
+            const m = getComputedStyle(a).outlineColor.match(/\d+/g).map(Number);
+            return { l: r.left, t: r.top, r: r.right, b: r.bottom, color: m.slice(0, 3) };
+          });
+          const shot = await page.screenshot();
+          const { data, info } = await sharp(shot).raw().toBuffer({ resolveWithObject: true });
+          const near = (x, y) => {
+            const i = (Math.round(y) * info.width + Math.round(x)) * info.channels;
+            return Math.hypot(data[i] - box.color[0], data[i + 1] - box.color[1], data[i + 2] - box.color[2]) < 60;
+          };
+          const cx = (box.l + box.r) / 2;
+          const cy = (box.t + box.b) / 2;
+          // 각 변 가운데에서 안 3px ~ 밖 5px 사이에 초점 색이 있으면 그 변이 보인다 — 테두리를 어디에 그리든(목록은 카드 안쪽 2px,
+          // 기본은 밖 2px 띄워 2px) 잘리지 않았는지만 본다(소수 자리 반올림이 엔진마다 달라 폭을 둠). 카드 자체 테두리는 선 색이라 걸리지 않는다
+          const out = (f) => [-3, -2, -1, 0, 1, 2, 3, 4, 5].some(f);
+          const sides = {
+            위: out((d) => near(cx, box.t - d)),
+            아래: out((d) => near(cx, box.b + d - 1)),
+            왼쪽: out((d) => near(box.l - d, cy)),
+            오른쪽: out((d) => near(box.r + d - 1, cy)),
+          };
+          assert.deepEqual(sides, { 위: true, 아래: true, 왼쪽: true, 오른쪽: true }, `${label}: 초점 테두리 네 변`);
+          if (width === 360) await page.screenshot({ path: path.join(SHOTS, `focus4-${name}-${pathname.replace(/\//g, '_')}360.png`) });
+          await context.close();
+        }
+      }
+    } finally {
+      await engine.close();
+    }
   }
 });
 
