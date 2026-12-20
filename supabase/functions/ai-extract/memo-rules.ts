@@ -32,7 +32,7 @@ type NlKind = 'closed' | 'open' | 'exam' | 'event' | 'term' | 'pay';
 
 // ── 모양 ─────────────────────────────────────────────
 
-export type GuessKind = 'year' | 'pm' | 'am' | 'approx' | 'shared' | 'prep' | 'weekday' | 'kind';
+export type GuessKind = 'year' | 'pm' | 'am' | 'approx' | 'shared' | 'prep' | 'weekday' | 'kind' | 'title';
 
 /** 짐작 표시 옆에 보일 쉬운 말 */
 export const GUESS_TEXT: Readonly<Record<GuessKind, string>> = {
@@ -44,6 +44,7 @@ export const GUESS_TEXT: Readonly<Record<GuessKind, string>> = {
   prep: '"예비" 학년입니다. 수업할 때의 학년이 맞는지 확인하세요.',
   weekday: '메모에 적힌 요일과 날짜의 요일이 다릅니다.',
   kind: '한 줄에 종류 낱말이 여럿이거나 "아님" 같은 말이 있어 종류를 짐작했습니다.',
+  title: '메모 한 줄에서 날짜 · 시각 · 장소 같은 값을 빼고 행사 이름만 남겨 제목으로 넣었습니다.',
 };
 
 /** 읽지 않은 곳의 이유(화면에 그대로 보인다) */
@@ -1326,6 +1327,8 @@ export interface EventRead {
   target?: Found<string>;
   capacity?: Found<string>;
   supplies?: Found<string>;
+  /** 제목(행사 이름 — readEventTitle). 줄에서 떼어 냈으면 guess 'title' */
+  title?: Found<string>;
   /** 값이 둘 이상이라 비운 칸 */
   conflicts: string[];
 }
@@ -1354,7 +1357,60 @@ export function readEvent(memo: string, opts: ReadOptions): EventRead {
   ev.target = one('target', read.targets);
   ev.capacity = one('capacity', read.capacities);
   ev.supplies = one('supplies', read.supplies);
+  ev.title = readEventTitle(read);
   return ev;
+}
+
+/** 행사 이름에 드는 낱말(제목 줄 찾기) — 소식지 EVENT_WORDS 보다 넓게 */
+const EVENT_TITLE_WORD = /설명회|간담회|행사|특강|캠프|발표회|대회|세미나|체험|오리엔테이션|공개\s*수업|박람회|축제|시상식|모임/;
+/** "제목: …" · "행사명: …" 처럼 이름표를 단 줄 */
+const TITLE_LABEL = /^\s*(?:제목|행사\s*명|행사\s*이름|설명회\s*명|주제)\s*[:：]\s*(.+?)\s*$/;
+/** 줄 앞 머리표(- · * · • · 1. · ① · [공지])와 끝 기호 */
+const TITLE_TRIM = /^[\s\-*•·▶▷■□◆◇○●>#\d.)①-⑳]*(?:\[[^\]]*\]\s*)?|[\s,·:：\-–—/|]+$/g;
+/** 날짜 · 시각을 뺀 뒤 남는 요일 괄호 · 오전 오후 · 이름표 낱말 */
+const TITLE_LEFTOVER = /\(\s*[월화수목금토일](?:요일)?\s*\)|(?:^|\s)(?:오전|오후|일시|장소|대상|정원|시간|날짜|때|곳)\s*[:：]?(?=\s|$)/g;
+
+/**
+ * 설명회 · 간담회 · 행사 메모에서 제목(행사 이름)을 읽는다(방문자 아닌 관리자 점검 1220 (가) 7 — 메모 채우기가 제목을 채우지 않아 [다음]에서 막힘).
+ * - "제목: …" 같은 이름표 줄이 있으면 그 값(짐작 아님).
+ * - 아니면 행사 낱말(EVENT_TITLE_WORD)이 든 첫 줄에서 읽은 값(날짜 · 시각 · 장소 · 대상 · 정원 · 준비물)을 빼고, 쉼표 · 가운뎃점 등으로 나눈
+ *   조각 가운데 행사 낱말이 든 것. 줄이 그 조각 하나뿐이면 짐작 아님, 줄에서 떼어 냈으면 guess 'title'(노란 칸).
+ * - 못 찾으면 undefined(지어내지 않는다 — 화면은 제목 칸에 무엇을 넣을지 알린다).
+ */
+export function readEventTitle(read: MemoRead): Found<string> | undefined {
+  const text = read.text;
+  const taken = [...read.dates, ...read.times, ...read.places, ...read.targets, ...read.capacities, ...read.supplies];
+  let at = 0;
+  for (const raw of text.split('\n')) {
+    const lineStart = at;
+    at += raw.length + 1;
+    const label = TITLE_LABEL.exec(raw);
+    if (label) {
+      const value = label[1].replace(TITLE_TRIM, '').trim().slice(0, 60);
+      if (value.length >= 2) return { value, start: lineStart, end: lineStart + raw.length, quote: raw.trim(), guess: [] };
+      continue;
+    }
+    if (!EVENT_TITLE_WORD.test(raw)) continue;
+    // 이 줄에 든 읽은 값을 빈칸으로 지운다(위치가 같은 줄 안인 것만)
+    let line = raw;
+    for (const f of taken) {
+      const s = Math.max(f.start - lineStart, 0);
+      const e = Math.min(f.end - lineStart, raw.length);
+      if (e <= 0 || s >= raw.length || s >= e) continue;
+      line = line.slice(0, s) + ' '.repeat(e - s) + line.slice(e);
+    }
+    const parts = line
+      .replace(TITLE_LEFTOVER, ' ')
+      .split(/[,，、·/|]|\s[-–—]\s/)
+      .map((p) => p.replace(TITLE_TRIM, '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    const hit = parts.find((p) => EVENT_TITLE_WORD.test(p));
+    if (!hit || hit.length < 2) continue;
+    const value = hit.slice(0, 60);
+    const whole = raw.replace(TITLE_TRIM, '').replace(/\s+/g, ' ').trim();
+    return { value, start: lineStart, end: lineStart + raw.length, quote: raw.trim(), guess: value === whole ? [] : ['title'] };
+  }
+  return undefined;
 }
 
 export interface ScheduleItem {
