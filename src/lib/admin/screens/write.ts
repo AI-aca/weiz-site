@@ -551,8 +551,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     for (const url of d.fresh) fresh.add(url);
     const saved = steps().find((s) => s.key === d.step)?.key;
     step = saved && saved !== 'pick' ? saved : 'info';
-    // 주요 정보 걸음을 넘긴 보관본은 센터를 고른 뒤다(통합은 보관본에 center_id 없음으로만 남는다 — 원장 결정 2026-12-21 센터 고르기)
-    if (step !== 'info') centerPicked = true;
+    // 센터를 고른 표시(통합은 center_id 없음이라 따로 — 원장 결정 2026-12-21 센터 고르기, PR #291 채점 막힘 2). 이 표시가 없는 옛 보관본은
+    // 주요 정보 걸음을 넘겼으면 고른 뒤다
+    if (d.centerPicked === true || step !== 'info') centerPicked = true;
+    else if (d.centerPicked === false) centerPicked = false;
   };
   if (handoff) {
     // 자료로 만들기에서 넘어온 새 글: 기기 보관본(쓰던 글)은 make-from 화면이 먼저 물은 뒤 덮는다
@@ -862,6 +864,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         consent: state.consent,
       },
       template: state.template,
+      // 총괄 관리자의 새 공지: 센터를 골랐나(통합 = center_id null 과 고르지 않음을 가름 — PR #291 채점 막힘 2)
+      ...(centerMustPick() ? { centerPicked: centerChosen() } : {}),
       // 설명회·간담회: 틀 자료(다루는 내용) 옆에 일정 입력 값을 함께 보관한다(서버에는 일정 표로 따로 간다)
       templateData: isEv() ? { ...(tdata() ?? {}), event: { ...state.event } } : withChecks(state.templateData),
       cover: state.cover,

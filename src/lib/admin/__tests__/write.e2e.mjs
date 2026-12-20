@@ -594,6 +594,45 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     assert.equal(post.center_id, null);
     await page.getByText('공개했습니다', { exact: true }).waitFor();
   });
+  // PR #291 채점 막힘 2: 통합을 고른 새 공지를 기기 보관본으로 이어 쓰면(목록 → 이어 쓰기 · 새로 고침) 통합 그대로, 고르지 않은 보관본은 그대로 비어 있음
+  for (const width of [360, 1280]) {
+    await scenario(`PR291 막힘2 글 만들기 ${width}px 원장님: 통합을 고른 새 공지 → 기기 보관본 이어 쓰기 · 새로 고침에도 통합 그대로 · 고르지 않은 보관본은 "센터를 고르세요"`, async () => {
+      const page = await newPage(width, { height: 844 });
+      await mock(page, ref, { admin: OWNER, tables: { posts: [] } });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-template="general_notice"]').click();
+      const center = page.locator('[data-write-step] [data-field="center_id"]');
+      await center.waitFor();
+      await center.selectOption({ label: '통합 (5개 센터 공통)' });
+      await page.getByLabel('제목').fill('가짜 시험 통합 보관본');
+      await page.getByText('이 기기에 자동 보관', { exact: false }).waitFor();
+      await page.waitForTimeout(800);
+      await page.getByRole('link', { name: '← 목록으로' }).click();
+      await page.locator('[data-local-write] a').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      assert.equal(await page.getByLabel('제목').inputValue(), '가짜 시험 통합 보관본');
+      assert.equal(await center.inputValue(), 'hub', '이어 쓰기에서 통합이 비었습니다');
+      await page.screenshot({ path: path.join(OUT, `pr291-hub-resume-${width}.png`) });
+      await page.reload();
+      await page.locator('[data-write-step="info"]').waitFor();
+      assert.equal(await center.inputValue(), 'hub', '새로 고침 뒤 통합이 비었습니다');
+      await page.locator('[data-write-step] [data-field="body"]').fill('가짜 시험 본문입니다.');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      assert.equal(await page.locator('[data-field-error]').count(), 0);
+      // 고르지 않은 보관본: 버리고 새로 → 고르지 않고 보관 → 이어 쓰기 → 그대로 "센터를 고르세요"
+      await page.locator('[data-resume-drop]').click();
+      await page.locator('[data-write-step="pick"]').waitFor();
+      await page.locator('[data-template="general_notice"]').click();
+      await center.waitFor();
+      await page.getByLabel('제목').fill('가짜 시험 센터 안 고른 보관본');
+      await page.getByText('이 기기에 자동 보관', { exact: false }).waitFor();
+      await page.waitForTimeout(800);
+      await page.reload();
+      await page.locator('[data-write-step="info"]').waitFor();
+      assert.equal(await center.inputValue(), '', '고르지 않았는데 센터가 채워졌습니다');
+    });
+  }
   // 본문 서식 버튼(editor/body-field.ts — 글쓰기 화면과 같은 조각): 2걸음 · 3걸음 모두, 표 넣기는 360px 에서
   for (const width of [360, 1440]) {
     await scenario(`글 만들기 ${width}px: 2 · 3걸음 본문 서식 버튼(소제목 · 굵게 · 목록 · 링크 · 표 · 사진) → 미리보기에 같은 모양`, async () => {
