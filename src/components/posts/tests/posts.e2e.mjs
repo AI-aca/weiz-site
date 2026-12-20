@@ -169,6 +169,36 @@ test('센터 공지 목록: 통합 공지 포함, 고정 먼저', async () => {
   await context.close();
 });
 
+test('글 목록 · 센터 메인 공지 · 이야기 최신 조회: 빌드 때 그린 카드와 같으면 떼거나 새 카드로 바꾸지 않는다(다시 배치 · 긴 작업을 줄임 — 송도 공지 목록 · 센터 메인 TBT, 방문자 다듬기 2)', async () => {
+  for (const pathname of ['/songdo/notices/', '/notices/', '/songdo/']) {
+    const init = () => {
+      window.__lost = 0;
+      document.addEventListener('DOMContentLoaded', () => {
+        for (const list of document.querySelectorAll('[data-post-list] [data-list], [data-center-notices] [data-list], [data-center-stories] [data-list]')) {
+          const before = new Set(list.children);
+          new MutationObserver((records) => {
+            for (const r of records) for (const n of r.removedNodes) if (before.has(n)) window.__lost += 1;
+          }).observe(list, { childList: true });
+        }
+      });
+    };
+    // 빌드 때와 같은 자료(DATA 의 LATE_POSTS 는 빌드 뒤 글이라 카드가 실제로 바뀐다)
+    const { page, errors, context } = await open(pathname, 390, { init, data: FAKE_TABLES });
+    if (pathname === '/songdo/') {
+      // 센터 메인 공지 · 이야기 칸은 화면에 가까워질 때 조회한다
+      for (const sel of ['[data-center-stories]', '[data-center-notices]']) {
+        await page.locator(sel).scrollIntoViewIfNeeded();
+        await page.locator(`${sel}[data-loaded="ok"]`).waitFor({ timeout: 15_000 });
+      }
+    } else await idle(page, LIST_LOADED);
+    // 같은 자료라 카드는 그대로: 빌드 때 카드를 뗀 수 0 (전에는 replaceChildren 이 모든 카드를 떼었다 붙이거나 새 카드로 바꿨다)
+    assert.equal(await page.evaluate(() => window.__lost), 0, `${pathname}: 같은 카드를 떼거나 새 카드로 바꿈`);
+    assert.ok((await page.locator('[data-list] > li.pcard').count()) > 0);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test('정적 글 페이지: 메타·구조화 데이터·본문 요소·이미지·첨부·이전/다음·예약 유도·하단 예약 바', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/songdo/stories/101/', width);
