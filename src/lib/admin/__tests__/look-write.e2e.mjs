@@ -426,6 +426,33 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  // 7-2. 사진이 모자람(관리자 점검 1220 (가) 8): 만들기 걸음이 처음부터 까닭 + [사진 올리러 가기] — [AI 로 글 만들기]는 없다
+  for (const n of [0, 2]) {
+    for (const width of n ? [360] : [360, 1280]) {
+      await scenario(`수업 살펴보기 AI ${width}px 점검1220 가-8 사진 ${n}장: 만들기 걸음이 처음부터 "3장 이상 올려야" + [사진 올리러 가기] · [AI 로 글 만들기] 없음 · 직접 쓰기는 그대로`, async () => {
+        const page = await newPage(width);
+        await fakeImages(page);
+        const row = lookRow(88, { images: IMAGES.slice(0, n) }, { photo_checks: CHECKS.slice(0, n) });
+        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [row], post_sources: [] }, functions: { 'ai-write': () => draft() } });
+        await openMake(page, base, 88);
+        const few = page.locator(`[data-look-make] [data-look-few="${n}"]`);
+        assert.equal(await few.isVisible(), true, '모자란 까닭 줄이 없습니다');
+        assert.equal((await few.locator('p').textContent()).trim(), LOOK_TEXT.needPhotos(n));
+        assert.match(LOOK_TEXT.needPhotos(n), /^수업 사진을 3장 이상 올려야 AI 로 만들 수 있습니다\./);
+        assert.equal(await page.locator('[data-action="ai-make"]').count(), 0, '[AI 로 글 만들기]가 보입니다');
+        assert.equal(await page.locator('[data-ai-intro]').count(), 0, '"사진 n장으로 글을 만듭니다"가 보입니다');
+        assert.equal(await page.locator('[data-action="ai-direct"]').isVisible(), true, '[직접 쓰기]가 없습니다');
+        await checkScreen(page, `가-8 사진 ${n}장 ${width}`, width);
+        await shot(page, `make-few-photos-${n}-${width}.png`);
+        await page.getByRole('button', { name: LOOK_TEXT.goPhotos }).click();
+        await page.locator('[data-write-step="info"]').waitFor();
+        assert.equal(await stepNow(page), 'info');
+        assert.equal(await page.evaluate(() => !!document.activeElement?.closest('[data-photos]')), true, '사진 칸으로 가지 않았습니다');
+        assert.equal(calls(log).length, 0, 'AI 를 불렀습니다');
+      });
+    }
+  }
+
   // 8. 새 글: 먼저 임시저장(임시 제목) 뒤 부름
   await scenario('수업 살펴보기 AI 360px 새 글: 만들기를 누르면 먼저 임시저장(제목이 비면 "어떤 수업" 줄) → post_id 로 부름 → [이 글 쓰기]는 묻지 않고 바꿈', async () => {
     const dialogs = [];

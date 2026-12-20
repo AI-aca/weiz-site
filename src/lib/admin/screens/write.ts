@@ -2897,14 +2897,22 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const lines = lookLines(state.templateData, ai.memo);
     const thin = h('p', { class: 'adm-lock-note', 'data-look-thin': '', hidden: lines > 0 }, t.thin);
     const photosN = (photos?.images() ?? state.images).length;
+    // 사진이 모자라면(관리자 점검 1220 (가) 8) "사진 n장으로 글을 만듭니다" · [AI 로 글 만들기] 대신 처음부터 모자란 까닭과 사진 칸으로 가는 단추
+    const fewPhotos = photosN < CLASS_LOOK_LIMITS.photosMin;
     scope.append(
       statusLine(),
       h(
         'section',
         { class: 'adm-section', 'aria-labelledby': 'write-ai' },
         h('h2', { class: 'adm-h2', id: 'write-ai' }, t.section),
-        h('p', { class: 'adm-help', 'data-ai-intro': '' }, t.intro(photosN, lines)),
-        photosN > 0 && photosN < CLASS_LOOK_LIMITS.photosMin ? h('p', { class: 'adm-help', 'data-look-few': String(photosN) }, t.fewPhotos(photosN)) : null,
+        fewPhotos
+          ? h(
+              'div',
+              { class: 'adm-return-box', 'data-look-few': String(photosN) },
+              h('p', {}, t.needPhotos(photosN)),
+              h('div', { class: 'adm-card__actions' }, btn(t.goPhotos, 'look-photos-go', () => go('info', 'photos'), true)),
+            )
+          : h('p', { class: 'adm-help', 'data-ai-intro': '' }, t.intro(photosN, lines)),
         thin,
         field(t.memoLabel, memoId, memo, t.memoHelp, false),
         maskedNote,
@@ -2933,7 +2941,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // 만들기 · 다시 만들기: 물음에 답하는 중이 아니고, 남은 횟수가 있고, 지금 다시 눌러도 되는 상태일 때만
     const blocked = r?.kind === 'failed' && !canRetry(r.reason) && !lookRestart(r.code);
     const box = h('div', { class: 'adm-ai__make' });
-    if (!(look.questions && !r) && ai.left > 0 && !blocked) {
+    if (!(look.questions && !r) && ai.left > 0 && !blocked && !fewPhotos) {
       const drafted = r?.kind === 'draft';
       const canAgain = drafted && look.facts !== null;
       if (drafted) {
@@ -3187,7 +3195,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const t = LOOK_TEXT;
     const lesson = factsValue('class_look', factsFrom('class_look', state.templateData)).lesson;
     if (typeof lesson !== 'string' || !lesson) return showProblem({ message: t.needLesson, field: 'facts', step: 'info' });
-    if (!state.images.length) return showProblem({ message: t.needPhotos, field: 'photos', step: 'info' });
+    if (state.images.length < CLASS_LOOK_LIMITS.photosMin) return showProblem({ message: t.needPhotos(state.images.length), field: 'photos', step: 'info' });
     const unmasked = lookUnmasked();
     if (unmasked) return showProblem({ message: t.unmasked(unmasked), field: 'photos', step: 'info' });
     let call: LookStep = kind;
