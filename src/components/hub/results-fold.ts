@@ -11,6 +11,9 @@
  *   이 페이지는 브라우저 자리 되돌리기를 끄고('manual'), 스크롤이 멈출 때 · 떠날 때 화면에 보이던 목록 요소 하나와 그 화면 위치를
  *   history.state 에 적어 두었다가, 돌아오면 펼침을 먼저 되살리고 그 요소를 같은 화면 위치에 직접 놓는다.
  *   bfcache 복원은 화면이 그대로라 손대지 않는다. 같은 페이지 안 기록(바로가기 #res-…)도 popstate 에서 같은 방법으로.
+ *   떠날 때(pagehide) 적기는 페이지가 bfcache 에 들어가지 않을 때만 한다 — bfcache 에 들어가는 페이지가 pagehide 에서 history.replaceState 를
+ *   부르면 크롬이 그 페이지를 bfcache 에서 내쫓아(IgnoreEventAndEvict) 뒤로 가기가 새로 읽기가 됐다(방문자 다듬기 4, Lighthouse bf-cache 실패).
+ *   bfcache 에 들어가는 때는 화면 · 기록이 그대로 남고, 자리는 스크롤이 멈출 때와 링크를 누를 때 이미 적어 둔다.
  * - 단추는 aria-expanded · aria-controls(나머지 칸 id 들)로 화면 읽기 도구에 펼침 상태를 알린다.
  */
 import { foldLabel } from './results-view.ts';
@@ -172,11 +175,14 @@ export function keepScroll(body: HTMLElement): void {
     },
     { passive: true },
   );
-  window.addEventListener('pagehide', save);
+  window.addEventListener('pagehide', (ev) => {
+    if (!ev.persisted) save();
+  });
   document.addEventListener(
     'click',
     (ev) => {
-      if ((ev.target as Element).closest?.('a[href^="#"]')) {
+      // 링크를 누르면(바로가기 #res-… · 다른 화면) 새 기록이 생기거나 떠나기 전에 지금 자리를 적는다
+      if ((ev.target as Element).closest?.('a[href]')) {
         clearTimeout(timer);
         save();
       }
