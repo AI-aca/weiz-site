@@ -24,6 +24,3 @@ export function fill(root: ParentNode, slot: string, text: string | null | undef
   }
   return el;
 }
-
-/** 글 칸의 빈 상태(목록 · "전체 보기" 감춤, '준비 중입니다') — 통합 입시정보와 같은 함수(posts/client.ts) */
-export { showEmpty } from '../../posts/client';

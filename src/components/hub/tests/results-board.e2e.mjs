@@ -116,7 +116,7 @@ after(async () => {
 });
 
 /** gate: 주면 실적 조회 응답을 그 약속이 풀릴 때까지 붙든다 */
-async function open(pathname, width, data, { reducedMotion = 'no-preference', gate = null, totals = null, javaScriptEnabled = true } = {}) {
+async function open(pathname, width, data, { reducedMotion = 'no-preference', gate = null, totals = null, javaScriptEnabled = true, clock = null } = {}) {
   const context = await browser.newContext({
     viewport: { width, height: 800 },
     isMobile: width < 1024,
@@ -140,6 +140,7 @@ async function open(pathname, width, data, { reducedMotion = 'no-preference', ga
   page.on('console', (m) => {
     if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text());
   });
+  if (clock) await page.clock.install({ time: new Date(clock) });
   await page.goto(BASE + pathname);
   await page.waitForLoadState('load');
   return { page, context, errors };
@@ -338,6 +339,45 @@ test('/results/ 큰 합계: 기간 버튼으로 칸 수가 바뀌어도(다시 �
     assertLayout(await measure(page, '[data-res-totals] > div'), 5, width, '/results/ 다시 역대 누적');
     assert.deepEqual(errors, []);
     await context.close();
+  }
+});
+
+test('센터 메인 일정 한 줄(통합 점검 2 6-1): 실적 머리 위 · 신청 받는 일정 수 · 그 센터 일정 목록으로 · 44px · 마감이 지나면 숫자가 줄고 0 이면 줄도 틈도 없음 · 스크립트 끔에도 보임 (360 · 1280)', async () => {
+  const line = '#results .cres__events';
+  for (const width of [360, 1280]) {
+    const { page, context, errors } = await open('/songdo/', width, FAKE_TABLES);
+    assert.equal(await page.locator(line).isVisible(), true, `${width}: 일정 줄이 보여야 함`);
+    const ends = JSON.parse(await page.locator(line).getAttribute('data-open-events'));
+    assert.ok(ends.length >= 1);
+    assert.equal((await page.locator(`${line} a`).innerText()).replace(/\s+/g, ' ').trim(), `신청 받는 설명회·간담회·행사 ${ends.length}건 · 일정 보기 →`);
+    assert.equal(await page.locator(`${line} a`).getAttribute('href'), '/events/?center=songdo');
+    const pos = await page.evaluate((sel) => {
+      const a = document.querySelector(`${sel} a`).getBoundingClientRect();
+      const head = document.querySelector('#results .board__head').getBoundingClientRect();
+      return { h: Math.round(a.height), above: a.bottom <= head.top, sw: document.documentElement.scrollWidth };
+    }, line);
+    assert.ok(pos.h >= 44, `${width}: 누르는 높이 ${pos.h}`);
+    assert.equal(pos.above, true, '실적 머리 위');
+    assert.equal(pos.sw, width, '가로 넘침');
+    assert.deepEqual(errors, []);
+    await context.close();
+
+    // 첫 마감만 지난 시각: 숫자가 하나 준다 · 모두 지난 시각: 줄이 숨고 실적 머리 위치는 줄이 없던 센터와 같다
+    if (ends.length >= 2) {
+      const one = await open('/songdo/', width, FAKE_TABLES, { clock: ends[0] + 1000 });
+      assert.equal(await one.page.locator(`${line} [data-open-count]`).innerText(), String(ends.length - 1));
+      await one.context.close();
+    }
+    const gone = await open('/songdo/', width, FAKE_TABLES, { clock: ends[ends.length - 1] + 1000 });
+    assert.equal(await gone.page.locator(line).isVisible(), false, `${width}: 신청 받는 일정이 없으면 줄이 없어야 함`);
+    const gap = await gone.page.evaluate(() => document.querySelector('#results .board__head').getBoundingClientRect().top - document.querySelector('#results').getBoundingClientRect().top);
+    const padTop = await gone.page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('#results')).paddingTop));
+    assert.ok(Math.abs(gap - padTop) <= 1, `${width}: 줄이 숨었는데 틈이 남음(머리까지 ${gap}px, 위 여백 ${padTop}px)`);
+    await gone.context.close();
+
+    const nojs = await open('/songdo/', width, FAKE_TABLES, { javaScriptEnabled: false });
+    assert.equal(await nojs.page.locator(line).isVisible(), true, '스크립트 끔: 빌드 때 그린 줄');
+    await nojs.context.close();
   }
 });
 

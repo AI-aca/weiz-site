@@ -380,8 +380,12 @@ const n = (tag: string, attrs: Record<string, string>, ...children: (EvNode | st
 };
 const arrow = (): EvNode => n('span', { 'aria-hidden': 'true' }, '→');
 
-/** 일정 상자(글 본문 맨 위). data-ev="box" — 정적 글 페이지가 다시 판정할 때 이 칸을 바꾼다. */
-export function eventBoxNode(e: PostEvent, state: EventState): EvNode {
+/**
+ * 일정 상자(글 본문 맨 위). data-ev="box" — 정적 글 페이지가 다시 판정할 때 이 칸을 바꾼다.
+ * listLink: 마감 · 끝남 안내 아래에 일정 목록 링크 한 줄(일정 상세 쪽 — 안내 말 "일정 목록에서 확인해 주세요"를 바로 누르게, PR #277 채점 권고 3).
+ * 글 안 상자는 글 맨 아래에 같은 링크(eventListLinkNode)가 있어 넣지 않는다.
+ */
+export function eventBoxNode(e: PostEvent, state: EventState, listLink = false): EvNode {
   const kind = EVENT_KIND_LABEL[e.kind];
   const row = (label: string, value: string, cls?: string): EvNode => n('div', {}, n('dt', {}, label), n('dd', cls ? { class: cls } : {}, value));
   const facts: EvNode[] = [row('일시', eventWhen(e), 'post-ev__when')];
@@ -399,9 +403,13 @@ export function eventBoxNode(e: PostEvent, state: EventState): EvNode {
     kids.push(n('p', { class: 'post-ev__actions' }, n('a', { class: 'post-ev__btn', href: eventReserveHref(e) }, RESERVE_LABEL)));
   } else {
     kids.push(n('p', { class: 'post-ev__note' }, eventNoteText(e, state) ?? ''));
+    if (listLink) kids.push(evListLine(e.center_id));
   }
   return n('section', { class: `post-ev post-ev--${state}`, 'data-ev': 'box', 'aria-label': `${kind} 안내` }, ...kids);
 }
+
+/** 일정 상자 안 안내 아래 일정 목록 링크 한 줄(일정 상세 쪽만) */
+const evListLine = (centerId: string | null): EvNode => n('p', { class: 'post-ev__list' }, n('a', { href: eventsListHref(centerId) }, `${EVENTS_LIST_LABEL} `, arrow()));
 
 /** 글 맨 아래 일정 목록 링크(마감 · 끝남 · 공개 끝남). data-ev="end" */
 function eventListLinkNode(e: Pick<PostEvent, 'center_id'>): EvNode {
@@ -474,10 +482,14 @@ export function markEventGone(body: HTMLElement, centerId?: string | null): void
 /**
  * 일정 상자만 다시 그린다(일정 상세 쪽 — 글 아래 칸이 없음, hub/EventDetail.astro · 바로 보기 창 posts/event-recheck.ts recheckDetail).
  * 상자가 없으면 host 맨 앞에 넣는다. 글 안 상자와 같은 부품(eventBoxNode, 화면 통일 점검 2026-12-19 가2).
+ * 다시 그린 상자가 빌드 때 상자와 같으면 바꾸지 않는다 — 바꾸면 상자의 큰 글자(일시 줄)가 조회 뒤에 새로 그려져
+ * 첫 큰 그림(LCP)이 그만큼 늦어졌다(PR #277 채점 권고 1: 일정 상세 LCP 1.96 → 2.6초).
  */
 export function redrawEventBox(host: HTMLElement, e: PostEvent, state: EventState): void {
-  const box = evDom(host.ownerDocument, eventBoxNode(e, state));
+  // data-ev-list 가 있는 칸(일정 상세)은 마감 · 끝남 안내 아래 일정 목록 링크까지 — 빌드 때 상자와 같은 모양
+  const box = evDom(host.ownerDocument, eventBoxNode(e, state, host.hasAttribute('data-ev-list')));
   const old = host.querySelector('[data-ev="box"]');
+  if (old?.isEqualNode(box)) return;
   if (old) old.replaceWith(box);
   else host.prepend(box);
 }
@@ -498,5 +510,7 @@ export function markEventBoxGone(host: HTMLElement): boolean {
     box.append(note);
   }
   note.textContent = EVENT_GONE_NOTE;
+  // 일정 상세 칸: 안내 아래 일정 목록 링크(이미 있으면 그대로 — 공개가 끝나 센터를 모르면 전체 목록)
+  if (host.hasAttribute('data-ev-list') && !box.querySelector('.post-ev__list')) box.append(evDom(doc, evListLine(null)));
   return true;
 }
