@@ -57,6 +57,11 @@ test('연락처: 하이픈 제거 후 01X 형식만 통과', () => {
   assert.ok(!isValidPhone('0212345678'));
   assert.ok(!isValidPhone('01212345678'));
   assert.ok(!isValidPhone('010123456789'));
+  // 010 은 11자리만, 011 · 016~019 는 10~11자리(방문자 점검 1220 나-1)
+  assert.ok(!isValidPhone('0101234567'), '010 10자리(한 자리 빠짐)');
+  for (const ok of ['01112345678', '0161234567', '01712345678', '0181234567', '0191234567']) assert.ok(isValidPhone(ok), ok);
+  assert.ok(!isValidPhone('0151234567'));
+  assert.equal(validateInquiry({ ...base, parent_phone: '010-1234-567' }, TODAY, CENTERS).parent_phone, '휴대전화 번호를 확인해 주세요. 예: 010-1234-5678');
 });
 
 test('일요일 고정 규칙(isSunday — 모든 센터에 "일요일은 상담 불가") 없음: 쉬는 요일은 센터 정보에서 읽는다(lib/booking-more.ts, Item 166)', () => {

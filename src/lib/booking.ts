@@ -163,7 +163,12 @@ export function normalizePhone(raw: string): string {
   return raw.replace(/[^0-9]/g, '');
 }
 
-const PHONE_RE = /^01[016789][0-9]{7,8}$/;
+/**
+ * 휴대전화 번호(숫자만): 010 은 11자리만(지금 010 번호는 11자리뿐 — 한 자리 빠진 오타를 잡는다, 방문자 점검 1220 나-1),
+ * 011 · 016~019 는 10~11자리. 방문자 양식 · 관리자 직접 넣기 · 고치기가 이 함수 하나를 쓴다.
+ * DB 검사(inquiry_admin_check · 표 제약)는 그대로 10~11자리를 받는다 — 이 규칙이 더 좁으므로 어긋나지 않는다.
+ */
+const PHONE_RE = /^(?:010[0-9]{8}|01[16789][0-9]{7,8})$/;
 
 export function isValidPhone(digits: string): boolean {
   return PHONE_RE.test(digits);
