@@ -22,7 +22,7 @@
 import type { AdminContext, Mount } from '../boot';
 import { emptyBox, emptyText, emptyTitle, errorText, formatDateTime, formatEventAt, h, loadErrorText, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
-import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameFixQuery, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, consentNeededText, nameFixQuery, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
 import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
 import {
   ACTION_LABEL,
@@ -40,7 +40,7 @@ import { REVIEW_TEXT, inputLines, leftLine, leftoverHits, readAiOutput, runIdsTe
 import { DONE_TEXT, PHOTO_REVIEW_TEXT, photoReview, reasonInput as makeReasonInput, sourceCompare } from '../review-ui';
 import { readExtractRecord } from '../editor/source-view';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
-import { CONSENT_LABEL, needsConsent, toPost, type Post, type PostType } from '../../posts';
+import { needsConsent, toPost, type Post, type PostType } from '../../posts';
 import { TEMPLATES, problemLine, templateBlockText } from '../../post-template';
 import { CONCEPT_GATE_TEXT, maskedPhotos, photoGate, templateGate } from '../template-gate';
 import { revealBox, showFieldErrors } from '../field-error';
@@ -572,7 +572,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       if (unopened) return fail(unopened.message, unopened.button);
       if (photoBox && !photoBox.confirm.checked) return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${PHOTO_REVIEW_TEXT.confirm}`, photoBox.confirm);
       if (part === 'post' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
-        return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`);
+        return fail(consentNeededText(ACTION_LABEL.publish));
       }
       if (event) {
         const bad = validateEventRow(event)[0];

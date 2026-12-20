@@ -7,8 +7,13 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HONOR_CATEGORY, HONOR_FIRST_WHY, honorHits, honorRows, postCheckFields, publishCheck, verdict, verdictText } from '../publish-check.ts';
+import { HONOR_CATEGORY, HONOR_FIRST_WHY, consentNeededText, honorHits, honorRows, postCheckFields, publishCheck, verdict, verdictText } from '../publish-check.ts';
 import { personNameHits } from '../name-check.ts';
+
+test('관리자 점검 1220 나-3: 동의 체크 없이 누르면 "○○ 전에 [본인·학부모 동의를 받았습니다]에 체크해 주세요."', () => {
+  assert.equal(consentNeededText('확인 요청'), '확인 요청 전에 [본인·학부모 동의를 받았습니다]에 체크해 주세요.');
+  assert.equal(consentNeededText('공개'), '공개 전에 [본인·학부모 동의를 받았습니다]에 체크해 주세요.');
+});
 
 const TABLE_BODY = ['2학기 기말 수학 우수자입니다.', '', '| 이름 | 학교 | 과목 | 점수 |', '| --- | --- | --- | --- |', '| 김민수 | 가짜중 | 수학 | 98 |', '| 이O진 | 가짜중 | 수학 | 85 |', '| 박O연 | 가짜중 | 수학 | 95 |'].join('\n');
 const post = (body: string, category: string | null = HONOR_CATEGORY) => ({ title: '[가짜] 우수자', summary: null, body, category });

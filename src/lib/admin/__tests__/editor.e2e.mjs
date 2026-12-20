@@ -554,7 +554,7 @@ async function main() {
       await page.getByLabel('제목').fill('[가짜] 우수자');
       await page.getByLabel('분류').selectOption('내신 우수자');
       await page.getByRole('button', { name: '확인 요청', exact: true }).click();
-      await page.locator('[data-field-error]').getByText('확인 요청하려면 확인이 필요합니다', { exact: false }).waitFor();
+      await page.locator('[data-field-error]').getByText('확인 요청 전에 [본인·학부모 동의를 받았습니다]에 체크해 주세요.', { exact: true }).waitFor();
       assert.equal(await page.getByLabel('본인·학부모 동의를 받았습니다.').evaluate((el) => document.activeElement === el), true);
       assert.equal(log.filter((l) => l.method === 'POST' && l.table === 'posts').length, 0);
       await page.getByRole('button', { name: '임시저장' }).click();

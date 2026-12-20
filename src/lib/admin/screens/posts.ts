@@ -46,7 +46,7 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, HONOR_CATEGORY, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, consentNeededText, HONOR_CATEGORY, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { listThumb } from '../list-thumb';
 import { readPostViews, viewsText } from '../post-views';
@@ -1372,7 +1372,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       // 센터 관리자는 통합(센터 없음) 글을 쓰지 않는다 — 여러 센터를 맡았으면 저장 전에 고르게(DB 도 막음)
       if (!scopeAllowed(type, center) || (!ctx.isOwner && type !== 'admission' && !center)) bad.push([centerSelect, '센터를 고르세요.']);
       if (category && !category.value) bad.push([category, '분류를 고르세요.']);
-      if (next !== 'draft' && needs && !consent.checked) bad.push([consent, `${actLabel}하려면 확인이 필요합니다: ${CONSENT_LABEL}`]);
+      if (next !== 'draft' && needs && !consent.checked) bad.push([consent, consentNeededText(actLabel)]);
       if (bad.length) {
         setBusy(false);
         return showError(errorBox, bad.map(([, m]) => m).join(' '), null, bad);
@@ -1458,7 +1458,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (action === 'publish' && dirty) return fail(`고친 내용이 있습니다. [${ACTION_LABEL['fix-publish']}]${eulReul(ACTION_LABEL['fix-publish'])} 누르세요.`);
       if (action === 'unpublish' && !window.confirm(ereq?.status === 'open' ? EDIT_TEXT.unpublishWithRequest : UNPUBLISH_CONFIRM.post)) return;
       if (action === 'publish' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
-        return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, consent);
+        return fail(consentNeededText(ACTION_LABEL.publish), consent);
       }
       if (action === 'publish' && soon) return fail(soon);
       if (action === 'publish') {

@@ -618,7 +618,7 @@ async function main() {
         await page.locator('[data-field-error]').getByText('분류를 고르세요.').waitFor();
         await page.getByLabel('분류').selectOption('내신 우수자');
         await page.getByRole('button', { name: '확인 요청', exact: true }).click();
-        await page.locator('[data-field-error]').getByText('확인 요청하려면 확인이 필요합니다').waitFor();
+        await page.locator('[data-field-error]').getByText('확인 요청 전에 [본인·학부모 동의를 받았습니다]에 체크해 주세요.', { exact: true }).waitFor();
         assert.equal(log.filter((l) => l.method === 'POST' && l.table === 'posts').length, 0, '동의 확인 없이 저장 요청이 갔습니다');
 
         // 미리보기: 방문자 글 페이지(iframe)가 같은 규칙으로 그린다. 스크립트는 글자로 보인다.
