@@ -62,7 +62,7 @@ import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
 import { rosterPanel } from '../editor/roster-input';
 import { KEPT_TAGS, keptDiff } from '../editor/diff-view';
 import { POST_FIND_MAX, POST_FIND_TEXT, postFindFilter } from '../post-find';
-import { DONE_TEXT, editedTime, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
+import { DONE_TEXT, UNPUBLISH_CONFIRM, editedTime, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
   EDIT_TEXT,
   failKeptText,
@@ -458,14 +458,14 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
           { class: 'adm-badges' },
           stateBadges(row),
           editBadge(ereq),
-          hasLocal ? h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에 저장 안 한 수정') : null,
+          hasLocal ? h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에 저장 안 한 고친 내용') : null,
           badges.map((b) => h('span', { class: 'adm-badge' }, b)),
         ),
         h('p', { class: 'adm-card__title' }, str(row.title) || '(제목 없음)'),
         h(
           'p',
           { class: 'adm-card__meta', 'data-post-times': '' },
-          [...reviewTimes(row, { fmt: formatDate, published: true }), `수정 ${formatDateTime(str(row.updated_at))}`].join(' · '),
+          [...reviewTimes(row, { fmt: formatDate, published: true }), `고침 ${formatDateTime(str(row.updated_at))}`].join(' · '),
           viewLine(row, published),
         ),
         reason ? h('p', { class: 'adm-return', 'data-return-reason': '' }, `돌려보낸 사유: ${reason}`) : null,
@@ -477,7 +477,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       h(
         'div',
         { class: 'adm-card__actions' },
-        h('a', { class: 'adm-btn', href: editHref }, locked ? '열어 보기' : '수정'),
+        h('a', { class: 'adm-btn', href: editHref }, locked ? '열어 보기' : '고치기'),
         href ? h('a', { class: 'adm-btn', href, target: '_blank', rel: 'noopener' }, '사이트에서 보기') : null,
       ),
     );
@@ -1456,7 +1456,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         if (!why) return fail(RULE_TEXT.reasonRequired, reasonInput);
       }
       if (action === 'publish' && dirty) return fail(`고친 내용이 있습니다. [${ACTION_LABEL['fix-publish']}]${eulReul(ACTION_LABEL['fix-publish'])} 누르세요.`);
-      if (action === 'unpublish' && !window.confirm(ereq?.status === 'open' ? EDIT_TEXT.unpublishWithRequest : '내릴까요? 방문자 화면에서 이 글이 빠집니다.')) return;
+      if (action === 'unpublish' && !window.confirm(ereq?.status === 'open' ? EDIT_TEXT.unpublishWithRequest : UNPUBLISH_CONFIRM.post)) return;
       if (action === 'publish' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
         return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, consent);
       }

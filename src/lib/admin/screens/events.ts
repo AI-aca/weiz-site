@@ -17,6 +17,7 @@ import { h, toast } from '../dom';
 import { managesCenter } from '../my-centers';
 import { PAIR_TEXT, REOPEN_RULE, applyCount, applyLine, hasSeatsBundle, isFull, pairErrorText, pairPosts, setClosed, setPairStatus } from '../event-pair';
 import { mountResource, type ResourceConfig, type Row } from '../resource';
+import { UNPUBLISH_CONFIRM } from '../review-ui';
 import { ACTION_LABEL, statusOf } from '../review';
 import { DONE_TEXT } from '../review-ui';
 import { eventsConfig } from './content';
@@ -82,7 +83,7 @@ export function eventsScreenConfig(): ResourceConfig {
     };
     const unpublishPair = async (btn: HTMLButtonElement) => {
       if (!post) return;
-      if (!window.confirm('내릴까요? 안내 글과 일정이 함께 방문자 화면에서 빠집니다.')) return;
+      if (!window.confirm(UNPUBLISH_CONFIRM.pair)) return;
       btn.disabled = true;
       const err = await setPairStatus(ctx.supabase, post, row, 'unpublish');
       btn.disabled = false;

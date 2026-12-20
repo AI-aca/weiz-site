@@ -120,7 +120,7 @@ for (const width of [360, 1280]) test(`빌드한 양식(${width}px): 송도 수�
     };
     // 송도: 칸 {3}
     await page.selectOption(`${form} [name="center_id"]`, 'songdo');
-    await pick(3, '송도센터는 일 · 수요일 정기휴무입니다.');
+    await pick(3, '송도센터는 수요일 정기 휴무입니다.');
     assert.equal(await openTimes(), 0, '송도 수요일: 고를 시간 없음');
     await page.screenshot({ path: path.join(ROOT, 'reports', `closed-build-songdo-wed-${width}.png`) });
     await pick(1, '');
@@ -132,7 +132,7 @@ for (const width of [360, 1280]) test(`빌드한 양식(${width}px): 송도 수�
     await pick(3, '');
     assert.ok((await openTimes()) > 0, '청라 수요일 받음');
     await pick(0, '일요일은 온라인 예약을 받지 않습니다.');
-    assert.doesNotMatch(await hint(), /정기휴무/, '청라 일요일은 정기 휴무가 아니라 일요일 안내');
+    assert.doesNotMatch(await hint(), /정기\s*휴무/, '청라 일요일은 정기 휴무가 아니라 일요일 안내');
   } finally {
     await page.close();
   }

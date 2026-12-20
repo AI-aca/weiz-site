@@ -120,7 +120,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
   /** 이름 · 학교 찾기(D-1): 찾는 글자 · 줄마다 미리 만든 찾기 글자(실명 포함 — 화면 안에서만) */
   let query = '';
   let findKeys = new Map<string, string>();
-  /** 창을 닫고 목록을 다시 그린 뒤 돌려줄 초점(같은 줄 카드의 [수정] · 새 줄이면 [한 줄 넣기] · 붙여넣기면 [여러 줄 붙여넣기]) */
+  /** 창을 닫고 목록을 다시 그린 뒤 돌려줄 초점(같은 줄 카드의 [고치기] · 새 줄이면 [한 줄 넣기] · 붙여넣기면 [여러 줄 붙여넣기]) */
   let refocus: (() => void) | null = null;
   /** 학년도 보기 설정 범위를 목록 거르기(보이는 센터)에 맞춘다 — settingsSection 이 그릴 때 정한다(원장님 화면만) */
   let followScope: ((center: string) => void) | null = null;
@@ -288,7 +288,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     const actions: HTMLElement[] = [];
     if (manage) {
       const locked = !isOwner && e.is_visible;
-      actions.push(h('button', { type: 'button', class: 'adm-btn', 'data-row-edit': '', onclick: () => openEditor(e) }, locked ? '열어 보기' : '수정'));
+      actions.push(h('button', { type: 'button', class: 'adm-btn', 'data-row-edit': '', onclick: () => openEditor(e) }, locked ? '열어 보기' : '고치기'));
       if (e.is_visible) actions.push(h('button', { type: 'button', class: 'adm-btn', 'data-row-action': 'unpublish', onclick: () => void setVisible(e, false) }, '숨기기'));
       else if (isOwner) actions.push(h('button', { type: 'button', class: 'adm-btn', 'data-row-action': 'publish', onclick: () => void setVisible(e, true) }, '공개'));
     }

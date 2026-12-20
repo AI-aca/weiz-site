@@ -22,9 +22,18 @@ export const SITE_TEXT = {
   later: '방문자 화면에는 사이트를 새로 올리면 바뀝니다(자동 반영을 켜 두면 몇 분 뒤).',
 } as const;
 
+/**
+ * 내리기 확인 글: "내릴까요? 방문자 화면에서 ○○이(가) 빠집니다." 한 꼴 — 무엇이 빠지는지(글 · 일정 · 짝)만 다르다(통합 점검 2 3-1).
+ */
+export const UNPUBLISH_CONFIRM = {
+  post: '내릴까요? 방문자 화면에서 이 글이 빠집니다.',
+  event: '내릴까요? 방문자 화면에서 이 일정이 빠집니다.',
+  pair: '내릴까요? 방문자 화면에서 안내 글과 일정이 함께 빠집니다.',
+} as const;
+
 export const DONE_TEXT: Record<PostAction, string> = {
   draft: '임시저장했습니다. 방문자에게는 보이지 않습니다.',
-  request: '총괄 관리자에게 확인을 요청했습니다',
+  request: '총괄 관리자에게 확인을 요청했습니다.',
   cancel: '요청을 취소했습니다. 고친 뒤 다시 확인 요청하세요.',
   unpublish: '내렸습니다. 방문자 화면에서 빠집니다.',
   publish: `공개했습니다. ${SITE_TEXT.now}`,

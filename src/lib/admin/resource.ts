@@ -17,7 +17,7 @@ import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type Che
 import { updateRowIfSame } from './save';
 import { revealBox, showFieldErrors } from './field-error';
 import { eulReul } from '../josa';
-import { DONE_TEXT, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from './review-ui';
+import { DONE_TEXT, UNPUBLISH_CONFIRM, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from './review-ui';
 import {
   ACTION_LABEL,
   EVENT_TEXT,
@@ -67,8 +67,10 @@ export interface Filter {
 
 export interface ResourceConfig {
   table: string;
-  /** 대화상자 제목 등에 쓰는 이름(예: 공지) */
+  /** 대화상자 제목 등에 쓰는 이름(예: 공지) — 창 제목은 "○○ 고치기"(관리자 동사는 고치기, 통합 점검 2 3-4) */
   noun: string;
+  /** 고치기 창 제목에만 쓰는 이름(없으면 noun). 설명회 일정은 화면 묶음 이름 "설명회·간담회·행사 고치기"(다듬기 12, 목록 · 빈 목록 글은 noun "일정") */
+  editTitleNoun?: string;
   /** center_id 가 null(통합)일 수 있는 표: 설명회 */
   allowCommon?: boolean;
   order: { column: string; ascending: boolean }[];
@@ -84,7 +86,7 @@ export interface ResourceConfig {
   newLink?: { href: string; label: string; note?: string };
   /** 한 쪽을 읽은 뒤 카드에 쓸 덧붙임 자료를 읽는다(설명회: 짝 안내 글 · 신청 수) */
   enrich?: (rows: Row[], ctx: AdminContext) => Promise<void>;
-  /** 카드 덧붙임: 줄 · 버튼, editHref 를 주면 [수정] 대신 그 주소로 간다(짝 일정 → 안내 글). reload: 목록 다시 읽기 */
+  /** 카드 덧붙임: 줄 · 버튼, editHref 를 주면 [고치기] 대신 그 주소로 간다(짝 일정 → 안내 글). reload: 목록 다시 읽기 */
   cardExtra?: (row: Row, ctx: AdminContext, reload: () => Promise<void>) => { lines?: (HTMLElement | null)[]; actions?: (HTMLElement | null)[]; editHref?: string | null; editLabel?: string };
 }
 
@@ -112,7 +114,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
    * 저장 뒤 다시 읽기가 겹치면 화면이 앞 거르기 목록으로 남았다(글 목록 posts.ts · 활동 로그 logs.ts 와 같은 꼴, 점검 229 권고 1)
    */
   let loading = 0;
-  /** 창을 닫은 뒤 목록을 다시 그리면 돌려줄 초점(같은 줄 카드의 [수정] · 새 줄이면 새로 만들기 단추) */
+  /** 창을 닫은 뒤 목록을 다시 그리면 돌려줄 초점(같은 줄 카드의 [고치기] · 새 줄이면 새로 만들기 단추) */
   let refocus: (() => void) | null = null;
 
   const list = h('ul', { class: 'adm-list', 'aria-live': 'polite' });
@@ -215,7 +217,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       { class: 'adm-card__actions' },
       extra.editHref
         ? h('a', { class: 'adm-btn', 'data-row-edit': '', href: extra.editHref }, extra.editLabel ?? '열기')
-        : h('button', { type: 'button', class: 'adm-btn', 'data-row-edit': '', onclick: () => openEditor(row) }, state.locked ? '열어 보기' : '수정'),
+        : h('button', { type: 'button', class: 'adm-btn', 'data-row-edit': '', onclick: () => openEditor(row) }, state.locked ? '열어 보기' : '고치기'),
       ...(extra.actions ?? []),
       state.toggle
         ? h(
@@ -302,7 +304,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
   }
 
   async function toggleVisible(row: Row, next: boolean): Promise<void> {
-    if (!next && !window.confirm('내릴까요? 방문자 화면에서 빠집니다.')) return;
+    if (!next && !window.confirm(UNPUBLISH_CONFIRM.event)) return;
     const blocked = next ? await blockedBy(row, `list-${String(row.id)}`) : null;
     if (blocked) {
       toast(blocked, 'error');
@@ -525,7 +527,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       h(
         'div',
         { class: 'adm-dialog__head' },
-        h('h2', { id: titleId, class: 'adm-dialog__title' }, isNew ? `새 ${config.noun}` : `${config.noun} 수정`),
+        h('h2', { id: titleId, class: 'adm-dialog__title' }, isNew ? `새 ${config.noun}` : `${config.editTitleNoun ?? config.noun} 고치기`),
         h('button', { type: 'button', class: 'adm-btn adm-btn--icon', 'aria-label': '닫기', onclick: () => dialog.close() }, '×'),
       ),
       form,
@@ -646,7 +648,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
           why = reasonInput?.value.trim() ?? '';
           if (!why) return fail(RULE_TEXT.reasonRequired, reasonInput);
         }
-        if (action === 'unpublish' && !window.confirm('내릴까요? 방문자 화면에서 빠집니다.')) return;
+        if (action === 'unpublish' && !window.confirm(UNPUBLISH_CONFIRM.event)) return;
         busy(true);
         values = statusPayload(action, why);
       }
@@ -675,7 +677,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     }
 
     async function unpublishResult(): Promise<void> {
-      if (!row || !window.confirm('내릴까요? 방문자 화면에서 빠집니다.')) return;
+      if (!row || !window.confirm(UNPUBLISH_CONFIRM.event)) return;
       busy(true);
       const error = await updateRow(row, { is_visible: false });
       if (error) return fail(errorText(error));

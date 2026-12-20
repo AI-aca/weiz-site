@@ -38,7 +38,7 @@ export const INQUIRY_DELETE_TEXT = {
   button: '완전히 지우기',
   help: '완전히 지우면 되돌릴 수 없습니다. 삭제 요청을 받았을 때 씁니다.',
   /** 확인 창: 예약자 이름 · 접수 일시 · "되돌릴 수 없습니다"(실수 방지 — 완전 삭제만 확인 창) */
-  confirm: (name: string, received: string) => `${name} 님의 예약(접수 ${received})을 완전히 지웁니다.\n되돌릴 수 없습니다.`,
+  confirm: (name: string, received: string) => `${name} 님의 예약(접수 ${received})을 완전히 지울까요?\n되돌릴 수 없습니다.`,
   done: (name: string) => `${name} 님의 예약을 완전히 지웠습니다.`,
   denied: (rule: InquiryDeleteRule = INQUIRY_DELETE_RULE) =>
     rule === 'owner'

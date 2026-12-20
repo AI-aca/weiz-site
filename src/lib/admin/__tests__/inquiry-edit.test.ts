@@ -48,7 +48,7 @@ test('관리자 예약 고치기 · 넣기도 같은 값(scheduleCenter) — 칸
   const monday = '2099-01-05';
   const withCol = scheduleCenter({ name: '청라센터', hours: hoursOf('cheongna'), closed_weekdays: [1] });
   assert.deepEqual(withCol?.closed, [0, 1]);
-  assert.equal(scheduleErrors({ kind: 'test', preferred_date: monday, preferred_time: '' }, withCol, Date.parse('2098-12-20T00:00:00Z')).preferred_date, closedText('청라센터', [0, 1]));
+  assert.equal(scheduleErrors({ kind: 'test', preferred_date: monday, preferred_time: '' }, withCol, Date.parse('2098-12-20T00:00:00Z')).preferred_date, closedText('청라센터', 1));
   assert.equal(scheduleErrors({ kind: 'test', preferred_date: monday, preferred_time: '' }, scheduleCenter({ name: '청라센터', hours: hoursOf('cheongna') }), Date.parse('2098-12-20T00:00:00Z')).preferred_date, undefined, '글만 있으면 청라 월요일은 받음');
   const textOnly = scheduleCenter({ name: '청라센터', hours: hoursOf('cheongna') });
   assert.deepEqual(textOnly?.closed, [0], '청라 글: 일요일만(원장님 확정 2026-12-19)');
@@ -74,7 +74,7 @@ test('고치기 검사: 일요일 · 정기 휴무일은 관리자도 못 고름
   const base = { student_name: '김하나', school: '송도초', grade: '초4', parent_phone: '01011112222', preferred_date: MON, preferred_time: '평일 16:00–18:00', subject: 'math', method: '', event_id: '' };
   // 가짜 자료 센터는 월요일 정기휴무
   let errs = validateEdit('test', base, { preferred_date: MON }, SONGDO, NOW);
-  assert.match(errs.preferred_date, /가짜월휴무센터는 일 · 월요일 정기휴무입니다/);
+  assert.match(errs.preferred_date, /가짜월휴무센터는 월요일 정기 휴무입니다/);
   errs = validateEdit('test', { ...base, preferred_date: SUN }, { preferred_date: SUN }, SONGDO, NOW);
   assert.equal(errs.preferred_date, ADMIN_SUNDAY_TEXT);
   assert.doesNotMatch(ADMIN_SUNDAY_TEXT, /온라인/);

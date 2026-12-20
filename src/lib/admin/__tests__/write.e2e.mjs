@@ -494,7 +494,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts } });
       // 목록 카드의 [수정]이 글 만들기 화면으로
       await page.goto(`${base}/admin/notices/`);
-      const edit = page.locator('[data-post-id="31"] a', { hasText: '수정' });
+      const edit = page.locator('[data-post-id="31"] a', { hasText: '고치기' });
       await edit.waitFor();
       assert.equal(await edit.getAttribute('href'), '/admin/write/?id=31');
       await edit.click();

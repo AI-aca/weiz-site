@@ -625,7 +625,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       const log = await mock(page, ref, { admin: OWNER, tables: { posts: [pub] } });
       await page.clock.setFixedTime(TODAY);
       await page.goto(`${base}/admin/notices/`);
-      await page.locator('[data-post-id="61"] a', { hasText: '수정' }).click();
+      await page.locator('[data-post-id="61"] a', { hasText: '고치기' }).click();
       await page.waitForURL(/\/admin\/write\/\?id=61$/);
       await page.locator('[data-write-step="info"] [data-nl-panel]').waitFor();
       assert.equal(await stepNow(page), 'info');

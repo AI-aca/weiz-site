@@ -1018,12 +1018,12 @@ export async function adminFix2ClosedScenarios({ scenario, newPage, ref, base })
     await form.getByLabel('상담', { exact: true }).check();
     await form.getByLabel('희망 날짜').fill(nextDow(3));
     await form.locator('[data-create-save]').click();
-    await form.getByText('송도센터는 일 · 수요일 정기휴무입니다.', { exact: false }).first().waitFor();
+    await form.getByText('송도센터는 수요일 정기 휴무입니다.', { exact: false }).first().waitFor();
     await shot(page, 'closed-days-create-360');
     await form.getByLabel('희망 날짜').fill(nextDow(1));
     await form.locator('[data-create-save]').click();
     await page.waitForTimeout(300);
-    assert.equal(await form.getByText('정기휴무입니다', { exact: false }).count(), 0, '고른 칸 대신 글의 월요일로 막음');
+    assert.equal(await form.getByText('정기 휴무입니다', { exact: false }).count(), 0, '고른 칸 대신 글의 월요일로 막음');
   });
 }
 

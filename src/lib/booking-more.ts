@@ -91,7 +91,8 @@ export const SUBMIT_NOTICE = {
  * DB 글: "송도센터은(는) 월요일 정기휴무입니다. 다른 날짜를 골라 주세요."(supabase/center-closed-days.sql — 시험이 SQL 의 글과 짝을 본다)
  */
 // 센터 이름은 글 처음부터(빈칸이 있는 이름도 통째로 — 채점 #269 W3)
-const CLOSED_DAY_DB = /^\s*(.+?)은\(는\) ([월화수목금토])요일 정기휴무입니다/;
+// 서버 글은 "정기휴무"(붙임 — 운영에 넣은 SQL 그대로), 띄어 쓴 꼴도 읽는다
+const CLOSED_DAY_DB = /^\s*(.+?)은\(는\) ([월화수목금토])요일 정기\s*휴무입니다/;
 export function closedDayRejectText(error: string | undefined): string | null {
   const m = error ? CLOSED_DAY_DB.exec(error) : null;
   if (!m) return null;
@@ -161,9 +162,13 @@ export function slotFit(date: string, time: string, now: number = Date.now()): S
   return date === k.date && k.minutes >= slot.cutoff ? 'past' : 'ok';
 }
 
-/** 쉬는 날 안내: "송도센터는 일 · 월요일 정기휴무입니다. 다른 날짜를 골라 주세요." */
-export function closedText(centerName: string, closed: readonly number[]): string {
-  return `${centerName}${eunNeun(centerName)} ${weekdaysText(closed)} 정기휴무입니다. 다른 날짜를 골라 주세요.`;
+/**
+ * 쉬는 날 안내: 고른 날의 요일만 — "송도센터는 수요일 정기 휴무입니다. 다른 날짜를 골라 주세요."
+ * 쉬는 요일을 모두 늘어놓으면 일요일(휴무가 아니라 온라인 예약을 받지 않는 날 — SUNDAY_TEXT)까지 "정기 휴무"로 말하게 되어 두 안내가 어긋난다(통합 점검 2 4-1 · 4-2).
+ * "정기 휴무"는 띄어 쓴다(관리자 글 · 서버 거절 안내 "정기 휴무일"과 같게).
+ */
+export function closedText(centerName: string, weekday: number): string {
+  return `${centerName}${eunNeun(centerName)} ${weekdaysText([weekday])} 정기 휴무입니다. 다른 날짜를 골라 주세요.`;
 }
 
 /** 날짜 · 시간 검사가 받는 센터(전화는 고를 시간이 없는 날 안내에 쓴다) */
@@ -217,7 +222,7 @@ export function scheduleErrors(
   }
   const wd = weekdayOf(date) as number;
   if (wd === 0) errors.preferred_date = SUNDAY_TEXT;
-  else if (center?.closed?.includes(wd)) errors.preferred_date = closedText(center.name, center.closed);
+  else if (center?.closed?.includes(wd)) errors.preferred_date = closedText(center.name, wd);
   else if (slotsFor(date, now).length === 0) errors.preferred_date = noSlotText(center?.name);
   else if (TIME_OPTIONS.includes(time)) {
     const fit = slotFit(date, time, now);
@@ -285,7 +290,7 @@ export function syncSchedule(form: HTMLFormElement, center: ScheduleCenter | und
   const fits = wd === null ? TIME_OPTIONS : closedDay ? [] : slotsFor(iso, now);
   const call = center ?? { name: '센터', closed: null };
   if (wd === 0) say(dayHint, SUNDAY_TEXT, call);
-  else if (closedDay && center?.closed) say(dayHint, closedText(center.name, center.closed), call);
+  else if (closedDay && center?.closed) say(dayHint, closedText(center.name, wd as number), call);
   else if (wd !== null && fits.length === 0) say(dayHint, noSlotText(center?.name), call);
   else say(dayHint, '');
   // 시간을 다시 고르면 "비웠습니다" 알림을 거둔다(한 번만 건다)
