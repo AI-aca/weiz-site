@@ -1665,7 +1665,17 @@ test('센터 전화번호는 예약 안내 어디서나 한 줄 덩어리(하이
 /** 예약 안내 단추 폭 시험 폭: 한 줄 꽉 · 둘씩 · 셋이 한 줄이 갈리는 폭을 모두(PR #286 채점 B1 — 412 · 540 에서 298 ↔ 161 · 426 ↔ 225) */
 const ACTION_WIDTHS = [320, 360, 412, 540, 768, 1280];
 
-test('예약 실패 안내의 [센터 전화 걸기]는 접수 뒤 화면의 같은 단추와 같은 폭 — /reserve/ 320 · 360 · 412 · 540 · 768 · 1280(방문자 점검 1220 나-3 · PR #286 채점 B1)', async () => {
+/**
+ * 예약 안내 단추 꼴(총괄 결정, PR #286 재채점 B2): 768 미만은 실패 안내 · 접수 뒤 모두 줄 꽉(오른쪽 빈 곳 ≤ 상자 오른쪽 안쪽 여백 + 테두리 —
+ * 상자 여백이 달라 px 는 다를 수 있다), 768 이상은 둘이 같은 폭(±1px). 어긋나면 까닭 글, 맞으면 null
+ */
+function actionShapeBad(width: number, fail: { w: number; gap: number; pad: number }, ok: { w: number; gap: number; pad: number }): string | null {
+  if (width >= 768) return Math.abs(fail.w - ok.w) <= 1 ? null : `${width}: 같은 폭 아님 — 실패 ${fail.w} ↔ 접수 뒤 ${ok.w}`;
+  const loose = [['실패', fail], ['접수 뒤', ok]].filter(([, m]) => (m as { gap: number; pad: number }).gap > (m as { gap: number; pad: number }).pad + 1);
+  return loose.length ? `${width}: 줄 꽉 아님 — ${loose.map(([n, m]) => `${n} ${JSON.stringify(m)}`).join(' · ')}` : null;
+}
+
+test('예약 실패 안내 · 접수 뒤 [센터 전화 걸기]: 768 미만은 둘 다 줄 꽉(오른쪽 빈 곳 ≤ 안쪽 여백), 768 이상은 같은 폭 — /reserve/ 320 · 360 · 412 · 540 · 768 · 1280(방문자 점검 1220 나-3 · PR #286 채점 B1 · B2)', async () => {
   for (const width of ACTION_WIDTHS) {
     const widthOf = async (status: number, box: string) => {
       const page = await open(width);
@@ -1678,18 +1688,25 @@ test('예약 실패 안내의 [센터 전화 걸기]는 접수 뒤 화면의 같
       await page.locator(box).waitFor({ state: 'visible' });
       const call = page.locator(`${box} [data-center-phone-link]`);
       assert.equal(await call.isVisible(), true, `${width} ${box}: [센터 전화 걸기]`);
-      const w = (await call.boundingBox())?.width ?? 0;
+      const m = await call.evaluate((a, sel) => {
+          // 단추 폭 · 오른쪽 빈 곳(상자 오른쪽 끝 − 단추 오른쪽 끝) · 상자 오른쪽 안쪽 여백(+ 테두리)
+          const box = a.closest(sel) as Element;
+          const b = a.getBoundingClientRect();
+          const r = box.getBoundingClientRect();
+          const cs = getComputedStyle(box);
+          return { w: b.width, gap: r.right - b.right, pad: parseFloat(cs.paddingRight) + parseFloat(cs.borderRightWidth) };
+        }, box);
       if ((width === 1280 || width === 412) && status === 500) {
         await page.locator(box).scrollIntoViewIfNeeded();
         await page.screenshot({ path: `reports/forms-phone-fail-${width}.png` });
       }
       if (width === 412 && status === 201) await page.locator(box).screenshot({ path: 'reports/forms-phone-ok-412.png' });
       await page.context().close();
-      return w;
+      return m;
     };
     const fail = await widthOf(500, '[data-submit-error]');
     const ok = await widthOf(201, '[data-booking-result]');
-    assert.ok(Math.abs(fail - ok) <= 1, `${width}: 실패 안내 ${fail}px ↔ 접수 뒤 ${ok}px`);
+    assert.equal(actionShapeBad(width, fail, ok), null);
   }
 });
 
