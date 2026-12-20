@@ -1542,3 +1542,149 @@ test('/reserve/ 하단 바는 고정하지 않고 페이지 끝(총괄 결정 20
     await context.close();
   }
 });
+
+// ── 방문자 점검 1220: 센터 전화번호 줄바꿈(가-1) · 실패 안내 단추 폭(나-3) · 번호 없는 센터 자리표시 한 번(나-4) ──
+
+/** el 안 글에서 phone 글자들이 놓인 줄 수(Range 의 줄 상자 위 끝 — 표시 방식과 상관없이 잰다). 글에 없으면 0 */
+async function phoneLines(page: Page, selector: string, phone: string): Promise<number> {
+  return page.locator(selector).evaluate((el, p) => {
+    const nodes: Text[] = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) nodes.push(n as Text);
+    const all = nodes.map((n) => n.data).join('');
+    const at = all.indexOf(p);
+    if (at < 0) return 0;
+    const range = document.createRange();
+    let pos = 0;
+    for (const n of nodes) {
+      const end = pos + n.data.length;
+      if (at >= pos && at < end) range.setStart(n, at - pos);
+      if (at + p.length > pos && at + p.length <= end) range.setEnd(n, at + p.length - pos);
+      pos = end;
+    }
+    return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+  }, phone);
+}
+
+const PHONE_WIDTHS = [320, 340, 360, 375, 390, 412];
+
+test('센터 전화번호는 예약 안내 어디서나 한 줄 덩어리(하이픈에서 나뉘지 않음) — 실패 · 접수 뒤 · 정원 마감 · 일요일, 번호 두 꼴 × 320~412(방문자 점검 1220 가-1)', async () => {
+  const bad: string[] = [];
+  for (const phone of ['032-851-1234', '0507-1325-6789']) {
+    for (const width of PHONE_WIDTHS) {
+      // 실패(서버 500) — 잠시 후 다시 … 급하시면 {번호}로 연락 주세요.
+      let page = await open(width);
+      await withRealHours(page, phone);
+      await mockSupabase(page, { status: 500 });
+      await page.goto(`${BASE}/reserve/?center=songdo&type=consult`);
+      await page.clock.fastForward(4_000);
+      await fillValid(page);
+      await page.locator('[data-booking-form] [data-submit]').click();
+      await page.locator('[data-submit-error]').waitFor({ state: 'visible' });
+      const fail = await phoneLines(page, '[data-submit-generic]', phone);
+      if (fail !== 1) bad.push(`실패 ${phone} @${width}: ${fail}줄`);
+      if (width === 360 && phone.startsWith('032')) {
+        await page.locator('[data-submit-error]').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: 'reports/forms-phone-fail-360.png' });
+      }
+      await page.context().close();
+      // 접수 뒤 — 예약을 바꾸거나 취소하시려면 {센터}({번호})로 전화해 주세요.
+      page = await open(width);
+      await withRealHours(page, phone);
+      await mockSupabase(page);
+      await page.goto(`${BASE}/reserve/?center=songdo&type=consult`);
+      await page.clock.fastForward(4_000);
+      await fillValid(page);
+      await page.locator('[data-booking-form] [data-submit]').click();
+      await page.locator('[data-booking-result]').waitFor({ state: 'visible' });
+      const ok = await phoneLines(page, '[data-booking-result]', phone);
+      if (ok !== 1) bad.push(`접수 뒤 ${phone} @${width}: ${ok}줄`);
+      await page.context().close();
+      // 정원이 차서 막 닫힌 설명회 — 방금 마감되었습니다. 남은 자리는 {번호}로 문의해 주세요.
+      page = await open(width);
+      await withRealHours(page, phone);
+      const id = '00000000-0000-4000-8000-000000000051';
+      await mockSupabase(page, {
+        events: [{ id, title: '가짜 설명회', event_at: '2099-12-12T05:00:00Z', center_id: null, apply_until: null, is_visible: true, is_closed: false }],
+        dbEvents: [{ id, status: 'published', is_closed: true, closed_reason: 'full', center_id: null, event_at: '2099-12-12T05:00:00Z', apply_until: null }],
+      });
+      await page.goto(`${BASE}/reserve/?center=songdo&type=event&event=${id}`);
+      await page.clock.fastForward(4_000);
+      await page.waitForFunction(() => document.querySelectorAll('[name="event_id"] option').length > 1);
+      await fillValid(page);
+      await page.locator('[data-booking-form] [data-submit]').click();
+      await page.locator('[data-submit-reason]:not([hidden])').waitFor();
+      assert.match((await page.locator('[data-submit-reason]').textContent()) ?? '', /^방금 마감되었습니다\./);
+      const full = await phoneLines(page, '[data-submit-reason]', phone);
+      if (full !== 1) bad.push(`정원 마감 ${phone} @${width}: ${full}줄`);
+      await page.context().close();
+    }
+  }
+  // 일요일 안내: 번호가 있으면 걸기 링크, 없으면 자리표시(가짜 DB — [청라센터 전화번호])
+  for (const width of PHONE_WIDTHS) {
+    for (const phone of ['032-851-1234', null]) {
+      const page = await open(width);
+      await withRealHours(page, phone ?? undefined);
+      await mockSupabase(page);
+      await page.goto(`${BASE}/reserve/?center=cheongna&type=consult`);
+      await page.clock.fastForward(4_000);
+      await page.fill('[data-booking-form] [name="preferred_date"]', nextDay(0));
+      const hint = '[data-booking-form] [data-day-hint]';
+      await page.waitForFunction((s) => (document.querySelector(s)?.textContent ?? '').startsWith('일요일은'), hint);
+      const shown = phone ?? '[청라센터 전화번호]';
+      const n = await phoneLines(page, hint, shown);
+      if (n !== 1) bad.push(`일요일 ${shown} @${width}: ${n}줄`);
+      await page.context().close();
+    }
+  }
+  assert.deepEqual(bad, [], '번호가 두 줄로 나뉜 곳');
+});
+
+test('예약 실패 안내의 [센터 전화 걸기]는 접수 뒤 화면의 같은 단추와 같은 폭(단추 셋이 한 줄에 드는 폭) · 좁은 폭은 둘 다 한 줄 꽉 — 360 · 768 · 1280(방문자 점검 1220 나-3)', async () => {
+  for (const width of [360, 768, 1280]) {
+    const widthOf = async (status: number, box: string) => {
+      const page = await open(width);
+      await withRealHours(page, '032-851-1234');
+      await mockSupabase(page, { status });
+      await page.goto(`${BASE}/reserve/?center=songdo&type=consult`);
+      await page.clock.fastForward(4_000);
+      await fillValid(page);
+      await page.locator('[data-booking-form] [data-submit]').click();
+      await page.locator(box).waitFor({ state: 'visible' });
+      const call = page.locator(`${box} [data-center-phone-link]`);
+      assert.equal(await call.isVisible(), true, `${width} ${box}: [센터 전화 걸기]`);
+      const w = (await call.boundingBox())?.width ?? 0;
+      const row = (await page.locator(`${box} .bf-actions:has([data-center-phone-link])`).boundingBox())?.width ?? 0;
+      if (width === 1280 && status === 500) {
+        await page.locator(box).scrollIntoViewIfNeeded();
+        await page.screenshot({ path: 'reports/forms-phone-fail-1280.png' });
+      }
+      await page.context().close();
+      return { w, row };
+    };
+    const fail = await widthOf(500, '[data-submit-error]');
+    const ok = await widthOf(201, '[data-booking-result]');
+    const label = `${width}: 실패 안내 ${JSON.stringify(fail)} ↔ 접수 뒤 ${JSON.stringify(ok)}`;
+    // 접수 뒤 단추가 한 줄 꽉(셋이 한 줄에 안 듦)이면 실패 안내도 한 줄 꽉, 아니면 같은 폭
+    if (Math.abs(ok.w - ok.row) <= 1) assert.ok(Math.abs(fail.w - fail.row) <= 1, label);
+    else assert.ok(Math.abs(fail.w - ok.w) <= 1, label);
+  }
+});
+
+test('전화번호가 없는 센터: 접수 뒤 화면에 자리표시([… 전화번호])는 문장 안 한 번만 · 걸기 단추 없음 — 360 · 1280(방문자 점검 1220 나-4)', async () => {
+  for (const width of [360, 1280]) {
+    const page = await open(width);
+    await mockSupabase(page);
+    await page.goto(`${BASE}/reserve/?center=baegot&type=consult`);
+    await page.clock.fastForward(4_000);
+    await fillValid(page);
+    await page.locator('[data-booking-form] [data-submit]').click();
+    await page.locator('[data-booking-result]').waitFor({ state: 'visible' });
+    const seen = await page.locator('[data-booking-result]').innerText();
+    assert.equal(seen.split('[시흥배곧센터 전화번호]').length - 1, 1, `${width}: 자리표시가 한 번이 아님 — ${seen}`);
+    assert.match(seen, /시흥배곧센터\(\[시흥배곧센터 전화번호\]\)로 전화해 주세요\./);
+    assert.equal(await page.locator('[data-booking-result] [data-center-phone-link]').isVisible(), false);
+    if (width === 360) await page.locator('[data-booking-result]').screenshot({ path: 'reports/forms-phone-empty-360.png' });
+    await page.context().close();
+  }
+});
