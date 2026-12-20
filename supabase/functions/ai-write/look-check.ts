@@ -28,6 +28,7 @@
  */
 import { AI_LIMITS_FOR, aiTextCheck, CLASS_LOOK_LIMITS as LL, maskInput, type AiGuardContext, type AllowedHit } from '../_shared/ai-guard.ts';
 import { otherOrgs } from '../ai-extract/verify.ts';
+import { NOTE_RULE_WHY, noteRuleHits } from './note-rules.ts';
 import { toneGuard } from './handler.ts';
 import { factSources, lookAllowTerms, lookLimits, readFact, STUDY_NOTE_AI_LIMITS, teacherSources, type LookFact, type LookSource, type LookTemplate, type MaskedLook } from './look-request.ts';
 import { extraOrgs, measureAllowed, notFormalEndings, RESULT_WORD_RE, teacherMeasures, unsupportedThings } from './look-rules.ts';
@@ -404,7 +405,6 @@ const WHY = {
   empty: '비어 있습니다.',
   ending: '문장은 합니다체(…습니다 · …ㅂ니다)로 끝냅니다(반말 · 명사형 끝 없음 — docs/19).',
   results: '이 글에는 본사 · 합격 · 실적 이야기를 쓰지 않습니다.',
-  score: '노트 글에는 점수 · 등수 · 성적 이야기를 쓰지 않습니다(선생님 글에 있을 때만).',
   name: '사람 이름일 수 있는 낱말입니다. 이름이면 빼고, 이름이 아니면 "이름 아님"으로 답해 주세요.',
   unsupported: '근거 줄과 선생님 글에 없는 도구 · 재료 · 결과 낱말입니다. 실제 수업에 있었는지 확인해 주세요.',
 } as const;
@@ -422,8 +422,8 @@ function whyFor(template: LookTemplate) {
   };
 }
 
-/** 점수 · 등수 · 성적 낱말(학습노트 — 노트에 없는 점수 · 학생 정보를 지어내지 않는다, 관리자 점검 1220 (가) 1) */
-export const NOTE_SCORE_RE = /점수|등수|성적|만점|백점|\d+\s*점|1등|일등|상위권/gu;
+/** 점수 · 등수 · 성적 낱말(학습노트) — 규칙은 ./note-rules.ts(화면과 같은 글자) */
+export { NOTE_SCORE_RE } from './note-rules.ts';
 
 const squashSpace = (s: string) => s.normalize('NFC').replace(/\s+/g, '');
 
@@ -549,8 +549,8 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     for (const m of text.matchAll(/[!！]/g)) add('look_voice', t.field, t.where, text, m[0], WHY.exclaim);
     for (const m of text.matchAll(/친구/g)) add('look_voice', t.field, t.where, text, m[0], WHY.friends);
     for (const m of text.matchAll(RESULT_WORD_RE)) add('look_results', t.field, t.where, text, m[0], WHY.results);
-    // 학습노트: 점수 · 등수 · 성적은 선생님 글에 있을 때만
-    if (template === 'study_note') for (const m of text.matchAll(NOTE_SCORE_RE)) if (!teacherText.includes(m[0])) add('note_score', t.field, t.where, text, m[0], WHY.score);
+    // 학습노트: 학교 · 반 · 등급 · 점수 · 등수는 선생님 글(사람이 넣은 칸 · 메모 · 답)에 있을 때만 — 사진 자료표는 근거로 치지 않는다(PR #288 채점 B1, ./note-rules.ts)
+    if (template === 'study_note') for (const x of noteRuleHits(text, teacherText)) add(x.rule, t.field, t.where, text, x.match, NOTE_RULE_WHY[x.rule]);
     // AI 글 규칙(aiText — 이름 모양 · 성 + 두 글자 꼴만 묻는다. 확실 · 답한 이름은 그대로)
     for (const x of maskInput(text, { names: ctx.guard.knownNames ?? [], notNames: ctx.guard.notNames ?? [], aiText: true }).suspects) {
       // 선생님 글에 이미 있던 낱말은 입력 쪽에서 같은 판별을 거쳤다(이름이면 그때 물었다) — AI 가 새로 들인 낱말만 묻는다

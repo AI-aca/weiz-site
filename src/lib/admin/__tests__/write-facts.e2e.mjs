@@ -261,8 +261,8 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
 
           // 미리보기: 방문자 화면과 같은 그리기(요점 상자)
           await t.click(page.getByRole('button', { name: '다음', exact: true }));
-          if (f.code === 'class_look' || f.code === 'study_note') {
-            // 수업 살펴보기 · 학습노트(관리자 점검 1220 (가) 1)는 만들기 걸음(AI, 화면 P5)을 지난다 — 직접 쓴 글이면 [다음] 한 번
+          if (f.code === 'class_look') {
+            // 수업 살펴보기는 만들기 걸음(AI, 화면 P5)을 지난다 — 직접 쓴 글이면 [다음] 한 번
             await page.locator('[data-write-step="make"]').waitFor();
             await t.click(page.getByRole('button', { name: '다음', exact: true }));
           }
@@ -330,7 +330,7 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
           assert.equal(await page.locator('[data-admin-toast]:visible').count(), 0, '완료 화면에 떠 있는 알림');
           assert.equal(await page.locator('[data-step-announce]').textContent(), '총괄 관리자에게 확인을 요청했습니다.');
           await shot(page, `${pre}-6-done-${width}.png`);
-          if (way === 'min') taps.push({ template: f.code, label: f.label, width, steps: f.code === 'class_look' || f.code === 'study_note' ? 5 : 4, ...t.c, taps: t.taps() });
+          if (way === 'min') taps.push({ template: f.code, label: f.label, width, steps: f.code === 'class_look' ? 5 : 4, ...t.c, taps: t.taps() });
         });
       }
     }

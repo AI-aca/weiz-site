@@ -175,6 +175,28 @@ test('지어내기 막는 검사: 학생 이름 · 학교 · 점수 · 느낌표
   assert.ok(rules(noEvidence).includes('evidence_unknown'));
 });
 
+test('PR #288 채점 B1: 사진 자료표의 학교 · 반 · 등급 · 등수를 AI 가 옮기면 걸림(rejected) — 자료표는 근거로 치지 않는다', async () => {
+  const w = world();
+  const b = await call(w, req({ memo: '[가짜:사진학교]' }));
+  assert.equal(b.ok, false, JSON.stringify(b.checks ?? b));
+  assert.equal(b.reason, 'rejected');
+  assert.ok(b.facts[0].printed.includes('한빛중학교 2학년 3반'), '자료표에 학교 · 반이 있다(근거로 달린 문장)');
+  const got = (b.hits ?? []).map((h) => `${h.rule}:${h.match}`);
+  for (const want of ['note_school:한빛중학교', 'note_school:한빛중', 'note_class:3반', 'note_grade:A+', 'note_grade:등급', 'note_score:2등']) assert.ok(got.includes(want), `${want} 없음: ${got.join(', ')}`);
+  assert.ok(b.hits.every((h) => h.why && !/[a-z_]{4,}/.test(h.why)), '안내는 쉬운 말');
+});
+
+test('PR #288 채점 B1: 사람이 넣은 칸 · 메모에 있는 학교 · 반은 막지 않는다(입력에 없는 것만)', () => {
+  const parsed = parseLookData('first', { strength: '[가짜] 한빛중학교 2학년 3반 대표 노트', subject: '', unit: '', practice: [], photos: ['u1'] }, 'study_note');
+  const m = maskLook(parsed.value, '', null, { names: [], not_names: [] }, 0, '송도센터');
+  const draft = (s) => ({ title: '가짜 응답 노트', summary: '가짜 응답 노트입니다.', intro: [{ text: s, from: ['m1'] }], steps: [{ photos: [1], sentences: [{ text: '틀린 풀이 옆에 바른 풀이를 적었습니다.', from: ['m1'] }] }], closing: [{ text: '오답을 고쳐 적는 습관이 좋습니다.', from: ['m1'] }], concept: null, cover_index: 1 });
+  const guard = { knownNames: [], notNames: [], schoolNames: [] };
+  const ok = checkLook(draft('한빛중학교 2학년 3반 대표 노트입니다.'), { data: m.data, facts: [], guard, centerName: '송도센터' });
+  assert.deepEqual(ok.hits.filter((h) => h.rule.startsWith('note_')), []);
+  const bad = checkLook(draft('새빛고 1학년 2반에서 B+ 등급을 받은 노트입니다.'), { data: m.data, facts: [], guard, centerName: '송도센터' });
+  assert.deepEqual(bad.hits.filter((h) => h.rule.startsWith('note_')).map((h) => h.match), ['새빛고', '1학년 2반', 'B+', '등급']);
+});
+
 test('검사 단위: 점수 낱말은 선생님 글에 있을 때만 — 수업 살펴보기에는 걸지 않는다', () => {
   const parsed = parseLookData('first', { strength: '[가짜] 오답을 고쳐 적은 노트', subject: '', unit: '', practice: [], photos: ['u1'] }, 'study_note');
   assert.equal(parsed.ok, true);

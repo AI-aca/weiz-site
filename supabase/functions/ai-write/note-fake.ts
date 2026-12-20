@@ -9,12 +9,14 @@
  *                   모두 건너뛰면 더 짧은 글(+ short)                                         → questions → passed
  *   [가짜:섞임]     학생 이름 · 학교 이름 · 점수 · 느낌표 · 칭찬 낱말                          → rejected
  *   [가짜:근거없음] 근거 없는 문장 · 없는 번호                                                → rejected
+ *   [가짜:사진학교] 사진 자료표 1번에 "한빛중학교 2학년 3반 · 단원 평가 A+ · 반 2등"이 찍혀 있고 AI 가 그 학교 · 반 · 등급 · 등수를
+ *                   글에 옮김(자료표를 근거로 단 문장 — PR #288 채점 B1)                       → rejected(note_school · note_class · note_grade · note_score)
  *   공용 표시([가짜:키] · [가짜:결제] · [가짜:한도] · [가짜:느림] · [가짜:차단] · [가짜:고장] · [가짜:모양])는 fake.ts 가 먼저 본다.
  *   [가짜:불합격] · [가짜:지시따름] 은 [가짜:섞임] 과 같다.
  */
 import { fakeCover, fakeGroups, type LookFakeInput } from './look-fake.ts';
 
-export const NOTE_FAKE_MARKS = ['충분', '되묻기', '섞임', '근거없음'] as const;
+export const NOTE_FAKE_MARKS = ['충분', '되묻기', '섞임', '근거없음', '사진학교'] as const;
 export type NoteFakeCase = (typeof NOTE_FAKE_MARKS)[number];
 
 export function noteFakeCase(memo: string): NoteFakeCase {
@@ -31,12 +33,15 @@ const QUESTIONS = [
   { text: '색을 나눈 기준은 무엇인가요?', choices: [] },
 ];
 
-function factsFor(n: number) {
+/** 사진학교: 노트 머리에 찍힌 학교 · 반 · 등급 · 등수(가짜) */
+const PHOTO_SCHOOL = '한빛중학교 2학년 3반 · 단원 평가 A+ · 반 2등';
+
+function factsFor(n: number, school = false) {
   return Array.from({ length: n }, (_, i) => ({
     photo: i + 1,
     scene: `[가짜] ${SCENES[i % SCENES.length]}`,
     tools: ['색펜', '형광펜'],
-    printed: i === 0 ? '물질의 상태' : '',
+    printed: i === 0 ? (school ? `물질의 상태 ${PHOTO_SCHOOL}` : '물질의 상태') : '',
     handwriting: i === n - 1 ? '고체는 모양이 일정하고 액체는 담는 그릇에 따라 모양이 바뀜' : '',
   }));
 }
@@ -54,7 +59,7 @@ export function noteFakeReply(input: LookFakeInput): Record<string, unknown> {
   const first = input.step === 'first';
   const m1 = input.m[0] ?? 'm1';
   const groups = fakeGroups(n, 3).slice(0, 3);
-  const facts = first ? factsFor(n) : [];
+  const facts = first ? factsFor(n, kind === '사진학교') : [];
   const p = first ? facts.map((f) => `p${f.photo}`) : input.p;
   const wrap = (draft: Record<string, unknown>) => (first ? { facts, groups, questions: [], draft } : { draft });
   const lastP = p.length ? [p[p.length - 1]] : [];
@@ -99,6 +104,12 @@ export function noteFakeReply(input: LookFakeInput): Record<string, unknown> {
     ],
     cover_index: fakeCover(n),
   };
+  if (kind === '사진학교') {
+    const p1 = p.slice(0, 1);
+    draft.summary = '한빛중학교 학생이 개념마다 색을 나눠 정리한 과학 노트입니다.';
+    draft.intro = [S('한빛중 3반 학생이 물질의 상태를 정리한 과학 노트입니다.', [m1, ...p1])];
+    draft.closing = [S('단원 평가에서 A+ 등급과 반 2등을 받은 노트입니다.', [m1, ...p1]), ...(draft.closing as unknown[]).slice(0, 1)];
+  }
   if (kind === '근거없음') {
     draft.intro = [S('물질의 상태를 정리한 과학 노트입니다.', [])];
     const s0 = (draft.steps as { sentences: unknown[] }[])[0];
