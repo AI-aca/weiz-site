@@ -271,7 +271,8 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
           await shot(page, `info-${t.code}-${width}.png`);
         }
         await page.getByRole('button', { name: '다음', exact: true }).click();
-        if (t.code === 'class_open' || t.code === 'class_look' || t.code === 'study_note') {
+        // 학습노트는 본문을 직접 쓰면 만들기 걸음을 건너뛴다(PR #288 채점 감점 — 직접 쓰기 걸음 수 그대로)
+        if (t.code === 'class_open' || t.code === 'class_look') {
           // 만들기 걸음(AI): 부르지 않고 직접 쓴 제목 · 본문으로 다음
           await page.locator('[data-write-step="make"]').waitFor();
           assert.equal(await stepNow(page), 'make');

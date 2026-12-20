@@ -2377,7 +2377,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       row ? null : btn('이전', 'prev', () => leave('pick')),
       canDraft() ? btn('임시저장', 'draft', () => void saveDraftToServer()) : null,
       // 설명회·간담회·행사: 본문을 직접 썼으면 지금처럼 미리보기로(직접 쓰는 길 그대로), 비었으면 만들기 걸음(AI — 관리자 점검 1220 (가) 2)
-      btn('다음', 'next', () => leave(aiTemplate(state.template) && !(isEv() && state.body.trim()) ? 'make' : 'preview'), true),
+      // 본문을 직접 쓴 설명회 · 학습노트는 만들기 걸음을 건너뛴다(직접 쓰기 길의 걸음 수 그대로 — PR #288 채점 감점 "걸음 +1")
+      btn('다음', 'next', () => leave(aiTemplate(state.template) && !((isEv() || state.template === 'study_note') && state.body.trim()) ? 'make' : 'preview'), true),
     ].filter((b): b is HTMLButtonElement => b !== null);
     root.append(form);
     mountFooter(form, footer(buttons));
