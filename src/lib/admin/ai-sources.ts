@@ -16,10 +16,15 @@
  *     기호(~ 등) · 문장부호는 비교에서 빠지므로, 사람이 기호 · 문장부호만 고친 문장은 "그대로 남음"으로 본다(글자를 고쳐야 통과).
  *   사람 이름 자리: 기록(보관본 · post_sources)에는 이름 글자를 남기지 않으려고 걸린 문장의 이름 자리를 "[이름]" 으로 바꿔 둔다(ai-write.ts savedHits, PR #89 4차).
  *     비교할 때 "[이름]" 은 글자 · 숫자 1~12자 아무것으로 본다(이름을 다른 이름으로 바꿔도 남음 — 이름 자리를 지우거나 앞뒤 글자를 고쳐야 고침).
+ *   학습노트 학생 정보(note_school · note_class · note_grade · note_score — ./note-rules.ts, PR #288 재채점 권고 3):
+ *     문장 비교에 더해, 걸린 낱말 자체가 지금 글에 남아 있으면 남음으로 본다(다른 글자 하나만 고쳐 문장 비교를 비껴가도 막음).
+ *     학교 이름은 낱말 글자(squash)가 글 어디에든 있으면, 반 · 등급 · 점수 · 등수는 같은 규칙으로 지금 글을 다시 찾아 같은 낱말이 나오면 남음.
+ *     사람이 넣은 칸(좋은 점 · 단원 · 연습 — keep)에 같은 글자가 있으면 세지 않는다(AI 검사의 사람 입력 예외와 같음). 다른 규칙 · 다른 글 종류는 그대로.
  *   비교 위치: 글 만들기 화면(write.ts submit), 글 목록 편집기(posts.ts — 저장 · 상태만 공개, 확인 화면 [고쳐서 공개]가 여기로 온다),
  *   원장님 확인 화면(review.ts [공개]). 기록을 읽지 못하면 막는다(모르면 통과시키지 않음).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { noteRuleHits } from './note-rules.ts';
 
 /**
  * 입시정보 AI 자료(입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-C · 1-G, 서버 supabase/functions/ai-write/request.ts AdmissionData 와 같은 모양).
@@ -185,14 +190,33 @@ const isField = (f: string): f is Field => (FIELDS as readonly string[]).include
  */
 const draftField = (f: string): Field | null => (isField(f) ? f : f === 'heading' ? 'body' : null);
 
-/** 걸렸던 문장 가운데 지금 글에 초안 그대로 남은 것(위 머리말의 비교) */
-export function leftoverHits(used: AiUsed | null, now: { title: string; summary: string; body: string }): SavedHit[] {
+/** 학습노트 학생 정보 걸림인가(./note-rules.ts 규칙 이름) */
+const isNoteRule = (rule: string): boolean => rule === 'note_school' || rule === 'note_class' || rule === 'note_grade' || rule === 'note_score';
+/** 걸린 학생 정보 낱말이 지금 글에 남았나(위 머리말 — 학습노트만). keep = 사람이 넣은 칸 글(예외) */
+function noteWordLeft(hit: SavedHit, text: string, keep: string): boolean {
+  const word = squash(hit.match);
+  if (!word || squash(keep).includes(word)) return false;
+  if (hit.rule === 'note_school') return squash(text).includes(word);
+  return noteRuleHits(text, keep).some((x) => x.rule === hit.rule && squash(x.match) === word);
+}
+
+/** 학습노트 사람이 넣은 칸 글(좋은 점 · 단원 · 연습 — template_data). 다른 글 종류 · 모양이 다르면 빈 글. */
+export function noteKeepText(templateData: unknown): string {
+  const d = obj(templateData);
+  const practice = Array.isArray(d.practice) ? d.practice.map(str) : [];
+  return [str(d.strength), str(d.unit), ...practice].join('\n');
+}
+
+/** 걸렸던 문장 가운데 지금 글에 초안 그대로 남은 것(위 머리말의 비교). keep = 사람이 넣은 칸 글(학습노트 학생 정보 낱말 예외 — noteKeepText) */
+export function leftoverHits(used: AiUsed | null, now: { title: string; summary: string; body: string }, keep = ''): SavedHit[] {
   if (!used || used.passed || !used.hits.length) return [];
   // 의심(사람 이름일 수 있음, level 'warn')은 막지 않는다 — 옛 기록에 섞여 있어도 세지 않는다(PR #89 3차 새 문제 1)
   const blocking = used.hits.filter((hit) => hit.level !== 'warn' && hit.rule !== 'person_name_suspect');
   // 걸린 문장은 세 칸을 이은 글 전체에서 찾는다(다른 칸으로 옮겨도 남음). 칸 사이는 비교 글자열에 없는 줄바꿈으로 이어 경계를 넘는 우연한 일치는 그대로 둔다.
-  const whole = squash(`${now.title}\n${now.summary}\n${now.body}`);
+  const text = `${now.title}\n${now.summary}\n${now.body}`;
+  const whole = squash(text);
   return blocking.filter((hit) => {
+    if (isNoteRule(hit.rule) && noteWordLeft(hit, text, keep)) return true;
     const field = draftField(hit.field);
     if (!field) return false;
     const key = squash(hit.sentence);
@@ -218,7 +242,8 @@ export async function loadAiSources(
 
 /** 걸린 문장 남음 검사 문구(글 만들기 · 글 목록 편집기). act = 누른 버튼 이름(확인 요청 · 공개 · 고쳐서 공개 · 저장). */
 export const LEFT_TEXT = {
-  blocked: (act: string) => `AI 초안에서 자동 검사에 걸린 문장이 고치지 않은 채 남아 있어 ${act}하지 않았습니다. 아래 문장을 고치거나 지운 뒤 다시 누르세요.`,
+  // 남은 문장 목록은 이 문구보다 위에 있다(글 만들기: 확인 칸 · 글 목록 편집기: 알림 칸 위 — PR #288 재채점 권고 1)
+  blocked: (act: string) => `AI 초안에서 자동 검사에 걸린 문장이 고치지 않은 채 남아 있어 ${act}하지 않았습니다. 위 "AI 초안에서 걸렸던 문장" 목록의 문장을 고치거나 지운 뒤 다시 누르세요.`,
   listTitle: 'AI 초안에서 걸렸던 문장 — 그대로 남은 곳',
   ok: 'AI 초안에서 걸렸던 문장 모두 고침',
   bad: (n: number) => `AI 초안에서 걸렸던 문장 ${n}곳이 그대로 남음`,
@@ -245,6 +270,23 @@ export const REVIEW_TEXT = {
 
 /** 남은 곳 한 줄: 저장된 label + 문장 */
 export const leftLine = (hit: SavedHit): string => `${plainWhy(hit.label || hit.match)}${hit.sentence ? ` 문장: "${hit.sentence}"` : ''}`;
+
+/**
+ * 남은 곳을 문장별로 모은 줄(PR #288 재채점 권고 1): 한 문장에 여러 곳이 걸리면(학교 · 반 · 등급 …) 문장을 한 번만 보인다.
+ * 걸린 곳 하나뿐인 문장 · 문장이 빈 걸림(칸 전체)은 leftLine 그대로. rules = 그 줄의 규칙 이름(겹침 없이).
+ */
+export function leftGroups(hits: SavedHit[]): { rules: string[]; line: string }[] {
+  const groups: { sentence: string; hits: SavedHit[] }[] = [];
+  for (const hit of hits) {
+    const same = hit.sentence ? groups.find((g) => g.sentence === hit.sentence) : undefined;
+    if (same) same.hits.push(hit);
+    else groups.push({ sentence: hit.sentence, hits: [hit] });
+  }
+  return groups.map((g) => ({
+    rules: [...new Set(g.hits.map((x) => x.rule))],
+    line: g.hits.length === 1 ? leftLine(g.hits[0]) : `${[...new Set(g.hits.map((x) => plainWhy(x.label || x.match)))].join(' / ')} 문장: "${g.sentence}"`,
+  }));
+}
 
 /**
  * 화면에 보일 이유 글에서 내부 용어("원칙 1:")를 뺀다(2026-12-09). 검사 모듈 원본은 이미 쉬운 말만 쓰지만,

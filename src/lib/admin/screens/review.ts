@@ -36,7 +36,7 @@ import {
 } from '../review';
 import { checkFields } from '../resource';
 import { headRequest, requesterOf } from '../requester';
-import { REVIEW_TEXT, inputLines, leftLine, leftoverHits, readAiOutput, runIdsText } from '../ai-sources';
+import { REVIEW_TEXT, inputLines, leftGroups, leftLine, leftoverHits, noteKeepText, readAiOutput, runIdsText } from '../ai-sources';
 import { DONE_TEXT, PHOTO_REVIEW_TEXT, photoReview, reasonInput as makeReasonInput, sourceCompare } from '../review-ui';
 import { readExtractRecord } from '../editor/source-view';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
@@ -424,7 +424,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   // 원본 기록을 읽지 못하면(오류) 걸린 문장 남음을 알 수 없다 → [공개]를 막는다
   const sourceFailed = part === 'post' && source !== null && Boolean(source.error);
   const aiOut = readAiOutput(src?.ai_output);
-  const aiLeft = aiOut ? leftoverHits(aiOut, { title: str(row.title), summary: str(row.summary), body: str(row.body) }) : [];
+  const aiLeft = aiOut ? leftGroups(leftoverHits(aiOut, { title: str(row.title), summary: str(row.summary), body: str(row.body) }, noteKeepText(row.template_data))) : [];
   if (aiOut) {
     const dl = h('dl', { class: 'adm-dl adm-ai__compare' });
     const pairs: [string, string, string][] = [

@@ -53,7 +53,7 @@ const REJ_WHY = '원칙 1: AI 글에는 요일 · 때를 쓰지 않습니다.';
 /** 화면에 보이는 이유 — 옛 서버 응답 · 옛 기록의 "원칙 1:" 같은 내부 용어는 빼고 보인다(2026-12-09) */
 const REJ_SHOWN = 'AI 글에는 요일 · 때를 쓰지 않습니다.';
 /** 걸린 문장 남음 막음 문구(../ai-sources.ts LEFT_TEXT.blocked 와 같아야 함) */
-const LEFT_BLOCKED = (act) => `AI 초안에서 자동 검사에 걸린 문장이 고치지 않은 채 남아 있어 ${act}하지 않았습니다. 아래 문장을 고치거나 지운 뒤 다시 누르세요.`;
+const LEFT_BLOCKED = (act) => `AI 초안에서 자동 검사에 걸린 문장이 고치지 않은 채 남아 있어 ${act}하지 않았습니다. 위 "AI 초안에서 걸렸던 문장" 목록의 문장을 고치거나 지운 뒤 다시 누르세요.`;
 const PASSED = (n, left) => ({
   ok: true,
   run_id: 100 + n,

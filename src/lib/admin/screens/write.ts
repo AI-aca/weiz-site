@@ -132,7 +132,8 @@ import {
   savedHits,
   savedDraft,
   leftoverHits,
-  leftLine,
+  leftGroups,
+  noteKeepText,
   loadAiSources,
   LEFT_TEXT,
   readAiOutput,
@@ -3688,7 +3689,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     return tpl ? aiRequest(tpl, '', '', noAnswers()).request : null;
   };
   /** 걸린 초안에서 지금 글에 그대로 남은 문장(통과한 문장 · 직접 쓴 글은 빈 목록) */
-  const aiLeft = () => leftoverHits(ai.used, { title: state.title, summary: state.summary, body: state.body });
+  const aiLeft = () => leftoverHits(ai.used, { title: state.title, summary: state.summary, body: state.body }, noteKeepText(tdata()));
   /** 걸린 초안을 넣은 글인가(확인 칸에 "걸렸던 문장" 줄을 보일지) */
   const aiWatched = (): boolean => ai.used !== null && !ai.used.passed && ai.used.hits.length > 0;
 
@@ -3994,6 +3995,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     // AI 초안에서 걸렸던 문장(걸린 초안을 [직접 고쳐 쓰기]로 넣은 글만): 그대로 남았으면 요청 · 공개를 막는다
     const left = aiLeft();
+    // 같은 문장에 여러 곳이 걸렸으면 문장을 한 줄로 모아 센다(PR #288 재채점 권고 1)
+    const leftRows = leftGroups(left);
     if (aiWatched()) {
       items.push(
         h(
@@ -4001,13 +4004,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           { class: 'adm-progress adm-progress--more' },
           h(
             'li',
-            { 'data-state': left.length ? 'bad' : 'done', 'data-check-kind': 'ai-left', 'data-ai-left-count': String(left.length) },
+            { 'data-state': left.length ? 'bad' : 'done', 'data-check-kind': 'ai-left', 'data-ai-left-count': String(leftRows.length) },
             h('span', { class: 'adm-progress__ic', 'aria-hidden': 'true' }, left.length ? '!' : '✓'),
             h(
               'div',
               {},
-              h('p', { class: 'adm-progress__t' }, left.length ? LEFT_TEXT.bad(left.length) : LEFT_TEXT.ok),
-              left.length ? h('ul', { class: 'adm-check-hits' }, left.map((x) => h('li', { 'data-ai-left': x.rule }, leftLine(x)))) : null,
+              h('p', { class: 'adm-progress__t' }, left.length ? LEFT_TEXT.bad(leftRows.length) : LEFT_TEXT.ok),
+              left.length ? h('ul', { class: 'adm-check-hits' }, leftRows.map((x) => h('li', { 'data-ai-left': x.rules.join(' ') }, x.line))) : null,
             ),
           ),
         ),

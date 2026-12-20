@@ -52,7 +52,7 @@ import { listThumb } from '../list-thumb';
 import { readPostViews, viewsText } from '../post-views';
 import { postDefaults } from '../../../data/visuals.json';
 import type { DefaultPhotoTable } from '../../notice-photo';
-import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
+import { LEFT_TEXT, leftGroups, leftoverHits, loadAiSources, noteKeepText } from '../ai-sources';
 import { CONCEPT_GATE_TEXT, PHOTO_GATE_TEXT, conceptPending, maskedPhotos, notebookPost, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
 import { orderChecks, readPhotoChecks } from '../editor/mask/record';
 import { eulReul } from '../../josa';
@@ -1329,14 +1329,16 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         fail(LEFT_TEXT.loadFailed(act, loadErrorText(src.error)));
         return true;
       }
-      const left = leftoverHits(src.used, now);
+      const left = leftoverHits(src.used, now, noteKeepText(templateData()));
       if (!left.length) return false;
+      // 같은 문장에 여러 곳이 걸렸으면 한 줄로(PR #288 재채점 권고 1). 목록은 알림 칸(막음 문구) 위에 넣는다.
+      const rows = leftGroups(left);
       notes.before(
         h(
           'div',
-          { class: 'adm-check-report', 'data-ai-left-report': String(left.length) },
+          { class: 'adm-check-report', 'data-ai-left-report': String(rows.length) },
           h('p', { class: 'adm-check-report__t' }, LEFT_TEXT.listTitle),
-          h('ul', { class: 'adm-check-hits' }, left.map((x) => h('li', { 'data-ai-left': x.rule }, leftLine(x)))),
+          h('ul', { class: 'adm-check-hits' }, rows.map((x) => h('li', { 'data-ai-left': x.rules.join(' ') }, x.line))),
         ),
       );
       fail(LEFT_TEXT.blocked(act));
