@@ -37,6 +37,7 @@ import {
   seatFilledText,
   seatFreedText,
   seatLine,
+  offersNoShow,
   type ContactRow,
   type SeatInfo,
 } from '../inbox-more';
@@ -268,7 +269,7 @@ function openBulk(ctx: AdminContext, api: SubmissionApi, opener: HTMLElement, se
   const listBox = h('div', { class: 'adm-bulk__list', 'data-bulk-list': '' }, h('p', { class: 'adm-count', role: 'status' }, BULK_TEXT.loading));
   const all = h('input', { type: 'checkbox', class: 'adm-check__box', 'data-bulk-all': '' });
   const allRow = h('label', { class: 'adm-check', hidden: true }, all, BULK_TEXT.all);
-  const noShowOk = (): boolean => api.statuses().some((s) => s.value === 'no_show');
+  const noShowOk = (): boolean => offersNoShow(api.statuses());
   const attendBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--primary adm-btn--block', 'data-bulk-to': 'done', disabled: true }, BULK_TEXT.attend);
   // [불참] 단추는 불참 상태가 있을 때만 화면에 둔다. 묶음 확인 답이 창을 연 뒤에 오면 그때 넣는다(PR #280 채점 R2 — 창을 연 순간의 목록에 묶이지 않게)
   const noShowBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--block', 'data-bulk-to': 'no_show', disabled: true }, BULK_TEXT.noShow);

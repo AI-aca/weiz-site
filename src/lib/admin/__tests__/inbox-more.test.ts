@@ -26,6 +26,8 @@ import {
   seatFreedText,
   seatLine,
   statusOptionsFor,
+  createStatusWatch,
+  offersNoShow,
 } from '../inbox-more.ts';
 
 test('B-6: 설명회 참석 예약의 완료(done)는 "참석", 진단 테스트 · 상담은 "완료" 그대로, 다른 상태는 같은 이름', () => {
@@ -229,4 +231,28 @@ test('새 표시가 바꾸는 앞 기록 알림 글(채점 #272 W5)', () => {
 // 채점 #272 W8: 다시 열 때 그 사이 다른 관리자가 바꾼 줄은 지금 받는 값(상태만)으로 가를 수 없다 — 되돌리기 앞에 알림 한 줄
 test('되돌리기 앞 확인 글(채점 #272 W8)', () => {
   assert.equal(BULK_TEXT.undoNote, '표시 전 상태로 돌아갑니다. 그 사이 다른 사람이 바꾼 것도 함께 돌아갈 수 있습니다.');
+});
+
+// 채점 #280 R2: 창(상세 · 한꺼번에 표시)을 연 뒤에 상태 목록이 와도 단추를 다시 그린다 — 열린 창마다 알림을 걸고 닫으면 뗀다
+test('늦게 온 상태 목록(채점 #280 R2): 걸린 창마다 알리고, 뗀 창은 부르지 않고, 알리는 사이에 떼어도 나머지는 불린다', () => {
+  const w = createStatusWatch();
+  const calls: string[] = [];
+  const offDetail = w.watch(() => calls.push('상세'));
+  let offBulk = (): void => {};
+  offBulk = w.watch(() => {
+    calls.push('한꺼번에');
+    offBulk(); // 한 번 다시 그리면 스스로 뗀다(알리는 도중)
+  });
+  w.watch(() => calls.push('셋째'));
+  w.notify();
+  assert.deepEqual(calls, ['상세', '한꺼번에', '셋째']);
+  offDetail();
+  w.notify();
+  assert.deepEqual(calls, ['상세', '한꺼번에', '셋째', '셋째'], '닫은 창(뗀 알림)은 다시 불리지 않는다');
+});
+
+test('한꺼번에 표시 [불참] 단추(채점 #280 R2): 상태 목록에 불참이 있을 때만', () => {
+  assert.equal(offersNoShow(INQUIRY_STATUS), true);
+  assert.equal(offersNoShow(INQUIRY_STATUS.filter((s) => s.value !== 'no_show')), false, '묶음 확인 답 전 · 묶음 없는 DB');
+  assert.equal(offersNoShow([]), false);
 });
