@@ -11,9 +11,11 @@
  * - 숫자 기준 각주는 넣지 않는다(소유자 결정: 각주 없음).
  * - 숫자판 꼴은 통합 메인과 하나(채점 #138 R1 — 통합 꼴이 기준): 칸 HTML common/results-board.ts, 모양 common/results-board.css.
  *   칸 안은 숫자 위 · 이름 아래, 숫자는 세며 올라옴(stat-count, 움직임 줄이기면 바로), "역대 누적"은 작은 윗글("송도센터 · 역대 누적").
- * - 머리 위 한 줄 "신청 받는 설명회·간담회·행사 ○건 · 일정 보기 →"(통합 점검 2 6-1): 그 센터 + 통합 일정 중 신청 받는 일정이 있을 때만
- *   (빌드 때 세어 그림 — hero-slides.ts openEventEnds). 0건이면 줄도 틈도 없다. 브라우저는 빌드 때 신청 끝 시각으로 지금 다시 센다
- *   (마감이 지나면 숫자가 줄고, 0 이면 줄을 숨김). 새 구역 · 카드는 아니다 — 첫 화면 바로 아래에서 일정 목록으로 가는 길(공지 칸 링크는 그대로).
+ * - 머리 위 한 줄 "신청 받는 설명회·간담회·행사 일정 보기 →"(통합 점검 2 6-1): 그 센터 + 통합 일정 중 신청 받는 일정이 있을 때만
+ *   (빌드 때 셈 — hero-slides.ts openEventEnds). 0건이면 줄도 틈도 없다. 브라우저는 빌드 때 신청 끝 시각으로 지금 다시 보고 모두 지났으면 줄을 숨긴다.
+ *   건수는 적지 않는다(PR #279 채점 권고 2): 빌드 때 센 숫자는 관리자가 마감 · 새로 공개한 뒤 다시 반영되기 전까지 어긋날 수 있다.
+ *   브라우저 조회로 맞추면 첫 화면 스크립트 · 조회가 늘고 0 → 1 일 때 줄이 늦게 생겨 아래를 민다. 일정 표가 바뀌면 사이트를 다시 빌드한다
+ *   (supabase/functions/rebuild-site ALWAYS_TABLES). 새 구역 · 카드는 아니다 — 첫 화면 바로 아래에서 일정 목록으로 가는 길(공지 칸 링크는 그대로).
  */
 import type { Center } from '../../lib/centers';
 import { RESULTS_PREPARING, boardFitStyle, type ResultTotal, type ResultsLoad } from '../../lib/results';
@@ -40,9 +42,7 @@ const preparing = cells.length === 0;
       openEnds.length > 0 && (
         <p class="cres__events" data-open-events={JSON.stringify(openEnds)}>
           <a href={eventsListHref(center.id)}>
-            <span>
-              신청 받는 설명회·간담회·행사 <span data-open-count>{openEnds.length}</span>건 · 일정 보기
-            </span>
+            <span>신청 받는 설명회·간담회·행사 일정 보기</span>
             <span aria-hidden="true">→</span>
           </a>
         </p>
@@ -67,7 +67,7 @@ const preparing = cells.length === 0;
   import { boardHtml, boardKey, centerBoard, shownBoardKey } from './lib/results-view';
   import { whenNear } from './lib/dom';
 
-  // 일정 줄: 빌드 때 센 신청 받는 일정을 지금 시각으로 다시 센다(마감이 지난 것은 빼고, 0 이면 줄을 숨김)
+  // 일정 줄: 빌드 때 센 신청 받는 일정의 끝 시각이 모두 지났으면 줄을 숨긴다
   for (const line of document.querySelectorAll<HTMLElement>('[data-open-events]')) {
     let ends: unknown = [];
     try {
@@ -76,10 +76,7 @@ const preparing = cells.length === 0;
       ends = [];
     }
     const now = Date.now();
-    const n = Array.isArray(ends) ? ends.filter((t) => typeof t === 'number' && now < t).length : 0;
-    const count = line.querySelector('[data-open-count]');
-    if (count) count.textContent = String(n);
-    line.hidden = n === 0;
+    line.hidden = !(Array.isArray(ends) && ends.some((t) => typeof t === 'number' && now < t));
   }
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-center-results]')) {
