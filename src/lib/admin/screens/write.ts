@@ -691,9 +691,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     title: string;
     summary: string;
     body: string;
-    templateData: unknown;
+    /** 수업 살펴보기: AI 가 [참고]를 넣기 전 값(틀 자료의 concept 한 칸만 — 반 표 · 사진 확인 등 다른 칸은 되돌리지 않는다) */
+    concept?: { before: unknown };
     cover: string | null;
     coverAuto: boolean;
+    /** AI 가 대표 사진으로 정한 주소(정하지 않았으면 없음). 되돌릴 때 대표가 아직 이 사진일 때만 앞 값으로 */
+    coverSet?: string;
     used: AiUsed | null;
     usedRequest: AiRequest | null;
     sourcesSaved: boolean;
@@ -702,7 +705,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 수업 살펴보기 · 학습노트 [이 글 쓰기]가 칸을 비우기 전에 이미 담아 두었다(useAi 가 다시 담지 않게) */
   let undoTaken = false;
   const takeUndo = (): void => {
-    aiUndo = { title: state.title, summary: state.summary, body: state.body, templateData: state.templateData, cover: state.cover, coverAuto, used: ai.used, usedRequest: ai.usedRequest, sourcesSaved: ai.sourcesSaved, lookUsed: look.used };
+    aiUndo = { title: state.title, summary: state.summary, body: state.body, cover: state.cover, coverAuto, used: ai.used, usedRequest: ai.usedRequest, sourcesSaved: ai.sourcesSaved, lookUsed: look.used };
   };
   /** 물음에 답하는 중이거나 만드는 중인가(나갈 때 한 번 알림 — 답 · 자료표는 화면 메모리에만) */
   /** 사진을 읽어 글을 만드는 틀(수업 살펴보기 · 학습노트 및 우수일기 — 관리자 점검 1220 (가) 1) */
@@ -3391,12 +3394,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     undoTaken = true;
     const imgs = (photos?.images() ?? state.images).map((i) => i.url);
     const placed = lookPlace(r.draft.body, look.photos, imgs);
-    if (lookTpl() === 'class_look') state.templateData = withLookConcept(state.templateData, r.draft.concept);
+    if (lookTpl() === 'class_look') {
+      if (aiUndo) aiUndo.concept = { before: (state.templateData as Record<string, unknown> | null)?.concept };
+      state.templateData = withLookConcept(state.templateData, r.draft.concept);
+    }
     conceptUndo = undefined;
     // 대표 사진(Item 147 후속): 사람이 고른 대표 · 저장된 글의 대표는 그대로, 비었거나 앞서 자동 지정한 것이면 AI 가 고른 사진(주소로 맞춤)
     if (!coverManual()) {
       const cover = resolveLookCover(r.draft.cover_index, look.photos, imgs);
       if (cover) {
+        if (aiUndo && cover !== state.cover) aiUndo.coverSet = cover;
         state.cover = cover;
         coverAuto = true;
         photos?.redraw();
@@ -3679,16 +3686,28 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     go('preview');
   }
 
-  /** 미리보기 [AI 글 넣기 전으로 되돌리기](한 번): 넣기 전 제목 · 요약 · 본문 · [참고] · 대표 사진 · AI 문장 기록으로 */
+  /**
+   * 미리보기 [AI 글 넣기 전으로 되돌리기](한 번): [이 글 쓰기]가 덮어쓴 칸만 넣기 전으로 — 제목 · 요약 · 본문 · AI 문장 기록,
+   * 수업 살펴보기는 [참고] 한 칸과 AI 가 정한 대표 사진(아직 그 사진일 때만). 그 뒤 사람이 고친 반 표 · 사진 · 다른 칸은 그대로(PR #291 채점 막힘 1)
+   */
   function undoAi(): void {
     const u = aiUndo;
     if (!u || !window.confirm(MAKE_TEXT.undoAsk)) return;
     state.title = u.title;
     state.summary = u.summary;
     state.body = u.body;
-    state.templateData = u.templateData;
-    state.cover = u.cover;
-    coverAuto = u.coverAuto;
+    if (u.concept) {
+      const td = { ...((state.templateData as Record<string, unknown> | null) ?? {}) };
+      if (u.concept.before === undefined) delete td.concept;
+      else td.concept = u.concept.before;
+      state.templateData = td;
+    }
+    const urls = (photos?.images() ?? state.images).map((i) => i.url);
+    if (u.coverSet !== undefined && state.cover === u.coverSet && (u.cover === null || urls.includes(u.cover))) {
+      state.cover = u.cover;
+      coverAuto = u.coverAuto;
+      photos?.redraw();
+    }
     ai.used = u.used;
     ai.usedRequest = u.usedRequest;
     ai.sourcesSaved = u.sourcesSaved;

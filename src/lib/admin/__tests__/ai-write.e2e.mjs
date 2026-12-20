@@ -226,6 +226,44 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  // PR #291 채점 막힘 1: 되돌리기는 [이 글 쓰기]가 덮어쓴 제목 · 요약 · 본문만 — AI 뒤 사람이 고친 반 이름은 그대로
+  for (const [width, height] of [[360, 780], [1280, 800]]) {
+    await scenario(`PR291 막힘1 개강반 ${width}px G10: AI 뒤 고친 반 이름은 [AI 글 넣기 전으로 되돌리기] 뒤에도 그대로 · 제목 · 본문만 넣기 전으로`, async () => {
+      const page = await newPage(width, { height });
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-write': () => PASSED(1, 2) } });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-template="class_open"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await fillClass(page, 1, { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start: '16:00', end: '17:30', date: '2027-06-07' });
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="make"]').waitFor();
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      await page.getByRole('button', { name: '이 글 쓰기' }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      // AI 를 넣은 뒤 주요 정보에서 반 이름을 고친다
+      await page.locator('[data-write-step="preview"] [data-goto="info"]').first().click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await page.locator('[data-class-row="1"] [data-class-field="name"]').fill('[가짜] 고친 반');
+      for (let i = 0; i < 3 && !(await page.locator('[data-write-step="preview"]').count()); i += 1) {
+        await page.getByRole('button', { name: '다음', exact: true }).click();
+        await page.waitForTimeout(300);
+      }
+      await page.locator('[data-write-step="preview"]').waitFor();
+      const undo = page.getByRole('button', { name: MAKE_TEXT.undo });
+      await undo.scrollIntoViewIfNeeded();
+      await undo.click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      assert.equal(await page.locator('[data-write-step="preview"] [data-field="title"]').inputValue(), '', '제목이 넣기 전으로 돌아오지 않음');
+      assert.equal(await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue(), '');
+      await cap(page, `A-${width}-undo-keep.png`);
+      await page.locator('[data-write-step="preview"] [data-goto="info"]').first().click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      assert.equal(await page.locator('[data-class-row="1"] [data-class-field="name"]').inputValue(), '[가짜] 고친 반', 'AI 뒤 고친 반 이름까지 되돌림');
+      await cap(page, `A-${width}-undo-keep-info.png`);
+    });
+  }
+
   for (const width of WIDTHS) {
     await scenario(`AI 만들기 ${width}px: 메모 → 성공 → [이 글 쓰기] → 미리보기 → 확인 요청(사실 값 안 보냄 · 가린 메모 · 임시저장 → 원본 기록 → 요청)`, async () => {
       const page = await newPage(width, { height: HEIGHT });
