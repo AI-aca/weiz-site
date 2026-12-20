@@ -6,16 +6,15 @@
  */
 import {
   eventRejectText,
+  fetchUpcomingEvent,
   fetchUpcomingEvents,
-  readLastSubmit,
   spamCheck,
   submitInquiry,
   toInquiryRow,
-  writeLastSubmit,
   type InquiryInput,
   type UpcomingEvent,
 } from '../../../lib/booking';
-import { allowRepeat, closedDayRejectText, rememberSubmit, showSummary, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows } from '../../../lib/booking-more';
+import { closedDayRejectText, rememberSubmit, repeatBlock, showSummary, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows } from '../../../lib/booking-more';
 import { setNotice, setSending, showResult, storage, value } from './form-client';
 
 export * from '../../../lib/booking-more';
@@ -28,6 +27,11 @@ async function loadClient() {
 /** 고른 센터에서 신청할 수 있는 일정(설명회 참석 칸). 조회 실패는 null(화면은 "불러오지 못했습니다" + 다시 불러오기) */
 export async function loadUpcoming(centerId: string) {
   return fetchUpcomingEvents(await loadClient().catch(() => null), centerId);
+}
+
+/** 주소(event=)로 고른 일정 하나(센터를 고르기 전 미리 보기 — 방문자 점검 1220 나-2). 없음 · 신청 불가 · 조회 실패는 null */
+export async function loadEventPreview(id: string) {
+  return fetchUpcomingEvent(await loadClient().catch(() => null), id);
 }
 
 /** 검사를 통과한 예약을 보낸다. onRejected: 설명회 신청을 DB 가 거절했을 때(목록 다시 불러오기) */
@@ -49,19 +53,20 @@ export async function sendBooking(c: {
   const row = toInquiryRow(input);
   const store = storage();
   const now = Date.now();
+  // 1분 안에 같은 예약(학생 이름 · 종류 · 일정 · 센터가 모두 같음)만 막는다 — 다른 화면 · 새로 연 화면에서 보낸 것도 견준다(방문자 점검 1220 가-1)
+  const block = repeatBlock(row, now, store);
   const verdict = spamCheck({
     honeypot: value(form, 'website'),
     loadedAt: c.loadedAt,
     now,
-    // 이 화면에서 보낸 것과 내용이 모두 다르면(다른 자녀) 1분 제한을 보지 않는다(1분 안 건수 상한). 같은 내용 · 새로 고친 화면은 전처럼 막는다
-    lastSubmitAt: allowRepeat(row, now) ? null : readLastSubmit(store),
+    lastSubmitAt: block ? now : null,
   });
   if (verdict === 'honeypot') {
     showResult(form, result);
     return;
   }
   if (verdict === 'too-fast' || verdict === 'repeat') {
-    setNotice(c.notice, verdict === 'too-fast' ? NOTICE.tooFast : NOTICE.repeat);
+    setNotice(c.notice, verdict === 'too-fast' ? NOTICE.tooFast : block === 'many' ? NOTICE.many : NOTICE.repeat);
     return;
   }
 
@@ -70,8 +75,7 @@ export async function sendBooking(c: {
   setSending(c.submit, false, '예약 중…');
 
   if (outcome.ok) {
-    writeLastSubmit(store, Date.now());
-    rememberSubmit(row);
+    rememberSubmit(row, Date.now(), store);
     if (result) showSummary(result, summaryRows(row, c.centerName, c.picked ? summaryEvent(c.picked) : null));
     showResult(form, result);
     return;

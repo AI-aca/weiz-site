@@ -22,6 +22,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_HOURS_MON_CLOSED, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
 import { inspectFormGaps } from '../../../../scripts/verify.mjs';
+import { RECENT_SUBMIT_KEY, submitKey } from '../../../lib/booking-more.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.RESERVE_PORT ?? 4397);
@@ -1189,6 +1190,38 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
   }
 });
 
+test('통합 설명회 상세 → 예약(센터 없음): 센터를 고르기 전에도 고른 일정의 제목 · 일시를 위에 보이고 "참석하실 센터를 골라 주세요." — 센터를 고르면 그 일정이 골라짐 · 신청할 수 없는 일정은 전처럼(방문자 점검 1220 나-2) · 360 · 1280', async () => {
+  for (const width of [360, 1280]) {
+    const { page, context } = await open(`/reserve/?type=event&event=${EV_HUB}`, width);
+    const form = '[data-booking-form]';
+    const pick = page.locator(`${form} [data-event-pick]`);
+    await pick.waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
+    assert.equal(await page.locator(`${form} [name="center_id"]`).inputValue(), '', `${width}: 센터는 아직 고르지 않음`);
+    assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '[가짜] 5개 센터 통합 설명회', `${width}: 제목`);
+    assert.match((await pick.locator('[data-event-pick-detail]').textContent()) ?? '', /\d+월\s*\d+일/, `${width}: 일시`);
+    assert.equal((await page.locator(`${form} [data-event-status]`).textContent())?.trim(), '참석하실 센터를 골라 주세요.', `${width}: 안내`);
+    const box = await pick.boundingBox();
+    const status = await page.locator(`${form} [data-event-status]`).boundingBox();
+    assert.ok(box && status && box.y < status.y, `${width}: 일정 줄이 안내 위`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}: 가로 넘침`);
+    if (width === 360) await page.locator(form).screenshot({ path: path.join(SHOTS, 'hub-event-before-center-360.png') });
+    await page.selectOption(`${form} [name="center_id"]`, 'songdo');
+    await page.waitForFunction((id) => document.querySelector('[data-booking-form] [name="event_id"]')?.value === id, EV_HUB, { timeout: STALL_WAIT_MS });
+    assert.match((await page.locator(`${form} [data-event-status]`).textContent()) ?? '', /^송도센터 및 통합 .+ \d+건$/, `${width}: 센터를 고르면 목록 글`);
+    assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '[가짜] 5개 센터 통합 설명회');
+    await context.close();
+  }
+  // 신청할 수 없는 일정(지난 일정) · 없는 id: 일정 줄 없이 지금 안내 그대로
+  for (const id of [EV_PAST, 'aaaaaaaa-0000-4000-8000-00000000ffff']) {
+    const { page, context, requests } = await open(`/reserve/?type=event&event=${id}`, 360);
+    await page.waitForFunction(() => performance.getEntriesByType('resource').some((r) => r.name.includes('/rest/v1/events')), null, { timeout: STALL_WAIT_MS }).catch(() => {});
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('[data-booking-form] [data-event-pick]').isHidden(), true, `${id}: 일정 줄 없음 ${requests.filter((r) => r.includes('events')).join(' ')}`);
+    assert.equal((await page.locator('[data-booking-form] [data-event-status]').textContent())?.trim(), '센터를 고르면 신청할 수 있는 설명회·간담회·행사를 불러옵니다.');
+    await context.close();
+  }
+});
+
 test('재원생 대상 배지: /reserve/ · 통합 메인 · 센터 페이지 예약 구역의 설명회 고름 · 창 안 예약 · 설명회 상세가 같은 글자 · 모양(다듬기 5차 — /reserve/ 만 안쪽 여백이 작았음, 7차 — 통합 메인 · 센터 페이지 더함) · 360 · 1280', async () => {
   const look = (loc) => loc.evaluate((el) => {
     const s = getComputedStyle(el);
@@ -1338,6 +1371,12 @@ async function openFive(place, kind, opts = {}, { subject = true } = {}) {
   return { ...r, form };
 }
 const fiveText = (loc) => loc.evaluate((el) => el.textContent.replace(/\s+/g, ' ').trim());
+/** 양식에 든 값으로 만든 1분 견주기 열쇠(lib/booking-more submitKey — 학생 이름만 바꿔 다른 예약을 만든다) */
+async function fiveKey(form, studentName) {
+  const v = async (n) => ((await form.locator(`[name="${n}"]`).count()) ? form.locator(`[name="${n}"]`).first().inputValue() : '');
+  const kind = await v('kind');
+  return submitKey({ kind, center_id: await v('center_id'), student_name: studentName, event_id: kind === 'event' ? await v('event_id') : null, preferred_date: kind === 'event' ? null : await v('preferred_date'), preferred_time: kind === 'event' ? null : await v('preferred_time') });
+}
 /** 실패 글에 붙이는 진단(보내기 실패 콘솔 글 · 끊긴 요청 · 다시 고른 일 · 보낸 POST 수) */
 const fiveWhy = (r) => ` [POST ${r.posts.length}건${r.sendLog.length ? ` · ${r.sendLog.join(' | ')}` : ''}]`;
 
@@ -1395,15 +1434,27 @@ test('예약 다섯 곳 · 같은 가짜 거절(마감 · 정원 · 정기 휴�
       assert.equal(await form.locator('[data-submit-generic]').isHidden(), true, `${where} 정기 휴무: "잠시 후 다시" 숨김`);
       await context.close();
     }
-    // 4) 1분 안 다시 보내기: 보내지 않고 같은 안내(일정 목록 창은 참석으로)
-    {
+    // 4) 1분 안 다시 보내기(방문자 점검 1220 가-1): 다른 화면에서 1분 안에 보낸 예약의 요약(해시)이 저장소에 있을 때 —
+    //    같은 예약(학생 이름 · 종류 · 일정 · 센터가 같음)은 보내지 않고 "이 예약은 다시 보내지 않았습니다" 안내, 다른 학생은 바로 보낸다.
+    //    옛 1분 기록(weiz.booking.lastSubmit)도 함께 넣는다 — 고치기 전에는 이것만 보고 내용과 상관없이 막았다
+    for (const same of [true, false]) {
       const kind = place.key === 'events' ? 'event' : 'test';
       const { page, form, context, posts } = await openFive(place, kind);
-      await page.evaluate(() => localStorage.setItem('weiz.booking.lastSubmit', String(Date.now())));
+      const k = await fiveKey(form, same ? '가짜학생' : '가짜동생');
+      await page.evaluate(([key, hash]) => {
+        localStorage.setItem('weiz.booking.lastSubmit', String(Date.now()));
+        localStorage.setItem(key, JSON.stringify([{ at: Date.now() - 5_000, k: hash }]));
+      }, [RECENT_SUBMIT_KEY, k]);
       await form.locator('[data-submit]').click();
-      await form.locator('[data-form-notice]:not([hidden])').waitFor();
-      assert.equal(await fiveText(form.locator('[data-form-notice]')), '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.', `${where} 1분`);
-      assert.equal(posts.length, 0, `${where} 1분: 보내지 않음`);
+      if (same) {
+        await form.locator('[data-form-notice]:not([hidden])').waitFor();
+        assert.equal(await fiveText(form.locator('[data-form-notice]')), '같은 예약을 방금 보내셨습니다. 이 예약은 다시 보내지 않았습니다. 고쳐서 다시 보내시려면 1분 뒤에 눌러 주세요.', `${where} 1분 같은 예약`);
+        assert.equal(posts.length, 0, `${where} 1분 같은 예약: 보내지 않음`);
+      } else {
+        await page.waitForFunction(() => [...document.querySelectorAll('[data-booking-result], .pmr [data-result], [data-reserve-result]')].some((el) => !el.hidden) || [...document.querySelectorAll('[data-form-notice]')].some((el) => !el.hidden), null, { timeout: STALL_WAIT_MS });
+        assert.equal(await form.locator('[data-form-notice]').isHidden(), true, `${where} 1분 다른 학생: 막는 안내 없음 — ${await fiveText(form.locator('[data-form-notice]')).catch(() => '')}`);
+        assert.equal(posts.length, 1, `${where} 1분 다른 학생: 바로 보냄${fiveWhy({ posts, sendLog: [] })}`);
+      }
       await context.close();
     }
     // 5) 서버 오류(500): 까닭 줄은 숨고 "잠시 후 다시 시도 … 연락 주세요." — 다섯 곳 같은 글

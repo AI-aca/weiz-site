@@ -6,6 +6,7 @@
  */
 import HubLayout from '../../layouts/HubLayout.astro';
 import PageHead from '../../components/common/PageHead.astro';
+import FromCenterBack from '../../components/hub/FromCenterBack.astro';
 import ResultsPage from '../../components/hub/ResultsPage.astro';
 import { getBuiltResults } from '../../components/hub/results-build';
 import { getCenters } from '../../lib/centers';
@@ -19,6 +20,8 @@ const built = await getBuiltResults([SCOPE_ALL, ...centers.map((c) => c.id)]);
 ---
 
 <HubLayout title={`합격 실적 | ${BRAND}`} description={`와이즈만 ${hubCentersPhrase(centers.map((c) => c.name))}의 영재학교 · 과학고 · 영재교육원 합격 실적을 센터별로 안내합니다.`}>
+  {/* 센터에서 들어왔으면 "← {센터}로 돌아가기" 줄(일정 목록과 같은 부품 · 같은 규칙 — 주소의 ?center= 가 그 센터일 때만, 통합 메뉴로 오면 없음. 방문자 점검 1220 나-3) */}
+  <FromCenterBack carry="/results/" carryParam="center" extras={false} />
   <PageHead title="합격 실적" kicker={resultsScopeLabel(centers.length)}>
     <p data-res-intro>{resultsIntro(hubCentersLabel(centers.length))}</p>
   </PageHead>

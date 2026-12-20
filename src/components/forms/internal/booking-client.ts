@@ -38,6 +38,9 @@ interface CenterInfo {
 /** T2 가 센터 페이지에서 저장하는 "마지막으로 본 센터"(docs/05). */
 const LAST_CENTER_KEY = 'weiz.center';
 
+/** 주소로 고른 일정을 센터 전에 보일 때(방문자 점검 1220 나-2) */
+export const PICK_CENTER = '참석하실 센터를 골라 주세요.';
+
 const NOTICE = {
   eventUnavailable: `주소에 담긴 ${EVENT_GROUP}는 이 센터에서 지금 신청할 수 없습니다(신청 마감 · 끝남 · 공개 끝남).`,
 };
@@ -178,9 +181,10 @@ function init(root: HTMLElement): void {
     gradeMismatch.textContent = msg ?? '';
     gradeMismatch.hidden = !msg;
   };
-  const showPick = () => {
+  /** preview: 센터를 고르기 전, 주소(event=)로 고른 일정(방문자 점검 1220 나-2) */
+  const showPick = (preview?: UpcomingEvent) => {
     if (!eventPick) return;
-    const picked = eventSelect ? listed.get(eventSelect.value) : undefined;
+    const picked = preview ?? (eventSelect ? listed.get(eventSelect.value) : undefined);
     eventPick.hidden = !picked;
     const text = picked ? eventPickText(picked) : { title: '', detail: '', target: null, enrolled: null };
     const title = eventPick.querySelector('[data-event-pick-title]');
@@ -197,7 +201,7 @@ function init(root: HTMLElement): void {
     if (enrolledNote) enrolledNote.textContent = text.enrolled ?? '';
     updateGradeMismatch();
   };
-  eventSelect?.addEventListener('change', showPick);
+  eventSelect?.addEventListener('change', () => showPick());
   gradeSelect?.addEventListener('change', updateGradeMismatch);
   // 유치부(7세)면 학교 칸 필수 아님 · 칸 이름 "유치원 (선택)"
   gradeSelect?.addEventListener('change', () => void more().then((m) => m.syncSchool(form)));
@@ -213,6 +217,15 @@ function init(root: HTMLElement): void {
       showPick();
       eventStatus.textContent = `센터를 고르면 신청할 수 있는 ${EVENT_GROUP}를 불러옵니다.`;
       showEventsState('idle');
+      // 주소로 고른 일정(통합 설명회 상세 → 예약)은 센터를 고르기 전에도 제목 · 일시를 위에 보이고 센터를 고르라고 안내한다(방문자 점검 1220 나-2)
+      if (pendingEventId) {
+        const request = eventsRequest;
+        const ev = await (await more()).loadEventPreview(pendingEventId);
+        if (ev && request === eventsRequest && !currentCenter()) {
+          showPick(ev);
+          eventStatus.textContent = PICK_CENTER;
+        }
+      }
       return;
     }
     // 같은 센터를 이미 불러왔으면(종류를 바꿨다가 돌아옴) 그때 상태 그대로
@@ -337,6 +350,9 @@ function init(root: HTMLElement): void {
     dateInput.addEventListener('change', () => void syncSchedule());
   }
   form.addEventListener('focusin', () => void syncSchedule(), { once: true });
+  // 양식이 화면 가까이(400px) 오면 늦게 받는 조각을 미리 받는다 — 날짜를 처음 고를 때 일요일 · 쉬는 날 안내가 받기를 기다리지 않게
+  // (센터 메인은 양식이 아래에 있어 날짜를 고른 뒤에야 받았다 — 방문자 점검 1220 뺀 것)
+  new IntersectionObserver((es, io) => es.some((e) => e.isIntersecting) && (io.disconnect(), void more()), { rootMargin: '400px' }).observe(form);
   // 접수 완료 화면의 [다른 자녀 예약하기]: 학생 칸만 비운 같은 양식으로
   root.querySelector('[data-another]')?.addEventListener('click', () => void more().then((m) => result && m.restartForSibling(form, result)));
 
