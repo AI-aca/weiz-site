@@ -1366,7 +1366,11 @@ const EVENT_TITLE_WORD = /설명회|간담회|행사|특강|캠프|발표회|대
 /** "제목: …" · "행사명: …" 처럼 이름표를 단 줄 */
 const TITLE_LABEL = /^\s*(?:제목|행사\s*명|행사\s*이름|설명회\s*명|주제)\s*[:：]\s*(.+?)\s*$/;
 /** 줄 앞 머리표(- · * · • · 1. · ① · [공지])와 끝 기호 */
-const TITLE_TRIM = /^[\s\-*•·▶▷■□◆◇○●>#\d.)①-⑳]*(?:\[[^\]]*\]\s*)?|[\s,·:：\-–—/|]+$/g;
+// 줄 앞 숫자는 목록 번호("1." · "2)")만 뗀다 — "2027학년도 …" · "2027 …" 같은 연도는 이름의 일부(PR #287 재채점 N1)
+const TITLE_TRIM = /^(?:[\s\-*•·▶▷■□◆◇○●>#①-⑳]|\d{1,2}[.)](?!\d))*(?:\[[^\]]*\]\s*)?|[\s,·:：\-–—/|]+$/g;
+/** 행사 낱말이 든 방 이름(세미나실 · 대회의실 · 체험학습실 · 행사장 · 행사홀) — 뒤에 조사 · 동사가 붙어도("세미나실에서 진행") 행사 낱말로 치지 않는다(PR #287 재채점 B1) */
+const EVENT_ROOM = /(?:세미나|대회의|회의|체험\s*학습|체험|행사)(?:실|장|홀|룸)/gu;
+const withoutRooms = (s: string): string => s.replace(EVENT_ROOM, ' ');
 /** 행사 낱말로 끝나는 이름(…설명회 · …간담회) — 줄 전체가 이것뿐일 때만 짐작 없이 넣는다(PR #287 채점 B1) */
 const TITLE_END = new RegExp(`(?:${EVENT_TITLE_WORD.source})$`);
 /** 안내 · 주의 · 문의 문장(주차 · 준비물 · 문의 · 상담 가능 · "…입니다") — 행사 낱말이 들어도 제목이 아니다(PR #287 채점 B1 · N2) */
@@ -1398,7 +1402,7 @@ export function readEventTitle(read: MemoRead): Found<string> | undefined {
       if (value.length >= 2) return { value, start: lineStart, end: lineStart + raw.length, quote: raw.trim(), guess: [] };
       continue;
     }
-    if (!EVENT_TITLE_WORD.test(raw)) continue;
+    if (!EVENT_TITLE_WORD.test(withoutRooms(raw))) continue;
     // 이 줄에 든 읽은 값을 빈칸으로 지운다(위치가 같은 줄 안인 것만)
     let line = raw;
     for (const f of taken) {
@@ -1412,7 +1416,7 @@ export function readEventTitle(read: MemoRead): Found<string> | undefined {
       .split(/[,，、·/|]|\s[-–—]\s/)
       .map((p) => p.replace(TITLE_TRIM, '').replace(/\s+/g, ' ').trim())
       .filter(Boolean);
-    const hit = parts.find((p) => EVENT_TITLE_WORD.test(p) && !TITLE_ROOM.test(p));
+    const hit = parts.find((p) => EVENT_TITLE_WORD.test(withoutRooms(p)) && !TITLE_ROOM.test(p));
     if (!hit || hit.length < 2) continue;
     const whole = raw.replace(TITLE_TRIM, '').replace(/\s+/g, ' ').trim();
     // 안내 · 주의 줄: 조각이 행사 낱말로 끝나는 이름이 아니면서 안내 말이 들었거나, 조각을 떼어 낸 줄에 안내 말이 있으면 건너뛴다
