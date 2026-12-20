@@ -1662,8 +1662,11 @@ test('센터 전화번호는 예약 안내 어디서나 한 줄 덩어리(하이
   assert.deepEqual(bad, [], '번호가 두 줄로 나뉜 곳');
 });
 
-test('예약 실패 안내의 [센터 전화 걸기]는 접수 뒤 화면의 같은 단추와 같은 폭(단추 셋이 한 줄에 드는 폭) · 좁은 폭은 둘 다 한 줄 꽉 — 360 · 768 · 1280(방문자 점검 1220 나-3)', async () => {
-  for (const width of [360, 768, 1280]) {
+/** 예약 안내 단추 폭 시험 폭: 한 줄 꽉 · 둘씩 · 셋이 한 줄이 갈리는 폭을 모두(PR #286 채점 B1 — 412 · 540 에서 298 ↔ 161 · 426 ↔ 225) */
+const ACTION_WIDTHS = [320, 360, 412, 540, 768, 1280];
+
+test('예약 실패 안내의 [센터 전화 걸기]는 접수 뒤 화면의 같은 단추와 같은 폭 — /reserve/ 320 · 360 · 412 · 540 · 768 · 1280(방문자 점검 1220 나-3 · PR #286 채점 B1)', async () => {
+  for (const width of ACTION_WIDTHS) {
     const widthOf = async (status: number, box: string) => {
       const page = await open(width);
       await withRealHours(page, '032-851-1234');
@@ -1676,20 +1679,17 @@ test('예약 실패 안내의 [센터 전화 걸기]는 접수 뒤 화면의 같
       const call = page.locator(`${box} [data-center-phone-link]`);
       assert.equal(await call.isVisible(), true, `${width} ${box}: [센터 전화 걸기]`);
       const w = (await call.boundingBox())?.width ?? 0;
-      const row = (await page.locator(`${box} .bf-actions:has([data-center-phone-link])`).boundingBox())?.width ?? 0;
-      if (width === 1280 && status === 500) {
+      if ((width === 1280 || width === 412) && status === 500) {
         await page.locator(box).scrollIntoViewIfNeeded();
-        await page.screenshot({ path: 'reports/forms-phone-fail-1280.png' });
+        await page.screenshot({ path: `reports/forms-phone-fail-${width}.png` });
       }
+      if (width === 412 && status === 201) await page.locator(box).screenshot({ path: 'reports/forms-phone-ok-412.png' });
       await page.context().close();
-      return { w, row };
+      return w;
     };
     const fail = await widthOf(500, '[data-submit-error]');
     const ok = await widthOf(201, '[data-booking-result]');
-    const label = `${width}: 실패 안내 ${JSON.stringify(fail)} ↔ 접수 뒤 ${JSON.stringify(ok)}`;
-    // 접수 뒤 단추가 한 줄 꽉(셋이 한 줄에 안 듦)이면 실패 안내도 한 줄 꽉, 아니면 같은 폭
-    if (Math.abs(ok.w - ok.row) <= 1) assert.ok(Math.abs(fail.w - fail.row) <= 1, label);
-    else assert.ok(Math.abs(fail.w - ok.w) <= 1, label);
+    assert.ok(Math.abs(fail - ok) <= 1, `${width}: 실패 안내 ${fail}px ↔ 접수 뒤 ${ok}px`);
   }
 });
 
