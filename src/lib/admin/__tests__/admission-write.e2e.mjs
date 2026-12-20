@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
 import { request, waitDrawn } from './write.e2e.mjs';
+import { WANT as MAKE_TEXT, assertFirstView, cap, directLanding, firstView } from './make-polish.mjs';
 
 const OUT = process.env.ADMISSION_SHOT_DIR ? path.resolve(process.env.ADMISSION_SHOT_DIR) : path.join(ROOT, 'reports', 'admission-we');
 const WIDTHS = [360, 1280];
@@ -111,6 +112,38 @@ const errorNow = async (page) => {
 
 export async function admissionWriteScenarios({ scenario, newPage, ref, base }) {
   await mkdir(OUT, { recursive: true });
+
+  // ── 관리자 점검 ai-side-1221(다섯 흐름 나란히 보기) — 입시정보(B). 360x780(점검 화면 높이) 먼저
+  for (const [width, height] of [[360, 780], [1280, 800]]) {
+    await scenario(`점검1221 입시정보 ${width}px K1 · K2 · G1 · G6 · G11: [임시저장]은 늘 보이고 제목 전에는 까닭 · 칸 이름 · 만들기 첫 화면 · AI 없이 [다음] = 직접 쓰기 길`, async () => {
+      const page = await newPage(width, { height });
+      const log = await mock(page, ref, { admin: OWNER, tables: { posts: [], post_sources: [] }, functions: { 'ai-write': () => passed(PLAIN) } });
+      await openFromList(page, base);
+      const draftBtn = page.locator('[data-post-actions] [data-action="draft"]');
+      await cap(page, `B-${width}-info-first.png`);
+      assert.equal(await draftBtn.count(), 1, '주요 정보 걸음에 [임시저장] 없음(G6)');
+      await draftBtn.click();
+      assert.equal(await errorNow(page), MAKE_TEXT.draftNeedsTitle);
+      assert.equal(writes(log).length, 0, '제목 없이 저장함');
+      await cap(page, `B-${width}-draft-why.png`);
+      assert.equal(await page.getByLabel(MAKE_TEXT.memoLabel).count(), 1, '메모 칸 이름(G1)');
+      await fillRequired(page);
+      await toMake(page);
+      const view = await firstView(page);
+      await cap(page, `B-${width}-make-first.png`);
+      await cap(page, `B-${width}-make-full.png`, true);
+      assertFirstView(assert, view, `B ${width}`);
+      assert.equal(await page.locator('[data-post-actions] [data-action="draft"]').count(), 1, '만들기 걸음에 [임시저장] 없음(G6)');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      const a = await directLanding(page);
+      await cap(page, `B-${width}-direct-next.png`);
+      assert.deepEqual(a, { errors: 0, focus: 'body', focusInView: true }, '[다음] 뒤');
+      await toMake(page);
+      await page.getByRole('button', { name: MAKE_TEXT.direct }).click();
+      assert.deepEqual(await directLanding(page), a, '[AI 글 없이 직접 쓰기] 뒤가 [다음] 뒤와 다름');
+      assert.equal(aiCalls(log).length, 0);
+    });
+  }
 
   for (const width of WIDTHS) {
     await scenario(`입시정보 AI ${width}px 원장님: 목록 [AI 로 쓰기] → 분류 · 주제 두 칸만 → 만들기 → [이 글 쓰기] → 미리보기 → 공개(통합 글 · 원본 기록)`, async () => {

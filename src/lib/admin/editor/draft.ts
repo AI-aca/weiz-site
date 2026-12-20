@@ -62,6 +62,11 @@ export interface Draft {
    * 이름 글자는 넣지 않는다.
    */
   masked?: { count: number; lines: number[] };
+  /**
+   * 글 만들기 화면: 총괄 관리자의 새 공지 센터 칸을 골랐나(원장 결정 2026-12-21 센터 고르기 — 기본값 없음).
+   * 통합은 center_id 없음(null)으로만 남아 "고르지 않음"과 같아 보이므로 따로 둔다. 이 칸이 생기기 전 보관본 · 그 밖의 글에는 없다.
+   */
+  centerPicked?: boolean;
 }
 
 const PREFIX = 'weiz.admin.draft';

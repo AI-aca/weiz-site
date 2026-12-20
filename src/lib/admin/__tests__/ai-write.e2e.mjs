@@ -5,13 +5,13 @@
  *
  * - 만들기 걸음 → 성공 → [이 글 쓰기] → 미리보기 → 확인 요청: 보낸 요청(사실 값 없음 · 가린 메모) · 저장 순서(임시저장 → post_sources → 확인 요청)
  * - 메모는 기기에 자동 보관하지 않음(보관본 · 다시 열기)
- * - 실패 화면: 꺼짐(off · 함수 없음 404) · 키(key) · 우리 한도(limit_ours) · 구글 한도(limit_google) · 느린 응답(timeout · HTTP 504) → 계획서 1-F 문구 + [직접 쓰기로 계속]
- * - 자동 검사에 걸림 1 · 2번째(고칠 점 적고 다시 만들기) → 3번째(남은 0번) 화면 → [직접 고쳐 쓰기]
+ * - 실패 화면: 꺼짐(off · 함수 없음 404) · 키(key) · 우리 한도(limit_ours) · 구글 한도(limit_google) · 느린 응답(timeout · HTTP 504) → 계획서 1-F 문구 + [AI 글 없이 직접 쓰기]
+ * - 자동 검사에 걸림 1 · 2번째(고칠 점 적고 다시 만들기) → 3번째(남은 0번) 화면 → [AI 글을 고쳐 쓰기]
  * - 성공 응답이라도 화면 검사(원칙 1)에 걸리면 걸림으로 보임
  * - 만드는 중: 버튼 잠김 · "글을 만드는 중입니다(최대 2분)" · 두 번 눌러도 한 번만 부름
  * - 원장님에게만 더 보이는 줄(결제 · 기록 번호)
  * - 원장님 확인 화면의 "AI 가 쓴 글"(지금 글과 같음 / 고침)
- * - 걸린 초안 남음 검사: [직접 고쳐 쓰기] 그대로면 확인 요청(운영실) · 공개(원장님 새 글 · 확인 화면 · 글 목록 편집기) 막음, 띄어쓰기만 바꿔도 막음, 고치면 통과
+ * - 걸린 초안 남음 검사: [AI 글을 고쳐 쓰기] 그대로면 확인 요청(운영실) · 공개(원장님 새 글 · 확인 화면 · 글 목록 편집기) 막음, 띄어쓰기만 바꿔도 막음, 고치면 통과
  * - 재확인 구멍: 보이지 않는 글자 1자 끼우기 · 다른 칸으로 옮기기 · 저장 전 새로 고침(운영실 · 원장님)도 막음
  * - HTTP 401 은 본문 모양과 관계없이 로그인 만료(게이트웨이 Invalid JWT)
  * - 통신 끊김 · 시간 초과 뒤 되찾기(aiRecoverScenarios — 계획서 Kq7Vm2Rx9Tn4Wb8): 서버가 만드는 중이면 [AI 로 글 만들기] 숨김 · [결과 불러오기],
@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { MANAGER, OWNER, ROOT, SLOW_MS, checkScreen, mock, slow } from './mock.mjs';
 import { checkBar, fillClass, request, shot, stepNow, waitDrawn } from './write.e2e.mjs';
 import { AI_TEXT, FAIL_TEXT } from '../ai-write.ts';
+import { WANT as MAKE_TEXT, assertFirstView, cap, directLanding, firstView } from './make-polish.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'write');
 const WIDTHS = [360, 390];
@@ -44,7 +45,7 @@ const FAIL = {
   auth: '로그인이 만료되었습니다. 다시 로그인해 주세요.',
 };
 const POST_LIMIT = '이 글의 만들기 횟수를 다 썼습니다. 아래 글을 직접 고쳐 쓰거나 새로 써 주세요.';
-const FINAL = '자동 검사를 3번 통과하지 못했습니다. 아래 글을 직접 고쳐 쓰거나 새로 써 주세요.';
+const FINAL = '자동 검사를 3번 통과하지 못했습니다. [AI 글을 고쳐 쓰기]로 아래 글을 고치거나 [AI 글 없이 직접 쓰기]로 새로 써 주세요.';
 
 const MEMO = '[가짜] 여름 특강 반을 새로 엽니다. 문의 010-1234-5678';
 /** 걸린 초안 본문 · 이유(아래 REJECTED) */
@@ -91,6 +92,8 @@ async function toMake(page, base) {
 async function ownerToMake(page, base) {
   await page.goto(`${base}/admin/write/?from=notice`);
   await page.locator('[data-template="class_open"]').click();
+  // 원장 결정 2026-12-21: 통합은 기본값이 아니라 고르는 보기
+  await page.locator('[data-write-step="info"] [data-field="center_id"]').selectOption({ label: '통합 (5개 센터 공통)' });
   await fillClass(page, 1, { name: '[가짜] 반 A', subject: '과학', grade: '중1', days: ['토'], start: '10:00', end: '', date: '' });
   await page.getByRole('button', { name: '다음', exact: true }).click();
   await page.locator('[data-write-step="make"]').waitFor();
@@ -124,7 +127,7 @@ async function evToMake(page, base) {
   await page.locator('[data-more="event_notice"] > summary').click();
   await page.locator('[data-topics-add]').click();
   await page.locator('[data-topic] input').first().fill('가짜 시험 학습 계획 세우기 소개');
-  assert.match(await page.locator('[data-write-step="info"] [data-field="title"]').locator('xpath=ancestor::*[contains(@class,"adm-field")][1]').textContent(), /비워 둔 채 \[다음\]을 누르면 다음 걸음에서 AI 로 만들 수 있습니다/);
+  assert.match(await page.locator('[data-write-step="info"] [data-field="title"]').locator('xpath=ancestor::*[contains(@class,"adm-field")][1]').textContent(), /AI 로 만들면 지금은 비워 두어도 됩니다\. 다음 걸음에서 AI 가 채웁니다/);
   await page.getByRole('button', { name: '다음', exact: true }).click();
   await page.locator('[data-write-step="make"]').waitFor();
   assert.equal(await stepNow(page), 'make');
@@ -136,6 +139,131 @@ const aiCalls = (log) => log.filter((l) => l.method === 'FN' && l.table === 'ai-
 export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
   await mkdir(OUT, { recursive: true });
 
+  // ── 관리자 점검 ai-side-1221(다섯 흐름 나란히 보기) — 개강반(A) · 설명회(D). 360x780(점검 화면 높이) 먼저
+  for (const [width, height] of [[360, 780], [1280, 800]]) {
+    for (const flow of ['A', 'D']) {
+      await scenario(`점검1221 ${flow === 'A' ? '개강반' : '설명회'} ${width}px K1 · K2 · G1 · G11: 만들기 첫 화면에 [AI 로 글 만들기] · [다음]은 보조 · [AI 글 없이 직접 쓰기] 줄 · 칸 이름 · AI 없이 [다음] = 직접 쓰기 길`, async () => {
+        const page = await newPage(width, { height });
+        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [] }, functions: { 'ai-write': () => (flow === 'A' ? PASSED(1, 2) : EV_PASSED(2)) } });
+        if (flow === 'A') await toMake(page, base);
+        else await evToMake(page, base);
+        const view = await firstView(page);
+        await cap(page, `${flow}-${width}-make-first.png`);
+        await cap(page, `${flow}-${width}-make-full.png`, true);
+        assertFirstView(assert, view, `${flow} ${width}`);
+        assert.equal(await page.getByLabel(MAKE_TEXT.memoLabel).count(), 1, '메모 칸 이름(G1)');
+        // AI 없이 아래 [다음] → [AI 글 없이 직접 쓰기]와 같은 곳(본문 칸) · 오류 문구 없음
+        await page.getByRole('button', { name: '다음', exact: true }).click();
+        const a = await directLanding(page);
+        await cap(page, `${flow}-${width}-direct-next.png`);
+        assert.deepEqual(a, { errors: 0, focus: 'body', focusInView: true }, '[다음] 뒤');
+        await page.getByRole('button', { name: '다음', exact: true }).click();
+        await page.locator('[data-write-step="make"]').waitFor();
+        await page.getByRole('button', { name: MAKE_TEXT.direct }).click();
+        const b = await directLanding(page);
+        assert.deepEqual(b, a, '[AI 글 없이 직접 쓰기] 뒤가 [다음] 뒤와 다름');
+        assert.equal(aiCalls(log).length, 0);
+      });
+    }
+  }
+
+  await scenario('점검1221 개강반 360px G3 · G4 · G7: 고장 뒤 [AI 로 글 만들기] 위 · [AI 글 없이 직접 쓰기] 아래(같은 이름) · 걸림은 [AI 글을 고쳐 쓰기] + [AI 글 없이 직접 쓰기] · 원장님 오류 상자는 접힘', async () => {
+    const page = await newPage(360, { height: 780 });
+    let reply = { ok: false, reason: 'limit_google', code: 'http_503_unavailable', message: '[가짜] 서버 설명', run_id: 900, tries_left: 2, masked: 0 };
+    await mock(page, ref, { admin: OWNER, tables: { posts: [] }, functions: { 'ai-write': () => reply } });
+    await ownerToMake(page, base);
+    await makeBtn(page).click();
+    await page.locator('[data-ai-result="failed-limit_google"]').waitFor();
+    await cap(page, 'A-360-broken.png', true);
+    const v = await firstView(page);
+    assert.equal(v.directBelow, true, '고장 뒤 [AI 글 없이 직접 쓰기]가 [AI 로 글 만들기] 아래가 아님');
+    assert.equal(v.directCount, 1);
+    assert.equal(await page.getByRole('button', { name: '직접 쓰기로 계속' }).count(), 0, '옛 이름');
+    // 총괄 관리자에게만 보이는 오류 상자: 접힌 "자세한 오류 정보" — 코드 · 서버 설명 · 기록 번호
+    const owner = page.locator('[data-ai-owner]');
+    assert.equal(await owner.evaluate((el) => el.tagName), 'DETAILS');
+    assert.equal(await owner.evaluate((el) => el.open), false);
+    assert.equal((await owner.locator('summary').textContent()).trim(), MAKE_TEXT.ownerFail);
+    const text = await owner.textContent();
+    for (const want of ['코드: http_503_unavailable', '서버 설명: [가짜] 서버 설명', '기록 번호 900']) assert.ok(text.includes(want), `${want} 없음: ${text}`);
+    // 걸림: [AI 글을 고쳐 쓰기](AI 글을 넣고 고침) · [AI 글 없이 직접 쓰기](본문 칸으로) 이름이 결과를 말한다
+    reply = REJECTED(2, 1);
+    await makeBtn(page).click();
+    await page.locator('[data-ai-result="rejected"]').waitFor();
+    await cap(page, 'A-360-reject.png', true);
+    assert.equal(await page.getByRole('button', { name: MAKE_TEXT.fix }).count(), 1);
+    assert.equal(await page.getByRole('button', { name: MAKE_TEXT.direct }).count(), 1);
+    assert.equal(await page.getByRole('button', { name: '직접 고쳐 쓰기', exact: true }).count(), 0, '옛 이름');
+  });
+
+  for (const [width, height] of [[360, 780], [1280, 800]]) {
+    await scenario(`점검1221 개강반 ${width}px G10: [이 글 쓰기] 뒤 미리보기 [AI 글 넣기 전으로 되돌리기](한 번) → 넣기 전 제목 · 요약 · 본문`, async () => {
+      const page = await newPage(width, { height });
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-write': () => PASSED(1, 2) } });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-template="class_open"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await fillClass(page, 1, { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start: '16:00', end: '17:30', date: '2027-06-07' });
+      await page.locator('[data-write-step="info"] [data-field="title"]').fill('[가짜] 손으로 쓴 제목');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="make"]').waitFor();
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      await page.getByRole('button', { name: '이 글 쓰기' }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      const title = page.locator('[data-write-step="preview"] [data-field="title"]');
+      assert.equal(await title.inputValue(), PASSED(1, 2).title);
+      const undo = page.getByRole('button', { name: MAKE_TEXT.undo });
+      await undo.scrollIntoViewIfNeeded();
+      await cap(page, `A-${width}-undo.png`);
+      assert.equal(await undo.count(), 1, '되돌리기 단추 없음');
+      await undo.click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      assert.equal(await title.inputValue(), '[가짜] 손으로 쓴 제목');
+      assert.equal(await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue(), '');
+      assert.equal(await page.getByRole('button', { name: MAKE_TEXT.undo }).count(), 0, '한 번 뒤에도 단추');
+      await cap(page, `A-${width}-undone.png`);
+    });
+  }
+
+  // PR #291 채점 막힘 1: 되돌리기는 [이 글 쓰기]가 덮어쓴 제목 · 요약 · 본문만 — AI 뒤 사람이 고친 반 이름은 그대로
+  for (const [width, height] of [[360, 780], [1280, 800]]) {
+    await scenario(`PR291 막힘1 개강반 ${width}px G10: AI 뒤 고친 반 이름은 [AI 글 넣기 전으로 되돌리기] 뒤에도 그대로 · 제목 · 본문만 넣기 전으로`, async () => {
+      const page = await newPage(width, { height });
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-write': () => PASSED(1, 2) } });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-template="class_open"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await fillClass(page, 1, { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start: '16:00', end: '17:30', date: '2027-06-07' });
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="make"]').waitFor();
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      await page.getByRole('button', { name: '이 글 쓰기' }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      // AI 를 넣은 뒤 주요 정보에서 반 이름을 고친다
+      await page.locator('[data-write-step="preview"] [data-goto="info"]').first().click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await page.locator('[data-class-row="1"] [data-class-field="name"]').fill('[가짜] 고친 반');
+      for (let i = 0; i < 3 && !(await page.locator('[data-write-step="preview"]').count()); i += 1) {
+        await page.getByRole('button', { name: '다음', exact: true }).click();
+        await page.waitForTimeout(300);
+      }
+      await page.locator('[data-write-step="preview"]').waitFor();
+      const undo = page.getByRole('button', { name: MAKE_TEXT.undo });
+      await undo.scrollIntoViewIfNeeded();
+      await undo.click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      assert.equal(await page.locator('[data-write-step="preview"] [data-field="title"]').inputValue(), '', '제목이 넣기 전으로 돌아오지 않음');
+      assert.equal(await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue(), '');
+      await cap(page, `A-${width}-undo-keep.png`);
+      await page.locator('[data-write-step="preview"] [data-goto="info"]').first().click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      assert.equal(await page.locator('[data-class-row="1"] [data-class-field="name"]').inputValue(), '[가짜] 고친 반', 'AI 뒤 고친 반 이름까지 되돌림');
+      await cap(page, `A-${width}-undo-keep-info.png`);
+    });
+  }
+
   for (const width of WIDTHS) {
     await scenario(`AI 만들기 ${width}px: 메모 → 성공 → [이 글 쓰기] → 미리보기 → 확인 요청(사실 값 안 보냄 · 가린 메모 · 임시저장 → 원본 기록 → 요청)`, async () => {
       const page = await newPage(width, { height: HEIGHT });
@@ -143,7 +271,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await toMake(page, base);
       assert.deepEqual(await page.locator('[data-step-nav] li').evaluateAll((els) => els.map((e) => e.dataset.step)), ['pick', 'info', 'make', 'preview', 'request']);
           assert.equal(await page.locator('[data-step-nav] [data-step="make"]').evaluate((e) => e.firstChild.textContent), '만들기');
-      await page.getByLabel('더 전할 말').fill(MEMO);
+      await page.getByLabel('AI 에게 전할 말').fill(MEMO);
       await page.locator('[data-ai-masked]', { hasText: '1곳' }).waitFor();
       assert.equal(await page.locator('[data-ai-tries]').getAttribute('data-ai-tries'), '3');
       await checkScreen(page, `만들기 ${width}`, width);
@@ -205,7 +333,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await evToMake(page, base);
       assert.deepEqual(await page.locator('[data-step-nav] li').evaluateAll((els) => els.map((e) => e.dataset.step)), ['pick', 'info', 'make', 'preview', 'request']);
       assert.equal(await page.locator('[data-ai-intro]').textContent(), AI_TEXT.eventIntro);
-      await page.getByLabel('더 전할 말').fill('[가짜] 주차는 건물 뒤편입니다. 문의 010-1234-5678');
+      await page.getByLabel('AI 에게 전할 말').fill('[가짜] 주차는 건물 뒤편입니다. 문의 010-1234-5678');
       await checkScreen(page, `설명회 만들기 ${width}`, width);
       await checkBar(page, `설명회 만들기 ${width}`, width, HEIGHT);
       await shot(page, `ai-event-make-${width}.png`);
@@ -267,7 +395,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     { name: 'off', reply: { ok: false, reason: 'off', code: 'template_closed', message: '[가짜] 서버 문구', run_id: null, tries_left: null, masked: 0 }, retry: false },
     { name: 'limit_google', reply: { ok: false, reason: 'limit_google', code: 'http_429', message: '[가짜] 서버 문구', run_id: 7, tries_left: 2, masked: 0 }, retry: true },
   ]) {
-    await scenario(`설명회 AI 360px 점검1220 가-2 실패(${f.name}) → 쉬운 말 · [직접 쓰기로 계속] → 직접 쓴 제목 · 본문으로 미리보기(직접 쓰는 길 그대로)`, async () => {
+    await scenario(`설명회 AI 360px 점검1220 가-2 실패(${f.name}) → 쉬운 말 · [AI 글 없이 직접 쓰기] → 직접 쓴 제목 · 본문으로 미리보기(직접 쓰는 길 그대로)`, async () => {
       const page = await newPage(360, { height: HEIGHT });
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => f.reply } });
       await evToMake(page, base);
@@ -294,21 +422,31 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
-  await scenario('설명회 AI 360px 점검1220 가-2 만들기 걸음에서 AI 없이 [다음] → 제목 · 본문 필수로 정보 걸음(AI 를 부르지 않음)', async () => {
+  // 관리자 점검 ai-side-1221 K2: AI 없이 [다음]은 [AI 글 없이 직접 쓰기]와 같은 곳(본문 칸) · 같은 꼴(오류 문구 없음)
+  await scenario('설명회 AI 360px 점검1221 K2 만들기 걸음에서 AI 없이 [다음] → [AI 글 없이 직접 쓰기]와 같게 본문 칸(오류 없음 · AI 를 부르지 않음)', async () => {
     const page = await newPage(360, { height: HEIGHT });
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [] }, functions: { 'ai-write': () => EV_PASSED(2) } });
     await evToMake(page, base);
-    const err = () => page.locator('[data-post-error]:not([hidden]), [data-field-error]').first().textContent();
+    const errN = () => page.locator('[data-post-error]:not([hidden]), [data-field-error]').count();
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute('data-field'));
+    // AI 를 쓰기 전 아래 [다음]은 진한 단추가 아니다(K1)
+    assert.equal(await page.locator('[data-post-actions] [data-action="next"]').evaluate((b) => b.classList.contains('adm-btn--primary')), false, '[다음]이 진한 단추');
+    assert.equal(await page.locator('[data-action="ai-make"]').evaluate((b) => b.classList.contains('adm-btn--primary')), true);
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.locator('[data-write-step="info"]').waitFor();
-    assert.equal(await err(), '제목을 입력하세요.');
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'title');
+    assert.equal(await errN(), 0, '오류 문구가 보입니다');
+    assert.equal(await focused(), 'body');
+    const viaNext = await page.evaluate(() => document.activeElement?.getBoundingClientRect().top);
+    // [AI 글 없이 직접 쓰기]도 같은 곳 · 같은 꼴
     await page.locator('[data-write-step="info"] [data-field="title"]').fill('[가짜] 직접 쓴 제목');
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.locator('[data-write-step="make"]').waitFor();
-    await page.getByRole('button', { name: '다음', exact: true }).click();
+    assert.equal(await page.locator('[data-ai-direct-row]').count(), 1);
+    await page.getByRole('button', { name: 'AI 글 없이 직접 쓰기' }).click();
     await page.locator('[data-write-step="info"]').waitFor();
-    assert.match(await err(), /본문\(안내 문장\)을 입력하세요/);
+    assert.equal(await errN(), 0);
+    assert.equal(await focused(), 'body');
+    assert.ok(Math.abs((await page.evaluate(() => document.activeElement?.getBoundingClientRect().top)) - viaNext) < 2, '같은 자리가 아닙니다');
     assert.equal(aiCalls(log).length, 0);
   });
 
@@ -318,7 +456,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     const gate = new Promise((r) => (release = r));
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-write': async () => (await gate, PASSED(1, 2)) } });
     await toMake(page, base);
-    await page.getByLabel('더 전할 말').fill(MEMO);
+    await page.getByLabel('AI 에게 전할 말').fill(MEMO);
     await makeBtn(page).click();
     await page.locator('[data-ai-busy]:not([hidden])', { hasText: '글을 만드는 중입니다(최대 2분)' }).waitFor();
     assert.equal(await makeBtn(page).isDisabled(), true, '만드는 중 버튼이 잠기지 않음');
@@ -332,7 +470,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await page.waitForTimeout(800);
     await page.reload();
     await page.locator('[data-write-step="make"]').waitFor();
-    assert.equal(await page.getByLabel('더 전할 말').inputValue(), '', '메모가 남음');
+    assert.equal(await page.getByLabel('AI 에게 전할 말').inputValue(), '', '메모가 남음');
     assert.equal(await page.locator('[data-ai-result]').count(), 0);
   });
 
@@ -373,7 +511,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
   for (const width of WIDTHS) {
     for (const f of FAILS) {
       const reason = f.reason ?? f.name;
-      await scenario(`AI 만들기 ${width}px 실패 ${f.name}: 1-F 문구 · ${f.retry ? '다시 누를 수 있음' : '다시 누르기 없음'} · [직접 쓰기로 계속] → 2걸음 본문`, async () => {
+      await scenario(`AI 만들기 ${width}px 실패 ${f.name}: 1-F 문구 · ${f.retry ? '다시 누를 수 있음' : '다시 누르기 없음'} · [AI 글 없이 직접 쓰기] → 2걸음 본문`, async () => {
         const page = await newPage(width, { height: HEIGHT });
         const functions = f.reply === null ? {} : { 'ai-write': () => f.reply };
         await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions });
@@ -391,7 +529,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
           await checkBar(page, `실패 ${f.name} ${width}`, width, HEIGHT);
           await shot(page, `ai-fail-${f.name}-${width}.png`);
         }
-        await page.getByRole('button', { name: '직접 쓰기로 계속' }).click();
+        await page.getByRole('button', { name: 'AI 글 없이 직접 쓰기' }).click();
         await page.locator('[data-write-step="info"]').waitFor();
         assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'body', '본문 칸에 초점');
         // 직접 쓴 글로 끝까지 갈 수 있다(만들기 걸음은 [다음]으로 지나감)
@@ -406,7 +544,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
   }
 
   for (const width of WIDTHS) {
-    await scenario(`AI 만들기 ${width}px: 자동 검사에 걸림 1 · 2번째(고칠 점) → 3번째 화면 → [직접 고쳐 쓰기]`, async () => {
+    await scenario(`AI 만들기 ${width}px: 자동 검사에 걸림 1 · 2번째(고칠 점) → 3번째 화면 → [AI 글을 고쳐 쓰기]`, async () => {
       const page = await newPage(width, { height: HEIGHT });
       let n = 0;
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-write': () => REJECTED(++n, 3 - n) } });
@@ -434,7 +572,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await checkScreen(page, `3번째 ${width}`, width);
       await checkBar(page, `3번째 ${width}`, width, HEIGHT);
       await shot(page, `ai-final-${width}.png`);
-      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      await page.getByRole('button', { name: 'AI 글을 고쳐 쓰기' }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       assert.equal(await page.locator('[data-write-step="preview"] [data-field="title"]').inputValue(), '가짜 여름 특강 안내');
       assert.equal(await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue(), '가짜 안내입니다. 토요일 오전에 시작합니다.');
@@ -485,7 +623,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     assert.match(await page.locator('[data-ai-owner]').textContent(), /기록 번호 201 · 202 · 203/);
   });
 
-  // 걸린 초안 남음 검사(총괄 결정 2026-12-08, ../ai-sources.ts leftoverHits): [직접 고쳐 쓰기]로 넣은 걸린 초안의 문장이 그대로면 요청 · 공개를 막는다
+  // 걸린 초안 남음 검사(총괄 결정 2026-12-08, ../ai-sources.ts leftoverHits): [AI 글을 고쳐 쓰기]로 넣은 걸린 초안의 문장이 그대로면 요청 · 공개를 막는다
   const writes = (log) => log.filter((l) => (l.table === 'posts' || l.table === 'post_sources') && l.method !== 'GET' && l.method !== 'HEAD');
   const toRequestStep = async (page) => {
     await page.getByRole('button', { name: '다음', exact: true }).click();
@@ -503,13 +641,13 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
   };
 
   for (const width of WIDTHS) {
-    await scenario(`걸린 초안 남음 ${width}px 운영실: [직접 고쳐 쓰기] 그대로 → 확인 요청 막음(남은 문장 목록) · 띄어쓰기만 바꿔도 막음 → 고치면 요청 · 기록에 걸린 곳`, async () => {
+    await scenario(`걸린 초안 남음 ${width}px 운영실: [AI 글을 고쳐 쓰기] 그대로 → 확인 요청 막음(남은 문장 목록) · 띄어쓰기만 바꿔도 막음 → 고치면 요청 · 기록에 걸린 곳`, async () => {
       const page = await newPage(width, { height: HEIGHT });
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => REJECTED(1, 2) } });
       await toMake(page, base);
       await makeBtn(page).click();
       await page.locator('[data-ai-result="rejected"]').waitFor();
-      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      await page.getByRole('button', { name: 'AI 글을 고쳐 쓰기' }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       await toRequestStep(page);
       const item = page.locator('[data-check-kind="ai-left"]');
@@ -559,7 +697,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await ownerToMake(page, base);
     await makeBtn(page).click();
     await page.locator('[data-ai-result="rejected"]').waitFor();
-    await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+    await page.getByRole('button', { name: 'AI 글을 고쳐 쓰기' }).click();
     await page.locator('[data-write-step="preview"]').waitFor();
     await toRequestStep(page);
     await page.locator('[data-post-actions] [data-action="publish"]').click();
@@ -580,7 +718,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     else await toMake(page, base);
     await makeBtn(page).click();
     await page.locator('[data-ai-result="rejected"]').waitFor();
-    await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+    await page.getByRole('button', { name: 'AI 글을 고쳐 쓰기' }).click();
     await page.locator('[data-write-step="preview"]').waitFor();
   };
   const leftCount = (page) => page.locator('[data-check-kind="ai-left"]').getAttribute('data-ai-left-count');
@@ -605,11 +743,11 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await page.locator('[data-ai-hits]').getAttribute('data-ai-hits'), '1');
       assert.equal(await page.locator('[data-ai-warns]').getAttribute('data-ai-warns'), '1');
       assert.equal(await page.locator('[data-ai-ask="output"] [data-ai-ask-item="한결의"]').count(), 1);
-      // 5차 새 문제 5: 답하지 않은 의심이 있으면 [직접 고쳐 쓰기]도 멈춘다 → "이름이 아닙니다"로 답한 뒤 넣는다
-      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      // 5차 새 문제 5: 답하지 않은 의심이 있으면 [AI 글을 고쳐 쓰기]도 멈춘다 → "이름이 아닙니다"로 답한 뒤 넣는다
+      await page.getByRole('button', { name: 'AI 글을 고쳐 쓰기' }).click();
       assert.equal(await stepNow(page), 'make', '답 전에 초안을 넣음');
       await page.locator('[data-ai-ask="output"] [data-ai-ask-item="한결의"]').getByRole('button', { name: '이름이 아닙니다' }).click();
-      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      await page.getByRole('button', { name: 'AI 글을 고쳐 쓰기' }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       await toRequestStep(page);
       assert.equal(await leftCount(page), '1', '토요일 문장 그대로');
@@ -633,7 +771,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       const page = await newPage(width, { height: HEIGHT });
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => PASSED(1, 2) } });
       await toMake(page, base);
-      await page.getByLabel('더 전할 말').fill(ASK_MEMO);
+      await page.getByLabel('AI 에게 전할 말').fill(ASK_MEMO);
       await makeBtn(page).click();
       await page.locator('[data-ai-ask="input"]').waitFor();
       assert.equal(aiCalls(log).length, 0, '답 없이 보냄');
@@ -691,7 +829,8 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
   };
   const free = async (page, why) => {
     assert.equal(await nextBtn(page).isDisabled(), false, `${why}: [다음]이 막힘`);
-    assert.match(await nextBtn(page).getAttribute('class'), /adm-btn--primary/, why);
+    // AI 를 쓰기 전 진한 단추는 [AI 로 글 만들기] 하나(관리자 점검 ai-side-1221 K1 — 아래 [다음]은 보조 단추)
+    assert.doesNotMatch(await nextBtn(page).getAttribute('class'), /adm-btn--primary/, why);
     assert.equal(await nextBtn(page).getAttribute('aria-describedby'), null, why);
     assert.match(await makeBtn(page).getAttribute('class'), /adm-btn--primary/, why);
   };
@@ -701,7 +840,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => PASSED(1, 2) } });
       await toMake(page, base);
       await free(page, '물음 전');
-      await page.getByLabel('더 전할 말').fill(ASK_MEMO);
+      await page.getByLabel('AI 에게 전할 말').fill(ASK_MEMO);
       await makeBtn(page).click();
       await page.locator('[data-ai-ask="input"]').waitFor();
       await held(page, '물음이 열림');
@@ -733,9 +872,9 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await shot(page, `name-hold-done-${width}.png`);
       assert.equal(aiCalls(log).length, 0);
       // 메모에서 의심 낱말을 지워도 풀린 채(물음이 사라짐)
-      await page.getByLabel('더 전할 말').fill('원장 가짜민 발표, 다해 학생 결석, 새 낱말 우가짜 발표');
+      await page.getByLabel('AI 에게 전할 말').fill('원장 가짜민 발표, 다해 학생 결석, 새 낱말 우가짜 발표');
       if (await page.locator('[data-ai-ask="input"] [data-ai-ask-answer=""]').count()) await held(page, '메모로 새 물음');
-      await page.getByLabel('더 전할 말').fill('사고력 중심 수학 심화 수업입니다.');
+      await page.getByLabel('AI 에게 전할 말').fill('사고력 중심 수학 심화 수업입니다.');
       await page.waitForFunction(() => !document.querySelector('[data-ai-ask="input"]'));
       await free(page, '물음이 사라짐');
       await nextBtn(page).click();
@@ -746,7 +885,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     const page = await newPage(360, { height: HEIGHT });
     await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => ({ ok: false, reason: 'error', code: 'upstream', message: '[가짜] 서버 문구', run_id: null, tries_left: 2, masked: 0 }) } });
     await toMake(page, base);
-    await page.getByLabel('더 전할 말').fill('담임 엄사온이 수업을 안내합니다.');
+    await page.getByLabel('AI 에게 전할 말').fill('담임 엄사온이 수업을 안내합니다.');
     await makeBtn(page).click();
     await page.locator('[data-ai-ask="input"]').waitFor();
     await held(page, '보내기 전 물음');
@@ -755,10 +894,10 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-ai-result^="failed"]').waitFor();
     assert.equal(await nextBtn(page).isDisabled(), false, '오류 뒤 [다음]이 막힘');
     // 메모에 새 의심 낱말 → 다시 막힘 → [직접 쓰기] → 주요 정보 → [다음] → 만들기: 같은 물음 · 여전히 막힘 → 답하면 풀림
-    await page.getByLabel('더 전할 말').fill('담임 엄사온이 수업을 안내합니다. 원장 여아미 인사.');
+    await page.getByLabel('AI 에게 전할 말').fill('담임 엄사온이 수업을 안내합니다. 원장 여아미 인사.');
     await page.waitForFunction(() => document.querySelectorAll('[data-ai-ask="input"] [data-ai-ask-answer=""]').length === 1);
     assert.equal(await nextBtn(page).isDisabled(), true, '새 물음인데 [다음]이 눌림');
-    await page.locator('[data-ai-result^="failed"] [data-action="ai-direct"]').click();
+    await page.locator('[data-ai-direct-row] [data-action="ai-direct"]').click();
     await page.locator('[data-write-step="info"]').waitFor();
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.locator('[data-write-step="make"] [data-ai-ask="input"]').waitFor();
@@ -805,7 +944,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       const page = await newPage(width, { height: HEIGHT });
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => PASSED(1, 2) } });
       await toMake(page, base);
-      await page.getByLabel('더 전할 말').fill('담임 엄사온이 수업을 안내합니다.');
+      await page.getByLabel('AI 에게 전할 말').fill('담임 엄사온이 수업을 안내합니다.');
       await makeBtn(page).click();
       await page.locator('[data-ai-ask="input"]').waitFor();
       await makeBtn(page).click();
@@ -821,7 +960,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await checkScreen(page, `답 전 누름 ${width}`, width);
       await shot(page, `ai-ask-first-${width}.png`);
       // 메모를 고쳐 의심 낱말을 지우면 물음 · 안내가 바로 사라진다
-      await page.getByLabel('더 전할 말').fill('사고력 중심 수학 심화 수업입니다.');
+      await page.getByLabel('AI 에게 전할 말').fill('사고력 중심 수학 심화 수업입니다.');
       await page.waitForFunction(() => !document.querySelector('[data-ai-ask="input"]') && !document.querySelector('[data-ai-ask-first]'));
       await shot(page, `ai-ask-memo-${width}.png`);
       await makeBtn(page).click();
@@ -829,18 +968,18 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       assert.equal(aiCalls(log).length, 1);
       assert.ok(!('name_answers' in aiCalls(log)[0].body), '지운 낱말의 답을 보냄');
       // 다른 의심 낱말로 바꾸면 그 낱말만 묻는다(옛 낱말 없음)
-      await page.getByLabel('더 전할 말').fill('담임 엄사온이 수업을 안내합니다.');
+      await page.getByLabel('AI 에게 전할 말').fill('담임 엄사온이 수업을 안내합니다.');
       await makeBtn(page).click();
       await page.locator('[data-ai-ask="input"]').waitFor();
-      await page.getByLabel('더 전할 말').fill('원장 여아미 인사 뒤 담임 엄사온이 안내합니다.');
+      await page.getByLabel('AI 에게 전할 말').fill('원장 여아미 인사 뒤 담임 엄사온이 안내합니다.');
       await page.waitForFunction(() => document.querySelectorAll('[data-ai-ask="input"] [data-ai-ask-item]').length === 2);
       assert.deepEqual(await page.locator('[data-ai-ask="input"] [data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['여아미', '엄사온']);
-      await page.getByLabel('더 전할 말').fill('원장 여아미 인사가 있습니다.');
+      await page.getByLabel('AI 에게 전할 말').fill('원장 여아미 인사가 있습니다.');
       await page.waitForFunction(() => document.querySelectorAll('[data-ai-ask="input"] [data-ai-ask-item]').length === 1);
       assert.deepEqual(await page.locator('[data-ai-ask="input"] [data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['여아미']);
     });
 
-    await scenario(`이름 물음 · 5차 ${width}px: 불합격 초안에 답하지 않은 AI 문장 의심이 있으면 [직접 고쳐 쓰기]도 멈추고 묻는다(알림 띠는 화면 너비 안)`, async () => {
+    await scenario(`이름 물음 · 5차 ${width}px: 불합격 초안에 답하지 않은 AI 문장 의심이 있으면 [AI 글을 고쳐 쓰기]도 멈추고 묻는다(알림 띠는 화면 너비 안)`, async () => {
       const page = await newPage(width, { height: HEIGHT });
       const warn = { rule: 'person_name_suspect', field: 'body', sentence: '원장 가짜솔 인사가 있습니다.', match: '가짜솔', why: '사람 이름일 수 있는 꼴입니다.', level: 'warn' };
       await mock(page, ref, {
@@ -852,7 +991,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await toMake(page, base);
       await makeBtn(page).click();
       await page.locator('[data-ai-result="rejected"]').waitFor();
-      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      await page.getByRole('button', { name: 'AI 글을 고쳐 쓰기' }).click();
       assert.equal(await stepNow(page), 'make', '답 전에 초안을 넣음');
       const toast = page.locator('.adm-toast');
       await toast.waitFor();
@@ -863,7 +1002,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await checkScreen(page, `AI 문장 쪽 ${width}`, width);
       await shot(page, `ai-ask-out-fix-${width}.png`);
       await askItem(page, 'output', '가짜솔').getByRole('button', { name: '이름이 아닙니다' }).click();
-      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      await page.getByRole('button', { name: 'AI 글을 고쳐 쓰기' }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
     });
   }
@@ -883,7 +1022,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       },
     });
     await toMake(page, base);
-    await page.getByLabel('더 전할 말').fill('가짜솔 메모입니다');
+    await page.getByLabel('AI 에게 전할 말').fill('가짜솔 메모입니다');
     await makeBtn(page).click();
     await askItem(page, 'input', '가짜솔').waitFor();
     assert.equal(await page.locator('[data-ai-tries]').getAttribute('data-ai-tries'), '3', '확인 필요는 횟수를 쓰지 않음');
@@ -953,10 +1092,10 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       const page = await newPage(width, { height: HEIGHT });
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => REJECTED(1, 2) } });
       await toMake(page, base);
-      await page.getByLabel('더 전할 말').fill(MEMO);
+      await page.getByLabel('AI 에게 전할 말').fill(MEMO);
       await makeBtn(page).click();
       await page.locator('[data-ai-result="rejected"]').waitFor();
-      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      await page.getByRole('button', { name: 'AI 글을 고쳐 쓰기' }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       await toRequestStep(page);
       await reloadToRequest(page);
@@ -992,10 +1131,10 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       admin: MANAGER, tables: { posts: [], post_sources: [], ai_runs: [{ id: 201, memo_masked: masked }] }, keepInserts: true, functions: { 'ai-write': () => REJECTED(1, 2) },
     });
     await toMake(page, base);
-    await page.getByLabel('더 전할 말').fill(MEMO);
+    await page.getByLabel('AI 에게 전할 말').fill(MEMO);
     await makeBtn(page).click();
     await page.locator('[data-ai-result="rejected"]').waitFor();
-    await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+    await page.getByRole('button', { name: 'AI 글을 고쳐 쓰기' }).click();
     await page.locator('[data-write-step="preview"]').waitFor();
     await toRequestStep(page);
     await reloadToRequest(page);
@@ -1228,7 +1367,7 @@ export async function aiRecoverScenarios({ scenario, newPage, ref, base, widths 
         functions: { 'ai-write': (body) => (runs.push(runRow(body, MANAGER, { id: 901 })), { http: 504, body: null }) },
       });
       await toMake(page, base);
-      await page.getByLabel('더 전할 말').fill(MEMO);
+      await page.getByLabel('AI 에게 전할 말').fill(MEMO);
       await makeBtn(page).click();
       const wait = page.locator('[data-ai-recover="started"]');
       await wait.waitFor();
@@ -1322,7 +1461,7 @@ export async function aiRecoverScenarios({ scenario, newPage, ref, base, widths 
       });
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], ai_runs: [other] }, functions: { 'ai-write': () => PASSED(1, null) } });
       await toMake(page, base);
-      await page.getByLabel('더 전할 말').fill(MEMO);
+      await page.getByLabel('AI 에게 전할 말').fill(MEMO);
       await makeBtn(page).click();
       await page.locator('[data-ai-result="passed"]').waitFor();
       assert.equal(aiCalls(log).length, 1, '요청이 다른데 부르지 않음');
@@ -1361,7 +1500,7 @@ export async function aiRecoverScenarios({ scenario, newPage, ref, base, widths 
       await page.locator('[data-post-actions] [data-action="draft"]').click();
       await page.getByText('임시저장했습니다', { exact: false }).first().waitFor();
       await page.locator('[data-write-step="make"]').waitFor();
-      await page.getByLabel('더 전할 말').fill(MEMO);
+      await page.getByLabel('AI 에게 전할 말').fill(MEMO);
       await makeBtn(page).click();
       await page.locator('[data-ai-recover-notice]').waitFor();
       assert.equal(aiCalls(log)[0].body.post_id, 501, '저장된 글 번호로 부르지 않음');

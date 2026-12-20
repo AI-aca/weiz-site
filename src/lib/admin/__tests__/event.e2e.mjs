@@ -113,12 +113,14 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-topic] input').first().fill('가짜 시험 영재원 선발 과정');
       await page.locator('[data-topics-add]').click();
       await page.locator('[data-topic] input').nth(1).fill('가짜 시험 학습 계획');
-      // 본문 없이 다음 → 만들기 걸음(AI — 관리자 점검 1220 (가) 2). AI 없이 [다음]을 누르면 본문 필수로 정보 걸음 본문 칸에서 막는다
+      // 본문 없이 다음 → 만들기 걸음(AI — 관리자 점검 1220 (가) 2). AI 없이 [다음]을 누르면 [AI 글 없이 직접 쓰기]와 같게
+      // 오류 문구 없이 정보 걸음 본문 칸으로 간다(관리자 점검 1221 K2)
       await next(page);
       await page.locator('[data-write-step="make"]').waitFor();
       await next(page);
       await page.locator('[data-write-step="info"]').waitFor();
-      assert.match(await errorText(page), /본문\(안내 문장\)을 입력하세요/);
+      assert.equal(await page.locator('[data-post-error]:not([hidden]), [data-field-error]').count(), 0, 'AI 없이 [다음]에 오류 문구가 보입니다');
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'body');
       await page.locator('[data-write-step="info"] textarea[data-field="body"]').fill('가짜 시험 안내 문장입니다.');
       await checkScreen(page, `설명회 입력 ${width}`, width);
       await checkBar(page, `설명회 입력 ${width}`, width, 844);

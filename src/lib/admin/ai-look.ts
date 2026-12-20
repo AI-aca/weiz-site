@@ -16,7 +16,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { euroRo } from '../josa.ts';
 import { AI_INPUT_LIMITS, CLASS_LOOK_LIMITS, maskInput } from '../ai-guard.ts';
-import { AI_FUNCTION, AI_WAIT_MS, maskMemo, noAnswers, readResponse, type AiResult, type AskItem, type NameAnswers } from './ai-write.ts';
+import { AI_FUNCTION, AI_WAIT_MS, MAKE_TEXT, maskMemo, noAnswers, readResponse, type AiResult, type AskItem, type NameAnswers } from './ai-write.ts';
 import { imageGroupRef, placedRefs, remapImageRefs } from './editor/format.ts';
 import { NOTE_RULE_WHY, noteRuleHits } from './note-rules.ts';
 
@@ -115,11 +115,11 @@ export const LOOK_TEXT = {
   intro: (photos: number, lines: number) =>
     `사진 ${photos}장${lines ? ` · 한 일 · 메모 ${lines}줄` : ''}${euroRo(lines ? '줄' : '장')} 글을 만듭니다. 자료가 모자라면 AI 가 먼저 묻습니다(최대 3개). AI 는 사진과 넣은 글에 없는 것을 지어 쓰지 않습니다.`,
   thin: '한 일이나 메모를 한 줄이라도 넣으면 물음이 줄고 글이 길어집니다.',
-  memoLabel: '메모',
+  memoLabel: MAKE_TEXT.memoLabel,
   memoHelp: `사진에 안 보이는 것(결과 · 학생들이 알게 된 것)을 몇 줄로 적습니다. ${AI_INPUT_LIMITS.memo}자까지. 학생 이름 · 전화번호는 적지 마세요. 이 기기에 보관하지 않습니다.`,
   make: 'AI 로 글 만들기',
-  direct: '직접 쓰기',
-  directHelp: 'AI 없이 쓰려면 [직접 쓰기]를 누르세요. 주요 정보의 본문 칸으로 갑니다.',
+  direct: MAKE_TEXT.direct,
+  directHelp: MAKE_TEXT.directHelp,
   busy: '사진을 읽고 글을 만드는 중입니다(최대 2분).',
   busyAnswers: '답을 넣어 글을 만드는 중입니다(최대 2분).',
   saving: '사진 가림 기록을 서버에 두려고 먼저 임시저장합니다.',
@@ -147,17 +147,22 @@ export const LOOK_TEXT = {
   skipAll: '모두 건너뛰고 짧게 만들기',
   skipNote: '건너뛴 곳은 빼고, 있는 사진 · 메모만으로 짧게 만듭니다.',
   answerFirst: '답하지 않은 물음이 있습니다. 고르거나 건너뛰어 주세요.',
+  /** [이 답으로 글 만들기] 바로 위 줄 — 누르기 전에 남은 물음 번호를 보인다(관리자 점검 ai-side-1221 G9) */
+  askOpenNos: (nos: readonly number[]) =>
+    nos.length ? `아직 답하지 않은 물음: ${nos.map((n) => `${n}번`).join(' · ')} — 고르거나 [모름 · 건너뛰기]를 누르세요.` : '모두 답했습니다. [이 답으로 글 만들기]를 누르세요.',
+  /** 답하지 않은 물음 카드 머리 표시 */
+  askOpenMark: '답하지 않음',
   // 결과
   resultTitle: 'AI 가 쓴 글',
   failTitle: '글을 만들지 못했습니다',
-  passed: '자동 검사를 통과했습니다. 읽어 보고 [이 글 쓰기]를 누르세요.',
+  passed: MAKE_TEXT.passed,
   short: '자료가 적어 짧게 만들었습니다. 한 일 · 메모를 더 넣고 다시 만들면 길어집니다.',
   bodyShort: (n: string) => `글이 짧습니다(${n}). 한 일이나 메모를 한두 줄 더 넣고 [다시 만들기]를 누르면 길어질 수 있습니다.`,
   unsupported: (n: number) => `넣은 자료에서 찾지 못한 낱말 ${n}곳 — 맞는지 읽어 보세요(쓰기는 막지 않습니다).`,
   names: (n: number) => `사람 이름일 수 있는 낱말 ${n}개 — 이름인지 답해 주세요. 모두 "이름 아님"이면 이 글을 쓸 수 있습니다.`,
-  namesYes: '이름이라고 답한 낱말이 든 문장은 쓸 수 없습니다. 고칠 점을 적어 다시 만들거나 [직접 고쳐 쓰기]로 고치세요.',
+  namesYes: '이름이라고 답한 낱말이 든 문장은 쓸 수 없습니다. 고칠 점을 적어 다시 만들거나 [AI 글을 고쳐 쓰기]로 고치세요.',
   rejected: (n: number) => `자동 검사에 걸린 곳 ${n}건`,
-  rejectedHelp: '걸린 문장과 이유를 보고 고칠 점을 적어 다시 만들거나, 직접 고쳐 쓰세요.',
+  rejectedHelp: '걸린 문장과 이유를 보고 고칠 점을 적어 다시 만들거나, [AI 글을 고쳐 쓰기]로 직접 고치세요.',
   unplaced: (n: number) => `사진 ${n}장은 같은 장면이거나 글에 맞지 않아 본문에 넣지 않았습니다(사진 칸에는 남아 있고 글 아래에 붙습니다).`,
   concept: 'AI 가 쓴 [참고]가 있습니다. 미리보기에서 읽고 "읽었고 맞습니다"를 눌러야 확인 요청 · 공개할 수 있습니다.',
   facts: (n: number) => `AI 가 사진에서 읽은 것 ${n}줄`,
@@ -165,11 +170,11 @@ export const LOOK_TEXT = {
   factDrop: '빼기',
   factDropped: '뺀 줄',
   use: '이 글 쓰기',
-  useHelp: '[이 글 쓰기]를 누르면 제목 · 요약 · 본문과 [참고]에 넣고 미리보기로 갑니다.',
+  useHelp: '[이 글 쓰기]를 누르면 제목 · 요약 · 본문과 [참고]에 넣고 미리보기로 갑니다. 미리보기에서 고칠 수 있습니다.',
   coverLabel: '대표 사진',
   coverAuto: (n: number) => `사진 ${n}번(AI 가 글과 가장 어울리는 사진으로 고름). [이 글 쓰기]를 누르면 대표로 지정합니다. 주요 정보의 사진 칸 [대표로]로 언제든 바꿀 수 있습니다.`,
   coverKeep: '이미 고른 대표 사진을 그대로 둡니다. 바꾸려면 주요 정보의 사진 칸에서 [대표로]를 누르세요.',
-  fixDraft: '직접 고쳐 쓰기',
+  fixDraft: MAKE_TEXT.fix,
   again: (left: number) => `고칠 점 적고 다시 만들기(남은 ${left}번)`,
   againLabel: '고칠 점',
   againHelp: `다시 만들 때 AI 가 참고합니다. ${AI_INPUT_LIMITS.againReason}자까지. 사진은 다시 보내지 않습니다.`,
@@ -206,7 +211,7 @@ export const NOTE_TEXT = {
       ? `노트 사진은 ${STUDY_NOTE_AI.photosMax}장까지 AI 에 보냅니다. 지금 ${n}장입니다. 글에 쓸 사진만 남겨 주세요.`
       : `가린 노트 사진을 ${STUDY_NOTE_AI.photosMin}장 이상 올려야 AI 로 만들 수 있습니다. 지금 ${n}장입니다.`,
   short: '자료가 적어 짧게 만들었습니다. 좋은 점 · 메모를 더 넣고 다시 만들면 내용이 늘어납니다.',
-  useHelp: '[이 글 쓰기]를 누르면 제목 · 요약 · 본문에 넣고 미리보기로 갑니다.',
+  useHelp: '[이 글 쓰기]를 누르면 제목 · 요약 · 본문 칸에 넣고 미리보기로 갑니다. 미리보기에서 고칠 수 있습니다.',
   facts: (n: number) => `AI 가 노트 사진에서 읽은 것 ${n}줄`,
 } as const;
 /** 틀에 맞는 만들기 걸음 문구 */

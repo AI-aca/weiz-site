@@ -37,7 +37,10 @@ export const ADM_TEXT = {
   topicHelp: `예: 2027학년도 과학고 자기주도학습전형 정리, ${ADMISSION_INFO_LIMITS.topic}자까지`,
   topicRequired: '어떤 내용인지 한 줄로 적어 주세요. 예: 2027학년도 과학고 자기주도학습전형 정리',
   categoryRequired: '어떤 입시인지 분류 버튼 하나를 눌러 주세요.',
-  memo: '하고 싶은 말',
+  // 다섯 흐름 같은 이름(관리자 점검 ai-side-1221 G1 — 칸 자리는 주요 정보 걸음 그대로)
+  memo: 'AI 에게 전할 말',
+  /** AI 꺼짐: AI 에게 가지 않는 칸이라 앞서 이름 그대로 */
+  memoOff: '하고 싶은 말',
   memoHelp: `예: 서류보다 면담 준비가 중요하다고 꼭 써 주세요. ${ADM_MEMO_MAX.toLocaleString('en-US')}자까지. 학생 이름 · 전화번호는 적지 마세요. 이 메모는 이 기기에 자동 보관하지 않습니다.`,
   more: '학교 · 일정 · 참고 글 더 넣기',
   moreNote: '선택',
@@ -66,7 +69,9 @@ export const ADM_TEXT = {
   full: (max: number) => `${max}개까지 넣을 수 있습니다.`,
   /** 만들기 걸음(글 만들기 screens/write.ts) */
   aiIntro: 'AI 는 제목 · 요약 · 소제목 붙은 문단을 씁니다. 일정의 날짜 · 시간은 AI 에게 보내지 않고, 넣은 그대로 일정 카드가 보여 줍니다.',
-  memoWhere: '하고 싶은 말 · 참고할 글은 주요 정보 걸음에서 넣고 고칩니다.',
+  memoWhere: 'AI 에게 전할 말 · 참고할 글은 주요 정보 걸음에서 넣고 고칩니다.',
+  /** 제목이 생기기 전 [임시저장](관리자 점검 ai-side-1221 G6 — 단추를 숨기지 않고 까닭을 알린다) */
+  draftNeedsTitle: '입시정보는 제목이 생긴 뒤에 임시저장할 수 있습니다. [AI 로 글 만들기]로 만들거나 미리보기 걸음에서 제목을 넣으세요. 쓰던 내용은 이 기기에 자동 보관됩니다.',
   previewHelp: '분류 · 학교 · 일정 · 요점 · 출처 · 사진은 2단계 주요 정보에서 고칩니다.',
 } as const;
 
@@ -288,7 +293,7 @@ export function admissionFields(o: {
   memo.value = o.memo;
   // 메모는 화면 상태에만(기기 보관본에 넣지 않음 — 콜백만)
   memo.addEventListener('input', () => o.onMemo(memo.value));
-  const memoBox = h('div', { class: 'adm-field' }, h('label', { for: memoId }, ADM_TEXT.memo, OPT()), memo, h('p', { class: 'adm-help', id: `${memoId}-help` }, ADM_TEXT.memoHelp));
+  const memoBox = h('div', { class: 'adm-field' }, h('label', { for: memoId }, o.aiOff ? ADM_TEXT.memoOff : ADM_TEXT.memo, OPT()), memo, h('p', { class: 'adm-help', id: `${memoId}-help` }, ADM_TEXT.memoHelp));
 
   // ── 펼침 칸 안: 글자 목록(학교 · 요점)
   const listBox = (key: 'schools' | 'points', legend: string, help: string, addLabel: string, one: (n: number) => string, max: number, each: number) => {

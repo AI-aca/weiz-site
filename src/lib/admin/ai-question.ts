@@ -28,12 +28,22 @@ export function questionBox(o: QuestionBoxOptions): HTMLElement {
   const t = LOOK_TEXT;
   const headId = uid('look-ask');
   const left = h('p', { class: 'adm-count', role: 'status', 'data-look-left': '' });
+  // 단추 바로 위에도 남은 물음 번호(누르기 전에 안다 — 관리자 점검 ai-side-1221 G9). 읽기 도구는 위 남은 수(role=status)만 읽는다
+  const near = h('p', { class: 'adm-help', 'data-look-left-near': '' });
   const note = h('p', { class: 'adm-help', 'data-look-skip-note': '', hidden: true }, t.skipNote);
   const warn = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-look-ask-error': '' }, t.answerFirst);
   const cards = new Map<string, HTMLElement>();
   const refresh = () => {
     const open = openQuestions(o.questions, o.picks());
     left.textContent = t.askLeft(open.length);
+    const nos = o.questions.map((q, i) => (open.includes(q) ? i + 1 : 0)).filter((n) => n > 0);
+    near.textContent = t.askOpenNos(nos);
+    near.dataset.lookLeftNear = String(nos.length);
+    for (const q of o.questions) {
+      const el = cards.get(q.id);
+      el?.toggleAttribute('data-look-open', open.includes(q));
+      el?.querySelector('[data-look-open-mark]')?.toggleAttribute('hidden', !open.includes(q));
+    }
     note.hidden = !o.questions.some((q) => o.picks()[q.id]?.skip);
     if (!open.length) warn.hidden = true;
   };
@@ -78,7 +88,13 @@ export function questionBox(o: QuestionBoxOptions): HTMLElement {
         t.skip,
       );
       el.replaceChildren(
-        h('p', { class: 'adm-look-q__text', id: qid }, h('span', { class: 'adm-look-q__no' }, `${i + 1}. `), q.text, picked(p) && p.skip ? h('span', { class: 'adm-look-q__state' }, ` — ${t.skipped}`) : null),
+        h(
+          'p',
+          { class: 'adm-look-q__text', id: qid },
+          h('span', { class: 'adm-look-q__no' }, `${i + 1}. `),
+          q.text,
+          picked(p) && p.skip ? h('span', { class: 'adm-look-q__state' }, ` — ${t.skipped}`) : h('span', { class: 'adm-look-q__state', 'data-look-open-mark': '', hidden: picked(p) }, ` — ${t.askOpenMark}`),
+        ),
         h('div', { class: 'adm-look-q__choices' }, ...choiceBtns, own, skip),
       );
       if (focus) el.querySelector<HTMLElement>(focus)?.focus();
@@ -119,6 +135,7 @@ export function questionBox(o: QuestionBoxOptions): HTMLElement {
     ...o.questions.map(card),
     note,
     warn,
+    near,
     h('div', { class: 'adm-card__actions adm-look-ask__actions' }, use, skipAll),
   );
   refresh();

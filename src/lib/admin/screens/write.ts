@@ -148,6 +148,8 @@ import {
   type AiUsed,
   type AskItem,
   type NameAnswers,
+  type AiFailReason,
+  MAKE_TEXT,
 } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
 import {
@@ -520,6 +522,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ? fromRow(withRequest(row, ereq), eventRow ? eventWithRequest(eventRow, ereq) : eventRow)
       : fromRow(row)
     : { template: null, center_id: ownCenterOr(ctx, ctx.scope), title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, event: { ...EMPTY_EVENT_FORM, target_grades: [] }, cover: null, images: [], files: [], checks: [] };
+  /** 총괄 관리자의 새 공지 센터 칸을 골랐나(아래 centerChosen) */
+  let centerPicked: boolean | null = null;
   let original = row && asking() ? mediaOf(row) : { cover: state.cover, images: state.images, files: state.files };
   /** 공개된 적이 있는 글에서 저장된 사진 · 대표 이미지를 [빼기]하면 사진 칸 아래 한 줄(저장하면 바로 지워짐 — review.ts MEDIA_DROP_TEXT) */
   let drops: ReturnType<typeof dropNotes> | null = null;
@@ -547,6 +551,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     for (const url of d.fresh) fresh.add(url);
     const saved = steps().find((s) => s.key === d.step)?.key;
     step = saved && saved !== 'pick' ? saved : 'info';
+    // 센터를 고른 표시(통합은 center_id 없음이라 따로 — 원장 결정 2026-12-21 센터 고르기, PR #291 채점 막힘 2). 이 표시가 없는 옛 보관본은
+    // 주요 정보 걸음을 넘겼으면 고른 뒤다
+    if (d.centerPicked === true || step !== 'info') centerPicked = true;
+    else if (d.centerPicked === false) centerPicked = false;
   };
   if (handoff) {
     // 자료로 만들기에서 넘어온 새 글: 기기 보관본(쓰던 글)은 make-from 화면이 먼저 물은 뒤 덮는다
@@ -677,12 +685,46 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   } = { facts: null, dropped: [], questions: null, picks: {}, memory: {}, filled: 0, sent: null, photos: [], result: null, request: null, used: null, again: '', autoTitle: '', askedBefore: false, serverAsks: [] };
   /** [참고] 빼기로 뺀 값(화면에 있는 동안 [빼기 되돌리기] — 새 AI 글을 넣으면 지움) */
   let conceptUndo: unknown = undefined;
+  /**
+   * [이 글 쓰기] · [AI 글을 고쳐 쓰기] 전의 글(미리보기 [AI 글 넣기 전으로 되돌리기] 한 번 — 관리자 점검 ai-side-1221 G10).
+   * 화면 메모리에만 둔다(기기 보관본에 넣지 않음). 되돌리면 비운다.
+   */
+  let aiUndo: {
+    title: string;
+    summary: string;
+    body: string;
+    /** 수업 살펴보기: AI 가 [참고]를 넣기 전 값(틀 자료의 concept 한 칸만 — 반 표 · 사진 확인 등 다른 칸은 되돌리지 않는다) */
+    concept?: { before: unknown };
+    cover: string | null;
+    coverAuto: boolean;
+    /** AI 가 대표 사진으로 정한 주소(정하지 않았으면 없음). 되돌릴 때 대표가 아직 이 사진일 때만 앞 값으로 */
+    coverSet?: string;
+    used: AiUsed | null;
+    usedRequest: AiRequest | null;
+    sourcesSaved: boolean;
+    lookUsed: LookRequest | null;
+  } | null = null;
+  /** 수업 살펴보기 · 학습노트 [이 글 쓰기]가 칸을 비우기 전에 이미 담아 두었다(useAi 가 다시 담지 않게) */
+  let undoTaken = false;
+  const takeUndo = (): void => {
+    aiUndo = { title: state.title, summary: state.summary, body: state.body, cover: state.cover, coverAuto, used: ai.used, usedRequest: ai.usedRequest, sourcesSaved: ai.sourcesSaved, lookUsed: look.used };
+  };
   /** 물음에 답하는 중이거나 만드는 중인가(나갈 때 한 번 알림 — 답 · 자료표는 화면 메모리에만) */
   /** 사진을 읽어 글을 만드는 틀(수업 살펴보기 · 학습노트 및 우수일기 — 관리자 점검 1220 (가) 1) */
   const isLook = (): boolean => isLookTemplate(state.template);
   const lookTpl = (): LookTemplate => (state.template === 'study_note' ? 'study_note' : 'class_look');
   const lookActive = (): boolean => isLook() && (ai.busy || (look.questions !== null && look.result === null));
   let admPanel: AdmissionPanel | null = null;
+  /**
+   * 총괄 관리자의 새 공지(개강반 · 설명회 …) 센터 칸: 처음에는 "센터를 고르세요"이고 통합은 고르는 보기 하나(원장 결정 2026-12-21 —
+   * 앞서는 통합이 기본값이라 고르지 않고 끝까지 가면 통합으로 공개됐다). 맨 위 "센터 선택"에서 센터를 골라 두고 들어오면 그 센터를 고른 것으로 본다.
+   * null = 아직 칸을 만지지 않음(저장된 글 · 센터가 이미 있으면 고른 것). 입시정보(통합 전용) · 소식지(센터 필수 칸)는 그대로.
+   * 값(centerPicked)은 보관본을 이어 쓸 때(resume)도 쓰므로 state 바로 아래에 둔다.
+   */
+  const centerChosen = (): boolean => centerPicked ?? (row !== null || state.center_id !== null);
+  const centerMustPick = (): boolean => isOwner && !row && typeOf() === 'notice' && !isAdm() && !isNl() && canPickCenter(ctx);
+  /** 센터 칸의 통합 보기 값(DB 에는 center_id null) */
+  const HUB_VALUE = 'hub';
   /**
    * 자료로 만들기 기록(post_sources.input.extract — 가린 원문 · 사실 조각, W-H). 화면 메모리에만 둔다(메모와 같은 원칙 — 기기 보관본에 넣지 않음).
    * 저장된 글은 서버 기록에서 읽어 둔다 — AI 문장 기록을 다시 쓸 때(upsert) 자료 기록이 지워지지 않게 합친다.
@@ -822,6 +864,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         consent: state.consent,
       },
       template: state.template,
+      // 총괄 관리자의 새 공지: 센터를 골랐나(통합 = center_id null 과 고르지 않음을 가름 — PR #291 채점 막힘 2)
+      ...(centerMustPick() ? { centerPicked: centerChosen() } : {}),
       // 설명회·간담회: 틀 자료(다루는 내용) 옆에 일정 입력 값을 함께 보관한다(서버에는 일정 표로 따로 간다)
       templateData: isEv() ? { ...(tdata() ?? {}), event: { ...state.event } } : withChecks(state.templateData),
       cover: state.cover,
@@ -1114,6 +1158,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (!state.template) return { message: '틀을 고르세요.', step: 'pick' };
     // 여러 센터를 맡은 센터 관리자가 "맡은 센터 전체"에서 시작한 새 글: 센터부터 고르게(센터 관리자는 통합 글을 쓰지 않는다 — DB 도 막음)
     if (!isOwner && type !== 'admission' && !state.center_id) return { message: '센터를 고르세요.', field: 'center_id', step: 'info' };
+    // 총괄 관리자의 새 공지 · 설명회: 기본값(통합) 없이 고른 뒤에만 다음으로(원장 결정 2026-12-21 — 통합도 고르는 보기, 임시저장은 된다)
+    if (!draftOnly && centerMustPick() && !centerChosen()) return { message: MAKE_TEXT.centerPick, field: 'center_id', step: 'info' };
     const soon = templateBlockText(state.template);
     if (soon) return { message: soon, step: 'pick' };
     // 메모 채우기의 노란 칸(짐작 값)을 확인하기 전에는 다음 걸음 · 확인 요청 · 공개로 가지 않는다(임시저장은 된다)
@@ -1223,9 +1269,26 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     draw(focusField);
     storeNow();
     window.scrollTo({ top: 0, behavior: 'instant' });
+    if (next === 'make') revealMake();
     // 새 걸음 제목으로 초점(걸린 칸이 있으면 그 칸 — fail 이 준다) + 알림(W5)
     announcer.textContent = stepTitle();
     if (!focusField) root.querySelector<HTMLElement>('[data-step-title]')?.focus({ preventScroll: true });
+  }
+
+  /**
+   * 만들기 걸음 첫 화면에 [AI 로 글 만들기](없으면 [AI 글 없이 직접 쓰기])가 아래 고정 줄에 가리지 않게 필요한 만큼만 내린다
+   * (관리자 점검 ai-side-1221 K1 — 360 에서 진한 [다음]이 먼저 보이던 것). 걸음 표시가 화면 위로 넘어가지 않을 만큼까지만.
+   */
+  function revealMake(): void {
+    const scope = root.querySelector<HTMLElement>('[data-write-step="make"]');
+    const target = scope?.querySelector<HTMLElement>('[data-action="ai-make"]') ?? scope?.querySelector<HTMLElement>('[data-action="ai-direct"]');
+    const bar = scope?.querySelector<HTMLElement>('[data-post-actions]');
+    if (!target || !bar) return;
+    const need = target.getBoundingClientRect().bottom + 12 - Math.min(bar.getBoundingClientRect().top, window.innerHeight);
+    if (need <= 0) return;
+    const nav = root.querySelector<HTMLElement>('[data-step-nav]');
+    const cap = nav ? Math.max(0, nav.getBoundingClientRect().top + window.scrollY - 8) : need;
+    window.scrollTo({ top: Math.min(need, cap), behavior: 'instant' });
   }
 
   /**
@@ -1448,8 +1511,51 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const scope = root.querySelector<HTMLElement>('[data-write-step="make"]');
     if (!scope) return;
     const lookOpen = scope.querySelector('[data-look-ask]') ? LOOK_ASK_HELP_ID : null;
-    applyHold(scope, holdOf(waitingAsk(scope), lookOpen), scope.querySelector<HTMLButtonElement>('[data-post-actions] [data-action="next"]'));
+    const next = scope.querySelector<HTMLButtonElement>('[data-post-actions] [data-action="next"]');
+    applyHold(scope, holdOf(waitingAsk(scope), lookOpen), next);
+    // AI 를 아직 쓰지 않은 동안 아래 [다음]은 진한 단추가 아니다(진한 단추는 [AI 로 글 만들기] — 관리자 점검 ai-side-1221 K1)
+    if (next && !aiTried()) next.classList.remove('adm-btn--primary');
   }
+  /** 이 글에서 AI 를 써 봤나(결과 · 되묻기 · 넣은 AI 글) — 아니면 만들기 걸음 [다음]은 [AI 글 없이 직접 쓰기]와 같은 길 */
+  const aiTried = (): boolean => ai.used !== null || (isLook() ? look.result !== null || look.questions !== null : ai.result !== null);
+  /**
+   * AI 없이 쓰는 길(다섯 흐름 같음 — 관리자 점검 ai-side-1221 K2): 주요 정보의 본문 칸으로(본문을 이미 썼고 제목이 비었으면 제목 칸).
+   * 오류 문구 없이 그 칸으로 초점만 옮긴다. 접힌 칸(개강반 · 입시정보의 본문 · 사진)은 펼친다.
+   */
+  function goDirect(): void {
+    const target = state.body.trim() && !state.title.trim() && !isAdm() ? 'title' : 'body';
+    go('info', target);
+    fieldEl(target)?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }
+  /**
+   * 만들기 걸음 아래 [다음]: AI 를 쓰지 않았고 본문을 아직 쓰지 않았으면 [AI 글 없이 직접 쓰기]와 같은 길, 아니면 지금처럼 검사 뒤 미리보기.
+   * 개강반은 본문 없이 반 표만으로도 글이 되므로 제목을 넣었으면 미리보기로(주요 정보 [다음]이 다시 만들기 걸음으로 와 맴돌지 않게).
+   */
+  function makeNext(): void {
+    const p = problems(false, false, true);
+    const noBody = !state.body.trim() && (state.template !== 'class_open' || !state.title.trim());
+    if (!aiTried() && (noBody || (p && (p.field === 'title' || p.field === 'body')))) return goDirect();
+    if (p) return showProblem(p);
+    go('preview');
+  }
+  /** 만들기 걸음 맨 아래(다섯 흐름 같은 자리 — [AI 로 글 만들기] 아래): AI 없이 쓰는 안내 한 줄 + 단추 */
+  const directRow = (): HTMLElement =>
+    h('div', { class: 'adm-ai__direct', 'data-ai-direct-row': '' }, h('p', { class: 'adm-help' }, MAKE_TEXT.directHelp), h('div', { class: 'adm-card__actions' }, btn(MAKE_TEXT.direct, 'ai-direct', goDirect)));
+  /** 입시정보 [임시저장]은 제목이 생기기 전에도 보이고, 누르면 까닭을 알린다(관리자 점검 ai-side-1221 G6) */
+  const draftBtn = (): HTMLButtonElement | null => (fixing() ? null : btn('임시저장', 'draft', () => (canDraft() ? void saveDraftToServer() : fail(ADM_TEXT.draftNeedsTitle))));
+  /** 총괄 관리자에게만 보이는 상자(접힘): 실패는 "자세한 오류 정보", 통과 · 걸림은 "자세한 기록 정보" — 다섯 흐름 같은 꼴(관리자 점검 ai-side-1221 G7) */
+  const ownerBox = (fail: boolean, lines: string[]): HTMLElement | null =>
+    isOwner && lines.length
+      ? h(
+          'details',
+          { class: 'adm-lock-note adm-ai__owner', 'data-ai-owner': fail ? 'fail' : 'run' },
+          h('summary', {}, `${fail ? MAKE_TEXT.ownerFail : MAKE_TEXT.ownerRun} (${AI_TEXT.ownerOnly})`),
+          ...lines.map((x) => h('p', {}, x)),
+        )
+      : null;
+  /** 실패 상자 줄(코드 · 서버 설명 · 기록 번호 — 다섯 흐름 같은 내용) */
+  const failLines = (r: { reason: AiFailReason; code?: string; message: string; run_id: number | null }): string[] =>
+    [ownerHint(r), r.code ? AI_TEXT.code(r.code) : '', r.message ? AI_TEXT.serverSays(r.message) : '', r.run_id !== null ? AI_TEXT.runIds([r.run_id]) : ''].filter(Boolean);
   /** 평소 진한 보내기 · 쓰기 단추에 표시(물음을 기다리는 동안 옅게) */
   const holdBtn = <T extends HTMLElement>(b: T): T => (b.setAttribute(HOLD_PRIMARY, ''), b);
   /**
@@ -2115,16 +2221,20 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     } else if (canPickCenter(ctx) && !isAdm()) {
       const id = uid('center');
       const hub = isOwner && type === 'notice';
+      // 통합은 기본값이 아니라 고르는 보기(원장 결정 2026-12-21). 저장된 통합 글(row)은 통합이 골라진 채로 연다
+      const pickFirst = hub && centerMustPick();
       const sel = h(
         'select',
         { id, class: 'adm-input', 'data-field': 'center_id' },
-        hub ? h('option', { value: '' }, '통합 (5개 센터 공통)') : h('option', { value: '' }, '센터를 고르세요'),
+        hub && !pickFirst ? h('option', { value: '' }, '통합 (5개 센터 공통)') : h('option', { value: '' }, '센터를 고르세요'),
+        pickFirst ? h('option', { value: HUB_VALUE }, '통합 (5개 센터 공통)') : null,
         pickableCenters(ctx).map((c) => h('option', { value: c.id }, c.name)),
       );
-      sel.value = state.center_id ?? '';
+      sel.value = state.center_id ?? (pickFirst && centerChosen() ? HUB_VALUE : '');
       sel.disabled = centerLocked();
       sel.addEventListener('change', () => {
-        state.center_id = sel.value || null;
+        if (pickFirst) centerPicked = sel.value !== '';
+        state.center_id = sel.value && sel.value !== HUB_VALUE ? sel.value : null;
         // 지난 글 목록은 센터마다(다시 열면 새 센터 것으로 읽는다)
         past.rows = null;
         past.error = '';
@@ -2143,7 +2253,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
               ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.'
               : null;
       // 공지 · 설명회의 센터는 "통합"도 고르는 값이라 비움이 아니다 — 표시 없음(총괄 결정 D3 보고). 센터 관리자(여러 센터)는 통합이 없어 필수
-      form.append(field('센터', id, sel, help, type === 'story' || !isOwner || undefined));
+      form.append(field('센터', id, sel, help, type === 'story' || !isOwner || pickFirst || undefined));
     }
 
     const titleId = uid('title');
@@ -2376,7 +2486,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (manage) form.append(manage);
     const buttons = [
       row ? null : btn('이전', 'prev', () => leave('pick')),
-      canDraft() ? btn('임시저장', 'draft', () => void saveDraftToServer()) : null,
+      draftBtn(),
       // 설명회·간담회·행사: 본문을 직접 썼으면 지금처럼 미리보기로(직접 쓰는 길 그대로), 비었으면 만들기 걸음(AI — 관리자 점검 1220 (가) 2)
       // 본문을 직접 쓴 설명회 · 학습노트는 만들기 걸음을 건너뛴다(직접 쓰기 길의 걸음 수 그대로 — PR #288 채점 감점 "걸음 +1")
       btn('다음', 'next', () => leave(aiTemplate(state.template) && !((isEv() || state.template === 'study_note') && state.body.trim()) ? 'make' : 'preview'), true),
@@ -2698,22 +2808,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         { class: 'adm-section', 'aria-labelledby': 'write-ai' },
         h('h2', { class: 'adm-h2', id: 'write-ai' }, AI_OFF_TEXT.direct),
         aiOffBox(AI_OFF_TEXT.make),
-        h('div', { class: 'adm-card__actions' }, btn(AI_OFF_TEXT.direct, 'ai-direct', () => go('info', 'body'))),
+        h('div', { class: 'adm-card__actions' }, btn(AI_OFF_TEXT.direct, 'ai-direct', goDirect)),
       ),
     );
     root.append(scope);
-    mountFooter(
-      scope,
-      footer([
-        btn('이전', 'prev', () => go('info')),
-        ...(canDraft() ? [btn('임시저장', 'draft', () => void saveDraftToServer())] : []),
-        btn('다음', 'next', () => {
-          const p = problems(false, false, true);
-          if (p) return showProblem(p);
-          go('preview');
-        }, true),
-      ]),
-    );
+    mountFooter(scope, footer([btn('이전', 'prev', () => go('info')), draftBtn(), btn('다음', 'next', makeNext, true)].filter((b): b is HTMLButtonElement => b !== null)));
   }
 
   function drawMake(): void {
@@ -2826,19 +2925,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       );
       scope.append(box);
     }
+    scope.append(directRow());
     root.append(scope);
-    mountFooter(
-      scope,
-      footer([
-        btn('이전', 'prev', () => go('info')),
-        ...(canDraft() ? [btn('임시저장', 'draft', () => void saveDraftToServer())] : []),
-        btn('다음', 'next', () => {
-          const p = problems(false, false, true);
-          if (p) return showProblem(p);
-          go('preview');
-        }, true),
-      ]),
-    );
+    mountFooter(scope, footer([btn('이전', 'prev', () => go('info')), draftBtn(), btn('다음', 'next', makeNext, aiTried())].filter((b): b is HTMLButtonElement => b !== null)));
     syncHold();
   }
 
@@ -2992,25 +3081,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         ),
       );
     }
-    box.append(
-      h('p', { class: 'adm-count', role: 'status', 'data-ai-busy': '', hidden: true }, t.busy),
-      // 실패 칸에는 [직접 쓰기로 계속]이 있어 아래 [직접 쓰기]는 두지 않는다(같은 단추 둘)
-      ...(r?.kind === 'failed' ? [] : [h('p', { class: 'adm-help' }, t.directHelp), h('div', { class: 'adm-card__actions' }, btn(t.direct, 'ai-direct', () => go('info', 'body')))]),
-    );
-    scope.append(box);
+    box.append(h('p', { class: 'adm-count', role: 'status', 'data-ai-busy': '', hidden: true }, t.busy));
+    // AI 없이 쓰는 줄은 어느 상황(처음 · 물음 · 고장 · 걸림)이든 맨 아래 한 곳(다섯 흐름 같음 — 관리자 점검 ai-side-1221 G3)
+    scope.append(box, directRow());
     root.append(scope);
-    mountFooter(
-      scope,
-      footer([
-        btn('이전', 'prev', () => go('info')),
-        ...(canDraft() ? [btn('임시저장', 'draft', () => void saveDraftToServer())] : []),
-        btn('다음', 'next', () => {
-          const p = problems(false, false, true);
-          if (p) return showProblem(p);
-          go('preview');
-        }, true),
-      ]),
-    );
+    mountFooter(scope, footer([btn('이전', 'prev', () => go('info')), draftBtn(), btn('다음', 'next', makeNext, aiTried())].filter((b): b is HTMLButtonElement => b !== null)));
     // 되묻기 · 이름 물음이 답을 기다리는 동안 [다음]은 옅게 · 막힘(../ask-hold.ts — 자료로 만들기 [읽기]와 같은 방식)
     syncHold();
   }
@@ -3024,13 +3099,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       add(
         h('h2', { class: 'adm-h2', id: 'write-ai-r', tabindex: -1, 'data-ai-result-title': '' }, t.failTitle),
         h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-fail': r.reason, 'data-look-code': r.code ?? '' }, lookFailText(r) ?? failText(r)),
-        isOwner ? h('div', { class: 'adm-lock-note', 'data-ai-owner': '' }, h('p', { class: 'adm-progress__t' }, AI_TEXT.ownerOnly), h('p', {}, ownerHint(r)), r.code ? h('p', {}, AI_TEXT.code(r.code)) : null) : null,
-        h(
-          'div',
-          { class: 'adm-card__actions' },
-          lookPhotoFix(r.code) ? btn(t.fixPhotos, 'look-photos', () => go('info', 'photos')) : null,
-          btn(AI_TEXT.direct, 'ai-direct', () => go('info', 'body')),
-        ),
+        ownerBox(true, failLines(r)),
+        // AI 없이 쓰는 단추는 만들기 걸음 맨 아래 한 곳(directRow — 다섯 흐름 같은 자리 · 이름, 관리자 점검 ai-side-1221 G3)
+        lookPhotoFix(r.code) ? h('div', { class: 'adm-card__actions' }, btn(t.fixPhotos, 'look-photos', () => go('info', 'photos'))) : null,
       );
       return box;
     }
@@ -3099,7 +3170,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             ? holdBtn(btn(t.use, 'ai-use', () => (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)), true))
             : btn(t.fixDraft, 'ai-fix', () => lookUse(r, false)),
       ),
-      isOwner ? h('div', { class: 'adm-lock-note', 'data-ai-owner': '' }, h('p', { class: 'adm-progress__t' }, AI_TEXT.ownerOnly), h('p', {}, AI_TEXT.runIds(ai.runIds)), r.mode ? h('p', {}, AI_TEXT.mode(r.mode)) : null) : null,
+      ownerBox(false, [AI_TEXT.runIds(ai.runIds), r.mode ? AI_TEXT.mode(r.mode) : ''].filter(Boolean)),
     );
     return box;
   }
@@ -3323,14 +3394,20 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const title = state.title === look.autoTitle ? '' : state.title;
     const has = [title, state.summary, state.body].some((x) => x.trim());
     if (has && !window.confirm(LOOK_TEXT.replaceAsk)) return;
+    takeUndo();
+    undoTaken = true;
     const imgs = (photos?.images() ?? state.images).map((i) => i.url);
     const placed = lookPlace(r.draft.body, look.photos, imgs);
-    if (lookTpl() === 'class_look') state.templateData = withLookConcept(state.templateData, r.draft.concept);
+    if (lookTpl() === 'class_look') {
+      if (aiUndo) aiUndo.concept = { before: (state.templateData as Record<string, unknown> | null)?.concept };
+      state.templateData = withLookConcept(state.templateData, r.draft.concept);
+    }
     conceptUndo = undefined;
     // 대표 사진(Item 147 후속): 사람이 고른 대표 · 저장된 글의 대표는 그대로, 비었거나 앞서 자동 지정한 것이면 AI 가 고른 사진(주소로 맞춤)
     if (!coverManual()) {
       const cover = resolveLookCover(r.draft.cover_index, look.photos, imgs);
       if (cover) {
+        if (aiUndo && cover !== state.cover) aiUndo.coverSet = cover;
         state.cover = cover;
         coverAuto = true;
         photos?.redraw();
@@ -3383,17 +3460,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const title = h('h2', { class: 'adm-h2', id: 'write-ai-r', tabindex: -1, 'data-ai-result-title': '' }, r.kind === 'failed' ? AI_TEXT.failTitle : AI_TEXT.resultTitle);
     box.append(title);
     const add = (...xs: (HTMLElement | null)[]) => box.append(...xs.filter((x): x is HTMLElement => x !== null));
-    const direct = () => btn(AI_TEXT.direct, 'ai-direct', () => go('info', 'body'));
-    const ownerBox = (lines: string[]) =>
-      isOwner && lines.length
-        ? h('div', { class: 'adm-lock-note', 'data-ai-owner': '' }, h('p', { class: 'adm-progress__t' }, AI_TEXT.ownerOnly), ...lines.map((x) => h('p', {}, x)))
-        : null;
     if (r.kind === 'failed') {
-      add(
-        h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-fail': r.reason }, failText(r)),
-        ownerBox([ownerHint(r), r.code ? AI_TEXT.code(r.code) : '', r.message ? AI_TEXT.serverSays(r.message) : '', r.run_id !== null ? AI_TEXT.runIds([r.run_id]) : ''].filter(Boolean)),
-        h('div', { class: 'adm-card__actions' }, direct()),
-      );
+      // [AI 글 없이 직접 쓰기]는 만들기 걸음 맨 아래 한 곳(directRow)
+      add(h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-fail': r.reason }, failText(r)), ownerBox(true, failLines(r)));
       return box;
     }
     // 의심(사람 이름일 수 있음)은 낱말마다 묻는다(PR #89 4차): "이름입니다"면 걸림으로, "이름이 아닙니다"면 알림이 사라진다
@@ -3432,7 +3501,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         allowedBox,
         h('p', { class: 'adm-help' }, AI_TEXT.useHelp),
         h('div', { class: 'adm-card__actions' }, holdBtn(btn(AI_TEXT.use, 'ai-use', () => (openAsks(r.asks, ai.answers).length ? (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)) : useAi(r.draft, true)), true))),
-        ownerBox([r.run_id !== null ? AI_TEXT.runIds([r.run_id]) : '', r.mode ? AI_TEXT.mode(r.mode) : ''].filter(Boolean)),
+        ownerBox(false, [r.run_id !== null ? AI_TEXT.runIds([r.run_id]) : '', r.mode ? AI_TEXT.mode(r.mode) : ''].filter(Boolean)),
       );
       return box;
     }
@@ -3454,8 +3523,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       toneWarnBox(r.toneWarns),
       dl,
       allowedBox,
-      h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.fixDraft, 'ai-fix', () => (openAsks(r.asks, ai.answers).length ? (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)) : useAi(r.draft, false, savedHits(r.hits, ai.answers.names), savedDraft(r.draft, r.hits, ai.answers.names)))), final ? direct() : null),
-      ownerBox(final ? [AI_TEXT.runIds(ai.runIds)] : r.run_id !== null ? [AI_TEXT.runIds([r.run_id])] : []),
+      h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.fixDraft, 'ai-fix', () => (openAsks(r.asks, ai.answers).length ? (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)) : useAi(r.draft, false, savedHits(r.hits, ai.answers.names), savedDraft(r.draft, r.hits, ai.answers.names))))),
+      ownerBox(false, final ? [AI_TEXT.runIds(ai.runIds)] : r.run_id !== null ? [AI_TEXT.runIds([r.run_id])] : []),
     );
     return box;
   }
@@ -3604,6 +3673,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const has = [state.title, state.summary, state.body].some((x) => x.trim());
     const same = state.title === draft.title && state.summary === draft.summary && state.body === draft.body;
     if (has && !same && !window.confirm(AI_TEXT.replaceAsk)) return;
+    if (!undoTaken) takeUndo();
+    undoTaken = false;
     state.title = draft.title;
     state.summary = draft.summary;
     state.body = draft.body;
@@ -3617,6 +3688,40 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     adm.refChecked = false;
     changed();
     go('preview');
+  }
+
+  /**
+   * 미리보기 [AI 글 넣기 전으로 되돌리기](한 번): [이 글 쓰기]가 덮어쓴 칸만 넣기 전으로 — 제목 · 요약 · 본문 · AI 문장 기록,
+   * 수업 살펴보기는 [참고] 한 칸과 AI 가 정한 대표 사진(아직 그 사진일 때만). 그 뒤 사람이 고친 반 표 · 사진 · 다른 칸은 그대로(PR #291 채점 막힘 1)
+   */
+  function undoAi(): void {
+    const u = aiUndo;
+    if (!u || !window.confirm(MAKE_TEXT.undoAsk)) return;
+    state.title = u.title;
+    state.summary = u.summary;
+    state.body = u.body;
+    if (u.concept) {
+      const td = { ...((state.templateData as Record<string, unknown> | null) ?? {}) };
+      if (u.concept.before === undefined) delete td.concept;
+      else td.concept = u.concept.before;
+      state.templateData = td;
+    }
+    const urls = (photos?.images() ?? state.images).map((i) => i.url);
+    if (u.coverSet !== undefined && state.cover === u.coverSet && (u.cover === null || urls.includes(u.cover))) {
+      state.cover = u.cover;
+      coverAuto = u.coverAuto;
+      photos?.redraw();
+    }
+    ai.used = u.used;
+    ai.usedRequest = u.usedRequest;
+    ai.sourcesSaved = u.sourcesSaved;
+    look.used = u.lookUsed;
+    aiUndo = null;
+    conceptUndo = undefined;
+    changed();
+    draw();
+    toast(MAKE_TEXT.undone);
+    root.querySelector<HTMLElement>('[data-write-step="preview"] [data-field="title"]')?.focus();
   }
 
   /** AI 문장을 쓴 글의 운영실 원본(post_sources) 기록. 실패하면 오류 글자를 돌려준다. */
@@ -3786,6 +3891,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
               ? '글 맨 위 상자 · 목록 · 사진은 2단계 주요 정보에서 고칩니다.'
               : '사진은 2단계 주요 정보에서 고칩니다.',
         ),
+        aiUndo
+          ? h(
+              'div',
+              { class: 'adm-ai__direct', 'data-ai-undo': '' },
+              h('p', { class: 'adm-help' }, MAKE_TEXT.undoHelp),
+              h('div', {}, h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-action': 'ai-undo', onclick: undoAi }, MAKE_TEXT.undo)),
+            )
+          : null,
         h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info') }, '주요 정보 고치기'),
       ),
       isEv() ? eventSummary() : null,
@@ -3824,6 +3937,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     scope.append(h('div', { class: 'adm-write-main' }, pane ?? notice('미리보기를 보려면 센터를 먼저 고르세요.', 'error')), side);
     const wrap = h('div', { 'data-write-step': 'preview' }, scope);
+    // [참고]를 확인하기 전이면 아래 [다음] 바로 위에 까닭(누르기 전에 안다)
+    const conceptWait = state.template === 'class_look' && problems(false)?.field === 'concept';
     root.append(wrap);
     mountFooter(
       wrap,
@@ -3832,10 +3947,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         ...(fixing() || asking() ? [] : [btn('임시저장', 'draft', () => void saveDraftToServer())]),
         btn('다음', 'next', () => {
           const p = problems(false);
-          if (p) return showProblem(p);
-          go('request');
+          if (!p) return go('request');
+          showProblem(p);
+          // [참고] 확인 전: 확인 칸으로 데려간다(관리자 점검 ai-side-1221 G5 — 칸이 화면 위쪽에 있어 누른 뒤 무엇이 막혔는지 보이게)
+          if (p.field === 'concept') fieldEl('concept')?.scrollIntoView({ block: 'center', behavior: 'instant' });
         }, true),
-      ], isNl() ? '' : '고친 문장은 확인 요청 때 같은 자동 검사를 다시 거칩니다.'),
+      ], isNl() ? '' : conceptWait ? MAKE_TEXT.conceptWait : '고친 문장은 확인 요청 때 같은 자동 검사를 다시 거칩니다.'),
     );
     // 입시정보: AI 가 쓴 이름 · 값 확인 + [문장에서 찾기](미리보기 iframe 에 밑줄 — 저장하지 않음, 1-F)
     if (isAdm() && ai.used?.allowed) {
