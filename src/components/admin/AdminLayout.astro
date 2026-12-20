@@ -2916,6 +2916,33 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     justify-self: start;
   }
 
+  /* 만들기 걸음 맨 위: 상태 줄과 "AI 로 글 만들기" 제목 사이를 줄인다(관리자 점검 ai-side-1221 G11 — 16 + 16 + 32px 빈 곳) */
+  .adm-ai > .adm-status-line {
+    margin-bottom: 0;
+  }
+
+  .adm-ai > .adm-status-line + .adm-section {
+    margin-top: 0;
+  }
+
+  .adm-ai__direct {
+    display: grid;
+    gap: 8px;
+  }
+
+  .adm-ai__direct > .adm-help {
+    margin: 0;
+  }
+
+  /* 총괄 관리자에게만 보이는 접힌 상자(관리자 점검 ai-side-1221 G7) */
+  .adm-ai__owner > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    font-weight: 600;
+  }
+
   .adm-ai__sentence {
     display: block;
     color: var(--c-muted);
