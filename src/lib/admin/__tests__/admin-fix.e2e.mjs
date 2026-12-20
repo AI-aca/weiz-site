@@ -332,8 +332,9 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
       const fit = await school.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, w: Math.round(el.getBoundingClientRect().width) }));
       console.log(`  X4 ${width}px 학교 칸 ${fit.w}px(글자 ${fit.sw} · 칸 안 ${fit.cw})`);
       assert.ok(fit.sw <= fit.cw, `학교 칸에서 "가짜고등학교"가 잘립니다(${fit.sw} > ${fit.cw})`);
-      // 과목 · 학년 칸도 잘리지 않는다(고침 5차 권고 3 — 4차 360 과목 칸 60px 에서 "공통수학1"이 잘림)
-      for (const [k, val] of [['subject', '공통수학1'], ['grade', '중2'], ['score', '100']]) {
+      // 과목 · 학년 칸도 잘리지 않는다(고침 5차 권고 3 — 4차 360 과목 칸 60px 에서 "공통수학1"이 잘림,
+      // 점검 1220 나-4 — 옛 360 학년 칸 44px 에서 "예비중1"이 잘림)
+      for (const [k, val] of [['subject', '공통수학1'], ['grade', '중2'], ['grade', '예비중1'], ['score', '100'], ['name', '김도윤']]) {
         const box = added.locator(`[data-roster-field="${k}"]`);
         await box.fill(val);
         const m = await box.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, w: Math.round(el.getBoundingClientRect().width) }));
@@ -342,6 +343,11 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
       }
       const dropW = Math.round(await added.locator('.adm-roster__drop').evaluate((el) => el.getBoundingClientRect().width));
       assert.ok(dropW >= (width < 768 ? 48 : 44), `[빼기] 폭 ${dropW}px`);
+      // 학년 칸 누름 자리 44px 이상, 명단 줄이 묶음 밖으로 넘치지 않는다(점검 1220 나-4)
+      const gradeBox = await added.locator('[data-roster-field="grade"]').boundingBox();
+      assert.ok(gradeBox.width >= 44 && gradeBox.height >= 44, `학년 칸 ${Math.round(gradeBox.width)}×${Math.round(gradeBox.height)}px`);
+      const over = await added.evaluate((row) => [...row.querySelectorAll('input, select, button')].filter((el) => el.getBoundingClientRect().right > row.getBoundingClientRect().right + 0.5).map((el) => el.getAttribute('data-roster-field') || el.className));
+      assert.deepEqual(over, [], `명단 줄 밖으로 넘친 칸: ${over.join(', ')}`);
       await checkScreen(page, `X4 ${width}`, width);
     });
   }
