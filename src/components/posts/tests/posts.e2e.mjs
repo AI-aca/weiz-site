@@ -1706,6 +1706,9 @@ test('일정 상세 마감 · 끝남 · 공개 끝남 안내 아래 일정 목�
       await page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
       assert.deepEqual(await list(page), [{ text: '설명회·간담회·행사 일정 보기 →', href: '/events/?center=songdo', h: 44 }], `${width} ${id.slice(-3)}`);
       assert.equal(await page.locator('#event [data-ev="box"] .post-ev__note').count(), 1);
+      // 안내는 한 번만 말한다: 바로 아래 링크가 목록으로 가므로 "일정 목록에서 확인해 주세요"를 붙이지 않는다(PR #279 채점 권고 3)
+      const note = (await page.locator('#event [data-ev="box"] .post-ev__note').textContent()).trim();
+      assert.match(note, id === EV_CLOSED ? /^신청이 마감되었습니다\.$/ : /^이 \S+는 끝났습니다\.$/, `${width} ${id.slice(-3)} 안내: ${note}`);
       if (width === 360) await page.locator('#event [data-ev="box"]').screenshot({ path: path.join(SHOTS, `event-detail-list-${id.slice(-3)}-360.png`) });
       assert.deepEqual(errors, []);
       await context.close();
@@ -1719,6 +1722,7 @@ test('일정 상세 마감 · 끝남 · 공개 끝남 안내 아래 일정 목�
     const gone = await openEv(`/events/${EV_OPEN}/`, { width, events: 'empty' });
     await gone.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
     assert.deepEqual(await list(gone.page), [{ text: '설명회·간담회·행사 일정 보기 →', href: '/events/', h: 44 }]);
+    assert.equal((await gone.page.locator('#event [data-ev="box"] .post-ev__note').textContent()).trim(), '공개가 끝난 일정입니다.');
     await gone.context.close();
     // 글 안 상자는 그대로(링크는 글 맨 아래)
     const post = await openEv('/songdo/notices/232/', { width });
@@ -1738,7 +1742,7 @@ test('설명회 상세(/events/{id}/) 다시 읽기: 빈 응답은 공개 끝남
     };
   };
   const gone = await openEv(`/events/${EV_OPEN}/`, { events: 'empty' });
-  assert.deepEqual(await detail(gone.page), { state: '공개 끝남', reserveHidden: true, gone: '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.' });
+  assert.deepEqual(await detail(gone.page), { state: '공개 끝남', reserveHidden: true, gone: '공개가 끝난 일정입니다.' });
   await gone.page.screenshot({ path: path.join(SHOTS, 'event-detail-gone-360.png'), fullPage: true });
   await gone.context.close();
   for (const events of ['abort', '500', 'ok']) {

@@ -1011,6 +1011,10 @@ test('일정 표시: 사이트 날짜 표기 하나(NOTATION · formatKoDate) �
   assert.equal(eventStateText(e, 'past'), '끝난 행사입니다');
   assert.equal(eventNoteText({ kind: 'briefing' }, 'past'), '이 설명회는 끝났습니다. 다음 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.');
   assert.equal(eventNoteText(e, 'open'), null);
+  // 바로 아래 일정 목록 링크가 있는 칸(일정 상세)은 첫 문장만(PR #279 채점 권고 3)
+  assert.equal(eventNoteText({ kind: 'briefing' }, 'past', true), '이 설명회는 끝났습니다.');
+  assert.equal(eventNoteText(e, 'closed', true), '신청이 마감되었습니다.');
+  assert.equal(eventNoteText(e, 'open', true), null);
   assert.deepEqual(EVENT_KIND_LABEL, { briefing: '설명회', meeting: '간담회', other: '행사' });
   assert.equal(eventReserveHref(e), `/reserve/?type=event&event=${EV.id}&center=songdo`);
   assert.equal(eventReserveHref({ ...e, center_id: null }), `/reserve/?type=event&event=${EV.id}`);
