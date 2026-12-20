@@ -22,6 +22,10 @@ import {
   remapClassMarks,
   planEventFill,
   setClassValue,
+  EVENT_TITLE_KEY,
+  GUESS_SHORT,
+  MISSING_HINT,
+  markLabel,
   type FillMark,
   type MarkKey,
 } from '../editor/memo-fill.ts';
@@ -216,6 +220,41 @@ test('설명회: 날짜만 있으면 일시를 지어내지 않는다, 손으로
   assert.equal(plan.next.location, '[가짜] 손 장소');
   assert.equal(plan.marks.get(eventMarkKey('location'))?.state, 'differs');
   assert.ok(plan.notes.some((n) => n.startsWith('일시:')), plan.notes.join('\n'));
+});
+
+test('설명회 제목(관리자 점검 1220 (가) 7): 행사 이름 줄 → 제목(짐작 아님), 한 줄에 섞였으면 떼어 낸 이름을 노란 칸, 못 찾으면 missing + 무엇을 넣을지', () => {
+  // 행사 이름만 든 줄
+  let ev = readEvent('겨울방학 영재원 대비 설명회\n12월 27일 토 오후 2시\n송도센터 3층 세미나실\n초5~중1 학부모 정원 30명', BASE);
+  assert.equal(ev.title?.value, '겨울방학 영재원 대비 설명회');
+  assert.deepEqual(ev.title?.guess, []);
+  let plan = planEventFill(EMPTY_EVENT_FORM, ev, BASE.base, { title: '' });
+  assert.equal(plan.title, '겨울방학 영재원 대비 설명회');
+  assert.equal(plan.marks.get(EVENT_TITLE_KEY)?.state, 'filled');
+  // 한 줄에 날짜 · 시각 · 장소 · 정원과 섞임: 값을 빼고 이름만, 노란 칸
+  ev = readEvent('12/27(토) 14:00 겨울방학 입시 설명회, 장소 송도센터 세미나실, 정원 30명', BASE);
+  assert.equal(ev.title?.value, '겨울방학 입시 설명회');
+  assert.deepEqual(ev.title?.guess, ['title']);
+  plan = planEventFill(EMPTY_EVENT_FORM, ev, BASE.base, { title: '' });
+  assert.equal(plan.title, '겨울방학 입시 설명회');
+  assert.equal(plan.marks.get(EVENT_TITLE_KEY)?.state, 'guess');
+  assert.ok(openGuesses(plan.marks, (k) => (k === EVENT_TITLE_KEY ? plan.title : '')).includes(EVENT_TITLE_KEY), '확인 전에는 다음 걸음으로 가지 않는다');
+  assert.equal(GUESS_SHORT.title, '제목 짐작');
+  // 이름표 줄
+  assert.equal(readEvent('제목: 신입생 학부모 간담회\n1월 10일 10시', BASE).title?.value, '신입생 학부모 간담회');
+  // 손으로 넣은 제목은 덮지 않는다
+  plan = planEventFill(EMPTY_EVENT_FORM, readEvent('겨울방학 입시 설명회\n1월 10일 10시', BASE), BASE.base, { title: '[가짜] 손 제목' });
+  assert.equal(plan.title, '[가짜] 손 제목');
+  assert.equal(plan.marks.get(EVENT_TITLE_KEY)?.state, 'differs');
+  // 행사 이름이 없는 메모: 지어내지 않고 missing, 화면은 무엇을 넣을지 알린다
+  ev = readEvent('1월 16일 토 10시반 3층 강의실 중1~2 학부모 정원 30명', BASE);
+  assert.equal(ev.title, undefined);
+  plan = planEventFill(EMPTY_EVENT_FORM, ev, BASE.base, { title: '' });
+  assert.equal(plan.title, '');
+  assert.equal(plan.marks.get(EVENT_TITLE_KEY)?.state, 'missing');
+  assert.match(MISSING_HINT[EVENT_TITLE_KEY], /^메모에서 행사 이름\(설명회 · 간담회 · 행사 …\)을 찾지 못했습니다\. 제목 칸에 적어 주세요\. 예: /);
+  assert.equal(markLabel(EVENT_TITLE_KEY), '제목');
+  // 보관본의 노란 칸에도 제목이 남는다(키 꼴)
+  assert.deepEqual(pendingFrom([{ key: EVENT_TITLE_KEY, value: '겨울방학 입시 설명회', guess: ['title'] }]), [{ key: 'ev.title', value: '겨울방학 입시 설명회', guess: ['title'] }]);
 });
 
 test('daysText · setClassValue: 요일 순서와 되돌림', () => {

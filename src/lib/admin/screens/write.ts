@@ -75,6 +75,7 @@ import {
   setClassValue,
   daysText,
   EVENT_FILL_KEYS as EVENT_FILL,
+  EVENT_TITLE_KEY,
   pendingFrom,
   pendingOf,
   planClassFill,
@@ -712,7 +713,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   const fill: {
     memo: string;
     marks: Map<MarkKey, FillMark>;
-    undo: { templateData: unknown; event: EventForm } | null;
+    undo: { templateData: unknown; event: EventForm; title: string } | null;
     /** [노란 칸 모두 맞음]으로 확인한 칸(되돌리기용). 채우기 · 되돌리기를 다시 하면 비운다 */
     okAll: MarkKey[] | null;
     /** counts 가 있으면 결과 줄은 남은 노란 칸 수로 그릴 때마다 다시 만든다(paintFill — [맞음] · 고치기 뒤 줄어든다) */
@@ -786,6 +787,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   /** 메모 채우기 표시가 가리키는 칸의 지금 값(칸이 없으면 null — 그 표시는 쓰지 않는다) */
   function markValue(key: MarkKey): string | null {
+    // 설명회 제목은 글 제목(state.title — 관리자 점검 1220 (가) 7)
+    if (key === EVENT_TITLE_KEY) return isEv() ? state.title.trim() : null;
     if (key.startsWith('ev.')) return isEv() ? eventValue(state.event, key.slice(3) as EventFillKey) : null;
     const m = /^(\d+)\.([a-z_]+)$/.exec(key);
     if (!m || state.template !== 'class_open') return null;
@@ -1705,7 +1708,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function focusMarkField(key: MarkKey): HTMLElement | null {
     const m = /^(\d+)\.([a-z_]+)$/.exec(key);
     if (m) return classes?.focusField(Number(m[1]), m[2] as ClassMarkKey) ?? null;
-    const el = root.querySelector<HTMLElement>(`[data-field="ev_${key.slice(3)}"]`);
+    const el = root.querySelector<HTMLElement>(key === EVENT_TITLE_KEY ? '[data-field="title"]' : `[data-field="ev_${key.slice(3)}"]`);
     openFolds(el);
     el?.focus();
     return el;
@@ -1728,6 +1731,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       if (!r) return;
       setClassValue(r, cm[2] as ClassMarkKey, m.value);
       state.templateData = classData(rows);
+    } else if (key === EVENT_TITLE_KEY) {
+      state.title = m.value;
     } else {
       state.event[key.slice(3) as EventFillKey] = m.value;
     }
@@ -1754,6 +1759,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const before = {
       templateData: state.templateData === null || state.templateData === undefined ? null : structuredClone(state.templateData),
       event: { ...state.event, target_grades: [...state.event.target_grades] },
+      title: state.title,
     };
     let plan: { filled: number; guesses: number; differs: number; notes: string[]; marks: Map<MarkKey, FillMark> };
     let cut = 0;
@@ -1765,8 +1771,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       }
       cut = ev.read.cut;
       // 잠긴 동안은 대상 학년 · 재원생 대상을 건드리지 않는다(막음 #2) — 대상 글은 학년째 덧붙이는 말 칸에
-      const p = planEventFill(state.event, ev, base, { targetLocked: targetLocked() });
+      const p = planEventFill(state.event, ev, base, { targetLocked: targetLocked(), title: state.title });
       state.event = p.next;
+      // 제목도 메모의 행사 이름으로(빈 제목만 — 줄에서 떼어 냈으면 노란 칸, 못 찾으면 제목 칸에 무엇을 넣을지 알림)
+      state.title = p.title;
       enrolledHint = p.enrolledHint ? 'memo' : '';
       plan = p;
     } else {
@@ -1794,6 +1802,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (!fill.undo) return;
     state.templateData = fill.undo.templateData;
     state.event = { ...fill.undo.event };
+    state.title = fill.undo.title;
     fill.undo = null;
     fill.okAll = null;
     fill.marks = new Map();
@@ -2132,11 +2141,20 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const title = h('input', { id: titleId, type: 'text', class: 'adm-input', maxlength: 200, value: state.title, 'data-field': 'title', enterkeyhint: 'next' });
     title.addEventListener('input', () => {
       state.title = title.value;
+      if (isEv()) {
+        paintMark(EVENT_TITLE_KEY);
+        paintFill();
+      }
       changed();
     });
     const aiTitle = aiTemplate(state.template) && !aiOff;
     // 입시정보는 제목 칸을 두지 않는다(필수 두 칸 + 메모만 — 제목은 AI 가 쓰고 미리보기에서 고친다)
-    if (!isAdm()) form.append(field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : aiTitle ? AI_TEXT.titleHelp : null, true));
+    if (!isAdm()) {
+      const titleField = field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : aiTitle ? AI_TEXT.titleHelp : null, true);
+      form.append(titleField);
+      // 설명회: 메모 채우기 표시(노란 칸 · 메모에 없음 + 무엇을 넣을지)
+      if (isEv()) slotMark(EVENT_TITLE_KEY, titleField, () => state.title.trim());
+    }
     const evFields = isEv() ? eventFields() : null;
     if (evFields) form.append(...evFields.main);
 
