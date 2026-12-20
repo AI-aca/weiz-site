@@ -495,7 +495,8 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       h(
         'div',
         { class: 'adm-dialog__head' },
-        h('h2', { id: titleId, class: 'adm-dialog__title' }, isNew ? '합격 실적 한 줄 넣기' : '합격 실적 고치기'),
+        // 잠긴 줄([열어 보기] — 운영실이 공개 중인 줄을 연 창)은 "보기", 고칠 수 있는 창은 "고치기"(설명회 창과 같은 꼴 — 다듬기 14)
+        h('h2', { id: titleId, class: 'adm-dialog__title' }, isNew ? '합격 실적 한 줄 넣기' : locked ? '합격 실적 보기' : '합격 실적 고치기'),
         h('button', { type: 'button', class: 'adm-btn adm-btn--icon', 'aria-label': '닫기', onclick: () => dialog.close() }, '×'),
       ),
       form,
