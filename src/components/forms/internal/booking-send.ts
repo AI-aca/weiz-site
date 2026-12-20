@@ -17,6 +17,7 @@ import {
 } from '../../../lib/booking';
 import { allowRepeat, closedDayRejectText, rememberSubmit, showSummary, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows } from '../../../lib/booking-more';
 import { setNotice, setSending, showResult, storage, value } from './form-client';
+import { phoneParts } from '../../../lib/booking-phone';
 
 export * from '../../../lib/booking-more';
 
@@ -84,7 +85,8 @@ export async function sendBooking(c: {
   const reason = form.querySelector<HTMLElement>('[data-submit-reason]');
   const generic = form.querySelector<HTMLElement>('[data-submit-generic]');
   if (reason) {
-    reason.textContent = rejected ?? '';
+    // 정원 마감 안내의 센터 번호는 한 덩어리(방문자 점검 1220 가-1)
+    reason.replaceChildren(...phoneParts(rejected ?? '', c.centerPhone));
     reason.hidden = !rejected;
   }
   if (generic) generic.hidden = Boolean(rejected);

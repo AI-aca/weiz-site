@@ -322,7 +322,7 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
     <div class="bf-notice bf-full" data-submit-error role="alert" hidden>
       <p data-submit-reason hidden></p>
       <p data-submit-generic>
-        잠시 후 다시 시도해 주세요. 급하시면 <span data-center-phone-text>{preset ? phoneOf(preset) : '센터 전화'}</span><span data-center-phone-josa>{euroRo(preset ? phoneOf(preset) : '센터 전화')}</span> 연락 주세요.
+        잠시 후 다시 시도해 주세요. 급하시면 <span class="bf-phone" data-center-phone-text>{preset ? phoneOf(preset) : '센터 전화'}</span><span data-center-phone-josa>{euroRo(preset ? phoneOf(preset) : '센터 전화')}</span> 연락 주세요.
       </p>
       <div class="bf-actions">
         <Button variant="secondary" href={preset?.phone ? telHref(preset.phone) : '#'} data-center-phone-link hidden={!preset?.phone}>
@@ -344,15 +344,12 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
     {/* 방금 보낸 내용(센터 · 예약 종류 · 학생 이름 · 희망 날짜 · 시간 또는 일정 · 일시 · 장소) — 화면에만 그린다(주소 · 저장소에 남기지 않음, lib/booking-more.ts) */}
     <dl class="bf-summary" data-booking-summary hidden></dl>
     <p class="bf-result__body">
-      예약을 바꾸거나 취소하시려면 <span data-center-name>{preset?.name ?? '센터'}</span>(<span data-center-phone-text>{preset ? phoneOf(preset) : '센터 전화'}</span>)<span data-center-phone-josa>{euroRo(preset ? phoneOf(preset) : '센터 전화')}</span> 전화해 주세요.
+      예약을 바꾸거나 취소하시려면 <span data-center-name>{preset?.name ?? '센터'}</span>(<span class="bf-phone" data-center-phone-text>{preset ? phoneOf(preset) : '센터 전화'}</span>)<span data-center-phone-josa>{euroRo(preset ? phoneOf(preset) : '센터 전화')}</span> 전화해 주세요.
     </p>
     <div class="bf-actions">
       <Button href={preset?.phone ? telHref(preset.phone) : '#'} data-center-phone-link hidden={!preset?.phone}>
         센터 전화 걸기
       </Button>
-      <span class="bf-phone-empty" data-center-phone-empty hidden={!preset || Boolean(preset.phone)}>
-        <span data-center-phone-text>{preset ? phoneOf(preset) : ''}</span>
-      </span>
       {/* 형제 · 남매: 보호자 연락처 · 센터 · 예약 종류 · 일정은 그대로 두고 학생 칸만 비운 양식으로 */}
       <Button variant="secondary" data-another>다른 자녀 예약하기</Button>
       <Button variant="secondary" href={homeHref}>홈으로</Button>
