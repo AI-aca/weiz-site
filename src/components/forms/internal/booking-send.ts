@@ -7,15 +7,13 @@
 import {
   eventRejectText,
   fetchUpcomingEvents,
-  readLastSubmit,
   spamCheck,
   submitInquiry,
   toInquiryRow,
-  writeLastSubmit,
   type InquiryInput,
   type UpcomingEvent,
 } from '../../../lib/booking';
-import { allowRepeat, closedDayRejectText, rememberSubmit, showSummary, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows } from '../../../lib/booking-more';
+import { closedDayRejectText, rememberSubmit, repeatBlock, showSummary, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows } from '../../../lib/booking-more';
 import { setNotice, setSending, showResult, storage, value } from './form-client';
 
 export * from '../../../lib/booking-more';
@@ -49,19 +47,20 @@ export async function sendBooking(c: {
   const row = toInquiryRow(input);
   const store = storage();
   const now = Date.now();
+  // 1분 안에 같은 예약(학생 이름 · 종류 · 일정 · 센터가 모두 같음)만 막는다 — 다른 화면 · 새로 연 화면에서 보낸 것도 견준다(방문자 점검 1220 가-1)
+  const block = repeatBlock(row, now, store);
   const verdict = spamCheck({
     honeypot: value(form, 'website'),
     loadedAt: c.loadedAt,
     now,
-    // 이 화면에서 보낸 것과 내용이 모두 다르면(다른 자녀) 1분 제한을 보지 않는다(1분 안 건수 상한). 같은 내용 · 새로 고친 화면은 전처럼 막는다
-    lastSubmitAt: allowRepeat(row, now) ? null : readLastSubmit(store),
+    lastSubmitAt: block ? now : null,
   });
   if (verdict === 'honeypot') {
     showResult(form, result);
     return;
   }
   if (verdict === 'too-fast' || verdict === 'repeat') {
-    setNotice(c.notice, verdict === 'too-fast' ? NOTICE.tooFast : NOTICE.repeat);
+    setNotice(c.notice, verdict === 'too-fast' ? NOTICE.tooFast : block === 'many' ? NOTICE.many : NOTICE.repeat);
     return;
   }
 
@@ -70,8 +69,7 @@ export async function sendBooking(c: {
   setSending(c.submit, false, '예약 중…');
 
   if (outcome.ok) {
-    writeLastSubmit(store, Date.now());
-    rememberSubmit(row);
+    rememberSubmit(row, Date.now(), store);
     if (result) showSummary(result, summaryRows(row, c.centerName, c.picked ? summaryEvent(c.picked) : null));
     showResult(form, result);
     return;

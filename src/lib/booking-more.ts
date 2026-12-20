@@ -8,7 +8,8 @@
  *   칸이 없는 DB · 아직 고르지 않은 센터(null)는 운영 요일 글(centers.hours, 예: "월–금 · 토 운영 (일 정기휴무)" — 지금 다섯 센터 모두 이 값)에서 읽는다. 요일을 코드에 적어 두지 않는다.
  *   글에서 읽을 수 없으면(null) 막지 않는다.
  * - 시간은 한국 시간(UTC+9 고정, 서머타임 없음 — post-event.ts 와 같은 셈)으로 판정한다. 기기 시간대와 상관없다.
- * - 개인정보(학생 이름 · 연락처)는 화면(textContent)과 이 조각의 변수에만 둔다. 주소 · 저장소(localStorage 등)에 쓰지 않는다.
+ * - 개인정보(학생 이름 · 연락처)는 화면(textContent)과 이 조각의 변수에만 둔다. 주소 · 저장소(localStorage 등)에 쓰지 않는다
+ *   (1분 다시 보내기 견주기는 비교용 값의 해시와 시각만 저장소에 둔다 — repeatBlock).
  */
 import { eunNeun, euroRo } from './josa.ts';
 import { EVENT_KIND_LABEL, eventWhenText, type EventKind } from './post-event.ts';
@@ -82,7 +83,10 @@ export function closedWeekdaysColumn(v: unknown): number[] | null {
 /** 스팸 1단계에 걸렸을 때: 네 예약 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 예약 창)이 같은 말을 쓴다 */
 export const SUBMIT_NOTICE = {
   tooFast: '입력 내용을 확인한 뒤 잠시 후 다시 눌러 주세요.',
-  repeat: '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.',
+  // 같은 예약을 1분 안에 다시 누름 — 지금 누른 것이 들어가지 않았음을 앞에 둔다(방문자 점검 1220 가-1)
+  repeat: '같은 예약을 방금 보내셨습니다. 이 예약은 다시 보내지 않았습니다. 고쳐서 다시 보내시려면 1분 뒤에 눌러 주세요.',
+  // 1분 안에 여러 건(SIBLING_MAX_PER_MINUTE)을 보냄
+  many: '1분 안에 예약을 여러 건 보내셨습니다. 이 예약은 보내지 않았습니다. 1분 뒤에 다시 눌러 주세요.',
 } as const;
 
 /**
@@ -398,42 +402,85 @@ export function showSummary(result: HTMLElement, rows: readonly [string, string]
 // ── 다시 보내기 · 다른 자녀 ──────────────────────────────
 
 /**
- * 이 화면에서 접수한 내용(메모리만 — 새로 고치면 사라지고, 그때는 1분 제한이 전처럼 막는다).
- * sent: 보낸 내용 열쇠 전부(A → B → A 처럼 번갈아도 같은 내용은 막는다). sentAt: 보낸 시각(1분 안 건수 상한).
+ * 1분 안에 보낸 예약의 요약(방문자 점검 1220 가-1): 다른 화면 · 새로 연 화면에서도 견주려고 저장소(RECENT_SUBMIT_KEY)에 둔다.
+ * 요약은 비교용 값(예약 종류 · 센터 · 학생 이름 · 일정)을 이어 붙인 글의 해시와 보낸 시각뿐이다 — 이름 · 연락처 글자는 남기지 않는다.
+ * 저장소가 막힌 브라우저(사생활 보호 모드 등)에서는 이 화면 메모리(recentMemo)만으로 견준다.
+ * 서버(inquiries)에는 중복 막기 규칙이 없다(일정 정원 · 휴무 검사뿐) — 같은 예약 1분 막기는 이 브라우저 쪽 하나다.
  */
-let lastKey: string | null = null;
-const sent = new Set<string>();
-let sentAt: number[] = [];
+export const RECENT_SUBMIT_KEY = 'weiz.booking.recent';
+const RECENT_MS = 60_000;
+interface Recent {
+  at: number;
+  k: string;
+}
+let recentMemo: Recent[] = [];
 
-/** 1분 안에 이 화면에서 보낼 수 있는 건수(처음 1건 + 다른 자녀 3건). 넘으면 1분 제한을 전처럼 따른다(독립 채점 #254 권고 4) */
+/** 1분 안에 보낼 수 있는 건수(처음 1건 + 다른 예약 3건 — 화면을 가리지 않고 센다). 넘으면 1분 막는다(독립 채점 #254 권고 4) */
 export const SIBLING_MAX_PER_MINUTE = 4;
 
-/** 보낸 행 → 비교 열쇠 */
-export function submitKey(row: InquiryRow): string {
-  return JSON.stringify(row);
+/** 53비트 글 해시(cyrb53) — 비교용(되돌릴 수 없게 요약만 남긴다) */
+function hash(s: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
-export function rememberSubmit(row: InquiryRow, now: number = Date.now()): void {
-  lastKey = submitKey(row);
-  sent.add(lastKey);
-  sentAt = [...sentAt.filter((t) => now - t < 60_000), now];
+/** 보낸 행 → 비교 열쇠: 학생 이름 · 예약 종류 · 일정(설명회는 일정 id, 진단 테스트 · 상담은 희망 날짜 · 시간) · 센터 가운데 하나라도 다르면 다른 열쇠 */
+export function submitKey(row: InquiryRow): string {
+  const name = (row.student_name ?? '').normalize('NFC').replace(/\s+/g, '');
+  return hash([row.kind, row.center_id, name, row.event_id ?? '', row.preferred_date ?? '', row.preferred_time ?? ''].join('\u0001'));
+}
+
+function readRecent(store: Pick<Storage, 'getItem'> | null, now: number): Recent[] {
+  let saved: Recent[] = [];
+  try {
+    const v: unknown = JSON.parse(store?.getItem(RECENT_SUBMIT_KEY) ?? '[]');
+    if (Array.isArray(v)) saved = v.filter((r): r is Recent => typeof r?.at === 'number' && typeof r?.k === 'string');
+  } catch {
+    saved = [];
+  }
+  const seen = new Set<string>();
+  return [...recentMemo, ...saved].filter((r) => {
+    const id = `${r.at}:${r.k}`;
+    if (seen.has(id) || now - r.at < 0 || now - r.at >= RECENT_MS) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+/** 접수된 예약을 기억한다(1분 지난 것은 지운다) */
+export function rememberSubmit(row: InquiryRow, now: number = Date.now(), store: Pick<Storage, 'getItem' | 'setItem'> | null = null): void {
+  const list = [...readRecent(store, now), { at: now, k: submitKey(row) }];
+  recentMemo = list;
+  try {
+    store?.setItem(RECENT_SUBMIT_KEY, JSON.stringify(list));
+  } catch {
+    // 저장 실패는 무시한다(이 화면 메모리로만 견준다)
+  }
 }
 
 /**
- * 1분 다시 보내기 제한(spamCheck 'repeat')을 넘겨도 되는지: 이 화면에서 보낸 것과 내용이 모두 다르고(다른 자녀 — 학생 이름이 다름 등)
- * 1분 안에 보낸 건수가 상한보다 적을 때만 넘긴다. 같은 내용(앞서 보낸 어느 것과도) · 이 화면에서 보낸 기록이 없음(새로 고침 · 다른 탭) ·
- * 상한에 닿음이면 전처럼 막는다.
+ * 1분 다시 보내기 제한: 'same' — 1분 안에 같은 예약(학생 이름 · 종류 · 일정 · 센터가 모두 같음)을 보냄(A → B → A 도),
+ * 'many' — 1분 안에 SIBLING_MAX_PER_MINUTE 건을 보냄, null — 보낸다. 다른 화면 · 새로 연 화면에서 보낸 것도 견준다.
+ * spamCheck 에는 막을 때 lastSubmitAt=지금, 보낼 때 null 을 넘긴다.
  */
-export function allowRepeat(row: InquiryRow, now: number = Date.now()): boolean {
-  if (lastKey === null || sent.has(submitKey(row))) return false;
-  return sentAt.filter((t) => now - t < 60_000).length < SIBLING_MAX_PER_MINUTE;
+export function repeatBlock(row: InquiryRow, now: number = Date.now(), store: Pick<Storage, 'getItem'> | null = null): 'same' | 'many' | null {
+  const list = readRecent(store, now);
+  const k = submitKey(row);
+  if (list.some((r) => r.k === k)) return 'same';
+  return list.length >= SIBLING_MAX_PER_MINUTE ? 'many' : null;
 }
 
-/** 시험용: 기억 지우기 */
+/** 시험용: 이 화면 기억 지우기(저장소는 그대로) */
 export function forgetSubmit(): void {
-  lastKey = null;
-  sent.clear();
-  sentAt = [];
+  recentMemo = [];
 }
 
 /**

@@ -22,6 +22,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_HOURS_MON_CLOSED, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
 import { inspectFormGaps } from '../../../../scripts/verify.mjs';
+import { RECENT_SUBMIT_KEY, submitKey } from '../../../lib/booking-more.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.RESERVE_PORT ?? 4397);
@@ -1338,6 +1339,12 @@ async function openFive(place, kind, opts = {}, { subject = true } = {}) {
   return { ...r, form };
 }
 const fiveText = (loc) => loc.evaluate((el) => el.textContent.replace(/\s+/g, ' ').trim());
+/** 양식에 든 값으로 만든 1분 견주기 열쇠(lib/booking-more submitKey — 학생 이름만 바꿔 다른 예약을 만든다) */
+async function fiveKey(form, studentName) {
+  const v = async (n) => ((await form.locator(`[name="${n}"]`).count()) ? form.locator(`[name="${n}"]`).first().inputValue() : '');
+  const kind = await v('kind');
+  return submitKey({ kind, center_id: await v('center_id'), student_name: studentName, event_id: kind === 'event' ? await v('event_id') : null, preferred_date: kind === 'event' ? null : await v('preferred_date'), preferred_time: kind === 'event' ? null : await v('preferred_time') });
+}
 /** 실패 글에 붙이는 진단(보내기 실패 콘솔 글 · 끊긴 요청 · 다시 고른 일 · 보낸 POST 수) */
 const fiveWhy = (r) => ` [POST ${r.posts.length}건${r.sendLog.length ? ` · ${r.sendLog.join(' | ')}` : ''}]`;
 
@@ -1395,15 +1402,27 @@ test('예약 다섯 곳 · 같은 가짜 거절(마감 · 정원 · 정기 휴�
       assert.equal(await form.locator('[data-submit-generic]').isHidden(), true, `${where} 정기 휴무: "잠시 후 다시" 숨김`);
       await context.close();
     }
-    // 4) 1분 안 다시 보내기: 보내지 않고 같은 안내(일정 목록 창은 참석으로)
-    {
+    // 4) 1분 안 다시 보내기(방문자 점검 1220 가-1): 다른 화면에서 1분 안에 보낸 예약의 요약(해시)이 저장소에 있을 때 —
+    //    같은 예약(학생 이름 · 종류 · 일정 · 센터가 같음)은 보내지 않고 "이 예약은 다시 보내지 않았습니다" 안내, 다른 학생은 바로 보낸다.
+    //    옛 1분 기록(weiz.booking.lastSubmit)도 함께 넣는다 — 고치기 전에는 이것만 보고 내용과 상관없이 막았다
+    for (const same of [true, false]) {
       const kind = place.key === 'events' ? 'event' : 'test';
       const { page, form, context, posts } = await openFive(place, kind);
-      await page.evaluate(() => localStorage.setItem('weiz.booking.lastSubmit', String(Date.now())));
+      const k = await fiveKey(form, same ? '가짜학생' : '가짜동생');
+      await page.evaluate(([key, hash]) => {
+        localStorage.setItem('weiz.booking.lastSubmit', String(Date.now()));
+        localStorage.setItem(key, JSON.stringify([{ at: Date.now() - 5_000, k: hash }]));
+      }, [RECENT_SUBMIT_KEY, k]);
       await form.locator('[data-submit]').click();
-      await form.locator('[data-form-notice]:not([hidden])').waitFor();
-      assert.equal(await fiveText(form.locator('[data-form-notice]')), '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.', `${where} 1분`);
-      assert.equal(posts.length, 0, `${where} 1분: 보내지 않음`);
+      if (same) {
+        await form.locator('[data-form-notice]:not([hidden])').waitFor();
+        assert.equal(await fiveText(form.locator('[data-form-notice]')), '같은 예약을 방금 보내셨습니다. 이 예약은 다시 보내지 않았습니다. 고쳐서 다시 보내시려면 1분 뒤에 눌러 주세요.', `${where} 1분 같은 예약`);
+        assert.equal(posts.length, 0, `${where} 1분 같은 예약: 보내지 않음`);
+      } else {
+        await page.waitForFunction(() => [...document.querySelectorAll('[data-booking-result], .pmr [data-result], [data-reserve-result]')].some((el) => !el.hidden) || [...document.querySelectorAll('[data-form-notice]')].some((el) => !el.hidden), null, { timeout: STALL_WAIT_MS });
+        assert.equal(await form.locator('[data-form-notice]').isHidden(), true, `${where} 1분 다른 학생: 막는 안내 없음 — ${await fiveText(form.locator('[data-form-notice]')).catch(() => '')}`);
+        assert.equal(posts.length, 1, `${where} 1분 다른 학생: 바로 보냄${fiveWhy({ posts, sendLog: [] })}`);
+      }
       await context.close();
     }
     // 5) 서버 오류(500): 까닭 줄은 숨고 "잠시 후 다시 시도 … 연락 주세요." — 다섯 곳 같은 글

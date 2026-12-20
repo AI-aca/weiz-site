@@ -54,7 +54,10 @@ test('정기 휴무 거절 · 스팸 1단계: 네 곳이 같은 함수 · 같은
   }
   assert.match(post, /eventRejectInPost\(outcome\.error/);
   assert.match(send, /eventRejectText\(outcome\.error/);
-  assert.equal(SUBMIT_NOTICE.repeat, '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.');
+  // 지금 누른 것이 들어가지 않았음을 분명히(방문자 점검 1220 가-1)
+  assert.equal(SUBMIT_NOTICE.repeat, '같은 예약을 방금 보내셨습니다. 이 예약은 다시 보내지 않았습니다. 고쳐서 다시 보내시려면 1분 뒤에 눌러 주세요.');
+  assert.equal(SUBMIT_NOTICE.many, '1분 안에 예약을 여러 건 보내셨습니다. 이 예약은 보내지 않았습니다. 1분 뒤에 다시 눌러 주세요.');
+  for (const s of [send, post]) assert.match(s, /block === 'many' \? NOTICE\.many : NOTICE\.repeat/, '두 곳이 같은 갈래');
 });
 
 test('정기 휴무 거절: 센터 이름에 빈칸이 있어도 통째로(채점 #269 W3)', () => {

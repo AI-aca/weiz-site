@@ -21,13 +21,10 @@ import {
   EVENT_FULL_DB,
   isValidPhone,
   normalizePhone,
-  readLastSubmit,
   spamCheck,
   submitInquiry,
   toInquiryRow,
   validateInquiry,
-  writeLastSubmit,
-  LAST_SUBMIT_KEY,
   type InquiryInput,
 } from '../../../lib/booking.ts';
 import * as booking from '../../../lib/booking.ts';
@@ -194,25 +191,6 @@ test('스팸 1단계: 허니팟 · 3초 · 1분', () => {
   assert.equal(spamCheck({ honeypot: '', loadedAt: t0, now: t0 + 3_000, lastSubmitAt: null }), 'ok');
   assert.equal(spamCheck({ honeypot: '', loadedAt: t0, now: t0 + 10_000, lastSubmitAt: t0 + 9_000 }), 'repeat');
   assert.equal(spamCheck({ honeypot: '', loadedAt: t0, now: t0 + 70_000, lastSubmitAt: t0 + 9_000 }), 'ok');
-});
-
-test('마지막 제출 시각 저장: 저장소가 막혀도 예외 없음', () => {
-  const map = new Map<string, string>();
-  const store = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
-  writeLastSubmit(store, 123);
-  assert.equal(map.get(LAST_SUBMIT_KEY), '123');
-  assert.equal(readLastSubmit(store), 123);
-  const broken = {
-    getItem: () => {
-      throw new Error('blocked');
-    },
-    setItem: () => {
-      throw new Error('blocked');
-    },
-  };
-  assert.equal(readLastSubmit(broken), null);
-  assert.doesNotThrow(() => writeLastSubmit(broken, 1));
-  assert.equal(readLastSubmit(null), null);
 });
 
 /** .from(table).insert(row) 만 흉내 내는 가짜 클라이언트. select 를 부르면 실패시킨다. */

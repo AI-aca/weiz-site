@@ -314,12 +314,11 @@ export function toInquiryRow(input: InquiryInput): InquiryRow {
 
 export const MIN_FILL_MS = 3_000;
 export const RESUBMIT_MS = 60_000;
-export const LAST_SUBMIT_KEY = 'weiz.booking.lastSubmit';
 
 /**
  * - honeypot: 숨은 website 칸이 채워짐 → 보내지 않고 성공 화면만 보여 준다(봇에게 차단 사실을 알리지 않음).
  * - too-fast: 페이지 진입 후 3초 안에 제출.
- * - repeat: 같은 브라우저에서 1분 안에 다시 제출.
+ * - repeat: 1분 안에 같은 예약을 다시 제출(lastSubmitAt — 견주기는 lib/booking-more repeatBlock, 방문자 점검 1220 가-1).
  */
 export type SpamVerdict = 'ok' | 'honeypot' | 'too-fast' | 'repeat';
 
@@ -334,25 +333,6 @@ export function spamCheck(args: {
   if (args.lastSubmitAt !== null && args.now - args.lastSubmitAt >= 0 && args.now - args.lastSubmitAt < RESUBMIT_MS)
     return 'repeat';
   return 'ok';
-}
-
-/** 저장소 접근이 막힌 브라우저(사생활 보호 모드 등)에서는 null/무시. */
-export function readLastSubmit(storage: Pick<Storage, 'getItem'> | null): number | null {
-  try {
-    const raw = storage?.getItem(LAST_SUBMIT_KEY);
-    const n = raw ? Number(raw) : NaN;
-    return Number.isFinite(n) ? n : null;
-  } catch {
-    return null;
-  }
-}
-
-export function writeLastSubmit(storage: Pick<Storage, 'setItem'> | null, now: number): void {
-  try {
-    storage?.setItem(LAST_SUBMIT_KEY, String(now));
-  } catch {
-    // 저장 실패는 무시한다(1분 차단만 빠진다).
-  }
 }
 
 // ── 제출 · 조회 ───────────────────────────────────────────
