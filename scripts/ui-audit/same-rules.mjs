@@ -33,6 +33,8 @@ export const INTENDED = {
   more: {
     '실적 전체 보기 →': '숫자판을 다 본 뒤 누르게 구역 끝(docs/04 2절 · docs/05 2절, 통합 · 센터 서로 같음). 모양은 다른 [전체 보기 →]와 같은 흰 테두리 알약(.more-link — 노랑은 예약 행동에만, 화면 통일 2026-12-19)',
     '학년별 과정표 보기 →': '다른 페이지(통합 메인 과정표)로 가는 링크, 센터 과정 칸 머리 아래(분할 배치)',
+    '신청 받는 설명회·간담회·행사 ○건 · 일정 보기→':
+      '센터 메인 실적 머리 위 일정 한 줄(통합 점검 2 6-1) — 그 센터의 신청 받는 일정 수를 알리고 일정 목록으로 가는 글자 링크(새 구역 · 카드 아님, 0건이면 없음). 건수는 자료에 따라 바뀌어 숫자 자리를 ○ 로 맞춘다(moreKey)',
     '전체 공지사항 보기 →': '통합 공지 띠 오른쪽 "전체 →"(보이는 글자, 뒤는 화면 읽기용) — 맨 위 한 줄 띠 꼴(docs/04), 다른 쪽으로 가는 더 보기라 →(화면 통일 2026-12-19)',
   },
   chips: {
@@ -75,6 +77,8 @@ export const KICKER_PAIRS = [
 ];
 // /songdo/#results 는 "송도센터 · 역대 누적"(통합 "다섯 개 센터 · 역대 누적" 과 같은 꼴, 총괄 5 — scope-label.ts centerResultsLabel)
 
+/** 더 보기 글자 허용 목록 열쇠: 건수 같은 숫자는 ○ 로(자료에 따라 바뀌는 숫자) */
+const moreKey = (text) => text.replace(/\d+/g, '○');
 const noKicker = (key) => Object.keys(INTENDED.noKicker).some((k) => (k.endsWith('/') ? key.startsWith(`${k}#`) : key === k));
 
 /** 카드 줄 구역(머리 아래 가운데 "전체 보기 →" 하나, 카드 차례로 올라옴) */
@@ -211,7 +215,7 @@ export function checkSame(v) {
         // 더 보기
         for (const m of s.more ?? []) {
           checks += 1;
-          if (m.text !== MORE_TEXT && !INTENDED.more[m.text]) fails.push(`더 보기 글자: ${key}@${width} "${m.text}" — "${MORE_TEXT}" 로 쓰거나 INTENDED.more 에 이유를 적으세요`);
+          if (m.text !== MORE_TEXT && !INTENDED.more[m.text] && !INTENDED.more[moreKey(m.text)]) fails.push(`더 보기 글자: ${key}@${width} "${m.text}" — "${MORE_TEXT}" 로 쓰거나 INTENDED.more 에 이유를 적으세요`);
         }
         if (CARD_ROWS.includes(key)) {
           checks += 1;
