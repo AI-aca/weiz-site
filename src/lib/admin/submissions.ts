@@ -93,6 +93,8 @@ export interface SubmissionApi {
   eventId(): string;
   /** 지금 상태 단추에 보이는 상태(묶음 확인 뒤에는 불참 포함) */
   statuses(): readonly Option[];
+  /** 상태 목록이 바뀌면(묶음 확인 답이 창을 연 뒤에 옴) 부를 함수를 건다. 돌려받은 함수로 뗀다(창을 닫을 때) */
+  onStatuses(fn: () => void): () => void;
   /** 목록을 처음부터 다시 읽는다 */
   reload(): Promise<void>;
   /** 글자 찾기로 찾는다(찾기 칸에 넣고 다시 읽는다 — 열린 상세 창은 닫는다). 찾는 글은 요청 · 주소에 싣지 않는다(찾기 설정 그대로) */
@@ -228,6 +230,12 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   const gate = config.gate;
   /** 칩 · 상태 단추에 보일 상태: 묶음이 있어야 보이는 상태(불참)는 서버 확인 뒤에 더한다(묶음 없는 DB 에서는 끝까지 없음) */
   let statuses: readonly Option[] = gate ? config.statuses.filter((s) => !gate.newStatuses.includes(s.value)) : config.statuses;
+  /** 열린 창(상세 · 한꺼번에 표시)이 상태 목록이 바뀔 때 단추를 다시 그리게 — 창을 연 순간의 목록에 묶이지 않는다(PR #280 채점 R2) */
+  const statusWatchers = new Set<() => void>();
+  const watchStatuses = (fn: () => void): (() => void) => {
+    statusWatchers.add(fn);
+    return () => void statusWatchers.delete(fn);
+  };
   /** 내려받기 단추: 총괄 관리자는 처음부터(지금처럼), 센터 관리자는 서버가 허락하면(gate) */
   let canExport = ctx.isOwner;
   let status = statuses.some((s) => s.value === initialStatus) ? (initialStatus as string) : '';
@@ -276,6 +284,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   const api: SubmissionApi = {
     eventId: () => find?.eventId?.() ?? '',
     statuses: () => statuses,
+    onStatuses: watchStatuses,
     reload: () => load(true),
     search: (text: string) => {
       if (!find?.setText) return;
@@ -297,6 +306,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       void load(true);
     }
     renderChips();
+    for (const fn of [...statusWatchers]) fn();
     if (r.allowed && !canExport) {
       canExport = true;
       newRow.append(exportBtn);
@@ -1048,8 +1058,11 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       ),
     );
     renderStatus();
+    // 묶음 확인 답이 창을 연 뒤에 오면(느린 회선) 상태 단추를 다시 그린다 — 불참이 빠진 채 남지 않는다
+    const unwatch = watchStatuses(renderStatus);
 
     dialog.addEventListener('close', () => {
+      unwatch();
       dialog.remove();
       // 지운 줄: 카드가 곧 사라지므로 건수 줄로 초점을 돌려준다(목록을 다시 그린 뒤에도 남는 곳)
       if (removed) {
