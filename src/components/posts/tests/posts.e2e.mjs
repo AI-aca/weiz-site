@@ -199,6 +199,39 @@ test('글 목록 · 센터 메인 공지 · 이야기 최신 조회: 빌드 때 
   }
 });
 
+test('글 목록 첫 화면 뒤 카드 그리기 미룸(송도 공지 목록 성능, 방문자 다듬기 2): 4번째 카드부터 content-visibility auto · 어림 높이는 실제와 ±30px · 새로 고침해도 보던 카드 자리 그대로 (360 · 768 · 1280)', async () => {
+  for (const width of [360, 768, 1280]) {
+    const { page, errors, context } = await open('/songdo/notices/', width, { data: FAKE_TABLES });
+    await idle(page, LIST_LOADED);
+    const cards = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-post-list] [data-list] > li')].map((li) => {
+        const s = getComputedStyle(li);
+        return { cv: s.contentVisibility, est: parseFloat(s.containIntrinsicHeight.replace('auto ', '')), h: li.getBoundingClientRect().height };
+      }),
+    );
+    assert.ok(cards.length >= 8, `${width}: 카드 ${cards.length}개`);
+    assert.deepEqual(cards.slice(0, 3).map((c) => c.cv), ['visible', 'visible', 'visible'], `${width}: 첫 화면 카드는 미루지 않음`);
+    for (const [i, c] of cards.slice(3).entries()) {
+      assert.equal(c.cv, 'auto', `${width}: ${i + 4}번째 카드 미룸`);
+      assert.ok(Math.abs(c.est - c.h) <= 30, `${width}: ${i + 4}번째 카드 어림 ${c.est}px · 실제 ${c.h}px`);
+    }
+    // 아래 카드까지 내려가 새로 고침: 브라우저가 되살린 자리에서 그 카드가 거의 같은 자리(어림 높이 오차가 쌓이지 않음)
+    const n = Math.min(cards.length, 12);
+    await page.evaluate((k) => {
+      const li = document.querySelectorAll('[data-post-list] [data-list] > li')[k - 1];
+      scrollTo(0, li.getBoundingClientRect().top + scrollY - 100);
+    }, n);
+    await page.waitForTimeout(300);
+    await page.reload();
+    await idle(page, LIST_LOADED);
+    await page.waitForTimeout(300);
+    const top = await page.evaluate((k) => document.querySelectorAll('[data-post-list] [data-list] > li')[k - 1].getBoundingClientRect().top, n);
+    assert.ok(Math.abs(top - 100) <= 60, `${width}: 새로 고침 뒤 ${n}번째 카드 위 끝 ${Math.round(top)}px(100px 근처여야 함)`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test('정적 글 페이지: 메타·구조화 데이터·본문 요소·이미지·첨부·이전/다음·예약 유도·하단 예약 바', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/songdo/stories/101/', width);
