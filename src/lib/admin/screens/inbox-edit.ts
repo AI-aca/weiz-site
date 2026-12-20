@@ -25,6 +25,7 @@ import {
   type InquiryKind,
 } from '../../booking';
 import type { EventKind } from '../../post-event';
+import { timeChoices } from '../../booking-more';
 import { clear, formatDateTime, formatEventAt, h, toast, uid } from '../dom';
 import { CONTACT_TEXT, CREATE_STATUS, CREATE_TEXT, inquiryStatusLabel, seatFilledText, type ContactRow } from '../inbox-more';
 import { INQUIRY_KIND, labelOf } from '../labels';
@@ -519,9 +520,30 @@ function openCreate(ctx: AdminContext, centers: { id: string; name: string }[], 
   centerSel.addEventListener('change', () => {
     loadedFor = '';
     sync();
+    syncTime();
   });
   grade.addEventListener('change', sync);
   sync();
+
+  // 희망 시간 칸: 고른 날짜 · 센터에 맞는 시간만(방문자 예약 양식과 같은 규칙 timeChoices — 관리자 점검 1220 나-2).
+  // 맞지 않는 시간은 숨기고 막는다(숨김을 따르지 않는 브라우저에서도 고를 수 없게). 고른 값이 맞지 않게 되면 비운다(보낼 때 검사는 그대로)
+  let hours: CenterHours[] = [];
+  function syncTime(): void {
+    const fits = timeChoices(date.value, scheduleCenter(hours.find((c) => c.id === centerNow())));
+    for (const o of time.options) {
+      if (!o.value) continue;
+      const off = !fits.includes(o.value);
+      o.disabled = off;
+      o.hidden = off;
+    }
+    if (time.value && !fits.includes(time.value)) time.value = '';
+  }
+  date.addEventListener('input', syncTime);
+  date.addEventListener('change', syncTime);
+  void centerHours(ctx).then((list) => {
+    hours = list;
+    syncTime();
+  });
 
   const dirty = (): boolean =>
     !!(name.value.trim() || school.value.trim() || phone.value.trim() || date.value || grade.value || kindNow() || verbal.checked || interestBoxes.some((b) => b.checked));

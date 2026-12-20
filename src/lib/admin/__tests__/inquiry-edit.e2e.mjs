@@ -242,7 +242,8 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await dlg.getByLabel('과목').isVisible(), false);
       await dlg.getByLabel('상담 방식').selectOption('phone');
       await dlg.getByLabel('희망 날짜').fill(nextDow(0));
-      await dlg.getByLabel('희망 시간').selectOption('토요일 오후');
+      // 일요일은 고를 희망 시간이 없다(관리자 점검 1220 나-2) — 시간은 토요일로 바꾼 뒤 고른다
+      assert.equal(await dlg.getByLabel('희망 시간').evaluate((s) => [...s.options].filter((o) => o.value && !o.disabled).length), 0);
       await dlg.getByLabel('학생 이름').fill('전화예약');
       assert.equal((await dlg.locator('.adm-field > label').filter({ hasText: /^(학교|유치원)/ }).innerText()).replace(/\s+/g, ' ').trim(), '학교 (필수)');
       await dlg.getByLabel('학년').selectOption('유치부(7세)');
@@ -256,6 +257,7 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
       assert.equal(rpcs(log, 'inquiry_admin_create').length, 0);
       if (width === 360) await page.screenshot({ path: path.join(OUT, `create-errors-${width}.png`), fullPage: false });
       await dlg.getByLabel('희망 날짜').fill(nextDow(6));
+      await dlg.getByLabel('희망 시간').selectOption('토요일 오후');
       await dlg.getByLabel('전화 · 방문으로 구두 안내함').check();
       await dlg.evaluate((d) => d.scrollTo(0, d.scrollHeight));
       await checkScreen(page, `직접 예약 넣기 ${width}`, width);
@@ -284,6 +286,40 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-find-submit]').click();
       await page.locator('.adm-count', { hasText: '1' }).first().waitFor();
       assert.ok((await page.locator('.adm-card', { hasText: '전화예약' }).locator('.adm-card__meta').allTextContents()).includes(`관리자가 넣음 (${MANAGER.name})`), `${width}: 찾기 카드에 관리자가 넣음`);
+    });
+  }
+
+  // 관리자 점검 1220 나-2: 직접 넣기 희망 시간 칸은 고른 날짜 · 센터에 맞는 시간만(방문자 예약 양식과 같은 규칙 timeChoices)
+  for (const width of [360, 1280]) {
+    await scenario(`예약 고치기 직접 넣기 ${width}px 점검1220 나-2: 희망 시간은 고른 날짜에 맞는 것만 — 토요일 · 평일 · 일요일 · 정기 휴무일, 맞지 않게 되면 비움`, async () => {
+      const page = await newPage(width);
+      await mock(page, ref, { admin: MANAGER, tables: bundleTables() });
+      dialogs(page);
+      await openList(page, base);
+      await page.locator('[data-create-open]').click();
+      const dlg = page.locator('dialog[open][data-create-dialog]');
+      await dlg.getByLabel('상담', { exact: true }).check();
+      const time = dlg.getByLabel('희망 시간');
+      /** 보이고 고를 수 있는 희망 시간(첫 줄 "선택" 빼고) */
+      const offered = () => time.evaluate((s) => [...s.options].filter((o) => o.value && !o.disabled && !o.hidden).map((o) => o.value));
+      const ALL = ['평일 14:00–16:00', '평일 16:00–18:00', '평일 18:00–20:00', '토요일 오전', '토요일 오후'];
+      assert.deepEqual(await offered(), ALL, '날짜를 고르기 전에는 모두');
+      await dlg.getByLabel('희망 날짜').fill(nextDow(6));
+      await page.waitForFunction(() => [...document.querySelectorAll('dialog[open][data-create-dialog] option')].some((o) => o.hidden));
+      assert.deepEqual(await offered(), ['토요일 오전', '토요일 오후'], '토요일');
+      await dlg.getByLabel('희망 날짜').fill(nextDow(2));
+      assert.deepEqual(await offered(), ['평일 14:00–16:00', '평일 16:00–18:00', '평일 18:00–20:00'], '화요일');
+      await time.selectOption('평일 16:00–18:00');
+      if (width === 360) await page.screenshot({ path: path.join(OUT, `create-time-weekday-${width}.png`) });
+      // 토요일로 바꾸면 맞지 않는 평일 시간은 비운다(보낼 때 다시 고르게)
+      await dlg.getByLabel('희망 날짜').fill(nextDow(6));
+      assert.equal(await time.inputValue(), '');
+      assert.deepEqual(await offered(), ['토요일 오전', '토요일 오후']);
+      // 일요일 · 송도 정기 휴무(가짜 자료 — 월요일)는 고를 시간이 없다
+      await dlg.getByLabel('희망 날짜').fill(nextDow(0));
+      assert.deepEqual(await offered(), [], '일요일');
+      await dlg.getByLabel('희망 날짜').fill(nextDow(1));
+      assert.deepEqual(await offered(), [], '정기 휴무 월요일');
     });
   }
 
