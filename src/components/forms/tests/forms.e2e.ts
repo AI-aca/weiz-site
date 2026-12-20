@@ -50,6 +50,19 @@ interface Captured {
 }
 
 /**
+ * 가로챈 요청 횟수 같은 시험 쪽 값이 조건에 닿을 때까지 기다린다(상한 넘기면 실패).
+ * 거절 뒤 "다시 불러오기"를 [data-event-status] 글로 기다리면 안 된다 — 첫 목록 글("… 설명회·간담회·행사 1건")도 같은 꼴이라
+ * 다시 부르기 전에 기다림이 끝나 GET 횟수를 너무 일찍 셌다(점검 1221 (3): 60번 중 11번 실패, PR #286 채점 판정 "시험 문제(경합)").
+ */
+async function until(cond: () => boolean, message: string, ms = 15_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) assert.fail(message);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+/**
  * Supabase REST 요청 가로채기. inquiries POST 는 status 로 응답, events GET 은 events 로 응답(방문자에게 보이는 줄).
  * dbEvents: DB 쪽 일정 표(status · is_closed …). 주면 inquiries POST 를 DB 판정(inquiryInsertCheck, 지금 시계)에 거쳐 거절 코드 · 문구를 그대로 돌려준다.
  */
@@ -466,8 +479,8 @@ test('설명회 참석: 마감 · 신청 기간 지난 일정은 목록에서 �
   await page.locator('[data-submit-error]').waitFor({ state: 'visible' });
   assert.match((await page.locator('[data-submit-reason]').textContent()) ?? '', /신청이 마감되었습니다/);
   assert.equal(await page.locator('[data-submit-generic]').isHidden(), true);
+  await until(() => captured.eventGets >= 2, '거절 뒤 목록을 다시 불러온다');
   await page.waitForFunction(() => /설명회·간담회/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
-  assert.ok(captured.eventGets >= 2, '거절 뒤 목록을 다시 불러온다');
   await page.screenshot({ path: 'reports/forms-event-rejected-360.png', fullPage: true });
   await page.context().close();
 });
@@ -569,8 +582,8 @@ test('설명회 참석: DB 에서 내려간(공개 끝남) 일정에 신청하�
   assert.equal(captured.posts[0].body.event_id, id);
   assert.match((await page.locator('[data-submit-reason]').textContent()) ?? '', /지금 신청할 수 없습니다/);
   assert.equal(await page.locator('[data-booking-result]').isHidden(), true, '접수 완료 화면이 나오지 않는다');
+  await until(() => captured.eventGets >= 2, '거절 뒤 목록을 다시 불러온다');
   await page.waitForFunction(() => /설명회·간담회/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
-  assert.ok(captured.eventGets >= 2, '거절 뒤 목록을 다시 불러온다');
   await page.context().close();
 });
 
