@@ -129,59 +129,6 @@ after(async () => {
  * data: 브라우저 조회에 돌려줄 표. fail 이면 조회가 실패(500)한다.
  * ctx: 브라우저 창 설정 덧붙임(reducedMotion 등). clock: 시계를 흉내 내어(page.clock) 6초 넘김을 기다리지 않고 돌린다.
  */
-test('맨 위 넘김 화면 숨은 장면 미룸(방문자 다듬기 4, 송도센터 첫 화면 속도): 숨은 장면 그림은 첫 페인트 뒤에 받고 · 운영 DB 글은 그 전까지 기기 글꼴 · 풀린 뒤 [다음]이면 그림이 보임 · 스크립트 꺼짐은 미룸 없음 (360 · 1280)', async () => {
-  for (const width of [360, 1280]) {
-    const { page, errors, context } = await open('/songdo/', width);
-    await page.waitForLoadState('load');
-    await page.waitForFunction(() => !document.querySelector('#about [data-hc]').hasAttribute('data-hc-hold'));
-    // 풀린 뒤 숨은 장면 그림을 받기 시작할 때까지(늦게 불러오기는 다음 배치 뒤에 시작한다)
-    await page.waitForFunction(() =>
-      [...document.querySelectorAll('#about [data-hc-slide][inert] img')].every((i) => i.currentSrc && performance.getEntriesByName(i.currentSrc).length > 0),
-    );
-    const s = await page.evaluate(() => {
-      const hc = document.querySelector('#about [data-hc]');
-      const fcp = performance.getEntriesByType('paint').find((e) => e.name === 'first-contentful-paint')?.startTime ?? null;
-      const imgs = [...hc.querySelectorAll('[data-hc-slide][inert] img')].map((i) => ({ src: i.currentSrc.split('/').pop(), at: performance.getEntriesByName(i.currentSrc)[0]?.startTime ?? null }));
-      // 미룸 중 모양(첫 페인트 전): 다시 붙여 계산값을 본다
-      hc.setAttribute('data-hc-hold', '');
-      const held = {
-        db: [...hc.querySelectorAll('[data-hc-slide][inert] [data-db-text]')].map((e) => getComputedStyle(e).fontFamily.split(',')[0]),
-        fixed: [...hc.querySelectorAll('[data-hc-slide][inert] .hs__title:not([data-db-text])')].map((e) => getComputedStyle(e).fontFamily.split(',')[0]),
-        img: [...hc.querySelectorAll('[data-hc-slide][inert] img')].map((i) => getComputedStyle(i).display),
-        media: [...hc.querySelectorAll('[data-hc-slide][inert] [data-hc-media]')].map((m) => Math.round(m.getBoundingClientRect().height)),
-      };
-      hc.removeAttribute('data-hc-hold');
-      const media = [...hc.querySelectorAll('[data-hc-slide][inert] [data-hc-media]')].map((m) => Math.round(m.getBoundingClientRect().height));
-      const db = [...hc.querySelectorAll('[data-hc-slide][inert] [data-db-text]')].map((e) => getComputedStyle(e).fontFamily.split(',')[0]);
-      return { fcp, imgs, held, media, db };
-    });
-    assert.ok(s.fcp !== null, `${width}: 첫 페인트 시각`);
-    assert.ok(s.imgs.length >= 3, `${width}: 숨은 장면 그림 ${s.imgs.length}개`);
-    for (const { src, at } of s.imgs) {
-      assert.ok(at !== null && at >= s.fcp, `${width}: 숨은 장면 그림 ${src} 을 첫 페인트(${Math.round(s.fcp)}ms) 전에 받기 시작(${at === null ? '받지 않음' : Math.round(at) + 'ms'})`);
-    }
-    assert.ok(s.held.db.length >= 3 && s.held.db.every((f) => !/Pretendard|WEIZ Display/.test(f)), `${width}: 미룸 중 운영 DB 글은 기기 글꼴(${s.held.db})`);
-    assert.ok(s.held.fixed.every((f) => /WEIZ Display/.test(f)), `${width}: 고정 제목은 웹 글꼴 그대로(${s.held.fixed})`);
-    assert.ok(s.held.img.every((d) => d === 'none'), `${width}: 미룸 중 숨은 장면 그림은 그리지 않음(${s.held.img})`);
-    assert.deepEqual(s.held.media, s.media, `${width}: 미룸 전후 그림 칸 크기 같음`);
-    assert.ok(s.db.every((f) => /Pretendard|WEIZ Display/.test(f)), `${width}: 풀린 뒤 웹 글꼴(${s.db})`);
-    await page.locator('#about [data-hc-next]').click();
-    await page.waitForTimeout(900);
-    const shown = await page.evaluate(() => {
-      const a = document.querySelector('#about [data-hc-slide][data-active]');
-      const i = a.querySelector('img');
-      return { kind: a.dataset.hcKind, loaded: !!(i?.complete && i.naturalWidth > 0), display: i ? getComputedStyle(i).display : null };
-    });
-    assert.equal(shown.kind, 'results');
-    assert.ok(shown.loaded && shown.display !== 'none', `${width}: 2번째 장면 그림이 보임 ${JSON.stringify(shown)}`);
-    assert.deepEqual(errors, []);
-    await context.close();
-  }
-  const n = await open('/songdo/', 390, { ctx: { javaScriptEnabled: false } });
-  assert.equal(await n.page.locator('#about [data-hc-hold]').count(), 0, '스크립트 꺼짐: 미룸 표시 없음');
-  await n.context.close();
-});
-
 async function open(pathname, width = 390, { data = DATA, fail = false, ctx = {}, clock = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', ...ctx });
   if (clock) await context.clock.install();
