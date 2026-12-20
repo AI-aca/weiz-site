@@ -342,14 +342,15 @@ test('/results/ 큰 합계: 기간 버튼으로 칸 수가 바뀌어도(다시 �
   }
 });
 
-test('센터 메인 일정 한 줄(통합 점검 2 6-1): 실적 머리 위 · 신청 받는 일정 수 · 그 센터 일정 목록으로 · 44px · 마감이 지나면 숫자가 줄고 0 이면 줄도 틈도 없음 · 스크립트 끔에도 보임 (360 · 1280)', async () => {
+test('센터 메인 일정 한 줄(통합 점검 2 6-1): 실적 머리 위 · 건수 없음(빌드 때 센 숫자가 관리자 마감 · 새 공개와 어긋나지 않게, PR #279 채점 권고 2) · 그 센터 일정 목록으로 · 44px · 마감이 남아 있으면 그대로, 모두 지나면 줄도 틈도 없음 · 스크립트 끔에도 보임 (360 · 1280)', async () => {
   const line = '#results .cres__events';
   for (const width of [360, 1280]) {
     const { page, context, errors } = await open('/songdo/', width, FAKE_TABLES);
     assert.equal(await page.locator(line).isVisible(), true, `${width}: 일정 줄이 보여야 함`);
     const ends = JSON.parse(await page.locator(line).getAttribute('data-open-events'));
     assert.ok(ends.length >= 1);
-    assert.equal((await page.locator(`${line} a`).innerText()).replace(/\s+/g, ' ').trim(), `신청 받는 설명회·간담회·행사 ${ends.length}건 · 일정 보기 →`);
+    assert.equal((await page.locator(`${line} a`).innerText()).replace(/\s+/g, ' ').trim(), '신청 받는 설명회·간담회·행사 일정 보기 →');
+    assert.equal(await page.locator(`${line} [data-open-count]`).count(), 0, '건수 칸 없음');
     assert.equal(await page.locator(`${line} a`).getAttribute('href'), '/events/?center=songdo');
     const pos = await page.evaluate((sel) => {
       const a = document.querySelector(`${sel} a`).getBoundingClientRect();
@@ -362,10 +363,10 @@ test('센터 메인 일정 한 줄(통합 점검 2 6-1): 실적 머리 위 · �
     assert.deepEqual(errors, []);
     await context.close();
 
-    // 첫 마감만 지난 시각: 숫자가 하나 준다 · 모두 지난 시각: 줄이 숨고 실적 머리 위치는 줄이 없던 센터와 같다
+    // 첫 마감만 지난 시각: 남은 일정이 있으니 줄은 그대로 · 모두 지난 시각: 줄이 숨고 실적 머리 위치는 줄이 없던 센터와 같다
     if (ends.length >= 2) {
       const one = await open('/songdo/', width, FAKE_TABLES, { clock: ends[0] + 1000 });
-      assert.equal(await one.page.locator(`${line} [data-open-count]`).innerText(), String(ends.length - 1));
+      assert.equal(await one.page.locator(line).isVisible(), true, `${width}: 남은 일정이 있으면 줄은 그대로`);
       await one.context.close();
     }
     const gone = await open('/songdo/', width, FAKE_TABLES, { clock: ends[ends.length - 1] + 1000 });
