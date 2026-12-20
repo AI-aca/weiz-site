@@ -309,10 +309,14 @@ export function eventStateText(e: Pick<PostEvent, 'apply_until'> & { event_at?: 
   return until ? `신청${NBSP}받는${NBSP}중${NBSP}· ${until.replace(/(\d:\d\d) 마감$/, `$1${NBSP}마감`)}` : '신청 받는 중';
 }
 
-/** 마감 · 끝난 뒤 안내 한 줄(설명회 · 간담회 · 행사 모두 받침 없는 말이라 "는") */
-export function eventNoteText(e: Pick<PostEvent, 'kind'>, state: EventState): string | null {
-  if (state === 'past') return `이 ${EVENT_KIND_LABEL[e.kind]}는 끝났습니다. 다음 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.`;
-  if (state === 'closed') return '신청이 마감되었습니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.';
+/**
+ * 마감 · 끝난 뒤 안내 한 줄(설명회 · 간담회 · 행사 모두 받침 없는 말이라 "는").
+ * short: 바로 아래 일정 목록 링크가 있는 칸(일정 상세)은 첫 문장만 — 같은 말을 두 번 하지 않는다(PR #279 채점 권고 3).
+ */
+export function eventNoteText(e: Pick<PostEvent, 'kind'>, state: EventState, short = false): string | null {
+  const tail = short ? '' : ` ${state === 'past' ? '다음' : '다른'} 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.`;
+  if (state === 'past') return `이 ${EVENT_KIND_LABEL[e.kind]}는 끝났습니다.${tail}`;
+  if (state === 'closed') return `신청이 마감되었습니다.${tail}`;
   return null;
 }
 
@@ -347,6 +351,8 @@ export const ENDED_TAG = '끝남';
 /** 브라우저가 다시 읽었더니 일정이 없을 때(내려감 · 지워짐) 상태 글자 · 안내 한 줄 */
 export const EVENT_GONE_STATE = '공개 끝남';
 export const EVENT_GONE_NOTE = '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.';
+/** 바로 아래 일정 목록 링크가 있는 칸(일정 상세)의 공개 끝남 안내 — 첫 문장만 */
+export const EVENT_GONE_NOTE_SHORT = '공개가 끝난 일정입니다.';
 
 /**
  * 일정 상자 · 아래 칸이 그릴 수 있는 글자를 굵기별로(정적 글 페이지의 글 전용 작은 글꼴, src/lib/post-fonts.ts · PostFonts.astro).
@@ -382,7 +388,7 @@ const arrow = (): EvNode => n('span', { 'aria-hidden': 'true' }, '→');
 
 /**
  * 일정 상자(글 본문 맨 위). data-ev="box" — 정적 글 페이지가 다시 판정할 때 이 칸을 바꾼다.
- * listLink: 마감 · 끝남 안내 아래에 일정 목록 링크 한 줄(일정 상세 쪽 — 안내 말 "일정 목록에서 확인해 주세요"를 바로 누르게, PR #277 채점 권고 3).
+ * listLink: 마감 · 끝남 안내 아래에 일정 목록 링크 한 줄(일정 상세 쪽, PR #277 채점 권고 3). 이때 안내는 첫 문장만(링크가 "목록에서 확인"을 대신함, PR #279 채점 권고 3).
  * 글 안 상자는 글 맨 아래에 같은 링크(eventListLinkNode)가 있어 넣지 않는다.
  */
 export function eventBoxNode(e: PostEvent, state: EventState, listLink = false): EvNode {
@@ -402,7 +408,7 @@ export function eventBoxNode(e: PostEvent, state: EventState, listLink = false):
     // 예약 행동 단추는 → 없음(→ 는 다른 쪽으로 넘어가는 더 보기 단추만 — 화면 통일 점검 2026-12-19 가1)
     kids.push(n('p', { class: 'post-ev__actions' }, n('a', { class: 'post-ev__btn', href: eventReserveHref(e) }, RESERVE_LABEL)));
   } else {
-    kids.push(n('p', { class: 'post-ev__note' }, eventNoteText(e, state) ?? ''));
+    kids.push(n('p', { class: 'post-ev__note' }, eventNoteText(e, state, listLink) ?? ''));
     if (listLink) kids.push(evListLine(e.center_id));
   }
   return n('section', { class: `post-ev post-ev--${state}`, 'data-ev': 'box', 'aria-label': `${kind} 안내` }, ...kids);
@@ -509,7 +515,7 @@ export function markEventBoxGone(host: HTMLElement): boolean {
     note.setAttribute('class', 'post-ev__note');
     box.append(note);
   }
-  note.textContent = EVENT_GONE_NOTE;
+  note.textContent = host.hasAttribute('data-ev-list') ? EVENT_GONE_NOTE_SHORT : EVENT_GONE_NOTE;
   // 일정 상세 칸: 안내 아래 일정 목록 링크(이미 있으면 그대로 — 공개가 끝나 센터를 모르면 전체 목록)
   if (host.hasAttribute('data-ev-list') && !box.querySelector('.post-ev__list')) box.append(evDom(doc, evListLine(null)));
   return true;

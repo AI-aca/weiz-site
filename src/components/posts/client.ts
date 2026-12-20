@@ -9,6 +9,30 @@ import { cardFlags, cardSummary } from './meta';
 import { imageSet, postDefaultImage } from '../../lib/images';
 import { admissionTable, numericColumns, storyFace, tableCountText, type CardTablePreview, type StoryFace } from '../../lib/card-table';
 
+/** 카드의 보이는 내용(주소 · 글자 · 보이는 그림) — 빌드 때 그린 카드와 새로 채운 카드가 같은지 본다 */
+const cardSignature = (el: Element) =>
+  JSON.stringify([
+    el.querySelector('[data-slot="link"]')?.getAttribute('href') ?? '',
+    (el.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    [...el.querySelectorAll('img')].filter((img) => !img.closest('[hidden]')).map((img) => img.getAttribute('src') ?? ''),
+  ]);
+
+/**
+ * 목록 카드를 최신 조회로 바꾼다. 같은 자리의 카드가 보이는 내용이 같으면 그대로 두고(그림을 다시 받고 그리지 않게, LCP 그림 유지)
+ * 바뀐 자리만 바꾼다 — 전에는 replaceChildren 이 같은 카드까지 모두 떼었다 붙이거나 새 카드로 바꿔, 첫 그리기 뒤에 목록 전체를
+ * 다시 배치하는 긴 작업이 생겼다(송도 공지 목록 · 센터 메인 TBT, 방문자 다듬기 2).
+ */
+export function swapCards(list: HTMLElement, next: HTMLElement[]): void {
+  const old = [...list.children] as HTMLElement[];
+  next.forEach((el, i) => {
+    const cur = old[i];
+    if (cur && cardSignature(cur) === cardSignature(el)) return;
+    if (cur) cur.replaceWith(el);
+    else list.append(el);
+  });
+  for (const el of old.slice(next.length)) el.remove();
+}
+
 /** <template data-tpl="name"> 의 첫 요소를 복제한다. */
 export function cloneTpl(root: ParentNode, name: string): HTMLElement {
   const tpl = root.querySelector<HTMLTemplateElement>(`template[data-tpl="${name}"]`);

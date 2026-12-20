@@ -600,7 +600,13 @@ test('창을 닫은 뒤 도착한 목록 조회(G1 재현) · 창이 열린 동�
     let release;
     const gate = new Promise((r) => (release = r));
     const { page, errors, context } = await open('/songdo/', width, {
-      beforeGoto: (ctx) => ctx.route(/\/rest\/v1\/posts\?.*type=eq\.story/, async (route) => { await gate; await route.fallback(); }),
+      // 늦은 조회는 누른 글(101) 제목이 바뀐 자료로 답한다 — 같은 자료면 카드를 그대로 두므로(swapCards, 방문자 다듬기 2) 다시 그려지는 G1 경우를 만들려고
+      beforeGoto: (ctx) =>
+        ctx.route(/\/rest\/v1\/posts\?.*type=eq\.story/, async (route) => {
+          await gate;
+          const rows = respond(route.request().url(), DATA).map((r) => (r.id === 101 ? { ...r, title: `${r.title} (고침)` } : r));
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
+        }),
     });
     await page.locator('#stories').scrollIntoViewIfNeeded();
     const card = page.locator('#stories [data-list] a[href="/songdo/stories/101/"]');

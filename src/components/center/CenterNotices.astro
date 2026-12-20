@@ -74,7 +74,7 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
     const refresh = async () => {
       // 카드 채우기(사진 표 · 표 미리보기 · 주제 낱말 — posts/client.ts)는 칸이 가까워질 때 조회와 함께 받는다
       // (센터 첫 화면 JS 예산 25KB gzip — 통합 메인 입시정보 칸 AdmissionPosts.astro 와 같은 방법)
-      const [loaded, { fillCard, showEmpty }] = await Promise.all([
+      const [loaded, { fillCard, showEmpty, swapCards }] = await Promise.all([
         fetchPostPage({ type: 'notice', centerId, withHub: true }, 0, limit),
         import('../posts/client'),
       ]);
@@ -84,8 +84,10 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
       }
       const ev = await fetchPostEvents(loaded.data.rows.flatMap((r) => (r.event_id ? [r.event_id] : [])));
       const events = ev.ok ? ev.data : new Map();
-      list.replaceChildren(
-        ...loaded.data.rows.map((post) => fillCard(root, post, built, false, true, post.event_id ? (events.get(post.event_id) ?? null) : null)),
+      // 빌드 때 그린 카드와 같은 자리는 그대로 두고 바뀐 자리만 바꾼다(첫 그리기 뒤 다시 배치를 줄임 — posts/client.ts swapCards)
+      swapCards(
+        list,
+        loaded.data.rows.map((post) => fillCard(root, post, built, false, true, post.event_id ? (events.get(post.event_id) ?? null) : null)),
       );
       showEmpty(root, loaded.data.rows.length === 0);
       root.dataset.loaded = 'ok';

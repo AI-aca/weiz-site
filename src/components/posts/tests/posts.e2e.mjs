@@ -13,7 +13,8 @@ import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
+import sharp from 'sharp';
 import { STALL_WAIT_MS, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
@@ -167,6 +168,171 @@ test('센터 공지 목록: 통합 공지 포함, 고정 먼저', async () => {
   assert.ok(rows.some((r) => /통합/.test(r) && r.includes('[가짜] 통합 공지')));
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+test('글 목록 · 센터 메인 공지 · 이야기 최신 조회: 빌드 때 그린 카드와 같으면 떼거나 새 카드로 바꾸지 않는다(다시 배치 · 긴 작업을 줄임 — 송도 공지 목록 · 센터 메인 TBT, 방문자 다듬기 2)', async () => {
+  for (const pathname of ['/songdo/notices/', '/notices/', '/songdo/']) {
+    const init = () => {
+      window.__lost = 0;
+      document.addEventListener('DOMContentLoaded', () => {
+        for (const list of document.querySelectorAll('[data-post-list] [data-list], [data-center-notices] [data-list], [data-center-stories] [data-list]')) {
+          const before = new Set(list.children);
+          new MutationObserver((records) => {
+            for (const r of records) for (const n of r.removedNodes) if (before.has(n)) window.__lost += 1;
+          }).observe(list, { childList: true });
+        }
+      });
+    };
+    // 빌드 때와 같은 자료(DATA 의 LATE_POSTS 는 빌드 뒤 글이라 카드가 실제로 바뀐다)
+    const { page, errors, context } = await open(pathname, 390, { init, data: FAKE_TABLES });
+    if (pathname === '/songdo/') {
+      // 센터 메인 공지 · 이야기 칸은 화면에 가까워질 때 조회한다
+      for (const sel of ['[data-center-stories]', '[data-center-notices]']) {
+        await page.locator(sel).scrollIntoViewIfNeeded();
+        await page.locator(`${sel}[data-loaded="ok"]`).waitFor({ timeout: 15_000 });
+      }
+    } else await idle(page, LIST_LOADED);
+    // 같은 자료라 카드는 그대로: 빌드 때 카드를 뗀 수 0 (전에는 replaceChildren 이 모든 카드를 떼었다 붙이거나 새 카드로 바꿨다)
+    assert.equal(await page.evaluate(() => window.__lost), 0, `${pathname}: 같은 카드를 떼거나 새 카드로 바꿈`);
+    assert.ok((await page.locator('[data-list] > li.pcard').count()) > 0);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('글 목록 첫 화면 뒤 카드 그리기 미룸(송도 공지 목록 성능, 방문자 다듬기 2): 4번째 카드부터 content-visibility auto · 어림 높이는 실제와 ±30px · 새로 고침해도 보던 카드 자리 그대로 (360 · 768 · 1280)', async () => {
+  for (const width of [360, 768, 1280]) {
+    const { page, errors, context } = await open('/songdo/notices/', width, { data: FAKE_TABLES });
+    await idle(page, LIST_LOADED);
+    const cards = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-post-list] [data-list] > li')].map((li) => {
+        const s = getComputedStyle(li);
+        return { cv: s.contentVisibility, est: parseFloat(s.containIntrinsicHeight.replace('auto ', '')), h: li.getBoundingClientRect().height };
+      }),
+    );
+    assert.ok(cards.length >= 8, `${width}: 카드 ${cards.length}개`);
+    assert.deepEqual(cards.slice(0, 3).map((c) => c.cv), ['visible', 'visible', 'visible'], `${width}: 첫 화면 카드는 미루지 않음`);
+    for (const [i, c] of cards.slice(3).entries()) {
+      assert.equal(c.cv, 'auto', `${width}: ${i + 4}번째 카드 미룸`);
+      assert.ok(Math.abs(c.est - c.h) <= 30, `${width}: ${i + 4}번째 카드 어림 ${c.est}px · 실제 ${c.h}px`);
+    }
+    // 아래 카드까지 내려가 새로 고침: 브라우저가 되살린 자리에서 그 카드가 거의 같은 자리(어림 높이 오차가 쌓이지 않음)
+    const n = Math.min(cards.length, 12);
+    await page.evaluate((k) => {
+      const li = document.querySelectorAll('[data-post-list] [data-list] > li')[k - 1];
+      scrollTo(0, li.getBoundingClientRect().top + scrollY - 100);
+    }, n);
+    await page.waitForTimeout(300);
+    await page.reload();
+    await idle(page, LIST_LOADED);
+    await page.waitForTimeout(300);
+    const top = await page.evaluate((k) => document.querySelectorAll('[data-post-list] [data-list] > li')[k - 1].getBoundingClientRect().top, n);
+    assert.ok(Math.abs(top - 100) <= 60, `${width}: 새로 고침 뒤 ${n}번째 카드 위 끝 ${Math.round(top)}px(100px 근처여야 함)`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('미뤄 그린 카드(4번째)의 키보드 초점 테두리 네 변이 다 보인다(PR #283 채점 B1 — content-visibility 페인트 가둠이 테두리를 자름): 크롬 · WebKit · Firefox × 이야기 · 공지 · 입시정보 목록 × 360 · 768 · 1280', async () => {
+  // CI 는 Chromium 만 설치한다 — WebKit · Firefox 는 이 PC 처럼 깔려 있을 때만 잰다(hub.e2e 합격 실적 긴 구분 접기와 같은 방식)
+  for (const [name, type] of [['chromium', chromium], ['webkit', webkit], ['firefox', firefox]]) {
+    const engine = name === 'chromium' ? await type.launch() : await type.launch().catch(() => null);
+    if (!engine) {
+      console.log(`  ${name}: 설치되지 않아 건너뜀`);
+      continue;
+    }
+    try {
+      for (const pathname of ['/songdo/stories/', '/songdo/notices/', '/admission/']) {
+        for (const width of [360, 768, 1280]) {
+          const context = await engine.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 1, locale: 'ko-KR' });
+          // 빌드 때 그린 카드 그대로(조회 없이) · 가짜 사진 서버 주소는 바로 끊는다(load 를 기다리지 않게)
+          await context.route(/127\.0\.0\.1:54\d\d\d\//, (route) => route.abort());
+          const page = await context.newPage();
+          await page.goto(BASE + pathname, { waitUntil: 'domcontentloaded' });
+          await page.waitForLoadState('load', { timeout: 10_000 }).catch(() => undefined);
+          const label = `${name} ${pathname} ${width}`;
+          // 4번째(미뤄 그린 카드) 링크에 키보드 초점: 크롬 · Firefox 는 3번째에서 Tab, WebKit 은 기본 설정에서 Tab 이 링크로 가지 않아
+          // 키를 누른 뒤 스크립트로 초점(키보드로 옮긴 초점과 같이 :focus-visible)
+          const link = page.locator('[data-post-list] [data-list] > li:nth-child(4) a[data-slot="link"]');
+          await page.locator('[data-post-list] [data-list] > li:nth-child(3) a[data-slot="link"]').focus();
+          await page.keyboard.press('Tab');
+          if (!(await link.evaluate((a) => a === document.activeElement))) {
+            await page.keyboard.press('Shift');
+            await link.focus();
+          }
+          assert.equal(await link.evaluate((a) => a === document.activeElement && a.matches(':focus-visible')), true, `${label}: 4번째 카드 링크에 초점(보임)`);
+          await link.evaluate((a) => a.scrollIntoView({ block: 'center' }));
+          await page.waitForTimeout(300);
+          const box = await link.evaluate((a) => {
+            const r = a.getBoundingClientRect();
+            const m = getComputedStyle(a).outlineColor.match(/\d+/g).map(Number);
+            return { l: r.left, t: r.top, r: r.right, b: r.bottom, color: m.slice(0, 3) };
+          });
+          const shot = await page.screenshot();
+          const { data, info } = await sharp(shot).raw().toBuffer({ resolveWithObject: true });
+          const near = (x, y) => {
+            const i = (Math.round(y) * info.width + Math.round(x)) * info.channels;
+            return Math.hypot(data[i] - box.color[0], data[i + 1] - box.color[1], data[i + 2] - box.color[2]) < 60;
+          };
+          const cx = (box.l + box.r) / 2;
+          const cy = (box.t + box.b) / 2;
+          // 각 변 가운데에서 안 3px ~ 밖 5px 사이에 초점 색이 있으면 그 변이 보인다 — 테두리를 어디에 그리든(목록은 카드 안쪽 2px,
+          // 기본은 밖 2px 띄워 2px) 잘리지 않았는지만 본다(소수 자리 반올림이 엔진마다 달라 폭을 둠). 카드 자체 테두리는 선 색이라 걸리지 않는다
+          const out = (f) => [-3, -2, -1, 0, 1, 2, 3, 4, 5].some(f);
+          const sides = {
+            위: out((d) => near(cx, box.t - d)),
+            아래: out((d) => near(cx, box.b + d - 1)),
+            왼쪽: out((d) => near(box.l - d, cy)),
+            오른쪽: out((d) => near(box.r + d - 1, cy)),
+          };
+          assert.deepEqual(sides, { 위: true, 아래: true, 왼쪽: true, 오른쪽: true }, `${label}: 초점 테두리 네 변`);
+          if (width === 360) await page.screenshot({ path: path.join(SHOTS, `focus4-${name}-${pathname.replace(/\//g, '_')}360.png`) });
+          await context.close();
+        }
+      }
+    } finally {
+      await engine.close();
+    }
+  }
+});
+
+test('센터 메인 센터 이야기 카드 글꼴은 칸이 가까워지거나 처음 움직일 때 받는다(첫 페인트 전 글꼴 조각 c 를 받지 않음 — 송도센터 성능, 방문자 다듬기 2): 360 · 412 는 처음엔 대체 글꼴 · 조각 c 0개, 굴리면 원래 글꼴 · 조각을 받음, 768 은 처음부터 원래 글꼴, 스크립트 끔도 원래 글꼴', async () => {
+  const state = (page) =>
+    page.evaluate(() => ({
+      hold: document.querySelector('#stories').hasAttribute('data-font-hold'),
+      font: getComputedStyle(document.querySelector('#stories .crow > li')).fontFamily,
+      cFonts: performance.getEntriesByType('resource').filter((e) => /\.c\d\.woff2$/.test(e.name)).length,
+    }));
+  const web = /^"?Pretendard"?,/;
+  for (const width of [360, 412]) {
+    const { page, errors, context } = await open('/songdo/', width, { data: FAKE_TABLES });
+    await page.waitForLoadState('load');
+    await page.waitForTimeout(800);
+    let s = await state(page);
+    assert.equal(s.hold, true, `${width}: 처음엔 글꼴 미룸`);
+    assert.doesNotMatch(s.font, web, `${width}: 처음엔 대체 글꼴(${s.font})`);
+    assert.equal(s.cFonts, 0, `${width}: 첫 화면에서 글꼴 조각 c 를 받음`);
+    await page.evaluate(() => scrollBy(0, 200));
+    await page.waitForFunction(() => !document.querySelector('#stories').hasAttribute('data-font-hold'));
+    s = await state(page);
+    assert.match(s.font, web, `${width}: 굴린 뒤 원래 글꼴`);
+    await page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => /\.c\d\.woff2$/.test(e.name)));
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  // 768(센터 이야기가 첫 화면 바로 아래): 처음부터 원래 글꼴
+  const wide = await open('/songdo/', 768, { data: FAKE_TABLES });
+  await wide.page.waitForLoadState('load');
+  await wide.page.waitForFunction(() => !document.querySelector('#stories').hasAttribute('data-font-hold'));
+  assert.match((await state(wide.page)).font, web);
+  await wide.context.close();
+  // 스크립트 끔: 미루지 않음(원래 글꼴 그대로)
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, javaScriptEnabled: false });
+  const p = await ctx.newPage();
+  await p.goto(BASE + '/songdo/');
+  assert.equal(await p.locator('#stories[data-font-hold]').count(), 0, '스크립트 끔: 글꼴 미룸 없음');
+  assert.match(await p.locator('#stories .crow > li').first().evaluate((li) => getComputedStyle(li).fontFamily), web);
+  await ctx.close();
 });
 
 test('정적 글 페이지: 메타·구조화 데이터·본문 요소·이미지·첨부·이전/다음·예약 유도·하단 예약 바', async () => {
@@ -1706,6 +1872,9 @@ test('일정 상세 마감 · 끝남 · 공개 끝남 안내 아래 일정 목�
       await page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
       assert.deepEqual(await list(page), [{ text: '설명회·간담회·행사 일정 보기 →', href: '/events/?center=songdo', h: 44 }], `${width} ${id.slice(-3)}`);
       assert.equal(await page.locator('#event [data-ev="box"] .post-ev__note').count(), 1);
+      // 안내는 한 번만 말한다: 바로 아래 링크가 목록으로 가므로 "일정 목록에서 확인해 주세요"를 붙이지 않는다(PR #279 채점 권고 3)
+      const note = (await page.locator('#event [data-ev="box"] .post-ev__note').textContent()).trim();
+      assert.match(note, id === EV_CLOSED ? /^신청이 마감되었습니다\.$/ : /^이 \S+는 끝났습니다\.$/, `${width} ${id.slice(-3)} 안내: ${note}`);
       if (width === 360) await page.locator('#event [data-ev="box"]').screenshot({ path: path.join(SHOTS, `event-detail-list-${id.slice(-3)}-360.png`) });
       assert.deepEqual(errors, []);
       await context.close();
@@ -1719,6 +1888,7 @@ test('일정 상세 마감 · 끝남 · 공개 끝남 안내 아래 일정 목�
     const gone = await openEv(`/events/${EV_OPEN}/`, { width, events: 'empty' });
     await gone.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
     assert.deepEqual(await list(gone.page), [{ text: '설명회·간담회·행사 일정 보기 →', href: '/events/', h: 44 }]);
+    assert.equal((await gone.page.locator('#event [data-ev="box"] .post-ev__note').textContent()).trim(), '공개가 끝난 일정입니다.');
     await gone.context.close();
     // 글 안 상자는 그대로(링크는 글 맨 아래)
     const post = await openEv('/songdo/notices/232/', { width });
@@ -1738,7 +1908,7 @@ test('설명회 상세(/events/{id}/) 다시 읽기: 빈 응답은 공개 끝남
     };
   };
   const gone = await openEv(`/events/${EV_OPEN}/`, { events: 'empty' });
-  assert.deepEqual(await detail(gone.page), { state: '공개 끝남', reserveHidden: true, gone: '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.' });
+  assert.deepEqual(await detail(gone.page), { state: '공개 끝남', reserveHidden: true, gone: '공개가 끝난 일정입니다.' });
   await gone.page.screenshot({ path: path.join(SHOTS, 'event-detail-gone-360.png'), fullPage: true });
   await gone.context.close();
   for (const events of ['abort', '500', 'ok']) {
