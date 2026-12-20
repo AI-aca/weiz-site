@@ -14,6 +14,7 @@
 import { eunNeun, euroRo } from './josa.ts';
 import { EVENT_KIND_LABEL, eventWhenText, type EventKind } from './post-event.ts';
 import { BOOKING_HEADING, EVENT_GROUP, KIND_OPTIONS, KINDER_GRADE, kstToday, telHref, TIME_OPTIONS, type FieldErrors, type InquiryRow } from './booking.ts';
+import { phoneParts } from './booking-phone.ts';
 
 // ── 요일 · 한국 시간 ─────────────────────────────────────
 
@@ -277,7 +278,7 @@ function say(el: HTMLElement | null, text: string, call?: ScheduleCenter): void 
       a.href = telHref(call.phone);
       a.textContent = `${call.phoneText || call.name} 전화 걸기`;
       parts.push(' ', a);
-    } else if (call.phoneText) parts.push(` (${call.phoneText})`);
+    } else if (call.phoneText) parts.push(' (', ...phoneParts(call.phoneText, call.phoneText), ')');
   }
   el.replaceChildren(...parts);
 }

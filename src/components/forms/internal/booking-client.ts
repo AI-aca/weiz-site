@@ -337,9 +337,6 @@ function init(root: HTMLElement): void {
       el.hidden = !center?.phone;
       if (center?.phone) el.href = telHref(center.phone);
     }
-    for (const el of root.querySelectorAll<HTMLElement>('[data-center-phone-empty]')) {
-      el.hidden = !center || Boolean(center.phone);
-    }
     if (kindSelect?.value === 'event') void loadEvents();
     if (dateInput?.value) void syncSchedule();
   };

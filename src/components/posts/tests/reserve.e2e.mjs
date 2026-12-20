@@ -57,8 +57,11 @@ after(async () => {
   server?.kill();
 });
 
-/** posts: 받은 예약(inquiries POST 본문). reject: 예약 저장을 DB 거절 문구로 실패시킨다. fail: 예약 저장을 서버 오류(500)로 실패시킨다. */
-async function open(pathname, width = 360, { data = DATA, js = true, reject = null, fail = false } = {}) {
+/**
+ * posts: 받은 예약(inquiries POST 본문). reject: 예약 저장을 DB 거절 문구로 실패시킨다. fail: 예약 저장을 서버 오류(500)로 실패시킨다.
+ * phone: 센터 자료(data-centers)에 넣을 가짜 번호 — 가짜 빌드는 번호가 없어 [센터 전화 걸기]가 안 보인다. 문서와 창이 받아 오는 예약 화면 HTML 둘 다
+ */
+async function open(pathname, width = 360, { data = DATA, js = true, reject = null, fail = false, phone = null } = {}) {
   const context = await browser.newContext({
     viewport: { width, height: 800 },
     isMobile: width < 1024,
@@ -86,6 +89,22 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
     }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
   });
+  if (phone) {
+    await context.route(
+      (u) => u.origin === BASE && u.pathname.endsWith('/'),
+      async (route) => {
+        const type = route.request().resourceType();
+        if (type !== 'document' && type !== 'fetch') return route.fallback();
+        const res = await route.fetch();
+        const html = (await res.text()).replace(/data-centers="([^"]*)"/g, (_m, raw) => {
+          const list = JSON.parse(raw.replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+          for (const c of list) c.phone = c.phoneText = phone;
+          return `data-centers="${JSON.stringify(list).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`;
+        });
+        return route.fulfill({ response: res, body: html });
+      },
+    );
+  }
   await context.route('**/fake/**', (route) => {
     const file = FAKE_FILES[new URL(route.request().url()).pathname];
     return file ? route.fulfill({ status: 200, contentType: file.type, body: file.body }) : route.fulfill({ status: 404, body: '' });
@@ -1321,9 +1340,9 @@ const fiveWed = () => {
   t.setDate(t.getDate() + ((3 - t.getDay() + 7) % 7));
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
 };
-/** 한 곳을 열어 송도센터 · kind(test | event)로 채운다. subject=false 면 과목을 고르지 않는다. 돌려주는 form 은 그 곳의 예약 양식 */
-async function openFive(place, kind, opts = {}, { subject = true } = {}) {
-  const r = await open(place.path, 360, opts);
+/** 한 곳을 열어 송도센터 · kind(test | event)로 채운다. subject=false 면 과목을 고르지 않는다. width: 화면 폭(기본 360). 돌려주는 form 은 그 곳의 예약 양식 */
+async function openFive(place, kind, opts = {}, { subject = true, width = 360 } = {}) {
+  const r = await open(place.path, width, opts);
   const { page } = r;
   let form;
   if (place.key === 'post') {
@@ -1485,4 +1504,46 @@ test('예약 다섯 곳 · 같은 가짜 거절(마감 · 정원 · 정기 휴�
   }
   assert.equal(seen.full.size, 1, `정원 거절 글이 다섯 곳 같음: ${[...seen.full].join(' | ')}`);
   assert.equal(seen.generic.size, 1, `500 안내가 다섯 곳 같음: ${[...seen.generic].join(' | ')}`);
+});
+
+// 예약 안내 단추 꼴(총괄 결정, PR #286 재채점 B2): 768 미만은 실패 안내 · 접수 뒤 모두 줄 꽉(오른쪽 빈 곳 ≤ 상자 오른쪽 안쪽 여백 + 테두리 —
+// 상자 여백이 달라 px 는 다를 수 있다), 768 이상은 둘이 같은 폭(±1px). 글 안 창은 768 미만에서 화면을 거의 채우고 그 위에서는 560px 넘게 넓다
+test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창) [센터 전화 걸기]: 768 미만 둘 다 줄 꽉, 768 이상 같은 폭 — 320 · 360 · 412 · 540 · 768 · 1280(PR #286 채점 B1 · B2)', async () => {
+  const bad = [];
+  for (const place of FIVE.filter((p) => p.key !== 'events')) {
+    for (const width of [320, 360, 412, 540, 768, 1280]) {
+      const scope = place.key === 'post' ? 'dialog.pmodal ' : '';
+      const widthOf = async (fail) => {
+        const r = await openFive(place, 'test', { fail, phone: '032-851-1234' }, { width });
+        await r.form.locator('[data-submit]').click();
+        const call = r.page.locator(`${scope}${fail ? '[data-submit-error]' : '[data-booking-result]'}:not([hidden]) [data-center-phone-link]`).first();
+        await call.waitFor({ state: 'visible' }).catch(async (e) => {
+          await shot(r.page, `phone-btn-miss-${place.key}-${width}-${fail ? 'fail' : 'ok'}.png`);
+          throw new Error(`${place.name} ${width} ${fail ? '실패' : '접수 뒤'}: 단추 안 보임${fiveWhy(r)} — ${e.message.split('\n')[0]}`);
+        });
+        const m = await call.evaluate((a, sel) => {
+            // 단추 폭 · 오른쪽 빈 곳(상자 오른쪽 끝 − 단추 오른쪽 끝) · 상자 오른쪽 안쪽 여백(+ 테두리)
+            const box = a.closest(sel);
+            const b = a.getBoundingClientRect();
+            const r = box.getBoundingClientRect();
+            const cs = getComputedStyle(box);
+            return { w: b.width, gap: r.right - b.right, pad: parseFloat(cs.paddingRight) + parseFloat(cs.borderRightWidth) };
+          }, fail ? '[data-submit-error]' : '[data-booking-result]');
+        if (place.key === 'post' && (width === 1280 || width === 360)) await shot(r.page, `phone-btn-${fail ? 'fail' : 'ok'}-post-${width}.png`);
+        assert.deepEqual(r.errors, [], `${place.name} ${width}`);
+        await r.context.close();
+        return m;
+      };
+      const fail = await widthOf(true);
+      const ok = await widthOf(false);
+      if (width >= 768) {
+        if (Math.abs(fail.w - ok.w) > 1) bad.push(`${place.name} ${width}: 같은 폭 아님 — 실패 ${fail.w} ↔ 접수 뒤 ${ok.w}`);
+      } else {
+        for (const [name, m] of [['실패', fail], ['접수 뒤', ok]]) {
+          if (m.gap > m.pad + 1) bad.push(`${place.name} ${width} ${name}: 줄 꽉 아님 — ${JSON.stringify(m)}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(bad, [], '단추 꼴이 다른 곳');
 });
