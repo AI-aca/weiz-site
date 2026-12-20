@@ -1043,6 +1043,28 @@ function nextDay(weekday: number, days = 7): string {
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
 }
 
+test('센터 메인: 양식이 화면 가까이 오면 늦게 받는 조각(booking-send)을 미리 받아, 날짜를 처음 고를 때 일요일 안내가 받기를 기다리지 않는다(느린 회선 400ms — 고치기 전 약 570ms, 방문자 점검 1220 뺀 것)', async () => {
+  for (const path of ['/songdo/', '/cheongna/']) {
+    // 시계를 멈추지 않는 창(open() 의 가짜 시계는 늦게 받기 · 그리기 차례를 멈춘다)
+    const context = await browser.newContext({ viewport: { width: 360, height: 780 }, locale: 'ko-KR' });
+    const page = await context.newPage();
+    await mockSupabase(page);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 400, downloadThroughput: 1_000_000, uploadThroughput: 1_000_000 });
+    await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
+    const form = page.locator('[data-booking-form]').first();
+    const chunk = () => page.evaluate(() => performance.getEntriesByType('resource').some((r) => /\/booking-send\.[\w-]+\.js$/.test(r.name)));
+    assert.equal(await chunk(), false, `${path}: 양식이 멀 때는 받지 않는다(첫 화면 그대로)`);
+    await form.scrollIntoViewIfNeeded();
+    // 양식을 만지기 전에 받는다
+    await page.waitForFunction(() => performance.getEntriesByType('resource').some((r) => /\/booking-send\.[\w-]+\.js$/.test(r.name) && (r as PerformanceResourceTiming).responseEnd > 0), null, { timeout: 8_000 });
+    await form.locator('[name="preferred_date"]').fill(nextDay(0));
+    await form.locator('[data-day-hint]').filter({ hasText: /^일요일은 온라인 예약을 받지 않습니다\./ }).waitFor({ timeout: 250 });
+    await context.close();
+  }
+});
+
 test('일요일: 어느 센터나 온라인 예약 날짜로 받지 않고 전화 안내 + 전화 걸기 링크, 보내면 같은 말(모순된 "시간을 선택" 없음), 다른 날짜면 바로 풀림 — /reserve/ · 통합 메인 · 센터 페이지', async () => {
   const TEL = '032-000-0000';
   const SUNDAY = '일요일은 온라인 예약을 받지 않습니다. 평일 · 토요일 날짜를 골라 주세요.';

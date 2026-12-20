@@ -106,6 +106,16 @@ test('직접 넣기 검사: 방문자 양식과 같은 칸 · 구두 안내 체�
   errs = validateCreate({ ...input, kind: 'event', event_id: '' }, SONGDO, ['songdo'], NOW);
   assert.ok(errs.event_id);
   assert.equal(errs.preferred_date, undefined, '설명회 참석은 희망 일시를 받지 않는다');
+  // 연락처: 방문자 양식과 같은 규칙(010 은 11자리만 — 방문자 점검 1220 나-1)
+  assert.equal(validateCreate({ ...input, parent_phone: '010-2222-333' }, SONGDO, ['songdo'], NOW).parent_phone, '휴대전화 번호를 확인해 주세요. 예: 010-1234-5678');
+  assert.equal(validateCreate({ ...input, parent_phone: '011-222-3333' }, SONGDO, ['songdo'], NOW).parent_phone, undefined);
+});
+
+test('고치기 연락처: 바꾸면 방문자 양식과 같은 규칙(010 은 11자리만), 바꾸지 않은 옛 010 10자리 예약은 다른 칸을 고칠 수 있다(방문자 점검 1220 나-1)', () => {
+  const base = { student_name: '김하나', school: '송도초', grade: '초4', parent_phone: '0101112222', preferred_date: MON, preferred_time: '평일 16:00–18:00', subject: 'math', method: '', event_id: '' };
+  assert.deepEqual(validateEdit('test', { ...base, school: '송도중' }, { school: '송도중' }, SONGDO, NOW), {}, '연락처를 바꾸지 않음');
+  assert.equal(validateEdit('test', { ...base, parent_phone: '0101112223' }, { parent_phone: '0101112223' }, SONGDO, NOW).parent_phone, '휴대전화 번호를 확인해 주세요. 예: 010-1234-5678', '010 10자리로 바꿈');
+  assert.deepEqual(validateEdit('test', { ...base, parent_phone: '01011112222' }, { parent_phone: '01011112222' }, SONGDO, NOW), {}, '010 11자리로 바꿈');
 });
 
 test('넣을 값: 종류에 맞는 칸만 · 연락처 숫자만 · 관심 분야 한 줄 · 구두 안내', () => {

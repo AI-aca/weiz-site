@@ -163,7 +163,12 @@ export function normalizePhone(raw: string): string {
   return raw.replace(/[^0-9]/g, '');
 }
 
-const PHONE_RE = /^01[016789][0-9]{7,8}$/;
+/**
+ * 휴대전화 번호(숫자만): 010 은 11자리만(지금 010 번호는 11자리뿐 — 한 자리 빠진 오타를 잡는다, 방문자 점검 1220 나-1),
+ * 011 · 016~019 는 10~11자리. 방문자 양식 · 관리자 직접 넣기 · 고치기가 이 함수 하나를 쓴다.
+ * DB 검사(inquiry_admin_check · 표 제약)는 그대로 10~11자리를 받는다 — 이 규칙이 더 좁으므로 어긋나지 않는다.
+ */
+const PHONE_RE = /^(?:010[0-9]{8}|01[16789][0-9]{7,8})$/;
 
 export function isValidPhone(digits: string): boolean {
   return PHONE_RE.test(digits);
@@ -314,12 +319,11 @@ export function toInquiryRow(input: InquiryInput): InquiryRow {
 
 export const MIN_FILL_MS = 3_000;
 export const RESUBMIT_MS = 60_000;
-export const LAST_SUBMIT_KEY = 'weiz.booking.lastSubmit';
 
 /**
  * - honeypot: 숨은 website 칸이 채워짐 → 보내지 않고 성공 화면만 보여 준다(봇에게 차단 사실을 알리지 않음).
  * - too-fast: 페이지 진입 후 3초 안에 제출.
- * - repeat: 같은 브라우저에서 1분 안에 다시 제출.
+ * - repeat: 1분 안에 같은 예약을 다시 제출(lastSubmitAt — 견주기는 lib/booking-more repeatBlock, 방문자 점검 1220 가-1).
  */
 export type SpamVerdict = 'ok' | 'honeypot' | 'too-fast' | 'repeat';
 
@@ -334,25 +338,6 @@ export function spamCheck(args: {
   if (args.lastSubmitAt !== null && args.now - args.lastSubmitAt >= 0 && args.now - args.lastSubmitAt < RESUBMIT_MS)
     return 'repeat';
   return 'ok';
-}
-
-/** 저장소 접근이 막힌 브라우저(사생활 보호 모드 등)에서는 null/무시. */
-export function readLastSubmit(storage: Pick<Storage, 'getItem'> | null): number | null {
-  try {
-    const raw = storage?.getItem(LAST_SUBMIT_KEY);
-    const n = raw ? Number(raw) : NaN;
-    return Number.isFinite(n) ? n : null;
-  } catch {
-    return null;
-  }
-}
-
-export function writeLastSubmit(storage: Pick<Storage, 'setItem'> | null, now: number): void {
-  try {
-    storage?.setItem(LAST_SUBMIT_KEY, String(now));
-  } catch {
-    // 저장 실패는 무시한다(1분 차단만 빠진다).
-  }
 }
 
 // ── 제출 · 조회 ───────────────────────────────────────────
@@ -457,18 +442,25 @@ export async function fetchUpcomingEvents(
   now: Date = new Date(),
 ): Promise<UpcomingEvent[] | null> {
   if (!/^[a-z]+$/.test(centerId)) return [];
+  return upcomingEvents(client, { centerId }, now);
+}
+
+/**
+ * 주소(event=)로 고른 일정 하나 — 센터를 고르기 전에도 제목 · 일시를 보이려고(방문자 점검 1220 나-2). 거르기는 fetchUpcomingEvents 와 같다
+ * (공개 · 마감 아님 · 신청 마감 전). 없거나 신청할 수 없으면 null, 조회 실패도 null(화면은 지금의 "센터를 고르면 …" 안내 그대로).
+ */
+export async function fetchUpcomingEvent(client: Client | null, id: string, now: Date = new Date()): Promise<UpcomingEvent | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  return (await upcomingEvents(client, { id }, now))?.[0] ?? null;
+}
+
+async function upcomingEvents(client: Client | null, by: { centerId: string } | { id: string }, now: Date): Promise<UpcomingEvent[] | null> {
   if (!client) return null;
   try {
-    const query = (cols: string) =>
-      client
-        .from('events')
-        .select(cols)
-        .eq('is_visible', true)
-        .eq('is_closed', false)
-        .gte('event_at', now.toISOString())
-        .or(`center_id.eq.${centerId},center_id.is.null`)
-        .order('event_at')
-        .limit(50);
+    const query = (cols: string) => {
+      const q = client.from('events').select(cols).eq('is_visible', true).eq('is_closed', false).gte('event_at', now.toISOString());
+      return ('id' in by ? q.eq('id', by.id) : q.or(`center_id.eq.${by.centerId},center_id.is.null`)).order('event_at').limit(50);
+    };
     let { data, error } = await query(EVENT_PUBLIC_COLUMNS);
     if (error && isMissingEventTargetColumn(error)) ({ data, error } = await query(EVENT_PUBLIC_COLUMNS_LEGACY));
     if (error || !Array.isArray(data)) return null;

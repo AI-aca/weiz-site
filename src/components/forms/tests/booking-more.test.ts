@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import fallback from '../../../data/centers.fallback.json' with { type: 'json' };
 import { FAKE_HOURS_MON_CLOSED } from '../../../../verify/fake-data.mjs';
 import {
-  allowRepeat,
   closedText,
   closedWeekdays,
   dateText,
@@ -17,7 +16,9 @@ import {
   noSlotText,
   SIBLING_MAX_PER_MINUTE,
   SUNDAY_TEXT,
+  RECENT_SUBMIT_KEY,
   rememberSubmit,
+  repeatBlock,
   scheduleErrors,
   slotFit,
   slotsFor,
@@ -174,34 +175,67 @@ test('보내기 오류: 날짜에 걸린 날(일요일 · 쉬는 날 · 고를 �
   assert.equal(bookingErrors(validateInquiry(wed, '2026-12-18', ['cheongna']), wed, cheongna, NOW).preferred_time, '희망 시간을 선택해 주세요.');
 });
 
-test('다른 자녀: 학생 이름이 다르면 1분 제한을 넘기고, 같은 내용 · 기록 없음은 전처럼 막는다', () => {
+/** 브라우저 저장소 흉내(같은 브라우저의 다른 화면 · 새로 연 화면이 같이 씀) */
+function memStore() {
+  const map = new Map<string, string>();
+  return { map, getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
+}
+
+test('1분 다시 보내기(방문자 점검 1220 가-1): 다른 화면 · 새로 연 화면에서도 같은 예약만 막고, 내용이 다른 예약(학생 이름 · 종류 · 일정 · 센터)은 바로 보낸다', () => {
   forgetSubmit();
+  const store = memStore();
+  const t = 1_000_000;
   const first = toInquiryRow(input);
-  assert.equal(allowRepeat(first), false, '이 화면에서 보낸 기록이 없으면 막는다(새로 고침)');
-  rememberSubmit(first);
-  assert.equal(allowRepeat(first), false, '같은 학생 · 같은 내용');
-  const sibling = toInquiryRow({ ...input, student_name: '홍길순', school: '송도초', grade: '초5' });
-  assert.equal(allowRepeat(sibling), true, '다른 자녀');
-  // spamCheck 에 넘기는 값: 넘기면 lastSubmitAt=null → ok, 막으면 repeat
-  const t = 100_000;
-  assert.equal(spamCheck({ honeypot: '', loadedAt: 0, now: t, lastSubmitAt: allowRepeat(sibling) ? null : t - 10_000 }), 'ok');
-  assert.equal(spamCheck({ honeypot: '', loadedAt: 0, now: t, lastSubmitAt: allowRepeat(first) ? null : t - 10_000 }), 'repeat');
+  assert.equal(repeatBlock(first, t, store), null, '보낸 기록이 없으면 보낸다');
+  rememberSubmit(first, t, store);
+  forgetSubmit(); // 다른 화면 · 새로 연 화면(이 화면 메모리 없음, 저장소만 같음)
+  assert.equal(repeatBlock(first, t + 10_000, store), 'same', '같은 예약 — 다른 화면에서도 막는다');
+  assert.equal(repeatBlock(toInquiryRow({ ...input, parent_phone: '010-9999-8888', school: '다른중' }), t + 10_000, store), 'same', '연락처 · 학교만 다르면 같은 예약');
+  assert.equal(repeatBlock(toInquiryRow({ ...input, student_name: ' 홍 길동 ' }), t + 10_000, store), 'same', '이름의 빈칸만 다르면 같은 예약');
+  for (const [why, other] of [
+    ['학생 이름', { student_name: '홍길순' }],
+    ['예약 종류', { kind: 'consult' }],
+    ['희망 날짜', { preferred_date: '2026-12-23' }],
+    ['희망 시간', { preferred_time: '평일 14:00–16:00' }],
+    ['센터', { center_id: 'cheongna' }],
+  ] as const)
+    assert.equal(repeatBlock(toInquiryRow({ ...input, ...other }), t + 10_000, store), null, `${why}가 다르면 다른 화면에서도 바로 보낸다`);
+  const ev = (id: string) => toInquiryRow({ ...input, kind: 'event', event_id: id });
+  rememberSubmit(ev('e1'), t + 20_000, store);
+  assert.equal(repeatBlock(ev('e1'), t + 21_000, store), 'same', '같은 일정 참석');
+  assert.equal(repeatBlock(ev('e2'), t + 21_000, store), null, '다른 일정 참석');
+  assert.equal(repeatBlock(first, t + 60_000, store), null, '1분이 지나면 같은 예약도 보낸다');
+  // spamCheck 에 넘기는 값: 막으면 lastSubmitAt=지금 → repeat, 보내면 null → ok
+  assert.equal(spamCheck({ honeypot: '', loadedAt: 0, now: t, lastSubmitAt: t }), 'repeat');
+  // 저장소에는 비교용 해시와 시각만 — 이름 · 연락처 · 학교 글자는 없다
+  const saved = store.map.get(RECENT_SUBMIT_KEY) ?? '';
+  for (const pii of ['홍길동', '01012345678', '010-1234-5678', '송도중']) assert.ok(!saved.includes(pii), `저장소에 ${pii}`);
+  assert.deepEqual(JSON.parse(saved).map((r: { at: number }) => Object.keys(r)), [['at', 'k'], ['at', 'k']]);
   forgetSubmit();
 });
 
-test('다른 자녀: 번갈아 넣어도 앞서 보낸 내용은 막고, 1분 안 건수에 상한(독립 채점 #254 권고 4)', () => {
+test('1분 다시 보내기: 번갈아 넣어도 앞서 보낸 내용은 막고, 1분 안 건수에 상한(독립 채점 #254 권고 4), 저장소가 막혀도 이 화면 기억으로', () => {
+  for (const store of [memStore(), null]) {
+    forgetSubmit();
+    const t0 = 1_000_000;
+    const row = (name: string) => toInquiryRow({ ...input, student_name: name });
+    rememberSubmit(row('가'), t0, store);
+    rememberSubmit(row('나'), t0 + 1_000, store);
+    assert.equal(repeatBlock(row('가'), t0 + 2_000, store), 'same', 'A → B → A 는 막는다');
+    assert.equal(SIBLING_MAX_PER_MINUTE, 4);
+    rememberSubmit(row('다'), t0 + 3_000, store);
+    assert.equal(repeatBlock(row('라'), t0 + 4_000, store), null, '1분 안 3건 — 4건째까지');
+    rememberSubmit(row('라'), t0 + 4_000, store);
+    assert.equal(repeatBlock(row('마'), t0 + 5_000, store), 'many', '1분 안 4건 — 상한');
+    assert.equal(repeatBlock(row('마'), t0 + 61_000, store), null, '1분이 지나 앞 건이 빠지면 다시');
+  }
+  // 깨진 저장소 값은 없는 것으로, 막힌 저장소(읽기 · 쓰기가 예외)도 예외 없이 이 화면 기억으로
+  const broken = { getItem: () => '{not json', setItem: () => {} };
   forgetSubmit();
-  const t0 = 1_000_000;
-  const row = (name: string) => toInquiryRow({ ...input, student_name: name });
-  rememberSubmit(row('가'), t0);
-  rememberSubmit(row('나'), t0 + 1_000);
-  assert.equal(allowRepeat(row('가'), t0 + 2_000), false, 'A → B → A 는 막는다');
-  assert.equal(SIBLING_MAX_PER_MINUTE, 4);
-  rememberSubmit(row('다'), t0 + 3_000);
-  assert.equal(allowRepeat(row('라'), t0 + 4_000), true, '1분 안 3건 — 4건째까지');
-  rememberSubmit(row('라'), t0 + 4_000);
-  assert.equal(allowRepeat(row('마'), t0 + 5_000), false, '1분 안 4건 — 상한');
-  assert.equal(allowRepeat(row('마'), t0 + 61_000), true, '1분이 지나 앞 건이 빠지면 다시');
+  assert.equal(repeatBlock(toInquiryRow(input), 1, broken), null);
+  const blocked = { getItem: (): string => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+  assert.doesNotThrow(() => rememberSubmit(toInquiryRow(input), 1, blocked));
+  assert.equal(repeatBlock(toInquiryRow(input), 2, blocked), 'same');
   forgetSubmit();
 });
 

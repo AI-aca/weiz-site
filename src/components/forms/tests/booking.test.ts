@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import {
   eventLabel,
   eventPickText,
+  fetchUpcomingEvent,
   fetchUpcomingEvents,
   formatInterest,
   GRADE_OPTIONS,
@@ -21,13 +22,10 @@ import {
   EVENT_FULL_DB,
   isValidPhone,
   normalizePhone,
-  readLastSubmit,
   spamCheck,
   submitInquiry,
   toInquiryRow,
   validateInquiry,
-  writeLastSubmit,
-  LAST_SUBMIT_KEY,
   type InquiryInput,
 } from '../../../lib/booking.ts';
 import * as booking from '../../../lib/booking.ts';
@@ -60,6 +58,11 @@ test('연락처: 하이픈 제거 후 01X 형식만 통과', () => {
   assert.ok(!isValidPhone('0212345678'));
   assert.ok(!isValidPhone('01212345678'));
   assert.ok(!isValidPhone('010123456789'));
+  // 010 은 11자리만, 011 · 016~019 는 10~11자리(방문자 점검 1220 나-1)
+  assert.ok(!isValidPhone('0101234567'), '010 10자리(한 자리 빠짐)');
+  for (const ok of ['01112345678', '0161234567', '01712345678', '0181234567', '0191234567']) assert.ok(isValidPhone(ok), ok);
+  assert.ok(!isValidPhone('0151234567'));
+  assert.equal(validateInquiry({ ...base, parent_phone: '010-1234-567' }, TODAY, CENTERS).parent_phone, '휴대전화 번호를 확인해 주세요. 예: 010-1234-5678');
 });
 
 test('일요일 고정 규칙(isSunday — 모든 센터에 "일요일은 상담 불가") 없음: 쉬는 요일은 센터 정보에서 읽는다(lib/booking-more.ts, Item 166)', () => {
@@ -196,25 +199,6 @@ test('스팸 1단계: 허니팟 · 3초 · 1분', () => {
   assert.equal(spamCheck({ honeypot: '', loadedAt: t0, now: t0 + 70_000, lastSubmitAt: t0 + 9_000 }), 'ok');
 });
 
-test('마지막 제출 시각 저장: 저장소가 막혀도 예외 없음', () => {
-  const map = new Map<string, string>();
-  const store = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
-  writeLastSubmit(store, 123);
-  assert.equal(map.get(LAST_SUBMIT_KEY), '123');
-  assert.equal(readLastSubmit(store), 123);
-  const broken = {
-    getItem: () => {
-      throw new Error('blocked');
-    },
-    setItem: () => {
-      throw new Error('blocked');
-    },
-  };
-  assert.equal(readLastSubmit(broken), null);
-  assert.doesNotThrow(() => writeLastSubmit(broken, 1));
-  assert.equal(readLastSubmit(null), null);
-});
-
 /** .from(table).insert(row) 만 흉내 내는 가짜 클라이언트. select 를 부르면 실패시킨다. */
 function fakeClient(result: { error: { message: string } | null }) {
   const calls: { table: string; row: unknown }[] = [];
@@ -336,6 +320,30 @@ test('설명회 조회: 센터 + 통합, 공개 · 마감 아님 · 신청 마�
   };
   assert.equal(await fetchUpcomingEvents(throwing as never, 'songdo'), null);
   assert.deepEqual(await fetchUpcomingEvents(client as never, 'bad,id'), []);
+});
+
+test('주소로 고른 일정 하나(방문자 점검 1220 나-2): 같은 거르기(공개 · 마감 아님 · 지나지 않음 · 신청 마감 전)로 id 하나만, 센터 조건 없음 · 없거나 실패 · 꼴이 틀린 id 는 null', async () => {
+  const seen: string[] = [];
+  const now = new Date('2026-12-01T00:00:00Z');
+  const ID = 'aaaaaaaa-0000-4000-8000-000000000234';
+  let rows: unknown[] = [{ id: ID, kind: 'briefing', title: '통합 설명회', event_at: '2026-12-06T05:00:00Z', center_id: null, apply_until: null, is_visible: true, is_closed: false }];
+  const chain = {
+    select: () => chain,
+    eq: (col: string, v: unknown) => (seen.push(`eq:${col}=${String(v)}`), chain),
+    gte: (col: string) => (seen.push(`gte:${col}`), chain),
+    or: (expr: string) => (seen.push(`or:${expr}`), chain),
+    order: () => chain,
+    limit: () => Promise.resolve({ data: rows, error: null }),
+  };
+  const client = { from: () => chain };
+  assert.equal((await fetchUpcomingEvent(client as never, ID, now))?.title, '통합 설명회');
+  assert.deepEqual(seen, ['eq:is_visible=true', 'eq:is_closed=false', 'gte:event_at', `eq:id=${ID}`], '센터 조건(or) 없이 id 로');
+  rows = [{ id: ID, title: '신청 마감 지남', event_at: '2026-12-06T05:00:00Z', center_id: null, apply_until: '2026-11-30T14:59:00Z', is_visible: true, is_closed: false }];
+  assert.equal(await fetchUpcomingEvent(client as never, ID, now), null, '신청할 수 없는 일정');
+  rows = [];
+  assert.equal(await fetchUpcomingEvent(client as never, ID, now), null, '없음');
+  assert.equal(await fetchUpcomingEvent(null, ID, now), null, '설정 없음');
+  assert.equal(await fetchUpcomingEvent(client as never, 'x),center_id.is.null', now), null, '꼴이 틀린 id 는 묻지 않음');
 });
 
 test('설명회 고르기 칸 글자 · 고른 설명회 줄: 사이트 날짜 표기 하나(NOTATION) · 둘이 같은 일시 · 올해가 아니면 연도', () => {

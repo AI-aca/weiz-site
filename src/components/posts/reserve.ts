@@ -21,22 +21,20 @@ import {
   INTEREST_OTHER,
   POST_REJECT_LINK_TEXT,
   kstToday,
-  readLastSubmit,
   spamCheck,
   submitInquiry,
   telHref,
   toInquiryRow,
   validateInquiry,
-  writeLastSubmit,
   type FieldErrors,
   type InquiryInput,
 } from '../../lib/booking';
 import {
-  allowRepeat,
   bookingErrors,
   closedDayRejectText,
   quietDayError,
   rememberSubmit,
+  repeatBlock,
   restartForSibling,
   syncSchool,
   showSummary,
@@ -400,12 +398,14 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     }
     const row = toInquiryRow(input);
     const store = storage();
+    const now = Date.now();
+    // 1분 안에 같은 예약만 막는다 — 다른 화면에서 보낸 것도 견준다(세 예약 화면과 같음, 방문자 점검 1220 가-1)
+    const block = repeatBlock(row, now, store);
     const verdict = spamCheck({
       honeypot: value(form, 'website'),
       loadedAt,
-      now: Date.now(),
-      // 이 화면에서 방금 보낸 것과 내용이 다르면(다른 자녀) 1분 제한을 보지 않는다(세 예약 화면과 같음)
-      lastSubmitAt: allowRepeat(row) ? null : readLastSubmit(store),
+      now,
+      lastSubmitAt: block ? now : null,
     });
     const done = () => {
       form.hidden = true;
@@ -415,7 +415,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     };
     if (verdict === 'honeypot') return done();
     if (verdict === 'too-fast' || verdict === 'repeat') {
-      setNotice(verdict === 'too-fast' ? NOTICE.tooFast : NOTICE.repeat);
+      setNotice(verdict === 'too-fast' ? NOTICE.tooFast : block === 'many' ? NOTICE.many : NOTICE.repeat);
       return;
     }
     sending = true;
@@ -429,8 +429,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     submit.setAttribute('aria-busy', 'false');
     submit.textContent = submit.dataset.label ?? '예약하기';
     if (outcome.ok) {
-      writeLastSubmit(store, Date.now());
-      rememberSubmit(row);
+      rememberSubmit(row, Date.now(), store);
       showSummary(result, summaryRows(row, currentCenter()?.name ?? '', event ? summaryEvent(event) : null));
       done();
       return;

@@ -572,3 +572,62 @@ test('앞 화면 주소 없음: 바로 보기 창으로 열었다 닫은 누름�
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('합격 실적(방문자 점검 1220 나-3): 센터의 실적 전체 보기 → /results/?center=그 센터 에 일정 목록과 같은 돌아가기 줄 · 같은 모양 · CLS 0 · 다른 센터 칩 · 전체 · 통합 메뉴 · 주소 직접 입력은 줄 없음 · 입시정보 쪽은 그대로 (360 · 1280)', async () => {
+  const look = (page) =>
+    page.locator('main [data-from-center] a').evaluate((a) => {
+      const s = getComputedStyle(a);
+      return { font: `${s.fontSize}/${s.fontWeight}`, color: s.color, h: Math.round(a.getBoundingClientRect().height) };
+    });
+  for (const width of [360, 1280]) {
+    const ref = await newPage(width);
+    await ref.page.goto(`${BASE}/events/?center=songdo`, { referer: `${BASE}/songdo/` });
+    await expectLine(ref.page, `${width} 일정 목록`);
+    const eventsLook = await look(ref.page);
+    await ref.context.close();
+
+    const { page, context, errors } = await newPage(width);
+    await page.goto(`${BASE}/songdo/`);
+    await page.locator('a.board__more[href="/results/?center=songdo"]').click();
+    await page.waitForURL(`${BASE}/results/?center=songdo`);
+    await expectLine(page, `${width} 실적 전체 보기 → 합격 실적`);
+    assert.deepEqual(await look(page), eventsLook, `${width}: 합격 실적 줄 모양이 일정 목록 줄과 다름`);
+    assert.equal(await page.evaluate(() => document.querySelector('main').firstElementChild === document.querySelector('main [data-from-center]')), true, '줄은 본문 맨 위');
+    assert.ok((await lineLink(page).boundingBox()).height >= 44, '줄 누름 자리 44px');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}: 가로 넘침`);
+    // 머리줄 · 예약 단추는 통합 그대로(일정 쪽처럼 줄만)
+    assert.equal(await page.locator('.site-header__cta').getAttribute('href'), '/reserve/');
+    assert.deepEqual(await shifted(page), [], '줄이 늦게 나타나 아래를 밀었다(CLS)');
+    await shot(page, `results-from-center-${width}.png`);
+    // 다른 센터 칩(청라) · 전체로 바꾸면 줄 없음 — 그 센터일 때만
+    await page.locator('a[data-scope-link="cheongna"]').click();
+    await page.waitForURL(`${BASE}/results/?center=cheongna`);
+    await expectNoLine(page, `${width} 다른 센터 칩`);
+    await page.goto(`${BASE}/results/?center=songdo`, { referer: `${BASE}/results/?center=songdo` });
+    await expectNoLine(page, `${width} 청라 칩 뒤 다시 송도 범위(기억이 지워짐)`);
+    assert.deepEqual(errors, []);
+    await context.close();
+
+    const other = await newPage(width);
+    await other.page.goto(`${BASE}/results/?center=songdo`, { referer: `${BASE}/songdo/` });
+    await expectLine(other.page, `${width} 송도에서 들어옴`);
+    await other.page.goto(`${BASE}/results/`, { referer: `${BASE}/results/?center=songdo` });
+    await expectNoLine(other.page, `${width} 전체 범위`);
+    // 통합 메뉴로 · 주소 직접 입력(센터 값이 붙어 있어도)은 줄 없음
+    await other.page.goto(`${BASE}/results/?center=songdo`, { referer: `${BASE}/` });
+    await expectNoLine(other.page, `${width} 통합 메인 → 합격 실적`);
+    await other.page.goto(`${BASE}/results/?center=songdo`);
+    await expectNoLine(other.page, `${width} 주소 직접 입력`);
+    // 다른 센터(청라) 화면에서 청라 범위로: 청라센터로
+    await other.page.goto(`${BASE}/results/?center=cheongna`, { referer: `${BASE}/cheongna/` });
+    await expectLine(other.page, `${width} 청라에서 들어옴`, 'cheongna', '청라센터');
+    await other.context.close();
+  }
+  // 입시정보 쪽 동작은 그대로(carryParam 없음): 센터에서 들어온 뒤 분류를 바꿔도(주소 값 없음) 줄이 이어진다
+  const adm = await newPage(360);
+  await adm.page.goto(`${BASE}/admission/`, { referer: `${BASE}/songdo/` });
+  await expectLine(adm.page, '입시정보 목록');
+  await adm.page.goto(`${BASE}/admission/?category=${encodeURIComponent(CATEGORY)}`, { referer: `${BASE}/admission/` });
+  await expectLine(adm.page, '입시정보 분류');
+  await adm.context.close();
+});

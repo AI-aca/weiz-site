@@ -195,8 +195,9 @@ export function validateEdit(
   }
   if ('grade' in changes && !GRADE_OPTIONS.includes(form.grade)) errors.grade = '학년을 선택해 주세요.';
   const phone = normalizePhone(form.parent_phone ?? '');
+  // 형식은 연락처를 바꿨을 때만 본다(바꾸지 않은 날짜처럼 — 010 10자리로 이미 들어온 예약도 다른 칸은 고칠 수 있게, 방문자 점검 1220 나-1)
   if (!phone) errors.parent_phone = '학부모 연락처를 입력해 주세요.';
-  else if (!isValidPhone(phone)) errors.parent_phone = '휴대전화 번호를 확인해 주세요. 예: 010-1234-5678';
+  else if ('parent_phone' in changes && !isValidPhone(phone)) errors.parent_phone = '휴대전화 번호를 확인해 주세요. 예: 010-1234-5678';
   if (kind === 'event') {
     if (!form.event_id) errors.event_id = '참석할 설명회를 골라 주세요.';
     return errors;
