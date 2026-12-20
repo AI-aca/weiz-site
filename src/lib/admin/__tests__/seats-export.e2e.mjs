@@ -25,9 +25,32 @@ function bundleTables({ logFail = null } = {}) {
   t.seats_bundle = logFail ? { logFail } : {};
   t.audit_logs = [];
   for (const e of t.events) Object.assign(e, { closed_reason: null, over_capacity_ok: false });
-  // 불참 한 줄(묶음 있는 DB)
-  t.inquiries.push({ ...t.inquiries[2], id: 'inq-ns', student_name: '가짜불참', parent_phone: '01090901010', status: 'no_show', created_at: '2026-11-24T01:00:00Z' });
+  // 불참 한 줄(묶음 있는 DB) — 과목이 빈 진단 테스트(서버는 subject 없는 진단 예약도 받는다): 파일의 과목 칸 "과목 미정"을 본다(PR #281 채점 R3)
+  t.inquiries.push({ ...t.inquiries[0], id: 'inq-ns', student_name: '가짜불참', parent_phone: '01090901010', subject: null, status: 'no_show', created_at: '2026-11-24T01:00:00Z' });
   return t;
+}
+
+/** 따옴표를 아는 CSV 한 줄 나누기("" 는 따옴표 하나) */
+function csvRow(line) {
+  const out = [];
+  let cur = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line[i];
+    if (quoted) {
+      if (c !== '"') cur += c;
+      else if (line[i + 1] === '"') {
+        cur += '"';
+        i += 1;
+      } else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') {
+      out.push(cur);
+      cur = '';
+    } else cur += c;
+  }
+  out.push(cur);
+  return out;
 }
 
 /** 내려받은 파일 이름 · 내용을 모은다(실제로 내려받지 않음 — inquiry-find.e2e.mjs 와 같은 꼴) */
@@ -152,6 +175,12 @@ export async function seatsExportScenarios({ scenario, newPage, ref, base }) {
       assert.equal(files.length, 1);
       assert.match(files[0].name, /^inquiries-songdo-\d{4}-\d{2}-\d{2}\.csv$/);
       assert.ok(files[0].text.includes('가짜불참') && files[0].text.includes('불참'), files[0].text.slice(0, 300));
+      // 과목이 빈 진단 예약의 과목 칸은 상세와 같은 "과목 미정"(다듬기 13 R1 — 원문 정규식 대신 파일 칸 값으로, PR #281 채점 R3)
+      const lines = files[0].text.replace(/^\uFEFF/, '').split(/\r?\n/);
+      const head = csvRow(lines[0]);
+      const nsRow = csvRow(lines.find((l) => l.includes('가짜불참')));
+      assert.equal(nsRow[head.indexOf('종류')], '진단 테스트');
+      assert.equal(nsRow[head.indexOf('과목')], '과목 미정');
       // 기록 요청이 파일보다 먼저(기록이 남은 뒤에 파일)
       assert.ok(log.indexOf(call) > log.findIndex((l) => l.method === 'GET' && l.table === 'inquiries' && l.search.includes('status=eq.no_show')));
     });

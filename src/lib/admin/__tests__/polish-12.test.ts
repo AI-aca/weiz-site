@@ -90,10 +90,7 @@ test('7 관리자 예약 넣기 · 고치기 첫 줄은 방문자와 같은 "선
 
 test('8 과목이 빈 진단 예약은 상세에 "과목 미정"', () => {
   assert.equal(SUBJECT_UNSET, '과목 미정');
-  // 상세 줄이 과목 이름 규칙을 쓴다(인자 꼴은 묻지 않음 — PR #280 채점 R1). 규칙 자체는 아래 시험이 값으로 본다
-  const s = src('screens/inbox.ts');
-  const details = s.slice(s.indexOf('details: (row'), s.indexOf('csv: {'));
-  assert.match(details, /inquirySubjectLabel\(/);
+  // 규칙 값은 아래 시험이 본다(느슨한 원문 정규식 단언은 지움 — PR #281 채점 R3)
 });
 
 test('다듬기 13 R1: 내려받기 파일의 과목 칸도 상세와 같은 "과목 미정" — 다른 종류의 빈 과목은 "—" 그대로', () => {
@@ -104,9 +101,4 @@ test('다듬기 13 R1: 내려받기 파일의 과목 칸도 상세와 같은 "�
   assert.equal(inquirySubjectLabel('consult', null), '—');
   assert.equal(inquirySubjectLabel('event', ''), '—');
   assert.equal(inquirySubjectLabel('event', 'science'), '과학');
-  // 파일 줄(csv.row)이 그 규칙을 쓴다 — 예전처럼 labelOf(INQUIRY_SUBJECT, …)만 쓰면 빈 진단 예약이 "—"
-  const s = src('screens/inbox.ts');
-  const csv = s.slice(s.indexOf('csv: {'), s.indexOf('statusTone:'));
-  assert.match(csv, /inquirySubjectLabel\(/);
-  assert.doesNotMatch(csv, /labelOf\(INQUIRY_SUBJECT/);
 });
