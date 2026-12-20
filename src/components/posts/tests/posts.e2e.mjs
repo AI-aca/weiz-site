@@ -232,6 +232,45 @@ test('글 목록 첫 화면 뒤 카드 그리기 미룸(송도 공지 목록 성
   }
 });
 
+test('센터 메인 센터 이야기 카드 글꼴은 칸이 가까워지거나 처음 움직일 때 받는다(첫 페인트 전 글꼴 조각 c 를 받지 않음 — 송도센터 성능, 방문자 다듬기 2): 360 · 412 는 처음엔 대체 글꼴 · 조각 c 0개, 굴리면 원래 글꼴 · 조각을 받음, 768 은 처음부터 원래 글꼴, 스크립트 끔도 원래 글꼴', async () => {
+  const state = (page) =>
+    page.evaluate(() => ({
+      hold: document.querySelector('#stories').hasAttribute('data-font-hold'),
+      font: getComputedStyle(document.querySelector('#stories .crow > li')).fontFamily,
+      cFonts: performance.getEntriesByType('resource').filter((e) => /\.c\d\.woff2$/.test(e.name)).length,
+    }));
+  const web = /^"?Pretendard"?,/;
+  for (const width of [360, 412]) {
+    const { page, errors, context } = await open('/songdo/', width, { data: FAKE_TABLES });
+    await page.waitForLoadState('load');
+    await page.waitForTimeout(800);
+    let s = await state(page);
+    assert.equal(s.hold, true, `${width}: 처음엔 글꼴 미룸`);
+    assert.doesNotMatch(s.font, web, `${width}: 처음엔 대체 글꼴(${s.font})`);
+    assert.equal(s.cFonts, 0, `${width}: 첫 화면에서 글꼴 조각 c 를 받음`);
+    await page.evaluate(() => scrollBy(0, 200));
+    await page.waitForFunction(() => !document.querySelector('#stories').hasAttribute('data-font-hold'));
+    s = await state(page);
+    assert.match(s.font, web, `${width}: 굴린 뒤 원래 글꼴`);
+    await page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => /\.c\d\.woff2$/.test(e.name)));
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  // 768(센터 이야기가 첫 화면 바로 아래): 처음부터 원래 글꼴
+  const wide = await open('/songdo/', 768, { data: FAKE_TABLES });
+  await wide.page.waitForLoadState('load');
+  await wide.page.waitForFunction(() => !document.querySelector('#stories').hasAttribute('data-font-hold'));
+  assert.match((await state(wide.page)).font, web);
+  await wide.context.close();
+  // 스크립트 끔: 미루지 않음(원래 글꼴 그대로)
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, javaScriptEnabled: false });
+  const p = await ctx.newPage();
+  await p.goto(BASE + '/songdo/');
+  assert.equal(await p.locator('#stories[data-font-hold]').count(), 0, '스크립트 끔: 글꼴 미룸 없음');
+  assert.match(await p.locator('#stories .crow > li').first().evaluate((li) => getComputedStyle(li).fontFamily), web);
+  await ctx.close();
+});
+
 test('정적 글 페이지: 메타·구조화 데이터·본문 요소·이미지·첨부·이전/다음·예약 유도·하단 예약 바', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/songdo/stories/101/', width);
