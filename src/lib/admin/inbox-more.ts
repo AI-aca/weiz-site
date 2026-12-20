@@ -43,21 +43,34 @@ export function statusOptionsFor(options: readonly Option[], kind: string | null
 export interface StatusWatch {
   /** 알림을 건다. 돌려받은 함수로 뗀다 */
   watch(fn: () => void): () => void;
-  /** 걸린 함수를 모두 부른다(부르는 사이에 떼어도 나머지는 불린다) */
-  notify(): void;
+  /** 새 상태 목록이 지난번과 다르면(값 · 차례) 걸린 함수를 모두 부르고 true. 같으면 부르지 않고 false(열린 창을 괜히 다시 그려 초점을 잃지 않게 — PR #281 채점 R2). 부르는 사이에 떼어도 나머지는 불린다 */
+  notify(next: readonly Option[]): boolean;
 }
 
-export function createStatusWatch(): StatusWatch {
+const statusKey = (list: readonly Option[]): string => list.map((s) => s.value).join('\n');
+
+/** initial: 창들이 처음 그린 상태 목록 */
+export function createStatusWatch(initial: readonly Option[]): StatusWatch {
   const fns = new Set<() => void>();
+  let last = statusKey(initial);
   return {
     watch(fn) {
       fns.add(fn);
       return () => void fns.delete(fn);
     },
-    notify() {
+    notify(next) {
+      const key = statusKey(next);
+      if (key === last) return false;
+      last = key;
       for (const fn of [...fns]) fn();
+      return true;
     },
   };
+}
+
+/** 예약 상세: 창을 연 뒤에 생긴 상태 단추를 화면 읽기에 알리는 한 줄(눈에는 숨김 · 초점은 그대로 — PR #281 채점 R1) */
+export function lateStatusText(labels: readonly string[]): string {
+  return `${labels.map((l) => `"${l}"`).join(' · ')} 상태로도 바꿀 수 있습니다.`;
 }
 
 /** 한꺼번에 표시 [불참] 단추를 둘지: 지금 상태 목록에 불참이 있을 때만(묶음 없는 DB · 답 전에는 없음) */
@@ -117,6 +130,8 @@ export const BULK_TEXT = {
   missing: '목록에 없는 예약(숨겼거나 지워졌을 수 있음)',
   /** 묶음 SX(불참 상태)가 없는 DB */
   noShowMissing: '이 서버에는 "불참" 상태가 아직 없어 참석만 표시할 수 있습니다.',
+  /** 창을 연 뒤에 [불참으로 표시]가 생겼을 때 화면 읽기에 알리는 한 줄(눈에는 숨김 — PR #281 채점 R1) */
+  noShowReady: '불참으로도 표시할 수 있습니다.',
 } as const;
 
 /**
