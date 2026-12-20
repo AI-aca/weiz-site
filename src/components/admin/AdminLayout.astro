@@ -775,10 +775,11 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
 
   /*
    * 내신 우수자 명단 넣는 칸(editor/roster-input.ts): 한 줄을 낮게(관리자 고침 3차 2 — 20명이면 화면이 9,000px 넘던 것).
-   * 360px 은 이름 · 학년 · 점수 한 줄 + 학교 · 과목 · [빼기] 한 줄, 768px 이상은 여섯 칸 한 줄. 입력칸 높이(52px)는 docs/03 그대로.
-   * 360px 칸 폭(가장 긴 값이 칸 안에 다 들어오게 — 고침 4차 권고 4 · 5차 권고 3, 점검 1220 나-4, PR #284 채점 B1):
-   * 이름 · 학교는 남는 폭(가린 다섯 글자 "제갈O명수" · "가짜고등학교"), 학년 72px("예비중1"),
-   * 점수는 22 + 48px + 칸 사이(여섯 글자 "100.00" — 48px 에서 "98.75"가 잘렸음), 과목은 72 + 22px + 칸 사이("공통수학1"), [빼기]는 48px.
+   * 768px 미만은 이름 · 학년 · 점수 한 줄 + 학교 한 줄(줄 폭 전체) + 과목 · [빼기] 한 줄, 768px 이상은 여섯 칸 한 줄. 입력칸 높이(52px)는 docs/03 그대로.
+   * 768px 미만 칸 폭(가장 긴 값이 칸 안에 다 들어오게 — 고침 4차 권고 4 · 5차 권고 3, 점검 1220 나-4, PR #284 채점 B1):
+   * 이름은 남는 폭(가린 다섯 글자 "제갈O명수"), 학년 72px("예비중1"),
+   * 점수는 22 + 48px + 칸 사이(여섯 글자 "100.00" — 48px 에서 "98.75"가 잘렸음), 과목은 [빼기] 앞 줄 폭, [빼기]는 48px.
+   * 학교는 줄 하나를 다 쓴다(점검 1221 (2) — 이름 칸과 같은 폭(글자 88px)이면 여덟 글자 "가짜국제고등학교"부터 잘렸다. 360 에서 열네 글자까지 들어감).
    * 묶음 안쪽 좌우 여백은 360 에서 6px.
    */
   .adm-roster .adm-roster__set {
@@ -796,7 +797,8 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     grid-template-columns: minmax(0, 1fr) 72px 22px 48px;
     grid-template-areas:
       'name grade score score'
-      'school subject subject drop';
+      'school school school school'
+      'subject subject subject drop';
     gap: 8px;
     align-items: end;
   }
@@ -1402,8 +1404,10 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
       padding: 4px 10px 10px;
     }
 
+    /* 학년 · 과목 · 점수는 가장 긴 값("예비중1" · "공통수학1" · "100.00")이 들어가는 폭으로 두고, 남는 폭을 이름 1 : 학교 2 로 나눈다
+       (점검 1221 (2) — 전에는 1.2 : 1.4 : 1 : 1 : 1 이라 1280 학교 칸 글자 127px 에서 열 글자 "가짜과학예술영재학교"부터 잘렸다) */
     .adm-roster__grid {
-      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+      grid-template-columns: minmax(106px, 1fr) minmax(0, 2fr) 72px 102px 78px auto;
       grid-template-areas: 'name school grade subject score drop';
     }
 
