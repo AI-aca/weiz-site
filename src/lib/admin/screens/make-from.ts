@@ -52,7 +52,7 @@ import { HANDOFF_CATEGORIES, HANDOFF_CATEGORY, HANDOFF_TEXT, handoffText, putHan
 import { sourceView, type SourceView } from '../editor/source-view';
 import { EMPTY_EVENT_FORM } from '../post-event-input';
 import { mountWriteFrom } from './write';
-import { DOC_IMAGE_LIMITS, docImageName } from '../doc-images';
+import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImageName } from '../doc-images';
 import { readAiEnabled } from '../ai-switch';
 import { MF_CLASS_TEXT, withoutClassTables } from '../make-from-classes';
 import { INPUT_HELP, INPUT_TYPE, emptyInput, gateBox, makeInput, type Done, type InputState } from './make-from-input';
@@ -290,7 +290,13 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   function gateNote(): HTMLElement | null {
     const k = st.done?.extracted.kind_suggest ?? '';
     if (!isGated(k)) return null;
-    return gateBox(k, false, k === MF_DAILY ? { note: HANDOFF_TEXT.pass, onGo: passTo(HANDOFF_CATEGORY) } : null);
+    return gateBox(k, false, k === MF_DAILY ? { note: HANDOFF_TEXT.pass, onGo: passTo(HANDOFF_CATEGORY) } : null, picCount());
+  }
+
+  /** 글 만들기로 넘길 사진 후보 수(넣은 사진 · 캡처 + 문서 속 그림, 상한까지 — 넘길 때와 같은 셈) */
+  function picCount(): number {
+    const n = st.items.reduce((s, c) => s + (c.kind === 'image' ? 1 : (c.pics?.images.length ?? 0)), 0);
+    return Math.min(n, DOC_IMAGE_LIMITS.count);
   }
 
   /**
@@ -383,7 +389,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
             ? h(
                 'div',
                 { 'data-mf-pass-list': '' },
-                h('p', { class: 'adm-help' }, h('strong', {}, HANDOFF_TEXT.passTitle), ` — ${HANDOFF_TEXT.pass}`),
+                h('p', { class: 'adm-help' }, h('strong', {}, HANDOFF_TEXT.passTitle), ` — ${HANDOFF_TEXT.pass}`, picCount() ? ` ${DOC_PHOTO_TEXT.gated(picCount())}` : ''),
                 h(
                   'ul',
                   { class: 'adm-mf-kinds' },
@@ -1063,6 +1069,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     );
     const gate = gateNote();
     if (gate) scope.append(gate);
+    // 소식지는 글 만들기에 사진 칸이 없다 — 사진 후보를 쓰지 않는다는 것을 미리 한 줄로(① 안내와 맞게)
+    if (st.template === 'newsletter' && picCount()) scope.append(h('p', { class: 'adm-help', role: 'note', 'data-mf-pics-unused': String(picCount()) }, DOC_PHOTO_TEXT.unused(picCount(), templateLabel('newsletter'))));
     if (st.names.length) scope.append(namesBox());
     // 빠진 필수 칸(틀마다 한 번)
     if (st.missing === 'none') st.missing = missingAsks(x, st.template).items.length ? 'open' : 'done';

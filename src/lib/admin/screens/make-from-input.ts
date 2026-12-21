@@ -17,7 +17,7 @@ import type { AdminContext } from '../boot';
 import { h, uid } from '../dom';
 import { DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
 import { HWP_ERROR_TEXT } from '../hwp-extract';
-import { docImagesLine, extractDocImages, type DocImagesResult } from '../doc-images';
+import { DOC_PHOTO_TEXT, docImagesLine, extractDocImages, type DocImagesResult } from '../doc-images';
 import { runExtract } from '../file-extract';
 import { resizeImage } from '../media';
 import { AI_TEXT, AI_WAIT_MS, maskMemo, openAsks, setAnswer, type AskItem, type NameAnswers } from '../ai-write';
@@ -141,7 +141,7 @@ export interface InputHost {
  * 관문 상자: 사진 얼굴 가리기가 있는 화면으로(읽은 글자 · 사진은 넘기지 않음 — 화면에 그렇게 적는다).
  * pass 를 주면 그 글을 넘기는 길(② · ③ 센터 이모저모 — make-from-handoff.ts): 안내 글을 바꾸고 링크를 누를 때 onGo 를 부른다.
  */
-export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: (e: Event) => void } | null = null): HTMLElement {
+export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: (e: Event) => void } | null = null, pics = 0): HTMLElement {
   const label = gateLabel(t);
   const where = gateWhere(t);
   return h(
@@ -151,6 +151,8 @@ export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: 
     pass
       ? h('p', { class: 'adm-help', 'data-mf-gate-pass': '' }, pass.note)
       : h('p', { class: 'adm-help', 'data-mf-gate-notext': '' }, MF_TEXT.gateNoText),
+    // 사진 후보(넣은 사진 · 캡처 · 문서 속 그림)도 넘어가지 않는다 — 말없이 사라지지 않게
+    pics ? h('p', { class: 'adm-help', 'data-mf-gate-pics': String(pics) }, DOC_PHOTO_TEXT.gated(pics)) : null,
     h(
       'p',
       {},

@@ -734,7 +734,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
    */
   let ext: Record<string, unknown> | null = handoff ? handoff.extract : null;
   /** 문서 속 그림 사진 후보(docPhotoBox). on = 고름 */
-  let docPics: { file: File; url: string | null; on: boolean }[] = (handoff?.docImages ?? []).map((file) => ({ file, url: null, on: false }));
+  // bad = 브라우저가 열지 못한 그림(썸네일 error) — 고를 수 없게 표시한다
+  let docPics: { file: File; url: string | null; on: boolean; bad?: boolean }[] = (handoff?.docImages ?? []).map((file) => ({ file, url: null, on: false }));
   if (handoff) {
     ai.used = handoff.used;
     ai.fromExtract = true;
@@ -2779,6 +2780,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       fill: nlFill,
       loadPrev: loadPrevNewsletter,
     });
+    // 자료로 만들기에서 넘어온 사진 후보: 소식지에는 사진 칸이 없어 쓰지 않는다 — 말없이 사라지지 않게 한 줄(후보는 그대로 두어 [이전]으로 다른 종류를 고르면 다시 보인다)
+    const usable = docPics.filter((p) => !p.bad).length;
+    if (usable) form.append(h('p', { class: 'adm-lock-note', role: 'note', 'data-doc-pics-unused': String(usable) }, DOC_PHOTO_TEXT.unused(usable, TEMPLATES[state.template as TemplateCode].label)));
     form.append(nl.el);
     const leave = (to: StepKey) => {
       if (nl) state.templateData = nl.data();
@@ -3762,16 +3766,26 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         p.on = cb.checked;
         sync();
       });
-      list.append(
-        h(
-          'li',
-          {},
-          h('label', { for: id, class: 'adm-doc-pics__item' }, p.url ? h('img', { src: p.url, alt: '' }) : null, h('span', { class: 'adm-doc-pics__name' }, cb, ` ${t.alt} ${i + 1}`)),
-        ),
-      );
+      const name = h('span', { class: 'adm-doc-pics__name' }, cb, ` ${t.alt} ${i + 1}`);
+      const img = h('img', { src: p.url ?? '', alt: '' });
+      const label = h('label', { for: id, class: 'adm-doc-pics__item' }, img, name);
+      // 열 수 없는 그림(깨진 그림 등): 빈 썸네일 대신 빈 칸, 고르지 못하게 하고 그 까닭을 적는다(고른 뒤 "휴대폰 사진첩" 안내가 나오지 않게 — #292 채점 감점)
+      const markBad = () => {
+        if (cb.disabled) return;
+        p.bad = true;
+        p.on = false;
+        cb.checked = false;
+        cb.disabled = true;
+        img.replaceWith(h('span', { class: 'adm-doc-pics__none', 'aria-hidden': 'true' }));
+        label.append(h('span', { class: 'adm-doc-pics__bad', 'data-doc-pic-bad': '' }, t.bad));
+        sync();
+      };
+      img.addEventListener('error', markBad, { once: true });
+      list.append(h('li', {}, label));
+      if (p.bad || !p.url) markBad();
     });
     use.addEventListener('click', () => {
-      const picked = docPics.filter((p) => p.on);
+      const picked = docPics.filter((p) => p.on && !p.bad);
       if (!picked.length) {
         note.textContent = t.none;
         return;

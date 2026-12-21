@@ -1932,6 +1932,18 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     min-height: 44px;
   }
 
+  /* 열 수 없는 그림: 썸네일 자리 빈 칸 + 까닭 한 줄 */
+  .adm-doc-pics__none {
+    display: block;
+    height: 120px;
+    border: 1px dashed var(--c-line);
+  }
+
+  .adm-doc-pics__bad {
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
   /* 사진 여러 장(editor/photos.ts) */
   .adm-photos {
     display: grid;
