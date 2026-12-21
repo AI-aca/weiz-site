@@ -1,10 +1,11 @@
 /**
  * 실제 길: 설치된 서버 함수 ai-write 를 관리자 시험 계정으로 부른다(관리자 화면과 같은 권한 — 공개 anon 키 + 그 계정 토큰, RLS 그대로).
- * 수업 살펴보기 도구(../class-look-trial/backend-live.mjs)와 같은 꼴이고 그 파일은 바꾸지 않는다. 다른 점은 셋:
+ * 수업 살펴보기 도구(../class-look-trial/backend-live.mjs)와 같은 꼴이고 그 파일은 바꾸지 않는다. 다른 점:
  *   - 설명회 · 행사 임시 글은 짝 일정이 있어야 해(posts_event_required) 관리자 화면과 같은 DB 함수 event_notice_create(상태 draft)로 만든다.
  *   - 학습노트 임시 글은 template study_note · 분류 "학습노트 및 우수일기".
- *   - 끊긴 예약 줄 되살리기(runsForPost)는 이 두 틀의 ai_runs 만 본다.
- * 하는 쓰기: 저장소 media 에 가린 노트 사진 올리기, 임시 일정 · 임시 글(status draft) 만들기 · 고치기. 그 밖의 표 · 상한 · 비밀 값은 바꾸지 않는다.
+ *   - 일반 공지 임시 글은 template general_notice · 분류 "일반 공지"(type notice). 센터 이모저모 임시 글은 틀 없음(template null) · 분류 "센터 이모저모"(type story).
+ *   - 끊긴 예약 줄 되살리기(runsForPost)는 이 네 틀의 ai_runs 만 본다.
+ * 하는 쓰기: 저장소 media 에 가린 노트 · 이모저모 사진 올리기, 임시 일정 · 임시 글(status draft) 만들기 · 고치기. 그 밖의 표 · 상한 · 비밀 값은 바꾸지 않는다.
  * 읽기: admins(시험 계정 권한 확인), ai_limits(지금 값 보이기만), ai_runs(그 호출의 가린 요청 · 토큰 — 관리자 읽기 정책).
  * 값(이름만 — 값은 어디에도 적지 않는다): PUBLIC_SUPABASE_URL · PUBLIC_SUPABASE_ANON_KEY(환경 값 또는 .env),
  *   WEIZ_TRIAL_EMAIL · WEIZ_TRIAL_PASSWORD(환경 값만).
@@ -122,7 +123,7 @@ export function liveBackend({ centerId, root, env = process.env }) {
     },
     /** 이 글의 ai_runs 줄(장부 예약 줄 채우기 — 관리자 읽기 정책) */
     async runsForPost(postId) {
-      const rows = await rest('GET', `ai_runs?select=id,tokens_prompt,tokens_output,tokens_thought,outcome&post_id=eq.${Number(postId)}&template=in.(event_notice,study_note)&order=id.asc`);
+      const rows = await rest('GET', `ai_runs?select=id,tokens_prompt,tokens_output,tokens_thought,outcome&post_id=eq.${Number(postId)}&template=in.(event_notice,study_note,general_notice,center_misc)&order=id.asc`);
       return Array.isArray(rows) ? rows : [];
     },
     async run(runId) {

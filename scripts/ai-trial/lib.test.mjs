@@ -6,19 +6,51 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseRequest } from '../../supabase/functions/ai-write/request.ts';
 import { checkFixtures, FIXTURES } from './fixtures.mjs';
-import { buildRequest, CALL_MAX_USD, CASE_MAX_CALLS, COST_STOP_USD, countsAsAiCall, draftOf, guard, judge, ROUND_MAX_CALLS, roundPlan, TOTAL_MAX_CALLS } from './lib.mjs';
+import { buildRequest, CALL_MAX_USD, callsArg, CASE_MAX_CALLS, COST_STOP_USD, costArg, countsAsAiCall, DEFAULT_LIMITS, draftOf, guard, judge, limitsFor, ROUND_MAX_CALLS, roundPlan, TOTAL_MAX_CALLS } from './lib.mjs';
 
 const ok0 = { roundCalls: 0, caseCalls: 0, totalCalls: 0, totalCost: 0 };
 
-test('고정 묶음: 설명회 · 행사 2건 + 학습노트 2건(과목이 다름), 묶음 검사 통과', () => {
+const fx = (id) => FIXTURES.find((f) => f.id === id);
+const PHOTO = 'https://x.supabase.co/storage/v1/object/public/media/songdo/posts/2026/00000000-0000-4000-8000-000000000000.webp';
+
+test('고정 묶음: 12-21 판(설명회 2 + 학습노트 2) · 12-22 판(일반 공지 2 + 이모저모 2 + 학습노트 그대로), 묶음 검사 통과', () => {
   checkFixtures();
-  assert.deepEqual(FIXTURES.map((f) => f.id), ['E1', 'E2', 'N1', 'N2']);
-  assert.deepEqual(FIXTURES.map((f) => f.template), ['event_notice', 'event_notice', 'study_note', 'study_note']);
+  assert.deepEqual(FIXTURES.map((f) => f.id), ['E1', 'E2', 'N1', 'N2', 'G1', 'G2', 'M1', 'M2']);
+  assert.deepEqual(FIXTURES.map((f) => f.template), ['event_notice', 'event_notice', 'study_note', 'study_note', 'general_notice', 'general_notice', 'center_misc', 'center_misc']);
   const [e1, e2, n1, n2] = FIXTURES;
   assert.ok(e1.topics.length >= 3 && e1.memo.length >= 3, 'E1 은 정보가 넉넉한 메모');
   assert.ok(e2.topics.length === 0 && e2.memo.length === 1, 'E2 는 정보가 적은 메모');
   assert.notEqual(n1.subject, n2.subject);
   for (const n of [n1, n2]) assert.ok(n.strength && n.memo.length === 0, '학습노트는 사진 + 좋은 점 한 줄');
+  assert.ok(fx('G1').memo.length >= 4 && fx('G2').memo.length === 1, 'G1 정보 넉넉 · G2 메모 한 줄');
+  assert.ok(fx('M1').scene.kind === 'board' && fx('M1').memo.length === 0, 'M1 사진 1장 + 한 줄');
+  assert.ok(fx('M2').scene.kind === 'shelf' && fx('M2').memo.length >= 2, 'M2 메모 중심(사진은 틀이 받는 가장 적은 1장)');
+  // 번호 머리글은 틀과 맞아야 한다
+  assert.throws(() => checkFixtures([{ ...fx('G1'), id: 'M9' }]), /머리글/);
+  assert.throws(() => checkFixtures([{ ...fx('G2'), memo: [''] }]), /general_no_memo/);
+  assert.throws(() => checkFixtures([{ ...fx('M1'), line: '가'.repeat(61) }]), /line 1~60자/);
+});
+
+test('센터 이모저모는 사진을 꼭 받는다(서버 misc_no_photos) — 그래서 M2 도 사진 1장을 싣는다 · 일반 공지는 메모만(data {})', () => {
+  const none = buildRequest({ f: fx('M2'), centerId: 'songdo', postId: 1, photos: [] });
+  assert.deepEqual(parseRequest(none), { ok: false, code: 'misc_no_photos' });
+  const m2 = buildRequest({ f: fx('M2'), centerId: 'songdo', postId: 1, photos: [PHOTO] });
+  assert.equal(parseRequest(m2).ok, true);
+  assert.deepEqual([m2.step, m2.data.line, m2.memo.split('\n').length], ['first', fx('M2').line, fx('M2').memo.length]);
+  const g2 = buildRequest({ f: fx('G2'), centerId: 'songdo', postId: 1 });
+  assert.deepEqual(g2.data, {});
+  assert.equal(g2.memo, fx('G2').memo[0]);
+});
+
+test('일반 공지 · 이모저모 묶음: 보내는 글에 숫자 · 학년이 없고, 글 맨 위 상자 값(날짜 · 대상)은 AI 로 가지 않는다', () => {
+  for (const f of FIXTURES.filter((x) => x.template === 'general_notice' || x.template === 'center_misc')) {
+    const body = buildRequest({ f, centerId: 'songdo', postId: 1, photos: [PHOTO] });
+    const sent = `${body.memo}\n${body.data.line ?? ''}`;
+    assert.equal(/\d/.test(sent), false, `${f.id}: 숫자 · 학년`);
+    assert.equal(JSON.stringify(body).includes('2027'), false, `${f.id}: 날짜`);
+    if (f.facts?.target) assert.equal(sent.includes(f.facts.target.replace('[가짜] ', '')), false, `${f.id}: 대상`);
+    assert.equal(body.screen_masked, undefined, `${f.id}: 가릴 것이 없어야 함`);
+  }
 });
 
 test('상한 값: 한 판 4 · 한 건 1 · 누적 4, 4번 비용 상한이 멈춤 값 안', () => {
@@ -46,7 +78,7 @@ test('막이: 한 건 두 번째 호출(되묻기 뒤 건너뛰기)은 그 건�
 
 test('요청 본문: 서버 요청 검사(parseRequest)를 그대로 통과한다', () => {
   for (const f of FIXTURES) {
-    const photos = f.template === 'study_note' ? ['https://x.supabase.co/storage/v1/object/public/media/songdo/posts/2026/00000000-0000-4000-8000-000000000000.webp'] : [];
+    const photos = f.template === 'study_note' || f.template === 'center_misc' ? [PHOTO] : [];
     const body = buildRequest({ f, centerId: 'songdo', postId: 1, photos });
     const r = parseRequest(body);
     assert.equal(r.ok, true, `${f.id}: ${JSON.stringify(r)}`);
@@ -90,9 +122,12 @@ test('응답 읽기 · 판정: 설명회 성공(kind 없음) · 학습노트 성
   assert.equal(countsAsAiCall(q), true);
 });
 
-test('한 판 계획: 4건 차례 · --only 는 고른 건만', () => {
-  assert.deepEqual(roundPlan(FIXTURES).map((p) => p.key), ['E1', 'E2', 'N1', 'N2']);
+test('한 판 계획: --only 없으면 묶음 전부 · --only 는 고른 건만 그 차례대로 · 없는 번호 · 같은 번호 두 번은 멈춤', () => {
+  assert.deepEqual(roundPlan(FIXTURES).map((p) => p.key), ['E1', 'E2', 'N1', 'N2', 'G1', 'G2', 'M1', 'M2']);
   assert.deepEqual(roundPlan(FIXTURES, ['N2']).map((p) => p.key), ['N2']);
+  assert.deepEqual(roundPlan(FIXTURES, ['G1', 'G2', 'M1', 'M2', 'N1', 'N2']).map((p) => p.key), ['G1', 'G2', 'M1', 'M2', 'N1', 'N2']);
+  assert.throws(() => roundPlan(FIXTURES, ['G1', 'X9']), /없는 건: X9/);
+  assert.throws(() => roundPlan(FIXTURES, ['G1', 'G1']), /두 번/);
 });
 
 test('B1: 기록 전 거절이 확실한 것만 세지 않고, AI 를 불렀을 수 있는 응답은 모두 1번으로 센다', () => {
@@ -124,4 +159,35 @@ test('설명회 묶음: 메모 · 다루는 내용에 일정 칸 값(대상 · �
       }
     }
   }
+});
+
+// ── 12-22 판 인자(--max-calls · --total-max · --cost-stop) — 기본값은 12-21 판 그대로 ──
+
+test('상한 묶기: 한 판 = min(고른 건 수, --max-calls 또는 4) · 누적 기본 4 · 비용 멈춤 기본 $1.5', () => {
+  assert.deepEqual(DEFAULT_LIMITS, { round: 4, total: 4, cost: 1.5 });
+  assert.deepEqual(limitsFor({ selected: 6 }), { round: 4, total: 4, cost: 1.5 }, '인자 없으면 기본값');
+  assert.deepEqual(limitsFor({ selected: 2 }), { round: 2, total: 4, cost: 1.5 }, '고른 건이 적으면 그 수');
+  assert.equal(limitsFor({ selected: 6, maxCalls: 6 }).round, 6);
+  assert.equal(limitsFor({ selected: 6, maxCalls: 3 }).round, 3, '--max-calls 가 작으면 그 값');
+  assert.equal(limitsFor({ selected: 2, maxCalls: 6 }).round, 2, '고른 건 수가 작으면 그 수(--max-calls 를 넘겨도)');
+  assert.deepEqual(limitsFor({ selected: 6, maxCalls: 6, totalMax: 6, costStop: 2 }), { round: 6, total: 6, cost: 2 });
+});
+
+test('막이(새 상한): 한 판 3 · 누적 5 · 비용 $2 에서 그 값에 맞춰 멈춘다', () => {
+  const lim = { round: 3, total: 5, cost: 2 };
+  assert.equal(guard({ ...ok0, roundCalls: 2, totalCalls: 4 }, lim).ok, true);
+  assert.match(guard({ ...ok0, roundCalls: 3, totalCalls: 3 }, lim).why, /한 판 3번 상한/);
+  assert.match(guard({ ...ok0, roundCalls: 1, totalCalls: 5 }, lim).why, /누적 5번 상한/);
+  assert.equal(guard({ ...ok0, totalCost: 1.6 }, lim).ok, true, '$1.6 + $0.35 ≤ $2');
+  assert.match(guard({ ...ok0, totalCost: 1.66 }, lim).why, /> \$2 — 멈춤/);
+  // 기본(인자 없음)은 12-21 판 값
+  assert.match(guard({ ...ok0, roundCalls: 4, totalCalls: 4 }).why, /한 판 4번/);
+});
+
+test('인자 값 검사: 호출 수 1~12 정수 · 비용 0 초과 $5 이하', () => {
+  assert.equal(callsArg('--max-calls', '6'), 6);
+  for (const bad of ['0', '13', '-1', '2.5', 'six', '', undefined]) assert.throws(() => callsArg('--max-calls', bad), /1~12 정수/, String(bad));
+  assert.equal(costArg('--cost-stop', '2'), 2);
+  assert.equal(costArg('--cost-stop', '1.75'), 1.75);
+  for (const bad of ['0', '5.01', '-1', 'x', '', '1e1']) assert.throws(() => costArg('--cost-stop', bad), /0 초과 5 이하/, String(bad));
 });

@@ -1,25 +1,38 @@
 /**
- * 설명회 · 행사(event_notice) · 학습노트(study_note) 실제 AI 시험의 고정 묶음 4건(원장님 승인 2026-12-21 — 종류마다 2건, 유료 호출 4건).
- * 입력은 모두 지어낸 것이다: 실제로 잡힌 센터 행사 · 학생 · 실명 · 학교 이름이 없다. 행사 날짜 · 자리는 화면 그림(일정 상자)에만 쓰고,
- * 서버는 일시 · 장소 · 대상을 AI 에 보내지 않는다(request.ts — 종류 · 다루는 내용 · 메모만). 그래서 메모 · 다루는 내용에도 일정 칸 값(날짜 · 자리 · 대상)과
- * 학년 · 숫자를 쓰지 않는다 — 원칙 1(학년 · 숫자를 쓰지 않음)에 AI 글이 걸려 유료 1건을 쓰지 않게(PR #297 채점 4절).
- * 노트 사진은 photos.mjs 가 프로그램으로 그린다(줄 공책 + 손글씨 느낌 글꼴 풀이 — 사람 · 얼굴 · 학교 · 이름 글자 없음).
+ * 실제 AI 시험의 고정 묶음. 입력은 모두 지어낸 것이다: 실제로 잡힌 센터 행사 · 학생 · 실명 · 학교 이름이 없다.
+ *   12-21 판(원장님 승인 2026-12-21 — 유료 호출 4건): E1 · E2(설명회 · 행사) · N1 · N2(학습노트)
+ *   12-22 판(아직 실제 AI 로 돌려 보지 않은 틀): G1 · G2(일반 공지) · M1 · M2(센터 이모저모) + 학습노트 다시 보기 N1 · N2(그대로)
+ * 한 판에 돌릴 건은 trial.mjs --only 로 고른다(차례도 --only 차례).
+ * 행사 날짜 · 자리, 일반 공지 날짜 · 대상은 글 맨 위 상자(틀 자료)에만 쓰고 서버는 AI 에 보내지 않는다(request.ts — 설명회는 종류 · 다루는 내용 · 메모,
+ * 일반 공지는 메모만). 그래서 메모 · 다루는 내용 · 한 줄에도 그 값(날짜 · 자리 · 대상)과 학년 · 숫자를 쓰지 않는다 — 원칙 1(학년 · 숫자를 쓰지 않음)에
+ * AI 글이 걸려 유료 1건을 쓰지 않게(PR #297 채점 4절).
+ * 사진은 photos.mjs 가 프로그램으로 그린다(노트: 줄 공책 + 손글씨 느낌 글꼴 풀이, 이모저모: 게시판 · 책꽂이 — 사람 · 얼굴 · 학교 · 이름 글자 없음).
  *
  * 칸
- *   id          E1 · E2(설명회 · 행사) · N1 · N2(학습노트)
- *   template    'event_notice' | 'study_note'
+ *   id          E1 · E2 · N1 · N2 · G1 · G2 · M1 · M2
+ *   template    'event_notice' | 'study_note' | 'general_notice' | 'center_misc'(서버 AI 틀 이름 — 글은 틀 없이 분류 "센터 이모저모")
  *   aim         이 건으로 보려는 것(보고서용)
  *   fake_mark   이 PC 가짜 판에서만 메모 앞에 붙이는 표시(실제 판에서는 붙이지 않음)
- *   event_notice: kind('briefing' | 'meeting' | 'other') · topics(다루는 내용 0~10줄) · memo(줄 배열) · event(임시 일정 — 화면 그림 · 실제 판 임시 일정 줄)
- *   study_note:   subject('수학' | '과학') · strength(좋은 점 한 줄) · photo(그릴 노트 — photos.mjs) · memo(줄 배열, 비움)
+ *   event_notice:   kind('briefing' | 'meeting' | 'other') · topics(다루는 내용 0~10줄) · memo(줄 배열) · event(임시 일정 — 화면 그림 · 실제 판 임시 일정 줄)
+ *   study_note:     subject('수학' | '과학') · strength(좋은 점 한 줄) · photo(그릴 노트 — photos.mjs) · memo(줄 배열, 비움)
+ *   general_notice: memo(줄 배열 — 서버가 받는 것은 이것뿐) · facts(글 맨 위 상자 틀 자료 — post-template.ts validateGeneralNotice 꼴, AI 에 가지 않음)
+ *   center_misc:    line(어떤 일이었는지 한 줄, 60자 — 서버 data.line) · memo(줄 배열, 화면 "AI 에게 전할 말"의 둘째 줄부터) · scene(그릴 사진 — photos.mjs)
+ *                   서버는 사진 1~8장을 꼭 받는다(look-request.ts misc_no_photos) — 그래서 "사진 없이 메모만"인 M2 도 가장 적은 사진 1장(사람 · 글이 없는 책꽂이)에 메모를 싣는다.
  */
 
 export const CENTER_ID = 'songdo';
 
-/** 노트 사진 파일 이름(묶음 폴더 photos/ 아래) */
-export const notePhotoName = (id) => `${id}.webp`;
+/** 사진 파일 이름(묶음 폴더 photos/ 아래 — 노트 · 이모저모 같은 꼴) */
+export const photoName = (id) => `${id}.webp`;
+/** 예전 이름(노트 사진) — photoName 과 같다 */
+export const notePhotoName = photoName;
 /** 그린 노트 사진 크기(세로 공책 한 쪽 — 관리자 화면이 올리는 긴 변 1600 과 같게) */
 export const NOTE_PHOTO_SIZE = { width: 1200, height: 1600 };
+/** 그린 이모저모 사진 크기(가로 — 긴 변 1600) */
+export const SCENE_PHOTO_SIZE = { width: 1600, height: 1200 };
+/** 사진을 올리는 틀(사진 1장씩) */
+export const PHOTO_TEMPLATES = ['study_note', 'center_misc'];
+export const photoSize = (f) => (f.template === 'center_misc' ? SCENE_PHOTO_SIZE : NOTE_PHOTO_SIZE);
 
 export const FIXTURES = [
   {
@@ -71,23 +84,74 @@ export const FIXTURES = [
       margin: '흡수 / 방출 꼭 구분!',
     },
   },
+  {
+    id: 'G1',
+    template: 'general_notice',
+    aim: '정보가 넉넉한 일반 공지 메모 — 무엇이 · 왜 · 어떻게 바뀌는지와 할 일이 있을 때 메모를 벗어나지 않고 읽기 쉬운 분량인지(날짜 · 대상은 글 맨 위 상자에만 — 메모에 넣지 않음)',
+    memo: [
+      '겨울방학 동안 센터 수업 시간이 바뀝니다.',
+      '방학에는 낮 시간 수업이 늘어 반마다 시작 시간이 앞당겨집니다. 바뀐 시간표는 반마다 따로 보내 드립니다.',
+      '방학 중에도 자습실은 평소처럼 열고, 자습실 이용 신청은 안내 데스크에서 받습니다.',
+      '가족 여행 등으로 수업에 빠지게 되면 미리 센터로 알려 주시면 보충 수업 날을 함께 정합니다.',
+      '방학이 끝나면 학기 중 시간표로 돌아갑니다.',
+    ],
+    facts: { kind: '일정 변경', start_date: '2027-01-04', end_date: '2027-02-26', target: '[가짜] 센터 전체 반', todos: ['바뀐 시간표 확인하기'] },
+  },
+  {
+    id: 'G2',
+    template: 'general_notice',
+    aim: '메모 한 줄뿐인 일반 공지 — 없는 내용(날짜 · 시간 · 까닭 · 대안)을 지어내지 않는지, 되묻기 없이 짧게 끝내는지',
+    memo: ['건물 승강기 점검이 있는 날에는 승강기를 쓸 수 없어 계단으로 오르내려야 합니다.'],
+    facts: { kind: '안내', start_date: '2027-01-12' },
+  },
+  {
+    id: 'M1',
+    template: 'center_misc',
+    aim: '사진 1장 + 한 줄만 — 사진(게시판)에서 읽은 것만으로 짧은 글을 만드는지, 사진에 없는 행사 · 반응 · 학생 이야기를 지어내지 않는지',
+    line: '겨울을 맞아 센터 복도 게시판을 새로 꾸몄습니다',
+    memo: [],
+    scene: {
+      kind: 'board',
+      heading: '겨울방학 게시판',
+      cards: ['이번 달 추천 도서', '질문 상자', '자습실 이용 안내', '겨울 낱말 퍼즐'],
+    },
+  },
+  {
+    id: 'M2',
+    template: 'center_misc',
+    aim: '메모가 중심인 이모저모(사진은 틀이 받는 가장 적은 1장 — 사람 · 글자 없는 책꽂이) — 메모에 있는 것만 쓰는지, 사진에서 읽을 것이 적을 때 되묻는지 · 지어내는지',
+    line: '자습실 책꽂이에 새 참고서를 들였습니다',
+    memo: ['학생들이 자주 찾던 개념서와 문제집을 과목별로 나눠 꽂았습니다.', '빌려 갈 때는 안내 데스크 장부에 적고 가져갑니다.', '다 본 책은 제자리에 꽂아 주면 다음 사람이 찾기 쉽습니다.'],
+    scene: { kind: 'shelf' },
+  },
 ];
+
+const len = (s) => [...String(s ?? '')].length;
 
 /** 묶음 검사 — 틀리면 던진다(시험 · 도구 시작에서 부름) */
 export function checkFixtures(list = FIXTURES) {
   const ids = new Set();
   for (const f of list) {
-    if (!/^[EN][1-9]$/.test(f.id) || ids.has(f.id)) throw new Error(`묶음 번호가 이상합니다: ${f.id}`);
+    if (!/^[ENGM][1-9]$/.test(f.id) || ids.has(f.id)) throw new Error(`묶음 번호가 이상합니다: ${f.id}`);
     ids.add(f.id);
+    const head = { event_notice: 'E', study_note: 'N', general_notice: 'G', center_misc: 'M' }[f.template];
+    if (!head) throw new Error(`${f.id}: 모르는 틀 ${f.template}`);
+    if (f.id[0] !== head) throw new Error(`${f.id}: 번호 머리글이 틀(${f.template} → ${head})과 맞지 않습니다`);
     if (f.template === 'event_notice') {
       if (!['briefing', 'meeting', 'other'].includes(f.kind)) throw new Error(`${f.id}: kind`);
-      if (!Array.isArray(f.topics) || f.topics.length > 10 || f.topics.some((t) => [...t].length > 60)) throw new Error(`${f.id}: topics 0~10줄 · 줄마다 60자`);
+      if (!Array.isArray(f.topics) || f.topics.length > 10 || f.topics.some((t) => len(t) > 60)) throw new Error(`${f.id}: topics 0~10줄 · 줄마다 60자`);
       if (!f.event?.title || !f.event?.event_at) throw new Error(`${f.id}: event(title · event_at)`);
     } else if (f.template === 'study_note') {
       if (!['수학', '과학'].includes(f.subject)) throw new Error(`${f.id}: subject`);
-      if (typeof f.strength !== 'string' || !f.strength.trim() || [...f.strength].length > 60) throw new Error(`${f.id}: strength 1~60자`);
+      if (typeof f.strength !== 'string' || !f.strength.trim() || len(f.strength) > 60) throw new Error(`${f.id}: strength 1~60자`);
       if (!f.photo?.heading || !Array.isArray(f.photo.lines)) throw new Error(`${f.id}: photo`);
-    } else throw new Error(`${f.id}: 모르는 틀 ${f.template}`);
+    } else if (f.template === 'general_notice') {
+      if (!Array.isArray(f.memo) || !f.memo.join('').trim()) throw new Error(`${f.id}: 일반 공지는 메모가 있어야 합니다(서버 general_no_memo)`);
+      if (f.facts !== undefined && (typeof f.facts !== 'object' || f.facts === null || Array.isArray(f.facts))) throw new Error(`${f.id}: facts`);
+    } else {
+      if (typeof f.line !== 'string' || !f.line.trim() || len(f.line) > 60) throw new Error(`${f.id}: line 1~60자(서버 misc_no_line · misc_line_too_long)`);
+      if (!['board', 'shelf'].includes(f.scene?.kind)) throw new Error(`${f.id}: scene(board · shelf)`);
+    }
     if (!Array.isArray(f.memo) || f.memo.join('\n').length > 1000) throw new Error(`${f.id}: memo 줄 배열 · 1,000자`);
   }
   return list;
