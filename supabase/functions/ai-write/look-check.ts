@@ -184,7 +184,8 @@ export function parseLookOutput(
   }
   const facts: LookFact[] = [];
   for (const f of Array.isArray(raw.facts) ? raw.facts : []) {
-    const r = readFact(f, photoCount);
+    // AI 응답: 칸 길이를 넘는 글은 잘라 남긴다(readFact fit). 사진 번호가 틀린 줄 · 같은 사진 두 번째 줄은 버린다
+    const r = readFact(f, photoCount, true);
     if (!r || facts.some((x) => x.photo === r.photo)) dropped.facts += 1;
     else facts.push(r);
   }
