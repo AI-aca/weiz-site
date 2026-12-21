@@ -30,7 +30,7 @@ import { AI_LIMITS_FOR, aiTextCheck, CLASS_LOOK_LIMITS as LL, maskInput, type Ai
 import { otherOrgs } from '../ai-extract/verify.ts';
 import { NOTE_RULE_WHY, noteRuleHits } from './note-rules.ts';
 import { toneGuard } from './handler.ts';
-import { factSources, lookAllowTerms, lookLimits, readFact, STUDY_NOTE_AI_LIMITS, teacherSources, type LookFact, type LookSource, type LookTemplate, type MaskedLook } from './look-request.ts';
+import { CENTER_MISC_AI_LIMITS, factSources, isShortLook, lookAllowTerms, lookLimits, readFact, STUDY_NOTE_AI_LIMITS, teacherSources, type LookFact, type LookSource, type LookTemplate, type MaskedLook } from './look-request.ts';
 import { extraOrgs, measureAllowed, notFormalEndings, RESULT_WORD_RE, teacherMeasures, unsupportedThings } from './look-rules.ts';
 import { REACTION_STEMS } from './look-prompt.ts';
 
@@ -153,8 +153,8 @@ function draftOf(v: unknown, photoCount: number, template: LookTemplate = 'class
     steps.push({ photos: s.photos as number[], sentences: ss });
   }
   if (steps.length === 0) return 'bad';
-  // 학습노트는 [참고] 개념 상자가 없다 — AI 가 넣어도 버린다
-  const c = template === 'study_note' ? null : concept(v.concept);
+  // 학습노트 · 센터 이모저모는 [참고] 개념 상자가 없다 — AI 가 넣어도 버린다
+  const c = isShortLook(template) ? null : concept(v.concept);
   if (c === 'bad') return 'bad';
   return { title: v.title, summary: v.summary, intro, steps, closing, concept: c, cover_index: coverIndexOf(v.cover_index, photoCount) };
 }
@@ -413,12 +413,13 @@ const WHY = {
 function whyFor(template: LookTemplate) {
   const V = lookLimits(template);
   const note = template === 'study_note';
+  const misc = template === 'center_misc';
   return {
     photos_size: `사진 묶음은 ${V.groupMax}장까지입니다.`,
-    steps: `${note ? '노트 설명 단계' : '활동 단계'}는 ${V.stepsMax}개까지입니다.`,
+    steps: `${note ? '노트 설명 단계' : misc ? '사진 설명 단계' : '활동 단계'}는 ${V.stepsMax}개까지입니다.`,
     intro: `도입은 띄어쓰기를 빼고 ${V.intro}자까지입니다.`,
     closing: `마무리는 띄어쓰기를 빼고 ${V.closing}자까지입니다.`,
-    body_short: `본문이 ${V.bodyMin}자(띄어쓰기 포함)보다 짧습니다. 목표는 ${V.bodyWantMin}~${V.bodyWantMax}자입니다. ${note ? '좋은 점 · 메모' : '한 일 · 메모'}를 더 적어 다시 만들 수 있습니다.`,
+    body_short: `본문이 ${V.bodyMin}자(띄어쓰기 포함)보다 짧습니다. 목표는 ${V.bodyWantMin}~${V.bodyWantMax}자입니다. ${note ? '좋은 점 · 메모' : misc ? '한 줄 · 메모' : '한 일 · 메모'}를 더 적어 다시 만들 수 있습니다.`,
   };
 }
 
@@ -452,8 +453,8 @@ export function lookShort(data: Pick<MaskedLook, 'activities' | 'memoLines' | 'a
   const lines = [...data.activities, ...(data.practice ?? []), ...data.memoLines].filter((x) => x.trim() !== '').length;
   const answered = data.answers.filter((a) => a.answer !== null).length;
   const skippedAll = data.answers.length > 0 && answered === 0;
-  // 학습노트는 좋은 점 한 줄 + 노트 사진이 기본 자료다 — 줄 수로 짧게 표시하지 않고 길이로만 본다
-  const thinShort = data.template === 'study_note' ? answered === 0 && textLen < V.bodyMin : lines <= 2 && answered === 0 && textLen < V.bodyWantMin;
+  // 학습노트는 좋은 점 한 줄 + 노트 사진, 센터 이모저모는 한 줄 + 사진이 기본 자료다 — 줄 수로 짧게 표시하지 않고 길이로만 본다
+  const thinShort = isShortLook(data.template) ? answered === 0 && textLen < V.bodyMin : lines <= 2 && answered === 0 && textLen < V.bodyWantMin;
   return skippedAll || thinShort || steps < V.stepsMin || data.photoCount < V.photosMin;
 }
 
@@ -461,7 +462,7 @@ export function lookShort(data: Pick<MaskedLook, 'activities' | 'memoLines' | 'a
 const NO_LIMIT = { title: 100000, summary: 100000, paragraph: 100000, paragraphs: 100000, body: 100000 } as const;
 
 export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult {
-  const template: LookTemplate = ctx.data.template === 'study_note' ? 'study_note' : 'class_look';
+  const template: LookTemplate = ctx.data.template === 'study_note' || ctx.data.template === 'center_misc' ? ctx.data.template : 'class_look';
   const V = lookLimits(template);
   const W = whyFor(template);
   const hits: LookHit[] = [];
@@ -491,7 +492,7 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
   };
 
   // 1) 공용 검사(원칙 1 · 금지 문구 · 개인정보 · 보이지 않는 글자 · 본사 실적 · 길이) + 말투
-  const main = aiTextCheck({ title: d.title, summary: d.summary, body }, { ...ctx.guard, limits: template === 'study_note' ? STUDY_NOTE_AI_LIMITS : AI_LIMITS_FOR('class_look') });
+  const main = aiTextCheck({ title: d.title, summary: d.summary, body }, { ...ctx.guard, limits: template === 'study_note' ? STUDY_NOTE_AI_LIMITS : template === 'center_misc' ? CENTER_MISC_AI_LIMITS : AI_LIMITS_FOR('class_look') });
   for (const h of main.hits) {
     if (measured(h, h.field)) continue;
     const field = h.field === 'heading' ? 'body' : h.field;
@@ -552,7 +553,10 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     for (const m of text.matchAll(/친구/g)) add('look_voice', t.field, t.where, text, m[0], WHY.friends);
     for (const m of text.matchAll(RESULT_WORD_RE)) add('look_results', t.field, t.where, text, m[0], WHY.results);
     // 학습노트: 학교 · 반 · 등급 · 점수 · 등수는 선생님 글(사람이 넣은 칸 · 메모 · 답)에 있을 때만 — 사진 자료표는 근거로 치지 않는다(PR #288 채점 B1, ./note-rules.ts)
-    if (template === 'study_note') for (const x of noteRuleHits(text, noteTeacher)) add(x.rule, t.field, t.where, text, x.match, NOTE_RULE_WHY[x.rule]);
+    // 센터 이모저모도 같은 규칙(사진에 보인 학교 · 반 · 등급 · 점수를 옮기지 않는다 — 원장님 요구 2026-12-16 "지어내지 않는다"). 이유 글의 "노트 사진"만 "사진"으로
+    if (isShortLook(template)) {
+      for (const x of noteRuleHits(text, noteTeacher)) add(x.rule, t.field, t.where, text, x.match, template === 'center_misc' ? NOTE_RULE_WHY[x.rule].replace('노트 사진', '사진') : NOTE_RULE_WHY[x.rule]);
+    }
     // AI 글 규칙(aiText — 이름 모양 · 성 + 두 글자 꼴만 묻는다. 확실 · 답한 이름은 그대로)
     for (const x of maskInput(text, { names: ctx.guard.knownNames ?? [], notNames: ctx.guard.notNames ?? [], aiText: true }).suspects) {
       // 선생님 글에 이미 있던 낱말은 입력 쪽에서 같은 판별을 거쳤다(이름이면 그때 물었다) — AI 가 새로 들인 낱말만 묻는다

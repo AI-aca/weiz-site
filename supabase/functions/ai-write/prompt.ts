@@ -109,7 +109,14 @@ export const EVENT_BOX_COLUMNS = ['일시', '장소', '대상'] as const;
  */
 export const NO_BOX_POINTER = '표나 일정 상자가 보여 주는 값은 문장에 쓰지 않고, 표나 일정 상자를 가리키는 문장(아래 표에서 · 위 일정 상자를 같은 말)도 쓰지 않는다. 표 위 안내 한 줄은 글 틀이 그린다.';
 
-const TEMPLATE_TASK: Readonly<Record<'class_open' | 'event_notice', string>> = {
+/**
+ * 일반 공지 분량 기준(원장님 요구 2026-12-16 "읽기 쉬운 분량"). 상한(AI_LIMITS — 문단 4 · 본문 600)은 막는 값이고, 지시에는 이 목표를 쓴다.
+ * gemini.test.mjs 가 지시에 들어 있는지 본다.
+ */
+export const GENERAL_LENGTH_RULE =
+  '글은 짧게 쓴다. 문단은 두세 개, 본문은 띄어쓰기를 포함해 150~350자를 목표로 한다. 메모에 있는 것만 알리고, 분량을 채우려고 일반론이나 인사말을 늘이지 않는다. 메모가 짧으면 더 짧게 쓴다.';
+
+const TEMPLATE_TASK: Readonly<Record<'class_open' | 'event_notice' | 'general_notice', string>> = {
   class_open: [
     '틀은 학급개설안내다. 문장 아래에 반 목록 표가 놓이고, 표 아래에 진단 테스트 예약 상자가 있다.',
     '반 목록 표는 반마다 반 이름과 한 줄 설명 · 과목 · 대상 · 요일 · 시간 · 수업을 시작하는 날을 보여 준다. 이 값은 표가 보여 주므로 문장에 쓰지 않는다.',
@@ -124,6 +131,12 @@ const TEMPLATE_TASK: Readonly<Record<'class_open' | 'event_notice', string>> = {
     '정원 · 참석 인원 · 비용 · 준비물은 일정 상자에 없다. 이런 것을 일정 상자에서 확인하라고 쓰지 않는다.',
     '일정 상자를 가리키는 문장을 쓰지 않는다. 방문자는 문장 바로 위에서 일정 상자를 본다. 장소 · 대상은 운영실이 넣지 않으면 상자에 보이지 않고, 넣었는지 자료로 알 수 없으므로 문장에서도 상자 칸을 들어 말하지 않는다.',
     '자료의 종류와 다루는 내용, 메모를 참고해 무엇을 이야기하는 자리인지, 참석하면 무엇을 알 수 있는지를 안내한다.',
+  ].join(' '),
+  general_notice: [
+    '틀은 일반 공지다. 운영실이 적은 메모 한 덩어리(무엇을 · 언제 · 누구에게)로 학부모님께 알릴 글을 쓴다.',
+    '날짜 · 시간 · 대상 · 장소는 운영실이 주요 정보 칸에 넣으면 글 맨 위 "알림 한눈에" 상자가 보여 준다. 메모에 날짜 · 시간이 있어도 문장에 옮기지 않고, 상자를 가리키는 문장도 쓰지 않는다.',
+    '메모를 바탕으로 무엇을 알리는지, 학부모님과 학생에게 무엇이 달라지는지, 무엇을 해 주시면 되는지를 차분히 안내한다. 메모에 없는 일정 · 비용 · 혜택 · 이유를 지어내지 않는다.',
+    GENERAL_LENGTH_RULE,
   ].join(' '),
 };
 
@@ -229,7 +242,7 @@ export function userPayload(m: MaskedRequest): Record<string, unknown> {
   const base: Record<string, unknown> = { 틀: TEMPLATE_LABEL[d.template], 센터: d.center };
   if (d.template === 'class_open') {
     base['반'] = d.classes.map((c) => (c.desc ? { 과목: c.subject, '한 줄 설명': c.desc } : { 과목: c.subject }));
-  } else {
+  } else if (d.template === 'event_notice') {
     base['종류'] = EVENT_KIND_LABEL[d.kind];
     base['다루는 내용'] = d.topics;
   }

@@ -89,10 +89,11 @@ Deno.serve(async (req: Request) => {
       return row && typeof row.name === 'string' ? row.name : null;
     },
     async post(postId) {
-      // photo_checks: 수업 살펴보기 사진 관문(가림 기록). 틀 자료 전체가 아니라 그 열쇠만 읽는다
-      return must(await user.from('posts').select('center_id,template,photo_checks:template_data->photo_checks').eq('id', postId).maybeSingle()) as {
+      // photo_checks: 수업 살펴보기 사진 관문(가림 기록). 틀 자료 전체가 아니라 그 열쇠만 읽는다. category: 센터 이모저모(틀 없는 글) 확인
+      return must(await user.from('posts').select('center_id,template,category,photo_checks:template_data->photo_checks').eq('id', postId).maybeSingle()) as {
         center_id: string | null;
         template: string | null;
+        category?: string | null;
         photo_checks?: unknown;
       } | null;
     },
@@ -104,12 +105,12 @@ Deno.serve(async (req: Request) => {
       return new Uint8Array(await data.arrayBuffer());
     },
     async askedBefore(postId) {
-      // 이 글의 앞선 class_look · study_note 기록에 물음 응답이 있었는가(응답 asked_before 알림만 — 물음 여부는 바꾸지 않음, 2026-12-16. 서버 접속 — ai_runs select 는 service_role 에 허용됨)
+      // 이 글의 앞선 class_look · study_note · center_misc 기록에 물음 응답이 있었는가(응답 asked_before 알림만 — 물음 여부는 바꾸지 않음, 2026-12-16. 서버 접속 — ai_runs select 는 service_role 에 허용됨)
       const { data, error } = await server
         .from('ai_runs')
         .select('id')
         .eq('post_id', postId)
-        .in('template', ['class_look', 'study_note'])
+        .in('template', ['class_look', 'study_note', 'center_misc'])
         .eq('output_masked->>kind', 'questions')
         .limit(1);
       if (error) throw new Error('db');
