@@ -590,7 +590,7 @@ export const NL_TEXT = {
   noHoliday: '이 달에는 공휴일 자료에 든 날이 없습니다.',
   kindHelp: '색은 종류에 따라 정해집니다.',
   payHelp: '금액은 넣지 않습니다.',
-  noAi: '소식지는 만들기(AI) 단계가 없습니다. 넣은 값이 그대로 달력이 됩니다.',
+  noAi: '달력 · 일정 표는 넣은 값 그대로 그립니다. 소식 문장은 [AI 소식 문장]에서 만들거나 직접 씁니다.',
 } as const;
 
 export interface NewsletterPanel {

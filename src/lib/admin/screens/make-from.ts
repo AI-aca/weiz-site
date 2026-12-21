@@ -1091,7 +1091,6 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     const gate = gateNote();
     if (gate) scope.append(gate);
     // 소식지는 글 만들기에 사진 칸이 없다 — 사진 후보를 쓰지 않는다는 것을 미리 한 줄로(① 안내와 맞게)
-    if (st.template === 'newsletter' && picCount()) scope.append(h('p', { class: 'adm-help', role: 'note', 'data-mf-pics-unused': String(picCount()) }, DOC_PHOTO_TEXT.unused(picCount(), templateLabel('newsletter'))));
     if (st.names.length) scope.append(namesBox());
     // 빠진 필수 칸(틀마다 한 번)
     if (st.missing === 'none') st.missing = missingAsks(x, st.template, st.sent).items.length ? 'open' : 'done';

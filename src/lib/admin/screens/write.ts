@@ -96,6 +96,7 @@ import {
   monthLabel,
   newsletterPanel,
   nlFillState,
+  nlData,
   nlFrom,
   nlMarksFrom,
   nlPreviewData,
@@ -154,6 +155,7 @@ import {
   MAKE_TEXT,
 } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
+import { NL_AI_LIMITS, NL_AI_TEXT, applyNews, buildNlRequest, callNl, nlAnswers, nlHasMaterial, type NlResult, type NlStep } from '../ai-newsletter';
 import {
   LOOK_TEXT,
   LOOK_ASK_HELP_ID,
@@ -1856,7 +1858,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       { class: 'adm-status-line', 'data-status-line': '' },
       t ? h('span', { class: 'adm-badge' }, t.label) : null,
       // 영역 이름과 틀 분류 이름이 같으면 한 번만(입시정보 틀: "입시정보 · 입시정보" 가 되지 않게 — PR #124 채점 권고 2)
-      h('span', {}, [...new Set([POST_TYPE_LABEL[typeOf()], t?.categoryLabel, isNl() ? 'AI 를 쓰지 않음' : ''].filter(Boolean))].join(' · ')),
+      h('span', {}, [...new Set([POST_TYPE_LABEL[typeOf()], t?.categoryLabel].filter(Boolean))].join(' · ')),
       row ? returnedBadge(row) : null,
       h('span', {}, saved),
     );
@@ -2826,6 +2828,293 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     return best ? { month: String(best.newsletter_month).slice(0, 7), data: best.template_data } : null;
   }
 
+  // ── 2. 소식지 AI 소식 문장 · 머리말 · 사진 칸(원장님 요구 2026-12-22 "1. 소식 문장까지 알아서. 사진도 필요하면 알아서 인물사진은 확인 후 얼굴 가림")
+  // 서버는 ai-write newsletter 틀(PR #310 — 비밀 값 AI_WRITE_TEMPLATES 에 newsletter 를 넣기 전에는 닫힘 → 직접 쓰기 안내). 요청 · 응답은 ../ai-newsletter.ts.
+  /** 걸음을 오가도(패널을 다시 그려도) 남는 소식지 AI 상태. memo · 물음 답은 화면 메모리에만(기기 보관본에 넣지 않음) */
+  const nlAi: {
+    memo: string;
+    again: string;
+    busy: boolean;
+    result: NlResult | null;
+    /** 처음 부른 뒤 받은 물음(한 번만 묻는다) · 고른 답(null = 건너뛰기) */
+    questions: LookQuestion[] | null;
+    picks: Record<string, string | null>;
+    answers: LookAnswer[] | null;
+    asks: AskItem[];
+    note: string;
+  } = { memo: '', again: '', busy: false, result: null, questions: null, picks: {}, answers: null, asks: [], note: '' };
+  /** 자료로 만들기에서 넘겨받은 자료 글(가린 글 — 자료 기록 extract.text) */
+  const nlSource = (): string => (ext && typeof ext.text === 'string' ? ext.text : '');
+  let nlAiSlot: HTMLElement | null = null;
+
+  async function runNlAi(stepName: NlStep): Promise<void> {
+    if (nlAi.busy || !nl) return;
+    const input = nl.value();
+    nlAi.note = '';
+    if (!state.center_id) nlAi.note = NL_AI_TEXT.noCenter;
+    else if (!input.month) nlAi.note = NL_AI_TEXT.noMonth;
+    else if (!nlHasMaterial(input, nlSource(), nlAi.memo)) nlAi.note = NL_AI_TEXT.noMaterial;
+    if (nlAi.note) return paintNlAi(true);
+    const built = buildNlRequest({
+      center_id: state.center_id,
+      post_id: row?.id ?? null,
+      step: stepName,
+      input,
+      source: nlSource(),
+      memo: nlAi.memo,
+      answers: nlAi.answers ?? undefined,
+      again: nlAi.again,
+      names: ai.answers,
+    });
+    // 화면이 찾은 이름 의심에 답이 없으면 부르지 않고 먼저 묻는다(다른 틀과 같은 상자)
+    if (built.asks.length) {
+      nlAi.asks = built.asks;
+      ai.asks = built.asks;
+      nlAi.note = NL_AI_TEXT.confirm;
+      return paintNlAi(true);
+    }
+    nlAi.asks = [];
+    nlAi.busy = true;
+    paintNlAi();
+    const r = await callNl(ctx.supabase, built.request);
+    nlAi.busy = false;
+    if (r.kind === 'questions') {
+      // 물음은 처음 한 번만 — 답(또는 건너뛰기)을 붙여 step answers 로 부른다
+      nlAi.questions = r.questions;
+      nlAi.picks = {};
+    } else if (r.kind === 'confirm') {
+      nlAi.asks = r.asks;
+      ai.asks = r.asks;
+      nlAi.note = NL_AI_TEXT.confirm;
+    }
+    nlAi.result = r;
+    paintNlAi(true);
+  }
+
+  /** AI 문장을 머리말 · 소식 카드에 넣는다(기존 카드는 제목 · 설명만, 새 소식은 카드 더함) */
+  function useNlAi(): void {
+    const r = nlAi.result;
+    if (!r || r.kind !== 'draft' || r.state === 'rejected' || !nl) return;
+    const put = applyNews(nl.value(), r.news);
+    state.templateData = { ...(state.templateData && typeof state.templateData === 'object' ? (state.templateData as Record<string, unknown>) : {}), ...nlData(put.input) };
+    state.body = r.intro.trim();
+    nlAi.note = [NL_AI_TEXT.used(put.changed, put.added), put.dropped ? NL_AI_TEXT.dropped(put.dropped) : ''].filter(Boolean).join(' ');
+    nlAi.result = null;
+    changed();
+    draw();
+    root.querySelector<HTMLElement>('[data-nl-ai-note]')?.focus({ preventScroll: false });
+  }
+
+  function nlQuestionBox(qs: readonly LookQuestion[]): HTMLElement {
+    const box = h(
+      'section',
+      { class: 'adm-return-box adm-nl-ai__ask', role: 'group', 'aria-labelledby': 'nl-ai-ask-h', 'data-nl-ai-ask': String(qs.length) },
+      h('h3', { class: 'adm-return-box__t', id: 'nl-ai-ask-h', tabindex: -1 }, NL_AI_TEXT.askTitle(qs.length)),
+      h('p', { class: 'adm-help' }, NL_AI_TEXT.askHelp),
+    );
+    qs.forEach((q) => {
+      const id = uid('nlq');
+      const own = h('input', { id, class: 'adm-input', type: 'text', maxlength: NL_AI_LIMITS.answer, 'data-nl-ai-own': q.id });
+      const v = nlAi.picks[q.id];
+      if (typeof v === 'string' && !q.choices.includes(v)) own.value = v;
+      const choices = q.choices.map((c) => {
+        const b = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'aria-pressed': String(v === c), 'data-nl-ai-choice': c }, c);
+        b.addEventListener('click', () => {
+          nlAi.picks[q.id] = c;
+          own.value = '';
+          paintNlAi();
+        });
+        return b;
+      });
+      own.addEventListener('input', () => {
+        nlAi.picks[q.id] = own.value;
+      });
+      const skip = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'aria-pressed': String(v === null), 'data-nl-ai-skip': q.id }, NL_AI_TEXT.askSkip);
+      skip.addEventListener('click', () => {
+        nlAi.picks[q.id] = null;
+        own.value = '';
+        paintNlAi();
+      });
+      box.append(
+        h(
+          'div',
+          { class: 'adm-nl-ai__q', 'data-nl-ai-q': q.id },
+          h('p', { class: 'adm-nl-ai__qt' }, q.text),
+          choices.length ? h('div', { class: 'adm-nl-ai__choices' }, ...choices) : null,
+          field(NL_AI_TEXT.askOwn, id, own, null),
+          h('p', { class: 'adm-nl-ai__skip' }, skip),
+        ),
+      );
+    });
+    const send = h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-nl-ai-answer': '' }, NL_AI_TEXT.askSend);
+    send.addEventListener('click', () => {
+      nlAi.answers = nlAnswers(qs, nlAi.picks);
+      nlAi.questions = null;
+      void runNlAi('answers');
+    });
+    const skipAll = h('button', { type: 'button', class: 'adm-btn', 'data-nl-ai-skip-all': '' }, NL_AI_TEXT.askSkipAll);
+    skipAll.addEventListener('click', () => {
+      nlAi.answers = nlAnswers(qs, {});
+      nlAi.questions = null;
+      void runNlAi('answers');
+    });
+    box.append(h('div', { class: 'adm-form__actions' }, skipAll, send));
+    return box;
+  }
+
+  function nlDraftBox(r: Extract<NlResult, { kind: 'draft' }>): HTMLElement {
+    const t = NL_AI_TEXT;
+    const cardsNow = nl?.value().cards ?? [];
+    const box = h(
+      'section',
+      { class: 'adm-section adm-nl-ai__result', 'aria-labelledby': 'nl-ai-r', 'data-nl-ai-result': r.state },
+      h('h3', { class: 'adm-h3', id: 'nl-ai-r', tabindex: -1 }, t.resultTitle),
+      h('p', { class: 'adm-nl-ai__label' }, t.intro),
+      h('p', { class: 'adm-nl-ai__intro', 'data-nl-ai-intro': '' }, r.intro),
+      h(
+        'ul',
+        { class: 'adm-nl-ai__news', 'data-nl-ai-news': String(r.news.length) },
+        r.news.map((n) =>
+          h(
+            'li',
+            { 'data-nl-ai-card': n.card === null ? 'new' : String(n.card) },
+            h('p', { class: 'adm-nl-ai__label' }, n.card === null ? t.newsNew : `${t.newsCard(n.card)}${cardsNow[n.card - 1]?.title ? ` · ${cardsNow[n.card - 1].title}` : ''}`),
+            h('p', { class: 'adm-nl-ai__nt' }, n.title),
+            h('p', {}, n.desc),
+          ),
+        ),
+      ),
+    );
+    if (r.state === 'rejected') {
+      box.append(
+        h('p', { class: 'adm-return-box', role: 'alert', 'data-nl-ai-rejected': String(r.hits.length) }, t.rejected),
+        h('ul', { class: 'adm-help' }, r.hits.map((x) => h('li', {}, `${x.why || x.rule}${x.match ? ` — "${x.match}"` : ''}`))),
+      );
+      return box;
+    }
+    if (r.state === 'names') box.append(h('p', { class: 'adm-lock-note', role: 'note', 'data-nl-ai-names': r.names.join(' ') }, t.names(r.names.join(', '))));
+    box.append(h('p', { class: 'adm-form__actions' }, h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-nl-ai-use': '', onclick: useNlAi }, r.state === 'names' ? t.useNames : t.use)));
+    return box;
+  }
+
+  /** AI 소식 문장 칸 다시 그리기(결과 · 물음 · 알림). focus = 결과 제목으로 초점 */
+  function paintNlAi(focus = false): void {
+    if (!nlAiSlot) return;
+    const t = NL_AI_TEXT;
+    const parts: (HTMLElement | null)[] = [];
+    if (nlAi.busy) parts.push(h('p', { class: 'adm-help', role: 'status', 'data-nl-ai-wait': '' }, t.wait));
+    if (nlAi.note) parts.push(h('p', { class: 'adm-return-box', role: 'status', tabindex: -1, 'data-nl-ai-note': '' }, nlAi.note));
+    if (nlAi.asks.length) parts.push(nameAsk('input', nlAi.asks));
+    const r = nlAi.result;
+    if (!nlAi.busy && nlAi.questions) parts.push(nlQuestionBox(nlAi.questions));
+    else if (!nlAi.busy && r?.kind === 'draft') parts.push(nlDraftBox(r));
+    else if (!nlAi.busy && r?.kind === 'failed')
+      parts.push(h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-fail': r.reason, 'data-nl-ai-fail': r.code ?? r.reason }, r.reason === 'off' ? t.off : failText(r)));
+    nlAiSlot.replaceChildren(...parts.filter((x): x is HTMLElement => x !== null));
+    root.querySelectorAll<HTMLButtonElement>('[data-nl-ai-make], [data-nl-ai-again]').forEach((b) => (b.disabled = nlAi.busy));
+    if (focus) nlAiSlot.querySelector<HTMLElement>('#nl-ai-ask-h, #nl-ai-r, [data-nl-ai-note], [data-nl-ai-fail]')?.focus({ preventScroll: false });
+  }
+
+  function nlAiSection(): HTMLElement {
+    const t = NL_AI_TEXT;
+    const memoId = uid('nlmemo');
+    const memo = h('textarea', { id: memoId, class: 'adm-input adm-textarea adm-textarea--short', rows: 3, maxlength: NL_AI_LIMITS.memo, 'data-nl-ai-memo': '' });
+    memo.value = nlAi.memo;
+    memo.addEventListener('input', () => {
+      nlAi.memo = memo.value;
+    });
+    const src = nlSource();
+    const make = h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-nl-ai-make': '' }, t.make);
+    make.addEventListener('click', () => {
+      nlAi.answers = null;
+      nlAi.questions = null;
+      void runNlAi('first');
+    });
+    // 다시 만들기: 처음 걸음 뒤에만(물음은 다시 묻지 않음 — 답한 것이 있으면 함께 보낸다)
+    const againId = uid('nlagain');
+    const again = h('input', { id: againId, class: 'adm-input', type: 'text', maxlength: NL_AI_LIMITS.again, 'data-nl-ai-again-reason': '' });
+    again.value = nlAi.again;
+    again.addEventListener('input', () => {
+      nlAi.again = again.value;
+    });
+    const againBtn = h('button', { type: 'button', class: 'adm-btn', 'data-nl-ai-again': '' }, t.again);
+    againBtn.addEventListener('click', () => void runNlAi('again'));
+    const showAgain = nlAi.result?.kind === 'draft';
+    nlAiSlot = h('div', { class: 'adm-nl-ai__out', 'aria-live': 'polite', 'data-nl-ai-out': '' });
+    const sec = h(
+      'section',
+      { class: 'adm-section adm-nl-ai', 'aria-labelledby': 'nl-ai-h', 'data-nl-ai': '' },
+      h('h2', { class: 'adm-h2', id: 'nl-ai-h' }, t.title),
+      h('p', { class: 'adm-help' }, t.help),
+      src.trim() ? h('p', { class: 'adm-help', 'data-nl-ai-source': String(src.length) }, t.source(src.length)) : null,
+      field(t.memo, memoId, memo, t.memoHelp, false),
+      showAgain ? field(t.againLabel, againId, again, null, false) : null,
+      h('p', { class: 'adm-form__actions' }, showAgain ? againBtn : null, make),
+      nlAiSlot,
+    );
+    paintNlAi();
+    return sec;
+  }
+
+  /** 머리말(posts.body — 방문자 화면에서 소식지 위 문단). 사진 칸 [본문에 넣기]도 여기에 [이미지 n] 줄을 넣는다 */
+  function nlIntroBox(): { el: HTMLElement; area: HTMLTextAreaElement } {
+    const id = uid('nlintro');
+    const area = h('textarea', { id, class: 'adm-input adm-textarea adm-textarea--short', rows: 4, 'data-field': 'body', 'data-nl-intro': '' });
+    area.value = state.body;
+    area.addEventListener('input', () => {
+      state.body = area.value;
+      changed();
+    });
+    return { el: field(NL_AI_TEXT.introField, id, area, NL_AI_TEXT.introHelp, false), area };
+  }
+
+  /** 소식지 사진 칸: 다른 공지와 같은 조각 — 장마다 얼굴 가리기를 거쳐 올린다(masked), 글자 중심 그림은 [글로 옮기기] */
+  function nlPhotos(introArea: HTMLTextAreaElement): HTMLElement | null {
+    photos = photoManager({
+      supabase: ctx.supabase,
+      centerId: () => state.center_id,
+      initial: state.images,
+      cover: () => state.cover,
+      setCover: (url) => {
+        state.cover = url;
+        coverAuto = false;
+        changed();
+      },
+      onFresh: (url) => fresh.add(url),
+      masked: masked(),
+      notebook: () => false,
+      onTextImage: (file) => {
+        textPics.push(file);
+        drawTextPics();
+      },
+      initialChecks: state.checks,
+      onChange: (before, after) => {
+        state.images = photos?.images() ?? state.images;
+        state.checks = photos?.checks() ?? state.checks;
+        const next = remapImageRefs(introArea.value, before, after);
+        if (next !== introArea.value) introArea.value = state.body = next;
+        changed();
+      },
+      onInsert: (n) => {
+        const v = introArea.value.replace(/\s+$/, '');
+        introArea.value = state.body = `${v}${v ? '\n\n' : ''}${imageRef(n)}`;
+        changed();
+        toast(`머리말에 [이미지 ${n}] 을 넣었습니다.`);
+      },
+    });
+    if (!photos) return null;
+    drops = dropNotes(() => original);
+    photos.el.append(drops.photos, drops.cover);
+    drops.update({ cover: state.cover, images: state.images, files: state.files }, publishedOnce(row) && !askMode);
+    textPicSlot = h('div', { 'data-text-pics-slot': '' });
+    photos.el.querySelector('legend')?.after(textPicSlot);
+    drawTextPics();
+    // 자료로 만들기에서 넘어온 사진 후보(문서 속 그림 · 넣은 사진) — 다른 공지와 같은 상자
+    const pics = docPhotoBox();
+    if (pics) photos.el.querySelector('legend')?.after(pics);
+    return photos.el;
+  }
+
   // ── 2. 주요 정보 — 소식지(시안 op-newsletter). 제목 · 본문 · 사진 칸 없음(제목 · 요약은 자료에서 만든다).
   function drawNewsletterInfo(form: HTMLFormElement, focusField?: string): void {
     // 센터: 센터 1곳만 맡은 센터 관리자는 그 센터(고정 글자), 총괄 · 여러 센터를 맡은 센터 관리자는 고른다(소식지는 센터마다 — 통합 없음)
@@ -2865,6 +3154,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     facts = null;
     photos = null;
     aiCover = null;
+    drops = null;
+    textPicSlot = null;
     nl = newsletterPanel({
       initial: state.templateData,
       rowMonth: row && typeof row.newsletter_month === 'string' ? row.newsletter_month : null,
@@ -2878,10 +3169,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       fill: nlFill,
       loadPrev: loadPrevNewsletter,
     });
-    // 자료로 만들기에서 넘어온 사진 후보: 소식지에는 사진 칸이 없어 쓰지 않는다 — 말없이 사라지지 않게 한 줄(후보는 그대로 두어 [이전]으로 다른 종류를 고르면 다시 보인다)
-    const usable = docPics.filter((p) => !p.bad).length;
-    if (usable) form.append(h('p', { class: 'adm-lock-note', role: 'note', 'data-doc-pics-unused': String(usable) }, DOC_PHOTO_TEXT.unused(usable, tplDef(state.template as WTemplate).label)));
+    if (handoffNote) form.append(h('p', { class: 'adm-return-box', role: 'note', 'data-write-handoff-note': '' }, handoffNote));
     form.append(nl.el);
+    // AI 소식 문장 · 머리말 · 사진 칸(원장님 요구 2026-12-22). AI 가 꺼져 있으면 AI 칸 없이 직접 쓴다
+    const intro = nlIntroBox();
+    if (!aiOff) form.append(nlAiSection());
+    form.append(h('section', { class: 'adm-section', 'aria-labelledby': 'nl-intro-h', 'data-nl-body': '' }, h('h2', { class: 'adm-h2', id: 'nl-intro-h' }, '머리말 · 사진'), intro.el, nlPhotos(intro.area)));
     const leave = (to: StepKey) => {
       if (nl) state.templateData = nl.data();
       if (to === 'preview') {
