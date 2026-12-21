@@ -1590,6 +1590,50 @@ test('예약 네 곳: 3초 안에 누르고 기다리는 사이 창 닫기 · Es
   }
 });
 
+// 기다리는 동안 관심 분야 칩도 잠긴 티가 난다(PR #295 재채점 남은 감점): 다른 잠긴 칸(.bf-input:disabled)과 같은 흐린 글자색 · 금지 손가락,
+// 고른 칩 · 안 고른 칩 모두. 기다림이 끝나면(접수 뒤) 잠금이 풀리고 원래 글자색 · 손가락으로 돌아온다
+test('예약 네 곳: 3초 안에 누르고 기다리는 동안 관심 분야 칩이 다른 잠긴 칸과 같은 흐린 글자 · 금지 손가락 · 끝나면 원래대로 · 360 · 1280', async () => {
+  const look = (loc) => loc.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { color: s.color, cursor: s.cursor };
+  });
+  for (const width of [360, 1280]) {
+    for (const place of FIVE.filter((p) => p.key !== 'events')) {
+      const where = `${place.name} ${width}`;
+      const { page, form, context, posts, errors } = await openFive(place, 'test', {}, { width, fast: true });
+      const chips = form.locator('.bf-chip');
+      assert.ok((await chips.count()) >= 2, `${where}: 관심 분야 칩`);
+      await chips.first().locator('input').check();
+      const before = await look(chips.nth(1));
+      await form.locator('[data-submit]').click();
+      await form.locator('[data-form-notice]').waitFor({ state: 'visible' });
+      const name = await look(form.locator('[name="student_name"]'));
+      const locked = [];
+      for (const i of [0, 1]) {
+        const chip = chips.nth(i);
+        locked.push({ disabled: await chip.locator('input').isDisabled(), label: await look(chip), box: (await look(chip.locator('input'))).cursor });
+      }
+      assert.equal(posts.length, 0, `${where}: 기다리는 동안 보내지 않음`);
+      await chips.first().scrollIntoViewIfNeeded();
+      await shot(page, `chip-lock-${place.key}-${width}.png`);
+      for (const [i, c] of locked.entries()) {
+        const which = i === 0 ? '고른 칩' : '안 고른 칩';
+        assert.equal(c.disabled, true, `${where} ${which}: 잠김`);
+        assert.equal(c.label.color, name.color, `${where} ${which}: 잠긴 이름 칸과 같은 글자색(${c.label.color} ≠ ${name.color})`);
+        assert.equal(c.label.cursor, 'not-allowed', `${where} ${which}: 금지 손가락`);
+        assert.equal(c.box, 'not-allowed', `${where} ${which} 체크박스: 금지 손가락`);
+      }
+      assert.notEqual(before.color, name.color, `${where}: 잠기기 전 칩 글자는 흐리지 않음`);
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-booking-result], .pmr [data-result], [data-reserve-result]')].some((el) => !el.hidden), null, { timeout: STALL_WAIT_MS });
+      assert.equal(posts.length, 1, `${where}: 저절로 한 번 접수${fiveWhy({ posts, sendLog: [] })}`);
+      assert.equal(await chips.nth(1).locator('input').isDisabled(), false, `${where}: 끝나면 잠금 풀림`);
+      assert.deepEqual(await look(chips.nth(1)), before, `${where}: 끝나면 원래 글자색 · 손가락`);
+      assert.deepEqual(errors, [], where);
+      await context.close();
+    }
+  }
+});
+
 // 예약 안내 단추 꼴(총괄 결정, PR #286 재채점 B2): 768 미만은 실패 안내 · 접수 뒤 모두 줄 꽉(오른쪽 빈 곳 ≤ 상자 오른쪽 안쪽 여백 + 테두리 —
 // 상자 여백이 달라 px 는 다를 수 있다), 768 이상은 둘이 같은 폭(±1px). 글 안 창은 768 미만에서 화면을 거의 채우고 그 위에서는 560px 넘게 넓다
 test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창) [센터 전화 걸기]: 768 미만 둘 다 줄 꽉, 768 이상 같은 폭 — 320 · 360 · 412 · 540 · 768 · 1280(PR #286 채점 B1 · B2)', async () => {

@@ -97,6 +97,13 @@
   cursor: not-allowed;
 }
 
+/* 3초 안에 눌러 기다리는 동안 잠긴 관심 분야 칩도 같은 모양(흐린 글자 · 금지 손가락) — PR #295 재채점 */
+.bf-chip:has(:disabled),
+.bf-chip :disabled {
+  color: var(--c-muted);
+  cursor: not-allowed;
+}
+
 /* 학교 + 학년을 한 줄에. 학년 칸 136px: "유치부(7세)"(16px 글자 76px) + 왼쪽 여백 + 화살표 자리가 들어가는 폭(112px 에서는 "유치부(7ㅅ" — 독립 채점 #254 재채점 막음 1). 360px 에서 학교 칸 134px */
 .bf-pair {
   display: grid;
