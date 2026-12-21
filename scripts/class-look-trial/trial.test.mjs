@@ -246,3 +246,13 @@ test('답 걸음에서 입력 이름 물음(name_confirm)이 오면 묶음으로
   assert.deepEqual(bodies[2].name_answers, { names: ['예시'], not_names: ['막대'] });
   assert.deepEqual(bodies[2].data.answers, bodies[1].data.answers);
 });
+
+test('서버 내부 오류(internal · run_id null)도 장부에 1번 · 토큰 미확인($0.35)으로 남는다', async () => {
+  const dir = setup();
+  const b = fakeBackend({ draft: { ok: false, reason: 'error', code: 'internal', message: 'x', run_id: null, tries_left: null, masked: null } });
+  await run(dir, b);
+  const ledger = JSON.parse(readFileSync(path.join(dir, 'live-ledger.json'), 'utf8'));
+  assert.equal(ledger.entries.length, b.invokes);
+  assert.ok(b.invokes >= 1);
+  assert.ok(ledger.entries.every((e) => e.status === 'unknown' && e.cost === CALL_MAX_USD && e.tokens_unknown === true));
+});
