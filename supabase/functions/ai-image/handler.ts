@@ -2,7 +2,7 @@
  * ai-image 흐름(W-J — AI 대표 이미지, wij-prep.md 2장). 바깥 세계(로그인 확인 · DB · 기록 함수 · fetch · 시계)는 deps 로 받는다.
  * ai-extract/handler.ts 와 같은 길 · 같은 응답 약속(reason 낱말)을 쓴다.
  *
- *   부른 사람 확인(원장님만 — 운영실은 owner_only) → 동작 방식(off/fake/live) → 요청 검사 → 키 → 센터 · 글 확인
+ *   부른 사람 확인(총괄 · 센터 관리자) → 동작 방식(off/fake/live) → 요청 검사 → 키 → 센터 관리자는 맡은 센터 글만(not_own_center) → 센터 · 글 확인
  *   → 글 1건당 3번(post_id 가 있을 때: 그 글의 ai_runs purpose image 줄 수) → 기록 시작(ai_run_begin, p_purpose 'image' — 하루 상한 image_*)
  *   → 그림 만들기(MODEL, 1K · 3:2) → 그림 머리 검사(형식 · 크기 · 비율) → 그림 검사(CHECK_MODEL: 사람 · 글자 · 로고 · 네이비 가장자리)
  *   → 기록 마침 → 응답
@@ -33,6 +33,14 @@ export interface AdminRow {
   center_id: string | null;
   /** admins.is_active(묶음 GA). false 면 비활성 관리자 — JWT 가 살아 있어도 바로 403(0초 차단) */
   is_active?: boolean;
+  /** 센터 관리자가 더 맡은 센터(묶음 MC admin_centers — 없는 DB 면 빈 목록). 대표 센터는 center_id */
+  extra_center_ids?: string[];
+}
+
+/** 센터 관리자가 그 센터를 맡았나: 대표 센터 또는 더 맡은 센터. 통합(null)은 맡지 않는다(ai-write/handler.ts managesCenter 와 같은 규칙) */
+export function managesCenter(admin: Pick<AdminRow, 'center_id' | 'extra_center_ids'>, centerId: string | null): boolean {
+  if (centerId === null || admin.center_id === null) return false;
+  return centerId === admin.center_id || (admin.extra_center_ids ?? []).includes(centerId);
 }
 
 /** 비활성 관리자(admins.is_active false) 응답 문구 */
@@ -109,7 +117,10 @@ export const FAIL_MESSAGE: Readonly<Record<FailReason, string>> = {
   auth: '로그인이 만료되었습니다. 다시 로그인해 주세요.',
   error: '그림을 만들지 못했습니다. 다시 누르거나 기본 이미지를 쓰세요.',
 };
+/** 옛 서버 응답(owner_only) 글 — 이 서버는 더 내지 않는다(원장님 결정 2026-12-21: 센터 관리자도 자기 센터 글에서 씀). 화면이 옛 응답을 읽을 때 쓴다 */
 export const OWNER_ONLY_MESSAGE = 'AI 대표 이미지 만들기는 총괄 관리자만 쓸 수 있습니다.';
+/** 센터 관리자가 남의 센터 글 · 통합 글에서 부름 */
+export const NOT_OWN_CENTER_MESSAGE = '자기 센터 글에서만 AI 대표 이미지를 만들 수 있습니다.';
 export const POST_LIMIT_MESSAGE = `이 글의 AI 대표 이미지는 ${MAX_PER_POST}번까지 만들 수 있습니다.`;
 export const REJECTED_MESSAGE = '자동 검사를 통과하지 못해 그림을 쓰지 않았습니다. [AI 대표 이미지 만들기]를 다시 누르세요.';
 
@@ -168,7 +179,7 @@ export function checkFlags(c: CheckResult): Flag[] {
 export async function handle(method: string, authHeader: string, readBody: () => Promise<unknown>, deps: Deps): Promise<HandlerResult> {
   if (method !== 'POST') return fail('input', 'method', { status: 405, message: 'POST 만 받습니다.' });
 
-  // 1) 부른 사람: 원장님만(verify_jwt 와 별개로 함수 안에서 다시 확인)
+  // 1) 부른 사람: 총괄 · 센터 관리자(verify_jwt 와 별개로 함수 안에서 다시 확인). 센터 관리자는 아래 4) 에서 맡은 센터 글만
   if (!authHeader.startsWith('Bearer ')) return fail('auth', 'no_token', { status: 401 });
   const userId = await deps.userId(authHeader).catch(() => null);
   if (!userId) return fail('auth', 'bad_token', { status: 401 });
@@ -181,7 +192,6 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   }
   if (!admin || (admin.role !== 'owner' && admin.role !== 'manager')) return fail('error', 'not_admin', { message: '관리자만 쓸 수 있습니다.' });
   if (admin.is_active === false) return fail('error', 'inactive_admin', { status: 403, message: INACTIVE_ADMIN_MESSAGE });
-  if (admin.role !== 'owner') return fail('error', 'owner_only', { message: OWNER_ONLY_MESSAGE });
 
   // 2) 동작 방식(기본 꺼짐)
   const config = readConfig(deps.env);
@@ -194,7 +204,11 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   const req = parsed.value;
   if (config.mode === 'live' && !config.hasKey) return fail('off', 'no_key');
 
-  // 4) 센터 · 글 확인
+  // 4) 센터 관리자는 맡은 센터 글만(남의 센터 · 통합은 막음 — 기록 · 횟수 없음). 글이 그 센터 글인지는 아래 글 확인(post_mismatch)이 본다.
+  //    하루 상한(사람 · 센터 · 전체)은 DB ai_run_begin 이 그대로 센다(역할 · 센터 확인도 DB 가 다시 한다)
+  if (admin.role === 'manager' && !managesCenter(admin, req.center_id)) return fail('error', 'not_own_center', { message: NOT_OWN_CENTER_MESSAGE });
+
+  // 4-2) 센터 · 글 확인
   let used = 0;
   try {
     if (req.center_id !== null && !(await deps.centerName(req.center_id))) return fail('input', 'unknown_center', { message: INPUT_MESSAGE.unknown_center });
