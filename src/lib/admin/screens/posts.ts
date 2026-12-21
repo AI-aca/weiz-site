@@ -20,7 +20,7 @@
 import { type AdminContext, type Mount, hideScope, showScope } from '../boot';
 import { clear, emptyNotice, errorRow, errorText, formatDate, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia, uploadMedia } from '../media';
-import { canPickCenter, mineWhenAll, pickableCenters } from '../my-centers';
+import { HUB_LABEL, canPickCenter, mineWhenAll, pickableCenters } from '../my-centers';
 import {
   CONSENT_LABEL,
   POST_TYPE_LABEL,
@@ -675,7 +675,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       centerSelect = h(
         'select',
         { id, class: 'adm-input', 'data-field': 'center_id' },
-        hubOption ? h('option', { value: '' }, '통합 (5개 센터 공통)') : h('option', { value: '' }, '센터를 고르세요'),
+        hubOption ? h('option', { value: '' }, HUB_LABEL) : h('option', { value: '' }, '센터를 고르세요'),
         pickableCenters(ctx).map((c) => h('option', { value: c.id }, c.name)),
       );
       centerSelect.value = row || restore ? (start.center_id ?? '') : (ctx.scope ?? '');

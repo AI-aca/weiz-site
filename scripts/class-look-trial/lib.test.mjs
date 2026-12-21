@@ -291,3 +291,14 @@ test('이 PC 가짜 길: handler.ts 약속대로 — 가림 기록 없는 사진
   const j = judge({ f, calls: [{ res: first }, { res: second }], answerMode: 'answer', probe: null });
   assert.equal(j.c4, true);
 });
+
+test('호출 세기(ai-trial 과 같게): 기록 전 거절이 확실한 것만 세지 않고, AI 를 불렀을 수 있는 응답은 모두 1번으로 센다', () => {
+  const pre = (reason, code) => ({ ok: false, reason, code, run_id: null });
+  for (const [reason, code] of [['input', 'look_photo_unchecked'], ['confirm', 'name_confirm'], ['off', 'template_closed'], ['limit_ours', 'ai_limit_user'], ['auth', 'no_token'], ['error', 'env_missing'], ['error', 'not_admin'], ['error', 'inactive_admin'], ['error', 'not_own_center'], ['error', 'db_read'], ['error', 'look_no_reader'], ['error', 'db_begin'], ['error', 'db_begin_40001'], ['error', 'ai_not_admin'], ['error', 'db_42501']]) {
+    assert.equal(countsAsAiCall(pre(reason, code)), false, `${reason}/${code}`);
+  }
+  // 서버 바깥 catch(index.ts internal — 제미나이를 부른 뒤 응답 검사에서 난 예외도 이 모양) · 모르는 코드 · 끊김 · 시간 초과 · 게이트웨이
+  for (const [reason, code] of [['error', 'internal'], ['error', 'something_new'], ['error', undefined], ['error', 'db_begin_x'], ['transport', 'fetch_failed'], ['transport', 'http_504'], ['timeout', 'deadline'], ['weird', 'x']]) {
+    assert.equal(countsAsAiCall(pre(reason, code)), true, `${reason}/${code}`);
+  }
+});

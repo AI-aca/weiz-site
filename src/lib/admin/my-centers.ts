@@ -8,6 +8,12 @@ import type { AdminContext, AdminRow, CenterLite } from './boot';
 
 type AdminLike = Pick<AdminRow, 'role' | 'center_id'> & { center_ids?: readonly string[] };
 
+/**
+ * 통합(센터 없음)의 보기 이름 하나: 머리글 센터 고르기(boot.ts)와 글 · 자료의 센터 칸(write · posts · resource)이 같은 이름을 쓴다.
+ * "5개 센터 공통" · "5개 센터 전체" 두 가지였다(마지막 훑어보기 1221b G6). 앞말 "통합"은 boot.ts COMMON_LABEL 과 같다
+ */
+export const HUB_LABEL = '통합 (5개 센터 전체)';
+
 /** 센터 관리자가 맡은 센터 전체(대표 센터 포함). 총괄 관리자는 빈 목록(= 모든 센터) */
 export function managedCenters(admin: AdminLike): string[] {
   if (admin.role === 'owner') return [];

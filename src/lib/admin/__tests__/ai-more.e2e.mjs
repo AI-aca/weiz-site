@@ -35,7 +35,16 @@ const WANT_MORE = {
   generalNoMemo: '무엇을 · 언제 · 누구에게 알리는지 AI 에게 전할 말에 적어 주세요.',
   miscNoLine: 'AI 에게 전할 말 첫 줄에 무슨 일이었는지 한 줄을 적어 주세요.',
   off: '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
+  undone: 'AI 글을 넣기 전으로 되돌렸습니다.',
 };
+/** 미리보기 [AI 글 넣기 전으로 되돌리기] 도움말(수업 살펴보기 문구는 수업 살펴보기 글에서만 — 1221b G3) */
+const undoHelp = (page) => page.locator('[data-ai-undo] .adm-help').textContent();
+/** 되돌린 알림은 미리보기 옆 칸 안에 — 화면 아래에 떠 본문 칸 첫 줄을 덮는 알림(adm-toast)으로 띄우지 않는다(1221b G4) */
+async function assertUndoneInline(page, where) {
+  await page.locator('[data-ai-undone]', { hasText: WANT_MORE.undone }).waitFor();
+  assert.equal(await page.locator('[data-admin-toast]:not([hidden])').count(), 0, `${where}: 되돌린 알림이 화면 위에 떠 본문 칸을 덮음`);
+  assert.equal(await page.locator('[data-step-announce]').textContent(), WANT_MORE.undone, `${where}: 화면 읽기 도구 알림`);
+}
 const OPEN = { AI_WRITE_MODE: 'fake', AI_WRITE_TEMPLATES: 'class_open,general_notice,center_misc' };
 const CLOSED = { AI_WRITE_MODE: 'fake', AI_WRITE_TEMPLATES: 'class_open' };
 const STORE_BASE = 'https://fake.supabase.co/storage/v1/object/public/media/';
@@ -144,6 +153,8 @@ async function miscOpenMake(page, base, id) {
   assert.equal(await stepNow(page), 'make');
 }
 const memoField = (page) => page.getByLabel(WANT.memoLabel);
+/** 메모 칸 이름표의 (필수) · (선택) 표시(비우면 만들지 않는 틀은 (필수) — 1221b G2) */
+const memoMark = (page) => memoField(page).evaluate((el) => document.querySelector(`label[for="${el.id}"] .adm-req`)?.textContent.trim() ?? null);
 
 export async function aiMoreScenarios({ scenario, newPage, ref, base }) {
   await mkdir(OUT, { recursive: true });
@@ -182,8 +193,11 @@ export async function aiMoreScenarios({ scenario, newPage, ref, base }) {
       // 되돌리기(한 번) → 비어 있던 칸 → 만들기 걸음에서 다시 [이 글 쓰기]
       const undo = page.getByRole('button', { name: WANT.undo });
       assert.equal(await undo.count(), 1, '되돌리기 단추 없음');
+      assert.doesNotMatch(await undoHelp(page), /수업 살펴보기|\[참고\]|대표 사진/, `일반 공지 ${width}: 되돌리기 도움말에 다른 틀 말`);
       await undo.click();
       assert.equal(await title.inputValue(), '');
+      await assertUndoneInline(page, `일반 공지 ${width}`);
+      await shot(page, `general-undone-${width}.png`);
       await page.getByRole('button', { name: '이전', exact: true }).click();
       await page.locator('[data-write-step="make"]').waitFor();
       await page.getByRole('button', { name: '이 글 쓰기' }).click();
@@ -255,6 +269,7 @@ export async function aiMoreScenarios({ scenario, newPage, ref, base }) {
     const tables = { posts: [], post_sources: [] };
     const log = await mock(page, ref, { admin: MANAGER, tables, keepInserts: true, functions: { 'ai-write': aiFn(tables) } });
     await genToMake(page, base);
+    assert.equal(await memoMark(page), '(필수)', '일반 공지: 비우면 만들지 않는데 (선택)으로 보임');
     await makeBtn(page).click();
     // 칸 아래 오류 글(../field-error.ts — 칸에 보이면 아래 상자는 숨는다)
     await page.locator('[data-field-error]', { hasText: WANT_MORE.generalNoMemo }).waitFor();
@@ -331,8 +346,13 @@ export async function aiMoreScenarios({ scenario, newPage, ref, base }) {
       // 되돌리기(한 번): 임시 제목으로
       const undo = page.getByRole('button', { name: WANT.undo });
       assert.equal(await undo.count(), 1, '되돌리기 단추 없음');
+      const help = await undoHelp(page);
+      assert.doesNotMatch(help, /수업 살펴보기|\[참고\]/, `이모저모 ${width}: 되돌리기 도움말에 수업 살펴보기 말`);
+      assert.match(help, /AI 가 고른 대표 사진/, `이모저모 ${width}: 대표 사진도 되돌림`);
       await undo.click();
       assert.equal(await title.inputValue(), LINE);
+      await assertUndoneInline(page, `이모저모 ${width}`);
+      await shot(page, `misc-undone-${width}.png`);
       await page.getByRole('button', { name: '이전', exact: true }).click();
       await page.locator('[data-look-make]').waitFor();
       await page.locator('[data-action="ai-use"]').click();
@@ -456,6 +476,7 @@ export async function aiMoreScenarios({ scenario, newPage, ref, base }) {
     const tables = { posts: [miscRow(75)], post_sources: [] };
     const log = await mock(page, ref, { admin: MANAGER, tables, functions: { 'ai-write': aiFn(tables) } });
     await miscOpenMake(page, base, 75);
+    assert.equal(await memoMark(page), '(필수)', '센터 이모저모: 한 줄 없이 만들지 않는데 (선택)으로 보임');
     await makeBtn(page).click();
     await page.locator('[data-field-error]', { hasText: WANT_MORE.miscNoLine }).waitFor();
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'memo', '메모 칸으로 가지 않음');

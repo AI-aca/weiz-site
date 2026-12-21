@@ -36,7 +36,7 @@
  * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs, 설명회 event.e2e.mjs).
  */
 import { hideScope, markNavHref, onUnmount, type AdminContext, type Mount } from '../boot';
-import { canPickCenter, managesCenter, ownCenterOr, pickableCenters } from '../my-centers';
+import { HUB_LABEL, canPickCenter, managesCenter, ownCenterOr, pickableCenters } from '../my-centers';
 import { errorText, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
 import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
@@ -737,9 +737,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     sourcesSaved: boolean;
     lookUsed: LookRequest | null;
   } | null = null;
+  /**
+   * 방금 [AI 글 넣기 전으로 되돌리기]를 했다: 미리보기 옆 칸(되돌리기 단추 자리)에 한 줄로 알린다 — 화면 아래에 뜨는 알림(toast)은
+   * 본문 칸 첫 줄을 덮었다(1221b G4). 화면 읽기 도구에는 걸음 알림 자리(announcer)로. 다시 AI 글을 넣으면 지운다
+   */
+  let aiUndone = false;
   /** 수업 살펴보기 · 학습노트 [이 글 쓰기]가 칸을 비우기 전에 이미 담아 두었다(useAi 가 다시 담지 않게) */
   let undoTaken = false;
   const takeUndo = (): void => {
+    aiUndone = false;
     aiUndo = { title: state.title, summary: state.summary, body: state.body, cover: state.cover, coverAuto, used: ai.used, usedRequest: ai.usedRequest, sourcesSaved: ai.sourcesSaved, lookUsed: look.used };
   };
   /** 물음에 답하는 중이거나 만드는 중인가(나갈 때 한 번 알림 — 답 · 자료표는 화면 메모리에만) */
@@ -2270,7 +2276,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           'div',
           { class: 'adm-field' },
           h('span', { class: 'adm-field__label' }, '센터'),
-          h('p', { class: 'adm-input adm-input--static', 'data-ev-center': '' }, state.center_id ? ctx.centerName(state.center_id) : '통합 (5개 센터 공통)'),
+          h('p', { class: 'adm-input adm-input--static', 'data-ev-center': '' }, state.center_id ? ctx.centerName(state.center_id) : HUB_LABEL),
           h('p', { class: 'adm-help' }, PAIR_TEXT.centerLocked),
         ),
       );
@@ -2282,8 +2288,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const sel = h(
         'select',
         { id, class: 'adm-input', 'data-field': 'center_id' },
-        hub && !pickFirst ? h('option', { value: '' }, '통합 (5개 센터 공통)') : h('option', { value: '' }, '센터를 고르세요'),
-        pickFirst ? h('option', { value: HUB_VALUE }, '통합 (5개 센터 공통)') : null,
+        hub && !pickFirst ? h('option', { value: '' }, HUB_LABEL) : h('option', { value: '' }, '센터를 고르세요'),
+        pickFirst ? h('option', { value: HUB_VALUE }, HUB_LABEL) : null,
         pickableCenters(ctx).map((c) => h('option', { value: c.id }, c.name)),
       );
       sel.value = state.center_id ?? (pickFirst && centerChosen() ? HUB_VALUE : '');
@@ -2942,7 +2948,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         // 입시정보: 하고 싶은 말 · 참고 자료는 주요 정보 걸음의 입시정보 칸에 있다(같은 화면 메모리 — 두 곳에 칸을 두지 않음)
         isAdm()
           ? h('p', { class: 'adm-help', 'data-adm-memo-where': '' }, ADM_TEXT.memoWhere, ' ', h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info', 'adm:memo') }, '주요 정보 고치기'))
-          : field(AI_TEXT.memoLabel, memoId, memo, AI_TEXT.memoHelp, false),
+          : // 일반 공지는 비우면 만들지 않는다(generalNoMemo) — 칸 이름도 (필수)(마지막 훑어보기 1221b G2). 다른 틀은 (선택)
+            field(AI_TEXT.memoLabel, memoId, memo, AI_TEXT.memoHelp, isGen()),
         maskedNote,
         h('p', { class: 'adm-help', 'data-ai-tries': String(ai.left) }, AI_TEXT.tries(ai.left)),
         askSlot,
@@ -3096,7 +3103,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             )
           : h('p', { class: 'adm-help', 'data-ai-intro': '' }, t.intro(photosN, lines)),
         thin,
-        field(t.memoLabel, memoId, memo, t.memoHelp, false),
+        // 센터 이모저모는 첫 줄(한 줄)이 없으면 만들지 않는다(needLesson) — (필수). 수업 살펴보기 · 학습노트는 (선택)(1221b G2)
+        field(t.memoLabel, memoId, memo, t.memoHelp, isMisc(state.template)),
         maskedNote,
         h('p', { class: 'adm-help', 'data-ai-tries': String(ai.left) }, t.tries(ai.left)),
         askSlot,
@@ -3788,10 +3796,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     ai.sourcesSaved = u.sourcesSaved;
     look.used = u.lookUsed;
     aiUndo = null;
+    aiUndone = true;
     conceptUndo = undefined;
     changed();
     draw();
-    toast(MAKE_TEXT.undone);
+    announcer.textContent = MAKE_TEXT.undone;
     root.querySelector<HTMLElement>('[data-write-step="preview"] [data-field="title"]')?.focus();
   }
 
@@ -4048,10 +4057,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           ? h(
               'div',
               { class: 'adm-ai__direct', 'data-ai-undo': '' },
-              h('p', { class: 'adm-help' }, MAKE_TEXT.undoHelp),
+              // undoAi 가 되돌리는 것만 적는다: [참고]는 수업 살펴보기, 대표 사진은 사진을 읽어 만드는 틀(1221b G3)
+              h('p', { class: 'adm-help' }, MAKE_TEXT.undoHelp(state.template === 'class_look' ? ' · [참고] · AI 가 고른 대표 사진' : isLook() ? ' · AI 가 고른 대표 사진' : '')),
               h('div', {}, h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-action': 'ai-undo', onclick: undoAi }, MAKE_TEXT.undo)),
             )
-          : null,
+          : aiUndone
+            ? h('p', { class: 'adm-help', 'data-ai-undone': '' }, MAKE_TEXT.undone)
+            : null,
         h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info') }, '주요 정보 고치기'),
       ),
       isEv() ? eventSummary() : null,

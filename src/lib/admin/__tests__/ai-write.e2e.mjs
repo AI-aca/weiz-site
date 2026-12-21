@@ -93,7 +93,7 @@ async function ownerToMake(page, base) {
   await page.goto(`${base}/admin/write/?from=notice`);
   await page.locator('[data-template="class_open"]').click();
   // 원장 결정 2026-12-21: 통합은 기본값이 아니라 고르는 보기
-  await page.locator('[data-write-step="info"] [data-field="center_id"]').selectOption({ label: '통합 (5개 센터 공통)' });
+  await page.locator('[data-write-step="info"] [data-field="center_id"]').selectOption({ label: '통합 (5개 센터 전체)' });
   await fillClass(page, 1, { name: '[가짜] 반 A', subject: '과학', grade: '중1', days: ['토'], start: '10:00', end: '', date: '' });
   await page.getByRole('button', { name: '다음', exact: true }).click();
   await page.locator('[data-write-step="make"]').waitFor();
@@ -217,6 +217,8 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await undo.scrollIntoViewIfNeeded();
       await cap(page, `A-${width}-undo.png`);
       assert.equal(await undo.count(), 1, '되돌리기 단추 없음');
+      // 학급개설안내: 제목 · 요약 · 본문만(수업 살펴보기 말 없음 — 1221b G3)
+      assert.doesNotMatch(await page.locator('[data-ai-undo] .adm-help').textContent(), /수업 살펴보기|\[참고\]|대표 사진/, `학급개설안내 ${width}: 되돌리기 도움말`);
       await undo.click();
       await page.locator('[data-write-step="preview"]').waitFor();
       assert.equal(await title.inputValue(), '[가짜] 손으로 쓴 제목');

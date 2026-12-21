@@ -439,7 +439,9 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       form.hidden = true;
       for (const el of section.querySelectorAll<HTMLElement>('.pmr__lead, .pmr__event, .pmr__enrolled')) el.hidden = true;
       result.hidden = false;
-      result.focus();
+      // 양식을 내려 누른 자리의 스크롤이 남으면 접수 화면이 창보다 길 때(센터 전화 줄 · 단추) 제목이 창 윗줄 밑에 들어간다 — 맨 위(제목)부터(1221b G1)
+      host.scrollTop = 0;
+      result.focus({ preventScroll: true });
     };
     if (verdict === 'honeypot') return done();
     if (verdict === 'too-fast' || verdict === 'repeat') {
