@@ -3745,10 +3745,21 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const t = DOC_PHOTO_TEXT;
     const use = h('button', { type: 'button', class: 'adm-btn', 'data-doc-pics-use': '' }, t.use);
     const note = h('p', { class: 'adm-help', role: 'status', 'aria-live': 'polite', 'data-doc-pics-note': '' });
+    const title = h('h3', { class: 'adm-doc-pics__t', id: 'doc-pics-h' });
+    // 모두 열 수 없는 그림일 때 한 줄(role=status — 그림을 열어 보고 나서야 알 수 있어 늦게 바뀐다)
+    const empty = h('p', { class: 'adm-lock-note', role: 'status', 'data-doc-pics-empty': '', hidden: true });
+    const box = h('section', { class: 'adm-doc-pics', 'aria-labelledby': 'doc-pics-h' });
+    // 장 수는 쓸 수 있는 그림만 센다(열 수 없는 그림은 빼고)
     const sync = () => {
       const n = docPics.filter((p) => p.on).length;
       use.textContent = n ? t.useN(n) : t.use;
       if (n) note.textContent = '';
+      const usable = docPics.filter((p) => !p.bad).length;
+      title.textContent = t.title(usable);
+      box.dataset.docPics = String(usable);
+      use.disabled = usable === 0;
+      empty.hidden = usable > 0;
+      empty.textContent = usable ? '' : t.noneUsable(docPics.length);
     };
     const list = h('ul', { class: 'adm-doc-pics__list' });
     docPics.forEach((p, i) => {
@@ -3800,15 +3811,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       else box?.remove();
     });
     sync();
-    return h(
-      'section',
-      { class: 'adm-doc-pics', 'aria-labelledby': 'doc-pics-h', 'data-doc-pics': String(docPics.length) },
-      h('h3', { class: 'adm-doc-pics__t', id: 'doc-pics-h' }, t.title(docPics.length)),
-      h('p', { class: 'adm-help' }, t.help),
-      list,
-      h('p', { class: 'adm-form__actions' }, use),
-      note,
-    );
+    box.append(title, empty, h('p', { class: 'adm-help' }, t.help), list, h('p', { class: 'adm-form__actions' }, use), note);
+    return box;
   }
 
   /** AI 문장을 쓴 글의 운영실 원본(post_sources) 기록. 실패하면 오류 글자를 돌려준다. */
