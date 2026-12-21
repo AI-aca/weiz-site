@@ -43,7 +43,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { findBanned } from '../content-rules.ts';
 import { conceptMode, isTemplateCode, templateTexts } from '../post-template.ts';
-import { inlineText, parseBody } from '../post-body.ts';
+import { inlineText, isImageRef, parseBody } from '../post-body.ts';
 import { ROSTER_SCORE_MIN, isMaskedName, rosterScoreColumn, scoreBelowMin, scoreNotNumber } from '../roster-rules.ts';
 import { emailPattern, phoneKey, phonePattern, rrnPattern } from '../privacy-patterns.ts';
 import { hiddenTextHits, stripHidden } from '../text-guard.ts';
@@ -273,7 +273,6 @@ export function confirmGate(): { pass(hits: CheckHit[], scope?: string): boolean
 
 // 개인정보 모양(전화번호 · 이메일 · 주민번호)은 품질 채점과 같은 공용 모듈(src/lib/privacy-patterns.ts)에서 가져온다.
 const PLACEHOLDER_RE = /\[[^[\]\n]{1,200}\](?!\()/g;
-const IMAGE_REF_RE = /^\[이미지 \d+\]$/;
 /**
  * 소제목 머리의 [참고](본문 [참고] 상자 표시 — 방문자 화면에서 [참고] 상자로 옮겨지고 대괄호 글자로 남지 않는다, post-concept.ts CONCEPT_HEAD).
  * 줄 처음부터 [참고] 앞까지가 정확히 "#" 1~3개 + 빈칸일 때만(post-body.ts HEADING). 줄 가운데 "앞글 ### [참고]"는 소제목이 아니다.
@@ -353,7 +352,8 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
     for (const x of hiddenTextHits(raw)) add('hidden', x.index, ' ', x.match, x.why, raw);
 
     for (const m of text.matchAll(PLACEHOLDER_RE)) {
-      if (IMAGE_REF_RE.test(m[0])) continue;
+      // 사진 자리(한 장 · 묶음 [이미지 1 2]) — 글 화면과 같은 규칙(post-body.ts isImageRef). [자리표시] · [이미지] 같은 꼴은 그대로 묻는다
+      if (isImageRef(m[0])) continue;
       if (conceptHeads && m[0] === '[참고]' && CONCEPT_HEAD_PREFIX_RE.test(text.slice(text.lastIndexOf('\n', m.index - 1) + 1, m.index))) continue;
       add('placeholder', m.index, m[0], m[0], PLACEHOLDER_WHY);
     }
