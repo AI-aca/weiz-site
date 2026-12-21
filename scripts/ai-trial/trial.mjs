@@ -17,7 +17,7 @@
  * 남기는 것: <묶음 폴더>/runs/<live | fake-시각>/ 에 건마다 JSON · .md, 판 요약 summary.json · summary.md. 화면 캡처는 capture.mjs.
  * 끝에(실패해도) 되돌릴 것 목록을 화면에 낸다. 스위치 · 상한 · 비밀 값은 이 도구가 바꾸지 않는다. 오류는 첫 줄만 찍는다.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,6 +54,24 @@ const writeJson = (file, v) => writeFileSync(file, `${JSON.stringify(v, null, 2)
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-');
 const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 const firstLine = (s) => String(s ?? '').split(/\r?\n/)[0].slice(0, 200);
+/** 실제 판 잠금 파일 이름(장부 폴더 안) */
+export const LOCK_NAME = 'live.lock';
+
+/** 잠금 잡기: 파일이 이미 있으면(다른 실제 판이 돌고 있거나 끊긴 판의 잠금) 던진다 — 장부를 읽기 전에 */
+function takeLock(file) {
+  let fd;
+  try {
+    fd = openSync(file, 'wx');
+  } catch (e) {
+    if (e?.code === 'EEXIST') throw new Error(`잠금 파일 ${file} 이 있습니다 — 다른 실제 판이 돌고 있습니다. 돌고 있는 판이 없음을 확인한 뒤(끊긴 판의 잠금) 그 파일을 지우고 다시`);
+    throw e;
+  }
+  writeFileSync(fd, `${JSON.stringify({ pid: process.pid, at: new Date().toISOString() })}\n`);
+  closeSync(fd);
+}
+
+const releaseLock = (file) => rmSync(file, { force: true });
+
 export const photoFile = (dir, id) => path.join(dir, 'photos', notePhotoName(id));
 
 /** 실제 판: 가격 파일에 유효한 줄이 있어야 시작한다(없으면 던짐). 가격 문서에 모델 이름이 있는지는 다시 읽어 본다 */
@@ -104,6 +122,21 @@ export async function main(argv, deps = {}) {
   const stateFile = path.join(canonicalDir, 'live-state.json');
   const ledgerFile = path.join(canonicalDir, 'live-ledger.json');
   if (o.live && existsSync(stateFile) && !existsSync(ledgerFile)) throw new Error('live-state.json 은 있는데 live-ledger.json(장부)이 없습니다 — 장부를 되살린 뒤 다시(호출 수를 0 부터 세지 않게)');
+  // 같은 장부로 두 판이 함께 돌지 않게(실제 판만): 장부 · 상태를 읽기 전에 잠금 파일을 만들고 끝나면(실패해도) 지운다
+  const lockFile = path.join(canonicalDir, LOCK_NAME);
+  if (o.live) {
+    mkdirSync(canonicalDir, { recursive: true });
+    takeLock(lockFile);
+  }
+  try {
+    return await runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile, ledgerFile });
+  } finally {
+    if (o.live) releaseLock(lockFile);
+  }
+}
+
+/** 한 판(잠금 안). main 이 관문 · 잠금을 마친 뒤 부른다 */
+async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile, ledgerFile }) {
   const price = await pricing(o, deps.fetchText ?? defaultFetchText);
   const backend = await (deps.makeBackend ?? defaultBackend)(o, centerId, env);
   const runDir = path.join(o.dir, 'runs', o.live ? 'live' : `fake-${stamp()}`);

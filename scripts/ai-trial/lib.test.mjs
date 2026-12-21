@@ -105,3 +105,10 @@ test('B1: 기록 전 거절이 확실한 것만 세지 않고, AI 를 불렀을 
   }
   assert.equal(countsAsAiCall(null), true, '끊김 · JSON 아님');
 });
+
+test('비용 멈춤 값: 누적 $1.15 + $0.35 = $1.5 는 부르고, $1.16 이면 판 전체를 멈춘다', () => {
+  assert.equal(COST_STOP_USD, 1.5);
+  assert.equal(guard({ ...ok0, totalCost: 1.15 }).ok, true);
+  const g = guard({ ...ok0, totalCost: 1.16 });
+  assert.deepEqual([g.ok, g.scope], [false, 'run']);
+});

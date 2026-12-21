@@ -6,14 +6,14 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { MODEL } from '../../supabase/functions/ai-write/config.ts';
 import { localBackend } from './backend-local.mjs';
 import { FIXTURES } from './fixtures.mjs';
 import { CALL_MAX_USD } from './lib.mjs';
-import { main } from './trial.mjs';
+import { LOCK_NAME, main } from './trial.mjs';
 
 const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 6, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0, 0]);
 const quiet = () => {};
@@ -219,4 +219,33 @@ test('B1: 서버가 AI 를 부른 뒤 내부 오류(internal · run_id null)를 
   writeFileSync(path.join(dir, 'live-state.json'), JSON.stringify(state));
   await live(dir, b);
   assert.equal(b.invokes, 4);
+});
+
+test('동시 실행 잠금: 잠금 파일이 있으면 실제 판은 백엔드를 만들지 않고 멈추고, 끝난 판은 잠금을 지운다', async () => {
+  const dir = tmp();
+  const b = liveFake();
+  writeFileSync(path.join(dir, LOCK_NAME), '{"pid":1}\n');
+  await assert.rejects(live(dir, b), /잠금 파일/);
+  assert.deepEqual([b.made, b.invokes], [0, 0]);
+  assert.ok(existsSync(path.join(dir, LOCK_NAME)), '남의 잠금은 지우지 않는다');
+  rmSync(path.join(dir, LOCK_NAME));
+  await live(dir, b);
+  assert.equal(b.invokes, 4);
+  assert.equal(existsSync(path.join(dir, LOCK_NAME)), false);
+});
+
+test('동시 실행 잠금: 두 판을 함께 돌려도 서버는 4번만 부른다', async () => {
+  const dir = tmp();
+  const b = liveFake();
+  const r = await Promise.allSettled([live(dir, b), live(dir, b)]);
+  assert.equal(r.filter((x) => x.status === 'rejected').length, 1);
+  assert.equal(b.invokes, 4);
+});
+
+test('비용 멈춤 값 $1.5: 장부 어림이 $1.2 면(+$0.35 > $1.5) 하나도 부르지 않는다', async () => {
+  const dir = tmp({ ledger: { calls: 0, cost: 1.2, entries: [] } });
+  const b = liveFake();
+  const r = await live(dir, b);
+  assert.equal(b.invokes, 0);
+  assert.match(r.stopped, /\$1\.5/);
 });
