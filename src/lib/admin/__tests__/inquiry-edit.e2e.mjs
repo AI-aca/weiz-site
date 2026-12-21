@@ -124,6 +124,13 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
       assert.deepEqual(calls[0].body, { p_id: 'inq-1', p_values: { student_name: '가짜학생이', grade: '중3', parent_phone: '01099998888' }, p_full_ok: false });
       await page.locator('dialog[open]').getByText('010-9999-8888').first().waitFor();
       await page.screenshot({ path: path.join(OUT, `edit-saved-${width}.png`) });
+      // 관리자 점검 draft-final-1221c G3: 고친 뒤 바로 상태를 바꾸면 앞 일 알림("…고쳤습니다")은 지우고 지금 한 일만 보인다
+      const chip = page.locator('dialog[open] .adm-chips button[aria-pressed="false"]').first();
+      const label = (await chip.textContent()).trim();
+      await chip.click();
+      await page.locator('dialog[open] [data-status-done]').getByText(`상태를 "${label}"`).waitFor();
+      assert.equal(await notice.count(), 0, '앞 일 알림이 남지 않음');
+      await page.screenshot({ path: path.join(OUT, `edit-then-status-${width}.png`) });
       await page.locator('dialog[open]').getByRole('button', { name: '닫기' }).click();
       await page.locator('.adm-card', { hasText: '가짜학생이' }).waitFor();
     });

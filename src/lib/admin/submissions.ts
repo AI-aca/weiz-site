@@ -808,6 +808,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     const statusDone = h('p', { class: 'adm-help', role: 'status', hidden: true, 'data-status-done': '' });
     // 창을 연 뒤에 생긴 상태 단추(불참)를 화면 읽기에 알리는 줄 — 처음부터 빈 채로 두어야 읽힌다. 눈에는 숨김(자리 · 모양 그대로), 초점은 옮기지 않는다(PR #281 채점 R1)
     const statusLate = h('p', { class: 'sr-only', role: 'status', 'data-status-late': '' });
+    /** 창 맨 위 결과 한 줄(고친 뒤 · 넣은 뒤). 상태 바꾸기 · 메모 저장을 누르면 지운다 */
+    const detailNotice = notice ? h('p', { class: 'adm-help', role: 'status', 'data-detail-notice': '' }, notice) : null;
     /** 지금 상태 단추에 그린 상태 값(늦게 생긴 것을 가리려고) */
     let drawn: string[] = [];
     const renderStatus = () => {
@@ -832,6 +834,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
 
     async function changeStatus(value: string): Promise<void> {
       if (value === row.status) return;
+      // 새 동작을 하면 창 위쪽의 앞 일 알림("…고쳤습니다")을 지운다(관리자 점검 draft-final-1221c G3)
+      detailNotice?.remove();
       statusError.hidden = true;
       statusDone.hidden = true;
       // 고친 줄 수를 본다(관리자 점검 1220 나-1): 그 사이 지워진 예약이면 "바꿨습니다" 대신 숨기기 · 지우기와 같은 글로 알리고 목록을 다시 읽는다
@@ -880,6 +884,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       const memoError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-memo-error': '' });
       const memoDone = h('p', { class: 'adm-help', role: 'status', hidden: true, 'data-memo-done': '' });
       save.addEventListener('click', async () => {
+        detailNotice?.remove();
         memoError.hidden = true;
         memoDone.hidden = true;
         save.disabled = true;
@@ -1040,7 +1045,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       h(
         'div',
         { class: 'adm-detail' },
-        notice ? h('p', { class: 'adm-help', role: 'status', 'data-detail-notice': '' }, notice) : null,
+        detailNotice,
         statusNow,
         tel
           ? h('a', { class: 'adm-btn adm-btn--primary adm-btn--block adm-call', href: tel }, `전화 걸기 ${formatPhone(row.parent_phone)}`)

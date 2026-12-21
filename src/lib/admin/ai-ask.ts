@@ -73,7 +73,8 @@ export function askBox(o: AskBoxOptions): HTMLElement {
   };
   const row = (x: AskItem, ans: AskAnswer) => {
     const qId = uid('askq');
-    const field = ASK_FIELD_LABEL[x.field] ?? x.field;
+    // 모르는 칸 이름(영어 안쪽 이름)은 그대로 보이지 않게 쉬운 말로
+    const field = ASK_FIELD_LABEL[x.field] ?? '넣은 글';
     const q = h(
       'div',
       { id: qId, class: 'adm-ask__q' },

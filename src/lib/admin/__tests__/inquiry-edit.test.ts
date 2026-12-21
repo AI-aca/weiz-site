@@ -179,7 +179,7 @@ test('예약함 설정 · 목록 엔진이 고치기 · 넣기를 잇는다(상�
   assert.match(sub, /const editNode = config\.edit && editReady \? config\.edit\.block\(row, ctx, editReady, refresh\) : null;/);
   // 상세 창 차례: 일정 줄(dl) 다음, 관리자 메모 앞
   assert.match(sub, /\n\s+editNode,\n\s+memoBlock,/);
-  assert.match(sub, /notice \? h\('p', \{ class: 'adm-help', role: 'status', 'data-detail-notice': '' \}, notice\) : null/);
+  assert.match(sub, /const detailNotice = notice \? h\('p', \{ class: 'adm-help', role: 'status', 'data-detail-notice': '' \}, notice\) : null;/);
 });
 
 test('목록 카드 · 내려받기 파일의 "관리자가 넣음": 관리자가 넣은 예약만, 방문자 예약 · 묶음 전 DB · 찾기로 읽은 줄은 빈 글자(첫 채점 권고 7)', () => {

@@ -443,6 +443,11 @@ export const ASK_FIELD_LABEL: Readonly<Record<string, string>> = {
   lesson: '어떤 수업',
   activity: '한 일',
   answer: '물음 답',
+  // 센터 이모저모(AI 에게 전할 말 첫 줄 — 서버 data.line) · 우수 학습노트 칸(post-template.ts STUDY_NOTE_FIELDS)
+  line: 'AI 에게 전할 말 첫 줄',
+  strength: '이 노트의 좋은 점',
+  unit: '단원',
+  practice: '집에서 따라 해 보기',
   fact: 'AI 가 사진에서 읽은 줄',
   question: 'AI 물음',
   concept: '[참고]',
