@@ -1,5 +1,6 @@
 /**
- * 설명회 · 행사(event_notice) · 학습노트(study_note) 실제 AI 시험 한 판(고정 묶음 E1 · E2 · N1 · N2 — 원장님 승인 2026-12-21, 유료 호출 4번) 돌리기.
+ * 실제 AI 시험 한 판 돌리기 — 설명회 · 행사(event_notice) · 학습노트(study_note) · 일반 공지(general_notice) · 센터 이모저모(center_misc).
+ *   12-21 판: E1 · E2 · N1 · N2(원장님 승인 2026-12-21, 유료 호출 4번 — 장부 live-ledger.json). 12-22 판: G1 · G2 · M1 · M2 · N1 · N2(fixtures.mjs).
  * 수업 살펴보기 도구(../class-look-trial/)와 같은 안전장치를 쓰고 그 도구의 동작 · 장부는 바꾸지 않는다(장부 줄 함수만 불러 씀).
  *
  *   node scripts/ai-trial/trial.mjs                                  이 PC 가짜 판(기본 — handler.ts + 가짜 응답, 운영 DB · 저장소 · 네트워크 안 씀)
@@ -7,12 +8,17 @@
  *   WEIZ_TRIAL_LIVE=yes node scripts/ai-trial/trial.mjs --live --prices <가격표.json>
  *                                                                    설치된 ai-write 를 관리자 시험 계정으로 부름(실제 AI 호출 — 승인된 판만)
  *   --dir <폴더>   묶음 폴더(기본 ~/weiz-qa/ai-trial-1221 — photos/ · runs/ · 장부). 실제 판은 기본 폴더만 받는다
- *   --only E1,N2   일부 건만(장부 · 상한 셈은 그대로)
+ *   --only G1,G2,M1,M2,N1,N2   이번 판에 돌릴 건(그 차례대로). 없는 번호는 멈춤. 실제 판은 꼭 적는다(인자 없이 묶음 전부를 부르지 않게)
+ *   --max-calls N  한 판 상한 = min(고른 건 수, N). 없으면 min(고른 건 수, 4). 1~12
+ *   --total-max N  누적 상한(이 장부). 기본 4. 1~12. 실제 판에서 바꾸려면 --ledger 도 적는다(앞 판 장부에 더해 세지 않게)
+ *   --cost-stop X  비용 멈춤 값(달러). 기본 1.5. 0 초과 5 이하
+ *   --ledger 이름  판 이름별 장부 · 상태(ledger-<이름>.json · state-<이름>.json, 결과 runs/live-<이름>/). 없으면 12-21 판 장부(live-ledger.json ·
+ *                  live-state.json · runs/live/). 이름은 영문 소문자 · 숫자 · 붙임표 40자까지. 잠금(live.lock)은 판 이름과 상관없이 하나
  *
- * 막이(부르기 전마다): 한 판 4번 · 한 건 1번 · 누적 4번(이 장부) · "누적 어림 + 다음 한 번 상한($0.35) > $1.5". 값은 lib.mjs 한 곳.
+ * 막이(부르기 전마다): 한 판(위) · 한 건 1번 · 누적(이 장부) · "누적 어림 + 다음 한 번 상한($0.35) > 비용 멈춤 값". 값은 lib.mjs limitsFor 한 곳.
  *   되묻기(학습노트 물음)가 나오면 "모두 건너뛰고 짧게 만들기"는 호출 1번이 더 들어 한 건 1번을 넘으므로 부르지 않고 그 건을 멈추고 알린다
  *   (물음은 결과에 남긴다). 한 판 · 누적 · 비용 막이에 걸리면 판 전체를 멈춘다.
- * 장부(live-ledger.json — 수업 살펴보기 장부와 따로): 부르기 "전에" 한 줄 예약(pending · $0.35)하고 끝난 뒤 토큰을 채운다. 끊긴 예약 줄은
+ * 장부(판 이름별 — 수업 살펴보기 장부와 따로): 부르기 "전에" 한 줄 예약(pending · $0.35)하고 끝난 뒤 토큰을 채운다. 끊긴 예약 줄은
  *   다음 실제 실행 시작에 그 글의 ai_runs 로 채우거나 "토큰 미확인($0.35)"으로 남긴다. 끝나지 않은 건은 새 임시 글로 시작한다(앞 글은 남김).
  * 동시 실행 잠금: 실제 판은 장부 폴더에 live.lock 을 만든 뒤 장부를 읽고, 끝나면(실패해도) 지운다. 파일이 이미 있으면 시작하지 않는다(끊겨 남은 잠금은 사람이 확인 뒤 지움).
  * AI 호출로 세지 않는 것은 기록 시작 전에 끝난 것이 확실한 거절뿐 — 내부 오류(internal) · 모르는 오류 · 끊김은 1번($0.35)으로 센다(lib.mjs countsAsAiCall).
@@ -25,8 +31,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MODEL } from '../../supabase/functions/ai-write/config.ts';
 import { estimateCost, hasValidPrice, ledgerRound, ledgerSync, priceFor, reserveCall, resolvePending, settleCall } from '../class-look-trial/lib.mjs';
-import { CENTER_ID, checkFixtures, FIXTURES, NOTE_PHOTO_SIZE, notePhotoName } from './fixtures.mjs';
-import { buildRequest, CALL_MAX_USD, caseMarkdown, countsAsAiCall, draftOf, guard, judge, REVERT_LIST, roundMarkdown, roundPlan } from './lib.mjs';
+import { CENTER_ID, checkFixtures, FIXTURES, PHOTO_TEMPLATES, photoName, photoSize } from './fixtures.mjs';
+import { buildRequest, CALL_MAX_USD, callsArg, caseMarkdown, costArg, countsAsAiCall, draftOf, guard, judge, limitsFor, REVERT_LIST, roundMarkdown, roundPlan } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 /** 실제 판의 묶음 · 장부 · 상태 자리(한 곳 — 수업 살펴보기 장부 ~/weiz-qa/class-look-fixtures 와 따로) */
@@ -36,14 +42,34 @@ const ROUND = 1;
 const PLACEHOLDER = new Uint8Array([0x52, 0x49, 0x46, 0x46, 6, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0, 0]);
 const STUDY_NOTE_CATEGORY = '학습노트 및 우수일기';
 const EVENT_CATEGORY = '설명회·간담회·행사';
+/** 일반 공지 분류(post-template.ts general_notice categoryLabel) · 센터 이모저모 분류(틀 없는 글 — handler.ts CENTER_MISC_CATEGORY) */
+const GENERAL_CATEGORY = '일반 공지';
+const MISC_CATEGORY = '센터 이모저모';
+/** 판 이름(--ledger) 꼴 */
+const LEDGER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/** 장부 · 상태 파일 · 실제 판 결과 폴더 이름(판 이름 없으면 12-21 판 이름 그대로) */
+export function ledgerFiles(dir, name = null) {
+  if (name === null) return { ledgerFile: path.join(dir, 'live-ledger.json'), stateFile: path.join(dir, 'live-state.json'), liveRun: 'live' };
+  if (!LEDGER_RE.test(name)) throw new Error(`--ledger 이름은 영문 소문자 · 숫자 · 붙임표 40자까지입니다: ${name}`);
+  return { ledgerFile: path.join(dir, `ledger-${name}.json`), stateFile: path.join(dir, `state-${name}.json`), liveRun: `live-${name}` };
+}
 
 function args(argv) {
-  const o = { live: false, dir: CANONICAL_DIR, only: null, prices: null, allowMissing: false };
+  const o = { live: false, dir: CANONICAL_DIR, only: null, prices: null, allowMissing: false, maxCalls: null, totalMax: null, costStop: null, ledger: null };
+  const next = (i, a) => {
+    if (i >= argv.length) throw new Error(`${a} 뒤에 값이 없습니다`);
+    return argv[i];
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--live') o.live = true;
+    else if (a === '--max-calls') o.maxCalls = callsArg(a, next(++i, a));
+    else if (a === '--total-max') o.totalMax = callsArg(a, next(++i, a));
+    else if (a === '--cost-stop') o.costStop = costArg(a, next(++i, a));
+    else if (a === '--ledger') o.ledger = next(++i, a);
     else if (a === '--dir') o.dir = path.resolve(argv[++i]);
-    else if (a === '--only') o.only = argv[++i].split(',').map((s) => s.trim());
+    else if (a === '--only') o.only = next(++i, a).split(',').map((s) => s.trim()).filter(Boolean);
     else if (a === '--prices') o.prices = path.resolve(argv[++i]);
     else if (a === '--allow-missing-photos') o.allowMissing = true;
     else throw new Error(`모르는 인자: ${a}`);
@@ -74,7 +100,7 @@ function takeLock(file) {
 
 const releaseLock = (file) => rmSync(file, { force: true });
 
-export const photoFile = (dir, id) => path.join(dir, 'photos', notePhotoName(id));
+export const photoFile = (dir, id) => path.join(dir, 'photos', photoName(id));
 
 /** 실제 판: 가격 파일에 유효한 줄이 있어야 시작한다(없으면 던짐). 가격 문서에 모델 이름이 있는지는 다시 읽어 본다 */
 async function pricing(o, fetchText) {
@@ -111,19 +137,21 @@ export async function main(argv, deps = {}) {
   if (o.live && env.WEIZ_TRIAL_LIVE !== 'yes') throw new Error('실제 호출은 --live 와 환경 값 WEIZ_TRIAL_LIVE=yes 가 함께 있어야 합니다');
   if (o.live && o.allowMissing) throw new Error('실제 판에서는 --allow-missing-photos 를 쓰지 않습니다');
   if (o.live && !samePath(o.dir, canonicalDir)) throw new Error(`실제 판은 묶음 폴더 ${canonicalDir} 에서만 돌립니다(장부가 한 곳에 있어야 함)`);
+  if (o.live && !o.only) throw new Error('실제 판은 --only 로 이번 판에 돌릴 건을 적어야 합니다(예: --only G1,G2,M1,M2,N1,N2)');
+  if (o.live && o.ledger === null && (o.totalMax !== null || o.costStop !== null)) throw new Error('실제 판에서 누적 상한 · 비용 멈춤 값을 바꾸려면 --ledger 이름도 적습니다(12-21 판 장부에 더해 세지 않게)');
+  const { ledgerFile, stateFile, liveRun } = ledgerFiles(canonicalDir, o.ledger);
 
   const fixtures = checkFixtures(deps.fixtures ?? FIXTURES);
   const centerId = deps.centerId ?? CENTER_ID;
   const plan = roundPlan(fixtures, o.only);
-  const missing = plan.filter((p) => p.template === 'study_note' && !existsSync(photoFile(o.dir, p.fx))).map((p) => p.fx);
+  const limits = limitsFor({ selected: plan.length, maxCalls: o.maxCalls, totalMax: o.totalMax, costStop: o.costStop });
+  const missing = plan.filter((p) => PHOTO_TEMPLATES.includes(p.template) && !existsSync(photoFile(o.dir, p.fx))).map((p) => p.fx);
   if (missing.length && !o.allowMissing) {
-    console.error(`그리지 않은 노트 사진 ${missing.length}장(${missing.join(', ')}) — node scripts/ai-trial/photos.mjs 로 그린 뒤 다시(가짜 판만 --allow-missing-photos)`);
+    console.error(`그리지 않은 사진 ${missing.length}장(${missing.join(', ')}) — node scripts/ai-trial/photos.mjs 로 그린 뒤 다시(가짜 판만 --allow-missing-photos)`);
     return { missing };
   }
 
-  const stateFile = path.join(canonicalDir, 'live-state.json');
-  const ledgerFile = path.join(canonicalDir, 'live-ledger.json');
-  if (o.live && existsSync(stateFile) && !existsSync(ledgerFile)) throw new Error('live-state.json 은 있는데 live-ledger.json(장부)이 없습니다 — 장부를 되살린 뒤 다시(호출 수를 0 부터 세지 않게)');
+  if (o.live && existsSync(stateFile) && !existsSync(ledgerFile)) throw new Error(`${path.basename(stateFile)} 은 있는데 ${path.basename(ledgerFile)}(장부)이 없습니다 — 장부를 되살린 뒤 다시(호출 수를 0 부터 세지 않게)`);
   // 같은 장부로 두 판이 함께 돌지 않게(실제 판만): 장부 · 상태를 읽기 전에 잠금 파일을 만들고 끝나면(실패해도) 지운다
   const lockFile = path.join(canonicalDir, LOCK_NAME);
   if (o.live) {
@@ -131,17 +159,17 @@ export async function main(argv, deps = {}) {
     takeLock(lockFile);
   }
   try {
-    return await runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile, ledgerFile });
+    return await runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile, ledgerFile, liveRun, limits });
   } finally {
     if (o.live) releaseLock(lockFile);
   }
 }
 
 /** 한 판(잠금 안). main 이 관문 · 잠금을 마친 뒤 부른다 */
-async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile, ledgerFile }) {
+async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile, ledgerFile, liveRun, limits }) {
   const price = await pricing(o, deps.fetchText ?? defaultFetchText);
   const backend = await (deps.makeBackend ?? defaultBackend)(o, centerId, env);
-  const runDir = path.join(o.dir, 'runs', o.live ? 'live' : `fake-${stamp()}`);
+  const runDir = path.join(o.dir, 'runs', o.live ? liveRun : `fake-${stamp()}`);
   mkdirSync(runDir, { recursive: true });
   const state = o.live ? readJson(stateFile, { uploads: {}, posts: {}, events: {}, done: {} }) : { uploads: {}, posts: {}, events: {}, done: {} };
   const ledger = o.live ? readJson(ledgerFile, { calls: 0, cost: 0, entries: [] }) : { calls: 0, cost: 0, entries: [] };
@@ -164,6 +192,7 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
     await backend.login();
     const lim = await backend.limits();
     log(`ai_limits(읽기만): ${JSON.stringify(lim)}`);
+    log(`상한: 한 판 ${limits.round}번(고른 ${plan.length}건) · 한 건 1번 · 누적 ${limits.total}번 · 비용 멈춤 $${limits.cost}${o.live ? ` · 장부 ${path.basename(ledgerFile)}` : ''}`);
     if (o.live && !lim?.enabled) throw new Error('AI 사용 스위치(ai_limits.enabled)가 꺼져 있습니다 — 절차대로 켠 뒤 다시');
     log(`단가: ${price.input_per_m}/${price.output_per_m} (${price.source}${price.confirmed ? '' : ` · ${price.why}`})`);
     if (o.live && ledger.entries.some((e) => e.status === 'pending')) {
@@ -175,7 +204,7 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
 
     /** 서버 한 번 부르기. 막이에 걸리면 null(판 막이는 stopped, 건 막이는 rep.stopped) */
     const call = async (rep, label, body) => {
-      const g = guard({ ...totals, caseCalls: rep.aiCalls });
+      const g = guard({ ...totals, caseCalls: rep.aiCalls }, limits);
       if (!g.ok) {
         if (g.scope === 'run') stopped = g.why;
         else rep.stopped = g.why;
@@ -225,7 +254,7 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
         continue;
       }
       // 판 막이에 이미 걸렸으면 임시 글 · 일정 · 사진도 만들지 않고 멈춘다(부르지 못할 건에 운영 쓰기를 하지 않게)
-      const pre = guard({ ...totals, caseCalls: 0 });
+      const pre = guard({ ...totals, caseCalls: 0 }, limits);
       if (!pre.ok) {
         stopped = pre.why;
         log(`알림: ${item.key} — 부르지 않음: ${pre.why}`);
@@ -247,8 +276,22 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
         rep.postId = made.postId;
         rep.eventId = made.eventId;
         state.events[sKey] = made.eventId;
+      } else if (f.template === 'general_notice') {
+        // 일반 공지: 글 맨 위 상자(틀 자료)만 채운 임시 글. 서버는 메모만 AI 에 보낸다
+        rep.postId = await backend.createPost({
+          type: 'notice',
+          center_id: centerId,
+          category: GENERAL_CATEGORY,
+          template: 'general_notice',
+          title: `[시험] ${f.id} 일반 공지`,
+          summary: null,
+          body: '',
+          images: [],
+          status: 'draft',
+          template_data: f.facts ?? null,
+        });
       } else {
-        // 노트 사진: 처음 한 번만 올리고 다시 돌리면 그 주소를 쓴다
+        // 노트 · 이모저모 사진: 처음 한 번만 올리고 다시 돌리면 그 주소를 쓴다
         const file = photoFile(o.dir, f.id);
         if (!state.uploads[f.id]) {
           const bytes = existsSync(file) ? new Uint8Array(readFileSync(file)) : PLACEHOLDER;
@@ -257,9 +300,24 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
         }
         photos = [state.uploads[f.id]];
         rep.photos = [{ url: photos[0], file: existsSync(file) ? file : null }];
-        // 가림 기록: 프로그램으로 그린 노트라 얼굴 · 가릴 곳이 없다(관리자 화면이 남기는 photo_checks 와 같은 꼴)
+        // 가림 기록: 프로그램으로 그린 노트 · 게시판 · 책꽂이라 얼굴 · 가릴 곳이 없다(관리자 화면이 남기는 photo_checks 와 같은 꼴)
         const checks = [{ url: photos[0], faces: 0, boxes: 0, auto: 0, none: true }];
-        rep.postId = await backend.createPost({
+        const size = photoSize(f);
+        if (f.template === 'center_misc') {
+          // 이모저모: 틀 없는 글(template null) · 분류 "센터 이모저모" — 서버가 이 둘로 글을 확인한다(아니면 post_mismatch)
+          rep.postId = await backend.createPost({
+            type: 'story',
+            center_id: centerId,
+            category: MISC_CATEGORY,
+            template: null,
+            title: `[시험] ${f.id} ${f.line}`.slice(0, 200),
+            summary: null,
+            body: '',
+            images: [{ url: photos[0], alt: '[가짜] 센터 사진', width: size.width, height: size.height }],
+            status: 'draft',
+            template_data: { photo_checks: checks },
+          });
+        } else rep.postId = await backend.createPost({
           type: 'story',
           center_id: centerId,
           category: STUDY_NOTE_CATEGORY,
@@ -267,7 +325,7 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
           title: `[시험] ${f.id} ${f.photo.heading}`.slice(0, 200),
           summary: null,
           body: '',
-          images: [{ url: photos[0], alt: `[가짜] ${f.subject} 노트 사진`, width: NOTE_PHOTO_SIZE.width, height: NOTE_PHOTO_SIZE.height }],
+          images: [{ url: photos[0], alt: `[가짜] ${f.subject} 노트 사진`, width: size.width, height: size.height }],
           status: 'draft',
           template_data: { strength: f.strength, subject: f.subject, unit: '', practice: [], photo_checks: checks },
         });
@@ -300,7 +358,7 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
       rep.judge = judge(res);
       rep.outcome = rep.judge.outcome;
       if (d) {
-        const coverUrl = f.template === 'study_note' && photos.length ? photos[Math.min(Math.max(1, Number(d.cover_index) || 1), photos.length) - 1] : null;
+        const coverUrl = PHOTO_TEMPLATES.includes(f.template) && photos.length ? photos[Math.min(Math.max(1, Number(d.cover_index) || 1), photos.length) - 1] : null;
         rep.coverUrl = coverUrl;
         await backend.savePost(rep.postId, { title: `[시험] ${f.id} ${d.title}`.slice(0, 200), summary: d.summary || null, body: d.body, ...(coverUrl ? { cover_url: coverUrl } : {}) });
       }
@@ -320,15 +378,16 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
   } finally {
     syncTotals();
     const row = (r) => ({ key: r.key, template: r.template, postId: r.postId, eventId: r.eventId, outcome: r.outcome, aiCalls: r.aiCalls, tokens: r.tokens, latencyMs: r.latencyMs, judge: r.judge, stopped: r.stopped ?? null, notes: r.notes });
-    const summary = { mode: o.live ? 'live' : 'fake', startedAt, endedAt: new Date().toISOString(), model: MODEL, price, totals, stopped, center_id: centerId, rows: rows.map(row) };
+    const ledgerName = o.live ? path.basename(ledgerFile) : null;
+    const summary = { mode: o.live ? 'live' : 'fake', startedAt, endedAt: new Date().toISOString(), model: MODEL, price, totals, limits, ledger: ledgerName, only: plan.map((p) => p.key), stopped, center_id: centerId, rows: rows.map(row) };
     writeJson(path.join(runDir, 'summary.json'), summary);
-    writeFileSync(path.join(runDir, 'summary.md'), roundMarkdown({ mode: o.live ? 'live' : 'fake', startedAt, rows, totals, price, stopped, revert: REVERT_LIST }));
+    writeFileSync(path.join(runDir, 'summary.md'), roundMarkdown({ mode: o.live ? 'live' : 'fake', startedAt, rows, totals, price, stopped, revert: REVERT_LIST, limits, ledger: ledgerName }));
     log(`\n결과: ${runDir}`);
     log(`AI 호출 이번 판 ${totals.roundCalls} · 누적 ${totals.totalCalls} · 어림 $${totals.totalCost.toFixed(4)}${stopped ? ` · 멈춤: ${stopped}` : ''}`);
     log('\n되돌릴 것(이 도구는 바꾸지 않음 — 사람이 승인한 명령으로):');
     REVERT_LIST.forEach((x, i) => log(`  ${i + 1}. ${x}`));
   }
-  return { stopped, totals, rows, failed, runDir };
+  return { stopped, totals, rows, failed, runDir, limits };
 }
 
 // 명령으로 부를 때만 돌린다(시험은 main 을 불러 가짜 백엔드를 넣는다)
