@@ -14,7 +14,7 @@
  *     뒤따르는 문단), 글상자(CTRL_HEADER 'gso ' 안의 LIST_HEADER 문단)를 뽑는다.
  *  3. 읽지 않는 것: 자동 번호 · 글머리표 기호(한글이 그릴 때 붙이는 번호라 글자에 없다) · 제목 단계(모두 문단으로) · 그림 · 수식 · 차트처럼
  *     글자가 아닌 것 — 화면(make-from.ts MF_TEXT.hwpSkip)이 늘 한 줄로 알린다. 머리글 · 바닥글 · 각주 · 미주 · 메모 · 숨은 설명 · 바탕쪽 ·
- *     그림 · 수식은 이 파일에 실제로 있을 때만 warnings 에 "읽지 않은 것: …" 한 줄로 알린다(HWP_SKIP_LABEL).
+ *     수식은 이 파일에 실제로 있을 때만 warnings 에 "읽지 않은 것: …" 한 줄로 알린다(HWP_SKIP_LABEL). 그림은 워드와 같은 줄(DOC_WARNING_TEXT.mediaExcluded)로 따로.
  *  4. 못 읽는 것(쉬운 말 + "PDF로 저장" 안내): 암호 · DRM · 배포용 문서 · 손상 · HWP 3.x 같은 옛 형식 · 한글이 아닌 파일 · 너무 복잡한 파일.
  *  5. 안전 제한: 워드와 같은 것(파일 10MB, 압축 해제 합계 20MB, ZIP 항목 2,000개, XML 깊이 512) + 문서 전체 상한(HWP_LIMITS —
  *     표 1,000개 · 칸 5만 개 · 표 격자 합 50만 칸 · 레코드 40만 개 · 작업 4초). 넘으면 too_complex("너무 복잡해 읽지 못했습니다").
@@ -25,6 +25,7 @@
  */
 import {
   DOC_LIMITS,
+  DOC_WARNING_TEXT,
   DocFail,
   OLE2_MAGIC,
   childElements,
@@ -875,7 +876,10 @@ async function extractHwp5(bytes: Uint8Array, o: Required<Pick<DocExtractOptions
 // ── 공개 진입점 ───────────────────────────────────────
 
 function finish(format: HwpFormat, blocks: DocBlock[], ctx: Ctx, maxOutputChars: number): HwpExtractResult {
-  const warnings = ctx.skipped.size ? [HWP_WARNING_TEXT.skipped([...ctx.skipped])] : [];
+  // 그림은 워드와 같은 한 줄(DOC_WARNING_TEXT.mediaExcluded)로 따로 — 화면은 이 줄을 "문서 속 그림은 AI 가 읽지 않습니다" 안내로 바꾸고,
+  // 사진 후보로 꺼낸 그림 줄과 "읽지 않은 것: 그림"이 붙어 헷갈리지 않게 한다(관리자 점검 draft-final-1221d G2)
+  const rest = [...ctx.skipped].filter((k) => k !== 'media');
+  const warnings = [...(rest.length ? [HWP_WARNING_TEXT.skipped(rest)] : []), ...(ctx.skipped.has('media') ? [DOC_WARNING_TEXT.mediaExcluded] : [])];
   const r = finishBlocks(blocks, warnings, maxOutputChars);
   if (!r.ok) return fail('empty_document');
   return { ok: true, format, blocks: r.blocks, stats: r.stats, text: r.text, warnings: r.warnings };
