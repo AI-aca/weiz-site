@@ -4050,7 +4050,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           ? h(
               'div',
               { class: 'adm-ai__direct', 'data-ai-undo': '' },
-              h('p', { class: 'adm-help' }, MAKE_TEXT.undoHelp),
+              // undoAi 가 되돌리는 것만 적는다: [참고]는 수업 살펴보기, 대표 사진은 사진을 읽어 만드는 틀(1221b G3)
+              h('p', { class: 'adm-help' }, MAKE_TEXT.undoHelp(state.template === 'class_look' ? ' · [참고] · AI 가 고른 대표 사진' : isLook() ? ' · AI 가 고른 대표 사진' : '')),
               h('div', {}, h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-action': 'ai-undo', onclick: undoAi }, MAKE_TEXT.undo)),
             )
           : null,

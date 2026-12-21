@@ -217,6 +217,8 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await undo.scrollIntoViewIfNeeded();
       await cap(page, `A-${width}-undo.png`);
       assert.equal(await undo.count(), 1, '되돌리기 단추 없음');
+      // 학급개설안내: 제목 · 요약 · 본문만(수업 살펴보기 말 없음 — 1221b G3)
+      assert.doesNotMatch(await page.locator('[data-ai-undo] .adm-help').textContent(), /수업 살펴보기|\[참고\]|대표 사진/, `학급개설안내 ${width}: 되돌리기 도움말`);
       await undo.click();
       await page.locator('[data-write-step="preview"]').waitFor();
       assert.equal(await title.inputValue(), '[가짜] 손으로 쓴 제목');

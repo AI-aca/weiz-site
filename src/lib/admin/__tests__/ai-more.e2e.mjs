@@ -36,6 +36,8 @@ const WANT_MORE = {
   miscNoLine: 'AI 에게 전할 말 첫 줄에 무슨 일이었는지 한 줄을 적어 주세요.',
   off: '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
 };
+/** 미리보기 [AI 글 넣기 전으로 되돌리기] 도움말(수업 살펴보기 문구는 수업 살펴보기 글에서만 — 1221b G3) */
+const undoHelp = (page) => page.locator('[data-ai-undo] .adm-help').textContent();
 const OPEN = { AI_WRITE_MODE: 'fake', AI_WRITE_TEMPLATES: 'class_open,general_notice,center_misc' };
 const CLOSED = { AI_WRITE_MODE: 'fake', AI_WRITE_TEMPLATES: 'class_open' };
 const STORE_BASE = 'https://fake.supabase.co/storage/v1/object/public/media/';
@@ -184,6 +186,7 @@ export async function aiMoreScenarios({ scenario, newPage, ref, base }) {
       // 되돌리기(한 번) → 비어 있던 칸 → 만들기 걸음에서 다시 [이 글 쓰기]
       const undo = page.getByRole('button', { name: WANT.undo });
       assert.equal(await undo.count(), 1, '되돌리기 단추 없음');
+      assert.doesNotMatch(await undoHelp(page), /수업 살펴보기|\[참고\]|대표 사진/, `일반 공지 ${width}: 되돌리기 도움말에 다른 틀 말`);
       await undo.click();
       assert.equal(await title.inputValue(), '');
       await page.getByRole('button', { name: '이전', exact: true }).click();
@@ -334,6 +337,9 @@ export async function aiMoreScenarios({ scenario, newPage, ref, base }) {
       // 되돌리기(한 번): 임시 제목으로
       const undo = page.getByRole('button', { name: WANT.undo });
       assert.equal(await undo.count(), 1, '되돌리기 단추 없음');
+      const help = await undoHelp(page);
+      assert.doesNotMatch(help, /수업 살펴보기|\[참고\]/, `이모저모 ${width}: 되돌리기 도움말에 수업 살펴보기 말`);
+      assert.match(help, /AI 가 고른 대표 사진/, `이모저모 ${width}: 대표 사진도 되돌림`);
       await undo.click();
       assert.equal(await title.inputValue(), LINE);
       await page.getByRole('button', { name: '이전', exact: true }).click();
