@@ -72,6 +72,17 @@ test('.hwp: BinData 그림(압축 문서 · 압축 안 한 문서 모두)', asyn
   }
 });
 
+test('.hwp 압축 문서 속 10MB 넘는 그림: "형식이 달라"가 아니라 "10MB 넘는 그림"으로 셈(#292 채점 감점)', async () => {
+  const doc = hwpWithPics(LINES, [
+    { file: 'a.png', bytes: PNG },
+    { file: 'big.png', bytes: fakeBytes('png', DOC_IMAGE_LIMITS.maxBytes + 1024 * 1024) },
+  ], true);
+  const r = await extractDocImages(doc, 'hwp');
+  assert.deepEqual(r.images.map((i) => i.name), ['BIN0001.png']);
+  assert.deepEqual(r.skipped, { format: 0, tiny: 0, big: 1, many: 0 });
+  assert.ok(docImagesLine(r).includes('10MB 넘는 그림 1장'), docImagesLine(r));
+});
+
 test('상한: 형식 · 아주 작은 그림 · 장 수 · 한 장 크기 — 뺀 수를 세고 안내 한 줄에 적음', () => {
   const many = Array.from({ length: DOC_IMAGE_LIMITS.count + 2 }, (_, i) => ({ name: `p${i}.png`, bytes: PNG }));
   const r = pickImages([
