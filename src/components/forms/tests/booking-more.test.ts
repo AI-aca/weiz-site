@@ -19,6 +19,7 @@ import {
   RECENT_SUBMIT_KEY,
   rememberSubmit,
   repeatBlock,
+  fillWaitMs,
   scheduleErrors,
   slotFit,
   slotsFor,
@@ -205,6 +206,11 @@ test('1분 다시 보내기(방문자 점검 1220 가-1): 다른 화면 · 새�
   assert.equal(repeatBlock(ev('e1'), t + 21_000, store), 'same', '같은 일정 참석');
   assert.equal(repeatBlock(ev('e2'), t + 21_000, store), null, '다른 일정 참석');
   assert.equal(repeatBlock(first, t + 60_000, store), null, '1분이 지나면 같은 예약도 보낸다');
+  // 3초 안 누름은 남은 시간만 기다린다(fillWaitMs — 다시 누르게 하지 않음)
+  assert.equal(fillWaitMs(t, t + 500), 2_500);
+  assert.equal(fillWaitMs(t, t + 3_000), 0);
+  assert.equal(fillWaitMs(t, t + 60_000), 0);
+  assert.equal(fillWaitMs(t, t - 10_000), 3_000, '기기 시계가 거꾸로 가도 3초 넘게 기다리지 않음');
   // spamCheck 에 넘기는 값: 막으면 lastSubmitAt=지금 → repeat, 보내면 null → ok
   assert.equal(spamCheck({ honeypot: '', loadedAt: 0, now: t, lastSubmitAt: t }), 'repeat');
   // 저장소에는 비교용 해시와 시각만 — 이름 · 연락처 · 학교 글자는 없다

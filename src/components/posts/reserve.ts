@@ -39,6 +39,7 @@ import {
   syncSchool,
   showSummary,
   SUBMIT_NOTICE,
+  fillWaitMs,
   summaryEvent,
   summaryRows,
   syncSchedule,
@@ -364,6 +365,13 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     notice.textContent = msg;
     notice.hidden = msg === '';
   };
+  /** [예약하기] 잠금 · 풀기(세 예약 화면 setSending 과 같은 꼴) */
+  const lockSubmit = (on: boolean, label: string) => {
+    submit.dataset.label ??= submit.textContent?.trim() ?? '';
+    submit.disabled = on;
+    submit.setAttribute('aria-busy', String(on));
+    submit.textContent = on ? label : (submit.dataset.label ?? '예약하기');
+  };
   let sending = false;
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -398,6 +406,17 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     }
     const row = toInquiryRow(input);
     const store = storage();
+    // 연 뒤 3초 안에 누름(자동 채우기): 남은 시간만 기다렸다 보낸다 — 세 예약 화면과 같음(booking-send). 그동안 "접수 중…"으로 잠그고 두 번 눌러도 한 번만
+    const wait = value(form, 'website').trim() === '' ? fillWaitMs(loadedAt, Date.now()) : 0;
+    if (wait > 0) {
+      sending = true;
+      lockSubmit(true, SUBMIT_NOTICE.waitLabel);
+      setNotice(SUBMIT_NOTICE.waiting);
+      await new Promise((res) => setTimeout(res, wait));
+      setNotice('');
+      lockSubmit(false, SUBMIT_NOTICE.waitLabel);
+      sending = false;
+    }
     const now = Date.now();
     // 1분 안에 같은 예약만 막는다 — 다른 화면에서 보낸 것도 견준다(세 예약 화면과 같음, 방문자 점검 1220 가-1)
     const block = repeatBlock(row, now, store);
@@ -419,15 +438,10 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       return;
     }
     sending = true;
-    submit.dataset.label ??= submit.textContent?.trim() ?? '';
-    submit.disabled = true;
-    submit.setAttribute('aria-busy', 'true');
-    submit.textContent = '예약 중…';
+    lockSubmit(true, '예약 중…');
     const outcome = await submitInquiry(await lazySupabase(), row);
     sending = false;
-    submit.disabled = false;
-    submit.setAttribute('aria-busy', 'false');
-    submit.textContent = submit.dataset.label ?? '예약하기';
+    lockSubmit(false, '예약 중…');
     if (outcome.ok) {
       rememberSubmit(row, Date.now(), store);
       showSummary(result, summaryRows(row, currentCenter()?.name ?? '', event ? summaryEvent(event) : null));

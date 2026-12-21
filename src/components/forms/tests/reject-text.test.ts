@@ -58,6 +58,13 @@ test('정기 휴무 거절 · 스팸 1단계: 네 곳이 같은 함수 · 같은
   assert.equal(SUBMIT_NOTICE.repeat, '같은 예약을 방금 보내셨습니다. 이 예약은 다시 보내지 않았습니다. 고쳐서 다시 보내시려면 1분 뒤에 눌러 주세요.');
   assert.equal(SUBMIT_NOTICE.many, '1분 안에 예약을 여러 건 보내셨습니다. 이 예약은 보내지 않았습니다. 1분 뒤에 다시 눌러 주세요.');
   for (const s of [send, post]) assert.match(s, /block === 'many' \? NOTICE\.many : NOTICE\.repeat/, '두 곳이 같은 갈래');
+  // 3초 안 누름: 두 곳 모두 같은 함수(fillWaitMs)로 남은 시간만 기다렸다 보낸다 — "다시 눌러 주세요"로 돌려보내지 않음(전체 돌아보기 1221)
+  for (const s of [send, post]) {
+    assert.match(s, /fillWaitMs\(/);
+    assert.match(s, /(NOTICE|SUBMIT_NOTICE)\.waiting/);
+    assert.match(s, /(NOTICE|SUBMIT_NOTICE)\.waitLabel/);
+  }
+  assert.equal(SUBMIT_NOTICE.waiting, '예약을 접수하고 있습니다. 잠시만 기다려 주세요.');
 });
 
 test('정기 휴무 거절: 센터 이름에 빈칸이 있어도 통째로(채점 #269 W3)', () => {
