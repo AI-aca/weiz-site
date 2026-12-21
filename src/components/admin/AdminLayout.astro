@@ -1955,9 +1955,26 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     border: 1px dashed var(--c-line);
   }
 
-  .adm-doc-pics__bad {
+  .adm-doc-pics__bad,
+  .adm-doc-pics__kind {
     font-size: 14px;
     color: var(--c-muted);
+  }
+
+  /* 글자 중심 그림(AI 갈래 text) — 사진 후보에서 빼 접어 둔 칸 */
+  .adm-doc-pics__text {
+    margin: 12px 0 0;
+    padding: 8px 12px;
+    border: 1px solid var(--c-line);
+    border-radius: 8px;
+  }
+
+  .adm-doc-pics__text > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    font-weight: 600;
+    cursor: pointer;
   }
 
   /* 사진 여러 장(editor/photos.ts) */

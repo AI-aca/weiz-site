@@ -56,7 +56,7 @@ import { MISC, mountWriteFrom } from './write';
 import { PASS_MEMO_MAX, PASS_TEXT, admissionFrom, passCut, passSource } from '../make-from-pass';
 import { joinTexts } from '../make-from-files';
 import { maskMemo } from '../ai-write';
-import { MF_ADMISSION, MF_LIMITS, type MfGated } from '../make-from-read';
+import { MF_ADMISSION, MF_LIMITS, fileKind, type MfGated, type MfImageKind } from '../make-from-read';
 import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImageName } from '../doc-images';
 import { readAiEnabled } from '../ai-switch';
 import { MF_CLASS_TEXT, withoutClassTables } from '../make-from-classes';
@@ -1422,8 +1422,20 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
 
   /** 넘길 사진 후보: 넣은 사진 · 캡처 + 문서 속 그림, 넣은 차례 · 문서 안 차례 그대로, 모두 합쳐 상한까지(화면 메모리로만) */
   function candidates(): File[] {
+    return candidateList().map((x) => x.file);
+  }
+  /**
+   * 사진 후보와 그림 갈래(원장님 요구 2026-12-22 — 글자 중심 그림은 글로): 넣은 사진 · 문서 속 그림 차례 그대로.
+   * 갈래는 읽은 응답(image_kinds)과 얼굴 자동 찾기(문서 그림)에서 — 모르면 null(가리기 창에서 묻는다).
+   */
+  function candidateList(): { file: File; kind: MfImageKind | null }[] {
+    const kinds = st.done?.image_kinds;
     return st.items
-      .flatMap((c) => (c.kind === 'image' ? [c.file] : (c.pics?.images ?? []).map((p, i) => new File([p.bytes as BlobPart], docImageName(c.name, i + 1, p.type), { type: p.type }))))
+      .flatMap((c) =>
+        c.kind === 'image'
+          ? [{ file: c.file, kind: fileKind(st, kinds, c.id) }]
+          : (c.pics?.images ?? []).map((p, i) => ({ file: new File([p.bytes as BlobPart], docImageName(c.name, i + 1, p.type), { type: p.type }), kind: fileKind(st, kinds, `${c.id}#${i}`) })),
+      )
       .slice(0, DOC_IMAGE_LIMITS.count);
   }
 
@@ -1458,6 +1470,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     }
     const memo = passCut(src, PASS_MEMO_MAX);
     const docImages = candidates();
+    const docKinds = candidateList().map((x) => x.kind);
     await mountWriteHere('/admin/write/?from=story', {
       template: t === MF_DAILY ? MISC : t,
       center_id: centerId,
@@ -1470,6 +1483,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       extract: null,
       used: null,
       docImages,
+      docKinds,
       memo: memo.text,
       note: [PASS_TEXT.note(docImages.length), memo.note].filter(Boolean).join(' '),
     });
@@ -1534,6 +1548,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         extract: null,
         used: null,
         docImages: candidates(),
+        docKinds: candidateList().map((x) => x.kind),
         note: a.note,
       });
       return;
@@ -1586,6 +1601,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       // 사진 후보: 넣은 사진 · 캡처(읽은 그 파일) + 문서 속 그림, 넣은 차례 · 문서 안 차례 그대로, 모두 합쳐 상한까지.
       // 화면 메모리로만 넘긴다(기기 보관본 · 서버에 두지 않음). 고른 것만 글 만들기 사진 칸에서 얼굴 가리기를 거쳐 올린다
       docImages: candidates(),
+      docKinds: candidateList().map((x) => x.kind),
     });
   }
 

@@ -2,13 +2,15 @@
  * 가짜 응답 묶음(AI_EXTRACT_MODE=fake, 단위 시험). 제미나이를 부르지 않고 generateContent 와 같은 모양의 응답을 돌려준다.
  * 요청 본문을 그대로 받아(사용자 차례 JSON 의 "자료 종류" · "자료 글", 파일 조각의 mimeType) 경우를 고르므로,
  * 가짜 모드에서도 요청 만들기 · 응답 해석 · 맞대기 검사 · 기록 길이 실제와 같게 돈다. 모든 문장은 지어낸 "가짜 응답" 문장이다.
- * 파일 base64 는 읽지 않는다(내용을 보지 않고 형식만 본다).
+ * 파일 base64 는 그림 갈래를 정할 때 머리 바이트(가로 · 세로)만 읽는다(내용은 보지 않는다).
  *
  * 자료 종류별 통과 응답
  *   메모   자료 글에서 학년 · 과목 · 요일 · 시각 · 날짜 조각을 글자 그대로 찾아 반 하나(학년이 없으면 날짜 일정 · 자유 글)
  *   워드   제목(# 줄)을 소제목으로, 첫 표(| 줄)를 표로(12줄까지), 나머지 표 수를 "글에 넣지 않은 것"으로
  *   PDF    설명회 안내처럼(일시 · 장소 · 대상) — 파일이라 칸은 "확인 필요"
  *   사진   일정 띠처럼(날짜 일정 둘)
+ *   그림 갈래(images): 사진 · 캡처마다 — 머리 바이트의 가로 · 세로로 정한다(A판 종이 비율 — 세로 ÷ 가로가 √2 의 ±3% 안이면 글자 중심 text,
+ *          아니면 photo, 크기를 못 읽으면 photo). 실제 AI 는 그림 내용으로 정한다 — 휴대폰 세로 사진(3:4 · 9:16)은 photo 로 남게.
  *   자유 글  학년 · 날짜가 없으면 free + 요점 · 소제목만
  *
  * 자료 글(메모 · 워드)에 아래 표시가 있으면 그 경우를 흉내 낸다
@@ -57,20 +59,72 @@ export interface FakeRequest {
   text: string;
   today: string;
   mime: string;
+  /** 붙인 파일(차례 그대로 — 형식 · base64) */
+  files: { mime: string; data: string }[];
+}
+
+/** base64 앞부분만 풀어 그림 가로 · 세로(PNG IHDR · JPEG SOFn · WebP VP8/VP8L/VP8X). 못 읽으면 null */
+export function imageSize(data: string): { width: number; height: number } | null {
+  let b: Uint8Array;
+  try {
+    // 앞 64KB(base64 87,384자 — 4의 배수)면 머리말(JPEG 은 EXIF 뒤 SOF)까지 든다
+    const bin = atob(data.length > 87_384 ? data.slice(0, 87_384) : data);
+    b = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  } catch {
+    return null;
+  }
+  const u16 = (i: number) => (b[i] << 8) | b[i + 1];
+  const u32 = (i: number) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+  const le16 = (i: number) => b[i] | (b[i + 1] << 8);
+  const le24 = (i: number) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16);
+  if (b.length >= 24 && b[0] === 0x89 && b[1] === 0x50) return { width: u32(16), height: u32(20) };
+  if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1];
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { width: u16(i + 7), height: u16(i + 5) };
+      i += 2 + u16(i + 2);
+    }
+    return null;
+  }
+  if (b.length >= 30 && b[8] === 0x57 && b[9] === 0x45) {
+    const chunk = String.fromCharCode(b[12], b[13], b[14], b[15]);
+    if (chunk === 'VP8 ') return { width: le16(26) & 0x3fff, height: le16(28) & 0x3fff };
+    if (chunk === 'VP8L') {
+      const v = b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24);
+      return { width: (v & 0x3fff) + 1, height: ((v >> 14) & 0x3fff) + 1 };
+    }
+    if (chunk === 'VP8X') return { width: le24(24) + 1, height: le24(27) + 1 };
+  }
+  return null;
+}
+
+/**
+ * 가짜 그림 갈래: 사진 · 캡처마다 { n, kind } — A판 종이 비율(세로 ÷ 가로가 √2 의 ±3% 안, 포스터 · 안내문 흉내)만 글자 중심(text).
+ * 휴대폰 세로 사진(4:3 · 16:9)은 photo — 실제 AI 는 그림 내용을 보고 정한다(가짜는 시험이 그 두 길을 고를 수 있게만).
+ */
+export function fakeImages(files: readonly { mime: string; data: string }[]): { n: number; kind: 'text' | 'photo' }[] {
+  return files.flatMap((f, i) => {
+    if (!f.mime.startsWith('image/')) return [];
+    const s = imageSize(f.data);
+    return [{ n: i + 1, kind: s && Math.abs(s.height / s.width / Math.SQRT2 - 1) <= 0.03 ? ('text' as const) : ('photo' as const) }];
+  });
 }
 
 /** 요청 본문 → 자료 종류 · 자료 글 · 오늘 · 파일 형식 */
 export function readFakeRequest(body: string): FakeRequest {
   try {
-    const req = JSON.parse(body) as { contents?: { parts?: { text?: string; inlineData?: { mimeType?: string } }[] }[] };
+    const req = JSON.parse(body) as { contents?: { parts?: { text?: string; inlineData?: { mimeType?: string; data?: string } }[] }[] };
     const parts = req.contents?.[0]?.parts ?? [];
     const mime = parts.find((p) => p.inlineData)?.inlineData?.mimeType ?? '';
+    const files = parts.flatMap((p) => (p.inlineData ? [{ mime: p.inlineData.mimeType ?? '', data: p.inlineData.data ?? '' }] : []));
     // 자료 정보 JSON 은 마지막 글 조각(파일이 여럿이거나 글자 + 파일이면 조각 앞에 "자료 n" 이름표 글 조각이 있다)
     const textPart = parts.filter((p) => typeof p.text === 'string').at(-1)?.text ?? '';
     const json = JSON.parse(textPart.split('\n')[1] ?? '{}') as Record<string, unknown>;
-    return { source: String(json['자료 종류'] ?? ''), text: String(json['자료 글'] ?? ''), today: String(json['오늘'] ?? ''), mime };
+    return { source: String(json['자료 종류'] ?? ''), text: String(json['자료 글'] ?? ''), today: String(json['오늘'] ?? ''), mime, files };
   } catch {
-    return { source: '', text: '', today: '', mime: '' };
+    return { source: '', text: '', today: '', mime: '', files: [] };
   }
 }
 
@@ -302,6 +356,6 @@ export const fakeFetch: FetchLike = async (_url, init) => {
     case '모양':
       return reply(200, JSON.stringify({ candidates: [{ content: { parts: [{ text: '가짜 응답 JSON 아님' }] }, finishReason: 'STOP' }] }));
     default:
-      return reply(200, gemini200(markedResponse(kase, r) ?? fakePass(r)));
+      return reply(200, gemini200({ ...(markedResponse(kase, r) ?? fakePass(r)), images: fakeImages(r.files) }));
   }
 };

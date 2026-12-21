@@ -39,6 +39,8 @@ import {
   pickFile,
   readExtractResponse,
   readExtracted,
+  fileKind,
+  readImageKinds,
   tableText,
   problemText,
   whereLabel,
@@ -1070,6 +1072,21 @@ test('막힌 뒤 오류 글: 이름 물음을 다 답하면 · 노란 칸을 다
   assert.deepEqual(blockAfter('pending', now({ pending: 0, names: 1 })), { clear: true });
   assert.deepEqual(blockAfter('month', now({ month: false })), { clear: false, pending: null });
   assert.deepEqual(blockAfter('month', now({ month: true })), { clear: true });
+});
+
+test('그림 갈래(원장님 요구 2026-12-22): 응답 image_kinds 읽기 · 사진 후보에 맞추기(보낸 차례 · 얼굴 찾은 문서 그림은 사진 · 옛 서버는 모름)', () => {
+  assert.deepEqual(readImageKinds(['text', 'photo', null, 'poster', 3]), ['text', 'photo', null, null, null]);
+  assert.deepEqual(readImageKinds(undefined), [], '옛 서버(image_kinds 없음)');
+  const sent = { fileKeys: ['p1', 'd1#0', 'd1#2'], faceKeys: ['d1#1'] };
+  const kinds = readImageKinds(['photo', 'text', null]);
+  assert.equal(fileKind(sent, kinds, 'p1'), 'photo');
+  assert.equal(fileKind(sent, kinds, 'd1#0'), 'text');
+  assert.equal(fileKind(sent, kinds, 'd1#1'), 'photo', '얼굴을 찾아 보내지 않은 문서 그림 = 사람 사진');
+  assert.equal(fileKind(sent, kinds, 'd1#2'), null, 'AI 가 적지 않음');
+  assert.equal(fileKind(sent, kinds, 'd1#3'), null, '보내지 않은 그림');
+  assert.equal(fileKind(sent, [], 'p1'), null, '옛 서버');
+  const done = readExtractResponse({ ok: true, extracted: {}, image_kinds: ['text'] }, 200);
+  assert.equal(done.kind === 'done' && done.image_kinds[0], 'text');
 });
 
 test(`사실 조각 목록: ${FACTS_FOLD}개를 넘으면 처음에 접음 · "사실 조각 n개 보기"`, () => {

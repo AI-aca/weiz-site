@@ -385,10 +385,32 @@ export type MfResult =
       name_suspects: MfNameSuspect[];
       extra: MfExtra;
       allowed: MfAllowed[];
+      /**
+       * 그림 갈래(보낸 files 차례 그대로 — 서버 ai-extract/image-kinds.ts, 2026-12-22 판부터): 'text' 글자 중심(포스터 · 안내문 · 표) ·
+       * 'photo' 사진 · null 모름(PDF · 옛 서버 · AI 가 적지 않음). 옛 서버면 빈 목록.
+       */
+      image_kinds: (MfImageKind | null)[];
     }
   | { kind: 'confirm'; words: { word: string; index: number; end: number }[] }
   /** aiOff: 서버가 AI 스위치 꺼짐(code ai_off)으로 거절했다 — 화면은 꺼짐 안내로 바꾸고 적어 둔 메모 · 답을 남긴다 */
   | { kind: 'failed'; reason: string; message: string; aiOff?: true };
+
+/** 그림 갈래(서버 ai-extract/image-kinds.ts 와 같은 값) */
+export type MfImageKind = 'text' | 'photo';
+/** 응답 image_kinds → 목록(모르는 값은 null, 목록이 아니면 빈 목록 — 옛 서버) */
+export function readImageKinds(v: unknown): (MfImageKind | null)[] {
+  return Array.isArray(v) ? v.map((k) => (k === 'text' || k === 'photo' ? k : null)) : [];
+}
+
+/**
+ * 사진 후보의 그림 갈래: 얼굴 자동 찾기에 걸려 보내지 않은 문서 그림은 사진(사람), 보낸 그림은 응답 image_kinds(보낸 차례 fileKeys),
+ * 그 밖(보내지 않음 · 옛 서버 · AI 가 적지 않음)은 모름(null — 가리기 창에서 묻는다).
+ */
+export function fileKind(sent: { fileKeys: readonly string[]; faceKeys: readonly string[] }, kinds: readonly (MfImageKind | null)[] | undefined, key: string): MfImageKind | null {
+  if (sent.faceKeys.includes(key)) return 'photo';
+  const i = sent.fileKeys.indexOf(key);
+  return i >= 0 ? (kinds?.[i] ?? null) : null;
+}
 
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -544,6 +566,7 @@ export function readExtractResponse(body: unknown, status: number | null = 200):
       name_suspects: readNameSuspects(o.name_suspects),
       extra: readExtra(o.extra),
       allowed: readAllowedList(o.allowed ?? rec(o.checks).allowed),
+      image_kinds: readImageKinds(o.image_kinds),
     };
   }
   if (o.reason === 'confirm') {

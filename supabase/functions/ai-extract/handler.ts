@@ -20,6 +20,7 @@
  *     글자 자료에 답 없는 사람 이름 의심이 남으면 기록 시작 · AI 부르기 전에 멈춘다(ai-write 와 같음, 횟수를 쓰지 않는다).
  *   실패    { ok: false, reason, code, message, run_id, masked }
  *   warns = 다른 기관 이름 경고(막지 않음), blanked = 빈칸으로 만든 곳(어디 · 왜, 글자 없음).
+ *   image_kinds = 붙인 파일 차례 그대로 그림 갈래('text' 글자 중심 · 'photo' 사진 · null 모름/PDF — image-kinds.ts, 2026-12-22 판부터).
  *   모든 응답(꺼짐 포함)에 build(config.ts BUILD — 설치본 표시)를 담는다.
  *   파일 여러 개 · 글자 + 파일(계획서 Mf8Qz3Lk6Rt2Wn9 4절): AI 는 한 번, 기록 p_template 은 글자 + 파일이면 extract_mixed, 파일은 형식 · 바이트만.
  *
@@ -30,6 +31,7 @@ import { BUILD, GEMINI_ENDPOINT, isTextSource, MODEL, PROMPT_VERSION, PURPOSE, r
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, type DbError, type FailReason } from './errors.ts';
 import { fakeFetch } from './fake.ts';
 import { callGemini, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
+import { readImageKinds } from './image-kinds.ts';
 import { geminiRequestBody } from './prompt.ts';
 import { INPUT_MESSAGE, maskSource, parseRequest } from './request.ts';
 import { todayKst, verifyExtract, type VerifyResult } from './verify.ts';
@@ -317,6 +319,8 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   const isText = isTextSource(req.source);
   // 맞대기: 글자 + 파일이면 quote 마다 글자 자료 · 파일을 나눈다(verify.ts — 원본 파일은 아래에서 놓으므로 있었는지만 남긴다)
   const withFiles = req.files.length > 0;
+  // 그림 갈래를 files 차례로 맞출 형식 목록(원본 파일은 AI 를 부른 뒤 놓는다)
+  const fileMimes = req.files.map((f) => f.mime);
   if (m.suspects.length) {
     deps.log('name_confirm');
     const r = fail('confirm', 'name_confirm', { masked: m.masked });
@@ -440,6 +444,8 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     trimmed: v.trimmed,
     masked: m.masked,
     suspects: [],
+    // 그림 갈래(요청 files 차례 그대로 — image-kinds.ts). 화면이 글자 중심 그림을 사진 후보에서 기본으로 뺀다
+    image_kinds: readImageKinds(result.raw && typeof result.raw === 'object' ? (result.raw as { images?: unknown }).images : null, fileMimes),
   };
   if (v.passed) {
     return { status: 200, body: { ok: true, ...common, checks: { passed: true, hits: v.hits, allowed: v.allowed } } };
