@@ -5,14 +5,21 @@
  * - 물음 답(answersOf · openQuestions · rememberPicks), 넣기(lookPlace · withLookConcept · lookGroups · lookBodyLength), draftAsks, 실패 문구
  * - 대표 사진(cover_index 읽기 · resolveLookCover — Item 147 후속)
  * - 학습노트 및 우수일기(study_note — 관리자 점검 1220 (가) 1): 요청 모양 · 가리기 · 사진 수 · 문구
+ * - 센터 이모저모(center_misc — 원장님 요구 2026-12-16): 메모 나누기(한 줄 · 나머지) · 요청 모양 · 사진 수 · 화면 재검사 · 문구
  * 화면 흐름은 look-write.e2e.mjs.
  * 따로: node --test src/lib/admin/__tests__/ai-look.test.ts
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CENTER_MISC_AI,
   LOOK_TEXT,
+  MISC_TEXT,
   NOTE_TEXT,
+  isLookTemplate,
+  lookPhotoCapped,
+  noteRecheck,
+  splitMiscMemo,
   STUDY_NOTE_AI,
   answersOf,
   buildLookRequest,
@@ -34,6 +41,7 @@ import {
   withLookConcept,
   type LookFact,
   type LookQuestion,
+  type LookResult,
 } from '../ai-look.ts';
 import { noAnswers } from '../ai-write.ts';
 
@@ -308,4 +316,56 @@ test('draftAsks: 이름 의심 걸림만, 같은 낱말은 하나, 앞뒤 문맥
   assert.equal(asks[0].word, '가나');
   assert.equal(asks[0].before, '오늘 ');
   assert.equal(asks[0].after, '가 비커를 들었다');
+});
+
+test('이모저모 메모 나누기: 첫 줄(빈 줄 건너뜀, 60자까지) = 한 줄, 나머지(넘친 글자 포함) = 메모', () => {
+  assert.deepEqual(splitMiscMemo(''), { line: '', rest: '' });
+  assert.deepEqual(splitMiscMemo('\n  \n'), { line: '', rest: '' });
+  assert.deepEqual(splitMiscMemo('\n [가짜] 교실 꾸미기 \n둘째 줄\n셋째 줄'), { line: '[가짜] 교실 꾸미기', rest: '둘째 줄\n셋째 줄' });
+  const long = 'ㄱ'.repeat(CENTER_MISC_AI.line) + '넘침';
+  assert.deepEqual(splitMiscMemo(long), { line: 'ㄱ'.repeat(CENTER_MISC_AI.line), rest: '넘침' });
+});
+
+test('이모저모 요청: template center_misc · data { line, photos }(과목 · 한 일 없음) · 메모는 나머지 줄 · 가림 · 되묻기 답 · 자료표', () => {
+  const memo = '[가짜] 겨울 맞이 교실 꾸미기\n문의 010-1234-5678';
+  const first = buildLookRequest({ template: 'center_misc', center_id: 'c1', post_id: 7, step: 'first', templateData: null, photos: PHOTOS, memo });
+  assert.equal(first.request.template, 'center_misc');
+  assert.deepEqual(first.request.data, { line: '[가짜] 겨울 맞이 교실 꾸미기', subject: '', photos: PHOTOS });
+  assert.equal(first.request.memo, '문의 [전화번호]');
+  assert.equal(first.masked, 1);
+  const answers = [{ id: 'q1', question: '[가짜] 어떤 자리?', answer: '[가짜] 계절 맞이' }, { id: 'q2', question: '[가짜] 재료?', answer: null }];
+  const second = buildLookRequest({ template: 'center_misc', center_id: 'c1', post_id: 7, step: 'answers', templateData: null, photos: PHOTOS, memo, facts: [FACT], answers });
+  assert.deepEqual(second.request.data.facts, [FACT]);
+  assert.deepEqual(second.request.data.answers?.map((a) => a.answer), ['[가짜] 계절 맞이', null]);
+  assert.equal(second.request.data.line, '[가짜] 겨울 맞이 교실 꾸미기');
+  assert.equal(lookLines(null, memo, 'center_misc'), 2);
+});
+
+test('이모저모 사진 수 · 틀 · 문구: 1~8장(위 한도 있음), 틀 이름 center_misc, 문구는 MISC_TEXT(없는 열쇠는 LOOK_TEXT)', () => {
+  assert.deepEqual(lookPhotoRange('center_misc'), { min: 1, max: 8 });
+  assert.equal(lookPhotoCapped('center_misc'), true);
+  assert.equal(lookPhotoCapped('class_look'), false);
+  assert.equal(isLookTemplate('center_misc'), true);
+  const t = lookText('center_misc');
+  assert.equal(t.needLesson, MISC_TEXT.needLesson);
+  assert.equal(t.needPhotos(9), '사진은 8장까지 AI 에 보냅니다. 지금 9장입니다. 글에 쓸 사진만 남겨 주세요.');
+  assert.equal(t.make, LOOK_TEXT.make);
+  assert.equal(t.memoLabel, 'AI 에게 전할 말');
+  assert.equal(lookFailText({ reason: 'input', code: 'misc_center_only', message: '' }), '센터를 고른 글만 AI 로 만들 수 있습니다.');
+});
+
+test('이모저모 화면 재검사: 서버가 통과시킨 글의 학교 · 점수를 막는 걸림으로(학습노트와 같은 규칙, 노트 말 없음) · 선생님이 넣은 낱말은 그대로', () => {
+  const draft = { title: '[가짜] 교실 꾸미기', summary: '', body: '[가짜] 한빛중 학생이 100점을 받은 날 교실을 꾸몄습니다.', concept: null };
+  const base: LookResult = { kind: 'draft', state: 'passed', draft, hits: [], warns: [], toneWarns: [], short: false, shortMessage: '', run_id: 1, facts: [], tries_left: 2, asked_before: false };
+  const req = buildLookRequest({ template: 'center_misc', center_id: 'c1', post_id: 7, step: 'first', templateData: null, photos: PHOTOS, memo: '[가짜] 교실 꾸미기' }).request;
+  const r = noteRecheck(base, req);
+  assert.equal(r.kind === 'draft' && r.state, 'rejected');
+  const rules = r.kind === 'draft' ? r.hits.map((h) => h.rule) : [];
+  assert.ok(rules.includes('note_school') && rules.includes('note_score'), rules.join());
+  assert.equal(r.kind === 'draft' && r.hits.some((h) => h.why.includes('노트')), false);
+  // 선생님이 넣은 점수는 그대로(학교 이름은 넣어도 이름 가리기에 가려져 AI 글에 나오면 걸린다 — 서버와 같음)
+  const ownBase: LookResult = { ...base, draft: { ...draft, body: '[가짜] 100점을 받은 날 교실을 꾸몄습니다.' } };
+  const own = buildLookRequest({ template: 'center_misc', center_id: 'c1', post_id: 7, step: 'first', templateData: null, photos: PHOTOS, memo: '[가짜] 100점 축하 교실 꾸미기' }).request;
+  const kept = noteRecheck(ownBase, own);
+  assert.equal(kept.kind === 'draft' && kept.state, 'passed');
 });

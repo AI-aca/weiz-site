@@ -62,9 +62,9 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       await shotWc(page, `1-pick-${width}.png`);
       await page.locator('[data-template="general_notice"]').click();
       await page.locator('[data-write-step="info"]').waitFor();
-      // 본문 도움말(A7): 한 줄 + [자세히]
+      // 본문 도움말(A7): 한 줄 + [자세히]. 일반 공지는 AI 로 만들 수 있어 앞에 한 줄(원장님 요구 2026-12-16)
       const help = await page.locator('[data-write-step] [data-field="body"]').evaluate((el) => document.getElementById(`${el.id}-help`)?.textContent);
-      assert.equal(help, '소제목 · 굵게 · 목록은 위 단추로 넣습니다.');
+      assert.equal(help, '비워 두면 다음 걸음에서 AI 로 만들 수 있습니다. 소제목 · 굵게 · 목록은 위 단추로 넣습니다.');
       const more = page.locator('[data-write-step] [data-body-help-more]');
       assert.equal(await more.evaluate((d) => d.open), false);
       await more.locator('summary').click();

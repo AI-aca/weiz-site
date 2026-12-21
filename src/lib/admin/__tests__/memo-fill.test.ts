@@ -30,7 +30,7 @@ import {
   type MarkKey,
 } from '../editor/memo-fill.ts';
 import { copiedText, copyClass, emptyClass } from '../editor/classes.ts';
-import { DIRECT_STORY_CARDS, DIRECT_STORY_CATEGORY, FREQUENT_TEMPLATES, directStoryHref, presetCategory, templateCategory, templateGroups } from '../editor/template-pick.ts';
+import { DIRECT_STORY_CARDS, DIRECT_STORY_CATEGORY, FREQUENT_TEMPLATES, MISC_CARD, directStoryHref, presetCategory, templateCategory, templateGroups } from '../editor/template-pick.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
 import { MAX_CLASSES, validateClassOpen } from '../../post-template.ts';
 import { TEMPLATE_CODES } from '../../posts.ts';
@@ -342,8 +342,10 @@ test('틀 고르기 묶음(관리자 점검 1218 F2): 센터 이야기에서 오
   assert.deepEqual(codes(templateGroups(true, 'story')), codes(templateGroups(true)));
 });
 
-test('센터 이야기 직접 쓰기 카드(관리자 점검 1218 F2): 내신분석 · 내신 우수자 · 센터 이모저모 — 모두 분류 목록 안, 주소는 분류를 싣는다', () => {
-  assert.deepEqual(DIRECT_STORY_CARDS.map((c) => c.category), ['내신분석', '내신 우수자', '센터 이모저모']);
+test('센터 이야기 직접 쓰기 카드(관리자 점검 1218 F2): 내신분석 · 내신 우수자 — 모두 분류 목록 안, 주소는 분류를 싣는다. 센터 이모저모는 글 만들기 화면 카드(원장님 요구 2026-12-16)', () => {
+  assert.deepEqual(DIRECT_STORY_CARDS.map((c) => c.category), ['내신분석', '내신 우수자']);
+  assert.equal(MISC_CARD.category, '센터 이모저모');
+  assert.ok(MISC_CARD.desc.includes('AI 없이 직접 써도 됩니다'), MISC_CARD.desc);
   for (const c of DIRECT_STORY_CARDS) {
     const url = new URL(directStoryHref(c.category), 'https://example.test');
     assert.equal(url.pathname, '/admin/stories/');

@@ -67,6 +67,11 @@ export interface Draft {
    * 통합은 center_id 없음(null)으로만 남아 "고르지 않음"과 같아 보이므로 따로 둔다. 이 칸이 생기기 전 보관본 · 그 밖의 글에는 없다.
    */
   centerPicked?: boolean;
+  /**
+   * 글 만들기 화면의 센터 이모저모(원장님 요구 2026-12-16 — 틀 없는 분류 글을 AI 로 만드는 길): template 은 null 이고 이 표시로 그 길에 돌아간다.
+   * 이 칸이 생기기 전 보관본 · 그 밖의 글에는 없다.
+   */
+  misc?: boolean;
 }
 
 const PREFIX = 'weiz.admin.draft';
@@ -343,7 +348,7 @@ export function stableJson(v: unknown): string {
 /** 보관본을 다시 쓸지 물어볼 만한가: 새 글이면 뭔가 적혀 있을 때, 서버 글이면 내용이 다를 때. */
 export function shouldOffer(draft: Draft, row: ServerRow | null): boolean {
   const f = draft.fields;
-  if (!row) return Boolean(f.title.trim() || f.body.trim() || f.summary.trim() || draft.images.length || draft.files.length || draft.template);
+  if (!row) return Boolean(f.title.trim() || f.body.trim() || f.summary.trim() || draft.images.length || draft.files.length || draft.template || draft.misc);
   return !(
     f.title === s(row.title) &&
     f.body.replace(/\s+$/, '') === s(row.body).replace(/\s+$/, '') &&

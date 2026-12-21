@@ -55,6 +55,7 @@ import {
   templateReady,
   validateTemplate,
   type TemplateCode,
+  type TemplateDef,
   type TemplateProblem,
 } from '../../post-template';
 import { eulReul } from '../../josa';
@@ -104,7 +105,7 @@ import {
 } from '../editor/newsletter';
 import { PHOTO_GATE_TEXT, maskedPhotos, notebookPost, photoGate, templateGate, writeOpens } from '../template-gate';
 import { orderChecks, readPhotoChecks, type PhotoCheck } from '../editor/mask/record';
-import { DIRECT_STORY_CARDS, directStoryHref, templateCategory, templateGroups } from '../editor/template-pick';
+import { DIRECT_STORY_CARDS, DIRECT_STORY_CATEGORY, MISC_CARD, directStoryHref, templateCategory, templateGroups } from '../editor/template-pick';
 import { KEEP_NOTE, clearDraft, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, resumeKindNote, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
@@ -156,8 +157,10 @@ import {
   LOOK_TEXT,
   LOOK_ASK_HELP_ID,
   isLookTemplate,
+  lookPhotoCapped,
   lookPhotoRange,
   lookText,
+  splitMiscMemo,
   type LookTemplate,
   answersOf,
   buildLookRequest,
@@ -246,11 +249,11 @@ export interface StepDef {
 }
 
 /** 걸음 목록. 마지막 걸음 이름은 역할마다(운영실: 확인 요청, 원장님: 공개 — 원장님은 바로 공개할 수 있다). AI 를 붙인 틀은 "만들기" 걸음이 더해진다. */
-export function stepsFor(isOwner: boolean, template: TemplateCode | null = null): StepDef[] {
+export function stepsFor(isOwner: boolean, template: WTemplate | null = null): StepDef[] {
   return [
     { key: 'pick', label: '틀 고르기' },
     { key: 'info', label: '주요 정보' },
-    ...(aiTemplate(template) ? [{ key: 'make' as const, label: '만들기' }] : []),
+    ...(hasMake(template) ? [{ key: 'make' as const, label: '만들기' }] : []),
     { key: 'preview', label: '미리보기' },
     { key: 'request', label: isOwner ? ACTION_LABEL.publish : ACTION_LABEL.request },
   ];
@@ -298,8 +301,27 @@ const AUTOSAVE_MS = 600;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+/**
+ * 센터 이모저모(원장님 요구 2026-12-16): 틀이 없는 분류 글이지만 이 화면에서는 틀처럼 고르고 AI(사진 + 한 줄 메모)로 만든다.
+ * 이 값은 화면에서만 쓴다 — DB 에는 template null · 분류 센터 이모저모로 저장한다(posts_template_check 가 새 틀 값을 받지 않는다).
+ * 서버 AI 틀 이름도 같은 값(supabase/functions/ai-write handler.ts center_misc).
+ */
+export const MISC = 'center_misc' as const;
+export type WTemplate = TemplateCode | typeof MISC;
+export const isMisc = (t: unknown): t is typeof MISC => t === MISC;
+/** 이모저모의 틀 정의 꼴(자료 칸 없음 — 제목 · 요약 · 본문 · 사진) */
+export const MISC_DEF: Omit<TemplateDef, 'code'> = { label: DIRECT_STORY_CATEGORY, type: 'story', categoryLabel: DIRECT_STORY_CATEGORY, data: 'none', fields: [] };
+/** 틀 정의(이모저모 포함) */
+export const tplDef = (t: WTemplate): Omit<TemplateDef, 'code'> => (isMisc(t) ? MISC_DEF : TEMPLATES[t]);
+/** DB 에 넣는 틀 값(이모저모는 null) */
+export const dbTemplate = (t: WTemplate | null): TemplateCode | null => (isMisc(t) ? null : t);
+/** 만들기 걸음이 있는 틀(AI 를 붙인 틀 · 이모저모) */
+export const hasMake = (t: WTemplate | null): boolean => isMisc(t) || aiTemplate(t);
+/** 저장한 틀 없는 센터 이모저모 글(이 화면은 ?misc=1 로 연 임시저장 글만 연다 — 그 밖은 센터 이야기 글쓰기 화면) */
+export const miscRow = (r: Record<string, unknown>): boolean => (r.template === null || r.template === undefined) && r.type === 'story' && r.category === DIRECT_STORY_CATEGORY;
+
 interface WState {
-  template: TemplateCode | null;
+  template: WTemplate | null;
   center_id: string | null;
   title: string;
   category: string;
@@ -410,7 +432,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // 틀 없는 글 · 공개 글 · 원장님이 여는 확인 대기 글은 글쓰기 화면(고쳐서 공개 · 돌려보내기 · 내리기)이 맡는다.
     // 준비 중 틀(post-template.ts templateReady)의 글도 글쓰기 화면으로 — 거기서는 저장 · 확인 요청 · 공개 버튼이 없다.
     // 다만 소식지는 원장님이면 상태와 관계없이 여기서 연다(자료 입력 칸이 여기에만 있다 — template-gate.ts writeOpens).
-    if (!writeOpens(row, isOwner) || !templateReady(row.template)) {
+    // 센터 이모저모(원장님 요구 2026-12-16): 이 화면에서 만든 임시저장 글(?misc=1)만 여기서 이어 쓴다
+    const miscOpen = params.get('misc') === '1' && miscRow(row) && statusOf(row) === 'draft';
+    if ((!writeOpens(row, isOwner) && !miscOpen) || !templateReady(row.template)) {
       location.replace(`${LIST_HREF[row.type as PostType] ?? LIST_HREF.notice}#edit-${row.id}`);
       return;
     }
@@ -481,7 +505,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   const checksOf = (td: unknown): PhotoCheck[] =>
     td && typeof td === 'object' && !Array.isArray(td) ? readPhotoChecks((td as Record<string, unknown>).photo_checks) : [];
   const fromRow = (r: Row, ev: Record<string, unknown> | null = eventRow): WState => ({
-    template: isTemplateCode(r.template) ? r.template : null,
+    template: isTemplateCode(r.template) ? r.template : miscRow(r) ? MISC : null,
     center_id: (r.center_id as string | null) ?? null,
     title: str(r.title),
     category: str(r.category),
@@ -502,7 +526,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     return { templateData: { topics: topicsOf(td) }, event: toEventForm(td.event) };
   };
   const fromDraft = (d: Draft): WState => ({
-    template: d.template ?? null,
+    template: d.misc ? MISC : (d.template ?? null),
     // 센터 관리자는 기기 보관본에 적힌 센터가 맡은 센터일 때만 그대로(아니면 지금 보는 센터 — 보관본을 고쳐도 남의 센터로 보이지 않게)
     center_id: ownCenterOr(ctx, d.fields.center_id),
     title: d.fields.title,
@@ -535,7 +559,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   let resumed: Draft | null = null;
   /** 보관 뒤 서버 글이 바뀌었다: 어느 것으로 이어 할지 고를 때까지 칸을 그리지 않는다(W4) */
   let conflict: Draft | null = null;
-  const typeOf = (): PostType => (row ? (row.type as PostType) : state.template ? TEMPLATES[state.template].type : fromType);
+  const typeOf = (): PostType => (row ? (row.type as PostType) : state.template ? tplDef(state.template).type : fromType);
   /**
    * 돌아갈 목록(← 목록으로 · 취소 · 메뉴 지금 위치): 설명회 화면에서 온 설명회 짝 글(?from=events — [새 설명회·간담회 만들기] 새 글,
    * [안내 글 열기] 저장된 글)은 설명회 목록, 그 밖(공지사항 목록에서 연 짝 글 포함)은 글 갈래 목록
@@ -602,6 +626,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     state.template = templateParam;
     if (canPickCenter(ctx) && TEMPLATES[templateParam].type === 'story' && state.center_id === null) state.center_id = ctx.scope;
     if (TEMPLATES[templateParam].type === 'admission') state.center_id = null;
+    step = 'info';
+  }
+  // 센터 이모저모(?template=center_misc — 센터 이야기 목록 등에서 바로 여는 주소): 틀 고르기의 [센터 이모저모]와 같은 상태로 주요 정보부터
+  if (!row && !handoff && !resumed && isMisc(templateParam)) {
+    state.template = MISC;
+    if (canPickCenter(ctx) && state.center_id === null) state.center_id = ctx.scope;
     step = 'info';
   }
   // 운영실의 확인 대기 글은 상태 안내(요청 취소)부터. 원장님이 여는 확인 대기 · 공개 소식지는 주요 정보부터 고친다.
@@ -715,7 +745,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 물음에 답하는 중이거나 만드는 중인가(나갈 때 한 번 알림 — 답 · 자료표는 화면 메모리에만) */
   /** 사진을 읽어 글을 만드는 틀(수업 살펴보기 · 학습노트 및 우수일기 — 관리자 점검 1220 (가) 1) */
   const isLook = (): boolean => isLookTemplate(state.template);
-  const lookTpl = (): LookTemplate => (state.template === 'study_note' ? 'study_note' : 'class_look');
+  const lookTpl = (): LookTemplate => (state.template === 'study_note' ? 'study_note' : isMisc(state.template) ? 'center_misc' : 'class_look');
   const lookActive = (): boolean => isLook() && (ai.busy || (look.questions !== null && look.result === null));
   let admPanel: AdmissionPanel | null = null;
   /**
@@ -869,7 +899,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         pinned: state.pinned,
         consent: state.consent,
       },
-      template: state.template,
+      template: dbTemplate(state.template),
+      // 센터 이모저모(DB 틀 없음 — 보관본에는 표시만)
+      ...(isMisc(state.template) ? { misc: true } : {}),
       // 총괄 관리자의 새 공지: 센터를 골랐나(통합 = center_id null 과 고르지 않음을 가름 — PR #291 채점 막힘 2)
       ...(centerMustPick() ? { centerPicked: centerChosen() } : {}),
       // 설명회·간담회: 틀 자료(다루는 내용) 옆에 일정 입력 값을 함께 보관한다(서버에는 일정 표로 따로 간다)
@@ -964,7 +996,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       published_at: (row && str(row.published_at)) || new Date().toISOString(),
       updated_at: null,
       created_at: null,
-      template: state.template,
+      template: dbTemplate(state.template),
       template_data: tdata(),
     };
   }
@@ -1009,7 +1041,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
    * 틀 없는 직접 쓰기 글 · 그 밖의 틀은 null(지금처럼 고른다).
    */
   function autoCategory(): string | null {
-    return templateCategory(state.template);
+    // 센터 이모저모: 분류가 곧 글의 꼴(칸을 숨기고 센터 이모저모로)
+    return isMisc(state.template) ? DIRECT_STORY_CATEGORY : templateCategory(state.template);
   }
   function syncCategory(): void {
     const c = autoCategory();
@@ -1017,7 +1050,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   /** 사진이 가리기를 거치는 글(센터 이야기)인가 — ../template-gate.ts maskedPhotos */
   function masked(): boolean {
-    return maskedPhotos(typeOf(), state.template);
+    return maskedPhotos(typeOf(), dbTemplate(state.template));
   }
   /**
    * 틀 자료에 사진 가림 기록을 붙인다(센터 이야기 글, 사진이 있을 때만 — 사진 차례대로, 뺀 사진의 기록은 버림).
@@ -1041,7 +1074,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     return masked() ? withChecks(data) : data;
   }
   function rawTdata(): Record<string, unknown> | null {
-    if (!state.template) return null;
+    if (!state.template || isMisc(state.template)) return null;
     // 입시정보: 입력 칸 값에서 빈 줄을 버리고 아는 칸만(../editor/admission-fields.ts admissionClean — 참고 자료 · 메모는 들어 있지 않다)
     if (state.template === 'admission_info') return admissionClean(admissionRaw(state.templateData)).data as unknown as Record<string, unknown>;
     // 입력 조각과 같은 손질(앞뒤 빈칸 · 빈 줄 뺌)을 거친 값으로 — 검사(problems)와 저장이 같은 값을 본다
@@ -1062,7 +1095,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
 
   // ── 소식지: 달 · 자동 제목/요약 · 같은 센터 · 같은 달 소식지
-  const isNl = () => state.template !== null && TEMPLATES[state.template].data === 'newsletter';
+  const isNl = () => state.template !== null && tplDef(state.template).data === 'newsletter';
   /** 설명회·간담회 틀인가 */
   const isEv = () => state.template === 'event_notice';
   /**
@@ -1072,7 +1105,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   const isAdm = () => state.template === 'admission_info';
   /** AI 를 부르는 틀(요청 모양이 정해진 틀)이면 그 코드 */
   const aiTpl = (): AiRequestTemplate | null =>
-    state.template === 'class_open' || state.template === 'event_notice' || state.template === 'admission_info' ? state.template : null;
+    state.template === 'class_open' || state.template === 'event_notice' || state.template === 'admission_info' || state.template === 'general_notice' ? state.template : null;
+  /** 일반 공지(메모 한 덩어리 → AI — 원장님 요구 2026-12-16) */
+  const isGen = (): boolean => state.template === 'general_notice';
   /** 지금 칸 값으로 AI 요청 만들기(만들기 · 물음 다시 보기 · 기록 다시 만들기가 같은 값을 쓴다) */
   const aiRequest = (template: AiRequestTemplate, memo: string, again: string, answers = ai.answers) =>
     buildRequest({
@@ -1166,7 +1201,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (!isOwner && type !== 'admission' && !state.center_id) return { message: '센터를 고르세요.', field: 'center_id', step: 'info' };
     // 총괄 관리자의 새 공지 · 설명회: 기본값(통합) 없이 고른 뒤에만 다음으로(원장 결정 2026-12-21 — 통합도 고르는 보기, 임시저장은 된다)
     if (!draftOnly && centerMustPick() && !centerChosen()) return { message: MAKE_TEXT.centerPick, field: 'center_id', step: 'info' };
-    const soon = templateBlockText(state.template);
+    const soon = templateBlockText(dbTemplate(state.template));
     if (soon) return { message: soon, step: 'pick' };
     // 메모 채우기의 노란 칸(짐작 값)을 확인하기 전에는 다음 걸음 · 확인 요청 · 공개로 가지 않는다(임시저장은 된다)
     if (!draftOnly) {
@@ -1184,7 +1219,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       if (draftOnly) return null;
       // 확인 요청 · 공개와 같은 관문(../template-gate.ts). 미리보기는 정상수업 · 휴원을 고르지 않은 공휴일만 남았으면 보인다(그 날은 미리보기에서 뺀다).
       const data = tdata();
-      const gated = templateGate({ template: state.template, template_data: forPreview ? nlPreviewData(data) : data, newsletter_month: `${month}-01` }, lineOf);
+      const gated = templateGate({ template: dbTemplate(state.template), template_data: forPreview ? nlPreviewData(data) : data, newsletter_month: `${month}-01` }, lineOf);
       if (!gated.ok) return { message: gated.message, field: 'newsletter', step: 'info' };
       return null;
     }
@@ -1196,7 +1231,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       if (first) return { message: first.message, field: first.field, step: 'info' };
       if (draftOnly) return null;
       if (!state.body.trim() && !aiMake) return { message: '본문(안내 문장)을 입력하세요.', field: 'body', step: 'info' };
-      const gated = templateGate({ template: state.template, template_data: tdata() });
+      const gated = templateGate({ template: dbTemplate(state.template), template_data: tdata() });
       if (!gated.ok) return { message: gated.message, field: 'topics', step: 'info' };
       return null;
     }
@@ -1220,15 +1255,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       if (bad && (!draftOnly || factsFilled(state.template, factsFrom(state.template, state.templateData)))) return { message: bad, field: 'facts', step: 'info' };
     }
     if (draftOnly) return null;
-    const def = TEMPLATES[state.template];
+    const def = tplDef(state.template);
     // 수업 살펴보기 · 학습노트: 본문은 AI 로 만들 수 있어 확인 요청 · 공개 때만 본다(미리보기 · 만들기 걸음으로 갈 때는 비어도 됨)
     const lookLater = isLook() && (forPreview || forMake);
-    if (def.data === 'none' && !state.body.trim() && !lookLater) return { message: '본문을 입력하세요.', field: 'body', step: isLook() ? 'preview' : 'info' };
+    // 일반 공지: 만들기 걸음으로 갈 때는 빈 본문을 보지 않는다(AI 가 만들거나 그 걸음에서 직접 쓰는 길로 — 설명회와 같음). AI 가 꺼져 있으면 지금처럼 여기서 본다
+    const genLater = isGen() && forMake && !aiOff;
+    if (def.data === 'none' && !state.body.trim() && !lookLater && !genLater) return { message: '본문을 입력하세요.', field: 'body', step: isLook() ? 'preview' : 'info' };
     // 사진 가림 관문(센터 이야기 — ../template-gate.ts photoGate): 확인 요청 · 공개 때만. 걸린 사진 칸으로 초점
     if (final) {
       const pg = photoGate({
         type,
-        template: state.template,
+        template: dbTemplate(state.template),
         images: state.images,
         cover_url: state.cover,
         template_data: tdata(),
@@ -1243,7 +1280,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       }
     }
     // 본문을 넘기면 본문 [참고] 관문(안내 글자 · 빈 [참고] — ../editor/concept-body.ts)까지 본다. 막히면 주요 정보 걸음 본문 칸의 그 자리를 고른다.
-    const gated = templateGate({ template: state.template, template_data: tdata(), body: state.body, type: typeOf(), category: state.category }, undefined, { concept: !forPreview && !forMake });
+    const gated = templateGate({ template: dbTemplate(state.template), template_data: tdata(), body: state.body, type: typeOf(), category: state.category }, undefined, { concept: !forPreview && !forMake });
     if (!gated.ok) {
       if (gated.kind === 'concept') return { message: gated.message, field: 'concept', step: 'preview' };
       if (gated.kind === 'concept_body') return { message: gated.message, field: `bodyline:${gated.start}:${gated.length}`, step: 'info' };
@@ -1420,6 +1457,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   /** 이어 쓰는 보관본의 글 종류(틀이 정함 — 설명회 틀은 설명회·간담회·행사). 틀이 없으면 모름 */
   function keptKind(): string | null {
+    // 센터 이모저모 보관본(틀 없음 · misc 표시)은 센터 이야기
+    if (resumed?.misc) return POST_TYPE_LABEL.story;
     const t = resumed?.template;
     if (!t || !(t in TEMPLATES)) return null;
     return t === 'event_notice' ? TEMPLATES.event_notice.label : POST_TYPE_LABEL[TEMPLATES[t].type];
@@ -1645,9 +1684,36 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function drawPick(): void {
     const note = h('p', { class: 'adm-help', 'aria-live': 'polite', 'data-step-note': '' });
     const sayPicked = () => {
-      note.textContent = state.template ? `${TEMPLATES[state.template].label}${eulReul(TEMPLATES[state.template].label)} 골랐습니다.` : '틀을 고르세요.';
+      note.textContent = state.template ? `${tplDef(state.template).label}${eulReul(tplDef(state.template).label)} 골랐습니다.` : '틀을 고르세요.';
     };
     const buttons: HTMLButtonElement[] = [];
+    /** 틀 단추를 눌렀다(이모저모 카드도 같은 길 — 틀 값만 화면용 MISC) */
+    const pickTpl = (code: WTemplate, type: PostType, b: HTMLButtonElement): void => {
+      if (state.template !== code) {
+        // 가리기 대상 글로 바꿀 때 가리지 않은 사진이 있으면: 묻고, 확인하면 글에서 빼고 보관함에서도 바로 지운다(PR #159 채점 A-a)
+        if (maskedPhotos(type, dbTemplate(code)) && !dropUnmasked()) return;
+        if (state.template && tplDef(state.template).type !== type) state.category = '';
+        state.template = code;
+        state.templateData = null;
+        // 다른 틀로 바꾸면 메모 채우기 표시 · 되돌리기도 버린다(칸이 달라진다)
+        resetFill();
+        if (canPickCenter(ctx) && type === 'story' && state.center_id === null) state.center_id = ctx.scope;
+        // 통합 입시정보는 통합 글만(센터 없음 — posts_scope_check · 서버 admission_hub_only)
+        if (type === 'admission') state.center_id = null;
+      }
+      for (const x of buttons) x.setAttribute('aria-pressed', String(x === b));
+      sayPicked();
+      markNav();
+      changed();
+      // W-C A1: 틀을 누르면 [다음] 없이 바로 주요 정보로(쓰던 제목 · 본문은 그대로).
+      // 설명회는 대상 학년 · 재원생 대상 칸 확인이 끝난 뒤에 연다(막음 #1 — 확인 전에는 잠금, 11초 넘기면 잠금)
+      if (code === 'event_notice' && eventCols === 'pending' && colsProbe) {
+        void colsProbe.then((ok) => {
+          settleEventCols(ok);
+          if (isEv() && step === 'pick') go('info');
+        });
+      } else go('info');
+    };
     // 통합 입시정보 틀은 원장님 틀 고르기에만(운영실에게는 묶음째 없다 — template-pick.ts templateGroups)
     // 센터 이야기 목록에서 왔으면(?from=story) 센터 이야기 묶음이 맨 위(관리자 점검 1218 F2)
     const groups = templateGroups(isOwner, fromType).map((g) => {
@@ -1666,32 +1732,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
                   disabled: !ready,
                   'data-template': t.code,
                   'data-ready': ready ? 'true' : 'false',
-                  onclick: () => {
-                    if (state.template !== t.code) {
-                      // 가리기 대상 글로 바꿀 때 가리지 않은 사진이 있으면: 묻고, 확인하면 글에서 빼고 보관함에서도 바로 지운다(PR #159 채점 A-a)
-                      if (maskedPhotos(t.type, t.code) && !dropUnmasked()) return;
-                      if (state.template && TEMPLATES[state.template].type !== t.type) state.category = '';
-                      state.template = t.code;
-                      state.templateData = null;
-                      // 다른 틀로 바꾸면 메모 채우기 표시 · 되돌리기도 버린다(칸이 달라진다)
-                      resetFill();
-                      if (canPickCenter(ctx) && t.type === 'story' && state.center_id === null) state.center_id = ctx.scope;
-                      // 통합 입시정보는 통합 글만(센터 없음 — posts_scope_check · 서버 admission_hub_only)
-                      if (t.type === 'admission') state.center_id = null;
-                    }
-                    for (const x of buttons) x.setAttribute('aria-pressed', String(x === b));
-                    sayPicked();
-                    markNav();
-                    changed();
-                    // W-C A1: 틀을 누르면 [다음] 없이 바로 주요 정보로(쓰던 제목 · 본문은 그대로).
-                    // 설명회는 대상 학년 · 재원생 대상 칸 확인이 끝난 뒤에 연다(막음 #1 — 확인 전에는 잠금, 11초 넘기면 잠금)
-                    if (t.code === 'event_notice' && eventCols === 'pending' && colsProbe) {
-                      void colsProbe.then((ok) => {
-                        settleEventCols(ok);
-                        if (isEv() && step === 'pick') go('info');
-                      });
-                    } else go('info');
-                  },
+                  onclick: () => pickTpl(t.code, t.type, b),
                 },
                 h('span', { class: 'adm-tpl__t' }, t.label),
                 // 분류 이름이 틀 이름과 같으면 오른쪽에 같은 글자를 두 번 보이지 않는다(관리자 점검 N3)
@@ -1705,8 +1746,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
               return h('li', {}, b);
             }),
         );
-      // 센터 이야기 묶음 끝 직접 쓰기 카드(Item 152 센터 이모저모, 관리자 점검 1218 F2 내신분석 · 내신 우수자): 틀이 없는 분류라 지금까지의 직접 쓰기 화면으로, 분류만 정해 둔다
+      // 센터 이야기 묶음: 틀 단추 뒤에 [센터 이모저모](틀 없는 분류지만 이 화면에서 사진 + 한 줄로 AI 글 — 원장님 요구 2026-12-16),
+      // 끝에 직접 쓰기 카드(관리자 점검 1218 F2 내신분석 · 내신 우수자): 틀이 없는 분류라 지금까지의 직접 쓰기 화면으로, 분류만 정해 둔다
       if (g.key === 'story') {
+        const mb = h(
+          'button',
+          { type: 'button', class: 'adm-tpl', 'aria-pressed': String(isMisc(state.template)), 'data-template': MISC, 'data-ready': 'true', onclick: () => pickTpl(MISC, 'story', mb) },
+          h('span', { class: 'adm-tpl__t' }, MISC_CARD.category),
+          h('span', { class: 'adm-tpl__d' }, MISC_CARD.desc),
+        );
+        buttons.push(mb);
+        list.append(h('li', {}, mb));
         list.append(
           ...DIRECT_STORY_CARDS.map((c) =>
             h(
@@ -1772,7 +1822,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   const photoBusy = () => Boolean(photos?.busy() || aiCover?.busy());
 
   function statusLine(): HTMLElement {
-    const t = state.template ? TEMPLATES[state.template] : null;
+    const t = state.template ? tplDef(state.template) : null;
     // 지금 상태 그대로(원장님이 여는 확인 대기 · 공개 소식지를 "임시저장"으로 보이지 않게)
     // 마지막으로 고친 때는 글쓰기 화면 머리(posts.ts data-post-edited)와 같은 말(../review-ui.ts editedTime)
     const saved = row ? [STATUS_LABEL[statusOf(row)], editedTime(row)].filter(Boolean).join(' · ') : '저장 안 됨';
@@ -2164,7 +2214,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   function drawInfo(focusField?: string): void {
     const type = typeOf();
-    const def = TEMPLATES[state.template as TemplateCode];
+    const def = tplDef(state.template as WTemplate);
     const form = h('form', { class: 'adm-form--page adm-post-form', novalidate: true, 'data-write-step': 'info' });
     form.addEventListener('submit', (e) => e.preventDefault());
     form.append(statusLine());
@@ -2180,7 +2230,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     fillResultSlot = null;
     pastSlot = null;
     // AI 꺼짐(F1): AI 를 붙인 틀은 맨 위에 한 번 — 직접 쓰기로 작성한다
-    if (aiOff && aiTemplate(state.template)) form.append(aiOffBox(isAdm() ? AI_OFF_TEXT.writeAdmission : AI_OFF_TEXT.write));
+    if (aiOff && hasMake(state.template)) form.append(aiOffBox(isAdm() ? AI_OFF_TEXT.writeAdmission : AI_OFF_TEXT.write));
     if (fillsMemo()) form.append(memoBox());
 
     // 통합 입시정보: 분류 · 주제 · 하고 싶은 말 + [학교 · 일정 · 참고 글 더 넣기](../editor/admission-fields.ts). 센터 칸 · 제목 칸 · 분류 고르기 칸은 없다(통합 글, 제목은 AI)
@@ -2272,7 +2322,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       }
       changed();
     });
-    const aiTitle = aiTemplate(state.template) && !aiOff;
+    const aiTitle = hasMake(state.template) && !aiOff;
     // 입시정보는 제목 칸을 두지 않는다(필수 두 칸 + 메모만 — 제목은 AI 가 쓰고 미리보기에서 고친다)
     if (!isAdm()) {
       const titleField = field('제목', titleId, title, isEv() ? (aiTitle ? AI_TEXT.eventTitleHelp : '안내 글과 일정에 같은 제목이 쓰입니다.') : aiTitle ? AI_TEXT.titleHelp : null, true);
@@ -2362,9 +2412,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             ? `안내 문장을 씁니다. 일시 · 장소 · 대상은 위 일정 칸에 넣습니다. ${aiOff ? '' : `${AI_TEXT.eventBodyEmpty} `}${BODY_HELP}`
             : state.template === 'class_look'
               ? `${aiOff ? '' : `${LOOK_TEXT.bodyEmpty} `}${BODY_HELP} ${LOOK_CONCEPT_TEXT.bodyHelp}`
-              : state.template === 'study_note'
+              : state.template === 'study_note' || isMisc(state.template)
                 ? `${aiOff ? '' : `${LOOK_TEXT.bodyEmpty} `}${BODY_HELP}`
-                : undefined,
+                : isGen()
+                  ? `${aiOff ? '' : `${AI_TEXT.generalBodyEmpty} `}${BODY_HELP}`
+                  : undefined,
       onEdit: () => {
         state.body = bodyArea.value;
         changed();
@@ -2397,7 +2449,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       onFresh: (url) => fresh.add(url),
       masked: masked(),
       // 공책 안내 한 줄(가리기 창)은 학습노트 · 우수일기 글에서만(../template-gate.ts notebookPost)
-      notebook: () => notebookPost({ type: typeOf(), template: state.template, category: state.category }),
+      notebook: () => notebookPost({ type: typeOf(), template: dbTemplate(state.template), category: state.category }),
       initialChecks: state.checks,
       onChange: (before, after) => {
         state.images = photos?.images() ?? state.images;
@@ -2415,7 +2467,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     });
     if (photos) {
       // 틀별 사진 도움말(post-template.ts TEMPLATE_PHOTOS — 일반 공지 "학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.")
-      const help = templatePhotoHelp(state.template);
+      const help = templatePhotoHelp(dbTemplate(state.template));
       if (help) photos.el.querySelector('legend')?.after(h('p', { class: 'adm-help', 'data-photo-help': '' }, help));
       drops = dropNotes(() => original);
       photos.el.append(drops.photos, drops.cover);
@@ -2427,7 +2479,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (photos && isOwner && !masked() && !aiOff) {
       const panel = aiCoverPanel({
         supabase: ctx.supabase,
-        request: () => buildImageRequest({ center_id: state.center_id, post_id: row?.id ?? null, template: state.template, category: state.category, title: state.title }),
+        request: () => buildImageRequest({ center_id: state.center_id, post_id: row?.id ?? null, template: dbTemplate(state.template), category: state.category, title: state.title }),
         centerId: () => state.center_id,
         cover: () => state.cover,
         setCover: (url) => {
@@ -2498,7 +2550,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       draftBtn(),
       // 설명회·간담회·행사: 본문을 직접 썼으면 지금처럼 미리보기로(직접 쓰는 길 그대로), 비었으면 만들기 걸음(AI — 관리자 점검 1220 (가) 2)
       // 본문을 직접 쓴 설명회 · 학습노트는 만들기 걸음을 건너뛴다(직접 쓰기 길의 걸음 수 그대로 — PR #288 채점 감점 "걸음 +1")
-      btn('다음', 'next', () => leave(aiTemplate(state.template) && !((isEv() || state.template === 'study_note') && state.body.trim()) ? 'make' : 'preview'), true),
+      // 일반 공지도 같다(본문을 직접 썼으면 미리보기로 — 원장님 요구 2026-12-16)
+      btn('다음', 'next', () => leave(hasMake(state.template) && !((isEv() || isGen() || state.template === 'study_note' || isMisc(state.template)) && state.body.trim()) ? 'make' : 'preview'), true),
     ].filter((b): b is HTMLButtonElement => b !== null);
     root.append(form);
     mountFooter(form, footer(buttons));
@@ -2782,7 +2835,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     });
     // 자료로 만들기에서 넘어온 사진 후보: 소식지에는 사진 칸이 없어 쓰지 않는다 — 말없이 사라지지 않게 한 줄(후보는 그대로 두어 [이전]으로 다른 종류를 고르면 다시 보인다)
     const usable = docPics.filter((p) => !p.bad).length;
-    if (usable) form.append(h('p', { class: 'adm-lock-note', role: 'note', 'data-doc-pics-unused': String(usable) }, DOC_PHOTO_TEXT.unused(usable, TEMPLATES[state.template as TemplateCode].label)));
+    if (usable) form.append(h('p', { class: 'adm-lock-note', role: 'note', 'data-doc-pics-unused': String(usable) }, DOC_PHOTO_TEXT.unused(usable, tplDef(state.template as WTemplate).label)));
     form.append(nl.el);
     const leave = (to: StepKey) => {
       if (nl) state.templateData = nl.data();
@@ -2885,7 +2938,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         'section',
         { class: 'adm-section', 'aria-labelledby': 'write-ai' },
         h('h2', { class: 'adm-h2', id: 'write-ai' }, AI_TEXT.section),
-        h('p', { class: 'adm-help', 'data-ai-intro': '' }, isAdm() ? ADM_TEXT.aiIntro : isEv() ? AI_TEXT.eventIntro : AI_TEXT.intro),
+        h('p', { class: 'adm-help', 'data-ai-intro': '' }, isAdm() ? ADM_TEXT.aiIntro : isEv() ? AI_TEXT.eventIntro : isGen() ? AI_TEXT.generalIntro : AI_TEXT.intro),
         // 입시정보: 하고 싶은 말 · 참고 자료는 주요 정보 걸음의 입시정보 칸에 있다(같은 화면 메모리 — 두 곳에 칸을 두지 않음)
         isAdm()
           ? h('p', { class: 'adm-help', 'data-adm-memo-where': '' }, ADM_TEXT.memoWhere, ' ', h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info', 'adm:memo') }, '주요 정보 고치기'))
@@ -2981,6 +3034,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   /** 첫 줄(수업 살펴보기 '어떤 수업' · 학습노트 '좋은 점') */
   function lookFirstLine(): unknown {
+    // 센터 이모저모: AI 에게 전할 말 첫 줄(../ai-look.ts splitMiscMemo — 서버 data.line)
+    if (isMisc(state.template)) return splitMiscMemo(ai.memo).line;
     return state.template === 'study_note'
       ? factsValue('study_note', factsFrom('study_note', state.templateData)).strength
       : factsValue('class_look', factsFrom('class_look', state.templateData)).lesson;
@@ -2988,7 +3043,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 사진 수가 AI 로 보낼 수 있는 범위 밖인가(수업 살펴보기는 모자랄 때만, 학습노트는 1~6장) */
   function lookPhotosOff(n: number): boolean {
     const r = lookPhotoRange(lookTpl());
-    return n < r.min || (lookTpl() === 'study_note' && n > r.max);
+    return n < r.min || (lookPhotoCapped(lookTpl()) && n > r.max);
   }
 
   function drawLookMake(): void {
@@ -3017,11 +3072,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     memo.addEventListener('input', () => {
       ai.memo = memo.value;
       showMasked();
-      thin.hidden = lookLines(state.templateData, ai.memo, lookTpl()) > 0;
+      thin.hidden = lookLines(state.templateData, ai.memo, lookTpl()) > 0 || isMisc(state.template);
     });
     fillAsks();
     const lines = lookLines(state.templateData, ai.memo, lookTpl());
-    const thin = h('p', { class: 'adm-lock-note', 'data-look-thin': '', hidden: lines > 0 }, t.thin);
+    // 센터 이모저모는 칸이 메모 하나라 "자료 적음" 줄을 두지 않는다(첫 줄 안내는 칸 도움말 — 360 첫 화면에 [AI 로 글 만들기]가 보이게)
+    const thin = h('p', { class: 'adm-lock-note', 'data-look-thin': '', hidden: lines > 0 || isMisc(state.template) }, t.thin);
     const photosN = (photos?.images() ?? state.images).length;
     // 사진이 모자라면(관리자 점검 1220 (가) 8) "사진 n장으로 글을 만듭니다" · [AI 로 글 만들기] 대신 처음부터 모자란 까닭과 사진 칸으로 가는 단추
     const fewPhotos = lookPhotosOff(photosN);
@@ -3302,7 +3358,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     const t = lookText(lookTpl());
     const lesson = lookFirstLine();
-    if (typeof lesson !== 'string' || !lesson) return showProblem({ message: t.needLesson, field: 'facts', step: 'info' });
+    // 센터 이모저모의 한 줄은 만들기 걸음의 AI 에게 전할 말 칸에 있다(부르지 않고 그 칸으로 — 횟수를 쓰지 않음)
+    if (typeof lesson !== 'string' || !lesson) return isMisc(state.template) ? fail(t.needLesson, root.querySelector<HTMLElement>('[data-field="memo"]')) : showProblem({ message: t.needLesson, field: 'facts', step: 'info' });
     if (lookPhotosOff(state.images.length)) return showProblem({ message: t.needPhotos(state.images.length), field: 'photos', step: 'info' });
     const unmasked = lookUnmasked();
     if (unmasked) return showProblem({ message: t.unmasked(unmasked), field: 'photos', step: 'info' });
@@ -3548,6 +3605,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (classes) state.templateData = { ...classes.data() };
     const lastOk = ai.result !== null && ai.result.kind !== 'failed';
     // 입시정보: 분류 · 주제 · 학교 · 일정(무엇 · 덧붙임만) · 요점 · 참고 자료 — 날짜 · 시간 · 출처는 보내지 않는다(../ai-write.ts aiData)
+    // 일반 공지는 메모가 자료의 전부다 — 비었으면 부르지 않고 메모 칸으로(서버 general_no_memo · 횟수를 쓰지 않음)
+    if (tpl === 'general_notice' && !ai.memo.trim()) return fail(AI_TEXT.generalNoMemo, root.querySelector<HTMLElement>('[data-field="memo"]'));
     const { request, names, asks, allowTerms } = aiRequest(tpl, ai.memo, lastOk ? ai.again : '');
     // 사람 이름 의심에 모두 답해야 보낸다(PR #89 4차) — 답하지 않은 낱말이 있으면 묻고 멈춘다(횟수를 쓰지 않음)
     ai.asks = asks;
@@ -3823,7 +3882,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const { error } = await ctx.supabase.from('post_sources').upsert(
         {
           post_id: row.id,
-          input: { template: state.template, extract: ext ?? { lost: true } },
+          input: { template: dbTemplate(state.template), extract: ext ?? { lost: true } },
           memo: null,
           ai_output: { run_id: used.run_id, run_ids: used.run_ids, title: used.title, summary: used.summary, body: used.body, passed: used.passed, hits: used.hits, from: 'extract' },
         },
@@ -3909,7 +3968,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       });
       return field(label, id, el, help, key === 'title');
     };
-    const def = TEMPLATES[state.template as TemplateCode];
+    const def = tplDef(state.template as WTemplate);
     // 본문: 주요 정보 걸음과 같은 서식 버튼 조각. [사진]은 사진 칸이 있는 주요 정보 걸음으로 가서 고르기 창을 연다(다 올리면 본문 끝에 넣고 이 걸음으로 돌아온다).
     const bodyBox = bodyField({
       value: state.body,
@@ -4030,7 +4089,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     mountFooter(
       wrap,
       footer([
-        btn('이전', 'prev', () => go(aiTemplate(state.template) ? 'make' : 'info')),
+        btn('이전', 'prev', () => go(hasMake(state.template) ? 'make' : 'info')),
         ...(fixing() || asking() ? [] : [btn('임시저장', 'draft', () => void saveDraftToServer())]),
         btn('다음', 'next', () => {
           const p = problems(false);
@@ -4148,7 +4207,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   function drawReport(report: HTMLElement, hits: CheckHit[], p: Problem | null): void {
     const month = isNl() ? nlMonth() : '';
-    const tcheck = validateTemplate({ template: state.template, template_data: tdata(), newsletter_month: month ? `${month}-01` : null });
+    const tcheck = validateTemplate({ template: dbTemplate(state.template), template_data: tdata(), newsletter_month: month ? `${month}-01` : null });
     const redraw = () =>
       void runCheck().then((x) => {
         drawReport(report, x.hits, x.p);
@@ -4178,7 +4237,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       );
     }
     if (isEv()) {
-      const g = templateGate({ template: state.template, template_data: tdata() });
+      const g = templateGate({ template: dbTemplate(state.template), template_data: tdata() });
       items.push(
         h(
           'ul',
@@ -4527,7 +4586,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
 
   function summaryCard(withCancel: boolean): HTMLElement {
-    const t = state.template ? TEMPLATES[state.template] : null;
+    const t = state.template ? tplDef(state.template) : null;
     const st = statusOf(row);
     const meta = [POST_TYPE_LABEL[typeOf()], state.category || t?.categoryLabel, typeOf() === 'admission' ? '' : state.center_id ? ctx.centerName(state.center_id) : '통합'].filter(Boolean).join(' · ');
     return h(
@@ -4572,7 +4631,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   async function save(action: 'draft' | 'request' | 'publish' | 'fix-publish'): Promise<Row | null> {
     // 준비 중 틀은 어느 길로 와도 저장하지 않는다(W1 — problems 와 같은 함수)
-    const soon = templateBlockText(state.template);
+    const soon = templateBlockText(dbTemplate(state.template));
     if (soon) {
       fail(soon);
       return null;
@@ -4604,7 +4663,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ...(month ? { newsletter_month: `${month}-01` } : {}),
     };
     // 틀은 새 글에서만 보낸다(고칠 때 template 칸을 보내지 않아 트리거 posts_template_lock 과 어긋나지 않는다).
-    const result = row ? await updatePostIfSame(ctx.supabase, row, payload) : await ctx.supabase.from('posts').insert({ ...payload, template: state.template }).select('*').single();
+    const result = row ? await updatePostIfSame(ctx.supabase, row, payload) : await ctx.supabase.from('posts').insert({ ...payload, template: dbTemplate(state.template) }).select('*').single();
     if (result.error) {
       storeNow();
       // 같은 센터 · 같은 달 소식지(유일 색인): 그 사이 다른 곳에서 만들었다. DB 오류 문구 대신 그 글을 여는 안내를 보인다.
@@ -4636,7 +4695,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     autosaveText = '';
     state = fromRow(saved);
     original = { cover: state.cover, images: state.images, files: state.files };
-    history.replaceState(null, '', `/admin/write/?id=${saved.id}${fromQuery()}`);
+    history.replaceState(null, '', `/admin/write/?id=${saved.id}${fromQuery()}${isMisc(state.template) ? '&misc=1' : ''}`);
     return saved;
   }
 
