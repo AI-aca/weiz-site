@@ -1,5 +1,5 @@
 /**
- * 실제 AI 시험 한 판 돌리기 — 설명회 · 행사(event_notice) · 학습노트(study_note) · 일반 공지(general_notice) · 센터 이모저모(center_misc).
+ * 실제 AI 시험 한 판 돌리기 — 설명회 · 행사(event_notice) · 학습노트(study_note) · 일반 공지(general_notice) · 센터 이모저모(center_misc) · 소식지(newsletter).
  *   12-21 판: E1 · E2 · N1 · N2(원장님 승인 2026-12-21, 유료 호출 4번 — 장부 live-ledger.json). 12-22 판: G1 · G2 · M1 · M2 · N1 · N2(fixtures.mjs).
  * 수업 살펴보기 도구(../class-look-trial/)와 같은 안전장치를 쓰고 그 도구의 동작 · 장부는 바꾸지 않는다(장부 줄 함수만 불러 씀).
  *
@@ -45,6 +45,8 @@ const EVENT_CATEGORY = '설명회·간담회·행사';
 /** 일반 공지 분류(post-template.ts general_notice categoryLabel) · 센터 이모저모 분류(틀 없는 글 — handler.ts CENTER_MISC_CATEGORY) */
 const GENERAL_CATEGORY = '일반 공지';
 const MISC_CATEGORY = '센터 이모저모';
+/** 소식지 분류(post-template.ts newsletter categoryLabel) */
+const NEWSLETTER_CATEGORY = '소식지';
 /** 판 이름(--ledger) 꼴 */
 const LEDGER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
@@ -289,6 +291,21 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
           images: [],
           status: 'draft',
           template_data: f.facts ?? null,
+        });
+      } else if (f.template === 'newsletter') {
+        // 소식지: 입력 자료(NlInput)를 채운 임시 글 · 소식지 달(그 달 1일). 서버는 일정 · 카드 · 자료 글 · 메모를 요청에서 읽는다
+        rep.postId = await backend.createPost({
+          type: 'notice',
+          center_id: centerId,
+          category: NEWSLETTER_CATEGORY,
+          template: 'newsletter',
+          title: `[시험] ${f.id} 소식지`,
+          summary: null,
+          body: '',
+          images: [],
+          status: 'draft',
+          newsletter_month: `${f.nl.month}-01`,
+          template_data: f.nl,
         });
       } else {
         // 노트 · 이모저모 사진: 처음 한 번만 올리고 다시 돌리면 그 주소를 쓴다
