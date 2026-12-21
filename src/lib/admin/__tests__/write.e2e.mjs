@@ -226,8 +226,12 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
           await page.locator(`[data-fact-error="${t.need.key}"]:not([hidden])`).waitFor();
           assert.equal(await page.getByText('제목을 입력하세요.').count(), 0, `${t.label} 2걸음에서 제목을 요구함`);
         } else {
-          await page.locator('[data-field-error]').getByText('제목을 입력하세요.').waitFor();
-          assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'title');
+          // 일반 공지(원장님 요구 2026-12-16): 제목 · 본문을 비우고 [다음] → 만들기 걸음(AI 로 만들 수 있어 막지 않는다 — 설명회와 같음).
+          // AI 를 부르지 않고 [이전]으로 돌아와 직접 쓴다(본문을 쓰면 [다음]은 만들기 걸음을 건너 미리보기로)
+          await page.locator('[data-write-step="make"]').waitFor();
+          assert.equal(await page.locator('[data-field-error]').count(), 0, '일반 공지 빈 칸 [다음]에 오류 문구');
+          await page.getByRole('button', { name: '이전', exact: true }).click();
+          await page.locator('[data-write-step="info"]').waitFor();
         }
         await page.getByLabel('제목').fill(`[가짜] ${t.label} 시험 글`);
         if (t.auto) {
@@ -260,8 +264,6 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
           await page.locator('[data-write-step] [data-field="body"]').fill(`가짜 시험 본문입니다. ${t.label}`);
           if (needPhotos(t.code).length) await passMask(page, needPhotos(t.code));
         } else {
-          await page.getByRole('button', { name: '다음', exact: true }).click();
-          await page.locator('[data-field-error]').getByText('본문을 입력하세요.').waitFor();
           await page.locator('[data-write-step] [data-field="body"]').fill(`가짜 시험 본문입니다. ${t.label}`);
           if (needPhotos(t.code).length) await passMask(page, needPhotos(t.code));
         }
@@ -376,7 +378,8 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     for (const t of READY) assert.equal(await page.locator(`[data-template="${t.code}"]`).isDisabled(), false, `${t.code} 를 누를 수 없습니다`);
     assert.equal(await page.locator('[data-template="newsletter"]').isDisabled(), false, '소식지를 누를 수 없습니다');
     assert.doesNotMatch(await page.locator('[data-template="newsletter"]').textContent(), /준비 중입니다/);
-    assert.equal(await page.locator('[data-template]').count(), 8);
+    // 틀 8개 + [센터 이모저모](틀 값은 화면용 center_misc — 원장님 요구 2026-12-16)
+    assert.equal(await page.locator('[data-template]').count(), 9);
     assert.equal(await stepNow(page), 'pick');
   });
 
@@ -960,24 +963,27 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     }
   });
 
-  await scenario('W5 걸음을 넘기면 새 걸음 제목에 초점 · 화면 읽기 도구에 "4단계 중 N단계" 알림', async () => {
+  // 일반 공지는 만들기(AI) 걸음이 더해져 5단계다(원장님 요구 2026-12-16) — 본문을 직접 쓰면 만들기 걸음을 건너 미리보기로
+  await scenario('W5 걸음을 넘기면 새 걸음 제목에 초점 · 화면 읽기 도구에 "5단계 중 N단계" 알림', async () => {
     const page = await newPage(360);
     await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
     await page.goto(`${base}/admin/write/?from=notice`);
     await page.locator('[data-template="general_notice"]').click();
     const now = () => page.evaluate(() => ({ title: document.activeElement?.hasAttribute('data-step-title') ? document.activeElement.textContent : document.activeElement?.tagName, say: document.querySelector('[data-step-announce]')?.textContent }));
-    assert.deepEqual(await now(), { title: '4단계 중 2단계 주요 정보', say: '4단계 중 2단계 주요 정보' });
+    assert.deepEqual(await now(), { title: '5단계 중 2단계 주요 정보', say: '5단계 중 2단계 주요 정보' });
     await page.getByLabel('제목').fill('[가짜] 초점 시험');
     await page.locator('[data-write-step] [data-field="body"]').fill('가짜 시험 본문');
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.locator('[data-write-step="preview"]').waitFor();
-    assert.deepEqual(await now(), { title: '4단계 중 3단계 미리보기', say: '4단계 중 3단계 미리보기' });
+    assert.deepEqual(await now(), { title: '5단계 중 4단계 미리보기', say: '5단계 중 4단계 미리보기' });
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.locator('[data-write-step="request"]').waitFor();
-    assert.deepEqual(await now(), { title: '4단계 중 4단계 확인 요청', say: '4단계 중 4단계 확인 요청' });
+    assert.deepEqual(await now(), { title: '5단계 중 5단계 확인 요청', say: '5단계 중 5단계 확인 요청' });
     await page.getByRole('button', { name: '이전' }).click();
-    assert.equal((await now()).title, '4단계 중 3단계 미리보기');
-    // 검사에 걸려 앞 걸음으로 가면 걸린 칸에 초점
+    assert.equal((await now()).title, '5단계 중 4단계 미리보기');
+    // 검사에 걸려 앞 걸음으로 가면 걸린 칸에 초점(미리보기 [이전]은 만들기 걸음 — AI 를 붙인 틀과 같음 — 한 번 더 [이전]으로 주요 정보)
+    await page.getByRole('button', { name: '이전' }).click();
+    await page.locator('[data-write-step="make"]').waitFor();
     await page.getByRole('button', { name: '이전' }).click();
     await page.getByLabel('제목').fill('');
     await page.getByRole('button', { name: '다음', exact: true }).click();
