@@ -1634,6 +1634,32 @@ test('예약 네 곳: 3초 안에 누르고 기다리는 동안 관심 분야 �
   }
 });
 
+// 글 안 창 접수 화면의 제목이 창 윗줄 밑으로 잘리지 않는다(마지막 훑어보기 1221b G1): 센터 전화 줄 · [센터 전화 걸기]가 붙어 접수 화면이 길 때(시험 사이트 상태),
+// 양식을 내려 [예약하기]를 누른 자리의 스크롤이 남아 제목이 윗줄 밑에 들어갔다. 접수 화면은 맨 위(제목)부터 보인다
+test('글 안 창: 센터 전화 줄이 있어 접수 화면이 길어도 제목 "진단 테스트 예약"이 창 윗줄 아래에 다 보임 · 360 · 1280(1221b G1)', async () => {
+  for (const width of [360, 1280]) {
+    const place = FIVE.find((p) => p.key === 'post');
+    const { page, form, context, posts, errors } = await openFive(place, 'test', { phone: '032-831-1552 / 1553' }, { width }); // 시험 사이트 송도와 같은 꼴(두 번호 — 안내가 한 줄 길어진다)
+    // 360 은 키 작은 휴대전화(640px)로 — 접수 화면이 창보다 길어 남은 스크롤이 제목을 가린다
+    if (width === 360) await page.setViewportSize({ width, height: 640 });
+    await form.locator('[data-submit]').click();
+    await page.locator('dialog.pmodal [data-booking-result]:not([hidden]) [data-center-phone-link]').waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
+    assert.equal(posts.length, 1, `${width}: 한 번 접수`);
+    const m = await page.evaluate(() => {
+      const bar = document.querySelector('dialog.pmodal .pmodal__bar').getBoundingClientRect();
+      const title = document.querySelector('dialog.pmodal #pmodal-title');
+      const r = title.getBoundingClientRect();
+      return { barBottom: bar.bottom, top: r.top, text: title.textContent.trim(), scrollTop: document.querySelector('dialog.pmodal .pmodal__body').scrollTop };
+    });
+    await shot(page, `done-title-post-${width}.png`);
+    assert.equal(m.text, '진단 테스트 예약', `${width}: 제목`);
+    assert.equal(m.scrollTop, 0, `${width}: 접수 화면은 맨 위부터(남은 스크롤 ${m.scrollTop}px)`);
+    assert.ok(m.top >= m.barBottom - 0.5, `${width}: 제목 윗끝(${m.top}px)이 창 윗줄 아래끝(${m.barBottom}px) 밑에 — 잘림(스크롤 ${m.scrollTop}px)`);
+    assert.deepEqual(errors, [], `${width}`);
+    await context.close();
+  }
+});
+
 // 예약 안내 단추 꼴(총괄 결정, PR #286 재채점 B2): 768 미만은 실패 안내 · 접수 뒤 모두 줄 꽉(오른쪽 빈 곳 ≤ 상자 오른쪽 안쪽 여백 + 테두리 —
 // 상자 여백이 달라 px 는 다를 수 있다), 768 이상은 둘이 같은 폭(±1px). 글 안 창은 768 미만에서 화면을 거의 채우고 그 위에서는 560px 넘게 넓다
 test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창) [센터 전화 걸기]: 768 미만 둘 다 줄 꽉, 768 이상 같은 폭 — 320 · 360 · 412 · 540 · 768 · 1280(PR #286 채점 B1 · B2)', async () => {
