@@ -144,6 +144,8 @@ async function miscOpenMake(page, base, id) {
   assert.equal(await stepNow(page), 'make');
 }
 const memoField = (page) => page.getByLabel(WANT.memoLabel);
+/** 메모 칸 이름표의 (필수) · (선택) 표시(비우면 만들지 않는 틀은 (필수) — 1221b G2) */
+const memoMark = (page) => memoField(page).evaluate((el) => document.querySelector(`label[for="${el.id}"] .adm-req`)?.textContent.trim() ?? null);
 
 export async function aiMoreScenarios({ scenario, newPage, ref, base }) {
   await mkdir(OUT, { recursive: true });
@@ -255,6 +257,7 @@ export async function aiMoreScenarios({ scenario, newPage, ref, base }) {
     const tables = { posts: [], post_sources: [] };
     const log = await mock(page, ref, { admin: MANAGER, tables, keepInserts: true, functions: { 'ai-write': aiFn(tables) } });
     await genToMake(page, base);
+    assert.equal(await memoMark(page), '(필수)', '일반 공지: 비우면 만들지 않는데 (선택)으로 보임');
     await makeBtn(page).click();
     // 칸 아래 오류 글(../field-error.ts — 칸에 보이면 아래 상자는 숨는다)
     await page.locator('[data-field-error]', { hasText: WANT_MORE.generalNoMemo }).waitFor();
@@ -456,6 +459,7 @@ export async function aiMoreScenarios({ scenario, newPage, ref, base }) {
     const tables = { posts: [miscRow(75)], post_sources: [] };
     const log = await mock(page, ref, { admin: MANAGER, tables, functions: { 'ai-write': aiFn(tables) } });
     await miscOpenMake(page, base, 75);
+    assert.equal(await memoMark(page), '(필수)', '센터 이모저모: 한 줄 없이 만들지 않는데 (선택)으로 보임');
     await makeBtn(page).click();
     await page.locator('[data-field-error]', { hasText: WANT_MORE.miscNoLine }).waitFor();
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'memo', '메모 칸으로 가지 않음');

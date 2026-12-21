@@ -2942,7 +2942,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         // 입시정보: 하고 싶은 말 · 참고 자료는 주요 정보 걸음의 입시정보 칸에 있다(같은 화면 메모리 — 두 곳에 칸을 두지 않음)
         isAdm()
           ? h('p', { class: 'adm-help', 'data-adm-memo-where': '' }, ADM_TEXT.memoWhere, ' ', h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info', 'adm:memo') }, '주요 정보 고치기'))
-          : field(AI_TEXT.memoLabel, memoId, memo, AI_TEXT.memoHelp, false),
+          : // 일반 공지는 비우면 만들지 않는다(generalNoMemo) — 칸 이름도 (필수)(마지막 훑어보기 1221b G2). 다른 틀은 (선택)
+            field(AI_TEXT.memoLabel, memoId, memo, AI_TEXT.memoHelp, isGen()),
         maskedNote,
         h('p', { class: 'adm-help', 'data-ai-tries': String(ai.left) }, AI_TEXT.tries(ai.left)),
         askSlot,
@@ -3096,7 +3097,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             )
           : h('p', { class: 'adm-help', 'data-ai-intro': '' }, t.intro(photosN, lines)),
         thin,
-        field(t.memoLabel, memoId, memo, t.memoHelp, false),
+        // 센터 이모저모는 첫 줄(한 줄)이 없으면 만들지 않는다(needLesson) — (필수). 수업 살펴보기 · 학습노트는 (선택)(1221b G2)
+        field(t.memoLabel, memoId, memo, t.memoHelp, isMisc(state.template)),
         maskedNote,
         h('p', { class: 'adm-help', 'data-ai-tries': String(ai.left) }, t.tries(ai.left)),
         askSlot,
