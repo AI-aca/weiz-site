@@ -339,7 +339,7 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
   <div class="bf-result" data-booking-result tabindex="-1" hidden>
     <p class="bf-result__title">예약이 접수되었습니다.</p>
     <p class="bf-result__body">
-      <span data-center-name>{preset?.name ?? '센터'}</span>에서 확인 후 약 1~2일 이내에 연락드립니다.
+      <span data-center-name>{preset?.name ?? '센터'}</span>에서 확인 후 영업일 기준 1~2일 이내에 연락드립니다.
     </p>
     {/* 방금 보낸 내용(센터 · 예약 종류 · 학생 이름 · 희망 날짜 · 시간 또는 일정 · 일시 · 장소) — 화면에만 그린다(주소 · 저장소에 남기지 않음, lib/booking-more.ts) */}
     <dl class="bf-summary" data-booking-summary hidden></dl>

@@ -78,7 +78,12 @@ Deno.serve(async (req: Request) => {
       return error || !data.user ? null : data.user.id;
     },
     async admin(id) {
-      return must(await user.from('admins').select('role,center_id,is_active').eq('id', id).maybeSingle()) as { role: string; center_id: string | null; is_active: boolean } | null;
+      const row = must(await user.from('admins').select('role,center_id,is_active').eq('id', id).maybeSingle()) as { role: string; center_id: string | null; is_active: boolean } | null;
+      if (!row || row.role !== 'manager') return row;
+      // 더 맡은 센터(묶음 MC admin_centers, 자기 줄만 읽힘 — ai-write/index.ts 와 같음). 표가 없는 DB(PGRST205 · 42P01)는 빈 목록, 그 밖의 오류는 던진다
+      const extra = await user.from('admin_centers').select('center_id').eq('admin_id', id);
+      if (extra.error && extra.error.code !== 'PGRST205' && extra.error.code !== '42P01') throw new Error('db');
+      return { ...row, extra_center_ids: extra.error ? [] : ((extra.data ?? []) as { center_id: string }[]).map((r) => r.center_id) };
     },
     async centerName(centerId) {
       const row = must(await user.from('centers').select('name').eq('id', centerId).maybeSingle()) as { name?: unknown } | null;

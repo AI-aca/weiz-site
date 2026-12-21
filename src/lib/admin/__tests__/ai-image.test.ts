@@ -170,6 +170,9 @@ test('응답 읽기: 통과 · 불합격 · 실패 · HTTP 401 · 404(배포 전
   assert.equal(lim.kind === 'failed' && lim.message, IMAGE_POST_LIMIT_TEXT);
   const own = readImageResponse({ ok: false, reason: 'error', code: 'owner_only' });
   assert.equal(own.kind === 'failed' && own.message, 'AI 대표 이미지 만들기는 총괄 관리자만 쓸 수 있습니다.');
+  // 센터 관리자가 남의 센터 · 통합 글(원장님 결정 2026-12-21)
+  const other = readImageResponse({ ok: false, reason: 'error', code: 'not_own_center' });
+  assert.equal(other.kind === 'failed' && other.message, '자기 센터 글에서만 AI 대표 이미지를 만들 수 있습니다.');
   const day = readImageResponse({ ok: false, reason: 'limit_ours', code: 'ai_limit_user' });
   assert.equal(day.kind === 'failed' && day.message, IMAGE_FAIL_TEXT.limit_ours);
   const auth = readImageResponse({ ok: true }, 401);

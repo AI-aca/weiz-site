@@ -36,7 +36,7 @@
  * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs, 설명회 event.e2e.mjs).
  */
 import { hideScope, markNavHref, onUnmount, type AdminContext, type Mount } from '../boot';
-import { canPickCenter, ownCenterOr, pickableCenters } from '../my-centers';
+import { canPickCenter, managesCenter, ownCenterOr, pickableCenters } from '../my-centers';
 import { errorText, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
 import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
@@ -1811,7 +1811,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   let classes: ClassPanel | null = null;
   let facts: StoryFields | null = null;
   let photos: Photos | null = null;
-  /** AI 대표 이미지(W-J, 원장님만 — 사진 칸 안) */
+  /** AI 대표 이미지(W-J, 총괄 · 맡은 센터 글의 센터 관리자 — 사진 칸 안) */
   let aiCover: { busy: () => boolean; redraw: () => void } | null = null;
   /**
    * 지금 대표가 AI 글(cover_index)로 자동 지정한 것인가(Item 147 후속 — 화면 메모리만). 사람이 [대표로] · [대표 해제] · [빼기]로 바꾸면 false.
@@ -2473,10 +2473,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       photos.el.append(drops.photos, drops.cover);
       drops.update({ cover: state.cover, images: state.images, files: state.files }, publishedOnce(row) && !askMode);
     }
-    // AI 대표 이미지(W-J): 원장님에게만 사진 칸 안에 붙인다(운영실에게는 단추 자체가 없다). 대표로 쓸 때만 올린다.
+    // AI 대표 이미지(W-J): 총괄 관리자 · 맡은 센터 글의 센터 관리자에게 사진 칸 안에 붙인다(원장님 결정 2026-12-21 — 통합 · 남의 센터 글은 없음). 대표로 쓸 때만 올린다.
     aiCover = null;
     // 사진이 가리기를 거치는 글(센터 이야기)은 대표 이미지도 가린 사진에서만 고른다(AI 대표 이미지 없음 — 계획서 Kc7Lq2Wx9Tn4Rb8 7-1)
-    if (photos && isOwner && !masked() && !aiOff) {
+    if (photos && (isOwner || managesCenter(ctx.admin, state.center_id)) && !masked() && !aiOff) {
       const panel = aiCoverPanel({
         supabase: ctx.supabase,
         request: () => buildImageRequest({ center_id: state.center_id, post_id: row?.id ?? null, template: dbTemplate(state.template), category: state.category, title: state.title }),

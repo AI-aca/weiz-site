@@ -1,5 +1,5 @@
 /**
- * AI 대표 이미지 호출부(W-J, wij-prep.md 2-1 · 2-2). 원장님 글 만들기 화면(screens/write.ts)이 쓴다.
+ * AI 대표 이미지 호출부(W-J, wij-prep.md 2-1 · 2-2). 글 만들기 화면(screens/write.ts — 총괄 · 맡은 센터 글의 센터 관리자)이 쓴다.
  *
  * - 서버 함수 ai-image 를 부른다(supabase.functions.invoke). 그림 지시는 서버에만 있다(이 파일은 지시를 모른다).
  *   요청에는 센터 · 글 번호 · 틀 · 분류 · 제목 힌트만 보낸다. 서버는 힌트로 분위기 하나만 고르고 원문 글자를 그림 지시에 넣지 않는다.
@@ -54,7 +54,10 @@ export const IMAGE_FAIL_TEXT: Readonly<Record<ImageFailReason, string>> = {
   error: '그림을 만들지 못했습니다. 다시 누르거나 기본 이미지를 쓰세요.',
 };
 export const IMAGE_POST_LIMIT_TEXT = `이 글의 AI 대표 이미지는 ${MAX_IMAGE_TRIES}번까지 만들 수 있습니다. 사진을 직접 올리거나 기본 이미지를 쓰세요.`;
+/** 옛 서버(설치 전)의 owner_only 응답 글 */
 export const IMAGE_OWNER_ONLY_TEXT = 'AI 대표 이미지 만들기는 총괄 관리자만 쓸 수 있습니다.';
+/** 센터 관리자가 남의 센터 글 · 통합 글에서 부름(서버 not_own_center — supabase/functions/ai-image/handler.ts 와 같은 글) */
+export const IMAGE_NOT_OWN_CENTER_TEXT = '자기 센터 글에서만 AI 대표 이미지를 만들 수 있습니다.';
 
 /** 불합격 까닭(서버 handler.ts Flag 와 같은 낱말) */
 export const FLAG_TEXT: Readonly<Record<ImageFlag, string>> = {
@@ -81,6 +84,7 @@ export function rejectedText(flags: readonly ImageFlag[]): string {
 export function imageFailText(r: { reason: ImageFailReason; code?: string }): string {
   if (r.code === 'limit_post') return IMAGE_POST_LIMIT_TEXT;
   if (r.code === 'owner_only') return IMAGE_OWNER_ONLY_TEXT;
+  if (r.code === 'not_own_center') return IMAGE_NOT_OWN_CENTER_TEXT;
   return IMAGE_FAIL_TEXT[r.reason] ?? IMAGE_FAIL_TEXT.error;
 }
 

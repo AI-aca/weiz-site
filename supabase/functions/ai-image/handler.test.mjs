@@ -8,12 +8,14 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { CHECK_MODEL, MAX_PER_POST, MODEL, PROMPT_VERSION, PURPOSE, RUN_TEMPLATE } from './config.ts';
 import { FAKE_IMAGE_PNG } from './fake.ts';
-import { beginFailure, bodyTooLargeResult, handle, INACTIVE_ADMIN_MESSAGE, LOG_MAX_BYTES, logBytes, OWNER_ONLY_MESSAGE, POST_LIMIT_MESSAGE } from './handler.ts';
+import { beginFailure, bodyTooLargeResult, handle, INACTIVE_ADMIN_MESSAGE, LOG_MAX_BYTES, logBytes, NOT_OWN_CENTER_MESSAGE, OWNER_ONLY_MESSAGE, POST_LIMIT_MESSAGE } from './handler.ts';
 
 const OWNER = 'u-owner';
 const ADMINS = {
   [OWNER]: { role: 'owner', center_id: null, is_active: true },
   'u-songdo': { role: 'manager', center_id: 'songdo', is_active: true },
+  // 더 맡은 센터(묶음 MC admin_centers): 대표 센터 송도 + 청라
+  'u-multi': { role: 'manager', center_id: 'songdo', is_active: true, extra_center_ids: ['cheongna'] },
   'u-viewer': { role: 'viewer', center_id: 'songdo' },
   'u-off-owner': { role: 'owner', center_id: null, is_active: false },
 };
@@ -25,7 +27,7 @@ function world(over = {}) {
   const w = { begins: [], finishes: [], fetches: [], logs: [], runs: { 7: 0, 8: 0, 9: 0, ...(over.runs ?? {}) }, beginReply: { data: { run_id: 61, tries_left: null }, error: null }, finishReply: { error: null }, ...over };
   w.deps = {
     env: over.env ?? { AI_IMAGE_MODE: 'fake' },
-    userId: async (h) => ({ 'Bearer t-owner': OWNER, 'Bearer t-songdo': 'u-songdo', 'Bearer t-viewer': 'u-viewer', 'Bearer t-off-owner': 'u-off-owner' })[h] ?? null,
+    userId: async (h) => ({ 'Bearer t-owner': OWNER, 'Bearer t-songdo': 'u-songdo', 'Bearer t-multi': 'u-multi', 'Bearer t-viewer': 'u-viewer', 'Bearer t-off-owner': 'u-off-owner' })[h] ?? null,
     admin: async (id) => ADMINS[id] ?? null,
     centerName: async (c) => CENTERS[c] ?? null,
     post: async (p) => POSTS[p] ?? null,
@@ -55,18 +57,43 @@ function world(over = {}) {
 
 const run = (w, body = { center_id: 'songdo', post_id: 7, template: 'class_open', theme_hint: '[가짜] 겨울 수학 반' }, auth = 'Bearer t-owner') => handle('POST', auth, async () => body, w.deps);
 
-test('권한: 비로그인 401 · 운영실 owner_only · 관리자 아님 거절 — 기록 · AI 호출 0', async () => {
+test('권한: 비로그인 401 · 관리자 아님 거절 — 기록 · AI 호출 0', async () => {
   const w = world();
   assert.equal((await run(w, undefined, '')).status, 401);
   assert.equal((await run(w, undefined, 'Bearer nobody')).body.code, 'bad_token');
-  const m = await run(w, undefined, 'Bearer t-songdo');
-  assert.equal(m.body.ok, false);
-  assert.equal(m.body.code, 'owner_only');
-  assert.equal(m.body.message, OWNER_ONLY_MESSAGE);
+  // 옛 서버 응답(owner_only)을 화면이 읽을 수 있게 글은 남긴다(설치 전 · 뒤 섞일 때)
   assert.equal(OWNER_ONLY_MESSAGE, 'AI 대표 이미지 만들기는 총괄 관리자만 쓸 수 있습니다.', '옛 역할 이름(Item 131)');
   assert.equal((await run(w, undefined, 'Bearer t-viewer')).body.code, 'not_admin');
   assert.equal((await handle('GET', 'Bearer t-owner', async () => ({}), w.deps)).status, 405);
   assert.equal(w.begins.length + w.finishes.length + w.fetches.length, 0);
+});
+
+// 원장님 결정 2026-12-21: 센터 관리자도 자기 센터 글에서(하루 상한 · 글 1건당 3번 그대로) — 남의 센터 글 · 통합 글은 막음
+test('권한: 센터 관리자는 자기 센터 글만 — 맡은 센터(대표 · 더 맡은)는 만들고 기록 역할 manager · 센터 그대로, 남의 센터 · 통합 · 글 센터가 다른 요청은 기록 · AI 호출 0', async () => {
+  const w = world();
+  const own = await run(w, { center_id: 'songdo', post_id: 7, template: 'class_open', theme_hint: '[가짜] 겨울 수학 반' }, 'Bearer t-songdo');
+  assert.equal(own.body.ok, true, JSON.stringify(own.body));
+  assert.equal(w.begins.length, 1);
+  assert.deepEqual([w.begins[0].p_user_role, w.begins[0].p_center_id, w.begins[0].p_post_id], ['manager', 'songdo', 7], '하루 상한은 DB 가 사람 · 센터 · 전체로 센다');
+  const extra = await run(w, { center_id: 'cheongna', post_id: 8, template: 'general_notice', theme_hint: '[가짜] 겨울 안내' }, 'Bearer t-multi');
+  assert.equal(extra.body.ok, true, '더 맡은 센터');
+  const n = w.begins.length;
+  for (const [body, why] of [
+    [{ center_id: 'cheongna', post_id: 8, template: 'general_notice', theme_hint: '[가짜] 안내' }, '남의 센터 글'],
+    [{ center_id: null, post_id: 9, template: 'general_notice', theme_hint: '[가짜] 안내' }, '통합 글'],
+    [{ center_id: null, post_id: null, template: 'general_notice', theme_hint: '[가짜] 안내' }, '저장 전 통합 글'],
+  ]) {
+    const r = await run(w, body, 'Bearer t-songdo');
+    assert.deepEqual([r.body.ok, r.body.reason, r.body.code, r.body.message], [false, 'error', 'not_own_center', NOT_OWN_CENTER_MESSAGE], why);
+  }
+  // 자기 센터라고 보냈지만 글은 다른 센터: 글 확인에서 막힘
+  assert.equal((await run(w, { center_id: 'songdo', post_id: 8, template: 'general_notice', theme_hint: '[가짜] 안내' }, 'Bearer t-songdo')).body.code, 'post_mismatch');
+  assert.equal(w.begins.length, n, '막힌 요청은 기록 시작 0');
+  assert.equal(NOT_OWN_CENTER_MESSAGE, '자기 센터 글에서만 AI 대표 이미지를 만들 수 있습니다.');
+  // 하루 상한에 닿음: 총괄과 같은 reason · 글
+  const lim = world({ beginReply: { data: null, error: { code: 'P0001', message: 'ai_limit_center' } } });
+  const l = await run(lim, undefined, 'Bearer t-songdo');
+  assert.deepEqual([l.body.reason, l.body.code], ['limit_ours', 'ai_limit_center']);
 });
 
 test('권한: 비활성 총괄(admins.is_active false — 묶음 GA)은 403 — 글 횟수 읽기 · 기록 · AI 호출 0(0초 차단)', async () => {
