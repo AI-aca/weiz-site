@@ -14,7 +14,8 @@ import { toneGuard, handle } from './handler.ts';
 import { CENTER_MISC_LIMITS } from './look-request.ts';
 import { miscFakeReply } from './misc-fake.ts';
 import { MISC_FACT_RULE, MISC_SHORT_RULE, MISC_TEMPLATE_NAME, miscInstruction } from './misc-prompt.ts';
-import { GENERAL_LENGTH_RULE, systemInstruction } from './prompt.ts';
+import { GENERAL_LENGTH_RULE, NOTICE_ENDING_RULE, systemInstruction } from './prompt.ts';
+import { LIVE_G2_ENDING, LIVE_G2_MEMO, LIVE_G2_REPLY } from './general-live.fixture.mjs';
 
 const BASE = 'https://fakeproj.supabase.co/storage/v1/object/public/media/';
 const uuid = (i) => `${String(i).padStart(8, '0')}-aaaa-4bbb-8ccc-${String(i).padStart(12, '0')}`;
@@ -200,6 +201,63 @@ test('일반 공지 · 늦은 응답(10초 넘김): 서버는 끊지 않고 글�
   assert.ok(Date.now() - start >= 10_000);
   assert.equal(b.ok, true);
   assert.ok(w.finishes[0].p_latency_ms >= 10_000);
+});
+
+// ── 실제 AI 응답 G2(원장님 승인 실제 시험 2026-12-22 — general-live.fixture.mjs): 공지의 흔한 맺음 "양해를 부탁드립니다"가 request_ending 에 막혔다.
+//    말투 기준서(docs/19 1-4 · 2-1)는 부탁 · 안내를 "~해 주세요" 하나로 쓰고 "~부탁드립니다"를 금지 부탁 어미로 둔다 — 검사는 그대로, 공지 틀 지시에 말끝을 적었다
+const blocksOf = (b) => [...new Set((b.hits ?? []).filter((h) => h.level === 'block').map((h) => h.rule))];
+/** G2 의 막힌 마지막 문장만 바꾼 응답 */
+function g2With(sentence) {
+  const r = structuredClone(LIVE_G2_REPLY);
+  const [bad] = LIVE_G2_ENDING;
+  r.paragraphs = r.paragraphs.map((p) => p.replace(bad, sentence));
+  assert.ok(r.paragraphs.some((p) => p.includes(sentence)), '바꿀 문장');
+  return r;
+}
+const g2Call = (reply) => {
+  const w = world({ env: LIVE, live: () => geminiOk(reply) });
+  return call(w, gReq({ memo: LIVE_G2_MEMO })).then((b) => ({ w, b }));
+};
+
+test('실제 AI 응답 G2: "승강기 이용이 어려운 점 양해를 부탁드립니다." 는 그대로 막힌다 — 남는 막음은 말끝(request_ending) 하나', async () => {
+  const { w, b } = await g2Call(LIVE_G2_REPLY);
+  assert.equal(b.reason, 'rejected');
+  assert.deepEqual(blocksOf(b), ['request_ending'], (b.hits ?? []).map((h) => `${h.rule}:${h.match}`).join(', '));
+  assert.deepEqual(b.hits.filter((h) => h.level === 'block').map((h) => h.sentence), [LIVE_G2_ENDING[0]]);
+  assert.equal(w.finishes[0].p_outcome, 'rejected');
+});
+
+test('실제 AI 응답 G2 에서 말끝만 지시대로("양해해 주세요") 바꾸면 통과(passed)', async () => {
+  const { w, b } = await g2Call(g2With(LIVE_G2_ENDING[1]));
+  assert.equal(b.ok, true, `${b.reason} ${(b.hits ?? []).map((h) => `${h.rule}:${h.match}`).join(', ')}`);
+  assert.ok(b.body.endsWith(LIVE_G2_ENDING[1]));
+  assert.equal(w.finishes[0].p_outcome, 'passed');
+});
+
+test('실제 AI 응답 G2: 원래 막던 부탁 어미는 양해 문장이어도 그대로 막힌다(~해 주시기 바랍니다 · ~하시기 바랍니다 · ~부탁합니다 · ~부탁드리겠습니다)', async () => {
+  for (const s of [
+    '승강기 이용이 어려운 점 양해해 주시기 바랍니다.',
+    '승강기 이용이 어려운 점 양해하여 주시길 바랍니다.',
+    '센터를 오르내리실 때 계단을 이용하시기 바랍니다.',
+    '승강기 이용이 어려운 점 양해 부탁드립니다.',
+    '승강기 이용이 어려운 점 양해를 부탁합니다.',
+    '승강기 이용이 어려운 점 양해를 부탁드리겠습니다.',
+  ]) {
+    const { b } = await g2Call(g2With(s));
+    assert.equal(b.reason, 'rejected', s);
+    assert.deepEqual(blocksOf(b), ['request_ending'], s);
+  }
+});
+
+test('지시: 공지 틀(일반 공지 · 설명회·간담회)에 양해 · 부탁 말끝 — "양해해 주세요" 꼴로 쓰고 "양해를 부탁드립니다" · "~해 주시기 바랍니다"로 끝내지 않는다, 지시 판 2026-12-22-a', () => {
+  assert.equal(PROMPT_VERSION, 'ai-write-2026-12-22-a');
+  for (const t of ['general_notice', 'event_notice']) {
+    const sys = systemInstruction(t);
+    assert.ok(sys.includes(NOTICE_ENDING_RULE), `${t}: 말끝 지시 없음`);
+    for (const want of ['양해해 주세요', '양해를 부탁드립니다', '~해 주시기 바랍니다', '~하시기 바랍니다']) assert.ok(sys.includes(want), `${t}: ${want}`);
+  }
+  // 지시가 권하는 말끝은 검사(말투 기준서)를 통과한다
+  assert.deepEqual(toneGuard({ title: '', summary: '', body: LIVE_G2_ENDING[1] }).blocks, []);
 });
 
 // ── 센터 이모저모 ─────────────────────────────────────────
