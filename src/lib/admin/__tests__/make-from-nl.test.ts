@@ -285,6 +285,11 @@ test('일반 공지 알림 상자: 읽은 칸(종류 · 날짜 · 시각 · 장�
   assert.equal(generalKindFrom('[가짜] 토요일 수업 시간이 다음 주부터 변경됩니다'), '일정 변경');
   assert.equal(generalKindFrom('[가짜] 겨울 과학 체험 행사에 초대합니다'), '행사');
   assert.equal(generalKindFrom('[가짜] 교재를 나눠 드립니다'), '');
+  // 쉬는 낱말을 부정하면 휴원으로 정하지 않는다(채점 #308 −4) — 비워 두면 되묻기가 묻는다
+  for (const memo of ['[가짜] 휴강 없이 방학 내내 정상 수업합니다', '[가짜] 설 연휴에도 휴원하지 않습니다', '[가짜] 방학에도 쉬지 않고 수업합니다', '[가짜] 공휴일 휴원 없이 정상 운영합니다'])
+    assert.equal(generalKindFrom(memo), '', memo);
+  assert.equal(generalKindFrom('[가짜] 12월 24일 휴원합니다. 25일부터는 정상 수업합니다'), '', '정상 수업이 함께 있으면 정하지 않고 묻는다');
+  assert.equal(generalKindFrom('[가짜] 다음 주 월요일은 휴강입니다'), '휴원');
   assert.deepEqual(['', '휴원', '휴강', '일정 바뀜', '축제', '알림', '기타'].map(noticeKindOf), ['', '휴원', '휴원', '일정 변경', '행사', '안내', '그 밖']);
   const x = readExtracted({
     points: [

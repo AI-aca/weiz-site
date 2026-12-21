@@ -738,7 +738,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       'section',
       { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'mf-missing-h', 'data-mf-missing': String(m.items.length) },
       h('h3', { class: 'adm-return-box__t', id: 'mf-missing-h', tabindex: -1 }, MF_ASK_TEXT.missing(m.items.length + m.more)),
-      h('p', { class: 'adm-help' }, MF_FIX_TEXT.missingHelp),
+      h('p', { class: 'adm-help', 'data-mf-missing-help': '' }, st.template === 'general_notice' ? MF_FIX_TEXT.missingHelpOptional : MF_FIX_TEXT.missingHelp),
     );
     for (const f of m.items) {
       const id = uid('mfm');

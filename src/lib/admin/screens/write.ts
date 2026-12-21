@@ -297,6 +297,8 @@ export const SWITCH_ASK = (n: number) => `가리지 않은 사진 ${n}장은 빠
 export const SAVED_FIX_TEXT = SITE_TEXT.later;
 
 /** 자동 보관 간격(입력이 멈춘 뒤) — 글쓰기 화면과 같다 */
+/** 넘겨받은 자료가 화면 메모리에만 있다는 한 줄(채점 #309 −3 — 새로 고치면 묻지 않고 사라지던 것) */
+export const HANDOFF_KEEP_TEXT = '넘겨받은 자료 글 · 사진 후보는 이 화면에만 있습니다. 새로 고치거나 이 화면을 떠나면 사라집니다(임시저장에도 담지 않습니다).';
 const AUTOSAVE_MS = 600;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -790,6 +792,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   if (handoff?.reference) adm.reference = handoff.reference;
   /** 넘겨받은 화면 맨 위 안내(주요 정보 걸음) */
   const handoffNote = handoff?.note ?? '';
+  /**
+   * 넘겨받은 자료 글([AI 에게 전할 말]) · 사진 후보는 화면 메모리에만 있다(기기 보관본 · 임시저장에 넣지 않는 메모 원칙) — 새로 고치거나 떠나면 사라진다.
+   * 남아 있는 동안 주요 정보 맨 위에 한 줄 알리고, 새로 고치거나 떠나려 하면 브라우저가 한 번 묻는다(채점 #309 −3). 확인 요청을 보낸 뒤 · 소식지(사진 칸 없음)는 묻지 않는다.
+   */
+  const handoffHeld = (): boolean => !afterRequest && !isNl() && (docPics.some((p) => !p.bad) || Boolean(handoff?.memo && ai.memo.trim()));
+  if (handoff && (handoff.memo || docPics.length))
+    window.addEventListener('beforeunload', (e) => {
+      if (!handoffHeld()) return;
+      e.preventDefault();
+      e.returnValue = '';
+    });
   /**
    * 저장된 글: 이미 쓴 AI 문장 기록(post_sources)을 읽어 둔다 — 걸린 초안을 넣은 글이면 확인 요청 · 공개 전에 남은 문장을 본다(ai-sources.ts leftoverHits).
    * 읽지 못하면 aiLoadFailed — 요청 · 공개할 때 다시 읽고, 그래도 못 읽으면 막는다.
@@ -2252,6 +2265,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // AI 꺼짐(F1): AI 를 붙인 틀은 맨 위에 한 번 — 직접 쓰기로 작성한다
     if (aiOff && hasMake(state.template)) form.append(aiOffBox(isAdm() ? AI_OFF_TEXT.writeAdmission : AI_OFF_TEXT.write));
     if (handoffNote) form.append(h('p', { class: 'adm-return-box', role: 'note', 'data-write-handoff-note': '' }, handoffNote));
+    if (handoffHeld()) form.append(h('p', { class: 'adm-help', role: 'note', 'data-write-handoff-keep': '' }, HANDOFF_KEEP_TEXT));
     // 자료로 만들기 고리(B2 · B3): 틀 고르기를 건너뛰는 AI 틀(입시정보 · ?template= 로 연 수업 살펴보기 · 학습노트 · 이모저모)에도 새 글이면 맨 위에
     const mfKind = row || aiOff || handoff ? null : isMisc(state.template) ? 'center_misc' : state.template === 'class_look' || state.template === 'study_note' || state.template === 'admission_info' ? state.template : null;
     if (mfKind)
