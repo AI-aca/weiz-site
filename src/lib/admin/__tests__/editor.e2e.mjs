@@ -22,7 +22,7 @@ import { aiOffScenarios } from './ai-off.e2e.mjs';
 import { eventTargetScenarios } from './event-target.e2e.mjs';
 import { admissionWriteScenarios } from './admission-write.e2e.mjs';
 import { nameCheckScenarios } from './name-check.e2e.mjs';
-import { photoMaskScenarios } from './photo-mask.e2e.mjs';
+import { confirmMask, photoMaskScenarios, waitMask } from './photo-mask.e2e.mjs';
 import { writeConceptScenarios } from './write-concept.e2e.mjs';
 import { reviewBigScenarios } from './review-big.e2e.mjs';
 import { lookWriteScenarios } from './look-write.e2e.mjs';
@@ -118,7 +118,7 @@ async function main() {
 
   try {
     for (const width of [360, 1440]) {
-      // 공지사항 글쓰기(사진 바로 올리기 길). 센터 이야기 글은 장마다 가리기 화면을 거친다 — photo-mask.e2e.mjs
+      // 공지사항 글쓰기(사진 올리기 길). 공지도 센터 이야기처럼 장마다 가리기 화면을 거친다(원장님 요구 2026-12-22) — photo-mask.e2e.mjs
       await scenario(`${width}px 사진 3장 한 번에 → 1600px WebP + 800px 작은 판 · 방향 · 메타데이터 없음 → 순서 · 대표 · 빼기 · 서식 → 미리보기 → 확인 요청`, async () => {
         const page = await newPage(width);
         const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
@@ -155,7 +155,11 @@ async function main() {
 
         // 사진 3장을 한 번에
         await page.locator('[data-photo-input]').setInputFiles([1, 2, 3].map((i) => ({ name: `IMG_000${i}.jpg`, mimeType: 'image/jpeg', buffer: big })));
-        await page.getByText('사진 올리는 중', { exact: false }).waitFor();
+        // 공지 사진도 장마다 가리기 화면을 거친다(원장님 요구 2026-12-22)
+        for (let i = 0; i < 3; i++) {
+          await waitMask(page);
+          await confirmMask(page);
+        }
         await page.getByText('사진 3장', { exact: true }).waitFor({ timeout: 30_000 });
         // 원본 3장 + 작은 판 3장(원본 옆 {uuid}.w800.webp, 긴 변 800px)
         await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 3);
@@ -216,7 +220,8 @@ async function main() {
         assert.equal(post.cover_url, post.images[1].url);
         assert.deepEqual([post.images[0].width, post.images[0].height], [1200, 1600]);
         assert.ok(post.images.every((i) => i.thumb === i.url.replace(/\.webp$/, '.w800.webp')), '글의 사진 자료에 작은 판 주소(thumb)');
-        assert.equal(post.template_data, null, '공지 사진은 가림 기록을 남기지 않는다');
+        // 공지 사진도 가림 기록을 남긴다(원장님 요구 2026-12-22) — 사진 차례와 같은 차례
+        assert.deepEqual(post.template_data.photo_checks.map((c) => c.url), post.images.map((i) => i.url), '공지 사진 가림 기록');
         assert.match(post.body, /\[이미지 1\]\n\[이미지 2\]$/);
         assert.equal(post.center_id, 'songdo');
         // 뺀 사진 파일은 저장 뒤 보관함에서 지운다(원본 · 작은 판)
@@ -441,6 +446,11 @@ async function main() {
       });
       await page.goto(`${BASE}/admin/notices/#new`);
       await page.locator('[data-photo-input]').setInputFiles([1, 2].map((i) => ({ name: `p${i}.jpg`, mimeType: 'image/jpeg', buffer: big })));
+      // 공지 사진도 장마다 가리기 화면을 거친다(원장님 요구 2026-12-22)
+      for (let i = 0; i < 2; i++) {
+        await waitMask(page);
+        await confirmMask(page);
+      }
       await page.getByText('1장을 올리지 못했습니다', { exact: false }).waitFor({ timeout: 30_000 });
       assert.equal(await page.locator('.adm-photo[data-status="ready"]').count(), 1);
       await page.locator('.adm-photo[data-status="failed"]').getByText('실패:', { exact: false }).waitFor();

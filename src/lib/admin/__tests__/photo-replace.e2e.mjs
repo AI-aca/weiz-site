@@ -5,9 +5,10 @@
  * ① 원장님 · 공개된 센터 이야기 글(글쓰기 화면): 2번 사진 [바꾸기] → 같은 가리기 화면 → 확인 → 그 칸만 새 파일(가린 그림 — 원본과 sha256 다름)
  *    → 안내 줄 · 알림 · 초점 → [고쳐서 공개] → images[1] 만 바뀜 · 설명 · 순서 · 본문 [이미지 2] · photo_checks 차례 그대로 · 옛 원본 + 작은 판 지우기 요청.
  * ② 가리기 화면에서 확인 칸 없이 [이 사진 올리기] → 막힘 → [닫기] → 아무것도 안 바뀜 · 보관함 요청 0.
- * ③ 공지(가리기 없는 글): 대표인 사진 바꾸기 → 대표도 새 주소 · 옛 파일 지움.
+ * ③ 공지: 대표인 사진 바꾸기 → 대표도 새 주소 · 옛 파일 지움.
  * ④ 바꾼 뒤 저장 없이 목록으로 → 서버 글 그대로(쓰기 요청 0 · 지우기 0) · 기기 보관본이 새 파일을 기억(나중 정리).
  * ⑤ 글 만들기 화면(수업 살펴보기 틀): 묶음 줄 [이미지 2 3] 의 2번 사진 바꾸기 → 임시저장 → 묶음 줄 · 설명 그대로, images[1] 만 새 파일.
+ * ③ · ④ · ⑥ · ⑦ 공지도 가리기 화면을 거친다(원장님 요구 2026-12-22 — 확인 뒤 올림).
  * ⑥ 공지 · 보관함이 느릴 때(올리는 중): 모든 [바꾸기] · 그 칸 [빼기] · [사진 고르기] · 서식 줄 [사진] · 저장이 막히고 진행 글자가 보임 → 끝나면 다시 열림.
  * ⑦ 공지 · 보관함 POST 500: 옛 사진 주소 · 설명 · 순서 그대로 · "바꾸지 못했습니다(지금 사진 그대로): …" → 잠금 풀림 → 다시 바꾸기 · 저장 정상.
  */
@@ -29,7 +30,8 @@ const BODY = '[가짜] 첫 문단입니다.\n\n[이미지 2]\n\n[가짜] 둘째 
 const NOTE = '저장하면 뺀 파일은 바로 지워지고 되살릴 수 없습니다. 방문자 화면에서도 바로 보이지 않습니다.';
 /** editor/photos.ts PICK_LOCKED */
 const PICK_LOCKED = '사진을 바꾸는 중입니다. 다 바뀐 뒤 다시 골라 주세요.';
-const NOTICE = { type: 'notice', category: null, template_data: null };
+// 공지도 사진마다 가림 기록이 있어야 저장된다(원장님 요구 2026-12-22 — 옛 공지의 가리지 않은 사진은 template-gate.ts photoGate 가 막음)
+const NOTICE = { type: 'notice', category: null, template_data: { photo_checks: [CHECK(1), CHECK(2), CHECK(3)] } };
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const saves = (log) => log.filter((l) => l.table === 'posts' && (l.method === 'PATCH' || l.method === 'POST'));
@@ -228,15 +230,18 @@ export async function photoReplaceScenarios({ scenario, newPage, ref, base, out 
     assert.equal(g.list.length, 0);
   });
 
-  await scenario('사진 바꾸기 ③ 공지(가리기 없는 글): 대표인 2번 사진 바꾸기 → 대표도 새 주소 · 옛 원본 + 작은 판 지움', async () => {
+  await scenario('사진 바꾸기 ③ 공지(원장님 요구 2026-12-22 — 공지도 가리기를 거침): 대표인 2번 사진 바꾸기 → 가리기 확인 → 대표도 새 주소 · 옛 원본 + 작은 판 지움', async () => {
     const page = await newPage(360);
     const g = gone();
-    const log = await mock(page, ref, { admin: OWNER, storage: g.storage, tables: { posts: [row({ type: 'notice', category: null, cover_url: IMG(2).url, template_data: null })] } });
+    const log = await mock(page, ref, { admin: OWNER, storage: g.storage, tables: { posts: [row({ ...NOTICE, cover_url: IMG(2).url })] } });
     await page.goto(`${base}/admin/notices/#edit-95`);
     await page.locator('.adm-photo').nth(2).waitFor();
     await pickSwap(page, 2, { name: 'new.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+    // 공지 사진도 가리기 화면을 거친다([사진 고르기]와 같은 길) — 확인 전에는 올리지 않음
+    await waitMask(page);
+    assert.equal(uploads(log).length, 0, '가리기 전에 올림');
+    await confirmMask(page);
     await swapDone(page);
-    assert.equal(await page.locator('[data-mask-dialog]').count(), 0, '공지는 가리기 화면 없음([사진 고르기]와 같은 길)');
     assert.deepEqual(await photoUrls(page), ['[이미지 1]', '[이미지 2]대표', '[이미지 3]'], '대표 표시가 그 자리에 남음');
     const fresh = uploads(log).find((p) => !p.includes('.w800.'));
     await press(page, '고쳐서 공개', '고쳐서 공개했습니다');
@@ -251,10 +256,12 @@ export async function photoReplaceScenarios({ scenario, newPage, ref, base, out 
   await scenario('사진 바꾸기 ④ 바꾼 뒤 저장 없이 목록으로: 서버 글 그대로(쓰기 · 지우기 0) · 기기 보관본이 새 파일을 기억', async () => {
     const page = await newPage(360);
     const g = gone();
-    const log = await mock(page, ref, { admin: MANAGER, storage: g.storage, tables: { posts: [row({ type: 'notice', category: null, status: 'draft', reviewed_at: null, template_data: null })] } });
+    const log = await mock(page, ref, { admin: MANAGER, storage: g.storage, tables: { posts: [row({ ...NOTICE, status: 'draft', reviewed_at: null })] } });
     await page.goto(`${base}/admin/notices/#edit-95`);
     await page.locator('.adm-photo').nth(2).waitFor();
     await pickSwap(page, 2, { name: 'new.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+    await waitMask(page);
+    await confirmMask(page);
     await swapDone(page);
     const fresh = uploads(log).find((p) => !p.includes('.w800.'));
     assert.ok(fresh);
@@ -320,6 +327,8 @@ export async function photoReplaceScenarios({ scenario, newPage, ref, base, out 
     await page.locator('.adm-photo').nth(2).waitFor();
     assert.deepEqual(await locks(page), { swap: [false, false, false], remove: [false, false, false], input: false, label: null }, '바꾸기 전에는 모두 열림');
     await pickSwap(page, 2, { name: 'new.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+    await waitMask(page); // 공지도 가리기를 거친다(원장님 요구 2026-12-22)
+    await confirmMask(page);
     await page.locator('.adm-photo').nth(1).locator('[data-swap-state=""]', { hasText: '바꾸기: 올리는 중…' }).waitFor({ timeout: 30_000 });
     for (let i = 0; i < 50 && !uploads(log).length; i++) await page.waitForTimeout(100);
     assert.equal(uploads(log).length, 1, '보관함 올리기 요청이 붙잡혀 있음');
@@ -367,6 +376,8 @@ export async function photoReplaceScenarios({ scenario, newPage, ref, base, out 
     await page.goto(`${base}/admin/notices/#edit-95`);
     await page.locator('.adm-photo').nth(2).waitFor();
     await pickSwap(page, 2, { name: 'new.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+    await waitMask(page); // 공지도 가리기를 거친다(원장님 요구 2026-12-22)
+    await confirmMask(page);
     const state = page.locator('.adm-photo').nth(1).locator('[data-swap-state="error"]');
     await state.waitFor({ timeout: 30_000 });
     assert.match((await state.textContent()).trim(), /^바꾸지 못했습니다\(지금 사진 그대로\): \S/, '실패 글자');
@@ -386,6 +397,8 @@ export async function photoReplaceScenarios({ scenario, newPage, ref, base, out 
     fail = false;
     const tried = uploads(log).length;
     await pickSwap(page, 2, { name: 'new.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+    await waitMask(page); // 공지도 가리기를 거친다(원장님 요구 2026-12-22)
+    await confirmMask(page);
     await swapDone(page);
     assert.equal(await page.locator('[data-swap-state="error"]').count(), 0, '다시 바꾼 뒤 실패 글자가 남음');
     assert.equal((await page.locator('[data-photo-swap-note]').textContent()).trim(), '2번 사진을 바꿨습니다. 저장하면 반영됩니다.');

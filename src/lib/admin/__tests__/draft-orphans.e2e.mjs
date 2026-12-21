@@ -11,6 +11,7 @@
 import assert from 'node:assert/strict';
 import { MANAGER, OWNER, mock } from './mock.mjs';
 import { photo } from './fixtures.mjs';
+import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
 
 const SUPA = process.env.PUBLIC_SUPABASE_URL ?? 'http://127.0.0.1:54329';
 const DAY = 24 * 60 * 60 * 1000;
@@ -56,6 +57,11 @@ export async function draftOrphanScenarios({ scenario, newPage, ref, base }) {
     await page.getByLabel('제목').waitFor();
     await page.getByLabel('제목').fill('[가짜] 저장하지 않는 글');
     await page.locator('[data-photo-input]').setInputFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+    // 공지 사진도 장마다 가리기 화면을 거친다(원장님 요구 2026-12-22)
+    for (let i = 0; i < 1; i++) {
+      await waitMask(page);
+      await confirmMask(page);
+    }
     await page.locator('.adm-photo').first().locator('[data-remove]:not([disabled])').waitFor();
     const fresh = await page.waitForFunction((k) => {
       const d = JSON.parse(localStorage.getItem(k) ?? 'null');

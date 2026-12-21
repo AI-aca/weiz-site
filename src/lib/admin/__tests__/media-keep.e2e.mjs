@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { MANAGER, OWNER, mock } from './mock.mjs';
 import { photo } from './fixtures.mjs';
+import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
 
 const SUPA = process.env.PUBLIC_SUPABASE_URL ?? 'http://127.0.0.1:54329';
 const pub = (p) => `${SUPA}/storage/v1/object/public/media/songdo/posts/2026/${p}`;
@@ -27,7 +28,9 @@ function row(over = {}) {
     id: 91, type: 'notice', center_id: 'songdo', category: null, title: '[가짜] 사진 있는 공지', summary: null, body: '[가짜] 본문입니다.',
     images: [IMG(1), IMG(2)], attachments: [PDF], cover_url: IMG(1).url, pinned: false, consent_confirmed: false,
     status: 'published', published_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-05T00:00:00Z', created_at: '2026-12-01T00:00:00Z',
-    requested_at: null, reviewed_at: '2026-12-01T00:00:00Z', return_reason: null, template: null, template_data: null,
+    requested_at: null, reviewed_at: '2026-12-01T00:00:00Z', return_reason: null, template: null,
+    // 공지도 사진마다 가림 기록이 있어야 저장된다(원장님 요구 2026-12-22 — template-gate.ts photoGate)
+    template_data: { photo_checks: [1, 2].map((n) => ({ url: IMG(n).url, faces: 0, boxes: 0, auto: 0, none: true })) },
     ...over,
   };
 }
@@ -75,6 +78,11 @@ export async function mediaKeepScenarios({ scenario, newPage, ref, base, out }) 
       assert.deepEqual(await shown(page), [], '[빼기] 전에는 한 줄 없음');
       // 새로 올렸다 바로 빼는 사진(서버 글에 붙은 적 없음)
       await page.locator('[data-photo-input]').setInputFiles({ name: 'new.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+      // 공지 사진도 장마다 가리기 화면을 거친다(원장님 요구 2026-12-22)
+      for (let i = 0; i < 1; i++) {
+        await waitMask(page);
+        await confirmMask(page);
+      }
       await page.locator('.adm-photo').nth(2).locator('[data-remove]:not([disabled])').waitFor();
       const uploaded = log.filter((l) => l.table === 'storage' && l.method === 'POST').map((l) => l.search.replace(/^.*\/object\/media\//, '')).sort();
       assert.equal(uploaded.length, 2, '새 사진 원본 · 작은 판');
