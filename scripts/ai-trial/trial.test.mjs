@@ -195,3 +195,28 @@ test('실제 판: 끊겨 남은 예약 줄은 그 글의 ai_runs 로 채운 뒤 
   const state = JSON.parse(readFileSync(path.join(dir, 'live-state.json'), 'utf8'));
   assert.deepEqual(state.abandoned['1:E1'], [5], '끝나지 않은 건의 앞 글은 남기고 새 글로');
 });
+
+test('B1: 서버가 AI 를 부른 뒤 내부 오류(internal · run_id null)를 내도 호출 1번 · $0.35 로 센다 — 다시 돌려도 4번을 넘지 않는다', async () => {
+  const dir = tmp();
+  const b = liveFake();
+  const base = b.factory;
+  let n = 0;
+  b.factory = async () => {
+    const be = await base();
+    const inv = be.invoke;
+    // 서버 바깥 catch 응답(index.ts) — 제미나이를 부른 뒤 응답 검사에서 예외가 난 경우와 같은 모양
+    be.invoke = async (body) => (++n === 1 ? (b.invokes++, { ok: false, reason: 'error', code: 'internal', message: 'x', run_id: null, tries_left: null, masked: null }) : inv(body));
+    return be;
+  };
+  await live(dir, b);
+  const ledger = JSON.parse(readFileSync(path.join(dir, 'live-ledger.json'), 'utf8'));
+  assert.equal(ledger.entries.length, 4, 'internal 도 장부 1줄');
+  const e1 = ledger.entries.find((e) => e.key === 'E1');
+  assert.deepEqual([e1.status, e1.cost, e1.tokens_unknown], ['unknown', CALL_MAX_USD, true]);
+  // 끝나지 않은 건을 흉내 내 다시 돌려도 서버는 더 부르지 않는다
+  const state = JSON.parse(readFileSync(path.join(dir, 'live-state.json'), 'utf8'));
+  delete state.done['1:N2'];
+  writeFileSync(path.join(dir, 'live-state.json'), JSON.stringify(state));
+  await live(dir, b);
+  assert.equal(b.invokes, 4);
+});

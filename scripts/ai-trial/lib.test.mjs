@@ -94,3 +94,14 @@ test('한 판 계획: 4건 차례 · --only 는 고른 건만', () => {
   assert.deepEqual(roundPlan(FIXTURES).map((p) => p.key), ['E1', 'E2', 'N1', 'N2']);
   assert.deepEqual(roundPlan(FIXTURES, ['N2']).map((p) => p.key), ['N2']);
 });
+
+test('B1: 기록 전 거절이 확실한 것만 세지 않고, AI 를 불렀을 수 있는 응답은 모두 1번으로 센다', () => {
+  const pre = (reason, code) => ({ ok: false, reason, code, run_id: null });
+  for (const [reason, code] of [['input', 'input_too_long'], ['confirm', 'name_confirm'], ['off', 'template_closed'], ['limit_ours', 'ai_limit_user'], ['auth', 'no_token'], ['error', 'env_missing'], ['error', 'not_admin'], ['error', 'not_own_center'], ['error', 'db_read'], ['error', 'db_begin'], ['error', 'db_begin_40001'], ['error', 'ai_not_admin']]) {
+    assert.equal(countsAsAiCall(pre(reason, code)), false, `${reason}/${code}`);
+  }
+  for (const [reason, code] of [['error', 'internal'], ['error', 'something_new'], ['error', undefined], ['transport', 'fetch_failed'], ['transport', 'http_504'], ['weird', 'x']]) {
+    assert.equal(countsAsAiCall(pre(reason, code)), true, `${reason}/${code}`);
+  }
+  assert.equal(countsAsAiCall(null), true, '끊김 · JSON 아님');
+});

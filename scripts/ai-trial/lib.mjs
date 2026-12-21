@@ -80,11 +80,26 @@ export function draftOf(res) {
   return { title: String(d.title ?? ''), summary: String(d.summary ?? ''), body: d.body, cover_index: d.cover_index ?? res.cover_index ?? null };
 }
 
-/** 이 응답이 AI 호출(ai_runs 줄)로 셀 것인가 — 기록 시작 전에 끝난 거절(입력 · 이름 물음 · 꺼짐 · 상한 · 권한)은 세지 않는다 */
+/** run_id null 로 끝나면 기록 시작(ai_run_begin) 전에 끝난 것이 확실한 실패 까닭(서버 handler.ts · look-handler.ts · errors.ts beginFailure) */
+const PRE_RECORD_REASONS = ['input', 'confirm', 'off', 'limit_ours', 'auth'];
+/**
+ * reason 'error' 가운데 기록 시작 전에 끝난 것이 확실한 코드(관리자 · 센터 확인, 글 읽기, 사진 읽는 서버 없음, 비밀 값 없음, 기록 시작 실패).
+ * 'internal'(index.ts 바깥 catch — 제미나이를 부른 뒤 응답 검사에서 난 예외도 이 모양)과 모르는 코드는 여기 없다 → AI 호출 1번으로 센다.
+ */
+const PRE_RECORD_ERROR_CODES = ['env_missing', 'db_read', 'not_admin', 'inactive_admin', 'owner_only', 'not_own_center', 'look_no_reader', 'ai_not_admin', 'db_42501', 'db_begin'];
+const preRecordError = (code) => typeof code === 'string' && (PRE_RECORD_ERROR_CODES.includes(code) || /^db_begin_[0-9A-Z]{5}$/.test(code));
+
+/**
+ * 이 응답이 AI 호출(ai_runs 줄)로 셀 것인가. 세지 않는 것은 기록 시작 전에 끝난 것이 확실한 거절뿐이다(run_id null + 위 까닭 · 코드).
+ * 서버가 AI 를 불렀을 수 있는 응답 — 내부 오류(internal) · 모르는 오류 코드 · 끊김(transport) · 시간 초과 · JSON 아닌 응답 — 은 1번으로 세고
+ * 토큰을 모르므로 한 번 상한($0.35)으로 잡는다(PR #297 채점 B1: internal 을 세지 않아 다시 돌리면 장부 4 · 실제 5).
+ */
 export function countsAsAiCall(res) {
   if (!res || typeof res !== 'object') return true;
   if (typeof res.run_id === 'number') return true;
-  if (res.ok === false && res.run_id === null && ['input', 'confirm', 'off', 'limit_ours', 'auth', 'error'].includes(res.reason)) return false;
+  if (res.ok !== false || res.run_id !== null) return true;
+  if (PRE_RECORD_REASONS.includes(res.reason)) return false;
+  if (res.reason === 'error' && preRecordError(res.code)) return false;
   return true;
 }
 
