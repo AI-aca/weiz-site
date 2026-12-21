@@ -39,10 +39,11 @@ export interface AdmissionAiData {
   reference: string;
 }
 
-export type AiData = { classes: { subject: string; desc: string }[] } | { kind: string; topics: string[] } | AdmissionAiData;
+/** 일반 공지(general_notice)는 칸 없이 메모만 보낸다(빈 자료 {}) */
+export type AiData = { classes: { subject: string; desc: string }[] } | { kind: string; topics: string[] } | AdmissionAiData | Record<string, never>;
 
-/** AI 를 부르는 틀(서버 config.ts AI_TEMPLATES 와 같은 값) */
-export type AiRequestTemplate = 'class_open' | 'event_notice' | 'admission_info';
+/** AI 를 부르는 틀(서버 config.ts AI_TEMPLATES 와 같은 값 — 사진을 읽는 틀은 ./ai-look.ts) */
+export type AiRequestTemplate = 'class_open' | 'event_notice' | 'admission_info' | 'general_notice';
 
 /**
  * 입력과 맞대어 허용한 낱말 한 건(../ai-guard.ts AllowedHit 와 같은 모양 — 이 모듈은 검사 모듈을 import 하지 않아 모양만 같이 둔다).
