@@ -8,7 +8,7 @@
  *   - 원장님 확인 화면에 남길 자료 기록(post_sources.input.extract — 가린 원문 + 칸마다 "자료의 어디서")
  * 서버 함수 폴더를 import 하지 않는다(영역 밖) — 필요한 문구는 여기에 같은 뜻으로 둔다.
  */
-import { TEMPLATES, templateReady, type ClassRow, type TemplateCode } from '../post-template.ts';
+import { FACT_LINE_MAX, NOTICE_KINDS, TEMPLATES, templateReady, validateGeneralNotice, type ClassRow, type TemplateCode } from '../post-template.ts';
 import type { EventForm } from './post-event-input.ts';
 import type { EventKind } from '../post-event.ts';
 import { extractTargetGrades, mentionsEnrolled } from './editor/grade-pick.ts';
@@ -20,6 +20,10 @@ import { euroRo } from '../josa.ts';
 /** 서버 함수와 같은 상한(supabase/functions/ai-extract/config.ts) */
 export const MF_LIMITS = {
   fileBytes: 10 * 1024 * 1024,
+  /**
+   * 서버가 메모(source 'memo')로 받는 상한. 화면 메모 칸은 문서 상한(docx · docxWide)까지 받고, 이보다 길면 글자 자료(source 'docx')로 보낸다
+   * — 서버는 memo · docx 를 같은 글자 자료로 읽고 상한만 다르다(ai-extract config.ts TEXT_MAX · isTextSource, 원장님 요구 2026-12-22 TXT 붙여넣기)
+   */
   memo: 1000,
   /** 옛 서버 판(파일 하나 · 워드 12,000자) */
   docx: 12_000,
@@ -34,7 +38,7 @@ export const MF_LIMITS = {
 
 export type SourceKind = 'memo' | 'docx' | 'pdf' | 'image';
 
-export type FilePick = { kind: 'docx' | 'hwp' | 'pdf' | 'image'; mime: string } | { kind: 'bad'; code: 'type' | 'size' | 'empty' | 'heic' };
+export type FilePick = { kind: 'docx' | 'hwp' | 'txt' | 'pdf' | 'image'; mime: string } | { kind: 'bad'; code: 'type' | 'size' | 'empty' | 'heic' };
 
 /** 한글 파일 형식(hwp-extract.ts HwpFormat 과 같은 값) */
 export type HangulFormat = 'hwp' | 'hwpx';
@@ -56,6 +60,8 @@ export function pickFile(f: { name: string; type: string; size: number }): FileP
   if (ext === 'hwp' || ext === 'hwpx' || /hwp/i.test(f.type)) pick = { kind: 'hwp', mime: 'hwp' };
   else if (ext === 'docx' || f.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') pick = { kind: 'docx', mime: 'docx' };
   else if (ext === 'pdf' || f.type === 'application/pdf') pick = { kind: 'pdf', mime: 'application/pdf' };
+  // 텍스트(.txt — 메모장 등): 워드처럼 이 기기에서 글자로 읽는다(글자 깨짐 판별은 ./text-decode.ts)
+  else if (ext === 'txt' || f.type === 'text/plain') pick = { kind: 'txt', mime: 'text/plain' };
   else if (IMAGE_MIME[ext] || /^image\/(jpeg|png|webp)$/.test(f.type)) pick = { kind: 'image', mime: IMAGE_MIME[ext] ?? f.type };
   else return { kind: 'bad', code: 'type' };
   if (f.size <= 0) return { kind: 'bad', code: 'empty' };
@@ -73,13 +79,13 @@ const topic = (w: string): string => {
 
 export const MF_TEXT = {
   title: '자료로 만들기',
-  intro: '메모 · 워드 · 한글 · PDF · 사진을 넣으면 AI 가 글 종류를 고르고 칸을 채웁니다. 자료에 있는 값만 넣고, 짐작한 값은 노란 칸으로 보입니다.',
+  intro: '메모 · 텍스트 · 워드 · 한글 · PDF · 사진을 넣으면 AI 가 글 종류를 고르고 칸을 채웁니다. 자료에 있는 값만 넣고, 짐작한 값은 노란 칸으로 보입니다.',
   steps: ['자료 넣기', '무엇을 만들까', '확인', '미리보기', '확인 요청'],
   file: '파일 고르기',
-  fileHelp: '워드(.docx) · 한글(.hwp · .hwpx) · PDF · 사진(JPG · PNG · WEBP), 10MB까지.',
+  fileHelp: '워드(.docx) · 한글(.hwp · .hwpx) · 텍스트(.txt) · PDF · 사진(JPG · PNG · WEBP), 10MB까지.',
   photo: '사진/캡처',
   memo: '메모 붙여넣기',
-  memoHelp: '핵심 정보를 적거나 붙여 넣으세요. 대충 써도 됩니다. 학생 이름 · 전화번호는 적지 마세요.',
+  memoHelp: '핵심 정보를 적거나 붙여 넣으세요. 대충 써도 됩니다. 긴 글(문서 · 텍스트 파일 내용)도 붙여 넣을 수 있습니다. 학생 이름 · 전화번호는 적지 마세요.',
   /** 파일을 고른 뒤 결과 한 줄이 나오기 전(이 기기에서 뽑는 중) */
   picking: (name: string) => `${name} 파일을 읽는 중입니다.`,
   /** 뽑기가 기다림 상한을 넘음 */
@@ -87,7 +93,7 @@ export const MF_TEXT = {
   fileUnread: '파일을 읽지 못했습니다. 다시 올려 주세요.',
   /** 한글 파일을 읽지 못했을 때만(까닭 글이 없을 때 쓰는 기본 안내) */
   hwp: '한글 파일을 읽지 못했습니다. 한글에서 [파일] → [PDF로 저장]한 뒤 올려 주세요.',
-  badType: '워드(.docx) · 한글(.hwp · .hwpx) · PDF · 사진(JPG · PNG · WEBP) 파일만 올릴 수 있습니다.',
+  badType: '워드(.docx) · 한글(.hwp · .hwpx) · 텍스트(.txt) · PDF · 사진(JPG · PNG · WEBP) 파일만 올릴 수 있습니다.',
   tooBig: '파일은 10MB까지입니다. 파일 크기를 줄여 다시 올려 주세요.',
   empty: '파일이 비어 있습니다.',
   heic: '아이폰 사진(HEIC)은 [사진/캡처] 단추로 사진 보관함에서 고르면 JPG 로 바뀌어 올라갑니다. [파일] 앱에서 고른 HEIC 는 받지 않습니다.',
@@ -105,6 +111,13 @@ export const MF_TEXT = {
   privacy: '학생 이름 · 전화번호가 든 자료는 올리지 마세요',
   docxNote: '워드 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
   hwpNote: '한글 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
+  txtNote: '텍스트 파일은 이 기기에서 글자만 읽어 보냅니다. 파일 자체는 보내지 않습니다.',
+  /** 텍스트 파일 읽은 결과 한 줄(인코딩 이름 · 글자 수 · 잘림) */
+  txtRead: (encoding: string, chars: number, cut: boolean, limit: number) =>
+    `텍스트(${encoding})에서 글자 ${chars.toLocaleString('en-US')}자를 읽었습니다.${cut ? ` 뒷부분은 ${limit.toLocaleString('en-US')}자에서 잘렸습니다.` : ''}`,
+  /** 메모 칸에 붙여 넣은 글이 상한을 넘어 잘림(말없이 자르지 않는다) */
+  memoCut: (chars: number, limit: number) =>
+    `붙여 넣은 글 ${chars.toLocaleString('en-US')}자 가운데 앞 ${limit.toLocaleString('en-US')}자만 넣었습니다. 나머지는 .txt 파일로 저장해 [파일 고르기]로 올리거나 두 번에 나눠 만들어 주세요.`,
   /** 한글 파일에서 늘 읽지 않는 것(조용히 빠뜨리지 않게 늘 보인다 — hwp-extract.ts 머리말 3). 실제로 뺀 머리글 · 메모 등은 경고 줄로 */
   hwpSkip: '자동 번호 · 글머리표 기호와 그림 · 수식 · 차트는 읽지 않고, 제목도 보통 문단으로 읽습니다. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다.',
   /** 뽑은 결과 한 줄 */
@@ -301,6 +314,8 @@ export interface MfExtracted {
     classes: Record<ClassKey, MfField>[];
     event: Record<EventKey, MfField> | null;
     dates: { date: MfField; label: MfField }[];
+    /** 일반 공지 알림 종류 — 서버 칸이 아니라 화면이 넣는다(되묻기 답 · 자료 글자 낱말). 없으면 없음 */
+    notice_kind?: MfField;
   };
   omitted: string[];
 }
@@ -603,6 +618,75 @@ export function kindLabel(kind: string): string {
   return kind in TEMPLATES ? TEMPLATES[kind as TemplateCode].label : '일반 공지';
 }
 
+// ── 일반 공지 알림 상자(원장님 요구 2026-12-22 — 읽은 내용으로 글 맨 위 상자 채우기) ──
+
+/**
+ * 일반 공지 글 맨 위 알림 상자로 옮길 읽은 칸(서버는 틀과 상관없이 facts.event 를 돌려준다 — ai-extract prompt.ts 스키마).
+ * 날짜 · 끝 날짜 · 시각 · 끝 시각 · 장소 · 대상. 정원은 상자에 칸이 없어 옮기지 않는다.
+ */
+export const GENERAL_EV_KEYS: readonly EventKey[] = ['date', 'end_date', 'start_time', 'end_time', 'place', 'target'];
+export const GENERAL_BOX_TITLE = '글 맨 위 알림 상자';
+
+/** 자료 글자의 낱말로 알림 종류 고르기(AI 를 부르지 않음). 읽기 전 되묻기 답 줄("알림 종류: 안내")이 먼저. 뚜렷하지 않으면 ''(되묻기가 묻는다) */
+export function generalKindFrom(text: string): (typeof NOTICE_KINDS)[number] | '' {
+  const line = /^알림 종류: *(.+)$/m.exec(text);
+  if (line) return noticeKindOf(line[1]);
+  const t = text.replace(/\s+/g, ' ');
+  if (/휴원|휴강|쉽니다|쉬어 갑니다|문을 닫/.test(t)) return '휴원';
+  if (/(일정|시간|시간표|날짜|요일)[^.\n]{0,12}(변경|바뀝|바뀌|달라집|조정)|변경 안내|변경됩니다/.test(t)) return '일정 변경';
+  if (/행사|축제|체험|대회|발표회/.test(t)) return '행사';
+  return '';
+}
+
+const NOTICE_KIND_SET: ReadonlySet<string> = new Set(NOTICE_KINDS);
+/** 사람이 적은 알림 종류 → 상자 값(휴원 · 일정 변경 · 행사 · 안내 · 그 밖 가운데 — 낱말이 들어 있으면 그것, 아니면 '') */
+export function noticeKindOf(v: string): (typeof NOTICE_KINDS)[number] | '' {
+  const s = v.replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  if (NOTICE_KIND_SET.has(s)) return s as (typeof NOTICE_KINDS)[number];
+  if (/휴원|휴강|쉼|쉬/.test(s)) return '휴원';
+  if (/일정|변경|바뀜|바뀝|바뀌/.test(s)) return '일정 변경';
+  if (/행사|축제|체험|대회/.test(s)) return '행사';
+  if (/안내|알림/.test(s)) return '안내';
+  return '그 밖';
+}
+
+/** 학부모님이 할 일로 옮길 요점(요청 · 준비 낱말이 든 읽은 요점 — 글을 새로 짓지 않는다), 3줄 · 줄마다 상자 상한 안만 */
+export function generalTodos(x: MfExtracted): string[] {
+  return x.points
+    .map((p) => p.text.replace(/\s+/g, ' ').trim())
+    .filter((t) => t && [...t].length <= FACT_LINE_MAX && /주세요|바랍니다|부탁드립니다|준비|지참|제출|신청|챙겨/.test(t))
+    .slice(0, 3);
+}
+
+/**
+ * 일반 공지 틀 자료(글 맨 위 알림 상자 — post-template.ts validateGeneralNotice 꼴). 비운 칸(empty) · 상자 규칙에 맞지 않는 값은 넣지 않는다
+ * (한 칸씩 넣어 보고 검사를 통과한 것만 — 날짜 꼴 · 끝 날짜가 앞 · 끝 시각이 앞이면 그 칸을 뺀다). 넣을 것이 없으면 null.
+ * 날짜: 읽은 일정 날짜(facts.event.date)가 없고 날짜 줄(facts.dates)이 꼭 하나면 그 날짜. 알림 종류: 되묻기 답(notice_kind) → 자료 낱말. 할 일: generalTodos.
+ */
+export function generalFacts(x: MfExtracted, text: string): Record<string, unknown> | null {
+  const ev = x.facts.event;
+  const v = (f: MfField | undefined) => (f && f.status !== 'empty' && typeof f.value === 'string' ? f.value.trim() : '');
+  const oneDate = x.facts.dates.length === 1 ? v(x.facts.dates[0].date) : '';
+  const want: [string, string][] = [
+    ['kind', noticeKindOf(v(x.facts.notice_kind)) || generalKindFrom(text)],
+    ['start_date', v(ev?.date) || oneDate],
+    ['end_date', v(ev?.end_date)],
+    ['start_time', v(ev?.start_time)],
+    ['end_time', v(ev?.end_time)],
+    ['target', v(ev?.target)],
+    ['place', v(ev?.place)],
+  ];
+  const out: Record<string, unknown> = {};
+  const todos = generalTodos(x);
+  for (const [k, val] of [...want, ['todos', todos] as [string, string[]]]) {
+    if (!val.length) continue;
+    const next = { ...out, [k]: val };
+    if (validateGeneralNotice(next).ok) out[k] = val;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 // ── 노란 칸 ─────────────────────────────────────────────
 
 /** 확인이 필요한 칸의 열쇠(c.0.start_date · ev.date · d.0.date) */
@@ -611,6 +695,8 @@ export function yellowKeys(x: MfExtracted, template: TemplateCode): string[] {
   const need = (f: MfField) => f.status === 'guess' || f.status === 'check';
   if (template === 'class_open') x.facts.classes.forEach((c, i) => CLASS_KEYS.forEach((k) => need(c[k]) && out.push(`c.${i}.${k}`)));
   if (template === 'event_notice' && x.facts.event) EVENT_KEYS.forEach((k) => x.facts.event && need(x.facts.event[k]) && out.push(`ev.${k}`));
+  // 일반 공지: 알림 상자로 옮길 칸도 짐작 · 파일 값이면 확인을 받는다
+  if (template === 'general_notice' && x.facts.event) GENERAL_EV_KEYS.forEach((k) => x.facts.event && need(x.facts.event[k]) && out.push(`ev.${k}`));
   x.facts.dates.forEach((d, i) => {
     if (need(d.date)) out.push(`d.${i}.date`);
     if (need(d.label)) out.push(`d.${i}.label`);
@@ -638,6 +724,7 @@ export function fieldAt(x: MfExtracted, key: string): MfField | null {
   const p = key.split('.');
   if (p[0] === 'c') return x.facts.classes[Number(p[1])]?.[p[2] as ClassKey] ?? null;
   if (p[0] === 'ev') return x.facts.event?.[p[1] as EventKey] ?? null;
+  if (p[0] === 'gn') return x.facts.notice_kind ?? null;
   if (p[0] === 'd') {
     const d = x.facts.dates[Number(p[1])];
     return d ? (p[2] === 'label' ? d.label : d.date) : null;
@@ -648,6 +735,7 @@ export function fieldLabel(key: string): string {
   const p = key.split('.');
   if (p[0] === 'c') return `${MF_TEXT.classN(Number(p[1]) + 1)} ${CLASS_LABEL[p[2] as ClassKey] ?? p[2]}`;
   if (p[0] === 'ev') return EVENT_LABEL[p[1] as EventKey] ?? p[1];
+  if (p[0] === 'gn') return '알림 종류';
   if (p[0] === 'd') return `${MF_TEXT.dates} ${Number(p[1]) + 1} ${p[2] === 'label' ? '내용' : '날짜'}`;
   if (p[0] === 'p') return `요점 ${Number(p[1]) + 1}`;
   if (p[0] === 's') return `소제목 ${Number(p[1]) + 1}`;
@@ -850,6 +938,7 @@ export function extractFacts(x: MfExtracted, template: TemplateCode | null, pass
   };
   if (template === 'class_open') x.facts.classes.forEach((c, i) => CLASS_KEYS.forEach((k) => push(`${MF_TEXT.classN(i + 1)} ${CLASS_LABEL[k]}`, c[k])));
   if (template === 'event_notice' && x.facts.event) EVENT_KEYS.forEach((k) => x.facts.event && push(`일정 ${EVENT_LABEL[k]}`, x.facts.event[k]));
+  if (template === 'general_notice' && x.facts.event) GENERAL_EV_KEYS.forEach((k) => x.facts.event && push(`알림 상자 ${EVENT_LABEL[k]}`, x.facts.event[k]));
   x.facts.dates.forEach((d, i) => {
     push(`${MF_TEXT.dates} ${i + 1} 날짜`, d.date);
     push(`${MF_TEXT.dates} ${i + 1} 내용`, d.label);

@@ -19,6 +19,7 @@ import { DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
 import { HWP_ERROR_TEXT } from '../hwp-extract';
 import { DOC_PHOTO_TEXT, docImagesLine, extractDocImages, type DocImagesResult } from '../doc-images';
 import { runExtract } from '../file-extract';
+import { ENCODING_LABEL, TEXT_DECODE_MESSAGE, cutText, decodeText } from '../text-decode';
 import { resizeImage } from '../media';
 import { AI_TEXT, AI_WAIT_MS, maskMemo, openAsks, setAnswer, type AskItem, type NameAnswers } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
@@ -99,6 +100,8 @@ export interface InputState {
   askFirst: boolean;
   /** AI 스위치가 꺼짐(ai_limits.enabled = false — ../ai-switch.ts, 관리자 점검 1218 F1). 못 읽으면 false(지금 화면 그대로) */
   aiOff: boolean;
+  /** 메모 칸에 붙여 넣은 글이 상한을 넘어 잘렸다는 안내(빈 글 = 없음) */
+  memoNote: string;
 }
 
 export const emptyInput = (answers: NameAnswers): InputState => ({
@@ -120,6 +123,7 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   classNotes: [],
   askFirst: false,
   aiOff: false,
+  memoNote: '',
 });
 
 export interface InputHost {
@@ -213,8 +217,8 @@ const otherWarnings = (warnings: readonly string[], chars: number, limit: number
   warnings.filter((w) => w !== DOC_WARNING_TEXT.truncated(limit, chars) && w !== DOC_WARNING_TEXT.mediaExcluded);
 
 /** 되묻기 칸 입력 모양 → <input type> */
-export const INPUT_TYPE: Readonly<Record<AskField['input'], string>> = { date: 'date', time: 'time', month: 'month', grade: 'text', days: 'text', subject: 'text', text: 'text' };
-export const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목', subject: '예: 수학' };
+export const INPUT_TYPE: Readonly<Record<AskField['input'], string>> = { date: 'date', time: 'time', month: 'month', grade: 'text', days: 'text', subject: 'text', text: 'text', notice_kind: 'text' };
+export const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목', subject: '예: 수학', notice_kind: '예: 휴원 · 일정 변경 · 행사 · 안내' };
 
 export function makeInput(host: InputHost): { drawInput(): void; redraw(): void; goOff(fromRead?: boolean): void; probe(): Promise<void> } {
   const { ctx, root, announcer, st } = host;
@@ -315,7 +319,15 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       if (block) return showFileError(MF_FILES_TEXT[block]);
     }
     const id = `mf${++seq}`;
-    if (p.kind === 'docx' || p.kind === 'hwp') {
+    if (p.kind === 'txt') {
+      // 텍스트: 글자 깨짐 없이(BOM · UTF-8 · UTF-16 · CP949 — ../text-decode.ts). 모르면 읽지 않고 쉬운 안내. 상한은 워드와 같다
+      const r = decodeText(new Uint8Array(await f.arrayBuffer()));
+      if (!r.ok) return showFileError(TEXT_DECODE_MESSAGE[r.code]);
+      const max = limit();
+      const c = cutText(r.text, max);
+      if (rules() === 'old') st.items = [];
+      add({ id, name: f.name, size: f.size, kind: 'txt', file: f, text: c.text, note: MF_TEXT.txtRead(ENCODING_LABEL[r.encoding], c.length, c.cut, max) });
+    } else if (p.kind === 'docx' || p.kind === 'hwp') {
       // 읽는 중 표시(뽑기는 일꾼 스레드 — 화면이 굳지 않는다). 그 사이 다른 파일을 고르면 앞 결과는 버린다
       const token = ++pickSeq;
       if (rules() === 'old') st.items = [];
@@ -517,8 +529,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       c.pics && (c.pics.images.length || c.images) ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, docImagesLine(c.pics)) : null,
       c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, MF_FILES_TEXT.docImages) : null,
       c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, MF_TEXT.hwpSkip) : null,
-      h('p', { class: 'adm-help' }, c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
-      c.kind === 'docx' || c.kind === 'hwp' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
+      h('p', { class: 'adm-help' }, c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? MF_TEXT.txtNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
+      c.kind === 'docx' || c.kind === 'hwp' || c.kind === 'txt' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
       h(
         'div',
         { class: 'adm-form__actions adm-mf-item-acts' },
@@ -536,28 +548,43 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     );
   }
 
-  /** 메모 칸(글자 수 · 도움말 포함) — 꺼짐 화면에서도 같은 칸을 둔다(복사해 옮기게) */
+  /**
+   * 메모 칸(글자 수 · 도움말 포함) — 꺼짐 화면에서도 같은 칸을 둔다(복사해 옮기게).
+   * 상한은 문서 글자 상한(limit — 새 판 40,000 · 옛 판 12,000). maxlength 로 말없이 자르지 않고, 넘게 붙여 넣으면 앞부분만 두고 잘랐다고 알린다.
+   */
   function memoField(): HTMLElement {
     const memoId = uid('mfmemo');
     const memo = h('textarea', {
       id: memoId,
       class: 'adm-input adm-textarea',
       rows: 6,
-      maxlength: MF_LIMITS.memo,
       'aria-describedby': `${memoId}-help`,
       'data-mf-memo': '',
     });
     memo.value = st.memo;
-    const countText = () => `${[...st.memo].length.toLocaleString('en-US')} / ${MF_LIMITS.memo.toLocaleString('en-US')}자`;
+    const countText = () => `${[...st.memo].length.toLocaleString('en-US')} / ${limit().toLocaleString('en-US')}자`;
     const count = h('p', { class: 'adm-help', 'aria-live': 'polite', 'data-mf-count': '' }, countText());
+    const cutNote = h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-memo-cut': '', hidden: !st.memoNote }, st.memoNote);
     memo.addEventListener('input', () => {
+      const c = cutText(memo.value, limit());
+      if (c.cut) {
+        memo.value = c.text;
+        st.memoNote = MF_TEXT.memoCut(c.length, limit());
+        cutNote.textContent = st.memoNote;
+        cutNote.hidden = false;
+      } else if (st.memoNote && c.length < limit()) {
+        // 다른 글로 바꿔 상한 안이면 잘림 안내를 거둔다
+        st.memoNote = '';
+        cutNote.textContent = '';
+        cutNote.hidden = true;
+      }
       st.memo = memo.value;
       count.textContent = countText();
       // 글을 바꾸면 이름 답은 그대로 두고 물음만 다시 찾는다(보낼 때)
       st.asks = [];
       root.querySelector('[data-ai-ask="input"]')?.remove();
     });
-    return h('div', { class: 'adm-field' }, h('label', { for: memoId }, MF_TEXT.memo), memo, h('p', { class: 'adm-help', id: `${memoId}-help` }, MF_TEXT.memoHelp), count);
+    return h('div', { class: 'adm-field' }, h('label', { for: memoId }, MF_TEXT.memo), memo, h('p', { class: 'adm-help', id: `${memoId}-help` }, MF_TEXT.memoHelp), count, cutNote);
   }
 
   /** 꺼짐 화면: 되묻기에 적어 둔 답(읽기 전용 — 메모와 함께 복사해 옮기게) */
@@ -597,7 +624,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       class: 'sr-only',
       tabindex: -1,
       'aria-hidden': 'true',
-      accept: '.docx,.pdf,.jpg,.jpeg,.png,.webp,.hwp,.hwpx,application/pdf,image/jpeg,image/png,image/webp',
+      accept: '.docx,.pdf,.jpg,.jpeg,.png,.webp,.hwp,.hwpx,.txt,application/pdf,image/jpeg,image/png,image/webp,text/plain',
       multiple: wide,
       'data-mf-file': '',
     });
@@ -732,7 +759,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     const oldFile = lvl === 'old' && items.length ? items[0] : null;
     const block = sendBlock(items, lvl === 'new' && memoOn, lvl);
     if (block && block !== 'too_long') return host.showError(MF_FILES_TEXT[block]);
-    const texts = oldFile ? (oldFile.kind === 'docx' || oldFile.kind === 'hwp' ? joinTexts([oldFile], '') : null) : joinTexts(items, st.memo);
+    const texts = oldFile ? (oldFile.kind === 'docx' || oldFile.kind === 'hwp' || oldFile.kind === 'txt' ? joinTexts([oldFile], '') : null) : joinTexts(items, st.memo);
     const files = oldFile ? (oldFile.kind === 'pdf' || oldFile.kind === 'image' ? [oldFile] : []) : (filesOf(items) as Chosen[]);
     if (!texts && !files.length) return host.showError(MF_TEXT.noInput, root.querySelector<HTMLElement>('[data-mf-memo]'));
     if (block === 'too_long' && lvl === 'new') return host.showError(MF_FILES_TEXT.too_long);
@@ -746,6 +773,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     let sent = '';
     if (texts) {
       const max = texts.source === 'docx' ? limit() : MF_LIMITS.memo;
+      // 문서 · 메모 · 되묻기 답을 합쳐 상한을 넘으면 말없이 자르지 않고 멈춘다
+      if ([...raw].length > max) return host.showError(MF_FILES_TEXT.too_long);
       const m = maskMemo(raw, max, st.answers, 'memo');
       // 물음이 이미 보이는데 다시 눌렀으면 위에 "먼저 답해 주세요" 띠
       const shown = openAsks(st.asks, st.answers).length > 0;

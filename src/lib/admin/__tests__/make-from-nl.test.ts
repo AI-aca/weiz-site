@@ -10,6 +10,9 @@ import { readExtracted } from '../make-from-read.ts';
 import { MF_NL_TEXT, nlFromExtract, pickMonth, scheduleKindOf, scheduleKindRead } from '../make-from-nl.ts';
 import { MF_CLASS_TEXT, classTableIndexes, findClassTable, findClassTables, readClassTable, withoutClassTables } from '../make-from-classes.ts';
 import { ASK_MAX, CLASS_REQUIRED, askLines, beforeAsks, missingAsks, tooThin } from '../make-from-ask.ts';
+import { fillAsks, withAskedLines } from '../make-from-check.ts';
+import { generalFacts, generalKindFrom, generalTodos, noticeKindOf } from '../make-from-read.ts';
+import { validateGeneralNotice } from '../../post-template.ts';
 import { readClasses, readMemo, readSchedule } from '../memo-parse.ts';
 
 const OPTS = { base: '2027-01-10' };
@@ -226,5 +229,77 @@ test(`되묻기(읽은 뒤): 고른 틀의 빈 필수 칸만, 최대 ${ASK_MAX}�
   assert.deepEqual(missingAsks(readExtracted({}), 'class_open').items.map((a) => a.key), ['c.0.name', 'c.0.subject', 'c.0.grade', 'c.0.days', 'c.0.start_time']);
   const ev = readExtracted({ facts: { event: { date: F('2027-01-05'), place: F('[가짜] 본관') } } });
   assert.deepEqual(missingAsks(ev, 'event_notice').items.map((a) => [a.key, a.input]), [['ev.start_time', 'time'], ['ev.target', 'text']]);
-  assert.deepEqual(missingAsks(ev, 'general_notice'), { items: [], more: 0 });
+  // 일반 공지는 무슨 알림 · 언제 · 누구에게 가운데 빈 것을 묻는다(아래 시험)
+  assert.deepEqual(missingAsks(ev, 'general_notice').items.map((a) => a.key), ['gn.kind', 'ev.target']);
+});
+
+// ── 일반 공지 알림 상자 · 되묻기(원장님 요구 2026-12-22) ─────────────────
+
+test('일반 공지 되묻기(읽기 전): 무슨 알림 · 언제 · 누구에게 칸이 있고, 답 줄은 알림 종류로 다시 읽힌다', () => {
+  assert.deepEqual(beforeAsks('general_notice').map((a) => [a.key, a.input]), [['b.kind', 'notice_kind'], ['b.date', 'date'], ['b.target', 'text']]);
+  const lines = askLines({ 'b.kind': '안내', 'b.date': '2027-01-05', 'b.target': '중등부 학부모' });
+  assert.equal(lines, '알림 종류: 안내\n날짜: 2027-01-05\n대상: 중등부 학부모');
+  assert.equal(generalKindFrom(`[가짜] 알려 드립니다\n${lines}`), '안내');
+  // 읽기 전에 답한 종류는 읽은 뒤 다시 묻지 않는다
+  const x = readExtracted({ facts: { event: { date: F('2027-01-05'), target: F('중등부 학부모') } } });
+  assert.deepEqual(missingAsks(x, 'general_notice', `[가짜] 알려 드립니다\n${lines}`), { items: [], more: 0 });
+});
+
+test('일반 공지 되묻기(읽은 뒤): 빈 것만 한 번(종류 낱말 · 날짜 한 줄이면 묻지 않음), 넣은 답은 상자로', () => {
+  const none = readExtracted({});
+  const r = missingAsks(none, 'general_notice', '[가짜] 알려 드립니다');
+  assert.deepEqual(r.items.map((a) => [a.key, a.label]), [['gn.kind', '무슨 알림인가요'], ['ev.date', '언제인가요(날짜)'], ['ev.target', '누구에게 알리나요(대상)']]);
+  // 자료에 "휴원" 낱말 · 날짜 줄 하나 · 대상 → 묻지 않음
+  const read = readExtracted({ facts: { event: { target: F('전체 학부모') }, dates: [D('2027-02-14', '[가짜] 설 휴원')] } });
+  assert.deepEqual(missingAsks(read, 'general_notice', '[가짜] 설 연휴 휴원 안내'), { items: [], more: 0 });
+  // 날짜 줄이 둘이면 언제인지 묻는다
+  const two = readExtracted({ facts: { event: { target: F('전체') }, dates: [D('2027-02-14', '[가짜] 가'), D('2027-02-20', '[가짜] 나')] } });
+  assert.deepEqual(missingAsks(two, 'general_notice', '[가짜] 휴원').items.map((a) => a.key), ['ev.date']);
+  // 답 넣기: 종류는 상자 값으로 맞추고 상자 자료가 검사를 통과한다
+  const filled = fillAsks(none, { 'gn.kind': '쉬는 날', 'ev.date': '2027-01-05', 'ev.target': '[가짜] 중등부' });
+  assert.equal(filled.facts.notice_kind?.value, '휴원');
+  const box = generalFacts(filled, '');
+  assert.deepEqual(box, { kind: '휴원', start_date: '2027-01-05', target: '[가짜] 중등부' });
+  assert.equal(validateGeneralNotice(box).ok, true);
+  assert.deepEqual(missingAsks(filled, 'general_notice', ''), { items: [], more: 0 });
+});
+
+test('읽기 전 되묻기 답 줄: 읽은 결과의 빈 칸에만 넣고(사람 값 · 자료의 어디서 = 답 줄), 읽은 값은 그대로', () => {
+  const sent = `[가짜] 승강기 점검\n${askLines({ 'b.kind': '안내', 'b.date': '2027-01-05', 'b.target': '전체 학부모' })}`;
+  const x = withAskedLines(readExtracted({}), sent);
+  assert.deepEqual([x.facts.notice_kind?.value, x.facts.event?.date.value, x.facts.event?.target.value], ['안내', '2027-01-05', '전체 학부모']);
+  assert.equal(x.facts.event?.date.status, 'ok');
+  assert.equal(x.facts.event?.date.quote, '날짜: 2027-01-05');
+  assert.ok(sent.includes(x.facts.event?.target.quote ?? '-'));
+  assert.deepEqual(missingAsks(x, 'general_notice', sent), { items: [], more: 0 });
+  // 읽은 값이 있는 칸은 그대로 · 날짜 꼴이 아닌 답은 넣지 않음
+  const read = readExtracted({ facts: { event: { target: F('[가짜] 중등부') } } });
+  const y = withAskedLines(read, '대상: 전체\n날짜: 다음 주');
+  assert.equal(y.facts.event?.target.value, '[가짜] 중등부');
+  assert.equal(y.facts.event?.date.status, 'empty');
+  assert.equal(read.facts.event?.date.status, 'empty', '원래 결과는 바꾸지 않음');
+});
+
+test('일반 공지 알림 상자: 읽은 칸(종류 · 날짜 · 시각 · 장소 · 대상 · 할 일)을 채우고, 규칙에 어긋난 칸 · 빈 칸은 넣지 않는다', () => {
+  assert.equal(generalKindFrom('[가짜] 2월 14일은 설 연휴로 휴원합니다'), '휴원');
+  assert.equal(generalKindFrom('[가짜] 토요일 수업 시간이 다음 주부터 변경됩니다'), '일정 변경');
+  assert.equal(generalKindFrom('[가짜] 겨울 과학 체험 행사에 초대합니다'), '행사');
+  assert.equal(generalKindFrom('[가짜] 교재를 나눠 드립니다'), '');
+  assert.deepEqual(['', '휴원', '휴강', '일정 바뀜', '축제', '알림', '기타'].map(noticeKindOf), ['', '휴원', '휴원', '일정 변경', '행사', '안내', '그 밖']);
+  const x = readExtracted({
+    points: [
+      { text: '[가짜] 2월 13일까지 신청서를 내 주세요', quotes: [] },
+      { text: '[가짜] 실내화를 챙겨 주세요', quotes: [] },
+      { text: '[가짜] 2월 14일은 쉽니다', quotes: [] },
+    ],
+    facts: {
+      event: { date: F('2027-02-14'), end_date: F('2027-02-10'), start_time: F('09:00'), end_time: F('18:00'), place: F('[가짜] 본관'), target: F('전체 학부모'), capacity: F('30') },
+    },
+  });
+  assert.deepEqual(generalTodos(x), ['[가짜] 2월 13일까지 신청서를 내 주세요', '[가짜] 실내화를 챙겨 주세요']);
+  const box = generalFacts(x, '[가짜] 설 연휴 휴원 안내');
+  // 끝 날짜가 시작보다 앞이면 그 칸만 뺀다 · 정원은 상자에 칸이 없다
+  assert.deepEqual(box, { kind: '휴원', start_date: '2027-02-14', start_time: '09:00', end_time: '18:00', target: '전체 학부모', place: '[가짜] 본관', todos: ['[가짜] 2월 13일까지 신청서를 내 주세요', '[가짜] 실내화를 챙겨 주세요'] });
+  assert.equal(validateGeneralNotice(box).ok, true);
+  assert.equal(generalFacts(readExtracted({}), '[가짜] 교재 안내'), null);
 });

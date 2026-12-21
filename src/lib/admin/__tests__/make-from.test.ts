@@ -54,6 +54,7 @@ import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
 import { TEXT_MAX, FILE_MAX_BYTES } from '../../../../supabase/functions/ai-extract/config.ts';
 import { EXTRACT_TEXT_LIMITS, toneBlockOf } from '../../../../supabase/functions/ai-extract/verify.ts';
 import { KINDS as SERVER_KINDS } from '../../../../supabase/functions/ai-extract/config.ts';
+import { TEXT_DECODE_MESSAGE, cutText, decodeText } from '../text-decode.ts';
 import { HANDOFF_CATEGORY, HANDOFF_MS, forgetHandoffs, handoffDraft, handoffKey, handoffText, putHandoff, takeHandoff } from '../make-from-handoff.ts';
 
 const MB = 1024 * 1024;
@@ -93,6 +94,72 @@ test('파일: .docx · .hwp · .hwpx · .pdf · 사진은 받고(한글은 이 �
   );
   assert.equal(hangulLabel('hwp'), '한글(.hwp)');
   assert.equal(MF_TEXT.privacy, '학생 이름 · 전화번호가 든 자료는 올리지 마세요');
+});
+
+// ── 텍스트 파일 · 긴 메모(원장님 요구 2026-12-22 "TXT파일 … 잘 들어갈 수 있는 구조") ─────────────────
+
+const TXT = '[가짜] 겨울방학 휴원 안내\n2월 14일은 쉽니다. 실내화를 챙겨 주세요.';
+const utf16 = (s: string, le: boolean, bom: boolean): Uint8Array => {
+  const out: number[] = bom ? (le ? [0xff, 0xfe] : [0xfe, 0xff]) : [];
+  for (const ch of s) {
+    const c = ch.charCodeAt(0);
+    out.push(...(le ? [c & 0xff, c >> 8] : [c >> 8, c & 0xff]));
+  }
+  return Uint8Array.from(out);
+};
+// CP949(완성형) 바이트: "겨울 휴원 안내" — 미리 뽑아 둔 값(Node 에는 euc-kr 인코더가 없다)
+const CP949 = Uint8Array.from([0xb0, 0xdc, 0xbf, 0xef, 0x20, 0xc8, 0xde, 0xbf, 0xf8, 0x20, 0xbe, 0xc8, 0xb3, 0xbb]);
+
+test('텍스트 파일(.txt): 받는 형식이고, UTF-8 · BOM · UTF-16(앞뒤 · BOM 없이도) · 한글 완성형(CP949)을 깨짐 없이 읽는다', () => {
+  assert.deepEqual(pickFile({ name: '휴원 안내.txt', type: '', size: 200 }), { kind: 'txt', mime: 'text/plain' });
+  assert.deepEqual(pickFile({ name: '메모', type: 'text/plain', size: 200 }), { kind: 'txt', mime: 'text/plain' });
+  assert.deepEqual(pickFile({ name: '큰.txt', type: 'text/plain', size: 10 * MB + 1 }), { kind: 'bad', code: 'size' });
+  assert.match(MF_TEXT.fileHelp, /텍스트\(\.txt\)/);
+  const u8 = new TextEncoder().encode(TXT);
+  const cases: [string, Uint8Array, string][] = [
+    ['UTF-8', u8, 'utf-8'],
+    ['UTF-8 BOM', Uint8Array.from([0xef, 0xbb, 0xbf, ...u8]), 'utf-8'],
+    ['UTF-16LE BOM', utf16(TXT, true, true), 'utf-16le'],
+    ['UTF-16BE BOM', utf16(TXT, false, true), 'utf-16be'],
+    ['UTF-16LE BOM 없음', utf16(TXT, true, false), 'utf-16le'],
+  ];
+  // 한글만 든 짧은 UTF-16 을 BOM 없이(메모장은 늘 BOM 을 붙인다) — 짐작하지 않고 쉬운 안내로 막는다(깨진 글이 AI 로 가지 않게)
+  assert.deepEqual(decodeText(utf16('겨울방학휴원안내', false, false)), { ok: false, code: 'encoding' });
+  for (const [name, bytes, enc] of cases) {
+    const r = decodeText(bytes);
+    assert.equal(r.ok, true, name);
+    if (!r.ok) continue;
+    assert.equal(r.encoding, enc, name);
+    assert.equal(r.text, TXT, name);
+  }
+  const cp = decodeText(CP949);
+  assert.equal(cp.ok && cp.text, '겨울 휴원 안내');
+  assert.equal(cp.ok && cp.encoding, 'cp949');
+  // 줄바꿈은 \n 하나로
+  const crlf = decodeText(new TextEncoder().encode('[가짜] 가\r\n나'));
+  assert.equal(crlf.ok && crlf.text, '[가짜] 가\n나');
+});
+
+test('텍스트 파일(.txt): 글자가 아닌 파일 · 빈 파일 · 판별 실패는 쉬운 말로 막고, 길면 문서 상한에서 잘랐다고 알린다', () => {
+  const bin = decodeText(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x00, 0x01, 0x02, 0x03]));
+  assert.deepEqual(bin, { ok: false, code: 'binary' });
+  assert.deepEqual(decodeText(new TextEncoder().encode('  \n ')), { ok: false, code: 'empty' });
+  assert.deepEqual(decodeText(Uint8Array.from([0xff, 0xff, 0xc0, 0xc0, 0xfe, 0x80, 0x81])), { ok: false, code: 'encoding' });
+  // 무엇을 하면 되는지까지(메모장 다시 저장 · 메모 칸에 붙여 넣기)
+  assert.match(TEXT_DECODE_MESSAGE.encoding, /메모장에서 열어 \[다른 이름으로 저장\].*메모 칸에 붙여 넣어/);
+  assert.doesNotMatch(TEXT_DECODE_MESSAGE.binary + TEXT_DECODE_MESSAGE.empty, /encoding|바이너리/i);
+  const long = '가'.repeat(MF_LIMITS.docxWide + 5);
+  assert.deepEqual(cutText(long, MF_LIMITS.docxWide), { text: '가'.repeat(MF_LIMITS.docxWide), cut: true, length: MF_LIMITS.docxWide + 5 });
+  assert.deepEqual(cutText('[가짜] 짧음', 100), { text: '[가짜] 짧음', cut: false, length: 7 });
+  assert.match(MF_TEXT.txtRead('utf-8', 41234, true, 40000), /41,234자.*40,000자/);
+});
+
+test('긴 메모: 서버 메모 상한(1,000자)을 넘으면 문서 글로 보내 잘리지 않고, 화면 상한을 넘으면 잘랐다고 알린다', () => {
+  const memo = '가'.repeat(MF_LIMITS.memo + 1);
+  assert.deepEqual(joinTexts([], memo), { source: 'docx', text: memo });
+  assert.deepEqual(joinTexts([], '가'.repeat(MF_LIMITS.memo)), { source: 'memo', text: '가'.repeat(MF_LIMITS.memo) });
+  assert.ok(MF_LIMITS.memo + 1 <= TEXT_MAX.docx);
+  assert.match(MF_TEXT.memoCut(45000, 40000), /45,000자 가운데 앞 40,000자만 넣었습니다/);
 });
 
 test('상한이 서버 함수와 맞다(메모 1,000자 같음 · 화면 워드 글자는 서버 상한 이하 · 파일 10MB 같음)', async () => {
