@@ -43,7 +43,8 @@ import { TEMPLATES, conceptMode, factsSaveData, isFactsTemplate, isTemplateCode,
 import { storyFields, type StoryFields } from '../editor/story-fields';
 import { autoStore, cleanupMedia, dropNotes, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
-import { photoManager } from '../editor/photos';
+import { photoManager, textPicNote } from '../editor/photos';
+import { makeFromHref } from '../make-from-read';
 import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, consentNeededText, HONOR_CATEGORY, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
@@ -838,6 +839,25 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     };
 
     // ── 사진 여러 장
+    /** 가리기 창에서 [글로 옮기기]를 고른 그림 수(그림은 올리지 않는다 — editor/photos.ts textPicNote) */
+    let textPicCount = 0;
+    const textPicSlot = h('div', { 'data-text-pics-slot': '' });
+    const drawTextPics = (): void => {
+      textPicSlot.replaceChildren(
+        ...(textPicCount
+          ? [
+              textPicNote(textPicCount, {
+                aiOff,
+                href: makeFromHref(type, ''),
+                onClear: () => {
+                  textPicCount = 0;
+                  drawTextPics();
+                },
+              }),
+            ]
+          : []),
+      );
+    };
     const photos = photoManager({
       supabase: ctx.supabase,
       centerId,
@@ -852,6 +872,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       masked,
       // 공책 사진 안내(가리기 창 data-mask-notebook)는 학습노트 · 우수일기 글에서만 — 분류를 바꿔도 고르는 그때 본다
       notebook: () => notebookPost({ type, template, category: category?.value || null }),
+      // 그림 갈래 물음(가리기 창 맨 위 — 원장님 요구 2026-12-22): [글로 옮기기]는 올리지 않고 사진 칸 위에 한 상자
+      onTextImage: () => {
+        textPicCount += 1;
+        drawTextPics();
+      },
       initialChecks: readPhotoChecks(keptData?.photo_checks),
       // W-HUB 가 보낸 내신 우수자 그림(서버가 넣은 글의 exams/ 그림)은 가리기 대상이 아니다 — 배지만.
       // 사진 목록은 DB 에 저장돼 있던 것(original) 기준 — 기기 보관본(restore)으로 바뀐 목록의 사진은 W-HUB 그림으로 치지 않는다
@@ -868,6 +893,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     });
     form.append(photos.el);
     photos.el.append(drops.photos);
+    photos.el.querySelector('legend')?.after(textPicSlot);
 
     // ── 대표 이미지(사진 칸의 [대표로] 또는 따로 올리기)
     const coverBox = h('div', { class: 'adm-media', 'data-cover-box': '' });

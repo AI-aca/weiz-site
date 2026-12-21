@@ -113,10 +113,20 @@ export function writeOpens(row: Record<string, unknown>, isOwner: boolean): bool
 // ── 사진 가림 관문(계획서 Kc7Lq2Wx9Tn4Rb8 9-2) ──────────────────────
 
 /**
- * 사진이 가리기 화면을 거쳐야 하는 글인가: 센터 이야기 글 모두(수업 살펴보기 · 학습노트 및 우수일기 · 틀 없이 쓴 센터 이모저모 등, 총괄 결정 2026-12-16).
- * 공지사항 · 입시정보의 사진 칸은 지금대로(도움말만).
+ * 사진이 가리기 화면을 거쳐야 하는 글인가: 사진 칸이 있는 글 모두 — 센터 이야기(총괄 결정 2026-12-16)에 더해
+ * 공지사항(개강반 · 설명회 · 일반 공지 · 소식지) · 입시정보도(원장님 요구 2026-12-22 "인물이 있다면 확인 후 얼굴 가림").
+ * 장마다 자동 찾기 → 확인 칸을 거친다. 자동 찾기가 실패해도 "사람 없음"으로 치지 않고 같은 확인 칸을 띄운다(mask/tool.ts).
  */
 export function maskedPhotos(type: unknown, template: unknown): boolean {
+  const t = isTemplateCode(template) ? TEMPLATES[template].type : type;
+  return t === 'story' || t === 'notice' || t === 'admission';
+}
+
+/**
+ * 센터 이야기 글인가(사진 규칙이 더 좁은 글): 대표 이미지도 가린 사진에서만 고르고 AI 대표 이미지 · 대표 따로 올리기가 없다(계획서 Kc7Lq2Wx9Tn4Rb8 7-1).
+ * 공지 · 입시정보는 사진은 가리되 AI 대표 이미지(원장님 결정 2026-12-21 W-J)는 그대로 쓴다.
+ */
+export function storyPhotos(type: unknown, template: unknown): boolean {
   if (isTemplateCode(template)) return TEMPLATES[template].type === 'story';
   return type === 'story';
 }
@@ -272,7 +282,8 @@ export type PhotoGateResult =
  * 1. 모든 사진(posts.images)에 가림 기록(template_data.photo_checks, record.ts isPhotoCheck 모양)이 있어야 한다.
  *    W-HUB 내신 우수자 그림(whubImage — whub_images 를 주면 그 목록에 있는 것만)은 기록 없이 통과한다.
  * 2. 본문 그림 줄 `![설명](주소)`은 주소가 이 글 사진 칸의 1에 맞는 사진일 때만(공지에 올린 사진 · 바깥 주소 · 기록 없는 사진은 안 됨).
- * 3. 대표 이미지는 비었거나 가림 기록이 있는 사진이어야 한다(따로 올린 그림 · AI 그림은 안 됨).
+ * 3. 대표 이미지는 비었거나 가림 기록이 있는 사진이어야 한다(따로 올린 그림 · AI 그림은 안 됨). 공지 · 입시정보(storyPhotos 아님)는
+ *    사진 칸 밖의 대표(AI 대표 이미지)를 받는다 — 사진 칸에 있는 대표는 1이 이미 가림 기록을 본다.
  * 4. 틀의 사진 수(post-template.ts TEMPLATE_PHOTOS — 수업 살펴보기 3~12장, 학습노트 1장 이상).
  */
 export function photoGate(post: PhotoGateInput): PhotoGateResult {
@@ -290,7 +301,8 @@ export function photoGate(post: PhotoGateInput): PhotoGateResult {
   const badLine = bodyImageLines(post.body).find((b) => !keptBody.has(b.url) && !(done.has(b.url) && urls.includes(b.url)));
   if (badLine) return { ok: false, code: 'body', index: null, unchecked, bodyLine: badLine, message: PHOTO_GATE_TEXT.body(badLine.line) };
   const cover = typeof post.cover_url === 'string' && post.cover_url ? post.cover_url : null;
-  if (cover && cover !== post.kept?.cover && !(done.has(cover) && urls.includes(cover))) return { ok: false, code: 'cover', index: null, unchecked, message: PHOTO_GATE_TEXT.cover };
+  const outsideOk = !storyPhotos(post.type, post.template) && cover !== null && !urls.includes(cover);
+  if (cover && !outsideOk && cover !== post.kept?.cover && !(done.has(cover) && urls.includes(cover))) return { ok: false, code: 'cover', index: null, unchecked, message: PHOTO_GATE_TEXT.cover };
   const min = templateMinPhotos(post.template);
   if (urls.length < min) return { ok: false, code: 'few', index: null, unchecked, message: PHOTO_GATE_TEXT.few(min, urls.length) };
   const max = templateMaxPhotos(post.template);

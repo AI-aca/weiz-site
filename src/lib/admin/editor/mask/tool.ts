@@ -65,6 +65,7 @@ import {
   ANSWER_FIRST,
   BATCH_TEXT,
   CLOSE_ASK,
+  KIND_ASK,
   NOTEBOOK_ASK,
   DETECT_TEXT,
   DETECT_TIMEOUT_MS,
@@ -110,6 +111,10 @@ export interface MaskToolOptions {
    * 그 밖 글 갈래에서는 두지 않는다. 막지 않는 안내일 뿐 — 확인 칸 · 올리기 관문(blocked)은 이 값과 관계없이 같다.
    */
   notebook?: boolean;
+  /**
+   * 그림 갈래 물음(record.ts KIND_ASK)을 맨 위에 둔다 — AI 가 갈래를 알려 주지 않은 그림. [글로 옮기기]는 { status: 'text' }로 끝난다(올리지 않음).
+   */
+  kindAsk?: boolean;
 }
 
 export type MaskOutcome =
@@ -119,6 +124,8 @@ export type MaskOutcome =
   /** 여러 장: 이 사진만 건너뜀 · 남은 사진 모두 그만둠 */
   | { status: 'skip' }
   | { status: 'stop' }
+  /** 그림 갈래 물음에서 [글로 옮기기]: 사진으로 올리지 않는다 */
+  | { status: 'text' }
   | { status: 'error'; message: string };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -332,7 +339,21 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       : null;
     // 확인 칸 · 안내 · 물음 · [이 사진 올리기]는 화면 아래에 붙여 둔다(휴대폰에서 장마다 내리지 않아도 보이게 — PR #159 채점 B-a)
     const foot = h('div', { class: 'adm-mask__foot', 'data-mask-foot': '' }, msg, askBox, confirmBox, uploadBtn);
-    const panel = h('div', { class: 'adm-mask__panel', hidden: true }, status, tools, toolHelp, sizeRow, row, guide, skipBtn, foot);
+    const kindBox = options.kindAsk
+      ? h(
+          'div',
+          { class: 'adm-mask__kind', role: 'group', 'aria-label': KIND_ASK.question, 'data-mask-kind': '' },
+          h('p', { class: 'adm-mask__kind-q' }, KIND_ASK.question),
+          h('p', { class: 'adm-help' }, KIND_ASK.help),
+          h(
+            'div',
+            { class: 'adm-mask__kind-buttons' },
+            h('button', { type: 'button', class: 'adm-btn', 'data-mask-kind-text': '', onclick: () => chooseText() }, KIND_ASK.text),
+            h('button', { type: 'button', class: 'adm-btn', 'data-mask-kind-photo': '', onclick: () => choosePhoto() }, KIND_ASK.photo),
+          ),
+        )
+      : null;
+    const panel = h('div', { class: 'adm-mask__panel', hidden: true }, kindBox, status, tools, toolHelp, sizeRow, row, guide, skipBtn, foot);
     const viewBox = h('div', { class: 'adm-mask__view' }, stage, panRow);
     const body = h('div', { class: 'adm-mask__body' }, viewBox, panel);
     const closeBtn = h(
@@ -994,6 +1015,18 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         return;
       }
       showAsk('close');
+    }
+
+    /** 그림 갈래 물음: 글로 옮김 — 가린 것이 있어도 묻지 않는다(올리지 않으므로 가린 내용이 쓰일 곳이 없다) */
+    function chooseText(): void {
+      if (busy) return;
+      finish({ status: 'text' });
+    }
+    /** 그림 갈래 물음: 사진으로 — 물음을 접고 가리기를 잇는다 */
+    function choosePhoto(): void {
+      if (!kindBox) return;
+      kindBox.hidden = true;
+      stage.focus({ preventScroll: true });
     }
 
     function finish(result: MaskOutcome): void {

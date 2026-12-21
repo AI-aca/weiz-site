@@ -1,13 +1,13 @@
 /**
  * 사진 가림 관문 · 기록 · 작은 판 이름(계획서 Kc7Lq2Wx9Tn4Rb8 P3)의 순수 함수 시험.
- * - template-gate.ts maskedPhotos · photoGate: 센터 이야기 글만 · 기록 없는 사진 · 대표 · 사진 수(수업 살펴보기 3~12, 학습노트 1~)
+ * - template-gate.ts maskedPhotos · photoGate: 사진 칸이 있는 글 모두(센터 이야기 · 공지 · 입시정보 — 원장님 요구 2026-12-22) · 기록 없는 사진 · 대표 · 사진 수(수업 살펴보기 3~12, 학습노트 1~)
  * - mask/record.ts orderChecks · badgeText: 사진을 빼거나 순서를 바꾸면 기록도 같이, 배지 글
  * - media.ts thumbPath · needsThumb: 작은 판은 원본 옆 {uuid}.w800.webp — 서버 AI 사진 관문(PR #157 photoPath)의 꼴에 맞지 않는다
  * 따로: node --test src/lib/admin/__tests__/photo-gate.test.ts
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PHOTO_GATE_TEXT, bodyImageLines, maskedPhotos, photoGate, storageMediaPath, whubImage } from '../template-gate.ts';
+import { PHOTO_GATE_TEXT, bodyImageLines, maskedPhotos, photoGate, storageMediaPath, storyPhotos, whubImage } from '../template-gate.ts';
 import { postBlocks } from '../../post-template.ts';
 import { NONE_BADGE, badgeText, orderChecks, type PhotoCheck } from '../editor/mask/record.ts';
 import { THUMB_EDGE, needsThumb, thumbPath } from '../media.ts';
@@ -18,19 +18,25 @@ const url = (i: number) => `${BASE}songdo/posts/2026/${uuid(i)}.webp`;
 const img = (i: number) => ({ url: url(i), alt: '' });
 const check = (i: number, faces = 2, boxes = 0): PhotoCheck => ({ url: url(i), faces, boxes, auto: Math.min(faces, 1), none: faces + boxes === 0 });
 
-test('maskedPhotos: 센터 이야기 글(틀 있음 · 없음)만, 공지 · 입시정보는 아님', () => {
+test('maskedPhotos: 사진 칸이 있는 글 모두 — 센터 이야기 · 공지(개강반 · 설명회 · 일반 공지 · 소식지) · 입시정보(원장님 요구 2026-12-22)', () => {
   assert.equal(maskedPhotos('story', 'class_look'), true);
   assert.equal(maskedPhotos('story', 'study_note'), true);
   assert.equal(maskedPhotos('story', null), true, '틀 없이 쓴 센터 이모저모');
-  assert.equal(maskedPhotos('notice', null), false);
-  assert.equal(maskedPhotos('notice', 'general_notice'), false);
-  assert.equal(maskedPhotos('admission', 'admission_info'), false);
-  assert.equal(maskedPhotos('admission', null), false);
+  for (const t of ['class_open', 'event_notice', 'general_notice', 'newsletter']) assert.equal(maskedPhotos('notice', t), true, t);
+  assert.equal(maskedPhotos('notice', null), true, '틀 없이 쓴 공지');
+  assert.equal(maskedPhotos('admission', 'admission_info'), true, '통합 입시정보');
+  assert.equal(maskedPhotos('admission', null), true);
+  assert.equal(maskedPhotos('zzz', null), false, '모르는 갈래');
   // 틀이 정하면 type 칸이 비어도 틀을 따른다
   assert.equal(maskedPhotos(undefined, 'class_look'), true);
+  assert.equal(maskedPhotos(undefined, 'newsletter'), true);
+  // 대표 이미지 규칙이 좁은 글(AI 대표 이미지 없음)은 센터 이야기만
+  assert.equal(storyPhotos('story', null), true);
+  assert.equal(storyPhotos('notice', 'general_notice'), false);
+  assert.equal(storyPhotos('admission', 'admission_info'), false);
 });
 
-test('photoGate: 모든 사진에 기록 · 기록 없는 첫 사진 차례 · 공지는 보지 않음', () => {
+test('photoGate: 모든 사진에 기록 · 기록 없는 첫 사진 차례 · 공지 · 입시정보도 같음', () => {
   const three = [img(1), img(2), img(3)];
   assert.deepEqual(photoGate({ type: 'story', template: 'class_look', images: three, cover_url: null, template_data: { photo_checks: [check(1), check(2), check(3)] } }), { ok: true });
   const bad = photoGate({ type: 'story', template: 'class_look', images: three, cover_url: null, template_data: { lesson: '[가짜]', photo_checks: [check(1), check(3, 0, 0)] } });
@@ -46,9 +52,12 @@ test('photoGate: 모든 사진에 기록 · 기록 없는 첫 사진 차례 · �
   assert.equal(!shape.ok && shape.message, PHOTO_GATE_TEXT.unchecked('[이미지 2]'));
   const many = photoGate({ type: 'story', template: null, images: [img(1), img(2), img(3)], template_data: null });
   assert.equal(!many.ok && many.message, PHOTO_GATE_TEXT.unchecked('[이미지 1] 외 2장'));
-  // 공지 · 입시정보: 지금대로(기록 없어도 통과)
-  assert.deepEqual(photoGate({ type: 'notice', template: 'general_notice', images: [img(1)], template_data: null }), { ok: true });
-  assert.deepEqual(photoGate({ type: 'admission', template: null, images: [img(1)], template_data: null }), { ok: true });
+  // 공지 · 소식지 · 입시정보도 기록 없는 사진은 막는다(원장님 요구 2026-12-22 — 가리기를 거치지 않은 사람 사진이 올라가는 길이 없게)
+  for (const [type, template] of [['notice', 'general_notice'], ['notice', 'class_open'], ['notice', 'event_notice'], ['notice', 'newsletter'], ['notice', null], ['admission', 'admission_info'], ['admission', null]] as const) {
+    const r = photoGate({ type, template, images: [img(1)], template_data: null });
+    assert.equal(!r.ok && r.code, 'unchecked', `${type} ${template}`);
+    assert.deepEqual(photoGate({ type, template, images: [img(1)], template_data: { photo_checks: [check(1, 0, 0)] } }), { ok: true }, `${type} ${template} 사람 없음 확인`);
+  }
 });
 
 test('photoGate: 대표 이미지는 기록 있는 사진 중에서만(따로 올린 그림 · AI 그림 안 됨)', () => {
@@ -58,6 +67,10 @@ test('photoGate: 대표 이미지는 기록 있는 사진 중에서만(따로 �
   assert.equal(!other.ok && other.code, 'cover', '기록은 있어도 사진 칸에 없는 그림');
   const ai = photoGate({ type: 'story', template: null, images: [], cover_url: `${BASE}songdo/posts/2026/ai.webp`, template_data: null });
   assert.equal(!ai.ok && ai.message, PHOTO_GATE_TEXT.cover);
+  // 공지 · 입시정보: 사진 칸 밖의 대표(AI 대표 이미지)는 받는다. 사진 칸에 있는 대표는 가림 기록을 본다
+  assert.deepEqual(photoGate({ type: 'notice', template: 'general_notice', images: [], cover_url: `${BASE}songdo/posts/2026/ai.webp`, template_data: null }), { ok: true });
+  const nCover = photoGate({ type: 'notice', template: 'event_notice', images: [img(1)], cover_url: url(1), template_data: null });
+  assert.equal(!nCover.ok && nCover.code, 'unchecked');
   // 사진 없는 센터 이야기(틀 없음)는 통과
   assert.deepEqual(photoGate({ type: 'story', template: null, images: [], cover_url: null, template_data: null }), { ok: true });
 });
@@ -144,9 +157,13 @@ test('photoGate X1: 센터 이야기 본문 그림 줄은 사진 칸에 있고 �
   assert.equal(!outside.ok && outside.code, 'body', '사진 칸이 비어도 본문 그림 줄은 본다');
   const unchecked = photoGate({ type: 'story', template: null, images: [img(1), img(2)], template_data: { photo_checks: [check(1), check(2)] }, body: `![](${url(1)})` });
   assert.equal(unchecked.ok, true);
-  // 공지사항 · 입시정보는 지금대로
-  assert.deepEqual(photoGate({ type: 'notice', template: null, images: [], body: '![x](https://example.com/a.jpg)' }), { ok: true });
-  assert.deepEqual(photoGate({ type: 'admission', template: 'admission_info', images: [], body: '![x](https://example.com/a.jpg)' }), { ok: true });
+  // 공지사항 · 입시정보도 본문 그림 줄은 가린 사진만(바깥 주소 그림은 사람이 있는지 볼 수 없다)
+  const nBody = photoGate({ type: 'notice', template: null, images: [], body: '![x](https://example.com/a.jpg)' });
+  assert.equal(!nBody.ok && nBody.code, 'body');
+  const aBody = photoGate({ type: 'admission', template: 'admission_info', images: [], body: '![x](https://example.com/a.jpg)' });
+  assert.equal(!aBody.ok && aBody.code, 'body');
+  // 이미 공개된 줄(kept)은 그대로 둔다
+  assert.deepEqual(photoGate({ type: 'notice', template: null, images: [], body: '![x](https://example.com/a.jpg)', kept: { images: [], body: ['https://example.com/a.jpg'], cover: null } }), { ok: true });
 });
 
 test('whubImage X2: 서버가 넣은 글(author_id null) · 분류 내신 우수자 · 사진 칸에 있음 · media/{그 센터}/exams/{sha256}.{jpg|png|webp} — 넷 모두일 때만', () => {
