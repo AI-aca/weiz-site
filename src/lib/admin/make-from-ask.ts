@@ -5,16 +5,17 @@
  *   "빠진 것만 알려 주세요" + 그 틀의 필수 칸을 묻는다(beforeAsks). 넣은 값은 메모 끝에 "날짜: 2027-01-05" 꼴 줄로 붙여 보낸다(askLines)
  *   — 서버 맞대기가 자료 글자로 그대로 통과한다. AI 호출 수는 같다(1).
  * AI 읽은 뒤: 고른 틀의 필수 칸 가운데 빈 것만(missingAsks) — 최대 8칸, 넘으면 more 로 수만. 넣은 값은 사람이 넣은 값(노란 칸 아님).
+ * 일반 공지(원장님 요구 2026-12-22 "정보가 부족한 경우에는 되묻는 형태"): 무슨 알림인지 · 언제 · 누구에게 — 글 맨 위 알림 상자 칸(모두 선택이라 건너뛸 수 있다).
  * AI 에게 다시 묻지 않는다.
  *
  * 화면 · DOM · 서버에 기대지 않는 순수 함수(node --test: __tests__/make-from-nl.test.ts).
  */
 import { CLASS_FIELDS, type TemplateCode } from '../post-template.ts';
-import { CLASS_KEYS, CLASS_LABEL, EVENT_LABEL, MF_TEXT, type ClassKey, type EventKey, type MfExtracted, type MfField } from './make-from-read.ts';
+import { CLASS_KEYS, CLASS_LABEL, EVENT_LABEL, MF_TEXT, generalKindFrom, noticeKindOf, type ClassKey, type EventKey, type MfExtracted, type MfField } from './make-from-read.ts';
 import { readMemo, type ReadOptions } from './memo-parse.ts';
 
 /** 묻는 칸의 입력 모양(화면이 날짜 고르기 · time-pick · grade-pick … 를 고른다) */
-export type AskInput = 'date' | 'time' | 'grade' | 'days' | 'subject' | 'text' | 'month';
+export type AskInput = 'date' | 'time' | 'grade' | 'days' | 'subject' | 'text' | 'month' | 'notice_kind';
 
 export interface AskField {
   /** 화면 열쇠: 읽기 전은 b.{칸}, 읽은 뒤는 make-from-read 칸 열쇠(c.0.grade · ev.date) */
@@ -71,8 +72,16 @@ export const CLASS_REQUIRED: readonly ClassKey[] = CLASS_FIELDS.filter((f) => f.
 /** 설명회 · 간담회 · 행사에서 묻는 칸(계획서 7절: 날짜 · 시각 · 장소 · 대상) */
 export const EVENT_ASK: readonly EventKey[] = ['date', 'start_time', 'place', 'target'];
 
+/** 일반 공지에서 묻는 칸(글 맨 위 알림 상자: 무슨 알림 · 언제 · 누구에게) */
+export const GENERAL_ASK = [
+  { name: 'kind', label: '무슨 알림인가요', input: 'notice_kind' },
+  { name: 'date', label: '언제인가요(날짜)', input: 'date' },
+  { name: 'target', label: '누구에게 알리나요(대상)', input: 'text' },
+] as const satisfies readonly { name: string; label: string; input: AskInput }[];
+
 /** 메모 끝에 붙일 줄의 이름표(규칙 읽기 · 서버 맞대기가 읽는 꼴) */
 const LINE_LABEL: Readonly<Record<string, string>> = {
+  kind: '알림 종류',
   name: '반 이름',
   subject: '과목',
   grade: '학년',
@@ -91,6 +100,7 @@ export function beforeAsks(template: TemplateCode | 'newsletter' | null): AskFie
   if (template === 'class_open') return CLASS_REQUIRED.map((k) => ({ key: `b.${k}`, label: CLASS_LABEL[k], input: CLASS_INPUT[k] }));
   if (template === 'event_notice') return EVENT_ASK.map((k) => ({ key: `b.${k}`, label: EVENT_LABEL[k], input: EVENT_INPUT[k] }));
   if (template === 'newsletter') return [{ key: 'b.month', label: '소식지 달', input: 'month' }];
+  if (template === 'general_notice') return GENERAL_ASK.map((f) => ({ key: `b.${f.name}`, label: f.label, input: f.input }));
   return [];
 }
 
@@ -113,9 +123,10 @@ const emptyOf = (f: MfField | undefined) => !f || f.status === 'empty';
 
 /**
  * AI 가 읽은 뒤 빠진 필수 칸(고른 틀 기준). 학급개설안내는 반마다, 반이 없으면 반 1 칸을 묻는다.
- * 설명회는 날짜 · 시작 시각 · 장소 · 대상. 그 밖의 틀은 묻지 않는다. 최대 ASK_MAX 칸, 넘는 수는 more.
+ * 설명회는 날짜 · 시작 시각 · 장소 · 대상. 일반 공지는 무슨 알림 · 언제 · 누구에게(text = 보낸 자료 글 — 알림 종류 낱말 찾기).
+ * 그 밖의 틀은 묻지 않는다. 최대 ASK_MAX 칸, 넘는 수는 more.
  */
-export function missingAsks(x: MfExtracted, template: TemplateCode): { items: AskField[]; more: number } {
+export function missingAsks(x: MfExtracted, template: TemplateCode, text = ''): { items: AskField[]; more: number } {
   const all: AskField[] = [];
   if (template === 'class_open') {
     const classes = x.facts.classes.length ? x.facts.classes : [null];
@@ -129,6 +140,16 @@ export function missingAsks(x: MfExtracted, template: TemplateCode): { items: As
     EVENT_ASK.forEach((k) => {
       if (emptyOf(x.facts.event?.[k])) all.push({ key: `ev.${k}`, label: EVENT_LABEL[k], input: EVENT_INPUT[k] });
     });
+  }
+  if (template === 'general_notice') {
+    const ev = x.facts.event;
+    const kindKnown = Boolean(noticeKindOf(typeof x.facts.notice_kind?.value === 'string' && x.facts.notice_kind.status !== 'empty' ? x.facts.notice_kind.value : '') || generalKindFrom(text));
+    const dateKnown = !emptyOf(ev?.date) || x.facts.dates.filter((d) => !emptyOf(d.date)).length === 1;
+    for (const f of GENERAL_ASK) {
+      if (f.name === 'kind' && !kindKnown) all.push({ key: 'gn.kind', label: f.label, input: f.input });
+      if (f.name === 'date' && !dateKnown) all.push({ key: 'ev.date', label: f.label, input: f.input });
+      if (f.name === 'target' && emptyOf(ev?.target)) all.push({ key: 'ev.target', label: f.label, input: f.input });
+    }
   }
   return { items: all.slice(0, ASK_MAX), more: Math.max(0, all.length - ASK_MAX) };
 }

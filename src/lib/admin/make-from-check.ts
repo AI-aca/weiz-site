@@ -11,7 +11,7 @@ import type { TemplateCode } from '../post-template.ts';
 import type { AskItem, NameAnswers } from './ai-write.ts';
 import { eulReul } from '../josa.ts';
 import { CLASS_REQUIRED } from './make-from-ask.ts';
-import { CLASS_KEYS, EVENT_KEYS, MF_TEXT, yellowKeys, type ClassKey, type EventKey, type MfExtra, type MfExtracted, type MfField, type MfNameSuspect } from './make-from-read.ts';
+import { CLASS_KEYS, EVENT_KEYS, MF_TEXT, noticeKindOf, yellowKeys, type ClassKey, type EventKey, type MfExtra, type MfExtracted, type MfField, type MfNameSuspect } from './make-from-read.ts';
 import { aiTextCheck, type AiField, type AiLimits } from '../ai-guard.ts';
 import { findBanned } from '../content-rules.ts';
 import { findExaggeration, stripToneHidden, toneCheck } from '../tone.ts';
@@ -378,6 +378,33 @@ export function withExtras(x: MfExtracted, extra: MfExtra, on: ReadonlySet<strin
 const emptyField = (): MfField => ({ value: '', quote: '', status: 'empty', guess: [], problem: null });
 
 /** 빠진 칸 상자에 사람이 넣은 값(c.0.name · ev.place …)을 칸에 넣은 복사본. 넣은 값은 사람이 쓴 값(ok, 자료 자리 없음) */
+/** 읽기 전 되묻기 답 줄(make-from-ask askLines 꼴) 가운데 비어 있으면 칸으로 옮길 것: 이름표 · 칸 · 값 꼴 */
+const ASKED_LINES: readonly [string, string, RegExp][] = [
+  ['알림 종류', 'gn.kind', /\S/],
+  ['날짜', 'ev.date', /^\d{4}-\d{2}-\d{2}$/],
+  ['대상', 'ev.target', /\S/],
+];
+
+/**
+ * 읽기 전 되묻기에 넣은 답(보낸 글 끝 "날짜: 2027-01-05" 줄)을, 읽은 결과에서 빈 칸이면 그 칸에 넣는다 — 같은 것을 읽은 뒤 다시 묻지 않게.
+ * 사람이 넣은 값이라 노란 칸이 아니고, "자료의 어디서"는 그 답 줄. 읽은 값이 있는 칸은 그대로 둔다.
+ */
+export function withAskedLines(x: MfExtracted, text: string): MfExtracted {
+  let next = x;
+  for (const [label, key, re] of ASKED_LINES) {
+    const m = new RegExp(`^${label}: *(.+)$`, 'm').exec(text);
+    const v = m?.[1].trim() ?? '';
+    if (!m || !re.test(v)) continue;
+    const [g, k] = key.split('.');
+    const cur = g === 'gn' ? next.facts.notice_kind : next.facts.event?.[k as EventKey];
+    if (cur && cur.status !== 'empty') continue;
+    next = fillAsks(next, { [key]: v });
+    const f = g === 'gn' ? next.facts.notice_kind : next.facts.event?.[k as EventKey];
+    if (f) f.quote = m[0];
+  }
+  return next;
+}
+
 export function fillAsks(x: MfExtracted, values: Readonly<Record<string, string>>): MfExtracted {
   const next: MfExtracted = structuredClone(x);
   for (const [key, raw] of Object.entries(values)) {
@@ -390,6 +417,9 @@ export function fillAsks(x: MfExtracted, values: Readonly<Record<string, string>
       const i = Number(p[1]);
       while (next.facts.classes.length <= i) next.facts.classes.push(Object.fromEntries(CLASS_KEYS.map((k) => [k, emptyField()])) as Record<ClassKey, MfField>);
       if ((CLASS_KEYS as readonly string[]).includes(p[2])) next.facts.classes[i][p[2] as ClassKey] = f;
+    } else if (p[0] === 'gn') {
+      // 일반 공지 알림 종류(되묻기 답) — 상자 값으로 맞춘다(휴원 · 일정 변경 · 행사 · 안내 · 그 밖)
+      next.facts.notice_kind = { ...f, value: noticeKindOf(v) || v };
     } else if (p[0] === 'ev') {
       next.facts.event ??= Object.fromEntries(EVENT_KEYS.map((k) => [k, emptyField()])) as Record<EventKey, MfField>;
       if ((EVENT_KEYS as readonly string[]).includes(p[1])) next.facts.event[p[1] as EventKey] = f;

@@ -1509,3 +1509,187 @@ for (const { rows, days, tag, id } of [
   await shot(v, `${tag}-visitor-360.png`);
   await v.context().close();
 });
+
+// ── 원장님 요구 2026-12-22: 텍스트 파일 · 긴 메모 · 일반 공지 알림 상자 · 되묻기(upload-gaps PR A) ─────────────
+// 자료 글은 12-22 실제 시험(ai-trial-1221/runs/live-1222 G1 · G2)의 일반 공지 메모 — 앞에 [가짜] 표시만 붙임
+const G1_MEMO =
+  '[가짜] 겨울방학 동안 센터 수업 시간이 바뀝니다.\n방학에는 낮 시간 수업이 늘어 반마다 시작 시간이 앞당겨집니다. 바뀐 시간표는 반마다 따로 보내 드립니다.\n방학 중에도 자습실은 평소처럼 열고, 자습실 이용 신청은 안내 데스크에서 받습니다.\n가족 여행 등으로 수업에 빠지게 되면 미리 센터로 알려 주시면 보충 수업 날을 함께 정합니다.\n방학이 끝나면 학기 중 시간표로 돌아갑니다.';
+const G2_MEMO = '[가짜] 건물 승강기 점검이 있는 날에는 승강기를 쓸 수 없어 계단으로 오르내려야 합니다.';
+// G2 메모를 옛 메모장 "ANSI"(한글 완성형 CP949)로 저장한 바이트(iconv 로 미리 뽑음)
+const G2_CP949 = Buffer.from(
+  '5bb0a1c2a55d20b0c7b9b020bdc2b0adb1e220c1a1b0cbc0cc20c0d6b4c220b3afbfa1b4c220bdc2b0adb1e2b8a620beb520bcf620bef8beee20b0e8b4dcc0b8b7ce20bfc0b8a3b3bbb7c1bedf20c7d5b4cfb4d92e',
+  'hex',
+);
+/** 메모장 "유니코드" 저장(UTF-16LE + BOM) */
+const utf16le = (s) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(s, 'utf16le')]);
+const TXT_MIME = 'text/plain';
+
+/** ③ 의 빠진 칸 상자에서 묻는 칸 열쇠 */
+const missingKeys = (page) => page.locator('[data-mf-missing] [data-mf-missing-field]').evaluateAll((els) => els.map((e) => e.dataset.mfMissingField));
+
+/** ③ → 글 만들기: 노란 칸 모두 [맞음] 뒤 [다음] */
+async function toWrite(page) {
+  for (let i = 0; i < 20 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
+  await page.locator('[data-mf-next]').click();
+  await page.locator('[data-write-step="info"]').waitFor();
+}
+
+/** 글 만들기 화면 일반 공지 알림 상자 값(알림 종류 · 시작 날짜 · 대상) */
+const writeBox = async (page) => [
+  (await page.locator('[data-fact="kind"] [data-fact-choice][aria-pressed="true"]').allTextContents()).join(),
+  await page.locator('[data-fact-input="start_date"]').inputValue(),
+  await page.locator('[data-fact-input="target"]').inputValue(),
+];
+
+for (const width of [360, 1280]) {
+  test(`${width}px 텍스트 파일(.txt): UTF-16 · 한글 완성형(CP949)을 깨짐 없이 읽어 보내고, 글자가 아닌 파일은 쉬운 말로 막음 → 일반 공지 알림 상자 · 빠진 것 한 번 묻기 → 글 만들기 상자`, async () => {
+    const page = await newPage(width);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn({ build: true }) } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    assert.match(await page.locator('[data-mf-file-help]').textContent(), /텍스트\(\.txt\)/);
+    assert.match(await page.locator('[data-mf-file]').getAttribute('accept'), /\.txt/);
+    // 글자가 아닌 .txt(그림 바이트) → 쉬운 말, 받지 않음
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 사진.txt', mimeType: TXT_MIME, buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 1, 2, 3, 4]) });
+    assert.equal(await fileErrorText(page), '텍스트 파일이 아닙니다. 글자만 든 .txt 파일을 올려 주세요.');
+    // 판별할 수 없는 글자 → 메모장에서 다시 저장 · 메모 칸에 붙여 넣기 안내
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 깨짐.txt', mimeType: TXT_MIME, buffer: Buffer.from([0xff, 0xff, 0xc0, 0xc0, 0xfe, 0x80, 0x81]) });
+    assert.match(await fileErrorText(page), /메모장에서 열어 \[다른 이름으로 저장\]/);
+    assert.equal(await page.locator('[data-mf-chosen]').count(), 0);
+    // UTF-16(메모장 "유니코드") · CP949(옛 메모장 "ANSI")
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 방학 안내.txt', mimeType: TXT_MIME, buffer: utf16le(G1_MEMO) });
+    await page.locator('[data-mf-chosen="txt"]').waitFor();
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 승강기.txt', mimeType: '', buffer: G2_CP949 });
+    await page.locator('[data-mf-chosen="txt"] >> nth=1').waitFor();
+    const notes = await page.locator('[data-mf-chosen="txt"] [data-mf-chosen-note]').allTextContents();
+    assert.match(notes[0], /^텍스트\(UTF-16\)에서 글자 [\d,]+자를 읽었습니다\.$/);
+    assert.match(notes[1], /^텍스트\(한글 완성형\(CP949\)\)에서 글자 [\d,]+자를 읽었습니다\.$/);
+    await checkScreen(page, `① 텍스트 파일 ${width}`, width);
+    await shot(page, `30-txt-${width}.png`);
+    await readOn(page);
+    await stage(page, 'kind');
+    const sent = fnCalls(log)[0].body;
+    assert.equal(sent.source, 'docx');
+    assert.ok(sent.text.includes(G1_MEMO.split('\n')[0]) && sent.text.includes(G2_MEMO), sent.text);
+    assert.ok(!sent.text.includes('\uFFFD'), '깨진 글자가 보낸 글에 있음');
+    await page.locator('[data-mf-keep]').click();
+    await stage(page, 'check');
+    assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-template'), 'general_notice');
+    // 글 맨 위 알림 상자: 자료 낱말("시간이 바뀝니다")로 고른 알림 종류
+    assert.match(await page.locator('[data-mf-general-box]').textContent(), /^글 맨 위 알림 상자/);
+    assert.match(await page.locator('[data-mf-field="gn"]').textContent(), /일정 변경/);
+    assert.equal(await page.locator('[data-mf-unused]').count(), 0, '일반 공지에 "설명회 일정 칸은 넣지 않습니다"가 나오지 않음');
+    // 빠진 것(언제 · 누구에게)만 한 번
+    assert.deepEqual(await missingKeys(page), ['ev.date', 'ev.target']);
+    await checkScreen(page, `③ 일반 공지 빠진 것 ${width}`, width);
+    await shot(page, `31-general-missing-${width}.png`);
+    await page.locator('[data-mf-missing-field="ev.date"]').fill('2027-01-05');
+    await page.locator('[data-mf-missing-field="ev.target"]').fill('[가짜] 전체 학부모');
+    await page.locator('[data-mf-missing-put]').click();
+    assert.equal(await page.locator('[data-mf-missing]').count(), 0, '한 번만');
+    assert.match(await page.locator('[data-mf-field="ev.date"]').textContent(), /2027-01-05/);
+    await shot(page, `32-general-box-${width}.png`);
+    await toWrite(page);
+    assert.deepEqual(await writeBox(page), ['일정 변경', '2027-01-05', '[가짜] 전체 학부모']);
+    await checkScreen(page, `④ 일반 공지 상자 이어받기 ${width}`, width);
+    await shot(page, `33-general-write-${width}.png`);
+  });
+}
+
+test('360px 긴 메모: 1,000자 넘게 붙여 넣어도 말없이 잘리지 않고 글자 자료로 보냄 · 문서 상한을 넘으면 잘랐다고 알림', async () => {
+  const page = await newPage(360);
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  const memo = page.getByLabel('메모 붙여넣기');
+  assert.equal(await memo.getAttribute('maxlength'), null, '1,000자 상한(말없이 잘림)이 없음');
+  // 문서 상한(40,000자)을 넘김 → 앞 40,000자만 · 잘랐다고 알림
+  const huge = `${G1_MEMO}\n`.repeat(Math.ceil(41000 / (G1_MEMO.length + 1)));
+  await memo.fill(huge);
+  assert.equal([...(await memo.inputValue())].length, 40000);
+  assert.match(await page.locator('[data-mf-memo-cut]').textContent(), /가운데 앞 40,000자만 넣었습니다/);
+  await checkScreen(page, '① 긴 메모 잘림 360', 360);
+  await shot(page, '34-memo-cut-360.png');
+  // 1,000자 넘는 메모 → 잘리지 않고 글자 자료(docx)로
+  const long = `${G1_MEMO}\n`.repeat(6).trim();
+  assert.ok(long.length > 1000);
+  await memo.fill(long);
+  assert.equal(await page.locator('[data-mf-memo-cut]').isVisible(), false);
+  await readOn(page);
+  await stage(page, 'kind');
+  const sent = fnCalls(log)[0].body;
+  assert.equal(sent.source, 'docx');
+  assert.equal(sent.text, long);
+});
+
+test('360px 일반 공지 되묻기(읽기 전): 짧은 메모 → 일반 공지를 고르면 무슨 알림 · 언제 · 누구에게 칸 → 읽은 뒤 다시 묻지 않고 상자에', async () => {
+  const page = await newPage(360);
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn({ build: true }) } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.getByLabel('메모 붙여넣기').fill(G2_MEMO);
+  await page.locator('[data-mf-read]').click();
+  const box = page.locator('[data-mf-before]');
+  await box.waitFor();
+  await page.locator('[data-mf-hint]').selectOption('general_notice');
+  assert.equal(await page.locator('[data-mf-before]').getAttribute('data-mf-before'), '3', '일반 공지도 넣을 칸이 있음');
+  const labels = await page.locator('[data-mf-before] label').allTextContents();
+  assert.ok(['무슨 알림인가요', '언제인가요(날짜)', '누구에게 알리나요(대상)'].every((l) => labels.some((x) => x.includes(l))), labels.join('|'));
+  await checkScreen(page, '① 일반 공지 되묻기 360', 360);
+  await shot(page, '35-general-before-360.png');
+  await page.locator('[data-mf-before-field="b.kind"]').fill('안내');
+  await page.locator('[data-mf-before-field="b.date"]').fill('2027-01-12');
+  await page.locator('[data-mf-before-field="b.target"]').fill('[가짜] 전체 학부모');
+  await page.locator('[data-mf-before-send]').click();
+  await stage(page, 'kind');
+  assert.ok(fnCalls(log)[0].body.text.endsWith('알림 종류: 안내\n날짜: 2027-01-12\n대상: [가짜] 전체 학부모'));
+  await page.locator('[data-mf-other] summary').click();
+  await page.locator('[data-mf-kind="general_notice"]').click();
+  await stage(page, 'check');
+  assert.equal(await page.locator('[data-mf-missing]').count(), 0, '읽기 전에 답한 것을 다시 묻지 않음');
+  assert.match(await page.locator('[data-mf-field="gn"]').textContent(), /안내/);
+  assert.match(await page.locator('[data-mf-field="ev.date"]').textContent(), /2027-01-12/);
+  await toWrite(page);
+  assert.deepEqual(await writeBox(page), ['안내', '2027-01-12', '[가짜] 전체 학부모']);
+});
+
+test('360px PDF · 사진만 올린 자료: 읽은 뒤 고른 틀(개강반 · 설명회 · 일반 공지)의 빠진 필수 칸을 묻는다', async () => {
+  const page = await newPage(360);
+  await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
+  const pick = async (kind) => {
+    await page.locator('[data-mf-rekind]').click();
+    await stage(page, 'kind');
+    await page.locator('[data-mf-other] summary').click();
+    await page.locator(`[data-mf-kind="${kind}"]`).click();
+    await stage(page, 'check');
+  };
+  // PDF(설명회 안내 — 날짜 · 시각 · 장소 · 대상은 읽음)
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 안내.pdf', mimeType: 'application/pdf', buffer: PDF });
+  await page.locator('[data-mf-chosen="pdf"]').waitFor();
+  await readOn(page);
+  await stage(page, 'kind');
+  await page.locator('[data-mf-keep]').click();
+  await stage(page, 'check');
+  assert.equal(await page.locator('[data-mf-missing]').count(), 0, '설명회 칸을 모두 읽음');
+  await pick('general_notice');
+  assert.deepEqual(await missingKeys(page), ['gn.kind'], 'PDF → 일반 공지: 무슨 알림인지만');
+  await pick('class_open');
+  assert.deepEqual(await missingKeys(page), ['c.0.name', 'c.0.subject', 'c.0.grade', 'c.0.days', 'c.0.start_time']);
+  // 사진(일정 띠 — 날짜 둘) — 새로 연 화면에서 사진만
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 안내문.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+  await page.locator('[data-mf-chosen="image"]').waitFor();
+  await readOn(page);
+  await stage(page, 'kind');
+  await page.locator('[data-mf-other] summary').click();
+  await page.locator('[data-mf-kind="general_notice"]').click();
+  await stage(page, 'check');
+  assert.deepEqual(await missingKeys(page), ['gn.kind', 'ev.date', 'ev.target'], '사진 → 일반 공지: 날짜가 둘이라 언제인지도');
+  await checkScreen(page, '③ 사진만 일반 공지 빠진 것 360', 360);
+  await shot(page, '36-photo-general-missing-360.png');
+  await pick('event_notice');
+  assert.deepEqual(await missingKeys(page), ['ev.date', 'ev.start_time', 'ev.place', 'ev.target']);
+});

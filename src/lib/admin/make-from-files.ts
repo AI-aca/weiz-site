@@ -9,7 +9,7 @@
  */
 import { MF_LIMITS, MF_TEXT, type ServerLevel } from './make-from-read.ts';
 
-export type MfFileKind = 'docx' | 'hwp' | 'pdf' | 'image';
+export type MfFileKind = 'docx' | 'hwp' | 'txt' | 'pdf' | 'image';
 
 export interface MfItem {
   /** 화면 안 열쇠(파일 이름이 같아도 구별) */
@@ -17,7 +17,7 @@ export interface MfItem {
   kind: MfFileKind;
   name: string;
   size: number;
-  /** 워드 · 한글에서 뽑은 글자 */
+  /** 워드 · 한글 · 텍스트에서 뽑은 글자 */
   text?: string;
 }
 
@@ -26,9 +26,9 @@ export type MfBlock = 'one' | 'files' | 'with_text' | 'pdf' | 'too_long';
 export const MF_FILES_TEXT = {
   one: `${MF_TEXT.oneFile} 다른 파일을 읽으려면 먼저 [자료 빼기]를 누르세요.`,
   files: `파일(PDF · 사진)은 한 번에 ${MF_LIMITS.files}개까지입니다.`,
-  with_text: `워드 · 한글 · 메모와 함께 보낼 때 파일(PDF · 사진)은 ${MF_LIMITS.filesWithText}개까지입니다.`,
+  with_text: `워드 · 한글 · 텍스트 · 메모와 함께 보낼 때 파일(PDF · 사진)은 ${MF_LIMITS.filesWithText}개까지입니다.`,
   pdf: 'PDF 는 한 번에 1개만 읽습니다. 여러 PDF 는 하나로 묶어 올려 주세요.',
-  too_long: `워드 · 한글 글자를 합쳐 ${MF_LIMITS.docxWide.toLocaleString('en-US')}자까지입니다. 파일을 빼거나 두 번에 나눠 만들어 주세요.`,
+  too_long: `워드 · 한글 · 텍스트 글자를 합쳐 ${MF_LIMITS.docxWide.toLocaleString('en-US')}자까지입니다. 파일을 빼거나 두 번에 나눠 만들어 주세요.`,
   total: '파일은 모두 합쳐 10MB까지입니다. 파일 수나 크기를 줄여 다시 올려 주세요.',
   count: (n: number, max: number) => `파일 ${n}/${max}`,
   more: '더 고르기',
@@ -39,7 +39,8 @@ export const MF_FILES_TEXT = {
 } as const;
 
 const isFile = (k: MfFileKind) => k === 'pdf' || k === 'image';
-const isDoc = (k: MfFileKind) => k === 'docx' || k === 'hwp';
+/** 이 기기에서 글자로 읽는 자료(워드 · 한글 · 텍스트) */
+const isDoc = (k: MfFileKind) => k === 'docx' || k === 'hwp' || k === 'txt';
 
 /** PDF · 사진 상한(글자 자료와 함께면 5, 아니면 6) */
 export const fileMax = (items: readonly MfItem[], memo: boolean): number => (memo || items.some((x) => isDoc(x.kind)) ? MF_LIMITS.filesWithText : MF_LIMITS.files);
@@ -79,13 +80,13 @@ export function moveItem<T>(items: readonly T[], i: number, d: -1 | 1): T[] {
 export const withoutItem = <T>(items: readonly T[], i: number): T[] => items.filter((_, k) => k !== i);
 
 /**
- * 보낼 글자: 워드 · 한글이 있으면 source 'docx'(문서가 하나이고 메모가 없으면 뽑은 글 그대로, 아니면 "== 문서 n ==" · "== 메모 ==" 줄로 이음),
- * 없으면 메모(source 'memo'). 둘 다 없으면 null.
+ * 보낼 글자: 워드 · 한글 · 텍스트가 있으면 source 'docx'(문서가 하나이고 메모가 없으면 뽑은 글 그대로, 아니면 "== 문서 n ==" · "== 메모 ==" 줄로 이음),
+ * 없으면 메모(source 'memo' — 서버 메모 상한 MF_LIMITS.memo 를 넘는 긴 메모는 글자 자료 'docx' 로). 둘 다 없으면 null.
  */
 export function joinTexts(items: readonly MfItem[], memo: string): { source: 'docx' | 'memo'; text: string } | null {
   const docs = items.filter((x) => isDoc(x.kind));
   const m = memo.trim();
-  if (!docs.length) return m ? { source: 'memo', text: memo } : null;
+  if (!docs.length) return m ? { source: [...memo].length > MF_LIMITS.memo ? 'docx' : 'memo', text: memo } : null;
   if (docs.length === 1 && !m) return { source: 'docx', text: docs[0].text ?? '' };
   const parts = docs.map((d, i) => `== 문서 ${i + 1} ==\n${(d.text ?? '').trim()}`);
   if (m) parts.push(`== 메모 ==\n${m}`);

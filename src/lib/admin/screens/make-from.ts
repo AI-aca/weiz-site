@@ -30,6 +30,7 @@ import {
   classOf,
   classStates,
   fillAsks,
+  withAskedLines,
   fixBlock,
   fixField,
   nameAsks,
@@ -79,6 +80,9 @@ import {
   yellowKeys,
   CLASS_KEYS,
   EVENT_KEYS,
+  GENERAL_BOX_TITLE,
+  GENERAL_EV_KEYS,
+  generalFacts,
   type MfExtracted,
   makeFromBack,
   makeFromList,
@@ -253,7 +257,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     showError,
     onDone: (r) => {
       st.done = r;
-      st.x = r.extracted;
+      // 읽기 전 되묻기 답은 빈 칸에 넣어 둔다(읽은 뒤 다시 묻지 않게 — 일반 공지 알림 상자 · 설명회 칸)
+      st.x = withAskedLines(r.extracted, st.sent);
       st.confirmed = new Set();
       st.cleared = new Set();
       st.okAll = null;
@@ -711,7 +716,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
 
   /** 빠진 필수 칸 상자(틀마다 한 번 — [칸에 넣기] · [나중에 넣기]). 넣은 값은 사람이 쓴 값 */
   function missingBox(x: MfExtracted): HTMLElement | null {
-    const m = missingAsks(x, st.template);
+    const m = missingAsks(x, st.template, st.sent);
     if (!m.items.length) return null;
     const box = h(
       'section',
@@ -1073,7 +1078,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     if (st.template === 'newsletter' && picCount()) scope.append(h('p', { class: 'adm-help', role: 'note', 'data-mf-pics-unused': String(picCount()) }, DOC_PHOTO_TEXT.unused(picCount(), templateLabel('newsletter'))));
     if (st.names.length) scope.append(namesBox());
     // 빠진 필수 칸(틀마다 한 번)
-    if (st.missing === 'none') st.missing = missingAsks(x, st.template).items.length ? 'open' : 'done';
+    if (st.missing === 'none') st.missing = missingAsks(x, st.template, st.sent).items.length ? 'open' : 'done';
     const miss = st.missing === 'open' ? missingBox(x) : null;
     if (miss) scope.append(miss);
     const okBox = okAllBox();
@@ -1148,6 +1153,25 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         ),
       );
     }
+    // 일반 공지: 글 맨 위 알림 상자로 넣을 칸(알림 종류 · 날짜 · 시각 · 장소 · 대상 · 할 일)
+    if (st.template === 'general_notice') {
+      const box = generalFacts(x, st.sent);
+      const ev = x.facts.event;
+      // 알림 종류: 되묻기 답이 있으면 그것, 없으면 자료 낱말로 고른 값(글 만들기 화면에서 고칠 수 있음), 둘 다 없으면 빈 칸
+      const kindField: MfField = x.facts.notice_kind ?? { value: box?.kind ? String(box.kind) : '', quote: '', status: box?.kind ? 'ok' : 'empty', guess: [], problem: null };
+      any = true;
+      const todos = (box?.todos as string[] | undefined) ?? [];
+      facts.append(
+        h('h4', { class: 'adm-mf-sub', 'data-mf-general-box': box ? Object.keys(box).join(' ') : '' }, `${GENERAL_BOX_TITLE} — 글 맨 위에 넣습니다`),
+        h(
+          'div',
+          { class: 'adm-mf-fields' },
+          fieldRow('gn', kindField),
+          ev ? GENERAL_EV_KEYS.map((k) => fieldRow(`ev.${k}`, ev[k])) : [],
+        ),
+      );
+      if (todos.length) facts.append(h('ul', { class: 'adm-help', 'data-mf-general-todos': String(todos.length) }, todos.map((t) => h('li', {}, `할 일: ${t}`))));
+    }
     if (st.template === 'newsletter') {
       any = true;
       facts.append(...nlSection(x));
@@ -1166,7 +1190,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     if (!any) facts.append(h('p', { class: 'adm-help', 'data-mf-nofacts': '' }, '이 틀에 넣을 칸 값이 자료에 없습니다. 다음 걸음에서 필요한 칸을 직접 넣어 주세요.'));
     // 다른 틀에 맞는 칸이 있었으면 알린다(반 칸을 일반 공지로 만들 때 등 — 칸 값은 넣지 않는다)
     const unused = (st.template !== 'class_open' && x.facts.classes.length ? [`반 ${x.facts.classes.length}개`] : []).concat(
-      st.template !== 'event_notice' && x.facts.event ? ['설명회 일정'] : [],
+      st.template !== 'event_notice' && st.template !== 'general_notice' && x.facts.event ? ['설명회 일정'] : [],
     );
     if (unused.length)
       facts.append(
@@ -1453,7 +1477,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       title: text.title,
       summary: text.summary,
       body: text.body,
-      templateData: nl ? nl.data : rows.length ? { classes: rows } : null,
+      templateData: nl ? nl.data : rows.length ? { classes: rows } : template === 'general_notice' ? generalFacts(x, st.sent) : null,
       // 종류(설명회 · 간담회 · 행사)는 자료 글자로 고른다(eventKindFrom — AI 를 부르지 않음)
       event: template === 'event_notice' ? eventForm(x, { ...EMPTY_EVENT_FORM, kind: eventKindFrom(x, st.sent) }) : null,
       enrolledHint: template === 'event_notice' && eventEnrolledHint(x, st.sent),
