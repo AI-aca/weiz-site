@@ -42,7 +42,8 @@ test('G2 이름 물음 칸 이름: 이모저모 · 학습노트 칸도 쉬운 �
   for (const f of fields) assert.match(ASK_FIELD_LABEL[f] ?? '', /[가-힣]/, f);
   // 목록에 없는 칸 이름은 그대로 보이지 않는다(ai-ask.ts)
   const ask = readFileSync(new URL('../ai-ask.ts', import.meta.url), 'utf8');
-  assert.match(ask, /ASK_FIELD_LABEL\[x\.field\] \?\? '넣은 글'/);
+  // 한글로 온 칸 이름(자료로 만들기 "요점 1" — make-from.e2e 새 판 ③ 이름 물음)은 그대로
+  assert.match(ask, /ASK_FIELD_LABEL\[x\.field\] \?\? \(\/\[가-힣\]\/\.test\(x\.field\) \? x\.field : '넣은 글'\)/);
 });
 
 const suspects = (s: string) => maskInput(s, {}).suspects.map((x) => x.text);
