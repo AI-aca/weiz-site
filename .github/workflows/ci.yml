@@ -283,6 +283,34 @@ jobs:
         run: node scripts/quality/record.mjs mask-detect-e2e -- node src/lib/admin/__tests__/mask-detect.e2e.mjs
       - *upload-part
 
+  # 자료로 만들기 · AI 대표 이미지(ci:local 의 make-from-e2e · ai-image-e2e). editor.e2e · admin-mock.e2e 가 부르지 않는 따로 선 node --test 묶음이라
+  # 어느 검사에도 걸리지 않아 PR #299 의 칸 이름 바꿈이 자료로 만들기 이름 물음을 깨뜨린 채 병합됐다(채점 #301). 가짜 응답만(실제 AI · DB 없음).
+  # 둘 합쳐 약 4분 — 글쓰기 시험 갈래(조각마다 약 12분)와 나란히 돌아 전체 검사 시간은 늘지 않는다.
+  e2e-make-from:
+    name: 자료로 만들기 · AI 대표 이미지 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - *checkout
+      - *setup-node
+      - *node-modules-cache
+      - *npm-ci
+      - *playwright-version
+      - *playwright-cache
+      - *playwright-install
+      - *build-fake
+      - name: 자료로 만들기 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        env:
+          PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
+        run: node scripts/quality/record.mjs make-from-e2e -- node --test --test-concurrency=1 src/lib/admin/__tests__/make-from.e2e.mjs
+      - name: AI 대표 이미지 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        env:
+          PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
+        run: node scripts/quality/record.mjs ai-image-e2e -- node --test --test-concurrency=1 src/lib/admin/__tests__/ai-image.e2e.mjs
+      - *upload-part
+
   e2e-admin:
     name: 관리자 화면 · 센터 가짜 데이터 시험
     runs-on: ubuntu-latest
