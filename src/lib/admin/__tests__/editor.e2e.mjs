@@ -26,6 +26,7 @@ import { photoMaskScenarios } from './photo-mask.e2e.mjs';
 import { writeConceptScenarios } from './write-concept.e2e.mjs';
 import { reviewBigScenarios } from './review-big.e2e.mjs';
 import { lookWriteScenarios } from './look-write.e2e.mjs';
+import { aiMoreScenarios } from './ai-more.e2e.mjs';
 import { mediaKeepScenarios } from './media-keep.e2e.mjs';
 import { slowFnScenarios } from './slow-fn.e2e.mjs';
 import { draftOrphanScenarios } from './draft-orphans.e2e.mjs';
@@ -820,6 +821,8 @@ async function main() {
     // 수업 살펴보기 [참고] 지키기 · 확인 관문(P5 PR-1, write-concept.e2e.mjs, 캡처 reports/write-concept/)
     await group('write-concept', () => writeConceptScenarios({ scenario, newPage, ref, base: BASE }));
     await group('look-write', () => lookWriteScenarios({ scenario, newPage, ref, base: BASE }));
+    // 일반 공지 · 센터 이모저모 AI(원장님 요구 2026-12-16, ai-more.e2e.mjs — 실제 서버 흐름을 가짜 모드로, 캡처 reports/ai-more/)
+    await group('ai-more', () => aiMoreScenarios({ scenario, newPage, ref, base: BASE }));
     // 늦은 서버 함수 응답(12초): 자료 읽기 · AI 대표 이미지 — 연결의 10초 제한이 서버 함수에 다시 걸리면 실패(2026-12-17)
     await group('slow-fn', () => slowFnScenarios({ scenario, newPage, ref, base: BASE }));
     await group('media-keep', () => mediaKeepScenarios({ scenario, newPage, ref, base: BASE, out: OUT }));

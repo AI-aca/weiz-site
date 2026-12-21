@@ -119,6 +119,13 @@
  *                    |   where: 'facts' | 'questions', item: 배열 번호(0부터), word }]. "이름 아님" 답 · 선생님 글에 있던 낱말은 묻지 않는다
  *  asked_before      | 이 글의 앞선 기록에 물음 응답이 있었는가(알림만 — true 여도 first 는 다시 물을 수 있다)
  *
+ * ── 일반 공지(general_notice) · 센터 이모저모(center_misc) — 원장님 요구 2026-12-16 "가장 적게 넣어도 · 정보가 모자라면 되묻기" ──
+ * 둘 다 기본 닫힘(AI_WRITE_TEMPLATES 에 넣어야 열림 — 닫혀 있으면 { reason: 'off', code: 'template_closed' }, 화면은 직접 쓰기로 이어 간다).
+ *   일반 공지: data {}(메모 한 덩어리만, 비면 general_no_memo) → 학급개설안내 · 설명회와 같은 응답 모양(title · summary · body). 검사도 같다(원칙 1 — 날짜 · 숫자 ·
+ *     학년 · 학교 · 이름을 쓰지 않음. 날짜 · 시간은 글 맨 위 알림 상자가 그린다). 저장 전 글(post_id null)도 된다.
+ *   센터 이모저모: 위 수업 살펴보기 표와 같은 걸음 · 응답(물음 · 글 · 대표 사진 cover_index)이고 data 는 { line(한 줄 메모, 60자 필수), photos(1~8장), facts, answers }.
+ *     글 틀이 없어 post_id 의 글은 template null · 분류 "센터 이모저모"여야 한다(아니면 post_mismatch). [참고] 없음, 학습노트와 같은 학생 정보 규칙(note-rules.ts).
+ *
  * 가짜 응답(AI_WRITE_MODE=fake): 메모 · 한 일 · 어떤 수업 어디든 [가짜:충분](기본 — F1) · [가짜:흐름](F2) · [가짜:사진적음](F4 짧게) ·
  *   [가짜:되묻기](F5 — 호출 1 물음 2개, 호출 2 답 근거 글 / 모두 건너뛰면 짧은 글) · [가짜:섞임](F6 불합격) · [가짜:근거없음](불합격),
  *   공용 오류 표시([가짜:키] · [가짜:고장] …)도 같다. 가짜 모드도 사진 관문 · 사진 읽기는 실제와 같이 돈다(저장소 읽기).
@@ -133,6 +140,9 @@ import { callGemini, type AiDraftParts, type FetchLike, type GeminiResult, type 
 import { geminiRequestBody } from './prompt.ts';
 import { handleLook } from './look-handler.ts';
 import { admissionAllowTerms, classOpenAllowTerms, INPUT_MESSAGE, maskRequest, parseRequest, type AiRequest, type LookData } from './request.ts';
+
+/** 센터 이모저모(center_misc) 글의 분류 — 틀 없는 글(template null)이라 글 확인은 분류로 한다(src/lib/admin/editor/template-pick.ts DIRECT_STORY_CATEGORY 와 같은 값) */
+export const CENTER_MISC_CATEGORY = '센터 이모저모';
 
 /** 센터 관리자가 그 센터를 맡았나: 대표 센터(center_id) 또는 더 맡은 센터(묶음 MC). 통합(null)은 맡지 않는다 */
 export function managesCenter(admin: Pick<AdminRow, 'center_id' | 'extra_center_ids'>, centerId: string | null): boolean {
@@ -190,8 +200,8 @@ export interface Deps {
   /** 부른 사람 접속(RLS)으로 읽기. 오류면 던진다(문구는 쓰지 않음). */
   admin(userId: string): Promise<AdminRow | null>;
   centerName(centerId: string): Promise<string | null>;
-  /** 글 확인. photo_checks = template_data.photo_checks(수업 살펴보기 사진 관문 — 없으면 undefined) */
-  post(postId: number): Promise<{ center_id: string | null; template: string | null; photo_checks?: unknown } | null>;
+  /** 글 확인. photo_checks = template_data.photo_checks(수업 살펴보기 사진 관문 — 없으면 undefined). category = 센터 이모저모 확인 */
+  post(postId: number): Promise<{ center_id: string | null; template: string | null; category?: string | null; photo_checks?: unknown } | null>;
   /** 실적 학교 이름(results.school) — 원칙 1 ⑥ 검사용 */
   schoolNames(): Promise<string[]>;
   /** 기록 함수(service_role 접속) */
@@ -405,7 +415,9 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     if (req.post_id !== null) {
       const post = await deps.post(req.post_id);
       if (!post) return fail('input', 'unknown_post', { message: INPUT_MESSAGE.unknown_post });
-      if (post.center_id !== req.center_id || post.template !== req.template) {
+      // 센터 이모저모는 글 틀이 없다(DB 제약 posts_template_check — 글 틀 코드가 아니라 AI 틀 이름): 틀 없는 글 · 분류 "센터 이모저모"만
+      const sameKind = req.template === 'center_misc' ? post.template === null && post.category === CENTER_MISC_CATEGORY : post.template === req.template;
+      if (post.center_id !== req.center_id || !sameKind) {
         return fail('input', 'post_mismatch', { message: INPUT_MESSAGE.post_mismatch });
       }
       savedChecks = post.photo_checks;
@@ -416,7 +428,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   }
 
   // 4-1) 수업 살펴보기는 사진 관문 · 자료표 · 물음이 따로라 look-handler.ts 로(계획서 Kc7Lq2Wx9Tn4Rb8 6-2)
-  if (req.template === 'class_look' || req.template === 'study_note') {
+  if (req.template === 'class_look' || req.template === 'study_note' || req.template === 'center_misc') {
     return handleLook({ req: req as AiRequest & { data: LookData }, deps, admin, userId, config, centerName, savedChecks });
   }
 

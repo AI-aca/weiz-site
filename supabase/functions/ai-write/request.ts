@@ -2,11 +2,13 @@
  * ai-write 요청 검사 · 가리기(계획서 1-B 요청 모양 · 3 · 4, 1-C "입력 가리기"). 순수 모듈.
  *
  * 요청 { template, center_id, post_id, data, memo, again_reason? }
- *   template      'class_open' | 'event_notice' | 'admission_info' | 'class_look' | 'study_note'
- *   step          (class_look 만) 'first' | 'answers' | 'again' — 수업 살펴보기 data 모양과 걸음은 look-request.ts · handler.ts 머리말 표
+ *   template      'class_open' | 'event_notice' | 'admission_info' | 'class_look' | 'study_note' | 'general_notice' | 'center_misc'
+ *   step          (class_look · study_note · center_misc 만) 'first' | 'answers' | 'again' — 수업 살펴보기 data 모양과 걸음은 look-request.ts · handler.ts 머리말 표
  *   center_id     센터 코드 | null(통합 — 원장님만). admission_info 는 null 만(통합 글)
  *   post_id       저장된 글 번호 | null(저장 전)
  *   data          학급개설안내 { classes: [{ subject, desc }] } / 설명회 · 간담회 { kind, topics[] }
+ *                 일반 공지 {}(메모 한 덩어리만 — 무엇을 · 언제 · 누구에게. 메모가 비면 general_no_memo. data 의 다른 칸은 읽지 않는다)
+ *                 센터 이모저모 { line, photos, facts?, answers? }(look-request.ts — 센터 글 · 저장한 글만)
  *                 입시정보 { category, topic, schools?, schedules?, points?, reference? } (입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-C · 1-G)
  *                   category   분류(ADMISSION_CATEGORIES 가운데 하나, 필수)
  *                   topic      주제 한 줄(필수, 60자)
@@ -56,6 +58,8 @@ export const TEMPLATE_LABEL: Readonly<Record<AiTemplate, string>> = {
   admission_info: '입시정보',
   class_look: '수업 살펴보기',
   study_note: '학습노트 및 우수일기',
+  general_notice: '일반 공지',
+  center_misc: '센터 이모저모',
 };
 
 /** 입시정보 분류(src/lib/posts.ts ADMISSION_CATEGORIES 와 같은 값) */
@@ -103,7 +107,12 @@ export interface AdmissionData {
   reference: string;
 }
 
-export type AiData = { classes: ClassItem[] } | { kind: EventKind; topics: string[] } | AdmissionData | LookData;
+/** 일반 공지 자료: 칸 없음(메모만) */
+export interface GeneralData {
+  general: true;
+}
+
+export type AiData = { classes: ClassItem[] } | { kind: EventKind; topics: string[] } | AdmissionData | LookData | GeneralData;
 export type { LookData, LookStep };
 
 export interface AiRequest {
@@ -164,6 +173,7 @@ export const INPUT_MESSAGE: Readonly<Record<string, string>> = {
   unknown_center: '없는 센터입니다.',
   unknown_post: '글을 찾지 못했습니다. 저장한 뒤 다시 해 주세요.',
   post_mismatch: '글의 센터나 틀이 요청과 다릅니다.',
+  general_no_memo: '무엇을 · 언제 · 누구에게 알리는지 메모에 적어 주세요.',
   db_23514: '보낸 내용이 너무 깁니다.',
   db_23502: '보낸 내용에 빠진 값이 있습니다.',
   ...LOOK_INPUT_MESSAGE,
@@ -298,9 +308,9 @@ export function parseRequest(body: unknown): ParseResult {
   const data = body.data;
   if (!isRecord(data)) return fail('bad_data');
 
-  if (template === 'class_look' || template === 'study_note') {
-    // 수업 살펴보기(계획서 Kc7Lq2Wx9Tn4Rb8 6-2) · 학습노트(관리자 점검 1220 (가) 1): 센터 글만, 저장한 글만(사진 가림 기록 · 글 1건 횟수가 글 번호에 묶인다). 걸음(step)은 look-request.ts
-    if (center_id === null) return fail(template === 'study_note' ? 'note_center_only' : 'look_center_only');
+  if (template === 'class_look' || template === 'study_note' || template === 'center_misc') {
+    // 수업 살펴보기(계획서 Kc7Lq2Wx9Tn4Rb8 6-2) · 학습노트(관리자 점검 1220 (가) 1) · 센터 이모저모: 센터 글만, 저장한 글만(사진 가림 기록 · 글 1건 횟수가 글 번호에 묶인다). 걸음(step)은 look-request.ts
+    if (center_id === null) return fail(template === 'study_note' ? 'note_center_only' : template === 'center_misc' ? 'misc_center_only' : 'look_center_only');
     if (post_id === null) return fail('look_post_required');
     const look = parseLookData(body.step, data, template);
     if (!look.ok) return fail(look.code);
@@ -313,6 +323,12 @@ export function parseRequest(body: unknown): ParseResult {
     const parsed = parseAdmission(data);
     if ('code' in parsed) return fail(parsed.code);
     return { ok: true, value: { template, center_id, post_id, data: parsed, memo: memoRaw, again_reason, screen_masked, name_answers } };
+  }
+
+  if (template === 'general_notice') {
+    // 일반 공지: 메모 한 덩어리만 받는다(원장님 요구 2026-12-16 "가장 적게 넣어도"). 날짜 · 시간 · 장소 칸 값은 읽지 않는다(글 맨 위 알림 상자가 그린다)
+    if (memoRaw.trim() === '' || cleanLength(memoRaw) === 0) return fail('general_no_memo');
+    return { ok: true, value: { template, center_id, post_id, data: { general: true }, memo: memoRaw, again_reason, screen_masked, name_answers } };
   }
 
   if (template === 'class_open') {
@@ -355,6 +371,7 @@ export function parseRequest(body: unknown): ParseResult {
 export type MaskedData =
   | { template: 'class_open'; center: string; classes: { subject: Subject; desc: string }[] }
   | { template: 'event_notice'; center: string; kind: EventKind; topics: string[] }
+  | { template: 'general_notice'; center: string }
   | MaskedAdmission;
 
 /**
@@ -425,7 +442,9 @@ export function maskRequest(req: AiRequest, centerName: string): MaskedRequest {
   // 수업 살펴보기는 칸이 달라 look-request.ts maskLook 이 가린다(handler 가 그쪽으로 보낸다)
   if ('lesson' in d0) throw new Error('class_look 은 maskLook');
   const dataTexts =
-    'classes' in d0
+    'general' in d0
+      ? []
+      : 'classes' in d0
       ? d0.classes.map((c) => c.desc)
       : 'kind' in d0
         ? d0.topics
@@ -441,7 +460,9 @@ export function maskRequest(req: AiRequest, centerName: string): MaskedRequest {
 
   const memoText = mask(req.memo, 'memo');
   let data: MaskedData;
-  if ('classes' in d0) {
+  if ('general' in d0) {
+    data = { template: 'general_notice', center: centerName };
+  } else if ('classes' in d0) {
     data = { template: 'class_open', center: centerName, classes: d0.classes.map((c, i) => ({ subject: c.subject, desc: mask(c.desc, 'desc', i) })) };
   } else if ('category' in d0) {
     const a = d0;

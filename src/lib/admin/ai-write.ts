@@ -69,8 +69,11 @@ export const AI_FUNCTION = 'ai-write';
  * 설명회·간담회·행사(event_notice)는 관리자 점검 1220 (가) 2 에서 화면을 열었다 — 종류 · 다루는 내용 · 더 전할 말만 보내고(일시 · 장소 · 대상 · 정원은
  * 보내지 않음, 서버 request.ts 도 버린다) 일정 상자가 그 값을 그린다. 서버는 비밀 값 AI_WRITE_TEMPLATES 에 event_notice 를 넣어야 열린다(그 전에는 '꺼짐' — 직접 쓰기).
  * 입시정보(admission_info, 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-I W-E)는 원장님 통합 글만 — 운영실 진입은 글 만들기 화면 · 틀 고르기 · 서버(owner_only)가 막는다.
+ * 일반 공지(general_notice — 원장님 요구 2026-12-16)는 메모 한 덩어리(무엇을 · 언제 · 누구에게)만 보내 제목 · 요약 · 본문을 받는다. 날짜 · 시간 · 장소 칸 값은 보내지 않고
+ * 글 맨 위 알림 상자가 그린다. 서버는 비밀 값 AI_WRITE_TEMPLATES 에 general_notice 를 넣어야 열린다(그 전에는 닫힘 — 직접 쓰기).
+ * 센터 이모저모는 글 틀이 없어 여기 없다(사진 길 ./ai-look.ts CENTER_MISC — 화면 틀 고르기의 [센터 이모저모] 카드).
  */
-export const AI_TEMPLATES: readonly TemplateCode[] = ['class_open', 'event_notice', 'admission_info', 'class_look', 'study_note'];
+export const AI_TEMPLATES: readonly TemplateCode[] = ['class_open', 'event_notice', 'admission_info', 'class_look', 'study_note', 'general_notice'];
 export const aiTemplate = (t: TemplateCode | null | undefined): boolean => t !== null && t !== undefined && AI_TEMPLATES.includes(t);
 
 /** 글 하나에 사람이 [다시 만들기]까지 누를 수 있는 횟수(계획서 1-0). 서버가 tries_left 를 주면 그것을 따른다. */
@@ -214,6 +217,12 @@ export const AI_TEXT = {
   intro: 'AI 는 제목 · 요약 한 줄 · 안내 문장만 씁니다. 반 이름 · 학년 · 요일 · 시간 · 개강일은 AI 에게 보내지 않고, 넣은 그대로 반 표가 보여 줍니다.',
   /** 설명회·간담회·행사 만들기 걸음 안내(관리자 점검 1220 (가) 2) — 일정 칸 값은 AI 에게 보내지 않는다 */
   eventIntro: 'AI 는 제목 · 요약 한 줄 · 안내 문장만 씁니다. 일시 · 장소 · 대상 · 정원은 AI 에게 보내지 않고, 넣은 그대로 일정 상자가 보여 줍니다. AI 에게는 종류 · 다루는 내용 · AI 에게 전할 말만 보냅니다.',
+  /** 일반 공지 만들기 걸음 안내(원장님 요구 2026-12-16 — 메모 한 덩어리만) */
+  generalIntro: 'AI 에게 전할 말에 무엇을 · 언제 · 누구에게 알리는지 한 덩어리로 적으면 AI 가 제목 · 요약 한 줄 · 본문을 씁니다. 날짜 · 시간 · 장소는 AI 가 글에 쓰지 않습니다. 주요 정보 칸에 넣으면 글 맨 위 "알림 한눈에" 상자에 보입니다.',
+  /** 일반 공지: 메모가 비었을 때(서버 general_no_memo 와 같은 뜻 — 부르지 않고 칸으로 초점) */
+  generalNoMemo: '무엇을 · 언제 · 누구에게 알리는지 AI 에게 전할 말에 적어 주세요.',
+  /** 일반 공지 본문 칸: 비워도 만들기 걸음으로 간다(확인 요청 · 공개 때는 필수) */
+  generalBodyEmpty: '비워 두면 다음 걸음에서 AI 로 만들 수 있습니다.',
   memoLabel: MAKE_TEXT.memoLabel,
   memoHelp: `AI 가 참고하는 메모입니다. ${AI_INPUT_LIMITS.memo}자까지. 학생 이름 · 전화번호는 적지 마세요. 이 메모는 이 기기에 자동 보관하지 않습니다.`,
   masked: (n: number) => `전화번호 · 이메일 · 학생 이름으로 보이는 곳 ${n}곳은 가려서 보냅니다.`,
@@ -560,6 +569,7 @@ function dataTexts(template: AiRequestTemplate, templateData: unknown, reference
     const a = admissionInputs(templateData);
     return [a.topic, ...a.schools, ...a.schedules.flatMap((s) => [s.label, s.note]), ...a.points, reference.slice(0, ADMISSION_REFERENCE_MAX).trim()];
   }
+  if (template === 'general_notice') return [];
   if (template === 'event_notice') return (Array.isArray(obj(templateData).topics) ? (obj(templateData).topics as unknown[]) : []).map((t) => str(t).trim());
   const list = Array.isArray(obj(templateData).classes) ? (obj(templateData).classes as unknown[]) : [];
   return list.filter((c) => str(obj(c).subject).trim() !== '').map((c) => str(obj(c).desc).trim());
@@ -603,6 +613,8 @@ export function aiData(
     for (const x of asks) if (x.field === 'admission_topic' || x.field === 'reference') delete x.item;
     return { data, masked, names, asks };
   }
+  // 일반 공지: 칸 값(알림 종류 · 날짜 · 시간 · 대상 · 장소 · 할 일)은 보내지 않는다 — 메모만(서버 request.ts 도 읽지 않는다)
+  if (template === 'general_notice') return { data: {}, masked, names, asks };
   if (template === 'event_notice') {
     const topics = Array.isArray(obj(templateData).topics) ? (obj(templateData).topics as unknown[]) : [];
     return { data: { kind: eventKind, topics: topics.map((t, i) => clean(t, 'topic', i)).filter(Boolean) }, masked, names, asks };

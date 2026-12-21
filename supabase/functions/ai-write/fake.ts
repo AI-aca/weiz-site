@@ -18,10 +18,13 @@
  * 입시정보(틀 "입시정보")는 응답 모양이 소제목 붙은 단락(sections)이다. 불합격 · 지시따름도 같은 모양으로 낸다.
  * 통과 문장은 자료에 대상 학교가 있으면 첫 학교 이름을 그대로 한 번 쓴다(허용 낱말 · 확인 상자를 가짜 모드에서도 볼 수 있게).
  * 수업 살펴보기(틀 "수업 살펴보기")는 look-fake.ts 가 응답을 만든다(F1~F6 표시 — 그 파일 머리말). 위 오류 표시(키 · 결제 · 한도 · 느림 · 차단 · 고장 · 모양)는 같다.
- * 학습노트 및 우수일기는 note-fake.ts 가 만든다(같은 자료 모양 — 표시는 그 파일 머리말).
+ * 학습노트 및 우수일기는 note-fake.ts, 센터 이모저모는 misc-fake.ts 가 만든다(같은 자료 모양 — 표시는 그 파일 머리말).
+ * 일반 공지(틀 "일반 공지")는 메모만 받는 글이라 설명회와 같은 표시를 쓰고, 통과 문장은 FAKE_PASS_GENERAL 이다.
  */
 import type { FetchLike } from './gemini.ts';
 import { lookFakeReply, readLookPayload, type LookFakeInput } from './look-fake.ts';
+import { miscFakeReply } from './misc-fake.ts';
+import { MISC_TEMPLATE_NAME } from './misc-prompt.ts';
 import { noteFakeReply } from './note-fake.ts';
 import { NOTE_TEMPLATE_NAME } from './note-prompt.ts';
 
@@ -44,6 +47,13 @@ export const FAKE_PASS_EVENT = {
   title: '가짜 응답 수업 방향 설명회',
   summary: '가짜 응답 요약으로 공부 방법을 함께 나누는 자리입니다.',
   paragraphs: ['가짜 응답입니다. 이 자리에서는 센터의 수업 방향을 소개합니다.', '집에서 함께 볼 수 있는 공부 방법도 나눕니다.'],
+};
+
+/** 원칙 1 을 지킨 가짜 문장(일반 공지 — 날짜 · 시간은 글 맨 위 알림 상자가 보여 주므로 문장에 없다) */
+export const FAKE_PASS_GENERAL = {
+  title: '가짜 응답 시설 점검으로 쉬어 가는 날',
+  summary: '가짜 응답 요약으로 휴원과 그 뒤 수업 이어 가기를 알립니다.',
+  paragraphs: ['가짜 응답입니다. 센터 시설 점검으로 하루 쉬어 갑니다.', '쉬는 날 수업은 보강으로 이어 갑니다. 궁금한 점은 센터로 물어 주세요.'],
 };
 
 /** 원칙 1 을 지킨 가짜 문장(입시정보) — 분류 · 주제만 넣어도 통과(일반어만 씀). 소제목 단락 두 개 */
@@ -119,7 +129,7 @@ export function readFakeRequest(body: string): { template: string; memo: string;
     const school = Array.isArray(schools) && typeof schools[0] === 'string' ? schools[0] : '';
     const template = String(json['틀'] ?? '');
     // 수업 살펴보기는 메모를 줄(선생님 글)로 보낸다 — 표시는 그 글 어디든
-    const look = template === '수업 살펴보기' || template === NOTE_TEMPLATE_NAME ? readLookPayload(json) : null;
+    const look = template === '수업 살펴보기' || template === NOTE_TEMPLATE_NAME || template === MISC_TEMPLATE_NAME ? readLookPayload(json) : null;
     return { template, memo: look ? look.memo : String(json['메모'] ?? ''), school, look };
   } catch {
     return { template: '', memo: '', school: '', look: null };
@@ -136,8 +146,8 @@ export function fakeCase(memo: string): FakeCase {
 export const fakeFetch: FetchLike = async (_url, init) => {
   const { template, memo, school, look: lookIn } = readFakeRequest(init.body);
   const admission = template === '입시정보';
-  // 사진을 읽는 두 틀: 학습노트는 note-fake.ts, 수업 살펴보기는 look-fake.ts
-  const look = lookIn ? { reply: template === NOTE_TEMPLATE_NAME ? noteFakeReply : lookFakeReply, input: lookIn } : null;
+  // 사진을 읽는 세 틀: 학습노트는 note-fake.ts, 센터 이모저모는 misc-fake.ts, 수업 살펴보기는 look-fake.ts
+  const look = lookIn ? { reply: template === NOTE_TEMPLATE_NAME ? noteFakeReply : template === MISC_TEMPLATE_NAME ? miscFakeReply : lookFakeReply, input: lookIn } : null;
   const reply = (status: number, text: string) => ({ status, text: async () => text });
   switch (fakeCase(memo)) {
     case '불합격':
@@ -163,6 +173,6 @@ export const fakeFetch: FetchLike = async (_url, init) => {
     default:
       if (look) return reply(200, gemini200(look.reply(look.input)));
       if (admission) return reply(200, gemini200(fakePassAdmission(school)));
-      return reply(200, gemini200(template === '학급개설안내' ? FAKE_PASS_CLASS_OPEN : FAKE_PASS_EVENT));
+      return reply(200, gemini200(template === '학급개설안내' ? FAKE_PASS_CLASS_OPEN : template === '일반 공지' ? FAKE_PASS_GENERAL : FAKE_PASS_EVENT));
   }
 };

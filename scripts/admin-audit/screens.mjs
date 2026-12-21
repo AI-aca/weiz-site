@@ -270,6 +270,8 @@ export const SCREENS = [
     open: async (page) => {
       await page.locator('[data-template="general_notice"]').first().click();
       await page.locator('[data-write-step="info"]').waitFor();
+      // 일반 공지는 제목 · 본문이 모두 비면 만들기(AI) 걸음으로 간다(원장님 요구 2026-12-16) — 본문만 쓰고 [다음]이면 제목 칸 오류
+      await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 점검 본문입니다.');
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.getByText('제목을 입력하세요.').first().waitFor();
     },

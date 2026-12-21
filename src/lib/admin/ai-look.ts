@@ -12,6 +12,8 @@
  * - 프롬프트(지시 글)는 이 파일에 없다(서버 함수에만 — check 규칙 ai-prompt-marker).
  * - 학습노트 및 우수일기(study_note — 관리자 점검 1220 (가) 1)도 같은 길이다. 요청 data 는 { strength(좋은 점), subject, unit(단원), practice[], photos, facts?, answers? }
  *   이고 사진은 1~6장(STUDY_NOTE_AI), [참고] 개념 상자는 없다. 문구는 NOTE_TEXT(같은 열쇠는 LOOK_TEXT 를 쓴다).
+ * - 센터 이모저모(center_misc — 원장님 요구 2026-12-16)도 같은 길이다. 화면 칸은 "AI 에게 전할 말" 하나 — 첫 줄(60자까지)이 data.line(어떤 일이었는지),
+ *   나머지 줄이 memo 로 간다(splitMiscMemo). 사진은 1~8장(CENTER_MISC_AI), [참고]는 없다. 문구는 MISC_TEXT. 화면 재검사(noteRecheck)는 학습노트와 같다.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { euroRo } from '../josa.ts';
@@ -28,13 +30,35 @@ const int = (v: unknown): number | null => (typeof v === 'number' && Number.isIn
 
 export type LookStep = 'first' | 'answers' | 'again';
 /** 사진을 읽어 글을 만드는 틀(서버 look-request.ts LOOK_TEMPLATES 와 같은 값) */
-export type LookTemplate = 'class_look' | 'study_note';
-export const isLookTemplate = (t: unknown): t is LookTemplate => t === 'class_look' || t === 'study_note';
+export type LookTemplate = 'class_look' | 'study_note' | 'center_misc';
+export const isLookTemplate = (t: unknown): t is LookTemplate => t === 'class_look' || t === 'study_note' || t === 'center_misc';
 /** 학습노트 AI 사진 수 · 입력 상한(서버 look-request.ts STUDY_NOTE_LIMITS · NOTE_INPUT 과 같은 값) */
 export const STUDY_NOTE_AI = { photosMin: 1, photosMax: 6, strength: 60, unit: 40, practice: 4, practiceLine: 60 } as const;
+/** 센터 이모저모 AI 사진 수 · 한 줄 상한(서버 look-request.ts CENTER_MISC_LIMITS · MISC_INPUT 과 같은 값) */
+export const CENTER_MISC_AI = { photosMin: 1, photosMax: 8, line: 60 } as const;
 /** 틀마다 AI 에 보낼 수 있는 사진 수 */
 export const lookPhotoRange = (t: LookTemplate): { min: number; max: number } =>
-  t === 'study_note' ? { min: STUDY_NOTE_AI.photosMin, max: STUDY_NOTE_AI.photosMax } : { min: CLASS_LOOK_LIMITS.photosMin, max: CLASS_LOOK_LIMITS.photosMax };
+  t === 'study_note'
+    ? { min: STUDY_NOTE_AI.photosMin, max: STUDY_NOTE_AI.photosMax }
+    : t === 'center_misc'
+      ? { min: CENTER_MISC_AI.photosMin, max: CENTER_MISC_AI.photosMax }
+      : { min: CLASS_LOOK_LIMITS.photosMin, max: CLASS_LOOK_LIMITS.photosMax };
+/** 사진 수에 위 한도도 있는 틀(수업 살펴보기는 모자랄 때만 막는다 — 많으면 서버가 앞에서부터 고른다) */
+export const lookPhotoCapped = (t: LookTemplate): boolean => t !== 'class_look';
+/**
+ * 센터 이모저모 메모 나누기: 첫 줄(빈 줄 건너뜀, 60자까지) = 어떤 일이었는지(서버 data.line), 나머지(첫 줄의 넘친 글자 포함) = 메모.
+ * 화면 칸은 하나("AI 에게 전할 말")라 사람이 나눌 일이 없다.
+ */
+export function splitMiscMemo(memo: string): { line: string; rest: string } {
+  const lines = memo.split('\n');
+  const at = lines.findIndex((x) => x.trim() !== '');
+  if (at < 0) return { line: '', rest: '' };
+  const first = lines[at].trim();
+  const line = first.slice(0, CENTER_MISC_AI.line).trim();
+  const over = first.slice(CENTER_MISC_AI.line).trim();
+  const rest = [over, ...lines.slice(at + 1)].join('\n').trim();
+  return { line, rest };
+}
 
 /** 자료표 한 줄(서버 facts — 호출 1 이 사진에서 읽은 것, 가린 뒤). 선생님이 지운 줄은 다음 걸음에 보내지 않는다 */
 export interface LookFact {
@@ -194,6 +218,7 @@ export const LOOK_TEXT = {
     look_center_only: '센터를 고른 글만 AI 로 만들 수 있습니다.',
     restart: '앞서 읽은 자료가 맞지 않아 처음부터 다시 만들어야 합니다. [처음부터 다시 만들기]를 눌러 주세요.',
     note_center_only: '센터를 고른 글만 AI 로 만들 수 있습니다.',
+    misc_center_only: '센터를 고른 글만 AI 로 만들 수 있습니다.',
   },
 } as const;
 
@@ -214,8 +239,24 @@ export const NOTE_TEXT = {
   useHelp: '[이 글 쓰기]를 누르면 제목 · 요약 · 본문 칸에 넣고 미리보기로 갑니다. 미리보기에서 고칠 수 있습니다.',
   facts: (n: number) => `AI 가 노트 사진에서 읽은 것 ${n}줄`,
 } as const;
+/** 센터 이모저모 만들기 걸음 문구(원장님 요구 2026-12-16 — 사진 + 한 줄). 여기 없는 열쇠는 LOOK_TEXT 를 쓴다 */
+export const MISC_TEXT = {
+  intro: (photos: number, lines: number) =>
+    `사진 ${photos}장${lines ? ` · AI 에게 전할 말 ${lines}줄` : ''}${euroRo(lines ? '줄' : '장')} 짧은 글을 만듭니다. 자료가 모자라면 AI 가 먼저 묻습니다(최대 3개, 건너뛸 수 있음). AI 는 사진과 넣은 글에 없는 날짜 · 숫자 · 이름 · 학교는 쓰지 않습니다.`,
+  thin: 'AI 에게 전할 말 첫 줄에 무슨 일이었는지 한 줄을 적어 주세요(예: 겨울 맞이 교실 꾸미기). 둘째 줄부터는 더 전할 말을 적어도 됩니다.',
+  memoHelp: `첫 줄은 무슨 일이었는지 한 줄(${CENTER_MISC_AI.line}자까지), 둘째 줄부터는 사진에 안 보이는 것을 몇 줄로 적습니다. 모두 ${AI_INPUT_LIMITS.memo}자까지. 학생 이름 · 전화번호는 적지 마세요. 이 기기에 보관하지 않습니다.`,
+  busy: '사진을 읽고 짧은 글을 만드는 중입니다(최대 2분).',
+  needLesson: 'AI 에게 전할 말 첫 줄에 무슨 일이었는지 한 줄을 적어 주세요.',
+  needPhotos: (n: number) =>
+    n > CENTER_MISC_AI.photosMax
+      ? `사진은 ${CENTER_MISC_AI.photosMax}장까지 AI 에 보냅니다. 지금 ${n}장입니다. 글에 쓸 사진만 남겨 주세요.`
+      : `가린 사진을 ${CENTER_MISC_AI.photosMin}장 이상 올려야 AI 로 만들 수 있습니다. 지금 ${n}장입니다.`,
+  short: '자료가 적어 짧게 만들었습니다. AI 에게 전할 말을 한두 줄 더 넣고 다시 만들면 내용이 늘어납니다.',
+  bodyShort: (n: string) => `글이 짧습니다(${n}). AI 에게 전할 말을 한두 줄 더 넣고 [다시 만들기]를 누르면 길어질 수 있습니다.`,
+  useHelp: '[이 글 쓰기]를 누르면 제목 · 요약 · 본문 칸에 넣고 미리보기로 갑니다. 미리보기에서 고칠 수 있습니다.',
+} as const;
 /** 틀에 맞는 만들기 걸음 문구 */
-export const lookText = (t: LookTemplate) => (t === 'study_note' ? { ...LOOK_TEXT, ...NOTE_TEXT } : LOOK_TEXT);
+export const lookText = (t: LookTemplate) => (t === 'study_note' ? { ...LOOK_TEXT, ...NOTE_TEXT } : t === 'center_misc' ? { ...LOOK_TEXT, ...MISC_TEXT } : LOOK_TEXT);
 
 /** 처음부터 다시(자료표 · 물음 걸음이 깨짐) 코드 */
 const RESTART_CODES = ['look_bad_facts', 'look_no_facts', 'look_bad_step', 'look_bad_answers', 'look_no_answers'];
@@ -266,6 +307,8 @@ export interface LookRequest {
     activities?: string[];
     unit?: string;
     practice?: string[];
+    /** 센터 이모저모: 무슨 일이었는지 한 줄(메모 첫 줄) */
+    line?: string;
     photos: string[];
     facts?: LookFact[];
     answers?: LookAnswer[];
@@ -286,7 +329,7 @@ export function notePractice(templateData: unknown): string[] {
 }
 /** 한 일(학습노트는 따라 하기) · 메모를 합친 줄 수(빈 줄 빼고) — 처음 걸음 안내 · "자료 적음" 한 줄 */
 export function lookLines(templateData: unknown, memo: string, template: LookTemplate = 'class_look'): number {
-  const lines = template === 'study_note' ? notePractice(templateData) : lookActivities(templateData);
+  const lines = template === 'study_note' ? notePractice(templateData) : template === 'center_misc' ? [] : lookActivities(templateData);
   return [...lines, ...memo.split('\n')].filter((x) => x.trim() !== '').length;
 }
 
@@ -298,21 +341,25 @@ export function buildLookRequest(o: LookInput): { request: LookRequest; masked: 
   const answers = o.names ?? noAnswers();
   const d = obj(o.templateData);
   const note = o.template === 'study_note';
+  const misc = o.template === 'center_misc';
+  // 센터 이모저모: 메모 첫 줄이 한 줄(서버 data.line — 근거 m1), 나머지가 메모
+  const split = misc ? splitMiscMemo(o.memo) : null;
+  const memoText = split ? split.rest : o.memo;
   // 학습노트: 좋은 점이 첫 줄(서버 근거 m1), 단원 한 칸, 따라 하기 줄이 한 일 자리
-  const lesson = str(note ? d.strength : d.lesson).slice(0, 60);
-  const acts = (note ? notePractice(o.templateData) : lookActivities(o.templateData)).map((x) => x.slice(0, 60));
+  const lesson = split ? split.line : str(note ? d.strength : d.lesson).slice(0, 60);
+  const acts = misc ? [] : (note ? notePractice(o.templateData) : lookActivities(o.templateData)).map((x) => x.slice(0, 60));
   const unitRaw = note ? str(d.unit).slice(0, STUDY_NOTE_AI.unit) : '';
   const answerTexts = (o.answers ?? []).map((a) => (a.answer ?? '').slice(0, 60));
-  const texts = [lesson, ...acts, unitRaw, o.memo.slice(0, AI_INPUT_LIMITS.memo), (o.again ?? '').slice(0, AI_INPUT_LIMITS.againReason), ...answerTexts];
+  const texts = [lesson, ...acts, unitRaw, memoText.slice(0, AI_INPUT_LIMITS.memo), (o.again ?? '').slice(0, AI_INPUT_LIMITS.againReason), ...answerTexts];
   const known = [...new Set(texts.flatMap((t) => maskInput(t, { asked: answers.names, notNames: answers.notNames }).names))];
   const one = (text: string, limit: number, field: string, item?: number) => {
     const m = maskMemo(text, limit, answers, field, known);
     return { ...m, asks: item === undefined ? m.asks : m.asks.map((a) => ({ ...a, item })) };
   };
-  const l = one(lesson, 60, note ? 'strength' : 'lesson');
+  const l = one(lesson, 60, misc ? 'line' : note ? 'strength' : 'lesson');
   const a = acts.map((x, i) => (x.trim() ? one(x, 60, note ? 'practice' : 'activity', i) : { text: '', masked: 0, names: [] as string[], asks: [] as AskItem[] }));
   const u = unitRaw.trim() ? one(unitRaw, STUDY_NOTE_AI.unit, 'unit') : { text: '', masked: 0, names: [] as string[], asks: [] as AskItem[] };
-  const memo = one(o.memo, AI_INPUT_LIMITS.memo, 'memo');
+  const memo = one(memoText, AI_INPUT_LIMITS.memo, 'memo');
   const again = o.again ? one(o.again, AI_INPUT_LIMITS.againReason, 'again') : null;
   const ans = (o.answers ?? []).map((x, i) => {
     if (x.answer === null) return { out: x, masked: 0, names: [] as string[], asks: [] as AskItem[] };
@@ -321,11 +368,13 @@ export function buildLookRequest(o: LookInput): { request: LookRequest; masked: 
   });
   const subject = str(d.subject) === '수학' || str(d.subject) === '과학' ? str(d.subject) : '';
   const request: LookRequest = {
-    template: note ? 'study_note' : 'class_look',
+    template: misc ? 'center_misc' : note ? 'study_note' : 'class_look',
     center_id: o.center_id,
     post_id: o.post_id,
     step: o.step,
-    data: note
+    data: misc
+      ? { line: l.text, subject: '', photos: [...o.photos] }
+      : note
       ? { strength: l.text, subject, unit: u.text, practice: a.map((x) => x.text).filter((x) => x.trim() !== ''), photos: [...o.photos] }
       : { lesson: l.text, subject, grade: str(d.grade).trim().slice(0, 20), activities: a.map((x) => x.text), photos: [...o.photos] },
     memo: memo.text,
@@ -448,7 +497,7 @@ export function readLookResponse(body: unknown, status: number | null = 200): Lo
 /** 학습노트 요청의 선생님 글(사람이 넣은 칸 · 메모 · 물음 답) — 서버 teacherSources 와 같은 칸 */
 function noteTeacherText(request: LookRequest): string {
   const d = request.data;
-  return [d.strength ?? '', d.unit ?? '', ...(d.practice ?? []), request.memo ?? '', ...(d.answers ?? []).map((a) => a.answer ?? '')].join('\n');
+  return [d.strength ?? '', d.line ?? '', d.unit ?? '', ...(d.practice ?? []), request.memo ?? '', ...(d.answers ?? []).map((a) => a.answer ?? '')].join('\n');
 }
 /** 걸린 낱말이 든 문장 하나(걸린 문장 남음 검사가 그 문장을 찾는다) */
 function sentenceWith(text: string, match: string): string {
@@ -462,7 +511,7 @@ function sentenceWith(text: string, match: string): string {
  * 그 문장을 고치기 전에는 확인 요청 · 공개가 막힌다(걸린 문장 남음 관문). 수업 살펴보기 · 다른 결과는 그대로.
  */
 export function noteRecheck(r: LookResult, request: LookRequest): LookResult {
-  if (request.template !== 'study_note' || r.kind !== 'draft') return r;
+  if ((request.template !== 'study_note' && request.template !== 'center_misc') || r.kind !== 'draft') return r;
   const teacher = noteTeacherText(request);
   const have = new Set(r.hits.map((x) => `${x.rule}\n${x.match}`));
   const added: LookHit[] = [];
@@ -472,7 +521,7 @@ export function noteRecheck(r: LookResult, request: LookRequest): LookResult {
       const key = `${x.rule}\n${x.match}`;
       if (have.has(key)) continue;
       have.add(key);
-      added.push({ rule: x.rule, field, where: field, sentence: sentenceWith(text, x.match), match: x.match, why: NOTE_RULE_WHY[x.rule], level: 'block' });
+      added.push({ rule: x.rule, field, where: field, sentence: sentenceWith(text, x.match), match: x.match, why: request.template === 'center_misc' ? NOTE_RULE_WHY[x.rule].replace('노트 사진', '사진') : NOTE_RULE_WHY[x.rule], level: 'block' });
     }
   }
   if (!added.length) return r;

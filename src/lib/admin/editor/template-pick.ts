@@ -69,8 +69,13 @@ export const DIRECT_STORY_CATEGORY = '센터 이모저모';
 export const DIRECT_STORY_CARDS: readonly { category: string; desc: string }[] = [
   { category: '내신분석', desc: '틀 없이 제목 · 본문 · 표를 직접 씁니다. 분류는 내신분석으로 정해 둡니다.' },
   { category: '내신 우수자', desc: '틀 없이 제목 · 본문 · 명단을 직접 씁니다. 분류는 내신 우수자로 정해 둡니다. 공개하려면 동의 확인이 필요합니다.' },
-  { category: DIRECT_STORY_CATEGORY, desc: '틀 없이 제목 · 본문 · 사진을 직접 씁니다. 분류는 센터 이모저모로 정해 둡니다.' },
 ];
+
+/**
+ * 틀 고르기의 [센터 이모저모] 카드(원장님 요구 2026-12-16): 틀이 없는 분류 글이지만 글 만들기 화면에서 사진 + 한 줄로 AI 글을 만든다
+ * (screens/write.ts MISC — DB 에는 template null · 분류 센터 이모저모). 앞서(Item 152)는 직접 쓰기 화면으로 가는 카드였다.
+ */
+export const MISC_CARD = { category: DIRECT_STORY_CATEGORY, desc: '사진 몇 장과 한 줄만 넣어도 됩니다. AI 없이 직접 써도 됩니다.' } as const;
 
 /** 센터 이모저모 카드 주소: 센터 이야기 직접 쓰기 + ?category=(분류) */
 export function directStoryHref(category: string = DIRECT_STORY_CATEGORY): string {
