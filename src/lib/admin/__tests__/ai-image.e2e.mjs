@@ -3,7 +3,8 @@
  * 서버 함수 ai-image 는 저장소의 실제 흐름(supabase/functions/ai-image/handler.ts handle)을 가짜 모드(AI_IMAGE_MODE=fake — 제미나이 부르지 않음)로
  * 이 시험 안에서 돌려 응답을 만든다 — 요청 · 응답 약속이 화면과 서버에서 같은지 함께 본다. 글 1건당 횟수는 시험 안 기록 수로 센다.
  *
- * - 운영실: 글 만들기 사진 칸에 [AI 대표 이미지 만들기] 가 없다(부르기 0)
+ * - 센터 관리자(원장님 결정 2026-12-21): 자기 센터 글에서 만들기 → 대표로 쓰기(그 센터 폴더 WebP · cover_url), 남의 센터 · 통합 글은 단추 없음,
+ *   하루 상한 · 꺼짐 · 고장 안내는 총괄과 같은 글
  * - 원장님: 만들기 → 미리보기(가장자리 네이비 검사 통과) → [이 이미지 대표로 쓰기](WebP 1건 업로드 · 임시저장 cover_url)
  *          → [다시 만들기](남은 1번) → [쓰지 않기](업로드 그대로 1건) → 세 번째(남은 0번 · 단추 잠김) → 새로 열어 네 번째는 서버가 limit_post
  * - 취소 · 불합격: 만들기 → [쓰지 않기] 업로드 0건, [가짜:글자] 제목 → 불합격 안내 · 미리보기 없음 · 업로드 0건
@@ -24,15 +25,16 @@ const NOW = new Date('2026-12-12T03:00:00Z');
 const LIMIT_TEXT = '이 글의 AI 대표 이미지는 3번까지 만들 수 있습니다. 사진을 직접 올리거나 기본 이미지를 쓰세요.';
 
 /** 서버 함수 가짜 모드 — 부른 사람은 원장님. 글 1건당 횟수는 runs(글 번호 → 기록 수)로 센다 */
-function imageFn({ admin = { role: 'owner', center_id: null }, runs = {} } = {}) {
+function imageFn({ admin = { role: 'owner', center_id: null }, runs = {}, env = { AI_IMAGE_MODE: 'fake' }, beginError = null } = {}) {
   const deps = {
-    env: { AI_IMAGE_MODE: 'fake' },
+    env,
     userId: async () => 'u',
     admin: async () => admin,
     centerName: async (c) => ({ songdo: '송도센터', cheongna: '청라센터' })[c] ?? null,
     post: async (id) => ({ center_id: 'songdo', id }),
     postImageRuns: async (id) => runs[id] ?? 0,
     begin: async (args) => {
+      if (beginError) return { data: null, error: beginError };
       if (args.p_post_id !== null) runs[args.p_post_id] = (runs[args.p_post_id] ?? 0) + 1;
       return { data: { run_id: 700 + Object.values(runs).reduce((a, b) => a + b, 0), tries_left: null }, error: null };
     },
@@ -95,20 +97,85 @@ test.after(async () => {
   server?.kill();
 });
 
+const MANAGER_ROW = { role: 'manager', center_id: 'songdo', is_active: true };
+
 for (const width of [360, 1280]) {
-  test(`${width}px 운영실: 사진 칸에 AI 대표 이미지 단추가 없다(부르기 0)`, async () => {
+  // 원장님 결정 2026-12-21: 센터 관리자도 자기 센터 글에서 AI 대표 이미지(서버 · 하루 상한은 그대로)
+  test(`${width}px 센터 관리자: 자기 센터 글에서 만들기 → 미리보기 → 대표로 쓰기(송도 폴더 WebP · cover_url) · 새 글도 단추 있음`, async () => {
+    const id = width === 360 ? 81 : 82;
+    const runs = {};
     const page = await newPage(width);
-    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-image': imageFn() } });
+    const rows = [postRow({ id, title: '[가짜] 겨울 과학 안내' })];
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: rows }, functions: { 'ai-image': imageFn({ admin: MANAGER_ROW, runs }) } });
+    await page.goto(`${base}/admin/write/?id=${id}`);
+    await page.locator('[data-write-step="info"]').waitFor();
+    const panel = page.locator('[data-ai-image-panel]');
+    await panel.waitFor();
+    assert.equal(await panel.locator('.adm-aicover__title').textContent(), 'AI 대표 이미지');
+    await btn(page, 'make').click();
+    await result(page, 'passed');
+    assert.deepEqual(fnCalls(log)[0].body, { center_id: 'songdo', post_id: id, template: 'general_notice', category: '', theme_hint: '[가짜] 겨울 과학 안내' });
+    assert.equal(await triesLeft(page), '2');
+    await checkScreen(page, `센터 관리자 미리보기 ${width}`, width);
+    await panel.scrollIntoViewIfNeeded();
+    await shot(page, `1-manager-preview-${width}.png`);
+    await btn(page, 'use').click();
+    await result(page, 'used');
+    const up = uploads(log);
+    assert.equal(up.length, 1);
+    assert.match(up[0].search, /\/object\/media\/songdo\/posts\/2026\/[0-9a-f-]{36}\.webp$/);
+    await page.getByRole('button', { name: '임시저장' }).click();
+    await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
+    const patch = log.find((l) => l.method === 'PATCH' && l.table === 'posts');
+    assert.ok(patch.body.cover_url.endsWith(up[0].search.split('/object/media/')[1]), `cover_url ${patch.body.cover_url}`);
+    await panel.scrollIntoViewIfNeeded();
+    await shot(page, `1-manager-used-${width}.png`);
+    // 새 글(자기 센터로 정해짐)에도 단추
     await page.goto(`${base}/admin/write/?from=notice`);
     await page.locator('[data-template="general_notice"]').click();
     await page.locator('[data-write-step="info"]').waitFor();
-    await page.locator('[data-photos]').waitFor();
-    assert.equal(await page.locator('[data-ai-image-panel]').count(), 0);
-    assert.equal(await page.getByRole('button', { name: 'AI 대표 이미지 만들기' }).count(), 0);
+    await page.locator('[data-ai-image-panel]').waitFor();
+  });
+
+  test(`${width}px 센터 관리자: 남의 센터 글 · 통합 글에는 단추가 없다(부르기 0) · 서버가 막은 응답은 "자기 센터 글에서만" 안내`, async () => {
+    const page = await newPage(width);
+    const rows = [postRow({ id: 83, title: '[가짜] 청라 안내', center_id: 'cheongna' }), postRow({ id: 84, title: '[가짜] 통합 안내', center_id: null })];
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: rows }, functions: { 'ai-image': imageFn({ admin: MANAGER_ROW }) } });
+    for (const id of [83, 84]) {
+      await page.goto(`${base}/admin/write/?id=${id}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(800);
+      assert.equal(await page.locator('[data-ai-image-panel]').count(), 0, `글 ${id}: 단추가 보임`);
+    }
     assert.equal(fnCalls(log).length, 0);
-    await checkScreen(page, `운영실 사진 칸 ${width}`, width);
-    await page.locator('[data-photos]').scrollIntoViewIfNeeded();
-    await shot(page, `1-manager-${width}.png`);
+    if (width === 360) await shot(page, '1-manager-other-360.png');
+  });
+
+  test(`${width}px 센터 관리자: 하루 상한 · 꺼짐 · 고장 안내가 총괄과 같은 글`, async () => {
+    const cases = [
+      ['하루 상한', { beginError: { code: 'P0001', message: 'ai_limit_center' } }, '[가짜] 겨울 안내', '오늘 AI 대표 이미지 횟수를 다 썼습니다. 내일 다시 하거나 기본 이미지를 쓰세요.'],
+      ['꺼짐', { env: { AI_IMAGE_MODE: 'off' } }, '[가짜] 겨울 안내', '지금은 AI 대표 이미지를 만들 수 없습니다. 사진을 직접 올리거나 기본 이미지를 쓰세요.'],
+      ['고장', {}, '[가짜:고장] 겨울 안내', '그림을 만들지 못했습니다. 다시 누르거나 기본 이미지를 쓰세요.'],
+    ];
+    for (const [why, opt, title, want] of cases) {
+      const got = [];
+      for (const [who, admin, row] of [['총괄', OWNER, { role: 'owner', center_id: null }], ['센터 관리자', MANAGER, MANAGER_ROW]]) {
+        const page = await newPage(width);
+        const log = await mock(page, ref, { admin, tables: { posts: [postRow({ id: 85, title })] }, functions: { 'ai-image': imageFn({ admin: row, ...opt }) } });
+        await page.goto(`${base}/admin/write/?id=85`);
+        await page.locator('[data-ai-image-panel]').waitFor();
+        await btn(page, 'make').click();
+        await result(page, 'failed');
+        got.push(await page.locator('[data-ai-image-status]').textContent());
+        assert.equal(uploads(log).length, 0);
+        if (who === '센터 관리자' && why === '하루 상한') {
+          await page.locator('[data-ai-image-panel]').scrollIntoViewIfNeeded();
+          await shot(page, `1-manager-limit-${width}.png`);
+        }
+        await page.context().close();
+      }
+      assert.deepEqual(got, [want, want], `${why}: 총괄 · 센터 관리자 같은 글`);
+    }
   });
 
   test(`${width}px 원장님: 만들기 → 미리보기 → 대표로 쓰기(WebP 1건 · cover_url) → 다시 만들기 → 쓰지 않기 → 3번 소진 → 4번째 limit_post`, async () => {

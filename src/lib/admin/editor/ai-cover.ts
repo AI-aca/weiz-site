@@ -1,6 +1,6 @@
 /**
- * 글 만들기 "사진" 칸 안의 AI 대표 이미지 조각(W-J). **원장님에게만** 붙는다(screens/write.ts 가 ctx.isOwner 일 때만 만든다 —
- * 운영실 화면에는 단추가 없다. 서버 ai-image 도 원장님이 아니면 owner_only 로 거절한다).
+ * 글 만들기 "사진" 칸 안의 AI 대표 이미지 조각(W-J). 총괄 관리자와, 맡은 센터 글을 쓰는 센터 관리자에게 붙는다(원장님 결정 2026-12-21 —
+ * screens/write.ts 가 managesCenter 로 고른다. 서버 ai-image 도 센터 관리자는 맡은 센터 글만 받고(not_own_center), 하루 상한은 DB 가 센다).
  *
  *   [AI 대표 이미지 만들기] → (서버: 그림 + 자동 검사) → 화면 가장자리 네이비 검사(checkEdgeNavy) → 미리보기
  *   → [이 이미지 대표로 쓰기]: 그때만 1600px WebP 로 줄여 올리고 대표(cover_url)로 정한다
@@ -38,7 +38,7 @@ export interface AiCoverOptions {
 }
 
 export const AI_COVER_TEXT = {
-  title: 'AI 대표 이미지(총괄 관리자만)',
+  title: 'AI 대표 이미지',
   help: `네이비 바탕 정물 그림(1K, 가로 3:2)을 만들어 대표 이미지로 쓸 수 있습니다. 사람 · 글자 · 로고는 넣지 않고, 자동 검사를 통과한 그림만 보여 줍니다. 글 1건당 ${MAX_IMAGE_TRIES}번까지 만들 수 있습니다.`,
   make: 'AI 대표 이미지 만들기',
   again: '다시 만들기',
