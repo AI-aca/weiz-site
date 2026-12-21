@@ -926,6 +926,31 @@ test('설명회 · 간담회 · 행사 종류는 자료 글자로(AI 를 부르�
   assert.equal(eventKindFrom(as('[가짜] 겨울 독서 행사'), '[가짜] 책 읽기 잔치'), 'other', '둘 다 없으면 행사');
 });
 
+test('종류 고르기 — 채점 고정 8건(#293 채점 e1 · k1, 제목 = 자료 첫 줄): 하지 않는다는 말(설명회를 열지 않습니다)은 세지 않음', () => {
+  const x = readExtracted(SAMPLE);
+  const C: [number, string, string, string][] = [
+    [1, '학부모 간담회 안내', '학부모 간담회 안내\n1월 10일 토요일 오후 3시 센터 강의실에서 학부모님과 수업 방향을 이야기합니다.', 'meeting'],
+    [2, '2027 고입 설명회 안내', '2027 고입 설명회 안내\n1월 17일 토요일 오후 2시 센터 세미나실에서 고입 전형 변화를 설명합니다.', 'briefing'],
+    [3, '겨울 과학 체험 행사', '겨울 과학 체험 행사\n1월 24일 토요일 오전 10시 센터에서 과학 실험 체험을 엽니다.', 'other'],
+    [4, '신입생 학부모 간담회', '신입생 학부모 간담회\n1월 11일 일요일 오후 4시 센터 강의실\n지난 설명회에서 받은 질문을 함께 나눕니다.', 'meeting'],
+    [5, '중등 학습 설명회 및 학부모 간담회', '중등 학습 설명회 및 학부모 간담회\n1월 18일 토요일 오후 2시 센터 세미나실', 'briefing|meeting'],
+    [6, '겨울방학 독서 캠프', '겨울방학 독서 캠프\n1월 20일 오전 10시 센터 독서실', 'other'],
+    [7, '학부모 상담 모임 안내', '학부모 상담 모임 안내\n1월 25일 오후 7시, 간담회 형식으로 학부모님 질문을 받습니다.', 'meeting'],
+    [8, '수학 경시 대회 시상식', '수학 경시 대회 시상식\n1월 31일 오후 1시 센터 강당. 이번에는 따로 설명회를 열지 않습니다.', 'other'],
+  ];
+  for (const [n, title, src, want] of C) {
+    const got = eventKindFrom({ ...x, title, points: [], sections: [], facts: { ...x.facts, event: null } }, src);
+    assert.match(got, new RegExp(`^(${want})$`), `[${n}] ${title}`);
+  }
+  // 제목 없이 원문만이어도: 하지 않는다는 말 · 지난 일은 세지 않음
+  const as = (src: string) => eventKindFrom({ ...x, title: '[가짜] 모임 안내', points: [], sections: [], facts: { ...x.facts, event: null } }, src);
+  assert.equal(as('[가짜] 이번 달 설명회는 없습니다. 학부모 간담회로 모십니다.'), 'meeting');
+  assert.equal(as('[가짜] 간담회는 취소되었습니다. 대신 설명회를 엽니다.'), 'briefing');
+  assert.equal(as('[가짜] 지난 설명회에 이어 학부모 간담회를 엽니다.'), 'meeting');
+  assert.equal(as('[가짜] 설명회가 아닌 체험 행사입니다.'), 'other');
+  assert.equal(as('[가짜] 설명회를 엽니다. 간담회는 열지 않습니다.'), 'briefing');
+});
+
 test('고쳐 넣기 학교 이름: 낱말 꼴로 안 잡히는 이름도 목록(서버와 같은 줄)에 있으면 막음 · 목록을 못 읽으면 막음 · 읽기 조건은 서버와 같음', async () => {
   const ctx = { sent: '', answers: noAnswers() };
   const text = '누리고 대비 수업을 안내합니다.';
