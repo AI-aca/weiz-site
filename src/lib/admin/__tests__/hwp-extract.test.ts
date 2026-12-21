@@ -104,7 +104,8 @@ test('.hwpx: 구역은 번호 차례(section2 → section10), 머리글 · 각�
   );
   assert.ok(!r.text.includes('머리글 기관'));
   assert.ok(!r.text.includes('각주'));
-  assert.deepEqual(r.warnings, ['읽지 않은 것: 머리글 · 바닥글, 각주 · 미주, 그림.']);
+  // 그림은 워드와 같은 줄로 따로(화면이 "문서 속 그림은 AI 가 읽지 않습니다"로 바꿈 — 관리자 점검 draft-final-1221d G2)
+  assert.deepEqual(r.warnings, ['읽지 않은 것: 머리글 · 바닥글, 각주 · 미주.', DOC_WARNING_TEXT.mediaExcluded]);
 });
 
 test('.hwpx: 12,000자를 넘는 긴 문서는 앞부분만 · 잘림 표시와 안내', async () => {
@@ -195,7 +196,7 @@ test('.hwp: 실제 한글 파일 꼴(raw deflate + CRC · 크기 꼬리) — 문
   assert.deepEqual(r.blocks, SAMPLE_BLOCKS);
   assert.equal(r.stats.tableCount, 2);
   assert.equal(r.stats.paragraphCount, 6);
-  assert.deepEqual(r.warnings, ['읽지 않은 것: 머리글 · 바닥글, 각주 · 미주, 그림.']);
+  assert.deepEqual(r.warnings, ['읽지 않은 것: 머리글 · 바닥글, 각주 · 미주.', DOC_WARNING_TEXT.mediaExcluded]);
   assert.doesNotMatch(r.text, /[\u0000-\u0008\u000b-\u001f\uFFFD]/);
 });
 

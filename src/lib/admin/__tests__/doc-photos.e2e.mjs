@@ -125,6 +125,18 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
       assert.equal(await line.count(), 1, '문서 속 그림 줄이 없음');
       assert.equal(await line.getAttribute('data-mf-doc-pics'), '2');
       assert.match(await line.textContent(), /^문서 속 그림 2장을 꺼냈습니다\. AI 에 보내지 않고/);
+      // 관리자 점검 draft-final-1221d G2: 사진 후보로 꺼낸 그림을 "읽지 않은 것: 그림"으로 적지 않고, 워드 · 한글 모두 같은 뜻 분명한 줄
+      const chosen = page.locator('[data-mf-chosen]');
+      const warns = await chosen.locator('[data-mf-chosen-warn] li').allTextContents();
+      assert.ok(!warns.some((w) => w.includes('그림') || w.includes('이미지')), warns.join(' / '));
+      assert.match(await chosen.locator('[data-mf-doc-images]').textContent(), /^문서 속 그림은 AI 가 읽지 않습니다\. 그림 속 글자/);
+      // G1: 목록 점이 상자 안(상자 왼쪽 테두리 1 + 안 여백 12 + 점 자리 16 이상 뒤에 글자). .docx 는 머리글 줄이 있어 목록이 있다
+      if (kind === 'docx') assert.ok(warns.length >= 1, '머리글 줄이 없어 목록을 볼 수 없음');
+      if (warns.length) {
+        const gap = await chosen.evaluate((box) => box.querySelector('[data-mf-chosen-warn] li').getBoundingClientRect().left - box.getBoundingClientRect().left);
+        assert.ok(gap >= 29, `목록 점이 상자 테두리 위: 글자가 상자 왼쪽에서 ${gap}px`);
+      }
+      await shot(page, `doc-pics-chosen-${kind}-${width}.png`);
       await page.locator('[data-mf-read]').click();
       await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
       if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
