@@ -1,0 +1,303 @@
+/**
+ * 설명회 · 행사(event_notice) · 학습노트(study_note) 실제 AI 시험 한 판(고정 묶음 E1 · E2 · N1 · N2 — 원장님 승인 2026-12-21, 유료 호출 4번) 돌리기.
+ * 수업 살펴보기 도구(../class-look-trial/)와 같은 안전장치를 쓰고 그 도구의 동작 · 장부는 바꾸지 않는다(장부 줄 함수만 불러 씀).
+ *
+ *   node scripts/ai-trial/trial.mjs                                  이 PC 가짜 판(기본 — handler.ts + 가짜 응답, 운영 DB · 저장소 · 네트워크 안 씀)
+ *   node scripts/ai-trial/trial.mjs --allow-missing-photos           가짜 판에서 아직 그리지 않은 노트 사진 자리를 빈 WebP 로 채움(실제 판은 받지 않음)
+ *   WEIZ_TRIAL_LIVE=yes node scripts/ai-trial/trial.mjs --live --prices <가격표.json>
+ *                                                                    설치된 ai-write 를 관리자 시험 계정으로 부름(실제 AI 호출 — 승인된 판만)
+ *   --dir <폴더>   묶음 폴더(기본 ~/weiz-qa/ai-trial-1221 — photos/ · runs/ · 장부). 실제 판은 기본 폴더만 받는다
+ *   --only E1,N2   일부 건만(장부 · 상한 셈은 그대로)
+ *
+ * 막이(부르기 전마다): 한 판 4번 · 한 건 1번 · 누적 4번(이 장부) · "누적 어림 + 다음 한 번 상한($0.35) > $1.5". 값은 lib.mjs 한 곳.
+ *   되묻기(학습노트 물음)가 나오면 "모두 건너뛰고 짧게 만들기"는 호출 1번이 더 들어 한 건 1번을 넘으므로 부르지 않고 그 건을 멈추고 알린다
+ *   (물음은 결과에 남긴다). 한 판 · 누적 · 비용 막이에 걸리면 판 전체를 멈춘다.
+ * 장부(live-ledger.json — 수업 살펴보기 장부와 따로): 부르기 "전에" 한 줄 예약(pending · $0.35)하고 끝난 뒤 토큰을 채운다. 끊긴 예약 줄은
+ *   다음 실제 실행 시작에 그 글의 ai_runs 로 채우거나 "토큰 미확인($0.35)"으로 남긴다. 끝나지 않은 건은 새 임시 글로 시작한다(앞 글은 남김).
+ * 남기는 것: <묶음 폴더>/runs/<live | fake-시각>/ 에 건마다 JSON · .md, 판 요약 summary.json · summary.md. 화면 캡처는 capture.mjs.
+ * 끝에(실패해도) 되돌릴 것 목록을 화면에 낸다. 스위치 · 상한 · 비밀 값은 이 도구가 바꾸지 않는다. 오류는 첫 줄만 찍는다.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { MODEL } from '../../supabase/functions/ai-write/config.ts';
+import { estimateCost, hasValidPrice, ledgerRound, ledgerSync, priceFor, reserveCall, resolvePending, settleCall } from '../class-look-trial/lib.mjs';
+import { CENTER_ID, checkFixtures, FIXTURES, NOTE_PHOTO_SIZE, notePhotoName } from './fixtures.mjs';
+import { buildRequest, CALL_MAX_USD, caseMarkdown, countsAsAiCall, draftOf, guard, judge, REVERT_LIST, roundMarkdown, roundPlan } from './lib.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+/** 실제 판의 묶음 · 장부 · 상태 자리(한 곳 — 수업 살펴보기 장부 ~/weiz-qa/class-look-fixtures 와 따로) */
+export const CANONICAL_DIR = path.join(os.homedir(), 'weiz-qa', 'ai-trial-1221');
+/** 이 도구의 장부 판 번호(승인된 판이 하나라 늘 1) */
+const ROUND = 1;
+const PLACEHOLDER = new Uint8Array([0x52, 0x49, 0x46, 0x46, 6, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0, 0]);
+const STUDY_NOTE_CATEGORY = '학습노트 및 우수일기';
+const EVENT_CATEGORY = '설명회·간담회·행사';
+
+function args(argv) {
+  const o = { live: false, dir: CANONICAL_DIR, only: null, prices: null, allowMissing: false };
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a === '--live') o.live = true;
+    else if (a === '--dir') o.dir = path.resolve(argv[++i]);
+    else if (a === '--only') o.only = argv[++i].split(',').map((s) => s.trim());
+    else if (a === '--prices') o.prices = path.resolve(argv[++i]);
+    else if (a === '--allow-missing-photos') o.allowMissing = true;
+    else throw new Error(`모르는 인자: ${a}`);
+  }
+  return o;
+}
+
+const readJson = (file, fallback) => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : fallback);
+const writeJson = (file, v) => writeFileSync(file, `${JSON.stringify(v, null, 2)}\n`);
+const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-');
+const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+const firstLine = (s) => String(s ?? '').split(/\r?\n/)[0].slice(0, 200);
+export const photoFile = (dir, id) => path.join(dir, 'photos', notePhotoName(id));
+
+/** 실제 판: 가격 파일에 유효한 줄이 있어야 시작한다(없으면 던짐). 가격 문서에 모델 이름이 있는지는 다시 읽어 본다 */
+async function pricing(o, fetchText) {
+  if (!o.live) return { input_per_m: 0, output_per_m: 0, source: '가짜 판 — 토큰 없음', confirmed: true };
+  const prices = o.prices ? readJson(o.prices, null) : null;
+  if (!hasValidPrice(prices, MODEL)) throw new Error(`가격 파일(--prices)에 ${MODEL} 의 유효한 단가 줄이 없습니다 — 공식 가격 문서를 읽고 적은 뒤 다시`);
+  let pageHasModel = null;
+  try {
+    const text = await fetchText(prices.source_url);
+    pageHasModel = text === null ? null : text.includes(MODEL);
+  } catch {
+    pageHasModel = null;
+  }
+  return priceFor(prices, MODEL, pageHasModel);
+}
+
+const defaultFetchText = async (url) => {
+  const r = await fetch(url);
+  return r.ok ? r.text() : null;
+};
+
+const defaultBackend = async (o, centerId, env) =>
+  o.live ? (await import('./backend-live.mjs')).liveBackend({ centerId, root: ROOT, env }) : (await import('./backend-local.mjs')).localBackend({ centerId });
+
+/**
+ * 한 판 돌리기. deps(시험용): env · makeBackend(o, centerId, env) · canonicalDir · fetchText · log · fixtures.
+ * 돌려주는 값: { stopped, totals, rows, failed, runDir, missing? }. 실제 판 관문(환경 값 · 폴더 · 가격 · 장부)에 걸리면 던진다.
+ */
+export async function main(argv, deps = {}) {
+  const env = deps.env ?? process.env;
+  const canonicalDir = deps.canonicalDir ?? CANONICAL_DIR;
+  const log = deps.log ?? console.log;
+  const o = args(argv);
+  if (o.live && env.WEIZ_TRIAL_LIVE !== 'yes') throw new Error('실제 호출은 --live 와 환경 값 WEIZ_TRIAL_LIVE=yes 가 함께 있어야 합니다');
+  if (o.live && o.allowMissing) throw new Error('실제 판에서는 --allow-missing-photos 를 쓰지 않습니다');
+  if (o.live && !samePath(o.dir, canonicalDir)) throw new Error(`실제 판은 묶음 폴더 ${canonicalDir} 에서만 돌립니다(장부가 한 곳에 있어야 함)`);
+
+  const fixtures = checkFixtures(deps.fixtures ?? FIXTURES);
+  const centerId = deps.centerId ?? CENTER_ID;
+  const plan = roundPlan(fixtures, o.only);
+  const missing = plan.filter((p) => p.template === 'study_note' && !existsSync(photoFile(o.dir, p.fx))).map((p) => p.fx);
+  if (missing.length && !o.allowMissing) {
+    console.error(`그리지 않은 노트 사진 ${missing.length}장(${missing.join(', ')}) — node scripts/ai-trial/photos.mjs 로 그린 뒤 다시(가짜 판만 --allow-missing-photos)`);
+    return { missing };
+  }
+
+  const stateFile = path.join(canonicalDir, 'live-state.json');
+  const ledgerFile = path.join(canonicalDir, 'live-ledger.json');
+  if (o.live && existsSync(stateFile) && !existsSync(ledgerFile)) throw new Error('live-state.json 은 있는데 live-ledger.json(장부)이 없습니다 — 장부를 되살린 뒤 다시(호출 수를 0 부터 세지 않게)');
+  const price = await pricing(o, deps.fetchText ?? defaultFetchText);
+  const backend = await (deps.makeBackend ?? defaultBackend)(o, centerId, env);
+  const runDir = path.join(o.dir, 'runs', o.live ? 'live' : `fake-${stamp()}`);
+  mkdirSync(runDir, { recursive: true });
+  const state = o.live ? readJson(stateFile, { uploads: {}, posts: {}, events: {}, done: {} }) : { uploads: {}, posts: {}, events: {}, done: {} };
+  const ledger = o.live ? readJson(ledgerFile, { calls: 0, cost: 0, entries: [] }) : { calls: 0, cost: 0, entries: [] };
+  const saveState = () => o.live && writeJson(stateFile, state);
+  const saveLedger = () => o.live && writeJson(ledgerFile, ledger);
+
+  const totals = { roundCalls: 0, totalCalls: 0, serverCalls: 0, totalCost: 0, tokens: { prompt: 0, output: 0, thought: 0 }, unknownTokenCalls: 0 };
+  const syncTotals = () => {
+    ledgerSync(ledger);
+    const r = ledgerRound(ledger, ROUND);
+    Object.assign(totals, { roundCalls: r.calls, totalCalls: ledger.calls, totalCost: ledger.cost, unknownTokenCalls: r.unknown });
+  };
+  syncTotals();
+  const rows = [];
+  let stopped = null;
+  let failed = false;
+  const startedAt = new Date().toISOString();
+
+  try {
+    await backend.login();
+    const lim = await backend.limits();
+    log(`ai_limits(읽기만): ${JSON.stringify(lim)}`);
+    if (o.live && !lim?.enabled) throw new Error('AI 사용 스위치(ai_limits.enabled)가 꺼져 있습니다 — 절차대로 켠 뒤 다시');
+    log(`단가: ${price.input_per_m}/${price.output_per_m} (${price.source}${price.confirmed ? '' : ` · ${price.why}`})`);
+    if (o.live && ledger.entries.some((e) => e.status === 'pending')) {
+      const fixed = await resolvePending(ledger, (postId) => backend.runsForPost(postId), price);
+      saveLedger();
+      syncTotals();
+      for (const x of fixed) log(`장부 예약 줄 ${x.key} ${x.label}: ${x.how === 'ai_runs' ? `ai_runs ${x.run_id} 로 채움` : `기록을 찾지 못함 — 토큰 미확인($${CALL_MAX_USD})으로 셈`}`);
+    }
+
+    /** 서버 한 번 부르기. 막이에 걸리면 null(판 막이는 stopped, 건 막이는 rep.stopped) */
+    const call = async (rep, label, body) => {
+      const g = guard({ ...totals, caseCalls: rep.aiCalls });
+      if (!g.ok) {
+        if (g.scope === 'run') stopped = g.why;
+        else rep.stopped = g.why;
+        log(`알림: ${rep.key} ${label} — 부르지 않음: ${g.why}`);
+        return null;
+      }
+      const reserved = reserveCall(ledger, { round: ROUND, key: rep.key, label, postId: rep.postId });
+      saveLedger();
+      syncTotals();
+      const t0 = Date.now();
+      const res = await backend.invoke(body);
+      const ms = Date.now() - t0;
+      totals.serverCalls += 1;
+      const ai = countsAsAiCall(res);
+      const entry = { label, ms, ai, sent: body, res };
+      if (!ai) {
+        settleCall(ledger, reserved, { ai: false });
+      } else {
+        const run = typeof res?.run_id === 'number' ? await backend.run(res.run_id) : null;
+        const known = !!run && [run.tokens_prompt, run.tokens_output, run.tokens_thought].some((v) => typeof v === 'number');
+        const tokens = { prompt: run?.tokens_prompt ?? 0, output: run?.tokens_output ?? 0, thought: run?.tokens_thought ?? 0 };
+        const cost = known ? estimateCost(tokens, price) : o.live ? CALL_MAX_USD : 0;
+        if (!known && o.live) rep.tokensUnknown = true;
+        for (const k of Object.keys(tokens)) {
+          totals.tokens[k] += tokens[k];
+          rep.tokens[k] += tokens[k];
+        }
+        rep.aiCalls += 1;
+        rep.masked = run ? { input_masked: run.input_masked, memo_masked: run.memo_masked } : rep.masked;
+        entry.run = run ? { outcome: run.outcome, latency_ms: run.latency_ms, model: run.model, tokens } : null;
+        entry.cost = cost;
+        settleCall(ledger, reserved, { ai: true, runId: res?.run_id ?? null, tokens, known: known || !o.live, cost });
+      }
+      saveLedger();
+      syncTotals();
+      rep.latencyMs += ms;
+      rep.calls.push(entry);
+      return res;
+    };
+
+    for (const item of plan) {
+      if (stopped) break;
+      const f = fixtures.find((x) => x.id === item.fx);
+      const sKey = `${ROUND}:${item.key}`;
+      if (o.live && state.done[sKey]) {
+        log(`${item.key}: 이미 끝남 — 건너뜀(글 ${state.posts[sKey]})`);
+        continue;
+      }
+      // 끝나지 않은 건은 앞 글을 다시 쓰지 않고 새 임시 글로(앞 글은 지우지 않고 abandoned 에 남김)
+      if (state.posts[sKey]) {
+        state.abandoned ??= {};
+        (state.abandoned[sKey] ??= []).push(state.posts[sKey]);
+        log(`${item.key}: 끝나지 않은 건 — 글 ${state.posts[sKey]} 은 두고 새 임시 글로 시작`);
+        delete state.posts[sKey];
+        saveState();
+      }
+
+      const rep = { key: item.key, template: f.template, aim: f.aim, postId: null, eventId: null, photos: [], calls: [], aiCalls: 0, tokens: { prompt: 0, output: 0, thought: 0 }, latencyMs: 0, outcome: '-', notes: [] };
+      let photos = [];
+      if (f.template === 'event_notice') {
+        const made = await backend.createEventPost(f.event, { category: EVENT_CATEGORY, title: `[시험] ${f.id} ${f.event.title}`.slice(0, 200), summary: null, body: '', template_data: { topics: f.topics } });
+        rep.postId = made.postId;
+        rep.eventId = made.eventId;
+        state.events[sKey] = made.eventId;
+      } else {
+        // 노트 사진: 처음 한 번만 올리고 다시 돌리면 그 주소를 쓴다
+        const file = photoFile(o.dir, f.id);
+        if (!state.uploads[f.id]) {
+          const bytes = existsSync(file) ? new Uint8Array(readFileSync(file)) : PLACEHOLDER;
+          state.uploads[f.id] = await backend.upload(bytes);
+          saveState();
+        }
+        photos = [state.uploads[f.id]];
+        rep.photos = [{ url: photos[0], file: existsSync(file) ? file : null }];
+        // 가림 기록: 프로그램으로 그린 노트라 얼굴 · 가릴 곳이 없다(관리자 화면이 남기는 photo_checks 와 같은 꼴)
+        const checks = [{ url: photos[0], faces: 0, boxes: 0, auto: 0, none: true }];
+        rep.postId = await backend.createPost({
+          type: 'story',
+          center_id: centerId,
+          category: STUDY_NOTE_CATEGORY,
+          template: 'study_note',
+          title: `[시험] ${f.id} ${f.photo.heading}`.slice(0, 200),
+          summary: null,
+          body: '',
+          images: [{ url: photos[0], alt: `[가짜] ${f.subject} 노트 사진`, width: NOTE_PHOTO_SIZE.width, height: NOTE_PHOTO_SIZE.height }],
+          status: 'draft',
+          template_data: { strength: f.strength, subject: f.subject, unit: '', practice: [], photo_checks: checks },
+        });
+      }
+      state.posts[sKey] = rep.postId;
+      saveState();
+
+      const req = (extra = {}) => ({ ...buildRequest({ f, centerId, postId: rep.postId, photos, fakeMark: !o.live }), ...extra });
+      rep.sent = req();
+      let res = await call(rep, '호출 1', rep.sent);
+      // 입력 이름 물음(기록 · AI 전 — 호출로 세지 않음): 묶음에는 사람 이름이 없으므로 모두 "이름 아님"으로 답하고 다시 보낸다
+      if (res && res.reason === 'confirm' && res.run_id === null && Array.isArray(res.suspects) && res.suspects.length) {
+        const words = [...new Set(res.suspects.map((s) => String(s.text ?? '').trim()).filter(Boolean))];
+        rep.notes.push(`입력 이름 물음 ${words.length}개 — 모두 "이름 아님"으로 답함`);
+        rep.sent = req({ name_answers: { names: [], not_names: words } });
+        res = await call(rep, '호출 1(이름 답)', rep.sent);
+      }
+      // 되묻기: "모두 건너뛰고 짧게 만들기"는 answers 걸음 한 번 더 — 막이(한 건 1번)가 부르기 전에 막는다
+      if (res && res.kind === 'questions') {
+        const answers = res.questions.map((q) => ({ id: q.id, question: q.text, answer: null }));
+        const skipBody = { ...req(), step: 'answers', data: { ...req().data, facts: res.facts ?? [], answers } };
+        const r2 = await call(rep, '호출 2(모두 건너뛰고 짧게 만들기)', skipBody);
+        if (r2) res = r2;
+        else rep.notes.push('되묻기가 나옴 — 건너뛰고 짧게 만들기는 부르지 않음(물음은 결과에 남김)');
+      }
+
+      const d = draftOf(res);
+      rep.res = res;
+      rep.draft = d;
+      rep.judge = judge(res);
+      rep.outcome = rep.judge.outcome;
+      if (d) {
+        const coverUrl = f.template === 'study_note' && photos.length ? photos[Math.min(Math.max(1, Number(d.cover_index) || 1), photos.length) - 1] : null;
+        rep.coverUrl = coverUrl;
+        await backend.savePost(rep.postId, { title: `[시험] ${f.id} ${d.title}`.slice(0, 200), summary: d.summary || null, body: d.body, ...(coverUrl ? { cover_url: coverUrl } : {}) });
+      }
+      if (rep.stopped) log(`알림: ${rep.key} — ${rep.stopped}`);
+      writeJson(path.join(runDir, `${item.key}.json`), { ...rep, fixture: f });
+      writeFileSync(path.join(runDir, `${item.key}.md`), caseMarkdown(rep));
+      rows.push(rep);
+      if (o.live && !stopped) {
+        state.done[sKey] = true;
+        saveState();
+      }
+      log(`${item.key}: ${rep.outcome} · AI ${rep.aiCalls}번 · 글 ${rep.postId}`);
+    }
+  } catch (e) {
+    stopped = stopped ?? `오류: ${firstLine(e?.message)}`;
+    failed = true;
+  } finally {
+    syncTotals();
+    const row = (r) => ({ key: r.key, template: r.template, postId: r.postId, eventId: r.eventId, outcome: r.outcome, aiCalls: r.aiCalls, tokens: r.tokens, latencyMs: r.latencyMs, judge: r.judge, stopped: r.stopped ?? null, notes: r.notes });
+    const summary = { mode: o.live ? 'live' : 'fake', startedAt, endedAt: new Date().toISOString(), model: MODEL, price, totals, stopped, center_id: centerId, rows: rows.map(row) };
+    writeJson(path.join(runDir, 'summary.json'), summary);
+    writeFileSync(path.join(runDir, 'summary.md'), roundMarkdown({ mode: o.live ? 'live' : 'fake', startedAt, rows, totals, price, stopped, revert: REVERT_LIST }));
+    log(`\n결과: ${runDir}`);
+    log(`AI 호출 이번 판 ${totals.roundCalls} · 누적 ${totals.totalCalls} · 어림 $${totals.totalCost.toFixed(4)}${stopped ? ` · 멈춤: ${stopped}` : ''}`);
+    log('\n되돌릴 것(이 도구는 바꾸지 않음 — 사람이 승인한 명령으로):');
+    REVERT_LIST.forEach((x, i) => log(`  ${i + 1}. ${x}`));
+  }
+  return { stopped, totals, rows, failed, runDir };
+}
+
+// 명령으로 부를 때만 돌린다(시험은 main 을 불러 가짜 백엔드를 넣는다)
+if (process.argv[1] && samePath(process.argv[1], fileURLToPath(import.meta.url))) {
+  await main(process.argv.slice(2))
+    .then((r) => {
+      if (r.missing) process.exitCode = 2;
+      else if (r.failed) process.exitCode = 1;
+    })
+    .catch((e) => {
+      console.error(`멈춤: ${firstLine(e?.message)}`);
+      process.exitCode = 1;
+    });
+}

@@ -1,0 +1,195 @@
+/**
+ * 설명회 · 행사 · 학습노트 실제 AI 시험 도구의 순수 부분(원장님 승인 2026-12-21 — 고정 묶음 4건 · 유료 호출 4번).
+ * 한 판 계획 · 막이(한 판 4번 · 한 건 1번 · 누적 4번 · 비용) · 요청 본문 · 응답 읽기 · 기계 판정 · 보고서 글. 네트워크 · 파일 쓰기 없음(시험: lib.test.mjs).
+ * 장부 줄 다루기(예약 · 채우기 · 끊긴 줄 되살리기)와 단가 · 비용 셈은 수업 살펴보기 도구(../class-look-trial/lib.mjs)의 것을 그대로 쓴다 — 그 파일은 바꾸지 않는다.
+ */
+import { maskInput } from '../../supabase/functions/_shared/ai-guard.ts';
+import { CALL_MAX_USD } from '../class-look-trial/lib.mjs';
+
+/** 한 판 AI 호출 상한(고정 묶음 4건 × 1번) */
+export const ROUND_MAX_CALLS = 4;
+/** 한 건 AI 호출 상한 — 되묻기가 나오면 "건너뛰고 짧게 만들기"(answers 걸음)는 호출 1번이 더 들므로 부르기 전에 멈춘다 */
+export const CASE_MAX_CALLS = 1;
+/** 누적 AI 호출 상한(이 장부 — 원장님 승인 유료 호출 4건). 더 부르려면 새 승인과 사람이 고친 장부가 있어야 한다 */
+export const TOTAL_MAX_CALLS = 4;
+/** 누적 어림 + 다음 한 번 상한($0.35)이 이 값을 넘으면 부르지 않는다(4 × $0.35 = $1.40 이 들어가는 값) */
+export const COST_STOP_USD = 1.5;
+export { CALL_MAX_USD };
+
+/** 사람이 승인한 명령으로 되돌릴 것(도구는 직접 바꾸지 않는다) */
+export const REVERT_LIST = [
+  '운영 DB ai_limits: enabled 와 하루 상한 세 칸(per_user_day · per_center_day · total_day)을 시험 전에 적어 둔 값으로(보고서 "되돌리기" 절 SQL)',
+  '비밀 값 AI_WRITE_TEMPLATES: 시험 전 값으로(event_notice · study_note 가운데 시험 때 더한 것을 뺌) — 해시로 되돌린 값 확인',
+  '비밀 값 AI_WRITE_MODE: 시험 전 값으로 — 해시로 확인',
+  '임시 글 · 임시 일정 · 노트 사진: 지우지 않고 남긴다(수업 살펴보기 시험 때 원장님 결정과 같게) — 상태 임시저장(draft) 그대로인지만 확인',
+];
+
+export const TEMPLATE_LABEL = { event_notice: '설명회 · 행사', study_note: '학습노트' };
+
+/** 한 판 계획: 묶음마다 1건. only = 묶음 번호 목록(일부만 — 장부 · 상한 셈은 그대로) */
+export function roundPlan(fixtures, only = null) {
+  return fixtures.filter((f) => !only || only.includes(f.id)).map((f) => ({ key: f.id, fx: f.id, template: f.template }));
+}
+
+/**
+ * 부르기 전 막이: 이번 판 · 이 건 · 누적 AI 호출 · 누적 어림 비용. 막히면 { ok: false, why, scope: 'case' | 'run' }
+ * scope 'case' = 이 건만 멈추고 다음 건으로(되묻기 뒤 두 번째 호출), 'run' = 판 전체를 멈춘다.
+ */
+export function guard({ roundCalls, caseCalls, totalCalls, totalCost }) {
+  if (roundCalls >= ROUND_MAX_CALLS) return { ok: false, scope: 'run', why: `이번 판 AI 호출 ${roundCalls}번 — 한 판 ${ROUND_MAX_CALLS}번 상한` };
+  if (totalCalls >= TOTAL_MAX_CALLS) return { ok: false, scope: 'run', why: `누적 AI 호출 ${totalCalls}번 — 누적 ${TOTAL_MAX_CALLS}번 상한(승인된 유료 호출 수)` };
+  if (totalCost + CALL_MAX_USD > COST_STOP_USD) return { ok: false, scope: 'run', why: `누적 어림 비용 $${totalCost.toFixed(3)} + 다음 한 번 상한 $${CALL_MAX_USD} > $${COST_STOP_USD} — 멈춤` };
+  if (caseCalls >= CASE_MAX_CALLS) return { ok: false, scope: 'case', why: `이 건 AI 호출 ${caseCalls}번 — 한 건 ${CASE_MAX_CALLS}번 상한(되묻기를 건너뛰고 짧게 만들려면 호출 1번이 더 필요 — 부르지 않음)` };
+  return { ok: true };
+}
+
+/** 메모 줄(가짜 판은 표시를 맨 앞에) */
+const memoOf = (f, fakeMark) => [...(fakeMark && f.fake_mark ? [f.fake_mark] : []), ...f.memo].join('\n');
+
+/**
+ * 보내기 전 가리기(화면과 같은 maskInput — 이름 · 연락처 · 주소 꼴). 묶음에는 가릴 것이 없어야 하므로 가린 곳 수를 돌려 기록한다.
+ * 돌려주는 값: { text, masked }
+ */
+export function maskText(s) {
+  const m = maskInput(String(s ?? ''));
+  return { text: m.text, masked: m.masked ?? 0 };
+}
+
+/** 요청 본문(handler.ts · request.ts · look-request.ts 약속). 학습노트는 첫 걸음(first)만 — 이 도구는 두 번째 걸음을 부르지 않는다 */
+export function buildRequest({ f, centerId, postId, photos = [], fakeMark = false }) {
+  const memo = maskText(memoOf(f, fakeMark));
+  if (f.template === 'event_notice') {
+    const topics = f.topics.map((t) => maskText(t));
+    const masked = memo.masked + topics.reduce((n, t) => n + t.masked, 0);
+    const body = { template: 'event_notice', center_id: centerId, post_id: postId, data: { kind: f.kind, topics: topics.map((t) => t.text) }, memo: memo.text };
+    if (masked) body.screen_masked = masked;
+    return body;
+  }
+  const strength = maskText(f.strength);
+  const masked = memo.masked + strength.masked;
+  const body = { template: 'study_note', center_id: centerId, post_id: postId, step: 'first', data: { strength: strength.text, subject: f.subject, unit: '', practice: [], photos: [...photos] }, memo: memo.text };
+  if (masked) body.screen_masked = masked;
+  return body;
+}
+
+/** 응답의 글(성공 · 불합격 · 글 이름 물음). event_notice 성공은 kind 가 없다 */
+export function draftOf(res) {
+  if (!res || typeof res !== 'object') return null;
+  const d = res.ok === true && typeof res.body === 'string' ? res : res.draft && typeof res.draft.body === 'string' ? res.draft : null;
+  if (!d) return null;
+  return { title: String(d.title ?? ''), summary: String(d.summary ?? ''), body: d.body, cover_index: d.cover_index ?? res.cover_index ?? null };
+}
+
+/** 이 응답이 AI 호출(ai_runs 줄)로 셀 것인가 — 기록 시작 전에 끝난 거절(입력 · 이름 물음 · 꺼짐 · 상한 · 권한)은 세지 않는다 */
+export function countsAsAiCall(res) {
+  if (!res || typeof res !== 'object') return true;
+  if (typeof res.run_id === 'number') return true;
+  if (res.ok === false && res.run_id === null && ['input', 'confirm', 'off', 'limit_ours', 'auth', 'error'].includes(res.reason)) return false;
+  return true;
+}
+
+/** 본문 글자 수(사진 묶음 줄 "[이미지 n]" 은 빼고, 띄어쓰기 포함) */
+export function bodyLength(body) {
+  return [
+    ...String(body ?? '')
+      .split('\n')
+      .filter((l) => !/^\s*\[이미지[\s\d]+\]\s*$/.test(l))
+      .join('\n')
+      .replace(/\n{2,}/g, '\n')
+      .trim(),
+  ].length;
+}
+
+/** 걸린 곳 한 줄(막는 걸림 · 의심 · 말투 경고) */
+const hitRow = (h, level) => ({ rule: h.rule, level: h.level ?? level, where: h.where ?? h.field ?? '', match: String(h.match ?? ''), sentence: String(h.sentence ?? '') });
+
+/**
+ * 기계 판정: 결과(통과 · 불합격 · 확인 필요 · 물음 · 멈춤) · 걸린 곳 · 본문 길이 · 짧게 안내.
+ * passed = 글이 있고 서버가 통과(ok)했으며 막는 걸림이 없음. 내용 판단(지어냈는가 · 읽기 쉬운가)은 사람 몫이라 적지 않는다.
+ */
+export function judge(res) {
+  const d = draftOf(res);
+  const hits = [
+    ...(Array.isArray(res?.hits) ? res.hits.map((h) => hitRow(h, 'block')) : []),
+    ...(Array.isArray(res?.checks?.hits) ? res.checks.hits.map((h) => hitRow(h, 'warn')) : []),
+    ...(Array.isArray(res?.warns) ? res.warns.map((h) => hitRow(h, 'warn')) : []),
+    ...(Array.isArray(res?.tone_warns) ? res.tone_warns.map((h) => hitRow(h, 'warn')) : []),
+  ];
+  const blocks = hits.filter((h) => h.level !== 'warn');
+  const outcome = !res
+    ? '부르지 못함'
+    : res.kind === 'questions'
+      ? '물음'
+      : res.ok === true
+        ? '통과'
+        : `${res.reason ?? '?'}${res.code ? `/${res.code}` : ''}`;
+  const passed = !!d && res.ok === true && blocks.length === 0;
+  return {
+    outcome,
+    passed,
+    hits,
+    blocks: blocks.length,
+    bodyLength: d ? bodyLength(d.body) : null,
+    titleLength: d ? [...d.title].length : null,
+    summaryLength: d ? [...d.summary].length : null,
+    short: res?.short === true,
+    questions: Array.isArray(res?.questions) ? res.questions.map((q) => ({ id: q.id, text: q.text, choices: q.choices ?? [] })) : null,
+  };
+}
+
+const cell = (s) => String(s ?? '').replace(/\|/g, '/').replace(/\n/g, ' ');
+
+/** 한 건의 읽기 쉬운 .md */
+export function caseMarkdown(rep) {
+  const j = rep.judge ?? {};
+  const out = [
+    `# ${rep.key} — ${TEMPLATE_LABEL[rep.template] ?? rep.template}`,
+    '',
+    `- 보려는 것: ${rep.aim}`,
+    `- 글 번호: ${rep.postId ?? '-'} · 결과 **${j.outcome ?? rep.outcome}** · AI 호출 ${rep.aiCalls}번 · 걸린 시간 ${rep.latencyMs}ms · 토큰(입력/출력/생각) ${rep.tokens.prompt}/${rep.tokens.output}/${rep.tokens.thought}${rep.tokensUnknown ? ' · **토큰 미확인**' : ''}`,
+  ];
+  if (rep.stopped) out.push(`- **멈춤**: ${rep.stopped}`);
+  out.push('', '## 보낸 입력(가린 뒤)', '', '```json', JSON.stringify(rep.sent ?? null, null, 2), '```');
+  if (rep.masked) out.push('', '서버 기록(ai_runs)의 가린 입력:', '', '```json', JSON.stringify(rep.masked, null, 2), '```');
+  const d = rep.draft;
+  if (d) {
+    out.push('', '## 받은 글', '', `**제목** ${d.title}`, '', `**요약** ${d.summary}`, '', '**본문**', '', '```', d.body, '```');
+    out.push('', `- 글자 수: 제목 ${j.titleLength} · 요약 ${j.summaryLength} · 본문 ${j.bodyLength}(사진 줄 빼고 띄어쓰기 포함)${j.short ? ' · 짧게 안내' : ''}`);
+  }
+  if (j.questions) {
+    out.push('', '## 물음(되묻기)', '');
+    for (const q of j.questions) out.push(`- ${q.id}: ${q.text}${q.choices.length ? ` [${q.choices.join(' / ')}]` : ''}`);
+  }
+  out.push('', '## 자동 검사', '', j.passed ? '- 막는 걸림 없음(서버 통과)' : `- 서버 결과: ${j.outcome}`);
+  if (j.hits?.length) {
+    out.push('', '| 규칙 | 단계 | 자리 | 낱말 | 문장 |', '|---|---|---|---|---|');
+    for (const h of j.hits) out.push(`| ${cell(h.rule)} | ${h.level === 'warn' ? '경고' : '막음'} | ${cell(h.where)} | ${cell(h.match)} | ${cell(h.sentence)} |`);
+  } else out.push('- 걸린 곳 없음');
+  out.push('');
+  return out.join('\n');
+}
+
+/** 판 요약 .md */
+export function roundMarkdown({ mode, startedAt, rows, totals, price, stopped, revert }) {
+  const lines = [
+    `# 설명회 · 행사 · 학습노트 AI 시험 (${mode === 'live' ? '실제' : '가짜'})`,
+    '',
+    `- 시작: ${startedAt}`,
+    `- 모드: ${mode === 'live' ? '실제 AI(설치된 ai-write)' : '이 PC 가짜(handler.ts + 가짜 응답, 운영 DB · 저장소 · 네트워크 안 씀)'}`,
+    `- AI 호출: 이번 판 ${totals.roundCalls}번 / 누적 ${totals.totalCalls}번(상한 한 판 ${ROUND_MAX_CALLS} · 한 건 ${CASE_MAX_CALLS} · 누적 ${TOTAL_MAX_CALLS}), 서버 부름 ${totals.serverCalls}번`,
+    `- 토큰: 입력 ${totals.tokens.prompt} · 출력 ${totals.tokens.output} · 생각 ${totals.tokens.thought}${totals.unknownTokenCalls ? ` · **토큰 미확인 ${totals.unknownTokenCalls}번**(한 번 $${CALL_MAX_USD} 로 셈)` : ''}`,
+    `- 어림 비용: 누적 $${totals.totalCost.toFixed(4)}(멈춤 값 $${COST_STOP_USD}) — 단가 ${price.input_per_m}/${price.output_per_m}(1M 토큰당 입력/출력, ${price.source}${price.confirmed ? '' : ` · ${price.why}`})`,
+    stopped ? `- **멈춤**: ${stopped}` : '- 멈춤: 없음',
+    '',
+    '| 건 | 틀 | 글 번호 | 결과 | AI 호출 | 토큰(입/출/생각) | 시간(ms) | 제목/요약/본문 글자 | 걸린 곳 | 메모 |',
+    '|---|---|---|---|---|---|---|---|---|---|',
+  ];
+  for (const r of rows) {
+    const j = r.judge ?? {};
+    const len = j.bodyLength === null || j.bodyLength === undefined ? '-' : `${j.titleLength}/${j.summaryLength}/${j.bodyLength}`;
+    const hits = (j.hits ?? []).map((h) => `${h.rule}${h.level === 'warn' ? '(경고)' : ''}`);
+    lines.push(`| ${r.key} | ${TEMPLATE_LABEL[r.template] ?? r.template} | ${r.postId ?? '-'} | ${cell(j.outcome ?? r.outcome)} | ${r.aiCalls} | ${r.tokens.prompt}/${r.tokens.output}/${r.tokens.thought} | ${r.latencyMs} | ${len} | ${cell([...new Set(hits)].join(', ') || '-')} | ${cell([r.stopped, ...(r.notes ?? [])].filter(Boolean).join(' · '))} |`);
+  }
+  lines.push('', '## 되돌릴 것(도구는 바꾸지 않음 — 사람이 승인한 명령으로)', '', ...revert.map((x, i) => `${i + 1}. ${x}`), '');
+  return lines.join('\n');
+}
