@@ -775,14 +775,17 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
 
   /*
    * 내신 우수자 명단 넣는 칸(editor/roster-input.ts): 한 줄을 낮게(관리자 고침 3차 2 — 20명이면 화면이 9,000px 넘던 것).
-   * 768px 미만은 이름 · 학년 · 점수 한 줄 + 학교 한 줄(줄 폭 전체) + 과목 · [빼기] 한 줄, 768px 이상은 여섯 칸 한 줄. 입력칸 높이(52px)는 docs/03 그대로.
-   * 768px 미만 칸 폭(가장 긴 값이 칸 안에 다 들어오게 — 고침 4차 권고 4 · 5차 권고 3, 점검 1220 나-4, PR #284 채점 B1):
-   * 이름은 남는 폭(가린 다섯 글자 "제갈O명수"), 학년 72px("예비중1"),
-   * 점수는 22 + 48px + 칸 사이(여섯 글자 "100.00" — 48px 에서 "98.75"가 잘렸음), 과목은 [빼기] 앞 줄 폭, [빼기]는 48px.
-   * 학교는 줄 하나를 다 쓴다(점검 1221 (2) — 이름 칸과 같은 폭(글자 88px)이면 여덟 글자 "가짜국제고등학교"부터 잘렸다. 360 에서 열네 글자까지 들어감).
+   * 배치는 화면 폭이 아니라 줄 묶음(fieldset) 안쪽 폭으로 고른다(컨테이너 질의 — 관리자 옆 메뉴 · 여백에 따라 같은 화면 폭에서도 줄 폭이 다르다).
+   * 칸마다 가장 긴 값이 칸 안에 다 들어오는 최소 폭(고침 4차 권고 4 · 5차 권고 3, 점검 1220 나-4, PR #284 채점 B1, 점검 1221 (2) · PR #294 채점 B1):
+   *   이름 106px(가린 다섯 글자 "제갈O명수"), 학교 212px(열네 글자 "가짜대학교사범대학부설중학교" 194px + 안쪽 여백),
+   *   학년 72px("예비중1"), 과목 102px("공통수학1"), 점수 78px(여섯 글자 "100.00"), [빼기] 44~48px. 입력칸 높이(52px)는 docs/03 그대로.
+   *   - 줄 폭 390px 미만(휴대폰): 이름 · 학년 · 점수 / 학교(줄 폭 전체) / 과목 · [빼기] 세 줄 — 두 줄로는 위 최소 폭이 들어가지 않는다.
+   *   - 390~659px(큰 휴대폰 가로 · 태블릿 · 768): 이름 · 학교 · [빼기] / 학년 · 과목 · 점수 두 줄.
+   *   - 660px 이상(PC): 여섯 칸 한 줄, 남는 폭은 이름 1 : 학교 2(768 에서 한 줄이면 학교 칸 글자가 172px 라 열네 글자가 잘렸다 — PR #294 채점 B1).
    * 묶음 안쪽 좌우 여백은 360 에서 6px.
    */
   .adm-roster .adm-roster__set {
+    container-type: inline-size;
     padding: 4px 6px 10px;
   }
 
@@ -801,6 +804,22 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
       'subject subject subject drop';
     gap: 8px;
     align-items: end;
+  }
+
+  @container (min-width: 390px) {
+    .adm-roster__grid {
+      grid-template-columns: minmax(106px, 1fr) minmax(182px, 2fr) 22px 48px;
+      grid-template-areas:
+        'name school school drop'
+        'grade subject score score';
+    }
+  }
+
+  @container (min-width: 660px) {
+    .adm-roster__grid {
+      grid-template-columns: minmax(106px, 1fr) minmax(0, 2fr) 72px 102px 78px auto;
+      grid-template-areas: 'name school grade subject score drop';
+    }
   }
 
   .adm-roster__grid > .adm-field {
@@ -1402,13 +1421,6 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
 
     .adm-roster .adm-roster__set {
       padding: 4px 10px 10px;
-    }
-
-    /* 학년 · 과목 · 점수는 가장 긴 값("예비중1" · "공통수학1" · "100.00")이 들어가는 폭으로 두고, 남는 폭을 이름 1 : 학교 2 로 나눈다
-       (점검 1221 (2) — 전에는 1.2 : 1.4 : 1 : 1 : 1 이라 1280 학교 칸 글자 127px 에서 열 글자 "가짜과학예술영재학교"부터 잘렸다) */
-    .adm-roster__grid {
-      grid-template-columns: minmax(106px, 1fr) minmax(0, 2fr) 72px 102px 78px auto;
-      grid-template-areas: 'name school grade subject score drop';
     }
 
     .adm-class-grade,
