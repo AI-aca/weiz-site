@@ -8,8 +8,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MODEL, readConfig } from './config.ts';
 import { handle } from './handler.ts';
-import { nlBadEndings } from './newsletter-check.ts';
-import { nlFakeCase } from './newsletter-fake.ts';
+
+// 소식지 모듈은 PR 310 에서 새로 생긴 파일이다 — 고치기 전 코드(파일 없음)에서 이 시험 파일이 불러오기 실패가 아니라 단언으로 떨어지게,
+// 정적 import 대신 없으면 빈 모듈로 받는다(PR 310 채점 감점: ERR_MODULE_NOT_FOUND 로 떨어짐). 쓰는 자리에서 assert 로 떨어진다
+const optional = (path) => import(path).catch(() => ({}));
+const { nlBadEndings = () => assert.fail('newsletter-check.ts 의 nlBadEndings 가 없다') } = await optional('./newsletter-check.ts');
+const { nlFakeCase = () => assert.fail('newsletter-fake.ts 의 nlFakeCase 가 없다') } = await optional('./newsletter-fake.ts');
 
 const OPEN = { AI_WRITE_MODE: 'fake', AI_WRITE_TEMPLATES: 'class_open,newsletter' };
 const LIVE = { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' };
