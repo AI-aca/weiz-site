@@ -1,0 +1,361 @@
+/**
+ * 일반 공지(general_notice) · 센터 이모저모(center_misc) AI 흐름 시험(원장님 요구 2026-12-16 — "가장 적게 넣어도 · AI 는 결과가 좋아지는 곳에 ·
+ * 정보가 모자라면 되묻기"): 기본 닫힘 · 권한 · 요청 칸 · 글 확인(이모저모는 틀 없는 글 + 분류) · 사진 관문 · 가리기 · 되묻기(건너뛰기) ·
+ * 대표 사진 · 지어내기 막는 검사(날짜 · 숫자 · 이름 · 학교 · 점수) · 분량 지시 · 가짜 모드 · 늦은 응답(10초 넘김) · 실패 걸음.
+ * 로그인 · DB · 저장소 · 제미나이는 모두 가짜(deps). 실행: node --test supabase/functions/ai-write/more-handler.test.mjs
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { CENTER_MISC_PROMPT_VERSION, MODEL, PROMPT_VERSION, readConfig } from './config.ts';
+import { FAKE_PASS_GENERAL } from './fake.ts';
+import { aiTextCheck } from '../_shared/ai-guard.ts';
+import { toneGuard, handle } from './handler.ts';
+import { CENTER_MISC_LIMITS } from './look-request.ts';
+import { miscFakeReply } from './misc-fake.ts';
+import { MISC_FACT_RULE, MISC_SHORT_RULE, MISC_TEMPLATE_NAME, miscInstruction } from './misc-prompt.ts';
+import { GENERAL_LENGTH_RULE, systemInstruction } from './prompt.ts';
+
+const BASE = 'https://fakeproj.supabase.co/storage/v1/object/public/media/';
+const uuid = (i) => `${String(i).padStart(8, '0')}-aaaa-4bbb-8ccc-${String(i).padStart(12, '0')}`;
+const url = (i, center = 'songdo') => `${BASE}${center}/posts/2026/${uuid(i)}.webp`;
+const urls = (n) => Array.from({ length: n }, (_, i) => url(i + 1));
+const checksFor = (list) => list.map((u) => ({ url: u, faces: 1, boxes: 0, auto: 1, none: false }));
+const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 7, 7]);
+
+const OPEN = { AI_WRITE_MODE: 'fake', AI_WRITE_TEMPLATES: 'class_open,general_notice,center_misc' };
+/** 글: 11 = 이모저모(틀 없음 · 분류), 12 = 틀 없는 다른 분류, 13 = 수업 살펴보기, 14 = 일반 공지, 15 = 청라 이모저모 */
+const POSTS = (photos, checks) => ({
+  11: { center_id: 'songdo', template: null, category: '센터 이모저모', photo_checks: checks ?? checksFor(photos) },
+  12: { center_id: 'songdo', template: null, category: '내신분석', photo_checks: checksFor(photos) },
+  13: { center_id: 'songdo', template: 'class_look', category: '수업 살펴보기', photo_checks: checksFor(photos) },
+  14: { center_id: 'songdo', template: 'general_notice', category: '일반 공지' },
+  15: { center_id: 'cheongna', template: null, category: '센터 이모저모', photo_checks: checksFor(photos) },
+});
+
+function world(over = {}) {
+  const photos = over.saved ?? urls(3);
+  const w = { begins: [], finishes: [], reads: [], fetches: [], logs: [], ...over };
+  const posts = POSTS(photos, over.photoChecks);
+  w.deps = {
+    env: over.env ?? OPEN,
+    userId: async (h) => ({ 'Bearer t-songdo': 'u-songdo', 'Bearer t-owner': 'u-owner', 'Bearer t-off': 'u-off' })[h] ?? null,
+    admin: async (id) => ({ 'u-songdo': { role: 'manager', center_id: 'songdo' }, 'u-owner': { role: 'owner', center_id: null }, 'u-off': { role: 'manager', center_id: 'songdo', is_active: false } })[id] ?? null,
+    centerName: async (c) => ({ songdo: '송도센터', cheongna: '청라센터' })[c] ?? null,
+    post: async (p) => posts[p] ?? null,
+    schoolNames: async () => ['가짜중학교'],
+    begin: async (args) => {
+      w.begins.push(args);
+      return over.beginReply ?? { data: { run_id: 91, tries_left: 2 }, error: null };
+    },
+    finish: async (args) => {
+      w.finishes.push(args);
+      return { error: null };
+    },
+    fetch: async (u, init) => {
+      w.fetches.push({ u, body: JSON.parse(init.body) });
+      return over.live ? over.live(JSON.parse(init.body)) : { status: 500, text: async () => '' };
+    },
+    now: over.now ?? (() => 0),
+    sleep: async () => {},
+    log: (c) => w.logs.push(c),
+    mediaBase: BASE,
+    photo: async (path) => {
+      w.reads.push(path);
+      return WEBP;
+    },
+  };
+  return w;
+}
+
+const call = (w, body, token = 'Bearer t-songdo') => handle('POST', token, async () => body, w.deps).then((r) => r.body);
+const rules = (b) => (b.hits ?? []).map((h) => h.rule);
+function geminiOk(obj) {
+  return { status: 200, text: async () => JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(obj) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 9 } }) };
+}
+const LIVE = { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' };
+
+// ── 일반 공지 ─────────────────────────────────────────────
+
+const gReq = (over = {}) => ({ template: 'general_notice', center_id: 'songdo', post_id: null, data: {}, memo: '[가짜] 시설 점검으로 하루 쉽니다. 전체 학부모님께 알립니다.', ...over });
+
+test('일반 공지 · 기본 닫힘: AI_WRITE_TEMPLATES 에 general_notice 가 없으면 template_closed(기록 · 제미나이 없음), 기본 연 틀은 그대로 class_open 만', async () => {
+  assert.deepEqual(readConfig({ AI_WRITE_MODE: 'fake' }).openTemplates, ['class_open']);
+  for (const env of [{ AI_WRITE_MODE: 'fake' }, { AI_WRITE_MODE: 'fake', AI_WRITE_TEMPLATES: 'class_open,event_notice,center_misc' }]) {
+    const w = world({ env });
+    const b = await call(w, gReq());
+    assert.deepEqual([b.ok, b.reason, b.code], [false, 'off', 'template_closed']);
+    assert.equal(w.begins.length + w.fetches.length, 0);
+  }
+});
+
+test('일반 공지 · 권한 · 요청: 관리자만 · 비활성 403 · 자기 센터만 · 메모 필수 · 메모 1,000자 · 저장된 글은 같은 틀이어야', async () => {
+  const w = world();
+  assert.equal((await call(w, gReq(), 'Bearer t-x')).code, 'bad_token');
+  assert.equal((await call(w, gReq(), 'Bearer t-off')).code, 'inactive_admin');
+  assert.equal((await call(w, gReq({ center_id: 'cheongna' }))).code, 'not_own_center');
+  assert.equal((await call(w, gReq({ center_id: null }))).code, 'not_own_center', '운영실은 통합 글 불가');
+  assert.equal((await call(w, gReq({ memo: '   ' }))).code, 'general_no_memo');
+  assert.equal((await call(w, gReq({ memo: 'ㄱ'.repeat(1001) }))).code, 'memo_too_long');
+  assert.equal((await call(w, gReq({ post_id: 13 }))).code, 'post_mismatch');
+  assert.equal(w.begins.length, 0);
+  const ok = await call(w, gReq({ post_id: 14 }));
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+  const owner = await call(w, gReq({ center_id: null }), 'Bearer t-owner');
+  assert.equal(owner.ok, true, '원장님은 통합 일반 공지도');
+});
+
+test('일반 공지 · 가짜 통과: 제목 · 요약 · 본문 · 기록(틀 · 판 · 모델) — 통과 문장은 원칙 1 · 말투 걸림 0', async () => {
+  const w = world();
+  const b = await call(w, gReq());
+  assert.equal(b.ok, true, JSON.stringify(b.hits ?? b));
+  assert.equal(b.title, FAKE_PASS_GENERAL.title);
+  assert.match(b.body, /\n\n/);
+  assert.deepEqual([w.begins[0].p_template, w.begins[0].p_prompt_version, w.begins[0].p_model], ['general_notice', PROMPT_VERSION, MODEL]);
+  assert.equal(w.finishes[0].p_outcome, 'passed');
+  const draft = { title: FAKE_PASS_GENERAL.title, summary: FAKE_PASS_GENERAL.summary, body: FAKE_PASS_GENERAL.paragraphs.join('\n\n') };
+  assert.equal(aiTextCheck(draft).passed, true);
+  assert.deepEqual(toneGuard(draft), { blocks: [], warns: [] });
+});
+
+test('일반 공지 · 지시: 틀 설명 · 날짜 시간은 알림 상자 · 지어내지 않음 · 읽기 쉬운 분량, 자료는 메모만(칸 값을 받지 않음)', async () => {
+  const w = world({ env: LIVE, live: () => geminiOk(FAKE_PASS_GENERAL) });
+  const b = await call(w, gReq({ data: { start_date: '2026-12-24', place: '본관' } }));
+  assert.equal(b.ok, true);
+  const sent = w.fetches[0].body;
+  const sys = sent.system_instruction.parts[0].text;
+  assert.equal(sys, systemInstruction('general_notice'));
+  assert.ok(sys.includes('틀은 일반 공지다'));
+  assert.ok(sys.includes('알림 한눈에'));
+  assert.ok(sys.includes(GENERAL_LENGTH_RULE));
+  assert.match(sys, /메모에 없는 일정 · 비용 · 혜택 · 이유를 지어내지 않는다/);
+  const data = JSON.parse(sent.contents[0].parts[0].text.split('\n')[1]);
+  assert.deepEqual(Object.keys(data), ['틀', '센터', '메모']);
+  assert.equal(data['틀'], '일반 공지');
+  assert.equal(JSON.stringify(data).includes('2026-12-24'), false, '칸 값(날짜)은 AI 에 보내지 않는다');
+});
+
+test('일반 공지 · 가리기 · 이름 물음: 메모의 전화 · 학생 이름은 가려 보내고 기록에도 없다, 답 없는 이름 의심이면 AI 를 부르지 않는다', async () => {
+  const w = world({ env: LIVE, live: () => geminiOk(FAKE_PASS_GENERAL) });
+  await call(w, gReq({ memo: '김가짜 학생 학부모님 문의 010-1234-5678 로 연락' }));
+  const text = w.fetches[0].body.contents[0].parts[0].text;
+  assert.equal(text.includes('010-1234-5678'), false);
+  assert.equal(text.includes('김가짜'), false);
+  assert.equal(JSON.stringify([w.begins, w.finishes]).includes('김가짜'), false);
+  const w2 = world();
+  const ask = await call(w2, gReq({ memo: '민준이가 다음 주에 발표합니다' }));
+  assert.deepEqual([ask.ok, ask.reason, ask.code], [false, 'confirm', 'name_confirm']);
+  assert.equal(w2.begins.length, 0);
+});
+
+test('일반 공지 · 지어내기 막는 검사: 입력에 없는 날짜 · 숫자 · 요일 · 학교 → 불합격(rejected), 지시를 따른 척한 글도 불합격', async () => {
+  for (const mark of ['[가짜:불합격]', '[가짜:지시따름]']) {
+    const w = world();
+    const b = await call(w, gReq({ memo: `${mark} 휴원 안내` }));
+    assert.deepEqual([b.ok, b.reason], [false, 'rejected'], mark);
+    assert.ok(b.hits.length > 0);
+    assert.equal(w.finishes[0].p_outcome, 'rejected');
+  }
+  const w = world();
+  const b = await call(w, gReq({ memo: '[가짜:불합격] 3월 개강' }));
+  const r = rules(b);
+  for (const want of ['digit', 'day_time', 'school']) assert.ok(r.includes(want), `${want} 없음: ${r.join(',')}`);
+});
+
+test('일반 공지 · 실패 걸음: 키 · 결제 · 한도 · 느림 · 차단 · 고장 · 모양 → 실패 응답(기록 failed)', async () => {
+  for (const [mark, reason] of [
+    ['[가짜:키]', 'key'],
+    ['[가짜:결제]', 'billing'],
+    ['[가짜:한도]', 'limit_google'],
+    ['[가짜:느림]', 'timeout'],
+    ['[가짜:차단]', 'blocked'],
+    ['[가짜:고장]', 'error'],
+    ['[가짜:모양]', 'error'],
+  ]) {
+    const w = world();
+    const b = await call(w, gReq({ memo: `${mark} 안내` }));
+    assert.deepEqual([b.ok, b.reason], [false, reason], mark);
+    assert.equal(w.finishes[0].p_outcome, 'failed', mark);
+  }
+});
+
+test('일반 공지 · 하루 상한 · 글 1건 횟수: DB 가 거절하면 AI 를 부르지 않는다', async () => {
+  const w = world({ beginReply: { data: null, error: { code: 'P0001', message: 'ai_limit_day' } } });
+  const b = await call(w, gReq());
+  assert.equal(b.ok, false);
+  assert.equal(w.fetches.length, 0);
+});
+
+test('일반 공지 · 늦은 응답(10초 넘김): 서버는 끊지 않고 글을 돌려준다', async () => {
+  const start = Date.now();
+  const w = world({
+    env: LIVE,
+    now: () => Date.now(),
+    live: async () => {
+      await new Promise((r) => setTimeout(r, 10_500));
+      return geminiOk(FAKE_PASS_GENERAL);
+    },
+  });
+  const b = await call(w, gReq());
+  assert.ok(Date.now() - start >= 10_000);
+  assert.equal(b.ok, true);
+  assert.ok(w.finishes[0].p_latency_ms >= 10_000);
+});
+
+// ── 센터 이모저모 ─────────────────────────────────────────
+
+const mReq = (over = {}, data = {}) => ({
+  template: 'center_misc',
+  center_id: 'songdo',
+  post_id: 11,
+  step: 'first',
+  memo: '',
+  ...over,
+  data: { line: '[가짜] 겨울맞이 교실 꾸미기', photos: urls(3), ...data },
+});
+
+test('이모저모 · 기본 닫힘: AI_WRITE_TEMPLATES 에 center_misc 가 없으면 template_closed — 사진 읽기 · 기록 없음', async () => {
+  for (const env of [{ AI_WRITE_MODE: 'fake' }, { AI_WRITE_MODE: 'fake', AI_WRITE_TEMPLATES: 'class_look,study_note,general_notice' }]) {
+    const w = world({ env });
+    const b = await call(w, mReq());
+    assert.deepEqual([b.ok, b.reason, b.code], [false, 'off', 'template_closed']);
+    assert.equal(w.reads.length + w.begins.length + w.fetches.length, 0);
+  }
+});
+
+test('이모저모 · 글 확인 · 요청 칸: 센터 글만 · 저장한 글만 · 틀 없는 "센터 이모저모" 글만 · 한 줄 필수(60자) · 사진 1~8장 · 다른 센터 불가', async () => {
+  const w = world();
+  assert.equal((await call(w, mReq({ center_id: null }), 'Bearer t-owner')).code, 'misc_center_only');
+  assert.equal((await call(w, mReq({ post_id: null }))).code, 'look_post_required');
+  assert.equal((await call(w, mReq({ post_id: 12 }))).code, 'post_mismatch', '틀 없는 다른 분류 글');
+  assert.equal((await call(w, mReq({ post_id: 13 }))).code, 'post_mismatch', '수업 살펴보기 글');
+  assert.equal((await call(w, mReq({ post_id: 15 }))).code, 'post_mismatch', '센터가 다른 글');
+  assert.equal((await call(w, mReq({ center_id: 'cheongna', post_id: 15 }))).code, 'not_own_center');
+  assert.equal((await call(w, mReq({}, { line: '  ' }))).code, 'misc_no_line');
+  assert.equal((await call(w, mReq({}, { line: 'ㄱ'.repeat(61) }))).code, 'misc_line_too_long');
+  assert.equal((await call(w, mReq({}, { photos: [] }))).code, 'misc_no_photos');
+  assert.equal((await call(w, mReq({}, { photos: urls(9) }))).code, 'misc_too_many_photos');
+  assert.equal(w.reads.length + w.begins.length, 0);
+});
+
+test('이모저모 · 사진 관문: 가림 기록이 없는 사진이 하나라도 있으면 전체 거절 · 다른 센터 폴더 사진 거절', async () => {
+  const w = world({ photoChecks: checksFor(urls(2)) });
+  const b = await call(w, mReq());
+  assert.deepEqual([b.reason, b.code], ['input', 'look_photo_unchecked']);
+  const w2 = world();
+  const other = await call(w2, mReq({}, { photos: [url(1, 'cheongna')] }));
+  assert.equal(other.code, 'look_photo_url');
+  assert.deepEqual([w.reads.length + w2.reads.length, w.begins.length + w2.begins.length], [0, 0]);
+});
+
+test('이모저모 · 가짜 호출 1: 가린 사진만 읽어 짧은 글(통과) — 기록(틀 · 판) · 대표 사진 · [참고] 없음 · 주소 · 바이트 기록 없음', async () => {
+  const w = world();
+  const b = await call(w, mReq());
+  assert.equal(b.ok, true, JSON.stringify(b.hits));
+  assert.equal(b.kind, 'draft');
+  assert.deepEqual(w.reads, urls(3).map((u) => u.slice(BASE.length)));
+  assert.deepEqual([w.begins[0].p_template, w.begins[0].p_prompt_version, w.begins[0].p_post_id], ['center_misc', CENTER_MISC_PROMPT_VERSION, 11]);
+  assert.equal(b.concept, null);
+  assert.equal(b.cover_index, 2, '사진 2장 이상이면 가짜 대표 사진 2');
+  assert.match(b.body, /^\S.*\n\n\[이미지 1\]\n/su);
+  const len = [...b.body.replace(/\[이미지[^\]]*\]\n?/g, '')].length;
+  assert.ok(len <= CENTER_MISC_LIMITS.bodyWantMax, `본문이 길다(${len}자)`);
+  const logged = JSON.stringify([w.begins, w.finishes]);
+  assert.equal(logged.includes('supabase.co'), false);
+  assert.equal(logged.includes('UklGR'), false);
+});
+
+test('이모저모 · 지시 · 자료: 틀 이름 · 지어내기 막는 규칙 · 짧은 글 · 모자라면 되묻기, 사진 조각은 호출 1 에만, 자료에 사진 주소 없음', async () => {
+  const w = world({ env: LIVE, live: () => geminiOk(miscFakeReply({ step: 'first', photoCount: 3, m: ['m1', 'm2'], p: [], a: [], memo: '' })) });
+  const b = await call(w, mReq({ memo: '[가짜] 색종이로 창문을 꾸몄습니다' }));
+  assert.equal(b.ok, true, JSON.stringify(b.hits));
+  const sent = w.fetches[0].body;
+  const sys = sent.system_instruction.parts[0].text;
+  assert.equal(sys, miscInstruction('first'));
+  assert.ok(sys.includes(MISC_FACT_RULE));
+  assert.ok(sys.includes(MISC_SHORT_RULE));
+  assert.match(sys, /지어내야만 쓸 수 있으면 draft 를 빼고 questions/);
+  assert.match(sys, new RegExp(`${CENTER_MISC_LIMITS.bodyWantMin}~${CENTER_MISC_LIMITS.bodyWantMax}자`));
+  const data = JSON.parse(sent.contents[0].parts[0].text.split('\n')[1]);
+  assert.equal(data['틀'], MISC_TEMPLATE_NAME);
+  assert.deepEqual(data['선생님 글'].map((x) => x['번호']), ['m1', 'm2'], '한 줄 → 메모 줄');
+  assert.equal(JSON.stringify(data).includes('supabase.co'), false);
+  assert.equal(sent.contents[0].parts.filter((p) => p.inline_data).length, 3);
+  assert.ok(!('concept' in sent.generationConfig.responseJsonSchema.properties.draft.properties));
+});
+
+test('이모저모 · 가리기: 한 줄 · 메모의 학생 이름 · 전화는 AI 자료 · 기록 전에 가린다', async () => {
+  const w = world({ env: LIVE, live: () => geminiOk(miscFakeReply({ step: 'first', photoCount: 3, m: ['m1'], p: [], a: [], memo: '' })) });
+  await call(w, mReq({ memo: '문의 010-1234-5678' }, { line: '김가짜 학생이 교실을 꾸몄습니다' }));
+  const text = w.fetches[0].body.contents[0].parts[0].text;
+  assert.equal(text.includes('010-1234-5678'), false);
+  assert.equal(text.includes('김가짜'), false);
+  assert.equal(JSON.stringify(w.begins).includes('김가짜'), false);
+});
+
+test('이모저모 · 되묻기: 호출 1 은 물음(글 없음) → 답 걸음은 답(a1)을 근거로 쓴 글, 모두 건너뛰면 짧은 글(short)', async () => {
+  const w = world();
+  const q = await call(w, mReq({ memo: '[가짜:되묻기]' }));
+  assert.equal(q.kind, 'questions');
+  assert.equal(q.questions.length, 2);
+  const facts = q.facts;
+  const answered = await call(w, mReq({ step: 'answers', memo: '[가짜:되묻기]' }, { facts, answers: [{ id: 'q1', question: q.questions[0].text, answer: '계절 맞이 교실 꾸미기' }, { id: 'q2', question: q.questions[1].text, answer: null }] }));
+  assert.equal(answered.ok, true, JSON.stringify(answered.hits));
+  assert.ok(answered.evidence.some((e) => e.from.includes('a1')));
+  const skipped = await call(w, mReq({ step: 'answers', memo: '[가짜:되묻기]' }, { facts, answers: q.questions.map((x) => ({ id: x.id, question: x.text, answer: null })) }));
+  assert.equal(skipped.ok, true, JSON.stringify(skipped.hits));
+  assert.equal(skipped.short, true);
+});
+
+test('이모저모 · 지어내기 막는 검사: 날짜 · 숫자 · 이름 · 학교 · 점수 · 느낌표 → 걸림(rejected), 근거 없는 문장 · 없는 번호 → 걸림', async () => {
+  const w = world();
+  const mixed = await call(w, mReq({ memo: '[가짜:섞임]' }));
+  assert.equal(mixed.reason, 'rejected', JSON.stringify(mixed));
+  const r = rules(mixed);
+  for (const want of ['note_score', 'look_voice', 'digit']) assert.ok(r.includes(want), `${want} 없음: ${r.join(',')}`);
+  assert.ok(r.includes('note_school') || r.includes('school'), `학교 걸림 없음: ${r.join(',')}`);
+  assert.ok(r.includes('person_name') || r.includes('name_suspect'), `이름 걸림 없음: ${r.join(',')}`);
+  const why = mixed.hits.find((h) => h.rule === 'note_score').why;
+  assert.equal(why.includes('노트'), false, `이모저모 안내에 노트 말이 없다: ${why}`);
+  const noEvidence = await call(w, mReq({ memo: '[가짜:근거없음]' }));
+  assert.equal(noEvidence.reason, 'rejected');
+  assert.ok(rules(noEvidence).includes('evidence_missing'));
+  assert.ok(rules(noEvidence).includes('evidence_unknown'));
+});
+
+test('이모저모 · 늦은 응답(10초 넘김): 서버는 끊지 않고 글을 돌려준다 · 기록에 걸린 시간', async () => {
+  const start = Date.now();
+  const w = world({
+    env: LIVE,
+    now: () => Date.now(),
+    live: async () => {
+      await new Promise((r) => setTimeout(r, 10_500));
+      return geminiOk(miscFakeReply({ step: 'first', photoCount: 3, m: ['m1'], p: [], a: [], memo: '' }));
+    },
+  });
+  const b = await call(w, mReq());
+  assert.ok(Date.now() - start >= 10_000);
+  assert.equal(b.ok, true, JSON.stringify(b.hits));
+  assert.ok(w.finishes[0].p_latency_ms >= 10_000);
+});
+
+test('이모저모 · 실패 걸음: 한도 · 고장 · 모양 · 차단 → 실패 응답(기록 failed, 남은 횟수 그대로)', async () => {
+  for (const [mark, reason] of [
+    ['[가짜:한도]', 'limit_google'],
+    ['[가짜:고장]', 'error'],
+    ['[가짜:모양]', 'error'],
+    ['[가짜:차단]', 'blocked'],
+  ]) {
+    const w = world();
+    const b = await call(w, mReq({ memo: mark }));
+    assert.deepEqual([b.ok, b.reason], [false, reason], mark);
+    assert.equal(b.tries_left, 2);
+    assert.equal(w.finishes[0].p_outcome, 'failed', mark);
+  }
+});
+
+test('index.ts: 글 확인에서 분류(category)를 읽고, 앞선 물음 기록에 center_misc 를 넣는다', () => {
+  const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+  assert.match(src, /select\('center_id,template,category,photo_checks:template_data->photo_checks'\)/);
+  assert.match(src, /\.in\('template', \['class_look', 'study_note', 'center_misc'\]\)/);
+});
