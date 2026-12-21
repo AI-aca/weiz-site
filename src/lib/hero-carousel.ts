@@ -217,7 +217,24 @@ function placeBar(root: HTMLElement): void {
     for (const m of media) m.style.cssText = `flex:none;height:${spot.offsetHeight}px;min-height:0;margin-top:auto`;
   };
   place();
-  if ('ResizeObserver' in window) new ResizeObserver(place).observe(spot.parentElement ?? root);
+  // 화면 폭이 바뀌면 그 프레임 그리기 전에 다시 잰다(resize 는 rAF · 배치 앞에 온다 — 낡은 자리가 한 프레임도 비치지 않음)
+  let width = window.innerWidth;
+  window.addEventListener('resize', () => {
+    if (window.innerWidth === width) return; // 휴대폰 주소창이 들고 나는 높이 변화는 칩 자리와 무관
+    width = window.innerWidth;
+    place();
+  });
+  // 그 밖의 크기 변화(글꼴 · 장면 빼기 등)는 다음 프레임에 잰다. place 는 지켜보는 장면의 크기를 바꾸므로(사진 칸 높이)
+  // 관찰 콜백 안에서 부르면 WebKit 이 "ResizeObserver loop completed with undelivered notifications" 페이지 오류를 낸다(점검 1221 (1) — 센터 540 → 768)
+  let frame = 0;
+  if ('ResizeObserver' in window)
+    new ResizeObserver(() => {
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          place();
+        });
+    }).observe(spot.parentElement ?? root);
 }
 
 export function initHeroCarousels(): void {

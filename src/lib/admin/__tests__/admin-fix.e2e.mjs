@@ -295,7 +295,8 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
   });
 
   // 관리자 고침 3차 2(권고 4): 명단 한 줄을 낮게(360 은 이름 · 점수 · [빼기] 한 줄 + 학교 · 학년 · 과목 한 줄), [줄 더하기]는 학교 · 학년 · 과목을 위 줄 값으로
-  for (const width of [360, 1280]) {
+  // 폭 360 · 540 · 768 · 1024 · 1280(PR #294 채점 B1 — 768 에서 열네 글자 학교 이름이 잘렸는데 360 · 1280 만 돌아 놓쳤다)
+  for (const width of [360, 540, 768, 1024, 1280]) {
     await scenario(`점검1219 X4 ${width}px: 명단 20명 붙여넣기 — 한 줄 높이 · 화면 길이를 재고, [줄 더하기]는 학교 · 학년 · 과목을 위 줄 값으로`, async () => {
       const page = await newPage(width);
       await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
@@ -317,7 +318,11 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
       console.log(`  X4 ${width}px 한 줄 높이 ${Math.max(...rowH)}px · 명단 20줄 ${listH}px · 화면 길이 ${before}px → ${after}px`);
       await panel.locator('[data-roster-row="0"]').scrollIntoViewIfNeeded();
       await shot(page, `x4-roster20-${width}`, 'fix3');
-      const limit = width < 768 ? 210 : 130;
+      // 줄 묶음 폭에 따라 세 줄(360 — 이름 · 학년 · 점수 / 학교 / 과목 · [빼기]) · 두 줄(540 · 768 — 이름 · 학교 · [빼기] / 학년 · 과목 · 점수) · 한 줄(1024 · 1280, 줄 묶음 안 폭 664px).
+      // 칸마다 가장 긴 값의 최소 폭 합이 약 619px 라 360(줄 폭 272px)에서 두 줄로는 모두 들어가지 않는다(점검 1221 (2), AdminLayout.astro 명단 주석)
+      const gridW = Math.round(await panel.locator('.adm-roster__grid').first().evaluate((el) => el.getBoundingClientRect().width));
+      console.log(`  X4 ${width}px 줄 묶음 안 폭 ${gridW}px`);
+      const limit = { 360: 290, 540: 210, 768: 210, 1024: 130, 1280: 130 }[width];
       assert.ok(Math.max(...rowH) <= limit, `명단 한 줄이 ${Math.max(...rowH)}px 입니다(${limit}px 이하여야 함)`);
       // [줄 더하기]: 학교 · 학년 · 과목은 위 줄 값, 이름 · 점수는 빈 칸. 아직 이름 · 점수를 넣지 않은 줄은 까닭을 보이지 않는다
       await panel.locator('[data-roster-add]').click();
@@ -335,7 +340,9 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
       // 과목 · 학년 칸도 잘리지 않는다(고침 5차 권고 3 — 4차 360 과목 칸 60px 에서 "공통수학1"이 잘림,
       // 점검 1220 나-4 — 옛 360 학년 칸 44px 에서 "예비중1"이 잘림, PR #284 채점 B1 — 점수 칸 48px 에서 "98.75" · "100.00"(여섯 글자, 칸 최대)이 잘림,
       // 가린 다섯 글자 이름 "제갈O명수"가 잘림)
-      for (const [k, val] of [['subject', '공통수학1'], ['grade', '중2'], ['grade', '예비중1'], ['score', '100'], ['score', '98.75'], ['score', '100.00'], ['name', '김도윤'], ['name', '제갈O명수'], ['school', '가짜고등학교']]) {
+      // 긴 학교 이름(8 · 10 · 12 · 14자 — 점검 1221 (2), PR #284 채점에서 여덟 글자 "가짜국제고등학교"가 360 에서 잘림)도 칸 안에 다 들어온다
+      const longSchools = ['가짜국제고등학교', '가짜과학예술영재학교', '가짜바다과학예술영재학교', '가짜대학교사범대학부설중학교'];
+      for (const [k, val] of [['subject', '공통수학1'], ['grade', '중2'], ['grade', '예비중1'], ['score', '100'], ['score', '98.75'], ['score', '100.00'], ['name', '김도윤'], ['name', '제갈O명수'], ...longSchools.map((s) => ['school', s]), ['school', '가짜고등학교']]) {
         const box = added.locator(`[data-roster-field="${k}"]`);
         await box.fill(val);
         assert.equal(await box.inputValue(), val, `${k} 칸 값이 바뀌었습니다`);
@@ -343,6 +350,13 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
         console.log(`  X4 ${width}px ${k} 칸 ${m.w}px(글자 ${m.sw} · 칸 안 ${m.cw})`);
         assert.ok(m.sw <= m.cw, `${k} 칸에서 "${val}"가 잘립니다(${m.sw} > ${m.cw})`);
       }
+      // 캡처: 열네 글자 학교 이름 + 가린 다섯 글자 이름 · 예비중1 · 100.00 이 한 줄 묶음 안에 모두 보임
+      await added.locator('[data-roster-field="name"]').fill('제갈O명수');
+      await added.locator('[data-roster-field="grade"]').fill('예비중1');
+      await added.locator('[data-roster-field="score"]').fill('100.00');
+      await school.fill(longSchools.at(-1));
+      await added.scrollIntoViewIfNeeded();
+      await shot(page, `x4-long-school-${width}`, 'fix3');
       const dropW = Math.round(await added.locator('.adm-roster__drop').evaluate((el) => el.getBoundingClientRect().width));
       assert.ok(dropW >= (width < 768 ? 48 : 44), `[빼기] 폭 ${dropW}px`);
       // 칸 · [빼기] 누름 자리 44px 이상, 명단 줄이 묶음 밖으로 넘치지 않는다(점검 1220 나-4)
