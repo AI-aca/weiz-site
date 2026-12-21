@@ -295,7 +295,8 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
   });
 
   // 관리자 고침 3차 2(권고 4): 명단 한 줄을 낮게(360 은 이름 · 점수 · [빼기] 한 줄 + 학교 · 학년 · 과목 한 줄), [줄 더하기]는 학교 · 학년 · 과목을 위 줄 값으로
-  for (const width of [360, 1280]) {
+  // 폭 360 · 540 · 768 · 1024 · 1280(PR #294 채점 B1 — 768 에서 열네 글자 학교 이름이 잘렸는데 360 · 1280 만 돌아 놓쳤다)
+  for (const width of [360, 540, 768, 1024, 1280]) {
     await scenario(`점검1219 X4 ${width}px: 명단 20명 붙여넣기 — 한 줄 높이 · 화면 길이를 재고, [줄 더하기]는 학교 · 학년 · 과목을 위 줄 값으로`, async () => {
       const page = await newPage(width);
       await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
@@ -317,9 +318,11 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
       console.log(`  X4 ${width}px 한 줄 높이 ${Math.max(...rowH)}px · 명단 20줄 ${listH}px · 화면 길이 ${before}px → ${after}px`);
       await panel.locator('[data-roster-row="0"]').scrollIntoViewIfNeeded();
       await shot(page, `x4-roster20-${width}`, 'fix3');
-      // 768 미만은 세 줄(이름 · 학년 · 점수 / 학교 / 과목 · [빼기]) — 학교가 줄 폭 전체를 써야 열네 글자 학교 이름이 들어간다(점검 1221 (2)).
-      // 칸마다 가장 긴 값의 최소 폭 합이 약 619px 라 360(줄 폭 272px)에서 두 줄로는 모두 들어가지 않는다. 두 줄일 때 한도는 210px 였다
-      const limit = width < 768 ? 290 : 130;
+      // 줄 묶음 폭에 따라 세 줄(360 — 이름 · 학년 · 점수 / 학교 / 과목 · [빼기]) · 두 줄(540 · 768 — 이름 · 학교 · [빼기] / 학년 · 과목 · 점수) · 한 줄(1024 · 1280, 줄 묶음 안 폭 664px).
+      // 칸마다 가장 긴 값의 최소 폭 합이 약 619px 라 360(줄 폭 272px)에서 두 줄로는 모두 들어가지 않는다(점검 1221 (2), AdminLayout.astro 명단 주석)
+      const gridW = Math.round(await panel.locator('.adm-roster__grid').first().evaluate((el) => el.getBoundingClientRect().width));
+      console.log(`  X4 ${width}px 줄 묶음 안 폭 ${gridW}px`);
+      const limit = { 360: 290, 540: 210, 768: 210, 1024: 130, 1280: 130 }[width];
       assert.ok(Math.max(...rowH) <= limit, `명단 한 줄이 ${Math.max(...rowH)}px 입니다(${limit}px 이하여야 함)`);
       // [줄 더하기]: 학교 · 학년 · 과목은 위 줄 값, 이름 · 점수는 빈 칸. 아직 이름 · 점수를 넣지 않은 줄은 까닭을 보이지 않는다
       await panel.locator('[data-roster-add]').click();
