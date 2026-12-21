@@ -22,7 +22,7 @@ function tmp({ photos = true, ledger, state } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'ai-trial-'));
   if (photos) {
     mkdirSync(path.join(dir, 'photos'), { recursive: true });
-    for (const id of ['N1', 'N2']) writeFileSync(path.join(dir, 'photos', `${id}.webp`), WEBP);
+    for (const id of ['N1', 'N2', 'M1', 'M2']) writeFileSync(path.join(dir, 'photos', `${id}.webp`), WEBP);
   }
   writeFileSync(path.join(dir, 'prices.json'), JSON.stringify({ source_url: 'https://example.invalid/pricing', read_at: '[가짜]', models: { [MODEL]: { input_per_m: 3, output_per_m: 15 } } }));
   if (ledger) writeFileSync(path.join(dir, 'live-ledger.json'), JSON.stringify(ledger));
@@ -37,7 +37,12 @@ function local() {
   return box;
 }
 
-const fake = (dir, box, extra = [], deps = {}) => main(['--dir', dir, ...extra], { canonicalDir: dir, makeBackend: box.factory, log: quiet, ...deps });
+/** 12-21 판 4건(따로 --only 를 주지 않은 시험은 이 판) */
+const OLD_ONLY = ['--only', 'E1,E2,N1,N2'];
+/** 12-22 판 6건 */
+const NEW_ONLY = ['--only', 'G1,G2,M1,M2,N1,N2'];
+const withOnly = (extra) => (extra.includes('--only') ? extra : [...OLD_ONLY, ...extra]);
+const fake = (dir, box, extra = [], deps = {}) => main(['--dir', dir, ...withOnly(extra)], { canonicalDir: dir, makeBackend: box.factory, log: quiet, ...deps });
 
 test('가짜 판: 4건 끝까지 — 설명회 2 · 학습노트 2 모두 통과, AI 4번, 건마다 JSON · .md 와 요약', async () => {
   const dir = tmp();
@@ -83,7 +88,7 @@ test('상한 막이: 5번째 호출은 부르기 전에 멈춘다(건이 5개여
   const dir = tmp();
   const box = local();
   const five = [...FIXTURES, { ...FIXTURES[1], id: 'E3' }];
-  const r = await fake(dir, box, [], { fixtures: five });
+  const r = await fake(dir, box, ['--only', 'E1,E2,N1,N2,E3'], { fixtures: five });
   assert.match(r.stopped, /한 판 4번/);
   assert.equal(box.b.counter.invokes, 4);
   assert.equal(r.totals.roundCalls, 4);
@@ -141,13 +146,13 @@ function liveFake({ draft } = {}) {
 
 const LIVE_ENV = { WEIZ_TRIAL_LIVE: 'yes' };
 const live = (dir, b, env = LIVE_ENV, extra = []) =>
-  main(['--live', '--dir', dir, '--prices', path.join(dir, 'prices.json'), ...extra], { env, canonicalDir: dir, makeBackend: b.factory, fetchText: async () => `[가짜] ${MODEL}`, log: quiet });
+  main(['--live', '--dir', dir, '--prices', path.join(dir, 'prices.json'), ...withOnly(extra)], { env, canonicalDir: dir, makeBackend: b.factory, fetchText: async () => `[가짜] ${MODEL}`, log: quiet });
 
 test('실제 판 관문: 환경 값 없이 --live · 다른 폴더 · 가격 줄 없음 → 멈춤(백엔드를 만들지 않음)', async () => {
   const dir = tmp();
   const b = liveFake();
   await assert.rejects(live(dir, b, {}), /WEIZ_TRIAL_LIVE=yes/);
-  await assert.rejects(main(['--live', '--dir', tmp(), '--prices', path.join(dir, 'prices.json')], { env: LIVE_ENV, canonicalDir: dir, makeBackend: b.factory, log: quiet }), /묶음 폴더/);
+  await assert.rejects(main(['--live', '--dir', tmp(), '--prices', path.join(dir, 'prices.json'), ...OLD_ONLY], { env: LIVE_ENV, canonicalDir: dir, makeBackend: b.factory, log: quiet }), /묶음 폴더/);
   writeFileSync(path.join(dir, 'prices.json'), JSON.stringify({ source_url: 'x', models: {} }));
   await assert.rejects(live(dir, b), /유효한 단가 줄/);
   await assert.rejects(live(dir, b, LIVE_ENV, ['--allow-missing-photos']), /allow-missing-photos/);
@@ -259,4 +264,123 @@ test('마지막 건(N2)의 되묻기 뒤 두 번째 호출은 한 건 막이로 
   const n2 = r.rows.find((x) => x.key === 'N2');
   assert.match(n2.stopped, /한 건 1번/);
   assert.equal(box.b.counter.invokes, 4);
+});
+
+// ── 12-22 판: 일반 공지 · 센터 이모저모 · 학습노트 다시 보기 6건, 새 인자(--max-calls · --total-max · --cost-stop · --ledger) ──
+
+test('12-22 가짜 판: 6건(G1 · G2 · M1 · M2 · N1 · N2) --only 차례대로 끝까지 — 모두 통과, 서버 6번, 글 꼴은 관리자 화면과 같게', async () => {
+  const dir = tmp();
+  const box = local();
+  const r = await fake(dir, box, [...NEW_ONLY, '--max-calls', '6', '--total-max', '6']);
+  assert.equal(r.stopped, null);
+  assert.deepEqual(r.rows.map((x) => [x.key, x.outcome, x.aiCalls]), [
+    ['G1', '통과', 1],
+    ['G2', '통과', 1],
+    ['M1', '통과', 1],
+    ['M2', '통과', 1],
+    ['N1', '통과', 1],
+    ['N2', '통과', 1],
+  ]);
+  assert.equal(box.b.counter.invokes, 6);
+  assert.deepEqual(r.limits, { round: 6, total: 6, cost: 1.5 });
+  for (const row of r.rows) {
+    const p = box.b.post(row.postId);
+    assert.equal(p.status, 'draft');
+    assert.ok(p.body.length > 0 && p.title.startsWith('[시험] '));
+    if (row.template === 'general_notice') assert.deepEqual([p.type, p.template, p.category], ['notice', 'general_notice', '일반 공지']);
+    if (row.template === 'center_misc') {
+      // 이모저모는 틀 없는 글 · 분류 "센터 이모저모"(서버 post_mismatch 를 피하는 꼴) · 대표 사진
+      assert.deepEqual([p.type, p.template, p.category], ['story', null, '센터 이모저모']);
+      assert.equal(p.cover_url, row.photos[0].url);
+    }
+  }
+  const s = JSON.parse(readFileSync(path.join(r.runDir, 'summary.json'), 'utf8'));
+  assert.deepEqual(s.only, ['G1', 'G2', 'M1', 'M2', 'N1', 'N2']);
+  assert.match(readFileSync(path.join(r.runDir, 'summary.md'), 'utf8'), /한 판 6 · 한 건 1 · 누적 6/);
+});
+
+test('한 판 상한 = min(고른 건 수, --max-calls): 인자 없으면 6건 중 4번 · --max-calls 3 이면 3번 · 2건 고르고 --max-calls 6 이면 상한 2', async () => {
+  const a = local();
+  const r1 = await fake(tmp(), a, NEW_ONLY);
+  assert.deepEqual([a.b.counter.invokes, r1.limits.round], [4, 4]);
+  assert.match(r1.stopped, /한 판 4번/);
+  assert.deepEqual(r1.rows.map((x) => x.key), ['G1', 'G2', 'M1', 'M2']);
+  const b = local();
+  const r2 = await fake(tmp(), b, [...NEW_ONLY, '--max-calls', '3', '--total-max', '6']);
+  assert.deepEqual([b.b.counter.invokes, r2.limits.round], [3, 3]);
+  assert.match(r2.stopped, /한 판 3번/);
+  const c = local();
+  const r3 = await fake(tmp(), c, ['--only', 'G1,G2', '--max-calls', '6', '--total-max', '6']);
+  assert.deepEqual([c.b.counter.invokes, r3.limits.round, r3.stopped], [2, 2, null]);
+});
+
+test('실제 판 --ledger: 판 이름별 장부 · 상태 · 결과 폴더 — 12-21 장부(이미 4번)와 섞이지 않고 6번, 다시 돌리면 끝난 건은 건너뜀', async () => {
+  const old = [1, 2, 3, 4].map((n) => ({ round: 1, key: ['E1', 'E2', 'N1', 'N2'][n - 1], label: '호출 1', post_id: n, run_id: n, status: 'done', tokens: { prompt: 1, output: 1, thought: 0 }, tokens_unknown: false, cost: 0.01 }));
+  const dir = tmp({ ledger: { calls: 4, cost: 0.04, entries: old }, state: { uploads: {}, posts: { '1:N1': 3, '1:N2': 4 }, events: {}, done: { '1:N1': true, '1:N2': true } } });
+  const before = readFileSync(path.join(dir, 'live-ledger.json'), 'utf8');
+  const b = liveFake();
+  const args = [...NEW_ONLY, '--ledger', 't1222', '--max-calls', '6', '--total-max', '6'];
+  const r = await live(dir, b, LIVE_ENV, args);
+  assert.equal(r.stopped, null);
+  assert.equal(b.invokes, 6, '앞 판 상태의 N1 · N2 done 을 보지 않는다');
+  const ledger = JSON.parse(readFileSync(path.join(dir, 'ledger-t1222.json'), 'utf8'));
+  assert.deepEqual([ledger.calls, ledger.entries.map((e) => e.key)], [6, ['G1', 'G2', 'M1', 'M2', 'N1', 'N2']]);
+  assert.equal(readFileSync(path.join(dir, 'live-ledger.json'), 'utf8'), before, '12-21 장부는 그대로');
+  assert.equal(Object.keys(JSON.parse(readFileSync(path.join(dir, 'state-t1222.json'), 'utf8')).done).length, 6);
+  assert.ok(existsSync(path.join(dir, 'runs', 'live-t1222', 'summary.md')));
+  assert.equal(existsSync(path.join(dir, 'runs', 'live')), false, '12-21 판 결과 폴더(runs/live)에 쓰지 않음');
+  await live(dir, b, LIVE_ENV, args);
+  assert.equal(b.invokes, 6, '다시 돌려도 더 부르지 않음');
+  // --ledger 없이(12-21 장부 4번) 같은 6건을 부르면 하나도 부르지 않는다
+  const r3 = await live(dir, b, LIVE_ENV, [...NEW_ONLY, '--max-calls', '6']);
+  assert.equal(b.invokes, 6);
+  assert.match(r3.stopped, /누적 AI 호출 4번 — 누적 4번 상한/);
+});
+
+test('--total-max: 장부 4번에 누적 상한 5면 1번만 · 인자 없으면(기본 4) 하나도 부르지 않는다', async () => {
+  const entries = [1, 2, 3, 4].map((n) => ({ round: 1, key: `X${n}`, label: '호출 1', post_id: n, run_id: n, status: 'done', tokens: { prompt: 1, output: 1, thought: 0 }, tokens_unknown: false, cost: 0.01 }));
+  const dir = tmp();
+  writeFileSync(path.join(dir, 'ledger-t.json'), JSON.stringify({ calls: 4, cost: 0.04, entries }));
+  const b = liveFake();
+  const r0 = await live(dir, b, LIVE_ENV, [...NEW_ONLY, '--ledger', 't', '--max-calls', '6']);
+  assert.equal(b.invokes, 0);
+  assert.match(r0.stopped, /누적 4번 상한/);
+  const r = await live(dir, b, LIVE_ENV, [...NEW_ONLY, '--ledger', 't', '--max-calls', '6', '--total-max', '5']);
+  assert.equal(b.invokes, 1);
+  assert.match(r.stopped, /누적 AI 호출 5번 — 누적 5번 상한/);
+});
+
+test('--cost-stop: 장부 어림 $1.2 면 기본($1.5)은 하나도 안 부르고, $2 면 부른다', async () => {
+  const dir = tmp();
+  writeFileSync(path.join(dir, 'ledger-c.json'), JSON.stringify({ calls: 0, cost: 1.2, entries: [] }));
+  const b = liveFake();
+  const r0 = await live(dir, b, LIVE_ENV, ['--only', 'G1,G2', '--ledger', 'c']);
+  assert.equal(b.invokes, 0);
+  assert.match(r0.stopped, /> \$1\.5 — 멈춤/);
+  const r = await live(dir, b, LIVE_ENV, ['--only', 'G1,G2', '--ledger', 'c', '--cost-stop', '2']);
+  assert.deepEqual([b.invokes, r.stopped, r.limits.cost], [2, null, 2]);
+});
+
+test('새 인자 관문: 실제 판 --only 없음 · --ledger 없이 누적 · 비용 값 바꿈 · 잘못된 값 → 멈춤(백엔드를 만들지 않음)', async () => {
+  const dir = tmp();
+  const b = liveFake();
+  const raw = (extra, env = LIVE_ENV) => main(['--live', '--dir', dir, '--prices', path.join(dir, 'prices.json'), ...extra], { env, canonicalDir: dir, makeBackend: b.factory, fetchText: async () => MODEL, log: quiet });
+  await assert.rejects(raw([]), /--only/);
+  await assert.rejects(raw([...NEW_ONLY, '--total-max', '6']), /--ledger 이름도/);
+  await assert.rejects(raw([...NEW_ONLY, '--cost-stop', '2']), /--ledger 이름도/);
+  await assert.rejects(raw([...NEW_ONLY, '--ledger', 'A/../x']), /영문 소문자/);
+  await assert.rejects(raw([...NEW_ONLY, '--ledger', 'ok', '--max-calls', '13']), /1~12 정수/);
+  await assert.rejects(raw([...NEW_ONLY, '--ledger', 'ok', '--total-max', '0']), /1~12 정수/);
+  await assert.rejects(raw([...NEW_ONLY, '--ledger', 'ok', '--cost-stop', '9']), /0 초과 5 이하/);
+  await assert.rejects(raw(['--only', 'G1,X9', '--ledger', 'ok']), /없는 건: X9/);
+  await assert.rejects(raw([...NEW_ONLY, '--ledger']), /뒤에 값이 없습니다/);
+  assert.deepEqual([b.made, b.invokes], [0, 0]);
+});
+
+test('가짜 판: 이모저모 사진이 없으면 부르지 않고 목록을 낸다', async () => {
+  const dir = tmp({ photos: false });
+  const box = local();
+  const r = await fake(dir, box, ['--only', 'G1,M1,M2']);
+  assert.deepEqual(r.missing, ['M1', 'M2']);
+  assert.equal(box.b, null);
 });
