@@ -205,22 +205,72 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 /** 글자 수(보이지 않는 글자를 지우고 NFC 로 맞춘 뒤, request.ts cleanLength 와 같음) */
 const clean = (s: string) => [...maskInput(s).text].length;
 
-/** 글을 max 글자(clean 셈)까지 앞에서부터 남긴다. 줄이기만 하고 글을 더하지 않는다 */
-function cutTo(x: string, max: number): string {
-  let s = x.trim();
-  for (let i = 0; i < 8 && clean(s) > max; i++) {
-    const chars = [...s];
-    s = chars.slice(0, Math.max(0, chars.length - (clean(s) - max))).join('').trim();
+/**
+ * 글을 max 글자(clean 셈) 안으로 앞에서부터 남긴다 — 낱말 가운데서 자르지 않는다(PR #303 채점 감점 −1 "빨간 펜으").
+ * 칸 안의 마지막 문장 끝(. ? ! 。)이 칸의 절반 넘는 자리에 있으면 거기서, 아니면 마지막 띄어쓰기에서 자른다. 띄어쓰기가 없으면 빈 글.
+ * 줄이기만 하고 글을 더하지 않는다. 가리기(maskOutputLists)가 끝난 글에만 쓴다(이름 + 호칭이 자르는 자리에 걸려도 이미 가려져 있다 — 채점 감점 −2)
+ */
+export function fitText(x: string, max: number, avoid: readonly string[] = []): string {
+  const s = x.trim();
+  if (clean(s) <= max) return s;
+  return dropNameTail(cutWords(s, max), avoid);
+}
+
+/**
+ * 자른 끝 낱말이 이름일 수 있는 낱말(avoid — 자르기 전 글에서 찾은 이름 의심)이면 그 낱말도 뺀다. "김민준 학생이"가 자리에 걸려 호칭이 잘리면
+ * 남은 "김민준"은 호칭 없는 낱말이 되어 이름 판별을 빠져나가기 때문이다(PR #303 채점 감점 −2)
+ */
+function dropNameTail(cut: string, avoid: readonly string[]): string {
+  let out = cut;
+  for (let i = 0; i < 4 && out; i++) {
+    const words = out.split(/\s+/u);
+    const last = words.at(-1) ?? '';
+    if (!avoid.some((w) => w && last.includes(w))) break;
+    out = words.slice(0, -1).join(' ').trim();
   }
-  return clean(s) > max ? '' : s;
+  return out;
+}
+
+function cutWords(s: string, max: number): string {
+  const chars = [...s];
+  let n = Math.min(chars.length, max);
+  while (n > 0 && clean(chars.slice(0, n).join('')) > max) n--;
+  const head = chars.slice(0, n);
+  const isSpace = (c: string | undefined) => c !== undefined && /\s/u.test(c);
+  // 문장 끝: 끝 기호 뒤가 띄어쓰기(또는 원래 글의 다음 글자가 띄어쓰기)
+  let sentence = -1;
+  for (let i = head.length - 1; i >= 0; i--) {
+    if (/[.?!。]/u.test(head[i]) && (i + 1 < head.length ? isSpace(head[i + 1]) : isSpace(chars[n]))) {
+      sentence = i + 1;
+      break;
+    }
+  }
+  if (sentence >= max / 2) return head.slice(0, sentence).join('').trim();
+  if (isSpace(chars[n])) return head.join('').trim();
+  for (let i = head.length - 1; i > 0; i--) if (isSpace(head[i])) return head.slice(0, i).join('').trim();
+  return '';
+}
+
+/** AI 응답 자료표 줄(가린 뒤)을 칸 길이 안으로(fitText) — 도구는 6개까지, 비면 뺀다. avoid: 자르기 전 글의 이름 의심 낱말 */
+export function fitFact(f: LookFact, avoid: readonly string[] = []): LookFact {
+  return {
+    photo: f.photo,
+    scene: fitText(f.scene, LOOK_INPUT.factScene, avoid),
+    tools: f.tools
+      .slice(0, LOOK_INPUT.factTools)
+      .map((t) => fitText(t, LOOK_INPUT.factTool, avoid))
+      .filter(Boolean),
+    printed: fitText(f.printed, LOOK_INPUT.factPrinted, avoid),
+    handwriting: fitText(f.handwriting, LOOK_INPUT.factHandwriting, avoid),
+  };
 }
 
 /**
  * 자료표 줄 검사(요청 facts · AI 응답 facts 가 같이 쓴다).
  * 요청(fit 없음): 넘는 글 · 도구 수는 자르지 않고 null(화면이 보낸 값이 틀림).
- * AI 응답(fit): 사진 번호가 틀리면 그대로 null(없는 사진 번호는 근거가 되지 않는다). 글 · 도구가 칸 길이를 넘으면 줄을 버리지 않고 칸 길이까지 자른다 —
+ * AI 응답(fit): 사진 번호가 틀리면 그대로 null(없는 사진 번호는 근거가 되지 않는다). 글 · 도구가 칸 길이를 넘어도 줄을 버리지 않고 **자르지 않은 채** 돌려준다 —
  * 실제 AI 는 노트 손글씨 요약을 칸보다 길게 내곤 해서 줄이 통째로 빠지고, 그 사진 번호(p1)를 단 문장이 모두 evidence_unknown 으로 막혔다(실제 시험 2026-12-22 N1 · N2).
- * 자르기는 사진에서 읽은 글을 줄일 뿐 없는 내용을 더하지 않는다.
+ * 칸 길이 맞추기는 이름 · 연락처 가리기 뒤에 한다(look-check.ts maskOutputLists → fitFact). 먼저 자르면 "김민준 학생"이 "김민준 학"이 되어 호칭으로 찾는 이름 가림을 빠져나갔다(PR #303 채점 감점 −2).
  */
 export function readFact(v: unknown, photoCount: number, fit = false): LookFact | null {
   if (!isRecord(v)) return null;
@@ -229,7 +279,7 @@ export function readFact(v: unknown, photoCount: number, fit = false): LookFact 
   const str = (x: unknown, max: number): string | null => {
     if (x === undefined || x === null) return '';
     if (typeof x !== 'string') return null;
-    if (clean(x) > max) return fit ? cutTo(x, max) : null;
+    if (clean(x) > max) return fit ? x.trim() : null;
     return x.trim();
   };
   const scene = str(v.scene, LOOK_INPUT.factScene);

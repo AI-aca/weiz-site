@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { MODEL, STUDY_NOTE_PROMPT_VERSION } from './config.ts';
 import { handle } from './handler.ts';
 import { checkLook } from './look-check.ts';
-import { maskLook, parseLookData, readFact, STUDY_NOTE_LIMITS } from './look-request.ts';
+import { fitFact, fitText, maskLook, parseLookData, readFact, STUDY_NOTE_LIMITS } from './look-request.ts';
 import { FAKE_LONG_HANDWRITING, noteFakeReply } from './note-fake.ts';
 import { LIVE_NOTE_INPUT, LIVE_NOTE_REPLY, LIVE_NOTE_REQUEST } from './note-live.fixture.mjs';
 import { LOOK_SCHEMA_FIRST, lookInstruction } from './look-prompt.ts';
@@ -305,11 +305,13 @@ test('근거 검사는 그대로: 실제 응답에 없는 사진 번호(p2) · �
   assert.ok(!got.includes('evidence_unknown:p1'), 'p1 은 통한다');
 });
 
-test('자료표 줄 읽기: 화면이 보낸 줄은 칸 길이를 넘으면 그대로 거절, AI 응답 줄만 칸 길이까지 자른다 · 사진 번호가 틀리면 둘 다 버림', () => {
+test('자료표 줄 읽기: 화면이 보낸 줄은 칸 길이를 넘으면 그대로 거절, AI 응답 줄은 남기고 가린 뒤 칸 길이까지 자른다(fitFact) · 사진 번호가 틀리면 둘 다 버림', () => {
   const long = LIVE_NOTE_REPLY.N2.facts[0];
   assert.equal(readFact(long, 1), null, '요청(화면이 보낸 값)은 엄격');
-  const fit = readFact(long, 1, true);
-  assert.ok(fit && [...fit.handwriting].length <= 120 && long.handwriting.startsWith(fit.handwriting));
+  const kept = readFact(long, 1, true);
+  assert.equal(kept.handwriting, long.handwriting, '읽을 때는 자르지 않는다(가리기 뒤에 자름)');
+  const fit = fitFact(kept);
+  assert.ok([...fit.handwriting].length <= 120 && long.handwriting.startsWith(fit.handwriting));
   assert.equal(fit.scene, long.scene, '칸 안 글은 그대로');
   assert.equal(readFact({ ...long, photo: 2 }, 1, true), null, '없는 사진 번호는 잘라 살리지 않는다');
   assert.equal(readFact({ ...long, tools: Array(8).fill('색펜') }, 1), null);
@@ -332,4 +334,52 @@ test('가짜 응답도 실제 꼴: 손글씨 요약이 칸보다 길고(잘라 �
   assert.equal(b.ok, true, JSON.stringify(b.hits ?? b));
   assert.equal(b.dropped.facts, 0);
   assert.ok(b.facts.some((f) => f.handwriting && FAKE_LONG_HANDWRITING.startsWith(f.handwriting)));
+});
+
+// ── PR #303 채점 감점: 자르는 자리에 이름 + 호칭이 걸린 자료표 줄(−2) · 낱말 가운데 자르기(−1)
+const FILLER = `${'가나다라마바사아자 '.repeat(11)}가나다라 `; // 115자, 띄어쓰기로 끝남 — 이름이 116번째 글자부터(칸 120자 자리에 "학생"이 걸림)
+/** 문장 가운데의 이름 + 호칭(자르기 전 글이면 이름 의심으로 묻는 꼴) */
+const NAMED = `${FILLER}김민준 학생이 검산까지 마쳤다. 빨간 펜으로 규칙을 적었다.`;
+/** 같은 자리, 문장 첫머리의 이름 + 호칭(자르기 전 글이면 [학생]으로 가려지는 꼴) */
+const NAMED_START = `${'가나다라마바사아자 '.repeat(11)}가나다. 김민준 학생이 검산까지 마쳤다. 빨간 펜으로 규칙을 적었다.`;
+/** 자른 글이 원래 글의 앞부분이고, 끝이 낱말 끝(원래 글의 다음 글자가 띄어쓰기) 또는 문장 끝인가 */
+const wholeWords = (cut, orig) => orig.startsWith(cut) && (cut.length === orig.length || /\s/u.test(orig[cut.length]) || /[.?!。]$/u.test(cut));
+
+test('PR #303 채점 −2: 자르는 자리에 "이름 + 호칭"이 걸린 자료표 줄 — 이름이 화면 자료표 · 다음 걸음 지시 · 기록 어디에도 남지 않는다(문장 첫머리 · 가운데)', async () => {
+  assert.equal([...FILLER].length, 115);
+  assert.equal(NAMED_START.indexOf('김민준'), NAMED.indexOf('김민준'));
+  for (const text of [NAMED_START, NAMED]) {
+    const reply = withAskedEnding('N1');
+    reply.facts[0].handwriting = text;
+    const w = liveWorld(reply);
+    const first = await call(w, liveReq('N1'));
+    assert.equal(first.facts.length, 1, JSON.stringify(first));
+    const hw = first.facts[0].handwriting;
+    assert.ok([...hw].length <= 120, `칸 길이(${[...hw].length}자)`);
+    assert.ok(!JSON.stringify(first).includes('김민준'), `화면 자료표 · 응답에 이름: "…${hw.slice(-20)}"`);
+    // 같은 자료표로 다시 만들기 → 호출 2 지시(제미나이로 가는 요청)에도 이름이 없다
+    const again = await call(w, req({ step: 'again', memo: '' }, { ...LIVE_NOTE_INPUT.N1, photos: urls(1), facts: first.facts, answers: [] }));
+    assert.ok(w.fetches.length >= 2, `다시 만들기 부름: ${JSON.stringify(again).slice(0, 200)}`);
+    for (const f of w.fetches) assert.ok(!JSON.stringify(f.body).includes('김민준'), '제미나이로 간 지시에 이름');
+    assert.ok(!JSON.stringify(w.finishes).includes('김민준') && !JSON.stringify(w.begins).includes('김민준'), '기록에 이름');
+  }
+});
+
+test('PR #303 채점 −1: 자료표 줄은 낱말 가운데서 자르지 않는다 — 낱말 끝 · 문장 끝에서(실제 응답 N1 · N2)', async () => {
+  for (const k of ['N1', 'N2']) {
+    const b = await call(liveWorld(LIVE_NOTE_REPLY[k]), liveReq(k));
+    const hw = b.facts[0].handwriting;
+    assert.ok(hw && wholeWords(hw, LIVE_NOTE_REPLY[k].facts[0].handwriting.trim()), `${k}: 낱말 가운데서 잘림 "…${hw.slice(-12)}"`);
+  }
+  // 120자 자리가 "펜으로" 가운데(채점 탐침과 같은 꼴 "빨간 펜으")
+  const pen = `${FILLER}빨간 펜으로 이항하면 부호가 바뀐다고 적었다.`;
+  const reply = withAskedEnding('N1');
+  reply.facts[0].handwriting = pen;
+  const b = await call(liveWorld(reply), liveReq('N1'));
+  const hw = b.facts[0].handwriting;
+  assert.ok(wholeWords(hw, pen) && !hw.endsWith('펜으'), `낱말 가운데서 잘림 "…${hw.slice(-12)}"`);
+  assert.equal(fitText('빨간 펜으로 이항하면 부호가 바뀐다고 적었다. 그 아래에는 검산 줄을 따로 두었다', 30), '빨간 펜으로 이항하면 부호가 바뀐다고 적었다.', '칸 절반 넘는 자리의 문장 끝');
+  assert.equal(fitText('빨간 펜으로 이항하면 부호가 바뀐다', 9), '빨간 펜으로', '낱말 끝');
+  assert.equal(fitText('띄어쓰기없는아주긴낱말하나뿐', 5), '', '자를 낱말 끝이 없으면 빈 글');
+  assert.equal(fitText('칸 안의 글', 120), '칸 안의 글');
 });
