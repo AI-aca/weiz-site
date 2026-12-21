@@ -812,6 +812,55 @@ test('공지사항 구역 머리: [전체 보기 →] 옆에 이 센터로 거�
   }
 });
 
+/** 공지사항 머리 단추 두 개([전체 보기 →] · [설명회·간담회·행사 일정 →])의 자리 — 줄 묶음 · 두 단추 상자 · 머리 제목 */
+async function noticeHeadLinks(page) {
+  return page.locator('#notice .crow-head').evaluate((head) => {
+    const r = (el) => {
+      const b = el.getBoundingClientRect();
+      return { l: b.left, r: b.right, t: b.top, b: b.bottom, cx: (b.left + b.right) / 2 };
+    };
+    const links = [...head.querySelectorAll('a.more-link')].filter((a) => a.getClientRects().length > 0);
+    return { head: r(head), title: r(head.querySelector('h2')), links: links.map((a) => ({ text: a.textContent.replace(/\s+/g, ' ').trim(), ...r(a) })) };
+  });
+}
+
+test('공지사항 머리 단추 둘: 한 줄에 들어가는 폭(태블릿 가로 · PC)은 옆으로 나란히 · 묶음이 가운데, 안 들어가는 360 은 위아래(겹침 없음 · 각자 가운데) — 원장님 지적 2026-12-22', async () => {
+  const seen = [];
+  for (const width of [360, 768, 1024, 1280]) {
+    const { page, errors, context } = await open('/songdo/', width, { data: DATA });
+    await page.locator('#notice .crow-head').scrollIntoViewIfNeeded();
+    const m = await noticeHeadLinks(page);
+    const at = `${width}`;
+    assert.deepEqual(m.links.map((l) => l.text), ['전체 보기 →', '설명회·간담회·행사 일정 →'], at);
+    const [a, b] = m.links;
+    // 겹치지 않음 · 화면 안 · 제목 아래
+    const overlap = a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
+    assert.equal(overlap, false, `${at}: 두 단추가 겹침`);
+    for (const l of m.links) {
+      assert.ok(l.l >= 0 && l.r <= width, `${at}: 화면 밖 ${l.text}`);
+      assert.ok(l.t >= m.title.b, `${at}: 제목 아래가 아님 ${l.text}`);
+    }
+    const side = Math.abs(a.t - b.t) < 1;
+    seen.push(`${width}:${side ? '나란히' : '위아래'}`);
+    if (width >= 768) {
+      // 넓은 화면: 같은 높이에 [전체 보기 →] 가 왼쪽, 사이 12px, 두 단추 묶음의 가운데 = 머리 가운데
+      assert.equal(side, true, `${at}: 넓은 화면인데 위아래로 쌓임(${a.t} / ${b.t})`);
+      assert.ok(a.r <= b.l, `${at}: 차례`);
+      assert.ok(Math.abs(b.l - a.r - 12) < 1, `${at}: 사이 ${b.l - a.r}px(12px)`);
+      assert.ok(Math.abs((a.l + b.r) / 2 - m.head.cx) < 2, `${at}: 묶음이 가운데가 아님`);
+    } else {
+      // 360: 한 줄에 들어가지 않아 위아래, 줄마다 가운데, 사이 12px
+      assert.equal(side, false, `${at}: 360 에서 한 줄`);
+      assert.ok(Math.abs(b.t - a.b - 12) < 1, `${at}: 위아래 사이 ${b.t - a.b}px(12px)`);
+      for (const l of m.links) assert.ok(Math.abs(l.cx - m.head.cx) < 2, `${at}: ${l.text} 가 가운데가 아님`);
+    }
+    await page.locator('#notice .crow-head').screenshot({ path: path.join(SHOTS, `notice-head-buttons-${width}.png`) });
+    assert.deepEqual(errors, [], at);
+    await context.close();
+  }
+  console.log(`  공지 머리 단추: ${seen.join(' · ')}`);
+});
+
 test('센터 구역 메뉴: 메뉴에 없는 구역(예약 #reserve)에 있으면 아무 칩도 강조하지 않고, 메뉴에 있는 구역으로 돌아오면 다시 강조(방문자 점검 2026-12-19 다8)', async () => {
   for (const width of [360, 1280]) {
     const { page, errors, context } = await open('/songdo/', width);

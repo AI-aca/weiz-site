@@ -94,7 +94,9 @@ export function sectionsInPage() {
         else if (t && r.top >= t.bottom - 2 && r.top - t.bottom < 120 && a.closest('header, [class*="head"]')) where = 'head-below';
         else if (sr.bottom - r.bottom < 200) where = 'section-end';
         else where = 'middle';
-        const hAlign = Math.abs((r.left + r.right) / 2 - (sr.left + sr.right) / 2) < 8 ? 'center' : 'left';
+        // 단추가 둘 이상 나란히 놓인 묶음([data-more-row] — 센터 공지사항 머리)은 묶음의 가운데로 본다(원장님 지적 2026-12-22)
+        const g = a.closest('[data-more-row]')?.getBoundingClientRect() ?? r;
+        const hAlign = Math.abs((g.left + g.right) / 2 - (sr.left + sr.right) / 2) < 8 ? 'center' : 'left';
         return { text: text(a), cls: a.className, where, align: hAlign, arrow: /→/.test(a.textContent), ...shape(a), rect: box(a) };
       });
     // 카드 묶음: 목록(ul · ol · 격자)의 자식이 둥글기 · 테두리/바탕을 가진 칸
