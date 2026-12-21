@@ -884,6 +884,49 @@ function finish(format: HwpFormat, blocks: DocBlock[], ctx: Ctx, maxOutputChars:
 const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04] as const;
 const enc = (s: string) => Array.from(s, (c) => c.charCodeAt(0));
 
+/**
+ * 문서 속 그림 꺼내기(../doc-images.ts): .hwp(5.0) BinData 저장소의 스트림을 이름 차례로. 문서가 압축이면 풀고(풀리지 않으면 그대로 — 그림 하나만 따로
+ * 압축하지 않은 경우), maxEach 를 넘으면 data 를 null 로. 암호 · 배포용 · 다른 형식이면 빈 목록(글자 읽기 쪽이 까닭을 알린다).
+ */
+export async function hwpBinData(input: Uint8Array, maxEach: number, o: DocExtractOptions = {}): Promise<{ name: string; data: Uint8Array | null }[]> {
+  if (!hasPrefix(input, OLE2_MAGIC)) return [];
+  const cfb = openCfb(input);
+  const top = cfbChildren(cfb, cfb.entries[0]);
+  const header = top.find((e) => e.name === 'FileHeader' && e.type === 2);
+  const bin = top.find((e) => e.name === 'BinData' && e.type === 1);
+  if (!header || !bin) return [];
+  const hd = cfb.read(header, 4096);
+  const props = u32At(hd, 36);
+  if (props & (HDR.password | HDR.drm | HDR.certEncrypt | HDR.certDrm | HDR.distribution)) return [];
+  const kids = cfbChildren(cfb, bin)
+    .filter((e) => e.type === 2)
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const out: { name: string; data: Uint8Array | null }[] = [];
+  for (const e of kids) {
+    if (e.size > maxEach * 2) {
+      out.push({ name: e.name, data: null });
+      continue;
+    }
+    const raw = cfb.read(e, maxEach * 2);
+    let data: Uint8Array = raw;
+    // 그림 머리(JPG · PNG · RIFF)로 시작하면 압축하지 않고 넣은 그림이다
+    const plain = raw.length > 3 && ((raw[0] === 0xff && raw[1] === 0xd8) || (raw[0] === 0x89 && raw[1] === 0x50) || (raw[0] === 0x52 && raw[1] === 0x49));
+    if (props & HDR.compressed && !plain) {
+      try {
+        data = await inflate(raw, maxEach, o);
+      } catch (err) {
+        if (err instanceof HwpFail && err.code === 'too_large') {
+          out.push({ name: e.name, data: null });
+          continue;
+        }
+        data = raw;
+      }
+    }
+    out.push({ name: e.name, data: data.byteLength > maxEach ? null : data });
+  }
+  return out;
+}
+
 /** 파일 앞머리로 나눈다: OLE2 → .hwp(5.0), ZIP → .hwpx, "HWP Document File V3" → 옛 형식 */
 export function sniffHwp(bytes: Uint8Array): HwpFormat | 'old' | null {
   if (hasPrefix(bytes, OLE2_MAGIC)) return 'hwp';

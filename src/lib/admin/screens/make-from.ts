@@ -52,6 +52,7 @@ import { HANDOFF_TEXT, handoffText, putHandoff } from '../make-from-handoff';
 import { sourceView, type SourceView } from '../editor/source-view';
 import { EMPTY_EVENT_FORM } from '../post-event-input';
 import { mountWriteFrom } from './write';
+import { DOC_IMAGE_LIMITS, docImageName } from '../doc-images';
 import { readAiEnabled } from '../ai-switch';
 import { MF_CLASS_TEXT, withoutClassTables } from '../make-from-classes';
 import { INPUT_HELP, INPUT_TYPE, emptyInput, gateBox, makeInput, type Done, type InputState } from './make-from-input';
@@ -1431,6 +1432,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       step: mode === 'next' ? 'info' : 'pick',
       extract,
       used,
+      // 문서 속 그림(사진 후보): 파일 차례 · 문서 안 차례 그대로, 모두 합쳐 상한까지. 화면 메모리로만 넘긴다(기기 보관본 · 서버에 두지 않음)
+      docImages: st.items
+        .flatMap((c) => (c.pics?.images ?? []).map((p, i) => new File([p.bytes as BlobPart], docImageName(c.name, i + 1, p.type), { type: p.type })))
+        .slice(0, DOC_IMAGE_LIMITS.count),
     });
     window.scrollTo({ top: 0, behavior: 'instant' });
   }

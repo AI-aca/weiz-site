@@ -17,6 +17,7 @@ import type { AdminContext } from '../boot';
 import { h, uid } from '../dom';
 import { DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
 import { HWP_ERROR_TEXT } from '../hwp-extract';
+import { docImagesLine, extractDocImages, type DocImagesResult } from '../doc-images';
 import { runExtract } from '../file-extract';
 import { resizeImage } from '../media';
 import { AI_TEXT, AI_WAIT_MS, maskMemo, openAsks, setAnswer, type AskItem, type NameAnswers } from '../ai-write';
@@ -64,6 +65,8 @@ export interface Chosen extends MfItem {
   warnings?: string[];
   /** 문서 속 그림을 읽지 않음 */
   images?: boolean;
+  /** 문서 속 그림(사진 후보 — 글 만들기 사진 칸에서 고른다, ../doc-images.ts). AI 에 보내지 않는다 */
+  pics?: DocImagesResult;
   /** 한글 파일 형식(파일 앞머리로 고른 것) */
   format?: HangulFormat;
 }
@@ -323,9 +326,14 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       const hwp = p.kind === 'hwp' || docIsHangul ? await runExtract('hwp', bytes, undefined, wide) : null;
       if (hwp === 'timeout') return failed(MF_TEXT.tooComplex);
       if (stale()) return;
+      // 문서 속 그림(사진 후보): 글자를 읽은 형식으로 꺼낸다(AI 에 보내지 않음)
+      const picsOf = async (format: 'docx' | 'hwpx' | 'hwp') => extractDocImages(bytes, format);
       st.picking = null;
       if (hwp?.ok) {
+        const pics = await picsOf(hwp.format);
+        if (stale()) return;
         add({
+          pics,
           id,
           name: f.name,
           size: f.size,
@@ -342,11 +350,15 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
         const asDoc = hwp.code === 'not_hwp' ? await runExtract('docx', bytes, undefined, wide) : null;
         if (asDoc === 'timeout') return failed(MF_TEXT.tooComplex);
         if (!asDoc?.ok) return failed(HWP_ERROR_TEXT[hwp.code] ?? MF_TEXT.hwp);
-        add(docxChosen(id, f, asDoc.text, asDoc.stats, asDoc.warnings, max));
+        const pics = await picsOf('docx');
+        if (stale()) return;
+        add({ ...docxChosen(id, f, asDoc.text, asDoc.stats, asDoc.warnings, max), pics });
       } else if (doc && !doc.ok) {
         return failed(hwp && hwp.code !== 'not_hwp' ? HWP_ERROR_TEXT[hwp.code] : (DOC_ERROR_TEXT[doc.code] ?? doc.message));
       } else if (doc?.ok) {
-        add(docxChosen(id, f, doc.text, doc.stats, doc.warnings, max));
+        const pics = await picsOf('docx');
+        if (stale()) return;
+        add({ ...docxChosen(id, f, doc.text, doc.stats, doc.warnings, max), pics });
       }
     } else {
       add({ id, name: f.name, size: f.size, kind: p.kind, file: f });
@@ -491,6 +503,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       h('p', {}, h('strong', {}, rules() === 'new' ? `${i + 1}. ` : `${MF_TEXT.chosen}: `), `${c.name} (${sizeText(c.size)})`),
       c.note ? h('p', { class: 'adm-help', 'data-mf-chosen-note': '' }, c.note) : null,
       c.warnings?.length ? h('ul', { class: 'adm-help', 'data-mf-chosen-warn': String(c.warnings.length) }, c.warnings.map((w) => h('li', {}, w))) : null,
+      c.pics && (c.pics.images.length || c.images) ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, docImagesLine(c.pics)) : null,
       c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, MF_FILES_TEXT.docImages) : null,
       c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, MF_TEXT.hwpSkip) : null,
       h('p', { class: 'adm-help' }, c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote}` : MF_TEXT.fileNote),
