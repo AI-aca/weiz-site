@@ -189,6 +189,13 @@ export async function main(argv, deps = {}) {
         log(`${item.key}: 이미 끝남 — 건너뜀(글 ${state.posts[sKey]})`);
         continue;
       }
+      // 판 막이에 이미 걸렸으면 임시 글 · 일정 · 사진도 만들지 않고 멈춘다(부르지 못할 건에 운영 쓰기를 하지 않게)
+      const pre = guard({ ...totals, caseCalls: 0 });
+      if (!pre.ok) {
+        stopped = pre.why;
+        log(`알림: ${item.key} — 부르지 않음: ${pre.why}`);
+        break;
+      }
       // 끝나지 않은 건은 앞 글을 다시 쓰지 않고 새 임시 글로(앞 글은 지우지 않고 abandoned 에 남김)
       if (state.posts[sKey]) {
         state.abandoned ??= {};
