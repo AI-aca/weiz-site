@@ -40,6 +40,7 @@ import {
   showSummary,
   SUBMIT_NOTICE,
   fillWaitMs,
+  waitBeforeSend,
   summaryEvent,
   summaryRows,
   syncSchedule,
@@ -410,12 +411,20 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     const wait = value(form, 'website').trim() === '' ? fillWaitMs(loadedAt, Date.now()) : 0;
     if (wait > 0) {
       sending = true;
-      lockSubmit(true, SUBMIT_NOTICE.waitLabel);
-      setNotice(SUBMIT_NOTICE.waiting);
-      await new Promise((res) => setTimeout(res, wait));
-      setNotice('');
-      lockSubmit(false, SUBMIT_NOTICE.waitLabel);
+      // 기다리는 동안 칸 잠금 · 기다리는 사이 창을 닫았거나(닫기 · Esc · 뒤로 · 다른 글) 쪽을 떠났으면 보내지 않음(PR #295 채점 B1)
+      const go = await waitBeforeSend(form, wait, {
+        stillMine: opts.stillMine,
+        onStart: () => {
+          lockSubmit(true, SUBMIT_NOTICE.waitLabel);
+          setNotice(SUBMIT_NOTICE.waiting);
+        },
+        onEnd: () => {
+          setNotice('');
+          lockSubmit(false, SUBMIT_NOTICE.waitLabel);
+        },
+      });
       sending = false;
+      if (!go) return;
     }
     const now = Date.now();
     // 1분 안에 같은 예약만 막는다 — 다른 화면에서 보낸 것도 견준다(세 예약 화면과 같음, 방문자 점검 1220 가-1)

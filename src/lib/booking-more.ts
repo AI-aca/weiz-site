@@ -91,6 +91,40 @@ export function fillWaitMs(loadedAt: number, now: number): number {
   return left > 0 ? Math.min(left, MIN_FILL_MS) : 0;
 }
 
+/**
+ * 3초 안 누름의 기다림(fillWaitMs 만큼) — 네 예약 곳이 같은 길을 쓴다.
+ * - 기다리는 동안 양식 칸을 모두 잠근다(고친 값이 반영되지 않는 일이 없게 — 기다리기 전에 읽은 값이 그대로 나간다). 끝나면 잠근 칸만 푼다.
+ * - 기다리는 사이 쪽을 떠났거나(pagehide — 뒤로 가기 캐시로 돌아와도), 양식이 화면에서 사라졌거나(창 닫기 · Esc · 뒤로 · 다른 글),
+ *   부르는 쪽이 더는 제 것이 아니라고 하면(stillMine) false — 보내지 않는다(PR #295 채점 B1).
+ */
+export async function waitBeforeSend(
+  form: HTMLFormElement,
+  wait: number,
+  opts: { stillMine?: () => boolean; onStart?: () => void; onEnd?: () => void } = {},
+): Promise<boolean> {
+  let left = false;
+  const onHide = () => {
+    left = true;
+  };
+  window.addEventListener('pagehide', onHide);
+  const locked: (HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement)[] = [];
+  for (const el of form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>('input, select, textarea, button')) {
+    if (el.disabled || el.matches('[data-submit]')) continue;
+    el.disabled = true;
+    locked.push(el);
+  }
+  opts.onStart?.();
+  try {
+    await new Promise((res) => setTimeout(res, wait));
+  } finally {
+    window.removeEventListener('pagehide', onHide);
+    for (const el of locked) el.disabled = false;
+    opts.onEnd?.();
+  }
+  const onScreen = form.isConnected && !form.hidden && form.getClientRects().length > 0;
+  return !left && onScreen && (opts.stillMine?.() ?? true);
+}
+
 /** 스팸 1단계에 걸렸을 때: 네 예약 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 예약 창)이 같은 말을 쓴다 */
 export const SUBMIT_NOTICE = {
   /** 3초 안에 누름 — 기다렸다 저절로 보낸다(양식 위 안내 줄 role="status" 로 화면 읽기 도구에도 전함) */

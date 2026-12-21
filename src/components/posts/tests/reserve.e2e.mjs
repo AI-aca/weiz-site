@@ -1552,6 +1552,42 @@ test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창)
   }
 });
 
+// 3초 안에 누르고 기다리는 사이 떠나면 보내지 않는다(PR #295 채점 B1): 글 안 창은 [닫기] · Esc · 뒤로, 페이지 양식은 다른 쪽으로 갔다가 뒤로(뒤로 가기 캐시로 돌아와도 늦게 나가지 않음).
+// 기다리는 동안 칸은 잠긴다(고친 값이 반영되지 않는 일이 없게)
+test('예약 네 곳: 3초 안에 누르고 기다리는 사이 창 닫기 · Esc · 뒤로 · 다른 쪽으로 가면 보내지 않음(돌아와도 0건) · 기다리는 동안 칸 잠금 · 360 · 1280', async () => {
+  const cases = [
+    ...['close', 'esc', 'back'].map((how) => ({ place: FIVE.find((p) => p.key === 'post'), how })),
+    ...['hub', 'center', 'reserve'].map((key) => ({ place: FIVE.find((p) => p.key === key), how: 'leave' })),
+  ];
+  for (const width of [360, 1280]) {
+    for (const { place, how } of cases) {
+      const where = `${place.name} ${how} ${width}`;
+      const { page, form, context, posts } = await openFive(place, 'test', {}, { width, fast: true });
+      await form.locator('[data-submit]').click();
+      await form.locator('[data-form-notice]').waitFor({ state: 'visible' });
+      assert.equal(await form.locator('[data-submit]').isDisabled(), true, where);
+      // 기다리는 동안 칸 잠금(보냄 0건을 먼저 보고, 잠금은 끝에 단언)
+      const lock = [await form.locator('[name="student_name"]').isDisabled(), await form.locator('[name="preferred_date"]').isDisabled()];
+      if (how === 'leave' && width === 360) await shot(page, `wait-lock-${place.key}-360.png`);
+      if (how === 'close') await page.locator('dialog.pmodal .pmodal__btn--close').click();
+      else if (how === 'esc') await page.keyboard.press('Escape');
+      else if (how === 'back') await page.goBack();
+      else {
+        await page.goto(`${BASE}/results/`);
+        await page.waitForTimeout(500);
+        await page.goBack();
+      }
+      // 남은 시간(3초 안)보다 넉넉히 기다린다
+      await page.waitForTimeout(4_500);
+      assert.equal(posts.length, 0, `${where}: 떠났는데 접수됨`);
+      assert.deepEqual(lock, [true, true], `${where}: 기다리는 동안 이름 · 날짜 칸 잠금`);
+      if (how === 'leave' && width === 360) await shot(page, `wait-left-${place.key}-360.png`);
+      if (how === 'close' && width === 360) await shot(page, 'wait-closed-post-360.png');
+      await context.close();
+    }
+  }
+});
+
 // 예약 안내 단추 꼴(총괄 결정, PR #286 재채점 B2): 768 미만은 실패 안내 · 접수 뒤 모두 줄 꽉(오른쪽 빈 곳 ≤ 상자 오른쪽 안쪽 여백 + 테두리 —
 // 상자 여백이 달라 px 는 다를 수 있다), 768 이상은 둘이 같은 폭(±1px). 글 안 창은 768 미만에서 화면을 거의 채우고 그 위에서는 560px 넘게 넓다
 test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창) [센터 전화 걸기]: 768 미만 둘 다 줄 꽉, 768 이상 같은 폭 — 320 · 360 · 412 · 540 · 768 · 1280(PR #286 채점 B1 · B2)', async () => {
