@@ -647,15 +647,16 @@ await admin.rpc('ai_run_finish', { p_run_id, p_outcome: 'passed', p_output_maske
 ### 배포(승인 지점 A3 — 2026-12-09 가짜 응답 방식으로 올림)
 
 ```
-npx --no-install supabase secrets set AI_WRITE_MODE=fake --project-ref <ref> --yes                # 키 아님
-npx --no-install supabase functions deploy ai-write --project-ref <ref> --use-api --yes           # verify_jwt 켠 채로
+npx --no-install supabase secrets set AI_WRITE_MODE=fake --remote=<ref> --yes                # 키 아님
+npx --no-install supabase functions deploy ai-write --remote=<ref> --use-api --yes           # verify_jwt 켠 채로
 ```
 
-- 2026-12-09 위 두 명령으로 올렸다(CLI 3.5.0, Docker 없이 API 배포). 에이전트 실행에서는 CLI 가 `--yes` 없이 바꾸지 않는다. 올라간 파일: `ai-write` 9개 중 시험 파일을 뺀 `index · handler · request · config · prompt · gemini · errors · fake` 와 `_shared` 의 `ai-guard · text-guard · privacy-patterns · content-rules · prompt-marker`. 함수 상태 ACTIVE, `verify_jwt` true, 첫 요청에 함수가 떴다(로그 "booted").
+- 명령 꼴: 지금 CLI(3.6.0)는 `--remote=<ref>` 꼴이다(2026-12-21 총괄이 `secrets set` · `functions deploy` · `db query --read-only` 를 이 꼴로 실행 — `--project-ref` 는 `secrets set` 에서 실패). 운영 DB 읽기 조회는 `npx --no-install supabase db query --remote=<ref> --read-only -f <파일>`.
+- 2026-12-09 에는 같은 두 명령을 그때 CLI(3.5.0)의 `--project-ref <ref>` 꼴로 올렸다(Docker 없이 API 배포). 에이전트 실행에서는 CLI 가 `--yes` 없이 바꾸지 않는다. 올라간 파일: `ai-write` 9개 중 시험 파일을 뺀 `index · handler · request · config · prompt · gemini · errors · fake` 와 `_shared` 의 `ai-guard · text-guard · privacy-patterns · content-rules · prompt-marker`. 함수 상태 ACTIVE, `verify_jwt` true, 첫 요청에 함수가 떴다(로그 "booted").
 - 그때 비밀 값: Supabase 자동 값 7개(`SUPABASE_URL` · `SUPABASE_ANON_KEY` · `SUPABASE_SERVICE_ROLE_KEY` · `SUPABASE_DB_URL` · `SUPABASE_JWKS` · `SUPABASE_PUBLISHABLE_KEYS` · `SUPABASE_SECRET_KEYS`) + `AI_WRITE_MODE`. `GEMINI_API_KEY` · `AI_WRITE_TEMPLATES` · `AI_WRITE_THINKING_LEVEL` · `ADMIN_ALLOWED_ORIGINS` 는 넣지 않았다 → 학급개설안내만 열림, 생각 정도 high, **모든 출처 허용**(`Access-Control-Allow-Origin: *` — 토큰 · 관리자 확인은 그대로. 도메인이 정해지면 `ADMIN_ALLOWED_ORIGINS` 를 넣는다).
 - 로그인 없이 확인(공개 publishable 키만): Authorization 없음 → 게이트웨이 401 `{"code":"UNAUTHORIZED_NO_AUTH_HEADER","message":"Missing authorization header"}` / apikey 만 → 함수 401 `reason auth · code no_token` / publishable 키를 Bearer 로 → 함수 401 `reason auth · code bad_token` / OPTIONS → 204, `Access-Control-Allow-Origin: *` · `Allow-Methods: POST, OPTIONS` / GET → 405 `reason input · code method`. 화면(`src/lib/admin/ai-write.ts` readResponse)은 401 이면 본문 모양과 상관없이 `auth`(로그인 만료)로 읽는다. 응답 · 함수 로그에 키 값 · 프롬프트 표시 글자 · DB 오류 문구 없음(게이트웨이 요청 기록에는 Supabase 가 남기는 공개 키 앞부분 칸이 있다). 확인 뒤 `ai_runs` 0줄(거절된 요청은 기록을 만들지 않음), `ai_limits` `1 · null · null · null · 3 · false` 그대로.
 - **`ai_limits` 가 꺼져 있는 동안은 로그인한 관리자가 불러도 `ai_off` → reason `off`**("지금은 AI 글 만들기를 쓸 수 없습니다")이고 기록도 생기지 않는다. 가짜 응답으로 통과 · 걸림 화면을 보려면 원장님이 SQL Editor 에서 숫자 셋을 넣고 켠다(가짜 호출도 `mode = 'fake'` 줄로 `ai_runs` 에 영구히 남는다).
-- 내리기: 바로 끄기 = `npx --no-install supabase secrets set AI_WRITE_MODE=off --project-ref <ref> --yes`(다시 배포 없이 reason `off`) 또는 `ai_limits.enabled = false`. 함수 지우기 = `npx --no-install supabase functions delete ai-write --project-ref <ref> --yes`(화면은 404 를 `off` 로 읽는다). 기록 `ai_runs` 는 어느 쪽이든 남는다.
+- 내리기: 바로 끄기 = `npx --no-install supabase secrets set AI_WRITE_MODE=off --remote=<ref> --yes`(다시 배포 없이 reason `off`) 또는 `ai_limits.enabled = false`. 함수 지우기 = `npx --no-install supabase functions delete ai-write --remote=<ref> --yes`(화면은 404 를 `off` 로 읽는다. `functions delete` 의 `--remote` 꼴은 실행해 보지 않아 미확인 — 먼저 `--help`). 기록 `ai_runs` 는 어느 쪽이든 남는다.
 
 - 비밀 값 이름: `AI_WRITE_MODE`(필수, 기본 off) · `GEMINI_API_KEY`(live 때, 원장님이 대시보드에서 직접) · `AI_WRITE_TEMPLATES`(선택) · `AI_WRITE_THINKING_LEVEL`(선택) · `ADMIN_ALLOWED_ORIGINS`(선택, invite-admin 과 같은 값). `SUPABASE_URL` · `SUPABASE_ANON_KEY` · `SUPABASE_SERVICE_ROLE_KEY` 는 Supabase 가 넣는다.
 - 확인됨(2026-12-09): `--use-api` 가 `../_shared` 를 함께 올림(배포 출력 파일 목록), `npm:@supabase/supabase-js@2.119.2` 를 받아 함수가 뜸. 미확인: 로그인한 관리자 요청(가짜 통과 · 걸림 · 자기 센터 거절)은 원장님이 관리자 화면에서 직접 확인한다.

@@ -149,7 +149,7 @@
 | 2 | 저장소 관리자(GitHub 조직 권한) | fine-grained 토큰 발급: 저장소 `AI-aca/weiz-site` 하나만, 권한 **Contents: Read and write**, 만료일 지정(예: 1년). 토큰 값은 바로 4번에 넣고 어디에도 적지 않는다. 만료일을 달력에 적는다 |
 | 3 | 개발 담당 | 긴 무작위 문자열 하나 만들기(`REBUILD_WEBHOOK_SECRET`) |
 | 4 | Supabase 프로젝트 관리자 | Edge Functions → Secrets 에 `GITHUB_DISPATCH_TOKEN`(2번), `REBUILD_WEBHOOK_SECRET`(3번) |
-| 5 | 개발 담당 | `supabase functions deploy rebuild-site --no-verify-jwt --project-ref <ref>` (JWT 검사를 끄고 공유 비밀 값으로 확인. 웹훅이 관리자 키를 싣지 않게) |
+| 5 | 개발 담당 | `npx --no-install supabase functions deploy rebuild-site --no-verify-jwt --remote=<ref> --use-api --yes`(CLI 3.6.0 꼴 — `--project-ref` 는 쓰지 않음, docs/07 "배포"). JWT 검사를 끄고 공유 비밀 값으로 확인(웹훅이 관리자 키를 싣지 않게) |
 | 6 | 개발 담당 | 시험: `curl -X POST https://<ref>.supabase.co/functions/v1/rebuild-site -H "x-rebuild-secret: <3번>" -d '{"type":"MANUAL"}'` → 202 · Actions 에 Deploy 실행이 생기되 `AUTO_DEPLOY` 가 없으면 build 가 건너뜀(skipped) |
 | 7 | 저장소 관리자 | Variables 에 `AUTO_DEPLOY` = `true` |
 | 8 | Supabase 프로젝트 관리자 | Database → Webhooks → 새 웹훅: 표 `posts`, 이벤트 Insert·Update·Delete, 종류 HTTP Request(POST) → 함수 주소, 머리글 `x-rebuild-secret: <3번>`, `Content-Type: application/json`. 같은 방식으로 `centers`·`events`·`result_entries`·`result_settings`(모두 5개 — `decide.ts` STATIC_TABLES. 옛 `results` 는 걸지 않는다) |
