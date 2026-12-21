@@ -1935,3 +1935,126 @@ test('360px 워드 속 그림(포스터 · 사람 사진 · 사물 사진): 글�
   assert.equal(await page.locator('.adm-photo[data-status="ready"]').count(), 2, '글로 옮긴 그림은 올리지 않음');
   await page.context().close();
 });
+
+// ── 원장님 요구 2026-12-22 "1. 소식 문장까지 알아서. 사진도 필요하면 알아서 인물사진은 확인 후 얼굴 가림" — 소식지 AI 소식 문장 · 사진 칸(C1 화면) ─────────────
+// 서버(ai-write newsletter 틀)는 PR #310 — 응답 모양은 그 보고서(reviews/newsletter-ai-1222 "화면이 부를 요청 · 응답") 그대로 흉내 낸다
+const NL_INTRO = '[가짜] 송도센터 소식을 전해 드립니다. 새 학기를 앞두고 수업 준비를 시작합니다.';
+const NL_NEWS = { card: null, title: '[가짜] 새 학기 준비', desc: '[가짜] 새 학기 수업을 준비합니다. 교재는 센터에서 나눠 드립니다.' };
+function nlWriteFn(mode = 'ok') {
+  const calls = [];
+  const fn = async (body) => {
+    calls.push(body);
+    if (mode === 'off') return { ok: false, reason: 'off', code: 'template_closed', message: '이 틀은 아직 열리지 않았습니다.' };
+    if (body.step === 'first')
+      return {
+        ok: true, kind: 'questions', run_id: 801, tries_left: null, masked: 0, mode: 'fake', suspects: [], name_suspects: [], dropped: { questions: 0, choices: 0 },
+        questions: [
+          { id: 'q1', text: '[가짜] 새 학기 준비물이 있습니까?', choices: ['[가짜] 교재만', '[가짜] 없음'] },
+          { id: 'q2', text: '[가짜] 이번에 강조할 수업이 있습니까?', choices: [] },
+        ],
+      };
+    return {
+      ok: true, kind: 'draft', run_id: 802, intro: NL_INTRO, body: NL_INTRO, news: [NL_NEWS],
+      evidence: [{ where: 'intro', text: NL_INTRO, from: ['e1'] }, { where: 'news1', text: NL_NEWS.desc, from: ['a1'] }],
+      allowed: [], checks: { passed: true, hits: [] }, name_suspects: [], dropped: { questions: 0, choices: 0 }, tries_left: null, masked: 0, mode: 'fake', suspects: [],
+    };
+  };
+  fn.calls = calls;
+  return fn;
+}
+/** 사진 자료 → 소식지 → 글 만들기(노란 칸은 [맞음]) */
+async function toNewsletter(page, nlFn) {
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn({ build: true }), 'ai-write': nlFn } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 이달 일정.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+  await page.locator('[data-mf-chosen="image"]').waitFor();
+  await page.getByLabel('메모 붙여넣기').fill(`[가짜] 새 학기 개강 준비를 합니다. 문의 ${PHONE}`);
+  await readOn(page);
+  await stage(page, 'kind');
+  await page.locator('[data-mf-keep]').click();
+  await stage(page, 'check');
+  assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-template'), 'newsletter');
+  const all = page.locator('[data-mf-ok-all]');
+  if (await all.count()) await all.click();
+  await toWrite(page);
+  return log;
+}
+
+for (const width of [360, 1280]) {
+  test(`${width}px 소식지 AI 소식 문장: 자료 글 · 일정으로 부름(날짜 · 전화 안 보냄) → 한 번 묻기(고름 · 건너뛰기) → 머리말 · 새 소식 카드 [이 문장 쓰기] → 사진 후보는 소식지 사진 칸에서 가리기 거쳐 → 임시저장`, async () => {
+    const page = await newPage(width);
+    const nlFn = nlWriteFn();
+    const log = await toNewsletter(page, nlFn);
+    const sec = page.locator('[data-nl-ai]');
+    await sec.waitFor();
+    assert.match(await sec.locator('[data-nl-ai-source]').textContent(), /^자료로 만들기에서 넘겨받은 자료 글 [\d,]+자를 함께 보냅니다\.$/);
+    assert.equal(await page.locator('[data-doc-pics-unused]').count(), 0, '소식지도 사진 후보를 쓴다');
+    assert.equal(await page.locator('[data-doc-pics]').getAttribute('data-doc-pics'), '1');
+    await sec.locator('[data-nl-ai-memo]').fill('[가짜] 새 학기 준비를 강조해 주세요');
+    await sec.locator('[data-nl-ai-make]').click();
+    // 처음 부르기: 틀 · 달 · 일정(제목 · 종류만 — 날짜 칸 없음) · 자료 글(가린 글) · 메모
+    const ask = page.locator('[data-nl-ai-ask]');
+    await ask.waitFor();
+    const first = nlFn.calls[0];
+    assert.deepEqual([first.template, first.step, first.center_id, first.post_id, first.data.month], ['newsletter', 'first', 'songdo', null, '2027-03']);
+    assert.ok(first.data.events.length >= 1 && first.data.events.every((e) => !('start' in e) && !('end' in e)), JSON.stringify(first.data.events));
+    assert.ok(first.data.source.includes('새 학기 개강 준비') && !first.data.source.includes(PHONE), first.data.source);
+    assert.equal(first.memo, '[가짜] 새 학기 준비를 강조해 주세요');
+    assert.equal(first.data.answers, undefined);
+    assert.equal(await ask.getAttribute('data-nl-ai-ask'), '2');
+    await checkScreen(page, `소식지 AI 물음 ${width}`, width);
+    await shot(page, `60-nl-ask-${width}.png`);
+    await ask.locator('[data-nl-ai-q="q1"] [data-nl-ai-choice="[가짜] 교재만"]').click();
+    await ask.locator('[data-nl-ai-skip="q2"]').click();
+    await page.locator('[data-nl-ai-answer]').click();
+    const result = page.locator('[data-nl-ai-result="passed"]');
+    await result.waitFor();
+    // 물음은 한 번만: 두 번째 부르기는 answers(고른 답 · 건너뛴 답 null)
+    const second = nlFn.calls[1];
+    assert.equal(second.step, 'answers');
+    assert.deepEqual(second.data.answers.map((a) => [a.id, a.answer]), [['q1', '[가짜] 교재만'], ['q2', null]]);
+    assert.equal(nlFn.calls.length, 2);
+    assert.equal(await page.locator('[data-nl-ai-ask]').count(), 0, '다시 묻지 않음');
+    assert.equal(await result.locator('[data-nl-ai-intro]').textContent(), NL_INTRO);
+    assert.equal(await result.locator('[data-nl-ai-card="new"]').count(), 1);
+    await shot(page, `61-nl-draft-${width}.png`);
+    await page.locator('[data-nl-ai-use]').click();
+    await page.locator('[data-nl-ai-note]').waitFor();
+    assert.match(await page.locator('[data-nl-ai-note]').textContent(), /^머리말과 소식 카드 1개\(새 카드 1개 포함\)에 넣었습니다\./);
+    assert.equal(await page.locator('textarea[data-nl-intro]').inputValue(), NL_INTRO);
+    // 사진 후보 → 소식지 사진 칸에서 가리기를 거쳐야만 올라감
+    const pics = page.locator('[data-doc-pics]');
+    await pics.locator('[data-doc-pic="0"]').check();
+    await pics.locator('[data-doc-pics-use]').click();
+    await waitMask(page);
+    assert.equal(storageUploads(log).length, 0, '가리기 전에 올림');
+    await confirmMask(page);
+    await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 1 && !document.querySelector('.adm-photo[data-status="working"]'), null, { timeout: 60_000 });
+    await checkScreen(page, `소식지 머리말 · 사진 ${width}`, width);
+    await shot(page, `62-nl-photo-${width}.png`);
+    await page.getByRole('button', { name: '임시저장' }).click();
+    await page.getByText('임시저장했습니다', { exact: false }).first().waitFor();
+    const saved = log.filter((l) => l.table === 'posts' && (l.method === 'POST' || l.method === 'PATCH')).at(-1).body;
+    assert.equal(saved.template, 'newsletter');
+    assert.equal(saved.body, NL_INTRO);
+    assert.equal(saved.images.length, 1);
+    assert.deepEqual(saved.template_data.photo_checks.map((c) => c.url), saved.images.map((i) => i.url), '가림 기록');
+    assert.ok(saved.template_data.cards.some((c) => c.title === NL_NEWS.title && c.desc === NL_NEWS.desc), JSON.stringify(saved.template_data.cards));
+    await page.context().close();
+  });
+}
+
+test('360px 소식지 AI 닫힘(template_closed): 쉬운 말로 직접 쓰라고 알림 · 머리말 · 사진 칸은 그대로', async () => {
+  const page = await newPage(360);
+  const nlFn = nlWriteFn('off');
+  await toNewsletter(page, nlFn);
+  await page.locator('[data-nl-ai-make]').click();
+  const fail = page.locator('[data-nl-ai-fail]');
+  await fail.waitFor();
+  assert.equal(await fail.textContent(), 'AI 소식 문장을 지금 쓸 수 없습니다. 머리말 · 카드 설명을 직접 쓰세요.');
+  assert.equal(await page.locator('textarea[data-nl-intro]').count(), 1);
+  assert.equal(await page.locator('[data-photo-input]').count(), 1);
+  await shot(page, '63-nl-off-360.png');
+  await page.context().close();
+});

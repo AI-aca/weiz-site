@@ -289,13 +289,13 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
     await shot(page, 'exam-write-1280.png');
   });
 
-  // ── #293 채점 막힘 · 감점: 사진 칸이 없는 소식지 · 관문 종류에서 후보가 말없이 사라짐, 열 수 없는 그림 ─────────────
-  const NOT_TO = '사진 칸이 없는 소식지와 글자만 넘기는 [센터 이야기로 넘기기]로는 넘어가지 않습니다';
+  // ── 소식지도 사진 칸이 생김(원장님 요구 2026-12-22 — 예전 #293 "소식지에는 사진 칸이 없어 쓰지 않습니다" 대신 후보 상자) ─────────────
+  const NOT_TO = '글자만 넘기는 [센터 이야기로 넘기기]로는 넘어가지 않습니다';
   for (const [width, src] of [
     [360, 'shot'],
     [1280, 'docx'],
   ]) {
-    await scenario(`자료로 만들기 ${width}px ${src === 'shot' ? '스크린샷' : '그림 든 .docx'} → 소식지: ① 안내가 소식지로는 넘어가지 않는다고 말함 · ③ · 글 만들기에 "사진 후보를 쓰지 않습니다" 한 줄 · 올림 0`, async () => {
+    await scenario(`자료로 만들기 ${width}px ${src === 'shot' ? '스크린샷' : '그림 든 .docx'} → 소식지: ① 안내에 소식지 빠짐 없음 · ③ 안 씀 줄 없음 · 글 만들기 소식지 사진 칸 위에 후보 상자 · 고르기 전 올림 0`, async () => {
       const page = await newPage(width);
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn() } });
       await page.goto(`${site}/admin/make-from/`);
@@ -303,31 +303,29 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
       if (src === 'shot') {
         await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 캡처.png', mimeType: 'image/png', buffer: await pic('#f4f4f4', 'png') });
         await page.locator('[data-mf-chosen="image"]').waitFor();
-        assert.ok((await page.locator('[data-mf-chosen="image"]').textContent()).includes(NOT_TO), '① 사진 · 캡처 안내가 소식지를 빼지 않음');
+        const t = await page.locator('[data-mf-chosen="image"]').textContent();
+        assert.ok(t.includes(NOT_TO) && !t.includes('사진 칸이 없는 소식지'), '① 사진 · 캡처 안내');
       } else {
         await page.locator('[data-mf-file]').setInputFiles(files.docx);
         await page.locator('[data-mf-doc-pics]').waitFor();
-        assert.ok((await page.locator('[data-mf-doc-pics]').textContent()).includes(NOT_TO), '① 문서 그림 안내가 소식지를 빼지 않음');
+        const t = await page.locator('[data-mf-doc-pics]').textContent();
+        assert.ok(t.includes(NOT_TO) && !t.includes('사진 칸이 없는 소식지'), '① 문서 그림 안내');
       }
       await shot(page, `nl-input-${width}.png`);
       const n = src === 'shot' ? '1' : '2';
       await pickKind(page, 'newsletter');
-      const check = page.locator('[data-mf-pics-unused]');
-      assert.equal(await check.count(), 1, '③ 에 후보를 쓰지 않는다는 줄이 없음');
-      assert.equal(await check.getAttribute('data-mf-pics-unused'), n);
-      assert.equal(await check.textContent(), `소식지에는 사진 칸이 없어 자료 그림 ${n}장(사진 후보)을 쓰지 않습니다. 사진을 쓰려면 사진 칸이 있는 다른 종류를 고르세요.`);
+      assert.equal(await page.locator('[data-mf-pics-unused]').count(), 0, '③ 에 후보를 쓰지 않는다는 줄');
       // 자료에 날짜가 없으면 소식지 달을 고른다
       const month = page.locator('[data-mf-nl-month]');
       if ((await month.count()) && !(await month.inputValue())) await month.fill('2026-12');
       await shot(page, `nl-check-${width}.png`);
       await page.locator('[data-mf-next]').click();
       await page.locator('[data-write-step="info"]').waitFor();
-      const note = page.locator('[data-doc-pics-unused]');
-      await note.waitFor();
-      assert.equal(await note.getAttribute('data-doc-pics-unused'), n);
-      assert.match(await note.textContent(), /^소식지에는 사진 칸이 없어 자료 그림 \d장\(사진 후보\)을 쓰지 않습니다\./);
-      assert.equal(await page.locator('[data-doc-pics]').count(), 0);
-      await checkScreen(page, `소식지 후보 알림 ${width}`, width);
+      const box = page.locator('[data-doc-pics]');
+      await box.waitFor();
+      assert.equal(await box.getAttribute('data-doc-pics'), n);
+      assert.equal(await page.locator('[data-doc-pics-unused]').count(), 0);
+      await checkScreen(page, `소식지 사진 후보 ${width}`, width);
       await shot(page, `nl-write-${width}.png`);
       assert.equal(uploads(log).length, 0, '소식지인데 올림');
     });
