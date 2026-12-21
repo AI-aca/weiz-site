@@ -1,0 +1,110 @@
+/**
+ * 자료로 만들기 → 글 만들기 화면의 AI(수업 살펴보기 · 학습노트 · 센터 이모저모 · 통합 입시정보)로 넘기기
+ * (원장님 요구 2026-12-22 "모든 작성글은 … 업로드를 하면 AI가 알아서 분석해서 알아서 예쁘게 올려주는 형태").
+ *
+ *   글자: 읽은 자료 글(가린 뒤 — 보낸 그대로) → 그 화면의 [AI 에게 전할 말](메모). 입시정보는 [참고할 글]. 상한을 넘으면 잘랐다고 알린다.
+ *     자료 글이 없으면(PDF · 사진만) AI 가 읽어 정리한 제목 · 요점 · 문단(검사를 통과한 것만 — composeText).
+ *   사진: 넣은 사진 · 캡처 · 문서 속 그림 → 그 화면 사진 칸 위 "사진 후보"(write.ts docPhotoBox). 고른 장만 장마다 얼굴 가리기를 거쳐 올라간다
+ *     (photos.addFiles mask — 가리기 화면을 닫으면 그 장은 올리지 않는다. 건너뛰는 길 없음).
+ *   필수 한 줄(어떤 수업 · 좋은 점 · 이모저모 첫 줄)은 채우지 않는다 — 그 화면의 기존 검사 · 되묻기가 맡는다.
+ *   입시정보: 분류(자료 낱말) · 어떤 내용(AI 제목) · 일정(읽은 날짜 줄) · 요점(읽은 요점)을 칸에 넣고, 학교 칸은 비운다(읽은 학교 목록이 없다).
+ *
+ * 화면 · DOM · 서버에 기대지 않는 순수 함수(node --test: __tests__/make-from-pass.test.ts).
+ */
+import { ADMISSION_INFO_LIMITS } from '../post-template.ts';
+import { ADMISSION_CATEGORIES } from '../posts.ts';
+import { AI_INPUT_LIMITS } from '../ai-guard.ts';
+import { cutText } from './text-decode.ts';
+import { composeText, type MfExtracted } from './make-from-read.ts';
+
+/** 입시정보 [참고할 글] 상한(editor/admission-fields.ts ADM_REFERENCE_MAX 와 같다 — 시험이 맞춰 본다) */
+export const PASS_REFERENCE_MAX = 2500;
+/** 메모 상한(글 만들기 AI 메모 — ai-guard.ts AI_INPUT_LIMITS.memo) */
+export const PASS_MEMO_MAX = AI_INPUT_LIMITS.memo;
+
+const n = (v: number) => v.toLocaleString('en-US');
+
+export const PASS_TEXT = {
+  /** 관문 상자: 넘어가는 것 */
+  gatePass: '자료의 글자는 그 화면의 [AI 에게 전할 말]로, 넣은 사진 · 문서 속 그림은 사진 후보로 넘어갑니다. 사진은 고른 장마다 얼굴 가리기를 거쳐 올라갑니다.',
+  /** PDF 는 이 기기에서 글자를 뽑지 못한다(① 읽기 전 넘기기) */
+  gatePdf: 'PDF 는 이 기기에서 글자를 뽑지 못해 넘어가지 않습니다. 먼저 [자료 읽기]로 읽게 하려면 위 종류를 "모름"으로 두세요.',
+  /** 넘겨받은 글 만들기 화면 맨 위 */
+  note: (pics: number) => `자료로 만들기에서 가져온 글자를 [AI 에게 전할 말]에 넣었습니다.${pics ? ` 사진 후보 ${pics}장은 사진 칸 위에서 고르면 장마다 얼굴 가리기를 거쳐 올라갑니다.` : ''}`,
+  noteAdmission: '자료로 만들기에서 읽은 분류 · 어떤 내용 · 일정 · 요점을 칸에 넣고, 자료 글은 [참고할 글]에 넣었습니다. 맞는지 확인해 주세요.',
+  memoCut: (chars: number, max: number) => `자료 글 ${n(chars)}자 가운데 앞 ${n(max)}자만 넣었습니다(이 칸은 ${n(max)}자까지). 필요한 부분만 남겨 고쳐 주세요.`,
+} as const;
+
+/** 넘길 자료 글: 보낸 자료 글(가린 뒤), 없으면 AI 가 정리한 글(검사 통과분) */
+export function passSource(x: MfExtracted | null, sent: string, passed: boolean): string {
+  if (sent.trim()) return sent.trim();
+  if (!x) return '';
+  const t = composeText(x, passed, { dates: true });
+  return [t.title, t.summary, t.body].map((s) => s.trim()).filter(Boolean).join('\n\n');
+}
+
+/** 칸 상한에 맞춰 자르고, 잘랐으면 알림 한 줄 */
+export function passCut(text: string, max: number): { text: string; note: string } {
+  const c = cutText(text, max);
+  return { text: c.text, note: c.cut ? PASS_TEXT.memoCut(c.length, max) : '' };
+}
+
+/** 입시정보 분류: 자료에 가장 많이 나온 분류 낱말(영재학교 · 과학고 · 영재교육원). 같은 수로 갈리거나 없으면 '' — 되묻기가 묻는다 */
+export function admissionCategoryFrom(text: string): string {
+  const count = (re: RegExp) => (text.match(re) ?? []).length;
+  const scores = [
+    ['영재학교', count(/영재학교/g)],
+    ['과학고', count(/과학고(?:등학교)?/g)],
+    ['영재교육원', count(/영재교육원/g)],
+  ] as const;
+  const best = [...scores].sort((a, b) => b[1] - a[1]);
+  if (!best[0][1] || best[0][1] === best[1][1]) return '';
+  return ADMISSION_CATEGORIES.includes(best[0][0]) ? best[0][0] : '';
+}
+
+/** 사람이 적은 분류 → 네 값(영재학교 · 과학고 · 영재교육원 · 일반) 가운데 하나. 맞는 낱말이 없으면 '' */
+export function admissionCategoryOf(v: string): string {
+  const s = v.replace(/\s+/g, '');
+  if (!s) return '';
+  if (ADMISSION_CATEGORIES.includes(s)) return s;
+  if (/영재교육원/.test(s)) return '영재교육원';
+  if (/영재학교|영재고/.test(s)) return '영재학교';
+  if (/과학고|과고/.test(s)) return '과학고';
+  if (/일반|그밖|기타/.test(s)) return '일반';
+  return '';
+}
+
+export interface AdmissionPass {
+  category: string;
+  templateData: { topic: string; schools: string[]; schedules: { label: string; start_date: string; end_date: string; time: string; note: string }[]; points: string[]; source_name: string; source_url: string };
+  reference: string;
+  note: string;
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const fieldText = (f: { value: string | string[]; status: string } | undefined): string => (f && f.status !== 'empty' && typeof f.value === 'string' ? f.value.trim() : '');
+
+/**
+ * 입시정보 칸(admission-fields.ts AdmissionRaw 모양) · 분류 · 참고 글. 칸 상한을 넘는 값은 넣지 않는다(자르지 않음 — 뜻이 바뀌지 않게).
+ * 문장 검사에 걸린 결과(passed=false)면 AI 가 쓴 제목 · 요점은 넣지 않는다.
+ */
+export function admissionFrom(x: MfExtracted, sent: string, passed: boolean): AdmissionPass {
+  const L = ADMISSION_INFO_LIMITS;
+  const fits = (s: string, max: number) => s !== '' && [...s].length <= max;
+  // 되묻기 답(사람 값)이 먼저, 없으면 AI 제목
+  const topic = fieldText(x.facts.adm_topic) || (passed && fits(x.title.trim(), L.topic) ? x.title.trim() : '');
+  const points = passed ? x.points.map((p) => p.text.trim()).filter((p) => fits(p, L.point)).slice(0, L.points) : [];
+  const schedules = x.facts.dates
+    .map((d) => ({ label: fieldText(d.label), date: fieldText(d.date) }))
+    // 날짜만 읽고 "무엇"을 못 읽은 줄도 넣는다 — 글 만들기 검사가 "무엇을 적어 주세요"로 그 칸을 묻는다(admission-fields.ts admissionClean)
+    .filter((d) => DATE_RE.test(d.date) && (d.label === '' || fits(d.label, L.scheduleLabel)))
+    .slice(0, L.schedules)
+    .map((d) => ({ label: d.label, start_date: d.date, end_date: '', time: '', note: '' }));
+  const ref = passCut(passSource(x, sent, passed), PASS_REFERENCE_MAX);
+  return {
+    category: admissionCategoryOf(fieldText(x.facts.adm_category)) || admissionCategoryFrom(`${sent}\n${x.title}\n${x.points.map((p) => p.text).join('\n')}`),
+    templateData: { topic, schools: [], schedules, points, source_name: '', source_url: '' },
+    reference: ref.text,
+    note: [PASS_TEXT.noteAdmission, ref.note].filter(Boolean).join(' '),
+  };
+}

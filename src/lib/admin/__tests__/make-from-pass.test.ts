@@ -1,0 +1,113 @@
+/**
+ * 자료로 만들기 → 글 만들기 AI 틀(수업 살펴보기 · 학습노트 · 센터 이모저모 · 통합 입시정보) 넘기기 시험(원장님 요구 2026-12-22 — upload-gaps B).
+ * 실행: node --test src/lib/admin/__tests__/make-from-pass.test.ts. 시험 자료는 모두 [가짜].
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ADMISSION_INFO_LIMITS } from '../../post-template.ts';
+import { AI_INPUT_LIMITS } from '../../ai-guard.ts';
+import { MF_ADMISSION, MF_TEXT, gateHref, gateWhere, kindChoices, kindToTemplate, makeFromHref, readExtracted, serverKindHint } from '../make-from-read.ts';
+import { PASS_MEMO_MAX, PASS_REFERENCE_MAX, PASS_TEXT, admissionCategoryFrom, admissionCategoryOf, admissionFrom, passCut, passSource } from '../make-from-pass.ts';
+import { askLines, beforeAsks, missingAsks } from '../make-from-ask.ts';
+import { fillAsks, withAskedLines } from '../make-from-check.ts';
+import { DOC_PHOTO_TEXT } from '../doc-images.ts';
+import { KINDS as SERVER_KINDS } from '../../../../supabase/functions/ai-extract/config.ts';
+
+const F = (value: string, status = 'ok') => ({ value, quote: value, status });
+
+test('관문 종류(수업 살펴보기 · 학습노트 · 센터 이모저모)는 글 만들기 화면으로 — 글자 · 사진이 넘어간다고 알린다', () => {
+  for (const t of ['class_look', 'study_note', 'center_misc'] as const) {
+    assert.equal(gateHref(t), `/admin/write/?template=${t}`);
+    assert.equal(gateWhere(t), '글 만들기');
+  }
+  assert.doesNotMatch(MF_TEXT.gateNoText, /넘어가지 않습니다/);
+  assert.match(MF_TEXT.gateNoText, /\[AI 에게 전할 말\].*사진 후보.*얼굴 가리기/);
+  assert.match(DOC_PHOTO_TEXT.gated(3, '수업 살펴보기'), /3장이 사진 후보로 넘어갑니다/);
+  assert.match(MF_TEXT.gateBlocked('글 만들기에서 수업 살펴보기 쓰기'), /넣은 자료를 그 화면으로 넘깁니다/);
+});
+
+test('넘길 글자: 보낸 자료 글(가린 뒤) → 없으면 AI 가 정리한 글, 메모 상한(1,000자)을 넘으면 잘랐다고 알림', () => {
+  assert.equal(PASS_MEMO_MAX, AI_INPUT_LIMITS.memo);
+  const x = readExtracted({ title: '[가짜] 겨울 실험 수업', points: [{ text: '[가짜] 자석으로 철가루 무늬를 보았습니다', quotes: [] }] });
+  assert.equal(passSource(x, '  [가짜] 보낸 글  ', true), '[가짜] 보낸 글');
+  assert.match(passSource(x, '', true), /겨울 실험 수업[\s\S]*철가루/);
+  assert.equal(passSource(null, '', true), '');
+  const long = '가'.repeat(PASS_MEMO_MAX + 10);
+  const c = passCut(long, PASS_MEMO_MAX);
+  assert.equal([...c.text].length, PASS_MEMO_MAX);
+  assert.match(c.note, /1,010자 가운데 앞 1,000자만 넣었습니다/);
+  assert.deepEqual(passCut('[가짜] 짧음', PASS_MEMO_MAX), { text: '[가짜] 짧음', note: '' });
+  assert.match(PASS_TEXT.note(2), /사진 후보 2장은 사진 칸 위에서 고르면 장마다 얼굴 가리기를 거쳐/);
+  assert.doesNotMatch(PASS_TEXT.note(0), /사진 후보/);
+});
+
+test('통합 입시정보: 원장님에게만 종류 목록에 · AI 가 입시정보로 본 자료는 일반 공지가 아니라 입시정보로 · 서버 낱말은 admission_story', () => {
+  assert.ok(kindChoices(null, true).includes(MF_ADMISSION));
+  assert.ok(kindChoices('songdo', true).includes(MF_ADMISSION), '센터를 고른 원장님도');
+  assert.ok(!kindChoices('songdo', false).includes(MF_ADMISSION), '센터 관리자는 아님');
+  assert.ok(!kindChoices(null, false).includes(MF_ADMISSION));
+  assert.deepEqual(kindToTemplate('admission_story', kindChoices(null, true)), { template: MF_ADMISSION, note: null });
+  assert.equal(kindToTemplate('admission_story', kindChoices('songdo', false)).template, 'general_notice');
+  assert.equal(serverKindHint(MF_ADMISSION), 'admission_story');
+  assert.ok((SERVER_KINDS as readonly string[]).includes(serverKindHint(MF_ADMISSION)));
+  assert.equal(serverKindHint('general_notice'), 'general_notice');
+  assert.equal(makeFromHref('admission', MF_ADMISSION), '/admin/make-from/?from=admission&kind=admission_info');
+  assert.equal(makeFromHref('story', 'class_look'), '/admin/make-from/?from=story&kind=class_look');
+  assert.equal(makeFromHref(null), '/admin/make-from/');
+});
+
+test('통합 입시정보 칸: 분류(자료 낱말) · 어떤 내용(AI 제목) · 일정(날짜 줄) · 요점, 상한을 넘는 값은 넣지 않고 학교는 비움 · 자료 글은 참고 글로', () => {
+  assert.equal(admissionCategoryFrom('[가짜] 과학고 입학전형 안내. 과학고등학교 원서 접수'), '과학고');
+  assert.equal(admissionCategoryFrom('[가짜] 영재학교 · 과학고'), '', '같은 수면 고르지 않음');
+  assert.equal(admissionCategoryFrom('[가짜] 고입 안내'), '');
+  assert.deepEqual(['영재학교', '과학고등학교', '영재교육원 선발', '그 밖', '모름', ''].map(admissionCategoryOf), ['영재학교', '과학고', '영재교육원', '일반', '', '']);
+  const x = readExtracted({
+    title: '[가짜] 2027 과학고 입학전형 요점',
+    points: [{ text: '[가짜] 1단계 서류 평가', quotes: [] }, { text: '가'.repeat(ADMISSION_INFO_LIMITS.point + 1), quotes: [] }],
+    facts: { dates: [{ date: F('2027-04-01'), label: F('[가짜] 원서 접수') }, { date: F('4월 쯤'), label: F('[가짜] 면담') }, { date: F('2027-05-01'), label: F('', 'empty') }] },
+  });
+  const a = admissionFrom(x, '[가짜] 과학고 입학전형 요강 본문', true);
+  assert.equal(a.category, '과학고');
+  assert.deepEqual(a.templateData, {
+    topic: '[가짜] 2027 과학고 입학전형 요점',
+    schools: [],
+    // 날짜 꼴이 아닌 줄은 빼고, "무엇"을 못 읽은 줄은 빈 칸으로(글 만들기 검사가 묻는다)
+    schedules: [
+      { label: '[가짜] 원서 접수', start_date: '2027-04-01', end_date: '', time: '', note: '' },
+      { label: '', start_date: '2027-05-01', end_date: '', time: '', note: '' },
+    ],
+    points: ['[가짜] 1단계 서류 평가'],
+    source_name: '',
+    source_url: '',
+  });
+  assert.equal(a.reference, '[가짜] 과학고 입학전형 요강 본문');
+  // 문장 검사에 걸렸으면 AI 제목 · 요점은 넣지 않는다
+  const b = admissionFrom(x, '[가짜] 요강', false);
+  assert.deepEqual([b.templateData.topic, b.templateData.points], ['', []]);
+  // 참고 글 상한(2,500)
+  assert.equal(PASS_REFERENCE_MAX, 2500);
+  const c = admissionFrom(x, '나'.repeat(3000), true);
+  assert.equal([...c.reference].length, PASS_REFERENCE_MAX);
+  assert.match(c.note, /3,000자 가운데 앞 2,500자만 넣었습니다/);
+});
+
+test('통합 입시정보 되묻기: 읽기 전 · 읽은 뒤 분류 · 어떤 내용이 비면 묻고, 답은 칸으로(분류는 네 값 가운데 하나)', () => {
+  assert.deepEqual(beforeAsks(MF_ADMISSION).map((a) => [a.key, a.input]), [['b.category', 'adm_category'], ['b.topic', 'text']]);
+  const empty = readExtracted({});
+  assert.deepEqual(missingAsks(empty, MF_ADMISSION, '[가짜] 요강').items.map((a) => a.key), ['ad.category', 'ad.topic']);
+  const read = readExtracted({ title: '[가짜] 영재학교 전형 안내' });
+  assert.deepEqual(missingAsks(read, MF_ADMISSION, '').items, [], '제목 · 낱말로 둘 다 앎');
+  const filled = fillAsks(empty, { 'ad.category': '영재교육원 선발', 'ad.topic': '[가짜] 겨울 선발 안내' });
+  assert.equal(filled.facts.adm_category?.value, '영재교육원');
+  assert.deepEqual(missingAsks(filled, MF_ADMISSION, '').items, []);
+  const a = admissionFrom(filled, '', true);
+  assert.deepEqual([a.category, a.templateData.topic], ['영재교육원', '[가짜] 겨울 선발 안내']);
+  // 맞는 분류가 없는 답은 넣지 않는다(다시 묻게)
+  assert.equal(fillAsks(empty, { 'ad.category': '[가짜] 무엇' }).facts.adm_category, undefined);
+  // 읽기 전 답 줄 → 빈 칸
+  const sent = `[가짜] 요강\n${askLines({ 'b.category': '과학고', 'b.topic': '[가짜] 원서 접수 안내' })}`;
+  assert.ok(sent.endsWith('분류: 과학고\n어떤 내용: [가짜] 원서 접수 안내'));
+  const y = withAskedLines(empty, sent);
+  assert.deepEqual([y.facts.adm_category?.value, y.facts.adm_topic?.value], ['과학고', '[가짜] 원서 접수 안내']);
+  assert.deepEqual(missingAsks(y, MF_ADMISSION, sent).items, []);
+});

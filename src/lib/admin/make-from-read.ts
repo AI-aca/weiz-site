@@ -105,9 +105,9 @@ export const MF_TEXT = {
   gate: (label: string, where = '글 만들기') => `${label}${topic(label)} 사진 얼굴 가리기를 거쳐야 해서 ${where} 화면에서 씁니다.`,
   gateGo: (label: string, where = '글 만들기') => `${where}에서 ${label} 쓰기`,
   /** 관문 아래 한 줄: 읽은 글자 · 사진은 넘어가지 않는다(다시 써야 함을 미리 알림) */
-  gateNoText: '자료의 글자 · 사진은 넘어가지 않습니다. 그 화면에서 다시 써 주세요.',
+  gateNoText: '자료의 글자는 그 화면의 [AI 에게 전할 말]로, 넣은 사진 · 문서 속 그림은 사진 후보로 넘어갑니다. 사진은 고른 장마다 얼굴 가리기를 거쳐 올라갑니다.',
   /** [자료 읽기]를 눌러 막혔을 때 아래 알림(관문 글은 위 상자에만 — 같은 글 두 번 금지) */
-  gateBlocked: (go: string) => `이 종류는 자료를 읽지 않습니다. 위 [${go}]를 눌러 주세요.`,
+  gateBlocked: (go: string) => `이 종류는 여기서 자료를 읽지 않습니다. 위 [${go}]를 누르면 넣은 자료를 그 화면으로 넘깁니다.`,
   privacy: '학생 이름 · 전화번호가 든 자료는 올리지 마세요',
   docxNote: '워드 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
   hwpNote: '한글 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
@@ -126,7 +126,7 @@ export const MF_TEXT = {
   fileNote: 'PDF · 사진은 읽는 데만 쓰고 보관하지 않습니다.',
   photoNote: '사진은 긴 변 1600px 로 줄여 보냅니다.',
   /** 사진 · 캡처도 글 만들기 사진 칸의 사진 후보로(고른 것만 얼굴 가리기를 거쳐 올림 — screens/write.ts docPhotoBox) */
-  photoPick: '다음 화면(글 만들기) 사진 칸에서 이 사진을 사진 후보로 고를 수 있습니다(사진 칸이 없는 소식지와 다른 화면에서 쓰는 수업 살펴보기 · 학습노트 · 센터 이야기로는 넘어가지 않습니다). 고르면 얼굴을 가린 그림만 올립니다.',
+  photoPick: '다음 화면(글 만들기) 사진 칸에서 이 사진을 사진 후보로 고를 수 있습니다(사진 칸이 없는 소식지와 글자만 넘기는 [센터 이야기로 넘기기]로는 넘어가지 않습니다). 고르면 얼굴을 가린 그림만 올립니다.',
   /** 옛 판(파일 하나씩): 새로 고른 파일이 앞 파일을 바꿨을 때 */
   replaced: (name: string) => `앞에 고른 자료(${name})는 뺐습니다. 지금은 파일을 하나씩만 읽습니다. 여러 장이면 한 장씩 따로 만들거나 다른 장의 내용을 메모 칸에 적어 주세요.`,
   chosen: '고른 자료',
@@ -178,6 +178,9 @@ export const MF_TEXT = {
   sourceKeep: '자료 원문은 이 기기에 보관하지 않습니다. 저장할 때 총괄 관리자 확인용으로 가린 글자만 함께 저장합니다.',
   writeLink: '자료로 만들기',
   writeLinkHelp: '메모 · 워드 · 한글 · PDF · 사진을 넣으면 글 종류와 칸을 먼저 채워 줍니다.',
+  /** 수업 살펴보기 · 학습노트 · 센터 이모저모 · 통합 입시정보 글 만들기 주요 정보 맨 위(원장님 요구 2026-12-22 — B2 · B3) */
+  writeLinkLook: '한글 · 워드 · 텍스트 파일 · 사진을 올려 시작합니다. 읽은 글자는 [AI 에게 전할 말]로, 사진은 사진 후보(얼굴 가리기를 거침)로 이 화면에 가져옵니다.',
+  writeLinkAdmission: '모집 요강 · 안내문(한글 · 워드 · PDF · 텍스트 · 사진)을 올려 시작합니다. 읽은 분류 · 일정 · 요점은 칸으로, 자료 글은 [참고할 글]로 이 화면에 가져옵니다.',
   directLink: '직접 쓰기',
 } as const;
 
@@ -188,7 +191,10 @@ export const MF_TEXT = {
 export const MAKE_FROM_LIST: Readonly<Record<string, string>> = { notice: '/admin/notices/', story: '/admin/stories/', admission: '/admin/admission/' };
 const knownFrom = (from: string | null): from is string => from !== null && Object.hasOwn(MAKE_FROM_LIST, from);
 export const makeFromList = (from: string | null): string => (knownFrom(from) ? MAKE_FROM_LIST[from] : MAKE_FROM_LIST.notice);
-export const makeFromHref = (from: string | null): string => (knownFrom(from) ? `/admin/make-from/?from=${from}` : '/admin/make-from/');
+export const makeFromHref = (from: string | null, kind = ''): string => {
+  const q = [knownFrom(from) ? `from=${from}` : '', kind ? `kind=${encodeURIComponent(kind)}` : ''].filter(Boolean).join('&');
+  return `/admin/make-from/${q ? `?${q}` : ''}`;
+};
 export const makeFromBack = (from: string | null): string => (knownFrom(from) ? `/admin/write/?from=${from}` : '/admin/write/');
 
 /** 한글 파일 이름표: 한글(.hwp) · 한글(.hwpx) */
@@ -316,6 +322,9 @@ export interface MfExtracted {
     dates: { date: MfField; label: MfField }[];
     /** 일반 공지 알림 종류 — 서버 칸이 아니라 화면이 넣는다(되묻기 답 · 자료 글자 낱말). 없으면 없음 */
     notice_kind?: MfField;
+    /** 통합 입시정보 분류 · 어떤 내용 — 서버 칸이 아니라 화면이 넣는다(되묻기 답). 없으면 없음 */
+    adm_category?: MfField;
+    adm_topic?: MfField;
   };
   omitted: string[];
 }
@@ -583,7 +592,11 @@ export function serverLevel(body: unknown): ServerLevel {
 // ── 글 종류 ─────────────────────────────────────────────
 
 /** 자료로 만들 수 있는 틀(실적 소식은 빼고, 닫힌 틀은 빼고). 소식지는 일정 · 표만(C2). 수업 살펴보기 · 학습노트 · 센터 이모저모는 사진 가리기가 있는 화면으로 안내(MF_GATED) */
-export const MF_KINDS: readonly TemplateCode[] = ['class_open', 'event_notice', 'general_notice', 'admission_story', 'newsletter'];
+export const MF_KINDS: readonly TemplateCode[] = ['class_open', 'event_notice', 'general_notice', 'admission_story', 'newsletter', 'admission_info'];
+/** 통합 입시정보(원장님만 — 글 만들기 화면과 같은 권한, 서버 ai-write 도 owner_only). AI 제안 낱말은 서버 KINDS 의 admission_story */
+export const MF_ADMISSION = 'admission_info' as const;
+/** 화면 종류 → 서버 kind_hint 낱말(서버 KINDS 에 admission_info 가 없다 — ai-extract config.ts) */
+export const serverKindHint = (k: string): string => (k === MF_ADMISSION ? 'admission_story' : k);
 
 /** 센터 이모저모(틀 없는 센터 이야기 — posts.ts STORY_CATEGORIES). 틀 이름이 아니라 관문 값 — 서버 제안 낱말과 같다(ai-extract config.ts KINDS center_misc) */
 export const MF_DAILY = 'center_misc';
@@ -592,20 +605,22 @@ export const MF_GATED = ['class_look', 'study_note', MF_DAILY] as const;
 export type MfGated = (typeof MF_GATED)[number];
 export const isGated = (kind: string): kind is MfGated => (MF_GATED as readonly string[]).includes(kind);
 /** 관문 주소(읽은 자료는 넘기지 않는다). 센터 이모저모는 센터 이야기 글쓰기(틀 없음) */
-export const gateHref = (t: MfGated): string => (t === MF_DAILY ? '/admin/stories/#new' : `/admin/write/?template=${t}`);
-/** 관문 이름 · 그 화면 이름 */
+export const gateHref = (t: MfGated): string => `/admin/write/?template=${t}`;
+/** 관문 이름 · 그 화면 이름(센터 이모저모도 글 만들기 화면의 AI — write.ts MISC. 원장님 요구 2026-12-22: 자료의 글자 · 사진을 넘긴다) */
 export const gateLabel = (t: MfGated): string => (t === MF_DAILY ? '센터 이모저모' : TEMPLATES[t].label);
-export const gateWhere = (t: MfGated): string => (t === MF_DAILY ? '센터 이야기 글쓰기' : '글 만들기');
+export const gateWhere = (t: MfGated): string => (isGated(t) ? '글 만들기' : '');
 
 /** 이 범위에서 고를 수 있는 틀(준비된 틀 · 센터 이야기 틀은 센터가 정해졌을 때만 — posts.ts scopeAllowed) */
-export function kindChoices(centerId: string | null): TemplateCode[] {
-  return MF_KINDS.filter((c) => templateReady(c) && scopeAllowed(TEMPLATES[c].type, centerId));
+export function kindChoices(centerId: string | null, owner = false): TemplateCode[] {
+  return MF_KINDS.filter((c) => (c === MF_ADMISSION ? owner && templateReady(c) : templateReady(c) && scopeAllowed(TEMPLATES[c].type, centerId)));
 }
 
 /** AI 제안 → 틀(소식지 · 자유 글 · 고를 수 없는 틀은 일반 공지) */
 export function kindToTemplate(kind: string, choices: readonly TemplateCode[]): { template: TemplateCode; note: string | null } {
   if (kind === 'newsletter' && !choices.includes('newsletter')) return { template: 'general_notice', note: MF_TEXT.newsletter };
   if (isGated(kind)) return { template: 'general_notice', note: MF_TEXT.gate(gateLabel(kind), gateWhere(kind)) };
+  // AI 가 입시정보로 본 자료: 원장님이면 통합 입시정보 틀로(일반 공지로 바꾸지 않는다 — 12-16 실제 시험 F10)
+  if (kind === 'admission_story' && choices.includes(MF_ADMISSION)) return { template: MF_ADMISSION, note: null };
   const t = (choices as readonly string[]).includes(kind) ? (kind as TemplateCode) : 'general_notice';
   return { template: t, note: null };
 }
@@ -725,6 +740,7 @@ export function fieldAt(x: MfExtracted, key: string): MfField | null {
   if (p[0] === 'c') return x.facts.classes[Number(p[1])]?.[p[2] as ClassKey] ?? null;
   if (p[0] === 'ev') return x.facts.event?.[p[1] as EventKey] ?? null;
   if (p[0] === 'gn') return x.facts.notice_kind ?? null;
+  if (p[0] === 'ad') return (p[1] === 'category' ? x.facts.adm_category : x.facts.adm_topic) ?? null;
   if (p[0] === 'd') {
     const d = x.facts.dates[Number(p[1])];
     return d ? (p[2] === 'label' ? d.label : d.date) : null;
@@ -736,6 +752,7 @@ export function fieldLabel(key: string): string {
   if (p[0] === 'c') return `${MF_TEXT.classN(Number(p[1]) + 1)} ${CLASS_LABEL[p[2] as ClassKey] ?? p[2]}`;
   if (p[0] === 'ev') return EVENT_LABEL[p[1] as EventKey] ?? p[1];
   if (p[0] === 'gn') return '알림 종류';
+  if (p[0] === 'ad') return p[1] === 'category' ? '분류' : '어떤 내용';
   if (p[0] === 'd') return `${MF_TEXT.dates} ${Number(p[1]) + 1} ${p[2] === 'label' ? '내용' : '날짜'}`;
   if (p[0] === 'p') return `요점 ${Number(p[1]) + 1}`;
   if (p[0] === 's') return `소제목 ${Number(p[1]) + 1}`;

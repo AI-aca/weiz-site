@@ -299,8 +299,9 @@ test('글 종류: 소식지는 소식지 틀(C2 — 고를 수 없으면 일반 
   assert.deepEqual(kindToTemplate('admission_story', common), { template: 'general_notice', note: null }, '고를 수 없는 틀은 일반 공지');
   assert.ok(isGated('class_look') && isGated('study_note') && isGated(MF_DAILY) && !isGated('class_open'));
   assert.equal(gateHref('class_look'), '/admin/write/?template=class_look');
-  assert.equal(gateHref(MF_DAILY), '/admin/stories/#new', '센터 이모저모는 센터 이야기 글쓰기(틀 없음)');
-  assert.equal(MF_TEXT.gate(gateLabel(MF_DAILY), gateWhere(MF_DAILY)), '센터 이모저모는 사진 얼굴 가리기를 거쳐야 해서 센터 이야기 글쓰기 화면에서 씁니다.');
+  // 센터 이모저모도 글 만들기 화면의 AI(사진 + AI 에게 전할 말) — 자료의 글자 · 사진을 넘긴다(원장님 요구 2026-12-22, upload-gaps B1)
+  assert.equal(gateHref(MF_DAILY), '/admin/write/?template=center_misc');
+  assert.equal(MF_TEXT.gate(gateLabel(MF_DAILY), gateWhere(MF_DAILY)), '센터 이모저모는 사진 얼굴 가리기를 거쳐야 해서 글 만들기 화면에서 씁니다.');
   assert.equal(kindLabel('class_open'), '개강반');
   assert.equal(kindLabel('free'), '자유 글(일반 공지)');
   assert.equal(kindLabel('newsletter'), '소식지');

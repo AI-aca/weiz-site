@@ -24,6 +24,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { MANAGER, OWNER, ROOT, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { photo } from './fixtures.mjs';
+import { waitMask } from './photo-mask.e2e.mjs';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
 import { HWP_ERROR_TEXT } from '../hwp-extract.ts';
 import { TBL as HWP_TBL, concat, hp, hwp, hwpx, para, sec, t as hwpxT, table, tbl as hwpxTbl, tc as hwpxTc } from './hwp-fixtures.ts';
@@ -700,7 +701,7 @@ for (const width of [360, 1280]) {
     assert.equal(await gate.locator('[data-mf-gate-go]').getAttribute('href'), '/admin/write/?template=class_look');
     await page.getByLabel('메모 붙여넣기').fill(`${M1} 문의 ${PHONE}`);
     await page.locator('[data-mf-read]').click();
-    assert.equal(await errorText(page), '이 종류는 자료를 읽지 않습니다. 위 [글 만들기에서 수업 살펴보기 쓰기]를 눌러 주세요.');
+    assert.equal(await errorText(page), '이 종류는 여기서 자료를 읽지 않습니다. 위 [글 만들기에서 수업 살펴보기 쓰기]를 누르면 넣은 자료를 그 화면으로 넘깁니다.');
     assert.equal((await page.locator('main').textContent()).split('사진 얼굴 가리기를 거쳐야').length, 2, '관문 글은 한 번만');
     assert.match(await gate.textContent(), /^수업 살펴보기는 사진 얼굴 가리기/, '받침에 맞는 조사');
     assert.equal(fnCalls(log).length, 0, '관문 틀인데 보냄');
@@ -1000,7 +1001,7 @@ test('360px 반 40개: 반마다 접은 줄(노란 칸 · 빈 필수 칸 수) ·
   assert.equal(await page.locator('[data-class-row]').count(), 40);
 });
 
-test('360px AI 가 수업 살펴보기로 보면 ② · ③ 에 글 만들기로 가는 관문(사진 · 글자는 넘기지 않음)', async () => {
+test('360px AI 가 수업 살펴보기로 보면 ② · ③ 에 글 만들기로 가는 관문(글자 · 사진을 넘긴다고 알림)', async () => {
   const page = await newPage(360);
   const real = extractFn();
   await mock(page, ref, {
@@ -1018,6 +1019,7 @@ test('360px AI 가 수업 살펴보기로 보면 ② · ③ 에 글 만들기로
   await stage(page, 'kind');
   const gate = page.locator('[data-mf-gate="class_look"]');
   assert.match(await gate.textContent(), /사진 얼굴 가리기를 거쳐야 해서 글 만들기 화면에서 씁니다/);
+  assert.match(await gate.locator('[data-mf-gate-pass]').textContent(), /\[AI 에게 전할 말\]로, 넣은 사진 · 문서 속 그림은 사진 후보로/);
   assert.equal(await gate.locator('[data-mf-gate-go]').getAttribute('href'), '/admin/write/?template=class_look');
   assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-stage'), 'kind');
   await checkScreen(page, '② 관문 360', 360);
@@ -1191,20 +1193,21 @@ for (const width of [360, 1280]) {
   });
 }
 
-test('360px ① 센터 이모저모: 보내지 않고 센터 이야기 글쓰기로 가는 관문 · "글자 · 사진은 넘어가지 않습니다"', async () => {
+test('360px ① 센터 이모저모: 읽지 않고 글 만들기(AI 이모저모)로 가는 관문 · 글자 · 사진이 넘어간다고 알림', async () => {
   const page = await newPage(360);
   const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
   await page.goto(`${base}/admin/make-from/`);
   await page.locator('[data-mf-level="new"]').waitFor();
   await page.locator('[data-mf-hint]').selectOption('center_misc');
   const gate = page.locator('[data-mf-gate="center_misc"]');
-  assert.equal(await gate.locator('.adm-return-box__t').textContent(), '센터 이모저모는 사진 얼굴 가리기를 거쳐야 해서 센터 이야기 글쓰기 화면에서 씁니다.');
-  assert.equal(await gate.locator('[data-mf-gate-notext]').textContent(), '자료의 글자 · 사진은 넘어가지 않습니다. 그 화면에서 다시 써 주세요.');
-  assert.equal(await gate.locator('[data-mf-gate-go]').getAttribute('href'), '/admin/stories/#new');
-  assert.equal(await gate.locator('[data-mf-gate-go]').textContent(), '센터 이야기 글쓰기에서 센터 이모저모 쓰기');
+  assert.equal(await gate.locator('.adm-return-box__t').textContent(), '센터 이모저모는 사진 얼굴 가리기를 거쳐야 해서 글 만들기 화면에서 씁니다.');
+  assert.equal(await gate.locator('[data-mf-gate-pass]').textContent(), '자료의 글자는 그 화면의 [AI 에게 전할 말]로, 넣은 사진 · 문서 속 그림은 사진 후보로 넘어갑니다. 사진은 고른 장마다 얼굴 가리기를 거쳐 올라갑니다.');
+  assert.equal(await gate.locator('[data-mf-gate-notext]').count(), 0);
+  assert.equal(await gate.locator('[data-mf-gate-go]').getAttribute('href'), '/admin/write/?template=center_misc');
+  assert.equal(await gate.locator('[data-mf-gate-go]').textContent(), '글 만들기에서 센터 이모저모 쓰기');
   await page.getByLabel('메모 붙여넣기').fill(`${M1} 안내입니다. 겨울 특강도 함께 엽니다.`);
   await page.locator('[data-mf-read]').click();
-  assert.match(await errorText(page), /위 \[센터 이야기 글쓰기에서 센터 이모저모 쓰기\]를 눌러 주세요/);
+  assert.match(await errorText(page), /위 \[글 만들기에서 센터 이모저모 쓰기\]를 누르면 넣은 자료를 그 화면으로 넘깁니다/);
   assert.equal(fnCalls(log).length, 0);
   await checkScreen(page, '① 이모저모 관문 360', 360);
   await shot(page, '24-gate-daily-360.png');
@@ -1225,7 +1228,7 @@ function dailyFn() {
 const HAND_KEY = `weiz.admin.mf-handoff:${MANAGER.id}`;
 
 for (const width of [360, 1280]) {
-  test(`${width}px ②·③ 센터 이모저모: 제목 · 본문만 sessionStorage 로 넘김(한 번 꺼내면 지움 · 주소에 글자 없음 · 사진 0 · 답 안 한 이름 없음) → 맨 위 안내 · 글쓰기 관문 그대로`, async () => {
+  test(`${width}px ② 센터 이야기로 넘기기(센터 이모저모): 제목 · 본문만 sessionStorage 로 넘김(한 번 꺼내면 지움 · 주소에 글자 없음 · 사진 0 · 답 안 한 이름 없음) → 맨 위 안내 · 글쓰기 관문 그대로`, async () => {
     const page = await newPage(width);
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': dailyFn() } });
     await page.goto(`${base}/admin/make-from/`);
@@ -1238,15 +1241,14 @@ for (const width of [360, 1280]) {
     // ②: 제안 이름 · 관문 상자(넘기는 것 안내)
     assert.equal(await page.locator('[data-mf-suggest]').getAttribute('data-mf-suggest'), 'center_misc');
     assert.match(await page.locator('[data-mf-suggest]').textContent(), /AI 제안: 센터 이모저모/);
+    // 관문(글 만들기 AI 이모저모 — 글자 · 사진을 넘김)과 따로, [다른 종류] 아래 "센터 이야기로 넘기기"는 제목 · 본문 글자만(PR D 그대로)
     const gate2 = page.locator('[data-mf-gate="center_misc"]');
-    assert.equal(await gate2.locator('[data-mf-gate-pass]').textContent(), '제목 · 본문 글자만 넘어갑니다. 사진은 넘어가지 않습니다. 그 화면에서 사진을 넣어 주세요.');
-    assert.equal(await gate2.locator('[data-mf-gate-notext]').count(), 0);
-    await page.locator('[data-mf-keep]').click();
-    await stage(page, 'check');
-    // ③: 이름 물음에 답하지 않은 채로 넘긴다 — 그 문장은 글에 없으므로 넘어가지 않는다
-    assert.equal(await page.locator('[data-ai-ask="output"] [data-ai-ask-item]').count(), 2);
-    const go = page.locator('[data-mf-gate="center_misc"] [data-mf-gate-go]');
+    assert.equal(await gate2.locator('[data-mf-gate-go]').getAttribute('href'), '/admin/write/?template=center_misc');
+    await page.locator('[data-mf-other] summary').click();
+    // 이름 물음에 답하지 않은 채로 넘긴다 — 그 문장은 글에 없으므로 넘어가지 않는다
+    const go = page.locator('[data-mf-pass="센터 이모저모"]');
     assert.equal(await go.getAttribute('href'), '/admin/stories/#new');
+    assert.match(await page.locator('[data-mf-pass-list]').textContent(), /자료 그림 1장\(사진 후보\)이 넘어가지 않습니다/);
     if (width === 360) {
       // 이 기기에 쓰던 센터 이야기 새 글이 있으면 먼저 묻는다 → 취소면 넘기지 않고 그대로
       await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ v: 1, savedAt: Date.now(), baseUpdatedAt: null, fields: { center_id: 'songdo', title: '[가짜] 쓰던 글', category: '', summary: '', body: '', pinned: false, consent: false }, cover: null, images: [], files: [], fresh: [] })), `weiz.admin.draft:${MANAGER.id}:story:new`);
@@ -1692,4 +1694,161 @@ test('360px PDF · 사진만 올린 자료: 읽은 뒤 고른 틀(개강반 · �
   await shot(page, '36-photo-general-missing-360.png');
   await pick('event_notice');
   assert.deepEqual(await missingKeys(page), ['ev.date', 'ev.start_time', 'ev.place', 'ev.target']);
+});
+
+// ── 원장님 요구 2026-12-22: 수업 살펴보기 · 학습노트 · 이모저모 · 입시정보로 자료 넘기기(upload-gaps PR B) ─────────────
+const storageUploads = (log) => log.filter((l) => l.table === 'storage' && l.method !== 'DELETE' && l.method !== 'GET');
+/** 가짜 응답의 제안 낱말만 바꾼다(나머지는 서버 가짜 그대로) */
+function suggestFn(kind, opts = { build: true }) {
+  const real = extractFn(opts);
+  const fn = async (body) => {
+    const out = await real(body);
+    if (out && typeof out === 'object' && out.extracted) out.extracted.kind_suggest = kind;
+    return out;
+  };
+  fn.seen = real.seen;
+  return fn;
+}
+
+for (const width of [360, 1280]) {
+  test(`${width}px AI 가 수업 살펴보기로 본 자료: [글 만들기에서 수업 살펴보기 쓰기] → 자료 글은 AI 에게 전할 말로 · 사진은 사진 후보(얼굴 가리기를 거쳐야만 올라감) · 어떤 수업 한 줄은 그 화면이 묻는다`, async () => {
+    const page = await newPage(width);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': suggestFn('class_look') } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 수업 사진.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+    await page.locator('[data-mf-chosen="image"]').waitFor();
+    await page.getByLabel('메모 붙여넣기').fill(`${M1} 자석으로 철가루 무늬를 보았습니다. 문의 ${PHONE}`);
+    await readOn(page);
+    await stage(page, 'kind');
+    const gate = page.locator('[data-mf-gate="class_look"]');
+    assert.equal(await gate.locator('[data-mf-gate-pics]').textContent(), '수업 살펴보기로 넣은 사진 · 문서 속 그림 1장이 사진 후보로 넘어갑니다.');
+    await gate.locator('[data-mf-gate-go]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(new URL(page.url()).pathname, '/admin/write/');
+    assert.match(await page.locator('[data-write-handoff-note]').textContent(), /\[AI 에게 전할 말\]에 넣었습니다\. 사진 후보 1장은 사진 칸 위에서 고르면 장마다 얼굴 가리기를 거쳐 올라갑니다/);
+    assert.equal(await page.locator('[data-doc-pics]').getAttribute('data-doc-pics'), '1');
+    assert.equal(await page.locator('.adm-photo').count(), 0, '고르지 않았는데 사진 칸에');
+    assert.equal(storageUploads(log).length, 0);
+    await checkScreen(page, `글 만들기 수업 살펴보기 넘겨받음 ${width}`, width);
+    await shot(page, `40-look-pass-${width}.png`);
+    // 필수 한 줄(어떤 수업)은 비어 있다 — 그 화면의 검사가 묻는다
+    assert.equal(await page.locator('[data-fact-input="lesson"]').inputValue(), '');
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-fact-error="lesson"]:not([hidden])').waitFor();
+    await page.locator('[data-fact-input="lesson"]').fill('[가짜] 자석 실험');
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-look-make]').waitFor();
+    const memo = await page.locator('[data-look-make] [data-field="memo"]').inputValue();
+    assert.ok(memo.includes('자석으로 철가루 무늬') && memo.includes('[전화번호]') && !memo.includes(PHONE), memo);
+    // 사진이 모자라면 어디서 고르는지(B4)
+    assert.match(await page.locator('[data-look-few-pics]').textContent(), /사진 후보 1장이 사진 칸 위에 있습니다/);
+    await shot(page, `41-look-make-${width}.png`);
+    // 사진 후보를 고르면 얼굴 가리기 화면 — 닫으면 올리지 않는다(건너뛰는 길 없음)
+    await page.locator('[data-action="look-photos-go"], [data-look-photos-go]').first().click();
+    const box = page.locator('[data-doc-pics]');
+    await box.locator('[data-doc-pic="0"]').check();
+    await box.locator('[data-doc-pics-use]').click();
+    await waitMask(page);
+    assert.equal(storageUploads(log).length, 0, '가리기 전에 올림');
+    await page.locator('[data-mask-close]').click();
+    // 가린 곳(자동 스티커)이 있으면 한 번 묻는다 → [닫기]
+    const yes = page.locator('[data-mask-ask]:not([hidden]) [data-mask-ask-yes]');
+    if (await yes.isVisible().catch(() => false)) await yes.click();
+    await page.locator('[data-mask-dialog]').waitFor({ state: 'detached' });
+    await page.waitForTimeout(300);
+    assert.equal(storageUploads(log).length, 0, '가리기를 닫았는데 올림');
+    assert.equal(await page.locator('.adm-photo').count(), 0);
+  });
+}
+
+test('360px ① 센터 이모저모를 고르고 [글 만들기에서 센터 이모저모 쓰기]: AI 를 부르지 않고 메모 · 사진을 글 만들기 AI 이모저모로', async () => {
+  const page = await newPage(360);
+  const fake = extractFn({ build: true });
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': fake } });
+  await page.goto(`${base}/admin/make-from/?from=story&kind=center_misc`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  assert.equal(await page.locator('[data-mf-hint]').inputValue(), 'center_misc', '?kind= 로 골라 둠');
+  await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 교실 꾸미기.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+  await page.locator('[data-mf-chosen="image"]').waitFor();
+  await page.getByLabel('메모 붙여넣기').fill(`[가짜] 겨울 맞이 교실 꾸미기\n아이들이 눈송이를 오려 붙였습니다. 문의 ${PHONE}`);
+  const gate = page.locator('[data-mf-gate="center_misc"]');
+  assert.equal(await gate.locator('[data-mf-gate-pics]').getAttribute('data-mf-gate-pics'), '1');
+  await gate.locator('[data-mf-gate-go]').click();
+  await page.locator('[data-write-step="info"]').waitFor();
+  assert.equal(fnCalls(log).length, 0, '읽지 않고 넘김');
+  assert.equal(await page.locator('[data-doc-pics]').getAttribute('data-doc-pics'), '1');
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await page.locator('[data-look-make]').waitFor();
+  const memo = await page.locator('[data-look-make] [data-field="memo"]').inputValue();
+  assert.ok(memo.startsWith('[가짜] 겨울 맞이 교실 꾸미기\n') && memo.includes('[전화번호]') && !memo.includes(PHONE), memo);
+  await checkScreen(page, '이모저모 넘겨받음 360', 360);
+  await shot(page, '42-misc-pass-360.png');
+});
+
+for (const width of [360, 1280]) {
+  test(`${width}px 통합 입시정보: 원장님만 종류 목록에 · AI 가 입시정보로 본 자료 → ③ 입시정보 칸 → 글 만들기 분류 · 어떤 내용 · 일정 · 참고 글`, async () => {
+    const page = await newPage(width);
+    const fake = suggestFn('admission_story', { build: true, admin: { role: 'owner', center_id: null } });
+    const log = await mock(page, ref, { admin: OWNER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': fake } });
+    await page.goto(`${base}/admin/make-from/?from=admission`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    const opts = await page.locator('[data-mf-hint] option').evaluateAll((els) => els.map((e) => e.value));
+    assert.ok(opts.includes('admission_info'), opts.join());
+    const memoText = '[가짜] 과학고 입학전형 안내\n3월 2일 원서 접수를 시작합니다. 과학고 자기주도학습전형은 서류와 면담으로 뽑습니다.';
+    await page.getByLabel('메모 붙여넣기').fill(memoText);
+    await readOn(page);
+    await stage(page, 'kind');
+    assert.equal(fnCalls(log)[0].body.center_id, null);
+    assert.equal(await page.locator('[data-mf-suggest]').getAttribute('data-mf-suggest'), 'admission_story');
+    await page.locator('[data-mf-keep]').click();
+    await stage(page, 'check');
+    assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-template'), 'admission_info', '일반 공지로 바뀌지 않음');
+    assert.match(await page.locator('[data-mf-field="ad.category"]').textContent(), /과학고/);
+    assert.ok((await page.locator('[data-mf-field="ad.topic"]').textContent()).includes('가짜 응답'));
+    assert.equal(await page.locator('[data-mf-missing]').count(), 0, '분류 · 어떤 내용을 앎');
+    await checkScreen(page, `③ 입시정보 ${width}`, width);
+    await shot(page, `43-admission-check-${width}.png`);
+    await toWrite(page);
+    assert.equal(new URL(page.url()).search, '?from=admission');
+    assert.equal(await page.locator('[data-adm-category="과학고"]').getAttribute('aria-pressed'), 'true');
+    assert.ok((await page.locator('[data-adm="topic"]').inputValue()).includes('가짜 응답'));
+    assert.match(await page.locator('[data-write-handoff-note]').textContent(), /분류 · 어떤 내용 · 일정 · 요점을 칸에 넣고/);
+    const more = page.locator('[data-adm="more"]');
+    if ((await more.evaluate((e) => e.tagName)) === 'DETAILS' && !(await more.evaluate((e) => e.open))) await more.locator('summary').click();
+    assert.equal(await page.locator('[data-adm="schedules.0.start_date"]').inputValue(), '2027-03-02');
+    assert.equal(await page.locator('[data-adm="reference"]').inputValue(), memoText);
+    await checkScreen(page, `④ 입시정보 넘겨받음 ${width}`, width);
+    await shot(page, `44-admission-write-${width}.png`);
+  });
+}
+
+test('360px 통합 입시정보: 센터 관리자에게는 종류 목록에 없음 · 분류를 모르면 묻는다 · 입시정보 글 만들기에 [자료로 만들기] 고리', async () => {
+  const page = await newPage(360);
+  await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  const opts = await page.locator('[data-mf-hint] option').evaluateAll((els) => els.map((e) => e.value));
+  assert.ok(!opts.includes('admission_info'), opts.join());
+  await page.context().close();
+  const owner = await newPage(360);
+  await mock(owner, ref, { admin: OWNER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': suggestFn('admission_story', { build: true, admin: { role: 'owner', center_id: null } }) } });
+  await owner.goto(`${base}/admin/write/?from=admission`);
+  await owner.locator('[data-write-step="info"]').waitFor();
+  const link = owner.locator('[data-make-from-entry="admission_info"] [data-make-from-link]');
+  assert.equal(await link.getAttribute('href'), '/admin/make-from/?from=admission&kind=admission_info');
+  await shot(owner, '45-admission-link-360.png');
+  await link.click();
+  await owner.locator('[data-mf-level="new"]').waitFor();
+  assert.equal(await owner.locator('[data-mf-hint]').inputValue(), 'admission_info');
+  // 분류 낱말이 없는 자료 → 읽은 뒤 분류를 묻는다
+  await owner.getByLabel('메모 붙여넣기').fill('[가짜] 고입 전형 안내입니다. 3월 2일 원서 접수를 시작합니다. 서류와 면담으로 뽑습니다. 자세한 것은 요강을 보세요.');
+  await readOn(owner);
+  await stage(owner, 'kind');
+  await owner.locator('[data-mf-keep]').click();
+  await stage(owner, 'check');
+  assert.deepEqual(await missingKeys(owner), ['ad.category']);
+  await owner.locator('[data-mf-missing-field="ad.category"]').fill('영재교육원');
+  await owner.locator('[data-mf-missing-put]').click();
+  assert.match(await owner.locator('[data-mf-field="ad.category"]').textContent(), /영재교육원/);
 });

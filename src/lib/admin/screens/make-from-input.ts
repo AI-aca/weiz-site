@@ -17,7 +17,7 @@ import type { AdminContext } from '../boot';
 import { h, uid } from '../dom';
 import { DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
 import { HWP_ERROR_TEXT } from '../hwp-extract';
-import { DOC_PHOTO_TEXT, docImagesLine, extractDocImages, type DocImagesResult } from '../doc-images';
+import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImagesLine, extractDocImages, type DocImagesResult } from '../doc-images';
 import { runExtract } from '../file-extract';
 import { ENCODING_LABEL, TEXT_DECODE_MESSAGE, cutText, decodeText } from '../text-decode';
 import { resizeImage } from '../media';
@@ -45,6 +45,8 @@ import {
   type ServerLevel,
   type SourceKind,
 } from '../make-from-read';
+import { serverKindHint } from '../make-from-read';
+import { PASS_TEXT } from '../make-from-pass';
 import { MF_FILES_TEXT, addBlock, fileMax, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
 import { MF_ASK_TEXT, askLines, beforeAsks, tooThin, type AskField } from '../make-from-ask';
 import { readClassTable } from '../make-from-classes';
@@ -139,13 +141,15 @@ export interface InputHost {
   showError(message: string, field?: HTMLElement | null): void;
   /** 읽기가 끝남(② 로) */
   onDone(r: Done): void;
+  /** 관문 종류(수업 살펴보기 · 학습노트 · 센터 이모저모)를 ① 에서 고르고 [글 만들기에서 … 쓰기]: 읽지 않고 넣은 자료를 넘긴다 */
+  onGate(t: MfGated): void;
 }
 
 /**
  * 관문 상자: 사진 얼굴 가리기가 있는 화면으로(읽은 글자 · 사진은 넘기지 않음 — 화면에 그렇게 적는다).
  * pass 를 주면 그 글을 넘기는 길(② · ③ 센터 이모저모 — make-from-handoff.ts): 안내 글을 바꾸고 링크를 누를 때 onGo 를 부른다.
  */
-export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: (e: Event) => void } | null = null, pics = 0): HTMLElement {
+export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: (e: Event) => void } | null = null, pics = 0, pdf = false): HTMLElement {
   const label = gateLabel(t);
   const where = gateWhere(t);
   return h(
@@ -157,6 +161,7 @@ export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: 
       : h('p', { class: 'adm-help', 'data-mf-gate-notext': '' }, MF_TEXT.gateNoText),
     // 사진 후보(넣은 사진 · 캡처 · 문서 속 그림)도 넘어가지 않는다 — 말없이 사라지지 않게
     pics ? h('p', { class: 'adm-help', 'data-mf-gate-pics': String(pics) }, DOC_PHOTO_TEXT.gated(pics, label)) : null,
+    pdf ? h('p', { class: 'adm-help', 'data-mf-gate-pdf': '' }, PASS_TEXT.gatePdf) : null,
     h(
       'p',
       {},
@@ -217,14 +222,17 @@ const otherWarnings = (warnings: readonly string[], chars: number, limit: number
   warnings.filter((w) => w !== DOC_WARNING_TEXT.truncated(limit, chars) && w !== DOC_WARNING_TEXT.mediaExcluded);
 
 /** 되묻기 칸 입력 모양 → <input type> */
-export const INPUT_TYPE: Readonly<Record<AskField['input'], string>> = { date: 'date', time: 'time', month: 'month', grade: 'text', days: 'text', subject: 'text', text: 'text', notice_kind: 'text' };
-export const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목', subject: '예: 수학', notice_kind: '예: 휴원 · 일정 변경 · 행사 · 안내' };
+export const INPUT_TYPE: Readonly<Record<AskField['input'], string>> = { date: 'date', time: 'time', month: 'month', grade: 'text', days: 'text', subject: 'text', text: 'text', notice_kind: 'text', adm_category: 'text' };
+export const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목', subject: '예: 수학', notice_kind: '예: 휴원 · 일정 변경 · 행사 · 안내', adm_category: '영재학교 · 과학고 · 영재교육원 · 일반 가운데 하나' };
 
 export function makeInput(host: InputHost): { drawInput(): void; redraw(): void; goOff(fromRead?: boolean): void; probe(): Promise<void> } {
   const { ctx, root, announcer, st } = host;
-  const choices = kindChoices(host.centerId);
+  const choices = kindChoices(host.centerId, ctx.isOwner);
   /** 관문 틀은 센터 이야기 — 센터가 정해졌을 때만 고르기에 보인다 */
   const gated: MfGated[] = host.centerId ? ['class_look', 'study_note', MF_DAILY] : [];
+  // 글 만들기 화면의 [자료로 만들기] 고리(?kind=)로 왔으면 그 종류를 골라 둔다(고를 수 있는 종류만)
+  const kindParam = new URLSearchParams(location.search).get('kind') ?? '';
+  if (!st.kindHint && ((choices as readonly string[]).includes(kindParam) || (gated as readonly string[]).includes(kindParam))) st.kindHint = kindParam;
   const rules = (): ServerLevel => (st.level === 'new' ? 'new' : 'old');
   const limit = () => (st.level === 'new' ? MF_LIMITS.docxWide : MF_LIMITS.docx);
   let seq = 0;
@@ -447,7 +455,28 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     );
     sel.value = st.kindHint;
     const gate = h('div', { 'data-mf-gate-slot': '' });
-    const fillGate = () => gate.replaceChildren(...[isGated(st.kindHint) ? gateBox(st.kindHint) : null].filter((x): x is HTMLElement => x !== null));
+    // 관문 종류: 읽지 않고 넣은 자료(메모 · 문서 글자 · 사진 · 문서 속 그림)를 그 화면으로 넘긴다(원장님 요구 2026-12-22 — B1)
+    const gatePics = () => Math.min(st.items.reduce((s, c) => s + (c.kind === 'image' ? 1 : (c.pics?.images.length ?? 0)), 0), DOC_IMAGE_LIMITS.count);
+    const fillGate = () =>
+      gate.replaceChildren(
+        ...[
+          isGated(st.kindHint)
+            ? gateBox(
+                st.kindHint,
+                true,
+                {
+                  note: MF_TEXT.gateNoText,
+                  onGo: (e) => {
+                    e.preventDefault();
+                    if (isGated(st.kindHint)) host.onGate(st.kindHint);
+                  },
+                },
+                gatePics(),
+                st.items.some((c) => c.kind === 'pdf'),
+              )
+            : null,
+        ].filter((x): x is HTMLElement => x !== null),
+      );
     fillGate();
     sel.addEventListener('change', () => {
       st.kindHint = sel.value;
@@ -793,7 +822,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     // 반 표는 프로그램이 읽는다(새 판만 — 옛 판은 반 칸을 비우라는 말을 모른다)
     const classes = lvl === 'new' && texts ? readClassTable(sent, { base: kstDate(), limit: limit() }) : null;
     if (classes?.classes.length) request.classes_read = true;
-    if (lvl === 'new' && st.kindHint) request.kind_hint = st.kindHint;
+    if (lvl === 'new' && st.kindHint) request.kind_hint = serverKindHint(st.kindHint);
     st.busy = true;
     busy();
     if (files.length) {
