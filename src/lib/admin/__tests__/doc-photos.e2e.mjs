@@ -388,6 +388,8 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
       assert.equal(await box.getAttribute('data-doc-pics'), '0');
       assert.equal(await box.locator('[data-doc-pic-bad]').count(), 2);
       assert.ok(await box.locator('[data-doc-pics-use]').isDisabled(), '고를 것이 없는데 올리기 단추가 눌림');
+      assert.equal(await box.locator('[data-doc-pics-help]').count(), 1);
+      assert.equal(await box.locator('[data-doc-pics-help]').isHidden(), true, '쓸 그림이 없는데 "고르고 누르세요" 도움말');
       assert.equal(uploads(log).length, 0);
       await checkScreen(page, `모두 열 수 없는 그림 ${width}`, width);
       await shot(page, `bad-all-${width}.png`);

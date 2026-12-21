@@ -3748,6 +3748,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const title = h('h3', { class: 'adm-doc-pics__t', id: 'doc-pics-h' });
     // 모두 열 수 없는 그림일 때 한 줄(role=status — 그림을 열어 보고 나서야 알 수 있어 늦게 바뀐다)
     const empty = h('p', { class: 'adm-lock-note', role: 'status', 'data-doc-pics-empty': '', hidden: true });
+    // 고르는 법 도움말 — 쓸 그림이 없으면 숨긴다(잠긴 단추와 어긋나지 않게, PR #295 채점)
+    const help = h('p', { class: 'adm-help', 'data-doc-pics-help': '' }, t.help);
     const box = h('section', { class: 'adm-doc-pics', 'aria-labelledby': 'doc-pics-h' });
     // 장 수는 쓸 수 있는 그림만 센다(열 수 없는 그림은 빼고)
     const sync = () => {
@@ -3759,6 +3761,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       box.dataset.docPics = String(usable);
       use.disabled = usable === 0;
       empty.hidden = usable > 0;
+      help.hidden = usable === 0;
       empty.textContent = usable ? '' : t.noneUsable(docPics.length);
     };
     const list = h('ul', { class: 'adm-doc-pics__list' });
@@ -3811,7 +3814,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       else box?.remove();
     });
     sync();
-    box.append(title, empty, h('p', { class: 'adm-help' }, t.help), list, h('p', { class: 'adm-form__actions' }, use), note);
+    box.append(title, empty, help, list, h('p', { class: 'adm-form__actions' }, use), note);
     return box;
   }
 
