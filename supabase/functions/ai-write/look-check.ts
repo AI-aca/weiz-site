@@ -30,7 +30,7 @@ import { AI_LIMITS_FOR, aiTextCheck, CLASS_LOOK_LIMITS as LL, maskInput, type Ai
 import { otherOrgs } from '../ai-extract/verify.ts';
 import { NOTE_RULE_WHY, noteRuleHits } from './note-rules.ts';
 import { toneGuard } from './handler.ts';
-import { CENTER_MISC_AI_LIMITS, factSources, isShortLook, lookAllowTerms, lookLimits, readFact, STUDY_NOTE_AI_LIMITS, teacherSources, type LookFact, type LookSource, type LookTemplate, type MaskedLook } from './look-request.ts';
+import { CENTER_MISC_AI_LIMITS, factSources, fitFact, isShortLook, lookAllowTerms, lookLimits, readFact, STUDY_NOTE_AI_LIMITS, teacherSources, type LookFact, type LookSource, type LookTemplate, type MaskedLook } from './look-request.ts';
 import { extraOrgs, measureAllowed, notFormalEndings, RESULT_WORD_RE, teacherMeasures, unsupportedThings } from './look-rules.ts';
 import { REACTION_STEMS } from './look-prompt.ts';
 
@@ -265,7 +265,13 @@ export function maskOutputLists(out: LookOutput, names: readonly string[], asked
     masked += r.masked;
     return r.text;
   };
-  const facts = out.facts.map((f) => ({ photo: f.photo, scene: m(f.scene), tools: f.tools.map(m).filter(Boolean), printed: m(f.printed), handwriting: m(f.handwriting) }));
+  // 가린 뒤에 칸 길이로 자른다(fitFact — 낱말 · 문장 끝에서). 자르는 자리에 이름 + 호칭이 걸려도 이미 가려져 있다(PR #303 채점 감점 −2)
+  // 자르기 전 글에서 찾은 이름 의심 낱말이 자른 끝에 남으면 그 낱말도 뺀다(호칭이 잘려 판별을 빠져나가지 않게)
+  const facts = out.facts.map((f) => {
+    const g = { photo: f.photo, scene: m(f.scene), tools: f.tools.map(m).filter(Boolean), printed: m(f.printed), handwriting: m(f.handwriting) };
+    const avoid = [g.scene, ...g.tools, g.printed, g.handwriting].flatMap((t) => maskInput(t, { names, asked }).suspects.map((x) => x.text));
+    return fitFact(g, avoid);
+  });
   const questions = out.questions.map((q) => ({ id: q.id, text: m(q.text), choices: q.choices.map(m).filter(Boolean) }));
   return { facts, questions, masked };
 }
