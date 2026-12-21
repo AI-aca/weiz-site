@@ -737,9 +737,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     sourcesSaved: boolean;
     lookUsed: LookRequest | null;
   } | null = null;
+  /**
+   * 방금 [AI 글 넣기 전으로 되돌리기]를 했다: 미리보기 옆 칸(되돌리기 단추 자리)에 한 줄로 알린다 — 화면 아래에 뜨는 알림(toast)은
+   * 본문 칸 첫 줄을 덮었다(1221b G4). 화면 읽기 도구에는 걸음 알림 자리(announcer)로. 다시 AI 글을 넣으면 지운다
+   */
+  let aiUndone = false;
   /** 수업 살펴보기 · 학습노트 [이 글 쓰기]가 칸을 비우기 전에 이미 담아 두었다(useAi 가 다시 담지 않게) */
   let undoTaken = false;
   const takeUndo = (): void => {
+    aiUndone = false;
     aiUndo = { title: state.title, summary: state.summary, body: state.body, cover: state.cover, coverAuto, used: ai.used, usedRequest: ai.usedRequest, sourcesSaved: ai.sourcesSaved, lookUsed: look.used };
   };
   /** 물음에 답하는 중이거나 만드는 중인가(나갈 때 한 번 알림 — 답 · 자료표는 화면 메모리에만) */
@@ -3790,10 +3796,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     ai.sourcesSaved = u.sourcesSaved;
     look.used = u.lookUsed;
     aiUndo = null;
+    aiUndone = true;
     conceptUndo = undefined;
     changed();
     draw();
-    toast(MAKE_TEXT.undone);
+    announcer.textContent = MAKE_TEXT.undone;
     root.querySelector<HTMLElement>('[data-write-step="preview"] [data-field="title"]')?.focus();
   }
 
@@ -4054,7 +4061,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
               h('p', { class: 'adm-help' }, MAKE_TEXT.undoHelp(state.template === 'class_look' ? ' · [참고] · AI 가 고른 대표 사진' : isLook() ? ' · AI 가 고른 대표 사진' : '')),
               h('div', {}, h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-action': 'ai-undo', onclick: undoAi }, MAKE_TEXT.undo)),
             )
-          : null,
+          : aiUndone
+            ? h('p', { class: 'adm-help', 'data-ai-undone': '' }, MAKE_TEXT.undone)
+            : null,
         h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info') }, '주요 정보 고치기'),
       ),
       isEv() ? eventSummary() : null,
