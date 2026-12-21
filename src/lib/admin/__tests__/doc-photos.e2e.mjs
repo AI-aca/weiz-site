@@ -12,13 +12,13 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { MANAGER, checkScreen, mock } from './mock.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
-import { docxWithPics, hwpxWithPics } from './doc-image-fixtures.ts';
+import { docxWithPics, fakeBytes, hwpxWithPics } from './doc-image-fixtures.ts';
 import { handle as extractHandle } from '../../../../supabase/functions/ai-extract/handler.ts';
 
 const NOW = new Date('2026-12-17T03:00:00Z');
 
 /** 자료 읽기 가짜 모드(make-from.e2e.mjs extractFn 과 같은 deps, 지금 운영 판 — build 없음) */
-function extractFn() {
+function extractFn(kind = null) {
   const deps = {
     env: { AI_EXTRACT_MODE: 'fake', AI_EXTRACT_FILES: 'on' },
     userId: async () => 'u',
@@ -39,6 +39,8 @@ function extractFn() {
   return async (body) => {
     const out = (await extractHandle('POST', 'Bearer t', async () => body, deps)).body;
     if (out && typeof out === 'object') delete out.build;
+    // AI 가 고른 종류를 바꿔 본다(관문 종류 — 수업 살펴보기 등)
+    if (kind && out?.extracted && 'source' in body) out.extracted.kind_suggest = kind;
     return out;
   };
 }
@@ -82,6 +84,20 @@ async function toWrite(page, site, file) {
   await page.locator('[data-mf-stage="check"]').waitFor();
   await page.locator('[data-mf-next]').click();
   await page.locator('[data-write-step="info"]').waitFor();
+}
+
+/** ② 에서 그 종류를 골라 ③ 까지(노란 칸 · 빠진 칸은 모두 확인 · 나중에) */
+async function pickKind(page, kind) {
+  await page.locator('[data-mf-read]').click();
+  await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
+  if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+  await page.locator('[data-mf-stage="kind"]').waitFor();
+  if (!(await page.locator(`[data-mf-kind="${kind}"]`).isVisible())) await page.locator('[data-mf-other] summary').click();
+  await page.locator(`[data-mf-kind="${kind}"]`).click();
+  await page.locator('[data-mf-stage="check"]').waitFor();
+  if (await page.locator('[data-mf-ok-all]').count()) await page.locator('[data-mf-ok-all]').click();
+  for (let i = 0; i < 12 && (await page.locator('[data-mf-ok]:visible').count()); i++) await page.locator('[data-mf-ok]:visible').first().click();
+  for (let i = 0; i < 5 && (await page.locator('[data-mf-missing-later]:visible').count()); i++) await page.locator('[data-mf-missing-later]:visible').first().click();
 }
 
 /** 캡처(DOC_SHOT_DIR 가 있을 때만 — 보고서 전후 캡처) */
@@ -259,5 +275,93 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
     assert.equal(await page.locator('.adm-photo').count(), 0);
     assert.equal(fnCalls(log).length, 1);
     await shot(page, 'exam-write-1280.png');
+  });
+
+  // ── #293 채점 막힘 · 감점: 사진 칸이 없는 소식지 · 관문 종류에서 후보가 말없이 사라짐, 열 수 없는 그림 ─────────────
+  const NOT_TO = '사진 칸이 없는 소식지와 다른 화면에서 쓰는 수업 살펴보기 · 학습노트 · 센터 이야기로는 넘어가지 않습니다';
+  for (const [width, src] of [
+    [360, 'shot'],
+    [1280, 'docx'],
+  ]) {
+    await scenario(`자료로 만들기 ${width}px ${src === 'shot' ? '스크린샷' : '그림 든 .docx'} → 소식지: ① 안내가 소식지로는 넘어가지 않는다고 말함 · ③ · 글 만들기에 "사진 후보를 쓰지 않습니다" 한 줄 · 올림 0`, async () => {
+      const page = await newPage(width);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn() } });
+      await page.goto(`${site}/admin/make-from/`);
+      await page.locator('[data-mf-stage="input"]').waitFor();
+      if (src === 'shot') {
+        await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 캡처.png', mimeType: 'image/png', buffer: await pic('#f4f4f4', 'png') });
+        await page.locator('[data-mf-chosen="image"]').waitFor();
+        assert.ok((await page.locator('[data-mf-chosen="image"]').textContent()).includes(NOT_TO), '① 사진 · 캡처 안내가 소식지를 빼지 않음');
+      } else {
+        await page.locator('[data-mf-file]').setInputFiles(files.docx);
+        await page.locator('[data-mf-doc-pics]').waitFor();
+        assert.ok((await page.locator('[data-mf-doc-pics]').textContent()).includes(NOT_TO), '① 문서 그림 안내가 소식지를 빼지 않음');
+      }
+      await shot(page, `nl-input-${width}.png`);
+      const n = src === 'shot' ? '1' : '2';
+      await pickKind(page, 'newsletter');
+      const check = page.locator('[data-mf-pics-unused]');
+      assert.equal(await check.count(), 1, '③ 에 후보를 쓰지 않는다는 줄이 없음');
+      assert.equal(await check.getAttribute('data-mf-pics-unused'), n);
+      assert.equal(await check.textContent(), `소식지에는 사진 칸이 없어 자료 그림 ${n}장(사진 후보)을 쓰지 않습니다. 사진을 쓰려면 사진 칸이 있는 다른 종류를 고르세요.`);
+      // 자료에 날짜가 없으면 소식지 달을 고른다
+      const month = page.locator('[data-mf-nl-month]');
+      if ((await month.count()) && !(await month.inputValue())) await month.fill('2026-12');
+      await shot(page, `nl-check-${width}.png`);
+      await page.locator('[data-mf-next]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      const note = page.locator('[data-doc-pics-unused]');
+      await note.waitFor();
+      assert.equal(await note.getAttribute('data-doc-pics-unused'), n);
+      assert.match(await note.textContent(), /^소식지에는 사진 칸이 없어 자료 그림 \d장\(사진 후보\)을 쓰지 않습니다\./);
+      assert.equal(await page.locator('[data-doc-pics]').count(), 0);
+      await checkScreen(page, `소식지 후보 알림 ${width}`, width);
+      await shot(page, `nl-write-${width}.png`);
+      assert.equal(uploads(log).length, 0, '소식지인데 올림');
+    });
+  }
+
+  await scenario('자료로 만들기 360px 사진 자료를 AI 가 수업 살펴보기(관문)로 봄: ② 관문 상자에 "자료 그림 1장(사진 후보)도 넘어가지 않습니다"', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn('class_look') } });
+    await page.goto(`${site}/admin/make-from/`);
+    await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 수업 사진.png', mimeType: 'image/png', buffer: await pic('#e0e0e0', 'png') });
+    await page.locator('[data-mf-chosen="image"]').waitFor();
+    await page.locator('[data-mf-read]').click();
+    await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
+    if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+    await page.locator('[data-mf-stage="kind"]').waitFor();
+    const gate = page.locator('[data-mf-gate="class_look"]');
+    await gate.waitFor();
+    assert.equal(await gate.locator('[data-mf-gate-pics]').textContent(), '자료 그림 1장(사진 후보)도 넘어가지 않습니다.');
+    await checkScreen(page, '관문 후보 알림 360', 360);
+    await shot(page, 'gate-kind-360.png');
+  });
+
+  await scenario('자료로 만들기 1280px 열 수 없는 그림이 든 .docx: 후보에 "열 수 없는 그림 — 쓸 수 없습니다"(고를 수 없음) · 열리는 그림은 그대로 고름', async () => {
+    const page = await newPage(1280);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn() } });
+    // 머리만 PNG 인 깨진 그림(형식 검사는 지나지만 브라우저가 열지 못함) + 열리는 JPG
+    const doc = docxWithPics(LINES, [
+      { file: 'broken.png', bytes: fakeBytes('png', 6000) },
+      { file: 'image2.jpeg', bytes: await pic('#2050c0', 'jpeg') },
+    ]);
+    await toWrite(page, site, { name: '[가짜] 깨진 그림.docx', mimeType: 'application/octet-stream', buffer: Buffer.from(doc) });
+    const box = page.locator('[data-doc-pics]');
+    await box.waitFor();
+    await box.locator('[data-doc-pic-bad]').waitFor();
+    assert.equal(await box.locator('[data-doc-pic-bad]').count(), 1);
+    assert.equal(await box.locator('[data-doc-pic-bad]').textContent(), '열 수 없는 그림 — 쓸 수 없습니다');
+    assert.ok(await box.locator('[data-doc-pic="0"]').isDisabled(), '열 수 없는 그림을 고를 수 있음');
+    assert.ok(!(await box.locator('[data-doc-pic="1"]').isDisabled()));
+    await checkScreen(page, '열 수 없는 그림 1280', 1280);
+    await shot(page, 'bad-pic-1280.png');
+    await box.locator('[data-doc-pic="1"]').check();
+    await box.locator('[data-doc-pics-use]').click();
+    await waitMask(page);
+    await confirmMask(page);
+    await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 1, null, { timeout: 60_000 });
+    assert.ok(uploads(log).length >= 1);
+    assert.equal(await page.locator('.adm-photo[data-status="error"]').count(), 0, '열 수 없는 그림이 사진 칸에 들어감');
   });
 }
