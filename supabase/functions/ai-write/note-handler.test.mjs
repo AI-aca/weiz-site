@@ -10,7 +10,7 @@ import { MODEL, STUDY_NOTE_PROMPT_VERSION } from './config.ts';
 import { handle } from './handler.ts';
 import { checkLook } from './look-check.ts';
 import { maskLook, parseLookData, readFact, STUDY_NOTE_LIMITS } from './look-request.ts';
-import { noteFakeReply } from './note-fake.ts';
+import { FAKE_LONG_HANDWRITING, noteFakeReply } from './note-fake.ts';
 import { LIVE_NOTE_INPUT, LIVE_NOTE_REPLY, LIVE_NOTE_REQUEST } from './note-live.fixture.mjs';
 import { LOOK_SCHEMA_FIRST, lookInstruction } from './look-prompt.ts';
 import { MISC_SCHEMA_FIRST, miscInstruction } from './misc-prompt.ts';
@@ -326,3 +326,10 @@ test('지시: 부탁 · 권유 말끝("~해 보시기 바랍니다" · "~해 보
   }
 });
 
+test('가짜 응답도 실제 꼴: 손글씨 요약이 칸보다 길고(잘라 남김) 마무리 말끝은 합니다체 서술 — 기본 가짜는 통과', async () => {
+  assert.ok([...FAKE_LONG_HANDWRITING].length > 120);
+  const b = await call(world(), req());
+  assert.equal(b.ok, true, JSON.stringify(b.hits ?? b));
+  assert.equal(b.dropped.facts, 0);
+  assert.ok(b.facts.some((f) => f.handwriting && FAKE_LONG_HANDWRITING.startsWith(f.handwriting)));
+});
