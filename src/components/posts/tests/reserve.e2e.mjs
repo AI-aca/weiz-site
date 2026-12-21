@@ -383,6 +383,8 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
       privacy_agreed: true,
     });
     assert.match(await page.locator('dialog.pmodal [data-booking-result]').textContent(), /예약이 접수되었습니다\.[\s\S]*송도센터/);
+    // 원장님 결정 2026-12-21: 창 안 접수 안내도 "영업일 기준 1~2일 이내"(같은 양식 마크업)
+    assert.match((await page.locator('dialog.pmodal [data-booking-result]').textContent()).replace(/\s+/g, ' '), /송도센터에서 확인 후 영업일 기준 1~2일 이내에 연락드립니다\./);
     // 방금 보낸 내용 요약 · 바꾸기 안내(운영 점검 Item 166) — 설명회는 일정 · 일시 · 장소
     assert.deepEqual(await page.locator('dialog.pmodal [data-booking-summary] dt').allTextContents(), ['센터', '예약 종류', '학생 이름', '일정', '일시', '장소']);
     assert.deepEqual((await page.locator('dialog.pmodal [data-booking-summary] dd').allTextContents()).slice(0, 3), ['송도센터', '간담회 참석', '가짜학생']);

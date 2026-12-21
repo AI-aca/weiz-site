@@ -167,6 +167,8 @@ test('키보드만으로 예약 제출 → 접수 완료 화면', async () => {
   assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-booking-result')), true);
   assert.match((await result.textContent()) ?? '', /예약이 접수되었습니다\./);
   assert.match((await result.textContent()) ?? '', /송도센터에서 확인 후/);
+  // 원장님 결정 2026-12-21: "영업일 기준 1~2일 이내"
+  assert.match((await result.textContent())?.replace(/\s+/g, ' ') ?? '', /송도센터에서 확인 후 영업일 기준 1~2일 이내에 연락드립니다\./);
 
   assert.equal(captured.posts.length, 1);
   const { table, body } = captured.posts[0];
