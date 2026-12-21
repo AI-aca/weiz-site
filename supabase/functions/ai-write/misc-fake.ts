@@ -1,7 +1,7 @@
 /**
  * 센터 이모저모(center_misc) 가짜 응답(AI_WRITE_MODE=fake · 단위 시험 · 화면 시험). 제미나이를 부르지 않는다 — 원장님 요구 2026-12-16.
  * 학습노트 가짜(note-fake.ts)와 같게 요청 자료(사진 수 · 근거 번호 · 자료표 · 물음 답)를 읽어 그 번호로 응답을 만든다. 사진 내용은 읽지 않는다.
- * 모든 글은 지어낸 [가짜] 이야기다.
+ * 모든 글은 지어낸 [가짜] 이야기다. 글에는 화면 이름 검사(name-check.ts)가 사람 이름으로 볼 낱말을 쓰지 않는다(예: 눈송이 → "눈송").
  *
  * 한 줄 · 메모 어디든 표시를 넣으면 그 경우를 흉내 낸다. 표시 없음 = [가짜:충분].
  *   [가짜:충분]     교실 꾸미기 — 되묻기 없이 짧은 글                                          → passed
@@ -25,7 +25,7 @@ export function miscFakeCase(memo: string): MiscFakeCase {
 
 const S = (text: string, from: string[]) => ({ text, from });
 
-const SCENES = ['창문에 종이 눈송이를 붙인 교실', '복도 게시판에 붙인 그림', '책상 위에 놓은 새 실험 도구'];
+const SCENES = ['창문에 종이 장식을 붙인 교실', '복도 게시판에 붙인 그림', '책상 위에 놓은 새 실험 도구'];
 const QUESTIONS = [
   { text: '사진 속 꾸미기는 어떤 자리였나요?', choices: ['계절 맞이 교실 꾸미기', '행사 준비'] },
   { text: '꾸미기에 쓴 재료는 무엇인가요?', choices: [] },
@@ -83,7 +83,7 @@ export function miscFakeReply(input: LookFakeInput): Record<string, unknown> {
   }
 
   const lines = [
-    ['창문에 종이 눈송이를 붙여 교실을 꾸몄습니다.'],
+    ['창문에 종이 장식을 붙여 교실을 꾸몄습니다.'],
     ['복도 게시판에도 그림을 붙여 오가며 볼 수 있게 했습니다.'],
     ['새로 들인 실험 도구를 책상 위에 가지런히 두었습니다.'],
   ];
