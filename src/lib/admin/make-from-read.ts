@@ -649,7 +649,7 @@ export function fieldLabel(key: string): string {
   if (p[0] === 'c') return `${MF_TEXT.classN(Number(p[1]) + 1)} ${CLASS_LABEL[p[2] as ClassKey] ?? p[2]}`;
   if (p[0] === 'ev') return EVENT_LABEL[p[1] as EventKey] ?? p[1];
   if (p[0] === 'd') return `${MF_TEXT.dates} ${Number(p[1]) + 1} ${p[2] === 'label' ? '내용' : '날짜'}`;
-  if (p[0] === 'p') return `요점 ${Number(p[1]) + 1}`;
+  if (p[0] === 'p') return `요점${Number(p[1]) + 1}`;
   if (p[0] === 's') return `소제목 ${Number(p[1]) + 1}`;
   if (p[0] === 'nl') return p[1] === 'e' ? `소식지 일정 ${Number(p[2]) + 1}` : `소식 카드 ${Number(p[2]) + 1}`;
   if (p[0] === 't') return Number(p[2]) < 0 ? `표 ${Number(p[1]) + 1} 머리 ${Number(p[3]) + 1}칸` : `표 ${Number(p[1]) + 1} ${Number(p[2]) + 1}줄 ${Number(p[3]) + 1}칸`;
