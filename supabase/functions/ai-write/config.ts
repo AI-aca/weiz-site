@@ -28,7 +28,7 @@ export const STUDY_NOTE_PROMPT_VERSION = 'ai-write-study-note-2026-12-22-a';
 /** 센터 이모저모(center_misc) 지시 판 — 원장님 요구 2026-12-16(사진 + 한 줄 메모 → 짧은 글) */
 export const CENTER_MISC_PROMPT_VERSION = 'ai-write-center-misc-2026-12-22-a';
 /** 소식지(newsletter) 지시 판 — 원장님 결정 2026-12-22(소식 문장까지 AI 가 쓴다 — 머리말 · 소식 카드 제목 · 설명) */
-export const NEWSLETTER_PROMPT_VERSION = 'ai-write-newsletter-2026-12-22-a';
+export const NEWSLETTER_PROMPT_VERSION = 'ai-write-newsletter-2026-12-22-b';
 
 /** 제미나이 generateContent 주소(문서 text-generation.md) */
 export const GEMINI_ENDPOINT = (model: string) =>

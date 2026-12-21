@@ -21,7 +21,8 @@ import { aiTextCheck, maskInput, type AiGuardContext, type AiLimits, type Allowe
 import { toneGuard } from './handler.ts';
 import { orgsIn } from './look-check.ts';
 import { REACTION_STEMS } from './look-prompt.ts';
-import { RESULT_WORD_RE } from './look-rules.ts';
+import { RESULT_CLAIM_RE, RESULT_CLAIM_WHY, RESULT_WORD_RE } from './look-rules.ts';
+import { ungroundedWords, unsupportedFacts } from './ground-words.ts';
 import { NL_INPUT, NL_OUT, nlSources, type MaskedNewsletter } from './newsletter-request.ts';
 
 // ── 응답 모양 ───────────────────────────────────────────
@@ -80,6 +81,10 @@ function draftOf(v: unknown): NlDraft | null | 'bad' {
   return { intro, news };
 }
 
+/** 해석 단계에서 받는 물음 · 고르는 답 글자 수 상한(이보다 길면 다듬지 않고 버림). 화면에 가는 길이(80 · 30)는 handler 가 fitText 로 맞춘다 */
+export const QUESTION_RAW_MAX = 400;
+export const CHOICE_RAW_MAX = 120;
+
 /**
  * AI 응답(JSON) → NlOutput. 모양이 틀리면 null(handler 가 error · bad_output_shape).
  * 호출 1: 물음이 하나라도 남으면 글은 버린다(물음 먼저). 물음도 글도 없으면 null. 호출 2 · 다시 만들기: 글이 있어야 한다(물음 칸은 읽지 않는다).
@@ -92,13 +97,14 @@ export function parseNewsletterOutput(raw: unknown, step: MaskedNewsletter['step
   if (step !== 'first') return draft ? { questions: [], draft, dropped } : null;
   const questions: NlQuestion[] = [];
   for (const q of Array.isArray(raw.questions) ? raw.questions : []) {
-    if (!isRecord(q) || !isStr(q.text) || q.text.trim() === '' || [...q.text.trim()].length > 80 || questions.length >= 3) {
+    // 80자 넘는 물음 · 30자 넘는 고르는 답은 버리지 않는다 — 가린 뒤 handler 가 낱말 · 문장 끝에서 다듬는다(PR 310 채점 감점 −1, PR 304 방식). 터무니없이 긴 글(QUESTION_RAW_MAX)만 버린다
+    if (!isRecord(q) || !isStr(q.text) || q.text.trim() === '' || [...q.text.trim()].length > QUESTION_RAW_MAX || questions.length >= 3) {
       dropped.questions += 1;
       continue;
     }
     const choices: string[] = [];
     for (const c of Array.isArray(q.choices) ? q.choices : []) {
-      if (isStr(c) && c.trim() !== '' && [...c.trim()].length <= 30 && choices.length < 4 && !choices.includes(c.trim())) choices.push(c.trim());
+      if (isStr(c) && c.trim() !== '' && [...c.trim()].length <= CHOICE_RAW_MAX && choices.length < 4 && !choices.includes(c.trim())) choices.push(c.trim());
       else dropped.choices += 1;
     }
     if (choices.length === 1) {
@@ -162,6 +168,9 @@ const WHY = {
   friends: '학생은 "학생", "학생들"로 부릅니다("친구들"은 쓰지 않음 — docs/19).',
   ending: '문장은 합니다체(…습니다 · …ㅂ니다)로 끝내고, 부탁은 "~해 주세요"로 끝냅니다(반말 · 명사형 끝 없음 — docs/19).',
   results: '이 글에는 본사 · 합격 · 실적 이야기를 쓰지 않습니다.',
+  one_sentence: '문장 칸 하나에는 한 문장만 씁니다(문장마다 근거 번호를 붙입니다).',
+  unsupported_fact: '단 근거 줄에 없는 비용 · 장소 · 준비물 · 교통 · 마감 · 효과 · 상 이야기입니다. 자료에 있는 내용만 씁니다.',
+  unsupported: '단 근거 줄에 없는 낱말입니다. 자료에 있는 내용인지 확인해 주세요.',
   name: '사람 이름일 수 있는 낱말입니다. 이름이면 빼고, 이름이 아니면 "이름 아님"으로 답해 주세요.',
   card_unknown: '없는 소식 카드 번호입니다.',
   card_twice: '같은 소식 카드에 소식을 두 번 썼습니다.',
@@ -185,6 +194,15 @@ function inSourceText(word: string, sourceSquash: string): boolean {
   const w = squashSpace(word);
   const forms = [w, w.replace(NAME_TAIL_RE, '')].filter((x) => [...x].length >= 2);
   return forms.some((x) => sourceSquash.includes(x));
+}
+
+/** 글 → 문장(끝 기호 뒤 띄어쓰기 · 줄바꿈에서 나눔, 빈 문장 뺌) — 문장 수 한도는 칸 수가 아니라 이 수로 센다 */
+export function splitSentences(text: string): string[] {
+  return text
+    .normalize('NFC')
+    .split(/(?<=[.。?？!！])\s+|\n+/u)
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 /** 끝 문장부호 · 닫는 따옴표 · 괄호 */
@@ -252,6 +270,16 @@ export function checkNewsletter(d: NlDraft, ctx: NlCheckContext): NlCheckResult 
       if (s.from.length === 0) add('evidence_missing', field, where, t, '근거 없음', WHY.evidence_missing);
       for (const id of s.from) if (!ids.has(id)) add('evidence_unknown', field, where, t, id, WHY.evidence_unknown);
       for (const bad of nlBadEndings(t)) add('nl_ending', field, where, bad, bad.split(/\s+/u).at(-1) ?? bad, WHY.ending);
+      // 한 칸에는 한 문장(근거 번호가 문장마다 붙게 — PR 310 채점 감점 −1: 한 칸에 두 문장이면 둘째 문장이 첫 문장의 근거를 그대로 씀)
+      const inner = splitSentences(t);
+      if (inner.length > 1) add('nl_one_sentence', field, where, t, `${inner.length}문장`, WHY.one_sentence);
+      // 알맹이 낱말 대조(PR 310 채점 감점 −2): 단 근거 줄에 없는 사실 주장 낱말(비용 · 장소 · 준비물 · 교통 · 마감 · 효과 · 상)은 막고,
+      // 그 밖의 근거 줄에 없는 알맹이 낱말은 경고(화면 노란 확인 — 실제 AI 는 근거를 바꿔 말하는 일이 많아 막지 않는다, ground-words.ts 머리말)
+      const cited = sources.filter((x) => s.from.includes(x.id)).map((x) => x.text).join('\n');
+      const facts = unsupportedFacts(t, cited);
+      for (const w of facts) add('nl_unsupported_fact', field, where, t, w, WHY.unsupported_fact);
+      // 센터 이름(머리말이 센터 이름으로 시작 — 지시)은 근거 줄에 없어도 묻지 않는다
+      for (const w of ungroundedWords(t, `${cited}\n${ctx.centerName}`)) if (!facts.some((f) => w.includes(f) || f.includes(w))) add('nl_unsupported', field, where, t, w, WHY.unsupported, 'warn');
     }
   };
   eachSentence('intro', 'intro', d.intro);
@@ -265,6 +293,7 @@ export function checkNewsletter(d: NlDraft, ctx: NlCheckContext): NlCheckResult 
     for (const m of t.matchAll(/[!！]/g)) add('look_voice', p.field, p.where, t, m[0], WHY.exclaim);
     for (const m of t.matchAll(/친구/g)) add('look_voice', p.field, p.where, t, m[0], WHY.friends);
     for (const m of t.matchAll(RESULT_WORD_RE)) add('look_results', p.field, p.where, t, m[0], WHY.results);
+    for (const m of t.matchAll(RESULT_CLAIM_RE)) add('look_results', p.field, p.where, t, m[0], RESULT_CLAIM_WHY);
     for (const x of maskInput(t, { names: ctx.guard.knownNames ?? [], notNames: ctx.guard.notNames ?? [], aiText: true }).suspects) {
       // 근거 줄에 이미 있던 낱말은 입력 쪽에서 같은 판별을 거쳤다 — AI 가 새로 들인 낱말만 묻는다
       if (inSourceText(x.text, sourceSquash)) continue;
@@ -289,14 +318,14 @@ export function checkNewsletter(d: NlDraft, ctx: NlCheckContext): NlCheckResult 
     if (desc === '') add('length', 'news', where, '', '비어 있음', WHY.empty);
     const descLen = [...desc].length;
     if (descLen > NL_OUT.desc) add('length', 'news', where, desc, `${descLen}자`, WHY.desc);
-    const count = n.sentences.filter((s) => s.text.trim() !== '').length;
+    const count = n.sentences.reduce((k, s) => k + splitSentences(s.text.trim()).length, 0);
     if (count > NL_OUT.newsSentences) add('length', 'news', where, desc, `${count}문장`, WHY.news_sentences);
     else if (count === 1) add('nl_sentences', 'news', where, desc, '1문장', WHY.news_one, 'warn');
   });
   const newCount = d.news.filter((n) => n.card === 0).length;
   if (cardCount + newCount > NL_INPUT.cards) add('nl_card', 'news', 'news', '', `${cardCount + newCount}개`, WHY.card_many);
   if (text.intro === '') add('length', 'intro', 'intro', '', '비어 있음', WHY.empty);
-  const introCount = d.intro.filter((s) => s.text.trim() !== '').length;
+  const introCount = d.intro.reduce((k, s) => k + splitSentences(s.text.trim()).length, 0);
   if (introCount > NL_OUT.introSentences) add('length', 'intro', 'intro', text.intro, `${introCount}문장`, WHY.intro_sentences);
   const introLen = visible(text.intro);
   if (introLen > NL_OUT.intro) add('length', 'intro', 'intro', text.intro, `${introLen}자`, WHY.intro);
