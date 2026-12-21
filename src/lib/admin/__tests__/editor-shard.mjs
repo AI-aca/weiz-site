@@ -28,6 +28,7 @@ export const EDITOR_GROUPS = {
   'photo-mask': 1, // 6.6
   'write-concept': 1, // 0.4
   'look-write': 2, // 0.6 + 늦은 응답 1건
+  'ai-more': 2, // 일반 공지 · 센터 이모저모 AI 15건 · 늦은 응답 2건(이 표의 시간을 잰 뒤에 더해짐)
   'slow-fn': 2, // 늦은 응답 2건(49950638022 뒤에 더해짐)
   'media-keep': 1, // 0.1
   'draft-orphans': 1, // 0.1

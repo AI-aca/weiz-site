@@ -380,28 +380,29 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await stepNow(page), 'pick');
   });
 
-  await scenario('글 만들기: [센터 이모저모] 카드 → 센터 이야기 직접 쓰기 화면, 분류 칸이 센터 이모저모로 정해져 있다(Item 152) · 360 · 1280', async () => {
+  // 원장님 요구 2026-12-16: [센터 이모저모]는 직접 쓰기 화면으로 가는 링크가 아니라 이 화면의 카드(사진 + 한 줄로 AI 글 — ai-more.e2e.mjs)
+  await scenario('글 만들기: [센터 이모저모] 카드 → 이 화면 주요 정보(분류는 센터 이모저모로 정해짐 · 만들기 걸음 있음) · 360 · 1280', async () => {
     for (const width of [360, 1280]) {
       const page = await newPage(width);
       await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
       await page.goto(`${base}/admin/write/`);
       await page.locator('[data-write-step="pick"]').waitFor();
-      // 센터 이야기 묶음의 직접 쓰기 카드: 내신분석 · 내신 우수자 · 센터 이모저모(관리자 점검 1218 F2)
+      // 센터 이야기 묶음의 직접 쓰기 카드: 내신분석 · 내신 우수자(관리자 점검 1218 F2)
       const cards = page.locator('[data-tpl-group="story"] a[data-direct-category]');
-      assert.deepEqual(await cards.evaluateAll((as) => as.map((a) => a.getAttribute('data-direct-category'))), ['내신분석', '내신 우수자', '센터 이모저모']);
-      const card = page.locator('[data-tpl-group="story"] a[data-direct-category="센터 이모저모"]');
+      assert.deepEqual(await cards.evaluateAll((as) => as.map((a) => a.getAttribute('data-direct-category'))), ['내신분석', '내신 우수자']);
+      // 틀 단추와 같은 묶음 · 같은 카드 모양(틀 단추 뒤, 직접 쓰기 카드 앞)
+      const order = await page.locator('[data-tpl-group="story"] .adm-tpl').evaluateAll((els) => els.map((e) => e.getAttribute('data-template') ?? e.getAttribute('data-direct-category')));
+      assert.deepEqual(order.slice(-3), ['center_misc', '내신분석', '내신 우수자'], order.join());
+      const card = page.locator('[data-tpl-group="story"] [data-template="center_misc"]');
       assert.equal((await card.locator('.adm-tpl__t').textContent()).trim(), '센터 이모저모');
-      // 틀 단추와 같은 묶음 · 같은 카드 모양(틀이 아니므로 data-template 은 없다)
-      assert.equal(await card.getAttribute('data-template'), null);
       await checkScreen(page, `틀 고르기 이모저모 카드 ${width}`, width);
       await shot(page, `pick-imojomo-${width}.png`);
       await card.click();
-      await page.waitForURL((u) => u.pathname === '/admin/stories/' && u.hash === '#new');
-      const category = page.locator('[data-field="category"]');
-      await category.waitFor();
-      assert.equal(await category.inputValue(), '센터 이모저모');
-      // 한 번 쓴 분류는 주소에서 뺀다(목록으로 갔다 다시 새 글을 열 때 따라오지 않게)
-      assert.equal(new URL(page.url()).search, '');
+      await page.locator('[data-write-step="info"]').waitFor();
+      assert.equal(new URL(page.url()).pathname, '/admin/write/');
+      assert.equal(await page.locator('[data-auto-category]').getAttribute('data-auto-category'), '센터 이모저모');
+      assert.equal(await page.locator('[data-write-step="info"] [data-field="category"]').count(), 0, '분류 칸이 보임');
+      assert.deepEqual(await page.locator('[data-step-nav] li').evaluateAll((els) => els.map((e) => e.dataset.step)), ['pick', 'info', 'make', 'preview', 'request']);
     }
   });
 
