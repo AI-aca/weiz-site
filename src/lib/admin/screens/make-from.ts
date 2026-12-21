@@ -389,7 +389,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
             ? h(
                 'div',
                 { 'data-mf-pass-list': '' },
-                h('p', { class: 'adm-help' }, h('strong', {}, HANDOFF_TEXT.passTitle), ` — ${HANDOFF_TEXT.pass}`, picCount() ? ` ${DOC_PHOTO_TEXT.gated(picCount())}` : ''),
+                h('p', { class: 'adm-help' }, h('strong', {}, HANDOFF_TEXT.passTitle), ` — ${HANDOFF_TEXT.pass}`, picCount() ? ` ${DOC_PHOTO_TEXT.gated(picCount(), '센터 이야기')}` : ''),
                 h(
                   'ul',
                   { class: 'adm-mf-kinds' },

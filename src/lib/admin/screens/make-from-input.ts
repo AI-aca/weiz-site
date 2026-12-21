@@ -152,7 +152,7 @@ export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: 
       ? h('p', { class: 'adm-help', 'data-mf-gate-pass': '' }, pass.note)
       : h('p', { class: 'adm-help', 'data-mf-gate-notext': '' }, MF_TEXT.gateNoText),
     // 사진 후보(넣은 사진 · 캡처 · 문서 속 그림)도 넘어가지 않는다 — 말없이 사라지지 않게
-    pics ? h('p', { class: 'adm-help', 'data-mf-gate-pics': String(pics) }, DOC_PHOTO_TEXT.gated(pics)) : null,
+    pics ? h('p', { class: 'adm-help', 'data-mf-gate-pics': String(pics) }, DOC_PHOTO_TEXT.gated(pics, label)) : null,
     h(
       'p',
       {},

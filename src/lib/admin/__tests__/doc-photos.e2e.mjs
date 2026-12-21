@@ -321,7 +321,7 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
     });
   }
 
-  await scenario('자료로 만들기 360px 사진 자료를 AI 가 수업 살펴보기(관문)로 봄: ② 관문 상자에 "자료 그림 1장(사진 후보)도 넘어가지 않습니다"', async () => {
+  await scenario('자료로 만들기 360px 사진 자료를 AI 가 수업 살펴보기(관문)로 봄: ② 관문 상자에 "수업 살펴보기로는 자료 그림 1장(사진 후보)도 넘어가지 않습니다"', async () => {
     const page = await newPage(360);
     await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn('class_look') } });
     await page.goto(`${site}/admin/make-from/`);
@@ -333,7 +333,7 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
     await page.locator('[data-mf-stage="kind"]').waitFor();
     const gate = page.locator('[data-mf-gate="class_look"]');
     await gate.waitFor();
-    assert.equal(await gate.locator('[data-mf-gate-pics]').textContent(), '자료 그림 1장(사진 후보)도 넘어가지 않습니다.');
+    assert.equal(await gate.locator('[data-mf-gate-pics]').textContent(), '수업 살펴보기로는 자료 그림 1장(사진 후보)도 넘어가지 않습니다. 이 화면에서 이어 만드는 글에서는 사진 칸에서 고를 수 있습니다.');
     await checkScreen(page, '관문 후보 알림 360', 360);
     await shot(page, 'gate-kind-360.png');
   });

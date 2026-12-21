@@ -13,6 +13,7 @@
  */
 import { parseZipEntries, readZipEntry, DOC_LIMITS, type DocExtractOptions, type ZipEntry } from './doc-extract.ts';
 import { hwpBinData } from './hwp-extract.ts';
+import { euroRo } from '../josa.ts';
 
 export const DOC_IMAGE_LIMITS = {
   /** 후보로 보일 장 수 */
@@ -220,8 +221,8 @@ export const DOC_PHOTO_TEXT = {
   bad: '열 수 없는 그림 — 쓸 수 없습니다',
   /** 사진 칸이 없는 종류(소식지)로 왔을 때 — 후보가 말없이 사라지지 않게 한 줄 */
   unused: (n: number, label: string) => `${label}에는 사진 칸이 없어 자료 그림 ${n}장(사진 후보)을 쓰지 않습니다. 사진을 쓰려면 사진 칸이 있는 다른 종류를 고르세요.`,
-  /** 다른 화면에서 쓰는 종류(관문) · 센터 이야기로 넘길 때 */
-  gated: (n: number) => `자료 그림 ${n}장(사진 후보)도 넘어가지 않습니다.`,
+  /** 다른 화면에서 쓰는 종류(관문) · 센터 이야기로 넘길 때(이 화면에서 이어 만드는 글은 그대로 고를 수 있다) */
+  gated: (n: number, label: string) => `${label}${euroRo(label)}는 자료 그림 ${n}장(사진 후보)도 넘어가지 않습니다. 이 화면에서 이어 만드는 글에서는 사진 칸에서 고를 수 있습니다.`,
 } as const;
 
 /** 넘길 파일 이름: "자료 이름 그림 n.png" */
