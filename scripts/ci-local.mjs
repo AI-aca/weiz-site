@@ -147,6 +147,11 @@ async function planSteps(ports) {
   const editor = { name: 'editor-e2e', label: '글쓰기 시험', cmd: node('src/lib/admin/__tests__/editor.e2e.mjs'), env: mockEnv, needs: 'build-fake', browser: true };
   // 관리자 화면끼리 같은 요소(제목 · 단추 · 입력 칸 · 카드 · 머리말 · 포커스, 360 · 1280 × 두 역할) — 의도된 차이는 scripts/admin-audit/same-rules.mjs INTENDED. 포트는 빈 포트(ADMIN_SAME_PORT)
   const adminSame = { name: 'admin-same', label: '관리자 화면끼리 같은 요소 시험', cmd: node('scripts/admin-audit/same.e2e.mjs'), env: mockEnv, needs: 'build-fake', browser: true };
+  // 자료로 만들기 · AI 대표 이미지: editor.e2e 와 따로 선 node --test 묶음(ci.yml e2e-make-from 작업 — 채점 #301, 어느 검사에도 없던 것)
+  const makeFrom = [
+    { name: 'make-from-e2e', label: '자료로 만들기 시험', cmd: node('--test', '--test-concurrency=1', 'src/lib/admin/__tests__/make-from.e2e.mjs'), env: mockEnv, needs: 'build-fake', browser: true },
+    { name: 'ai-image-e2e', label: 'AI 대표 이미지 시험', cmd: node('--test', '--test-concurrency=1', 'src/lib/admin/__tests__/ai-image.e2e.mjs'), env: mockEnv, needs: 'build-fake', browser: true },
+  ];
   const mask = [
     { name: 'mask-e2e', label: '사진 가리기 시험', cmd: node('src/lib/admin/__tests__/mask.e2e.mjs'), env: { MASK_PORT: String(ports.MASK_PORT) }, browser: true },
     { name: 'mask-detect-e2e', label: '얼굴 자동 찾기 시험', cmd: node('src/lib/admin/__tests__/mask-detect.e2e.mjs'), env: { MASK_PORT: String(ports.MASK_DETECT_PORT) }, browser: true },
@@ -154,7 +159,7 @@ async function planSteps(ports) {
   const restore = { name: 'restore-build', label: '일반 빌드로 되돌림', cmd: node(bin.astro, 'build'), always: true };
   if (ADMIN_E2E && !E2E) {
     // 관리자 전용: 정적 검사 · 방문자 브라우저 시험 없이 관리자 시험 4단계만(admin-e2e-audit 설계)
-    steps.push(buildFake, adminMock, adminSame, editor, ...mask, restore);
+    steps.push(buildFake, adminMock, adminSame, editor, ...makeFrom, ...mask, restore);
     return steps;
   }
   if (!FAST) steps.push({ name: 'build', label: '빌드', cmd: node(bin.astro, 'build') });
@@ -205,6 +210,7 @@ async function planSteps(ports) {
       adminMock,
       adminSame,
       editor,
+      ...makeFrom,
       { name: 'forms-e2e', label: '예약 폼 시험', cmd: t('src/components/forms/tests/forms.e2e.ts'), env: { WEIZ_BASE: `http://127.0.0.1:${ports.FORMS_PORT}` }, ...fake, preview: true },
       // 빌드가 DB 정기 휴무 칸(closed_weekdays)을 예약 양식에 넣는지(채점 #274 W7) — 이 시험만 쓰는 가짜 서버로 따로 빌드(reports/closed-build/dist, dist 는 그대로)
       { name: 'closed-build', label: '정기 휴무 칸 빌드 시험', cmd: t('src/components/forms/tests/closed-build.e2e.mjs'), env: { CLOSED_BUILD_PORT: String(ports.CLOSED_BUILD_PORT), CLOSED_BUILD_DB_PORT: String(ports.CLOSED_BUILD_DB_PORT) }, browser: true },
