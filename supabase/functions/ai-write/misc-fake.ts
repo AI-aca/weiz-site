@@ -83,7 +83,7 @@ export function miscFakeReply(input: LookFakeInput): Record<string, unknown> {
   }
 
   const lines = [
-    ['창문에 종이 장식을 붙여 교실을 꾸몄습니다.'],
+    ['창문에 종이 장식을 붙여 교실을 꾸몄습니다.', '밝은 색 장식이 들어오는 햇빛과 어울려 교실이 한결 환해졌습니다.'],
     ['복도 게시판에도 그림을 붙여 오가며 볼 수 있게 했습니다.'],
     ['새로 들인 실험 도구를 책상 위에 가지런히 두었습니다.'],
   ];
@@ -92,7 +92,7 @@ export function miscFakeReply(input: LookFakeInput): Record<string, unknown> {
     summary: '창문과 게시판을 꾸민 센터 교실 모습을 사진으로 전합니다.',
     intro: [S('센터 교실을 새로 꾸몄습니다.', [m1, ...p.slice(0, 1)])],
     steps: groups.map((g, i) => ({ photos: g, sentences: lines[i % lines.length].map((t) => S(t, stepFrom(g, p, m1))) })),
-    closing: [S('달라진 교실에서 수업을 이어 갑니다.', [m1])],
+    closing: [S('달라진 교실에서 수업을 이어 갑니다.', [m1]), S('꾸민 자리는 수업을 오가며 누구나 볼 수 있습니다.', [m1])],
     cover_index: fakeCover(n),
   };
   if (kind === '근거없음') {
