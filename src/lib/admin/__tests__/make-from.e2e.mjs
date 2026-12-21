@@ -24,7 +24,9 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { MANAGER, OWNER, ROOT, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { photo } from './fixtures.mjs';
-import { waitMask } from './photo-mask.e2e.mjs';
+import { confirmMask, fakePhotos, waitMask } from './photo-mask.e2e.mjs';
+import { docxWithPics } from './doc-image-fixtures.ts';
+import sharp from 'sharp';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
 import { HWP_ERROR_TEXT } from '../hwp-extract.ts';
 import { TBL as HWP_TBL, concat, hp, hwp, hwpx, para, sec, t as hwpxT, table, tbl as hwpxTbl, tc as hwpxTc } from './hwp-fixtures.ts';
@@ -1851,4 +1853,85 @@ test('360px 통합 입시정보: 센터 관리자에게는 종류 목록에 없�
   await owner.locator('[data-mf-missing-field="ad.category"]').fill('영재교육원');
   await owner.locator('[data-mf-missing-put]').click();
   assert.match(await owner.locator('[data-mf-field="ad.category"]').textContent(), /영재교육원/);
+});
+
+// ── 원장님 요구 2026-12-22: 문서 속 그림 글자 읽기(C3) · 그림 갈래(글자 중심 그림은 글로) ─────────────
+/** 무늬가 든 그림(크기 · 바이트가 사진만큼 — 글자 읽기 고르기 DOC_READ 를 넘게). 포스터는 세로로 긴 PNG(가짜 AI 가 text 로 봄) */
+async function patterned(width, height, fmt, bg) {
+  const sh = Math.min(240, Math.floor(height / 2));
+  const strip = Buffer.alloc(width * sh * 3);
+  for (let i = 0; i < strip.length; i++) strip[i] = (i * 2654435761) >>> 24;
+  return sharp({ create: { width, height, channels: 3, background: bg } })
+    .composite([{ input: strip, raw: { width, height: sh, channels: 3 }, left: 0, top: Math.floor(height / 2) }])
+    [fmt]()
+    .toBuffer();
+}
+
+test('360px 워드 속 그림(포스터 · 사람 사진 · 사물 사진): 글자가 있을 만한 그림만 같은 부르기에 함께(얼굴 찾은 그림은 보내지 않음) → 글 만들기 사진 후보 — 포스터는 "글로 옮긴 그림" 접힌 칸, 사람 · 사물은 후보 → 고르면 갈래 물음 없이 가리기', async () => {
+  const page = await newPage(360);
+  const fx = await fakePhotos();
+  const [poster, still] = await Promise.all([patterned(1131, 1600, 'png', '#1d3b6a'), patterned(1600, 1067, 'jpeg', '#d9d4c7')]);
+  const person = fx.four.real ? fx.four.buffer : await patterned(1600, 1200, 'jpeg', '#8a7a6a');
+  const doc = docxWithPics(['[가짜] 겨울 특강 안내', '[가짜] 포스터와 수업 사진을 붙입니다.'], [
+    { file: 'image1.png', bytes: poster },
+    { file: 'image2.jpeg', bytes: person },
+    { file: 'image3.jpeg', bytes: still },
+    { file: 'image4.jpeg', bytes: await patterned(1200, 200, 'jpeg', '#336699') },
+    { file: 'image5.png', bytes: await sharp({ create: { width: 64, height: 64, channels: 3, background: '#cc0000' } }).png().toBuffer() },
+  ]);
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': suggestFn('general_notice') } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 겨울 특강.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(doc) });
+  await page.locator('[data-mf-chosen="docx"]').waitFor();
+  assert.match(await page.locator('[data-mf-doc-pics]').textContent(), /^문서 속 그림 4장을 꺼냈습니다\. 글자가 있을 만한 그림은 문서당 3장까지 AI 가 함께 읽고/);
+  await readOn(page);
+  await stage(page, 'kind');
+  // 부르기는 한 번 — 문서 글자 + 글자가 있을 만한 그림(아이콘은 빼고, 얼굴을 찾은 사람 사진도 빼고). 그림은 긴 변 1600 이하로 줄여 보냄
+  const calls = fnCalls(log);
+  assert.equal(calls.length, 1);
+  const body = calls[0].body;
+  assert.equal(body.source, 'docx');
+  const sent = body.files ?? [];
+  assert.ok(sent.length === 2 || sent.length === 3, `보낸 그림 ${sent.length}`);
+  if (fx.four.real) assert.equal(sent.length, 2, '가상 인물 그림(얼굴)은 AI 에 보내지 않는다');
+  for (const f of sent) assert.ok(/^image\/(webp|jpeg)$/.test(f.mime) && f.data.length < 4_000_000, f.mime);
+  await page.locator('[data-mf-keep]').click();
+  await stage(page, 'check');
+  await toWrite(page);
+  // 사진 후보: 4장(아이콘은 빠짐 · 가로로 긴 띠 그림은 AI 에 보내지 않아 갈래 모름). 포스터는 접힌 "글로 옮긴 그림" 칸
+  const box = page.locator('[data-doc-pics]');
+  await box.waitFor();
+  const fold = box.locator('[data-doc-pics-text]');
+  assert.equal(await fold.getAttribute('data-doc-pics-text'), '1');
+  assert.equal(await fold.evaluate((d) => d.open), false, '글로 옮긴 그림은 접혀 있음(기본으로 사진 후보에서 뺌)');
+  assert.match(await fold.locator('summary').textContent(), /^글로 옮긴 그림 1장 — 사진으로 넣지 않습니다/);
+  assert.equal(await fold.locator('[data-doc-pic="0"]').count(), 1, '포스터(문서 첫 그림)');
+  await fold.locator('summary').click();
+  await checkScreen(page, '사진 후보 글로 옮긴 그림 360', 360);
+  await shot(page, '50-doc-text-pic-360.png');
+  // 사람 · 사물 사진을 고르면 장마다 가리기 — AI 가 갈래를 알려 줬으므로 갈래 물음 없음
+  await box.locator('[data-doc-pic="1"]').check();
+  await box.locator('[data-doc-pic="2"]').check();
+  await box.locator('[data-doc-pics-use]').click();
+  const before = storageUploads(log).length;
+  for (let i = 0; i < 2; i++) {
+    await waitMask(page);
+    assert.equal(await page.locator('[data-mask-kind]').count(), 0, '갈래를 아는 그림에 물음');
+    if (i === 0) assert.equal(storageUploads(log).length, before, '가리기 전에 올림');
+    await confirmMask(page);
+  }
+  await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 2 && !document.querySelector('.adm-photo[data-status="working"]'), null, { timeout: 60_000 });
+  // 띠 그림(갈래 모름)을 고르면 가리기 창에서 "글로 옮기겠습니까, 사진으로 넣겠습니까?"
+  // 고른 그림이 빠지면 칸 번호를 다시 매긴다: 남은 것은 포스터(0, 접힌 칸) · 띠 그림(1)
+  assert.equal(await box.locator('[data-doc-pic]').count(), 2);
+  await box.locator('[data-doc-pic="1"]').check();
+  await box.locator('[data-doc-pics-use]').click();
+  await waitMask(page);
+  assert.equal(await page.locator('[data-mask-kind]').count(), 1, '갈래를 모르는 그림은 묻는다');
+  await page.locator('[data-mask-kind-text]').click();
+  await page.waitForFunction(() => !document.querySelector('[data-mask-dialog]'));
+  assert.equal(await page.locator('[data-text-pics]').getAttribute('data-text-pics'), '1');
+  assert.equal(await page.locator('.adm-photo[data-status="ready"]').count(), 2, '글로 옮긴 그림은 올리지 않음');
+  await page.context().close();
 });
