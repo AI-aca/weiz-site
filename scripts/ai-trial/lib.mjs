@@ -21,7 +21,8 @@ export const REVERT_LIST = [
   '운영 DB ai_limits: enabled 와 하루 상한 세 칸(per_user_day · per_center_day · total_day)을 시험 전에 적어 둔 값으로(보고서 "되돌리기" 절 SQL)',
   '비밀 값 AI_WRITE_TEMPLATES: 시험 전 값으로(event_notice · study_note 가운데 시험 때 더한 것을 뺌) — 해시로 되돌린 값 확인',
   '비밀 값 AI_WRITE_MODE: 시험 전 값으로 — 해시로 확인',
-  '임시 글 · 임시 일정 · 노트 사진: 지우지 않고 남긴다(수업 살펴보기 시험 때 원장님 결정과 같게) — 상태 임시저장(draft) 그대로인지만 확인',
+  '임시 글 · 임시 일정 · 노트 사진: 지우지 않고 남긴다(수업 살펴보기 시험 때 원장님 결정과 같게) — 다시 돌려 생긴 앞 글(live-state.json abandoned)도 같다. 상태 임시저장(draft) 그대로인지만 확인',
+  '운영 ai_runs 개수: 시험 전 · 뒤 개수 차이가 장부 호출 수와 같은지 맞대기(다르면 장부가 덜 센 것 — 더 돌리지 않고 보고)',
 ];
 
 export const TEMPLATE_LABEL = { event_notice: '설명회 · 행사', study_note: '학습노트' };
