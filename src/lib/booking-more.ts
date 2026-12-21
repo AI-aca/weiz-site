@@ -13,7 +13,7 @@
  */
 import { eunNeun, euroRo } from './josa.ts';
 import { EVENT_KIND_LABEL, eventWhenText, type EventKind } from './post-event.ts';
-import { BOOKING_HEADING, EVENT_GROUP, KIND_OPTIONS, KINDER_GRADE, kstToday, telHref, TIME_OPTIONS, type FieldErrors, type InquiryRow } from './booking.ts';
+import { BOOKING_HEADING, EVENT_GROUP, KIND_OPTIONS, KINDER_GRADE, kstToday, MIN_FILL_MS, telHref, TIME_OPTIONS, type FieldErrors, type InquiryRow } from './booking.ts';
 import { phoneParts } from './booking-phone.ts';
 
 // ── 요일 · 한국 시간 ─────────────────────────────────────
@@ -81,8 +81,56 @@ export function closedWeekdaysColumn(v: unknown): number[] | null {
   return [...new Set(days)].sort((a, b) => a - b);
 }
 
+/**
+ * 양식을 연 뒤 MIN_FILL_MS(3초)가 지나기 전에 누름(자동 채우기를 쓰는 학부모): 다시 누르게 하지 않고 남은 시간만큼 기다렸다 보낸다.
+ * 돌려주는 값 = 남은 ms(지났으면 0). 기다리는 동안 단추는 SUBMIT_NOTICE.waitLabel 로 잠그고 SUBMIT_NOTICE.waiting 을 알린다(전체 돌아보기 1221 고치면 좋은 것 1).
+ * 숨은 칸(honeypot) · 1분 같은 예약 막기 · 서버 검사는 그대로다.
+ */
+export function fillWaitMs(loadedAt: number, now: number): number {
+  const left = MIN_FILL_MS - (now - loadedAt);
+  return left > 0 ? Math.min(left, MIN_FILL_MS) : 0;
+}
+
+/**
+ * 3초 안 누름의 기다림(fillWaitMs 만큼) — 네 예약 곳이 같은 길을 쓴다.
+ * - 기다리는 동안 양식 칸을 모두 잠근다(고친 값이 반영되지 않는 일이 없게 — 기다리기 전에 읽은 값이 그대로 나간다). 끝나면 잠근 칸만 푼다.
+ * - 기다리는 사이 쪽을 떠났거나(pagehide — 뒤로 가기 캐시로 돌아와도), 양식이 화면에서 사라졌거나(창 닫기 · Esc · 뒤로 · 다른 글),
+ *   부르는 쪽이 더는 제 것이 아니라고 하면(stillMine) false — 보내지 않는다(PR #295 채점 B1).
+ */
+export async function waitBeforeSend(
+  form: HTMLFormElement,
+  wait: number,
+  opts: { stillMine?: () => boolean; onStart?: () => void; onEnd?: () => void } = {},
+): Promise<boolean> {
+  let left = false;
+  const onHide = () => {
+    left = true;
+  };
+  window.addEventListener('pagehide', onHide);
+  const locked: (HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement)[] = [];
+  for (const el of form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>('input, select, textarea, button')) {
+    if (el.disabled || el.matches('[data-submit]')) continue;
+    el.disabled = true;
+    locked.push(el);
+  }
+  opts.onStart?.();
+  try {
+    await new Promise((res) => setTimeout(res, wait));
+  } finally {
+    window.removeEventListener('pagehide', onHide);
+    for (const el of locked) el.disabled = false;
+    opts.onEnd?.();
+  }
+  const onScreen = form.isConnected && !form.hidden && form.getClientRects().length > 0;
+  return !left && onScreen && (opts.stillMine?.() ?? true);
+}
+
 /** 스팸 1단계에 걸렸을 때: 네 예약 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 예약 창)이 같은 말을 쓴다 */
 export const SUBMIT_NOTICE = {
+  /** 3초 안에 누름 — 기다렸다 저절로 보낸다(양식 위 안내 줄 role="status" 로 화면 읽기 도구에도 전함) */
+  waiting: '예약을 접수하고 있습니다. 잠시만 기다려 주세요.',
+  waitLabel: '접수 중…',
+  // 기다린 뒤에도 3초가 지나지 않았을 때만(기기 시계가 거꾸로 감 등) — 보통은 나오지 않는다
   tooFast: '입력 내용을 확인한 뒤 잠시 후 다시 눌러 주세요.',
   // 같은 예약을 1분 안에 다시 누름 — 지금 누른 것이 들어가지 않았음을 앞에 둔다(방문자 점검 1220 가-1)
   repeat: '같은 예약을 방금 보내셨습니다. 이 예약은 다시 보내지 않았습니다. 고쳐서 다시 보내시려면 1분 뒤에 눌러 주세요.',

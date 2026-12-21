@@ -14,7 +14,7 @@ import {
   type InquiryInput,
   type UpcomingEvent,
 } from '../../../lib/booking';
-import { closedDayRejectText, rememberSubmit, repeatBlock, showSummary, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows } from '../../../lib/booking-more';
+import { closedDayRejectText, fillWaitMs, rememberSubmit, repeatBlock, showSummary, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows, waitBeforeSend } from '../../../lib/booking-more';
 import { setNotice, setSending, showResult, storage, value } from './form-client';
 import { phoneParts } from '../../../lib/booking-phone';
 
@@ -53,6 +53,23 @@ export async function sendBooking(c: {
   const { form, result, input } = c;
   const row = toInquiryRow(input);
   const store = storage();
+  // 연 뒤 3초 안에 누름(자동 채우기): 다시 누르게 하지 않고 남은 시간만 기다렸다 보낸다. 그동안 단추는 "접수 중…"으로 잠근다
+  // (부르는 쪽 sending 표시로 두 번 눌러도 한 번만). 숨은 칸이 채워졌으면 기다리지 않는다(아래 honeypot)
+  const wait = value(form, 'website').trim() === '' ? fillWaitMs(c.loadedAt, Date.now()) : 0;
+  if (wait > 0) {
+    // 기다리는 동안 칸 잠금 · 기다리는 사이 쪽을 떠났거나 양식이 사라졌으면 보내지 않음(waitBeforeSend)
+    const go = await waitBeforeSend(form, wait, {
+      onStart: () => {
+        setSending(c.submit, true, NOTICE.waitLabel);
+        setNotice(c.notice, NOTICE.waiting);
+      },
+      onEnd: () => {
+        setNotice(c.notice, '');
+        setSending(c.submit, false, NOTICE.waitLabel);
+      },
+    });
+    if (!go) return;
+  }
   const now = Date.now();
   // 1분 안에 같은 예약(학생 이름 · 종류 · 일정 · 센터가 모두 같음)만 막는다 — 다른 화면 · 새로 연 화면에서 보낸 것도 견준다(방문자 점검 1220 가-1)
   const block = repeatBlock(row, now, store);

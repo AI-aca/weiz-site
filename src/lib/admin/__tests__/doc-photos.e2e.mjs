@@ -354,6 +354,10 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
     assert.equal(await box.locator('[data-doc-pic-bad]').textContent(), '열 수 없는 그림 — 쓸 수 없습니다');
     assert.ok(await box.locator('[data-doc-pic="0"]').isDisabled(), '열 수 없는 그림을 고를 수 있음');
     assert.ok(!(await box.locator('[data-doc-pic="1"]').isDisabled()));
+    // 장 수는 쓸 수 있는 그림만(전체 돌아보기 1221 고치면 좋은 것 3)
+    assert.equal(await box.locator('h3').textContent(), '자료 그림 1장 — 사진 후보');
+    assert.equal(await box.getAttribute('data-doc-pics'), '1');
+    assert.equal(await box.locator('[data-doc-pics-empty]').isHidden(), true);
     await checkScreen(page, '열 수 없는 그림 1280', 1280);
     await shot(page, 'bad-pic-1280.png');
     await box.locator('[data-doc-pic="1"]').check();
@@ -364,4 +368,31 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
     assert.ok(uploads(log).length >= 1);
     assert.equal(await page.locator('.adm-photo[data-status="error"]').count(), 0, '열 수 없는 그림이 사진 칸에 들어감');
   });
+
+  for (const width of [360, 1280]) {
+    await scenario(`자료로 만들기 ${width}px 그림이 모두 열 수 없는 .docx: 후보 상자에 "쓸 수 있는 그림이 없습니다" 한 줄 · 장 수는 쓸 수 있는 것만(0) · 올리기 단추 잠김 · 올림 0`, async () => {
+      const page = await newPage(width);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn() } });
+      const doc = docxWithPics(LINES, [
+        { file: 'broken1.png', bytes: fakeBytes('png', 6000) },
+        { file: 'broken2.jpeg', bytes: fakeBytes('jpg', 5000) },
+      ]);
+      await toWrite(page, site, { name: '[가짜] 깨진 그림만.docx', mimeType: 'application/octet-stream', buffer: Buffer.from(doc) });
+      const box = page.locator('[data-doc-pics]');
+      await box.waitFor();
+      const empty = box.locator('[data-doc-pics-empty]');
+      await empty.waitFor({ state: 'visible' });
+      assert.equal(await empty.textContent(), '쓸 수 있는 그림이 없습니다. 자료 그림 2장 모두 열 수 없는 그림입니다. 사진은 아래 사진 칸에서 직접 올려 주세요.');
+      assert.equal(await empty.getAttribute('role'), 'status');
+      assert.equal(await box.locator('h3').textContent(), '자료 그림 — 쓸 수 있는 사진 후보 없음');
+      assert.equal(await box.getAttribute('data-doc-pics'), '0');
+      assert.equal(await box.locator('[data-doc-pic-bad]').count(), 2);
+      assert.ok(await box.locator('[data-doc-pics-use]').isDisabled(), '고를 것이 없는데 올리기 단추가 눌림');
+      assert.equal(await box.locator('[data-doc-pics-help]').count(), 1);
+      assert.equal(await box.locator('[data-doc-pics-help]').isHidden(), true, '쓸 그림이 없는데 "고르고 누르세요" 도움말');
+      assert.equal(uploads(log).length, 0);
+      await checkScreen(page, `모두 열 수 없는 그림 ${width}`, width);
+      await shot(page, `bad-all-${width}.png`);
+    });
+  }
 }

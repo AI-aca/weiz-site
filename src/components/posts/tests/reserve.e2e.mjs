@@ -1341,7 +1341,7 @@ const fiveWed = () => {
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
 };
 /** 한 곳을 열어 송도센터 · kind(test | event)로 채운다. subject=false 면 과목을 고르지 않는다. width: 화면 폭(기본 360). 돌려주는 form 은 그 곳의 예약 양식 */
-async function openFive(place, kind, opts = {}, { subject = true, width = 360 } = {}) {
+async function openFive(place, kind, opts = {}, { subject = true, width = 360, fast = false } = {}) {
   const r = await open(place.path, width, opts);
   const { page } = r;
   let form;
@@ -1367,7 +1367,7 @@ async function openFive(place, kind, opts = {}, { subject = true, width = 360 } 
       await form.locator('[name="event_id"]').selectOption(EV_OPEN);
     }
   }
-  await page.evaluate(() => new Promise((res) => setTimeout(res, 3100))); // 3초 안 제출 차단을 넘긴다
+  if (!fast) await page.evaluate(() => new Promise((res) => setTimeout(res, 3100))); // 3초 안 제출 차단을 넘긴다(fast = 자동 채우기처럼 곧바로)
   if (place.key !== 'post' && place.key !== 'events') {
     // 페이지 양식: 기다리는 동안 일정 목록을 다시 받아 고른 값이 풀렸으면 다시 고른다(풀린 일은 진단 글에 남김)
     if ((await form.locator('[name="kind"]').inputValue()) !== kind) { r.sendLog.push(`종류가 풀림 → 다시 고름`); await form.locator('[name="kind"]').selectOption(kind); }
@@ -1504,6 +1504,88 @@ test('예약 다섯 곳 · 같은 가짜 거절(마감 · 정원 · 정기 휴�
   }
   assert.equal(seen.full.size, 1, `정원 거절 글이 다섯 곳 같음: ${[...seen.full].join(' | ')}`);
   assert.equal(seen.generic.size, 1, `500 안내가 다섯 곳 같음: ${[...seen.generic].join(' | ')}`);
+});
+
+// 자동 채우기처럼 연 뒤 3초 안에 누름(전체 돌아보기 1221 고치면 좋은 것 1): 다시 누르게 하지 않고 "접수 중…"으로 잠갔다가 남은 시간 뒤 저절로 한 번만 보낸다.
+// 3초 뒤 누름은 기다림 없이 바로 보낸다. 1분 같은 예약 막기는 위 "예약 다섯 곳" 4) 가 그대로 본다
+test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창): 3초 안에 누르면 "접수 중…" 잠금 + 안내(role=status) → 두 번 눌러도 저절로 한 번만 접수 · 3초 뒤 누르면 곧바로 · 360 · 1280', async () => {
+  const WAITING = '예약을 접수하고 있습니다. 잠시만 기다려 주세요.';
+  const done = (page) => page.waitForFunction(() => [...document.querySelectorAll('[data-booking-result], .pmr [data-result], [data-reserve-result]')].some((el) => !el.hidden), null, { timeout: STALL_WAIT_MS });
+  for (const width of [360, 1280]) {
+    for (const place of FIVE.filter((p) => p.key !== 'events')) {
+      const where = `${place.name} ${width}`;
+      // 1) 3초 안
+      {
+        const { page, form, context, posts, errors } = await openFive(place, 'test', {}, { width, fast: true });
+        const submit = form.locator('[data-submit]');
+        await submit.click();
+        const notice = form.locator('[data-form-notice]');
+        await notice.waitFor({ state: 'visible' });
+        assert.equal(await fiveText(notice), WAITING, `${where}: 접수 중 안내`);
+        assert.equal(await notice.getAttribute('role'), 'status', `${where}: 화면 읽기 도구에 전함`);
+        assert.equal(await submit.isDisabled(), true, `${where}: 단추 잠금`);
+        assert.equal(await fiveText(submit), '접수 중…', where);
+        assert.equal(await submit.getAttribute('aria-busy'), 'true', where);
+        assert.equal(posts.length, 0, `${where}: 기다리는 동안 보내지 않음`);
+        await shot(page, `fast-wait-${place.key}-${width}.png`);
+        // 두 번째 누름(잠긴 단추 대신 Enter · requestSubmit — 같은 submit 길)
+        await form.locator('[name="student_name"]').press('Enter');
+        await form.evaluate((f) => f.requestSubmit());
+        await done(page);
+        await page.waitForTimeout(500);
+        assert.equal(posts.length, 1, `${where}: 저절로 한 번만 접수${fiveWhy({ posts, sendLog: [] })}`);
+        assert.equal(await notice.isHidden(), true, `${where}: 접수 뒤 안내 숨김`);
+        await shot(page, `fast-done-${place.key}-${width}.png`);
+        assert.deepEqual(errors, [], where);
+        await context.close();
+      }
+      // 2) 3초 뒤: 기다림 안내 없이 곧바로
+      if (width === 360) {
+        const { page, form, context, posts } = await openFive(place, 'test', {}, { width });
+        await form.locator('[data-submit]').click();
+        await done(page);
+        assert.equal(posts.length, 1, `${where} 3초 뒤: 곧바로 접수`);
+        assert.notEqual(await fiveText(form.locator('[data-form-notice]')), WAITING, `${where} 3초 뒤: 기다림 안내 없음`);
+        await context.close();
+      }
+    }
+  }
+});
+
+// 3초 안에 누르고 기다리는 사이 떠나면 보내지 않는다(PR #295 채점 B1): 글 안 창은 [닫기] · Esc · 뒤로, 페이지 양식은 다른 쪽으로 갔다가 뒤로(뒤로 가기 캐시로 돌아와도 늦게 나가지 않음).
+// 기다리는 동안 칸은 잠긴다(고친 값이 반영되지 않는 일이 없게)
+test('예약 네 곳: 3초 안에 누르고 기다리는 사이 창 닫기 · Esc · 뒤로 · 다른 쪽으로 가면 보내지 않음(돌아와도 0건) · 기다리는 동안 칸 잠금 · 360 · 1280', async () => {
+  const cases = [
+    ...['close', 'esc', 'back'].map((how) => ({ place: FIVE.find((p) => p.key === 'post'), how })),
+    ...['hub', 'center', 'reserve'].map((key) => ({ place: FIVE.find((p) => p.key === key), how: 'leave' })),
+  ];
+  for (const width of [360, 1280]) {
+    for (const { place, how } of cases) {
+      const where = `${place.name} ${how} ${width}`;
+      const { page, form, context, posts } = await openFive(place, 'test', {}, { width, fast: true });
+      await form.locator('[data-submit]').click();
+      await form.locator('[data-form-notice]').waitFor({ state: 'visible' });
+      assert.equal(await form.locator('[data-submit]').isDisabled(), true, where);
+      // 기다리는 동안 칸 잠금(보냄 0건을 먼저 보고, 잠금은 끝에 단언)
+      const lock = [await form.locator('[name="student_name"]').isDisabled(), await form.locator('[name="preferred_date"]').isDisabled()];
+      if (how === 'leave' && width === 360) await shot(page, `wait-lock-${place.key}-360.png`);
+      if (how === 'close') await page.locator('dialog.pmodal .pmodal__btn--close').click();
+      else if (how === 'esc') await page.keyboard.press('Escape');
+      else if (how === 'back') await page.goBack();
+      else {
+        await page.goto(`${BASE}/results/`);
+        await page.waitForTimeout(500);
+        await page.goBack();
+      }
+      // 남은 시간(3초 안)보다 넉넉히 기다린다
+      await page.waitForTimeout(4_500);
+      assert.equal(posts.length, 0, `${where}: 떠났는데 접수됨`);
+      assert.deepEqual(lock, [true, true], `${where}: 기다리는 동안 이름 · 날짜 칸 잠금`);
+      if (how === 'leave' && width === 360) await shot(page, `wait-left-${place.key}-360.png`);
+      if (how === 'close' && width === 360) await shot(page, 'wait-closed-post-360.png');
+      await context.close();
+    }
+  }
 });
 
 // 예약 안내 단추 꼴(총괄 결정, PR #286 재채점 B2): 768 미만은 실패 안내 · 접수 뒤 모두 줄 꽉(오른쪽 빈 곳 ≤ 상자 오른쪽 안쪽 여백 + 테두리 —

@@ -267,18 +267,22 @@ test('스팸: 허니팟이 채워지면 보내지 않고 완료 화면만', asyn
   await page.context().close();
 });
 
-test('스팸: 진입 3초 안 제출 차단, 1분 안 재제출 차단', async () => {
+test('스팸: 진입 3초 안 제출은 "접수 중…"으로 잠갔다가 남은 시간 뒤 저절로 한 번(다시 누르게 하지 않음), 1분 안 재제출 차단', async () => {
   const page = await open();
   const captured = await mockSupabase(page);
   await page.goto(`${BASE}/reserve/?center=songdo`);
   await fillValid(page);
-  await page.locator('[data-booking-form] [data-submit]').click();
+  const submit = page.locator('[data-booking-form] [data-submit]');
+  await submit.click();
   await page.locator('[data-form-notice]').waitFor({ state: 'visible' });
-  assert.match((await page.locator('[data-form-notice]').textContent()) ?? '', /잠시 후 다시/);
+  assert.equal((await page.locator('[data-form-notice]').textContent()) ?? '', '예약을 접수하고 있습니다. 잠시만 기다려 주세요.');
+  assert.equal(await submit.isDisabled(), true);
+  assert.equal((await submit.textContent())?.trim(), '접수 중…');
   assert.equal(captured.posts.length, 0);
+  // 기다리는 동안 다시 눌러도(Enter) 한 번만
+  await page.locator('[data-booking-form] [name="student_name"]').press('Enter');
 
   await page.clock.fastForward(4_000);
-  await page.locator('[data-booking-form] [data-submit]').click();
   await page.locator('[data-booking-result]').waitFor({ state: 'visible' });
   assert.equal(captured.posts.length, 1);
 
