@@ -10,7 +10,7 @@
  *   - DB 가 거절하면 트리거의 한국어 문구를 그대로 보여 준다(dom.ts errorText).
  */
 import type { AdminContext } from './boot';
-import { canPickCenter, mineWhenAll, pickableCenters } from './my-centers';
+import { HUB_LABEL, canPickCenter, mineWhenAll, pickableCenters } from './my-centers';
 import { clear, emptyNotice, errorRow, errorText, fromKstInput, h, loadErrorText, toKstInput, toast, uid } from './dom';
 import type { Option } from './labels';
 import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from './publish-check';
@@ -343,7 +343,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       centerSelect = h(
         'select',
         { id, class: 'adm-input', required: !allowCommon },
-        allowCommon ? h('option', { value: '' }, '통합 (5개 센터 공통)') : h('option', { value: '' }, '센터를 고르세요'),
+        allowCommon ? h('option', { value: '' }, HUB_LABEL) : h('option', { value: '' }, '센터를 고르세요'),
         pickableCenters(ctx).map((c) => h('option', { value: c.id }, c.name)),
       );
       centerSelect.value = initial;

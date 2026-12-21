@@ -578,7 +578,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     // 원장 결정 2026-12-21: 첫 보기는 "센터를 고르세요"(기본값 없음), 통합은 고르는 보기 하나
     assert.equal((await center.locator('option').first().textContent()).trim(), '센터를 고르세요');
     assert.equal(await center.inputValue(), '');
-    assert.ok((await center.locator('option').allTextContents()).includes('통합 (5개 센터 공통)'));
+    assert.ok((await center.locator('option').allTextContents()).includes('통합 (5개 센터 전체)'), '글의 센터 칸 통합 이름이 머리글과 다름');
     await page.getByLabel('제목').fill('가짜 시험 통합 공지');
     await page.locator('[data-write-step] [data-field="body"]').fill('가짜 시험 본문입니다.');
     await page.getByRole('button', { name: '다음', exact: true }).click();
@@ -587,7 +587,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     assert.match(await page.locator('[data-post-error]:not([hidden]), [data-field-error]').first().textContent(), /센터를 고르세요/);
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'center_id');
     assert.equal(await page.locator('[data-write-step="info"]').count(), 1);
-    await center.selectOption({ label: '통합 (5개 센터 공통)' });
+    await center.selectOption({ label: '통합 (5개 센터 전체)' });
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.locator('[data-write-check="ok"]').waitFor();
@@ -598,6 +598,23 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     assert.equal(post.center_id, null);
     await page.getByText('공개했습니다', { exact: true }).waitFor();
   });
+  // 마지막 훑어보기 1221b G6: 머리글 센터 고르기와 글의 센터 칸이 통합을 같은 이름으로("5개 센터 전체" · "5개 센터 공통" 두 가지였다)
+  for (const width of [360, 1280]) {
+    await scenario(`글 만들기 ${width}px 원장님: 머리글 센터 고르기 · 글의 센터 칸의 통합 이름이 같음(1221b G6)`, async () => {
+      const page = await newPage(width, { height: 844 });
+      await mock(page, ref, { admin: OWNER, tables: { posts: [] } });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-template="general_notice"]').click();
+      const center = page.locator('[data-write-step] [data-field="center_id"]');
+      await center.waitFor();
+      const head = (await page.locator('[data-admin-scope-select] option[value=""]').textContent()).trim();
+      const hub = (await center.locator('option').allTextContents()).map((s) => s.trim()).filter((s) => s.startsWith('통합'));
+      assert.equal(head, '통합 (5개 센터 전체)', `${width}: 머리글 통합 이름`);
+      assert.deepEqual(hub, [head], `${width}: 글의 센터 칸 통합 이름이 머리글과 다름`);
+      await center.selectOption({ label: head });
+      await shot(page, `hub-name-${width}.png`);
+    });
+  }
   // PR #291 채점 막힘 2: 통합을 고른 새 공지를 기기 보관본으로 이어 쓰면(목록 → 이어 쓰기 · 새로 고침) 통합 그대로, 고르지 않은 보관본은 그대로 비어 있음
   for (const width of [360, 1280]) {
     await scenario(`PR291 막힘2 글 만들기 ${width}px 원장님: 통합을 고른 새 공지 → 기기 보관본 이어 쓰기 · 새로 고침에도 통합 그대로 · 고르지 않은 보관본은 "센터를 고르세요"`, async () => {
@@ -607,7 +624,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-template="general_notice"]').click();
       const center = page.locator('[data-write-step] [data-field="center_id"]');
       await center.waitFor();
-      await center.selectOption({ label: '통합 (5개 센터 공통)' });
+      await center.selectOption({ label: '통합 (5개 센터 전체)' });
       await page.getByLabel('제목').fill('가짜 시험 통합 보관본');
       await page.getByText('이 기기에 자동 보관', { exact: false }).waitFor();
       await page.waitForTimeout(800);

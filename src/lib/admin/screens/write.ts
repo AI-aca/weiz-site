@@ -36,7 +36,7 @@
  * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs, 설명회 event.e2e.mjs).
  */
 import { hideScope, markNavHref, onUnmount, type AdminContext, type Mount } from '../boot';
-import { canPickCenter, managesCenter, ownCenterOr, pickableCenters } from '../my-centers';
+import { HUB_LABEL, canPickCenter, managesCenter, ownCenterOr, pickableCenters } from '../my-centers';
 import { errorText, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
 import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
@@ -2276,7 +2276,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           'div',
           { class: 'adm-field' },
           h('span', { class: 'adm-field__label' }, '센터'),
-          h('p', { class: 'adm-input adm-input--static', 'data-ev-center': '' }, state.center_id ? ctx.centerName(state.center_id) : '통합 (5개 센터 공통)'),
+          h('p', { class: 'adm-input adm-input--static', 'data-ev-center': '' }, state.center_id ? ctx.centerName(state.center_id) : HUB_LABEL),
           h('p', { class: 'adm-help' }, PAIR_TEXT.centerLocked),
         ),
       );
@@ -2288,8 +2288,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const sel = h(
         'select',
         { id, class: 'adm-input', 'data-field': 'center_id' },
-        hub && !pickFirst ? h('option', { value: '' }, '통합 (5개 센터 공통)') : h('option', { value: '' }, '센터를 고르세요'),
-        pickFirst ? h('option', { value: HUB_VALUE }, '통합 (5개 센터 공통)') : null,
+        hub && !pickFirst ? h('option', { value: '' }, HUB_LABEL) : h('option', { value: '' }, '센터를 고르세요'),
+        pickFirst ? h('option', { value: HUB_VALUE }, HUB_LABEL) : null,
         pickableCenters(ctx).map((c) => h('option', { value: c.id }, c.name)),
       );
       sel.value = state.center_id ?? (pickFirst && centerChosen() ? HUB_VALUE : '');

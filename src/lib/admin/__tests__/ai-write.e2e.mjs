@@ -93,7 +93,7 @@ async function ownerToMake(page, base) {
   await page.goto(`${base}/admin/write/?from=notice`);
   await page.locator('[data-template="class_open"]').click();
   // 원장 결정 2026-12-21: 통합은 기본값이 아니라 고르는 보기
-  await page.locator('[data-write-step="info"] [data-field="center_id"]').selectOption({ label: '통합 (5개 센터 공통)' });
+  await page.locator('[data-write-step="info"] [data-field="center_id"]').selectOption({ label: '통합 (5개 센터 전체)' });
   await fillClass(page, 1, { name: '[가짜] 반 A', subject: '과학', grade: '중1', days: ['토'], start: '10:00', end: '', date: '' });
   await page.getByRole('button', { name: '다음', exact: true }).click();
   await page.locator('[data-write-step="make"]').waitFor();

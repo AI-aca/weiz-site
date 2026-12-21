@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabase } from '../supabase';
 import { OWNER_LABEL, roleLabel } from './accounts';
 import { clear, h } from './dom';
+import { HUB_LABEL } from './my-centers';
 import { accountDraftCount, forgetAccount, notePurged, purgeExpired, purgedText, takePurged, watchOtherTabLogout } from './editor/draft';
 import { FLUSH_EVENT } from './editor/post-form';
 import { forgetHandoffs } from './make-from-handoff';
@@ -394,7 +395,7 @@ function setupChrome(ctx: AdminContext): void {
   const scopeSelect = q<HTMLSelectElement>('[data-admin-scope-select]');
   if (ctx.isOwner && scopeBox && scopeSelect) {
     clear(scopeSelect);
-    scopeSelect.append(h('option', { value: '' }, `${COMMON_LABEL} (5개 센터 전체)`));
+    scopeSelect.append(h('option', { value: '' }, HUB_LABEL));
     for (const c of ctx.centers) {
       scopeSelect.append(h('option', { value: c.id }, c.is_visible ? c.name : `${c.name} (숨김)`));
     }

@@ -95,7 +95,7 @@ export async function eventTargetScenarios({ scenario, newPage, ref, base }) {
       assert.match(await page.locator('[data-field="ev_target"]').inputValue(), /초5~중1/);
       await page.locator('[data-field="title"]').fill('[가짜] 칸 없는 DB 새 설명회');
       // 원장 결정 2026-12-21: 총괄 관리자의 새 글은 센터를 기본값 없이 고른다(통합도 보기)
-      await page.locator('[data-write-step="info"] [data-field="center_id"]').selectOption({ label: '통합 (5개 센터 공통)' });
+      await page.locator('[data-write-step="info"] [data-field="center_id"]').selectOption({ label: '통합 (5개 센터 전체)' });
       await page.locator('[data-write-step="info"] textarea[data-field="body"]').fill('가짜 시험 안내 문장입니다.');
       await next(page);
       await assertPreviewClean(page, '새 일정 미리보기');
@@ -238,7 +238,7 @@ export async function eventTargetScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-field="ev_at"]').fill('2099-03-02T14:30');
     await page.locator('[data-field="ev_target"]').fill('학부모');
     // 원장 결정 2026-12-21: 총괄 관리자의 새 글은 센터를 기본값 없이 고른다(통합도 보기)
-    await page.locator('[data-write-step="info"] [data-field="center_id"]').selectOption({ label: '통합 (5개 센터 공통)' });
+    await page.locator('[data-write-step="info"] [data-field="center_id"]').selectOption({ label: '통합 (5개 센터 전체)' });
     await page.locator('[data-write-step="info"] textarea[data-field="body"]').fill('가짜 시험 안내 문장입니다.');
     await next(page);
     await page.locator('[data-write-step="preview"]').waitFor();

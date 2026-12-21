@@ -5,9 +5,16 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allScopeLabel, canPickCenter, managedCenters, managesCenter, ownCenterOr, pickableCenters } from '../my-centers.ts';
+import { HUB_LABEL, allScopeLabel, canPickCenter, managedCenters, managesCenter, ownCenterOr, pickableCenters } from '../my-centers.ts';
+import { MAKE_TEXT } from '../ai-write.ts';
 import { canHideInquiry } from '../inquiry-hide.ts';
 import { canDeleteInquiry } from '../inquiry-delete.ts';
+
+// 통합 이름 하나(1221b G6): 머리글 · 글의 센터 칸이 HUB_LABEL 을 쓰고, 센터 고르기 안내 글도 같은 이름을 부른다
+test('통합 보기 이름은 하나 — HUB_LABEL · 센터 고르기 안내(centerPick)', () => {
+  assert.equal(HUB_LABEL, '통합 (5개 센터 전체)');
+  assert.ok(MAKE_TEXT.centerPick.includes(`"${HUB_LABEL}"`), MAKE_TEXT.centerPick);
+});
 
 const CENTERS = ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon'].map((id, i) => ({ id, name: `${id}센터`, is_visible: true, sort_order: i + 1 }));
 const OWNER = { id: 'o', name: '총괄', role: 'owner' as const, center_id: null, center_ids: [] };
