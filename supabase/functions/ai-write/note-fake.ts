@@ -33,6 +33,13 @@ const QUESTIONS = [
   { text: '색을 나눈 기준은 무엇인가요?', choices: [] },
 ];
 
+/**
+ * 마지막 사진의 손글씨 요약. 실제 AI(2026-12-22 시험 N1 · N2)처럼 노트 한 쪽을 통째로 요약해 칸 길이(LOOK_INPUT.factHandwriting 120자)보다 길다 —
+ * 서버는 줄을 버리지 않고 잘라 남겨야 그 사진 근거(p 번호)가 통한다(note-live.fixture.mjs · note-handler.test.mjs 실제 응답 시험)
+ */
+export const FAKE_LONG_HANDWRITING =
+  '[가짜] 고체는 모양과 부피가 일정하고 액체는 담는 그릇에 따라 모양이 바뀌며 기체는 모양과 부피가 모두 바뀐다고 적었다. 아래에는 세 상태의 입자 그림을 나란히 그리고 입자 사이 거리와 움직임을 화살표로 견주어 적었으며 색펜으로 낱말을 나눴다.';
+
 /** 사진학교: 노트 머리에 찍힌 학교 · 반 · 등급 · 등수(가짜) */
 const PHOTO_SCHOOL = '한빛중학교 2학년 3반 · 단원 평가 A+ · 반 2등';
 
@@ -42,7 +49,7 @@ function factsFor(n: number, school = false) {
     scene: `[가짜] ${SCENES[i % SCENES.length]}`,
     tools: ['색펜', '형광펜'],
     printed: i === 0 ? (school ? `물질의 상태 ${PHOTO_SCHOOL}` : '물질의 상태') : '',
-    handwriting: i === n - 1 ? '고체는 모양이 일정하고 액체는 담는 그릇에 따라 모양이 바뀜' : '',
+    handwriting: i === n - 1 ? FAKE_LONG_HANDWRITING : '',
   }));
 }
 
@@ -100,7 +107,8 @@ export function noteFakeReply(input: LookFakeInput): Record<string, unknown> {
     steps: groups.map((g, i) => ({ photos: g, sentences: steps[i % steps.length].map((t) => S(t, stepFrom(g, p, m1))) })),
     closing: [
       S('개념마다 색을 나눠 한눈에 보이는 점이 이 노트의 좋은 점입니다.', [m1]),
-      S('집에서도 배운 개념을 색으로 나눠 적고 표로 견주어 보면 정리가 쉬워집니다.', [m1, ...lastP]),
+      // 집에서 따라 하기도 합니다체 서술 말끝("~해 볼 수 있습니다") — 실제 AI 가 낸 "~해 보시기 바랍니다"는 막힌다(note-prompt LOOK_REQUEST_RULE)
+      S('집에서도 배운 개념을 색으로 나눠 적고 표로 견주어 볼 수 있습니다.', [m1, ...lastP]),
     ],
     cover_index: fakeCover(n),
   };

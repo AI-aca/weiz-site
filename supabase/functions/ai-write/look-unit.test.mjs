@@ -264,7 +264,7 @@ test('프롬프트: 첫 줄 표시 · 판, 근거 · 수 · 짧게 규칙, 말�
 });
 
 test('프롬프트 판 b(실제 AI 1판 불합격 뒤): 분량 목표 · 재료 규칙 · 사진 묶음 · [참고] 정확성 · 되묻기 조건 · 말투 경고 낱말이 지시에 있다', () => {
-  assert.equal(CLASS_LOOK_PROMPT_VERSION, 'ai-write-class-look-2026-12-17-a');
+  assert.equal(CLASS_LOOK_PROMPT_VERSION, 'ai-write-class-look-2026-12-22-a');
   const first = lookInstruction('first');
   const text = lookInstruction('answers');
   for (const ins of [first, text]) {

@@ -205,14 +205,31 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 /** 글자 수(보이지 않는 글자를 지우고 NFC 로 맞춘 뒤, request.ts cleanLength 와 같음) */
 const clean = (s: string) => [...maskInput(s).text].length;
 
-/** 자료표 줄 검사(요청 facts · AI 응답 facts 가 같이 쓴다). 넘는 글은 자르지 않고 null */
-export function readFact(v: unknown, photoCount: number): LookFact | null {
+/** 글을 max 글자(clean 셈)까지 앞에서부터 남긴다. 줄이기만 하고 글을 더하지 않는다 */
+function cutTo(x: string, max: number): string {
+  let s = x.trim();
+  for (let i = 0; i < 8 && clean(s) > max; i++) {
+    const chars = [...s];
+    s = chars.slice(0, Math.max(0, chars.length - (clean(s) - max))).join('').trim();
+  }
+  return clean(s) > max ? '' : s;
+}
+
+/**
+ * 자료표 줄 검사(요청 facts · AI 응답 facts 가 같이 쓴다).
+ * 요청(fit 없음): 넘는 글 · 도구 수는 자르지 않고 null(화면이 보낸 값이 틀림).
+ * AI 응답(fit): 사진 번호가 틀리면 그대로 null(없는 사진 번호는 근거가 되지 않는다). 글 · 도구가 칸 길이를 넘으면 줄을 버리지 않고 칸 길이까지 자른다 —
+ * 실제 AI 는 노트 손글씨 요약을 칸보다 길게 내곤 해서 줄이 통째로 빠지고, 그 사진 번호(p1)를 단 문장이 모두 evidence_unknown 으로 막혔다(실제 시험 2026-12-22 N1 · N2).
+ * 자르기는 사진에서 읽은 글을 줄일 뿐 없는 내용을 더하지 않는다.
+ */
+export function readFact(v: unknown, photoCount: number, fit = false): LookFact | null {
   if (!isRecord(v)) return null;
   const photo = v.photo;
   if (typeof photo !== 'number' || !Number.isSafeInteger(photo) || photo < 1 || photo > photoCount) return null;
   const str = (x: unknown, max: number): string | null => {
     if (x === undefined || x === null) return '';
-    if (typeof x !== 'string' || clean(x) > max) return null;
+    if (typeof x !== 'string') return null;
+    if (clean(x) > max) return fit ? cutTo(x, max) : null;
     return x.trim();
   };
   const scene = str(v.scene, LOOK_INPUT.factScene);
@@ -220,9 +237,9 @@ export function readFact(v: unknown, photoCount: number): LookFact | null {
   const handwriting = str(v.handwriting, LOOK_INPUT.factHandwriting);
   if (scene === null || printed === null || handwriting === null) return null;
   const rawTools = v.tools ?? [];
-  if (!Array.isArray(rawTools) || rawTools.length > LOOK_INPUT.factTools) return null;
+  if (!Array.isArray(rawTools) || (!fit && rawTools.length > LOOK_INPUT.factTools)) return null;
   const tools: string[] = [];
-  for (const t of rawTools) {
+  for (const t of fit ? rawTools.slice(0, LOOK_INPUT.factTools) : rawTools) {
     const s = str(t, LOOK_INPUT.factTool);
     if (s === null) return null;
     if (s) tools.push(s);

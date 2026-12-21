@@ -9,9 +9,12 @@ import assert from 'node:assert/strict';
 import { MODEL, STUDY_NOTE_PROMPT_VERSION } from './config.ts';
 import { handle } from './handler.ts';
 import { checkLook } from './look-check.ts';
-import { maskLook, parseLookData, STUDY_NOTE_LIMITS } from './look-request.ts';
-import { noteFakeReply } from './note-fake.ts';
-import { NOTE_FACT_RULE, NOTE_TEMPLATE_NAME, noteInstruction } from './note-prompt.ts';
+import { maskLook, parseLookData, readFact, STUDY_NOTE_LIMITS } from './look-request.ts';
+import { FAKE_LONG_HANDWRITING, noteFakeReply } from './note-fake.ts';
+import { LIVE_NOTE_INPUT, LIVE_NOTE_REPLY, LIVE_NOTE_REQUEST } from './note-live.fixture.mjs';
+import { LOOK_SCHEMA_FIRST, lookInstruction } from './look-prompt.ts';
+import { MISC_SCHEMA_FIRST, miscInstruction } from './misc-prompt.ts';
+import { NOTE_FACT_RULE, NOTE_SCHEMA_FIRST, NOTE_TEMPLATE_NAME, noteInstruction } from './note-prompt.ts';
 
 const BASE = 'https://fakeproj.supabase.co/storage/v1/object/public/media/';
 const uuid = (i) => `${String(i).padStart(8, '0')}-aaaa-4bbb-8ccc-${String(i).padStart(12, '0')}`;
@@ -252,4 +255,81 @@ test('실패 걸음: 구글 한도 · 고장 · 응답 모양 · 차단 → 실�
     assert.equal(b.tries_left, 2);
     assert.equal(w.finishes[0].p_outcome, 'failed', mark);
   }
+});
+
+// ── 실제 AI 응답(원장님 승인 실제 시험 2026-12-22 N1 · N2 — note-live.fixture.mjs). 가짜 응답의 자료표 글이 짧아 못 잡던 것:
+//    AI 는 손글씨 요약을 칸 길이(120자)보다 길게 내고, 서버가 그 줄을 버려 그 사진 근거(p1)를 단 문장이 모두 evidence_unknown 으로 막혔다.
+//    마무리 "~해 보시기 바랍니다"(request_ending)는 검사가 맞고 지시가 그 말끝을 막지 않았다(지시를 고침)
+const liveWorld = (reply) => world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk(reply) });
+const liveReq = (k) => req({}, { ...LIVE_NOTE_INPUT[k], photos: urls(1) });
+/** 실제 응답에서 막힌 말끝만 지시한 말끝으로 바꾼 것 */
+function withAskedEnding(k) {
+  const r = structuredClone(LIVE_NOTE_REPLY[k]);
+  const [bad, good] = LIVE_NOTE_REQUEST[k];
+  r.draft.closing = r.draft.closing.map((s) => (s.text === bad ? { ...s, text: good } : s));
+  assert.ok(r.draft.closing.some((s) => s.text === good), `${k}: 바꿀 문장`);
+  return r;
+}
+const blocks = (b) => [...new Set((b.hits ?? []).filter((h) => h.level === 'block').map((h) => h.rule))];
+
+test('실제 AI 응답 N1 · N2: 손글씨 요약이 칸보다 긴 자료표 줄도 잘라 남겨 사진 근거(p1)가 통한다 — 남는 막음은 말끝(request_ending) 하나', async () => {
+  for (const k of ['N1', 'N2']) {
+    const b = await call(liveWorld(LIVE_NOTE_REPLY[k]), liveReq(k));
+    assert.equal(b.reason, 'rejected', k);
+    assert.deepEqual(blocks(b), ['request_ending'], `${k}: ${(b.hits ?? []).map((h) => `${h.rule}:${h.match}`).join(', ')}`);
+    assert.deepEqual([b.facts.length, b.dropped.facts], [1, 0], `${k}: 자료표 줄이 남는다`);
+    const hw = b.facts[0].handwriting;
+    assert.ok(hw.length > 0 && [...hw].length <= 120, `${k}: 손글씨 칸 길이까지(${[...hw].length}자)`);
+    assert.ok(LIVE_NOTE_REPLY[k].facts[0].handwriting.startsWith(hw), `${k}: 앞에서부터 자를 뿐 글을 더하지 않는다`);
+  }
+});
+
+test('실제 AI 응답 N1 · N2 에서 말끝만 지시대로("~해 볼 수 있습니다") 바꾸면 통과(passed)', async () => {
+  for (const k of ['N1', 'N2']) {
+    const b = await call(liveWorld(withAskedEnding(k)), liveReq(k));
+    assert.equal(b.ok, true, `${k}: ${b.reason} ${(b.hits ?? []).map((h) => `${h.rule}:${h.match}`).join(', ')}`);
+  }
+});
+
+test('근거 검사는 그대로: 실제 응답에 없는 사진 번호(p2) · 근거 없는 문장 · 사진 수 밖 자료표 줄을 넣으면 막힌다', async () => {
+  const r = withAskedEnding('N1');
+  r.facts.push({ ...r.facts[0], photo: 2 });
+  r.draft.intro[0].from = ['p2'];
+  r.draft.closing[0].from = [];
+  const b = await call(liveWorld(r), liveReq('N1'));
+  assert.equal(b.reason, 'rejected');
+  const got = (b.hits ?? []).map((h) => `${h.rule}:${h.match}`);
+  assert.ok(got.includes('evidence_unknown:p2'), got.join(', '));
+  assert.ok(got.includes('evidence_missing:근거 없음'), got.join(', '));
+  assert.equal(b.dropped.facts, 1, '사진 1장 글의 2번 사진 자료표 줄은 버린다');
+  assert.ok(!got.includes('evidence_unknown:p1'), 'p1 은 통한다');
+});
+
+test('자료표 줄 읽기: 화면이 보낸 줄은 칸 길이를 넘으면 그대로 거절, AI 응답 줄만 칸 길이까지 자른다 · 사진 번호가 틀리면 둘 다 버림', () => {
+  const long = LIVE_NOTE_REPLY.N2.facts[0];
+  assert.equal(readFact(long, 1), null, '요청(화면이 보낸 값)은 엄격');
+  const fit = readFact(long, 1, true);
+  assert.ok(fit && [...fit.handwriting].length <= 120 && long.handwriting.startsWith(fit.handwriting));
+  assert.equal(fit.scene, long.scene, '칸 안 글은 그대로');
+  assert.equal(readFact({ ...long, photo: 2 }, 1, true), null, '없는 사진 번호는 잘라 살리지 않는다');
+  assert.equal(readFact({ ...long, tools: Array(8).fill('색펜') }, 1), null);
+  assert.equal(readFact({ ...long, tools: Array(8).fill('색펜') }, 1, true).tools.length, 6);
+});
+
+test('지시: 부탁 · 권유 말끝("~해 보시기 바랍니다" · "~해 보세요") 금지와 "~해 볼 수 있습니다" · 자료표 칸 길이 — 학습노트 · 수업 살펴보기 · 이모저모 모두, 학습노트는 p 번호 꼴', () => {
+  for (const [name, text] of [['학습노트', noteInstruction('first')], ['수업 살펴보기', lookInstruction('first')], ['이모저모', miscInstruction('first')]]) {
+    for (const want of ['~해 보시기 바랍니다', '~해 보세요', '~해 볼 수 있습니다', '손글씨 120자']) assert.ok(text.includes(want), `${name}: ${want} 없음`);
+  }
+  assert.ok(noteInstruction('first').includes('사진 1 → p1'));
+  for (const [name, schema] of [['학습노트', NOTE_SCHEMA_FIRST], ['수업 살펴보기', LOOK_SCHEMA_FIRST], ['이모저모', MISC_SCHEMA_FIRST]]) {
+    assert.match(schema.properties.facts.items.properties.handwriting.description, /120자 이내/, `${name}: 응답 모양 설명에 칸 길이`);
+  }
+});
+
+test('가짜 응답도 실제 꼴: 손글씨 요약이 칸보다 길고(잘라 남김) 마무리 말끝은 합니다체 서술 — 기본 가짜는 통과', async () => {
+  assert.ok([...FAKE_LONG_HANDWRITING].length > 120);
+  const b = await call(world(), req());
+  assert.equal(b.ok, true, JSON.stringify(b.hits ?? b));
+  assert.equal(b.dropped.facts, 0);
+  assert.ok(b.facts.some((f) => f.handwriting && FAKE_LONG_HANDWRITING.startsWith(f.handwriting)));
 });

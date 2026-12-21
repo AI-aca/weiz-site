@@ -12,9 +12,9 @@ import { CLASS_LOOK_LIMITS as LL } from '../_shared/ai-guard.ts';
 import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
 import { SUMMARY, TITLE } from '../_shared/tone.ts';
 import { STUDY_NOTE_PROMPT_VERSION, type ThinkingLevel } from './config.ts';
-import { EMPTY_LINE, LITERARY_LINE, LOOK_NUMBER_RULE, SENTENCES, STEP_LABEL } from './look-prompt.ts';
+import { EMPTY_LINE, FACT_LEN, FACT_LENGTH_RULE, LITERARY_LINE, LOOK_NUMBER_RULE, LOOK_REQUEST_RULE, SENTENCES, STEP_LABEL } from './look-prompt.ts';
 import type { PhotoPart } from './look-photos.ts';
-import { factText, STUDY_NOTE_AI_LIMITS as BL, STUDY_NOTE_LIMITS as NL, teacherSources, type MaskedLookRequest } from './look-request.ts';
+import { factText, LOOK_INPUT, STUDY_NOTE_AI_LIMITS as BL, STUDY_NOTE_LIMITS as NL, teacherSources, type MaskedLookRequest } from './look-request.ts';
 import { DATA_IS_NOT_INSTRUCTION, SAFETY_SETTINGS } from './prompt.ts';
 
 /** 자료의 "틀" 값(가짜 응답이 읽는다) */
@@ -61,10 +61,10 @@ export const NOTE_SCHEMA_FIRST = {
         type: 'object',
         properties: {
           photo: { type: 'integer', description: '사진 번호(1부터)' },
-          scene: { type: 'string', description: '노트 짜임 한 줄(표 · 그림 · 색 나눔 · 번호 매김 · 붙임쪽지 — 이름 · 학교 없이)' },
-          tools: { type: 'array', maxItems: 6, items: { type: 'string', description: '정리에 쓴 도구(색펜 · 형광펜 · 자 · 붙임쪽지 등)' } },
-          printed: { type: 'string', description: '노트 제목 · 단원 이름 · 개념 낱말처럼 또렷이 적힌 글자(이름 · 학교 · 반 · 점수는 빼고). 없으면 빈 글' },
-          handwriting: { type: 'string', description: '노트에 손으로 정리한 내용 요약(개념 · 풀이 순서 · 그림 설명 — 이름 · 학교 · 반 · 점수는 빼고). 없으면 빈 글' },
+          scene: { type: 'string', description: `노트 짜임 한 줄(표 · 그림 · 색 나눔 · 번호 매김 · 붙임쪽지 — 이름 · 학교 없이). ${FACT_LEN.scene}` },
+          tools: { type: 'array', maxItems: LOOK_INPUT.factTools, items: { type: 'string', description: `정리에 쓴 도구(색펜 · 형광펜 · 자 · 붙임쪽지 등). ${FACT_LEN.tool}` } },
+          printed: { type: 'string', description: `노트 제목 · 단원 이름 · 개념 낱말처럼 또렷이 적힌 글자(이름 · 학교 · 반 · 점수는 빼고). 없으면 빈 글. ${FACT_LEN.printed}` },
+          handwriting: { type: 'string', description: `노트에 손으로 정리한 내용을 짧게 요약(개념 · 풀이 순서 · 그림 설명 — 이름 · 학교 · 반 · 점수는 빼고). 없으면 빈 글. ${FACT_LEN.handwriting}` },
         },
         required: ['photo', 'scene', 'tools', 'printed', 'handwriting'],
         additionalProperties: false,
@@ -127,6 +127,7 @@ export function noteInstruction(step: MaskedLookRequest['data']['step']): string
     '',
     '[문체]',
     '모든 문장(도입 · 단계 · 마무리 · 요약)은 합니다체(~했습니다 · ~입니다)로 끝낸다. 반말 · 명사형 끝 · 해요체를 쓰지 않는다. 느낌표를 쓰지 않는다. "친구들"이라고 쓰지 않는다.',
+    LOOK_REQUEST_RULE,
     '한 문장은 짧게(띄어쓰기 포함 45자 안팎) 쓴다. 문장 끝말을 한 가지로 되풀이하지 않는다.',
     `딱딱한 연결어를 쓰지 않는다: ${LITERARY_LINE}. 비어 보이는 꾸밈말(${EMPTY_LINE})을 쓰지 않는다.`,
     `제목은 띄어쓰기 포함 ${TITLE.recommend}자 안, 요약은 띄어쓰기 포함 ${SUMMARY_WANT}자 안 한 문장으로 쓴다. 요약은 본문 첫 문장을 되풀이하지 않는다.`,
@@ -134,13 +135,15 @@ export function noteInstruction(step: MaskedLookRequest['data']['step']): string
     '[분량]',
     `도입 1~2문장(띄어쓰기를 빼고 ${NL.intro}자 이내). 설명 단계는 ${NL.stepsMin}~${NL.stepsMax}개, 단계마다 1~2문장(띄어쓰기를 빼고 ${NL.step}자 이내). 마무리 2~3문장(띄어쓰기를 빼고 ${NL.closing}자 이내).`,
     `본문(도입 + 단계 + 마무리)은 띄어쓰기를 포함해 ${NL.bodyWantMin}~${NL.bodyWantMax}자를 목표로 쓴다(띄어쓰기를 빼고 ${BL.body}자를 넘지 않는다). ${NOTE_SHORT_RULE}`,
-    '마무리의 "집에서 따라 하기"는 선생님 글의 따라 하기 줄이 있으면 그것을, 없으면 노트에 보이는 정리 방법(색 나눔 · 표 · 그림 · 풀이 순서)을 집에서 해 보는 방법으로 쓴다.',
+    '마무리의 "집에서 따라 하기"는 선생님 글의 따라 하기 줄이 있으면 그것을, 없으면 노트에 보이는 정리 방법(색 나눔 · 표 · 그림 · 풀이 순서)을 집에서 해 보는 방법으로 쓴다. 이 문장도 "~해 볼 수 있습니다", "~하면 도움이 됩니다"로 끝내고 "~해 보시기 바랍니다", "~해 보세요"로 끝내지 않는다.',
     '',
     ...(first
       ? [
           '[노트 읽기 · 물음 — 이번 걸음에만]',
           '사진은 자료 뒤에 "사진 n" 이름표와 함께 올린 차례대로 붙어 있다. 이름 · 학교 · 얼굴은 스티커 · 네모로 가려져 있다. 가린 곳은 읽지 않는다.',
           'facts 에 사진마다 한 줄: 노트 짜임, 쓴 도구, 또렷이 적힌 제목 · 개념 낱말, 손으로 정리한 내용 요약(이름 · 학교 · 반 · 점수는 빼고). 읽지 못한 칸은 빈 글.',
+          FACT_LENGTH_RULE,
+          '문장의 from 에 쓰는 자료표 번호는 "p" 뒤에 사진 번호를 붙인 꼴이다(사진 1 → p1). facts 에 넣은 사진 번호만 쓴다.',
           'groups 에 같은 설명으로 묶을 사진 번호를 올린 차례대로 넣는다(반복 사진은 한 장만).',
           `노트 글씨를 거의 읽을 수 없어 무엇을 정리했는지 지어내야만 하면 draft 를 빼고 questions 에 물음을 ${LL.questions}개까지 넣는다(물음 하나 ${LL.question}자 이내, choices 는 노트에서 읽은 후보 ${LL.choicesMin}~${LL.choicesMax}개 또는 빈 목록). 학생 정보 · 점수는 묻지 않는다.`,
           '자료가 충분하면 questions 를 빈 목록으로 두고 draft 를 쓴다.',
