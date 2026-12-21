@@ -7,11 +7,12 @@
  *   반 접기: 반이 FOLD_MIN 개 이상이면 반마다 접은 줄 한 줄(classLine) — 노란 칸 · 빈 필수 칸 수를 접은 줄에도 보인다(classStates).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { TemplateCode } from '../post-template.ts';
+import { ADMISSION_INFO_LIMITS, type TemplateCode } from '../post-template.ts';
+import { admissionCategoryOf } from './make-from-pass.ts';
 import type { AskItem, NameAnswers } from './ai-write.ts';
 import { eulReul } from '../josa.ts';
 import { CLASS_REQUIRED } from './make-from-ask.ts';
-import { CLASS_KEYS, EVENT_KEYS, MF_TEXT, noticeKindOf, yellowKeys, type ClassKey, type EventKey, type MfExtra, type MfExtracted, type MfField, type MfNameSuspect } from './make-from-read.ts';
+import { CLASS_KEYS, EVENT_KEYS, MF_TEXT, fieldAt, noticeKindOf, yellowKeys, type ClassKey, type EventKey, type MfExtra, type MfExtracted, type MfField, type MfNameSuspect } from './make-from-read.ts';
 import { aiTextCheck, type AiField, type AiLimits } from '../ai-guard.ts';
 import { findBanned } from '../content-rules.ts';
 import { findExaggeration, stripToneHidden, toneCheck } from '../tone.ts';
@@ -381,6 +382,8 @@ const emptyField = (): MfField => ({ value: '', quote: '', status: 'empty', gues
 /** 읽기 전 되묻기 답 줄(make-from-ask askLines 꼴) 가운데 비어 있으면 칸으로 옮길 것: 이름표 · 칸 · 값 꼴 */
 const ASKED_LINES: readonly [string, string, RegExp][] = [
   ['알림 종류', 'gn.kind', /\S/],
+  ['분류', 'ad.category', /\S/],
+  ['어떤 내용', 'ad.topic', /\S/],
   ['날짜', 'ev.date', /^\d{4}-\d{2}-\d{2}$/],
   ['대상', 'ev.target', /\S/],
 ];
@@ -396,10 +399,10 @@ export function withAskedLines(x: MfExtracted, text: string): MfExtracted {
     const v = m?.[1].trim() ?? '';
     if (!m || !re.test(v)) continue;
     const [g, k] = key.split('.');
-    const cur = g === 'gn' ? next.facts.notice_kind : next.facts.event?.[k as EventKey];
+    const cur = g === 'gn' ? next.facts.notice_kind : g === 'ad' ? fieldAt(next, key) : next.facts.event?.[k as EventKey];
     if (cur && cur.status !== 'empty') continue;
     next = fillAsks(next, { [key]: v });
-    const f = g === 'gn' ? next.facts.notice_kind : next.facts.event?.[k as EventKey];
+    const f = g === 'gn' ? next.facts.notice_kind : g === 'ad' ? fieldAt(next, key) : next.facts.event?.[k as EventKey];
     if (f) f.quote = m[0];
   }
   return next;
@@ -417,6 +420,12 @@ export function fillAsks(x: MfExtracted, values: Readonly<Record<string, string>
       const i = Number(p[1]);
       while (next.facts.classes.length <= i) next.facts.classes.push(Object.fromEntries(CLASS_KEYS.map((k) => [k, emptyField()])) as Record<ClassKey, MfField>);
       if ((CLASS_KEYS as readonly string[]).includes(p[2])) next.facts.classes[i][p[2] as ClassKey] = f;
+    } else if (p[0] === 'ad') {
+      // 통합 입시정보 분류 · 어떤 내용(되묻기 답) — 분류는 네 값 가운데 하나로 맞춘다(맞는 낱말이 없으면 넣지 않음)
+      if (p[1] === 'category') {
+        const c = admissionCategoryOf(v);
+        if (c) next.facts.adm_category = { ...f, value: c };
+      } else if (p[1] === 'topic') next.facts.adm_topic = { ...f, value: [...v].slice(0, ADMISSION_INFO_LIMITS.topic).join('') };
     } else if (p[0] === 'gn') {
       // 일반 공지 알림 종류(되묻기 답) — 상자 값으로 맞춘다(휴원 · 일정 변경 · 행사 · 안내 · 그 밖)
       next.facts.notice_kind = { ...f, value: noticeKindOf(v) || v };

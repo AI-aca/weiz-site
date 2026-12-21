@@ -369,7 +369,8 @@ export const writeScreen: Mount = (body, ctx) => mountWrite(body, ctx);
  * extract = post_sources.input.extract 에 남길 자료 기록(가린 원문 · 사실 조각), used = 넣은 문장(걸린 문장 남음 검사 · ai_output).
  */
 export interface WriteHandoff {
-  template: TemplateCode | null;
+  /** 센터 이모저모(MISC)는 수업 살펴보기 · 학습노트와 같이 자료의 글자 · 사진만 넘겨받는다(원장님 요구 2026-12-22 — make-from-pass.ts) */
+  template: WTemplate | null;
   center_id: string | null;
   title: string;
   summary: string;
@@ -379,8 +380,16 @@ export interface WriteHandoff {
   /** 자료에 "재원생"이라는 말이 있었다(재원생 대상 체크는 끈 채 그 옆에 알림만 — make-from-read.ts eventEnrolledHint) */
   enrolledHint?: boolean;
   step: 'pick' | 'info';
-  extract: Record<string, unknown>;
-  used: AiUsed;
+  /** 자료 기록 · 만든 AI 문장(공지 4종). 글자 · 사진만 넘기는 AI 틀(수업 살펴보기 · 학습노트 · 이모저모 · 입시정보)은 null — 그 화면의 AI 가 쓴다 */
+  extract: Record<string, unknown> | null;
+  used: AiUsed | null;
+  /** [AI 에게 전할 말]에 넣을 자료 글(화면 메모리에만 — 기기 보관본에 넣지 않는 메모 원칙 그대로) */
+  memo?: string;
+  /** 통합 입시정보: 분류(posts.category) · [참고할 글](화면 메모리에만) */
+  category?: string;
+  reference?: string;
+  /** 넘겨받은 화면 주요 정보 맨 위 안내 한 줄 */
+  note?: string;
   /** 자료로 만들기가 꺼낸 문서 속 그림(사진 후보 — 사진 칸 위 상자에서 고른 것만 얼굴 가리기를 거쳐 올린다, ../doc-images.ts) */
   docImages?: File[];
 }
@@ -588,7 +597,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     state = {
       ...state,
       template: handoff.template,
-      center_id: ownCenterOr(ctx, handoff.center_id),
+      center_id: handoff.template === 'admission_info' ? null : ownCenterOr(ctx, handoff.center_id),
+      category: handoff.category ?? state.category,
       title: handoff.title,
       summary: handoff.summary,
       body: handoff.body,
@@ -772,10 +782,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 문서 속 그림 사진 후보(docPhotoBox). on = 고름 */
   // bad = 브라우저가 열지 못한 그림(썸네일 error) — 고를 수 없게 표시한다
   let docPics: { file: File; url: string | null; on: boolean; bad?: boolean }[] = (handoff?.docImages ?? []).map((file) => ({ file, url: null, on: false }));
-  if (handoff) {
+  if (handoff?.used) {
     ai.used = handoff.used;
     ai.fromExtract = true;
   }
+  if (handoff?.memo) ai.memo = handoff.memo;
+  if (handoff?.reference) adm.reference = handoff.reference;
+  /** 넘겨받은 화면 맨 위 안내(주요 정보 걸음) */
+  const handoffNote = handoff?.note ?? '';
   /**
    * 저장된 글: 이미 쓴 AI 문장 기록(post_sources)을 읽어 둔다 — 걸린 초안을 넣은 글이면 확인 요청 · 공개 전에 남은 문장을 본다(ai-sources.ts leftoverHits).
    * 읽지 못하면 aiLoadFailed — 요청 · 공개할 때 다시 읽고, 그래도 못 읽으면 막는다.
@@ -2237,6 +2251,18 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     pastSlot = null;
     // AI 꺼짐(F1): AI 를 붙인 틀은 맨 위에 한 번 — 직접 쓰기로 작성한다
     if (aiOff && hasMake(state.template)) form.append(aiOffBox(isAdm() ? AI_OFF_TEXT.writeAdmission : AI_OFF_TEXT.write));
+    if (handoffNote) form.append(h('p', { class: 'adm-return-box', role: 'note', 'data-write-handoff-note': '' }, handoffNote));
+    // 자료로 만들기 고리(B2 · B3): 틀 고르기를 건너뛰는 AI 틀(입시정보 · ?template= 로 연 수업 살펴보기 · 학습노트 · 이모저모)에도 새 글이면 맨 위에
+    const mfKind = row || aiOff || handoff ? null : isMisc(state.template) ? 'center_misc' : state.template === 'class_look' || state.template === 'study_note' || state.template === 'admission_info' ? state.template : null;
+    if (mfKind)
+      form.append(
+        h(
+          'p',
+          { class: 'adm-help adm-make-from-link', 'data-make-from-entry': mfKind },
+          h('a', { class: 'adm-btn', href: makeFromHref(isAdm() ? 'admission' : 'story', mfKind), 'data-make-from-link': '' }, MF_TEXT.writeLink),
+          h('span', {}, isAdm() ? MF_TEXT.writeLinkAdmission : MF_TEXT.writeLinkLook),
+        ),
+      );
     if (fillsMemo()) form.append(memoBox());
 
     // 통합 입시정보: 분류 · 주제 · 하고 싶은 말 + [학교 · 일정 · 참고 글 더 넣기](../editor/admission-fields.ts). 센터 칸 · 제목 칸 · 분류 고르기 칸은 없다(통합 글, 제목은 AI)
@@ -3099,6 +3125,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
               'div',
               { class: 'adm-return-box', 'data-look-few': String(photosN) },
               h('p', {}, t.needPhotos(photosN)),
+              docPics.some((p) => !p.bad) ? h('p', { class: 'adm-help', 'data-look-few-pics': '' }, DOC_PHOTO_TEXT.waiting(docPics.filter((p) => !p.bad).length)) : null,
               h('div', { class: 'adm-card__actions' }, btn(t.goPhotos, 'look-photos-go', () => go('info', 'photos'), true)),
             )
           : h('p', { class: 'adm-help', 'data-ai-intro': '' }, t.intro(photosN, lines)),

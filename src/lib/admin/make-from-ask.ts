@@ -10,12 +10,13 @@
  *
  * 화면 · DOM · 서버에 기대지 않는 순수 함수(node --test: __tests__/make-from-nl.test.ts).
  */
-import { CLASS_FIELDS, type TemplateCode } from '../post-template.ts';
+import { ADMISSION_INFO_LIMITS, CLASS_FIELDS, type TemplateCode } from '../post-template.ts';
+import { admissionCategoryFrom } from './make-from-pass.ts';
 import { CLASS_KEYS, CLASS_LABEL, EVENT_LABEL, MF_TEXT, generalKindFrom, noticeKindOf, type ClassKey, type EventKey, type MfExtracted, type MfField } from './make-from-read.ts';
 import { readMemo, type ReadOptions } from './memo-parse.ts';
 
 /** 묻는 칸의 입력 모양(화면이 날짜 고르기 · time-pick · grade-pick … 를 고른다) */
-export type AskInput = 'date' | 'time' | 'grade' | 'days' | 'subject' | 'text' | 'month' | 'notice_kind';
+export type AskInput = 'date' | 'time' | 'grade' | 'days' | 'subject' | 'text' | 'month' | 'notice_kind' | 'adm_category';
 
 export interface AskField {
   /** 화면 열쇠: 읽기 전은 b.{칸}, 읽은 뒤는 make-from-read 칸 열쇠(c.0.grade · ev.date) */
@@ -79,9 +80,17 @@ export const GENERAL_ASK = [
   { name: 'target', label: '누구에게 알리나요(대상)', input: 'text' },
 ] as const satisfies readonly { name: string; label: string; input: AskInput }[];
 
+/** 통합 입시정보 필수 두 칸(분류 · 어떤 내용 — 글 만들기 화면 admission-fields.ts 와 같은 이름) */
+export const ADMISSION_ASK = [
+  { name: 'category', label: '분류(영재학교 · 과학고 · 영재교육원 · 일반)', input: 'adm_category' },
+  { name: 'topic', label: '어떤 내용인가요', input: 'text' },
+] as const satisfies readonly { name: string; label: string; input: AskInput }[];
+
 /** 메모 끝에 붙일 줄의 이름표(규칙 읽기 · 서버 맞대기가 읽는 꼴) */
 const LINE_LABEL: Readonly<Record<string, string>> = {
   kind: '알림 종류',
+  category: '분류',
+  topic: '어떤 내용',
   name: '반 이름',
   subject: '과목',
   grade: '학년',
@@ -101,6 +110,7 @@ export function beforeAsks(template: TemplateCode | 'newsletter' | null): AskFie
   if (template === 'event_notice') return EVENT_ASK.map((k) => ({ key: `b.${k}`, label: EVENT_LABEL[k], input: EVENT_INPUT[k] }));
   if (template === 'newsletter') return [{ key: 'b.month', label: '소식지 달', input: 'month' }];
   if (template === 'general_notice') return GENERAL_ASK.map((f) => ({ key: `b.${f.name}`, label: f.label, input: f.input }));
+  if (template === 'admission_info') return ADMISSION_ASK.map((f) => ({ key: `b.${f.name}`, label: f.label, input: f.input }));
   return [];
 }
 
@@ -150,6 +160,13 @@ export function missingAsks(x: MfExtracted, template: TemplateCode, text = ''): 
       if (f.name === 'date' && !dateKnown) all.push({ key: 'ev.date', label: f.label, input: f.input });
       if (f.name === 'target' && emptyOf(ev?.target)) all.push({ key: 'ev.target', label: f.label, input: f.input });
     }
+  }
+  if (template === 'admission_info') {
+    const known = (f: MfField | undefined) => !emptyOf(f) && typeof f?.value === 'string' && f.value.trim() !== '';
+    const catKnown = known(x.facts.adm_category) || Boolean(admissionCategoryFrom(`${text}\n${x.title}`));
+    const topicKnown = known(x.facts.adm_topic) || (x.title.trim() !== '' && [...x.title.trim()].length <= ADMISSION_INFO_LIMITS.topic);
+    if (!catKnown) all.push({ key: 'ad.category', label: ADMISSION_ASK[0].label, input: ADMISSION_ASK[0].input });
+    if (!topicKnown) all.push({ key: 'ad.topic', label: ADMISSION_ASK[1].label, input: ADMISSION_ASK[1].input });
   }
   return { items: all.slice(0, ASK_MAX), more: Math.max(0, all.length - ASK_MAX) };
 }
