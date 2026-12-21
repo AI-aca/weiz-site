@@ -2,13 +2,14 @@
  * ai-write 요청 검사 · 가리기(계획서 1-B 요청 모양 · 3 · 4, 1-C "입력 가리기"). 순수 모듈.
  *
  * 요청 { template, center_id, post_id, data, memo, again_reason? }
- *   template      'class_open' | 'event_notice' | 'admission_info' | 'class_look' | 'study_note' | 'general_notice' | 'center_misc'
- *   step          (class_look · study_note · center_misc 만) 'first' | 'answers' | 'again' — 수업 살펴보기 data 모양과 걸음은 look-request.ts · handler.ts 머리말 표
+ *   template      'class_open' | 'event_notice' | 'admission_info' | 'class_look' | 'study_note' | 'general_notice' | 'center_misc' | 'newsletter'
+ *   step          (class_look · study_note · center_misc · newsletter 만) 'first' | 'answers' | 'again' — 수업 살펴보기 data 모양과 걸음은 look-request.ts · handler.ts 머리말 표
  *   center_id     센터 코드 | null(통합 — 원장님만). admission_info 는 null 만(통합 글)
  *   post_id       저장된 글 번호 | null(저장 전)
  *   data          학급개설안내 { classes: [{ subject, desc }] } / 설명회 · 간담회 { kind, topics[] }
  *                 일반 공지 {}(메모 한 덩어리만 — 무엇을 · 언제 · 누구에게. 메모가 비면 general_no_memo. data 의 다른 칸은 읽지 않는다)
  *                 센터 이모저모 { line, photos, facts?, answers? }(look-request.ts — 센터 글 · 저장한 글만)
+ *                 소식지 { month, events?, cards?, source?, answers? } + step(newsletter-request.ts — 센터 글만, 저장 전 글도 됨)
  *                 입시정보 { category, topic, schools?, schedules?, points?, reference? } (입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-C · 1-G)
  *                   category   분류(ADMISSION_CATEGORIES 가운데 하나, 필수)
  *                   topic      주제 한 줄(필수, 60자)
@@ -35,6 +36,7 @@
 import { AI_INPUT_LIMITS, maskInput, termWordText, type AllowSource, type NameSuspect } from '../_shared/ai-guard.ts';
 import { AI_TEMPLATES, type AiTemplate } from './config.ts';
 import { LOOK_INPUT_MESSAGE, parseLookData, type LookData, type LookStep } from './look-request.ts';
+import { NL_INPUT_MESSAGE, parseNewsletterData, type NewsletterData } from './newsletter-request.ts';
 
 /** 학급개설안내 과목(src/lib/post-template.ts SUBJECTS 와 같은 값) */
 export const SUBJECTS = ['수학', '과학'] as const;
@@ -60,6 +62,7 @@ export const TEMPLATE_LABEL: Readonly<Record<AiTemplate, string>> = {
   study_note: '학습노트 및 우수일기',
   general_notice: '일반 공지',
   center_misc: '센터 이모저모',
+  newsletter: '소식지',
 };
 
 /** 입시정보 분류(src/lib/posts.ts ADMISSION_CATEGORIES 와 같은 값) */
@@ -112,7 +115,7 @@ export interface GeneralData {
   general: true;
 }
 
-export type AiData = { classes: ClassItem[] } | { kind: EventKind; topics: string[] } | AdmissionData | LookData | GeneralData;
+export type AiData = { classes: ClassItem[] } | { kind: EventKind; topics: string[] } | AdmissionData | LookData | GeneralData | NewsletterData;
 export type { LookData, LookStep };
 
 export interface AiRequest {
@@ -177,6 +180,7 @@ export const INPUT_MESSAGE: Readonly<Record<string, string>> = {
   db_23514: '보낸 내용이 너무 깁니다.',
   db_23502: '보낸 내용에 빠진 값이 있습니다.',
   ...LOOK_INPUT_MESSAGE,
+  ...NL_INPUT_MESSAGE,
 };
 
 export type ParseResult = { ok: true; value: AiRequest } | { ok: false; code: string };
@@ -317,6 +321,14 @@ export function parseRequest(body: unknown): ParseResult {
     return { ok: true, value: { template, center_id, post_id, data: look.value, memo: memoRaw, again_reason, screen_masked, name_answers } };
   }
 
+  if (template === 'newsletter') {
+    // 소식지: 센터 글만(posts_newsletter_check — 소식지 달은 센터 글에만). 저장 전 글(post_id null)도 된다(사진 가림 기록이 없다). 걸음 · data 는 newsletter-request.ts
+    if (center_id === null) return fail('nl_center_only');
+    const nl = parseNewsletterData(body.step, data, memoRaw);
+    if (!nl.ok) return fail(nl.code);
+    return { ok: true, value: { template, center_id, post_id, data: nl.value, memo: memoRaw, again_reason, screen_masked, name_answers } };
+  }
+
   if (template === 'admission_info') {
     // 통합 글만(posts_scope_check: admission 은 center_id null) — 센터 값이 오면 거절
     if (center_id !== null) return fail('admission_hub_only');
@@ -441,6 +453,7 @@ export function maskRequest(req: AiRequest, centerName: string): MaskedRequest {
   const d0 = req.data;
   // 수업 살펴보기는 칸이 달라 look-request.ts maskLook 이 가린다(handler 가 그쪽으로 보낸다)
   if ('lesson' in d0) throw new Error('class_look 은 maskLook');
+  if ('newsletter' in d0) throw new Error('newsletter 는 maskNewsletter');
   const dataTexts =
     'general' in d0
       ? []

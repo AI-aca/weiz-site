@@ -1,14 +1,14 @@
 /**
  * 이 PC 가짜 길: 서버 함수 흐름(handler.ts handle)을 그대로 부르고, 로그인 · 글 · 일정 · 저장소 · 기록은 메모리에 둔다.
  * AI_WRITE_MODE=fake 라 제미나이를 부르지 않는다(fake.ts · note-fake.ts 가짜 응답). 운영 DB · 저장소 · 네트워크를 쓰지 않는다.
- * 열린 틀은 시험할 네 틀(event_notice · study_note · general_notice · center_misc)만 — 실제 판에서 비밀 값 AI_WRITE_TEMPLATES 에 더할 것과 같다.
+ * 열린 틀은 시험할 다섯 틀(event_notice · study_note · general_notice · center_misc · newsletter)만 — 실제 판에서 비밀 값 AI_WRITE_TEMPLATES 에 더할 것과 같다.
  */
 import { randomUUID } from 'node:crypto';
 import { handle } from '../../supabase/functions/ai-write/handler.ts';
 
 const BASE = 'http://127.0.0.1:54321/storage/v1/object/public/media/';
 
-export function localBackend({ centerId, templates = 'event_notice,study_note,general_notice,center_misc' }) {
+export function localBackend({ centerId, templates = 'event_notice,study_note,general_notice,center_misc,newsletter' }) {
   const posts = new Map();
   const events = new Map();
   const files = new Map();

@@ -126,6 +126,10 @@
  *   센터 이모저모: 위 수업 살펴보기 표와 같은 걸음 · 응답(물음 · 글 · 대표 사진 cover_index)이고 data 는 { line(한 줄 메모, 60자 필수), photos(1~8장), facts, answers }.
  *     글 틀이 없어 post_id 의 글은 template null · 분류 "센터 이모저모"여야 한다(아니면 post_mismatch). [참고] 없음, 학습노트와 같은 학생 정보 규칙(note-rules.ts).
  *
+ * ── 소식지(newsletter) — 원장님 결정 2026-12-22 "소식 문장까지 알아서" ──
+ * 기본 닫힘. 센터 글만. 일정 · 소식 카드 · 자료 글 · 메모 → 머리말 한 문단 + 카드마다 제목 · 설명(2~3문장), 자료가 모자라면 물음(되묻기 한 번).
+ * 요청 · 응답 약속 표는 newsletter-handler.ts 머리말(걸음 · 근거 번호 · 이름 물음 · 실패 모양은 수업 살펴보기와 같다).
+ *
  * 가짜 응답(AI_WRITE_MODE=fake): 메모 · 한 일 · 어떤 수업 어디든 [가짜:충분](기본 — F1) · [가짜:흐름](F2) · [가짜:사진적음](F4 짧게) ·
  *   [가짜:되묻기](F5 — 호출 1 물음 2개, 호출 2 답 근거 글 / 모두 건너뛰면 짧은 글) · [가짜:섞임](F6 불합격) · [가짜:근거없음](불합격),
  *   공용 오류 표시([가짜:키] · [가짜:고장] …)도 같다. 가짜 모드도 사진 관문 · 사진 읽기는 실제와 같이 돈다(저장소 읽기).
@@ -139,6 +143,8 @@ import { fakeFetch } from './fake.ts';
 import { callGemini, type AiDraftParts, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { geminiRequestBody } from './prompt.ts';
 import { handleLook } from './look-handler.ts';
+import { handleNewsletter } from './newsletter-handler.ts';
+import type { NewsletterData } from './newsletter-request.ts';
 import { admissionAllowTerms, classOpenAllowTerms, INPUT_MESSAGE, maskRequest, parseRequest, type AiRequest, type LookData } from './request.ts';
 
 /** 센터 이모저모(center_misc) 글의 분류 — 틀 없는 글(template null)이라 글 확인은 분류로 한다(src/lib/admin/editor/template-pick.ts DIRECT_STORY_CATEGORY 와 같은 값) */
@@ -430,6 +436,10 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   // 4-1) 수업 살펴보기는 사진 관문 · 자료표 · 물음이 따로라 look-handler.ts 로(계획서 Kc7Lq2Wx9Tn4Rb8 6-2)
   if (req.template === 'class_look' || req.template === 'study_note' || req.template === 'center_misc') {
     return handleLook({ req: req as AiRequest & { data: LookData }, deps, admin, userId, config, centerName, savedChecks });
+  }
+  // 4-2) 소식지는 근거 번호 · 물음 · 카드 칸 응답이 따로라 newsletter-handler.ts 로(원장님 결정 2026-12-22)
+  if (req.template === 'newsletter') {
+    return handleNewsletter({ req: req as AiRequest & { data: NewsletterData }, deps, admin, userId, config, centerName });
   }
 
   // 5) 가리기 · 학교 이름
