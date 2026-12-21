@@ -112,3 +112,16 @@ test('비용 멈춤 값: 누적 $1.15 + $0.35 = $1.5 는 부르고, $1.16 이면
   const g = guard({ ...ok0, totalCost: 1.16 });
   assert.deepEqual([g.ok, g.scope], [false, 'run']);
 });
+
+test('설명회 묶음: 메모 · 다루는 내용에 일정 칸 값(대상 · 자리 · 날짜)과 학년 · 숫자가 섞여 AI 로 가지 않는다', () => {
+  for (const f of FIXTURES.filter((x) => x.template === 'event_notice')) {
+    const body = buildRequest({ f, centerId: 'songdo', postId: 1 });
+    const sent = `${body.memo}\n${body.data.topics.join('\n')}`;
+    assert.equal(/\d/.test(sent), false, `${f.id}: 숫자 · 학년`);
+    for (const v of [f.event.target, f.event.location, f.event.title.replace('[시험] ', '')].filter(Boolean)) {
+      for (const part of v.split(/\s*·\s*|\s+/).filter((p) => p.length >= 2 && !['[가짜]', '센터', '겨울방학', '수학', '과학', '설명회', '실험', '체험'].includes(p))) {
+        assert.equal(sent.includes(part), false, `${f.id}: 일정 칸 낱말 "${part}"`);
+      }
+    }
+  }
+});

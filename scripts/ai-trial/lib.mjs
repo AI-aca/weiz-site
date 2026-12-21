@@ -36,10 +36,11 @@ export function roundPlan(fixtures, only = null) {
  * scope 'case' = 이 건만 멈추고 다음 건으로(되묻기 뒤 두 번째 호출), 'run' = 판 전체를 멈춘다.
  */
 export function guard({ roundCalls, caseCalls, totalCalls, totalCost }) {
+  // 한 건 막이를 먼저 본다: 마지막 건의 되묻기 뒤 두 번째 호출이 한 판 막이로 잘못 표시되지 않게(그 건만 멈춤 — 판은 끝까지 감)
+  if (caseCalls >= CASE_MAX_CALLS) return { ok: false, scope: 'case', why: `이 건 AI 호출 ${caseCalls}번 — 한 건 ${CASE_MAX_CALLS}번 상한(되묻기를 건너뛰고 짧게 만들려면 호출 1번이 더 필요 — 부르지 않음)` };
   if (roundCalls >= ROUND_MAX_CALLS) return { ok: false, scope: 'run', why: `이번 판 AI 호출 ${roundCalls}번 — 한 판 ${ROUND_MAX_CALLS}번 상한` };
   if (totalCalls >= TOTAL_MAX_CALLS) return { ok: false, scope: 'run', why: `누적 AI 호출 ${totalCalls}번 — 누적 ${TOTAL_MAX_CALLS}번 상한(승인된 유료 호출 수)` };
   if (totalCost + CALL_MAX_USD > COST_STOP_USD) return { ok: false, scope: 'run', why: `누적 어림 비용 $${totalCost.toFixed(3)} + 다음 한 번 상한 $${CALL_MAX_USD} > $${COST_STOP_USD} — 멈춤` };
-  if (caseCalls >= CASE_MAX_CALLS) return { ok: false, scope: 'case', why: `이 건 AI 호출 ${caseCalls}번 — 한 건 ${CASE_MAX_CALLS}번 상한(되묻기를 건너뛰고 짧게 만들려면 호출 1번이 더 필요 — 부르지 않음)` };
   return { ok: true };
 }
 

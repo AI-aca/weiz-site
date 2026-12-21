@@ -249,3 +249,14 @@ test('비용 멈춤 값 $1.5: 장부 어림이 $1.2 면(+$0.35 > $1.5) 하나도
   assert.equal(b.invokes, 0);
   assert.match(r.stopped, /\$1\.5/);
 });
+
+test('마지막 건(N2)의 되묻기 뒤 두 번째 호출은 한 건 막이로 표시된다(판 멈춤 아님)', async () => {
+  const dir = tmp();
+  const box = local();
+  const fx = FIXTURES.map((f) => (f.id === 'N2' ? { ...f, fake_mark: '[가짜:되묻기]' } : f));
+  const r = await fake(dir, box, [], { fixtures: fx });
+  assert.equal(r.stopped, null);
+  const n2 = r.rows.find((x) => x.key === 'N2');
+  assert.match(n2.stopped, /한 건 1번/);
+  assert.equal(box.b.counter.invokes, 4);
+});
