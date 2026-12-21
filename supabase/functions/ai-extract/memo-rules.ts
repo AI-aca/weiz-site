@@ -1380,6 +1380,25 @@ function cutInWord(raw: string, piece: string): boolean {
   const near = /[\p{L}\p{N}]/u;
   return (at > 0 && near.test(raw[at - 1])) || (at + piece.length < raw.length && near.test(raw[at + piece.length]));
 }
+/**
+ * 깨진 조각을 원래 줄에서 다듬는다 — 낱말 한가운데가 잘렸으면 앞뒤로 그 낱말 끝까지(빈칸 · 나눔 기호에서 멈춤),
+ * 행사 낱말 하나만 남았으면 줄 처음부터 그 낱말까지. 조각보다 길어지지 않거나 안내 말이 들면 undefined(제목 비움).
+ */
+function mendTitle(raw: string, piece: string): string | undefined {
+  const at = raw.indexOf(piece);
+  if (at < 0) return undefined;
+  const stop = /[\s,，、·/|]/;
+  let s = at;
+  let e = at + piece.length;
+  if (cutInWord(raw, piece)) {
+    while (s > 0 && !stop.test(raw[s - 1])) s--;
+    while (e < raw.length && !stop.test(raw[e])) e++;
+  }
+  if (TITLE_ONLY_WORD.test(piece) && s === at) s = 0;
+  const value = raw.slice(s, e).replace(TITLE_TRIM, '').replace(/\s+/g, ' ').trim();
+  if (value.length <= piece.length || TITLE_NOTICE.test(value)) return undefined;
+  return value;
+}
 /** 행사 낱말로 끝나는 이름(…설명회 · …간담회) — 줄 전체가 이것뿐일 때만 짐작 없이 넣는다(PR #287 채점 B1) */
 const TITLE_END = new RegExp(`(?:${EVENT_TITLE_WORD.source})$`);
 /** 안내 · 주의 · 문의 문장(주차 · 준비물 · 문의 · 상담 가능 · "…입니다") — 행사 낱말이 들어도 제목이 아니다(PR #287 채점 B1 · N2) */
@@ -1432,9 +1451,14 @@ export function readEventTitle(read: MemoRead): Found<string> | undefined {
     // ("입시 상담 설명회"처럼 줄 전체가 이름이면 그대로)
     if (TITLE_NOTICE.test(hit) && !TITLE_END.test(hit)) continue;
     if (hit !== whole && TITLE_NOTICE.test(raw)) continue;
-    // 날짜 · 시각 등을 떼고 남은 조각이 뜻이 깨졌으면 제목으로 쓰지 않는다(PR #287 재채점 2 알려진 한계):
-    // 낱말 한가운데가 잘렸거나("3.1절 기념 행사" → "절 기념 행사") 행사 낱말 하나만 남았으면("2026.1.10 설명회" → "설명회")
-    if (hit !== whole && (cutInWord(raw, hit) || TITLE_ONLY_WORD.test(hit))) continue;
+    // 날짜 · 시각 등을 떼고 남은 조각이 뜻이 깨졌으면 원래 줄에서 이어 붙여 다듬는다(PR #287 재채점 2 · 초안 보고 알려진 한계):
+    // 낱말 한가운데가 잘렸으면 그 낱말 끝까지("3.1절 기념 행사" → "절 기념 행사" → "3.1절 기념 행사"),
+    // 행사 낱말 하나만 남았으면 줄 처음부터("2026.1.10 설명회" → "설명회" → "2026.1.10 설명회"). 다듬은 제목은 늘 짐작(노란 칸)
+    if (hit !== whole && (cutInWord(raw, hit) || TITLE_ONLY_WORD.test(hit))) {
+      const mended = mendTitle(raw, hit);
+      if (!mended) continue;
+      return { value: mended.slice(0, 60), start: lineStart, end: lineStart + raw.length, quote: raw.trim(), guess: ['title'] };
+    }
     const value = hit.slice(0, 60);
     const sure = value === whole && TITLE_END.test(value);
     return { value, start: lineStart, end: lineStart + raw.length, quote: raw.trim(), guess: sure ? [] : ['title'] };

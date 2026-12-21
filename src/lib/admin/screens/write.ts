@@ -3775,7 +3775,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
    */
   function undoAi(): void {
     const u = aiUndo;
-    if (!u || !window.confirm(MAKE_TEXT.undoAsk)) return;
+    if (!u) return;
+    // 대표 사진은 AI 가 고른 사진이 아직 대표일 때만 되돌린다 — 확인 창도 그때만 대표 사진을 말한다
+    const urls = (photos?.images() ?? state.images).map((i) => i.url);
+    const coverBack = u.coverSet !== undefined && state.cover === u.coverSet && (u.cover === null || urls.includes(u.cover));
+    if (!window.confirm(MAKE_TEXT.undoAsk(!!u.concept, coverBack))) return;
     state.title = u.title;
     state.summary = u.summary;
     state.body = u.body;
@@ -3785,8 +3789,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       else td.concept = u.concept.before;
       state.templateData = td;
     }
-    const urls = (photos?.images() ?? state.images).map((i) => i.url);
-    if (u.coverSet !== undefined && state.cover === u.coverSet && (u.cover === null || urls.includes(u.cover))) {
+    if (coverBack) {
       state.cover = u.cover;
       coverAuto = u.coverAuto;
       photos?.redraw();

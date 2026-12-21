@@ -622,6 +622,92 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  // 11. 되돌리기 확인 창(초안 보고 알려진 한계): 실제로 되돌리는 것만 — 수업 살펴보기 [참고] · AI 가 고른 대표 사진(아직 대표일 때만), 학습노트는 대표 사진만
+  const undoCoverAt = (page) => page.locator('[data-write-step="info"] .adm-photo').evaluateAll((els) => els.flatMap((e, i) => (e.classList.contains('adm-photo--cover') ? [i + 1] : [])));
+  /** 미리보기 [AI 글 넣기 전으로 되돌리기]를 눌러 확인 창 글을 받는다 */
+  const undoDialog = async (page, dialogs, name) => {
+    const undo = page.getByRole('button', { name: MAKE_TEXT.undo });
+    assert.equal(await undo.count(), 1, '되돌리기 단추 없음');
+    await undo.scrollIntoViewIfNeeded();
+    if (name) await shot(page, name);
+    const n = dialogs.length;
+    await undo.click();
+    await page.locator('[data-ai-undone]').waitFor();
+    assert.equal(dialogs.length, n + 1, '되돌리기 확인 창이 한 번 떠야');
+    return dialogs.at(-1);
+  };
+  const toInfo = async (page) => {
+    for (const to of ['make', 'info']) {
+      await page.getByRole('button', { name: '이전', exact: true }).click();
+      await page.locator(`[data-write-step="${to}"]`).waitFor();
+    }
+  };
+  for (const width of [360, 1280]) {
+    await scenario(`수업 살펴보기 AI ${width}px 되돌리기 확인 창: [이 글 쓰기]가 [참고] · 대표 사진(2번)을 넣음 → 확인 창이 [참고] · AI 가 고른 대표 사진도 되돌린다고 말함 → 실제로 [참고] · 대표가 넣기 전으로`, async () => {
+      const dialogs = [];
+      const page = await newPage(width, { height: 844, onDialog: (d) => (dialogs.push(d.message()), d.accept()) });
+      await fakeImages(page);
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(88)], post_sources: [] }, functions: { 'ai-write': () => draft({ cover_index: 2 }) } });
+      await openMake(page, base, 88);
+      await make(page);
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      await page.locator('[data-action="ai-use"]').click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await waitDrawn(page, 0);
+      assert.equal(await page.locator('[data-concept-check]').count(), 1, 'AI [참고]가 들어감');
+      const ask = await undoDialog(page, dialogs, `undo-ask-look-${width}.png`);
+      assert.match(ask, /제목 · 요약 · 본문 · \[참고\]로 되돌릴까요\?/, `${width}: 확인 창에 [참고]`);
+      assert.match(ask, /AI 가 고른 대표 사진도 넣기 전으로 돌아갑니다/, `${width}: 확인 창에 대표 사진`);
+      assert.equal(await page.locator('[data-write-step="preview"] [data-field="title"]').inputValue(), '[가짜] 물의 상태 변화');
+      assert.equal(await page.locator('[data-concept-check]').count(), 0, '[참고]도 넣기 전(없음)으로');
+      await checkScreen(page, `되돌린 뒤 ${width}`, width);
+      await shot(page, `undo-done-look-${width}.png`);
+      await toInfo(page);
+      assert.deepEqual(await undoCoverAt(page), [], '대표도 넣기 전(없음)으로');
+    });
+  }
+  await scenario('수업 살펴보기 AI 360px 되돌리기 확인 창: [이 글 쓰기] 뒤 사람이 3번을 [대표로] → 확인 창은 대표 사진을 말하지 않음 · 대표 3번 그대로', async () => {
+    const dialogs = [];
+    const page = await newPage(360, { onDialog: (d) => (dialogs.push(d.message()), d.accept()) });
+    await fakeImages(page);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(89)], post_sources: [] }, functions: { 'ai-write': () => draft({ cover_index: 2 }) } });
+    await openMake(page, base, 89);
+    await make(page);
+    await page.locator('[data-ai-result="passed"]').waitFor();
+    await page.locator('[data-action="ai-use"]').click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await toInfo(page);
+    assert.deepEqual(await undoCoverAt(page), [2], 'AI 가 고른 사진이 대표');
+    await page.locator('[data-write-step="info"] .adm-photo').nth(2).locator('[data-cover]').click();
+    assert.deepEqual(await undoCoverAt(page), [3]);
+    // 만들기 걸음에서 [이 글 쓰기]를 다시 누르지 않고 [다음]으로 미리보기까지(되돌리기는 처음 넣은 글 기준)
+    for (const to of ['make', 'preview']) {
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator(`[data-write-step="${to}"]`).waitFor();
+    }
+    const ask = await undoDialog(page, dialogs, 'undo-ask-look-kept-360.png');
+    assert.match(ask, /· \[참고\]로 되돌릴까요\?/);
+    assert.doesNotMatch(ask, /대표 사진/, '사람이 바꾼 대표는 되돌리지 않으니 말하지 않는다');
+    await toInfo(page);
+    assert.deepEqual(await undoCoverAt(page), [3], '사람이 고른 대표 그대로');
+  });
+  await scenario('학습노트 AI 360px 되돌리기 확인 창: [참고] 말 없이 AI 가 고른 대표 사진만', async () => {
+    const dialogs = [];
+    const page = await newPage(360, { onDialog: (d) => (dialogs.push(d.message()), d.accept()) });
+    await fakeImages(page);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [noteRow(92)], post_sources: [] }, functions: { 'ai-write': () => noteDraft({ cover_index: 2 }) } });
+    await openMake(page, base, 92);
+    await make(page);
+    await page.locator('[data-ai-result="passed"]').waitFor();
+    await page.locator('[data-action="ai-use"]').click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    const ask = await undoDialog(page, dialogs, 'undo-ask-note-360.png');
+    assert.doesNotMatch(ask, /\[참고\]/, '학습노트에 [참고] 말');
+    assert.match(ask, /제목 · 요약 · 본문으로 되돌릴까요\? AI 가 고른 대표 사진도 넣기 전으로 돌아갑니다\. 제목 · 요약 · 본문에서/);
+    await toInfo(page);
+    assert.deepEqual(await undoCoverAt(page), [], '대표도 넣기 전(없음)으로');
+  });
+
   await scenario(`학습노트 AI 360px 점검1220 가-1 늦은 응답(${SLOW_MS / 1000}초씩): 되묻기 → 답 → 글을 끊지 않고 받는다`, async () => {
     const page = await newPage(360);
     await fakeImages(page);
