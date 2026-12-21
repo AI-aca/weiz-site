@@ -14,7 +14,7 @@ import { toneGuard, handle } from './handler.ts';
 import { CENTER_MISC_LIMITS } from './look-request.ts';
 import { miscFakeReply } from './misc-fake.ts';
 import { MISC_FACT_RULE, MISC_SHORT_RULE, MISC_TEMPLATE_NAME, miscInstruction } from './misc-prompt.ts';
-import { GENERAL_LENGTH_RULE, NOTICE_ENDING_RULE, systemInstruction } from './prompt.ts';
+import { GENERAL_LENGTH_RULE, systemInstruction } from './prompt.ts';
 import { LIVE_G2_ENDING, LIVE_G2_MEMO, LIVE_G2_REPLY } from './general-live.fixture.mjs';
 
 const BASE = 'https://fakeproj.supabase.co/storage/v1/object/public/media/';
@@ -253,7 +253,7 @@ test('지시: 공지 틀(일반 공지 · 설명회·간담회)에 양해 · 부
   assert.equal(PROMPT_VERSION, 'ai-write-2026-12-22-a');
   for (const t of ['general_notice', 'event_notice']) {
     const sys = systemInstruction(t);
-    assert.ok(sys.includes(NOTICE_ENDING_RULE), `${t}: 말끝 지시 없음`);
+    assert.match(sys, /양해나 부탁을 구하는 문장은 "~해 주세요" 한 가지로 끝낸다/, `${t}: 말끝 지시 없음`);
     for (const want of ['양해해 주세요', '양해를 부탁드립니다', '~해 주시기 바랍니다', '~하시기 바랍니다']) assert.ok(sys.includes(want), `${t}: ${want}`);
   }
   // 지시가 권하는 말끝은 검사(말투 기준서)를 통과한다
