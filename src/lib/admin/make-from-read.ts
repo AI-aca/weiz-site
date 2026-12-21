@@ -10,6 +10,7 @@
  */
 import { TEMPLATES, templateReady, type ClassRow, type TemplateCode } from '../post-template.ts';
 import type { EventForm } from './post-event-input.ts';
+import type { EventKind } from '../post-event.ts';
 import { extractTargetGrades, mentionsEnrolled } from './editor/grade-pick.ts';
 import { scopeAllowed } from '../posts.ts';
 import { euroRo } from '../josa.ts';
@@ -111,6 +112,10 @@ export const MF_TEXT = {
     `${hangulLabel(format)}에서 문단 ${s.paragraphCount.toLocaleString('en-US')}개 · 표 ${s.tableCount}개 · 글자 ${s.charCount.toLocaleString('en-US')}자를 읽었습니다.${s.truncated ? ` 뒷부분은 ${limit.toLocaleString('en-US')}자에서 잘렸습니다.` : ''}`,
   fileNote: 'PDF · 사진은 읽는 데만 쓰고 보관하지 않습니다.',
   photoNote: '사진은 긴 변 1600px 로 줄여 보냅니다.',
+  /** 사진 · 캡처도 글 만들기 사진 칸의 사진 후보로(고른 것만 얼굴 가리기를 거쳐 올림 — screens/write.ts docPhotoBox) */
+  photoPick: '다음 화면(글 만들기) 사진 칸에서 이 사진을 사진 후보로 고를 수 있습니다(사진 칸이 없는 소식지와 다른 화면에서 쓰는 수업 살펴보기 · 학습노트 · 센터 이야기로는 넘어가지 않습니다). 고르면 얼굴을 가린 그림만 올립니다.',
+  /** 옛 판(파일 하나씩): 새로 고른 파일이 앞 파일을 바꿨을 때 */
+  replaced: (name: string) => `앞에 고른 자료(${name})는 뺐습니다. 지금은 파일을 하나씩만 읽습니다. 여러 장이면 한 장씩 따로 만들거나 다른 장의 내용을 메모 칸에 적어 주세요.`,
   chosen: '고른 자료',
   drop: '자료 빼기',
   read: '자료 읽기',
@@ -768,6 +773,38 @@ export function eventForm(x: MfExtracted, empty: EventForm): EventForm {
     enrolled_only: false,
     capacity: /^\d+$/.test(val(e.capacity)) ? val(e.capacity) : '',
   };
+}
+
+/**
+ * 설명회 · 간담회 · 행사 가운데 무엇인가(자료 글자로 고른다 — AI 를 부르지 않는다). 앞서는 늘 설명회로 들어가 간담회 · 행사 자료도 고쳐야 했다.
+ *   제목에 설명회 · 간담회 가운데 하나만 있으면 그것 → 아니면 자료 원문 · 만든 글에 하나만 있으면 그것 → 둘 다 있으면 설명회(지금과 같음) → 둘 다 없으면 행사.
+ *   "설명회는 없습니다 · 설명회를 열지 않습니다"처럼 하지 않는다는 말이나 "지난 설명회"는 세지 않는다(kindMention).
+ */
+export function eventKindFrom(x: MfExtracted, sourceText: string): EventKind {
+  const one = (s: string): EventKind | 'both' | null => {
+    const b = kindMention(s, '설명회');
+    const m = kindMention(s, '간담회');
+    return b && m ? 'both' : b ? 'briefing' : m ? 'meeting' : null;
+  };
+  const t = one(x.title);
+  if (t === 'briefing' || t === 'meeting') return t;
+  const e = x.facts.event;
+  const all = [sourceText, x.title, ...x.points.map((p) => p.text), ...x.sections.flatMap((s) => [s.heading, ...s.paragraphs]), ...(e ? Object.values(e).map(val) : [])].join('\n');
+  const s = one(all);
+  if (s === 'meeting') return 'meeting';
+  return s ? 'briefing' : 'other';
+}
+
+/** 낱말 뒤 같은 문장 안 가까이에 "없 · 않 · 아닌 · 취소"가 오면 하지 않는다는 말이다("…뿐 아니라"는 한다는 말이라 세지 않음) */
+const KIND_NOT = /^[^.!?\n]{0,12}?(없습|없음|없어|없다|없이|않|아닙|아닌|아니고|아니에|취소)/;
+
+/** 그 낱말이 "한다"는 뜻으로 한 번이라도 쓰였는가(하지 않는다는 말 · "지난 …"은 빼고) */
+export function kindMention(s: string, word: string): boolean {
+  for (let i = s.indexOf(word); i >= 0; i = s.indexOf(word, i + word.length)) {
+    if (KIND_NOT.test(s.slice(i + word.length)) || /지난\s*$/.test(s.slice(Math.max(0, i - 4), i))) continue;
+    return true;
+  }
+  return false;
 }
 
 /** 자료(보낸 원문 · 뽑은 대상)에 "재원생"이라는 말이 있는가 — 글 만들기 화면이 재원생 대상 체크 옆에 알림만 보인다(체크는 켜지 않음) */

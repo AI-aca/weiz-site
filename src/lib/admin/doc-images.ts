@@ -13,6 +13,7 @@
  */
 import { parseZipEntries, readZipEntry, DOC_LIMITS, type DocExtractOptions, type ZipEntry } from './doc-extract.ts';
 import { hwpBinData } from './hwp-extract.ts';
+import { euroRo } from '../josa.ts';
 
 export const DOC_IMAGE_LIMITS = {
   /** 후보로 보일 장 수 */
@@ -189,6 +190,9 @@ export async function extractDocImages(input: Uint8Array, format: 'docx' | 'hwpx
   }
 }
 
+/** 사진 후보가 넘어가지 않는 곳(사진 칸이 없거나 다른 화면에서 쓰는 종류) — 안내가 언제나 사실과 맞게(#293 채점 막힘) */
+export const DOC_PHOTO_NOT_TO = '사진 칸이 없는 소식지와 다른 화면에서 쓰는 수업 살펴보기 · 학습노트 · 센터 이야기로는 넘어가지 않습니다';
+
 /** 화면 한 줄: 꺼낸 그림 · 뺀 것 */
 export function docImagesLine(r: DocImagesResult): string {
   const s = r.skipped;
@@ -199,20 +203,26 @@ export function docImagesLine(r: DocImagesResult): string {
     s.many ? `${DOC_IMAGE_LIMITS.count}장을 넘는 그림 ${s.many}장` : '',
   ].filter(Boolean);
   const head = r.images.length
-    ? `문서 속 그림 ${r.images.length}장을 꺼냈습니다. AI 에 보내지 않고, 다음 화면(글 만들기) 사진 칸에서 사진 후보로 고를 수 있습니다.`
+    ? `문서 속 그림 ${r.images.length}장을 꺼냈습니다. AI 에 보내지 않고, 다음 화면(글 만들기) 사진 칸에서 사진 후보로 고를 수 있습니다(${DOC_PHOTO_NOT_TO}).`
     : '문서 속 그림에서 사진 후보로 쓸 그림을 찾지 못했습니다.';
   return left.length ? `${head} 뺀 것: ${left.join(' · ')}.` : head;
 }
 
 /** 글 만들기 화면의 사진 후보 상자(screens/write.ts docPhotoBox) */
 export const DOC_PHOTO_TEXT = {
-  title: (n: number) => `문서 속 그림 ${n}장 — 사진 후보`,
+  title: (n: number) => `자료 그림 ${n}장 — 사진 후보`,
   help:
-    '자료로 만들기가 문서에서 꺼낸 그림입니다. 쓸 그림만 고르고 아래 단추를 누르세요. 고른 그림은 한 장씩 얼굴 가리기 화면을 거쳐 가린 그림만 올라가고, 고르지 않은 그림은 올리지 않습니다. 올린 뒤 사진 칸에서 [대표로]를 누르면 대표 사진이 됩니다. 이 후보는 이 화면을 떠나면 사라집니다.',
-  alt: '문서 그림',
+    '자료로 만들기에 넣은 사진 · 캡처와 문서에서 꺼낸 그림입니다. 쓸 그림만 고르고 아래 단추를 누르세요. 고른 그림은 한 장씩 얼굴 가리기 화면을 거쳐 가린 그림만 올라가고, 고르지 않은 그림은 올리지 않습니다. 올린 뒤 사진 칸에서 [대표로]를 누르면 대표 사진이 됩니다. 이 후보는 이 화면을 떠나면 사라집니다.',
+  alt: '자료 그림',
   use: '고른 그림 올리기',
   useN: (n: number) => `고른 그림 ${n}장 올리기(얼굴 가리기 거침)`,
   none: '올릴 그림을 먼저 고르세요.',
+  /** 브라우저가 열지 못한 그림(깨진 그림 등): 고를 수 없게 */
+  bad: '열 수 없는 그림 — 쓸 수 없습니다',
+  /** 사진 칸이 없는 종류(소식지)로 왔을 때 — 후보가 말없이 사라지지 않게 한 줄 */
+  unused: (n: number, label: string) => `${label}에는 사진 칸이 없어 자료 그림 ${n}장(사진 후보)을 쓰지 않습니다. 사진을 쓰려면 사진 칸이 있는 다른 종류를 고르세요.`,
+  /** 다른 화면에서 쓰는 종류(관문) · 센터 이야기로 넘길 때(이 화면에서 이어 만드는 글은 그대로 고를 수 있다) */
+  gated: (n: number, label: string) => `${label}${euroRo(label)}는 자료 그림 ${n}장(사진 후보)도 넘어가지 않습니다. 이 화면에서 이어 만드는 글에서는 사진 칸에서 고를 수 있습니다.`,
 } as const;
 
 /** 넘길 파일 이름: "자료 이름 그림 n.png" */

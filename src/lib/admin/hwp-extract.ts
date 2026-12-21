@@ -915,7 +915,8 @@ export async function hwpBinData(input: Uint8Array, maxEach: number, o: DocExtra
       try {
         data = await inflate(raw, maxEach, o);
       } catch (err) {
-        if (err instanceof HwpFail && err.code === 'too_large') {
+        // 풀면 상한을 넘는 그림: HwpFail(too_large) 또는 브라우저 · node 스트림 풀기의 DocFail(xml_too_large) — 둘 다 "큰 그림"(형식이 아님)
+        if ((err instanceof HwpFail && err.code === 'too_large') || (err instanceof DocFail && err.code === 'xml_too_large')) {
           out.push({ name: e.name, data: null });
           continue;
         }

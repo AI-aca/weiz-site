@@ -17,7 +17,7 @@ import type { AdminContext } from '../boot';
 import { h, uid } from '../dom';
 import { DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
 import { HWP_ERROR_TEXT } from '../hwp-extract';
-import { docImagesLine, extractDocImages, type DocImagesResult } from '../doc-images';
+import { DOC_PHOTO_TEXT, docImagesLine, extractDocImages, type DocImagesResult } from '../doc-images';
 import { runExtract } from '../file-extract';
 import { resizeImage } from '../media';
 import { AI_TEXT, AI_WAIT_MS, maskMemo, openAsks, setAnswer, type AskItem, type NameAnswers } from '../ai-write';
@@ -67,6 +67,8 @@ export interface Chosen extends MfItem {
   images?: boolean;
   /** 문서 속 그림(사진 후보 — 글 만들기 사진 칸에서 고른다, ../doc-images.ts). AI 에 보내지 않는다 */
   pics?: DocImagesResult;
+  /** 옛 판(하나씩)에서 이 파일이 바꾼 앞 파일 이름(말없이 바뀌지 않게 알린다) */
+  replaced?: string;
   /** 한글 파일 형식(파일 앞머리로 고른 것) */
   format?: HangulFormat;
 }
@@ -139,7 +141,7 @@ export interface InputHost {
  * 관문 상자: 사진 얼굴 가리기가 있는 화면으로(읽은 글자 · 사진은 넘기지 않음 — 화면에 그렇게 적는다).
  * pass 를 주면 그 글을 넘기는 길(② · ③ 센터 이모저모 — make-from-handoff.ts): 안내 글을 바꾸고 링크를 누를 때 onGo 를 부른다.
  */
-export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: (e: Event) => void } | null = null): HTMLElement {
+export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: (e: Event) => void } | null = null, pics = 0): HTMLElement {
   const label = gateLabel(t);
   const where = gateWhere(t);
   return h(
@@ -149,6 +151,8 @@ export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: 
     pass
       ? h('p', { class: 'adm-help', 'data-mf-gate-pass': '' }, pass.note)
       : h('p', { class: 'adm-help', 'data-mf-gate-notext': '' }, MF_TEXT.gateNoText),
+    // 사진 후보(넣은 사진 · 캡처 · 문서 속 그림)도 넘어가지 않는다 — 말없이 사라지지 않게
+    pics ? h('p', { class: 'adm-help', 'data-mf-gate-pics': String(pics) }, DOC_PHOTO_TEXT.gated(pics, label)) : null,
     h(
       'p',
       {},
@@ -291,13 +295,19 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     host.draw('[data-mf-pick-file]');
   }
 
+  /** 옛 판: 이번에 고른 파일이 바꿀 앞 파일 이름(choose 가 처음에 잡아 둔다 — 문서는 읽기 전에 목록을 비우므로) */
+  let replacing: string | undefined;
   function add(c: Chosen): void {
-    st.items = rules() === 'old' ? [c] : [...st.items, c];
+    if (rules() === 'old') {
+      st.items = [replacing && replacing !== c.name ? { ...c, replaced: replacing } : c];
+      replacing = undefined;
+    } else st.items = [...st.items, c];
   }
 
   async function choose(f: File): Promise<void> {
     st.error = '';
     st.fileError = '';
+    replacing = rules() === 'old' ? st.items[0]?.name : undefined;
     const p = pickFile(f);
     if (p.kind === 'bad') return showFileError(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : p.code === 'heic' ? MF_TEXT.heic : MF_TEXT.badType);
     if (rules() === 'new') {
@@ -501,12 +511,13 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       'div',
       { class: 'adm-mf-chosen', 'data-mf-chosen': c.kind, 'data-mf-item': String(i) },
       h('p', {}, h('strong', {}, rules() === 'new' ? `${i + 1}. ` : `${MF_TEXT.chosen}: `), `${c.name} (${sizeText(c.size)})`),
+      c.replaced ? h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-replaced': '' }, MF_TEXT.replaced(c.replaced)) : null,
       c.note ? h('p', { class: 'adm-help', 'data-mf-chosen-note': '' }, c.note) : null,
       c.warnings?.length ? h('ul', { class: 'adm-help', 'data-mf-chosen-warn': String(c.warnings.length) }, c.warnings.map((w) => h('li', {}, w))) : null,
       c.pics && (c.pics.images.length || c.images) ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, docImagesLine(c.pics)) : null,
       c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, MF_FILES_TEXT.docImages) : null,
       c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, MF_TEXT.hwpSkip) : null,
-      h('p', { class: 'adm-help' }, c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote}` : MF_TEXT.fileNote),
+      h('p', { class: 'adm-help' }, c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
       c.kind === 'docx' || c.kind === 'hwp' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
       h(
         'div',

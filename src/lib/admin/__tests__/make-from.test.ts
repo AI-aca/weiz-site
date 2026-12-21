@@ -17,6 +17,7 @@ import {
   composeText,
   datesTable,
   eventEnrolledHint,
+  eventKindFrom,
   eventForm,
   extractFacts,
   fieldAt,
@@ -889,7 +890,8 @@ test('넘기기: 제목 · 본문만(첫 요점은 본문 첫 줄, 일정 표 �
   assert.deepEqual([...m.keys()], [handoffKey('a1')]);
   assert.equal(takeHandoff('a2', now), null, '다른 관리자는 못 읽음');
   const got = takeHandoff('a1', now + 1000);
-  assert.deepEqual(got, { title: t.title, body: t.body, center_id: 'songdo', at: now });
+  // 분류를 주지 않은 값(옛 값)은 센터 이모저모
+  assert.deepEqual(got, { title: t.title, body: t.body, category: HANDOFF_CATEGORY, center_id: 'songdo', at: now });
   assert.equal(m.size, 0, '한 번 꺼내면 지움');
   assert.equal(takeHandoff('a1', now + 2000), null);
   putHandoff('a1', { ...t, center_id: null }, now);
@@ -904,7 +906,49 @@ test('넘기기: 제목 · 본문만(첫 요점은 본문 첫 줄, 일정 표 �
   const d = handoffDraft({ title: t.title, body: t.body, center_id: 'songdo', at: now }, now);
   assert.deepEqual([d.fields.title, d.fields.category, d.fields.summary, d.fields.center_id, d.template, d.images.length, d.files.length, d.cover], [t.title, HANDOFF_CATEGORY, '', 'songdo', null, 0, 0, null]);
   assert.equal(HANDOFF_CATEGORY, '센터 이모저모');
+  // 내신분석으로 넘기기(② [다른 종류] — 센터 이야기로 넘기기): 분류가 그대로 넘어가고, 모르는 분류는 센터 이모저모로
+  putHandoff('a1', { ...t, category: '내신분석', center_id: 'songdo' }, now);
+  const exam = takeHandoff('a1', now + 1000);
+  assert.equal(exam?.category, '내신분석');
+  assert.equal(handoffDraft(exam!, now).fields.category, '내신분석');
+  m.set(handoffKey('a1'), JSON.stringify({ title: 'x', body: 'y', category: '내신 우수자', center_id: 'songdo', at: now }));
+  assert.equal(takeHandoff('a1', now + 1000)?.category, HANDOFF_CATEGORY, '넘기지 않는 분류(내신 우수자)');
   delete (globalThis as unknown as { window?: unknown }).window;
+});
+
+test('설명회 · 간담회 · 행사 종류는 자료 글자로(AI 를 부르지 않음): 제목 먼저 → 자료 · 만든 글 → 둘 다면 설명회 → 없으면 행사', () => {
+  const x = readExtracted(SAMPLE);
+  const as = (title: string) => ({ ...x, title, points: [], sections: [], facts: { ...x.facts, event: null } });
+  assert.equal(eventKindFrom(as('[가짜] 겨울 학부모 간담회'), ''), 'meeting');
+  assert.equal(eventKindFrom(as('[가짜] 겨울 입시 설명회'), '간담회도 함께 엽니다'), 'briefing', '제목이 먼저');
+  assert.equal(eventKindFrom(as('[가짜] 겨울 모임 안내'), '[가짜] 학부모 간담회를 엽니다.'), 'meeting', '자료 원문');
+  assert.equal(eventKindFrom(as('[가짜] 겨울 모임 안내'), '[가짜] 설명회 뒤 간담회'), 'briefing', '둘 다면 설명회(지금과 같음)');
+  assert.equal(eventKindFrom(as('[가짜] 겨울 독서 행사'), '[가짜] 책 읽기 잔치'), 'other', '둘 다 없으면 행사');
+});
+
+test('종류 고르기 — 채점 고정 8건(#293 채점 e1 · k1, 제목 = 자료 첫 줄): 하지 않는다는 말(설명회를 열지 않습니다)은 세지 않음', () => {
+  const x = readExtracted(SAMPLE);
+  const C: [number, string, string, string][] = [
+    [1, '학부모 간담회 안내', '학부모 간담회 안내\n1월 10일 토요일 오후 3시 센터 강의실에서 학부모님과 수업 방향을 이야기합니다.', 'meeting'],
+    [2, '2027 고입 설명회 안내', '2027 고입 설명회 안내\n1월 17일 토요일 오후 2시 센터 세미나실에서 고입 전형 변화를 설명합니다.', 'briefing'],
+    [3, '겨울 과학 체험 행사', '겨울 과학 체험 행사\n1월 24일 토요일 오전 10시 센터에서 과학 실험 체험을 엽니다.', 'other'],
+    [4, '신입생 학부모 간담회', '신입생 학부모 간담회\n1월 11일 일요일 오후 4시 센터 강의실\n지난 설명회에서 받은 질문을 함께 나눕니다.', 'meeting'],
+    [5, '중등 학습 설명회 및 학부모 간담회', '중등 학습 설명회 및 학부모 간담회\n1월 18일 토요일 오후 2시 센터 세미나실', 'briefing|meeting'],
+    [6, '겨울방학 독서 캠프', '겨울방학 독서 캠프\n1월 20일 오전 10시 센터 독서실', 'other'],
+    [7, '학부모 상담 모임 안내', '학부모 상담 모임 안내\n1월 25일 오후 7시, 간담회 형식으로 학부모님 질문을 받습니다.', 'meeting'],
+    [8, '수학 경시 대회 시상식', '수학 경시 대회 시상식\n1월 31일 오후 1시 센터 강당. 이번에는 따로 설명회를 열지 않습니다.', 'other'],
+  ];
+  for (const [n, title, src, want] of C) {
+    const got = eventKindFrom({ ...x, title, points: [], sections: [], facts: { ...x.facts, event: null } }, src);
+    assert.match(got, new RegExp(`^(${want})$`), `[${n}] ${title}`);
+  }
+  // 제목 없이 원문만이어도: 하지 않는다는 말 · 지난 일은 세지 않음
+  const as = (src: string) => eventKindFrom({ ...x, title: '[가짜] 모임 안내', points: [], sections: [], facts: { ...x.facts, event: null } }, src);
+  assert.equal(as('[가짜] 이번 달 설명회는 없습니다. 학부모 간담회로 모십니다.'), 'meeting');
+  assert.equal(as('[가짜] 간담회는 취소되었습니다. 대신 설명회를 엽니다.'), 'briefing');
+  assert.equal(as('[가짜] 지난 설명회에 이어 학부모 간담회를 엽니다.'), 'meeting');
+  assert.equal(as('[가짜] 설명회가 아닌 체험 행사입니다.'), 'other');
+  assert.equal(as('[가짜] 설명회를 엽니다. 간담회는 열지 않습니다.'), 'briefing');
 });
 
 test('고쳐 넣기 학교 이름: 낱말 꼴로 안 잡히는 이름도 목록(서버와 같은 줄)에 있으면 막음 · 목록을 못 읽으면 막음 · 읽기 조건은 서버와 같음', async () => {

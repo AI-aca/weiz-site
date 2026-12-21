@@ -48,11 +48,11 @@ import { MF_NL_TEXT, nlFromExtract, pickMonth } from '../make-from-nl';
 import { NL_KINDS } from '../../post-newsletter';
 import { uid } from '../dom';
 import { draftKey, loadDraft, shouldOffer, writeKey } from '../editor/draft';
-import { HANDOFF_TEXT, handoffText, putHandoff } from '../make-from-handoff';
+import { HANDOFF_CATEGORIES, HANDOFF_CATEGORY, HANDOFF_TEXT, handoffText, putHandoff, type HandoffCategory } from '../make-from-handoff';
 import { sourceView, type SourceView } from '../editor/source-view';
 import { EMPTY_EVENT_FORM } from '../post-event-input';
 import { mountWriteFrom } from './write';
-import { DOC_IMAGE_LIMITS, docImageName } from '../doc-images';
+import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImageName } from '../doc-images';
 import { readAiEnabled } from '../ai-switch';
 import { MF_CLASS_TEXT, withoutClassTables } from '../make-from-classes';
 import { INPUT_HELP, INPUT_TYPE, emptyInput, gateBox, makeInput, type Done, type InputState } from './make-from-input';
@@ -65,6 +65,7 @@ import {
   composeText,
   eventEnrolledHint,
   eventForm,
+  eventKindFrom,
   extractFacts,
   fieldAt,
   fieldLabel,
@@ -289,11 +290,20 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   function gateNote(): HTMLElement | null {
     const k = st.done?.extracted.kind_suggest ?? '';
     if (!isGated(k)) return null;
-    return gateBox(k, false, k === MF_DAILY ? { note: HANDOFF_TEXT.pass, onGo: passDaily } : null);
+    return gateBox(k, false, k === MF_DAILY ? { note: HANDOFF_TEXT.pass, onGo: passTo(HANDOFF_CATEGORY) } : null, picCount());
   }
 
-  /** 센터 이모저모 링크를 누름: 쓰던 새 센터 이야기 보관본이 있으면 먼저 묻고, 제목 · 본문만 이 탭에 잠깐 둔다(링크가 그 화면을 연다) */
-  function passDaily(e: Event): void {
+  /** 글 만들기로 넘길 사진 후보 수(넣은 사진 · 캡처 + 문서 속 그림, 상한까지 — 넘길 때와 같은 셈) */
+  function picCount(): number {
+    const n = st.items.reduce((s, c) => s + (c.kind === 'image' ? 1 : (c.pics?.images.length ?? 0)), 0);
+    return Math.min(n, DOC_IMAGE_LIMITS.count);
+  }
+
+  /**
+   * 센터 이야기로 넘기는 링크를 누름(센터 이모저모 · 내신분석): 쓰던 새 센터 이야기 보관본이 있으면 먼저 묻고,
+   * 제목 · 본문 · 분류만 이 탭에 잠깐 둔다(링크가 그 화면을 연다)
+   */
+  const passTo = (category: HandoffCategory) => (e: Event): void => {
     const d = st.done;
     const x = cur();
     if (!d || !x) return;
@@ -302,8 +312,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       e.preventDefault();
       return;
     }
-    putHandoff(ctx.admin.id, { ...handoffText(x, d.passed), center_id: centerId });
-  }
+    putHandoff(ctx.admin.id, { ...handoffText(x, d.passed), category, center_id: centerId });
+  };
 
   // ── ② 무엇을 만들까 ─────────────────────────────────
   function drawKind(): void {
@@ -374,6 +384,21 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
               ),
             ),
           ),
+          // 틀 없는 센터 이야기(센터 이모저모 · 내신분석): 제목 · 본문 글자만 센터 이야기 글쓰기로 넘긴다 — 센터 이야기는 센터가 정해졌을 때만
+          centerId
+            ? h(
+                'div',
+                { 'data-mf-pass-list': '' },
+                h('p', { class: 'adm-help' }, h('strong', {}, HANDOFF_TEXT.passTitle), ` — ${HANDOFF_TEXT.pass}`, picCount() ? ` ${DOC_PHOTO_TEXT.gated(picCount(), '센터 이야기')}` : ''),
+                h(
+                  'ul',
+                  { class: 'adm-mf-kinds' },
+                  HANDOFF_CATEGORIES.map((c) =>
+                    h('li', {}, h('a', { class: 'adm-btn', href: '/admin/stories/#new', 'data-mf-pass': c, onclick: passTo(c) }, HANDOFF_TEXT.passGo(c))),
+                  ),
+                ),
+              )
+            : null,
         ),
       ),
       h(
@@ -1044,6 +1069,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     );
     const gate = gateNote();
     if (gate) scope.append(gate);
+    // 소식지는 글 만들기에 사진 칸이 없다 — 사진 후보를 쓰지 않는다는 것을 미리 한 줄로(① 안내와 맞게)
+    if (st.template === 'newsletter' && picCount()) scope.append(h('p', { class: 'adm-help', role: 'note', 'data-mf-pics-unused': String(picCount()) }, DOC_PHOTO_TEXT.unused(picCount(), templateLabel('newsletter'))));
     if (st.names.length) scope.append(namesBox());
     // 빠진 필수 칸(틀마다 한 번)
     if (st.missing === 'none') st.missing = missingAsks(x, st.template).items.length ? 'open' : 'done';
@@ -1427,14 +1454,16 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       summary: text.summary,
       body: text.body,
       templateData: nl ? nl.data : rows.length ? { classes: rows } : null,
-      event: template === 'event_notice' ? eventForm(x, EMPTY_EVENT_FORM) : null,
+      // 종류(설명회 · 간담회 · 행사)는 자료 글자로 고른다(eventKindFrom — AI 를 부르지 않음)
+      event: template === 'event_notice' ? eventForm(x, { ...EMPTY_EVENT_FORM, kind: eventKindFrom(x, st.sent) }) : null,
       enrolledHint: template === 'event_notice' && eventEnrolledHint(x, st.sent),
       step: mode === 'next' ? 'info' : 'pick',
       extract,
       used,
-      // 문서 속 그림(사진 후보): 파일 차례 · 문서 안 차례 그대로, 모두 합쳐 상한까지. 화면 메모리로만 넘긴다(기기 보관본 · 서버에 두지 않음)
+      // 사진 후보: 넣은 사진 · 캡처(읽은 그 파일) + 문서 속 그림, 넣은 차례 · 문서 안 차례 그대로, 모두 합쳐 상한까지.
+      // 화면 메모리로만 넘긴다(기기 보관본 · 서버에 두지 않음). 고른 것만 글 만들기 사진 칸에서 얼굴 가리기를 거쳐 올린다
       docImages: st.items
-        .flatMap((c) => (c.pics?.images ?? []).map((p, i) => new File([p.bytes as BlobPart], docImageName(c.name, i + 1, p.type), { type: p.type })))
+        .flatMap((c) => (c.kind === 'image' ? [c.file] : (c.pics?.images ?? []).map((p, i) => new File([p.bytes as BlobPart], docImageName(c.name, i + 1, p.type), { type: p.type }))))
         .slice(0, DOC_IMAGE_LIMITS.count),
     });
     window.scrollTo({ top: 0, behavior: 'instant' });
