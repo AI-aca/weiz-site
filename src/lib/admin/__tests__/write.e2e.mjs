@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
-import { fakePhotos, passMask } from './photo-mask.e2e.mjs';
+import { confirmMask, fakePhotos, passMask, waitMask } from './photo-mask.e2e.mjs';
 import { writeWcScenarios } from './write-wc.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'write');
@@ -1051,6 +1051,9 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     const chooser = page.waitForEvent('filechooser');
     await page.locator('[data-write-step="preview"] [data-format="photo"]').click();
     await (await chooser).setFiles({ name: 'p1.jpg', mimeType: 'image/jpeg', buffer: jpeg });
+    // 공지 사진도 가리기 창을 거친다(원장님 요구 2026-12-22)
+    await waitMask(page);
+    await confirmMask(page);
     await page.locator('[data-write-step="preview"]').waitFor({ timeout: 30_000 });
     assert.equal(await stepNow(page), 'preview');
     assert.match(await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue(), /\[이미지 1\]/);
