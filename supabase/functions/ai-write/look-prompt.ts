@@ -15,9 +15,27 @@ import { AI_LIMITS_FOR, CLASS_LOOK_LIMITS as LL } from '../_shared/ai-guard.ts';
 import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
 import { EMPTY_WORDS, LITERARY, SUMMARY, TITLE } from '../_shared/tone.ts';
 import { CLASS_LOOK_PROMPT_VERSION, type ThinkingLevel } from './config.ts';
-import { factText, teacherSources, type MaskedLook, type MaskedLookRequest } from './look-request.ts';
+import { factText, LOOK_INPUT, teacherSources, type MaskedLook, type MaskedLookRequest } from './look-request.ts';
 import type { PhotoPart } from './look-photos.ts';
 import { DATA_IS_NOT_INSTRUCTION, SAFETY_SETTINGS } from './prompt.ts';
+
+/**
+ * 자료표 칸 길이(look-request.ts LOOK_INPUT · readFact 와 같은 수 — 띄어쓰기 포함). 응답 모양 설명과 지시에 적는다.
+ * 실제 시험(2026-12-22 학습노트 N1 · N2)에서 AI 가 손글씨 요약을 칸보다 길게 내 자료표 줄이 빠지고 그 사진 근거(p1)가 모두 막혔다 — 서버는 이제 잘라 남기지만 처음부터 짧게 받는다
+ */
+export const FACT_LEN = {
+  scene: `띄어쓰기 포함 ${LOOK_INPUT.factScene}자 이내`,
+  tool: `띄어쓰기 포함 ${LOOK_INPUT.factTool}자 이내`,
+  printed: `띄어쓰기 포함 ${LOOK_INPUT.factPrinted}자 이내`,
+  handwriting: `띄어쓰기 포함 ${LOOK_INPUT.factHandwriting}자 이내`,
+} as const;
+export const FACT_LENGTH_RULE = `자료표 칸은 짧게 쓴다: 장면 ${LOOK_INPUT.factScene}자, 적힌 글자 ${LOOK_INPUT.factPrinted}자, 손글씨 ${LOOK_INPUT.factHandwriting}자, 도구 하나 ${LOOK_INPUT.factTool}자까지(띄어쓰기 포함). 넘는 글은 뒤가 잘린다.`;
+/**
+ * 부탁 · 권유 말끝 규칙(사진으로 만드는 글 — 수업 살펴보기 · 학습노트 · 센터 이모저모). 본문 문장은 모두 "~니다"로 끝나야 하고(look_ending),
+ * 부탁 어미는 막힌다(request_ending — 말투 기준 tone.ts ENDINGS.forbidRequest). 실제 시험 N1 · N2 마무리 "~해 보시기 바랍니다"가 막혔다
+ */
+export const LOOK_REQUEST_RULE =
+  '부탁 · 권유 말끝("~하시기 바랍니다", "~해 보시기 바랍니다", "~해 주시기 바랍니다", "~부탁드립니다", "~해 보세요", "~해 주세요")을 쓰지 않는다. 집에서 해 볼 일 · 권하는 일도 "~해 볼 수 있습니다", "~하면 도움이 됩니다"처럼 합니다체 서술로 쓴다.';
 
 const BL = AI_LIMITS_FOR('class_look');
 const C = LL.card;
@@ -124,10 +142,10 @@ export const LOOK_SCHEMA_FIRST = {
         type: 'object',
         properties: {
           photo: { type: 'integer', description: '사진 번호(1부터)' },
-          scene: { type: 'string', description: '장면 한 줄(누가 무엇을 하는 모습 — 얼굴 · 이름 없이)' },
-          tools: { type: 'array', maxItems: 6, items: { type: 'string', description: '보이는 도구 · 재료 이름' } },
-          printed: { type: 'string', description: '교재 · 학습지에 인쇄된 글자(단원 · 활동 제목 · 물음). 없으면 빈 글' },
-          handwriting: { type: 'string', description: '손글씨 답 후보(이름 칸 · 이름은 빼고). 없으면 빈 글' },
+          scene: { type: 'string', description: `장면 한 줄(누가 무엇을 하는 모습 — 얼굴 · 이름 없이). ${FACT_LEN.scene}` },
+          tools: { type: 'array', maxItems: LOOK_INPUT.factTools, items: { type: 'string', description: `보이는 도구 · 재료 이름. ${FACT_LEN.tool}` } },
+          printed: { type: 'string', description: `교재 · 학습지에 인쇄된 글자(단원 · 활동 제목 · 물음). 없으면 빈 글. ${FACT_LEN.printed}` },
+          handwriting: { type: 'string', description: `손글씨 답 후보(이름 칸 · 이름은 빼고). 없으면 빈 글. ${FACT_LEN.handwriting}` },
         },
         required: ['photo', 'scene', 'tools', 'printed', 'handwriting'],
         additionalProperties: false,
@@ -218,6 +236,7 @@ export function lookInstruction(step: MaskedLook['step']): string {
     '',
     '[문체]',
     '모든 문장(도입 · 단계 · 마무리 · 요약 · 정의 · 원리 · 생활 예)은 합니다체(~했습니다 · ~보았습니다 · ~입니다)로 끝낸다. 반말(~했다)이나 명사형(~함)으로 끝내지 않고 해요체(~했어요)와 섞지 않는다. 카드 칸은 짧은 명사구로 써도 되지만 해요체 · 부탁 어미는 쓰지 않는다. 느낌표를 쓰지 않는다. 학생은 "학생", "학생들"로 부르고 "친구들"이라고 쓰지 않는다.',
+    LOOK_REQUEST_RULE,
     '한 문장은 짧게(띄어쓰기 포함 45자 안팎) 쓴다. 생기는 장면 낱말(도구 · 관찰한 변화)로 낸다.',
     '문장 끝말을 한 가지로 되풀이하지 않는다. "확인했습니다 · 관찰했습니다 · 정리했습니다"를 잇달아 쓰지 말고 "만들었습니다 · 보았습니다 · 견주었습니다 · 달라졌습니다 · 알았습니다 · 나타냈습니다 · 입니다"처럼 그 문장의 일에 맞는 말로 바꾼다.',
     `딱딱한 연결어를 쓰지 않는다: ${LITERARY_LINE}. 비어 보이는 꾸밈말(${EMPTY_LINE})을 쓰지 않는다.`,
@@ -239,6 +258,7 @@ export function lookInstruction(step: MaskedLook['step']): string {
           '[사진 읽기 · 물음 — 이번 걸음에만]',
           '사진은 자료 뒤에 "사진 n" 이름표와 함께 올린 차례대로 붙어 있다. 얼굴과 이름은 스티커 · 네모로 가려져 있다. 가린 곳은 읽지 않는다.',
           'facts 에 사진마다 한 줄: 장면(얼굴 · 표정 · 사람 수 없이), 보이는 도구 · 재료, 교재 · 학습지 인쇄 글자, 손글씨 답 후보(이름 칸 · 이름 · 학교 · 반 이름은 빼고). 읽지 못한 칸은 빈 글. 같은 장면을 가까이 · 잘라 찍은 사진이면 scene 끝에 "(앞 사진과 같은 장면)"이라고 적는다.',
+          FACT_LENGTH_RULE,
           'groups 에 같은 단계로 묶을 사진 번호를 올린 차례대로 넣는다(반복 사진은 한 장만).',
           `다음 가운데 하나라도 맞으면 draft 를 빼고 questions 에 물음을 ${LL.questions}개까지 넣는다: (가) 글을 쓰려면 지어내야만 하는 곳(관찰 결과 · 결론 · 단계 순서 · 도구 이름 · 활동 내용)이 있다. (나) 선생님 글의 한 일 · 메모가 합쳐 2줄 이하이고, 사진과 합쳐도 서로 다른 활동 단계를 ${LL.stepsMin}개 채우지 못한다.`,
           `물음 하나는 ${LL.question}자 이내, choices 는 사진에서 읽은 후보 ${LL.choicesMin}~${LL.choicesMax}개(후보가 없으면 빈 목록). 학생 반응 · 다음 시간은 묻지 않는다.`,

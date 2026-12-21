@@ -12,7 +12,9 @@ import { checkLook } from './look-check.ts';
 import { maskLook, parseLookData, readFact, STUDY_NOTE_LIMITS } from './look-request.ts';
 import { noteFakeReply } from './note-fake.ts';
 import { LIVE_NOTE_INPUT, LIVE_NOTE_REPLY, LIVE_NOTE_REQUEST } from './note-live.fixture.mjs';
-import { NOTE_FACT_RULE, NOTE_TEMPLATE_NAME, noteInstruction } from './note-prompt.ts';
+import { LOOK_SCHEMA_FIRST, lookInstruction } from './look-prompt.ts';
+import { MISC_SCHEMA_FIRST, miscInstruction } from './misc-prompt.ts';
+import { NOTE_FACT_RULE, NOTE_SCHEMA_FIRST, NOTE_TEMPLATE_NAME, noteInstruction } from './note-prompt.ts';
 
 const BASE = 'https://fakeproj.supabase.co/storage/v1/object/public/media/';
 const uuid = (i) => `${String(i).padStart(8, '0')}-aaaa-4bbb-8ccc-${String(i).padStart(12, '0')}`;
@@ -312,5 +314,15 @@ test('자료표 줄 읽기: 화면이 보낸 줄은 칸 길이를 넘으면 그�
   assert.equal(readFact({ ...long, photo: 2 }, 1, true), null, '없는 사진 번호는 잘라 살리지 않는다');
   assert.equal(readFact({ ...long, tools: Array(8).fill('색펜') }, 1), null);
   assert.equal(readFact({ ...long, tools: Array(8).fill('색펜') }, 1, true).tools.length, 6);
+});
+
+test('지시: 부탁 · 권유 말끝("~해 보시기 바랍니다" · "~해 보세요") 금지와 "~해 볼 수 있습니다" · 자료표 칸 길이 — 학습노트 · 수업 살펴보기 · 이모저모 모두, 학습노트는 p 번호 꼴', () => {
+  for (const [name, text] of [['학습노트', noteInstruction('first')], ['수업 살펴보기', lookInstruction('first')], ['이모저모', miscInstruction('first')]]) {
+    for (const want of ['~해 보시기 바랍니다', '~해 보세요', '~해 볼 수 있습니다', '손글씨 120자']) assert.ok(text.includes(want), `${name}: ${want} 없음`);
+  }
+  assert.ok(noteInstruction('first').includes('사진 1 → p1'));
+  for (const [name, schema] of [['학습노트', NOTE_SCHEMA_FIRST], ['수업 살펴보기', LOOK_SCHEMA_FIRST], ['이모저모', MISC_SCHEMA_FIRST]]) {
+    assert.match(schema.properties.facts.items.properties.handwriting.description, /120자 이내/, `${name}: 응답 모양 설명에 칸 길이`);
+  }
 });
 
