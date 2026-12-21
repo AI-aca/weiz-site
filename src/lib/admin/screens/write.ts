@@ -2482,7 +2482,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // AI 대표 이미지(W-J): 총괄 관리자 · 맡은 센터 글의 센터 관리자에게 사진 칸 안에 붙인다(원장님 결정 2026-12-21 — 통합 · 남의 센터 글은 없음). 대표로 쓸 때만 올린다.
     aiCover = null;
     // 사진이 가리기를 거치는 글(센터 이야기)은 대표 이미지도 가린 사진에서만 고른다(AI 대표 이미지 없음 — 계획서 Kc7Lq2Wx9Tn4Rb8 7-1)
-    if (photos && isOwner && !masked() && !aiOff) {
+    if (photos && (isOwner || managesCenter(ctx.admin, state.center_id)) && !masked() && !aiOff) {
       const panel = aiCoverPanel({
         supabase: ctx.supabase,
         request: () => buildImageRequest({ center_id: state.center_id, post_id: row?.id ?? null, template: dbTemplate(state.template), category: state.category, title: state.title }),
