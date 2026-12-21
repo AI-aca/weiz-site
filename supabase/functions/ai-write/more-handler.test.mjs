@@ -417,3 +417,62 @@ test('index.ts: 글 확인에서 분류(category)를 읽고, 앞선 물음 기�
   assert.match(src, /select\('center_id,template,category,photo_checks:template_data->photo_checks'\)/);
   assert.match(src, /\.in\('template', \['class_look', 'study_note', 'center_misc'\]\)/);
 });
+
+// ── 지어낸 사실 · 실적 표현(PR 310 채점 감점 — 숫자 없는 사실 · "서울대 진학생 배출") ─────────────
+
+test('일반 공지 · 사실 검사: 메모에 없는 참가비 · 장소 · 셔틀은 unsupported_fact, "서울대 진학생 배출" · "수상자"는 result_claim 으로 막고, 메모에 있으면 통과', async () => {
+  const withLine = (line) => ({ ...FAKE_PASS_GENERAL, paragraphs: [...FAKE_PASS_GENERAL.paragraphs, line] });
+  const run = async (line, memo) => {
+    const w = world({ env: LIVE, live: () => geminiOk(withLine(line)) });
+    const b = await call(w, gReq(memo ? { memo } : {}));
+    return { w, b };
+  };
+  for (const [line, ...words] of [
+    ['보강 참가비는 따로 받지 않습니다.', '참가비'],
+    ['보강은 강당에서 이어 갑니다.', '강당'],
+    ['보강 날에는 셔틀버스를 운행합니다.', '셔틀', '버스'],
+    ['보강은 선착순으로 받습니다.', '선착순'],
+  ]) {
+    const { w, b } = await run(line);
+    assert.equal(b.reason, 'rejected', line);
+    assert.deepEqual(
+      b.hits.filter((h) => h.rule === 'unsupported_fact').map((h) => [h.field, h.match, h.level, h.sentence]),
+      words.map((word) => ['body', word, 'block', line]),
+    );
+    assert.equal(w.finishes[0].p_outcome, 'rejected');
+  }
+  const ok = await run('보강 참가비는 따로 받지 않습니다.', '[가짜] 시설 점검으로 하루 쉽니다. 보강 참가비는 따로 받지 않습니다.');
+  assert.equal(ok.b.ok, true, JSON.stringify(ok.b.hits));
+  for (const [line, word] of [
+    ['우리 센터는 서울대 진학생을 꾸준히 배출했습니다.', '서울대'],
+    ['지난해 경시대회 수상자가 나왔습니다.', '수상자'],
+    ['많은 학생을 배출한 센터입니다.', '학생을 배출'],
+  ]) {
+    const { b } = await run(line);
+    assert.equal(b.reason, 'rejected', line);
+    assert.ok(b.hits.some((h) => h.rule === 'result_claim' && h.match.startsWith(word.slice(0, 2))), `${line} ${JSON.stringify(b.hits)}`);
+  }
+  // 과학 낱말 "배출"은 사람 낱말이 앞에 없으면 실적이 아니다
+  const sci = await run('환기로 이산화탄소를 배출합니다.');
+  assert.equal(sci.b.ok, true, JSON.stringify(sci.b.hits));
+});
+
+test('이모저모 · 사실 검사: 근거 줄 · 메모에 없는 장소 · 비용은 look_unsupported_fact, 실적 표현은 look_results 로 막는다', async () => {
+  const run = async (sentence) => {
+    const reply = miscFakeReply({ step: 'first', photoCount: 3, m: ['m1'], p: [], a: [], memo: '' });
+    reply.draft.steps[0].sentences[0].text = sentence;
+    const w = world({ env: LIVE, live: () => geminiOk(reply) });
+    return call(w, mReq({ memo: '[가짜] 색종이로 창문을 꾸몄습니다' }));
+  };
+  const base = await run('창문에 종이 장식을 붙여 교실을 꾸몄습니다.');
+  assert.equal(base.ok, true, JSON.stringify(base.hits));
+  const place = await run('체육관에서 무료로 창문 장식을 만들었습니다.');
+  assert.equal(place.ok, false);
+  assert.deepEqual(
+    place.hits.filter((h) => h.rule === 'look_unsupported_fact').map((h) => h.match),
+    ['무료', '체육관'],
+  );
+  const claim = await run('창문 장식 대회 수상자를 축하했습니다.');
+  assert.equal(claim.ok, false);
+  assert.ok(claim.hits.some((h) => h.rule === 'look_results' && h.match === '수상자'), JSON.stringify(claim.hits));
+});

@@ -31,7 +31,8 @@ import { otherOrgs } from '../ai-extract/verify.ts';
 import { NOTE_RULE_WHY, noteRuleHits } from './note-rules.ts';
 import { toneGuard } from './handler.ts';
 import { CENTER_MISC_AI_LIMITS, factSources, fitFact, isShortLook, lookAllowTerms, lookLimits, readFact, STUDY_NOTE_AI_LIMITS, teacherSources, type LookFact, type LookSource, type LookTemplate, type MaskedLook } from './look-request.ts';
-import { extraOrgs, measureAllowed, notFormalEndings, RESULT_WORD_RE, teacherMeasures, unsupportedThings } from './look-rules.ts';
+import { extraOrgs, measureAllowed, notFormalEndings, RESULT_CLAIM_RE, RESULT_CLAIM_WHY, RESULT_WORD_RE, teacherMeasures, unsupportedThings } from './look-rules.ts';
+import { CLASS_THING_FACTS, unsupportedFacts } from './ground-words.ts';
 import { REACTION_STEMS } from './look-prompt.ts';
 
 export const SHORT_MESSAGE = '자료가 적어 짧게 만들었습니다.';
@@ -414,6 +415,7 @@ const WHY = {
   results: '이 글에는 본사 · 합격 · 실적 이야기를 쓰지 않습니다.',
   name: '사람 이름일 수 있는 낱말입니다. 이름이면 빼고, 이름이 아니면 "이름 아님"으로 답해 주세요.',
   unsupported: '근거 줄과 선생님 글에 없는 도구 · 재료 · 결과 낱말입니다. 실제 수업에 있었는지 확인해 주세요.',
+  unsupported_fact: '근거 줄과 선생님 글에 없는 비용 · 장소 · 준비물 · 교통 · 마감 · 효과 · 상 이야기입니다. 자료에 있는 내용만 씁니다.',
 } as const;
 
 /** 틀마다 다른 한도가 들어간 이유 글(수업 살펴보기 · 학습노트) */
@@ -524,6 +526,8 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
       for (const bad of notFormalEndings(text)) add('look_ending', 'body', where, bad, bad.split(/\s+/u).at(-1) ?? bad, WHY.ending);
       const cited = sources.filter((x) => s.from.includes(x.id)).map((x) => x.text);
       for (const w of unsupportedThings(text, [...cited, teacherText].join('\n'))) add('look_unsupported', 'body', where, text, w, WHY.unsupported, 'warn');
+      // 비용 · 장소 · 준비물 · 교통 · 마감 · 효과 · 상 낱말은 단 근거 줄 · 선생님 글에 없으면 막는다(ground-words.ts — PR 310 채점 감점 −2, 실제 응답 본문 문장 잘못 걸림 0건)
+      for (const w of unsupportedFacts(text, [...cited, teacherText].join('\n'), CLASS_THING_FACTS)) add('look_unsupported_fact', 'body', where, text, w, WHY.unsupported_fact);
     }
   };
   eachSentence('intro', d.intro);
@@ -559,6 +563,7 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     for (const m of text.matchAll(/[!！]/g)) add('look_voice', t.field, t.where, text, m[0], WHY.exclaim);
     for (const m of text.matchAll(/친구/g)) add('look_voice', t.field, t.where, text, m[0], WHY.friends);
     for (const m of text.matchAll(RESULT_WORD_RE)) add('look_results', t.field, t.where, text, m[0], WHY.results);
+    for (const m of text.matchAll(RESULT_CLAIM_RE)) add('look_results', t.field, t.where, text, m[0], RESULT_CLAIM_WHY);
     // 학습노트: 학교 · 반 · 등급 · 점수 · 등수는 선생님 글(사람이 넣은 칸 · 메모 · 답)에 있을 때만 — 사진 자료표는 근거로 치지 않는다(PR #288 채점 B1, ./note-rules.ts)
     // 센터 이모저모도 같은 규칙(사진에 보인 학교 · 반 · 등급 · 점수를 옮기지 않는다 — 원장님 요구 2026-12-16 "지어내지 않는다"). 이유 글의 "노트 사진"만 "사진"으로
     if (isShortLook(template)) {
