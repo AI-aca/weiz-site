@@ -968,6 +968,8 @@ const isPredicateShape = (w: string) => [4, 8].includes(jamo(w[w.length - 1])[2]
 const AUX_SET = new Set(AUX_WORDS);
 
 type NameTier = 'sure' | 'suspect';
+/** "…주에" 앞 낱말(차례 · 가리킴): 첫째 ~ 다섯째 · 마지막 · 이번 · 지난 · 다음 · 그 · 첫 */
+const WEEK_PREV_RE = /^(?:첫|첫째|둘째|셋째|넷째|다섯째|마지막|이번|지난|다음|그)$/;
 
 /**
  * 호칭 앞 후보(붙인 이름) → 확실 · 의심 · 안 걸림(null).
@@ -976,6 +978,8 @@ type NameTier = 'sure' | 'suspect';
  *   wide = 넓힌 직함(의심까지만). quoted = 따옴표 · 괄호로 싼 이름.
  */
 function nameTier(name: string, suffix: string, wide: boolean, prev: string, quoted: boolean): NameTier | null {
+  // "셋째 주에 학생들이" · "이번 주에 학생들이" — 주(週) + 에. 이 한 꼴만(관리자 점검 draft-final-1221c G2), 앞 낱말이 차례 · 이번 · 지난 · 다음일 때
+  if (name === '주에' && WEEK_PREV_RE.test(prev)) return null;
   // 이름 모양 문을 지난 것만("아가"는 이름 모양이라 "아가 씨"도 묻는다 — 붙여 쓴 "아가씨"는 명사)
   if (suffix === '씨' && SSI_NOT_NAMES.has(name) && !nameShapeBlocks(name)) return null;
   if (closedReason(name)) return null;
