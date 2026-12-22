@@ -59,23 +59,10 @@ const builtSet = new Set(built);
 
 <script>
   import { fetchPostPage } from '../../lib/posts-data';
+  import { releaseFontHoldWhenNear } from './lib/font-hold';
 
-  // 글꼴 미룸 풀기: 칸이 화면 아래 300px 안으로 들어오거나, 처음 굴리기 · 누르기 · 키를 누르면 원래 글꼴로(아래 스타일 설명).
-  // 시간으로 풀지 않는다 — 풀면 글꼴 조각을 받은 뒤 페이지 전체를 다시 배치하는 긴 작업이 생겨, 아무도 보지 않는 때에 일을 만든다.
-  for (const held of document.querySelectorAll<HTMLElement>('[data-center-stories][data-font-hold]')) {
-    const events = ['scroll', 'pointerdown', 'keydown', 'touchstart'] as const;
-    let io: IntersectionObserver | null = null;
-    const release = () => {
-      held.removeAttribute('data-font-hold');
-      io?.disconnect();
-      for (const t of events) removeEventListener(t, release);
-    };
-    for (const t of events) addEventListener(t, release, { passive: true, once: true });
-    if ('IntersectionObserver' in window) {
-      io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && release(), { rootMargin: '0px 0px 300px 0px' });
-      io.observe(held);
-    } else release();
-  }
+  // 글꼴 미룸 풀기: 칸이 화면 아래 300px 안으로 들어오거나, 처음 굴리기 · 누르기 · 키를 누르면 원래 글꼴로(아래 스타일 설명, lib/font-hold.ts).
+  for (const held of document.querySelectorAll<HTMLElement>('[data-center-stories][data-font-hold]')) releaseFontHoldWhenNear(held);
   import { readBuilt } from '../posts/built';
   import { whenNear } from './lib/dom';
 

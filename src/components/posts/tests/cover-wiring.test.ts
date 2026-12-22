@@ -86,6 +86,15 @@ test('센터 메인 센터 이야기: 미룸(data-font-hold) 동안 카드 그�
   assert.match(s, /document\.currentScript\.parentElement\.setAttribute\('data-font-hold', ''\);/);
 });
 
+test('센터 메인 공지사항도 센터 이야기와 같은 글꼴 미룸(첫 페인트 전 공지 글자 조각을 받지 않음, PR 324 채점 D3)', () => {
+  const s = read('../../center/CenterNotices.astro');
+  assert.match(s, /\.notice\[data-font-hold\] \{\s*--f-body: var\(--f-body-sys\);\s*--f-display: var\(--f-display-sys\);\s*font-family: var\(--f-body\);\s*\}/);
+  assert.match(s, /document\.currentScript\.parentElement\.setAttribute\('data-font-hold', ''\);/);
+  assert.match(s, /querySelectorAll<HTMLElement>\('\[data-center-notices\]\[data-font-hold\]'\)\) releaseFontHoldWhenNear\(held\)/);
+  // 푸는 방법은 센터 이야기와 한 곳(lib/font-hold.ts)
+  assert.match(read('../../center/CenterStories.astro'), /releaseFontHoldWhenNear\(held\)/);
+});
+
 test('client.ts fillCard: 빌드 카드의 작은 판(같은 src)을 새로 채운 카드에도 — src 보다 먼저 srcset', () => {
   const s = read('../client.ts');
   assert.match(s, /root\.querySelectorAll<HTMLImageElement>\('img\[data-slot="cover"\]\[srcset\]'\)/);

@@ -303,6 +303,8 @@ test('센터 메인 센터 이야기 카드 글꼴은 칸이 가까워지거나 
     page.evaluate(() => ({
       hold: document.querySelector('#stories').hasAttribute('data-font-hold'),
       font: getComputedStyle(document.querySelector('#stories .crow > li')).fontFamily,
+      noticeHold: document.querySelector('#notice').hasAttribute('data-font-hold'),
+      noticeFont: getComputedStyle(document.querySelector('#notice .crow > li')).fontFamily,
       cFonts: performance.getEntriesByType('resource').filter((e) => /\.c\d\.woff2$/.test(e.name)).length,
     }));
   const web = /^"?Pretendard"?,/;
@@ -313,11 +315,16 @@ test('센터 메인 센터 이야기 카드 글꼴은 칸이 가까워지거나 
     let s = await state(page);
     assert.equal(s.hold, true, `${width}: 처음엔 글꼴 미룸`);
     assert.doesNotMatch(s.font, web, `${width}: 처음엔 대체 글꼴(${s.font})`);
+    // 공지사항 칸도 같은 미룸(PR 324 채점 D3 — 공지 카드 글자 조각 Medium c2 · a, Regular c4 를 첫 페인트 전에 받았다)
+    assert.equal(s.noticeHold, true, `${width}: 공지사항 칸도 처음엔 글꼴 미룸`);
+    assert.doesNotMatch(s.noticeFont, web, `${width}: 공지사항 처음엔 대체 글꼴(${s.noticeFont})`);
     assert.equal(s.cFonts, 0, `${width}: 첫 화면에서 글꼴 조각 c 를 받음`);
     await page.evaluate(() => scrollBy(0, 200));
     await page.waitForFunction(() => !document.querySelector('#stories').hasAttribute('data-font-hold'));
     s = await state(page);
     assert.match(s.font, web, `${width}: 굴린 뒤 원래 글꼴`);
+    await page.waitForFunction(() => !document.querySelector('#notice').hasAttribute('data-font-hold'));
+    assert.match((await state(page)).noticeFont, web, `${width}: 공지사항도 굴린 뒤 원래 글꼴`);
     await page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => /\.c\d\.woff2$/.test(e.name)));
     assert.deepEqual(errors, []);
     await context.close();
@@ -333,6 +340,7 @@ test('센터 메인 센터 이야기 카드 글꼴은 칸이 가까워지거나 
   const p = await ctx.newPage();
   await p.goto(BASE + '/songdo/');
   assert.equal(await p.locator('#stories[data-font-hold]').count(), 0, '스크립트 끔: 글꼴 미룸 없음');
+  assert.equal(await p.locator('#notice[data-font-hold]').count(), 0, '스크립트 끔: 공지사항 글꼴 미룸 없음');
   assert.match(await p.locator('#stories .crow > li').first().evaluate((li) => getComputedStyle(li).fontFamily), web);
   await ctx.close();
 });
