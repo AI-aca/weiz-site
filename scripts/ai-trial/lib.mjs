@@ -52,13 +52,13 @@ export function limitsFor({ selected, maxCalls = null, totalMax = null, costStop
 /** 사람이 승인한 명령으로 되돌릴 것(도구는 직접 바꾸지 않는다) */
 export const REVERT_LIST = [
   '운영 DB ai_limits: enabled 와 하루 상한 세 칸(per_user_day · per_center_day · total_day)을 시험 전에 적어 둔 값으로(보고서 "되돌리기" 절 SQL)',
-  '비밀 값 AI_WRITE_TEMPLATES: 시험 전 값으로(event_notice · study_note · general_notice · center_misc 가운데 시험 때 더한 것을 뺌) — 해시로 되돌린 값 확인',
+  '비밀 값 AI_WRITE_TEMPLATES: 시험 전 값으로(event_notice · study_note · general_notice · center_misc · newsletter 가운데 시험 때 더한 것을 뺌) — 해시로 되돌린 값 확인',
   '비밀 값 AI_WRITE_MODE: 시험 전 값으로 — 해시로 확인',
   '임시 글 · 임시 일정 · 노트 · 이모저모 사진: 지우지 않고 남긴다(수업 살펴보기 시험 때 원장님 결정과 같게) — 다시 돌려 생긴 앞 글(상태 파일 abandoned)도 같다. 상태 임시저장(draft) 그대로인지만 확인',
   '운영 ai_runs 개수: 시험 전 · 뒤 개수 차이가 장부 호출 수와 같은지 맞대기(다르면 장부가 덜 센 것 — 더 돌리지 않고 보고)',
 ];
 
-export const TEMPLATE_LABEL = { event_notice: '설명회 · 행사', study_note: '학습노트', general_notice: '일반 공지', center_misc: '센터 이모저모' };
+export const TEMPLATE_LABEL = { event_notice: '설명회 · 행사', study_note: '학습노트', general_notice: '일반 공지', center_misc: '센터 이모저모', newsletter: '소식지' };
 
 /**
  * 한 판 계획: 묶음마다 1건. only = 묶음 번호 목록(고른 건만 · 그 차례대로). 없는 번호 · 같은 번호 두 번은 던진다.
@@ -109,6 +109,21 @@ export function maskText(s) {
  */
 export function buildRequest({ f, centerId, postId, photos = [], fakeMark = false }) {
   const memo = maskText(memoOf(f, fakeMark));
+  if (f.template === 'newsletter') {
+    // 소식지: 화면 NlInput 의 일정 · 카드를 그대로(서버가 날짜 · 기간 · 표를 읽지 않는다) + 자료 글 · 메모. 첫 걸음만
+    let masked = memo.masked;
+    const m = (s) => {
+      const r = maskText(s ?? '');
+      masked += r.masked;
+      return r.text;
+    };
+    const events = f.nl.events.map((e) => ({ ...e, title: m(e.title), target: m(e.target), note: m(e.note) }));
+    const cards = f.nl.cards.map((c) => ({ ...c, title: m(c.title), target: m(c.target), desc: m(c.desc) }));
+    const source = m(f.source.join('\n'));
+    const body = { template: 'newsletter', center_id: centerId, post_id: postId, step: 'first', data: { month: f.nl.month, events, cards, source }, memo: memo.text };
+    if (masked) body.screen_masked = masked;
+    return body;
+  }
   if (f.template === 'general_notice') {
     const body = { template: 'general_notice', center_id: centerId, post_id: postId, data: {}, memo: memo.text };
     if (memo.masked) body.screen_masked = memo.masked;
@@ -138,6 +153,9 @@ export function buildRequest({ f, centerId, postId, photos = [], fakeMark = fals
 /** 응답의 글(성공 · 불합격 · 글 이름 물음). event_notice 성공은 kind 가 없다 */
 export function draftOf(res) {
   if (!res || typeof res !== 'object') return null;
+  // 소식지: 머리말(intro = body) + 카드마다 제목 · 설명(news). 제목 · 요약은 화면이 자료로 만든다(응답에 없음)
+  const nl = res.ok === true && Array.isArray(res.news) ? res : res.draft && Array.isArray(res.draft.news) ? res.draft : null;
+  if (nl) return { title: '', summary: '', body: String(nl.intro ?? ''), news: nl.news, cover_index: null };
   const d = res.ok === true && typeof res.body === 'string' ? res : res.draft && typeof res.draft.body === 'string' ? res.draft : null;
   if (!d) return null;
   return { title: String(d.title ?? ''), summary: String(d.summary ?? ''), body: d.body, cover_index: d.cover_index ?? res.cover_index ?? null };
@@ -232,6 +250,10 @@ export function caseMarkdown(rep) {
   const d = rep.draft;
   if (d) {
     out.push('', '## 받은 글', '', `**제목** ${d.title}`, '', `**요약** ${d.summary}`, '', '**본문**', '', '```', d.body, '```');
+    if (Array.isArray(d.news)) {
+      out.push('', '**소식 카드**', '');
+      for (const n of d.news) out.push(`- ${n.card === null ? '새 카드' : `카드 ${n.card}`} · ${n.title}: ${n.desc}`);
+    }
     out.push('', `- 글자 수: 제목 ${j.titleLength} · 요약 ${j.summaryLength} · 본문 ${j.bodyLength}(사진 줄 빼고 띄어쓰기 포함)${j.short ? ' · 짧게 안내' : ''}`);
   }
   if (j.questions) {

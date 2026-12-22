@@ -24,7 +24,8 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { MANAGER, OWNER, ROOT, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { photo } from './fixtures.mjs';
-import { confirmMask, fakePhotos, waitMask } from './photo-mask.e2e.mjs';
+import { FACE_MARK, confirmMask, fakeFaces, waitMask } from './photo-mask.e2e.mjs';
+import { MF_TEXT } from '../make-from-read.ts';
 import { docxWithPics } from './doc-image-fixtures.ts';
 import sharp from 'sharp';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
@@ -1144,6 +1145,7 @@ test('360px ③ 빠진 필수 칸: 한 번만 묻고 [칸에 넣기]면 사람�
   const keys = await box.locator('[data-mf-missing-field]').evaluateAll((els) => els.map((e) => e.dataset.mfMissingField));
   assert.ok(keys.includes('c.0.days') && keys.includes('c.0.start_time'), keys.join());
   assert.match(await box.locator('#mf-missing-h').textContent(), /^빠진 것 \d가지$/);
+  assert.match(await box.locator('[data-mf-missing-help]').textContent(), /^자료에 없어 비워 둔 필수 칸입니다\./, '개강반은 필수 칸');
   await checkScreen(page, '③ 빠진 칸 360', 360);
   await shot(page, '22-missing-360.png');
   await box.locator('[data-mf-missing-field="c.0.days"]').fill('화, 목');
@@ -1558,6 +1560,8 @@ for (const width of [360, 1280]) {
     assert.equal(await fileErrorText(page), '텍스트 파일이 아닙니다. 글자만 든 .txt 파일을 올려 주세요.');
     // 판별할 수 없는 글자 → 메모장에서 다시 저장 · 메모 칸에 붙여 넣기 안내
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 깨짐.txt', mimeType: TXT_MIME, buffer: Buffer.from([0xff, 0xff, 0xc0, 0xc0, 0xfe, 0x80, 0x81]) });
+    // 앞 파일 안내가 바뀔 때까지 기다린다(채점 #308 권고 — 1280 에서 앞 안내를 읽어 흔들리던 것)
+    await page.locator('[data-mf-file-error]', { hasText: '메모장에서 열어' }).waitFor();
     assert.match(await fileErrorText(page), /메모장에서 열어 \[다른 이름으로 저장\]/);
     assert.equal(await page.locator('[data-mf-chosen]').count(), 0);
     // UTF-16(메모장 "유니코드") · CP949(옛 메모장 "ANSI")
@@ -1585,6 +1589,8 @@ for (const width of [360, 1280]) {
     assert.equal(await page.locator('[data-mf-unused]').count(), 0, '일반 공지에 "설명회 일정 칸은 넣지 않습니다"가 나오지 않음');
     // 빠진 것(언제 · 누구에게)만 한 번
     assert.deepEqual(await missingKeys(page), ['ev.date', 'ev.target']);
+    // 일반 공지 칸은 모두 (선택) — "필수 칸"이라 하지 않는다(채점 #308 −1)
+    assert.equal(await page.locator('[data-mf-missing-help]').textContent(), '자료에 없어 비워 둔 칸입니다. (선택) 칸이라 모두 넣지 않아도 됩니다. 아는 것만 넣으세요. 모르면 [나중에 넣기] — 다음 걸음에서 넣어도 됩니다.');
     await checkScreen(page, `③ 일반 공지 빠진 것 ${width}`, width);
     await shot(page, `31-general-missing-${width}.png`);
     await page.locator('[data-mf-missing-field="ev.date"]').fill('2027-01-05');
@@ -1729,6 +1735,10 @@ for (const width of [360, 1280]) {
     await page.locator('[data-write-step="info"]').waitFor();
     assert.equal(new URL(page.url()).pathname, '/admin/write/');
     assert.match(await page.locator('[data-write-handoff-note]').textContent(), /\[AI 에게 전할 말\]에 넣었습니다\. 사진 후보 1장은 사진 칸 위에서 고르면 장마다 얼굴 가리기를 거쳐 올라갑니다/);
+    // 넘긴 자료 글 · 사진 후보는 화면 메모리에만 — 사라질 수 있다고 알리고, 새로 고치거나 떠나려 하면 브라우저가 묻는다(채점 #309 −3)
+    assert.equal(await page.locator('[data-write-handoff-keep]').textContent(), '넘겨받은 자료 글 · 사진 후보는 이 화면에만 있습니다. 새로 고치거나 이 화면을 떠나면 사라집니다(임시저장에도 담지 않습니다).');
+    const leaveAsks = () => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+    assert.equal(await leaveAsks(), true, '떠나기 전에 묻지 않음');
     assert.equal(await page.locator('[data-doc-pics]').getAttribute('data-doc-pics'), '1');
     assert.equal(await page.locator('.adm-photo').count(), 0, '고르지 않았는데 사진 칸에');
     assert.equal(storageUploads(log).length, 0);
@@ -1869,9 +1879,9 @@ async function patterned(width, height, fmt, bg) {
 
 test('360px 워드 속 그림(포스터 · 사람 사진 · 사물 사진): 글자가 있을 만한 그림만 같은 부르기에 함께(얼굴 찾은 그림은 보내지 않음) → 글 만들기 사진 후보 — 포스터는 "글로 옮긴 그림" 접힌 칸, 사람 · 사물은 후보 → 고르면 갈래 물음 없이 가리기', async () => {
   const page = await newPage(360);
-  const fx = await fakePhotos();
   const [poster, still] = await Promise.all([patterned(1131, 1600, 'png', '#1d3b6a'), patterned(1600, 1067, 'jpeg', '#d9d4c7')]);
-  const person = fx.four.real ? fx.four.buffer : await patterned(1600, 1200, 'jpeg', '#8a7a6a');
+  // 사람 사진: 얼굴 찾기 흉내 도구(fakeFaces)가 얼굴로 보는 바탕색 — 가상 인물 폴더가 없어도 같은 결과(PR #312 채점 −1)
+  const person = await patterned(1600, 1200, 'jpeg', FACE_MARK);
   const doc = docxWithPics(['[가짜] 겨울 특강 안내', '[가짜] 포스터와 수업 사진을 붙입니다.'], [
     { file: 'image1.png', bytes: poster },
     { file: 'image2.jpeg', bytes: person },
@@ -1880,11 +1890,15 @@ test('360px 워드 속 그림(포스터 · 사람 사진 · 사물 사진): 글�
     { file: 'image5.png', bytes: await sharp({ create: { width: 64, height: 64, channels: 3, background: '#cc0000' } }).png().toBuffer() },
   ]);
   const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': suggestFn('general_notice') } });
+  await fakeFaces(page);
   await page.goto(`${base}/admin/make-from/`);
   await page.locator('[data-mf-level="new"]').waitFor();
   await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 겨울 특강.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(doc) });
   await page.locator('[data-mf-chosen="docx"]').waitFor();
   assert.match(await page.locator('[data-mf-doc-pics]').textContent(), /^문서 속 그림 4장을 꺼냈습니다\. 글자가 있을 만한 그림은 문서당 3장까지 AI 가 함께 읽고/);
+  // 그림을 함께 보내는 문서에 "글자 · 표만 보냅니다"(옛 안내)를 남기지 않는다(PR #312 채점 −1)
+  assert.equal(await page.locator('[data-mf-chosen-send]').textContent(), MF_TEXT.docPicsNote('워드'));
+  assert.doesNotMatch(await page.locator('[data-mf-chosen]').textContent(), /글자 · 표만 뽑아 보냅니다/);
   await readOn(page);
   await stage(page, 'kind');
   // 부르기는 한 번 — 문서 글자 + 글자가 있을 만한 그림(아이콘은 빼고, 얼굴을 찾은 사람 사진도 빼고). 그림은 긴 변 1600 이하로 줄여 보냄
@@ -1893,8 +1907,7 @@ test('360px 워드 속 그림(포스터 · 사람 사진 · 사물 사진): 글�
   const body = calls[0].body;
   assert.equal(body.source, 'docx');
   const sent = body.files ?? [];
-  assert.ok(sent.length === 2 || sent.length === 3, `보낸 그림 ${sent.length}`);
-  if (fx.four.real) assert.equal(sent.length, 2, '가상 인물 그림(얼굴)은 AI 에 보내지 않는다');
+  assert.equal(sent.length, 2, '얼굴을 찾은 사람 사진은 AI 에 보내지 않는다(포스터 · 사물 사진만)');
   for (const f of sent) assert.ok(/^image\/(webp|jpeg)$/.test(f.mime) && f.data.length < 4_000_000, f.mime);
   await page.locator('[data-mf-keep]').click();
   await stage(page, 'check');
@@ -2056,5 +2069,60 @@ test('360px 소식지 AI 닫힘(template_closed): 쉬운 말로 직접 쓰라고
   assert.equal(await page.locator('textarea[data-nl-intro]').count(), 1);
   assert.equal(await page.locator('[data-photo-input]').count(), 1);
   await shot(page, '63-nl-off-360.png');
+  await page.context().close();
+});
+
+// ── PR #312 채점 권고 1: 파일 읽기가 닫힌 서버(files_closed) — 그림 든 워드도 글자 · 표는 읽고 "그림 속 글자는 읽지 못했습니다" ─────────────
+test('360px 파일 읽기가 닫힌 서버: 그림 든 워드 → 그림을 빼고 글자 · 표만 한 번 더 읽음 · ② · ③ 에 그림 속 글자는 읽지 못했다는 안내 · 글로 옮긴 그림 칸 없음', async () => {
+  const page = await newPage(360);
+  const poster = await patterned(1131, 1600, 'png', '#1d3b6a');
+  const doc = docxWithPics(['[가짜] 겨울 특강 안내', '[가짜] 1월 5일부터 겨울 특강을 엽니다.'], [{ file: 'image1.png', bytes: poster }]);
+  const open = suggestFn('general_notice');
+  // 서버 handler.ts 의 파일 읽기 닫힘 응답 그대로(AI_EXTRACT_FILES 닫힘 — 200, ok false · reason off · code files_closed)
+  const fn = async (body) =>
+    Array.isArray(body.files) && body.files.length
+      ? { ok: false, reason: 'off', code: 'files_closed', message: 'PDF · 사진 읽기는 아직 열지 않았습니다. 메모로 붙여 넣거나 칸에 직접 넣어 주세요.', run_id: null, masked: null, build: 'ai-extract-build-2026-12-22-a' }
+      : open(body);
+  fn.seen = open.seen;
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': fn } });
+  await fakeFaces(page);
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 겨울 특강.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(doc) });
+  await page.locator('[data-mf-chosen="docx"]').waitFor();
+  await readOn(page);
+  await stage(page, 'kind');
+  const calls = fnCalls(log);
+  assert.equal(calls.length, 2, '그림을 빼고 한 번 더');
+  assert.equal(calls[0].body.files?.length, 1);
+  assert.equal(calls[1].body.files, undefined, '두 번째는 글자 · 표만');
+  assert.equal(calls[1].body.text, calls[0].body.text);
+  assert.equal(await page.locator('[data-mf-pics-unread]').textContent(), MF_TEXT.picsUnread);
+  await shot(page, '51-files-closed-kind-360.png');
+  await page.locator('[data-mf-keep]').click();
+  await stage(page, 'check');
+  assert.equal(await page.locator('[data-mf-pics-unread]').textContent(), MF_TEXT.picsUnread);
+  await checkScreen(page, '파일 읽기 닫힘 ③ 360', 360);
+  await toWrite(page);
+  const box = page.locator('[data-doc-pics]');
+  await box.waitFor();
+  assert.equal(await box.locator('[data-doc-pics-text]').count(), 0, '읽지 못한 그림을 "글로 옮긴 그림"으로 접음');
+  assert.equal(await box.locator('[data-doc-pic]').count(), 1, '그림은 사진 후보로 남음');
+  await page.context().close();
+});
+
+// ── 채점 #308 −4: "휴강 없이 정상 수업"이 알림 종류 휴원으로 정해지던 것 ─────────────
+test('360px 일반 공지: "휴강 없이 방학 내내 정상 수업" — 알림 종류를 휴원으로 정하지 않고 비워 되묻는다 · 글 만들기 상자도 비움', async () => {
+  const page = await newPage(360);
+  await toCheck(page, '[가짜] 휴강 없이 방학 내내 정상 수업합니다. 1월 5일부터 수업 시간은 그대로입니다.', suggestFn('general_notice'));
+  assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-template'), 'general_notice');
+  const kind = page.locator('[data-mf-field="gn"]');
+  assert.doesNotMatch(await kind.textContent(), /휴원/, '뜻이 반대인 휴원');
+  assert.equal(await kind.getAttribute('data-memo-state'), 'empty');
+  assert.ok((await missingKeys(page)).includes('gn.kind'), '알림 종류를 묻지 않음');
+  await shot(page, '34-general-not-closed-360.png');
+  await page.locator('[data-mf-missing-later]').click();
+  await toWrite(page);
+  assert.equal(await page.locator('[data-fact="kind"] [data-fact-choice][aria-pressed="true"]').count(), 0, '글 만들기 상자에 휴원이 눌림');
   await page.context().close();
 });

@@ -140,9 +140,15 @@ export async function prepareFile(file: File): Promise<Prepared> {
   throw new Error('이미지(JPG·PNG·WebP) 또는 PDF 만 올릴 수 있습니다.');
 }
 
-export function mediaPath(centerId: string | null, kind: MediaKind, ext: string, now = new Date()): string {
+/**
+ * AI 대표 이미지 파일 이름 앞머리({센터}/posts/{연도}/ai-{uuid}.webp — ai-image.ts uploadCover).
+ * 사진 관문(template-gate.ts aiCoverUrl)이 공지 · 입시정보의 사진 칸 밖 대표를 이 꼴만 받는다(PR #311 채점 −1).
+ */
+export const AI_COVER_PREFIX = 'ai-';
+
+export function mediaPath(centerId: string | null, kind: MediaKind, ext: string, now = new Date(), prefix = ''): string {
   const folder = centerId ?? COMMON_FOLDER;
-  return `${folder}/${kind}/${now.getFullYear()}/${crypto.randomUUID()}.${ext}`;
+  return `${folder}/${kind}/${now.getFullYear()}/${prefix}${crypto.randomUUID()}.${ext}`;
 }
 
 /** 원본 경로 옆 작은 판 경로: songdo/posts/2026/{uuid}.webp → songdo/posts/2026/{uuid}.w800.webp(확장자는 작은 판 것). */
@@ -205,11 +211,13 @@ export async function uploadPrepared(
   centerId: string | null,
   kind: MediaKind,
   thumb: Prepared | null = null,
+  /** 파일 이름 앞머리(AI 대표 이미지만 AI_COVER_PREFIX) */
+  prefix = '',
 ): Promise<Uploaded> {
   if (prepared.blob.size > MAX_BYTES) {
     throw new Error(`파일이 너무 큽니다(최대 ${MAX_BYTES / 1024 / 1024}MB). 크기를 줄여 다시 올리세요.`);
   }
-  const path = mediaPath(centerId, kind, prepared.ext);
+  const path = mediaPath(centerId, kind, prepared.ext, new Date(), prefix);
   const { error } = await supabase.storage
     .from(BUCKET)
     .upload(path, prepared.blob, { contentType: prepared.type, upsert: false, cacheControl: '31536000' });

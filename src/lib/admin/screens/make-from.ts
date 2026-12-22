@@ -2,7 +2,8 @@
  * 자료로 만들기(/admin/make-from/) — 계획서 Rw7Kp3Nx9Bq2Lt5 1-5(운영실 걸음) · 1-7(안내 문구 · 되돌리기) · 1-10 W-H.
  *
  *   ① 자료 넣기   [파일 고르기](.docx · .hwp · .hwpx · .pdf · 사진, 10MB) · [사진/캡처] · [메모 붙여넣기].
- *                 .docx 는 doc-extract.ts, .hwp · .hwpx 는 hwp-extract.ts 로 이 기기에서 글자 · 표만 뽑아 글자로 보낸다(파일은 보내지 않음).
+ *                 .docx 는 doc-extract.ts, .hwp · .hwpx 는 hwp-extract.ts 로 이 기기에서 글자 · 표를 뽑아 글자로 보낸다(파일은 보내지 않음 —
+ *                 새 서버 판이면 글자가 있을 만한 문서 속 그림 몇 장을 같은 부르기에 함께, 파일 읽기가 닫혀 있으면 그림을 빼고 다시).
  *                 한글 글자는 서버에 워드와 같은 길(source 'docx')로 가고, 자료 기록에 file('hwp' · 'hwpx')을 남겨 확인 화면 이름표가 "한글"이 된다.
  *                 한글 파일을 읽지 못하면(암호 · 배포용 · 손상 · 옛 형식) 그 까닭과 "PDF로 저장" 안내만 보인다. 사진은 긴 변 1600px 로 줄여(media.ts resizeImage) 인라인.
  *                 글자 자료는 보내기 전에 가린다(ai-write.ts maskMemo — 서버와 같은 maskInput). 사람 이름 의심은 ai-ask.ts 물음 상자로 묻고 name_answers 와 함께 보낸다.
@@ -297,6 +298,11 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
    * AI 가 수업 살펴보기 · 학습노트 · 센터 이모저모로 보았을 때: 사진 얼굴 가리기가 있는 화면으로 가는 길. 사진은 넘기지 않는다.
    * 센터 이모저모만 만든 제목 · 본문 글자를 넘긴다(PR D — ../make-from-handoff.ts). 수업 살펴보기 · 학습노트는 글자도 넘기지 않는다.
    */
+  /** 파일 읽기가 닫힌 서버라 문서 속 그림을 빼고 읽었다(make-from-input.ts read — PR #312 채점 권고 1) */
+  function picsNote(): HTMLElement[] {
+    return st.picsUnread ? [h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pics-unread': '' }, MF_TEXT.picsUnread)] : [];
+  }
+
   function gateNote(): HTMLElement | null {
     const k = st.done?.extracted.kind_suggest ?? '';
     if (!isGated(k)) return null;
@@ -353,6 +359,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     };
     scope.append(
       h('h2', { class: 'adm-h2', tabindex: -1, 'data-mf-title': '' }, `② ${MF_TEXT.kindTitle}`),
+      ...picsNote(),
       h(
         'div',
         { class: 'adm-mf-suggest', 'data-mf-suggest': suggested },
@@ -449,6 +456,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.before = 'none';
     st.beforeValues = {};
     st.classNotes = [];
+    st.picsUnread = false;
     st.askFirst = false;
     st.confirmed = new Set();
     st.cleared = new Set();
@@ -738,7 +746,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       'section',
       { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'mf-missing-h', 'data-mf-missing': String(m.items.length) },
       h('h3', { class: 'adm-return-box__t', id: 'mf-missing-h', tabindex: -1 }, MF_ASK_TEXT.missing(m.items.length + m.more)),
-      h('p', { class: 'adm-help' }, MF_FIX_TEXT.missingHelp),
+      h('p', { class: 'adm-help', 'data-mf-missing-help': '' }, st.template === 'general_notice' ? MF_FIX_TEXT.missingHelpOptional : MF_FIX_TEXT.missingHelp),
     );
     for (const f of m.items) {
       const id = uid('mfm');
@@ -1087,6 +1095,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         ),
       ),
       h('p', { class: 'adm-help' }, MF_TEXT.checkHelp),
+      ...picsNote(),
     );
     const gate = gateNote();
     if (gate) scope.append(gate);

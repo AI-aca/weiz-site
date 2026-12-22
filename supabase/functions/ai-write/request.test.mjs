@@ -23,8 +23,9 @@ test('설정: 값이 없거나 모르는 값이면 off, 기본 틀은 학급개�
   assert.equal(readConfig({ AI_WRITE_MODE: ' FAKE ' }).mode, 'fake');
   assert.equal(readConfig({ AI_WRITE_MODE: 'live' }).mode, 'live');
   assert.deepEqual(readConfig({}).openTemplates, ['class_open']);
-  assert.deepEqual(readConfig({ AI_WRITE_TEMPLATES: 'class_open, event_notice, newsletter' }).openTemplates, ['class_open', 'event_notice']);
-  assert.deepEqual(readConfig({ AI_WRITE_TEMPLATES: 'newsletter' }).openTemplates, []);
+  // 모르는 틀(result_news — AI 틀이 아님)은 버린다. 소식지(newsletter)는 2026-12-22 부터 AI 틀(newsletter.test.mjs)
+  assert.deepEqual(readConfig({ AI_WRITE_TEMPLATES: 'class_open, event_notice, result_news' }).openTemplates, ['class_open', 'event_notice']);
+  assert.deepEqual(readConfig({ AI_WRITE_TEMPLATES: 'result_news' }).openTemplates, []);
   assert.equal(readConfig({}).thinkingLevel, DEFAULT_THINKING_LEVEL);
   assert.equal(readConfig({ AI_WRITE_THINKING_LEVEL: 'low' }).thinkingLevel, 'low');
   assert.equal(readConfig({ AI_WRITE_THINKING_LEVEL: 'minimal' }).thinkingLevel, 'high'); // Neon 은 minimal 을 받지 않음
@@ -72,7 +73,7 @@ test('요청: 잘못된 값은 정해진 코드로', () => {
   };
   assert.equal(code(null), 'bad_body');
   assert.equal(code([]), 'bad_body');
-  assert.equal(code(classOpen({ template: 'newsletter' })), 'bad_template');
+  assert.equal(code(classOpen({ template: 'result_news' })), 'bad_template');
   assert.equal(code(classOpen({ center_id: 'Songdo!' })), 'bad_center');
   assert.equal(code(classOpen({ center_id: null })), 'ok');
   assert.equal(code(classOpen({ post_id: 0 })), 'bad_post');

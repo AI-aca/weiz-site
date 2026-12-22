@@ -162,6 +162,49 @@ export function extraOrgs(text: string, ourNames: readonly string[]): string[] {
 /** 수업 살펴보기 글에 나오면 숫자가 없어도 막는 낱말 */
 export const RESULT_WORD_RE = /본사|합격|실적/gu;
 
+/**
+ * 실적 주장(숫자 · "본사 · 합격 · 실적" 낱말이 없어도 — PR 310 채점 감점 −1 "서울대 진학생을 배출했습니다" · "경시대회 수상자가 나왔습니다").
+ * 공용 aiTextCheck(_shared/ai-guard.ts)는 src/lib/ai-guard.ts 의 복사본이라 이 작업 범위(ai-write)에서 바꾸지 않고, ai-write 의 공개 글 틀이 함께 쓰는 이 규칙에 둔다:
+ * 사진 세 틀 · 소식지(look_results) · 학급개설안내 · 설명회 · 일반 공지(handler.ts result_claim). 입시정보는 전형 · 합격자 발표 같은 말을 다루는 틀이라 뺀다.
+ *
+ * 막는 꼴(resultClaims) — PR 314 채점 막는 것 1(대학 이름 · 의대만으로 막아 "의대 입시 전략" 설명회 · "서울대공원" 공지가 불합격) 뒤:
+ *   ① 실적 주장 낱말(진학생 · 수상자 · 인재를 배출 · 입상했습니다 · 금상을 받았습니다 …)
+ *   ② 대학 · 학교 이름(서울대 · 의대 · 명문대 …)과 실적 낱말(합격 · 진학 · 입학 · 배출 · 입상 · 수상 · 붙었 · 들어갔 · 보냈 · 간 학생 · ○명 · ○등)이 한 문장에 함께
+ *   단, 걸린 낱말이 입력 글(소식지 · 사진 틀은 근거 자료)에 있으면 묻지 않는다(설명회 주제 "의대 입시 전략" · 메모 "경시대회 수상자 시상식"은 옮겨 써도 통과).
+ *   대학 이름은 낱말 경계로 본다: 앞에 한글이 붙거나(회의대로 · 결의대회) 뒤에 조사 · "학교" 말고 한글이 붙으면(서울대공원) 대학 이름이 아니다.
+ *   "이산화탄소를 배출" 같은 과학 말은 사람 낱말이 앞에 없어 ①에 걸리지 않고, 대학 이름이 없어 ②에도 걸리지 않는다.
+ */
+const CLAIM_WORD_RE =
+  /진학생|진학자|합격자|합격생|수상자|입상자|우승자|(?:학생|인재|합격생|진학생|수상자)[을를]?\s*(?:다수\s*|많이\s*|여럿\s*)?배출|(?:수상|입상|우승)(?:했|하였|합니다|의\s*영예|\s*실적)|(?:금상|은상|동상|최우수상|우수상|장려상|특상)[을를]\s*(?:받|수상|차지)/gu;
+/** 대학 · 학교 이름(낱말 경계 — 앞 한글 없음, 뒤는 끝 · 한글 아님 · 조사 · 학교/생) */
+const SCHOOL_RE =
+  /(?<![\p{Script=Hangul}A-Za-z])(?:서울대|연세대|고려대|명문대|의대|치대|한의대|약대|카이스트|KAIST|포스텍|POSTECH|과학고|영재고|외고|자사고)(?:학교)?(?=$|[^\p{Script=Hangul}]|에서|에게|으로|에|를|을|의|와|과|로|은|는|이|가|도|만|생|까지)/gu;
+/** 대학 · 학교 이름과 한 문장에 있으면 실적 주장으로 보는 낱말 */
+const SCHOOL_RESULT_RE = /합격|진학|입학|배출|입상|수상|붙었|붙은|들어갔|들어간|보냈|보낸|갔습니다|간\s*학생|[0-9]+\s*명|[0-9]+\s*등|전교\s*[0-9일]등|일등/u;
+
+const squashText = (s: string) => s.normalize('NFC').replace(/\s+/gu, '');
+const claimSentences = (text: string) => text.normalize('NFC').split(/(?<=[.。?？!！])\s*|\n+/u).filter((s) => s.trim());
+
+/** 실적 주장으로 걸린 낱말(입력 · 근거 글 sourceText 에 같은 글자가 있으면 뺀다). 글자 순서대로, 같은 낱말은 한 번 */
+export function resultClaims(text: string, sourceText: string): string[] {
+  const src = squashText(sourceText);
+  const out: string[] = [];
+  const push = (w: string) => {
+    if (!src.includes(squashText(w)) && !out.includes(w)) out.push(w);
+  };
+  for (const s of claimSentences(text)) {
+    for (const m of s.matchAll(CLAIM_WORD_RE)) push(m[0].trim());
+    const schools = [...s.matchAll(SCHOOL_RE)].map((m) => m[0]);
+    const result = SCHOOL_RESULT_RE.exec(s);
+    // 대학 이름과 실적 낱말이 둘 다 입력에 있으면(같은 꼴을 옮김) 묻지 않는다 — 하나라도 입력에 없으면 대학 이름을 돌려준다
+    if (result && schools.length && !(schools.every((x) => src.includes(squashText(x))) && src.includes(squashText(result[0])))) {
+      for (const x of schools) if (!out.includes(x)) out.push(x);
+    }
+  }
+  return out;
+}
+export const RESULT_CLAIM_WHY = '진학 · 수상 · 배출처럼 실적으로 읽히는 표현입니다. 실적은 우리 센터 실적 자료(results)에서만 보입니다.';
+
 // ── 근거 밖 도구 · 재료 · 결과 낱말(B-7) ────────────────────
 
 /** 닫힌 낱말 목록(실험 기구 · 측정 도구 · 재료 · 결과물 · 견학 장소). 한 글자 낱말은 넣지 않는다(다른 낱말 안에 잘못 걸림) */

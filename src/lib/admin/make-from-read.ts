@@ -111,6 +111,10 @@ export const MF_TEXT = {
   privacy: '학생 이름 · 전화번호가 든 자료는 올리지 마세요',
   docxNote: '워드 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
   hwpNote: '한글 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
+  /** 문서 속 그림을 꺼낸 워드 · 한글(새 서버 판): 위 그림 줄(docImagesLine)과 어긋나지 않게 — 글자 · 표만 보낸다고 하지 않는다(PR #312 채점) */
+  docPicsNote: (what: '워드' | '한글') => `${what} 파일 자체는 보내지 않습니다. 이 기기에서 뽑은 글자 · 표와, 위에 적은 대로 글자가 있을 만한 그림만 보냅니다.`,
+  /** 파일 읽기가 닫힌 서버(files_closed)라 문서 속 그림을 빼고 글자 · 표만 다시 읽었다(PR #312 채점 권고 1) */
+  picsUnread: '그림 속 글자는 읽지 못했습니다. 지금 서버는 그림 · 파일 읽기를 열지 않아 문서의 글자 · 표만 읽었습니다. 그림에만 있던 날짜 · 시간 · 장소는 칸에 직접 넣어 주세요.',
   txtNote: '텍스트 파일은 이 기기에서 글자만 읽어 보냅니다. 파일 자체는 보내지 않습니다.',
   /** 텍스트 파일 읽은 결과 한 줄(인코딩 이름 · 글자 수 · 잘림) */
   txtRead: (encoding: string, chars: number, cut: boolean, limit: number) =>
@@ -393,7 +397,7 @@ export type MfResult =
     }
   | { kind: 'confirm'; words: { word: string; index: number; end: number }[] }
   /** aiOff: 서버가 AI 스위치 꺼짐(code ai_off)으로 거절했다 — 화면은 꺼짐 안내로 바꾸고 적어 둔 메모 · 답을 남긴다 */
-  | { kind: 'failed'; reason: string; message: string; aiOff?: true };
+  | { kind: 'failed'; reason: string; message: string; aiOff?: true; filesClosed?: true };
 
 /** 그림 갈래(서버 ai-extract/image-kinds.ts 와 같은 값) */
 export type MfImageKind = 'text' | 'photo';
@@ -585,7 +589,8 @@ export function readExtractResponse(body: unknown, status: number | null = 200):
   }
   const reason = typeof o.reason === 'string' && o.reason in MF_FAIL ? o.reason : 'error';
   // 파일 읽기가 닫힘: 일반 off 문구로 덮지 않고 메모 · 직접 넣기 안내
-  if (o.code === 'files_closed') return failed('off', str(o.message) || MF_FILES_CLOSED);
+  //   filesClosed: 화면이 문서 속 그림만 붙였다면 그림을 빼고 글자만 한 번 더 읽는다(make-from-input.ts read)
+  if (o.code === 'files_closed') return { kind: 'failed', reason: 'off', message: str(o.message) || MF_FILES_CLOSED, filesClosed: true };
   // AI 스위치 꺼짐(ai_limits.enabled = false): 화면의 스위치 읽기가 늦어(4초 넘김) 놓쳤어도 여기서 꺼짐 화면으로 잇는다
   if (o.code === 'ai_off') return { kind: 'failed', reason, message: MF_FAIL[reason] || MF_FAIL.error, aiOff: true };
   // 요청 값 오류는 서버 문구(정해진 문구만 온다)를 그대로
@@ -665,12 +670,19 @@ export function kindLabel(kind: string): string {
 export const GENERAL_EV_KEYS: readonly EventKey[] = ['date', 'end_date', 'start_time', 'end_time', 'place', 'target'];
 export const GENERAL_BOX_TITLE = '글 맨 위 알림 상자';
 
-/** 자료 글자의 낱말로 알림 종류 고르기(AI 를 부르지 않음). 읽기 전 되묻기 답 줄("알림 종류: 안내")이 먼저. 뚜렷하지 않으면 ''(되묻기가 묻는다) */
+/**
+ * 쉬는 낱말을 부정하는 말("휴강 없이 정상 수업" · "휴원하지 않습니다" · "쉬지 않고" · "정상 운영") — 이때는 휴원으로 정하지 않는다(채점 #308 −4: 뜻이 반대).
+ * 쉬는 낱말 뒤 6자 안의 없이 · 없습니다 · 하지 않 · 은 없, 또는 "정상 수업 · 운영 · 진행 · 등원"이 있으면 부정으로 본다.
+ */
+export const REST_DENIED = /(휴원|휴강|휴무|쉬는 날|쉼)[^.\n]{0,6}?(없이|없습니다|없어|없고|없음|하지 않|하지 않고|은 없|는 없)|쉬지 않|쉬지 않고|문을 닫지 않|정상\s*(수업|운영|진행|등원)/;
+
+/** 자료 글자의 낱말로 알림 종류 고르기(AI 를 부르지 않음). 읽기 전 되묻기 답 줄("알림 종류: 안내")이 먼저. 뚜렷하지 않으면 ''(되묻기가 묻는다).
+ * 쉬는 낱말을 부정하면(REST_DENIED) 휴원으로 정하지 않고 비워 둔다 — 되묻기가 "무슨 알림인가요"를 묻는다. */
 export function generalKindFrom(text: string): (typeof NOTICE_KINDS)[number] | '' {
   const line = /^알림 종류: *(.+)$/m.exec(text);
   if (line) return noticeKindOf(line[1]);
   const t = text.replace(/\s+/g, ' ');
-  if (/휴원|휴강|쉽니다|쉬어 갑니다|문을 닫/.test(t)) return '휴원';
+  if (/휴원|휴강|쉽니다|쉬어 갑니다|문을 닫/.test(t)) return REST_DENIED.test(t) ? '' : '휴원';
   if (/(일정|시간|시간표|날짜|요일)[^.\n]{0,12}(변경|바뀝|바뀌|달라집|조정)|변경 안내|변경됩니다/.test(t)) return '일정 변경';
   if (/행사|축제|체험|대회|발표회/.test(t)) return '행사';
   return '';
