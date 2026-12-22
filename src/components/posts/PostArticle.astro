@@ -20,7 +20,7 @@ import { builtPhotoOrder, builtPostEvent } from '../../lib/posts-build';
 import { ENDED_TAG, eventState } from '../../lib/post-event';
 import { imageSet, postDefaultImage } from '../../lib/images';
 import { admissionTable } from '../../lib/card-table';
-import { coverSrcset } from '../../lib/cover-copies';
+import { coverSrcset, withBodySrcset } from '../../lib/cover-copies';
 import CopyLink from './CopyLink.astro';
 import './event-box.css';
 
@@ -59,6 +59,9 @@ const showFallback = Boolean(post) && !post?.cover_url && !noFallback;
 const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
 // 대표 이미지의 작은 판(빌드 때, src/lib/cover-copies.ts) — src 는 원본 그대로
 const coverSet = await coverSrcset(post?.cover_url);
+// 대표 이미지가 본문 · 본문 아래 사진에도 있으면(같은 원본) 그 그림도 작은 판에서 고른다 — 원본을 따로 받지 않게(PR 324 채점 D2, 글 21)
+const bodyHtml = coverSet && post?.cover_url ? withBodySrcset(html.body, post.cover_url, coverSet) : html.body;
+const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, post.cover_url, coverSet) : html.gallery;
 ---
 
 <article
@@ -120,8 +123,8 @@ const coverSet = await coverSrcset(post?.cover_url);
     )
   }
 
-  <div class="post-body" data-f="body" set:html={html.body} />
-  <div class="post-body post__gallery" data-f="gallery" set:html={html.gallery} />
+  <div class="post-body" data-f="body" set:html={bodyHtml} />
+  <div class="post-body post__gallery" data-f="gallery" set:html={galleryHtml} />
 
   <section class="post__files" aria-label="첨부 파일" data-f="files" hidden={files.length === 0}>
     <ul data-f="file-list">

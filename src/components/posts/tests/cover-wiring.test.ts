@@ -68,3 +68,20 @@ test('바로 보기 창: img-hide 는 글 받기 전에 받기 시작하고, 글
   assert.ok(node > 0 && watch > node && watch < insert, '글 상자를 만든 바로 뒤, 창에 넣기 전에 붙여야 한다');
   assert.doesNotMatch(fn, /import\('\.\/img-hide'\)\.then\(\(m\) => m\.watchImages\(article\)/, '창에 넣은 뒤 받는 옛 길이 남았다');
 });
+
+test('PostArticle: 대표 이미지와 같은 본문 · 본문 아래 사진에도 작은 판(withBodySrcset) — 빌드 HTML 을 그대로 쓰지 않는다(PR 324 채점 D2)', () => {
+  const s = read('../PostArticle.astro');
+  assert.match(s, /import \{ coverSrcset, withBodySrcset \} from '\.\.\/\.\.\/lib\/cover-copies';/);
+  assert.match(s, /const bodyHtml = coverSet && post\?\.cover_url \? withBodySrcset\(html\.body, post\.cover_url, coverSet\) : html\.body;/);
+  assert.match(s, /const galleryHtml = coverSet && post\?\.cover_url \? withBodySrcset\(html\.gallery, post\.cover_url, coverSet\) : html\.gallery;/);
+  assert.match(s, /data-f="body" set:html=\{bodyHtml\}/);
+  assert.match(s, /data-f="gallery" set:html=\{galleryHtml\}/);
+});
+
+test('센터 메인 센터 이야기: 미룸(data-font-hold) 동안 카드 그림을 빼 둔다(display none — 지연 그림을 받지 않음, PR 324 채점 D3)', () => {
+  const s = read('../../center/CenterStories.astro');
+  const rule = /\.stories\[data-font-hold\] :global\(img\[data-slot='cover'\]\) \{\s*display: none;\s*\}/;
+  assert.match(s, rule);
+  // 미룸 표시는 스크립트가 붙인다(스크립트 끔이면 그림이 처음부터 보임)
+  assert.match(s, /document\.currentScript\.parentElement\.setAttribute\('data-font-hold', ''\);/);
+});

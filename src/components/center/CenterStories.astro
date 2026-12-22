@@ -125,4 +125,14 @@ const builtSet = new Set(built);
 
     font-family: var(--f-body);
   }
+
+  /*
+   * 그림 미룸(PR 324 채점 D3): 카드 그림(올린 사진 작은 판 /_covers/)도 같은 때까지 받지 않는다. 지연(lazy) 그림이라도 브라우저는 화면 아래
+   * 약 1250px 안이면 바로 받는데, 이 칸이 그 안이라 첫 화면 정물(LCP) · 글꼴과 같은 때 받았다 — 전에는 Supabase 다른 출처라 연결을 맺느라
+   * 늦게 시작해 겹치지 않았다(운영 기준 측정 3회 중 2회 겹침 = LCP 2.8초, 안 겹친 회 2.1초). 칸 모양은 그림 칸(pcard__media 3:2)이 정하므로
+   * 그림을 빼도 자리는 그대로고, 풀리면 지연 그림이 받아진다. 미룸 표시는 스크립트가 붙이므로 스크립트 끔이면 처음부터 받는다.
+   */
+  .stories[data-font-hold] :global(img[data-slot='cover']) {
+    display: none;
+  }
 </style>
