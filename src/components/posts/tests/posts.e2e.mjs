@@ -1240,7 +1240,7 @@ test('요점 상자 틀: 일반 공지 · 수업 살펴보기 · 우수 학습�
 /**
  * 예약 상자 모양 하나로(W1 다듬기, 총괄 캡처 판단 2026-12-10): 글 아래 기본 예약 상자(.post__cta)와 틀 예약 상자(.post-cta-box)가
  * 같은 껍데기(테두리 1px + 금색 왼쪽 줄 4px, 회색 바탕 없음)이고, 한 글에 예약 상자는 하나만 보인다.
- * 안의 글은 그대로 — 기본은 "회원가입 없이 예약할 수 있습니다." 한 줄, 틀 상자는 제목 + 두 문장. 설명회 안내 글은 일정 쪽 예약 상자 하나.
+ * 안의 글은 그대로 — 기본은 "회원가입 없이도 편하게 예약하실 수 있습니다." 한 줄, 틀 상자는 제목 + 두 문장. 설명회 안내 글은 일정 쪽 예약 상자 하나.
  * 캡처: reports/posts-fake/cta-{종류}-{360|1280}.png(예약 상자와 그 위아래 조금)
  */
 const CTA_KINDS = [
@@ -1290,7 +1290,7 @@ test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색
       assert.deepEqual(m.left, ['4px', 'solid', m.accentRgb], `${at}: 금색 왼쪽 줄`);
       assert.deepEqual(m.top, ['1px', 'solid'], `${at}: 테두리`);
       assert.equal(m.bg, 'rgba(0, 0, 0, 0)', `${at}: 회색 바탕 없음`);
-      if (want === 'default') assert.equal(m.text, '회원가입 없이 예약할 수 있습니다.진단 테스트 예약', at);
+      if (want === 'default') assert.equal(m.text, '회원가입 없이도 편하게 예약하실 수 있습니다.진단 테스트 예약', at);
       else assert.match(m.text, /^(진단 테스트 예약|.+ 예약)/, at);
       assert.ok(m.btn >= 44, `${at}: 단추 44px`);
       assert.ok(m.scroll <= 0, `${at}: 가로 스크롤`);
@@ -1563,7 +1563,7 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
         assert.equal(m.kind, '행사');
         assert.equal(m.stateText, '끝난 행사입니다');
         assert.equal(m.btnHref, null);
-        assert.equal(m.note, '이 행사는 끝났습니다. 다음 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.');
+        assert.equal(m.note, '이 행사는 끝났습니다. 다음 설명회·간담회·행사 일정은 일정 목록에서 보실 수 있습니다.');
         assert.equal(m.endHref, '/events/?center=songdo');
         assert.match(m.endText, /설명회·간담회·행사 일정 보기/);
         assert.equal(m.ended, true, '글 머리에 끝남 표시');
@@ -1674,7 +1674,7 @@ test('설명회·간담회 안내 글: 정적 글도 브라우저에서 다시 �
   m = await evMetrics(d.page);
   assert.equal(m.state, 'closed');
   assert.equal(m.stateText, '공개 끝남');
-  assert.equal(m.note, '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.');
+  assert.equal(m.note, '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 보실 수 있습니다.');
   assert.equal(m.btnHref, null, '공개가 끝난 일정에 참석 예약 단추가 남음');
   assert.equal(m.endHref, '/events/?center=songdo', '공개 끝남도 빌드 때 일정의 센터로 거른 목록');
   assert.equal(m.ctaHidden, true);

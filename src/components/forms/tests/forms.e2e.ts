@@ -954,7 +954,7 @@ test('설명회 대상 학년 불일치 알림(막지 않음) · 재원생 대�
   assert.equal(await mismatch.isHidden(), true);
   await page.locator(`${form} [name="grade"]`).selectOption('초4');
   assert.equal(await mismatch.isVisible(), true);
-  assert.equal((await mismatch.textContent())?.trim(), '이 설명회는 초5~중1 대상입니다. 그래도 예약할 수 있습니다.');
+  assert.equal((await mismatch.textContent())?.trim(), '이 설명회는 초5~중1 대상이지만, 다른 학년도 예약하실 수 있습니다.');
 
   // 대상 학년에 포함되는 학년을 고르면 알림이 숨는다
   await page.locator(`${form} [name="grade"]`).selectOption('초6');

@@ -1009,7 +1009,7 @@ test('일정 표시: 사이트 날짜 표기 하나(NOTATION · formatKoDate) �
   assert.equal(eventStateText({ apply_until: null }, 'open'), '신청 받는 중');
   assert.equal(eventStateText(e, 'closed'), '신청 마감');
   assert.equal(eventStateText(e, 'past'), '끝난 행사입니다');
-  assert.equal(eventNoteText({ kind: 'briefing' }, 'past'), '이 설명회는 끝났습니다. 다음 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.');
+  assert.equal(eventNoteText({ kind: 'briefing' }, 'past'), '이 설명회는 끝났습니다. 다음 설명회·간담회·행사 일정은 일정 목록에서 보실 수 있습니다.');
   assert.equal(eventNoteText(e, 'open'), null);
   // 바로 아래 일정 목록 링크가 있는 칸(일정 상세)은 첫 문장만(PR #279 채점 권고 3)
   assert.equal(eventNoteText({ kind: 'briefing' }, 'past', true), '이 설명회는 끝났습니다.');
@@ -1054,15 +1054,15 @@ test('설명회 대상 학년 범위 묶기 · 재원생 안내 · 학년 불일
 
   assert.equal(
     gradeMismatchNotice({ kind: 'briefing', target_grades: ['초5', '초6', '중1'] }, '초4'),
-    '이 설명회는 초5~중1 대상입니다. 그래도 예약할 수 있습니다.',
+    '이 설명회는 초5~중1 대상이지만, 다른 학년도 예약하실 수 있습니다.',
   );
   assert.equal(
     gradeMismatchNotice({ kind: 'meeting', target_grades: ['중1', '중2'] }, '초6'),
-    '이 간담회는 중1~중2 대상입니다. 그래도 예약할 수 있습니다.',
+    '이 간담회는 중1~중2 대상이지만, 다른 학년도 예약하실 수 있습니다.',
   );
   assert.equal(
     gradeMismatchNotice({ kind: 'other', target_grades: ['고1'] }, '중3'),
-    '이 행사는 고1 대상입니다. 그래도 예약할 수 있습니다.',
+    '이 행사는 고1 대상이지만, 다른 학년도 예약하실 수 있습니다.',
   );
   assert.equal(gradeMismatchNotice({ kind: 'briefing', target_grades: ['초5', '초6', '중1'] }, '초6'), null);
   assert.equal(gradeMismatchNotice({ kind: 'briefing', target_grades: [] }, '초4'), null);
@@ -1448,7 +1448,7 @@ test('8단계 그리기: 수업 살펴보기 · 우수 학습노트 — 요점 �
   );
   assert.equal(
     look.tail,
-    '<div class="post-cta-box"><div class="post-cta-box__text"><p class="post-cta-box__t">진단 테스트 예약</p><p class="post-cta-box__d">반을 정하기 전에 지금 수준을 확인합니다. 회원가입 없이 예약할 수 있습니다.</p></div>' +
+    '<div class="post-cta-box"><div class="post-cta-box__text"><p class="post-cta-box__t">진단 테스트 예약</p><p class="post-cta-box__d">반을 정하기 전에 지금 수준을 먼저 확인해 보시면 좋습니다. 회원가입 없이도 예약하실 수 있습니다.</p></div>' +
       '<a class="post-cta-box__btn" href="/reserve/?center=songdo&amp;type=test">진단 테스트 예약</a></div>',
     '예약 상자는 글 끝 칸(tail)',
   );
@@ -1592,9 +1592,9 @@ const ADM = {
 const ADM_MIN = { topic: '[가짜] 주제 한 줄', schools: [], schedules: [], points: [], source_name: '', source_url: '' };
 const ADM_OPTS = { reserveHref: '/reserve/?type=test' };
 const ADM_CTA =
-  '<div class="post-cta-box"><div class="post-cta-box__text"><p class="post-cta-box__t">진단 테스트 예약</p><p class="post-cta-box__d">반을 정하기 전에 지금 수준을 확인합니다. 회원가입 없이 예약할 수 있습니다.</p></div>' +
+  '<div class="post-cta-box"><div class="post-cta-box__text"><p class="post-cta-box__t">진단 테스트 예약</p><p class="post-cta-box__d">반을 정하기 전에 지금 수준을 먼저 확인해 보시면 좋습니다. 회원가입 없이도 예약하실 수 있습니다.</p></div>' +
   '<a class="post-cta-box__btn" href="/reserve/?type=test">진단 테스트 예약</a></div>';
-const ADM_NOTE = '<p class="post-adm-note">※ 일정은 학교 발표에 따라 바뀔 수 있습니다. 학교 모집 요강 원문을 꼭 확인해 주세요.</p>';
+const ADM_NOTE = '<p class="post-adm-note">※ 일정은 학교 발표에 따라 바뀔 수 있으니, 지원 전에 학교 모집 요강 원문을 꼭 확인해 주세요.</p>';
 /** 빈 상자 · 빈 목록 · 빈 제목 · 빈 줄이 마크업에 남지 않았는가(1-D "빈 상자 · 빈 줄 없음") */
 function assertNoEmpty(html: string, what: string): void {
   for (const re of [/<dl[^>]*><\/dl>/, /<ul[^>]*><\/ul>/, /<ol[^>]*><\/ol>/, /<h2[^>]*><\/h2>/, /<p[^>]*><\/p>/, /<dd[^>]*><\/dd>/, /<li[^>]*><\/li>/, /<section[^>]*><\/section>/]) {
@@ -1856,7 +1856,7 @@ test('입시정보 공개 버튼 검사(templateTexts) · 글 전용 글꼴(post
   assert.deepEqual(templateTexts({ template: 'admission_info', template_data: null }), []);
   const { postGlyphs } = await import('../post-fonts.ts');
   const f = postGlyphs({ title: '제목', body: '## 소제목글자\n\n단락글자', images: [], attachments: [], template: 'admission_info', template_data: { ...ADM, source_name: '출처이름' } });
-  for (const word of ['입시 한눈에', '대상 학교', '경기북과학고', '원서 접수', '4월 1일(목)', '온라인 접수', '바뀔 수 있습니다', '전형 한눈에', '출처:', '출처이름', '(새 창)', '진단 테스트 예약', '단락글자']) {
+  for (const word of ['입시 한눈에', '대상 학교', '경기북과학고', '원서 접수', '4월 1일(목)', '온라인 접수', '바뀔 수 있으니', '전형 한눈에', '출처:', '출처이름', '(새 창)', '진단 테스트 예약', '단락글자']) {
     assert.ok(f.text.includes(word), `본문 글꼴: ${word}`);
   }
   for (const word of ['주요 일정', '전형 한눈에', '소제목글자', '입시 한눈에', '원서 접수', '진단 테스트 예약']) assert.ok(f.title.includes(word), `제목 글꼴: ${word}`);
@@ -2120,4 +2120,27 @@ test('접는 명단: 빌드 HTML 과 브라우저 DOM 이 같은 마크업, 글�
   const g = postGlyphs({ title: '제목', body: ROSTER_SRC, images: [], attachments: [] });
   for (const word of ['가O진', '가짜고등학교', '95.5']) assert.ok(g.text.includes(word), word);
   assert.ok(g.title.includes('중1 · 2명'), '묶음 제목은 제목 글꼴');
+});
+
+test('방문자 고정 안내 문구: 공지 갈래 말투(부드러운 합니다체)로 막힘 · 반말 · 되풀이 없음(docs/19 0-3)', async () => {
+  const { toneCheck } = await import('../tone.ts');
+  const { RESERVE_TEXT, EVENT_GONE_NOTE, eventNoteText, gradeMismatchNotice } = await import('../post-event.ts');
+  const { RESERVE_CTA } = await import('../post-template.ts');
+  const { ADM_TEXT } = await import('../post-admission.ts');
+  const texts = [
+    RESERVE_TEXT,
+    EVENT_GONE_NOTE,
+    RESERVE_CTA.text,
+    ADM_TEXT.change.replace(/^※ /, ''),
+    eventNoteText({ kind: 'briefing' }, 'past'),
+    gradeMismatchNotice({ kind: 'briefing', target_grades: ['초5', '초6', '중1'] }, '초4'),
+  ];
+  for (const t of texts) {
+    const hits = toneCheck({ title: '', body: t }, { genre: 'notice' }).hits;
+    assert.deepEqual(hits.filter((h) => h.level === 'block').map((h) => h.rule), [], t);
+    // 기계적으로 읽히던 꼴: 명령만 하는 "~해 주세요." 맺음 · "그래도" 덧붙임 · 짧은 사실 문장 "~확인합니다."
+    assert.ok(!/그래도 예약|수준을 확인합니다|신청해 주세요\./.test(t), t);
+  }
+  assert.match(RESERVE_TEXT, /주시면 좋습니다/);
+  assert.match(ADM_TEXT.change, /바뀔 수 있으니, /);
 });

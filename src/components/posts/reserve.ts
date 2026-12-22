@@ -216,7 +216,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
 
   const section = make('section', { class: 'pmr', 'aria-labelledby': 'pmodal-title' });
   const title = make('h2', { class: 'pmr__title', id: 'pmodal-title', tabindex: '-1' }, HEADING[kind] ?? '예약');
-  const lead = make('p', { class: 'pmr__lead' }, '회원가입 없이 예약하고, 센터에서 확정 연락을 드립니다.');
+  const lead = make('p', { class: 'pmr__lead' }, '회원가입 없이 예약하시면, 센터에서 확인한 뒤 연락드려 일정을 확정합니다.');
   section.append(title, lead);
 
   // ── 설명회: 그 일정을 읽어 신청할 수 있는지 본다 ──
@@ -303,7 +303,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     if (next && next !== studentField) next.classList.add('bf-full');
     const name = centers.find((c) => c.id === fixedCenter)?.name ?? '';
     const strong = make('strong', {}, name);
-    lead.replaceChildren(strong, `${euroRo(name)} 예약됩니다. 회원가입 없이 예약하고, 센터에서 확정 연락을 드립니다.`);
+    lead.replaceChildren(strong, `${euroRo(name)} 예약됩니다. 회원가입 없이 예약하시면, 센터에서 확인한 뒤 연락드려 일정을 확정합니다.`);
   }
 
   const applyCenter = () => {

@@ -1005,7 +1005,7 @@ export const CLASS_HEAD = ['반', '과목 · 대상', '요일', '시간', '개�
 export const CLASS_HEADING = '개설 반';
 export const RESERVE_CTA = {
   title: '진단 테스트 예약',
-  text: '반을 정하기 전에 지금 수준을 확인합니다. 회원가입 없이 예약할 수 있습니다.',
+  text: '반을 정하기 전에 지금 수준을 먼저 확인해 보시면 좋습니다. 회원가입 없이도 예약하실 수 있습니다.',
   label: '진단 테스트 예약',
 } as const;
 
