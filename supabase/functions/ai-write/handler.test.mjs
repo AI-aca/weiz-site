@@ -720,7 +720,8 @@ test('학사 낱말(학급개설안내): 화면 buildRequest 의 allowTerms 와 
   }
   const { allowTerms } = buildRequest({ template: 'class_open', center_id: 'songdo', post_id: 7, templateData: { classes: [{ subject: '수학', desc: '[가짜] 종강 전 정리 · 중2방학' }] }, memo: '[가짜] 겨울방학 특강 · 3월개강 · 이번방학' });
   assert.deepEqual(allowTerms, [
-    { source: '메모', text: '겨울방학', fromReference: false },
+    // 붙여 쓴 낱말의 학사 낱말 자체("방학")도 넣는다(실제 시험 12-23 G1 — "겨울 방학" · "방학에는"으로 써도 같은 낱말)
+    { source: '메모', text: '겨울방학 방학', fromReference: false },
     { source: '개설 반 1번째 설명', text: '종강', fromReference: false },
   ]);
 });
@@ -735,7 +736,10 @@ test('학사 낱말(학급개설안내): 화면 재검사도 같은 문맥 — �
   const no = readResponse(ok, 200, [], noAnswers());
   assert.equal(no.kind, 'rejected');
   assert.ok(no.hits.some((h) => h.rule === 'relative_date'), JSON.stringify(no.hits));
-  // 화면 문맥: 입시정보 · 학급개설안내만 학사 낱말을 따로 건다(서버 handler.ts 8 과 같게). 그 밖의 틀은 지금 그대로
+  // 화면 문맥: 입시정보 · 학급개설안내 · 일반 공지 · 설명회가 학사 낱말을 따로 건다(서버 handler.ts 8 과 같게 — 일반 공지 · 설명회는 실제 시험 12-23 G1). 그 밖의 틀은 지금 그대로
   const on = (template) => checkContext([], noAnswers(), { template, allowTerms: [] }).allowTermWords === true;
-  assert.deepEqual([on('admission_info'), on('class_open'), on('event_notice'), checkContext([], noAnswers(), undefined).allowTermWords], [true, true, false, undefined]);
+  assert.deepEqual(
+    [on('admission_info'), on('class_open'), on('event_notice'), on('general_notice'), on('class_look'), checkContext([], noAnswers(), undefined).allowTermWords],
+    [true, true, true, true, false, undefined],
+  );
 });

@@ -4063,7 +4063,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   // ── 끊긴 요청 되찾기(계획서 Kq7Vm2Rx9Tn4Wb8 — ../ai-recover.ts). 학급개설안내 · 입시정보(같은 길의 설명회 포함). 서버 기록을 읽기만 한다.
   /** 화면 재검사 문맥(callAiWrite 와 같은 값) */
-  const recoverOpts = (tpl: AiRequestTemplate, allowTerms: AllowSource[]) => (tpl === 'admission_info' || tpl === 'class_open' ? { template: tpl, allowTerms } : undefined);
+  const recoverOpts = (tpl: AiRequestTemplate, allowTerms: AllowSource[]) =>
+    tpl === 'admission_info' || tpl === 'class_open' || tpl === 'general_notice' || tpl === 'event_notice' ? { template: tpl, allowTerms } : undefined;
   /** 이 사람 · 이 틀 · 이 센터 · 이 글의 최근 기록(이 화면이 받은 기록 번호는 빼고) */
   const findRecent = (s: Pick<AiRecover, 'request' | 'names' | 'allowTerms'>): Promise<RecoverFound> =>
     checkRecentAiRun(ctx.supabase, { userId: ctx.admin.id, request: s.request, seenRunIds: ai.runIds, names: s.names, answers: ai.answers, opts: recoverOpts(s.request.template, s.allowTerms) });
