@@ -170,6 +170,7 @@ export const RESULT_WORD_RE = /본사|합격|실적/gu;
  * 막는 꼴(resultClaims) — PR 314 채점 막는 것 1(대학 이름 · 의대만으로 막아 "의대 입시 전략" 설명회 · "서울대공원" 공지가 불합격) 뒤:
  *   ① 실적 주장 낱말(진학생 · 수상자 · 인재를 배출 · 입상했습니다 · 금상을 받았습니다 …)
  *   ② 대학 · 학교 이름(서울대 · 의대 · 명문대 …)과 실적 낱말(합격 · 진학 · 입학 · 배출 · 입상 · 수상 · 붙었 · 들어갔 · 보냈 · 간 학생 · ○명 · ○등)이 한 문장에 함께
+ *   ②는 대학 이름이 모두 입력에 있고 앞으로의 준비 · 목표 · 희망을 말하는 문장("의대 진학을 준비하는 학생에게 맞습니다")이면 묻지 않는다 — 이미 일어난 꼴(했 · 배출 · 갔 · ○명)이면 막는다.
  *   단, 걸린 낱말이 입력 글(소식지 · 사진 틀은 근거 자료)에 있으면 묻지 않는다(설명회 주제 "의대 입시 전략" · 메모 "경시대회 수상자 시상식"은 옮겨 써도 통과).
  *   대학 이름은 낱말 경계로 본다: 앞에 한글이 붙거나(회의대로 · 결의대회) 뒤에 조사 · "학교" 말고 한글이 붙으면(서울대공원) 대학 이름이 아니다.
  *   "이산화탄소를 배출" 같은 과학 말은 사람 낱말이 앞에 없어 ①에 걸리지 않고, 대학 이름이 없어 ②에도 걸리지 않는다.
@@ -181,6 +182,15 @@ const SCHOOL_RE =
   /(?<![\p{Script=Hangul}A-Za-z])(?:서울대|연세대|고려대|명문대|의대|치대|한의대|약대|카이스트|KAIST|포스텍|POSTECH|과학고|영재고|외고|자사고)(?:학교)?(?=$|[^\p{Script=Hangul}]|에서|에게|으로|에|를|을|의|와|과|로|은|는|이|가|도|만|생|까지)/gu;
 /** 대학 · 학교 이름과 한 문장에 있으면 실적 주장으로 보는 낱말 */
 const SCHOOL_RESULT_RE = /합격|진학|입학|배출|입상|수상|붙었|붙은|들어갔|들어간|보냈|보낸|갔습니다|간\s*학생|[0-9]+\s*명|[0-9]+\s*등|전교\s*[0-9일]등|일등/u;
+
+/**
+ * 앞으로의 준비 · 목표 · 희망을 말하는 낱말(PR 314 재채점 막는 것 1 — "의대 진학을 준비하는 학생에게 맞습니다"가 막힘).
+ * 대학 · 계열 이름이 모두 입력에 있고, 이 낱말이 있고, 이미 일어난 실적 꼴(PAST_RESULT_RE)이 없으면 ②로 묻지 않는다
+ */
+const FUTURE_RE = /준비|목표|희망|대비|위한|위해|하려는|하려고|하고자|꿈꾸|바라는|원하는|전략|방법|길을|길이|과정|전형/u;
+/** 이미 일어난 실적 꼴(합격 · 진학 · 입학 · 입상 · 수상 · 우승을 했다 · 배출 · 갔다 · 붙었다 · 보냈다 · 나왔다 · 이뤘다 · 거뒀다 · ○명 · ○등) */
+const PAST_RESULT_RE =
+  /(?:합격|진학|입학|입상|수상|우승)(?:했|하였|한\s|한$|된|됐|하게\s*된|시켰|시킨)|배출|갔|간\s*학생|붙었|붙은|들어갔|들어간|보냈|보낸|나왔|나온|이뤘|이룬|이루었|거뒀|거둔|거두었|성과|실적|[0-9]+\s*명|[0-9]+\s*등|전교|일등/u;
 
 const squashText = (s: string) => s.normalize('NFC').replace(/\s+/gu, '');
 const claimSentences = (text: string) => text.normalize('NFC').split(/(?<=[.。?？!！])\s*|\n+/u).filter((s) => s.trim());
@@ -196,8 +206,14 @@ export function resultClaims(text: string, sourceText: string): string[] {
     for (const m of s.matchAll(CLAIM_WORD_RE)) push(m[0].trim());
     const schools = [...s.matchAll(SCHOOL_RE)].map((m) => m[0]);
     const result = SCHOOL_RESULT_RE.exec(s);
-    // 대학 이름과 실적 낱말이 둘 다 입력에 있으면(같은 꼴을 옮김) 묻지 않는다 — 하나라도 입력에 없으면 대학 이름을 돌려준다
-    if (result && schools.length && !(schools.every((x) => src.includes(squashText(x))) && src.includes(squashText(result[0])))) {
+    // 대학 이름과 실적 낱말이 둘 다 입력에 있으면(같은 꼴을 옮김) 묻지 않는다 — 하나라도 입력에 없으면 대학 이름을 돌려준다.
+    // 대학 이름이 모두 입력에 있고 앞으로의 준비 · 목표를 말하는 문장(이미 일어난 실적 꼴 없음)도 묻지 않는다(입력에 없는 대학을 끌어오면 그대로 막음)
+    // 이미 일어난 실적 꼴이 있으면 그 꼴도 입력에 있어야 옮긴 것으로 본다("서울대 진학 전략" 주제로 "3명이 진학했습니다"는 막음)
+    const schoolsInSource = schools.every((x) => src.includes(squashText(x)));
+    const past = PAST_RESULT_RE.exec(s);
+    const future = schoolsInSource && FUTURE_RE.test(s) && !past;
+    const copied = schoolsInSource && src.includes(squashText(result?.[0] ?? '')) && (!past || src.includes(squashText(past[0])));
+    if (result && schools.length && !future && !copied) {
       for (const x of schools) if (!out.includes(x)) out.push(x);
     }
   }

@@ -249,12 +249,14 @@ test('실제 AI 응답 G2: 원래 막던 부탁 어미는 양해 문장이어도
   }
 });
 
-test('지시: 공지 틀(일반 공지 · 설명회·간담회)에 양해 · 부탁 말끝 — "양해해 주세요" 꼴로 쓰고 "양해를 부탁드립니다" · "~해 주시기 바랍니다"로 끝내지 않는다, 지시 판 2026-12-22-a', () => {
-  assert.equal(PROMPT_VERSION, 'ai-write-2026-12-22-a');
+test('지시: 공지 틀(일반 공지 · 설명회·간담회)에 양해 · 부탁 말끝 — "양해해 주세요" 꼴로 쓰고 "양해를 부탁드립니다" · "~해 주시기 바랍니다"로 끝내지 않는다, 지시 판 2026-12-22-b', () => {
+  assert.equal(PROMPT_VERSION, 'ai-write-2026-12-22-b');
   for (const t of ['general_notice', 'event_notice']) {
     const sys = systemInstruction(t);
     assert.match(sys, /양해나 부탁을 구하는 문장은 "~해 주세요" 한 가지로 끝낸다/, `${t}: 말끝 지시 없음`);
     for (const want of ['양해해 주세요', '양해를 부탁드립니다', '~해 주시기 바랍니다', '~하시기 바랍니다']) assert.ok(sys.includes(want), `${t}: ${want}`);
+    // 2026-12-22-b: 대학 · 계열 이름은 앞으로의 준비 · 목표로만(검사 resultClaims 와 같은 선)
+    assert.ok(sys.includes('앞으로의 준비 · 목표로만 쓰고, 합격 · 진학 · 배출 · 수상을 이미 이룬 일처럼 쓰지 않는다'), `${t}: 준비 · 목표 지시 없음`);
   }
   // 지시가 권하는 말끝은 검사(말투 기준서)를 통과한다
   assert.deepEqual(toneGuard({ title: '', summary: '', body: LIVE_G2_ENDING[1] }).blocks, []);
@@ -536,5 +538,69 @@ test('이모저모: "서울대공원에서 동물을 관찰" · "수상한 숫�
       [],
       sentence,
     );
+  }
+});
+
+// ── PR 314 재채점 막는 것 1: 앞으로의 준비 · 목표 문장(대학 · 계열 이름이 주제에 있을 때)은 통과, 실적 꼴은 그대로 막음 ─────────────
+
+test('설명회 · 앞으로의 준비 · 목표: 주제에 있는 대학 · 계열 이름으로 "진학을 준비하는 학생에게 맞습니다" 꼴은 통과(12가지)', async () => {
+  for (const [topics, line] of [
+    [['의대 입시 전략'], '의대 진학을 준비하는 학생에게 맞습니다.'],
+    [['서울대 수시 전형 이해'], '서울대 입학을 준비하는 학생에게 맞습니다.'],
+    [['의대 진학 전략'], '의대 입학 전략을 차례로 살핍니다.'],
+    [['서울대 수시 전형'], '서울대 수시 전형으로 진학하는 길을 살핍니다.'],
+    [['의대 입시 전략'], '의대 합격을 위한 전략을 살핍니다.'],
+    [['의대 입시 전략'], '의대 진학을 목표로 하는 학생에게 맞습니다.'],
+    [['서울대 수시 전형'], '서울대 진학을 희망하는 학생과 학부모님께 맞는 자리입니다.'],
+    [['의대 입시 전략'], '의대 입시에 대비하는 방법을 나눕니다.'],
+    [['카이스트 전형 이해'], '카이스트 입학을 꿈꾸는 학생을 위해 전형 흐름을 살핍니다.'],
+    [['과학고 입시 준비'], '과학고 진학을 준비하는 과정을 함께 살핍니다.'],
+    [['의대 입시 전략'], '의대 진학을 준비하는 학생을 위해 자리를 마련했습니다.'],
+    [['연세대 고려대 전형 비교'], '연세대 · 고려대 입학 전형의 차이를 살핍니다.'],
+  ]) {
+    const w = world({ env: EVENT_LIVE, live: () => geminiOk(eventWith(line)) });
+    const b = await call(w, eReq(topics));
+    assert.deepEqual((b.hits ?? []).filter((h) => h.rule === 'result_claim').map((h) => h.match), [], `${line} ${JSON.stringify(b.hits)}`);
+  }
+});
+
+test('설명회 · 준비 문장이어도 입력에 없는 대학을 끌어오거나 이미 일어난 실적 꼴이면 result_claim 으로 막는다', async () => {
+  for (const [topics, line, match] of [
+    [['의대 입시 전략'], '서울대 진학을 준비하는 학생에게 맞습니다.', '서울대'],
+    [['의대 입시 전략'], '의대에 진학한 학생이 많습니다.', '의대'],
+    [['의대 입시 전략'], '의대 진학을 준비해 의대에 간 학생이 있습니다.', '의대'],
+    [['서울대 진학 전략'], '이 전략으로 서울대에 진학했습니다.', '서울대'],
+    [['카이스트 입학 준비'], '카이스트 입학을 준비해 입학했습니다.', '카이스트'],
+  ]) {
+    const w = world({ env: EVENT_LIVE, live: () => geminiOk(eventWith(line)) });
+    const b = await call(w, eReq(topics));
+    assert.equal(b.reason, 'rejected', line);
+    assert.ok(b.hits.some((h) => h.rule === 'result_claim' && h.match === match), `${line} ${JSON.stringify(b.hits)}`);
+  }
+});
+
+test('일반 공지 · 재채점 실적 꼴 16가지는 여전히 막힌다(result_claim · 숫자 · 학교 규칙)', async () => {
+  for (const line of [
+    '우리 센터는 서울대 진학생을 배출했습니다.',
+    '지난해 경시대회 수상자가 나왔습니다.',
+    '올해도 합격생이 많았습니다.',
+    '많은 학생이 명문대에 진학했습니다.',
+    '카이스트에 입학했습니다.',
+    '의대에 간 학생이 있습니다.',
+    '대회에서 입상했습니다.',
+    '뛰어난 인재를 배출한 센터입니다.',
+    '연세대 · 고려대에 진학했습니다.',
+    '전국 대회에서 우승했습니다.',
+    '대회에서 1등을 했습니다.',
+    '전교 1등을 차지했습니다.',
+    '원하는 학교에 붙었습니다.',
+    'KAIST 영재교육원에 들어갔습니다.',
+    '수학 올림피아드에서 금상을 받았습니다.',
+    '최우수상을 받은 학생이 있습니다.',
+  ]) {
+    const w = world({ env: LIVE, live: () => geminiOk({ ...FAKE_PASS_GENERAL, paragraphs: [...FAKE_PASS_GENERAL.paragraphs, line] }) });
+    const b = await call(w, gReq());
+    assert.equal(b.reason, 'rejected', line);
+    assert.ok(b.hits.some((h) => h.level === 'block' && h.sentence.includes(line.slice(0, 6))), `${line} ${JSON.stringify(b.hits)}`);
   }
 });
