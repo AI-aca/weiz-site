@@ -8,8 +8,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MODEL, readConfig } from './config.ts';
 import { handle } from './handler.ts';
-import { nlBadEndings } from './newsletter-check.ts';
-import { nlFakeCase } from './newsletter-fake.ts';
+
+// 소식지 모듈은 PR 310 에서 새로 생긴 파일이다 — 고치기 전 코드(파일 없음)에서 이 시험 파일이 불러오기 실패가 아니라 단언으로 떨어지게,
+// 정적 import 대신 없으면 빈 모듈로 받는다(PR 310 채점 감점: ERR_MODULE_NOT_FOUND 로 떨어짐). 쓰는 자리에서 assert 로 떨어진다
+const optional = (path) => import(path).catch(() => ({}));
+const { nlBadEndings = () => assert.fail('newsletter-check.ts 의 nlBadEndings 가 없다') } = await optional('./newsletter-check.ts');
+const { nlFakeCase = () => assert.fail('newsletter-fake.ts 의 nlFakeCase 가 없다') } = await optional('./newsletter-fake.ts');
 
 const OPEN = { AI_WRITE_MODE: 'fake', AI_WRITE_TEMPLATES: 'class_open,newsletter' };
 const LIVE = { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' };
@@ -171,7 +175,7 @@ test('소식지 · 가짜 충분: 머리말 + 카드마다 제목 · 설명, bod
   assert.deepEqual(b.evidence.filter((e) => e.where === 'news1').flatMap((e) => e.from), ['c1', 'c1']);
   assert.deepEqual(b.checks, { passed: true, hits: [] });
   assert.deepEqual([b.run_id, b.tries_left, b.mode, b.suspects], [77, 2, 'fake', []]);
-  assert.deepEqual([w.begins[0].p_template, w.begins[0].p_prompt_version, w.begins[0].p_model], ['newsletter', 'ai-write-newsletter-2026-12-22-a', MODEL]);
+  assert.deepEqual([w.begins[0].p_template, w.begins[0].p_prompt_version, w.begins[0].p_model], ['newsletter', 'ai-write-newsletter-2026-12-22-b', MODEL]);
   assert.equal(w.finishes[0].p_outcome, 'passed');
   // 기록에 날짜 · 표 · 기간이 없다(요청에서 읽지 않음)
   const logged = JSON.stringify(w.begins[0].p_input_masked);
@@ -225,7 +229,7 @@ test('소식지 · 지시와 자료: 근거 번호 · 날짜 안 씀 · 지어�
   assert.equal(b.ok, true, JSON.stringify(b.hits ?? b));
   const sent = w.fetches[0].body;
   const sys = sent.system_instruction.parts[0].text;
-  assert.match(sys.split('\n')[0], /ai-write-newsletter-2026-12-22-a$/);
+  assert.match(sys.split('\n')[0], /ai-write-newsletter-2026-12-22-b$/);
   for (const s of ['"주요 일정"(e)', '"소식 카드"(c)', '"자료 글"(s)', '"메모"(m)', '"물음 답"(a)', '이번 달', '지어내지 않는다', '합니다체', '양해해 주세요', 'card 0']) assert.ok(sys.includes(s), s);
   const data = JSON.parse(sent.contents[0].parts[0].text.split('\n')[1]);
   assert.deepEqual(Object.keys(data), ['틀', '걸음', '센터', '소식지 달', '주요 일정', '소식 카드', '자료 글', '메모']);
@@ -371,4 +375,116 @@ test('소식지 · 가리기 · 이름 물음: 전화 · 학생 이름은 가려
   assert.equal(w2.begins.length, 0);
   const ok = await call(w2, withData({ cards: [{ title: '민준이가 만든 게시판', desc: '' }] }, { name_answers: { names: [], not_names: c.suspects.map((s) => s.text) } }));
   assert.equal(ok.ok, true, JSON.stringify(ok));
+});
+
+// ── PR 310 채점 감점 고침(2026-12-22 -b): 알맹이 낱말 대조 · 한 칸 한 문장 · 긴 물음 다듬기 · 실적 표현 ─────────────
+
+const runShape = (mut, data, over) => {
+  const r = LIVE_SHAPE();
+  mut(r.draft);
+  return call(world({ env: LIVE, live: () => geminiOk(r) }), data ? withData(data, over) : req(over));
+};
+
+test('소식지 · 알맹이 낱말 대조: 단 근거 줄에 없는 참가비 · 장소 · 준비물 · 교통 · 마감 · 효과는 아무 근거 번호를 달아도 막고, 그 낱말이 든 줄을 달면 통과', async () => {
+  for (const [text, words] of [
+    ['특강 참가비는 따로 받지 않습니다.', ['참가비']],
+    ['특강은 강당에서 진행합니다.', ['강당']],
+    ['특강에는 필기구와 교재를 챙겨 주세요.', ['필기구', '교재']],
+    ['특강으로 성적이 오릅니다.', ['성적']],
+    ['특강은 선착순으로 마감합니다.', ['선착순', '마감']],
+    ['특강 날에는 셔틀을 운행합니다.', ['셔틀']],
+  ]) {
+    const b = await runShape((d) => (d.news[0].sentences[1] = { text, from: ['s1'] }));
+    assert.equal(b.ok, false, text);
+    assert.deepEqual(
+      b.hits.filter((h) => h.rule === 'nl_unsupported_fact').map((h) => [h.where, h.match, h.level]),
+      words.map((w) => ['news1', w, 'block']),
+      text,
+    );
+  }
+  const source = `${DATA.source}\n\n겨울방학 특강 참가비는 따로 받지 않습니다.`;
+  const wrongLine = await runShape((d) => (d.news[0].sentences[1] = { text: '특강 참가비는 따로 받지 않습니다.', from: ['s1'] }), { source });
+  assert.ok(rules(wrongLine).includes('nl_unsupported_fact'), '자료에 있어도 그 낱말이 없는 줄(s1)을 달면 막는다');
+  const rightLine = await runShape((d) => (d.news[0].sentences[1] = { text: '특강 참가비는 따로 받지 않습니다.', from: ['s3'] }), { source });
+  assert.equal(rightLine.ok, true, JSON.stringify(rightLine.hits));
+  // 사실 낱말이 아닌 알맹이 낱말은 경고(노란 확인)만 — 낱말을 돌려준다
+  const warn = await runShape((d) => (d.news[0].sentences[1] = { text: '특강은 로봇 코딩 중심으로 진행합니다.', from: ['s1'] }));
+  assert.equal(warn.ok, true, JSON.stringify(warn.hits));
+  assert.deepEqual(
+    warn.checks.hits.filter((h) => h.rule === 'nl_unsupported').map((h) => [h.where, h.match, h.level]),
+    [
+      ['news1', '로봇', 'warn'],
+      ['news1', '코딩', 'warn'],
+    ],
+  );
+});
+
+test('소식지 · 한 칸 한 문장: 한 칸에 두 문장이면 nl_one_sentence, 문장 수 한도는 칸 수가 아니라 실제 문장 수로 센다', async () => {
+  const two = await runShape((d) => (d.news[0].sentences = [{ text: '겨울방학 동안 개념 복습 특강을 엽니다. 특강은 개념 복습 중심으로 진행합니다.', from: ['c1'] }]));
+  assert.equal(two.ok, false);
+  assert.deepEqual(
+    two.hits.filter((h) => h.rule === 'nl_one_sentence').map((h) => [h.where, h.match]),
+    [['news1', '2문장']],
+  );
+  const packed = await runShape((d) =>
+    d.news[0].sentences.push({ text: '특강은 개념 복습 중심으로 진행합니다. 특강은 개념 복습 중심으로 진행합니다.', from: ['s1'] }),
+  );
+  assert.ok(packed.hits.some((h) => h.rule === 'length' && h.where === 'news1' && h.match === '4문장'), JSON.stringify(packed.hits));
+  const intro = await runShape((d) => (d.intro[1].text = '자습실 운영 소식도 함께 담았습니다. 겨울방학 특강 소식도 담았습니다. 자습실 소식도 담았습니다.'));
+  assert.ok(intro.hits.some((h) => h.rule === 'length' && h.where === 'intro' && h.match === '4문장'), JSON.stringify(intro.hits));
+});
+
+test('소식지 · 긴 물음: 80자 넘는 물음 · 30자 넘는 고르는 답은 버리지 않고 낱말 · 문장 끝에서 다듬는다', async () => {
+  const longQ = '겨울방학 특강을 안내할 때 학부모님께 가장 먼저 알리고 싶은 점이 무엇인지, 특강의 목표와 대상, 수업 방식 가운데 어떤 내용을 앞에 두면 좋을지 알려 주세요.';
+  const longC = '수업 방식과 대상 학년을 먼저 알리고 목표는 뒤에 둡니다';
+  assert.ok([...longQ].length > 80 && [...longC].length > 30);
+  const w = world({ env: LIVE, live: () => geminiOk({ questions: [{ text: longQ, choices: [longC, '특강 목표'] }] }) });
+  const b = await call(w, req());
+  assert.equal(b.ok, true, JSON.stringify(b));
+  assert.equal(b.kind, 'questions');
+  assert.equal(b.questions.length, 1);
+  const q = b.questions[0];
+  assert.equal(q.id, 'q1');
+  assert.ok([...q.text].length <= 80 && [...q.text].length >= 40, q.text);
+  assert.ok(longQ.startsWith(q.text), '앞에서부터 남긴다');
+  assert.ok(longQ[q.text.length] === ' ', '낱말 가운데서 자르지 않는다');
+  assert.equal(q.choices.length, 2);
+  assert.ok([...q.choices[0]].length <= 30 && longC.startsWith(q.choices[0]) && longC[q.choices[0].length] === ' ', q.choices[0]);
+  assert.equal(q.choices[1], '특강 목표');
+});
+
+test('소식지 · 실적 표현: "서울대 진학생을 배출했습니다" · "수상자"는 본사 · 합격 · 실적 낱말이 없어도 look_results 로 막는다', async () => {
+  for (const [text, match] of [
+    ['겨울방학 특강에서 서울대 진학생을 배출했습니다.', '서울대'],
+    ['겨울방학 특강에서 경시대회 수상자가 나왔습니다.', '수상자'],
+  ]) {
+    const b = await runShape((d) => (d.news[0].sentences[1] = { text, from: ['s1'] }));
+    assert.equal(b.ok, false, text);
+    assert.ok(b.hits.some((h) => h.rule === 'look_results' && h.match === match), JSON.stringify(b.hits));
+  }
+});
+
+// ── PR 314 채점 막는 것 1 · 감점 고침 ─────────────
+
+test('소식지 · 실적 표현은 단 근거 줄에 없는 실적 주장만: 근거 줄을 옮긴 "서울대공원" · "의대 입시 전략", 낱말 조각 "수상한"은 통과, 근거 줄에 없는 "의대에 간 학생"은 막음', async () => {
+  const source = `${DATA.source}\n\n서울대공원으로 현장 체험을 갑니다.\n\n의대 입시 전략 설명회를 엽니다.`;
+  for (const [text, from] of [
+    ['서울대공원으로 현장 체험을 갑니다.', ['s3']],
+    ['의대 입시 전략 설명회를 엽니다.', ['s4']],
+    ['특강에서는 수상한 점을 찾아 다시 풉니다.', ['s1']],
+  ]) {
+    const b = await runShape((d) => (d.news[0].sentences[1] = { text, from }), { source });
+    assert.equal(b.ok, true, `${text} ${JSON.stringify(b.hits)}`);
+  }
+  const claim = await runShape((d) => (d.news[0].sentences[1] = { text: '의대에 간 학생이 많습니다.', from: ['s4'] }), { source });
+  assert.ok(claim.hits.some((h) => h.rule === 'look_results' && h.match === '의대'), JSON.stringify(claim.hits));
+});
+
+test('소식지 · 낱말 조각 · 붙여 쓴 두 문장: "효과적으로" · "상승하는"은 사실 낱말이 아니고, "엽니다.자습실도" 처럼 띄어쓰기 없이 이은 두 문장도 nl_one_sentence', async () => {
+  for (const text of ['특강은 개념을 효과적으로 복습합니다.', '특강은 온도가 상승하는 까닭을 복습합니다.']) {
+    const b = await runShape((d) => (d.news[0].sentences[1] = { text, from: ['s1'] }));
+    assert.deepEqual(rules(b).filter((r) => r === 'nl_unsupported_fact'), [], `${text} ${JSON.stringify(b.hits)}`);
+  }
+  const glued = await runShape((d) => (d.news[0].sentences[1] = { text: '특강을 엽니다.자습실도 엽니다.', from: ['s1'] }));
+  assert.ok(glued.hits.some((h) => h.rule === 'nl_one_sentence' && h.match === '2문장'), JSON.stringify(glued.hits));
 });

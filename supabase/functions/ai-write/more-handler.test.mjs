@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CENTER_MISC_PROMPT_VERSION, MODEL, PROMPT_VERSION, readConfig } from './config.ts';
-import { FAKE_PASS_GENERAL } from './fake.ts';
+import { FAKE_PASS_EVENT, FAKE_PASS_GENERAL } from './fake.ts';
 import { aiTextCheck } from '../_shared/ai-guard.ts';
 import { toneGuard, handle } from './handler.ts';
 import { CENTER_MISC_LIMITS } from './look-request.ts';
@@ -416,4 +416,125 @@ test('index.ts: 글 확인에서 분류(category)를 읽고, 앞선 물음 기�
   const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
   assert.match(src, /select\('center_id,template,category,photo_checks:template_data->photo_checks'\)/);
   assert.match(src, /\.in\('template', \['class_look', 'study_note', 'center_misc'\]\)/);
+});
+
+// ── 지어낸 사실 · 실적 표현(PR 310 채점 감점 — 숫자 없는 사실 · "서울대 진학생 배출") ─────────────
+
+test('일반 공지 · 사실 검사: 메모에 없는 참가비 · 장소 · 셔틀은 unsupported_fact, "서울대 진학생 배출" · "수상자"는 result_claim 으로 막고, 메모에 있으면 통과', async () => {
+  const withLine = (line) => ({ ...FAKE_PASS_GENERAL, paragraphs: [...FAKE_PASS_GENERAL.paragraphs, line] });
+  const run = async (line, memo) => {
+    const w = world({ env: LIVE, live: () => geminiOk(withLine(line)) });
+    const b = await call(w, gReq(memo ? { memo } : {}));
+    return { w, b };
+  };
+  for (const [line, ...words] of [
+    ['보강 참가비는 따로 받지 않습니다.', '참가비'],
+    ['보강은 강당에서 이어 갑니다.', '강당'],
+    ['보강 날에는 셔틀버스를 운행합니다.', '셔틀', '버스'],
+    ['보강은 선착순으로 받습니다.', '선착순'],
+  ]) {
+    const { w, b } = await run(line);
+    assert.equal(b.reason, 'rejected', line);
+    assert.deepEqual(
+      b.hits.filter((h) => h.rule === 'unsupported_fact').map((h) => [h.field, h.match, h.level, h.sentence]),
+      words.map((word) => ['body', word, 'block', line]),
+    );
+    assert.equal(w.finishes[0].p_outcome, 'rejected');
+  }
+  const ok = await run('보강 참가비는 따로 받지 않습니다.', '[가짜] 시설 점검으로 하루 쉽니다. 보강 참가비는 따로 받지 않습니다.');
+  assert.equal(ok.b.ok, true, JSON.stringify(ok.b.hits));
+  for (const [line, word] of [
+    ['우리 센터는 서울대 진학생을 꾸준히 배출했습니다.', '서울대'],
+    ['지난해 경시대회 수상자가 나왔습니다.', '수상자'],
+    ['많은 학생을 배출한 센터입니다.', '학생을 배출'],
+  ]) {
+    const { b } = await run(line);
+    assert.equal(b.reason, 'rejected', line);
+    assert.ok(b.hits.some((h) => h.rule === 'result_claim' && h.match.startsWith(word.slice(0, 2))), `${line} ${JSON.stringify(b.hits)}`);
+  }
+  // 과학 낱말 "배출"은 사람 낱말이 앞에 없으면 실적이 아니다
+  const sci = await run('환기로 이산화탄소를 배출합니다.');
+  assert.equal(sci.b.ok, true, JSON.stringify(sci.b.hits));
+});
+
+test('이모저모 · 사실 검사: 근거 줄 · 메모에 없는 장소 · 비용은 look_unsupported_fact, 실적 표현은 look_results 로 막는다', async () => {
+  const run = async (sentence) => {
+    const reply = miscFakeReply({ step: 'first', photoCount: 3, m: ['m1'], p: [], a: [], memo: '' });
+    reply.draft.steps[0].sentences[0].text = sentence;
+    const w = world({ env: LIVE, live: () => geminiOk(reply) });
+    return call(w, mReq({ memo: '[가짜] 색종이로 창문을 꾸몄습니다' }));
+  };
+  const base = await run('창문에 종이 장식을 붙여 교실을 꾸몄습니다.');
+  assert.equal(base.ok, true, JSON.stringify(base.hits));
+  const place = await run('체육관에서 무료로 창문 장식을 만들었습니다.');
+  assert.equal(place.ok, false);
+  assert.deepEqual(
+    place.hits.filter((h) => h.rule === 'look_unsupported_fact').map((h) => h.match),
+    ['무료', '체육관'],
+  );
+  const claim = await run('창문 장식 대회 수상자를 축하했습니다.');
+  assert.equal(claim.ok, false);
+  assert.ok(claim.hits.some((h) => h.rule === 'look_results' && h.match === '수상자'), JSON.stringify(claim.hits));
+});
+
+// ── PR 314 채점 막는 것 1: 실적 표현은 "실적 주장"만 — 입력에 있는 대학 · 의대 낱말 · 낱말 속 조각은 막지 않는다 ─────────────
+
+const EVENT_LIVE = { ...LIVE, AI_WRITE_TEMPLATES: 'class_open,general_notice,center_misc,event_notice' };
+const eReq = (topics) => ({ template: 'event_notice', center_id: 'songdo', post_id: null, data: { kind: 'briefing', topics }, memo: '' });
+const eventWith = (line) => ({ ...FAKE_PASS_EVENT, paragraphs: [...FAKE_PASS_EVENT.paragraphs, line] });
+
+test('실적 표현 잘못 막힘 없음: 설명회 주제 "의대 입시 전략" · "서울대 수시 전형"을 옮긴 글, 일반 공지 "서울대공원" · "회의대로"는 통과', async () => {
+  for (const [topics, line] of [
+    [['의대 입시 전략', '수시 준비'], '의대 입시 전략과 수시 준비를 차례로 살핍니다.'],
+    [['서울대 수시 전형 이해'], '서울대 수시 전형의 짜임을 살핍니다.'],
+  ]) {
+    const w = world({ env: EVENT_LIVE, live: () => geminiOk(eventWith(line)) });
+    const b = await call(w, eReq(topics));
+    assert.equal(b.ok, true, `${line} ${JSON.stringify(b.hits ?? b)}`);
+  }
+  for (const [memo, line] of [
+    ['[가짜] 서울대공원 현장 체험학습 안내', '서울대공원으로 현장 체험을 갑니다.'],
+    ['[가짜] 학부모 회의대로 자습실 운영 시간을 바꿉니다', '학부모 회의대로 자습실 운영 시간을 바꿉니다.'],
+    ['[가짜] 경시대회 수상자 시상식 안내', '경시대회 수상자 시상식을 엽니다.'],
+  ]) {
+    const w = world({ env: LIVE, live: () => geminiOk({ ...FAKE_PASS_GENERAL, paragraphs: [...FAKE_PASS_GENERAL.paragraphs, line] }) });
+    const b = await call(w, gReq({ memo }));
+    assert.equal(b.ok, true, `${line} ${JSON.stringify(b.hits ?? b)}`);
+  }
+});
+
+test('실적 주장 여덟 꼴은 입력에 없으면 막는다(result_claim) — 주제에 "의대"가 있어도 "의대에 간 학생"은 막음', async () => {
+  for (const [line, match] of [
+    ['우리 센터는 서울대 진학생을 꾸준히 배출했습니다.', '진학생'],
+    ['지난해 경시대회 수상자가 나왔습니다.', '수상자'],
+    ['올해도 합격생이 많았습니다.', '합격생'],
+    ['많은 학생이 명문대에 진학했습니다.', '명문대'],
+    ['대회에서 입상했습니다.', '입상했'],
+    ['뛰어난 인재를 배출한 센터입니다.', '인재를 배출'],
+    ['연세대 · 고려대에 진학했습니다.', '연세대'],
+    ['수학 올림피아드에서 금상을 받았습니다.', '금상을 받'],
+  ]) {
+    const w = world({ env: LIVE, live: () => geminiOk({ ...FAKE_PASS_GENERAL, paragraphs: [...FAKE_PASS_GENERAL.paragraphs, line] }) });
+    const b = await call(w, gReq());
+    assert.equal(b.reason, 'rejected', line);
+    assert.ok(b.hits.some((h) => h.rule === 'result_claim' && h.match === match && h.sentence === line), `${line} ${JSON.stringify(b.hits)}`);
+  }
+  const w = world({ env: EVENT_LIVE, live: () => geminiOk(eventWith('의대에 간 학생이 많습니다.')) });
+  const b = await call(w, eReq(['의대 입시 전략']));
+  assert.equal(b.reason, 'rejected');
+  assert.ok(b.hits.some((h) => h.rule === 'result_claim' && h.match === '의대'), JSON.stringify(b.hits));
+});
+
+test('이모저모: "서울대공원에서 동물을 관찰" · "수상한 숫자를 찾아 검산"은 실적 · 사실 걸림 없이 통과, 문제 속 낱말(버스 노선 · 효과적으로)도 통과', async () => {
+  for (const sentence of ['서울대공원에서 동물을 관찰했습니다.', '수상한 숫자를 찾아 검산했습니다.', '버스 노선도로 가장 짧은 길을 찾았습니다.', '개념을 효과적으로 정리했습니다.']) {
+    const reply = miscFakeReply({ step: 'first', photoCount: 3, m: ['m1'], p: [], a: [], memo: '' });
+    reply.draft.steps[0].sentences[0].text = sentence;
+    const w = world({ env: LIVE, live: () => geminiOk(reply) });
+    const b = await call(w, mReq({ memo: '[가짜] 색종이로 창문을 꾸몄습니다' }));
+    assert.deepEqual(
+      (b.hits ?? []).filter((h) => h.level === 'block').map((h) => `${h.rule}:${h.match}`),
+      [],
+      sentence,
+    );
+  }
 });

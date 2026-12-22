@@ -62,6 +62,10 @@ import { fakeFetch } from './fake.ts';
 import { callGemini, type GeminiResult, type Usage } from './gemini.ts';
 import { fail, forLog, INPUT_LOG_MAX_BYTES, jsonBytes, toneGuard, type AdminRow, type Deps, type FinishArgs, type HandlerResult } from './handler.ts';
 import { listSuspects, maskOutputText } from './look-check.ts';
+import { fitText } from './look-request.ts';
+
+/** 화면에 가는 물음 · 고르는 답 길이(머리말 표의 80자 · 30자) */
+const NL_QUESTION_OUT = { text: 80, choice: 30 } as const;
 import { NAME_CONFIRM_DRAFT } from './look-handler.ts';
 import { checkNewsletter, newsletterText, parseNewsletterOutput, type NlHit } from './newsletter-check.ts';
 import { newsletterRequestBody } from './newsletter-prompt.ts';
@@ -187,7 +191,21 @@ export async function handleNewsletter(a: NewsletterArgs): Promise<HandlerResult
       listMasked += r.masked;
       return r.text;
     };
-    const questions = out.questions.map((q) => ({ id: q.id, text: mk(q.text), choices: q.choices.map(mk).filter(Boolean) }));
+    // 가린 뒤 화면 길이(물음 80자 · 고르는 답 30자)로 낱말 · 문장 끝에서 다듬는다(PR 304 fitText — 버리지 않음, PR 310 채점 감점 −1).
+    // 다듬어 비면(띄어쓰기 없는 긴 글) 그 물음 · 답만 뺀다. 고르는 답이 하나만 남으면 고르는 답 없이(0개 또는 2~4개)
+    const avoid = [...m.names, ...m.asked];
+    const questions = out.questions
+      .map((q) => {
+        const choices = q.choices.map((c) => fitText(mk(c), NL_QUESTION_OUT.choice, avoid)).filter(Boolean);
+        return { text: fitText(mk(q.text), NL_QUESTION_OUT.text, avoid), choices: choices.length === 1 ? [] : choices };
+      })
+      .filter((q) => q.text !== '')
+      .map((q, i) => ({ id: `q${i + 1}`, ...q }));
+    if (questions.length === 0) {
+      await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: null, p_error_code: 'bad_output_shape', p_http_status: result.status, ...tokens });
+      deps.log('ai_bad_output_shape');
+      return fail('error', 'bad_output_shape', { run_id: runId, tries_left: triesLeft, masked: m.masked });
+    }
     const listNames = listSuspects([], questions, [...m.names, ...m.asked], m.notNames);
     await finish({
       p_outcome: 'passed',
