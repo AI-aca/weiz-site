@@ -2,8 +2,12 @@
 -- 묶음 PG 되돌림 — supabase/photo-guard-notice.sql 을 되돌린다.
 --
 -- ** 운영 DB 에서 실행하지 않았다(묶음 PG 를 적용한 뒤 되돌릴 때만 쓴다). **
---   되돌리면: post_edit_guard 가 묶음 ER(supabase/edit-requests.sql)의 모양으로 돌아간다 — 사진 가림 기록 검사는 센터 이야기 글만.
---   글 · 수정 요청 · 사진 · 활동 로그는 그대로다(함수 하나만 바꾼다). 묶음 ER 이 없는 DB 면 아무것도 바꾸지 않고 55000 으로 멈춘다.
+--   되돌리면:
+--     * 처음 확인 요청 · 공개 길의 사진 관문(트리거 posts_photo_guard)과 새 함수(photo_guard_body_urls · photo_guard_checks · photo_guard_ai_cover ·
+--       photo_guard_whub · posts_photo_guard)를 지운다.
+--     * 옛 사진 목록(표 photo_guard_kept)을 지운다 — 다시 적용하면 그때의 posts 로 새로 적는다(그 사이 들어온 사진도 옛 사진이 된다).
+--     * post_edit_guard 가 묶음 ER(supabase/edit-requests.sql)의 모양으로 돌아간다 — 사진 가림 기록 검사는 센터 이야기 글만.
+--   글 · 수정 요청 · 사진 · 활동 로그는 그대로다. 묶음 ER 이 없는 DB 면 아무것도 바꾸지 않고 55000 으로 멈춘다.
 --   사용법: SQL Editor 에 붙여넣고 Run(begin … commit 한 거래). 다시 실행해도 안전하다.
 -- =====================================================================
 begin;
@@ -17,6 +21,13 @@ begin
   end if;
 end
 $p$;
+drop trigger if exists posts_photo_guard on public.posts;
+drop function if exists public.posts_photo_guard();
+drop function if exists public.photo_guard_body_urls(text);
+drop function if exists public.photo_guard_checks(jsonb);
+drop function if exists public.photo_guard_ai_cover(text);
+drop function if exists public.photo_guard_whub(text, text);
+drop table if exists public.photo_guard_kept;
 -- 묶음 ER 의 post_edit_guard 그대로(supabase/edit-requests.sql 과 글자 그대로 같다 — photo-guard-notice-pglite.test.mjs 가 확인)
 create or replace function public.post_edit_guard(p_cur jsonb, p_pv jsonb, p_evv jsonb, p_step text) returns void
 language plpgsql stable security definer set search_path = public, pg_temp as $g$
