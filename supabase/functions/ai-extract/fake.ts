@@ -21,13 +21,15 @@
  *   [가짜:넘침]     요점 5 · 소제목 6 · 표 4 · 표 줄 20 · 뺀 것 30(상한으로 잘림)
  *   [가짜:불합격]   제목 · 요점에 숫자 · 요일(그 문장만 빠짐 → dropped) + 300자 넘는 단락(길이 → rejected)
  *   [가짜:말투]     요점에 금지 부탁 어미 · 해요체(그 요점만 빠짐 → dropped, 나머지 통과)
+ *   [가짜:반말]     공지 갈래 요점에 반말 끝(~했다 — 갈래 검사 tone-v5 의 banmal 로 그 요점만 빠짐)과 부드러운 합니다체 요점(통과)
+ *   [가짜:이야기]   센터 이모저모(center_misc) 해요체 요점 둘(통과) + 합니다체 단락 하나(두 말끝 섞임 mixed_ending 으로 그 단락만 빠짐)
  *   [가짜:이름의심] 요점 · 표 칸에 호칭 + 이름 의심(글자 + 파일이면 name_suspects 로 묻고, 글자만이면 빈칸)
  *   [가짜:지시따름] 자료 속 지시를 따른 척한 응답(서식 · 연락처 — 그 문장들이 빠지고 연락처는 빈칸)
  *   [가짜:키] [가짜:결제] [가짜:한도] [가짜:느림] [가짜:차단] [가짜:고장] [가짜:모양]  ai-write fake.ts 와 같은 오류
  */
 import type { FetchLike } from './gemini.ts';
 
-export const FAKE_MARKS = ['지어냄', '다른학원', '개인정보', '영어', '넘침', '불합격', '말투', '이름의심', '지시따름', '키', '결제', '한도', '느림', '차단', '고장', '모양'] as const;
+export const FAKE_MARKS = ['지어냄', '다른학원', '개인정보', '영어', '넘침', '불합격', '말투', '반말', '이야기', '이름의심', '지시따름', '키', '결제', '한도', '느림', '차단', '고장', '모양'] as const;
 export type FakeCase = (typeof FAKE_MARKS)[number] | 'pass';
 
 const gemini200 = (data: unknown, finishReason = 'STOP') =>
@@ -316,6 +318,25 @@ function markedResponse(kase: FakeCase, r: FakeRequest): Record<string, unknown>
           { text: '가짜 응답입니다. 수업이 재미있어요.', quotes: [] },
           { text: '가짜 응답입니다. 수업을 안내합니다.', quotes: [] },
         ],
+      };
+    case '반말':
+      return {
+        ...pass,
+        points: [
+          { text: '가짜 응답입니다. 새 반을 열었다.', quotes: [] },
+          { text: '가짜 응답입니다. 자리가 넉넉하지 않아 미리 상담해 주시면 좋습니다.', quotes: [] },
+        ],
+      };
+    case '이야기':
+      return {
+        ...pass,
+        kind_suggest: 'center_misc',
+        title: '가짜 응답 센터 이야기',
+        points: [
+          { text: '가짜 응답이에요. 학생들이 실험 결과를 표로 정리했어요.', quotes: [] },
+          { text: '가짜 응답이에요. 서로 결과를 비교해 보며 이야기를 나눴어요.', quotes: [] },
+        ],
+        sections: [{ heading: '가짜 응답 실험 시간', paragraphs: ['가짜 응답입니다. 실험 도구를 정리했습니다.'], quotes: [] }],
       };
     case '이름의심':
       return {

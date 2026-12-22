@@ -33,10 +33,10 @@ import { aiTextCheck, maskInput, type AiCheckResult, type AiField, type AiLimits
 import { findBanned } from '../_shared/content-rules.ts';
 import { emailPattern, phonePattern, rrnPattern } from '../_shared/privacy-patterns.ts';
 import { hasBidiControl, stripHidden } from '../_shared/text-guard.ts';
-import { findExaggeration, stripToneHidden, toneCheck } from '../_shared/tone.ts';
+import { findExaggeration, stripToneHidden, toneCheck, type ToneGenre } from '../_shared/tone.ts';
 import { EXTRACT_LIMITS as L, isKind, isTextSource, type Kind, type SourceType } from './config.ts';
 import { checkClaim, readMemo, type ClaimField, type GuessKind } from './memo-rules.ts';
-import { CLASS_KEYS, EVENT_KEYS } from './prompt.ts';
+import { CLASS_KEYS, EVENT_KEYS, genreOfKind } from './prompt.ts';
 
 // ── 모양 ─────────────────────────────────────────────
 
@@ -535,11 +535,15 @@ export const HEAD_LABEL_MAX = 12;
 
 const FIELD_NAME: Readonly<Record<AiField, TextHit['field']>> = { title: 'title', summary: 'points', heading: 'heading', body: 'body' };
 
-/** 문장 하나의 말투 걸림(ai-write toneGuard 의 막는 걸림과 같음: 해요체 · 금지 부탁 어미 · 과장 낱말). 없으면 null */
-export function toneBlockOf(text: string): { rule: string; match: string; why: string } | null {
+/**
+ * 문장 하나의 말투 걸림(ai-write toneGuard 의 막는 걸림과 같음 — tone-v5 갈래 검사). 없으면 null.
+ * 공지 갈래(notice): 해요체 · 금지 부탁 어미 · 반말 · 명령투 · 과장 낱말. 센터 이야기 갈래(story): 해요체는 통과, 나머지는 같다.
+ * 갈래는 kind_suggest 로 고른다(prompt.ts genreOfKind — 지시문 [문체]와 같은 기준). 기본은 공지 갈래.
+ */
+export function toneBlockOf(text: string, genre: ToneGenre = 'notice'): { rule: string; match: string; why: string } | null {
   const t = stripToneHidden(text);
   if (!t.trim()) return null;
-  const tone = toneCheck({ title: '', summary: '', body: t }, { source: 'ai' }).hits.find((h) => h.level === 'block');
+  const tone = toneCheck({ title: '', summary: '', body: t }, { source: 'ai', genre }).hits.find((h) => h.level === 'block');
   if (tone) return { rule: tone.rule, match: tone.match, why: tone.why };
   // 금지 문구와 자리가 겹치는 과장 낱말은 aiTextCheck(banned)가 이미 막는다 — toneGuard 와 같이 뺀다
   const banned = findBanned(t).map((b) => [b.index, b.index + b.match.length] as const);
@@ -549,6 +553,19 @@ export function toneBlockOf(text: string): { rule: string; match: string; why: s
     return { rule: 'exaggeration', match: x.match, why: x.why };
   }
   return null;
+}
+
+/**
+ * 센터 이야기 갈래의 두 말끝 섞임(mixed_ending): 문장 하나씩 보면 잡히지 않아 요점 · 단락을 한 글로 이어 한 번 본다.
+ * toneCheck 가 짚은 적은 쪽(같으면 합니다체 쪽) 문장을 돌려준다 — 그 문장이 든 요점 · 단락을 뺀다. 공지 갈래면 빈 목록(공지는 해요체가 문장마다 걸린다).
+ */
+export function mixedOdd(units: readonly string[], genre: ToneGenre): { sentence: string; match: string; why: string }[] {
+  if (genre !== 'story') return [];
+  const body = units.map((u) => stripToneHidden(u)).filter((u) => u.trim() !== '').join('\n\n');
+  if (!body) return [];
+  return toneCheck({ title: '', summary: '', body }, { source: 'ai', genre })
+    .hits.filter((h) => h.rule === 'mixed_ending' && h.level === 'block')
+    .map((h) => ({ sentence: h.sentence.length === 81 && h.sentence.endsWith('…') ? h.sentence.slice(0, 80) : h.sentence, match: h.match, why: h.why }));
 }
 
 /**
@@ -823,6 +840,15 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
 
   // 문장 하나만 빼기: 제목 · 요점 · 소제목 · 단락을 따로 본다(길이는 빼고 — 길이는 남은 글 전체로 본다)
   const dropped: Dropped[] = [];
+  // 말투 갈래(tone-v5): AI 가 고른 글 종류로 — 지시문 [문체]가 같은 기준으로 말투를 고르게 한다
+  const genre = genreOfKind(kind_suggest);
+  const odd = mixedOdd([...pointsAt.map((p) => p.point.text), ...sectionsAt.flatMap((s) => s.paragraphs.map((p) => p.text))], genre);
+  const oddOf = (text: string): { rule: string; match: string; why: string } | null => {
+    if (!odd.length) return null;
+    const t = stripToneHidden(text);
+    const o = odd.find((x) => t.includes(x.sentence));
+    return o ? { rule: 'mixed_ending', match: o.match, why: o.why } : null;
+  };
   const blockOf = (text: string, field: AiField, notNames: readonly string[] = []): { rule: string; match: string; why: string } | null => {
     const one =
       field === 'heading'
@@ -830,7 +856,8 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
         : { title: field === 'title' ? text : '', summary: field === 'summary' ? text : '', body: field === 'body' ? text : '' };
     const c = notNames.length ? { ...guardCtx, notNames: [...(ctx.notNames ?? []), ...notNames] } : guardCtx;
     const h = aiTextCheck(one, c).hits.find((x) => x.field === field && x.level === 'block' && x.rule !== 'length');
-    return h ? { rule: h.rule, match: h.match, why: h.why } : toneBlockOf(text);
+    if (h) return { rule: h.rule, match: h.match, why: h.why };
+    return toneBlockOf(text, genre) ?? (field === 'summary' || field === 'body' ? oddOf(text) : null);
   };
   const dropOf = (text: string, where: string, b: { rule: string; match: string; why: string }) => {
     const hide = HIDDEN_DROP_RULES.has(b.rule);
