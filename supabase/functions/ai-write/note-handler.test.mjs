@@ -318,10 +318,12 @@ test('자료표 줄 읽기: 화면이 보낸 줄은 칸 길이를 넘으면 그�
   assert.equal(readFact({ ...long, tools: Array(8).fill('색펜') }, 1, true).tools.length, 6);
 });
 
-test('지시: 부탁 · 권유 말끝("~해 보시기 바랍니다" · "~해 보세요") 금지와 "~해 볼 수 있습니다" · 자료표 칸 길이 — 학습노트 · 수업 살펴보기 · 이모저모 모두, 학습노트는 p 번호 꼴', () => {
+test('지시: 부탁 · 권유 말끝("~해 보시기 바랍니다") 금지와 해요체 권유("~해 보세요 · ~하면 도움이 돼요") · 자료표 칸 길이 — 학습노트 · 수업 살펴보기 · 이모저모 모두, 학습노트는 p 번호 꼴', () => {
   for (const [name, text] of [['학습노트', noteInstruction('first')], ['수업 살펴보기', lookInstruction('first')], ['이모저모', miscInstruction('first')]]) {
-    for (const want of ['~해 보시기 바랍니다', '~해 보세요', '~해 볼 수 있습니다', '손글씨 120자']) assert.ok(text.includes(want), `${name}: ${want} 없음`);
+    for (const want of ['~해 보시기 바랍니다', '~해 보세요', '~하면 도움이 돼요', '다정한 해요체', '손글씨 120자']) assert.ok(text.includes(want), `${name}: ${want} 없음`);
+    assert.ok(!text.includes('~해 볼 수 있습니다'), `${name}: 옛 합니다체 권유`);
   }
+  assert.equal(STUDY_NOTE_PROMPT_VERSION, 'ai-write-study-note-2026-12-22-b');
   assert.ok(noteInstruction('first').includes('사진 1 → p1'));
   for (const [name, schema] of [['학습노트', NOTE_SCHEMA_FIRST], ['수업 살펴보기', LOOK_SCHEMA_FIRST], ['이모저모', MISC_SCHEMA_FIRST]]) {
     assert.match(schema.properties.facts.items.properties.handwriting.description, /120자 이내/, `${name}: 응답 모양 설명에 칸 길이`);

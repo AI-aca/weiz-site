@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MODEL, readConfig } from './config.ts';
-import { handle } from './handler.ts';
+import { handle, toneGuard } from './handler.ts';
 
 // 소식지 모듈은 PR 310 에서 새로 생긴 파일이다 — 고치기 전 코드(파일 없음)에서 이 시험 파일이 불러오기 실패가 아니라 단언으로 떨어지게,
 // 정적 import 대신 없으면 빈 모듈로 받는다(PR 310 채점 감점: ERR_MODULE_NOT_FOUND 로 떨어짐). 쓰는 자리에서 assert 로 떨어진다
@@ -175,7 +175,7 @@ test('소식지 · 가짜 충분: 머리말 + 카드마다 제목 · 설명, bod
   assert.deepEqual(b.evidence.filter((e) => e.where === 'news1').flatMap((e) => e.from), ['c1', 'c1']);
   assert.deepEqual(b.checks, { passed: true, hits: [] });
   assert.deepEqual([b.run_id, b.tries_left, b.mode, b.suspects], [77, 2, 'fake', []]);
-  assert.deepEqual([w.begins[0].p_template, w.begins[0].p_prompt_version, w.begins[0].p_model], ['newsletter', 'ai-write-newsletter-2026-12-22-b', MODEL]);
+  assert.deepEqual([w.begins[0].p_template, w.begins[0].p_prompt_version, w.begins[0].p_model], ['newsletter', 'ai-write-newsletter-2026-12-22-c', MODEL]);
   assert.equal(w.finishes[0].p_outcome, 'passed');
   // 기록에 날짜 · 표 · 기간이 없다(요청에서 읽지 않음)
   const logged = JSON.stringify(w.begins[0].p_input_masked);
@@ -229,8 +229,12 @@ test('소식지 · 지시와 자료: 근거 번호 · 날짜 안 씀 · 지어�
   assert.equal(b.ok, true, JSON.stringify(b.hits ?? b));
   const sent = w.fetches[0].body;
   const sys = sent.system_instruction.parts[0].text;
-  assert.match(sys.split('\n')[0], /ai-write-newsletter-2026-12-22-b$/);
-  for (const s of ['"주요 일정"(e)', '"소식 카드"(c)', '"자료 글"(s)', '"메모"(m)', '"물음 답"(a)', '이번 달', '지어내지 않는다', '합니다체', '양해해 주세요', 'card 0']) assert.ok(sys.includes(s), s);
+  assert.match(sys.split('\n')[0], /ai-write-newsletter-2026-12-22-c$/);
+  for (const s of ['"주요 일정"(e)', '"소식 카드"(c)', '"자료 글"(s)', '"메모"(m)', '"물음 답"(a)', '이번 달', '지어내지 않는다', '부드러운 합니다체', '양해 부탁드립니다', 'card 0']) assert.ok(sys.includes(s), s);
+  // 말투 예(오른쪽 — 이렇게 쓴다)는 공지 갈래 검사를 통과한다
+  const goods = [...sys.matchAll(/→ "([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(goods.length >= 2, goods.join(' / '));
+  for (const g of goods) assert.deepEqual(toneGuard({ title: '', summary: '', body: g }, 'notice').blocks, [], g);
   const data = JSON.parse(sent.contents[0].parts[0].text.split('\n')[1]);
   assert.deepEqual(Object.keys(data), ['틀', '걸음', '센터', '소식지 달', '주요 일정', '소식 카드', '자료 글', '메모']);
   assert.deepEqual(

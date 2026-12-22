@@ -264,7 +264,7 @@ test('프롬프트: 첫 줄 표시 · 판, 근거 · 수 · 짧게 규칙, 말�
 });
 
 test('프롬프트 판 b(실제 AI 1판 불합격 뒤): 분량 목표 · 재료 규칙 · 사진 묶음 · [참고] 정확성 · 되묻기 조건 · 말투 경고 낱말이 지시에 있다', () => {
-  assert.equal(CLASS_LOOK_PROMPT_VERSION, 'ai-write-class-look-2026-12-22-a');
+  assert.equal(CLASS_LOOK_PROMPT_VERSION, 'ai-write-class-look-2026-12-22-b');
   const first = lookInstruction('first');
   const text = lookInstruction('answers');
   for (const ins of [first, text]) {
@@ -282,7 +282,7 @@ test('프롬프트 판 b(실제 AI 1판 불합격 뒤): 분량 목표 · 재료 
   }
     // A-6 제목 22 · 요약 58 · docs/19 경고 낱말(통해 → ~하며 · ~로) · 끝말 되풀이
     assert.equal(LOOK_SUMMARY_WANT, 58);
-    for (const w of ['22자 안', '58자 안', '통해(→ ~하며 · ~로)', '및(→ 과/와)', '확인했습니다 · 관찰했습니다 · 정리했습니다']) assert.ok(ins.includes(w), w);
+    for (const w of ['22자 안', '58자 안', '통해(→ ~하며 · ~로)', '및(→ 과/와)', '확인했어요 · 관찰했어요 · 정리했어요', '다정한 해요체']) assert.ok(ins.includes(w), w);
     // A-7 [참고] 정확성 — 어느 단원에나 통하는 지시(특정 단원 낱말 없음)
     assert.ok(ins.includes(LOOK_CONCEPT_RULE));
     for (const w of ['교과서 수준', '눈에 보이는 것과 보이지 않는 것', '"정확히", "항상"']) assert.ok(LOOK_CONCEPT_RULE.includes(w), w);
