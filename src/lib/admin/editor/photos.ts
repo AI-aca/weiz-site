@@ -108,18 +108,20 @@ export interface Photos {
 /**
  * 가리기 창에서 [글로 옮기기]를 고른 그림 상자(글쓰기 · 직접 쓰기 화면의 사진 칸 위): 몇 장인지와 글로 옮기는 길 —
  * AI 가 켜져 있으면 [자료로 만들기] 고리(href), 꺼져 있으면 본문에 직접 적으라는 한 줄.
+ * reader 를 주면(글 만들기 화면 — 그 자리에서 읽기, screens/text-pic-call.ts) 고리 대신 그 안내 · 단추를 넣는다.
  */
-export function textPicNote(n: number, o: { aiOff: boolean; href: string; onClear: () => void }): HTMLElement {
+export function textPicNote(n: number, o: { aiOff: boolean; href: string; onClear: () => void; reader?: { help: HTMLElement; button: HTMLElement } | null }): HTMLElement {
   const t = TEXT_PIC_TEXT;
+  const reader = o.aiOff ? null : (o.reader ?? null);
   return h(
     'section',
     { class: 'adm-return-box', role: 'status', 'data-text-pics': String(n) },
     h('p', { class: 'adm-doc-pics__t' }, t.title(n)),
-    h('p', { class: 'adm-help' }, o.aiOff ? t.off : t.ai),
+    reader ? reader.help : h('p', { class: 'adm-help' }, o.aiOff ? t.off : t.ai),
     h(
       'p',
       { class: 'adm-help' },
-      o.aiOff ? null : h('a', { class: 'adm-btn', href: o.href, 'data-text-pics-link': '' }, t.link),
+      reader ? reader.button : o.aiOff ? null : h('a', { class: 'adm-btn', href: o.href, 'data-text-pics-link': '' }, t.link),
       ' ',
       h('button', { type: 'button', class: 'adm-btn', 'data-text-pics-clear': '', onclick: o.onClear }, t.clear),
     ),
