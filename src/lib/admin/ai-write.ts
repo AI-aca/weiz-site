@@ -340,7 +340,8 @@ function sentenceAt(t: string, index: number): string {
 export function toneGuard(draft: AiDraft): { blocks: AiHitView[]; warns: AiHitView[] } {
   const sections = Array.isArray(draft.sections) ? draft.sections : null;
   const body = sections ? sections.map((s) => s.text).join('\n\n') : draft.body;
-  const tone = toneCheck({ title: draft.title, summary: draft.summary, body }, { source: 'ai' });
+  // 이 화면 재검사는 공지 틀(학급개설 · 설명회 · 일반 공지 · 입시정보)만 거친다 — 서버 toneGuard 기본 갈래와 같은 'notice'(docs/19 0절). 사진 틀은 ./ai-look.ts 가 서버 판정을 읽는다
+  const tone = toneCheck({ title: draft.title, summary: draft.summary, body }, { source: 'ai', genre: 'notice' });
   const pick = (level: 'block' | 'warn') =>
     tone.hits.filter((h) => h.level === level).map((h): AiHitView => ({ rule: h.rule, field: h.field, sentence: h.sentence, match: h.match, why: h.why, level }));
   const fields: { field: AiField; value: string }[] = [
