@@ -79,10 +79,22 @@ const topic = (w: string): string => {
   return c >= 0 && c < 11172 && c % 28 !== 0 ? '은' : '는';
 };
 
+/** 자료로 만들기 → 글 만들기 한 줄 걸음의 앞 세 걸음(열쇠는 글 만들기 걸음과 겹치지 않게 mf-) */
+export const MF_FLOW_KEYS = ['mf-input', 'mf-kind', 'mf-check'] as const;
+
+/**
+ * 자료로 만들기와 넘어간 글 만들기 화면이 같은 걸음 표시를 쓴다(최종 걸어 보기 1222 G5 — 두 벌이던 "5단계" · "5단계 중 2단계").
+ * 자료 넣기 · 무엇을 만들까 · 확인 + 글 만들기 걸음에서 틀 고르기를 뺀 것(자료로 만들기가 틀을 정한다).
+ */
+export function flowSteps<T extends { key: string; label: string }>(write: readonly T[]): { key: string; label: string }[] {
+  return [...MF_FLOW_KEYS.map((key, i) => ({ key, label: MF_TEXT.steps[i] })), ...write.filter((s) => s.key !== 'pick').map((s) => ({ key: s.key, label: s.label }))];
+}
+
 export const MF_TEXT = {
   title: '자료로 만들기',
   intro: '메모 · 텍스트 · 워드 · 한글 · PDF · 사진을 넣으면 AI 가 글 종류를 고르고 칸을 채웁니다. 자료에 있는 값만 넣고, 짐작한 값은 노란 칸으로 보입니다.',
-  steps: ['자료 넣기', '무엇을 만들까', '확인', '미리보기', '확인 요청'],
+  /** 이 화면의 세 걸음. 뒤 걸음(주요 정보 · 만들기 · 미리보기 · 확인 요청)은 글 만들기 화면 것을 그대로 잇는다(flowSteps) */
+  steps: ['자료 넣기', '무엇을 만들까', '확인'],
   file: '파일 고르기',
   fileHelp: '워드(.docx) · 한글(.hwp · .hwpx) · 텍스트(.txt) · PDF · 사진(JPG · PNG · WEBP), 10MB까지.',
   photo: '사진/캡처',

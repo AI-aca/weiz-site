@@ -54,7 +54,7 @@ import { draftKey, loadDraft, shouldOffer, writeKey } from '../editor/draft';
 import { HANDOFF_CATEGORY, HANDOFF_CATEGORIES, HANDOFF_TEXT, handoffText, putHandoff, type HandoffCategory } from '../make-from-handoff';
 import { sourceView, type SourceView } from '../editor/source-view';
 import { EMPTY_EVENT_FORM } from '../post-event-input';
-import { MISC, mountWriteFrom } from './write';
+import { MISC, mountWriteFrom, stepsFor } from './write';
 import { PASS_MEMO_MAX, PASS_TEXT, admissionFrom, lessonFrom, passCut, passSource } from '../make-from-pass';
 import { joinTexts } from '../make-from-files';
 import { maskMemo } from '../ai-write';
@@ -76,6 +76,7 @@ import {
   extractFacts,
   fieldAt,
   fieldLabel,
+  flowSteps,
   gateLabel,
   gateWhere,
   isGated,
@@ -191,6 +192,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
 
   function steps(): HTMLElement {
     const at = st.stage === 'input' ? 0 : st.stage === 'kind' ? 1 : 2;
+    // 넘어간 글 만들기 화면과 같은 한 줄 걸음(G5). 틀을 아직 모르면 만들기 걸음이 있는 틀로 본다(만들기 걸음이 없는 것은 소식지뿐)
+    const list = flowSteps(stepsFor(ctx.isOwner, st.stage === 'input' ? MISC : st.template));
     return h(
       'ol',
       {
@@ -198,14 +201,15 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         'aria-label': `${MF_TEXT.title} 단계`,
         'data-step-nav': '',
       },
-      MF_TEXT.steps.map((label, i) =>
+      list.map((s, i) =>
         h(
           'li',
           {
             'data-done': i < at,
             'aria-current': i === at ? 'step' : undefined,
+            'data-step': s.key,
           },
-          label,
+          s.label,
           i < at ? h('span', { class: 'sr-only' }, ' (끝남)') : null,
         ),
       ),

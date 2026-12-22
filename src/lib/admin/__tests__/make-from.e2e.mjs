@@ -395,8 +395,16 @@ test('360px .docx → 이 기기에서 글자만 보냄 · 자유 글 → 일반
   assert.ok(Number(await omitted.getAttribute('data-mf-omitted')) > 0, '글에 넣지 않은 것 목록이 없음');
   await omitted.locator('summary').click();
   await checkScreen(page, '③ 워드 확인 360', 360);
+  // 최종 걸어 보기 1222 G5: 자료로 만들기와 넘어간 글 만들기 화면이 같은 한 줄 걸음(두 벌 아님)
+  const FLOW = ['자료 넣기', '무엇을 만들까', '확인', '주요 정보', '만들기', '미리보기', '확인 요청'];
+  const navNow = () => page.locator('[data-step-nav] li').evaluateAll((els) => els.map((e) => [e.firstChild.textContent, e.hasAttribute('data-done'), e.getAttribute('aria-current') === 'step']));
+  assert.deepEqual((await navNow()).map((x) => x[0]), FLOW);
+  assert.deepEqual((await navNow()).map((x) => x[2]), [false, false, true, false, false, false, false], '확인 걸음이 지금');
   await page.locator('[data-mf-next]').click();
   await page.locator('[data-write-step="info"]').waitFor();
+  assert.deepEqual((await navNow()).map((x) => x[0]), FLOW, '글 만들기 화면 걸음이 자료로 만들기와 다름');
+  assert.deepEqual((await navNow()).map((x) => [x[1], x[2]]), [[true, false], [true, false], [true, false], [false, true], [false, false], [false, false], [false, false]]);
+  assert.equal(await page.locator('[data-step-title]').textContent(), '7단계 중 4단계 주요 정보');
   const body = await page.locator('[data-write-step="info"] [data-field="body"]').inputValue();
   assert.ok(body.includes('| 주 | 읽을 책 |'), body);
   // 미리보기 → 확인 요청
@@ -1841,6 +1849,8 @@ test('360px ① 수업 살펴보기 · 학습노트: "어떤 수업" 은 자료 
   const cases = [
     ['class_look', '[가짜] 자석으로 철가루 무늬 보기\n아이들이 무늬를 그렸습니다.', '[가짜] 자석으로 철가루 무늬 보기', /"어떤 수업이었나요\?" 칸은 자료에서 채웠습니다/],
     ['class_look', `[가짜] ${'긴 수업 이름 '.repeat(10)}\n둘째 줄`, '', /"어떤 수업이었나요\?" 한 줄은 AI 가 채우지 않습니다\. \[다음\]을 누르기 전에 직접 넣어 주세요/],
+    // PR #321 재채점 D2: 첫 줄이 인사 · 안내 문장이면 채우지 않고 알림(방문자 상자에 인사말이 가지 않게)
+    ['class_look', '[가짜] 안녕하세요, 이번 주 수업 사진 보내 드립니다.\n물의 상태 변화 실험을 했습니다.', '', /"어떤 수업이었나요\?" 한 줄은 AI 가 채우지 않습니다/],
     ['study_note', '[가짜] 중2 함수 오답노트\n풀이를 다시 적었습니다.', null, /"이 노트의 좋은 점은 무엇인가요\?" 한 줄은 AI 가 채우지 않습니다/],
   ];
   for (const [kind, memo, want, note] of cases) {

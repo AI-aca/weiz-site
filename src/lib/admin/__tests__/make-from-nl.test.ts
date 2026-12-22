@@ -12,6 +12,7 @@ import { MF_NL_TEXT, nlFromExtract, pickMonth, scheduleKindOf, scheduleKindRead 
 import { MF_CLASS_TEXT, classTableIndexes, findClassTable, findClassTables, readClassTable, withoutClassTables } from '../make-from-classes.ts';
 import { ASK_MAX, CLASS_REQUIRED, askLines, beforeAsks, missingAsks, tooThin } from '../make-from-ask.ts';
 import * as ask from '../make-from-ask.ts';
+import * as mfRead from '../make-from-read.ts';
 import { MF_FIX_TEXT } from '../make-from-check.ts';
 import { fillAsks, withAskedLines } from '../make-from-check.ts';
 import { generalFacts, generalKindFrom, generalTodos, noticeKindOf } from '../make-from-read.ts';
@@ -347,4 +348,12 @@ test('③ 빠진 칸 (필수)/(선택)은 글 만들기 화면 · 검사와 같�
   assert.equal(kindOf!(missingAsks(readExtracted({}), 'general_notice').items), 'optional');
   const T = MF_FIX_TEXT as unknown as Record<string, string>;
   assert.match(T.missingHelpMixed ?? '', /\(필수\) 칸은 .*\(선택\) 칸은 넣지 않아도/);
+});
+
+test('걸음 표시 한 벌: 자료로 만들기 세 걸음 + 글 만들기 걸음(틀 고르기 뺌)을 두 화면이 같이 쓴다(최종 걸어 보기 1222 G5)', () => {
+  const flowSteps = (mfRead as Record<string, unknown>).flowSteps as ((w: { key: string; label: string }[]) => { key: string; label: string }[]) | undefined;
+  assert.equal(typeof flowSteps, 'function');
+  const write = [{ key: 'pick', label: '틀 고르기' }, { key: 'info', label: '주요 정보' }, { key: 'make', label: '만들기' }, { key: 'preview', label: '미리보기' }, { key: 'request', label: '공개' }];
+  assert.deepEqual(flowSteps!(write).map((s) => s.label), ['자료 넣기', '무엇을 만들까', '확인', '주요 정보', '만들기', '미리보기', '공개']);
+  assert.deepEqual(flowSteps!(write).slice(0, 3).map((s) => s.key), ['mf-input', 'mf-kind', 'mf-check']);
 });
