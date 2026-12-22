@@ -299,7 +299,14 @@ export function nlSources(d: MaskedNewsletter): NlSource[] {
   return out;
 }
 
-/** aiTextCheck allowTerms: 숫자 · 학년 · 학사 낱말은 근거 줄에 같은 글자가 있을 때만(날짜 · 수량 모양은 있어도 막는다 — ai-guard.ts) */
+/** 일정 줄에서 사람이 쓴 글만(제목 · 대상 · 메모). 갈래 이름(NL_KIND_LABEL — "개강·종강")은 사람이 고른 칸이지 쓴 말이 아니다 */
+const eventOwnText = (e: NlEvent) => [e.title, e.target, e.note].filter(Boolean).join(" / ");
+
+/**
+ * aiTextCheck allowTerms: 숫자 · 학년 · 학사 낱말은 근거 줄에 같은 글자가 있을 때만(날짜 · 수량 모양은 있어도 막는다 — ai-guard.ts).
+ * 일정 줄은 갈래 이름을 빼고 맞댄다(PR 325 채점 — 개강 일정만 넣은 달에 갈래 이름 "개강·종강"의 "종강"이 허용되었다). 근거 번호 맞대기(nlSources)는 갈래 이름을 그대로 둔다.
+ */
 export function nlAllowTerms(d: MaskedNewsletter): AllowSource[] {
-  return nlSources(d).map((s) => ({ source: s.label, text: s.text, fromReference: s.ref }));
+  const own = new Map<string, string>(d.events.flatMap((e, i) => (e.title ? [[`e${i + 1}`, eventOwnText(e)] as const] : [])));
+  return nlSources(d).map((s) => ({ source: s.label, text: own.get(s.id) ?? s.text, fromReference: s.ref }));
 }
