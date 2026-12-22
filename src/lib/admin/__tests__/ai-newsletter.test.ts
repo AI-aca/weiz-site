@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NL_AI_LIMITS, NL_AI_TEXT, applyNews, buildNlRequest, introWithImages, nlAnswers, nlHasMaterial, readNlResponse } from '../ai-newsletter.ts';
+import { NL_AI_LIMITS, NL_AI_TEXT, applyNews, buildNlRequest, introHandText, introWithImages, nlAnswers, nlHasMaterial, readNlResponse } from '../ai-newsletter.ts';
 import { emptyCard, emptyNl, type NlInput } from '../editor/newsletter.ts';
 
 const input = (): NlInput => ({
@@ -79,4 +79,13 @@ test('introWithImages: [이 문장 쓰기]는 머리말 글만 바꾸고 넣어 
   assert.deepEqual(introWithImages('새 머리말', '[이미지 1]\r\n'), { body: '새 머리말\n\n[이미지 1]', kept: 1 });
   assert.doesNotMatch(NL_AI_TEXT.introHelp, /인사/, '서버는 인사말을 쓰지 않는다');
   assert.equal(NL_AI_TEXT.keptImages(2), '머리말 칸의 사진 줄 2개([이미지 n])는 머리말 뒤에 그대로 두었습니다.');
+});
+
+test('머리말 손글 — 사진 줄 · 빈 줄만 있으면 묻지 않고, 글이 있으면 바꾸기 전에 묻고 한 번 되돌린다(PR #315 채점 권고)', () => {
+  assert.equal(introHandText(''), '');
+  assert.equal(introHandText('[이미지 1]\r\n\r\n  [이미지 2]  \n'), '', '사진 줄만');
+  assert.equal(introHandText('[가짜] 손으로 쓴 머리말\r\n\r\n[이미지 1]'), '[가짜] 손으로 쓴 머리말');
+  assert.match(NL_AI_TEXT.replaceAsk, /바꾸겠습니까\?$/);
+  assert.ok(NL_AI_TEXT.replaceAsk.includes(`[${NL_AI_TEXT.undo}]`), '되돌리기 단추 이름을 그대로 알림');
+  for (const t of [NL_AI_TEXT.replaceAsk, NL_AI_TEXT.undone, NL_AI_TEXT.undoAsk]) assert.doesNotMatch(t, /(해요|어요|아요|에요|예요|죠)[.?!]?$/);
 });

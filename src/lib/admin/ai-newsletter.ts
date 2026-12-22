@@ -226,6 +226,17 @@ export async function callNl(supabase: SupabaseClient, request: NlAiRequest, wai
  * [이 문장 쓰기]의 머리말: AI 머리말로 바꾸되, 이미 넣어 둔 사진 줄([이미지 n] — 사진 칸 [본문에 넣기])은 잃지 않게 머리말 뒤에 그대로 둔다
  * (붙어 있던 줄은 붙인 채로 — 사진 묶음 · 따로 놓기가 바뀌지 않게). PR #315 채점 −2.
  */
+/**
+ * 머리말 칸에 손으로 쓴 글(사진 줄 [이미지 n] 을 뺀 글, 앞뒤 빈칸 정리). [이 문장 쓰기]가 바꿀 글이 있는지 — 있고 AI 머리말과 다르면 먼저 묻는다(PR #315 채점 권고 1)
+ */
+export function introHandText(body: string): string {
+  return body
+    .split(/\r?\n/)
+    .filter((line) => !isImageRef(line.trim()))
+    .join('\n')
+    .trim();
+}
+
 export function introWithImages(intro: string, body: string): { body: string; kept: number } {
   const groups: string[][] = [];
   let run: string[] = [];
@@ -304,6 +315,11 @@ export const NL_AI_TEXT = {
   useNames: '이름이 아닙니다 — 이 문장 쓰기',
   used: (c: number, a: number) => `머리말과 소식 카드 ${c + a}개(${a ? `새 카드 ${a}개 포함` : '기존 카드'})에 넣었습니다. 아래 칸에서 고칠 수 있습니다.`,
   dropped: (n: number) => `카드가 15개를 넘어 소식 ${n}개는 넣지 않았습니다.`,
+  /** 머리말 칸에 손으로 쓴 글이 있을 때 [이 문장 쓰기] 전에 묻는다(PR #315 채점 권고 1) */
+  replaceAsk: '머리말 칸에 쓴 글이 AI 머리말로 바뀝니다(소식 카드도 AI 문장으로 채웁니다). 바꾼 뒤 [넣기 전으로 되돌리기]로 한 번 되돌릴 수 있습니다. 바꾸겠습니까?',
+  undo: '넣기 전으로 되돌리기',
+  undone: '머리말과 소식 카드를 AI 문장을 넣기 전으로 되돌렸습니다.',
+  undoAsk: 'AI 문장을 넣은 뒤 머리말 · 소식 카드에서 고친 것도 넣기 전으로 돌아갑니다. 되돌리겠습니까?',
   /** 머리말 칸에 넣어 둔 사진 줄을 남겼다(introWithImages) */
   keptImages: (n: number) => `머리말 칸의 사진 줄 ${n}개([이미지 n])는 머리말 뒤에 그대로 두었습니다.`,
   rejected: '자동 검사에 걸려 넣지 않았습니다. [다시 만들기]를 누르거나 머리말 · 카드 설명을 직접 쓰세요.',

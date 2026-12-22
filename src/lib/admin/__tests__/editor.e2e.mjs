@@ -33,6 +33,7 @@ import { slowFnScenarios } from './slow-fn.e2e.mjs';
 import { draftOrphanScenarios } from './draft-orphans.e2e.mjs';
 import { photoReplaceScenarios } from './photo-replace.e2e.mjs';
 import { docPhotoScenarios } from './doc-photos.e2e.mjs';
+import { textPicScenarios } from './text-pic.e2e.mjs';
 import { inShard, parseShard } from './editor-shard.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
@@ -844,6 +845,8 @@ async function main() {
     // 원장님 확인 대기 미리보기 [크게 보기](flow-fix-d (나), review-big.e2e.mjs, 캡처 reports/review-big/)
     await group('review-big', () => reviewBigScenarios({ scenario, newPage, ref, base: BASE }));
     await group('doc-photos', () => docPhotoScenarios({ scenario, newPage, ref, base: BASE }));
+    // 직접 올린 [글로 옮기기] 그림을 그 자리에서 읽기(원장님 요구 2026-12-22, text-pic.e2e.mjs, 캡처 reports/text-pic/)
+    await group('text-pic', () => textPicScenarios({ scenario, newPage, ref, base: BASE }));
   } finally {
     await browser.close();
     server.kill();

@@ -282,6 +282,21 @@ export function docImagesLine(r: DocImagesResult): string {
   return left.length ? `${head} 뺀 것: ${left.join(' · ')}.` : head;
 }
 
+/** 화면 한 줄: PDF 속 그림(pdf-images.ts) — PDF 는 통째로 AI 가 읽으므로 꺼낸 그림은 사진 후보로만 */
+export function pdfImagesLine(r: DocImagesResult): string {
+  const s = r.skipped;
+  const left = [
+    s.format ? `꺼내지 못한 그림 ${s.format}장` : '',
+    s.tiny ? `아주 작은 그림(기호 · 선) ${s.tiny}장` : '',
+    s.big ? `${DOC_IMAGE_LIMITS.maxBytes / 1024 / 1024}MB 넘는 그림 ${s.big}장` : '',
+    s.many ? `${DOC_IMAGE_LIMITS.count}장을 넘는 그림 ${s.many}장` : '',
+  ].filter(Boolean);
+  const head = r.images.length
+    ? `PDF 속 그림 ${r.images.length}장을 꺼냈습니다. PDF 는 그대로 AI 가 읽고, 꺼낸 그림은 다음 화면(글 만들기) 사진 칸에서 사진 후보로 고를 수 있습니다(${DOC_PHOTO_NOT_TO}). 고른 그림은 얼굴 가리기를 거쳐 올라갑니다.`
+    : 'PDF 속에서 사진 후보로 쓸 그림을 찾지 못했습니다. PDF 는 그대로 AI 가 읽습니다.';
+  return left.length ? `${head} 뺀 것: ${left.join(' · ')}.` : head;
+}
+
 /** 글 만들기 화면의 사진 후보 상자(screens/write.ts docPhotoBox) */
 export const DOC_PHOTO_TEXT = {
   /** n = 쓸 수 있는 그림 수(열 수 없는 그림은 세지 않는다 — 전체 돌아보기 1221 고치면 좋은 것 3) */

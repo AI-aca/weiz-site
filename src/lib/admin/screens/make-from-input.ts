@@ -17,7 +17,7 @@ import type { AdminContext } from '../boot';
 import { h, uid } from '../dom';
 import { DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
 import { HWP_ERROR_TEXT } from '../hwp-extract';
-import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImagesLine, extractDocImages, pickDocReads, type DocImagesResult } from '../doc-images';
+import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImagesLine, extractDocImages, pdfImagesLine, pickDocReads, type DocImagesResult } from '../doc-images';
 import { runExtract } from '../file-extract';
 import { ENCODING_LABEL, TEXT_DECODE_MESSAGE, cutText, decodeText } from '../text-decode';
 import { MAX_EDGE, resizeImage } from '../media';
@@ -141,7 +141,7 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
 });
 
 /** 얼굴 자동 찾기(가리기 창과 같은 도구 — ../editor/mask/detect.ts). 찾으면 true, 없으면 false, 찾기가 실패하거나 늦으면 null */
-async function faceIn(blob: Blob): Promise<boolean | null> {
+export async function faceIn(blob: Blob): Promise<boolean | null> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), FACE_WAIT_MS);
   try {
@@ -213,7 +213,7 @@ export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: 
 const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
 
 /** 파일 → base64(머리 "data:…;base64," 뗀 것) */
-function toBase64(blob: Blob): Promise<string> {
+export function toBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ''));
@@ -251,7 +251,28 @@ async function invoke(ctx: AdminContext, body: Record<string, unknown>, waitMs: 
   }
 }
 
-async function callExtract(ctx: AdminContext, body: Record<string, unknown>): Promise<MfResult> {
+/** 서버 판 확인(AI · 기록 없음 — 탭마다 한 번 기억). 글 만들기 화면의 그림 글자 읽기(text-pic-call.ts)도 같이 쓴다 */
+export async function readLevel(ctx: AdminContext): Promise<ServerLevel> {
+  try {
+    const v = sessionStorage.getItem(LEVEL_KEY);
+    if (v === 'new' || v === 'old' || v === 'off') return v;
+  } catch {
+    // 저장소를 못 쓰면 매번 확인
+  }
+  const r = await invoke(ctx, {}, PROBE_WAIT_MS);
+  const level = serverLevel(r.raw);
+  // 응답 본문이 있을 때만 기억한다(끊김 · 늦음은 다음에 다시 확인)
+  if (r.raw && typeof r.raw === 'object') {
+    try {
+      sessionStorage.setItem(LEVEL_KEY, level);
+    } catch {
+      // 저장소를 못 쓰면 기억하지 않음
+    }
+  }
+  return level;
+}
+
+export async function callExtract(ctx: AdminContext, body: Record<string, unknown>): Promise<MfResult> {
   const r = await invoke(ctx, body, AI_WAIT_MS);
   if (r.status !== null) return readExtractResponse(r.raw, r.status);
   return { kind: 'failed', reason: r.timedOut ? 'timeout' : 'error', message: r.timedOut ? MF_FAIL.timeout : MF_FAIL.error };
@@ -313,25 +334,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   }
 
   async function probe(): Promise<void> {
-    let level: ServerLevel | null = null;
-    try {
-      const v = sessionStorage.getItem(LEVEL_KEY);
-      if (v === 'new' || v === 'old' || v === 'off') level = v;
-    } catch {
-      // 저장소를 못 쓰면 매번 확인
-    }
-    if (!level) {
-      const r = await invoke(ctx, {}, PROBE_WAIT_MS);
-      level = serverLevel(r.raw);
-      // 응답 본문이 있을 때만 기억한다(끊김 · 늦음은 다음에 다시 확인)
-      if (r.raw && typeof r.raw === 'object') {
-        try {
-          sessionStorage.setItem(LEVEL_KEY, level);
-        } catch {
-          // 저장소를 못 쓰면 기억하지 않음
-        }
-      }
-    }
+    const level = await readLevel(ctx);
     if (level === st.level) return;
     st.level = level;
     if (!root.querySelector('[data-mf-stage="input"]') || st.busy) return;
@@ -430,6 +433,18 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
         if (stale()) return;
         add({ ...docxChosen(id, f, doc.text, doc.stats, doc.warnings, max), pics });
       }
+    } else if (p.kind === 'pdf') {
+      // PDF 속 그림(사진 후보 — ../pdf-images.ts): PDF 는 그대로 통째로 AI 가 읽고, 꺼낸 그림은 AI 에 다시 보내지 않는다
+      const token = ++pickSeq;
+      if (rules() === 'old') st.items = [];
+      st.picking = f.name;
+      host.draw();
+      announcer.textContent = MF_TEXT.picking(f.name);
+      const { extractPdfImages } = await import('../pdf-images');
+      const pics = await extractPdfImages(new Uint8Array(await f.arrayBuffer()));
+      if (token !== pickSeq) return;
+      st.picking = null;
+      add({ id, name: f.name, size: f.size, kind: 'pdf', file: f, pics });
     } else {
       add({ id, name: f.name, size: f.size, kind: p.kind, file: f });
     }
@@ -595,7 +610,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       c.replaced ? h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-replaced': '' }, MF_TEXT.replaced(c.replaced)) : null,
       c.note ? h('p', { class: 'adm-help', 'data-mf-chosen-note': '' }, c.note) : null,
       c.warnings?.length ? h('ul', { class: 'adm-help', 'data-mf-chosen-warn': String(c.warnings.length) }, c.warnings.map((w) => h('li', {}, w))) : null,
-      c.pics && (c.pics.images.length || c.images) ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, docImagesLine(c.pics)) : null,
+      c.pics && (c.pics.images.length || c.images || c.kind === 'pdf') ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, c.kind === 'pdf' ? pdfImagesLine(c.pics) : docImagesLine(c.pics)) : null,
       c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, MF_FILES_TEXT.docImages) : null,
       c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, MF_TEXT.hwpSkip) : null,
       h('p', { class: 'adm-help', 'data-mf-chosen-send': '' }, (c.kind === 'docx' || c.kind === 'hwp') && rules() === 'new' && c.pics?.images.length ? MF_TEXT.docPicsNote(c.kind === 'docx' ? '워드' : '한글') : c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? MF_TEXT.txtNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
@@ -892,7 +907,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     // 얼굴을 찾은 그림은 보내지 않고(사람 사진 — 사진 후보로 가려 올린다), 찾기가 실패한 그림도 보내지 않는다
     if (lvl === 'new' && texts) {
       for (const c of items) {
-        const imgs = c.pics?.images ?? [];
+        // PDF 는 통째로 보낸다 — 꺼낸 그림(사진 후보)은 다시 보내지 않는다
+        const imgs = c.kind === 'pdf' ? [] : (c.pics?.images ?? []);
         const room = MF_LIMITS.filesWithText - out.length;
         if (!imgs.length || room <= 0) continue;
         for (const i of pickDocReads(imgs, room)) {

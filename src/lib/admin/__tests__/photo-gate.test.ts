@@ -77,6 +77,16 @@ test('photoGate: 대표 이미지는 기록 있는 사진 중에서만(따로 �
     const r = photoGate({ type: 'notice', template: 'general_notice', images: [], cover_url: bad, template_data: null });
     assert.equal(!r.ok && r.code, 'cover', bad);
   }
+  // PR #312 채점 권고 1: 옛 AI 대표(ai- 없는 posts/{연도}/{uuid}.webp)를 단 공지 · 입시정보는 다시 만들라는 문구(막는 것은 그대로)
+  for (const tpl of [['notice', 'general_notice'], ['admission', 'admission_info']] as const) {
+    const r = photoGate({ type: tpl[0], template: tpl[1], images: [], cover_url: url(9), template_data: null });
+    assert.equal(!r.ok && r.code, 'cover');
+    assert.equal(!r.ok && r.message, PHOTO_GATE_TEXT.coverOld);
+  }
+  assert.match(PHOTO_GATE_TEXT.coverOld, /예전에 만든 AI 대표 이미지라면 대표 이미지를 뺀 뒤 \[AI 대표 이미지 만들기\]로 다시 만들어/);
+  // 옛 꼴이 아닌 바깥 그림 · 센터 이야기는 지금 문구 그대로
+  assert.equal((photoGate({ type: 'notice', template: 'general_notice', images: [], cover_url: 'https://example.com/a.webp', template_data: null }) as { message: string }).message, PHOTO_GATE_TEXT.cover);
+  assert.equal((photoGate({ type: 'story', template: null, images: [], cover_url: url(9), template_data: null }) as { message: string }).message, PHOTO_GATE_TEXT.cover);
   // 센터 이야기는 AI 대표 꼴이어도 받지 않는다
   assert.equal(photoGate({ type: 'story', template: null, images: [], cover_url: aiUrl, template_data: null }).ok, false);
   const nCover = photoGate({ type: 'notice', template: 'event_notice', images: [img(1)], cover_url: url(1), template_data: null });
