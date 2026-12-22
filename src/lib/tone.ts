@@ -67,6 +67,14 @@ export const ENDINGS = {
   soft: ['~해 주시면 좋습니다', '~하시면 편합니다', '~하실 수 있습니다'],
   /** 금지 부탁 어미 가운데 이 말 뒤의 "부탁드립니다(드려요)"만 허용(공지에서 흔하고 자연스러운 양해 · 협조 말) */
   allowRequest: ['양해', '협조'],
+  /**
+   * 허용 꼴은 닫혀 있다: 문장이 "양해 · 협조"로 시작하거나, 그 바로 앞 낱말이 allowRequestAfterWord(홀로 선 낱말 "~어려운 점 · 이 부분")이거나
+   * allowRequestAfterJosa 로 끝난다("~점검에 · ~확인에도"). "관심과 협조 · 참여, 협조 · 많은 양해 · 적극적인 협조"는 막는다
+   */
+  allowRequestAfterWord: ['점', '부분'],
+  allowRequestAfterJosa: ['에도', '에'],
+  /** 이 홍보 낱말이 같은 문장의 "부탁드립니다" 앞에 있으면 양해 · 협조여도 막는다 */
+  allowRequestPromo: ['관심', '참여', '신청', '성원', '문의'],
   /** 쓰지 않는 부탁 어미(AI 문장이면 걸림) */
   forbidRequest: [
     '~해 주시기 바랍니다',
@@ -639,6 +647,30 @@ const commandRa = (w: string) => {
   const code = w.charCodeAt(w.length - 2) - HANGUL_BASE;
   return code >= 0 && code < 11172 && code % 28 === 0 && COMMAND_RA_VOWELS.has(Math.floor(code / 28) % 21);
 };
+/** 받침이 ㅆ 인 글자(했 · 있 · 었 · 였)인가 */
+const ssangFinal = (c: string) => {
+  const code = c.charCodeAt(0) - HANGUL_BASE;
+  return code >= 0 && code < 11172 && code % 28 === 20;
+};
+/** "~다"로 끝나는 명사(반말 아님): 낱말이 이 말이거나 이 말로 끝난다("바다 · 앞바다 · 판다") */
+const NOUN_DA = ['바다', '판다', '소다', '사이다', '레이다', '람다'];
+/** "~해"로 끝나는 명사(반말 아님) */
+const NOUN_HAE: ReadonlySet<string> = new Set(['해', '올해', '새해', '지난해', '그해', '첫해', '매해', '이해', '오해', '피해', '방해', '손해', '견해', '재해', '수해', '침해', '저해', '동해', '서해', '남해']);
+/** 권유 "~자"(하자 · 보자 · 다니자 · 챙기자): 앞이 이 동사 줄기. "의자 · 숫자 · 상자 · 기자"는 아니다 */
+const PROPOSE_JA_RE = /(?:하|보|가|다니|풀|읽|먹|쓰|찾|놀|듣|켜|지키|두|챙기|나누|씻|걷|뛰|만들|모이|살피|외우|익히|쉬|기다리)자$/u;
+/**
+ * 반말 · 명령투 끝 낱말인가: ~했다 · ~한다(명사 "바다 · 판다"는 빼고) · ~하라 · ~해라 · ~하시오 · ~해("올해 · 이해"는 빼고)
+ * · ~했어 · ~했지 · ~했네(ㅆ 받침 + 어 · 지 · 네) · ~거든 · ~하자 · ~다니자
+ */
+const banmalWord = (w: string) => {
+  if (w.length < 2) return false;
+  if (BANMAL_WORD_RE.test(w)) return !NOUN_DA.some((n) => w.endsWith(n));
+  if (commandRa(w)) return true;
+  const last = w[w.length - 1];
+  if (last === '해') return !NOUN_HAE.has(w);
+  if ((last === '어' || last === '지' || last === '네') && ssangFinal(w[w.length - 2])) return true;
+  return w.endsWith('거든') || PROPOSE_JA_RE.test(w);
+};
 
 /**
  * 문장 끝 낱말과 꼴. 뒤에서부터 훑어(정규식 $ 없이) 긴 문장에서도 글 길이에 비례한다.
@@ -654,7 +686,7 @@ function sentenceEnd(s: string): { kind: EndKind; word: string; key: string; at:
   if (word.endsWith('주세요')) return { kind: 'request', word, key: '', at: b };
   if (word.endsWith('니다') || word.endsWith('니까')) return { kind: 'formal', word, key: word.slice(-4), at: b };
   if (haeyoAt(word, s, e)) return { kind: 'haeyo', word, key: word.slice(-3), at: b };
-  if (word.length >= 2 && (BANMAL_WORD_RE.test(word) || commandRa(word))) return { kind: 'banmal', word, key: '', at: b };
+  if (banmalWord(word)) return { kind: 'banmal', word, key: '', at: b };
   if (word === '것') {
     // "~할 것." — 앞 낱말이 ㄹ 받침으로 끝나면 명령투
     let p = b;
@@ -710,9 +742,22 @@ const REQUEST_RES: readonly RegExp[] = [
   /(?<![가-힣])[가-힣]{0,12}?시(?:기를?|길)\s{0,3}바(?:랍니다|라며|라요|래요|랍니까)/gu,
   /부탁\s{0,3}(?:드립니다|드려요|합니다|해요|드리겠습니다|드리며|드릴게요|드릴께요)/gu,
 ];
-/** 허용하는 "부탁드립니다": 바로 앞이 ENDINGS.allowRequest 낱말(+ 를 · 을 · 도)이다("양해 부탁드립니다 · 협조를 부탁드립니다") */
-const ALLOW_REQUEST_BEFORE = new RegExp(`(?<![가-힣])(?:${ENDINGS.allowRequest.join('|')})(?:를|을|도)?\\s{0,3}$`, 'u');
-const allowedRequest = (s: string, at: number, match: string) => /^부탁\s{0,3}드(?:립니다|려요)$/u.test(match) && ALLOW_REQUEST_BEFORE.test(s.slice(Math.max(0, at - 12), at));
+/**
+ * 허용하는 "부탁드립니다 · 부탁드려요"(닫힌 꼴, docs/19 0-5): 부탁 앞 글자가
+ *   (문장 첫머리 | ENDINGS.allowRequestAfterWord 낱말 · allowRequestAfterJosa 로 끝나는 낱말 + 띄어쓰기) + 양해 · 협조(+ 를 · 을) 뿐이고,
+ *   그 앞에 홍보 낱말(ENDINGS.allowRequestPromo)이 없다.
+ * "많은 관심과 협조 · 참여와 협조 · 신청과 양해 · 관심 및 협조 · 참여, 협조 · 많은 양해 · 적극적인 협조"는 꼴 밖이라 막는다.
+ */
+const ALLOW_REQUEST_FORM = new RegExp(
+  `^[\\s"'“‘(\\[]*(?:[^,，]*?(?:(?<![가-힣])(?:${ENDINGS.allowRequestAfterWord.join('|')})|[가-힣](?:${ENDINGS.allowRequestAfterJosa.join('|')}))\\s{1,3})?(?:${ENDINGS.allowRequest.join('|')})(?:를|을)?\\s{0,3}$`,
+  'u',
+);
+const ALLOW_REQUEST_PROMO = new RegExp(`(?:${ENDINGS.allowRequestPromo.join('|')})`, 'u');
+const allowedRequest = (s: string, at: number, match: string) => {
+  if (!/^부탁\s{0,3}드(?:립니다|려요)$/u.test(match)) return false;
+  const before = s.slice(0, at);
+  return ALLOW_REQUEST_FORM.test(before) && !ALLOW_REQUEST_PROMO.test(before);
+};
 // 문어체 "~해 주십시오 · ~하십시오"(경고)
 const REQUEST_FORMAL_RE = /(?<![가-힣])(?:[가-힣]{0,11}[해어아여]\s)?[가-힣]{0,12}?십시오/gu;
 

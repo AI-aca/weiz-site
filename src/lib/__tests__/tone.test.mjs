@@ -872,11 +872,56 @@ test('갈래: "양해 · 협조 부탁드립니다"만 허용 — 다른 "부탁
   for (const s of ['승강기 이용이 어려운 점 양해 부탁드립니다.', '양해를 부탁드립니다.', '주차 질서 유지에 협조를 부탁드립니다.']) {
     for (const ctx of [AIC, NOTICE]) assert.deepEqual(blocksOf({ body: s }, ctx), [], s);
   }
-  assert.deepEqual(blocksOf({ body: '공사 소리가 날 수 있어요. 많은 양해 부탁드려요.' }, STORY), [], '이야기 갈래의 해요체 꼴');
+  assert.deepEqual(blocksOf({ body: '공사 소리가 날 수 있어요. 소리가 나는 점 양해 부탁드려요.' }, STORY), [], '이야기 갈래의 해요체 꼴');
   for (const s of ['참여 부탁드립니다.', '양해를 부탁드리겠습니다.', '양해를 부탁합니다.', '양해해 주시기 바랍니다.', '협조하시기 바랍니다.', '불양해 부탁드립니다.']) {
     assert.ok(blocksOf({ body: s }, NOTICE).some((x) => x.startsWith('request_ending')), s);
   }
   assert.deepEqual([...ENDINGS.allowRequest], ['양해', '협조']);
+});
+
+test('부탁 허용은 닫힌 꼴(PR 318 채점 B1): 불편 · 변경에 대한 "~점 양해 · ~에 협조"만 통과, 홍보 낱말과 이은 꼴은 막음(갈래 없는 옛 검사도 같음)', () => {
+  // 통과해야 할 꼴 8가지
+  const PASS = [
+    ['승강기 이용이 어려운 점 양해 부탁드립니다.', NOTICE],
+    ['계단을 이용하셔야 하는 점 양해를 부탁드립니다.', NOTICE],
+    ['공사로 소음이 생기는 부분 양해 부탁드립니다.', NOTICE],
+    ['안전 점검에 협조 부탁드립니다.', NOTICE],
+    ['출입 확인에도 협조를 부탁드립니다.', NOTICE],
+    ['양해 부탁드립니다.', NOTICE],
+    ['승강기 점검 시간에는 계단 이용에 협조 부탁드립니다.', NOTICE],
+    ['수업 시간이 바뀐 점 양해 부탁드려요.', STORY],
+  ];
+  for (const [s, ctx] of PASS) {
+    assert.deepEqual(blocksOf({ body: s }, ctx), [], s);
+    if (ctx === NOTICE) assert.deepEqual(blocksOf({ body: s }, AIC), [], `갈래 없음: ${s}`);
+  }
+  // 채점이 깬 문장 + 같은 꼴
+  const BLOCK = [
+    '많은 관심과 협조 부탁드립니다.',
+    '많은 참여와 협조 부탁드립니다.',
+    '많은 신청과 양해 부탁드립니다.',
+    '관심 및 협조 부탁드립니다.',
+    '참여, 협조 부탁드립니다.',
+    '많은 양해 부탁드립니다.',
+    '성원과 양해 부탁드립니다.',
+    '적극적인 협조 부탁드립니다.',
+    '신청에 협조 부탁드립니다.',
+    '문의에 협조 부탁드립니다.',
+    '설명회에 관심 가져 주신 점 양해 부탁드립니다.',
+  ];
+  for (const s of BLOCK) {
+    for (const ctx of [AIC, NOTICE]) assert.ok(blocksOf({ body: s }, ctx).some((x) => x.startsWith('request_ending')), s);
+  }
+  assert.ok(blocksOf({ body: '공사 소리가 날 수 있어요. 많은 양해 부탁드려요.' }, STORY).some((x) => x.startsWith('request_ending')), '많은 양해(해요체)');
+});
+
+test('반말 · 명령투(PR 318 채점): ~해 · ~하자 · ~했어 · ~했지 · ~했네 · ~거든도 두 갈래에서 막고, "바다 · 판다 · 올해 · 감자 · 의자"로 끝난 문장은 반말이 아님', () => {
+  for (const s of ['모두 계단으로 다니자.', '같이 하자.', '계단을 이용해.', '어제 발표했어.', '다 끝냈지.', '잘 했네.', '바빴거든.']) {
+    for (const ctx of [NOTICE, STORY]) assert.ok(blocksOf({ body: s }, ctx).some((x) => x.startsWith('banmal')), `${s} ${ctx.genre}`);
+  }
+  for (const s of ['장소는 바다.', '그림 속 동물은 판다.', '목표는 올해.', '오늘 간식은 감자.', '책상 옆은 의자.']) {
+    for (const ctx of [NOTICE, STORY]) assert.ok(!blocksOf({ body: s }, ctx).some((x) => x.startsWith('banmal')), `${s} ${ctx.genre}`);
+  }
 });
 
 test('갈래: 사실 · 실적 · 이름 쪽 말투 규칙은 갈래와 관계없이 같다(호칭 · 과장 · 느낌표 · 원장 문구)', () => {

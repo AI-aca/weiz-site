@@ -248,6 +248,26 @@ test('실제 AI 응답 G2: 원래 막던 부탁 어미는 양해 문장이어도
   }
 });
 
+test('실제 AI 응답 G2: 홍보 낱말을 양해 · 협조와 이어 붙인 "부탁드립니다"는 막힌다(PR 318 채점 B1 — 서버 handle)', async () => {
+  for (const s of ['많은 관심과 협조 부탁드립니다.', '많은 참여와 협조 부탁드립니다.', '많은 신청과 양해 부탁드립니다.', '관심 및 협조 부탁드립니다.', '많은 양해 부탁드립니다.']) {
+    const { b } = await g2Call(g2With(s));
+    assert.equal(b.reason, 'rejected', s);
+    assert.deepEqual(blocksOf(b), ['request_ending'], s);
+  }
+  for (const s of ['승강기 이용이 어려운 점 양해 부탁드립니다.', '승강기 점검 시간에는 계단 이용에 협조 부탁드립니다.']) {
+    const { b } = await g2Call(g2With(s));
+    assert.equal(b.ok, true, `${s} ${(b.hits ?? []).map((h) => `${h.rule}:${h.match}`).join(', ')}`);
+  }
+});
+
+test('일반 공지(서버 handle): 반말 "~하자 · ~해"로 끝난 문장은 막힌다(PR 318 채점)', async () => {
+  for (const s of ['모두 계단으로 다니자.', '계단을 이용해.']) {
+    const { b } = await g2Call(g2With(s));
+    assert.equal(b.reason, 'rejected', s);
+    assert.ok(blocksOf(b).includes('banmal'), `${s} ${blocksOf(b)}`);
+  }
+});
+
 test('지시: 공지 틀(일반 공지 · 설명회·간담회)에 양해 · 부탁 말끝 — "~해 주세요 · ~해 주시면 좋습니다", 양해 · 협조만 "부탁드립니다", "~해 주시기 바랍니다"로 끝내지 않는다, 지시 판 2026-12-22-c', () => {
   assert.equal(PROMPT_VERSION, 'ai-write-2026-12-22-c');
   for (const t of ['general_notice', 'event_notice']) {
