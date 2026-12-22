@@ -349,5 +349,5 @@ test('말투 갈래(docs/19 0절 2026-12-22): 센터 이야기(type story · 수
   assert.deepEqual(rules({ ...haeyo, template: 'study_note' }), []);
   assert.ok(rules({ ...haeyo, type: 'notice' }).includes('haeyo'));
   assert.ok(rules({ ...haeyo, type: 'story', body: '융해와 응고를 화살표로 이었어요. 열의 출입도 적었습니다.' }).includes('mixed_ending'));
-  assert.ok(rules({ title: '자습실 이용', summary: '자습실을 새로 엽니다.', body: '자습실을 새로 연다.', type: 'notice' }).includes('banmal'));
+  assert.ok(rules({ title: '자습실 이용', summary: '자습실을 새로 엽니다.', body: '자습실을 새로 열었다.', type: 'notice' }).includes('banmal'));
 });

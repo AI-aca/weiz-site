@@ -33,7 +33,7 @@
 // ── 판 ─────────────────────────────────────────────────
 
 /** 기준 판. 값을 바꾸면 올린다(AI 기록 · 채점이 어느 기준으로 쟀는지 남기기 위해) */
-export const TONE_VERSION = 'tone-v4';
+export const TONE_VERSION = 'tone-v5';
 
 // ── 보이지 않는 글자 ────────────────────────────────────
 
@@ -65,16 +65,6 @@ export const ENDINGS = {
   request: '~해 주세요',
   /** 부드러운 권유(공지 갈래 — 걸리지 않는 서술 꼴) */
   soft: ['~해 주시면 좋습니다', '~하시면 편합니다', '~하실 수 있습니다'],
-  /** 금지 부탁 어미 가운데 이 말 뒤의 "부탁드립니다(드려요)"만 허용(공지에서 흔하고 자연스러운 양해 · 협조 말) */
-  allowRequest: ['양해', '협조'],
-  /**
-   * 허용 꼴은 닫혀 있다: 문장이 "양해 · 협조"로 시작하거나, 그 바로 앞 낱말이 allowRequestAfterWord(홀로 선 낱말 "~어려운 점 · 이 부분")이거나
-   * allowRequestAfterJosa 로 끝난다("~점검에 · ~확인에도"). "관심과 협조 · 참여, 협조 · 많은 양해 · 적극적인 협조"는 막는다
-   */
-  allowRequestAfterWord: ['점', '부분'],
-  allowRequestAfterJosa: ['에도', '에'],
-  /** 이 홍보 낱말이 같은 문장의 "부탁드립니다" 앞에 있으면 양해 · 협조여도 막는다 */
-  allowRequestPromo: ['관심', '참여', '신청', '성원', '문의'],
   /** 쓰지 않는 부탁 어미(AI 문장이면 걸림) */
   forbidRequest: [
     '~해 주시기 바랍니다',
@@ -405,7 +395,8 @@ export type ToneRule =
   | 'literary' // 문어 연결어
   | 'past_hayeo' // ~하였습니다
   | 'exclamation' // 느낌표
-  | 'banmal' // 반말 · 명령투 끝(~했다 · ~한다 · ~해라 · ~하시오 · ~할 것) — 갈래를 준 검사만
+  | 'banmal' // 반말 · 명령투가 틀림없는 끝(~했다 · ~했어 · ~했지 · ~는다 · ~거든 · ~해라 · ~하시오 · ~할 것) — 갈래를 준 검사만
+  | 'banmal_maybe' // 반말일 수도, 명사일 수도 있는 끝(~한다 · ~이다 / 캐나다 · ~해 / 독해 · ~하자 / 참가자, 경고) — 갈래를 준 검사만
   | 'mixed_ending' // 한 글 안에서 해요체 · 합니다체가 섞임 — 센터 이야기 갈래만
   | 'story_formal' // 센터 이야기인데 합니다체만 이어짐(경고)
   | 'ending_repeat'; // 같은 말끝이 세 문장 잇달아(경고) — 갈래를 준 검사만
@@ -441,6 +432,7 @@ export const TONE_RULE_LABEL: Readonly<Record<ToneRule, string>> = {
   past_hayeo: '~하였습니다',
   exclamation: '느낌표',
   banmal: '반말 · 명령투',
+  banmal_maybe: '반말 의심',
   mixed_ending: '말끝 섞임',
   story_formal: '딱딱한 이야기 말투',
   ending_repeat: '같은 말끝 되풀이',
@@ -490,7 +482,7 @@ export interface ToneDraft {
 
 const WHY: Readonly<Record<ToneRule, string>> = {
   haeyo: '공지 · 입시정보는 부드러운 합니다체로 씁니다(~합니다 · ~해 주시면 좋습니다). 해요체(~해요 · ~예요 · ~네요 · ~죠 · ~세요)는 센터 이야기에만 씁니다. 부탁은 "~해 주세요"로 씁니다.',
-  request_ending: '부탁은 "~해 주세요"(또는 "~해 주시면 좋습니다")로 씁니다. "~해 주시기(길) 바랍니다 · ~하시기 바랍니다 · ~부탁합니다 · ~부탁드립니다"는 쓰지 않습니다. 양해 · 협조를 구할 때만 "양해 부탁드립니다"를 씁니다.',
+  request_ending: '부탁은 "~해 주세요"(또는 "~해 주시면 좋습니다")로 씁니다. "~해 주시기(길) 바랍니다 · ~하시기 바랍니다 · ~부탁합니다 · ~부탁드립니다"는 쓰지 않습니다. 양해를 구할 때도 "~점 양해해 주세요"로 씁니다.',
   request_formal: '"~해 주십시오"는 딱딱한 문어체입니다. 부탁은 "~해 주세요"로 씁니다.',
   address: '호칭은 "학생" · "학부모님"(꼭 필요할 때만)을 씁니다. 아이 · 여러분 · 부모님 · 저희 센터 같은 말은 쓰지 않습니다.',
   principal_direct: '"원장이 직접 ~" 꼴은 쓰지 않습니다(삭제된 문구와 같은 꼴). 원장은 입력에 있는 사실만 담백하게 씁니다.',
@@ -510,7 +502,8 @@ const WHY: Readonly<Record<ToneRule, string>> = {
   literary: '딱딱한 연결어입니다. 쉬운 말로 바꾸세요.',
   past_hayeo: '"~하였습니다"는 "~했습니다"로 씁니다.',
   exclamation: '느낌표는 쓰지 않습니다.',
-  banmal: '반말 · 명령투(~했다 · ~한다 · ~해라 · ~하시오 · ~할 것)로 끝내지 않습니다. 공지는 "~합니다", 센터 이야기는 "~해요"로 끝냅니다.',
+  banmal: '반말 · 명령투(~했다 · ~했어 · ~했지 · ~는다 · ~해라 · ~하시오 · ~할 것)로 끝내지 않습니다. 공지는 "~합니다", 센터 이야기는 "~해요"로 끝냅니다.',
+  banmal_maybe: '문장이 반말(~한다 · ~이다 · ~해 · ~하자)처럼 끝납니다. "지중해 · 독해 · 참가자" 같은 낱말로 끝난 것이면 그대로 두고, 반말이면 공지는 "~합니다", 센터 이야기는 "~해요"로 고치세요.',
   mixed_ending: '한 글 안에서 해요체(~했어요)와 합니다체(~했습니다)를 섞지 않습니다. 센터 이야기는 해요체 하나로 씁니다.',
   story_formal: '센터 이야기는 다정한 해요체(~했어요 · ~예요)로 씁니다. 합니다체만 이어지면 딱딱하게 읽힙니다.',
   ending_repeat: '같은 말끝이 세 문장 잇달아 나옵니다. 까닭을 잇거나(~해서 · ~하니) 말끝을 바꿔 리듬을 주세요.',
@@ -630,7 +623,7 @@ function haeyoAt(word: string, s: string, after: number): boolean {
 
 // ── 문장 끝(갈래 검사 — genre 를 준 검사만) ──
 /** 문장 끝 꼴. request = "~주세요", other = 명사 · 숫자 · 영문 등으로 끝남 */
-type EndKind = 'haeyo' | 'formal' | 'request' | 'banmal' | 'other';
+type EndKind = 'haeyo' | 'formal' | 'request' | 'banmal' | 'banmal_maybe' | 'other';
 const END_TRAIL = new Set([' ', '\t', '\n', '.', '?', '!', '…', '。', '？', '！', '"', "'", '”', '’', ')', ']', '」', '』', '~']);
 const isHangul = (c: string) => c >= '가' && c <= '힣';
 /** 받침이 ㄹ 인 글자(할 · 볼 · 갈)인가 */
@@ -638,39 +631,37 @@ const rieulFinal = (c: string) => {
   const code = c.charCodeAt(0) - HANGUL_BASE;
   return code >= 0 && code < 11172 && code % 28 === 8;
 };
-/** 반말 · 명령투 끝 낱말: ~다("~니다" 빼고) · ~하라 · ~거라 · ~으라 · ~시오. "~해라 · ~챙겨라 · ~봐라"는 commandRa 가 본다 */
-const BANMAL_WORD_RE = /(?:[^니]다|[하거으]라|시오)$/u;
-/** "라" 앞 글자가 받침 없는 ㅏ · ㅐ · ㅓ · ㅕ · ㅘ · ㅙ · ㅝ 이면 명령(해라 · 먹어라 · 챙겨라 · 봐라). 카메라 · 오페라(ㅔ)는 아니다 */
+/** 받침이 ㅆ 인 글자(했 · 있 · 었 · 였)인가 */
+const ssangFinal = (c: string) => {
+  const code = c.charCodeAt(0) - HANGUL_BASE;
+  return code >= 0 && code < 11172 && code % 28 === 20;
+};
+/**
+ * 반말이 틀림없는 끝(막음): ㅆ 받침 + 다 · 어 · 지 · 네(했다 · 있다 · 했어 · 했지 · 했네) · ~는다 · ~거든 · ~해라 · ~거라 · ~으라 · ~시오.
+ * 이 꼴로 끝나는 명사는 없어서 낱말 목록 없이 가린다.
+ */
+const BANMAL_SURE_RE = /(?:는다|거든|해라|거라|으라|시오)$/u;
+const banmalSure = (w: string) => {
+  if (w.length < 2) return false;
+  const last = w[w.length - 1];
+  if ((last === '다' || last === '어' || last === '지' || last === '네') && ssangFinal(w[w.length - 2])) return true;
+  return BANMAL_SURE_RE.test(w);
+};
+/**
+ * 반말일 수도 있고 명사일 수도 있는 끝(경고): ~다("~니다" 빼고 — 한다 · 연다 / 바다 · 캐나다) · ~해(이용해 / 독해 · 지중해)
+ * · ~하라 · 받침 없는 ㅏ ㅐ ㅓ ㅕ ㅘ ㅙ ㅝ 뒤 "라"(챙겨라 · 봐라 / 사하라) · 권유 ~자(하자 · 다니자 / 참가자). 명사 목록을 두지 않고 경고로만 둔다
+ */
+const BANMAL_MAYBE_RE = /(?:[^니]다|해|하라|(?:하|보|가|다니|풀|읽|먹|쓰|찾|놀|듣|켜|지키|두|챙기|나누|씻|걷|뛰|만들|모이|살피|외우|익히|쉬|기다리)자)$/u;
+/** "라" 앞 글자가 받침 없는 ㅏ · ㅐ · ㅓ · ㅕ · ㅘ · ㅙ · ㅝ 이면 명령일 수 있음(해라 · 먹어라 · 챙겨라 · 봐라). 카메라 · 오페라(ㅔ)는 아니다 */
 const COMMAND_RA_VOWELS = new Set([0, 1, 4, 6, 9, 10, 14]);
 const commandRa = (w: string) => {
   if (w.length < 2 || !w.endsWith('라')) return false;
   const code = w.charCodeAt(w.length - 2) - HANGUL_BASE;
   return code >= 0 && code < 11172 && code % 28 === 0 && COMMAND_RA_VOWELS.has(Math.floor(code / 28) % 21);
 };
-/** 받침이 ㅆ 인 글자(했 · 있 · 었 · 였)인가 */
-const ssangFinal = (c: string) => {
-  const code = c.charCodeAt(0) - HANGUL_BASE;
-  return code >= 0 && code < 11172 && code % 28 === 20;
-};
-/** "~다"로 끝나는 명사(반말 아님): 낱말이 이 말이거나 이 말로 끝난다("바다 · 앞바다 · 판다") */
-const NOUN_DA = ['바다', '판다', '소다', '사이다', '레이다', '람다'];
-/** "~해"로 끝나는 명사(반말 아님) */
-const NOUN_HAE: ReadonlySet<string> = new Set(['해', '올해', '새해', '지난해', '그해', '첫해', '매해', '이해', '오해', '피해', '방해', '손해', '견해', '재해', '수해', '침해', '저해', '동해', '서해', '남해']);
-/** 권유 "~자"(하자 · 보자 · 다니자 · 챙기자): 앞이 이 동사 줄기. "의자 · 숫자 · 상자 · 기자"는 아니다 */
-const PROPOSE_JA_RE = /(?:하|보|가|다니|풀|읽|먹|쓰|찾|놀|듣|켜|지키|두|챙기|나누|씻|걷|뛰|만들|모이|살피|외우|익히|쉬|기다리)자$/u;
-/**
- * 반말 · 명령투 끝 낱말인가: ~했다 · ~한다(명사 "바다 · 판다"는 빼고) · ~하라 · ~해라 · ~하시오 · ~해("올해 · 이해"는 빼고)
- * · ~했어 · ~했지 · ~했네(ㅆ 받침 + 어 · 지 · 네) · ~거든 · ~하자 · ~다니자
- */
-const banmalWord = (w: string) => {
-  if (w.length < 2) return false;
-  if (BANMAL_WORD_RE.test(w)) return !NOUN_DA.some((n) => w.endsWith(n));
-  if (commandRa(w)) return true;
-  const last = w[w.length - 1];
-  if (last === '해') return !NOUN_HAE.has(w);
-  if ((last === '어' || last === '지' || last === '네') && ssangFinal(w[w.length - 2])) return true;
-  return w.endsWith('거든') || PROPOSE_JA_RE.test(w);
-};
+const banmalMaybe = (w: string) => w.length >= 2 && (BANMAL_MAYBE_RE.test(w) || commandRa(w));
+/** 반말을 볼 문장 끝: 끝 낱말 바로 뒤가 마침표 · 물음표 · 느낌표 · 말줄임 · 공백 · 줄 끝뿐이어야 한다(따옴표 · 괄호로 닫힌 끝은 보지 않는다) */
+const BANMAL_TRAIL = new Set([' ', '\t', '\n', '.', '?', '!', '…', '。', '？', '！']);
 
 /**
  * 문장 끝 낱말과 꼴. 뒤에서부터 훑어(정규식 $ 없이) 긴 문장에서도 글 길이에 비례한다.
@@ -686,12 +677,17 @@ function sentenceEnd(s: string): { kind: EndKind; word: string; key: string; at:
   if (word.endsWith('주세요')) return { kind: 'request', word, key: '', at: b };
   if (word.endsWith('니다') || word.endsWith('니까')) return { kind: 'formal', word, key: word.slice(-4), at: b };
   if (haeyoAt(word, s, e)) return { kind: 'haeyo', word, key: word.slice(-3), at: b };
-  if (banmalWord(word)) return { kind: 'banmal', word, key: '', at: b };
+  // 반말은 끝 낱말 바로 뒤가 문장 끝 글자뿐일 때만 본다
+  let t = s.length;
+  while (t > e && BANMAL_TRAIL.has(s[t - 1])) t -= 1;
+  const atEnd = t === e;
+  if (atEnd && banmalSure(word)) return { kind: 'banmal', word, key: '', at: b };
+  if (atEnd && banmalMaybe(word)) return { kind: 'banmal_maybe', word, key: '', at: b };
   if (word === '것') {
     // "~할 것." — 앞 낱말이 ㄹ 받침으로 끝나면 명령투
     let p = b;
     while (p > 0 && (s[p - 1] === ' ' || s[p - 1] === '\t')) p -= 1;
-    if (p > 0 && p < b && rieulFinal(s[p - 1])) return { kind: 'banmal', word: `${s.slice(Math.max(0, p - 4), p).trim().split(/\s/u).pop() ?? ''} 것`, key: '', at: b };
+    if (atEnd && p > 0 && p < b && rieulFinal(s[p - 1])) return { kind: 'banmal', word: `${s.slice(Math.max(0, p - 4), p).trim().split(/\s/u).pop() ?? ''} 것`, key: '', at: b };
   }
   return { kind: 'other', word, key: '', at: b };
 }
@@ -742,22 +738,6 @@ const REQUEST_RES: readonly RegExp[] = [
   /(?<![가-힣])[가-힣]{0,12}?시(?:기를?|길)\s{0,3}바(?:랍니다|라며|라요|래요|랍니까)/gu,
   /부탁\s{0,3}(?:드립니다|드려요|합니다|해요|드리겠습니다|드리며|드릴게요|드릴께요)/gu,
 ];
-/**
- * 허용하는 "부탁드립니다 · 부탁드려요"(닫힌 꼴, docs/19 0-5): 부탁 앞 글자가
- *   (문장 첫머리 | ENDINGS.allowRequestAfterWord 낱말 · allowRequestAfterJosa 로 끝나는 낱말 + 띄어쓰기) + 양해 · 협조(+ 를 · 을) 뿐이고,
- *   그 앞에 홍보 낱말(ENDINGS.allowRequestPromo)이 없다.
- * "많은 관심과 협조 · 참여와 협조 · 신청과 양해 · 관심 및 협조 · 참여, 협조 · 많은 양해 · 적극적인 협조"는 꼴 밖이라 막는다.
- */
-const ALLOW_REQUEST_FORM = new RegExp(
-  `^[\\s"'“‘(\\[]*(?:[^,，]*?(?:(?<![가-힣])(?:${ENDINGS.allowRequestAfterWord.join('|')})|[가-힣](?:${ENDINGS.allowRequestAfterJosa.join('|')}))\\s{1,3})?(?:${ENDINGS.allowRequest.join('|')})(?:를|을)?\\s{0,3}$`,
-  'u',
-);
-const ALLOW_REQUEST_PROMO = new RegExp(`(?:${ENDINGS.allowRequestPromo.join('|')})`, 'u');
-const allowedRequest = (s: string, at: number, match: string) => {
-  if (!/^부탁\s{0,3}드(?:립니다|려요)$/u.test(match)) return false;
-  const before = s.slice(0, at);
-  return ALLOW_REQUEST_FORM.test(before) && !ALLOW_REQUEST_PROMO.test(before);
-};
 // 문어체 "~해 주십시오 · ~하십시오"(경고)
 const REQUEST_FORMAL_RE = /(?<![가-힣])(?:[가-힣]{0,11}[해어아여]\s)?[가-힣]{0,12}?십시오/gu;
 
@@ -880,9 +860,7 @@ export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
       });
     }
     REQUEST_RES.forEach((re, k) => {
-      if (g.request[k]) eachMatch(re, s, (m) => {
-        if (!allowedRequest(s, m.index, m[0])) add('request_ending', field, s, m[0], WHY.request_ending, quoted(m.index));
-      });
+      if (g.request[k]) eachMatch(re, s, (m) => add('request_ending', field, s, m[0], WHY.request_ending, quoted(m.index)));
     });
     if (g.requestFormal) eachMatch(REQUEST_FORMAL_RE, s, (m) => add('request_formal', field, s, m[0]));
     if (g.address) eachMatch(ADDRESS_RE, s, (m) => add('address', field, s, m[0]));
@@ -968,7 +946,10 @@ export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
         ends.push({ field, s, end });
       }
     }
-    for (const x of ends) if (x.end.kind === 'banmal') add('banmal', x.field, x.s, x.end.word);
+    for (const x of ends) {
+      if (x.end.kind === 'banmal') add('banmal', x.field, x.s, x.end.word);
+      else if (x.end.kind === 'banmal_maybe') add('banmal_maybe', x.field, x.s, x.end.word);
+    }
     const haeyoEnds = ends.filter((x) => x.end.kind === 'haeyo');
     const formalEnds = ends.filter((x) => x.end.kind === 'formal');
     if (genre === 'story') {

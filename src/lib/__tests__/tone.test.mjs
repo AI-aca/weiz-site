@@ -474,7 +474,7 @@ test('도구: 문장 나누기 · 두 글자 묶음 겹침 · 규칙 이름표',
   assert.equal(bigramSimilarity('가나다', '가나다'), 1);
   assert.equal(bigramSimilarity('가나', '다라'), 0);
   for (const p of AI) for (const h of toneCheck(p, AIC).hits) assert.ok(TONE_RULE_LABEL[h.rule], h.rule);
-  assert.equal(TONE_VERSION, 'tone-v4');
+  assert.equal(TONE_VERSION, 'tone-v5');
 });
 
 // ── 숨은 글자 범위 = ai-guard ────────────────────────────
@@ -845,8 +845,8 @@ test('갈래: 반말 · 명령투는 두 갈래 모두 걸림(AI), 사람 글은
     ['물이 끓는다.', '끓는다'],
     ['미리 신청할 것.', '신청할 것'],
     ['계단을 이용하시오.', '이용하시오'],
-    ['빨리 신청하라.', '신청하라'],
-    ['준비물을 챙겨라.', '챙겨라'],
+    ['오늘 실험했어.', '실험했어'],
+    ['다 끝냈지.', '끝냈지'],
   ]) {
     for (const ctx of [NOTICE, STORY]) assert.deepEqual(blocksOf({ body: s }, ctx), [`banmal:${w}`], `${ctx.genre} ${s}`);
     assert.deepEqual(toneCheck({ body: s }, { source: 'human', genre: 'notice' }).hits.map((h) => `${h.rule}/${h.level}`), ['banmal/warn'], s);
@@ -868,60 +868,55 @@ test('갈래: 같은 말끝 세 번 잇달아(ending_repeat) — 경고 하나, 
   assert.deepEqual(warnsOf(same, AIC), []);
 });
 
-test('갈래: "양해 · 협조 부탁드립니다"만 허용 — 다른 "부탁드립니다" · "부탁드리겠습니다" · "바랍니다"는 그대로 걸림(갈래와 관계없이)', () => {
-  for (const s of ['승강기 이용이 어려운 점 양해 부탁드립니다.', '양해를 부탁드립니다.', '주차 질서 유지에 협조를 부탁드립니다.']) {
-    for (const ctx of [AIC, NOTICE]) assert.deepEqual(blocksOf({ body: s }, ctx), [], s);
-  }
-  assert.deepEqual(blocksOf({ body: '공사 소리가 날 수 있어요. 소리가 나는 점 양해 부탁드려요.' }, STORY), [], '이야기 갈래의 해요체 꼴');
-  for (const s of ['참여 부탁드립니다.', '양해를 부탁드리겠습니다.', '양해를 부탁합니다.', '양해해 주시기 바랍니다.', '협조하시기 바랍니다.', '불양해 부탁드립니다.']) {
-    assert.ok(blocksOf({ body: s }, NOTICE).some((x) => x.startsWith('request_ending')), s);
-  }
-  assert.deepEqual([...ENDINGS.allowRequest], ['양해', '협조']);
-});
-
-test('부탁 허용은 닫힌 꼴(PR 318 채점 B1): 불편 · 변경에 대한 "~점 양해 · ~에 협조"만 통과, 홍보 낱말과 이은 꼴은 막음(갈래 없는 옛 검사도 같음)', () => {
-  // 통과해야 할 꼴 8가지
-  const PASS = [
-    ['승강기 이용이 어려운 점 양해 부탁드립니다.', NOTICE],
-    ['계단을 이용하셔야 하는 점 양해를 부탁드립니다.', NOTICE],
-    ['공사로 소음이 생기는 부분 양해 부탁드립니다.', NOTICE],
-    ['안전 점검에 협조 부탁드립니다.', NOTICE],
-    ['출입 확인에도 협조를 부탁드립니다.', NOTICE],
-    ['양해 부탁드립니다.', NOTICE],
-    ['승강기 점검 시간에는 계단 이용에 협조 부탁드립니다.', NOTICE],
-    ['수업 시간이 바뀐 점 양해 부탁드려요.', STORY],
-  ];
-  for (const [s, ctx] of PASS) {
-    assert.deepEqual(blocksOf({ body: s }, ctx), [], s);
-    if (ctx === NOTICE) assert.deepEqual(blocksOf({ body: s }, AIC), [], `갈래 없음: ${s}`);
-  }
-  // 채점이 깬 문장 + 같은 꼴
+test('부탁드립니다는 예외 없음(PR 318 재채점 — main 과 같은 결과): "양해 · 협조"여도 막고, 양해는 "~점 양해해 주세요"로 쓴다', () => {
+  // 지난 두 채점의 깨는 문장 전부 + 한때 허용했던 꼴 — 갈래 없음 · 공지 · 이야기 모두 막힘
   const BLOCK = [
-    '많은 관심과 협조 부탁드립니다.',
-    '많은 참여와 협조 부탁드립니다.',
-    '많은 신청과 양해 부탁드립니다.',
-    '관심 및 협조 부탁드립니다.',
-    '참여, 협조 부탁드립니다.',
-    '많은 양해 부탁드립니다.',
-    '성원과 양해 부탁드립니다.',
-    '적극적인 협조 부탁드립니다.',
-    '신청에 협조 부탁드립니다.',
-    '문의에 협조 부탁드립니다.',
-    '설명회에 관심 가져 주신 점 양해 부탁드립니다.',
+    '많은 관심과 협조 부탁드립니다.', '많은 참여와 협조 부탁드립니다.', '많은 신청과 양해 부탁드립니다.', '빠른 신청과 양해 부탁드립니다.',
+    '많은 신청 부탁드립니다.', '많은 관심과 참여 부탁드립니다.', '참석 부탁드립니다.', '많은 성원 부탁드립니다.', '관심 및 협조 부탁드립니다.',
+    '참여, 협조 부탁드립니다.', '많은 양해 부탁드립니다.', '적극적인 협조 부탁드립니다.', '설명회 홍보에 협조 부탁드립니다.',
+    '설명회 참석에 협조 부탁드립니다.', '겨울 특강 등록에 협조 부탁드립니다.', '많은 참가에 협조 부탁드립니다.', '친구 추천에도 협조 부탁드립니다.',
+    '센터 방문에 협조 부탁드립니다.', '설명회 응원에 협조 부탁드립니다.', '많은 신청\n양해 부탁드립니다.',
+    '승강기 이용이 어려운 점 양해 부탁드립니다.', '양해를 부탁드립니다.', '양해 부탁드립니다.', '협조 부탁드립니다.',
+    '주차 질서 유지에 협조를 부탁드립니다.', '안전 점검에도 협조 부탁드립니다.', '이 부분 양해 부탁드립니다.',
+    '양해를 부탁드리겠습니다.', '양해를 부탁합니다.', '양해해 주시기 바랍니다.', '협조하시기 바랍니다.',
   ];
   for (const s of BLOCK) {
-    for (const ctx of [AIC, NOTICE]) assert.ok(blocksOf({ body: s }, ctx).some((x) => x.startsWith('request_ending')), s);
+    for (const ctx of [AIC, NOTICE, STORY]) assert.ok(blocksOf({ body: s }, ctx).some((x) => x.startsWith('request_ending')), `${ctx.genre ?? '갈래 없음'} ${s}`);
   }
-  assert.ok(blocksOf({ body: '공사 소리가 날 수 있어요. 많은 양해 부탁드려요.' }, STORY).some((x) => x.startsWith('request_ending')), '많은 양해(해요체)');
+  assert.ok(blocksOf({ body: '공사 소리가 날 수 있어요. 소리가 나는 점 양해 부탁드려요.' }, STORY).some((x) => x.startsWith('request_ending')), '해요체 부탁드려요');
+  // 양해는 "~점 양해해 주세요" — 두 갈래 · 갈래 없음 모두 통과
+  for (const s of ['승강기 이용이 어려운 점 양해해 주세요.', '공사 소음이 생길 수 있는 점 양해해 주세요.']) {
+    for (const ctx of [AIC, NOTICE, STORY]) assert.deepEqual(blocksOf({ body: s }, ctx), [], `${ctx.genre ?? '갈래 없음'} ${s}`);
+  }
+  assert.equal('allowRequest' in ENDINGS, false, '허용 예외 값이 없다');
 });
 
-test('반말 · 명령투(PR 318 채점): ~해 · ~하자 · ~했어 · ~했지 · ~했네 · ~거든도 두 갈래에서 막고, "바다 · 판다 · 올해 · 감자 · 의자"로 끝난 문장은 반말이 아님', () => {
-  for (const s of ['모두 계단으로 다니자.', '같이 하자.', '계단을 이용해.', '어제 발표했어.', '다 끝냈지.', '잘 했네.', '바빴거든.']) {
-    for (const ctx of [NOTICE, STORY]) assert.ok(blocksOf({ body: s }, ctx).some((x) => x.startsWith('banmal')), `${s} ${ctx.genre}`);
+test('반말(PR 318 재채점): 틀림없는 꼴만 막고, 명사일 수도 있는 끝(~다 · ~해 · ~자 · ~라)은 경고 — 정상 명사 27개는 문장 끝에 와도 막히지 않음', () => {
+  const warnsOf = (d, ctx) => toneCheck(d, ctx).hits.filter((h) => h.level === 'warn').map((h) => h.rule);
+  // 반말 글 전체 — 막힘
+  for (const ctx of [NOTICE, STORY]) {
+    assert.deepEqual(blocksOf({ body: '오늘 실험했어. 재밌었지.' }, ctx), ['banmal:실험했어', 'banmal:재밌었지'], ctx.genre);
+    for (const s of ['어제 발표했어.', '잘 했네.', '바빴거든.', '공부를 했다.', '물이 끓는다.']) assert.ok(blocksOf({ body: s }, ctx).some((x) => x.startsWith('banmal:')), `${s} ${ctx.genre}`);
   }
-  for (const s of ['장소는 바다.', '그림 속 동물은 판다.', '목표는 올해.', '오늘 간식은 감자.', '책상 옆은 의자.']) {
-    for (const ctx of [NOTICE, STORY]) assert.ok(!blocksOf({ body: s }, ctx).some((x) => x.startsWith('banmal')), `${s} ${ctx.genre}`);
+  // 채점의 정상 명사 27개: "이번 주제는 X." · 공지 · 이야기 모두 막히지 않음(경고는 될 수 있음)
+  const NOUNS = '바다 판다 올해 이해 의자 숫자 상자 과자 모자 감자 기자 한자 피자 캐나다 베란다 아젠다 우간다 가나다 사하라 독해 분해 공해 지중해 황해 상해 참가자 후보자'.split(' ');
+  assert.equal(NOUNS.length, 27);
+  for (const n of NOUNS) {
+    for (const ctx of [NOTICE, STORY]) assert.deepEqual(blocksOf({ body: `이번 주제는 ${n}.` }, ctx), [], `${n} ${ctx.genre}`);
   }
+  for (const s of ['방학 특강 주제는 지중해.', '이번 달 과목은 독해.']) {
+    for (const ctx of [NOTICE, STORY]) {
+      assert.deepEqual(blocksOf({ body: s }, ctx), [], s);
+      assert.ok(warnsOf({ body: s }, ctx).includes('banmal_maybe'), `경고로 남김: ${s}`);
+    }
+  }
+  // 명사일 수도 있는 반말 끝 — 경고(막지 않음)
+  for (const s of ['모두 계단으로 다니자.', '계단을 이용해.', '내일 수업을 연다.', '빨리 신청하라.', '준비물을 챙겨라.']) {
+    assert.deepEqual(blocksOf({ body: s }, NOTICE), [], s);
+    assert.ok(warnsOf({ body: s }, NOTICE).includes('banmal_maybe'), s);
+  }
+  // 문장 끝(마침표 · 물음표 · 줄 끝 바로 앞)에서만 본다: 따옴표 · 괄호로 닫힌 끝은 보지 않음
+  for (const s of ['준비물(공책을 챙겼다)', '학생이 남긴 말 "다 했다"']) assert.deepEqual(toneCheck({ body: s }, NOTICE).hits.filter((h) => h.rule.startsWith('banmal')), [], s);
 });
 
 test('갈래: 사실 · 실적 · 이름 쪽 말투 규칙은 갈래와 관계없이 같다(호칭 · 과장 · 느낌표 · 원장 문구)', () => {

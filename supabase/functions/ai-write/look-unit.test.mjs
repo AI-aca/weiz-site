@@ -503,7 +503,7 @@ test('검사: [참고] — 주제 낱말이 제목 · 정의에 · 선생님 글
   assert.deepEqual(with_({ card: { kind: 'compare', band: '띠' } }), ['concept_card@concept.card']);
   assert.deepEqual(with_({ card: { kind: 'flow', steps: [{ label: '가', line: '나' }], band: '띠' } }), ['concept_card@concept.card']);
   assert.deepEqual(with_({ card: { kind: 'chart', band: '띠' } }), ['concept_card@concept.card']);
-  assert.deepEqual(with_({ principle: '전기가 흐른다.' }), ['look_ending@concept.principle', 'banmal@concept.principle']);
+  assert.deepEqual(with_({ principle: '전기가 흘렀다.' }), ['look_ending@concept.principle', 'banmal@concept.principle']);
   assert.deepEqual(with_({ principle: '전기가 흘러요.' }), ['mixed_ending@concept.principle'], '정의는 합니다체 · 원리는 해요체 — 섞임');
   assert.deepEqual(with_({ definition: '회로는 3개의 부품입니다.' }), ['digit@concept.definition']);
   assert.deepEqual(rules(checkLook(draft0({ concept: null }), ctx())), [], '[참고] 없이도 된다');
