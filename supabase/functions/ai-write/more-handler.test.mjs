@@ -219,11 +219,12 @@ const g2Call = (reply) => {
   return call(w, gReq({ memo: LIVE_G2_MEMO })).then((b) => ({ w, b }));
 };
 
-test('실제 AI 응답 G2: "승강기 이용이 어려운 점 양해를 부탁드립니다." 는 이제 통과한다(공지 갈래 — 양해 · 협조 말만 "부탁드립니다" 허용, docs/19 2-2 2026-12-22)', async () => {
+test('실제 AI 응답 G2: "승강기 이용이 어려운 점 양해를 부탁드립니다." 는 그대로 막힌다(main 과 같음 — "~부탁드립니다" 예외 없음, PR 318 재채점) — 남는 막음은 말끝(request_ending) 하나', async () => {
   const { w, b } = await g2Call(LIVE_G2_REPLY);
-  assert.equal(b.ok, true, `${b.reason} ${(b.hits ?? []).map((h) => `${h.rule}:${h.match}`).join(', ')}`);
-  assert.ok(b.body.endsWith(LIVE_G2_ENDING[0]));
-  assert.equal(w.finishes[0].p_outcome, 'passed');
+  assert.equal(b.reason, 'rejected');
+  assert.deepEqual(blocksOf(b), ['request_ending'], (b.hits ?? []).map((h) => `${h.rule}:${h.match}`).join(', '));
+  assert.deepEqual(b.hits.filter((h) => h.level === 'block').map((h) => h.sentence), [LIVE_G2_ENDING[0]]);
+  assert.equal(w.finishes[0].p_outcome, 'rejected');
 });
 
 test('실제 AI 응답 G2 에서 말끝만 지시대로("양해해 주세요") 바꾸면 통과(passed)', async () => {
@@ -248,34 +249,39 @@ test('실제 AI 응답 G2: 원래 막던 부탁 어미는 양해 문장이어도
   }
 });
 
-test('실제 AI 응답 G2: 홍보 낱말을 양해 · 협조와 이어 붙인 "부탁드립니다"는 막힌다(PR 318 채점 B1 — 서버 handle)', async () => {
-  for (const s of ['많은 관심과 협조 부탁드립니다.', '많은 참여와 협조 부탁드립니다.', '많은 신청과 양해 부탁드립니다.', '관심 및 협조 부탁드립니다.', '많은 양해 부탁드립니다.']) {
+test('실제 AI 응답 G2(서버 handle): "~부탁드립니다"는 양해 · 협조여도 모두 막힌다 — 두 채점의 깨는 문장 전부(main 과 같은 결과)', async () => {
+  for (const s of [
+    '많은 관심과 협조 부탁드립니다.', '많은 참여와 협조 부탁드립니다.', '많은 신청과 양해 부탁드립니다.', '관심 및 협조 부탁드립니다.', '많은 양해 부탁드립니다.',
+    '설명회 참석에 협조 부탁드립니다.', '겨울 특강 등록에 협조 부탁드립니다.', '많은 참가에 협조 부탁드립니다.', '친구 추천에도 협조 부탁드립니다.',
+    '센터 방문에 협조 부탁드립니다.', '설명회 홍보에 협조 부탁드립니다.', '승강기 이용이 어려운 점 양해 부탁드립니다.', '승강기 점검 시간에는 계단 이용에 협조 부탁드립니다.',
+  ]) {
     const { b } = await g2Call(g2With(s));
     assert.equal(b.reason, 'rejected', s);
-    assert.deepEqual(blocksOf(b), ['request_ending'], s);
-  }
-  for (const s of ['승강기 이용이 어려운 점 양해 부탁드립니다.', '승강기 점검 시간에는 계단 이용에 협조 부탁드립니다.']) {
-    const { b } = await g2Call(g2With(s));
-    assert.equal(b.ok, true, `${s} ${(b.hits ?? []).map((h) => `${h.rule}:${h.match}`).join(', ')}`);
+    assert.ok(blocksOf(b).includes('request_ending'), `${s} ${blocksOf(b)}`);
   }
 });
 
-test('일반 공지(서버 handle): 반말 "~하자 · ~해"로 끝난 문장은 막힌다(PR 318 채점)', async () => {
-  for (const s of ['모두 계단으로 다니자.', '계단을 이용해.']) {
+test('일반 공지(서버 handle): 반말이 틀림없는 끝("~했어 · ~했지")은 막고, 명사일 수도 있는 끝("~하자 · ~해")은 경고만(PR 318 재채점)', async () => {
+  for (const s of ['어제 계단으로 다녔어.', '모두 계단으로 다녔지.']) {
     const { b } = await g2Call(g2With(s));
     assert.equal(b.reason, 'rejected', s);
     assert.ok(blocksOf(b).includes('banmal'), `${s} ${blocksOf(b)}`);
   }
+  for (const s of ['모두 계단으로 다니자.', '계단을 이용해.']) {
+    const { b } = await g2Call(g2With(s));
+    assert.equal(b.ok, true, `${s} ${blocksOf(b)}`);
+    assert.ok((b.tone_warns ?? []).some((h) => h.rule === 'banmal_maybe'), s);
+  }
 });
 
-test('지시: 공지 틀(일반 공지 · 설명회·간담회)에 양해 · 부탁 말끝 — "~해 주세요 · ~해 주시면 좋습니다", 양해 · 협조만 "부탁드립니다", "~해 주시기 바랍니다"로 끝내지 않는다, 지시 판 2026-12-22-c', () => {
-  assert.equal(PROMPT_VERSION, 'ai-write-2026-12-22-c');
+test('지시: 공지 틀(일반 공지 · 설명회·간담회)에 양해 · 부탁 말끝 — "~해 주세요"(양해도 "양해해 주세요", PR 307 과 같은 한 줄), "~부탁드립니다 · ~해 주시기 바랍니다"로 끝내지 않는다, 지시 판 2026-12-22-d', () => {
+  assert.equal(PROMPT_VERSION, 'ai-write-2026-12-22-d');
   for (const t of ['general_notice', 'event_notice']) {
     const sys = systemInstruction(t);
-    assert.match(sys, /부탁하는 문장은 "~해 주세요" 또는 "~해 주시면 좋습니다"로 끝낸다/, `${t}: 말끝 지시 없음`);
-    for (const want of ['양해 부탁드립니다', '참여 부탁드립니다', '~해 주시기 바랍니다', '~하시기 바랍니다']) assert.ok(sys.includes(want), `${t}: ${want}`);
+    assert.match(sys, /양해나 부탁을 구하는 문장은 "~해 주세요"/, `${t}: 말끝 지시 없음`);
+    for (const want of ['양해해 주세요', '"양해를 부탁드립니다"', '~부탁드립니다', '~해 주시기 바랍니다', '~하시기 바랍니다']) assert.ok(sys.includes(want), `${t}: ${want}`);
   }
-  assert.deepEqual(toneGuard({ title: '', summary: '', body: LIVE_G2_ENDING[0] }).blocks, [], '양해 부탁드립니다');
+  assert.deepEqual(toneGuard({ title: '', summary: '', body: LIVE_G2_ENDING[0] }).blocks.map((h) => h.rule), ['request_ending'], '양해를 부탁드립니다는 막힘');
   // 지시가 권하는 말끝은 검사(말투 기준서)를 통과한다
   assert.deepEqual(toneGuard({ title: '', summary: '', body: LIVE_G2_ENDING[1] }).blocks, []);
 });

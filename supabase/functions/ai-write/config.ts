@@ -19,8 +19,8 @@ export const THINKING_LEVELS = ['low', 'medium', 'high', 'xhigh'] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export const DEFAULT_THINKING_LEVEL: ThinkingLevel = 'high';
 
-/** 프롬프트 판: 시스템 지시 · 자료 모양 · 응답 모양을 바꾸면 올린다(ai_runs.prompt_version, 40자까지). 2026-12-22-c · 사진 틀 -b · 소식지 -c: 말투 갈래(docs/19 0절 — 공지 부드러운 합니다체, 센터 이야기 해요체) */
-export const PROMPT_VERSION = 'ai-write-2026-12-22-c';
+/** 프롬프트 판: 시스템 지시 · 자료 모양 · 응답 모양을 바꾸면 올린다(ai_runs.prompt_version, 40자까지). 2026-12-22-c · 사진 틀 -b · 소식지 -c: 말투 갈래(docs/19 0절 — 공지 부드러운 합니다체, 센터 이야기 해요체). 2026-12-22-d · 소식지 -d: 양해도 "~점 양해해 주세요"("~부탁드립니다" 예외 없앰 — PR 318 재채점) */
+export const PROMPT_VERSION = 'ai-write-2026-12-22-d';
 /** 수업 살펴보기(class_look) 지시 판 — 지시 · 응답 모양이 따로라 판도 따로 센다(수업 살펴보기 계획서 Kc7Lq2Wx9Tn4Rb8 6-2) */
 export const CLASS_LOOK_PROMPT_VERSION = 'ai-write-class-look-2026-12-22-b';
 /** 학습노트 및 우수일기(study_note) 지시 판 — 관리자 점검 1220 (가) 1 */
@@ -28,7 +28,7 @@ export const STUDY_NOTE_PROMPT_VERSION = 'ai-write-study-note-2026-12-22-b';
 /** 센터 이모저모(center_misc) 지시 판 — 원장님 요구 2026-12-16(사진 + 한 줄 메모 → 짧은 글) */
 export const CENTER_MISC_PROMPT_VERSION = 'ai-write-center-misc-2026-12-22-b';
 /** 소식지(newsletter) 지시 판 — 원장님 결정 2026-12-22(소식 문장까지 AI 가 쓴다 — 머리말 · 소식 카드 제목 · 설명) */
-export const NEWSLETTER_PROMPT_VERSION = 'ai-write-newsletter-2026-12-22-c';
+export const NEWSLETTER_PROMPT_VERSION = 'ai-write-newsletter-2026-12-22-d';
 
 /** 제미나이 generateContent 주소(문서 text-generation.md) */
 export const GEMINI_ENDPOINT = (model: string) =>

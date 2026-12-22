@@ -659,15 +659,16 @@ test('말투 걸림 · 화면 재검사: 서버가 통과시켜도 해요체 · 
   for (const body of ['가짜 교재를 확인해 주세요.', '가짜 개념을 익힙니다.', '가짜 최상위 선발반입니다.']) assert.equal(readResponse({ ...TONE_OK, body }).kind, 'passed', body);
 });
 
-test('말투 걸림 · 공지 갈래(docs/19 0절 2026-12-22): 반말 · 명령투는 화면 재검사도 막고(서버 toneGuard 와 같음), "양해 부탁드립니다" · "~해 주시면 좋습니다"는 통과', () => {
-  for (const [body, match] of [['가짜 반을 새로 연다.', '연다'], ['가짜 준비물을 미리 챙길 것.', '챙길 것'], ['가짜 교재를 가져오시오.', '가져오시오']] as const) {
+test('말투 걸림 · 공지 갈래(docs/19 0절 2026-12-22): 반말 · 명령투는 화면 재검사도 막고(서버 toneGuard 와 같음), "~점 양해해 주세요" · "~해 주시면 좋습니다"는 통과, "양해 부탁드립니다"는 막힘(예외 없음)', () => {
+  for (const [body, match] of [['가짜 반을 새로 열었다.', '열었다'], ['가짜 준비물을 미리 챙길 것.', '챙길 것'], ['가짜 교재를 가져오시오.', '가져오시오']] as const) {
     const r = readResponse({ ...TONE_OK, body });
     assert.equal(r.kind, 'rejected', body);
     if (r.kind !== 'rejected') continue;
     assert.deepEqual(r.hits.map((h) => [h.rule, h.match]), [['banmal', match]], body);
     assert.deepEqual(serverToneGuard({ title: TONE_OK.title, summary: TONE_OK.summary, body }).blocks.map((h) => h.rule), ['banmal'], `서버와 같음: ${body}`);
   }
-  for (const body of ['가짜 공사로 승강기 이용이 어려운 점 양해 부탁드립니다.', '가짜 자리가 넉넉하지 않아 미리 예약해 주시면 좋습니다.']) assert.equal(readResponse({ ...TONE_OK, body }).kind, 'passed', body);
+  for (const body of ['가짜 공사로 승강기 이용이 어려운 점 양해해 주세요.', '가짜 자리가 넉넉하지 않아 미리 예약해 주시면 좋습니다.']) assert.equal(readResponse({ ...TONE_OK, body }).kind, 'passed', body);
+  assert.equal(readResponse({ ...TONE_OK, body: '가짜 공사로 승강기 이용이 어려운 점 양해 부탁드립니다.' }).kind, 'rejected', '양해 부탁드립니다');
 });
 
 test('말투 걸림 · 금지 문구 겹침: 같은 칸 · 겹치는 자리의 banned 가 있으면 과장 걸림은 넣지 않는다', () => {

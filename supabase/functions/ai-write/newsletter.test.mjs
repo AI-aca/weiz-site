@@ -175,7 +175,7 @@ test('소식지 · 가짜 충분: 머리말 + 카드마다 제목 · 설명, bod
   assert.deepEqual(b.evidence.filter((e) => e.where === 'news1').flatMap((e) => e.from), ['c1', 'c1']);
   assert.deepEqual(b.checks, { passed: true, hits: [] });
   assert.deepEqual([b.run_id, b.tries_left, b.mode, b.suspects], [77, 2, 'fake', []]);
-  assert.deepEqual([w.begins[0].p_template, w.begins[0].p_prompt_version, w.begins[0].p_model], ['newsletter', 'ai-write-newsletter-2026-12-22-c', MODEL]);
+  assert.deepEqual([w.begins[0].p_template, w.begins[0].p_prompt_version, w.begins[0].p_model], ['newsletter', 'ai-write-newsletter-2026-12-22-d', MODEL]);
   assert.equal(w.finishes[0].p_outcome, 'passed');
   // 기록에 날짜 · 표 · 기간이 없다(요청에서 읽지 않음)
   const logged = JSON.stringify(w.begins[0].p_input_masked);
@@ -229,8 +229,8 @@ test('소식지 · 지시와 자료: 근거 번호 · 날짜 안 씀 · 지어�
   assert.equal(b.ok, true, JSON.stringify(b.hits ?? b));
   const sent = w.fetches[0].body;
   const sys = sent.system_instruction.parts[0].text;
-  assert.match(sys.split('\n')[0], /ai-write-newsletter-2026-12-22-c$/);
-  for (const s of ['"주요 일정"(e)', '"소식 카드"(c)', '"자료 글"(s)', '"메모"(m)', '"물음 답"(a)', '이번 달', '지어내지 않는다', '부드러운 합니다체', '양해 부탁드립니다', 'card 0']) assert.ok(sys.includes(s), s);
+  assert.match(sys.split('\n')[0], /ai-write-newsletter-2026-12-22-d$/);
+  for (const s of ['"주요 일정"(e)', '"소식 카드"(c)', '"자료 글"(s)', '"메모"(m)', '"물음 답"(a)', '이번 달', '지어내지 않는다', '부드러운 합니다체', '양해해 주세요', 'card 0']) assert.ok(sys.includes(s), s);
   // 말투 예(오른쪽 — 이렇게 쓴다)는 공지 갈래 검사를 통과한다
   const goods = [...sys.matchAll(/→ "([^"]+)"/g)].map((m) => m[1]);
   assert.ok(goods.length >= 2, goods.join(' / '));
@@ -269,7 +269,7 @@ test('소식지 · 지시와 자료: 근거 번호 · 날짜 안 씀 · 지어�
 
 // ── 실제 응답 모양 검사 ───────────────────────────────────
 
-test('소식지 · 실제 응답 모양: 그대로는 통과(근거 · 허용 낱말), 날짜 · "이번 달" · "~하시기 바랍니다"는 막힘("양해를 부탁드립니다"는 통과)', async () => {
+test('소식지 · 실제 응답 모양: 그대로는 통과(근거 · 허용 낱말), 날짜 · "이번 달" · "~하시기 바랍니다" · "양해를 부탁드립니다"는 막힘(예외 없음 — PR 318 재채점), "양해해 주세요"는 통과', async () => {
   const pass = await call(world({ env: LIVE, live: () => geminiOk(LIVE_SHAPE()) }), req());
   assert.equal(pass.ok, true, JSON.stringify(pass.hits ?? pass));
   assert.deepEqual(
@@ -291,7 +291,9 @@ test('소식지 · 실제 응답 모양: 그대로는 통과(근거 · 허용 �
   const ask = await call(world({ env: LIVE, live: () => geminiOk(bend(null, '이용에 참고하시기 바랍니다.')) }), req());
   assert.ok(rules(ask).includes('request_ending'), rules(ask).join());
   const pardon = await call(world({ env: LIVE, live: () => geminiOk(bend(null, '이용에 양해를 부탁드립니다.')) }), req());
-  assert.ok(!rules(pardon).includes('request_ending'), rules(pardon).join());
+  assert.ok(rules(pardon).includes('request_ending'), rules(pardon).join());
+  const pardonOk = await call(world({ env: LIVE, live: () => geminiOk(bend(null, '이용이 어려운 점 양해해 주세요.')) }), req());
+  assert.ok(!rules(pardonOk).includes('request_ending'), rules(pardonOk).join());
   assert.equal(ask.hits.find((h) => h.rule === 'request_ending').where, 'news2');
   // 학사 낱말은 근거 줄에 같은 낱말이 있을 때만("겨울방학"은 카드 1 에 있어 허용, "개학"은 자료에 없어 막힘)
   const term = await call(world({ env: LIVE, live: () => geminiOk(bend(null, '개학 뒤에도 자습실을 엽니다.')) }), req());
