@@ -13,7 +13,7 @@
  * 만든 파일 목록은 기록 파일(COVER_LIST)에 적고, 빌드 끝에 scripts/build/cover-copies.mjs 가 dist/_covers/ 로 옮긴다.
  */
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 /** 만드는 폭(px). 카드 칸 318~387px × 기기 배율 1~2, 글 화면 대표 이미지 360~960px 를 덮는다 */
@@ -24,6 +24,8 @@ const QUALITY = 80;
 const TIMEOUT_MS = 15_000;
 const MAX_BYTES = 20 * 1024 * 1024;
 const RASTER = /\.(?:webp|jpe?g|png)$/i;
+/** 한 빌드에서 새로 받아 만드는 일의 시간 상한(넘으면 남은 주소는 원본 — 지난 빌드 캐시는 상한과 무관) */
+export const BUDGET_MS = 120_000;
 
 export interface CoverCopyOptions {
   /** 운영 저장소 주소(PUBLIC_SUPABASE_URL) — 이 아래 공개 media 칸의 주소만 받는다 */
@@ -34,6 +36,8 @@ export interface CoverCopyOptions {
   listFile: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** 새로 만드는 일의 시간 상한(기본 BUDGET_MS) */
+  budgetMs?: number;
 }
 
 export interface CoverCopies {
@@ -64,47 +68,152 @@ async function download(url: string, fetchImpl: typeof fetch, timeoutMs: number)
   }
 }
 
-async function build(url: string, o: CoverCopyOptions): Promise<CoverCopies | null> {
-  const src = await download(url, o.fetchImpl ?? fetch, o.timeoutMs ?? TIMEOUT_MS);
-  if (!src) return null;
+/** 주소별 기록(빌드 사이 캐시): 같은 주소면 받지 않고 지난 빌드의 판을 다시 쓴다 — 올린 파일 이름은 uuid 이고 덮어쓰지 않는다(admin/media.ts upsert: false) */
+interface UrlRecord {
+  url: string;
+  hash: string;
+  width: number;
+  height: number;
+  widths: number[];
+}
+const recordFile = (o: CoverCopyOptions, url: string) => path.join(o.cacheDir, `u-${createHash('sha1').update(url).digest('hex').slice(0, 16)}.json`);
+const copyName = (hash: string, w: number) => `${hash}-${w}.webp`;
+
+function readRecord(o: CoverCopyOptions, url: string): UrlRecord | null {
   try {
-    const { default: sharp } = await import('sharp');
-    const m = await sharp(src).metadata();
-    // 회전 정보(EXIF 5~8)가 있으면 보이는 폭은 높이 쪽이다 — 작은 판도 rotate() 로 똑바로 세운다
-    const turned = (m.orientation ?? 1) >= 5;
-    const meta = { width: (turned ? m.height : m.width) ?? 0, height: (turned ? m.width : m.height) ?? 0 };
-    const widths = COVER_WIDTHS.filter((w) => w < meta.width);
-    if (!widths.length) return null;
-    const hash = createHash('sha1').update(src).digest('hex').slice(0, 16);
-    mkdirSync(o.cacheDir, { recursive: true });
-    mkdirSync(path.dirname(o.listFile), { recursive: true });
-    const parts: string[] = [];
-    for (const w of widths) {
-      const name = `${hash}-${w}.webp`;
-      const file = path.join(o.cacheDir, name);
-      if (!existsSync(file)) writeFileSync(file, await sharp(src).rotate().resize({ width: w }).webp({ quality: QUALITY, effort: 5 }).toBuffer());
-      appendFileSync(o.listFile, `${name}\n`);
-      parts.push(`/${COVER_DIR}/${name} ${w}w`);
-    }
-    parts.push(`${url} ${meta.width}w`);
-    return { srcset: parts.join(', '), width: meta.width, height: meta.height };
+    const r = JSON.parse(readFileSync(recordFile(o, url), 'utf8')) as UrlRecord;
+    if (r.url !== url || !/^[0-9a-f]{16}$/.test(r.hash) || !r.widths?.length) return null;
+    return r.widths.every((w) => existsSync(path.join(o.cacheDir, copyName(r.hash, w)))) ? r : null;
   } catch {
     return null;
   }
 }
 
+function toCopies(o: CoverCopyOptions, r: UrlRecord): CoverCopies {
+  mkdirSync(path.dirname(o.listFile), { recursive: true });
+  appendFileSync(o.listFile, r.widths.map((w) => `${copyName(r.hash, w)}\n`).join(''));
+  const parts = r.widths.map((w) => `/${COVER_DIR}/${copyName(r.hash, w)} ${w}w`);
+  parts.push(`${r.url} ${r.width}w`);
+  return { srcset: parts.join(', '), width: r.width, height: r.height };
+}
+
+/** 빌드 한 번의 셈(빌드 끝에 scripts/build/cover-copies.mjs 가 stats.json 을 읽어 알린다) */
+interface Stats {
+  cached: number;
+  made: number;
+  failed: number;
+  skipped: number;
+  ms: number;
+}
+const stats = new Map<string, Stats>();
+function count(o: CoverCopyOptions, key: keyof Stats, n = 1) {
+  const st = stats.get(o.cacheDir) ?? { cached: 0, made: 0, failed: 0, skipped: 0, ms: 0 };
+  st[key] += n;
+  stats.set(o.cacheDir, st);
+  try {
+    mkdirSync(o.cacheDir, { recursive: true });
+    writeFileSync(path.join(o.cacheDir, 'stats.json'), JSON.stringify(st));
+  } catch {
+    // 셈은 알림용 — 못 적어도 판은 그대로
+  }
+}
+
+/** 동시에 받고 줄이는 수(빌드 기계 메모리 · 저장소 부담) */
+const PARALLEL = 4;
+let running = 0;
+const queue: (() => void)[] = [];
+async function slot<T>(fn: () => Promise<T>): Promise<T> {
+  if (running >= PARALLEL) await new Promise<void>((r) => queue.push(r));
+  running += 1;
+  try {
+    return await fn();
+  } finally {
+    running -= 1;
+    queue.shift()?.();
+  }
+}
+/** 새로 받아 만드는 일의 첫 시작 시각(빌드 한 번 — cacheDir 마다) */
+const firstStart = new Map<string, number>();
+
+async function build(url: string, o: CoverCopyOptions): Promise<CoverCopies | null> {
+  const cached = readRecord(o, url);
+  if (cached) {
+    count(o, 'cached');
+    return toCopies(o, cached);
+  }
+  // 시간 상한: 이 빌드에서 새로 만드는 일이 budgetMs 를 넘기면 남은 주소는 원본만 쓴다(빌드가 끝없이 길어지지 않게)
+  const now = Date.now();
+  const t0 = firstStart.get(o.cacheDir) ?? now;
+  firstStart.set(o.cacheDir, t0);
+  if (now - t0 > (o.budgetMs ?? BUDGET_MS)) {
+    count(o, 'skipped');
+    return null;
+  }
+  return slot(async () => {
+    const began = Date.now();
+    try {
+      const src = await download(url, o.fetchImpl ?? fetch, o.timeoutMs ?? TIMEOUT_MS);
+      if (!src) {
+        count(o, 'failed');
+        return null;
+      }
+      const { default: sharp } = await import('sharp');
+      const m = await sharp(src).metadata();
+      // 회전 정보(EXIF 5~8)가 있으면 보이는 폭은 높이 쪽이다 — 작은 판도 rotate() 로 똑바로 세운다
+      const turned = (m.orientation ?? 1) >= 5;
+      const width = (turned ? m.height : m.width) ?? 0;
+      const height = (turned ? m.width : m.height) ?? 0;
+      const widths = COVER_WIDTHS.filter((w) => w < width);
+      if (!widths.length) {
+        count(o, 'failed');
+        return null;
+      }
+      const hash = createHash('sha1').update(src).digest('hex').slice(0, 16);
+      mkdirSync(o.cacheDir, { recursive: true });
+      for (const w of widths) {
+        const file = path.join(o.cacheDir, copyName(hash, w));
+        if (!existsSync(file)) writeFileSync(file, await sharp(src).rotate().resize({ width: w }).webp({ quality: QUALITY, effort: 5 }).toBuffer());
+      }
+      const rec: UrlRecord = { url, hash, width, height, widths: [...widths] };
+      writeFileSync(recordFile(o, url), JSON.stringify(rec));
+      count(o, 'made');
+      return toCopies(o, rec);
+    } catch {
+      count(o, 'failed');
+      return null;
+    } finally {
+      count(o, 'ms', Date.now() - began);
+    }
+  });
+}
+
 const pending = new Map<string, Promise<CoverCopies | null>>();
 
-/** 주소 하나의 작은 판들(같은 빌드에서 같은 주소는 한 번만 받는다). 받을 주소가 아니거나 실패하면 null */
+/** 주소 하나의 작은 판들(같은 빌드에서 같은 주소는 한 번만, 지난 빌드에서 만든 주소는 받지 않고). 받을 주소가 아니거나 실패하면 null */
 export function coverCopies(url: string | null | undefined, o: CoverCopyOptions): Promise<CoverCopies | null> {
   if (!url || !coverSource(url, o.supabaseUrl)) return Promise.resolve(null);
-  const key = `${o.cacheDir}\n${url}`;
+  // 빌드 한 번 = 기록 파일 하나(시험은 기록 파일을 바꿔 다음 빌드를 흉내 낸다)
+  const key = `${o.cacheDir}\n${o.listFile}\n${url}`;
   let p = pending.get(key);
   if (!p) {
     p = build(url, o);
     pending.set(key, p);
   }
   return p;
+}
+
+/** 본문 사진 칸 폭(글 본문 읽기 폭 --measure 720px, 좁은 화면은 화면 폭) */
+export const BODY_IMG_SIZES = '(min-width: 768px) 720px, 100vw';
+
+/**
+ * 그려 둔 본문 HTML 에서 src 가 정확히 url 인 <img>(srcset 없는 것)에 작은 판 srcset · sizes 를 붙인다 — 대표 이미지와 같은 사진이
+ * 본문에도 있을 때(글 21 꼴) 본문 그림이 원본(577KB JPEG)을 따로 받지 않게. 빌드 때 그린 정적 글에만 쓴다(브라우저 그리기 · 미리보기는 원본).
+ */
+export function withBodySrcset(html: string, url: string, srcset: string, sizes = BODY_IMG_SIZES): string {
+  if (!html || !url || !srcset || /["<>]/.test(url + srcset + sizes)) return html;
+  const tag = `<img src="${url}"`;
+  // 그 주소의 <img> 가운데 아직 srcset 이 없는 것만(이미 작은 판 · 다른 판이 있으면 그대로)
+  return html.replace(/<img\b[^>]*>/g, (t) => (t.startsWith(tag) && !/\ssrcset=/.test(t) ? `${tag} srcset="${srcset}" sizes="${sizes}"${t.slice(tag.length)}` : t));
 }
 
 /** 빌드에서 쓰는 곳(node_modules/.cache/weiz-covers) — scripts/build/cover-copies.mjs 와 같은 곳 */

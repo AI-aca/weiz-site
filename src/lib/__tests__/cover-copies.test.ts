@@ -44,10 +44,22 @@ async function world() {
   const big = await photo(1600, 1200);
   const small = await photo(300, 200);
   const tallJpg = await photo(1200, 1600, 'jpeg');
+  const mid = await photo(700, 500);
   const hits: string[] = [];
+  const live = { now: 0, max: 0 };
   const server = http.createServer((req, res) => {
     const p = req.url ?? '';
     hits.push(p);
+    // 여러 장(동시에 받는 수 · 시간 상한 시험): 150ms 늦게 준다
+    if (p.startsWith(`${MEDIA}many-`)) {
+      live.now += 1;
+      live.max = Math.max(live.max, live.now);
+      setTimeout(() => {
+        live.now -= 1;
+        res.writeHead(200, { 'content-type': 'image/webp' }).end(mid);
+      }, 150);
+      return;
+    }
     if (p === `${MEDIA}${UUID}.webp`) return void res.writeHead(200, { 'content-type': 'image/webp' }).end(big);
     if (p === `${MEDIA}tall.jpg`) return void res.writeHead(200, { 'content-type': 'image/jpeg' }).end(tallJpg);
     if (p === `${MEDIA}small.webp`) return void res.writeHead(200, { 'content-type': 'image/webp' }).end(small);
@@ -63,6 +75,7 @@ async function world() {
     big,
     base,
     hits,
+    live,
     dir,
     opts,
     close: async () => {
@@ -181,4 +194,79 @@ test('빌드 끝: 기록된 작은 판만 dist/_covers/ 로 옮기고, 기록에
   );
   await rm(path.join(w.dir, copied[0]));
   await assert.rejects(() => build.copyCovers(dist, w.dir), /작은 판 파일이 없습니다/);
+});
+
+test('빌드 사이 캐시: 지난 빌드에서 만든 주소는 다시 받지 않고 같은 srcset · 기록, 판 파일이 없어지면 다시 받는다', async (t) => {
+  const mod = await load<Mod>('../cover-copies.ts');
+  assert.ok(mod, 'cover-copies.ts 가 없다');
+  const w = await world();
+  t.after(w.close);
+  const url = `${w.base}${MEDIA}${UUID}.webp`;
+  const first = await mod.coverCopies(url, w.opts);
+  assert.ok(first);
+  const got = () => w.hits.filter((h) => h.endsWith(`${UUID}.webp`)).length;
+  assert.equal(got(), 1);
+  // 다음 빌드(기록 파일이 새것)
+  const next = { ...w.opts, listFile: path.join(w.dir, 'used-2.txt') };
+  const second = await mod.coverCopies(url, next);
+  assert.deepEqual(second, first);
+  assert.equal(got(), 1, '지난 빌드에서 만든 주소를 다시 받았다');
+  assert.equal((await readFile(next.listFile, 'utf8')).trim().split('\n').length, 5, '캐시에서 쓴 판도 이번 빌드 기록에 적는다');
+  const st = JSON.parse(await readFile(path.join(w.dir, 'stats.json'), 'utf8'));
+  assert.equal(st.cached, 1);
+  assert.equal(st.made, 1);
+  // 판 하나가 지워지면 기록을 믿지 않고 다시 받는다
+  const name = first.srcset.split(' ')[0].replace('/_covers/', '');
+  await rm(path.join(w.dir, name));
+  const third = await mod.coverCopies(url, { ...w.opts, listFile: path.join(w.dir, 'used-3.txt') });
+  assert.deepEqual(third, first);
+  assert.equal(got(), 2);
+});
+
+test('동시에 받고 줄이는 수는 4개까지 · 시간 상한을 넘기면 남은 주소는 원본만(null, 건너뜀 셈)', async (t) => {
+  const mod = await load<Mod>('../cover-copies.ts');
+  assert.ok(mod, 'cover-copies.ts 가 없다');
+  const w = await world();
+  t.after(w.close);
+  const urls = Array.from({ length: 10 }, (_, i) => `${w.base}${MEDIA}many-${i}.webp`);
+  const all = await Promise.all(urls.map((u) => mod.coverCopies(u, w.opts)));
+  assert.ok(all.every(Boolean), `못 만든 주소: ${all.map((x, i) => (x ? "" : i)).join(" ")} ${await readFile(path.join(w.dir, "stats.json"), "utf8").catch(() => "")}`);
+  assert.ok(w.live.max <= 4, `동시에 ${w.live.max}개를 받았다`);
+  assert.ok(w.live.max >= 2, '하나씩만 받았다(병렬 없음)');
+  // 시간 상한 0: 첫 일이 시작한 뒤 새로 만드는 주소는 건너뛴다(캐시에 있는 주소는 그대로 쓴다)
+  const budget = { ...w.opts, listFile: path.join(w.dir, 'b.txt'), cacheDir: path.join(w.dir, 'b'), budgetMs: 0 };
+  const a = await mod.coverCopies(`${w.base}${MEDIA}${UUID}.webp`, budget);
+  assert.ok(a, '첫 주소는 만든다');
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(await mod.coverCopies(`${w.base}${MEDIA}tall.jpg`, budget), null, '상한을 넘긴 뒤 새 주소');
+  assert.equal(w.hits.filter((h) => h.endsWith('tall.jpg')).length, 0, '건너뛴 주소를 받았다');
+  const st = JSON.parse(await readFile(path.join(budget.cacheDir, 'stats.json'), 'utf8'));
+  assert.equal(st.skipped, 1);
+  const again = await mod.coverCopies(`${w.base}${MEDIA}${UUID}.webp`, { ...budget, listFile: path.join(w.dir, 'b2.txt') });
+  assert.deepEqual(again, a, '캐시에 있는 주소는 상한과 무관');
+});
+
+test('본문 그림 srcset: 대표 이미지와 같은 주소의 <img>(srcset 없는 것)에만 작은 판 srcset · sizes', async () => {
+  const mod = await load<Mod>('../cover-copies.ts');
+  assert.ok(mod && typeof mod.withBodySrcset === 'function', 'withBodySrcset 가 없다');
+  const u = 'https://x.supabase.co/storage/v1/object/public/media/songdo/posts/2026/id21.jpg';
+  const set = `/_covers/0123456789abcdef-320.webp 320w, ${u} 1248w`;
+  const html = [
+    `<figure class="post-figure"><img src="${u}" alt="교구장" width="1248" height="832" loading="lazy" decoding="async"></figure>`,
+    `<img src="${u}" srcset="/x 1w">`,
+    `<img src="${u}.w800.webp" alt="">`,
+    `<p>${u}</p>`,
+  ].join('');
+  const out = mod.withBodySrcset(html, u, set);
+  assert.equal(
+    out,
+    [
+      `<figure class="post-figure"><img src="${u}" srcset="${set}" sizes="(min-width: 768px) 720px, 100vw" alt="교구장" width="1248" height="832" loading="lazy" decoding="async"></figure>`,
+      `<img src="${u}" srcset="/x 1w">`,
+      `<img src="${u}.w800.webp" alt="">`,
+      `<p>${u}</p>`,
+    ].join(''),
+  );
+  assert.equal(mod.withBodySrcset(html, u, 'a" onerror="x 1w'), html, '따옴표가 든 값은 넣지 않는다');
+  assert.equal(mod.withBodySrcset('', u, set), '');
 });
