@@ -1142,6 +1142,7 @@ test('360px ③ 빠진 필수 칸: 한 번만 묻고 [칸에 넣기]면 사람�
   const keys = await box.locator('[data-mf-missing-field]').evaluateAll((els) => els.map((e) => e.dataset.mfMissingField));
   assert.ok(keys.includes('c.0.days') && keys.includes('c.0.start_time'), keys.join());
   assert.match(await box.locator('#mf-missing-h').textContent(), /^빠진 것 \d가지$/);
+  assert.match(await box.locator('[data-mf-missing-help]').textContent(), /^자료에 없어 비워 둔 필수 칸입니다\./, '개강반은 필수 칸');
   await checkScreen(page, '③ 빠진 칸 360', 360);
   await shot(page, '22-missing-360.png');
   await box.locator('[data-mf-missing-field="c.0.days"]').fill('화, 목');
@@ -1556,6 +1557,8 @@ for (const width of [360, 1280]) {
     assert.equal(await fileErrorText(page), '텍스트 파일이 아닙니다. 글자만 든 .txt 파일을 올려 주세요.');
     // 판별할 수 없는 글자 → 메모장에서 다시 저장 · 메모 칸에 붙여 넣기 안내
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 깨짐.txt', mimeType: TXT_MIME, buffer: Buffer.from([0xff, 0xff, 0xc0, 0xc0, 0xfe, 0x80, 0x81]) });
+    // 앞 파일 안내가 바뀔 때까지 기다린다(채점 #308 권고 — 1280 에서 앞 안내를 읽어 흔들리던 것)
+    await page.locator('[data-mf-file-error]', { hasText: '메모장에서 열어' }).waitFor();
     assert.match(await fileErrorText(page), /메모장에서 열어 \[다른 이름으로 저장\]/);
     assert.equal(await page.locator('[data-mf-chosen]').count(), 0);
     // UTF-16(메모장 "유니코드") · CP949(옛 메모장 "ANSI")
@@ -1583,6 +1586,8 @@ for (const width of [360, 1280]) {
     assert.equal(await page.locator('[data-mf-unused]').count(), 0, '일반 공지에 "설명회 일정 칸은 넣지 않습니다"가 나오지 않음');
     // 빠진 것(언제 · 누구에게)만 한 번
     assert.deepEqual(await missingKeys(page), ['ev.date', 'ev.target']);
+    // 일반 공지 칸은 모두 (선택) — "필수 칸"이라 하지 않는다(채점 #308 −1)
+    assert.equal(await page.locator('[data-mf-missing-help]').textContent(), '자료에 없어 비워 둔 칸입니다. (선택) 칸이라 모두 넣지 않아도 됩니다. 아는 것만 넣으세요. 모르면 [나중에 넣기] — 다음 걸음에서 넣어도 됩니다.');
     await checkScreen(page, `③ 일반 공지 빠진 것 ${width}`, width);
     await shot(page, `31-general-missing-${width}.png`);
     await page.locator('[data-mf-missing-field="ev.date"]').fill('2027-01-05');
@@ -1727,6 +1732,10 @@ for (const width of [360, 1280]) {
     await page.locator('[data-write-step="info"]').waitFor();
     assert.equal(new URL(page.url()).pathname, '/admin/write/');
     assert.match(await page.locator('[data-write-handoff-note]').textContent(), /\[AI 에게 전할 말\]에 넣었습니다\. 사진 후보 1장은 사진 칸 위에서 고르면 장마다 얼굴 가리기를 거쳐 올라갑니다/);
+    // 넘긴 자료 글 · 사진 후보는 화면 메모리에만 — 사라질 수 있다고 알리고, 새로 고치거나 떠나려 하면 브라우저가 묻는다(채점 #309 −3)
+    assert.equal(await page.locator('[data-write-handoff-keep]').textContent(), '넘겨받은 자료 글 · 사진 후보는 이 화면에만 있습니다. 새로 고치거나 이 화면을 떠나면 사라집니다(임시저장에도 담지 않습니다).');
+    const leaveAsks = () => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+    assert.equal(await leaveAsks(), true, '떠나기 전에 묻지 않음');
     assert.equal(await page.locator('[data-doc-pics]').getAttribute('data-doc-pics'), '1');
     assert.equal(await page.locator('.adm-photo').count(), 0, '고르지 않았는데 사진 칸에');
     assert.equal(storageUploads(log).length, 0);
@@ -1851,4 +1860,20 @@ test('360px 통합 입시정보: 센터 관리자에게는 종류 목록에 없�
   await owner.locator('[data-mf-missing-field="ad.category"]').fill('영재교육원');
   await owner.locator('[data-mf-missing-put]').click();
   assert.match(await owner.locator('[data-mf-field="ad.category"]').textContent(), /영재교육원/);
+});
+
+// ── 채점 #308 −4: "휴강 없이 정상 수업"이 알림 종류 휴원으로 정해지던 것 ─────────────
+test('360px 일반 공지: "휴강 없이 방학 내내 정상 수업" — 알림 종류를 휴원으로 정하지 않고 비워 되묻는다 · 글 만들기 상자도 비움', async () => {
+  const page = await newPage(360);
+  await toCheck(page, '[가짜] 휴강 없이 방학 내내 정상 수업합니다. 1월 5일부터 수업 시간은 그대로입니다.', suggestFn('general_notice'));
+  assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-template'), 'general_notice');
+  const kind = page.locator('[data-mf-field="gn"]');
+  assert.doesNotMatch(await kind.textContent(), /휴원/, '뜻이 반대인 휴원');
+  assert.equal(await kind.getAttribute('data-memo-state'), 'empty');
+  assert.ok((await missingKeys(page)).includes('gn.kind'), '알림 종류를 묻지 않음');
+  await shot(page, '34-general-not-closed-360.png');
+  await page.locator('[data-mf-missing-later]').click();
+  await toWrite(page);
+  assert.equal(await page.locator('[data-fact="kind"] [data-fact-choice][aria-pressed="true"]').count(), 0, '글 만들기 상자에 휴원이 눌림');
+  await page.context().close();
 });
