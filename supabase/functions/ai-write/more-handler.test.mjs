@@ -219,12 +219,11 @@ const g2Call = (reply) => {
   return call(w, gReq({ memo: LIVE_G2_MEMO })).then((b) => ({ w, b }));
 };
 
-test('실제 AI 응답 G2: "승강기 이용이 어려운 점 양해를 부탁드립니다." 는 그대로 막힌다 — 남는 막음은 말끝(request_ending) 하나', async () => {
+test('실제 AI 응답 G2: "승강기 이용이 어려운 점 양해를 부탁드립니다." 는 이제 통과한다(공지 갈래 — 양해 · 협조 말만 "부탁드립니다" 허용, docs/19 2-2 2026-12-22)', async () => {
   const { w, b } = await g2Call(LIVE_G2_REPLY);
-  assert.equal(b.reason, 'rejected');
-  assert.deepEqual(blocksOf(b), ['request_ending'], (b.hits ?? []).map((h) => `${h.rule}:${h.match}`).join(', '));
-  assert.deepEqual(b.hits.filter((h) => h.level === 'block').map((h) => h.sentence), [LIVE_G2_ENDING[0]]);
-  assert.equal(w.finishes[0].p_outcome, 'rejected');
+  assert.equal(b.ok, true, `${b.reason} ${(b.hits ?? []).map((h) => `${h.rule}:${h.match}`).join(', ')}`);
+  assert.ok(b.body.endsWith(LIVE_G2_ENDING[0]));
+  assert.equal(w.finishes[0].p_outcome, 'passed');
 });
 
 test('실제 AI 응답 G2 에서 말끝만 지시대로("양해해 주세요") 바꾸면 통과(passed)', async () => {
@@ -239,7 +238,7 @@ test('실제 AI 응답 G2: 원래 막던 부탁 어미는 양해 문장이어도
     '승강기 이용이 어려운 점 양해해 주시기 바랍니다.',
     '승강기 이용이 어려운 점 양해하여 주시길 바랍니다.',
     '센터를 오르내리실 때 계단을 이용하시기 바랍니다.',
-    '승강기 이용이 어려운 점 양해 부탁드립니다.',
+    '승강기 점검 기간에도 많은 이용 부탁드립니다.',
     '승강기 이용이 어려운 점 양해를 부탁합니다.',
     '승강기 이용이 어려운 점 양해를 부탁드리겠습니다.',
   ]) {

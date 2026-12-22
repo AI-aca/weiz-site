@@ -411,7 +411,7 @@ const WHY = {
   card_flow: `흐름 카드는 ${LL.card.stepsMin}~${LL.card.stepsMax}칸입니다.`,
   card_kind: '카드 종류는 비교(compare) · 흐름(flow) 가운데 하나입니다.',
   empty: '비어 있습니다.',
-  ending: '문장은 합니다체(…습니다 · …ㅂ니다)로 끝냅니다(반말 · 명사형 끝 없음 — docs/19).',
+  ending: '센터 이야기 문장은 해요체(…했어요 · …예요)로 끝냅니다(반말 · 명사형 끝 없음 — docs/19).',
   results: '이 글에는 본사 · 합격 · 실적 이야기를 쓰지 않습니다.',
   name: '사람 이름일 수 있는 낱말입니다. 이름이면 빼고, 이름이 아니면 "이름 아님"으로 답해 주세요.',
   unsupported: '근거 줄과 선생님 글에 없는 도구 · 재료 · 결과 낱말입니다. 실제 수업에 있었는지 확인해 주세요.',
@@ -507,7 +507,7 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     const field = h.field === 'heading' ? 'body' : h.field;
     add(h.rule, field, field === 'body' ? whereOf(h.sentence, parts, 'body') : field, h.sentence, h.match, h.why, h.level);
   }
-  const tone = toneGuard({ title: d.title, summary: d.summary, body });
+  const tone = toneGuard({ title: d.title, summary: d.summary, body }, 'story');
   for (const h of tone.blocks) {
     const field = h.field === 'heading' ? 'body' : h.field;
     add(h.rule, field, field === 'body' ? whereOf(h.sentence, parts, 'body') : field, h.sentence, h.match, h.why);
@@ -523,7 +523,7 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
       evidence.push({ where, text, from: s.from });
       if (s.from.length === 0) add('evidence_missing', 'body', where, text, '근거 없음', WHY.evidence_missing);
       for (const id of s.from) if (!ids.has(id)) add('evidence_unknown', 'body', where, text, id, WHY.evidence_unknown);
-      for (const bad of notFormalEndings(text)) add('look_ending', 'body', where, bad, bad.split(/\s+/u).at(-1) ?? bad, WHY.ending);
+      for (const bad of notFormalEndings(text, true)) add('look_ending', 'body', where, bad, bad.split(/\s+/u).at(-1) ?? bad, WHY.ending);
       const cited = sources.filter((x) => s.from.includes(x.id)).map((x) => x.text);
       for (const w of unsupportedThings(text, [...cited, teacherText].join('\n'))) add('look_unsupported', 'body', where, text, w, WHY.unsupported, 'warn');
       // 비용 · 장소 · 준비물 · 교통 · 마감 · 효과 · 상 낱말은 단 근거 줄 · 선생님 글에 없으면 막는다(ground-words.ts — PR 310 채점 감점 −2, 실제 응답 본문 문장 잘못 걸림 0건)
@@ -589,7 +589,7 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
         ]
       : []),
   ];
-  for (const t of formal) for (const bad of notFormalEndings(t.text)) add('look_ending', t.field, t.where, bad, bad.split(/\s+/u).at(-1) ?? bad, WHY.ending);
+  for (const t of formal) for (const bad of notFormalEndings(t.text, true)) add('look_ending', t.field, t.where, bad, bad.split(/\s+/u).at(-1) ?? bad, WHY.ending);
 
   // 4) 사진 묶음 · 단계 수 · 도입 · 마무리 길이
   const seen = new Set<number>();
@@ -624,11 +624,12 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     const ccard = aiTextCheck({ title: '참고', summary: '참고', body: cardText }, { ...ctx.guard, limits: NO_LIMIT });
     for (const h of ccard.hits) if (h.rule !== 'length' && !measured(h, 'body')) add(h.rule, 'concept', 'concept.card', h.sentence, h.match, h.why, h.level);
     allowed.push(...(ccard.allowed ?? []));
-    const ct = toneGuard({ title: c.title, summary: c.definition, body: cBody });
+    const ct = toneGuard({ title: c.title, summary: c.definition, body: cBody }, 'story');
     // 카드 칸: 짧은 명사구는 되지만 해요체 · 부탁 어미는 막는다(재작업 B-3)
     const cells = [c.card.subtitle ?? '', c.card.left?.label ?? '', c.card.left?.line ?? '', c.card.right?.label ?? '', c.card.right?.line ?? '', ...(c.card.steps ?? []).flatMap((x) => [x.label, x.line]), c.card.band];
     for (const cellText of cells.filter((x) => x.trim() !== '')) {
-      for (const h of toneGuard({ title: '', summary: '', body: cellText }).blocks) add(h.rule, 'concept', 'concept.card', cellText, h.match, h.why);
+      // 카드 칸은 짧은 그림 이름표라 "~한다" 꼴(반말 걸림)은 보지 않는다
+      for (const h of toneGuard({ title: '', summary: '', body: cellText }, 'story').blocks.filter((x) => x.rule !== 'banmal')) add(h.rule, 'concept', 'concept.card', cellText, h.match, h.why);
     }
     for (const h of ct.blocks) add(h.rule, 'concept', h.field === 'title' ? 'concept.title' : h.field === 'summary' ? 'concept.definition' : 'concept.principle', h.sentence, h.match, h.why);
 

@@ -193,10 +193,10 @@ test('B-1 지시문 4번과 검사가 같은 말: 선생님 글의 같은 숫자
 
 // ── B-2 합니다체 · B-3 카드 칸 ──────────────────────────────
 
-test('B-2 합니다체 끝: 본문 · 요약 · 정의 · 원리 · 생활 예의 반말 · 명사형은 막음(제목은 명사구 됨)', () => {
-  assert.deepEqual(blocks(check(closing('전구가 밝아졌다.'))), ['look_ending:밝아졌다.']);
+test('B-2 말끝: 본문 · 요약 · 정의 · 원리 · 생활 예의 반말 · 명사형은 막음(제목은 명사구 됨) — 반말은 말투 검사(banmal)도 함께 막는다', () => {
+  assert.deepEqual(blocks(check(closing('전구가 밝아졌다.'))), ['banmal:밝아졌다', 'look_ending:밝아졌다.']);
   assert.deepEqual(blocks(check(closing('전구 밝기를 비교함.'))), ['look_ending:비교함.']);
-  assert.deepEqual(blocks(check(closing('전구가 밝아졌습니다. 전구를 더 이었다.'))), ['look_ending:이었다.'], '문단 안 문장마다');
+  assert.deepEqual(blocks(check(closing('전구가 밝아졌습니다. 전구를 더 이었다.'))), ['banmal:이었다', 'look_ending:이었다.'], '문단 안 문장마다');
   assert.deepEqual(blocks(check(draft({ summary: '전구 밝기 비교' }))), ['look_ending:비교']);
   const c = (o) => draft({ concept: { ...concept0, ...o } });
   assert.deepEqual(blocks(check(c({ definition: '전기 회로는 전기가 흐르는 길.' }))), ['look_ending:길.']);
@@ -206,14 +206,23 @@ test('B-2 합니다체 끝: 본문 · 요약 · 정의 · 원리 · 생활 예�
   assert.deepEqual(notFormalEndings('밝아졌습니다. "그렇습니다." 됩니다'), []);
 });
 
-test('B-3 카드 칸: 짧은 명사구는 되지만 해요체 · 부탁 어미는 막음', () => {
+test('B-2 말끝(센터 이야기 갈래 2026-12-22): 해요체 끝은 이야기 글에서 통과, 공지 쪽(story 아님)은 그대로 "…니다"만', () => {
+  assert.deepEqual(notFormalEndings('전구가 밝아졌어요. 회로를 다시 이었죠. 직렬 연결이에요.', true), []);
+  assert.deepEqual(notFormalEndings('전구가 밝아졌어요.'), ['전구가 밝아졌어요.']);
+  assert.deepEqual(notFormalEndings('전구가 밝아졌다. 밝기 비교함.', true), ['전구가 밝아졌다.', '밝기 비교함.']);
+  // 한 글에 두 말끝이 섞이면 막는다(mixed_ending) — 이 가짜 글의 다른 문단은 합니다체라 해요체 마무리가 섞임으로 걸린다
+  assert.deepEqual(blocks(check(closing('전구가 더 밝아졌어요.'))), ['mixed_ending:밝아졌어요']);
+});
+
+test('B-3 카드 칸: 짧은 명사구 · 해요체(센터 이야기 갈래 2026-12-22) · "~한다" 이름표는 되지만 부탁 어미는 막음', () => {
   const card = (o) => draft({ concept: { ...concept0, card: { ...concept0.card, ...o } } });
   assert.deepEqual(blocks(check(card({}))), []);
-  assert.deepEqual(blocks(check(card({ band: '잇는 방법에 따라 밝기가 달라요' }))), ['haeyo:달라요']);
-  assert.deepEqual(blocks(check(card({ left: { label: '직렬', line: '한 줄로 이으면 어두워요' } }))), ['haeyo:어두워요']);
+  assert.deepEqual(blocks(check(card({ band: '잇는 방법에 따라 밝기가 달라요' }))), []);
+  assert.deepEqual(blocks(check(card({ left: { label: '직렬', line: '한 줄로 이으면 어두워요' } }))), []);
+  assert.deepEqual(blocks(check(card({ band: '잇는 방법에 따라 밝기가 달라진다' }))), []);
   assert.deepEqual(blocks(check(card({ band: '전구를 이어 보시기 바랍니다' }))).map((x) => x.split(':')[0]), ['request_ending']);
   const flow = { kind: 'flow', steps: [{ label: '잇기', line: '전지와 전구 잇기' }, { label: '켜기', line: '불이 켜져요' }, { label: '보기', line: '밝기 보기' }], band: '흐름에 따라 켜짐' };
-  assert.deepEqual(blocks(check(draft({ concept: { ...concept0, card: flow } }))), ['haeyo:켜져요']);
+  assert.deepEqual(blocks(check(draft({ concept: { ...concept0, card: flow } }))), []);
 });
 
 // ── B-4 · C-1 호칭 없는 이름 ─────────────────────────────────

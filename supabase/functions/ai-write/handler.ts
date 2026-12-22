@@ -136,7 +136,7 @@
  */
 import { AI_LIMITS_FOR, aiTextCheck, maskInput, type AiCheckResult, type AiField, type AiGuardContext, type AiHit, type AiRule, type AllowedHit } from '../_shared/ai-guard.ts';
 import { findBanned } from '../_shared/content-rules.ts';
-import { findExaggeration, stripToneHidden, toneCheck, type ToneRule } from '../_shared/tone.ts';
+import { findExaggeration, stripToneHidden, toneCheck, type ToneGenre, type ToneRule } from '../_shared/tone.ts';
 import { GEMINI_ENDPOINT, MODEL, OWNER_ONLY_TEMPLATES, PROMPT_VERSION, readConfig, type AiEnv } from './config.ts';
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type DbError, type FailReason } from './errors.ts';
 import { fakeFetch } from './fake.ts';
@@ -322,17 +322,21 @@ function sentenceAt(t: string, index: number): string {
 }
 
 /**
- * 말투 검사(docs/19). blocks = 불합격 걸림(해요체 · 금지 부탁 어미 · 과장 낱말), warns = 막지 않는 말투 경고.
+ * 말투 검사(docs/19). blocks = 불합격 걸림(해요체 · 금지 부탁 어미 · 반말 · 명령투 · 말끝 섞임 · 과장 낱말), warns = 막지 않는 말투 경고.
+ * genre: 글 갈래(docs/19 0절) — 공지 · 입시정보 · 소식지는 'notice'(부드러운 합니다체), 수업 살펴보기 · 학습노트 · 센터 이모저모는 'story'(해요체).
  * 과장 낱말은 칸마다 본다(입시정보는 소제목마다). 같은 칸에서 금지 문구(banned)와 자리가 겹치면 뺀다(aiTextCheck 가 이미 막음).
  */
-export function toneGuard(draft: { title: string; summary: string; body: string; sections?: readonly { heading: string; text: string }[] }): {
+export function toneGuard(
+  draft: { title: string; summary: string; body: string; sections?: readonly { heading: string; text: string }[] },
+  genre: ToneGenre = 'notice',
+): {
   blocks: ToneGuardHit[];
   warns: ToneGuardHit[];
 } {
   const sections = Array.isArray(draft.sections) ? draft.sections : null;
   // 입시정보: "## 소제목" 을 이은 body 가 아니라 단락 글만(# 이 말투 검사에 섞이지 않게)
   const body = sections ? sections.map((s) => s.text).join('\n\n') : draft.body;
-  const tone = toneCheck({ title: draft.title, summary: draft.summary, body }, { source: 'ai' });
+  const tone = toneCheck({ title: draft.title, summary: draft.summary, body }, { source: 'ai', genre });
   const pick = (level: 'block' | 'warn') =>
     tone.hits.filter((h) => h.level === level).map((h): ToneGuardHit => ({ rule: h.rule, field: h.field, sentence: h.sentence, match: h.match, why: h.why, level }));
   const fields: { field: AiField; value: string }[] = [

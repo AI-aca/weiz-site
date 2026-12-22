@@ -265,7 +265,7 @@ test('소식지 · 지시와 자료: 근거 번호 · 날짜 안 씀 · 지어�
 
 // ── 실제 응답 모양 검사 ───────────────────────────────────
 
-test('소식지 · 실제 응답 모양: 그대로는 통과(근거 · 허용 낱말), 날짜 · "이번 달" · "양해를 부탁드립니다"는 막힘', async () => {
+test('소식지 · 실제 응답 모양: 그대로는 통과(근거 · 허용 낱말), 날짜 · "이번 달" · "~하시기 바랍니다"는 막힘("양해를 부탁드립니다"는 통과)', async () => {
   const pass = await call(world({ env: LIVE, live: () => geminiOk(LIVE_SHAPE()) }), req());
   assert.equal(pass.ok, true, JSON.stringify(pass.hits ?? pass));
   assert.deepEqual(
@@ -284,8 +284,10 @@ test('소식지 · 실제 응답 모양: 그대로는 통과(근거 · 허용 �
   assert.ok(rules(dated).includes('digit'), rules(dated).join());
   const now = await call(world({ env: LIVE, live: () => geminiOk(bend('이번 달에는 기말 평가 대비 특강이 있습니다.')) }), req());
   assert.ok(rules(now).includes('relative_date'), rules(now).join());
-  const ask = await call(world({ env: LIVE, live: () => geminiOk(bend(null, '이용에 양해를 부탁드립니다.')) }), req());
+  const ask = await call(world({ env: LIVE, live: () => geminiOk(bend(null, '이용에 참고하시기 바랍니다.')) }), req());
   assert.ok(rules(ask).includes('request_ending'), rules(ask).join());
+  const pardon = await call(world({ env: LIVE, live: () => geminiOk(bend(null, '이용에 양해를 부탁드립니다.')) }), req());
+  assert.ok(!rules(pardon).includes('request_ending'), rules(pardon).join());
   assert.equal(ask.hits.find((h) => h.rule === 'request_ending').where, 'news2');
   // 학사 낱말은 근거 줄에 같은 낱말이 있을 때만("겨울방학"은 카드 1 에 있어 허용, "개학"은 자료에 없어 막힘)
   const term = await call(world({ env: LIVE, live: () => geminiOk(bend(null, '개학 뒤에도 자습실을 엽니다.')) }), req());

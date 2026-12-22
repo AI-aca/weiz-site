@@ -454,7 +454,7 @@ test('검사: 반응 · 칭찬 · 다음 시간 낱말은 선생님 글에 있�
   assert.deepEqual(rules(checkLook(draft0({ closing: [S('끝까지 집중했습니다.', ['p1'])] }), factOnly)), ['reaction@closing']);
 });
 
-test('검사: 이름 · 다른 기관 · 과장 · 느낌표 · 친구들 · 해요체 · 숫자(근거 밖) · 학교 — F6 꼴', () => {
+test('검사: 이름 · 다른 기관 · 과장 · 느낌표 · 친구들 · 말끝 섞임 · 숫자(근거 밖) · 학교 — F6 꼴', () => {
   const d = draft0({
     title: '가짜 응답 최고의 자석 수업',
     steps: [
@@ -464,7 +464,7 @@ test('검사: 이름 · 다른 기관 · 과장 · 느낌표 · 친구들 · 해
     closing: [S('친구들이 전구 3개를 학교에서 이었습니다!', ['m1'])],
   });
   const got = new Set(rules(checkLook(d, ctx())).map((x) => x.split('@')[0]));
-  for (const r of ['banned', 'person_name', 'other_org', 'haeyo', 'look_voice', 'digit', 'school']) assert.ok(got.has(r), `${r}: ${[...got]}`);
+  for (const r of ['banned', 'person_name', 'other_org', 'mixed_ending', 'look_voice', 'digit', 'school']) assert.ok(got.has(r), `${r}: ${[...got]}`);
   // 우리 센터 이름 · 일반 말(수학 학원)은 다른 기관이 아니다
   assert.deepEqual(rules(checkLook(draft0({ closing: [S('송도센터 수학 학원 수업을 마쳤습니다.', ['m1'])] }), ctx())), []);
 });
@@ -503,7 +503,8 @@ test('검사: [참고] — 주제 낱말이 제목 · 정의에 · 선생님 글
   assert.deepEqual(with_({ card: { kind: 'compare', band: '띠' } }), ['concept_card@concept.card']);
   assert.deepEqual(with_({ card: { kind: 'flow', steps: [{ label: '가', line: '나' }], band: '띠' } }), ['concept_card@concept.card']);
   assert.deepEqual(with_({ card: { kind: 'chart', band: '띠' } }), ['concept_card@concept.card']);
-  assert.deepEqual(with_({ principle: '전기가 흘러요.' }), ['look_ending@concept.principle', 'haeyo@concept.principle']);
+  assert.deepEqual(with_({ principle: '전기가 흐른다.' }), ['look_ending@concept.principle', 'banmal@concept.principle']);
+  assert.deepEqual(with_({ principle: '전기가 흘러요.' }), ['mixed_ending@concept.principle'], '정의는 합니다체 · 원리는 해요체 — 섞임');
   assert.deepEqual(with_({ definition: '회로는 3개의 부품입니다.' }), ['digit@concept.definition']);
   assert.deepEqual(rules(checkLook(draft0({ concept: null }), ctx())), [], '[참고] 없이도 된다');
 });

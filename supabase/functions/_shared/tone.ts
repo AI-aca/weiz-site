@@ -1,7 +1,10 @@
 /**
  * 글 말투 기준(톤앤매너) — 기계로 잴 수 있는 값은 모두 이 파일 한 곳에 둔다. 순수 모듈(화면 · DOM · 네트워크 · Node/Deno 전용 기능 없음, import 없음).
  *
- * 말투: B안 "또렷한 합니다체"(소유자 결정 2026-12-09). 공지 · 입시정보는 그 안에서 더 담백하게.
+ * 말투: 글 갈래 둘(원장님 결정 2026-12-22 "공지는 1번, 센터 이야기는 2번").
+ *   - 공지(notice): 공지사항(개강반 · 설명회·간담회·행사 · 일반 공지 · 소식지) · 통합 입시정보 — 부드러운 합니다체(~합니다 · ~해 주시면 좋습니다).
+ *   - 센터 이야기(story): 수업 살펴보기 · 학습노트 및 우수일기 · 센터 이모저모 · 내신분석 · 내신 우수자 — 다정한 해요체(~했어요 · ~예요).
+ *   toneCheck(draft, { genre }) 로 갈래를 준다. genre 를 주지 않으면 tone-v3 와 같은 옛 검사(합니다체만, 새 규칙 없음)다.
  * 사람이 읽는 설명 · 예문은 docs/19-tone-and-voice.md. 그 문서의 목록 · 표는 이 파일 값과 같은지 시험이 본다(tone.test.mjs "문서 = 코드").
  *
  * 쓰는 곳(연결은 뒤 작업이 한다 — docs/19 8절)
@@ -14,7 +17,7 @@
  *
  * 걸림(block)과 경고(warn)
  *   - 기본은 경고다. 경고는 공개를 막지 않고 운영실 화면에 노란 표시로만 보인다.
- *   - AI 가 쓴 문장(source 'ai')의 해요체 · 금지 부탁 어미만 걸림이다(총괄 결정 2026-12-09).
+ *   - AI 가 쓴 문장(source 'ai')의 해요체(공지 갈래) · 금지 부탁 어미 · 반말 · 명령투 · 두 말끝 섞임만 걸림이다(총괄 결정 2026-12-09, 2026-12-22 갈래).
  *
  * 모든 검사는 먼저 보이지 않는 글자(제어 문자 · 서식 문자 · 한글 채움 문자)를 지우고 NFC 로 맞춘 글자를 본다(stripToneHidden).
  * 정규식은 모두 낱말 첫머리 · 고정 글자로 시작하거나 길이를 묶어, 긴 글에서도 글 길이에 비례하는 시간만 쓴다.
@@ -30,7 +33,7 @@
 // ── 판 ─────────────────────────────────────────────────
 
 /** 기준 판. 값을 바꾸면 올린다(AI 기록 · 채점이 어느 기준으로 쟀는지 남기기 위해) */
-export const TONE_VERSION = 'tone-v3';
+export const TONE_VERSION = 'tone-v4';
 
 // ── 보이지 않는 글자 ────────────────────────────────────
 
@@ -54,10 +57,16 @@ export function stripToneHidden(text: string): string {
 
 /** 어미 */
 export const ENDINGS = {
-  /** 서술: 합니다체만 */
+  /** 서술(공지 갈래): 부드러운 합니다체 */
   statement: '합니다체(~합니다 · ~습니다 · ~입니다)',
+  /** 서술(센터 이야기 갈래): 해요체. 한 글 안에서 합니다체와 섞지 않는다(mixed_ending) */
+  story: '해요체(~했어요 · ~있어요 · ~예요 · ~이에요)',
   /** 부탁 · 안내: 이 꼴 하나 */
   request: '~해 주세요',
+  /** 부드러운 권유(공지 갈래 — 걸리지 않는 서술 꼴) */
+  soft: ['~해 주시면 좋습니다', '~하시면 편합니다', '~하실 수 있습니다'],
+  /** 금지 부탁 어미 가운데 이 말 뒤의 "부탁드립니다(드려요)"만 허용(공지에서 흔하고 자연스러운 양해 · 협조 말) */
+  allowRequest: ['양해', '협조'],
   /** 쓰지 않는 부탁 어미(AI 문장이면 걸림) */
   forbidRequest: [
     '~해 주시기 바랍니다',
@@ -132,6 +141,20 @@ export const SENTENCE = {
   /** 넘으면 "너무 긴 문장" 경고(채점표 R1 상한과 같음) */
   maxNoSpace: 60,
 } as const;
+
+/** 갈래 검사 값(genre 를 준 검사만 — docs/19 0절 · 2-3) */
+export const GENRE = {
+  /** 공지 갈래에 쓰는 글 종류 */
+  notice: ['개강반', '설명회·간담회·행사', '일반 공지', '소식지', '통합 입시정보'],
+  /** 센터 이야기 갈래에 쓰는 글 종류 */
+  story: ['수업 살펴보기', '학습노트 및 우수일기', '센터 이모저모', '내신분석', '내신 우수자'],
+  /** 센터 이야기에서 해요체 없이 합니다체 문장이 이만큼이면 경고(story_formal) */
+  storyFormalWarn: 3,
+  /** 본문에서 같은 말끝이 잇달아 이만큼이면 경고(ending_repeat) */
+  endingRepeatRun: 3,
+} as const;
+const STORY_FORMAL_WARN = GENRE.storyFormalWarn;
+const ENDING_REPEAT_RUN = GENRE.endingRepeatRun;
 
 /** 제목 */
 export const TITLE = {
@@ -373,12 +396,18 @@ export type ToneRule =
   | 'empty_words' // 비어 보이는 수식어 여럿
   | 'literary' // 문어 연결어
   | 'past_hayeo' // ~하였습니다
-  | 'exclamation'; // 느낌표
+  | 'exclamation' // 느낌표
+  | 'banmal' // 반말 · 명령투 끝(~했다 · ~한다 · ~해라 · ~하시오 · ~할 것) — 갈래를 준 검사만
+  | 'mixed_ending' // 한 글 안에서 해요체 · 합니다체가 섞임 — 센터 이야기 갈래만
+  | 'story_formal' // 센터 이야기인데 합니다체만 이어짐(경고)
+  | 'ending_repeat'; // 같은 말끝이 세 문장 잇달아(경고) — 갈래를 준 검사만
 
 export type ToneLevel = 'block' | 'warn';
 export type ToneField = 'title' | 'summary' | 'body';
 /** 누가 쓴 글인가. 'ai' 만 해요체 · 금지 부탁 어미를 걸림으로 본다 */
 export type ToneSource = 'ai' | 'human' | 'site';
+/** 글 갈래(docs/19 0절). notice = 공지 · 입시정보(부드러운 합니다체), story = 센터 이야기(해요체) */
+export type ToneGenre = 'notice' | 'story';
 
 /** 화면에 보일 규칙 이름 */
 export const TONE_RULE_LABEL: Readonly<Record<ToneRule, string>> = {
@@ -403,14 +432,23 @@ export const TONE_RULE_LABEL: Readonly<Record<ToneRule, string>> = {
   literary: '딱딱한 연결어',
   past_hayeo: '~하였습니다',
   exclamation: '느낌표',
+  banmal: '반말 · 명령투',
+  mixed_ending: '말끝 섞임',
+  story_formal: '딱딱한 이야기 말투',
+  ending_repeat: '같은 말끝 되풀이',
 };
 
 /** AI 문장(source 'ai')이면 걸림이 되는 규칙. 나머지는 늘 경고 */
-export const BLOCK_RULES_FOR_AI: readonly ToneRule[] = ['haeyo', 'request_ending'];
+export const BLOCK_RULES_FOR_AI: readonly ToneRule[] = ['haeyo', 'request_ending', 'banmal', 'mixed_ending'];
 
 export interface ToneContext {
   /** 기본 'human'. AI 문장이면 'ai' */
   source?: ToneSource;
+  /**
+   * 글 갈래. 'story' 면 해요체를 통과시키고 두 말끝 섞임(mixed_ending) · 합니다체만 이어짐(story_formal 경고)을 본다.
+   * 갈래를 주면(notice · story) 반말 · 명령투(banmal) · 같은 말끝 되풀이(ending_repeat 경고)도 본다. 주지 않으면 tone-v3 와 같다.
+   */
+  genre?: ToneGenre;
   /** 센터 이름(송도센터 등). 주면 이 이름만 센터로 본다(띄어 쓴 "송도 센터"도). 없으면 "○○센터" · "○○ 센터" 모양으로 본다 */
   centerNames?: readonly string[];
   /** 같은 센터 · 같은 틀 최근 글의 끝 문장. 본문 끝 문장이 이것과 같으면 경고 */
@@ -443,8 +481,8 @@ export interface ToneDraft {
 }
 
 const WHY: Readonly<Record<ToneRule, string>> = {
-  haeyo: '홈페이지 글은 합니다체로 씁니다(~합니다 · ~습니다). 해요체(~해요 · ~예요 · ~네요 · ~죠 · ~세요)는 쓰지 않습니다. 부탁은 "~해 주세요"만 씁니다.',
-  request_ending: '부탁은 "~해 주세요" 하나로 씁니다. "~해 주시기(길) 바랍니다 · ~하시기 바랍니다 · ~부탁합니다 · ~부탁드립니다"는 쓰지 않습니다.',
+  haeyo: '공지 · 입시정보는 부드러운 합니다체로 씁니다(~합니다 · ~해 주시면 좋습니다). 해요체(~해요 · ~예요 · ~네요 · ~죠 · ~세요)는 센터 이야기에만 씁니다. 부탁은 "~해 주세요"로 씁니다.',
+  request_ending: '부탁은 "~해 주세요"(또는 "~해 주시면 좋습니다")로 씁니다. "~해 주시기(길) 바랍니다 · ~하시기 바랍니다 · ~부탁합니다 · ~부탁드립니다"는 쓰지 않습니다. 양해 · 협조를 구할 때만 "양해 부탁드립니다"를 씁니다.',
   request_formal: '"~해 주십시오"는 딱딱한 문어체입니다. 부탁은 "~해 주세요"로 씁니다.',
   address: '호칭은 "학생" · "학부모님"(꼭 필요할 때만)을 씁니다. 아이 · 여러분 · 부모님 · 저희 센터 같은 말은 쓰지 않습니다.',
   principal_direct: '"원장이 직접 ~" 꼴은 쓰지 않습니다(삭제된 문구와 같은 꼴). 원장은 입력에 있는 사실만 담백하게 씁니다.',
@@ -464,6 +502,10 @@ const WHY: Readonly<Record<ToneRule, string>> = {
   literary: '딱딱한 연결어입니다. 쉬운 말로 바꾸세요.',
   past_hayeo: '"~하였습니다"는 "~했습니다"로 씁니다.',
   exclamation: '느낌표는 쓰지 않습니다.',
+  banmal: '반말 · 명령투(~했다 · ~한다 · ~해라 · ~하시오 · ~할 것)로 끝내지 않습니다. 공지는 "~합니다", 센터 이야기는 "~해요"로 끝냅니다.',
+  mixed_ending: '한 글 안에서 해요체(~했어요)와 합니다체(~했습니다)를 섞지 않습니다. 센터 이야기는 해요체 하나로 씁니다.',
+  story_formal: '센터 이야기는 다정한 해요체(~했어요 · ~예요)로 씁니다. 합니다체만 이어지면 딱딱하게 읽힙니다.',
+  ending_repeat: '같은 말끝이 세 문장 잇달아 나옵니다. 까닭을 잇거나(~해서 · ~하니) 말끝을 바꿔 리듬을 주세요.',
 };
 
 /** 문장 나누기: 마침표 · 물음표 · 느낌표 뒤 띄어쓰기, 또는 줄바꿈 */
@@ -578,6 +620,50 @@ function haeyoAt(word: string, s: string, after: number): boolean {
   return atSticky(CLAUSE_END_AT, s, after);
 }
 
+// ── 문장 끝(갈래 검사 — genre 를 준 검사만) ──
+/** 문장 끝 꼴. request = "~주세요", other = 명사 · 숫자 · 영문 등으로 끝남 */
+type EndKind = 'haeyo' | 'formal' | 'request' | 'banmal' | 'other';
+const END_TRAIL = new Set([' ', '\t', '\n', '.', '?', '!', '…', '。', '？', '！', '"', "'", '”', '’', ')', ']', '」', '』', '~']);
+const isHangul = (c: string) => c >= '가' && c <= '힣';
+/** 받침이 ㄹ 인 글자(할 · 볼 · 갈)인가 */
+const rieulFinal = (c: string) => {
+  const code = c.charCodeAt(0) - HANGUL_BASE;
+  return code >= 0 && code < 11172 && code % 28 === 8;
+};
+/** 반말 · 명령투 끝 낱말: ~다("~니다" 빼고) · ~하라 · ~거라 · ~으라 · ~시오. "~해라 · ~챙겨라 · ~봐라"는 commandRa 가 본다 */
+const BANMAL_WORD_RE = /(?:[^니]다|[하거으]라|시오)$/u;
+/** "라" 앞 글자가 받침 없는 ㅏ · ㅐ · ㅓ · ㅕ · ㅘ · ㅙ · ㅝ 이면 명령(해라 · 먹어라 · 챙겨라 · 봐라). 카메라 · 오페라(ㅔ)는 아니다 */
+const COMMAND_RA_VOWELS = new Set([0, 1, 4, 6, 9, 10, 14]);
+const commandRa = (w: string) => {
+  if (w.length < 2 || !w.endsWith('라')) return false;
+  const code = w.charCodeAt(w.length - 2) - HANGUL_BASE;
+  return code >= 0 && code < 11172 && code % 28 === 0 && COMMAND_RA_VOWELS.has(Math.floor(code / 28) % 21);
+};
+
+/**
+ * 문장 끝 낱말과 꼴. 뒤에서부터 훑어(정규식 $ 없이) 긴 문장에서도 글 길이에 비례한다.
+ * key: 같은 말끝 되풀이(ending_repeat)를 견줄 끝 글자(합니다체 세 글자 "했습니다"→"습니다" 가 아니라 "합니다 · 습니다" 앞 한 글자까지, 해요체 두 글자).
+ */
+function sentenceEnd(s: string): { kind: EndKind; word: string; key: string; at: number } {
+  let e = s.length;
+  while (e > 0 && END_TRAIL.has(s[e - 1])) e -= 1;
+  let b = e;
+  while (b > 0 && isHangul(s[b - 1])) b -= 1;
+  const word = s.slice(b, e);
+  if (word.length === 0) return { kind: 'other', word: '', key: '', at: e };
+  if (word.endsWith('주세요')) return { kind: 'request', word, key: '', at: b };
+  if (word.endsWith('니다') || word.endsWith('니까')) return { kind: 'formal', word, key: word.slice(-4), at: b };
+  if (haeyoAt(word, s, e)) return { kind: 'haeyo', word, key: word.slice(-3), at: b };
+  if (word.length >= 2 && (BANMAL_WORD_RE.test(word) || commandRa(word))) return { kind: 'banmal', word, key: '', at: b };
+  if (word === '것') {
+    // "~할 것." — 앞 낱말이 ㄹ 받침으로 끝나면 명령투
+    let p = b;
+    while (p > 0 && (s[p - 1] === ' ' || s[p - 1] === '\t')) p -= 1;
+    if (p > 0 && p < b && rieulFinal(s[p - 1])) return { kind: 'banmal', word: `${s.slice(Math.max(0, p - 4), p).trim().split(/\s/u).pop() ?? ''} 것`, key: '', at: b };
+  }
+  return { kind: 'other', word, key: '', at: b };
+}
+
 // ── 따옴표 안(학생이 한 말을 옮긴 것) ──
 const QUOTE_PAIRS: Readonly<Record<string, string>> = { '"': '"', "'": "'", '“': '”', '‘': '’', '「': '」', '『': '』', '«': '»' };
 
@@ -624,6 +710,9 @@ const REQUEST_RES: readonly RegExp[] = [
   /(?<![가-힣])[가-힣]{0,12}?시(?:기를?|길)\s{0,3}바(?:랍니다|라며|라요|래요|랍니까)/gu,
   /부탁\s{0,3}(?:드립니다|드려요|합니다|해요|드리겠습니다|드리며|드릴게요|드릴께요)/gu,
 ];
+/** 허용하는 "부탁드립니다": 바로 앞이 ENDINGS.allowRequest 낱말(+ 를 · 을 · 도)이다("양해 부탁드립니다 · 협조를 부탁드립니다") */
+const ALLOW_REQUEST_BEFORE = new RegExp(`(?<![가-힣])(?:${ENDINGS.allowRequest.join('|')})(?:를|을|도)?\\s{0,3}$`, 'u');
+const allowedRequest = (s: string, at: number, match: string) => /^부탁\s{0,3}드(?:립니다|려요)$/u.test(match) && ALLOW_REQUEST_BEFORE.test(s.slice(Math.max(0, at - 12), at));
 // 문어체 "~해 주십시오 · ~하십시오"(경고)
 const REQUEST_FORMAL_RE = /(?<![가-힣])(?:[가-힣]{0,11}[해어아여]\s)?[가-힣]{0,12}?십시오/gu;
 
@@ -700,6 +789,7 @@ function fieldGates(text: string, multi: boolean): FieldGates {
  */
 export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
   const source: ToneSource = ctx.source ?? 'human';
+  const genre: ToneGenre | null = ctx.genre === 'notice' || ctx.genre === 'story' ? ctx.genre : null;
   const hits: ToneHit[] = [];
   /** quoted: 따옴표 안 인용이면 걸림 규칙도 경고 */
   const add = (rule: ToneRule, field: ToneField, sentence: string, match: string, why = WHY[rule], quoted = false) =>
@@ -739,13 +829,15 @@ export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
   const sentenceRules = (field: ToneField, s: string, g: FieldGates) => {
     let quotes: [number, number][] | null = null;
     const quoted = (i: number) => g.hasQuote && inRanges((quotes ??= quoteRanges(s)), i);
-    if (g.haeyo) {
+    if (g.haeyo && genre !== 'story') {
       eachMatch(WORD_RE, s, (m) => {
         if (haeyoAt(m[0], s, m.index + m[0].length)) add('haeyo', field, s, m[0], WHY.haeyo, quoted(m.index));
       });
     }
     REQUEST_RES.forEach((re, k) => {
-      if (g.request[k]) eachMatch(re, s, (m) => add('request_ending', field, s, m[0], WHY.request_ending, quoted(m.index)));
+      if (g.request[k]) eachMatch(re, s, (m) => {
+        if (!allowedRequest(s, m.index, m[0])) add('request_ending', field, s, m[0], WHY.request_ending, quoted(m.index));
+      });
     });
     if (g.requestFormal) eachMatch(REQUEST_FORMAL_RE, s, (m) => add('request_formal', field, s, m[0]));
     if (g.address) eachMatch(ADDRESS_RE, s, (m) => add('address', field, s, m[0]));
@@ -818,6 +910,45 @@ export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
     const last = bodySentences[bodySentences.length - 1];
     const key = closingKey(last);
     if (key && (ctx.recentClosings ?? []).some((r) => closingKey(String(r ?? '')) === key)) add('closing_repeat', 'body', last, last);
+  }
+
+  // 갈래 검사(genre 를 준 검사만): 반말 · 명령투 · 두 말끝 섞임 · 합니다체만 이어진 이야기 · 같은 말끝 되풀이. 제목은 명사구라 보지 않는다
+  if (genre) {
+    const ends: { field: ToneField; s: string; end: ReturnType<typeof sentenceEnd> }[] = [];
+    for (const [field, list] of [['summary', summarySentences], ['body', bodySentences]] as const) {
+      for (const s of list) {
+        const end = sentenceEnd(s);
+        // 끝 낱말이 따옴표 안(옮긴 말)이면 세지 않는다
+        if (end.kind !== 'other' && HAS_QUOTE_RE.test(s) && inRanges(quoteRanges(s), end.at)) continue;
+        ends.push({ field, s, end });
+      }
+    }
+    for (const x of ends) if (x.end.kind === 'banmal') add('banmal', x.field, x.s, x.end.word);
+    const haeyoEnds = ends.filter((x) => x.end.kind === 'haeyo');
+    const formalEnds = ends.filter((x) => x.end.kind === 'formal');
+    if (genre === 'story') {
+      if (haeyoEnds.length && formalEnds.length) {
+        // 적은 쪽을 짚는다(같으면 합니다체 쪽)
+        const odd = haeyoEnds.length > formalEnds.length ? formalEnds : formalEnds.length > haeyoEnds.length ? haeyoEnds : formalEnds;
+        for (const x of odd) add('mixed_ending', x.field, x.s, x.end.word);
+      } else if (formalEnds.length >= STORY_FORMAL_WARN) {
+        add('story_formal', formalEnds[0].field, formalEnds[0].s, `합니다체 ${formalEnds.length}문장`);
+      }
+    }
+    // 같은 말끝 되풀이: 본문에서 잇단 세 문장의 끝 낱말 끝 글자가 같으면 셋째 문장에 경고 하나(넷째부터는 다시 셈)
+    let run = 0;
+    let prev = '';
+    for (const x of ends) {
+      if (x.field !== 'body') continue;
+      const k = x.end.kind === 'haeyo' || x.end.kind === 'formal' ? x.end.key : '';
+      run = k && k === prev ? run + 1 : 1;
+      prev = k;
+      if (k && run === ENDING_REPEAT_RUN) {
+        add('ending_repeat', 'body', x.s, x.end.key);
+        run = 0;
+        prev = '';
+      }
+    }
   }
 
   // 빈 수식어(글 전체)
