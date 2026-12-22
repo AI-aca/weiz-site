@@ -266,6 +266,33 @@ test('마지막 건(N2)의 되묻기 뒤 두 번째 호출은 한 건 막이로 
   assert.equal(box.b.counter.invokes, 4);
 });
 
+test('소식지(L1 · L2): 첫 걸음 물음 뒤 답 걸음(answers)까지 부른다 — 한 건 2번, 한 판 상한은 소식지 2번씩 센다', async () => {
+  const dir = tmp();
+  const box = local();
+  const r = await fake(dir, box, ['--only', 'L2,L1', '--max-calls', '4', '--total-max', '4']);
+  assert.equal(r.stopped, null);
+  assert.deepEqual(r.limits.round, 4, '고른 2건 × 2번');
+  const l2 = r.rows.find((x) => x.key === 'L2');
+  assert.equal(l2.aiCalls, 2, '물음(호출 1) → 답 걸음(호출 2)');
+  assert.equal(l2.outcome, '통과');
+  const saved = JSON.parse(readFileSync(path.join(r.runDir, 'L2.json'), 'utf8'));
+  assert.equal(saved.calls[1].sent.step, 'answers');
+  assert.ok(saved.calls[1].sent.data.answers.length >= 1 && saved.calls[1].sent.data.answers.every((a) => a.answer === null), '묶음 답이 없으면 건너뜀(null)');
+  assert.ok(saved.questions.length >= 1);
+  const l1 = r.rows.find((x) => x.key === 'L1');
+  assert.equal(l1.aiCalls, 1, '물음 없이 글이 오면 한 번');
+  assert.equal(r.totals.roundCalls, 3, 'AI 호출은 L2 두 번 + L1 한 번(이름 물음 다시 보내기는 세지 않음)');
+  assert.ok(box.b.post(l2.postId).body.length > 0);
+});
+
+test('소식지 답 걸음도 한 판 상한 안에서만: --max-calls 1 이면 L2 는 물음만 받고 답 걸음은 부르지 않는다', async () => {
+  const dir = tmp();
+  const box = local();
+  const r = await fake(dir, box, ['--only', 'L2', '--max-calls', '1', '--total-max', '4']);
+  assert.equal(box.b.counter.invokes, 1);
+  assert.match(r.stopped ?? '', /한 판 1번/);
+});
+
 // ── 12-22 판: 일반 공지 · 센터 이모저모 · 학습노트 다시 보기 6건, 새 인자(--max-calls · --total-max · --cost-stop · --ledger) ──
 
 test('12-22 가짜 판: 6건(G1 · G2 · M1 · M2 · N1 · N2) --only 차례대로 끝까지 — 모두 통과, 서버 6번, 글 꼴은 관리자 화면과 같게', async () => {
@@ -296,7 +323,7 @@ test('12-22 가짜 판: 6건(G1 · G2 · M1 · M2 · N1 · N2) --only 차례대�
   }
   const s = JSON.parse(readFileSync(path.join(r.runDir, 'summary.json'), 'utf8'));
   assert.deepEqual(s.only, ['G1', 'G2', 'M1', 'M2', 'N1', 'N2']);
-  assert.match(readFileSync(path.join(r.runDir, 'summary.md'), 'utf8'), /한 판 6 · 한 건 1 · 누적 6/);
+  assert.match(readFileSync(path.join(r.runDir, 'summary.md'), 'utf8'), /한 판 6 · 한 건 1\(소식지 2\) · 누적 6/);
 });
 
 test('한 판 상한 = min(고른 건 수, --max-calls): 인자 없으면 6건 중 4번 · --max-calls 3 이면 3번 · 2건 고르고 --max-calls 6 이면 상한 2', async () => {

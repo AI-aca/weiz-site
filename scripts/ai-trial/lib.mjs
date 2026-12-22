@@ -11,6 +11,15 @@ import { CALL_MAX_USD } from '../class-look-trial/lib.mjs';
 export const ROUND_MAX_CALLS = 4;
 /** 한 건 AI 호출 상한 — 되묻기가 나오면 "건너뛰고 짧게 만들기"(answers 걸음)는 호출 1번이 더 들므로 부르기 전에 멈춘다 */
 export const CASE_MAX_CALLS = 1;
+/**
+ * 소식지 한 건 AI 호출 상한: 실제 AI 는 첫 걸음(first)에서 늘 물음을 낸다(12-22 기록) — 글을 보려면 답 걸음(answers)이 꼭 있어야 해서 2번.
+ * 답은 묶음의 answers(물음 차례대로 글 — 자료에 이미 있는 사실만) 또는 null(그 물음 건너뜀 — 화면 "모두 건너뛰고 짧게 만들기"와 같음).
+ */
+export const NL_CASE_MAX_CALLS = 2;
+/** 틀별 한 건 상한 */
+export const caseMaxFor = (template) => (template === 'newsletter' ? NL_CASE_MAX_CALLS : CASE_MAX_CALLS);
+/** 이번 판에 고른 건들이 쓸 수 있는 AI 호출 수(한 판 상한의 "고른 건" 몫 — 소식지는 2번) */
+export const planCalls = (plan) => plan.reduce((n, p) => n + caseMaxFor(p.template), 0);
 /** 누적 AI 호출 상한(이 장부 — 원장님 승인 유료 호출 4건). 더 부르려면 새 승인과 사람이 고친 장부가 있어야 한다 */
 export const TOTAL_MAX_CALLS = 4;
 /** 누적 어림 + 다음 한 번 상한($0.35)이 이 값을 넘으면 부르지 않는다(4 × $0.35 = $1.40 이 들어가는 값) */
@@ -80,10 +89,10 @@ export function roundPlan(fixtures, only = null) {
  * 부르기 전 막이: 이번 판 · 이 건 · 누적 AI 호출 · 누적 어림 비용. 막히면 { ok: false, why, scope: 'case' | 'run' }
  * scope 'case' = 이 건만 멈추고 다음 건으로(되묻기 뒤 두 번째 호출), 'run' = 판 전체를 멈춘다.
  */
-export function guard({ roundCalls, caseCalls, totalCalls, totalCost }, limits = DEFAULT_LIMITS) {
+export function guard({ roundCalls, caseCalls, totalCalls, totalCost, caseMax = CASE_MAX_CALLS }, limits = DEFAULT_LIMITS) {
   const { round, total, cost } = limits;
   // 한 건 막이를 먼저 본다: 마지막 건의 되묻기 뒤 두 번째 호출이 한 판 막이로 잘못 표시되지 않게(그 건만 멈춤 — 판은 끝까지 감)
-  if (caseCalls >= CASE_MAX_CALLS) return { ok: false, scope: 'case', why: `이 건 AI 호출 ${caseCalls}번 — 한 건 ${CASE_MAX_CALLS}번 상한(되묻기를 건너뛰고 짧게 만들려면 호출 1번이 더 필요 — 부르지 않음)` };
+  if (caseCalls >= caseMax) return { ok: false, scope: 'case', why: `이 건 AI 호출 ${caseCalls}번 — 한 건 ${caseMax}번 상한(되묻기를 건너뛰고 짧게 만들려면 호출 1번이 더 필요 — 부르지 않음)` };
   if (roundCalls >= round) return { ok: false, scope: 'run', why: `이번 판 AI 호출 ${roundCalls}번 — 한 판 ${round}번 상한` };
   if (totalCalls >= total) return { ok: false, scope: 'run', why: `누적 AI 호출 ${totalCalls}번 — 누적 ${total}번 상한(승인된 유료 호출 수)` };
   if (totalCost + CALL_MAX_USD > cost) return { ok: false, scope: 'run', why: `누적 어림 비용 $${totalCost.toFixed(3)} + 다음 한 번 상한 $${CALL_MAX_USD} > $${cost} — 멈춤` };
@@ -146,6 +155,24 @@ export function buildRequest({ f, centerId, postId, photos = [], fakeMark = fals
   const strength = maskText(f.strength);
   const masked = memo.masked + strength.masked;
   const body = { template: 'study_note', center_id: centerId, post_id: postId, step: 'first', data: { strength: strength.text, subject: f.subject, unit: '', practice: [], photos: [...photos] }, memo: memo.text };
+  if (masked) body.screen_masked = masked;
+  return body;
+}
+
+/**
+ * 소식지 답 걸음(answers) 본문: 첫 걸음과 같은 자료 + 물음 답(물음 차례대로 묶음 f.answers[i], 없으면 null = 건너뜀).
+ * 답 글자도 보내기 전에 가린다(maskText). 서버 newsletter-request.ts 약속: data.answers [{ id, question, answer | null }] 1~3개.
+ */
+export function nlAnswersBody(first, questions, f) {
+  let masked = first.screen_masked ?? 0;
+  const answers = questions.slice(0, 3).map((q, i) => {
+    const raw = Array.isArray(f.answers) ? f.answers[i] : null;
+    if (typeof raw !== 'string' || !raw.trim()) return { id: q.id, question: String(q.text ?? ''), answer: null };
+    const m = maskText(raw);
+    masked += m.masked;
+    return { id: q.id, question: String(q.text ?? ''), answer: m.text };
+  });
+  const body = { ...first, step: 'answers', data: { ...first.data, answers } };
   if (masked) body.screen_masked = masked;
   return body;
 }
@@ -276,7 +303,7 @@ export function roundMarkdown({ mode, startedAt, rows, totals, price, stopped, r
     '',
     `- 시작: ${startedAt}`,
     `- 모드: ${mode === 'live' ? '실제 AI(설치된 ai-write)' : '이 PC 가짜(handler.ts + 가짜 응답, 운영 DB · 저장소 · 네트워크 안 씀)'}`,
-    `- AI 호출: 이번 판 ${totals.roundCalls}번 / 누적 ${totals.totalCalls}번(상한 한 판 ${limits.round} · 한 건 ${CASE_MAX_CALLS} · 누적 ${limits.total}${ledger ? ` — 장부 ${ledger}` : ''}), 서버 부름 ${totals.serverCalls}번`,
+    `- AI 호출: 이번 판 ${totals.roundCalls}번 / 누적 ${totals.totalCalls}번(상한 한 판 ${limits.round} · 한 건 ${CASE_MAX_CALLS}(소식지 ${NL_CASE_MAX_CALLS}) · 누적 ${limits.total}${ledger ? ` — 장부 ${ledger}` : ''}), 서버 부름 ${totals.serverCalls}번`,
     `- 토큰: 입력 ${totals.tokens.prompt} · 출력 ${totals.tokens.output} · 생각 ${totals.tokens.thought}${totals.unknownTokenCalls ? ` · **토큰 미확인 ${totals.unknownTokenCalls}번**(한 번 $${CALL_MAX_USD} 로 셈)` : ''}`,
     `- 어림 비용: 누적 $${totals.totalCost.toFixed(4)}(멈춤 값 $${limits.cost}) — 단가 ${price.input_per_m}/${price.output_per_m}(1M 토큰당 입력/출력, ${price.source}${price.confirmed ? '' : ` · ${price.why}`})`,
     stopped ? `- **멈춤**: ${stopped}` : '- 멈춤: 없음',

@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseRequest } from '../../supabase/functions/ai-write/request.ts';
 import { checkFixtures, FIXTURES } from './fixtures.mjs';
-import { buildRequest, CALL_MAX_USD, callsArg, CASE_MAX_CALLS, COST_STOP_USD, costArg, countsAsAiCall, DEFAULT_LIMITS, draftOf, guard, judge, limitsFor, ROUND_MAX_CALLS, roundPlan, TOTAL_MAX_CALLS } from './lib.mjs';
+import { buildRequest, CALL_MAX_USD, callsArg, CASE_MAX_CALLS, caseMaxFor, NL_CASE_MAX_CALLS, nlAnswersBody, planCalls, COST_STOP_USD, costArg, countsAsAiCall, DEFAULT_LIMITS, draftOf, guard, judge, limitsFor, ROUND_MAX_CALLS, roundPlan, TOTAL_MAX_CALLS } from './lib.mjs';
 
 const ok0 = { roundCalls: 0, caseCalls: 0, totalCalls: 0, totalCost: 0 };
 
@@ -91,6 +91,28 @@ test('막이: 4번째까지는 부르고 5번째는 판 전체를 멈춘다', ()
 test('막이: 누적 장부 4번 · 비용 멈춤 값', () => {
   assert.equal(guard({ ...ok0, totalCalls: 4 }).scope, 'run');
   assert.equal(guard({ ...ok0, totalCost: COST_STOP_USD - CALL_MAX_USD + 0.01 }).scope, 'run');
+});
+
+test('소식지 한 건 2번(답 걸음) · 판 계획 호출 수 · 답 걸음 본문(묶음 답은 가린 뒤, 없으면 null)', () => {
+  assert.equal(NL_CASE_MAX_CALLS, 2);
+  assert.equal(caseMaxFor('newsletter'), 2);
+  assert.equal(caseMaxFor('general_notice'), 1);
+  assert.equal(planCalls(roundPlan(FIXTURES, ['G1', 'L1', 'L2'])), 5);
+  const ok0 = { roundCalls: 1, totalCalls: 1, totalCost: 0 };
+  assert.equal(guard({ ...ok0, caseCalls: 1, caseMax: 2 }).ok, true, '소식지 두 번째 호출');
+  assert.match(guard({ ...ok0, caseCalls: 2, caseMax: 2 }).why, /한 건 2번 상한/);
+  const f = { ...fx('L1'), answers: ['설 연휴 보충은 반마다 따로 알립니다', '', '문의는 010-1234-5678 로'] };
+  const first = buildRequest({ f, centerId: 'songdo', postId: 7 });
+  const qs = [{ id: 'q1', text: '보충 수업은?' }, { id: 'q2', text: '간담회 장소는?' }, { id: 'q3', text: '문의 방법은?' }, { id: 'q4', text: '넘침' }];
+  const b = nlAnswersBody(first, qs, f);
+  assert.equal(b.step, 'answers');
+  assert.deepEqual(b.data.events, first.data.events, '같은 자료');
+  assert.deepEqual(b.data.answers.map((a) => a.id), ['q1', 'q2', 'q3'], '물음은 3개까지');
+  assert.equal(b.data.answers[1].answer, null, '빈 답은 건너뜀');
+  assert.equal(b.data.answers[2].answer.includes('1234'), false, '전화번호는 가린다');
+  assert.ok(b.screen_masked >= 1);
+  assert.equal(first.step, 'first', '첫 걸음 본문은 바꾸지 않는다');
+  assert.ok(nlAnswersBody(first, qs.slice(0, 1), fx('L2')).data.answers.every((a) => a.answer === null));
 });
 
 test('막이: 한 건 두 번째 호출(되묻기 뒤 건너뛰기)은 그 건만 멈춘다', () => {
