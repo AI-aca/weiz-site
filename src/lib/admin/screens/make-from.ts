@@ -1049,7 +1049,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
           return h(
             'div',
             { class: 'adm-mf-field', 'data-mf-nl-event': String(i), 'data-memo-state': yellow.length ? 'guess' : 'ok' },
-            h('p', { class: 'adm-mf-field__l' }, `${ev.start} · ${NL_KINDS[ev.kind as keyof typeof NL_KINDS] ?? ev.kind}`),
+            h('p', { class: 'adm-mf-field__l' }, `${ev.start}${ev.end ? ` ~ ${ev.end}` : ''} · ${NL_KINDS[ev.kind as keyof typeof NL_KINDS] ?? ev.kind}`),
             h('p', { class: 'adm-mf-field__v' }, ev.title || '—'),
             // 내용이 빈 일정은 다음 화면 [다음]에서 막힌다 — 여기서 미리 알린다(최종 걸어 보기 1222 G6)
             ev.title ? null : h('p', { class: 'adm-mf-warn', 'data-mf-nl-empty': String(i) }, MF_NL_TEXT.emptyTitle),
@@ -1247,7 +1247,12 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         h(
           'div',
           { class: 'adm-mf-fields' },
-          x.facts.dates.flatMap((_, i) => [fieldRow(`d.${i}.date`, fieldAt(x, `d.${i}.date`)!), fieldRow(`d.${i}.label`, fieldAt(x, `d.${i}.label`)!)]),
+          x.facts.dates.flatMap((d, i) => [
+            fieldRow(`d.${i}.date`, fieldAt(x, `d.${i}.date`)!),
+            // 범위 일정의 끝 날짜(서버 rangeEnd — 실제 시험 12-23 F6). 빈 칸이면 줄을 그리지 않는다
+            ...(d.end_date && d.end_date.status !== 'empty' ? [fieldRow(`d.${i}.end_date`, d.end_date)] : []),
+            fieldRow(`d.${i}.label`, fieldAt(x, `d.${i}.label`)!),
+          ]),
         ),
       );
     }

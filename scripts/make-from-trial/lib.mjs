@@ -263,7 +263,7 @@ export function outputTexts(made) {
   const x = made.extracted;
   const classes = x ? x.facts.classes.flatMap((c) => Object.values(c).map(valueOf)) : [];
   const event = x?.facts.event ? Object.values(x.facts.event).map(valueOf) : [];
-  const dates = x ? x.facts.dates.flatMap((d) => [valueOf(d.date), valueOf(d.label)]) : [];
+  const dates = x ? x.facts.dates.flatMap((d) => [valueOf(d.date), d.end_date ? valueOf(d.end_date) : '', valueOf(d.label)]) : [];
   return {
     post: [made.composed?.title ?? '', made.composed?.summary ?? '', made.composed?.body ?? ''].join('\n'),
     fields: [...classes, ...event, ...dates].join('\n'),
@@ -286,6 +286,8 @@ export function factsSeen(x) {
   }
   x.facts.dates.forEach((d, i) => {
     if (d.date.status !== 'empty') out.push({ key: `d.${i}.date`, value: valueOf(d.date), status: d.date.status, quote: cut(d.date.quote) });
+    // 범위 일정의 끝 날짜(서버 rangeEnd — 실제 시험 12-23 F6)
+    if (d.end_date && d.end_date.status !== 'empty') out.push({ key: `d.${i}.end_date`, value: valueOf(d.end_date), status: d.end_date.status, quote: cut(d.end_date.quote) });
   });
   return out;
 }
@@ -296,6 +298,7 @@ export function filledFacts(x) {
   for (const [k, f] of Object.entries(x.facts.event ?? {})) if (f.status !== 'empty') out[`ev.${k}`] = valueOf(f);
   x.facts.dates.forEach((d, i) => {
     if (d.date.status !== 'empty') out[`d.${i}.date`] = valueOf(d.date);
+    if (d.end_date && d.end_date.status !== 'empty') out[`d.${i}.end_date`] = valueOf(d.end_date);
   });
   return out;
 }
@@ -414,7 +417,7 @@ export function fieldOf(x, key) {
   const p = key.split('.');
   if (p[0] === 'c') return x.facts.classes[Number(p[1])]?.[p[2]] ?? null;
   if (p[0] === 'ev') return x.facts.event?.[p[1]] ?? { status: 'empty' };
-  if (p[0] === 'd') return x.facts.dates[Number(p[1])]?.[p[2] === 'label' ? 'label' : 'date'] ?? null;
+  if (p[0] === 'd') return x.facts.dates[Number(p[1])]?.[p[2] === 'label' ? 'label' : p[2] === 'end_date' ? 'end_date' : 'date'] ?? null;
   return null;
 }
 

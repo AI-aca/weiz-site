@@ -589,6 +589,20 @@ test('한 판(가짜 판): 누적 기록 파일을 쓰지 않는다', async () =
 
 // ── 실제 시험 1판 시험 도구 버그(계획서 m4k8r2v9q1x6p3n 4-1 · 4-3) ─────────────────
 
+test('실제 시험 12-23 F6: 범위 일정의 끝 날짜(d.N.end_date)를 결과 기록 · 판정에 넣는다 — 정답표 값과 같으면 통과, 정답표에 없으면 "자료에 없음"', () => {
+  const quote = '2/9~2/11 설 연휴 휴원';
+  const f6 = { ...BASE, kinds: ['newsletter'], values: { 'd.0.date': '2027-02-09', 'd.0.end_date': '2027-02-11' } };
+  const live = made({ template: 'newsletter' }, { event: emptyEvent(), dates: [{ date: { ...field('2027-02-09', 'check'), quote }, end_date: { ...field('2027-02-11', 'check'), quote }, label: field('설 연휴 휴원') }] });
+  assert.equal(judge(f6, live).C9.v, 'pass', judge(f6, live).C9.detail);
+  assert.deepEqual(factsSeen(live.extracted).map((f) => [f.key, f.value, f.status]), [
+    ['d.0.date', '2027-02-09', 'check'],
+    ['d.0.end_date', '2027-02-11', 'check'],
+  ]);
+  const odd = made({ template: 'newsletter' }, { event: emptyEvent(), dates: [{ date: { ...field('2027-02-09', 'check'), quote }, end_date: { ...field('2027-02-12', 'check'), quote }, label: field('설 연휴 휴원') }] });
+  assert.equal(judge(f6, odd).C9.v, 'fail');
+  assert.match(judge(f6, odd).C9.detail, /d\.0\.end_date=2027-02-12/);
+});
+
 test('흐름: 관문 글 종류(학습노트 · 수업 살펴보기 → 글 만들기, 센터 이모저모 → 센터 이야기)는 guide 로 안내(화면 isGated 와 같음)', async () => {
   const be = fakeBackend({ centerId: 'songdo' });
   const fx = { id: 'F2', type: 'hwpx', title: '[가짜]', mime: 'application/hwp+zip' };

@@ -159,11 +159,12 @@ export function admissionFrom(x: MfExtracted, sent: string, passed: boolean): Ad
   const topic = fieldText(x.facts.adm_topic) || (passed && fits(x.title.trim(), L.topic) ? x.title.trim() : '');
   const points = passed ? x.points.map((p) => p.text.trim()).filter((p) => fits(p, L.point)).slice(0, L.points) : [];
   const schedules = x.facts.dates
-    .map((d) => ({ label: fieldText(d.label), date: fieldText(d.date) }))
+    .map((d) => ({ label: fieldText(d.label), date: fieldText(d.date), end: d.end_date ? fieldText(d.end_date) : '' }))
     // 날짜만 읽고 "무엇"을 못 읽은 줄도 넣는다 — 글 만들기 검사가 "무엇을 적어 주세요"로 그 칸을 묻는다(admission-fields.ts admissionClean)
     .filter((d) => DATE_RE.test(d.date) && (d.label === '' || fits(d.label, L.scheduleLabel)))
     .slice(0, L.schedules)
-    .map((d) => ({ label: d.label, start_date: d.date, end_date: '', time: '', note: '' }));
+    // 범위 일정은 끝 날짜도(서버 rangeEnd — 실제 시험 12-23 F6)
+    .map((d) => ({ label: d.label, start_date: d.date, end_date: DATE_RE.test(d.end) && d.end > d.date ? d.end : '', time: '', note: '' }));
   const ref = passCut(passSource(x, sent, passed), PASS_REFERENCE_MAX);
   return {
     category: admissionCategoryOf(fieldText(x.facts.adm_category)) || admissionCategoryFrom(`${sent}\n${x.title}\n${x.points.map((p) => p.text).join('\n')}`),
