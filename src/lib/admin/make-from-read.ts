@@ -79,10 +79,28 @@ const topic = (w: string): string => {
   return c >= 0 && c < 11172 && c % 28 !== 0 ? '은' : '는';
 };
 
+/** 자료로 만들기 → 글 만들기 한 줄 걸음의 앞 세 걸음(열쇠는 글 만들기 걸음과 겹치지 않게 mf-) */
+export const MF_FLOW_KEYS = ['mf-input', 'mf-kind', 'mf-check'] as const;
+
+/**
+ * 자료로 만들기와 넘어간 글 만들기 화면이 같은 걸음 표시를 쓴다(최종 걸어 보기 1222 G5 — 두 벌이던 "5단계" · "5단계 중 2단계").
+ * 자료 넣기 · 무엇을 만들까 · 확인 + 글 만들기 걸음에서 틀 고르기를 뺀 것(자료로 만들기가 틀을 정한다).
+ */
+export function flowSteps<T extends { key: string; label: string }>(write: readonly T[]): { key: string; label: string; skip?: boolean }[] {
+  const rest: { key: string; label: string; skip?: boolean }[] = write.filter((s) => s.key !== 'pick').map((s) => ({ key: s.key, label: s.label }));
+  // 걸음 수는 글 종류와 상관없이 같다(PR #323 채점 G5 −1): 만들기 걸음이 없는 틀(소식지)은 그 자리를 "건너뜀"으로 남긴다.
+  // 종류는 ② 에서 정해지거나 바뀌므로, 줄이 6 · 7 로 바뀌면 흐름 가운데에서 번호가 바뀐다.
+  if (!rest.some((s) => s.key === 'make')) rest.splice(Math.max(0, rest.findIndex((s) => s.key === 'preview')), 0, { key: 'make', label: MF_TEXT.makeStep, skip: true });
+  return [...MF_FLOW_KEYS.map((key, i) => ({ key, label: MF_TEXT.steps[i] })), ...rest];
+}
+
 export const MF_TEXT = {
   title: '자료로 만들기',
   intro: '메모 · 텍스트 · 워드 · 한글 · PDF · 사진을 넣으면 AI 가 글 종류를 고르고 칸을 채웁니다. 자료에 있는 값만 넣고, 짐작한 값은 노란 칸으로 보입니다.',
-  steps: ['자료 넣기', '무엇을 만들까', '확인', '미리보기', '확인 요청'],
+  /** 이 화면의 세 걸음. 뒤 걸음(주요 정보 · 만들기 · 미리보기 · 확인 요청)은 글 만들기 화면 것을 그대로 잇는다(flowSteps) */
+  steps: ['자료 넣기', '무엇을 만들까', '확인'],
+  /** 만들기 걸음이 없는 틀(소식지)에서 자리만 지키는 걸음 이름(글 만들기 화면 stepsFor 의 만들기와 같은 말) */
+  makeStep: '만들기',
   file: '파일 고르기',
   fileHelp: '워드(.docx) · 한글(.hwp · .hwpx) · 텍스트(.txt) · PDF · 사진(JPG · PNG · WEBP), 10MB까지.',
   photo: '사진/캡처',
