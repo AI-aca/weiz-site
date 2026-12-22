@@ -268,6 +268,8 @@ test('지시: 공지 갈래 말투(docs/19 0절 "공지는 1번") — 다섯 공
     const goods = [...sys.matchAll(/→ "([^"]+)"/g)].map((m) => m[1]);
     assert.ok(goods.length >= 2, `${t}: 예문 ${goods.length}`);
     for (const g of goods) assert.deepEqual(toneGuard({ title: '', summary: '', body: g }, 'notice').blocks, [], `${t}: ${g}`);
+    // 예문을 그대로 따라 써도 AI 문장 검사(숫자 · 한글 수 · 학교 · 때)에 걸리지 않는다(처음 판의 "한 번 더"는 korean_number 에 걸렸다)
+    for (const g of goods) assert.deepEqual(aiTextCheck({ title: '제목', summary: '요약입니다.', body: g }, {}).hits.filter((h) => h.level === 'block'), [], `${t}: ${g}`);
   }
   // 원장님이 고른 1번 예문 두 문장이 지시에 그대로 있다
   const gen = systemInstruction('event_notice');
@@ -283,6 +285,7 @@ test('지시: 센터 이야기 갈래 말투(docs/19 0절 "센터 이야기는 2
     for (const g of goods) {
       assert.deepEqual(toneGuard({ title: '', summary: '', body: g }, 'story').blocks, [], `${name}: ${g}`);
       assert.ok(toneGuard({ title: '', summary: '', body: g }, 'notice').blocks.some((h) => h.rule === 'haeyo'), `${name}: 공지면 걸림 ${g}`);
+      assert.deepEqual(aiTextCheck({ title: '제목', summary: '요약입니다.', body: g }, {}).hits.filter((h) => h.level === 'block'), [], `${name}: ${g}`);
     }
   }
   assert.equal(CENTER_MISC_PROMPT_VERSION, 'ai-write-center-misc-2026-12-22-b');
@@ -492,15 +495,15 @@ test('이모저모 · 사실 검사: 근거 줄 · 메모에 없는 장소 · �
     const w = world({ env: LIVE, live: () => geminiOk(reply) });
     return call(w, mReq({ memo: '[가짜] 색종이로 창문을 꾸몄습니다' }));
   };
-  const base = await run('창문에 종이 장식을 붙여 교실을 꾸몄습니다.');
+  const base = await run('창문에 종이 장식을 붙여 교실을 꾸몄어요.');
   assert.equal(base.ok, true, JSON.stringify(base.hits));
-  const place = await run('체육관에서 무료로 창문 장식을 만들었습니다.');
+  const place = await run('체육관에서 무료로 창문 장식을 만들었어요.');
   assert.equal(place.ok, false);
   assert.deepEqual(
     place.hits.filter((h) => h.rule === 'look_unsupported_fact').map((h) => h.match),
     ['무료', '체육관'],
   );
-  const claim = await run('창문 장식 대회 수상자를 축하했습니다.');
+  const claim = await run('창문 장식 대회 수상자를 축하했어요.');
   assert.equal(claim.ok, false);
   assert.ok(claim.hits.some((h) => h.rule === 'look_results' && h.match === '수상자'), JSON.stringify(claim.hits));
 });
@@ -554,7 +557,7 @@ test('실적 주장 여덟 꼴은 입력에 없으면 막는다(result_claim) �
 });
 
 test('이모저모: "서울대공원에서 동물을 관찰" · "수상한 숫자를 찾아 검산"은 실적 · 사실 걸림 없이 통과, 문제 속 낱말(버스 노선 · 효과적으로)도 통과', async () => {
-  for (const sentence of ['서울대공원에서 동물을 관찰했습니다.', '수상한 숫자를 찾아 검산했습니다.', '버스 노선도로 가장 짧은 길을 찾았습니다.', '개념을 효과적으로 정리했습니다.']) {
+  for (const sentence of ['서울대공원에서 동물을 관찰했어요.', '수상한 숫자를 찾아 검산했어요.', '버스 노선도로 가장 짧은 길을 찾았어요.', '개념을 효과적으로 정리했어요.']) {
     const reply = miscFakeReply({ step: 'first', photoCount: 3, m: ['m1'], p: [], a: [], memo: '' });
     reply.draft.steps[0].sentences[0].text = sentence;
     const w = world({ env: LIVE, live: () => geminiOk(reply) });

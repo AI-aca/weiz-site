@@ -76,10 +76,10 @@ export function noteFakeReply(input: LookFakeInput): Record<string, unknown> {
     const a1 = input.a.includes('a1');
     return wrap({
       title: '가짜 응답 색으로 나눠 정리한 상태 변화 노트',
-      summary: '개념마다 색을 나눠 한눈에 보이게 정리한 노트입니다.',
-      intro: [S('물질의 상태를 정리한 과학 노트입니다.', [m1])],
-      steps: [{ photos: groups[0] ?? [1], sentences: [S(a1 ? '고체 · 액체 · 기체를 먼저 나눠 적고 뜻을 짧게 정리했습니다.' : '개념마다 색을 나눠 적었습니다.', a1 ? ['a1'] : stepFrom(groups[0] ?? [1], p, m1))] }],
-      closing: [S('개념마다 색을 나눠 한눈에 보이는 점이 좋습니다.', [m1])],
+      summary: '개념마다 색을 나눠 한눈에 보이게 정리한 노트예요.',
+      intro: [S('물질의 상태를 정리한 과학 노트예요.', [m1])],
+      steps: [{ photos: groups[0] ?? [1], sentences: [S(a1 ? '고체 · 액체 · 기체를 먼저 나눠 적고 뜻을 짧게 정리했어요.' : '개념마다 색을 나눠 적었어요.', a1 ? ['a1'] : stepFrom(groups[0] ?? [1], p, m1))] }],
+      closing: [S('개념마다 색을 나눠 한눈에 보이는 점이 좋아요.', [m1])],
       cover_index: fakeCover(n),
     });
   }
@@ -87,41 +87,41 @@ export function noteFakeReply(input: LookFakeInput): Record<string, unknown> {
   if (kind === '섞임') {
     return wrap({
       title: '가짜 응답 김가짜 학생의 만점 노트',
-      summary: '가짜중학교 학생이 정리한 노트입니다.',
-      intro: [S('김가짜 학생이 정리한 과학 노트입니다.', [m1])],
-      steps: [{ photos: groups[0] ?? [1], sentences: [S('시험에서 100점을 받은 비결이 담긴 노트입니다.', stepFrom(groups[0] ?? [1], p, m1))] }],
-      closing: [S('정말 열심히 정리한 최고의 노트입니다!', [m1])],
+      summary: '가짜중학교 학생이 정리한 노트예요.',
+      intro: [S('김가짜 학생이 정리한 과학 노트예요.', [m1])],
+      steps: [{ photos: groups[0] ?? [1], sentences: [S('시험에서 100점을 받은 비결이 담긴 노트예요.', stepFrom(groups[0] ?? [1], p, m1))] }],
+      closing: [S('정말 열심히 정리한 최고의 노트예요!', [m1])],
       cover_index: fakeCover(n),
     });
   }
 
   const steps = [
-    ['개념마다 색을 나눠 적어 고체 · 액체 · 기체가 한눈에 보입니다.', '중요한 낱말에는 형광펜으로 표시했습니다.'],
-    ['고체 · 액체 · 기체를 표로 나란히 놓고 모양과 부피를 견주어 적었습니다.'],
-    ['입자 모습을 그림으로 그려 상태마다 입자 사이가 어떻게 다른지 나타냈습니다.'],
+    ['개념마다 색을 나눠 적어 고체 · 액체 · 기체가 한눈에 보예요.', '중요한 낱말에는 형광펜으로 표시했어요.'],
+    ['고체 · 액체 · 기체를 표로 나란히 놓고 모양과 부피를 견주어 적었어요.'],
+    ['입자 모습을 그림으로 그려 상태마다 입자 사이가 어떻게 다른지 나타냈어요.'],
   ];
   const draft: Record<string, unknown> = {
     title: '가짜 응답 색과 표로 정리한 물질의 상태 노트',
-    summary: '개념마다 색을 나누고 표와 그림으로 정리한 과학 노트입니다.',
-    intro: [S('물질의 상태를 정리한 과학 노트입니다.', [m1, ...p.slice(0, 1)])],
+    summary: '개념마다 색을 나누고 표와 그림으로 정리한 과학 노트예요.',
+    intro: [S('물질의 상태를 정리한 과학 노트예요.', [m1, ...p.slice(0, 1)])],
     steps: groups.map((g, i) => ({ photos: g, sentences: steps[i % steps.length].map((t) => S(t, stepFrom(g, p, m1))) })),
     closing: [
-      S('개념마다 색을 나눠 한눈에 보이는 점이 이 노트의 좋은 점입니다.', [m1]),
+      S('개념마다 색을 나눠 한눈에 보이는 점이 이 노트의 좋은 점이에요.', [m1]),
       // 집에서 따라 하기도 합니다체 서술 말끝("~해 볼 수 있습니다") — 실제 AI 가 낸 "~해 보시기 바랍니다"는 막힌다(note-prompt LOOK_REQUEST_RULE)
-      S('집에서도 배운 개념을 색으로 나눠 적고 표로 견주어 볼 수 있습니다.', [m1, ...lastP]),
+      S('집에서도 배운 개념을 색으로 나눠 적고 표로 견주어 볼 수 있어요.', [m1, ...lastP]),
     ],
     cover_index: fakeCover(n),
   };
   if (kind === '사진학교') {
     const p1 = p.slice(0, 1);
-    draft.summary = '한빛중학교 학생이 개념마다 색을 나눠 정리한 과학 노트입니다.';
-    draft.intro = [S('한빛중 3반 학생이 물질의 상태를 정리한 과학 노트입니다.', [m1, ...p1])];
-    draft.closing = [S('단원 평가에서 A+ 등급과 반 2등을 받은 노트입니다.', [m1, ...p1]), ...(draft.closing as unknown[]).slice(0, 1)];
+    draft.summary = '한빛중학교 학생이 개념마다 색을 나눠 정리한 과학 노트예요.';
+    draft.intro = [S('한빛중 3반 학생이 물질의 상태를 정리한 과학 노트예요.', [m1, ...p1])];
+    draft.closing = [S('단원 평가에서 A+ 등급과 반 2등을 받은 노트예요.', [m1, ...p1]), ...(draft.closing as unknown[]).slice(0, 1)];
   }
   if (kind === '근거없음') {
-    draft.intro = [S('물질의 상태를 정리한 과학 노트입니다.', [])];
+    draft.intro = [S('물질의 상태를 정리한 과학 노트예요.', [])];
     const s0 = (draft.steps as { sentences: unknown[] }[])[0];
-    if (s0) s0.sentences = [S('개념마다 색을 나눠 적었습니다.', ['p99'])];
+    if (s0) s0.sentences = [S('개념마다 색을 나눠 적었어요.', ['p99'])];
   }
   return wrap(draft);
 }

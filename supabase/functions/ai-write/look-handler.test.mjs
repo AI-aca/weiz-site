@@ -312,7 +312,7 @@ test('B-1 짧게 표시(실제 AI 1판 F5-2 — 메모 0줄 · 417자인데 안�
 
 test('B-4 이름 물음(AI 글): 걸린 것이 이름 의심뿐이면 confirm · name_confirm 으로 글과 칸 · 낱말을 돌려준다(기록은 rejected)', async () => {
   const reply = lookFakeReply({ step: 'first', photoCount: 10, m: ['m1', 'm2'], p: [], a: [], memo: '' });
-  reply.draft.closing = [{ text: '민준이가 전구를 이어 밝기를 견주었습니다.', from: ['m1'] }];
+  reply.draft.closing = [{ text: '민준이가 전구를 이어 밝기를 견주었어요.', from: ['m1'] }];
   const w = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk(reply) });
   const b = await call(w, req());
   assert.deepEqual([b.ok, b.reason, b.code, b.kind], [false, 'confirm', 'name_confirm', 'draft']);
@@ -321,12 +321,12 @@ test('B-4 이름 물음(AI 글): 걸린 것이 이름 의심뿐이면 confirm ·
   assert.deepEqual(blocks(b), ['name_suspect']);
   assert.equal(w.finishes[0].p_outcome, 'rejected');
   // 다른 막음이 섞이면 그대로 rejected(name_suspects 는 함께)
-  reply.draft.closing = [{ text: '민준이가 전구를 이었습니다!', from: ['m1'] }];
+  reply.draft.closing = [{ text: '민준이가 전구를 이었어요!', from: ['m1'] }];
   const w2 = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk(reply) });
   const b2 = await call(w2, req());
   assert.deepEqual([b2.reason, b2.name_suspects.length], ['rejected', 1]);
   // 이름 아님 답을 보내면 다시 묻지 않는다
-  const w3 = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk({ ...reply, draft: { ...reply.draft, closing: [{ text: '민준이가 전구를 이었습니다.', from: ['m1'] }] } }) });
+  const w3 = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk({ ...reply, draft: { ...reply.draft, closing: [{ text: '민준이가 전구를 이었어요.', from: ['m1'] }] } }) });
   const b3 = await call(w3, req({ name_answers: { names: [], not_names: ['민준'] } }));
   assert.deepEqual([b3.ok, b3.name_suspects], [true, []]);
 });
@@ -378,11 +378,11 @@ test('2판 뒤: AI 가 쓴 글(자료 줄 · 물음 · 초안)은 AI 글 규칙 
 
 test('2판 뒤: AI 초안의 일반 낱말(높낮이를 · 현상이라고)은 묻지 않고, 이름 모양 + 이 꼴은 그대로 묻는다', async () => {
   const reply = lookFakeReply({ step: 'first', photoCount: 10, m: ['m1', 'm2'], p: [], a: [], memo: '' });
-  reply.draft.closing = [{ text: '자리마다 달라지는 높낮이를 눈으로 익혔고, 수증기가 식어 액화한 현상이라고 정리했습니다.', from: ['m1'] }];
+  reply.draft.closing = [{ text: '자리마다 달라지는 높낮이를 눈으로 익혔고, 수증기가 식어 액화한 현상이라고 정리했어요.', from: ['m1'] }];
   const live = { env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' } };
   const b = await call(world({ ...live, live: () => geminiOk(reply) }), req());
   assert.deepEqual([b.ok, b.name_suspects], [true, []], JSON.stringify(b.hits));
-  reply.draft.closing = [{ text: '가람 양이 전구를 이어 밝기를 견주었습니다.', from: ['m1'] }];
+  reply.draft.closing = [{ text: '가람 양이 전구를 이어 밝기를 견주었어요.', from: ['m1'] }];
   const b2 = await call(world({ ...live, live: () => geminiOk(reply) }), req());
   assert.deepEqual([b2.code, b2.name_suspects.map((x) => x.word)], ['name_confirm', ['가람']]);
 });
@@ -445,7 +445,7 @@ test('대표 사진(cover_index, Item 147 후속): 통과 · 확인 필요 · �
   }
   // 확인 필요(이름 물음): draft 안에
   const reply = lookFakeReply({ step: 'first', photoCount: 10, m: ['m1', 'm2'], p: [], a: [], memo: '' });
-  reply.draft.closing = [{ text: '민준이가 전구를 이어 밝기를 견주었습니다.', from: ['m1'] }];
+  reply.draft.closing = [{ text: '민준이가 전구를 이어 밝기를 견주었어요.', from: ['m1'] }];
   reply.draft.cover_index = 5;
   const wc = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk(reply) });
   const c = await call(wc, req());
