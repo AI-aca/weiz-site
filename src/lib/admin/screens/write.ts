@@ -103,7 +103,7 @@ import {
   type NewsletterPanel,
   type PrevLoad,
 } from '../editor/newsletter';
-import { PHOTO_GATE_TEXT, maskedPhotos, notebookPost, photoGate, templateGate, writeOpens } from '../template-gate';
+import { PHOTO_GATE_TEXT, maskedPhotos, notebookPost, photoGate, storyPhotos, templateGate, writeOpens } from '../template-gate';
 import { orderChecks, readPhotoChecks, type PhotoCheck } from '../editor/mask/record';
 import { DIRECT_STORY_CARDS, DIRECT_STORY_CATEGORY, MISC_CARD, directStoryHref, templateCategory, templateGroups } from '../editor/template-pick';
 import { KEEP_NOTE, clearDraft, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, resumeKindNote, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
@@ -113,6 +113,7 @@ import { autoStore, cleanupMedia, dropNotes, field, postPayload, setBusy as busy
 import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager, type Photos } from '../editor/photos';
 import { aiCoverPanel } from '../editor/ai-cover';
+import { textPicNote } from '../editor/photos';
 import { buildImageRequest } from '../ai-image';
 import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
 import { previewPane, redrawPreview } from '../editor/preview';
@@ -566,6 +567,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 공개된 적이 있는 글에서 저장된 사진 · 대표 이미지를 [빼기]하면 사진 칸 아래 한 줄(저장하면 바로 지워짐 — review.ts MEDIA_DROP_TEXT) */
   let drops: ReturnType<typeof dropNotes> | null = null;
   const fresh = new Set<string>();
+  /** 가리기 창에서 [글로 옮기기]를 고른 그림(사진으로 올리지 않음 — 화면 메모리에만, ../doc-images.ts TEXT_PIC_TEXT) */
+  const textPics: File[] = [];
   let step: StepKey = row ? 'info' : 'pick';
   let resumed: Draft | null = null;
   /** 보관 뒤 서버 글이 바뀌었다: 어느 것으로 이어 할지 고를 때까지 칸을 그리지 않는다(W4) */
@@ -1081,7 +1084,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const c = autoCategory();
     if (c !== null) state.category = c;
   }
-  /** 사진이 가리기를 거치는 글(센터 이야기)인가 — ../template-gate.ts maskedPhotos */
+  /** 사진이 가리기를 거치는 글(센터 이야기 · 공지 · 입시정보 — 사진 칸이 있는 글 모두)인가 — ../template-gate.ts maskedPhotos */
   function masked(): boolean {
     return maskedPhotos(typeOf(), dbTemplate(state.template));
   }
@@ -2496,6 +2499,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       masked: masked(),
       // 공책 안내 한 줄(가리기 창)은 학습노트 · 우수일기 글에서만(../template-gate.ts notebookPost)
       notebook: () => notebookPost({ type: typeOf(), template: dbTemplate(state.template), category: state.category }),
+      // 그림 갈래 물음(가리기 창 맨 위): 글자 중심 그림은 사진으로 넣지 않고 글로(원장님 요구 2026-12-22)
+      onTextImage: (file) => {
+        textPics.push(file);
+        drawTextPics();
+      },
       initialChecks: state.checks,
       onChange: (before, after) => {
         state.images = photos?.images() ?? state.images;
@@ -2521,8 +2529,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     // AI 대표 이미지(W-J): 총괄 관리자 · 맡은 센터 글의 센터 관리자에게 사진 칸 안에 붙인다(원장님 결정 2026-12-21 — 통합 · 남의 센터 글은 없음). 대표로 쓸 때만 올린다.
     aiCover = null;
-    // 사진이 가리기를 거치는 글(센터 이야기)은 대표 이미지도 가린 사진에서만 고른다(AI 대표 이미지 없음 — 계획서 Kc7Lq2Wx9Tn4Rb8 7-1)
-    if (photos && (isOwner || managesCenter(ctx.admin, state.center_id)) && !masked() && !aiOff) {
+    // 센터 이야기 글은 대표 이미지도 가린 사진에서만 고른다(AI 대표 이미지 없음 — 계획서 Kc7Lq2Wx9Tn4Rb8 7-1). 공지 · 입시정보는 사진은 가려도 AI 대표 이미지는 그대로
+    if (photos && (isOwner || managesCenter(ctx.admin, state.center_id)) && !storyPhotos(typeOf(), dbTemplate(state.template)) && !aiOff) {
       const panel = aiCoverPanel({
         supabase: ctx.supabase,
         request: () => buildImageRequest({ center_id: state.center_id, post_id: row?.id ?? null, template: dbTemplate(state.template), category: state.category, title: state.title }),
@@ -2544,6 +2552,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // 문서 속 그림(사진 후보)은 사진 칸 맨 위 — 후보가 남아 있으면 접힌 칸도 펼친다
     const pics = photos ? docPhotoBox() : null;
     if (pics && photos) photos.el.querySelector('legend')?.after(pics);
+    textPicSlot = photos ? h('div', { 'data-text-pics-slot': '' }) : null;
+    if (textPicSlot && photos) photos.el.querySelector('legend')?.after(textPicSlot);
+    drawTextPics();
     const hasPhotos = state.images.length > 0 || Boolean(state.cover) || pics !== null;
     if (classMore) {
       form.append(moreFold(isAdm() ? 'admission_body' : 'class_open', '본문 · 사진', Boolean(state.body.trim()) || hasPhotos || aiOff, [bodyBox.el, photos?.el ?? null]));
@@ -3852,6 +3863,27 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
    * 문서 속 그림 사진 후보(자료로 만들기 — ../doc-images.ts): 고른 그림만 사진 칸(addFiles mask)으로 넘겨 장마다 얼굴 가리기를 거쳐 올린다.
    * 고르지 않으면 아무것도 올리지 않는다. 후보는 화면 메모리에만(기기 보관본 · 서버에 두지 않음) — 이 화면을 떠나면 사라진다.
    */
+  /** [글로 옮기기]를 고른 그림 상자 자리(사진 칸 맨 위) */
+  let textPicSlot: HTMLElement | null = null;
+  /** 글로 옮길 그림 상자: 몇 장인지와 글로 옮기는 길(AI 가 켜져 있으면 [자료로 만들기], 꺼져 있으면 본문에 직접) */
+  function drawTextPics(): void {
+    if (!textPicSlot) return;
+    if (!textPics.length) {
+      textPicSlot.replaceChildren();
+      return;
+    }
+    textPicSlot.replaceChildren(
+      textPicNote(textPics.length, {
+        aiOff,
+        href: makeFromHref(typeOf(), isMisc(state.template) ? 'center_misc' : (state.template ?? '')),
+        onClear: () => {
+          textPics.length = 0;
+          drawTextPics();
+        },
+      }),
+    );
+  }
+
   function docPhotoBox(): HTMLElement | null {
     if (!docPics.length) return null;
     const t = DOC_PHOTO_TEXT;

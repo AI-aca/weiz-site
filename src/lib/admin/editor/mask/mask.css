@@ -293,6 +293,37 @@
   color: var(--c-ink);
 }
 
+.adm-mask__kind {
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+}
+
+.adm-mask__kind[hidden] {
+  display: none;
+}
+
+.adm-mask__kind-q {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--c-ink);
+}
+
+.adm-mask__kind-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.adm-mask__kind-buttons .adm-btn {
+  flex: 1 1 140px;
+  min-height: 44px;
+}
+
 .adm-mask__notebook[hidden] {
   display: none;
 }

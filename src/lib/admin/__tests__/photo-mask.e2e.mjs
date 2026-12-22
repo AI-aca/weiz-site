@@ -23,7 +23,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { MANAGER, OWNER, ROOT, checkScreen, mock, supabaseOrigin } from './mock.mjs';
-import { NEED_CONFIRM, NOTEBOOK_ASK } from '../editor/mask/record.ts';
+import { DETECT_TEXT, KIND_ASK, NEED_CONFIRM, NOTEBOOK_ASK, TEXT_PIC_TEXT } from '../editor/mask/record.ts';
 import { request } from './write.e2e.mjs';
 
 const OUT = path.resolve(process.env.PHOTO_MASK_SHOTS ?? path.join(ROOT, 'reports', 'photo-mask'));
@@ -42,6 +42,19 @@ async function drawn(seed, { width = 1600, height = 1200 } = {}) {
   const dots = Array.from({ length: 6 }, (_, i) => `<circle cx="${200 + i * 220}" cy="${400 + ((i * seed) % 3) * 160}" r="70" fill="#${(0x305080 + seed * 0x101010 + i * 0x0a0a0a).toString(16).slice(-6)}"/>`).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#e8e2d4"/><rect x="0" y="${height * 0.7}" width="${width}" height="${height * 0.3}" fill="#a07040"/>${dots}</svg>`;
   return sharp(Buffer.from(svg)).jpeg({ quality: 88 }).withExif({ IFD0: { Make: 'FakePhone' }, IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '37/1 23/1 0/1' } }).toBuffer();
+}
+
+/** 글자 중심 그림(포스터 흉내): 큰 제목 · 날짜 줄 · 표 — 사람 없음 */
+async function posterImage() {
+  const rows = Array.from({ length: 4 }, (_, i) => `<rect x="120" y="${640 + i * 110}" width="1360" height="90" fill="${i % 2 ? '#ffffff' : '#eef2f7'}" stroke="#334" stroke-width="3"/><text x="160" y="${700 + i * 110}" font-size="52" fill="#123">${['12/26 SAT 14:00', '12/27 SUN 10:00', 'ROOM 301', 'TEL 000-0000'][i]}</text>`).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200"><rect width="100%" height="100%" fill="#fffaf0"/><rect x="80" y="80" width="1440" height="440" fill="#1d3b6a"/><text x="140" y="260" font-size="150" font-weight="700" fill="#fff">WINTER CLASS</text><text x="140" y="430" font-size="96" fill="#ffd54a">OPEN HOUSE 2026</text>${rows}</svg>`;
+  return { name: 'poster.png', mimeType: 'image/png', buffer: await sharp(Buffer.from(svg)).png().toBuffer() };
+}
+
+/** 사람이 없는 사진(교구 · 실험 도구 흉내): 책상 위 도형 몇 개 */
+async function stillLife() {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200"><rect width="100%" height="100%" fill="#d9d4c7"/><rect x="0" y="760" width="1600" height="440" fill="#8a6a44"/><rect x="380" y="520" width="260" height="300" rx="20" fill="#5b8fb9"/><circle cx="900" cy="700" r="130" fill="#c94f4f"/><polygon points="1150,820 1300,480 1450,820" fill="#4f9a62"/></svg>';
+  return { name: 'still-life.jpg', mimeType: 'image/jpeg', buffer: await sharp(Buffer.from(svg)).jpeg({ quality: 88 }).toBuffer() };
 }
 
 export async function fakePhotos() {
@@ -95,6 +108,8 @@ export async function passMask(page, files) {
 async function stageMap(page) {
   return page.evaluate(() => {
     const st = document.querySelector('[data-mask-stage]');
+    // 도구 단추를 누르면 창이 내려갈 수 있다(맨 위 그림 갈래 물음) — 사진 칸을 화면 안으로 올린 뒤 잰다
+    st.scrollIntoView({ block: 'nearest' });
     const r = st.getBoundingClientRect();
     return { left: r.left, top: r.top, width: st.clientWidth, height: st.clientHeight };
   });
@@ -213,8 +228,10 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       assert.equal(log.slice(requestsBefore).filter((l) => l.table === 'storage').length, 0, '가리기 전 올림');
       await shot(page, `1-mask-auto-${width}.png`);
       await maskTargets(page, `가리기 화면 ${width}`, width);
-      const box = await stageMap(page);
       await page.locator('[data-mask-tool="rect"]').click();
+      // 도구 단추를 누르면 창이 내려갈 수 있다(맨 위 그림 갈래 물음) — 사진 칸 자리는 누른 뒤에 잰다
+      await page.locator('[data-mask-stage]').scrollIntoViewIfNeeded();
+      const box = await stageMap(page);
       await tap(page, { x: box.left + box.width / 2, y: box.top + box.height / 2 });
       assert.equal(await page.locator('[data-mark-id]').count(), auto1 + 1);
       await shot(page, `2-mask-edited-${width}.png`);
@@ -519,7 +536,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
     assert.equal(log.filter((l) => l.method === 'PATCH').length, 0);
   });
 
-  await scenario('직접 쓰기(센터 이야기, 틀 없음): 가리기 거쳐 올림 · 대표 따로 올리기 없음 · 기록 저장 / 공지사항은 가리기 없이', async () => {
+  await scenario('직접 쓰기(센터 이야기, 틀 없음): 가리기 거쳐 올림 · 대표 따로 올리기 없음 · 기록 저장 / 공지사항 직접 쓰기도 가리기를 거침', async () => {
     const page = await newPage(390);
     page.mobile = true;
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
@@ -541,14 +558,17 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
     assert.equal(post.template_data.photo_checks[0].url, post.images[0].url);
     assert.ok(post.images[0].thumb?.endsWith('.w800.webp') || post.images[0].thumb?.endsWith('.w800.jpg'));
 
-    // 공지사항: 사진을 고르면 가리기 화면 없이 바로 올림(지금대로)
+    // 공지사항 직접 쓰기도 가리기 화면을 거친다(원장님 요구 2026-12-22) — 가리기 전에는 아무것도 올라가지 않고, 대표 따로 올리기도 없다
     const notice = await newPage(390);
     const nlog = await mock(notice, ref, { admin: MANAGER, tables: { posts: [] } });
     await notice.goto(`${base}/admin/notices/#new`);
+    assert.equal(await notice.getByText('대표 이미지 따로 올리기').count(), 0);
     await notice.locator('[data-photo-input]').setInputFiles([fx.empty]);
-    await notice.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 1, null, { timeout: 60_000 });
-    assert.equal(await notice.locator('[data-mask-dialog]').count(), 0);
-    assert.equal(await notice.locator('[data-photo-badge]').count(), 0);
+    await waitMask(notice);
+    assert.equal(nlog.filter((l) => l.table === 'storage').length, 0, '가리기 전 올림');
+    await confirmMask(notice);
+    await notice.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 1 && !document.querySelector('.adm-photo[data-status="working"]'), null, { timeout: 60_000 });
+    assert.equal(await notice.locator('[data-photo-badge]').count(), 1);
     assert.ok([...nlog.files.keys()].length >= 1);
   });
 
@@ -937,44 +957,29 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
     assert.equal(log.filter((l) => l.table === 'posts' && l.method === 'PATCH').length, 0);
   });
 
-  await scenario('A-a 글 만들기: 일반 공지로 사진 2장 → 수업 살펴보기로 바꿈 → 묻기(취소하면 그대로 · 확인하면 빼고 보관함에서 바로 지움)', async () => {
+  await scenario('A-a 글 만들기: 일반 공지 사진도 가리기를 거친다 → 수업 살펴보기로 바꿔도 묻지 않고 사진 · 기록 그대로(원장님 요구 2026-12-22)', async () => {
     const page = await newPage(360);
     const log = await mock(page, ref, { admin: OWNER, tables: { posts: [] } });
     await page.goto(`${base}/admin/write/`);
     await page.locator('[data-template="general_notice"]').click();
     await page.locator('[data-write-step="info"]').waitFor();
-    await page.locator('[data-photo-input]').setInputFiles([fx.four, fx.side]);
-    await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 2 && !document.querySelector('.adm-photo[data-status="working"]'), null, { timeout: 60_000 });
-    assert.equal([...log.files.keys()].length, 4, '원본 2 + 작은 판 2');
-    // 묻는 창: 첫 번째는 취소, 두 번째는 확인(시험 틀마다 창 처리기가 달라 window.confirm 을 바꿔 답한다)
+    await passMask(page, [fx.four, fx.side]);
+    assert.equal([...log.files.keys()].length, 4, '가린 그림 2 + 작은 판 2');
     await page.evaluate(() => {
       window.__asked = [];
-      const answers = [false, true];
       window.confirm = (m) => {
         window.__asked.push(m);
-        return answers.shift() ?? false;
+        return false;
       };
     });
-    const toPick = async () => {
-      await page.locator('[data-post-actions] [data-action="prev"]').click();
-      await page.locator('[data-template="class_look"]').waitFor();
-    };
-    // 취소: 틀이 그대로(1걸음에 남음)
-    await toPick();
-    await page.locator('[data-template="class_look"]').click();
-    await page.waitForTimeout(300);
-    assert.equal(await page.locator('[data-template="general_notice"]').getAttribute('aria-pressed'), 'true', '취소했는데 틀이 바뀜');
-    assert.equal(log.filter((l) => l.table === 'storage' && l.method === 'DELETE').length, 0);
-    // 확인: 사진이 빠지고 보관함에서 바로 지움(저장 전)
+    await page.locator('[data-post-actions] [data-action="prev"]').click();
+    await page.locator('[data-template="class_look"]').waitFor();
     await page.locator('[data-template="class_look"]').click();
     await page.locator('[data-write-step="info"]').waitFor();
-    assert.deepEqual(await page.evaluate(() => window.__asked), Array(2).fill('가리지 않은 사진 2장은 빠집니다. 다시 올리면 가리기 화면을 거칩니다. 이 틀로 바꾸겠습니까?'));
-    assert.equal(await page.locator('.adm-photo').count(), 0);
-    await page.waitForFunction(() => true);
-    await page.waitForTimeout(500);
-    const deleted = log.filter((l) => l.table === 'storage' && l.method === 'DELETE');
-    assert.equal(deleted.length, 4, `지운 파일 ${deleted.length}`);
-    assert.equal(log.filter((l) => l.table === 'posts' && ['POST', 'PATCH'].includes(l.method)).length, 0, '저장 없이 지움');
+    assert.deepEqual(await page.evaluate(() => window.__asked), [], '가린 사진뿐이라 묻지 않음');
+    assert.equal(await page.locator('.adm-photo[data-status="ready"]').count(), 2);
+    assert.equal(await page.locator('.adm-photo[data-photo-check="missing"]').count(), 0);
+    assert.equal(log.filter((l) => l.table === 'storage' && l.method === 'DELETE').length, 0);
   });
 
   await scenario('2MB 상한: 가린 사진이 2MB 를 넘으면 화질을 낮춰 2MB 아래로 다시 만들어 올림(가린 자리 그대로)', async () => {
@@ -1003,6 +1008,152 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
     const { data } = await sharp(originals[0].bytes).resize(1600, 1200, { fit: 'fill' }).removeAlpha().extract({ left: 785, top: 585, width: 30, height: 30 }).raw().toBuffer({ resolveWithObject: true });
     const mean = [0, 1, 2].map((c) => { let t = 0; for (let i = c; i < data.length; i += 3) t += data[i]; return t / (data.length / 3); });
     assert.ok([58, 63, 71].every((v, i) => Math.abs(mean[i] - v) <= 16), `다시 만든 그림의 네모 자리 ${mean.map(Math.round)}`);
+  });
+
+  // ── 공지 · 입시정보 사진 가리기 · 그림 갈래(원장님 요구 2026-12-22 "인물이 있다면 확인 후 얼굴 가림" · "문장 중심 사진(이미지)이면 문장으로")
+  //    사람 사진 · 사물 사진 · 포스터 세 장. 가상 인물 그림이 없는 곳(CI)은 자동 찾기가 얼굴을 못 찾으므로 손으로 얼굴 하나를 놓는다(사람이 있다고 확인한 경우)
+  const poster = await posterImage();
+  const still = await stillLife();
+  for (const [tpl, admin, width] of [['general_notice', MANAGER, 360], ['class_open', MANAGER, 1280], ['event_notice', MANAGER, 360], ['admission_info', OWNER, 360]]) {
+    await scenario(`${width}px 공지 · 입시정보 사진(${tpl}): 사람 사진 → 가리기 창에서 얼굴 가림 · 사물 사진 → [사진으로 넣기] · 가린 곳 없음 확인 · 포스터 → [글로 옮기기](올리지 않음) · 원본은 나가지 않음 · 가림 기록 저장`, async () => {
+      const page = await newPage(width, { height: width < 1024 ? 740 : 800 });
+      page.mobile = width < 1024;
+      const log = await mock(page, ref, { admin, tables: { posts: [] } });
+      await page.goto(tpl === 'admission_info' ? `${base}/admin/write/?template=admission_info` : `${base}/admin/write/?from=notice`);
+      if (tpl !== 'admission_info') await page.locator(`[data-template="${tpl}"]`).click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      if (tpl !== 'admission_info') await page.getByLabel('제목').fill(`[가짜] ${tpl} 사진 가리기`);
+      // 설명회는 일시가 있어야 임시저장된다
+      if (tpl === 'event_notice') await page.locator('[data-field="ev_at"]').fill('2027-01-09T14:00');
+      // 사진 칸이 [더 넣기] 안에 있는 틀(개강반 · 설명회 · 입시정보)은 먼저 펼친다(사람이 사진 칸을 여는 것과 같이)
+      const fold = page.locator('[data-more]').filter({ has: page.locator('[data-photo-input]') });
+      if ((await fold.count()) && !(await fold.evaluate((d) => d.open))) await fold.locator('> summary').click();
+      const before = log.length;
+      await page.locator('[data-photo-input]').setInputFiles([fx.four, still, poster]);
+
+      // 1장: 사람 사진 — 가리기 창(그림 갈래 물음 · 확인 칸)
+      await waitMask(page);
+      assert.equal(await page.locator('[data-mask-step]').textContent(), '3장 중 1번째');
+      assert.equal(await page.locator('[data-mask-kind] .adm-mask__kind-q').textContent(), KIND_ASK.question);
+      assert.equal(log.slice(before).filter((l) => l.table === 'storage').length, 0, '가리기 전 올림');
+      if ((await page.locator('[data-mark-id]').count()) === 0) {
+        await page.locator('[data-mask-tool="face"]').click();
+        await page.locator('[data-mask-stage]').scrollIntoViewIfNeeded();
+        const b = await stageMap(page);
+        await tap(page, { x: b.left + b.width * 0.3, y: b.top + b.height * 0.35 });
+      }
+      assert.ok((await page.locator('[data-mark-id]').count()) >= 1);
+      await page.locator('[data-mask-kind]').scrollIntoViewIfNeeded();
+      await shot(page, `20-notice-mask-person-${tpl}-${width}.png`);
+      await confirmMask(page);
+
+      // 2장: 사물 사진 — [사진으로 넣기]로 물음을 접고 가린 곳 없이 확인
+      await waitMask(page);
+      await page.locator('[data-mask-kind-photo]').click();
+      assert.equal(await page.locator('[data-mask-kind]').isHidden(), true);
+      await confirmMask(page);
+
+      // 3장: 포스터 — [글로 옮기기]: 창이 닫히고 올리지 않음, 사진 칸 위에 글로 옮길 그림 상자
+      await waitMask(page);
+      await page.locator('[data-mask-kind-text]').click();
+      await page.waitForFunction(() => !document.querySelector('[data-mask-dialog]'));
+      await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 2 && !document.querySelector('.adm-photo[data-status="working"]'), null, { timeout: 60_000 });
+      const box = page.locator('[data-text-pics]');
+      assert.equal(await box.getAttribute('data-text-pics'), '1');
+      assert.equal(await box.locator('.adm-doc-pics__t').textContent(), TEXT_PIC_TEXT.title(1));
+      const kind = tpl;
+      assert.equal(await page.locator('[data-text-pics-link]').getAttribute('href'), `/admin/make-from/?from=${tpl === 'admission_info' ? 'admission' : 'notice'}&kind=${kind}`);
+      await box.scrollIntoViewIfNeeded();
+      await shot(page, `21-notice-text-pic-${tpl}-${width}.png`);
+      await checkScreen(page, `공지 사진 가리기 ${tpl} ${width}`, width);
+
+      // 올라간 것: 가린 그림 2장(+ 작은 판)뿐 — 포스터와 원본 바이트는 없다
+      const { originals } = uploaded(log);
+      assert.equal(originals.length, 2, `올린 원본 수 ${originals.length}`);
+      const sent = new Set(originals.map((o) => sha(o.bytes)));
+      for (const f of [fx.four, still, poster]) assert.ok(!sent.has(sha(f.buffer)), `${f.name} 원본이 그대로 올라감`);
+      // 공지는 AI 대표 이미지를 그대로 쓴다(원장님 결정 2026-12-21 W-J) — 통합 입시정보는 원래 없음
+      assert.equal(await page.locator('[data-ai-image-panel]').count(), 1);
+
+      // 사진 칸 배지: 사람 사진은 얼굴 가림, 사물 사진은 가린 곳 없음(올린 관리자 확인)
+      const marks = await badges(page);
+      assert.equal(marks.length, 2);
+      assert.match(marks[0], /^얼굴 \d/);
+      assert.match(marks[1], /가린 곳 없음/);
+      // 통합 입시정보는 제목이 생긴 뒤(AI 글 · 미리보기)에만 임시저장된다 — 저장 값은 공지 셋으로 본다
+      if (tpl === 'admission_info') return void (await page.close());
+      // 임시저장: 사진 차례대로 가림 기록(사람 사진 얼굴 ≥ 1 · 사물 사진 가린 곳 없음). 설명회는 일정과 함께 저장(event_notice_create)
+      await page.getByRole('button', { name: '임시저장' }).click();
+      await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
+      const post = tpl === 'event_notice' ? log.filter((l) => l.table === 'event_notice_create').at(-1).body.p_post : log.filter((l) => l.method === 'POST' && l.table === 'posts').at(-1).body;
+      assert.equal(post.images.length, 2);
+      assert.deepEqual(post.template_data.photo_checks.map((c) => c.url), post.images.map((i) => i.url));
+      assert.ok(post.template_data.photo_checks[0].faces >= 1, '사람 사진 얼굴 가림 기록');
+      assert.equal(post.template_data.photo_checks[1].none, true, '사물 사진 가린 곳 없음');
+      await page.close();
+    });
+  }
+
+  await scenario('공지 사진: 자동 찾기가 실패해도 "사람 없음"으로 치지 않는다 — 실패 안내 · 확인 칸 없이 못 올림 · 손으로 가려 올림', async () => {
+    const page = await newPage(360);
+    page.mobile = true;
+    // 찾기 모델 파일을 못 받게 해 자동 찾기를 실패시킨다
+    await page.route('**/admin/vendor/mediapipe/**', (r) => r.fulfill({ status: 404, body: '' }));
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+    await page.goto(`${base}/admin/write/?from=notice`);
+    await page.locator('[data-template="general_notice"]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.locator('[data-photo-input]').setInputFiles([fx.four]);
+    await waitMask(page);
+    await page.waitForFunction((t) => document.querySelector('[data-mask-note]')?.textContent.includes(t), DETECT_TEXT.failed, { timeout: 60_000 });
+    assert.equal(await page.locator('[data-mark-id]').count(), 0);
+    // 확인 칸 없이 [이 사진 올리기](aria-disabled — 눌러도 안내만): 올라가지 않는다
+    await page.locator('[data-mask-upload]').dispatchEvent('click');
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('[data-mask-dialog]').count(), 1, '확인 없이 닫힘');
+    assert.equal(log.filter((l) => l.table === 'storage').length, 0, '확인 없이 올림');
+    await page.locator('[data-mask-tool="face"]').click();
+    await page.locator('[data-mask-stage]').scrollIntoViewIfNeeded();
+    const b = await stageMap(page);
+    await tap(page, { x: b.left + b.width * 0.3, y: b.top + b.height * 0.35 });
+    await shot(page, '22-notice-detect-failed-360.png');
+    await confirmMask(page);
+    await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 1 && !document.querySelector('.adm-photo[data-status="working"]'), null, { timeout: 60_000 });
+    assert.deepEqual(await badges(page), ['얼굴 1']);
+    await page.close();
+  });
+
+  await scenario('공지 · 입시정보 옛 글: 가리기를 거치지 않은 사진은 확인 요청 막힘(글쓰기 · 직접 쓰기 화면) · 공개된 적 있는 사진은 그대로', async () => {
+    const noticeRow = (o) => storyRow({ id: 790, type: 'notice', category: '일반 공지', template: 'general_notice', title: '[가짜] 옛 공지 사진', ...o });
+    // 글 만들기 화면: 임시저장 글의 기록 없는 사진 → 맨 위 안내 · 확인 요청 막힘
+    const page = await newPage(390);
+    await fakeStore(page);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [noticeRow({ images: [{ url: pu(1), alt: '' }] })] } });
+    await page.goto(`${base}/admin/write/?id=790`);
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.deepEqual(await page.locator('[data-unmasked-note]').allTextContents(), [PHOTO_GATE_OLD(1)]);
+    assert.deepEqual(await badges(page), ['가리기 안 거침']);
+    // 직접 쓰기 화면(#edit-)
+    const p2 = await newPage(390);
+    await fakeStore(p2);
+    const log2 = await mock(p2, ref, { admin: MANAGER, tables: { posts: [noticeRow({ template: null, images: [{ url: pu(1), alt: '' }] })] } });
+    await p2.goto(`${base}/admin/notices/#edit-790`);
+    await p2.locator('[data-photos]').waitFor();
+    await p2.getByRole('button', { name: '확인 요청', exact: true }).click();
+    await p2.getByText('가리기를 거치지 않은 사진이 있습니다([이미지 1])', { exact: false }).first().waitFor();
+    assert.equal(log2.filter((l) => l.table === 'posts' && l.method === 'PATCH').length, 0, '기록 없는 사진인데 저장됨');
+    assert.equal(log.filter((l) => l.table === 'posts' && l.method === 'PATCH').length, 0);
+    // 통합 입시정보(직접 쓰기)도 같다
+    const p3 = await newPage(390);
+    await fakeStore(p3);
+    const log3 = await mock(p3, ref, { admin: OWNER, tables: { posts: [storyRow({ id: 791, type: 'admission', center_id: null, category: '입시정보', template: null, title: '[가짜] 옛 입시정보 사진', images: [{ url: pu(2), alt: '' }] })] } });
+    await p3.goto(`${base}/admin/admission/#edit-791`);
+    await p3.locator('[data-photos]').waitFor();
+    assert.equal(await p3.getByText('대표 이미지 따로 올리기').count(), 0);
+    await p3.getByRole('button', { name: '공개', exact: true }).click();
+    await p3.getByText('가리기를 거치지 않은 사진이 있습니다([이미지 1])', { exact: false }).first().waitFor();
+    assert.equal(log3.filter((l) => l.table === 'posts' && l.method === 'PATCH').length, 0, '기록 없는 입시정보 사진인데 공개됨');
+    for (const p of [page, p2, p3]) await p.close();
   });
 
   // 자동 찾기 걸린 시간(장당, 화면이 열린 때부터 찾기 끝까지 — 첫 장은 같이 둔 파일 받기 포함). 휴대폰 실제 값은 미확인

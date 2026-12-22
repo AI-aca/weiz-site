@@ -2407,6 +2407,9 @@ async function main() {
         await page.getByLabel('본문', { exact: true }).fill('[가짜] 3월 수업 운영 일정을 안내합니다. 정상 수업으로 진행합니다.');
         const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
         await page.getByLabel('사진 고르기(여러 장)').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+        // 공지 사진도 가리기 화면을 거친다(원장님 요구 2026-12-22)
+        await waitMask(page);
+        await confirmMask(page);
         await page.getByLabel('1번 사진 설명').fill('[가짜] 교실 사진');
         assert.doesNotMatch(await page.getByLabel('본문', { exact: true }).inputValue(), /\[이미지/, '본문에 넣지 않았는데 [이미지] 줄이 있습니다');
         await page.getByRole('button', { name: '미리보기' }).click();

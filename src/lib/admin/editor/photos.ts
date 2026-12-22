@@ -20,7 +20,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { PostImage } from '../../posts';
 import { h, uid } from '../dom';
 import { AI_PHOTO_MAX_BYTES, fitBytes, isImageFile, makeThumb, resizeImage, uploadPrepared, type Prepared } from '../media';
-import { NONE_BADGE, WHUB_BADGE, badgeText, photoCheck, type MaskRecord, type PhotoCheck } from './mask/record';
+import { NONE_BADGE, TEXT_PIC_TEXT, WHUB_BADGE, badgeText, photoCheck, type MaskRecord, type PhotoCheck } from './mask/record';
 import type { DetectFaces } from './mask/tool';
 import { swapRefs } from './format';
 import { swapCover, swapImage } from './photo-swap';
@@ -77,6 +77,11 @@ export interface PhotosOptions {
   detect?: DetectFaces | null;
   /** 공책 사진 글인가(가리기 창의 공책 안내 한 줄 — ../template-gate.ts notebookPost). 가리기 창을 열 때마다 본다(분류를 바꿀 수 있음) */
   notebook?: () => boolean;
+  /**
+   * 가리기 창 맨 위의 그림 갈래 물음(mask/record.ts KIND_ASK)에서 [글로 옮기기]를 고른 그림(사진으로 올리지 않음).
+   * 주면 가리기 창마다 물음을 띄운다 — AI 가 갈래를 알려 주지 않은 그림(원장님 요구 2026-12-22 "문장 중심 사진이면 문장으로").
+   */
+  onTextImage?: (file: File) => void;
 }
 
 export interface Photos {
@@ -95,6 +100,27 @@ export interface Photos {
   addFiles(files: readonly File[], o: { mask: boolean }): void;
   busy(): boolean;
   redraw(): void;
+}
+
+/**
+ * 가리기 창에서 [글로 옮기기]를 고른 그림 상자(글쓰기 · 직접 쓰기 화면의 사진 칸 위): 몇 장인지와 글로 옮기는 길 —
+ * AI 가 켜져 있으면 [자료로 만들기] 고리(href), 꺼져 있으면 본문에 직접 적으라는 한 줄.
+ */
+export function textPicNote(n: number, o: { aiOff: boolean; href: string; onClear: () => void }): HTMLElement {
+  const t = TEXT_PIC_TEXT;
+  return h(
+    'section',
+    { class: 'adm-return-box', role: 'status', 'data-text-pics': String(n) },
+    h('p', { class: 'adm-doc-pics__t' }, t.title(n)),
+    h('p', { class: 'adm-help' }, o.aiOff ? t.off : t.ai),
+    h(
+      'p',
+      { class: 'adm-help' },
+      o.aiOff ? null : h('a', { class: 'adm-btn', href: o.href, 'data-text-pics-link': '' }, t.link),
+      ' ',
+      h('button', { type: 'button', class: 'adm-btn', 'data-text-pics-clear': '', onclick: o.onClear }, t.clear),
+    ),
+  );
 }
 
 let seq = 0;
@@ -236,9 +262,16 @@ export function photoManager(o: PhotosOptions): Photos {
           ...(total > 1 ? { index, total } : {}),
           ...(o.detect !== undefined ? { detect: o.detect } : {}),
           notebook: o.notebook?.() === true,
+          ...(o.onTextImage ? { kindAsk: true } : {}),
           opener: opener && document.contains(opener) ? opener : list,
         });
-        if (out.status === 'done') {
+        if (out.status === 'text') {
+          // 글로 옮길 그림: 사진 칸에서 빼고 글쓰기 화면에 넘긴다(올리지 않음)
+          const file = item.file;
+          items.splice(items.indexOf(item), 1);
+          draw();
+          if (file instanceof File) o.onTextImage?.(file);
+        } else if (out.status === 'done') {
           item.prepared = out.prepared;
           item.check = out.record;
           item.width = out.prepared.width;
