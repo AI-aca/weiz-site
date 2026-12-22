@@ -203,6 +203,12 @@ export interface AiGuardContext {
    * 주지 않으면 학사 낱말은 지금처럼 relative_date(같은 문구)로 걸린다 — 결과가 지금과 같다.
    */
   allowTermWords?: boolean;
+  /**
+   * 사람이 넣은 때 말은 막지 않는다(실제 시험 12-23 L1 "지난 학기" — 원장님 결정: 입력에서 온 말이 결과를 막으면 안 됨).
+   * ④ 상대 날짜(relative_date) 걸림이 allowTerms 의 어느 글에 같은 문구(띄어쓰기 무시)로 있으면 허용하고 allowed 에 남긴다.
+   * 주지 않으면 지금처럼 상대 날짜는 입력에 있어도 막는다(입시정보 · 학급개설안내 · 이야기 글).
+   */
+  allowInputDates?: boolean;
   /** 길이 상한(AI_LIMITS_FOR(틀)). 주지 않으면 AI_LIMITS */
   limits?: AiLimits;
 }
@@ -213,6 +219,8 @@ export interface AllowSource {
   text: string;
   /** 참고 자료(붙여 넣은 글)이면 true — 여기서만 찾은 낱말은 확인 화면에서 노란 표시 */
   fromReference?: boolean;
+  /** true 면 낱말 허용(① ⑤ ⑥ 학사 낱말)에는 쓰지 않고 allowInputDates 의 때 말 맞대기에만 쓴다(일반 공지 메모 원문 — 숫자는 그대로 막음) */
+  datesOnly?: boolean;
 }
 
 /** 입력과 맞대어 허용한 낱말 한 건(입시정보 계획서 1-B ⑥ · 1-F) */
@@ -1973,7 +1981,7 @@ interface AllowEntry {
 function allowIndex(terms: readonly AllowSource[]): AllowEntry[] {
   const out: AllowEntry[] = [];
   for (const t of terms) {
-    if (!t || typeof t.text !== 'string') continue;
+    if (!t || typeof t.text !== 'string' || t.datesOnly === true) continue;
     const source = String(t.source ?? '');
     const fromReference = t.fromReference === true;
     for (const word of normalizeForCheck(t.text).split(/[^\p{L}\p{N}]+/u)) {
@@ -2000,6 +2008,8 @@ function isBlockedShape(word: string, forms: readonly string[], schoolYear: stri
 
 /** 두 글자 학사 낱말(앞부분 일치 예외 — 자료로 만들기 실제 시험 1판 F11: 자료 "개강일" ⊃ AI "개강") */
 const SHORT_TERM_WORDS: ReadonlySet<string> = new Set(['개강', '종강', '방학', '개학']);
+/** 학사 낱말을 하다 · 되다 말로 쓴 꼴의 뒤(실제 시험 12-23 L1: 입력 "봄학기 개강" → AI "개강하고"). 학사 낱말 걸림뿐일 때만 */
+const TERM_VERB_TAIL_RE = /^(?:하|합|해|했|한|할|함|되|됩|된|될|됐|돼)\p{L}*$/u;
 
 /**
  * AI 낱말 하나를 입력 · 일반어와 맞댄다. 허용이면 { token, source, fromReference }, 아니면 null(1-B ③ ④ ⑤ ⑥).
@@ -2022,6 +2032,7 @@ function allowWord(
       const numeric = HAS_NUMBER_RE.test(f);
       for (const u of e.forms) {
         if (f === u) return f;
+        if (termOnly && (SHORT_TERM_WORDS.has(u) || u === '새학기') && f.startsWith(u) && TERM_VERB_TAIL_RE.test(f.slice(u.length))) return u;
         if (!numeric && ([...f].length >= 3 || (termOnly && SHORT_TERM_WORDS.has(f))) && u.startsWith(f)) return f;
       }
     }
@@ -2102,7 +2113,9 @@ export function termWordText(text: string): string {
   const words = normalizeForCheck(String(text ?? ''))
     .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w !== '' && one.test(w) && principleOneHits(w, { allowTermWords: true }).every((h) => h.rule === 'term_word'));
-  return [...new Set(words)].join(' ');
+  // 붙여 쓴 낱말("겨울방학")의 학사 낱말 자체("방학")도 넣는다 — AI 가 "겨울 방학" · "방학에는"으로 써도 같은 낱말(실제 시험 12-23 G1)
+  const bare = words.flatMap((w) => [...w.matchAll(new RegExp(TERM_WORD_RE.source, 'gu'))].map((m) => m[0].replace(/\s+/gu, '')));
+  return [...new Set([...words, ...bare])].join(' ');
 }
 
 /**
@@ -2119,6 +2132,7 @@ export function aiTextCheck(draft: AiDraft, ctx: AiGuardContext = {}): AiCheckRe
   const limits: AiLimits = ctx.limits ?? AI_LIMITS;
   const allowOn = ctx.allowTerms !== undefined || ctx.allowGeneric !== undefined;
   const index = allowOn ? allowIndex(ctx.allowTerms ?? []) : [];
+  const dateSources = ctx.allowInputDates ? (ctx.allowTerms ?? []).filter((t) => t && typeof t.text === 'string') : [];
   const allowed: AllowedHit[] = [];
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
   const sections = Array.isArray(draft?.sections) ? draft.sections : null;
@@ -2136,6 +2150,11 @@ export function aiTextCheck(draft: AiDraft, ctx: AiGuardContext = {}): AiCheckRe
 
     const p1 = principleOne(text, ctx);
     let p1Hits = p1.hits;
+    if (dateSources.length) {
+      const d = allowInputDates(field, p1Hits, dateSources);
+      p1Hits = d.kept;
+      allowed.push(...d.allowed);
+    }
     if (allowOn) {
       const a = applyAllow(text, field, p1Hits, index, ctx.allowGeneric === true);
       p1Hits = a.kept;
@@ -2211,6 +2230,27 @@ export function aiTextCheck(draft: AiDraft, ctx: AiGuardContext = {}): AiCheckRe
   }
   const passed = hits.every((h) => h.level === 'warn');
   return allowOn ? { passed, hits, allowed } : { passed, hits };
+}
+
+/**
+ * allowInputDates: ④ 상대 날짜 걸림 가운데 입력 글에 같은 문구(띄어쓰기 · 보이지 않는 글자 무시)가 있는 것을 허용한다.
+ * 칸 · 메모(fromReference false)에서 찾으면 그것을, 참고 자료에서만 찾으면 fromReference true 로 남긴다(확인 화면 노란 표시).
+ */
+function allowInputDates(field: AiField, hits: readonly PrincipleHit[], sources: readonly AllowSource[]): { kept: PrincipleHit[]; allowed: AllowedHit[] } {
+  const squash = (s: string) => normalizeForCheck(s).replace(/\s+/gu, '');
+  const texts = sources.map((t) => ({ source: String(t.source ?? ''), ref: t.fromReference === true, text: squash(t.text) }));
+  const kept: PrincipleHit[] = [];
+  const allowed: AllowedHit[] = [];
+  for (const h of hits) {
+    const key = h.rule === 'relative_date' ? squash(h.match) : '';
+    const found = key ? (texts.find((t) => !t.ref && t.text.includes(key)) ?? texts.find((t) => t.text.includes(key))) : undefined;
+    if (!found) {
+      kept.push(h);
+      continue;
+    }
+    allowed.push({ field, match: h.match, token: h.match, source: found.source, fromReference: found.ref });
+  }
+  return { kept, allowed };
 }
 
 /**

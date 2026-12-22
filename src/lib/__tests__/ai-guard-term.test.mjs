@@ -135,9 +135,10 @@ test('알려진 한계: 직함 없이 "이름 + 편에"(민서 편에 · 김민�
 });
 
 test('termWordText: 학사 낱말이 든 낱말만 고르고, 숫자 · 학년 · 학교 · 때 말이 함께 든 낱말은 넣지 않는다', () => {
-  assert.equal(termWordText('[가짜] 겨울 방학 특강 · 3월 개강반'), '방학 개강반');
-  assert.equal(termWordText('3월개강 이번방학 중2방학 과학고방학 겨울방학에'), '겨울방학에');
-  assert.equal(termWordText('새 학기 새학기 종강까지 종강까지'), '새학기 종강까지');
+  // 붙여 쓴 낱말의 학사 낱말 자체도 넣는다("개강반" → "개강", "겨울방학에" → "방학" — 실제 시험 12-23 G1)
+  assert.equal(termWordText('[가짜] 겨울 방학 특강 · 3월 개강반'), '방학 개강반 개강');
+  assert.equal(termWordText('3월개강 이번방학 중2방학 과학고방학 겨울방학에'), '겨울방학에 방학');
+  assert.equal(termWordText('새 학기 새학기 종강까지 종강까지'), '새학기 종강까지 종강');
   assert.equal(termWordText('다음 방학'), '방학');
   assert.equal(termWordText(''), '');
   // 넘긴 글은 학사 낱말만 허용한다 — 메모에 "3월"이 있어도 숫자는 그대로 막힌다
