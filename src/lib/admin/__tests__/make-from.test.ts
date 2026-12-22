@@ -47,7 +47,7 @@ import {
   yellowKeys,
   type MfExtracted,
 } from '../make-from-read.ts';
-import { blockAfter, SCHOOL_READ_LIMIT, readSchoolNames, schoolNamesOf, FIX_LIMITS, MF_FIX_TEXT, fillAsks, fixBlock, fixField, toneBlock, withExtras, withFixes, FOLD_MIN, MF_CHECK_TEXT, classLine, classOf, classStates, nameAsks, namesOpen, restoredWheres, stateLine, whereKey, withNames } from '../make-from-check.ts';
+import { blockAfter, SCHOOL_READ_LIMIT, readSchoolNames, schoolNamesOf, FIX_LIMITS, MF_FIX_TEXT, fillAsks, fixBlock, fixField, noticeFit, toneBlock, withExtras, withFixes, FOLD_MIN, MF_CHECK_TEXT, classLine, classOf, classStates, nameAsks, namesOpen, restoredWheres, stateLine, whereKey, withNames } from '../make-from-check.ts';
 import { MF_FILES_TEXT, addBlock, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files.ts';
 import { FACTS_FOLD, factsFolded, SOURCE_TEXT, findQuote, quoteSpans, readExtractRecord, sourceLabel } from '../editor/source-view.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
@@ -887,6 +887,36 @@ test(`반 접기: 반 ${FOLD_MIN}개 이상이면 접은 줄 — 반 이름 · �
 });
 
 // ── ③ 확인(C2): 뺀 문장 고쳐 넣기 · 넣지 않은 표 · 줄 · 빠진 칸 ─────────────────────────────
+
+test('말투 갈래(tone-v5): 화면 toneBlock 은 서버 toneBlockOf 와 같은 갈래 검사 — 공지는 반말도 막고, 이야기 갈래는 해요체를 남긴다', () => {
+  const banmal = '[가짜] 새 반을 열었다.';
+  assert.equal(toneBlock(banmal)?.rule, 'banmal', '옛 검사(갈래 없음)는 반말을 통과시켰다');
+  for (const g of ['notice', 'story'] as const) {
+    for (const t of [banmal, '[가짜] 실험 결과를 정리했어요.', '[가짜] 미리 예약해 주시면 좋습니다.']) assert.deepEqual(toneBlock(t, g), toneBlockOf(t, g), `${g} ${t}`);
+  }
+  assert.equal(toneBlock('[가짜] 실험 결과를 정리했어요.', 'story'), null);
+  assert.equal(toneBlock('[가짜] 미리 예약해 주시면 좋습니다.'), null, '부드러운 합니다체는 통과');
+});
+
+test('센터 이야기로 읽은 자료를 공지 틀로: 해요체 요점 · 문단만 빼고 수를 알린다(noticeFit), 공지로 읽은 글은 그대로', () => {
+  const story: MfExtracted = {
+    ...readExtracted(SAMPLE),
+    kind_suggest: 'center_misc',
+    points: [{ text: '[가짜] 학생들이 실험 결과를 표로 정리했어요.', quotes: [] }, { text: '[가짜] 실험 도구를 함께 정리합니다.', quotes: [] }],
+    sections: [{ heading: '[가짜] 실험 시간', paragraphs: ['[가짜] 서로 결과를 비교해 보며 이야기를 나눴어요.', '[가짜] 다음 실험을 준비합니다.'], quotes: [] }],
+  };
+  const fit = noticeFit(story);
+  assert.equal(fit.moved, 2);
+  assert.deepEqual(fit.x.points.map((p) => p.text), ['[가짜] 실험 도구를 함께 정리합니다.']);
+  assert.deepEqual(fit.x.sections[0].paragraphs, ['[가짜] 다음 실험을 준비합니다.']);
+  assert.equal(fit.x.sections[0].heading, '[가짜] 실험 시간', '소제목은 명사구라 보지 않는다');
+  assert.equal(story.points.length, 2, '넘긴 글은 바꾸지 않는다(센터 이모저모로 넘길 때 그대로 쓴다)');
+  const plain = readExtracted(SAMPLE);
+  const same = noticeFit(plain);
+  assert.equal(same.moved, 0);
+  assert.equal(same.x, plain);
+  assert.match(MF_CHECK_TEXT.storyTone(2), /문장 2개는 공지 말투가 아니라/);
+});
 
 test('고쳐 넣기 검사: 서버 맞대기와 같은 길이 · 말투 규칙(AI 0번), 자료에 없는 숫자 · 금지 어미는 막고 고친 문장은 제자리에', () => {
   assert.deepEqual(FIX_LIMITS, EXTRACT_TEXT_LIMITS, '서버 verify.ts 문장 길이와 같음');

@@ -1219,6 +1219,33 @@ test('360px ① 센터 이모저모: 읽지 않고 글 만들기(AI 이모저모
   await shot(page, '24-gate-daily-360.png');
 });
 
+// ── 말투 갈래(tone-v5): 센터 이야기로 읽어 해요체로 쓴 자료를 공지 틀로 만들 때 ─────────────────────────────
+for (const width of [360, 1280]) {
+  test(`${width}px ③ 센터 이모저모로 읽은 해요체 문장은 공지 틀(일반 공지)에 넣지 않고 수를 알린다 — 넘기기는 해요체 그대로`, async () => {
+    const page = await newPage(width);
+    const log = await toCheck(page, `[가짜:이야기] ${M1} 안내입니다.`);
+    assert.equal(await page.locator('[data-mf-story-tone]').getAttribute('data-mf-story-tone'), '2');
+    assert.match(await page.locator('[data-mf-story-tone]').textContent(), /문장 2개는 공지 말투가 아니라 글에 넣지 않았습니다/);
+    const made = await page.locator('[data-mf-made]').textContent();
+    assert.equal(/정리했어요|나눴어요|가짜 응답이에요/.test(made), false, '해요체 문장이 공지 글에 들어감');
+    assert.equal(made.includes('실험 도구를 정리했습니다'), false, '서버가 두 말끝 섞임으로 뺀 단락');
+    await checkScreen(page, `③ 이야기 말투 공지 ${width}`, width);
+    if (width === 360) {
+      // [종류 바꾸기] → ② 에서 센터 이야기로 넘기면 해요체 본문이 그대로 간다(공지 틀에서 뺀 문장도)
+      await page.locator('[data-mf-rekind]').click();
+      await stage(page, 'kind');
+      await page.locator('[data-mf-other] summary').click();
+      await page.locator('[data-mf-pass="센터 이모저모"]').click();
+      await page.waitForURL(/\/admin\/stories\/#new$/);
+      await page.locator('[data-post-form]').waitFor();
+      const body = await page.locator('textarea[data-field="body"]').inputValue();
+      assert.match(body, /학생들이 실험 결과를 표로 정리했어요/, '넘긴 본문에 해요체 문장이 없음');
+    }
+    assert.equal(fnCalls(log).length, 1);
+    await page.context().close();
+  });
+}
+
 // ── D: ②·③ 센터 이모저모 → 센터 이야기 글쓰기에 제목 · 본문만 넘기기 ─────────────────────────────
 /** 가짜 응답의 제안을 센터 이모저모(서버 낱말 center_misc)로 바꾼다 — 나머지 응답은 서버 가짜 그대로 */
 function dailyFn() {

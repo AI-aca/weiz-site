@@ -15,7 +15,7 @@ import { CLASS_REQUIRED } from './make-from-ask.ts';
 import { CLASS_KEYS, EVENT_KEYS, MF_TEXT, fieldAt, noticeKindOf, yellowKeys, type ClassKey, type EventKey, type MfExtra, type MfExtracted, type MfField, type MfNameSuspect } from './make-from-read.ts';
 import { aiTextCheck, type AiField, type AiLimits } from '../ai-guard.ts';
 import { findBanned } from '../content-rules.ts';
-import { findExaggeration, stripToneHidden, toneCheck } from '../tone.ts';
+import { findExaggeration, stripToneHidden, toneCheck, type ToneGenre } from '../tone.ts';
 
 /** 반이 이만큼 이상이면 반마다 접는다 */
 export const FOLD_MIN = 4;
@@ -32,6 +32,8 @@ export const MF_CHECK_TEXT = {
   filterNone: '확인할 반이 없습니다. [모든 반]을 누르면 모두 보입니다.',
   /** [이어서 글 만들기]가 막힌 반을 펼쳤을 때 */
   opened: (label: string) => `${label}${eulReul(label)} 펼쳤습니다.`,
+  /** 센터 이야기로 읽은 자료를 공지 틀로 만들 때 뺀 해요체 문장(noticeFit) */
+  storyTone: (n: number) => `AI 가 센터 이야기 말투(해요체)로 쓴 문장 ${n}개는 공지 말투가 아니라 글에 넣지 않았습니다. 필요하면 본문에 공지 말투(합니다체)로 써 주세요.`,
 } as const;
 
 const norm = (w: string) => w.normalize('NFC').replace(/\s+/g, '');
@@ -277,11 +279,14 @@ export function fixField(where: string): AiField | null {
   return null;
 }
 
-/** 말투 막는 걸림(서버 verify.ts toneBlockOf 와 같은 규칙: 해요체 · 금지 부탁 어미 · 과장 낱말) */
-export function toneBlock(text: string): { rule: string; match: string; why: string } | null {
+/**
+ * 말투 막는 걸림(서버 verify.ts toneBlockOf 와 같은 규칙 — tone-v5 갈래 검사: 해요체(공지 갈래) · 금지 부탁 어미 · 반말 · 명령투 · 과장 낱말).
+ * 자료로 만들기가 만드는 틀은 모두 공지 갈래라 기본은 notice.
+ */
+export function toneBlock(text: string, genre: ToneGenre = 'notice'): { rule: string; match: string; why: string } | null {
   const t = stripToneHidden(text);
   if (!t.trim()) return null;
-  const tone = toneCheck({ title: '', summary: '', body: t }, { source: 'ai' }).hits.find((h) => h.level === 'block');
+  const tone = toneCheck({ title: '', summary: '', body: t }, { source: 'ai', genre }).hits.find((h) => h.level === 'block');
   if (tone) return { rule: tone.rule, match: tone.match, why: tone.why };
   const banned = findBanned(t).map((b) => [b.index, b.index + b.match.length] as const);
   for (const x of findExaggeration(t)) {
@@ -290,6 +295,23 @@ export function toneBlock(text: string): { rule: string; match: string; why: str
     return { rule: 'exaggeration', match: x.match, why: x.why };
   }
   return null;
+}
+
+/**
+ * 센터 이야기로 읽은 자료(kind_suggest 가 수업 살펴보기 · 학습노트 · 센터 이모저모 — 서버 ai-extract 는 해요체로 쓰게 하고 이야기 갈래로 검사한다)를
+ * 공지 틀로 만들 때: 공지 갈래 말투 검사(toneBlock)에 걸리는 요점 · 문단을 뺀다. 뺀 수(moved)는 화면이 한 줄로 알린다(MF_CHECK_TEXT.storyTone).
+ * 제목 · 소제목은 말끝 없는 명사구라 보지 않는다(서버와 같음). 센터 이모저모로 넘기는 글(handoff)에는 쓰지 않는다.
+ */
+export function noticeFit(x: MfExtracted): { x: MfExtracted; moved: number } {
+  let moved = 0;
+  const ok = (t: string): boolean => {
+    if (!toneBlock(t, 'notice')) return true;
+    moved += 1;
+    return false;
+  };
+  const points = x.points.filter((p) => ok(p.text));
+  const sections = x.sections.map((s) => ({ ...s, paragraphs: s.paragraphs.filter(ok) }));
+  return moved ? { x: { ...x, points, sections }, moved } : { x, moved: 0 };
 }
 
 /**
