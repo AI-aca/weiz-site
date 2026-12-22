@@ -91,8 +91,8 @@ test('칸 이스케이프: 줄바꿈 · 여러 빈칸은 빈칸 하나, | 는 \\
 test('유형 A 기본 제목 · 요약: 대괄호 없음, 센터 이름으로 시작하지 않음, 다룬 내용만 요약에', () => {
   const r = req(analysisBody());
   assert.equal(defaultAnalysisTitle(r), '2026년 2학기 가짜중학교 중2 수학 기말고사 분석');
-  assert.equal(defaultAnalysisSummary(r), '가짜중학교 중2 2026년 2학기 기말고사 수학 출제 경향 · 단원별 비중 · 학습 전략을 정리했습니다.');
-  assert.equal(defaultAnalysisSummary(req(analysisBody({ analysis: { overview: '개요' } }))), '가짜중학교 중2 2026년 2학기 기말고사 수학 시험 분석입니다.');
+  assert.equal(defaultAnalysisSummary(r), '가짜중학교 중2 2026년 2학기 기말고사 수학 출제 경향 · 단원별 비중 · 학습 전략을 정리했어요.');
+  assert.equal(defaultAnalysisSummary(req(analysisBody({ analysis: { overview: '개요' } }))), '가짜중학교 중2 2026년 2학기 기말고사 수학 시험 분석이에요.');
   const post = renderExamAnalysis(r);
   for (const s of [post.title, post.summary, post.body]) assert.equal(s.match(BRACKET), null, s);
   assert.equal(post.cover_url, null);
@@ -123,19 +123,19 @@ test('유형 B: cover_url 은 null, images 에 원본 한 장, 본문의 [이미
 test('유형 B 기본 문구: "센터 전체" · "전체"는 빼고 "중등 전체"는 남긴다', () => {
   const base = req(honorsBody());
   assert.equal(defaultHonorsTitle(base), '2026년 2학기 가짜중학교 중3 과학 기말고사 우수자');
-  assert.equal(defaultHonorsSummary(base), '가짜중학교 중3 2026년 2학기 기말고사 과학 우수자 소식입니다.');
+  assert.equal(defaultHonorsSummary(base), '가짜중학교 중3 2026년 2학기 기말고사 과학 우수자 소식이에요.');
   assert.equal(honorsAlt(base), '가짜중학교 중3 기말고사 과학 우수자');
 
   const all = req(honorsBody({ school_name: '센터 전체', grade: '전체' }));
   assert.deepEqual(scopeWords(all), []);
   assert.equal(defaultHonorsTitle(all), '2026년 2학기 과학 기말고사 우수자');
-  assert.equal(defaultHonorsSummary(all), '2026년 2학기 기말고사 과학 우수자 소식입니다.');
+  assert.equal(defaultHonorsSummary(all), '2026년 2학기 기말고사 과학 우수자 소식이에요.');
   assert.equal(honorsAlt(all), '기말고사 과학 우수자');
-  assert.equal(renderPost(all).body, '기말고사 과학 우수자를 이미지로 소개합니다.\n\n[이미지 1]');
+  assert.equal(renderPost(all).body, '기말고사 과학 우수자를 소개해요.\n\n[이미지 1]');
 
   const mid = req(honorsBody({ school_name: '센터 전체', grade: '중등 전체' }));
   assert.equal(defaultHonorsTitle(mid), '2026년 2학기 중등 전체 과학 기말고사 우수자');
-  assert.equal(defaultHonorsSummary(mid), '중등 전체 2026년 2학기 기말고사 과학 우수자 소식입니다.');
+  assert.equal(defaultHonorsSummary(mid), '중등 전체 2026년 2학기 기말고사 과학 우수자 소식이에요.');
 
   const school = req(honorsBody({ grade: '전체' }));
   assert.equal(defaultHonorsTitle(school), '2026년 2학기 가짜중학교 과학 기말고사 우수자');

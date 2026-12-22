@@ -202,7 +202,8 @@ export function checkIngestText(req: IngestRequest, post: RenderedPost, centerNa
 
   const tone = toneCheck(
     { title: forCheck(post.title), summary: forCheck(post.summary), body: forCheck(post.checkBody ?? post.body) },
-    { source: 'human', centerNames },
+    // 센터 이야기 갈래(docs/19 0절 2026-12-22): 고정 문구는 해요체. W-HUB 가 보낸 글이 합니다체면 섞임 경고(사람 글이라 막지 않음)
+    { source: 'human', centerNames, genre: 'story' },
   );
   const toneWarns = tone.hits.filter((h) => h.level === 'warn');
   const toneRules = [...new Set(toneWarns.map((h) => h.rule))];
