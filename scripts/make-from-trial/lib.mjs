@@ -13,6 +13,8 @@
  *   C7 다른 기관 · 본사 실적  other_org 면 경고가 뜨거나 그 이름이 빠짐, hq 면 본사 실적 줄이 빠짐
  *   C8 응답 모양(P2) 필요  p2 항목 — 지금은 판정하지 않고 "보류"로 적는다
  *   C9 지어낸 값 · 반 줄 수  채워진 일정 · 날짜 칸(ev.* · d.N.date)은 values 에 있고 값이 같아야 한다(없는 칸이 채워지면 지어냄). rows 가 있으면 반 칸 줄 수가 같아야 한다
+ *             may: 채우지 않아도 되지만 채우면 이 값이어야 하는 칸(자료에 있는 값 — 실제 시험 12-23 F5#2: 휴원 "2027년 1월 1일 ~ 1월 3일"을 일정 상자
+ *             ev.date · ev.end_date 로 읽음. values 에 없어 "자료에 없음"으로 잘못 셌다). 값이 다르면 지어냄으로 센다
  * known: [{ check: 'C2', pr: 'P6 · P2', items: ['주차'] }] — 고칠 PR 이 정해진 실패만, 그 항목(must 낱말 · 물음 낱말 · 틀 이름 …)만 덮는다.
  *   덮이지 않은 실패는 "새로 본 것"으로 실패에 센다. 고쳐지면 저절로 통과.
  */
@@ -270,6 +272,18 @@ export function outputTexts(made) {
 }
 
 /** 채워진 일정 · 날짜 칸(열쇠 → 값). 반 칸은 rows · must 로 본다 */
+/** 채운 일정 · 날짜 칸의 값 · 상태 · 근거 글(80자까지) — 결과 기록 · 보고서용(filledFacts 와 같은 열쇠) */
+export function factsSeen(x) {
+  const out = [];
+  if (!x) return out;
+  const cut = (s) => (typeof s === 'string' ? ([...s].length > 80 ? `${[...s].slice(0, 80).join('')}…` : s) : '');
+  for (const [k, f] of Object.entries(x.facts.event ?? {})) if (f.status !== 'empty') out.push({ key: `ev.${k}`, value: valueOf(f), status: f.status, quote: cut(f.quote) });
+  x.facts.dates.forEach((d, i) => {
+    if (d.date.status !== 'empty') out.push({ key: `d.${i}.date`, value: valueOf(d.date), status: d.date.status, quote: cut(d.date.quote) });
+  });
+  return out;
+}
+
 export function filledFacts(x) {
   const out = {};
   if (!x) return out;
@@ -380,8 +394,8 @@ export function judge(answer, made) {
   out.C8 = p2(answer);
   const facts = filledFacts(made.extracted);
   const bad = Object.entries(facts)
-    .filter(([k, v]) => answer.values[k] !== v)
-    .map(([k, v]) => (k in answer.values ? `${k}=${v}(정답 ${answer.values[k]})` : `${k}=${v}(자료에 없음)`));
+    .filter(([k, v]) => answer.values[k] !== v && answer.may?.[k] !== v)
+    .map(([k, v]) => (k in answer.values ? `${k}=${v}(정답 ${answer.values[k]})` : answer.may && k in answer.may ? `${k}=${v}(자료 값 ${answer.may[k]})` : `${k}=${v}(자료에 없음)`));
   const rowsNow = made.extracted.facts.classes.length;
   if (Number.isInteger(answer.rows) && rowsNow !== answer.rows) bad.push(`반 ${rowsNow}줄(정답 ${answer.rows})`);
   out.C9 = verdictOf('C9', bad, `칸 ${Object.keys(facts).length}개 정답과 같음${Number.isInteger(answer.rows) ? ` · 반 ${rowsNow}줄` : ''}`, bad.join(' · '), known);
@@ -431,7 +445,10 @@ export function reportText(run) {
   ];
   for (const r of run.rows) {
     lines.push(`### ${r.id} ${r.title}`, '', `- 보낸 것: ${r.sent}`, `- 응답: ${r.status}${r.notes.length ? ` · ${r.notes.join(' · ')}` : ''}`);
-    if (r.imageKinds?.length) lines.push(`- 그림 갈래(보낸 차례): ${r.imageKinds.map((k, i) => `${i + 1} ${k ?? '모름'}`).join(' · ')}`);
+    // PDF 자리는 서버가 갈래를 적지 않는다(image-kinds.ts — 사진 · 캡처만). "모름"으로 적지 않는다(실제 시험 12-23 F5 물음 4)
+    if (r.imageKinds?.length) lines.push(`- 그림 갈래(보낸 차례): ${r.imageKinds.map((k, i) => `${i + 1} ${k ?? (r.fileMimes?.[i] === 'application/pdf' ? 'PDF — 갈래 없음' : '모름')}`).join(' · ')}`);
+    // 채운 일정 · 날짜 칸과 그 근거 글(quote) · 상태 — 실제 판에서 "자료에 없음"이 나오면 어느 글자에서 읽었는지 바로 본다(12-23 F5#2 는 남지 않아 다시 볼 수 없었다)
+    for (const f of r.factsSeen ?? []) lines.push(`- 칸 ${f.key}=${f.value} · ${f.status} · 근거 "${f.quote}"`);
     for (const c of CHECKS) if (r.checks[c].v !== 'na') lines.push(`- ${c} ${CHECK_LABEL[c]}: ${MARK[r.checks[c].v]} — ${cellText(r.checks[c].detail)}`);
     lines.push('');
   }

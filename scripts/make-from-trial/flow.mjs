@@ -149,6 +149,7 @@ export async function runExtract({ fx, answer, bytes, docxMax, centerId = CENTER
     filesSent: request.files ? request.files.length : request.file ? 1 : 0,
     // 그림 갈래(보낸 files 차례 — 서버 image-kinds.ts): 글자 그림이 text 로 읽혔는지 보고서에 남긴다
     imageKinds: result.kind === 'done' ? (result.image_kinds ?? []) : [],
+    fileMimes: request.files ? request.files.map((f) => f.mime) : request.file ? [request.file.mime] : [],
     sentText: r.sentText ?? screenText,
     rawBody: JSON.stringify(r.body ?? null),
   };

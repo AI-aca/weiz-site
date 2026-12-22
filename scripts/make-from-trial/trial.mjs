@@ -24,7 +24,7 @@ import { fakeBackend } from './backend-local.mjs';
 import { CENTER_DEFAULT, runExtract, Stopped, writeRequest } from './flow.mjs';
 import { drawnGuard, IMAGE_TYPES } from './drawn.mjs';
 import { checkApproval, ROUND_ID_MAX } from './lib.mjs';
-import { checkFixtures, checkState, costKindOf, costOf, imageMime, DOCX_MAX_NOW, judge, LIVE_RULES, mayCall, openRound, readPrice, reportText, reserve, roundPlan, settle, tally, upperOf } from './lib.mjs';
+import { checkFixtures, checkState, costKindOf, costOf, factsSeen, imageMime, DOCX_MAX_NOW, judge, LIVE_RULES, mayCall, openRound, readPrice, reportText, reserve, roundPlan, settle, tally, upperOf } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 /** 실제 판 누적 기록(고정 경로 — 묶음 폴더 밖) */
@@ -191,6 +191,8 @@ export async function runTrial(o, { backend, stateFile = STATE_FILE, persist = b
       sent: made.sent,
       filesSent: made.filesSent ?? 0,
       imageKinds: made.imageKinds ?? [],
+      fileMimes: made.fileMimes ?? [],
+      factsSeen: made.result?.kind === 'done' ? factsSeen(made.result.extracted) : [],
       notes: made.notes,
       calls: made.calls,
       checks,
