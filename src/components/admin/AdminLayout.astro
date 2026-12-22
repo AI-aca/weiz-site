@@ -3397,14 +3397,72 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
   }
 
   /* 글 만들기(screens/write.ts, 시안 post-tools op-1 ~ op-5): 걸음 표시 · 틀 버튼 · 상태 줄 · 요청 뒤 안내 */
+  /*
+   * 좁은 화면(768px 아래): 번호 동그라미 줄 + 그 아래 지금 걸음 이름 하나("3/7 확인", 한 줄). 다른 이름은 눈에만 숨김(스크린리더는 읽음).
+   * 360 에서 칸이 42px 라 이름이 두 줄로 접혔다(PR #323 채점 B1). 768px 부터 모든 이름을 동그라미 아래에 보인다.
+   */
   .adm-steps {
+    position: relative;
     display: grid;
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
     gap: 4px;
     margin-bottom: 20px;
+    padding-bottom: 22px;
     list-style: none;
     counter-reset: step;
+  }
+
+  .adm-steps__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .adm-steps > li[aria-current='step'] > .adm-steps__label {
+    inset: auto 0 0;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip-path: none;
+    text-align: center;
+  }
+
+  /* "3/7 " — 번호는 걸음 동그라미 셈, 전체 수는 data-total. 스크린리더에는 걸음 목록 · aria-current 가 있으므로 대체 글자는 비움 */
+  .adm-steps > li[aria-current='step'] > .adm-steps__label::before {
+    content: counter(step) '/' attr(data-total) ' ';
+    content: counter(step) '/' attr(data-total) ' ' / '';
+  }
+
+  .adm-steps > li[data-skip]::before {
+    content: '–';
+    border-style: dashed;
+  }
+
+  @media (min-width: 768px) {
+    .adm-steps {
+      padding-bottom: 0;
+    }
+
+    .adm-steps__label,
+    .adm-steps > li[aria-current='step'] > .adm-steps__label {
+      position: static;
+      width: auto;
+      height: auto;
+      margin: 0;
+      overflow: visible;
+      clip-path: none;
+      white-space: normal;
+    }
+
+    .adm-steps > li[aria-current='step'] > .adm-steps__label::before {
+      content: none;
+    }
   }
 
   .adm-steps > li {
@@ -3433,6 +3491,7 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
 
   .adm-steps > li[data-done]::before {
     content: '✓';
+    border-style: solid;
     border-color: var(--c-ink);
     color: var(--c-ink);
   }

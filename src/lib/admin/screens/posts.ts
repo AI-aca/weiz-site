@@ -18,6 +18,7 @@
  *   보관본을 [버리기]하면 지운다.
  */
 import { type AdminContext, type Mount, hideScope, showScope } from '../boot';
+import { stepNavList } from '../step-nav';
 import { clear, emptyNotice, errorRow, errorText, formatDate, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia, uploadMedia } from '../media';
 import { HUB_LABEL, canPickCenter, mineWhenAll, pickableCenters } from '../my-centers';
@@ -1161,11 +1162,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       : null;
     // 걸음 표시(C-4): 한 장 화면이라 누르는 걸음은 아니고, 글 만들기 화면 수정 요청과 같은 이름 · 꼴로 지금 할 일을 보인다
     const askSteps = asking
-      ? h(
-          'ol',
-          { class: 'adm-steps', 'aria-label': '공개 글 수정 요청 단계', 'data-step-nav': '' },
-          ASK_STEPS.map((label, i) => h('li', { 'data-done': false, 'aria-current': i === 0 ? 'step' : undefined }, label)),
-        )
+      ? stepNavList({ label: '공개 글 수정 요청 단계', steps: ASK_STEPS.map((label) => ({ key: label, label })), at: 0, done: () => false })
       : null;
     body.append(head, ...[askSteps, handNote, lockNote, editBox, reasonNote, oldNote, banner].filter((el): el is HTMLElement => el !== null), form);
     const stopKeyboard = followKeyboard(bar);

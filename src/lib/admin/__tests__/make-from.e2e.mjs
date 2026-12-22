@@ -21,7 +21,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { MANAGER, OWNER, ROOT, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { photo } from './fixtures.mjs';
 import { FACE_MARK, confirmMask, fakeFaces, waitMask } from './photo-mask.e2e.mjs';
@@ -185,6 +185,58 @@ async function shot(page, name) {
 
 const stage = (page, s) => page.locator(`[data-mf-stage="${s}"]`).waitFor();
 const errorText = (page) => page.locator('[data-mf-error]:not([hidden])').textContent();
+
+/** 걸음 표시를 재 보는 폭(PR #323 채점 B1 — 360 에서 이름이 두 줄로 접혔다) */
+const STEP_WIDTHS = [320, 360, 390, 768, 1280];
+/**
+ * 지금 화면의 걸음 표시를 여러 폭으로 바꿔 가며 잰다: 걸음 수 · 지금 걸음 번호, 보이는 이름은 모두 한 줄(글자 범위 줄 수 · 높이) ·
+ * 걸음 줄 안 · 화면 안(잘림 없음), 걸음 줄 · 문서 가로 넘침 없음. 768 아래는 지금 걸음 이름 하나만 보이고, 768 부터 모든 이름이 보인다.
+ * 스크린리더 트리(aria 스냅숏)에는 폭과 상관없이 모든 걸음 이름이 있다. 끝나면 back 폭으로 돌린다.
+ */
+async function navCheck(page, where, { total = 7, at, names, widths = STEP_WIDTHS, back = 360 }) {
+  for (const w of widths) {
+    await page.setViewportSize({ width: w, height: 844 });
+    await page.waitForFunction((x) => window.innerWidth === x, w);
+    const m = await page.evaluate(() => {
+      const ol = document.querySelector('[data-step-nav]');
+      const lineCount = (node) => {
+        const r = document.createRange();
+        r.selectNodeContents(node);
+        const tops = [...r.getClientRects()].filter((x) => x.width > 0).map((x) => x.top).sort((a, b) => a - b);
+        return tops.reduce((n, t, i) => (i === 0 || t - tops[i - 1] > 4 ? n + 1 : n), 0);
+      };
+      const items = [...ol.querySelectorAll(':scope > li')].map((li) => {
+        // 고치기 전 꼴(li 바로 아래 글자)도 같은 잣대로 잰다
+        const lab = li.querySelector('.adm-steps__label');
+        const node = lab ?? li.firstChild;
+        const r = document.createRange();
+        r.selectNodeContents(node);
+        const b = lab ? lab.getBoundingClientRect() : r.getBoundingClientRect();
+        const cs = getComputedStyle(lab ?? li);
+        const shown = b.width > 1 && (!lab || cs.clipPath === 'none');
+        return { name: node.textContent, shown, lines: shown ? lineCount(node) : 0, height: b.height, lh: parseFloat(cs.lineHeight), left: b.left, right: b.right, current: li.getAttribute('aria-current') === 'step', skip: li.hasAttribute('data-skip') };
+      });
+      const o = ol.getBoundingClientRect();
+      const de = document.documentElement;
+      return { items, olOver: ol.scrollWidth - ol.clientWidth, docOver: de.scrollWidth - de.clientWidth, olLeft: o.left, olRight: o.right, vw: window.innerWidth };
+    });
+    const tag = `${where} ${w}px`;
+    assert.equal(m.items.length, total, `${tag}: 걸음 수`);
+    if (names) assert.deepEqual(m.items.map((x) => x.name), names, `${tag}: 걸음 이름`);
+    assert.equal(m.items.findIndex((x) => x.current) + 1, at, `${tag}: 지금 걸음 번호`);
+    assert.ok(m.docOver <= 0 && m.olOver <= 0, `${tag}: 가로 넘침(문서 ${m.docOver} · 걸음 줄 ${m.olOver})`);
+    for (const x of m.items.filter((i) => i.shown)) {
+      assert.equal(x.lines, 1, `${tag}: "${x.name}" 이 ${x.lines}줄로 접힘`);
+      assert.ok(x.height <= x.lh * 1.5, `${tag}: "${x.name}" 높이 ${x.height} (줄 높이 ${x.lh})`);
+      assert.ok(x.left >= Math.max(0, m.olLeft) - 0.5 && x.right <= Math.min(m.vw, m.olRight) + 0.5, `${tag}: "${x.name}" 이 잘림(${x.left}~${x.right}, 줄 ${m.olLeft}~${m.olRight})`);
+    }
+    if (w < 768) assert.deepEqual(m.items.filter((x) => x.shown).map((x) => x.current), [true], `${tag}: 좁은 폭은 지금 걸음 이름 하나만`);
+    else assert.ok(m.items.every((x) => x.shown), `${tag}: 넓은 폭은 모든 이름`);
+    const tree = await page.locator('[data-step-nav]').ariaSnapshot();
+    for (const x of m.items) assert.ok(tree.includes(x.name), `${tag}: 스크린리더 트리에 "${x.name}" 없음`);
+  }
+  await page.setViewportSize({ width: back, height: 844 });
+}
 /** 파일 안내(못 읽음 · 형식 · 크기)는 파일 단추 바로 아래 */
 const fileErrorText = (page) => page.locator('[data-mf-file-error]').textContent();
 /** 파일 안내가 파일 단추 바로 아래(메모 칸보다 위)에 있는지 */
@@ -400,11 +452,13 @@ test('360px .docx → 이 기기에서 글자만 보냄 · 자유 글 → 일반
   const navNow = () => page.locator('[data-step-nav] li').evaluateAll((els) => els.map((e) => [e.firstChild.textContent, e.hasAttribute('data-done'), e.getAttribute('aria-current') === 'step']));
   assert.deepEqual((await navNow()).map((x) => x[0]), FLOW);
   assert.deepEqual((await navNow()).map((x) => x[2]), [false, false, true, false, false, false, false], '확인 걸음이 지금');
+  await navCheck(page, '③ 확인', { at: 3, names: FLOW });
   await page.locator('[data-mf-next]').click();
   await page.locator('[data-write-step="info"]').waitFor();
   assert.deepEqual((await navNow()).map((x) => x[0]), FLOW, '글 만들기 화면 걸음이 자료로 만들기와 다름');
   assert.deepEqual((await navNow()).map((x) => [x[1], x[2]]), [[true, false], [true, false], [true, false], [false, true], [false, false], [false, false], [false, false]]);
   assert.equal(await page.locator('[data-step-title]').textContent(), '7단계 중 4단계 주요 정보');
+  await navCheck(page, '글 만들기 주요 정보', { at: 4, names: FLOW });
   const body = await page.locator('[data-write-step="info"] [data-field="body"]').inputValue();
   assert.ok(body.includes('| 주 | 읽을 책 |'), body);
   // 미리보기 → 확인 요청
@@ -415,10 +469,13 @@ test('360px .docx → 이 기기에서 글자만 보냄 · 자유 글 → 일반
   await page.locator('[data-write-step="make"]').waitFor();
   const gMemo = await page.locator('[data-write-step="make"] [data-field="memo"]').inputValue();
   assert.ok(gMemo.includes('행사 소개') && gMemo.includes('읽을 책'), gMemo);
+  await navCheck(page, '글 만들기 만들기', { at: 5, names: FLOW });
   await page.getByRole('button', { name: '다음', exact: true }).click();
   await page.locator('[data-write-step="preview"]').waitFor();
+  await navCheck(page, '글 만들기 미리보기', { at: 6, names: FLOW });
   await page.getByRole('button', { name: '다음', exact: true }).click();
   await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+  await navCheck(page, '글 만들기 확인 요청', { at: 7, names: FLOW });
   await page.locator('[data-post-actions] [data-action="request"]').click();
   // [가짜] 대괄호 글자는 한 번 더 누르면 진행(자동 검사의 대괄호 확인)
   const err = page.locator('[data-post-error]:not([hidden])');
@@ -2232,3 +2289,66 @@ test('360px 일반 공지: "휴강 없이 방학 내내 정상 수업" — 알�
   assert.equal(await page.locator('[data-fact="kind"] [data-fact-choice][aria-pressed="true"]').count(), 0, '글 만들기 상자에 휴원이 눌림');
   await page.context().close();
 });
+
+// ── 걸음 표시(PR #323 채점 B1 · G5) ─────────────────────────────
+/**
+ * 자료로 만들기 → 소식지 → 글 만들기: 걸음 수는 처음부터 끝까지 7(소식지는 만들기 걸음 자리를 "건너뜀"으로), 번호가 흐름 가운데 바뀌지 않는다.
+ * 320 · 360 · 390 · 768 · 1280 에서 이름 접힘 · 잘림 · 가로 넘침 없음. MF_STEP_WEBKIT=1 이면 WebKit(iPhone 꼴)로도 같은 길을 걷는다(CI 는 Chromium 만 설치).
+ */
+for (const engine of process.env.MF_STEP_WEBKIT === '1' ? ['chromium', 'webkit'] : ['chromium']) {
+  test(`걸음 표시(${engine}): 소식지 길도 7걸음 그대로(만들기 자리 건너뜀) · 320 · 360 · 390 · 768 · 1280 에서 이름이 한 줄 · 잘림 · 넘침 없음 · 좁은 폭은 지금 걸음 이름 하나만`, async () => {
+    const wk = engine === 'webkit' ? await webkit.launch() : null;
+    const context = wk
+      ? await wk.newContext({ viewport: { width: 360, height: 844 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' })
+      : null;
+    const page = context ? await context.newPage() : await newPage(360);
+    if (context) {
+      await page.clock.setFixedTime(NOW);
+      page.on('dialog', (d) => d.accept());
+    }
+    try {
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn({ build: true }) } });
+      await page.goto(`${base}/admin/make-from/`);
+      await page.locator('[data-mf-level="new"]').waitFor();
+      // ① 종류를 모를 때도 7걸음(만들기 포함)
+      const ALL = ['자료 넣기', '무엇을 만들까', '확인', '주요 정보', '만들기', '미리보기', '확인 요청'];
+      await navCheck(page, '① 자료 넣기', { at: 1, names: ALL });
+      await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 이달 일정.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+      await page.locator('[data-mf-chosen="image"]').waitFor();
+      await readOn(page);
+      await stage(page, 'kind');
+      assert.equal(await page.locator('[data-mf-suggest]').getAttribute('data-mf-suggest'), 'newsletter');
+      // ② 소식지로 읽어도 7걸음 — 만들기 자리는 건너뜀(번호 그대로)
+      await navCheck(page, '② 소식지', { at: 2, names: ALL });
+      const skip = () => page.locator('[data-step-nav] li[data-skip]').evaluateAll((els) => els.map((e) => [e.dataset.step, e.textContent]));
+      assert.deepEqual(await skip(), [['make', '만들기 (이 글은 건너뜀)']]);
+      await page.setViewportSize({ width: 360, height: 844 });
+      await shot(page, `25-steps-kind-${engine}-360.png`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await shot(page, `25-steps-kind-${engine}-390.png`);
+      await page.setViewportSize({ width: 1280, height: 844 });
+      await shot(page, `25-steps-kind-${engine}-1280.png`);
+      await page.setViewportSize({ width: 360, height: 844 });
+      await page.locator('[data-mf-keep]').click();
+      await stage(page, 'check');
+      await navCheck(page, '③ 소식지 확인', { at: 3, names: ALL });
+      const all = page.locator('[data-mf-ok-all]');
+      if (await all.count()) await all.click();
+      for (let i = 0; i < 20 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
+      await page.locator('[data-mf-next]').click();
+      await page.locator('[data-write-step="info"]').waitFor({ timeout: 60_000 });
+      // ④ 글 만들기(소식지): 같은 7걸음 · 앞 세 걸음 끝남 · 만들기 자리 건너뜀(끝남 아님) · 제목 "7단계 중 4단계"
+      await navCheck(page, '글 만들기 소식지 주요 정보', { at: 4, names: ALL });
+      assert.deepEqual(await page.locator('[data-step-nav] li').evaluateAll((els) => els.map((e) => e.hasAttribute('data-done'))), [true, true, true, false, false, false, false]);
+      assert.deepEqual(await skip(), [['make', '만들기 (이 글은 건너뜀)']]);
+      assert.equal(await page.locator('[data-step-title]').textContent(), '7단계 중 4단계 주요 정보');
+      for (const w of [360, 390, 1280]) {
+        await page.setViewportSize({ width: w, height: 844 });
+        await shot(page, `25-steps-write-${engine}-${w}.png`);
+      }
+    } finally {
+      await page.context().close();
+      await wk?.close();
+    }
+  });
+}
