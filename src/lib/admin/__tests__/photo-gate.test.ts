@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PHOTO_GATE_TEXT, aiCoverUrl, bodyImageLines, maskedPhotos, photoGate, storageMediaPath, storyPhotos, whubImage } from '../template-gate.ts';
 import { postBlocks } from '../../post-template.ts';
+import { parseBody } from '../../post-body.ts';
 import { NONE_BADGE, badgeText, orderChecks, type PhotoCheck } from '../editor/mask/record.ts';
 import { AI_COVER_PREFIX, THUMB_EDGE, mediaPath, needsThumb, thumbPath } from '../media.ts';
 
@@ -153,6 +154,15 @@ test('bodyImageLines: 줄 전체가 ![설명](주소) 인 줄만 · 줄 번호(1
   assert.deepEqual(lines.map((l) => [l.line, l.url]), [[2, url(1)], [4, url(3)]]);
   assert.equal(body.slice(lines[0].start, lines[0].start + 3), '  !');
   assert.deepEqual(bodyImageLines(null), []);
+  // 채점 #317 K2: CR 하나로 나눈 줄 · 탭 · NBSP · BOM 이 앞에 붙은 줄도 방문자 화면(parseBody)처럼 그림 줄로 본다
+  const odd = `본문\r![a](${url(1)})\n\t![b](${url(2)})\n\u00a0![c](${url(3)})\u3000\r\n\ufeff![d](${url(4)})`;
+  const oddLines = bodyImageLines(odd);
+  assert.deepEqual(oddLines.map((l) => [l.line, l.url]), [[2, url(1)], [3, url(2)], [4, url(3)], [5, url(4)]]);
+  assert.equal(odd.slice(oddLines[0].start, oddLines[0].start + oddLines[0].length), `![a](${url(1)})`);
+  assert.equal(odd.slice(oddLines[2].start, oddLines[2].start + oddLines[2].length), `\u00a0![c](${url(3)})\u3000`);
+  // 방문자 화면이 그리는 그림 줄과 같다(같은 본문을 parseBody 에 넣은 그림 주소)
+  const drawn = parseBody(odd).blocks.flatMap((b) => (b.t === 'img' ? [b.src] : b.t === 'gallery' ? b.items.map((i) => i.src) : []));
+  assert.deepEqual(oddLines.map((l) => l.url), drawn);
 });
 
 test('photoGate X1: 센터 이야기 본문 그림 줄은 사진 칸에 있고 기록 있는 사진만 — 공지에 올린 사진 · 바깥 주소 · 기록 없는 사진은 막힘', () => {
