@@ -49,6 +49,7 @@ import {
 } from '../make-from-read.ts';
 import { blockAfter, SCHOOL_READ_LIMIT, readSchoolNames, schoolNamesOf, FIX_LIMITS, MF_FIX_TEXT, fillAsks, fixBlock, fixField, toneBlock, withExtras, withFixes, FOLD_MIN, MF_CHECK_TEXT, classLine, classOf, classStates, nameAsks, namesOpen, restoredWheres, stateLine, whereKey, withNames } from '../make-from-check.ts';
 import { MF_FILES_TEXT, addBlock, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files.ts';
+import * as mfFiles from '../make-from-files.ts';
 import { FACTS_FOLD, factsFolded, SOURCE_TEXT, findQuote, quoteSpans, readExtractRecord, sourceLabel } from '../editor/source-view.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
 import { maskMemo, noAnswers } from '../ai-write.ts';
@@ -495,6 +496,33 @@ test('자료 기록: 한글 파일은 글자 길(docx) + file 로 남고, 이름
   assert.equal(readExtractRecord({ extract: { v: 1, source: 'docx', file: 'pdf', text: '' } })?.file, undefined);
   assert.equal(readExtractRecord({ extract: { v: 1, source: 'pdf', file: 'hwp', text: '' } })?.file, undefined);
   assert.ok(!sourceLabel(hwp!).includes('워드'));
+});
+
+test('자료 기록: 텍스트(.txt) · 여러 문서 · 긴 메모는 "워드(.docx)"로 보이지 않는다(최종 걸어 보기 1222 G3)', () => {
+  const rec = (file: string) => readExtractRecord({ extract: { v: 1, source: 'docx', file, text: '본문', run_id: 1, facts: [], omitted: [] } })!;
+  assert.equal(sourceLabel(rec('txt')), '텍스트(.txt)에서 뽑은 글자');
+  assert.equal(sourceLabel(rec('mixed')), '여러 문서 · 메모에서 뽑은 글자');
+  assert.equal(sourceLabel(rec('memo')), '메모');
+  for (const f of ['txt', 'mixed', 'memo']) assert.ok(!sourceLabel(rec(f)).includes('워드'), f);
+  // 보낼 때 정하는 모양: 워드 하나만 "워드"
+  const docFormat = (mfFiles as Record<string, unknown>).docFormat as ((i: MfItem[], m: string, h?: 'hwp' | 'hwpx' | null) => string | null) | undefined;
+  assert.equal(typeof docFormat, 'function');
+  const it = (kind: MfItem['kind']) => ({ kind, name: 'a', text: '[가짜] 본문' }) as unknown as MfItem;
+  assert.equal(docFormat!([it('docx')], ''), null);
+  assert.equal(docFormat!([it('txt')], ''), 'txt');
+  assert.equal(docFormat!([it('hwp')], '', 'hwpx'), 'hwpx');
+  assert.equal(docFormat!([it('docx'), it('txt')], ''), 'mixed');
+  assert.equal(docFormat!([it('docx')], '메모'), 'mixed');
+  assert.equal(docFormat!([it('pdf')], '긴 메모'), 'memo');
+  assert.equal(docFormat!([], ''), null);
+});
+
+test('셈 줄: 문서(워드 · 한글 · 텍스트)는 PDF · 사진 칸을 차지하지 않아 "0/5"처럼 헷갈리지 않는다(G1)', () => {
+  const countText = (mfFiles as Record<string, unknown>).countText as ((i: MfItem[], m: boolean) => string) | undefined;
+  assert.equal(typeof countText, 'function');
+  const it = (kind: MfItem['kind']) => ({ kind, name: 'a', text: '' }) as unknown as MfItem;
+  assert.match(countText!([it('docx')], false), /^PDF · 사진 0\/\d+ · 문서 1개$/);
+  assert.match(countText!([it('pdf'), it('image')], false), /^PDF · 사진 2\/\d+$/);
 });
 
 // ── 서버 함수(가짜 모드)와 맞대기 ────────────────────────────
@@ -1094,5 +1122,7 @@ test('그림 갈래(원장님 요구 2026-12-22): 응답 image_kinds 읽기 · �
 test(`사실 조각 목록: ${FACTS_FOLD}개를 넘으면 처음에 접음 · "사실 조각 n개 보기"`, () => {
   assert.equal(FACTS_FOLD, 8);
   assert.deepEqual([0, 1, 8, 9, 40].map(factsFolded), [false, false, false, true, true]);
-  assert.equal(SOURCE_TEXT.factsMore(12), '사실 조각 12개 보기');
+  // 최종 걸어 보기 1222 G9: 직원에게 낯선 "사실 조각" 대신 쉬운 말
+  assert.equal(SOURCE_TEXT.factsMore(12), '자료에서 가져온 내용 12개 보기');
+  for (const s of [SOURCE_TEXT.factsTitle, SOURCE_TEXT.factsTitleNoText, SOURCE_TEXT.none, SOURCE_TEXT.noText]) assert.ok(!s.includes('사실 조각'), s);
 });
