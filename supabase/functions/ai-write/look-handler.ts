@@ -212,7 +212,8 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
   const body = textParagraphs(d)
     .map((p) => p.text)
     .join('\n\n');
-  const tone = toneGuard({ title: d.title, summary: d.summary, body });
+  // 사진 세 틀은 센터 이야기 갈래(해요체) — 합니다체만 이어지면 story_formal 경고가 AI 화면에 보인다(막는 판정은 checkLook)
+  const tone = toneGuard({ title: d.title, summary: d.summary, body }, 'story');
   const toneOut = tone.warns.length ? { tone_warns: tone.warns } : {};
   const draftOut = { title: d.title, summary: d.summary, body: lookBody(d), concept: conceptData(d.concept), parts: partsOf(d), cover_index: d.cover_index };
   const shortOut = { short: checks.short, ...(checks.short ? { short_message: SHORT_MESSAGE } : {}) };

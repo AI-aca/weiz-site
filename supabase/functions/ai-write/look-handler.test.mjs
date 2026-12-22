@@ -310,6 +310,22 @@ test('B-1 짧게 표시(실제 AI 1판 F5-2 — 메모 0줄 · 417자인데 안�
   assert.ok(warn && warn.level === 'warn' && warn.match === `${len}자`, JSON.stringify(rich.checks.hits));
 });
 
+test('말투 경고 갈래(PR 318 채점): 사진 틀 AI 글이 합니다체로만 이어지면 막지 않고 tone_warns 에 story_formal(센터 이야기 갈래로 잰다)', async () => {
+  const reply = lookFakeReply({ step: 'first', photoCount: 10, m: ['m1', 'm2'], p: [], a: [], memo: '' });
+  // 해요체 문장을 합니다체로(ㅆ 받침 + 어요 → ㅆ + 습니다, ~이에요 · ~예요 → ~입니다)
+  const formal = (t) =>
+    t
+      .replace(/([가-힣])어요(?=[.\s]|$)/gu, (m, c) => ((c.charCodeAt(0) - 0xac00) % 28 === 20 ? `${c}습니다` : m))
+      .replace(/(?:이에요|예요)(?=[.\s]|$)/gu, '입니다');
+  const walk = (v) => (typeof v === 'string' ? formal(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'from' ? x : walk(x)])) : v);
+  // 개념 정리 칸은 따로 재므로(look-check) 그대로 둔다
+  reply.draft = { ...walk(reply.draft), concept: reply.draft.concept };
+  const w = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk(reply) });
+  const b = await call(w, req());
+  assert.equal(b.ok, true, `${b.reason} ${JSON.stringify(blocks(b))}`);
+  assert.ok((b.tone_warns ?? []).some((h) => h.rule === 'story_formal'), JSON.stringify((b.tone_warns ?? []).map((h) => h.rule)));
+});
+
 test('B-4 이름 물음(AI 글): 걸린 것이 이름 의심뿐이면 confirm · name_confirm 으로 글과 칸 · 낱말을 돌려준다(기록은 rejected)', async () => {
   const reply = lookFakeReply({ step: 'first', photoCount: 10, m: ['m1', 'm2'], p: [], a: [], memo: '' });
   reply.draft.closing = [{ text: '민준이가 전구를 이어 밝기를 견주었어요.', from: ['m1'] }];
