@@ -2,7 +2,9 @@
  * 문서 속 그림 꺼내기(자료로 만들기 — 원장님 요구 2026-12-09 · 12-16 "워드 · 한글 안을 전부 읽어서 글과 이미지를").
  *
  * .docx · .hwpx · .hwp 안의 그림을 이 기기에서 꺼내 글 만들기 사진 칸의 "사진 후보"로 보인다(screens/write.ts docPhotoBox).
- * AI 에 보내지 않고, 서버에 올리지도 않는다. 사람이 고른 그림만 사진 칸의 얼굴 가리기 화면을 거쳐 올라간다(editor/photos.ts addFiles).
+ * 서버에 올리지 않는다. 사람이 고른 그림만 사진 칸의 얼굴 가리기 화면을 거쳐 올라간다(editor/photos.ts addFiles).
+ * 글자 읽기(원장님 요구 2026-12-22 "당연히 글자 읽어야 함"): 글자가 있을 만한 그림만 문서당 DOC_READ.perDoc 장까지 자료 읽기 부르기에
+ * 함께 보낸다(pickDocReads — 아주 작은 그림 · 가늘고 긴 선 · 띠는 빼고 큰 것부터). 얼굴 자동 찾기에 걸린 그림은 보내지 않는다(screens/make-from-input.ts).
  *
  * 지키는 것
  *  1. 본문에 놓인 그림만(docx: word/document.xml 이 부르는 그림 — 머리글 · 바닥글 로고는 빼고,
@@ -84,6 +86,77 @@ export function pickImages(found: readonly { name: string; bytes: Uint8Array | n
     out.images.push({ name: f.name, type, bytes: f.bytes });
   }
   return out;
+}
+
+/**
+ * 문서 속 그림 글자 읽기 상한(원장님 요구 2026-12-22). 부르기를 더하지 않고 문서 글자와 같은 한 번에 싣는다 — 서버 상한(글자와 함께 파일 5개 ·
+ * 합계 10MB · 긴 변 1600px — make-from-read.ts MF_LIMITS · media.ts MAX_EDGE) 안에서, 사람이 넣은 사진 · PDF 가 먼저다.
+ */
+export const DOC_READ = {
+  /** 문서 하나에서 보낼 그림 수 */
+  perDoc: 3,
+  /** 짧은 변 · 긴 변 최소(px) — 이보다 작으면 아이콘 · 기호 · 작은 로고로 본다 */
+  minShort: 300,
+  minLong: 500,
+  /** 긴 변 ÷ 짧은 변 최대 — 넘으면 선 · 띠 · 머리 장식으로 본다 */
+  maxRatio: 3,
+  /** 파일 크기 최소(바이트) */
+  minBytes: 20 * 1024,
+} as const;
+
+/** 머리 바이트로 그림 가로 · 세로(PNG IHDR · JPEG SOFn · WebP VP8/VP8L/VP8X). 못 읽으면 null */
+export function imageDims(b: Uint8Array): { width: number; height: number } | null {
+  const u16 = (i: number) => (b[i] << 8) | b[i + 1];
+  const u32 = (i: number) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+  const le16 = (i: number) => b[i] | (b[i + 1] << 8);
+  const le24 = (i: number) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16);
+  const t = sniffImage(b);
+  if (t === 'image/png' && b.length >= 24) return { width: u32(16), height: u32(20) };
+  if (t === 'image/jpeg') {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1];
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { width: u16(i + 7), height: u16(i + 5) };
+      i += 2 + u16(i + 2);
+    }
+    return null;
+  }
+  if (t === 'image/webp' && b.length >= 30) {
+    const chunk = String.fromCharCode(b[12], b[13], b[14], b[15]);
+    if (chunk === 'VP8 ') return { width: le16(26) & 0x3fff, height: le16(28) & 0x3fff };
+    if (chunk === 'VP8L') {
+      const v = (b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24)) >>> 0;
+      return { width: (v & 0x3fff) + 1, height: ((v >>> 14) & 0x3fff) + 1 };
+    }
+    if (chunk === 'VP8X') return { width: le24(24) + 1, height: le24(27) + 1 };
+  }
+  return null;
+}
+
+/** 글자가 있을 만한 그림인가(크기 · 모양만 본다 — 내용은 AI 가 읽는다) */
+export function readable(img: { bytes: Uint8Array }): boolean {
+  const d = imageDims(img.bytes);
+  if (!d || img.bytes.byteLength < DOC_READ.minBytes) return false;
+  const short = Math.min(d.width, d.height);
+  const long = Math.max(d.width, d.height);
+  return short >= DOC_READ.minShort && long >= DOC_READ.minLong && long / short <= DOC_READ.maxRatio;
+}
+
+/**
+ * 문서 하나의 그림 가운데 AI 에 함께 보낼 차례(문서 안 차례 번호): 글자가 있을 만한 그림만, 큰 것부터 perDoc 장 · room 장까지, 문서 차례로 돌려준다.
+ */
+export function pickDocReads(images: readonly { bytes: Uint8Array }[], room: number): number[] {
+  const area = (i: number) => {
+    const d = imageDims(images[i].bytes);
+    return d ? d.width * d.height : 0;
+  };
+  return images
+    .map((_, i) => i)
+    .filter((i) => readable(images[i]))
+    .sort((a, b) => area(b) - area(a) || a - b)
+    .slice(0, Math.max(0, Math.min(DOC_READ.perDoc, room)))
+    .sort((a, b) => a - b);
 }
 
 /** 순서를 지키며 겹친 것 빼기 */
@@ -191,7 +264,8 @@ export async function extractDocImages(input: Uint8Array, format: 'docx' | 'hwpx
 }
 
 /** 사진 후보가 넘어가지 않는 곳(사진 칸이 없거나 다른 화면에서 쓰는 종류) — 안내가 언제나 사실과 맞게(#293 채점 막힘) */
-export const DOC_PHOTO_NOT_TO = '사진 칸이 없는 소식지와 글자만 넘기는 [센터 이야기로 넘기기]로는 넘어가지 않습니다';
+// 소식지도 사진 칸이 생겼다(원장님 요구 2026-12-22 "사진도 필요하면 알아서") — 넘어가지 않는 길은 글자만 넘기는 [센터 이야기로 넘기기] 하나
+export const DOC_PHOTO_NOT_TO = '글자만 넘기는 [센터 이야기로 넘기기]로는 넘어가지 않습니다';
 
 /** 화면 한 줄: 꺼낸 그림 · 뺀 것 */
 export function docImagesLine(r: DocImagesResult): string {
@@ -203,7 +277,7 @@ export function docImagesLine(r: DocImagesResult): string {
     s.many ? `${DOC_IMAGE_LIMITS.count}장을 넘는 그림 ${s.many}장` : '',
   ].filter(Boolean);
   const head = r.images.length
-    ? `문서 속 그림 ${r.images.length}장을 꺼냈습니다. AI 에 보내지 않고, 다음 화면(글 만들기) 사진 칸에서 사진 후보로 고를 수 있습니다(${DOC_PHOTO_NOT_TO}).`
+    ? `문서 속 그림 ${r.images.length}장을 꺼냈습니다. 글자가 있을 만한 그림은 문서당 ${DOC_READ.perDoc}장까지 AI 가 함께 읽고(얼굴이 보이는 그림은 보내지 않음), 다음 화면(글 만들기) 사진 칸에서 사진 후보로 고를 수 있습니다(${DOC_PHOTO_NOT_TO}).`
     : '문서 속 그림에서 사진 후보로 쓸 그림을 찾지 못했습니다.';
   return left.length ? `${head} 뺀 것: ${left.join(' · ')}.` : head;
 }
@@ -212,6 +286,10 @@ export function docImagesLine(r: DocImagesResult): string {
 export const DOC_PHOTO_TEXT = {
   /** n = 쓸 수 있는 그림 수(열 수 없는 그림은 세지 않는다 — 전체 돌아보기 1221 고치면 좋은 것 3) */
   title: (n: number) => (n ? `자료 그림 ${n}장 — 사진 후보` : '자료 그림 — 쓸 수 있는 사진 후보 없음'),
+  /** 글자 중심 그림(AI 갈래 text) 접힌 칸 */
+  textFold: (n: number) => `글로 옮긴 그림 ${n}장 — 사진으로 넣지 않습니다`,
+  textHelp: '포스터 · 안내문 · 표처럼 글자가 중심인 그림입니다. 그림 속 글자는 자료 읽기 때 AI 에 함께 보냈습니다 — 칸과 글에 맞게 들어갔는지 확인하세요. 사진으로도 넣으려면 여기서 고르세요.',
+  textBadge: '글로 옮김',
   /** 후보가 모두 열 수 없는 그림일 때 한 줄 */
   noneUsable: (bad: number) => `쓸 수 있는 그림이 없습니다. 자료 그림 ${bad}장 모두 열 수 없는 그림입니다. 사진은 아래 사진 칸에서 직접 올려 주세요.`,
   help:

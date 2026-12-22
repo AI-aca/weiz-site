@@ -111,6 +111,10 @@ export const MF_TEXT = {
   privacy: '학생 이름 · 전화번호가 든 자료는 올리지 마세요',
   docxNote: '워드 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
   hwpNote: '한글 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
+  /** 문서 속 그림을 꺼낸 워드 · 한글(새 서버 판): 위 그림 줄(docImagesLine)과 어긋나지 않게 — 글자 · 표만 보낸다고 하지 않는다(PR #312 채점) */
+  docPicsNote: (what: '워드' | '한글') => `${what} 파일 자체는 보내지 않습니다. 이 기기에서 뽑은 글자 · 표와, 위에 적은 대로 글자가 있을 만한 그림만 보냅니다.`,
+  /** 파일 읽기가 닫힌 서버(files_closed)라 문서 속 그림을 빼고 글자 · 표만 다시 읽었다(PR #312 채점 권고 1) */
+  picsUnread: '그림 속 글자는 읽지 못했습니다. 지금 서버는 그림 · 파일 읽기를 열지 않아 문서의 글자 · 표만 읽었습니다. 그림에만 있던 날짜 · 시간 · 장소는 칸에 직접 넣어 주세요.',
   txtNote: '텍스트 파일은 이 기기에서 글자만 읽어 보냅니다. 파일 자체는 보내지 않습니다.',
   /** 텍스트 파일 읽은 결과 한 줄(인코딩 이름 · 글자 수 · 잘림) */
   txtRead: (encoding: string, chars: number, cut: boolean, limit: number) =>
@@ -126,7 +130,7 @@ export const MF_TEXT = {
   fileNote: 'PDF · 사진은 읽는 데만 쓰고 보관하지 않습니다.',
   photoNote: '사진은 긴 변 1600px 로 줄여 보냅니다.',
   /** 사진 · 캡처도 글 만들기 사진 칸의 사진 후보로(고른 것만 얼굴 가리기를 거쳐 올림 — screens/write.ts docPhotoBox) */
-  photoPick: '다음 화면(글 만들기) 사진 칸에서 이 사진을 사진 후보로 고를 수 있습니다(사진 칸이 없는 소식지와 글자만 넘기는 [센터 이야기로 넘기기]로는 넘어가지 않습니다). 고르면 얼굴을 가린 그림만 올립니다.',
+  photoPick: '다음 화면(글 만들기) 사진 칸에서 이 사진을 사진 후보로 고를 수 있습니다(글자만 넘기는 [센터 이야기로 넘기기]로는 넘어가지 않습니다). 고르면 얼굴을 가린 그림만 올립니다.',
   /** 옛 판(파일 하나씩): 새로 고른 파일이 앞 파일을 바꿨을 때 */
   replaced: (name: string) => `앞에 고른 자료(${name})는 뺐습니다. 지금은 파일을 하나씩만 읽습니다. 여러 장이면 한 장씩 따로 만들거나 다른 장의 내용을 메모 칸에 적어 주세요.`,
   chosen: '고른 자료',
@@ -385,10 +389,32 @@ export type MfResult =
       name_suspects: MfNameSuspect[];
       extra: MfExtra;
       allowed: MfAllowed[];
+      /**
+       * 그림 갈래(보낸 files 차례 그대로 — 서버 ai-extract/image-kinds.ts, 2026-12-22 판부터): 'text' 글자 중심(포스터 · 안내문 · 표) ·
+       * 'photo' 사진 · null 모름(PDF · 옛 서버 · AI 가 적지 않음). 옛 서버면 빈 목록.
+       */
+      image_kinds: (MfImageKind | null)[];
     }
   | { kind: 'confirm'; words: { word: string; index: number; end: number }[] }
   /** aiOff: 서버가 AI 스위치 꺼짐(code ai_off)으로 거절했다 — 화면은 꺼짐 안내로 바꾸고 적어 둔 메모 · 답을 남긴다 */
-  | { kind: 'failed'; reason: string; message: string; aiOff?: true };
+  | { kind: 'failed'; reason: string; message: string; aiOff?: true; filesClosed?: true };
+
+/** 그림 갈래(서버 ai-extract/image-kinds.ts 와 같은 값) */
+export type MfImageKind = 'text' | 'photo';
+/** 응답 image_kinds → 목록(모르는 값은 null, 목록이 아니면 빈 목록 — 옛 서버) */
+export function readImageKinds(v: unknown): (MfImageKind | null)[] {
+  return Array.isArray(v) ? v.map((k) => (k === 'text' || k === 'photo' ? k : null)) : [];
+}
+
+/**
+ * 사진 후보의 그림 갈래: 얼굴 자동 찾기에 걸려 보내지 않은 문서 그림은 사진(사람), 보낸 그림은 응답 image_kinds(보낸 차례 fileKeys),
+ * 그 밖(보내지 않음 · 옛 서버 · AI 가 적지 않음)은 모름(null — 가리기 창에서 묻는다).
+ */
+export function fileKind(sent: { fileKeys: readonly string[]; faceKeys: readonly string[] }, kinds: readonly (MfImageKind | null)[] | undefined, key: string): MfImageKind | null {
+  if (sent.faceKeys.includes(key)) return 'photo';
+  const i = sent.fileKeys.indexOf(key);
+  return i >= 0 ? (kinds?.[i] ?? null) : null;
+}
 
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -544,6 +570,7 @@ export function readExtractResponse(body: unknown, status: number | null = 200):
       name_suspects: readNameSuspects(o.name_suspects),
       extra: readExtra(o.extra),
       allowed: readAllowedList(o.allowed ?? rec(o.checks).allowed),
+      image_kinds: readImageKinds(o.image_kinds),
     };
   }
   if (o.reason === 'confirm') {
@@ -562,7 +589,8 @@ export function readExtractResponse(body: unknown, status: number | null = 200):
   }
   const reason = typeof o.reason === 'string' && o.reason in MF_FAIL ? o.reason : 'error';
   // 파일 읽기가 닫힘: 일반 off 문구로 덮지 않고 메모 · 직접 넣기 안내
-  if (o.code === 'files_closed') return failed('off', str(o.message) || MF_FILES_CLOSED);
+  //   filesClosed: 화면이 문서 속 그림만 붙였다면 그림을 빼고 글자만 한 번 더 읽는다(make-from-input.ts read)
+  if (o.code === 'files_closed') return { kind: 'failed', reason: 'off', message: str(o.message) || MF_FILES_CLOSED, filesClosed: true };
   // AI 스위치 꺼짐(ai_limits.enabled = false): 화면의 스위치 읽기가 늦어(4초 넘김) 놓쳤어도 여기서 꺼짐 화면으로 잇는다
   if (o.code === 'ai_off') return { kind: 'failed', reason, message: MF_FAIL[reason] || MF_FAIL.error, aiOff: true };
   // 요청 값 오류는 서버 문구(정해진 문구만 온다)를 그대로

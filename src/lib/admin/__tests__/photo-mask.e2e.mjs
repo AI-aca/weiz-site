@@ -57,6 +57,28 @@ async function stillLife() {
   return { name: 'still-life.jpg', mimeType: 'image/jpeg', buffer: await sharp(Buffer.from(svg)).jpeg({ quality: 88 }).toBuffer() };
 }
 
+/**
+ * 얼굴 찾기 도구 흉내(가상 인물 폴더가 없는 CI 에서도 같은 결과 — PR #312 채점 −1): 찾기 그림 왼쪽 위 화소가 FACE_MARK 색이면 얼굴 하나, 아니면 없음.
+ * 같이 둔 라이브러리 묶음(vision_bundle.mjs)만 바꾼다 — 모델 받기 · 조각 찾기 · 스티커 만들기는 실제 코드 그대로(mask-detect.e2e 실패 흉내와 같은 길).
+ */
+export const FACE_MARK = '#c828a0';
+export async function fakeFaces(page) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(FACE_MARK.slice(i, i + 2), 16));
+  const body = `export const FaceDetector = { async createFromOptions() { return { detect(c) {
+    const x = c.getContext('2d'); if (!x || c.width < 8 || c.height < 8) return { detections: [] };
+    const d = x.getImageData(2, 2, 1, 1).data;
+    if (Math.abs(d[0] - ${r}) > 24 || Math.abs(d[1] - ${g}) > 24 || Math.abs(d[2] - ${b}) > 24) return { detections: [] };
+    const s = Math.round(Math.min(c.width, c.height) * 0.3);
+    return { detections: [{ boundingBox: { originX: Math.round(c.width / 2 - s / 2), originY: Math.round(c.height / 5), width: s, height: s }, categories: [{ score: 0.9 }] }] };
+  }, close() {} }; } };`;
+  await page.route('**/admin/vendor/mediapipe/*/vision_bundle.mjs', (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body }));
+}
+/** fakeFaces 가 얼굴로 보는 사람 사진 흉내(바탕이 FACE_MARK 색) */
+export async function markedPerson(width = 1600, height = 1200) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${FACE_MARK}"/><circle cx="${width / 2}" cy="${height * 0.35}" r="${height * 0.15}" fill="#f1c9a5"/><rect x="${width * 0.3}" y="${height * 0.55}" width="${width * 0.4}" height="${height * 0.45}" fill="#2f4f7f"/></svg>`;
+  return { name: 'person.jpg', mimeType: 'image/jpeg', buffer: await sharp(Buffer.from(svg)).jpeg({ quality: 90 }).toBuffer() };
+}
+
 export async function fakePhotos() {
   return {
     four: await scene('scene-01.jpg', () => drawn(1)),
@@ -1011,14 +1033,16 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
   });
 
   // ── 공지 · 입시정보 사진 가리기 · 그림 갈래(원장님 요구 2026-12-22 "인물이 있다면 확인 후 얼굴 가림" · "문장 중심 사진(이미지)이면 문장으로")
-  //    사람 사진 · 사물 사진 · 포스터 세 장. 가상 인물 그림이 없는 곳(CI)은 자동 찾기가 얼굴을 못 찾으므로 손으로 얼굴 하나를 놓는다(사람이 있다고 확인한 경우)
+  //    사람 사진 · 사물 사진 · 포스터 세 장. 얼굴 찾기는 흉내 도구(fakeFaces — 가상 인물 폴더 없이도 같은 결과)
   const poster = await posterImage();
   const still = await stillLife();
+  const person = await markedPerson();
   for (const [tpl, admin, width] of [['general_notice', MANAGER, 360], ['class_open', MANAGER, 1280], ['event_notice', MANAGER, 360], ['admission_info', OWNER, 360]]) {
     await scenario(`${width}px 공지 · 입시정보 사진(${tpl}): 사람 사진 → 가리기 창에서 얼굴 가림 · 사물 사진 → [사진으로 넣기] · 가린 곳 없음 확인 · 포스터 → [글로 옮기기](올리지 않음) · 원본은 나가지 않음 · 가림 기록 저장`, async () => {
       const page = await newPage(width, { height: width < 1024 ? 740 : 800 });
       page.mobile = width < 1024;
       const log = await mock(page, ref, { admin, tables: { posts: [] } });
+      await fakeFaces(page);
       await page.goto(tpl === 'admission_info' ? `${base}/admin/write/?template=admission_info` : `${base}/admin/write/?from=notice`);
       if (tpl !== 'admission_info') await page.locator(`[data-template="${tpl}"]`).click();
       await page.locator('[data-write-step="info"]').waitFor();
@@ -1029,26 +1053,20 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       const fold = page.locator('[data-more]').filter({ has: page.locator('[data-photo-input]') });
       if ((await fold.count()) && !(await fold.evaluate((d) => d.open))) await fold.locator('> summary').click();
       const before = log.length;
-      await page.locator('[data-photo-input]').setInputFiles([fx.four, still, poster]);
+      await page.locator('[data-photo-input]').setInputFiles([person, still, poster]);
 
-      // 1장: 사람 사진 — 가리기 창(그림 갈래 물음 · 확인 칸)
+      // 1장: 사람 사진 — 자동 찾기가 얼굴을 찾았으므로 그림 갈래 물음 없이 가리기(PR #311 채점 −1: 사람 사진에 "글로 옮기겠습니까" 금지)
       await waitMask(page);
       assert.equal(await page.locator('[data-mask-step]').textContent(), '3장 중 1번째');
-      assert.equal(await page.locator('[data-mask-kind] .adm-mask__kind-q').textContent(), KIND_ASK.question);
+      assert.equal(await page.locator('[data-mask-kind]').count(), 0, '얼굴을 찾은 사진에 갈래 물음');
       assert.equal(log.slice(before).filter((l) => l.table === 'storage').length, 0, '가리기 전 올림');
-      if ((await page.locator('[data-mark-id]').count()) === 0) {
-        await page.locator('[data-mask-tool="face"]').click();
-        await page.locator('[data-mask-stage]').scrollIntoViewIfNeeded();
-        const b = await stageMap(page);
-        await tap(page, { x: b.left + b.width * 0.3, y: b.top + b.height * 0.35 });
-      }
-      assert.ok((await page.locator('[data-mark-id]').count()) >= 1);
-      await page.locator('[data-mask-kind]').scrollIntoViewIfNeeded();
+      assert.ok((await page.locator('[data-mark-id]').count()) >= 1, '자동으로 찾은 얼굴 스티커');
       await shot(page, `20-notice-mask-person-${tpl}-${width}.png`);
       await confirmMask(page);
 
-      // 2장: 사물 사진 — [사진으로 넣기]로 물음을 접고 가린 곳 없이 확인
+      // 2장: 사물 사진 — 얼굴이 없으니 물음이 보인다. [사진으로 넣기]로 물음을 접고 가린 곳 없이 확인
       await waitMask(page);
+      assert.equal(await page.locator('[data-mask-kind] .adm-mask__kind-q').textContent(), KIND_ASK.question);
       await page.locator('[data-mask-kind-photo]').click();
       assert.equal(await page.locator('[data-mask-kind]').isHidden(), true);
       await confirmMask(page);
@@ -1071,7 +1089,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       const { originals } = uploaded(log);
       assert.equal(originals.length, 2, `올린 원본 수 ${originals.length}`);
       const sent = new Set(originals.map((o) => sha(o.bytes)));
-      for (const f of [fx.four, still, poster]) assert.ok(!sent.has(sha(f.buffer)), `${f.name} 원본이 그대로 올라감`);
+      for (const f of [person, still, poster]) assert.ok(!sent.has(sha(f.buffer)), `${f.name} 원본이 그대로 올라감`);
       // 공지는 AI 대표 이미지를 그대로 쓴다(원장님 결정 2026-12-21 W-J) — 통합 입시정보는 원래 없음
       assert.equal(await page.locator('[data-ai-image-panel]').count(), 1);
 

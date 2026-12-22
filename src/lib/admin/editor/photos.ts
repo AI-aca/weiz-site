@@ -53,6 +53,8 @@ interface Item {
   swapError?: string;
   /** 가리기 모드가 아니어도 가리기 화면을 거쳐 올린다(문서 속 그림 — addFiles) */
   mustMask?: boolean;
+  /** AI 가 그림 갈래를 이미 알려 준 그림(자료로 만들기 — 가리기 창의 갈래 물음을 띄우지 않는다) */
+  kindKnown?: boolean;
 }
 
 export interface PhotosOptions {
@@ -96,8 +98,9 @@ export interface Photos {
   /**
    * 파일을 사진 칸에 더한다. mask 면 가리기 모드가 아닌 글에서도 장마다 얼굴 가리기 화면을 거쳐 가린 그림만 올린다
    * (자료로 만들기의 문서 속 그림 — 사람이 나온 사진일 수 있다, ../doc-images.ts). 가리기 화면을 닫으면 그 장은 올리지 않는다.
+   * kindKnown[i] 가 true 인 장은 AI 가 갈래를 알려 준 그림이라 가리기 창의 그림 갈래 물음을 띄우지 않는다.
    */
-  addFiles(files: readonly File[], o: { mask: boolean }): void;
+  addFiles(files: readonly File[], o: { mask: boolean; kindKnown?: readonly boolean[] }): void;
   busy(): boolean;
   redraw(): void;
 }
@@ -209,9 +212,9 @@ export function photoManager(o: PhotosOptions): Photos {
   });
 
   /** 고른 파일을 칸에 더하고 가리기(가리기 모드 · mustMask) 또는 올리기를 시작한다 */
-  function addPicked(picked: readonly File[], insert: boolean, mustMask: boolean, opener: HTMLElement | null): void {
+  function addPicked(picked: readonly File[], insert: boolean, mustMask: boolean, opener: HTMLElement | null, kindKnown: readonly boolean[] = []): void {
     const maskIt = masked || mustMask;
-    for (const file of picked) {
+    for (const [n, file] of picked.entries()) {
       const item: Item = {
         key: `p${(seq += 1)}`,
         url: null,
@@ -222,6 +225,7 @@ export function photoManager(o: PhotosOptions): Photos {
         file,
         autoInsert: insert,
         ...(mustMask ? { mustMask: true } : {}),
+        ...(kindKnown[n] ? { kindKnown: true } : {}),
       };
       if (!isImageFile(file)) {
         item.status = 'failed';
@@ -262,7 +266,7 @@ export function photoManager(o: PhotosOptions): Photos {
           ...(total > 1 ? { index, total } : {}),
           ...(o.detect !== undefined ? { detect: o.detect } : {}),
           notebook: o.notebook?.() === true,
-          ...(o.onTextImage ? { kindAsk: true } : {}),
+          ...(o.onTextImage && !item.kindKnown ? { kindAsk: true } : {}),
           opener: opener && document.contains(opener) ? opener : list,
         });
         if (out.status === 'text') {
@@ -672,7 +676,7 @@ export function photoManager(o: PhotosOptions): Photos {
         swapNote.textContent = PICK_LOCKED;
         return;
       }
-      addPicked(files, false, opt.mask, null);
+      addPicked(files, false, opt.mask, null, opt.kindKnown);
     },
     busy,
     redraw: draw,

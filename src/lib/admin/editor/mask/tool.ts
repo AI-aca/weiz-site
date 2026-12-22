@@ -339,10 +339,11 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       : null;
     // 확인 칸 · 안내 · 물음 · [이 사진 올리기]는 화면 아래에 붙여 둔다(휴대폰에서 장마다 내리지 않아도 보이게 — PR #159 채점 B-a)
     const foot = h('div', { class: 'adm-mask__foot', 'data-mask-foot': '' }, msg, askBox, confirmBox, uploadBtn);
+    // 자동 찾기가 도는 동안은 숨겨 두고, 얼굴을 찾은 그림(사람 사진)에는 묻지 않는다(runDetect 끝 — PR #311 채점 −1)
     const kindBox = options.kindAsk
       ? h(
           'div',
-          { class: 'adm-mask__kind', role: 'group', 'aria-label': KIND_ASK.question, 'data-mask-kind': '' },
+          { class: 'adm-mask__kind', role: 'group', 'aria-label': KIND_ASK.question, hidden: Boolean(detect), 'data-mask-kind': '' },
           h('p', { class: 'adm-mask__kind-q' }, KIND_ASK.question),
           h('p', { class: 'adm-help' }, KIND_ASK.help),
           h(
@@ -1109,6 +1110,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       // 시간이 넘거나 화면을 닫으면 끊는다 — 찾기 도구가 아직 내려받는 중이면 받기는 이어 가되(다음 장에서 씀) 이 사진은 찾지 않는다
       const stop = new AbortController();
       detectStop = stop;
+      let faces = 0;
       try {
         const source = photo.canvas;
         const race = Promise.race([
@@ -1124,6 +1126,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         const boxes = await race;
         if (closed || !photo) return;
         const found = facesFromBoxes(Array.isArray(boxes) ? boxes : [], size(), marks, nextId, nextVariant);
+        faces = facesFromBoxes(Array.isArray(boxes) ? boxes : [], size(), [], nextId, nextVariant).length;
         if (found.length) {
           saveUndo();
           marks = [...marks, ...found];
@@ -1145,6 +1148,11 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         detecting = false;
       }
       if (closed) return;
+      // 그림 갈래 물음: 얼굴을 찾았으면 사람 사진 — 묻지 않고 뺀다. 못 찾았거나 찾기가 실패했으면 이제 보인다
+      if (kindBox) {
+        if (faces > 0) kindBox.remove();
+        else kindBox.hidden = false;
+      }
       // 찾는 중 안내(올리기 막음)가 풀렸으면 지운다
       if (msg.textContent === DETECT_WAIT) setMsg('');
       sync();

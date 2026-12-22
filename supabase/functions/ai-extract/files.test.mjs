@@ -6,8 +6,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BUILD, FILE_MAX_BYTES, FILES_MAX, FILES_WITH_TEXT_MAX, KINDS, PDF_MAX, PROMPT_VERSION, TEXT_MAX } from './config.ts';
 import { cleanLength, fileSourceOf, INPUT_MESSAGE, maskSource, parseRequest } from './request.ts';
-import { CLASSES_READ_RULE, filesLabel, geminiRequestBody, KIND_LABEL, MULTI_SOURCE_RULE, systemInstruction, userPayload } from './prompt.ts';
-import { fakeFetch, readFakeRequest } from './fake.ts';
+import { CLASSES_READ_RULE, filesLabel, geminiRequestBody, IMAGE_KIND_RULE, KIND_LABEL, MULTI_SOURCE_RULE, systemInstruction, userPayload } from './prompt.ts';
+import { fakeFetch, fakeImages, imageSize, readFakeRequest } from './fake.ts';
+import { readImageKinds } from './image-kinds.ts';
 import { callGemini } from './gemini.ts';
 import { envMissingResult, handle, internalResult } from './handler.ts';
 import { readFileSync } from 'node:fs';
@@ -23,7 +24,7 @@ const opts = { centerName: '송도센터', kindHint: null, today: '2026-12-16', 
 
 test('설정 값: 파일 6 · 글자와 함께 5 · PDF 1 · 워드 40,000 · 설치본 표시', () => {
   assert.deepEqual([FILES_MAX, FILES_WITH_TEXT_MAX, PDF_MAX, TEXT_MAX.docx], [6, 5, 1, 40_000]);
-  assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-17-a');
+  assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-22-a');
   assert.match(BUILD, /^ai-extract-build-\d{4}-\d{2}-\d{2}-[a-z]$/);
   for (const code of ['too_many_files', 'too_many_pdfs', 'files_too_large', 'source_mismatch', 'bad_classes_read']) assert.ok(INPUT_MESSAGE[code], code);
 });
@@ -282,6 +283,73 @@ test('흐름: 워드 40,000자(정확히)는 받고 AI 에 자르지 않고 보�
   const payload = JSON.parse(JSON.parse(w.fetches[0].init.body).contents[0].parts[0].text.split('\n')[1]);
   assert.equal([...payload['자료 글']].length, [...text.trim()].length);
   assert.ok(new TextEncoder().encode(JSON.stringify(w.begins[0].p_input_masked)).length < 20_000);
+});
+
+// ── 그림 갈래(원장님 요구 2026-12-22 "문장 중심 사진(이미지)이면 문장으로") ──────────
+
+/** 가로 · 세로가 든 가짜 PNG(IHDR 까지) */
+const pngOf = (width, height) => {
+  const b = Buffer.alloc(64, 0);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]).copy(b, 0);
+  b.writeUInt32BE(width, 16);
+  b.writeUInt32BE(height, 20);
+  return { mime: PNG, data: b.toString('base64') };
+};
+/** 가로 · 세로가 든 가짜 JPEG(SOF0 까지) */
+const jpgOf = (width, height) => {
+  const b = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...Buffer.from('JFIF\0'), 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xc0, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255, 3, ...Array(9).fill(0)]);
+  return { mime: JPG, data: b.toString('base64') };
+};
+
+test('그림 갈래: 지시에 규칙 · readImageKinds 는 files 차례 그대로(같은 n 은 처음 것, 범위 밖 · PDF 자리 · 모르는 갈래는 null)', () => {
+  assert.ok(systemInstruction().includes(IMAGE_KIND_RULE));
+  const mimes = [PNG, PDF, JPG, 'image/webp'];
+  assert.deepEqual(
+    readImageKinds([{ n: 1, kind: 'text' }, { n: 1, kind: 'photo' }, { n: 2, kind: 'photo' }, { n: 3, kind: 'photo' }, { n: 4, kind: 'poster' }, { n: 9, kind: 'text' }, { n: 1.5, kind: 'text' }, null], mimes),
+    ['text', null, 'photo', null],
+  );
+  assert.deepEqual(readImageKinds(undefined, mimes), [null, null, null, null], '옛 응답(images 없음)');
+  assert.deepEqual(readImageKinds([], []), []);
+});
+
+test('그림 갈래 가짜: 머리 바이트 가로 · 세로 — A판 비율 그림(포스터)은 text, 가로 사진 · 휴대폰 세로 사진(3:4 · 9:16)은 photo, PDF 는 적지 않음', () => {
+  assert.deepEqual(imageSize(pngOf(1131, 1600).data), { width: 1131, height: 1600 });
+  assert.deepEqual(imageSize(jpgOf(1600, 1200).data), { width: 1600, height: 1200 });
+  assert.equal(imageSize(fakeFile(JPG)), null, '크기를 못 읽음');
+  assert.deepEqual(fakeImages([pngOf(1131, 1600), f(PDF), jpgOf(1600, 1200), jpgOf(1200, 1200), f(JPG), jpgOf(1200, 1600), jpgOf(900, 1600), pngOf(1600, 1131)]), [
+    { n: 1, kind: 'text' },
+    { n: 3, kind: 'photo' },
+    { n: 4, kind: 'photo' },
+    { n: 5, kind: 'photo' },
+    { n: 6, kind: 'photo' },
+    { n: 7, kind: 'photo' },
+    { n: 8, kind: 'photo' },
+  ]);
+});
+
+test('흐름(가짜 모드): 사진 · 캡처마다 image_kinds — 포스터 · 사람 사진 · 사물 사진 + 워드 글자(문서 속 그림 함께 읽기)', async () => {
+  const w = world({ AI_EXTRACT_MODE: 'fake', AI_EXTRACT_FILES: 'on' });
+  const poster = pngOf(1131, 1600);
+  const person = jpgOf(1600, 1200);
+  const still = jpgOf(1600, 1067);
+  const r = await call(w, { center_id: 'songdo', source: 'docx', text: '# [가짜] 겨울 특강 안내\n\n가짜 문서 본문', files: [poster, person, still] });
+  assert.equal(r.body.ok, true, JSON.stringify(r.body));
+  assert.deepEqual(r.body.image_kinds, ['text', 'photo', 'photo']);
+  assert.equal(r.body.build, BUILD);
+  // 사진만(파일 하나)도 n = 1
+  const one = await call(world({ AI_EXTRACT_MODE: 'fake', AI_EXTRACT_FILES: 'on' }), { center_id: 'songdo', source: 'image', files: [poster] });
+  assert.deepEqual(one.body.image_kinds, ['text']);
+  // 부르기는 한 번(갈래를 묻는 부르기를 더하지 않는다)
+  assert.equal(w.begins.length, 1);
+});
+
+test('흐름(실제 모양): AI 가 images 를 빼먹거나 틀린 값이면 null(화면이 묻는다)', async () => {
+  const w = world(LIVE, geminiOk({ ...reply(), images: [{ n: 2, kind: 'text' }, { n: 1, kind: 'poster' }] }));
+  const r = await call(w, { center_id: 'songdo', source: 'image', files: [f(PNG), f(JPG)] });
+  assert.equal(r.body.ok, true, JSON.stringify(r.body));
+  assert.deepEqual(r.body.image_kinds, [null, 'text']);
+  const old = await call(world(LIVE, geminiOk(reply())), { center_id: 'songdo', source: 'image', files: [f(PNG)] });
+  assert.deepEqual(old.body.image_kinds, [null]);
 });
 
 test('index.ts 오류 응답(#162 검토 권고 3): 설정 값 빠짐 · 함수 안 예외도 build 를 담고, index.ts 는 이 함수로 답한다', () => {
