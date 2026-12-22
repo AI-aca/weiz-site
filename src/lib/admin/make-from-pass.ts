@@ -63,12 +63,40 @@ const GREETING_RE = /안녕|반갑|감사|고맙|수고|부탁|드립니다|드�
 const SENTENCE_END_RE = /(?:[.!?。…~]|다|요|죠|까|네)\s*$/;
 
 /**
- * 수업 이름 꼴인지: 짧고(LESSON_NAME_MAX 자 안) · 인사 · 부탁 말이 없고 · 문장 끝이 아닌 줄.
+ * 날짜 · 주차 · 요일 · 때를 가리키는 말과 "수업 · 사진" 같은 두루 쓰는 말. 이것들을 다 떼면 남는 것이 없는 줄("12월 3주차 수업",
+ * "이번 주 수업 사진", "2026.12.21(월) 수업")은 때만 말하므로 수업 이름이 아니다(PR #323 채점 D2 −1). 낱말 사이 · 붙은 토씨(의 · 및)도 뗀다.
+ */
+const WHEN_ONLY_RES: readonly RegExp[] = [
+  /\[[^\]]*\]/g,
+  /\d{2,4}\s*[./-]\s*\d{1,2}(?:\s*[./-]\s*\d{1,2})?\.?/g,
+  /\d{1,2}\s*[./]\s*\d{1,2}\.?/g,
+  /\d{2,4}\s*년/g,
+  /\d{1,2}\s*월/g,
+  /\d{1,2}\s*일/g,
+  /제?\s*\d+\s*(?:번째|째)?\s*주\s*차?/g,
+  /(?:이번|지난|다음|저번|금|첫|둘째|셋째|넷째|다섯째|마지막)\s*주(?:간|차)?/g,
+  /[월화수목금토일]요일/g,
+  /\(\s*[월화수목금토일]\s*\)/g,
+  /주간|오늘|어제|내일|금일|오전|오후/g,
+  /\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?/g,
+  /수업|사진|소식|활동|기록|모습|현장|영상|일지/g,
+  /[의및]/g,
+];
+
+/** 때 · 두루 쓰는 말만 있는 줄인지(lessonNameLike 가 수업 이름에서 뺀다) */
+export function whenOnly(line: string): boolean {
+  let t = line;
+  for (const re of WHEN_ONLY_RES) t = t.replace(re, ' ');
+  return t.replace(/[\s\p{P}\p{S}]/gu, '') === '';
+}
+
+/**
+ * 수업 이름 꼴인지: 짧고(LESSON_NAME_MAX 자 안) · 인사 · 부탁 말이 없고 · 문장 끝이 아니고 · 때만 말하는 줄이 아닌 것(whenOnly).
  * 알려진 한계(일부러 단순하게 둠): 끝말 없는 짧은 안내("이번 주 수업 사진")는 걸러내지 못하고, "~다"로 끝나는 수업 이름("물질은 변한다")은 비운다.
  */
 export function lessonNameLike(line: string): boolean {
   const t = line.trim();
-  return t !== '' && [...t].length <= LESSON_NAME_MAX && !GREETING_RE.test(t) && !SENTENCE_END_RE.test(t);
+  return t !== '' && [...t].length <= LESSON_NAME_MAX && !GREETING_RE.test(t) && !SENTENCE_END_RE.test(t) && !whenOnly(t);
 }
 
 /** 넘길 자료 글: 보낸 자료 글(가린 뒤), 없으면 AI 가 정리한 글(검사 통과분) */

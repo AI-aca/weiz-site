@@ -155,6 +155,15 @@ test('수업 살펴보기 "어떤 수업": 첫 줄이 인사 · 안내 문장이
     assert.equal(fn(name + '\n둘째 줄'), name, name);
 });
 
+test('수업 살펴보기 "어떤 수업": 날짜 · 주차만 있는 줄("12월 3주차 수업")은 수업 이름이 아니다 — 비우고 직접 넣기 알림(PR #323 채점 D2 −1)', () => {
+  const fn = (pass as Record<string, unknown>).lessonFrom as (src: string) => string;
+  for (const line of ['12월 3주차 수업', '[가짜] 12월 3주차 수업', '이번 주 수업 사진', '2026.12.21(월) 수업', '12/21 수업 모습', '12월 셋째 주 수업', '3주차'])
+    assert.equal(fn(line + '\n[가짜] 물의 상태 변화 실험을 했습니다.'), '', line);
+  // 날짜가 들어 있어도 수업을 말하는 낱말이 있으면 수업 이름
+  for (const name of ['12월 3주차 과학 수업', '[가짜] 3월 2일 개강 중1 심화수학 화목 5시~7시', '주간 과학 실험', '의학 체험 수업'])
+    assert.equal(fn(name + '\n둘째 줄'), name, name);
+});
+
 test('수업 살펴보기 "어떤 수업": AI 가 쓴 글 제목(다른 종류 글의 제목)은 쓰지 않는다 — 자료 글 첫 줄만, 없으면 비움(PR #321 채점 D2)', () => {
   const fn = (pass as Record<string, unknown>).lessonFrom as (...a: unknown[]) => string;
   // 고치기 전 꼴(x, src, passed)로 불러도 · 새 꼴(src)로 불러도 AI 제목이 들어가면 안 된다
