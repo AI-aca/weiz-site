@@ -41,6 +41,8 @@ import {
   LONG_FACT_TOPIC,
   NL_LONG_TITLE,
   NL_POSTS,
+  FAKE_URL,
+  STORAGE_COVER_PATH,
 } from '../../../../verify/fake-data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -435,6 +437,69 @@ test('통합 메인: 수강후기 없음, 디자인 A 순서(프로그램 → �
     assert.deepEqual(errors, []);
     await context.close();
   }
+});
+
+/**
+ * 올린 대표 이미지 작은 판(성능 점검 2026-12-23, src/lib/cover-copies.ts): 운영 저장소 꼴 주소(가짜 301 — 900px WebP)는 빌드가 /_covers/ 에
+ * 원본보다 좁은 판을 만들어 srcset 으로 붙이고 src 는 원본 그대로 둔다. 목록 첫 카드는 바로 받기 + fetchpriority high(LCP),
+ * 다른 칸(통합 메인 입시정보)은 lazy 그대로. 휴대폰 · 데스크톱 모두 브라우저가 /_covers/ 판을 고르고, 목록 다시 조회 뒤에도 빌드 카드가 남는다.
+ */
+async function coverCopiesOf(img) {
+  const set = (await img.getAttribute('srcset')) ?? '';
+  return set ? set.split(', ').map((p) => { const [href, w] = p.split(' '); return { href, w: Number(w.replace('w', '')) }; }) : [];
+}
+test('올린 대표 이미지: 빌드 때 만든 작은 판(/_covers/) srcset · src 는 원본 · 목록 첫 카드 fetchpriority high · 글 화면', async () => {
+  const original = `${FAKE_URL}${STORAGE_COVER_PATH}`;
+  const checked = new Set();
+  const checkFiles = async (copies) => {
+    assert.deepEqual(copies.map((c) => c.w), [320, 480, 640, 900], JSON.stringify(copies));
+    assert.equal(copies.at(-1).href, original, 'srcset 끝은 원본 주소 · 원본 폭');
+    for (const c of copies.slice(0, -1)) {
+      assert.match(c.href, /^\/_covers\/[0-9a-f]{16}-\d+\.webp$/);
+      if (checked.has(c.href)) continue;
+      checked.add(c.href);
+      const res = await fetch(BASE + c.href);
+      assert.equal(res.status, 200, c.href);
+      const m = await sharp(Buffer.from(await res.arrayBuffer())).metadata();
+      assert.deepEqual([m.format, m.width], ['webp', c.w], c.href);
+    }
+  };
+  for (const width of [360, 1280]) {
+    const a = await open('/admission/', width);
+    await idle(a.page, LIST_LOADED);
+    const img = a.page.locator('[data-list] > .pcard').first().locator('img[data-slot="cover"]');
+    assert.equal(await a.page.locator('[data-list] > .pcard [data-slot="title"]').first().textContent(), '[가짜] 영재학교 입시정보');
+    assert.equal(await img.getAttribute('src'), original, `${width}: src 는 원본(목록 새로 고침 비교 · 작은 판 실패 대비)`);
+    // 목록 다시 조회(data-loaded) 뒤에도 빌드 카드 그대로(srcset 이 남음 — swapCards 가 같은 카드로 본다)
+    await checkFiles(await coverCopiesOf(img));
+    assert.equal(await img.getAttribute('sizes'), '(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 85vw');
+    assert.equal(await img.getAttribute('loading'), 'eager');
+    assert.equal(await img.getAttribute('fetchpriority'), 'high', `${width}: 첫 카드(LCP) 먼저 받기`);
+    await a.page.waitForFunction(() => { const i = document.querySelector('[data-list] > .pcard img[data-slot="cover"]'); return i?.complete && i.naturalWidth > 0; });
+    assert.match(await img.evaluate((i) => i.currentSrc), /\/_covers\/[0-9a-f]{16}-(320|480)\.webp$/, `${width}: 카드 칸에 맞는 작은 판을 고른다`);
+    // 둘째 카드부터는 fetchpriority 없음(lazy)
+    assert.equal(await a.page.locator('[data-list] > .pcard img[data-slot="cover"][fetchpriority]').count(), 1);
+    await a.context.close();
+
+    const d = await open('/admission/301/', width);
+    const cov = d.page.locator('[data-f="cover"] img');
+    assert.equal(await cov.getAttribute('src'), original);
+    await checkFiles(await coverCopiesOf(cov));
+    assert.equal(await cov.getAttribute('sizes'), '(min-width: 1024px) 960px, 100vw');
+    await d.page.waitForFunction(() => { const i = document.querySelector('[data-f="cover"] img'); return i?.complete && i.naturalWidth > 0; });
+    // 360: 칸 360px → 480 판. 1280: 칸 960px → 원본(900)보다 넓어 원본
+    const cur = await cov.evaluate((i) => i.currentSrc);
+    if (width === 360) assert.match(cur, /\/_covers\/[0-9a-f]{16}-480\.webp$/, cur);
+    else assert.equal(cur, original);
+    await d.context.close();
+  }
+  // 통합 메인 입시정보 칸: 첫 화면 밖이라 lazy · fetchpriority 없음, 작은 판은 같은 것
+  const h = await open('/', 1280);
+  const himg = h.page.locator(`img[data-slot="cover"][src="${original}"]`).first();
+  await checkFiles(await coverCopiesOf(himg));
+  assert.equal(await himg.getAttribute('loading'), 'lazy');
+  assert.equal(await himg.getAttribute('fetchpriority'), null);
+  await h.context.close();
 });
 
 test('입시정보 목록·글, 통합 공지 글', async () => {

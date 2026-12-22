@@ -712,6 +712,13 @@ const BUNDLE_ART = [
 ];
 const bundleUuid = (n) => `b0000000-0000-4000-8000-${String(250 + n).padStart(12, '0')}`;
 const artFile = (name, w) => readFileSync(new URL(`../public/img/${name}-${w}.webp`, import.meta.url));
+/**
+ * 운영 저장소 꼴 주소의 대표 이미지(입시정보 301) — 빌드가 작은 판(/_covers/)을 만드는지 보는 그림(src/lib/cover-copies.ts, 성능 점검 2026-12-23).
+ * 운영처럼 `${PUBLIC_SUPABASE_URL}/storage/v1/object/public/media/` 아래 900px WebP. 다른 가짜 그림(/fake/…)은 작은 판을 만들지 않는다.
+ * 경로에 /fake/ 를 넣어 브라우저 시험들의 가짜 그림 길(주소에 /fake/ 가 든 요청 → FAKE_FILES)이 그대로 받아 준다.
+ */
+export const STORAGE_COVER_PATH = '/storage/v1/object/public/media/fake/hub/c0000000-0000-4000-8000-000000000301.webp';
+FAKE_FILES[STORAGE_COVER_PATH] = { type: 'image/webp', body: artFile('post-analysis', 900) };
 /** n번째(1부터) 묶음 시험 사진. tall: 세로 상자 */
 const bundlePhoto = (n, { tall = false } = {}) => {
   const id = bundleUuid(n);
@@ -1001,7 +1008,7 @@ export const FAKE_POSTS = [
     category: '영재학교',
     title: '[가짜] 영재학교 입시정보',
     summary: '[가짜] 입시정보 요약',
-    cover_url: GRAY,
+    cover_url: `${FAKE_URL}${STORAGE_COVER_PATH}`,
     body: '[가짜] 입시정보 본문입니다.\n\n### [가짜] 작은 소제목\n1. 하나\n2. 둘',
     published_at: at(22),
   }),
