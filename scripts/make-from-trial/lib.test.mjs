@@ -172,6 +172,48 @@ test('실제 판 문: --live 만으로는 안 되고 WEIZ_TRIAL_LIVE=yes 도 있
   assert.equal(parseArgs(['--fixtures', 'elsewhere'], {}).state, undefined);
 });
 
+test('새 실제 판(총괄 판단 12-22 5(a)): --round 4 부터는 --approval 승인 문구와 함께만 — 1~3판은 문구 없이, 문구는 한 줄 8~300자', () => {
+  assert.throws(() => parseArgs(['--round', '4'], {}), /--approval/);
+  const o = parseArgs(['--round', '4', '--approval', '[가짜] 원장님 승인 2026-12-23 F14 포함'], {});
+  assert.equal(o.round, 4);
+  assert.equal(o.approval, '[가짜] 원장님 승인 2026-12-23 F14 포함');
+  assert.throws(() => parseArgs(['--round', '2', '--approval', '[가짜] 원장님 승인 2026-12-23'], {}), /--round 4 부터/);
+  assert.throws(() => parseArgs(['--round', '4', '--approval', '짧음'], {}), /8~300자/);
+  assert.throws(() => parseArgs(['--round', '4', '--approval', '[가짜] 줄\n바꿈 승인 문구'], {}), /한 줄/);
+  assert.throws(() => parseArgs(['--round', '100', '--approval', '[가짜] 원장님 승인 2026-12-23'], {}), /--round 는 1~99/);
+});
+
+test('새 실제 판(총괄 판단 12-22 5(a)): 끝난 판 1~3 뒤에도 승인 문구가 있으면 4판을 열어 기록에 문구 · 때를 남기고, 옛 판 기록은 바이트 그대로', async () => {
+  const { dir, state } = await tmpFixtures();
+  const fin = (round) => ({ round, calls: 19, done: ['F1:extract:1'], rows: { F1: [] }, finished: true });
+  await saveState(state, { spent: 2.607982, rounds: [fin(1), fin(2), { ...fin(3), calls: 5 }] });
+  const before = JSON.stringify((await loadState(state)).rounds);
+  // 문구 없이는 4판도 열지 않는다(판 3개를 다 돌림)
+  assert.match(openRound(await loadState(state), 4).why, /승인 문구/);
+  const note = '[가짜] 원장님 승인 2026-12-23 F14 포함 4판';
+  const run = await runTrial(opts(dir, { round: 4, approval: note }), { backend: stubBackend(), stateFile: state, log: () => {} });
+  assert.equal(run.stopped, null);
+  assert.equal(run.approval, note);
+  const s = await loadState(state);
+  assert.equal(JSON.stringify(s.rounds.slice(0, 3)), before, '옛 판 1~3 기록은 그대로');
+  assert.equal(s.rounds.length, 4);
+  assert.equal(s.rounds[3].round, 4);
+  assert.equal(s.rounds[3].approval.note, note);
+  assert.equal(s.rounds[3].approval.at, run.at);
+  assert.equal(s.rounds[3].finished, true);
+  assert.ok(s.spent > 2.607982, '누적은 옛 판에 이어서(9달러 멈춤 그대로)');
+  // 끝난 4판은 다시 열지 않고, 다른 문구로 5판은 따로 연다 · 1~3판은 여전히 닫힘
+  assert.match((await runTrial(opts(dir, { round: 4, approval: note }), { backend: stubBackend(), stateFile: state, log: () => {} })).stopped, /이미 끝났/);
+  assert.ok((await runTrial(opts(dir, { round: 1 }), { backend: stubBackend(), stateFile: state, log: () => {} })).stopped);
+  // 끝나지 않은 새 판은 같은 문구로만 이어 돈다
+  const part = { round: 6, calls: 1, done: [], rows: {}, finished: false, approval: { note, at: 'x' } };
+  assert.match(openRound({ spent: 1, rounds: [part] }, 6, { approval: '[가짜] 다른 승인 문구 2026-12-24' }).why, /다른 승인 문구/);
+  assert.equal(openRound({ spent: 1, rounds: [part] }, 6, { approval: note }).entry, part);
+  // 승인 문구 없는 4판 기록은 깨진 기록으로 본다
+  assert.throws(() => checkState({ spent: 1, rounds: [{ round: 4, calls: 0, done: [] }] }), /승인 문구/);
+  assert.match(reportText({ ...run, rows: [] }), /승인 문구\(새 실제 판/);
+});
+
 // ── 다듬기 · 읽기 · 묶음 검사 ──────────────────────────────
 
 test('가짜 응답 다듬기: 보낸 글에 없는 _needs 항목은 빼고 표시는 지운다(파일이면 남긴다)', () => {

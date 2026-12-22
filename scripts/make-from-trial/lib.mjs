@@ -104,6 +104,17 @@ export function costOf(tokens, price) {
 const finiteNonNeg = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
 /**
+ * 판 번호(총괄 판단 12-22 5(a)): 1~3 은 원장님 권장안(12-16)의 판. 4 부터는 새 실제 판이라 --round 와 함께 승인 문구(--approval)가 있어야 열고,
+ * 그 문구 · 연 때를 기록의 그 판(approval)에 남긴다. 옛 판(1~3)의 기록은 건드리지 않는다. 누적 9달러 멈춤 · 한 판 19번은 새 판에도 그대로.
+ */
+export const ROUND_ID_MAX = 99;
+/** 승인 문구 검사: 한 줄 8~300자(누가 언제 무엇을 승인했는지 — 예 "원장님 승인 2026-12-23 F14 포함 4판") */
+export function checkApproval(note) {
+  if (typeof note !== 'string' || note.trim().length < 8 || note.length > 300 || /[\r\n]/.test(note)) throw new Error('--approval 은 한 줄 8~300자의 승인 문구입니다(누가 · 언제 · 무엇을)');
+  return note.trim();
+}
+
+/**
  * 실제 판 누적 기록 검사 — 모양이 틀리면 던진다(NaN 비교로 막이가 풀리지 않게).
  * 기록 = { spent: 누적 어림 달러, rounds: [{ round, calls, done: [key], rows: { F1: 반 칸 }, finished }] }
  */
@@ -112,7 +123,8 @@ export function checkState(doc) {
   if (!finiteNonNeg(doc.spent)) throw new Error(`누적 기록 spent 가 0 이상의 숫자가 아닙니다(${JSON.stringify(doc.spent)})`);
   if (!Array.isArray(doc.rounds)) throw new Error('누적 기록 rounds 가 목록이 아닙니다');
   for (const r of doc.rounds) {
-    if (!r || !Number.isInteger(r.round) || r.round < 1 || r.round > LIVE_RULES.roundsMax) throw new Error('누적 기록의 판 번호가 이상합니다');
+    if (!r || !Number.isInteger(r.round) || r.round < 1 || r.round > ROUND_ID_MAX) throw new Error('누적 기록의 판 번호가 이상합니다');
+    if (r.round > LIVE_RULES.roundsMax && !(r.approval && typeof r.approval.note === 'string' && r.approval.note.trim().length >= 8)) throw new Error(`누적 기록 ${r.round}판에 승인 문구(approval)가 없습니다`);
     if (!finiteNonNeg(r.calls) || !Array.isArray(r.done)) throw new Error(`누적 기록 ${r.round}판의 calls · done 이 이상합니다`);
   }
   return doc;
@@ -122,13 +134,23 @@ export function checkState(doc) {
  * 이 판을 시작(또는 이어서)해도 되나. 끝난 판이 3이면 멈춤, 같은 판을 다시 돌리면 이어서(끝난 판이면 멈춤).
  * 돌려줌: { ok, why, entry } — entry 는 기록 안의 그 판(없으면 새로 만든 것, 아직 기록에 넣지 않음)
  */
-export function openRound(state, round) {
+export function openRound(state, round, { approval = null, at = null } = {}) {
   checkState(state);
-  const finished = state.rounds.filter((r) => r.finished).length;
   const entry = state.rounds.find((r) => r.round === round);
   if (entry?.finished) return { ok: false, why: `${round}판은 이미 끝났습니다`, entry };
+  if (round > LIVE_RULES.roundsMax) {
+    // 새 실제 판(4~): 승인 문구가 있어야 열고, 이어 돌릴 때도 같은 문구여야 한다
+    if (!approval) return { ok: false, why: `${round}판은 승인 문구(--approval)가 있어야 엽니다`, entry: entry ?? null };
+    const note = checkApproval(approval);
+    if (entry && entry.approval.note !== note) return { ok: false, why: `${round}판은 다른 승인 문구로 열린 판입니다(기록: ${entry.approval.note})`, entry };
+    return { ok: true, why: '', entry: entry ?? { round, calls: 0, done: [], rows: {}, finished: false, approval: { note, at } } };
+  }
+  if (approval) return { ok: false, why: `1~${LIVE_RULES.roundsMax}판은 승인 문구 없이 돕니다(새 판은 --round ${LIVE_RULES.roundsMax + 1} 부터)`, entry: entry ?? null };
+  // 1~3판: 권장안 판끼리만 센다(승인으로 연 새 판은 세지 않음)
+  const base = state.rounds.filter((r) => r.round <= LIVE_RULES.roundsMax);
+  const finished = base.filter((r) => r.finished).length;
   if (!entry && finished >= LIVE_RULES.roundsMax) return { ok: false, why: `판 ${LIVE_RULES.roundsMax}개를 다 돌렸습니다`, entry: null };
-  if (!entry && state.rounds.length >= LIVE_RULES.roundsMax) return { ok: false, why: `기록에 판이 ${LIVE_RULES.roundsMax}개 있습니다(끝나지 않은 판을 이어 돌리세요)`, entry: null };
+  if (!entry && base.length >= LIVE_RULES.roundsMax) return { ok: false, why: `기록에 판이 ${LIVE_RULES.roundsMax}개 있습니다(끝나지 않은 판을 이어 돌리세요)`, entry: null };
   return { ok: true, why: '', entry: entry ?? { round, calls: 0, done: [], rows: {}, finished: false } };
 }
 
@@ -395,6 +417,7 @@ export function reportText(run) {
     `- 때: ${run.at} · 서버 설치본 표시: ${run.build ?? '없음(옛 판)'} · 워드 글자 상한: ${run.docxMax}`,
     `- 자료 읽기 ${run.rows.length}번 · 판정 통과 ${n.pass} · 실패(새로 본 것) ${n.fail} · 알려진 빈 곳 ${n.known} · 보류(P2) ${n.pending}`,
     `- 호출 ${run.calls ?? 0}번(한 판 상한 ${LIVE_RULES.roundMaxCalls}) · 누적 어림 $${(run.spent ?? 0).toFixed(2)}(멈춤 $${LIVE_RULES.costStopUsd}) · 단가 입력 ${run.price?.input_per_m ?? '-'} · 출력 ${run.price?.output_per_m ?? '-'} 달러/100만 토큰(${run.price?.source ?? '-'})${run.stopped ? ` · **멈춤: ${run.stopped}**` : ''}`,
+    ...(run.approval ? [`- 승인 문구(새 실제 판 — 기록 approval 에도 남김): ${run.approval}`] : []),
     ...(run.skipped?.length ? [`- 이어 돌기: 끝난 번 ${run.skipped.length}개 건너뜀(${run.skipped.join(', ')})`] : []),
     ...(run.writes ?? []).map((w) => `- 문장 만들기 ${w.id}: ${w.status}${Number.isFinite(w.usd) ? ` · $${w.usd.toFixed(3)}` : ''}`),
     run.mode === 'fake' ? '- 가짜 응답 판: 제미나이를 부르지 않는다. 사람이 쓴 응답(fake/F*.json)이 지금 서버 검사 · 화면 조립을 거친 결과만 본다 — AI 가 잘 읽는지는 이 판으로 알 수 없다.' : '',
