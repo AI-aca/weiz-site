@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -562,7 +563,7 @@ test('문서 속 그림: 묶음이 pics "drawn" 이면 글자 있을 만한 그�
   const c = capture();
   const fx = { id: 'F14', type: 'docx', title: '[가짜]', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pics: 'drawn' };
   const poster = png(1200, 1700);
-  const m = await runExtract({ fx, answer: F2_ANSWER, bytes: PIC_DOC(), docxMax: 12000, call: c.call, extras: [{ mime: 'image/png', bytes: poster }] });
+  const m = await runExtract({ fx, answer: F2_ANSWER, bytes: PIC_DOC(), docxMax: 12000, call: c.call, extras: [{ mime: 'image/png', bytes: poster }], allowPic: () => true });
   const req = c.sent[0];
   assert.equal(req.source, 'docx');
   assert.equal('file' in req, false);
@@ -573,6 +574,64 @@ test('문서 속 그림: 묶음이 pics "drawn" 이면 글자 있을 만한 그�
   assert.match(m.sent, /\+ 그림 4장/);
   assert.ok(m.notes.some((n) => /문서 속 그림 5장 가운데 3장을 함께 보냄/.test(n)));
   assert.deepEqual(m.imageKinds, ['text', 'photo', null, null]);
+});
+
+test('그림 막이(채점 #320 −1): pics "drawn" 표시만으로는 문서 속 그림을 보내지 않는다 — 고정 목록(allowPic)에 없는 그림이 하나라도 있으면 부르기 전에 멈춤', async () => {
+  const fx = { id: 'F14', type: 'docx', title: '[가짜]', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pics: 'drawn' };
+  const c = capture();
+  await assert.rejects(runExtract({ fx, answer: F2_ANSWER, bytes: PIC_DOC(), docxMax: 12000, call: c.call }), /그림 막이/);
+  assert.equal(c.sent.length, 0, '막이에 걸리면 아무것도 보내지 않는다');
+  // 한 장만 목록에 있어도(나머지 2장은 없음) 멈춘다
+  const first = Buffer.from(png(801, 600)).toString('base64');
+  await assert.rejects(runExtract({ fx, answer: F2_ANSWER, bytes: PIC_DOC(), docxMax: 12000, call: c.call, allowPic: (b) => Buffer.from(b).toString('base64') === first }), /그림 막이: 문서 속 그림 (\d · )*\d번/);
+  assert.equal(c.sent.length, 0);
+});
+
+/** 그림을 보내는 임시 묶음(F15 사진 + 올린 글자 그림 1장) */
+async function tmpPicFixtures() {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'mft-pic-'));
+  for (const d of ['files', 'answers', 'fake']) await mkdir(path.join(dir, d));
+  const main = png(1600, 1200);
+  const poster = png(900, 1270);
+  await writeFile(path.join(dir, 'files', 'F15.png'), main);
+  await writeFile(path.join(dir, 'files', 'F15-poster.png'), poster);
+  await writeFile(path.join(dir, 'fixtures.json'), JSON.stringify({ fixtures: [{ id: 'F15', title: '[가짜]', file: 'files/F15.png', type: 'png', mime: 'image/png', extra: ['files/F15-poster.png'] }] }));
+  await writeFile(path.join(dir, 'answers', 'F15.json'), JSON.stringify(F2_ANSWER));
+  await writeFile(path.join(dir, 'fake', 'F15.json'), JSON.stringify(FAKE));
+  const hex = (b) => createHash('sha256').update(b).digest('hex');
+  return { dir, state: path.join(dir, 'state', 'state.json'), sums: { 't/files/F15.png': hex(main), 't/files/F15-poster.png': hex(poster) } };
+}
+
+test('그림 막이(채점 #320 −1): 그림을 보내는 묶음은 고정 폴더 · 고정 목록(sha256)을 지나야 부른다 — 다른 폴더 · 목록에 없음 · 바뀐 파일은 부르기 전에 멈춤', async () => {
+  const { dir, state, sums } = await tmpPicFixtures();
+  const o = opts(dir, { only: ['F15'] });
+  const run = (drawn) => {
+    const be = stubBackend();
+    return { be, p: runTrial(o, { backend: be, stateFile: state, log: () => {}, drawn }) };
+  };
+  // 기본(저장소 고정 폴더 · 목록): 임시 폴더는 고정 폴더가 아니다
+  let r = run(undefined);
+  await assert.rejects(r.p, /그림 막이: 묶음 폴더 .* 고정 폴더/);
+  assert.equal(r.be.calls, 0);
+  // 고정 폴더지만 목록에 없음
+  r = run({ roots: { t: dir }, files: {} });
+  await assert.rejects(r.p, /그림 막이: t\/files\/F15\.png 은 고정 목록/);
+  assert.equal(r.be.calls, 0);
+  // 본 파일은 맞고 올린 그림이 바뀜
+  r = run({ roots: { t: dir }, files: { ...sums, 't/files/F15-poster.png': '0'.repeat(64) } });
+  await assert.rejects(r.p, /그림 막이: t\/files\/F15-poster\.png 의 sha256/);
+  assert.equal(r.be.calls, 0);
+  // 모두 맞으면 부른다(그림 2장 — 본 사진 + 올린 그림)
+  r = run({ roots: { t: dir }, files: sums });
+  const done = await r.p;
+  assert.equal(done.stopped, null);
+  assert.equal(r.be.calls, 1);
+  assert.equal(done.rows[0].filesSent, 2);
+  // 막이에 걸린 세 번은 판을 열기 전에 멈춰 기록에 예약 · 호출을 남기지 않았다
+  const s = await loadState(state);
+  assert.equal(s.rounds.length, 1);
+  assert.equal(s.rounds[0].calls, 1);
+  assert.equal(s.rounds[0].finished, true);
 });
 
 test('문서 속 그림: pics 표시가 없으면 보내지 않는다(이 도구는 얼굴 찾기가 없다) — 알림만, 글자만 보냄', async () => {

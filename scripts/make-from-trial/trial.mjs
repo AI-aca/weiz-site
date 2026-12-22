@@ -20,6 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeBackend } from './backend-local.mjs';
 import { CENTER_DEFAULT, runExtract, Stopped, writeRequest } from './flow.mjs';
+import { drawnGuard, IMAGE_TYPES } from './drawn.mjs';
 import { checkFixtures, checkState, costKindOf, costOf, imageMime, DOCX_MAX_NOW, judge, LIVE_RULES, mayCall, openRound, readPrice, reportText, reserve, roundPlan, settle, tally, upperOf } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -79,7 +80,7 @@ export async function saveState(file, doc) {
  * 한 판 돌리기. backend: fakeBackend · liveBackend(또는 시험의 가짜). persist: 누적 기록을 쓰나(실제 판은 늘 참).
  * 돌려줌: run(보고서 재료) — 기록 · 보고서 파일은 persist 일 때 기록만 여기서 쓴다.
  */
-export async function runTrial(o, { backend, stateFile = STATE_FILE, persist = backend.mode !== 'fake', log = console.log } = {}) {
+export async function runTrial(o, { backend, stateFile = STATE_FILE, persist = backend.mode !== 'fake', log = console.log, drawn = {} } = {}) {
   const index = await readJson(path.join(o.fixtures, 'fixtures.json'));
   const answers = {};
   for (const f of index.fixtures) answers[f.id] = await readJson(path.join(o.fixtures, 'answers', `${f.id}.json`));
@@ -87,6 +88,15 @@ export async function runTrial(o, { backend, stateFile = STATE_FILE, persist = b
   const ids = index.fixtures.map((f) => f.id).filter((id) => !o.only || o.only.includes(id));
   if (ids.length === 0) throw new Error('고른 묶음이 없습니다');
   const plan = roundPlan(ids, (id) => costKindOf(byId[id]));
+  // 그림 막이(drawn.mjs): 그림을 보내는 묶음은 부르기 전에 모두 고정 폴더 · 고정 목록(sha256)을 지나야 한다(가짜 판도 같은 막이)
+  const guard = drawnGuard({ root: o.fixtures, ...drawn });
+  const readSent = async (fx, rel) => {
+    const b = new Uint8Array(await readFile(path.join(o.fixtures, rel)));
+    // 올린 그림(extra) · 통째로 가는 그림 · PDF · 그림을 보내는 문서(pics)만 — 글자만 가는 워드 · 한글은 거치지 않는다
+    if (rel !== fx.file || IMAGE_TYPES.includes(fx.type) || fx.pics === 'drawn') guard.file(rel, b);
+    return b;
+  };
+  for (const id of ids) for (const rel of [byId[id].file, ...(byId[id].extra ?? [])]) await readSent(byId[id], rel);
   const pricesFile = o.prices ?? path.join(o.fixtures, 'prices.json');
   const price = readPrice(existsSync(pricesFile) ? await readJson(pricesFile) : null);
   const at = new Date().toISOString();
@@ -150,8 +160,8 @@ export async function runTrial(o, { backend, stateFile = STATE_FILE, persist = b
     let made;
     try {
       const extras = [];
-      for (const x of fx.extra ?? []) extras.push({ mime: imageMime(x), bytes: new Uint8Array(await readFile(path.join(o.fixtures, x))) });
-      made = await runExtract({ fx, answer: answers[step.id], bytes: new Uint8Array(await readFile(path.join(o.fixtures, fx.file))), docxMax: o.docxMax, call, extras });
+      for (const x of fx.extra ?? []) extras.push({ mime: imageMime(x), bytes: await readSent(fx, x) });
+      made = await runExtract({ fx, answer: answers[step.id], bytes: await readSent(fx, fx.file), docxMax: o.docxMax, call, extras, allowPic: guard.pic });
     } catch (e) {
       if (!(e instanceof Stopped)) throw e;
       run.stopped = e.message;

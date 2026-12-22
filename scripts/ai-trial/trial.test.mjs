@@ -6,6 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +17,8 @@ import { CALL_MAX_USD } from './lib.mjs';
 import { LOCK_NAME, main } from './trial.mjs';
 
 const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 6, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0, 0]);
+/** 시험 사진(WEBP)의 고정 목록 — 실제 판 시험은 이 목록으로 사진 막이를 지난다 */
+const WEBP_SUMS = Object.fromEntries(['N1', 'N2', 'M1', 'M2'].map((id) => [id, createHash('sha256').update(WEBP).digest('hex')]));
 const quiet = () => {};
 
 function tmp({ photos = true, ledger, state } = {}) {
@@ -146,7 +149,7 @@ function liveFake({ draft } = {}) {
 
 const LIVE_ENV = { WEIZ_TRIAL_LIVE: 'yes' };
 const live = (dir, b, env = LIVE_ENV, extra = []) =>
-  main(['--live', '--dir', dir, '--prices', path.join(dir, 'prices.json'), ...withOnly(extra)], { env, canonicalDir: dir, makeBackend: b.factory, fetchText: async () => `[가짜] ${MODEL}`, log: quiet });
+  main(['--live', '--dir', dir, '--prices', path.join(dir, 'prices.json'), ...withOnly(extra)], { env, canonicalDir: dir, makeBackend: b.factory, fetchText: async () => `[가짜] ${MODEL}`, log: quiet, photoSha256: WEBP_SUMS });
 
 test('실제 판 관문: 환경 값 없이 --live · 다른 폴더 · 가격 줄 없음 → 멈춤(백엔드를 만들지 않음)', async () => {
   const dir = tmp();
@@ -388,10 +391,24 @@ test('--cost-stop: 장부 어림 $1.2 면 기본($1.5)은 하나도 안 부르�
   assert.deepEqual([b.invokes, r.stopped, r.limits.cost], [2, null, 2]);
 });
 
+test('사진 막이(채점 #320 −1): 실제 판은 올릴 사진이 고정 목록(sha256)과 같아야 한다 — 목록에 없거나 바뀐 사진이면 백엔드를 만들기 전에 멈춤', async () => {
+  const dir = tmp();
+  const b = liveFake();
+  const run = (deps) =>
+    main(['--live', '--dir', dir, '--prices', path.join(dir, 'prices.json'), ...NEW_ONLY, '--ledger', 'pm'], { env: LIVE_ENV, canonicalDir: dir, makeBackend: b.factory, fetchText: async () => MODEL, log: quiet, ...deps });
+  // 기본 목록(저장소 — 그린 사진의 값): 시험 사진(WEBP)은 목록과 다르다
+  await assert.rejects(run({}), /사진 막이: (N1|N2|M1|M2)\.webp/);
+  // 목록은 맞는데 M1 파일이 바뀜(사람 사진으로 바꿔 넣은 경우)
+  writeFileSync(path.join(dir, 'photos', 'M1.webp'), new Uint8Array([...WEBP, 1]));
+  await assert.rejects(run({ photoSha256: WEBP_SUMS }), /사진 막이: M1\.webp/);
+  assert.equal(b.made, 0, '백엔드(로그인 · 올리기)를 만들지 않았다');
+  assert.equal(b.invokes, 0);
+});
+
 test('새 인자 관문: 실제 판 --only 없음 · --ledger 없이 누적 · 비용 값 바꿈 · 잘못된 값 → 멈춤(백엔드를 만들지 않음)', async () => {
   const dir = tmp();
   const b = liveFake();
-  const raw = (extra, env = LIVE_ENV) => main(['--live', '--dir', dir, '--prices', path.join(dir, 'prices.json'), ...extra], { env, canonicalDir: dir, makeBackend: b.factory, fetchText: async () => MODEL, log: quiet });
+  const raw = (extra, env = LIVE_ENV) => main(['--live', '--dir', dir, '--prices', path.join(dir, 'prices.json'), ...extra], { env, canonicalDir: dir, makeBackend: b.factory, fetchText: async () => MODEL, log: quiet, photoSha256: WEBP_SUMS });
   await assert.rejects(raw([]), /--only/);
   await assert.rejects(raw([...NEW_ONLY, '--total-max', '6']), /--ledger 이름도/);
   await assert.rejects(raw([...NEW_ONLY, '--cost-stop', '2']), /--ledger 이름도/);

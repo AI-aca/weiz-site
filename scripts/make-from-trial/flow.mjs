@@ -4,7 +4,8 @@
  *      PDF · 사진은 파일 그대로(base64)
  *      문서 속 그림(원장님 요구 2026-12-22 — 화면 make-from-input.ts 와 같은 고르기 pickDocReads · 문서당 3장 · 사람이 넣은 파일 먼저):
  *        화면은 얼굴 찾기(faceIn)를 거쳐 얼굴이 없다고 나온 그림만 보낸다. 이 도구(Node)에는 얼굴 찾기가 없어서, 묶음 목록에 pics: "drawn"
- *        (프로그램이 그린 그림 — 사람 · 얼굴 없음을 묶음을 만든 쪽이 적음, 수업 살펴보기 도구의 faces: 0 과 같은 방법)이 있을 때만 보낸다. 없으면 보내지 않고 notes 에 적는다.
+ *        (프로그램이 그린 그림)이 있고, 꺼낸 그림 한 장 한 장이 allowPic(저장소 고정 목록 sha256 — drawn.mjs)을 지날 때만 보낸다.
+ *        표시가 없으면 보내지 않고 notes 에 적는다. 표시가 있는데 목록에 없는 그림이면 부르기 전에 멈춘다(표시만 믿지 않음 — 채점 #320 −1).
  *      올린 글자 그림(extra — 포스터 · 안내문 캡처 · 표 사진): 화면 [사진 · 캡처]처럼 그대로 함께 보낸다(화면도 사람이 넣은 사진은 얼굴 찾기 없이 AI 가 읽는다).
  *      파일이 둘 이상이거나 글자 + 파일이면 새 서버 모양 files[](request.ts), 파일 하나만이면 지금처럼 file.
  *   2) backend.extract(요청) — 부르기 전마다 ask(kind) 로 막이(호출 수 · 누적 비용)를 묻는다. 서버 이름 물음 뒤 다시 보내기도 한 번으로 센다
@@ -27,7 +28,7 @@ export class Stopped extends Error {}
  * 자료 읽기 한 묶음 → judge() 에 넘길 made.
  * call(request) 는 { status, body, sentText?, tokens? } 를 돌려주고, 부르기 전에 막이를 지나야 한다(막히면 Stopped 를 던진다).
  */
-export async function runExtract({ fx, answer, bytes, docxMax, centerId = CENTER_DEFAULT, call, extras = [] }) {
+export async function runExtract({ fx, answer, bytes, docxMax, centerId = CENTER_DEFAULT, call, extras = [], allowPic = () => false }) {
   const source = sourceOf(fx.type);
   const notes = [];
   const asked = [];
@@ -84,6 +85,9 @@ export async function runExtract({ fx, answer, bytes, docxMax, centerId = CENTER
       const room = MF_LIMITS.filesWithText - files.length;
       const pick = pickDocReads(pics.images, room);
       let sentPics = 0;
+      // 막이: 고른 그림이 고정 목록에 없으면 하나도 보내지 않고 멈춘다(부르기 전)
+      const unknown = pick.filter((i) => !allowPic(pics.images[i].bytes));
+      if (unknown.length) throw new Error(`그림 막이: 문서 속 그림 ${unknown.map((i) => i + 1).join(' · ')}번이 고정 목록(sha256)에 없습니다 — pics "drawn" 표시만으로는 보내지 않고 멈춤`);
       for (const i of pick) if (add(pics.images[i].type, pics.images[i].bytes)) sentPics += 1;
       notes.push(`문서 속 그림 ${n}장 가운데 ${sentPics}장을 함께 보냄(글자가 있을 만한 그림 — 문서당 3장)`);
     }
