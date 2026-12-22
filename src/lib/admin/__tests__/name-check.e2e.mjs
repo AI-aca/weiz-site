@@ -49,6 +49,11 @@ async function toRequest(page) {
   await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
 }
 const upserts = (log) => log.filter((l) => l.method === 'POST' && l.table === 'post_sources');
+/** 마지막 저장(post_sources) — 화면이 줄을 먼저 지우고 요청이 뒤따르므로 기록에 들어올 때까지 기다린다(느린 PC 에서 1280 경합, 2026-12-22 합쳐진 main 검사) */
+async function lastUpsert(log, n = 1) {
+  for (let i = 0; i < 100 && upserts(log).length < n; i++) await new Promise((r) => setTimeout(r, 100));
+  return upserts(log).at(-1);
+}
 
 export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
   await mkdir(OUT, { recursive: true });
@@ -155,7 +160,7 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
       await page.waitForFunction(() => document.querySelectorAll('[data-review-check] [data-name-no]').length === 2);
       // 항목 10: 낱말에 모두 답하면 단추 위 "사람 이름으로 보이는 낱말이 있어 …" 줄이 사라진다
       await page.locator('[data-post-error]').waitFor({ state: 'hidden' });
-      const saved = upserts(log).at(-1);
+      const saved = await lastUpsert(log);
       assert.deepEqual(saved.body, { post_id: 41, score: { name_check: { not_names: ['이도윤', '박서연'] } } });
       // 남은 것은 대괄호 글자("[가짜]")뿐 — 한 번 더 누르면 공개
       await page.getByRole('button', { name: '공개', exact: true }).click();
@@ -347,7 +352,7 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
     await page.waitForFunction(() => document.querySelector('[data-check-report] [data-name-no="정하람"]'));
     // 항목 10: 답이 모두 끝나면 단추 위 "사람 이름으로 보이는 낱말이 있어 …" 줄을 지운다
     await page.locator('[data-post-error]').waitFor({ state: 'hidden' });
-    assert.deepEqual(upserts(log).at(-1).body, { post_id: 43, score: { name_check: { not_names: ['정하람'] } } });
+    assert.deepEqual((await lastUpsert(log)).body, { post_id: 43, score: { name_check: { not_names: ['정하람'] } } });
     // 남은 것은 대괄호 글자("[가짜]")뿐 — 한 번 더 누르면 공개
     await publish.click();
     await page.getByText('같은 버튼을 한 번 더 누르면', { exact: false }).waitFor();
