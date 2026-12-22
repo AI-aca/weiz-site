@@ -20,6 +20,7 @@ import { builtPhotoOrder, builtPostEvent } from '../../lib/posts-build';
 import { ENDED_TAG, eventState } from '../../lib/post-event';
 import { imageSet, postDefaultImage } from '../../lib/images';
 import { admissionTable } from '../../lib/card-table';
+import { coverSrcset } from '../../lib/cover-copies';
 import CopyLink from './CopyLink.astro';
 import './event-box.css';
 
@@ -56,6 +57,8 @@ const fallback = imageSet(postDefaultImage(post ?? { type: scope.type, category:
 const noFallback = scope.type === 'story' || (post?.type === 'admission' && admissionTable(post) !== null);
 const showFallback = Boolean(post) && !post?.cover_url && !noFallback;
 const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
+// 대표 이미지의 작은 판(빌드 때, src/lib/cover-copies.ts) — src 는 원본 그대로
+const coverSet = await coverSrcset(post?.cover_url);
 ---
 
 <article
@@ -84,7 +87,16 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
   <p class="post__state" role="status" data-f="state" hidden={Boolean(post)}>{post ? '' : '글을 불러오는 중입니다.'}</p>
 
   <figure class="post__cover" data-f="cover" hidden={!post?.cover_url}>
-    <img src={post?.cover_url ?? undefined} alt="" width="1200" height="800" decoding="async" fetchpriority="high" />
+    <img
+      src={post?.cover_url ?? undefined}
+      srcset={coverSet ?? undefined}
+      sizes={coverSet ? COVER_SIZES : undefined}
+      alt=""
+      width="1200"
+      height="800"
+      decoding="async"
+      fetchpriority="high"
+    />
   </figure>
   {
     /* 센터 이야기는 기본 사진 칸을 그리지 않는다 — 감춘 lazy 그림이 남으면 받지도 끝나지도 않는 그림(complete false)이 된다 */
@@ -276,7 +288,12 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     category.hidden = !label;
     const cover = f('cover');
     const img = cover.querySelector('img');
-    if (post.cover_url && img) img.src = post.cover_url;
+    // 빌드 뒤 대표 이미지가 바뀌었으면 빌드 때 붙인 작은 판(srcset)이 옛 그림을 고르지 않게 뗀다
+    if (post.cover_url && img && img.getAttribute('src') !== post.cover_url) {
+      img.removeAttribute('srcset');
+      img.removeAttribute('sizes');
+      img.src = post.cover_url;
+    }
     cover.hidden = !post.cover_url;
     // 대표 이미지가 없으면 기본 사진(공지 · 입시정보는 종류별 사진)
     // 센터 이야기 화면에는 기본 사진 칸이 없다(위 frontmatter noFallback — 칸을 그리지 않음). 본문에 표가 있는 입시정보도 감춘다(카드가 표 미리보기)
