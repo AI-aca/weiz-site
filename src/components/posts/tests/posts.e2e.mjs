@@ -1240,7 +1240,7 @@ test('요점 상자 틀: 일반 공지 · 수업 살펴보기 · 우수 학습�
 /**
  * 예약 상자 모양 하나로(W1 다듬기, 총괄 캡처 판단 2026-12-10): 글 아래 기본 예약 상자(.post__cta)와 틀 예약 상자(.post-cta-box)가
  * 같은 껍데기(테두리 1px + 금색 왼쪽 줄 4px, 회색 바탕 없음)이고, 한 글에 예약 상자는 하나만 보인다.
- * 안의 글은 그대로 — 기본은 "회원가입 없이도 편하게 예약하실 수 있습니다." 한 줄, 틀 상자는 제목 + 두 문장. 설명회 안내 글은 일정 쪽 예약 상자 하나.
+ * 안의 글은 그대로 — 기본은 "회원가입 없이도 예약하실 수 있습니다." 한 줄, 틀 상자는 제목 + 두 문장. 설명회 안내 글은 일정 쪽 예약 상자 하나.
  * 캡처: reports/posts-fake/cta-{종류}-{360|1280}.png(예약 상자와 그 위아래 조금)
  */
 const CTA_KINDS = [
@@ -1290,7 +1290,7 @@ test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색
       assert.deepEqual(m.left, ['4px', 'solid', m.accentRgb], `${at}: 금색 왼쪽 줄`);
       assert.deepEqual(m.top, ['1px', 'solid'], `${at}: 테두리`);
       assert.equal(m.bg, 'rgba(0, 0, 0, 0)', `${at}: 회색 바탕 없음`);
-      if (want === 'default') assert.equal(m.text, '회원가입 없이도 편하게 예약하실 수 있습니다.진단 테스트 예약', at);
+      if (want === 'default') assert.equal(m.text, '회원가입 없이도 예약하실 수 있습니다.진단 테스트 예약', at);
       else assert.match(m.text, /^(진단 테스트 예약|.+ 예약)/, at);
       assert.ok(m.btn >= 44, `${at}: 단추 44px`);
       assert.ok(m.scroll <= 0, `${at}: 가로 스크롤`);
