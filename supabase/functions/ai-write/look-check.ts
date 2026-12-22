@@ -31,7 +31,7 @@ import { otherOrgs } from '../ai-extract/verify.ts';
 import { NOTE_RULE_WHY, noteRuleHits } from './note-rules.ts';
 import { toneGuard } from './handler.ts';
 import { CENTER_MISC_AI_LIMITS, factSources, fitFact, isShortLook, lookAllowTerms, lookLimits, readFact, STUDY_NOTE_AI_LIMITS, teacherSources, type LookFact, type LookSource, type LookTemplate, type MaskedLook } from './look-request.ts';
-import { extraOrgs, measureAllowed, notFormalEndings, RESULT_CLAIM_RE, RESULT_CLAIM_WHY, RESULT_WORD_RE, teacherMeasures, unsupportedThings } from './look-rules.ts';
+import { extraOrgs, measureAllowed, notFormalEndings, RESULT_CLAIM_WHY, RESULT_WORD_RE, resultClaims, teacherMeasures, unsupportedThings } from './look-rules.ts';
 import { CLASS_THING_FACTS, unsupportedFacts } from './ground-words.ts';
 import { REACTION_STEMS } from './look-prompt.ts';
 
@@ -563,7 +563,8 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     for (const m of text.matchAll(/[!！]/g)) add('look_voice', t.field, t.where, text, m[0], WHY.exclaim);
     for (const m of text.matchAll(/친구/g)) add('look_voice', t.field, t.where, text, m[0], WHY.friends);
     for (const m of text.matchAll(RESULT_WORD_RE)) add('look_results', t.field, t.where, text, m[0], WHY.results);
-    for (const m of text.matchAll(RESULT_CLAIM_RE)) add('look_results', t.field, t.where, text, m[0], RESULT_CLAIM_WHY);
+    // 실적 주장: 선생님 글(사람이 넣은 칸 · 메모 · 답)에 없는 것만 — 사진 자료표는 AI 가 만든 줄이라 근거로 치지 않는다(look-rules.ts resultClaims)
+    for (const w of resultClaims(text, teacherText)) add('look_results', t.field, t.where, text, w, RESULT_CLAIM_WHY);
     // 학습노트: 학교 · 반 · 등급 · 점수 · 등수는 선생님 글(사람이 넣은 칸 · 메모 · 답)에 있을 때만 — 사진 자료표는 근거로 치지 않는다(PR #288 채점 B1, ./note-rules.ts)
     // 센터 이모저모도 같은 규칙(사진에 보인 학교 · 반 · 등급 · 점수를 옮기지 않는다 — 원장님 요구 2026-12-16 "지어내지 않는다"). 이유 글의 "노트 사진"만 "사진"으로
     if (isShortLook(template)) {

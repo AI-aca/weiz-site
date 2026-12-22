@@ -21,7 +21,7 @@ import { aiTextCheck, maskInput, type AiGuardContext, type AiLimits, type Allowe
 import { toneGuard } from './handler.ts';
 import { orgsIn } from './look-check.ts';
 import { REACTION_STEMS } from './look-prompt.ts';
-import { RESULT_CLAIM_RE, RESULT_CLAIM_WHY, RESULT_WORD_RE } from './look-rules.ts';
+import { RESULT_CLAIM_WHY, RESULT_WORD_RE, resultClaims } from './look-rules.ts';
 import { ungroundedWords, unsupportedFacts } from './ground-words.ts';
 import { NL_INPUT, NL_OUT, nlSources, type MaskedNewsletter } from './newsletter-request.ts';
 
@@ -200,7 +200,8 @@ function inSourceText(word: string, sourceSquash: string): boolean {
 export function splitSentences(text: string): string[] {
   return text
     .normalize('NFC')
-    .split(/(?<=[.。?？!！])\s+|\n+/u)
+    // 끝 기호 뒤 띄어쓰기 · 줄바꿈, 또는 끝 기호 바로 뒤 한글("엽니다.자습실도" — PR 314 채점 감점 −1)
+    .split(/(?<=[.。?？!！])(?:\s+|(?=\p{Script=Hangul}))|\n+/u)
     .map((s) => s.trim())
     .filter(Boolean);
 }
@@ -277,6 +278,7 @@ export function checkNewsletter(d: NlDraft, ctx: NlCheckContext): NlCheckResult 
       // 그 밖의 근거 줄에 없는 알맹이 낱말은 경고(화면 노란 확인 — 실제 AI 는 근거를 바꿔 말하는 일이 많아 막지 않는다, ground-words.ts 머리말)
       const cited = sources.filter((x) => s.from.includes(x.id)).map((x) => x.text).join('\n');
       const facts = unsupportedFacts(t, cited);
+      for (const w of resultClaims(t, cited)) add('look_results', field, where, t, w, RESULT_CLAIM_WHY);
       for (const w of facts) add('nl_unsupported_fact', field, where, t, w, WHY.unsupported_fact);
       // 센터 이름(머리말이 센터 이름으로 시작 — 지시)은 근거 줄에 없어도 묻지 않는다
       for (const w of ungroundedWords(t, `${cited}\n${ctx.centerName}`)) if (!facts.some((f) => w.includes(f) || f.includes(w))) add('nl_unsupported', field, where, t, w, WHY.unsupported, 'warn');
@@ -293,7 +295,8 @@ export function checkNewsletter(d: NlDraft, ctx: NlCheckContext): NlCheckResult 
     for (const m of t.matchAll(/[!！]/g)) add('look_voice', p.field, p.where, t, m[0], WHY.exclaim);
     for (const m of t.matchAll(/친구/g)) add('look_voice', p.field, p.where, t, m[0], WHY.friends);
     for (const m of t.matchAll(RESULT_WORD_RE)) add('look_results', p.field, p.where, t, m[0], WHY.results);
-    for (const m of t.matchAll(RESULT_CLAIM_RE)) add('look_results', p.field, p.where, t, m[0], RESULT_CLAIM_WHY);
+    // 실적 주장: 문장은 단 근거 줄과(2) 근거 번호 검사), 소식 제목은 근거 자료 전체와 맞댄다(look-rules.ts resultClaims)
+    if (p.heading) for (const w of resultClaims(t, sourceText)) add('look_results', p.field, p.where, t, w, RESULT_CLAIM_WHY);
     for (const x of maskInput(t, { names: ctx.guard.knownNames ?? [], notNames: ctx.guard.notNames ?? [], aiText: true }).suspects) {
       // 근거 줄에 이미 있던 낱말은 입력 쪽에서 같은 판별을 거쳤다 — AI 가 새로 들인 낱말만 묻는다
       if (inSourceText(x.text, sourceSquash)) continue;

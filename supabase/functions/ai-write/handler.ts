@@ -143,7 +143,7 @@ import { fakeFetch } from './fake.ts';
 import { callGemini, type AiDraftParts, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { geminiRequestBody } from './prompt.ts';
 import { unsupportedFacts } from './ground-words.ts';
-import { RESULT_CLAIM_RE, RESULT_CLAIM_WHY } from './look-rules.ts';
+import { RESULT_CLAIM_WHY, resultClaims } from './look-rules.ts';
 import { handleLook } from './look-handler.ts';
 import { handleNewsletter } from './newsletter-handler.ts';
 import type { NewsletterData } from './newsletter-request.ts';
@@ -366,7 +366,7 @@ function allStrings(v: unknown, out: string[] = []): string[] {
  * 사실 검사(PR 310 채점 감점 — 일반 흐름 틀에도 같은 틈). 학급개설안내 · 설명회 · 일반 공지만(입시정보는 전형 · 합격 · 성적을 다루는 틀이라 뺀다).
  * - unsupported_fact: 입력 글(칸 · 메모 · 다시 쓰기 요청)에 없는 비용 · 장소 · 준비물 · 교통 · 마감 · 효과 · 상 낱말(ground-words.ts FACT_WORDS).
  *   이 틀은 문장마다 근거 번호가 없어 입력 글 전체와 댄다. 2026-12-16~22 실제 응답(일반 공지 · 설명회)에서 잘못 걸린 것 0건.
- * - result_claim: "서울대 진학생 배출" · "수상자"처럼 실적으로 읽히는 표현(look-rules.ts RESULT_CLAIM_RE — 공용 aiTextCheck 는 src/lib 복사본이라 여기서 본다)
+ * - result_claim: "서울대 진학생 배출" · "수상자"처럼 실적으로 읽히는 표현 가운데 입력 글에 없는 것(look-rules.ts resultClaims — 공용 aiTextCheck 는 src/lib 복사본이라 여기서 본다)
  */
 export function factGuard(
   draft: { title: string; summary: string; body: string },
@@ -384,8 +384,8 @@ export function factGuard(
     for (const w of unsupportedFacts(t, src)) {
       hits.push({ rule: 'unsupported_fact', field, sentence: sentenceAt(t, Math.max(0, t.indexOf(w))), match: w, why: FACT_WHY, level: 'block' });
     }
-    for (const m of t.matchAll(RESULT_CLAIM_RE)) {
-      hits.push({ rule: 'result_claim', field, sentence: sentenceAt(t, m.index ?? 0), match: m[0], why: RESULT_CLAIM_WHY, level: 'block' });
+    for (const w of resultClaims(t, src)) {
+      hits.push({ rule: 'result_claim', field, sentence: sentenceAt(t, Math.max(0, t.indexOf(w))), match: w, why: RESULT_CLAIM_WHY, level: 'block' });
     }
   }
   return hits;

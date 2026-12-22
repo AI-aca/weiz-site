@@ -463,3 +463,28 @@ test('소식지 · 실적 표현: "서울대 진학생을 배출했습니다" ·
     assert.ok(b.hits.some((h) => h.rule === 'look_results' && h.match === match), JSON.stringify(b.hits));
   }
 });
+
+// ── PR 314 채점 막는 것 1 · 감점 고침 ─────────────
+
+test('소식지 · 실적 표현은 단 근거 줄에 없는 실적 주장만: 근거 줄을 옮긴 "서울대공원" · "의대 입시 전략", 낱말 조각 "수상한"은 통과, 근거 줄에 없는 "의대에 간 학생"은 막음', async () => {
+  const source = `${DATA.source}\n\n서울대공원으로 현장 체험을 갑니다.\n\n의대 입시 전략 설명회를 엽니다.`;
+  for (const [text, from] of [
+    ['서울대공원으로 현장 체험을 갑니다.', ['s3']],
+    ['의대 입시 전략 설명회를 엽니다.', ['s4']],
+    ['특강에서는 수상한 점을 찾아 다시 풉니다.', ['s1']],
+  ]) {
+    const b = await runShape((d) => (d.news[0].sentences[1] = { text, from }), { source });
+    assert.equal(b.ok, true, `${text} ${JSON.stringify(b.hits)}`);
+  }
+  const claim = await runShape((d) => (d.news[0].sentences[1] = { text: '의대에 간 학생이 많습니다.', from: ['s4'] }), { source });
+  assert.ok(claim.hits.some((h) => h.rule === 'look_results' && h.match === '의대'), JSON.stringify(claim.hits));
+});
+
+test('소식지 · 낱말 조각 · 붙여 쓴 두 문장: "효과적으로" · "상승하는"은 사실 낱말이 아니고, "엽니다.자습실도" 처럼 띄어쓰기 없이 이은 두 문장도 nl_one_sentence', async () => {
+  for (const text of ['특강은 개념을 효과적으로 복습합니다.', '특강은 온도가 상승하는 까닭을 복습합니다.']) {
+    const b = await runShape((d) => (d.news[0].sentences[1] = { text, from: ['s1'] }));
+    assert.deepEqual(rules(b).filter((r) => r === 'nl_unsupported_fact'), [], `${text} ${JSON.stringify(b.hits)}`);
+  }
+  const glued = await runShape((d) => (d.news[0].sentences[1] = { text: '특강을 엽니다.자습실도 엽니다.', from: ['s1'] }));
+  assert.ok(glued.hits.some((h) => h.rule === 'nl_one_sentence' && h.match === '2문장'), JSON.stringify(glued.hits));
+});
