@@ -85,3 +85,13 @@ test('센터 메인 센터 이야기: 미룸(data-font-hold) 동안 카드 그�
   // 미룸 표시는 스크립트가 붙인다(스크립트 끔이면 그림이 처음부터 보임)
   assert.match(s, /document\.currentScript\.parentElement\.setAttribute\('data-font-hold', ''\);/);
 });
+
+test('client.ts fillCard: 빌드 카드의 작은 판(같은 src)을 새로 채운 카드에도 — src 보다 먼저 srcset', () => {
+  const s = read('../client.ts');
+  assert.match(s, /root\.querySelectorAll<HTMLImageElement>\('img\[data-slot="cover"\]\[srcset\]'\)/);
+  const fn = s.slice(s.indexOf('export function fillCard('));
+  const copy = fn.indexOf('builtCopies(root).get(coverSrc)');
+  const srcset = fn.indexOf('img.srcset = copy[0];');
+  const src = fn.indexOf('if (coverSrc) img.src = coverSrc;');
+  assert.ok(copy > 0 && srcset > copy && src > srcset, 'srcset 을 src 보다 먼저 붙여야 원본을 받지 않는다');
+});

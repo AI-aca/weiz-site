@@ -567,6 +567,28 @@ test('센터 메인 센터 이야기 카드 그림도 칸이 가까워지거나 
   await ctx.close();
 });
 
+test('빌드 뒤 새 글이 앞에 서서 카드가 모두 새로 채워져도 빌드 때 만든 작은 판을 그대로 쓴다(원본을 다시 받지 않음 — 운영에서 글 123 발행 뒤 577KB 원본을 받은 일)', async () => {
+  const original = `${FAKE_URL}${STORAGE_COVER_PATH}`;
+  const late = { ...FAKE_TABLES.posts.find((p) => p.id === 302), id: 399, title: '[가짜] 빌드 뒤 입시정보', cover_url: null, body: '[가짜] 빌드 뒤 본문', published_at: new Date().toISOString() };
+  const data = { ...DATA, posts: [...DATA.posts, late] };
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open('/admission/', width, { data });
+    await idle(page, LIST_LOADED);
+    const titles = await page.locator('[data-list] [data-slot="title"]').allTextContents();
+    assert.equal(titles[0], '[가짜] 빌드 뒤 입시정보', '새 글이 맨 앞(자리가 밀려 카드를 새로 채움)');
+    const img = page.locator('[data-list] > .pcard').nth(1).locator('img[data-slot="cover"]');
+    assert.equal(await img.getAttribute('src'), original);
+    assert.match((await img.getAttribute('srcset')) ?? '', /^\/_covers\/[0-9a-f]{16}-320\.webp 320w, /, `${width}: 새로 채운 카드에 작은 판이 없다`);
+    assert.equal(await img.getAttribute('sizes'), '(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 85vw');
+    await img.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => { const i = document.querySelectorAll('[data-list] > .pcard img[data-slot="cover"]')[1]; return i?.complete && i.naturalWidth > 0; });
+    assert.match(await img.evaluate((i) => i.currentSrc), /\/_covers\/[0-9a-f]{16}-(320|480)\.webp$/);
+    assert.equal(await page.evaluate((u) => performance.getEntriesByType('resource').filter((e) => e.name === u).length, original), 0, `${width}: 원본을 받았다`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test('입시정보 목록·글, 통합 공지 글', async () => {
   const a = await open('/admission/');
   await idle(a.page, LIST_LOADED);
