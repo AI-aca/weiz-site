@@ -92,3 +92,56 @@ export function hwpWithPics(lines: readonly string[], pics: readonly FakePic[], 
 /** 한글 그림 스트림 압축(raw deflate — 본문과 같은 방식) */
 const deflateHwp = (b: Uint8Array): Uint8Array => new Uint8Array(deflateRawSync(b));
 
+
+/**
+ * .pdf: 쪽마다 글 한 줄 + JPEG 그림(DCTDecode — 그림 크기 width × height). PDF 속 그림 꺼내기(../pdf-images.ts) 화면 시험용.
+ * 글자는 영문 가짜(Helvetica — 글꼴 파일을 넣지 않음). jpgs[i] 가 쪽 i 의 그림, 같은 쪽에 icon 을 주면 작은 그림을 하나 더 놓는다.
+ */
+export function pdfWithPics(pages: readonly { line: string; jpg: { bytes: Uint8Array; width: number; height: number }; icon?: { bytes: Uint8Array; width: number; height: number } }[]): Uint8Array {
+  const parts: Uint8Array[] = [];
+  const off: number[] = [];
+  let len = 0;
+  const push = (s: string | Uint8Array) => {
+    const b = typeof s === 'string' ? new TextEncoder().encode(s) : s;
+    parts.push(b);
+    len += b.length;
+  };
+  const obj = (n: number, body: string) => {
+    off[n] = len;
+    push(`${n} 0 obj\n${body}\nendobj\n`);
+  };
+  const img = (n: number, p: { bytes: Uint8Array; width: number; height: number }) => {
+    off[n] = len;
+    push(`${n} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${p.width} /Height ${p.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.bytes.length} >>\nstream\n`);
+    push(p.bytes);
+    push('\nendstream\nendobj\n');
+  };
+  push('%PDF-1.4\n');
+  const per = 4;
+  const kids = pages.map((_, i) => `${4 + i * per} 0 R`).join(' ');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`);
+  obj(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  pages.forEach((pg, i) => {
+    const n = 4 + i * per;
+    const xo = `/Im1 ${n + 2} 0 R${pg.icon ? ` /Im2 ${n + 3} 0 R` : ''}`;
+    obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> /XObject << ${xo} >> >> /Contents ${n + 1} 0 R >>`);
+    const cs = `BT /F1 20 Tf 60 780 Td (${pg.line.replace(/[()\\]/g, '')}) Tj ET q 475 0 0 356 60 380 cm /Im1 Do Q${pg.icon ? ' q 32 0 0 32 60 320 cm /Im2 Do Q' : ''}`;
+    obj(n + 1, `<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`);
+    img(n + 2, pg.jpg);
+    if (pg.icon) img(n + 3, pg.icon);
+    else obj(n + 3, '<< >>');
+  });
+  const size = 4 + pages.length * per;
+  const xref = len;
+  push(`xref\n0 ${size}\n0000000000 65535 f \n`);
+  for (let k = 1; k < size; k++) push(`${String(off[k]).padStart(10, '0')} 00000 n \n`);
+  push(`trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  const out = new Uint8Array(len);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}

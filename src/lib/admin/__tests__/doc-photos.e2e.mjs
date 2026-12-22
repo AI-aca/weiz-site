@@ -10,9 +10,9 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import sharp from 'sharp';
-import { MANAGER, checkScreen, mock } from './mock.mjs';
+import { MANAGER, checkScreen, mock, supabaseOrigin } from './mock.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
-import { docxWithPics, fakeBytes, hwpxWithPics } from './doc-image-fixtures.ts';
+import { docxWithPics, fakeBytes, hwpxWithPics, pdfWithPics } from './doc-image-fixtures.ts';
 import { handle as extractHandle } from '../../../../supabase/functions/ai-extract/handler.ts';
 
 const NOW = new Date('2026-12-17T03:00:00Z');
@@ -193,6 +193,80 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
       assert.equal(uploads(log).length, before, '가리기를 닫았는데 올림');
       assert.equal(await page.locator('.adm-photo').count(), 1);
       assert.equal(await page.locator('[data-doc-pics]').count(), 0, '다 넘긴 뒤에도 후보 상자');
+    });
+  }
+
+  // ── PDF 속 그림 → 사진 후보(원장님 요구 2026-12-22, 지난 조사 A6 — ../pdf-images.ts, 같이 둔 pdf.js) ─────────────
+  const pdfPic = async (bg, w, h) => ({
+    bytes: await sharp({ create: { width: w, height: h, channels: 3, background: bg } })
+      .composite([{ input: { create: { width: Math.round(w / 3), height: Math.round(h / 3), channels: 3, background: '#ffffff' } }, left: Math.round(w / 3), top: Math.round(h / 3) }])
+      .jpeg({ quality: 88 })
+      .toBuffer(),
+    width: w,
+    height: h,
+  });
+  const pdfBytes = Buffer.from(
+    pdfWithPics([
+      { line: '[FAKE] Winter reading event', jpg: await pdfPic('#2050c0', 1200, 900), icon: await pdfPic('#20a040', 64, 64) },
+      { line: '[FAKE] Event photos', jpg: await pdfPic('#c05020', 900, 1200) },
+    ]),
+  );
+  for (const width of [360, 1280]) {
+    await scenario(`자료로 만들기 ${width}px PDF 속 그림 → 사진 후보 2장(작은 기호 빼고) · PDF 만 AI 에 보냄(꺼낸 그림은 다시 보내지 않음) · 고른 1장은 갈래 물음 · 얼굴 가리기 거쳐 올림`, async () => {
+      const page = await newPage(width);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn() } });
+      // 같이 둔 pdf.js 가 바깥으로 요청하지 않는지(이 사이트 · 가짜 Supabase 밖 요청 0)
+      const outside = [];
+      const own = [new URL(site).host, new URL(supabaseOrigin(ref)).host];
+      page.on('request', (q) => {
+        const u = new URL(q.url());
+        if (/^https?:$/.test(u.protocol) && !own.includes(u.host)) outside.push(q.url());
+      });
+      await page.goto(`${site}/admin/make-from/`);
+      await page.locator('[data-mf-stage="input"]').waitFor();
+      await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 독서 행사.pdf', mimeType: 'application/pdf', buffer: pdfBytes });
+      await page.locator('[data-mf-chosen="pdf"]').waitFor({ timeout: 60_000 });
+      const line = page.locator('[data-mf-doc-pics]');
+      assert.equal(await line.getAttribute('data-mf-doc-pics'), '2');
+      assert.ok(await page.evaluate(() => performance.getEntriesByType('resource').some((e) => e.name.includes('/admin/vendor/pdfjs/6.5.438/pdf.worker.min.mjs'))), '같이 둔 pdf.js 일꾼을 받지 않음');
+      assert.deepEqual(outside, [], '바깥 요청');
+      assert.match(await line.textContent(), /^PDF 속 그림 2장을 꺼냈습니다\. PDF 는 그대로 AI 가 읽고, .* 뺀 것: 아주 작은 그림\(기호 · 선\) 1장\.$/);
+      await shot(page, `pdf-pics-chosen-${width}.png`);
+      await checkScreen(page, `PDF 그림 꺼냄 ${width}`, width);
+      await page.locator('[data-mf-read]').click();
+      await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
+      if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+      await page.locator('[data-mf-stage="kind"]').waitFor();
+      const sent = fnCalls(log);
+      assert.equal(sent.length, 1);
+      // 지금 판(파일 하나): PDF 한 개만 — 꺼낸 그림은 보내지 않는다
+      assert.equal(sent[0].body.source, 'pdf');
+      assert.equal(sent[0].body.file.mime, 'application/pdf');
+      assert.equal(sent[0].body.files, undefined);
+      await page.locator('[data-mf-keep]').click();
+      await page.locator('[data-mf-stage="check"]').waitFor();
+      // 노란 칸 · 빠진 칸은 모두 확인 · 나중에(pickKind 와 같이)
+      if (await page.locator('[data-mf-ok-all]').count()) await page.locator('[data-mf-ok-all]').click();
+      for (let i = 0; i < 12 && (await page.locator('[data-mf-ok]:visible').count()); i++) await page.locator('[data-mf-ok]:visible').first().click();
+      for (let i = 0; i < 5 && (await page.locator('[data-mf-missing-later]:visible').count()); i++) await page.locator('[data-mf-missing-later]:visible').first().click();
+      await page.locator('[data-mf-next]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      const box = page.locator('[data-doc-pics]');
+      await box.waitFor();
+      assert.equal(await box.getAttribute('data-doc-pics'), '2');
+      assert.equal(await box.locator('img').count(), 2);
+      await shot(page, `pdf-pics-box-${width}.png`);
+      await box.locator('[data-doc-pic="0"]').check();
+      await box.locator('[data-doc-pics-use]').click();
+      await waitMask(page);
+      // 갈래를 모르는 그림(PDF 속 그림은 AI 에 보내지 않았다) — 가리기 창 맨 위에서 묻는다
+      assert.equal(await page.locator('[data-mask-kind]').count(), 1, 'PDF 속 그림에 갈래 물음이 없음');
+      assert.equal(uploads(log).length, 0, '가리기 전 올림');
+      await page.locator('[data-mask-kind-photo]').click();
+      await confirmMask(page);
+      await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 1 && !document.querySelector('.adm-photo[data-status="working"]'), null, { timeout: 60_000 });
+      assert.ok(uploads(log).length >= 1, '올리지 않음');
+      assert.equal(await page.locator('[data-doc-pics]').getAttribute('data-doc-pics'), '1');
     });
   }
 
