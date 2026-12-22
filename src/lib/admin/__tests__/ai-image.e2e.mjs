@@ -123,7 +123,7 @@ for (const width of [360, 1280]) {
     await result(page, 'used');
     const up = uploads(log);
     assert.equal(up.length, 1);
-    assert.match(up[0].search, /\/object\/media\/songdo\/posts\/2026\/[0-9a-f-]{36}\.webp$/);
+    assert.match(up[0].search, /\/object\/media\/songdo\/posts\/2026\/ai-[0-9a-f-]{36}\.webp$/);
     await page.getByRole('button', { name: '임시저장' }).click();
     await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
     const patch = log.find((l) => l.method === 'PATCH' && l.table === 'posts');
@@ -216,7 +216,7 @@ for (const width of [360, 1280]) {
     await result(page, 'used');
     const up = uploads(log);
     assert.equal(up.length, 1);
-    assert.match(up[0].search, /\/object\/media\/songdo\/posts\/2026\/[0-9a-f-]{36}\.webp$/);
+    assert.match(up[0].search, /\/object\/media\/songdo\/posts\/2026\/ai-[0-9a-f-]{36}\.webp$/);
     const file = [...log.files.values()][0];
     assert.equal(file.type, 'image/webp');
     assert.equal(file.bytes.subarray(8, 12).toString('latin1'), 'WEBP');
