@@ -19,6 +19,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AI_FUNCTION, AI_WAIT_MS, maskMemo, noAnswers, readResponse, type AiResult, type AskItem, type NameAnswers } from './ai-write.ts';
 import type { LookAnswer, LookQuestion } from './ai-look.ts';
 import { emptyCard, type NlCardIn, type NlInput } from './editor/newsletter.ts';
+import { isImageRef } from '../post-body.ts';
 
 type Rec = Record<string, unknown>;
 const obj = (v: unknown): Rec => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : {});
@@ -221,6 +222,26 @@ export async function callNl(supabase: SupabaseClient, request: NlAiRequest, wai
  * AI 문장을 소식지 자료에 넣기: 기존 카드는 제목 · 설명만, 새 소식은 카드를 더한다(15개까지 — 넘는 소식은 넣지 않고 수를 돌려준다).
  * 서버가 같은 카드를 두 번 보내면 처음 것만 쓴다. 기간 · 대상 · 표 · 매월 사용은 바꾸지 않는다.
  */
+/**
+ * [이 문장 쓰기]의 머리말: AI 머리말로 바꾸되, 이미 넣어 둔 사진 줄([이미지 n] — 사진 칸 [본문에 넣기])은 잃지 않게 머리말 뒤에 그대로 둔다
+ * (붙어 있던 줄은 붙인 채로 — 사진 묶음 · 따로 놓기가 바뀌지 않게). PR #315 채점 −2.
+ */
+export function introWithImages(intro: string, body: string): { body: string; kept: number } {
+  const groups: string[][] = [];
+  let run: string[] = [];
+  for (const line of body.split(/\r?\n/)) {
+    if (isImageRef(line.trim())) run.push(line.trim());
+    else if (run.length) {
+      groups.push(run);
+      run = [];
+    }
+  }
+  if (run.length) groups.push(run);
+  const text = intro.trim();
+  const tail = groups.map((g) => g.join('\n')).join('\n\n');
+  return { body: tail ? (text ? `${text}\n\n${tail}` : tail) : text, kept: groups.reduce((n, g) => n + g.length, 0) };
+}
+
 export function applyNews(input: NlInput, news: readonly NlNews[]): { input: NlInput; changed: number; added: number; dropped: number } {
   const cards: NlCardIn[] = input.cards.map((c) => ({ ...c }));
   const used = new Set<number>();
@@ -283,10 +304,12 @@ export const NL_AI_TEXT = {
   useNames: '이름이 아닙니다 — 이 문장 쓰기',
   used: (c: number, a: number) => `머리말과 소식 카드 ${c + a}개(${a ? `새 카드 ${a}개 포함` : '기존 카드'})에 넣었습니다. 아래 칸에서 고칠 수 있습니다.`,
   dropped: (n: number) => `카드가 15개를 넘어 소식 ${n}개는 넣지 않았습니다.`,
+  /** 머리말 칸에 넣어 둔 사진 줄을 남겼다(introWithImages) */
+  keptImages: (n: number) => `머리말 칸의 사진 줄 ${n}개([이미지 n])는 머리말 뒤에 그대로 두었습니다.`,
   rejected: '자동 검사에 걸려 넣지 않았습니다. [다시 만들기]를 누르거나 머리말 · 카드 설명을 직접 쓰세요.',
   names: (w: string) => `이름일 수 있는 낱말이 있습니다: ${w}. 이름이면 [다시 만들기]를, 이름이 아니면 아래 단추를 누르세요.`,
   off: 'AI 소식 문장을 지금 쓸 수 없습니다. 머리말 · 카드 설명을 직접 쓰세요.',
   confirm: '이름일 수 있는 낱말에 먼저 답해 주세요. 답한 뒤 [AI 로 소식 문장 만들기]를 다시 누르세요.',
   introField: '머리말',
-  introHelp: '소식지 맨 위 인사 문단입니다. AI 문장을 쓰면 여기에 들어갑니다. 날짜는 쓰지 않습니다.',
+  introHelp: '소식지 맨 위에 보이는 첫 문단입니다. 이번 달 소식을 두세 문장으로 씁니다. [이 문장 쓰기]를 누르면 AI 문장으로 바뀌고, 넣어 둔 사진 줄([이미지 n])은 그대로 남습니다. 날짜는 쓰지 않습니다.',
 } as const;

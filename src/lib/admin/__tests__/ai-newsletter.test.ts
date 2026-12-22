@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NL_AI_LIMITS, applyNews, buildNlRequest, nlAnswers, nlHasMaterial, readNlResponse } from '../ai-newsletter.ts';
+import { NL_AI_LIMITS, NL_AI_TEXT, applyNews, buildNlRequest, introWithImages, nlAnswers, nlHasMaterial, readNlResponse } from '../ai-newsletter.ts';
 import { emptyCard, emptyNl, type NlInput } from '../editor/newsletter.ts';
 
 const input = (): NlInput => ({
@@ -70,4 +70,13 @@ test('카드에 넣기: 기존 카드는 제목 · 설명만(기간 · 매월 �
   assert.equal(r.input.cards[1].title, '[가짜] 새 소식');
   const full = { ...input(), cards: Array.from({ length: 15 }, () => emptyCard()) };
   assert.deepEqual(applyNews(full, [{ card: null, title: 'a', desc: 'b' }]).dropped, 1);
+});
+
+test('introWithImages: [이 문장 쓰기]는 머리말 글만 바꾸고 넣어 둔 사진 줄([이미지 n])은 붙어 있던 그대로 남긴다(PR #315 채점 −2)', () => {
+  assert.deepEqual(introWithImages(' 새 머리말 ', '옛 머리말\n\n[이미지 1]\n[이미지 2 3]\n가운데 글\n[이미지 4]'), { body: '새 머리말\n\n[이미지 1]\n[이미지 2 3]\n\n[이미지 4]', kept: 3 });
+  assert.deepEqual(introWithImages('새 머리말', '손으로 쓴 글'), { body: '새 머리말', kept: 0 });
+  assert.deepEqual(introWithImages('새 머리말', ''), { body: '새 머리말', kept: 0 });
+  assert.deepEqual(introWithImages('새 머리말', '[이미지 1]\r\n'), { body: '새 머리말\n\n[이미지 1]', kept: 1 });
+  assert.doesNotMatch(NL_AI_TEXT.introHelp, /인사/, '서버는 인사말을 쓰지 않는다');
+  assert.equal(NL_AI_TEXT.keptImages(2), '머리말 칸의 사진 줄 2개([이미지 n])는 머리말 뒤에 그대로 두었습니다.');
 });

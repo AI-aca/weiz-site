@@ -199,7 +199,8 @@ const probeCalls = (log) => log.filter((l) => l.method === 'FN' && l.table === '
 /** [자료 읽기] — 짧은 글자 자료면 먼저 뜨는 "빠진 것만 알려 주세요" 상자는 [이대로 읽기]로 지난다 */
 async function readOn(page) {
   await page.locator('[data-mf-read]').click();
-  await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-ai-ask="input"], [data-mf-error]:not([hidden])').first().waitFor();
+  // 읽기(사진 줄이기 · 얼굴 찾기 · 가짜 AI)는 PC 가 바쁘면 30초를 넘기도 한다(PR #315 채점 −1 — 1280 ③ 소식지 시간 초과)
+  await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-ai-ask="input"], [data-mf-error]:not([hidden])').first().waitFor({ timeout: 60_000 });
   if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
 }
 const draftText = (page) =>
@@ -1135,7 +1136,7 @@ test('360px ③ 넣지 않은 표 · 줄(extra): [글에 넣기]로 그 표 끝 
   assert.deepEqual(await rowsOf(), [12, 12, 20], '빼면 원래대로');
   for (let i = 0; i < 20 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
   await page.locator('[data-mf-next]').click();
-  await page.locator('[data-write-step="info"]').waitFor();
+  await page.locator('[data-write-step="info"]').waitFor({ timeout: 60_000 });
 });
 
 test('360px ③ 빠진 필수 칸: 한 번만 묻고 [칸에 넣기]면 사람이 쓴 값(노란 칸 아님) · [나중에 넣기]면 다시 묻지 않음', async () => {
@@ -1188,8 +1189,9 @@ for (const width of [360, 1280]) {
     if (await all.count()) await all.click();
     for (let i = 0; i < 20 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
     await page.locator('[data-mf-next]').click();
-    await page.locator('[data-write-step="info"]').waitFor();
-    await page.waitForTimeout(800);
+    await page.locator('[data-write-step="info"]').waitFor({ timeout: 60_000 });
+    // 보관본은 화면이 그린 뒤 저장된다 — 정해진 800ms 대신 들어올 때까지 기다린다(PR #315 채점 −1)
+    await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('weiz.admin.draft') && localStorage.getItem(k).includes('"template":"newsletter"')), null, { timeout: 30_000 });
     const kept = await draftText(page);
     assert.ok(kept.includes('"template":"newsletter"') && kept.includes('2027-03') && kept.includes('새 학기 개강'), kept.slice(0, 400));
     assert.ok(!kept.includes('가짜 응답 센터 일정 안내'), 'AI 제목이 소식지에 들어감');
@@ -1537,7 +1539,7 @@ const missingKeys = (page) => page.locator('[data-mf-missing] [data-mf-missing-f
 async function toWrite(page) {
   for (let i = 0; i < 20 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
   await page.locator('[data-mf-next]').click();
-  await page.locator('[data-write-step="info"]').waitFor();
+  await page.locator('[data-write-step="info"]').waitFor({ timeout: 60_000 });
 }
 
 /** 글 만들기 화면 일반 공지 알림 상자 값(알림 종류 · 시작 날짜 · 대상) */
@@ -2032,10 +2034,15 @@ for (const width of [360, 1280]) {
     assert.equal(await result.locator('[data-nl-ai-intro]').textContent(), NL_INTRO);
     assert.equal(await result.locator('[data-nl-ai-card="new"]').count(), 1);
     await shot(page, `61-nl-draft-${width}.png`);
+    // 머리말 칸에 먼저 쓴 글과 사진 줄이 있으면: 글은 AI 머리말로 바뀌고 사진 줄은 남는다(PR #315 채점 −2)
+    await page.locator('textarea[data-nl-intro]').fill('[가짜] 손으로 쓴 머리말\n\n[이미지 1]');
     await page.locator('[data-nl-ai-use]').click();
     await page.locator('[data-nl-ai-note]').waitFor();
-    assert.match(await page.locator('[data-nl-ai-note]').textContent(), /^머리말과 소식 카드 1개\(새 카드 1개 포함\)에 넣었습니다\./);
-    assert.equal(await page.locator('textarea[data-nl-intro]').inputValue(), NL_INTRO);
+    assert.match(await page.locator('[data-nl-ai-note]').textContent(), /^머리말과 소식 카드 1개\(새 카드 1개 포함\)에 넣었습니다\..* 머리말 칸의 사진 줄 1개\(\[이미지 n\]\)는 머리말 뒤에 그대로 두었습니다\.$/);
+    assert.equal(await page.locator('textarea[data-nl-intro]').inputValue(), `${NL_INTRO}\n\n[이미지 1]`);
+    // 넘겨받은 자료 글 · 사진 후보는 화면 메모리에만 — 소식지도 다른 틀과 같이 알리고 떠나기 전에 묻는다(handoffHeld 의 소식지 예외 뺌)
+    assert.equal(await page.locator('[data-write-handoff-keep]').count(), 1);
+    assert.equal(await page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; }), true, '떠나기 전에 묻지 않음');
     // 사진 후보 → 소식지 사진 칸에서 가리기를 거쳐야만 올라감
     const pics = page.locator('[data-doc-pics]');
     await pics.locator('[data-doc-pic="0"]').check();
@@ -2050,7 +2057,7 @@ for (const width of [360, 1280]) {
     await page.getByText('임시저장했습니다', { exact: false }).first().waitFor();
     const saved = log.filter((l) => l.table === 'posts' && (l.method === 'POST' || l.method === 'PATCH')).at(-1).body;
     assert.equal(saved.template, 'newsletter');
-    assert.equal(saved.body, NL_INTRO);
+    assert.equal(saved.body, `${NL_INTRO}\n\n[이미지 1]`);
     assert.equal(saved.images.length, 1);
     assert.deepEqual(saved.template_data.photo_checks.map((c) => c.url), saved.images.map((i) => i.url), '가림 기록');
     assert.ok(saved.template_data.cards.some((c) => c.title === NL_NEWS.title && c.desc === NL_NEWS.desc), JSON.stringify(saved.template_data.cards));

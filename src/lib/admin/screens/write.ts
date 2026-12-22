@@ -155,7 +155,7 @@ import {
   MAKE_TEXT,
 } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
-import { NL_AI_LIMITS, NL_AI_TEXT, applyNews, buildNlRequest, callNl, nlAnswers, nlHasMaterial, type NlResult, type NlStep } from '../ai-newsletter';
+import { NL_AI_LIMITS, NL_AI_TEXT, applyNews, buildNlRequest, callNl, introWithImages, nlAnswers, nlHasMaterial, type NlResult, type NlStep } from '../ai-newsletter';
 import {
   LOOK_TEXT,
   LOOK_ASK_HELP_ID,
@@ -803,7 +803,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
    * 넘겨받은 자료 글([AI 에게 전할 말]) · 사진 후보는 화면 메모리에만 있다(기기 보관본 · 임시저장에 넣지 않는 메모 원칙) — 새로 고치거나 떠나면 사라진다.
    * 남아 있는 동안 주요 정보 맨 위에 한 줄 알리고, 새로 고치거나 떠나려 하면 브라우저가 한 번 묻는다(채점 #309 −3). 확인 요청을 보낸 뒤 · 소식지(사진 칸 없음)는 묻지 않는다.
    */
-  const handoffHeld = (): boolean => !afterRequest && !isNl() && (docPics.some((p) => !p.bad) || Boolean(handoff?.memo && ai.memo.trim()));
+  // 소식지도 사진 후보 · 넘겨받은 자료 글(AI 소식 문장 자료)을 화면 메모리에만 두므로 같이 안내하고 떠나기 전에 묻는다(PR #315 — !isNl() 뺌)
+  const handoffHeld = (): boolean => !afterRequest && (docPics.some((p) => !p.bad) || Boolean(handoff?.memo && ai.memo.trim()));
   if (handoff && (handoff.memo || docPics.length))
     window.addEventListener('beforeunload', (e) => {
       if (!handoffHeld()) return;
@@ -2272,7 +2273,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // AI 꺼짐(F1): AI 를 붙인 틀은 맨 위에 한 번 — 직접 쓰기로 작성한다
     if (aiOff && hasMake(state.template)) form.append(aiOffBox(isAdm() ? AI_OFF_TEXT.writeAdmission : AI_OFF_TEXT.write));
     if (handoffNote) form.append(h('p', { class: 'adm-return-box', role: 'note', 'data-write-handoff-note': '' }, handoffNote));
-    if (handoffHeld()) form.append(h('p', { class: 'adm-help', role: 'note', 'data-write-handoff-keep': '' }, HANDOFF_KEEP_TEXT));
+    if (handoffHeld()) form.append(handoffKeepLine());
     // 자료로 만들기 고리(B2 · B3): 틀 고르기를 건너뛰는 AI 틀(입시정보 · ?template= 로 연 수업 살펴보기 · 학습노트 · 이모저모)에도 새 글이면 맨 위에
     const mfKind = row || aiOff || handoff ? null : isMisc(state.template) ? 'center_misc' : state.template === 'class_look' || state.template === 'study_note' || state.template === 'admission_info' ? state.template : null;
     if (mfKind)
@@ -2911,8 +2912,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (!r || r.kind !== 'draft' || r.state === 'rejected' || !nl) return;
     const put = applyNews(nl.value(), r.news);
     state.templateData = { ...(state.templateData && typeof state.templateData === 'object' ? (state.templateData as Record<string, unknown>) : {}), ...nlData(put.input) };
-    state.body = r.intro.trim();
-    nlAi.note = [NL_AI_TEXT.used(put.changed, put.added), put.dropped ? NL_AI_TEXT.dropped(put.dropped) : ''].filter(Boolean).join(' ');
+    // 머리말은 AI 문장으로 바꾸되 넣어 둔 사진 줄([이미지 n])은 남긴다(PR #315 채점 −2)
+    const intro = introWithImages(r.intro, state.body);
+    state.body = intro.body;
+    nlAi.note = [NL_AI_TEXT.used(put.changed, put.added), intro.kept ? NL_AI_TEXT.keptImages(intro.kept) : '', put.dropped ? NL_AI_TEXT.dropped(put.dropped) : ''].filter(Boolean).join(' ');
     nlAi.result = null;
     changed();
     draw();
@@ -3130,6 +3133,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
 
   // ── 2. 주요 정보 — 소식지(시안 op-newsletter). 제목 · 본문 · 사진 칸 없음(제목 · 요약은 자료에서 만든다).
+  /** 넘겨받은 자료 · 사진 후보가 화면 메모리에만 있다는 한 줄(handoffHeld — 소식지 · 다른 틀 같은 줄) */
+  function handoffKeepLine(): HTMLElement {
+    return h('p', { class: 'adm-help', role: 'note', 'data-write-handoff-keep': '' }, HANDOFF_KEEP_TEXT);
+  }
+
   function drawNewsletterInfo(form: HTMLFormElement, focusField?: string): void {
     // 센터: 센터 1곳만 맡은 센터 관리자는 그 센터(고정 글자), 총괄 · 여러 센터를 맡은 센터 관리자는 고른다(소식지는 센터마다 — 통합 없음)
     let centerField: HTMLElement;
@@ -3184,6 +3192,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       loadPrev: loadPrevNewsletter,
     });
     if (handoffNote) form.append(h('p', { class: 'adm-return-box', role: 'note', 'data-write-handoff-note': '' }, handoffNote));
+    if (handoffHeld()) form.append(handoffKeepLine());
     form.append(nl.el);
     // AI 소식 문장 · 머리말 · 사진 칸(원장님 요구 2026-12-22). AI 가 꺼져 있으면 AI 칸 없이 직접 쓴다
     const intro = nlIntroBox();
