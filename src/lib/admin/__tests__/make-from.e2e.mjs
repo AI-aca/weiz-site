@@ -1250,7 +1250,8 @@ for (const width of [360, 1280]) {
       await page.locator('[data-mf-rekind]').click();
       await stage(page, 'kind');
       await page.locator('[data-mf-other] summary').click();
-      await page.locator('[data-mf-pass="센터 이모저모"]').click();
+      // ② 센터 이모저모는 PR #321 부터 글 만들기(사진 글 길)로 간다 — 제목 · 본문 글자를 넘기는 센터 이야기 길은 내신분석으로 본다
+      await page.locator('[data-mf-pass="내신분석"]').click();
       await page.waitForURL(/\/admin\/stories\/#new$/);
       await page.locator('[data-post-form]').waitFor();
       const body = await page.locator('textarea[data-field="body"]').inputValue();
