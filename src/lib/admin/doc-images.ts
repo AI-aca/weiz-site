@@ -264,7 +264,8 @@ export async function extractDocImages(input: Uint8Array, format: 'docx' | 'hwpx
 }
 
 /** 사진 후보가 넘어가지 않는 곳(사진 칸이 없거나 다른 화면에서 쓰는 종류) — 안내가 언제나 사실과 맞게(#293 채점 막힘) */
-export const DOC_PHOTO_NOT_TO = '사진 칸이 없는 소식지와 글자만 넘기는 [센터 이야기로 넘기기]로는 넘어가지 않습니다';
+// 소식지도 사진 칸이 생겼다(원장님 요구 2026-12-22 "사진도 필요하면 알아서") — 넘어가지 않는 길은 글자만 넘기는 [센터 이야기로 넘기기] 하나
+export const DOC_PHOTO_NOT_TO = '글자만 넘기는 [센터 이야기로 넘기기]로는 넘어가지 않습니다';
 
 /** 화면 한 줄: 꺼낸 그림 · 뺀 것 */
 export function docImagesLine(r: DocImagesResult): string {

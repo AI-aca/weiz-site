@@ -1977,6 +1977,62 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     cursor: pointer;
   }
 
+  /* 소식지 AI 소식 문장(screens/write.ts nlAiSection — 원장님 요구 2026-12-22) */
+  .adm-nl-ai__out > * + * {
+    margin-top: 12px;
+  }
+
+  .adm-nl-ai__q {
+    margin-top: 16px;
+  }
+
+  .adm-nl-ai__qt,
+  .adm-nl-ai__nt {
+    margin: 0;
+    font-weight: 600;
+  }
+
+  .adm-nl-ai__choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0;
+  }
+
+  .adm-nl-ai__skip {
+    margin: 8px 0 0;
+  }
+
+  .adm-nl-ai__label {
+    margin: 12px 0 4px;
+    font-size: 13px;
+    color: var(--c-muted);
+  }
+
+  .adm-nl-ai__intro {
+    margin: 0;
+    white-space: pre-line;
+  }
+
+  .adm-nl-ai__news {
+    display: grid;
+    gap: 12px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .adm-nl-ai__news > li {
+    padding: 12px;
+    border: 1px solid var(--c-line);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .adm-nl-ai__news > li > p {
+    margin: 0;
+  }
+
   /* 사진 여러 장(editor/photos.ts) */
   .adm-photos {
     display: grid;
