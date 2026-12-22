@@ -18,6 +18,8 @@
  * 막이(부르기 전마다): 한 판(위) · 한 건 1번 · 누적(이 장부) · "누적 어림 + 다음 한 번 상한($0.35) > 비용 멈춤 값". 값은 lib.mjs limitsFor 한 곳.
  *   되묻기(학습노트 물음)가 나오면 "모두 건너뛰고 짧게 만들기"는 호출 1번이 더 들어 한 건 1번을 넘으므로 부르지 않고 그 건을 멈추고 알린다
  *   (물음은 결과에 남긴다). 한 판 · 누적 · 비용 막이에 걸리면 판 전체를 멈춘다.
+ *   소식지(L1 · L2)는 다르다: 실제 AI 는 첫 걸음에서 늘 물음을 내므로(12-22 기록) 답 걸음(answers)까지 한 건 2번 부른다(lib.mjs caseMaxFor ·
+ *   nlAnswersBody — 답은 묶음 answers, 없으면 null = 건너뜀). 한 판 상한의 "고른 건" 몫도 소식지는 2번으로 센다(planCalls).
  * 장부(판 이름별 — 수업 살펴보기 장부와 따로): 부르기 "전에" 한 줄 예약(pending · $0.35)하고 끝난 뒤 토큰을 채운다. 끊긴 예약 줄은
  *   다음 실제 실행 시작에 그 글의 ai_runs 로 채우거나 "토큰 미확인($0.35)"으로 남긴다. 끝나지 않은 건은 새 임시 글로 시작한다(앞 글은 남김).
  * 동시 실행 잠금: 실제 판은 장부 폴더에 live.lock 을 만든 뒤 장부를 읽고, 끝나면(실패해도) 지운다. 파일이 이미 있으면 시작하지 않는다(끊겨 남은 잠금은 사람이 확인 뒤 지움).
@@ -32,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { MODEL } from '../../supabase/functions/ai-write/config.ts';
 import { estimateCost, hasValidPrice, ledgerRound, ledgerSync, priceFor, reserveCall, resolvePending, settleCall } from '../class-look-trial/lib.mjs';
 import { CENTER_ID, checkFixtures, FIXTURES, PHOTO_TEMPLATES, photoName, photoSize } from './fixtures.mjs';
-import { buildRequest, CALL_MAX_USD, callsArg, caseMarkdown, costArg, countsAsAiCall, draftOf, guard, judge, limitsFor, REVERT_LIST, roundMarkdown, roundPlan } from './lib.mjs';
+import { buildRequest, CALL_MAX_USD, callsArg, caseMarkdown, caseMaxFor, costArg, countsAsAiCall, draftOf, guard, judge, limitsFor, nlAnswersBody, planCalls, REVERT_LIST, roundMarkdown, roundPlan } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 /** 실제 판의 묶음 · 장부 · 상태 자리(한 곳 — 수업 살펴보기 장부 ~/weiz-qa/class-look-fixtures 와 따로) */
@@ -146,7 +148,7 @@ export async function main(argv, deps = {}) {
   const fixtures = checkFixtures(deps.fixtures ?? FIXTURES);
   const centerId = deps.centerId ?? CENTER_ID;
   const plan = roundPlan(fixtures, o.only);
-  const limits = limitsFor({ selected: plan.length, maxCalls: o.maxCalls, totalMax: o.totalMax, costStop: o.costStop });
+  const limits = limitsFor({ selected: planCalls(plan), maxCalls: o.maxCalls, totalMax: o.totalMax, costStop: o.costStop });
   const missing = plan.filter((p) => PHOTO_TEMPLATES.includes(p.template) && !existsSync(photoFile(o.dir, p.fx))).map((p) => p.fx);
   if (missing.length && !o.allowMissing) {
     console.error(`그리지 않은 사진 ${missing.length}장(${missing.join(', ')}) — node scripts/ai-trial/photos.mjs 로 그린 뒤 다시(가짜 판만 --allow-missing-photos)`);
@@ -206,7 +208,7 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
 
     /** 서버 한 번 부르기. 막이에 걸리면 null(판 막이는 stopped, 건 막이는 rep.stopped) */
     const call = async (rep, label, body) => {
-      const g = guard({ ...totals, caseCalls: rep.aiCalls }, limits);
+      const g = guard({ ...totals, caseCalls: rep.aiCalls, caseMax: caseMaxFor(rep.template) }, limits);
       if (!g.ok) {
         if (g.scope === 'run') stopped = g.why;
         else rep.stopped = g.why;
@@ -361,7 +363,15 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
         res = await call(rep, '호출 1(이름 답)', rep.sent);
       }
       // 되묻기: "모두 건너뛰고 짧게 만들기"는 answers 걸음 한 번 더 — 막이(한 건 1번)가 부르기 전에 막는다
-      if (res && res.kind === 'questions') {
+      if (res && res.kind === 'questions' && f.template === 'newsletter' && Array.isArray(res.questions)) {
+        // 소식지: 첫 걸음은 늘 물음(12-22 실제 기록) — 묶음 답(없으면 건너뜀)으로 답 걸음을 부른다(한 건 2번까지 — caseMaxFor)
+        rep.questions = res.questions.map((q) => String(q.text ?? ''));
+        const ansBody = nlAnswersBody(rep.sent, res.questions, f);
+        rep.answered = ansBody.data.answers.map((a) => a.answer);
+        const r2 = await call(rep, '호출 2(소식지 답 걸음)', ansBody);
+        if (r2) res = r2;
+        else rep.notes.push('소식지 물음이 나옴 — 답 걸음은 막이에 걸려 부르지 않음(물음은 결과에 남김)');
+      } else if (res && res.kind === 'questions') {
         const answers = res.questions.map((q) => ({ id: q.id, question: q.text, answer: null }));
         const skipBody = { ...req(), step: 'answers', data: { ...req().data, facts: res.facts ?? [], answers } };
         const r2 = await call(rep, '호출 2(모두 건너뛰고 짧게 만들기)', skipBody);

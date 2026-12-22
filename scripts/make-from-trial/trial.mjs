@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeBackend } from './backend-local.mjs';
 import { CENTER_DEFAULT, runExtract, Stopped, writeRequest } from './flow.mjs';
-import { checkFixtures, checkState, costOf, DOCX_MAX_NOW, judge, LIVE_RULES, mayCall, openRound, readPrice, reportText, reserve, roundPlan, settle, tally, upperOf } from './lib.mjs';
+import { checkFixtures, checkState, costKindOf, costOf, imageMime, DOCX_MAX_NOW, judge, LIVE_RULES, mayCall, openRound, readPrice, reportText, reserve, roundPlan, settle, tally, upperOf } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 /** 실제 판 누적 기록(고정 경로 — 묶음 폴더 밖) */
@@ -86,7 +86,7 @@ export async function runTrial(o, { backend, stateFile = STATE_FILE, persist = b
   const byId = Object.fromEntries(checkFixtures(index.fixtures, answers).map((f) => [f.id, f]));
   const ids = index.fixtures.map((f) => f.id).filter((id) => !o.only || o.only.includes(id));
   if (ids.length === 0) throw new Error('고른 묶음이 없습니다');
-  const plan = roundPlan(ids);
+  const plan = roundPlan(ids, (id) => costKindOf(byId[id]));
   const pricesFile = o.prices ?? path.join(o.fixtures, 'prices.json');
   const price = readPrice(existsSync(pricesFile) ? await readJson(pricesFile) : null);
   const at = new Date().toISOString();
@@ -149,7 +149,9 @@ export async function runTrial(o, { backend, stateFile = STATE_FILE, persist = b
     };
     let made;
     try {
-      made = await runExtract({ fx, answer: answers[step.id], bytes: new Uint8Array(await readFile(path.join(o.fixtures, fx.file))), docxMax: o.docxMax, call });
+      const extras = [];
+      for (const x of fx.extra ?? []) extras.push({ mime: imageMime(x), bytes: new Uint8Array(await readFile(path.join(o.fixtures, x))) });
+      made = await runExtract({ fx, answer: answers[step.id], bytes: new Uint8Array(await readFile(path.join(o.fixtures, fx.file))), docxMax: o.docxMax, call, extras });
     } catch (e) {
       if (!(e instanceof Stopped)) throw e;
       run.stopped = e.message;
@@ -171,6 +173,8 @@ export async function runTrial(o, { backend, stateFile = STATE_FILE, persist = b
       guide: made.guide ?? null,
       status: made.status,
       sent: made.sent,
+      filesSent: made.filesSent ?? 0,
+      imageKinds: made.imageKinds ?? [],
       notes: made.notes,
       calls: made.calls,
       checks,
@@ -215,6 +219,7 @@ async function main() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
   main().catch((e) => {
-    console.error(e instanceof Error ? e.message : e);
+    // 오류는 첫 줄만(요청 · 응답 · 비밀 값이 여러 줄로 따라 나오지 않게)
+    console.error(String(e instanceof Error ? e.message : e).split(/\r?\n/)[0].slice(0, 200));
     process.exitCode = 2;
   });

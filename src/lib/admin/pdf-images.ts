@@ -23,7 +23,12 @@ export const PDF_IMAGE_LIMITS = {
   maxEdge: 3000,
   /** 꺼내기 전체 기다림(넘으면 그때까지 꺼낸 것만) */
   waitMs: 30_000,
+  /** 화소를 옮기는 한 덩이(이만큼 옮기고 화면 줄에 한 번 양보 — 큰 그림에서 화면이 멈추지 않게, 채점 #319 −1) */
+  chunkPx: 400_000,
 } as const;
+
+/** 화면 줄에 한 번 양보(누르기 · 그리기가 끼어들 틈) */
+const yieldToScreen = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 interface PdfImageObj {
   width: number;
@@ -89,18 +94,27 @@ async function toJpeg(img: PdfImageObj): Promise<Uint8Array | null> {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (img.bitmap) ctx.drawImage(img.bitmap, 0, 0, canvas.width, canvas.height);
   else if (img.data && (img.kind === 2 || img.kind === 3)) {
-    const rgba = new Uint8ClampedArray(img.width * img.height * 4);
+    // 줄 덩이마다 옮겨 그리고 양보한다(한 번에 옮기면 큰 그림에서 화면이 멈춤)
+    const data = img.data;
     const step = img.kind === 3 ? 4 : 3;
-    for (let i = 0, j = 0; j < rgba.length; i += step, j += 4) {
-      rgba[j] = img.data[i];
-      rgba[j + 1] = img.data[i + 1];
-      rgba[j + 2] = img.data[i + 2];
-      rgba[j + 3] = step === 4 ? img.data[i + 3] : 255;
-    }
     const src = document.createElement('canvas');
     src.width = img.width;
     src.height = img.height;
-    src.getContext('2d')?.putImageData(new ImageData(rgba, img.width, img.height), 0, 0);
+    const sctx = src.getContext('2d');
+    if (!sctx) return null;
+    const rows = Math.max(1, Math.floor(PDF_IMAGE_LIMITS.chunkPx / img.width));
+    for (let y = 0; y < img.height; y += rows) {
+      const h = Math.min(rows, img.height - y);
+      const rgba = new Uint8ClampedArray(img.width * h * 4);
+      for (let i = y * img.width * step, j = 0; j < rgba.length; i += step, j += 4) {
+        rgba[j] = data[i];
+        rgba[j + 1] = data[i + 1];
+        rgba[j + 2] = data[i + 2];
+        rgba[j + 3] = step === 4 ? data[i + 3] : 255;
+      }
+      sctx.putImageData(new ImageData(rgba, img.width, h), 0, y);
+      if (y + rows < img.height) await yieldToScreen();
+    }
     ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
     src.width = src.height = 0;
   } else return null;
@@ -118,6 +132,8 @@ export async function extractPdfImages(input: Uint8Array): Promise<DocImagesResu
   const extra = { tiny: 0, format: 0, many: 0 };
   let task: { destroy(): Promise<void> } | null = null;
   let stop = false;
+  let seenPages = 0;
+  let pagesLeft = 0;
   const work = (async () => {
     const pdfjs = await loadPdfJs();
     const t = pdfjs.getDocument({ data: input.slice(), isEvalSupported: false, disableFontFace: true, useSystemFonts: false, stopAtErrors: false });
@@ -125,15 +141,17 @@ export async function extractPdfImages(input: Uint8Array): Promise<DocImagesResu
     const doc = await t.promise;
     const seen = new Set<string>();
     const pages = Math.min(doc.numPages, PDF_IMAGE_LIMITS.pages);
-    for (let n = 1; n <= pages && !stop; n++) {
+    // 후보 상한을 채우면 그 쪽까지만 세고 뒤쪽은 훑지 않는다(채점 #319 권고 — 큰 PDF 에서 끝까지 훑지 않음)
+    for (let n = 1; n <= pages && !stop && found.length < DOC_IMAGE_LIMITS.count; n++) {
       const page = await doc.getPage(n);
       const ops = await page.getOperatorList();
+      seenPages = n;
       for (let k = 0; k < ops.fnArray.length && !stop; k++) {
         if (ops.fnArray[k] !== pdfjs.OPS.paintImageXObject) continue;
         const name = String(ops.argsArray[k]?.[0] ?? '');
         if (!name || seen.has(name)) continue;
         seen.add(name);
-        // 상한을 넘는 그림은 꺼내지 않고 센다
+        // 상한을 넘는 그림은 꺼내지 않고 센다(이 쪽 안에서만)
         if (found.length >= DOC_IMAGE_LIMITS.count) {
           extra.many++;
           continue;
@@ -150,9 +168,12 @@ export async function extractPdfImages(input: Uint8Array): Promise<DocImagesResu
         const bytes = await toJpeg(img);
         if (bytes) found.push({ name: `p${n}-${found.length + 1}.jpg`, bytes });
         else extra.format++;
+        // 그림 하나 바꿀 때마다 화면 줄에 양보
+        await yieldToScreen();
       }
       page.cleanup();
     }
+    if (found.length >= DOC_IMAGE_LIMITS.count) pagesLeft = Math.max(0, doc.numPages - seenPages);
   })();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -174,5 +195,9 @@ export async function extractPdfImages(input: Uint8Array): Promise<DocImagesResu
     void (task as { destroy(): Promise<void> } | null)?.destroy().catch(() => {});
   }
   const r = pickImages(found);
-  return { images: r.images, skipped: { format: r.skipped.format + extra.format, big: r.skipped.big, many: r.skipped.many + extra.many, tiny: r.skipped.tiny + extra.tiny } };
+  return {
+    images: r.images,
+    skipped: { format: r.skipped.format + extra.format, big: r.skipped.big, many: r.skipped.many + extra.many, tiny: r.skipped.tiny + extra.tiny },
+    ...(pagesLeft ? { pagesLeft } : {}),
+  };
 }

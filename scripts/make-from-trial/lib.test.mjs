@@ -10,6 +10,7 @@ import path from 'node:path';
 import {
   checkFixtures,
   checkState,
+  costKindOf,
   costOf,
   DEFAULT_PRICE,
   judge,
@@ -32,6 +33,7 @@ import { loadState, parseArgs, runTrial, saveState, STATE_FILE } from './trial.m
 import { fakeBackend } from './backend-local.mjs';
 import { runExtract, Stopped } from './flow.mjs';
 import { hwpx, hp, sec, t, tbl, tc } from '../../src/lib/admin/__tests__/hwp-fixtures.ts';
+import { docxWithPics } from '../../src/lib/admin/__tests__/doc-image-fixtures.ts';
 
 const BASE = { must: [], forbid: [], names: [], blank: [], p2: [], table: false, values: {} };
 const ANSWER = { ...BASE, kinds: ['event_notice'], must: ['센터 3층'], forbid: ['120명'], names: ['곽나래'], blank: ['ev.date'], values: { 'ev.place': '센터 3층 강의실' } };
@@ -535,4 +537,79 @@ test('한 판: 서버가 뺀 문장(dropped)은 자리 · 규칙만 기록한다
   const run = await runTrial(opts(dir), { backend: fakeBackend({ centerId: 'songdo' }), stateFile: state, log: () => {} });
   assert.deepEqual(run.rows[0].dropped, [{ where: 'points.0', rule: 'term_word' }]);
   assert.ok(!JSON.stringify(run.rows[0].dropped).includes('보충'));
+});
+
+// ── 문서 속 그림 · 올린 글자 그림 함께 보내기(원장님 요구 2026-12-22 — 화면 make-from-input.ts 와 같은 고르기) ──
+
+/** 가로 · 세로가 든 가짜 PNG(IHDR + 채움 — 크기 · 모양 고르기 시험용, 그림으로 열리지는 않는다) */
+function png(width, height, size = 24 * 1024) {
+  const b = new Uint8Array(size);
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(b.buffer).setUint32(16, width);
+  new DataView(b.buffer).setUint32(20, height);
+  for (let i = 24; i < size; i++) b[i] = (i * 7) & 0xff;
+  return b;
+}
+const DOC_LINES = ['[가짜] 봄 학기 반 안내', '중2 물리탐구 과학 화 18:00~20:00 3월 3일 개강'];
+const PIC_DOC = () => docxWithPics(DOC_LINES, [1, 2, 3, 4].map((n) => ({ file: `image${n}.png`, bytes: png(800 + n, 600) })).concat([{ file: 'icon.png', bytes: png(64, 64) }]));
+const capture = () => {
+  const be = fakeBackend({ centerId: 'songdo' });
+  const sent = [];
+  return { sent, call: async (req) => (sent.push(req), be.extract(req, { ...FAKE, images: [{ n: 1, kind: 'text' }, { n: 2, kind: 'photo' }] })) };
+};
+
+test('문서 속 그림: 묶음이 pics "drawn" 이면 글자 있을 만한 그림을 문서당 3장까지 files 로 함께 — 올린 글자 그림이 먼저, 그림 갈래를 남긴다', async () => {
+  const c = capture();
+  const fx = { id: 'F14', type: 'docx', title: '[가짜]', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pics: 'drawn' };
+  const poster = png(1200, 1700);
+  const m = await runExtract({ fx, answer: F2_ANSWER, bytes: PIC_DOC(), docxMax: 12000, call: c.call, extras: [{ mime: 'image/png', bytes: poster }] });
+  const req = c.sent[0];
+  assert.equal(req.source, 'docx');
+  assert.equal('file' in req, false);
+  assert.equal(req.files.length, 4, '올린 그림 1 + 문서 속 그림 3(작은 아이콘 · 넷째는 빠짐)');
+  assert.equal(req.files[0].data, Buffer.from(poster).toString('base64'), '사람이 넣은 그림이 먼저');
+  assert.ok(req.files.every((f) => f.mime === 'image/png'));
+  assert.equal(m.filesSent, 4);
+  assert.match(m.sent, /\+ 그림 4장/);
+  assert.ok(m.notes.some((n) => /문서 속 그림 5장 가운데 3장을 함께 보냄/.test(n)));
+  assert.deepEqual(m.imageKinds, ['text', 'photo', null, null]);
+});
+
+test('문서 속 그림: pics 표시가 없으면 보내지 않는다(이 도구는 얼굴 찾기가 없다) — 알림만, 글자만 보냄', async () => {
+  const c = capture();
+  const fx = { id: 'F14', type: 'docx', title: '[가짜]', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+  const m = await runExtract({ fx, answer: F2_ANSWER, bytes: PIC_DOC(), docxMax: 12000, call: c.call });
+  assert.equal('files' in c.sent[0], false);
+  assert.equal('file' in c.sent[0], false);
+  assert.ok(m.notes.some((n) => /얼굴 찾기가 없어 보내지 않음/.test(n)));
+  assert.equal(m.filesSent, 0);
+});
+
+test('올린 글자 그림: 사진 묶음 + extra 는 files[](차례 그대로), extra 가 없으면 지금처럼 file 하나', async () => {
+  const c = capture();
+  const main = png(1600, 1200);
+  const fx = { id: 'F15', type: 'png', title: '[가짜]', mime: 'image/png' };
+  await runExtract({ fx, answer: F2_ANSWER, bytes: main, docxMax: 12000, call: c.call, extras: [{ mime: 'image/png', bytes: png(900, 1270) }] });
+  assert.equal(c.sent[0].source, 'image');
+  assert.equal(c.sent[0].files.length, 2);
+  assert.equal(c.sent[0].files[0].data, Buffer.from(main).toString('base64'));
+  await runExtract({ fx, answer: F2_ANSWER, bytes: main, docxMax: 12000, call: c.call });
+  assert.equal(c.sent[1].files, undefined);
+  assert.equal(c.sent[1].file.mime, 'image/png');
+});
+
+test('묶음 검사 · 비용 종류: extra 는 files/ 아래 그림 5장까지, pics 는 "drawn" 을 워드 · 한글에만, 그림을 보내는 묶음은 B 상한', () => {
+  const base = { id: 'F14', title: '[가짜]', file: 'files/F14.docx', type: 'docx', mime: 'x' };
+  const ans = { F14: { ...F2_ANSWER } };
+  assert.doesNotThrow(() => checkFixtures([{ ...base, pics: 'drawn', extra: ['files/poster.png'] }], ans));
+  assert.throws(() => checkFixtures([{ ...base, pics: 'yes' }], ans), /pics 는 "drawn"/);
+  assert.throws(() => checkFixtures([{ ...base, type: 'pdf', file: 'files/F14.pdf', pics: 'drawn' }], ans), /워드 · 한글 묶음에만/);
+  assert.throws(() => checkFixtures([{ ...base, extra: ['../x.png'] }], ans), /extra/);
+  assert.throws(() => checkFixtures([{ ...base, extra: ['files/a.gif'] }], ans), /extra/);
+  assert.throws(() => checkFixtures([{ ...base, cost: 'Z' }], ans), /cost/);
+  assert.equal(costKindOf({ id: 'F14', pics: 'drawn' }), 'B');
+  assert.equal(costKindOf({ id: 'F15', extra: ['files/a.png'] }), 'B');
+  assert.equal(costKindOf({ id: 'F16' }), 'A');
+  assert.equal(costKindOf({ id: 'F10' }), 'D', '정해 둔 표가 먼저');
+  assert.equal(costKindOf({ id: 'F14', cost: 'C', pics: 'drawn' }), 'C', '묶음의 cost 가 가장 먼저');
 });

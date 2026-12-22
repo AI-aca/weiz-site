@@ -24,7 +24,7 @@ const opts = { centerName: '송도센터', kindHint: null, today: '2026-12-16', 
 
 test('설정 값: 파일 6 · 글자와 함께 5 · PDF 1 · 워드 40,000 · 설치본 표시', () => {
   assert.deepEqual([FILES_MAX, FILES_WITH_TEXT_MAX, PDF_MAX, TEXT_MAX.docx], [6, 5, 1, 40_000]);
-  assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-22-a');
+  assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-22-b');
   assert.match(BUILD, /^ai-extract-build-\d{4}-\d{2}-\d{2}-[a-z]$/);
   for (const code of ['too_many_files', 'too_many_pdfs', 'files_too_large', 'source_mismatch', 'bad_classes_read']) assert.ok(INPUT_MESSAGE[code], code);
 });

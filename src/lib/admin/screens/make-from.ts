@@ -35,6 +35,7 @@ import {
   fixBlock,
   fixField,
   nameAsks,
+  noticeFit,
   namesOpen,
   restoredWheres,
   stateLine,
@@ -332,7 +333,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
    */
   const passTo = (category: HandoffCategory) => (e: Event): void => {
     const d = st.done;
-    const x = cur();
+    const x = curAll();
     if (!d || !x) return;
     const kept = loadDraft(draftKey(ctx.admin.id, 'story', null));
     if (kept && shouldOffer(kept, null) && !window.confirm(MF_TEXT.draftAsk)) {
@@ -469,10 +470,19 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   // ── ③ 확인 ───────────────────────────────────────
   /** 보이는 칸: 비우기를 반영한 칸에 이름 물음 답(이름 아님)으로 돌려받은 문장 · 칸을 넣은 것 */
   const named = (): MfExtracted | null => (st.x && st.done ? withNames(st.x, st.done.name_suspects, st.answers, st.cleared) : st.x);
-  /** + 고쳐 넣은 문장 · 넣기로 한 표 · 줄 */
-  const cur = (): MfExtracted | null => {
+  /** + 고쳐 넣은 문장 · 넣기로 한 표 · 줄(센터 이야기로 넘길 때 쓰는 그대로 — 해요체 문장도 남는다) */
+  const curAll = (): MfExtracted | null => {
     const x = named();
     return x && st.done ? withExtras(withFixes(x, st.fixed).x, st.done.extra, st.extraOn) : x;
+  };
+  /**
+   * 공지 틀로 만드는 글: AI 가 센터 이야기(수업 살펴보기 · 학습노트 · 센터 이모저모)로 읽어 해요체로 쓴 자료면(서버 ai-extract tone-v5 갈래)
+   * 공지 말투 검사에 걸리는 요점 · 문단을 뺀다(noticeFit — 뺀 수는 ③ 화면 한 줄). 공지로 읽은 자료는 그대로.
+   */
+  const storyRead = (): boolean => Boolean(st.done && isGated(st.done.extracted.kind_suggest));
+  const cur = (): MfExtracted | null => {
+    const x = curAll();
+    return x && storyRead() ? noticeFit(x).x : x;
   };
   /** 소식지 달: 고른 달, 없으면 자료에서 하나로 정해지는 달 */
   const nlMonthOf = (x: MfExtracted): string => st.nlMonth || pickMonth(x).month;
@@ -1319,6 +1329,9 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     }
     // 소식지는 AI 문장을 쓰지 않는다(만든 글 · 뺀 문장 · 넣지 않은 표 대신 소식지 칸)
     if (st.template !== 'newsletter') {
+      const all = storyRead() ? curAll() : null;
+      const moved = all ? noticeFit(all).moved : 0;
+      if (moved) scope.append(h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-story-tone': String(moved) }, MF_CHECK_TEXT.storyTone(moved)));
       scope.append(made);
       const fix = fixBox();
       if (fix) scope.append(fix);
@@ -1471,7 +1484,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   async function passLook(t: MfGated, after: boolean): Promise<void> {
     if (!keepAsk()) return;
     let src = '';
-    if (after) src = passSource(cur(), st.sent, st.done?.passed ?? false);
+    if (after) src = passSource(curAll(), st.sent, st.done?.passed ?? false);
     else {
       const j = joinTexts(st.items, st.memo);
       src = j ? maskMemo(j.text, MF_LIMITS.docxWide, st.answers).text : '';

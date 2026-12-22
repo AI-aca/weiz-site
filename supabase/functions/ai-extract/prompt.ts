@@ -9,6 +9,7 @@
  * - temperature · top_p · top_k 는 보내지 않는다(ai-write 와 같음). 안전 설정은 문서 범주 네 개를 명시한다.
  */
 import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
+import { ENDINGS, type ToneGenre } from '../_shared/tone.ts';
 import { EXTRACT_LIMITS as L, KINDS, PROMPT_VERSION, type Kind, type ThinkingLevel } from './config.ts';
 import { IMAGE_KINDS } from './image-kinds.ts';
 import type { InlineFile, MaskedSource } from './request.ts';
@@ -165,6 +166,35 @@ export const MULTI_SOURCE_RULE =
 export const IMAGE_KIND_RULE =
   '붙인 사진 · 캡처마다 images 에 자료 번호(n — 파일이 하나면 1)와 갈래(kind)를 한 줄씩 적는다. 포스터 · 안내문 캡처 · 표 사진 · 화면 캡처처럼 글자가 중심인 그림은 text 이고, 그 글자는 칸 · 요점 · 표로 옮긴다. 수업 · 교구 · 실험 · 교실 · 사람 사진처럼 글자가 중심이 아닌 그림은 photo 다. PDF 는 적지 않는다. 사진 · 캡처가 없으면 빈 목록이다.';
 
+/**
+ * 글 종류 → 말투 갈래(docs/19 0절 · tone-v5 — 원장님 결정 2026-12-22 "공지는 1번, 센터 이야기는 2번").
+ * 센터 이야기(수업 살펴보기 · 학습노트 및 우수일기 · 센터 이모저모)는 해요체, 그 밖(공지 · 입시정보 · 소식지 · 자유 글)은 부드러운 합니다체.
+ * verify.ts 가 kind_suggest 로 같은 갈래를 골라 toneCheck(…, { genre })를 건다.
+ */
+export const STORY_KINDS: readonly Kind[] = ['class_look', 'study_note', 'center_misc'];
+export const genreOfKind = (k: Kind): ToneGenre => (STORY_KINDS.includes(k) ? 'story' : 'notice');
+
+/** 말투 고르기(시험이 지시에 들어 있는지 본다). 옛 지시 "존댓말(합니다 · 습니다)로 짧고 담백하게"는 12-22 기준 전의 또렷한 합니다체라 뺐다 */
+export const TONE_PICK_RULE = `말투는 kind_suggest 로 고른 글 종류를 따른다. ${STORY_KINDS.map((k) => `${k}(${KIND_LABEL[k]})`).join(' · ')}는 센터 이야기라 다정한 해요체로, 그 밖의 글 종류(공지 · 입시정보 · 소식지 · 자유 글)는 부드러운 합니다체로 쓴다. 한 응답의 요점 · 단락에서 두 말투를 섞지 않는다. 제목 · 소제목은 말끝 없는 짧은 명사구다.`;
+
+/** 공지 갈래(부드러운 합니다체 — ai-write prompt.ts NOTICE_VOICE_RULE 와 같은 기준. 권유 꼴은 tone.ts ENDINGS.soft) */
+export const NOTICE_TONE_RULE = [
+  '부드러운 합니다체: 짧은 사실 문장만 잇지 말고, 까닭과 할 일을 "~해서 · ~하니"로 이어 읽는 학부모님께 말을 건네듯 쓴다.',
+  `권할 때는 ${ENDINGS.soft.map((s) => `"${s}"`).join(', ')}, "${ENDINGS.request}"로 쓴다.`,
+  '"~해 주시기 바랍니다", "~부탁드립니다", "~하시기 바랍니다"로 끝내지 않는다. 해요체(~해요 · ~예요), 반말(~했다 · ~한다), 명령투(~하시오 · ~할 것), 지나친 높임(~하시겠습니다)은 쓰지 않는다.',
+  '말투 예(왼쪽처럼 쓰지 않고 오른쪽처럼 쓴다): "좌석이 넉넉하지 않아 예약 신청을 받습니다." → "좌석이 넉넉하지 않아 미리 예약해 주시면 좋습니다."',
+].join(' ');
+
+/** 센터 이야기 갈래(다정한 해요체 — ai-write look-prompt.ts STORY_VOICE_RULE 와 같은 기준) */
+export const STORY_TONE_RULE = [
+  '다정한 해요체: 모든 문장을 "~했어요 · ~있어요 · ~예요 · ~이에요"로 끝내고 합니다체(~했습니다 · ~입니다)와 섞지 않는다.',
+  '반말(~했다)이나 명사형(~함)으로 끝내지 않는다. 학생은 "학생", "학생들"로 부른다.',
+  '말투 예: "학생들이 실험 결과를 표로 정리했습니다." → "학생들이 실험 결과를 표로 정리했어요."',
+].join(' ');
+
+/** 예문 속 사실은 말투만 보여 준다(시험이 지시에 들어 있는지 본다) */
+export const TONE_EXAMPLE_NOTE = '말투 예문 속 사실(좌석 · 예약 · 실험)은 말투를 보여 주려는 것이라, 자료에 없으면 쓰지 않는다. 말투 지시 때문에 자료에 없는 사실을 만들지 않는다.';
+
 /** 화면이 반 칸을 이미 읽었을 때(classes_read) 붙이는 한 줄 */
 export const CLASSES_READ_RULE = '반 칸(facts.classes)은 화면이 자료의 표에서 이미 읽었다. classes 는 빈 목록으로 두고, 반 표를 tables 에 다시 옮기지 않는다.';
 
@@ -185,8 +215,14 @@ export function systemInstruction(): string {
     '[제목 · 요점 · 단락 — 문장]',
     '6. 문장(title · points.text · sections)에는 날짜 · 시각 · 요일 · 숫자를 쓰지 않는다. 그런 값은 facts 칸과 tables 가 보여 준다. 학년 · 학교 이름은 자료에 글자 그대로 있을 때만 쓴다. 설명이 적고 표가 주된 자료여도 제목과 요점 한 줄 이상은 숫자 · 학년 · 개강 없이 자료의 주제를 담백하게 쓴다.',
     '7. 서식을 쓰지 않는다. # * - 목록 기호, 대괄호 · 꺾쇠 · 중괄호, 이모지, 느낌표나 물음표 겹쳐 쓰기를 쓰지 않는다. 제목 · 요점 · 소제목은 한 줄이다.',
-    '8. 과장 · 최상급 · 보장 표현("최고", "유일", "반드시 합격", "책임지고")을 쓰지 않는다. 존댓말(합니다 · 습니다)로 짧고 담백하게 쓴다.',
+    '8. 과장 · 최상급 · 보장 표현("최고", "유일", "반드시 합격", "책임지고")을 쓰지 않는다. 광고 말투로 쓰지 않는다.',
     '9. 요점과 소제목 단락에는 근거가 된 자료 글자 조각을 quotes 에 그대로 옮긴다. 제목에 학교 이름 · 학년 · 학년도를 쓰면 그 근거 자료 글자를 title_quotes 에 그대로 옮긴다.',
+    '',
+    '[문체]',
+    TONE_PICK_RULE,
+    NOTICE_TONE_RULE,
+    STORY_TONE_RULE,
+    TONE_EXAMPLE_NOTE,
     '',
     '[긴 문서 줄이기]',
     SHORTEN_RULE,
