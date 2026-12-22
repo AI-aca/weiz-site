@@ -8,6 +8,7 @@
  * 화면 · DOM · 서버에 기대지 않는 순수 함수.
  */
 import { MF_LIMITS, MF_TEXT, type ServerLevel } from './make-from-read.ts';
+import { DOC_READ } from './doc-images.ts';
 
 export type MfFileKind = 'docx' | 'hwp' | 'txt' | 'pdf' | 'image';
 
@@ -34,8 +35,8 @@ export const MF_FILES_TEXT = {
   more: '더 고르기',
   up: '위로',
   down: '아래로',
-  /** 워드 · 한글 속 그림(계획서 5절 가 — AI 는 읽지 않음. 사진 후보로 꺼내는 것은 ../doc-images.ts) */
-  docImages: '문서 속 그림은 AI 가 읽지 않습니다. 그림 속 글자(포스터 · 캡처)가 필요하면 그 그림을 [사진/캡처]로 따로 올려 주세요. 학생 얼굴이 든 사진은 올리지 마세요.',
+  /** 워드 · 한글 속 그림(원장님 요구 2026-12-22 — 글자가 있을 만한 그림만 함께 읽음. 고르는 기준 · 사진 후보는 ../doc-images.ts) */
+  docImages: `문서 속 그림 가운데 글자가 있을 만한 그림은 문서당 ${DOC_READ.perDoc}장까지 AI 가 함께 읽습니다(아주 작은 그림 · 선 · 얼굴이 보이는 그림은 빼고). 다른 그림의 글자가 필요하면 그 그림을 [사진/캡처]로 따로 올려 주세요. 학생 얼굴이 든 사진은 올리지 마세요.`,
 } as const;
 
 const isFile = (k: MfFileKind) => k === 'pdf' || k === 'image';

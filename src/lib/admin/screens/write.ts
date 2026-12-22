@@ -192,7 +192,7 @@ import { HOLD_PRIMARY, applyHold, holdOf, waitingAsk } from '../ask-hold';
 import { ALLOWED_TEXT, aiAllowedBox, needsRefConfirm } from '../ai-allowed';
 import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionRaw, type AdmissionPanel } from '../editor/admission-fields';
 import type { AiRequestTemplate } from '../ai-sources';
-import { MF_TEXT, makeFromHref } from '../make-from-read';
+import { MF_TEXT, makeFromHref, type MfImageKind } from '../make-from-read';
 import { centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, consentNeededText, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, SITE_TEXT, UNPUBLISH_CONFIRM, editedTime, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
@@ -395,6 +395,8 @@ export interface WriteHandoff {
   note?: string;
   /** 자료로 만들기가 꺼낸 문서 속 그림(사진 후보 — 사진 칸 위 상자에서 고른 것만 얼굴 가리기를 거쳐 올린다, ../doc-images.ts) */
   docImages?: File[];
+  /** 사진 후보마다 그림 갈래(docImages 차례 — 'text' 글자 중심이면 접힌 칸으로, null 이면 가리기 창에서 묻는다. ../make-from-read.ts MfImageKind) */
+  docKinds?: (MfImageKind | null)[];
 }
 
 /** 자료로 만들기 → 글 만들기(주요 정보 또는 틀 고르기)로 이어 간다. 주소를 /admin/write/ 로 바꾼 뒤 부른다 */
@@ -786,7 +788,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   let ext: Record<string, unknown> | null = handoff ? handoff.extract : null;
   /** 문서 속 그림 사진 후보(docPhotoBox). on = 고름 */
   // bad = 브라우저가 열지 못한 그림(썸네일 error) — 고를 수 없게 표시한다
-  let docPics: { file: File; url: string | null; on: boolean; bad?: boolean }[] = (handoff?.docImages ?? []).map((file) => ({ file, url: null, on: false }));
+  let docPics: { file: File; url: string | null; on: boolean; bad?: boolean; kind: MfImageKind | null }[] = (handoff?.docImages ?? []).map((file, i) => ({ file, url: null, on: false, kind: handoff?.docKinds?.[i] ?? null }));
   if (handoff?.used) {
     ai.used = handoff.used;
     ai.fromExtract = true;
@@ -3909,6 +3911,18 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       empty.textContent = usable ? '' : t.noneUsable(docPics.length);
     };
     const list = h('ul', { class: 'adm-doc-pics__list' });
+    // 글자 중심 그림(AI 갈래 text): 사진 후보에서 기본으로 빼 접힌 칸에 둔다 — 펼쳐 고르면 사진으로도 넣을 수 있다(원장님 요구 2026-12-22)
+    const textN = docPics.filter((p) => p.kind === 'text').length;
+    const textList = h('ul', { class: 'adm-doc-pics__list' });
+    const textFold = textN
+      ? h(
+          'details',
+          { class: 'adm-doc-pics__text', 'data-doc-pics-text': String(textN) },
+          h('summary', {}, t.textFold(textN)),
+          h('p', { class: 'adm-help' }, t.textHelp),
+          textList,
+        )
+      : null;
     docPics.forEach((p, i) => {
       if (!p.url) {
         try {
@@ -3939,7 +3953,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         sync();
       };
       img.addEventListener('error', markBad, { once: true });
-      list.append(h('li', {}, label));
+      if (p.kind === 'text') label.append(h('span', { class: 'adm-doc-pics__kind', 'data-doc-pic-kind': 'text' }, t.textBadge));
+      (p.kind === 'text' ? textList : list).append(h('li', {}, label));
       if (p.bad || !p.url) markBad();
     });
     use.addEventListener('click', () => {
@@ -3951,14 +3966,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       if (!photos) return;
       docPics = docPics.filter((p) => !p.on);
       for (const p of picked) if (p.url) URL.revokeObjectURL(p.url);
-      photos.addFiles(picked.map((p) => p.file), { mask: true });
+      // AI 가 갈래를 알려 준 그림은 가리기 창에서 다시 묻지 않는다(모르는 그림만 "글로 옮기겠습니까, 사진으로 넣겠습니까?")
+      photos.addFiles(picked.map((p) => p.file), { mask: true, kindKnown: picked.map((p) => p.kind !== null) });
       const next = docPhotoBox();
       const box = root.querySelector('[data-doc-pics]');
       if (next) box?.replaceWith(next);
       else box?.remove();
     });
     sync();
-    box.append(title, empty, help, list, h('p', { class: 'adm-form__actions' }, use), note);
+    box.append(title, empty, help, list, ...(textFold ? [textFold] : []), h('p', { class: 'adm-form__actions' }, use), note);
     return box;
   }
 

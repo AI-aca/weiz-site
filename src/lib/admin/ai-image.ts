@@ -8,7 +8,7 @@
  *   미리보기 · [다시 만들기] · 취소에서는 아무것도 올리지 않는다(쓰레기 파일 0).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { MAX_EDGE, resizeImage, uploadPrepared, type Uploaded } from './media.ts';
+import { AI_COVER_PREFIX, MAX_EDGE, resizeImage, uploadPrepared, type Uploaded } from './media.ts';
 import { iGa } from '../josa.ts';
 
 export const AI_IMAGE_FUNCTION = 'ai-image';
@@ -272,8 +272,8 @@ export async function blobPixels(blob: Blob): Promise<PixelData> {
   }
 }
 
-/** [이 이미지 대표로 쓰기]: 긴 변 1600px 이하 WebP 로 줄여(EXIF 없음) media 보관함 posts 폴더에 올린다 */
+/** [이 이미지 대표로 쓰기]: 긴 변 1600px 이하 WebP 로 줄여(EXIF 없음) media 보관함 posts 폴더에 ai-{uuid} 이름으로 올린다(사진 관문이 이 이름만 사진 칸 밖 대표로 받음) */
 export async function uploadCover(supabase: SupabaseClient, blob: Blob, centerId: string | null): Promise<Uploaded> {
   const prepared = await resizeImage(blob, MAX_EDGE);
-  return uploadPrepared(supabase, prepared, centerId, 'posts');
+  return uploadPrepared(supabase, prepared, centerId, 'posts', null, AI_COVER_PREFIX);
 }

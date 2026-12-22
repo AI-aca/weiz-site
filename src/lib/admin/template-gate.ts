@@ -283,9 +283,19 @@ export type PhotoGateResult =
  *    W-HUB 내신 우수자 그림(whubImage — whub_images 를 주면 그 목록에 있는 것만)은 기록 없이 통과한다.
  * 2. 본문 그림 줄 `![설명](주소)`은 주소가 이 글 사진 칸의 1에 맞는 사진일 때만(공지에 올린 사진 · 바깥 주소 · 기록 없는 사진은 안 됨).
  * 3. 대표 이미지는 비었거나 가림 기록이 있는 사진이어야 한다(따로 올린 그림 · AI 그림은 안 됨). 공지 · 입시정보(storyPhotos 아님)는
- *    사진 칸 밖의 대표(AI 대표 이미지)를 받는다 — 사진 칸에 있는 대표는 1이 이미 가림 기록을 본다.
+ *    사진 칸 밖의 대표로 AI 대표 이미지(aiCoverUrl — ai-{uuid}.webp 꼴)만 받는다 — 사진 칸에 있는 대표는 1이 이미 가림 기록을 본다.
+ *    공개 글 수정 요청의 옛 대표(kept.cover)는 그대로 받는다.
  * 4. 틀의 사진 수(post-template.ts TEMPLATE_PHOTOS — 수업 살펴보기 3~12장, 학습노트 1장 이상).
  */
+/**
+ * AI 대표 이미지 주소인가: 이 사이트 media 보관함의 {폴더}/posts/{연도}/ai-{uuid}.webp(ai-image.ts uploadCover · media.ts AI_COVER_PREFIX).
+ * 사진 칸 밖 대표를 이 꼴만 받아, 사람 사진을 가리기 없이 대표로 넣는 길을 앞으로도 막는다(PR #311 채점 −1).
+ */
+export function aiCoverUrl(url: string, origin?: string | null): boolean {
+  const path = origin === undefined ? storageMediaPath(url) : storageMediaPath(url, origin);
+  return path !== null && /^[^/]+\/posts\/[0-9]{4}\/ai-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/.test(path);
+}
+
 export function photoGate(post: PhotoGateInput): PhotoGateResult {
   if (!maskedPhotos(post.type, post.template)) return { ok: true };
   const urls = toImages(post.images).map((i) => i.url);
@@ -301,7 +311,7 @@ export function photoGate(post: PhotoGateInput): PhotoGateResult {
   const badLine = bodyImageLines(post.body).find((b) => !keptBody.has(b.url) && !(done.has(b.url) && urls.includes(b.url)));
   if (badLine) return { ok: false, code: 'body', index: null, unchecked, bodyLine: badLine, message: PHOTO_GATE_TEXT.body(badLine.line) };
   const cover = typeof post.cover_url === 'string' && post.cover_url ? post.cover_url : null;
-  const outsideOk = !storyPhotos(post.type, post.template) && cover !== null && !urls.includes(cover);
+  const outsideOk = !storyPhotos(post.type, post.template) && cover !== null && !urls.includes(cover) && aiCoverUrl(cover);
   if (cover && !outsideOk && cover !== post.kept?.cover && !(done.has(cover) && urls.includes(cover))) return { ok: false, code: 'cover', index: null, unchecked, message: PHOTO_GATE_TEXT.cover };
   const min = templateMinPhotos(post.template);
   if (urls.length < min) return { ok: false, code: 'few', index: null, unchecked, message: PHOTO_GATE_TEXT.few(min, urls.length) };

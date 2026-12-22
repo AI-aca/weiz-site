@@ -17,10 +17,10 @@ import type { AdminContext } from '../boot';
 import { h, uid } from '../dom';
 import { DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
 import { HWP_ERROR_TEXT } from '../hwp-extract';
-import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImagesLine, extractDocImages, type DocImagesResult } from '../doc-images';
+import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImagesLine, extractDocImages, pickDocReads, type DocImagesResult } from '../doc-images';
 import { runExtract } from '../file-extract';
 import { ENCODING_LABEL, TEXT_DECODE_MESSAGE, cutText, decodeText } from '../text-decode';
-import { resizeImage } from '../media';
+import { MAX_EDGE, resizeImage } from '../media';
 import { AI_TEXT, AI_WAIT_MS, maskMemo, openAsks, setAnswer, type AskItem, type NameAnswers } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
 import { HOLD_PRIMARY, applyHold, holdOf, waitingAsk } from '../ask-hold';
@@ -68,7 +68,7 @@ export interface Chosen extends MfItem {
   warnings?: string[];
   /** 문서 속 그림을 읽지 않음 */
   images?: boolean;
-  /** 문서 속 그림(사진 후보 — 글 만들기 사진 칸에서 고른다, ../doc-images.ts). AI 에 보내지 않는다 */
+  /** 문서 속 그림(사진 후보 — 글 만들기 사진 칸에서 고른다, ../doc-images.ts). 글자가 있을 만한 그림만 문서당 몇 장 AI 가 함께 읽는다(pickDocReads) */
   pics?: DocImagesResult;
   /** 옛 판(하나씩)에서 이 파일이 바꾼 앞 파일 이름(말없이 바뀌지 않게 알린다) */
   replaced?: string;
@@ -104,6 +104,15 @@ export interface InputState {
   aiOff: boolean;
   /** 메모 칸에 붙여 넣은 글이 상한을 넘어 잘렸다는 안내(빈 글 = 없음) */
   memoNote: string;
+  /**
+   * 보낸 파일 차례의 열쇠(사진 · PDF = 자료 id, 문서 속 그림 = "id#n") — 응답 그림 갈래(image_kinds)를 사진 후보에 맞춘다(fileKind).
+   * 화면 메모리에만.
+   */
+  fileKeys: string[];
+  /** 문서 속 그림 가운데 얼굴 자동 찾기에 걸려 AI 에 보내지 않은 그림 열쇠(사람 사진 — 사진 후보, 얼굴 가리기를 거친다) */
+  faceKeys: string[];
+  /** 파일 읽기가 닫힌 서버(files_closed)라 문서 속 그림을 빼고 글자 · 표만 읽었다 — ② · ③ 에 "그림 속 글자는 읽지 못했습니다" */
+  picsUnread: boolean;
 }
 
 export const emptyInput = (answers: NameAnswers): InputState => ({
@@ -126,7 +135,38 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   askFirst: false,
   aiOff: false,
   memoNote: '',
+  fileKeys: [],
+  faceKeys: [],
+  picsUnread: false,
 });
+
+/** 얼굴 자동 찾기(가리기 창과 같은 도구 — ../editor/mask/detect.ts). 찾으면 true, 없으면 false, 찾기가 실패하거나 늦으면 null */
+async function faceIn(blob: Blob): Promise<boolean | null> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), FACE_WAIT_MS);
+  try {
+    const bmp = await createImageBitmap(blob);
+    const scale = Math.min(1, MAX_EDGE / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bmp.width * scale));
+    canvas.height = Math.max(1, Math.round(bmp.height * scale));
+    canvas.getContext('2d')?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close();
+    const { detectFaces } = await import('../editor/mask/detect');
+    const boxes = await Promise.race([
+      detectFaces(canvas, stop.signal),
+      new Promise<never>((_, reject) => stop.signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true })),
+    ]);
+    canvas.width = canvas.height = 0;
+    return boxes.length > 0;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+/** 문서 그림 한 장의 얼굴 찾기를 기다리는 최대 시간(첫 장은 찾기 도구 받기 포함) */
+const FACE_WAIT_MS = 20_000;
 
 export interface InputHost {
   ctx: AdminContext;
@@ -558,7 +598,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       c.pics && (c.pics.images.length || c.images) ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, docImagesLine(c.pics)) : null,
       c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, MF_FILES_TEXT.docImages) : null,
       c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, MF_TEXT.hwpSkip) : null,
-      h('p', { class: 'adm-help' }, c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? MF_TEXT.txtNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
+      h('p', { class: 'adm-help', 'data-mf-chosen-send': '' }, (c.kind === 'docx' || c.kind === 'hwp') && rules() === 'new' && c.pics?.images.length ? MF_TEXT.docPicsNote(c.kind === 'docx' ? '워드' : '한글') : c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? MF_TEXT.txtNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
       c.kind === 'docx' || c.kind === 'hwp' || c.kind === 'txt' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
       h(
         'div',
@@ -825,10 +865,12 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     if (lvl === 'new' && st.kindHint) request.kind_hint = serverKindHint(st.kindHint);
     st.busy = true;
     busy();
+    const out: { mime: string; data: string }[] = [];
+    const keys: string[] = [];
+    const faces: string[] = [];
+    let total = 0;
     if (files.length) {
       try {
-        const out: { mime: string; data: string }[] = [];
-        let total = 0;
         for (const c of files) {
           let blob: Blob = c.file;
           let mime = c.kind === 'pdf' ? 'application/pdf' : c.file.type;
@@ -840,17 +882,57 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
           total += blob.size;
           if (total > MF_LIMITS.filesBytes) return showFileError(files.length > 1 ? MF_FILES_TEXT.total : MF_TEXT.tooBig);
           out.push({ mime, data: await toBase64(blob) });
+          keys.push(c.id);
         }
-        if (lvl === 'new') request.files = out;
-        else request.file = out[0];
       } catch {
         return showFileError(MF_TEXT.fileUnread);
       }
     }
+    // 문서 속 그림 글자 읽기(원장님 요구 2026-12-22): 글자가 있을 만한 그림만 문서당 몇 장, 같은 부르기에 함께(서버 상한 안 — 사람이 넣은 파일이 먼저).
+    // 얼굴을 찾은 그림은 보내지 않고(사람 사진 — 사진 후보로 가려 올린다), 찾기가 실패한 그림도 보내지 않는다
+    if (lvl === 'new' && texts) {
+      for (const c of items) {
+        const imgs = c.pics?.images ?? [];
+        const room = MF_LIMITS.filesWithText - out.length;
+        if (!imgs.length || room <= 0) continue;
+        for (const i of pickDocReads(imgs, room)) {
+          const key = `${c.id}#${i}`;
+          const blob = new Blob([imgs[i].bytes as BlobPart], { type: imgs[i].type });
+          const face = await faceIn(blob);
+          if (face === true) faces.push(key);
+          if (face !== false) continue;
+          try {
+            const prepared = await resizeImage(blob);
+            if (total + prepared.blob.size > MF_LIMITS.filesBytes) continue;
+            total += prepared.blob.size;
+            out.push({ mime: prepared.type, data: await toBase64(prepared.blob) });
+            keys.push(key);
+          } catch {
+            // 열지 못한 그림은 보내지 않는다(사진 후보에서도 열 수 없는 그림으로 보인다)
+          }
+        }
+      }
+    }
+    if (out.length) {
+      if (lvl === 'new') request.files = out;
+      else request.file = out[0];
+    }
+    st.fileKeys = keys;
+    st.faceKeys = faces;
+    st.picsUnread = false;
     st.sent = sent;
     st.source = source;
     st.file = texts && items.length === 1 && items[0].kind === 'hwp' && !memoOn ? (items[0].format ?? null) : oldFile?.kind === 'hwp' ? (oldFile.format ?? null) : null;
-    const r = await callExtract(ctx, request);
+    let r = await callExtract(ctx, request);
+    // 파일 읽기가 닫힌 서버(files_closed — 서버 판 확인은 build 만 보고 파일 열림은 모른다): 사람이 넣은 파일 없이 문서 속 그림만 붙였으면
+    // 통째로 실패시키지 않고 그림을 빼고 글자 · 표만 한 번 더 읽는다(PR #312 채점 권고 1). 서버는 AI 를 부르기 전에 거절하므로 횟수는 한 번 그대로
+    if (r.kind === 'failed' && r.filesClosed && keys.length && keys.every((k) => k.includes('#')) && !closed()) {
+      delete request.files;
+      st.fileKeys = [];
+      st.picsUnread = true;
+      r = await callExtract(ctx, request);
+      if (r.kind !== 'done') st.picsUnread = false;
+    }
     st.busy = false;
     // 스위치 읽기가 늦어 놓친 꺼짐을 서버가 알려 왔거나, 읽는 도중 꺼짐이 왔는데 서버가 다른 오류(500 · 통신)로 끝났다:
     // 오류 줄 · 다시 살아난 [자료 읽기] 대신 꺼짐 화면(PR #252 권고 #3 — 눌러도 반응 없는 단추를 남기지 않는다)

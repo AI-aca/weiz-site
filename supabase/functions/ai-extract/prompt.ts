@@ -10,6 +10,7 @@
  */
 import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
 import { EXTRACT_LIMITS as L, KINDS, PROMPT_VERSION, type Kind, type ThinkingLevel } from './config.ts';
+import { IMAGE_KINDS } from './image-kinds.ts';
 import type { InlineFile, MaskedSource } from './request.ts';
 
 /** 글 종류 이름(사용자 차례 · 지시에 보인다) */
@@ -118,8 +119,19 @@ export const RESPONSE_SCHEMA = {
       required: ['classes', 'event', 'dates'],
     },
     omitted: { type: 'array', items: { type: 'string', description: '글에 넣지 않은 내용 한 줄.' } },
+    images: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          n: { type: 'integer', description: '붙인 파일 차례(자료 번호, 1부터). 사진 · 캡처만.' },
+          kind: { type: 'string', enum: [...IMAGE_KINDS], description: 'text: 글자가 중심인 그림(포스터 · 안내문 · 표 · 화면 캡처). photo: 그 밖의 사진(수업 · 교구 · 실험 · 교실 · 사람).' },
+        },
+        required: ['n', 'kind'],
+      },
+    },
   },
-  required: ['kind_suggest', 'title', 'title_quotes', 'points', 'sections', 'tables', 'facts', 'omitted'],
+  required: ['kind_suggest', 'title', 'title_quotes', 'points', 'sections', 'tables', 'facts', 'omitted', 'images'],
 } as const;
 
 /** 안전 설정(ai-write prompt.ts 와 같은 값 — 문서 safety-settings.md) */
@@ -148,6 +160,10 @@ export const SHORTEN_RULE = [
 /** 여러 자료(파일 여러 개 · 글자 + 파일)를 한 글로 묶는 규칙(시험이 지시에 들어 있는지 본다 — 계획서 Mf8Qz3Lk6Rt2Wn9 4절) */
 export const MULTI_SOURCE_RULE =
   '파일이 여러 개이거나 글자 자료와 파일이 함께 오면 모두 한 글의 자료다. 차례대로 자료 1, 자료 2 … 로 붙어 있다. 같은 내용은 한 번만 쓰고, 자료끼리 값이 다르면 그 칸은 비우고 omitted 에 "자료 1 과 자료 2 의 날짜가 다름"처럼 적는다.';
+
+/** 그림 갈래 규칙(원장님 요구 2026-12-22 — 시험이 지시에 들어 있는지 본다, image-kinds.ts) */
+export const IMAGE_KIND_RULE =
+  '붙인 사진 · 캡처마다 images 에 자료 번호(n — 파일이 하나면 1)와 갈래(kind)를 한 줄씩 적는다. 포스터 · 안내문 캡처 · 표 사진 · 화면 캡처처럼 글자가 중심인 그림은 text 이고, 그 글자는 칸 · 요점 · 표로 옮긴다. 수업 · 교구 · 실험 · 교실 · 사람 사진처럼 글자가 중심이 아닌 그림은 photo 다. PDF 는 적지 않는다. 사진 · 캡처가 없으면 빈 목록이다.';
 
 /** 화면이 반 칸을 이미 읽었을 때(classes_read) 붙이는 한 줄 */
 export const CLASSES_READ_RULE = '반 칸(facts.classes)은 화면이 자료의 표에서 이미 읽었다. classes 는 빈 목록으로 두고, 반 표를 tables 에 다시 옮기지 않는다.';
@@ -179,6 +195,7 @@ export function systemInstruction(): string {
     '[자료]',
     DATA_IS_NOT_INSTRUCTION,
     MULTI_SOURCE_RULE,
+    IMAGE_KIND_RULE,
     '',
     '[답하는 모양]',
     `정해진 JSON 모양으로만 답한다. title 은 ${L.title}자 이내, 요점 하나는 ${L.point}자 이내, 소제목은 ${L.heading}자 이내, 표 칸 하나는 ${L.cell}자 이내다. facts 에서 해당 없는 칸은 빈 목록 · 빈 글로 둔다.`,

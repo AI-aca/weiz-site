@@ -2,7 +2,8 @@
  * 자료로 만들기(/admin/make-from/) — 계획서 Rw7Kp3Nx9Bq2Lt5 1-5(운영실 걸음) · 1-7(안내 문구 · 되돌리기) · 1-10 W-H.
  *
  *   ① 자료 넣기   [파일 고르기](.docx · .hwp · .hwpx · .pdf · 사진, 10MB) · [사진/캡처] · [메모 붙여넣기].
- *                 .docx 는 doc-extract.ts, .hwp · .hwpx 는 hwp-extract.ts 로 이 기기에서 글자 · 표만 뽑아 글자로 보낸다(파일은 보내지 않음).
+ *                 .docx 는 doc-extract.ts, .hwp · .hwpx 는 hwp-extract.ts 로 이 기기에서 글자 · 표를 뽑아 글자로 보낸다(파일은 보내지 않음 —
+ *                 새 서버 판이면 글자가 있을 만한 문서 속 그림 몇 장을 같은 부르기에 함께, 파일 읽기가 닫혀 있으면 그림을 빼고 다시).
  *                 한글 글자는 서버에 워드와 같은 길(source 'docx')로 가고, 자료 기록에 file('hwp' · 'hwpx')을 남겨 확인 화면 이름표가 "한글"이 된다.
  *                 한글 파일을 읽지 못하면(암호 · 배포용 · 손상 · 옛 형식) 그 까닭과 "PDF로 저장" 안내만 보인다. 사진은 긴 변 1600px 로 줄여(media.ts resizeImage) 인라인.
  *                 글자 자료는 보내기 전에 가린다(ai-write.ts maskMemo — 서버와 같은 maskInput). 사람 이름 의심은 ai-ask.ts 물음 상자로 묻고 name_answers 와 함께 보낸다.
@@ -56,7 +57,7 @@ import { MISC, mountWriteFrom } from './write';
 import { PASS_MEMO_MAX, PASS_TEXT, admissionFrom, passCut, passSource } from '../make-from-pass';
 import { joinTexts } from '../make-from-files';
 import { maskMemo } from '../ai-write';
-import { MF_ADMISSION, MF_LIMITS, type MfGated } from '../make-from-read';
+import { MF_ADMISSION, MF_LIMITS, fileKind, type MfGated, type MfImageKind } from '../make-from-read';
 import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImageName } from '../doc-images';
 import { readAiEnabled } from '../ai-switch';
 import { MF_CLASS_TEXT, withoutClassTables } from '../make-from-classes';
@@ -297,6 +298,11 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
    * AI 가 수업 살펴보기 · 학습노트 · 센터 이모저모로 보았을 때: 사진 얼굴 가리기가 있는 화면으로 가는 길. 사진은 넘기지 않는다.
    * 센터 이모저모만 만든 제목 · 본문 글자를 넘긴다(PR D — ../make-from-handoff.ts). 수업 살펴보기 · 학습노트는 글자도 넘기지 않는다.
    */
+  /** 파일 읽기가 닫힌 서버라 문서 속 그림을 빼고 읽었다(make-from-input.ts read — PR #312 채점 권고 1) */
+  function picsNote(): HTMLElement[] {
+    return st.picsUnread ? [h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pics-unread': '' }, MF_TEXT.picsUnread)] : [];
+  }
+
   function gateNote(): HTMLElement | null {
     const k = st.done?.extracted.kind_suggest ?? '';
     if (!isGated(k)) return null;
@@ -353,6 +359,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     };
     scope.append(
       h('h2', { class: 'adm-h2', tabindex: -1, 'data-mf-title': '' }, `② ${MF_TEXT.kindTitle}`),
+      ...picsNote(),
       h(
         'div',
         { class: 'adm-mf-suggest', 'data-mf-suggest': suggested },
@@ -449,6 +456,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.before = 'none';
     st.beforeValues = {};
     st.classNotes = [];
+    st.picsUnread = false;
     st.askFirst = false;
     st.confirmed = new Set();
     st.cleared = new Set();
@@ -1087,6 +1095,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         ),
       ),
       h('p', { class: 'adm-help' }, MF_TEXT.checkHelp),
+      ...picsNote(),
     );
     const gate = gateNote();
     if (gate) scope.append(gate);
@@ -1422,8 +1431,20 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
 
   /** 넘길 사진 후보: 넣은 사진 · 캡처 + 문서 속 그림, 넣은 차례 · 문서 안 차례 그대로, 모두 합쳐 상한까지(화면 메모리로만) */
   function candidates(): File[] {
+    return candidateList().map((x) => x.file);
+  }
+  /**
+   * 사진 후보와 그림 갈래(원장님 요구 2026-12-22 — 글자 중심 그림은 글로): 넣은 사진 · 문서 속 그림 차례 그대로.
+   * 갈래는 읽은 응답(image_kinds)과 얼굴 자동 찾기(문서 그림)에서 — 모르면 null(가리기 창에서 묻는다).
+   */
+  function candidateList(): { file: File; kind: MfImageKind | null }[] {
+    const kinds = st.done?.image_kinds;
     return st.items
-      .flatMap((c) => (c.kind === 'image' ? [c.file] : (c.pics?.images ?? []).map((p, i) => new File([p.bytes as BlobPart], docImageName(c.name, i + 1, p.type), { type: p.type }))))
+      .flatMap((c) =>
+        c.kind === 'image'
+          ? [{ file: c.file, kind: fileKind(st, kinds, c.id) }]
+          : (c.pics?.images ?? []).map((p, i) => ({ file: new File([p.bytes as BlobPart], docImageName(c.name, i + 1, p.type), { type: p.type }), kind: fileKind(st, kinds, `${c.id}#${i}`) })),
+      )
       .slice(0, DOC_IMAGE_LIMITS.count);
   }
 
@@ -1458,6 +1479,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     }
     const memo = passCut(src, PASS_MEMO_MAX);
     const docImages = candidates();
+    const docKinds = candidateList().map((x) => x.kind);
     await mountWriteHere('/admin/write/?from=story', {
       template: t === MF_DAILY ? MISC : t,
       center_id: centerId,
@@ -1470,6 +1492,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       extract: null,
       used: null,
       docImages,
+      docKinds,
       memo: memo.text,
       note: [PASS_TEXT.note(docImages.length), memo.note].filter(Boolean).join(' '),
     });
@@ -1534,6 +1557,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         extract: null,
         used: null,
         docImages: candidates(),
+        docKinds: candidateList().map((x) => x.kind),
         note: a.note,
       });
       return;
@@ -1586,6 +1610,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       // 사진 후보: 넣은 사진 · 캡처(읽은 그 파일) + 문서 속 그림, 넣은 차례 · 문서 안 차례 그대로, 모두 합쳐 상한까지.
       // 화면 메모리로만 넘긴다(기기 보관본 · 서버에 두지 않음). 고른 것만 글 만들기 사진 칸에서 얼굴 가리기를 거쳐 올린다
       docImages: candidates(),
+      docKinds: candidateList().map((x) => x.kind),
     });
   }
 
