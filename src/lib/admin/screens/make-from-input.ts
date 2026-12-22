@@ -111,6 +111,8 @@ export interface InputState {
   fileKeys: string[];
   /** 문서 속 그림 가운데 얼굴 자동 찾기에 걸려 AI 에 보내지 않은 그림 열쇠(사람 사진 — 사진 후보, 얼굴 가리기를 거친다) */
   faceKeys: string[];
+  /** 파일 읽기가 닫힌 서버(files_closed)라 문서 속 그림을 빼고 글자 · 표만 읽었다 — ② · ③ 에 "그림 속 글자는 읽지 못했습니다" */
+  picsUnread: boolean;
 }
 
 export const emptyInput = (answers: NameAnswers): InputState => ({
@@ -135,6 +137,7 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   memoNote: '',
   fileKeys: [],
   faceKeys: [],
+  picsUnread: false,
 });
 
 /** 얼굴 자동 찾기(가리기 창과 같은 도구 — ../editor/mask/detect.ts). 찾으면 true, 없으면 false, 찾기가 실패하거나 늦으면 null */
@@ -595,7 +598,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       c.pics && (c.pics.images.length || c.images) ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, docImagesLine(c.pics)) : null,
       c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, MF_FILES_TEXT.docImages) : null,
       c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, MF_TEXT.hwpSkip) : null,
-      h('p', { class: 'adm-help' }, c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? MF_TEXT.txtNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
+      h('p', { class: 'adm-help', 'data-mf-chosen-send': '' }, (c.kind === 'docx' || c.kind === 'hwp') && rules() === 'new' && c.pics?.images.length ? MF_TEXT.docPicsNote(c.kind === 'docx' ? '워드' : '한글') : c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? MF_TEXT.txtNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
       c.kind === 'docx' || c.kind === 'hwp' || c.kind === 'txt' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
       h(
         'div',
@@ -916,10 +919,20 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     }
     st.fileKeys = keys;
     st.faceKeys = faces;
+    st.picsUnread = false;
     st.sent = sent;
     st.source = source;
     st.file = texts && items.length === 1 && items[0].kind === 'hwp' && !memoOn ? (items[0].format ?? null) : oldFile?.kind === 'hwp' ? (oldFile.format ?? null) : null;
-    const r = await callExtract(ctx, request);
+    let r = await callExtract(ctx, request);
+    // 파일 읽기가 닫힌 서버(files_closed — 서버 판 확인은 build 만 보고 파일 열림은 모른다): 사람이 넣은 파일 없이 문서 속 그림만 붙였으면
+    // 통째로 실패시키지 않고 그림을 빼고 글자 · 표만 한 번 더 읽는다(PR #312 채점 권고 1). 서버는 AI 를 부르기 전에 거절하므로 횟수는 한 번 그대로
+    if (r.kind === 'failed' && r.filesClosed && keys.length && keys.every((k) => k.includes('#')) && !closed()) {
+      delete request.files;
+      st.fileKeys = [];
+      st.picsUnread = true;
+      r = await callExtract(ctx, request);
+      if (r.kind !== 'done') st.picsUnread = false;
+    }
     st.busy = false;
     // 스위치 읽기가 늦어 놓친 꺼짐을 서버가 알려 왔거나, 읽는 도중 꺼짐이 왔는데 서버가 다른 오류(500 · 통신)로 끝났다:
     // 오류 줄 · 다시 살아난 [자료 읽기] 대신 꺼짐 화면(PR #252 권고 #3 — 눌러도 반응 없는 단추를 남기지 않는다)

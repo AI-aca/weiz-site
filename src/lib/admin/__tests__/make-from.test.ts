@@ -253,6 +253,8 @@ test('응답 읽기: 성공 · 불합격(문장만 걸림) · 확인 필요 · �
   assert.equal(closed.kind === 'failed' && closed.message, 'PDF · 사진 읽기는 아직 열지 않았습니다. 메모로 붙여 넣거나 칸에 직접 넣어 주세요.', 'files_closed 는 서버 안내 그대로');
   const closedBare = readExtractResponse({ ok: false, reason: 'off', code: 'files_closed' });
   assert.equal(closedBare.kind === 'failed' && closedBare.message, MF_FILES_CLOSED, 'files_closed 문구가 없어도 전용 안내');
+  // 화면이 문서 속 그림만 붙였을 때 그림을 빼고 다시 읽도록 알아볼 표시(PR #312 채점 권고 1)
+  assert.equal(closed.kind === 'failed' && closed.filesClosed, true, 'files_closed 표시');
   const off = readExtractResponse({ ok: false, reason: 'off', code: 'mode_off', message: 'x' });
   assert.equal(off.kind === 'failed' && off.message, MF_FAIL.off, '다른 off 는 일반 문구');
   assert.equal(off.kind === 'failed' && off.aiOff, undefined, 'mode_off 는 AI 스위치 꺼짐이 아님(화면 판 꺼짐 길 그대로)');
