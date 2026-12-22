@@ -186,8 +186,8 @@ async function shot(page, name) {
 const stage = (page, s) => page.locator(`[data-mf-stage="${s}"]`).waitFor();
 const errorText = (page) => page.locator('[data-mf-error]:not([hidden])').textContent();
 
-/** 걸음 표시를 재 보는 폭(PR #323 채점 B1 — 360 에서 이름이 두 줄로 접혔다) */
-const STEP_WIDTHS = [320, 360, 390, 768, 1280];
+/** 걸음 표시를 재 보는 폭(PR #323 채점 B1 — 360 에서 이름이 두 줄로 접혔다). MF_STEP_WIDTHS="360,390" 으로 골라 잴 수 있다 */
+const STEP_WIDTHS = process.env.MF_STEP_WIDTHS ? process.env.MF_STEP_WIDTHS.split(",").map(Number) : [320, 360, 390, 768, 1280];
 /**
  * 지금 화면의 걸음 표시를 여러 폭으로 바꿔 가며 잰다: 걸음 수 · 지금 걸음 번호, 보이는 이름은 모두 한 줄(글자 범위 줄 수 · 높이) ·
  * 걸음 줄 안 · 화면 안(잘림 없음), 걸음 줄 · 문서 가로 넘침 없음. 768 아래는 지금 걸음 이름 하나만 보이고, 768 부터 모든 이름이 보인다.
