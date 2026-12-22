@@ -41,6 +41,8 @@ export interface DocImagesResult {
   images: DocImage[];
   /** 뺀 것: 형식(EMF 등) · 너무 큼 · 상한 넘음 · 아주 작음 */
   skipped: { format: number; big: number; many: number; tiny: number };
+  /** PDF: 후보 상한을 채워 보지 않은 뒤쪽 수(pdf-images.ts — 큰 PDF 를 끝까지 훑지 않음) */
+  pagesLeft?: number;
 }
 
 const EXT: Readonly<Record<DocImageType, string>> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -294,7 +296,8 @@ export function pdfImagesLine(r: DocImagesResult): string {
   const head = r.images.length
     ? `PDF 속 그림 ${r.images.length}장을 꺼냈습니다. PDF 는 그대로 AI 가 읽고, 꺼낸 그림은 다음 화면(글 만들기) 사진 칸에서 사진 후보로 고를 수 있습니다(${DOC_PHOTO_NOT_TO}). 고른 그림은 얼굴 가리기를 거쳐 올라갑니다.`
     : 'PDF 속에서 사진 후보로 쓸 그림을 찾지 못했습니다. PDF 는 그대로 AI 가 읽습니다.';
-  return left.length ? `${head} 뺀 것: ${left.join(' · ')}.` : head;
+  const rest = r.pagesLeft ? ` 그림 ${DOC_IMAGE_LIMITS.count}장을 채워 뒤 ${r.pagesLeft}쪽은 보지 않았습니다.` : '';
+  return `${left.length ? `${head} 뺀 것: ${left.join(' · ')}.` : head}${rest}`;
 }
 
 /** 글 만들기 화면의 사진 후보 상자(screens/write.ts docPhotoBox) */

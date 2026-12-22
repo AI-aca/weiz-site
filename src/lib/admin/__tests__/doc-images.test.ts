@@ -3,7 +3,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DOC_IMAGE_LIMITS, DOC_READ, docImagesLine, extractDocImages, imageDims, pickDocReads, pickImages, readable, resolveTarget, sniffImage } from '../doc-images.ts';
+import { DOC_IMAGE_LIMITS, DOC_READ, docImagesLine, pdfImagesLine, extractDocImages, imageDims, pickDocReads, pickImages, readable, resolveTarget, sniffImage } from '../doc-images.ts';
 import { MF_FILES_TEXT } from '../make-from-files.ts';
 import { extractDocx } from '../doc-extract.ts';
 import { extractHwp } from '../hwp-extract.ts';
@@ -141,6 +141,15 @@ test('안내 글: 문서 속 그림은 글자가 있을 만한 그림을 문서�
   assert.match(line, /^문서 속 그림 1장을 꺼냈습니다. 글자가 있을 만한 그림은 문서당 3장까지 AI 가 함께 읽고\(얼굴이 보이는 그림은 보내지 않음\)/);
   assert.match(MF_FILES_TEXT.docImages, /^문서 속 그림 가운데 글자가 있을 만한 그림은 문서당 3장까지 AI 가 함께 읽습니다/);
   for (const s of [line, MF_FILES_TEXT.docImages]) assert.doesNotMatch(s, /AI 가 읽지 않|AI 에 보내지 않/);
+});
+
+test('PDF 안내 한 줄: 후보 상한을 채워 보지 않은 뒤쪽 수를 지어낸 "넘는 그림 n장" 대신 쪽 수로 알린다(채점 #319 권고 — 큰 PDF 를 끝까지 훑지 않음)', () => {
+  const img = { name: 'p1-1.jpg', type: 'image/jpeg' as const, bytes: new Uint8Array(4) };
+  const full = { images: Array.from({ length: DOC_IMAGE_LIMITS.count }, () => img), skipped: { format: 0, big: 0, many: 0, tiny: 1 }, pagesLeft: 10 };
+  assert.match(pdfImagesLine(full), / 뺀 것: 아주 작은 그림\(기호 · 선\) 1장\. 그림 12장을 채워 뒤 10쪽은 보지 않았습니다\.$/);
+  assert.doesNotMatch(pdfImagesLine(full), /넘는 그림/);
+  assert.doesNotMatch(pdfImagesLine({ ...full, pagesLeft: undefined }), /보지 않았습니다/);
+  assert.doesNotMatch(pdfImagesLine({ ...full, pagesLeft: 0 }), /보지 않았습니다/);
 });
 
 test('읽지 못하는 파일은 빈 결과(던지지 않음)', async () => {
