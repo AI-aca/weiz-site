@@ -340,6 +340,8 @@ export function fixBlock(text: string, where: string, ctx: { sent: string; answe
     allowTerms: ctx.sent ? [{ source: '자료', text: ctx.sent }] : [],
     allowGeneric: true,
     allowTermWords: true,
+    // 서버 verify.ts guardCtx 와 같게 — 자료 글자 그대로인 장소 · 순서 말(3층 · 두 번째)은 허용
+    allowInputNumbers: true,
     limits: FIX_LIMITS,
   }).hits.find((x) => x.field === field && x.level === 'block' && x.rule !== 'length');
   if (hit) return MF_FIX_TEXT.still(hit.why || hit.rule);

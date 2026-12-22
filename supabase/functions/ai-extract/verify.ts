@@ -857,7 +857,8 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
   ];
   const allowTerms = withGradeLevels(fileOnly ? fromFile : [{ source: '자료', text: ctx.text }, ...(mixed ? fromFile : [])]);
   // 학사 낱말(방학 · 개강 …)은 자료에 있으면 허용(P1 allowTermWords — 계획서 2절). "다음 주 · 다음 방학" 같은 읽는 때로 바뀌는 말은 계속 막는다
-  const guardCtx = { knownNames: ctx.knownNames, notNames: ctx.notNames, schoolNames: ctx.schoolNames, allowTerms, allowGeneric: true, allowTermWords: true, limits: EXTRACT_TEXT_LIMITS };
+  // 장소 · 순서 말(3층 · 두 번째 · 2부)은 자료에 같은 글자로 있으면 본문 · 요점에서 허용(allowInputNumbers — 실제 시험 12-23 F14 길 안내). 날짜 · 시각 · 값 · 사람 수는 그대로 막는다
+  const guardCtx = { knownNames: ctx.knownNames, notNames: ctx.notNames, schoolNames: ctx.schoolNames, allowTerms, allowGeneric: true, allowTermWords: true, allowInputNumbers: true, limits: EXTRACT_TEXT_LIMITS };
 
   // 문장 하나만 빼기: 제목 · 요점 · 소제목 · 단락을 따로 본다(길이는 빼고 — 길이는 남은 글 전체로 본다)
   const dropped: Dropped[] = [];
