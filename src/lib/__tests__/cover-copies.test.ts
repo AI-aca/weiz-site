@@ -1,0 +1,184 @@
+/**
+ * 올린 사진 작은 판(src/lib/cover-copies.ts · scripts/build/cover-copies.mjs — 성능 점검 2026-12-23) 시험.
+ * 실행: node --test src/lib/__tests__/cover-copies.test.ts
+ * 가짜 저장소(로컬 http)가 1600×1200 WebP 를 주고, 작은 판의 폭 · 크기 · srcset · 기록 파일 · dist 옮기기를 본다.
+ * 모듈이 없던 코드에서는 첫 시험의 assert 에서 떨어진다(가져오기를 시험 안에서 한다).
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+
+type Mod = typeof import('../cover-copies.ts');
+type Build = typeof import('../../../scripts/build/cover-copies.mjs');
+
+async function load<T>(spec: string): Promise<T | null> {
+  try {
+    return (await import(spec)) as T;
+  } catch {
+    return null;
+  }
+}
+
+const UUID = '0b6f6c1e-2a3b-4c5d-8e9f-0123456789ab';
+const MEDIA = '/storage/v1/object/public/media/songdo/posts/2026/';
+
+/** 무늬가 있는 그림(단색이면 작은 판이 너무 작아 견주기가 뜻이 없다) */
+async function photo(width: number, height: number, format: 'webp' | 'jpeg' = 'webp'): Promise<Buffer> {
+  const raw = Buffer.alloc(width * height * 3);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 3;
+      raw[i] = (x * 7 + y * 3) % 256;
+      raw[i + 1] = (x * y) % 251;
+      raw[i + 2] = (x ^ y) % 256;
+    }
+  const img = sharp(raw, { raw: { width, height, channels: 3 } });
+  return format === 'webp' ? img.webp({ quality: 82 }).toBuffer() : img.jpeg({ quality: 90 }).toBuffer();
+}
+
+async function world() {
+  const big = await photo(1600, 1200);
+  const small = await photo(300, 200);
+  const tallJpg = await photo(1200, 1600, 'jpeg');
+  const hits: string[] = [];
+  const server = http.createServer((req, res) => {
+    const p = req.url ?? '';
+    hits.push(p);
+    if (p === `${MEDIA}${UUID}.webp`) return void res.writeHead(200, { 'content-type': 'image/webp' }).end(big);
+    if (p === `${MEDIA}tall.jpg`) return void res.writeHead(200, { 'content-type': 'image/jpeg' }).end(tallJpg);
+    if (p === `${MEDIA}small.webp`) return void res.writeHead(200, { 'content-type': 'image/webp' }).end(small);
+    if (p === `${MEDIA}page.webp`) return void res.writeHead(200, { 'content-type': 'text/html' }).end('<html>');
+    res.writeHead(404).end();
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const addr = server.address();
+  const base = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+  const dir = await mkdtemp(path.join(tmpdir(), 'weiz-covers-'));
+  const opts = { supabaseUrl: base, cacheDir: dir, listFile: path.join(dir, 'used.txt') };
+  return {
+    big,
+    base,
+    hits,
+    dir,
+    opts,
+    close: async () => {
+      server.close();
+      await rm(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+test('작은 판 모듈이 있다(src/lib/cover-copies.ts · scripts/build/cover-copies.mjs)', async () => {
+  const mod = await load<Mod>('../cover-copies.ts');
+  const build = await load<Build>('../../../scripts/build/cover-copies.mjs');
+  assert.ok(mod && typeof mod.coverCopies === 'function', 'src/lib/cover-copies.ts coverCopies 가 없다');
+  assert.ok(build && typeof build.copyCovers === 'function', 'scripts/build/cover-copies.mjs copyCovers 가 없다');
+});
+
+test('1600px 원본 → 원본보다 좁은 폭마다 WebP 작은 판(가로세로 비율 그대로, 원본보다 작음) + srcset 끝은 원본 주소', async (t) => {
+  const mod = await load<Mod>('../cover-copies.ts');
+  assert.ok(mod, 'cover-copies.ts 가 없다');
+  const w = await world();
+  t.after(w.close);
+  const url = `${w.base}${MEDIA}${UUID}.webp`;
+  const r = await mod.coverCopies(url, w.opts);
+  assert.ok(r, '작은 판을 만들지 못했다');
+  assert.equal(r.width, 1600);
+  assert.equal(r.height, 1200);
+  const parts = r.srcset.split(', ');
+  assert.deepEqual(
+    parts.map((p) => Number(p.split(' ')[1].replace('w', ''))),
+    [320, 480, 640, 960, 1280, 1600],
+  );
+  assert.equal(parts.at(-1), `${url} 1600w`);
+  const names = (await readdir(w.dir)).filter((n) => n.endsWith('.webp')).sort();
+  assert.equal(names.length, 5);
+  for (const p of parts.slice(0, -1)) {
+    const [href, wd] = p.split(' ');
+    assert.match(href, /^\/_covers\/[0-9a-f]{16}-\d+\.webp$/);
+    const file = path.join(w.dir, href.replace('/_covers/', ''));
+    const m = await sharp(await readFile(file)).metadata(); // 파일 경로로 열면 Windows 에서 지우기가 막힌다
+    assert.equal(m.format, 'webp');
+    assert.equal(m.width, Number(wd.replace('w', '')));
+    assert.equal(m.height, Math.round((m.width! * 1200) / 1600));
+    assert.ok((await stat(file)).size < w.big.length, `${href} 가 원본보다 크다`);
+  }
+  // 카드 칸(휴대폰 2배)에 고르는 640px 판은 원본의 절반 아래
+  const f640 = path.join(w.dir, names.find((n) => n.endsWith('-640.webp'))!);
+  assert.ok((await stat(f640)).size * 2 < w.big.length, '640px 판이 원본의 절반보다 크다');
+  // 기록 파일에 만든 이름이 적힌다(빌드 끝에 dist 로 옮길 목록)
+  const listed = (await readFile(w.opts.listFile, 'utf8')).trim().split('\n').sort();
+  assert.deepEqual(listed, names);
+});
+
+test('같은 주소는 한 번만 받는다 · 세로 JPEG 은 세로 비율 그대로 WebP', async (t) => {
+  const mod = await load<Mod>('../cover-copies.ts');
+  assert.ok(mod, 'cover-copies.ts 가 없다');
+  const w = await world();
+  t.after(w.close);
+  const url = `${w.base}${MEDIA}tall.jpg`;
+  const [a, b] = await Promise.all([mod.coverCopies(url, w.opts), mod.coverCopies(url, w.opts)]);
+  assert.ok(a && b);
+  assert.equal(a.srcset, b.srcset);
+  assert.equal(w.hits.filter((h) => h.endsWith('tall.jpg')).length, 1);
+  assert.deepEqual(
+    a.srcset.split(', ').map((p) => p.split(' ')[1]),
+    ['320w', '480w', '640w', '960w', '1200w'],
+  );
+  const first = path.join(w.dir, a.srcset.split(' ')[0].replace('/_covers/', ''));
+  const m = await sharp(await readFile(first)).metadata();
+  assert.equal(m.format, 'webp');
+  assert.deepEqual([m.width, m.height], [320, 427]);
+});
+
+test('받지 않는 주소 · 실패는 null(쪽은 원본 주소로 그린다)', async (t) => {
+  const mod = await load<Mod>('../cover-copies.ts');
+  assert.ok(mod, 'cover-copies.ts 가 없다');
+  const w = await world();
+  t.after(w.close);
+  const none = [
+    null,
+    '',
+    `https://other.example${MEDIA}${UUID}.webp`, // 다른 출처
+    `${w.base}/storage/v1/object/public/other/${UUID}.webp`, // media 칸 밖
+    `${w.base}${MEDIA}${UUID}.svg`, // 그림 판 아님
+    `${w.base}${MEDIA}${UUID}.webp?x=1`, // 쿼리
+    `${w.base}${MEDIA}a,b.webp`, // srcset 을 깨는 쉼표
+    `${w.base}${MEDIA}missing.webp`, // 404
+    `${w.base}${MEDIA}page.webp`, // 그림이 아닌 응답
+    `${w.base}${MEDIA}small.webp`, // 가장 작은 폭보다 좁은 원본
+  ];
+  for (const u of none) assert.equal(await mod.coverCopies(u, w.opts), null, String(u));
+  assert.equal(await mod.coverCopies(`${w.base}${MEDIA}${UUID}.webp`, { ...w.opts, supabaseUrl: undefined }), null);
+  // node --test 에서는 빌드(PROD)가 아니므로 컴포넌트용 함수는 null
+  assert.equal(await mod.coverSrcset(`${w.base}${MEDIA}${UUID}.webp`), null);
+});
+
+test('빌드 끝: 기록된 작은 판만 dist/_covers/ 로 옮기고, 기록에 있는데 파일이 없으면 멈춘다', async (t) => {
+  const mod = await load<Mod>('../cover-copies.ts');
+  const build = await load<Build>('../../../scripts/build/cover-copies.mjs');
+  assert.ok(mod && build, '모듈이 없다');
+  const w = await world();
+  t.after(w.close);
+  const dist = await mkdtemp(path.join(tmpdir(), 'weiz-covers-dist-'));
+  t.after(() => rm(dist, { recursive: true, force: true }));
+  assert.equal(await build.copyCovers(dist, w.dir), 0);
+  const r = await mod.coverCopies(`${w.base}${MEDIA}${UUID}.webp`, w.opts);
+  assert.ok(r);
+  assert.equal(await build.copyCovers(dist, w.dir), 5);
+  const copied = (await readdir(path.join(dist, '_covers'))).sort();
+  assert.deepEqual(
+    copied,
+    r.srcset
+      .split(', ')
+      .slice(0, -1)
+      .map((p) => p.split(' ')[0].replace('/_covers/', ''))
+      .sort(),
+  );
+  await rm(path.join(w.dir, copied[0]));
+  await assert.rejects(() => build.copyCovers(dist, w.dir), /작은 판 파일이 없습니다/);
+});
