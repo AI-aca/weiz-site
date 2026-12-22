@@ -14,9 +14,12 @@
  *   load 전에 누르면 여기서는 그리기만 하고, 조각이 온 뒤 도착 자리 그대로면(그사이 굴리지 않았으면) 따라가기를 붙인다.
  */
 
+import { afterLoadAndPaint } from './after-paint';
+
 /** deferred: 그리기 미룸 칸 선택자(페이지 <style> 의 content-visibility: auto 대상과 같게). 예: '#main > section, .site-footer' */
 export function initSectionJump(deferred: string): void {
-  addEventListener('load', () => import('./section-jump-follow').then((m) => m.init(deferred)));
+  // load 와 첫 그리기 둘 다 지난 뒤에 받는다(after-paint.ts — 첫 그리기 앞에 끼면 Lighthouse 가 FCP 에 셈한다, PR 324 채점 D3)
+  afterLoadAndPaint(() => void import('./section-jump-follow').then((m) => m.init(deferred)));
   // # 이 든 링크를 누르면 기본 이동보다 먼저 그린다. 다른 쪽 #링크 · 보조 키(새 탭)여도 그리기만 하므로(이 쪽 자리는 그대로) 가리지 않는다
   // — 첫 화면 JS 를 줄이려고 여기서는 거르지 않는다. 받은 조각(init)이 같은 누름에서 이 쪽 #구역 링크만 골라 따라가기를 붙인다
   document.addEventListener('click', (e) => {
