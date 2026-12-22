@@ -336,6 +336,23 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     await page.close();
   });
 
+  await scenario('360px 수업 살펴보기 [문서 올리기(PDF)] 그림이 많은 PDF(15쪽): 후보 12장을 채우면 자료로 만들기처럼 "뒤 3쪽은 보지 않았습니다"를 알린다(채점 #320 −2)', async () => {
+    const page = await newPage(360, { height: 740 });
+    page.mobile = true;
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': extractFn() } });
+    await fakeFaces(page);
+    await openLook(page, 'class_look');
+    const many = [];
+    for (let i = 0; i < 15; i++) many.push({ line: `[FAKE] Page ${i + 1}`, jpg: await pdfPic(['#2050c0', '#c05020', '#208040'][i % 3], 640 + i * 8, 480) });
+    await page.locator('[data-doc-read-input]').setInputFiles({ name: '[가짜] 행사 사진 모음.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdfWithPics(many)) });
+    const done = page.locator('[data-text-pics-done="doc"]');
+    await done.waitFor({ timeout: 60_000 });
+    const text = await done.locator('p').first().textContent();
+    assert.equal(text, [TEXT_PIC_DOC.done(TEXT_PIC_WHERE.memo), TEXT_PIC_DOC.pics(12, 3)].join(' '));
+    assert.match(text, /그림 12장을 채워 뒤 3쪽은 보지 않았습니다\.$/);
+    await checkScreen(page, '문서 올리기 뒤쪽 알림 360', 360);
+  });
+
   await scenario('1280px 학습노트 [문서 올리기(PDF)] → [넣기 전으로 되돌리기]: [AI 에게 전할 말]이 넣기 전으로', async () => {
     const page = await newPage(1280);
     await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': extractFn() } });
