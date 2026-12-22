@@ -154,8 +154,9 @@ export const PHOTO_GATE_TEXT = {
 } as const;
 
 /**
- * 본문의 그림 줄 `![설명](주소)`(방문자 화면 post-body.ts IMAGE_LINE 과 같은 꼴 — 줄 전체가 그림 줄일 때만). line 은 1부터,
- * start 는 본문 글자 자리(본문 칸에서 그 줄을 고를 때).
+ * 본문의 그림 줄 `![설명](주소)`(방문자 화면 post-body.ts parseBody 와 같은 규칙 — CR · CRLF · LF 모두 줄 나눔, 줄 앞뒤 공백을 뗀 뒤
+ * IMAGE_LINE 이 줄 전체에 맞을 때만). DB 관문(supabase/photo-guard-notice.sql photo_guard_body_urls)도 같은 규칙이다 — 그려지는 규칙보다
+ * 좁게 읽으면 관문을 지난 그림이 공개 글에 그려지므로(채점 #317 K2). line 은 1부터, start 는 본문 글자 자리(본문 칸에서 그 줄을 고를 때).
  */
 export interface BodyImageLine {
   line: number;
@@ -167,12 +168,19 @@ const BODY_IMAGE_LINE = /^!\[([^\]\n]*)\]\(([^)\s]+)\)$/;
 export function bodyImageLines(body: unknown): BodyImageLine[] {
   if (typeof body !== 'string' || !body) return [];
   const out: BodyImageLine[] = [];
+  const breaks = /\r\n|\r|\n/g;
   let start = 0;
-  body.split('\n').forEach((raw, i) => {
-    const m = BODY_IMAGE_LINE.exec(raw.replace(/\r$/, '').trim());
-    if (m) out.push({ line: i + 1, start, length: raw.length, url: m[2] });
-    start += raw.length + 1;
-  });
+  let line = 1;
+  for (;;) {
+    const br = breaks.exec(body);
+    const end = br ? br.index : body.length;
+    const raw = body.slice(start, end);
+    const m = BODY_IMAGE_LINE.exec(raw.trim());
+    if (m) out.push({ line, start, length: raw.length, url: m[2] });
+    if (!br) break;
+    start = end + br[0].length;
+    line++;
+  }
   return out;
 }
 
