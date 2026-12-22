@@ -53,6 +53,16 @@ export const LIVE_RULES = Object.freeze({
 /** 가격 기본값이자 하한: 공식 가격표 일반(Standard) 단가 — 반값(1.5 / 7.5)은 묶음(Batch) 단가라 쓰지 않는다. 생각 토큰은 출력 단가 */
 export const DEFAULT_PRICE = Object.freeze({ model: 'gemini-4-neon', input_per_m: 3.0, output_per_m: 15.0, source: '기본값(공식 가격표 Standard 단가 — 가격 파일이 없을 때)' });
 
+/**
+ * 묶음 하나의 비용 종류: 묶음 목록의 cost(A~D) → 정해 둔 표(costKind) → 그림을 함께 보내는 묶음(pics · extra)은 B, 나머지 A.
+ * 그림 한 장은 입력 토큰이 늘어(12-22 기록 F4 · F6 사진 한 장 묶음이 A 안) 문서 + 그림 몇 장은 B 상한으로 잡는다.
+ */
+export function costKindOf(fx) {
+  if (fx && ['A', 'B', 'C', 'D'].includes(fx.cost)) return fx.cost;
+  if (fx && LIVE_RULES.costKind[fx.id]) return LIVE_RULES.costKind[fx.id];
+  return fx && (fx.pics === 'drawn' || (Array.isArray(fx.extra) && fx.extra.length)) ? 'B' : 'A';
+}
+
 /** 호출 한 번 상한(달러). 모르는 종류는 가장 큰 상한 */
 export function upperOf(kind, docxMax = DOCX_MAX_NOW) {
   if (kind === 'C' && docxMax > DOCX_MAX_NOW) return LIVE_RULES.upperLongC;
@@ -60,8 +70,8 @@ export function upperOf(kind, docxMax = DOCX_MAX_NOW) {
 }
 
 /** 한 판 계획(19줄). call: extract(자료 읽기) · write(문장 만들기). key 는 판 안에서 그 번을 가리킨다(이어 돌 때 끝난 번 건너뛰기) */
-export function roundPlan(ids = Object.keys(LIVE_RULES.costKind)) {
-  const plan = ids.map((id) => ({ id, call: 'extract', kind: LIVE_RULES.costKind[id] ?? 'A', rep: 1 }));
+export function roundPlan(ids = Object.keys(LIVE_RULES.costKind), kindOf = (id) => LIVE_RULES.costKind[id] ?? 'A') {
+  const plan = ids.map((id) => ({ id, call: 'extract', kind: kindOf(id), rep: 1 }));
   for (const id of LIVE_RULES.again) if (ids.includes(id)) plan.push({ id, call: 'extract', kind: LIVE_RULES.costKind[id], rep: 2 });
   for (const id of LIVE_RULES.write) if (ids.includes(id)) plan.push({ id, call: 'write', kind: 'W', rep: 1 });
   return plan.map((p) => ({ ...p, key: `${p.id}:${p.call}:${p.rep}` }));
@@ -145,6 +155,9 @@ export function settle(state, kind, usd, docxMax = DOCX_MAX_NOW) {
 export const spend = (state, kind, usd, docxMax = DOCX_MAX_NOW) => settle(reserve(state, kind, docxMax), kind, usd ?? null, docxMax);
 
 const TYPES = ['docx', 'hwp', 'hwpx', 'pdf', 'scanpdf', 'png', 'jpg'];
+const SOURCE_DOC = ['docx', 'hwp', 'hwpx'];
+/** 그림 파일 이름 → mime */
+export const imageMime = (file) => (/\.png$/i.test(file) ? 'image/png' : /\.webp$/i.test(file) ? 'image/webp' : 'image/jpeg');
 const isStr = (v) => typeof v === 'string';
 const strList = (v) => Array.isArray(v) && v.every(isStr);
 
@@ -157,6 +170,12 @@ export function checkFixtures(list, answers) {
     ids.add(f.id);
     if (!TYPES.includes(f.type)) throw new Error(`${f.id}: 형식 ${f.type}`);
     if (!isStr(f.file) || !/^files\/[A-Za-z0-9._-]+$/.test(f.file)) throw new Error(`${f.id}: 파일 경로`);
+    // 올린 글자 그림(함께 보냄) · 문서 속 그림 보내기 표시(프로그램이 그린 그림만 — flow.mjs 머리말)
+    if (f.extra !== undefined && !(Array.isArray(f.extra) && f.extra.length <= 5 && f.extra.every((x) => isStr(x) && /^files\/[A-Za-z0-9._-]+\.(png|jpe?g|webp)$/i.test(x))))
+      throw new Error(`${f.id}: extra 는 files/ 아래 그림(png · jpg · webp) 5장까지`);
+    if (f.pics !== undefined && f.pics !== 'drawn') throw new Error(`${f.id}: pics 는 "drawn"(프로그램이 그린 그림 — 사람 · 얼굴 없음)만`);
+    if (f.pics !== undefined && !SOURCE_DOC.includes(f.type)) throw new Error(`${f.id}: pics 는 워드 · 한글 묶음에만`);
+    if (f.cost !== undefined && !['A', 'B', 'C', 'D'].includes(f.cost)) throw new Error(`${f.id}: cost 는 A~D`);
     const a = answers[f.id];
     if (!a) throw new Error(`${f.id}: 정답표 없음`);
     for (const k of ['kinds', 'must', 'forbid', 'names', 'blank', 'p2']) if (!strList(a[k])) throw new Error(`${f.id}: 정답표 ${k} 는 글자 목록`);
@@ -389,6 +408,7 @@ export function reportText(run) {
   ];
   for (const r of run.rows) {
     lines.push(`### ${r.id} ${r.title}`, '', `- 보낸 것: ${r.sent}`, `- 응답: ${r.status}${r.notes.length ? ` · ${r.notes.join(' · ')}` : ''}`);
+    if (r.imageKinds?.length) lines.push(`- 그림 갈래(보낸 차례): ${r.imageKinds.map((k, i) => `${i + 1} ${k ?? '모름'}`).join(' · ')}`);
     for (const c of CHECKS) if (r.checks[c].v !== 'na') lines.push(`- ${c} ${CHECK_LABEL[c]}: ${MARK[r.checks[c].v]} — ${cellText(r.checks[c].detail)}`);
     lines.push('');
   }
