@@ -68,10 +68,11 @@ export const ENDINGS = {
   /** 금지 부탁 어미 가운데 이 말 뒤의 "부탁드립니다(드려요)"만 허용(공지에서 흔하고 자연스러운 양해 · 협조 말) */
   allowRequest: ['양해', '협조'],
   /**
-   * 허용 꼴은 닫혀 있다: 문장이 "양해 · 협조"로 시작하거나, 그 바로 앞 낱말이 word(홀로 선 낱말 "~어려운 점 · 이 부분")이거나
-   * josa 로 끝난다("~점검에 · ~확인에도"). "관심과 협조 · 참여, 협조 · 많은 양해 · 적극적인 협조"는 막는다
+   * 허용 꼴은 닫혀 있다: 문장이 "양해 · 협조"로 시작하거나, 그 바로 앞 낱말이 allowRequestAfterWord(홀로 선 낱말 "~어려운 점 · 이 부분")이거나
+   * allowRequestAfterJosa 로 끝난다("~점검에 · ~확인에도"). "관심과 협조 · 참여, 협조 · 많은 양해 · 적극적인 협조"는 막는다
    */
-  allowRequestAfter: { word: ['점', '부분'], josa: ['에도', '에'] },
+  allowRequestAfterWord: ['점', '부분'],
+  allowRequestAfterJosa: ['에도', '에'],
   /** 이 홍보 낱말이 같은 문장의 "부탁드립니다" 앞에 있으면 양해 · 협조여도 막는다 */
   allowRequestPromo: ['관심', '참여', '신청', '성원', '문의'],
   /** 쓰지 않는 부탁 어미(AI 문장이면 걸림) */
@@ -743,12 +744,12 @@ const REQUEST_RES: readonly RegExp[] = [
 ];
 /**
  * 허용하는 "부탁드립니다 · 부탁드려요"(닫힌 꼴, docs/19 0-5): 부탁 앞 글자가
- *   (문장 첫머리 | ENDINGS.allowRequestAfter 로 끝나는 낱말 + 띄어쓰기) + 양해 · 협조(+ 를 · 을) 뿐이고,
+ *   (문장 첫머리 | ENDINGS.allowRequestAfterWord 낱말 · allowRequestAfterJosa 로 끝나는 낱말 + 띄어쓰기) + 양해 · 협조(+ 를 · 을) 뿐이고,
  *   그 앞에 홍보 낱말(ENDINGS.allowRequestPromo)이 없다.
  * "많은 관심과 협조 · 참여와 협조 · 신청과 양해 · 관심 및 협조 · 참여, 협조 · 많은 양해 · 적극적인 협조"는 꼴 밖이라 막는다.
  */
 const ALLOW_REQUEST_FORM = new RegExp(
-  `^[\\s"'“‘(\\[]*(?:[^,，]*?(?:(?<![가-힣])(?:${ENDINGS.allowRequestAfter.word.join('|')})|[가-힣](?:${ENDINGS.allowRequestAfter.josa.join('|')}))\\s{1,3})?(?:${ENDINGS.allowRequest.join('|')})(?:를|을)?\\s{0,3}$`,
+  `^[\\s"'“‘(\\[]*(?:[^,，]*?(?:(?<![가-힣])(?:${ENDINGS.allowRequestAfterWord.join('|')})|[가-힣](?:${ENDINGS.allowRequestAfterJosa.join('|')}))\\s{1,3})?(?:${ENDINGS.allowRequest.join('|')})(?:를|을)?\\s{0,3}$`,
   'u',
 );
 const ALLOW_REQUEST_PROMO = new RegExp(`(?:${ENDINGS.allowRequestPromo.join('|')})`, 'u');
