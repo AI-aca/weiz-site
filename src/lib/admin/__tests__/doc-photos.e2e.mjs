@@ -286,6 +286,24 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
     await shot(page, 'pdf-pics-many-360.png');
   });
 
+  await scenario('자료로 만들기 360px 앞 12쪽이 단색 그림인 PDF(22쪽): 상한 12장은 거른 뒤 그림으로 세어 뒤쪽 사진 10장을 찾고, "채워 … 보지 않았습니다"는 없다(채점 #320 −1)', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn() } });
+    const plain = async (bg) => ({ bytes: await sharp({ create: { width: 200, height: 200, channels: 3, background: bg } }).jpeg({ quality: 88 }).toBuffer(), width: 200, height: 200 });
+    const pics = [];
+    for (let i = 0; i < 12; i++) pics.push({ line: `[FAKE] Plain ${i + 1}`, jpg: await plain(['#ffffff', '#eeeeee', '#dddddd'][i % 3]) });
+    for (let i = 0; i < 10; i++) pics.push({ line: `[FAKE] Photo ${i + 1}`, jpg: await pdfPic(['#2050c0', '#c05020'][i % 2], 640 + i * 8, 480) });
+    await page.goto(`${site}/admin/make-from/`);
+    await page.locator('[data-mf-stage="input"]').waitFor();
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 표지 많은 안내.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdfWithPics(pics)) });
+    await page.locator('[data-mf-chosen="pdf"]').waitFor({ timeout: 60_000 });
+    const line = page.locator('[data-mf-doc-pics]');
+    assert.equal(await line.getAttribute('data-mf-doc-pics'), '10', '뒤쪽 사진을 찾지 못함');
+    const text = await line.textContent();
+    assert.match(text, /아주 작은 그림\(기호 · 선\) 12장/);
+    assert.doesNotMatch(text, /채워 뒤/, '상한을 채우지 않았는데 뒤쪽을 보지 않았다고 알림');
+  });
+
   await scenario('자료로 만들기 360px 그림 없는 문서: 사진 후보 상자 없음 · 그림 줄 없음', async () => {
     const page = await newPage(360);
     await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn() } });

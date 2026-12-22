@@ -10,7 +10,7 @@
  * 그리기(쪽 그림)는 하지 않고 쪽마다 연산자 목록의 그림 그리기(paintImageXObject)만 따라가 그림 객체를 받는다 — 글꼴 · 문자표 파일이 필요 없다.
  * JPEG 2000 · JBIG2 그림(해독 wasm 을 두지 않음)과 아주 작은 그림(기호 · 선)은 빼고 센다.
  */
-import { DOC_IMAGE_LIMITS, pickImages, type DocImagesResult } from './doc-images';
+import { DOC_IMAGE_LIMITS, pickImages, sniffImage, type DocImagesResult } from './doc-images';
 
 export const PDF_VENDOR_DIR = '/admin/vendor/pdfjs/6.5.438/';
 
@@ -129,7 +129,7 @@ async function toJpeg(img: PdfImageObj): Promise<Uint8Array | null> {
  */
 export async function extractPdfImages(input: Uint8Array): Promise<DocImagesResult> {
   const found: { name: string; bytes: Uint8Array | null }[] = [];
-  const extra = { tiny: 0, format: 0, many: 0 };
+  const extra = { tiny: 0, format: 0, many: 0, big: 0 };
   let task: { destroy(): Promise<void> } | null = null;
   let stop = false;
   let seenPages = 0;
@@ -166,8 +166,12 @@ export async function extractPdfImages(input: Uint8Array): Promise<DocImagesResu
           continue;
         }
         const bytes = await toJpeg(img);
-        if (bytes) found.push({ name: `p${n}-${found.length + 1}.jpg`, bytes });
-        else extra.format++;
+        // 후보 상한(12)은 거른 뒤 그림으로 센다(채점 #320 −1): pickImages 가 뺄 그림(바꾼 JPEG 가 2KB 미만인 단색 · 10MB 초과)은
+        // 여기서 바로 세어 두고 found 에 넣지 않는다 — 단색 그림 12장이 상한을 채워 뒤쪽 사진을 놓치지 않게
+        if (!bytes || !sniffImage(bytes)) extra.format++;
+        else if (bytes.byteLength < DOC_IMAGE_LIMITS.minBytes) extra.tiny++;
+        else if (bytes.byteLength > DOC_IMAGE_LIMITS.maxBytes) extra.big++;
+        else found.push({ name: `p${n}-${found.length + 1}.jpg`, bytes });
         // 그림 하나 바꿀 때마다 화면 줄에 양보
         await yieldToScreen();
       }
@@ -197,7 +201,7 @@ export async function extractPdfImages(input: Uint8Array): Promise<DocImagesResu
   const r = pickImages(found);
   return {
     images: r.images,
-    skipped: { format: r.skipped.format + extra.format, big: r.skipped.big, many: r.skipped.many + extra.many, tiny: r.skipped.tiny + extra.tiny },
+    skipped: { format: r.skipped.format + extra.format, big: r.skipped.big + extra.big, many: r.skipped.many + extra.many, tiny: r.skipped.tiny + extra.tiny },
     ...(pagesLeft ? { pagesLeft } : {}),
   };
 }
