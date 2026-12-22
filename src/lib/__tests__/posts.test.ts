@@ -2135,7 +2135,8 @@ test('방문자 고정 안내 문구: 공지 갈래 말투(부드러운 합니�
     eventNoteText({ kind: 'briefing' }, 'past'),
     gradeMismatchNotice({ kind: 'briefing', target_grades: ['초5', '초6', '중1'] }, '초4'),
   ];
-  for (const t of texts) {
+  for (const t of texts.map((x) => x ?? '')) {
+    assert.ok(t, '문구가 있다');
     const hits = toneCheck({ title: '', body: t }, { genre: 'notice' }).hits;
     assert.deepEqual(hits.filter((h) => h.level === 'block').map((h) => h.rule), [], t);
     // 기계적으로 읽히던 꼴: 명령만 하는 "~해 주세요." 맺음 · "그래도" 덧붙임 · 짧은 사실 문장 "~확인합니다."
