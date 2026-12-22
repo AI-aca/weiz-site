@@ -502,6 +502,71 @@ test('올린 대표 이미지: 빌드 때 만든 작은 판(/_covers/) srcset ·
   await h.context.close();
 });
 
+test('대표 이미지와 같은 본문 사진(글 21 꼴, PR 324 채점 D2): 본문 그림도 작은 판 srcset — 360 에서 원본을 받지 않는다 · 1280 은 원본(720px 칸)', async () => {
+  const original = `${FAKE_URL}${STORAGE_COVER_PATH}`;
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open('/admission/301/', width);
+    const asked = [];
+    page.on('request', (r) => asked.push(r.url()));
+    const body = page.locator(`[data-f="body"] img[src="${original}"], [data-f="gallery"] img[src="${original}"]`);
+    assert.equal(await body.count(), 1, `${width}: 본문 아래 사진(대표 이미지와 같은 원본)`);
+    const set = (await body.getAttribute('srcset')) ?? '';
+    assert.match(set, /^\/_covers\/[0-9a-f]{16}-320\.webp 320w, \/_covers\/[0-9a-f]{16}-480\.webp 480w, \/_covers\/[0-9a-f]{16}-640\.webp 640w, /, set);
+    assert.ok(set.endsWith(`${original} 900w`), set);
+    assert.equal(set, await page.locator('[data-f="cover"] img').getAttribute('srcset'), '대표 이미지와 같은 판');
+    assert.equal(await body.getAttribute('sizes'), '(min-width: 768px) 720px, 100vw');
+    await body.scrollIntoViewIfNeeded();
+    await page.waitForFunction((u) => [...document.querySelectorAll('[data-f="body"] img, [data-f="gallery"] img')].some((i) => i.getAttribute('src') === u && i.complete && i.naturalWidth > 0), original);
+    const cur = await body.evaluate((i) => i.currentSrc);
+    if (width === 360) {
+      assert.match(cur, /\/_covers\/[0-9a-f]{16}-480\.webp$/, cur);
+      assert.equal(asked.filter((u) => u === original).length, 0, '360: 원본을 받았다');
+    } else assert.equal(cur, original, '1280: 칸 720px > 판 640 이라 원본');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('센터 메인 센터 이야기 카드 그림도 칸이 가까워지거나 처음 움직일 때 받는다(PR 324 채점 D3 — 첫 화면 정물 · 글꼴과 겹쳐 받지 않음): 360 · 412 는 처음엔 받지 않고 자리 그대로, 굴리면 받음, 768 · 스크립트 끔은 처음부터', async () => {
+  const coverSrcs = (page) =>
+    page.evaluate(() => [...document.querySelectorAll('#stories img[data-slot="cover"]')].filter((i) => !i.hidden && i.getAttribute('src')).map((i) => i.getAttribute('src')));
+  for (const width of [360, 412]) {
+    const { page, errors, context } = await open('/songdo/', width, { data: FAKE_TABLES });
+    const asked = [];
+    page.on('request', (r) => asked.push(r.url()));
+    await page.waitForLoadState('load');
+    await page.waitForTimeout(800);
+    const srcs = await coverSrcs(page);
+    assert.ok(srcs.length > 0, `${width}: 대표 이미지가 있는 센터 이야기 카드가 없다(가짜 101)`);
+    assert.equal(await page.locator('#stories[data-font-hold]').count(), 1, `${width}: 처음엔 미룸`);
+    // 이 시험은 page.on('request') 를 goto 뒤에 붙인다 — 그래서 받았는지는 자원 기록(performance)으로 본다
+    const loaded = () => page.evaluate((list) => performance.getEntriesByType('resource').filter((e) => list.includes(e.name)).length, srcs);
+    assert.equal(await loaded(), 0, `${width}: 처음부터 카드 그림을 받았다`);
+    const media = await page.locator('#stories .pcard__media').first().boundingBox();
+    assert.ok(media && media.height > 0 && Math.abs(media.width / media.height - 1.5) < 0.02, `${width}: 그림 칸 자리(3:2)가 없다 ${JSON.stringify(media)}`);
+    await page.evaluate(() => scrollBy(0, 200));
+    await page.waitForFunction(() => !document.querySelector('#stories').hasAttribute('data-font-hold'));
+    await page.locator('#stories').scrollIntoViewIfNeeded();
+    await page.waitForFunction((list) => performance.getEntriesByType('resource').some((e) => list.includes(e.name)), srcs);
+    const after = await page.locator('#stories .pcard__media').first().boundingBox();
+    assert.equal(Math.round(after.height), Math.round(media.height), `${width}: 그림이 풀린 뒤 칸 높이가 바뀌었다`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  // 768(칸이 첫 화면 바로 아래): 바로 풀려 그림을 받는다
+  const wide = await open('/songdo/', 768, { data: FAKE_TABLES });
+  await wide.page.waitForLoadState('load');
+  const wsrcs = await coverSrcs(wide.page);
+  await wide.page.waitForFunction((list) => performance.getEntriesByType('resource').some((e) => list.includes(e.name)), wsrcs);
+  await wide.context.close();
+  // 스크립트 끔: 미룸이 없어 그림이 그대로 보인다
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, javaScriptEnabled: false });
+  const p = await ctx.newPage();
+  await p.goto(BASE + '/songdo/');
+  assert.equal(await p.locator('#stories img[data-slot="cover"]:not([hidden])').first().evaluate((i) => getComputedStyle(i).display), 'block');
+  await ctx.close();
+});
+
 test('입시정보 목록·글, 통합 공지 글', async () => {
   const a = await open('/admission/');
   await idle(a.page, LIST_LOADED);

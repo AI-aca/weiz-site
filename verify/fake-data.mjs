@@ -1009,6 +1009,8 @@ export const FAKE_POSTS = [
     title: '[가짜] 영재학교 입시정보',
     summary: '[가짜] 입시정보 요약',
     cover_url: `${FAKE_URL}${STORAGE_COVER_PATH}`,
+    // 대표 이미지와 같은 사진이 본문 아래에도(글 21 꼴) — 본문 그림도 작은 판에서 고르는지(PR 324 채점 D2)
+    images: [{ url: `${FAKE_URL}${STORAGE_COVER_PATH}`, alt: '[가짜] 입시정보 대표 사진', width: 900, height: 600 }],
     body: '[가짜] 입시정보 본문입니다.\n\n### [가짜] 작은 소제목\n1. 하나\n2. 둘',
     published_at: at(22),
   }),
