@@ -34,6 +34,17 @@ export const notePhotoName = photoName;
 export const NOTE_PHOTO_SIZE = { width: 1200, height: 1600 };
 /** 그린 이모저모 사진 크기(가로 — 긴 변 1600) */
 export const SCENE_PHOTO_SIZE = { width: 1600, height: 1200 };
+/**
+ * 실제 판에 올릴 수 있는 사진의 고정 목록(sha256 — 채점 #320 −1). photos.mjs 가 그린 노트 · 게시판 · 책꽂이(사람 · 얼굴 없음 — 12-22 눈으로 봄).
+ * 이 도구에는 얼굴 찾기가 없어 가림 기록을 faces: 0 으로 남기므로, 그 말만 믿지 않고 바이트가 이 목록과 같을 때만 실제 판에서 올린다.
+ * 다시 그려 바이트가 바뀌면 실제 판은 멈춘다(목록을 고치려면 저장소 고침 · 검토).
+ */
+export const PHOTO_SHA256 = Object.freeze({
+  N1: '9265a0c9b4ebec06a4cb622f21433fde0d4668406376fef2a886317b2af83381',
+  N2: '5d1eb5ee18aa6a363b3dd855e6ced47653148080dfe68086a207be44e8f9792b',
+  M1: '371bd5a00aedc5e5f8b1c8718a7c35847328529030b143a1dab821ec98e425a1',
+  M2: '76a270e0cd325ff981a7e97a18c9d55fd7db9bc00dab0e034446adbe59bf6cfe',
+});
 /** 사진을 올리는 틀(사진 1장씩) */
 export const PHOTO_TEMPLATES = ['study_note', 'center_misc'];
 export const photoSize = (f) => (f.template === 'center_misc' ? SCENE_PHOTO_SIZE : NOTE_PHOTO_SIZE);

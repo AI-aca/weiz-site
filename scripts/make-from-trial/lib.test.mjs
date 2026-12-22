@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -169,6 +170,48 @@ test('실제 판 문: --live 만으로는 안 되고 WEIZ_TRIAL_LIVE=yes 도 있
   // 누적 기록은 묶음 폴더와 따로(--fixtures 를 바꿔도 같은 곳)
   assert.ok(!STATE_FILE.includes('make-from-fixtures'));
   assert.equal(parseArgs(['--fixtures', 'elsewhere'], {}).state, undefined);
+});
+
+test('새 실제 판(총괄 판단 12-22 5(a)): --round 4 부터는 --approval 승인 문구와 함께만 — 1~3판은 문구 없이, 문구는 한 줄 8~300자', () => {
+  assert.throws(() => parseArgs(['--round', '4'], {}), /--approval/);
+  const o = parseArgs(['--round', '4', '--approval', '[가짜] 원장님 승인 2026-12-23 F14 포함'], {});
+  assert.equal(o.round, 4);
+  assert.equal(o.approval, '[가짜] 원장님 승인 2026-12-23 F14 포함');
+  assert.throws(() => parseArgs(['--round', '2', '--approval', '[가짜] 원장님 승인 2026-12-23'], {}), /--round 4 부터/);
+  assert.throws(() => parseArgs(['--round', '4', '--approval', '짧음'], {}), /8~300자/);
+  assert.throws(() => parseArgs(['--round', '4', '--approval', '[가짜] 줄\n바꿈 승인 문구'], {}), /한 줄/);
+  assert.throws(() => parseArgs(['--round', '100', '--approval', '[가짜] 원장님 승인 2026-12-23'], {}), /--round 는 1~99/);
+});
+
+test('새 실제 판(총괄 판단 12-22 5(a)): 끝난 판 1~3 뒤에도 승인 문구가 있으면 4판을 열어 기록에 문구 · 때를 남기고, 옛 판 기록은 바이트 그대로', async () => {
+  const { dir, state } = await tmpFixtures();
+  const fin = (round) => ({ round, calls: 19, done: ['F1:extract:1'], rows: { F1: [] }, finished: true });
+  await saveState(state, { spent: 2.607982, rounds: [fin(1), fin(2), { ...fin(3), calls: 5 }] });
+  const before = JSON.stringify((await loadState(state)).rounds);
+  // 문구 없이는 4판도 열지 않는다(판 3개를 다 돌림)
+  assert.match(openRound(await loadState(state), 4).why, /승인 문구/);
+  const note = '[가짜] 원장님 승인 2026-12-23 F14 포함 4판';
+  const run = await runTrial(opts(dir, { round: 4, approval: note }), { backend: stubBackend(), stateFile: state, log: () => {} });
+  assert.equal(run.stopped, null);
+  assert.equal(run.approval, note);
+  const s = await loadState(state);
+  assert.equal(JSON.stringify(s.rounds.slice(0, 3)), before, '옛 판 1~3 기록은 그대로');
+  assert.equal(s.rounds.length, 4);
+  assert.equal(s.rounds[3].round, 4);
+  assert.equal(s.rounds[3].approval.note, note);
+  assert.equal(s.rounds[3].approval.at, run.at);
+  assert.equal(s.rounds[3].finished, true);
+  assert.ok(s.spent > 2.607982, '누적은 옛 판에 이어서(9달러 멈춤 그대로)');
+  // 끝난 4판은 다시 열지 않고, 다른 문구로 5판은 따로 연다 · 1~3판은 여전히 닫힘
+  assert.match((await runTrial(opts(dir, { round: 4, approval: note }), { backend: stubBackend(), stateFile: state, log: () => {} })).stopped, /이미 끝났/);
+  assert.ok((await runTrial(opts(dir, { round: 1 }), { backend: stubBackend(), stateFile: state, log: () => {} })).stopped);
+  // 끝나지 않은 새 판은 같은 문구로만 이어 돈다
+  const part = { round: 6, calls: 1, done: [], rows: {}, finished: false, approval: { note, at: 'x' } };
+  assert.match(openRound({ spent: 1, rounds: [part] }, 6, { approval: '[가짜] 다른 승인 문구 2026-12-24' }).why, /다른 승인 문구/);
+  assert.equal(openRound({ spent: 1, rounds: [part] }, 6, { approval: note }).entry, part);
+  // 승인 문구 없는 4판 기록은 깨진 기록으로 본다
+  assert.throws(() => checkState({ spent: 1, rounds: [{ round: 4, calls: 0, done: [] }] }), /승인 문구/);
+  assert.match(reportText({ ...run, rows: [] }), /승인 문구\(새 실제 판/);
 });
 
 // ── 다듬기 · 읽기 · 묶음 검사 ──────────────────────────────
@@ -562,7 +605,7 @@ test('문서 속 그림: 묶음이 pics "drawn" 이면 글자 있을 만한 그�
   const c = capture();
   const fx = { id: 'F14', type: 'docx', title: '[가짜]', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pics: 'drawn' };
   const poster = png(1200, 1700);
-  const m = await runExtract({ fx, answer: F2_ANSWER, bytes: PIC_DOC(), docxMax: 12000, call: c.call, extras: [{ mime: 'image/png', bytes: poster }] });
+  const m = await runExtract({ fx, answer: F2_ANSWER, bytes: PIC_DOC(), docxMax: 12000, call: c.call, extras: [{ mime: 'image/png', bytes: poster }], allowPic: () => true });
   const req = c.sent[0];
   assert.equal(req.source, 'docx');
   assert.equal('file' in req, false);
@@ -573,6 +616,64 @@ test('문서 속 그림: 묶음이 pics "drawn" 이면 글자 있을 만한 그�
   assert.match(m.sent, /\+ 그림 4장/);
   assert.ok(m.notes.some((n) => /문서 속 그림 5장 가운데 3장을 함께 보냄/.test(n)));
   assert.deepEqual(m.imageKinds, ['text', 'photo', null, null]);
+});
+
+test('그림 막이(채점 #320 −1): pics "drawn" 표시만으로는 문서 속 그림을 보내지 않는다 — 고정 목록(allowPic)에 없는 그림이 하나라도 있으면 부르기 전에 멈춤', async () => {
+  const fx = { id: 'F14', type: 'docx', title: '[가짜]', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pics: 'drawn' };
+  const c = capture();
+  await assert.rejects(runExtract({ fx, answer: F2_ANSWER, bytes: PIC_DOC(), docxMax: 12000, call: c.call }), /그림 막이/);
+  assert.equal(c.sent.length, 0, '막이에 걸리면 아무것도 보내지 않는다');
+  // 한 장만 목록에 있어도(나머지 2장은 없음) 멈춘다
+  const first = Buffer.from(png(801, 600)).toString('base64');
+  await assert.rejects(runExtract({ fx, answer: F2_ANSWER, bytes: PIC_DOC(), docxMax: 12000, call: c.call, allowPic: (b) => Buffer.from(b).toString('base64') === first }), /그림 막이: 문서 속 그림 (\d · )*\d번/);
+  assert.equal(c.sent.length, 0);
+});
+
+/** 그림을 보내는 임시 묶음(F15 사진 + 올린 글자 그림 1장) */
+async function tmpPicFixtures() {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'mft-pic-'));
+  for (const d of ['files', 'answers', 'fake']) await mkdir(path.join(dir, d));
+  const main = png(1600, 1200);
+  const poster = png(900, 1270);
+  await writeFile(path.join(dir, 'files', 'F15.png'), main);
+  await writeFile(path.join(dir, 'files', 'F15-poster.png'), poster);
+  await writeFile(path.join(dir, 'fixtures.json'), JSON.stringify({ fixtures: [{ id: 'F15', title: '[가짜]', file: 'files/F15.png', type: 'png', mime: 'image/png', extra: ['files/F15-poster.png'] }] }));
+  await writeFile(path.join(dir, 'answers', 'F15.json'), JSON.stringify(F2_ANSWER));
+  await writeFile(path.join(dir, 'fake', 'F15.json'), JSON.stringify(FAKE));
+  const hex = (b) => createHash('sha256').update(b).digest('hex');
+  return { dir, state: path.join(dir, 'state', 'state.json'), sums: { 't/files/F15.png': hex(main), 't/files/F15-poster.png': hex(poster) } };
+}
+
+test('그림 막이(채점 #320 −1): 그림을 보내는 묶음은 고정 폴더 · 고정 목록(sha256)을 지나야 부른다 — 다른 폴더 · 목록에 없음 · 바뀐 파일은 부르기 전에 멈춤', async () => {
+  const { dir, state, sums } = await tmpPicFixtures();
+  const o = opts(dir, { only: ['F15'] });
+  const run = (drawn) => {
+    const be = stubBackend();
+    return { be, p: runTrial(o, { backend: be, stateFile: state, log: () => {}, drawn }) };
+  };
+  // 기본(저장소 고정 폴더 · 목록): 임시 폴더는 고정 폴더가 아니다
+  let r = run(undefined);
+  await assert.rejects(r.p, /그림 막이: 묶음 폴더 .* 고정 폴더/);
+  assert.equal(r.be.calls, 0);
+  // 고정 폴더지만 목록에 없음
+  r = run({ roots: { t: dir }, files: {} });
+  await assert.rejects(r.p, /그림 막이: t\/files\/F15\.png 은 고정 목록/);
+  assert.equal(r.be.calls, 0);
+  // 본 파일은 맞고 올린 그림이 바뀜
+  r = run({ roots: { t: dir }, files: { ...sums, 't/files/F15-poster.png': '0'.repeat(64) } });
+  await assert.rejects(r.p, /그림 막이: t\/files\/F15-poster\.png 의 sha256/);
+  assert.equal(r.be.calls, 0);
+  // 모두 맞으면 부른다(그림 2장 — 본 사진 + 올린 그림)
+  r = run({ roots: { t: dir }, files: sums });
+  const done = await r.p;
+  assert.equal(done.stopped, null);
+  assert.equal(r.be.calls, 1);
+  assert.equal(done.rows[0].filesSent, 2);
+  // 막이에 걸린 세 번은 판을 열기 전에 멈춰 기록에 예약 · 호출을 남기지 않았다
+  const s = await loadState(state);
+  assert.equal(s.rounds.length, 1);
+  assert.equal(s.rounds[0].calls, 1);
+  assert.equal(s.rounds[0].finished, true);
 });
 
 test('문서 속 그림: pics 표시가 없으면 보내지 않는다(이 도구는 얼굴 찾기가 없다) — 알림만, 글자만 보냄', async () => {

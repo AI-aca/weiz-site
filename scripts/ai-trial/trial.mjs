@@ -27,13 +27,14 @@
  * 남기는 것: <묶음 폴더>/runs/<live | fake-시각>/ 에 건마다 JSON · .md, 판 요약 summary.json · summary.md. 화면 캡처는 capture.mjs.
  * 끝에(실패해도) 되돌릴 것 목록을 화면에 낸다. 스위치 · 상한 · 비밀 값은 이 도구가 바꾸지 않는다. 오류는 첫 줄만 찍는다.
  */
+import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MODEL } from '../../supabase/functions/ai-write/config.ts';
 import { estimateCost, hasValidPrice, ledgerRound, ledgerSync, priceFor, reserveCall, resolvePending, settleCall } from '../class-look-trial/lib.mjs';
-import { CENTER_ID, checkFixtures, FIXTURES, PHOTO_TEMPLATES, photoName, photoSize } from './fixtures.mjs';
+import { CENTER_ID, checkFixtures, FIXTURES, PHOTO_SHA256, PHOTO_TEMPLATES, photoName, photoSize } from './fixtures.mjs';
 import { buildRequest, CALL_MAX_USD, callsArg, caseMarkdown, caseMaxFor, costArg, countsAsAiCall, draftOf, guard, judge, limitsFor, nlAnswersBody, planCalls, REVERT_LIST, roundMarkdown, roundPlan } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -107,6 +108,13 @@ const releaseLock = (file) => rmSync(file, { force: true });
 export const photoFile = (dir, id) => path.join(dir, 'photos', photoName(id));
 
 /** 실제 판: 가격 파일에 유효한 줄이 있어야 시작한다(없으면 던짐). 가격 문서에 모델 이름이 있는지는 다시 읽어 본다 */
+/** 사진 막이: 바이트가 고정 목록(sums — 기본 fixtures.mjs PHOTO_SHA256)과 다르면 던진다 */
+export function checkPhoto(sums, id, bytes) {
+  const want = (sums ?? PHOTO_SHA256)[id];
+  if (!want || createHash('sha256').update(bytes).digest('hex') !== want)
+    throw new Error(`사진 막이: ${photoName(id)} 이 고정 목록(fixtures.mjs PHOTO_SHA256 — 프로그램이 그린 사진)과 다릅니다 — 실제 판은 올리지 않고 멈춤`);
+}
+
 async function pricing(o, fetchText) {
   if (!o.live) return { input_per_m: 0, output_per_m: 0, source: '가짜 판 — 토큰 없음', confirmed: true };
   const prices = o.prices ? readJson(o.prices, null) : null;
@@ -154,6 +162,8 @@ export async function main(argv, deps = {}) {
     console.error(`그리지 않은 사진 ${missing.length}장(${missing.join(', ')}) — node scripts/ai-trial/photos.mjs 로 그린 뒤 다시(가짜 판만 --allow-missing-photos)`);
     return { missing };
   }
+  // 사진 막이(실제 판): 올릴 사진은 모두 고정 목록(PHOTO_SHA256)과 바이트가 같아야 한다 — 백엔드를 만들기 전에 보고, 올리기 직전에 한 번 더
+  if (o.live) for (const p of plan) if (PHOTO_TEMPLATES.includes(p.template)) checkPhoto(deps.photoSha256, p.fx, readFileSync(photoFile(o.dir, p.fx)));
 
   if (o.live && existsSync(stateFile) && !existsSync(ledgerFile)) throw new Error(`${path.basename(stateFile)} 은 있는데 ${path.basename(ledgerFile)}(장부)이 없습니다 — 장부를 되살린 뒤 다시(호출 수를 0 부터 세지 않게)`);
   // 같은 장부로 두 판이 함께 돌지 않게(실제 판만): 장부 · 상태를 읽기 전에 잠금 파일을 만들고 끝나면(실패해도) 지운다
@@ -314,6 +324,7 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
         const file = photoFile(o.dir, f.id);
         if (!state.uploads[f.id]) {
           const bytes = existsSync(file) ? new Uint8Array(readFileSync(file)) : PLACEHOLDER;
+          if (o.live) checkPhoto(deps.photoSha256, f.id, bytes);
           state.uploads[f.id] = await backend.upload(bytes);
           saveState();
         }

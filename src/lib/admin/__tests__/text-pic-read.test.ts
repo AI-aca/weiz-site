@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { composeText, readExtracted } from '../make-from-read.ts';
 import { PASS_MEMO_MAX, PASS_REFERENCE_MAX } from '../make-from-pass.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
-import { TEXT_PIC_READ, TEXT_PIC_WHERE, textPicFill, textPicTarget } from '../text-pic-read.ts';
+import { TEXT_PIC_DOC, TEXT_PIC_READ, TEXT_PIC_WHERE, textPicFill, textPicTarget } from '../text-pic-read.ts';
 import { TEXT_PIC_TEXT } from '../editor/mask/record.ts';
 
 const F = (value: string) => ({ value, quote: value, status: 'ok' });
@@ -97,4 +97,10 @@ test('AI 틀(메모 · 참고할 글 · 소식지): 읽은 글을 메모 끝에 
   const ref = textPicFill(poster, true, 'admission_info', { ...empty, memo: '가'.repeat(PASS_REFERENCE_MAX) });
   assert.equal(ref.cutAt, PASS_REFERENCE_MAX);
   assert.equal(textPicFill(poster, true, 'newsletter', empty).memo.includes('겨울 특강'), true);
+});
+
+test('[문서 올리기(PDF)] 그림 줄: 후보 상한을 채워 뒤쪽을 보지 않았으면 자료로 만들기처럼 "뒤 n쪽은 보지 않았습니다"(채점 #320 −2)', () => {
+  assert.equal(TEXT_PIC_DOC.pics(2), 'PDF 속 그림 2장을 사진 칸의 사진 후보에 두었습니다(고른 장만 얼굴 가리기를 거쳐 올라갑니다).');
+  assert.equal(TEXT_PIC_DOC.pics(12, 0), TEXT_PIC_DOC.pics(12));
+  assert.match(TEXT_PIC_DOC.pics(12, 68), /\)\. 그림 12장을 채워 뒤 68쪽은 보지 않았습니다\.$/);
 });

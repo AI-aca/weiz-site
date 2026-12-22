@@ -1238,15 +1238,19 @@ for (const width of [360, 1280]) {
     assert.equal(made.includes('실험 도구를 정리했습니다'), false, '서버가 두 말끝 섞임으로 뺀 단락');
     await checkScreen(page, `③ 이야기 말투 공지 ${width}`, width);
     if (width === 360) {
-      // [종류 바꾸기] → ② 에서 센터 이야기로 넘기면 해요체 본문이 그대로 간다(공지 틀에서 뺀 문장도)
+      // [종류 바꾸기] → ② 센터 이모저모(PR #321 E2 — 센터 이야기가 아니라 ①과 같은 글 만들기로): 넘기는 것은 보낸 자료 글 그대로(passSource) —
+      // 공지 틀의 말투 거르기(noticeFit)는 넘김에 걸리지 않는다
       await page.locator('[data-mf-rekind]').click();
       await stage(page, 'kind');
       await page.locator('[data-mf-other] summary').click();
-      await page.locator('[data-mf-pass="센터 이모저모"]').click();
-      await page.waitForURL(/\/admin\/stories\/#new$/);
-      await page.locator('[data-post-form]').waitFor();
-      const body = await page.locator('textarea[data-field="body"]').inputValue();
-      assert.match(body, /학생들이 실험 결과를 표로 정리했어요/, '넘긴 본문에 해요체 문장이 없음');
+      assert.equal(await page.locator('[data-mf-pass="센터 이모저모"]').count(), 0);
+      await page.locator('[data-mf-look-list] [data-mf-pass-look="center_misc"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      assert.equal(new URL(page.url()).pathname, '/admin/write/');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-look-make]').waitFor();
+      const memo = await page.locator('[data-look-make] [data-field="memo"]').inputValue();
+      assert.equal(memo, `[가짜:이야기] ${M1} 안내입니다.`, '넘긴 글이 보낸 자료 글과 다름');
     }
     assert.equal(fnCalls(log).length, 1);
     await page.context().close();
