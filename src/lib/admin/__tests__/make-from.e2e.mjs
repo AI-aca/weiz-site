@@ -1055,7 +1055,7 @@ for (const width of [360, 1280]) {
     const log = await toCheck(page, `[가짜:말투] ${M1} 안내입니다. 겨울 특강도 함께 엽니다.`, fake);
     const box = page.locator('[data-mf-dropped]');
     assert.equal(await box.getAttribute('data-mf-dropped'), '2');
-    assert.match(await page.locator('[data-mf-fix-item="1"]').textContent(), /걸린 까닭: 홈페이지 글은 합니다체로 씁니다/);
+    assert.match(await page.locator('[data-mf-fix-item="1"]').textContent(), /걸린 까닭: 공지 · 입시정보는 부드러운 합니다체로 씁니다/);
     // 그대로 넣으면 다시 걸림
     await page.locator('[data-mf-fix="0"]').click();
     assert.match(await page.locator('[data-mf-fix-error="0"]').textContent(), /^아직 걸립니다: 부탁은/);

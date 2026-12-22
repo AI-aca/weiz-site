@@ -1877,6 +1877,8 @@ async function main() {
 
     // ── 2차 재작업(채점 77점): 확실한 이름(이름 + 호칭) · 경고 많은 글 · 머리 줄 고리 · 경고 글 공개 · 검사 모듈 받기 실패 ──
     const SURE = ['김민준 학생이 발표했습니다.', '박서연 학생도 질문했습니다.', '이지은 선생님이 지도했습니다.'];
+    // W-HUB 내신분석은 센터 이야기 갈래(해요체, tone-v4) — 이름만 보는 글은 해요체로 써서 말투 경고가 끼지 않게 한다
+    const SURE_HY = ['김민준 학생이 발표했어요.', '박서연 학생도 질문을 던졌어요.', '이지은 선생님이 지도했어요.'];
     const MANY = {
       title: '가짜 시험 겨울 방학 특강 수업 발표회 결과와 다음 학기 수업 안내',
       summary: '가짜 시험 요약입니다. 꼭 확인해 주세요.',
@@ -1887,14 +1889,14 @@ async function main() {
     const FROM_WHUB = { type: 'story', category: '내신분석', requested_by: null, author_id: null };
     const REWORK = () => ({
       posts: [
-        reviewRow(34, 'pending', { ...FROM_WHUB, title: '가짜 시험: 송도 겨울 발표회', body: `가짜 시험 첫 문장입니다.\n${SURE.join('\n')}`, requested_at: '2026-12-08T01:00:00Z' }),
+        reviewRow(34, 'pending', { ...FROM_WHUB, title: '가짜 시험: 송도 겨울 발표회', body: `가짜 시험 첫 문장이에요.\n${SURE_HY.join('\n')}`, requested_at: '2026-12-08T01:00:00Z' }),
         reviewRow(35, 'pending', { ...MANY, ...FROM_WHUB, requested_at: '2026-12-08T02:00:00Z' }),
       ],
       events: [],
       results: [],
     });
     for (const width of [360, 1280]) {
-      await scenario(`참고 경고 2차 ${width}px: 확실한 이름 3건 · 머리 줄 고리 · 경고 20건 · 경고 있는 글 공개`, async () => {
+      await scenario(`참고 경고 2차 ${width}px: 확실한 이름 3건 · 머리 줄 고리 · 경고 23건 · 경고 있는 글 공개`, async () => {
         const page = await newPage(width);
         const t = REWORK();
         const log = await mock(page, ref, { admin: OWNER, tables: t, counts: queueCounts(t), filterState: true });
@@ -1915,9 +1917,9 @@ async function main() {
         assert.equal(await sure.locator('.adm-progress__t').textContent(), '사람 이름 3건');
         assert.match(await sure.textContent(), /이름과 호칭이 함께 적혀 있습니다\. 학생 · 선생님 · 학부모 이름이면 \[고쳐서 공개\]로 빼세요\./);
         assert.deepEqual(await sure.locator('[data-warn-hit]').allTextContents(), [
-          '본문: "김민준 학생" — 문장 "김민준 학생이 발표했습니다." · 이름 뒤에 학생 · 선생님 같은 호칭이 붙은 꼴입니다.',
-          '본문: "박서연 학생" — 문장 "박서연 학생도 질문했습니다." · 이름 뒤에 학생 · 선생님 같은 호칭이 붙은 꼴입니다.',
-          '본문: "이지은 선생님" — 문장 "이지은 선생님이 지도했습니다." · 이름 뒤에 학생 · 선생님 같은 호칭이 붙은 꼴입니다.',
+          '본문: "김민준 학생" — 문장 "김민준 학생이 발표했어요." · 이름 뒤에 학생 · 선생님 같은 호칭이 붙은 꼴입니다.',
+          '본문: "박서연 학생" — 문장 "박서연 학생도 질문을 던졌어요." · 이름 뒤에 학생 · 선생님 같은 호칭이 붙은 꼴입니다.',
+          '본문: "이지은 선생님" — 문장 "이지은 선생님이 지도했어요." · 이름 뒤에 학생 · 선생님 같은 호칭이 붙은 꼴입니다.',
         ]);
         assert.equal(await page.locator('[data-review-warn] [data-warn-kind="names"]').getAttribute('data-warn-count'), '0', '확실한 이름이 의심에도 적혔습니다');
         const jump = page.locator('[data-review-warn-jump] button');
@@ -1931,13 +1933,14 @@ async function main() {
         await page.screenshot({ path: path.join(OUT, `rework2-sure-check-${width}.png`) });
         await checkScreen(page, `확실한 이름 ${width}`, width);
 
-        // 경고 20건 글
+        // 경고 23건 글
         await page.goto(`${BASE}/admin/review/#post-35`);
         await page.locator('[data-review-warn="warn"]').waitFor();
         const n = (k) => page.locator(`[data-review-warn] [data-warn-kind="${k}"]`).getAttribute('data-warn-count');
         const total = Number(await n('sure')) + Number(await n('names')) + Number(await n('tone'));
         assert.equal(await page.locator('[data-review-warn-jump] button').textContent(), `참고 경고 ${total}건 — 아래 자동 검사에서 확인`);
-        assert.equal(total, 20, '경고 20건 글이 아닙니다');
+        // tone-v4: W-HUB 내신분석(센터 이야기 갈래)이 합니다체로만 이어져 딱딱한 이야기 말투 1건 · 같은 말끝 되풀이 2건이 더해져 20 → 23
+        assert.equal(total, 23, '경고 23건 글이 아닙니다');
         const toneLines = await page.locator('[data-warn-hit="tone"]').allTextContents();
         assert.equal(new Set(toneLines).size, toneLines.length, '같은 말투 줄이 두 번 나옵니다');
         await checkScreen(page, `경고 많은 글 ${width}`, width);

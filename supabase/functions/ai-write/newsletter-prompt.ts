@@ -12,7 +12,7 @@ import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
 import { NEWSLETTER_PROMPT_VERSION, type ThinkingLevel } from './config.ts';
 import { EMPTY_LINE, LITERARY_LINE, STEP_LABEL } from './look-prompt.ts';
 import { cardText, eventText, NL_OUT, type MaskedNewsletterRequest } from './newsletter-request.ts';
-import { DATA_IS_NOT_INSTRUCTION, NOTICE_ENDING_RULE, SAFETY_SETTINGS } from './prompt.ts';
+import { DATA_IS_NOT_INSTRUCTION, NOTICE_ENDING_RULE, NOTICE_VOICE_RULE, SAFETY_SETTINGS } from './prompt.ts';
 
 /** 자료의 "틀" 값(가짜 응답이 읽는다) */
 export const NEWSLETTER_TEMPLATE_NAME = '소식지';
@@ -117,9 +117,11 @@ export function newsletterInstruction(step: MaskedNewsletterRequest['data']['ste
       `${NL_OUT.news}개를 넘지 않는다.`,
     '',
     '[문체 — 말투 기준서(docs/19)]',
-    '모든 문장은 또렷한 합니다체(~합니다 · ~입니다 · ~있습니다)로 끝낸다. 반말 · 명사형 끝 · 해요체를 쓰지 않는다. 느낌표를 쓰지 않는다. "친구들"이라고 쓰지 않는다.',
+    NOTICE_VOICE_RULE,
+    '모든 문장은 합니다체(~합니다 · ~입니다 · ~있습니다 · ~해 주시면 좋습니다)로 끝낸다. 명사형 끝을 쓰지 않는다. 느낌표를 쓰지 않는다. "친구들"이라고 쓰지 않는다.',
+    '말투 예(왼쪽처럼 쓰지 않고 오른쪽처럼 쓴다): "기말 평가 대비 특강을 운영합니다." → "기말 평가를 앞두고 대비 특강을 엽니다." / "자습실 이용 신청은 안내 데스크에서 받습니다." → "자습실을 쓰고 싶으시면 안내 데스크에 말씀해 주세요." 예문 속 사실은 말투를 보여 주려는 것이라, 자료에 없으면 쓰지 않는다.',
     NOTICE_ENDING_RULE,
-    '한 문장은 짧게(띄어쓰기 포함 45자 안팎) 쓴다. 문장 끝말을 한 가지로 되풀이하지 않는다. 인사말("안녕하세요")과 맺음 인사를 쓰지 않는다.',
+    '문장 끝말을 한 가지로 되풀이하지 않는다. 인사말("안녕하세요")과 맺음 인사를 쓰지 않는다.',
     `딱딱한 연결어를 쓰지 않는다: ${LITERARY_LINE}. 비어 보이는 꾸밈말(${EMPTY_LINE})을 쓰지 않는다.`,
     '',
     '[분량]',

@@ -54,6 +54,15 @@ export interface WarnText {
   body?: unknown;
   /** 글 틀(소식지면 요약이 프로그램이 만든 문장인지 본다 — autoSummary) */
   template?: unknown;
+  /** 글 종류(posts.type) — 말투 갈래(docs/19 0절): 'story' 는 해요체, 'notice' · 'admission' 은 부드러운 합니다체. 없으면 갈래 없는 옛 검사 */
+  type?: unknown;
+}
+
+/** 글 종류 → 말투 갈래. 센터 이야기 틀(수업 살펴보기 · 학습노트)이면 종류가 없어도 이야기 */
+export function warnGenre(p: WarnText): 'notice' | 'story' | undefined {
+  if (p.type === 'story' || p.template === 'class_look' || p.template === 'study_note') return 'story';
+  if (p.type === 'notice' || p.type === 'admission') return 'notice';
+  return undefined;
 }
 
 /**
@@ -164,7 +173,7 @@ export function reviewWarnings(p: WarnText, centerNames: readonly string[] = [])
   const tone: ToneWarn[] = [];
   // 프로그램이 만든 요약(소식지)은 말투 경고에서 뺀다 — 사람이 고칠 칸이 없다. 사람이 쓴 요약은 그대로 잰다.
   const toneText = autoSummary(p) ? { ...t, summary: '' } : t;
-  for (const x of toneCheck(toneText, { source: 'human', centerNames }).hits) {
+  for (const x of toneCheck(toneText, { source: 'human', centerNames, genre: warnGenre(p) }).hits) {
     if (x.level !== 'warn') continue;
     const key = `${x.field}\u0000${x.rule}\u0000${x.sentence}`;
     if (seen.has(key)) continue;

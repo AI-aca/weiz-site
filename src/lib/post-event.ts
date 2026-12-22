@@ -146,7 +146,7 @@ export function gradeMismatchNotice(e: { kind: EventKind; target_grades?: readon
   const grades = normalizeTargetGrades(e.target_grades);
   const g = grade.trim();
   if (!grades.length || !g || grades.includes(g as EventTargetGrade)) return null;
-  return `이 ${EVENT_KIND_LABEL[e.kind]}는 ${formatTargetGrades(grades)} 대상입니다. 그래도 예약할 수 있습니다.`;
+  return `이 ${EVENT_KIND_LABEL[e.kind]}는 ${formatTargetGrades(grades)} 대상이지만, 다른 학년도 예약하실 수 있습니다.`;
 }
 
 /** DB 줄 → 일정. id · 시작 시각이 없거나 틀리면 null(그리지 않음). 모르는 종류는 "행사". */
@@ -314,7 +314,7 @@ export function eventStateText(e: Pick<PostEvent, 'apply_until'> & { event_at?: 
  * short: 바로 아래 일정 목록 링크가 있는 칸(일정 상세)은 첫 문장만 — 같은 말을 두 번 하지 않는다(PR #279 채점 권고 3).
  */
 export function eventNoteText(e: Pick<PostEvent, 'kind'>, state: EventState, short = false): string | null {
-  const tail = short ? '' : ` ${state === 'past' ? '다음' : '다른'} 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.`;
+  const tail = short ? '' : ` ${state === 'past' ? '다음' : '다른'} 설명회·간담회·행사 일정은 일정 목록에서 보실 수 있습니다.`;
   if (state === 'past') return `이 ${EVENT_KIND_LABEL[e.kind]}는 끝났습니다.${tail}`;
   if (state === 'closed') return `신청이 마감되었습니다.${tail}`;
   return null;
@@ -345,12 +345,12 @@ export function eventsListHref(centerId?: string | null): string {
 }
 export const RESERVE_LABEL = '참석 예약';
 export const RESERVE_TITLE = '참석 예약';
-export const RESERVE_TEXT = '미리 신청해 주세요. 회원가입 없이 신청할 수 있습니다.';
+export const RESERVE_TEXT = '미리 신청해 주시면 좋습니다. 회원가입 없이도 신청하실 수 있습니다.';
 /** 글 머리의 끝남 표시 */
 export const ENDED_TAG = '끝남';
 /** 브라우저가 다시 읽었더니 일정이 없을 때(내려감 · 지워짐) 상태 글자 · 안내 한 줄 */
 export const EVENT_GONE_STATE = '공개 끝남';
-export const EVENT_GONE_NOTE = '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.';
+export const EVENT_GONE_NOTE = '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 보실 수 있습니다.';
 /** 바로 아래 일정 목록 링크가 있는 칸(일정 상세)의 공개 끝남 안내 — 첫 문장만 */
 export const EVENT_GONE_NOTE_SHORT = '공개가 끝난 일정입니다.';
 

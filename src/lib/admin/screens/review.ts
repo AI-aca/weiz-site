@@ -188,7 +188,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
       warnByItem = new Map();
       for (const x of items) {
         if (!x.text) continue;
-        const text = m.WARN_TEXT.card(m.reviewWarnings(x.text, centerNames));
+        const text = m.WARN_TEXT.card(m.reviewWarnings({ ...x.text, type: x.kind }, centerNames));
         if (text) warnByItem.set(`${x.kind}-${x.id}`, text);
       }
       markWarns();
@@ -631,7 +631,7 @@ async function fillWarnings(box: HTMLElement, row: Row, centerNames: string[], s
     box.replaceChildren(warnFailedLine('data-review-warn-failed'));
     return '';
   }
-  const all = m.reviewWarnings({ title: row.title, summary: row.summary, body: row.body, template: row.template }, centerNames);
+  const all = m.reviewWarnings({ title: row.title, summary: row.summary, body: row.body, template: row.template, type: row.type }, centerNames);
   const inCheck = shown ? await shown : null;
   const w = inCheck ? { ...all, sure: all.sure.filter((x) => !shownInCheck(x.word, inCheck)), names: all.names.filter((x) => !shownInCheck(x.word, inCheck)) } : all;
   const item = (key: 'sure' | 'names' | 'tone', lines: string[], okText: string, badText: string, note: string) =>

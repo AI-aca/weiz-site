@@ -28,6 +28,7 @@ const {
   EMPTY_WORDS,
   EMPTY_WORDS_WARN,
   ENDINGS,
+  GENRE,
   EXAGGERATION_PERCENT,
   EXAGGERATION_WORDS,
   findExaggeration,
@@ -371,8 +372,8 @@ test('걸림: 문장 가운데 해요체 — 쉼표 앞 · 괄호 앞 · 붙은 
   assert.ok(!ruleHit({ body: '좋아요 버튼을 누릅니다.' }, 'haeyo', AIC)); // 뒤가 낱말로 이어지면 보지 않는다
 });
 
-test('항목: 걸림 규칙은 BLOCK_RULES_FOR_AI 둘뿐 · 사람 글은 늘 경고', () => {
-  assert.deepEqual([...BLOCK_RULES_FOR_AI], ['haeyo', 'request_ending']);
+test('항목: 걸림 규칙은 BLOCK_RULES_FOR_AI 넷뿐(해요체 · 부탁 어미 · 반말 · 말끝 섞임) · 사람 글은 늘 경고', () => {
+  assert.deepEqual([...BLOCK_RULES_FOR_AI], ['haeyo', 'request_ending', 'banmal', 'mixed_ending']);
   const all = { title: '청라센터 반 안내!', summary: '아래 표를 확인해 주세요. 둘째 문장입니다.', body: '함께 배워요. 확인해 주시기 바랍니다. 아이가 옵니다.' };
   for (const h of toneCheck(all, AIC).hits) assert.equal(h.level, BLOCK_RULES_FOR_AI.includes(h.rule) ? 'block' : 'warn', h.rule);
   for (const src of ['human', 'site']) assert.ok(toneCheck(all, { source: src }).hits.every((h) => h.level === 'warn'));
@@ -473,7 +474,7 @@ test('도구: 문장 나누기 · 두 글자 묶음 겹침 · 규칙 이름표',
   assert.equal(bigramSimilarity('가나다', '가나다'), 1);
   assert.equal(bigramSimilarity('가나', '다라'), 0);
   for (const p of AI) for (const h of toneCheck(p, AIC).hits) assert.ok(TONE_RULE_LABEL[h.rule], h.rule);
-  assert.equal(TONE_VERSION, 'tone-v3');
+  assert.equal(TONE_VERSION, 'tone-v5');
 });
 
 // ── 숨은 글자 범위 = ai-guard ────────────────────────────
@@ -804,6 +805,129 @@ test('날짜: NOTATION 의 날짜 모양은 formatKoDate 결과와 같다', () =
   assert.equal(formatKoDate('2027-05-15T10:30', { now, end: '2027-05-16T12:00' }), NOTATION.dateRange);
 });
 
+// ── 갈래(공지 · 센터 이야기 — 원장님 결정 2026-12-22) ─────────────
+
+const NOTICE = { source: 'ai', genre: 'notice' };
+const STORY = { source: 'ai', genre: 'story' };
+const blocksOf = (d, ctx) => toneCheck(d, ctx).hits.filter((h) => h.level === 'block').map((h) => `${h.rule}:${h.match}`);
+const warnsOf = (d, ctx) => toneCheck(d, ctx).hits.filter((h) => h.level === 'warn').map((h) => h.rule);
+
+/** 원장님께 보여 드린 1번(공지) · 2번(센터 이야기) 예문 */
+const OWNER_1 = '좌석이 넉넉하지 않아 미리 예약해 주시면 좋습니다. 주차 공간이 넓지 않으니 대중교통으로 오시면 편합니다.';
+const OWNER_2 = '좌석이 많지 않아서 미리 예약을 받고 있어요. 주차 공간이 좁으니 대중교통으로 오시면 더 편해요.';
+
+test('갈래: 원장님이 고른 예문 — 1번은 공지 갈래에서, 2번은 센터 이야기 갈래에서 걸림 0 · 경고 0', () => {
+  assert.deepEqual(toneCheck({ body: OWNER_1 }, NOTICE).hits, []);
+  assert.deepEqual(toneCheck({ body: OWNER_2 }, STORY).hits, []);
+  // 바꿔 넣으면: 공지에 해요체는 걸림, 이야기에 합니다체 두 문장은 아직 경고 아님(셋부터)
+  assert.deepEqual(blocksOf({ body: OWNER_2 }, NOTICE), ['haeyo:있어요', 'haeyo:편해요']);
+  assert.deepEqual(toneCheck({ body: OWNER_1 }, STORY).hits, []);
+});
+
+test('갈래: 센터 이야기 — 해요체 통과, 합니다체만 세 문장 이상이면 경고(story_formal), 두 말끝 섞이면 걸림(mixed_ending)', () => {
+  const haeyo = { summary: '물질의 상태 변화를 화살표로 이어 정리한 노트예요.', body: '고체, 액체, 기체가 바뀌는 과정을 화살표로 이었어요. 열을 얻는지 잃는지는 빨간 펜으로 따로 적었네요. 집에서도 화살표로 이어 적어 보세요.' };
+  assert.deepEqual(toneCheck(haeyo, STORY).hits, []);
+  assert.ok(blocksOf(haeyo, NOTICE).some((x) => x.startsWith('haeyo')), '공지 갈래면 해요체는 걸림');
+  const formal = { body: '학생이 노트를 정리했습니다. 화살표로 과정을 이었습니다. 빨간 펜으로 표시했습니다.' };
+  assert.deepEqual(blocksOf(formal, STORY), []);
+  assert.deepEqual(warnsOf(formal, STORY), ['story_formal']);
+  const mixed = { body: '학생이 노트를 정리했어요. 화살표로 과정을 이었습니다. 빨간 펜으로 표시했어요.' };
+  assert.deepEqual(blocksOf(mixed, STORY), ['mixed_ending:이었습니다'], '적은 쪽 말끝을 짚는다');
+  assert.deepEqual(blocksOf({ summary: '상태 변화 노트입니다.', body: '화살표로 이었어요. 색을 달리했어요.' }, STORY), ['mixed_ending:노트입니다'], '요약도 함께 센다');
+  // 부탁 "~해 주세요"는 어느 말끝과도 어울린다 · 따옴표 안 옮긴 말은 세지 않는다
+  assert.deepEqual(blocksOf({ body: '노트를 정리했어요. 학생이 "이건 꼭 외워야 합니다."라고 적었어요. 다음 노트도 기대해 주세요.' }, STORY), []);
+  assert.deepEqual(blocksOf({ body: '노트를 정리했어요. 학생이 "이건 꼭 외워야 합니다."라고 적었어요. 다음 노트도 기대해 주세요.' }, { source: 'human', genre: 'story' }), []);
+});
+
+test('갈래: 반말 · 명령투는 두 갈래 모두 걸림(AI), 사람 글은 경고 · 갈래 없이 부르면 옛 검사 그대로', () => {
+  for (const [s, w] of [
+    ['학생이 노트를 정리했다.', '정리했다'],
+    ['물이 끓는다.', '끓는다'],
+    ['미리 신청할 것.', '신청할 것'],
+    ['계단을 이용하시오.', '이용하시오'],
+    ['오늘 실험했어.', '실험했어'],
+    ['다 끝냈지.', '끝냈지'],
+  ]) {
+    for (const ctx of [NOTICE, STORY]) assert.deepEqual(blocksOf({ body: s }, ctx), [`banmal:${w}`], `${ctx.genre} ${s}`);
+    assert.deepEqual(toneCheck({ body: s }, { source: 'human', genre: 'notice' }).hits.map((h) => `${h.rule}/${h.level}`), ['banmal/warn'], s);
+    assert.deepEqual(blocksOf({ body: s }, AIC), [], `갈래 없음 ${s}`);
+  }
+  // 반말이 아닌 끝: 명사 · 숫자 · "~할 것입니다" · "~니다" · "~주세요" · 옮긴 말 안
+  for (const s of ['준비물: 공책과 연필.', '모집 인원 12명.', '미리 신청하실 것을 권합니다.', '계단을 이용해 주세요.', '학생이 "다 풀었다" 하고 웃었습니다.', '포스터 속 바다를 그렸습니다.']) {
+    assert.deepEqual(blocksOf({ body: s }, NOTICE), [], s);
+  }
+});
+
+test('갈래: 같은 말끝 세 번 잇달아(ending_repeat) — 경고 하나, 갈래 없으면 보지 않음', () => {
+  const same = { body: '수업 순서를 확인했습니다. 실험 결과를 확인했습니다. 표의 숫자를 확인했습니다.' };
+  assert.deepEqual(warnsOf(same, NOTICE), ['ending_repeat']);
+  assert.equal(toneCheck(same, NOTICE).hits[0].match, '했습니다');
+  assert.deepEqual(warnsOf({ body: '수업 순서를 확인했습니다. 실험 결과를 견주어 보았습니다. 표에 숫자를 적었습니다.' }, NOTICE), []);
+  assert.deepEqual(warnsOf({ body: '노트를 정리했어요. 색을 구분했어요. 예를 표시했어요.' }, STORY), ['ending_repeat']);
+  assert.deepEqual(warnsOf({ body: '노트를 정리했어요. 화살표로 이었어요. 색을 달리했어요.' }, STORY), [], '했어요 · 었어요 · 했어요는 잇단 셋이 아니다');
+  assert.deepEqual(warnsOf(same, AIC), []);
+});
+
+test('부탁드립니다는 예외 없음(PR 318 재채점 — main 과 같은 결과): "양해 · 협조"여도 막고, 양해는 "~점 양해해 주세요"로 쓴다', () => {
+  // 지난 두 채점의 깨는 문장 전부 + 한때 허용했던 꼴 — 갈래 없음 · 공지 · 이야기 모두 막힘
+  const BLOCK = [
+    '많은 관심과 협조 부탁드립니다.', '많은 참여와 협조 부탁드립니다.', '많은 신청과 양해 부탁드립니다.', '빠른 신청과 양해 부탁드립니다.',
+    '많은 신청 부탁드립니다.', '많은 관심과 참여 부탁드립니다.', '참석 부탁드립니다.', '많은 성원 부탁드립니다.', '관심 및 협조 부탁드립니다.',
+    '참여, 협조 부탁드립니다.', '많은 양해 부탁드립니다.', '적극적인 협조 부탁드립니다.', '설명회 홍보에 협조 부탁드립니다.',
+    '설명회 참석에 협조 부탁드립니다.', '겨울 특강 등록에 협조 부탁드립니다.', '많은 참가에 협조 부탁드립니다.', '친구 추천에도 협조 부탁드립니다.',
+    '센터 방문에 협조 부탁드립니다.', '설명회 응원에 협조 부탁드립니다.', '많은 신청\n양해 부탁드립니다.',
+    '승강기 이용이 어려운 점 양해 부탁드립니다.', '양해를 부탁드립니다.', '양해 부탁드립니다.', '협조 부탁드립니다.',
+    '주차 질서 유지에 협조를 부탁드립니다.', '안전 점검에도 협조 부탁드립니다.', '이 부분 양해 부탁드립니다.',
+    '양해를 부탁드리겠습니다.', '양해를 부탁합니다.', '양해해 주시기 바랍니다.', '협조하시기 바랍니다.',
+  ];
+  for (const s of BLOCK) {
+    for (const ctx of [AIC, NOTICE, STORY]) assert.ok(blocksOf({ body: s }, ctx).some((x) => x.startsWith('request_ending')), `${ctx.genre ?? '갈래 없음'} ${s}`);
+  }
+  assert.ok(blocksOf({ body: '공사 소리가 날 수 있어요. 소리가 나는 점 양해 부탁드려요.' }, STORY).some((x) => x.startsWith('request_ending')), '해요체 부탁드려요');
+  // 양해는 "~점 양해해 주세요" — 두 갈래 · 갈래 없음 모두 통과
+  for (const s of ['승강기 이용이 어려운 점 양해해 주세요.', '공사 소음이 생길 수 있는 점 양해해 주세요.']) {
+    for (const ctx of [AIC, NOTICE, STORY]) assert.deepEqual(blocksOf({ body: s }, ctx), [], `${ctx.genre ?? '갈래 없음'} ${s}`);
+  }
+  assert.equal('allowRequest' in ENDINGS, false, '허용 예외 값이 없다');
+});
+
+test('반말(PR 318 재채점): 틀림없는 꼴만 막고, 명사일 수도 있는 끝(~다 · ~해 · ~자 · ~라)은 경고 — 정상 명사 27개는 문장 끝에 와도 막히지 않음', () => {
+  const warnsOf = (d, ctx) => toneCheck(d, ctx).hits.filter((h) => h.level === 'warn').map((h) => h.rule);
+  // 반말 글 전체 — 막힘
+  for (const ctx of [NOTICE, STORY]) {
+    assert.deepEqual(blocksOf({ body: '오늘 실험했어. 재밌었지.' }, ctx), ['banmal:실험했어', 'banmal:재밌었지'], ctx.genre);
+    for (const s of ['어제 발표했어.', '잘 했네.', '바빴거든.', '공부를 했다.', '물이 끓는다.']) assert.ok(blocksOf({ body: s }, ctx).some((x) => x.startsWith('banmal:')), `${s} ${ctx.genre}`);
+  }
+  // 채점의 정상 명사 27개: "이번 주제는 X." · 공지 · 이야기 모두 막히지 않음(경고는 될 수 있음)
+  const NOUNS = '바다 판다 올해 이해 의자 숫자 상자 과자 모자 감자 기자 한자 피자 캐나다 베란다 아젠다 우간다 가나다 사하라 독해 분해 공해 지중해 황해 상해 참가자 후보자'.split(' ');
+  assert.equal(NOUNS.length, 27);
+  for (const n of NOUNS) {
+    for (const ctx of [NOTICE, STORY]) assert.deepEqual(blocksOf({ body: `이번 주제는 ${n}.` }, ctx), [], `${n} ${ctx.genre}`);
+  }
+  for (const s of ['방학 특강 주제는 지중해.', '이번 달 과목은 독해.']) {
+    for (const ctx of [NOTICE, STORY]) {
+      assert.deepEqual(blocksOf({ body: s }, ctx), [], s);
+      assert.ok(warnsOf({ body: s }, ctx).includes('banmal_maybe'), `경고로 남김: ${s}`);
+    }
+  }
+  // 명사일 수도 있는 반말 끝 — 경고(막지 않음)
+  for (const s of ['모두 계단으로 다니자.', '계단을 이용해.', '내일 수업을 연다.', '빨리 신청하라.', '준비물을 챙겨라.']) {
+    assert.deepEqual(blocksOf({ body: s }, NOTICE), [], s);
+    assert.ok(warnsOf({ body: s }, NOTICE).includes('banmal_maybe'), s);
+  }
+  // 문장 끝(마침표 · 물음표 · 줄 끝 바로 앞)에서만 본다: 따옴표 · 괄호로 닫힌 끝은 보지 않음
+  for (const s of ['준비물(공책을 챙겼다)', '학생이 남긴 말 "다 했다"']) assert.deepEqual(toneCheck({ body: s }, NOTICE).hits.filter((h) => h.rule.startsWith('banmal')), [], s);
+});
+
+test('갈래: 사실 · 실적 · 이름 쪽 말투 규칙은 갈래와 관계없이 같다(호칭 · 과장 · 느낌표 · 원장 문구)', () => {
+  for (const ctx of [NOTICE, STORY]) {
+    assert.ok(ruleHit({ body: '아이들이 즐거워했어요!' }, 'address', ctx));
+    assert.ok(ruleHit({ body: '아이들이 즐거워했어요!' }, 'exclamation', ctx));
+    assert.ok(ruleHit({ body: '원장이 직접 가르쳐요.' }, 'principal_direct', ctx));
+  }
+  assert.deepEqual(findExaggeration('최고의 수업이에요.').map((x) => x.match), ['최고의']);
+});
+
 // ── 문서 = 코드 ────────────────────────────────────────
 
 /** docs/19 7-1 표: | `이름` | 값 | */
@@ -837,6 +961,7 @@ test('문서: 7-1 기준 값 표 = tone.ts 값(빠진 값 · 남는 값 없음)'
     ...Object.keys(SENTENCE).map((k) => `SENTENCE.${k}`),
     ...Object.keys(TITLE).map((k) => `TITLE.${k}`),
     ...Object.keys(SUMMARY).map((k) => `SUMMARY.${k}`),
+    ...Object.keys(GENRE).map((k) => `GENRE.${k}`),
     'CLOSING_KINDS',
     'STOCK_PHRASES',
     'EMPTY_WORDS',
@@ -859,15 +984,19 @@ test('문서: 7-2 규칙 표 = TONE_RULE_LABEL(규칙 이름 · 화면 이름) �
   for (const [k, , level] of rows) assert.equal(level.includes('걸림'), BLOCK_RULES_FOR_AI.includes(k), k);
 });
 
-test('문서: 예문 — 6-1 세 글 · 1절 / 3-1 / 3-3 / 4절의 "지킬 것"은 걸림 0 · 경고 0 · 과장 0', () => {
+test('문서: 예문 — 6-1 세 글(자기 갈래) · 1절 / 3-1 / 3-3 / 4절의 "지킬 것"은 걸림 0 · 경고 0 · 과장 0', () => {
   const sec61 = DOC.split('### 6-1.')[1].split('### 6-2.')[0];
-  const posts = sec61.split(/\n\*\*[^*]+\*\* \[가짜\]\n/).slice(1);
+  const parts = sec61.split(/\n\*\*([^*]+)\*\* \[가짜\]\n/);
+  const posts = [];
+  for (let i = 1; i < parts.length; i += 2) posts.push([parts[i], parts[i + 1]]);
   assert.equal(posts.length, 3);
-  for (const b of posts) {
+  assert.deepEqual(posts.map(([h]) => (/센터 이야기/.test(h) ? 'story' : 'notice')), ['notice', 'story', 'notice']);
+  for (const [head, b] of posts) {
+    const ctx = /센터 이야기/.test(head) ? STORY : NOTICE;
     const title = /- 제목: (.*)/.exec(b)[1].trim();
     const summary = /- 요약: (.*)/.exec(b)[1].trim();
     const body = b.split('\n').filter((l) => /^\s*>/.test(l)).map((l) => l.replace(/^\s*>\s?/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
-    const r = toneCheck({ title, summary, body }, AIC);
+    const r = toneCheck({ title, summary, body }, ctx);
     assert.deepEqual(r.hits, [], `${title} ${show(r)}`);
     assert.deepEqual(findExaggeration(`${title}\n${summary}\n${body}`), [], title);
   }
@@ -880,12 +1009,40 @@ test('문서: 예문 — 6-1 세 글 · 1절 / 3-1 / 3-3 / 4절의 "지킬 것"�
   ];
   assert.ok(goods.length >= 14, `예문 ${goods.length}개`);
   for (const s of goods) {
-    assert.deepEqual(toneCheck({ body: s }, AIC).hits, [], s);
+    // 자기 갈래: 합니다체 예문은 공지, 해요체 예문(3-3 장면으로 닫기)은 센터 이야기에서 걸림 0 · 경고 0
+    assert.ok([NOTICE, STORY].some((ctx) => toneCheck({ body: s }, ctx).hits.length === 0), `${s} ${show(toneCheck({ body: s }, NOTICE))}`);
     assert.deepEqual(findExaggeration(s), [], s);
   }
   const titles = cells('### 3-1.', 2).filter((s) => !s.startsWith('('));
   assert.equal(titles.length, 2);
   for (const t of titles) assert.deepEqual(toneCheck({ title: t }, AIC).hits, [], t);
+});
+
+test('문서: 0-3 공지 · 0-4 센터 이야기 예문 — 갈래마다 12쌍, 좋은 예는 자기 갈래에서 걸림 0 · 경고 0 · 과장 0, 센터 이야기 좋은 예는 공지 갈래면 해요체 걸림', () => {
+  const pairs = (sec, next) =>
+    DOC.split(sec)[1]
+      .split(next)[0]
+      .split('\n')
+      .filter((l) => /^\| \d+ \|/.test(l))
+      .map((l) => l.split('|').slice(2, 4).map((c) => c.trim()));
+  const notice = pairs('### 0-3.', '### 0-4.');
+  const story = pairs('### 0-4.', '### 0-5.');
+  assert.equal(notice.length, 12);
+  assert.equal(story.length, 12);
+  for (const [bad, good] of notice) {
+    assert.notEqual(bad, good);
+    assert.deepEqual(toneCheck({ body: good }, NOTICE).hits, [], `${good} ${show(toneCheck({ body: good }, NOTICE))}`);
+    assert.deepEqual(findExaggeration(good), [], good);
+  }
+  for (const [bad, good] of story) {
+    assert.notEqual(bad, good);
+    assert.deepEqual(toneCheck({ body: good }, STORY).hits, [], `${good} ${show(toneCheck({ body: good }, STORY))}`);
+    assert.deepEqual(findExaggeration(good), [], good);
+    assert.ok(toneCheck({ body: good }, NOTICE).hits.some((h) => h.rule === 'haeyo' && h.level === 'block'), `공지 갈래면 해요체 걸림: ${good}`);
+  }
+  // 0절 표의 1번 · 2번(원장님이 고른 예문)은 시험 상수와 같다
+  const sec0 = DOC.split('## 0.')[1].split('### 0-1.')[0];
+  assert.ok(sec0.includes(OWNER_1) && sec0.includes(OWNER_2));
 });
 
 test('문서: 절 번호 — tone.ts 와 문서가 가리키는 절이 있다', () => {

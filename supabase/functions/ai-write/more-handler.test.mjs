@@ -219,7 +219,7 @@ const g2Call = (reply) => {
   return call(w, gReq({ memo: LIVE_G2_MEMO })).then((b) => ({ w, b }));
 };
 
-test('실제 AI 응답 G2: "승강기 이용이 어려운 점 양해를 부탁드립니다." 는 그대로 막힌다 — 남는 막음은 말끝(request_ending) 하나', async () => {
+test('실제 AI 응답 G2: "승강기 이용이 어려운 점 양해를 부탁드립니다." 는 그대로 막힌다(main 과 같음 — "~부탁드립니다" 예외 없음, PR 318 재채점) — 남는 막음은 말끝(request_ending) 하나', async () => {
   const { w, b } = await g2Call(LIVE_G2_REPLY);
   assert.equal(b.reason, 'rejected');
   assert.deepEqual(blocksOf(b), ['request_ending'], (b.hits ?? []).map((h) => `${h.rule}:${h.match}`).join(', '));
@@ -239,7 +239,7 @@ test('실제 AI 응답 G2: 원래 막던 부탁 어미는 양해 문장이어도
     '승강기 이용이 어려운 점 양해해 주시기 바랍니다.',
     '승강기 이용이 어려운 점 양해하여 주시길 바랍니다.',
     '센터를 오르내리실 때 계단을 이용하시기 바랍니다.',
-    '승강기 이용이 어려운 점 양해 부탁드립니다.',
+    '승강기 점검 기간에도 많은 이용 부탁드립니다.',
     '승강기 이용이 어려운 점 양해를 부탁합니다.',
     '승강기 이용이 어려운 점 양해를 부탁드리겠습니다.',
   ]) {
@@ -249,15 +249,72 @@ test('실제 AI 응답 G2: 원래 막던 부탁 어미는 양해 문장이어도
   }
 });
 
-test('지시: 공지 틀(일반 공지 · 설명회·간담회)에 양해 · 부탁 말끝 — "양해해 주세요" 꼴로 쓰고 "양해를 부탁드립니다" · "~해 주시기 바랍니다"로 끝내지 않는다, 지시 판 2026-12-22-a', () => {
-  assert.equal(PROMPT_VERSION, 'ai-write-2026-12-22-a');
+test('실제 AI 응답 G2(서버 handle): "~부탁드립니다"는 양해 · 협조여도 모두 막힌다 — 두 채점의 깨는 문장 전부(main 과 같은 결과)', async () => {
+  for (const s of [
+    '많은 관심과 협조 부탁드립니다.', '많은 참여와 협조 부탁드립니다.', '많은 신청과 양해 부탁드립니다.', '관심 및 협조 부탁드립니다.', '많은 양해 부탁드립니다.',
+    '설명회 참석에 협조 부탁드립니다.', '겨울 특강 등록에 협조 부탁드립니다.', '많은 참가에 협조 부탁드립니다.', '친구 추천에도 협조 부탁드립니다.',
+    '센터 방문에 협조 부탁드립니다.', '설명회 홍보에 협조 부탁드립니다.', '승강기 이용이 어려운 점 양해 부탁드립니다.', '승강기 점검 시간에는 계단 이용에 협조 부탁드립니다.',
+  ]) {
+    const { b } = await g2Call(g2With(s));
+    assert.equal(b.reason, 'rejected', s);
+    assert.ok(blocksOf(b).includes('request_ending'), `${s} ${blocksOf(b)}`);
+  }
+});
+
+test('일반 공지(서버 handle): 반말이 틀림없는 끝("~했어 · ~했지")은 막고, 명사일 수도 있는 끝("~하자 · ~해")은 경고만(PR 318 재채점)', async () => {
+  for (const s of ['어제 계단으로 다녔어.', '모두 계단으로 다녔지.']) {
+    const { b } = await g2Call(g2With(s));
+    assert.equal(b.reason, 'rejected', s);
+    assert.ok(blocksOf(b).includes('banmal'), `${s} ${blocksOf(b)}`);
+  }
+  for (const s of ['모두 계단으로 다니자.', '계단을 이용해.']) {
+    const { b } = await g2Call(g2With(s));
+    assert.equal(b.ok, true, `${s} ${blocksOf(b)}`);
+    assert.ok((b.tone_warns ?? []).some((h) => h.rule === 'banmal_maybe'), s);
+  }
+});
+
+test('지시: 공지 틀(일반 공지 · 설명회·간담회)에 양해 · 부탁 말끝 — "~해 주세요"(양해도 "양해해 주세요", PR 307 과 같은 한 줄), "~부탁드립니다 · ~해 주시기 바랍니다"로 끝내지 않는다, 지시 판 2026-12-22-d', () => {
+  assert.equal(PROMPT_VERSION, 'ai-write-2026-12-22-d');
   for (const t of ['general_notice', 'event_notice']) {
     const sys = systemInstruction(t);
-    assert.match(sys, /양해나 부탁을 구하는 문장은 "~해 주세요" 한 가지로 끝낸다/, `${t}: 말끝 지시 없음`);
-    for (const want of ['양해해 주세요', '양해를 부탁드립니다', '~해 주시기 바랍니다', '~하시기 바랍니다']) assert.ok(sys.includes(want), `${t}: ${want}`);
+    assert.match(sys, /양해나 부탁을 구하는 문장은 "~해 주세요"/, `${t}: 말끝 지시 없음`);
+    for (const want of ['양해해 주세요', '"양해를 부탁드립니다"', '~부탁드립니다', '~해 주시기 바랍니다', '~하시기 바랍니다']) assert.ok(sys.includes(want), `${t}: ${want}`);
   }
+  assert.deepEqual(toneGuard({ title: '', summary: '', body: LIVE_G2_ENDING[0] }).blocks.map((h) => h.rule), ['request_ending'], '양해를 부탁드립니다는 막힘');
   // 지시가 권하는 말끝은 검사(말투 기준서)를 통과한다
   assert.deepEqual(toneGuard({ title: '', summary: '', body: LIVE_G2_ENDING[1] }).blocks, []);
+});
+
+test('지시: 공지 갈래 말투(docs/19 0절 "공지는 1번") — 다섯 공지 틀 · 입시정보 모두 부드러운 합니다체 · 까닭 잇기 · 같은 말끝 세 번 금지, 말투 예(오른쪽)는 공지 검사 통과', () => {
+  for (const t of ['class_open', 'event_notice', 'general_notice', 'admission_info']) {
+    const sys = systemInstruction(t);
+    for (const want of ['부드러운 합니다체', '~해서 · ~하니 · ~니까', '~해 주시면 좋습니다', '같은 말끝을 세 문장 잇달아 쓰지 않고', '해요체(~해요 · ~예요)', '자료에 없으면 쓰지 않는다']) assert.ok(sys.includes(want), `${t}: ${want}`);
+    assert.ok(!sys.includes('짧은 문장을 쓴다. 담백하고 정확하게 쓴다'), `${t}: 옛 문체 줄`);
+    const goods = [...sys.matchAll(/→ "([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(goods.length >= 2, `${t}: 예문 ${goods.length}`);
+    for (const g of goods) assert.deepEqual(toneGuard({ title: '', summary: '', body: g }, 'notice').blocks, [], `${t}: ${g}`);
+    // 예문을 그대로 따라 써도 AI 문장 검사(숫자 · 한글 수 · 학교 · 때)에 걸리지 않는다(처음 판의 "한 번 더"는 korean_number 에 걸렸다)
+    for (const g of goods) assert.deepEqual(aiTextCheck({ title: '제목', summary: '요약입니다.', body: g }, {}).hits.filter((h) => h.level === 'block'), [], `${t}: ${g}`);
+  }
+  // 원장님이 고른 1번 예문 두 문장이 지시에 그대로 있다
+  const gen = systemInstruction('event_notice');
+  for (const s of ['좌석이 넉넉하지 않아 미리 예약해 주시면 좋습니다.', '주차 공간이 넓지 않으니 대중교통으로 오시면 편합니다.']) assert.ok(gen.includes(s), s);
+});
+
+test('지시: 센터 이야기 갈래 말투(docs/19 0절 "센터 이야기는 2번") — 사진 세 틀 모두 해요체 · 합니다체와 섞지 않음, 말투 예(오른쪽)는 이야기 검사 통과 · 공지 검사면 해요체 걸림', () => {
+  for (const [name, sys] of [['이모저모', miscInstruction('first')], ['이모저모 답', miscInstruction('answers')]]) {
+    for (const want of ['다정한 해요체', '~했어요 · ~있어요 · ~예요 · ~이에요', '한 글에서 섞지 않는다', '~해 보세요']) assert.ok(sys.includes(want), `${name}: ${want}`);
+    assert.ok(!sys.includes('합니다체(~했습니다 · ~입니다)로 끝낸다'), `${name}: 옛 문체 줄`);
+    const goods = [...sys.matchAll(/→ "([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(goods.length >= 3, `${name}: 예문 ${goods.length}`);
+    for (const g of goods) {
+      assert.deepEqual(toneGuard({ title: '', summary: '', body: g }, 'story').blocks, [], `${name}: ${g}`);
+      assert.ok(toneGuard({ title: '', summary: '', body: g }, 'notice').blocks.some((h) => h.rule === 'haeyo'), `${name}: 공지면 걸림 ${g}`);
+      assert.deepEqual(aiTextCheck({ title: '제목', summary: '요약입니다.', body: g }, {}).hits.filter((h) => h.level === 'block'), [], `${name}: ${g}`);
+    }
+  }
+  assert.equal(CENTER_MISC_PROMPT_VERSION, 'ai-write-center-misc-2026-12-22-b');
 });
 
 // ── 센터 이모저모 ─────────────────────────────────────────
@@ -464,15 +521,15 @@ test('이모저모 · 사실 검사: 근거 줄 · 메모에 없는 장소 · �
     const w = world({ env: LIVE, live: () => geminiOk(reply) });
     return call(w, mReq({ memo: '[가짜] 색종이로 창문을 꾸몄습니다' }));
   };
-  const base = await run('창문에 종이 장식을 붙여 교실을 꾸몄습니다.');
+  const base = await run('창문에 종이 장식을 붙여 교실을 꾸몄어요.');
   assert.equal(base.ok, true, JSON.stringify(base.hits));
-  const place = await run('체육관에서 무료로 창문 장식을 만들었습니다.');
+  const place = await run('체육관에서 무료로 창문 장식을 만들었어요.');
   assert.equal(place.ok, false);
   assert.deepEqual(
     place.hits.filter((h) => h.rule === 'look_unsupported_fact').map((h) => h.match),
     ['무료', '체육관'],
   );
-  const claim = await run('창문 장식 대회 수상자를 축하했습니다.');
+  const claim = await run('창문 장식 대회 수상자를 축하했어요.');
   assert.equal(claim.ok, false);
   assert.ok(claim.hits.some((h) => h.rule === 'look_results' && h.match === '수상자'), JSON.stringify(claim.hits));
 });
@@ -526,7 +583,7 @@ test('실적 주장 여덟 꼴은 입력에 없으면 막는다(result_claim) �
 });
 
 test('이모저모: "서울대공원에서 동물을 관찰" · "수상한 숫자를 찾아 검산"은 실적 · 사실 걸림 없이 통과, 문제 속 낱말(버스 노선 · 효과적으로)도 통과', async () => {
-  for (const sentence of ['서울대공원에서 동물을 관찰했습니다.', '수상한 숫자를 찾아 검산했습니다.', '버스 노선도로 가장 짧은 길을 찾았습니다.', '개념을 효과적으로 정리했습니다.']) {
+  for (const sentence of ['서울대공원에서 동물을 관찰했어요.', '수상한 숫자를 찾아 검산했어요.', '버스 노선도로 가장 짧은 길을 찾았어요.', '개념을 효과적으로 정리했어요.']) {
     const reply = miscFakeReply({ step: 'first', photoCount: 3, m: ['m1'], p: [], a: [], memo: '' });
     reply.draft.steps[0].sentences[0].text = sentence;
     const w = world({ env: LIVE, live: () => geminiOk(reply) });

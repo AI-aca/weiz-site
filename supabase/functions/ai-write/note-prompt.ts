@@ -12,7 +12,7 @@ import { CLASS_LOOK_LIMITS as LL } from '../_shared/ai-guard.ts';
 import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
 import { SUMMARY, TITLE } from '../_shared/tone.ts';
 import { STUDY_NOTE_PROMPT_VERSION, type ThinkingLevel } from './config.ts';
-import { EMPTY_LINE, FACT_LEN, FACT_LENGTH_RULE, LITERARY_LINE, LOOK_NUMBER_RULE, LOOK_REQUEST_RULE, SENTENCES, STEP_LABEL } from './look-prompt.ts';
+import { EMPTY_LINE, FACT_LEN, FACT_LENGTH_RULE, LITERARY_LINE, LOOK_NUMBER_RULE, LOOK_REQUEST_RULE, SENTENCES, STEP_LABEL, STORY_VOICE_EXAMPLES, STORY_VOICE_RULE } from './look-prompt.ts';
 import type { PhotoPart } from './look-photos.ts';
 import { factText, LOOK_INPUT, STUDY_NOTE_AI_LIMITS as BL, STUDY_NOTE_LIMITS as NL, teacherSources, type MaskedLookRequest } from './look-request.ts';
 import { DATA_IS_NOT_INSTRUCTION, SAFETY_SETTINGS } from './prompt.ts';
@@ -126,16 +126,18 @@ export function noteInstruction(step: MaskedLookRequest['data']['step']): string
     '9. 단계 설명은 그 묶음 사진에 실제로 보이는 노트 모습만 말한다. 같은 쪽을 가까이 찍은 반복 사진은 한 장만 고른다.',
     '',
     '[문체]',
-    '모든 문장(도입 · 단계 · 마무리 · 요약)은 합니다체(~했습니다 · ~입니다)로 끝낸다. 반말 · 명사형 끝 · 해요체를 쓰지 않는다. 느낌표를 쓰지 않는다. "친구들"이라고 쓰지 않는다.',
+    STORY_VOICE_RULE,
+    '도입 · 단계 · 마무리 · 요약 모두 해요체로 쓴다.',
+    STORY_VOICE_EXAMPLES,
     LOOK_REQUEST_RULE,
-    '한 문장은 짧게(띄어쓰기 포함 45자 안팎) 쓴다. 문장 끝말을 한 가지로 되풀이하지 않는다.',
+    '한 문장은 띄어쓰기 포함 45자 안팎을 넘지 않게 쓴다. 문장 끝말을 한 가지로 되풀이하지 않는다.',
     `딱딱한 연결어를 쓰지 않는다: ${LITERARY_LINE}. 비어 보이는 꾸밈말(${EMPTY_LINE})을 쓰지 않는다.`,
     `제목은 띄어쓰기 포함 ${TITLE.recommend}자 안, 요약은 띄어쓰기 포함 ${SUMMARY_WANT}자 안 한 문장으로 쓴다. 요약은 본문 첫 문장을 되풀이하지 않는다.`,
     '',
     '[분량]',
     `도입 1~2문장(띄어쓰기를 빼고 ${NL.intro}자 이내). 설명 단계는 ${NL.stepsMin}~${NL.stepsMax}개, 단계마다 1~2문장(띄어쓰기를 빼고 ${NL.step}자 이내). 마무리 2~3문장(띄어쓰기를 빼고 ${NL.closing}자 이내).`,
     `본문(도입 + 단계 + 마무리)은 띄어쓰기를 포함해 ${NL.bodyWantMin}~${NL.bodyWantMax}자를 목표로 쓴다(띄어쓰기를 빼고 ${BL.body}자를 넘지 않는다). ${NOTE_SHORT_RULE}`,
-    '마무리의 "집에서 따라 하기"는 선생님 글의 따라 하기 줄이 있으면 그것을, 없으면 노트에 보이는 정리 방법(색 나눔 · 표 · 그림 · 풀이 순서)을 집에서 해 보는 방법으로 쓴다. 이 문장도 "~해 볼 수 있습니다", "~하면 도움이 됩니다"로 끝내고 "~해 보시기 바랍니다", "~해 보세요"로 끝내지 않는다.',
+    '마무리의 "집에서 따라 하기"는 선생님 글의 따라 하기 줄이 있으면 그것을, 없으면 노트에 보이는 정리 방법(색 나눔 · 표 · 그림 · 풀이 순서)을 집에서 해 보는 방법으로 쓴다. 이 문장도 "~해 보세요", "~하면 도움이 돼요"처럼 해요체로 권하고 "~해 보시기 바랍니다"로 끝내지 않는다.',
     '',
     ...(first
       ? [

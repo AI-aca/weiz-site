@@ -241,8 +241,8 @@ test('본문: 명단 칸의 마크다운 · 링크 · 맨 주소는 글자 그�
 test('기본 제목 · 요약 · 머리 글: 범위 말("센터 전체" · "전체")은 빼고, caption 이 있으면 머리 글로 쓴다', () => {
   const all = ok(honorsListBody());
   assert.equal(defaultHonorsListTitle(all), '2026년 2학기 수학 기말고사 우수자');
-  assert.equal(defaultHonorsListSummary(all), '기말고사 수학 90점 이상 우수자 34명의 명단입니다.');
-  assert.ok(renderPost(all).body.startsWith('2026년 2학기 기말고사 수학 우수자를 학년별로 소개합니다.\n\n- 기준: 90점 이상'));
+  assert.equal(defaultHonorsListSummary(all), '기말고사 수학 90점 이상 우수자 34명의 명단이에요.');
+  assert.ok(renderPost(all).body.startsWith('2026년 2학기 기말고사 수학 우수자를 학년별로 소개해요.\n\n- 기준: 90점 이상'));
   const school = ok(honorsListBody({ school_name: '가짜중학교', grade: '중2', caption: '첫 줄\n둘째 줄' }, { 중2: 3 }));
   assert.equal(defaultHonorsListTitle(school), '2026년 2학기 가짜중학교 중2 수학 기말고사 우수자');
   assert.ok(renderPost(school).body.startsWith('첫 줄\n둘째 줄\n\n- 기준'));

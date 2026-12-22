@@ -146,7 +146,7 @@ test('유형 A 정상: 201, pending 글 하나(requested_at 명시 · 작성자 
       center_id: 'songdo',
       category: '내신분석',
       title: '2026년 2학기 가짜중학교 중2 수학 기말고사 분석',
-      summary: '가짜중학교 중2 2026년 2학기 기말고사 수학 출제 경향 · 단원별 비중 · 학습 전략을 정리했습니다.',
+      summary: '가짜중학교 중2 2026년 2학기 기말고사 수학 출제 경향 · 단원별 비중 · 학습 전략을 정리했어요.',
       body: undefined,
       cover_url: null,
       images: [],
@@ -190,7 +190,7 @@ test('유형 B 정상: 이미지를 media/{center}/exams/{sha256}.png 에 올리
   assert.equal(p.cover_url, null);
   assert.equal(p.title, '2026년 2학기 중등 전체 과학 기말고사 우수자');
   assert.deepEqual(p.images, [{ url: `${PUBLIC}/media/${path}`, alt: '중등 전체 기말고사 과학 우수자' }]);
-  assert.equal(p.body, '중등 전체 기말고사 과학 우수자를 이미지로 소개합니다.\n\n[이미지 1]');
+  assert.equal(p.body, '중등 전체 기말고사 과학 우수자를 소개해요.\n\n[이미지 1]');
   assert.equal(w.logs[0].storage_path, path);
 });
 
@@ -271,14 +271,17 @@ test('안전장치 422: 개인정보 · 사람 이름 · 금지 문구 · 본사
   }
 });
 
-test('안전장치 경고: 말투 경고는 막지 않고 pending 으로 넣고 guard_summary 에 수 · 규칙 이름만 남긴다', async () => {
+test('안전장치 경고: 말투 경고는 막지 않고 pending 으로 넣고 guard_summary 에 수 · 규칙 이름만 남긴다(센터 이야기 갈래 — 해요체는 통과, 반말은 경고)', async () => {
+  const ok = world();
+  assert.equal((await send(ok, honorsBody({ caption: '해요체로 썼어요.' }))).status, 201);
+  assert.equal(ok.logs[0].guard_summary.tone_rules.includes('haeyo'), false);
   const w = world();
-  const r = await send(w, honorsBody({ caption: '해요체로 썼어요.' }));
+  const r = await send(w, honorsBody({ caption: '반말로 썼다.' }));
   assert.equal(r.status, 201);
   const s = w.logs[0].guard_summary;
   assert.ok(s.tone_warn_count >= 1);
-  assert.ok(s.tone_rules.includes('haeyo'));
-  assert.equal(JSON.stringify(s).includes('썼어요'), false);
+  assert.ok(s.tone_rules.includes('banmal'));
+  assert.equal(JSON.stringify(s).includes('썼다'), false);
   assert.equal(r.body.warnings.tone_warn_count, s.tone_warn_count);
 });
 

@@ -341,3 +341,13 @@ test('말투 경고: 프로그램이 만든 소식지 요약은 "센터 이름�
   );
   assert.equal(autoSummary({ template: 'newsletter', summary: `${auto} 더 씀` }), false);
 });
+
+test('말투 갈래(docs/19 0절 2026-12-22): 센터 이야기(type story · 수업 살펴보기 · 학습노트 틀)는 해요체에 경고 없음, 공지는 해요체 경고 · 섞임과 반말은 경고', () => {
+  const haeyo = { title: '화살표로 정리한 상태 변화', summary: '상태 변화를 화살표로 이어 정리한 노트예요.', body: '융해와 응고를 화살표로 이었어요. 괄호 안에는 열을 얻는지 잃는지도 함께 적었어요.' };
+  const rules = (p: Parameters<typeof reviewWarnings>[0]) => reviewWarnings(p).tone.map((x) => x.rule);
+  assert.deepEqual(rules({ ...haeyo, type: 'story' }), []);
+  assert.deepEqual(rules({ ...haeyo, template: 'study_note' }), []);
+  assert.ok(rules({ ...haeyo, type: 'notice' }).includes('haeyo'));
+  assert.ok(rules({ ...haeyo, type: 'story', body: '융해와 응고를 화살표로 이었어요. 열의 출입도 적었습니다.' }).includes('mixed_ending'));
+  assert.ok(rules({ title: '자습실 이용', summary: '자습실을 새로 엽니다.', body: '자습실을 새로 열었다.', type: 'notice' }).includes('banmal'));
+});

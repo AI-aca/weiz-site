@@ -84,7 +84,7 @@ test('예약 검증: 유치부(7세)는 학교 칸을 비워도 되고(원장님
   assert.equal(validateInquiry({ ...base, grade: '초1', school: '' }, TODAY, CENTERS).school, '학교 이름을 입력해 주세요.');
   assert.ok(validateInquiry({ ...base, grade: '유치부(7세)', school: '가'.repeat(200) }, TODAY, CENTERS).school);
   // 설명회 대상 학년(초1~고3)과는 따로 — 대상 학년이 정해진 설명회면 알림만(막지 않음)
-  assert.match(gradeMismatchNotice({ kind: 'briefing', target_grades: ['초5', '초6'] }, '유치부(7세)') ?? '', /그래도 예약할 수 있습니다/);
+  assert.match(gradeMismatchNotice({ kind: 'briefing', target_grades: ['초5', '초6'] }, '유치부(7세)') ?? '', /다른 학년도 예약하실 수 있습니다/);
 });
 
 test('예약 검증: 필수 칸·형식 오류', () => {

@@ -63,10 +63,10 @@ export function miscFakeReply(input: LookFakeInput): Record<string, unknown> {
     const a1 = input.a.includes('a1');
     return wrap({
       title: '가짜 응답 센터 교실 꾸미기',
-      summary: '센터 교실을 계절에 맞게 꾸민 모습을 전합니다.',
-      intro: [S('센터 교실을 새로 꾸몄습니다.', [m1])],
-      steps: [{ photos: groups[0] ?? [1], sentences: [S(a1 ? '계절을 맞아 교실 창문을 함께 꾸몄습니다.' : '교실 창문을 꾸민 모습입니다.', a1 ? ['a1'] : stepFrom(groups[0] ?? [1], p, m1))] }],
-      closing: [S('달라진 교실에서 수업을 이어 갑니다.', [m1])],
+      summary: '센터 교실을 계절에 맞게 꾸민 모습을 전해요.',
+      intro: [S('센터 교실을 새로 꾸몄어요.', [m1])],
+      steps: [{ photos: groups[0] ?? [1], sentences: [S(a1 ? '계절을 맞아 교실 창문을 함께 꾸몄어요.' : '교실 창문을 꾸민 모습이에요.', a1 ? ['a1'] : stepFrom(groups[0] ?? [1], p, m1))] }],
+      closing: [S('달라진 교실에서 수업을 이어 가요.', [m1])],
       cover_index: fakeCover(n),
     });
   }
@@ -74,31 +74,31 @@ export function miscFakeReply(input: LookFakeInput): Record<string, unknown> {
   if (kind === '섞임') {
     return wrap({
       title: '가짜 응답 김가짜 학생의 만점 축하',
-      summary: '가짜중학교 학생들이 함께한 자리입니다.',
-      intro: [S('12월 24일 김가짜 학생이 교실을 꾸몄습니다.', [m1])],
-      steps: [{ photos: groups[0] ?? [1], sentences: [S('시험에서 100점을 받은 학생들이 모였습니다.', stepFrom(groups[0] ?? [1], p, m1))] }],
-      closing: [S('정말 최고의 하루였습니다!', [m1])],
+      summary: '가짜중학교 학생들이 함께한 자리예요.',
+      intro: [S('12월 24일 김가짜 학생이 교실을 꾸몄어요.', [m1])],
+      steps: [{ photos: groups[0] ?? [1], sentences: [S('시험에서 100점을 받은 학생들이 모였어요.', stepFrom(groups[0] ?? [1], p, m1))] }],
+      closing: [S('정말 최고의 하루였어요!', [m1])],
       cover_index: fakeCover(n),
     });
   }
 
   const lines = [
-    ['창문에 종이 장식을 붙여 교실을 꾸몄습니다.', '밝은 색 장식이 들어오는 햇빛과 어울려 교실이 한결 환해졌습니다.'],
-    ['복도 게시판에도 그림을 붙여 오가며 볼 수 있게 했습니다.'],
-    ['새로 들인 실험 도구를 책상 위에 가지런히 두었습니다.'],
+    ['창문에 종이 장식을 붙여 교실을 꾸몄어요.', '밝은 색 장식이 들어오는 햇빛과 어울려 교실이 한결 환해졌어요.'],
+    ['복도 게시판에도 그림을 붙여 오가며 볼 수 있게 했어요.'],
+    ['새로 들인 실험 도구를 책상 위에 가지런히 두었어요.'],
   ];
   const draft: Record<string, unknown> = {
     title: '가짜 응답 새로 꾸민 센터 교실',
-    summary: '창문과 게시판을 꾸민 센터 교실 모습을 사진으로 전합니다.',
-    intro: [S('센터 교실을 새로 꾸몄습니다.', [m1, ...p.slice(0, 1)])],
+    summary: '창문과 게시판을 꾸민 센터 교실 모습을 사진으로 전해요.',
+    intro: [S('센터 교실을 새로 꾸몄어요.', [m1, ...p.slice(0, 1)])],
     steps: groups.map((g, i) => ({ photos: g, sentences: lines[i % lines.length].map((t) => S(t, stepFrom(g, p, m1))) })),
-    closing: [S('달라진 교실에서 수업을 이어 갑니다.', [m1]), S('꾸민 자리는 수업을 오가며 누구나 볼 수 있습니다.', [m1])],
+    closing: [S('달라진 교실에서 수업을 이어 가요.', [m1]), S('꾸민 자리는 수업을 오가며 누구나 볼 수 있어요.', [m1])],
     cover_index: fakeCover(n),
   };
   if (kind === '근거없음') {
-    draft.intro = [S('센터 교실을 새로 꾸몄습니다.', [])];
+    draft.intro = [S('센터 교실을 새로 꾸몄어요.', [])];
     const s0 = (draft.steps as { sentences: unknown[] }[])[0];
-    if (s0) s0.sentences = [S('창문을 꾸몄습니다.', ['p99'])];
+    if (s0) s0.sentences = [S('창문을 꾸몄어요.', ['p99'])];
   }
   return wrap(draft);
 }

@@ -126,13 +126,17 @@ export function measureAllowed(sentence: string, match: string, t: TeacherMeasur
 /** 문장 끝 문장부호 · 닫는 따옴표 · 괄호 */
 const END_MARKS = /[.。?？!！"'”’)\]」』\s]+$/u;
 
-/** 글을 문장으로 나눠 "…니다"로 끝나지 않는 문장들 */
-export function notFormalEndings(text: string): string[] {
+/**
+ * 글을 문장으로 나눠 "…니다"로 끝나지 않는 문장들. story(센터 이야기 갈래 — docs/19 0절)면 해요체 끝(…요 · …죠)도 된다.
+ * 반말 · 명사형 끝은 어느 갈래에서나 막는다. 두 말끝이 섞인 글은 말투 검사(tone.ts mixed_ending)가 막는다.
+ */
+export function notFormalEndings(text: string, story = false): string[] {
+  const ok = story ? /(?:니다|요|죠)$/u : /니다$/u;
   const out: string[] = [];
   for (const raw of text.normalize('NFC').split(/(?<=[.。?？!！])\s+|\n+/u)) {
     const s = raw.trim();
     if (!s) continue;
-    if (!/니다$/u.test(s.replace(END_MARKS, ''))) out.push(s);
+    if (!ok.test(s.replace(END_MARKS, ''))) out.push(s);
   }
   return out;
 }

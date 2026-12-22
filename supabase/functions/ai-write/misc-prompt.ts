@@ -12,7 +12,7 @@ import { CLASS_LOOK_LIMITS as LL } from '../_shared/ai-guard.ts';
 import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
 import { SUMMARY, TITLE } from '../_shared/tone.ts';
 import { CENTER_MISC_PROMPT_VERSION, type ThinkingLevel } from './config.ts';
-import { EMPTY_LINE, FACT_LEN, FACT_LENGTH_RULE, LITERARY_LINE, LOOK_NUMBER_RULE, LOOK_REQUEST_RULE, SENTENCES, STEP_LABEL } from './look-prompt.ts';
+import { EMPTY_LINE, FACT_LEN, FACT_LENGTH_RULE, LITERARY_LINE, LOOK_NUMBER_RULE, LOOK_REQUEST_RULE, SENTENCES, STEP_LABEL, STORY_VOICE_EXAMPLES, STORY_VOICE_RULE } from './look-prompt.ts';
 import type { PhotoPart } from './look-photos.ts';
 import { CENTER_MISC_AI_LIMITS as BL, CENTER_MISC_LIMITS as ML, factText, LOOK_INPUT, teacherSources, type MaskedLookRequest } from './look-request.ts';
 import { DATA_IS_NOT_INSTRUCTION, SAFETY_SETTINGS } from './prompt.ts';
@@ -126,9 +126,11 @@ export function miscInstruction(step: MaskedLookRequest['data']['step']): string
     '9. 단계 설명은 그 묶음 사진에 실제로 보이는 모습만 말한다. 비슷한 사진이 여러 장이면 한 묶음으로 넣는다.',
     '',
     '[문체]',
-    '모든 문장(도입 · 단계 · 마무리 · 요약)은 합니다체(~했습니다 · ~입니다)로 끝낸다. 반말 · 명사형 끝 · 해요체를 쓰지 않는다. 느낌표를 쓰지 않는다. "친구들"이라고 쓰지 않는다.',
+    STORY_VOICE_RULE,
+    '도입 · 단계 · 마무리 · 요약 모두 해요체로 쓴다.',
+    STORY_VOICE_EXAMPLES,
     LOOK_REQUEST_RULE,
-    '한 문장은 짧게(띄어쓰기 포함 45자 안팎) 쓴다. 문장 끝말을 한 가지로 되풀이하지 않는다.',
+    '한 문장은 띄어쓰기 포함 45자 안팎을 넘지 않게 쓴다. 문장 끝말을 한 가지로 되풀이하지 않는다.',
     `딱딱한 연결어를 쓰지 않는다: ${LITERARY_LINE}. 비어 보이는 꾸밈말(${EMPTY_LINE})을 쓰지 않는다.`,
     `제목은 띄어쓰기 포함 ${TITLE.recommend}자 안, 요약은 띄어쓰기 포함 ${SUMMARY_WANT}자 안 한 문장으로 쓴다. 요약은 본문 첫 문장을 되풀이하지 않는다.`,
     '',

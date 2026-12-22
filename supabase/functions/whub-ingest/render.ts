@@ -83,7 +83,7 @@ export function defaultAnalysisSummary(req: AnalysisRequest): string {
   const a = req.analysis;
   const topics = [a.trend ? '출제 경향' : '', a.unit_weights.length ? '단원별 비중' : '', a.study_tips.length ? '학습 전략' : ''].filter(Boolean);
   const head = words(scopeWords(req), `${req.year}년`, req.semester, req.exam_name, req.subject);
-  return topics.length ? `${head} ${topics.join(' · ')}을 정리했습니다.` : `${head} 시험 분석입니다.`;
+  return topics.length ? `${head} ${topics.join(' · ')}을 정리했어요.` : `${head} 시험 분석이에요.`;
 }
 
 function distTable(first: string, rows: readonly DistRow[]): string {
@@ -137,7 +137,7 @@ export function defaultHonorsTitle(req: HonorsRequest): string {
 }
 
 export function defaultHonorsSummary(req: HonorsRequest): string {
-  return `${words(scopeWords(req), `${req.year}년`, req.semester, req.exam_name, req.subject)} 우수자 소식입니다.`;
+  return `${words(scopeWords(req), `${req.year}년`, req.semester, req.exam_name, req.subject)} 우수자 소식이에요.`;
 }
 
 /** 사진 설명: caption(한 줄, 120자) 또는 "{학교} {학년} {시험} {과목} 우수자" */
@@ -146,7 +146,7 @@ export function honorsAlt(req: HonorsRequest): string {
 }
 
 export function honorsBody(req: HonorsRequest): string {
-  const lead = req.caption ? oneLine(req.caption) : `${words(scopeWords(req), req.exam_name, req.subject)} 우수자를 이미지로 소개합니다.`;
+  const lead = req.caption ? oneLine(req.caption) : `${words(scopeWords(req), req.exam_name, req.subject)} 우수자를 소개해요.`;
   return `${lead}\n\n[이미지 1]`;
 }
 
@@ -178,7 +178,7 @@ export function defaultHonorsListTitle(req: HonorsListRequest): string {
 export function defaultHonorsListSummary(req: HonorsListRequest): string {
   // "…이상 학생"처럼 기준 바로 뒤에 호칭을 두면 사람 이름 검사가 기준 낱말을 이름으로 의심한다 — "우수자 n명의 명단"으로 쓴다.
   // 본문 첫 문장(honorsListLead)과 낱말이 많이 겹치면 말투 검사(summary_repeat)에 걸리므로 연도 · 학기는 본문 첫 문장에만 둔다.
-  return `${words(scopeWords(req), req.exam_name, req.subject, oneLine(req.criteria))} 우수자 ${rosterCount(req)}명의 명단입니다.`;
+  return `${words(scopeWords(req), req.exam_name, req.subject, oneLine(req.criteria))} 우수자 ${rosterCount(req)}명의 명단이에요.`;
 }
 
 /** 글 머리(명단 위): 한 문장 + 기준 · 인원. 접힌 명단이면 펼치는 법을 한 줄 더한다 */
@@ -186,9 +186,9 @@ export function honorsListLead(req: HonorsListRequest): string {
   const total = rosterCount(req);
   const lead = req.caption
     ? paragraph(req.caption)
-    : `${words(`${req.year}년`, req.semester, scopeWords(req), req.exam_name, req.subject)} 우수자를 학년별로 소개합니다.`;
+    : `${words(`${req.year}년`, req.semester, scopeWords(req), req.exam_name, req.subject)} 우수자를 학년별로 소개해요.`;
   const facts = [`- 기준: ${oneLine(req.criteria)}`, `- 인원: ${total}명`].join('\n');
-  const hint = total > HONORS_LIST_OPEN_MAX ? ['학년 제목을 누르면 명단이 펼쳐집니다.'] : [];
+  const hint = total > HONORS_LIST_OPEN_MAX ? ['학년 제목을 누르면 명단을 볼 수 있어요.'] : [];
   return [lead, facts, ...hint].join('\n\n');
 }
 
