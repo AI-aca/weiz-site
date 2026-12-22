@@ -321,6 +321,9 @@ async function showView(path: string): Promise<void> {
   const wait = kind === 'reserve' ? '예약 양식을 불러오는 중입니다.' : kind === 'event' ? '설명회 정보를 불러오는 중입니다.' : '글을 불러오는 중입니다.';
   const loading = el('p', { class: 'pmodal__loading', role: 'status' }, wait);
   ui.body.replaceChildren(loading);
+  // 못 불러온 사진 감추기(img-hide.ts)는 글을 받는 동안 함께 받아, 글 상자를 만들자마자 붙인다 — 전에는 글을 창에 넣은 뒤에
+  // 받기 시작해, 조각이 사진 실패보다 늦게 오면 그 사이 깨진 그림이 보였다(조각이 오면 처음 훑기가 감췄다).
+  const hiding = kind === 'reserve' ? null : import('./img-hide').catch(() => null);
   let doc: Document;
   try {
     doc = await load(path);
@@ -354,12 +357,13 @@ async function showView(path: string): Promise<void> {
     return;
   }
   await adoptStyles(doc);
+  const hider = await hiding;
   if (mine !== ticket || !ui) return;
   const article = document.importNode(source, true);
+  // 글 화면 스크립트는 창 안에서 돌지 않으므로 못 불러온 사진 감추기를 여기서 붙인다(img-hide.ts). 그림 error 는 나중 일이라 바로 붙이면 놓치지 않는다
+  hider?.watchImages(article);
   // 글 · 설명회 화면 아래 [링크 복사]는 창 위 막대의 [공유(주소 복사)]와 겹치므로 창 안에서는 뗀다(posts/CopyLink.astro)
   for (const el of article.querySelectorAll('[data-copy-link]')) el.remove();
-  // 글 화면 스크립트는 창 안에서 돌지 않으므로 못 불러온 사진 감추기를 여기서 붙인다(img-hide.ts — 창을 열 때 받는다. 붙기 전에 실패한 사진은 처음 훑기가 잡는다)
-  void import('./img-hide').then((m) => m.watchImages(article), () => undefined);
   // 설명회 상세의 id(#event · #event-title)는 /events/ 화면의 조회용 상세와 겹치므로 뗀다(제목은 아래에서 pmodal-title)
   if (kind === 'event') {
     article.removeAttribute('id');

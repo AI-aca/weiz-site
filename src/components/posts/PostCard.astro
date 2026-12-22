@@ -24,6 +24,7 @@ import { cardFlags, cardSummary } from './meta';
 import { cardEventLong, cardEventText } from './card-event';
 import { builtPhotoOrder } from '../../lib/posts-build';
 import { admissionTable, numericColumns, storyFace, tableCountText } from '../../lib/card-table';
+import { coverSrcset } from '../../lib/cover-copies';
 
 interface Props {
   post?: PostSummary;
@@ -77,6 +78,9 @@ const blank = face?.kind === 'blank';
 const useFallback = !face && !cover && !admTable && Boolean(post);
 // 감춘 그림은 받지 않도록, 바로 받기는 실제로 보이는 쪽(대표 이미지 또는 기본 정물)에만 준다.
 const coverLoading = eager && cover ? 'eager' : 'lazy';
+// 올린 사진은 빌드 때 만든 작은 판(같은 출처 /_covers/)을 srcset 으로 — src 는 원본 그대로(client.ts swapCards 비교, src/lib/cover-copies.ts).
+// 첫 카드(eager)는 LCP 그림이라 먼저 받게 한다(fetchpriority high).
+const coverSet = cover ? await coverSrcset(cover) : null;
 const fallbackLoading = eager && useFallback ? 'eager' : 'lazy';
 // 기본 사진 a · b · c 는 같은 종류 글 안 발행 차례(빌드 때 표, 글 화면과 같은 표 — ui-audit d4)
 const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : 'story', category: null }, evKind, post ? await builtPhotoOrder() : null));
@@ -91,10 +95,13 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
     <span class="pcard__media">
       <img
         src={cover ?? undefined}
+        srcset={coverSet ?? undefined}
+        sizes={coverSet ? sizes : undefined}
         alt=""
         width="600"
         height="400"
         loading={coverLoading}
+        fetchpriority={coverLoading === 'eager' ? 'high' : undefined}
         decoding="async"
         data-slot="cover"
         hidden={!cover}

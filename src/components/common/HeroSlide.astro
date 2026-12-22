@@ -25,6 +25,7 @@
  */
 import { imageAlt, imageSet } from '../../lib/images';
 import { formatCount, type BoardCell } from '../../lib/results';
+import { coverSrcset } from '../../lib/cover-copies';
 
 interface Props {
   /** 골드 알약 라벨 */
@@ -51,6 +52,8 @@ interface Props {
 
 const { label, title, desc, note, stats = [], image, until, kind, cover = null, href = null } = Astro.props;
 const SIZES = '(min-width: 1024px) 600px, (min-width: 768px) 50vw, 100vw';
+// 공지 장면 대표 이미지의 작은 판(빌드 때, src/lib/cover-copies.ts) — src 는 원본 그대로
+const coverSet = cover ? await coverSrcset(cover) : null;
 const pic = imageSet(image);
 // 설명회 · 공지 장면의 제목 · 일시 · 장소는 운영 DB 글자라 글꼴 조각 검사(budget.mjs 첫 페인트 글자)에서 뺀다.
 const db = kind === 'event' || kind === 'notice' ? '' : undefined;
@@ -100,7 +103,18 @@ const Title = href ? 'a' : Fragment;
   <div class="hs__media" data-hc-media>
     {
       cover ? (
-        <img class="fill-img" src={cover} width="600" height="400" alt="" loading="lazy" decoding="async" fetchpriority="low" />
+        <img
+          class="fill-img"
+          src={cover}
+          srcset={coverSet ?? undefined}
+          sizes={coverSet ? SIZES : undefined}
+          width="600"
+          height="400"
+          alt=""
+          loading="lazy"
+          decoding="async"
+          fetchpriority="low"
+        />
       ) : (
         <picture class="fill-img">
           <source type="image/avif" srcset={pic.avif} sizes={SIZES} />
