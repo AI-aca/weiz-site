@@ -104,11 +104,14 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       assert.deepEqual(await page.locator('[data-nl-holiday]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nl-holiday'))), ['2027-05-01', '2027-05-03', '2027-05-05', '2027-05-13']);
       assert.equal(await page.locator('[data-nl-holiday] input:checked').count(), 0, '정상수업 · 휴원이 미리 골라져 있습니다');
       assert.match(await page.locator('[data-nl-extra-holiday]').textContent(), /자료에 없는 휴일\(임시공휴일 · 센터 자체 휴원\)/);
-      assert.equal(await page.locator('[data-nl-summary="holidays"]').textContent(), '4일 · 자동으로 들어옴');
+      // 최종 걸어 보기 1222 G7: 고르지 않은 공휴일이 있으면 접힌 머리에 고를 날 수("자동으로 들어옴"이면 손댈 곳으로 보이지 않음)
+      assert.equal(await page.locator('[data-nl-summary="holidays"]').textContent(), '4일 · 4일 정상수업 · 휴원 고르기');
       await pickHoliday(page, '2027-05-01', true);
       await pickHoliday(page, '2027-05-03', false);
       await pickHoliday(page, '2027-05-05', false);
+      assert.equal(await page.locator('[data-nl-summary="holidays"]').textContent(), '4일 · 1일 정상수업 · 휴원 고르기');
       await pickHoliday(page, '2027-05-13', false);
+      assert.equal(await page.locator('[data-nl-summary="holidays"]').textContent(), '4일 · 자동으로 들어옴');
       if (width === 1440) {
         // 휴원 날은 달력 칸이 검게
         assert.match((await page.locator('[data-nl-day="5"]').evaluate((b) => b.closest('td').className)) ?? '', /is-closed/);

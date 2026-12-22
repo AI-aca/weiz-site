@@ -42,6 +42,8 @@ export type FilePick = { kind: 'docx' | 'hwp' | 'txt' | 'pdf' | 'image'; mime: s
 
 /** 한글 파일 형식(hwp-extract.ts HwpFormat 과 같은 값) */
 export type HangulFormat = 'hwp' | 'hwpx';
+/** 글자 길('docx')로 보낸 자료의 실제 모양: 한글 파일 · 텍스트 파일 · 여러 문서나 문서 + 메모 · 긴 메모(최종 걸어 보기 1222 G3 — TXT 가 "워드"로 보이지 않게) */
+export type DocFormat = HangulFormat | 'txt' | 'mixed' | 'memo';
 
 const EXT = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '';
 const IMAGE_MIME: Readonly<Record<string, string>> = {
@@ -124,6 +126,8 @@ export const MF_TEXT = {
     `붙여 넣은 글 ${chars.toLocaleString('en-US')}자 가운데 앞 ${limit.toLocaleString('en-US')}자만 넣었습니다. 나머지는 .txt 파일로 저장해 [파일 고르기]로 올리거나 두 번에 나눠 만들어 주세요.`,
   /** 한글 파일에서 늘 읽지 않는 것(조용히 빠뜨리지 않게 늘 보인다 — hwp-extract.ts 머리말 3). 실제로 뺀 머리글 · 메모 등은 경고 줄로 */
   hwpSkip: '자동 번호 · 글머리표 기호와 그림 · 수식 · 차트는 읽지 않고, 제목도 보통 문단으로 읽습니다. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다.',
+  /** 문서 속 그림을 꺼낸 한글 파일: 위 그림 줄과 어긋나지 않게 "그림은 읽지 않고"를 뺀다(최종 걸어 보기 1222 G8) */
+  hwpSkipPics: '자동 번호 · 글머리표 기호와 수식 · 차트는 읽지 않고, 제목도 보통 문단으로 읽습니다. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다.',
   /** 뽑은 결과 한 줄 */
   hwpRead: (format: HangulFormat, s: { paragraphCount: number; tableCount: number; charCount: number; truncated: boolean }, limit: number = MF_LIMITS.docx) =>
     `${hangulLabel(format)}에서 문단 ${s.paragraphCount.toLocaleString('en-US')}개 · 표 ${s.tableCount}개 · 글자 ${s.charCount.toLocaleString('en-US')}자를 읽었습니다.${s.truncated ? ` 뒷부분은 ${limit.toLocaleString('en-US')}자에서 잘렸습니다.` : ''}`,
@@ -143,10 +147,12 @@ export const MF_TEXT = {
   kindSuggest: (label: string) => `AI 제안: ${label}`,
   kindKeep: '이대로',
   kindOther: '다른 종류',
+  /** ② [다른 종류] 아래 사진 글(수업 살펴보기 · 학습노트 · 센터 이모저모) 묶음 — ① 관문과 같은 글 만들기 화면 */
+  lookTitle: '사진 글로 만들기',
   kindChosen: (label: string) => `${label}${euroRo(label)} 만듭니다.`,
   newsletter: '소식지는 [직접 쓰기]의 소식지 틀에서 일정 메모로 채웁니다. 이 자료는 일반 공지로 만듭니다.',
-  /** 소식지(자료로 만들기 C2): AI 문장은 쓰지 않고 일정 · 표만 소식지 칸으로 */
-  nlNote: '소식지는 AI 글을 쓰지 않습니다. 자료의 일정은 주요 일정으로, 표는 소식 카드로 넣습니다.',
+  /** 소식지(자료로 만들기 C2): 일정 · 표는 소식지 칸으로, 머리말 · 카드 설명 문장은 다음 화면의 [AI 로 소식 문장 만들기](PR #315 — 자료 글을 함께 넘김) */
+  nlNote: '자료의 일정은 주요 일정으로, 표는 소식 카드로 넣습니다. 머리말과 카드 설명 문장은 다음 화면의 [AI 로 소식 문장 만들기]로 씁니다. 이 자료의 글도 함께 넘어갑니다.',
   checkTitle: '확인',
   checkHelp: '노란 칸은 짐작했거나 파일에서 읽은 값입니다. 맞으면 [맞음], 아니면 [비우고 직접 넣기]를 누르세요.',
   ok: '맞음',
@@ -972,8 +978,8 @@ export interface ExtractRecord {
   v: 1;
   /** 서버에 보낸 자료 종류. 한글 파일은 워드와 같은 글자 길('docx')로 보낸다(서버 함수 · DB 그대로) */
   source: SourceKind;
-  /** 한글 파일에서 뽑은 글자면 그 형식 — 원장님 확인 화면이 "워드"가 아니라 "한글"로 보인다(editor/source-view.ts) */
-  file?: HangulFormat;
+  /** 워드 하나가 아닌 글자 자료면 그 모양(한글 · 텍스트 · 여러 문서 · 긴 메모) — 원장님 확인 화면이 "워드"가 아니라 그 이름으로 보인다(editor/source-view.ts) */
+  file?: DocFormat;
   /** 가린 자료 글(파일이면 '') */
   text: string;
   run_id: number | null;

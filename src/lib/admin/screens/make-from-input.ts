@@ -39,6 +39,7 @@ import {
   readExtractResponse,
   serverLevel,
   templateLabel,
+  type DocFormat,
   type HangulFormat,
   type MfGated,
   type MfResult,
@@ -47,7 +48,7 @@ import {
 } from '../make-from-read';
 import { serverKindHint } from '../make-from-read';
 import { PASS_TEXT } from '../make-from-pass';
-import { MF_FILES_TEXT, addBlock, fileMax, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
+import { MF_FILES_TEXT, addBlock, countText, docFormat, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
 import { MF_ASK_TEXT, askLines, beforeAsks, tooThin, type AskField } from '../make-from-ask';
 import { readClassTable } from '../make-from-classes';
 import type { TemplateCode } from '../../post-template';
@@ -94,8 +95,8 @@ export interface InputState {
   /** 보낸 자료 글(가린 뒤, 파일만이면 '') — 원문 나란히 보기 */
   sent: string;
   source: SourceKind;
-  /** 한글 파일 하나에서 뽑은 글자면 그 형식(자료 기록 file) */
-  file: HangulFormat | null;
+  /** 워드 하나가 아닌 글자 자료면 그 모양(자료 기록 file — 한글 · 텍스트 · 여러 문서 · 긴 메모) */
+  file: DocFormat | null;
   /** 프로그램이 읽은 반 표 안내(넘침 · 못 읽은 표) — ③ 에 보인다 */
   classNotes: string[];
   /** 이름 물음에 다 답하기 전에 [자료 읽기]를 다시 눌렀다(글 만들기와 같은 알림 띠) */
@@ -284,7 +285,7 @@ const otherWarnings = (warnings: readonly string[], chars: number, limit: number
 
 /** 되묻기 칸 입력 모양 → <input type> */
 export const INPUT_TYPE: Readonly<Record<AskField['input'], string>> = { date: 'date', time: 'time', month: 'month', grade: 'text', days: 'text', subject: 'text', text: 'text', notice_kind: 'text', adm_category: 'text' };
-export const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목', subject: '예: 수학', notice_kind: '예: 휴원 · 일정 변경 · 행사 · 안내', adm_category: '영재학교 · 과학고 · 영재교육원 · 일반 가운데 하나' };
+export const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목', subject: '수학 · 과학 가운데 하나(글 만들기는 이 둘만 받습니다)', notice_kind: '예: 휴원 · 일정 변경 · 행사 · 안내', adm_category: '영재학교 · 과학고 · 영재교육원 · 일반 가운데 하나' };
 
 export function makeInput(host: InputHost): { drawInput(): void; redraw(): void; goOff(fromRead?: boolean): void; probe(): Promise<void> } {
   const { ctx, root, announcer, st } = host;
@@ -611,8 +612,9 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       c.note ? h('p', { class: 'adm-help', 'data-mf-chosen-note': '' }, c.note) : null,
       c.warnings?.length ? h('ul', { class: 'adm-help', 'data-mf-chosen-warn': String(c.warnings.length) }, c.warnings.map((w) => h('li', {}, w))) : null,
       c.pics && (c.pics.images.length || c.images || c.kind === 'pdf') ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, c.kind === 'pdf' ? pdfImagesLine(c.pics) : docImagesLine(c.pics)) : null,
-      c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, MF_FILES_TEXT.docImages) : null,
-      c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, MF_TEXT.hwpSkip) : null,
+      // 위 그림 줄이 꺼낸 그림 · 읽는 상한을 이미 말했으면 같은 말을 되풀이하지 않는다(최종 걸어 보기 1222 G8)
+      c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, c.pics?.images.length ? MF_FILES_TEXT.docImagesMore : MF_FILES_TEXT.docImages) : null,
+      c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, c.pics?.images.length ? MF_TEXT.hwpSkipPics : MF_TEXT.hwpSkip) : null,
       h('p', { class: 'adm-help', 'data-mf-chosen-send': '' }, (c.kind === 'docx' || c.kind === 'hwp') && rules() === 'new' && c.pics?.images.length ? MF_TEXT.docPicsNote(c.kind === 'docx' ? '워드' : '한글') : c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? MF_TEXT.txtNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
       c.kind === 'docx' || c.kind === 'hwp' || c.kind === 'txt' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
       h(
@@ -739,7 +741,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       st.level === 'old'
         ? h('p', { class: 'adm-help', 'data-mf-one': '' }, MF_TEXT.oneFile)
         : wide
-          ? h('p', { class: 'adm-help', role: 'status', 'data-mf-count-files': String(files) }, MF_FILES_TEXT.count(files, fileMax(st.items, Boolean(st.memo.trim()))))
+          ? h('p', { class: 'adm-help', role: 'status', 'data-mf-count-files': String(files) }, countText(st.items, Boolean(st.memo.trim())))
           : null;
     const hasItems = st.items.length > 0;
     scope.append(
@@ -938,7 +940,15 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     st.picsUnread = false;
     st.sent = sent;
     st.source = source;
-    st.file = texts && items.length === 1 && items[0].kind === 'hwp' && !memoOn ? (items[0].format ?? null) : oldFile?.kind === 'hwp' ? (oldFile.format ?? null) : null;
+    st.file = oldFile
+      ? oldFile.kind === 'hwp'
+        ? (oldFile.format ?? null)
+        : oldFile.kind === 'txt'
+          ? 'txt'
+          : null
+      : texts?.source === 'docx'
+        ? docFormat(items, st.memo, items.find((c) => c.kind === 'hwp')?.format ?? null)
+        : null;
     let r = await callExtract(ctx, request);
     // 파일 읽기가 닫힌 서버(files_closed — 서버 판 확인은 build 만 보고 파일 열림은 모른다): 사람이 넣은 파일 없이 문서 속 그림만 붙였으면
     // 통째로 실패시키지 않고 그림을 빼고 글자 · 표만 한 번 더 읽는다(PR #312 채점 권고 1). 서버는 AI 를 부르기 전에 거절하므로 횟수는 한 번 그대로

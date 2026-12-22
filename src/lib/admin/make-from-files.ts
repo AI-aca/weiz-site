@@ -7,7 +7,7 @@
  *   - 차례는 사람이 [위로] · [아래로]로 바꾼다(끌어 옮기기 없음 — 키보드 · 화면 읽기 도구로 다 됨). 차례 그대로 AI 에 간다.
  * 화면 · DOM · 서버에 기대지 않는 순수 함수.
  */
-import { MF_LIMITS, MF_TEXT, type ServerLevel } from './make-from-read.ts';
+import { MF_LIMITS, MF_TEXT, type DocFormat, type HangulFormat, type ServerLevel } from './make-from-read.ts';
 import { DOC_READ } from './doc-images.ts';
 
 export type MfFileKind = 'docx' | 'hwp' | 'txt' | 'pdf' | 'image';
@@ -31,11 +31,14 @@ export const MF_FILES_TEXT = {
   pdf: 'PDF 는 한 번에 1개만 읽습니다. 여러 PDF 는 하나로 묶어 올려 주세요.',
   too_long: `워드 · 한글 · 텍스트 글자를 합쳐 ${MF_LIMITS.docxWide.toLocaleString('en-US')}자까지입니다. 파일을 빼거나 두 번에 나눠 만들어 주세요.`,
   total: '파일은 모두 합쳐 10MB까지입니다. 파일 수나 크기를 줄여 다시 올려 주세요.',
-  count: (n: number, max: number) => `파일 ${n}/${max}`,
+  /** 셈 줄(최종 걸어 보기 1222 G1): 상한은 PDF · 사진에만 걸리므로 그 이름으로 세고, 워드 · 한글 · 텍스트는 따로 "문서 n개" — 넣었는데 0으로 보이지 않게 */
+  count: (n: number, max: number, docs = 0) => `PDF · 사진 ${n}/${max}${docs ? ` · 문서 ${docs}개` : ''}`,
   more: '더 고르기',
   up: '위로',
   down: '아래로',
   /** 워드 · 한글 속 그림(원장님 요구 2026-12-22 — 글자가 있을 만한 그림만 함께 읽음. 고르는 기준 · 사진 후보는 ../doc-images.ts) */
+  /** 바로 위 "문서 속 그림 n장을 꺼냈습니다 …" 줄이 이미 읽는 그림 · 상한을 말할 때는 되풀이하지 않고 남은 말만(최종 걸어 보기 1222 G8) */
+  docImagesMore: '다른 그림의 글자가 필요하면 그 그림을 [사진/캡처]로 따로 올려 주세요. 학생 얼굴이 든 사진은 올리지 마세요.',
   docImages: `문서 속 그림 가운데 글자가 있을 만한 그림은 문서당 ${DOC_READ.perDoc}장까지 AI 가 함께 읽습니다(아주 작은 그림 · 선 · 얼굴이 보이는 그림은 빼고). 다른 그림의 글자가 필요하면 그 그림을 [사진/캡처]로 따로 올려 주세요. 학생 얼굴이 든 사진은 올리지 마세요.`,
 } as const;
 
@@ -92,6 +95,21 @@ export function joinTexts(items: readonly MfItem[], memo: string): { source: 'do
   const parts = docs.map((d, i) => `== 문서 ${i + 1} ==\n${(d.text ?? '').trim()}`);
   if (m) parts.push(`== 메모 ==\n${m}`);
   return { source: 'docx', text: parts.join('\n\n') };
+}
+
+/** 셈 줄 글자(화면 make-from-input.ts — PDF · 사진 n/상한, 문서가 있으면 " · 문서 n개") */
+export const countText = (items: readonly MfItem[], memo: boolean): string =>
+  MF_FILES_TEXT.count(items.filter((x) => isFile(x.kind)).length, fileMax(items, memo), items.filter((x) => isDoc(x.kind)).length);
+
+/**
+ * 보낸 글자 자료의 모양(자료 기록 file — 이름표). 워드 하나면 null("워드"), 한글 하나면 그 형식, 텍스트 하나면 'txt',
+ * 문서가 둘 이상이거나 문서 + 메모면 'mixed', 문서 없이 메모만이면 'memo'(긴 메모도 글자 길로 가므로). 글자가 없으면 null.
+ */
+export function docFormat(items: readonly MfItem[], memo: string, hangul: HangulFormat | null = null): DocFormat | null {
+  const docs = items.filter((x) => isDoc(x.kind));
+  if (!docs.length) return memo.trim() ? 'memo' : null;
+  if (docs.length > 1 || memo.trim()) return 'mixed';
+  return docs[0].kind === 'txt' ? 'txt' : docs[0].kind === 'hwp' ? hangul : null;
 }
 
 /** 파일째 보낼 것(PDF · 사진) — 목록 차례 그대로 */
