@@ -4362,7 +4362,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       docPics = [...docPics, ...got.map((p, i) => ({ file: new File([p.bytes as BlobPart], docImageName(f.name, i + 1, p.type), { type: p.type }), url: null, on: false, kind: null }))];
       readHeld = true;
     }
-    const picLine = got.length ? TEXT_PIC_DOC.pics(got.length) : '';
+    const picLine = got.length ? TEXT_PIC_DOC.pics(got.length, pics?.pagesLeft ?? 0) : '';
     if (r.kind === 'closed' || r.kind === 'off') {
       picRead.closed = true;
       picRead.error = [TEXT_PIC_DOC.closed(TEXT_PIC_WHERE[picTarget()]), picLine].filter(Boolean).join(' ');

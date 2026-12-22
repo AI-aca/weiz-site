@@ -17,6 +17,7 @@ import { composeText, classRows, eventForm, type MfExtracted } from './make-from
 import type { ClassRow } from '../post-template.ts';
 import { PASS_MEMO_MAX, PASS_REFERENCE_MAX, passSource } from './make-from-pass.ts';
 import { cutText } from './text-decode.ts';
+import { DOC_IMAGE_LIMITS } from './doc-images.ts';
 import { EMPTY_EVENT_FORM, type EventForm } from './post-event-input.ts';
 
 export type TextPicTarget = 'body' | 'memo' | 'reference' | 'nl';
@@ -72,7 +73,9 @@ export const TEXT_PIC_DOC = {
     `PDF 를 올리면 AI 가 이 화면에서 글자를 읽어 ${where}에 넣고, PDF 속 그림은 사진 칸의 사진 후보로 둡니다(사진은 고른 장마다 얼굴 가리기를 거쳐 올라갑니다). PDF 는 자료로 만들기와 같이 통째로 AI 에 보내니, 학생 얼굴 · 이름이 든 PDF 는 올리지 말고 직접 적어 주세요. 한글 · 워드 · 사진은 [자료로 만들기]로 올립니다.`,
   reading: 'PDF 를 읽는 중입니다…',
   done: (where: string) => `PDF 의 글자를 읽어 ${where}에 넣었습니다. 맞는지 확인하고 고쳐 주세요.`,
-  pics: (n: number) => `PDF 속 그림 ${n}장을 사진 칸의 사진 후보에 두었습니다(고른 장만 얼굴 가리기를 거쳐 올라갑니다).`,
+  /** left: 후보 상한을 채워 보지 않은 뒤쪽 수(pdf-images.ts pagesLeft — 자료로 만들기 pdfImagesLine 과 같은 알림, 채점 #320 −2) */
+  pics: (n: number, left = 0) =>
+    `PDF 속 그림 ${n}장을 사진 칸의 사진 후보에 두었습니다(고른 장만 얼굴 가리기를 거쳐 올라갑니다).${left > 0 ? ` 그림 ${DOC_IMAGE_LIMITS.count}장을 채워 뒤 ${left}쪽은 보지 않았습니다.` : ''}`,
   empty: 'PDF 에서 넣을 글자를 찾지 못했습니다. 내용을 직접 적어 주세요.',
   closed: (where: string) => `지금은 이 화면에서 PDF 를 읽을 수 없습니다. PDF 의 내용을 ${where}에 직접 적어 주세요.`,
   notPdf: 'PDF 파일만 올릴 수 있습니다. 한글 · 워드 · 사진은 [자료로 만들기]로 올려 주세요.',
