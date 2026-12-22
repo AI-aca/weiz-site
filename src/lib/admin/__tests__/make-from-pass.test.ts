@@ -8,6 +8,8 @@ import { ADMISSION_INFO_LIMITS } from '../../post-template.ts';
 import { AI_INPUT_LIMITS } from '../../ai-guard.ts';
 import { MF_ADMISSION, MF_TEXT, gateHref, gateWhere, kindChoices, kindToTemplate, makeFromHref, readExtracted, serverKindHint } from '../make-from-read.ts';
 import { PASS_MEMO_MAX, PASS_REFERENCE_MAX, PASS_TEXT, admissionCategoryFrom, admissionCategoryOf, admissionFrom, passCut, passSource } from '../make-from-pass.ts';
+import * as pass from '../make-from-pass.ts';
+import { AI_TEXT } from '../ai-write.ts';
 import { askLines, beforeAsks, missingAsks } from '../make-from-ask.ts';
 import { fillAsks, withAskedLines } from '../make-from-check.ts';
 import { DOC_PHOTO_TEXT } from '../doc-images.ts';
@@ -110,4 +112,23 @@ test('통합 입시정보 되묻기: 읽기 전 · 읽은 뒤 분류 · 어떤 �
   const y = withAskedLines(empty, sent);
   assert.deepEqual([y.facts.adm_category?.value, y.facts.adm_topic?.value], ['과학고', '[가짜] 원서 접수 안내']);
   assert.deepEqual(missingAsks(y, MF_ADMISSION, sent).items, []);
+});
+
+test('수업 살펴보기: "어떤 수업이었나요?" 칸은 자료에서 채우고(검사 통과한 AI 제목 → 자료 첫 줄), 못 채우면 직접 넣으라고 한 번 알린다(최종 걸어 보기 1222 E3)', () => {
+  const lessonFrom = (pass as Record<string, unknown>).lessonFrom as ((x: unknown, src: string, passed: boolean) => string) | undefined;
+  assert.equal(typeof lessonFrom, 'function');
+  const x = { title: '[가짜] 중2 일차함수 그래프 수업' };
+  assert.equal(lessonFrom!(x, '- 첫 줄', true), '[가짜] 중2 일차함수 그래프 수업');
+  // 검사를 통과하지 못한 AI 제목은 쓰지 않고 자료 첫 줄(글머리표 뗌)
+  assert.equal(lessonFrom!(x, '\n  - [가짜] 중1 정수 덧셈 수업\n둘째 줄', false), '[가짜] 중1 정수 덧셈 수업');
+  // 60자를 넘거나 가린 자리가 있으면 채우지 않는다
+  assert.equal(lessonFrom!(null, '가'.repeat(61), false), '');
+  assert.equal(lessonFrom!(null, '[이름] 학생 수업', false), '');
+  assert.equal(lessonFrom!(null, '', false), '');
+  const T = PASS_TEXT as unknown as Record<string, string>;
+  assert.match(T.lessonFilled ?? '', /자료에서 채웠습니다/);
+  assert.match(T.lessonAsk ?? '', /직접 넣어 주세요/);
+  assert.match(T.strengthAsk ?? '', /직접 넣어 주세요/);
+  // 제목 칸 도움말은 제목에만 — 다른 필수 칸까지 비워도 된다고 읽히지 않게
+  assert.match(AI_TEXT.titleHelp, /^제목은 /);
 });

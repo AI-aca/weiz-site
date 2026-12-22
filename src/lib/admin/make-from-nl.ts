@@ -40,7 +40,9 @@ export const MF_NL_TEXT = {
   overCards: (n: number) => `표 ${n}개는 카드 한도(${NL_LIMITS.cards}개)를 넘어 넣지 않았습니다.`,
   tableCut: (title: string) => `"${title}" 표가 카드 표 크기(${NL_LIMITS.tableCols}칸 × ${NL_LIMITS.tableRows}줄)를 넘어 카드에 넣지 않았습니다.`,
   kindGuess: `일정 글에서 종류를 찾지 못해 "${NL_KINDS.event}"로 두었습니다.`,
-  aiText: '소식지는 AI 글을 쓰지 않습니다. 필요하면 카드 설명에 직접 옮겨 적으세요.',
+  /** 내용이 빈 일정: 다음 화면 [다음]이 막으므로 여기서 미리 알린다(최종 걸어 보기 1222 G6) */
+  emptyTitle: '일정 내용이 비어 있습니다. 다음 화면에서 내용을 넣거나 이 일정을 지워야 [다음]으로 갈 수 있습니다.',
+  aiText: '자료에서 읽은 아래 문장은 칸에 바로 넣지 않았습니다. 다음 화면의 [AI 로 소식 문장 만들기]가 자료 글을 함께 읽어 머리말 · 카드 설명을 씁니다.',
 } as const;
 
 /** 달 고르기: 가장 많은 달 하나면 month, 둘 이상이면 choices(같은 수인 달들, 앞선 달 먼저), 날짜가 없으면 둘 다 빈 값 */

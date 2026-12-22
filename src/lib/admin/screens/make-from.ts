@@ -50,11 +50,11 @@ import { MF_NL_TEXT, nlFromExtract, pickMonth } from '../make-from-nl';
 import { NL_KINDS } from '../../post-newsletter';
 import { uid } from '../dom';
 import { draftKey, loadDraft, shouldOffer, writeKey } from '../editor/draft';
-import { HANDOFF_CATEGORIES, HANDOFF_TEXT, handoffText, putHandoff, type HandoffCategory } from '../make-from-handoff';
+import { HANDOFF_CATEGORY, HANDOFF_CATEGORIES, HANDOFF_TEXT, handoffText, putHandoff, type HandoffCategory } from '../make-from-handoff';
 import { sourceView, type SourceView } from '../editor/source-view';
 import { EMPTY_EVENT_FORM } from '../post-event-input';
 import { MISC, mountWriteFrom } from './write';
-import { PASS_MEMO_MAX, PASS_TEXT, admissionFrom, passCut, passSource } from '../make-from-pass';
+import { PASS_MEMO_MAX, PASS_TEXT, admissionFrom, lessonFrom, passCut, passSource } from '../make-from-pass';
 import { joinTexts } from '../make-from-files';
 import { maskMemo } from '../ai-write';
 import { MF_ADMISSION, MF_LIMITS, fileKind, type MfGated, type MfImageKind } from '../make-from-read';
@@ -75,7 +75,10 @@ import {
   extractFacts,
   fieldAt,
   fieldLabel,
+  gateLabel,
+  gateWhere,
   isGated,
+  MF_GATED,
   kindChoices,
   kindLabel,
   kindToTemplate,
@@ -412,7 +415,31 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
               ),
             ),
           ),
-          // 틀 없는 센터 이야기(센터 이모저모 · 내신분석): 제목 · 본문 글자만 센터 이야기 글쓰기로 넘긴다 — 센터 이야기는 센터가 정해졌을 때만
+          // 사진 글(수업 살펴보기 · 학습노트 · 센터 이모저모): ① 관문 · ② 제안 관문과 같은 글 만들기 화면으로(글자 → AI 에게 전할 말, 사진 → 사진 후보 · 얼굴 가리기).
+          // 어느 걸음에서 골라도 같은 화면 · 같은 넘김(최종 걸어 보기 1222 E2). 센터 이야기는 센터가 정해졌을 때만
+          centerId
+            ? h(
+                'div',
+                { 'data-mf-look-list': '' },
+                h('p', { class: 'adm-help' }, h('strong', {}, MF_TEXT.lookTitle), ` — ${PASS_TEXT.gatePass}`),
+                h(
+                  'ul',
+                  { class: 'adm-mf-kinds' },
+                  MF_GATED.map((t) =>
+                    h(
+                      'li',
+                      {},
+                      h(
+                        'button',
+                        { type: 'button', class: 'adm-btn', 'data-mf-pass-look': t, onclick: () => void passLook(t, true) },
+                        `${gateLabel(t)} — ${gateWhere(t)}에서 쓰기`,
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            : null,
+          // 틀 없는 센터 이야기(내신분석): 제목 · 본문 글자만 센터 이야기 글쓰기로 넘긴다
           centerId
             ? h(
                 'div',
@@ -421,7 +448,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
                 h(
                   'ul',
                   { class: 'adm-mf-kinds' },
-                  HANDOFF_CATEGORIES.map((c) =>
+                  HANDOFF_CATEGORIES.filter((c) => c !== HANDOFF_CATEGORY).map((c) =>
                     h('li', {}, h('a', { class: 'adm-btn', href: '/admin/stories/#new', 'data-mf-pass': c, onclick: passTo(c) }, HANDOFF_TEXT.passGo(c))),
                   ),
                 ),
@@ -759,7 +786,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         h(
           'div',
           { class: 'adm-field' },
-          h('label', { for: id }, f.label, h('span', { class: 'adm-req' }, ' (선택)')),
+          // 일반 공지는 묻는 칸이 모두 (선택), 다른 틀은 필수 칸(지금 넣지 않으면 다음 걸음에서) — 상자 안내와 같은 말(최종 걸어 보기 1222 G2)
+          h('label', { for: id }, f.label, h('span', { class: 'adm-req' }, st.template === 'general_notice' ? ' (선택)' : ' (필수)')),
           input,
           INPUT_HELP[f.input] ? h('p', { class: 'adm-help', id: `${id}-h` }, INPUT_HELP[f.input]) : null,
         ),
@@ -1025,6 +1053,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
             { class: 'adm-mf-field', 'data-mf-nl-event': String(i), 'data-memo-state': yellow.length ? 'guess' : 'ok' },
             h('p', { class: 'adm-mf-field__l' }, `${ev.start} · ${NL_KINDS[ev.kind as keyof typeof NL_KINDS] ?? ev.kind}`),
             h('p', { class: 'adm-mf-field__v' }, ev.title || '—'),
+            // 내용이 빈 일정은 다음 화면 [다음]에서 막힌다 — 여기서 미리 알린다(최종 걸어 보기 1222 G6)
+            ev.title ? null : h('p', { class: 'adm-mf-warn', 'data-mf-nl-empty': String(i) }, MF_NL_TEXT.emptyTitle),
             ...yellow.map((k) => ok(k, whyOf(k))),
           );
         }),
@@ -1479,13 +1509,16 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     const memo = passCut(src, PASS_MEMO_MAX);
     const docImages = candidates();
     const docKinds = candidateList().map((x) => x.kind);
+    // 필수 한 줄(최종 걸어 보기 1222 E3): 수업 살펴보기 "어떤 수업"은 자료에서 채우고, 못 채우면 · 학습노트 "좋은 점"은 직접 넣으라고 한 번 알린다
+    const lesson = t === 'class_look' ? lessonFrom(after ? cur() : null, src, st.done?.passed ?? false) : '';
+    const need = t === 'class_look' ? (lesson ? PASS_TEXT.lessonFilled : PASS_TEXT.lessonAsk) : t === 'study_note' ? PASS_TEXT.strengthAsk : '';
     await mountWriteHere('/admin/write/?from=story', {
       template: t === MF_DAILY ? MISC : t,
       center_id: centerId,
       title: '',
       summary: '',
       body: '',
-      templateData: null,
+      templateData: lesson ? { lesson } : null,
       event: null,
       step: 'info',
       extract: null,
@@ -1493,7 +1526,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       docImages,
       docKinds,
       memo: memo.text,
-      note: [PASS_TEXT.note(docImages.length), memo.note].filter(Boolean).join(' '),
+      note: [PASS_TEXT.note(docImages.length), need, memo.note].filter(Boolean).join(' '),
     });
   }
 
@@ -1592,6 +1625,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       facts: extractFacts(x, template, d.passed),
       omitted: x.omitted,
     };
+    // 일반 공지(최종 걸어 보기 1222 G4): 그 화면의 [AI 로 글 만들기]는 [AI 에게 전할 말]만 읽는다 — 보낸 자료 글(가린 뒤)을 넣어 두어 다시 적지 않게(상한을 넘으면 자르고 알림)
+    const gMemo = template === 'general_notice' ? passCut(passSource(x, st.sent, d.passed), PASS_MEMO_MAX) : null;
     // 들어온 목록(?from=)을 글 만들기 주소에도 남긴다 — 메뉴 지금 위치 · 틀 고르기 차례 · [← 목록으로]가 그 목록을 따른다(관리자 점검 1218 N2)
     await mountWriteHere(writeHref, {
       template,
@@ -1610,6 +1645,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       // 화면 메모리로만 넘긴다(기기 보관본 · 서버에 두지 않음). 고른 것만 글 만들기 사진 칸에서 얼굴 가리기를 거쳐 올린다
       docImages: candidates(),
       docKinds: candidateList().map((x) => x.kind),
+      ...(gMemo?.text ? { memo: gMemo.text, ...(gMemo.note ? { note: gMemo.note } : {}) } : {}),
     });
   }
 

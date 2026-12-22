@@ -6,12 +6,13 @@
  *     자료 글이 없으면(PDF · 사진만) AI 가 읽어 정리한 제목 · 요점 · 문단(검사를 통과한 것만 — composeText).
  *   사진: 넣은 사진 · 캡처 · 문서 속 그림 → 그 화면 사진 칸 위 "사진 후보"(write.ts docPhotoBox). 고른 장만 장마다 얼굴 가리기를 거쳐 올라간다
  *     (photos.addFiles mask — 가리기 화면을 닫으면 그 장은 올리지 않는다. 건너뛰는 길 없음).
- *   필수 한 줄(어떤 수업 · 좋은 점 · 이모저모 첫 줄)은 채우지 않는다 — 그 화면의 기존 검사 · 되묻기가 맡는다.
+ *   필수 한 줄: 수업 살펴보기 "어떤 수업이었나요?"는 자료에서 채운다(검사를 통과한 AI 제목, 없으면 자료 첫 줄 — 한 줄 · 60자 안 · 가린 자리 없음일 때만,
+ *     최종 걸어 보기 1222 E3). 못 채우면 · 학습노트 "좋은 점"은 넘겨받은 화면 맨 위 안내가 "AI 가 채우지 않으니 직접 넣어 주세요"라고 한 번 말한다.
  *   입시정보: 분류(자료 낱말) · 어떤 내용(AI 제목) · 일정(읽은 날짜 줄) · 요점(읽은 요점)을 칸에 넣고, 학교 칸은 비운다(읽은 학교 목록이 없다).
  *
  * 화면 · DOM · 서버에 기대지 않는 순수 함수(node --test: __tests__/make-from-pass.test.ts).
  */
-import { ADMISSION_INFO_LIMITS } from '../post-template.ts';
+import { ADMISSION_INFO_LIMITS, FACT_LINE_MAX } from '../post-template.ts';
 import { ADMISSION_CATEGORIES } from '../posts.ts';
 import { AI_INPUT_LIMITS } from '../ai-guard.ts';
 import { cutText } from './text-decode.ts';
@@ -33,7 +34,29 @@ export const PASS_TEXT = {
   note: (pics: number) => `자료로 만들기에서 가져온 글자를 [AI 에게 전할 말]에 넣었습니다.${pics ? ` 사진 후보 ${pics}장은 사진 칸 위에서 고르면 장마다 얼굴 가리기를 거쳐 올라갑니다.` : ''}`,
   noteAdmission: '자료로 만들기에서 읽은 분류 · 어떤 내용 · 일정 · 요점을 칸에 넣고, 자료 글은 [참고할 글]에 넣었습니다. 맞는지 확인해 주세요.',
   memoCut: (chars: number, max: number) => `자료 글 ${n(chars)}자 가운데 앞 ${n(max)}자만 넣었습니다(이 칸은 ${n(max)}자까지). 필요한 부분만 남겨 고쳐 주세요.`,
+  /** 수업 살펴보기 필수 한 줄을 자료에서 채웠을 때 · 못 채웠을 때, 학습노트 필수 한 줄(AI 가 채우지 않음) */
+  lessonFilled: '"어떤 수업이었나요?" 칸은 자료에서 채웠습니다. 맞는지 확인해 주세요.',
+  lessonAsk: '"어떤 수업이었나요?" 한 줄은 AI 가 채우지 않습니다. [다음]을 누르기 전에 직접 넣어 주세요.',
+  strengthAsk: '"이 노트의 좋은 점은 무엇인가요?" 한 줄은 AI 가 채우지 않습니다. [다음]을 누르기 전에 직접 넣어 주세요.',
 } as const;
+
+/** 가린 자리(전화 · 이메일 · 주민번호 · 이름)가 든 줄은 방문자에게 보일 칸에 넣지 않는다 */
+const MASKED_RE = /\[(?:전화번호|이메일|주민번호|이름)\]/;
+
+/**
+ * 수업 살펴보기 "어떤 수업이었나요?" 한 줄을 자료에서: 검사를 통과한 AI 제목, 없으면 자료 글의 첫 줄(목록 기호를 뗌).
+ * 한 줄 · FACT_LINE_MAX 자 안 · 가린 자리가 없을 때만 — 자르지 않는다(뜻이 바뀌지 않게). 못 찾으면 ''.
+ */
+export function lessonFrom(x: MfExtracted | null, src: string, passed: boolean): string {
+  const fit = (s: string): string => {
+    const t = s.replace(/\s+/g, ' ').trim();
+    return t && [...t].length <= FACT_LINE_MAX && !MASKED_RE.test(t) ? t : '';
+  };
+  const title = x && passed ? fit(x.title ?? '') : '';
+  if (title) return title;
+  const first = src.split('\n').map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)])\s+/, '').trim()).find(Boolean) ?? '';
+  return fit(first);
+}
 
 /** 넘길 자료 글: 보낸 자료 글(가린 뒤), 없으면 AI 가 정리한 글(검사 통과분) */
 export function passSource(x: MfExtracted | null, sent: string, passed: boolean): string {

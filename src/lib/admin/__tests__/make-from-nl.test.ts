@@ -6,7 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_CLASSES } from '../../post-template.ts';
-import { readExtracted } from '../make-from-read.ts';
+import { MF_TEXT, readExtracted } from '../make-from-read.ts';
+import { MF_FILES_TEXT } from '../make-from-files.ts';
 import { MF_NL_TEXT, nlFromExtract, pickMonth, scheduleKindOf, scheduleKindRead } from '../make-from-nl.ts';
 import { MF_CLASS_TEXT, classTableIndexes, findClassTable, findClassTables, readClassTable, withoutClassTables } from '../make-from-classes.ts';
 import { ASK_MAX, CLASS_REQUIRED, askLines, beforeAsks, missingAsks, tooThin } from '../make-from-ask.ts';
@@ -307,4 +308,20 @@ test('일반 공지 알림 상자: 읽은 칸(종류 · 날짜 · 시각 · 장�
   assert.deepEqual(box, { kind: '휴원', start_date: '2027-02-14', start_time: '09:00', end_time: '18:00', target: '전체 학부모', place: '[가짜] 본관', todos: ['[가짜] 2월 13일까지 신청서를 내 주세요', '[가짜] 실내화를 챙겨 주세요'] });
   assert.equal(validateGeneralNotice(box).ok, true);
   assert.equal(generalFacts(readExtracted({}), '[가짜] 교재 안내'), null);
+});
+
+test('소식지 안내가 지금 동작과 맞다: 다음 화면 [AI 로 소식 문장 만들기]가 머리말 · 카드 설명을 쓴다(최종 걸어 보기 1222 E1) · 내용 빈 일정은 미리 알림(G6)', () => {
+  for (const s of [MF_TEXT.nlNote, MF_NL_TEXT.aiText]) {
+    assert.doesNotMatch(s, /AI 글을 쓰지 않습니다/, s);
+    assert.match(s, /\[AI 로 소식 문장 만들기\]/, s);
+  }
+  const T = MF_NL_TEXT as unknown as Record<string, string>;
+  assert.match(T.emptyTitle ?? '', /내용이 비어 있습니다.*\[다음\]/);
+});
+
+test('한글 · 워드 자료 카드: 그림 줄이 이미 말한 "문서당 3장까지"를 되풀이하지 않는 짧은 말 · "그림은 읽지 않고"를 뺀 한글 안내(G8)', () => {
+  const F = MF_FILES_TEXT as unknown as Record<string, string>;
+  const R = MF_TEXT as unknown as Record<string, string>;
+  assert.ok(F.docImagesMore && !F.docImagesMore.includes('문서당'), F.docImagesMore);
+  assert.ok(R.hwpSkipPics && !R.hwpSkipPics.includes('그림'), R.hwpSkipPics);
 });

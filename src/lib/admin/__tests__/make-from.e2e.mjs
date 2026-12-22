@@ -402,6 +402,13 @@ test('360px .docx → 이 기기에서 글자만 보냄 · 자유 글 → 일반
   // 미리보기 → 확인 요청
   await page.getByRole('button', { name: '다음', exact: true }).click();
   await page.locator('[data-write-step="preview"]').waitFor();
+  // 최종 걸어 보기 1222 G4: 만들기 걸음의 [AI 에게 전할 말]에 보낸 자료 글(가린 뒤)이 들어 있다 — 다시 만들 때 "적어 주세요"로 막히지 않는다
+  await page.getByRole('button', { name: '이전', exact: true }).click();
+  await page.locator('[data-write-step="make"]').waitFor();
+  const gMemo = await page.locator('[data-write-step="make"] [data-field="memo"]').inputValue();
+  assert.ok(gMemo.includes('행사 소개') && gMemo.includes('읽을 책'), gMemo);
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await page.locator('[data-write-step="preview"]').waitFor();
   await page.getByRole('button', { name: '다음', exact: true }).click();
   await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
   await page.locator('[data-post-actions] [data-action="request"]').click();
@@ -556,7 +563,7 @@ test('360px PDF → 파일째 · 칸은 "확인 필요"(노란 칸) → [직접 
   assert.match(await page.locator('[data-mf-yellow]').first().textContent(), /파일에서 읽은 값이라/);
   assert.equal(await page.locator('[data-source-notext]').count(), 1, 'PDF 는 원문 글자 없음 안내');
   const factsTitle = await page.locator('[data-source-view] .adm-progress__t').first().textContent();
-  assert.equal(factsTitle, '사실 조각', 'PDF 에 "누르면 원문의 그 자리로" 제목');
+  assert.equal(factsTitle, '자료에서 가져온 내용', 'PDF 에 "누르면 원문의 그 자리로" 제목');
   await checkScreen(page, '③ PDF 확인 360', 360);
   await shot(page, '7-check-pdf-360.png');
   await page.locator('[data-mf-to-direct]').click();
@@ -689,7 +696,7 @@ for (const width of [360, 1280]) {
     assert.equal(fake.seen.begins, 0, '판 확인이 기록(ai_runs)을 시작함');
     assert.equal(await page.locator('[data-mf-one]').count(), 0);
     assert.equal(await page.locator('[data-mf-file]').getAttribute('multiple'), '');
-    assert.equal(await page.locator('[data-mf-count-files]').textContent(), '파일 0/6');
+    assert.equal(await page.locator('[data-mf-count-files]').textContent(), 'PDF · 사진 0/6');
     // 같은 탭에서 다시 열어도 판 확인은 다시 하지 않는다
     await page.reload();
     await page.locator('[data-mf-level="new"]').waitFor();
@@ -722,7 +729,7 @@ for (const width of [360, 1280]) {
     await page.locator('[data-mf-item="1"][data-mf-chosen="image"]').waitFor();
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 운영안.docx', mimeType: DOCX_MIME, buffer: DOCX });
     await page.locator('[data-mf-item="2"][data-mf-chosen="docx"]').waitFor();
-    assert.equal(await page.locator('[data-mf-count-files]').textContent(), '파일 2/5', '워드 · 메모와 함께면 5개까지');
+    assert.equal(await page.locator('[data-mf-count-files]').textContent(), 'PDF · 사진 2/5 · 문서 1개', '워드 · 메모와 함께면 5개까지 · 워드는 따로 셈(G1)');
     assert.equal(await page.locator('[data-mf-pick-file]').textContent(), '파일 고르기(더 고르기)');
     // 차례: 워드를 위로 → 캡처1 · 워드 · 캡처2, 캡처1 빼기 → 워드 · 캡처2
     await page.locator('[data-mf-item="2"] [data-mf-up]').click();
@@ -730,7 +737,7 @@ for (const width of [360, 1280]) {
     await page.locator('[data-mf-item="0"] [data-mf-drop]').click();
     const kinds = await page.locator('[data-mf-item]').evaluateAll((els) => els.map((e) => e.dataset.mfChosen));
     assert.deepEqual(kinds, ['docx', 'image']);
-    assert.equal(await page.locator('[data-mf-count-files]').textContent(), '파일 1/5');
+    assert.equal(await page.locator('[data-mf-count-files]').textContent(), 'PDF · 사진 1/5 · 문서 1개');
     assert.equal(await page.locator('[data-mf-item="0"] [data-mf-up]').isDisabled(), true);
     await checkScreen(page, `① 여러 파일 ${width}`, width);
     await shot(page, `12-files-${width}.png`);
@@ -997,7 +1004,7 @@ test('360px 반 40개: 반마다 접은 줄(노란 칸 · 빈 필수 칸 수) ·
   // 사실 조각이 많으면 접어 둔다(#184 채점에서 넘긴 것 — 접기 전 4,276px)
   const factFold = page.locator('[data-source-view] [data-source-facts-fold]');
   assert.equal(await factFold.getAttribute('open'), null, '사실 조각 목록이 펼쳐져 있음');
-  assert.match(await factFold.locator('summary').textContent(), /^사실 조각 \d+개 보기$/);
+  assert.match(await factFold.locator('summary').textContent(), /^자료에서 가져온 내용 \d+개 보기$/);
   assert.ok(src < 1500, `자료 원문 ${src}px`);
   await shot(page, '18-classes40-folded-360.png');
   await page.locator('[data-mf-next]').click();
@@ -1234,7 +1241,7 @@ function dailyFn() {
 const HAND_KEY = `weiz.admin.mf-handoff:${MANAGER.id}`;
 
 for (const width of [360, 1280]) {
-  test(`${width}px ② 센터 이야기로 넘기기(센터 이모저모): 제목 · 본문만 sessionStorage 로 넘김(한 번 꺼내면 지움 · 주소에 글자 없음 · 사진 0 · 답 안 한 이름 없음) → 맨 위 안내 · 글쓰기 관문 그대로`, async () => {
+  test(`${width}px ② [다른 종류]: 센터 이모저모 · 수업 살펴보기 · 학습노트는 ①과 같은 글 만들기로(최종 걸어 보기 1222 E2), 센터 이야기로 넘기기(내신분석)는 제목 · 본문만 sessionStorage 로 넘김(한 번 꺼내면 지움 · 주소에 글자 없음 · 사진 0 · 답 안 한 이름 없음) → 맨 위 안내 · 글쓰기 관문 그대로`, async () => {
     const page = await newPage(width);
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': dailyFn() } });
     await page.goto(`${base}/admin/make-from/`);
@@ -1251,8 +1258,11 @@ for (const width of [360, 1280]) {
     const gate2 = page.locator('[data-mf-gate="center_misc"]');
     assert.equal(await gate2.locator('[data-mf-gate-go]').getAttribute('href'), '/admin/write/?template=center_misc');
     await page.locator('[data-mf-other] summary').click();
+    // 최종 걸어 보기 1222 E2: 센터 이모저모는 더 이상 센터 이야기(사진을 잃는 길)로 가지 않고, 관문 세 종류가 ②에도 모두 있다
+    assert.equal(await page.locator('[data-mf-pass="센터 이모저모"]').count(), 0, '② 이모저모가 사진을 잃는 센터 이야기로 감');
+    assert.deepEqual(await page.locator('[data-mf-look-list] [data-mf-pass-look]').evaluateAll((els) => els.map((e) => e.getAttribute('data-mf-pass-look'))), ['class_look', 'study_note', 'center_misc']);
     // 이름 물음에 답하지 않은 채로 넘긴다 — 그 문장은 글에 없으므로 넘어가지 않는다
-    const go = page.locator('[data-mf-pass="센터 이모저모"]');
+    const go = page.locator('[data-mf-pass="내신분석"]');
     assert.equal(await go.getAttribute('href'), '/admin/stories/#new');
     assert.match(await page.locator('[data-mf-pass-list]').textContent(), /자료 그림 1장\(사진 후보\)이 넘어가지 않습니다/);
     if (width === 360) {
@@ -1279,7 +1289,7 @@ for (const width of [360, 1280]) {
     const bodyText = await page.locator('textarea[data-field="body"]').inputValue();
     assert.ok(title.length > 0, '제목이 넘어오지 않음');
     assert.ok(bodyText.length > 0, '본문이 넘어오지 않음');
-    assert.equal(await page.getByLabel('분류').inputValue(), '센터 이모저모');
+    assert.equal(await page.getByLabel('분류').inputValue(), '내신분석');
     for (const w of ['노가비', '도가람']) assert.ok(!title.includes(w) && !bodyText.includes(w), `답하지 않은 이름 의심 ${w} 이 넘어옴`);
     assert.equal(await page.locator('.adm-photo').count(), 0, '사진이 넘어옴');
     assert.equal(fnCalls(log).length, 1, '넘기면서 다시 읽음');
@@ -1412,7 +1422,7 @@ for (const width of [360, 1280]) {
     const fold = page.locator('[data-source-facts-fold]');
     assert.equal(await fold.getAttribute('data-source-facts-fold'), '12');
     assert.equal(await fold.getAttribute('open'), null, '많으면 처음에 접음');
-    assert.equal(await fold.locator('summary').textContent(), '사실 조각 12개 보기');
+    assert.equal(await fold.locator('summary').textContent(), '자료에서 가져온 내용 12개 보기');
     if (width < 1024) await page.locator('[data-compare-tab="source"]').click();
     await checkScreen(page, `원장님 확인 사실 조각 접음 ${width}`, width);
     await shot(page, `8-review-facts-folded-${width}.png`);
@@ -1746,11 +1756,10 @@ for (const width of [360, 1280]) {
     assert.equal(storageUploads(log).length, 0);
     await checkScreen(page, `글 만들기 수업 살펴보기 넘겨받음 ${width}`, width);
     await shot(page, `40-look-pass-${width}.png`);
-    // 필수 한 줄(어떤 수업)은 비어 있다 — 그 화면의 검사가 묻는다
-    assert.equal(await page.locator('[data-fact-input="lesson"]').inputValue(), '');
-    await page.getByRole('button', { name: '다음', exact: true }).click();
-    await page.locator('[data-fact-error="lesson"]:not([hidden])').waitFor();
-    await page.locator('[data-fact-input="lesson"]').fill('[가짜] 자석 실험');
+    // 최종 걸어 보기 1222 E3: 필수 한 줄(어떤 수업)은 자료(검사를 통과한 AI 제목 → 자료 첫 줄)에서 채우고 맞는지 보라고 알린다 — 그 칸이 막지 않는다
+    const lesson = await page.locator('[data-fact-input="lesson"]').inputValue();
+    assert.ok(lesson.length > 0 && [...lesson].length <= 60 && !lesson.includes(PHONE) && !lesson.includes('[전화번호]'), lesson);
+    assert.match(await page.locator('[data-write-handoff-note]').textContent(), /"어떤 수업이었나요\?" 칸은 자료에서 채웠습니다/);
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.locator('[data-look-make]').waitFor();
     const memo = await page.locator('[data-look-make] [data-field="memo"]').inputValue();
@@ -1798,6 +1807,54 @@ test('360px ① 센터 이모저모를 고르고 [글 만들기에서 센터 이
   assert.ok(memo.startsWith('[가짜] 겨울 맞이 교실 꾸미기\n') && memo.includes('[전화번호]') && !memo.includes(PHONE), memo);
   await checkScreen(page, '이모저모 넘겨받음 360', 360);
   await shot(page, '42-misc-pass-360.png');
+});
+
+test('360px ① 수업 살펴보기 · 학습노트: "어떤 수업" 은 자료 첫 줄에서 채움, 못 채우면(60자 넘음) · 학습노트 "좋은 점"은 직접 넣으라고 한 번 알림(최종 걸어 보기 1222 E3)', async () => {
+  const cases = [
+    ['class_look', '[가짜] 자석으로 철가루 무늬 보기\n아이들이 무늬를 그렸습니다.', '[가짜] 자석으로 철가루 무늬 보기', /"어떤 수업이었나요\?" 칸은 자료에서 채웠습니다/],
+    ['class_look', `[가짜] ${'긴 수업 이름 '.repeat(10)}\n둘째 줄`, '', /"어떤 수업이었나요\?" 한 줄은 AI 가 채우지 않습니다\. \[다음\]을 누르기 전에 직접 넣어 주세요/],
+    ['study_note', '[가짜] 중2 함수 오답노트\n풀이를 다시 적었습니다.', null, /"이 노트의 좋은 점은 무엇인가요\?" 한 줄은 AI 가 채우지 않습니다/],
+  ];
+  for (const [kind, memo, want, note] of cases) {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
+    await page.goto(`${base}/admin/make-from/?from=story&kind=${kind}`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    await page.getByLabel('메모 붙여넣기').fill(memo);
+    await page.locator(`[data-mf-gate="${kind}"] [data-mf-gate-go]`).click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(fnCalls(log).length, 0, '읽지 않고 넘김');
+    assert.match(await page.locator('[data-write-handoff-note]').textContent(), note);
+    if (want !== null) assert.equal(await page.locator('[data-fact-input="lesson"]').inputValue(), want);
+    await page.close();
+  }
+});
+
+test('360px ② [다른 종류] → [센터 이모저모 — 글 만들기에서 쓰기]: ①과 같은 글 만들기 AI 이모저모로 · 읽은 자료 글은 AI 에게 전할 말 · 사진은 사진 후보(최종 걸어 보기 1222 E2)', async () => {
+  const page = await newPage(360);
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': dailyFn() } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 교실 꾸미기.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+  await page.locator('[data-mf-chosen="image"]').waitFor();
+  await page.getByLabel('메모 붙여넣기').fill(`[가짜] 겨울 맞이 교실 꾸미기\n창문에 종이 장식을 붙였습니다. 문의 ${PHONE}`);
+  await readOn(page);
+  await stage(page, 'kind');
+  await page.locator('[data-mf-other] summary').click();
+  const look = page.locator('[data-mf-look-list]');
+  assert.match(await look.textContent(), /사진 글로 만들기/);
+  await checkScreen(page, '② 다른 종류 사진 글 360', 360);
+  await look.locator('[data-mf-pass-look="center_misc"]').click();
+  await page.locator('[data-write-step="info"]').waitFor();
+  assert.equal(new URL(page.url()).pathname, '/admin/write/');
+  assert.equal(fnCalls(log).length, 1, '넘기면서 다시 읽음');
+  assert.equal(await page.locator('[data-doc-pics]').getAttribute('data-doc-pics'), '1', '사진이 넘어오지 않음');
+  assert.equal(await page.locator('.adm-photo').count(), 0, '고르지 않았는데 사진 칸에(얼굴 가리기를 건너뜀)');
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await page.locator('[data-look-make]').waitFor();
+  const memo = await page.locator('[data-look-make] [data-field="memo"]').inputValue();
+  assert.ok(memo.includes('창문에 종이 장식') && !memo.includes(PHONE), memo);
+  await checkScreen(page, '② 이모저모 넘겨받음 360', 360);
 });
 
 for (const width of [360, 1280]) {
