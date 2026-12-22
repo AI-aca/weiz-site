@@ -7,10 +7,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PHOTO_GATE_TEXT, bodyImageLines, maskedPhotos, photoGate, storageMediaPath, storyPhotos, whubImage } from '../template-gate.ts';
+import { PHOTO_GATE_TEXT, aiCoverUrl, bodyImageLines, maskedPhotos, photoGate, storageMediaPath, storyPhotos, whubImage } from '../template-gate.ts';
 import { postBlocks } from '../../post-template.ts';
 import { NONE_BADGE, badgeText, orderChecks, type PhotoCheck } from '../editor/mask/record.ts';
-import { THUMB_EDGE, needsThumb, thumbPath } from '../media.ts';
+import { AI_COVER_PREFIX, THUMB_EDGE, mediaPath, needsThumb, thumbPath } from '../media.ts';
 
 const BASE = 'https://fakeproj.supabase.co/storage/v1/object/public/media/';
 const uuid = (i: number) => `${String(i).padStart(8, '0')}-aaaa-4bbb-8ccc-${String(i).padStart(12, '0')}`;
@@ -67,8 +67,17 @@ test('photoGate: 대표 이미지는 기록 있는 사진 중에서만(따로 �
   assert.equal(!other.ok && other.code, 'cover', '기록은 있어도 사진 칸에 없는 그림');
   const ai = photoGate({ type: 'story', template: null, images: [], cover_url: `${BASE}songdo/posts/2026/ai.webp`, template_data: null });
   assert.equal(!ai.ok && ai.message, PHOTO_GATE_TEXT.cover);
-  // 공지 · 입시정보: 사진 칸 밖의 대표(AI 대표 이미지)는 받는다. 사진 칸에 있는 대표는 가림 기록을 본다
-  assert.deepEqual(photoGate({ type: 'notice', template: 'general_notice', images: [], cover_url: `${BASE}songdo/posts/2026/ai.webp`, template_data: null }), { ok: true });
+  // 공지 · 입시정보: 사진 칸 밖의 대표는 AI 대표 이미지 꼴(ai-{uuid}.webp — ai-image.ts uploadCover)만 받는다. 사진 칸에 있는 대표는 가림 기록을 본다
+  const aiUrl = `${BASE}songdo/posts/2026/ai-${uuid(7)}.webp`;
+  assert.deepEqual(photoGate({ type: 'notice', template: 'general_notice', images: [], cover_url: aiUrl, template_data: null }), { ok: true });
+  assert.deepEqual(photoGate({ type: 'admission', template: 'admission_info', images: [img(1)], cover_url: aiUrl, template_data: { photo_checks: [check(1)] } }), { ok: true });
+  // PR #311 채점 −1: 사진 칸 밖의 아무 그림(가리기를 거치지 않은 사진 · 바깥 주소)은 대표가 될 수 없다
+  for (const bad of [url(9), `${BASE}songdo/posts/2026/ai.webp`, `https://example.com/songdo/posts/2026/ai-${uuid(7)}.webp`, `${BASE}songdo/posts/2026/ai-${uuid(7)}.jpg`]) {
+    const r = photoGate({ type: 'notice', template: 'general_notice', images: [], cover_url: bad, template_data: null });
+    assert.equal(!r.ok && r.code, 'cover', bad);
+  }
+  // 센터 이야기는 AI 대표 꼴이어도 받지 않는다
+  assert.equal(photoGate({ type: 'story', template: null, images: [], cover_url: aiUrl, template_data: null }).ok, false);
   const nCover = photoGate({ type: 'notice', template: 'event_notice', images: [img(1)], cover_url: url(1), template_data: null });
   assert.equal(!nCover.ok && nCover.code, 'unchecked');
   // 사진 없는 센터 이야기(틀 없음)는 통과
@@ -325,6 +334,17 @@ test('photoGate: 모양이 틀린 기록(가린 곳 없음 표시와 수가 어�
   assert.equal(!r.ok && r.code, 'unchecked');
   const r2 = photoGate({ type: 'story', template: null, images: [img(1)], template_data: { photo_checks: [{ ...bad, faces: 0, none: false }] } });
   assert.equal(!r2.ok && r2.code, 'unchecked');
+});
+
+test('aiCoverUrl: AI 대표 이미지를 올리는 경로(mediaPath + AI_COVER_PREFIX)만 맞고, 사진 경로 · 다른 확장자 · 바깥 주소는 아님', () => {
+  const p = mediaPath('songdo', 'posts', 'webp', new Date('2026-12-22T00:00:00Z'), AI_COVER_PREFIX);
+  assert.match(p, /^songdo\/posts\/2026\/ai-[0-9a-f-]{36}\.webp$/);
+  assert.equal(aiCoverUrl(`${BASE}${p}`), true);
+  assert.equal(aiCoverUrl(`${BASE}${mediaPath('songdo', 'posts', 'webp')}`), false, '사진 칸 사진 경로');
+  assert.equal(aiCoverUrl(`${BASE}${p}`, 'http://127.0.0.1:54329'), false, '다른 Supabase 주소');
+  assert.equal(aiCoverUrl(`http://127.0.0.1:54329/storage/v1/object/public/media/${p}`, 'http://127.0.0.1:54329'), true);
+  assert.equal(aiCoverUrl(`${BASE}${p}?x=1`), true, '쿼리는 경로가 아님');
+  assert.equal(aiCoverUrl(`${BASE}songdo/exams/ai-${uuid(1)}.webp`), false);
 });
 
 test('photoGate kept(공개 글 수정 요청 — PR #259 재채점 권고 6): 이미 공개된 사진 · 본문 그림 · 대표는 기록 없이도 통과, 새 사진은 그대로 막음', () => {

@@ -3,7 +3,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DOC_IMAGE_LIMITS, docImagesLine, extractDocImages, pickImages, resolveTarget, sniffImage } from '../doc-images.ts';
+import { DOC_IMAGE_LIMITS, DOC_READ, docImagesLine, extractDocImages, imageDims, pickDocReads, pickImages, readable, resolveTarget, sniffImage } from '../doc-images.ts';
+import { MF_FILES_TEXT } from '../make-from-files.ts';
 import { extractDocx } from '../doc-extract.ts';
 import { extractHwp } from '../hwp-extract.ts';
 import { docxWithPics, fakeBytes, hwpWithPics, hwpxWithPics } from './doc-image-fixtures.ts';
@@ -96,6 +97,50 @@ test('상한: 형식 · 아주 작은 그림 · 장 수 · 한 장 크기 — �
   const line = docImagesLine(r);
   assert.ok(line.startsWith(`문서 속 그림 ${DOC_IMAGE_LIMITS.count}장을 꺼냈습니다.`), line);
   assert.ok(line.includes('형식이 달라 읽지 못한 그림 1장') && line.includes('12장을 넘는 그림 2장'), line);
+});
+
+// ── 문서 속 그림 글자 읽기(원장님 요구 2026-12-22 "당연히 글자 읽어야 함") ──────────
+
+/** 가로 · 세로 · 크기가 든 가짜 PNG(IHDR + 채움) */
+const pngSized = (width: number, height: number, bytes = 40 * 1024): Uint8Array => {
+  const b = new Uint8Array(bytes);
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(b.buffer).setUint32(16, width);
+  new DataView(b.buffer).setUint32(20, height);
+  return b;
+};
+/** 가로 · 세로가 든 가짜 JPEG(APP0 뒤 SOF0) */
+const jpgSized = (width: number, height: number, bytes = 40 * 1024): Uint8Array => {
+  const b = new Uint8Array(bytes);
+  b.set([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xc0, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255]);
+  return b;
+};
+
+test('imageDims: PNG · JPEG(SOF) 가로 · 세로, 모르는 형식 · 잘린 머리는 null', () => {
+  assert.deepEqual(imageDims(pngSized(1131, 1600)), { width: 1131, height: 1600 });
+  assert.deepEqual(imageDims(jpgSized(1600, 1200)), { width: 1600, height: 1200 });
+  assert.equal(imageDims(fakeBytes('emf', 5000)), null);
+  assert.equal(imageDims(new Uint8Array([0xff, 0xd8, 0xff])), null);
+});
+
+test('글자 읽기 고르기: 아주 작은 그림 · 선 · 띠 · 작은 파일은 빼고 큰 것부터 문서당 3장 · 남은 자리까지, 문서 차례로', () => {
+  assert.equal(readable({ bytes: pngSized(1131, 1600) }), true, '포스터');
+  assert.equal(readable({ bytes: pngSized(120, 120) }), false, '아이콘');
+  assert.equal(readable({ bytes: pngSized(1600, 200) }), false, '띠(짧은 변 300 아래)');
+  assert.equal(readable({ bytes: pngSized(1600, 400) }), false, '가늘고 긴 그림(4:1)');
+  assert.equal(readable({ bytes: pngSized(800, 600, 4 * 1024) }), false, '작은 파일(20KB 아래)');
+  const imgs = [pngSized(120, 120), pngSized(800, 600), pngSized(1600, 1200), pngSized(1600, 200), jpgSized(1131, 1600), pngSized(900, 900)].map((bytes) => ({ bytes }));
+  assert.deepEqual(pickDocReads(imgs, 5), [2, 4, 5], '큰 셋(1600×1200 · 1131×1600 · 900×900)을 문서 차례로');
+  assert.deepEqual(pickDocReads(imgs, 1), [2], '남은 자리 1');
+  assert.deepEqual(pickDocReads(imgs, 0), []);
+  assert.equal(DOC_READ.perDoc, 3);
+});
+
+test('안내 글: 문서 속 그림은 글자가 있을 만한 그림을 문서당 3장까지 AI 가 함께 읽는다(예전 "AI 가 읽지 않습니다" 없음)', () => {
+  const line = docImagesLine({ images: [{ name: 'a.png', type: 'image/png', bytes: pngSized(800, 600) }], skipped: { format: 0, big: 0, many: 0, tiny: 0 } });
+  assert.match(line, /^문서 속 그림 1장을 꺼냈습니다. 글자가 있을 만한 그림은 문서당 3장까지 AI 가 함께 읽고\(얼굴이 보이는 그림은 보내지 않음\)/);
+  assert.match(MF_FILES_TEXT.docImages, /^문서 속 그림 가운데 글자가 있을 만한 그림은 문서당 3장까지 AI 가 함께 읽습니다/);
+  for (const s of [line, MF_FILES_TEXT.docImages]) assert.doesNotMatch(s, /AI 가 읽지 않|AI 에 보내지 않/);
 });
 
 test('읽지 못하는 파일은 빈 결과(던지지 않음)', async () => {
