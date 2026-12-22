@@ -9,19 +9,20 @@
  * 글 만들기 화면 ③ 확인(screens/make-from.ts)과 원장님 확인 화면(review-ui.ts sourceCompare)이 함께 쓴다.
  */
 import { h, uid } from '../dom.ts';
-import type { ExtractFact, ExtractRecord, HangulFormat, SourceKind } from '../make-from-read.ts';
+import type { DocFormat, ExtractFact, ExtractRecord, HangulFormat, SourceKind } from '../make-from-read.ts';
 
 export const SOURCE_TEXT = {
   title: '자료 원문(가린 뒤)',
   box: '자료 원문 글자 — 위아래로 넘겨 보기',
-  factsTitle: '사실 조각 — 누르면 원문의 그 자리로',
+  // "사실 조각"은 직원에게 낯선 말이라 쉬운 말로(최종 걸어 보기 1222 G9)
+  factsTitle: '자료에서 가져온 내용 — 누르면 원문의 그 자리로',
   /** 원문 글자가 없는 PDF · 사진: 누를 자리가 없다 */
-  factsTitleNoText: '사실 조각',
-  noText: 'PDF · 사진에서 읽은 자료라 원문 글자가 없습니다. 사실 조각의 자료 글자를 원본 파일과 견주어 보세요.',
+  factsTitleNoText: '자료에서 가져온 내용',
+  noText: 'PDF · 사진에서 읽은 자료라 원문 글자가 없습니다. 자료에서 가져온 내용의 자료 글자를 원본 파일과 견주어 보세요.',
   notFound: '원문에서 찾지 못함',
-  none: '사실 조각 없음',
+  none: '자료에서 가져온 내용 없음',
   /** 조각이 FACTS_FOLD 개를 넘으면 처음에 접어 둔 목록의 열기 줄 */
-  factsMore: (n: number) => `사실 조각 ${n}개 보기`,
+  factsMore: (n: number) => `자료에서 가져온 내용 ${n}개 보기`,
   lost: '자료 원문 기록 없음 — 저장하기 전에 화면을 새로 고쳐 자료 원문이 사라졌습니다(자료 원문은 기기에 보관하지 않습니다).',
   kind: {
     memo: '메모',
@@ -34,6 +35,12 @@ export const SOURCE_TEXT = {
     hwp: '한글(.hwp)에서 뽑은 글자',
     hwpx: '한글(.hwpx)에서 뽑은 글자',
   } as Readonly<Record<HangulFormat, string>>,
+  /** 워드 · 한글이 아닌 글자 자료(최종 걸어 보기 1222 G3) */
+  doc: {
+    txt: '텍스트(.txt)에서 뽑은 글자',
+    mixed: '여러 문서 · 메모에서 뽑은 글자',
+    memo: '메모',
+  } as Readonly<Record<Exclude<DocFormat, HangulFormat>, string>>,
   chars: (n: number) => `${n.toLocaleString('en-US')}자`,
 } as const;
 
@@ -44,10 +51,12 @@ export const factsFolded = (n: number): boolean => n > FACTS_FOLD;
 
 const KINDS: readonly SourceKind[] = ['memo', 'docx', 'pdf', 'image'];
 const HANGUL: readonly HangulFormat[] = ['hwp', 'hwpx'];
+const FORMATS: readonly DocFormat[] = [...HANGUL, 'txt', 'mixed', 'memo'];
 
-/** 기록의 자료 이름표(한글 파일이면 한글, 아니면 종류대로) */
+/** 기록의 자료 이름표(한글 파일이면 한글, 텍스트 · 여러 문서 · 긴 메모면 그 이름, 아니면 종류대로) */
 export function sourceLabel(r: Pick<ExtractRecord, 'source' | 'file'>): string {
-  return r.file ? SOURCE_TEXT.hangul[r.file] : SOURCE_TEXT.kind[r.source];
+  if (!r.file) return SOURCE_TEXT.kind[r.source];
+  return r.file === 'hwp' || r.file === 'hwpx' ? SOURCE_TEXT.hangul[r.file] : SOURCE_TEXT.doc[r.file];
 }
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -76,8 +85,8 @@ export function readExtractRecord(input: unknown): (ExtractRecord & { lost?: boo
   return {
     v: 1,
     source: e.source as SourceKind,
-    // 한글 파일 표시는 글자 길(docx)일 때만 믿는다
-    ...(e.source === 'docx' && HANGUL.includes(e.file as HangulFormat) ? { file: e.file as HangulFormat } : {}),
+    // 한글 · 텍스트 · 여러 문서 · 긴 메모 표시는 글자 길(docx)일 때만 믿는다
+    ...(e.source === 'docx' && FORMATS.includes(e.file as DocFormat) ? { file: e.file as DocFormat } : {}),
     text: str(e.text),
     run_id: typeof e.run_id === 'number' ? e.run_id : null,
     facts,

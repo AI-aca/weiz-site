@@ -129,7 +129,11 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
       const chosen = page.locator('[data-mf-chosen]');
       const warns = await chosen.locator('[data-mf-chosen-warn] li').allTextContents();
       assert.ok(!warns.some((w) => w.includes('그림') || w.includes('이미지')), warns.join(' / '));
-      assert.match(await chosen.locator('[data-mf-doc-images]').textContent(), /^문서 속 그림 가운데 글자가 있을 만한 그림은 문서당 3장까지 AI 가 함께 읽습니다/);
+      // 최종 걸어 보기 1222 G8: 위 그림 줄이 이미 "문서당 3장까지 AI 가 함께 읽고"를 말하므로 되풀이하지 않고, "그림은 읽지 않고"와도 어긋나지 않는다
+      const helps = await chosen.locator('.adm-help').allTextContents();
+      assert.equal(helps.filter((t) => t.includes('문서당 3장까지')).length, 1, helps.join(' / '));
+      assert.match(await chosen.locator('[data-mf-doc-images]').textContent(), /^다른 그림의 글자가 필요하면/);
+      assert.ok(!helps.some((t) => t.includes('그림 · 수식')), helps.join(' / '));
       // G1: 목록 점이 상자 안(상자 왼쪽 테두리 1 + 안 여백 12 + 점 자리 16 이상 뒤에 글자). .docx 는 머리글 줄이 있어 목록이 있다
       if (kind === 'docx') assert.ok(warns.length >= 1, '머리글 줄이 없어 목록을 볼 수 없음');
       if (warns.length) {
@@ -366,7 +370,9 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
     await page.locator('[data-mf-other] summary').click();
     const pass = page.locator('[data-mf-pass="내신분석"]');
     assert.equal(await pass.textContent(), '내신분석 — 센터 이야기 글쓰기로');
-    assert.equal(await page.locator('[data-mf-pass]').count(), 2, '센터 이모저모 · 내신분석');
+    // 최종 걸어 보기 1222 E2: 센터 이모저모는 사진을 잃는 센터 이야기 대신 글 만들기([data-mf-pass-look])로
+    assert.equal(await page.locator('[data-mf-pass]').count(), 1, '내신분석만');
+    assert.equal(await page.locator('[data-mf-pass-look="center_misc"]').count(), 1);
     await shot(page, 'exam-kind-1280.png');
     await pass.click();
     await page.waitForURL(/\/admin\/stories\/#new$/);

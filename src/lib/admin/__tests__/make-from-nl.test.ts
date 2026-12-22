@@ -6,10 +6,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_CLASSES } from '../../post-template.ts';
-import { readExtracted } from '../make-from-read.ts';
+import { MF_TEXT, readExtracted } from '../make-from-read.ts';
+import { MF_FILES_TEXT } from '../make-from-files.ts';
 import { MF_NL_TEXT, nlFromExtract, pickMonth, scheduleKindOf, scheduleKindRead } from '../make-from-nl.ts';
 import { MF_CLASS_TEXT, classTableIndexes, findClassTable, findClassTables, readClassTable, withoutClassTables } from '../make-from-classes.ts';
 import { ASK_MAX, CLASS_REQUIRED, askLines, beforeAsks, missingAsks, tooThin } from '../make-from-ask.ts';
+import * as ask from '../make-from-ask.ts';
+import { MF_FIX_TEXT } from '../make-from-check.ts';
 import { fillAsks, withAskedLines } from '../make-from-check.ts';
 import { generalFacts, generalKindFrom, generalTodos, noticeKindOf } from '../make-from-read.ts';
 import { validateGeneralNotice } from '../../post-template.ts';
@@ -65,6 +68,13 @@ test('소식지 채우기: 공휴일 · 그 달 일정(종류 낱말) · 표 →
   assert.deepEqual(r.left, [MF_NL_TEXT.otherMonth('2027-04-01', '[가짜] 휴원'), MF_NL_TEXT.aiText, '[가짜] 3월 소식', '[가짜] 요점 하나', '[가짜] 소제목', '[가짜] 문단', '[가짜] 결석 규정']);
   // 카드 설명에 AI 문장이 들어가지 않는다
   assert.ok(r.data.cards.every((c) => c.desc === ''));
+});
+
+test('소식지 채우기: 날짜만 있고 내용이 없는 일정은 일정 칸에 넣지 않고 넣지 않은 것으로 — 다음 화면 [다음]에서 막히지 않게(PR #321 채점 D4)', () => {
+  const r = nlFromExtract(readExtracted({ facts: { dates: [D('2027-01-05', ''), D('2027-01-12', '[가짜] 개강')] } }), '2027-01');
+  assert.deepEqual(r.data.events.map((e) => [e.start, e.title]), [['2027-01-12', '[가짜] 개강']]);
+  assert.ok(r.data.events.every((e) => e.title.trim() !== ''), '내용 빈 일정이 칸에 들어감');
+  assert.ok(r.left.some((t) => t.startsWith('2027-01-05 일정은 자료에 내용이 없어 넣지 않았습니다')), r.left.join(' / '));
 });
 
 test('소식지 채우기: 달을 고르기 전에는 일정 · 공휴일 없이 카드만, 고른 달로 다시 부르면 그 달 일정이 들어간다', () => {
@@ -307,4 +317,34 @@ test('일반 공지 알림 상자: 읽은 칸(종류 · 날짜 · 시각 · 장�
   assert.deepEqual(box, { kind: '휴원', start_date: '2027-02-14', start_time: '09:00', end_time: '18:00', target: '전체 학부모', place: '[가짜] 본관', todos: ['[가짜] 2월 13일까지 신청서를 내 주세요', '[가짜] 실내화를 챙겨 주세요'] });
   assert.equal(validateGeneralNotice(box).ok, true);
   assert.equal(generalFacts(readExtracted({}), '[가짜] 교재 안내'), null);
+});
+
+test('소식지 안내가 지금 동작과 맞다: 다음 화면 [AI 로 소식 문장 만들기]가 머리말 · 카드 설명을 쓴다(최종 걸어 보기 1222 E1) · 내용 빈 일정은 미리 알림(G6)', () => {
+  for (const s of [MF_TEXT.nlNote, MF_NL_TEXT.aiText]) {
+    assert.doesNotMatch(s, /AI 글을 쓰지 않습니다/, s);
+    assert.match(s, /\[AI 로 소식 문장 만들기\]/, s);
+  }
+  const T = MF_NL_TEXT as unknown as Record<string, string>;
+  assert.match(T.emptyTitle ?? '', /내용이 비어 있습니다.*\[다음\]/);
+});
+
+test('한글 · 워드 자료 카드: 그림 줄이 이미 말한 "문서당 3장까지"를 되풀이하지 않는 짧은 말 · "그림은 읽지 않고"를 뺀 한글 안내(G8)', () => {
+  const F = MF_FILES_TEXT as unknown as Record<string, string>;
+  const R = MF_TEXT as unknown as Record<string, string>;
+  assert.ok(F.docImagesMore && !F.docImagesMore.includes('문서당'), F.docImagesMore);
+  assert.ok(R.hwpSkipPics && !R.hwpSkipPics.includes('그림'), R.hwpSkipPics);
+});
+
+test('③ 빠진 칸 (필수)/(선택)은 글 만들기 화면 · 검사와 같은 규칙: 설명회는 날짜 · 시작 시각만 필수, 장소 · 대상은 선택 · 상자 안내도 섞임으로(PR #321 채점 D1)', () => {
+  const req = (items: { key: string; required?: boolean }[]) => items.map((a) => [a.key, a.required]);
+  assert.deepEqual(req(missingAsks(readExtracted({}), 'event_notice').items), [['ev.date', true], ['ev.start_time', true], ['ev.place', false], ['ev.target', false]]);
+  assert.ok(missingAsks(readExtracted({}), 'class_open').items.every((a) => a.required === true));
+  assert.ok(missingAsks(readExtracted({}), 'general_notice').items.every((a) => a.required === false));
+  const kindOf = (ask as Record<string, unknown>).missingKind as ((i: unknown[]) => string) | undefined;
+  assert.equal(typeof kindOf, 'function');
+  assert.equal(kindOf!(missingAsks(readExtracted({}), 'event_notice').items), 'mixed');
+  assert.equal(kindOf!(missingAsks(readExtracted({}), 'class_open').items), 'required');
+  assert.equal(kindOf!(missingAsks(readExtracted({}), 'general_notice').items), 'optional');
+  const T = MF_FIX_TEXT as unknown as Record<string, string>;
+  assert.match(T.missingHelpMixed ?? '', /\(필수\) 칸은 .*\(선택\) 칸은 넣지 않아도/);
 });

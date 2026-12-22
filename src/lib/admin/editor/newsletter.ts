@@ -780,7 +780,11 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
   // ── 요약 글자 ───────────────────────────────────────
   const summaries = {
     weeks: () => (n.weeks.length ? `${n.weeks.length}개 지정` : '지정 안 함'),
-    holidays: () => `${n.holidays.length}일 · 자동으로 들어옴`,
+    // 정상수업 · 휴원을 고르지 않은 날이 있으면 "자동으로 들어옴"(손댈 곳이 아닌 것처럼 보임) 대신 고를 날 수를 적는다 — 미리보기 · 확인 요청이 그 날을 막는다(최종 걸어 보기 1222 G7)
+    holidays: () => {
+      const left = n.holidays.filter((x) => x.open === null).length;
+      return left ? `${n.holidays.length}일 · ${left}일 정상수업 · 휴원 고르기` : `${n.holidays.length}일 · 자동으로 들어옴`;
+    },
     events: () => `${n.events.length}건`,
     pay: () => {
       const a = parseYmd(n.pay.start.trim());
