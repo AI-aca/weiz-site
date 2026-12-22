@@ -1738,7 +1738,7 @@ for (const width of [360, 1280]) {
     await page.locator('[data-mf-level="new"]').waitFor();
     await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 수업 사진.jpg', mimeType: 'image/jpeg', buffer: await photo() });
     await page.locator('[data-mf-chosen="image"]').waitFor();
-    await page.getByLabel('메모 붙여넣기').fill(`${M1} 자석으로 철가루 무늬를 보았습니다. 문의 ${PHONE}`);
+    await page.getByLabel('메모 붙여넣기').fill(`${M1}\n자석으로 철가루 무늬를 보았습니다. 문의 ${PHONE}`);
     await readOn(page);
     await stage(page, 'kind');
     const gate = page.locator('[data-mf-gate="class_look"]');
@@ -1757,8 +1757,9 @@ for (const width of [360, 1280]) {
     await checkScreen(page, `글 만들기 수업 살펴보기 넘겨받음 ${width}`, width);
     await shot(page, `40-look-pass-${width}.png`);
     // 최종 걸어 보기 1222 E3: 필수 한 줄(어떤 수업)은 자료(검사를 통과한 AI 제목 → 자료 첫 줄)에서 채우고 맞는지 보라고 알린다 — 그 칸이 막지 않는다
+    // PR #321 채점 D2: AI 가 쓴 글 제목이 아니라 자료 첫 줄(수업 이름)
     const lesson = await page.locator('[data-fact-input="lesson"]').inputValue();
-    assert.ok(lesson.length > 0 && [...lesson].length <= 60 && !lesson.includes(PHONE) && !lesson.includes('[전화번호]'), lesson);
+    assert.equal(lesson, M1);
     assert.match(await page.locator('[data-write-handoff-note]').textContent(), /"어떤 수업이었나요\?" 칸은 자료에서 채웠습니다/);
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.locator('[data-look-make]').waitFor();

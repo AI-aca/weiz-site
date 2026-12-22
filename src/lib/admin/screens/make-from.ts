@@ -45,7 +45,7 @@ import {
   type MfBlock,
   readSchoolNames,
 } from '../make-from-check';
-import { MF_ASK_TEXT, missingAsks } from '../make-from-ask';
+import { MF_ASK_TEXT, missingAsks, missingKind } from '../make-from-ask';
 import { MF_NL_TEXT, nlFromExtract, pickMonth } from '../make-from-nl';
 import { NL_KINDS } from '../../post-newsletter';
 import { uid } from '../dom';
@@ -773,7 +773,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       'section',
       { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'mf-missing-h', 'data-mf-missing': String(m.items.length) },
       h('h3', { class: 'adm-return-box__t', id: 'mf-missing-h', tabindex: -1 }, MF_ASK_TEXT.missing(m.items.length + m.more)),
-      h('p', { class: 'adm-help', 'data-mf-missing-help': '' }, st.template === 'general_notice' ? MF_FIX_TEXT.missingHelpOptional : MF_FIX_TEXT.missingHelp),
+      // 상자 안내 · 칸 이름표는 칸마다 실제 필수 여부(글 만들기 화면 · 검사와 같은 규칙)로 — 설명회 장소 · 대상은 (선택)(PR #321 채점 D1)
+      h('p', { class: 'adm-help', 'data-mf-missing-help': missingKind(m.items) }, { required: MF_FIX_TEXT.missingHelp, optional: MF_FIX_TEXT.missingHelpOptional, mixed: MF_FIX_TEXT.missingHelpMixed }[missingKind(m.items)]),
     );
     for (const f of m.items) {
       const id = uid('mfm');
@@ -786,8 +787,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         h(
           'div',
           { class: 'adm-field' },
-          // 일반 공지는 묻는 칸이 모두 (선택), 다른 틀은 필수 칸(지금 넣지 않으면 다음 걸음에서) — 상자 안내와 같은 말(최종 걸어 보기 1222 G2)
-          h('label', { for: id }, f.label, h('span', { class: 'adm-req' }, st.template === 'general_notice' ? ' (선택)' : ' (필수)')),
+          // 칸마다 글 만들기 화면 · 검사와 같은 필수 여부(최종 걸어 보기 1222 G2 · PR #321 채점 D1)
+          h('label', { for: id }, f.label, h('span', { class: 'adm-req', 'data-mf-missing-req': f.required ? 'required' : 'optional' }, f.required ? ' (필수)' : ' (선택)')),
           input,
           INPUT_HELP[f.input] ? h('p', { class: 'adm-help', id: `${id}-h` }, INPUT_HELP[f.input]) : null,
         ),
@@ -1510,7 +1511,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     const docImages = candidates();
     const docKinds = candidateList().map((x) => x.kind);
     // 필수 한 줄(최종 걸어 보기 1222 E3): 수업 살펴보기 "어떤 수업"은 자료에서 채우고, 못 채우면 · 학습노트 "좋은 점"은 직접 넣으라고 한 번 알린다
-    const lesson = t === 'class_look' ? lessonFrom(after ? cur() : null, src, st.done?.passed ?? false) : '';
+    // 읽은 뒤(② 길)는 AI 가 정리한 글이 아니라 보낸 자료 글(st.sent)에서만 — 사진만 넣었으면 비우고 알린다(PR #321 채점 D2)
+    const lesson = t === 'class_look' ? lessonFrom(after ? st.sent : src) : '';
     const need = t === 'class_look' ? (lesson ? PASS_TEXT.lessonFilled : PASS_TEXT.lessonAsk) : t === 'study_note' ? PASS_TEXT.strengthAsk : '';
     await mountWriteHere('/admin/write/?from=story', {
       template: t === MF_DAILY ? MISC : t,

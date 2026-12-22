@@ -23,6 +23,8 @@ export interface AskField {
   key: string;
   label: string;
   input: AskInput;
+  /** 글 만들기 화면 · 검사에서 꼭 있어야 하는 칸인지(읽은 뒤 빠진 칸 이름표 (필수)/(선택) — PR #321 채점 D1). 읽기 전 물음은 모두 답하지 않아도 되므로 넣지 않는다 */
+  required?: boolean;
 }
 
 export const MF_ASK_TEXT = {
@@ -72,6 +74,14 @@ const EVENT_INPUT: Readonly<Record<EventKey, AskInput>> = {
 export const CLASS_REQUIRED: readonly ClassKey[] = CLASS_FIELDS.filter((f) => f.required && (CLASS_KEYS as readonly string[]).includes(f.key)).map((f) => f.key as ClassKey);
 /** 설명회 · 간담회 · 행사에서 묻는 칸(계획서 7절: 날짜 · 시각 · 장소 · 대상) */
 export const EVENT_ASK: readonly EventKey[] = ['date', 'start_time', 'place', 'target'];
+/** 그 가운데 글 만들기 · 검사(post-event-input.ts)가 꼭 받는 칸 — 일시(날짜 · 시작 시각)만. 장소 · 대상은 (선택) */
+export const EVENT_REQUIRED: readonly EventKey[] = ['date', 'start_time'];
+
+/** 빠진 칸 상자 안내 갈래: 모두 필수 · 모두 선택 · 섞임 */
+export function missingKind(items: readonly AskField[]): 'required' | 'optional' | 'mixed' {
+  const req = items.filter((f) => f.required).length;
+  return req === items.length ? 'required' : req === 0 ? 'optional' : 'mixed';
+}
 
 /** 일반 공지에서 묻는 칸(글 맨 위 알림 상자: 무슨 알림 · 언제 · 누구에게) */
 export const GENERAL_ASK = [
@@ -142,13 +152,13 @@ export function missingAsks(x: MfExtracted, template: TemplateCode, text = ''): 
     const classes = x.facts.classes.length ? x.facts.classes : [null];
     classes.forEach((c, i) =>
       CLASS_REQUIRED.forEach((k) => {
-        if (emptyOf(c?.[k])) all.push({ key: `c.${i}.${k}`, label: `${MF_TEXT.classN(i + 1)} ${CLASS_LABEL[k]}`, input: CLASS_INPUT[k] });
+        if (emptyOf(c?.[k])) all.push({ key: `c.${i}.${k}`, label: `${MF_TEXT.classN(i + 1)} ${CLASS_LABEL[k]}`, input: CLASS_INPUT[k], required: true });
       }),
     );
   }
   if (template === 'event_notice') {
     EVENT_ASK.forEach((k) => {
-      if (emptyOf(x.facts.event?.[k])) all.push({ key: `ev.${k}`, label: EVENT_LABEL[k], input: EVENT_INPUT[k] });
+      if (emptyOf(x.facts.event?.[k])) all.push({ key: `ev.${k}`, label: EVENT_LABEL[k], input: EVENT_INPUT[k], required: EVENT_REQUIRED.includes(k) });
     });
   }
   if (template === 'general_notice') {
@@ -156,17 +166,17 @@ export function missingAsks(x: MfExtracted, template: TemplateCode, text = ''): 
     const kindKnown = Boolean(noticeKindOf(typeof x.facts.notice_kind?.value === 'string' && x.facts.notice_kind.status !== 'empty' ? x.facts.notice_kind.value : '') || generalKindFrom(text));
     const dateKnown = !emptyOf(ev?.date) || x.facts.dates.filter((d) => !emptyOf(d.date)).length === 1;
     for (const f of GENERAL_ASK) {
-      if (f.name === 'kind' && !kindKnown) all.push({ key: 'gn.kind', label: f.label, input: f.input });
-      if (f.name === 'date' && !dateKnown) all.push({ key: 'ev.date', label: f.label, input: f.input });
-      if (f.name === 'target' && emptyOf(ev?.target)) all.push({ key: 'ev.target', label: f.label, input: f.input });
+      if (f.name === 'kind' && !kindKnown) all.push({ key: 'gn.kind', label: f.label, input: f.input, required: false });
+      if (f.name === 'date' && !dateKnown) all.push({ key: 'ev.date', label: f.label, input: f.input, required: false });
+      if (f.name === 'target' && emptyOf(ev?.target)) all.push({ key: 'ev.target', label: f.label, input: f.input, required: false });
     }
   }
   if (template === 'admission_info') {
     const known = (f: MfField | undefined) => !emptyOf(f) && typeof f?.value === 'string' && f.value.trim() !== '';
     const catKnown = known(x.facts.adm_category) || Boolean(admissionCategoryFrom(`${text}\n${x.title}`));
     const topicKnown = known(x.facts.adm_topic) || (x.title.trim() !== '' && [...x.title.trim()].length <= ADMISSION_INFO_LIMITS.topic);
-    if (!catKnown) all.push({ key: 'ad.category', label: ADMISSION_ASK[0].label, input: ADMISSION_ASK[0].input });
-    if (!topicKnown) all.push({ key: 'ad.topic', label: ADMISSION_ASK[1].label, input: ADMISSION_ASK[1].input });
+    if (!catKnown) all.push({ key: 'ad.category', label: ADMISSION_ASK[0].label, input: ADMISSION_ASK[0].input, required: true });
+    if (!topicKnown) all.push({ key: 'ad.topic', label: ADMISSION_ASK[1].label, input: ADMISSION_ASK[1].input, required: true });
   }
   return { items: all.slice(0, ASK_MAX), more: Math.max(0, all.length - ASK_MAX) };
 }

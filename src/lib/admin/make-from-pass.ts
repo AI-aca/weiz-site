@@ -44,18 +44,14 @@ export const PASS_TEXT = {
 const MASKED_RE = /\[(?:전화번호|이메일|주민번호|이름)\]/;
 
 /**
- * 수업 살펴보기 "어떤 수업이었나요?" 한 줄을 자료에서: 검사를 통과한 AI 제목, 없으면 자료 글의 첫 줄(목록 기호를 뗌).
- * 한 줄 · FACT_LINE_MAX 자 안 · 가린 자리가 없을 때만 — 자르지 않는다(뜻이 바뀌지 않게). 못 찾으면 ''.
+ * 수업 살펴보기 "어떤 수업이었나요?" 한 줄을 사람이 넣은 자료 글(가린 뒤)의 첫 줄에서(목록 기호 · 제목 # 을 뗌).
+ * AI 제목은 쓰지 않는다 — AI 가 제안한 다른 종류 글의 제목이라 수업 이름이 아닐 수 있다(PR #321 채점 D2).
+ * 한 줄 · FACT_LINE_MAX 자 안 · 가린 자리가 없을 때만 — 자르지 않는다(뜻이 바뀌지 않게). 못 찾으면 '' (화면이 직접 넣으라고 한 번 알림).
  */
-export function lessonFrom(x: MfExtracted | null, src: string, passed: boolean): string {
-  const fit = (s: string): string => {
-    const t = s.replace(/\s+/g, ' ').trim();
-    return t && [...t].length <= FACT_LINE_MAX && !MASKED_RE.test(t) ? t : '';
-  };
-  const title = x && passed ? fit(x.title ?? '') : '';
-  if (title) return title;
-  const first = src.split('\n').map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)])\s+/, '').trim()).find(Boolean) ?? '';
-  return fit(first);
+export function lessonFrom(src: string): string {
+  const first = src.split('\n').map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)]|#{1,6})\s+/, '').trim()).find(Boolean) ?? '';
+  const t = first.replace(/\s+/g, ' ').trim();
+  return t && [...t].length <= FACT_LINE_MAX && !MASKED_RE.test(t) ? t : '';
 }
 
 /** 넘길 자료 글: 보낸 자료 글(가린 뒤), 없으면 AI 가 정리한 글(검사 통과분) */

@@ -114,21 +114,47 @@ test('통합 입시정보 되묻기: 읽기 전 · 읽은 뒤 분류 · 어떤 �
   assert.deepEqual(missingAsks(y, MF_ADMISSION, sent).items, []);
 });
 
-test('수업 살펴보기: "어떤 수업이었나요?" 칸은 자료에서 채우고(검사 통과한 AI 제목 → 자료 첫 줄), 못 채우면 직접 넣으라고 한 번 알린다(최종 걸어 보기 1222 E3)', () => {
-  const lessonFrom = (pass as Record<string, unknown>).lessonFrom as ((x: unknown, src: string, passed: boolean) => string) | undefined;
-  assert.equal(typeof lessonFrom, 'function');
-  const x = { title: '[가짜] 중2 일차함수 그래프 수업' };
-  assert.equal(lessonFrom!(x, '- 첫 줄', true), '[가짜] 중2 일차함수 그래프 수업');
-  // 검사를 통과하지 못한 AI 제목은 쓰지 않고 자료 첫 줄(글머리표 뗌)
-  assert.equal(lessonFrom!(x, '\n  - [가짜] 중1 정수 덧셈 수업\n둘째 줄', false), '[가짜] 중1 정수 덧셈 수업');
+test('수업 살펴보기: "어떤 수업이었나요?" 칸은 자료 글 첫 줄에서 채우고, 못 채우면 직접 넣으라고 한 번 알린다(최종 걸어 보기 1222 E3)', () => {
+  const fn = (pass as Record<string, unknown>).lessonFrom as ((src: string) => string) | undefined;
+  assert.equal(typeof fn, 'function');
+  const lessonFrom = (src: string): string => {
+    try {
+      return fn!(src);
+    } catch {
+      return '(던짐)';
+    }
+  };
+  // 자료 첫 줄(글머리표 · 제목 # 뗌)
+  assert.equal(lessonFrom('\n  - [가짜] 중1 정수 덧셈 수업\n둘째 줄'), '[가짜] 중1 정수 덧셈 수업');
+  assert.equal(lessonFrom('## [가짜] 물의 상태 변화 수업'), '[가짜] 물의 상태 변화 수업');
   // 60자를 넘거나 가린 자리가 있으면 채우지 않는다
-  assert.equal(lessonFrom!(null, '가'.repeat(61), false), '');
-  assert.equal(lessonFrom!(null, '[이름] 학생 수업', false), '');
-  assert.equal(lessonFrom!(null, '', false), '');
+  assert.equal(lessonFrom('가'.repeat(61)), '');
+  assert.equal(lessonFrom('[이름] 학생 수업'), '');
+  assert.equal(lessonFrom(''), '');
   const T = PASS_TEXT as unknown as Record<string, string>;
   assert.match(T.lessonFilled ?? '', /자료에서 채웠습니다/);
   assert.match(T.lessonAsk ?? '', /직접 넣어 주세요/);
   assert.match(T.strengthAsk ?? '', /직접 넣어 주세요/);
   // 제목 칸 도움말은 제목에만 — 다른 필수 칸까지 비워도 된다고 읽히지 않게
   assert.match(AI_TEXT.titleHelp, /^제목은 /);
+});
+
+test('수업 살펴보기 "어떤 수업": AI 가 쓴 글 제목(다른 종류 글의 제목)은 쓰지 않는다 — 자료 글 첫 줄만, 없으면 비움(PR #321 채점 D2)', () => {
+  const fn = (pass as Record<string, unknown>).lessonFrom as (...a: unknown[]) => string;
+  // 고치기 전 꼴(x, src, passed)로 불러도 · 새 꼴(src)로 불러도 AI 제목이 들어가면 안 된다
+  const aiTitle = '가짜 응답 센터 일정 안내';
+  let got: string;
+  try {
+    got = fn('[가짜] 물의 상태 변화 수업\n사진 세 장', '[가짜] 물의 상태 변화 수업', true);
+  } catch {
+    got = '(던짐)';
+  }
+  assert.equal(got, '[가짜] 물의 상태 변화 수업');
+  let old: string;
+  try {
+    old = fn({ title: aiTitle }, '', true);
+  } catch {
+    old = '(던짐)';
+  }
+  assert.notEqual(old, aiTitle);
 });
