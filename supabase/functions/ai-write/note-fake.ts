@@ -96,7 +96,7 @@ export function noteFakeReply(input: LookFakeInput): Record<string, unknown> {
   }
 
   const steps = [
-    ['개념마다 색을 나눠 적어 고체 · 액체 · 기체가 한눈에 보예요.', '중요한 낱말에는 형광펜으로 표시했어요.'],
+    ['개념마다 색을 나눠 적어서 고체 · 액체 · 기체가 한눈에 보여요.', '중요한 낱말에는 형광펜으로 표시했어요.'],
     ['고체 · 액체 · 기체를 표로 나란히 놓고 모양과 부피를 견주어 적었어요.'],
     ['입자 모습을 그림으로 그려 상태마다 입자 사이가 어떻게 다른지 나타냈어요.'],
   ];
@@ -106,7 +106,7 @@ export function noteFakeReply(input: LookFakeInput): Record<string, unknown> {
     intro: [S('물질의 상태를 정리한 과학 노트예요.', [m1, ...p.slice(0, 1)])],
     steps: groups.map((g, i) => ({ photos: g, sentences: steps[i % steps.length].map((t) => S(t, stepFrom(g, p, m1))) })),
     closing: [
-      S('개념마다 색을 나눠 한눈에 보이는 점이 이 노트의 좋은 점이에요.', [m1]),
+      S('개념마다 색을 나눠 한눈에 보이게 정리한 것이 이 노트의 좋은 점이에요.', [m1]),
       // 집에서 따라 하기도 합니다체 서술 말끝("~해 볼 수 있습니다") — 실제 AI 가 낸 "~해 보시기 바랍니다"는 막힌다(note-prompt LOOK_REQUEST_RULE)
       S('집에서도 배운 개념을 색으로 나눠 적고 표로 견주어 볼 수 있어요.', [m1, ...lastP]),
     ],
