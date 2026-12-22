@@ -357,3 +357,15 @@ test('걸음 표시 한 벌: 자료로 만들기 세 걸음 + 글 만들기 걸�
   assert.deepEqual(flowSteps!(write).map((s) => s.label), ['자료 넣기', '무엇을 만들까', '확인', '주요 정보', '만들기', '미리보기', '공개']);
   assert.deepEqual(flowSteps!(write).slice(0, 3).map((s) => s.key), ['mf-input', 'mf-kind', 'mf-check']);
 });
+
+test('걸음 수는 글 종류와 상관없이 7: 만들기 걸음이 없는 소식지는 그 자리를 건너뜀으로 남겨 번호가 흐름 가운데 바뀌지 않는다(PR #323 채점 G5 −1)', () => {
+  const flowSteps = (mfRead as Record<string, unknown>).flowSteps as (w: { key: string; label: string }[]) => { key: string; label: string; skip?: boolean }[];
+  const nl = [{ key: 'pick', label: '틀 고르기' }, { key: 'info', label: '주요 정보' }, { key: 'preview', label: '미리보기' }, { key: 'request', label: '확인 요청' }];
+  const got = flowSteps(nl);
+  assert.deepEqual(got.map((s) => s.label), ['자료 넣기', '무엇을 만들까', '확인', '주요 정보', '만들기', '미리보기', '확인 요청']);
+  assert.deepEqual(got.map((s) => s.skip === true), [false, false, false, false, true, false, false]);
+  // 만들기가 있는 틀은 건너뜀 없음 — 두 줄의 같은 자리는 같은 걸음
+  const misc = flowSteps([nl[0], nl[1], { key: 'make', label: '만들기' }, nl[2], nl[3]]);
+  assert.deepEqual(misc.map((s) => s.key), got.map((s) => s.key));
+  assert.ok(misc.every((s) => !s.skip));
+});
