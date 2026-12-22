@@ -272,12 +272,18 @@ export function outputTexts(made) {
 }
 
 /** 채워진 일정 · 날짜 칸(열쇠 → 값). 반 칸은 rows · must 로 본다 */
-/** 채운 일정 · 날짜 칸의 값 · 상태 · 근거 글(80자까지) — 결과 기록 · 보고서용(filledFacts 와 같은 열쇠) */
+/**
+ * 채운 일정 · 날짜 칸의 값 · 상태 · 근거 글(80자까지) — 결과 기록 · 보고서용(filledFacts 와 같은 열쇠).
+ * 서버가 비운 칸(problem 있음 — 12-23 F14 target:mismatch · capacity:unreadable)도 그 까닭과 근거 글을 남긴다(값은 빈 글).
+ */
 export function factsSeen(x) {
   const out = [];
   if (!x) return out;
   const cut = (s) => (typeof s === 'string' ? ([...s].length > 80 ? `${[...s].slice(0, 80).join('')}…` : s) : '');
-  for (const [k, f] of Object.entries(x.facts.event ?? {})) if (f.status !== 'empty') out.push({ key: `ev.${k}`, value: valueOf(f), status: f.status, quote: cut(f.quote) });
+  for (const [k, f] of Object.entries(x.facts.event ?? {})) {
+    if (f.status !== 'empty') out.push({ key: `ev.${k}`, value: valueOf(f), status: f.status, quote: cut(f.quote) });
+    else if (f.problem) out.push({ key: `ev.${k}`, value: '', status: `비움(${f.problem})`, quote: cut(f.quote) });
+  }
   x.facts.dates.forEach((d, i) => {
     if (d.date.status !== 'empty') out.push({ key: `d.${i}.date`, value: valueOf(d.date), status: d.date.status, quote: cut(d.date.quote) });
   });

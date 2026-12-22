@@ -368,6 +368,9 @@ test('실제 시험 12-23 F5#2: 자료에 있는 휴원 기간(2027년 1월 1일
   });
   assert.match(text, /그림 갈래\(보낸 차례\): 1 PDF — 갈래 없음/);
   assert.match(text, /칸 ev\.end_date=2027-01-03 · check · 근거 "휴원: 2027년 1월 1일 ~ 1월 3일"/);
+  // 서버가 비운 칸도 까닭 · 근거 글을 남긴다(12-23 F14 target:mismatch — 값이 남지 않아 까닭을 다시 볼 수 없었다)
+  const blanked = made({}, { event: { ...emptyEvent(), target: { ...EMPTY, quote: '대상: 초5 ~ 중1', problem: 'mismatch' } } });
+  assert.deepEqual(factsSeen(blanked.extracted), [{ key: 'ev.target', value: '', status: '비움(mismatch)', quote: '대상: 초5 ~ 중1' }]);
 });
 
 test('보고서: 표 · 호출 · 어림 · 멈춤 · 이어 돌기 · 문장 만들기 줄', () => {
