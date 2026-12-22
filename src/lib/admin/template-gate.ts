@@ -142,6 +142,12 @@ export function notebookPost(post: { type: unknown; template: unknown; category:
 export const PHOTO_GATE_TEXT = {
   unchecked: (refs: string) => `가리기를 거치지 않은 사진이 있습니다(${refs}). 그 사진을 [빼기]로 빼고 [사진 고르기]로 가리기를 거쳐 다시 올려 주세요.`,
   cover: '대표 이미지가 가리기를 거친 사진이 아닙니다. 사진 칸에서 가린 사진을 [대표로] 고르거나 대표 이미지를 빼 주세요.',
+  /**
+   * 공지 · 입시정보의 사진 칸 밖 대표가 이 사이트 보관함의 옛 꼴(posts/{연도}/{uuid}.webp — ai- 없음)일 때(PR #312 채점 권고 1).
+   * 2026-12-22 전에 만든 AI 대표 이미지가 이 꼴이고, 가리기를 거치지 않은 사진과 주소로 가를 수 없어 둘 다 알린다.
+   */
+  coverOld:
+    '대표 이미지가 사진 칸 밖의 그림이라 가리기를 거쳤는지 알 수 없습니다. 예전에 만든 AI 대표 이미지라면 대표 이미지를 뺀 뒤 [AI 대표 이미지 만들기]로 다시 만들어 주세요(새로 만든 AI 대표 이미지는 그대로 받습니다). 사진이라면 사진 칸에서 가린 사진을 [대표로] 고르세요.',
   few: (min: number, n: number) => `사진을 ${min}장 이상 올려 주세요. 지금 ${n}장입니다.`,
   many: (max: number, n: number) => `사진은 ${max}장까지 올릴 수 있습니다. 지금 ${n}장입니다. [빼기]로 줄여 주세요.`,
   /** 가리기를 거치지 않은 사진이 있는 옛 글을 열 때 글 맨 위 한 줄 */
@@ -304,6 +310,12 @@ export function aiCoverUrl(url: string, origin?: string | null): boolean {
   return path !== null && /^[^/]+\/posts\/[0-9]{4}\/ai-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/.test(path);
 }
 
+/** 이 사이트 보관함의 옛 AI 대표 이미지 꼴(ai- 앞머리가 붙기 전 — {폴더}/posts/{연도}/{uuid}.webp). 사진도 같은 꼴이라 문구를 고르는 데만 쓴다 */
+export function oldCoverUrl(url: string, origin?: string | null): boolean {
+  const path = origin === undefined ? storageMediaPath(url) : storageMediaPath(url, origin);
+  return path !== null && /^[^/]+\/posts\/[0-9]{4}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/.test(path);
+}
+
 export function photoGate(post: PhotoGateInput): PhotoGateResult {
   if (!maskedPhotos(post.type, post.template)) return { ok: true };
   const urls = toImages(post.images).map((i) => i.url);
@@ -320,7 +332,10 @@ export function photoGate(post: PhotoGateInput): PhotoGateResult {
   if (badLine) return { ok: false, code: 'body', index: null, unchecked, bodyLine: badLine, message: PHOTO_GATE_TEXT.body(badLine.line) };
   const cover = typeof post.cover_url === 'string' && post.cover_url ? post.cover_url : null;
   const outsideOk = !storyPhotos(post.type, post.template) && cover !== null && !urls.includes(cover) && aiCoverUrl(cover);
-  if (cover && !outsideOk && cover !== post.kept?.cover && !(done.has(cover) && urls.includes(cover))) return { ok: false, code: 'cover', index: null, unchecked, message: PHOTO_GATE_TEXT.cover };
+  if (cover && !outsideOk && cover !== post.kept?.cover && !(done.has(cover) && urls.includes(cover))) {
+    const old = !storyPhotos(post.type, post.template) && !urls.includes(cover) && oldCoverUrl(cover);
+    return { ok: false, code: 'cover', index: null, unchecked, message: old ? PHOTO_GATE_TEXT.coverOld : PHOTO_GATE_TEXT.cover };
+  }
   const min = templateMinPhotos(post.template);
   if (urls.length < min) return { ok: false, code: 'few', index: null, unchecked, message: PHOTO_GATE_TEXT.few(min, urls.length) };
   const max = templateMaxPhotos(post.template);
