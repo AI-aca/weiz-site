@@ -13,10 +13,10 @@ const ok0 = { roundCalls: 0, caseCalls: 0, totalCalls: 0, totalCost: 0 };
 const fx = (id) => FIXTURES.find((f) => f.id === id);
 const PHOTO = 'https://x.supabase.co/storage/v1/object/public/media/songdo/posts/2026/00000000-0000-4000-8000-000000000000.webp';
 
-test('고정 묶음: 12-21 판(설명회 2 + 학습노트 2) · 12-22 판(일반 공지 2 + 이모저모 2 + 학습노트 그대로), 묶음 검사 통과', () => {
+test('고정 묶음: 12-21 판(설명회 2 + 학습노트 2) · 12-22 판(일반 공지 2 + 이모저모 2 + 학습노트 그대로) · 소식지 2(가짜 판), 묶음 검사 통과', () => {
   checkFixtures();
-  assert.deepEqual(FIXTURES.map((f) => f.id), ['E1', 'E2', 'N1', 'N2', 'G1', 'G2', 'M1', 'M2']);
-  assert.deepEqual(FIXTURES.map((f) => f.template), ['event_notice', 'event_notice', 'study_note', 'study_note', 'general_notice', 'general_notice', 'center_misc', 'center_misc']);
+  assert.deepEqual(FIXTURES.map((f) => f.id), ['E1', 'E2', 'N1', 'N2', 'G1', 'G2', 'M1', 'M2', 'L1', 'L2']);
+  assert.deepEqual(FIXTURES.map((f) => f.template), ['event_notice', 'event_notice', 'study_note', 'study_note', 'general_notice', 'general_notice', 'center_misc', 'center_misc', 'newsletter', 'newsletter']);
   const [e1, e2, n1, n2] = FIXTURES;
   assert.ok(e1.topics.length >= 3 && e1.memo.length >= 3, 'E1 은 정보가 넉넉한 메모');
   assert.ok(e2.topics.length === 0 && e2.memo.length === 1, 'E2 는 정보가 적은 메모');
@@ -51,6 +51,29 @@ test('일반 공지 · 이모저모 묶음: 보내는 글에 숫자 · 학년이
     if (f.facts?.target) assert.equal(sent.includes(f.facts.target.replace('[가짜] ', '')), false, `${f.id}: 대상`);
     assert.equal(body.screen_masked, undefined, `${f.id}: 가릴 것이 없어야 함`);
   }
+});
+
+test('소식지 묶음: L1 자료 넉넉(일정 4 · 카드 2 · 자료 글 4줄) · L2 자료 적음(일정 2줄만), 요청은 서버가 받는 모양 · 자료 없음은 묶음 검사가 멈춤', () => {
+  const l1 = fx('L1');
+  const l2 = fx('L2');
+  assert.ok(l1.nl.events.length >= 4 && l1.nl.cards.length === 2 && l1.source.length >= 4, 'L1 자료 넉넉');
+  assert.ok(l2.nl.events.length === 2 && l2.nl.cards.length === 0 && l2.source.length === 0 && l2.memo.length === 0, 'L2 자료 적음');
+  for (const f of [l1, l2]) {
+    const body = buildRequest({ f, centerId: 'songdo', postId: 1 });
+    const parsed = parseRequest(body);
+    assert.equal(parsed.ok, true, `${f.id}: ${JSON.stringify(parsed)}`);
+    assert.deepEqual([body.template, body.step, body.data.month], ['newsletter', 'first', '2027-02']);
+    assert.equal(body.screen_masked, undefined, `${f.id}: 가릴 것이 없어야 함`);
+  }
+  assert.equal(buildRequest({ f: l1, centerId: 'songdo', postId: 1 }).data.source.split('\n').length, 4);
+  assert.ok(buildRequest({ f: l2, centerId: 'songdo', postId: 1, fakeMark: true }).memo.includes('[가짜:되묻기]'));
+  assert.throws(() => checkFixtures([{ ...l2, nl: { ...l2.nl, events: [] } }]), /nl_no_material/);
+  assert.throws(() => checkFixtures([{ ...l1, nl: { ...l1.nl, month: '2027-2' } }]), /nl\.month/);
+  // 응답 읽기: 머리말 = 본문, 카드마다 제목 · 설명
+  const ok = { ok: true, kind: 'draft', intro: '머리말', body: '머리말', news: [{ card: 1, title: '진단 평가', desc: '설명' }], checks: { passed: true, hits: [] } };
+  assert.deepEqual(draftOf(ok), { title: '', summary: '', body: '머리말', news: ok.news, cover_index: null });
+  assert.equal(draftOf({ ok: false, reason: 'rejected', draft: { intro: '머리', news: [], body: '머리' } }).body, '머리');
+  assert.equal(judge(ok).passed, true);
 });
 
 test('상한 값: 한 판 4 · 한 건 1 · 누적 4, 4번 비용 상한이 멈춤 값 안', () => {
@@ -123,7 +146,7 @@ test('응답 읽기 · 판정: 설명회 성공(kind 없음) · 학습노트 성
 });
 
 test('한 판 계획: --only 없으면 묶음 전부 · --only 는 고른 건만 그 차례대로 · 없는 번호 · 같은 번호 두 번은 멈춤', () => {
-  assert.deepEqual(roundPlan(FIXTURES).map((p) => p.key), ['E1', 'E2', 'N1', 'N2', 'G1', 'G2', 'M1', 'M2']);
+  assert.deepEqual(roundPlan(FIXTURES).map((p) => p.key), ['E1', 'E2', 'N1', 'N2', 'G1', 'G2', 'M1', 'M2', 'L1', 'L2']);
   assert.deepEqual(roundPlan(FIXTURES, ['N2']).map((p) => p.key), ['N2']);
   assert.deepEqual(roundPlan(FIXTURES, ['G1', 'G2', 'M1', 'M2', 'N1', 'N2']).map((p) => p.key), ['G1', 'G2', 'M1', 'M2', 'N1', 'N2']);
   assert.throws(() => roundPlan(FIXTURES, ['G1', 'X9']), /없는 건: X9/);

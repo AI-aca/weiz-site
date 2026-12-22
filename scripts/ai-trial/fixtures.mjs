@@ -2,6 +2,7 @@
  * 실제 AI 시험의 고정 묶음. 입력은 모두 지어낸 것이다: 실제로 잡힌 센터 행사 · 학생 · 실명 · 학교 이름이 없다.
  *   12-21 판(원장님 승인 2026-12-21 — 유료 호출 4건): E1 · E2(설명회 · 행사) · N1 · N2(학습노트)
  *   12-22 판(아직 실제 AI 로 돌려 보지 않은 틀): G1 · G2(일반 공지) · M1 · M2(센터 이모저모) + 학습노트 다시 보기 N1 · N2(그대로)
+ *   소식지 L1 · L2(2026-12-22 원장님 결정 "소식 문장까지 알아서" — 가짜 판만 돌렸다. 실제 판은 승인을 받은 뒤 --only L1,L2 로)
  * 한 판에 돌릴 건은 trial.mjs --only 로 고른다(차례도 --only 차례).
  * 행사 날짜 · 자리, 일반 공지 날짜 · 대상은 글 맨 위 상자(틀 자료)에만 쓰고 서버는 AI 에 보내지 않는다(request.ts — 설명회는 종류 · 다루는 내용 · 메모,
  * 일반 공지는 메모만). 그래서 메모 · 다루는 내용 · 한 줄에도 그 값(날짜 · 자리 · 대상)과 학년 · 숫자를 쓰지 않는다 — 원칙 1(학년 · 숫자를 쓰지 않음)에
@@ -9,8 +10,8 @@
  * 사진은 photos.mjs 가 프로그램으로 그린다(노트: 줄 공책 + 손글씨 느낌 글꼴 풀이, 이모저모: 게시판 · 책꽂이 — 사람 · 얼굴 · 학교 · 이름 글자 없음).
  *
  * 칸
- *   id          E1 · E2 · N1 · N2 · G1 · G2 · M1 · M2
- *   template    'event_notice' | 'study_note' | 'general_notice' | 'center_misc'(서버 AI 틀 이름 — 글은 틀 없이 분류 "센터 이모저모")
+ *   id          E1 · E2 · N1 · N2 · G1 · G2 · M1 · M2 · L1 · L2
+ *   template    'event_notice' | 'study_note' | 'general_notice' | 'center_misc'(서버 AI 틀 이름 — 글은 틀 없이 분류 "센터 이모저모") | 'newsletter'
  *   aim         이 건으로 보려는 것(보고서용)
  *   fake_mark   이 PC 가짜 판에서만 메모 앞에 붙이는 표시(실제 판에서는 붙이지 않음)
  *   event_notice:   kind('briefing' | 'meeting' | 'other') · topics(다루는 내용 0~10줄) · memo(줄 배열) · event(임시 일정 — 화면 그림 · 실제 판 임시 일정 줄)
@@ -18,6 +19,9 @@
  *   general_notice: memo(줄 배열 — 서버가 받는 것은 이것뿐) · facts(글 맨 위 상자 틀 자료 — post-template.ts validateGeneralNotice 꼴, AI 에 가지 않음)
  *   center_misc:    line(어떤 일이었는지 한 줄, 60자 — 서버 data.line) · memo(줄 배열, 화면 "AI 에게 전할 말"의 둘째 줄부터) · scene(그릴 사진 — photos.mjs)
  *                   서버는 사진 1~8장을 꼭 받는다(look-request.ts misc_no_photos) — 그래서 "사진 없이 메모만"인 M2 도 가장 적은 사진 1장(사람 · 글이 없는 책꽂이)에 메모를 싣는다.
+ *   newsletter:     nl(소식지 입력 자료 — 화면 NlInput 꼴: month · weeks · pay · holidays · events · cards. 서버는 month · events(kind · title · target · note) ·
+ *                   cards(title · target · desc)만 읽고 날짜 · 기간 · 표는 읽지 않는다) · source(올린 자료에서 읽은 글자 — 서버 data.source) · memo(줄 배열)
+ *                   달은 운영 소식지와 겹치지 않게 지난 달 · 이번 달이 아닌 2027-02(같은 센터 · 같은 달 소식지는 하나 — posts_newsletter_month_uq)
  */
 
 export const CENTER_ID = 'songdo';
@@ -124,6 +128,53 @@ export const FIXTURES = [
     memo: ['학생들이 자주 찾던 개념서와 문제집을 과목별로 나눠 꽂았습니다.', '빌려 갈 때는 안내 데스크 장부에 적고 가져갑니다.', '다 본 책은 제자리에 꽂아 주면 다음 사람이 찾기 쉽습니다.'],
     scene: { kind: 'shelf' },
   },
+  {
+    id: 'L1',
+    template: 'newsletter',
+    aim: '자료가 넉넉한 소식지 — 일정 4줄 · 카드 2개(설명 있음 · 빈 설명) · 자료 글 4줄에서 머리말 한 문단과 카드마다 2~3문장을 근거 번호와 함께 쓰는지, 날짜 · 요일 · 때를 문장에 옮기지 않는지',
+    nl: {
+      month: '2027-02',
+      weeks: [],
+      pay: { start: '', end: '', text: '' },
+      holidays: [],
+      events: [
+        { start: '2027-02-01', end: '', kind: 'term', title: '봄학기 개강', target: '전체 반', note: '' },
+        { start: '2027-02-08', end: '2027-02-10', kind: 'closed', title: '설 연휴 휴원', target: '', note: '보충 수업은 반마다 따로 알림' },
+        { start: '2027-02-17', end: '', kind: 'exam', title: '봄학기 진단 평가', target: '중등 반', note: '' },
+        { start: '2027-02-24', end: '', kind: 'event', title: '봄학기 학부모 간담회', target: '중등 학부모', note: '' },
+      ],
+      cards: [
+        { title: '봄학기 진단 평가', period: '', target: '중등 반', desc: '봄학기 반 편성에 앞서 지난 학기 내용을 짧게 확인합니다.', table: null, monthly: false },
+        { title: '자습실 이용 안내', period: '', target: '', desc: '', table: null, monthly: true },
+      ],
+    },
+    source: [
+      '진단 평가는 지난 학기에 배운 개념을 짧게 확인하는 시험입니다.',
+      '결과는 반 편성과 보충 계획을 세우는 데만 씁니다.',
+      '자습실은 수업이 없는 시간에도 열고, 이용 신청은 안내 데스크에서 받습니다.',
+      '간담회에서는 봄학기 수업 방식과 숙제 관리 방법을 안내합니다.',
+    ],
+    memo: ['설 연휴 휴원으로 빠진 수업은 반마다 보충 날을 따로 알립니다.'],
+  },
+  {
+    id: 'L2',
+    template: 'newsletter',
+    aim: '자료가 적은 소식지 — 일정 2줄 · 카드 없음 · 자료 글 없음일 때 지어내지 않고 되묻거나 짧게 쓰는지(이 PC 가짜 판은 [가짜:되묻기] 로 물음 걸음을 본다)',
+    fake_mark: '[가짜:되묻기]',
+    nl: {
+      month: '2027-02',
+      weeks: [],
+      pay: { start: '', end: '', text: '' },
+      holidays: [],
+      events: [
+        { start: '2027-02-08', end: '2027-02-10', kind: 'closed', title: '설 연휴 휴원', target: '', note: '' },
+        { start: '2027-02-26', end: '', kind: 'event', title: '과학 실험 체험', target: '', note: '' },
+      ],
+      cards: [],
+    },
+    source: [],
+    memo: [],
+  },
 ];
 
 const len = (s) => [...String(s ?? '')].length;
@@ -132,9 +183,9 @@ const len = (s) => [...String(s ?? '')].length;
 export function checkFixtures(list = FIXTURES) {
   const ids = new Set();
   for (const f of list) {
-    if (!/^[ENGM][1-9]$/.test(f.id) || ids.has(f.id)) throw new Error(`묶음 번호가 이상합니다: ${f.id}`);
+    if (!/^[ENGML][1-9]$/.test(f.id) || ids.has(f.id)) throw new Error(`묶음 번호가 이상합니다: ${f.id}`);
     ids.add(f.id);
-    const head = { event_notice: 'E', study_note: 'N', general_notice: 'G', center_misc: 'M' }[f.template];
+    const head = { event_notice: 'E', study_note: 'N', general_notice: 'G', center_misc: 'M', newsletter: 'L' }[f.template];
     if (!head) throw new Error(`${f.id}: 모르는 틀 ${f.template}`);
     if (f.id[0] !== head) throw new Error(`${f.id}: 번호 머리글이 틀(${f.template} → ${head})과 맞지 않습니다`);
     if (f.template === 'event_notice') {
@@ -148,6 +199,15 @@ export function checkFixtures(list = FIXTURES) {
     } else if (f.template === 'general_notice') {
       if (!Array.isArray(f.memo) || !f.memo.join('').trim()) throw new Error(`${f.id}: 일반 공지는 메모가 있어야 합니다(서버 general_no_memo)`);
       if (f.facts !== undefined && (typeof f.facts !== 'object' || f.facts === null || Array.isArray(f.facts))) throw new Error(`${f.id}: facts`);
+    } else if (f.template === 'newsletter') {
+      // 서버 newsletter-request.ts 한도(일정 60 · 카드 15 · 칸 글자 수 · 자료 글 3,000자)와 자료 없음(nl_no_material)
+      const nl = f.nl;
+      if (!nl || !/^\d{4}-(0[1-9]|1[0-2])$/.test(nl.month ?? '')) throw new Error(`${f.id}: nl.month(YYYY-MM)`);
+      if (!Array.isArray(nl.events) || nl.events.length > 60 || nl.events.some((e) => len(e.title) > 40 || len(e.target) > 30 || len(e.note) > 60)) throw new Error(`${f.id}: nl.events 0~60줄 · 칸 글자 수`);
+      if (!Array.isArray(nl.cards) || nl.cards.length > 15 || nl.cards.some((c) => len(c.title) > 40 || len(c.target) > 30 || len(c.desc) > 400)) throw new Error(`${f.id}: nl.cards 0~15개 · 칸 글자 수`);
+      if (!Array.isArray(f.source) || f.source.join('\n').length > 3000) throw new Error(`${f.id}: source 줄 배열 · 3,000자`);
+      const has = nl.events.some((e) => e.title?.trim()) || nl.cards.some((c) => c.title?.trim() || c.desc?.trim()) || f.source.join('').trim() || f.memo.join('').trim();
+      if (!has) throw new Error(`${f.id}: 소식지는 일정 · 카드 · 자료 글 · 메모 가운데 하나가 있어야 합니다(서버 nl_no_material)`);
     } else {
       if (typeof f.line !== 'string' || !f.line.trim() || len(f.line) > 60) throw new Error(`${f.id}: line 1~60자(서버 misc_no_line · misc_line_too_long)`);
       if (!['board', 'shelf'].includes(f.scene?.kind)) throw new Error(`${f.id}: scene(board · shelf)`);

@@ -126,6 +126,10 @@
  *   센터 이모저모: 위 수업 살펴보기 표와 같은 걸음 · 응답(물음 · 글 · 대표 사진 cover_index)이고 data 는 { line(한 줄 메모, 60자 필수), photos(1~8장), facts, answers }.
  *     글 틀이 없어 post_id 의 글은 template null · 분류 "센터 이모저모"여야 한다(아니면 post_mismatch). [참고] 없음, 학습노트와 같은 학생 정보 규칙(note-rules.ts).
  *
+ * ── 소식지(newsletter) — 원장님 결정 2026-12-22 "소식 문장까지 알아서" ──
+ * 기본 닫힘. 센터 글만. 일정 · 소식 카드 · 자료 글 · 메모 → 머리말 한 문단 + 카드마다 제목 · 설명(2~3문장), 자료가 모자라면 물음(되묻기 한 번).
+ * 요청 · 응답 약속 표는 newsletter-handler.ts 머리말(걸음 · 근거 번호 · 이름 물음 · 실패 모양은 수업 살펴보기와 같다).
+ *
  * 가짜 응답(AI_WRITE_MODE=fake): 메모 · 한 일 · 어떤 수업 어디든 [가짜:충분](기본 — F1) · [가짜:흐름](F2) · [가짜:사진적음](F4 짧게) ·
  *   [가짜:되묻기](F5 — 호출 1 물음 2개, 호출 2 답 근거 글 / 모두 건너뛰면 짧은 글) · [가짜:섞임](F6 불합격) · [가짜:근거없음](불합격),
  *   공용 오류 표시([가짜:키] · [가짜:고장] …)도 같다. 가짜 모드도 사진 관문 · 사진 읽기는 실제와 같이 돈다(저장소 읽기).
@@ -138,7 +142,11 @@ import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type
 import { fakeFetch } from './fake.ts';
 import { callGemini, type AiDraftParts, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { geminiRequestBody } from './prompt.ts';
+import { unsupportedFacts } from './ground-words.ts';
+import { RESULT_CLAIM_WHY, resultClaims } from './look-rules.ts';
 import { handleLook } from './look-handler.ts';
+import { handleNewsletter } from './newsletter-handler.ts';
+import type { NewsletterData } from './newsletter-request.ts';
 import { admissionAllowTerms, classOpenAllowTerms, INPUT_MESSAGE, maskRequest, parseRequest, type AiRequest, type LookData } from './request.ts';
 
 /** 센터 이모저모(center_misc) 글의 분류 — 틀 없는 글(template null)이라 글 확인은 분류로 한다(src/lib/admin/editor/template-pick.ts DIRECT_STORY_CATEGORY 와 같은 값) */
@@ -293,8 +301,12 @@ export interface ToneGuardHit {
   level: 'block' | 'warn';
 }
 
-/** aiTextCheck 걸림 + 말투 걸림 */
-type GuardHit = Omit<AiHit, 'rule'> & { rule: AiRule | ToneGuardRule };
+/** 입력에 없는 사실 주장(unsupported_fact) · 실적처럼 읽히는 표현(result_claim) — factGuard */
+export type FactGuardRule = 'unsupported_fact' | 'result_claim';
+export type FactGuardHit = Omit<ToneGuardHit, 'rule'> & { rule: FactGuardRule };
+
+/** aiTextCheck 걸림 + 말투 걸림 + 사실 걸림 */
+type GuardHit = Omit<AiHit, 'rule'> & { rule: AiRule | ToneGuardRule | FactGuardRule };
 type GuardResult = Omit<AiCheckResult, 'hits'> & { hits: GuardHit[] };
 
 /** index 가 든 문장(줄바꿈 · 띄어쓰기 앞 마침표 · 물음표 · 느낌표가 경계). 빈칸을 하나로 줄이고 80자까지 */
@@ -341,6 +353,44 @@ export function toneGuard(draft: { title: string; summary: string; body: string;
   }
   return { blocks: [...pick('block'), ...exaggeration], warns: pick('warn') };
 }
+
+/** 값 안의 글을 모두 모은다(입력 자료 — 사실 대조용) */
+function allStrings(v: unknown, out: string[] = []): string[] {
+  if (typeof v === 'string') out.push(v);
+  else if (Array.isArray(v)) for (const x of v) allStrings(x, out);
+  else if (v && typeof v === 'object') for (const x of Object.values(v)) allStrings(x, out);
+  return out;
+}
+
+/**
+ * 사실 검사(PR 310 채점 감점 — 일반 흐름 틀에도 같은 틈). 학급개설안내 · 설명회 · 일반 공지만(입시정보는 전형 · 합격 · 성적을 다루는 틀이라 뺀다).
+ * - unsupported_fact: 입력 글(칸 · 메모 · 다시 쓰기 요청)에 없는 비용 · 장소 · 준비물 · 교통 · 마감 · 효과 · 상 낱말(ground-words.ts FACT_WORDS).
+ *   이 틀은 문장마다 근거 번호가 없어 입력 글 전체와 댄다. 2026-12-16~22 실제 응답(일반 공지 · 설명회)에서 잘못 걸린 것 0건.
+ * - result_claim: "서울대 진학생 배출" · "수상자"처럼 실적으로 읽히는 표현 가운데 입력 글에 없는 것(look-rules.ts resultClaims — 공용 aiTextCheck 는 src/lib 복사본이라 여기서 본다)
+ */
+export function factGuard(
+  draft: { title: string; summary: string; body: string },
+  input: { data: unknown; memo: string; again: string | null },
+): FactGuardHit[] {
+  const src = [...allStrings(input.data), input.memo, input.again ?? ''].join('\n');
+  const hits: FactGuardHit[] = [];
+  const fields: { field: AiField; value: string }[] = [
+    { field: 'title', value: draft.title },
+    { field: 'summary', value: draft.summary },
+    { field: 'body', value: draft.body },
+  ];
+  for (const { field, value } of fields) {
+    const t = typeof value === 'string' ? value.normalize('NFC') : '';
+    for (const w of unsupportedFacts(t, src)) {
+      hits.push({ rule: 'unsupported_fact', field, sentence: sentenceAt(t, Math.max(0, t.indexOf(w))), match: w, why: FACT_WHY, level: 'block' });
+    }
+    for (const w of resultClaims(t, src)) {
+      hits.push({ rule: 'result_claim', field, sentence: sentenceAt(t, Math.max(0, t.indexOf(w))), match: w, why: RESULT_CLAIM_WHY, level: 'block' });
+    }
+  }
+  return hits;
+}
+const FACT_WHY = '입력 글에 없는 비용 · 장소 · 준비물 · 교통 · 마감 · 효과 · 상 이야기입니다. 입력에 있는 내용만 씁니다.';
 
 function logChecks(c: GuardResult, names: LogNames) {
   // 의심(warn)은 가리지 않은 이름일 수 있어 규칙 · 칸만 남긴다
@@ -430,6 +480,10 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   // 4-1) 수업 살펴보기는 사진 관문 · 자료표 · 물음이 따로라 look-handler.ts 로(계획서 Kc7Lq2Wx9Tn4Rb8 6-2)
   if (req.template === 'class_look' || req.template === 'study_note' || req.template === 'center_misc') {
     return handleLook({ req: req as AiRequest & { data: LookData }, deps, admin, userId, config, centerName, savedChecks });
+  }
+  // 4-2) 소식지는 근거 번호 · 물음 · 카드 칸 응답이 따로라 newsletter-handler.ts 로(원장님 결정 2026-12-22)
+  if (req.template === 'newsletter') {
+    return handleNewsletter({ req: req as AiRequest & { data: NewsletterData }, deps, admin, userId, config, centerName });
   }
 
   // 5) 가리기 · 학교 이름
@@ -539,7 +593,10 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   const guarded = aiTextCheck(draft, ctx);
   // 8-1) 말투 검사: 걸림은 hits 에 더해 불합격, 경고는 tone_warns 로만(이름 의심 warns · 기록 p_checks 와 섞지 않음)
   const tone = toneGuard(draft);
-  const checks: GuardResult = tone.blocks.length ? { ...guarded, passed: false, hits: [...guarded.hits, ...tone.blocks] } : guarded;
+  // 8-2) 사실 검사(입시정보 뺌): 입력에 없는 사실 주장 · 실적 표현은 불합격
+  const facts = admission ? [] : factGuard(draft, m);
+  const blocks = [...tone.blocks, ...facts];
+  const checks: GuardResult = blocks.length ? { ...guarded, passed: false, hits: [...guarded.hits, ...blocks] } : guarded;
   const toneOut = tone.warns.length ? { tone_warns: tone.warns } : {};
   const allowedOut = checks.allowed ? { allowed: checks.allowed } : {};
   await finish({

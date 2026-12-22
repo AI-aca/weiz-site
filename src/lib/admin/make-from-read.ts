@@ -665,12 +665,19 @@ export function kindLabel(kind: string): string {
 export const GENERAL_EV_KEYS: readonly EventKey[] = ['date', 'end_date', 'start_time', 'end_time', 'place', 'target'];
 export const GENERAL_BOX_TITLE = '글 맨 위 알림 상자';
 
-/** 자료 글자의 낱말로 알림 종류 고르기(AI 를 부르지 않음). 읽기 전 되묻기 답 줄("알림 종류: 안내")이 먼저. 뚜렷하지 않으면 ''(되묻기가 묻는다) */
+/**
+ * 쉬는 낱말을 부정하는 말("휴강 없이 정상 수업" · "휴원하지 않습니다" · "쉬지 않고" · "정상 운영") — 이때는 휴원으로 정하지 않는다(채점 #308 −4: 뜻이 반대).
+ * 쉬는 낱말 뒤 6자 안의 없이 · 없습니다 · 하지 않 · 은 없, 또는 "정상 수업 · 운영 · 진행 · 등원"이 있으면 부정으로 본다.
+ */
+export const REST_DENIED = /(휴원|휴강|휴무|쉬는 날|쉼)[^.\n]{0,6}?(없이|없습니다|없어|없고|없음|하지 않|하지 않고|은 없|는 없)|쉬지 않|쉬지 않고|문을 닫지 않|정상\s*(수업|운영|진행|등원)/;
+
+/** 자료 글자의 낱말로 알림 종류 고르기(AI 를 부르지 않음). 읽기 전 되묻기 답 줄("알림 종류: 안내")이 먼저. 뚜렷하지 않으면 ''(되묻기가 묻는다).
+ * 쉬는 낱말을 부정하면(REST_DENIED) 휴원으로 정하지 않고 비워 둔다 — 되묻기가 "무슨 알림인가요"를 묻는다. */
 export function generalKindFrom(text: string): (typeof NOTICE_KINDS)[number] | '' {
   const line = /^알림 종류: *(.+)$/m.exec(text);
   if (line) return noticeKindOf(line[1]);
   const t = text.replace(/\s+/g, ' ');
-  if (/휴원|휴강|쉽니다|쉬어 갑니다|문을 닫/.test(t)) return '휴원';
+  if (/휴원|휴강|쉽니다|쉬어 갑니다|문을 닫/.test(t)) return REST_DENIED.test(t) ? '' : '휴원';
   if (/(일정|시간|시간표|날짜|요일)[^.\n]{0,12}(변경|바뀝|바뀌|달라집|조정)|변경 안내|변경됩니다/.test(t)) return '일정 변경';
   if (/행사|축제|체험|대회|발표회/.test(t)) return '행사';
   return '';

@@ -27,6 +27,8 @@ export const CLASS_LOOK_PROMPT_VERSION = 'ai-write-class-look-2026-12-22-a';
 export const STUDY_NOTE_PROMPT_VERSION = 'ai-write-study-note-2026-12-22-a';
 /** 센터 이모저모(center_misc) 지시 판 — 원장님 요구 2026-12-16(사진 + 한 줄 메모 → 짧은 글) */
 export const CENTER_MISC_PROMPT_VERSION = 'ai-write-center-misc-2026-12-22-a';
+/** 소식지(newsletter) 지시 판 — 원장님 결정 2026-12-22(소식 문장까지 AI 가 쓴다 — 머리말 · 소식 카드 제목 · 설명) */
+export const NEWSLETTER_PROMPT_VERSION = 'ai-write-newsletter-2026-12-22-b';
 
 /** 제미나이 generateContent 주소(문서 text-generation.md) */
 export const GEMINI_ENDPOINT = (model: string) =>
@@ -46,8 +48,9 @@ export const RETRY_WAIT_MS = 1_000;
  * study_note(학습노트 및 우수일기, 관리자 점검 1220 (가) 1)도 class_look 과 같은 길(가린 노트 사진을 읽는다)이고 기본으로 닫혀 있다.
  * general_notice(일반 공지 — 메모 한 덩어리 → 제목 · 요약 · 본문)와 center_misc(센터 이모저모 — 가린 사진 + 한 줄 메모 → 짧은 글, class_look 과 같은 길)도
  * 기본으로 닫혀 있다(원장님 요구 2026-12-16). center_misc 는 글 틀(posts.template)이 아니라 AI 틀 이름이다 — 글은 틀 없이(template null) 분류 "센터 이모저모"로 저장된다.
+ * newsletter(소식지 — 일정 · 소식 카드 · 자료 글 · 메모 → 머리말 + 카드마다 제목 · 설명, 원장님 결정 2026-12-22)도 센터 글만이고 기본으로 닫혀 있다(newsletter-handler.ts).
  */
-export const AI_TEMPLATES = ['class_open', 'event_notice', 'admission_info', 'class_look', 'study_note', 'general_notice', 'center_misc'] as const;
+export const AI_TEMPLATES = ['class_open', 'event_notice', 'admission_info', 'class_look', 'study_note', 'general_notice', 'center_misc', 'newsletter'] as const;
 export type AiTemplate = (typeof AI_TEMPLATES)[number];
 /** 처음에 여는 틀: 학급개설안내만. 설명회 · 간담회는 학급개설안내가 합격한 뒤 연다(계획서 1-A · 1-H A6) */
 export const DEFAULT_OPEN_TEMPLATES: readonly AiTemplate[] = ['class_open'];
