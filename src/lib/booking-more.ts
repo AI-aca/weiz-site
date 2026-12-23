@@ -135,11 +135,11 @@ export const SUBMIT_NOTICE = {
   tooFast: '입력 내용을 확인한 뒤 잠시 후 다시 눌러 주세요.',
   // 같은 예약을 1분 안에 다시 누름 — 지금 누른 것이 들어가지 않았음을 앞에 둔다(방문자 점검 1220 가-1)
   repeat: '같은 예약을 방금 보내셨습니다. 이 예약은 다시 보내지 않았습니다. 고쳐서 다시 보내시려면 1분 뒤에 눌러 주세요.',
-  // 1분 안에 여러 건(SIBLING_MAX_PER_MINUTE)을 보냄
-  // 앞서 보낸 같은 예약의 답을 아직 못 받음(PR 336 재채점 E1). 답이 오면 아래 둘 가운데 하나로 바뀐다
+  // 앞서 보낸 같은 예약의 답을 아직 못 받음(PR 336 재채점 E1). 답이 오면 아래 둘 가운데 하나로, 끝내 모르면 showUnknown 으로 바뀐다
   checking: '앞서 보낸 예약을 확인하는 중입니다. 이 예약은 보내지 않았습니다. 잠시만 기다려 주세요.',
   earlierOk: '앞서 보낸 예약이 접수되었습니다. 이 예약은 다시 보내지 않았습니다.',
   earlierFail: '앞서 보낸 예약이 접수되지 않았습니다. 예약하기를 다시 눌러 주세요.',
+  // 1분 안에 여러 건(SIBLING_MAX_PER_MINUTE)을 보냄
   many: '1분 안에 예약을 여러 건 보내셨습니다. 이 예약은 보내지 않았습니다. 1분 뒤에 다시 눌러 주세요.',
 } as const;
 
@@ -545,11 +545,29 @@ export const SEND_MAX_MS = 12_000;
 
 const flightKey = (row: InquiryRow) => hash(`${submitKey(row)}\u0001${(row.parent_phone ?? '').replace(/\D/g, '')}`);
 
-/** 요청을 내보내기 바로 앞: 보내는 중이라고 적는다. 돌려준 id 로 endSend 를 부른다 */
+/** 답을 기다리는 예약(id)마다: 쪽을 떠날 때 알림 기록을 적는 듣기를 떼고 기록을 지우는 일 */
+const settle = new Map<string, () => void>();
+
+/**
+ * 요청을 내보내기 바로 앞: 보내는 중이라고 적는다. 돌려준 id 로 endSend 를 부른다.
+ * 다음 쪽이 알릴 기록(TRIP_KEY)은 답이 오기 전에 이 쪽을 떠날 때(pagehide)만 적는다 — 미리 적으면 저장소가 복사된 새 탭(window.open · 탭 복제)이
+ * 앞 탭이 아직 답을 기다리는데도 알린다(PR 338 채점 감점 3). 뒤로 가기 캐시에서 되살아나면 이 쪽이 답을 보이므로 거둔다.
+ */
 export function startSend(row: InquiryRow, center: SendCenter, now: number = Date.now(), store: Store = null): string {
   const id = `${now}-${Math.random().toString(36).slice(2)}`;
   writeRecent([...readRecent(store, now), { at: now, k: submitKey(row), s: 'sending', id, f: flightKey(row) }], store);
-  editTrips((list) => [...list, { id, at: now, name: center.name, phone: center.phone }]);
+  const drop = () => editTrips((list) => list.filter((t) => t.id !== id));
+  const leave = () => editTrips((list) => [...list.filter((t) => t.id !== id), { id, at: now, name: center.name, phone: center.phone }]);
+  const back = (e: PageTransitionEvent) => {
+    if (e.persisted) drop();
+  };
+  globalThis.window?.addEventListener('pagehide', leave);
+  globalThis.window?.addEventListener('pageshow', back);
+  settle.set(id, () => {
+    window.removeEventListener('pagehide', leave);
+    window.removeEventListener('pageshow', back);
+    drop();
+  });
   return id;
 }
 
@@ -557,9 +575,12 @@ export function startSend(row: InquiryRow, center: SendCenter, now: number = Dat
 export function endSend(id: string, result: 'done' | 'unknown', now: number = Date.now(), store: Store = null): void {
   const list = readRecent(store, now);
   writeRecent(result === 'done' ? list.filter((r) => r.id !== id) : list.map((r) => (r.id === id ? { ...r, at: now, s: 'unknown' as const } : r)), store);
-  const clear = () => editTrips((trips) => trips.filter((t) => t.id !== id));
+  const clear = () => {
+    if (globalThis.window) settle.get(id)?.();
+    settle.delete(id);
+  };
   if (result === 'done') clear();
-  // 쪽을 옮기면 요청이 끊겨 "모름"이 되는 브라우저가 있다. 곧바로 지우면 다음 쪽이 알리지 못하므로, 이 쪽이 남아 있을 때만 지운다
+  // 쪽을 옮기면 떠나기(pagehide) 전에 요청부터 끊겨 "모름"이 되는 브라우저가 있다. 곧바로 떼면 다음 쪽이 알리지 못하므로, 이 쪽이 남아 있을 때만 뗀다
   else setTimeout(clear, 1500);
 }
 
@@ -574,7 +595,7 @@ function editTrips(fn: (list: { id: string; at: number; name: string; phone: str
   }
 }
 
-/** 같은 예약(센터 · 종류 · 일정 · 학생 이름 · 보호자 연락처)의 결과를 아직 모르는가. 다른 화면 · 다른 탭에서 보낸 것도 본다 */
+/** 같은 예약(센터 · 종류 · 일정(설명회 일정 또는 희망 날짜 · 시간) · 학생 이름 · 보호자 연락처)의 결과를 아직 모르는가. 다른 화면 · 다른 탭에서 보낸 것도 본다 */
 export function heldSend(row: InquiryRow, now: number = Date.now(), store: Pick<Storage, 'getItem'> | null = null): 'sending' | 'unknown' | null {
   const f = flightKey(row);
   const mine = readRecent(store, now).filter((r) => r.s && r.f === f);
@@ -596,6 +617,9 @@ export function showUnknown(form: HTMLFormElement, center: SendCenter): void {
   reason?.replaceChildren(...phoneParts(unknownText(center), center.phone, true));
   if (reason) reason.hidden = false;
   if (generic) generic.hidden = true;
+  // 앞 쪽에서 보낸 예약의 알림(booking-lost.ts)이 같은 말로 떠 있으면 거둔다 — 같은 안내가 두 번 보이지 않게(PR 338 채점 감점 2)
+  const lost = document.querySelector('[data-booking-lost]');
+  if (lost?.textContent?.endsWith(unknownText(center))) lost.remove();
   if (box) {
     box.hidden = false;
     box.scrollIntoView({ block: 'center' });
@@ -617,16 +641,18 @@ export function holdSame(form: HTMLFormElement, row: InquiryRow, center: SendCen
     notice.hidden = text === '';
   };
   say(SUBMIT_NOTICE.checking);
+  const since = Date.now();
   const timer = setInterval(() => {
     // 양식이 사라졌거나 다른 말로 바뀌었으면(다시 누름) 그만 본다
     if (!form.isConnected || notice.textContent !== SUBMIT_NOTICE.checking) return clearInterval(timer);
     const now = heldSend(row, Date.now(), store);
     if (now === 'sending') return;
     clearInterval(timer);
-    if (now === 'unknown') {
-      say('');
-      showUnknown(form, center);
-    } else say(repeatBlock(row, Date.now(), store) === 'same' ? SUBMIT_NOTICE.earlierOk : SUBMIT_NOTICE.earlierFail);
+    if (now === null && repeatBlock(row, Date.now(), store) === 'same') return say(SUBMIT_NOTICE.earlierOk);
+    // 이 화면이 멈춰 있던 사이(뒤로 가기 캐시 · 잠든 탭) 1분이 지나면 기록이 지워져 접수 여부를 알 수 없다 — "접수되지 않았습니다"라고 하지 않는다
+    if (now === null && Date.now() - since < RECENT_MS - SEND_MAX_MS) return say(SUBMIT_NOTICE.earlierFail);
+    say('');
+    showUnknown(form, center);
   }, 300);
   return held;
 }

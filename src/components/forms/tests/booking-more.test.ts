@@ -2,7 +2,7 @@
  * src/lib/booking-more.ts 단위 시험(운영 점검 Item 166 가) 1 · 2 · 4 · 5) — DB 없음.
  * 실행: node --test src/components/forms/tests/booking-more.test.ts
  */
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fallback from '../../../data/centers.fallback.json' with { type: 'json' };
 import { FAKE_HOURS_MON_CLOSED } from '../../../../verify/fake-data.mjs';
@@ -20,6 +20,8 @@ import {
   rememberSubmit,
   endSend,
   heldSend,
+  holdSame,
+  SUBMIT_NOTICE,
   startSend,
   unknownText,
   SEND_MAX_MS,
@@ -301,4 +303,43 @@ test('보내는 중 · 결과를 모르는 예약: 같은 예약만 막고(다�
 test('접수됐는지 모를 때의 말: "다시 시도"가 아니라 센터 전화 확인', () => {
   assert.equal(unknownText({ name: '송도센터', phone: '032-000-0000' }), '예약이 접수됐는지 확인하지 못했습니다. 다시 보내기 전에 송도센터(032-000-0000)로 전화해 확인해 주세요.');
   assert.equal(unknownText({ name: '', phone: null }), '예약이 접수됐는지 확인하지 못했습니다. 다시 보내기 전에 센터로 전화해 확인해 주세요.');
+});
+
+test('확인하는 중에 화면이 1분 넘게 멈췄다 되살아나면(뒤로 가기 캐시 · 잠든 탭) "접수되지 않았습니다"가 아니라 "확인하지 못했습니다"(PR 338 채점 6절)', () => {
+  const box = new Map<string, string>();
+  const store = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v) };
+  const row = toInquiryRow({ kind: 'test', center_id: 'songdo', student_name: '가짜학생', school: '가짜중', grade: '중1', parent_phone: '010-0000-0000', preferred_date: '2026-12-30', preferred_time: '평일 14:00–16:00', subject: 'math', interests: [], interest_other: '', privacy_agreed: true } as unknown as InquiryInput);
+  const center = { name: '송도센터', phone: null };
+  const part = () => ({ textContent: '', hidden: true, replaceChildren(...p: string[]) { this.textContent = p.join(''); }, scrollIntoView() {} });
+  const setup = () => {
+    const parts: Record<string, ReturnType<typeof part>> = { '[data-form-notice]': part(), '[data-submit-reason]': part(), '[data-submit-generic]': part(), '[data-submit-error]': part() };
+    return { parts, form: { isConnected: true, querySelector: (s: string) => parts[s] ?? null } as unknown as HTMLFormElement };
+  };
+  const doc = globalThis.document;
+  globalThis.document = { querySelector: () => null } as unknown as Document;
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
+  try {
+    for (const [slept, result, notice, reason] of [
+      [61_000, null, '', unknownText(center)],
+      [61_000, 'ok', SUBMIT_NOTICE.earlierOk, ''],
+      [0, 'fail', SUBMIT_NOTICE.earlierFail, ''],
+    ] as const) {
+      forgetSubmit();
+      box.clear();
+      const id = startSend(row, center, Date.now(), store);
+      const { form, parts } = setup();
+      assert.equal(holdSame(form, row, center, store), 'sending');
+      assert.equal(parts['[data-form-notice]'].textContent, SUBMIT_NOTICE.checking);
+      mock.timers.setTime(Date.now() + slept);
+      if (result === 'ok') rememberSubmit(row, Date.now(), store);
+      if (result) endSend(id, 'done', Date.now(), store);
+      mock.timers.tick(600);
+      assert.equal(parts['[data-form-notice]'].textContent, notice, `멈춤 ${slept} · ${result}`);
+      assert.equal(parts['[data-submit-reason]'].textContent, reason, `멈춤 ${slept} · ${result}`);
+    }
+  } finally {
+    mock.timers.reset();
+    forgetSubmit();
+    globalThis.document = doc;
+  }
 });
