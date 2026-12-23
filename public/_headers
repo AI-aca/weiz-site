@@ -6,6 +6,11 @@
 /_covers/*
   Cache-Control: public, max-age=31536000, immutable
 
+# /_astro/: Astro 빌드 CSS · JS. 이름에 내용 해시가 붙는다(내용이 바뀌면 이름이 바뀜) — immutable.
+#   (전에는 테스트 주소 빌드만 test-site.mjs 가 넣어 공개 주소 빌드에는 없었다.)
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable
+
 # /fonts/: 이름(Pretendard-Regular.s.woff2 등)이 내용 해시가 아니다 — npm run fonts(scripts/fonts.mjs)를 다시 돌리면 같은 이름에 다른 글자 조각이
 #   들어가고, 새 글꼴 CSS(/_astro/, 해시 이름)의 unicode-range 와 옛 조각이 어긋날 수 있다. 그래서 immutable 없이 하루만 두고 다시 확인한다.
 /fonts/*

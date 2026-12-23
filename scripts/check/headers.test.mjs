@@ -38,11 +38,13 @@ test('/fonts/ 이름은 내용 해시가 아니다(그래서 immutable 금지) �
 test('검사: _headers 없음 · 해시 없는 곳 immutable · /fonts/ immutable · 작은 판 이름이 해시 꼴이 아님은 실패', async () => {
   const { checkHeaders, checkHeaderRules } = await load();
   assert.equal(checkHeaderRules(null).length, 1);
-  const good = '/_covers/*\n  Cache-Control: public, max-age=31536000, immutable\n/fonts/*\n  Cache-Control: public, max-age=86400, must-revalidate\n';
+  const good = '/_covers/*\n  Cache-Control: public, max-age=31536000, immutable\n/_astro/*\n  Cache-Control: public, max-age=31536000, immutable\n/fonts/*\n  Cache-Control: public, max-age=86400, must-revalidate\n';
   assert.deepEqual(checkHeaderRules(good), []);
   assert.ok(checkHeaderRules(good.replace('max-age=86400, must-revalidate', 'max-age=31536000, immutable')).some((f) => /\/fonts\/\*/.test(f.message)));
   assert.ok(checkHeaderRules(`${good}/img/*\n  Cache-Control: public, max-age=31536000, immutable\n`).some((f) => /\/img\/\*/.test(f.message)));
   assert.ok(checkHeaderRules(good.replace(', immutable', '')).some((f) => /\/_covers\/\*/.test(f.message)));
+  // /_astro/ 줄이 없으면 실패(공개 주소 빌드에도 나가야 함 — 전에는 테스트 주소 빌드만 test-site.mjs 가 넣었다)
+  assert.ok(checkHeaderRules(good.replace('/_astro/*\n  Cache-Control: public, max-age=31536000, immutable\n', '')).some((f) => /\/_astro\/\*/.test(f.message)));
   const dir = await mkdtemp(path.join(tmpdir(), 'weiz-headers-'));
   try {
     assert.equal((await checkHeaders(dir)).findings.length > 0, true, 'dist/_headers 가 없으면 실패');

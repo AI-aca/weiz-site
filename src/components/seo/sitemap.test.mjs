@@ -1,7 +1,12 @@
 // sitemap.mjs 의 순수 함수 시험. 실행: node --test src/components/seo/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canonicalHref, sitemapUrls, sitemapXml, withSitemapLine } from './sitemap.mjs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import sitemap, { canonicalHref, sitemapUrls, sitemapXml, withSitemapLine } from './sitemap.mjs';
+import { checkHeaderRules, parseHeaders } from '../../../scripts/check/headers.mjs';
 import { TEST_HEADERS, TEST_ROBOTS_TXT } from './test-site.mjs';
 
 test('관리자·404 를 빼고 끝 슬래시 절대 주소로 정렬한다', () => {
@@ -58,4 +63,39 @@ test('테스트 주소(*.pages.dev) 빌드: robots.txt 는 Disallow: / 하나 ·
   assert.match(TEST_ROBOTS_TXT, /^Disallow: \/$/m);
   assert.doesNotMatch(TEST_ROBOTS_TXT, /^(Allow|Sitemap):/im);
   assert.match(TEST_HEADERS, /^\/\*\n\s+X-Robots-Tag: noindex, nofollow$/m);
+});
+
+/** 빌드 끝 훅을 임시 dist 에 돌린다 — Astro 가 public/_headers 를 dist/_headers 로 옮긴 뒤의 상태에서 시작 */
+async function buildDone(site) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'sitemap-headers-'));
+  try {
+    const pub = await readFile(new URL('../../../public/_headers', import.meta.url), 'utf8');
+    await writeFile(path.join(dir, '_headers'), pub, 'utf8');
+    await writeFile(path.join(dir, 'robots.txt'), 'User-agent: *\nAllow: /\nDisallow: /admin/\n', 'utf8');
+    await writeFile(path.join(dir, 'index.html'), '<link rel="canonical" href="' + site + '/">', 'utf8');
+    const hooks = sitemap().hooks;
+    hooks['astro:config:done']({ config: { site } });
+    await hooks['astro:build:done']({ pages: [{ pathname: '' }], dir: pathToFileURL(dir + path.sep), logger: { info() {}, warn() {} } });
+    return { pub, out: await readFile(path.join(dir, '_headers'), 'utf8') };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+test('테스트 주소(*.pages.dev) 빌드의 dist/_headers: noindex 를 덧붙이고 public/_headers 의 캐시 줄(/_astro/ · /_covers/ · /fonts/)은 그대로(덮지 않음 — 2026-12-23 올린 사이트에서 /_covers/ 가 max-age=0)', async () => {
+  const { out } = await buildDone('https://weiz.pages.dev');
+  const rules = parseHeaders(out);
+  assert.equal(rules['/*']?.['x-robots-tag'], 'noindex, nofollow', `noindex 가 없다:\n${out}`);
+  assert.equal(rules['/_covers/*']?.['cache-control'], 'public, max-age=31536000, immutable', `/_covers/ 캐시 줄이 사라졌다(테스트 주소 빌드가 덮어씀):\n${out}`);
+  assert.equal(rules['/fonts/*']?.['cache-control'], 'public, max-age=86400, must-revalidate', `/fonts/ 캐시 줄이 사라졌다:\n${out}`);
+  assert.equal(rules['/_astro/*']?.['cache-control'], 'public, max-age=31536000, immutable');
+  assert.deepEqual(checkHeaderRules(out), []);
+  assert.equal((out.match(/X-Robots-Tag/gi) ?? []).length, 1, 'noindex 를 두 번 넣었다');
+});
+
+test('공개 주소 빌드의 dist/_headers: noindex 없음 · public/_headers 그대로', async () => {
+  const { pub, out } = await buildDone('https://weiz.kr');
+  assert.equal(out, pub);
+  assert.doesNotMatch(out, /X-Robots-Tag/i);
+  assert.deepEqual(checkHeaderRules(out), []);
 });
