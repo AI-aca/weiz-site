@@ -12,10 +12,10 @@
  * - robots.txt 원본은 public/robots.txt. 사이트 주소가 있을 때만 dist/robots.txt 끝에 Sitemap 줄을 붙인다.
  * - canonical 이 다른 주소를 가리키는 쪽(예: 안내 글이 있는 설명회 상세 /events/{id}/ → 그 글 주소)은 넣지 않는다 — 쪽 canonical 과 같은 기준.
  * - 테스트 주소(*.pages.dev, test-site.mjs)로 빌드하면 robots.txt 를 "Disallow: /"(Sitemap 줄 없음)로 바꿔 쓰고
- *   dist/_headers 에 X-Robots-Tag: noindex 를 넣는다(테스트 사이트 전수 점검 F1).
+ *   dist/_headers 에 X-Robots-Tag: noindex 를 덧붙인다(테스트 사이트 전수 점검 F1). public/_headers 에서 옮겨 온 캐시 줄은 그대로 둔다(덮지 않음).
  */
 import { readFile, writeFile } from 'node:fs/promises';
-import { TEST_HEADERS, TEST_ROBOTS_TXT, isTestSite } from './test-site.mjs';
+import { TEST_ROBOTS_TXT, isTestSite, withTestHeaders } from './test-site.mjs';
 
 /** 사이트맵에서 뺄 경로(앞 슬래시 없는 pathname 기준) */
 export const DEFAULT_EXCLUDE = [/^admin(\/|$)/, /^404(\/|$)/, /(^|\/)view\/$/, /\.xml$/, /\.json$/];
@@ -121,7 +121,9 @@ export default function sitemap(options = {}) {
         const robotsFile = new URL('robots.txt', dir);
         if (isTestSite(site)) {
           await writeFile(robotsFile, TEST_ROBOTS_TXT, 'utf8');
-          await writeFile(new URL('_headers', dir), TEST_HEADERS, 'utf8');
+          const headersFile = new URL('_headers', dir);
+          const kept = await readFile(headersFile, 'utf8').catch(() => null);
+          await writeFile(headersFile, withTestHeaders(kept), 'utf8');
           logger.info(`sitemap.xml: ${urls.length}개 주소 · 테스트 주소(${site}) 빌드라 robots.txt Disallow: / · _headers X-Robots-Tag: noindex`);
           return;
         }

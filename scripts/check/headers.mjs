@@ -49,6 +49,10 @@ export function checkHeaderRules(text) {
   if (!covers || !/immutable/i.test(covers) || !(maxAge(covers) >= 31536000)) {
     findings.push({ file: '/_headers', message: `/_covers/*: Cache-Control 이 "public, max-age=31536000, immutable" 이어야 합니다(지금: ${covers ?? '없음'}).` });
   }
+  const astro = rules['/_astro/*']?.['cache-control'];
+  if (!astro || !/immutable/i.test(astro) || !(maxAge(astro) >= 31536000)) {
+    findings.push({ file: '/_headers', message: `/_astro/*: Cache-Control 이 "public, max-age=31536000, immutable" 이어야 합니다(지금: ${astro ?? '없음'}).` });
+  }
   const fonts = rules['/fonts/*']?.['cache-control'];
   const fa = maxAge(fonts);
   if (!fonts || /immutable/i.test(fonts) || !(fa >= 1 && fa <= WEEK)) {

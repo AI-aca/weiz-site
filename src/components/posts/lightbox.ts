@@ -23,6 +23,7 @@ interface Shot {
 interface Ui {
   dialog: HTMLDialogElement;
   img: HTMLImageElement;
+  note: HTMLElement;
   count: HTMLElement;
   cap: HTMLElement;
   prev: HTMLButtonElement;
@@ -65,15 +66,25 @@ function build(): Ui {
   const stage = el('div', { class: 'plb__stage', 'data-plb-stage': '' });
   // draggable=false: 마우스로 밀 때 그림 끌기가 시작되어 pointercancel 로 밀기가 끊기지 않게
   const img = el('img', { class: 'plb__img', alt: '', decoding: 'async', draggable: 'false' });
-  stage.append(img);
-  // 원본이 오면 깔아 둔 작은 판 · 받는 중 표시를 뗀다(받지 못해도 뗀다)
+  // 받지 못함 알림(aria-live — 화면 읽기 도구가 읽는다). 받는 중 표시와 같은 자리에 겹친다(lightbox.css)
+  const note = el('p', { class: 'plb__note', 'aria-live': 'polite' });
+  stage.append(img, note);
+  // 원본이 오면 깔아 둔 작은 판 · 받는 중 표시를 뗀다
   const loaded = () => {
     img.style.backgroundImage = '';
     stage.removeAttribute('data-loading');
     stage.removeAttribute('aria-busy');
   };
   img.addEventListener('load', loaded);
-  img.addEventListener('error', loaded);
+  // 원본을 받지 못하면(PR 332 채점 D2 — 작은 판까지 떼어 깨진 그림이 남았다) 이미 받아 둔 작은 판을 그림으로 그대로 보여 주고 알린다.
+  // 작은 판이 없거나 작은 판도 못 받으면 알림만(깨진 그림 대신 대체 글).
+  img.addEventListener('error', () => {
+    loaded();
+    const thumb = img.dataset.thumb ?? '';
+    const useThumb = thumb !== '' && img.getAttribute('src') !== thumb;
+    note.textContent = useThumb ? '원본을 불러오지 못해 작은 사진으로 보여 줍니다' : '사진을 불러오지 못했습니다';
+    if (useThumb) img.src = thumb;
+  });
   const bottom = el('div', { class: 'plb__bottom' });
   const prev = el('button', { type: 'button', class: 'plb__btn', 'data-plb': 'prev', 'aria-label': '이전 사진' }, '‹ 이전');
   const cap = el('p', { class: 'plb__cap' });
@@ -136,7 +147,7 @@ function build(): Ui {
   window.addEventListener('popstate', () => {
     if (ui?.dialog.open && !(history.state as { plb?: unknown } | null)?.plb) closeNow();
   });
-  return { dialog, img, count, cap, prev, next, close };
+  return { dialog, img, note, count, cap, prev, next, close };
 }
 
 /** 창 안에서 보이는 단추만 돈다(처음 ↔ 맨 끝) */
@@ -173,6 +184,8 @@ function show() {
   // 상자 크기는 비율 · 원래 폭으로 이미 정해져(lightbox.css) 원본이 와도 자리가 움직이지 않는다. 움직임(애니메이션)은 없다
   const stage = img.parentElement;
   img.style.backgroundImage = s.thumb && s.width && s.height ? `url(${JSON.stringify(s.thumb)})` : '';
+  img.dataset.thumb = s.thumb;
+  ui.note.textContent = '';
   stage?.setAttribute('data-loading', '');
   stage?.setAttribute('aria-busy', 'true');
   img.src = s.full;

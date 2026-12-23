@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { checkDist, checkSiteUrl, checkSupabase } from './site-url.mjs';
@@ -65,6 +65,7 @@ test('빌드 결과: 주소가 맞으면 통과, 하나라도 다르면 실패',
     await write('sitemap.xml', `<urlset><url><loc>${origin}/</loc></url><url><loc>${origin}/songdo/</loc></url></urlset>`);
     await write('robots.txt', `User-agent: *\nDisallow: /admin/\n\nSitemap: ${origin}/sitemap.xml\n`);
     await write('rss.xml', `<rss><channel><link>${origin}/</link><item><link>${origin}/notices/1/</link></item></channel></rss>`);
+    await write('_headers', await readFile(new URL('../../public/_headers', import.meta.url), 'utf8'));
     assert.deepEqual(await checkDist(dir, origin), []);
 
     await mkdir(path.join(dir, 'songdo'));
@@ -86,8 +87,9 @@ test('테스트 주소(*.pages.dev) 판정은 한 곳(test-site.mjs)', () => {
   }
 });
 
-test('빌드 결과: 테스트 주소 빌드는 noindex · Disallow: / · X-Robots-Tag 가 있어야 하고, 공개 주소 빌드는 없어야 한다', async () => {
+test('빌드 결과: 테스트 주소 빌드는 noindex · Disallow: / · X-Robots-Tag 가 있어야 하고, 공개 주소 빌드는 없어야 한다 · 어느 쪽이든 캐시 줄(public/_headers)이 남아야 한다', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'site-url-test-'));
+  const cache = await readFile(new URL('../../public/_headers', import.meta.url), 'utf8');
   const write = (rel, text) => writeFile(path.join(dir, rel), text, 'utf8');
   const page = (origin, robots) =>
     `${robots ? `<meta name="robots" content="${robots}">` : ''}<link rel="canonical" href="${origin}/"><meta property="og:url" content="${origin}/"><meta property="og:image" content="${origin}/og/default.jpg">`;
@@ -105,24 +107,30 @@ test('빌드 결과: 테스트 주소 빌드는 noindex · Disallow: / · X-Robo
     const test = 'https://weiz.pages.dev';
     await common(test, TEST_ROBOTS_META);
     await write('robots.txt', TEST_ROBOTS_TXT);
-    await write('_headers', TEST_HEADERS);
+    await write('_headers', `${TEST_HEADERS}\n${cache}`);
     assert.deepEqual(await checkDist(dir, test), []);
-    // 테스트 주소인데 공개 주소처럼 빌드(쪽 noindex 없음 · Sitemap 줄 · Disallow 없음 · _headers 없음) → 4건
+    // 테스트 주소 규칙만 있고 캐시 줄이 없음(2026-12-23 올린 사이트) → 캐시 줄 실패
+    await write('_headers', TEST_HEADERS);
+    const noCache = await checkDist(dir, test);
+    assert.ok(noCache.length > 0 && noCache.every((e) => e.startsWith('_headers: ')), `테스트 주소 빌드에서 캐시 줄이 빠진 것을 잡지 못했다: ${JSON.stringify(noCache)}`);
+    assert.ok(noCache.some((e) => e.includes('/_covers/*')) && noCache.some((e) => e.includes('/fonts/*')), noCache.join('\n'));
+    // 테스트 주소인데 공개 주소처럼 빌드(쪽 noindex 없음 · Sitemap 줄 · Disallow 없음 · _headers 없음 → 그 안의 캐시 줄도 없음) → 5건
     await write('index.html', page(test, null));
     await write('robots.txt', `User-agent: *\nAllow: /\nDisallow: /admin/\n\nSitemap: ${test}/sitemap.xml\n`);
     await rm(path.join(dir, '_headers'));
     const loose = await checkDist(dir, test);
-    assert.equal(loose.length, 4, loose.join('\n'));
+    assert.equal(loose.length, 5, loose.join('\n'));
     assert.ok(loose.some((e) => e.includes('index.html')), '어느 쪽에 noindex 가 없는지 적는다');
 
     // 공개 주소: 관리자 · 대체 주소만 noindex 면 통과, 테스트 장치가 남으면 실패
     const live = 'https://weiz.kr';
     await common(live, null);
     await write('robots.txt', `User-agent: *\nAllow: /\nDisallow: /admin/\n\nSitemap: ${live}/sitemap.xml\n`);
+    await write('_headers', cache);
     assert.deepEqual(await checkDist(dir, live), []);
     await write('index.html', page(live, TEST_ROBOTS_META));
     await write('robots.txt', TEST_ROBOTS_TXT);
-    await write('_headers', TEST_HEADERS);
+    await write('_headers', `${TEST_HEADERS}\n${cache}`);
     const stuck = await checkDist(dir, live);
     assert.equal(stuck.length, 4, stuck.join('\n'));
   } finally {

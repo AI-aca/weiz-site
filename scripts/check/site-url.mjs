@@ -15,6 +15,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isTestSite } from '../../src/components/seo/test-site.mjs';
+import { checkHeaderRules } from './headers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -170,6 +171,8 @@ export async function checkDist(distDir, origin) {
     if (disallowAll) errors.push('robots.txt 가 사이트 전체를 막고 있습니다(Disallow: /).');
     if (headerNoindex) errors.push('_headers 에 X-Robots-Tag: noindex 가 있습니다(공개 주소 빌드).');
   }
+  // 캐시 줄(/_astro/ · /_covers/ · /fonts/ — public/_headers)은 어느 주소 빌드든 남아 있어야 한다(2026-12-23: 테스트 주소 빌드가 덮어 지웠다).
+  for (const f of checkHeaderRules(headers)) errors.push(`_headers: ${f.message}`);
 
   const rss = await read('rss.xml');
   if (!rss) errors.push('dist/rss.xml 이 없습니다.');
