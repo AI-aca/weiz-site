@@ -82,12 +82,20 @@ export interface Chosen extends MfItem {
   format?: HangulFormat;
 }
 
+/** 고른 파일 하나의 "하는 중". heic: 아이폰 사진 바꾸기(그동안 고르기 단추도 막는다) */
+export interface Working {
+  name: string;
+  heic: boolean;
+}
+
 export interface InputState {
   items: Chosen[];
   memo: string;
-  picking: string | null;
-  /** 지금 고르는 것이 아이폰 HEIC 바꾸기인가(글 · 고르기 단추 막음) */
-  converting: boolean;
+  /**
+   * 고른 뒤 아직 목록에 들어가지 않은 파일(읽는 중 · 바꾸는 중 · 차례를 기다리는 중) — "하는 중"은 여기 한 곳에서만 센다.
+   * 하나라도 있으면 [자료 읽기] · 되묻기 단추 · 글 만들기로 넘기는 관문 단추를 모두 막는다(그 파일이 말없이 빠지지 않게 — PR 340 증분 채점).
+   */
+  working: readonly Working[];
   fileError: string;
   busy: boolean;
   error: string;
@@ -146,8 +154,7 @@ export interface FaceLogEntry {
 export const emptyInput = (answers: NameAnswers): InputState => ({
   items: [],
   memo: '',
-  picking: null,
-  converting: false,
+  working: [],
   fileError: '',
   busy: false,
   error: '',
@@ -228,7 +235,7 @@ export interface InputHost {
  * 관문 상자: 사진 얼굴 가리기가 있는 화면으로(읽은 글자 · 사진은 넘기지 않음 — 화면에 그렇게 적는다).
  * pass 를 주면 그 글을 넘기는 길(② · ③ 센터 이모저모 — make-from-handoff.ts): 안내 글을 바꾸고 링크를 누를 때 onGo 를 부른다.
  */
-export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: (e: Event) => void } | null = null, pics = 0, pdf = false): HTMLElement {
+export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: (e: Event) => void } | null = null, pics = 0, pdf = false, wait = false): HTMLElement {
   const label = gateLabel(t);
   const where = gateWhere(t);
   return h(
@@ -244,8 +251,11 @@ export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: 
     h(
       'p',
       {},
-      h('a', { class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, href: gateHref(t), 'data-mf-gate-go': t, ...(pass ? { onclick: pass.onGo } : {}) }, MF_TEXT.gateGo(label, where)),
+      wait
+        ? h('button', { type: 'button', class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, disabled: true, 'aria-describedby': 'mf-gate-wait', 'data-mf-gate-go': t }, MF_TEXT.gateGo(label, where))
+        : h('a', { class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, href: gateHref(t), 'data-mf-gate-go': t, ...(pass ? { onclick: pass.onGo } : {}) }, MF_TEXT.gateGo(label, where)),
     ),
+    wait ? h('p', { class: 'adm-help', id: 'mf-gate-wait', 'data-mf-gate-wait': '' }, MF_TEXT.gateWait) : null,
   );
 }
 
@@ -336,7 +346,12 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   const rules = (): ServerLevel => (st.level === 'new' ? 'new' : 'old');
   const limit = () => (st.level === 'new' ? MF_LIMITS.docxWide : MF_LIMITS.docx);
   let seq = 0;
-  let pickSeq = 0;
+  /** 고른 차례대로 하나씩(앞 파일이 끝난 뒤 다음) — 동시에 읽다 앞 것을 버리지 않는다 */
+  let queue: Promise<void> = Promise.resolve();
+  const working = () => st.working.length > 0;
+  const finish = (w: Working) => {
+    st.working = st.working.filter((x) => x !== w);
+  };
   /** 자료 읽기를 지금 쓸 수 없다(AI 스위치 꺼짐 · 서버 판 꺼짐) — 읽기 · 되묻기 단추를 그리지도 받지도 않는다 */
   const closed = () => st.aiOff || st.level === 'off';
 
@@ -419,8 +434,6 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   function showFileError(message: string): void {
     // 옛 화면(하나만)은 지금처럼 고른 것을 비우고, 여러 파일 화면은 고른 목록을 둔다
     if (rules() === 'old') st.items = [];
-    st.picking = null;
-    st.converting = false;
     st.busy = false;
     st.fileError = message;
     host.draw('[data-mf-pick-file]');
@@ -434,6 +447,11 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       replacing = undefined;
     } else st.items = [...st.items, c];
   }
+
+  const isHeic = (f: File): boolean => {
+    const p = pickFile(f);
+    return p.kind === 'bad' && p.code === 'heic';
+  };
 
   /**
    * 아이폰 HEIC 를 이 기기에서 올릴 수 있는 사진(WebP · JPG)으로 바꾼다 — 브라우저가 HEIC 를 열 수 있을 때만(아이폰 · 맥 사파리).
@@ -449,24 +467,49 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     }
   }
 
-  async function choose(picked: File): Promise<void> {
+  /** 고른 파일들을 차례에 세운다. 여러 개면 앞 파일이 막힌 곳에서 멈추고 그 까닭을 보인다 */
+  function chooseAll(files: readonly File[]): void {
+    const jobs = files.map((f) => ({ f, w: { name: f.name, heic: isHeic(f) } }));
+    const waiting = working();
+    st.working = [...st.working, ...jobs.map((j) => j.w)];
+    // 앞 파일을 기다려야 하면 이 파일도 기다리는 중임을 바로 보인다
+    if (waiting) host.draw();
+    queue = queue.then(async () => {
+      for (const { f, w } of jobs) {
+        const before = st.items.length;
+        try {
+          await choose(f, w);
+        } catch {
+          finish(w);
+          showFileError(MF_TEXT.fileUnread);
+        }
+        finish(w);
+        if (st.items.length === before && st.fileError) break;
+      }
+      const rest = jobs.filter((j) => st.working.includes(j.w));
+      if (!rest.length) return;
+      for (const j of rest) finish(j.w);
+      host.draw('[data-mf-pick-file]');
+    });
+  }
+
+  async function choose(picked: File, job: Working): Promise<void> {
     st.error = '';
     st.fileError = '';
     replacing = rules() === 'old' ? st.items[0]?.name : undefined;
     let f = picked;
     let p = pickFile(f);
     let note: string | undefined;
+    /** 끝(못 읽음): 하는 중에서 빼고 까닭을 보인다 */
+    const fail = (message: string) => {
+      finish(job);
+      showFileError(message);
+    };
     if (p.kind === 'bad' && p.code === 'heic') {
-      if (f.size > MF_LIMITS.fileBytes) return showFileError(MF_TEXT.tooBig);
-      // 워드 · PDF 처럼 하는 중임을 보이고 [자료 읽기]를 막는다 — 바꾸는 사이 읽으면 이 사진이 말없이 빠진다(PR 340 채점 −2).
-      // 고르기 단추도 막아 다른 파일이 끼어들지 않게 한다
-      st.picking = f.name;
-      st.converting = true;
+      if (f.size > MF_LIMITS.fileBytes) return fail(MF_TEXT.tooBig);
       host.draw();
       announcer.textContent = MF_TEXT.heicPicking(f.name);
       const photo = await heicPhoto(f);
-      st.picking = null;
-      st.converting = false;
       // 바꾸는 사이 AI 가 꺼졌으면 꺼짐 화면 그대로
       if (closed()) return;
       if (photo) {
@@ -475,47 +518,38 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
         note = MF_TEXT.heicDone;
       }
     }
-    if (p.kind === 'bad') return showFileError(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : p.code === 'heic' ? MF_TEXT.heic : MF_TEXT.badType);
+    if (p.kind === 'bad') return fail(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : p.code === 'heic' ? MF_TEXT.heic : MF_TEXT.badType);
     if (rules() === 'new') {
       const block = addBlock(st.items, p.kind, Boolean(st.memo.trim()), 'new');
-      if (block) return showFileError(MF_FILES_TEXT[block]);
+      if (block) return fail(MF_FILES_TEXT[block]);
     }
     const id = `mf${++seq}`;
     if (p.kind === 'txt') {
       // 텍스트: 글자 깨짐 없이(BOM · UTF-8 · UTF-16 · CP949 — ../text-decode.ts). 모르면 읽지 않고 쉬운 안내. 상한은 워드와 같다
       const r = decodeText(new Uint8Array(await f.arrayBuffer()));
-      if (!r.ok) return showFileError(TEXT_DECODE_MESSAGE[r.code]);
+      if (!r.ok) return fail(TEXT_DECODE_MESSAGE[r.code]);
       const max = limit();
       const c = cutText(r.text, max);
       if (rules() === 'old') st.items = [];
       add({ id, name: f.name, size: f.size, kind: 'txt', file: f, text: c.text, note: MF_TEXT.txtRead(ENCODING_LABEL[r.encoding], c.length, c.cut, max) });
     } else if (p.kind === 'docx' || p.kind === 'hwp') {
-      // 읽는 중 표시(뽑기는 일꾼 스레드 — 화면이 굳지 않는다). 그 사이 다른 파일을 고르면 앞 결과는 버린다
-      const token = ++pickSeq;
+      // 읽는 중 표시(뽑기는 일꾼 스레드 — 화면이 굳지 않는다). 그 사이 고른 파일은 이 파일이 끝난 뒤 이어서 읽는다
       if (rules() === 'old') st.items = [];
-      st.picking = f.name;
       host.draw();
       announcer.textContent = MF_TEXT.picking(f.name);
       const bytes = new Uint8Array(await f.arrayBuffer());
       const max = limit();
       const wide = max === MF_LIMITS.docx ? undefined : max;
-      const stale = () => token !== pickSeq;
-      const failed = (message: string) => {
-        if (!stale()) showFileError(message);
-      };
       // 이름은 .docx 인데 속은 한글(또는 그 반대)인 파일도 앞머리로 다시 고른다
       const doc = p.kind === 'docx' ? await runExtract('docx', bytes, undefined, wide) : null;
-      if (doc === 'timeout') return failed(MF_TEXT.tooComplex);
+      if (doc === 'timeout') return fail(MF_TEXT.tooComplex);
       const docIsHangul = doc && !doc.ok && (doc.code === 'unsupported_hwp' || doc.code === 'unsupported_ole2');
       const hwp = p.kind === 'hwp' || docIsHangul ? await runExtract('hwp', bytes, undefined, wide) : null;
-      if (hwp === 'timeout') return failed(MF_TEXT.tooComplex);
-      if (stale()) return;
+      if (hwp === 'timeout') return fail(MF_TEXT.tooComplex);
       // 문서 속 그림(사진 후보): 글자를 읽은 형식으로 꺼낸다(AI 에 보내지 않음)
       const picsOf = async (format: 'docx' | 'hwpx' | 'hwp') => extractDocImages(bytes, format);
-      st.picking = null;
       if (hwp?.ok) {
         const pics = await picsOf(hwp.format);
-        if (stale()) return;
         add({
           pics,
           id,
@@ -532,33 +566,28 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       } else if (hwp && p.kind === 'hwp') {
         // 한글이라 했는데 속이 워드면 워드로 읽는다
         const asDoc = hwp.code === 'not_hwp' ? await runExtract('docx', bytes, undefined, wide) : null;
-        if (asDoc === 'timeout') return failed(MF_TEXT.tooComplex);
-        if (!asDoc?.ok) return failed(HWP_ERROR_TEXT[hwp.code] ?? MF_TEXT.hwp);
+        if (asDoc === 'timeout') return fail(MF_TEXT.tooComplex);
+        if (!asDoc?.ok) return fail(HWP_ERROR_TEXT[hwp.code] ?? MF_TEXT.hwp);
         const pics = await picsOf('docx');
-        if (stale()) return;
         add({ ...docxChosen(id, f, asDoc.text, asDoc.stats, asDoc.warnings, max), pics });
       } else if (doc && !doc.ok) {
-        return failed(hwp && hwp.code !== 'not_hwp' ? HWP_ERROR_TEXT[hwp.code] : (DOC_ERROR_TEXT[doc.code] ?? doc.message));
+        return fail(hwp && hwp.code !== 'not_hwp' ? HWP_ERROR_TEXT[hwp.code] : (DOC_ERROR_TEXT[doc.code] ?? doc.message));
       } else if (doc?.ok) {
         const pics = await picsOf('docx');
-        if (stale()) return;
         add({ ...docxChosen(id, f, doc.text, doc.stats, doc.warnings, max), pics });
       }
     } else if (p.kind === 'pdf') {
       // PDF 속 그림(사진 후보 — ../pdf-images.ts): PDF 는 그대로 통째로 AI 가 읽고, 꺼낸 그림은 AI 에 다시 보내지 않는다
-      const token = ++pickSeq;
       if (rules() === 'old') st.items = [];
-      st.picking = f.name;
       host.draw();
       announcer.textContent = MF_TEXT.picking(f.name);
       const { extractPdfImages } = await import('../pdf-images');
       const pics = await extractPdfImages(new Uint8Array(await f.arrayBuffer()));
-      if (token !== pickSeq) return;
-      st.picking = null;
       add({ id, name: f.name, size: f.size, kind: 'pdf', file: f, pics });
     } else {
       add({ id, name: f.name, size: f.size, kind: p.kind, file: f, ...(note ? { note } : {}) });
     }
+    finish(job);
     st.asks = [];
     st.before = st.before === 'open' ? 'none' : st.before;
     host.draw(`[data-mf-item="${st.items.length - 1}"] [data-mf-drop]`);
@@ -699,6 +728,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
                 },
                 gatePics(),
                 st.items.some((c) => c.kind === 'pdf'),
+                working(),
               )
             : null,
         ].filter((x): x is HTMLElement => x !== null),
@@ -753,8 +783,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       h(
         'div',
         { class: 'adm-form__actions' },
-        h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-mf-before-send': '', 'data-mf-busy': '', disabled: Boolean(st.picking), onclick: () => void beforeDone(true) }, MF_ASK_TEXT.send),
-        h('button', { type: 'button', class: 'adm-btn', 'data-mf-before-skip': '', 'data-mf-busy': '', disabled: Boolean(st.picking), onclick: () => void beforeDone(false) }, MF_ASK_TEXT.skip),
+        h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-mf-before-send': '', 'data-mf-busy': '', disabled: working(), onclick: () => void beforeDone(true) }, MF_ASK_TEXT.send),
+        h('button', { type: 'button', class: 'adm-btn', 'data-mf-before-skip': '', 'data-mf-busy': '', disabled: working(), onclick: () => void beforeDone(false) }, MF_ASK_TEXT.skip),
       ),
     );
     return box;
@@ -763,7 +793,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   /** 되묻기 끝(한 번만): 넣은 값은 보낼 글 끝에 "날짜: …" 줄로 */
   async function beforeDone(useValues: boolean): Promise<void> {
     // 늦은 꺼짐 응답 뒤(PR #251 채점 권고 #2): 보내지 않고, 적은 답도 지우지 않는다
-    if (st.busy || st.picking || closed()) return;
+    if (st.busy || working() || closed()) return;
     if (!useValues) st.beforeValues = {};
     st.before = 'done';
     return read();
@@ -900,18 +930,13 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       multiple: wide,
       'data-mf-photo': '',
     });
-    const onPick = (input: HTMLInputElement) => async () => {
+    const onPick = (input: HTMLInputElement) => () => {
       const files = [...(input.files ?? [])];
       input.value = '';
-      // 여러 개를 고르면 차례대로(앞 파일이 막히면 거기서 멈추고 그 까닭을 보인다)
-      for (const f of rules() === 'new' ? files : files.slice(0, 1)) {
-        const before = st.items.length;
-        await choose(f);
-        if (st.items.length === before && st.fileError) break;
-      }
+      chooseAll(rules() === 'new' ? files : files.slice(0, 1));
     };
-    fileInput.addEventListener('change', () => void onPick(fileInput)());
-    photoInput.addEventListener('change', () => void onPick(photoInput)());
+    fileInput.addEventListener('change', onPick(fileInput));
+    photoInput.addEventListener('change', onPick(photoInput));
     const files = filesOf(st.items).length;
     const levelLine =
       st.level === 'old'
@@ -930,17 +955,17 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
           h(
             'div',
             { class: 'adm-form__actions adm-mf-btns' },
-            h('button', { type: 'button', class: 'adm-btn', 'data-mf-pick-file': '', disabled: st.converting, onclick: () => fileInput.click() }, wide && hasItems ? `${MF_TEXT.file}(${MF_FILES_TEXT.more})` : MF_TEXT.file),
-            h('button', { type: 'button', class: 'adm-btn', 'data-mf-pick-photo': '', disabled: st.converting, onclick: () => photoInput.click() }, MF_TEXT.photo),
+            h('button', { type: 'button', class: 'adm-btn', 'data-mf-pick-file': '', disabled: st.working.some((w) => w.heic), onclick: () => fileInput.click() }, wide && hasItems ? `${MF_TEXT.file}(${MF_FILES_TEXT.more})` : MF_TEXT.file),
+            h('button', { type: 'button', class: 'adm-btn', 'data-mf-pick-photo': '', disabled: st.working.some((w) => w.heic), onclick: () => photoInput.click() }, MF_TEXT.photo),
           ),
           fileInput,
           photoInput,
           h('p', { class: 'adm-help', 'data-mf-file-help': '' }, MF_TEXT.fileHelp),
           levelLine,
           h('p', { class: 'adm-mf-warn', 'data-mf-privacy': '' }, `PDF · 사진: ${MF_TEXT.privacy}.`),
-          st.picking ? h('div', { class: 'adm-mf-chosen', 'data-mf-picking': '' }, h('p', { role: 'status' }, (st.converting ? MF_TEXT.heicPicking : MF_TEXT.picking)(st.picking))) : null,
+          ...st.working.map((w) => h('div', { class: 'adm-mf-chosen', 'data-mf-picking': '' }, h('p', { role: 'status' }, (w.heic ? MF_TEXT.heicPicking : MF_TEXT.picking)(w.name)))),
           st.fileError ? h('p', { class: 'adm-form__error', role: 'alert', 'data-mf-file-error': '' }, st.fileError) : null,
-          ...(st.picking && rules() === 'old' ? [] : st.items.map((c, i) => itemRow(c, i))),
+          ...(working() && rules() === 'old' ? [] : st.items.map((c, i) => itemRow(c, i))),
         ),
         memoField(),
         rules() === 'old' && hasItems && st.memo.trim() ? h('p', { class: 'adm-help', 'data-mf-both': '' }, MF_TEXT.memoAndFile) : null,
@@ -972,7 +997,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
               'data-mf-busy': '',
               // 이름 물음이 답을 기다리는 동안 옅게(누르면 "먼저 답해 주세요" — ../ask-hold.ts)
               ...(st.before === 'open' ? {} : { [HOLD_PRIMARY]: '' }),
-              disabled: st.busy || Boolean(st.picking) || st.before === 'open',
+              disabled: st.busy || working() || st.before === 'open',
               // 막힌 까닭을 읽게: 위 되묻기 상자 안내([넣고 읽기] · [이대로 읽기])와 잇는다
               'aria-describedby': st.before === 'open' ? 'mf-before-help' : undefined,
               onclick: () => void read(),
@@ -1013,7 +1038,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
 
   async function read(): Promise<void> {
     // 파일을 읽거나 바꾸는 중에는 어느 단추로도(되묻기 [넣고 읽기] 포함) 읽기를 시작하지 않는다
-    if (st.busy || st.picking || closed()) return;
+    if (st.busy || working() || closed()) return;
     st.error = '';
     if (isGated(st.kindHint)) {
       // 수업 살펴보기 · 학습노트: 보내지 않는다(사진 얼굴 가리기가 있는 글 만들기로)

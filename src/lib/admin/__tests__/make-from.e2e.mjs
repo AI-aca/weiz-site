@@ -1385,6 +1385,78 @@ for (const width of [360, 1280]) {
   });
 }
 
+/** 이름에 맞는 파일만 여는 것을 멈춰 둔다: __go('heic') · __go('docx') 로 놓는다 */
+const stallPicks = (page) =>
+  page.addInitScript(() => {
+    const gates = {};
+    const gate = (k) => (gates[k] ??= (() => { let go; const p = new Promise((r) => (go = r)); return { p, go }; })());
+    window.__go = (k) => gate(k).go();
+    const bitmap = window.createImageBitmap.bind(window);
+    window.createImageBitmap = async (src, ...a) => {
+      if (src instanceof File && /\.heic$/i.test(src.name)) await gate('heic').p;
+      return bitmap(src, ...a);
+    };
+    const buf = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = async function () {
+      if (this instanceof File && /느린.*\.docx$/i.test(this.name)) await gate('docx').p;
+      return buf.call(this);
+    };
+  });
+
+for (const width of [360, 1280]) {
+  test(`${width}px 아이폰 HEIC 를 바꾸는 중에 수업 살펴보기로 넘기기: 끝날 때까지 막고 까닭을 보임 → 끝나면 사진 후보로 넘어가 얼굴 가리기를 거친다(PR 340 증분 채점 −1)`, async () => {
+    const page = await newPage(width);
+    await stallPicks(page);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn({ build: true }) } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    await page.locator('[data-mf-hint]').selectOption('class_look');
+    await page.getByLabel('메모 붙여넣기').fill('[가짜] 자석으로 철가루 무늬를 보았습니다.');
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 수업.heic', mimeType: 'image/heic', buffer: await photo() });
+    await page.locator('[data-mf-picking]').waitFor();
+    const go = page.locator('[data-mf-gate-go]');
+    assert.ok(await go.isDisabled(), '바꾸는 중에 넘기는 단추가 눌림');
+    assert.match(await page.locator('[data-mf-gate-wait]').textContent(), /끝나면 이 단추를 누를 수 있습니다/);
+    await checkScreen(page, `① 관문 기다림 ${width}`, width);
+    await shot(page, `65-gate-wait-${width}.png`);
+    await page.evaluate(() => window.__go('heic'));
+    await page.locator('[data-mf-chosen="image"]').waitFor();
+    assert.equal(await page.locator('[data-mf-gate-wait]').count(), 0);
+    await go.click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.match(await page.locator('[data-write-handoff-note]').textContent(), /사진 후보 1장은 사진 칸 위에서 고르면 장마다 얼굴 가리기를 거쳐 올라갑니다/);
+    assert.equal(log.filter((r) => r.table === 'storage').length, 0, '가리기 전에 올림');
+  });
+
+  test(`${width}px 워드를 읽는 중에 HEIC · 다른 워드를 고름: 모두 끝날 때까지 [자료 읽기]가 막히고 셋 다 고른 차례로 들어가 사진까지 보낸다(PR 340 증분 채점 −1)`, async () => {
+    const page = await newPage(width);
+    await stallPicks(page);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    const file = page.locator('[data-mf-file]');
+    await file.setInputFiles({ name: '[가짜] 느린 안내.docx', mimeType: DOCX_MIME, buffer: DOCX });
+    await page.locator('[data-mf-picking]').first().waitFor();
+    await file.setInputFiles({ name: '[가짜] 사진.heic', mimeType: 'image/heic', buffer: await photo() });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.__go('docx'));
+    await page.locator('[data-mf-chosen="docx"]').first().waitFor();
+    assert.ok(await page.locator('[data-mf-read]').isDisabled(), '사진을 바꾸는 중인데 [자료 읽기]가 열림');
+    assert.match(await page.locator('[data-mf-picking]').textContent(), /사진\.heic 사진을 올릴 수 있게 바꾸는 중/);
+    await file.setInputFiles({ name: '[가짜] 둘째.docx', mimeType: DOCX_MIME, buffer: DOCX });
+    assert.equal(await page.locator('[data-mf-picking]').count(), 2, '기다리는 파일도 보임');
+    await checkScreen(page, `① 여러 파일 기다림 ${width}`, width);
+    await page.evaluate(() => window.__go('heic'));
+    await page.waitForFunction(() => document.querySelectorAll('[data-mf-item]').length === 3);
+    assert.deepEqual(await page.locator('[data-mf-item]').evaluateAll((els) => els.map((e) => e.dataset.mfChosen)), ['docx', 'image', 'docx']);
+    assert.equal(await page.locator('[data-mf-picking]').count(), 0);
+    await readOn(page);
+    await stage(page, 'kind');
+    const sent = fnCalls(log)[0].body;
+    assert.equal((sent.files ?? [sent.file]).filter(Boolean).length, 1, '사진이 빠짐');
+  });
+}
+
 /** 소식지로 본 응답에 일정을 바꿔 넣는다(값 칸 모양은 서버 결과와 같게) */
 function nlFn(dates) {
   const real = suggestFn('newsletter');

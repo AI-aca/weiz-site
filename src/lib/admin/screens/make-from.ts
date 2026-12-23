@@ -1553,6 +1553,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
    * 사진 · 문서 속 그림 → 사진 후보(고른 장만 장마다 얼굴 가리기 — write.ts docPhotoBox · photos.addFiles mask). 필수 한 줄은 그 화면이 묻는다.
    */
   async function passLook(t: MfGated, after: boolean): Promise<void> {
+    // 읽기 전 길: 고른 파일이 아직 읽히거나 바뀌는 중이면 넘기지 않는다(말없이 빠지지 않게)
+    if (!after && st.working.length) return;
     if (!keepAsk()) return;
     let src = '';
     if (after) src = passSource(curAll(), st.sent, st.done?.passed ?? false);
