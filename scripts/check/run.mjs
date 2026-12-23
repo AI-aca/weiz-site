@@ -17,6 +17,7 @@ import { isJosaParenTarget, rules } from './rules.mjs';
 import { BUDGET, BUDGET_WARN_RATIO, budgetWarnings, checkBudget } from './budget.mjs';
 import { checkPrivateNames } from './private-names.mjs';
 import { checkHiddenCenters } from './hidden-centers.mjs';
+import { checkHeaders } from './headers.mjs';
 import { checkSharedCopies, SHARED_COPY_FILES } from './shared-copy.mjs';
 import { checkEncoding, ENCODING_ROOTS, isEncodingTarget } from './encoding.mjs';
 import { isRemovedFeaturesTarget } from './removed-features.mjs';
@@ -127,6 +128,13 @@ if (hasDist) {
     count += 1;
     console.error(`dist${f.file}  [hidden-center-dist] ${f.message}`);
   }
+  // 배포 응답 머리(dist/_headers — /_covers/ 1년 immutable · /fonts/ 하루, 마지막 점검 1223b N1)
+  const hdr = await checkHeaders(path.join(ROOT, 'dist'));
+  for (const f of hdr.findings) {
+    count += 1;
+    console.error(`dist${f.file}  [headers-dist] ${f.message}`);
+  }
+  budgetNote += `, 응답 머리 검사: 작은 판 ${hdr.covers}개`;
   budgetNote += `, 감춘 센터 검사: ${hid.hidden.length ? hid.hidden.join(' · ') : '없음'}${hid.skipped ? '(센터 페이지 없음 — 건너뜀)' : ''}`;
   budgetNote += `, 실명 길 검사: 방문자 페이지 ${priv.pages}개 · 스크립트 ${priv.scripts}개, 성능 예산:`;
   budgetNote += ` 첫 화면 JS 최대 ${(maxJs / 1024).toFixed(1)}/${BUDGET.firstScreenJsGzip / 1024}KB gzip · preload 글꼴 최대 ${(maxFont / 1024).toFixed(1)}/${BUDGET.preloadFontBytes / 1024}KB · 첫 화면 이미지 최대 ${(maxImage / 1024).toFixed(1)}/${BUDGET.firstScreenImageBytes / 1024}KB · 렌더를 막는 CSS 최대 ${(maxCss / 1024).toFixed(1)}/${BUDGET.renderBlockingCssGzip / 1024}KB gzip`;
