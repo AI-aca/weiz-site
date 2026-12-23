@@ -28,10 +28,22 @@ export const WS_NOTE = '/__screen-trial/ws-blocked';
  *   - 쪽 · 워커 모두: Worker · SharedWorker 를 감싸 새 워커 첫 줄에 이 글을 넣는다(워커 안에서 만든 워커도 — PR 331 채점 −1).
  * 대역은 서버에 잇지 않고, 알림 길(o.note)로 종류(k: ws | stream) · 워커 안인지(w) · 주소(origin + 길만 — 뒤 값은 보내지 않음)를 알린 뒤
  * 닫힘(WebSocket 은 close 1008, WebSocketStream 은 opened · closed 거절)을 낸다. 원래 워커 글은 그 다음에 그대로 불러 돈다.
+ * PR 333 채점 −1 로 더한 것:
+ *   - iframe: 방금 붙인 about:blank iframe 에는 첫 줄 글이 아직 들지 않는다 — contentWindow · contentDocument 를 처음 읽을 때,
+ *     그리고 마디를 붙이는 순간(appendChild · append · innerHTML 등 — window.frames 로 바로 쓰는 길) 그 창에도 이 함수를 부른다(o.win).
+ *   - SharedWorker(와 그 안 워커): 그 안의 요청은 문지기 길을 지나지 않아 알림이 기록되지 않았다 — BroadcastChannel(같은 출처)로 쪽에 넘기고
+ *     쪽이 알림 길로 보낸다(o.relay). 쪽 · 창이 여럿이면 여럿이 보내므로 알림마다 id 를 붙여 문지기가 한 번만 적는다.
  */
 function guardSockets(o) {
-  const g = self;
-  const base = o.base ?? g.location.href;
+  const g = o.win ?? self;
+  if (g.__screenTrialGuard) return;
+  try {
+    Object.defineProperty(g, '__screenTrialGuard', { value: true });
+  } catch (e) {
+    void e;
+  }
+  const RELAY = '__screen-trial-ws';
+  const base = o.base ?? g.document?.baseURI ?? g.location.href;
   const note = new URL(o.note, base).href;
   const say = (k, raw) => {
     let p = String(raw);
@@ -41,8 +53,25 @@ function guardSockets(o) {
     } catch (e) {
       void e;
     }
-    return { p, sent: fetch(`${note}?k=${k}&w=${o.worker ? 1 : 0}&u=${encodeURIComponent(p)}`).catch(() => {}) };
+    const q = `${note}?k=${k}&w=${o.worker ? 1 : 0}&u=${encodeURIComponent(p)}&id=${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+    if (!o.relay) return { p, sent: fetch(q).catch(() => {}) };
+    try {
+      const c = new BroadcastChannel(RELAY);
+      c.postMessage({ q });
+      c.close();
+    } catch (e) {
+      void e;
+    }
+    return { p, sent: new Promise((res) => setTimeout(res, 50)) };
   };
+  // 쪽(맨 위 창 — 붙인 iframe 창은 빼고): SharedWorker 쪽 알림을 받아 알림 길로 보낸다
+  if (!o.worker && !o.win && typeof BroadcastChannel === 'function') {
+    const c = new BroadcastChannel(RELAY);
+    c.onmessage = (e) => {
+      const q = e?.data?.q;
+      if (typeof q === 'string' && q.startsWith(`${note}?`)) fetch(q).catch(() => {});
+    };
+  }
   if (o.worker) {
     class W extends EventTarget {
       constructor(u) {
@@ -83,20 +112,82 @@ function guardSockets(o) {
     close() {}
   };
   const js = (s) => URL.createObjectURL(new Blob([s], { type: 'text/javascript' }));
-  const wrap = (Real) =>
+  const wrap = (Real, shared) =>
     Real &&
     new Proxy(Real, {
       construct(T, [url, opts]) {
         const u = new URL(url, base).href;
         const mod = typeof opts === 'object' && opts?.type === 'module';
-        const pre = `(${guardSockets.toString()})(${JSON.stringify({ note, base: u, worker: true })});`;
+        const pre = `(${guardSockets.toString()})(${JSON.stringify({ note, base: u, worker: true, relay: !!(o.relay || shared) })});`;
         // 모듈 워커: 정적 import 두 줄(대역 → 원래 글, 차례대로 돈다 — await import 는 첫 메시지를 놓친다). 보통 워커: 대역 뒤 importScripts
         const body = mod ? `import ${JSON.stringify(js(pre))};\nimport ${JSON.stringify(u)};` : `${pre}\nimportScripts(${JSON.stringify(u)});`;
         return new T(js(body), opts);
       },
     });
-  if (g.Worker) g.Worker = wrap(g.Worker);
-  if (g.SharedWorker) g.SharedWorker = wrap(g.SharedWorker);
+  if (g.Worker) g.Worker = wrap(g.Worker, false);
+  if (g.SharedWorker) g.SharedWorker = wrap(g.SharedWorker, true);
+  // iframe 창(쪽 · 붙인 창 — 워커에는 없다)
+  if (!g.HTMLIFrameElement) return;
+  const arm = (w) => {
+    try {
+      if (w && w !== g && !w.__screenTrialGuard) guardSockets({ note, base: null, worker: false, win: w });
+    } catch (e) {
+      void e; // 다른 출처 창은 읽지 못한다(그 창은 제 쪽 첫 줄 글이 막는다)
+    }
+  };
+  const IF = g.HTMLIFrameElement.prototype;
+  for (const k of ['contentWindow', 'contentDocument']) {
+    const d = Object.getOwnPropertyDescriptor(IF, k);
+    if (!d?.get) continue;
+    Object.defineProperty(IF, k, {
+      ...d,
+      get() {
+        const v = d.get.call(this);
+        arm(k === 'contentWindow' ? v : v?.defaultView);
+        return v;
+      },
+    });
+  }
+  // 붙이는 순간: 넣는 마디(조각이면 붙기 전에 미리) 안의 iframe 들을 붙인 뒤 곧바로
+  const frames = (n) => (n && typeof n === 'object' && n.nodeType ? (n.nodeType === 1 && n.localName === 'iframe' ? [n] : n.querySelectorAll ? [...n.querySelectorAll('iframe')] : []) : []);
+  const armAll = (list) => {
+    for (const f of list) arm(f.contentWindow);
+  };
+  const hook = (proto, name, pick) => {
+    const f = proto?.[name];
+    if (typeof f !== 'function') return;
+    proto[name] = function (...a) {
+      const list = pick(a).flatMap(frames);
+      const r = f.apply(this, a);
+      armAll(list);
+      return r;
+    };
+  };
+  for (const name of ['appendChild', 'insertBefore', 'replaceChild']) hook(g.Node.prototype, name, (a) => [a[0]]);
+  for (const proto of [g.Element.prototype, g.DocumentFragment.prototype, g.Document.prototype])
+    for (const name of ['append', 'prepend', 'after', 'before', 'replaceWith', 'replaceChildren']) if (Object.prototype.hasOwnProperty.call(proto, name)) hook(proto, name, (a) => a);
+  hook(g.Element.prototype, 'insertAdjacentElement', (a) => [a[1]]);
+  // 글로 붙이는 길(innerHTML · outerHTML · insertAdjacentHTML): 붙인 뒤 그 자리를 훑는다
+  const after = (el) => armAll(frames(el?.parentNode ?? el).concat(frames(el)));
+  const ia = g.Element.prototype.insertAdjacentHTML;
+  if (typeof ia === 'function')
+    g.Element.prototype.insertAdjacentHTML = function (...a) {
+      const r = ia.apply(this, a);
+      after(this);
+      return r;
+    };
+  for (const k of ['innerHTML', 'outerHTML']) {
+    const d = Object.getOwnPropertyDescriptor(g.Element.prototype, k);
+    if (!d?.set) continue;
+    Object.defineProperty(g.Element.prototype, k, {
+      ...d,
+      set(v) {
+        const parent = this.parentNode;
+        d.set.call(this, v);
+        after(k === 'outerHTML' ? parent : this);
+      },
+    });
+  }
 }
 
 /**
@@ -108,6 +199,8 @@ export async function installGate(page, o) {
   const context = page.context();
   const state = { flow: null, rec: null, made: new Set(), blocked: [] };
   const secrets = o.secrets ?? [];
+  /** 이미 적은 웹소켓 막음 알림(id) */
+  const seenNotes = new Set();
   /** 이미 문을 지난 요청(연 쪽의 문 → 가짜 응답으로 넘긴 뒤 문맥의 문에서 다시 세지 않게) */
   const passed = new WeakSet();
   /** 아직 끝나지 않은 서버 함수 처리(화면이 끊어도 서버 답을 기다린다) */
@@ -171,6 +264,10 @@ export async function installGate(page, o) {
     passed.add(req);
     const u = new URL(req.url());
     if (u.origin === o.site && u.pathname === WS_NOTE) {
+      // SharedWorker 알림은 쪽 · 창마다 한 번씩 올 수 있다 — id 로 한 번만
+      const id = u.searchParams.get('id');
+      if (id && seenNotes.has(id)) return route.fulfill({ status: 204, body: '' });
+      if (id) seenNotes.add(id);
       blockWs(u.searchParams.get('u') ?? '', u.searchParams.get('w') === '1' ? '워커 ' : '', u.searchParams.get('k') === 'stream');
       return route.fulfill({ status: 204, body: '' });
     }
