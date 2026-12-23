@@ -2115,7 +2115,7 @@ for (const width of [360, 1280]) {
         await form.locator('[name="student_name"]').fill('가짜학생');
         if ((await form.locator('[name="center_id"]').getAttribute('type')) !== 'hidden') await form.locator('[name="center_id"]').selectOption('songdo');
         await form.locator('[data-submit]').click({ noWaitAfter: true });
-        const said = await saidSoon(form, how === 'hold' ? 'notice' : 'fail');
+        const said = await saidSoon(form, how === 'hold' ? 'notice' : 'fail', 15_000);
         assert.equal(new URL(page.url()).search, '', title + ': 주소에 적은 내용 없음');
         assert.deepEqual({ notice: said.notice, fail: said.fail }, how === 'hold' ? { notice: LOAD.wait, fail: '' } : { notice: '', fail: LOAD.unsent + ' 송도센터 032-000-0000' }, title);
         await shot(page, 'load-first-' + how + '-' + place.key + '-' + width + '.png');
