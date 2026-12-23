@@ -218,6 +218,13 @@ export const CLASS_OPEN_TIME_RULE =
 export const NOTICE_TIME_RULE =
   '2. 날짜 · 요일 · 시간을 쓰지 않는다. "월요일", "주말", "평일", "매주", "오전", "오후", "저녁", "오늘", "이번 주", "다음 달", "올해", "방학", "개강", "종강"은 메모에 그 글자가 없으면 쓰지 않는다. 메모에 적힌 기간 · 때(예: "겨울방학 동안", "방학 중에도", "지난 학기")는 빼거나 "잠시" · "당분간"으로 바꾸지 말고 메모에 적힌 그대로 쓴다. 언제부터 언제까지인지가 메모에 있으면 글에서도 알 수 있어야 한다.';
 
+/**
+ * 일반 공지 · 설명회의 숫자 규칙(1번) 예외 — 메모에 적힌 장소 · 순서 말(자료로 만들기 F14 와 같은 규칙, ai-guard allowInputNumbers 단위와 같음).
+ * 메모 "3층 대강의실"의 "3층"이 빠지면 방문자가 다른 곳으로 간다.
+ */
+export const NOTICE_PLACE_RULE =
+  '단, 메모에 적힌 장소 · 순서 말(층 · 호 · 호실 · 관 · 동 · 번째 · 부 — 예: "3층 세미나실" · "두 번째 방" · "2부")은 메모에 적힌 글자 그대로 쓴다. "위층" · "안쪽 방" 같은 다른 말로 바꾸거나 빼지 않는다. 사람 수 · 금액 · 횟수 · 날짜 · 시각은 이 예외가 아니다.';
+
 /** system_instruction 글. 첫 줄은 PROMPT_MARKER. */
 export function systemInstruction(template: MaskedRequest['data']['template']): string {
   if (template === 'admission_info') return admissionInstruction();
@@ -227,7 +234,7 @@ export function systemInstruction(template: MaskedRequest['data']['template']): 
     TEMPLATE_TASK[template],
     '',
     '[반드시 지킬 것 — 하나라도 어기면 문장 전체를 버린다]',
-    '1. 숫자를 쓰지 않는다. 아라비아 숫자 · 한자 숫자 · 한글로 쓴 수("한 번", "두 반", "삼월", "첫째")도 쓰지 않는다.',
+    `1. 숫자를 쓰지 않는다. 아라비아 숫자 · 한자 숫자 · 한글로 쓴 수("한 번", "두 반", "삼월", "첫째")도 쓰지 않는다.${template === 'general_notice' || template === 'event_notice' ? ` ${NOTICE_PLACE_RULE}` : ''}`,
     template === 'class_open'
       ? CLASS_OPEN_TIME_RULE
       : template === 'general_notice' || template === 'event_notice'

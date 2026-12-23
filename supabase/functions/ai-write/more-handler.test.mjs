@@ -275,7 +275,7 @@ test('일반 공지(서버 handle): 반말이 틀림없는 끝("~했어 · ~했�
 });
 
 test('지시: 공지 틀(일반 공지 · 설명회·간담회)에 양해 · 부탁 말끝 — "~해 주세요"(양해도 "양해해 주세요", PR 307 과 같은 한 줄), "~부탁드립니다 · ~해 주시기 바랍니다"로 끝내지 않는다, 지시 판 2026-12-22-d', () => {
-  assert.equal(PROMPT_VERSION, 'ai-write-2026-12-23-a');
+  assert.equal(PROMPT_VERSION, 'ai-write-2026-12-23-b');
   for (const t of ['general_notice', 'event_notice']) {
     const sys = systemInstruction(t);
     assert.match(sys, /양해나 부탁을 구하는 문장은 "~해 주세요"/, `${t}: 말끝 지시 없음`);
