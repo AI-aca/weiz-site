@@ -82,6 +82,38 @@
   cursor: default;
 }
 
+/*
+ * 창을 닫은 뒤 쪽 위 알림(modal.ts closeNow — 적던 예약 양식을 보내지 않고 닫음, 알려진 한계 L6). 휴대폰 아래 막대(--bottombar-h) 위에 겹쳐 두고
+ * 6초 뒤 비운다. 비어 있으면 감춘다. 움직임 없음. 누르기를 막지 않는다.
+ */
+.pmodal-toast:empty {
+  display: none;
+}
+
+.pmodal-toast {
+  position: fixed;
+  bottom: calc(var(--bottombar-h) + 12px + env(safe-area-inset-bottom));
+  left: 50%;
+  z-index: 60;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--c-ink);
+  color: var(--c-on-dark);
+  font-size: 14px;
+  line-height: 1.5;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+@media (min-width: 1024px) {
+  .pmodal-toast {
+    bottom: 24px;
+  }
+}
+
 .pmodal__note:empty {
   display: none;
 }
