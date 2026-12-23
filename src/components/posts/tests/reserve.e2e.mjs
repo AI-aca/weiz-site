@@ -1967,10 +1967,9 @@ test('예약: 인터넷이 끊긴 줄 이미 알면 내보내지 않고 지금�
     const { page, form, context, posts } = await openFive(place, 'test', {}, {});
     await context.setOffline(true);
     await form.locator('[data-submit]').click();
-    // 실패 안내든 접수 완료든 먼저 뜨는 쪽을 기다린다 — 내보내는 코드는 시간 초과가 아니라 아래 단언으로 떨어진다
-    await page.locator('[data-submit-error]:not([hidden]), [data-booking-result]:not([hidden])').first().waitFor({ timeout: STALL_WAIT_MS });
-    assert.equal(posts.length, 0, place.name + ': 나가지 않음');
-    assert.equal(await form.locator('[data-submit-error]').isVisible(), true, place.name + ': 실패 안내');
+    // 끊긴 줄 모르고 내보내는 코드는 답을 기다리느라 안내가 뜨지 않는다 — 시간 초과가 아니라 단언으로 떨어지게 뜬 것만 적어 둔다
+    const told = await form.locator('[data-submit-error]').waitFor({ state: 'visible', timeout: STALL_WAIT_MS }).then(() => true, () => false);
+    assert.deepEqual({ told, posts: posts.length }, { told: true, posts: 0 }, place.name + ': 실패 안내가 뜨고 나가지 않음');
     assert.match(await fiveText(form.locator('[data-submit-generic]')), /^잠시 후 다시 시도해 주세요/, place.name);
     assert.equal(await form.locator('[data-submit-reason]').isHidden(), true, place.name);
     await context.setOffline(false);
