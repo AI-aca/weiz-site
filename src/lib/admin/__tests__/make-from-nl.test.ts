@@ -291,6 +291,11 @@ test('되묻기(읽기 전): 짧은 자료 · 읽을 낱말이 없는 자료만,
   assert.deepEqual(unknown('1월 16일 토요일 14시 센터 강당 학부모 간담회'), []);
   assert.deepEqual(unknown('설명회 1.16 두시 3층에서 예비중'), []);
   assert.deepEqual(unknown('1월 16일 세 시 반 로비에서 초등부 모임'), []);
+  // 낱말 목록의 빠진 말 · 넘치는 말(PR 340 증분 채점 −1)
+  const asks = (t: string, k: string) => unknown(t).includes(k);
+  for (const t of ['정오 상담실', '한시 시청각실', '2시 도서관에서', '저녁 7시 줌으로', '온라인으로 진행', '3교실에서 모임', '본관에서 모임', '301호에서']) assert.equal(asks(`1월 16일 ${t}`, 'b.place'), false, t);
+  for (const t of ['네시쯤', '두 시경', '세시 정각', '열한 시 시작']) assert.equal(asks(`1월 16일 ${t}`, 'b.start_time'), false, t);
+  for (const t of ['센터에서 알립니다', '센터에서 안내드립니다', '본관 도색 안내', '영재교실 교재 안내', '과학교실 모집합니다', '강당에서 알립니다', '도서관 휴관', '온라인 예약 안내', '줌인 특강']) assert.equal(asks(t, 'b.place'), true, t);
   // 비슷해 보여도 시각 · 장소 · 대상이 아닌 말은 그대로 묻는다
   for (const t of ['1월 16일 센터 소식', '1월 16일 한시적 휴원', '1월 16일 두 시간 걸립니다', '1월 16일 초등학교 앞 공사']) assert.deepEqual(unknown(t), ['b.start_time', 'b.place', 'b.target'], t);
 
