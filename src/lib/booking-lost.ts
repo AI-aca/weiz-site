@@ -35,4 +35,6 @@ export function tellLost(): void {
     box.append(...phoneParts(`앞서 보낸 ${unknownText(last)}`, last.phone, true));
   }, 100);
   setTimeout(() => box.remove(), SHOW_MS);
+  // 앞 화면으로 돌아가 결과를 본 뒤 이 쪽이 뒤로 가기 캐시에서 되살아나면 옛 알림은 거둔다(아직 모르면 booking-trip.ts 가 새로 알린다)
+  addEventListener('pageshow', (e) => e.persisted && box.remove());
 }
