@@ -409,6 +409,7 @@ function init(root: HTMLElement): void {
       loadedAt,
       centerName: center?.name ?? '',
       centerPhone: center?.phoneText,
+      centerTel: center?.phone ? center.phoneText : null,
       picked: input.event_id ? listed.get(input.event_id) : undefined,
       onRejected: () => {
         eventsFor = null;

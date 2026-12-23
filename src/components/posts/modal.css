@@ -84,12 +84,8 @@
 
 /*
  * 창을 닫은 뒤 쪽 위 알림(modal.ts closeNow — 적던 예약 양식을 보내지 않고 닫음, 알려진 한계 L6). 휴대폰 아래 막대(--bottombar-h) 위에 겹쳐 두고
- * 몇 초 뒤 비운다(보내는 중이면 결과가 올 때까지). 비어 있으면 감춘다. 움직임 없음. 누르기를 막지 않는다.
+ * 몇 초 뒤 비운다(보내는 중이면 결과가 올 때까지). 비어 있으면 자리만 없앤다(감추면 화면 읽기 자료에서 빠져 새 글을 못 읽을 수 있다 — PR 336 재채점 E4). 움직임 없음. 누르기를 막지 않는다.
  */
-.pmodal-toast:empty {
-  display: none;
-}
-
 .pmodal-toast {
   position: fixed;
   bottom: calc(var(--bottombar-h) + 12px + env(safe-area-inset-bottom));
@@ -108,14 +104,14 @@
   pointer-events: none;
 }
 
+.pmodal-toast:empty {
+  padding: 0;
+}
+
 @media (min-width: 1024px) {
   .pmodal-toast {
     bottom: 24px;
   }
-}
-
-.pmodal__note:empty {
-  display: none;
 }
 
 .pmodal__note {
@@ -126,6 +122,11 @@
   font-size: 14px;
   color: var(--c-ink);
   overflow-wrap: anywhere;
+}
+
+.pmodal__note:empty {
+  padding: 0;
+  border: 0;
 }
 
 /* 예약 알림 속 센터 전화는 줄 끝에서 나뉘지 않게(lib/booking-phone) */
