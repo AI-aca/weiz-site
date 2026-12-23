@@ -169,6 +169,8 @@ export const MF_TEXT = {
   lookTitle: '사진 글로 만들기',
   kindChosen: (label: string) => `${label}${euroRo(label)} 만듭니다.`,
   newsletter: '소식지는 [직접 쓰기]의 소식지 틀에서 일정 메모로 채웁니다. 이 자료는 일반 공지로 만듭니다.',
+  /** AI 가 입시정보로 보았지만 통합 입시정보를 고를 수 없는 사람(센터 관리자) — 말없이 일반 공지로 바꾸지 않는다(글 종류 × 자료 표 12-23) */
+  admissionOwner: 'AI 는 입시정보 자료로 보았습니다. 통합 입시정보는 원장님만 쓰는 글이라 이 자료는 일반 공지로 만듭니다. 입시정보 글이 필요하면 원장님께 자료를 전해 주세요.',
   /** 소식지(자료로 만들기 C2): 일정 · 표는 소식지 칸으로, 머리말 · 카드 설명 문장은 다음 화면의 [AI 로 소식 문장 만들기](PR #315 — 자료 글을 함께 넘김) */
   nlNote: '자료의 일정은 주요 일정으로, 표는 소식 카드로 넣습니다. 머리말과 카드 설명 문장은 다음 화면의 [AI 로 소식 문장 만들기]로 씁니다. 이 자료의 글도 함께 넘어갑니다.',
   checkTitle: '확인',
@@ -675,6 +677,7 @@ export function kindToTemplate(kind: string, choices: readonly TemplateCode[]): 
   if (isGated(kind)) return { template: 'general_notice', note: MF_TEXT.gate(gateLabel(kind), gateWhere(kind)) };
   // AI 가 입시정보로 본 자료: 원장님이면 통합 입시정보 틀로(일반 공지로 바꾸지 않는다 — 12-16 실제 시험 F10)
   if (kind === 'admission_story' && choices.includes(MF_ADMISSION)) return { template: MF_ADMISSION, note: null };
+  if (kind === 'admission_story') return { template: 'general_notice', note: MF_TEXT.admissionOwner };
   const t = (choices as readonly string[]).includes(kind) ? (kind as TemplateCode) : 'general_notice';
   return { template: t, note: null };
 }
