@@ -916,7 +916,8 @@ function scanSupplies(text: string, t: string, stops: Stops): Found<string>[] {
 
 function scanCapacity(text: string, t: string): Found<string>[] {
   const out: Found<string>[] = [];
-  for (const r of t.matchAll(/(?<![가-힣])(?:정원|선착순|모집)\s*(\d{1,3})\s*(?:명|팀|가족)/g)) out.push(found(text, r.index, r.index + r[0].length, r[1]));
+  // "정원: 12명" · "모집：10팀"처럼 이름표 뒤 쌍점도(F14 포스터 · 12-22 실제 시험에서 capacity unreadable)
+  for (const r of t.matchAll(/(?<![가-힣])(?:정원|선착순|모집)\s*[:：]?\s*(\d{1,3})\s*(?:명|팀|가족)/g)) out.push(found(text, r.index, r.index + r[0].length, r[1]));
   return out;
 }
 
