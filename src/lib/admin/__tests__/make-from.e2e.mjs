@@ -1366,7 +1366,8 @@ for (const width of [360, 1280]) {
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 못 여는.heic', mimeType: 'image/heic', buffer: Buffer.from('ftypheic fake') });
     await page.locator('[data-mf-file-error]').waitFor();
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 일정.heic', mimeType: 'image/heic', buffer: await photo() });
-    await page.waitForTimeout(300);
+    // 정해진 300ms 대신 바꾸는 중 표시가 뜰 때까지(PR 342 채점)
+    await page.locator('[data-mf-picking]', { hasText: '일정.heic' }).waitFor();
     assert.equal(await page.locator('[data-mf-picking]').count(), 1, '바꾸는 중 표시가 없음');
     assert.match(await page.locator('[data-mf-picking]').textContent(), /일정\.heic 사진을 올릴 수 있게 바꾸는 중입니다/);
     assert.equal(await page.locator('[data-mf-file-error]').count(), 0, '앞 오류가 남음');
@@ -1385,12 +1386,21 @@ for (const width of [360, 1280]) {
   });
 }
 
-/** 이름에 맞는 파일만 여는 것을 멈춰 둔다: __go('heic') · __go('docx') 로 놓는다 */
+/** 고른 파일이 모두 끝날 때까지(들어갔든 못 들어갔든) — 개수를 기다리면 하나가 못 들어갔을 때 까닭도 없이 시간만 넘긴다(PR 342 채점) */
+const picksDone = (page) => page.waitForFunction(() => document.querySelector('[data-mf-pick-file]') && !document.querySelector('[data-mf-picking]'));
+const fileErrors = (page) => page.locator('[data-mf-file-error] p').allTextContents();
+
+/**
+ * 이름에 맞는 파일만 여는 것을 멈춰 둔다: __go('heic') · __go('docx') 로 놓는다.
+ * 문서 뽑기 상한 15초(file-extract.ts EXTRACT_WAIT_MS)는 여기서 재는 것이 아니므로 뺀다 — 바쁜 PC 에서 상한에 걸리면 파일이 빠진다.
+ */
 const stallPicks = (page) =>
   page.addInitScript(() => {
     const gates = {};
     const gate = (k) => (gates[k] ??= (() => { let go; const p = new Promise((r) => (go = r)); return { p, go }; })());
     window.__go = (k) => gate(k).go();
+    const later = window.setTimeout.bind(window);
+    window.setTimeout = (fn, ms, ...a) => (ms === 15_000 ? 0 : later(fn, ms, ...a));
     const bitmap = window.createImageBitmap.bind(window);
     window.createImageBitmap = async (src, ...a) => {
       if (src instanceof File && /\.heic$/i.test(src.name)) await gate('heic').p;
@@ -1438,7 +1448,7 @@ for (const width of [360, 1280]) {
     await file.setInputFiles({ name: '[가짜] 느린 안내.docx', mimeType: DOCX_MIME, buffer: DOCX });
     await page.locator('[data-mf-picking]').first().waitFor();
     await file.setInputFiles({ name: '[가짜] 사진.heic', mimeType: 'image/heic', buffer: await photo() });
-    await page.waitForTimeout(300);
+    await page.locator('[data-mf-picking]', { hasText: '사진.heic' }).waitFor();
     await page.evaluate(() => window.__go('docx'));
     await page.locator('[data-mf-chosen="docx"]').first().waitFor();
     assert.ok(await page.locator('[data-mf-read]').isDisabled(), '사진을 바꾸는 중인데 [자료 읽기]가 열림');
@@ -1447,13 +1457,51 @@ for (const width of [360, 1280]) {
     assert.equal(await page.locator('[data-mf-picking]').count(), 2, '기다리는 파일도 보임');
     await checkScreen(page, `① 여러 파일 기다림 ${width}`, width);
     await page.evaluate(() => window.__go('heic'));
-    await page.waitForFunction(() => document.querySelectorAll('[data-mf-item]').length === 3);
-    assert.deepEqual(await page.locator('[data-mf-item]').evaluateAll((els) => els.map((e) => e.dataset.mfChosen)), ['docx', 'image', 'docx']);
-    assert.equal(await page.locator('[data-mf-picking]').count(), 0);
+    await picksDone(page);
+    assert.deepEqual(await page.locator('[data-mf-item]').evaluateAll((els) => els.map((e) => e.dataset.mfChosen)), ['docx', 'image', 'docx'], `못 넣은 까닭: ${await fileErrors(page)}`);
     await readOn(page);
     await stage(page, 'kind');
     const sent = fnCalls(log)[0].body;
     assert.equal((sent.files ?? [sent.file]).filter(Boolean).length, 1, '사진이 빠짐');
+  });
+
+  test(`${width}px 못 읽은 파일 뒤에 다른 파일이 기다림: 이름과 까닭이 다음 파일 뒤에도 남고 알림에도 들어가며, 새로 고르면 지운다(PR 342 채점 −2)`, async () => {
+    const page = await newPage(width);
+    await stallPicks(page);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    const file = page.locator('[data-mf-file]');
+    const img = await photo();
+    const jpg = (name) => ({ name, mimeType: 'image/jpeg', buffer: img });
+    const empty = (name) => ({ name, mimeType: 'text/plain', buffer: Buffer.alloc(0) });
+    // 깨진 워드를 읽는 중에 빈 텍스트 · 사진을 고른다
+    await file.setInputFiles({ name: '[가짜] 느린 깨진.docx', mimeType: DOCX_MIME, buffer: Buffer.from('fake') });
+    await page.locator('[data-mf-picking]').first().waitFor();
+    await file.setInputFiles(empty('[가짜] 빈.txt'));
+    await file.setInputFiles(jpg('[가짜] 뒤.jpg'));
+    assert.equal(await page.locator('[data-mf-picking]').count(), 3);
+    await page.evaluate(() => window.__go('docx'));
+    await picksDone(page);
+    assert.deepEqual(await page.locator('[data-mf-item]').evaluateAll((els) => els.map((e) => e.dataset.mfChosen)), ['image']);
+    const why = await fileErrors(page);
+    assert.equal(why.length, 2, `못 읽은 까닭이 빠짐: ${JSON.stringify(why)}`);
+    assert.match(why[0], /^\[가짜\] 느린 깨진\.docx: .*워드/);
+    assert.equal(why[1], '[가짜] 빈.txt: 파일이 비어 있습니다.');
+    const said = await page.locator('[data-mf-announce]').textContent();
+    assert.ok(said.includes('뒤.jpg') && why.every((w) => said.includes(w)), `화면 읽기 알림: ${said}`);
+    await fileErrorNearButtons(page);
+    await checkScreen(page, `① 못 읽은 파일 까닭 ${width}`, width);
+    await shot(page, `66-file-results-${width}.png`);
+    // 하는 중인 파일이 없을 때 새로 고르면 앞 까닭을 지운다. 한꺼번에 고른 것 가운데 막히면 읽지 않은 파일도 이름을 남긴다
+    await file.setInputFiles(jpg('[가짜] 새.jpg'));
+    await page.locator('[data-mf-item="1"]').waitFor();
+    assert.equal(await page.locator('[data-mf-file-error]').count(), 0, '앞 까닭이 남음');
+    await file.setInputFiles([jpg('[가짜] 셋째.jpg'), empty('[가짜] 빈 둘.txt'), jpg('[가짜] 넷째.jpg')]);
+    await page.locator('[data-mf-file-error]').waitFor();
+    await picksDone(page);
+    assert.equal(await page.locator('[data-mf-item]').count(), 3);
+    assert.deepEqual(await fileErrors(page), ['[가짜] 빈 둘.txt: 파일이 비어 있습니다.', '[가짜] 넷째.jpg: 앞 파일을 넣지 못해 이 파일은 읽지 않았습니다. 다시 골라 주세요.']);
   });
 }
 
