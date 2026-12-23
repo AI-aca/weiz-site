@@ -272,7 +272,12 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
 
   // ── PR #253 채점 고침: 찾기 읽기 칸 · 상세 한 건 · 주소 조건 · 다른 센터 일정 · 화면 읽기 · 상한 판정 · 다시 시도 ──
   const LIST_SELECT = 'id,center_id,kind,status,student_name,school,grade,parent_phone,preferred_date,preferred_time,message,created_at,event_id,events(title,event_at),hidden_at';
-  const inqGets = (log) => log.filter((l) => l.table === 'inquiries' && l.method === 'GET');
+  /**
+   * 목록을 그린 뒤 따로 읽는 "같은 연락처의 다른 예약" 칸(screens/inbox-tools.ts — message 없음). 찾기의 1 · 2단계 읽기가 아니라 응답 차례도 정해져 있지 않다 —
+   * 이것까지 세어 "2단계" 시험이 때때로 떨어졌다(12-24, 고치기 전 빌드에서 5번 중 4번). 글자가 똑같은 이 읽기 하나만 뺀다
+   */
+  const CONTACT_READ = 'id,parent_phone,student_name,kind,status,created_at,center_id';
+  const inqGets = (log) => log.filter((l) => l.table === 'inquiries' && l.method === 'GET' && selectOf(l) !== CONTACT_READ);
   /** 글자 찾기 1단계 칸(PR #253 채점 권고 #1 — 찾기 비교 칸만, message 없음) */
   const MATCH_SELECT = 'id,student_name,school,parent_phone';
   const selectOf = (l) => new URLSearchParams(l.search.slice(1)).get('select');
@@ -397,6 +402,7 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
     const ids = (l) => /id=in\.\(([^)]*)\)/.exec(decodeURIComponent(l.search))[1].split(',');
     assert.equal(ids(cardReads[0]).length, 20, '처음 보일 20건만 카드 칸');
     // 1단계는 message 를 받지 않는다
+    assert.ok(after.some((x) => selectOf(x) === MATCH_SELECT), '찾기 1단계 읽기가 없음');
     for (const l of after.filter((x) => selectOf(x) !== LIST_SELECT)) assert.equal(selectOf(l), MATCH_SELECT);
     assert.equal(await page.locator('.adm-list .adm-card').count(), 20);
     await page.locator('.adm-more').click();
