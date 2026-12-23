@@ -356,6 +356,46 @@ export interface SubmitResult {
 const noAnswer = (status: number | undefined): boolean =>
   status !== undefined && (status === 0 || status === 408 || status === 502 || status === 504 || (status >= 520 && status <= 524));
 
+/** 보내는 데 쓰는 파일을 받는 동안의 말 — 접수됐다고 읽히지 않게 */
+export const LOAD_WAIT = '예약을 보낼 준비를 하고 있습니다. 잠시만 기다려 주세요.';
+/** 이보다 오래 못 받으면 보내지 않고 센터 전화를 안내한다(늦게 받아져도 보내지 않음) */
+export const LOAD_MAX_MS = 20_000;
+
+/**
+ * [예약하기]를 누른 뒤 보내는 데 쓰는 파일을 받는다 — 다섯 예약 화면이 같이 쓴다(PR 341 채점 8절).
+ * 받는 중이면 기다리라고 알리고, 못 받음 · 너무 늦음 · 기다리다 쪽을 떠남이면 "예약을 보내지 못했습니다" + 센터 전화(BookingForm 의
+ * [data-submit-unsent])를 보이고 null — 부르는 쪽은 보내지 않는다.
+ */
+export async function loadToSend<T>(form: HTMLFormElement, load: () => Promise<T | null>): Promise<T | null> {
+  const part = (name: string) => form.querySelector<HTMLElement>(`[data-${name}]`);
+  const notice = part('form-notice');
+  const say = (text: string) => {
+    if (!notice) return;
+    notice.textContent = text;
+    notice.hidden = !text;
+  };
+  // 보통은 곧 받아지므로 0.4초가 지나야 알린다(깜빡임 없음)
+  const slow = setTimeout(say, 400, LOAD_WAIT);
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const got = await Promise.race([
+    load().catch(() => null),
+    new Promise<null>((stop) => {
+      late = setTimeout(stop, LOAD_MAX_MS, null);
+      addEventListener('pagehide', () => stop(null), { once: true });
+    }),
+  ]);
+  clearTimeout(slow);
+  clearTimeout(late);
+  say('');
+  if (got) return got;
+  for (const name of ['submit-reason', 'submit-generic', 'submit-unsent', 'submit-error']) {
+    const el = part(name);
+    if (el) el.hidden = name === 'submit-reason' || name === 'submit-generic';
+  }
+  part('submit-error')?.scrollIntoView({ block: 'center' });
+  return null;
+}
+
 /** 예약 제출. anon 은 조회 권한이 없으므로 .select() 를 붙이지 않는다(docs/07). */
 export async function submitInquiry(client: Client | null, row: InquiryRow): Promise<SubmitResult> {
   if (!client) return { ok: false, error: 'Supabase 설정 없음' };

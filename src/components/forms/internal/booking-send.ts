@@ -8,6 +8,7 @@ import {
   eventRejectText,
   fetchUpcomingEvent,
   fetchUpcomingEvents,
+  loadToSend,
   spamCheck,
   submitInquiry,
   toInquiryRow,
@@ -91,8 +92,12 @@ export async function sendBooking(c: {
   }
 
   setSending(c.submit, true, '예약 중…');
-  // 보내는 코드를 못 받으면(회선 끊김) 요청이 나가지 않은 실패로 다룬다
-  const client = await loadClient().catch(() => null);
+  // 보내는 코드를 못 받으면(회선 끊김) 요청이 나가지 않았으므로 "보내지 못했습니다" + 센터 전화
+  const client = await loadToSend(form, loadClient);
+  if (!client) {
+    setSending(c.submit, false, '예약 중…');
+    return;
+  }
   const center = { name: c.centerName, phone: c.centerTel ?? null };
   // 앞서 보낸 같은 예약의 결과를 아직 모르면 내보내지 않는다(두 번 접수 막기, PR 336 재채점 E1)
   if (holdSame(form, row, center, store)) {
