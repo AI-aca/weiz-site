@@ -1,9 +1,13 @@
 /**
  * 글꼴 미룸 풀기(센터 이야기 · 공지사항 칸 — 각 칸 <style> 의 [data-font-hold] 설명).
- * 칸이 화면 아래 300px 안으로 들어오거나, 처음 굴리기 · 누르기 · 키를 누르면 원래 글꼴로 돌린다.
- * 시간으로 풀지 않는다 — 풀면 글꼴 조각을 받은 뒤 페이지 전체를 다시 배치하는 긴 작업이 생겨, 아무도 보지 않는 때에 일을 만든다.
- * 미룸 표시(data-font-hold)는 칸 첫머리 인라인 스크립트가 붙인다(스크립트 끔이면 처음부터 원래 글꼴).
+ * 첫 그리기와 load 가 지나면(after-paint.ts) 바로 원래 글꼴로 돌린다 — 미룸은 글꼴 조각이 첫 그리기 전에 받아지지 않게 하는 것만이 목적이고,
+ * 대체 글꼴은 글자 폭이 달라 줄바꿈이 바뀌므로(PR 327 채점 D3) 방문자가 이 칸에 닿기 전에 바꿔 둔다. 그 전에 칸이 화면 아래 300px 안으로
+ * 들어오거나 처음 굴리기 · 누르기 · 키를 누르면 그때 돌린다.
+ * 미룸 표시(data-font-hold)는 칸 첫머리 인라인 스크립트(FONT_HOLD_INLINE)가 붙인다. 스크립트 끔 · #주소로 들어옴 · 새로 고침 · 뒤로/앞으로
+ * (이 칸이 첫 화면에 보일 수 있음)이면 붙이지 않는다.
  */
+import { afterLoadAndPaint } from '../../../lib/after-paint';
+
 export function releaseFontHoldWhenNear(held: HTMLElement): void {
   const events = ['scroll', 'pointerdown', 'keydown', 'touchstart'] as const;
   let io: IntersectionObserver | null = null;
@@ -17,4 +21,5 @@ export function releaseFontHoldWhenNear(held: HTMLElement): void {
     io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && release(), { rootMargin: '0px 0px 300px 0px' });
     io.observe(held);
   } else release();
+  afterLoadAndPaint(() => ('requestIdleCallback' in window ? requestIdleCallback(release, { timeout: 1000 }) : setTimeout(release, 200)));
 }

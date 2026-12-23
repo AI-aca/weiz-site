@@ -37,7 +37,7 @@ const builtSet = new Set(built);
 >
   {/* 글꼴 미룸 표시는 스크립트가 붙인다(스크립트 끔이면 처음부터 원래 글꼴). 칸 안 글을 배치하기 전에 — 아래 스타일 · 스크립트 설명 */}
   <script is:inline>
-    document.currentScript.parentElement.setAttribute('data-font-hold', '');
+    if (!location.hash && (performance.getEntriesByType('navigation')[0] || {}).type === 'navigate') document.currentScript.parentElement.setAttribute('data-font-hold', '');
   </script>
   <div class="container">
     <header class="crow-head" data-motion="fade-up">
@@ -61,7 +61,7 @@ const builtSet = new Set(built);
   import { fetchPostPage } from '../../lib/posts-data';
   import { releaseFontHoldWhenNear } from './lib/font-hold';
 
-  // 글꼴 미룸 풀기: 칸이 화면 아래 300px 안으로 들어오거나, 처음 굴리기 · 누르기 · 키를 누르면 원래 글꼴로(아래 스타일 설명, lib/font-hold.ts).
+  // 글꼴 미룸 풀기: 첫 그리기 · load 뒤, 또는 그 전에 칸이 가까워지거나 처음 움직이면 원래 글꼴로(아래 스타일 설명, lib/font-hold.ts).
   for (const held of document.querySelectorAll<HTMLElement>('[data-center-stories][data-font-hold]')) releaseFontHoldWhenNear(held);
   import { readBuilt } from '../posts/built';
   import { whenNear } from './lib/dom';
@@ -103,8 +103,9 @@ const builtSet = new Set(built);
   /*
    * 글꼴 미룸(방문자 다듬기 2): 센터 이야기 카드 제목(관리자가 쓴 글)은 사이트 글자 조각(s)에 없는 글자가 많아 큰 조각(c1~c4, 각 30~40KB)을 더 받는다.
    * 이 칸은 첫 화면 아래(360 · 412 에서 580~740px 아래)지만 브라우저가 미룸 칸(content-visibility: auto)을 일찍 그려, 그 조각을 첫 페인트 전에
-   * 받았다(송도센터 휴대폰 성능 93, 이 칸을 그리지 않으면 97). 칸이 가까워지거나 처음 움직일 때까지 기기 글꼴(웹 글꼴과 크기를 맞춘 대체 글꼴, fonts.css)로
-   * 배치만 해 두고, 그때 원래 글꼴로 바꾼다 — 화면 밖이라 보이는 모양은 같고, 글은 DOM · 화면 읽기 · 찾기에 그대로 있다.
+   * 받았다(송도센터 휴대폰 성능 93, 이 칸을 그리지 않으면 97). 첫 그리기 · load 뒤 쉬는 때(또는 그 전에 칸이 가까워지거나 처음 움직일 때)까지 기기 글꼴
+   * (웹 글꼴과 크기를 맞춘 대체 글꼴, fonts.css)로 배치만 해 두고, 그때 원래 글꼴로 바꾼다 — 대체 글꼴은 글자 폭이 달라 줄바꿈이 바뀌므로 방문자가 칸에
+   * 닿기 전에 바꿔 둔다(PR 327 채점 D3, lib/font-hold.ts). 글은 DOM · 화면 읽기 · 찾기에 그대로 있다.
    */
   .stories[data-font-hold] {
     --f-body: var(--f-body-sys);

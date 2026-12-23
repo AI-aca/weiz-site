@@ -43,7 +43,7 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
 >
   {/* 글꼴 미룸 표시는 스크립트가 붙인다(스크립트 끔이면 처음부터 원래 글꼴). 칸 안 글을 배치하기 전에 — 아래 스타일 설명 */}
   <script is:inline>
-    document.currentScript.parentElement.setAttribute('data-font-hold', '');
+    if (!location.hash && (performance.getEntriesByType('navigation')[0] || {}).type === 'navigate') document.currentScript.parentElement.setAttribute('data-font-hold', '');
   </script>
   <div class="container">
     <header class="crow-head" data-motion="fade-up">

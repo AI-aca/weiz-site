@@ -300,43 +300,54 @@ test('미뤄 그린 카드(4번째)의 키보드 초점 테두리 네 변이 다
   }
 });
 
-test('센터 메인 센터 이야기 카드 글꼴은 칸이 가까워지거나 처음 움직일 때 받는다(첫 페인트 전 글꼴 조각 c 를 받지 않음 — 송도센터 성능, 방문자 다듬기 2): 360 · 412 는 처음엔 대체 글꼴 · 조각 c 0개, 굴리면 원래 글꼴 · 조각을 받음, 768 은 처음부터 원래 글꼴, 스크립트 끔도 원래 글꼴', async () => {
+/** 글꼴 미룸이 붙었었는지(인라인 스크립트가 붙이고 곧 풀리므로 DOM 변화를 처음부터 지켜본다) */
+const HOLD_SEEN = () => {
+  window.__held = [];
+  new MutationObserver((list) => {
+    for (const m of list) if (m.attributeName === 'data-font-hold' && m.target.hasAttribute('data-font-hold')) window.__held.push(m.target.id);
+  }).observe(document, { attributes: true, subtree: true, attributeFilter: ['data-font-hold'] });
+};
+
+test('센터 메인 센터 이야기 · 공지사항 글꼴 미룸: 첫 그리기 전에는 글꼴 조각 c 를 받지 않고(송도센터 성능, PR 324 채점 D3), 굴리지 않아도 첫 그리기 · load 뒤 곧 원래 글꼴(칸에 닿기 전에 줄바꿈이 바뀌어 둠 — PR 327 채점 D3) · #주소 · 새로 고침은 미루지 않음 · 스크립트 끔도 원래 글꼴', async () => {
   const state = (page) =>
-    page.evaluate(() => ({
-      hold: document.querySelector('#stories').hasAttribute('data-font-hold'),
-      font: getComputedStyle(document.querySelector('#stories .crow > li')).fontFamily,
-      noticeHold: document.querySelector('#notice').hasAttribute('data-font-hold'),
-      noticeFont: getComputedStyle(document.querySelector('#notice .crow > li')).fontFamily,
-      cFonts: performance.getEntriesByType('resource').filter((e) => /\.c\d\.woff2$/.test(e.name)).length,
-    }));
+    page.evaluate(() => {
+      const fcp = performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity;
+      const c = performance.getEntriesByType('resource').filter((e) => /\.c\d\.woff2$/.test(e.name));
+      return {
+        held: window.__held,
+        hold: document.querySelector('#stories').hasAttribute('data-font-hold') || document.querySelector('#notice').hasAttribute('data-font-hold'),
+        font: getComputedStyle(document.querySelector('#stories .crow > li')).fontFamily,
+        noticeFont: getComputedStyle(document.querySelector('#notice .crow > li')).fontFamily,
+        cBeforePaint: c.filter((e) => e.startTime < fcp).map((e) => e.name.split('/').pop()),
+        scrollY,
+      };
+    });
   const web = /^"?Pretendard"?,/;
-  for (const width of [360, 412]) {
-    const { page, errors, context } = await open('/songdo/', width, { data: FAKE_TABLES });
+  for (const width of [360, 412, 768]) {
+    const { page, errors, context } = await open('/songdo/', width, { data: FAKE_TABLES, init: HOLD_SEEN });
     await page.waitForLoadState('load');
-    await page.waitForTimeout(800);
-    let s = await state(page);
-    assert.equal(s.hold, true, `${width}: 처음엔 글꼴 미룸`);
-    assert.doesNotMatch(s.font, web, `${width}: 처음엔 대체 글꼴(${s.font})`);
-    // 공지사항 칸도 같은 미룸(PR 324 채점 D3 — 공지 카드 글자 조각 Medium c2 · a, Regular c4 를 첫 페인트 전에 받았다)
-    assert.equal(s.noticeHold, true, `${width}: 공지사항 칸도 처음엔 글꼴 미룸`);
-    assert.doesNotMatch(s.noticeFont, web, `${width}: 공지사항 처음엔 대체 글꼴(${s.noticeFont})`);
-    assert.equal(s.cFonts, 0, `${width}: 첫 화면에서 글꼴 조각 c 를 받음`);
-    await page.evaluate(() => scrollBy(0, 200));
-    await page.waitForFunction(() => !document.querySelector('#stories').hasAttribute('data-font-hold'));
-    s = await state(page);
-    assert.match(s.font, web, `${width}: 굴린 뒤 원래 글꼴`);
-    await page.waitForFunction(() => !document.querySelector('#notice').hasAttribute('data-font-hold'));
-    assert.match((await state(page)).noticeFont, web, `${width}: 공지사항도 굴린 뒤 원래 글꼴`);
+    // 굴리지 않고 기다린다 — 첫 그리기 · load 뒤 쉬는 때(최대 1초) 풀린다
+    await page.waitForFunction(() => !document.querySelector('#stories[data-font-hold], #notice[data-font-hold]'), null, { timeout: 4000 }).catch(() => {});
+    const s = await state(page);
+    assert.deepEqual([...s.held].sort(), ['notice', 'stories'], `${width}: 처음엔 두 칸 모두 글꼴 미룸 ${JSON.stringify(s)}`);
+    assert.equal(s.scrollY, 0);
+    assert.equal(s.hold, false, `${width}: 굴리지 않으면 미룸이 남는다(칸에 닿을 때 줄바꿈이 바뀜)`);
+    assert.match(s.font, web, `${width}: 센터 이야기 원래 글꼴`);
+    assert.match(s.noticeFont, web, `${width}: 공지사항 원래 글꼴`);
+    assert.deepEqual(s.cBeforePaint, [], `${width}: 첫 그리기 전에 글꼴 조각 c 를 받음`);
     await page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => /\.c\d\.woff2$/.test(e.name)));
     assert.deepEqual(errors, []);
     await context.close();
   }
-  // 768(센터 이야기가 첫 화면 바로 아래): 처음부터 원래 글꼴
-  const wide = await open('/songdo/', 768, { data: FAKE_TABLES });
-  await wide.page.waitForLoadState('load');
-  await wide.page.waitForFunction(() => !document.querySelector('#stories').hasAttribute('data-font-hold'));
-  assert.match((await state(wide.page)).font, web);
-  await wide.context.close();
+  // #주소로 들어옴 · 새로 고침(칸이 첫 화면에 보일 수 있음): 처음부터 원래 글꼴(미룸 없음)
+  const h = await open('/songdo/#notice', 360, { data: FAKE_TABLES, init: HOLD_SEEN });
+  await h.page.waitForLoadState('load');
+  assert.deepEqual(await h.page.evaluate(() => window.__held), [], '#주소로 들어왔는데 미뤘다');
+  await h.page.goto(BASE + '/songdo/');
+  await h.page.reload();
+  await h.page.waitForLoadState('load');
+  assert.deepEqual(await h.page.evaluate(() => window.__held), [], '새로 고침인데 미뤘다');
+  await h.context.close();
   // 스크립트 끔: 미루지 않음(원래 글꼴 그대로)
   const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, javaScriptEnabled: false });
   const p = await ctx.newPage();
@@ -569,38 +580,31 @@ test('대표 이미지와 같은 본문 사진(글 21 꼴, PR 324 채점 D2): �
   }
 });
 
-test('센터 메인 센터 이야기 카드 그림도 칸이 가까워지거나 처음 움직일 때 받는다(PR 324 채점 D3 — 첫 화면 정물 · 글꼴과 겹쳐 받지 않음): 360 · 412 는 처음엔 받지 않고 자리 그대로, 굴리면 받음, 768 · 스크립트 끔은 처음부터', async () => {
+test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받는다(PR 324 채점 D3 — 첫 화면 정물 · 글꼴과 겹쳐 받지 않음): 미룸 동안 자리(3:2) 그대로, 첫 그리기 · load 뒤 굴리지 않아도 받음, 스크립트 끔은 처음부터', async () => {
   const coverSrcs = (page) =>
     page.evaluate(() => [...document.querySelectorAll('#stories img[data-slot="cover"]')].filter((i) => !i.hidden && i.getAttribute('src')).map((i) => i.getAttribute('src')));
-  for (const width of [360, 412]) {
-    const { page, errors, context } = await open('/songdo/', width, { data: FAKE_TABLES });
-    const asked = [];
-    page.on('request', (r) => asked.push(r.url()));
+  for (const width of [360, 412, 768]) {
+    const { page, errors, context } = await open('/songdo/', width, { data: FAKE_TABLES, init: HOLD_SEEN });
     await page.waitForLoadState('load');
-    await page.waitForTimeout(800);
     const srcs = await coverSrcs(page);
     assert.ok(srcs.length > 0, `${width}: 대표 이미지가 있는 센터 이야기 카드가 없다(가짜 101)`);
-    assert.equal(await page.locator('#stories[data-font-hold]').count(), 1, `${width}: 처음엔 미룸`);
-    // 이 시험은 page.on('request') 를 goto 뒤에 붙인다 — 그래서 받았는지는 자원 기록(performance)으로 본다
-    const loaded = () => page.evaluate((list) => performance.getEntriesByType('resource').filter((e) => list.includes(e.name)).length, srcs);
-    assert.equal(await loaded(), 0, `${width}: 처음부터 카드 그림을 받았다`);
     const media = await page.locator('#stories .pcard__media').first().boundingBox();
     assert.ok(media && media.height > 0 && Math.abs(media.width / media.height - 1.5) < 0.02, `${width}: 그림 칸 자리(3:2)가 없다 ${JSON.stringify(media)}`);
-    await page.evaluate(() => scrollBy(0, 200));
-    await page.waitForFunction(() => !document.querySelector('#stories').hasAttribute('data-font-hold'));
-    await page.locator('#stories').scrollIntoViewIfNeeded();
-    await page.waitForFunction((list) => performance.getEntriesByType('resource').some((e) => list.includes(e.name)), srcs);
+    // 굴리지 않아도 받는다 — 받기 시작은 첫 그리기 뒤
+    await page.waitForFunction((list) => performance.getEntriesByType('resource').some((e) => list.includes(e.name)), srcs, { timeout: 5000 }).catch(() => {});
+    assert.ok(await page.evaluate((list) => performance.getEntriesByType('resource').some((e) => list.includes(e.name)), srcs), `${width}: 굴리지 않으면 카드 그림을 받지 않는다`);
+    const t = await page.evaluate((list) => {
+      const fcp = performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity;
+      return { fcp, early: performance.getEntriesByType('resource').filter((e) => list.includes(e.name) && e.startTime < fcp).length, held: window.__held };
+    }, srcs);
+    assert.ok(t.held.includes('stories'), `${width}: 처음엔 미룸`);
+    assert.equal(t.early, 0, `${width}: 첫 그리기 전에 카드 그림을 받았다 ${JSON.stringify(t)}`);
+    assert.equal(await page.evaluate(() => scrollY), 0);
     const after = await page.locator('#stories .pcard__media').first().boundingBox();
     assert.equal(Math.round(after.height), Math.round(media.height), `${width}: 그림이 풀린 뒤 칸 높이가 바뀌었다`);
     assert.deepEqual(errors, []);
     await context.close();
   }
-  // 768(칸이 첫 화면 바로 아래): 바로 풀려 그림을 받는다
-  const wide = await open('/songdo/', 768, { data: FAKE_TABLES });
-  await wide.page.waitForLoadState('load');
-  const wsrcs = await coverSrcs(wide.page);
-  await wide.page.waitForFunction((list) => performance.getEntriesByType('resource').some((e) => list.includes(e.name)), wsrcs);
-  await wide.context.close();
   // 스크립트 끔: 미룸이 없어 그림이 그대로 보인다
   const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, javaScriptEnabled: false });
   const p = await ctx.newPage();
