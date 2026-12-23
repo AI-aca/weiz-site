@@ -2599,6 +2599,57 @@ test('크게 보기: 사진을 받기 전에도 원래 비율의 자리를 잡�
   }
 });
 
+test('크게 보기: 원본을 받지 못하면 깔아 둔 작은 판을 그림으로 그대로 두고 알린다(깨진 그림 없음 — PR 332 채점 D2) · 자리 그대로 · 다음 사진에서는 알림을 뗀다 · 캡처', async () => {
+  const src = BUNDLE_POSTS.find((p) => p.id === 252);
+  const lost = new URL(src.images[4].url).pathname;
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open(BUNDLE_PATH[252], width, { missing: [lost] });
+    await page.waitForLoadState('load');
+    const item = page.locator('.post-bundle').nth(1).locator('.post-bundle__item').nth(1);
+    await item.scrollIntoViewIfNeeded();
+    await item.locator('img').evaluate((i) => (i.complete && i.naturalWidth > 0) || new Promise((r) => i.addEventListener('load', r, { once: true })));
+    const thumb = await item.locator('img').evaluate((i) => i.currentSrc);
+    await item.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await lbOpened(page), true, '크게 보기가 열리지 않음');
+    const box0 = (await lb(page)).imgBox;
+    await page.waitForFunction(() => document.querySelector('.plb__note')?.textContent, null, { timeout: 6000 }).catch(() => {});
+    const st = await page.evaluate(() => {
+      const img = document.querySelector('.plb__img');
+      const note = document.querySelector('.plb__note');
+      const r = note?.getBoundingClientRect() ?? { width: 0, height: 0 };
+      return {
+        src: img.currentSrc,
+        ok: img.complete && img.naturalWidth > 0,
+        note: note?.textContent ?? null,
+        live: note?.getAttribute('aria-live') ?? null,
+        noteShown: !!note && r.width > 0 && r.height > 0 && getComputedStyle(note).position === 'absolute',
+        noteLines: note ? Math.round(r.height / parseFloat(getComputedStyle(note).lineHeight)) : 0,
+        loading: img.parentElement.hasAttribute('data-loading'),
+        anims: document.getAnimations().length,
+      };
+    });
+    assert.equal(st.src, thumb, `${width}: 원본을 받지 못했는데 작은 판을 그림으로 두지 않았다(깨진 그림) ${JSON.stringify(st)}`);
+    assert.equal(st.ok, true, `${width}: 그림이 깨졌다`);
+    assert.equal(st.note, '원본을 불러오지 못해 작은 사진으로 보여 줍니다', `${width}: 받지 못함 알림이 없다`);
+    assert.equal(st.live, 'polite');
+    assert.equal(st.noteShown, true);
+    assert.ok(st.noteLines <= 1 || width < 400, `${width}: 알림이 여러 줄`);
+    assert.equal(st.loading, false);
+    assert.equal(st.anims, 0);
+    const box1 = (await lb(page)).imgBox;
+    assert.deepEqual([Math.round(box1.width), Math.round(box1.height)], [Math.round(box0.width), Math.round(box0.height)], `${width}: 자리가 바뀌었다`);
+    await page.screenshot({ path: path.join(SHOTS, `lightbox-failed-${width}.png`) });
+    // 다음 사진(받을 수 있음)에서는 알림을 뗀다
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.querySelector('.plb__img')?.naturalWidth > 0, null, { timeout: 6000 });
+    assert.equal(await page.locator('.plb__note').textContent(), '', `${width}: 다음 사진에도 받지 못함 알림이 남았다`);
+    assert.equal(await page.locator('.plb__note').isVisible(), false);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test('크게 보기: 누를 때 조각을 받는다 · 원본 · 키보드(Enter · ← → · Esc · Tab 가둠) · 초점 되돌리기 · 뒤로 가기 = 닫힘 · 바깥 누르기 · 밀어 넘기기 · 캡처', async () => {
   const src = BUNDLE_POSTS.find((p) => p.id === 252);
   for (const width of [360, 1280]) {
