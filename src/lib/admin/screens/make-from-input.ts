@@ -86,6 +86,8 @@ export interface InputState {
   items: Chosen[];
   memo: string;
   picking: string | null;
+  /** 지금 고르는 것이 아이폰 HEIC 바꾸기인가(글 · 고르기 단추 막음) */
+  converting: boolean;
   fileError: string;
   busy: boolean;
   error: string;
@@ -145,6 +147,7 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   items: [],
   memo: '',
   picking: null,
+  converting: false,
   fileError: '',
   busy: false,
   error: '',
@@ -417,6 +420,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     // 옛 화면(하나만)은 지금처럼 고른 것을 비우고, 여러 파일 화면은 고른 목록을 둔다
     if (rules() === 'old') st.items = [];
     st.picking = null;
+    st.converting = false;
     st.busy = false;
     st.fileError = message;
     host.draw('[data-mf-pick-file]');
@@ -454,7 +458,17 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     let note: string | undefined;
     if (p.kind === 'bad' && p.code === 'heic') {
       if (f.size > MF_LIMITS.fileBytes) return showFileError(MF_TEXT.tooBig);
+      // 워드 · PDF 처럼 하는 중임을 보이고 [자료 읽기]를 막는다 — 바꾸는 사이 읽으면 이 사진이 말없이 빠진다(PR 340 채점 −2).
+      // 고르기 단추도 막아 다른 파일이 끼어들지 않게 한다
+      st.picking = f.name;
+      st.converting = true;
+      host.draw();
+      announcer.textContent = MF_TEXT.heicPicking(f.name);
       const photo = await heicPhoto(f);
+      st.picking = null;
+      st.converting = false;
+      // 바꾸는 사이 AI 가 꺼졌으면 꺼짐 화면 그대로
+      if (closed()) return;
       if (photo) {
         f = photo;
         p = pickFile(f);
@@ -739,8 +753,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       h(
         'div',
         { class: 'adm-form__actions' },
-        h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-mf-before-send': '', 'data-mf-busy': '', onclick: () => void beforeDone(true) }, MF_ASK_TEXT.send),
-        h('button', { type: 'button', class: 'adm-btn', 'data-mf-before-skip': '', 'data-mf-busy': '', onclick: () => void beforeDone(false) }, MF_ASK_TEXT.skip),
+        h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-mf-before-send': '', 'data-mf-busy': '', disabled: Boolean(st.picking), onclick: () => void beforeDone(true) }, MF_ASK_TEXT.send),
+        h('button', { type: 'button', class: 'adm-btn', 'data-mf-before-skip': '', 'data-mf-busy': '', disabled: Boolean(st.picking), onclick: () => void beforeDone(false) }, MF_ASK_TEXT.skip),
       ),
     );
     return box;
@@ -749,7 +763,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   /** 되묻기 끝(한 번만): 넣은 값은 보낼 글 끝에 "날짜: …" 줄로 */
   async function beforeDone(useValues: boolean): Promise<void> {
     // 늦은 꺼짐 응답 뒤(PR #251 채점 권고 #2): 보내지 않고, 적은 답도 지우지 않는다
-    if (st.busy || closed()) return;
+    if (st.busy || st.picking || closed()) return;
     if (!useValues) st.beforeValues = {};
     st.before = 'done';
     return read();
@@ -871,7 +885,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       class: 'sr-only',
       tabindex: -1,
       'aria-hidden': 'true',
-      accept: '.docx,.pdf,.jpg,.jpeg,.png,.webp,.hwp,.hwpx,.txt,application/pdf,image/jpeg,image/png,image/webp,text/plain',
+      // HEIC 는 이 칸에만: [사진/캡처]는 목록에 없어야 아이폰이 JPG 로 바꿔 준다
+      accept: '.docx,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.hwp,.hwpx,.txt,application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif,text/plain',
       multiple: wide,
       'data-mf-file': '',
     });
@@ -915,15 +930,15 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
           h(
             'div',
             { class: 'adm-form__actions adm-mf-btns' },
-            h('button', { type: 'button', class: 'adm-btn', 'data-mf-pick-file': '', onclick: () => fileInput.click() }, wide && hasItems ? `${MF_TEXT.file}(${MF_FILES_TEXT.more})` : MF_TEXT.file),
-            h('button', { type: 'button', class: 'adm-btn', 'data-mf-pick-photo': '', onclick: () => photoInput.click() }, MF_TEXT.photo),
+            h('button', { type: 'button', class: 'adm-btn', 'data-mf-pick-file': '', disabled: st.converting, onclick: () => fileInput.click() }, wide && hasItems ? `${MF_TEXT.file}(${MF_FILES_TEXT.more})` : MF_TEXT.file),
+            h('button', { type: 'button', class: 'adm-btn', 'data-mf-pick-photo': '', disabled: st.converting, onclick: () => photoInput.click() }, MF_TEXT.photo),
           ),
           fileInput,
           photoInput,
           h('p', { class: 'adm-help', 'data-mf-file-help': '' }, MF_TEXT.fileHelp),
           levelLine,
           h('p', { class: 'adm-mf-warn', 'data-mf-privacy': '' }, `PDF · 사진: ${MF_TEXT.privacy}.`),
-          st.picking ? h('div', { class: 'adm-mf-chosen', 'data-mf-picking': '' }, h('p', { role: 'status' }, MF_TEXT.picking(st.picking))) : null,
+          st.picking ? h('div', { class: 'adm-mf-chosen', 'data-mf-picking': '' }, h('p', { role: 'status' }, (st.converting ? MF_TEXT.heicPicking : MF_TEXT.picking)(st.picking))) : null,
           st.fileError ? h('p', { class: 'adm-form__error', role: 'alert', 'data-mf-file-error': '' }, st.fileError) : null,
           ...(st.picking && rules() === 'old' ? [] : st.items.map((c, i) => itemRow(c, i))),
         ),
@@ -997,7 +1012,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   }
 
   async function read(): Promise<void> {
-    if (st.busy || closed()) return;
+    // 파일을 읽거나 바꾸는 중에는 어느 단추로도(되묻기 [넣고 읽기] 포함) 읽기를 시작하지 않는다
+    if (st.busy || st.picking || closed()) return;
     st.error = '';
     if (isGated(st.kindHint)) {
       // 수업 살펴보기 · 학습노트: 보내지 않는다(사진 얼굴 가리기가 있는 글 만들기로)

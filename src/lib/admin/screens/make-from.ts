@@ -20,7 +20,7 @@
 import { markNavHref, type AdminContext, type Mount } from '../boot';
 import { h, notice } from '../dom';
 import { AI_TEXT, noAnswers, setAnswer, type AiUsed, type AskItem } from '../ai-write';
-import { askBox, focusAsk } from '../ai-ask';
+import { askBox, focusAsk, revealAbove } from '../ai-ask';
 import { applyHold, holdOf, waitingAsk } from '../ask-hold';
 import { FILL_TEXT } from '../editor/memo-fill';
 import {
@@ -214,7 +214,13 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.error = '';
     draw('[data-mf-title]');
     window.scrollTo({ top: 0, behavior: 'instant' });
+    showMissing();
     announcer.textContent = `${MF_TEXT.steps[stage === 'input' ? 0 : stage === 'kind' ? 1 : 2]} 걸음`;
+  }
+
+  /** 빠진 것 상자의 단추가 아래 고정 줄에 가리지 않게(PR 340 채점 −1 — 상자가 화면보다 크면 제목만 보이면 그대로) */
+  function showMissing(): void {
+    revealAbove(root.querySelector<HTMLElement>('#mf-missing-h'), root.querySelector<HTMLElement>('[data-mf-missing]'));
   }
 
   const errorLine = () =>
@@ -711,6 +717,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     draw();
     window.scrollTo({ top: y, behavior: 'instant' });
     root.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+    if (focus === '#mf-missing-h') showMissing();
     if (st.say) announcer.textContent = st.say;
     st.say = '';
   }
@@ -809,6 +816,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       // 상자 안내 · 칸 이름표는 칸마다 실제 필수 여부(글 만들기 화면 · 검사와 같은 규칙)로 — 설명회 장소 · 대상은 (선택)(PR #321 채점 D1)
       h('p', { class: 'adm-help', 'data-mf-missing-help': missingKind(m.items) }, { required: MF_FIX_TEXT.missingHelp, optional: MF_FIX_TEXT.missingHelpOptional, mixed: MF_FIX_TEXT.missingHelpMixed }[missingKind(m.items)]),
     );
+    // 자판(Tab)으로 단추에 오면 고정 줄 위로 굴린다. 손 · 마우스로 누를 때는 굴리지 않는다(누르는 자리가 밀리지 않게)
+    box.addEventListener('focusin', (e) => {
+      if (e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')) revealAbove(e.target);
+    });
     if (st.missingLeft) box.append(h('p', { class: 'adm-mf-warn', 'data-mf-missing-left': '' }, MF_NL_TEXT.askLeft));
     for (const f of m.items) {
       const id = uid('mfm');

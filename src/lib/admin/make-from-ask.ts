@@ -118,12 +118,20 @@ const LINE_LABEL: Readonly<Record<string, string>> = {
   month: '달',
 };
 
-/** 종류를 "모름"으로 둔 메모에서 규칙 읽기가 이미 읽은 칸인가(대상은 학년만 있어도 읽은 것으로 본다) */
+/**
+ * 규칙 읽기가 값으로 뽑지는 못해도 메모에 적혀 있는 것을 알아보는 낱말(물을지 말지만 정한다 — 값으로 쓰지 않는다. 값은 AI 가 읽고, 못 읽으면 ③에서 묻는다. PR 340 채점 −1).
+ * "센터 소식"의 센터 · "한시적" · "두 시간" · "초등학교 앞"은 장소 · 시각 · 대상이 아니다.
+ */
+const TIME_WORD = /정오|(?<![가-힣])(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|열한|열두)\s?시(?=\s?반(?![가-힣])|에|부터|까지|\s(?!간)|$|[,.~)])/mu;
+const PLACE_WORD = /강당|강의실|세미나실|회의실|교실|로비|체육관|(?<![가-힣])(?:본관|별관|본원)|센터\s?에서|(?:지하\s?)?\d\s?층/u;
+const TARGET_WORD = /학부모|재원생|신입생|초등학생|중학생|고등학생|(?:초등|중등|고등)(?!\s?학교|학)|예비\s?(?:초|중|고)|유치부|전\s?학년|누구나/u;
+
+/** 종류를 "모름"으로 둔 메모에 이미 있는 칸인가(대상은 학년만 있어도 있는 것으로 본다) */
 const memoHas: Readonly<Partial<Record<EventKey, (m: MemoRead) => boolean>>> = {
   date: (m) => m.dates.length > 0,
-  start_time: (m) => m.times.length > 0,
-  place: (m) => m.places.length > 0,
-  target: (m) => m.targets.length > 0 || m.grades.length > 0,
+  start_time: (m) => m.times.length > 0 || TIME_WORD.test(m.text),
+  place: (m) => m.places.length > 0 || PLACE_WORD.test(m.text),
+  target: (m) => m.targets.length > 0 || m.grades.length > 0 || TARGET_WORD.test(m.text),
 };
 
 /**

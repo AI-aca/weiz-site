@@ -938,6 +938,10 @@ for (const width of [360, 1280]) {
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
     await page.goto(`${base}/admin/make-from/`);
     await page.locator('[data-mf-level="new"]').waitFor();
+    // 허용 목록: [파일 고르기]에만 HEIC · HEIF
+    const accept = (sel) => page.locator(sel).getAttribute('accept');
+    for (const t of ['.heic', '.heif', 'image/heic', 'image/heif']) assert.ok((await accept('[data-mf-file]')).split(',').includes(t), `[파일 고르기] 허용 목록에 ${t} 없음`);
+    assert.ok(!/hei[cf]/i.test(await accept('[data-mf-photo]')), '[사진/캡처]에는 넣지 않음(아이폰이 JPG 로 바꿔 줌)');
     // 이 브라우저는 HEIC 를 열지 못한다 — 깨진 자료는 안내, 이름만 HEIC 인 열리는 사진은 아이폰처럼 바꿔 넣는다
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 못 여는.heic', mimeType: 'image/heic', buffer: Buffer.from('ftypheic fake'.repeat(40)) });
     const told = page.locator('[data-mf-stage="input"]').getByText(/아이폰 사진\(HEIC\)/).first();
@@ -1341,6 +1345,46 @@ for (const width of [360, 1280]) {
   });
 }
 
+for (const width of [360, 1280]) {
+  test(`${width}px 아이폰 HEIC 를 바꾸는 동안: 바꾸는 중 표시 · [자료 읽기] · 고르기 · 되묻기 단추 막힘 · 앞 오류 지움 → 끝나면 그 사진까지 보낸다(PR 340 채점 −2)`, async () => {
+    const page = await newPage(width);
+    // 이름이 HEIC 인 자료만 그림 열기를 멈춰 둔다
+    await page.addInitScript(() => {
+      const real = window.createImageBitmap.bind(window);
+      const gate = new Promise((r) => (window.__goHeic = r));
+      window.createImageBitmap = async (src, ...a) => {
+        if (src instanceof File && /\.heic$/i.test(src.name) && src.size > 1000) await gate;
+        return real(src, ...a);
+      };
+    });
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    await page.getByLabel('메모 붙여넣기').fill('[가짜] 짧은 소식');
+    await page.locator('[data-mf-read]').click();
+    await page.locator('[data-mf-before]').waitFor();
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 못 여는.heic', mimeType: 'image/heic', buffer: Buffer.from('ftypheic fake') });
+    await page.locator('[data-mf-file-error]').waitFor();
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 일정.heic', mimeType: 'image/heic', buffer: await photo() });
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('[data-mf-picking]').count(), 1, '바꾸는 중 표시가 없음');
+    assert.match(await page.locator('[data-mf-picking]').textContent(), /일정\.heic 사진을 올릴 수 있게 바꾸는 중입니다/);
+    assert.equal(await page.locator('[data-mf-file-error]').count(), 0, '앞 오류가 남음');
+    for (const sel of ['[data-mf-read]', '[data-mf-before-send]', '[data-mf-before-skip]', '[data-mf-pick-file]', '[data-mf-pick-photo]']) assert.ok(await page.locator(sel).isDisabled(), `바꾸는 동안 ${sel} 가 눌림`);
+    await checkScreen(page, `① HEIC 바꾸는 중 ${width}`, width);
+    await shot(page, `63-heic-busy-${width}.png`);
+    assert.equal(fnCalls(log).length, 0);
+    await page.evaluate(() => window.__goHeic());
+    await page.locator('[data-mf-chosen="image"]').waitFor();
+    assert.equal(await page.locator('[data-mf-picking]').count(), 0);
+    assert.ok(await page.locator('[data-mf-pick-file]').isEnabled());
+    await readOn(page);
+    await stage(page, 'kind');
+    const sent = fnCalls(log)[0].body;
+    assert.equal((sent.files ?? [sent.file]).filter(Boolean).length, 1, '바꾼 사진이 빠짐');
+  });
+}
+
 /** 소식지로 본 응답에 일정을 바꿔 넣는다(값 칸 모양은 서버 결과와 같게) */
 function nlFn(dates) {
   const real = suggestFn('newsletter');
@@ -1351,6 +1395,7 @@ function nlFn(dates) {
     return out;
   };
 }
+const shotView = (page, name) => page.screenshot({ path: path.join(OUT, name) });
 const missKeys = (page) => page.locator('[data-mf-missing-field]').evaluateAll((els) => els.map((e) => e.dataset.mfMissingField));
 
 for (const width of [360, 1280]) {
@@ -1379,6 +1424,31 @@ for (const width of [360, 1280]) {
     await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('weiz.admin.draft') && localStorage.getItem(k).includes('"template":"newsletter"')), null, { timeout: 30_000 });
     const kept = await draftText(page);
     assert.ok(kept.includes('[가짜] 학부모 모임') && kept.includes('[가짜] 방학 안내의 날') && !kept.includes(long.slice(0, 41)), kept.slice(0, 600));
+  });
+}
+
+for (const width of [360, 1280]) {
+  test(`${width}px 소식지 되묻기: 물음이 뜰 때 · 넣은 뒤 · Tab 으로 갈 때 [칸에 넣기] · [나중에 넣기]가 아래 고정 줄에 가리지 않는다(높이 844 — PR 340 채점 −1)`, async () => {
+    const page = await newPage(width);
+    await page.setViewportSize({ width, height: 844 });
+    const btns = '[data-mf-missing-put], [data-mf-missing-later]';
+    await toCheck(page, '[가짜] 3월 소식입니다. 3월 2일에 개강하고 3월 5일에도 일정이 있습니다. 많은 관심 바랍니다.', nlFn([['2027-03-02', '[가짜] 개강'], ['2027-03-05', '']]));
+    assert.deepEqual(await missKeys(page), ['nl.l.1']);
+    await aboveBar(page, '[data-mf-title]', btns, '물음이 뜰 때');
+    await shotView(page, `64-nl-ask-bar-${width}.png`);
+    // 단추가 고정 줄에 반쯤 걸리게 굴린 뒤 Tab
+    await page.evaluate(() => {
+      const bar = [...document.querySelectorAll('[data-post-actions]')].find((b) => b.getClientRects().length > 0).getBoundingClientRect();
+      const b = document.querySelector('[data-mf-missing-put]').getBoundingClientRect();
+      window.scrollBy({ top: b.bottom - Math.min(bar.top, innerHeight) - 20, behavior: 'instant' });
+    });
+    await page.locator('[data-mf-missing-field]').evaluate((e) => e.focus({ preventScroll: true }));
+    await page.keyboard.press('Tab');
+    await aboveBar(page, '[data-mf-missing-put]', btns, 'Tab 으로 [칸에 넣기]');
+    // 넣지 못해 상자가 남을 때
+    await page.locator('[data-mf-missing-field]').fill('가'.repeat(41));
+    await page.locator('[data-mf-missing-put]').click();
+    await aboveBar(page, '#mf-missing-h', btns, '넣지 못해 남은 상자');
   });
 }
 

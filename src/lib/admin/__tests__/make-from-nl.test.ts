@@ -287,6 +287,12 @@ test('되묻기(읽기 전): 짧은 자료 · 읽을 낱말이 없는 자료만,
   assert.deepEqual(unknown('[가짜] 설명회 합니다'), ['b.date', 'b.start_time', 'b.place', 'b.target']);
   assert.deepEqual(unknown('[가짜] 1월 16일 중2 설명회'), ['b.start_time', 'b.place']);
   assert.deepEqual(unknown('[가짜] 1월 16일 오후 2시 중2 설명회\n장소: [가짜] 3층'), []);
+  // 값으로 뽑지 못해도 메모에 적혀 있으면 묻지 않는다(PR 340 채점 −1)
+  assert.deepEqual(unknown('1월 16일 토요일 14시 센터 강당 학부모 간담회'), []);
+  assert.deepEqual(unknown('설명회 1.16 두시 3층에서 예비중'), []);
+  assert.deepEqual(unknown('1월 16일 세 시 반 로비에서 초등부 모임'), []);
+  // 비슷해 보여도 시각 · 장소 · 대상이 아닌 말은 그대로 묻는다
+  for (const t of ['1월 16일 센터 소식', '1월 16일 한시적 휴원', '1월 16일 두 시간 걸립니다', '1월 16일 초등학교 앞 공사']) assert.deepEqual(unknown(t), ['b.start_time', 'b.place', 'b.target'], t);
 
   const lines = askLines({ 'b.name': '[가짜] 심화A', 'b.subject': '수학', 'b.grade': '중2', 'b.days': ['화', '목'], 'b.start_time': '17:00', 'b.place': '  ' });
   assert.equal(lines, '반 이름: [가짜] 심화A\n과목: 수학\n학년: 중2\n요일: 화, 목\n시간: 17:00');
