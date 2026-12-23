@@ -443,8 +443,13 @@ async function showView(path: string): Promise<void> {
   if (kind === 'reserve') {
     await adoptStyles(doc);
     if (mine !== ticket || !ui) return;
-    const m = await import('./reserve');
+    // 창 예약 조각을 못 받으면 "불러오는 중"에 멈추지 않고 예약 화면으로 간다(글을 못 받았을 때와 같음)
+    const m = await import('./reserve').catch(() => null);
     if (mine !== ticket || !ui) return;
+    if (!m) {
+      location.assign(path);
+      return;
+    }
     const body = ui.body;
     const ok = await m.renderReserve(body, path, doc, {
       pagePath,
