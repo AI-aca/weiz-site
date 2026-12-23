@@ -34,6 +34,7 @@ import { draftOrphanScenarios } from './draft-orphans.e2e.mjs';
 import { photoReplaceScenarios } from './photo-replace.e2e.mjs';
 import { docPhotoScenarios } from './doc-photos.e2e.mjs';
 import { textPicScenarios } from './text-pic.e2e.mjs';
+import { walkWriteScenarios } from './walk-write.e2e.mjs';
 import { inShard, parseShard } from './editor-shard.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
@@ -847,6 +848,8 @@ async function main() {
     await group('doc-photos', () => docPhotoScenarios({ scenario, newPage, ref, base: BASE }));
     // 직접 올린 [글로 옮기기] 그림을 그 자리에서 읽기(원장님 요구 2026-12-22, text-pic.e2e.mjs, 캡처 reports/text-pic/)
     await group('text-pic', () => textPicScenarios({ scenario, newPage, ref, base: BASE }));
+    // 관리자 화면 걷기 12-23: 못 본 글 틀을 틀 고르기부터 끝까지(walk-write.e2e.mjs)
+    await group('walk-write', () => walkWriteScenarios({ scenario, newPage, ref, base: BASE }));
   } finally {
     await browser.close();
     server.kill();
