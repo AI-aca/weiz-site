@@ -57,6 +57,26 @@
   padding: 0 8px;
   touch-action: pan-y pinch-zoom;
   container-type: size;
+  position: relative;
+}
+
+/*
+ * 받는 중(마지막 점검 1223b N2): 원본을 받는 동안 lightbox.ts 가 화면에 이미 있는 작은 판을 그림 상자 바탕으로 깔고(.plb__img background),
+ * 무대 아래쪽에 받는 중 표시를 겹쳐 둔다(absolute — 자리 이동 없음, 움직임 없음). 원본이 오면 둘 다 뗀다.
+ */
+.plb__stage[data-loading]::after {
+  content: '사진을 불러오는 중';
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--c-ink);
+  color: var(--c-on-dark-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 /*
@@ -72,6 +92,7 @@
   height: auto;
   max-height: 100%;
   object-fit: contain;
+  background: center / cover no-repeat;
   border-radius: var(--radius-sm);
   user-select: none;
 }

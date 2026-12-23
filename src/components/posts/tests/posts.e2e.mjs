@@ -310,7 +310,7 @@ const HOLD_SEEN = () => {
   }).observe(document, { attributes: true, subtree: true, attributeFilter: ['data-font-hold'] });
 };
 
-test('센터 메인 센터 이야기 · 공지사항 글꼴 미룸: 첫 그리기 전에는 글꼴 조각 c 를 받지 않고(송도센터 성능, PR 324 채점 D3), 굴리지 않아도 첫 그리기 · load 뒤 곧 원래 글꼴(칸에 닿기 전에 줄바꿈이 바뀌어 둠 — PR 327 채점 D3) · #주소 · 새로 고침은 미루지 않음 · 스크립트 끔도 원래 글꼴', async () => {
+test('센터 메인 센터 이야기 · 공지사항 글꼴 미룸: 첫 그리기 전에는 글꼴 조각 c 를 받지 않고(송도센터 성능, PR 324 채점 D3), 굴리지 않으면 칸이 멀리 있는 동안 조각을 받지 않고(송도센터 휴대폰 전송량 — 마지막 점검 1223b N3) 첫 굴리기에 바로 원래 글꼴(칸에 닿기 전에 줄바꿈이 바뀌어 둠) · #주소 · 새로 고침은 미루지 않음 · 스크립트 끔도 원래 글꼴', async () => {
   const state = (page) =>
     page.evaluate(() => {
       const fcp = performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity;
@@ -321,6 +321,8 @@ test('센터 메인 센터 이야기 · 공지사항 글꼴 미룸: 첫 그리�
         font: getComputedStyle(document.querySelector('#stories .crow > li')).fontFamily,
         noticeFont: getComputedStyle(document.querySelector('#notice .crow > li')).fontFamily,
         cBeforePaint: c.filter((e) => e.startTime < fcp).map((e) => e.name.split('/').pop()),
+        cAll: c.length,
+        far: document.querySelector('#stories').getBoundingClientRect().top > innerHeight + 300 && document.querySelector('#notice').getBoundingClientRect().top > innerHeight + 300,
         scrollY,
       };
     });
@@ -328,12 +330,22 @@ test('센터 메인 센터 이야기 · 공지사항 글꼴 미룸: 첫 그리�
   for (const width of [360, 412, 768]) {
     const { page, errors, context } = await open('/songdo/', width, { data: FAKE_TABLES, init: HOLD_SEEN });
     await page.waitForLoadState('load');
-    // 굴리지 않고 기다린다 — 첫 그리기 · load 뒤 쉬는 때(최대 1초) 풀린다
-    await page.waitForFunction(() => !document.querySelector('#stories[data-font-hold], #notice[data-font-hold]'), null, { timeout: 4000 }).catch(() => {});
+    // 굴리지 않고 기다린다(load 뒤 쉬는 때가 지나도록) — 칸이 멀면 미룸이 남고 조각 c 를 받지 않는다
+    await page.waitForTimeout(2500);
+    const still = await state(page);
+    assert.deepEqual([...still.held].sort(), ['notice', 'stories'], `${width}: 처음엔 두 칸 모두 글꼴 미룸 ${JSON.stringify(still)}`);
+    assert.equal(still.scrollY, 0);
+    if (width < 768) assert.equal(still.far, true, `${width}: 시험 전제 — 두 칸이 첫 화면 아래 300px 보다 멀다`);
+    if (still.far) {
+      assert.equal(still.hold, true, `${width}: 굴리지 않았는데 미룸을 풀어 칸의 글꼴 조각을 받았다(송도센터 휴대폰 전송량, 1223b N3)`);
+      assert.equal(still.cAll, 0, `${width}: 굴리지 않았는데 글꼴 조각 c 를 받았다`);
+    }
+    // 첫 굴리기(1px)에 바로 푼다 — 칸에 닿기 전에 원래 글꼴
+    await page.mouse.move(width / 2, 300);
+    await page.mouse.wheel(0, 1);
+    await page.waitForFunction(() => !document.querySelector('#stories[data-font-hold], #notice[data-font-hold]'), null, { timeout: 2000 }).catch(() => {});
     const s = await state(page);
-    assert.deepEqual([...s.held].sort(), ['notice', 'stories'], `${width}: 처음엔 두 칸 모두 글꼴 미룸 ${JSON.stringify(s)}`);
-    assert.equal(s.scrollY, 0);
-    assert.equal(s.hold, false, `${width}: 굴리지 않으면 미룸이 남는다(칸에 닿을 때 줄바꿈이 바뀜)`);
+    assert.equal(s.hold, false, `${width}: 첫 굴리기에 미룸이 풀리지 않았다(칸에 닿을 때 줄바꿈이 바뀜)`);
     assert.match(s.font, web, `${width}: 센터 이야기 원래 글꼴`);
     assert.match(s.noticeFont, web, `${width}: 공지사항 원래 글꼴`);
     assert.deepEqual(s.cBeforePaint, [], `${width}: 첫 그리기 전에 글꼴 조각 c 를 받음`);
@@ -617,7 +629,7 @@ test('글 목록 휴대폰: 둘째 카드부터(첫 화면 밖) 글꼴 미룸 �
   await ctx.close();
 });
 
-test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받는다(PR 324 채점 D3 — 첫 화면 정물 · 글꼴과 겹쳐 받지 않음): 미룸 동안 자리(3:2) 그대로, 첫 그리기 · load 뒤 굴리지 않아도 받음, 스크립트 끔은 처음부터', async () => {
+test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받는다(PR 324 채점 D3 — 첫 화면 정물 · 글꼴과 겹쳐 받지 않음): 미룸 동안 자리(3:2) 그대로, 굴리지 않으면 칸이 멀리 있는 동안 받지 않고(1223b N3) 첫 굴리기에 받음, 스크립트 끔은 처음부터', async () => {
   const coverSrcs = (page) =>
     page.evaluate(() => [...document.querySelectorAll('#stories img[data-slot="cover"]')].filter((i) => !i.hidden && i.getAttribute('src')).map((i) => i.getAttribute('src')));
   for (const width of [360, 412, 768]) {
@@ -627,16 +639,22 @@ test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받�
     assert.ok(srcs.length > 0, `${width}: 대표 이미지가 있는 센터 이야기 카드가 없다(가짜 101)`);
     const media = await page.locator('#stories .pcard__media').first().boundingBox();
     assert.ok(media && media.height > 0 && Math.abs(media.width / media.height - 1.5) < 0.02, `${width}: 그림 칸 자리(3:2)가 없다 ${JSON.stringify(media)}`);
-    // 굴리지 않아도 받는다 — 받기 시작은 첫 그리기 뒤
+    // 굴리지 않으면(칸이 첫 화면 아래 300px 보다 멀 때) 받지 않는다
+    await page.waitForTimeout(2500);
+    const far = await page.evaluate(() => document.querySelector('#stories').getBoundingClientRect().top > innerHeight + 300);
+    if (width < 768) assert.equal(far, true, `${width}: 시험 전제 — 칸이 멀다`);
+    if (far) assert.equal(await page.evaluate((list) => performance.getEntriesByType('resource').some((e) => list.includes(e.name)), srcs), false, `${width}: 굴리지 않았는데 카드 그림을 받았다(1223b N3)`);
+    // 첫 굴리기에 받는다 — 받기 시작은 첫 그리기 뒤
+    await page.mouse.move(width / 2, 300);
+    await page.mouse.wheel(0, 1);
     await page.waitForFunction((list) => performance.getEntriesByType('resource').some((e) => list.includes(e.name)), srcs, { timeout: 5000 }).catch(() => {});
-    assert.ok(await page.evaluate((list) => performance.getEntriesByType('resource').some((e) => list.includes(e.name)), srcs), `${width}: 굴리지 않으면 카드 그림을 받지 않는다`);
+    assert.ok(await page.evaluate((list) => performance.getEntriesByType('resource').some((e) => list.includes(e.name)), srcs), `${width}: 첫 굴리기에 카드 그림을 받지 않는다`);
     const t = await page.evaluate((list) => {
       const fcp = performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity;
       return { fcp, early: performance.getEntriesByType('resource').filter((e) => list.includes(e.name) && e.startTime < fcp).length, held: window.__held };
     }, srcs);
     assert.ok(t.held.includes('stories'), `${width}: 처음엔 미룸`);
     assert.equal(t.early, 0, `${width}: 첫 그리기 전에 카드 그림을 받았다 ${JSON.stringify(t)}`);
-    assert.equal(await page.evaluate(() => scrollY), 0);
     const after = await page.locator('#stories .pcard__media').first().boundingBox();
     assert.equal(Math.round(after.height), Math.round(media.height), `${width}: 그림이 풀린 뒤 칸 높이가 바뀌었다`);
     assert.deepEqual(errors, []);
@@ -2533,22 +2551,43 @@ const lb = (page) =>
     };
   });
 
-test('크게 보기: 사진을 받기 전에도 원래 비율의 자리를 잡는다(0×0 빈 창 없음) · 받은 뒤 크기가 같다', async () => {
+test('크게 보기: 사진을 받기 전에도 원래 비율의 자리를 잡는다(0×0 빈 창 없음) · 받는 동안 화면에 있던 작은 판을 같은 자리에 깔고 받는 중 표시(빈 남색 창 없음, 마지막 점검 1223b N2) · 움직임 없음 · 받은 뒤 크기가 같다 · 캡처', async () => {
   const src = BUNDLE_POSTS.find((p) => p.id === 252);
   const slowPath = new URL(src.images[4].url).pathname;
   for (const width of [360, 1280]) {
     const { page, errors, context } = await open(BUNDLE_PATH[252], width, { slow: [slowPath] });
     await page.waitForLoadState('load');
     const item = page.locator('.post-bundle').nth(1).locator('.post-bundle__item').nth(1);
+    await item.scrollIntoViewIfNeeded();
+    // 격자 그림(작은 판)은 이미 받아 둔 상태 — 그것을 크게 보기 받는 동안 깐다
+    await item.locator('img').evaluate((i) => (i.complete && i.naturalWidth > 0) || new Promise((r) => i.addEventListener('load', r, { once: true })));
+    const thumb = await item.locator('img').evaluate((i) => i.currentSrc);
     await item.focus();
     await page.keyboard.press('Enter');
     assert.equal(await lbOpened(page), true, '크게 보기가 열리지 않음');
     const before = await lb(page);
+    const wait = await page.evaluate(() => {
+      const img = document.querySelector('.plb__img');
+      const stage = img.parentElement;
+      const after = getComputedStyle(stage, '::after');
+      return { bg: getComputedStyle(img).backgroundImage, loading: stage.hasAttribute('data-loading'), busy: stage.getAttribute('aria-busy'), label: after.content, labelPos: after.position, anims: document.getAnimations().length };
+    });
+    assert.ok(wait.bg.includes(thumb), `${width}: 받는 동안 작은 판을 깔지 않았다(빈 남색 창) ${JSON.stringify(wait)} ${thumb}`);
+    assert.equal(wait.loading, true, `${width}: 받는 중 표시가 없다`);
+    assert.equal(wait.busy, 'true');
+    assert.equal(wait.label, '"사진을 불러오는 중"');
+    assert.equal(wait.labelPos, 'absolute', '받는 중 표시가 자리를 밀지 않게 겹쳐 둔다');
+    assert.equal(wait.anims, 0, '움직임 없음');
+    await page.screenshot({ path: path.join(SHOTS, `lightbox-loading-${width}.png`) });
     assert.equal(before.src, src.images[4].url);
     assert.equal(await page.evaluate(() => document.querySelector('.plb__img').naturalWidth), 0, '시험 전제: 아직 받지 않음');
     assert.ok(before.imgBox.width > 0 && before.imgBox.height > before.imgBox.width, `${width}: 받기 전 자리가 없다(빈 창) ${JSON.stringify(before.imgBox)}`);
     assert.ok(before.imgBox.right <= width && before.imgBox.left >= 0, `${width}: 자리가 화면 안`);
     await page.waitForFunction(() => document.querySelector('.plb__img')?.naturalWidth > 0, null, { timeout: 6000 });
+    await page.waitForFunction(() => !document.querySelector('.plb__stage').hasAttribute('data-loading'), null, { timeout: 2000 }).catch(() => {});
+    const done = await page.evaluate(() => ({ bg: document.querySelector('.plb__img').style.backgroundImage, loading: document.querySelector('.plb__stage').hasAttribute('data-loading') }));
+    assert.deepEqual(done, { bg: '', loading: false }, `${width}: 원본이 온 뒤 작은 판 · 받는 중 표시를 떼지 않았다`);
+    await page.screenshot({ path: path.join(SHOTS, `lightbox-loaded-${width}.png`) });
     const after = await lb(page);
     assert.deepEqual(
       [Math.round(after.imgBox.width), Math.round(after.imgBox.height)],

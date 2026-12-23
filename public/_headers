@@ -1,0 +1,12 @@
+# Cloudflare Pages 응답 머리(빌드가 dist/_headers 로 그대로 옮긴다 — scripts/check/headers.mjs 가 검사).
+# 마지막 점검 1223b N1: /_covers/ · /fonts/ 가 max-age=0 으로 나가 다시 오는 방문자마다 확인 요청(304)을 보냈다.
+#
+# /_covers/: 이름이 원본 바이트의 해시(src/lib/cover-copies.ts copyName — sha1 16자 + 폭)다. 내용이 바뀌면(예: 얼굴을 가린 그림으로 덮어씀)
+#   새 이름이 생기고, HTML(오래 캐시하지 않음)이 새 이름을 가리킨다. 그래서 한 이름의 내용은 바뀌지 않아 immutable 로 둔다.
+/_covers/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# /fonts/: 이름(Pretendard-Regular.s.woff2 등)이 내용 해시가 아니다 — npm run fonts(scripts/fonts.mjs)를 다시 돌리면 같은 이름에 다른 글자 조각이
+#   들어가고, 새 글꼴 CSS(/_astro/, 해시 이름)의 unicode-range 와 옛 조각이 어긋날 수 있다. 그래서 immutable 없이 하루만 두고 다시 확인한다.
+/fonts/*
+  Cache-Control: public, max-age=86400, must-revalidate
