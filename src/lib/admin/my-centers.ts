@@ -27,6 +27,24 @@ export function managesCenter(admin: AdminLike, centerId: string | null | undefi
   return !!centerId && managedCenters(admin).includes(centerId);
 }
 
+/**
+ * 고르기 칸 · 체크 상자에 쓰는 센터 이름: 숨긴 센터(is_visible = false)는 머리글 센터 고르기(boot.ts)와 같게 " (숨김)"을 붙인다.
+ * 숨긴 센터를 지우지는 않는다 — 총괄은 숨긴 센터의 글 · 실적 · 계정도 다룰 수 있다(관리자 화면 걷기 12-23 2-1).
+ */
+export function centerLabel(c: Pick<CenterLite, 'name' | 'is_visible'>): string {
+  return c.is_visible === false ? `${c.name} (숨김)` : c.name;
+}
+
+/**
+ * 거르기 칸(실적 "보이는 센터" 등)에 보일 센터: 총괄은 모든 센터, 센터 관리자는 숨긴 센터를 뺀다 — 맡은 센터면 숨겼어도 남긴다(머리글과 같은 규칙).
+ * 보이기만 정한다. 읽는 줄 · 권한은 그대로(DB 가 정한다).
+ */
+export function listedCenters(ctx: Pick<AdminContext, 'isOwner' | 'centers' | 'admin'>): CenterLite[] {
+  if (ctx.isOwner) return ctx.centers;
+  const mine = managedCenters(ctx.admin);
+  return ctx.centers.filter((c) => c.is_visible !== false || mine.includes(c.id));
+}
+
 /** 글 · 설명회 · 실적을 쓸 때 센터를 고르는가: 총괄 · 여러 센터를 맡은 센터 관리자 */
 export function canPickCenter(ctx: Pick<AdminContext, 'isOwner' | 'multi'>): boolean {
   return ctx.isOwner || !!ctx.multi;

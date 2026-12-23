@@ -730,7 +730,7 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
       await dlg.locator('[data-status-done]', { hasText: '자리가 났습니다' }).waitFor();
       assert.equal(
         await dlg.locator('[data-status-done]').textContent(),
-        '상태를 "취소"로 바꿨습니다. 자리가 났습니다(정원 3명 중 2명 · 마감됨(정원이 차서 자동 마감)). 다시 받으려면 설명회·간담회 화면에서 [마감 풀기]를 누르세요.',
+        '상태를 "취소"로 바꿨습니다(바꾸기 전: "예약확정"). 자리가 났습니다(정원 3명 중 2명 · 마감됨(정원이 차서 자동 마감)). 다시 받으려면 설명회·간담회 화면에서 [마감 풀기]를 누르세요.',
       );
       await checkScreen(page, `자리 남 안내 ${width}`, width);
       await shot(page, `seat-freed-${width}`);

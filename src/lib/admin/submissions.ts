@@ -806,6 +806,12 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     const statusError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-status-error': '' });
     // 바꾼 결과도 창 안에(알림 띠는 창 뒤라 보이지도 읽히지도 않는다)
     const statusDone = h('p', { class: 'adm-help', role: 'status', hidden: true, 'data-status-done': '' });
+    // 잘못 누른 상태를 바로 되돌리는 단추(관리자 화면 걷기 12-23 2-6 — 숨기기 · 한꺼번에 불참의 [되돌리기]와 같은 꼴). 되돌린 뒤에는 글만(한 번)
+    const statusUndo = h('button', { type: 'button', class: 'adm-btn adm-btn--small', hidden: true, 'data-status-undo': '' }, '되돌리기');
+    let undoTo: string | null = null;
+    statusUndo.addEventListener('click', () => {
+      if (undoTo !== null) void changeStatus(undoTo, true);
+    });
     // 창을 연 뒤에 생긴 상태 단추(불참)를 화면 읽기에 알리는 줄 — 처음부터 빈 채로 두어야 읽힌다. 눈에는 숨김(자리 · 모양 그대로), 초점은 옮기지 않는다(PR #281 채점 R1)
     const statusLate = h('p', { class: 'sr-only', role: 'status', 'data-status-late': '' });
     /** 창 맨 위 결과 한 줄(고친 뒤 · 넣은 뒤). 상태 바꾸기 · 메모 저장을 누르면 지운다 */
@@ -832,8 +838,10 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       }
     };
 
-    async function changeStatus(value: string): Promise<void> {
+    async function changeStatus(value: string, undoing = false): Promise<void> {
       if (value === row.status) return;
+      statusUndo.hidden = true;
+      undoTo = null;
       // 새 동작을 하면 창 위쪽의 앞 일 알림("…고쳤습니다")을 지운다(관리자 점검 draft-final-1221c G3)
       detailNotice?.remove();
       statusError.hidden = true;
@@ -852,8 +860,18 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       renderStatus();
       renderList();
       const label = statusName(value, kindOf(row));
-      statusDone.textContent = `상태를 "${label}"${euroRo(label)} 바꿨습니다.`;
+      const fromLabel = statusName(from, kindOf(row));
+      // 바꾸기 전 상태를 글에 남긴다 — 잘못 누르면 무엇이었는지 화면에서 보인다
+      statusDone.textContent = undoing ? `되돌렸습니다. 상태를 "${label}"${euroRo(label)} 바꿨습니다.` : `상태를 "${label}"${euroRo(label)} 바꿨습니다(바꾸기 전: "${fromLabel}").`;
       statusDone.hidden = false;
+      if (!undoing) {
+        undoTo = from;
+        statusUndo.setAttribute('aria-label', `"${fromLabel}"${euroRo(fromLabel)} 되돌리기`);
+        statusUndo.hidden = false;
+      } else {
+        // 되돌리기 단추가 사라지므로 초점은 지금 상태 단추로
+        statusGroup.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+      }
       // 설명회 자리(취소 · 불참으로 남음 · 되살려 참) — 응답이 늦어 그 사이 다른 상태를 눌렀으면 붙이지 않는다
       const extra = config.statusChanged ? await config.statusChanged(row, from, ctx) : null;
       if (extra && row.status === value) statusDone.textContent = `${statusDone.textContent} ${extra}`;
@@ -1055,6 +1073,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         statusLate,
         statusError,
         statusDone,
+        statusUndo,
         config.detailExtra?.(row, ctx, api) ?? null,
         h(
           'dl',

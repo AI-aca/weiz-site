@@ -143,7 +143,7 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
   body.append(h('p', { class: 'adm-count', role: 'status' }, '불러오는 중…'));
   const [p, er] = await Promise.all([ctx.supabase.from('posts').select('*').eq('id', postId).maybeSingle(), loadEditRequest(ctx.supabase, postId)]);
   body.replaceChildren();
-  const backLink = h('a', { class: 'adm-btn', href: '#' }, '← 확인 대기 목록');
+  const backLink = h('a', { class: 'adm-btn adm-er-back', href: '#', 'data-edit-back': '' }, '← 확인 대기 목록');
   if (p.error || !p.data) {
     body.append(backLink, notice(p.error ? `글을 불러오지 못했습니다. ${loadErrorText(p.error)}` : '글을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.', 'error'));
     return;

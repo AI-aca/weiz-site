@@ -21,7 +21,7 @@ import { type AdminContext, type Mount, hideScope, showScope } from '../boot';
 import { stepNavList } from '../step-nav';
 import { clear, emptyNotice, errorRow, errorText, formatDate, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia, uploadMedia } from '../media';
-import { HUB_LABEL, canPickCenter, mineWhenAll, pickableCenters } from '../my-centers';
+import { HUB_LABEL, canPickCenter, centerLabel, mineWhenAll, pickableCenters } from '../my-centers';
 import {
   CONSENT_LABEL,
   POST_TYPE_LABEL,
@@ -678,7 +678,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         'select',
         { id, class: 'adm-input', 'data-field': 'center_id' },
         hubOption ? h('option', { value: '' }, HUB_LABEL) : h('option', { value: '' }, '센터를 고르세요'),
-        pickableCenters(ctx).map((c) => h('option', { value: c.id }, c.name)),
+        pickableCenters(ctx).map((c) => h('option', { value: c.id }, centerLabel(c))),
       );
       centerSelect.value = row || restore ? (start.center_id ?? '') : (ctx.scope ?? '');
       // 공개 글 수정 요청: 센터는 요청 칸이 아니다(바꿔도 보내지 않음) — 글의 센터로 잠근다(PR #257 재채점 권고 2)

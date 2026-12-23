@@ -19,6 +19,7 @@
  *   [공개] · [돌려보내기]는 event_notice_set_status(두 줄 updated_at 조건 — ../event-pair.ts), [고쳐서 공개]는 글 만들기 화면(?from=review).
  *   짝 일정 주소(#event-id)로 오면 안내 글(#post-번호)로 넘긴다.
  */
+import { centerLabel } from '../my-centers';
 import type { AdminContext, Mount } from '../boot';
 import { emptyBox, emptyText, emptyTitle, errorText, formatDateTime, formatEventAt, h, loadErrorText, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
@@ -105,7 +106,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
     'select',
     { id: centerId, class: 'adm-input', 'data-queue-center': '' },
     h('option', { value: '' }, '전체 센터'),
-    ctx.centers.map((c) => h('option', { value: c.id }, c.name)),
+    ctx.centers.map((c) => h('option', { value: c.id }, centerLabel(c))),
   );
   centerSelect.value = filters.center;
   const orderId = uid('order');
@@ -116,7 +117,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
     h('option', { value: 'new' }, '최근 순'),
   );
   body.append(
-    h('p', { class: 'adm-intro' }, '센터 관리자가 확인을 요청한 글 · 일정, W-HUB 에서 받은 글과 숨긴 실적입니다. 실적은 직접 숨긴 줄도 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
+    h('p', { class: 'adm-intro' }, '센터 관리자가 확인을 요청한 글 · 일정, W-HUB(내신 분석 · 내신 우수자 글을 보내는 프로그램)에서 받은 글과 숨긴 실적입니다. 실적은 직접 숨긴 줄도 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
     // 공개 글 수정 요청(묶음 ER): 표가 있을 때만 보인다(적용 전 DB 에서는 칸이 스스로 빠진다)
     editRequestSection(ctx),
     // 목록 화면 차례(총괄 결정 D4): 머리말 → 거르기 줄 → 건수 → 목록(새로 만들기 단추 없음)
