@@ -1709,7 +1709,8 @@ const sentWord = (page) =>
   });
 const waitWord = async (page, text, where) => {
   await page
-    .waitForFunction((t) => [...document.querySelectorAll('.pmodal__note, .pmodal-toast')].some((el) => el.textContent.replace(/\s+/g, ' ').trim() === t), text, { timeout: STALL_WAIT_MS })
+    // 바라는 말이 뜨거나, 보내는 중이 아닌 다른 말이 뜨면(틀린 알림) 멈추고 견준다
+    .waitForFunction(([t, sending]) => [...document.querySelectorAll('.pmodal__note, .pmodal-toast')].map((el) => el.textContent.replace(/\s+/g, ' ').trim()).some((v) => v === t || (v && v !== sending)), [text, SENT.sending], { timeout: STALL_WAIT_MS })
     .catch(() => undefined);
   const w = await sentWord(page);
   assert.equal(w.text, text, where + ': 알림');
@@ -1745,30 +1746,28 @@ for (const [name, opts, text] of [
   ['늦은 거절(방금 마감)', { reject: '정원이 차서 신청이 마감된 설명회입니다.', phone: '032-000-0000' }, (p) => (p.key === 'events' ? SENT.full : SENT.fail)],
   ['끊김', { cut: true, phone: '032-000-0000' }, () => SENT.cut],
 ]) {
-  for (const width of [360, 1280]) {
-    test('바로 보기 창: 예약을 보내는 중 닫으면 "보내지 않았습니다"라고 하지 않고 결과를 알린다 — ' + name + ' · 글 안 창 · 일정 목록 창 · ' + width + '(PR #336 채점 B1)', async () => {
-      for (const place of POST_EVENTS) {
-        const where = name + ' ' + place.name + ' ' + width;
-        const { page, context, posts, errors, release } = await sendHeld(place, opts, width);
-        await leaveSending(page, place);
-        const first = await waitWord(page, SENT.sending, where + ' 답 오기 전');
-        assert.equal(first.where, place.key === 'post' ? 'note' : 'toast', where + ': 알림 자리');
-        // 보내지 않음 알림(6초)보다 오래 기다려도 남는다 — 답을 모르는 동안 말없이 사라지지 않음
-        if (name === '늦은 201') {
-          await page.waitForTimeout(6_500);
-          await waitWord(page, SENT.sending, where + ' 6.5초 뒤');
-        }
-        const scrolled = place.key === 'post' ? await page.evaluate(() => { const b = document.querySelector('.pmodal__body'); b.scrollTop = 60; return b.scrollTop; }) : 0;
-        release();
-        const last = await waitWord(page, text(place), where + ' 답 온 뒤');
-        assert.equal(last.where, first.where, where + ': 결과도 같은 자리');
-        if (place.key === 'post') assert.equal(await page.evaluate(() => document.querySelector('.pmodal__body').scrollTop), scrolled, where + ': 보던 글의 스크롤을 건드리지 않음');
-        await shot(page, 'sending-' + (opts.cut ? 'cut' : opts.fail ? 'fail' : opts.reject ? 'reject' : 'ok') + '-' + place.key + '-' + width + '.png');
-        assert.equal(await noHScroll(page), true, where + ': 가로 스크롤 없음');
-        assert.equal(posts.length, 1, where + ': 한 번만 보냄');
-        assert.deepEqual(errors, [], where);
-        await context.close();
+  for (const { width, place } of [360, 1280].flatMap((w) => POST_EVENTS.map((p) => ({ width: w, place: p })))) {
+    test('바로 보기 창: 예약을 보내는 중 닫으면 "보내지 않았습니다"라고 하지 않고 결과를 알린다 — ' + name + ' · ' + place.name + ' · ' + width + '(PR #336 채점 B1)', async () => {
+      const where = name + ' ' + place.name + ' ' + width;
+      const { page, context, posts, errors, release } = await sendHeld(place, opts, width);
+      await leaveSending(page, place);
+      const first = await waitWord(page, SENT.sending, where + ' 답 오기 전');
+      assert.equal(first.where, place.key === 'post' ? 'note' : 'toast', where + ': 알림 자리');
+      // 보내지 않음 알림(6초)보다 오래 기다려도 남는다 — 답을 모르는 동안 말없이 사라지지 않음
+      if (name === '늦은 201') {
+        await page.waitForTimeout(6_500);
+        await waitWord(page, SENT.sending, where + ' 6.5초 뒤');
       }
+      const scrolled = place.key === 'post' ? await page.evaluate(() => { const b = document.querySelector('.pmodal__body'); b.scrollTop = 60; return b.scrollTop; }) : 0;
+      release();
+      const last = await waitWord(page, text(place), where + ' 답 온 뒤');
+      assert.equal(last.where, first.where, where + ': 결과도 같은 자리');
+      if (place.key === 'post') assert.equal(await page.evaluate(() => document.querySelector('.pmodal__body').scrollTop), scrolled, where + ': 보던 글의 스크롤을 건드리지 않음');
+      await shot(page, 'sending-' + (opts.cut ? 'cut' : opts.fail ? 'fail' : opts.reject ? 'reject' : 'ok') + '-' + place.key + '-' + width + '.png');
+      assert.equal(await noHScroll(page), true, where + ': 가로 스크롤 없음');
+      assert.equal(posts.length, 1, where + ': 한 번만 보냄');
+      assert.deepEqual(errors, [], where);
+      await context.close();
     });
   }
 }
