@@ -2330,6 +2330,36 @@ test('360px 판 확인이 늦게 와 다시 그려도 되묻기 칸의 글 · �
   }
 });
 
+// admin-same "자료로 만들기(빈 채)" 흔들림의 까닭: 판 확인이 오류 글 뒤에 오면 다시 그리며 칸 아래 글 · aria-invalid 가 사라지고 상자에만 남았다
+for (const width of [360, 1280]) {
+  test(`${width}px 빈 채 [자료 읽기] 뒤 판 확인이 늦게 와 다시 그려도 메모 칸 아래 오류 글 · 표시가 남고, 고친 오류는 되살아나지 않는다`, async () => {
+    const page = await newPage(width);
+    const real = extractFn();
+    let release;
+    let late = new Promise((res) => (release = res));
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': async (b) => (b && 'source' in b ? real(b) : (await late, real(b))) } });
+    const memo = page.locator('[data-mf-memo]');
+    const seen = () => page.evaluate(() => {
+      const m = document.querySelector('[data-mf-memo]');
+      return { invalid: m.getAttribute('aria-invalid'), under: document.querySelector('[data-field-error]')?.textContent ?? null, box: !document.querySelector('[data-mf-error]').hidden, focus: m === document.activeElement };
+    });
+    for (const fixed of [false, true]) {
+      late = new Promise((res) => (release = res));
+      await page.goto(`${base}/admin/make-from/`);
+      await page.locator('[data-mf-level="checking"]').waitFor();
+      await page.locator('[data-mf-read]').click();
+      await page.locator('[data-field-error]').waitFor();
+      const before = await seen();
+      assert.deepEqual([before.invalid, before.box, before.focus], ['true', false, true]);
+      if (fixed) await memo.pressSequentially('[가짜] 메모');
+      release();
+      await page.locator('[data-mf-stage="input"]:not([data-mf-level="checking"])').waitFor();
+      assert.deepEqual(await seen(), fixed ? { invalid: null, under: null, box: false, focus: true } : before);
+    }
+    await page.context().close();
+  });
+}
+
 // ── 원장님 요구 2026-12-22 "1. 소식 문장까지 알아서. 사진도 필요하면 알아서 인물사진은 확인 후 얼굴 가림" — 소식지 AI 소식 문장 · 사진 칸(C1 화면) ─────────────
 // 서버(ai-write newsletter 틀)는 PR #310 — 응답 모양은 그 보고서(reviews/newsletter-ai-1222 "화면이 부를 요청 · 응답") 그대로 흉내 낸다
 const NL_INTRO = '[가짜] 송도센터 소식을 전해 드립니다. 새 학기를 앞두고 수업 준비를 시작합니다.';

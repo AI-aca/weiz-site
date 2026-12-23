@@ -18,6 +18,7 @@
  */
 import type { AdminContext } from '../boot';
 import { h, uid } from '../dom';
+import { setFieldError } from '../field-error';
 import { DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
 import { HWP_ERROR_TEXT } from '../hwp-extract';
 import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, FACE_ASK_TEXT, docImageName, docImagesLine, extractDocImages, faceVerdict, pdfImagesLine, pickDocReads, type DocImagesResult, type FaceVerdict } from '../doc-images';
@@ -358,7 +359,19 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     const key = a && inside ? focusKey(a) : null;
     const typed = a && inside && (a.localName === 'textarea' || (a.localName === 'input' && /^(text|search|tel|url|email|password|)$/.test(a.type)));
     const sel = typed ? { s: a.selectionStart, e: a.selectionEnd } : null;
+    // 칸 아래 오류 글(메모 칸)은 다시 그리면 사라지고 상자에만 남았다 — 같은 칸에 다시 붙인다. 이미 고친 오류(상자 · 칸 글 모두 없음)는 되살리지 않는다
+    const wrong = [...root.querySelectorAll('[aria-invalid="true"]')].find((x) => x.parentElement?.querySelector('[data-field-error]'));
+    const wrongKey = wrong ? focusKey(wrong) : null;
+    if (st.error && !wrong && root.querySelector<HTMLElement>('[data-mf-error]')?.hidden) st.error = '';
     host.draw();
+    const again = wrongKey && st.error ? root.querySelector<HTMLElement>(wrongKey) : null;
+    if (again && setFieldError(again, st.error)) {
+      const box = root.querySelector<HTMLElement>('[data-mf-error]');
+      if (box) {
+        box.hidden = true;
+        box.textContent = '';
+      }
+    }
     const m = key ? root.querySelector<HTMLInputElement | HTMLTextAreaElement>(key) : null;
     if (m) {
       m.focus({ preventScroll: true });
