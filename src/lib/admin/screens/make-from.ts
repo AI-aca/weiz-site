@@ -59,7 +59,7 @@ import { stepNavList } from '../step-nav';
 import { PASS_MEMO_MAX, PASS_TEXT, admissionFrom, lessonFrom, passCut, passSource } from '../make-from-pass';
 import { joinTexts } from '../make-from-files';
 import { maskMemo } from '../ai-write';
-import { MF_ADMISSION, MF_LIMITS, fileKind, type MfGated, type MfImageKind } from '../make-from-read';
+import { MF_ADMISSION, MF_LIMITS, faceAnswersOf, fileKind, type MfGated, type MfImageKind } from '../make-from-read';
 import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImageName } from '../doc-images';
 import { readAiEnabled } from '../ai-switch';
 import { MF_CLASS_TEXT, withoutClassTables } from '../make-from-classes';
@@ -1623,6 +1623,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         label: x2.why || x2.rule,
       })),
     };
+    const faceAnswers = faceAnswersOf(st.faceLog, st.items);
     const extract = {
       v: 1,
       source: st.source,
@@ -1631,6 +1632,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       run_id: d.run_id,
       facts: extractFacts(x, template, d.passed),
       omitted: x.omitted,
+      // 애매한 그림 물음의 답(누가 · 언제 · 어느 그림 — 총괄 결정 12-23). post_sources.input 은 jsonb — DB 칸 그대로
+      ...(faceAnswers.length ? { face_answers: faceAnswers } : {}),
     };
     // 일반 공지(최종 걸어 보기 1222 G4): 그 화면의 [AI 로 글 만들기]는 [AI 에게 전할 말]만 읽는다 — 보낸 자료 글(가린 뒤)을 넣어 두어 다시 적지 않게(상한을 넘으면 자르고 알림)
     const gMemo = template === 'general_notice' ? passCut(passSource(x, st.sent, d.passed), PASS_MEMO_MAX) : null;

@@ -101,7 +101,9 @@ export async function fakeFns(answer, tables) {
   };
   return {
     'ai-extract': async (body) => {
-      const r = await extract.extract(body, answer() ?? {});
+      // 가짜 응답이 함수면 보낸 요청으로 고른다(시험 — 그림을 보냈는지에 따라 다른 답)
+      const a = answer();
+      const r = await extract.extract(body, (typeof a === 'function' ? a(body) : a) ?? {});
       return { http: r.status, body: r.body };
     },
     'ai-write': async (body) => {

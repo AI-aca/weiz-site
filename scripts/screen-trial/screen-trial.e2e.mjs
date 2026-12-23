@@ -38,7 +38,8 @@ async function standIns(dir) {
   await mkdir(path.join(dir, 'files'), { recursive: true });
   await mkdir(path.join(dir, 'fake'), { recursive: true });
   const photo = await drawn(1200, 1600, '#f4efe2', 'jpeg');
-  const pics = [await drawn(1131, 1600, '#1d3b6a', 'png'), await drawn(1200, 800, '#e8f0e0', 'png')];
+  // 포스터 대역: 두 모서리에 표시 색(얼굴 찾기 흉내 UNSURE_BUNDLE 이 "애매"로 보는 그림 — 실제 찾기에는 아무 뜻 없음)
+  const pics = [await cornered(await drawn(1131, 1600, '#1d3b6a', 'png')), await drawn(1200, 800, '#e8f0e0', 'png')];
   const docx = docxWithPics(['[가짜] 겨울 과학 실험 특강', '[가짜] 겨울 방학을 맞아 과학 실험 특강을 엽니다.', '[가짜] 2027년 1월 9일(토) 오후 2시 ~ 4시 · 센터 3층 강의실'], [
     { file: 'image1.png', bytes: pics[0] },
     { file: 'image2.png', bytes: pics[1] },
@@ -86,6 +87,25 @@ async function standIns(dir) {
   };
   return { f6, f14, drawnList };
 }
+/** 왼쪽 위 · 오른쪽 아래 8px 표시 색(조각이 아닌 전체 그림만 둘 다 보인다) */
+const UNSURE_A = '#ff00ff';
+const UNSURE_B = '#00ffff';
+async function cornered(png) {
+  const m = await sharp(png).metadata();
+  const patch = (bg) => ({ create: { width: 8, height: 8, channels: 3, background: bg } });
+  return sharp(png).composite([{ input: patch(UNSURE_A), left: 0, top: 0 }, { input: patch(UNSURE_B), left: m.width - 8, top: m.height - 8 }]).png().toBuffer();
+}
+/** 얼굴 찾기 흉내(같이 둔 vision_bundle.mjs 대신): 두 모서리 표시가 있는 그림에 상자 하나 · 22px · 점수 0.32(12-23 실제 F14 포스터 측정과 같은 꼴) */
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const UNSURE_BUNDLE = `const near = (d, c) => Math.abs(d[0] - c[0]) <= 24 && Math.abs(d[1] - c[1]) <= 24 && Math.abs(d[2] - c[2]) <= 24;
+export const FaceDetector = { async createFromOptions() { return { detect(c) {
+  const x = c.getContext('2d'); if (!x || c.width < 8 || c.height < 8) return { detections: [] };
+  const px = (X, Y) => x.getImageData(X, Y, 1, 1).data;
+  if (near(px(2, 2), ${JSON.stringify(rgb(UNSURE_A))}) && near(px(c.width - 3, c.height - 3), ${JSON.stringify(rgb(UNSURE_B))}))
+    return { detections: [{ boundingBox: { originX: 300, originY: 100, width: 22, height: 22 }, categories: [{ score: 0.32 }] }] };
+  return { detections: [] };
+}, close() {} }; } };`;
+
 function emptyEvent() {
   const e = { value: '', quote: '' };
   return { date: e, end_date: e, start_time: e, end_time: e, place: e, target: e, capacity: e };
@@ -174,6 +194,61 @@ test('개강반으로 읽어 빈 칸 알림이 먼저 보여도 [임시저장]�
   const last = b.steps.at(-1).what;
   assert.match(last, /^\[임시저장\] → 글 \d+ · 남은 칸 알림: .*비어 있습니다/, last);
   assert.deepEqual(run.blocked, []);
+});
+
+test('F14 포스터가 얼굴인지 애매하면 물음 → 도구가 [사람이 없습니다] → 포스터도 읽어 설명회 · 행사 쪽으로, 날짜 · 시간 · 장소 · 대상 · 정원이 칸에(총괄 결정 12-23)', async () => {
+  // 가짜 응답은 보낸 그림 수로 고른다: 포스터까지 2장이면 포스터 글자(행사), 오시는 길 1장뿐이면 12-23 실제 판처럼(개강반 · 칸 비움)
+  const sent = [];
+  const e = { value: '', quote: '' };
+  const full = {
+    kind_suggest: 'event_notice',
+    title: '겨울 과학 실험 특강',
+    points: [{ text: '겨울 방학을 맞아 과학 실험 특강을 엽니다.', quotes: ['겨울 방학을 맞아 과학 실험 특강을 엽니다.'] }],
+    sections: [],
+    tables: [],
+    facts: {
+      classes: [],
+      event: {
+        ...emptyEvent(),
+        date: { value: '2027-01-09', quote: '날짜: 2027년 1월 9일(토)' },
+        start_time: { value: '14:00', quote: '시간: 오후 2시 ~ 4시' },
+        end_time: { value: '16:00', quote: '시간: 오후 2시 ~ 4시' },
+        place: { value: '센터 3층 강의실', quote: '장소: 센터 3층 강의실' },
+        target: { value: '초5 ~ 중1', quote: '대상: 초5 ~ 중1' },
+        capacity: { value: '12', quote: '정원: 12명' },
+      },
+      dates: [],
+    },
+    omitted: [],
+  };
+  const posterless = {
+    ...full,
+    kind_suggest: 'class_open',
+    facts: { classes: [{ name: { value: '겨울 과학 실험 특강', quote: '겨울 과학 실험 특강' }, subject: { value: '과학', quote: '과학' }, grade: e, days: e, start_time: e, end_time: e, start_date: e }], event: emptyEvent(), dates: [] },
+  };
+  const answer = (body) => {
+    // 판 확인(빈 본문)은 세지 않는다 — 자료 읽기 요청만
+    if ('source' in body) sent.push((body.files ?? []).length);
+    return sent.at(-1) === 2 ? full : posterless;
+  };
+  const faceCtx = {
+    newContext: async (opts) => {
+      const c = await browser.newContext(opts);
+      await c.route('**/admin/vendor/mediapipe/*/vision_bundle.mjs', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: UNSURE_BUNDLE }));
+      return c;
+    },
+  };
+  const run = await trial(['--only', 'b'], { name: 'face-ask', browser: faceCtx, fixtures: { f14: { ...fixtures.f14, fake: answer } } });
+  const [b] = run.flows;
+  assert.deepEqual(b.faces, ['[시험] F14-poster-docx 그림 1.png'], `물음에 답하지 않음: ${b.steps.map((s) => s.what).join(' / ')}`);
+  assert.ok(b.steps.some((s) => /^① 얼굴인지 애매한 그림 1장\(\[시험\] F14-poster-docx 그림 1\.png\) → 모두 \[사람이 없습니다 — 글자를 읽습니다\]$/.test(s.what)));
+  assert.deepEqual(sent, [2], '포스터 · 오시는 길 두 그림을 한 번에 읽음');
+  assert.ok(b.steps.some((s) => /틀 event_notice\)$/.test(s.what)), b.steps.map((s) => s.what).join(' / '));
+  for (const v of ['2027', '14:00', '16:00', '센터 3층 강의실', '초5 ~ 중1', '12']) assert.ok(b.fields.includes(v), `칸에 ${v} 없음: ${b.fields}`);
+  // 포스터에 있는 칸은 비우지 않는다(끝 날짜는 포스터에 없어 비움이 맞다)
+  assert.doesNotMatch(b.fields, /(?:^|\/ )(?:날짜|시작 시각|끝 시각|장소|대상|정원) — /, b.fields);
+  wentThrough(b);
+  assert.equal(run.calls, 1);
 });
 
 test('가짜 판 늦은 응답 15초(세 흐름): 10초에 끊지 않고 11초째 진행 표시가 보이며 결과를 받는다', async () => {
@@ -266,6 +341,55 @@ test('문지기 허락 목록: 끼워 넣기 · graphql · 로그인 바꾸기 �
   assert.equal(tables.posts.find((p) => p.id === 501).newsletter_month, undefined, '시험 소식지 달이 바뀜');
   for (const want of [/posts: .*끼워 넣기/, /graphql/, /PUT \/auth\/v1\/user/, /PATCH \/rest\/v1\/posts: 소식지 달/, /DELETE \/rest\/v1\/posts/, /ai-extract: 흐름 a 는 1번만/]) assert.ok(gate.state.blocked.some((b) => want.test(b)), `${want} 막은 기록 없음: ${gate.state.blocked.join(' / ')}`);
   assert.ok(gate.state.blocked.filter((b) => /DELETE \/rest\/v1\/posts/.test(b)).length >= 2, '새 창 · 워커 지우기 기록');
+  await context.close();
+});
+
+test('문지기 웹소켓: 운영 주소 웹소켓(realtime)은 연 쪽 · 새 창 · 워커 모두 서버에 잇지 않고 닫고 기록한다(PR 330 채점 −1)', async () => {
+  const { installGate } = await import('./gate.mjs');
+  const { MANAGER, mock, supabaseRef } = await import('../../src/lib/admin/__tests__/mock.mjs');
+  const context = await browser.newContext({ viewport: { width: 360, height: 780 }, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await mock(page, await supabaseRef(), { admin: MANAGER, tables: { posts: [], post_sources: [] } });
+  const origin = new URL(SUPABASE).origin;
+  const gate = await installGate(page, {
+    mode: 'fake', supabase: origin, site: new URL(server.base).origin, run: { calls: 0, flows: {} }, ledger: { spent: 0, runs: [] }, saveLedger: async () => {}, secrets: [],
+    fake: { fns: {}, slowMs: 0, madeIds: () => [] },
+  });
+  const rec = { requests: [] };
+  gate.setFlow('c', rec);
+  await page.goto(`${server.base}/admin/login/`);
+  const wsUrl = `${origin.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=k&vsn=1.0.0`;
+  // 열린 뒤 닫히는지(서버에 이었으면 메시지가 오거나 연결 오류) — 닫힘 번호 · 받은 메시지 수
+  const probe = (u) =>
+    new Promise((res) => {
+      const ws = new WebSocket(u);
+      let got = 0;
+      ws.onmessage = () => (got += 1);
+      ws.onclose = (e) => res({ code: e.code, got });
+      setTimeout(() => res({ code: -1, got }), 5000);
+    });
+  const own = await page.evaluate(probe, wsUrl);
+  const [pop] = await Promise.all([context.waitForEvent('page'), page.evaluate((u) => void window.open(u), `${server.base}/admin/login/`)]);
+  await pop.waitForLoadState();
+  const inPop = await pop.evaluate(probe, wsUrl);
+  const inWorker = await page.evaluate(
+    (u) =>
+      new Promise((res) => {
+        const src = `const ws = new WebSocket(${JSON.stringify(u)}); let got = 0; ws.onmessage = () => (got += 1); ws.onclose = (e) => postMessage({ code: e.code, got }); setTimeout(() => postMessage({ code: -1, got }), 5000);`;
+        const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+        w.onmessage = (e) => res(e.data);
+      }),
+    wsUrl,
+  );
+  for (const [where, r] of [['연 쪽', own], ['새 창', inPop], ['워커', inWorker]]) assert.deepEqual(r, { code: 1008, got: 0 }, `${where} 웹소켓: ${JSON.stringify(r)}`);
+  // 연 쪽 · 새 창은 routeWebSocket, 워커는 워커 첫 줄의 대역(routeWebSocket 이 워커를 보지 못한다)
+  const ws = gate.state.blocked.filter((b) => /^c: (워커 )?웹소켓 운영 서버 \/realtime\/v1\/websocket$/.test(b));
+  assert.deepEqual(ws.map((b) => b.startsWith('c: 워커')).sort(), [false, false, true], JSON.stringify(gate.state.blocked));
+  const rows = rec.requests.filter((r) => r.name === 'WS /realtime/v1/websocket');
+  assert.equal(rows.length, 3);
+  assert.ok(rows.every((r) => /^막음 — (워커 )?웹소켓 운영 서버 \/realtime\/v1\/websocket$/.test(r.note) && r.end && r.ms === 0), JSON.stringify(rows));
+  // 기록에 apikey 등 주소 뒤 값을 남기지 않는다
+  assert.ok(!JSON.stringify([gate.state.blocked, rows]).includes('apikey'));
   await context.close();
 });
 

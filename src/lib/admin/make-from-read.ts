@@ -1014,6 +1014,20 @@ export interface ExtractRecord {
   run_id: number | null;
   facts: ExtractFact[];
   omitted: string[];
+  /** 얼굴인지 애매해 물은 문서 그림의 답(screens/make-from-input.ts faceAskBox). none = 사람이 없음(글자 읽기에만 보냄) · person = 사람이 있음 */
+  face_answers?: FaceAnswerRecord[];
+}
+
+export interface FaceAnswerRecord {
+  picture: string;
+  answer: 'none' | 'person';
+  by: string;
+  at: string;
+}
+
+/** 자료 기록에 남길 그림 답: 지금 목록에 있는 자료의 답만, 그림 이름 · 답 · 누가 · 때 */
+export function faceAnswersOf(log: readonly (FaceAnswerRecord & { key: string })[], items: readonly { id: string }[]): FaceAnswerRecord[] {
+  return log.filter((e) => items.some((c) => e.key.startsWith(`${c.id}#`))).map(({ picture, answer, by, at }) => ({ picture, answer, by, at }));
 }
 
 /** 원문에 남길 "사실 조각": 채운 칸(값 + 자료 글자)과 요점 · 소제목의 자료 글자 */

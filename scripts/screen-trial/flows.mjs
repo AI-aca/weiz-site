@@ -32,7 +32,7 @@ const text = async (loc) => ((await loc.count()) ? ((await loc.first().innerText
  * files.f6 / files.f14 = { rel, bytes, name } (그림 막이를 지난 것만 올린다)
  */
 export function recorder(ctx, flow) {
-  const rec = { flow, title: FLOW_TITLES[flow], outcome: '시작 안 함', shown: '', error: '', text: '', draft: null, steps: [], requests: [], progress: [], asked: [] };
+  const rec = { flow, title: FLOW_TITLES[flow], outcome: '시작 안 함', shown: '', error: '', text: '', draft: null, steps: [], requests: [], progress: [], asked: [], faces: [] };
   let n = 0;
   rec.step = async (what, { shot = true } = {}) => {
     n += 1;
@@ -63,11 +63,13 @@ async function snap(ctx, file) {
  * AI 결과 기다리기: done(결과) · error(오류 · 늦음) 가운데 먼저 보이는 것. 그동안 PROGRESS_MARKS 에 progress 가 보이는지 적고 캡처.
  * 돌려줌 'result' | 'error' | 'timeout'
  */
-async function waitAi(ctx, rec, { progress, done, error, label }) {
+async function waitAi(ctx, rec, { progress, done, error, label, ask = null }) {
   const { page } = ctx;
   const t0 = Date.now();
   const marks = [...PROGRESS_MARKS];
   for (;;) {
+    // 보내기 전 물음(애매한 그림): 보내지 않고 기다린다 — 부른 쪽이 답하고 다시 누른다
+    if (ask && (await visible(page.locator(ask)))) return 'ask';
     if (await visible(page.locator(done))) return 'result';
     if (await visible(page.locator(error))) return 'error';
     const ms = Date.now() - t0;
@@ -103,6 +105,27 @@ async function answerNotNames(ctx, rec, where) {
   if (!words.length) return;
   rec.asked.push(...words.map((word) => ({ where, word })));
   await rec.step(`${where} 사람 이름 물음 ${words.length}개(${words.join(' · ')}) → 모두 [이름이 아닙니다]`);
+}
+
+/** 얼굴인지 애매한 그림 물음(자료로 만들기 ① — 총괄 결정 12-23)의 답하지 않은 줄 */
+export const FACE_ASK_OPEN = '[data-mf-face-ask]:not([data-mf-face-ask="0"])';
+
+/**
+ * 애매한 그림 물음에 [사람이 없습니다 — 글자를 읽습니다]로 답한다 — 시험 자료(F14 포스터 · 오시는 길)는 프로그램이 그린 글자 그림이라 사람이 없다.
+ * 그 그림은 글자 읽기에만 쓰인다(사진으로 넣는 길은 화면이 지금처럼 얼굴 가리기를 거친다). 물은 그림 이름은 rec.faces · 걸음 줄에 남긴다.
+ */
+async function answerFaces(ctx, rec) {
+  const { page } = ctx;
+  const names = [];
+  for (let i = 0; i < 10; i++) {
+    const b = page.locator('[data-mf-face-answer=""] [data-mf-face-no]').first();
+    if (!(await visible(b))) break;
+    names.push(scrub(String((await b.locator('xpath=ancestor::li[1]').locator('.adm-ask__word').first().textContent().catch(() => '')) ?? '').trim(), ctx.secrets));
+    await b.click();
+    await page.waitForTimeout(100);
+  }
+  rec.faces.push(...names);
+  await rec.step(`① 얼굴인지 애매한 그림 ${names.length}장(${names.join(' · ')}) → 모두 [사람이 없습니다 — 글자를 읽습니다]`);
 }
 
 /** 자료로 만들기 ③ → ④: 이름 물음 [이름이 아닙니다] · 노란 칸 [맞음] 모두 · 빠진 칸은 [나중에 넣기] · [다음] */
@@ -180,7 +203,14 @@ async function makeFrom(ctx, rec, { input, file, want }) {
     await rec.step('① [읽기] → "빠진 것만" 물음 → [이대로 읽기]');
     await page.locator('[data-mf-before-skip]').click();
   } else await rec.step('① [읽기]', { shot: false });
-  const got = await waitAi(ctx, rec, { progress: '[data-mf-wait]', done: '[data-mf-stage="kind"]', error: '[data-mf-error]:not([hidden]):not(:empty)', label: '자료 읽는 중' });
+  const wait = { progress: '[data-mf-wait]', done: '[data-mf-stage="kind"]', error: '[data-mf-error]:not([hidden]):not(:empty)', label: '자료 읽는 중' };
+  let got = await waitAi(ctx, rec, { ...wait, ask: FACE_ASK_OPEN });
+  if (got === 'ask') {
+    await answerFaces(ctx, rec);
+    await page.locator('[data-mf-read]').click();
+    await rec.step('① 다시 [읽기]', { shot: false });
+    got = await waitAi(ctx, rec, wait);
+  }
   if (got !== 'result') {
     rec.outcome = got === 'timeout' ? '결과 안 옴(도구 상한)' : '화면에 오류';
     rec.shown = scrub(await text(page.locator('[data-mf-error]')), ctx.secrets);
@@ -193,6 +223,8 @@ async function makeFrom(ctx, rec, { input, file, want }) {
   await page.locator('[data-mf-stage="check"]').waitFor({ timeout: 30_000 });
   const template = await page.locator('[data-mf-stage]').first().getAttribute('data-mf-template');
   rec.text = scrub(await text(page.locator('[data-mf-made]')), ctx.secrets).slice(0, 2000);
+  // ③ 칸(값 · "자료에 없어 비워 두었습니다") — 보고서 result.json 에
+  rec.fields = scrub((await page.locator('[data-mf-field]').allInnerTexts().catch(() => [])).map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' / '), ctx.secrets).slice(0, 2000);
   await rec.step(`② [이대로] → ③ 확인(틀 ${template}${want.includes(template) ? '' : ` — 기대 ${want.join('/')}`})`);
   await checkToWrite(ctx, rec);
   await rec.step(`④ 글 만들기로 넘김(${template})`);
