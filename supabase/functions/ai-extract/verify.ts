@@ -450,6 +450,37 @@ export function rangeEnd(date: FactField, ctx: Pick<VerifyContext, 'source' | 'f
   return f.problem === null && f.status !== 'empty' ? f : emptyOf('end_date');
 }
 
+/** 범위 기호 하나로(~ 〜 ∼ ～ – — -) */
+const RANGE_MARK = /[~〜∼～–—-]/u;
+
+/**
+ * 글자 칸 값이 quote 와 빈칸 · 범위 기호만 다를 때("초5~중1" ↔ "초5 ~ 중1" — 실제 시험 12-23 밤 F14 대상) quote 안의 그 글자 그대로를 돌려준다.
+ * 나머지 글자는 차례까지 모두 같아야 한다. 잘린 값은 받지 않는다: 낱말 가운데에서 시작 · 끝남("초5~중" ↔ "중1" · "중1" ↔ "중12"), 범위 기호로 시작 · 끝남("초5~" · "-").
+ * 숫자 뒤에 붙은 말("중1까지" · "중1학생")은 끊어도 된다. 아니면 null(지금처럼 비움).
+ */
+function sameTextInQuote(value: string, quote: string): string | null {
+  const plain = (s: string) => [...s].map((c, i) => ({ c: RANGE_MARK.test(c) ? '~' : c, i })).filter((x) => !/\s/u.test(x.c));
+  const q = plain(quote);
+  const v = plain(value).map((x) => x.c);
+  if (!v.length || v[0] === '~' || v[v.length - 1] === '~') return null;
+  const all = [...quote];
+  const word = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+  const digit = (c: string | undefined) => c !== undefined && /\p{N}/u.test(c);
+  for (let k = 0; k + v.length <= q.length; k += 1) {
+    if (!v.every((c, j) => q[k + j].c === c)) continue;
+    const from = q[k].i;
+    const to = q[k + v.length - 1].i;
+    const [before, after] = [all[from - 1], all[to + 1]];
+    if (word(all[from]) && word(before)) continue;
+    if (word(all[to]) && word(after) && !(digit(all[to]) && !digit(after))) continue;
+    return all.slice(from, to + 1).join('');
+  }
+  return null;
+}
+
+/** 이름표 없이 사람 수만 있는 근거 글("12명" · "10팀") — 전화 · 금액 · 날짜 · 범위 · 앞뒤에 다른 글자가 있으면 아니다 */
+const BARE_CAPACITY_RE = /^([1-9]\d{0,2})\s?(?:명|팀|가족)$/u;
+
 /**
  * 칸 하나 맞대기. claim = AI 의 { value, quote }. 파일 자료(ctx.text '')는 규칙 1 대신 status check(quote 자체를 자료로 다시 읽는다).
  * 글자 + 파일은 quote 가 글자 자료에 있으면 글자 자료로, 없으면 파일 자료처럼(check) 본다.
@@ -496,6 +527,22 @@ export function checkField(kind: FieldKind, claim: unknown, ctx: Pick<VerifyCont
   if (!r.ok && r.problem === 'mismatch' && (kind === 'date' || kind === 'end_date')) {
     const filled = yearlessDate(kind, quote, given, ctx.base);
     if (filled) r = checkClaim(memo, CLAIM_FIELD[kind], { value: filled, quote }, { base: ctx.base });
+  }
+  // 대상 · 장소에 기호만("~" · "-") 온 값은 근거 글에 있어도 값이 아니다
+  if (kind === 'text' && r.ok && !/[\p{L}\p{N}]/u.test(String(r.value))) return blankOf(kind, 'mismatch', quote);
+  // 대상 · 장소: 빈칸 · 범위 기호만 다르면 quote 의 글자 그대로를 값으로(일정 이름 · 반 이름은 그대로)
+  if (!r.ok && r.problem === 'mismatch' && kind === 'text') {
+    const same = sameTextInQuote(given, quote);
+    if (same) r = checkClaim(memo, CLAIM_FIELD[kind], { value: same, quote }, { base: ctx.base });
+  }
+  // 정원: 그림 · PDF 의 정원 칸은 "정원" 낱말 없이 "12명"만 근거 글로 온다(실제 시험 12-23 밤 F14). 파일에서 읽은 것(확인 필요 — 노란 칸)만,
+  // 근거 글 전체가 사람 수이고 값과 같은 수일 때만 받는다. 글자 자료에 있는 "12명"은 앞뒤를 볼 수 있으므로 지금처럼 비운다
+  if (!r.ok && r.problem === 'unreadable' && kind === 'capacity' && file) {
+    const n = BARE_CAPACITY_RE.exec(quote)?.[1];
+    if (n) {
+      if (squash(given).replace(/\s?(?:명|팀|가족)$/u, '') !== n) return blankOf(kind, 'mismatch', quote);
+      return { value: n, quote, status: 'check', guess: [], problem: null };
+    }
   }
   if (!r.ok) {
     if (kind === 'subject' && r.problem === 'unreadable' && otherSubjectIn(quote, ctx.base)) return blankOf(kind, 'other_subject', quote);

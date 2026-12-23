@@ -51,7 +51,7 @@ import {
   type EditReadiness,
   type SaveOutcome,
 } from '../inquiry-edit';
-import { managedCenters } from '../my-centers';
+import { centerLabel, managedCenters } from '../my-centers';
 import type { Submission } from '../submissions';
 
 const REQ = () => h('span', { class: 'adm-req' }, ' (필수)');
@@ -375,8 +375,11 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
 
 // ── 목록 위 [직접 예약 넣기] ──────────────────────────────
 
+/** 직접 넣기의 센터(숨긴 센터는 이름에 "(숨김)") */
+type CreateCenter = AdminContext['centers'][number];
+
 /** 이 관리자가 넣을 수 있는 센터(총괄 모든 센터 · 센터 관리자 맡은 센터 — 화면에 보이는 센터 순서) */
-function createCenters(ctx: AdminContext): { id: string; name: string }[] {
+function createCenters(ctx: AdminContext): CreateCenter[] {
   if (ctx.isOwner) return ctx.centers;
   const mine = managedCenters(ctx.admin);
   return ctx.centers.filter((c) => mine.includes(c.id));
@@ -402,17 +405,17 @@ export function createButton(ctx: AdminContext, ready: Promise<EditReadiness>, o
   return wrap;
 }
 
-function openCreate(ctx: AdminContext, centers: { id: string; name: string }[], opened: (id: string, message: string) => Promise<void>, lock: () => void, opener: HTMLElement): void {
+function openCreate(ctx: AdminContext, centers: CreateCenter[], opened: (id: string, message: string) => Promise<void>, lock: () => void, opener: HTMLElement): void {
   const titleId = uid('dlg');
   const dialog = h('dialog', { class: 'adm-dialog', 'aria-labelledby': titleId, 'data-create-dialog': '' });
   const id = (k: string) => `${titleId}-${k}`;
   const startCenter = ctx.scope && centers.some((c) => c.id === ctx.scope) ? ctx.scope : centers.length === 1 ? centers[0].id : '';
 
-  const centerSel = select(id('center'), centers.map((c) => ({ value: c.id, label: c.name })), startCenter, '센터 고르기');
+  const centerSel = select(id('center'), centers.map((c) => ({ value: c.id, label: centerLabel(c) })), startCenter, '센터 고르기');
   const centerField =
     centers.length > 1
       ? labelled(id('center'), '센터', REQ(), centerSel)
-      : h('div', { class: 'adm-field' }, h('p', { class: 'adm-detail__label' }, '센터'), h('p', {}, centers[0].name));
+      : h('div', { class: 'adm-field' }, h('p', { class: 'adm-detail__label' }, '센터'), h('p', {}, centerLabel(centers[0])));
 
   const kindName = `${titleId}-kind`;
   const kindBoxes = KIND_OPTIONS.map((o) => h('input', { type: 'radio', name: kindName, value: o.value, class: 'adm-check__box', 'data-create-kind': o.value }));

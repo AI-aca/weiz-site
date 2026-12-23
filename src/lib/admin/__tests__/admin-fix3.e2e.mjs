@@ -145,6 +145,102 @@ export async function adminFix3Scenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  // ── PR #337 채점: 새 예약 직접 넣기 센터 칸 · 되돌리기 거절 · 다른 관리자가 그 사이 바꾼 상태 ──
+  for (const width of [360, 1280]) {
+    await scenario(`채점337 ${width}px 총괄 [새 예약 직접 넣기]: 센터 칸의 숨긴 산본은 "산본센터 (숨김)"`, async () => {
+      const page = await newPage(width);
+      await mock(page, ref, { admin: OWNER, tables: { ...auditTables(), centers: HIDDEN_SANBON, seats_bundle: {}, inquiry_edit_bundle: {} } });
+      await page.goto(`${base}/admin/inquiries/`);
+      await page.locator('[data-create-open]:not([disabled])').click();
+      const opts = await page.locator('[data-create-dialog] select').first().locator('option').allTextContents();
+      assert.deepEqual(opts.filter((o) => o.includes('산본')), ['산본센터 (숨김)']);
+      assert.ok(opts.includes('송도센터'), opts.join(' / '));
+      await checkScreen(page, `직접 넣기 숨긴 산본 ${width}`, width);
+      await shot(page, `create-sanbon-${width}`);
+    });
+
+    /** 예약 상세를 열고 상태를 "연락함"으로 바꾼 데까지 */
+    const openChanged = async () => {
+      const page = await newPage(width);
+      const t = auditTables();
+      const log = await mock(page, ref, { admin: MANAGER, tables: t });
+      await page.goto(`${base}/admin/inquiries/`);
+      await page.locator('.adm-list .adm-card', { hasText: '가짜학생' }).first().click();
+      const dlg = page.locator('dialog[open]');
+      await dlg.getByRole('button', { name: '연락함', exact: true }).click();
+      await dlg.locator('[data-status-undo]').waitFor();
+      const row = t.inquiries.find((r) => r.student_name === '가짜학생');
+      assert.equal(row.status, 'contacted');
+      return { page, dlg, row, log };
+    };
+
+    await scenario(`채점337 ${width}px 되돌리기를 서버가 거절: 오류 글과 함께 [되돌리기] 단추 · "바꾸기 전" 글이 남고, 다시 누르면 되돌아간다`, async () => {
+      const { page, dlg, row } = await openChanged();
+      let refuse = true;
+      await page.route(/\/rest\/v1\/inquiries\?/, (route) =>
+        refuse && route.request().method() === 'PATCH'
+          ? route.fulfill({ status: 403, headers: { 'access-control-allow-origin': '*' }, json: { code: '42501', message: 'permission denied', details: null, hint: null } })
+          : route.fallback(),
+      );
+      await dlg.locator('[data-status-undo]').click();
+      await dlg.locator('[data-status-error]:not([hidden])').waitFor();
+      assert.equal(await dlg.locator('[data-status-undo]').isVisible(), true, '거절 뒤 [되돌리기]가 사라짐');
+      assert.equal(await dlg.locator('[data-status-done]').isVisible(), true, '거절 뒤 "바꾸기 전" 글이 사라짐');
+      assert.equal(await dlg.locator('[data-status-done]').textContent(), '상태를 "연락함"으로 바꿨습니다(바꾸기 전: "새 예약").');
+      await checkScreen(page, `되돌리기 거절 ${width}`, width);
+      await shot(page, `undo-refused-${width}`);
+      refuse = false;
+      await dlg.locator('[data-status-undo]').click();
+      await dlg.locator('[data-status-done]', { hasText: '되돌렸습니다' }).waitFor();
+      assert.equal(row.status, 'new');
+      assert.equal(await dlg.locator('[data-status-error]').isHidden(), true);
+    });
+
+    await scenario(`채점337 ${width}px 다른 관리자가 그 사이 바꾼 상태: 되돌리기가 덮어쓰지 않고 알린 뒤 고르게 한다(그대로 두기 · 바꾸기)`, async () => {
+      for (const pick of ['keep', 'overwrite']) {
+        const { page, dlg, row } = await openChanged();
+        row.status = 'canceled'; // 다른 관리자
+        await dlg.locator('[data-status-undo]').click();
+        const settled = dlg.locator('[data-status-ask]:not([hidden]), [data-status-done]:has-text("되돌렸습니다")').first();
+        await settled.waitFor();
+        assert.equal(row.status, 'canceled', '알림 없이 덮어씀');
+        const ask = dlg.locator('[data-status-ask]');
+        assert.equal(await ask.locator('p').textContent(), '그 사이 다른 관리자가 상태를 "취소"로 바꿨습니다. 아직 바꾸지 않았습니다. "새 예약"으로 바꿀지 고르세요.');
+        assert.match(await dlg.locator('[data-detail-status]').textContent(), /취소/, '지금 상태가 보이지 않음');
+        assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-status-ask]'))), true, '초점이 알림에 없음');
+        await checkScreen(page, `바뀐 상태 고르기 ${width}`, width);
+        if (pick === 'keep') await shot(page, `status-changed-${width}`);
+        await dlg.locator(`[data-status-${pick}]`).click();
+        await dlg.locator('[data-status-done]', { hasText: pick === 'keep' ? '그대로 두었습니다' : '되돌렸습니다' }).waitFor();
+        assert.equal(row.status, pick === 'keep' ? 'canceled' : 'new');
+        assert.equal(await ask.isHidden(), true);
+        await page.context().close();
+      }
+    });
+
+    await scenario(`채점337 ${width}px 상태 단추도 같다: 창을 연 뒤 다른 관리자가 바꿨으면 알리고, 제가 잇달아 누른 것은 남이 바꾼 것으로 보지 않는다`, async () => {
+      const { dlg, row, log } = await openChanged();
+      row.status = 'done';
+      await dlg.getByRole('button', { name: '예약확정', exact: true }).click();
+      await dlg.locator('[data-status-ask]:not([hidden]), [data-status-done]:has-text("예약확정")').first().waitFor();
+      assert.equal(row.status, 'done', '알림 없이 덮어씀');
+      await dlg.locator('[data-status-overwrite]').click();
+      await dlg.locator('[data-status-undo]').waitFor();
+      assert.equal(row.status, 'booked');
+      // 응답을 기다리지 않고 잇달아 누름
+      const from = log.filter((l) => l.method === 'PATCH').length;
+      await dlg.locator('.adm-chips').evaluate((g) => {
+        const chip = (name) => [...g.querySelectorAll('button')].find((b) => b.textContent === name);
+        chip('연락함').click();
+        chip('취소').click();
+      });
+      await dlg.locator('[data-status-done]', { hasText: '"취소"로 바꿨습니다(바꾸기 전: "연락함")' }).waitFor();
+      assert.equal(row.status, 'canceled');
+      assert.equal(await dlg.locator('[data-status-ask]').isHidden(), true);
+      assert.deepEqual(log.filter((l) => l.method === 'PATCH').slice(from).map((l) => l.body.status), ['contacted', 'canceled']);
+    });
+  }
+
   // ── 2-8 예약함 1280 단추 윗선 ──
   await scenario('걷기1223 2-8 1280px 총괄 예약함: [새 예약 직접 넣기] 아래 "준비 중" 안내가 있어도 [엑셀용 파일 내려받기]와 윗선이 같음', async () => {
     const page = await newPage(1280);

@@ -987,13 +987,23 @@ type NameTier = 'sure' | 'suspect';
  * 호칭 바로 앞에 온 풀이말 꼴인가 — 명사 + 하다 · 되다의 관형형(HADA_SET 명사 + 하는 · 되는 · 하시는 · 되시는: "이용하는" · "참여하는"),
  *   연결형 줄기 + -니(네 글자 이상, 복성 꼴 아님: "달라지니"). 이름 모양 문(nameShapeBlocks — "이용하" = 성 이 + 두 글자)보다 먼저 본다.
  *   목록 밖 명사("필기하는")와 다른 -는 꼴("남기는" · 무작위 낱말 + 는)은 이름 + 조사일 수 있어 그대로 묻는다.
- * 두 글자 · 세 글자 -니("하니" · "제니" · "김하니")와 외국 이름 끝("스테파니" — 줄기 글자가 아님)은 이름일 수 있어 그대로 묻는다. 호칭 앞 자리(nameTier)에서만 쓴다 —
+ *   세 글자 이상 줄기 + -니(실제 화면 시험 12-23 밤 "바뀌니"): ① 뀌 · 뉘 · 되 + 니("바뀌니" · "나뉘니" · "안되니" — 이름에 쓰지 않는 끝),
+ *   ② 동사 · 형용사 줄기 목록(NI_STEMS)에 있는 말 + 니("내리니" · "올리니" · "끝나니"). 성으로 시작하는 세 글자(성 + 두 글자 "이루니" · "배우니")는
+ *   이름일 수 있어 그대로 묻는다 — 르 끝 줄기("오르니" · "고르니" · "다르니")만 예외("르니"는 이름 두 글자로 쓰지 않는다).
+ * 두 글자 -니("하니" · "제니") · 성 + 두 글자 -니("김하니" · "이지니")와 외국 이름 끝("스테파니" — 줄기 글자가 아님)은 이름일 수 있어 그대로 묻는다. 호칭 앞 자리(nameTier)에서만 쓴다 —
  * 호칭 없는 "…이는" 꼴("서연이는")을 보는 다른 길은 바꾸지 않는다.
  */
 const PRED_NI_RE = /(?:지|하|되|시|으|오|우)니$/;
+const NI_END_RE = /[뀌뉘되]니$/;
+const NI_STEMS = new Set([STEMS.v, STEMS.r, STEMS.h].flatMap((x) => x.split(/\s+/)).filter((x) => x.length >= 2));
+const stemNi = (w: string): boolean => {
+  if (w.length < 3 || !w.endsWith('니') || isSurname2(w)) return false;
+  if (NI_END_RE.test(w)) return true;
+  return NI_STEMS.has(w.slice(0, -1)) && (w.length >= 4 || !startsWithSurname(w) || w.endsWith('르니'));
+};
 const HADA_ADN_RE = /^(.{2,}?)(?:하|되)시?는$/u;
 const predicateBeforeTitle = (w: string): boolean =>
-  HADA_SET.has(HADA_ADN_RE.exec(w)?.[1] ?? '') || (w.length >= 4 && !isSurname2(w) && PRED_NI_RE.test(w));
+  HADA_SET.has(HADA_ADN_RE.exec(w)?.[1] ?? '') || (w.length >= 4 && !isSurname2(w) && PRED_NI_RE.test(w)) || stemNi(w);
 /** "…주에" 앞 낱말(차례 · 가리킴): 첫째 ~ 다섯째 · 마지막 · 이번 · 지난 · 다음 · 그 · 첫 */
 const WEEK_PREV_RE = /^(?:첫|첫째|둘째|셋째|넷째|다섯째|마지막|이번|지난|다음|그)$/;
 

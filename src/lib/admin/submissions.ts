@@ -812,6 +812,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     statusUndo.addEventListener('click', () => {
       if (undoTo !== null) void changeStatus(undoTo, true);
     });
+    // 그 사이 다른 관리자가 상태를 바꿨을 때: 덮어쓰지 않고 알린 뒤 고르게 한다(PR #337 채점)
+    const statusAsk = h('div', { class: 'adm-undo', role: 'group', 'aria-label': '다른 관리자가 바꾼 상태', hidden: true, 'data-status-ask': '' });
     // 창을 연 뒤에 생긴 상태 단추(불참)를 화면 읽기에 알리는 줄 — 처음부터 빈 채로 두어야 읽힌다. 눈에는 숨김(자리 · 모양 그대로), 초점은 옮기지 않는다(PR #281 채점 R1)
     const statusLate = h('p', { class: 'sr-only', role: 'status', 'data-status-late': '' });
     /** 창 맨 위 결과 한 줄(고친 뒤 · 넣은 뒤). 상태 바꾸기 · 메모 저장을 누르면 지운다 */
@@ -838,17 +840,75 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       }
     };
 
-    async function changeStatus(value: string, undoing = false): Promise<void> {
-      if (value === row.status) return;
+    /** 상태 바꾸기는 하나씩 차례로: 앞 응답을 기다리는 사이 누른 것은 앞 것이 끝난 뒤 그때의 상태에서 보낸다(제가 방금 바꾼 것을 남이 바꾼 것으로 보지 않게) */
+    let statusQueue: Promise<void> = Promise.resolve();
+    /** 고르기 상자가 뜨면 올린다 — 그 전에 눌러 기다리던 것은 버린다(바뀐 상태를 모르고 누른 것) */
+    let statusTurn = 0;
+    function changeStatus(value: string, undoing = false): Promise<void> {
+      const turn = statusTurn;
+      statusQueue = statusQueue.then(() => (turn !== statusTurn || (undoing && undoTo !== value) ? undefined : runStatus(value, undoing))).catch(() => undefined);
+      return statusQueue;
+    }
+    const focusNow = () => statusGroup.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+    const clearUndoTo = () => {
       statusUndo.hidden = true;
       undoTo = null;
+    };
+
+    /** 서버의 지금 상태(now)로 화면을 맞추고, 바꾸려던 상태로 바꿀지 고르게 한다 */
+    function askOverwrite(now: string, value: string, undoing: boolean): void {
+      statusTurn += 1;
+      clearUndoTo();
+      row.status = now;
+      renderStatus();
+      renderList();
+      const nowLabel = statusName(now, kindOf(row));
+      const label = statusName(value, kindOf(row));
+      if (now === value) {
+        statusAsk.hidden = true;
+        statusDone.textContent = STATUS_CHANGE_TEXT.same(nowLabel);
+        statusDone.hidden = false;
+        focusNow();
+        return;
+      }
+      const text = h('p', { class: 'adm-undo__text', role: 'alert', tabindex: '-1' }, STATUS_CHANGE_TEXT.changed(nowLabel, label));
+      const go = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-status-overwrite': '' }, STATUS_CHANGE_TEXT.overwrite(label));
+      const keep = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-status-keep': '' }, STATUS_CHANGE_TEXT.keep(nowLabel));
+      go.addEventListener('click', () => {
+        if (undoing) undoTo = value;
+        void changeStatus(value, undoing);
+      });
+      keep.addEventListener('click', () => {
+        statusTurn += 1;
+        statusAsk.hidden = true;
+        statusDone.textContent = STATUS_CHANGE_TEXT.kept(nowLabel);
+        statusDone.hidden = false;
+        focusNow();
+      });
+      statusAsk.replaceChildren(text, go, keep);
+      statusAsk.hidden = false;
+      revealBox(statusAsk);
+      text.focus({ preventScroll: true });
+    }
+
+    async function runStatus(value: string, undoing: boolean): Promise<void> {
+      if (value === row.status) return;
+      const doneBefore = statusDone.hidden ? null : statusDone.textContent;
       // 새 동작을 하면 창 위쪽의 앞 일 알림("…고쳤습니다")을 지운다(관리자 점검 draft-final-1221c G3)
       detailNotice?.remove();
       statusError.hidden = true;
       statusDone.hidden = true;
       // 고친 줄 수를 본다(관리자 점검 1220 나-1): 그 사이 지워진 예약이면 "바꿨습니다" 대신 숨기기 · 지우기와 같은 글로 알리고 목록을 다시 읽는다
-      const outcome = await changeStatusChecked(ctx.supabase, config.table, row.id, value);
+      // 화면이 아는 상태 그대로일 때만 바꾼다 — 그 사이 다른 관리자가 바꿨으면 고르게 한다
+      const outcome = await changeStatusChecked(ctx.supabase, config.table, row.id, value, row.status);
+      if (outcome.kind === 'changed') return askOverwrite(outcome.now, value, undoing);
       if (outcome.kind !== 'done') {
+        // 상태는 그대로다: 앞서 바꾼 글("바꾸기 전 …")과 [되돌리기]를 다시 보인다(지워진 예약이면 되돌릴 것이 없다)
+        if (outcome.kind === 'gone') clearUndoTo();
+        else if (doneBefore) {
+          statusDone.textContent = doneBefore;
+          statusDone.hidden = false;
+        }
         statusError.textContent = outcome.kind === 'error' ? errorText(outcome.error) : STATUS_CHANGE_TEXT[outcome.kind];
         statusError.hidden = false;
         revealBox(statusError);
@@ -864,17 +924,22 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       // 바꾸기 전 상태를 글에 남긴다 — 잘못 누르면 무엇이었는지 화면에서 보인다
       statusDone.textContent = undoing ? `되돌렸습니다. 상태를 "${label}"${euroRo(label)} 바꿨습니다.` : `상태를 "${label}"${euroRo(label)} 바꿨습니다(바꾸기 전: "${fromLabel}").`;
       statusDone.hidden = false;
+      statusAsk.hidden = true;
       if (!undoing) {
         undoTo = from;
         statusUndo.setAttribute('aria-label', `"${fromLabel}"${euroRo(fromLabel)} 되돌리기`);
         statusUndo.hidden = false;
       } else {
         // 되돌리기 단추가 사라지므로 초점은 지금 상태 단추로
-        statusGroup.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+        clearUndoTo();
+        focusNow();
       }
       // 설명회 자리(취소 · 불참으로 남음 · 되살려 참) — 응답이 늦어 그 사이 다른 상태를 눌렀으면 붙이지 않는다
-      const extra = config.statusChanged ? await config.statusChanged(row, from, ctx) : null;
-      if (extra && row.status === value) statusDone.textContent = `${statusDone.textContent} ${extra}`;
+      // (기다리지 않는다 — 자리 읽기가 느려도 다음 상태 단추가 바로 보내지게)
+      const said = statusDone.textContent;
+      void config.statusChanged?.(row, from, ctx).then((extra) => {
+        if (extra && row.status === value && statusDone.textContent === said) statusDone.textContent = `${said} ${extra}`;
+      });
     }
 
     let memoBlock: HTMLElement | null = null;
@@ -1074,6 +1139,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         statusError,
         statusDone,
         statusUndo,
+        statusAsk,
         config.detailExtra?.(row, ctx, api) ?? null,
         h(
           'dl',

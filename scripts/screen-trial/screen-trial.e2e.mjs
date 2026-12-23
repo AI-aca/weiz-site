@@ -252,10 +252,10 @@ test('F14 포스터가 얼굴인지 애매하면 물음 → 도구가 [사람이
 });
 
 test('서버가 비운 칸(blanked): 칸 · 까닭 · 근거 글 · 기호 번호(U+) · run_id 를 결과 기록과 보고서에 남긴다 — 12-22 실제 F14 target:mismatch 를 다음 실제 판에서 다시 보려고', async () => {
-  // 실제 판의 모양은 모른다(AI 값은 응답에 없다) — 근거 글의 물결표만 다른 모양(～ U+FF5E)으로 서버 맞대기(verify)가 target 을 mismatch 로 비우게 한다
+  // 근거 글과 정말 어긋난 값(중1 ↔ 중2)이면 서버 맞대기(verify)가 target 을 mismatch 로 비운다. 물결표 모양(～ U+FF5E)은 기호 번호를 보려고 둔다
   const odd = structuredClone(fixtures.f14.fake);
   assert.ok(odd?.facts?.event?.target, '가짜 F14 응답에 대상 칸 없음');
-  odd.facts.event.target = { value: '초5 ~ 중1', quote: '대상: 초5 ～ 중1' };
+  odd.facts.event.target = { value: '초5~중2', quote: '대상: 초5 ～ 중1' };
   const run = await trial(['--only', 'b'], { name: 'blanked', fixtures: { f14: { ...fixtures.f14, fake: odd } } });
   const [b] = run.flows;
   wentThrough(b);
@@ -267,6 +267,19 @@ test('서버가 비운 칸(blanked): 칸 · 까닭 · 근거 글 · 기호 번�
   assert.ok(md.includes(`- ai-extract(run_id ${ai.run_id}) · facts.event.target: mismatch · 근거 글 "대상: 초5 ～ 중1" · 기호 : U+003A, ～ U+FF5E`), md);
   const saved = JSON.parse(await readFile(path.join(SHOTS, 'blanked', 'result.json'), 'utf8'));
   assert.deepEqual(saved.flows[0].requests.find((r) => r.name === 'ai-extract').blanked, ai.blanked);
+});
+
+test('물결표 · 빈칸만 다른 대상(값 "초5~중1" ↔ 근거 글 "초5 ～ 중1") · 이름표 없는 정원 "12명"은 비우지 않고 근거 글의 글자로 칸에 들어온다 — 12-23 밤 실제 F14', async () => {
+  const same = structuredClone(fixtures.f14.fake);
+  same.facts.event.target = { value: '초5~중1', quote: '대상: 초5 ～ 중1' };
+  same.facts.event.capacity = { value: '12', quote: '12명' };
+  const run = await trial(['--only', 'b'], { name: 'same-target', fixtures: { f14: { ...fixtures.f14, fake: same } } });
+  const [b] = run.flows;
+  wentThrough(b);
+  const blanked = (aiReqs(b)[0].blanked ?? []).map((x) => x.where);
+  assert.deepEqual(blanked.filter((w) => /target|capacity/.test(w)), [], JSON.stringify(aiReqs(b)[0].blanked));
+  for (const v of ['초5 ～ 중1', '12']) assert.ok(b.fields.includes(v), `칸에 ${v} 없음: ${b.fields}`);
+  assert.doesNotMatch(b.fields, /(?:^|\/ )(?:대상|정원) — /, b.fields);
 });
 
 test('가짜 판 늦은 응답 15초(세 흐름): 10초에 끊지 않고 11초째 진행 표시가 보이며 결과를 받는다', async () => {
