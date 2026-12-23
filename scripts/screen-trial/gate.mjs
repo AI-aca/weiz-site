@@ -6,8 +6,9 @@
  *     요청마다 시작 · 끝 시각, HTTP 상태, 화면이 먼저 끊은 때(cut)를 적는다. 화면이 먼저 끊어도 서버 답은 끝까지 받아 적는다 —
  *     흐름을 닫기 전에 settled() 로 기다린다(PR 329 채점 −1: 마지막 흐름의 서버 답이 비었다).
  *   - 웹소켓(PR 330 채점 −1): context.route 는 웹소켓을 거르지 않는다 — context.routeWebSocket 으로 따로 걸어, 미리보기 서버 밖(운영 서버 realtime 등)은
- *     서버에 잇지 않고 닫고 기록한다(막은 요청 · 요청 줄). 워커 안 웹소켓은 routeWebSocket 이 보지 못한다(12-23 확인 — 서버로 나감) — 쪽마다 Worker · SharedWorker 를
- *     감싸 워커 첫 줄에서 WebSocket 을 막는 대역으로 바꾸고, 대역은 미리보기 주소의 알림 길(WS_NOTE)로 알린다(문지기가 받아 막은 요청에 적는다).
+ *     서버에 잇지 않고 닫고 기록한다(막은 요청 · 요청 줄). 워커 안 웹소켓 · WebSocketStream 은 routeWebSocket 이 보지 못한다(12-23 확인 — 서버로 나감) —
+ *     guardSockets 가 쪽의 WebSocketStream, 워커(워커 안 워커까지)의 WebSocket · WebSocketStream 을 막는 대역으로 바꾸고,
+ *     대역은 미리보기 주소의 알림 길(WS_NOTE)로 알린다(문지기가 받아 막은 요청에 적는다).
  * 가짜 판: fake.fns[이름](body) 이 응답(또는 { http, body })을 돌려준다. fake.slowMs 만큼 AI 응답을 늦춘다(판 확인은 바로). 로그인 · DB 는 mock.mjs 가 답한다.
  * 실제 판: route.fetch 로 실제 서버에 보내고 받은 응답을 화면에 넘긴다. 토큰 수는 live.tokens(run_id) 로 읽어 장부를 고친다.
  */
@@ -21,27 +22,81 @@ const iso = (t) => new Date(t).toISOString();
 export const WS_NOTE = '/__screen-trial/ws-blocked';
 
 /**
- * 쪽마다 먼저 도는 글(addInitScript): Worker · SharedWorker 를 감싸 워커 첫 줄에 웹소켓 대역을 넣는다.
- * 대역은 서버에 잇지 않고, 알림 길로 주소(origin + 길만 — 뒤 값은 보내지 않음)를 알린 뒤 닫힘(1008)을 낸다. 원래 워커 글은 그 다음에 그대로 불러 돈다.
+ * 쪽마다 먼저 도는 글(addInitScript)이자 워커마다 첫 줄에 넣는 글 — 같은 함수를 글로 옮겨 워커 안에서 다시 부른다(워커 안 워커도 같은 대역).
+ *   - 쪽: WebSocketStream 을 대역으로(routeWebSocket 은 WebSocketStream 을 거르지 않는다 — PR 331 채점 −1). 쪽의 WebSocket 은 routeWebSocket 이 거른다.
+ *   - 워커: WebSocket · WebSocketStream 모두 대역으로(워커 안 웹소켓은 routeWebSocket 이 보지 못한다 — 12-23 확인).
+ *   - 쪽 · 워커 모두: Worker · SharedWorker 를 감싸 새 워커 첫 줄에 이 글을 넣는다(워커 안에서 만든 워커도 — PR 331 채점 −1).
+ * 대역은 서버에 잇지 않고, 알림 길(o.note)로 종류(k: ws | stream) · 워커 안인지(w) · 주소(origin + 길만 — 뒤 값은 보내지 않음)를 알린 뒤
+ * 닫힘(WebSocket 은 close 1008, WebSocketStream 은 opened · closed 거절)을 낸다. 원래 워커 글은 그 다음에 그대로 불러 돈다.
  */
-function wrapWorkers(note) {
-  const prelude = (n) =>
-    `(() => { const N = ${JSON.stringify(n)}; class W extends EventTarget { constructor(u) { super(); let p = String(u); try { const x = new URL(u, self.location.href); p = x.origin + x.pathname; } catch (e) { void e; } this.url = p; this.readyState = 3; this.onclose = null; this.onerror = null; this.onopen = null; this.onmessage = null; fetch(N + '?u=' + encodeURIComponent(p)).catch(() => {}).finally(() => { const e = new CloseEvent('close', { code: 1008, reason: 'screen-trial: blocked', wasClean: false }); if (this.onclose) this.onclose(e); this.dispatchEvent(e); }); } send() {} close() {} } W.CONNECTING = 0; W.OPEN = 1; W.CLOSING = 2; W.CLOSED = 3; self.WebSocket = W; })();`;
+function guardSockets(o) {
+  const g = self;
+  const base = o.base ?? g.location.href;
+  const note = new URL(o.note, base).href;
+  const say = (k, raw) => {
+    let p = String(raw);
+    try {
+      const x = new URL(raw, base);
+      p = x.origin + x.pathname;
+    } catch (e) {
+      void e;
+    }
+    return { p, sent: fetch(`${note}?k=${k}&w=${o.worker ? 1 : 0}&u=${encodeURIComponent(p)}`).catch(() => {}) };
+  };
+  if (o.worker) {
+    class W extends EventTarget {
+      constructor(u) {
+        super();
+        const s = say('ws', u);
+        this.url = s.p;
+        this.readyState = 3;
+        this.onclose = null;
+        this.onerror = null;
+        this.onopen = null;
+        this.onmessage = null;
+        s.sent.finally(() => {
+          const e = new CloseEvent('close', { code: 1008, reason: 'screen-trial: blocked', wasClean: false });
+          if (this.onclose) this.onclose(e);
+          this.dispatchEvent(e);
+        });
+      }
+      send() {}
+      close() {}
+    }
+    W.CONNECTING = 0;
+    W.OPEN = 1;
+    W.CLOSING = 2;
+    W.CLOSED = 3;
+    g.WebSocket = W;
+  }
+  // 이 브라우저에 없어도 대역을 둔다(쓰는 쪽이 있는지 보고 쓰면 막힘을 그대로 받는다)
+  g.WebSocketStream = class {
+    constructor(u) {
+      const s = say('stream', u);
+      this.url = s.p;
+      const fail = () => new DOMException('screen-trial: blocked', 'NetworkError');
+      this.opened = s.sent.then(() => Promise.reject(fail()));
+      this.closed = s.sent.then(() => Promise.reject(fail()));
+      this.opened.catch(() => {});
+      this.closed.catch(() => {});
+    }
+    close() {}
+  };
+  const js = (s) => URL.createObjectURL(new Blob([s], { type: 'text/javascript' }));
   const wrap = (Real) =>
     Real &&
     new Proxy(Real, {
       construct(T, [url, opts]) {
-        const u = new URL(url, location.href).href;
-        const n = new URL(note, location.href).href;
+        const u = new URL(url, base).href;
         const mod = typeof opts === 'object' && opts?.type === 'module';
-        const js = (s) => URL.createObjectURL(new Blob([s], { type: 'text/javascript' }));
+        const pre = `(${guardSockets.toString()})(${JSON.stringify({ note, base: u, worker: true })});`;
         // 모듈 워커: 정적 import 두 줄(대역 → 원래 글, 차례대로 돈다 — await import 는 첫 메시지를 놓친다). 보통 워커: 대역 뒤 importScripts
-        const body = mod ? `import ${JSON.stringify(js(prelude(n)))};\nimport ${JSON.stringify(u)};` : `${prelude(n)}\nimportScripts(${JSON.stringify(u)});`;
+        const body = mod ? `import ${JSON.stringify(js(pre))};\nimport ${JSON.stringify(u)};` : `${pre}\nimportScripts(${JSON.stringify(u)});`;
         return new T(js(body), opts);
       },
     });
-  window.Worker = wrap(window.Worker);
-  if (window.SharedWorker) window.SharedWorker = wrap(window.SharedWorker);
+  if (g.Worker) g.Worker = wrap(g.Worker);
+  if (g.SharedWorker) g.SharedWorker = wrap(g.SharedWorker);
 }
 
 /**
@@ -89,7 +144,7 @@ export async function installGate(page, o) {
   };
   // shown = 요청 줄에 적는 글(서버 함수는 이름이 이미 줄 이름이라 까닭만 — 앞 판과 같은 글), why = 막은 요청 목록에 적는 글
   /** 웹소켓 막음 기록(주소 뒤 값은 적지 않는다 — origin + 길만) */
-  const blockWs = (raw, where) => {
+  const blockWs = (raw, where, stream = false) => {
     let u = null;
     try {
       u = new URL(raw);
@@ -97,7 +152,7 @@ export async function installGate(page, o) {
       // 읽지 못한 주소
     }
     const http = u ? u.origin.replace(/^ws/, 'http') : '';
-    const why = `${where}웹소켓 ${http === o.supabase ? '운영 서버' : `밖 주소 ${http || '?'}`} ${u?.pathname ?? ''}`.trim();
+    const why = `${where}웹소켓${stream ? '(WebSocketStream)' : ''} ${http === o.supabase ? '운영 서버' : `밖 주소 ${http || '?'}`} ${u?.pathname ?? ''}`.trim();
     const r = record(`WS ${u?.pathname ?? '?'}`);
     note(r, `막음 — ${why}`);
     r.end = r.start;
@@ -116,7 +171,7 @@ export async function installGate(page, o) {
     passed.add(req);
     const u = new URL(req.url());
     if (u.origin === o.site && u.pathname === WS_NOTE) {
-      blockWs(u.searchParams.get('u') ?? '', '워커 ');
+      blockWs(u.searchParams.get('u') ?? '', u.searchParams.get('w') === '1' ? '워커 ' : '', u.searchParams.get('k') === 'stream');
       return route.fulfill({ status: 204, body: '' });
     }
     if (u.origin === o.site) return route.fallback();
@@ -233,7 +288,7 @@ export async function installGate(page, o) {
   if (o.mode === 'fake') await page.route('**/*', handle);
   // 웹소켓: 미리보기 서버만 잇고, 나머지는 서버에 닿기 전에 닫는다(운영 주소는 "운영 서버"로 적는다). 워커 안은 wrapWorkers 대역이 막고 WS_NOTE 로 알린다
   const site = new URL(o.site);
-  await context.addInitScript(wrapWorkers, WS_NOTE);
+  await context.addInitScript(guardSockets, { note: WS_NOTE, base: null, worker: false });
   await context.routeWebSocket(/.*/, (ws) => {
     let u = null;
     try {
