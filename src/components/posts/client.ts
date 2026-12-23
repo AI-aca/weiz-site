@@ -116,6 +116,22 @@ function fillTable(li: HTMLElement, table: CardTablePreview | null, label: strin
   }
 }
 
+/** 빌드 때 그린 카드의 작은 판(대표 이미지 src → [srcset, sizes], src/lib/cover-copies.ts) — 칸마다 처음 채울 때(빌드 카드가 아직 있을 때) 한 번 읽는다 */
+const copies = new WeakMap<ParentNode, Map<string, [string, string]>>();
+function builtCopies(root: ParentNode): Map<string, [string, string]> {
+  let m = copies.get(root);
+  if (!m) {
+    m = new Map();
+    for (const img of root.querySelectorAll<HTMLImageElement>('img[data-slot="cover"][srcset]')) {
+      const src = img.getAttribute('src');
+      const set = img.getAttribute('srcset');
+      if (src && set) m.set(src, [set, img.getAttribute('sizes') ?? '']);
+    }
+    copies.set(root, m);
+  }
+  return m;
+}
+
 export function fillCard(
   root: ParentNode,
   post: PostSummary & { face?: StoryFace; table?: CardTablePreview | null },
@@ -133,6 +149,13 @@ export function fillCard(
   const coverSrc = face ? (face.kind === 'cover' || face.kind === 'photo' ? face.src : null) : post.cover_url;
   const img = slot<HTMLImageElement>(li, 'cover');
   if (img) {
+    // 빌드 때 같은 그림에 만든 작은 판이 있으면 그대로 쓴다 — 빌드 뒤 새 글이 앞에 서면 자리가 밀려 모든 카드를 새로 채우는데,
+    // 그때 원본(577KB JPEG 포함)을 다시 받지 않게. src 보다 먼저 붙인다(src 를 넣는 순간 받기 시작).
+    const copy = coverSrc ? builtCopies(root).get(coverSrc) : undefined;
+    if (copy) {
+      img.srcset = copy[0];
+      if (copy[1]) img.sizes = copy[1];
+    }
     if (coverSrc) img.src = coverSrc;
     else img.removeAttribute('src');
     img.hidden = !coverSrc;

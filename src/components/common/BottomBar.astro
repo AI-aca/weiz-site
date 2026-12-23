@@ -78,11 +78,14 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
 }
 
 <script>
+  import { afterLoadAndPaint } from '../../lib/after-paint';
+
   // 시트가 열린 동안 뒤 화면이 굴러가지 않게 글 창과 같은 잠금 부품을 쓴다(겹침 점검 2026-12-15 4번). 닫으면(닫기 · 바깥 · Esc) 열기 전 자리 그대로.
   // 잠금 부품은 첫 화면 JS 밖 조각으로 load 때 미리 받아 둔다(동적 import) — 통합 메인 첫 화면 JS 예산(25KB gzip)의 여유를 위해
   // (채점 #158 B4). 누를 때 처음 받으면 받는 사이 뒤 화면이 굴러갔다(ui-overlap (나) 첫 시도). 닫혔으면 잠그지 않는다.
+  // load 와 첫 그리기 둘 다 지난 뒤(after-paint.ts — 첫 그리기 앞에 끼면 Lighthouse 가 FCP 에 셈한다, PR 324 채점 D3)
   const lock = () => import('../../lib/scroll-lock');
-  addEventListener('load', lock);
+  afterLoadAndPaint(() => void lock());
   for (const opener of document.querySelectorAll<HTMLButtonElement>('[data-sheet-open]')) {
     const dialog = document.getElementById(opener.dataset.sheetOpen ?? '');
     if (!(dialog instanceof HTMLDialogElement)) continue;

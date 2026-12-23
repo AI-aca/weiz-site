@@ -56,11 +56,18 @@
   min-height: 0;
   padding: 0 8px;
   touch-action: pan-y pinch-zoom;
+  container-type: size;
 }
 
+/*
+ * 받기 전 자리(PR 327 채점 · 크게 보기 0×0): width · height 속성만으로는 width: auto · height: auto 가 속성 크기를 덮어 그림이 오기 전까지
+ * 상자가 0×0 이었다(느린 회선에서 빈 창). 크기를 아는 사진은 lightbox.ts 가 --plb-ar(가로/세로) · --plb-w(원래 폭)를 넣고, 무대(container)에
+ * 맞춘 폭을 미리 정한다 — 무대 폭 · 무대 높이 × 비율 · 원래 폭 가운데 작은 값, 높이는 비율(속성 → aspect-ratio)로. 크기를 모르면 값이 없어
+ * 예전처럼 auto(받은 뒤 크기).
+ */
 .plb__img {
   display: block;
-  width: auto;
+  width: min(100cqw, 100cqh * var(--plb-ar), var(--plb-w));
   max-width: 100%;
   height: auto;
   max-height: 100%;

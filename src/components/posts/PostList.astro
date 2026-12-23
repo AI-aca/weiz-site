@@ -144,6 +144,11 @@ const findId = `plist-find-${scope.type}`;
   import { PAGE_SIZE } from './page-size';
   import type { PostSummary } from '../../lib/posts';
   import type { Finder } from './find';
+  import { releaseFontHoldWhenNear } from '../../lib/font-hold';
+
+  // 휴대폰 둘째 카드부터의 글꼴 미룸 풀기(표시는 Base.astro head 가 <html> 에): 첫 그리기 · load 뒤 쉬는 때(또는 그 전에 처음 움직이면).
+  // 목록은 처음부터 화면 안이라 가까워짐은 보지 않는다
+  if (document.documentElement.hasAttribute('data-font-hold')) releaseFontHoldWhenNear(document.documentElement, null);
 
   /** 찾는 말 다듬기(src/lib/post-find.ts tidyQuery 와 같은 규칙 — 첫 화면 묶음에 그 파일을 넣지 않으려고 여기 한 줄) */
   const tidy = (raw: string | null, max: number) => (raw ?? '').trim().replace(/\s+/g, ' ').slice(0, max).trim();
@@ -360,6 +365,21 @@ const findId = `plist-find-${scope.type}`;
 <style>
   .plist {
     padding-bottom: 56px;
+  }
+
+  /*
+   * 휴대폰 글꼴 미룸(PR 327 채점 D2 — /songdo/stories/ 휴대폰 성능 88~89): 한 줄 한 카드라 둘째 카드부터는 첫 화면 밖이다(360 · 412 에서 둘째 카드
+   * 제목이 1043 · 1113px). 그런데 첫 그리기 전에 목록 전체를 배치해 그 카드 제목 · 요약(관리자 글)의 글자 조각(Medium c2 · c4, Regular c4 등 약 100KB)까지
+   * 받았다. 첫 그리기 · load 뒤 쉬는 때까지 기기 글꼴(크기를 맞춘 대체 글꼴, fonts.css)로 배치만 해 두고 원래 글꼴로 바꾼다 — 화면 밖에서 바뀌므로
+   * 줄바꿈이 바뀌는 것이 보이지 않는다(센터 메인 칸과 같은 방법, src/lib/font-hold.ts). 768 이상은 첫 줄에 카드가 여럿이라 미루지 않는다.
+   * 표시는 Base.astro head 의 인라인 스크립트가 <html> 에 붙인다 — 본문 안 인라인 스크립트는 앞 스타일시트를 기다리느라 HTML 읽기를 멈춰
+   * 넓은 화면에서도 첫 그리기가 쪼개졌다(데스크톱 CLS 0.0001 → 0.0056).
+   */
+  :global(html[data-font-hold]) .plist__list > :global(li:nth-child(n + 2)) {
+    --f-body: var(--f-body-sys);
+    --f-display: var(--f-display-sys);
+
+    font-family: var(--f-body);
   }
 
   .plist__filter ul {

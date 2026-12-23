@@ -92,7 +92,7 @@ after(async () => {
 const LIST_LOADED = '[data-post-list][data-loaded]';
 
 /** data: 브라우저 조회에 돌려줄 표(기본 DATA). missing: 404 로 줄 가짜 파일 경로. */
-async function open(pathname, width = 390, { data = DATA, init = null, delay = 0, tz = undefined, missing = [] } = {}) {
+async function open(pathname, width = 390, { data = DATA, init = null, delay = 0, tz = undefined, missing = [], noCovers = false, slow = [] } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', timezoneId: tz });
   await context.route('**/rest/v1/**', async (route) => {
     // delay: 느린 회선처럼 응답을 늦춘다(조회 결과가 첫 그리기 뒤에 오는 상황).
@@ -107,12 +107,16 @@ async function open(pathname, width = 390, { data = DATA, init = null, delay = 0
     }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
   });
-  await context.route('**/fake/**', (route) => {
+  await context.route('**/fake/**', async (route) => {
     const at = new URL(route.request().url()).pathname;
+    // slow: 느린 회선처럼 이 파일만 2초 늦게(받기 전 자리 시험)
+    if (slow.includes(at)) await new Promise((r) => setTimeout(r, 2000));
     // missing: 보관함에서 지워진 사진처럼 404 로 준다(못 불러온 사진 감추기 시험)
     const file = missing.includes(at) ? null : FAKE_FILES[at];
     return file ? route.fulfill({ status: 200, contentType: file.type, body: file.body }) : route.fulfill({ status: 404, body: '' });
   });
+  // noCovers: 빌드 때 만든 작은 판(/_covers/)이 없는 배포처럼 404 로 준다(원본으로 되돌아가기 시험)
+  if (noCovers) await context.route('**/_covers/**', (route) => route.fulfill({ status: 404, body: '' }));
   if (init) await context.addInitScript(init);
   const page = await context.newPage();
   const errors = [];
@@ -298,41 +302,60 @@ test('미뤄 그린 카드(4번째)의 키보드 초점 테두리 네 변이 다
   }
 });
 
-test('센터 메인 센터 이야기 카드 글꼴은 칸이 가까워지거나 처음 움직일 때 받는다(첫 페인트 전 글꼴 조각 c 를 받지 않음 — 송도센터 성능, 방문자 다듬기 2): 360 · 412 는 처음엔 대체 글꼴 · 조각 c 0개, 굴리면 원래 글꼴 · 조각을 받음, 768 은 처음부터 원래 글꼴, 스크립트 끔도 원래 글꼴', async () => {
+/** 글꼴 미룸이 붙었었는지(인라인 스크립트가 붙이고 곧 풀리므로 DOM 변화를 처음부터 지켜본다) */
+const HOLD_SEEN = () => {
+  window.__held = [];
+  new MutationObserver((list) => {
+    for (const m of list) if (m.attributeName === 'data-font-hold' && m.target.hasAttribute('data-font-hold') && m.target !== document.documentElement) window.__held.push(m.target.id);
+  }).observe(document, { attributes: true, subtree: true, attributeFilter: ['data-font-hold'] });
+};
+
+test('센터 메인 센터 이야기 · 공지사항 글꼴 미룸: 첫 그리기 전에는 글꼴 조각 c 를 받지 않고(송도센터 성능, PR 324 채점 D3), 굴리지 않아도 첫 그리기 · load 뒤 곧 원래 글꼴(칸에 닿기 전에 줄바꿈이 바뀌어 둠 — PR 327 채점 D3) · #주소 · 새로 고침은 미루지 않음 · 스크립트 끔도 원래 글꼴', async () => {
   const state = (page) =>
-    page.evaluate(() => ({
-      hold: document.querySelector('#stories').hasAttribute('data-font-hold'),
-      font: getComputedStyle(document.querySelector('#stories .crow > li')).fontFamily,
-      cFonts: performance.getEntriesByType('resource').filter((e) => /\.c\d\.woff2$/.test(e.name)).length,
-    }));
+    page.evaluate(() => {
+      const fcp = performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity;
+      const c = performance.getEntriesByType('resource').filter((e) => /\.c\d\.woff2$/.test(e.name));
+      return {
+        held: window.__held,
+        hold: document.querySelector('#stories').hasAttribute('data-font-hold') || document.querySelector('#notice').hasAttribute('data-font-hold'),
+        font: getComputedStyle(document.querySelector('#stories .crow > li')).fontFamily,
+        noticeFont: getComputedStyle(document.querySelector('#notice .crow > li')).fontFamily,
+        cBeforePaint: c.filter((e) => e.startTime < fcp).map((e) => e.name.split('/').pop()),
+        scrollY,
+      };
+    });
   const web = /^"?Pretendard"?,/;
-  for (const width of [360, 412]) {
-    const { page, errors, context } = await open('/songdo/', width, { data: FAKE_TABLES });
+  for (const width of [360, 412, 768]) {
+    const { page, errors, context } = await open('/songdo/', width, { data: FAKE_TABLES, init: HOLD_SEEN });
     await page.waitForLoadState('load');
-    await page.waitForTimeout(800);
-    let s = await state(page);
-    assert.equal(s.hold, true, `${width}: 처음엔 글꼴 미룸`);
-    assert.doesNotMatch(s.font, web, `${width}: 처음엔 대체 글꼴(${s.font})`);
-    assert.equal(s.cFonts, 0, `${width}: 첫 화면에서 글꼴 조각 c 를 받음`);
-    await page.evaluate(() => scrollBy(0, 200));
-    await page.waitForFunction(() => !document.querySelector('#stories').hasAttribute('data-font-hold'));
-    s = await state(page);
-    assert.match(s.font, web, `${width}: 굴린 뒤 원래 글꼴`);
+    // 굴리지 않고 기다린다 — 첫 그리기 · load 뒤 쉬는 때(최대 1초) 풀린다
+    await page.waitForFunction(() => !document.querySelector('#stories[data-font-hold], #notice[data-font-hold]'), null, { timeout: 4000 }).catch(() => {});
+    const s = await state(page);
+    assert.deepEqual([...s.held].sort(), ['notice', 'stories'], `${width}: 처음엔 두 칸 모두 글꼴 미룸 ${JSON.stringify(s)}`);
+    assert.equal(s.scrollY, 0);
+    assert.equal(s.hold, false, `${width}: 굴리지 않으면 미룸이 남는다(칸에 닿을 때 줄바꿈이 바뀜)`);
+    assert.match(s.font, web, `${width}: 센터 이야기 원래 글꼴`);
+    assert.match(s.noticeFont, web, `${width}: 공지사항 원래 글꼴`);
+    assert.deepEqual(s.cBeforePaint, [], `${width}: 첫 그리기 전에 글꼴 조각 c 를 받음`);
     await page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => /\.c\d\.woff2$/.test(e.name)));
     assert.deepEqual(errors, []);
     await context.close();
   }
-  // 768(센터 이야기가 첫 화면 바로 아래): 처음부터 원래 글꼴
-  const wide = await open('/songdo/', 768, { data: FAKE_TABLES });
-  await wide.page.waitForLoadState('load');
-  await wide.page.waitForFunction(() => !document.querySelector('#stories').hasAttribute('data-font-hold'));
-  assert.match((await state(wide.page)).font, web);
-  await wide.context.close();
+  // #주소로 들어옴 · 새로 고침(칸이 첫 화면에 보일 수 있음): 처음부터 원래 글꼴(미룸 없음)
+  const h = await open('/songdo/#notice', 360, { data: FAKE_TABLES, init: HOLD_SEEN });
+  await h.page.waitForLoadState('load');
+  assert.deepEqual(await h.page.evaluate(() => window.__held), [], '#주소로 들어왔는데 미뤘다');
+  await h.page.goto(BASE + '/songdo/');
+  await h.page.reload();
+  await h.page.waitForLoadState('load');
+  assert.deepEqual(await h.page.evaluate(() => window.__held), [], '새로 고침인데 미뤘다');
+  await h.context.close();
   // 스크립트 끔: 미루지 않음(원래 글꼴 그대로)
   const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, javaScriptEnabled: false });
   const p = await ctx.newPage();
   await p.goto(BASE + '/songdo/');
   assert.equal(await p.locator('#stories[data-font-hold]').count(), 0, '스크립트 끔: 글꼴 미룸 없음');
+  assert.equal(await p.locator('#notice[data-font-hold]').count(), 0, '스크립트 끔: 공지사항 글꼴 미룸 없음');
   assert.match(await p.locator('#stories .crow > li').first().evaluate((li) => getComputedStyle(li).fontFamily), web);
   await ctx.close();
 });
@@ -500,6 +523,153 @@ test('올린 대표 이미지: 빌드 때 만든 작은 판(/_covers/) srcset ·
   assert.equal(await himg.getAttribute('loading'), 'lazy');
   assert.equal(await himg.getAttribute('fetchpriority'), null);
   await h.context.close();
+});
+
+test('작은 판(/_covers/)을 받지 못하면 원본 주소로 되돌아간다(깨진 그림 없음, PR 327 채점 D4): 목록 카드 · 글 화면 대표 이미지 · 본문 사진', async () => {
+  const original = `${FAKE_URL}${STORAGE_COVER_PATH}`;
+  const ready = (page, sel) =>
+    page.waitForFunction(({ sel, u }) => [...document.querySelectorAll(sel)].some((i) => i.getAttribute('src') === u && i.complete && i.naturalWidth > 0), { sel, u: original }, { timeout: 5000 }).catch(() => {});
+  for (const width of [360, 1280]) {
+    const a = await open('/admission/', width, { noCovers: true });
+    const img = a.page.locator('[data-list] > .pcard').first().locator('img[data-slot="cover"]');
+    assert.equal(await img.getAttribute('src'), original);
+    await ready(a.page, '[data-list] > .pcard img[data-slot="cover"]');
+    const s = await img.evaluate((i) => ({ w: i.naturalWidth, cur: i.currentSrc, set: i.getAttribute('srcset'), hidden: i.hidden }));
+    assert.ok(s.w > 0, `${width}: 목록 첫 카드가 깨진 그림 ${JSON.stringify(s)}`);
+    assert.equal(s.cur, original, `${width}: 원본으로 되돌아가야 한다`);
+    assert.equal(s.hidden, false);
+    assert.deepEqual(a.errors, []);
+    await a.context.close();
+
+    const d = await open('/admission/301/', width, { noCovers: true });
+    const cov = d.page.locator('[data-f="cover"] img');
+    await ready(d.page, '[data-f="cover"] img');
+    const c = await cov.evaluate((i) => ({ w: i.naturalWidth, cur: i.currentSrc, coverHidden: Boolean(i.closest('.post__cover')?.hidden) }));
+    assert.ok(c.w > 0 && !c.coverHidden, `${width}: 글 화면 대표 이미지가 깨지거나 감춰짐 ${JSON.stringify(c)}`);
+    assert.equal(c.cur, original);
+    const body = d.page.locator(`[data-f="body"] img[src="${original}"], [data-f="gallery"] img[src="${original}"]`);
+    assert.equal(await body.count(), 1, `${width}: 본문 사진이 빠졌다(감춤)`);
+    await body.scrollIntoViewIfNeeded();
+    await ready(d.page, '[data-f="body"] img, [data-f="gallery"] img');
+    assert.ok((await body.evaluate((i) => i.naturalWidth)) > 0, `${width}: 본문 사진이 깨진 그림`);
+    assert.deepEqual(d.errors, []);
+    await d.context.close();
+  }
+});
+
+test('대표 이미지와 같은 본문 사진(글 21 꼴, PR 324 채점 D2): 본문 그림도 작은 판 srcset — 360 에서 원본을 받지 않는다 · 1280 은 원본(720px 칸)', async () => {
+  const original = `${FAKE_URL}${STORAGE_COVER_PATH}`;
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open('/admission/301/', width);
+    const asked = [];
+    page.on('request', (r) => asked.push(r.url()));
+    const body = page.locator(`[data-f="body"] img[src="${original}"], [data-f="gallery"] img[src="${original}"]`);
+    assert.equal(await body.count(), 1, `${width}: 본문 아래 사진(대표 이미지와 같은 원본)`);
+    const set = (await body.getAttribute('srcset')) ?? '';
+    assert.match(set, /^\/_covers\/[0-9a-f]{16}-320\.webp 320w, \/_covers\/[0-9a-f]{16}-480\.webp 480w, \/_covers\/[0-9a-f]{16}-640\.webp 640w, /, set);
+    assert.ok(set.endsWith(`${original} 900w`), set);
+    assert.equal(set, await page.locator('[data-f="cover"] img').getAttribute('srcset'), '대표 이미지와 같은 판');
+    assert.equal(await body.getAttribute('sizes'), '(min-width: 768px) 720px, 100vw');
+    await body.scrollIntoViewIfNeeded();
+    await page.waitForFunction((u) => [...document.querySelectorAll('[data-f="body"] img, [data-f="gallery"] img')].some((i) => i.getAttribute('src') === u && i.complete && i.naturalWidth > 0), original);
+    const cur = await body.evaluate((i) => i.currentSrc);
+    if (width === 360) {
+      assert.match(cur, /\/_covers\/[0-9a-f]{16}-480\.webp$/, cur);
+      assert.equal(asked.filter((u) => u === original).length, 0, '360: 원본을 받았다');
+    } else assert.equal(cur, original, '1280: 칸 720px > 판 640 이라 원본');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('글 목록 휴대폰: 둘째 카드부터(첫 화면 밖) 글꼴 미룸 — 첫 그리기 전 카드 글자 조각을 줄임(PR 327 채점 D2, /songdo/stories/ 휴대폰 88 → 94) · 굴리지 않아도 곧 원래 글꼴 · 768 이상은 미루지 않음(미룸 표시 없음) · 스크립트 끔 없음', async () => {
+  // DOMContentLoaded(미룸이 아직 남은 때)의 첫째 · 둘째 카드 글꼴을 적어 둔다
+  const atDcl = () => {
+    window.__held = [];
+    new MutationObserver((list) => {
+      for (const m of list) if (m.attributeName === 'data-font-hold' && m.target.hasAttribute('data-font-hold')) window.__held.push(m.target.tagName);
+    }).observe(document, { attributes: true, subtree: true, attributeFilter: ['data-font-hold'] });
+    addEventListener('DOMContentLoaded', () => {
+      const li = document.querySelectorAll('[data-list] > li');
+      window.__dcl = [li[0], li[1]].map((x) => (x ? getComputedStyle(x).fontFamily : null));
+    });
+  };
+  const web = /^"?Pretendard"?,/;
+  for (const width of [360, 412, 1280]) {
+    const { page, errors, context } = await open('/songdo/stories/', width, { init: atDcl });
+    await page.waitForLoadState('load');
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-font-hold'), null, { timeout: 4000 }).catch(() => {});
+    const s = await page.evaluate(() => ({ held: window.__held, dcl: window.__dcl, hold: document.documentElement.hasAttribute('data-font-hold'), now: getComputedStyle(document.querySelectorAll('[data-list] > li')[1]).fontFamily, y: scrollY }));
+    assert.equal(s.held.length, width < 768 ? 1 : 0, `${width}: 목록 글꼴 미룸(휴대폰만) ${JSON.stringify(s)}`);
+    assert.match(s.dcl[0], web, `${width}: 첫째 카드(첫 화면)는 처음부터 원래 글꼴`);
+    if (width < 768) assert.doesNotMatch(s.dcl[1], web, `${width}: 둘째 카드는 처음엔 대체 글꼴`);
+    else assert.match(s.dcl[1], web, `${width}: 768 이상은 미루지 않는다(첫 줄에 카드 여럿)`);
+    assert.equal(s.y, 0);
+    assert.equal(s.hold, false, `${width}: 굴리지 않으면 미룸이 남는다`);
+    assert.match(s.now, web, `${width}: 풀린 뒤 원래 글꼴`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, javaScriptEnabled: false });
+  const p = await ctx.newPage();
+  await p.goto(BASE + '/songdo/stories/');
+  assert.equal(await p.locator('html[data-font-hold]').count(), 0, '스크립트 끔: 미룸 없음');
+  await ctx.close();
+});
+
+test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받는다(PR 324 채점 D3 — 첫 화면 정물 · 글꼴과 겹쳐 받지 않음): 미룸 동안 자리(3:2) 그대로, 첫 그리기 · load 뒤 굴리지 않아도 받음, 스크립트 끔은 처음부터', async () => {
+  const coverSrcs = (page) =>
+    page.evaluate(() => [...document.querySelectorAll('#stories img[data-slot="cover"]')].filter((i) => !i.hidden && i.getAttribute('src')).map((i) => i.getAttribute('src')));
+  for (const width of [360, 412, 768]) {
+    const { page, errors, context } = await open('/songdo/', width, { data: FAKE_TABLES, init: HOLD_SEEN });
+    await page.waitForLoadState('load');
+    const srcs = await coverSrcs(page);
+    assert.ok(srcs.length > 0, `${width}: 대표 이미지가 있는 센터 이야기 카드가 없다(가짜 101)`);
+    const media = await page.locator('#stories .pcard__media').first().boundingBox();
+    assert.ok(media && media.height > 0 && Math.abs(media.width / media.height - 1.5) < 0.02, `${width}: 그림 칸 자리(3:2)가 없다 ${JSON.stringify(media)}`);
+    // 굴리지 않아도 받는다 — 받기 시작은 첫 그리기 뒤
+    await page.waitForFunction((list) => performance.getEntriesByType('resource').some((e) => list.includes(e.name)), srcs, { timeout: 5000 }).catch(() => {});
+    assert.ok(await page.evaluate((list) => performance.getEntriesByType('resource').some((e) => list.includes(e.name)), srcs), `${width}: 굴리지 않으면 카드 그림을 받지 않는다`);
+    const t = await page.evaluate((list) => {
+      const fcp = performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity;
+      return { fcp, early: performance.getEntriesByType('resource').filter((e) => list.includes(e.name) && e.startTime < fcp).length, held: window.__held };
+    }, srcs);
+    assert.ok(t.held.includes('stories'), `${width}: 처음엔 미룸`);
+    assert.equal(t.early, 0, `${width}: 첫 그리기 전에 카드 그림을 받았다 ${JSON.stringify(t)}`);
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    const after = await page.locator('#stories .pcard__media').first().boundingBox();
+    assert.equal(Math.round(after.height), Math.round(media.height), `${width}: 그림이 풀린 뒤 칸 높이가 바뀌었다`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  // 스크립트 끔: 미룸이 없어 그림이 그대로 보인다
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, javaScriptEnabled: false });
+  const p = await ctx.newPage();
+  await p.goto(BASE + '/songdo/');
+  assert.equal(await p.locator('#stories img[data-slot="cover"]:not([hidden])').first().evaluate((i) => getComputedStyle(i).display), 'block');
+  await ctx.close();
+});
+
+test('빌드 뒤 새 글이 앞에 서서 카드가 모두 새로 채워져도 빌드 때 만든 작은 판을 그대로 쓴다(원본을 다시 받지 않음 — 운영에서 글 123 발행 뒤 577KB 원본을 받은 일)', async () => {
+  const original = `${FAKE_URL}${STORAGE_COVER_PATH}`;
+  const late = { ...FAKE_TABLES.posts.find((p) => p.id === 302), id: 399, title: '[가짜] 빌드 뒤 입시정보', cover_url: null, body: '[가짜] 빌드 뒤 본문', published_at: new Date().toISOString() };
+  const data = { ...DATA, posts: [...DATA.posts, late] };
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open('/admission/', width, { data });
+    await idle(page, LIST_LOADED);
+    const titles = await page.locator('[data-list] [data-slot="title"]').allTextContents();
+    assert.equal(titles[0], '[가짜] 빌드 뒤 입시정보', '새 글이 맨 앞(자리가 밀려 카드를 새로 채움)');
+    const img = page.locator('[data-list] > .pcard').nth(1).locator('img[data-slot="cover"]');
+    assert.equal(await img.getAttribute('src'), original);
+    assert.match((await img.getAttribute('srcset')) ?? '', /^\/_covers\/[0-9a-f]{16}-320\.webp 320w, /, `${width}: 새로 채운 카드에 작은 판이 없다`);
+    assert.equal(await img.getAttribute('sizes'), '(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 85vw');
+    await img.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => { const i = document.querySelectorAll('[data-list] > .pcard img[data-slot="cover"]')[1]; return i?.complete && i.naturalWidth > 0; });
+    assert.match(await img.evaluate((i) => i.currentSrc), /\/_covers\/[0-9a-f]{16}-(320|480)\.webp$/);
+    assert.equal(await page.evaluate((u) => performance.getEntriesByType('resource').filter((e) => e.name === u).length, original), 0, `${width}: 원본을 받았다`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
 });
 
 test('입시정보 목록·글, 통합 공지 글', async () => {
@@ -2327,9 +2497,9 @@ const lbClosed = (page) =>
     () => false,
   );
 
-/** 크게 보기 사진(원본)을 받았나(5초 안) */
+/** 크게 보기 원본을 받았나(10초 안 — 넘기기를 빨리 이어 누른 뒤 마지막 그림이 이 PC 부하에서 5초를 넘긴 일이 있음, 6회 중 2회) */
 const lbLoaded = (page) =>
-  page.waitForFunction(() => { const i = document.querySelector('dialog.plb[open] .plb__img'); return Boolean(i && i.complete && i.naturalWidth > 0); }, null, { timeout: 5000 }).then(
+  page.waitForFunction(() => { const i = document.querySelector('dialog.plb[open] .plb__img'); return Boolean(i && i.complete && i.naturalWidth > 0); }, null, { timeout: 10000 }).then(
     () => true,
     () => false,
   );
@@ -2362,6 +2532,33 @@ const lb = (page) =>
       scroll: document.documentElement.scrollWidth - innerWidth,
     };
   });
+
+test('크게 보기: 사진을 받기 전에도 원래 비율의 자리를 잡는다(0×0 빈 창 없음) · 받은 뒤 크기가 같다', async () => {
+  const src = BUNDLE_POSTS.find((p) => p.id === 252);
+  const slowPath = new URL(src.images[4].url).pathname;
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open(BUNDLE_PATH[252], width, { slow: [slowPath] });
+    await page.waitForLoadState('load');
+    const item = page.locator('.post-bundle').nth(1).locator('.post-bundle__item').nth(1);
+    await item.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await lbOpened(page), true, '크게 보기가 열리지 않음');
+    const before = await lb(page);
+    assert.equal(before.src, src.images[4].url);
+    assert.equal(await page.evaluate(() => document.querySelector('.plb__img').naturalWidth), 0, '시험 전제: 아직 받지 않음');
+    assert.ok(before.imgBox.width > 0 && before.imgBox.height > before.imgBox.width, `${width}: 받기 전 자리가 없다(빈 창) ${JSON.stringify(before.imgBox)}`);
+    assert.ok(before.imgBox.right <= width && before.imgBox.left >= 0, `${width}: 자리가 화면 안`);
+    await page.waitForFunction(() => document.querySelector('.plb__img')?.naturalWidth > 0, null, { timeout: 6000 });
+    const after = await lb(page);
+    assert.deepEqual(
+      [Math.round(after.imgBox.width), Math.round(after.imgBox.height)],
+      [Math.round(before.imgBox.width), Math.round(before.imgBox.height)],
+      `${width}: 받은 뒤 크기가 바뀌었다`,
+    );
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
 
 test('크게 보기: 누를 때 조각을 받는다 · 원본 · 키보드(Enter · ← → · Esc · Tab 가둠) · 초점 되돌리기 · 뒤로 가기 = 닫힘 · 바깥 누르기 · 밀어 넘기기 · 캡처', async () => {
   const src = BUNDLE_POSTS.find((p) => p.id === 252);
