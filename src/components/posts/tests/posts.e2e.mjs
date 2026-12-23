@@ -663,8 +663,12 @@ test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받�
     const askedImages = () => perImage.map((urls) => urls.some((u) => asked.includes(u)));
     if (far) {
       // 굴리지 않아도 첫 두 장은 쉬는 때 미리 받는다(섹션 이동 단추 대비, 채점 D3). 그 밖(셋째부터 · 글꼴 조각)은 받지 않는다(1223b N3)
+      // 쉬는 때(첫 그리기 · load 뒤 requestIdleCallback, 늦어도 1초)는 이 PC 가 멈칫하면 고정 2.5초 안에 오지 않았다(PR 335 채점 20번 중 1번 —
+      // 재현 기록: load 23.9초인 회차에서 2.6초 뒤까지 요청 0, 다른 59회는 load · 첫 그리기 뒤 14~92ms). 그래서 두 장 요청을 8초까지 기다린다(그사이 누르기 · 굴리기 없음)
+      for (let i = 0; i < 55 && askedImages().slice(0, 2).includes(false); i++) await page.waitForTimeout(100);
       const got = askedImages();
-      assert.deepEqual(got.slice(0, 2), got.slice(0, 2).map(() => true), `${width}: 첫 그리기 · load 뒤 쉬는 때 첫 카드 그림 두 장을 미리 받지 않았다(섹션 이동 단추로 곧장 가면 그림 칸이 빔, PR 332 채점 D3) ${JSON.stringify(got)}`);
+      const tm = await page.evaluate(() => ({ fcp: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? -1), load: Math.round(performance.getEntriesByType('navigation')[0]?.loadEventEnd ?? -1), now: Math.round(performance.now()) }));
+      assert.deepEqual(got.slice(0, 2), got.slice(0, 2).map(() => true), `${width}: 첫 그리기 · load 뒤 쉬는 때 첫 카드 그림 두 장을 미리 받지 않았다(섹션 이동 단추로 곧장 가면 그림 칸이 빔, PR 332 채점 D3) ${JSON.stringify(got)} ${JSON.stringify(tm)}`);
       assert.deepEqual(got.slice(2), got.slice(2).map(() => false), `${width}: 굴리지 않았는데 셋째 카드부터 그림을 받았다(1223b N3)`);
     }
     // 첫 누르기(섹션 이동 단추를 누를 때처럼 pointerdown — 굴리지 않아 칸을 그리지 않음)에 풀리고, 칸을 그리기 전이라도 카드 그림을 받아 둔다.
