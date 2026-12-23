@@ -552,6 +552,31 @@ test('앞 화면 주소를 보내지 않는 브라우저(앱 안 브라우저): 
   }
 });
 
+test('앞 화면 주소 없음(앱 안 브라우저): 센터의 일정 목록 · 합격 실적 링크를 누르면 그 화면에도 돌아가기 줄 · 다른 센터 칩으로 바꾸면 · 주소 직접 입력은 없음 (360 · 1280, 1223b L7)', async () => {
+  for (const width of [360, 1280]) {
+    const { page, context, errors } = await newPage(width, { noReferrer: true });
+    await page.goto(`${BASE}/songdo/`);
+    await page.locator('#notice a[data-events-link]').first().click();
+    await page.waitForURL(`${BASE}/events/?center=songdo`);
+    assert.equal(await page.evaluate(() => document.referrer), '', '시험 전제: 앞 화면 주소가 비어 있음');
+    await expectLine(page, `${width} 센터 → 일정 목록(주소 없음)`);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz-from-center-hint')), null, '누름 기록은 한 번 읽고 지움');
+    await page.locator('[data-center-filter="cheongna"]').click();
+    await page.waitForURL(`${BASE}/events/?center=cheongna`);
+    await expectNoLine(page, `${width} 다른 센터 칩(주소 없음)`);
+    await page.goto(`${BASE}/songdo/`);
+    await page.locator('a.board__more[href="/results/?center=songdo"]').click();
+    await page.waitForURL(`${BASE}/results/?center=songdo`);
+    await expectLine(page, `${width} 센터 → 합격 실적(주소 없음)`);
+    await page.reload();
+    await expectLine(page, `${width} 합격 실적 새로 고침(주소 없음)`);
+    await page.goto(`${BASE}/events/?center=songdo`);
+    await expectNoLine(page, `${width} 일정 목록 직접 입력(주소 없음)`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test('앞 화면 주소 없음: 바로 보기 창으로 열었다 닫은 누름은 누름 기록을 남기지 않는다 — 통합 홈을 거쳐 오면 앞 센터가 되살아나지 않음 (PR #247 증분 재채점)', async () => {
   const { page, context, errors } = await newPage(1280, { noReferrer: true });
   await page.goto(`${BASE}/songdo/`);

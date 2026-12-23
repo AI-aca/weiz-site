@@ -123,9 +123,14 @@ async function open(pathname, width = 390, { data = DATA, init = null, delay = 0
   page.on('pageerror', (e) => errors.push(e.message));
   // 브라우저가 낸 요청 주소(쪽을 열기 전부터 — load 바로 뒤 일도 놓치지 않게)
   const asked = [];
-  page.on('request', (r) => asked.push(r.url()));
+  /** 요청이 나간 때(주소 → 처음 나간 시각) */
+  const askedAt = new Map();
+  page.on('request', (r) => {
+    asked.push(r.url());
+    if (!askedAt.has(r.url())) askedAt.set(r.url(), Date.now());
+  });
   await page.goto(BASE + pathname);
-  return { page, errors, context, asked };
+  return { page, errors, context, asked, askedAt };
 }
 
 async function axe(page, label) {
@@ -632,6 +637,21 @@ test('글 목록 휴대폰: 둘째 카드부터(첫 화면 밖) 글꼴 미룸 �
   await ctx.close();
 });
 
+// 쉬는 때 표: 제품(CenterStories — load · 첫 그리기 뒤 requestIdleCallback)과 같은 차례로 기다린 뒤 요청 하나(/fake/idle-mark)를 보낸다. 이 PC 가 멈칫하면
+// 표와 카드 그림이 함께 늦으므로, 둘의 차이만 보면 멈칫함과 제품의 느려짐을 가를 수 있다(PR #336 채점 D6 — 8초까지 기다리면 3~7초 느려져도 통과했다)
+const IDLE_MARK = () => {
+  const painted = () => performance.getEntriesByName('first-contentful-paint').length > 0;
+  const mark = () => requestIdleCallback(() => void fetch('/fake/idle-mark').catch(() => undefined), { timeout: 1000 });
+  addEventListener('load', () => {
+    if (painted()) return mark();
+    const seen = new PerformanceObserver(() => {
+      if (!painted()) return;
+      seen.disconnect();
+      mark();
+    });
+    seen.observe({ type: 'paint', buffered: true });
+  });
+};
 test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받는다(PR 324 채점 D3 — 첫 화면 정물 · 글꼴과 겹쳐 받지 않음): 미룸 동안 자리(3:2) 그대로, 굴리지 않으면 칸이 멀리 있는 동안 받지 않고(1223b N3) 첫 그리기 · load 뒤 쉬는 때 첫 카드 두 장만 미리 받아 둠(섹션 이동 단추로 곧장 가도 바로 보임 — PR 332 채점 D3) · 누르기에 풀림(채점 D1 흔들림 없앰), 스크립트 끔은 처음부터', async () => {
   // 받을 수 있는 주소 모두(src + srcset 후보 — 브라우저는 폭에 맞는 작은 판 /_covers/ 를 고른다), 절대 주소
   const coverSrcs = (page) =>
@@ -644,7 +664,7 @@ test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받�
   for (const width of [360, 412, 768]) {
     // asked: 브라우저가 낸 요청(받기 시작). 받기를 마쳤는지(자료 기록 · 그림 상태)는 이 PC 부하에서 가로챈 응답이 브라우저에 닿지 않아 끝나지
     // 않는 일이 있어 보지 않는다(채점 D1 이 흔들린 까닭 가운데 하나 — 요청은 떠났고 응답도 보냈는데 끝남이 오지 않음, 실측)
-    const { page, errors, context, asked } = await open('/songdo/', width, { data: FAKE_TABLES, init: HOLD_SEEN });
+    const { page, errors, context, asked, askedAt } = await open('/songdo/', width, { data: FAKE_TABLES, init: `(${HOLD_SEEN})(); (${IDLE_MARK})();` });
     await page.waitForLoadState('load');
     const srcs = await coverSrcs(page);
     assert.ok(srcs.length > 0, `${width}: 대표 이미지가 있는 센터 이야기 카드가 없다(가짜 101)`);
@@ -662,9 +682,17 @@ test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받�
     );
     const askedImages = () => perImage.map((urls) => urls.some((u) => asked.includes(u)));
     if (far) {
+      const markUrl = `${BASE}/fake/idle-mark`;
       // 굴리지 않아도 첫 두 장은 쉬는 때 미리 받는다(섹션 이동 단추 대비, 채점 D3). 그 밖(셋째부터 · 글꼴 조각)은 받지 않는다(1223b N3)
+      // 쉬는 때(첫 그리기 · load 뒤 requestIdleCallback, 늦어도 1초)는 이 PC 가 멈칫하면 고정 2.5초 안에 오지 않았다(PR 335 채점 20번 중 1번 —
+      // 재현 기록: load 23.9초인 회차에서 2.6초 뒤까지 요청 0, 다른 59회는 load · 첫 그리기 뒤 14~92ms). 그래서 두 장 요청을 8초까지 기다린다(그사이 누르기 · 굴리기 없음)
+      for (let i = 0; i < 55 && (askedImages().slice(0, 2).includes(false) || !askedAt.has(markUrl)); i++) await page.waitForTimeout(100);
       const got = askedImages();
-      assert.deepEqual(got.slice(0, 2), got.slice(0, 2).map(() => true), `${width}: 첫 그리기 · load 뒤 쉬는 때 첫 카드 그림 두 장을 미리 받지 않았다(섹션 이동 단추로 곧장 가면 그림 칸이 빔, PR 332 채점 D3) ${JSON.stringify(got)}`);
+      const tm = await page.evaluate(() => ({ fcp: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? -1), load: Math.round(performance.getEntriesByType('navigation')[0]?.loadEventEnd ?? -1), now: Math.round(performance.now()) }));
+      assert.deepEqual(got.slice(0, 2), got.slice(0, 2).map(() => true), `${width}: 첫 그리기 · load 뒤 쉬는 때 첫 카드 그림 두 장을 미리 받지 않았다(섹션 이동 단추로 곧장 가면 그림 칸이 빔, PR 332 채점 D3) ${JSON.stringify(got)} ${JSON.stringify(tm)}`);
+      // 쉬는 때가 온 뒤 곧바로(1.5초 안) 받았는가 — 쉬는 때 표와 견준다
+      const late = perImage.slice(0, 2).map((urls) => Math.min(...urls.map((u) => askedAt.get(u) ?? Infinity)) - (askedAt.get(markUrl) ?? NaN));
+      assert.ok(late.every((ms) => ms <= 1500), `${width}: 쉬는 때가 왔는데 첫 카드 그림을 늦게 받았다(쉬는 때 표보다 ${late.join(' · ')}ms 뒤, 1500ms 까지) ${JSON.stringify(tm)}`);
       assert.deepEqual(got.slice(2), got.slice(2).map(() => false), `${width}: 굴리지 않았는데 셋째 카드부터 그림을 받았다(1223b N3)`);
     }
     // 첫 누르기(섹션 이동 단추를 누를 때처럼 pointerdown — 굴리지 않아 칸을 그리지 않음)에 풀리고, 칸을 그리기 전이라도 카드 그림을 받아 둔다.

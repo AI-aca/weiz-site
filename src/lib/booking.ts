@@ -348,16 +348,23 @@ export interface SubmitResult {
   ok: boolean;
   /** 실패 원인(콘솔·시험용). 화면에는 정해진 안내 문구만 보여 준다. */
   error?: string;
+  /** 요청은 나갔는데 서버의 답을 받지 못함(끊김 · 시간 제한 · 중간 서버 오류) — 접수됐을 수도 있다. "보내지 않았다"고 말하지 않는다. */
+  unknown?: true;
 }
+
+/** 답이 예약 서버(DB)에서 온 것이 아닌 상태 번호: 0 = 답 없음(postgrest-js 가 끊김을 이렇게 돌려준다), 408 · 502 · 504 · 520~524 = 중간 서버가 답을 못 받음 */
+const noAnswer = (status: number | undefined): boolean =>
+  status !== undefined && (status === 0 || status === 408 || status === 502 || status === 504 || (status >= 520 && status <= 524));
 
 /** 예약 제출. anon 은 조회 권한이 없으므로 .select() 를 붙이지 않는다(docs/07). */
 export async function submitInquiry(client: Client | null, row: InquiryRow): Promise<SubmitResult> {
   if (!client) return { ok: false, error: 'Supabase 설정 없음' };
   try {
-    const { error } = await client.from('inquiries').insert(row);
-    return error ? { ok: false, error: error.message } : { ok: true };
+    const { error, status } = await client.from('inquiries').insert(row);
+    if (!error) return { ok: true };
+    return noAnswer(status) ? { ok: false, error: error.message, unknown: true } : { ok: false, error: error.message };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, error: e instanceof Error ? e.message : String(e), unknown: true };
   }
 }
 

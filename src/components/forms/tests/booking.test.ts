@@ -200,7 +200,7 @@ test('스팸 1단계: 허니팟 · 3초 · 1분', () => {
 });
 
 /** .from(table).insert(row) 만 흉내 내는 가짜 클라이언트. select 를 부르면 실패시킨다. */
-function fakeClient(result: { error: { message: string } | null }) {
+function fakeClient(result: { error: { message: string } | null; status?: number }) {
   const calls: { table: string; row: unknown }[] = [];
   const client = {
     from(table: string) {
@@ -242,7 +242,14 @@ test('제출: 네트워크 예외도 실패로 돌려준다', async () => {
       };
     },
   };
-  assert.deepEqual(await submitInquiry(throwing as never, toInquiryRow(base)), { ok: false, error: 'Failed to fetch' });
+  assert.deepEqual(await submitInquiry(throwing as never, toInquiryRow(base)), { ok: false, error: 'Failed to fetch', unknown: true });
+});
+
+test('제출: 서버가 거절 · 오류로 답하면 실패, 답을 받지 못했으면(끊김 0 · 중간 서버 502 · 504 · 522) 접수됐는지 모름(unknown)', async () => {
+  const row = toInquiryRow(base);
+  const send = (status: number) => submitInquiry(fakeClient({ error: { message: 'x' }, status }).client, row);
+  for (const status of [400, 401, 409, 500, 503]) assert.deepEqual(await send(status), { ok: false, error: 'x' }, String(status));
+  for (const status of [0, 408, 502, 504, 522]) assert.deepEqual(await send(status), { ok: false, error: 'x', unknown: true }, String(status));
 });
 
 test('설명회 조회: 센터 + 통합, 공개 · 마감 아님 · 신청 마감 전만, 정원은 읽지 않음, 실패하면 빈 목록', async () => {

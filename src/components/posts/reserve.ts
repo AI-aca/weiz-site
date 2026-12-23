@@ -20,6 +20,7 @@ import {
   eventRejectInPost,
   INTEREST_OTHER,
   POST_REJECT_LINK_TEXT,
+  POST_REJECT_TAIL,
   kstToday,
   spamCheck,
   submitInquiry,
@@ -28,6 +29,7 @@ import {
   validateInquiry,
   type FieldErrors,
   type InquiryInput,
+  type SubmitResult,
 } from '../../lib/booking';
 import {
   bookingErrors,
@@ -179,6 +181,31 @@ export interface ReserveOptions {
   pagePath: string;
   /** 늦게 끝난 그리기가 다른 글을 덮지 않게(창이 그새 다른 것을 보이면 false) */
   stillMine: () => boolean;
+  /** 예약 요청이 지금 나간다(이 뒤로는 창을 닫아도 접수될 수 있다) */
+  onSend: () => void;
+  /** 보낸 예약의 결과. 창을 이미 떠났으면 부른 쪽(modal.ts)이 text 를 알린다 */
+  onResult: (result: SendResult) => void;
+}
+
+export interface SendResult {
+  /** ok 접수됨 · fail 서버가 받지 않음 · unknown 답을 받지 못해 접수됐는지 모름 */
+  state: 'ok' | 'fail' | 'unknown';
+  /** 창을 떠난 방문자에게 알릴 말 */
+  text: string;
+  /** text 속 센터 전화(한 덩어리로 그린다) */
+  phone: string | null;
+}
+
+/** 창을 떠난 뒤 온 결과를 알릴 말(PR #336 채점 B1). 거절 까닭의 끝말(일정 목록 링크)은 알림에서 누를 수 없어 뺀다 */
+function sendResult(outcome: SubmitResult, rejected: string | null, center: CenterInfo | undefined): SendResult {
+  const phone = center?.phone ? center.phoneText : null;
+  if (outcome.ok) return { state: 'ok', text: '예약이 접수되었습니다. 센터에서 확인한 뒤 연락드립니다.', phone };
+  if (outcome.unknown) {
+    const name = center?.name ?? '센터';
+    return { state: 'unknown', text: `예약이 접수됐는지 확인하지 못했습니다. ${name}${phone ? `(${phone})` : ''}${euroRo(name)} 전화해 확인해 주세요.`, phone };
+  }
+  const why = rejected?.replace(POST_REJECT_TAIL, '').trim() || '잠시 후 다시 예약해 주세요.';
+  return { state: 'fail', text: `예약이 접수되지 않았습니다. ${why}`, phone };
 }
 
 /** 창 안 예약의 탭 제목: 예약 화면 문서 제목("… | 브랜드")의 앞부분을 이 창 제목(BOOKING_HEADING)으로 바꾼다 */
@@ -450,19 +477,28 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     }
     sending = true;
     lockSubmit(true, '예약 중…');
-    const outcome = await submitInquiry(await lazySupabase(), row);
+    // 보내는 코드를 못 받으면(회선 끊김) 요청이 나가지 않은 실패로 다룬다
+    const client = await lazySupabase().catch(() => null);
+    // 보내는 코드를 받는 사이 창을 떠났으면 보내지 않는다 — 떠날 때 이미 "보내지 않았습니다"라고 알렸다(PR #336 채점 B1)
+    if (!opts.stillMine()) return;
+    opts.onSend();
+    const outcome = await submitInquiry(client, row);
     sending = false;
     lockSubmit(false, '예약 중…');
+    if (outcome.ok) rememberSubmit(row, Date.now(), store);
+    const center = currentCenter();
+    // 서버 거절 까닭은 세 예약 화면과 같은 말(설명회: 첫 문장이 같고 끝말만 창에 맞게 — lib/booking eventRejectInPost,
+    // 정원이 차서 막 닫힘은 같은 "방금 마감" + 센터 전화, 진단 테스트 · 상담의 정기 휴무 거절은 같은 closedDayRejectText — 채점 #269 W2)
+    const rejected = outcome.ok ? null : kind === 'event' ? eventRejectInPost(outcome.error, center?.phoneText ?? '') : closedDayRejectText(outcome.error);
+    opts.onResult(sendResult(outcome, rejected, center));
+    // 답을 기다리는 사이 창을 떠났으면 화면은 건드리지 않는다(창에는 이미 다른 글이 있다 — 스크롤 · 초점을 뺏지 않게)
+    if (!opts.stillMine()) return;
     if (outcome.ok) {
-      rememberSubmit(row, Date.now(), store);
       showSummary(result, summaryRows(row, currentCenter()?.name ?? '', event ? summaryEvent(event) : null));
       done();
       return;
     }
     console.warn('[창 안 예약] 예약 전송 실패:', outcome.error);
-    // 서버 거절 까닭은 세 예약 화면과 같은 말(설명회: 첫 문장이 같고 끝말만 창에 맞게 — lib/booking eventRejectInPost,
-    // 정원이 차서 막 닫힘은 같은 "방금 마감" + 센터 전화, 진단 테스트 · 상담의 정기 휴무 거절은 같은 closedDayRejectText — 채점 #269 W2)
-    const rejected = kind === 'event' ? eventRejectInPost(outcome.error, currentCenter()?.phoneText ?? '') : closedDayRejectText(outcome.error);
     const reason = form.querySelector<HTMLElement>('[data-submit-reason]');
     const generic = form.querySelector<HTMLElement>('[data-submit-generic]');
     if (reason) {

@@ -59,9 +59,10 @@ after(async () => {
 
 /**
  * posts: 받은 예약(inquiries POST 본문). reject: 예약 저장을 DB 거절 문구로 실패시킨다. fail: 예약 저장을 서버 오류(500)로 실패시킨다.
+ * hold: 이 약속이 끝날 때까지 예약 저장의 답을 붙잡아 둔다(요청은 posts 에 바로 적힌다). cut: 예약 저장의 답을 주지 않고 끊는다
  * phone: 센터 자료(data-centers)에 넣을 가짜 번호 — 가짜 빌드는 번호가 없어 [센터 전화 걸기]가 안 보인다. 문서와 창이 받아 오는 예약 화면 HTML 둘 다
  */
-async function open(pathname, width = 360, { data = DATA, js = true, reject = null, fail = false, phone = null } = {}) {
+async function open(pathname, width = 360, { data = DATA, js = true, reject = null, fail = false, phone = null, hold = null, cut = false } = {}) {
   const context = await browser.newContext({
     viewport: { width, height: 800 },
     isMobile: width < 1024,
@@ -78,6 +79,8 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
     requests.push(`${req.method()} ${req.url()}`);
     if (req.method() === 'POST') {
       posts.push({ url: req.url(), body: JSON.parse(req.postData() ?? 'null') });
+      if (hold) await hold;
+      if (cut) return route.abort('connectionreset');
       if (reject) return route.fulfill({ status: 400, json: { code: 'P0001', message: reject } });
       if (fail) return route.fulfill({ status: 500, json: { message: 'Internal Server Error' } });
       return route.fulfill({ status: 201, body: '' });
@@ -98,6 +101,7 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
         const res = await route.fetch();
         const html = (await res.text()).replace(/data-centers="([^"]*)"/g, (_m, raw) => {
           const list = JSON.parse(raw.replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+          if (!Array.isArray(list)) return _m; // 일정 화면의 목록은 다른 꼴(센터 이름표)
           for (const c of list) c.phone = c.phoneText = phone;
           return `data-centers="${JSON.stringify(list).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`;
         });
@@ -1347,18 +1351,23 @@ async function openFive(place, kind, opts = {}, { subject = true, width = 360, f
   const r = await open(place.path, width, opts);
   const { page } = r;
   let form;
+  // 예약 창이 안 열린 까닭(이 PC 의 정적 파일 멈춤 · 쪽 이동)을 실패 글에 남긴다
+  const notOpened = async (e) => {
+    const body = await page.evaluate(() => document.querySelector('.pmodal__body')?.textContent.trim().slice(0, 60) ?? '창 없음').catch(String);
+    throw new Error(`예약 창이 열리지 않음(${page.url()} · ${body})${fiveWhy(r)}: ${e.message}`);
+  };
   if (place.key === 'post') {
     await settle(page);
     const postId = kind === 'event' ? 231 : 202;
     await page.locator(`[data-list] a[href="/songdo/notices/${postId}/"]`).click();
     await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
     await page.locator(kind === 'event' ? 'dialog.pmodal .post-ev__btn' : 'dialog.pmodal .post__cta a').click();
-    await reserveReady(page);
+    await reserveReady(page).catch(notOpened);
     form = page.locator('dialog.pmodal [data-booking-form]');
   } else if (place.key === 'events') {
     await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: STALL_WAIT_MS });
     await page.locator('#events .events__card').first().locator('.events__reserve').click();
-    await reserveReady(page);
+    await reserveReady(page).catch(notOpened);
     form = page.locator('dialog.pmodal [data-booking-form]');
   } else {
     form = page.locator('[data-booking-form]').first();
@@ -1589,6 +1598,266 @@ test('예약 네 곳: 3초 안에 누르고 기다리는 사이 창 닫기 · Es
     }
   }
 });
+
+// 바로 보기 창 예약 양식에 적다가 보내지 않고 떠나면 "보내지 않았다"를 알린다(마지막 점검 1223b 알려진 한계 L6):
+// 글 → 예약으로 왔으면 [닫기] · Esc · 뒤로는 보던 글로 돌아가므로(창은 열린 채) 창 안 알림 줄, 목록에서 예약 창을 바로 열었으면 창이 닫히므로
+// 창 밖 알림(아래 줄을 가리지 않고 몇 초 뒤 사라짐). 적은 것 없이 떠나거나 접수를 마친 뒤 떠나면 알리지 않는다
+test('바로 보기 창: 예약 양식에 적다가 떠나면 "예약을 보내지 않았습니다." — 글로 돌아가면 창 안 알림 줄 · 창이 닫히면 창 밖 알림 · 안 적고 떠나거나 접수 뒤는 없음 · 360 · 1280(1223b L6)', async () => {
+  const UNSENT = '예약을 보내지 않았습니다.';
+  const post = FIVE.find((p) => p.key === 'post');
+  const events = FIVE.find((p) => p.key === 'events');
+  const note = (page) => page.evaluate(() => document.querySelector('dialog.pmodal .pmodal__note')?.textContent.trim() ?? null);
+  const toast = (page) => page.evaluate(() => {
+    const t = document.querySelector('.pmodal-toast');
+    if (!t) return null;
+    const r = t.getBoundingClientRect();
+    const bar = [...document.querySelectorAll('.bottom-bar')].map((b) => b.getBoundingClientRect()).find((b) => b.height > 0);
+    return { text: t.textContent.trim(), role: t.getAttribute('role'), shown: r.height > 0 && getComputedStyle(t).display !== 'none', bottom: r.bottom, left: r.left, right: r.right, barTop: bar ? bar.top : null, vw: innerWidth };
+  });
+  const leave = async (page, how) => {
+    if (how === 'close') await page.locator('dialog.pmodal .pmodal__btn--close').click();
+    else if (how === 'esc') await page.keyboard.press('Escape');
+    else await page.goBack();
+  };
+  for (const width of [360, 1280]) {
+    // 글 → 예약 → 떠남: 보던 글로(창 열린 채) + 창 안 알림 줄
+    for (const how of ['close', 'esc', 'back']) {
+      const where = `글 → 예약 ${how} ${width}`;
+      const { page, context, posts, errors } = await openFive(post, 'test', {}, { width, fast: true });
+      await leave(page, how);
+      await page.locator('dialog.pmodal[open] [data-post-article]').waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
+      assert.equal(await note(page), UNSENT, `${where}: 보던 글로 돌아오며 창 안 알림 줄`);
+      assert.equal(await page.locator('dialog.pmodal .pmodal__note').getAttribute('role'), 'status', `${where}: 화면 읽기 프로그램이 읽음`);
+      if (how === 'close') await shot(page, `unsent-note-post-${width}.png`);
+      assert.equal(posts.length, 0, `${where}: 보내지 않음`);
+      assert.deepEqual(errors, [], where);
+      await context.close();
+    }
+    // 목록에서 예약 창을 바로 열고 떠남: 창이 닫히고 창 밖 알림
+    for (const how of ['close', 'esc']) {
+      const where = `일정 목록 예약 창 ${how} ${width}`;
+      const { page, context, posts, errors } = await openFive(events, 'event', {}, { width, fast: true });
+      await leave(page, how);
+      await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+      const t = await toast(page);
+      if (how === 'close') await shot(page, `unsent-toast-events-${width}.png`);
+      assert.ok(t, `${where}: 알림 칸`);
+      assert.equal(t.text, UNSENT, `${where}: 적다가 닫으면 알림`);
+      assert.equal(t.role, 'status', `${where}: 화면 읽기 프로그램이 읽음`);
+      assert.equal(t.shown, true, `${where}: 보임`);
+      assert.ok(t.left >= 0 && t.right <= t.vw, `${where}: 화면 안(${t.left}~${t.right} / ${t.vw})`);
+      if (t.barTop !== null) assert.ok(t.bottom <= t.barTop, `${where}: 아래 줄(${t.barTop}px)을 가리지 않음(알림 아래끝 ${t.bottom}px)`);
+      await page.waitForFunction(() => !document.querySelector('.pmodal-toast')?.textContent, null, { timeout: 9_000 });
+      assert.equal(posts.length, 0, `${where}: 보내지 않음`);
+      assert.deepEqual(errors, [], where);
+      await context.close();
+    }
+    // 안 적고 떠나기: 글 → 예약 화면만 열었다 [닫기]
+    {
+      const r = await open(post.path, width, {});
+      const { page } = r;
+      await settle(page);
+      await page.locator('[data-list] a[href="/songdo/notices/202/"]').click();
+      await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+      await page.locator('dialog.pmodal .post__cta a').click();
+      await reserveReady(page);
+      await page.locator('dialog.pmodal .pmodal__btn--close').click();
+      await page.locator('dialog.pmodal[open] [data-post-article]').waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
+      assert.equal(await note(page), '', `안 적고 떠나기 ${width}: 알림 없음`);
+      assert.deepEqual(r.errors, [], `안 적고 떠나기 ${width}`);
+      await r.context.close();
+    }
+    // 접수 뒤 떠나기
+    {
+      const { page, form, context, posts, errors } = await openFive(post, 'test', {}, { width });
+      await form.locator('[data-submit]').click();
+      await page.locator('dialog.pmodal [data-booking-result]:not([hidden])').waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
+      assert.equal(posts.length, 1, `접수 뒤 ${width}: 한 번 접수`);
+      await page.locator('dialog.pmodal .pmodal__btn--close').click();
+      await page.locator('dialog.pmodal[open] [data-post-article]').waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
+      assert.equal(await note(page), '', `접수 뒤 떠나기 ${width}: 알림 없음`);
+      await page.locator('dialog.pmodal .pmodal__btn--close').click();
+      await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+      const t = await toast(page);
+      assert.equal(t ? t.shown : false, false, `접수 뒤 창 닫기 ${width}: 창 밖 알림 없음(${t && t.text})`);
+      assert.deepEqual(errors, [], `접수 뒤 ${width}`);
+      await context.close();
+    }
+  }
+});
+
+// 예약 요청이 이미 나간 뒤("예약 중…") 창을 떠나면 접수될 수 있으므로 "보내지 않았습니다"라고 하지 않는다(PR #336 채점 B1 — 서버는 201 인데 틀린 알림이 떠
+// 같은 예약을 또 넣게 했다). 보내는 중이라고 알리고, 답이 오면 그 결과를 알린다. 서버의 답은 시험이 놓아줄 때까지 붙잡아 둔다(시간에 기대지 않음)
+const SENT = {
+  unsent: '예약을 보내지 않았습니다.',
+  sending: '예약을 보내고 있습니다. 결과가 나오면 알려 드리겠습니다.',
+  ok: '예약이 접수되었습니다. 센터에서 확인한 뒤 연락드립니다.',
+  fail: '예약이 접수되지 않았습니다. 잠시 후 다시 예약해 주세요.',
+  full: '예약이 접수되지 않았습니다. 방금 마감되었습니다. 남은 자리는 032-000-0000으로 문의해 주세요.',
+  cut: '예약이 접수됐는지 확인하지 못했습니다. 송도센터(032-000-0000)로 전화해 확인해 주세요.',
+};
+/** 지금 보이는 예약 알림: 창이 열려 있으면 창 안 알림 줄(note), 닫혀 있으면 창 밖 알림(toast). both: 두 자리에 함께 뜸 */
+const sentWord = (page) =>
+  page.evaluate(() => {
+    const seen = (el) => (el && el.getClientRects().length > 0 ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+    const open = Boolean(document.querySelector('dialog.pmodal')?.open);
+    const note = document.querySelector('dialog.pmodal .pmodal__note');
+    const toast = document.querySelector('.pmodal-toast');
+    const on = open ? note : toast;
+    const r = on?.getBoundingClientRect();
+    return { where: open ? 'note' : 'toast', text: seen(on), both: Boolean(seen(note) && seen(toast)), role: on?.getAttribute('role') ?? null, inside: !r || (r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight) };
+  });
+const waitWord = async (page, text, where) => {
+  await page
+    // 바라는 말이 뜨거나, 보내는 중이 아닌 다른 말이 뜨면(틀린 알림) 멈추고 견준다
+    .waitForFunction(([t, sending]) => [...document.querySelectorAll('.pmodal__note, .pmodal-toast')].map((el) => el.textContent.replace(/\s+/g, ' ').trim()).some((v) => v === t || (v && v !== sending)), [text, SENT.sending], { timeout: STALL_WAIT_MS })
+    .catch(() => undefined);
+  const w = await sentWord(page);
+  assert.equal(w.text, text, where + ': 알림');
+  assert.equal(w.both, false, where + ': 한 곳에만');
+  assert.equal(w.role, 'status', where + ': 화면 읽기 프로그램이 읽음');
+  assert.equal(w.inside, true, where + ': 화면 안');
+  return w;
+};
+/** 양식을 채워 [예약하기]를 누르고 요청이 나간 것까지 본다. release() 를 부르면 서버가 답한다 */
+async function sendHeld(place, opts, width) {
+  let release;
+  const hold = new Promise((r) => { release = r; });
+  const r = await openFive(place, place.key === 'events' ? 'event' : 'test', { ...opts, hold }, { width });
+  await r.form.locator('[data-submit]').click();
+  for (let i = 0; i < 100 && r.posts.length === 0; i += 1) await r.page.waitForTimeout(100);
+  assert.equal(r.posts.length, 1, place.name + ' ' + width + ': 시험 전제 — 요청이 나감');
+  assert.equal(await fiveText(r.form.locator('[data-submit]')), '예약 중…', '시험 전제 — 답을 기다리는 중');
+  return { ...r, release };
+}
+const POST_EVENTS = FIVE.filter((p) => p.key === 'post' || p.key === 'events');
+/** 창을 떠나고, 떠난 화면이 될 때까지 기다린다(글 안 창 → 보던 글, 일정 목록 창 → 창 닫힘) */
+async function leaveSending(page, place, how = 'close') {
+  if (how === 'close') await page.locator('dialog.pmodal .pmodal__btn--close').click();
+  else if (how === 'esc') await page.keyboard.press('Escape');
+  else await page.goBack();
+  if (place.key === 'post') await page.locator('dialog.pmodal[open] [data-post-article]').waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
+  else await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+}
+
+for (const [name, opts, text] of [
+  ['늦은 201', {}, () => SENT.ok],
+  ['늦은 실패(500)', { fail: true }, () => SENT.fail],
+  ['늦은 거절(방금 마감)', { reject: '정원이 차서 신청이 마감된 설명회입니다.', phone: '032-000-0000' }, (p) => (p.key === 'events' ? SENT.full : SENT.fail)],
+  ['끊김', { cut: true, phone: '032-000-0000' }, () => SENT.cut],
+]) {
+  for (const { width, place } of [360, 1280].flatMap((w) => POST_EVENTS.map((p) => ({ width: w, place: p })))) {
+    test('바로 보기 창: 예약을 보내는 중 닫으면 "보내지 않았습니다"라고 하지 않고 결과를 알린다 — ' + name + ' · ' + place.name + ' · ' + width + '(PR #336 채점 B1)', async () => {
+      const where = name + ' ' + place.name + ' ' + width;
+      const { page, context, posts, errors, release } = await sendHeld(place, opts, width);
+      await leaveSending(page, place);
+      const first = await waitWord(page, SENT.sending, where + ' 답 오기 전');
+      assert.equal(first.where, place.key === 'post' ? 'note' : 'toast', where + ': 알림 자리');
+      // 보내지 않음 알림(6초)보다 오래 기다려도 남는다 — 답을 모르는 동안 말없이 사라지지 않음
+      if (name === '늦은 201') {
+        await page.waitForTimeout(6_500);
+        await waitWord(page, SENT.sending, where + ' 6.5초 뒤');
+      }
+      const scrolled = place.key === 'post' ? await page.evaluate(() => { const b = document.querySelector('.pmodal__body'); b.scrollTop = 60; return b.scrollTop; }) : 0;
+      release();
+      const last = await waitWord(page, text(place), where + ' 답 온 뒤');
+      assert.equal(last.where, first.where, where + ': 결과도 같은 자리');
+      if (place.key === 'post') assert.equal(await page.evaluate(() => document.querySelector('.pmodal__body').scrollTop), scrolled, where + ': 보던 글의 스크롤을 건드리지 않음');
+      await shot(page, 'sending-' + (opts.cut ? 'cut' : opts.fail ? 'fail' : opts.reject ? 'reject' : 'ok') + '-' + place.key + '-' + width + '.png');
+      assert.equal(await noHScroll(page), true, where + ': 가로 스크롤 없음');
+      assert.equal(posts.length, 1, where + ': 한 번만 보냄');
+      assert.deepEqual(errors, [], where);
+      await context.close();
+    });
+  }
+}
+
+for (const width of [360, 1280]) {
+  test('바로 보기 창: 보내는 중 Esc · 뒤로 · [닫기] 두 번 · 다른 창 열기에도 결과가 지금 보이는 자리에 뜬다 · ' + width + '(PR #336 채점 B1 · D2)', async () => {
+    const post = FIVE.find((p) => p.key === 'post');
+    const events = FIVE.find((p) => p.key === 'events');
+    for (const how of ['esc', 'back']) {
+      for (const place of POST_EVENTS) {
+        const { page, context, release } = await sendHeld(place, {}, width);
+        await leaveSending(page, place, how);
+        await waitWord(page, SENT.sending, place.name + ' ' + how + ' ' + width);
+        release();
+        await waitWord(page, SENT.ok, place.name + ' ' + how + ' 답 온 뒤 ' + width);
+        await context.close();
+      }
+    }
+    // 글 안 창에서 끝까지 닫음: 창 안 알림 줄 → 창 밖 알림으로 옮기고 결과도 거기
+    {
+      const { page, context, release } = await sendHeld(post, {}, width);
+      await leaveSending(page, post);
+      await leaveSending(page, events);
+      assert.equal((await waitWord(page, SENT.sending, '두 번 닫기 ' + width)).where, 'toast');
+      release();
+      assert.equal((await waitWord(page, SENT.ok, '두 번 닫기 답 온 뒤 ' + width)).where, 'toast');
+      await context.close();
+    }
+    // 일정 목록 창을 닫고 다른 창을 연 뒤 답이 옴: 열린 창 안 알림 줄
+    {
+      const { page, context, release } = await sendHeld(events, {}, width);
+      await leaveSending(page, events);
+      await page.locator('#events .events__card').first().locator('.events__reserve').click();
+      await reserveReady(page);
+      assert.equal((await waitWord(page, SENT.sending, '다른 창 ' + width)).where, 'note');
+      release();
+      assert.equal((await waitWord(page, SENT.ok, '다른 창 답 온 뒤 ' + width)).where, 'note');
+      await context.close();
+    }
+  });
+}
+
+for (const width of [360, 1280]) {
+  test('바로 보기 창: 보내기 전에 떠나면 "보내지 않았습니다"([닫기] 빠르게 두 번에도 보임) · 끊긴 뒤 닫으면 "확인하지 못했습니다" · 접수 뒤 [다른 자녀 예약하기]만 누르고 닫으면 알림 없음 · ' + width + '(PR #336 채점 B1 · D1 · D2)', async () => {
+    const post = FIVE.find((p) => p.key === 'post');
+    // 3초 기다림("접수 중…") 가운데 떠남: 요청이 나가지 않는다
+    for (const place of POST_EVENTS) {
+      const where = '보내기 전 ' + place.name + ' ' + width;
+      const { page, form, context, posts } = await openFive(place, place.key === 'events' ? 'event' : 'test', {}, { width, fast: true });
+      await form.locator('[data-submit]').click();
+      await form.locator('[data-form-notice]').waitFor({ state: 'visible' });
+      await leaveSending(page, place);
+      await waitWord(page, SENT.unsent, where);
+      await page.waitForTimeout(4_000);
+      assert.equal(posts.length, 0, where + ': 보내지 않음');
+      await context.close();
+    }
+    // D2: 글 안 창에서 [닫기]를 빠르게 두 번
+    {
+      const { page, context } = await openFive(post, 'test', {}, { width, fast: true });
+      await page.locator('dialog.pmodal .pmodal__btn--close').dblclick();
+      await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+      assert.equal((await waitWord(page, SENT.unsent, '[닫기] 두 번 ' + width)).where, 'toast');
+      await context.close();
+    }
+    // 끊긴 결과를 양식에서 본 뒤 떠남: 접수됐는지 모르므로 "보내지 않았습니다"가 아니다
+    {
+      const { page, form, context, posts } = await openFive(post, 'test', { cut: true, phone: '032-000-0000' }, { width });
+      await form.locator('[data-submit]').click();
+      await form.locator('[data-submit-error]').waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
+      assert.equal(posts.length, 1);
+      await leaveSending(page, post);
+      await waitWord(page, SENT.cut, '끊긴 뒤 닫기 ' + width);
+      await context.close();
+    }
+    // D1: 접수 → [다른 자녀 예약하기]
+    for (const typed of [false, true]) {
+      const where = '다른 자녀 ' + (typed ? '적고' : '안 적고') + ' 닫기 ' + width;
+      const { page, form, context, posts } = await openFive(post, 'test', {}, { width });
+      await form.locator('[data-submit]').click();
+      await page.locator('dialog.pmodal [data-another]').click({ timeout: STALL_WAIT_MS });
+      assert.equal(posts.length, 1, where + ': 첫 예약 접수');
+      if (typed) await form.locator('[name="student_name"]').fill('가짜동생');
+      await leaveSending(page, post);
+      if (typed) await waitWord(page, '이번 예약은 보내지 않았습니다. 앞서 보낸 예약은 접수되었습니다.', where);
+      else assert.equal((await sentWord(page)).text, '', where + ': 알림 없음');
+      await context.close();
+    }
+  });
+}
 
 // 기다리는 동안 관심 분야 칩도 잠긴 티가 난다(PR #295 재채점 남은 감점): 다른 잠긴 칸(.bf-input:disabled)과 같은 흐린 글자색 · 금지 손가락,
 // 고른 칩 · 안 고른 칩 모두. 기다림이 끝나면(접수 뒤) 잠금이 풀리고 원래 글자색 · 손가락으로 돌아온다
