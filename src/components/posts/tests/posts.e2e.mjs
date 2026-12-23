@@ -306,7 +306,7 @@ test('미뤄 그린 카드(4번째)의 키보드 초점 테두리 네 변이 다
 const HOLD_SEEN = () => {
   window.__held = [];
   new MutationObserver((list) => {
-    for (const m of list) if (m.attributeName === 'data-font-hold' && m.target.hasAttribute('data-font-hold')) window.__held.push(m.target.id);
+    for (const m of list) if (m.attributeName === 'data-font-hold' && m.target.hasAttribute('data-font-hold') && m.target !== document.documentElement) window.__held.push(m.target.id);
   }).observe(document, { attributes: true, subtree: true, attributeFilter: ['data-font-hold'] });
 };
 
@@ -587,7 +587,7 @@ test('글 목록 휴대폰: 둘째 카드부터(첫 화면 밖) 글꼴 미룸 �
   const atDcl = () => {
     window.__held = [];
     new MutationObserver((list) => {
-      for (const m of list) if (m.attributeName === 'data-font-hold' && m.target.hasAttribute('data-font-hold')) window.__held.push(m.target.className);
+      for (const m of list) if (m.attributeName === 'data-font-hold' && m.target.hasAttribute('data-font-hold')) window.__held.push(m.target.tagName);
     }).observe(document, { attributes: true, subtree: true, attributeFilter: ['data-font-hold'] });
     addEventListener('DOMContentLoaded', () => {
       const li = document.querySelectorAll('[data-list] > li');
@@ -598,8 +598,8 @@ test('글 목록 휴대폰: 둘째 카드부터(첫 화면 밖) 글꼴 미룸 �
   for (const width of [360, 412, 1280]) {
     const { page, errors, context } = await open('/songdo/stories/', width, { init: atDcl });
     await page.waitForLoadState('load');
-    await page.waitForFunction(() => !document.querySelector('[data-post-list][data-font-hold]'), null, { timeout: 4000 }).catch(() => {});
-    const s = await page.evaluate(() => ({ held: window.__held, dcl: window.__dcl, hold: Boolean(document.querySelector('[data-post-list][data-font-hold]')), now: getComputedStyle(document.querySelectorAll('[data-list] > li')[1]).fontFamily, y: scrollY }));
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-font-hold'), null, { timeout: 4000 }).catch(() => {});
+    const s = await page.evaluate(() => ({ held: window.__held, dcl: window.__dcl, hold: document.documentElement.hasAttribute('data-font-hold'), now: getComputedStyle(document.querySelectorAll('[data-list] > li')[1]).fontFamily, y: scrollY }));
     assert.equal(s.held.length, width < 768 ? 1 : 0, `${width}: 목록 글꼴 미룸(휴대폰만) ${JSON.stringify(s)}`);
     assert.match(s.dcl[0], web, `${width}: 첫째 카드(첫 화면)는 처음부터 원래 글꼴`);
     if (width < 768) assert.doesNotMatch(s.dcl[1], web, `${width}: 둘째 카드는 처음엔 대체 글꼴`);
@@ -613,7 +613,7 @@ test('글 목록 휴대폰: 둘째 카드부터(첫 화면 밖) 글꼴 미룸 �
   const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, javaScriptEnabled: false });
   const p = await ctx.newPage();
   await p.goto(BASE + '/songdo/stories/');
-  assert.equal(await p.locator('[data-post-list][data-font-hold]').count(), 0, '스크립트 끔: 미룸 없음');
+  assert.equal(await p.locator('html[data-font-hold]').count(), 0, '스크립트 끔: 미룸 없음');
   await ctx.close();
 });
 
