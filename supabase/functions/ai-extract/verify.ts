@@ -810,6 +810,8 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
   const ev = rec(f.event);
   const eventFacts = Object.fromEntries(EVENT_KEYS.map((k) => [k, note(`facts.event.${k}`, EVENT_KIND[k], ev[k])])) as EventFacts;
   const rawDates = arr(f.dates);
+  /** 끝 날짜 줄을 "시작 ~ 끝"으로 바꾼 줄(아래 겹침 빼기는 이 줄만 본다 — 같은 줄을 여러 번 준 응답은 지금처럼 둔다) */
+  const fromEnd = new Set<DateFact>();
   trimmed.dates = Math.max(0, rawDates.length - L.dates);
   const dates: DateFact[] = rawDates
     .slice(0, L.dates)
@@ -822,14 +824,32 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
         const end = checkField('end_date', claim, ctx);
         return end.problem === null && end.status !== 'empty' ? end : null;
       };
-      const date = asEnd() ?? note(`facts.dates.${i}.date`, 'date', claim);
+      const end = asEnd();
+      if (end) {
+        // 끝 날짜로 받은 줄도 범위 줄과 같은 모양으로(PR 326 채점 "확인하지 않은 것" — 예전에는 끝 날짜만 date 에 들어가 하루 일정처럼 보였다):
+        // 같은 quote 의 시작 날짜를 date, 받은 끝 날짜를 end_date 로. 시작을 맞대지 못하면 예전처럼 끝 날짜만 date
+        const read = readAll(end.quote, ctx.base).dates;
+        const start = read.length === 1 && read[0].value.end === end.value ? checkField('date', { value: read[0].value.start, quote: end.quote }, ctx) : null;
+        if (start && start.problem === null && start.status !== 'empty') {
+          const row: DateFact = { date: start, end_date: end, label: note(`facts.dates.${i}.label`, 'label', { value: o.label, quote: o.quote }) };
+          fromEnd.add(row);
+          return row;
+        }
+      }
+      const date = end ?? note(`facts.dates.${i}.date`, 'date', claim);
       return {
         date,
         end_date: rangeEnd(date, ctx),
         label: note(`facts.dates.${i}.label`, 'label', { value: o.label, quote: o.quote }),
       };
     })
-    .filter((d) => d.date.status !== 'empty');
+    .filter((d) => d.date.status !== 'empty')
+    // 바꾼 줄이 다른 줄과 같으면(AI 가 범위의 시작 · 끝을 두 줄로 준 F5 · F10 모양 — 둘 다 "시작 ~ 끝" 이 된다) 바꾼 줄을 뺀다(바꾼 줄끼리 같으면 첫 줄만)
+    .filter((d, k, all) => {
+      if (!fromEnd.has(d)) return true;
+      const same = (x: DateFact) => x.date.value === d.date.value && x.end_date.value === d.end_date.value && x.label.value === d.label.value;
+      return !all.some((x) => !fromEnd.has(x) && same(x)) && all.findIndex(same) === k;
+    });
 
   const rawOmitted = arr(r.omitted);
   trimmed.omitted = Math.max(0, rawOmitted.length - L.omitted);

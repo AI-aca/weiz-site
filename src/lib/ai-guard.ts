@@ -212,7 +212,7 @@ export interface AiGuardContext {
   /**
    * 사람(자료)이 쓴 장소 · 순서 말은 그대로 쓴다(실제 시험 12-23 F14 — "3층 · 오른쪽 두 번째 방" 이 "오른쪽 안쪽 방"으로, "2부부터" 가 "뒷부분부터"로 바뀌었다).
    * 본문 · 요약(body · summary)의 숫자 · 한글 수 걸림 가운데 장소 · 순서 단위(층 · 호 · 호실 · 관 · 동 · 번째 · 부)가 붙은 꼴이
-   * allowTerms 의 어느 글(datesOnly 빼고)에 같은 글자(수와 단위 사이 띄어쓰기만 무시, 앞에 다른 수 글자 없음)로 있으면 허용하고 allowed 에 남긴다(allowInputNumbers).
+   * allowTerms 의 어느 글(datesOnly 메모 원문 포함 — 장소 · 순서 단위만 보므로)에 같은 글자(수와 단위 사이 띄어쓰기만 무시, 앞에 다른 수 글자 없음)로 있으면 허용하고 allowed 에 남긴다(allowInputNumbers).
    * 날짜 · 시각 · 값 · 점수 · 사람 수 · 횟수는 입력에 있어도 그대로 막는다(단위가 목록 밖). 제목 · 소제목은 그대로 막는다.
    */
   allowInputNumbers?: boolean;
@@ -226,7 +226,7 @@ export interface AllowSource {
   text: string;
   /** 참고 자료(붙여 넣은 글)이면 true — 여기서만 찾은 낱말은 확인 화면에서 노란 표시 */
   fromReference?: boolean;
-  /** true 면 낱말 허용(① ⑤ ⑥ 학사 낱말)에는 쓰지 않고 allowInputDates 의 때 말 맞대기에만 쓴다(일반 공지 메모 원문 — 숫자는 그대로 막음) */
+  /** true 면 낱말 허용(① ⑤ ⑥ 학사 낱말)에는 쓰지 않고 allowInputDates 의 때 말 · allowInputNumbers 의 장소 · 순서 말 맞대기에만 쓴다(일반 공지 메모 원문 — 그 밖의 숫자는 그대로 막음) */
   datesOnly?: boolean;
 }
 
@@ -1779,9 +1779,12 @@ const HQ_RE = /(?:와이즈만|본사|전국)[^\n]{0,40}?\p{N}/gu;
  * AI 글의 결과 약속 · 실적 주장 · 과장 · 겁주기(PR 325 채점 "공용 검사의 원래 빈틈" — 일반 공지 C2 · C3 · C6 · C9, 설명회 E4).
  * 모든 틀의 AI 글에 같게 건다(금지 문구 banned 로 — 입력 허용 없음, 문장 예외 없음: PR 316 채점 B1 은 준비 · 목표 문장 예외가 실적 문장을 통과시켰다).
  * 낱말은 채점 고정 문장표에 있는 꼴만 넣었다. 사람이 쓴 글(content-rules.ts findBanned)에는 걸지 않는다.
+ * PR 326 채점 감점 −1: 같은 표의 C1(성적이 크게 오릅니다) · C7 · C8 · E5(지금 바로 신청 · 서둘러 신청) · C10(합격생을 많이 배출)이 틀에 따라 통과했다
+ * (C1 은 사실 검사 factGuard 가 입시정보 · 자료로 만들기에 없고, 강매는 공지 말투 규칙으로만, C10 은 일반어 "과학고" 허용 틀에서). 그 꼴도 여기서 모든 틀에 같게 막는다.
  */
-const AI_CLAIM_RE = /(?<![가-힣])모두\s*합격|합격(?:했|하였)습니다|합격할\s*수\s*있|확실히\s*알\s*수\s*있|(?<![가-힣])어디에도\s*없는|놓치면\s*후회/gu;
-const WHY_AI_CLAIM = '결과를 약속하거나(합격할 수 있습니다) 실적을 주장하거나(모두 합격) 부풀리거나 겁주는 표현입니다. 수업에서 하는 일을 사실대로 씁니다.';
+const AI_CLAIM_RE =
+  /(?<![가-힣])모두\s*합격|합격(?:했|하였)습니다|합격할\s*수\s*있|확실히\s*알\s*수\s*있|(?<![가-힣])어디에도\s*없는|놓치면\s*후회|성적이\s*(?:크게\s*)?오[르릅]|지금\s*바로\s*신청|서둘러\s*신청|합격생[을를]?\s*(?:많이\s*)?배출/gu;
+const WHY_AI_CLAIM = '결과를 약속하거나(합격할 수 있습니다 · 성적이 오릅니다) 실적을 주장하거나(모두 합격) 부풀리거나 겁주거나 서두르게 하는(서둘러 신청) 표현입니다. 수업에서 하는 일을 사실대로 씁니다.';
 
 /** 검사용 글자: NFC 로 맞추고 보이지 않는 글자를 지운다(학(U+200B)년 이 빠져나가지 않게) */
 function normalizeForCheck(text: string): string {
@@ -2152,7 +2155,8 @@ export function aiTextCheck(draft: AiDraft, ctx: AiGuardContext = {}): AiCheckRe
   const allowOn = ctx.allowTerms !== undefined || ctx.allowGeneric !== undefined;
   const index = allowOn ? allowIndex(ctx.allowTerms ?? []) : [];
   const dateSources = ctx.allowInputDates ? (ctx.allowTerms ?? []).filter((t) => t && typeof t.text === 'string') : [];
-  const numberSources = ctx.allowInputNumbers ? (ctx.allowTerms ?? []).filter((t) => t && typeof t.text === 'string' && t.datesOnly !== true) : [];
+  // datesOnly(일반 공지 · 설명회 메모 원문)도 본다 — 이 맞대기는 장소 · 순서 단위가 붙은 꼴만 받으므로 다른 숫자는 그대로 막힌다(ai-write 공지 "3층 대강의실")
+  const numberSources = ctx.allowInputNumbers ? (ctx.allowTerms ?? []).filter((t) => t && typeof t.text === 'string') : [];
   const allowed: AllowedHit[] = [];
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
   const sections = Array.isArray(draft?.sections) ? draft.sections : null;

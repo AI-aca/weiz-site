@@ -601,6 +601,8 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     if (terms.length) {
       ctx.allowTerms = terms;
       ctx.allowInputDates = true;
+      // 메모에 적힌 장소 · 순서 말("3층 대강의실" · "두 번째 방")은 그대로(자료로 만들기 F14 와 같은 규칙 — prompt NOTICE_PLACE_RULE)
+      ctx.allowInputNumbers = true;
     }
   }
   const guarded = aiTextCheck(draft, ctx);

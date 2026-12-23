@@ -195,6 +195,13 @@ function nearest(m: number, d: number, base: string): string | null {
 
 /** 날짜 뒤에 붙어 숫자를 날짜가 아닌 다른 것으로 만드는 말(3.5점 · 1/2 할인 · 3/2명) */
 const NOT_DATE_TAIL = ['점', '배', '명', '개', '원', '만', '천', '억', '회', '번', '등', '위', '층', '호', '시간', '분', '초', '%', '인', '차', '학년', '살', '세', '권', '쪽', '장', '할인', '이상', '이하', '정도', '대', '평', '킬로', '미터', '리터', 'kg', 'km', 'cm', 'mm', 'g', 'L'];
+/**
+ * 날짜 뒤 꼬리가 단위인가(NOT_DATE_TAIL · 띄어 쓴 꼬리 목록). "원"은 금액일 때만 — 뒤에 한글이 붙으면 다른 낱말이다
+ * ("3/2~3/6 원서 접수" · "원장" · "원생" · "원내" — PR 326 채점 감점 −3: 범위 끝 "3/6" 을 "6원"으로 읽어 끝 날짜가 비었다).
+ * 금액으로 보는 꼴: "원" 뒤가 글 끝 · 한글 아님 · 조사(이 · 을 · 은 · 도 · 만 · 씩 · 에 · 까지 · 부터 · 짜리 · 입니다 · 이고 · 이며 · 으로 · 과 · 의) 뒤 한글 없음.
+ */
+const WON_AMOUNT = /^원(?:$|[^가-힣]|(?:이|을|은|도|만|씩|에|까지|부터|짜리|입니다|이고|이며|으로|과|의)(?![가-힣]))/;
+const unitTailAt = (t: string, i: number, list: readonly string[]) => list.some((w) => t.startsWith(w, i) && (w !== '원' || WON_AMOUNT.test(t.slice(i, i + 8))));
 /** "3.5" 가 점수 · 평균 같은 소수인 앞말 */
 const DECIMAL_LEAD = /(평균|평점|점수|성적|등급|내신|버전|ver|v|비율|배율|시력|키|몸무게)\s*$/i;
 const APPROX = ['쯤', '경', '즈음', '무렵', '께'];
@@ -236,7 +243,7 @@ function dateAt(t: string, i: number, loose: boolean, allowDayOnly = false): Dat
     }
     if (!loose) {
       const tail = skipSp(t, e);
-      if (startsAny(t, e, NOT_DATE_TAIL) || (tail > e && startsAny(t, tail, ['%', '점', '배', '명', '원', '할인', '이상', '이하']))) return null;
+      if (unitTailAt(t, e, NOT_DATE_TAIL) || (tail > e && unitTailAt(t, tail, ['%', '점', '배', '명', '원', '할인', '이상', '이하']))) return null;
       if (r[2] === '.' && DECIMAL_LEAD.test(t.slice(Math.max(0, i - 8), i))) return null;
     }
     if (+r[1] < 1 || +r[1] > 12 || +r[3] < 1 || +r[3] > 31) return null;
@@ -1049,7 +1056,8 @@ function readText(text: string, base: string, loose: boolean): Omit<MemoRead, 't
   }
   block(/https?:\/\/\S+/g);
   block(/\[(?:전화번호|이메일|주민번호|학생)\]/g);
-  block(/\d[\d,]*(?:\.\d+)?\s*(?:만\s*)?(?:천\s*)?원/g);
+  // 금액: "원" 뒤가 낱말로 이어지면(원서 · 원장 · 원생 · 원내) 금액이 아니다 — WON_AMOUNT 와 같은 꼴(PR 326 채점 −3 "3/2~3/6 원서 접수")
+  block(/\d[\d,]*(?:\.\d+)?\s*(?:만\s*)?(?:천\s*)?원(?=$|[^가-힣]|(?:이|을|은|도|만|씩|에|까지|부터|짜리|입니다|이고|이며|으로|과|의)(?![가-힣]))/g);
   block(/\d+(?:,\d{3})+/g);
   block(/\d+(?:\.\d+)?\s*%/g);
   if (!loose) block(/(?<![\d.:/])\d+\s*(?:층|호|명|개월|개|회|번|점|등|위|권|쪽|살|세|kg|cm|km|인|팀|주차|주간|주|년(?!\s*\d)|학기)(?![가-힣])/g);

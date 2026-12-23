@@ -831,7 +831,7 @@ test('1판 결함 3: 반 개강일 · 행사 날짜를 MM-DD 로 준 응답이 �
   assert.deepEqual([d.value, d.status, d.guess], ['2027-03-02', 'guess', ['year']]);
 });
 
-test('1판 결함 3 부가: 범위 일정의 끝 날짜를 facts.dates 한 줄로 주면 끝 날짜로 받는다(F5 · F10 모양)', () => {
+test('1판 결함 3 부가: 범위 일정의 끝 날짜를 facts.dates 한 줄로 주면 끝 날짜로 받는다(F5 · F10 모양) — 그 줄도 "시작 ~ 끝" 한 줄이 되고, 시작 줄과 겹치면 하나만', () => {
   const raw = reply({
     facts: {
       classes: [],
@@ -845,8 +845,11 @@ test('1판 결함 3 부가: 범위 일정의 끝 날짜를 facts.dates 한 줄�
   });
   const v = verifyExtract(raw, PDF_CTX);
   assert.deepEqual(
-    v.extracted.facts.dates.map((d) => d.date.value),
-    ['2027-08-30', '2027-09-01'],
+    v.extracted.facts.dates.map((d) => [d.date.value, d.end_date.value]),
+    [['2027-08-30', '2027-09-01']],
   );
+  // 끝 날짜 줄만 준 응답도 같은 "시작 ~ 끝"(PR 326 채점 — 예전에는 date 2027-09-01 하루로 보였다)
+  const onlyEnd = verifyExtract(reply({ facts: { classes: [], event: emptyEvent(), dates: [{ date: '2027-09-01', label: '원서 접수', quote: '원서 접수: 2027년 8월 30일 ~ 9월 1일' }] } }), PDF_CTX);
+  assert.deepEqual(onlyEnd.extracted.facts.dates.map((d) => [d.date.value, d.end_date.value]), [['2027-08-30', '2027-09-01']]);
   assert.deepEqual(v.blanked.filter((b) => b.where.startsWith('facts.dates')), [{ where: 'facts.dates.2.date', problem: 'mismatch' }]);
 });

@@ -738,6 +738,8 @@ export function checkContext(names: readonly string[], answers: NameAnswers, opt
     if (opts.allowTerms?.length) {
       ctx.allowTerms = opts.allowTerms;
       ctx.allowInputDates = true;
+      // 서버와 같게: 메모의 장소 · 순서 말(3층 · 두 번째)은 허용
+      ctx.allowInputNumbers = true;
     }
   }
   return ctx;

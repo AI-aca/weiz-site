@@ -173,6 +173,8 @@ function memoResponse(text: string, today: string) {
   if (dateQuote) c.start_date = F(fakeDate(dateQuote, today), dateQuote);
   const hasClass = c.grade.value !== '';
   const lead = text.split('\n')[0].slice(0, 30).trim();
+  // 범위 일정("2월 9일~2월 11일 설 연휴 휴원")은 일정 이름에서 범위 전체를 뺀다 — 끝 날짜는 서버 rangeEnd 가 quote 에서 읽는다
+  const rangeQuote = first(/\d{1,2}\s*월\s*\d{1,2}\s*일\s*~\s*(?:\d{1,2}\s*월\s*)?\d{1,2}\s*일/u, text);
   if (!hasClass && !dateQuote) {
     return base({
       kind_suggest: 'free',
@@ -186,7 +188,7 @@ function memoResponse(text: string, today: string) {
       kind_suggest: 'newsletter',
       title: '가짜 응답 일정 안내',
       points: [{ text: '가짜 응답입니다. 다가오는 일정을 정리했습니다.', quotes: [dateQuote] }],
-      facts: { classes: [], event: emptyEvent(), dates: [{ date: fakeDate(dateQuote, today), label: lead.replace(dateQuote, '').trim() || dateQuote, quote: lead.includes(dateQuote) ? lead : dateQuote }] },
+      facts: { classes: [], event: emptyEvent(), dates: [{ date: fakeDate(dateQuote, today), label: lead.replace(rangeQuote && lead.includes(rangeQuote) ? rangeQuote : dateQuote, '').trim() || dateQuote, quote: lead.includes(dateQuote) ? lead : dateQuote }] },
     });
   }
   return base({
