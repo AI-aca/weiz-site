@@ -8,7 +8,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -249,6 +249,24 @@ test('F14 포스터가 얼굴인지 애매하면 물음 → 도구가 [사람이
   assert.doesNotMatch(b.fields, /(?:^|\/ )(?:날짜|시작 시각|끝 시각|장소|대상|정원) — /, b.fields);
   wentThrough(b);
   assert.equal(run.calls, 1);
+});
+
+test('서버가 비운 칸(blanked): 칸 · 까닭 · 근거 글 · 기호 번호(U+) · run_id 를 결과 기록과 보고서에 남긴다 — 12-22 실제 F14 target:mismatch 를 다음 실제 판에서 다시 보려고', async () => {
+  // 실제 판의 모양은 모른다(AI 값은 응답에 없다) — 근거 글의 물결표만 다른 모양(～ U+FF5E)으로 서버 맞대기(verify)가 target 을 mismatch 로 비우게 한다
+  const odd = structuredClone(fixtures.f14.fake);
+  assert.ok(odd?.facts?.event?.target, '가짜 F14 응답에 대상 칸 없음');
+  odd.facts.event.target = { value: '초5 ~ 중1', quote: '대상: 초5 ～ 중1' };
+  const run = await trial(['--only', 'b'], { name: 'blanked', fixtures: { f14: { ...fixtures.f14, fake: odd } } });
+  const [b] = run.flows;
+  wentThrough(b);
+  const [ai] = aiReqs(b);
+  assert.ok(Number.isInteger(ai.run_id), `run_id 없음: ${JSON.stringify(ai)}`);
+  const t = (ai.blanked ?? []).find((x) => x.where === 'facts.event.target');
+  assert.deepEqual(t, { where: 'facts.event.target', problem: 'mismatch', quote: '대상: 초5 ～ 중1', marks: [': U+003A', '～ U+FF5E'] }, JSON.stringify(ai.blanked));
+  const md = await readFile(path.join(SHOTS, 'blanked', 'report.md'), 'utf8');
+  assert.ok(md.includes(`- ai-extract(run_id ${ai.run_id}) · facts.event.target: mismatch · 근거 글 "대상: 초5 ～ 중1" · 기호 : U+003A, ～ U+FF5E`), md);
+  const saved = JSON.parse(await readFile(path.join(SHOTS, 'blanked', 'result.json'), 'utf8'));
+  assert.deepEqual(saved.flows[0].requests.find((r) => r.name === 'ai-extract').blanked, ai.blanked);
 });
 
 test('가짜 판 늦은 응답 15초(세 흐름): 10초에 끊지 않고 11초째 진행 표시가 보이며 결과를 받는다', async () => {

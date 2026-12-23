@@ -12,7 +12,7 @@
  * 가짜 판: fake.fns[이름](body) 이 응답(또는 { http, body })을 돌려준다. fake.slowMs 만큼 AI 응답을 늦춘다(판 확인은 바로). 로그인 · DB 는 mock.mjs 가 답한다.
  * 실제 판: route.fetch 로 실제 서버에 보내고 받은 응답을 화면에 넘긴다. 토큰 수는 live.tokens(run_id) 로 읽어 장부를 고친다.
  */
-import { checkRequest, firstLine, fnKind, mayCall, reserve, settle, scrub } from './lib.mjs';
+import { blankedOf, checkRequest, firstLine, fnKind, mayCall, reserve, settle, scrub } from './lib.mjs';
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS', 'access-control-expose-headers': 'content-range' };
 /** 서버 함수 응답 기다림 상한(Supabase 150초 + 여유) — 화면 쪽 제한(150초 · 연결 160초)보다 길게: 화면이 먼저 끊는지를 보려고 */
@@ -269,6 +269,12 @@ export async function installGate(page, o) {
       done(r, t0, status);
       const ok = json && typeof json === 'object' ? (json.ok === false ? `ok:false ${json.reason ?? ''}` : 'ok') : '본문 JSON 아님';
       note(r, kind === 'probe' ? `판 확인 ${ok}` : ok);
+      // 서버가 비운 칸의 까닭 · 근거 글(12-22 F14 target:mismatch 를 다음 실제 판에서 다시 보려고) — run_id 는 운영 기록을 찾을 번호
+      if (kind === 'ai' && name === 'ai-extract') {
+        if (Number.isInteger(json?.run_id)) r.run_id = json.run_id;
+        const bl = blankedOf(json, secrets);
+        if (bl.length) r.blanked = bl;
+      }
       if (kind === 'ai' && o.mode === 'live') {
         const usd = o.live.costOf(await o.live.tokens(json?.run_id).catch(() => null));
         settle(o.ledger, state.flow, usd);
@@ -286,7 +292,7 @@ export async function installGate(page, o) {
   // 브라우저 문맥 전체(새 창 · 새 탭 · 워커 포함). 가짜 판은 연 쪽의 가짜 응답(mock.mjs — 쪽에 건 길)보다 먼저 지나게 쪽에도 건다(쪽 길이 문맥 길보다 먼저).
   await context.route('**/*', handle);
   if (o.mode === 'fake') await page.route('**/*', handle);
-  // 웹소켓: 미리보기 서버만 잇고, 나머지는 서버에 닿기 전에 닫는다(운영 주소는 "운영 서버"로 적는다). 워커 안은 wrapWorkers 대역이 막고 WS_NOTE 로 알린다
+  // 웹소켓: 미리보기 서버만 잇고, 나머지는 서버에 닿기 전에 닫는다(운영 주소는 "운영 서버"로 적는다). 쪽의 WebSocketStream · 워커(워커 안 워커까지)는 guardSockets 대역이 막고 WS_NOTE 로 알린다
   const site = new URL(o.site);
   await context.addInitScript(guardSockets, { note: WS_NOTE, base: null, worker: false });
   await context.routeWebSocket(/.*/, (ws) => {
