@@ -2533,22 +2533,43 @@ const lb = (page) =>
     };
   });
 
-test('크게 보기: 사진을 받기 전에도 원래 비율의 자리를 잡는다(0×0 빈 창 없음) · 받은 뒤 크기가 같다', async () => {
+test('크게 보기: 사진을 받기 전에도 원래 비율의 자리를 잡는다(0×0 빈 창 없음) · 받는 동안 화면에 있던 작은 판을 같은 자리에 깔고 받는 중 표시(빈 남색 창 없음, 마지막 점검 1223b N2) · 움직임 없음 · 받은 뒤 크기가 같다 · 캡처', async () => {
   const src = BUNDLE_POSTS.find((p) => p.id === 252);
   const slowPath = new URL(src.images[4].url).pathname;
   for (const width of [360, 1280]) {
     const { page, errors, context } = await open(BUNDLE_PATH[252], width, { slow: [slowPath] });
     await page.waitForLoadState('load');
     const item = page.locator('.post-bundle').nth(1).locator('.post-bundle__item').nth(1);
+    await item.scrollIntoViewIfNeeded();
+    // 격자 그림(작은 판)은 이미 받아 둔 상태 — 그것을 크게 보기 받는 동안 깐다
+    await item.locator('img').evaluate((i) => (i.complete && i.naturalWidth > 0) || new Promise((r) => i.addEventListener('load', r, { once: true })));
+    const thumb = await item.locator('img').evaluate((i) => i.currentSrc);
     await item.focus();
     await page.keyboard.press('Enter');
     assert.equal(await lbOpened(page), true, '크게 보기가 열리지 않음');
     const before = await lb(page);
+    const wait = await page.evaluate(() => {
+      const img = document.querySelector('.plb__img');
+      const stage = img.parentElement;
+      const after = getComputedStyle(stage, '::after');
+      return { bg: getComputedStyle(img).backgroundImage, loading: stage.hasAttribute('data-loading'), busy: stage.getAttribute('aria-busy'), label: after.content, labelPos: after.position, anims: document.getAnimations().length };
+    });
+    assert.ok(wait.bg.includes(thumb), `${width}: 받는 동안 작은 판을 깔지 않았다(빈 남색 창) ${JSON.stringify(wait)} ${thumb}`);
+    assert.equal(wait.loading, true, `${width}: 받는 중 표시가 없다`);
+    assert.equal(wait.busy, 'true');
+    assert.equal(wait.label, '"사진을 불러오는 중"');
+    assert.equal(wait.labelPos, 'absolute', '받는 중 표시가 자리를 밀지 않게 겹쳐 둔다');
+    assert.equal(wait.anims, 0, '움직임 없음');
+    await page.screenshot({ path: path.join(SHOTS, `lightbox-loading-${width}.png`) });
     assert.equal(before.src, src.images[4].url);
     assert.equal(await page.evaluate(() => document.querySelector('.plb__img').naturalWidth), 0, '시험 전제: 아직 받지 않음');
     assert.ok(before.imgBox.width > 0 && before.imgBox.height > before.imgBox.width, `${width}: 받기 전 자리가 없다(빈 창) ${JSON.stringify(before.imgBox)}`);
     assert.ok(before.imgBox.right <= width && before.imgBox.left >= 0, `${width}: 자리가 화면 안`);
     await page.waitForFunction(() => document.querySelector('.plb__img')?.naturalWidth > 0, null, { timeout: 6000 });
+    await page.waitForFunction(() => !document.querySelector('.plb__stage').hasAttribute('data-loading'), null, { timeout: 2000 }).catch(() => {});
+    const done = await page.evaluate(() => ({ bg: document.querySelector('.plb__img').style.backgroundImage, loading: document.querySelector('.plb__stage').hasAttribute('data-loading') }));
+    assert.deepEqual(done, { bg: '', loading: false }, `${width}: 원본이 온 뒤 작은 판 · 받는 중 표시를 떼지 않았다`);
+    await page.screenshot({ path: path.join(SHOTS, `lightbox-loaded-${width}.png`) });
     const after = await lb(page);
     assert.deepEqual(
       [Math.round(after.imgBox.width), Math.round(after.imgBox.height)],

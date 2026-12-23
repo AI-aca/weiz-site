@@ -13,6 +13,8 @@ import { lockScroll, unlockScroll } from '../../lib/scroll-lock';
 
 interface Shot {
   full: string;
+  /** 화면에 이미 받아 둔 작은 판(묶음 격자 그림의 currentSrc) — 원본을 받는 동안 같은 자리에 깐다. 받지 않은 그림이면 빈 글자 */
+  thumb: string;
   alt: string;
   width: number | null;
   height: number | null;
@@ -64,6 +66,14 @@ function build(): Ui {
   // draggable=false: 마우스로 밀 때 그림 끌기가 시작되어 pointercancel 로 밀기가 끊기지 않게
   const img = el('img', { class: 'plb__img', alt: '', decoding: 'async', draggable: 'false' });
   stage.append(img);
+  // 원본이 오면 깔아 둔 작은 판 · 받는 중 표시를 뗀다(받지 못해도 뗀다)
+  const loaded = () => {
+    img.style.backgroundImage = '';
+    stage.removeAttribute('data-loading');
+    stage.removeAttribute('aria-busy');
+  };
+  img.addEventListener('load', loaded);
+  img.addEventListener('error', loaded);
   const bottom = el('div', { class: 'plb__bottom' });
   const prev = el('button', { type: 'button', class: 'plb__btn', 'data-plb': 'prev', 'aria-label': '이전 사진' }, '‹ 이전');
   const cap = el('p', { class: 'plb__cap' });
@@ -159,7 +169,18 @@ function show() {
     img.style.removeProperty('--plb-w');
   }
   img.alt = s.alt;
+  // 받는 동안(마지막 점검 1223b N2 — 빈 남색 창): 자리(비율)를 아는 사진이면 이미 받아 둔 작은 판을 같은 상자에 깔고, 받는 중 표시를 둔다.
+  // 상자 크기는 비율 · 원래 폭으로 이미 정해져(lightbox.css) 원본이 와도 자리가 움직이지 않는다. 움직임(애니메이션)은 없다
+  const stage = img.parentElement;
+  img.style.backgroundImage = s.thumb && s.width && s.height ? `url(${JSON.stringify(s.thumb)})` : '';
+  stage?.setAttribute('data-loading', '');
+  stage?.setAttribute('aria-busy', 'true');
   img.src = s.full;
+  if (img.complete && img.naturalWidth > 0) {
+    img.style.backgroundImage = '';
+    stage?.removeAttribute('data-loading');
+    stage?.removeAttribute('aria-busy');
+  }
   ui.count.textContent = `${at + 1} / ${shots.length}`;
   ui.cap.textContent = s.alt;
   ui.prev.disabled = at === 0;
@@ -183,7 +204,8 @@ export function openLightbox(link: HTMLAnchorElement): void {
   const links = group ? [...group.querySelectorAll<HTMLAnchorElement>('a[data-lb]')] : [link];
   shots = links.map((a) => {
     const im = a.querySelector('img');
-    return { full: a.href, alt: im?.alt ?? '', width: size(im?.getAttribute('width')), height: size(im?.getAttribute('height')) };
+    const thumb = im && im.complete && im.naturalWidth > 0 ? im.currentSrc : '';
+    return { full: a.href, thumb, alt: im?.alt ?? '', width: size(im?.getAttribute('width')), height: size(im?.getAttribute('height')) };
   });
   at = Math.max(0, links.indexOf(link));
   opener = link;
