@@ -6,22 +6,28 @@
  * 글 목록(watch null — 둘째 카드가 첫 화면에 걸림)만 첫 그리기 · load 뒤 쉬는 때에도 푼다(after-paint.ts).
  * 미룸 표시(data-font-hold)는 칸 첫머리 인라인 스크립트가 붙인다. 스크립트 끔 · #주소로 들어옴 · 새로 고침 · 뒤로/앞으로
  * (이 칸이 첫 화면에 보일 수 있음)이면 붙이지 않는다.
+ * 가까워짐 지켜보기는 첫 그리기 · load 뒤에 건다 — 넓은 화면(768)은 칸이 처음부터 300px 안이라 바로 걸면 첫 그리기 전에 풀어 조각을 받는다(CI 실측).
  * watch: 가까워짐을 볼 요소(기본 held). null 이면 보지 않는다 — 글 목록처럼 칸이 처음부터 화면 안이면 지켜보기가 첫 그리기 전에 풀어 버린다.
  */
-import { afterLoadAndPaint } from './after-paint';
+import { afterLoadAndPaint } from './after-paint.ts';
 
 export function releaseFontHoldWhenNear(held: HTMLElement, watch: HTMLElement | null = held): void {
   const events = ['scroll', 'pointerdown', 'keydown', 'touchstart'] as const;
   let io: IntersectionObserver | null = null;
+  let done = false;
   const release = () => {
+    done = true;
     held.removeAttribute('data-font-hold');
     io?.disconnect();
     for (const t of events) removeEventListener(t, release);
   };
   for (const t of events) addEventListener(t, release, { passive: true, once: true });
-  if (watch && 'IntersectionObserver' in window) {
-    io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && release(), { rootMargin: '0px 0px 300px 0px' });
-    io.observe(watch);
-  } else if (watch) release();
-  if (!watch) afterLoadAndPaint(() => ('requestIdleCallback' in window ? requestIdleCallback(release, { timeout: 1000 }) : setTimeout(release, 200)));
+  if (watch)
+    afterLoadAndPaint(() => {
+      if (done) return;
+      if (!('IntersectionObserver' in window)) return release();
+      io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && release(), { rootMargin: '0px 0px 300px 0px' });
+      io.observe(watch);
+    });
+  else afterLoadAndPaint(() => ('requestIdleCallback' in window ? requestIdleCallback(release, { timeout: 1000 }) : setTimeout(release, 200)));
 }

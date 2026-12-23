@@ -56,3 +56,12 @@ test('검사: _headers 없음 · 해시 없는 곳 immutable · /fonts/ immutabl
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('npm run check(scripts/check/run.mjs): dist 가 있으면 응답 머리 검사를 돌리고 찾은 것을 [headers-dist] 로 실패에 센다', async () => {
+  const run = await readFile(path.join(ROOT, 'scripts/check/run.mjs'), 'utf8');
+  assert.match(run, /^import \{ checkHeaders \} from '\.\/headers\.mjs';$/m, 'run.mjs 가 응답 머리 검사를 부르지 않는다 — 빌드 뒤 dist/_headers 가 없어도 통과');
+  const m = run.match(/const hdr = await checkHeaders\(path\.join\(ROOT, 'dist'\)\);\s*for \(const f of hdr\.findings\) \{\s*count \+= 1;\s*console\.error\(`dist\$\{f\.file\}  \[headers-dist\] \$\{f\.message\}`\);/);
+  assert.ok(m, 'run.mjs: 찾은 것을 count 에 더해 실패로 세지 않는다');
+  const hasDist = run.indexOf('if (hasDist)');
+  assert.ok(hasDist >= 0 && hasDist < m.index, 'run.mjs: 응답 머리 검사가 dist 검사 묶음 안에 없다');
+});
