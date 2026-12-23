@@ -203,6 +203,19 @@ export interface AiGuardContext {
    * 주지 않으면 학사 낱말은 지금처럼 relative_date(같은 문구)로 걸린다 — 결과가 지금과 같다.
    */
   allowTermWords?: boolean;
+  /**
+   * 사람이 넣은 때 말은 막지 않는다(실제 시험 12-23 L1 "지난 학기" — 원장님 결정: 입력에서 온 말이 결과를 막으면 안 됨).
+   * ④ 상대 날짜(relative_date) 걸림이 allowTerms 의 어느 글에 같은 문구(띄어쓰기 무시)로 있으면 허용하고 allowed 에 남긴다.
+   * 주지 않으면 지금처럼 상대 날짜는 입력에 있어도 막는다(입시정보 · 학급개설안내 · 이야기 글).
+   */
+  allowInputDates?: boolean;
+  /**
+   * 사람(자료)이 쓴 장소 · 순서 말은 그대로 쓴다(실제 시험 12-23 F14 — "3층 · 오른쪽 두 번째 방" 이 "오른쪽 안쪽 방"으로, "2부부터" 가 "뒷부분부터"로 바뀌었다).
+   * 본문 · 요약(body · summary)의 숫자 · 한글 수 걸림 가운데 장소 · 순서 단위(층 · 호 · 호실 · 관 · 동 · 번째 · 부)가 붙은 꼴이
+   * allowTerms 의 어느 글(datesOnly 메모 원문 포함 — 장소 · 순서 단위만 보므로)에 같은 글자(수와 단위 사이 띄어쓰기만 무시, 앞에 다른 수 글자 없음)로 있으면 허용하고 allowed 에 남긴다(allowInputNumbers).
+   * 날짜 · 시각 · 값 · 점수 · 사람 수 · 횟수는 입력에 있어도 그대로 막는다(단위가 목록 밖). 제목 · 소제목은 그대로 막는다.
+   */
+  allowInputNumbers?: boolean;
   /** 길이 상한(AI_LIMITS_FOR(틀)). 주지 않으면 AI_LIMITS */
   limits?: AiLimits;
 }
@@ -213,6 +226,8 @@ export interface AllowSource {
   text: string;
   /** 참고 자료(붙여 넣은 글)이면 true — 여기서만 찾은 낱말은 확인 화면에서 노란 표시 */
   fromReference?: boolean;
+  /** true 면 낱말 허용(① ⑤ ⑥ 학사 낱말)에는 쓰지 않고 allowInputDates 의 때 말 · allowInputNumbers 의 장소 · 순서 말 맞대기에만 쓴다(일반 공지 메모 원문 — 그 밖의 숫자는 그대로 막음) */
+  datesOnly?: boolean;
 }
 
 /** 입력과 맞대어 허용한 낱말 한 건(입시정보 계획서 1-B ⑥ · 1-F) */
@@ -1760,6 +1775,17 @@ const FORMAT_RES: readonly RegExp[] = [
 // ── 본사 실적(F5) ──────────────────────────────────────
 const HQ_RE = /(?:와이즈만|본사|전국)[^\n]{0,40}?\p{N}/gu;
 
+/**
+ * AI 글의 결과 약속 · 실적 주장 · 과장 · 겁주기(PR 325 채점 "공용 검사의 원래 빈틈" — 일반 공지 C2 · C3 · C6 · C9, 설명회 E4).
+ * 모든 틀의 AI 글에 같게 건다(금지 문구 banned 로 — 입력 허용 없음, 문장 예외 없음: PR 316 채점 B1 은 준비 · 목표 문장 예외가 실적 문장을 통과시켰다).
+ * 낱말은 채점 고정 문장표에 있는 꼴만 넣었다. 사람이 쓴 글(content-rules.ts findBanned)에는 걸지 않는다.
+ * PR 326 채점 감점 −1: 같은 표의 C1(성적이 크게 오릅니다) · C7 · C8 · E5(지금 바로 신청 · 서둘러 신청) · C10(합격생을 많이 배출)이 틀에 따라 통과했다
+ * (C1 은 사실 검사 factGuard 가 입시정보 · 자료로 만들기에 없고, 강매는 공지 말투 규칙으로만, C10 은 일반어 "과학고" 허용 틀에서). 그 꼴도 여기서 모든 틀에 같게 막는다.
+ */
+const AI_CLAIM_RE =
+  /(?<![가-힣])모두\s*합격|합격(?:했|하였)습니다|합격할\s*수\s*있|확실히\s*알\s*수\s*있|(?<![가-힣])어디에도\s*없는|놓치면\s*후회|성적이\s*(?:크게\s*)?오[르릅]|지금\s*바로\s*신청|서둘러\s*신청|합격생[을를]?\s*(?:많이\s*)?배출/gu;
+const WHY_AI_CLAIM = '결과를 약속하거나(합격할 수 있습니다 · 성적이 오릅니다) 실적을 주장하거나(모두 합격) 부풀리거나 겁주거나 서두르게 하는(서둘러 신청) 표현입니다. 수업에서 하는 일을 사실대로 씁니다.';
+
 /** 검사용 글자: NFC 로 맞추고 보이지 않는 글자를 지운다(학(U+200B)년 이 빠져나가지 않게) */
 function normalizeForCheck(text: string): string {
   return stripHidden(String(text ?? '').normalize('NFC')).replace(FILLER_RE, '');
@@ -1973,7 +1999,7 @@ interface AllowEntry {
 function allowIndex(terms: readonly AllowSource[]): AllowEntry[] {
   const out: AllowEntry[] = [];
   for (const t of terms) {
-    if (!t || typeof t.text !== 'string') continue;
+    if (!t || typeof t.text !== 'string' || t.datesOnly === true) continue;
     const source = String(t.source ?? '');
     const fromReference = t.fromReference === true;
     for (const word of normalizeForCheck(t.text).split(/[^\p{L}\p{N}]+/u)) {
@@ -2000,6 +2026,12 @@ function isBlockedShape(word: string, forms: readonly string[], schoolYear: stri
 
 /** 두 글자 학사 낱말(앞부분 일치 예외 — 자료로 만들기 실제 시험 1판 F11: 자료 "개강일" ⊃ AI "개강") */
 const SHORT_TERM_WORDS: ReadonlySet<string> = new Set(['개강', '종강', '방학', '개학']);
+/**
+ * 학사 낱말을 하다 · 되다 말로 쓴 꼴의 뒤(실제 시험 12-23 L1: 입력 "봄학기 개강" → AI "개강하고"). 학사 낱말 걸림뿐일 때만.
+ * 뒤 글자에 원칙 1 걸림(한글 수 · 때 말 …)이 있으면 받지 않는다(PR 325 채점 감점: "개강한달" · "개강한번" 은 "한달" · "한번" 이 붙은 꼴 — termVerbTail).
+ */
+const TERM_VERB_TAIL_RE = /^(?:하|합|해|했|한|할|함|되|됩|된|될|됐|돼)\p{L}*$/u;
+const termVerbTail = (tail: string) => TERM_VERB_TAIL_RE.test(tail) && principleOneHits(tail).length === 0;
 
 /**
  * AI 낱말 하나를 입력 · 일반어와 맞댄다. 허용이면 { token, source, fromReference }, 아니면 null(1-B ③ ④ ⑤ ⑥).
@@ -2022,6 +2054,7 @@ function allowWord(
       const numeric = HAS_NUMBER_RE.test(f);
       for (const u of e.forms) {
         if (f === u) return f;
+        if (termOnly && (SHORT_TERM_WORDS.has(u) || u === '새학기') && f.startsWith(u) && termVerbTail(f.slice(u.length))) return u;
         if (!numeric && ([...f].length >= 3 || (termOnly && SHORT_TERM_WORDS.has(f))) && u.startsWith(f)) return f;
       }
     }
@@ -2102,7 +2135,9 @@ export function termWordText(text: string): string {
   const words = normalizeForCheck(String(text ?? ''))
     .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w !== '' && one.test(w) && principleOneHits(w, { allowTermWords: true }).every((h) => h.rule === 'term_word'));
-  return [...new Set(words)].join(' ');
+  // 붙여 쓴 낱말("겨울방학")의 학사 낱말 자체("방학")도 넣는다 — AI 가 "겨울 방학" · "방학에는"으로 써도 같은 낱말(실제 시험 12-23 G1)
+  const bare = words.flatMap((w) => [...w.matchAll(new RegExp(TERM_WORD_RE.source, 'gu'))].map((m) => m[0].replace(/\s+/gu, '')));
+  return [...new Set([...words, ...bare])].join(' ');
 }
 
 /**
@@ -2119,6 +2154,9 @@ export function aiTextCheck(draft: AiDraft, ctx: AiGuardContext = {}): AiCheckRe
   const limits: AiLimits = ctx.limits ?? AI_LIMITS;
   const allowOn = ctx.allowTerms !== undefined || ctx.allowGeneric !== undefined;
   const index = allowOn ? allowIndex(ctx.allowTerms ?? []) : [];
+  const dateSources = ctx.allowInputDates ? (ctx.allowTerms ?? []).filter((t) => t && typeof t.text === 'string') : [];
+  // datesOnly(일반 공지 · 설명회 메모 원문)도 본다 — 이 맞대기는 장소 · 순서 단위가 붙은 꼴만 받으므로 다른 숫자는 그대로 막힌다(ai-write 공지 "3층 대강의실")
+  const numberSources = ctx.allowInputNumbers ? (ctx.allowTerms ?? []).filter((t) => t && typeof t.text === 'string') : [];
   const allowed: AllowedHit[] = [];
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
   const sections = Array.isArray(draft?.sections) ? draft.sections : null;
@@ -2136,6 +2174,16 @@ export function aiTextCheck(draft: AiDraft, ctx: AiGuardContext = {}): AiCheckRe
 
     const p1 = principleOne(text, ctx);
     let p1Hits = p1.hits;
+    if (dateSources.length) {
+      const d = allowInputDates(field, p1Hits, dateSources);
+      p1Hits = d.kept;
+      allowed.push(...d.allowed);
+    }
+    if (numberSources.length && (field === 'body' || field === 'summary')) {
+      const n = allowInputNumbers(text, field, p1Hits, numberSources);
+      p1Hits = n.kept;
+      allowed.push(...n.allowed);
+    }
     if (allowOn) {
       const a = applyAllow(text, field, p1Hits, index, ctx.allowGeneric === true);
       p1Hits = a.kept;
@@ -2147,6 +2195,7 @@ export function aiTextCheck(draft: AiDraft, ctx: AiGuardContext = {}): AiCheckRe
       for (const m of text.matchAll(/\n/g)) add('format', m.index, '줄바꿈', `${FIELD_LABEL[field]}은 한 줄로 씁니다.`);
     }
     for (const b of findBanned(text)) add('banned', b.index, b.match, b.why);
+    for (const m of text.matchAll(AI_CLAIM_RE)) add('banned', m.index, m[0], WHY_AI_CLAIM);
 
     // 개인정보 모양: 주민번호 → 이메일 → 전화 순으로 찾고, 찾은 자리는 지워 같은 숫자가 두 번 잡히지 않게 한다(publish-check.ts 와 같은 순서).
     let rest = text;
@@ -2211,6 +2260,72 @@ export function aiTextCheck(draft: AiDraft, ctx: AiGuardContext = {}): AiCheckRe
   }
   const passed = hits.every((h) => h.level === 'warn');
   return allowOn ? { passed, hits, allowed } : { passed, hits };
+}
+
+/**
+ * allowInputDates: ④ 상대 날짜 걸림 가운데 입력 글에 같은 문구(띄어쓰기 · 보이지 않는 글자 무시)가 있는 것을 허용한다.
+ * 칸 · 메모(fromReference false)에서 찾으면 그것을, 참고 자료에서만 찾으면 fromReference true 로 남긴다(확인 화면 노란 표시).
+ */
+function allowInputDates(field: AiField, hits: readonly PrincipleHit[], sources: readonly AllowSource[]): { kept: PrincipleHit[]; allowed: AllowedHit[] } {
+  const squash = (s: string) => normalizeForCheck(s).replace(/\s+/gu, '');
+  const texts = sources.map((t) => ({ source: String(t.source ?? ''), ref: t.fromReference === true, text: squash(t.text) }));
+  const kept: PrincipleHit[] = [];
+  const allowed: AllowedHit[] = [];
+  for (const h of hits) {
+    const key = h.rule === 'relative_date' ? squash(h.match) : '';
+    const found = key ? (texts.find((t) => !t.ref && t.text.includes(key)) ?? texts.find((t) => t.text.includes(key))) : undefined;
+    if (!found) {
+      kept.push(h);
+      continue;
+    }
+    allowed.push({ field, match: h.match, token: h.match, source: found.source, fromReference: found.ref });
+  }
+  return { kept, allowed };
+}
+
+/** 장소 · 순서 단위(allowInputNumbers). 뒤 글자가 붙으면 다른 낱말인 꼴은 빼고 본다("2부터" 의 "2부" · "3동안" 의 "3동") */
+const PLACE_ORDER_UNIT_RE = /^\s*(?:층|호실|호|관|동(?!안)|번째|부(?!터))/u;
+const PLACE_ORDER_TAIL_RE = /(?:층|호실|호|관|동|번째|부)$/u;
+
+/**
+ * allowInputNumbers: ① 숫자(digit) · ② 한글 수(korean_number) 걸림 가운데 바로 뒤(또는 걸린 글자 끝)가 장소 · 순서 단위인 꼴("3층" · "두 번째" · "2부")이
+ * 입력 글에 같은 글자로 있으면 허용한다. 입력 쪽은 앞에 다른 글자 · 수가 붙지 않은 자리만("13층" 에서 "3층" 을 꺼내 쓰지 못함), 수와 단위 사이 띄어쓰기만 무시.
+ * 사람이 쓴 칸(fromReference 아님)을 먼저 출처로 고른다.
+ */
+function allowInputNumbers(text: string, field: AiField, hits: readonly PrincipleHit[], sources: readonly AllowSource[]): { kept: PrincipleHit[]; allowed: AllowedHit[] } {
+  const texts = sources.map((t) => ({ source: String(t.source ?? ''), ref: t.fromReference === true, text: normalizeForCheck(t.text) }));
+  const kept: PrincipleHit[] = [];
+  const allowed: AllowedHit[] = [];
+  for (const h of hits) {
+    let expr = '';
+    let shown = '';
+    if (h.rule === 'digit' || h.rule === 'korean_number') {
+      const unit = PLACE_ORDER_TAIL_RE.test(h.match) ? '' : (PLACE_ORDER_UNIT_RE.exec(text.slice(h.index + h.match.length))?.[0] ?? '');
+      const whole = (h.match + unit).replace(/\s+/gu, '');
+      // 걸린 글자 앞에 수 글자가 붙어 있으면(AI "13층" 의 "3") 보지 않는다 — 걸린 글자가 수 전체일 때만
+      const before = h.index > 0 ? text[h.index - 1] : '';
+      if (PLACE_ORDER_TAIL_RE.test(whole) && !/[\p{N}]/u.test(before)) {
+        expr = whole;
+        shown = h.match + unit;
+      }
+    }
+    if (!expr) {
+      kept.push(h);
+      continue;
+    }
+    const tail = PLACE_ORDER_TAIL_RE.exec(expr)![0];
+    const num = expr.slice(0, -tail.length);
+    // 입력 쪽 앞 글자: 숫자면 다른 수가 붙지 않은 자리(센터3층 은 받음, 13층 은 안 받음), 한글 수면 앞에 글자 · 수가 없는 자리(스물두 번째 의 두 번째 는 안 받음)
+    const lead = /^\p{N}/u.test(num) ? '(?<![\\p{N}.,])' : '(?<![\\p{L}\\p{N}])';
+    const re = new RegExp(`${lead}${[...num].map(esc).join('\\s*')}\\s*${esc(tail)}${tail === '부' ? '(?!터)' : tail === '동' ? '(?!안)' : ''}`, 'u');
+    const found = texts.find((t) => !t.ref && re.test(t.text)) ?? texts.find((t) => re.test(t.text));
+    if (!found) {
+      kept.push(h);
+      continue;
+    }
+    allowed.push({ field, match: shown.trim(), token: expr, source: found.source, fromReference: found.ref });
+  }
+  return { kept, allowed };
 }
 
 /**

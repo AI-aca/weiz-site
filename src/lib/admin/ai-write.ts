@@ -576,6 +576,24 @@ export function classOpenAllowTerms(classes: readonly { desc: string }[], memo: 
   return out;
 }
 
+/** 설명회 다루는 내용 출처 이름 — 서버 request.ts TOPIC_SOURCE 와 같다 */
+export const TOPIC_SOURCE = (i: number) => `다루는 내용 ${i + 1}번째`;
+
+/**
+ * 일반 공지 · 설명회 허용 묶음 — 서버 request.ts noticeAllowTerms 와 같은 순서 · 같은 출처(메모 · 다루는 내용의 학사 낱말, 그리고 때 말 맞대기에만 쓰는 원문 datesOnly).
+ * 실제 시험 12-23 G1: 메모의 "겨울방학 동안"이 글에서 빠졌다.
+ */
+export function noticeAllowTerms(topics: readonly string[], memo: string): AllowSource[] {
+  const texts: [string, string][] = [[ADMISSION_ALLOW_SOURCE.memo, memo], ...topics.map((t, i): [string, string] => [TOPIC_SOURCE(i), t])];
+  const out: AllowSource[] = [];
+  for (const [source, text] of texts) {
+    const t = termWordText(text);
+    if (t !== '') out.push({ source, text: t, fromReference: false });
+  }
+  for (const [source, text] of texts) if (text.trim() !== '') out.push({ source, text, fromReference: false, datesOnly: true });
+  return out;
+}
+
 /** 보낼 틀 자료의 글 칸(학급개설안내: 과목이 있는 반의 한 줄 설명, 설명회: 다루는 내용, 입시정보: 주제 · 학교 · 일정 무엇 · 덧붙임 · 요점 · 참고 자료) */
 function dataTexts(template: AiRequestTemplate, templateData: unknown, reference = ''): string[] {
   if (template === 'admission_info') {
@@ -693,7 +711,9 @@ export function buildRequest(o: {
       ? admissionAllowTerms(d.data as AdmissionAiData, memo.text)
       : o.template === 'class_open'
         ? classOpenAllowTerms((d.data as { classes?: { desc: string }[] }).classes ?? [], memo.text)
-        : [];
+        : o.template === 'general_notice' || o.template === 'event_notice'
+          ? noticeAllowTerms(o.template === 'event_notice' ? ((d.data as { topics?: string[] }).topics ?? []) : [], memo.text)
+          : [];
   return { request, masked, names: [...new Set([...d.names, ...memo.names, ...(again?.names ?? [])])], asks, allowTerms };
 }
 
@@ -712,6 +732,15 @@ export function checkContext(names: readonly string[], answers: NameAnswers, opt
     // 학급개설안내: 서버(handler.ts 8)와 같게 학사 낱말(term_word)을 따로 걸고 메모 · 반 설명에 있는 것만 허용
     ctx.allowTermWords = true;
     if (opts.allowTerms?.length) ctx.allowTerms = opts.allowTerms;
+  } else if (opts?.template === 'general_notice' || opts?.template === 'event_notice') {
+    // 일반 공지 · 설명회: 서버(handler.ts 8)와 같게 메모 · 다루는 내용의 학사 낱말 · 때 말만 허용(실제 시험 12-23 G1)
+    ctx.allowTermWords = true;
+    if (opts.allowTerms?.length) {
+      ctx.allowTerms = opts.allowTerms;
+      ctx.allowInputDates = true;
+      // 서버와 같게: 메모의 장소 · 순서 말(3층 · 두 번째)은 허용
+      ctx.allowInputNumbers = true;
+    }
   }
   return ctx;
 }

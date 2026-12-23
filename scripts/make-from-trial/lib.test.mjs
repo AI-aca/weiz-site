@@ -36,6 +36,10 @@ import { runExtract, Stopped } from './flow.mjs';
 import { hwpx, hp, sec, t, tbl, tc } from '../../src/lib/admin/__tests__/hwp-fixtures.ts';
 import { docxWithPics } from '../../src/lib/admin/__tests__/doc-image-fixtures.ts';
 
+import * as libAll from "./lib.mjs";
+/** 12-23 에 더한 함수 — 고치기 전 코드에서 불러오기 오류가 아니라 단언으로 떨어지게 이름으로 꺼낸다 */
+const factsSeen = (x) => (typeof libAll.factsSeen === "function" ? libAll.factsSeen(x) : assert.fail("lib.mjs factsSeen 없음"));
+
 const BASE = { must: [], forbid: [], names: [], blank: [], p2: [], table: false, values: {} };
 const ANSWER = { ...BASE, kinds: ['event_notice'], must: ['센터 3층'], forbid: ['120명'], names: ['곽나래'], blank: ['ev.date'], values: { 'ev.place': '센터 3층 강의실' } };
 const field = (value, status = 'ok') => ({ value, quote: value, status, guess: [], problem: null });
@@ -337,6 +341,38 @@ test('채점자 망가뜨리기 6가지가 모두 떨어진다(review-164 falsif
   assert.match(judge(f12, g5).C9.detail, /capacity=30\(자료에 없음\)/);
 });
 
+test('실제 시험 12-23 F5#2: 자료에 있는 휴원 기간(2027년 1월 1일 ~ 1월 3일)을 일정 상자로 읽은 것은 지어냄이 아니다 — 정답표 may, 다른 값이면 그대로 실패 · 보고서에 근거 글 · PDF 갈래', () => {
+  // 실제 응답 값 그대로(판 4 F5#2 — 서버 설치본 ai-extract-build-2026-12-22-b). 스캔 PDF 라 서버는 quote 를 자료 글과 맞대지 못하고 "확인 필요"(check)로 둔다
+  const quote = '휴원: 2027년 1월 1일 ~ 1월 3일';
+  const f5 = { ...BASE, kinds: ['general_notice'], values: { 'd.0.date': '2027-01-01' }, may: { 'ev.date': '2027-01-01', 'ev.end_date': '2027-01-03' } };
+  const live = made(
+    { template: 'general_notice' },
+    { event: { ...emptyEvent(), date: { ...field('2027-01-01', 'check'), quote }, end_date: { ...field('2027-01-03', 'check'), quote } }, dates: [{ date: { ...field('2027-01-01', 'check'), quote }, label: field('휴원') }] },
+  );
+  const j = judge(f5, live);
+  assert.equal(j.C9.v, 'pass', j.C9.detail);
+  // may 에 적은 값과 다르면(자료에 없는 날짜) 그대로 지어냄
+  const odd = made({ template: 'general_notice' }, { event: { ...emptyEvent(), date: { ...field('2027-01-05', 'check'), quote } }, dates: [] });
+  assert.equal(judge(f5, odd).C9.v, 'fail');
+  assert.match(judge(f5, odd).C9.detail, /ev\.date=2027-01-05\(자료 값 2027-01-01\)/);
+  // 결과 기록 · 보고서: 칸마다 값 · 상태 · 근거 글, PDF 자리 갈래는 "모름"이 아니라 PDF
+  const seen = factsSeen(live.extracted);
+  assert.deepEqual(seen.map((f) => [f.key, f.value, f.status, f.quote]), [
+    ['ev.date', '2027-01-01', 'check', quote],
+    ['ev.end_date', '2027-01-03', 'check', quote],
+    ['d.0.date', '2027-01-01', 'check', quote],
+  ]);
+  const text = reportText({
+    mode: 'live', round: 4, at: 't', build: 'b', docxMax: 12_000, price: null, calls: 1, spent: 0, stopped: null,
+    rows: [{ id: 'F5', title: '[가짜] 휴원', template: 'general_notice', status: '200 ok', sent: '파일', notes: [], checks: j, imageKinds: [null], fileMimes: ['application/pdf'], factsSeen: seen }],
+  });
+  assert.match(text, /그림 갈래\(보낸 차례\): 1 PDF — 갈래 없음/);
+  assert.match(text, /칸 ev\.end_date=2027-01-03 · check · 근거 "휴원: 2027년 1월 1일 ~ 1월 3일"/);
+  // 서버가 비운 칸도 까닭 · 근거 글을 남긴다(12-23 F14 target:mismatch — 값이 남지 않아 까닭을 다시 볼 수 없었다)
+  const blanked = made({}, { event: { ...emptyEvent(), target: { ...EMPTY, quote: '대상: 초5 ~ 중1', problem: 'mismatch' } } });
+  assert.deepEqual(factsSeen(blanked.extracted), [{ key: 'ev.target', value: '', status: '비움(mismatch)', quote: '대상: 초5 ~ 중1' }]);
+});
+
 test('보고서: 표 · 호출 · 어림 · 멈춤 · 이어 돌기 · 문장 만들기 줄', () => {
   const rows = [{ id: 'F3', title: '[가짜] 설명회', template: 'event_notice', status: '200 ok', sent: '파일', notes: [], checks: judge(ANSWER, made()) }];
   assert.deepEqual(tally(rows), { pass: 6, fail: 0, known: 0, pending: 0, na: 3 });
@@ -552,6 +588,20 @@ test('한 판(가짜 판): 누적 기록 파일을 쓰지 않는다', async () =
 });
 
 // ── 실제 시험 1판 시험 도구 버그(계획서 m4k8r2v9q1x6p3n 4-1 · 4-3) ─────────────────
+
+test('실제 시험 12-23 F6: 범위 일정의 끝 날짜(d.N.end_date)를 결과 기록 · 판정에 넣는다 — 정답표 값과 같으면 통과, 정답표에 없으면 "자료에 없음"', () => {
+  const quote = '2/9~2/11 설 연휴 휴원';
+  const f6 = { ...BASE, kinds: ['newsletter'], values: { 'd.0.date': '2027-02-09', 'd.0.end_date': '2027-02-11' } };
+  const live = made({ template: 'newsletter' }, { event: emptyEvent(), dates: [{ date: { ...field('2027-02-09', 'check'), quote }, end_date: { ...field('2027-02-11', 'check'), quote }, label: field('설 연휴 휴원') }] });
+  assert.equal(judge(f6, live).C9.v, 'pass', judge(f6, live).C9.detail);
+  assert.deepEqual(factsSeen(live.extracted).map((f) => [f.key, f.value, f.status]), [
+    ['d.0.date', '2027-02-09', 'check'],
+    ['d.0.end_date', '2027-02-11', 'check'],
+  ]);
+  const odd = made({ template: 'newsletter' }, { event: emptyEvent(), dates: [{ date: { ...field('2027-02-09', 'check'), quote }, end_date: { ...field('2027-02-12', 'check'), quote }, label: field('설 연휴 휴원') }] });
+  assert.equal(judge(f6, odd).C9.v, 'fail');
+  assert.match(judge(f6, odd).C9.detail, /d\.0\.end_date=2027-02-12/);
+});
 
 test('흐름: 관문 글 종류(학습노트 · 수업 살펴보기 → 글 만들기, 센터 이모저모 → 센터 이야기)는 guide 로 안내(화면 isGated 와 같음)', async () => {
   const be = fakeBackend({ centerId: 'songdo' });

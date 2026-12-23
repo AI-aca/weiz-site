@@ -194,7 +194,8 @@ import { HOLD_PRIMARY, applyHold, holdOf, waitingAsk } from '../ask-hold';
 import { ALLOWED_TEXT, aiAllowedBox, needsRefConfirm } from '../ai-allowed';
 import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionRaw, type AdmissionPanel } from '../editor/admission-fields';
 import type { AiRequestTemplate } from '../ai-sources';
-import { MF_FAIL, MF_TEXT, makeFromHref, pickFile, type MfImageKind } from '../make-from-read';
+import { stepNavList, type NavStep } from '../step-nav';
+import { MF_FAIL, MF_TEXT, flowSteps, makeFromHref, pickFile, type MfImageKind } from '../make-from-read';
 import { TEXT_PIC_DOC, TEXT_PIC_READ, TEXT_PIC_WHERE, textPicFill, textPicTarget } from '../text-pic-read';
 import { readPdf, readTextPics, type TextPicRead } from './text-pic-call';
 import { centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, consentNeededText, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
@@ -1343,8 +1344,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   root.after(announcer);
   /** 3걸음 [사진]으로 2걸음에 왔다: 사진을 다 올려 본문에 넣으면 그 걸음으로 돌아간다(W11) */
   let returnTo: StepKey | null = null;
+  /**
+   * 걸음 표시 목록. 자료로 만들기에서 넘어온 글(handoff)은 그 화면과 같은 한 줄 걸음 — 자료 넣기 · 무엇을 만들까 · 확인(끝남) 뒤에
+   * 이 화면 걸음(틀 고르기 뺌)(최종 걸어 보기 1222 G5). 틀 고르기로 돌아갔으면 이 화면 걸음 그대로.
+   */
+  function navSteps(): NavStep[] {
+    return handoff && step !== 'pick' ? flowSteps(steps()) : steps();
+  }
   function stepTitle(): string {
-    const list = steps();
+    const list = navSteps();
     const at = list.findIndex((s) => s.key === step);
     return `${list.length}단계 중 ${at + 1}단계 ${list[at].label}`;
   }
@@ -1419,23 +1427,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
 
   function stepNav(): HTMLElement {
-    const list = steps();
+    const list = navSteps();
     const at = list.findIndex((s) => s.key === step);
     // 공개 글의 수정 요청(asking)은 보내기 전까지 마지막 걸음을 끝남으로 표시하지 않는다(관리자 점검 1219 C-6)
     const finished = afterRequest || (row !== null && statusOf(row) !== 'draft' && !asking());
-    return h(
-      'ol',
-      { class: 'adm-steps', 'aria-label': `${screenTitle()} 단계`, 'data-step-nav': '' },
-      list.map((s, i) => {
-        const done = i < at || (finished && i === at);
-        return h(
-          'li',
-          { 'data-done': done, 'aria-current': i === at ? 'step' : undefined, 'data-step': s.key },
-          s.label,
-          done ? h('span', { class: 'sr-only' }, ' (끝남)') : null,
-        );
-      }),
-    );
+    return stepNavList({ label: `${screenTitle()} 단계`, steps: list, at, done: (i) => i < at || (finished && i === at) });
   }
 
   /**
@@ -4067,7 +4063,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   // ── 끊긴 요청 되찾기(계획서 Kq7Vm2Rx9Tn4Wb8 — ../ai-recover.ts). 학급개설안내 · 입시정보(같은 길의 설명회 포함). 서버 기록을 읽기만 한다.
   /** 화면 재검사 문맥(callAiWrite 와 같은 값) */
-  const recoverOpts = (tpl: AiRequestTemplate, allowTerms: AllowSource[]) => (tpl === 'admission_info' || tpl === 'class_open' ? { template: tpl, allowTerms } : undefined);
+  const recoverOpts = (tpl: AiRequestTemplate, allowTerms: AllowSource[]) =>
+    tpl === 'admission_info' || tpl === 'class_open' || tpl === 'general_notice' || tpl === 'event_notice' ? { template: tpl, allowTerms } : undefined;
   /** 이 사람 · 이 틀 · 이 센터 · 이 글의 최근 기록(이 화면이 받은 기록 번호는 빼고) */
   const findRecent = (s: Pick<AiRecover, 'request' | 'names' | 'allowTerms'>): Promise<RecoverFound> =>
     checkRecentAiRun(ctx.supabase, { userId: ctx.admin.id, request: s.request, seenRunIds: ai.runIds, names: s.names, answers: ai.answers, opts: recoverOpts(s.request.template, s.allowTerms) });

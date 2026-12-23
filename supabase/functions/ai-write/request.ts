@@ -537,6 +537,27 @@ export function admissionAllowTerms(m: MaskedRequest): AllowSource[] {
   return out;
 }
 
+/** 설명회 다루는 내용 출처 이름(확인 화면에 보인다) */
+export const TOPIC_SOURCE = (i: number) => `다루는 내용 ${i + 1}번째`;
+
+/**
+ * 일반 공지 · 설명회 허용 묶음(실제 시험 12-23 G1 — 메모의 "겨울방학 동안"이 글에서 빠졌다): 메모 · 다루는 내용(가린 뒤)의
+ * 학사 낱말(termWordText — 숫자 · 학년 · 학교는 그대로 막음)과, 때 말 맞대기에만 쓰는 원문(datesOnly — allowInputDates).
+ * 일반 공지 · 설명회가 아니면 빈 목록.
+ */
+export function noticeAllowTerms(m: MaskedRequest): AllowSource[] {
+  const d = m.data;
+  if (d.template !== 'general_notice' && d.template !== 'event_notice') return [];
+  const texts: [string, string][] = [[ALLOW_SOURCE.memo, m.memo], ...(d.template === 'event_notice' ? d.topics.map((t, i): [string, string] => [TOPIC_SOURCE(i), t]) : [])];
+  const out: AllowSource[] = [];
+  for (const [source, text] of texts) {
+    const t = termWordText(text);
+    if (t !== '') out.push({ source, text: t, fromReference: false });
+  }
+  for (const [source, text] of texts) if (text.trim() !== '') out.push({ source, text, fromReference: false, datesOnly: true });
+  return out;
+}
+
 /** 학급개설안내 반 설명 출처 이름(확인 화면에 보인다) */
 export const CLASS_DESC_SOURCE = (i: number) => `개설 반 ${i + 1}번째 설명`;
 

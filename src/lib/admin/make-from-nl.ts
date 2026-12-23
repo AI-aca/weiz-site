@@ -127,9 +127,12 @@ export function nlFromExtract(x: MfExtracted, month = pickMonth(x).month): NlFil
     const { kind: found, guess: kindGuess } = scheduleKindRead(label);
     const kind: NlKind = found ?? 'event';
     const title = [...label].length > NL_LIMITS.eventTitle ? '' : label;
-    const ev: NlEventIn = { start: date, end: '', kind, title, target: '', note: '' };
+    // 범위 일정("2/9~2/11 설 연휴 휴원")은 끝 날짜도 — 서버가 같은 자료 글자에서 읽은 끝 날짜(verify.ts rangeEnd)가 시작 뒤일 때만(실제 시험 12-23 F6)
+    const endRaw = d.end_date && d.end_date.status !== 'empty' && typeof d.end_date.value === 'string' ? d.end_date.value : '';
+    const end = parseYmd(endRaw) && endRaw > date ? endRaw : '';
+    const ev: NlEventIn = { start: date, end, kind, title, target: '', note: '' };
     data.events.push(ev);
-    if (yellow(d.date)) yellowKeys.push(`nl.e.${i}.start`);
+    if (yellow(d.date) || (end && d.end_date && yellow(d.end_date))) yellowKeys.push(`nl.e.${i}.start`);
     if (yellow(d.label) || (label && !title)) yellowKeys.push(`nl.e.${i}.title`);
     if (!found || kindGuess) yellowKeys.push(`nl.e.${i}.kind`);
   }

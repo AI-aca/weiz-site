@@ -47,11 +47,56 @@ const MASKED_RE = /\[(?:전화번호|이메일|주민번호|이름)\]/;
  * 수업 살펴보기 "어떤 수업이었나요?" 한 줄을 사람이 넣은 자료 글(가린 뒤)의 첫 줄에서(목록 기호 · 제목 # 을 뗌).
  * AI 제목은 쓰지 않는다 — AI 가 제안한 다른 종류 글의 제목이라 수업 이름이 아닐 수 있다(PR #321 채점 D2).
  * 한 줄 · FACT_LINE_MAX 자 안 · 가린 자리가 없을 때만 — 자르지 않는다(뜻이 바뀌지 않게). 못 찾으면 '' (화면이 직접 넣으라고 한 번 알림).
+ * 첫 줄이 수업 이름 꼴일 때만 쓴다(lessonNameLike — PR #321 재채점 D2: "안녕하세요, 이번 주 수업 사진 보내 드립니다."가 방문자 상자까지 갔다).
  */
 export function lessonFrom(src: string): string {
   const first = src.split('\n').map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)]|#{1,6})\s+/, '').trim()).find(Boolean) ?? '';
   const t = first.replace(/\s+/g, ' ').trim();
-  return t && [...t].length <= FACT_LINE_MAX && !MASKED_RE.test(t) ? t : '';
+  return t && [...t].length <= FACT_LINE_MAX && !MASKED_RE.test(t) && lessonNameLike(t) ? t : '';
+}
+
+/** 수업 이름으로 볼 줄의 최대 글자 수(그보다 길면 문장으로 본다) */
+export const LESSON_NAME_MAX = 40;
+/** 인사 · 부탁 · 전하는 말 낱말(수업 이름에는 나오지 않는 말) */
+const GREETING_RE = /안녕|반갑|감사|고맙|수고|부탁|드립니다|드려요|드릴게|드릴께|보내\s?드|알려\s?드|전해\s?드|공유/;
+/** 문장 끝: 마침표 · 물음표 · 느낌표 · 말줄임, 또는 "~다 · ~요 · ~죠 · ~까 · ~네"로 끝남 */
+const SENTENCE_END_RE = /(?:[.!?。…~]|다|요|죠|까|네)\s*$/;
+
+/**
+ * 날짜 · 주차 · 요일 · 때를 가리키는 말과 "수업 · 사진" 같은 두루 쓰는 말. 이것들을 다 떼면 남는 것이 없는 줄("12월 3주차 수업",
+ * "이번 주 수업 사진", "2026.12.21(월) 수업")은 때만 말하므로 수업 이름이 아니다(PR #323 채점 D2 −1). 낱말 사이 · 붙은 토씨(의 · 및)도 뗀다.
+ */
+const WHEN_ONLY_RES: readonly RegExp[] = [
+  /\[[^\]]*\]/g,
+  /\d{2,4}\s*[./-]\s*\d{1,2}(?:\s*[./-]\s*\d{1,2})?\.?/g,
+  /\d{1,2}\s*[./]\s*\d{1,2}\.?/g,
+  /\d{2,4}\s*년/g,
+  /\d{1,2}\s*월/g,
+  /\d{1,2}\s*일/g,
+  /제?\s*\d+\s*(?:번째|째)?\s*주\s*차?/g,
+  /(?:이번|지난|다음|저번|금|첫|둘째|셋째|넷째|다섯째|마지막)\s*주(?:간|차)?/g,
+  /[월화수목금토일]요일/g,
+  /\(\s*[월화수목금토일]\s*\)/g,
+  /주간|오늘|어제|내일|금일|오전|오후/g,
+  /\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?/g,
+  /수업|사진|소식|활동|기록|모습|현장|영상|일지/g,
+  /[의및]/g,
+];
+
+/** 때 · 두루 쓰는 말만 있는 줄인지(lessonNameLike 가 수업 이름에서 뺀다) */
+export function whenOnly(line: string): boolean {
+  let t = line;
+  for (const re of WHEN_ONLY_RES) t = t.replace(re, ' ');
+  return t.replace(/[\s\p{P}\p{S}]/gu, '') === '';
+}
+
+/**
+ * 수업 이름 꼴인지: 짧고(LESSON_NAME_MAX 자 안) · 인사 · 부탁 말이 없고 · 문장 끝이 아니고 · 때만 말하는 줄이 아닌 것(whenOnly).
+ * 알려진 한계(일부러 단순하게 둠): 끝말 없는 짧은 안내("이번 주 수업 사진")는 걸러내지 못하고, "~다"로 끝나는 수업 이름("물질은 변한다")은 비운다.
+ */
+export function lessonNameLike(line: string): boolean {
+  const t = line.trim();
+  return t !== '' && [...t].length <= LESSON_NAME_MAX && !GREETING_RE.test(t) && !SENTENCE_END_RE.test(t) && !whenOnly(t);
 }
 
 /** 넘길 자료 글: 보낸 자료 글(가린 뒤), 없으면 AI 가 정리한 글(검사 통과분) */
@@ -114,11 +159,12 @@ export function admissionFrom(x: MfExtracted, sent: string, passed: boolean): Ad
   const topic = fieldText(x.facts.adm_topic) || (passed && fits(x.title.trim(), L.topic) ? x.title.trim() : '');
   const points = passed ? x.points.map((p) => p.text.trim()).filter((p) => fits(p, L.point)).slice(0, L.points) : [];
   const schedules = x.facts.dates
-    .map((d) => ({ label: fieldText(d.label), date: fieldText(d.date) }))
+    .map((d) => ({ label: fieldText(d.label), date: fieldText(d.date), end: d.end_date ? fieldText(d.end_date) : '' }))
     // 날짜만 읽고 "무엇"을 못 읽은 줄도 넣는다 — 글 만들기 검사가 "무엇을 적어 주세요"로 그 칸을 묻는다(admission-fields.ts admissionClean)
     .filter((d) => DATE_RE.test(d.date) && (d.label === '' || fits(d.label, L.scheduleLabel)))
     .slice(0, L.schedules)
-    .map((d) => ({ label: d.label, start_date: d.date, end_date: '', time: '', note: '' }));
+    // 범위 일정은 끝 날짜도(서버 rangeEnd — 실제 시험 12-23 F6)
+    .map((d) => ({ label: d.label, start_date: d.date, end_date: DATE_RE.test(d.end) && d.end > d.date ? d.end : '', time: '', note: '' }));
   const ref = passCut(passSource(x, sent, passed), PASS_REFERENCE_MAX);
   return {
     category: admissionCategoryOf(fieldText(x.facts.adm_category)) || admissionCategoryFrom(`${sent}\n${x.title}\n${x.points.map((p) => p.text).join('\n')}`),

@@ -21,7 +21,7 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export const DEFAULT_THINKING_LEVEL: ThinkingLevel = 'low';
 
 /** 프롬프트 판: 시스템 지시 · 자료 모양 · 응답 모양을 바꾸면 올린다(ai_runs.prompt_version, 40자까지) */
-export const PROMPT_VERSION = 'ai-extract-2026-12-22-b';
+export const PROMPT_VERSION = 'ai-extract-2026-12-23-a';
 
 /**
  * 설치본 표시(계획서 Mf8Qz3Lk6Rt2Wn9 10절 · 총괄 결정 C6). 이 함수 폴더나 _shared 를 바꾸는 PR 은 이 값을 올린다(날짜 + 차례 글자).

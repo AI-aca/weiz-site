@@ -147,7 +147,7 @@ import { RESULT_CLAIM_WHY, resultClaims } from './look-rules.ts';
 import { handleLook } from './look-handler.ts';
 import { handleNewsletter } from './newsletter-handler.ts';
 import type { NewsletterData } from './newsletter-request.ts';
-import { admissionAllowTerms, classOpenAllowTerms, INPUT_MESSAGE, maskRequest, parseRequest, type AiRequest, type LookData } from './request.ts';
+import { admissionAllowTerms, classOpenAllowTerms, noticeAllowTerms, INPUT_MESSAGE, maskRequest, parseRequest, type AiRequest, type LookData } from './request.ts';
 
 /** 센터 이모저모(center_misc) 글의 분류 — 틀 없는 글(template null)이라 글 확인은 분류로 한다(src/lib/admin/editor/template-pick.ts DIRECT_STORY_CATEGORY 와 같은 값) */
 export const CENTER_MISC_CATEGORY = '센터 이모저모';
@@ -593,6 +593,17 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     ctx.allowTermWords = true;
     const terms = classOpenAllowTerms(m);
     if (terms.length) ctx.allowTerms = terms;
+  } else if (m.data.template === 'general_notice' || m.data.template === 'event_notice') {
+    // 일반 공지 · 설명회: 메모 · 다루는 내용에 사람이 쓴 학사 낱말 · 때 말("겨울방학 동안", "지난 학기")은 허용(실제 시험 12-23 G1 · L1).
+    // 숫자 · 학년 · 학교와 입력에 없는 때 말은 그대로 막는다. 입력에 글이 없으면 allowTerms 를 주지 않는다(지금 모양 그대로)
+    ctx.allowTermWords = true;
+    const terms = noticeAllowTerms(m);
+    if (terms.length) {
+      ctx.allowTerms = terms;
+      ctx.allowInputDates = true;
+      // 메모에 적힌 장소 · 순서 말("3층 대강의실" · "두 번째 방")은 그대로(자료로 만들기 F14 와 같은 규칙 — prompt NOTICE_PLACE_RULE)
+      ctx.allowInputNumbers = true;
+    }
   }
   const guarded = aiTextCheck(draft, ctx);
   // 8-1) 말투 검사: 걸림은 hits 에 더해 불합격, 경고는 tone_warns 로만(이름 의심 warns · 기록 p_checks 와 섞지 않음)

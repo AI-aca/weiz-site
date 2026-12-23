@@ -61,7 +61,7 @@ test('응답 모양: 개수 제한(maxItems · minItems) 0건(제미나이 400 �
   walk(RESPONSE_SCHEMA);
   for (const k of keys) assert.ok(['type', 'properties', 'required', 'items', 'enum', 'description'].includes(k), `모르는 낱말 ${k}`);
   for (const k of ['points', 'sections', 'tables', 'omitted']) assert.equal(p[k].type, 'array');
-  assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-22-b');
+  assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-23-a');
   assert.deepEqual(p.facts.properties.classes.items.properties.grade.required, ['value', 'quote']);
   assert.deepEqual(RESPONSE_SCHEMA.required, ['kind_suggest', 'title', 'title_quotes', 'points', 'sections', 'tables', 'facts', 'omitted', 'images']);
   // 그림 갈래(2026-12-22): 사진마다 자료 번호 · text | photo

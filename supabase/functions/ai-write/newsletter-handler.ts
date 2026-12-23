@@ -226,6 +226,8 @@ export async function handleNewsletter(a: NewsletterArgs): Promise<HandlerResult
     schoolNames: schools,
     allowTerms: nlAllowTerms(m.data),
     allowTermWords: true,
+    // 근거 줄(일정 · 카드 · 자료 글 · 메모)에 사람이 쓴 때 말("지난 학기")은 막지 않는다(실제 시험 12-23 L1)
+    allowInputDates: true,
   };
   const checks = checkNewsletter(d, { data: m.data, guard, centerName });
   const text = newsletterText(d);

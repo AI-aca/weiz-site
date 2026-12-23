@@ -79,10 +79,28 @@ const topic = (w: string): string => {
   return c >= 0 && c < 11172 && c % 28 !== 0 ? '은' : '는';
 };
 
+/** 자료로 만들기 → 글 만들기 한 줄 걸음의 앞 세 걸음(열쇠는 글 만들기 걸음과 겹치지 않게 mf-) */
+export const MF_FLOW_KEYS = ['mf-input', 'mf-kind', 'mf-check'] as const;
+
+/**
+ * 자료로 만들기와 넘어간 글 만들기 화면이 같은 걸음 표시를 쓴다(최종 걸어 보기 1222 G5 — 두 벌이던 "5단계" · "5단계 중 2단계").
+ * 자료 넣기 · 무엇을 만들까 · 확인 + 글 만들기 걸음에서 틀 고르기를 뺀 것(자료로 만들기가 틀을 정한다).
+ */
+export function flowSteps<T extends { key: string; label: string }>(write: readonly T[]): { key: string; label: string; skip?: boolean }[] {
+  const rest: { key: string; label: string; skip?: boolean }[] = write.filter((s) => s.key !== 'pick').map((s) => ({ key: s.key, label: s.label }));
+  // 걸음 수는 글 종류와 상관없이 같다(PR #323 채점 G5 −1): 만들기 걸음이 없는 틀(소식지)은 그 자리를 "건너뜀"으로 남긴다.
+  // 종류는 ② 에서 정해지거나 바뀌므로, 줄이 6 · 7 로 바뀌면 흐름 가운데에서 번호가 바뀐다.
+  if (!rest.some((s) => s.key === 'make')) rest.splice(Math.max(0, rest.findIndex((s) => s.key === 'preview')), 0, { key: 'make', label: MF_TEXT.makeStep, skip: true });
+  return [...MF_FLOW_KEYS.map((key, i) => ({ key, label: MF_TEXT.steps[i] })), ...rest];
+}
+
 export const MF_TEXT = {
   title: '자료로 만들기',
   intro: '메모 · 텍스트 · 워드 · 한글 · PDF · 사진을 넣으면 AI 가 글 종류를 고르고 칸을 채웁니다. 자료에 있는 값만 넣고, 짐작한 값은 노란 칸으로 보입니다.',
-  steps: ['자료 넣기', '무엇을 만들까', '확인', '미리보기', '확인 요청'],
+  /** 이 화면의 세 걸음. 뒤 걸음(주요 정보 · 만들기 · 미리보기 · 확인 요청)은 글 만들기 화면 것을 그대로 잇는다(flowSteps) */
+  steps: ['자료 넣기', '무엇을 만들까', '확인'],
+  /** 만들기 걸음이 없는 틀(소식지)에서 자리만 지키는 걸음 이름(글 만들기 화면 stepsFor 의 만들기와 같은 말) */
+  makeStep: '만들기',
   file: '파일 고르기',
   fileHelp: '워드(.docx) · 한글(.hwp · .hwpx) · 텍스트(.txt) · PDF · 사진(JPG · PNG · WEBP), 10MB까지.',
   photo: '사진/캡처',
@@ -329,7 +347,8 @@ export interface MfExtracted {
   facts: {
     classes: Record<ClassKey, MfField>[];
     event: Record<EventKey, MfField> | null;
-    dates: { date: MfField; label: MfField }[];
+    /** end_date: 범위 일정의 끝 날짜(서버 verify.ts rangeEnd — 실제 시험 12-23 F6 "2/9~2/11"). 예전 결과에는 없다(없으면 빈 칸) */
+    dates: { date: MfField; end_date?: MfField; label: MfField }[];
     /** 일반 공지 알림 종류 — 서버 칸이 아니라 화면이 넣는다(되묻기 답 · 자료 글자 낱말). 없으면 없음 */
     notice_kind?: MfField;
     /** 통합 입시정보 분류 · 어떤 내용 — 서버 칸이 아니라 화면이 넣는다(되묻기 답). 없으면 없음 */
@@ -491,6 +510,7 @@ export function readExtracted(v: unknown): MfExtracted {
       event: ev && Object.values(ev).some((x) => x.status !== 'empty' || x.problem) ? ev : null,
       dates: arr(f.dates).map((d) => ({
         date: field(rec(d).date),
+        end_date: field(rec(d).end_date),
         label: field(rec(d).label),
       })),
     },
@@ -724,10 +744,12 @@ export function generalFacts(x: MfExtracted, text: string): Record<string, unkno
   const ev = x.facts.event;
   const v = (f: MfField | undefined) => (f && f.status !== 'empty' && typeof f.value === 'string' ? f.value.trim() : '');
   const oneDate = x.facts.dates.length === 1 ? v(x.facts.dates[0].date) : '';
+  // 날짜 줄 하나가 범위면 끝 날짜도(읽은 일정 끝 날짜가 없을 때만 — 시작 날짜와 같은 줄에서)
+  const oneEnd = oneDate && !v(ev?.date) ? v(x.facts.dates[0].end_date) : '';
   const want: [string, string][] = [
     ['kind', noticeKindOf(v(x.facts.notice_kind)) || generalKindFrom(text)],
     ['start_date', v(ev?.date) || oneDate],
-    ['end_date', v(ev?.end_date)],
+    ['end_date', v(ev?.end_date) || oneEnd],
     ['start_time', v(ev?.start_time)],
     ['end_time', v(ev?.end_time)],
     ['target', v(ev?.target)],
@@ -755,6 +777,7 @@ export function yellowKeys(x: MfExtracted, template: TemplateCode): string[] {
   if (template === 'general_notice' && x.facts.event) GENERAL_EV_KEYS.forEach((k) => x.facts.event && need(x.facts.event[k]) && out.push(`ev.${k}`));
   x.facts.dates.forEach((d, i) => {
     if (need(d.date)) out.push(`d.${i}.date`);
+    if (d.end_date && need(d.end_date)) out.push(`d.${i}.end_date`);
     if (need(d.label)) out.push(`d.${i}.label`);
   });
   return out;
@@ -784,7 +807,8 @@ export function fieldAt(x: MfExtracted, key: string): MfField | null {
   if (p[0] === 'ad') return (p[1] === 'category' ? x.facts.adm_category : x.facts.adm_topic) ?? null;
   if (p[0] === 'd') {
     const d = x.facts.dates[Number(p[1])];
-    return d ? (p[2] === 'label' ? d.label : d.date) : null;
+    if (!d) return null;
+    return p[2] === 'label' ? d.label : p[2] === 'end_date' ? (d.end_date ?? null) : d.date;
   }
   return null;
 }
@@ -794,7 +818,7 @@ export function fieldLabel(key: string): string {
   if (p[0] === 'ev') return EVENT_LABEL[p[1] as EventKey] ?? p[1];
   if (p[0] === 'gn') return '알림 종류';
   if (p[0] === 'ad') return p[1] === 'category' ? '분류' : '어떤 내용';
-  if (p[0] === 'd') return `${MF_TEXT.dates} ${Number(p[1]) + 1} ${p[2] === 'label' ? '내용' : '날짜'}`;
+  if (p[0] === 'd') return `${MF_TEXT.dates} ${Number(p[1]) + 1} ${p[2] === 'label' ? '내용' : p[2] === 'end_date' ? '끝 날짜' : '날짜'}`;
   if (p[0] === 'p') return `요점 ${Number(p[1]) + 1}`;
   if (p[0] === 's') return `소제목 ${Number(p[1]) + 1}`;
   if (p[0] === 'nl') return p[1] === 'e' ? `소식지 일정 ${Number(p[2]) + 1}` : `소식 카드 ${Number(p[2]) + 1}`;
@@ -849,9 +873,14 @@ export function tableText(t: { caption: string; head: string[]; rows: string[][]
     .join('\n');
 }
 
-/** 일정(facts.dates) → 본문 표. 빈 줄은 뺀다 */
+/** 일정(facts.dates) → 본문 표. 빈 줄은 뺀다. 범위 일정은 "시작 ~ 끝"(끝 날짜 칸이 있을 때) */
 export function datesTable(x: MfExtracted): string {
-  const rows = x.facts.dates.map((d) => [val(d.date), val(d.label)]).filter(([a, b]) => a || b);
+  const when = (d: MfExtracted['facts']['dates'][number]) => {
+    const s = val(d.date);
+    const e = d.end_date && d.end_date.status !== 'empty' ? val(d.end_date) : '';
+    return s && e ? `${s} ~ ${e}` : s;
+  };
+  const rows = x.facts.dates.map((d) => [when(d), val(d.label)]).filter(([a, b]) => a || b);
   return rows.length ? tableText({ caption: MF_TEXT.dates, head: ['날짜', '내용'], rows }) : '';
 }
 
@@ -999,6 +1028,7 @@ export function extractFacts(x: MfExtracted, template: TemplateCode | null, pass
   if (template === 'general_notice' && x.facts.event) GENERAL_EV_KEYS.forEach((k) => x.facts.event && push(`알림 상자 ${EVENT_LABEL[k]}`, x.facts.event[k]));
   x.facts.dates.forEach((d, i) => {
     push(`${MF_TEXT.dates} ${i + 1} 날짜`, d.date);
+    if (d.end_date) push(`${MF_TEXT.dates} ${i + 1} 끝 날짜`, d.end_date);
     push(`${MF_TEXT.dates} ${i + 1} 내용`, d.label);
   });
   if (passed) {
