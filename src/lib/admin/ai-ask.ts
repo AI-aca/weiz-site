@@ -45,10 +45,27 @@ export function focusAsk(root: ParentNode, kind: 'input' | 'output', key: string
   const box = root.querySelector<HTMLElement>(`[data-ai-ask="${kind}"]`);
   if (!box) return;
   const open = box.querySelector<HTMLElement>('[data-ai-ask-answer=""] [data-action="ask-yes"]');
-  if (open) return open.focus();
   const rows = [...box.querySelectorAll<HTMLElement>('[data-ai-ask-item]')];
   const row = rows.find((r) => r.dataset.aiAskItem === key) ?? rows[0];
-  row?.querySelector<HTMLElement>('[data-action="ask-change"]')?.focus();
+  const el = open ?? row?.querySelector<HTMLElement>('[data-action="ask-change"]');
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  revealAbove(el.parentElement ?? el, box);
+}
+
+/**
+ * 물음 상자의 단추 줄이 아래 고정 줄([data-post-actions] — [직접 쓰기] · [자료 읽기] 등)에 가리지 않게 필요한 만큼만 굴린다
+ * (PR 331 채점 −1: block:'center' 로 키 큰 상자를 가운데 두면 아래 단추가 띠 밑에 들어갔다 — 360 · 1280).
+ * 상자가 띠 위 화면에 통째로 들어가면 상자 전체를, 아니면 target(초점 간 단추의 줄)을 띠 위 12px · 화면 위 8px 안에 둔다.
+ */
+export function revealAbove(target: HTMLElement | null | undefined, box?: HTMLElement | null): void {
+  if (!target) return;
+  const bar = [...document.querySelectorAll<HTMLElement>('[data-post-actions]')].find((b) => b.getClientRects().length > 0);
+  const limit = Math.min(bar ? bar.getBoundingClientRect().top : window.innerHeight, window.innerHeight) - 12;
+  const fit = (r: DOMRect) => (r.bottom > limit ? r.bottom - limit : r.top < 8 ? r.top - 8 : 0);
+  const b = box?.getBoundingClientRect();
+  const dy = b && b.height <= limit - 8 ? fit(b) : fit(target.getBoundingClientRect());
+  if (dy) window.scrollBy({ top: dy, behavior: 'instant' });
 }
 
 export function askBox(o: AskBoxOptions): HTMLElement {
