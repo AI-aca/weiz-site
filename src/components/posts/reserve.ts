@@ -34,10 +34,15 @@ import {
 import {
   bookingErrors,
   closedDayRejectText,
+  endSend,
+  holdSame,
   quietDayError,
   rememberSubmit,
   repeatBlock,
   restartForSibling,
+  showUnknown,
+  startSend,
+  unknownText,
   syncSchool,
   showSummary,
   SUBMIT_NOTICE,
@@ -185,6 +190,8 @@ export interface ReserveOptions {
   onSend: () => void;
   /** 보낸 예약의 결과. 창을 이미 떠났으면 부른 쪽(modal.ts)이 text 를 알린다 */
   onResult: (result: SendResult) => void;
+  /** 앞서 보낸 같은 예약의 결과를 몰라 내보내지 않았다. unknown 이면 창을 떠날 때 알릴 말 */
+  onHeld: (doubt: SendResult | null) => void;
 }
 
 export interface SendResult {
@@ -200,10 +207,7 @@ export interface SendResult {
 function sendResult(outcome: SubmitResult, rejected: string | null, center: CenterInfo | undefined): SendResult {
   const phone = center?.phone ? center.phoneText : null;
   if (outcome.ok) return { state: 'ok', text: '예약이 접수되었습니다. 센터에서 확인한 뒤 연락드립니다.', phone };
-  if (outcome.unknown) {
-    const name = center?.name ?? '센터';
-    return { state: 'unknown', text: `예약이 접수됐는지 확인하지 못했습니다. ${name}${phone ? `(${phone})` : ''}${euroRo(name)} 전화해 확인해 주세요.`, phone };
-  }
+  if (outcome.unknown) return { state: 'unknown', text: unknownText({ name: center?.name ?? '', phone }), phone };
   const why = rejected?.replace(POST_REJECT_TAIL, '').trim() || '잠시 후 다시 예약해 주세요.';
   return { state: 'fail', text: `예약이 접수되지 않았습니다. ${why}`, phone };
 }
@@ -481,12 +485,23 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     const client = await lazySupabase().catch(() => null);
     // 보내는 코드를 받는 사이 창을 떠났으면 보내지 않는다 — 떠날 때 이미 "보내지 않았습니다"라고 알렸다(PR #336 채점 B1)
     if (!opts.stillMine()) return;
+    const center = currentCenter();
+    const sendCenter = { name: center?.name ?? '', phone: center?.phone ? center.phoneText : null };
+    // 앞서 보낸 같은 예약의 결과를 아직 모르면 내보내지 않는다(두 번 접수 막기, PR 336 재채점 E1 — 세 예약 화면과 같은 문)
+    const held = holdSame(form, row, sendCenter, store);
+    if (held) {
+      sending = false;
+      lockSubmit(false, '예약 중…');
+      opts.onHeld(held === 'unknown' ? sendResult({ ok: false, unknown: true }, null, center) : null);
+      return;
+    }
     opts.onSend();
+    const flight = startSend(row, sendCenter, Date.now(), store);
     const outcome = await submitInquiry(client, row);
     sending = false;
     lockSubmit(false, '예약 중…');
     if (outcome.ok) rememberSubmit(row, Date.now(), store);
-    const center = currentCenter();
+    endSend(flight, outcome.unknown ? 'unknown' : 'done', Date.now(), store);
     // 서버 거절 까닭은 세 예약 화면과 같은 말(설명회: 첫 문장이 같고 끝말만 창에 맞게 — lib/booking eventRejectInPost,
     // 정원이 차서 막 닫힘은 같은 "방금 마감" + 센터 전화, 진단 테스트 · 상담의 정기 휴무 거절은 같은 closedDayRejectText — 채점 #269 W2)
     const rejected = outcome.ok ? null : kind === 'event' ? eventRejectInPost(outcome.error, center?.phoneText ?? '') : closedDayRejectText(outcome.error);
@@ -499,6 +514,10 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       return;
     }
     console.warn('[창 안 예약] 예약 전송 실패:', outcome.error);
+    if (outcome.unknown) {
+      showUnknown(form, sendCenter);
+      return;
+    }
     const reason = form.querySelector<HTMLElement>('[data-submit-reason]');
     const generic = form.querySelector<HTMLElement>('[data-submit-generic]');
     if (reason) {
