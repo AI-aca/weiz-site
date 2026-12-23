@@ -309,6 +309,12 @@ jobs:
         env:
           PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
         run: node scripts/quality/record.mjs ai-image-e2e -- node --test --test-concurrency=1 src/lib/admin/__tests__/ai-image.e2e.mjs
+      # 화면 단추 시험 도구 가짜 판(총괄 지시 msg_e85e09679016 2번): 세 흐름을 단추로 끝까지 · 늦은 응답 15초 · 60초에 화면이 끊지 않음 · 막이. 약 4분, 네트워크 없음
+      - name: 화면 단추 시험 도구(가짜 판)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        env:
+          PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
+        run: node scripts/quality/record.mjs screen-trial-e2e -- node --test --test-concurrency=1 scripts/screen-trial/screen-trial.e2e.mjs
       - *upload-part
 
   e2e-admin:

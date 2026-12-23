@@ -844,10 +844,11 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
       };
     })
     .filter((d) => d.date.status !== 'empty')
-    // 바꾼 줄이 다른 줄과 같으면(AI 가 범위의 시작 · 끝을 두 줄로 준 F5 · F10 모양 — 둘 다 "시작 ~ 끝" 이 된다) 바꾼 줄을 뺀다(바꾼 줄끼리 같으면 첫 줄만)
+    // 바꾼 줄이 다른 줄과 같은 범위이면(AI 가 범위의 시작 · 끝을 두 줄로 준 F5 · F10 모양 — 둘 다 "시작 ~ 끝" 이 된다) 바꾼 줄을 뺀다(바꾼 줄끼리 같으면 첫 줄만).
+    // 이름은 보지 않는다 — 끝 줄 "휴원" · 시작 줄 "설 연휴 휴원"처럼 이름만 달라도 같은 범위 줄이 두 번 남았다(PR 328 채점 −1 A11)
     .filter((d, k, all) => {
       if (!fromEnd.has(d)) return true;
-      const same = (x: DateFact) => x.date.value === d.date.value && x.end_date.value === d.end_date.value && x.label.value === d.label.value;
+      const same = (x: DateFact) => x.date.value === d.date.value && x.end_date.value === d.end_date.value;
       return !all.some((x) => !fromEnd.has(x) && same(x)) && all.findIndex(same) === k;
     });
 

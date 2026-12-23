@@ -1,0 +1,184 @@
+/**
+ * 화면 단추 시험 도구(scripts/screen-trial) 가짜 판 — CI 처럼 이 PC 안에서만(네트워크 · 키 · DB 없음, 총괄 지시 msg_e85e09679016 2번).
+ *   1. 세 흐름(a 사진 → 소식지 · b 그림 든 워드 → 안내 글 · c 일반 공지 메모 → AI 글)을 360 폭에서 단추로 끝까지(임시저장 · 송도 · "[시험]" 제목)
+ *   2. 늦은 응답 15초(세 흐름) · 60초(a · c): 화면이 10초에 끊지 않고 진행 표시를 보이며 기다렸다가 결과를 받는다(12-17 모양을 다시 못 지나가게)
+ *   3. 막이: 누적 어림이 멈춤 값에 닿으면 단추를 눌러도 AI 요청을 보내지 않는다 · 그림 막이 목록에 없는 파일은 올리지 않는다
+ * 묶음 파일은 저장소 밖(~/weiz-qa)이라 CI 에 없다 — 이 시험은 sharp 로 그린 대역(사람 · 얼굴 없음)과 대역만 든 시험용 고정 목록(drawnGuard 시험 인자)을 쓴다.
+ * 실행: node scripts/build-fake.mjs 뒤  PUBLIC_SUPABASE_URL=http://127.0.0.1:54329 node --test --test-concurrency=1 scripts/screen-trial/screen-trial.e2e.mjs
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+import { chromium } from 'playwright';
+import { ROOT, startPreview } from '../../src/lib/admin/__tests__/mock.mjs';
+import { docxWithPics } from '../../src/lib/admin/__tests__/doc-image-fixtures.ts';
+import { sha256 } from '../make-from-trial/drawn.mjs';
+import { FIXTURES, loadFixture, runScreenTrial } from './run.mjs';
+import { FLOW_C_MEMO } from './flows.mjs';
+import { parseArgs, SCREEN_RULES } from './lib.mjs';
+
+const SHOTS = path.join(ROOT, 'reports', 'screen-trial');
+const SUPABASE = process.env.PUBLIC_SUPABASE_URL ?? 'http://127.0.0.1:54329';
+
+/** 글자 그림 대역: 색 바탕 + 글줄 모양 막대(사람 · 얼굴 없음) */
+async function drawn(width, height, bg, fmt) {
+  const bars = Array.from({ length: 8 }, (_, i) => ({
+    input: { create: { width: Math.round(width * (0.5 + (i % 3) * 0.12)), height: Math.round(height / 40), channels: 3, background: '#20242a' } },
+    left: Math.round(width * 0.08),
+    top: Math.round(height * (0.12 + i * 0.09)),
+  }));
+  return sharp({ create: { width, height, channels: 3, background: bg } }).composite(bars)[fmt]().toBuffer();
+}
+
+/** 묶음 대역: F6(종이 소식지 사진) · F14(글자 그림 2장 든 워드) + 가짜 응답, 그리고 대역만 든 그림 막이 목록 */
+async function standIns(dir) {
+  await mkdir(path.join(dir, 'files'), { recursive: true });
+  await mkdir(path.join(dir, 'fake'), { recursive: true });
+  const photo = await drawn(1200, 1600, '#f4efe2', 'jpeg');
+  const pics = [await drawn(1131, 1600, '#1d3b6a', 'png'), await drawn(1200, 800, '#e8f0e0', 'png')];
+  const docx = docxWithPics(['[가짜] 겨울 과학 실험 특강', '[가짜] 겨울 방학을 맞아 과학 실험 특강을 엽니다.', '[가짜] 2027년 1월 9일(토) 오후 2시 ~ 4시 · 센터 3층 강의실'], [
+    { file: 'image1.png', bytes: pics[0] },
+    { file: 'image2.png', bytes: pics[1] },
+  ]);
+  const f6 = { ...FIXTURES.f6, root: dir };
+  const f14 = { ...FIXTURES.f14, root: dir };
+  await writeFile(path.join(dir, f6.rel), photo);
+  await writeFile(path.join(dir, f14.rel), docx);
+  // 가짜 응답: 묶음 F6 · F14 의 가짜 응답(~/weiz-qa/make-from-fixtures*/fake)과 같은 모양 · 같은 글(프로그램이 지은 [가짜] 소식)
+  const nl = {
+    kind_suggest: 'newsletter',
+    title: '2월 센터 소식',
+    points: [{ text: '이달 일정과 센터 소식을 모았습니다.', quotes: ['2027년 2월 센터 소식'] }],
+    sections: [{ heading: '새 교재', paragraphs: ['중등 심화 수학 새 교재가 도착했습니다.'], quotes: ['새 교재 도착 — 중등 심화 수학'] }],
+    tables: [],
+    facts: { classes: [], event: emptyEvent(), dates: [{ date: '2027-02-09', label: '설 연휴 휴원', quote: '2/9~2/11 설 연휴 휴원' }] },
+    omitted: [],
+  };
+  const ev = {
+    kind_suggest: 'event_notice',
+    title: '겨울 과학 실험 특강',
+    points: [{ text: '겨울 방학을 맞아 과학 실험 특강을 엽니다.', quotes: ['겨울 방학을 맞아 과학 실험 특강을 엽니다.'] }],
+    sections: [],
+    tables: [],
+    facts: {
+      classes: [],
+      event: {
+        ...emptyEvent(),
+        date: { value: '2027-01-09', quote: '2027년 1월 9일(토)' },
+        start_time: { value: '14:00', quote: '오후 2시 ~ 4시' },
+        end_time: { value: '16:00', quote: '오후 2시 ~ 4시' },
+        place: { value: '센터 3층 강의실', quote: '센터 3층 강의실' },
+      },
+      dates: [],
+    },
+    omitted: [],
+  };
+  await writeFile(path.join(dir, f6.fake), JSON.stringify(nl));
+  await writeFile(path.join(dir, f14.fake), JSON.stringify(ev));
+  const drawnList = {
+    roots: { 'stand-in': dir },
+    files: { [`stand-in/${f6.rel}`]: sha256(photo), [`stand-in/${f14.rel}`]: sha256(docx) },
+    pics: pics.map(sha256),
+  };
+  return { f6, f14, drawnList };
+}
+function emptyEvent() {
+  const e = { value: '', quote: '' };
+  return { date: e, end_date: e, start_time: e, end_time: e, place: e, target: e, capacity: e };
+}
+
+let server;
+let browser;
+let tmp;
+let fixtures;
+
+test.before(async () => {
+  tmp = await mkdtemp(path.join(os.tmpdir(), 'screen-trial-'));
+  const s = await standIns(tmp);
+  fixtures = { f6: await loadFixture(s.f6, s.drawnList), f14: await loadFixture(s.f14, s.drawnList) };
+  await mkdir(SHOTS, { recursive: true });
+  server = await startPreview(Number(process.env.SCREEN_TRIAL_PORT ?? 0));
+  browser = await chromium.launch({ args: ['--lang=ko-KR'] });
+});
+test.after(async () => {
+  await browser?.close();
+  server?.kill();
+  if (tmp) await rm(tmp, { recursive: true, force: true });
+});
+
+const trial = (argv, extra = {}) => {
+  const o = parseArgs(argv, {});
+  const out = path.join(SHOTS, extra.name ?? 'run');
+  return runScreenTrial({ ...o, base: server.base, browser, supabaseUrl: SUPABASE, fixtures, out, log: () => {}, ...extra });
+};
+const aiReqs = (f) => f.requests.filter((r) => r.name === 'ai-extract' || r.name === 'ai-write');
+
+/** 흐름 하나가 끝까지 갔는지: 임시저장 · "[시험]" 제목 · AI 한 번 · 화면이 먼저 끊지 않음 · DB 쓰기는 모두 보냄 */
+function wentThrough(f, { slowMs = 0 } = {}) {
+  assert.equal(f.outcome, '끝까지 감(임시저장)', `${f.flow}: ${f.outcome} ${f.error} ${f.shown}`);
+  assert.match(f.draft?.title ?? '', /^\[시험\] /, `${f.flow} 제목`);
+  assert.match(String(f.draft?.id ?? ''), /^\d+$/);
+  const ai = aiReqs(f);
+  assert.equal(ai.length, 1, `${f.flow}: AI 부르기 ${ai.length}번`);
+  assert.equal(ai[0].status, 200);
+  assert.equal(ai[0].note, 'ok', `${f.flow}: ${ai[0].note}`);
+  assert.ok(ai[0].ms >= slowMs, `${f.flow}: 걸린 ${ai[0].ms}ms < ${slowMs}`);
+  assert.ok(f.requests.every((r) => r.cut === null && !/화면이 먼저 끊음|막음|보내기 실패/.test(r.note)), JSON.stringify(f.requests));
+  assert.ok(f.steps.length >= 4 && f.steps.every((s) => s.what && s.at), `${f.flow} 걸음 기록`);
+  assert.ok(f.steps.filter((s) => s.shot).length >= 3, `${f.flow} 캡처`);
+}
+
+test('가짜 판 세 흐름: 360 폭에서 단추로 끝까지 — 송도 · 임시저장 · "[시험]" 제목, AI 는 흐름마다 1번 · 한 판 3번', async () => {
+  const run = await trial([], { name: 'fast' });
+  assert.deepEqual(run.flows.map((f) => f.flow), ['a', 'b', 'c']);
+  for (const f of run.flows) wentThrough(f);
+  assert.equal(run.calls, 3);
+  assert.deepEqual(run.blocked, []);
+  // a: 소식지(제목 칸이 없어 문지기가 머리를 붙임) · b: 안내 글 · c: 고정 메모의 결과 글이 화면에 보임
+  const [a, b, c] = run.flows;
+  assert.match(a.draft.title, /^\[시험\] \d{4}년 \d{1,2}월 소식지$/);
+  assert.ok(a.steps.some((s) => /소식지 달 \d{4}-\d{2}/.test(s.what)));
+  assert.ok(b.steps.some((s) => /틀 event_notice/.test(s.what)), b.steps.map((s) => s.what).join(' / '));
+  assert.equal(c.shown, '결과 passed');
+  assert.match(c.text, /자동 검사를 통과했습니다/);
+  assert.ok(FLOW_C_MEMO.includes('겨울방학 동안') && FLOW_C_MEMO.includes('3층 세미나실'));
+});
+
+test('가짜 판 늦은 응답 15초(세 흐름): 10초에 끊지 않고 11초째 진행 표시가 보이며 결과를 받는다', async () => {
+  const run = await trial(['--slow', '15'], { name: 'slow15' });
+  for (const f of run.flows) {
+    wentThrough(f, { slowMs: 15_000 });
+    assert.deepEqual(f.progress.map((p) => [p.at, p.shown]), [[11_000, true]], `${f.flow} 진행 표시`);
+    assert.match(f.progress[0].text, /중입니다\(최대 2분\)/);
+  }
+});
+
+test('가짜 판 늦은 응답 60초(자료 읽기 a · 글 만들기 c): 11초째 · 59초째 모두 진행 표시, 화면이 끊지 않고 결과를 받는다', async () => {
+  const run = await trial(['--slow', '60', '--only', 'a,c'], { name: 'slow60' });
+  for (const f of run.flows) {
+    wentThrough(f, { slowMs: 60_000 });
+    assert.deepEqual(f.progress.map((p) => [p.at, p.shown]), [[11_000, true], [59_000, true]], `${f.flow} 진행 표시`);
+  }
+});
+
+test('막이: 누적 어림이 멈춤 값에 닿으면 [AI 로 글 만들기]를 눌러도 요청을 보내지 않고 막은 요청에 남는다', async () => {
+  const run = await trial(['--only', 'c'], { name: 'cap', ledgerDoc: { spent: SCREEN_RULES.costStopUsd - 0.05, runs: [] } });
+  const [c] = run.flows;
+  assert.equal(run.calls, 0);
+  assert.notEqual(c.outcome, '끝까지 감(임시저장)');
+  assert.equal(c.draft, null);
+  assert.match(aiReqs(c)[0].note, /^막음 — 누적 어림/);
+  assert.equal(run.blocked.length, 1);
+});
+
+test('그림 막이: 목록(sha256)에 없는 바이트는 올리기 전에 멈춘다 — 흐름 a 는 도구 오류, 요청 0', async () => {
+  const bad = { ...fixtures.f6, bytes: new Uint8Array([...fixtures.f6.bytes.slice(0, -1), 0]) };
+  const run = await trial(['--only', 'a'], { name: 'guard', fixtures: { ...fixtures, f6: bad } });
+  const [a] = run.flows;
+  assert.equal(a.outcome, '도구 오류');
+  assert.match(a.error, /그림 막이: .*sha256 이 고정 목록과 다릅니다/);
+  assert.equal(aiReqs(a).length, 0);
+});

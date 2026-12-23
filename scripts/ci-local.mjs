@@ -151,6 +151,8 @@ async function planSteps(ports) {
   const makeFrom = [
     { name: 'make-from-e2e', label: '자료로 만들기 시험', cmd: node('--test', '--test-concurrency=1', 'src/lib/admin/__tests__/make-from.e2e.mjs'), env: mockEnv, needs: 'build-fake', browser: true },
     { name: 'ai-image-e2e', label: 'AI 대표 이미지 시험', cmd: node('--test', '--test-concurrency=1', 'src/lib/admin/__tests__/ai-image.e2e.mjs'), env: mockEnv, needs: 'build-fake', browser: true },
+    // 화면 단추 시험 도구 가짜 판(scripts/screen-trial — 세 흐름 · 늦은 응답 15초 · 60초 · 막이). 약 4분
+    { name: 'screen-trial-e2e', label: '화면 단추 시험 도구(가짜 판)', cmd: node('--test', '--test-concurrency=1', 'scripts/screen-trial/screen-trial.e2e.mjs'), env: mockEnv, needs: 'build-fake', browser: true },
   ];
   const mask = [
     { name: 'mask-e2e', label: '사진 가리기 시험', cmd: node('src/lib/admin/__tests__/mask.e2e.mjs'), env: { MASK_PORT: String(ports.MASK_PORT) }, browser: true },
