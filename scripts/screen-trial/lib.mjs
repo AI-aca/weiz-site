@@ -223,16 +223,27 @@ export const READ_TABLES = Object.freeze(['admin_centers', 'admins', 'ai_limits'
 const JWT = /eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*/g;
 const BEARER = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 const TOKEN_FIELD = /("?(?:access_token|refresh_token|provider_token|apikey|password)"?\s*[:=]\s*"?)[^"&\s,}]+/gi;
+/** 메일 주소 · 전화번호 꼴(휴대전화 · 지역 번호 — 앞뒤가 숫자가 아닌 것만). 시험 자료는 가짜 묶음뿐이지만 보고서에 남기지 않는다 */
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+const PHONE = /(?<![\d-])0\d{1,2}[-. ]?\d{3,4}[-. ]?\d{4}(?![\d-])/g;
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** 글자에서 비밀 값(주어진 값 그대로)과 토큰 모양을 "[가림]"으로. 4자 미만 값은 넣지 않는다(흔한 글자를 지우지 않게) */
+/**
+ * 글자에서 비밀 값(주어진 값 그대로) · 토큰 모양은 "[가림]", 메일 주소는 "[메일]", 전화번호는 "[전화]"로. 4자 미만 비밀 값은 넣지 않는다(흔한 글자를 지우지 않게).
+ * 자르기 전에 부른다 — 자른 뒤에 가리면 경계에 걸친 JWT · 비밀 값의 앞부분이 꼴에 맞지 않아 남는다(PR 333 채점 −1). 자를 때는 clip 을 쓴다.
+ */
 export function scrub(text, secrets = []) {
   let s = String(text ?? '');
   for (const v of secrets) if (typeof v === 'string' && v.length >= 4) s = s.replace(new RegExp(esc(v), 'g'), '[가림]');
-  return s.replace(JWT, '[가림]').replace(BEARER, '$1 [가림]').replace(TOKEN_FIELD, '$1[가림]');
+  return s.replace(JWT, '[가림]').replace(BEARER, '$1 [가림]').replace(TOKEN_FIELD, '$1[가림]').replace(EMAIL, '[메일]').replace(PHONE, '[전화]');
 }
-/** 오류는 첫 줄만(요청 · 응답 · 비밀 값이 여러 줄로 따라 나오지 않게) + 가리기 */
-export const firstLine = (e, secrets = []) => scrub(String(e instanceof Error ? e.message : e).split(/\r?\n/)[0].slice(0, 200), secrets);
+/** 먼저 가리고(scrub) 그다음 글자(코드 포인트) n 개로 자른다. 잘랐으면 끝에 mark */
+export function clip(text, n, secrets = [], mark = '…') {
+  const s = [...scrub(text, secrets)];
+  return s.length > n ? `${s.slice(0, n).join('')}${mark}` : s.join('');
+}
+/** 오류는 첫 줄만(요청 · 응답 · 비밀 값이 여러 줄로 따라 나오지 않게) — 가린 뒤 200자 */
+export const firstLine = (e, secrets = []) => clip(String(e instanceof Error ? e.message : e).split(/\r?\n/)[0], 200, secrets, '');
 
 /**
  * 서버가 비운 칸(ai-extract 응답 blanked) → 결과 기록 줄 { where, problem, quote, marks }.
@@ -243,12 +254,13 @@ export const firstLine = (e, secrets = []) => scrub(String(e instanceof Error ? 
 export function blankedOf(json, secrets = []) {
   if (!json || typeof json !== 'object' || !Array.isArray(json.blanked)) return [];
   return json.blanked.slice(0, 40).map((b) => {
-    const where = String(b?.where ?? '').slice(0, 60);
+    const where = String(b?.where ?? '');
     const f = where.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), json.extracted);
     const raw = typeof f?.quote === 'string' ? f.quote : '';
-    const cut = [...raw].length > 80 ? `${[...raw].slice(0, 80).join('')}…` : raw;
-    const marks = [...new Set([...raw].filter((ch) => !/[\p{L}\p{N}\s]/u.test(ch)))].map((ch) => `${ch} U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
-    return { where: scrub(where, secrets), problem: scrub(String(b?.problem ?? ''), secrets), quote: scrub(cut, secrets), marks };
+    // 먼저 가리고 그다음 자른다(clip). 기호 번호는 가린 글에서 센다(가린 값의 기호가 남지 않게)
+    const quote = clip(raw, 80, secrets);
+    const marks = [...new Set([...scrub(raw, secrets)].filter((ch) => !/[\p{L}\p{N}\s]/u.test(ch)))].map((ch) => `${ch} U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+    return { where: clip(where, 60, secrets, ''), problem: clip(String(b?.problem ?? ''), 40, secrets, ''), quote, marks };
   });
 }
 

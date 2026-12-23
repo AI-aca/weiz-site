@@ -50,6 +50,8 @@ test('통합 입시정보: 원장님에게만 종류 목록에 · AI 가 입시�
   assert.ok(!kindChoices(null, false).includes(MF_ADMISSION));
   assert.deepEqual(kindToTemplate('admission_story', kindChoices(null, true)), { template: MF_ADMISSION, note: null });
   assert.equal(kindToTemplate('admission_story', kindChoices('songdo', false)).template, 'general_notice');
+  // 센터 관리자: 말없이 바꾸지 않고 까닭을 알린다(글 종류 × 자료 표 12-23)
+  assert.match(String(kindToTemplate('admission_story', kindChoices('songdo', false)).note), /총괄 관리자만 쓰는 글이라 이 자료는 일반 공지로 만듭니다/);
   assert.equal(serverKindHint(MF_ADMISSION), 'admission_story');
   assert.ok((SERVER_KINDS as readonly string[]).includes(serverKindHint(MF_ADMISSION)));
   assert.equal(serverKindHint('general_notice'), 'general_notice');

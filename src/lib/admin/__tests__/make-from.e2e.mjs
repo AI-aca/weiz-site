@@ -2284,6 +2284,52 @@ for (const width of [360, 1280]) {
   });
 }
 
+// ── 판 확인이 늦게 와 화면을 다시 그려도(checking → old) 답하던 물음 · 넣던 글 · 초점이 그대로(PR 333 보고 — 고치기 전부터 있던 일) ─────────────
+test('360px 판 확인이 늦게 와 다시 그려도 되묻기 칸의 글 · 초점 · 글자 자리와 이름 물음 단추의 초점이 그대로', async () => {
+  for (const where of ['before', 'name']) {
+    const page = await newPage(360);
+    const real = extractFn();
+    let release;
+    const late = new Promise((res) => (release = res));
+    // 판 확인(빈 본문)만 늦춘다 — 자료 읽기는 보내지 않는다(되묻기 · 이름 물음은 보내기 전)
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': async (b) => (b && 'source' in b ? real(b) : (await late, real(b))) } });
+    await page.goto(`${base}/admin/make-from/`);
+    assert.equal(await page.locator('[data-mf-stage="input"]').getAttribute('data-mf-level'), 'checking');
+    await page.locator('[data-mf-hint]').selectOption('event_notice');
+    await page.getByLabel('메모 붙여넣기').fill('[가짜] 민준이가 발표했습니다. 중1 수학반 개강');
+    await page.locator('[data-mf-read]').click();
+    await page.locator('[data-mf-before]').waitFor();
+    let sel;
+    if (where === 'before') {
+      sel = '[data-mf-before] [data-mf-before-field="b.place"]';
+      const f = page.locator(sel).first();
+      await f.click();
+      await f.pressSequentially('센터 3층');
+      await f.press('ArrowLeft');
+      await f.press('ArrowLeft');
+    } else {
+      await page.locator('[data-mf-before-skip]').click();
+      await page.locator('[data-ai-ask="input"] [data-ai-ask-item]').first().waitFor();
+      sel = '[data-ai-ask="input"] [data-ai-ask-answer=""] [data-action="ask-no"]';
+      await page.locator(sel).first().focus();
+    }
+    const before = await page.evaluate(() => {
+      const a = document.activeElement;
+      return { html: a?.outerHTML.replace(/ id="[^"]*"| aria-describedby="[^"]*"/g, ''), value: a?.value ?? null, s: a?.selectionStart ?? null };
+    });
+    release();
+    await page.locator('[data-mf-stage="input"]:not([data-mf-level="checking"])').waitFor();
+    const after = await page.evaluate(() => {
+      const a = document.activeElement;
+      return { html: a?.outerHTML.replace(/ id="[^"]*"| aria-describedby="[^"]*"/g, ''), value: a?.value ?? null, s: a?.selectionStart ?? null };
+    });
+    assert.deepEqual(after, before, `${where}: 다시 그린 뒤 초점 · 글 · 글자 자리가 바뀜`);
+    if (where === 'before') assert.deepEqual([after.value, after.s], ['센터 3층', 3]);
+    assert.ok(await page.locator(sel).first().evaluate((el) => el === document.activeElement), `${where}: 초점이 그 칸에 없음`);
+    await page.context().close();
+  }
+});
+
 // ── 원장님 요구 2026-12-22 "1. 소식 문장까지 알아서. 사진도 필요하면 알아서 인물사진은 확인 후 얼굴 가림" — 소식지 AI 소식 문장 · 사진 칸(C1 화면) ─────────────
 // 서버(ai-write newsletter 틀)는 PR #310 — 응답 모양은 그 보고서(reviews/newsletter-ai-1222 "화면이 부를 요청 · 응답") 그대로 흉내 낸다
 const NL_INTRO = '[가짜] 송도센터 소식을 전해 드립니다. 새 학기를 앞두고 수업 준비를 시작합니다.';

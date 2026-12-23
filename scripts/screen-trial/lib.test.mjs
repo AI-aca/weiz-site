@@ -160,3 +160,24 @@ test('서버가 비운 칸(blankedOf): 칸 · 까닭 · 근거 글(80자 · 가�
   const t = L.reportText({ mode: 'live', at: 'x', calls: 1, spent: 0, blocked: [], flows: [{ flow: 'b', title: 't', outcome: 'o', error: '', shown: '', steps: [], requests: [{ name: 'ai-extract', start: 's', end: 'e', ms: 1, status: 200, note: 'ok', cut: null, run_id: 7, blanked: got.slice(0, 1) }] }] });
   assert.ok(t.includes('- ai-extract(run_id 7) · facts.event.target: mismatch · 근거 글 "대상: 초5 ～ 중1" · 기호 : U+003A, ～ U+FF5E'), t);
 });
+
+test('가림 순서(PR 333 채점 −1): 먼저 가리고 그다음 자른다 — 자르는 자리에 걸친 JWT · 비밀 값 · 메일 · 전화도 앞부분이 남지 않음', () => {
+  assert.equal(typeof L.clip, 'function', 'clip 없음');
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlLXZhbHVlLWhlcmU';
+  const secret = 'sk_live_9f8e7d6c5b4a';
+  for (const [name, leak, secrets] of [['JWT', jwt, []], ['비밀 값', secret, [secret]], ['메일', 'parent.kim@example.com', []], ['전화', '010-1234-5678', []]]) {
+    // 자르는 자리(80자)가 값 가운데에 오게
+    const quote = `${'가'.repeat(70)} ${leak} 끝`;
+    const [b] = L.blankedOf({ blanked: [{ where: 'facts.event.place', problem: 'too_long' }], extracted: { facts: { event: { place: { value: '', quote } } } } }, secrets);
+    for (const n of [6, 12, 20]) assert.ok(!b.quote.includes(leak.slice(0, n)), `${name}: 앞 ${n}자가 남음 — ${b.quote}`);
+    assert.ok([...b.quote].length <= 81, b.quote);
+    const line = L.firstLine(new Error(`${'x'.repeat(190)} ${leak} 뒤`), secrets);
+    for (const n of [6, 9]) assert.ok(!line.includes(leak.slice(0, n)), `${name} firstLine: 앞 ${n}자가 남음 — ${line}`);
+  }
+  assert.equal(L.scrub('문의 032-123-4567 · 010 9876 5432 · mom@ex.co.kr'), '문의 [전화] · [전화] · [메일]');
+  // 날짜 · 시각 · 인원 · 금액은 그대로
+  const keep = '2027-01-09 오후 2시 14:00 ~ 16:00 · 정원 12명 · 3/2 개강 · 수강료 250,000원 · run 138';
+  assert.equal(L.scrub(keep), keep);
+  assert.equal(L.clip('가나다라', 2), '가나…');
+  assert.equal(L.clip('가나', 2), '가나');
+});

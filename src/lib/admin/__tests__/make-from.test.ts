@@ -301,7 +301,7 @@ test('글 종류: 소식지는 소식지 틀(C2 — 고를 수 없으면 일반 
   assert.deepEqual(kindToTemplate('class_open', center), { template: 'class_open', note: null });
   assert.deepEqual(kindToTemplate('class_look', center), { template: 'general_notice', note: MF_TEXT.gate('수업 살펴보기') }, 'AI 가 제안해도 안내로');
   assert.deepEqual(kindToTemplate('study_note', common).note, MF_TEXT.gate('학습노트 및 우수일기'));
-  assert.deepEqual(kindToTemplate('admission_story', common), { template: 'general_notice', note: null }, '고를 수 없는 틀은 일반 공지');
+  assert.deepEqual(kindToTemplate('admission_story', common), { template: 'general_notice', note: MF_TEXT.admissionOwner }, '고를 수 없는 틀은 일반 공지 — 까닭을 알린다(글 종류 × 자료 표 12-23)');
   assert.ok(isGated('class_look') && isGated('study_note') && isGated(MF_DAILY) && !isGated('class_open'));
   assert.equal(gateHref('class_look'), '/admin/write/?template=class_look');
   // 센터 이모저모도 글 만들기 화면의 AI(사진 + AI 에게 전할 말) — 자료의 글자 · 사진을 넘긴다(원장님 요구 2026-12-22, upload-gaps B1)

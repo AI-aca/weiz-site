@@ -469,6 +469,56 @@ test('문지기 웹소켓: WebSocketStream(연 쪽 · 워커) · 워커 안에�
   await context.close();
 });
 
+test('문지기 웹소켓: 방금 붙인 iframe(about:blank)의 WebSocketStream · Worker 를 같은 틱에 바로 써도 · SharedWorker 안 웹소켓도 막고 기록한다(PR 333 채점 −1)', async () => {
+  const { installGate } = await import('./gate.mjs');
+  const { MANAGER, mock, supabaseRef } = await import('../../src/lib/admin/__tests__/mock.mjs');
+  const context = await browser.newContext({ viewport: { width: 360, height: 780 }, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await mock(page, await supabaseRef(), { admin: MANAGER, tables: { posts: [], post_sources: [] } });
+  const origin = new URL(SUPABASE).origin;
+  const gate = await installGate(page, {
+    mode: 'fake', supabase: origin, site: new URL(server.base).origin, run: { calls: 0, flows: {} }, ledger: { spent: 0, runs: [] }, saveLedger: async () => {}, secrets: [],
+    fake: { fns: {}, slowMs: 0, madeIds: () => [] },
+  });
+  const rec = { requests: [] };
+  gate.setFlow('c', rec);
+  await page.goto(`${server.base}/admin/login/`);
+  const wsUrl = `${origin.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=k&vsn=1.0.0`;
+  const got = await page.evaluate(async (u) => {
+    const wsSrc = `const ws = new WebSocket(${JSON.stringify(u)}); let got = 0; ws.onmessage = () => (got += 1); const done = (code) => { const r = { code, got }; if (!shared) postMessage(r); else for (const p of ports) p.postMessage(r); }; const shared = typeof SharedWorkerGlobalScope !== 'undefined' && self instanceof SharedWorkerGlobalScope; const ports = []; self.onconnect = (e) => { ports.push(e.ports[0]); if (ws.readyState === 3 && last) e.ports[0].postMessage(last); }; let last = null; ws.onclose = (e) => { last = { code: e.code, got }; done(e.code); }; setTimeout(() => done(-1), 5000);`;
+    const blob = URL.createObjectURL(new Blob([wsSrc], { type: 'text/javascript' }));
+    const stream = (W) => new Promise((res) => { const s = new W.WebSocketStream(u); s.opened.then(() => res('opened'), () => res('refused')); setTimeout(() => res('timeout'), 5000); });
+    const worker = (W) => new Promise((res) => { const w = new W.Worker(blob); w.onmessage = (e) => res(e.data); w.onerror = () => res({ error: 'worker error' }); setTimeout(() => res({ code: -3 }), 7000); });
+    // 1) 붙이자마자 같은 틱에 contentWindow 로
+    const f1 = document.createElement('iframe');
+    document.body.appendChild(f1);
+    const p1 = [stream(f1.contentWindow), worker(f1.contentWindow)];
+    // 2) 붙이자마자 window.frames 로(contentWindow 를 거치지 않음)
+    const f2 = document.createElement('iframe');
+    document.body.append(f2);
+    const W2 = window.frames[window.frames.length - 1];
+    const p2 = [stream(W2), worker(W2)];
+    // 3) SharedWorker(포트로 답)
+    const sw = new SharedWorker(blob);
+    const p3 = new Promise((res) => { sw.port.onmessage = (e) => res(e.data); sw.port.start(); setTimeout(() => res({ code: -2 }), 6000); });
+    const [s1, w1, s2, w2, shared] = await Promise.all([...p1, ...p2, p3]);
+    return { s1, w1, s2, w2, shared };
+  }, wsUrl);
+  assert.deepEqual(got, { s1: 'refused', w1: { code: 1008, got: 0 }, s2: 'refused', w2: { code: 1008, got: 0 }, shared: { code: 1008, got: 0 } }, JSON.stringify(got));
+  // 알림이 문지기에 닿을 때까지(SharedWorker 는 쪽을 거쳐 알린다)
+  for (let i = 0; i < 40 && gate.state.blocked.length < 5; i++) await page.waitForTimeout(100);
+  const list = gate.state.blocked.filter((b) => /^c: (워커 )?웹소켓(\(WebSocketStream\))? 운영 서버 \/realtime\/v1\/websocket$/.test(b)).sort();
+  assert.deepEqual(list, [
+    'c: 워커 웹소켓 운영 서버 /realtime/v1/websocket',
+    'c: 워커 웹소켓 운영 서버 /realtime/v1/websocket',
+    'c: 워커 웹소켓 운영 서버 /realtime/v1/websocket',
+    'c: 웹소켓(WebSocketStream) 운영 서버 /realtime/v1/websocket',
+    'c: 웹소켓(WebSocketStream) 운영 서버 /realtime/v1/websocket',
+  ], JSON.stringify(gate.state.blocked));
+  assert.equal(rec.requests.filter((r) => r.name === 'WS /realtime/v1/websocket').length, 5);
+  await context.close();
+});
+
 test('마지막 흐름에서 화면이 먼저 끊어도 서버 답(끝 · HTTP · 걸린 시간)이 보고서에 남는다', async () => {
   // 화면이 서버 함수를 2초에 끊게(12-17 의 10초 끊김을 짧게 흉내 — 시험 문맥에만 넣는 스크립트) · 가짜 응답은 6초 뒤
   const cutting = {
