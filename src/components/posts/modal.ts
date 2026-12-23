@@ -68,11 +68,17 @@ interface Word {
   phone?: string | null;
   /** 보이는 시간(ms). 0 이면 다음 말이 올 때까지 */
   ms: number;
+  /** 번호를 누르면 전화를 건다(접수됐는지 모를 때) */
+  call?: boolean;
   /** 다른 창을 열어도 남긴다(보내는 중 · 보낸 결과) */
   keep: boolean;
 }
 let word: Word | null = null;
 let wordTimer = 0;
+/** 창을 떠났고 아직 답이 없는 예약들 */
+const flying = new Set<Booking>();
+/** 이 화면에서 마지막으로 접수된 때 */
+let acceptedAt = -Infinity;
 
 const cache = new Map<string, Promise<Document>>();
 
@@ -232,6 +238,7 @@ function trapTab(e: KeyboardEvent) {
 
 const UNSENT = '예약을 보내지 않았습니다.';
 const UNSENT_MORE = '이번 예약은 보내지 않았습니다. 앞서 보낸 예약은 접수되었습니다.';
+const UNSENT_WAIT = '이번 예약은 보내지 않았습니다. 앞서 보낸 예약은 결과를 확인하고 있습니다.';
 const SENDING = '예약을 보내고 있습니다. 결과가 나오면 알려 드리겠습니다.';
 
 /**
@@ -243,17 +250,29 @@ function leaveBooking(): Word | null {
   const b = booking;
   booking = null;
   if (!ui || !b) return null;
-  if (b.sending) return { text: SENDING, ms: 0, keep: true };
+  if (b.sending) {
+    flying.add(b);
+    return sendingWord();
+  }
   if (b.doubt) return b.doubt;
   if (!b.touched || !ui.body.querySelector('[data-booking-form]:not([hidden])')) return null;
-  return { text: b.accepted ? UNSENT_MORE : UNSENT, ms: 6000, keep: false };
+  // 앞서 보낸 예약이 있으면 "이번 예약은"이라고 가른다(PR 336 재채점 E2) — 답을 기다리는 중이면 결과가 올 때까지 남긴다
+  if (flying.size) return { text: UNSENT_WAIT, ms: 0, keep: true };
+  return { text: b.accepted || Date.now() - acceptedAt < 60_000 ? UNSENT_MORE : UNSENT, ms: 6000, keep: false };
 }
+
+const sendingWord = (): Word => ({ text: SENDING, ms: 0, keep: true });
+
+/** 보낸 예약의 결과를 알릴 말. 접수됐는지 모르면 전화할 틈이 있게 오래 두고 번호를 누를 수 있게 한다 */
+const resultWord = (r: SendResult): Word => ({ text: r.text, phone: r.phone, call: r.state === 'unknown', ms: { ok: 8000, fail: 15_000, unknown: 30_000 }[r.state], keep: true });
 
 /** 보낸 예약의 결과. 양식이 아직 창에 있으면 양식이 스스로 보이므로 기억만 하고, 떠났으면 알린다 */
 function bookingResult(b: Booking, r: SendResult): void {
   b.sending = false;
-  const result: Word = { text: r.text, phone: r.phone, ms: r.state === 'ok' ? 8000 : 15_000, keep: true };
+  flying.delete(b);
+  const result = resultWord(r);
   if (r.state === 'ok') {
+    acceptedAt = Date.now();
     b.accepted = true;
     b.touched = false;
     b.doubt = null;
@@ -265,7 +284,7 @@ function tell(next: Word | null) {
   word = next;
   window.clearTimeout(wordTimer);
   drawWord();
-  if (next?.ms) wordTimer = window.setTimeout(() => tell(null), next.ms);
+  if (next?.ms) wordTimer = window.setTimeout(() => tell(flying.size ? sendingWord() : null), next.ms);
 }
 
 /** 예약 알림을 지금 보이는 자리에 그리고 다른 자리는 비운다(열린 창 밖은 가려지고 화면 읽기 도구도 읽지 않는다) */
@@ -274,7 +293,7 @@ function drawWord() {
   window.clearTimeout(noteTimer);
   const [on, off] = ui.dialog.open ? [ui.note, ui.toast] : [ui.toast, ui.note];
   off.replaceChildren();
-  on.replaceChildren(...(word ? phoneParts(word.text, word.phone) : []));
+  on.replaceChildren(...(word ? phoneParts(word.text, word.phone, word.call) : []));
 }
 
 /** 잠깐 하는 말(주소 복사). 끝나면 남아 있는 예약 알림으로 돌아간다 */
@@ -432,6 +451,11 @@ async function showView(path: string): Promise<void> {
       stillMine: () => mine === ticket,
       onSend: () => (b.sending = true),
       onResult: (r) => bookingResult(b, r),
+      // 내보내지 않은 것은 같은 예약이라 — 떠날 때 "보내지 않았습니다"가 아니라 앞서 보낸 예약의 알림이 남게
+      onHeld: (doubt) => {
+        b.touched = false;
+        if (doubt) b.doubt = resultWord(doubt);
+      },
     });
     if (mine !== ticket) return;
     if (!ok) {

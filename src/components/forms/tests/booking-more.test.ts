@@ -18,6 +18,11 @@ import {
   SUNDAY_TEXT,
   RECENT_SUBMIT_KEY,
   rememberSubmit,
+  endSend,
+  heldSend,
+  startSend,
+  unknownText,
+  SEND_MAX_MS,
   repeatBlock,
   fillWaitMs,
   scheduleErrors,
@@ -261,4 +266,39 @@ test('접수 요약: 진단 테스트 · 상담은 희망 날짜 · 시간, 설�
   assert.equal(rows[3][1], '겨울방학 설명회');
   assert.match(rows[4][1].replace(/[\u00a0\u2060]/g, ' '), /1월 +9일 *\(토\) 14:00/);
   assert.equal(rows[5][1], '송도센터 7층');
+});
+
+test('보내는 중 · 결과를 모르는 예약: 같은 예약만 막고(다른 이름 · 연락처 · 일정은 보냄), 답이 오면 풀리고, 모르면 1분 동안 막는다 — 저장소에는 해시 · 시각만(PR 336 재채점 E1)', () => {
+  const box = new Map<string, string>();
+  const store = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v) };
+  const row = toInquiryRow({ kind: 'test', event_id: '', center_id: 'songdo', subject: 'math', method: '', preferred_date: '2026-12-30', preferred_time: '평일 14:00–16:00', student_name: '가짜학생', school: '가짜중', grade: '중1', parent_phone: '010-0000-0000', interests: [], interest_other: '', privacy_agreed: true });
+  const t = 1_000_000;
+  for (const s of [store, null]) {
+    forgetSubmit();
+    assert.equal(heldSend(row, t, s), null);
+    const id = startSend(row, { name: '송도센터', phone: null }, t, s);
+    assert.equal(heldSend(row, t + 5_000, s), 'sending');
+    assert.equal(repeatBlock(row, t + 5_000, s), null, '아직 접수된 예약으로 세지 않음');
+    assert.equal(heldSend({ ...row, student_name: '가짜동생' }, t + 5_000, s), null);
+    assert.equal(heldSend({ ...row, parent_phone: '010-0000-0001' }, t + 5_000, s), null);
+    assert.equal(heldSend({ ...row, preferred_date: '2026-12-31' }, t + 5_000, s), null);
+    assert.equal(heldSend(row, t + SEND_MAX_MS, s), 'unknown', '보낸 화면이 사라짐');
+    endSend(id, 'unknown', t + 10_000, s);
+    assert.equal(heldSend(row, t + 60_000, s), 'unknown');
+    assert.equal(heldSend(row, t + 70_000, s), null, '1분 뒤에는 보냄');
+    const id2 = startSend(row, { name: '송도센터', phone: null }, t + 80_000, s);
+    endSend(id2, 'done', t + 81_000, s);
+    assert.equal(heldSend(row, t + 81_000, s), null);
+  }
+  startSend(row, { name: '송도센터', phone: null }, t, store);
+  assert.doesNotMatch([...box.values()].join(), /가짜|0000-0000|01000000000|songdo|송도/, '이름 · 연락처 글자를 남기지 않음');
+  // 다른 화면이 표시를 지우면 이 화면에서도 풀린다
+  box.clear();
+  assert.equal(heldSend(row, t + 1, store), null);
+  forgetSubmit();
+});
+
+test('접수됐는지 모를 때의 말: "다시 시도"가 아니라 센터 전화 확인', () => {
+  assert.equal(unknownText({ name: '송도센터', phone: '032-000-0000' }), '예약이 접수됐는지 확인하지 못했습니다. 다시 보내기 전에 송도센터(032-000-0000)로 전화해 확인해 주세요.');
+  assert.equal(unknownText({ name: '', phone: null }), '예약이 접수됐는지 확인하지 못했습니다. 다시 보내기 전에 센터로 전화해 확인해 주세요.');
 });

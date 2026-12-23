@@ -359,6 +359,8 @@ const noAnswer = (status: number | undefined): boolean =>
 /** 예약 제출. anon 은 조회 권한이 없으므로 .select() 를 붙이지 않는다(docs/07). */
 export async function submitInquiry(client: Client | null, row: InquiryRow): Promise<SubmitResult> {
   if (!client) return { ok: false, error: 'Supabase 설정 없음' };
+  // 브라우저가 끊긴 줄 이미 알면 보내지 않는다 — 나가지 않은 것이 확실하므로 '모름'이 아니라 실패다
+  if (globalThis.navigator?.onLine === false) return { ok: false, error: '인터넷 연결 없음' };
   try {
     const { error, status } = await client.from('inquiries').insert(row);
     if (!error) return { ok: true };

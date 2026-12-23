@@ -15,6 +15,7 @@ import { eunNeun, euroRo } from './josa.ts';
 import { EVENT_KIND_LABEL, eventWhenText, type EventKind } from './post-event.ts';
 import { BOOKING_HEADING, EVENT_GROUP, KIND_OPTIONS, KINDER_GRADE, kstToday, MIN_FILL_MS, telHref, TIME_OPTIONS, type FieldErrors, type InquiryRow } from './booking.ts';
 import { phoneParts } from './booking-phone.ts';
+import { TRIP_KEY } from './booking-trip-key.ts';
 
 // ── 요일 · 한국 시간 ─────────────────────────────────────
 
@@ -135,6 +136,10 @@ export const SUBMIT_NOTICE = {
   // 같은 예약을 1분 안에 다시 누름 — 지금 누른 것이 들어가지 않았음을 앞에 둔다(방문자 점검 1220 가-1)
   repeat: '같은 예약을 방금 보내셨습니다. 이 예약은 다시 보내지 않았습니다. 고쳐서 다시 보내시려면 1분 뒤에 눌러 주세요.',
   // 1분 안에 여러 건(SIBLING_MAX_PER_MINUTE)을 보냄
+  // 앞서 보낸 같은 예약의 답을 아직 못 받음(PR 336 재채점 E1). 답이 오면 아래 둘 가운데 하나로 바뀐다
+  checking: '앞서 보낸 예약을 확인하는 중입니다. 이 예약은 보내지 않았습니다. 잠시만 기다려 주세요.',
+  earlierOk: '앞서 보낸 예약이 접수되었습니다. 이 예약은 다시 보내지 않았습니다.',
+  earlierFail: '앞서 보낸 예약이 접수되지 않았습니다. 예약하기를 다시 눌러 주세요.',
   many: '1분 안에 예약을 여러 건 보내셨습니다. 이 예약은 보내지 않았습니다. 1분 뒤에 다시 눌러 주세요.',
 } as const;
 
@@ -461,6 +466,11 @@ const RECENT_MS = 60_000;
 interface Recent {
   at: number;
   k: string;
+  /** 보냈지만 접수가 확인되지 않은 예약: sending 답을 기다림 · unknown 답을 못 받음. 없으면 접수된 예약 */
+  s?: 'sending' | 'unknown';
+  id?: string;
+  /** 견주는 열쇠(submitKey 에 보호자 연락처를 더한 해시) */
+  f?: string;
 }
 let recentMemo: Recent[] = [];
 
@@ -497,7 +507,7 @@ function readRecent(store: Pick<Storage, 'getItem'> | null, now: number): Recent
   }
   const seen = new Set<string>();
   return [...recentMemo, ...saved].filter((r) => {
-    const id = `${r.at}:${r.k}`;
+    const id = r.id ?? `${r.at}:${r.k}`;
     if (seen.has(id) || now - r.at < 0 || now - r.at >= RECENT_MS) return false;
     seen.add(id);
     return true;
@@ -506,13 +516,119 @@ function readRecent(store: Pick<Storage, 'getItem'> | null, now: number): Recent
 
 /** 접수된 예약을 기억한다(1분 지난 것은 지운다) */
 export function rememberSubmit(row: InquiryRow, now: number = Date.now(), store: Pick<Storage, 'getItem' | 'setItem'> | null = null): void {
-  const list = [...readRecent(store, now), { at: now, k: submitKey(row) }];
-  recentMemo = list;
+  writeRecent([...readRecent(store, now), { at: now, k: submitKey(row) }], store);
+}
+
+/** 보내는 중 표시는 다른 화면이 고칠 수 있으므로 저장소에 적혔으면 저장소 것만 믿고, 저장소가 막혔을 때만 이 화면 메모리에 둔다 */
+function writeRecent(list: Recent[], store: Pick<Storage, 'setItem'> | null): void {
+  let saved = false;
   try {
     store?.setItem(RECENT_SUBMIT_KEY, JSON.stringify(list));
+    saved = Boolean(store);
   } catch {
     // 저장 실패는 무시한다(이 화면 메모리로만 견준다)
   }
+  recentMemo = saved ? list.filter((r) => !r.s) : list;
+}
+
+// ── 보내는 중 · 결과를 모르는 예약(PR 336 재채점 E1 · E3) ─────
+
+type Store = Pick<Storage, 'getItem' | 'setItem'> | null;
+export interface SendCenter {
+  name: string;
+  /** 없으면(자리표시) null */
+  phone: string | null;
+}
+
+/** 답은 늦어도 10초(lib/supabase REQUEST_TIMEOUT_MS)면 정해진다. 이보다 오래 "보내는 중"이면 보낸 화면이 사라진 것 — 모름으로 본다 */
+export const SEND_MAX_MS = 12_000;
+
+const flightKey = (row: InquiryRow) => hash(`${submitKey(row)}\u0001${(row.parent_phone ?? '').replace(/\D/g, '')}`);
+
+/** 요청을 내보내기 바로 앞: 보내는 중이라고 적는다. 돌려준 id 로 endSend 를 부른다 */
+export function startSend(row: InquiryRow, center: SendCenter, now: number = Date.now(), store: Store = null): string {
+  const id = `${now}-${Math.random().toString(36).slice(2)}`;
+  writeRecent([...readRecent(store, now), { at: now, k: submitKey(row), s: 'sending', id, f: flightKey(row) }], store);
+  editTrips((list) => [...list, { id, at: now, name: center.name, phone: center.phone }]);
+  return id;
+}
+
+/** 답이 옴: done 접수 · 거절이 확인됨(표시를 지운다) · unknown 답을 못 받음(1분 동안 같은 예약을 다시 내보내지 않는다) */
+export function endSend(id: string, result: 'done' | 'unknown', now: number = Date.now(), store: Store = null): void {
+  const list = readRecent(store, now);
+  writeRecent(result === 'done' ? list.filter((r) => r.id !== id) : list.map((r) => (r.id === id ? { ...r, at: now, s: 'unknown' as const } : r)), store);
+  const clear = () => editTrips((trips) => trips.filter((t) => t.id !== id));
+  if (result === 'done') clear();
+  // 쪽을 옮기면 요청이 끊겨 "모름"이 되는 브라우저가 있다. 곧바로 지우면 다음 쪽이 알리지 못하므로, 이 쪽이 남아 있을 때만 지운다
+  else setTimeout(clear, 1500);
+}
+
+function editTrips(fn: (list: { id: string; at: number; name: string; phone: string | null }[]) => unknown[]): void {
+  try {
+    const saved: unknown = JSON.parse(sessionStorage.getItem(TRIP_KEY) ?? '[]');
+    const list = fn(Array.isArray(saved) ? saved : []);
+    if (list.length) sessionStorage.setItem(TRIP_KEY, JSON.stringify(list));
+    else sessionStorage.removeItem(TRIP_KEY);
+  } catch {
+    // 저장소가 막힌 브라우저: 쪽을 옮기면 알리지 못한다
+  }
+}
+
+/** 같은 예약(센터 · 종류 · 일정 · 학생 이름 · 보호자 연락처)의 결과를 아직 모르는가. 다른 화면 · 다른 탭에서 보낸 것도 본다 */
+export function heldSend(row: InquiryRow, now: number = Date.now(), store: Pick<Storage, 'getItem'> | null = null): 'sending' | 'unknown' | null {
+  const f = flightKey(row);
+  const mine = readRecent(store, now).filter((r) => r.s && r.f === f);
+  if (mine.length === 0) return null;
+  return mine.some((r) => r.s === 'sending' && now - r.at < SEND_MAX_MS) ? 'sending' : 'unknown';
+}
+
+/** 접수됐는지 모를 때의 말 — 다시 보내라고 하지 않는다. 다섯 예약 화면 · 창을 떠난 뒤 알림이 같이 쓴다 */
+export function unknownText(center: SendCenter): string {
+  const name = center.name || '센터';
+  return `예약이 접수됐는지 확인하지 못했습니다. 다시 보내기 전에 ${name}${center.phone ? `(${center.phone})` : ''}${euroRo(name)} 전화해 확인해 주세요.`;
+}
+
+/** 양식의 실패 상자에 "접수됐는지 모름"을 보인다("잠시 후 다시 시도" 줄은 숨김) */
+export function showUnknown(form: HTMLFormElement, center: SendCenter): void {
+  const reason = form.querySelector<HTMLElement>('[data-submit-reason]');
+  const generic = form.querySelector<HTMLElement>('[data-submit-generic]');
+  const box = form.querySelector<HTMLElement>('[data-submit-error]');
+  reason?.replaceChildren(...phoneParts(unknownText(center), center.phone, true));
+  if (reason) reason.hidden = false;
+  if (generic) generic.hidden = true;
+  if (box) {
+    box.hidden = false;
+    box.scrollIntoView({ block: 'center' });
+  }
+}
+
+/**
+ * 내보내기 바로 앞의 문: 같은 예약의 결과를 아직 모르면 보내지 않고 알린다(보내는 중 → 양식 위 안내, 답이 오면 그 결과로 바꿈 · 모름 → 실패 상자).
+ * 보내도 되면 null.
+ */
+export function holdSame(form: HTMLFormElement, row: InquiryRow, center: SendCenter, store: Store): 'sending' | 'unknown' | null {
+  const held = heldSend(row, Date.now(), store);
+  if (held === 'unknown') showUnknown(form, center);
+  if (held !== 'sending') return held;
+  const notice = form.querySelector<HTMLElement>('[data-form-notice]');
+  if (!notice) return held;
+  const say = (text: string) => {
+    notice.textContent = text;
+    notice.hidden = text === '';
+  };
+  say(SUBMIT_NOTICE.checking);
+  const timer = setInterval(() => {
+    // 양식이 사라졌거나 다른 말로 바뀌었으면(다시 누름) 그만 본다
+    if (!form.isConnected || notice.textContent !== SUBMIT_NOTICE.checking) return clearInterval(timer);
+    const now = heldSend(row, Date.now(), store);
+    if (now === 'sending') return;
+    clearInterval(timer);
+    if (now === 'unknown') {
+      say('');
+      showUnknown(form, center);
+    } else say(repeatBlock(row, Date.now(), store) === 'same' ? SUBMIT_NOTICE.earlierOk : SUBMIT_NOTICE.earlierFail);
+  }, 300);
+  return held;
 }
 
 /**
@@ -521,7 +637,7 @@ export function rememberSubmit(row: InquiryRow, now: number = Date.now(), store:
  * spamCheck 에는 막을 때 lastSubmitAt=지금, 보낼 때 null 을 넘긴다.
  */
 export function repeatBlock(row: InquiryRow, now: number = Date.now(), store: Pick<Storage, 'getItem'> | null = null): 'same' | 'many' | null {
-  const list = readRecent(store, now);
+  const list = readRecent(store, now).filter((r) => !r.s);
   const k = submitKey(row);
   if (list.some((r) => r.k === k)) return 'same';
   return list.length >= SIBLING_MAX_PER_MINUTE ? 'many' : null;

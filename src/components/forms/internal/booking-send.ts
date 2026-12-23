@@ -14,7 +14,7 @@ import {
   type InquiryInput,
   type UpcomingEvent,
 } from '../../../lib/booking';
-import { closedDayRejectText, fillWaitMs, rememberSubmit, repeatBlock, showSummary, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows, waitBeforeSend } from '../../../lib/booking-more';
+import { closedDayRejectText, endSend, fillWaitMs, holdSame, rememberSubmit, repeatBlock, showSummary, showUnknown, startSend, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows, waitBeforeSend } from '../../../lib/booking-more';
 import { setNotice, setSending, showResult, storage, value } from './form-client';
 import { phoneParts } from '../../../lib/booking-phone';
 
@@ -47,6 +47,8 @@ export async function sendBooking(c: {
   centerName: string;
   /** 고른 센터 전화 글 — 마지막 자리를 놓친 설명회 신청 안내("방금 마감" + 센터 전화)에 넣는다 */
   centerPhone?: string;
+  /** 고른 센터의 실제 전화(자리표시면 null) — 접수됐는지 모를 때 누를 수 있는 번호 */
+  centerTel?: string | null;
   picked: UpcomingEvent | undefined;
   onRejected: () => void;
 }): Promise<void> {
@@ -89,16 +91,30 @@ export async function sendBooking(c: {
   }
 
   setSending(c.submit, true, '예약 중…');
-  const outcome = await submitInquiry(await loadClient(), row);
+  // 보내는 코드를 못 받으면(회선 끊김) 요청이 나가지 않은 실패로 다룬다
+  const client = await loadClient().catch(() => null);
+  const center = { name: c.centerName, phone: c.centerTel ?? null };
+  // 앞서 보낸 같은 예약의 결과를 아직 모르면 내보내지 않는다(두 번 접수 막기, PR 336 재채점 E1)
+  if (holdSame(form, row, center, store)) {
+    setSending(c.submit, false, '예약 중…');
+    return;
+  }
+  const flight = startSend(row, center, Date.now(), store);
+  const outcome = await submitInquiry(client, row);
+  if (outcome.ok) rememberSubmit(row, Date.now(), store);
+  endSend(flight, outcome.unknown ? 'unknown' : 'done', Date.now(), store);
   setSending(c.submit, false, '예약 중…');
 
   if (outcome.ok) {
-    rememberSubmit(row, Date.now(), store);
     if (result) showSummary(result, summaryRows(row, c.centerName, c.picked ? summaryEvent(c.picked) : null));
     showResult(form, result);
     return;
   }
   console.warn('[BookingForm] 예약 전송 실패:', outcome.error);
+  if (outcome.unknown) {
+    showUnknown(form, center);
+    return;
+  }
   // 설명회 신청을 DB 가 거절함(마감 · 신청 기간 지남 · 비공개 · 다른 센터, docs/06 "설명회 신청 조건"): 까닭을 알리고 목록을 다시 불러온다
   // 정원이 차서 막 닫힌 일정(마지막 자리를 놓침)은 "방금 마감" + 고른 센터 전화(lib/booking eventFullText — 네 예약 화면 같은 글)
   // 진단 테스트 · 상담: 서버가 정기 휴무로 거절함(센터 정보에서 휴무 요일을 바꾼 뒤 사이트 반영 전 — 채점 #269 권고 R2)
