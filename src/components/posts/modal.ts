@@ -19,6 +19,8 @@ import modalCss from './modal.css?inline';
 import { modalKind, modalPath } from './modal-path';
 import { lockScroll, unlockScroll } from '../../lib/scroll-lock';
 import { recordPostView } from '../../lib/post-views';
+import { phoneParts } from '../../lib/booking-phone';
+import type { SendResult } from './reserve';
 
 interface Ui {
   dialog: HTMLDialogElement;
@@ -46,9 +48,31 @@ let nextHref: string | null = null;
 /** 늦게 도착한 글이 새 글을 덮지 않게 */
 let ticket = 0;
 let noteTimer = 0;
-/** 예약 양식에 방문자가 무언가 적거나 골랐는지(닫을 때 "보내지 않았습니다" 알림 — 알려진 한계 L6) */
-let touched = false;
-let toastTimer = 0;
+
+/** 창에 뜬 예약 양식 하나의 사정 — 떠날 때 무엇을 알릴지 정한다(알려진 한계 L6, PR #336 채점 B1) */
+interface Booking {
+  /** 방문자가 무언가 적거나 골랐다(접수되면 지운다) */
+  touched: boolean;
+  /** 요청이 나갔고 아직 답이 없다 */
+  sending: boolean;
+  /** 이 양식으로 접수된 예약이 있다([다른 자녀 예약하기]) */
+  accepted: boolean;
+  /** 보낸 예약이 접수됐는지 모른다 — 그 알림 */
+  doubt: Word | null;
+}
+let booking: Booking | null = null;
+
+/** 예약을 떠난 방문자에게 하는 말. 창이 열려 있으면 창 안 알림 줄, 닫혀 있으면 창 밖 알림에 보인다 */
+interface Word {
+  text: string;
+  phone?: string | null;
+  /** 보이는 시간(ms). 0 이면 다음 말이 올 때까지 */
+  ms: number;
+  /** 다른 창을 열어도 남긴다(보내는 중 · 보낸 결과) */
+  keep: boolean;
+}
+let word: Word | null = null;
+let wordTimer = 0;
 
 const cache = new Map<string, Promise<Document>>();
 
@@ -110,7 +134,7 @@ function build(): Ui {
   const body = el('div', { class: 'pmodal__body', 'data-pmodal-body': '' });
   // 방문자가 직접 적거나 고른 것만 센다(스크립트가 채운 값 · 이벤트는 isTrusted 가 아님)
   const touch = (e: Event) => {
-    if (e.isTrusted && dialog.dataset.view === 'reserve') touched = true;
+    if (e.isTrusted && booking && dialog.dataset.view === 'reserve') booking.touched = true;
   };
   body.addEventListener('input', touch);
   body.addEventListener('change', touch);
@@ -207,25 +231,58 @@ function trapTab(e: KeyboardEvent) {
 }
 
 const UNSENT = '예약을 보내지 않았습니다.';
+const UNSENT_MORE = '이번 예약은 보내지 않았습니다. 앞서 보낸 예약은 접수되었습니다.';
+const SENDING = '예약을 보내고 있습니다. 결과가 나오면 알려 드리겠습니다.';
 
 /**
- * 예약 양식을 떠나는 지금, 방문자가 적은 것을 보내지 않았는가(1223b L6). 적은 것이 없거나 접수를 마쳤으면(양식 숨김) 아니다.
- * 한 번 묻고 나면 적음 표시를 지운다(같은 떠남을 두 번 알리지 않게).
+ * 예약 양식을 떠나는 지금 알릴 말(1223b L6). 적은 것이 없거나 접수를 마쳤으면(양식 숨김) 없다.
+ * 요청이 이미 나갔으면 접수될 수 있으므로 "보내지 않았습니다"라고 하지 않고, 답이 오면(bookingResult) 그 결과를 알린다.
+ * 요청에는 시간 제한(lib/supabase REQUEST_TIMEOUT_MS)이 있어 답은 반드시 온다.
  */
-function leavingUnsent(): boolean {
-  if (!ui) return false;
-  const unsent = touched && ui.dialog.dataset.view === 'reserve' && !!ui.body.querySelector('[data-booking-form]:not([hidden])');
-  touched = false;
-  return unsent;
+function leaveBooking(): Word | null {
+  const b = booking;
+  booking = null;
+  if (!ui || !b) return null;
+  if (b.sending) return { text: SENDING, ms: 0, keep: true };
+  if (b.doubt) return b.doubt;
+  if (!b.touched || !ui.body.querySelector('[data-booking-form]:not([hidden])')) return null;
+  return { text: b.accepted ? UNSENT_MORE : UNSENT, ms: 6000, keep: false };
 }
 
+/** 보낸 예약의 결과. 양식이 아직 창에 있으면 양식이 스스로 보이므로 기억만 하고, 떠났으면 알린다 */
+function bookingResult(b: Booking, r: SendResult): void {
+  b.sending = false;
+  const result: Word = { text: r.text, phone: r.phone, ms: r.state === 'ok' ? 8000 : 15_000, keep: true };
+  if (r.state === 'ok') {
+    b.accepted = true;
+    b.touched = false;
+    b.doubt = null;
+  } else if (r.state === 'unknown') b.doubt = result;
+  if (booking !== b) tell(result);
+}
+
+function tell(next: Word | null) {
+  word = next;
+  window.clearTimeout(wordTimer);
+  drawWord();
+  if (next?.ms) wordTimer = window.setTimeout(() => tell(null), next.ms);
+}
+
+/** 예약 알림을 지금 보이는 자리에 그리고 다른 자리는 비운다(열린 창 밖은 가려지고 화면 읽기 도구도 읽지 않는다) */
+function drawWord() {
+  if (!ui) return;
+  window.clearTimeout(noteTimer);
+  const [on, off] = ui.dialog.open ? [ui.note, ui.toast] : [ui.toast, ui.note];
+  off.replaceChildren();
+  on.replaceChildren(...(word ? phoneParts(word.text, word.phone) : []));
+}
+
+/** 잠깐 하는 말(주소 복사). 끝나면 남아 있는 예약 알림으로 돌아간다 */
 function say(message: string) {
   if (!ui) return;
   window.clearTimeout(noteTimer);
   ui.note.textContent = message;
-  noteTimer = window.setTimeout(() => {
-    if (ui) ui.note.textContent = '';
-  }, 4000);
+  noteTimer = window.setTimeout(drawWord, 4000);
 }
 
 async function share() {
@@ -341,8 +398,12 @@ async function showView(path: string): Promise<void> {
   current = path;
   setStep(null, null);
   const kind = modalKind(path);
-  // 예약 양식에서 [닫기] · 뒤로 가기로 보던 글에 돌아가도(창은 열린 채) 보내지 않았음을 창 안 알림 줄로 알린다(1223b L6)
-  if (leavingUnsent()) say(UNSENT);
+  // 예약 양식에서 [닫기] · 뒤로 가기로 보던 글에 돌아가도(창은 열린 채) 창 안 알림 줄로 알린다(1223b L6). 양식을 새로 열면 "보내지 않았습니다"는 거둔다
+  const left = leaveBooking();
+  if (left) tell(left);
+  else if (kind === 'reserve' && word && !word.keep) tell(null);
+  const b: Booking = { touched: false, sending: false, accepted: false, doubt: null };
+  if (kind === 'reserve') booking = b;
   // 예약 양식에서는 이전 · 다음 · 공유 · 인쇄 단추를 감춘다(modal.css [data-view='reserve'], 채점 #113 권고 1)
   ui.dialog.dataset.view = kind;
   ui.body.setAttribute('aria-busy', 'true');
@@ -366,7 +427,12 @@ async function showView(path: string): Promise<void> {
     const m = await import('./reserve');
     if (mine !== ticket || !ui) return;
     const body = ui.body;
-    const ok = await m.renderReserve(body, path, doc, { pagePath, stillMine: () => mine === ticket });
+    const ok = await m.renderReserve(body, path, doc, {
+      pagePath,
+      stillMine: () => mine === ticket,
+      onSend: () => (b.sending = true),
+      onResult: (r) => bookingResult(b, r),
+    });
     if (mine !== ticket) return;
     if (!ok) {
       location.assign(path);
@@ -449,9 +515,10 @@ export async function openModal(path: string, { push, opener: from = null }: { p
     stopGuard();
     document.documentElement.classList.add('pmodal-lock');
     lockScroll('pmodal');
-    window.clearTimeout(toastTimer);
-    ui.toast.textContent = '';
     ui.dialog.showModal();
+    // 창 밖 알림은 거두되, 보내는 중 · 보낸 결과는 창 안 알림 줄로 옮긴다
+    if (word?.keep) drawWord();
+    else tell(null);
     ui.dialog.querySelector<HTMLElement>('[data-act="close"]')?.focus({ preventScroll: true });
   } else if (from) {
     opener = from;
@@ -477,12 +544,12 @@ export function closeNow(): void {
   ticket += 1;
   // 적던 예약 양식을 보내지 않고 닫으면 알린다 — 전에는 아무 말 없이 보던 글로 돌아가 보냈는지 알 수 없었다(알려진 한계 L6, 채점 #295).
   // 접수가 끝났으면(양식 대신 접수 안내) 알리지 않는다. 보내기 전 기다리는 사이 닫으면 보내지 않으므로(reserve.ts stillMine) 알린다.
-  const unsent = leavingUnsent();
+  // 창 안 알림 줄에 아직 떠 있던 예약 알림은 창 밖 알림으로 옮긴다([닫기]를 빠르게 두 번 — PR #336 채점 D2).
+  const left = leaveBooking() ?? word;
   ui.dialog.close();
   document.documentElement.classList.remove('pmodal-lock');
   unlockScroll('pmodal');
   ui.body.replaceChildren();
-  ui.note.textContent = '';
   document.title = listTitle;
   const openedPath = opener instanceof HTMLAnchorElement ? new URL(opener.href).pathname : '';
   const moved = current && current !== openedPath ? cardFor(current) : null;
@@ -490,12 +557,7 @@ export function closeNow(): void {
   const target = moved ?? (opener && shown(opener) ? opener : null) ?? cardFor(openedPath) ?? (returnHeading && shown(returnHeading) ? returnHeading : null);
   current = '';
   if (target) returnFocus(target, path, returnHeading);
-  if (unsent) {
-    const toast = ui.toast;
-    toast.textContent = UNSENT;
-    window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => (toast.textContent = ''), 6000);
-  }
+  tell(left);
 }
 
 const shown = (node: HTMLElement) => node.isConnected && !node.closest('[hidden], dialog') && node.getClientRects().length > 0;

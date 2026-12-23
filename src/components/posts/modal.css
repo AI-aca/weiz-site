@@ -84,7 +84,7 @@
 
 /*
  * 창을 닫은 뒤 쪽 위 알림(modal.ts closeNow — 적던 예약 양식을 보내지 않고 닫음, 알려진 한계 L6). 휴대폰 아래 막대(--bottombar-h) 위에 겹쳐 두고
- * 6초 뒤 비운다. 비어 있으면 감춘다. 움직임 없음. 누르기를 막지 않는다.
+ * 몇 초 뒤 비운다(보내는 중이면 결과가 올 때까지). 비어 있으면 감춘다. 움직임 없음. 누르기를 막지 않는다.
  */
 .pmodal-toast:empty {
   display: none;
@@ -126,6 +126,12 @@
   font-size: 14px;
   color: var(--c-ink);
   overflow-wrap: anywhere;
+}
+
+/* 예약 알림 속 센터 전화는 줄 끝에서 나뉘지 않게(lib/booking-phone) */
+.pmodal__note .bf-phone,
+.pmodal-toast .bf-phone {
+  white-space: nowrap;
 }
 
 .pmodal__body {
