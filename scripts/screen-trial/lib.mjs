@@ -5,7 +5,7 @@
  * 여기 있는 것:
  *   - 인자(parseArgs): 실제 판은 --live · WEIZ_TRIAL_LIVE=yes · --approval "<승인 문구>" 셋이 다 있어야 한다.
  *   - 부르기 장부(SCREEN_RULES · mayCall · reserve · settle): 부르기 직전 상한만큼 예약해 쓰고 부른 뒤 잰 값으로 고친다(make-from-trial 과 같은 꼴). 한 판 3번 · 흐름마다 1번.
- *   - 요청 판정(fnKind · checkWrite): 어떤 서버 함수 요청이 AI 부르기인지, 어떤 DB 쓰기를 보낼지(임시저장 · 송도 · "[시험]" 제목만).
+ *   - 요청 판정(fnKind · checkRequest): 어떤 서버 함수 요청이 AI 부르기인지, 운영 서버로 가는 요청 가운데 무엇을 보낼지(허락한 것만 — 쓰기는 임시저장 · 송도 · "[시험]" 제목 · 이 판이 만든 글만).
  *   - 가리기(scrub · firstLine): 비밀 값(계정 · 암호 · 토큰 · 키)과 토큰 모양 글자를 모든 출력에서 지운다.
  */
 import { checkApproval } from '../make-from-trial/lib.mjs';
@@ -102,7 +102,7 @@ export function settle(ledger, flow, usd) {
  */
 export function fnKind(name, body) {
   if (name === 'ai-extract') return body && typeof body === 'object' && 'source' in body ? 'ai' : 'probe';
-  if (name === 'ai-write' || name === 'ai-image') return 'ai';
+  if (name === 'ai-write') return 'ai';
   return 'other';
 }
 
@@ -121,59 +121,102 @@ const marked = (t) => typeof t === 'string' && t.trimStart().startsWith(TRIAL_MA
 const no = (why) => ({ ok: false, why, body: null });
 
 /**
- * DB 쓰기(rest/v1) 한 건을 보낼지. 돌려줌 { ok, why, body } — body 가 있으면 그 본문으로 바꿔 보낸다(소식지 제목 머리만).
- * 보내는 것: posts 새 글(임시저장 · 송도 · "[시험]" 제목 — 소식지는 제목 칸이 없어 머리를 붙이고, 달은 trialMonth), 이 판이 만든 글의 고치기(임시저장 그대로) ·
- *   그 글의 post_sources(AI 원본 기록), DB 함수 event_notice_create(임시저장 · 송도 · "[시험]" 제목), 읽기 DB 함수.
- * 그 밖(공개 · 확인 요청 · 지우기 · 다른 표 · 다른 센터 · 다른 DB 함수)은 모두 막는다.
- * made = 이 판이 만든 글 번호 모음(문자열).
+ * 운영 서버(Supabase) 주소로 가는 요청 한 건을 보낼지 — 허락한 것만 통과(PR 329 채점 −2, 총괄 지시 msg_47d6235fe4ec 1번).
+ * 목록(방법 + 길 + 조건)에 없는 것은 모두 막는다. 목록은 세 흐름에서 지금 화면 코드가 실제로 내는 요청을 적어 둔 것이다(가짜 판 요청 기록, 12-23):
+ *   - 로그인(auth): GET /auth/v1/user · POST /auth/v1/token?grant_type=refresh_token(세션 늘리기)만. 정보 바꾸기(PUT) · 나가기 · 그 밖은 막음
+ *   - 읽기(rest GET · HEAD): READ_TABLES 의 표만(읽기 함수는 POST rpc/<READ_RPC>)
+ *   - 쓰기(rest):
+ *       POST posts(?select 만, 끼워 넣기 Prefer resolution 없음, 본문에 id 없음 — 임시저장 · 송도 · "[시험]" 제목, 소식지는 시험 달 · 제목 머리)
+ *       PATCH posts?id=eq.<이 판이 만든 글>(나머지 조건은 eq. · is. 만, or · in 없음 — 상태 임시저장 · 센터 송도 · 소식지 달은 시험 달)
+ *       POST post_sources(?on_conflict=post_id · select 만 — 줄마다 이 판이 만든 글)
+ *       POST rpc/event_notice_create(임시저장 · 송도 · "[시험]" 제목)
+ *   - 서버 함수: POST /functions/v1/ai-extract · ai-write 만(AI 부르기는 장부를 거친다 — gate.mjs)
+ *   - 보관함: 공개 읽기(GET /storage/v1/object/public/…)만
+ *   - 새 창 · 새 탭 · 워커의 요청도 같은 문을 지난다(gate.mjs 가 브라우저 문맥 전체에 건다)
+ * req = { method, path(주소의 길), search(주소의 ? 부분), prefer(머리 값), body(JSON), made(이 판이 만든 글 번호), now }.
+ * 돌려줌 { ok, why, body(바꿔 보낼 본문 | null), kind('fn' — 서버 함수, gate 가 장부로 다룬다 | 'pass') }
  */
-export function checkWrite({ table, method, search, body, made = new Set(), now = new Date() }) {
-  const p = new URLSearchParams(search ?? '');
-  const idEq = (p.get('id') ?? '').replace(/^eq\./, '');
-  if (method === 'GET' || method === 'HEAD') return { ok: true, why: '', body: null };
+export function checkRequest({ method, path, search = '', prefer = '', body = null, made = new Set(), now = new Date() }) {
+  const m = String(method).toUpperCase();
+  const p = new URLSearchParams(search);
+  const keys = [...p.keys()];
+  const pass = { ok: true, why: '', body: null, kind: 'pass' };
+  const onlyKeys = (allowed) => keys.every((k) => allowed.includes(k));
+  if (m === 'OPTIONS') return pass;
+  // 서버 함수
+  const fn = /^\/functions\/v1\/([a-z-]+)$/.exec(path)?.[1];
+  if (fn) {
+    if (m !== 'POST' || !FN_NAMES.includes(fn)) return no(`서버 함수 ${m} ${fn} — 목록 밖`);
+    return { ...pass, kind: 'fn' };
+  }
+  // 로그인
+  if (path.startsWith('/auth/v1/')) {
+    if (m === 'GET' && path === '/auth/v1/user' && keys.length === 0) return pass;
+    if (m === 'POST' && path === '/auth/v1/token' && p.get('grant_type') === 'refresh_token' && keys.length === 1) return pass;
+    return no(`로그인 ${m} ${path} — 목록 밖`);
+  }
+  // 보관함
+  if (path.startsWith('/storage/v1/')) {
+    if ((m === 'GET' || m === 'HEAD') && path.startsWith('/storage/v1/object/public/')) return pass;
+    return no(`보관함 ${m} ${path} — 공개 읽기만`);
+  }
+  const table = /^\/rest\/v1\/([a-z_]+(?:\/[a-z_]+)?)$/.exec(path)?.[1];
+  if (!table) return no(`${m} ${path} — 목록 밖 길`);
+  if (/resolution=/i.test(prefer) && !(table === 'post_sources' && p.get('on_conflict') === 'post_id')) return no(`${table} 끼워 넣기(Prefer ${prefer}) — 막음`);
+  if (m === 'GET' || m === 'HEAD') return READ_TABLES.includes(table) ? pass : no(`${table} 읽기 — 목록 밖 표`);
   const rpc = /^rpc\/(.+)$/.exec(table)?.[1] ?? null;
   if (rpc) {
-    if (READ_RPC.includes(rpc)) return { ok: true, why: '', body: null };
+    if (m !== 'POST' || keys.length) return no(`DB 함수 ${rpc} ${m}${keys.length ? ' 조건' : ''} — 목록 밖`);
+    if (READ_RPC.includes(rpc)) return pass;
     if (rpc !== 'event_notice_create') return no(`DB 함수 ${rpc} 는 시험에서 부르지 않음`);
     const post = body?.p_post ?? {};
     const ev = body?.p_event ?? {};
     if ((body?.p_status ?? 'draft') !== 'draft') return no(`event_notice_create 상태 ${body?.p_status} — 임시저장만`);
     if (post.center_id !== TRIAL_CENTER || ev.center_id !== TRIAL_CENTER) return no(`event_notice_create 센터 ${post.center_id}/${ev.center_id} — ${TRIAL_CENTER} 만`);
     if (!marked(post.title)) return no(`event_notice_create 제목이 "${TRIAL_MARK}"로 시작하지 않음`);
-    return { ok: true, why: '', body: null };
+    return pass;
   }
-  if (table === 'posts') {
-    if (method === 'POST') {
-      if (Array.isArray(body)) return no('posts 여러 줄 넣기');
-      if ((body?.status ?? 'draft') !== 'draft') return no(`posts 상태 ${body?.status} — 임시저장만`);
-      if (body?.center_id !== TRIAL_CENTER) return no(`posts 센터 ${body?.center_id} — ${TRIAL_CENTER} 만`);
-      if (body?.template === 'newsletter') {
-        if (body.newsletter_month !== `${trialMonth(now)}-01`) return no(`소식지 달 ${body.newsletter_month} — 시험 달 ${trialMonth(now)}-01 만`);
-        return { ok: true, why: '', body: marked(body.title) ? null : { ...body, title: `${TRIAL_MARK} ${body.title ?? ''}`.trim() } };
-      }
-      if (!marked(body?.title)) return no(`posts 제목이 "${TRIAL_MARK}"로 시작하지 않음`);
-      return { ok: true, why: '', body: null };
+  if (table === 'posts' && m === 'POST') {
+    if (!onlyKeys(['select'])) return no(`posts 새 글 조건 ${keys.join(',')} — select 만`);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return no('posts 여러 줄 · 빈 본문 넣기');
+    if ('id' in body) return no('posts 새 글에 글 번호(id) — 남의 줄을 덮을 수 있어 막음');
+    if ((body.status ?? 'draft') !== 'draft') return no(`posts 상태 ${body.status} — 임시저장만`);
+    if (body.center_id !== TRIAL_CENTER) return no(`posts 센터 ${body.center_id} — ${TRIAL_CENTER} 만`);
+    if (body.template === 'newsletter') {
+      if (body.newsletter_month !== `${trialMonth(now)}-01`) return no(`소식지 달 ${body.newsletter_month} — 시험 달 ${trialMonth(now)}-01 만`);
+      return { ...pass, body: marked(body.title) ? null : { ...body, title: `${TRIAL_MARK} ${body.title ?? ''}`.trim() } };
     }
-    if (method === 'PATCH') {
-      if (!made.has(idEq)) return no(`이 판이 만들지 않은 글(${idEq || '번호 없음'}) 고치기`);
-      if (body?.status !== undefined && body.status !== 'draft') return no(`posts 상태 ${body.status} — 임시저장만`);
-      if (body?.center_id !== undefined && body.center_id !== TRIAL_CENTER) return no(`posts 센터 ${body.center_id}`);
-      if (body?.title !== undefined && !marked(body.title)) {
-        if (body?.template === 'newsletter' || body?.newsletter_month) return { ok: true, why: '', body: { ...body, title: `${TRIAL_MARK} ${body.title ?? ''}`.trim() } };
-        return no(`posts 제목이 "${TRIAL_MARK}"로 시작하지 않음`);
-      }
-      return { ok: true, why: '', body: null };
-    }
-    return no(`posts ${method} — 지우기 등은 막음`);
+    if (!marked(body.title)) return no(`posts 제목이 "${TRIAL_MARK}"로 시작하지 않음`);
+    return pass;
   }
-  if (table === 'post_sources') {
-    if (method !== 'POST' && method !== 'PATCH') return no(`post_sources ${method}`);
+  if (table === 'posts' && m === 'PATCH') {
+    const id = /^eq\.(\d+)$/.exec(p.get('id') ?? '')?.[1];
+    if (!id || p.getAll('id').length !== 1 || !made.has(id)) return no(`이 판이 만들지 않은 글(${p.get('id') ?? '번호 없음'}) 고치기`);
+    if (!keys.every((k) => k === 'select' || (!['or', 'and', 'not'].includes(k) && p.getAll(k).every((v) => /^(eq|is)\./.test(v))))) return no(`posts 고치기 조건 ${keys.join(',')} — eq. · is. 만`);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return no('posts 고치기 본문');
+    if ('id' in body) return no('posts 글 번호 바꾸기');
+    if (body.status !== undefined && body.status !== 'draft') return no(`posts 상태 ${body.status} — 임시저장만`);
+    if (body.center_id !== undefined && body.center_id !== TRIAL_CENTER) return no(`posts 센터 ${body.center_id}`);
+    if (body.newsletter_month !== undefined && body.newsletter_month !== null && body.newsletter_month !== `${trialMonth(now)}-01`) return no(`소식지 달 ${body.newsletter_month} — 시험 달만`);
+    if (body.title !== undefined && !marked(body.title)) {
+      if (body.template === 'newsletter' || body.newsletter_month) return { ...pass, body: { ...body, title: `${TRIAL_MARK} ${body.title ?? ''}`.trim() } };
+      return no(`posts 제목이 "${TRIAL_MARK}"로 시작하지 않음`);
+    }
+    return pass;
+  }
+  if (table === 'post_sources' && m === 'POST') {
+    if (!onlyKeys(['on_conflict', 'select', 'columns']) || (p.has('on_conflict') && p.get('on_conflict') !== 'post_id')) return no(`post_sources 조건 ${keys.join(',')}`);
     const rows = Array.isArray(body) ? body : [body];
-    if (!rows.every((r) => r && made.has(String(r.post_id)))) return no('이 판이 만들지 않은 글의 post_sources');
-    return { ok: true, why: '', body: null };
+    if (!rows.length || !rows.every((r) => r && typeof r === 'object' && !('id' in r) && made.has(String(r.post_id)))) return no('이 판이 만들지 않은 글의 post_sources');
+    return pass;
   }
-  return no(`${table} ${method} — 시험에서 쓰지 않는 표`);
+  return no(`${table} ${m} — 목록 밖`);
 }
+
+/** 서버 함수 목록(이 밖은 막음 — 계정 · AI 그림 등) */
+export const FN_NAMES = Object.freeze(['ai-extract', 'ai-write']);
+/** 읽어도 되는 표(세 흐름의 화면이 읽는 것 — 가짜 판 요청 기록) */
+export const READ_TABLES = Object.freeze(['admin_centers', 'admins', 'ai_limits', 'ai_runs', 'centers', 'events', 'posts', 'post_sources']);
 
 // ── 가리기 ─────────────────────────────────────────────
 

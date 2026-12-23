@@ -32,7 +32,7 @@ const text = async (loc) => ((await loc.count()) ? ((await loc.first().innerText
  * files.f6 / files.f14 = { rel, bytes, name } (그림 막이를 지난 것만 올린다)
  */
 export function recorder(ctx, flow) {
-  const rec = { flow, title: FLOW_TITLES[flow], outcome: '시작 안 함', shown: '', error: '', text: '', draft: null, steps: [], requests: [], progress: [] };
+  const rec = { flow, title: FLOW_TITLES[flow], outcome: '시작 안 함', shown: '', error: '', text: '', draft: null, steps: [], requests: [], progress: [], asked: [] };
   let n = 0;
   rec.step = async (what, { shot = true } = {}) => {
     n += 1;
@@ -82,9 +82,33 @@ async function waitAi(ctx, rec, { progress, done, error, label }) {
   }
 }
 
-/** 자료로 만들기 ③ → ④: 노란 칸 [맞음] 모두 · 빠진 칸은 [나중에 넣기] · [다음] */
+/** 답하지 않은 사람 이름 물음 줄의 [이름이 아닙니다](ai-ask.ts askBox — 자료로 만들기 ③ · 글 만들기 AI 결과 같은 상자) */
+export const ASK_NO = '[data-ai-ask] [data-ai-ask-answer=""] [data-action="ask-no"]';
+
+/**
+ * 사람 이름 물음에 [이름이 아닙니다]로 답한다 — 시험 자료(F6 · F14 · 고정 메모)에는 실제 이름이 없다(총괄 지시 msg_e2baf4a4d202 5).
+ * 답하지 않으면 [이어서 글 만들기] · [다음]이 눌리지 않는다. 물은 낱말은 rec.asked 와 걸음에 남긴다(가짜 이름 판단은 사람이 보고서로 다시 본다).
+ */
+async function answerNotNames(ctx, rec, where) {
+  const { page } = ctx;
+  const words = [];
+  for (let i = 0; i < 30; i++) {
+    const b = page.locator(ASK_NO).first();
+    if (!(await visible(b))) break;
+    const w = await b.locator('xpath=ancestor::li[1]//strong').first().textContent().catch(() => '');
+    await b.click();
+    words.push(scrub(String(w ?? '').trim().replace(/^"|"$/g, ''), ctx.secrets));
+    await page.waitForTimeout(100);
+  }
+  if (!words.length) return;
+  rec.asked.push(...words.map((word) => ({ where, word })));
+  await rec.step(`${where} 사람 이름 물음 ${words.length}개(${words.join(' · ')}) → 모두 [이름이 아닙니다]`);
+}
+
+/** 자료로 만들기 ③ → ④: 이름 물음 [이름이 아닙니다] · 노란 칸 [맞음] 모두 · 빠진 칸은 [나중에 넣기] · [다음] */
 async function checkToWrite(ctx, rec) {
   const { page } = ctx;
+  await answerNotNames(ctx, rec, '③');
   for (let i = 0; i < 40 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
   if (await visible(page.locator('[data-mf-missing-later]'))) await page.locator('[data-mf-missing-later]').click();
   await rec.step('③ 노란 칸 [맞음] 모두 · 빠진 칸 [나중에 넣기]');
@@ -95,16 +119,30 @@ async function checkToWrite(ctx, rec) {
 /** 저장이 막혔을 때 보이는 글: 아래 오류 줄 · 칸 아래 오류 */
 const SAVE_ERROR = '[data-post-error]:not([hidden]):not(:empty), [data-field-error]:not([hidden]):not(:empty), [data-fact-error]:not([hidden]):not(:empty), .adm-field__error:not([hidden]):not(:empty)';
 
-/** 글 만들기 [임시저장] → 주소 ?id= (저장됨) 또는 막힘(오류 줄 · 칸 오류) */
+/** 보이는 오류 글(SAVE_ERROR) 목록 */
+const errorTexts = (page) => page.locator(SAVE_ERROR).allInnerTexts().then((a) => a.map((t) => t.trim()).filter(Boolean)).catch(() => []);
+
+/**
+ * 글 만들기 [임시저장] → 주소 ?id= (저장됨) 또는 막힘(누른 뒤 새로 뜬 오류 줄 · 칸 오류).
+ * 누르기 전부터 보이던 칸 알림(개강반 [나중에 넣기] 뒤 "대상 학년: 비어 있습니다" — 임시저장은 된다)은 막힘으로 보지 않는다(실제 판 12-23 흐름 b: posts 201 인데 막힘으로 적음).
+ * 30초 안에 저장도 새 오류도 없으면: 오류가 보이면 막힘, 아니면 답 없음.
+ */
 async function saveDraft(ctx, rec) {
   const { page } = ctx;
+  const before = await errorTexts(page);
   await page.locator('[data-action="draft"]').first().click();
   const r = await Promise.race([
     // 저장되면 주소가 ?id=<글 번호> 로 바뀐다(history.replaceState — 쪽 다시 읽기 없음)
     page.waitForFunction(() => /[?&]id=\d+/.test(location.search), null, { timeout: 30_000 }).then(() => 'saved'),
-    // 막힘: 아래 오류 줄 또는 칸 아래 오류(필수 칸 — 예: 설명회 일시)
-    page.locator(SAVE_ERROR).first().waitFor({ timeout: 30_000 }).then(() => 'error'),
-  ]).catch(() => 'timeout');
+    // 막힘: 누른 뒤 새로 뜬 아래 오류 줄 또는 칸 아래 오류(필수 칸 — 예: 설명회 일시)
+    page
+      .waitForFunction(
+        ([sel, old]) => [...document.querySelectorAll(sel)].some((el) => el.offsetParent !== null && el.innerText.trim() && !old.includes(el.innerText.trim())),
+        [SAVE_ERROR, before],
+        { timeout: 30_000 },
+      )
+      .then(() => 'error'),
+  ]).catch(async () => ((await errorTexts(page)).length ? 'error' : 'timeout'));
   if (r === 'saved') {
     // 저장 뒤 AI 원본 기록(post_sources)까지 보낸 다음에 "임시저장했습니다" 알림이 뜬다 — 그때까지 기다리고, 보낸 요청이 다 끝나게 잠깐 더
     await page.locator('[data-admin-toast]', { hasText: '임시저장했습니다' }).waitFor({ timeout: 30_000 }).catch(() => {});
@@ -113,9 +151,10 @@ async function saveDraft(ctx, rec) {
   const id = /[?&]id=(\d+)/.exec(page.url())?.[1] ?? null;
   // 제목: 문지기가 보낸 값(소식지는 제목 칸이 없다)
   if (r === 'saved') rec.draft = { id, title: scrub(rec.sentTitle ?? '', ctx.secrets) };
-  const why = r === 'error' ? (await page.locator(SAVE_ERROR).allInnerTexts()).map((t) => t.trim()).filter(Boolean).join(' / ') : '';
-  if (why) rec.shown = scrub(why, ctx.secrets).slice(0, 300);
-  await rec.step(r === 'saved' ? `[임시저장] → 글 ${id}` : `[임시저장] → ${r === 'error' ? `막힘: ${scrub(why, ctx.secrets)}` : '30초 안에 답 없음'}`);
+  const why = (await errorTexts(page)).join(' / ');
+  if (why && r === 'error') rec.shown = scrub(why, ctx.secrets).slice(0, 300);
+  // 저장됐어도 남은 칸 알림(확인 요청 · 공개 전에 채울 칸)은 걸음 줄에 함께 적는다
+  await rec.step(r === 'saved' ? `[임시저장] → 글 ${id}${why ? ` · 남은 칸 알림: ${scrub(why, ctx.secrets)}` : ''}` : `[임시저장] → ${r === 'error' ? `막힘: ${scrub(why, ctx.secrets)}` : '30초 안에 답 없음'}`);
   return r;
 }
 
@@ -217,6 +256,7 @@ export async function flowC(ctx, rec) {
   rec.text = scrub(await text(page.locator('[data-ai-result]')), ctx.secrets).slice(0, 3000);
   rec.shown = `결과 ${result}`;
   await rec.step(`[AI 로 글 만들기] → 결과 보임(${result})`);
+  await answerNotNames(ctx, rec, 'AI 가 쓴 글');
   if (result !== 'passed') {
     rec.outcome = `결과 ${result} — 임시저장 안 함`;
     return rec;

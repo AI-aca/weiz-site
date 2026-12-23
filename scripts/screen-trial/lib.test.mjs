@@ -41,44 +41,87 @@ test('장부: 흐름마다 1번 · 한 판 3번 · 누적 멈춤 값, 예약 뒤
   assert.throws(() => L.checkLedger({ spent: 0, runs: [{ calls: 'x' }] }));
 });
 
-test('요청 종류: 판 확인(빈 본문)은 AI 아님, 자료 읽기 · 글 만들기 · 그림은 AI, 그 밖 함수는 막을 것', () => {
+test('요청 종류: 판 확인(빈 본문)은 AI 아님, 자료 읽기 · 글 만들기는 AI, 그 밖 함수는 막을 것', () => {
   assert.equal(L.fnKind('ai-extract', {}), 'probe');
   assert.equal(L.fnKind('ai-extract', { source: 'image' }), 'ai');
   assert.equal(L.fnKind('ai-write', {}), 'ai');
-  assert.equal(L.fnKind('ai-image', {}), 'ai');
   assert.equal(L.fnKind('invite-admin', { action: 'x' }), 'other');
 });
 
-test('DB 쓰기: 송도 · 임시저장 · "[시험]" 제목만 — 공개 · 확인 요청 · 다른 센터 · 지우기 · 다른 표는 막음', () => {
+test('허락한 것만 통과(PR 329 채점 −2): 세 흐름이 내는 요청은 지나가고, 목록 밖(끼워 넣기 · graphql · 로그인 바꾸기 · 남의 줄 · 다른 함수 · 다른 표)은 막는다', () => {
+  assert.equal(typeof L.checkRequest, 'function', 'checkRequest 없음');
   const now = new Date('2026-12-23T03:00:00Z');
-  const W = (table, method, body, search = '', made = new Set()) => L.checkWrite({ table, method, body, search, made, now });
-  assert.equal(L.trialMonth(now), '2027-12');
-  assert.equal(W('posts', 'POST', { status: 'draft', center_id: 'songdo', title: '[시험] 공지' }).ok, true);
-  assert.match(W('posts', 'POST', { status: 'published', center_id: 'songdo', title: '[시험] 공지' }).why, /임시저장만/);
-  assert.match(W('posts', 'POST', { status: 'pending', center_id: 'songdo', title: '[시험] 공지' }).why, /임시저장만/);
-  assert.match(W('posts', 'POST', { status: 'draft', center_id: 'cheongna', title: '[시험] 공지' }).why, /songdo 만/);
-  assert.match(W('posts', 'POST', { status: 'draft', center_id: 'songdo', title: '겨울 공지' }).why, /\[시험\]/);
-  // 소식지: 제목 칸이 없어 머리를 붙여 보낸다 · 달은 시험 달만
-  const nl = W('posts', 'POST', { status: 'draft', center_id: 'songdo', template: 'newsletter', title: '2027년 12월 소식지', newsletter_month: '2027-12-01' });
-  assert.equal(nl.body.title, '[시험] 2027년 12월 소식지');
-  assert.match(W('posts', 'POST', { status: 'draft', center_id: 'songdo', template: 'newsletter', title: 'x', newsletter_month: '2027-02-01' }).why, /시험 달 2027-12-01 만/);
-  // 고치기 · 원본 기록은 이 판이 만든 글만
   const made = new Set(['501']);
-  assert.equal(W('posts', 'PATCH', { status: 'draft', title: '[시험] 고침' }, '?id=eq.501', made).ok, true);
-  assert.match(W('posts', 'PATCH', { status: 'draft' }, '?id=eq.77', made).why, /만들지 않은 글/);
-  assert.match(W('posts', 'PATCH', { status: 'pending' }, '?id=eq.501', made).why, /임시저장만/);
-  assert.match(W('posts', 'DELETE', null, '?id=eq.501', made).why, /막음/);
-  assert.equal(W('post_sources', 'POST', { post_id: 501 }, '', made).ok, true);
-  assert.equal(W('post_sources', 'POST', { post_id: 9 }, '', made).ok, false);
-  // DB 함수: 설명회 안내 만들기만(임시저장 · 송도 · "[시험]"), 읽기 함수는 보냄, 나머지 막음
-  const ev = (o = {}) => ({ p_status: 'draft', p_post: { center_id: 'songdo', title: '[시험] 특강' }, p_event: { center_id: 'songdo' }, ...o });
-  assert.equal(W('rpc/event_notice_create', 'POST', ev()).ok, true);
-  assert.match(W('rpc/event_notice_create', 'POST', ev({ p_status: 'published' })).why, /임시저장만/);
-  assert.match(W('rpc/event_notice_create', 'POST', ev({ p_event: { center_id: 'gimpo' } })).why, /songdo 만/);
-  assert.match(W('rpc/event_notice_set_status', 'POST', { p_action: 'publish' }).why, /부르지 않음/);
-  assert.equal(W('rpc/media_referenced', 'POST', {}).ok, true);
-  assert.match(W('inquiries', 'POST', {}).why, /쓰지 않는 표/);
-  assert.equal(W('posts', 'GET', null).ok, true);
+  const R = (method, url, body = null, prefer = '') => {
+    const u = new URL(url, 'https://x.supabase.co');
+    return L.checkRequest({ method, path: u.pathname, search: u.search, prefer, body, made, now });
+  };
+  assert.equal(L.trialMonth(now), '2027-12');
+  const draft = { status: 'draft', center_id: 'songdo', title: '[시험] 공지' };
+  // 세 흐름이 실제로 내는 요청(가짜 판 요청 기록 12-23)
+  for (const [m, u, b, pf] of [
+    ['GET', '/rest/v1/admins?select=*&id=eq.u'],
+    ['GET', '/rest/v1/admin_centers?select=center_id&admin_id=eq.u'],
+    ['GET', '/rest/v1/ai_limits?select=*&id=eq.1'],
+    ['GET', '/rest/v1/ai_runs?select=id&user_id=eq.u&order=created_at.desc&limit=1'],
+    ['GET', '/rest/v1/centers?select=*&order=sort_order'],
+    ['GET', '/rest/v1/events?select=id&limit=1'],
+    ['HEAD', '/rest/v1/posts?select=id'],
+    ['GET', '/rest/v1/posts?select=id&template=eq.newsletter&center_id=eq.songdo&newsletter_month=eq.2027-12-01'],
+    ['POST', '/rest/v1/posts?select=*', draft, 'return=representation'],
+    ['POST', '/rest/v1/post_sources?on_conflict=post_id', { post_id: 501, input: {} }, 'resolution=merge-duplicates'],
+    ['POST', '/rest/v1/rpc/event_notice_create', { p_status: 'draft', p_post: { center_id: 'songdo', title: '[시험] 특강' }, p_event: { center_id: 'songdo' } }],
+    ['POST', '/functions/v1/ai-extract', {}],
+    ['POST', '/functions/v1/ai-write', {}],
+    ['GET', '/auth/v1/user'],
+    ['POST', '/auth/v1/token?grant_type=refresh_token', { refresh_token: 'x' }],
+    ['GET', '/storage/v1/object/public/media/songdo/a.webp'],
+    ['PATCH', '/rest/v1/posts?id=eq.501&updated_at=eq.2026-12-23T00:00:00Z&select=*', { status: 'draft', title: '[시험] 고침' }],
+  ]) assert.equal(R(m, u, b, pf).ok, true, `${m} ${u}: ${R(m, u, b, pf).why}`);
+  assert.equal(R('POST', '/functions/v1/ai-write', {}).kind, 'fn');
+  // 채점 gatebreak ①~④ · W1 과 이웃
+  for (const [m, u, b, pf, why] of [
+    ['POST', '/rest/v1/posts?select=*', { ...draft, id: 42 }, 'resolution=merge-duplicates', /끼워 넣기/],
+    ['POST', '/rest/v1/posts?on_conflict=id', { ...draft, id: 42 }, '', /select 만/],
+    ['POST', '/rest/v1/posts?select=*', { ...draft, id: 42 }, 'return=representation', /글 번호\(id\)/],
+    ['POST', '/graphql/v1', { query: 'mutation' }, '', /목록 밖 길/],
+    ['PUT', '/auth/v1/user', { email: 'x@y' }, '', /로그인 PUT/],
+    ['POST', '/auth/v1/logout', null, '', /로그인 POST/],
+    ['POST', '/auth/v1/token?grant_type=password', {}, '', /로그인 POST/],
+    ['PATCH', '/rest/v1/posts?id=eq.501', { newsletter_month: '2026-12-01' }, '', /시험 달만/],
+    ['PATCH', '/rest/v1/posts?id=eq.42', { status: 'draft' }, '', /만들지 않은 글/],
+    ['PATCH', '/rest/v1/posts?id=in.(501,42)', { status: 'draft' }, '', /만들지 않은 글/],
+    ['PATCH', '/rest/v1/posts?id=eq.501&or=(id.eq.42)', { status: 'draft' }, '', /eq\. · is\. 만/],
+    ['PATCH', '/rest/v1/posts?center_id=eq.songdo', { status: 'draft' }, '', /만들지 않은 글/],
+    ['PATCH', '/rest/v1/posts?id=eq.501', { status: 'pending' }, '', /임시저장만/],
+    ['PATCH', '/rest/v1/posts?id=eq.501', { id: 42 }, '', /글 번호 바꾸기/],
+    ['DELETE', '/rest/v1/posts?id=eq.501', null, '', /목록 밖/],
+    ['PUT', '/rest/v1/posts?id=eq.501', draft, '', /목록 밖/],
+    ['POST', '/rest/v1/posts?select=*', { ...draft, status: 'published' }, '', /임시저장만/],
+    ['POST', '/rest/v1/posts?select=*', { ...draft, center_id: 'cheongna' }, '', /songdo 만/],
+    ['POST', '/rest/v1/posts?select=*', { ...draft, title: '겨울 공지' }, '', /\[시험\]/],
+    ['POST', '/rest/v1/posts?select=*', [draft, draft], '', /여러 줄/],
+    ['POST', '/rest/v1/posts?select=*', { ...draft, template: 'newsletter', newsletter_month: '2027-02-01' }, '', /시험 달 2027-12-01 만/],
+    ['POST', '/rest/v1/post_sources?on_conflict=post_id', { post_id: 42 }, 'resolution=merge-duplicates', /만들지 않은 글/],
+    ['POST', '/rest/v1/post_sources?on_conflict=id', { post_id: 501 }, 'resolution=merge-duplicates', /끼워 넣기/],
+    ['DELETE', '/rest/v1/post_sources?post_id=eq.501', null, '', /목록 밖/],
+    ['POST', '/rest/v1/inquiries', {}, '', /목록 밖/],
+    ['GET', '/rest/v1/inquiries?select=*', null, '', /목록 밖 표/],
+    ['POST', '/rest/v1/rpc/event_notice_set_status', { p_action: 'publish' }, '', /부르지 않음/],
+    ['POST', '/rest/v1/rpc/event_notice_create', { p_status: 'published', p_post: { center_id: 'songdo', title: '[시험] x' }, p_event: { center_id: 'songdo' } }, '', /임시저장만/],
+    ['POST', '/rest/v1/RPC/event_notice_create', {}, '', /목록 밖 길/],
+    ['POST', '/functions/v1/ai-image', {}, '', /목록 밖/],
+    ['POST', '/functions/v1/invite-admin', {}, '', /목록 밖/],
+    ['GET', '/functions/v1/ai-write', null, '', /목록 밖/],
+    ['POST', '/storage/v1/object/media/songdo/a.webp', null, '', /공개 읽기만/],
+    ['DELETE', '/storage/v1/object/media', null, '', /공개 읽기만/],
+  ]) {
+    const r = R(m, u, b, pf);
+    assert.equal(r.ok, false, `${m} ${u} 가 지나감`);
+    assert.match(r.why, why, `${m} ${u}: ${r.why}`);
+  }
+  // 소식지: 제목 칸이 없어 머리를 붙여 보낸다
+  assert.equal(R('POST', '/rest/v1/posts?select=*', { ...draft, template: 'newsletter', title: '2027년 12월 소식지', newsletter_month: '2027-12-01' }).body.title, '[시험] 2027년 12월 소식지');
 });
 
 test('가리기: 계정 · 암호 · 토큰 · 키 값과 토큰 모양 글자를 지우고, 오류는 첫 줄만', () => {
