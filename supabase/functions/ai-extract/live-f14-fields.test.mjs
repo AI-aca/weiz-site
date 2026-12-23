@@ -27,6 +27,11 @@ test('대상: 근거 글과 어긋난 값은 그대로 비운다', () => {
   for (const v of ['초5~중2', '초4~중1', '중1~초5', '초5~중1 학부모']) {
     assert.deepEqual(got('text', v, '초5 ~ 중1'), ['', 'empty', 'mismatch'], v);
   }
+  // 잘린 값(PR 339 채점 −1): 낱말 가운데에서 끊김 · 범위 기호로 끝남 · 기호뿐
+  for (const v of ['초5~중', '5~중1', '초5~', '~중1', '-', '~']) for (const ctx of [MIXED, IMAGE]) assert.deepEqual(got('text', v, '대상: 초5 ~ 중1'.slice(4), ctx).slice(0, 2), ['', 'empty'], v);
+  assert.deepEqual(got('text', '중1~중2', '예비중1 ~ 중2'), ['', 'empty', 'mismatch']);
+  // 숫자 뒤에 붙은 말은 끊어도 된다
+  assert.deepEqual(got('text', '초5~중1', '초5 ~ 중1까지'), ['초5 ~ 중1', 'check', null]);
   // 숫자 가운데에서 끊긴 값
   assert.deepEqual(got('text', '3~1', '3 ~ 12층'), ['', 'empty', 'mismatch']);
 });

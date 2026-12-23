@@ -455,18 +455,25 @@ const RANGE_MARK = /[~〜∼～–—-]/u;
 
 /**
  * 글자 칸 값이 quote 와 빈칸 · 범위 기호만 다를 때("초5~중1" ↔ "초5 ~ 중1" — 실제 시험 12-23 밤 F14 대상) quote 안의 그 글자 그대로를 돌려준다.
- * 나머지 글자는 차례까지 모두 같아야 하고, 숫자 가운데에서 끊기면("중1" ↔ "중12") 받지 않는다. 아니면 null(지금처럼 비움).
+ * 나머지 글자는 차례까지 모두 같아야 한다. 잘린 값은 받지 않는다: 낱말 가운데에서 시작 · 끝남("초5~중" ↔ "중1" · "중1" ↔ "중12"), 범위 기호로 시작 · 끝남("초5~" · "-").
+ * 숫자 뒤에 붙은 말("중1까지" · "중1학생")은 끊어도 된다. 아니면 null(지금처럼 비움).
  */
 function sameTextInQuote(value: string, quote: string): string | null {
   const plain = (s: string) => [...s].map((c, i) => ({ c: RANGE_MARK.test(c) ? '~' : c, i })).filter((x) => !/\s/u.test(x.c));
   const q = plain(quote);
   const v = plain(value).map((x) => x.c);
-  if (!v.length) return null;
-  const digit = (c: string | undefined) => c !== undefined && /\d/.test(c);
+  if (!v.length || v[0] === '~' || v[v.length - 1] === '~') return null;
+  const all = [...quote];
+  const word = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+  const digit = (c: string | undefined) => c !== undefined && /\p{N}/u.test(c);
   for (let k = 0; k + v.length <= q.length; k += 1) {
     if (!v.every((c, j) => q[k + j].c === c)) continue;
-    if ((digit(v[0]) && digit(q[k - 1]?.c)) || (digit(v[v.length - 1]) && digit(q[k + v.length]?.c))) continue;
-    return [...quote].slice(q[k].i, q[k + v.length - 1].i + 1).join('');
+    const from = q[k].i;
+    const to = q[k + v.length - 1].i;
+    const [before, after] = [all[from - 1], all[to + 1]];
+    if (word(all[from]) && word(before)) continue;
+    if (word(all[to]) && word(after) && !(digit(all[to]) && !digit(after))) continue;
+    return all.slice(from, to + 1).join('');
   }
   return null;
 }
@@ -521,6 +528,8 @@ export function checkField(kind: FieldKind, claim: unknown, ctx: Pick<VerifyCont
     const filled = yearlessDate(kind, quote, given, ctx.base);
     if (filled) r = checkClaim(memo, CLAIM_FIELD[kind], { value: filled, quote }, { base: ctx.base });
   }
+  // 대상 · 장소에 기호만("~" · "-") 온 값은 근거 글에 있어도 값이 아니다
+  if (kind === 'text' && r.ok && !/[\p{L}\p{N}]/u.test(String(r.value))) return blankOf(kind, 'mismatch', quote);
   // 대상 · 장소: 빈칸 · 범위 기호만 다르면 quote 의 글자 그대로를 값으로(일정 이름 · 반 이름은 그대로)
   if (!r.ok && r.problem === 'mismatch' && kind === 'text') {
     const same = sameTextInQuote(given, quote);
