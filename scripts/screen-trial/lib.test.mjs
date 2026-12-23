@@ -181,3 +181,14 @@ test('가림 순서(PR 333 채점 −1): 먼저 가리고 그다음 자른다 �
   assert.equal(L.clip('가나다라', 2), '가나…');
   assert.equal(L.clip('가나', 2), '가나');
 });
+
+test('기호 번호(PR 334 채점 −1): 가림 표시 "[가림]" · "[메일]" · "[전화]" 의 대괄호는 기호로 세지 않고, 가린 값 속 기호도 세지 않는다 — 원문의 가림 밖 기호만', () => {
+  const secret = 'sk_live_9f8e7d6c5b4a';
+  const quote = `대상: 초5～중1 · token=${secret} · 문의 parent.kim@example.com · 010-1234-5678 · [본관] 2층`;
+  const [b] = L.blankedOf({ blanked: [{ where: 'facts.event.target', problem: 'mismatch' }], extracted: { facts: { event: { target: { value: '', quote } } } } }, [secret]);
+  assert.ok(b.quote.includes('[가림]') && b.quote.includes('[메일]') && b.quote.includes('[전화]'), b.quote);
+  // 원문에 있는 기호: ":" "～" "·" "=" "[" "]"(본관) — 가린 값 속 "_" "@" "." "-" 는 없어야
+  assert.deepEqual(b.marks, [': U+003A', '～ U+FF5E', '· U+00B7', '= U+003D', '[ U+005B', '] U+005D']);
+  const [c] = L.blankedOf({ blanked: [{ where: 'facts.event.target', problem: 'mismatch' }], extracted: { facts: { event: { target: { value: '', quote: `대상 초5 token=${secret} 끝` } } } } }, [secret]);
+  assert.deepEqual(c.marks, ['= U+003D'], '가림 표시의 대괄호가 기호로 섞임');
+});

@@ -9,6 +9,7 @@
  *   센터 칸이 체크 상자 묶음이 되어 센터 관리자에게 센터를 여러 곳 준다. 묶음이 없는 DB 는 지금처럼 센터 1곳만 고르는 칸.
  * DB 값은 owner / manager 그대로, 화면 표기만 "총괄 관리자" / "센터 관리자"(../accounts.ts roleLabel).
  */
+import { centerLabel } from '../my-centers';
 import {
   type AccountList,
   type AccountRow,
@@ -48,7 +49,7 @@ function centerBoxes(ctx: AdminContext, init: readonly string[], prefix: string)
     'fieldset',
     { class: 'adm-fieldset', 'aria-labelledby': legendId, 'data-acc-centers': '' },
     h('legend', { id: legendId }, '맡을 센터(센터 관리자만, 여러 곳 고를 수 있음)', REQ()),
-    ctx.centers.map((c, i) => h('label', { class: 'adm-check' }, boxes[i], c.name)),
+    ctx.centers.map((c, i) => h('label', { class: 'adm-check' }, boxes[i], centerLabel(c))),
   );
   return {
     box,
@@ -109,7 +110,7 @@ function roleCenterSingle(ctx: AdminContext, init: { role: 'owner' | 'manager'; 
     'select',
     { id: centerId, class: 'adm-input' },
     h('option', { value: '' }, '센터를 고르세요'),
-    ctx.centers.map((c) => h('option', { value: c.id }, c.name)),
+    ctx.centers.map((c) => h('option', { value: c.id }, centerLabel(c))),
   );
   center.value = init.center_id ?? '';
   const sync = () => {

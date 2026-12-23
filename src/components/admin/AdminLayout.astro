@@ -525,6 +525,11 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     margin-bottom: 16px;
   }
 
+  /* 수정 요청 비교 화면의 [← 확인 대기 목록]: 아래 꼬리표 줄과 붙어 있었다(관리자 화면 걷기 12-23 2-8, 360) */
+  .adm-er-back {
+    margin-bottom: 12px;
+  }
+
   .adm-post-state {
     display: flex;
     flex-wrap: wrap;
@@ -2429,6 +2434,16 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
       flex: 1 1 420px;
     }
 
+    /* 찾기 칸은 한 줄 전체(도움말이 160px 칸에 7줄로 눌렸다 — 관리자 화면 걷기 12-23 2-2). 입력 칸 · 도움말은 읽기 좋은 폭까지 */
+    .adm-res-tools > .adm-res-find {
+      flex: 1 1 100%;
+    }
+
+    .adm-res-find > .adm-input,
+    .adm-res-find > .adm-help {
+      max-width: 640px;
+    }
+
     .adm-dialog.adm-res-paste {
       width: min(960px, calc(100vw - 40px));
       max-width: none;
@@ -2676,6 +2691,11 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     align-items: flex-end;
     gap: 12px;
     margin-bottom: 12px;
+  }
+
+  /* 새로 만들기 단추 줄은 단추 윗선을 맞춘다 — [새 예약 직접 넣기] 아래 "준비 중" 안내가 붙으면 [엑셀용 파일 내려받기]가 안내 줄 높이만큼 아래로 어긋났다(관리자 화면 걷기 12-23 2-8, 1280) */
+  .adm-toolbar[data-list-new] {
+    align-items: flex-start;
   }
 
   .adm-filter {

@@ -139,6 +139,10 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
       assert.deepEqual(await page.locator('[data-diff]').evaluateAll((els) => els.map((e) => e.getAttribute('data-diff'))), ['post.title', 'post.summary']);
       assert.match(await page.locator('[data-diff="post.title"] [data-side="before"]').textContent(), /notice 글 13/);
       assert.match(await page.locator('[data-diff="post.title"] [data-side="after"]').textContent(), /고친 공지 제목/);
+      // [← 확인 대기 목록]과 아래 꼬리표 줄 사이가 붙지 않는다(관리자 화면 걷기 12-23 2-8)
+      const backBox = await page.getByRole('link', { name: '← 확인 대기 목록' }).boundingBox();
+      const headBox = await page.locator('.adm-post-head').first().boundingBox();
+      assert.ok(headBox.y - (backBox.y + backBox.height) >= 8, `뒤로 단추와 꼬리표 줄 사이 ${headBox.y - (backBox.y + backBox.height)}px`);
       await shot(page, `owner-diff-${width}`);
       await checkScreen(page, `수정 요청 비교 ${width}`, width);
       await page.locator('[data-action="edit-apply"]').click();

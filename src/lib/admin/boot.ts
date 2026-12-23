@@ -9,7 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabase } from '../supabase';
 import { OWNER_LABEL, roleLabel } from './accounts';
 import { clear, h } from './dom';
-import { HUB_LABEL } from './my-centers';
+import { HUB_LABEL, centerLabel } from './my-centers';
 import { accountDraftCount, forgetAccount, notePurged, purgeExpired, purgedText, takePurged, watchOtherTabLogout } from './editor/draft';
 import { FLUSH_EVENT } from './editor/post-form';
 import { forgetHandoffs } from './make-from-handoff';
@@ -397,7 +397,7 @@ function setupChrome(ctx: AdminContext): void {
     clear(scopeSelect);
     scopeSelect.append(h('option', { value: '' }, HUB_LABEL));
     for (const c of ctx.centers) {
-      scopeSelect.append(h('option', { value: c.id }, c.is_visible ? c.name : `${c.name} (숨김)`));
+      scopeSelect.append(h('option', { value: c.id }, centerLabel(c)));
     }
     scopeSelect.value = ctx.scope ?? '';
     scopeBox.hidden = false;
@@ -406,7 +406,7 @@ function setupChrome(ctx: AdminContext): void {
     clear(scopeSelect);
     scopeSelect.append(h('option', { value: '' }, MINE_ALL_LABEL));
     // 감춘 센터는 총괄 머리글과 같게 "(숨김)"을 붙인다
-    for (const id of ctx.admin.center_ids ?? []) scopeSelect.append(h('option', { value: id }, ctx.centers.find((c) => c.id === id)?.is_visible === false ? `${ctx.centerName(id)} (숨김)` : ctx.centerName(id)));
+    for (const id of ctx.admin.center_ids ?? []) scopeSelect.append(h('option', { value: id }, centerLabel({ name: ctx.centerName(id), is_visible: ctx.centers.find((c) => c.id === id)?.is_visible !== false })));
     scopeSelect.value = ctx.scope ?? '';
     scopeBox.hidden = false;
   }

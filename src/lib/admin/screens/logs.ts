@@ -10,6 +10,7 @@
  * - 요약 · 이름 · 부가 정보는 모두 글자로만 넣는다(h() — textContent). 개인정보는 DB 가 처음부터 적지 않는다(실명 · 연락처 · 메모 원문 없음).
  * - 기록은 고치거나 지울 수 없다(단추 없음 — DB 도 42501).
  */
+import { centerLabel } from '../my-centers';
 import { hideScope, type AdminContext, type Mount } from '../boot';
 import { emptyNotice, formatDateTime, h, loadErrorText, notice, uid } from '../dom';
 import {
@@ -86,7 +87,7 @@ export const logsScreen: Mount = (body, ctx) => {
   const to = dateInput('종료일', 'to');
   const category = select('종류', 'category', [...CATEGORY_OPTIONS]);
   const target = select('대상', 'target', [...TARGET_OPTIONS]);
-  const center = select('센터', 'center', [{ value: COMMON, label: '통합(공통)' }, ...ctx.centers.map((c) => ({ value: c.id, label: c.name }))]);
+  const center = select('센터', 'center', [{ value: COMMON, label: '통합(공통)' }, ...ctx.centers.map((c) => ({ value: c.id, label: centerLabel(c) }))]);
   const actor = select('관리자', 'actor', [{ value: SYSTEM, label: '시스템' }]);
   const syncCustom = () => {
     const on = filters.period === 'custom';

@@ -36,7 +36,7 @@
  * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs, 설명회 event.e2e.mjs).
  */
 import { hideScope, markNavHref, onUnmount, type AdminContext, type Mount } from '../boot';
-import { HUB_LABEL, canPickCenter, managesCenter, ownCenterOr, pickableCenters } from '../my-centers';
+import { HUB_LABEL, canPickCenter, centerLabel, managesCenter, ownCenterOr, pickableCenters } from '../my-centers';
 import { errorText, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
 import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
@@ -264,6 +264,12 @@ export function stepsFor(isOwner: boolean, template: WTemplate | null = null): S
     { key: 'request', label: isOwner ? ACTION_LABEL.publish : ACTION_LABEL.request },
   ];
 }
+
+/**
+ * 틀을 고르기 전 걸음 안내: 틀 고르기의 "1/4"가 AI 로 만드는 틀을 고르면 "2/5"가 되어 헷갈렸다(관리자 화면 걷기 12-23 2-7) — 처음부터 알린다.
+ * 틀을 고르면 곧 주요 정보로 넘어가므로 고른 뒤 글("…을 골랐습니다.")은 그대로
+ */
+export const PICK_NOTE = '틀을 고르세요. 틀에 따라 걸음 수가 다릅니다 — AI 로 글을 만드는 틀은 "만들기" 걸음이 하나 더 있습니다.';
 
 /** 틀 버튼 설명(시안 op-1 의 말. AI 가 문장을 쓴다는 말은 이번 단계에 없으므로 뺐다) */
 export const TEMPLATE_DESC: Record<TemplateCode, string> = {
@@ -1725,7 +1731,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function drawPick(): void {
     const note = h('p', { class: 'adm-help', 'aria-live': 'polite', 'data-step-note': '' });
     const sayPicked = () => {
-      note.textContent = state.template ? `${tplDef(state.template).label}${eulReul(tplDef(state.template).label)} 골랐습니다.` : '틀을 고르세요.';
+      note.textContent = state.template ? `${tplDef(state.template).label}${eulReul(tplDef(state.template).label)} 골랐습니다.` : PICK_NOTE;
     };
     const buttons: HTMLButtonElement[] = [];
     /** 틀 단추를 눌렀다(이모저모 카드도 같은 길 — 틀 값만 화면용 MISC) */
@@ -2339,7 +2345,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         { id, class: 'adm-input', 'data-field': 'center_id' },
         hub && !pickFirst ? h('option', { value: '' }, HUB_LABEL) : h('option', { value: '' }, '센터를 고르세요'),
         pickFirst ? h('option', { value: HUB_VALUE }, HUB_LABEL) : null,
-        pickableCenters(ctx).map((c) => h('option', { value: c.id }, c.name)),
+        pickableCenters(ctx).map((c) => h('option', { value: c.id }, centerLabel(c))),
       );
       sel.value = state.center_id ?? (pickFirst && centerChosen() ? HUB_VALUE : '');
       sel.disabled = centerLocked();
@@ -2614,7 +2620,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       // 설명회·간담회·행사: 본문을 직접 썼으면 지금처럼 미리보기로(직접 쓰는 길 그대로), 비었으면 만들기 걸음(AI — 관리자 점검 1220 (가) 2)
       // 본문을 직접 쓴 설명회 · 학습노트는 만들기 걸음을 건너뛴다(직접 쓰기 길의 걸음 수 그대로 — PR #288 채점 감점 "걸음 +1")
       // 일반 공지도 같다(본문을 직접 썼으면 미리보기로 — 원장님 요구 2026-12-16)
-      btn('다음', 'next', () => leave(hasMake(state.template) && !((isEv() || isGen() || state.template === 'study_note' || isMisc(state.template)) && state.body.trim()) ? 'make' : 'preview'), true),
+      // 통합 입시정보도 같다: [AI 글 없이 직접 쓰기]로 본문을 쓴 뒤 [다음]이 방금 떠난 만들기 걸음으로 되돌아갔다(관리자 화면 걷기 12-23 4절 — 입시정보 쓰기 걸음)
+      btn('다음', 'next', () => leave(hasMake(state.template) && !((isEv() || isGen() || isAdm() || state.template === 'study_note' || isMisc(state.template)) && state.body.trim()) ? 'make' : 'preview'), true),
     ].filter((b): b is HTMLButtonElement => b !== null);
     root.append(form);
     mountFooter(form, footer(buttons));
@@ -3173,7 +3180,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         'select',
         { id, class: 'adm-input', 'data-field': 'center_id' },
         h('option', { value: '' }, '센터를 고르세요'),
-        pickableCenters(ctx).map((c) => h('option', { value: c.id }, c.name)),
+        pickableCenters(ctx).map((c) => h('option', { value: c.id }, centerLabel(c))),
       );
       sel.value = state.center_id ?? '';
       sel.disabled = centerLocked();

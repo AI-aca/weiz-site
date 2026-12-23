@@ -14,7 +14,7 @@
  * - 표가 없으면(운영 DB 적용 전) "준비 중입니다"(RESULTS_PREPARING)와 이유만 보인다.
  */
 import { hideScope, type AdminContext } from '../boot';
-import { canPickCenter, managesCenter, pickableCenters } from '../my-centers';
+import { canPickCenter, centerLabel, listedCenters, managesCenter, pickableCenters } from '../my-centers';
 import { euroRo } from '../../josa';
 import { CSV_BUTTON, csvConfirmText, csvDoneText, downloadCsv } from '../csv';
 import { EXPORT_LOG_TEXT, exportReady, logExport, mayDownload } from '../export-log';
@@ -196,7 +196,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       h(
         'div',
         { class: 'adm-toolbar adm-res-filters', 'data-list-filter': '' },
-        sel('보이는 센터', 'center', [['', '전체'], ...ctx.centers.map((c): [string, string] => [c.id, c.name])], 'data-filter-center'),
+        sel('보이는 센터', 'center', [['', '전체'], ...listedCenters(ctx).map((c): [string, string] => [c.id, centerLabel(c)])], 'data-filter-center'),
         sel('구분', 'category', [['', '전체'], ...RESULT_CATEGORIES.map((c): [string, string] => [c, CATEGORY_INFO[c].label])], 'data-filter-category'),
         sel('공개 여부', 'visible', [['', '전체'], ['shown', '공개'], ['hidden', '숨김']], 'data-filter-visible'),
       ),
@@ -219,7 +219,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
         renderList();
       }, FIND_WAIT_MS);
     });
-    return h('div', { class: 'adm-filter adm-res-find' }, h('label', { for: id }, RESULT_FIND_TEXT.label), input, h('p', { class: 'adm-help', id: helpId }, RESULT_FIND_TEXT.help));
+    return h('div', { class: 'adm-filter adm-res-find' }, h('label', { for: id }, RESULT_FIND_TEXT.label), input, h('p', { class: 'adm-help', id: helpId }, isOwner ? `${RESULT_FIND_TEXT.help} ${RESULT_FIND_TEXT.helpCsv}` : RESULT_FIND_TEXT.help));
   }
 
   function filtered(): AdminEntry[] {
@@ -381,14 +381,14 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     const centerBoxes = new Map<string, HTMLInputElement>();
     const ownCenter = () => (isOwner || (multi && !row) ? centerSel?.value ?? '' : (row?.center_id ?? myCenter ?? ''));
     if (isOwner) {
-      centerSel = h('select', { id: uid('center'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), ctx.centers.map((c) => h('option', { value: c.id }, c.name)));
+      centerSel = h('select', { id: uid('center'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), ctx.centers.map((c) => h('option', { value: c.id }, centerLabel(c))));
       centerSel.value = row?.center_id ?? filter.center;
       form.append(field('넣은 센터', 'req', centerSel));
       const fs = h('fieldset', { class: 'adm-fieldset', 'data-field': 'center_ids' }, h('legend', {}, '보일 센터'));
       for (const c of ctx.centers) {
         const box = h('input', { type: 'checkbox', class: 'adm-check__box', value: c.id, checked: row ? row.center_ids.includes(c.id) : false });
         centerBoxes.set(c.id, box);
-        fs.append(h('label', { class: 'adm-check' }, box, c.name));
+        fs.append(h('label', { class: 'adm-check' }, box, centerLabel(c)));
       }
       fs.append(h('p', { class: 'adm-help' }, T.centersHelp));
       form.append(fs);
@@ -402,7 +402,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       syncCenters();
     } else if (multi && !row) {
       // 여러 센터를 맡은 센터 관리자: 새 줄은 맡은 센터 중 하나로(보일 센터는 그 센터 하나 — DB 검사 result_entries_guard 와 같음)
-      centerSel = h('select', { id: uid('center'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), mine.map((c) => h('option', { value: c.id }, c.name)));
+      centerSel = h('select', { id: uid('center'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), mine.map((c) => h('option', { value: c.id }, centerLabel(c))));
       centerSel.value = mine.some((c) => c.id === filter.center) ? filter.center : '';
       form.append(field('넣은 센터', 'req', centerSel));
     } else {
@@ -645,11 +645,11 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-paste-error': '' });
     let centerSel: HTMLSelectElement | null = null;
     if (isOwner) {
-      centerSel = h('select', { id: uid('pc'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), ctx.centers.map((c) => h('option', { value: c.id }, c.name)));
+      centerSel = h('select', { id: uid('pc'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), ctx.centers.map((c) => h('option', { value: c.id }, centerLabel(c))));
       centerSel.value = filter.center;
       form.append(field('넣은 센터', 'req', centerSel, h('p', { class: 'adm-help' }, '붙여 넣은 줄은 모두 이 센터 줄로 숨긴 채 저장됩니다. 보일 센터 추가 · 공개는 저장한 뒤 목록에서 합니다.')));
     } else if (multi) {
-      centerSel = h('select', { id: uid('pc'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), mine.map((c) => h('option', { value: c.id }, c.name)));
+      centerSel = h('select', { id: uid('pc'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), mine.map((c) => h('option', { value: c.id }, centerLabel(c))));
       centerSel.value = mine.some((c) => c.id === filter.center) ? filter.center : '';
       form.append(field('넣은 센터', 'req', centerSel, h('p', { class: 'adm-help' }, '붙여 넣은 줄은 모두 이 센터 줄로 숨긴 채 저장됩니다.')));
     } else {
@@ -792,7 +792,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
   function settingsSection(): HTMLElement {
     const sec = h('section', { class: 'adm-section adm-res-set', 'aria-labelledby': 'adm-res-set-t', 'data-results-settings': '' });
     const inner = h('div', {});
-    const scopeSel = h('select', { id: uid('scope'), class: 'adm-input', 'data-field': 'scope' }, h('option', { value: SCOPE_ALL }, '통합'), ctx.centers.map((c) => h('option', { value: c.id }, c.name)));
+    const scopeSel = h('select', { id: uid('scope'), class: 'adm-input', 'data-field': 'scope' }, h('option', { value: SCOPE_ALL }, '통합'), ctx.centers.map((c) => h('option', { value: c.id }, centerLabel(c))));
     scopeSel.value = filter.center || SCOPE_ALL;
     sec.append(
       h('h2', { class: 'adm-h2', id: 'adm-res-set-t' }, '학년도 보기 설정'),
