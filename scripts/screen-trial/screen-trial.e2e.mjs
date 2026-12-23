@@ -182,3 +182,89 @@ test('그림 막이: 목록(sha256)에 없는 바이트는 올리기 전에 멈�
   assert.match(a.error, /그림 막이: .*sha256 이 고정 목록과 다릅니다/);
   assert.equal(aiReqs(a).length, 0);
 });
+
+// ── PR 329 채점 −2 · −1(총괄 지시 msg_47d6235fe4ec 1 · 3번) ─────────────
+
+test('문지기 허락 목록: 끼워 넣기 · graphql · 로그인 바꾸기 · 남의 글 고치기 · 소식지 달 옮기기, 새 창 · 워커에서 나간 요청도 모두 막고 기록한다', async () => {
+  const { installGate } = await import('./gate.mjs');
+  const { MANAGER, mock, supabaseRef } = await import('../../src/lib/admin/__tests__/mock.mjs');
+  const context = await browser.newContext({ viewport: { width: 360, height: 780 }, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const tables = { posts: [{ id: 42, title: '송도 진짜 글', center_id: 'songdo', status: 'published', template: 'general_notice' }, { id: 501, title: '[시험] 이 판 글', center_id: 'songdo', status: 'draft', template: 'newsletter' }], post_sources: [] };
+  const ref = await supabaseRef();
+  await mock(page, ref, { admin: MANAGER, tables, keepInserts: true });
+  const run = { calls: 0, flows: { a: 1 } };
+  const origin = new URL(SUPABASE).origin;
+  const gate = await installGate(page, {
+    mode: 'fake', supabase: origin, site: new URL(server.base).origin, run, ledger: { spent: 0, runs: [] }, saveLedger: async () => {}, secrets: [],
+    fake: { fns: {}, slowMs: 0, madeIds: () => [501] },
+  });
+  const rec = { requests: [] };
+  gate.setFlow('a', rec);
+  await page.goto(`${server.base}/admin/login/`);
+  const H = { apikey: 'k', 'content-type': 'application/json' };
+  const cases = [
+    ['posts 끼워 넣기(남의 글 42)', `${origin}/rest/v1/posts?select=*`, { method: 'POST', headers: { ...H, prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify({ id: 42, status: 'draft', center_id: 'songdo', title: '[시험] 덮어씀' }) }],
+    ['graphql', `${origin}/graphql/v1`, { method: 'POST', headers: H, body: JSON.stringify({ query: 'mutation { x }' }) }],
+    ['로그인 PUT', `${origin}/auth/v1/user`, { method: 'PUT', headers: H, body: JSON.stringify({ email: 'x@example.test' }) }],
+    ['소식지 달 옮기기', `${origin}/rest/v1/posts?id=eq.501`, { method: 'PATCH', headers: H, body: JSON.stringify({ newsletter_month: '2026-12-01' }) }],
+  ];
+  for (const [name, url, init] of cases) {
+    const st = await page.evaluate(([u, i]) => fetch(u, i).then((r) => r.status, () => 0), [url, init]);
+    assert.equal(st, 403, `${name}: ${st}`);
+  }
+  // 새 창: 지우기 · 자료 읽기(AI) — 같은 문을 지난다
+  const [pop] = await Promise.all([context.waitForEvent('page'), page.evaluate((u) => void window.open(u), `${server.base}/admin/login/`)]);
+  await pop.waitForLoadState();
+  const popDel = await pop.evaluate((u) => fetch(u, { method: 'DELETE', headers: { apikey: 'k' } }).then((r) => r.status, () => 0), `${origin}/rest/v1/posts?id=eq.42`);
+  assert.equal(popDel, 403, `새 창 지우기 ${popDel}`);
+  const popAi = await pop.evaluate((u) => fetch(u, { method: 'POST', headers: { apikey: 'k', 'content-type': 'application/json' }, body: JSON.stringify({ source: 'memo', text: 'x' }) }).then((r) => r.status, () => 0), `${origin}/functions/v1/ai-extract`);
+  assert.equal(popAi, 429, `새 창 자료 읽기(흐름 a 는 이미 1번) ${popAi}`);
+  // 워커: 워커 안 fetch 도 같은 문
+  const workerSt = await page.evaluate(
+    (u) =>
+      new Promise((res) => {
+        const src = `fetch(${JSON.stringify(u)}, { method: 'DELETE', headers: { apikey: 'k' } }).then((r) => postMessage(r.status), () => postMessage(0));`;
+        const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+        w.onmessage = (e) => res(e.data);
+        setTimeout(() => res(-1), 10_000);
+      }),
+    `${origin}/rest/v1/posts?id=eq.42`,
+  );
+  assert.equal(workerSt, 403, `워커 지우기 ${workerSt}`);
+  assert.equal(run.calls, 0, '막은 AI 요청이 장부에 셈');
+  assert.equal(tables.posts.find((p) => p.id === 42).title, '송도 진짜 글', '남의 글이 바뀜');
+  assert.equal(tables.posts.find((p) => p.id === 501).newsletter_month, undefined, '시험 소식지 달이 바뀜');
+  for (const want of [/posts: .*끼워 넣기/, /graphql/, /PUT \/auth\/v1\/user/, /PATCH \/rest\/v1\/posts: 소식지 달/, /DELETE \/rest\/v1\/posts/, /ai-extract: 흐름 a 는 1번만/]) assert.ok(gate.state.blocked.some((b) => want.test(b)), `${want} 막은 기록 없음: ${gate.state.blocked.join(' / ')}`);
+  assert.ok(gate.state.blocked.filter((b) => /DELETE \/rest\/v1\/posts/.test(b)).length >= 2, '새 창 · 워커 지우기 기록');
+  await context.close();
+});
+
+test('마지막 흐름에서 화면이 먼저 끊어도 서버 답(끝 · HTTP · 걸린 시간)이 보고서에 남는다', async () => {
+  // 화면이 서버 함수를 2초에 끊게(12-17 의 10초 끊김을 짧게 흉내 — 시험 문맥에만 넣는 스크립트) · 가짜 응답은 6초 뒤
+  const cutting = {
+    newContext: async (opts) => {
+      const c = await browser.newContext(opts);
+      await c.addInitScript(() => {
+        const real = window.fetch;
+        window.fetch = (input, init = {}) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+          if (!url.includes('/functions/v1/ai-write')) return real(input, init);
+          const signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(2000)]) : AbortSignal.timeout(2000);
+          return real(input, { ...init, signal });
+        };
+      });
+      return c;
+    },
+  };
+  const run = await trial(['--only', 'c', '--slow', '6'], { name: 'cut-last', browser: cutting });
+  const [c] = run.flows;
+  const [ai] = aiReqs(c);
+  assert.ok(typeof ai.cut === 'number' && ai.cut >= 1500 && ai.cut < 5000, `끊은 때 ${ai.cut}`);
+  assert.equal(ai.status, 200, `서버 답 HTTP 가 비었다: ${JSON.stringify(ai)}`);
+  assert.ok(ai.end && ai.ms >= 6000, `서버 답 끝 · 걸린 시간: ${JSON.stringify(ai)}`);
+  assert.notEqual(c.outcome, '끝까지 감(임시저장)');
+  const { readFile } = await import('node:fs/promises');
+  const md = await readFile(path.join(SHOTS, 'cut-last', 'report.md'), 'utf8');
+  assert.match(md, /\| ai-write \| [^|]+ \| 20\d\d-[^|]+ \| \d+\.\d \| 200 \| ok[^|]*화면이 \d+\.\d초에 먼저 끊음/);
+});

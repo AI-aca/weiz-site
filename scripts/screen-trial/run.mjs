@@ -147,7 +147,7 @@ export async function runScreenTrial(o) {
   const ref = new URL(o.supabaseUrl).hostname.split('.')[0];
 
   for (const flow of o.only) {
-    const context = await o.browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
+    const context = await o.browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul', serviceWorkers: 'block' });
     const page = await context.newPage();
     // 확인 창: 흐름이 받기로 한 것(ctx.acceptDialog)만 [확인], 나머지는 [취소] — 무엇이 떴는지는 걸음에 적는다
     const dialogs = { accept: false, seen: [] };
@@ -198,6 +198,8 @@ export async function runScreenTrial(o) {
       rec.error = firstLine(e, secrets);
       await rec.step(`도구 오류: ${rec.error}`).catch(() => {});
     }
+    // 화면이 먼저 끊은 요청도 서버 답(끝 · HTTP · 걸린 시간)을 받을 때까지 — 마지막 흐름도 보고서에 서버 답이 남게(PR 329 채점 −1)
+    await gate.settled();
     delete rec.step;
     run.flows.push(rec);
     run.blocked.push(...gate.state.blocked);
