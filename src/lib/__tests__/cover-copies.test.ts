@@ -7,6 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -45,6 +46,8 @@ async function world() {
   const small = await photo(300, 200);
   const tallJpg = await photo(1200, 1600, 'jpeg');
   const mid = await photo(700, 500);
+  // 같은 주소 덮어쓰기 시험: swap.webp 가 주는 그림을 바꿀 수 있다
+  const swap = { body: big };
   const hits: string[] = [];
   const live = { now: 0, max: 0 };
   const server = http.createServer((req, res) => {
@@ -61,6 +64,7 @@ async function world() {
       return;
     }
     if (p === `${MEDIA}${UUID}.webp`) return void res.writeHead(200, { 'content-type': 'image/webp' }).end(big);
+    if (p === `${MEDIA}swap.webp`) return void res.writeHead(200, { 'content-type': 'image/webp' }).end(swap.body);
     if (p === `${MEDIA}tall.jpg`) return void res.writeHead(200, { 'content-type': 'image/jpeg' }).end(tallJpg);
     if (p === `${MEDIA}small.webp`) return void res.writeHead(200, { 'content-type': 'image/webp' }).end(small);
     if (p === `${MEDIA}page.webp`) return void res.writeHead(200, { 'content-type': 'text/html' }).end('<html>');
@@ -73,6 +77,8 @@ async function world() {
   const opts = { supabaseUrl: base, cacheDir: dir, listFile: path.join(dir, 'used.txt') };
   return {
     big,
+    mid,
+    swap,
     base,
     hits,
     live,
@@ -196,7 +202,7 @@ test('빌드 끝: 기록된 작은 판만 dist/_covers/ 로 옮기고, 기록에
   await assert.rejects(() => build.copyCovers(dist, w.dir), /작은 판 파일이 없습니다/);
 });
 
-test('빌드 사이 캐시: 지난 빌드에서 만든 주소는 다시 받지 않고 같은 srcset · 기록, 판 파일이 없어지면 다시 받는다', async (t) => {
+test('빌드 사이 캐시: 원본은 빌드마다 다시 받고, 받은 바이트가 같으면 줄인 판을 다시 써 같은 srcset · 기록, 판 파일이 없어지면 다시 만든다', async (t) => {
   const mod = await load<Mod>('../cover-copies.ts');
   assert.ok(mod, 'cover-copies.ts 가 없다');
   const w = await world();
@@ -210,17 +216,39 @@ test('빌드 사이 캐시: 지난 빌드에서 만든 주소는 다시 받지 �
   const next = { ...w.opts, listFile: path.join(w.dir, 'used-2.txt') };
   const second = await mod.coverCopies(url, next);
   assert.deepEqual(second, first);
-  assert.equal(got(), 1, '지난 빌드에서 만든 주소를 다시 받았다');
+  assert.equal(got(), 2, '다음 빌드에서 원본을 다시 받아 바이트를 견줘야 한다');
   assert.equal((await readFile(next.listFile, 'utf8')).trim().split('\n').length, 5, '캐시에서 쓴 판도 이번 빌드 기록에 적는다');
   const st = JSON.parse(await readFile(path.join(w.dir, 'stats.json'), 'utf8'));
   assert.equal(st.cached, 1);
   assert.equal(st.made, 1);
-  // 판 하나가 지워지면 기록을 믿지 않고 다시 받는다
+  // 판 하나가 지워지면 기록을 믿지 않고 다시 만든다
   const name = first.srcset.split(' ')[0].replace('/_covers/', '');
   await rm(path.join(w.dir, name));
   const third = await mod.coverCopies(url, { ...w.opts, listFile: path.join(w.dir, 'used-3.txt') });
   assert.deepEqual(third, first);
-  assert.equal(got(), 2);
+  assert.ok(existsSync(path.join(w.dir, name)), '지운 판을 다시 만들지 않았다');
+  assert.equal(JSON.parse(await readFile(path.join(w.dir, 'stats.json'), 'utf8')).made, 2);
+});
+
+test('같은 주소에 다른 그림을 덮어쓰면(예: 얼굴을 가린 그림) 다음 빌드는 새 그림의 판만 쓴다 — 옛 판(가리기 전)을 공개하지 않는다(PR 327 채점 D1)', async (t) => {
+  const mod = await load<Mod>('../cover-copies.ts');
+  assert.ok(mod, 'cover-copies.ts 가 없다');
+  const w = await world();
+  t.after(w.close);
+  const url = `${w.base}${MEDIA}swap.webp`;
+  const before = await mod.coverCopies(url, w.opts);
+  assert.ok(before);
+  // 같은 주소를 다른 그림으로 덮어씀 → 다음 빌드
+  w.swap.body = w.mid;
+  const next = { ...w.opts, listFile: path.join(w.dir, 'used-2.txt') };
+  const after = await mod.coverCopies(url, next);
+  assert.ok(after, '덮어쓴 그림의 판을 만들지 못했다');
+  const names = (s: string) => s.split(', ').filter((p) => p.startsWith('/_covers/')).map((p) => p.split(' ')[0]);
+  const old = new Set(names(before.srcset));
+  assert.deepEqual(names(after.srcset).filter((n) => old.has(n)), [], `덮어쓴 뒤에도 옛 그림의 판을 쓴다: ${after.srcset}`);
+  assert.equal(after.width, 700, '원본 폭도 새 그림 것');
+  const listed = (await readFile(next.listFile, 'utf8')).trim().split('\n');
+  assert.deepEqual(listed.filter((n) => old.has(`/_covers/${n}`)), [], '옛 판이 이번 빌드 기록(dist/_covers/ 로 옮길 목록)에 있다');
 });
 
 test('동시에 받고 줄이는 수는 4개까지 · 시간 상한을 넘기면 남은 주소는 원본만(null, 건너뜀 셈)', async (t) => {
@@ -233,7 +261,7 @@ test('동시에 받고 줄이는 수는 4개까지 · 시간 상한을 넘기면
   assert.ok(all.every(Boolean), `못 만든 주소: ${all.map((x, i) => (x ? "" : i)).join(" ")} ${await readFile(path.join(w.dir, "stats.json"), "utf8").catch(() => "")}`);
   assert.ok(w.live.max <= 4, `동시에 ${w.live.max}개를 받았다`);
   assert.ok(w.live.max >= 2, '하나씩만 받았다(병렬 없음)');
-  // 시간 상한 0: 첫 일이 시작한 뒤 새로 만드는 주소는 건너뛴다(캐시에 있는 주소는 그대로 쓴다)
+  // 시간 상한 0: 첫 일이 시작한 뒤 주소는 건너뛴다(캐시가 있어도 받아 바이트를 봐야 쓸 수 있으므로 같이 건너뜀)
   const budget = { ...w.opts, listFile: path.join(w.dir, 'b.txt'), cacheDir: path.join(w.dir, 'b'), budgetMs: 0 };
   const a = await mod.coverCopies(`${w.base}${MEDIA}${UUID}.webp`, budget);
   assert.ok(a, '첫 주소는 만든다');
@@ -243,7 +271,7 @@ test('동시에 받고 줄이는 수는 4개까지 · 시간 상한을 넘기면
   const st = JSON.parse(await readFile(path.join(budget.cacheDir, 'stats.json'), 'utf8'));
   assert.equal(st.skipped, 1);
   const again = await mod.coverCopies(`${w.base}${MEDIA}${UUID}.webp`, { ...budget, listFile: path.join(w.dir, 'b2.txt') });
-  assert.deepEqual(again, a, '캐시에 있는 주소는 상한과 무관');
+  assert.equal(again, null, '상한을 넘긴 뒤에는 캐시가 있는 주소도 원본만');
 });
 
 test('본문 그림 srcset: 대표 이미지와 같은 주소의 <img>(srcset 없는 것)에만 작은 판 srcset · sizes', async () => {

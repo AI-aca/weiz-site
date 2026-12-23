@@ -24,7 +24,7 @@ const QUALITY = 80;
 const TIMEOUT_MS = 15_000;
 const MAX_BYTES = 20 * 1024 * 1024;
 const RASTER = /\.(?:webp|jpe?g|png)$/i;
-/** 한 빌드에서 새로 받아 만드는 일의 시간 상한(넘으면 남은 주소는 원본 — 지난 빌드 캐시는 상한과 무관) */
+/** 한 빌드에서 받고 만드는 일의 시간 상한(넘으면 남은 주소는 원본) */
 export const BUDGET_MS = 120_000;
 
 export interface CoverCopyOptions {
@@ -68,32 +68,36 @@ async function download(url: string, fetchImpl: typeof fetch, timeoutMs: number)
   }
 }
 
-/** 주소별 기록(빌드 사이 캐시): 같은 주소면 받지 않고 지난 빌드의 판을 다시 쓴다 — 올린 파일 이름은 uuid 이고 덮어쓰지 않는다(admin/media.ts upsert: false) */
-interface UrlRecord {
-  url: string;
+/**
+ * 빌드 사이 캐시 = 받은 바이트의 해시별 기록(PR 327 채점 D1 · 얼굴 가리기 규칙): 원본은 빌드마다 늘 다시 받고, 받은 바이트의 해시가 같을 때만
+ * 지난 빌드에서 줄여 둔 판을 다시 쓴다(줄이는 일만 아낀다). 주소만 보고 쓰지 않는다 — 앱은 같은 주소에 덮어쓰지 않지만(admin/media.ts upsert: false ·
+ * uuid 이름, 가린 사진도 새 이름으로 올림) 저장소 정책이 관리자 update 를 허용하므로(supabase/storage-policies.sql media_admin_update)
+ * 대시보드 · API 로 같은 주소에 가린 사진을 덮어쓸 수 있고, 그때 주소 기록을 믿으면 가리기 전 판이 계속 공개된다.
+ */
+interface HashRecord {
   hash: string;
   width: number;
   height: number;
   widths: number[];
 }
-const recordFile = (o: CoverCopyOptions, url: string) => path.join(o.cacheDir, `u-${createHash('sha1').update(url).digest('hex').slice(0, 16)}.json`);
+const recordFile = (o: CoverCopyOptions, hash: string) => path.join(o.cacheDir, `h-${hash}.json`);
 const copyName = (hash: string, w: number) => `${hash}-${w}.webp`;
 
-function readRecord(o: CoverCopyOptions, url: string): UrlRecord | null {
+function readRecord(o: CoverCopyOptions, hash: string): HashRecord | null {
   try {
-    const r = JSON.parse(readFileSync(recordFile(o, url), 'utf8')) as UrlRecord;
-    if (r.url !== url || !/^[0-9a-f]{16}$/.test(r.hash) || !r.widths?.length) return null;
+    const r = JSON.parse(readFileSync(recordFile(o, hash), 'utf8')) as HashRecord;
+    if (r.hash !== hash || !r.widths?.length) return null;
     return r.widths.every((w) => existsSync(path.join(o.cacheDir, copyName(r.hash, w)))) ? r : null;
   } catch {
     return null;
   }
 }
 
-function toCopies(o: CoverCopyOptions, r: UrlRecord): CoverCopies {
+function toCopies(o: CoverCopyOptions, url: string, r: HashRecord): CoverCopies {
   mkdirSync(path.dirname(o.listFile), { recursive: true });
   appendFileSync(o.listFile, r.widths.map((w) => `${copyName(r.hash, w)}\n`).join(''));
   const parts = r.widths.map((w) => `/${COVER_DIR}/${copyName(r.hash, w)} ${w}w`);
-  parts.push(`${r.url} ${r.width}w`);
+  parts.push(`${url} ${r.width}w`);
   return { srcset: parts.join(', '), width: r.width, height: r.height };
 }
 
@@ -132,16 +136,12 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
     queue.shift()?.();
   }
 }
-/** 새로 받아 만드는 일의 첫 시작 시각(빌드 한 번 — cacheDir 마다) */
+/** 받고 만드는 일의 첫 시작 시각(빌드 한 번 — cacheDir 마다) */
 const firstStart = new Map<string, number>();
 
 async function build(url: string, o: CoverCopyOptions): Promise<CoverCopies | null> {
-  const cached = readRecord(o, url);
-  if (cached) {
-    count(o, 'cached');
-    return toCopies(o, cached);
-  }
-  // 시간 상한: 이 빌드에서 새로 만드는 일이 budgetMs 를 넘기면 남은 주소는 원본만 쓴다(빌드가 끝없이 길어지지 않게)
+  // 시간 상한: 이 빌드에서 받고 줄이는 일이 budgetMs 를 넘기면 남은 주소는 원본만 쓴다(빌드가 끝없이 길어지지 않게).
+  // 캐시가 있어도 받아 해시를 봐야 쓸 수 있으므로 모든 주소가 상한 안에 든다
   const now = Date.now();
   const t0 = firstStart.get(o.cacheDir) ?? now;
   firstStart.set(o.cacheDir, t0);
@@ -157,6 +157,12 @@ async function build(url: string, o: CoverCopyOptions): Promise<CoverCopies | nu
         count(o, 'failed');
         return null;
       }
+      const hash = createHash('sha1').update(src).digest('hex').slice(0, 16);
+      const cached = readRecord(o, hash);
+      if (cached) {
+        count(o, 'cached');
+        return toCopies(o, url, cached);
+      }
       const { default: sharp } = await import('sharp');
       const m = await sharp(src).metadata();
       // 회전 정보(EXIF 5~8)가 있으면 보이는 폭은 높이 쪽이다 — 작은 판도 rotate() 로 똑바로 세운다
@@ -168,16 +174,15 @@ async function build(url: string, o: CoverCopyOptions): Promise<CoverCopies | nu
         count(o, 'failed');
         return null;
       }
-      const hash = createHash('sha1').update(src).digest('hex').slice(0, 16);
       mkdirSync(o.cacheDir, { recursive: true });
       for (const w of widths) {
         const file = path.join(o.cacheDir, copyName(hash, w));
         if (!existsSync(file)) writeFileSync(file, await sharp(src).rotate().resize({ width: w }).webp({ quality: QUALITY, effort: 5 }).toBuffer());
       }
-      const rec: UrlRecord = { url, hash, width, height, widths: [...widths] };
-      writeFileSync(recordFile(o, url), JSON.stringify(rec));
+      const rec: HashRecord = { hash, width, height, widths: [...widths] };
+      writeFileSync(recordFile(o, hash), JSON.stringify(rec));
       count(o, 'made');
-      return toCopies(o, rec);
+      return toCopies(o, url, rec);
     } catch {
       count(o, 'failed');
       return null;
@@ -189,7 +194,7 @@ async function build(url: string, o: CoverCopyOptions): Promise<CoverCopies | nu
 
 const pending = new Map<string, Promise<CoverCopies | null>>();
 
-/** 주소 하나의 작은 판들(같은 빌드에서 같은 주소는 한 번만, 지난 빌드에서 만든 주소는 받지 않고). 받을 주소가 아니거나 실패하면 null */
+/** 주소 하나의 작은 판들(같은 빌드에서 같은 주소는 한 번만 받는다 · 받은 바이트가 지난 빌드와 같으면 줄인 판을 다시 씀). 받을 주소가 아니거나 실패하면 null */
 export function coverCopies(url: string | null | undefined, o: CoverCopyOptions): Promise<CoverCopies | null> {
   if (!url || !coverSource(url, o.supabaseUrl)) return Promise.resolve(null);
   // 빌드 한 번 = 기록 파일 하나(시험은 기록 파일을 바꿔 다음 빌드를 흉내 낸다)
