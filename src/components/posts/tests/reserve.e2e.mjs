@@ -62,7 +62,15 @@ after(async () => {
  * hold: 이 약속이 끝날 때까지 예약 저장의 답을 붙잡아 둔다(요청은 posts 에 바로 적힌다). cut: 예약 저장의 답을 주지 않고 끊는다
  * phone: 센터 자료(data-centers)에 넣을 가짜 번호 — 가짜 빌드는 번호가 없어 [센터 전화 걸기]가 안 보인다. 문서와 창이 받아 오는 예약 화면 HTML 둘 다
  */
-async function open(pathname, width = 360, { data = DATA, js = true, reject = null, fail = false, phone = null, hold = null, cut = false } = {}) {
+async function open(pathname, width = 360, { data = DATA, js = true, reject = null, fail = false, phone = null, hold = null, cut = false, from = null, limit = false } = {}) {
+  // from: 앞서 연 것과 같은 브라우저(저장소 · 가짜 서버를 함께 씀)의 새 탭
+  if (from) {
+    const page = await from.context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(BASE + pathname);
+    return { ...from, page, errors };
+  }
   const context = await browser.newContext({
     viewport: { width, height: 800 },
     isMobile: width < 1024,
@@ -70,6 +78,12 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
     locale: 'ko-KR',
     javaScriptEnabled: js,
   });
+  // 답을 붙잡아 두는 시험에서 이 PC 가 10초 넘게 멈추면 화면의 요청 제한(10초)에 먼저 걸려 결과가 "모름"이 된다 — 제한을 6배로 늘린다. limit: 실제 제한 그대로
+  if (hold && !limit)
+    await context.addInitScript(() => {
+      const real = AbortSignal.timeout.bind(AbortSignal);
+      AbortSignal.timeout = (ms) => real(ms * 6);
+    });
   const posts = [];
   const requests = [];
   /** 가짜 DB 가 거절한 조회(운영 anon 권한 밖 — 401 42501). 화면은 빌드 목록으로 남아 글만으로는 안 보이므로 따로 센다 */
@@ -1347,8 +1361,9 @@ const fiveWed = () => {
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
 };
 /** 한 곳을 열어 송도센터 · kind(test | event)로 채운다. subject=false 면 과목을 고르지 않는다. width: 화면 폭(기본 360). 돌려주는 form 은 그 곳의 예약 양식 */
-async function openFive(place, kind, opts = {}, { subject = true, width = 360, fast = false } = {}) {
-  const r = await open(place.path, width, opts);
+async function openFive(place, kind, opts = {}, { subject = true, width = 360, fast = false, from = null, reopen = false } = {}) {
+  // from: 앞서 보낸 것과 같은 브라우저에서 — reopen 이면 그 쪽에서 창을 다시 열고(글 안 창은 보던 글에 있음), 아니면 새 탭
+  const r = reopen ? from : await open(place.path, width, { ...opts, from });
   const { page } = r;
   let form;
   // 예약 창이 안 열린 까닭(이 PC 의 정적 파일 멈춤 · 쪽 이동)을 실패 글에 남긴다
@@ -1356,7 +1371,11 @@ async function openFive(place, kind, opts = {}, { subject = true, width = 360, f
     const body = await page.evaluate(() => document.querySelector('.pmodal__body')?.textContent.trim().slice(0, 60) ?? '창 없음').catch(String);
     throw new Error(`예약 창이 열리지 않음(${page.url()} · ${body})${fiveWhy(r)}: ${e.message}`);
   };
-  if (place.key === 'post') {
+  if (place.key === 'post' && reopen) {
+    await page.locator('dialog.pmodal .post__cta a').click();
+    await reserveReady(page).catch(notOpened);
+    form = page.locator('dialog.pmodal [data-booking-form]');
+  } else if (place.key === 'post') {
     await settle(page);
     const postId = kind === 'event' ? 231 : 202;
     await page.locator(`[data-list] a[href="/songdo/notices/${postId}/"]`).click();
@@ -1694,7 +1713,7 @@ const SENT = {
   ok: '예약이 접수되었습니다. 센터에서 확인한 뒤 연락드립니다.',
   fail: '예약이 접수되지 않았습니다. 잠시 후 다시 예약해 주세요.',
   full: '예약이 접수되지 않았습니다. 방금 마감되었습니다. 남은 자리는 032-000-0000으로 문의해 주세요.',
-  cut: '예약이 접수됐는지 확인하지 못했습니다. 송도센터(032-000-0000)로 전화해 확인해 주세요.',
+  cut: '예약이 접수됐는지 확인하지 못했습니다. 다시 보내기 전에 송도센터(032-000-0000)로 전화해 확인해 주세요.',
 };
 /** 지금 보이는 예약 알림: 창이 열려 있으면 창 안 알림 줄(note), 닫혀 있으면 창 밖 알림(toast). both: 두 자리에 함께 뜸 */
 const sentWord = (page) =>
@@ -1719,13 +1738,14 @@ const waitWord = async (page, text, where) => {
   assert.equal(w.inside, true, where + ': 화면 안');
   return w;
 };
-/** 양식을 채워 [예약하기]를 누르고 요청이 나간 것까지 본다. release() 를 부르면 서버가 답한다 */
-async function sendHeld(place, opts, width) {
+/** 양식을 채워 [예약하기]를 누르고 요청이 나간 것까지 본다. release() 를 부르면 서버가 답한다. before: 누르기 바로 앞에 할 일(요청은 10초 뒤 끊기므로 오래 걸리는 준비는 여기서) */
+async function sendHeld(place, opts, width, before = async () => undefined) {
   let release;
   const hold = new Promise((r) => { release = r; });
   const r = await openFive(place, place.key === 'events' ? 'event' : 'test', { ...opts, hold }, { width });
+  await before(r);
   await r.form.locator('[data-submit]').click();
-  for (let i = 0; i < 100 && r.posts.length === 0; i += 1) await r.page.waitForTimeout(100);
+  for (let i = 0; i < STALL_WAIT_MS / 100 && r.posts.length === 0; i += 1) await r.page.waitForTimeout(100);
   assert.equal(r.posts.length, 1, place.name + ' ' + width + ': 시험 전제 — 요청이 나감');
   assert.equal(await fiveText(r.form.locator('[data-submit]')), '예약 중…', '시험 전제 — 답을 기다리는 중');
   return { ...r, release };
@@ -1856,6 +1876,154 @@ for (const width of [360, 1280]) {
       else assert.equal((await sentWord(page)).text, '', where + ': 알림 없음');
       await context.close();
     }
+  });
+}
+
+// 앞서 보낸 같은 예약의 답이 아직 없으면 다시 내보내지 않는다(PR 336 재채점 E1 — 첫 답이 늦을 때 다시 열어 보내면 두 번 접수됐다).
+// 창 두 곳은 닫고 다시 열어, 쪽 양식 세 곳은 새 탭에서 같은 예약을 적는다(기록은 브라우저 저장소로 이어짐)
+const CHECKING = '앞서 보낸 예약을 확인하는 중입니다. 이 예약은 보내지 않았습니다. 잠시만 기다려 주세요.';
+const waitText = async (loc, text, where) => {
+  for (let i = 0; i < 150 && (await fiveText(loc)) !== text; i += 1) await loc.page().waitForTimeout(100);
+  assert.equal(await fiveText(loc), text, where);
+};
+for (const { place, width } of [360, 1280].flatMap((w) => FIVE.map((p) => ({ place: p, width: w })))) {
+  test('예약 다섯 곳: 앞서 보낸 예약의 답이 늦을 때 다시 열어 같은 예약을 보내면 내보내지 않고 "확인하는 중" → 답이 오면 그 결과 · ' + place.name + ' · ' + width + '(PR 336 재채점 E1)', async () => {
+    const where = '다시 열기 ' + place.name + ' ' + width;
+    const kind = place.key === 'events' ? 'event' : 'test';
+    const popup = place.key === 'post' || place.key === 'events';
+    let again;
+    const first = await sendHeld(place, {}, width, async (r) => {
+      if (!popup) again = await openFive(place, kind, {}, { width, from: r });
+    });
+    if (popup) {
+      await leaveSending(first.page, place);
+      again = await openFive(place, kind, {}, { width, from: first, reopen: true });
+    }
+    await again.form.locator('[data-submit]').click();
+    const notice = again.form.locator('[data-form-notice]');
+    // 두 번째가 나가거나(고장) 안내가 뜰 때까지
+    for (let i = 0; i < STALL_WAIT_MS / 100 && first.posts.length < 2 && (await notice.isHidden()); i += 1) await again.page.waitForTimeout(100);
+    assert.equal(first.posts.length, 1, where + ': 두 번 보냄');
+    assert.equal(await fiveText(notice), CHECKING, where);
+    assert.equal(await notice.getAttribute('role'), 'status', where);
+    assert.equal(await again.form.locator('[data-submit]').isDisabled(), false, where + ': 단추 풀림');
+    assert.equal(await noHScroll(again.page), true, where + ': 가로 스크롤 없음');
+    await shot(again.page, 'again-' + place.key + '-' + width + '.png');
+    first.release();
+    await waitText(notice, '앞서 보낸 예약이 접수되었습니다. 이 예약은 다시 보내지 않았습니다.', where + ' 답 온 뒤');
+    assert.equal(first.posts.length, 1, where + ' 답 온 뒤: 한 번만');
+    assert.deepEqual([...first.errors, ...again.errors], [], where);
+    await first.context.close();
+  });
+
+  test('예약 다섯 곳: 나간 요청이 끊기면 "접수됐는지 확인하지 못했습니다" + 누를 수 있는 센터 전화, "다시 시도"라고 하지 않고 곧바로 또 눌러도 내보내지 않음 · ' + place.name + ' · ' + width + '(총괄 결정)', async () => {
+    const where = '끊김 ' + place.name + ' ' + width;
+    const { page, form, context, posts, errors } = await openFive(place, place.key === 'events' ? 'event' : 'test', { cut: true, phone: '032-000-0000' }, { width });
+    const box = form.locator('[data-submit-error]');
+    for (const nth of [1, 2]) {
+      await form.locator('[data-submit]').click();
+      await box.waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
+      assert.equal(await form.locator('[data-submit-generic]').isHidden(), true, where + ' ' + nth + ': "잠시 후 다시" 숨김');
+      assert.equal(await fiveText(form.locator('[data-submit-reason]')), SENT.cut, where + ' ' + nth);
+      assert.equal(posts.length, 1, where + ' ' + nth + ': 한 번만 보냄');
+    }
+    assert.equal(await form.locator('[data-submit-reason] a').getAttribute('href'), 'tel:0320000000', where + ': 전화 걸기');
+    assert.equal(await noHScroll(page), true, where + ': 가로 스크롤 없음');
+    await shot(page, 'cut-' + place.key + '-' + width + '.png');
+    // 다른 예약(학생 이름이 다름)은 막지 않는다
+    await form.locator('[name="student_name"]').fill('가짜동생');
+    await form.locator('[data-submit]').click();
+    for (let i = 0; i < STALL_WAIT_MS / 100 && posts.length < 2; i += 1) await page.waitForTimeout(100);
+    assert.equal(posts.length, 2, where + ': 다른 예약은 보냄');
+    assert.deepEqual(errors, [], where);
+    await context.close();
+  });
+}
+
+test('예약: 앞서 보낸 예약의 답이 끝내 오지 않으면(10초 제한) "확인하는 중"이 "확인하지 못했습니다"로 바뀌고 다시 눌러도 내보내지 않음 · 글 안 창 · /reserve/ · 360(PR 336 재채점 E1)', async () => {
+  for (const place of FIVE.filter((p) => p.key === 'post' || p.key === 'reserve')) {
+    let again;
+    const first = await sendHeld(place, { limit: true }, 360, async (r) => {
+      if (place.key === 'reserve') again = await openFive(place, 'test', {}, { from: r });
+    });
+    if (place.key === 'post') {
+      await leaveSending(first.page, place);
+      again = await openFive(place, 'test', {}, { from: first, reopen: true });
+    }
+    for (const nth of [1, 2]) {
+      await again.form.locator('[data-submit]').click();
+      await again.form.locator('[data-submit-error]').waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
+      assert.equal(await fiveText(again.form.locator('[data-submit-reason]')), '예약이 접수됐는지 확인하지 못했습니다. 다시 보내기 전에 송도센터로 전화해 확인해 주세요.', place.name + ' ' + nth);
+      assert.equal(await again.form.locator('[data-form-notice]').isHidden(), true, place.name + ' ' + nth + ': "확인하는 중"은 거둠');
+      assert.equal(first.posts.length, 1, place.name + ' ' + nth);
+    }
+    first.release();
+    await first.context.close();
+  }
+});
+
+test('예약: 인터넷이 끊긴 줄 이미 알면 내보내지 않고 지금처럼 "잠시 후 다시 시도" · 이어지면 곧바로 보냄 · 글 안 창 · /reserve/ · 360(총괄 결정)', async () => {
+  for (const place of FIVE.filter((p) => p.key === 'post' || p.key === 'reserve')) {
+    const { page, form, context, posts } = await openFive(place, 'test', {}, {});
+    await context.setOffline(true);
+    await form.locator('[data-submit]').click();
+    await form.locator('[data-submit-error]').waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
+    assert.match(await fiveText(form.locator('[data-submit-generic]')), /^잠시 후 다시 시도해 주세요/, place.name);
+    assert.equal(await form.locator('[data-submit-reason]').isHidden(), true, place.name);
+    assert.equal(posts.length, 0, place.name + ': 나가지 않음');
+    await context.setOffline(false);
+    await form.locator('[data-submit]').click();
+    await page.locator('[data-booking-result]:not([hidden])').first().waitFor({ timeout: STALL_WAIT_MS });
+    assert.equal(posts.length, 1, place.name + ': 이어진 뒤 보냄');
+    await context.close();
+  }
+});
+
+for (const width of [360, 1280]) {
+  test('바로 보기 창: 앞서 보낸 예약의 답을 기다리는 중 다시 열어 새로 적다가 닫으면 "이번 예약은 …" + 앞 예약은 확인 중 · 글 안 창 · 일정 목록 창 · ' + width + '(PR 336 재채점 E2)', async () => {
+    for (const place of POST_EVENTS) {
+      const where = '새로 적다가 닫기 ' + place.name + ' ' + width;
+      const first = await sendHeld(place, {}, width);
+      await leaveSending(first.page, place);
+      await openFive(place, place.key === 'events' ? 'event' : 'test', {}, { width, from: first, reopen: true, fast: true });
+      await leaveSending(first.page, place);
+      await first.page.waitForTimeout(300);
+      assert.equal((await sentWord(first.page)).text, '이번 예약은 보내지 않았습니다. 앞서 보낸 예약은 결과를 확인하고 있습니다.', where);
+      first.release();
+      await waitText(first.page.locator(place.key === 'post' ? '.pmodal__note' : '.pmodal-toast'), SENT.ok, where + ' 답 온 뒤');
+      assert.equal(first.posts.length, 1, where);
+      await first.context.close();
+    }
+  });
+
+  test('예약: 보내는 중 다른 쪽으로 옮기면 그 쪽에서 "접수됐는지 확인하지 못했습니다" + 센터 전화를 알리고, 한 번만 · 답이 온 뒤 옮기면 없음 · 다섯 곳 · ' + width + '(PR 336 재채점 E3)', async () => {
+    const lost = '앞서 보낸 ' + SENT.cut;
+    for (const place of FIVE) {
+      const where = '옮김 ' + place.name + ' ' + width;
+      const { page, context, release } = await sendHeld(place, { phone: '032-000-0000' }, width);
+      if (place.key === 'post' || place.key === 'events') await leaveSending(page, place);
+      await page.goto(BASE + '/results/');
+      const box = page.locator('[data-booking-lost]');
+      await box.waitFor({ state: 'attached', timeout: 10_000 }).catch(() => undefined);
+      assert.equal(await box.count(), 1, where + ': 알림');
+      await waitText(box, lost, where);
+      assert.equal(await box.getAttribute('role'), 'status', where);
+      assert.equal(await box.locator('a').getAttribute('href'), 'tel:0320000000', where);
+      const r = await box.evaluate((el) => { const b = el.getBoundingClientRect(); const bar = [...document.querySelectorAll('.bottom-bar')].map((x) => x.getBoundingClientRect()).find((x) => x.height > 0 && x.top < innerHeight); return { ok: b.left >= 0 && b.right <= innerWidth && b.bottom <= (bar ? bar.top : innerHeight) }; });
+      assert.equal(r.ok, true, where + ': 화면 안 · 하단 바 위');
+      await shot(page, 'lost-' + place.key + '-' + width + '.png');
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz.booking.trip')), null, where + ': 기록을 지움');
+      await page.goto(BASE + '/songdo/');
+      await page.waitForTimeout(800);
+      assert.equal(await box.count(), 0, where + ': 한 번만');
+      release();
+      await context.close();
+    }
+    const { page, form, context } = await openFive(FIVE.find((p) => p.key === 'reserve'), 'test', {}, { width });
+    await form.locator('[data-submit]').click();
+    await page.locator('[data-booking-result]:not([hidden])').first().waitFor({ timeout: STALL_WAIT_MS });
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz.booking.trip')), null, '답이 온 뒤: 기록 없음');
+    await context.close();
   });
 }
 
