@@ -62,7 +62,7 @@ after(async () => {
  * hold: 이 약속이 끝날 때까지 예약 저장의 답을 붙잡아 둔다(요청은 posts 에 바로 적힌다). cut: 예약 저장의 답을 주지 않고 끊는다
  * phone: 센터 자료(data-centers)에 넣을 가짜 번호 — 가짜 빌드는 번호가 없어 [센터 전화 걸기]가 안 보인다. 문서와 창이 받아 오는 예약 화면 HTML 둘 다
  */
-async function open(pathname, width = 360, { data = DATA, js = true, reject = null, fail = false, phone = null, hold = null, cut = false, from = null, limit = false } = {}) {
+async function open(pathname, width = 360, { data = DATA, js = true, reject = null, fail = false, phone = null, hold = null, cut = false, from = null, limit = false, on = browser } = {}) {
   // from: 앞서 연 것과 같은 브라우저(저장소 · 가짜 서버를 함께 씀)의 새 탭
   if (from) {
     const page = await from.context.newPage();
@@ -71,7 +71,7 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
     await page.goto(BASE + pathname);
     return { ...from, page, errors };
   }
-  const context = await browser.newContext({
+  const context = await on.newContext({
     viewport: { width, height: 800 },
     isMobile: width < 1024,
     hasTouch: width < 1024,
@@ -2025,6 +2025,97 @@ for (const width of [360, 1280]) {
     await page.locator('[data-booking-result]:not([hidden])').first().waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz.booking.trip')), null, '답이 온 뒤: 기록 없음');
     await context.close();
+  });
+}
+
+// PR 338 채점 감점 2 · 3 과 "확인 못 한 것"(뒤로 가기로 앞 화면이 그대로 되살아남)
+const LOST = '앞서 보낸 예약이 접수됐는지 확인하지 못했습니다. 다시 보내기 전에 송도센터로 전화해 확인해 주세요.';
+const lostTexts = (page) => page.evaluate(() => [...document.querySelectorAll('[data-booking-lost]')].map((el) => el.textContent.replace(/\s+/g, ' ').trim()));
+/** 알림이 뜰 틈(조각 받기 + 글 넣기 0.1초)을 주고 센다 — 뜨면 곧바로 끝난다 */
+const lostSoon = async (page, ms) => {
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-booking-lost]')].some((el) => el.textContent), null, { timeout: ms }).catch(() => undefined);
+  return lostTexts(page);
+};
+for (const width of [360, 1280]) {
+  test('예약: 보내는 중 새로 고친 뒤 같은 예약을 다시 누르면 "확인하지 못했습니다"가 양식 안에 한 번만 보임 · 통합 메인 · 센터 메인 · /reserve/ · ' + width + '(PR 338 채점 감점 2)', async () => {
+    for (const place of FIVE.filter((p) => p.key !== 'post' && p.key !== 'events')) {
+      const where = '새로 고침 ' + place.name + ' ' + width;
+      const first = await sendHeld(place, {}, width);
+      await first.page.reload();
+      assert.deepEqual(await lostSoon(first.page, STALL_WAIT_MS), [LOST], where + ': 시험 전제 — 새로 고친 쪽이 알림');
+      const { page, form } = await openFive(place, 'test', {}, { width, from: first, reopen: true });
+      await form.locator('[data-submit]').click();
+      await form.locator('[data-submit-error]').waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
+      assert.equal(await fiveText(form.locator('[data-submit-reason]')), LOST.replace('앞서 보낸 ', ''), where);
+      assert.deepEqual(await lostTexts(page), [], where + ': 화면 아래 같은 알림은 거둠');
+      assert.equal(first.posts.length, 1, where + ': 한 번만 보냄');
+      first.release();
+      await first.context.close();
+    }
+  });
+
+  test('예약: 답을 기다리는 쪽에서 window.open 으로 연 새 탭(탭 저장소가 복사됨)은 "확인하지 못했습니다"라고 하지 않고, 앞 탭은 접수됨 · ' + width + '(PR 338 채점 감점 3)', async () => {
+    const place = FIVE.find((p) => p.key === 'reserve');
+    const first = await sendHeld(place, {}, width);
+    const [popup] = await Promise.all([first.context.waitForEvent('page'), first.page.evaluate(() => void window.open('/results/'))]);
+    await popup.waitForLoadState('load');
+    assert.deepEqual(await lostSoon(popup, 3000), [], '복사된 탭 ' + width);
+    first.release();
+    await first.page.locator('[data-booking-result]:not([hidden])').first().waitFor({ timeout: STALL_WAIT_MS });
+    assert.equal(first.posts.length, 1, '복사된 탭 ' + width + ': 한 번 접수');
+    await first.context.close();
+  });
+
+  test('예약 · 뒤로 가기 캐시: 보내는 중 뒤로 가 되살아난 앞 쪽이 알림 · 예약 쪽으로 돌아오면 답을 이어 받아 접수 완료 · 다시 되살아난 쪽에 옛 알림이 남지 않음 · /reserve/ · 일정 목록 창 · ' + width + '(PR 338 채점 6절)', async () => {
+    // Playwright 기본 실행은 bfcache 를 끈다 — 이 시험만 켠 Chromium 으로 연다(hub.e2e 와 같은 길). 쪽 이동은 page.goto 대신 브라우저 기록으로
+    const on = await chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] });
+    const move = async (page, act, arg, pathname) => {
+      await page.evaluate(act, arg).catch(() => undefined); // 떠나는 쪽의 실행은 끊길 수 있다
+      await page.waitForURL((u) => u.pathname === pathname, { waitUntil: 'commit', timeout: STALL_WAIT_MS });
+    };
+    const keep = (page) => page.evaluate(() => { window.__kept = true; });
+    const kept = async (page, where) => assert.equal(await page.evaluate(() => window.__kept ?? null), true, where + ': 시험 전제 — 되살아난 쪽(' + (await page.evaluate(() => JSON.stringify(performance.getEntriesByType('navigation')[0]?.notRestoredReasons ?? null))) + ')');
+    try {
+      for (const place of FIVE.filter((p) => p.key === 'reserve' || p.key === 'events')) {
+        const where = '되살아남 ' + place.name + ' ' + width;
+        let release;
+        const hold = new Promise((r) => { release = r; });
+        const first = await open('/results/', width, { hold, on });
+        const { page, posts } = first;
+        await idle(page);
+        await keep(page);
+        const from = await page.evaluate(() => history.length);
+        await move(page, (to) => { location.href = to; }, place.path, place.path);
+        await page.waitForLoadState('load');
+        const { form } = await openFive(place, place.key === 'events' ? 'event' : 'test', {}, { width, from: first, reopen: true });
+        await form.locator('[data-submit]').click();
+        for (let i = 0; i < STALL_WAIT_MS / 100 && posts.length === 0; i += 1) await page.waitForTimeout(100);
+        assert.equal(posts.length, 1, where + ': 시험 전제 — 요청이 나감');
+        await keep(page);
+        // 창 예약은 기록에 창 단계가 있어 앞 쪽까지 거슬러 간다
+        const steps = await page.evaluate((n) => history.length - n, from);
+        const sentAt = new URL(page.url()).pathname; // 창이 열려 있으면 주소가 예약 주소로 바뀌어 있다
+        await move(page, (n) => history.go(n), -steps, '/results/');
+        await kept(page, where + ' 앞 쪽');
+        assert.deepEqual(await lostSoon(page, 5000), [LOST], where + ': 앞 쪽이 알림');
+        // 예약 쪽으로 돌아오면(되살아남) 답을 이어 받는다
+        await move(page, (n) => history.go(n), steps, sentAt);
+        await kept(page, where + ' 예약 쪽');
+        assert.equal(await fiveText(form.locator('[data-submit]')), '예약 중…', where + ': 아직 답을 기다림');
+        release();
+        await page.locator('[data-booking-result]:not([hidden])').first().waitFor({ timeout: STALL_WAIT_MS });
+        assert.deepEqual(await lostTexts(page), [], where + ': 접수된 쪽에 "확인하지 못했습니다" 없음');
+        await move(page, (n) => history.go(n), -steps, '/results/');
+        await kept(page, where + ' 앞 쪽 두 번째');
+        await page.waitForTimeout(800);
+        assert.deepEqual(await lostTexts(page), [], where + ': 접수를 본 뒤 옛 알림이 남지 않음');
+        assert.equal(posts.length, 1, where + ': 한 번만 보냄');
+        assert.deepEqual(first.errors, [], where);
+        await first.context.close();
+      }
+    } finally {
+      await on.close();
+    }
   });
 }
 
