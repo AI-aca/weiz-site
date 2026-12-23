@@ -58,8 +58,9 @@ export async function installGate(page, o) {
       return null;
     }
   };
-  const refuse = (route, r, why, status = 403) => {
-    note(r, `막음 — ${why}`);
+  // shown = 요청 줄에 적는 글(서버 함수는 이름이 이미 줄 이름이라 까닭만 — 앞 판과 같은 글), why = 막은 요청 목록에 적는 글
+  const refuse = (route, r, why, status = 403, shown = why) => {
+    note(r, `막음 — ${shown}`);
     block(why);
     return route.fulfill({ status, headers: CORS, json: { code: '42501', ok: false, reason: 'error', message: `screen-trial: ${why}`, details: null, hint: null } }).catch(() => {});
   };
@@ -127,7 +128,7 @@ export async function installGate(page, o) {
       rows.set(req, r);
       if (kind === 'ai') {
         const gate = mayCall(o.run, o.ledger, state.flow);
-        if (!gate.ok) return refuse(route, r, `${name}: ${gate.why}`, 429);
+        if (!gate.ok) return refuse(route, r, `${name}: ${gate.why}`, 429, gate.why);
         reserve(o.run, o.ledger, state.flow);
         await o.saveLedger();
       }
