@@ -453,10 +453,42 @@ export function rangeEnd(date: FactField, ctx: Pick<VerifyContext, 'source' | 'f
 /** 범위 기호 하나로(~ 〜 ∼ ～ – — -) */
 const RANGE_MARK = /[~〜∼～–—-]/u;
 
+/** 물결표 · 줄표 뒤가 비어 있지 않으면 범위가 이어지는 것(줄표는 뒤가 학년일 때만 — "본관 - 3층"은 범위가 아님) */
+const RANGE_GOES_ON = /^\s*(?:학년)?\s*(?:[~〜∼～]\s*[\p{L}\p{N}]|[–—-]\s*(?:예비\s?)?(?:초|중|고)|부터|이상|이하|이전|이후|미만|초과)/u;
+/** 앞에 범위의 시작이 있음("초5 ~ 중1"의 "중1", "초5부터 중1까지"의 "중1") */
+const RANGE_CAME_BEFORE = /(?:[\p{L}\p{N}]\s*[~〜∼～]|(?:(?:초|중|고)\s*\d|등부)\s*[–—-]|부터)\s*$/u;
+
+/**
+ * 띄어 쓴 숫자를 가운데에서 자른 값인가: 숫자로 끝난 값 뒤에 한두 자리 숫자가 홀로 이어짐("초 1 0"의 "초 1" — PR 339 재채점 −1).
+ * 이어진 숫자에 다른 말이 붙어 있으면("중1 12명" · "중1 3층") 다른 값이다. 0 으로 시작하는 숫자는 언제나 앞 숫자의 뒷자리로 본다.
+ */
+function digitCutAfter(value: string, after: string): boolean {
+  if (!/\p{N}$/u.test(value)) return false;
+  return /^\p{N}/u.test(after) || /^\s+0/u.test(after) || /^\s+\p{N}{1,2}(?![\p{L}\p{N}:/.])/u.test(after);
+}
+
+/**
+ * 글자로 끝난 값 바로 뒤의 말이 뜻을 바꾸지 않는 토씨인가("고등부까지" · "센터에서" · "센터입니다"). 토씨 뒤에서 낱말이 끝나야 한다.
+ *   - "까지"는 범위 값일 때만("초1~고등부"+까지 = 같은 범위, "중등부"+까지 = 다른 뜻).
+ *   - 은 · 을은 받침 뒤, 는 · 를은 받침 없는 글자 뒤에서만(이름의 한 글자를 토씨로 보지 않게). 도 · 로 · 이 · 가 · 과는 이름에도 쓰여("송도" · "종로") 넣지 않는다.
+ */
+function sameMeaningTail(value: string, after: string): boolean {
+  const m = /^(까지입니다|까지|입니다|에서는|에서|에게|에는|에|은|을|는|를)(?![\p{L}\p{N}])/u.exec(after)?.[1];
+  if (!m) return false;
+  if (m.startsWith('까지')) return RANGE_MARK.test(value);
+  const code = (value.at(-1) ?? '').charCodeAt(0) - 0xac00;
+  if (code < 0 || code > 11171) return false;
+  const batchim = code % 28 > 0;
+  if (m === '은' || m === '을') return batchim;
+  if (m === '는' || m === '를') return !batchim;
+  return true;
+}
+
 /**
  * 글자 칸 값이 quote 와 빈칸 · 범위 기호만 다를 때("초5~중1" ↔ "초5 ~ 중1" — 실제 시험 12-23 밤 F14 대상) quote 안의 그 글자 그대로를 돌려준다.
- * 나머지 글자는 차례까지 모두 같아야 한다. 잘린 값은 받지 않는다: 낱말 가운데에서 시작 · 끝남("초5~중" ↔ "중1" · "중1" ↔ "중12"), 범위 기호로 시작 · 끝남("초5~" · "-").
- * 숫자 뒤에 붙은 말("중1까지" · "중1학생")은 끊어도 된다. 아니면 null(지금처럼 비움).
+ * 나머지 글자는 차례까지 모두 같아야 한다. 잘린 값은 받지 않는다: 낱말 가운데에서 시작 · 끝남("초5~중" ↔ "중1" · "중1" ↔ "중12" · "초1" ↔ "초 1 0"),
+ * 범위 기호로 시작 · 끝남("초5~" · "-"), 범위의 한쪽만("초5" ↔ "초 5 ~ 중1" · "초 5부터").
+ * 숫자 뒤에 붙은 말("중1까지" · "중1학생")과 글자 뒤의 토씨("고등부까지" · "센터에서" — sameMeaningTail)는 끊어도 된다. 아니면 null(지금처럼 비움).
  */
 function sameTextInQuote(value: string, quote: string): string | null {
   const plain = (s: string) => [...s].map((c, i) => ({ c: RANGE_MARK.test(c) ? '~' : c, i })).filter((x) => !/\s/u.test(x.c));
@@ -470,12 +502,24 @@ function sameTextInQuote(value: string, quote: string): string | null {
     if (!v.every((c, j) => q[k + j].c === c)) continue;
     const from = q[k].i;
     const to = q[k + v.length - 1].i;
-    const [before, after] = [all[from - 1], all[to + 1]];
-    if (word(all[from]) && word(before)) continue;
-    if (word(all[to]) && word(after) && !(digit(all[to]) && !digit(after))) continue;
-    return all.slice(from, to + 1).join('');
+    const got = all.slice(from, to + 1).join('');
+    const before = all.slice(0, from).join('');
+    const after = all.slice(to + 1).join('');
+    if (word(all[from]) && word(all[from - 1])) continue;
+    if (digit(all[from]) && digit(q[k - 1]?.c)) continue;
+    if (digitCutAfter(got, after) || RANGE_GOES_ON.test(after) || RANGE_CAME_BEFORE.test(before)) continue;
+    if (!digit(all[to]) && word(all[to]) && word(all[to + 1]) && !sameMeaningTail(got, after)) continue;
+    return got;
   }
   return null;
+}
+
+/** 띄어쓰기까지 quote 와 같은 값도 숫자 가운데에서 잘렸으면 받지 않는다("초 1" ↔ "초 1 0"). 잘리지 않은 자리가 하나라도 있으면 받는다 */
+function digitCutEverywhere(value: string, quote: string): boolean {
+  let at = quote.indexOf(value);
+  if (at < 0) return false;
+  for (; at >= 0; at = quote.indexOf(value, at + 1)) if (!digitCutAfter(value, quote.slice(at + value.length))) return false;
+  return true;
 }
 
 /** 이름표 없이 사람 수만 있는 근거 글("12명" · "10팀") — 전화 · 금액 · 날짜 · 범위 · 앞뒤에 다른 글자가 있으면 아니다 */
@@ -530,6 +574,8 @@ export function checkField(kind: FieldKind, claim: unknown, ctx: Pick<VerifyCont
   }
   // 대상 · 장소에 기호만("~" · "-") 온 값은 근거 글에 있어도 값이 아니다
   if (kind === 'text' && r.ok && !/[\p{L}\p{N}]/u.test(String(r.value))) return blankOf(kind, 'mismatch', quote);
+  // 대상 · 장소: 숫자 가운데에서 잘린 값
+  if (kind === 'text' && r.ok && digitCutEverywhere(String(r.value), quote)) return blankOf(kind, 'mismatch', quote);
   // 대상 · 장소: 빈칸 · 범위 기호만 다르면 quote 의 글자 그대로를 값으로(일정 이름 · 반 이름은 그대로)
   if (!r.ok && r.problem === 'mismatch' && kind === 'text') {
     const same = sameTextInQuote(given, quote);
