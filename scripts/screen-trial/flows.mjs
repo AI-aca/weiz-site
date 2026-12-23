@@ -32,7 +32,7 @@ const text = async (loc) => ((await loc.count()) ? ((await loc.first().innerText
  * files.f6 / files.f14 = { rel, bytes, name } (그림 막이를 지난 것만 올린다)
  */
 export function recorder(ctx, flow) {
-  const rec = { flow, title: FLOW_TITLES[flow], outcome: '시작 안 함', shown: '', error: '', text: '', draft: null, steps: [], requests: [], progress: [] };
+  const rec = { flow, title: FLOW_TITLES[flow], outcome: '시작 안 함', shown: '', error: '', text: '', draft: null, steps: [], requests: [], progress: [], asked: [] };
   let n = 0;
   rec.step = async (what, { shot = true } = {}) => {
     n += 1;
@@ -82,9 +82,33 @@ async function waitAi(ctx, rec, { progress, done, error, label }) {
   }
 }
 
-/** 자료로 만들기 ③ → ④: 노란 칸 [맞음] 모두 · 빠진 칸은 [나중에 넣기] · [다음] */
+/** 답하지 않은 사람 이름 물음 줄의 [이름이 아닙니다](ai-ask.ts askBox — 자료로 만들기 ③ · 글 만들기 AI 결과 같은 상자) */
+export const ASK_NO = '[data-ai-ask] [data-ai-ask-answer=""] [data-action="ask-no"]';
+
+/**
+ * 사람 이름 물음에 [이름이 아닙니다]로 답한다 — 시험 자료(F6 · F14 · 고정 메모)에는 실제 이름이 없다(총괄 지시 msg_e2baf4a4d202 5).
+ * 답하지 않으면 [이어서 글 만들기] · [다음]이 눌리지 않는다. 물은 낱말은 rec.asked 와 걸음에 남긴다(가짜 이름 판단은 사람이 보고서로 다시 본다).
+ */
+async function answerNotNames(ctx, rec, where) {
+  const { page } = ctx;
+  const words = [];
+  for (let i = 0; i < 30; i++) {
+    const b = page.locator(ASK_NO).first();
+    if (!(await visible(b))) break;
+    const w = await b.locator('xpath=ancestor::li[1]//strong').first().textContent().catch(() => '');
+    await b.click();
+    words.push(scrub(String(w ?? '').trim().replace(/^"|"$/g, ''), ctx.secrets));
+    await page.waitForTimeout(100);
+  }
+  if (!words.length) return;
+  rec.asked.push(...words.map((word) => ({ where, word })));
+  await rec.step(`${where} 사람 이름 물음 ${words.length}개(${words.join(' · ')}) → 모두 [이름이 아닙니다]`);
+}
+
+/** 자료로 만들기 ③ → ④: 이름 물음 [이름이 아닙니다] · 노란 칸 [맞음] 모두 · 빠진 칸은 [나중에 넣기] · [다음] */
 async function checkToWrite(ctx, rec) {
   const { page } = ctx;
+  await answerNotNames(ctx, rec, '③');
   for (let i = 0; i < 40 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
   if (await visible(page.locator('[data-mf-missing-later]'))) await page.locator('[data-mf-missing-later]').click();
   await rec.step('③ 노란 칸 [맞음] 모두 · 빠진 칸 [나중에 넣기]');
@@ -217,6 +241,7 @@ export async function flowC(ctx, rec) {
   rec.text = scrub(await text(page.locator('[data-ai-result]')), ctx.secrets).slice(0, 3000);
   rec.shown = `결과 ${result}`;
   await rec.step(`[AI 로 글 만들기] → 결과 보임(${result})`);
+  await answerNotNames(ctx, rec, 'AI 가 쓴 글');
   if (result !== 'passed') {
     rec.outcome = `결과 ${result} — 임시저장 안 함`;
     return rec;

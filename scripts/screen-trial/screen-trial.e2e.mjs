@@ -52,7 +52,8 @@ async function standIns(dir) {
     kind_suggest: 'newsletter',
     title: '2월 센터 소식',
     points: [{ text: '이달 일정과 센터 소식을 모았습니다.', quotes: ['2027년 2월 센터 소식'] }],
-    sections: [{ heading: '새 교재', paragraphs: ['중등 심화 수학 새 교재가 도착했습니다.'], quotes: ['새 교재 도착 — 중등 심화 수학'] }],
+    // 이름 물음 걸음(총괄 지시 msg_e2baf4a4d202 5): "지우"(지우다의 줄기 · 이름일 수도 있는 꼴)는 ③ 에서 묻는다 — 도구가 [이름이 아닙니다]로 답하고 이어 간다
+    sections: [{ heading: '새 교재', paragraphs: ['중등 심화 수학 새 교재가 도착했습니다.', '지우 학생이 새 교재를 반별로 정리했습니다.'], quotes: ['새 교재 도착 — 중등 심화 수학'] }],
     tables: [],
     facts: { classes: [], event: emptyEvent(), dates: [{ date: '2027-02-09', label: '설 연휴 휴원', quote: '2/9~2/11 설 연휴 휴원' }] },
     omitted: [],
@@ -141,6 +142,10 @@ test('가짜 판 세 흐름: 360 폭에서 단추로 끝까지 — 송도 · 임
   const [a, b, c] = run.flows;
   assert.match(a.draft.title, /^\[시험\] \d{4}년 \d{1,2}월 소식지$/);
   assert.ok(a.steps.some((s) => /소식지 달 \d{4}-\d{2}/.test(s.what)));
+  // 이름 물음: ③ 에서 [이름이 아닙니다]로 답하고 [이어서 글 만들기]로 넘어감(실제 판 12-23 흐름 a · c 가 여기서 멈춤)
+  assert.deepEqual(a.asked, [{ where: '③', word: '지우' }], JSON.stringify(a.asked));
+  assert.ok(a.steps.some((s) => /^③ 사람 이름 물음 1개\(지우\) → 모두 \[이름이 아닙니다\]$/.test(s.what)), a.steps.map((s) => s.what).join(' / '));
+  assert.deepEqual([b.asked, c.asked], [[], []]);
   assert.ok(b.steps.some((s) => /틀 event_notice/.test(s.what)), b.steps.map((s) => s.what).join(' / '));
   assert.equal(c.shown, '결과 passed');
   assert.match(c.text, /자동 검사를 통과했습니다/);
