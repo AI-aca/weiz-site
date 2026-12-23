@@ -1233,7 +1233,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         h('h4', { class: 'adm-mf-sub', 'data-mf-admission': '' }, '입시정보 칸 — 글 만들기 주요 정보에 넣습니다'),
         h('div', { class: 'adm-mf-fields' }, fieldRow('ad.category', f('ad.category', a.category)), fieldRow('ad.topic', f('ad.topic', a.templateData.topic))),
       );
-      const lines = [...a.templateData.schedules.map((s) => `일정: ${s.label} ${s.start_date}`), ...a.templateData.points.map((p) => `요점: ${p}`)];
+      const lines = [...a.templateData.schedules.map((s) => `일정: ${s.label} ${s.start_date}${s.end_date ? ` ~ ${s.end_date}` : ''}`), ...a.templateData.points.map((p) => `요점: ${p}`)];
       if (lines.length) facts.append(h('ul', { class: 'adm-help', 'data-mf-admission-lines': String(lines.length) }, lines.map((l) => h('li', {}, l))));
     }
     if (st.template === 'newsletter') {

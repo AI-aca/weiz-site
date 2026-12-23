@@ -2352,3 +2352,66 @@ for (const engine of process.env.MF_STEP_WEBKIT === '1' ? ['chromium', 'webkit']
     }
   });
 }
+
+// ── PR 326 채점 "확인하지 않은 것" 3번 — 범위 일정(끝 날짜)이 화면마다 보이는가(360 · 1280) ─────────
+// 가짜 응답(fake.ts)은 메모 첫 줄의 "M월 D일~M월 D일 …"을 일정 줄 quote 로 주고, 서버 rangeEnd 가 끝 날짜를 채운다
+const RANGE_NL = '2월 9일~2월 11일 설 연휴 휴원 [가짜]';
+const RANGE_ADM = '3월 2일~3월 6일 원서 접수 [가짜]\n[가짜] 과학고 자기주도학습전형은 서류와 면담으로 뽑습니다.';
+for (const width of [360, 1280]) {
+  test(`${width}px 범위 일정: ③ 소식지 일정 "시작 ~ 끝" → 글 만들기 소식지 일정 끝 날짜`, async () => {
+    const page = await newPage(width);
+    await toCheck(page, RANGE_NL, suggestFn('newsletter'));
+    assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-template'), 'newsletter');
+    const label = await page.locator('[data-mf-nl-event="0"] .adm-mf-field__l').textContent();
+    assert.match(label, /^2027-02-09 ~ 2027-02-11 · /);
+    await checkScreen(page, `③ 범위 소식지 ${width}`, width);
+    await shot(page, `50-range-nl-check-${width}.png`);
+    await toWrite(page);
+    await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('weiz.admin.draft') && localStorage.getItem(k).includes('"template":"newsletter"')), null, { timeout: 30_000 });
+    const kept = await draftText(page);
+    assert.ok(kept.includes('"start":"2027-02-09","end":"2027-02-11"'), kept.slice(0, 600));
+    await checkScreen(page, `④ 범위 소식지 ${width}`, width);
+    await shot(page, `50-range-nl-write-${width}.png`);
+  });
+
+  test(`${width}px 범위 일정: ③ 일반 공지 "일정 1 끝 날짜" 칸 → 글 만들기 알림 상자 끝 날짜 · 본문 일정 표 "시작 ~ 끝"`, async () => {
+    const page = await newPage(width);
+    await toCheck(page, RANGE_NL, suggestFn('general_notice'));
+    assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-template'), 'general_notice');
+    assert.match(await page.locator('[data-mf-field="d.0.end_date"]').textContent(), /2027-02-11|2월 11일/);
+    await checkScreen(page, `③ 범위 일반 공지 ${width}`, width);
+    await shot(page, `51-range-gn-check-${width}.png`);
+    await toWrite(page);
+    assert.equal(await page.locator('[data-fact-input="start_date"]').inputValue(), '2027-02-09');
+    assert.equal(await page.locator('[data-fact-input="end_date"]').inputValue(), '2027-02-11');
+    // 본문 일정 표도 "시작 ~ 끝"
+    const body = await page.locator('[data-field="body"]').inputValue();
+    assert.ok(body.includes('2027-02-09 ~ 2027-02-11'), body);
+    await checkScreen(page, `④ 범위 일반 공지 ${width}`, width);
+    await shot(page, `51-range-gn-write-${width}.png`);
+  });
+
+  test(`${width}px 범위 일정: ③ 입시정보 "일정: 원서 접수 시작 ~ 끝" → 글 만들기 일정 끝 날짜`, async () => {
+    const page = await newPage(width);
+    const fake = suggestFn('admission_story', { build: true, admin: { role: 'owner', center_id: null } });
+    await mock(page, ref, { admin: OWNER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': fake } });
+    await page.goto(`${base}/admin/make-from/?from=admission`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    await page.getByLabel('메모 붙여넣기').fill(RANGE_ADM);
+    await readOn(page);
+    await stage(page, 'kind');
+    await page.locator('[data-mf-keep]').click();
+    await stage(page, 'check');
+    assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-template'), 'admission_info');
+    assert.match(await page.locator('[data-mf-admission-lines]').textContent(), /일정: 원서 접수 \[가짜\] 2027-03-02 ~ 2027-03-06/);
+    await checkScreen(page, `③ 범위 입시정보 ${width}`, width);
+    await shot(page, `52-range-adm-check-${width}.png`);
+    await toWrite(page);
+    const more = page.locator('[data-adm="more"]');
+    if ((await more.evaluate((e) => e.tagName)) === 'DETAILS' && !(await more.evaluate((e) => e.open))) await more.locator('summary').click();
+    assert.equal(await page.locator('[data-adm="schedules.0.start_date"]').inputValue(), '2027-03-02');
+    assert.equal(await page.locator('[data-adm="schedules.0.end_date"]').inputValue(), '2027-03-06');
+    await checkScreen(page, `④ 범위 입시정보 ${width}`, width);
+    await shot(page, `52-range-adm-write-${width}.png`);
+  });
+}
