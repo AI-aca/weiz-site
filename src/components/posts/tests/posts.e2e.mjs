@@ -582,7 +582,7 @@ test('대표 이미지와 같은 본문 사진(글 21 꼴, PR 324 채점 D2): �
   }
 });
 
-test('글 목록 휴대폰: 둘째 카드부터(첫 화면 밖) 글꼴 미룸 — 첫 그리기 전 카드 글자 조각을 줄임(PR 327 채점 D2, /songdo/stories/ 휴대폰 88 → 94) · 굴리지 않아도 곧 원래 글꼴 · 768 이상은 미루지 않음 · 스크립트 끔 없음', async () => {
+test('글 목록 휴대폰: 둘째 카드부터(첫 화면 밖) 글꼴 미룸 — 첫 그리기 전 카드 글자 조각을 줄임(PR 327 채점 D2, /songdo/stories/ 휴대폰 88 → 94) · 굴리지 않아도 곧 원래 글꼴 · 768 이상은 미루지 않음(미룸 표시 없음) · 스크립트 끔 없음', async () => {
   // DOMContentLoaded(미룸이 아직 남은 때)의 첫째 · 둘째 카드 글꼴을 적어 둔다
   const atDcl = () => {
     window.__held = [];
@@ -600,7 +600,7 @@ test('글 목록 휴대폰: 둘째 카드부터(첫 화면 밖) 글꼴 미룸 �
     await page.waitForLoadState('load');
     await page.waitForFunction(() => !document.querySelector('[data-post-list][data-font-hold]'), null, { timeout: 4000 }).catch(() => {});
     const s = await page.evaluate(() => ({ held: window.__held, dcl: window.__dcl, hold: Boolean(document.querySelector('[data-post-list][data-font-hold]')), now: getComputedStyle(document.querySelectorAll('[data-list] > li')[1]).fontFamily, y: scrollY }));
-    assert.equal(s.held.length, 1, `${width}: 목록에 글꼴 미룸이 붙지 않았다 ${JSON.stringify(s)}`);
+    assert.equal(s.held.length, width < 768 ? 1 : 0, `${width}: 목록 글꼴 미룸(휴대폰만) ${JSON.stringify(s)}`);
     assert.match(s.dcl[0], web, `${width}: 첫째 카드(첫 화면)는 처음부터 원래 글꼴`);
     if (width < 768) assert.doesNotMatch(s.dcl[1], web, `${width}: 둘째 카드는 처음엔 대체 글꼴`);
     else assert.match(s.dcl[1], web, `${width}: 768 이상은 미루지 않는다(첫 줄에 카드 여럿)`);
