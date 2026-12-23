@@ -336,15 +336,39 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   const closed = () => st.aiOff || st.level === 'off';
 
   /** 다시 그리되 메모 칸 초점 · 글자 자리는 지킨다(판 확인이 늦게 와도 쓰던 것이 끊기지 않게) */
+  /**
+   * 다시 그린 뒤에도 같은 칸 · 단추를 찾을 이름: 그 마디의 data-* 값(만들 때마다 바뀌는 uid id 는 쓰지 않는다) + 물음 줄 · 파일 줄 안이면 그 줄.
+   * 판 확인(checking → old · new)이 늦게 와 다시 그려도 되묻기 칸 · 물음 단추에 있던 초점과 글자 자리가 남게(고치기 전부터 — PR 333 보고).
+   */
+  function focusKey(a: Element): string | null {
+    const own = (el: Element) =>
+      [...el.attributes]
+        .filter((x) => x.name.startsWith('data-') && x.name !== 'data-mf-busy')
+        .map((x) => `[${x.name}="${CSS.escape(x.value)}"]`)
+        .join('');
+    const self = own(a) || (a.id && !a.id.startsWith('adm-') ? `#${CSS.escape(a.id)}` : '');
+    if (!self) return null;
+    const row = a.parentElement?.closest('[data-ai-ask-item], [data-mf-face-item], [data-mf-item]');
+    return row && root.contains(row) ? `${own(row)} ${a.localName}${self}` : `${a.localName}${self}`;
+  }
+
   function redraw(): void {
-    const a = document.activeElement as HTMLTextAreaElement | null;
+    const a = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
     const inside = Boolean(a && root.contains(a));
-    const keep = a && inside && a.matches('[data-mf-memo]') ? { s: a.selectionStart, e: a.selectionEnd } : null;
+    const key = a && inside ? focusKey(a) : null;
+    const typed = a && inside && (a.localName === 'textarea' || (a.localName === 'input' && /^(text|search|tel|url|email|password|)$/.test(a.type)));
+    const sel = typed ? { s: a.selectionStart, e: a.selectionEnd } : null;
     host.draw();
-    const m = keep ? root.querySelector<HTMLTextAreaElement>('[data-mf-memo]') : null;
-    if (keep && m) {
+    const m = key ? root.querySelector<HTMLInputElement | HTMLTextAreaElement>(key) : null;
+    if (m) {
       m.focus({ preventScroll: true });
-      m.setSelectionRange(keep.s, keep.e);
+      if (sel && sel.s !== null && sel.e !== null && 'setSelectionRange' in m) {
+        try {
+          m.setSelectionRange(sel.s, sel.e);
+        } catch {
+          // 글자 자리를 받지 않는 칸(date 등)
+        }
+      }
     } else if (inside && !root.contains(document.activeElement)) {
       // 누르던 칸 · 단추(되묻기 상자 등)가 꺼짐으로 사라졌다: 초점을 잃지 않게 꺼짐 안내로
       root.querySelector<HTMLElement>('[data-ai-off], [data-mf-off]')?.focus({ preventScroll: true });
