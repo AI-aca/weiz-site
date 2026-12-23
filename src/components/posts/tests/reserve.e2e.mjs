@@ -12,7 +12,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -62,7 +62,7 @@ after(async () => {
  * hold: 이 약속이 끝날 때까지 예약 저장의 답을 붙잡아 둔다(요청은 posts 에 바로 적힌다). cut: 예약 저장의 답을 주지 않고 끊는다
  * phone: 센터 자료(data-centers)에 넣을 가짜 번호 — 가짜 빌드는 번호가 없어 [센터 전화 걸기]가 안 보인다. 문서와 창이 받아 오는 예약 화면 HTML 둘 다
  */
-async function open(pathname, width = 360, { data = DATA, js = true, reject = null, fail = false, phone = null, hold = null, cut = false, from = null, limit = false, on = browser } = {}) {
+async function open(pathname, width = 360, { data = DATA, js = true, reject = null, fail = false, phone = null, hold = null, cut = false, from = null, limit = false, on = browser, before = null } = {}) {
   // from: 앞서 연 것과 같은 브라우저(저장소 · 가짜 서버를 함께 씀)의 새 탭
   if (from) {
     const page = await from.context.newPage();
@@ -127,6 +127,7 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
     const file = FAKE_FILES[new URL(route.request().url()).pathname];
     return file ? route.fulfill({ status: 200, contentType: file.type, body: file.body }) : route.fulfill({ status: 404, body: '' });
   });
+  if (before) await before(context); // 쪽을 열기 전에 할 일(조각 막기)
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -134,7 +135,7 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
   const sendLog = [];
   page.on('console', (m) => { if (/예약 전송 실패/.test(m.text())) sendLog.push(m.text()); });
   page.on('requestfailed', (q) => { if (/rest\/v1|\.js(\?|$)/.test(q.url())) sendLog.push(`끊긴 요청 ${q.method()} ${q.url()} ${q.failure()?.errorText ?? ''}`); });
-  await page.goto(BASE + pathname);
+  if (pathname !== 'about:blank') await page.goto(BASE + pathname);
   return { page, errors, context, posts, requests, denied, sendLog };
 }
 
@@ -1376,7 +1377,7 @@ async function openFive(place, kind, opts = {}, { subject = true, width = 360, f
     await reserveReady(page).catch(notOpened);
     form = page.locator('dialog.pmodal [data-booking-form]');
   } else if (place.key === 'post') {
-    await settle(page);
+    if (!opts.before) await settle(page); // 조각을 막은 시험은 목록 조회도 멈춰 있다 — 빌드된 카드를 바로 누른다
     const postId = kind === 'event' ? 231 : 202;
     await page.locator(`[data-list] a[href="/songdo/notices/${postId}/"]`).click();
     await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
@@ -1965,6 +1966,9 @@ test('예약: 앞서 보낸 예약의 답이 끝내 오지 않으면(10초 제�
 test('예약: 인터넷이 끊긴 줄 이미 알면 내보내지 않고 지금처럼 "잠시 후 다시 시도" · 이어지면 곧바로 보냄 · 글 안 창 · /reserve/ · 360(총괄 결정)', async () => {
   for (const place of FIVE.filter((p) => p.key === 'post' || p.key === 'reserve')) {
     const { page, form, context, posts } = await openFive(place, 'test', {}, {});
+    // 보내는 코드는 받아 둔 뒤 끊긴 경우(못 받은 경우는 아래 PR 341 채점 8절 시험)
+    const chunk = (await readdir(path.join(ROOT, 'dist/_astro'), { recursive: true })).find((f) => /(^|[\\/])supabase\.[^\\/]*\.js$/.test(f));
+    await page.evaluate((u) => import(u), '/_astro/' + chunk.replaceAll('\\', '/'));
     await context.setOffline(true);
     await form.locator('[data-submit]').click();
     // 끊긴 줄 모르고 내보내는 코드는 답을 기다리느라 안내가 뜨지 않는다 — 시간 초과가 아니라 단언으로 떨어지게 뜬 것만 적어 둔다
@@ -2013,6 +2017,7 @@ for (const width of [360, 1280]) {
       const r = await box.evaluate((el) => { const b = el.getBoundingClientRect(); const bar = [...document.querySelectorAll('.bottom-bar')].map((x) => x.getBoundingClientRect()).find((x) => x.height > 0 && x.top < innerHeight); return { ok: b.left >= 0 && b.right <= innerWidth && b.bottom <= (bar ? bar.top : innerHeight) }; });
       assert.equal(r.ok, true, where + ': 화면 안 · 하단 바 위');
       await shot(page, 'lost-' + place.key + '-' + width + '.png');
+      await page.waitForFunction(() => sessionStorage.getItem('weiz.booking.trip') === null, null, { timeout: 10_000 }).catch(() => undefined); // 알림이 1초 보인 뒤 지운다
       assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz.booking.trip')), null, where + ': 기록을 지움');
       await page.goto(BASE + '/songdo/');
       await page.waitForTimeout(800);
@@ -2024,6 +2029,152 @@ for (const width of [360, 1280]) {
     await form.locator('[data-submit]').click();
     await page.locator('[data-booking-result]:not([hidden])').first().waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz.booking.trip')), null, '답이 온 뒤: 기록 없음');
+    await context.close();
+  });
+}
+
+// PR 341 채점 8절: 보내는 데 쓰는 파일을 받는 중 · 못 받았을 때 [예약하기]를 눌러도 아무 말이 없던 것
+const LOAD = {
+  wait: '예약을 보낼 준비를 하고 있습니다. 잠시만 기다려 주세요.',
+  unsent: '예약을 보내지 못했습니다. 잠시 후 다시 눌러 주시거나 센터로 전화해 주세요.',
+};
+/** 파일 이름이 name 으로 시작하는 조각을 붙잡거나(hold) 끊는다(cut). open() 을 부르면 그 뒤로 그대로 준다 */
+async function gateChunk(context, name, how) {
+  let blocked = true;
+  let open;
+  const opened = new Promise((r) => { open = () => { blocked = false; r(); }; });
+  await context.route((u) => u.pathname.startsWith('/_astro/') && u.pathname.split('/').pop().startsWith(name) && u.pathname.endsWith('.js'), async (route) => {
+    if (blocked && how === 'cut') return route.abort('connectionreset');
+    await opened;
+    return route.fallback();
+  });
+  return open;
+}
+/** 지금 보이는 안내(양식 위 한 줄 · 실패 상자의 보이는 글) */
+const saidNow = (form) =>
+  form.evaluate((f) => {
+    const seen = (el) => (el && el.getClientRects().length > 0 ? el.innerText.replace(/\s+/g, ' ').trim() : '');
+    return { notice: seen(f.querySelector('[data-form-notice]')), fail: [...f.querySelectorAll('[data-submit-error] p')].map(seen).filter(Boolean).join(' '), label: f.querySelector('[data-submit]').textContent.trim() };
+  });
+/** 안내가 하나라도 뜰 때까지(안 뜨면 그대로 돌려줘 단언으로 견준다) */
+const saidSoon = async (form, key, ms = 6000) => {
+  const end = Date.now() + ms;
+  let now = await saidNow(form);
+  while (!now[key] && Date.now() < end) {
+    await new Promise((r) => setTimeout(r, 100));
+    now = await saidNow(form);
+  }
+  return now;
+};
+// 쪽 양식은 보내기 조각(booking-send)과 DB 조각(supabase)을, 창 두 곳은 DB 조각만 누른 뒤에 쓴다
+const LATE = FIVE.flatMap((place) => (place.key === 'post' || place.key === 'events' ? ['supabase.'] : ['booking-send.', 'supabase.']).map((chunk) => ({ place, chunk })));
+for (const width of [360, 1280]) {
+  for (const { place, chunk } of LATE) {
+    const kind = place.key === 'events' ? 'event' : 'test';
+    const title = place.name + ' · ' + chunk.replace('.', '') + ' · ' + width + '(PR 341 채점 8절)';
+    // 일정 목록 창은 일정을 읽을 때 이미 DB 조각을 받아 누른 뒤 새로 받는 파일이 없다 — 양식 조각을 못 받는 경우는 아래 '창 안 예약' 시험
+    if (place.key === 'events') continue;
+    test('예약: 보내는 데 쓰는 파일을 받는 중에 누르면 "잠시만 기다려 주세요" → 받으면 한 번만 보냄 · ' + title, async () => {
+      let open;
+      const { page, form, context, posts } = await openFive(place, kind, { before: async (c) => { open = await gateChunk(c, chunk, 'hold'); } }, { width });
+      await form.locator('[data-submit]').click();
+      const said = await saidSoon(form, 'notice');
+      assert.deepEqual({ ...said, posts: posts.length }, { notice: LOAD.wait, fail: '', label: '예약 중…', posts: 0 }, title);
+      await form.evaluate((f) => f.dispatchEvent(new Event('submit', { cancelable: true }))); // 또 누름(잠긴 단추 대신 Enter)
+      await shot(page, 'load-wait-' + place.key + '-' + width + '.png');
+      open();
+      await page.locator('[data-booking-result]:not([hidden])').first().waitFor({ timeout: STALL_WAIT_MS });
+      assert.equal(posts.length, 1, title + ': 한 번만 보냄');
+      await context.close();
+    });
+    test('예약: 보내는 데 쓰는 파일을 못 받으면 "보내지 못했습니다" + 센터 전화, 보내지 않음 → 다시 누르면 보냄 · ' + title, async () => {
+      let open;
+      const { page, form, context, posts } = await openFive(place, kind, { phone: '032-000-0000', before: async (c) => { open = await gateChunk(c, chunk, 'cut'); } }, { width });
+      await form.locator('[data-submit]').click();
+      const said = await saidSoon(form, 'fail');
+      assert.deepEqual({ ...said, posts: posts.length }, { notice: '', fail: LOAD.unsent + ' 송도센터 032-000-0000', label: '예약하기', posts: 0 }, title);
+      assert.equal(await form.locator('[data-submit-error] [data-center-phone-link]').getAttribute('href'), 'tel:0320000000', title + ': 전화 걸기');
+      assert.equal(await form.locator('[data-submit-error] [data-center-phone-link]').isVisible(), true, title + ': 전화 걸기 보임');
+      assert.equal(await noHScroll(page), true, title + ': 가로 스크롤 없음');
+      await shot(page, 'load-fail-' + place.key + '-' + width + '.png');
+      open();
+      await form.locator('[data-submit]').click();
+      await page.locator('[data-booking-result]:not([hidden])').first().waitFor({ timeout: STALL_WAIT_MS });
+      assert.equal(posts.length, 1, title + ': 다시 눌러 한 번 보냄');
+      await context.close();
+    });
+  }
+  for (const place of FIVE.filter((p) => p.key !== 'post' && p.key !== 'events')) {
+    for (const how of ['hold', 'cut']) {
+      const title = place.name + ' · ' + (how === 'hold' ? '늦음' : '못 받음') + ' · ' + width + '(PR 341 채점 8절)';
+      test('예약: 첫 스크립트를 받기 전에 눌러도 적은 내용이 주소에 실리지 않고 안내가 뜸 · ' + title, async () => {
+        const { page, context, posts } = await open('about:blank', width, { phone: '032-000-0000' });
+        const letGo = await gateChunk(context, '', how);
+        await page.goto(BASE + place.path, { waitUntil: 'commit' });
+        const form = page.locator('[data-booking-form]').first();
+        await form.locator('[name="student_name"]').fill('가짜학생');
+        if ((await form.locator('[name="center_id"]').getAttribute('type')) !== 'hidden') await form.locator('[name="center_id"]').selectOption('songdo');
+        await form.locator('[data-submit]').click({ noWaitAfter: true });
+        const said = await saidSoon(form, how === 'hold' ? 'notice' : 'fail');
+        assert.equal(new URL(page.url()).search, '', title + ': 주소에 적은 내용 없음');
+        assert.deepEqual({ notice: said.notice, fail: said.fail }, how === 'hold' ? { notice: LOAD.wait, fail: '' } : { notice: '', fail: LOAD.unsent + ' 송도센터 032-000-0000' }, title);
+        await shot(page, 'load-first-' + how + '-' + place.key + '-' + width + '.png');
+        letGo();
+        if (how === 'cut') await form.locator('[data-submit]').click({ noWaitAfter: true });
+        // 받으면 누른 것이 이어진다 — 빈 칸이 있으므로 보내지 않고 칸 오류를 보인다
+        await form.locator('[data-error-for="school"]').waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
+        assert.equal(await form.locator('[name="student_name"]').inputValue(), '가짜학생', title + ': 적은 것이 남음');
+        assert.equal(posts.length, 0, title);
+        await context.close();
+      });
+    }
+  }
+}
+test('예약: 보내는 데 쓰는 파일이 끝내 안 오면(20초 — 시험은 2초로 줄임) "보내지 못했습니다"로 바뀌고, 그 뒤 받아져도 저절로 보내지 않음 · /reserve/ · 글 안 창 · 360(PR 341 채점 8절)', async () => {
+  for (const place of FIVE.filter((p) => p.key === 'reserve' || p.key === 'post')) {
+    let open;
+    const { page, form, context, posts } = await openFive(place, 'test', { before: async (c) => {
+      await c.addInitScript(() => { const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms === 20_000 ? 2000 : ms, ...a); });
+      open = await gateChunk(c, place.key === 'reserve' ? 'booking-send.' : 'supabase.', 'hold');
+    } });
+    await form.locator('[data-submit]').click();
+    assert.match((await saidSoon(form, 'fail', 10_000)).fail, /^예약을 보내지 못했습니다\./, place.name);
+    open();
+    await page.waitForTimeout(2000);
+    assert.equal(posts.length, 0, place.name + ': 늦게 받아져도 보내지 않음');
+    assert.equal(await form.isVisible(), true, place.name);
+    await context.close();
+  }
+});
+test('창 안 예약: 양식 조각을 못 받으면 "불러오는 중"에 멈추지 않고 예약 화면으로 감 · 일정 목록을 못 받으면 "불러오지 못했습니다" · 360(PR 341 채점 8절)', async () => {
+  const a = await open('/events/', 360);
+  await gateChunk(a.context, 'reserve.', 'cut');
+  await a.page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: STALL_WAIT_MS });
+  await a.page.locator('#events .events__card').first().locator('.events__reserve').click();
+  await a.page.waitForFunction(() => !document.querySelector('dialog.pmodal') && location.pathname === '/reserve/', null, { timeout: 8000 }).catch(() => undefined);
+  assert.equal(await a.page.evaluate(() => document.querySelector('.pmodal__loading')?.textContent ?? '예약 화면'), '예약 화면', '창에 멈추지 않음');
+  await a.context.close();
+  const b = await open('about:blank', 360);
+  await gateChunk(b.context, 'booking-send.', 'cut');
+  await b.page.goto(BASE + '/reserve/?type=event&center=songdo');
+  const status = b.page.locator('[data-event-status]').first();
+  await b.page.waitForFunction(() => /불러오지 못했습니다/.test(document.querySelector('[data-event-status]')?.textContent ?? ''), null, { timeout: 8000 }).catch(() => undefined);
+  assert.match(await fiveText(status), /일정을 불러오지 못했습니다/, '일정 목록');
+  await b.context.close();
+});
+for (const width of [360, 1280]) {
+  test('예약: 보내는 중 다른 쪽으로 옮겼다가 알림이 뜨기 전에 뒤로 가면 돌아온 쪽이 알림 · ' + width + '(PR 341 채점 감점 1)', async () => {
+    const first = await sendHeld(FIVE.find((p) => p.key === 'reserve'), {}, width);
+    const { page, context } = first;
+    // 옮긴 쪽(/results/)에서는 알림 글이 뜨기 전에 떠난 것과 같게, 0.05초보다 긴 기다림을 멈춘다(PC 빠르기에 기대지 않음)
+    await page.addInitScript(() => { if (location.pathname === '/results/') { const real = window.setTimeout; window.setTimeout = (f, ms = 0, ...a) => (ms > 50 ? 0 : real(f, ms, ...a)); } });
+    await page.goto(BASE + '/results/');
+    await page.locator('[data-booking-lost]').waitFor({ state: 'attached', timeout: STALL_WAIT_MS });
+    assert.deepEqual(await lostTexts(page), [''], '시험 전제 — 아직 글이 뜨지 않음');
+    await page.goBack();
+    assert.deepEqual(await lostSoon(page, 8000), [LOST], '돌아온 쪽이 알림 ' + width);
+    assert.equal(first.posts.length, 1, '한 번만 보냄 ' + width);
+    first.release();
     await context.close();
   });
 }
