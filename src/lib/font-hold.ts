@@ -7,19 +7,22 @@
  * 미룸 표시(data-font-hold)는 칸 첫머리 인라인 스크립트가 붙인다. 스크립트 끔 · #주소로 들어옴 · 새로 고침 · 뒤로/앞으로
  * (이 칸이 첫 화면에 보일 수 있음)이면 붙이지 않는다.
  * 가까워짐 지켜보기는 첫 그리기 · load 뒤에 건다 — 넓은 화면(768)은 칸이 처음부터 300px 안이라 바로 걸면 첫 그리기 전에 풀어 조각을 받는다(CI 실측).
+ * onRelease: 풀 때 한 번 부른다 — 센터 이야기는 카드 그림을 곧바로 받게 한다(CenterStories.astro).
  * watch: 가까워짐을 볼 요소(기본 held). null 이면 보지 않는다 — 글 목록처럼 칸이 처음부터 화면 안이면 지켜보기가 첫 그리기 전에 풀어 버린다.
  */
 import { afterLoadAndPaint } from './after-paint.ts';
 
-export function releaseFontHoldWhenNear(held: HTMLElement, watch: HTMLElement | null = held): void {
+export function releaseFontHoldWhenNear(held: HTMLElement, watch: HTMLElement | null = held, onRelease?: () => void): void {
   const events = ['scroll', 'pointerdown', 'keydown', 'touchstart'] as const;
   let io: IntersectionObserver | null = null;
   let done = false;
   const release = () => {
+    if (done) return;
     done = true;
     held.removeAttribute('data-font-hold');
     io?.disconnect();
     for (const t of events) removeEventListener(t, release);
+    onRelease?.();
   };
   for (const t of events) addEventListener(t, release, { passive: true, once: true });
   if (watch)

@@ -62,7 +62,27 @@ const builtSet = new Set(built);
   import { releaseFontHoldWhenNear } from '../../lib/font-hold';
 
   // 글꼴 미룸 풀기: 칸이 가까워지거나 처음 움직이면 원래 글꼴로(아래 스타일 설명, lib/font-hold.ts).
-  for (const held of document.querySelectorAll<HTMLElement>('[data-center-stories][data-font-hold]')) releaseFontHoldWhenNear(held);
+  // 풀 때 카드 그림을 곧바로 받는다 — 칸이 content-visibility: auto 라 브라우저는 칸을 그릴 때까지 그 안의 그림을(loading 을 eager 로
+  // 바꾸거나 주소를 다시 넣어도) 받지 않는다(시험 실측 — 풀린 뒤 5초 동안 요청 0, 굴림 1px 에서 흔들림 PR 332 채점 D1). 그래서 굴리기 전
+  // 섹션 이동 단추로 곧장 가면 그림 칸이 느린 회선에서 약 1.4초 비었다(채점 D3). 같은 sizes · srcset 의 떨어진 그림(new Image)으로 미리 받아
+  // 두면(단추를 누르는 순간 — pointerdown 에 풀림) 칸을 그릴 때 캐시에서 바로 그린다. 굴리지 않는 방문자에게는 받지 않는다(1223b N3).
+  // 쪽 안 그림의 loading 은 건드리지 않는다(칸을 그릴 때 받아 둔 것을 쓴다).
+  // 미리 받는 그림은 전역에 붙잡아 둔다 — 풀린 뒤 이 함수들을 아무도 가리키지 않으면 떨어진 그림이 지워져 받기가 취소될 수 있다(조심).
+  const warm: HTMLImageElement[] = ((window as Window & { __weizWarm?: HTMLImageElement[] }).__weizWarm ??= []);
+  const coversNow = (held: HTMLElement) => () => {
+    for (const im of held.querySelectorAll<HTMLImageElement>('img[data-slot="cover"]:not([hidden])')) {
+      if (!im.getAttribute('src')) continue;
+      const pre = new Image();
+      // 높은 우선순위: 낮은 우선순위(그림 기본값)는 브라우저가 동시에 받는 수를 묶어, 앞선 받기가 밀리면 몇 초씩 떠나지 않았다(이 PC 시험 실측).
+      // 방문자가 막 움직였을 때만 받고, 곧 보일 칸이라 글꼴과 함께 먼저 받는다
+      pre.fetchPriority = 'high';
+      pre.sizes = im.sizes;
+      pre.srcset = im.srcset;
+      pre.src = im.src;
+      warm.push(pre);
+    }
+  };
+  for (const held of document.querySelectorAll<HTMLElement>('[data-center-stories][data-font-hold]')) releaseFontHoldWhenNear(held, held, coversNow(held));
   import { readBuilt } from '../posts/built';
   import { whenNear } from './lib/dom';
 

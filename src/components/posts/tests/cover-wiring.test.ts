@@ -92,7 +92,7 @@ test('센터 메인 공지사항도 센터 이야기와 같은 글꼴 미룸(첫
   assert.match(s, /document\.currentScript\.parentElement\.setAttribute\('data-font-hold', ''\);/);
   assert.match(s, /querySelectorAll<HTMLElement>\('\[data-center-notices\]\[data-font-hold\]'\)\) releaseFontHoldWhenNear\(held\)/);
   // 푸는 방법은 센터 이야기와 한 곳(src/lib/font-hold.ts)
-  assert.match(read('../../center/CenterStories.astro'), /releaseFontHoldWhenNear\(held\)/);
+  assert.match(read('../../center/CenterStories.astro'), /releaseFontHoldWhenNear\(held[,)]/);
 });
 
 test('client.ts fillCard: 빌드 카드의 작은 판(같은 src)을 새로 채운 카드에도 — src 보다 먼저 srcset', () => {

@@ -132,3 +132,24 @@ test('글 목록 미룸(지켜보기 없음 — 둘째 카드가 첫 화면에 �
     w.restore();
   }
 });
+
+test('풀 때 한 번 부르는 일(onRelease — 센터 이야기 카드 그림을 곧바로 받기, PR 332 채점 D3): 풀기 전에는 부르지 않고, 굴리기 · 가까워짐이 겹쳐도 한 번', async () => {
+  const { releaseFontHoldWhenNear } = await load();
+  const w = fakeWorld({ complete: false });
+  try {
+    const held = el();
+    let n = 0;
+    releaseFontHoldWhenNear(held as unknown as HTMLElement, held as unknown as HTMLElement, () => n++);
+    w.load();
+    w.idle();
+    assert.equal(n, 0, '풀기 전에 불렀다');
+    const scroll = w.listeners.get('scroll');
+    w.ios[0].cb([{ isIntersecting: true }]);
+    scroll?.();
+    w.ios[0].cb([{ isIntersecting: true }]);
+    assert.equal(held.hasAttribute('data-font-hold'), false);
+    assert.equal(n, 1, `풀 때 한 번 불러야 한다(${n}번)`);
+  } finally {
+    w.restore();
+  }
+});
