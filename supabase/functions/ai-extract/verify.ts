@@ -812,6 +812,8 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
   const rawDates = arr(f.dates);
   /** 끝 날짜 줄을 "시작 ~ 끝"으로 바꾼 줄(아래 겹침 빼기는 이 줄만 본다 — 같은 줄을 여러 번 준 응답은 지금처럼 둔다) */
   const fromEnd = new Set<DateFact>();
+  /** 줄마다 AI 가 준 근거 글(겹침 빼기 — 같은 범위라도 근거 글 · 이름이 다 다르면 다른 일정) */
+  const quoteOf = new Map<DateFact, string>();
   trimmed.dates = Math.max(0, rawDates.length - L.dates);
   const dates: DateFact[] = rawDates
     .slice(0, L.dates)
@@ -833,22 +835,28 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
         if (start && start.problem === null && start.status !== 'empty') {
           const row: DateFact = { date: start, end_date: end, label: note(`facts.dates.${i}.label`, 'label', { value: o.label, quote: o.quote }) };
           fromEnd.add(row);
+          quoteOf.set(row, squash(str(o.quote)));
           return row;
         }
       }
       const date = end ?? note(`facts.dates.${i}.date`, 'date', claim);
-      return {
+      const row: DateFact = {
         date,
         end_date: rangeEnd(date, ctx),
         label: note(`facts.dates.${i}.label`, 'label', { value: o.label, quote: o.quote }),
       };
+      quoteOf.set(row, squash(str(o.quote)));
+      return row;
     })
     .filter((d) => d.date.status !== 'empty')
     // 바꾼 줄이 다른 줄과 같은 범위이면(AI 가 범위의 시작 · 끝을 두 줄로 준 F5 · F10 모양 — 둘 다 "시작 ~ 끝" 이 된다) 바꾼 줄을 뺀다(바꾼 줄끼리 같으면 첫 줄만).
-    // 이름은 보지 않는다 — 끝 줄 "휴원" · 시작 줄 "설 연휴 휴원"처럼 이름만 달라도 같은 범위 줄이 두 번 남았다(PR 328 채점 −1 A11)
+    // 같은 범위이고 이름이나 근거 글(quote)이 같으면 같은 일정이다 — 끝 줄 "휴원" · 시작 줄 "설 연휴 휴원"(근거 글 같음)은 한 줄(PR 328 채점 −1 A11).
+    // 이름 · 근거 글이 다 다르면 다른 일정이라 둘 다 둔다("2/9~2/11 설 연휴 휴원" · "2/9~2/11 겨울 캠프" — PR 329 채점 −1)
     .filter((d, k, all) => {
       if (!fromEnd.has(d)) return true;
-      const same = (x: DateFact) => x.date.value === d.date.value && x.end_date.value === d.end_date.value;
+      const q = quoteOf.get(d) ?? '';
+      const same = (x: DateFact) =>
+        x.date.value === d.date.value && x.end_date.value === d.end_date.value && (x.label.value === d.label.value || (q !== '' && quoteOf.get(x) === q));
       return !all.some((x) => !fromEnd.has(x) && same(x)) && all.findIndex(same) === k;
     });
 
