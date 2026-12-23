@@ -92,7 +92,7 @@ after(async () => {
 const LIST_LOADED = '[data-post-list][data-loaded]';
 
 /** data: 브라우저 조회에 돌려줄 표(기본 DATA). missing: 404 로 줄 가짜 파일 경로. */
-async function open(pathname, width = 390, { data = DATA, init = null, delay = 0, tz = undefined, missing = [] } = {}) {
+async function open(pathname, width = 390, { data = DATA, init = null, delay = 0, tz = undefined, missing = [], noCovers = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', timezoneId: tz });
   await context.route('**/rest/v1/**', async (route) => {
     // delay: 느린 회선처럼 응답을 늦춘다(조회 결과가 첫 그리기 뒤에 오는 상황).
@@ -113,6 +113,8 @@ async function open(pathname, width = 390, { data = DATA, init = null, delay = 0
     const file = missing.includes(at) ? null : FAKE_FILES[at];
     return file ? route.fulfill({ status: 200, contentType: file.type, body: file.body }) : route.fulfill({ status: 404, body: '' });
   });
+  // noCovers: 빌드 때 만든 작은 판(/_covers/)이 없는 배포처럼 404 로 준다(원본으로 되돌아가기 시험)
+  if (noCovers) await context.route('**/_covers/**', (route) => route.fulfill({ status: 404, body: '' }));
   if (init) await context.addInitScript(init);
   const page = await context.newPage();
   const errors = [];
@@ -508,6 +510,38 @@ test('올린 대표 이미지: 빌드 때 만든 작은 판(/_covers/) srcset ·
   assert.equal(await himg.getAttribute('loading'), 'lazy');
   assert.equal(await himg.getAttribute('fetchpriority'), null);
   await h.context.close();
+});
+
+test('작은 판(/_covers/)을 받지 못하면 원본 주소로 되돌아간다(깨진 그림 없음, PR 327 채점 D4): 목록 카드 · 글 화면 대표 이미지 · 본문 사진', async () => {
+  const original = `${FAKE_URL}${STORAGE_COVER_PATH}`;
+  const ready = (page, sel) =>
+    page.waitForFunction(({ sel, u }) => [...document.querySelectorAll(sel)].some((i) => i.getAttribute('src') === u && i.complete && i.naturalWidth > 0), { sel, u: original }, { timeout: 5000 }).catch(() => {});
+  for (const width of [360, 1280]) {
+    const a = await open('/admission/', width, { noCovers: true });
+    const img = a.page.locator('[data-list] > .pcard').first().locator('img[data-slot="cover"]');
+    assert.equal(await img.getAttribute('src'), original);
+    await ready(a.page, '[data-list] > .pcard img[data-slot="cover"]');
+    const s = await img.evaluate((i) => ({ w: i.naturalWidth, cur: i.currentSrc, set: i.getAttribute('srcset'), hidden: i.hidden }));
+    assert.ok(s.w > 0, `${width}: 목록 첫 카드가 깨진 그림 ${JSON.stringify(s)}`);
+    assert.equal(s.cur, original, `${width}: 원본으로 되돌아가야 한다`);
+    assert.equal(s.hidden, false);
+    assert.deepEqual(a.errors, []);
+    await a.context.close();
+
+    const d = await open('/admission/301/', width, { noCovers: true });
+    const cov = d.page.locator('[data-f="cover"] img');
+    await ready(d.page, '[data-f="cover"] img');
+    const c = await cov.evaluate((i) => ({ w: i.naturalWidth, cur: i.currentSrc, coverHidden: Boolean(i.closest('.post__cover')?.hidden) }));
+    assert.ok(c.w > 0 && !c.coverHidden, `${width}: 글 화면 대표 이미지가 깨지거나 감춰짐 ${JSON.stringify(c)}`);
+    assert.equal(c.cur, original);
+    const body = d.page.locator(`[data-f="body"] img[src="${original}"], [data-f="gallery"] img[src="${original}"]`);
+    assert.equal(await body.count(), 1, `${width}: 본문 사진이 빠졌다(감춤)`);
+    await body.scrollIntoViewIfNeeded();
+    await ready(d.page, '[data-f="body"] img, [data-f="gallery"] img');
+    assert.ok((await body.evaluate((i) => i.naturalWidth)) > 0, `${width}: 본문 사진이 깨진 그림`);
+    assert.deepEqual(d.errors, []);
+    await d.context.close();
+  }
 });
 
 test('대표 이미지와 같은 본문 사진(글 21 꼴, PR 324 채점 D2): 본문 그림도 작은 판 srcset — 360 에서 원본을 받지 않는다 · 1280 은 원본(720px 칸)', async () => {
