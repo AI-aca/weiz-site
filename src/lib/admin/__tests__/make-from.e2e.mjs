@@ -862,7 +862,7 @@ test('360px 새 판: 짧은 메모 → "빠진 것만 알려 주세요" 한 번 
   await page.locator('[data-mf-read]').click();
   const box = page.locator('[data-mf-before]');
   await box.waitFor();
-  assert.equal(await box.getAttribute('data-mf-before'), '0', '틀을 모르면 칸 없음');
+  assert.equal(await box.getAttribute('data-mf-before'), '4', '종류를 몰라도 네 칸');
   assert.equal(await page.locator('[data-mf-before-pick]').count(), 1);
   await page.locator('[data-mf-hint]').selectOption('event_notice');
   assert.equal(await page.locator('[data-mf-before]').getAttribute('data-mf-before'), '4');
@@ -888,6 +888,76 @@ test('360px 새 판: 짧은 메모 → "빠진 것만 알려 주세요" 한 번 
   await stage(page, 'input');
   assert.equal(await page.locator('[data-mf-before]').count(), 0);
 });
+
+for (const width of [360, 1280]) {
+  test(`${width}px 종류 "모름" + 짧은 메모: 고르지 않아도 메모에 없는 칸만 묻는다 → 넣은 값은 보낼 글 끝 줄로 · 종류를 골라도 답이 남음 · 읽은 뒤 다시 묻지 않음`, async () => {
+    const page = await newPage(width);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': suggestFn('event_notice') } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    await page.getByLabel('메모 붙여넣기').fill('[가짜] 1월 16일 중2 설명회');
+    await page.locator('[data-mf-read]').click();
+    await page.locator('[data-mf-before]').waitFor();
+    const keys = () => page.locator('[data-mf-before-field]').evaluateAll((els) => els.map((e) => e.dataset.mfBeforeField));
+    assert.deepEqual(await keys(), ['b.start_time', 'b.place'], '메모에 있는 날짜 · 대상은 묻지 않음');
+    assert.match(await page.locator('[data-mf-before-pick]').textContent(), /종류에 맞는 칸으로 바뀝니다/);
+    await checkScreen(page, `① 모름 되묻기 ${width}`, width);
+    await shot(page, `60-before-unknown-${width}.png`);
+    await page.locator('[data-mf-before-field="b.place"]').fill('[가짜] 3층 강의실');
+    await page.locator('[data-mf-hint]').selectOption('event_notice');
+    assert.equal(await page.locator('[data-mf-before-field="b.place"]').inputValue(), '[가짜] 3층 강의실', '종류를 골라도 적은 답은 그대로');
+    await page.locator('[data-mf-hint]').selectOption('');
+    await page.locator('[data-mf-before-field="b.start_time"]').fill('14:00');
+    await page.locator('[data-mf-before-send]').click();
+    await stage(page, 'kind');
+    const sent = fnCalls(log)[0].body;
+    assert.ok(sent.text.includes('시간: 14:00') && sent.text.includes('장소: [가짜] 3층 강의실'), sent.text);
+    assert.equal(sent.kind_hint, undefined);
+    await page.locator('[data-mf-keep]').click();
+    await stage(page, 'check');
+    const again = await page.locator('[data-mf-missing-field]').evaluateAll((els) => els.map((e) => e.dataset.mfMissingField));
+    assert.ok(!again.includes('ev.start_time') && !again.includes('ev.place'), again.join());
+  });
+}
+
+test('360px 종류 "모름": 날짜 · 시각 · 장소 · 대상이 다 있는 짧은 메모는 묻지 않고 바로 읽는다', async () => {
+  const page = await newPage(360);
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.getByLabel('메모 붙여넣기').fill('[가짜] 1월 16일 오후 2시 중2 설명회\n장소: [가짜] 3층');
+  await page.locator('[data-mf-read]').click();
+  await page.locator('[data-mf-before], [data-mf-stage="kind"]').first().waitFor({ timeout: 60_000 });
+  assert.equal(await page.locator('[data-mf-before]').count(), 0);
+  assert.equal(fnCalls(log).length, 1);
+});
+
+for (const width of [360, 1280]) {
+  test(`${width}px 아이폰 HEIC 를 [파일 고르기]로: 이 기기가 열 수 있으면 사진으로 바꿔 넣고 보낸다 · 못 열면 [사진/캡처] 안내`, async () => {
+    const page = await newPage(width);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    // 이 브라우저는 HEIC 를 열지 못한다 — 깨진 자료는 안내, 이름만 HEIC 인 열리는 사진은 아이폰처럼 바꿔 넣는다
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 못 여는.heic', mimeType: 'image/heic', buffer: Buffer.from('ftypheic fake'.repeat(40)) });
+    const told = page.locator('[data-mf-stage="input"]').getByText(/아이폰 사진\(HEIC\)/).first();
+    await told.waitFor();
+    assert.match(await told.textContent(), /이 기기에서는 아이폰 사진\(HEIC\)을 열지 못해.*\[사진\/캡처\]/);
+    assert.equal(await page.locator('[data-mf-chosen]').count(), 0);
+    await checkScreen(page, `① HEIC 안내 ${width}`, width);
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 일정.HEIC', mimeType: 'image/heic', buffer: await photo() });
+    await page.locator('[data-mf-chosen="image"]').waitFor();
+    assert.match(await page.locator('[data-mf-chosen="image"] strong').locator('..').textContent(), /\[가짜\] 일정\.(webp|jpg)/);
+    assert.match(await page.locator('[data-mf-chosen-note]').textContent(), /올릴 수 있는 사진으로 바꿔 넣었습니다/);
+    await checkScreen(page, `① HEIC 바꿈 ${width}`, width);
+    await shot(page, `62-heic-${width}.png`);
+    await readOn(page);
+    await stage(page, 'kind');
+    const sent = fnCalls(log)[0].body;
+    const files = sent.files ?? [sent.file];
+    assert.deepEqual(files.map((f) => /^image\/(webp|jpeg)$/.test(f.mime)), [true]);
+  });
+}
 
 test('360px 자료 읽기 꺼짐(mode_off): 화면이 깨지지 않고 쉬운 말 안내 + [직접 쓰기]만 · 판 확인이 늦어도 메모 칸은 바로 쓸 수 있음', async () => {
   const page = await newPage(360);
@@ -1270,6 +1340,86 @@ for (const width of [360, 1280]) {
     await shot(page, `23-newsletter-write-${width}.png`);
   });
 }
+
+/** 소식지로 본 응답에 일정을 바꿔 넣는다(값 칸 모양은 서버 결과와 같게) */
+function nlFn(dates) {
+  const real = suggestFn('newsletter');
+  const f = (value) => ({ value, quote: value, status: value ? 'ok' : 'empty', guess: [], problem: null });
+  return async (body) => {
+    const out = await real(body);
+    if (out?.extracted) out.extracted.facts = { ...out.extracted.facts, classes: [], event: null, dates: dates.map(([d, l]) => ({ date: f(d), end_date: f(''), label: f(l) })) };
+    return out;
+  };
+}
+const missKeys = (page) => page.locator('[data-mf-missing-field]').evaluateAll((els) => els.map((e) => e.dataset.mfMissingField));
+
+for (const width of [360, 1280]) {
+  test(`${width}px 소식지 되묻기(읽은 뒤): 내용 없는 일정 · 긴 일정을 묻고 [칸에 넣기] → 일정에 들어가 글 만들기로`, async () => {
+    const page = await newPage(width);
+    const long = '[가짜] 겨울 방학 동안 달라지는 수업 시간과 차량 운행을 학부모께 한꺼번에 알려 드리는 날';
+    await toCheck(page, '[가짜] 3월 소식입니다. 3월 2일에 개강하고 3월 5일과 3월 9일에도 일정이 있습니다.', nlFn([['2027-03-02', '[가짜] 개강'], ['2027-03-05', ''], ['2027-03-09', long]]));
+    assert.equal(await page.locator('[data-mf-missing]').count(), 1, '소식지에서 빠진 것을 묻지 않음');
+    assert.deepEqual(await missKeys(page), ['nl.l.1', 'nl.l.2']);
+    assert.match(await page.locator('[data-mf-missing]').textContent(), /3월 5일 일정 내용 \(선택\)[\s\S]*3월 9일 일정 내용 \(필수\)/);
+    await checkScreen(page, `③ 소식지 되묻기 ${width}`, width);
+    await shot(page, `61-nl-missing-${width}.png`);
+    await page.locator('[data-mf-missing-field="nl.l.1"]').fill('[가짜] 학부모 모임');
+    await page.locator('[data-mf-missing-field="nl.l.2"]').fill(long);
+    await page.locator('[data-mf-missing-put]').click();
+    // 긴 글은 그대로 두고 까닭을 보인다 — 넣은 것은 들어감
+    assert.deepEqual(await missKeys(page), ['nl.l.2']);
+    assert.equal(await page.locator('[data-mf-missing-left]').count(), 1);
+    assert.equal(await page.locator('[data-mf-missing-field="nl.l.2"]').inputValue(), long, '적은 답을 버리지 않음');
+    await checkScreen(page, `③ 소식지 되묻기 남음 ${width}`, width);
+    await page.locator('[data-mf-missing-field="nl.l.2"]').fill('[가짜] 방학 안내의 날');
+    await page.locator('[data-mf-missing-put]').click();
+    assert.equal(await page.locator('[data-mf-missing]').count(), 0);
+    assert.deepEqual(await page.locator('[data-mf-nl-event] .adm-mf-field__v').allTextContents(), ['[가짜] 개강', '[가짜] 학부모 모임', '[가짜] 방학 안내의 날']);
+    await toWrite(page);
+    await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('weiz.admin.draft') && localStorage.getItem(k).includes('"template":"newsletter"')), null, { timeout: 30_000 });
+    const kept = await draftText(page);
+    assert.ok(kept.includes('[가짜] 학부모 모임') && kept.includes('[가짜] 방학 안내의 날') && !kept.includes(long.slice(0, 41)), kept.slice(0, 600));
+  });
+}
+
+test('360px 소식지 되묻기: 날짜가 하나도 없으면 달 · 일정 하나를 묻고, 날짜만 넣으면 닫지 않고 알림 · [나중에 넣기]', async () => {
+  const page = await newPage(360);
+  await toCheck(page, '[가짜] 센터 소식입니다. 새 교재와 새 강의실을 소개합니다. 많은 관심 부탁드립니다. 감사합니다.', nlFn([]));
+  assert.deepEqual(await missKeys(page), ['nl.month', 'nl.n.date', 'nl.n.label']);
+  await page.locator('[data-mf-missing-field="nl.n.date"]').fill('2027-03-10');
+  await page.locator('[data-mf-missing-put]').click();
+  assert.equal(await page.locator('[data-mf-nl-month]').inputValue(), '2027-03', '날짜의 달로');
+  assert.deepEqual(await missKeys(page), ['nl.n.date', 'nl.n.label']);
+  assert.match(await page.locator('[data-mf-missing-left]').textContent(), /날짜와 내용을 함께/);
+  assert.equal(await page.locator('[data-mf-nl-event]').count(), 0, '날짜만 있는 일정은 넣지 않음');
+  await page.locator('[data-mf-missing-field="nl.n.label"]').fill('[가짜] 학부모 모임');
+  await page.locator('[data-mf-missing-put]').click();
+  assert.equal(await page.locator('[data-mf-missing]').count(), 0);
+  assert.match(await page.locator('[data-mf-nl-event="0"]').textContent(), /2027-03-10[\s\S]*\[가짜\] 학부모 모임/);
+  // 일정이 없는 달로 바꾸면 그 달로 다시 묻고, [나중에 넣기]로 넘길 수 있다
+  await page.locator('[data-mf-nl-month]').fill('2027-04');
+  await page.locator('[data-mf-nl-month]').dispatchEvent('change');
+  assert.deepEqual(await missKeys(page), ['nl.n.date', 'nl.n.label']);
+  await page.locator('[data-mf-missing-later]').click();
+  assert.equal(await page.locator('[data-mf-missing]').count(), 0);
+});
+
+test('360px 소식지: 읽기 전에 고른 달은 읽은 뒤 다시 묻지 않는다', async () => {
+  const page = await newPage(360);
+  await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': nlFn([]) } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-hint]').selectOption('newsletter');
+  await page.getByLabel('메모 붙여넣기').fill('[가짜] 센터 소식');
+  await page.locator('[data-mf-read]').click();
+  await page.locator('[data-mf-before-field="b.month"]').fill('2027-03');
+  await page.locator('[data-mf-before-send]').click();
+  await stage(page, 'kind');
+  await page.locator('[data-mf-keep]').click();
+  await stage(page, 'check');
+  assert.equal(await page.locator('[data-mf-nl-month]').inputValue(), '2027-03');
+  assert.deepEqual(await missKeys(page), ['nl.n.date', 'nl.n.label']);
+});
 
 test('360px ① 센터 이모저모: 읽지 않고 글 만들기(AI 이모저모)로 가는 관문 · 글자 · 사진이 넘어간다고 알림', async () => {
   const page = await newPage(360);

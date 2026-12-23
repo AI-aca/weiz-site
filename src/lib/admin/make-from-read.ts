@@ -57,6 +57,7 @@ const IMAGE_MIME: Readonly<Record<string, string>> = {
 export function pickFile(f: { name: string; type: string; size: number }): FilePick {
   const ext = EXT(f.name);
   // 아이폰 HEIC: [파일] 앱에서 고르면 원본 그대로 온다(사진 보관함에서 [사진/캡처]로 고르면 JPEG 로 바뀜 — 계획서 6절)
+  // 화면이 이 기기에서 바꿔 본다(screens/make-from-input.ts heicPhoto) — 못 열면 안내
   if (ext === 'heic' || ext === 'heif' || /^image\/hei[cf]/i.test(f.type)) return { kind: 'bad', code: 'heic' };
   let pick: FilePick;
   if (ext === 'hwp' || ext === 'hwpx' || /hwp/i.test(f.type)) pick = { kind: 'hwp', mime: 'hwp' };
@@ -116,7 +117,9 @@ export const MF_TEXT = {
   badType: '워드(.docx) · 한글(.hwp · .hwpx) · 텍스트(.txt) · PDF · 사진(JPG · PNG · WEBP) 파일만 올릴 수 있습니다.',
   tooBig: '파일은 10MB까지입니다. 파일 크기를 줄여 다시 올려 주세요.',
   empty: '파일이 비어 있습니다.',
-  heic: '아이폰 사진(HEIC)은 [사진/캡처] 단추로 사진 보관함에서 고르면 JPG 로 바뀌어 올라갑니다. [파일] 앱에서 고른 HEIC 는 받지 않습니다.',
+  heic: '이 기기에서는 아이폰 사진(HEIC)을 열지 못해 넣지 못했습니다. 아이폰에서 [사진/캡처] 단추로 사진 보관함에서 고르면 JPG 로 바뀌어 올라갑니다.',
+  /** [파일] 앱에서 고른 HEIC 를 이 기기(아이폰 · 맥 사파리)가 열어 올릴 수 있는 사진으로 바꿔 넣음 */
+  heicDone: '아이폰 사진(HEIC)을 이 기기에서 올릴 수 있는 사진으로 바꿔 넣었습니다.',
   /** 옛 판 서버(파일 하나만) — 원장님 · 선생님이 읽는 글이라 쉬운 말로 */
   oneFile: '지금은 파일을 하나씩만 읽습니다.',
   /** 자료 읽기가 꺼져 있음(mode_off) */

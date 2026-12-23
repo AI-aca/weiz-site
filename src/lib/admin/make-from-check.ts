@@ -414,16 +414,28 @@ const ASKED_LINES: readonly [string, string, RegExp][] = [
   ['어떤 내용', 'ad.topic', /\S/],
   ['날짜', 'ev.date', /^\d{4}-\d{2}-\d{2}$/],
   ['대상', 'ev.target', /\S/],
+  ['시간', 'ev.start_time', /^\d{2}:\d{2}$/],
+  ['장소', 'ev.place', /\S/],
 ];
+/** 시간 · 장소는 자료 글에도 흔한 줄이라 보낸 글 맨 끝에 이어진 되묻기 답 줄에서만 옮긴다. 개강반으로 정하고 답한 "시간"은 반 시간이라 옮기지 않는다(kindHint) */
+const TAIL_ONLY = new Set(['ev.start_time', 'ev.place']);
+const askedTail = (text: string): string => {
+  const lines = text.trimEnd().split('\n');
+  let i = lines.length;
+  while (i > 0 && /^[가-힣 ]{1,6}: \S/.test(lines[i - 1])) i -= 1;
+  return lines.slice(i).join('\n');
+};
 
 /**
  * 읽기 전 되묻기에 넣은 답(보낸 글 끝 "날짜: 2027-01-05" 줄)을, 읽은 결과에서 빈 칸이면 그 칸에 넣는다 — 같은 것을 읽은 뒤 다시 묻지 않게.
  * 사람이 넣은 값이라 노란 칸이 아니고, "자료의 어디서"는 그 답 줄. 읽은 값이 있는 칸은 그대로 둔다.
  */
-export function withAskedLines(x: MfExtracted, text: string): MfExtracted {
+export function withAskedLines(x: MfExtracted, text: string, kindHint = ''): MfExtracted {
   let next = x;
+  const tail = askedTail(text);
   for (const [label, key, re] of ASKED_LINES) {
-    const m = new RegExp(`^${label}: *(.+)$`, 'm').exec(text);
+    if (TAIL_ONLY.has(key) && kindHint === 'class_open') continue;
+    const m = new RegExp(`^${label}: *(.+)$`, 'm').exec(TAIL_ONLY.has(key) ? tail : text);
     const v = m?.[1].trim() ?? '';
     if (!m || !re.test(v)) continue;
     const [g, k] = key.split('.');

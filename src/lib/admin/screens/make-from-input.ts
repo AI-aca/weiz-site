@@ -52,6 +52,7 @@ import {
 } from '../make-from-read';
 import { serverKindHint } from '../make-from-read';
 import { PASS_TEXT } from '../make-from-pass';
+import { readMemo } from '../memo-parse';
 import { MF_FILES_TEXT, addBlock, countText, docFormat, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
 import { MF_ASK_TEXT, askLines, beforeAsks, tooThin, type AskField } from '../make-from-ask';
 import { readClassTable } from '../make-from-classes';
@@ -430,11 +431,36 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     } else st.items = [...st.items, c];
   }
 
-  async function choose(f: File): Promise<void> {
+  /**
+   * 아이폰 HEIC 를 이 기기에서 올릴 수 있는 사진(WebP · JPG)으로 바꾼다 — 브라우저가 HEIC 를 열 수 있을 때만(아이폰 · 맥 사파리).
+   * 사진을 보낼 때 쓰는 것과 같은 줄이기(../media.ts resizeImage)라 위치 정보도 남지 않는다. 못 열면 null(안내).
+   */
+  async function heicPhoto(f: File): Promise<File | null> {
+    if (f.size <= 0 || f.size > MF_LIMITS.fileBytes) return null;
+    try {
+      const r = await resizeImage(f);
+      return new File([r.blob], `${f.name.replace(/\.hei[cf]$/i, '')}.${r.ext}`, { type: r.type });
+    } catch {
+      return null;
+    }
+  }
+
+  async function choose(picked: File): Promise<void> {
     st.error = '';
     st.fileError = '';
     replacing = rules() === 'old' ? st.items[0]?.name : undefined;
-    const p = pickFile(f);
+    let f = picked;
+    let p = pickFile(f);
+    let note: string | undefined;
+    if (p.kind === 'bad' && p.code === 'heic') {
+      if (f.size > MF_LIMITS.fileBytes) return showFileError(MF_TEXT.tooBig);
+      const photo = await heicPhoto(f);
+      if (photo) {
+        f = photo;
+        p = pickFile(f);
+        note = MF_TEXT.heicDone;
+      }
+    }
     if (p.kind === 'bad') return showFileError(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : p.code === 'heic' ? MF_TEXT.heic : MF_TEXT.badType);
     if (rules() === 'new') {
       const block = addBlock(st.items, p.kind, Boolean(st.memo.trim()), 'new');
@@ -517,7 +543,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       st.picking = null;
       add({ id, name: f.name, size: f.size, kind: 'pdf', file: f, pics });
     } else {
-      add({ id, name: f.name, size: f.size, kind: p.kind, file: f });
+      add({ id, name: f.name, size: f.size, kind: p.kind, file: f, ...(note ? { note } : {}) });
     }
     st.asks = [];
     st.before = st.before === 'open' ? 'none' : st.before;
@@ -683,16 +709,21 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     );
   }
 
-  function beforeBox(): HTMLElement {
+  /** 읽기 전 되묻기 칸: 종류를 골랐으면 그 틀의 칸, "모름"이면 지금 자료 글에 없는 것만 */
+  function beforeFields(): AskField[] {
     const t = st.kindHint && !isGated(st.kindHint) ? (st.kindHint as TemplateCode) : null;
-    const fields = beforeAsks(t);
+    return beforeAsks(t, t ? null : readMemo(joinTexts(st.items, st.memo)?.text ?? '', { base: kstDate() }));
+  }
+
+  function beforeBox(): HTMLElement {
+    const fields = beforeFields();
     const box = h(
       'section',
       { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'mf-before-h', 'data-mf-before': String(fields.length) },
       h('h3', { class: 'adm-return-box__t', id: 'mf-before-h', tabindex: -1 }, MF_ASK_TEXT.title),
       h('p', { class: 'adm-help', id: 'mf-before-help' }, MF_ASK_TEXT.help),
     );
-    if (!fields.length) box.append(h('p', { class: 'adm-help', 'data-mf-before-pick': '' }, '위 [무엇을 만들까요?]를 고르면 넣을 칸이 나옵니다.'));
+    if (!st.kindHint) box.append(h('p', { class: 'adm-help', 'data-mf-before-pick': '' }, MF_ASK_TEXT.pick));
     for (const f of fields) {
       const id = uid('mfb');
       const input = h('input', { id, class: 'adm-input', type: INPUT_TYPE[f.input], 'data-mf-before-field': f.key, ...(INPUT_HELP[f.input] ? { 'aria-describedby': `${id}-h` } : {}) });
@@ -954,6 +985,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   /** 짧은 글자 자료면 한 번만 되묻기를 연다(열었으면 true) */
   function openBefore(text: string): boolean {
     if (st.before !== 'none' || !tooThin(text, { base: kstDate() })) return false;
+    // 종류는 모르지만 날짜 · 시각 · 장소 · 대상이 메모에 다 있으면 물을 것이 없다
+    if (!beforeFields().length) return false;
     st.before = 'open';
     host.draw();
     const box = root.querySelector<HTMLElement>('[data-mf-before]');
