@@ -121,8 +121,11 @@ async function open(pathname, width = 390, { data = DATA, init = null, delay = 0
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // 브라우저가 낸 요청 주소(쪽을 열기 전부터 — load 바로 뒤 일도 놓치지 않게)
+  const asked = [];
+  page.on('request', (r) => asked.push(r.url()));
   await page.goto(BASE + pathname);
-  return { page, errors, context };
+  return { page, errors, context, asked };
 }
 
 async function axe(page, label) {
@@ -629,7 +632,7 @@ test('글 목록 휴대폰: 둘째 카드부터(첫 화면 밖) 글꼴 미룸 �
   await ctx.close();
 });
 
-test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받는다(PR 324 채점 D3 — 첫 화면 정물 · 글꼴과 겹쳐 받지 않음): 미룸 동안 자리(3:2) 그대로, 굴리지 않으면 칸이 멀리 있는 동안 받지 않고(1223b N3) 첫 누르기에 칸을 그리기 전이라도 곧바로 받아 두어 곧장 가면 바로 보임(PR 332 채점 D1 · D3), 스크립트 끔은 처음부터', async () => {
+test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받는다(PR 324 채점 D3 — 첫 화면 정물 · 글꼴과 겹쳐 받지 않음): 미룸 동안 자리(3:2) 그대로, 굴리지 않으면 칸이 멀리 있는 동안 받지 않고(1223b N3) 첫 그리기 · load 뒤 쉬는 때 첫 카드 두 장만 미리 받아 둠(섹션 이동 단추로 곧장 가도 바로 보임 — PR 332 채점 D3) · 누르기에 풀림(채점 D1 흔들림 없앰), 스크립트 끔은 처음부터', async () => {
   // 받을 수 있는 주소 모두(src + srcset 후보 — 브라우저는 폭에 맞는 작은 판 /_covers/ 를 고른다), 절대 주소
   const coverSrcs = (page) =>
     page.evaluate(() =>
@@ -639,11 +642,9 @@ test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받�
         .map((u) => new URL(u, location.href).href),
     );
   for (const width of [360, 412, 768]) {
-    const { page, errors, context } = await open('/songdo/', width, { data: FAKE_TABLES, init: HOLD_SEEN });
-    // 브라우저가 낸 요청(받기 시작) — 받기를 마쳤는지(자료 기록 · 그림 상태)는 이 PC 부하에서 가로챈 응답이 브라우저에 닿지 않아 끝나지 않는 일이 있어
-    // 보지 않는다(채점 D1 이 흔들린 까닭 — 요청은 떠났고 응답도 보냈는데 끝남이 오지 않음, 실측)
-    const asked = [];
-    page.on('request', (r) => asked.push(r.url()));
+    // asked: 브라우저가 낸 요청(받기 시작). 받기를 마쳤는지(자료 기록 · 그림 상태)는 이 PC 부하에서 가로챈 응답이 브라우저에 닿지 않아 끝나지
+    // 않는 일이 있어 보지 않는다(채점 D1 이 흔들린 까닭 가운데 하나 — 요청은 떠났고 응답도 보냈는데 끝남이 오지 않음, 실측)
+    const { page, errors, context, asked } = await open('/songdo/', width, { data: FAKE_TABLES, init: HOLD_SEEN });
     await page.waitForLoadState('load');
     const srcs = await coverSrcs(page);
     assert.ok(srcs.length > 0, `${width}: 대표 이미지가 있는 센터 이야기 카드가 없다(가짜 101)`);
@@ -653,18 +654,26 @@ test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받�
     await page.waitForTimeout(2500);
     const far = await page.evaluate(() => document.querySelector('#stories').getBoundingClientRect().top > innerHeight + 300);
     if (width < 768) assert.equal(far, true, `${width}: 시험 전제 — 칸이 멀다`);
-    if (far) assert.equal(asked.some((u) => srcs.includes(u)), false, `${width}: 굴리지 않았는데 카드 그림을 받았다(1223b N3)`);
+    // 그림마다 받을 수 있는 주소(src + srcset 후보) — 앞에서부터 차례로
+    const perImage = await page.evaluate(() =>
+      [...document.querySelectorAll('#stories img[data-slot="cover"]:not([hidden])')]
+        .filter((i) => i.getAttribute('src'))
+        .map((i) => [i.getAttribute('src'), ...(i.getAttribute('srcset') ?? '').split(',').map((c) => c.trim().split(/\s+/)[0]).filter(Boolean)].map((u) => new URL(u, location.href).href)),
+    );
+    const askedImages = () => perImage.map((urls) => urls.some((u) => asked.includes(u)));
+    if (far) {
+      // 굴리지 않아도 첫 두 장은 쉬는 때 미리 받는다(섹션 이동 단추 대비, 채점 D3). 그 밖(셋째부터 · 글꼴 조각)은 받지 않는다(1223b N3)
+      const got = askedImages();
+      assert.deepEqual(got.slice(0, 2), got.slice(0, 2).map(() => true), `${width}: 첫 그리기 · load 뒤 쉬는 때 첫 카드 그림 두 장을 미리 받지 않았다(섹션 이동 단추로 곧장 가면 그림 칸이 빔, PR 332 채점 D3) ${JSON.stringify(got)}`);
+      assert.deepEqual(got.slice(2), got.slice(2).map(() => false), `${width}: 굴리지 않았는데 셋째 카드부터 그림을 받았다(1223b N3)`);
+    }
     // 첫 누르기(섹션 이동 단추를 누를 때처럼 pointerdown — 굴리지 않아 칸을 그리지 않음)에 풀리고, 칸을 그리기 전이라도 카드 그림을 받아 둔다.
     // 굴리기(1px)로 풀면 브라우저가 칸을 그릴 때도 있고 아닐 때도 있어 흔들렸다(채점 D1 — 14번 중 4번). 자판(Shift)은 창까지 오지 않을 때가 있었다.
     // 그래서 푸는 쪽이 듣는 창(window)에 바로 pointerdown 을 보낸다. 칸은 아직 그리지 않았으므로(굴리지 않음), 그림 요청이 나가면 미리 받기 덕이다.
     await page.evaluate(() => dispatchEvent(new PointerEvent('pointerdown')));
     assert.equal(await page.locator('#stories[data-font-hold]').count(), 0, `${width}: 누르기에 미룸이 풀리지 않았다`);
-    if (far) {
-      const n = await page.evaluate(() => [...document.querySelectorAll('#stories img[data-slot="cover"]:not([hidden])')].filter((i) => i.getAttribute('src')).length);
-      const got = () => new Set(asked.filter((u) => srcs.includes(u))).size;
-      for (let i = 0; i < 30 && got() < n; i++) await page.waitForTimeout(100);
-      assert.ok(got() >= n, `${width}: 미룸을 풀었는데 칸을 그리기 전에 카드 그림 ${n}장을 받으러 가지 않았다(${got()}장 — 칸을 그릴 때 받기 시작하면 섹션 이동 단추로 곧장 갈 때 그림 칸이 빔, PR 332 채점 D3)`);
-    }
+    for (let i = 0; i < 30 && askedImages().includes(false); i++) await page.waitForTimeout(100);
+    assert.deepEqual(askedImages(), perImage.map(() => true), `${width}: 미룸을 풀었는데 칸을 그리기 전에 카드 그림을 다 받으러 가지 않았다`);
     await page.evaluate(() => document.querySelector('#stories').scrollIntoView({ behavior: 'instant' }));
     const t = await page.evaluate((list) => {
       const fcp = performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity;
