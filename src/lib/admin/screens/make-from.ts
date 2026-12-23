@@ -20,7 +20,7 @@
 import { markNavHref, type AdminContext, type Mount } from '../boot';
 import { h, notice } from '../dom';
 import { AI_TEXT, noAnswers, setAnswer, type AiUsed, type AskItem } from '../ai-write';
-import { askBox, focusAsk } from '../ai-ask';
+import { askBox, focusAsk, revealAbove } from '../ai-ask';
 import { applyHold, holdOf, waitingAsk } from '../ask-hold';
 import { FILL_TEXT } from '../editor/memo-fill';
 import {
@@ -47,7 +47,7 @@ import {
   readSchoolNames,
 } from '../make-from-check';
 import { MF_ASK_TEXT, missingAsks, missingKind } from '../make-from-ask';
-import { MF_NL_TEXT, nlFromExtract, pickMonth } from '../make-from-nl';
+import { MF_NL_TEXT, askedMonth, fillNlAsks, nlAsks, nlFromExtract, pickMonth } from '../make-from-nl';
 import { NL_KINDS } from '../../post-newsletter';
 import { uid } from '../dom';
 import { draftKey, loadDraft, shouldOffer, writeKey } from '../editor/draft';
@@ -156,6 +156,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     /** 빠진 칸 상자(틀마다 한 번): none · open · done */
     missing: 'none' | 'open' | 'done';
     missingValues: Record<string, string>;
+    /** 되묻기 답 가운데 넣지 못한 것이 남음(소식지 — 상자를 닫지 않고 까닭을 보인다) */
+    missingLeft: boolean;
     /** 소식지 달(자료로 정하지 못했을 때 고른 달) */
     nlMonth: string;
   } = {
@@ -180,6 +182,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     extraOn: new Set(),
     missing: 'none',
     missingValues: {},
+    missingLeft: false,
     nlMonth: '',
   };
 
@@ -211,7 +214,13 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.error = '';
     draw('[data-mf-title]');
     window.scrollTo({ top: 0, behavior: 'instant' });
+    showMissing();
     announcer.textContent = `${MF_TEXT.steps[stage === 'input' ? 0 : stage === 'kind' ? 1 : 2]} 걸음`;
+  }
+
+  /** 빠진 것 상자의 단추가 아래 고정 줄에 가리지 않게(PR 340 채점 −1 — 상자가 화면보다 크면 제목만 보이면 그대로) */
+  function showMissing(): void {
+    revealAbove(root.querySelector<HTMLElement>('#mf-missing-h'), root.querySelector<HTMLElement>('[data-mf-missing]'));
   }
 
   const errorLine = () =>
@@ -254,13 +263,15 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     onDone: (r) => {
       st.done = r;
       // 읽기 전 되묻기 답은 빈 칸에 넣어 둔다(읽은 뒤 다시 묻지 않게 — 일반 공지 알림 상자 · 설명회 칸)
-      st.x = withAskedLines(r.extracted, st.sent);
+      st.x = withAskedLines(r.extracted, st.sent, st.kindHint);
       st.confirmed = new Set();
       st.cleared = new Set();
       st.okAll = null;
       st.filter = 'all';
       st.names = nameAsks(r.name_suspects, whereLabel);
       resetFix();
+      // 읽기 전 되묻기에서 고른 소식지 달은 읽은 뒤 다시 묻지 않는다
+      st.nlMonth = askedMonth(st.sent);
       const k = kindToTemplate(r.extracted.kind_suggest, choices);
       st.template = k.template;
       st.note = k.note;
@@ -276,6 +287,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.extraOn = new Set();
     st.missing = 'none';
     st.missingValues = {};
+    st.missingLeft = false;
     st.nlMonth = '';
   }
 
@@ -345,6 +357,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       st.confirmed = new Set();
       st.okAll = null;
       st.missing = 'none';
+      st.missingLeft = false;
       openYellow();
       go('check');
     };
@@ -704,6 +717,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     draw();
     window.scrollTo({ top: y, behavior: 'instant' });
     root.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+    if (focus === '#mf-missing-h') showMissing();
     if (st.say) announcer.textContent = st.say;
     st.say = '';
   }
@@ -762,9 +776,38 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     return out;
   }
 
+  /** 고른 틀에서 읽은 뒤 물을 칸(소식지는 달 · 일정 · 카드 — make-from-nl.ts nlAsks) */
+  const asksOf = (x: MfExtracted) => (st.template === 'newsletter' ? nlAsks(x, nlMonthOf(x), st.x?.tables.length) : missingAsks(x, st.template, st.sent));
+
+  /** [칸에 넣기] */
+  function putMissing(): void {
+    const before = cur();
+    if (st.template !== 'newsletter' || !st.x || !before) {
+      if (st.x) st.x = fillAsks(st.x, st.missingValues);
+      st.missing = 'done';
+      st.say = MF_FIX_TEXT.missingDone;
+      return redrawTo('[data-mf-title]');
+    }
+    const hadMonth = nlMonthOf(before);
+    const r = fillNlAsks(st.x, st.missingValues, hadMonth);
+    st.x = r.x;
+    if (r.month) st.nlMonth = r.month;
+    // 일정이 늘면 일정 차례가 바뀌므로 소식지 확인은 처음부터(달을 바꿀 때와 같음)
+    st.confirmed = new Set([...st.confirmed].filter((k) => !k.startsWith('nl.')));
+    st.okAll = null;
+    st.missingValues = Object.fromEntries(r.left.map((k) => [k, st.missingValues[k]]));
+    st.missingLeft = r.left.length > 0;
+    // 넣지 못한 답이 있거나, 달이 이제 정해져 그 달 일정을 처음 물을 수 있으면 상자를 이어 보인다
+    const now = cur();
+    const more = Boolean(now && asksOf(now).items.length && (st.missingLeft || (!hadMonth && r.month)));
+    st.missing = more ? 'open' : 'done';
+    st.say = st.missingLeft ? MF_NL_TEXT.askLeft : MF_FIX_TEXT.missingDone;
+    redrawTo(more ? '#mf-missing-h' : '[data-mf-title]');
+  }
+
   /** 빠진 필수 칸 상자(틀마다 한 번 — [칸에 넣기] · [나중에 넣기]). 넣은 값은 사람이 쓴 값 */
   function missingBox(x: MfExtracted): HTMLElement | null {
-    const m = missingAsks(x, st.template, st.sent);
+    const m = asksOf(x);
     if (!m.items.length) return null;
     const box = h(
       'section',
@@ -773,9 +816,15 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       // 상자 안내 · 칸 이름표는 칸마다 실제 필수 여부(글 만들기 화면 · 검사와 같은 규칙)로 — 설명회 장소 · 대상은 (선택)(PR #321 채점 D1)
       h('p', { class: 'adm-help', 'data-mf-missing-help': missingKind(m.items) }, { required: MF_FIX_TEXT.missingHelp, optional: MF_FIX_TEXT.missingHelpOptional, mixed: MF_FIX_TEXT.missingHelpMixed }[missingKind(m.items)]),
     );
+    // 자판(Tab)으로 단추에 오면 고정 줄 위로 굴린다. 손 · 마우스로 누를 때는 굴리지 않는다(누르는 자리가 밀리지 않게)
+    box.addEventListener('focusin', (e) => {
+      if (e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')) revealAbove(e.target);
+    });
+    if (st.missingLeft) box.append(h('p', { class: 'adm-mf-warn', 'data-mf-missing-left': '' }, MF_NL_TEXT.askLeft));
     for (const f of m.items) {
       const id = uid('mfm');
-      const input = h('input', { id, class: 'adm-input', type: INPUT_TYPE[f.input], 'data-mf-missing-field': f.key, ...(INPUT_HELP[f.input] ? { 'aria-describedby': `${id}-h` } : {}) });
+      const help = f.hint ?? INPUT_HELP[f.input];
+      const input = h('input', { id, class: 'adm-input', type: INPUT_TYPE[f.input], 'data-mf-missing-field': f.key, ...(help ? { 'aria-describedby': `${id}-h` } : {}) });
       input.value = st.missingValues[f.key] ?? '';
       input.addEventListener('input', () => {
         st.missingValues[f.key] = input.value;
@@ -787,7 +836,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
           // 칸마다 글 만들기 화면 · 검사와 같은 필수 여부(최종 걸어 보기 1222 G2 · PR #321 채점 D1)
           h('label', { for: id }, f.label, h('span', { class: 'adm-req', 'data-mf-missing-req': f.required ? 'required' : 'optional' }, f.required ? ' (필수)' : ' (선택)')),
           input,
-          INPUT_HELP[f.input] ? h('p', { class: 'adm-help', id: `${id}-h` }, INPUT_HELP[f.input]) : null,
+          help ? h('p', { class: 'adm-help', id: `${id}-h` }, help) : null,
         ),
       );
     }
@@ -802,12 +851,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
             type: 'button',
             class: 'adm-btn adm-btn--primary',
             'data-mf-missing-put': '',
-            onclick: () => {
-              if (st.x) st.x = fillAsks(st.x, st.missingValues);
-              st.missing = 'done';
-              st.say = MF_FIX_TEXT.missingDone;
-              redrawTo('[data-mf-title]');
-            },
+            onclick: putMissing,
           },
           MF_FIX_TEXT.missingPut,
         ),
@@ -995,6 +1039,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     const monthInput = h('input', { id, class: 'adm-input', type: 'month', value: month, 'aria-describedby': `${id}-h`, 'data-mf-nl-month': '' });
     monthInput.addEventListener('change', () => {
       st.nlMonth = monthInput.value;
+      // 달이 바뀌면 빠진 것도 그 달로 다시 찾는다
+      st.missing = 'none';
+      st.missingValues = {};
+      st.missingLeft = false;
       // 달이 바뀌면 일정이 바뀌므로 소식지 확인은 처음부터
       st.confirmed = new Set([...st.confirmed].filter((k) => !k.startsWith('nl.')));
       st.okAll = null;
@@ -1130,7 +1178,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     // 소식지는 글 만들기에 사진 칸이 없다 — 사진 후보를 쓰지 않는다는 것을 미리 한 줄로(① 안내와 맞게)
     if (st.names.length) scope.append(namesBox());
     // 빠진 필수 칸(틀마다 한 번)
-    if (st.missing === 'none') st.missing = missingAsks(x, st.template, st.sent).items.length ? 'open' : 'done';
+    if (st.missing === 'none') st.missing = asksOf(x).items.length ? 'open' : 'done';
     const miss = st.missing === 'open' ? missingBox(x) : null;
     if (miss) scope.append(miss);
     const okBox = okAllBox();

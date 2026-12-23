@@ -15,6 +15,7 @@
  */
 import { NL_KINDS, NL_LIMITS, parseYmd, type NlKind } from '../post-newsletter.ts';
 import { emptyNl, fillHolidays, type NlCardIn, type NlEventIn, type NlInput } from './editor/newsletter.ts';
+import { ASK_MAX, type AskField } from './make-from-ask.ts';
 import type { MfExtracted, MfField } from './make-from-read.ts';
 import { readSchedule } from './memo-parse.ts';
 
@@ -44,6 +45,16 @@ export const MF_NL_TEXT = {
   emptyTitle: '일정 내용이 비어 있습니다. 다음 화면에서 내용을 넣거나 이 일정을 지워야 [다음]으로 갈 수 있습니다.',
   /** 자료에 날짜만 있고 내용이 없는 일정은 일정 칸에 넣지 않는다 — 넣으면 다음 화면 [다음]이 "내용: 비어 있습니다"로 막는다(PR #321 채점 D4) */
   noLabel: (date: string) => `${date} 일정은 자료에 내용이 없어 넣지 않았습니다. 필요하면 다음 화면에서 일정을 더해 주세요.`,
+  /** 읽은 뒤 되묻기에서 넣지 못한 값이 남음 */
+  askLeft: `아직 넣지 못한 값이 있습니다. 일정은 소식지 달의 날짜와 내용을 함께 넣고, 내용 · 제목은 ${NL_LIMITS.eventTitle}자 안으로 넣어 주세요.`,
+  askMonth: '소식지 달',
+  askDate: '넣을 일정의 날짜',
+  askLabel: '넣을 일정의 내용',
+  askNoEvent: '자료에서 이 달 일정을 찾지 못했습니다. 넣을 일정이 있으면 날짜와 내용을 함께 넣으세요.',
+  askEvent: (date: string) => `${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일 일정 내용`,
+  askEventNone: '자료에 날짜만 있습니다. 내용을 넣어야 일정에 들어갑니다.',
+  askLong: (text: string, max: number) => `${max}자 안으로 줄여 주세요. 자료 글: ${text}`,
+  askCard: (n: number) => `표 ${n} 카드 제목`,
   aiText: '자료에서 읽은 아래 문장은 칸에 바로 넣지 않았습니다. 다음 화면의 [AI 로 소식 문장 만들기]가 자료 글을 함께 읽어 머리말 · 카드 설명을 씁니다.',
 } as const;
 
@@ -67,6 +78,66 @@ export function pickMonth(x: MfExtracted): { month: string; choices: string[] } 
 
 const text = (f: MfField): string => (Array.isArray(f.value) ? f.value.join(' ') : f.value).trim();
 const yellow = (f: MfField) => f.status === 'guess' || f.status === 'check';
+
+/** 읽기 전 되묻기에서 고른 소식지 달(보낸 글의 "달: 2027-03" 줄 — make-from-ask.ts askLines). 없으면 '' */
+export const askedMonth = (sent: string): string => /^달: *(\d{4}-(?:0[1-9]|1[0-2]))\s*$/m.exec(sent)?.[1] ?? '';
+
+const size = (s: string) => [...s].length;
+const one = (s: string) => s.replace(/\s+/g, ' ').trim();
+const dateOf = (d: MfExtracted['facts']['dates'][number]): string => (d.date.status !== 'empty' && typeof d.date.value === 'string' && parseYmd(d.date.value) ? d.date.value : '');
+
+/**
+ * 소식지를 읽은 뒤 빠진 것(프로그램 질문, AI 호출 0): 달 · 내용이 없거나 한도보다 긴 일정 · 이 달 일정이 하나도 없을 때 넣을 일정 하나 · 제목이 한도보다 긴 카드.
+ * 필수는 비우면 다음 화면이 막는 것만(달 · 긴 일정 내용 · 긴 카드 제목). 달이 없으면 달부터(달을 넣으면 그 달 일정으로 다시 묻는다).
+ * tables: 되묻기로 고칠 수 있는 표 수(화면에서 더 넣은 넘침 표는 원본에 없어 뺀다). 최대 ASK_MAX 칸, 넘는 수는 more.
+ */
+export function nlAsks(x: MfExtracted, month: string, tables = x.tables.length): { items: AskField[]; more: number } {
+  const all: AskField[] = [];
+  if (!month) all.push({ key: 'nl.month', label: MF_NL_TEXT.askMonth, input: 'month', required: true });
+  const mine = x.facts.dates.map((d, k) => ({ d, k, date: dateOf(d) })).filter((e) => e.date && (!month || e.date.startsWith(month)));
+  if (month)
+    for (const { d, k, date } of mine) {
+      const label = text(d.label);
+      // 이름 물음이 열린 칸은 그 물음이 묻는다
+      if (!label && d.label.problem !== 'pending_name') all.push({ key: `nl.l.${k}`, label: MF_NL_TEXT.askEvent(date), input: 'text', required: false, hint: MF_NL_TEXT.askEventNone });
+      else if (size(label) > NL_LIMITS.eventTitle) all.push({ key: `nl.l.${k}`, label: MF_NL_TEXT.askEvent(date), input: 'text', required: true, hint: MF_NL_TEXT.askLong(label, NL_LIMITS.eventTitle) });
+    }
+  if (!mine.length) {
+    all.push({ key: 'nl.n.date', label: MF_NL_TEXT.askDate, input: 'date', required: false, hint: MF_NL_TEXT.askNoEvent });
+    all.push({ key: 'nl.n.label', label: MF_NL_TEXT.askLabel, input: 'text', required: false });
+  }
+  x.tables.slice(0, tables).forEach((t, k) => {
+    if (cardOf(t, k + 1)?.title === '') all.push({ key: `nl.t.${k}`, label: MF_NL_TEXT.askCard(k + 1), input: 'text', required: true, hint: MF_NL_TEXT.askLong(one(t.caption), NL_LIMITS.cardTitle) });
+  });
+  return { items: all.slice(0, ASK_MAX), more: Math.max(0, all.length - ASK_MAX) };
+}
+
+/**
+ * 되묻기 답(nlAsks 열쇠)을 넣은 복사본. 사람이 넣은 값이라 노란 칸이 아니고 자료 자리도 없다.
+ * 넣지 못한 답(날짜만 · 내용만 · 다른 달 날짜 · 한도보다 긴 글)은 버리지 않고 left 로 돌려준다(화면이 상자를 닫지 않는다).
+ */
+export function fillNlAsks(x: MfExtracted, values: Readonly<Record<string, string>>, month: string): { x: MfExtracted; month: string; left: string[] } {
+  const next: MfExtracted = structuredClone(x);
+  const left: string[] = [];
+  const f = (value: string): MfField => ({ value, quote: '', status: 'ok', guess: [], problem: null });
+  const v = Object.fromEntries(Object.entries(values).map(([k, s]) => [k, one(s)]).filter(([, s]) => s)) as Record<string, string>;
+  const date = parseYmd(v['nl.n.date'] ?? '') ? v['nl.n.date'] : '';
+  const label = v['nl.n.label'] ?? '';
+  const m = /^\d{4}-(?:0[1-9]|1[0-2])$/.test(v['nl.month'] ?? '') ? v['nl.month'] : month || date.slice(0, 7);
+  for (const [key, s] of Object.entries(v)) {
+    const [, part, n] = key.split('.');
+    if (part === 'l' && next.facts.dates[Number(n)]) {
+      if (size(s) > NL_LIMITS.eventTitle) left.push(key);
+      else next.facts.dates[Number(n)].label = f(s);
+    } else if (part === 't' && next.tables[Number(n)]) {
+      if (size(s) > NL_LIMITS.cardTitle) left.push(key);
+      else next.tables[Number(n)].caption = s;
+    }
+  }
+  if (date && label && date.startsWith(m) && size(label) <= NL_LIMITS.eventTitle) next.facts.dates.push({ date: f(date), label: f(label) });
+  else left.push(...['nl.n.date', 'nl.n.label'].filter((k) => v[k]));
+  return { x: next, month: m, left };
+}
 
 export interface NlFill {
   data: NlInput;

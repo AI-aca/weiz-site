@@ -6,14 +6,14 @@
  *   — 서버 맞대기가 자료 글자로 그대로 통과한다. AI 호출 수는 같다(1).
  * AI 읽은 뒤: 고른 틀의 필수 칸 가운데 빈 것만(missingAsks) — 최대 8칸, 넘으면 more 로 수만. 넣은 값은 사람이 넣은 값(노란 칸 아님).
  * 일반 공지(원장님 요구 2026-12-22 "정보가 부족한 경우에는 되묻는 형태"): 무슨 알림인지 · 언제 · 누구에게 — 글 맨 위 알림 상자 칸(모두 선택이라 건너뛸 수 있다).
- * AI 에게 다시 묻지 않는다.
+ * 종류를 "모름"으로 두면 날짜 · 시작 시각 · 장소 · 대상 가운데 메모에 없는 것만 묻는다. AI 에게 다시 묻지 않는다.
  *
  * 화면 · DOM · 서버에 기대지 않는 순수 함수(node --test: __tests__/make-from-nl.test.ts).
  */
 import { ADMISSION_INFO_LIMITS, CLASS_FIELDS, type TemplateCode } from '../post-template.ts';
 import { admissionCategoryFrom } from './make-from-pass.ts';
 import { CLASS_KEYS, CLASS_LABEL, EVENT_LABEL, MF_TEXT, generalKindFrom, noticeKindOf, type ClassKey, type EventKey, type MfExtracted, type MfField } from './make-from-read.ts';
-import { readMemo, type ReadOptions } from './memo-parse.ts';
+import { readMemo, type MemoRead, type ReadOptions } from './memo-parse.ts';
 
 /** 묻는 칸의 입력 모양(화면이 날짜 고르기 · time-pick · grade-pick … 를 고른다) */
 export type AskInput = 'date' | 'time' | 'grade' | 'days' | 'subject' | 'text' | 'month' | 'notice_kind' | 'adm_category';
@@ -25,11 +25,15 @@ export interface AskField {
   input: AskInput;
   /** 글 만들기 화면 · 검사에서 꼭 있어야 하는 칸인지(읽은 뒤 빠진 칸 이름표 (필수)/(선택) — PR #321 채점 D1). 읽기 전 물음은 모두 답하지 않아도 되므로 넣지 않는다 */
   required?: boolean;
+  /** 칸 아래 한 줄(자료에 있던 긴 글 등). 없으면 입력 모양의 도움말만 */
+  hint?: string;
 }
 
 export const MF_ASK_TEXT = {
   title: '빠진 것만 알려 주세요',
   help: '자료가 짧아 읽을 것이 적습니다. 아는 것만 넣고 [넣고 읽기]를 누르세요. 모르면 [이대로 읽기].',
+  /** 종류를 "모름"으로 둔 때 */
+  pick: '위 [무엇을 만들까요?]를 고르면 그 종류에 맞는 칸으로 바뀝니다. 몰라도 아래 칸만 넣고 읽을 수 있습니다.',
   skip: '이대로 읽기',
   send: '넣고 읽기',
   missing: (n: number) => `빠진 것 ${n}가지`,
@@ -114,8 +118,28 @@ const LINE_LABEL: Readonly<Record<string, string>> = {
   month: '달',
 };
 
-/** AI 부르기 전에 물을 칸(틀이 정해지지 않았으면 빈 목록 — 화면은 "무엇을 만들까요?" 고르기만) */
-export function beforeAsks(template: TemplateCode | 'newsletter' | null): AskField[] {
+/**
+ * 규칙 읽기가 값으로 뽑지는 못해도 메모에 적혀 있는 것을 알아보는 낱말(물을지 말지만 정한다 — 값으로 쓰지 않는다. 값은 AI 가 읽고, 못 읽으면 ③에서 묻는다. PR 340 채점 −1).
+ * "센터 소식"의 센터 · "한시적" · "두 시간" · "초등학교 앞"은 장소 · 시각 · 대상이 아니다.
+ */
+const TIME_WORD = /정오|(?<![가-힣])(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|열한|열두)\s?시(?=\s?반(?![가-힣])|에|부터|까지|\s(?!간)|$|[,.~)])/mu;
+const PLACE_WORD = /강당|강의실|세미나실|회의실|교실|로비|체육관|(?<![가-힣])(?:본관|별관|본원)|센터\s?에서|(?:지하\s?)?\d\s?층/u;
+const TARGET_WORD = /학부모|재원생|신입생|초등학생|중학생|고등학생|(?:초등|중등|고등)(?!\s?학교|학)|예비\s?(?:초|중|고)|유치부|전\s?학년|누구나/u;
+
+/** 종류를 "모름"으로 둔 메모에 이미 있는 칸인가(대상은 학년만 있어도 있는 것으로 본다) */
+const memoHas: Readonly<Partial<Record<EventKey, (m: MemoRead) => boolean>>> = {
+  date: (m) => m.dates.length > 0,
+  start_time: (m) => m.times.length > 0 || TIME_WORD.test(m.text),
+  place: (m) => m.places.length > 0 || PLACE_WORD.test(m.text),
+  target: (m) => m.targets.length > 0 || m.grades.length > 0 || TARGET_WORD.test(m.text),
+};
+
+/**
+ * AI 부르기 전에 물을 칸. 종류가 "모름"(null)이면 어느 종류에나 쓰이는 네 칸(날짜 · 시작 시각 · 장소 · 대상) 가운데 메모(read)에 없는 것만 —
+ * 칸 이름이 설명회와 같아 뒤에 종류를 골라도 적은 답이 남는다. 다 있으면 빈 목록(묻지 않고 읽는다).
+ */
+export function beforeAsks(template: TemplateCode | 'newsletter' | null, read: MemoRead | null = null): AskField[] {
+  if (template === null) return EVENT_ASK.filter((k) => !(read && memoHas[k]?.(read))).map((k) => ({ key: `b.${k}`, label: EVENT_LABEL[k], input: EVENT_INPUT[k] }));
   if (template === 'class_open') return CLASS_REQUIRED.map((k) => ({ key: `b.${k}`, label: CLASS_LABEL[k], input: CLASS_INPUT[k] }));
   if (template === 'event_notice') return EVENT_ASK.map((k) => ({ key: `b.${k}`, label: EVENT_LABEL[k], input: EVENT_INPUT[k] }));
   if (template === 'newsletter') return [{ key: 'b.month', label: '소식지 달', input: 'month' }];
@@ -144,7 +168,7 @@ const emptyOf = (f: MfField | undefined) => !f || f.status === 'empty';
 /**
  * AI 가 읽은 뒤 빠진 필수 칸(고른 틀 기준). 학급개설안내는 반마다, 반이 없으면 반 1 칸을 묻는다.
  * 설명회는 날짜 · 시작 시각 · 장소 · 대상. 일반 공지는 무슨 알림 · 언제 · 누구에게(text = 보낸 자료 글 — 알림 종류 낱말 찾기).
- * 그 밖의 틀은 묻지 않는다. 최대 ASK_MAX 칸, 넘는 수는 more.
+ * 소식지는 make-from-nl.ts nlAsks 가 묻는다. 그 밖의 틀은 묻지 않는다. 최대 ASK_MAX 칸, 넘는 수는 more.
  */
 export function missingAsks(x: MfExtracted, template: TemplateCode, text = ''): { items: AskField[]; more: number } {
   const all: AskField[] = [];
