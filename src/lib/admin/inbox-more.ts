@@ -45,21 +45,32 @@ export function statusOptionsFor(options: readonly Option[], kind: string | null
 export const STATUS_CHANGE_TEXT = {
   gone: INQUIRY_HIDE_TEXT.gone,
   denied: '상태를 바꾸지 못했습니다. 목록을 새로 불러왔습니다.',
+  /** 그 사이 다른 관리자가 바꿈: 덮어쓰지 않고 고르게 한다(PR #337 채점) */
+  changed: (now: string, want: string) => `그 사이 다른 관리자가 상태를 "${now}"${euroRo(now)} 바꿨습니다. 아직 바꾸지 않았습니다. "${want}"${euroRo(want)} 바꿀지 고르세요.`,
+  same: (now: string) => `그 사이 다른 관리자가 이미 "${now}"${euroRo(now)} 바꿨습니다.`,
+  overwrite: (want: string) => `"${want}"${euroRo(want)} 바꾸기`,
+  keep: (now: string) => `"${now}" 그대로 두기`,
+  kept: (now: string) => `상태를 "${now}" 그대로 두었습니다.`,
 } as const;
 
-export type StatusChangeOutcome = { kind: 'done' } | { kind: 'gone' } | { kind: 'denied' } | { kind: 'error'; error: { message?: string; code?: string } };
+export type StatusChangeOutcome = { kind: 'done' } | { kind: 'changed'; now: string } | { kind: 'gone' } | { kind: 'denied' } | { kind: 'error'; error: { message?: string; code?: string } };
 
 /**
  * 상태 바꾸기: 고친 줄을 돌려받아(select) 0줄이면 다시 읽어, 없으면 이미 지워짐(gone) · 있으면 못 바꿈(denied — 권한 · 조건).
  * 예전에는 고친 줄을 보지 않아 이미 지워진 예약도 "바꿨습니다"로 보였다.
+ * expected: 화면이 알고 있는 지금 상태. 주면 서버의 상태가 그대로일 때만 고친다(고치기 조건 status = expected) — 그 사이 다른 관리자가 바꿨으면
+ * 고치지 않고 changed 와 지금 상태를 돌려준다(PR #337 채점 — 알림 없이 덮어썼다).
  */
-export async function changeStatusChecked(supabase: SupabaseClient, table: string, id: unknown, value: string): Promise<StatusChangeOutcome> {
-  const res = await supabase.from(table).update({ status: value }).eq('id', id).select('id');
+export async function changeStatusChecked(supabase: SupabaseClient, table: string, id: unknown, value: string, expected?: string): Promise<StatusChangeOutcome> {
+  const update = supabase.from(table).update({ status: value }).eq('id', id);
+  const res = await (expected === undefined ? update : update.eq('status', expected)).select('id');
   if (res.error) return { kind: 'error', error: res.error };
   if ((res.data ?? []).length > 0) return { kind: 'done' };
-  const again = await supabase.from(table).select('id').eq('id', id).maybeSingle();
+  const again = await supabase.from(table).select(expected === undefined ? 'id' : 'id,status').eq('id', id).maybeSingle();
   if (again.error) return { kind: 'error', error: again.error };
-  return again.data ? { kind: 'denied' } : { kind: 'gone' };
+  if (!again.data) return { kind: 'gone' };
+  const now = (again.data as { status?: unknown }).status;
+  return expected !== undefined && typeof now === 'string' && now !== expected ? { kind: 'changed', now } : { kind: 'denied' };
 }
 
 // ── 늦게 온 상태 목록(PR #280 채점 R2) ────────────────────

@@ -316,3 +316,32 @@ test('한꺼번에 표시 [불참] 단추(채점 #280 R2): 상태 목록에 불�
   assert.equal(offersNoShow(INQUIRY_STATUS.filter((s) => s.value !== 'no_show')), false, '묶음 확인 답 전 · 묶음 없는 DB');
   assert.equal(offersNoShow([]), false);
 });
+
+// PR #337 채점: 다른 관리자가 그 사이 바꾼 상태를 알림 없이 덮어썼다 — 화면이 아는 상태(expected)일 때만 고치고, 다르면 changed + 지금 상태
+test('상태 바꾸기(PR #337 채점): 화면이 아는 상태를 고치기 조건으로 걸고, 그 사이 바뀌었으면 고치지 않고 changed 로 지금 상태를 돌려준다', async () => {
+  const run = async (server: string | null) => {
+    const db = server === null ? null : { id: 'inq-1', status: server };
+    const wrote: string[] = [];
+    const client = {
+      from: () => ({
+        update: (v: { status: string }) => {
+          const where: Record<string, unknown> = {};
+          const q = {
+            eq: (c: string, x: unknown) => ((where[c] = x), q),
+            select: async () => {
+              const hit = db !== null && Object.entries(where).every(([c, x]) => db[c as 'id' | 'status'] === x);
+              if (hit) wrote.push((db.status = v.status));
+              return { data: hit ? [{ id: 'inq-1' }] : [], error: null };
+            },
+          };
+          return q;
+        },
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: db && { ...db }, error: null }) }) }),
+      }),
+    } as unknown as Parameters<typeof changeStatusChecked>[0];
+    return { out: await changeStatusChecked(client, 'inquiries', 'inq-1', 'booked', 'no_show'), wrote };
+  };
+  assert.deepEqual(await run('no_show'), { out: { kind: 'done' }, wrote: ['booked'] });
+  assert.deepEqual(await run('canceled'), { out: { kind: 'changed', now: 'canceled' }, wrote: [] }, '덮어쓰지 않는다');
+  assert.deepEqual(await run(null), { out: { kind: 'gone' }, wrote: [] });
+});
