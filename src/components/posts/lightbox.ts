@@ -149,9 +149,14 @@ function show() {
   if (s.width && s.height) {
     img.setAttribute('width', String(s.width));
     img.setAttribute('height', String(s.height));
+    // 받기 전에도 자리를 잡게 비율 · 원래 폭(lightbox.css .plb__img)
+    img.style.setProperty('--plb-ar', String(s.width / s.height));
+    img.style.setProperty('--plb-w', `${s.width}px`);
   } else {
     img.removeAttribute('width');
     img.removeAttribute('height');
+    img.style.removeProperty('--plb-ar');
+    img.style.removeProperty('--plb-w');
   }
   img.alt = s.alt;
   img.src = s.full;

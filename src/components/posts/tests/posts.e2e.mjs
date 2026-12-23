@@ -92,7 +92,7 @@ after(async () => {
 const LIST_LOADED = '[data-post-list][data-loaded]';
 
 /** data: 브라우저 조회에 돌려줄 표(기본 DATA). missing: 404 로 줄 가짜 파일 경로. */
-async function open(pathname, width = 390, { data = DATA, init = null, delay = 0, tz = undefined, missing = [], noCovers = false } = {}) {
+async function open(pathname, width = 390, { data = DATA, init = null, delay = 0, tz = undefined, missing = [], noCovers = false, slow = [] } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', timezoneId: tz });
   await context.route('**/rest/v1/**', async (route) => {
     // delay: 느린 회선처럼 응답을 늦춘다(조회 결과가 첫 그리기 뒤에 오는 상황).
@@ -107,8 +107,10 @@ async function open(pathname, width = 390, { data = DATA, init = null, delay = 0
     }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
   });
-  await context.route('**/fake/**', (route) => {
+  await context.route('**/fake/**', async (route) => {
     const at = new URL(route.request().url()).pathname;
+    // slow: 느린 회선처럼 이 파일만 2초 늦게(받기 전 자리 시험)
+    if (slow.includes(at)) await new Promise((r) => setTimeout(r, 2000));
     // missing: 보관함에서 지워진 사진처럼 404 로 준다(못 불러온 사진 감추기 시험)
     const file = missing.includes(at) ? null : FAKE_FILES[at];
     return file ? route.fulfill({ status: 200, contentType: file.type, body: file.body }) : route.fulfill({ status: 404, body: '' });
@@ -2495,9 +2497,9 @@ const lbClosed = (page) =>
     () => false,
   );
 
-/** 크게 보기 사진(원본)을 받았나(5초 안) */
+/** 크게 보기 원본을 받았나(10초 안 — 넘기기를 빨리 이어 누른 뒤 마지막 그림이 이 PC 부하에서 5초를 넘긴 일이 있음, 6회 중 2회) */
 const lbLoaded = (page) =>
-  page.waitForFunction(() => { const i = document.querySelector('dialog.plb[open] .plb__img'); return Boolean(i && i.complete && i.naturalWidth > 0); }, null, { timeout: 5000 }).then(
+  page.waitForFunction(() => { const i = document.querySelector('dialog.plb[open] .plb__img'); return Boolean(i && i.complete && i.naturalWidth > 0); }, null, { timeout: 10000 }).then(
     () => true,
     () => false,
   );
@@ -2530,6 +2532,33 @@ const lb = (page) =>
       scroll: document.documentElement.scrollWidth - innerWidth,
     };
   });
+
+test('크게 보기: 사진을 받기 전에도 원래 비율의 자리를 잡는다(0×0 빈 창 없음) · 받은 뒤 크기가 같다', async () => {
+  const src = BUNDLE_POSTS.find((p) => p.id === 252);
+  const slowPath = new URL(src.images[4].url).pathname;
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open(BUNDLE_PATH[252], width, { slow: [slowPath] });
+    await page.waitForLoadState('load');
+    const item = page.locator('.post-bundle').nth(1).locator('.post-bundle__item').nth(1);
+    await item.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await lbOpened(page), true, '크게 보기가 열리지 않음');
+    const before = await lb(page);
+    assert.equal(before.src, src.images[4].url);
+    assert.equal(await page.evaluate(() => document.querySelector('.plb__img').naturalWidth), 0, '시험 전제: 아직 받지 않음');
+    assert.ok(before.imgBox.width > 0 && before.imgBox.height > before.imgBox.width, `${width}: 받기 전 자리가 없다(빈 창) ${JSON.stringify(before.imgBox)}`);
+    assert.ok(before.imgBox.right <= width && before.imgBox.left >= 0, `${width}: 자리가 화면 안`);
+    await page.waitForFunction(() => document.querySelector('.plb__img')?.naturalWidth > 0, null, { timeout: 6000 });
+    const after = await lb(page);
+    assert.deepEqual(
+      [Math.round(after.imgBox.width), Math.round(after.imgBox.height)],
+      [Math.round(before.imgBox.width), Math.round(before.imgBox.height)],
+      `${width}: 받은 뒤 크기가 바뀌었다`,
+    );
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
 
 test('크게 보기: 누를 때 조각을 받는다 · 원본 · 키보드(Enter · ← → · Esc · Tab 가둠) · 초점 되돌리기 · 뒤로 가기 = 닫힘 · 바깥 누르기 · 밀어 넘기기 · 캡처', async () => {
   const src = BUNDLE_POSTS.find((p) => p.id === 252);
