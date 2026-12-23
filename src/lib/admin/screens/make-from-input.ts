@@ -25,7 +25,7 @@ import { runExtract } from '../file-extract';
 import { ENCODING_LABEL, TEXT_DECODE_MESSAGE, cutText, decodeText } from '../text-decode';
 import { MAX_EDGE, resizeImage } from '../media';
 import { AI_TEXT, AI_WAIT_MS, maskMemo, openAsks, setAnswer, type AskItem, type NameAnswers } from '../ai-write';
-import { askBox, focusAsk } from '../ai-ask';
+import { askBox, focusAsk, revealAbove } from '../ai-ask';
 import { HOLD_PRIMARY, applyHold, holdOf, waitingAsk } from '../ask-hold';
 import { kstDate } from '../editor/memo-fill';
 import {
@@ -507,6 +507,13 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     return st.items.some((c) => a.key.startsWith(`${c.id}#`));
   }
 
+  /** 다시 그려 sel 로 초점을 옮기고, 그 단추 줄이 아래 고정 줄에 가리지 않게 굴린다(../ai-ask.ts revealAbove) */
+  function showFace(sel: string): void {
+    host.draw(sel);
+    const el = root.querySelector<HTMLElement>(sel);
+    revealAbove(el?.parentElement ?? el, root.querySelector<HTMLElement>('[data-mf-face-ask]'));
+  }
+
   /** 애매한 그림 물음 상자: 그림을 작게 보이며 "이 그림에 사람 얼굴이 있나요?" — 사람 이름 물음 상자(../ai-ask.ts)와 같은 모양 */
   function faceAskBox(items: readonly FaceAsk[]): HTMLElement {
     const open = items.filter((x) => !st.faceAnswers[x.key]).length;
@@ -519,7 +526,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       }
       // 기록: 그림마다 마지막 답(누가 · 언제 · 어느 그림) — 답을 거두면 지운다
       st.faceLog = [...st.faceLog.filter((e) => e.key !== x.key), ...(v ? [{ key: x.key, picture: x.name, answer: v, by: ctx.admin.id, at: new Date().toISOString() }] : [])];
-      host.draw(v ? `[data-mf-face-item="${x.key}"] [data-mf-face-change]` : `[data-mf-face-item="${x.key}"] [data-mf-face-yes]`);
+      showFace(v ? `[data-mf-face-item="${x.key}"] [data-mf-face-change]` : `[data-mf-face-item="${x.key}"] [data-mf-face-yes]`);
       if (v) announcer.textContent = v === 'none' ? FACE_ASK_TEXT.answeredNo : FACE_ASK_TEXT.answeredYes;
     };
     return h(
@@ -913,8 +920,9 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     st.before = 'open';
     host.draw();
     const box = root.querySelector<HTMLElement>('[data-mf-before]');
-    box?.scrollIntoView({ block: 'center' });
-    root.querySelector<HTMLElement>('[data-mf-before] [data-mf-before-field], #mf-before-h')?.focus();
+    const el = root.querySelector<HTMLElement>('[data-mf-before] [data-mf-before-field], #mf-before-h');
+    el?.focus({ preventScroll: true });
+    revealAbove(el, box);
     return true;
   }
 
@@ -1032,8 +1040,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       for (const a of st.faceAsks) if (!liveFace(a)) URL.revokeObjectURL(a.url);
       st.faceAsks = [...st.faceAsks.filter(liveFace), ...unsure];
       st.busy = false;
-      host.draw('[data-mf-face-answer=""] [data-mf-face-yes]');
-      root.querySelector('[data-mf-face-ask]')?.scrollIntoView({ block: 'center' });
+      showFace('[data-mf-face-answer=""] [data-mf-face-yes]');
       return;
     }
     if (out.length) {

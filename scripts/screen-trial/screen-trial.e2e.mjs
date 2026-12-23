@@ -8,7 +8,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -251,6 +251,24 @@ test('F14 포스터가 얼굴인지 애매하면 물음 → 도구가 [사람이
   assert.equal(run.calls, 1);
 });
 
+test('서버가 비운 칸(blanked): 칸 · 까닭 · 근거 글 · 기호 번호(U+) · run_id 를 결과 기록과 보고서에 남긴다 — 12-22 실제 F14 target:mismatch 를 다음 실제 판에서 다시 보려고', async () => {
+  // 실제 판의 모양은 모른다(AI 값은 응답에 없다) — 근거 글의 물결표만 다른 모양(～ U+FF5E)으로 서버 맞대기(verify)가 target 을 mismatch 로 비우게 한다
+  const odd = structuredClone(fixtures.f14.fake);
+  assert.ok(odd?.facts?.event?.target, '가짜 F14 응답에 대상 칸 없음');
+  odd.facts.event.target = { value: '초5 ~ 중1', quote: '대상: 초5 ～ 중1' };
+  const run = await trial(['--only', 'b'], { name: 'blanked', fixtures: { f14: { ...fixtures.f14, fake: odd } } });
+  const [b] = run.flows;
+  wentThrough(b);
+  const [ai] = aiReqs(b);
+  assert.ok(Number.isInteger(ai.run_id), `run_id 없음: ${JSON.stringify(ai)}`);
+  const t = (ai.blanked ?? []).find((x) => x.where === 'facts.event.target');
+  assert.deepEqual(t, { where: 'facts.event.target', problem: 'mismatch', quote: '대상: 초5 ～ 중1', marks: [': U+003A', '～ U+FF5E'] }, JSON.stringify(ai.blanked));
+  const md = await readFile(path.join(SHOTS, 'blanked', 'report.md'), 'utf8');
+  assert.ok(md.includes(`- ai-extract(run_id ${ai.run_id}) · facts.event.target: mismatch · 근거 글 "대상: 초5 ～ 중1" · 기호 : U+003A, ～ U+FF5E`), md);
+  const saved = JSON.parse(await readFile(path.join(SHOTS, 'blanked', 'result.json'), 'utf8'));
+  assert.deepEqual(saved.flows[0].requests.find((r) => r.name === 'ai-extract').blanked, ai.blanked);
+});
+
 test('가짜 판 늦은 응답 15초(세 흐름): 10초에 끊지 않고 11초째 진행 표시가 보이며 결과를 받는다', async () => {
   const run = await trial(['--slow', '15'], { name: 'slow15' });
   for (const f of run.flows) {
@@ -389,6 +407,64 @@ test('문지기 웹소켓: 운영 주소 웹소켓(realtime)은 연 쪽 · 새 �
   assert.equal(rows.length, 3);
   assert.ok(rows.every((r) => /^막음 — (워커 )?웹소켓 운영 서버 \/realtime\/v1\/websocket$/.test(r.note) && r.end && r.ms === 0), JSON.stringify(rows));
   // 기록에 apikey 등 주소 뒤 값을 남기지 않는다
+  assert.ok(!JSON.stringify([gate.state.blocked, rows]).includes('apikey'));
+  await context.close();
+});
+
+test('문지기 웹소켓: WebSocketStream(연 쪽 · 워커) · 워커 안에서 만든 워커(보통 · 모듈)의 웹소켓도 서버에 잇지 않고 막고 기록한다(PR 331 채점 −1)', async () => {
+  const { installGate } = await import('./gate.mjs');
+  const { MANAGER, mock, supabaseRef } = await import('../../src/lib/admin/__tests__/mock.mjs');
+  const context = await browser.newContext({ viewport: { width: 360, height: 780 }, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await mock(page, await supabaseRef(), { admin: MANAGER, tables: { posts: [], post_sources: [] } });
+  const origin = new URL(SUPABASE).origin;
+  const gate = await installGate(page, {
+    mode: 'fake', supabase: origin, site: new URL(server.base).origin, run: { calls: 0, flows: {} }, ledger: { spent: 0, runs: [] }, saveLedger: async () => {}, secrets: [],
+    fake: { fns: {}, slowMs: 0, madeIds: () => [] },
+  });
+  const rec = { requests: [] };
+  gate.setFlow('c', rec);
+  await page.goto(`${server.base}/admin/login/`);
+  const wsUrl = `${origin.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=k&vsn=1.0.0`;
+  // 쪽 · 워커 어디서나 같은 시험 글: ws = WebSocket 닫힘 번호 · 받은 메시지 수, stream = WebSocketStream opened 가 거절되는지(이 브라우저에 없으면 'none')
+  const probeSrc = `const probe = (u) => Promise.all([
+    new Promise((res) => { const ws = new WebSocket(u); let got = 0; ws.onmessage = () => (got += 1); ws.onclose = (e) => res({ code: e.code, got }); setTimeout(() => res({ code: -1, got }), 5000); }),
+    typeof WebSocketStream === 'undefined' ? 'none' : new Promise((res) => { const s = new WebSocketStream(u); s.opened.then(() => res('opened'), () => res('refused')); setTimeout(() => res('timeout'), 5000); }),
+  ]).then(([ws, stream]) => ({ ws, stream }));`;
+  const own = await page.evaluate(([src, u]) => (0, eval)(`${src}; probe`)(u), [probeSrc, wsUrl]);
+  // 워커 안 워커: 바깥 워커가 안쪽 워커(보통 · 모듈)를 만들고 안쪽 결과를 그대로 넘긴다
+  const nested = await page.evaluate(
+    ([src, u]) =>
+      new Promise((res) => {
+        const inner = `${src}; probe(${JSON.stringify(u)}).then((r) => postMessage(r));`;
+        const outer = `${src}
+          const blob = URL.createObjectURL(new Blob([${JSON.stringify(inner)}], { type: 'text/javascript' }));
+          const run = (opts) => new Promise((r) => { const w = new Worker(blob, opts); w.onmessage = (e) => r(e.data); w.onerror = (e) => r({ error: String(e.message || 'worker error') }); });
+          Promise.all([probe(${JSON.stringify(u)}), run(undefined), run({ type: 'module' })]).then(([self1, classic, module]) => postMessage({ self1, classic, module }));`;
+        const w = new Worker(URL.createObjectURL(new Blob([outer], { type: 'text/javascript' })));
+        w.onmessage = (e) => res(e.data);
+        w.onerror = (e) => res({ error: String(e.message || 'worker error') });
+      }),
+    [probeSrc, wsUrl],
+  );
+  assert.equal(own.stream, 'refused', `연 쪽 WebSocketStream: ${JSON.stringify(own)}`);
+  for (const [where, r] of [['워커', nested.self1], ['워커 안 워커', nested.classic], ['워커 안 모듈 워커', nested.module]]) {
+    assert.deepEqual(r, { ws: { code: 1008, got: 0 }, stream: 'refused' }, `${where}: ${JSON.stringify(nested)}`);
+  }
+  // 연 쪽 WebSocket 은 routeWebSocket(앞 시험), 나머지는 대역이 알림 길로 — 종류 · 자리를 나눠 적는다
+  const got = gate.state.blocked.filter((b) => /^c: (워커 )?웹소켓(\(WebSocketStream\))? 운영 서버 \/realtime\/v1\/websocket$/.test(b)).sort();
+  assert.deepEqual(got, [
+    'c: 워커 웹소켓 운영 서버 /realtime/v1/websocket',
+    'c: 워커 웹소켓 운영 서버 /realtime/v1/websocket',
+    'c: 워커 웹소켓 운영 서버 /realtime/v1/websocket',
+    'c: 워커 웹소켓(WebSocketStream) 운영 서버 /realtime/v1/websocket',
+    'c: 워커 웹소켓(WebSocketStream) 운영 서버 /realtime/v1/websocket',
+    'c: 워커 웹소켓(WebSocketStream) 운영 서버 /realtime/v1/websocket',
+    'c: 웹소켓 운영 서버 /realtime/v1/websocket',
+    'c: 웹소켓(WebSocketStream) 운영 서버 /realtime/v1/websocket',
+  ], JSON.stringify(gate.state.blocked));
+  const rows = rec.requests.filter((r) => r.name === 'WS /realtime/v1/websocket');
+  assert.equal(rows.length, 8);
   assert.ok(!JSON.stringify([gate.state.blocked, rows]).includes('apikey'));
   await context.close();
 });

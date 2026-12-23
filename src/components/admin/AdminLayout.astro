@@ -3388,13 +3388,13 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     gap: 8px;
   }
 
-  /* 자료로 만들기 ① 애매한 그림 물음(screens/make-from-input.ts faceAskBox): 그림을 작게 */
+  /* 자료로 만들기 ① 애매한 그림 물음(screens/make-from-input.ts faceAskBox): 그림을 작게.
+     높이를 정해 둔다 — 그림이 늦게 열려도 상자가 자라지 않아 고정 줄 위로 굴린 단추가 다시 가리지 않는다(PR 331 채점 −1) */
   .adm-mf-face__img {
     display: block;
     width: 160px;
     max-width: 100%;
-    height: auto;
-    max-height: 220px;
+    height: 160px;
     object-fit: contain;
     border: 1px solid var(--c-line);
     background: var(--c-bg);

@@ -2241,6 +2241,49 @@ test('360px 애매한 그림: [사람이 있습니다] · 답을 거두고 답�
   await page.context().close();
 });
 
+// ── PR 331 채점 −1: 물음 상자가 뜨면 초점 간 단추 · 같은 줄 단추가 아래 고정 줄([직접 쓰기] · [자료 읽기]) 위에 보여야 한다 ─────────────
+/** focus 가 지금 초점이고, all 단추들이 화면 위 0 과 고정 줄 위 사이에 통째로 보이는지 */
+async function aboveBar(page, focus, all, what) {
+  const r = await page.evaluate(([focus, all]) => {
+    const bar = [...document.querySelectorAll('[data-post-actions]')].find((b) => b.getClientRects().length > 0);
+    const top = Math.min(bar ? bar.getBoundingClientRect().top : innerHeight, innerHeight);
+    const box = (e) => { const x = e.getBoundingClientRect(); return { top: Math.round(x.top), bottom: Math.round(x.bottom) }; };
+    return { bar: Math.round(top), focused: !!document.activeElement?.matches(focus), els: [...document.querySelectorAll(all)].map(box) };
+  }, [focus, all]);
+  assert.ok(r.focused, `${what}: 초점이 ${focus} 에 없음`);
+  assert.ok(r.els.length > 0, `${what}: 단추 없음`);
+  for (const e of r.els) assert.ok(e.top >= 0 && e.bottom <= r.bar, `${what}: 단추가 고정 줄(위 ${r.bar}px)에 가림 — ${JSON.stringify(r.els)}`);
+}
+for (const width of [360, 1280]) {
+  test(`${width}px 물음 상자(애매한 그림 · 빠진 것 되묻기 · 사람 이름)가 뜨면 초점 간 단추와 같은 줄 단추가 아래 고정 줄 위에 보임(높이 844)`, async () => {
+    const page = await newPage(width);
+    await unsureDoc(page);
+    await page.locator('[data-mf-face-ask]').waitFor();
+    await aboveBar(page, '[data-mf-face-yes]', '[data-mf-face-answer=""] .adm-ask__btns button', '애매한 그림 물음');
+    await page.screenshot({ path: path.join(OUT, `71-face-ask-bar-${width}.png`) });
+    await page.locator('[data-mf-face-no]').click();
+    await aboveBar(page, '[data-mf-face-change]', '[data-mf-face-change]', '애매한 그림 답한 뒤');
+    await page.context().close();
+
+    const p2 = await newPage(width);
+    await mock(p2, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': extractFn() } });
+    await p2.goto(`${base}/admin/make-from/`);
+    // 판 확인이 끝난 뒤(checking → old 로 다시 그리면 초점이 옮겨 간다)
+    await p2.locator('[data-mf-stage="input"]:not([data-mf-level="checking"])').waitFor();
+    await p2.getByLabel('메모 붙여넣기').fill('[가짜] 민준이가 발표했습니다. 중1 수학반 3월 2일 개강');
+    await p2.locator('[data-mf-read]').click();
+    await p2.locator('[data-mf-before]').waitFor();
+    await aboveBar(p2, '[data-mf-before] [data-mf-before-field], #mf-before-h', '[data-mf-before] [data-mf-before-skip]', '빠진 것 되묻기');
+    await p2.locator('[data-mf-before-skip]').click();
+    await p2.locator('[data-ai-ask="input"] [data-ai-ask-item]').first().waitFor();
+    await aboveBar(p2, '[data-ai-ask="input"] [data-action="ask-yes"]', '[data-ai-ask="input"] [data-ai-ask-answer=""]:first-of-type [data-action^="ask-"]', '사람 이름 물음');
+    await p2.screenshot({ path: path.join(OUT, `72-name-ask-bar-${width}.png`) });
+    await p2.locator('[data-ai-ask="input"] [data-action="ask-no"]').first().click();
+    await aboveBar(p2, '[data-ai-ask="input"] [data-action^="ask-"]', '[data-ai-ask="input"] :focus', '사람 이름 답한 뒤');
+    await p2.context().close();
+  });
+}
+
 // ── 원장님 요구 2026-12-22 "1. 소식 문장까지 알아서. 사진도 필요하면 알아서 인물사진은 확인 후 얼굴 가림" — 소식지 AI 소식 문장 · 사진 칸(C1 화면) ─────────────
 // 서버(ai-write newsletter 틀)는 PR #310 — 응답 모양은 그 보고서(reviews/newsletter-ai-1222 "화면이 부를 요청 · 응답") 그대로 흉내 낸다
 const NL_INTRO = '[가짜] 송도센터 소식을 전해 드립니다. 새 학기를 앞두고 수업 준비를 시작합니다.';

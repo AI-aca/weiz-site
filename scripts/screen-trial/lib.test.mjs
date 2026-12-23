@@ -140,3 +140,23 @@ test('보고서: 흐름마다 결과 · 걸음(누른 것 · 시각 · 캡처) �
   });
   for (const want of ['가짜 응답 늦춤: 60초', '| ai-write | s | e | 60.1 | 200 | ok |', 'c-01.png', '임시저장: 글 1 · [시험] 공지', '## 막은 요청', '| ai-extract | s | e | 15.0 | 200 | ok · **화면이 10.0초에 먼저 끊음** |']) assert.ok(t.includes(want), want);
 });
+
+test('서버가 비운 칸(blankedOf): 칸 · 까닭 · 근거 글(80자 · 가림) · 기호 번호 — 응답에 blanked 가 없거나 모양이 다르면 빈 목록', () => {
+  assert.equal(typeof L.blankedOf, 'function', 'blankedOf 없음');
+  assert.deepEqual(L.blankedOf(null), []);
+  assert.deepEqual(L.blankedOf({ ok: false, reason: 'error' }), []);
+  const long = `대상: ${'가'.repeat(90)}`;
+  const json = {
+    run_id: 7,
+    blanked: [{ where: 'facts.event.target', problem: 'mismatch' }, { where: 'facts.dates.0.date', problem: 'unreadable' }, { where: 'facts.event.place', problem: 'too_long' }, { where: 'title', problem: 'privacy' }],
+    extracted: { facts: { event: { target: { value: '', quote: '대상: 초5 ～ 중1', problem: 'mismatch' }, place: { value: '', quote: long } }, dates: [{ date: { value: '', quote: '날짜: 1월 9일 token=abcd1234efgh' } }] } },
+  };
+  const got = L.blankedOf(json, ['abcd1234efgh']);
+  assert.deepEqual(got[0], { where: 'facts.event.target', problem: 'mismatch', quote: '대상: 초5 ～ 중1', marks: [': U+003A', '～ U+FF5E'] });
+  assert.equal(got[1].quote, '날짜: 1월 9일 token=[가림]');
+  assert.equal([...got[2].quote].length, 81);
+  assert.ok(got[2].quote.endsWith('…'));
+  assert.deepEqual(got[3], { where: 'title', problem: 'privacy', quote: '', marks: [] });
+  const t = L.reportText({ mode: 'live', at: 'x', calls: 1, spent: 0, blocked: [], flows: [{ flow: 'b', title: 't', outcome: 'o', error: '', shown: '', steps: [], requests: [{ name: 'ai-extract', start: 's', end: 'e', ms: 1, status: 200, note: 'ok', cut: null, run_id: 7, blanked: got.slice(0, 1) }] }] });
+  assert.ok(t.includes('- ai-extract(run_id 7) · facts.event.target: mismatch · 근거 글 "대상: 초5 ～ 중1" · 기호 : U+003A, ～ U+FF5E'), t);
+});

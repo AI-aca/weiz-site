@@ -234,6 +234,24 @@ export function scrub(text, secrets = []) {
 /** 오류는 첫 줄만(요청 · 응답 · 비밀 값이 여러 줄로 따라 나오지 않게) + 가리기 */
 export const firstLine = (e, secrets = []) => scrub(String(e instanceof Error ? e.message : e).split(/\r?\n/)[0].slice(0, 200), secrets);
 
+/**
+ * 서버가 비운 칸(ai-extract 응답 blanked) → 결과 기록 줄 { where, problem, quote, marks }.
+ * quote = 서버가 남긴 근거 글(80자까지 · 가림), marks = 근거 글 속 글자 · 숫자 · 빈칸이 아닌 기호와 그 번호(U+) — "~" · "～" · "∼", ":" · "：" 처럼
+ * 눈으로 같아 보이는 모양 차이를 보려고(12-22 실제 시험 F14 target:mismatch — 까닭을 다시 볼 수 없었다).
+ * AI 가 준 값은 서버가 응답에 돌려주지 않는다(빈 칸으로 비움 — 운영 기록 ai_runs.output_masked 에만 있다: 그래서 줄마다 run_id 를 함께 적는다).
+ */
+export function blankedOf(json, secrets = []) {
+  if (!json || typeof json !== 'object' || !Array.isArray(json.blanked)) return [];
+  return json.blanked.slice(0, 40).map((b) => {
+    const where = String(b?.where ?? '').slice(0, 60);
+    const f = where.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), json.extracted);
+    const raw = typeof f?.quote === 'string' ? f.quote : '';
+    const cut = [...raw].length > 80 ? `${[...raw].slice(0, 80).join('')}…` : raw;
+    const marks = [...new Set([...raw].filter((ch) => !/[\p{L}\p{N}\s]/u.test(ch)))].map((ch) => `${ch} U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+    return { where: scrub(where, secrets), problem: scrub(String(b?.problem ?? ''), secrets), quote: scrub(cut, secrets), marks };
+  });
+}
+
 // ── 보고서 ─────────────────────────────────────────────
 
 /** 걸음 기록 → 보고서 줄(report.md). 이미 가린 기록만 받는다 */
@@ -256,6 +274,12 @@ export function reportText(run) {
     for (const r of f.requests) {
       const cut = typeof r.cut === 'number' ? ` · **화면이 ${(r.cut / 1000).toFixed(1)}초에 먼저 끊음**` : '';
       out.push(`| ${r.name} | ${r.start} | ${r.end ?? ''} | ${r.ms === null ? '' : (r.ms / 1000).toFixed(1)} | ${r.status ?? ''} | ${r.note}${cut} |`);
+    }
+    // 서버가 비운 칸(실제 판에서 까닭을 다시 보려고 — blankedOf). AI 가 준 값은 응답에 없다: run_id 로 운영 기록을 볼 사람에게
+    const blanks = f.requests.filter((r) => r.blanked?.length);
+    if (blanks.length) {
+      out.push('', '서버가 비운 칸:', '');
+      for (const r of blanks) for (const b of r.blanked) out.push(`- ${r.name}${r.run_id ? `(run_id ${r.run_id})` : ''} · ${b.where}: ${b.problem} · 근거 글 "${b.quote}"${b.marks.length ? ` · 기호 ${b.marks.join(', ')}` : ''}`);
     }
     if (f.text) out.push('', '보인 결과 글:', '', '```', f.text, '```');
     out.push('');
