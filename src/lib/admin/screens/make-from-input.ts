@@ -96,7 +96,8 @@ export interface InputState {
    * 하나라도 있으면 [자료 읽기] · 되묻기 단추 · 글 만들기로 넘기는 관문 단추를 모두 막는다(그 파일이 말없이 빠지지 않게 — PR 340 증분 채점).
    */
   working: readonly Working[];
-  fileError: string;
+  /** 넣지 못한 파일마다 까닭 한 줄. 하는 중인 파일이 없을 때 새로 고르면 비운다(기다리던 다음 파일은 지우지 않는다 — PR 342 채점 −2) */
+  fileErrors: readonly string[];
   busy: boolean;
   error: string;
   answers: NameAnswers;
@@ -155,7 +156,7 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   items: [],
   memo: '',
   working: [],
-  fileError: '',
+  fileErrors: [],
   busy: false,
   error: '',
   answers,
@@ -431,11 +432,11 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     redraw();
   }
 
-  function showFileError(message: string): void {
+  function showFileError(...messages: string[]): void {
     // 옛 화면(하나만)은 지금처럼 고른 것을 비우고, 여러 파일 화면은 고른 목록을 둔다
     if (rules() === 'old') st.items = [];
     st.busy = false;
-    st.fileError = message;
+    st.fileErrors = messages;
     host.draw('[data-mf-pick-file]');
   }
 
@@ -467,35 +468,45 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     }
   }
 
+  /** 이어서 고른 파일 수(하는 중인 파일이 없을 때 새로 고르면 다시 센다) — 둘 이상이면 까닭 앞에 파일 이름을 적는다 */
+  let picks = 0;
+  /** 못 넣은 파일의 까닭을 앞 파일 것 뒤에 덧붙여 보인다 */
+  function failFile(name: string, why: string): void {
+    showFileError(...st.fileErrors, picks > 1 ? MF_TEXT.notAdded(name, why) : why);
+  }
+
   /** 고른 파일들을 차례에 세운다. 여러 개면 앞 파일이 막힌 곳에서 멈추고 그 까닭을 보인다 */
   function chooseAll(files: readonly File[]): void {
     const jobs = files.map((f) => ({ f, w: { name: f.name, heic: isHeic(f) } }));
     const waiting = working();
+    if (!waiting) st.fileErrors = [];
+    picks = (waiting ? picks : 0) + jobs.length;
     st.working = [...st.working, ...jobs.map((j) => j.w)];
     // 앞 파일을 기다려야 하면 이 파일도 기다리는 중임을 바로 보인다
     if (waiting) host.draw();
     queue = queue.then(async () => {
       for (const { f, w } of jobs) {
-        const before = st.items.length;
+        const failed = st.fileErrors.length;
         try {
           await choose(f, w);
         } catch {
           finish(w);
-          showFileError(MF_TEXT.fileUnread);
+          failFile(f.name, MF_TEXT.fileUnread);
         }
         finish(w);
-        if (st.items.length === before && st.fileError) break;
+        if (st.fileErrors.length > failed) break;
       }
       const rest = jobs.filter((j) => st.working.includes(j.w));
       if (!rest.length) return;
-      for (const j of rest) finish(j.w);
-      host.draw('[data-mf-pick-file]');
+      for (const j of rest) {
+        finish(j.w);
+        failFile(j.w.name, MF_TEXT.notTried);
+      }
     });
   }
 
   async function choose(picked: File, job: Working): Promise<void> {
     st.error = '';
-    st.fileError = '';
     replacing = rules() === 'old' ? st.items[0]?.name : undefined;
     let f = picked;
     let p = pickFile(f);
@@ -503,7 +514,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     /** 끝(못 읽음): 하는 중에서 빼고 까닭을 보인다 */
     const fail = (message: string) => {
       finish(job);
-      showFileError(message);
+      failFile(picked.name, message);
     };
     if (p.kind === 'bad' && p.code === 'heic') {
       if (f.size > MF_LIMITS.fileBytes) return fail(MF_TEXT.tooBig);
@@ -591,7 +602,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     st.asks = [];
     st.before = st.before === 'open' ? 'none' : st.before;
     host.draw(`[data-mf-item="${st.items.length - 1}"] [data-mf-drop]`);
-    announcer.textContent = `${MF_TEXT.chosen}: ${f.name}`;
+    // 앞서 넣지 못한 파일이 있으면 까닭도 함께 알린다(이 알림이 앞 알림을 덮으므로)
+    announcer.textContent = [`${MF_TEXT.chosen}: ${f.name}`, ...st.fileErrors].join('. ');
   }
 
   function docxChosen(id: string, f: File, text: string, s: { charCount: number; tableCount: number; truncated: boolean }, warnings: string[], max: number): Chosen {
@@ -830,7 +842,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
         small(MF_TEXT.drop, 'data-mf-drop', () => {
           st.items = withoutItem(st.items, i);
           st.error = '';
-          st.fileError = '';
+          if (!working()) st.fileErrors = [];
           st.asks = [];
           host.draw(st.items.length ? `[data-mf-item="${Math.min(i, st.items.length - 1)}"] [data-mf-drop]` : '[data-mf-pick-file]');
           announcer.textContent = `${c.name}: 뺐습니다`;
@@ -964,7 +976,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
           levelLine,
           h('p', { class: 'adm-mf-warn', 'data-mf-privacy': '' }, `PDF · 사진: ${MF_TEXT.privacy}.`),
           ...st.working.map((w) => h('div', { class: 'adm-mf-chosen', 'data-mf-picking': '' }, h('p', { role: 'status' }, (w.heic ? MF_TEXT.heicPicking : MF_TEXT.picking)(w.name)))),
-          st.fileError ? h('p', { class: 'adm-form__error', role: 'alert', 'data-mf-file-error': '' }, st.fileError) : null,
+          st.fileErrors.length ? h('div', { role: 'alert', 'data-mf-file-error': '' }, st.fileErrors.map((m) => h('p', { class: 'adm-form__error' }, m))) : null,
           ...(working() && rules() === 'old' ? [] : st.items.map((c, i) => itemRow(c, i))),
         ),
         memoField(),
