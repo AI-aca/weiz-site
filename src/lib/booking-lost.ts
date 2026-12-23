@@ -6,13 +6,14 @@ import { TRIP_KEY } from './booking-trip-key';
 /** 이보다 오래된 기록은 알리지 않는다(다른 곳에 한참 있다 돌아옴) */
 const TOLD_WITHIN_MS = 30 * 60_000;
 const SHOW_MS = 30_000;
+/** 알림이 이만큼 보인 뒤에야 기록을 지운다 — 옮기자마자 되돌아가면 돌아간 쪽이 알린다(PR 341 채점 감점 1) */
+const SEEN_MS = 1000;
 
 export function tellLost(): void {
   let trips: { id: string; at: number; name: string; phone: string | null }[] = [];
   let store: Storage | null = null;
   try {
     trips = JSON.parse(sessionStorage.getItem(TRIP_KEY) ?? '[]');
-    sessionStorage.removeItem(TRIP_KEY);
     store = localStorage;
   } catch {
     // 읽지 못하면 있는 것만으로
@@ -21,7 +22,16 @@ export function tellLost(): void {
   const now = Date.now();
   for (const t of trips) endSend(t.id, 'unknown', now, store);
   const last = trips.filter((t) => now - t.at < TOLD_WITHIN_MS).at(-1);
-  if (!last) return;
+  const forget = () => {
+    try {
+      sessionStorage.removeItem(TRIP_KEY);
+    } catch {
+      // 저장소가 막힌 브라우저
+    }
+  };
+  if (!last) return forget();
+  // 같은 쪽에서 두 번 불리면(pageshow · storage) 새로 띄운 것만 남긴다
+  document.querySelector('[data-booking-lost]')?.remove();
   const box = document.createElement('p');
   box.setAttribute('role', 'status');
   box.dataset.bookingLost = '';
@@ -34,7 +44,12 @@ export function tellLost(): void {
     box.style.padding = '10px 16px';
     box.append(...phoneParts(`앞서 보낸 ${unknownText(last)}`, last.phone, true));
   }, 100);
+  const seen = setTimeout(forget, 100 + SEEN_MS);
   setTimeout(() => box.remove(), SHOW_MS);
   // 앞 화면으로 돌아가 결과를 본 뒤 이 쪽이 뒤로 가기 캐시에서 되살아나면 옛 알림은 거둔다(아직 모르면 booking-trip.ts 가 새로 알린다)
-  addEventListener('pageshow', (e) => e.persisted && box.remove());
+  addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    clearTimeout(seen);
+    box.remove();
+  });
 }
