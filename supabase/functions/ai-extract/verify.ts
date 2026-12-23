@@ -104,6 +104,11 @@ export type ClassFacts = Record<(typeof CLASS_KEYS)[number], FactField>;
 export type EventFacts = Record<(typeof EVENT_KEYS)[number], FactField>;
 export interface DateFact {
   date: FactField;
+  /**
+   * 범위 일정의 끝 날짜("2/9~2/11 설 연휴 휴원" → 2027-02-11 — 실제 시험 12-23 F6, PR 325 채점 "범위의 첫날만 남김").
+   * AI 응답 모양은 그대로(시작 날짜 한 줄)이고, 서버가 그 줄의 quote 를 다시 읽어 범위 하나이고 시작이 date 와 같을 때만 끝 날짜를 같은 맞대기(checkField end_date)로 채운다(rangeEnd). 아니면 빈 칸.
+   */
+  end_date: FactField;
   label: FactField;
 }
 
@@ -429,6 +434,20 @@ function yearlessDate(kind: 'date' | 'end_date', quote: string, given: string, b
   if (g === '') return derived;
   const m = MONTH_DAY_RE.exec(g);
   return m && +m[1] === +derived.slice(5, 7) && +m[2] === +derived.slice(8, 10) ? derived : null;
+}
+
+/**
+ * 일정 줄의 끝 날짜(DateFact.end_date). 시작 날짜 칸이 통과했고, 그 quote 를 다시 읽은 날짜가 범위 하나(시작 ≠ 끝)이며 시작이 칸 값과 같을 때만
+ * 끝 날짜를 같은 quote 로 checkField(end_date) 한다 — 자료 글자에서 읽은 값만(지어낸 끝 날짜 없음). 통과하지 못하면 빈 칸(시작 날짜 칸은 그대로).
+ */
+export function rangeEnd(date: FactField, ctx: Pick<VerifyContext, 'source' | 'files' | 'text' | 'base' | 'knownNames' | 'notNames' | 'schoolNames'>): FactField {
+  if (date.problem !== null || date.status === 'empty' || typeof date.value !== 'string' || !date.quote) return emptyOf('end_date');
+  const read = readAll(date.quote, ctx.base).dates;
+  if (read.length !== 1) return emptyOf('end_date');
+  const { start, end } = read[0].value;
+  if (!end || start !== date.value || end === start) return emptyOf('end_date');
+  const f = checkField('end_date', { value: end, quote: date.quote }, ctx);
+  return f.problem === null && f.status !== 'empty' ? f : emptyOf('end_date');
 }
 
 /**
@@ -803,8 +822,10 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
         const end = checkField('end_date', claim, ctx);
         return end.problem === null && end.status !== 'empty' ? end : null;
       };
+      const date = asEnd() ?? note(`facts.dates.${i}.date`, 'date', claim);
       return {
-        date: asEnd() ?? note(`facts.dates.${i}.date`, 'date', claim),
+        date,
+        end_date: rangeEnd(date, ctx),
         label: note(`facts.dates.${i}.label`, 'label', { value: o.label, quote: o.quote }),
       };
     })
@@ -830,13 +851,14 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
       .filter(Boolean)
       .map((t) => ({ source: '파일에서 읽은 표', text: t, fromReference: true })),
     // 맞대기를 통과한 칸의 quote(반 · 행사 · 일정 — 파일에서 읽은 글자)
-    ...[...classes.flatMap((c) => Object.values(c)), ...Object.values(eventFacts), ...dates.flatMap((d) => [d.date, d.label])]
+    ...[...classes.flatMap((c) => Object.values(c)), ...Object.values(eventFacts), ...dates.flatMap((d) => [d.date, d.end_date, d.label])]
       .filter((x) => x.status !== 'empty' && x.quote !== '')
       .map((x) => ({ source: '파일에서 읽은 칸', text: x.quote, fromReference: true })),
   ];
   const allowTerms = withGradeLevels(fileOnly ? fromFile : [{ source: '자료', text: ctx.text }, ...(mixed ? fromFile : [])]);
   // 학사 낱말(방학 · 개강 …)은 자료에 있으면 허용(P1 allowTermWords — 계획서 2절). "다음 주 · 다음 방학" 같은 읽는 때로 바뀌는 말은 계속 막는다
-  const guardCtx = { knownNames: ctx.knownNames, notNames: ctx.notNames, schoolNames: ctx.schoolNames, allowTerms, allowGeneric: true, allowTermWords: true, limits: EXTRACT_TEXT_LIMITS };
+  // 장소 · 순서 말(3층 · 두 번째 · 2부)은 자료에 같은 글자로 있으면 본문 · 요점에서 허용(allowInputNumbers — 실제 시험 12-23 F14 길 안내). 날짜 · 시각 · 값 · 사람 수는 그대로 막는다
+  const guardCtx = { knownNames: ctx.knownNames, notNames: ctx.notNames, schoolNames: ctx.schoolNames, allowTerms, allowGeneric: true, allowTermWords: true, allowInputNumbers: true, limits: EXTRACT_TEXT_LIMITS };
 
   // 문장 하나만 빼기: 제목 · 요점 · 소제목 · 단락을 따로 본다(길이는 빼고 — 길이는 남은 글 전체로 본다)
   const dropped: Dropped[] = [];

@@ -42,7 +42,7 @@ test('지시문 [문체]: 옛 "존댓말(합니다 · 습니다)로 짧고 담�
 });
 
 test('판: 지시를 바꿨으니 프롬프트 판 · 설치본 표시를 올린다(12-22-b)', () => {
-  assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-22-b');
+  assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-23-a');
   assert.equal(BUILD, 'ai-extract-build-2026-12-22-b');
   const r = parseRequest({ center_id: 'songdo', source: 'memo', text: M1 });
   assert.equal(r.ok, true);

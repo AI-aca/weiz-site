@@ -70,7 +70,7 @@ test('실제 시험 12-23 L1 소식지: 사람이 넣은 "봄학기 개강"(일�
   assert.equal(w.finishes[0].p_outcome, 'passed');
 });
 
-test('실제 시험 12-23 L1 소식지: 입력에 없는 때 말 · 학사 낱말은 그대로 막는다("다음 학기" · "개학" — "종강"은 일정 갈래 이름 "개강·종강"이 근거 줄에 들어가 허용된다)', async () => {
+test('실제 시험 12-23 L1 소식지: 입력에 없는 때 말 · 학사 낱말은 그대로 막는다("다음 학기" · "개학" — "종강"은 gaps-1223.test.mjs 에서 본다)', async () => {
   const raw = structuredClone(L1_RAW);
   raw.draft.news[0].sentences[0].text = '중등 반 학생을 대상으로 다음 학기에 배울 개념을 짧게 확인하는 진단 평가를 봅니다.';
   raw.draft.news[1].sentences[0].text = '자습실은 개학 뒤에도 엽니다.';

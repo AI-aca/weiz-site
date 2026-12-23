@@ -347,7 +347,8 @@ export interface MfExtracted {
   facts: {
     classes: Record<ClassKey, MfField>[];
     event: Record<EventKey, MfField> | null;
-    dates: { date: MfField; label: MfField }[];
+    /** end_date: 범위 일정의 끝 날짜(서버 verify.ts rangeEnd — 실제 시험 12-23 F6 "2/9~2/11"). 예전 결과에는 없다(없으면 빈 칸) */
+    dates: { date: MfField; end_date?: MfField; label: MfField }[];
     /** 일반 공지 알림 종류 — 서버 칸이 아니라 화면이 넣는다(되묻기 답 · 자료 글자 낱말). 없으면 없음 */
     notice_kind?: MfField;
     /** 통합 입시정보 분류 · 어떤 내용 — 서버 칸이 아니라 화면이 넣는다(되묻기 답). 없으면 없음 */
@@ -509,6 +510,7 @@ export function readExtracted(v: unknown): MfExtracted {
       event: ev && Object.values(ev).some((x) => x.status !== 'empty' || x.problem) ? ev : null,
       dates: arr(f.dates).map((d) => ({
         date: field(rec(d).date),
+        end_date: field(rec(d).end_date),
         label: field(rec(d).label),
       })),
     },
@@ -742,10 +744,12 @@ export function generalFacts(x: MfExtracted, text: string): Record<string, unkno
   const ev = x.facts.event;
   const v = (f: MfField | undefined) => (f && f.status !== 'empty' && typeof f.value === 'string' ? f.value.trim() : '');
   const oneDate = x.facts.dates.length === 1 ? v(x.facts.dates[0].date) : '';
+  // 날짜 줄 하나가 범위면 끝 날짜도(읽은 일정 끝 날짜가 없을 때만 — 시작 날짜와 같은 줄에서)
+  const oneEnd = oneDate && !v(ev?.date) ? v(x.facts.dates[0].end_date) : '';
   const want: [string, string][] = [
     ['kind', noticeKindOf(v(x.facts.notice_kind)) || generalKindFrom(text)],
     ['start_date', v(ev?.date) || oneDate],
-    ['end_date', v(ev?.end_date)],
+    ['end_date', v(ev?.end_date) || oneEnd],
     ['start_time', v(ev?.start_time)],
     ['end_time', v(ev?.end_time)],
     ['target', v(ev?.target)],
@@ -773,6 +777,7 @@ export function yellowKeys(x: MfExtracted, template: TemplateCode): string[] {
   if (template === 'general_notice' && x.facts.event) GENERAL_EV_KEYS.forEach((k) => x.facts.event && need(x.facts.event[k]) && out.push(`ev.${k}`));
   x.facts.dates.forEach((d, i) => {
     if (need(d.date)) out.push(`d.${i}.date`);
+    if (d.end_date && need(d.end_date)) out.push(`d.${i}.end_date`);
     if (need(d.label)) out.push(`d.${i}.label`);
   });
   return out;
@@ -802,7 +807,8 @@ export function fieldAt(x: MfExtracted, key: string): MfField | null {
   if (p[0] === 'ad') return (p[1] === 'category' ? x.facts.adm_category : x.facts.adm_topic) ?? null;
   if (p[0] === 'd') {
     const d = x.facts.dates[Number(p[1])];
-    return d ? (p[2] === 'label' ? d.label : d.date) : null;
+    if (!d) return null;
+    return p[2] === 'label' ? d.label : p[2] === 'end_date' ? (d.end_date ?? null) : d.date;
   }
   return null;
 }
@@ -812,7 +818,7 @@ export function fieldLabel(key: string): string {
   if (p[0] === 'ev') return EVENT_LABEL[p[1] as EventKey] ?? p[1];
   if (p[0] === 'gn') return '알림 종류';
   if (p[0] === 'ad') return p[1] === 'category' ? '분류' : '어떤 내용';
-  if (p[0] === 'd') return `${MF_TEXT.dates} ${Number(p[1]) + 1} ${p[2] === 'label' ? '내용' : '날짜'}`;
+  if (p[0] === 'd') return `${MF_TEXT.dates} ${Number(p[1]) + 1} ${p[2] === 'label' ? '내용' : p[2] === 'end_date' ? '끝 날짜' : '날짜'}`;
   if (p[0] === 'p') return `요점 ${Number(p[1]) + 1}`;
   if (p[0] === 's') return `소제목 ${Number(p[1]) + 1}`;
   if (p[0] === 'nl') return p[1] === 'e' ? `소식지 일정 ${Number(p[2]) + 1}` : `소식 카드 ${Number(p[2]) + 1}`;
@@ -867,9 +873,14 @@ export function tableText(t: { caption: string; head: string[]; rows: string[][]
     .join('\n');
 }
 
-/** 일정(facts.dates) → 본문 표. 빈 줄은 뺀다 */
+/** 일정(facts.dates) → 본문 표. 빈 줄은 뺀다. 범위 일정은 "시작 ~ 끝"(끝 날짜 칸이 있을 때) */
 export function datesTable(x: MfExtracted): string {
-  const rows = x.facts.dates.map((d) => [val(d.date), val(d.label)]).filter(([a, b]) => a || b);
+  const when = (d: MfExtracted['facts']['dates'][number]) => {
+    const s = val(d.date);
+    const e = d.end_date && d.end_date.status !== 'empty' ? val(d.end_date) : '';
+    return s && e ? `${s} ~ ${e}` : s;
+  };
+  const rows = x.facts.dates.map((d) => [when(d), val(d.label)]).filter(([a, b]) => a || b);
   return rows.length ? tableText({ caption: MF_TEXT.dates, head: ['날짜', '내용'], rows }) : '';
 }
 
@@ -1017,6 +1028,7 @@ export function extractFacts(x: MfExtracted, template: TemplateCode | null, pass
   if (template === 'general_notice' && x.facts.event) GENERAL_EV_KEYS.forEach((k) => x.facts.event && push(`알림 상자 ${EVENT_LABEL[k]}`, x.facts.event[k]));
   x.facts.dates.forEach((d, i) => {
     push(`${MF_TEXT.dates} ${i + 1} 날짜`, d.date);
+    if (d.end_date) push(`${MF_TEXT.dates} ${i + 1} 끝 날짜`, d.end_date);
     push(`${MF_TEXT.dates} ${i + 1} 내용`, d.label);
   });
   if (passed) {
