@@ -3388,6 +3388,18 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     gap: 8px;
   }
 
+  /* 자료로 만들기 ① 애매한 그림 물음(screens/make-from-input.ts faceAskBox): 그림을 작게 */
+  .adm-mf-face__img {
+    display: block;
+    width: 160px;
+    max-width: 100%;
+    height: auto;
+    max-height: 220px;
+    object-fit: contain;
+    border: 1px solid var(--c-line);
+    background: var(--c-bg);
+  }
+
   .adm-ai__compare dt .adm-badge {
     margin-left: 6px;
   }

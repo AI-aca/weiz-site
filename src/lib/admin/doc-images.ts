@@ -106,6 +106,46 @@ export const DOC_READ = {
   minBytes: 20 * 1024,
 } as const;
 
+/**
+ * 문서 그림 얼굴 찾기 결과 나누기(총괄 결정 12-23 — 애매한 그림은 프로그램이 혼자 정하지 않고 운영실에 묻는다. 얼굴 막이 기준은 그대로).
+ *   none   = 찾은 상자 없음(지금처럼 글자 읽기에 보낸다)
+ *   face   = 얼굴(지금처럼 보내지 않고 사진 후보 — 가림 길)
+ *   unsure = 상자가 하나뿐이고, 점수가 낮고(FACE_UNSURE.maxScore 미만), 그림 짧은 변에 견주어 아주 작다(maxRel 미만) — 보내기 전에 묻는다
+ * 기준은 자료로 정했다(12-23 측정, 화면과 같은 찾기 · 긴 변 1600): 가상 인물 교실 사진 12장(weiz-qa/fake-faces)은 사람이 있는 11장 모두 상자 3개 이상 ·
+ * 가장 높은 점수 0.65 이상, 가장 작은 실제 얼굴 상자는 짧은 변의 0.024(16명 사진) — 하나뿐인 사진이 없어 모두 face 그대로.
+ * 얼굴 오인 포스터(F14)는 상자 1개 · 점수 0.32 · 0.018. 점수가 없는 상자는 face 로 본다(모르면 막는 쪽).
+ */
+export type FaceVerdict = 'none' | 'face' | 'unsure';
+export const FACE_UNSURE = {
+  /** 이 점수 미만(찾기 도구 MIN_CONFIDENCE 0.3 바로 위) */
+  maxScore: 0.4,
+  /** 상자 짧은 변 ÷ 그림 짧은 변이 이 값 미만 */
+  maxRel: 0.025,
+} as const;
+export function faceVerdict(boxes: readonly { width: number; height: number; score?: number }[], size: { width: number; height: number }): FaceVerdict {
+  if (!boxes.length) return 'none';
+  if (boxes.length > 1) return 'face';
+  const b = boxes[0];
+  const short = Math.min(size.width, size.height);
+  if (!(short > 0) || typeof b.score !== 'number') return 'face';
+  return b.score < FACE_UNSURE.maxScore && Math.min(b.width, b.height) / short < FACE_UNSURE.maxRel ? 'unsure' : 'face';
+}
+
+/** 애매한 그림 물음(자료로 만들기 ① — screens/make-from-input.ts). read = [자료 읽기] 단추 이름 */
+export const FACE_ASK_TEXT = {
+  title: '이 그림에 사람 얼굴이 있나요?',
+  help: (read: string) =>
+    `얼굴인지 프로그램이 정하지 못한 그림입니다. 사람이 없으면 AI 가 그림 속 글자(날짜 · 시간 · 장소 등)를 읽습니다. 답하지 않고 [${read}]를 누르면 이 그림은 읽지 않고 사진 후보로 둡니다.`,
+  yes: '사람이 있습니다',
+  no: '사람이 없습니다 — 글자를 읽습니다',
+  answeredYes: '사람이 있다고 답했습니다. 읽지 않고 사진 후보로 둡니다.',
+  answeredNo: '사람이 없다고 답했습니다. 글자만 읽습니다. 글에 사진으로 넣으면 그때 얼굴 가리기를 거칩니다.',
+  change: '답 바꾸기',
+  alt: (name: string) => `확인할 그림: ${name}`,
+  left: (n: number) => `답하지 않은 그림 ${n}장`,
+  done: (read: string) => `모두 답했습니다. [${read}]를 누르면 보냅니다.`,
+} as const;
+
 /** 머리 바이트로 그림 가로 · 세로(PNG IHDR · JPEG SOFn · WebP VP8/VP8L/VP8X). 못 읽으면 null */
 export function imageDims(b: Uint8Array): { width: number; height: number } | null {
   const u16 = (i: number) => (b[i] << 8) | b[i + 1];

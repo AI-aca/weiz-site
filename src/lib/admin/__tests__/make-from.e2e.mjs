@@ -2107,6 +2107,140 @@ test('360px 워드 속 그림(포스터 · 사람 사진 · 사물 사진): 글�
   await page.context().close();
 });
 
+// ── 총괄 결정 12-23: 얼굴인지 애매한 그림(얼굴 오인 포스터)은 프로그램이 혼자 정하지 않고 운영실에 묻는다 ─────────────
+// 찾기 흉내: 왼쪽 위 · 오른쪽 아래 모서리에 표시 색이 있는 그림(조각이 아닌 전체 그림만 둘 다 보인다)에 상자 하나 · 22px · 점수 0.32
+// (12-23 실제 F14 포스터 측정과 같은 꼴 — ../doc-images.ts faceVerdict unsure). FACE_MARK 바탕 그림은 지금처럼 또렷한 얼굴
+const UNSURE_A = '#ff00ff';
+const UNSURE_B = '#00ffff';
+async function fakeFacesUnsure(page) {
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const body = `const near = (d, c) => Math.abs(d[0] - c[0]) <= 24 && Math.abs(d[1] - c[1]) <= 24 && Math.abs(d[2] - c[2]) <= 24;
+export const FaceDetector = { async createFromOptions() { return { detect(c) {
+    const x = c.getContext('2d'); if (!x || c.width < 8 || c.height < 8) return { detections: [] };
+    const px = (X, Y) => x.getImageData(X, Y, 1, 1).data;
+    if (near(px(2, 2), ${JSON.stringify(rgb(UNSURE_A))}) && near(px(c.width - 3, c.height - 3), ${JSON.stringify(rgb(UNSURE_B))}))
+      return { detections: [{ boundingBox: { originX: 300, originY: 100, width: 22, height: 22 }, categories: [{ score: 0.32 }] }] };
+    if (!near(px(2, 2), ${JSON.stringify(rgb(FACE_MARK))})) return { detections: [] };
+    const s = Math.round(Math.min(c.width, c.height) * 0.3);
+    return { detections: [{ boundingBox: { originX: Math.round(c.width / 2 - s / 2), originY: Math.round(c.height / 5), width: s, height: s }, categories: [{ score: 0.9 }] }] };
+  }, close() {} }; } };`;
+  await page.route('**/admin/vendor/mediapipe/*/vision_bundle.mjs', (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body }));
+}
+async function unsurePoster() {
+  const patch = (bg) => ({ create: { width: 8, height: 8, channels: 3, background: bg } });
+  return sharp(await patterned(1131, 1600, 'png', '#1d3b6a'))
+    .composite([
+      { input: patch(UNSURE_A), left: 0, top: 0 },
+      { input: patch(UNSURE_B), left: 1123, top: 1592 },
+    ])
+    .png()
+    .toBuffer();
+}
+/** 애매한 포스터 + 사람 사진(또렷한 얼굴) 워드 → ① [자료 읽기] → 물음 상자 또는 ② 가운데 먼저 보이는 것 */
+async function unsureDoc(page) {
+  const doc = docxWithPics(['[가짜] 겨울 특강 안내', '[가짜] 날짜 · 시간 · 장소는 아래 포스터에 있습니다.'], [
+    { file: 'image1.png', bytes: await unsurePoster() },
+    { file: 'image2.jpeg', bytes: await patterned(1600, 1200, 'jpeg', FACE_MARK) },
+  ]);
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': suggestFn('general_notice') } });
+  await fakeFacesUnsure(page);
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 겨울 특강.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(doc) });
+  await page.locator('[data-mf-chosen="docx"]').waitFor();
+  await page.locator('[data-mf-read]').click();
+  await page.locator('[data-mf-face-ask], [data-mf-stage="kind"], [data-mf-before]').first().waitFor({ timeout: 60_000 });
+  if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+  await page.locator('[data-mf-face-ask], [data-mf-stage="kind"]').first().waitFor({ timeout: 60_000 });
+  return log;
+}
+
+test('360px 얼굴인지 애매한 워드 속 그림(포스터): 보내기 전에 그림을 작게 보이며 묻는다 → [사람이 없습니다] → 그 그림만 글자 읽기에 · 사진으로 넣으면 그대로 얼굴 가리기 · 답은 자료 기록에', async () => {
+  const page = await newPage(360);
+  const log = await unsureDoc(page);
+  const box = page.locator('[data-mf-face-ask]');
+  assert.equal(await box.count(), 1, '애매한 그림을 묻지 않고 정함');
+  assert.equal(fnCalls(log).length, 0, '답하기 전에 보냄');
+  // 물음은 애매한 그림 한 장만(또렷한 얼굴 사진은 지금처럼 묻지 않고 사진 후보로)
+  assert.equal(await box.locator('[data-mf-face-item]').count(), 1);
+  assert.equal(await box.locator('h3').textContent(), '이 그림에 사람 얼굴이 있나요?');
+  assert.equal(await box.getAttribute('data-mf-face-ask'), '1');
+  const img = box.locator('img.adm-mf-face__img');
+  assert.ok(await img.evaluate((el) => el.complete && el.naturalWidth === 1131), '그림이 보이지 않음');
+  const w = (await img.boundingBox()).width;
+  assert.ok(w > 0 && w <= 160, `작게 보이지 않음: ${w}px`);
+  assert.match(await box.locator('.adm-ask__word').textContent(), /^\[가짜\] 겨울 특강 그림 1\.(png|webp|jpg)$/);
+  assert.deepEqual(await box.locator('button').allTextContents(), ['사람이 있습니다', '사람이 없습니다 — 글자를 읽습니다']);
+  await checkScreen(page, '애매한 그림 물음 360', 360);
+  await shot(page, '70-face-ask-360.png');
+  await box.locator('[data-mf-face-no]').click();
+  assert.equal(await box.locator('[data-mf-face-done]').getAttribute('data-mf-face-done'), 'none');
+  assert.match(await box.locator('.adm-ask__left').textContent(), /모두 답했습니다/);
+  assert.equal(fnCalls(log).length, 0, '답하자마자 보냄');
+  await readOn(page);
+  await stage(page, 'kind');
+  const calls = fnCalls(log);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.files?.length, 1, '사람이 없다고 답한 그림만 글자 읽기에(또렷한 얼굴 사진은 보내지 않음)');
+  await page.locator('[data-mf-keep]').click();
+  await stage(page, 'check');
+  await toWrite(page);
+  // 사진으로 넣는 길: [사람이 없습니다]로 답한 그림도 고르면 얼굴 가리기 화면을 거친다(가리기 확인 전에는 올리지 않음)
+  const pics = page.locator('[data-doc-pics]');
+  await pics.waitFor();
+  const fold = pics.locator('[data-doc-pics-text]');
+  if (await fold.count()) await fold.locator('summary').click();
+  await pics.locator('[data-doc-pic="0"]').check();
+  await pics.locator('[data-doc-pics-use]').click();
+  const before = storageUploads(log).length;
+  await waitMask(page);
+  assert.equal(await page.locator('[data-mask-dialog]').count(), 1, '가리기 화면 없이 사진으로');
+  assert.equal(storageUploads(log).length, before, '가리기 확인 전에 올림');
+  await confirmMask(page);
+  await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 1 && !document.querySelector('.adm-photo[data-status="working"]'), null, { timeout: 60_000 });
+  // 답 기록: 그 글의 자료 기록(post_sources.input.extract.face_answers — 누가 · 언제 · 어느 그림)
+  await page.locator('[data-post-actions] [data-action="draft"]').first().click();
+  await page.waitForFunction(() => /[?&]id=\d+/.test(location.search), null, { timeout: 30_000 });
+  for (let i = 0; i < 40 && !log.some((l) => l.table === 'post_sources' && l.method === 'POST'); i++) await page.waitForTimeout(250);
+  const src = log.find((l) => l.table === 'post_sources' && l.method === 'POST')?.body;
+  assert.ok(src, 'post_sources 기록 없음');
+  const answers = src.input.extract.face_answers;
+  assert.equal(answers?.length, 1, JSON.stringify(src.input.extract));
+  assert.match(answers[0].picture, /^\[가짜\] 겨울 특강 그림 1\./);
+  assert.equal(answers[0].answer, 'none');
+  assert.equal(answers[0].by, MANAGER.id);
+  // 화면 시계는 시험이 고정한 때(NOW) — 답한 때가 ISO 시각으로 남는지
+  assert.match(answers[0].at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
+  assert.ok(Number.isFinite(Date.parse(answers[0].at)), answers[0].at);
+  await page.context().close();
+});
+
+test('360px 애매한 그림: [사람이 있습니다] · 답을 거두고 답하지 않은 채 다시 [자료 읽기] → 지금처럼 읽지 않고 사진 후보 · 기록에 답 없음', async () => {
+  const page = await newPage(360);
+  const log = await unsureDoc(page);
+  const box = page.locator('[data-mf-face-ask]');
+  assert.equal(await box.count(), 1, '애매한 그림을 묻지 않고 정함');
+  await box.locator('[data-mf-face-yes]').click();
+  assert.equal(await box.locator('[data-mf-face-done]').getAttribute('data-mf-face-done'), 'person');
+  assert.match(await box.locator('[data-mf-face-done]').textContent(), /읽지 않고 사진 후보로 둡니다/);
+  await box.locator('[data-mf-face-change]').click();
+  assert.equal(await box.locator('[data-mf-face-yes]').count(), 1, '답 바꾸기');
+  // 건너뛰기: 답하지 않고 다시 누르면 보낸다 — 그 그림은 빼고(지금처럼)
+  await readOn(page);
+  await stage(page, 'kind');
+  const calls = fnCalls(log);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.files, undefined, '답하지 않은 애매한 그림을 보냄');
+  await page.locator('[data-mf-keep]').click();
+  await stage(page, 'check');
+  await toWrite(page);
+  const pics = page.locator('[data-doc-pics]');
+  await pics.waitFor();
+  assert.equal(await pics.locator('[data-doc-pics-text]').count(), 0, '읽지 않은 그림을 글로 옮긴 그림으로');
+  assert.equal(await pics.locator('[data-doc-pic]').count(), 2, '두 그림 모두 사진 후보');
+  await page.context().close();
+});
+
 // ── 원장님 요구 2026-12-22 "1. 소식 문장까지 알아서. 사진도 필요하면 알아서 인물사진은 확인 후 얼굴 가림" — 소식지 AI 소식 문장 · 사진 칸(C1 화면) ─────────────
 // 서버(ai-write newsletter 틀)는 PR #310 — 응답 모양은 그 보고서(reviews/newsletter-ai-1222 "화면이 부를 요청 · 응답") 그대로 흉내 낸다
 const NL_INTRO = '[가짜] 송도센터 소식을 전해 드립니다. 새 학기를 앞두고 수업 준비를 시작합니다.';

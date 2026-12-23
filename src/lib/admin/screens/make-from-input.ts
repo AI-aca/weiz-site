@@ -12,12 +12,15 @@
  *     열린 동안 아래 고정 줄 [자료 읽기]는 흐리게(막음) — 주 단추는 상자의 [넣고 읽기] 하나.
  *   수업 살펴보기 · 학습노트를 고르면 보내지 않고 글 만들기 화면(사진 얼굴 가리기)으로 안내한다.
  *   사람 이름 물음은 글 만들기 화면과 같은 상자 · 같은 글자(../ai-ask.ts askBox + ../ai-write.ts AI_TEXT).
+ *   문서 속 그림의 얼굴 찾기가 애매하면(../doc-images.ts faceVerdict unsure — 총괄 결정 12-23) 보내기 전에 그림을 작게 보이며 묻는다:
+ *     [사람이 없습니다] = 그 그림을 글자 읽기에만 보낸다(사진으로 싣는 길은 지금처럼 얼굴 가리기 — write.ts docPhotoBox),
+ *     [사람이 있습니다] · 답하지 않고 다시 [자료 읽기] = 지금처럼 읽지 않고 사진 후보. 답은 자료 기록(extract.face_answers)에 남는다.
  */
 import type { AdminContext } from '../boot';
 import { h, uid } from '../dom';
 import { DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
 import { HWP_ERROR_TEXT } from '../hwp-extract';
-import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImagesLine, extractDocImages, pdfImagesLine, pickDocReads, type DocImagesResult } from '../doc-images';
+import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, FACE_ASK_TEXT, docImageName, docImagesLine, extractDocImages, faceVerdict, pdfImagesLine, pickDocReads, type DocImagesResult, type FaceVerdict } from '../doc-images';
 import { runExtract } from '../file-extract';
 import { ENCODING_LABEL, TEXT_DECODE_MESSAGE, cutText, decodeText } from '../text-decode';
 import { MAX_EDGE, resizeImage } from '../media';
@@ -114,6 +117,26 @@ export interface InputState {
   faceKeys: string[];
   /** 파일 읽기가 닫힌 서버(files_closed)라 문서 속 그림을 빼고 글자 · 표만 읽었다 — ② · ③ 에 "그림 속 글자는 읽지 못했습니다" */
   picsUnread: boolean;
+  /** 얼굴인지 애매해 물은 문서 그림(물은 차례, 화면 메모리에만 — 작은 그림 주소 포함) */
+  faceAsks: FaceAsk[];
+  /** 애매한 그림에 한 답(열쇠 → 답) */
+  faceAnswers: Record<string, FaceAnswer>;
+  /** 답 기록(그림 이름 · 답 · 누가 · 때) — 글 만들기로 넘길 때 자료 기록 extract.face_answers 로(post_sources.input, DB 칸 그대로) */
+  faceLog: FaceLogEntry[];
+}
+
+export type FaceAnswer = 'person' | 'none';
+export interface FaceAsk {
+  key: string;
+  name: string;
+  url: string;
+}
+export interface FaceLogEntry {
+  key: string;
+  picture: string;
+  answer: FaceAnswer;
+  by: string;
+  at: string;
 }
 
 export const emptyInput = (answers: NameAnswers): InputState => ({
@@ -139,10 +162,19 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   fileKeys: [],
   faceKeys: [],
   picsUnread: false,
+  faceAsks: [],
+  faceAnswers: {},
+  faceLog: [],
 });
 
-/** 얼굴 자동 찾기(가리기 창과 같은 도구 — ../editor/mask/detect.ts). 찾으면 true, 없으면 false, 찾기가 실패하거나 늦으면 null */
+/** 얼굴 자동 찾기(가리기 창과 같은 도구 — ../editor/mask/detect.ts). 찾으면 true(애매도 true — 묻지 않는 곳은 지금처럼 막는다), 없으면 false, 찾기가 실패하거나 늦으면 null */
 export async function faceIn(blob: Blob): Promise<boolean | null> {
+  const v = await faceCheck(blob);
+  return v === null ? null : v !== 'none';
+}
+
+/** 얼굴 자동 찾기 + 나누기(../doc-images.ts faceVerdict: none · face · unsure). 찾기가 실패하거나 늦으면 null */
+export async function faceCheck(blob: Blob): Promise<FaceVerdict | null> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), FACE_WAIT_MS);
   try {
@@ -158,8 +190,9 @@ export async function faceIn(blob: Blob): Promise<boolean | null> {
       detectFaces(canvas, stop.signal),
       new Promise<never>((_, reject) => stop.signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true })),
     ]);
+    const size = { width: canvas.width, height: canvas.height };
     canvas.width = canvas.height = 0;
-    return boxes.length > 0;
+    return faceVerdict(boxes, size);
   } catch {
     return null;
   } finally {
@@ -469,6 +502,59 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     };
   }
 
+  /** 물은 그림의 자료가 아직 목록에 있는가(뺀 자료의 물음은 보이지 않는다) */
+  function liveFace(a: FaceAsk): boolean {
+    return st.items.some((c) => a.key.startsWith(`${c.id}#`));
+  }
+
+  /** 애매한 그림 물음 상자: 그림을 작게 보이며 "이 그림에 사람 얼굴이 있나요?" — 사람 이름 물음 상자(../ai-ask.ts)와 같은 모양 */
+  function faceAskBox(items: readonly FaceAsk[]): HTMLElement {
+    const open = items.filter((x) => !st.faceAnswers[x.key]).length;
+    const answer = (x: FaceAsk, v: FaceAnswer | null) => {
+      if (v) st.faceAnswers = { ...st.faceAnswers, [x.key]: v };
+      else {
+        const rest = { ...st.faceAnswers };
+        delete rest[x.key];
+        st.faceAnswers = rest;
+      }
+      // 기록: 그림마다 마지막 답(누가 · 언제 · 어느 그림) — 답을 거두면 지운다
+      st.faceLog = [...st.faceLog.filter((e) => e.key !== x.key), ...(v ? [{ key: x.key, picture: x.name, answer: v, by: ctx.admin.id, at: new Date().toISOString() }] : [])];
+      host.draw(v ? `[data-mf-face-item="${x.key}"] [data-mf-face-change]` : `[data-mf-face-item="${x.key}"] [data-mf-face-yes]`);
+      if (v) announcer.textContent = v === 'none' ? FACE_ASK_TEXT.answeredNo : FACE_ASK_TEXT.answeredYes;
+    };
+    return h(
+      'section',
+      { class: 'adm-ask', role: 'group', 'aria-labelledby': 'mf-face-h', 'data-mf-face-ask': String(open) },
+      h('h3', { class: 'adm-ask__title', id: 'mf-face-h' }, FACE_ASK_TEXT.title),
+      h('p', { class: 'adm-help' }, FACE_ASK_TEXT.help(MF_TEXT.read)),
+      h('p', { class: 'adm-ask__left', role: 'status' }, open ? FACE_ASK_TEXT.left(open) : FACE_ASK_TEXT.done(MF_TEXT.read)),
+      h(
+        'ul',
+        { class: 'adm-ask__list' },
+        items.map((x) => {
+          const a = st.faceAnswers[x.key] ?? null;
+          const qId = `mf-face-q-${x.key.replace(/[^\w-]/g, '-')}`;
+          const btn = (label: string, attr: string, v: FaceAnswer | null, primary = false) =>
+            h('button', { type: 'button', class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, [attr]: '', 'aria-describedby': qId, onclick: () => answer(x, v) }, label);
+          return h(
+            'li',
+            { class: 'adm-ask__item', 'data-mf-face-item': x.key, 'data-mf-face-answer': a ?? '' },
+            h('img', { class: 'adm-mf-face__img', src: x.url, alt: FACE_ASK_TEXT.alt(x.name) }),
+            h('p', { class: 'adm-ask__word', id: qId }, x.name),
+            a === null
+              ? h('div', { class: 'adm-ask__btns' }, btn(FACE_ASK_TEXT.yes, 'data-mf-face-yes', 'person'), btn(FACE_ASK_TEXT.no, 'data-mf-face-no', 'none'))
+              : h(
+                  'div',
+                  { class: 'adm-ask__btns' },
+                  h('p', { class: 'adm-ask__ans', 'data-mf-face-done': a }, a === 'none' ? FACE_ASK_TEXT.answeredNo : FACE_ASK_TEXT.answeredYes),
+                  btn(FACE_ASK_TEXT.change, 'data-mf-face-change', null),
+                ),
+          );
+        }),
+      ),
+    );
+  }
+
   function askPanel(): HTMLElement {
     // 글 만들기 화면(write.ts nameAsk 'input')과 같은 상자 · 같은 글자 — 끝 줄만 이 화면 단추 이름
     return askBox({
@@ -774,6 +860,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     if (st.before === 'open') scope.append(beforeBox());
     if (st.askFirst && openAsks(st.asks, st.answers).length) scope.append(h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-ask-first': '' }, AI_TEXT.askFirst));
     if (openAsks(st.asks, st.answers).length || st.asks.length) scope.append(askPanel());
+    const faceItems = st.faceAsks.filter(liveFace);
+    if (faceItems.length) scope.append(faceAskBox(faceItems));
     scope.append(host.errorLine());
     // 주 단추는 다른 걸음처럼 아래 고정 줄(통합 점검 4번 — ③ 과 같은 .adm-post-actions)
     scope.append(
@@ -885,6 +973,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     const out: { mime: string; data: string }[] = [];
     const keys: string[] = [];
     const faces: string[] = [];
+    const unsure: FaceAsk[] = [];
     let total = 0;
     if (files.length) {
       try {
@@ -916,9 +1005,16 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
         for (const i of pickDocReads(imgs, room)) {
           const key = `${c.id}#${i}`;
           const blob = new Blob([imgs[i].bytes as BlobPart], { type: imgs[i].type });
-          const face = await faceIn(blob);
-          if (face === true) faces.push(key);
-          if (face !== false) continue;
+          const v = await faceCheck(blob);
+          // 애매한 그림(faceVerdict unsure): 처음이면 보내기 전에 묻는다(총괄 결정 12-23 — 프로그램이 혼자 정하지 않음, 얼굴 막이 기준은 그대로)
+          if (v === 'unsure' && !st.faceAnswers[key] && !st.faceAsks.some((a) => a.key === key)) {
+            unsure.push({ key, name: docImageName(c.name, i + 1, imgs[i].type), url: URL.createObjectURL(blob) });
+          }
+          // 보내는 것은 찾은 얼굴이 없거나 "사람이 없습니다"로 답한 그림만 — 글자 읽기에만 쓴다(사진으로 넣으면 지금처럼 가리기를 거친다)
+          const send = v === 'none' || (v === 'unsure' && st.faceAnswers[key] === 'none');
+          // 얼굴 · 사람이 있다고 답함 · 답하지 않고 넘김: 지금처럼 보내지 않고 사진 후보(사람 사진 — 가림 길). 찾기 실패(null)는 지금처럼 보내지도 묶지도 않음
+          if (v === 'face' || (v === 'unsure' && !send)) faces.push(key);
+          if (!send) continue;
           try {
             const prepared = await resizeImage(blob);
             if (total + prepared.blob.size > MF_LIMITS.filesBytes) continue;
@@ -930,6 +1026,15 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
           }
         }
       }
+    }
+    if (unsure.length) {
+      // 이번에는 보내지 않는다 — 답한 뒤(또는 답하지 않고) [자료 읽기]를 다시 누른다(사람 이름 물음과 같은 차례)
+      for (const a of st.faceAsks) if (!liveFace(a)) URL.revokeObjectURL(a.url);
+      st.faceAsks = [...st.faceAsks.filter(liveFace), ...unsure];
+      st.busy = false;
+      host.draw('[data-mf-face-answer=""] [data-mf-face-yes]');
+      root.querySelector('[data-mf-face-ask]')?.scrollIntoView({ block: 'center' });
+      return;
     }
     if (out.length) {
       if (lvl === 'new') request.files = out;
