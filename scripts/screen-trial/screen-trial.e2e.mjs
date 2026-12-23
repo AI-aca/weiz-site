@@ -152,6 +152,30 @@ test('가짜 판 세 흐름: 360 폭에서 단추로 끝까지 — 송도 · 임
   assert.ok(FLOW_C_MEMO.includes('겨울방학 동안') && FLOW_C_MEMO.includes('3층 세미나실'));
 });
 
+test('개강반으로 읽어 빈 칸 알림이 먼저 보여도 [임시저장]은 저장으로 적는다(실제 판 12-23 흐름 b — posts 201 인데 막힘으로 적음)', async () => {
+  const e = { value: '', quote: '' };
+  const cls = {
+    kind_suggest: 'class_open',
+    title: '겨울 과학 실험 특강 안내',
+    points: [{ text: '겨울 방학을 맞아 과학 실험 특강을 엽니다.', quotes: ['겨울 방학을 맞아 과학 실험 특강을 엽니다.'] }],
+    sections: [],
+    tables: [],
+    facts: {
+      classes: [{ name: { value: '겨울 과학 실험 특강', quote: '겨울 과학 실험 특강' }, subject: { value: '과학', quote: '과학' }, grade: e, days: e, start_time: e, end_time: e, start_date: e }],
+      event: emptyEvent(),
+      dates: [],
+    },
+    omitted: [],
+  };
+  const run = await trial(['--only', 'b'], { name: 'class-open', fixtures: { f14: { ...fixtures.f14, fake: cls } } });
+  const [b] = run.flows;
+  assert.ok(b.steps.some((s) => /틀 class_open/.test(s.what)), b.steps.map((s) => s.what).join(' / '));
+  wentThrough(b);
+  const last = b.steps.at(-1).what;
+  assert.match(last, /^\[임시저장\] → 글 \d+ · 남은 칸 알림: .*비어 있습니다/, last);
+  assert.deepEqual(run.blocked, []);
+});
+
 test('가짜 판 늦은 응답 15초(세 흐름): 10초에 끊지 않고 11초째 진행 표시가 보이며 결과를 받는다', async () => {
   const run = await trial(['--slow', '15'], { name: 'slow15' });
   for (const f of run.flows) {

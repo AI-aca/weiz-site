@@ -119,16 +119,30 @@ async function checkToWrite(ctx, rec) {
 /** 저장이 막혔을 때 보이는 글: 아래 오류 줄 · 칸 아래 오류 */
 const SAVE_ERROR = '[data-post-error]:not([hidden]):not(:empty), [data-field-error]:not([hidden]):not(:empty), [data-fact-error]:not([hidden]):not(:empty), .adm-field__error:not([hidden]):not(:empty)';
 
-/** 글 만들기 [임시저장] → 주소 ?id= (저장됨) 또는 막힘(오류 줄 · 칸 오류) */
+/** 보이는 오류 글(SAVE_ERROR) 목록 */
+const errorTexts = (page) => page.locator(SAVE_ERROR).allInnerTexts().then((a) => a.map((t) => t.trim()).filter(Boolean)).catch(() => []);
+
+/**
+ * 글 만들기 [임시저장] → 주소 ?id= (저장됨) 또는 막힘(누른 뒤 새로 뜬 오류 줄 · 칸 오류).
+ * 누르기 전부터 보이던 칸 알림(개강반 [나중에 넣기] 뒤 "대상 학년: 비어 있습니다" — 임시저장은 된다)은 막힘으로 보지 않는다(실제 판 12-23 흐름 b: posts 201 인데 막힘으로 적음).
+ * 30초 안에 저장도 새 오류도 없으면: 오류가 보이면 막힘, 아니면 답 없음.
+ */
 async function saveDraft(ctx, rec) {
   const { page } = ctx;
+  const before = await errorTexts(page);
   await page.locator('[data-action="draft"]').first().click();
   const r = await Promise.race([
     // 저장되면 주소가 ?id=<글 번호> 로 바뀐다(history.replaceState — 쪽 다시 읽기 없음)
     page.waitForFunction(() => /[?&]id=\d+/.test(location.search), null, { timeout: 30_000 }).then(() => 'saved'),
-    // 막힘: 아래 오류 줄 또는 칸 아래 오류(필수 칸 — 예: 설명회 일시)
-    page.locator(SAVE_ERROR).first().waitFor({ timeout: 30_000 }).then(() => 'error'),
-  ]).catch(() => 'timeout');
+    // 막힘: 누른 뒤 새로 뜬 아래 오류 줄 또는 칸 아래 오류(필수 칸 — 예: 설명회 일시)
+    page
+      .waitForFunction(
+        ([sel, old]) => [...document.querySelectorAll(sel)].some((el) => el.offsetParent !== null && el.innerText.trim() && !old.includes(el.innerText.trim())),
+        [SAVE_ERROR, before],
+        { timeout: 30_000 },
+      )
+      .then(() => 'error'),
+  ]).catch(async () => ((await errorTexts(page)).length ? 'error' : 'timeout'));
   if (r === 'saved') {
     // 저장 뒤 AI 원본 기록(post_sources)까지 보낸 다음에 "임시저장했습니다" 알림이 뜬다 — 그때까지 기다리고, 보낸 요청이 다 끝나게 잠깐 더
     await page.locator('[data-admin-toast]', { hasText: '임시저장했습니다' }).waitFor({ timeout: 30_000 }).catch(() => {});
@@ -137,9 +151,10 @@ async function saveDraft(ctx, rec) {
   const id = /[?&]id=(\d+)/.exec(page.url())?.[1] ?? null;
   // 제목: 문지기가 보낸 값(소식지는 제목 칸이 없다)
   if (r === 'saved') rec.draft = { id, title: scrub(rec.sentTitle ?? '', ctx.secrets) };
-  const why = r === 'error' ? (await page.locator(SAVE_ERROR).allInnerTexts()).map((t) => t.trim()).filter(Boolean).join(' / ') : '';
-  if (why) rec.shown = scrub(why, ctx.secrets).slice(0, 300);
-  await rec.step(r === 'saved' ? `[임시저장] → 글 ${id}` : `[임시저장] → ${r === 'error' ? `막힘: ${scrub(why, ctx.secrets)}` : '30초 안에 답 없음'}`);
+  const why = (await errorTexts(page)).join(' / ');
+  if (why && r === 'error') rec.shown = scrub(why, ctx.secrets).slice(0, 300);
+  // 저장됐어도 남은 칸 알림(확인 요청 · 공개 전에 채울 칸)은 걸음 줄에 함께 적는다
+  await rec.step(r === 'saved' ? `[임시저장] → 글 ${id}${why ? ` · 남은 칸 알림: ${scrub(why, ctx.secrets)}` : ''}` : `[임시저장] → ${r === 'error' ? `막힘: ${scrub(why, ctx.secrets)}` : '30초 안에 답 없음'}`);
   return r;
 }
 
