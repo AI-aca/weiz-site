@@ -2268,6 +2268,8 @@ for (const width of [360, 1280]) {
     const p2 = await newPage(width);
     await mock(p2, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': extractFn() } });
     await p2.goto(`${base}/admin/make-from/`);
+    // 판 확인이 끝난 뒤(checking → old 로 다시 그리면 초점이 옮겨 간다)
+    await p2.locator('[data-mf-stage="input"]:not([data-mf-level="checking"])').waitFor();
     await p2.getByLabel('메모 붙여넣기').fill('[가짜] 민준이가 발표했습니다. 중1 수학반 3월 2일 개강');
     await p2.locator('[data-mf-read]').click();
     await p2.locator('[data-mf-before]').waitFor();
