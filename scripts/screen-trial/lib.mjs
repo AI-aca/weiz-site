@@ -226,16 +226,19 @@ const TOKEN_FIELD = /("?(?:access_token|refresh_token|provider_token|apikey|pass
 /** 메일 주소 · 전화번호 꼴(휴대전화 · 지역 번호 — 앞뒤가 숫자가 아닌 것만). 시험 자료는 가짜 묶음뿐이지만 보고서에 남기지 않는다 */
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 const PHONE = /(?<![\d-])0\d{1,2}[-. ]?\d{3,4}[-. ]?\d{4}(?![\d-])/g;
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * 글자에서 비밀 값(주어진 값 그대로) · 토큰 모양은 "[가림]", 메일 주소는 "[메일]", 전화번호는 "[전화]"로. 4자 미만 비밀 값은 넣지 않는다(흔한 글자를 지우지 않게).
  * 자르기 전에 부른다 — 자른 뒤에 가리면 경계에 걸친 JWT · 비밀 값의 앞부분이 꼴에 맞지 않아 남는다(PR 333 채점 −1). 자를 때는 clip 을 쓴다.
  */
 export function scrub(text, secrets = []) {
+  return mask(text, secrets, { hide: '[가림]', mail: '[메일]', phone: '[전화]' });
+}
+/** scrub 의 속 — 가린 자리에 넣을 표시를 고른다(기호 번호를 셀 때는 표시 대신 NUL 을 넣고 센 뒤 뺀다) */
+function mask(text, secrets, t) {
   let s = String(text ?? '');
-  for (const v of secrets) if (typeof v === 'string' && v.length >= 4) s = s.replace(new RegExp(esc(v), 'g'), '[가림]');
-  return s.replace(JWT, '[가림]').replace(BEARER, '$1 [가림]').replace(TOKEN_FIELD, '$1[가림]').replace(EMAIL, '[메일]').replace(PHONE, '[전화]');
+  for (const v of secrets) if (typeof v === 'string' && v.length >= 4) s = s.split(v).join(t.hide);
+  return s.replace(JWT, () => t.hide).replace(BEARER, (_, a) => `${a} ${t.hide}`).replace(TOKEN_FIELD, (_, a) => `${a}${t.hide}`).replace(EMAIL, () => t.mail).replace(PHONE, () => t.phone);
 }
 /** 먼저 가리고(scrub) 그다음 글자(코드 포인트) n 개로 자른다. 잘랐으면 끝에 mark */
 export function clip(text, n, secrets = [], mark = '…') {
@@ -257,9 +260,10 @@ export function blankedOf(json, secrets = []) {
     const where = String(b?.where ?? '');
     const f = where.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), json.extracted);
     const raw = typeof f?.quote === 'string' ? f.quote : '';
-    // 먼저 가리고 그다음 자른다(clip). 기호 번호는 가린 글에서 센다(가린 값의 기호가 남지 않게)
+    // 먼저 가리고 그다음 자른다(clip). 기호 번호는 가린 자리를 뺀 원문에서 센다 — 가린 값의 기호도, 가림 표시 "[가림]" 의 대괄호도 섞이지 않게(PR 334 채점 −1)
     const quote = clip(raw, 80, secrets);
-    const marks = [...new Set([...scrub(raw, secrets)].filter((ch) => !/[\p{L}\p{N}\s]/u.test(ch)))].map((ch) => `${ch} U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+    const bare = mask(raw, secrets, { hide: '\u0000', mail: '\u0000', phone: '\u0000' });
+    const marks = [...new Set([...bare].filter((ch) => ch !== '\u0000' && !/[\p{L}\p{N}\s]/u.test(ch)))].map((ch) => `${ch} U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
     return { where: clip(where, 60, secrets, ''), problem: clip(String(b?.problem ?? ''), 40, secrets, ''), quote, marks };
   });
 }
