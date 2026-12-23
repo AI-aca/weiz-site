@@ -91,7 +91,7 @@ test('센터 메인 공지사항도 센터 이야기와 같은 글꼴 미룸(첫
   assert.match(s, /\.notice\[data-font-hold\] \{\s*--f-body: var\(--f-body-sys\);\s*--f-display: var\(--f-display-sys\);\s*font-family: var\(--f-body\);\s*\}/);
   assert.match(s, /document\.currentScript\.parentElement\.setAttribute\('data-font-hold', ''\);/);
   assert.match(s, /querySelectorAll<HTMLElement>\('\[data-center-notices\]\[data-font-hold\]'\)\) releaseFontHoldWhenNear\(held\)/);
-  // 푸는 방법은 센터 이야기와 한 곳(lib/font-hold.ts)
+  // 푸는 방법은 센터 이야기와 한 곳(src/lib/font-hold.ts)
   assert.match(read('../../center/CenterStories.astro'), /releaseFontHoldWhenNear\(held\)/);
 });
 

@@ -71,7 +71,7 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
   import { readBuilt } from '../posts/built';
   import { judgeCards } from '../posts/card-event';
   import { whenNear } from './lib/dom';
-  import { releaseFontHoldWhenNear } from './lib/font-hold';
+  import { releaseFontHoldWhenNear } from '../../lib/font-hold';
 
   // 글꼴 미룸 풀기(센터 이야기와 같음 — lib/font-hold.ts, 아래 스타일 설명)
   for (const held of document.querySelectorAll<HTMLElement>('[data-center-notices][data-font-hold]')) releaseFontHoldWhenNear(held);

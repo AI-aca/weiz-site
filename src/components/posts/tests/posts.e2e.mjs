@@ -580,6 +580,41 @@ test('대표 이미지와 같은 본문 사진(글 21 꼴, PR 324 채점 D2): �
   }
 });
 
+test('글 목록 휴대폰: 둘째 카드부터(첫 화면 밖) 글꼴 미룸 — 첫 그리기 전 카드 글자 조각을 줄임(PR 327 채점 D2, /songdo/stories/ 휴대폰 88 → 94) · 굴리지 않아도 곧 원래 글꼴 · 768 이상은 미루지 않음 · 스크립트 끔 없음', async () => {
+  // DOMContentLoaded(미룸이 아직 남은 때)의 첫째 · 둘째 카드 글꼴을 적어 둔다
+  const atDcl = () => {
+    window.__held = [];
+    new MutationObserver((list) => {
+      for (const m of list) if (m.attributeName === 'data-font-hold' && m.target.hasAttribute('data-font-hold')) window.__held.push(m.target.className);
+    }).observe(document, { attributes: true, subtree: true, attributeFilter: ['data-font-hold'] });
+    addEventListener('DOMContentLoaded', () => {
+      const li = document.querySelectorAll('[data-list] > li');
+      window.__dcl = [li[0], li[1]].map((x) => (x ? getComputedStyle(x).fontFamily : null));
+    });
+  };
+  const web = /^"?Pretendard"?,/;
+  for (const width of [360, 412, 1280]) {
+    const { page, errors, context } = await open('/songdo/stories/', width, { init: atDcl });
+    await page.waitForLoadState('load');
+    await page.waitForFunction(() => !document.querySelector('[data-post-list][data-font-hold]'), null, { timeout: 4000 }).catch(() => {});
+    const s = await page.evaluate(() => ({ held: window.__held, dcl: window.__dcl, hold: Boolean(document.querySelector('[data-post-list][data-font-hold]')), now: getComputedStyle(document.querySelectorAll('[data-list] > li')[1]).fontFamily, y: scrollY }));
+    assert.equal(s.held.length, 1, `${width}: 목록에 글꼴 미룸이 붙지 않았다 ${JSON.stringify(s)}`);
+    assert.match(s.dcl[0], web, `${width}: 첫째 카드(첫 화면)는 처음부터 원래 글꼴`);
+    if (width < 768) assert.doesNotMatch(s.dcl[1], web, `${width}: 둘째 카드는 처음엔 대체 글꼴`);
+    else assert.match(s.dcl[1], web, `${width}: 768 이상은 미루지 않는다(첫 줄에 카드 여럿)`);
+    assert.equal(s.y, 0);
+    assert.equal(s.hold, false, `${width}: 굴리지 않으면 미룸이 남는다`);
+    assert.match(s.now, web, `${width}: 풀린 뒤 원래 글꼴`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, javaScriptEnabled: false });
+  const p = await ctx.newPage();
+  await p.goto(BASE + '/songdo/stories/');
+  assert.equal(await p.locator('[data-post-list][data-font-hold]').count(), 0, '스크립트 끔: 미룸 없음');
+  await ctx.close();
+});
+
 test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받는다(PR 324 채점 D3 — 첫 화면 정물 · 글꼴과 겹쳐 받지 않음): 미룸 동안 자리(3:2) 그대로, 첫 그리기 · load 뒤 굴리지 않아도 받음, 스크립트 끔은 처음부터', async () => {
   const coverSrcs = (page) =>
     page.evaluate(() => [...document.querySelectorAll('#stories img[data-slot="cover"]')].filter((i) => !i.hidden && i.getAttribute('src')).map((i) => i.getAttribute('src')));

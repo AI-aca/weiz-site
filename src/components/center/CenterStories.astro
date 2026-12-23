@@ -59,7 +59,7 @@ const builtSet = new Set(built);
 
 <script>
   import { fetchPostPage } from '../../lib/posts-data';
-  import { releaseFontHoldWhenNear } from './lib/font-hold';
+  import { releaseFontHoldWhenNear } from '../../lib/font-hold';
 
   // 글꼴 미룸 풀기: 첫 그리기 · load 뒤, 또는 그 전에 칸이 가까워지거나 처음 움직이면 원래 글꼴로(아래 스타일 설명, lib/font-hold.ts).
   for (const held of document.querySelectorAll<HTMLElement>('[data-center-stories][data-font-hold]')) releaseFontHoldWhenNear(held);
