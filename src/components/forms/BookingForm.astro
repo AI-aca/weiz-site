@@ -93,7 +93,8 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
   data-read-query={readQuery ? 'true' : undefined}
   data-centers={JSON.stringify(centerData)}
 >
-  <form class="bf-form" novalidate data-booking-form aria-label="진단 테스트 · 상담 예약 양식">
+  {/* onsubmit: 아래 스크립트가 돌기 전(스타일을 기다리는 사이 등)에 눌러도 적은 내용이 주소에 실리지 않게 태그에서 막고, 누른 것만 적어 둔다 */}
+  <form class="bf-form" novalidate data-booking-form onsubmit="event.preventDefault(); this.dataset.pressed = ''" aria-label="진단 테스트 · 상담 예약 양식">
     <div class="bf-field bf-full">
       <label class="bf-label" for={f('kind')}>예약 종류</label>
       <select class="bf-input" id={f('kind')} name="kind" required aria-describedby={err('kind')}>
@@ -418,6 +419,7 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
     fail();
   };
   form.addEventListener('submit', press);
+  if ('pressed' in form.dataset) press(new Event('submit'));
   addEventListener('error', onError, true);
   addEventListener('pagehide', fail);
   form.addEventListener(
