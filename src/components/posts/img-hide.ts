@@ -10,8 +10,14 @@
  */
 import { bundleCells } from '../../lib/bundle-cells';
 
+/**
+ * 작은 판(/_covers/)만 실패했고 error 알림은 아직 오지 않은 그림 — 곧 layouts/Base.astro 의 듣기가 srcset 을 떼어 원본으로 되돌리므로 여기서 감추지 않는다
+ * (먼저 감추면 원본이 멀쩡한 본문 사진이 사라진다). 원본도 실패하면 그때 오는 error 로 감춘다. 조건은 Base.astro 와 같게 둔다.
+ */
+const willFallBack = (img: HTMLImageElement) => img.srcset.includes('/_covers/') && img.currentSrc.includes('/_covers/');
+
 /** 이미 실패한 그림인가(스크립트가 늦게 돌아 error 를 놓친 경우) — 아직 받지 않은 지연 그림은 complete 가 거짓 */
-const broken = (img: HTMLImageElement) => Boolean(img.getAttribute('src')) && img.complete && img.naturalWidth === 0;
+const broken = (img: HTMLImageElement) => Boolean(img.getAttribute('src')) && img.complete && img.naturalWidth === 0 && !willFallBack(img);
 
 function relabel(group: HTMLElement): void {
   const links = [...group.querySelectorAll<HTMLElement>('a[data-lb]')];
