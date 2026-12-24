@@ -125,10 +125,16 @@ const { elementary, middle } = programs.care;
 
   .care__cells {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr); /* 글자를 아주 크게 키운 폭(180 · 200)은 한 줄에 하나 */
     gap: 8px;
     margin-top: 16px;
     list-style: none;
+  }
+
+  @media (min-width: 300px) {
+    .care__cells {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   .care__cells li {

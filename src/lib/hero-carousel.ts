@@ -211,10 +211,12 @@ function placeBar(root: HTMLElement): void {
     if (off === null) return;
     // 제자리 높이는 그대로 두고(얇아진 만큼 위 여백을 늘림) 그 자리에서 띠까지의 거리만큼 올린다
     bar.style.cssText = `position:relative;top:0;height:${h}px;margin-top:${slot - h}px;padding-block:0;padding-left:0`;
-    bar.style.top = `${top + off - bar.getBoundingClientRect().top}px`;
     // 사진 칸 = 카드 줄 높이, 장면 아래 끝에 붙임(margin-top: auto) → 위 끝이 카드 줄 위 끝(칩 아래 SPOT_GAP 이상)과 같다.
     // 높이가 카드 줄과 같아 넘김 화면 높이는 그대로(CLS 0), 장면마다 칩 · 사진 자리가 같다
     for (const m of media) m.style.cssText = `flex:none;height:${spot.offsetHeight}px;min-height:0;margin-top:auto`;
+    // 칩을 올릴 거리는 사진 칸을 바꾼 뒤에 잰다: 글자를 크게 키운 폭(180 · 200)에서는 다른 장면이 첫 장면보다 길어 사진 칸이 줄면 넘김 화면 높이도 줄고,
+    // 먼저 잰 만큼 올리면 칩이 [오시는 길] 단추 아래 테두리를 덮었다(두 번째 걷기 2026-12-25 7번)
+    bar.style.top = `${prev.getBoundingClientRect().bottom + off - bar.getBoundingClientRect().top}px`;
   };
   place();
   // 화면 폭이 바뀌면 그 프레임 그리기 전에 다시 잰다(resize 는 rAF · 배치 앞에 온다 — 낡은 자리가 한 프레임도 비치지 않음)

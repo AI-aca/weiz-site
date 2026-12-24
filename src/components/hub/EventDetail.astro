@@ -67,8 +67,9 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
     <CopyLink id="event-copy" />
   </div>
 
-  <div class="detail__missing" data-missing hidden>
-    <p data-missing-text>{DETAIL_MSG.notFound}</p>
+  {/* 없는 일정 · 불러오기 실패: 첫 문장이 큰 제목, 까닭은 상자(글 화면과 같은 꼴). 큰 제목은 위 하나뿐 — 스크립트가 이리로 옮긴다 */}
+  <div data-missing hidden>
+    <p class="detail__missing" data-missing-text>{DETAIL_MSG.notFound.split('. ')[1]}</p>
   </div>
 
   <p class="detail__loading" role="status" data-loading hidden>설명회 정보를 불러오는 중입니다.</p>
@@ -121,7 +122,10 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
         const event = loaded.ok && loaded.data && mine(loaded.data.center_id) ? loaded.data : null;
         if (!event) {
           // 네트워크 · 서버 오류와 "없음"을 구분해 알린다(채점 stage5 다음 재작업 6)
-          q('[data-missing-text]').textContent = loaded.ok ? DETAIL_MSG.notFound : DETAIL_MSG[loaded.reason];
+          const [title, why] = DETAIL_MSG[loaded.ok ? 'notFound' : loaded.reason].split('. ');
+          set('title', title);
+          q('[data-missing]').prepend(q('[data-f="title"]'));
+          q('[data-missing-text]').textContent = why;
           q('[data-missing]').hidden = false;
           return;
         }
@@ -282,6 +286,10 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
     color: var(--c-body);
   }
 
+  .detail__missing {
+    margin-top: 24px;
+  }
+
   /* 글 화면 [목록으로]와 같은 흰 알약(PostArticle.astro .post__back a). 굵은 글자라 이 페이지 글꼴(WEIZ Post Text 400)이 아닌 본문 글꼴 */
   .detail__back {
     margin-top: 32px;
@@ -291,7 +299,7 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 160px;
+    min-width: min(160px, 100%);
     min-height: var(--btn-h);
     padding: 0 24px;
     border: 1px solid var(--c-line-strong);

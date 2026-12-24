@@ -42,6 +42,7 @@ const current = (href: string) =>
         aria-controls="site-menu"
         aria-label="메뉴 열기"
         data-menu-toggle
+        onclick="var m=document.getElementById('site-menu'),o=m.hidden;m.hidden=!o;this.setAttribute('aria-expanded',o);this.setAttribute('aria-label',o?'메뉴 닫기':'메뉴 열기')"
       >
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path d="M3 7h18M3 12h18M3 17h18" stroke="currentColor" stroke-width="1.6"></path>
@@ -70,19 +71,13 @@ const current = (href: string) =>
     const menu = header.querySelector<HTMLElement>('[data-menu]');
     if (!toggle || !menu) continue;
 
-    const setOpen = (open: boolean) => {
-      menu.hidden = !open;
-      toggle.setAttribute('aria-expanded', String(open));
-      toggle.setAttribute('aria-label', open ? '메뉴 닫기' : '메뉴 열기');
-    };
-
-    toggle.addEventListener('click', () => setOpen(toggle.getAttribute('aria-expanded') !== 'true'));
+    // 열고 닫기는 단추의 onclick 에 있다(이 스크립트가 오기 전에 눌러도 되게). 여기서는 닫는 길만 더한다
     menu.addEventListener('click', (event) => {
-      if ((event.target as HTMLElement).closest('a')) setOpen(false);
+      if ((event.target as HTMLElement).closest('a')) toggle.click();
     });
     header.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
-        setOpen(false);
+      if (event.key === 'Escape' && !menu.hidden) {
+        toggle.click();
         toggle.focus();
       }
     });

@@ -8,6 +8,7 @@
    1024 부터는 112px 사진이 카드 왼쪽에서 위 · 아래 칸을 걸쳐 서고, 글과 아래 줄이 그 오른쪽(아래) */
 .events .events__item {
   display: flex;
+  flex-direction: column; /* 글자를 아주 크게 키운 폭(180 · 200)은 사진 아래에 글 — 300 부터 나란히 */
   align-items: flex-start;
   gap: 14px;
   min-height: 84px;
@@ -43,6 +44,7 @@
   flex: 1 1 auto;
   flex-direction: column;
   gap: 4px;
+  width: 100%;
   min-width: 0;
 }
 
@@ -168,7 +170,7 @@
    카드마다 단추가 옆 · 아랫줄로 갈리던 것(총괄 결정 event-row). 끊는 자리는 "신청 받는 중 ·" 뒤(post-event.ts eventStateText). */
 .events .events__foot {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
@@ -229,6 +231,21 @@
   color: var(--c-muted);
   font-size: 14px;
   font-weight: 700;
+}
+
+/* 보통 휴대폰부터 사진 옆에 글, 상태 옆에 단추. 그보다 좁으면(180 · 200) 위아래로 — 글이 한 글자씩 쌓이지 않게 */
+@media (min-width: 300px) {
+  .events .events__item {
+    flex-direction: row;
+  }
+
+  .events .events__text {
+    width: auto;
+  }
+
+  .events .events__foot {
+    flex-wrap: nowrap;
+  }
 }
 
 @media (min-width: 1024px) {

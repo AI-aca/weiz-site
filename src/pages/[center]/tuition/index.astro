@@ -52,7 +52,7 @@ const asOf = asOfText(tuition.asOf);
       </tbody>
     </table>
     <p class="tuition__back">
-      <a class="more-link" href={centerPath(center.id)}><span aria-hidden="true">←</span> {center.name}{euroRo(center.name)}</a>
+      <a href={centerPath(center.id)}><span aria-hidden="true">←</span><span>{center.name}{euroRo(center.name)}</span></a>
     </p>
   </div>
 </CenterSubPage>
@@ -128,6 +128,24 @@ const asOf = asOfText(tuition.asOf);
 
   .tuition__back {
     margin-top: 28px;
+  }
+
+  /* 입시정보 · 처리방침의 "← {센터}로 돌아가기" 줄(hub/FromCenterBack.astro .from-center__link)과 같은 꼴(PR 377 채점 1).
+     글자는 짧게 둔다 — "돌아가기"를 넣으면 '돌' 한 글자 때문에 첫 그리기 전에 글꼴 33KB 를 더 받는다 */
+  .tuition__back a {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    min-height: var(--tap);
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--c-ink);
+    text-decoration: none;
+  }
+
+  .tuition__back a:hover span:last-child {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
   @media (min-width: 300px) {

@@ -46,7 +46,12 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
           </span>
         )
       ) : (
-        <button class="bottom-bar__item" type="button" data-sheet-open="bottom-sheet-call">
+        <button
+          class="bottom-bar__item"
+          type="button"
+          data-sheet-open="bottom-sheet-call"
+          onclick="var d=document.getElementById('bottom-sheet-call');d.showModal();d.querySelector('[data-sheet-close]').focus({preventScroll:true})"
+        >
           센터 전화
         </button>
       )
@@ -60,7 +65,7 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
     <dialog id="bottom-sheet-call" class="sheet" aria-labelledby="bottom-sheet-call-title">
       <div class="sheet__head">
         <h2 id="bottom-sheet-call-title">센터 전화</h2>
-        <button class="sheet__close" type="button" data-sheet-close aria-label="닫기">
+        <button class="sheet__close" type="button" data-sheet-close aria-label="닫기" onclick="this.closest('dialog').close()">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.6" />
           </svg>
@@ -99,16 +104,14 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
   for (const opener of document.querySelectorAll<HTMLButtonElement>('[data-sheet-open]')) {
     const dialog = document.getElementById(opener.dataset.sheetOpen ?? '');
     if (!(dialog instanceof HTMLDialogElement)) continue;
-    // 열면 닫기 단추로 초점을 옮긴다(posts/modal.ts 와 같음) — 마지막 센터 항목에 초점 강조가 쏠리지 않게.
-    opener.addEventListener('click', () => {
-      dialog.showModal();
-      lock().then((m) => dialog.open && m.lockScroll(dialog.id));
-      dialog.querySelector<HTMLElement>('[data-sheet-close]')?.focus({ preventScroll: true });
-    });
+    // 여는 일은 단추의 onclick 에 있다(이 스크립트가 오기 전에 눌러도 열리게). 열면 닫기 단추로 초점을 옮긴다(posts/modal.ts 와 같음) —
+    // 마지막 센터 항목에 초점 강조가 쏠리지 않게. 여기서는 뒤 화면만 잠근다(먼저 열려 있었으면 바로).
+    const hold = () => void lock().then((m) => dialog.open && m.lockScroll(dialog.id));
+    opener.addEventListener('click', hold);
+    if (dialog.open) hold();
   }
 
   for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog.sheet')) {
-    dialog.querySelector('[data-sheet-close]')?.addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => lock().then((m) => m.unlockScroll(dialog.id)));
     // 바깥(배경)을 누르면 닫는다.
     dialog.addEventListener('click', (event) => {

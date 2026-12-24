@@ -83,6 +83,11 @@ const openEnds = openEventEnds(heroEvents, Date.now(), center.id);
     content-visibility: auto;
     contain-intrinsic-size: auto 720px;
   }
+
+  /* 같은 옅은 바탕 구역(공지사항 → 배우는 과정)이 잇달아 붙는 자리: 가는 줄 하나로 경계를 보인다(docs/05 바탕색은 그대로) */
+  :global(#main > .notice + .cprog) {
+    border-top: 1px solid var(--c-line);
+  }
 </style>
 
 <script>
