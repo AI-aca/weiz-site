@@ -106,6 +106,10 @@ test('파일: .docx · .hwp · .hwpx · .pdf · 사진은 받고(한글은 이 �
     MF_TEXT.hwpRead('hwp', { paragraphCount: 1, tableCount: 0, charCount: 15000, truncated: true }),
     '한글(.hwp)에서 문단 1개 · 표 0개 · 글자 15,000자를 읽었습니다. 뒷부분은 12,000자에서 잘렸습니다.',
   );
+  assert.equal(
+    MF_TEXT.hwpRead('hwpx', { paragraphCount: 3, headingCount: 2, tableCount: 0, charCount: 90, truncated: false }),
+    '한글(.hwpx)에서 제목 2개 · 문단 3개 · 표 0개 · 글자 90자를 읽었습니다.',
+  );
   assert.equal(hangulLabel('hwp'), '한글(.hwp)');
   assert.equal(MF_TEXT.privacy, '학생 이름 · 전화번호가 든 자료는 올리지 마세요');
 });
