@@ -30,6 +30,8 @@ export interface AskField {
 }
 
 export const MF_ASK_TEXT = {
+  /** 요일 칸에 적은 글을 요일로 읽지 못함 */
+  daysBad: '요일을 알아보지 못했습니다. "화, 목"이나 "화목"처럼 월~일 가운데에서 적어 주세요.',
   title: '빠진 것만 알려 주세요',
   help: '자료가 짧아 읽을 것이 적습니다. 아는 것만 넣고 [넣고 읽기]를 누르세요. 모르면 [이대로 읽기].',
   /** 종류를 "모름"으로 둔 때 */
@@ -185,6 +187,25 @@ export function askLines(values: Readonly<Record<string, string | readonly strin
     if (label && text) out.push(`${label}: ${text}`);
   }
   return out.join('\n');
+}
+
+const DAYS = '월화수목금토일';
+/**
+ * 되묻기 "요일" 칸에 적은 글 → 월~일 순서의 요일 목록. "월수" · "화목토" · "월요일 수요일" · "월, 수" · "매주 월 · 수" · "월~금"을 받는다.
+ * 요일이 아닌 말이 섞였으면 짐작하지 않고 null(그 자리에서 알린다 — 전체 점검 12-24 2절 1번: 받아 놓고 다음 화면에서 막혔다).
+ */
+export function readDays(raw: string): string[] | null {
+  const s = raw
+    .replace(/매주/gu, ' ')
+    .replace(/([월화수목금토일])요일/gu, '$1')
+    .replace(/([월화수목금토일])\s*(?:과|와|및)(?=\s|[월화수목금토일])/gu, '$1 ')
+    .replace(/([월화수목금토일])\s*[~～∼–-]\s*([월화수목금토일])/gu, (all, a: string, b: string) => {
+      const [i, j] = [DAYS.indexOf(a), DAYS.indexOf(b)];
+      return i < j ? DAYS.slice(i, j + 1) : all;
+    })
+    .replace(/[\s,·・/、.]+/gu, '');
+  if (!s || [...s].some((c) => !DAYS.includes(c))) return null;
+  return [...DAYS].filter((c) => s.includes(c));
 }
 
 const emptyOf = (f: MfField | undefined) => !f || f.status === 'empty';

@@ -94,6 +94,7 @@ import {
   existingKind,
   existingText,
   monthLabel,
+  monthMismatch,
   newsletterPanel,
   nlFillState,
   nlData,
@@ -5299,6 +5300,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       state.checks = photos.checks();
     }
     if (classes) state.templateData = { ...classes.data() };
+    // 달과 일정의 달이 어긋난 소식지(12월 소식지 · 일정은 모두 2월)는 저장하기 전에 한 번 묻는다. 답하면 이 함수를 다시 부른다
+    if (isNl() && nlMonth() && monthMismatch(nlFrom(state.templateData).events.map((e) => e.start), nlMonth())) {
+      if (step !== 'info') go('info');
+      if (nl?.askMonth(() => void saveDraftToServer())) return;
+    }
     if (isNl()) await checkExisting();
     const p = problems(false, true);
     if (p) return showProblem(p);

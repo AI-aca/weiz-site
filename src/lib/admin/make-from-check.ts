@@ -11,7 +11,7 @@ import { ADMISSION_INFO_LIMITS, type TemplateCode } from '../post-template.ts';
 import { admissionCategoryOf } from './make-from-pass.ts';
 import type { AskItem, NameAnswers } from './ai-write.ts';
 import { eulReul } from '../josa.ts';
-import { CLASS_REQUIRED } from './make-from-ask.ts';
+import { CLASS_REQUIRED, readDays } from './make-from-ask.ts';
 import { CLASS_KEYS, EVENT_KEYS, MF_TEXT, fieldAt, noticeKindOf, yellowKeys, type ClassKey, type EventKey, type MfExtra, type MfExtracted, type MfField, type MfNameSuspect } from './make-from-read.ts';
 import { aiTextCheck, type AiField, type AiLimits } from '../ai-guard.ts';
 import { findBanned } from '../content-rules.ts';
@@ -454,7 +454,7 @@ export function fillAsks(x: MfExtracted, values: Readonly<Record<string, string>
     const v = raw.replace(/\s+/g, ' ').trim();
     if (!v) continue;
     const p = key.split('.');
-    const value = p.at(-1) === 'days' ? v.split(/[\s,·]+/).filter(Boolean) : v;
+    const value = p.at(-1) === 'days' ? (readDays(v) ?? v.split(/[\s,·]+/).filter(Boolean)) : v;
     const f: MfField = { value, quote: '', status: 'ok', guess: [], problem: null };
     if (p[0] === 'c') {
       const i = Number(p[1]);

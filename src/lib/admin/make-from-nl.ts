@@ -2,7 +2,7 @@
  * 자료로 만들기 — 소식지 채우기(프로그램, AI 추가 호출 없음 · 계획서 Mf8Qz3Lk6Rt2Wn9 1절 · P5).
  *
  * AI 가 읽은 결과(make-from-read.ts MfExtracted — 서버 맞대기를 거친 값)에서 소식지 입력 자료(editor/newsletter.ts NlInput)를 만든다.
- *   - 달: facts.dates 의 YYYY-MM 가운데 가장 많은 달. 가장 많은 달이 둘 이상이면 고르지 않고 choices 로 돌려준다(되묻기 — 화면이 고르게 함).
+ *   - 달: 자료 제목 · 글에 "2월 소식지"처럼 적혀 있으면 그 달(titleMonth), 없으면 facts.dates 의 YYYY-MM 가운데 가장 많은 달. 가장 많은 달이 둘 이상이면 고르지 않고 choices 로 돌려준다(되묻기 — 화면이 고르게 함).
  *   - 공휴일: 그 달을 fillHolidays(기존)로. 정상수업 · 휴원은 고르지 않은 채(null) — 지금처럼 사람이 고른다.
  *   - 주차: 비워 둔다(코드가 나누지 않는다).
  *   - 주요 일정: 그 달의 facts.dates → events. 종류는 일정 글의 낱말(memo-parse.ts readSchedule — 휴원 · 시험 · 개강 · 납부 · 설명회 …),
@@ -14,7 +14,7 @@
  * 화면 · DOM · 서버에 기대지 않는 순수 함수(node --test: __tests__/make-from-nl.test.ts).
  */
 import { NL_KINDS, NL_LIMITS, parseYmd, type NlKind } from '../post-newsletter.ts';
-import { emptyNl, fillHolidays, type NlCardIn, type NlEventIn, type NlInput } from './editor/newsletter.ts';
+import { emptyNl, fillHolidays, monthMismatch, type MonthMismatch, type NlCardIn, type NlEventIn, type NlInput } from './editor/newsletter.ts';
 import { ASK_MAX, type AskField } from './make-from-ask.ts';
 import type { MfExtracted, MfField } from './make-from-read.ts';
 import { readSchedule } from './memo-parse.ts';
@@ -36,6 +36,10 @@ export const scheduleKindOf = (label: string): NlKind | null => scheduleKindRead
 export const MF_NL_TEXT = {
   pickMonth: '자료에 여러 달의 일정이 비슷하게 있습니다. 소식지의 달을 골라 주세요.',
   noMonth: '자료에서 날짜를 찾지 못해 소식지의 달을 정하지 못했습니다. 달을 골라 주세요.',
+  /** 고른 달과 일정의 달이 어긋남 */
+  offHelp: '소식지에는 소식지 달의 일정만 들어갑니다. 그대로 두면 다른 달 일정은 빠집니다.',
+  /** 자료에 적힌 달("2월 소식지")을 먼저 넣어 둠 */
+  saidMonth: (said: string) => `자료의 "${said}"에서 읽은 달입니다. 다르면 바꾸세요.`,
   otherMonth: (date: string, label: string) => `다른 달 일정: ${date} ${label}`.trim(),
   overEvents: (n: number) => `일정 ${n}개는 한도(${NL_LIMITS.events}개)를 넘어 넣지 않았습니다.`,
   overCards: (n: number) => `표 ${n}개는 카드 한도(${NL_LIMITS.cards}개)를 넘어 넣지 않았습니다.`,
@@ -58,8 +62,34 @@ export const MF_NL_TEXT = {
   aiText: '자료에서 읽은 아래 문장은 칸에 바로 넣지 않았습니다. 다음 화면의 [AI 로 소식 문장 만들기]가 자료 글을 함께 읽어 머리말 · 카드 설명을 씁니다.',
 } as const;
 
-/** 달 고르기: 가장 많은 달 하나면 month, 둘 이상이면 choices(같은 수인 달들, 앞선 달 먼저), 날짜가 없으면 둘 다 빈 값 */
-export function pickMonth(x: MfExtracted): { month: string; choices: string[] } {
+const SAID_MONTH = /(?<!지난\s?|작년\s?|[\d.~-])(?:(20\d{2})\s?년\s?)?(1[0-2]|[1-9])\s?월\s?(?:의\s|호\s)?\s?(?:소식지|소식|뉴스레터|학사\s?일정|일정표|월간\s?일정)/gu;
+/**
+ * 자료 제목 · 글에 적힌 소식지 달("2027년 2월 소식지"). 해가 없으면 일정 날짜에 그 달이 한 해로만 있을 때 그 해.
+ * 해를 알 수 없거나 서로 다른 달이 적혀 있으면 null(짐작하지 않는다).
+ */
+export function titleMonth(x: MfExtracted, sent = ''): { month: string; said: string } | null {
+  const have = new Set(x.facts.dates.map(dateOf).filter(Boolean).map((d) => d.slice(0, 7)));
+  for (const src of [x.title, sent]) {
+    const found = new Map<string, string>();
+    for (const m of src.matchAll(SAID_MONTH)) {
+      const mm = m[2].padStart(2, '0');
+      const same = [...have].filter((h) => h.slice(5) === mm);
+      const month = m[1] ? `${m[1]}-${mm}` : same.length === 1 ? same[0] : '';
+      if (!found.has(month)) found.set(month, m[0].trim());
+    }
+    if (found.size > 1) return null;
+    for (const [month, said] of found) return month ? { month, said } : null;
+  }
+  return null;
+}
+
+/**
+ * 달 고르기: 자료에 적힌 달(titleMonth — said 에 그 글자)이 먼저, 없으면 가장 많은 달 하나면 month, 둘 이상이면 choices(같은 수인 달들, 앞선 달 먼저), 날짜가 없으면 둘 다 빈 값.
+ * 적힌 달이 자료의 날짜에 하나도 없으면 날짜 쪽을 따른다(날짜가 아예 없으면 적힌 달).
+ */
+export function pickMonth(x: MfExtracted, sent = ''): { month: string; choices: string[]; said?: string } {
+  const t = titleMonth(x, sent);
+  if (t && (!x.facts.dates.some(dateOf) || x.facts.dates.some((d) => dateOf(d).startsWith(t.month)))) return { month: t.month, choices: [], said: t.said };
   const count = new Map<string, number>();
   for (const d of x.facts.dates) {
     const v = typeof d.date.value === 'string' ? d.date.value : '';
@@ -138,6 +168,9 @@ export function fillNlAsks(x: MfExtracted, values: Readonly<Record<string, strin
   else left.push(...['nl.n.date', 'nl.n.label'].filter((k) => v[k]));
   return { x: next, month: m, left };
 }
+
+/** 고른 달과 자료 일정의 달이 어긋났는지(editor/newsletter.ts monthMismatch — 이 화면은 다른 달 일정을 넘기지 않으므로 넘기기 전에 묻는다) */
+export const nlMismatch = (x: MfExtracted, month: string): MonthMismatch | null => monthMismatch(x.facts.dates.map(dateOf), month);
 
 export interface NlFill {
   data: NlInput;

@@ -1427,11 +1427,21 @@ for (const width of [360, 1280]) {
     const go = page.locator('[data-mf-gate-go]');
     assert.ok(await go.isDisabled(), '바꾸는 중에 넘기는 단추가 눌림');
     assert.match(await page.locator('[data-mf-gate-wait]').textContent(), /끝나면 이 단추를 누를 수 있습니다/);
+    // 막힌 [자료 읽기] 옆 까닭: 이 종류에서 누를 단추를 가리키고, 종류를 바꾸면 따라 바뀐다(전체 점검 12-24 2절 2번)
+    const why = page.locator('[data-post-actions] [data-mf-read-wait]');
+    assert.equal(await why.count(), 1, '[자료 읽기]가 막힌 까닭이 단추 옆에 없음');
+    assert.equal(await why.textContent(), '사진을 바꾸는 중입니다. 끝나면 위의 [글 만들기에서 수업 살펴보기 쓰기]를 누를 수 있습니다.');
+    assert.ok((await page.locator('[data-mf-read]').getAttribute('aria-describedby')).includes('mf-read-wait'));
+    assert.ok(!(await page.locator('[data-mf-picking]').textContent()).includes('[자료 읽기]'), '읽지 않는 종류인데 [자료 읽기]를 가리킴');
+    await page.locator('[data-mf-hint]').selectOption('newsletter');
+    assert.equal(await why.textContent(), '사진을 바꾸는 중입니다. 끝나면 [자료 읽기]를 누를 수 있습니다.');
+    await page.locator('[data-mf-hint]').selectOption('class_look');
     await checkScreen(page, `① 관문 기다림 ${width}`, width);
     await shot(page, `65-gate-wait-${width}.png`);
     await page.evaluate(() => window.__go('heic'));
     await page.locator('[data-mf-chosen="image"]').waitFor();
     assert.equal(await page.locator('[data-mf-gate-wait]').count(), 0);
+    assert.equal(await why.count(), 0, '끝났는데 까닭이 남음');
     await go.click();
     await page.locator('[data-write-step="info"]').waitFor();
     assert.match(await page.locator('[data-write-handoff-note]').textContent(), /사진 후보 1장은 사진 칸 위에서 고르면 장마다 얼굴 가리기를 거쳐 올라갑니다/);
@@ -1592,6 +1602,74 @@ test('360px 소식지 되묻기: 날짜가 하나도 없으면 달 · 일정 하
   assert.deepEqual(await missKeys(page), ['nl.n.date', 'nl.n.label']);
   await page.locator('[data-mf-missing-later]').click();
   assert.equal(await page.locator('[data-mf-missing]').count(), 0);
+});
+
+for (const width of [360, 1280]) {
+  test(`${width}px 소식지 달이 일정과 어긋남: ③ 에서 되묻고 답하기 전에는 넘기지 않음 → [2월로 바꾸기] → 일정 셋이 든 2월 소식지로`, async () => {
+    const page = await newPage(width);
+    await toCheck(page, '[가짜] 센터 소식입니다. 새 학기 일정을 알려 드립니다. 많은 관심 부탁드립니다. 감사합니다.', nlFn([['2027-02-01', '[가짜] 개강'], ['2027-02-20', '[가짜] 단원 평가'], ['2027-02-27', '[가짜] 설명회']]));
+    const month = page.locator('[data-mf-nl-month]');
+    assert.equal(await month.inputValue(), '2027-02', '자료의 달을 먼저 넣음');
+    assert.equal(await page.locator('[data-mf-nl-month-off]').count(), 0);
+    await month.fill('2027-12');
+    await month.dispatchEvent('change');
+    const off = page.locator('[data-mf-nl-month-off="2027-02"]');
+    assert.equal(await off.count(), 1, '어긋난 달을 묻지 않음');
+    assert.match(await off.textContent(), /일정이 모두 2월입니다\. 소식지 달을 2월로 바꿀까요\?/);
+    if (await page.locator('[data-mf-missing-later]').count()) await page.locator('[data-mf-missing-later]').click();
+    await checkScreen(page, `③ 소식지 달 어긋남 ${width}`, width);
+    await shot(page, `67-month-off-${width}.png`);
+    await page.locator('[data-mf-next]').click();
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'mf-month-off-h', '물음으로 초점');
+    assert.equal(await page.locator('[data-write-step]').count(), 0, '답하기 전에 넘어감');
+    await off.locator('[data-mf-nl-month-change]').click();
+    assert.equal(await month.inputValue(), '2027-02');
+    assert.equal(await off.count(), 0);
+    assert.equal(await page.locator('[data-mf-error]:not([hidden]):not(:empty)').count(), 0, '막은 글이 남음');
+    for (let i = 0; i < 20 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
+    await page.locator('[data-mf-next]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(await page.locator('[data-nl-month]').inputValue(), '2027-02');
+    assert.equal(await page.locator('[data-nl-events] > [data-nl-event]').count(), 3);
+  });
+}
+
+test('360px 개강반 요일 되묻기: "월수"는 월 · 수로 받고, 요일이 아닌 말은 그 칸에서 알린다(읽기 전 · 읽은 뒤)', async () => {
+  const page = await newPage(360);
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-hint]').selectOption('class_open');
+  await page.getByLabel('메모 붙여넣기').fill('[가짜] 중1 수학반');
+  await page.locator('[data-mf-read]').click();
+  const before = page.locator('[data-mf-before-field="b.days"]');
+  await before.fill('주 2회');
+  await page.locator('[data-mf-before-send]').click();
+  const bad = page.locator('[data-mf-days-error="b.days"]');
+  assert.equal(await bad.count(), 1, '요일이 아닌 말을 그대로 받음');
+  assert.match(await bad.textContent(), /요일을 알아보지 못했습니다/);
+  assert.equal(await before.getAttribute('aria-invalid'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.mfBeforeField), 'b.days');
+  assert.equal(fnCalls(log).length, 0, '못 읽은 요일을 보냄');
+  await checkScreen(page, '① 요일 알림 360', 360);
+  await shot(page, '68-days-bad-360.png');
+  await before.fill('월수');
+  assert.ok(await bad.isHidden(), '고쳤는데 알림이 남음');
+  await page.locator('[data-mf-before-send]').click();
+  await stage(page, 'kind');
+  assert.match(fnCalls(log)[0].body.text, /^요일: 월, 수$/m);
+
+  // 읽은 뒤(③ 빠진 칸) → 글 만들기에서 막히지 않는 요일로
+  const p2 = await newPage(360);
+  await toCheck(p2, '[가짜] 중1 수학반을 새로 엽니다. 자세한 안내는 따로 드립니다. 겨울방학 전에 시작합니다.');
+  const days = p2.locator('[data-mf-missing-field="c.0.days"]');
+  await days.fill('격일');
+  await p2.locator('[data-mf-missing-put]').click();
+  assert.match(await p2.locator('[data-mf-days-error="c.0.days"]').textContent(), /요일을 알아보지 못했습니다/);
+  assert.equal(await days.inputValue(), '격일');
+  await days.fill('화목토');
+  await p2.locator('[data-mf-missing-put]').click();
+  assert.match(await p2.locator('[data-mf-field="c.0.days"]').textContent(), /화 · 목 · 토/);
 });
 
 test('360px 소식지: 읽기 전에 고른 달은 읽은 뒤 다시 묻지 않는다', async () => {

@@ -10,6 +10,7 @@ import { MF_TEXT, readExtracted } from '../make-from-read.ts';
 import { MF_FILES_TEXT } from '../make-from-files.ts';
 import { MF_NL_TEXT, nlFromExtract, pickMonth, scheduleKindOf, scheduleKindRead } from '../make-from-nl.ts';
 import * as nlMod from '../make-from-nl.ts';
+import * as nlEditor from '../editor/newsletter.ts';
 import { MF_CLASS_TEXT, classTableIndexes, findClassTable, findClassTables, readClassTable, withoutClassTables } from '../make-from-classes.ts';
 import { ASK_MAX, CLASS_REQUIRED, askLines, beforeAsks, missingAsks, tooThin } from '../make-from-ask.ts';
 import * as ask from '../make-from-ask.ts';
@@ -33,6 +34,42 @@ test('소식지 달: 가장 많은 달 하나면 그 달, 같은 수의 달이 �
   assert.deepEqual(pickMonth(x([])), { month: '', choices: [] });
   // 빈칸 · 날짜 모양이 아닌 값은 세지 않는다
   assert.deepEqual(pickMonth(x([{ date: F('', 'empty'), label: F('[가짜] x') }, { date: F('3월 쯤'), label: F('[가짜] y') }])), { month: '', choices: [] });
+});
+
+test('소식지 달: 자료에 적힌 달("2월 소식지")을 먼저 — 해는 적힌 것 · 일정 날짜에서만, 모르거나 서로 다르면 짐작하지 않음', () => {
+  const x = (title: string, dates: ReturnType<typeof D>[]) => readExtracted({ title, facts: { dates } });
+  const tie = [D('2027-02-25', '[가짜] 납부'), D('2027-03-02', '[가짜] 개강')];
+  assert.equal(pickMonth(x('[가짜] 3월 소식지', tie)).month, '2027-03');
+  // 다른 달 일정이 더 많아도 적힌 달(그 달 일정이 있을 때)
+  assert.equal(pickMonth(x('[가짜] 3월 소식지', [...tie, D('2027-02-26', '[가짜] 평가')])).month, '2027-03');
+  // 적힌 달이 일정에 하나도 없으면 일정 쪽
+  assert.equal(pickMonth(x('[가짜] 12월 소식지', [D('2027-02-01', '[가짜] 개강')])).month, '2027-02');
+  assert.equal(pickMonth(x('[가짜] 소식', []), '[가짜] 2027년 4월 소식지를 준비합니다').month, '2027-04');
+  assert.equal(pickMonth(x('[가짜] 4월 소식지', [])).month, '', '해를 지어내지 않음');
+  assert.equal(pickMonth(x('[가짜] 소식', tie), '2월 소식지와 3월 소식지').month, '');
+  assert.equal(pickMonth(x('[가짜] 소식', tie), '지난 2월 소식지에 이어').month, '');
+});
+
+test('소식지 달과 일정의 달이 어긋남: 일정이 더 많은 달을 권한다(실제 시험 12-23 — 12월 소식지 · 일정은 모두 2월)', () => {
+  const { monthMismatch, MISMATCH_TEXT } = nlEditor;
+  assert.equal(typeof monthMismatch, 'function', '달 어긋남을 보지 않음');
+  const feb = ['2027-02-01', '2027-02-09', '2027-02-20', '2027-02-25', '2027-02-27'];
+  const m = monthMismatch(feb, '2027-12');
+  assert.deepEqual(m, { month: '2027-02', count: 5, total: 5 });
+  assert.equal(MISMATCH_TEXT.ask(m!, '2027-12'), '일정이 모두 2월입니다. 소식지 달을 2월로 바꿀까요?');
+  assert.equal(MISMATCH_TEXT.ask(m!, '2026-12'), '일정이 모두 2027년 2월입니다. 소식지 달을 2027년 2월로 바꿀까요?');
+  assert.equal(monthMismatch(feb, '2027-02'), null);
+  assert.equal(monthMismatch([...feb, '2027-03-02'], '2027-02'), null, '며칠만 다른 달이면 묻지 않음');
+  assert.equal(MISMATCH_TEXT.ask(monthMismatch([...feb, '2027-03-02'], '2027-03')!, '2027-03'), '일정 6건 가운데 5건이 2월입니다. 소식지 달을 2월로 바꿀까요?');
+  assert.equal(monthMismatch([], '2027-12'), null);
+  assert.equal(monthMismatch(['', '2월'], '2027-12'), null);
+});
+
+test('요일 되묻기: 붙여 쓴 요일 · "월요일 수요일" · 범위도 요일로, 요일이 아닌 말은 받지 않는다(전체 점검 12-24)', () => {
+  const put = (v: string) => fillAsks(readExtracted({}), { 'c.0.days': v }).facts.classes[0].days.value;
+  assert.deepEqual(put('월수'), ['월', '수']);
+  for (const [v, want] of [['화목토', '화목토'], ['월요일 수요일', '월수'], ['월, 수', '월수'], ['수 · 월', '월수'], ['매주 화요일과 목요일', '화목'], ['월~금', '월화수목금'], ['월/수/금', '월수금'], ['일', '일']]) assert.deepEqual(put(v), [...want], v);
+  for (const v of ['주 2회', '월수 5시', '수학', '']) assert.equal(ask.readDays(v), null, v);
 });
 
 test('소식지 채우기: 공휴일 · 그 달 일정(종류 낱말) · 표 → 카드, 다른 달 일정 · AI 문장 · 뺀 것은 넣지 않은 것으로, 확인 필요는 노란 칸', () => {

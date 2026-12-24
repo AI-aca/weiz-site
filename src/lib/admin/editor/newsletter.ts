@@ -184,6 +184,40 @@ export function outsideText(o: ReturnType<typeof outsideMonth>): string {
   return [o.weeks.length ? `주차 ${o.weeks.length}개` : '', o.events.length ? `일정 ${o.events.length}건` : '', o.pay ? '수강료 납부' : ''].filter(Boolean).join(' · ');
 }
 
+export interface MonthMismatch {
+  /** 일정이 가장 많은 달(YYYY-MM) */
+  month: string;
+  count: number;
+  total: number;
+}
+/**
+ * 고른 달과 일정의 달이 어긋났는지: 고른 달보다 일정이 더 많은 달이 있으면 그 달(같은 수면 앞선 달), 없으면 null.
+ * starts = 일정 시작일(날짜가 아닌 값은 세지 않는다). 실제 시험 12-23 "12월 소식지 · 일정은 모두 2월"이 그대로 임시저장된 것을 막으려는 물음.
+ */
+export function monthMismatch(starts: readonly string[], month: string): MonthMismatch | null {
+  if (!parseMonth(month)) return null;
+  const count = new Map<string, number>();
+  for (const d of starts) if (parseYmd(d.trim())) count.set(d.trim().slice(0, 7), (count.get(d.trim().slice(0, 7)) ?? 0) + 1);
+  const total = [...count.values()].reduce((a, b) => a + b, 0);
+  const best = [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+  return best && best[1] > (count.get(month) ?? 0) ? { month: best[0], count: best[1], total } : null;
+}
+/** 해가 같으면 "2월", 다르면 "2026년 2월" */
+const shortMonth = (month: string, other: string) => (month.slice(0, 4) === other.slice(0, 4) ? `${Number(month.slice(5))}월` : monthLabel(month));
+/** 달이 어긋났을 때의 물음 · 단추 글 */
+export const MISMATCH_TEXT = {
+  ask: (m: MonthMismatch, month: string) => {
+    const to = shortMonth(m.month, month);
+    return `${m.count === m.total ? `일정이 모두 ${to}입니다.` : `일정 ${m.total}건 가운데 ${m.count}건이 ${to}입니다.`} 소식지 달을 ${to}로 바꿀까요?`;
+  },
+  help: (month: string) => `지금 소식지 달은 ${monthLabel(month)}입니다. 달 밖의 일정이 있으면 확인 요청 · 공개를 할 수 없습니다.`,
+  holidays: '달을 바꾸면 공휴일도 그 달 것으로 바뀌어, 고른 정상수업 · 휴원은 다시 고릅니다.',
+  change: (m: MonthMismatch, month: string) => `${shortMonth(m.month, month)}로 바꾸기`,
+  keep: (m: MonthMismatch, month: string) => `${shortMonth(month, m.month)} 그대로`,
+  changeSave: (m: MonthMismatch, month: string) => `${shortMonth(m.month, month)}로 바꾸고 임시저장`,
+  keepSave: (m: MonthMismatch, month: string) => `${shortMonth(month, m.month)} 그대로 임시저장`,
+} as const;
+
 /** 고를 수 있는 달: 오늘(한국 날짜)의 지난달부터 12달 뒤까지 + 지금 값(범위 밖이어도) */
 export function monthOptions(todayIso: string, current = ''): string[] {
   const y = Number(todayIso.slice(0, 4));
@@ -538,10 +572,12 @@ export interface NlFillState {
   /** counts 가 있으면 결과 줄은 그릴 때마다 남은 노란 칸 수로 다시 만든다 */
   result: { text: string; notes: string[]; tone: 'ok' | 'error'; counts?: { added: number; dup: number; cut: number; hadGuesses: boolean } } | null;
   prev: { loading: boolean; say: string; tone: 'ok' | 'error'; undo: Pick<NlInput, 'weeks' | 'pay' | 'cards'> | null };
+  /** "그대로"로 답한 달 짝("2027-12|2027-02") — 같은 짝은 다시 묻지 않는다 */
+  monthKept: string;
 }
 
 export function nlFillState(marks: NlMarks = new Map()): NlFillState {
-  return { memo: '', marks, undo: null, okAll: null, result: null, prev: { loading: false, say: '', tone: 'ok', undo: null } };
+  return { memo: '', marks, undo: null, okAll: null, result: null, prev: { loading: false, say: '', tone: 'ok', undo: null }, monthKept: '' };
 }
 
 /** 지난 소식지 읽기 결과(글 만들기 화면이 DB 에서 읽는다) */
@@ -605,6 +641,8 @@ export interface NewsletterPanel {
   monthSelect: HTMLSelectElement;
   /** 같은 달 소식지 안내 · 저장 오류를 넣을 자리(달 칸 바로 아래) */
   notice: HTMLElement;
+  /** 달과 일정의 달이 어긋났고 아직 답하지 않았으면 물음을 보이고 true. 답하면(바꾸기 · 그대로) then 을 부른다 */
+  askMonth(then: () => void): boolean;
   /** 아직 [맞음]을 누르지 않은 노란 칸 수(W-D) */
   guesses(): number;
   /** 첫 노란 칸의 [맞음] 단추(일정 접기를 펼친 뒤). 없으면 null */
@@ -673,6 +711,21 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
     monthSelect.value = n.month;
   }
 
+  function setMonth(next: string): void {
+    n.month = next;
+    const filled = fillHolidays(next, n.holidays);
+    n.holidays = filled.list;
+    holidaysKnown = filled.known;
+    day = null;
+    fillMonths();
+    draw();
+    changed();
+    opts.onMonth(next);
+  }
+  /** 임시저장 앞 물음이 열려 있으면 답한 뒤 할 일(달 · 일정이 맞게 되면 저절로 닫힌다) */
+  let asking: (() => void) | null = null;
+  const mismatch = () => monthMismatch(n.events.map((e) => e.start), n.month);
+
   monthSelect.addEventListener('change', () => {
     const next = monthSelect.value;
     if (!next || next === n.month) return;
@@ -692,15 +745,7 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
         }
       }
     }
-    n.month = next;
-    const filled = fillHolidays(next, n.holidays);
-    n.holidays = filled.list;
-    holidaysKnown = filled.known;
-    day = null;
-    fillMonths();
-    draw();
-    changed();
-    opts.onMonth(next);
+    setMonth(next);
   });
 
   const changed = () => {
@@ -1596,12 +1641,62 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
     }
     // 달 밖 상자
     const out = n.month ? outsideMonth(n, n.month) : null;
-    if (out && out.total) {
+    const off = mismatch();
+    if (!off) asking = null;
+    const picked = n.holidays.some((x) => x.open !== null);
+    if (off && asking) {
+      const then = asking;
+      const from = n.month;
+      outsideBox.replaceChildren(
+        h(
+          'div',
+          { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'nl-month-ask-h', 'data-nl-month-ask': off.month },
+          h('p', { class: 'adm-return-box__t', id: 'nl-month-ask-h', tabindex: -1 }, MISMATCH_TEXT.ask(off, from)),
+          h('p', { class: 'adm-help' }, [MISMATCH_TEXT.help(from), picked ? MISMATCH_TEXT.holidays : ''].filter(Boolean).join(' ')),
+          h(
+            'div',
+            { class: 'adm-form__actions' },
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'adm-btn adm-btn--primary',
+                'data-nl-month-change': '',
+                onclick: () => {
+                  asking = null;
+                  setMonth(off.month);
+                  then();
+                },
+              },
+              MISMATCH_TEXT.changeSave(off, from),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'adm-btn',
+                'data-nl-month-keep': '',
+                onclick: () => {
+                  asking = null;
+                  fs.monthKept = `${from}|${off.month}`;
+                  light();
+                  then();
+                },
+              },
+              MISMATCH_TEXT.keepSave(off, from),
+            ),
+          ),
+        ),
+      );
+    } else if (out && out.total) {
       outsideBox.replaceChildren(
         h(
           'div',
           { class: 'adm-lock-note', 'data-nl-outside': String(out.total) },
           h('p', {}, `${monthLabel(n.month)} 밖의 날짜가 남아 있습니다: ${outsideText(out)}. 고치거나 빼기 전에는 확인 요청할 수 없습니다.`),
+          // 달을 잘못 고른 때: 일정을 빼기 전에 달부터 맞추게 먼저 권한다
+          off ? h('p', { 'data-nl-month-off': off.month }, [MISMATCH_TEXT.ask(off, n.month), picked ? MISMATCH_TEXT.holidays : ''].filter(Boolean).join(' ')) : null,
+          off ? h('button', { type: 'button', class: 'adm-btn adm-btn--small adm-btn--primary', 'data-nl-month-change': '', onclick: () => { setMonth(off.month); monthSelect.focus(); } }, MISMATCH_TEXT.change(off, n.month)) : null,
           h(
             'button',
             {
@@ -1675,6 +1770,15 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
     value: () => n,
     data: () => nlData(n),
     problems,
+    askMonth(then) {
+      const off = mismatch();
+      if (!off || fs.monthKept === `${n.month}|${off.month}`) return false;
+      asking = then;
+      light();
+      outsideBox.querySelector<HTMLElement>('#nl-month-ask-h')?.focus({ preventScroll: true });
+      outsideBox.scrollIntoView({ block: 'center' });
+      return true;
+    },
     guesses: () => nlOpenGuesses(fs.marks, n.events).length,
     pending: () => nlPendingOf(fs.marks, n.events),
     revealGuess() {
