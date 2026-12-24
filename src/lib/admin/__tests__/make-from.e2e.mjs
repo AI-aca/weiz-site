@@ -2147,6 +2147,17 @@ for (const width of [360, 1280]) {
     assert.match(await page.locator('[data-mf-chosen-warn]').textContent(), /뺐습니다: 학생 이름.*숨긴 줄은 읽지 않았습니다/s);
     await file.setInputFiles({ name: '[가짜] 준비물.csv', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from('준비물,비고\n실내화,[가짜] 꼭') });
     await page.locator('[data-mf-chosen="sheet"] >> nth=1').waitFor();
+    // 이름이 첫 열이고 머리가 두 줄로 합쳐진 명단 · 저장된 값이 없는 계산식 칸(PR 355 채점): 화면이 뺐다고 한 이름은 보낸 글에 없다
+    const roster = [
+      inlineRow(1, ['이름', '수업']),
+      inlineRow(2, ['', '학교', '시간']),
+      '<row r="3"><c r="A3" t="inlineStr"><is><t>박다솜</t></is></c><c r="B3" t="inlineStr"><is><t>[가짜]학교</t></is></c><c r="C3"><f>1+1</f></c></row>',
+      inlineRow(5, ['최도담', '[가짜]학교', '18:00']),
+    ];
+    await file.setInputFiles({ name: '[가짜] 명단.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(sheetFile([{ name: '명단', merges: ['A1:A2', 'B1:C1'], rows: roster }])) });
+    await page.locator('[data-mf-chosen="sheet"] >> nth=2').waitFor();
+    const told = await page.locator('[data-mf-chosen="sheet"] >> nth=2').locator('[data-mf-chosen-warn]').textContent();
+    assert.match(told, /뺐습니다: 이름\..*값을 읽지 못한 칸 1개는 비워 두었습니다\(C3\)/s);
     await file.setInputFiles({ name: '[가짜] 포스터.gif', mimeType: 'image/gif', buffer: await sharp(await photo()).gif().toBuffer() });
     await page.locator('[data-mf-chosen="image"]').waitFor();
     assert.match(await page.locator('[data-mf-chosen="image"]').textContent(), /\[가짜\] 포스터\.(webp|jpg).*사진으로 바꿔 넣었습니다/s);
@@ -2157,7 +2168,8 @@ for (const width of [360, 1280]) {
     const sent = fnCalls(log)[0].body;
     assert.equal(sent.source, 'docx');
     for (const w of ['2026-12-31', '17:00', '[가짜] 3층', '실내화']) assert.ok(sent.text.includes(w), w);
-    assert.doesNotMatch(sent.text, /갑돌|숨긴/);
+    assert.doesNotMatch(sent.text, /갑돌|숨긴|박다솜|최도담/, '화면은 뺐다고 한 이름을 보냄');
+    assert.ok(sent.text.includes('18:00'), '이름 말고 다른 칸까지 빠짐');
     assert.deepEqual(sent.files.map((f) => /^image\/(webp|jpeg)$/.test(f.mime)), [true]);
     await page.context().close();
   });

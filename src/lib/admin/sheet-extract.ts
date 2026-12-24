@@ -5,9 +5,9 @@
  *  1. 화면에 보이는 대로: 날짜 · 시각 · 백분율 · 쉼표 · "원" 같은 꼬리말은 칸 서식을 따른다. 서식에 연도가 안 보이면 연도를 적지 않는다
  *     (엑셀이 속에 넣어 둔 연도를 사실처럼 넘기지 않게). 계산식은 엑셀이 마지막에 저장한 값만 읽는다.
  *  2. 숨긴 시트 · 줄 · 열은 읽지 않고 알린다(보이지 않는 연락처 등이 말없이 나가지 않게).
- *  3. 학생 이름 · 연락처로 보이는 머리 칸(PERSON_HEAD)의 열은 빼고 알린다 — 명단 엑셀이 통째로 AI 에 가지 않게.
+ *  3. 학생 이름 · 연락처로 보이는 칸은 빼고 알린다(./sheet-people.ts) — 명단 엑셀이 통째로 AI 에 가지 않게.
  *  4. 빈 줄로 나뉜 덩어리마다: 칸이 하나뿐인 앞줄은 문단, 나머지는 표. 세로로 합친 칸은 합친 줄마다 같은 글을 적는다.
- *  5. 그림 · 차트 · 메모는 있을 때만 "읽지 않은 것" 한 줄.
+ *  5. 그림 · 차트 · 메모는 있을 때만 "읽지 않은 것" 한 줄. 저장된 값이 없는 계산식 칸 · 오류 칸은 자리와 함께 알린다.
  *
  * 시험: node --test src/lib/admin/__tests__/sheet-extract.test.ts
  */
@@ -28,9 +28,10 @@ import {
   type DocExtractStats,
   type XmlNode,
 } from './doc-extract.ts';
+import { cutPeople, hasCutName, isPersonHead, looksName, newCut, type PeopleCut } from './sheet-people.ts';
 import { decodeText } from './text-decode.ts';
 
-export type SheetErrorCode = 'empty_file' | 'file_too_large' | 'old_or_locked' | 'not_sheet' | 'corrupt' | 'too_large' | 'too_complex' | 'unsupported_browser' | 'encoding' | 'empty_document' | 'only_person';
+export type SheetErrorCode = 'only_unread' | 'empty_file' | 'file_too_large' | 'old_or_locked' | 'not_sheet' | 'corrupt' | 'too_large' | 'too_complex' | 'unsupported_browser' | 'encoding' | 'empty_document' | 'only_person';
 
 export const SHEET_ERROR_TEXT: Readonly<Record<SheetErrorCode, string>> = {
   empty_file: '파일이 비어 있습니다. 내용을 확인한 뒤 다시 올려 주세요.',
@@ -43,11 +44,16 @@ export const SHEET_ERROR_TEXT: Readonly<Record<SheetErrorCode, string>> = {
   unsupported_browser: '이 브라우저에서는 엑셀 파일을 열 수 없습니다. 최신 브라우저를 쓰거나 PDF로 저장해 올려 주세요.',
   encoding: 'CSV 파일의 글자를 읽지 못했습니다(글자 깨짐). 엑셀에서 열어 .xlsx 로 저장해 올려 주세요.',
   empty_document: '엑셀에서 읽을 수 있는 글자를 찾지 못했습니다. 그림만 들어 있거나 숨긴 시트뿐인지 확인해 주세요.',
-  only_person: '학생 이름 · 연락처 열만 있어 읽지 않았습니다. 이름 · 연락처를 뺀 자료를 올려 주세요.',
+  only_unread: '계산식 결과가 파일에 저장되어 있지 않거나 오류 칸뿐이라 읽을 값이 없습니다. 엑셀에서 열어 저장한 뒤 다시 올려 주세요.',
+  only_person: '학생 이름 · 연락처로 보이는 칸을 빼고 나니 읽을 것이 없어 넣지 않았습니다. 이름 · 연락처를 뺀 자료를 올려 주세요.',
 };
 
 export const SHEET_WARNING_TEXT = {
-  person: (heads: readonly string[]) => `학생 이름 · 연락처로 보이는 열은 뺐습니다: ${heads.join(', ')}. 반 이름처럼 넣어야 하는 열이면 머리 칸 이름을 바꿔(예: 반) 다시 올려 주세요.`,
+  person: (heads: readonly string[]) =>
+    `학생 이름 · 연락처로 보이는 칸은 뺐습니다: ${heads.slice(0, 6).join(', ')}${heads.length > 6 ? ` 등 ${heads.length}가지` : ''}. 찾지 못한 이름이 남을 수 있으니 이름이 든 열은 지우고 올리는 것이 가장 안전합니다. 반 이름처럼 넣어야 하는 열이 빠졌으면 머리 칸 이름을 바꿔(예: 반) 다시 올려 주세요.`,
+  /** 저장된 값이 없는 계산식 칸 · 오류 칸(#DIV/0! 등) — 자리는 앞의 다섯 곳까지 */
+  unread: (cells: readonly string[]) =>
+    `값을 읽지 못한 칸 ${cells.length.toLocaleString('en-US')}개는 비워 두었습니다(${cells.slice(0, 5).join(', ')}${cells.length > 5 ? ' …' : ''}). 계산식 결과가 파일에 저장되지 않았거나 오류가 난 칸입니다. 엑셀에서 열어 저장한 뒤 다시 올리거나 값을 메모 칸에 적어 주세요.`,
   hidden: (what: readonly string[]) => `숨긴 ${what.join(' · ')}은 읽지 않았습니다. 필요하면 엑셀에서 숨기기를 풀고 다시 올려 주세요.`,
   skipped: (what: readonly string[]) => `읽지 않은 것: ${what.join(', ')}. 그 안의 글자가 필요하면 캡처해 [사진/캡처]로 올려 주세요.`,
 } as const;
@@ -66,11 +72,6 @@ class SheetFail extends Error {
   }
 }
 const fail = (code: SheetErrorCode): SheetExtractResult => ({ ok: false, code, message: SHEET_ERROR_TEXT[code] });
-
-/** 사람을 가리키는 머리 칸(칸 글자 전체가 이 말일 때만). "반 이름" · "센터 연락처"는 걸리지 않는다 */
-const PERSON_HEAD =
-  /^(?:(?:학생|원생|아동|자녀|수강생|신청자|참가자|보호자|학부모|부모|모|부|어머니|아버지)(?:이름|성명|명|성함)?|이름|성명|성함|(?:학생|원생|자녀|신청자|참가자|보호자|학부모|부모|모|부|어머니|아버지)?(?:연락처|전화|전화번호|휴대폰|휴대폰번호|휴대전화|핸드폰|핸드폰번호|이메일|생년월일|주민등록번호|주민번호))$/;
-export const isPersonHead = (cell: string): boolean => PERSON_HEAD.test(cell.replace(/[\s()·*:]/g, ''));
 
 // ── 칸 서식 ───────────────────────────────────────────
 
@@ -163,44 +164,8 @@ export function cellNumberText(raw: string, code: string, date1904 = false): str
 
 // ── 줄 묶음 → 문단 · 표 ────────────────────────────────
 
-/** "학생" · "학부모" 한 낱말: 머리 칸일 수도, "대상 | 학부모"의 값일 수도 있다 */
-const BARE_PERSON = /^(?:학생|원생|아동|자녀|수강생|신청자|참가자|보호자|학부모|부모|모|부|어머니|아버지)$/;
-
-/**
- * 표에서 사람 열 빼기(뺀 머리 칸은 dropped 에).
- *  - 머리 줄(이름 | 학교 | 연락처): 그 열을 머리 칸부터 아래로 비운다
- *  - 세로 표(이름 | 홍길동 / 연락처 | …): 그 줄을 비운다
- *  - "연락처 | 02-000-0000"처럼 옆 칸이 번호인 안내 줄은 둔다(휴대전화 · 이메일은 보내기 전 가리기가 따로 가린다)
- */
-function withoutPeople(rows: string[][], dropped: Set<string>): string[][] {
-  const out = rows.map((r) => [...r]);
-  const first = rows.findIndex((r) => r.filter(Boolean).length >= 2);
-  rows.forEach((r, i) => {
-    const filled = r.filter(Boolean).length;
-    const heads = r.filter(isPersonHead).length;
-    if (filled < 2 || !heads) return;
-    r.forEach((c, k) => {
-      if (!isPersonHead(c)) return;
-      if (BARE_PERSON.test(c.trim()) && !(i === first && (filled >= 3 || heads >= 2))) return;
-      const right = r.slice(k + 1).find(Boolean) ?? '';
-      const lonely = heads === 1 && r.slice(0, k).every((x) => !x);
-      const sameCol = rows.filter((x) => isPersonHead(x[k])).length;
-      if (lonely && (sameCol >= 2 || (filled === 2 && i > first))) {
-        if (/\d{3,}|@/.test(right) && sameCol < 2) return;
-        out[i] = out[i].map(() => '');
-      } else {
-        if (/\d{3,}|@/.test(right)) return;
-        if (!rows.slice(i + 1).some((x) => x[k])) return;
-        for (let x = i; x < out.length; x++) out[x][k] = '';
-      }
-      dropped.add(c.replace(/\s+/g, ' '));
-    });
-  });
-  return out;
-}
-
 /** 빈 줄로 나뉜 덩어리 → 문단(칸 하나뿐인 앞줄) + 표 */
-export function gridBlocks(grid: readonly (readonly string[])[], dropped: Set<string>): DocBlock[] {
+export function gridBlocks(grid: readonly (readonly string[])[]): DocBlock[] {
   const out: DocBlock[] = [];
   let run: string[][] = [];
   const flush = () => {
@@ -212,7 +177,7 @@ export function gridBlocks(grid: readonly (readonly string[])[], dropped: Set<st
     }
     if (!rows.length) return;
     const width = Math.max(...rows.map((r) => r.length));
-    rows = withoutPeople(rows.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? '')), dropped).filter((r) => r.some(Boolean));
+    rows = rows.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ''));
     const cols = Array.from({ length: width }, (_, i) => i).filter((i) => rows.some((r) => r[i]));
     if (!cols.length) return;
     out.push({ type: 'table', rows: rows.map((r) => cols.map((i) => r[i])) });
@@ -225,11 +190,25 @@ export function gridBlocks(grid: readonly (readonly string[])[], dropped: Set<st
   return out;
 }
 
-function done(blocks: DocBlock[], warnings: string[], dropped: Set<string>, sheetCount: number, max?: number): SheetExtractResult {
-  const warns = [...(dropped.size ? [SHEET_WARNING_TEXT.person([...dropped])] : []), ...warnings];
+/**
+ * 시트마다의 격자 → 문단 · 표. 사람 칸은 시트 전체에서 빼고, 뺀 이름이 다른 칸 · 다른 시트 · 시트 이름에 또 있으면 그것도 뺀다.
+ * 시트 이름은 글이 있는 시트가 둘 이상일 때만 제목으로.
+ */
+function build(sheets: readonly { name: string; grid: string[][] }[], warnings: string[], unread: readonly string[], max?: number): SheetExtractResult {
+  const cut: PeopleCut = newCut();
+  const cleaned = sheets.map((s) => ({ name: s.name, grid: s.grid.map((r) => [...r]), out: cutPeople(s.grid, cut) }));
+  // 빈 줄(덩어리 나눔)은 원래 빈 줄만: 칸을 모두 뺀 줄은 표를 가르지 않는다
+  const made = cleaned
+    .map((s) => ({
+      name: looksName(s.name) || hasCutName(s.name, cut) ? '' : s.name,
+      blocks: gridBlocks(s.out.map((r) => r.map((c) => (hasCutName(c, cut) ? '' : c))).filter((r, i) => r.some(Boolean) || !s.grid[i].some(Boolean))),
+    }))
+    .filter((m) => m.blocks.length);
+  const blocks = made.flatMap((m) => (made.length > 1 && m.name ? [{ type: 'heading', level: 2, text: normalizeParagraphText(m.name) } as DocBlock, ...m.blocks] : m.blocks));
+  const warns = [...(cut.dropped.size ? [SHEET_WARNING_TEXT.person([...cut.dropped])] : []), ...(unread.length ? [SHEET_WARNING_TEXT.unread(unread)] : []), ...warnings];
   const r = finishBlocks(blocks, warns, max);
-  if (!r.ok) return fail(dropped.size ? 'only_person' : 'empty_document');
-  return { ok: true, blocks: r.blocks, stats: { ...r.stats, sheetCount }, text: r.text, warnings: r.warnings };
+  if (!r.ok) return fail(cut.dropped.size ? 'only_person' : unread.length ? 'only_unread' : 'empty_document');
+  return { ok: true, blocks: r.blocks, stats: { ...r.stats, sheetCount: made.length }, text: r.text, warnings: r.warnings };
 }
 
 // ── CSV ──────────────────────────────────────────────
@@ -296,6 +275,8 @@ interface Book {
   cells: number;
   deadline: number;
   hidden: Set<string>;
+  /** 값을 읽지 못한 칸 자리(A1 …) */
+  unread: string[];
 }
 
 function sheetGrid(root: XmlNode, book: Book): string[][] {
@@ -327,6 +308,8 @@ function sheetGrid(root: XmlNode, book: Book): string[][] {
         else if (t === 'd') text = v;
         else if (t === 'n') text = cellNumberText(v, book.formats[Number(c.attrs.s ?? 0)] ?? '', book.date1904);
         text = normalizeParagraphText(text);
+        // 계산식인데 저장된 값이 아예 없거나(값이 빈 글이면 <v> 는 있다) 오류 칸: 말없이 비우지 않는다
+        if (!text && !hide && !colHidden(k) && (t === 'e' || (firstChild(c, 'f') && !firstChild(c, 'v')))) book.unread.push(c.attrs.r || `${r + 1}번째 줄`);
         if (!text) continue;
         if (++book.cells > SHEET_LIMITS.cells) throw new SheetFail('too_complex');
         if (hide) book.hidden.add('줄');
@@ -344,6 +327,14 @@ function sheetGrid(root: XmlNode, book: Book): string[][] {
     if (!text) continue;
     // 다른 칸이 있는 줄에만(합친 칸 하나로 된 큰 제목이 줄 수만큼 되풀이되지 않게)
     for (const [i, row] of rows) if (i > a[0] && i <= b[0] && row.size && !row.has(a[1])) row.set(a[1], text);
+  }
+  // 가로로 합친 이름 머리는 덮은 열 모두에 적는다(그 아래 값이 머리 없는 열로 남지 않게)
+  for (const m of childElements(root, 'mergeCells').flatMap((x) => childElements(x, 'mergeCell'))) {
+    const [a, b] = (m.attrs.ref ?? '').split(':').map(cellAt);
+    if (!a || !b || b[1] <= a[1]) continue;
+    const text = rows.get(a[0])?.get(a[1]) ?? '';
+    if (!isPersonHead(text)) continue;
+    for (let i = a[0]; i <= Math.min(b[0], a[0] + 50); i++) for (let k = a[1] + 1; k <= Math.min(b[1], a[1] + 50); k++) if (rows.get(i)?.size && !rows.get(i)?.has(k)) rows.get(i)?.set(k, text);
   }
   const keys = [...rows.keys()].sort((x, y) => x - y);
   const cols = [...new Set(keys.flatMap((i) => [...(rows.get(i) as Map<number, string>).keys()]))].sort((x, y) => x - y);
@@ -391,9 +382,9 @@ async function readXlsx(bytes: Uint8Array, o: DocExtractOptions): Promise<SheetE
     cells: 0,
     deadline: Date.now() + SHEET_LIMITS.millis,
     hidden: new Set(),
+    unread: [],
   };
-  const dropped = new Set<string>();
-  const made: { name: string; blocks: DocBlock[] }[] = [];
+  const grids: { name: string; grid: string[][] }[] = [];
   const sheets = childElements(wb, 'sheets').flatMap((x) => childElements(x, 'sheet'));
   if (sheets.length > SHEET_LIMITS.sheets) throw new SheetFail('too_complex');
   for (const s of sheets) {
@@ -406,17 +397,14 @@ async function readXlsx(bytes: Uint8Array, o: DocExtractOptions): Promise<SheetE
     if (!target || /chartsheets\//i.test(target)) continue;
     const root = await read(target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`);
     if (!root) continue;
-    const blocks = gridBlocks(sheetGrid(root, book), dropped);
-    if (blocks.length) made.push({ name: s.attrs.name ?? '', blocks });
+    grids.push({ name: s.attrs.name ?? '', grid: sheetGrid(root, book) });
   }
-  // 시트가 둘 이상일 때만 시트 이름을 제목으로
-  const blocks = made.flatMap((m) => (made.length > 1 && m.name ? [{ type: 'heading', level: 2, text: normalizeParagraphText(m.name) } as DocBlock, ...m.blocks] : m.blocks));
   const skipped = [has(/^xl\/media\/./) ? '그림' : '', has(/^xl\/charts\/chart/) ? '차트' : '', has(/^xl\/(?:comments\d*\.xml|comments\/|threadedcomments\/)/) ? '메모' : ''].filter(Boolean);
   const warnings = [
     ...(book.hidden.size ? [SHEET_WARNING_TEXT.hidden(['시트', '줄', '열'].filter((x) => book.hidden.has(x)))] : []),
     ...(skipped.length ? [SHEET_WARNING_TEXT.skipped(skipped)] : []),
   ];
-  return done(blocks, warnings, dropped, made.length, o.maxOutputChars);
+  return build(grids, warnings, book.unread, o.maxOutputChars);
 }
 
 /** 엑셀 · CSV 바이트에서 문단 · 표를 뽑는다. 이름이 아니라 앞머리로 고른다(엑셀이 아닌 ZIP 은 not_sheet) */
@@ -429,8 +417,7 @@ export async function extractSheet(input: ArrayBuffer | Uint8Array, options: Doc
     if (hasPrefix(bytes, [0x50, 0x4b])) return await readXlsx(bytes, options);
     const t = decodeText(bytes);
     if (!t.ok) return fail(t.code === 'empty' ? 'empty_document' : t.code === 'binary' ? 'not_sheet' : 'encoding');
-    const dropped = new Set<string>();
-    return done(gridBlocks(parseCsv(t.text), dropped), [], dropped, 1, options.maxOutputChars);
+    return build([{ name: '', grid: parseCsv(t.text) }], [], [], options.maxOutputChars);
   } catch (err) {
     if (err instanceof SheetFail) return fail(err.code);
     if (err instanceof DocFail) return fail(err.code === 'xml_too_large' ? 'too_large' : err.code === 'unsupported_browser' ? 'unsupported_browser' : 'corrupt');

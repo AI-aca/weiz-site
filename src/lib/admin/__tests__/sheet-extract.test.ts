@@ -4,7 +4,8 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SHEET_ERROR_TEXT, SHEET_WARNING_TEXT, cellNumberText, extractSheet, isPersonHead } from '../sheet-extract.ts';
+import { SHEET_ERROR_TEXT, SHEET_WARNING_TEXT, cellNumberText, extractSheet } from '../sheet-extract.ts';
+import { isPersonHead } from '../sheet-people.ts';
 import { readClassTable } from '../make-from-classes.ts';
 import { enc } from './hwp-fixtures.ts';
 import { inlineRow, sheetFile } from './sheet-fixtures.ts';
@@ -72,6 +73,7 @@ test('.xlsx: 숨긴 시트 · 줄 · 열은 읽지 않고 알린다(숨긴 연�
     sheetFile([
       { name: '보임', cols: '<cols><col min="3" max="3" hidden="1"/></cols>', rows: [inlineRow(1, ['반', '시간', '숨긴열']), inlineRow(2, ['숨긴줄', '숨긴줄'], 'hidden="1"'), inlineRow(3, ['기초반', '17:00', '숨긴열'])] },
       { name: '숨김', state: 'hidden', rows: [inlineRow(1, ['숨긴시트'])] },
+      { name: '매우', state: 'veryHidden', rows: [inlineRow(1, ['숨긴시트 둘'])] },
     ]),
   );
   assert.doesNotMatch(r.text, /숨긴|숨김/);
@@ -91,11 +93,92 @@ test('학생 이름 · 연락처 열은 빼고 알린다. 반 이름 · 대상 �
   const keep = await ok(enc.encode('일시,2월 14일\n대상,학부모\n연락처,02-0000-0000\n장소,[가짜] 3층'));
   for (const w of ['대상 | 학부모', '연락처 | 02-0000-0000', '장소 | [가짜] 3층']) assert.ok(keep.text.includes(w), w);
   assert.deepEqual(keep.warnings, []);
-  for (const w of ['이름', '성 명', '학생 이름', '보호자 연락처', '전화번호', '생년월일']) assert.ok(isPersonHead(w), w);
+  for (const w of ['이름', '성 명', '학생 이름', '보호자 연락처', '전화번호', '생년월일', '비상연락처', '성명(학년)']) assert.ok(isPersonHead(w), w);
   for (const w of ['반 이름', '과목', '강사', '센터 연락처', '학년', '학교', '문의 전화', '모집']) assert.ok(!isPersonHead(w), w);
   // 이름만 있는 명단은 아예 넣지 않는다
   const only = await extractSheet(enc.encode('이름,연락처\n[가짜]갑돌,[가짜]번호'));
   assert.ok(!only.ok && only.code === 'only_person');
+});
+
+/** 지어낸 이름(어느 파일에서도 가져오지 않음) */
+const KIDS = ['박다솜', '최도담', '이가온', '정마루'];
+const KID = new RegExp(KIDS.join('|'));
+const csv = (rows: readonly (readonly string[])[]) => enc.encode(rows.map((r) => r.join(',')).join('\n'));
+/** "뺐습니다"라고 했으면 보내는 글 · 블록 어디에도 이름이 없어야 한다 */
+async function noKid(name: string, b: Uint8Array, keep: readonly string[] = []) {
+  const r = await extractSheet(b);
+  if (!r.ok) {
+    assert.equal(r.code, 'only_person', name);
+    assert.deepEqual(keep, [], name);
+    return;
+  }
+  assert.doesNotMatch(JSON.stringify(r.blocks) + r.text, KID, name);
+  assert.match(r.warnings.join(), /뺐습니다/, name);
+  for (const w of keep) assert.ok(r.text.includes(w), `${name}: ${w} 없음 — ${r.text}`);
+}
+
+test('이름이 첫 열인 명단: 두 줄 합친 머리 · 되풀이 머리 · 빈 줄로 나뉜 명단에서도 이름이 남지 않는다(PR 355 채점 −6)', async () => {
+  await noKid(
+    '두 줄로 합친 머리',
+    sheetFile([{ name: 's', merges: ['A1:A2', 'B1:C1'], rows: [inlineRow(1, ['이름', '수업']), inlineRow(2, ['', '학교', '시간']), inlineRow(3, [KIDS[0], '[가짜]초', '17:00']), inlineRow(4, [KIDS[1], '[가짜]초', '18:00'])] }]),
+    ['학교', '17:00', '18:00'],
+  );
+  await noKid('반마다 되풀이하는 머리', csv([['이름', '학년'], [KIDS[0], '초5'], ['이름', '학년'], [KIDS[1], '초6']]), ['초5', '초6']);
+  await noKid('빈 줄로 나뉜 명단', csv([['이름', '학년'], [KIDS[0], '초5'], [''], [KIDS[1], '초6'], [''], ['', ''], [KIDS[2], '중1']]), ['초5', '초6', '중1']);
+  await noKid('첫 열이 아닌 이름 · 빈 줄', csv([['번호', '이름', '학년'], ['1', KIDS[0], '초5'], [''], ['2', KIDS[1], '초6']]), ['번호', '초6']);
+  await noKid('가로로 합친 머리', sheetFile([{ name: 's', merges: ['A1:B1'], rows: [inlineRow(1, ['학생 이름', '', '학년']), inlineRow(2, ['1', KIDS[0], '초5'])] }]), ['초5']);
+  await noKid('머리 칸이 빈 오른쪽 열', csv([['이름', '', '학년'], ['1', KIDS[0], '초5']]), ['초5']);
+});
+
+test('오른쪽 머리에 연도 · 숫자가 있어도, 머리 말이 달라도 이름 열을 뺀다(PR 355 채점 −2)', async () => {
+  await noKid('연도가 든 오른쪽 머리', csv([['번호', '이름', '2026학년도 학년'], ['1', KIDS[0], '초5']]), ['2026학년도 학년', '초5']);
+  await noKid('연도로 시작하는 낯선 머리', csv([['이름', '2026 겨울특강'], [KIDS[0], '초5']]));
+  for (const h of ['이름(한글)', '성명(학년)', '(필수) 이름', '이름/연락처', '상담 학생 이름', 'Name']) await noKid(h, csv([['번호', h, '학년'], ['1', KIDS[0], '초5']]), ['초5']);
+  for (const h of ['비상연락처', '부모님 연락처', 'HP', '모 핸드폰', '이메일(보호자)']) {
+    const r = await ok(csv([['번호', h, '학년'], ['1', '[가짜]사람번호', '초5']]));
+    assert.doesNotMatch(r.text, /사람번호/, h);
+  }
+  await noKid('이름 한 열뿐', csv([['이름'], [KIDS[0]], [KIDS[1]]]));
+  await noKid('머리 없는 이름 열', csv(KIDS.map((k, i) => [String(i + 1), k, '초5'])), ['초5']);
+  await noKid('낯선 머리의 이름 열', csv([['번호', '겨울특강 신청', '학년'], ...KIDS.map((k, i) => [String(i + 1), k, '초5'])]), ['초5']);
+  await noKid('옆으로 누운 명단', csv([['이름', ...KIDS], ['학년', '초5', '초6', '중1', '중2']]), ['초6']);
+  await noKid('머리인지 신청서인지 모르면 줄과 열을 모두', csv([['이름', KIDS[0]], ['좋아하는 것', '[가짜]블록']]));
+  await noKid('한 칸에 적은 이름', csv([[`학생 이름: ${KIDS[0]}`], ['과목', '수학']]), ['수학']);
+  await noKid('다른 칸에 또 적힌 이름', csv([['이름', '메모'], [KIDS[0], '결석'], [KIDS[1], `${KIDS[0]} 친구`]]), ['결석']);
+  await noKid(
+    '다른 시트 · 시트 이름에 또 적힌 이름',
+    sheetFile([
+      { name: KIDS[0], rows: [inlineRow(1, ['과목', '요일']), inlineRow(2, ['수학', '화'])] },
+      { name: '명단', rows: [inlineRow(1, ['이름', '학년']), inlineRow(2, [KIDS[0], '초5'])] },
+    ]),
+    ['수학', '초5', '## 명단'],
+  );
+});
+
+test('이름 열을 뺀 뒤 다른 뜻의 새 표가 나오면 그 표는 읽는다 · 강사 · 명 수 · 반 이름은 그대로', async () => {
+  await noKid('명단 아래 시간표', csv([['이름', '학년'], [KIDS[0], '초5'], [''], ['과목', '요일'], ['수학', '화']]), ['과목 | 요일', '수학 | 화']);
+  for (const rows of [
+    [['반 이름', '강사', '요일'], ['[가짜]기초', '김하늘', '화'], ['[가짜]심화', '이바다', '목'], ['[가짜]실전', '박구름', '토']],
+    [['날짜', '학생', '학부모'], ['1월 5일', '12', '30명']],
+    [['대상', '학생 · 학부모'], ['장소', '[가짜] 3층']],
+    [['반', '시간'], ['기초반', '17:00'], ['심화반', '18:00'], ['이론반', '19:00']],
+  ]) {
+    const r = await ok(csv(rows));
+    for (const w of rows.flat()) assert.ok(r.text.includes(w), `${w} 없음 — ${r.text}`);
+    assert.deepEqual(r.warnings, []);
+  }
+});
+
+test('저장된 값이 없는 계산식 칸 · 오류 칸은 자리와 함께 알린다. 빈 글이 나온 계산식 · 숨긴 칸은 세지 않는다(PR 355 채점 −1)', async () => {
+  const f = (row: number, cells: string) => `<row r="${row}">${cells}</row>`;
+  const r = await ok(
+    sheetFile([{ name: 's', cols: '<cols><col min="5" max="5" hidden="1"/></cols>', rows: [inlineRow(1, ['과목', '금액']), f(2, '<c r="A2" t="inlineStr"><is><t>수학</t></is></c><c r="B2"><f>1+1</f></c><c r="E2"><f>1</f></c>'), f(3, '<c r="A3" t="inlineStr"><is><t>과학</t></is></c><c r="B3" t="e"><f>1/0</f><v>#DIV/0!</v></c><c r="C3" t="str"><f>""</f><v></v></c>'), f(4, '<c r="A4" t="inlineStr"><is><t>합계</t></is></c><c r="B4"><f>2+3</f><v>5</v></c>')] }]),
+  );
+  assert.match(r.warnings.join(), /값을 읽지 못한 칸 2개는 비워 두었습니다\(B2, B3\)/);
+  assert.equal(r.warnings.length, 1);
+  assert.match(r.text, /합계 \| 5/);
+  const none = await extractSheet(sheetFile([{ name: 's', rows: [f(1, '<c r="A1"><f>1</f></c>')] }]));
+  assert.ok(!none.ok && none.code === 'only_unread');
 });
 
 test('세로로 합친 칸은 합친 줄마다 같은 글 — 프로그램 반 읽기까지 이어진다', async () => {
