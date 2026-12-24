@@ -1,7 +1,7 @@
 /**
  * 예약 내용 고치기 · 관리자 직접 예약 넣기(전화 · 방문 예약) 규칙 — 예약함(./screens/inbox-edit.ts 가 화면).
  *
- * DB: supabase/inquiry-admin-edit.sql(묶음 IE — 운영 적용됨). 함수 inquiry_admin_ready · inquiry_admin_update · inquiry_admin_create.
+ * DB: supabase/inquiry-admin-edit.sql(묶음 IE — 운영 미적용). 함수 inquiry_admin_ready · inquiry_admin_update · inquiry_admin_create.
  *   묶음이 없는 DB(함수 없음 PGRST202)면 화면은 새 단추 둘만 "준비 중"으로 막고 나머지는 지금처럼.
  * 권한: 화면은 맡은 센터(managesCenter — 묶음 MC 의 더 맡은 센터 포함) 예약에만 단추를 보이고, 마지막 판정은 DB(can_manage · RLS)가 한다.
  * 입력 규칙은 방문자 예약 양식과 같다(../booking.ts validateInquiry · ../booking-more.ts bookingErrors — 칸 · 학년 · 희망 시간 · 일요일 · 센터 정기 휴무일).

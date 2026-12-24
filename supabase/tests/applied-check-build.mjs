@@ -165,11 +165,8 @@ export const ACTUAL = `
   union all
   select '확장', x.extname, 'on', x.extversion from pg_extension x where x.extname = 'pg_cron'`;
 
-/** 기본값 그대로인 권한은 표식으로 삼지 않는다(묶음이 정한 것이 아니라 Supabase 새 프로젝트 설정) */
-const defaultAcl = (kind, val) => {
-  if (kind === '함수 권한') return val === 'PUBLIC:EXECUTE anon:EXECUTE authenticated:EXECUTE';
-  return kind === '표 권한' && val.split(' ').length === 14;
-};
+/** 기본값 그대로인 표 권한은 표식으로 삼지 않는다(묶음이 정한 것이 아니라 Supabase 새 프로젝트 설정). 함수 실행 권한은 기본값이어도 견준다 — can_manage · is_owner 가 막히면 모든 권한 판정이 멈춘다 */
+const defaultAcl = (kind, val) => kind === '표 권한' && val.split(' ').length === 14;
 
 export async function snapshot(db) {
   const { rows } = await db.query(`select kind, name, left(md5(val), 12) as h, val, shown from (${ACTUAL}) a`);
@@ -239,8 +236,7 @@ export async function buildMarks() {
     now = next;
   }
   // loose 묶음은 넣는 차례를 모른다 — 앞에서부터 · 뒤에서부터 · 하나만 넣어 보고 나온 모양을 모두 받아들인다
-  // (여러 센터 MC 는 예약 고치기 IE 보다 먼저여야 들어간다 — 뒤에서부터도 MC 만 맨 앞)
-  for (const order of [pending, [pending[0], ...pending.slice(1).reverse()], ...pending.map((i) => [i])]) {
+  for (const order of [pending, [...pending].reverse(), ...pending.map((i) => [i])]) {
     await db.exec('begin');
     let at = now;
     for (const i of order) {

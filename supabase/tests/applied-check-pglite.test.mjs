@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
-import { BUNDLES, NOT_BUNDLE, OUT, apply, buildSql, newDb } from './applied-check-build.mjs';
+import { BUNDLES, NOT_BUNDLE, OUT, apply, buildSql, changed, newDb, snapshot } from './applied-check-build.mjs';
 
 const sql = readFileSync(OUT, 'utf8').replace(/\r\n/g, '\n');
 /** 넣은 차례를 아는 것 · 모르는 것(자동 삭제 빼고) */
@@ -83,12 +83,10 @@ describe('운영 적용 점검 SQL', () => {
 
   test('묶음을 모두 넣으면 → 모두 있음(넣는 차례를 바꿔도 · search_path 가 달라도)', async () => {
     assert.deepEqual(notFull(await inDb([...ON, ...OFF])), NONE);
-    const [mc, ...rest] = OFF;
-    assert.equal(mc, 'multi-center');
-    const r = await inDb([...ON, mc, ...rest.reverse()], '', 'pg_catalog');
+    const r = await inDb([...ON, ...[...OFF].reverse()], '', 'pg_catalog');
     assert.deepEqual(notFull(r), NONE);
     for (const k of ['정책', '함수', '트리거']) assert.equal(r.stray(k).count, '0', r.stray(k).text);
-    assert.match((await inDb(ON)).of(mc).same, /★ 다름/, '기록(적용됨)과 다르다고 알려야 합니다');
+    assert.match((await inDb(ON)).of('multi-center').same, /★ 다름/, '기록(적용됨)과 다르다고 알려야 합니다');
   });
 
   describe('묶음 하나를 빼면 그 묶음만 없음', () => {
@@ -199,7 +197,70 @@ describe('운영 적용 점검 SQL', () => {
     assert.equal(r.of('google-auth').verdict, '모두 있음', r.of('google-auth').text);
   });
 
-  test('넣는 차례: 여러 센터 MC 는 예약 고치기 IE 보다 먼저여야 한다(뒤에 넣으면 아무것도 바꾸지 않고 멈춤)', async () => {
-    await assert.rejects(inDb([...ON, 'inquiry-admin-edit', 'multi-center']), /multi-center\.sql: 알려진 모양과 다릅니다: 함수 inquiries_entry_stamp/);
+  test('함수 실행 권한이 바뀌면 잡는다: 어느 함수든 회수하면 모두 있음이 아니다', async () => {
+    const blocked = await inDb(RECORDED, 'revoke execute on function public.can_manage(text) from public, anon, authenticated');
+    assert.equal(blocked.of('schema').verdict, '일부만');
+    assert.match(blocked.of('schema').text, /함수 권한 can_manage\(text\)\(다름\)/);
+    const fns = await (async () => {
+      await db.exec('begin');
+      try {
+        for (const id of RECORDED) await apply(db, id);
+        const { rows } = await db.query(`select oid::regprocedure::text as f, has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute') as open
+          from pg_proc where pronamespace = 'public'::regnamespace`);
+        const missed = [];
+        for (const { f, open } of rows) {
+          await db.exec('savepoint s');
+          await db.exec(open ? `revoke execute on function ${f} from public, anon, authenticated` : `grant execute on function ${f} to anon`);
+          if (!Object.keys(notFull(await check(db))).some((id) => RECORDED.includes(id))) missed.push(f);
+          await db.exec('rollback to savepoint s');
+        }
+        return { n: rows.length, open: rows.filter((r) => r.open).length, missed };
+      } finally {
+        await db.exec('rollback');
+      }
+    })();
+    assert.ok(fns.n > 70 && fns.open >= 10, JSON.stringify(fns));
+    assert.deepEqual(fns.missed, [], '실행 권한을 바꿔도 모두 있음으로 나온 함수');
+  });
+
+  test('다시 넣기: 운영처럼 모두 들어간 DB 에서 머리말의 차례대로 하면 모양 · 자료가 처음과 같다', async () => {
+    await db.exec('begin');
+    try {
+      for (const id of RECORDED) await apply(db, id);
+      // 더 맡은 센터가 있는 가짜 센터 관리자 · 관리자가 넣은 가짜 예약(동의 방법 '구두')
+      const uid = '00000000-0000-0000-0000-0000000000a1';
+      await db.exec(`insert into auth.users (id, email) values ('${uid}', 'gajja@example.test');
+        insert into public.admins (id, name, role, center_id) values ('${uid}', '가짜 실장', 'manager', (select id from public.centers order by sort_order limit 1));
+        insert into public.admin_centers (admin_id, center_id) select '${uid}', id from public.centers order by sort_order offset 1 limit 1;
+        alter table public.inquiries disable trigger user;
+        insert into public.inquiries (center_id, kind, student_name, grade, parent_phone, privacy_agreed, entered_by, entered_by_name, privacy_method)
+          select id, 'consult', '가짜 학생', '중1', '01000000000', true, '${uid}', '가짜 실장', 'verbal' from public.centers order by sort_order limit 1;
+        alter table public.inquiries enable trigger user;`);
+      const data = async () => (await db.query('select (select jsonb_agg(to_jsonb(i)) from public.inquiries i) as i, (select jsonb_agg(to_jsonb(c)) from public.admin_centers c) as c')).rows[0];
+      const before = await snapshot(db);
+      const rows = await data();
+      assert.equal(rows.i[0].privacy_method, 'verbal');
+      assert.equal(rows.c.length, 1);
+      for (const [first, later] of [['google-auth', 'multi-center'], ['seats-export', 'inquiry-admin-edit'], ['edit-requests', 'photo-guard-notice'], ['event-notice-update', 'events-target']]) {
+        assert.match(sql, new RegExp(`^--.*${first}\\.sql → ${later}\\.sql`, 'm'), '머리말에 적은 차례');
+        await apply(db, first);
+        assert.equal((await check(db)).of(later).verdict, '일부만', `${first} 를 다시 돌린 뒤에는 ${later} 가 되돌아간 것이 보여야 한다`);
+        await apply(db, later);
+        assert.deepEqual(changed(before, await snapshot(db)), [], `${first} → ${later}`);
+        assert.deepEqual(await data(), rows, `${first} → ${later} 뒤 자료`);
+        assert.equal((await check(db)).list[0].verdict, '기록과 모두 같음');
+      }
+      await apply(db, 'posts');
+      assert.match((await check(db)).of('review-flow').text, /표 권한 posts\(/, 'posts.sql 을 다시 돌린 것이 보여야 한다');
+    } finally {
+      await db.exec('rollback');
+    }
+  });
+
+  test('넣는 차례: 여러 센터 MC 와 예약 고치기 IE 는 어느 쪽이 먼저여도 모두 있음', async () => {
+    for (const pair of [['multi-center', 'inquiry-admin-edit'], ['inquiry-admin-edit', 'multi-center']]) {
+      const r = await inDb([...ON, ...pair]);
+      for (const id of pair) assert.equal(r.of(id).verdict, '모두 있음', `${pair.join(' → ')}: ${r.of(id).text}`);
+    }
   });
 });

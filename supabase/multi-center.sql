@@ -28,7 +28,8 @@
 -- 적용 전 확인(이 파일 첫 블록이 스스로 본다 — 하나라도 다르면 아무것도 바꾸지 않고 55000 으로 멈춘다):
 --   * can_manage(text) 본문 md5 가 묶음 GA 값 a3b4e63ebeb8f17044ea70895a9fd8f6 또는 이 묶음 값 fd5cda67a8baee2af76560e192106c88
 --   * ai_run_begin(14개 인자) 본문 md5 가 묶음 GA-5 값 738ecb92fafb9c70f75458eb69d9c171 또는 이 묶음 값 fe78bcbb66b2a5ad0c0925a001cc2bd5
---   * admins 를 읽으면서 center_id 를 쓰는 함수가 알려진 것뿐(can_manage · ai_run_begin · admin_centers_set · audit_log_write · audit_row_change · audit_result_entries)
+--   * admins 를 읽으면서 center_id 를 쓰는 함수가 알려진 것뿐(can_manage · ai_run_begin · admin_centers_set · audit_log_write · audit_row_change · audit_result_entries ·
+--     묶음 IE 의 inquiries_entry_stamp — 관리자 이름만 읽고 센터 판정은 can_manage 를 부르므로 이 묶음이 바꿀 것이 없다)
 --   * admins 를 직접 읽는 정책이 ai_limits_read(센터 판정 없음) · admin_centers_read 뿐
 --   md5 = md5(replace(pg_get_functiondef(oid), E'\r', '')) — 2026-12-18 PGlite(PostgreSQL 17)에서 저장소 원본(schema.sql · ai-write.sql · ai-extract.sql · google-auth.sql) 위에서 잼.
 --   읽기 전용 확인 구문(적용 전에 총괄이 운영 DB 에서 — 위 값과 같아야 적용):
@@ -49,7 +50,8 @@
 --   "MULTI_CENTER_TEST total=… mismatches=0" 한 줄. PGlite 자동 시험: supabase/tests/multi-center-pglite.test.mjs · 본문 같음: multi-center-sql.test.mjs.
 -- 되돌리기: supabase/multi-center-revert.sql(여러 센터가 정해진 사람이 있으면 멈춘다 — 그 파일 머리말).
 -- 주의: 이 묶음 뒤에 google-auth.sql(묶음 GA)을 다시 실행하면 can_manage · ai_run_begin 이 한 센터 모양으로 돌아간다
---   (더 맡은 센터가 안 보이는 쪽 — 남의 센터가 보이지는 않는다). 그때는 이 파일을 다시 실행한다.
+--   (더 맡은 센터가 안 보이는 쪽 — 남의 센터가 보이지는 않는다). 그때는 이 파일을 다시 실행한다
+--   (묶음 IE 가 이미 있어도 된다 — 더 맡은 센터 줄 · 예약 자료는 그대로. 시험: applied-check-pglite.test.mjs "다시 넣기").
 -- =====================================================================
 begin;
 set local lock_timeout = '5s';
@@ -77,7 +79,7 @@ begin
   for r in
     select p.proname from pg_proc p
      where p.pronamespace = 'public'::regnamespace and p.prosrc ~ 'admins' and p.prosrc ~ 'center_id'
-       and p.proname not in ('can_manage', 'ai_run_begin', 'admin_centers_set', 'audit_log_write', 'audit_row_change', 'audit_result_entries')
+       and p.proname not in ('can_manage', 'ai_run_begin', 'admin_centers_set', 'audit_log_write', 'audit_row_change', 'audit_result_entries', 'inquiries_entry_stamp')
   loop
     v_bad := v_bad || format(' 함수 %s(admins · center_id 를 읽음)', r.proname);
   end loop;

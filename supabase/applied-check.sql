@@ -11,11 +11,15 @@
 --   3 자세히   "일부만"인 묶음에서 없거나 다른 것 하나하나(60줄까지) · 저장소에 없는 정책의 조건 글
 -- 상태 말: 없음 = 그 이름이 없다 · 옛 판 = 앞 묶음이 만든 모양 그대로다 · 다름 = 이름은 있는데 저장소의 어느 판과도 다르다 · 남음 = 이 묶음이 지웠어야 할 옛 것이 있다
 --   뒤 묶음이 다시 바꾼 것은 세지 않는다. 글을 견줄 때 빈칸 · 줄바꿈 · 함수 본문의 주석은 보지 않는다.
--- 보지 않는 것: 표에 든 자료(센터 값 · AI 상한 숫자 등) · 서버 함수(Edge Functions) · 관리 화면 설정 · service_role 권한 · pg_cron 작업 목록
+-- 보지 않는 것: 표에 든 자료(센터 값 · AI 상한 숫자 등) · 서버 함수(Edge Functions) · 관리 화면 설정 · service_role 권한 · 순번(sequence) 권한 · 사진 목록 표(storage.objects)의 줄 단위 보안이 켜졌는지 · pg_cron 작업 목록
 -- 주의: "다름"은 틀렸다는 뜻이 아니다. 조건 글은 DB 판(버전)이 풀어 쓴 것이라 뜻이 같아도 글자가 다를 수 있다 — 3 자세히의 글을 눈으로 견준다.
 -- "없음"인 묶음을 넣을 때의 차례(가짜 DB 에서 하나씩 빼고 · 바꿔 넣어 확인):
---   여러 센터 MC → 예약 고치기 IE. 거꾸로 하면 MC 가 "알려진 모양과 다릅니다"로 멈춘다(바뀌는 것 없음). IE 는 정원 SX, 사진 가림 PG 는 수정 요청 ER 이 먼저.
---   앞 묶음을 다시 돌리면 뒤 묶음이 되돌아간다: GA → MC · SX → IE · ER → PG · 설명회 5G → ET · posts.sql → 방문자 칸 권한. 다시 돌렸으면 뒤 묶음도 다시 넣는다
+--   여러 센터 MC 는 구글 로그인 GA, 예약 고치기 IE 는 정원 SX, 사진 가림 PG 는 수정 요청 ER 이 먼저. MC 와 IE 는 어느 쪽이 먼저여도 된다.
+-- 앞 묶음을 다시 돌리면 뒤 묶음이 바꾼 함수가 옛 모양으로 돌아간다. 바로 이어서 뒤 묶음을 다시 넣는다(운영처럼 모두 들어간 가짜 DB 에서 네 쌍을 그대로 해 보아
+--   모양과 자료가 처음과 같음을 확인 — 되돌림 파일은 쓰지 않는다. IE 되돌림은 예약의 "직접 넣은 관리자 · 동의 방법" 칸을 지운다):
+--     google-auth.sql → multi-center.sql   (그 사이 더 맡은 센터가 안 보인다)
+--     seats-export.sql → inquiry-admin-edit.sql   ·   edit-requests.sql → photo-guard-notice.sql   ·   event-notice-update.sql → events-target.sql
+--   posts.sql 은 다시 돌리지 않는다(방문자가 글 표의 모든 칸을 읽게 된다 — 이 점검에서는 확인 흐름의 "표 권한 posts"로 나온다).
 -- 시험: node --test supabase/tests/applied-check-pglite.test.mjs
 -- =====================================================================
 with bundle(no, name, file, record) as (values
@@ -45,7 +49,8 @@ with bundle(no, name, file, record) as (values
   (24, '우수자 명단 HR', 'honor-roster-guard.sql', 'on'),
   (25, '사진 가림 PG', 'photo-guard-notice.sql', 'on'),
   (26, 'W-HUB 받기', 'whub-ingest.sql', 'on'),
-  (27, '예약 자동 삭제', 'inquiries-retention.sql', 'never')
+  (27, '접근 규칙 AG', 'access-guard.sql', 'off'),
+  (28, '예약 자동 삭제', 'inquiries-retention.sql', 'never')
 ),
 -- 표식: 묶음 번호 · 갈래 · 이름 · 모양(글의 md5 앞 12자, null = 이 묶음이 지운 것) · 뒤 묶음도 똑같이 만드는 것인가(1 이면 있어도 이 묶음이 들어갔다는 증거로 세지 않는다)
 mark(no, kind, name, h, shared) as (values
@@ -243,6 +248,8 @@ mark(no, kind, name, h, shared) as (values
   (1,'표','results','60894d9a4f31',0),
   (1,'표','reviews','60894d9a4f31',0),
   (1,'표','timetables','60894d9a4f31',0),
+  (1,'함수 권한','can_manage(text)','6c17b0e1a3d6',1),
+  (1,'함수 권한','is_owner()','6c17b0e1a3d6',1),
   (1,'함수','can_manage(text)','35a8b669d4a3',0),
   (1,'함수','is_owner()','2e9d7aaee308',0),
   (2,'버킷','media','21376807d44a',0),
@@ -283,6 +290,7 @@ mark(no, kind, name, h, shared) as (values
   (3,'트리거','posts.posts_touch','97638c6c7ce4',0),
   (3,'표 권한','posts','d8cfd85476e5',0),
   (3,'표','posts','60894d9a4f31',0),
+  (3,'함수 권한','posts_touch()','6c17b0e1a3d6',0),
   (3,'함수','posts_touch()','fce2298e7122',0),
   (4,'색인','posts_event_uq','49fd1dcc0ff9',0),
   (4,'색인','posts_newsletter_month_uq','948fe8f94466',0),
@@ -369,6 +377,10 @@ mark(no, kind, name, h, shared) as (values
   (4,'표 권한','reviews','b23e83331c78',0),
   (4,'표 권한','timetables','b23e83331c78',0),
   (4,'표','post_sources','60894d9a4f31',0),
+  (4,'함수 권한','events_guard()','6c17b0e1a3d6',1),
+  (4,'함수 권한','posts_guard()','6c17b0e1a3d6',0),
+  (4,'함수 권한','posts_template_lock()','6c17b0e1a3d6',0),
+  (4,'함수 권한','results_guard()','6c17b0e1a3d6',0),
   (4,'함수 권한','same_content(jsonb, jsonb)','77a213704ae3',1),
   (4,'함수','events_guard()','87fffbfb598b',0),
   (4,'함수','posts_guard()','3f55d89c3e9e',0),
@@ -419,6 +431,10 @@ mark(no, kind, name, h, shared) as (values
   (5,'함수 권한','event_notice_create(jsonb, jsonb, text)','77a213704ae3',1),
   (5,'함수 권한','event_notice_delete(bigint)','77a213704ae3',0),
   (5,'함수 권한','event_notice_set_status(bigint, text, text, timestamp with time zone, timestamp with time zone)','77a213704ae3',0),
+  (5,'함수 권한','event_pair_check()','6c17b0e1a3d6',0),
+  (5,'함수 권한','events_touch()','6c17b0e1a3d6',0),
+  (5,'함수 권한','inquiries_event_guard()','6c17b0e1a3d6',1),
+  (5,'함수 권한','posts_event_lock()','6c17b0e1a3d6',0),
   (5,'함수','event_notice_create(jsonb, jsonb, text)','fbc391804a6a',0),
   (5,'함수','event_notice_delete(bigint)','480b003de928',0),
   (5,'함수','event_notice_set_status(bigint, text, text, timestamp with time zone, timestamp with time zone)','aa5abcb48637',0),
@@ -911,9 +927,15 @@ mark(no, kind, name, h, shared) as (values
   (26,'칸','whub_ingest_logs.storage_path','0e3a0ef19449',0),
   (26,'표 권한','whub_ingest_logs','a245e6fedccb',0),
   (26,'표','whub_ingest_logs','60894d9a4f31',0),
-  (27,'함수 권한','inquiries_purge_expired()','a245e6fedccb',0),
-  (27,'함수','inquiries_purge_expired()','19ae79479c3e',0),
-  (27,'확장','pg_cron','any',0)
+  (27,'트리거','centers.centers_access_guard','d19672ec6015',0),
+  (27,'트리거','inquiries.inquiries_access_guard','f554f626043a',0),
+  (27,'함수 권한','centers_access_guard()','a245e6fedccb',0),
+  (27,'함수 권한','inquiries_access_guard()','a245e6fedccb',0),
+  (27,'함수','centers_access_guard()','1b6f03d3883d',0),
+  (27,'함수','inquiries_access_guard()','3dda7e7ae255',0),
+  (28,'함수 권한','inquiries_purge_expired()','a245e6fedccb',0),
+  (28,'함수','inquiries_purge_expired()','19ae79479c3e',0),
+  (28,'확장','pg_cron','any',0)
 ),
 -- 저장소의 정책 조건 글(자세히에서 견주어 보라고)
 policy_text(no, name, want) as (values
