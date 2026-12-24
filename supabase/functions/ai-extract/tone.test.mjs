@@ -41,9 +41,9 @@ test('지시문 [문체]: 옛 "존댓말(합니다 · 습니다)로 짧고 담�
   assert.deepEqual(dropsOf('general_notice', ['가짜 응답입니다. 준비물을 챙겨 주시기 바랍니다.']), [['points.0', 'request_ending']]);
 });
 
-test('판: 지시를 바꿨으니 프롬프트 판 · 설치본 표시를 올린다(12-22-b)', () => {
+test('판: 지시를 바꿨으니 프롬프트 판 · 설치본 표시를 올린다(설치본은 이름 찾기 고침 12-25-a)', () => {
   assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-23-a');
-  assert.equal(BUILD, 'ai-extract-build-2026-12-22-b');
+  assert.equal(BUILD, 'ai-extract-build-2026-12-25-a');
   const r = parseRequest({ center_id: 'songdo', source: 'memo', text: M1 });
   assert.equal(r.ok, true);
   const body = geminiRequestBody(maskSource(r.value), null, { centerName: '송도센터', kindHint: null, today: BASE, thinkingLevel: 'low' });
