@@ -5,6 +5,8 @@
  *   ② 예약 상태를 바꾼 뒤 초점이 그 상태 단추에 남음
  *   ③ 일정 날짜를 잘못 넣음: 칸 아래 요일 · 지난 날짜 알림, 공개 때 한 번 더 묻기(글 만들기 · 일정 창), 날짜를 바로 고치면 묻지 않음
  *   ④ 사진을 잘못 뺌: [되돌리기]로 사진 · 대표 · 본문 자리까지, 저장하면 거둠
+ *   ③-2 오늘 하는 중인 일정은 지났다고 하지 않음 · 오늘 안에서 끝났으면 "지난 시각"   ④-2 뺀 사진마다 [되돌리기] · 걸음을 옮겨도 남음
+ *   ⑤-2 관리자 목록 · 사전 등록 카드에서 고르던 것도 남음
  *   ⑤ 계정 화면: 다른 카드를 처리해도 고르던 센터가 남음 · 초점   ⑥ 대시보드 [수정 요청 보기] 44px
  * 캡처: reports/admin-mock/day-*.png
  */
@@ -241,6 +243,155 @@ export async function adminDayScenarios({ scenario, newPage, ref, base }) {
       const saved = log.filter((l) => l.method === 'PATCH' && l.table === 'posts').at(-1);
       assert.deepEqual(saved?.body.images.map((i) => i.url), [url('a')]);
       assert.equal(await page.locator('[data-photo-undo]:visible').count(), 0, '저장한 뒤에도 [되돌리기]가 있음(파일은 지워짐)');
+      await page.context().close();
+    });
+  }
+
+  for (const width of [360, 1280]) {
+    await scenario(`상황1225 ③-2 ${width}px 오늘 하는 중인 일정: 칸 아래도 공개도 지났다고 하지 않음 · 끝 시각까지 지났으면 "지난 시각" · 일정 고치기 창도 같음`, async () => {
+      const page = await newPage(width);
+      await page.clock.setFixedTime(new Date('2026-12-28T06:00:00Z')); // 한국 15:00
+      const t = bundle();
+      Object.assign(t.events.find((r) => r.id === 'ev-1'), { event_at: '2026-12-28T05:00:00Z', ends_at: '2026-12-28T08:00:00Z', title: '겨울 설명회', location: '3층 강의실', status: 'draft', is_visible: false, published_at: null, body: null });
+      const log = await mock(page, ref, { admin: OWNER, tables: t });
+      await page.goto(`${base}/admin/write/?from=events&template=event_notice`);
+      await page.locator('[data-write-step="info"]').waitFor();
+      const at = page.locator('[data-field="ev_at"]');
+      const end = page.locator('[data-field="ev_end"]');
+      const note = page.locator('[data-event-at-note]');
+      const put = async (loc, v) => {
+        await loc.evaluate((el, value) => {
+          el.value = value;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }, v);
+      };
+      await put(at, '2026-12-28T14:00');
+      await put(end, '17:00');
+      assert.equal(await textOf(note), '2026. 12. 28.(월) 14:00', '하는 중인 일정을 지났다고 함');
+      await put(end, '14:30');
+      assert.equal(await textOf(note), '2026. 12. 28.(월) 14:00 — 이미 지난 시각입니다. 시각을 다시 보세요.');
+      await put(end, '');
+      await put(at, '2026-12-28T15:30');
+      assert.equal(await textOf(note), '2026. 12. 28.(월) 15:30', '오늘 뒤 시각을 지났다고 함');
+      await put(at, '2025-12-28T14:00');
+      await at.scrollIntoViewIfNeeded();
+      assert.match(await textOf(note), /이미 지난 날짜입니다/);
+      // 일정 고치기 창(끝 시각 칸 없음 — 저장된 끝 시각으로 본다)
+      await page.goto(`${base}/admin/events/`);
+      await page.locator('.adm-card', { hasText: '겨울 설명회' }).locator('button[data-row-edit]').click();
+      const dialog = page.locator('dialog[open]');
+      await dialog.waitFor();
+      assert.equal(await textOf(dialog.locator('[data-event-at-note]')), '2026. 12. 28.(월) 14:00', '고치기 창: 하는 중인 일정을 지났다고 함');
+      await checkScreen(page, `하는 중 일정 ${width}`, width);
+      await shot(page, `event-now-${width}`);
+      await dialog.getByLabel('장소').fill('[가짜] 5층');
+      await dialog.getByRole('button', { name: '고쳐서 공개', exact: true }).or(dialog.getByRole('button', { name: '공개', exact: true })).first().click();
+      await page.waitForTimeout(900);
+      const errors = await dialog.locator('.adm-form__error:visible').allTextContents().catch(() => []);
+      assert.ok(!/이미 지났/.test(errors.join(' ')), errors.join(' '));
+      assert.ok(log.some((l) => l.method === 'PATCH' && l.table === 'events') || /\[/.test(errors.join(' ')), `묻지 않았는데 보내지도 않음: ${errors.join(' ')}`);
+      await page.context().close();
+    });
+
+    await scenario(`상황1225 ④-2 ${width}px 사진을 잇달아 뺌: 뺀 사진마다 [되돌리기], [다음] → [이전] 뒤에도 남고, 어느 것부터 되돌려도 차례 · 대표 · 본문 자리 그대로, 저장하면 거둠`, async () => {
+      const page = await newPage(width);
+      const t = bundle();
+      const url = (n) => `${supabaseOrigin()}/storage/v1/object/public/media/songdo/${n}.webp`;
+      const body = '첫 문단\n\n[이미지 1]\n\n둘째 문단\n\n[이미지 2 3]\n\n끝 문단입니다.';
+      const urls = ['a', 'b', 'c'].map(url);
+      Object.assign(t.posts.find((r) => r.id === 11), { title: '방학 안내', body, template: 'general_notice', status: 'draft', published_at: null, images: urls.map((u, i) => ({ url: u, alt: `[가짜] 설명 ${i + 1}` })), cover_url: urls[0], template_data: { photo_checks: urls.map((u) => ({ url: u, faces: 1, boxes: 0, auto: 1, none: false })) } });
+      const log = await mock(page, ref, { admin: MANAGER, tables: t });
+      await page.goto(`${base}/admin/write/?id=11`);
+      const photos = page.locator('[data-photos]');
+      await photos.locator('[data-remove]').nth(2).waitFor();
+      const shown = () => page.locator('[data-field="body"]').evaluate((e) => e.value);
+      const alts = () => photos.locator('[data-alt]').evaluateAll((els) => els.map((e) => e.value));
+      const first = await shown();
+      await photos.locator('[data-remove]').first().click();
+      await photos.locator('[data-remove]').first().click();
+      await settle(page);
+      const undo = photos.locator('[data-photo-undo]');
+      assert.equal(await undo.count(), 2, '뺀 사진마다 [되돌리기]가 있어야 함');
+      assert.deepEqual(await alts(), ['[가짜] 설명 3']);
+      assert.equal(await textOf(photos.locator('[data-photo-removed-help]')), '글을 저장하거나 이 화면을 떠나면 되돌릴 수 없습니다.');
+      await undo.first().scrollIntoViewIfNeeded();
+      await checkScreen(page, `사진 두 장 뺀 뒤 ${width}`, width);
+      const sizes = await undo.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+      assert.ok(sizes.every((x) => x >= 44), sizes.join());
+      await shot(page, `photo-undo-many-${width}`);
+      // 걸음을 옮겼다 돌아와도 남는다
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      for (const step of ['make', 'info']) {
+        await page.getByRole('button', { name: '이전', exact: true }).click();
+        await page.locator(`[data-write-step="${step}"]`).waitFor();
+      }
+      await settle(page);
+      assert.equal(await undo.count(), 2, '걸음을 옮기니 [되돌리기]가 사라짐');
+      await undo.first().click(); // 먼저 뺀 1번부터
+      await settle(page);
+      assert.deepEqual(await alts(), ['[가짜] 설명 1', '[가짜] 설명 3']);
+      assert.equal(await undo.count(), 1);
+      await undo.first().click();
+      await settle(page);
+      assert.deepEqual(await alts(), ['[가짜] 설명 1', '[가짜] 설명 2', '[가짜] 설명 3']);
+      assert.equal(await shown(), first, '본문의 사진 자리가 돌아오지 않음');
+      assert.equal(await photos.locator('.adm-photo').first().locator('[data-cover][aria-pressed="true"]').count(), 1, '대표가 돌아오지 않음');
+      assert.equal(await photos.locator('[data-photo-check="missing"]').count(), 0, '가림 기록이 돌아오지 않음');
+      await photos.locator('[data-remove]').last().click();
+      await page.getByRole('button', { name: '임시저장' }).click();
+      await page.getByText('임시저장했습니다.', { exact: false }).first().waitFor();
+      assert.deepEqual(log.filter((l) => l.method === 'PATCH' && l.table === 'posts').at(-1).body.images.map((i) => i.url), urls.slice(0, 2));
+      assert.equal(await page.locator('[data-photo-undo]').count(), 0, '저장한 뒤에도 [되돌리기]가 있음(파일은 지워짐)');
+      await page.context().close();
+    });
+  }
+
+  for (const multi of [true, false]) {
+    await scenario(`상황1225 ⑤-2 360px 계정(센터 ${multi ? '여러 곳' : '한 곳'}): 관리자 목록 카드 · 사전 등록 고치기에서 고르던 것도 다른 사람을 처리한 뒤 남고, 저장하면 저장한 값으로`, async () => {
+      const page = await newPage(360);
+      const acc = { ...ACCOUNTS.list(), ...(multi ? { multi_center: true } : {}) };
+      const other = { ...acc.admins[1], id: '00000000-0000-4000-8000-0000000000aa', email: 'other@example.test', name: '[가짜] 다른 실장' };
+      acc.admins = [...acc.admins, other];
+      const functions = {
+        list: () => structuredClone(acc),
+        reject_request: (b) => {
+          acc.pending = acc.pending.filter((x) => x.email !== b.email);
+          return { ok: true };
+        },
+        update: (b) => {
+          Object.assign(acc.admins.find((a) => a.id === b.user_id), { role: b.role, center_id: b.center_id, center_ids: b.center_ids });
+          return { ok: true };
+        },
+      };
+      await mock(page, ref, { admin: OWNER, tables: bundle(), functions });
+      await page.goto(`${base}/admin/accounts/`);
+      const mine = page.locator(`[data-admin-card="${MANAGER.email}"]`);
+      const his = page.locator('[data-admin-card="other@example.test"]');
+      const pre = page.locator('[data-pre-card="pre@example.test"]');
+      await mine.waitFor();
+      await mine.getByLabel('권한').selectOption('owner');
+      if (multi) await his.getByLabel('청라센터').check();
+      else await his.getByLabel('소속 센터(센터 관리자만)').selectOption('cheongna');
+      await pre.locator('summary').click();
+      await pre.getByLabel('이름(화면 표시용)').fill('[가짜] 고치던 이름');
+      await page.locator('[data-pending-card="req@example.test"]').getByRole('button', { name: '거절' }).click();
+      await page.locator('[data-pending-card="req@example.test"]').waitFor({ state: 'detached' });
+      await mine.waitFor();
+      await settle(page);
+      assert.equal(await mine.getByLabel('권한').inputValue(), 'owner', '관리자 카드에서 바꾸던 권한이 되돌아감');
+      const picked = () => (multi ? his.getByLabel('청라센터').isChecked() : his.getByLabel('소속 센터(센터 관리자만)').inputValue().then((v) => v === 'cheongna'));
+      assert.equal(await picked(), true, '관리자 카드에서 고르던 센터가 되돌아감');
+      assert.equal(await pre.getByLabel('이름(화면 표시용)').inputValue(), '[가짜] 고치던 이름');
+      assert.equal(await pre.locator('details').evaluate((d) => d.open), true);
+      // 저장한 카드는 저장한 값, 나머지는 고르던 값 그대로
+      await his.getByRole('button', { name: '권한 저장' }).click();
+      await page.getByText('권한을 바꿨습니다.').waitFor();
+      await settle(page);
+      assert.equal(await picked(), true);
+      assert.equal(await mine.getByLabel('권한').inputValue(), 'owner');
+      await checkScreen(page, `계정 고르던 값 ${multi}`, 360);
       await page.context().close();
     });
   }

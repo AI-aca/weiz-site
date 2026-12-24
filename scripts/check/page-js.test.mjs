@@ -61,17 +61,46 @@ test('화면 종류마다 첫 화면 JS 가 상한 안이다', { skip: NO_DIST }
   assert.deepEqual(over, [], '첫 화면 JS 가 늘었습니다. 상한을 올리기 전에 무엇이 더 들어갔는지 찾으세요');
 });
 
+/**
+ * 파일(src 아래 경로) 글에서 lib/posts · posts-data · event-cards 를 부르는 동적 import 자리("파일:줄"). 파일 전체를 보고 주소를 파일 자리에서 풀어 견준다 —
+ * 줄을 나눈 import( · 백틱 주소 · lib 안의 './posts-data' · 주석이 든 괄호도 잡는다(PR 375 채점 3). 자료형 자리(typeof import('…') · import('…').이름)는 뺀다.
+ */
+function directImports(file, text) {
+  const call = /(?<!typeof\s+)\bimport\(\s*(?:\/\*[\s\S]*?\*\/\s*)*(['"`])([^'"`]+)\1\s*[,)](?!\s*\.\s*[A-Z])/g;
+  return [...text.matchAll(call)]
+    .filter((m) => /^lib\/(?:posts|posts-data|event-cards)(?:\.ts)?$/.test(m[2].startsWith('.') ? path.posix.join(path.posix.dirname(file), m[2]) : m[2].replace(/^(?:\/src\/|@\/|~\/)/, '')))
+    .map((m) => `${file}:${text.slice(0, m.index).split('\n').length}`);
+}
+
+test('직접 동적 import 찾기: 줄 나눔 · 백틱 · lib 안 상대 주소 · 주석도 잡고, 자료형 · posts-late · 다른 파일은 두고 본다', () => {
+  const page = 'components/hub/X.astro';
+  for (const [file, text] of [
+    [page, "await import('../../lib/posts-data')"],
+    [page, 'await import("../../lib/event-cards.ts")'],
+    [page, "await import(\n  '../../lib/posts-data'\n)"],
+    [page, 'await import(`../../lib/posts`)'],
+    [page, "await import(/* 늦게 */ '../../lib/posts')"],
+    ['lib/x.ts', "await import('./posts-data')"],
+    ['lib/deep/x.ts', "await import('../posts')"],
+  ]) assert.deepEqual(directImports(file, text), [`${file}:1`], text);
+  for (const [file, text] of [
+    [page, "await import('../../lib/posts-late')"],
+    [page, "let m: typeof import('../../lib/posts-data');"],
+    [page, "let p: import('../../lib/posts').Post;"],
+    [page, "await import('./posts')"],
+    ['lib/x.ts', "await import('./post-event')"],
+  ]) assert.deepEqual(directImports(file, text), [], text);
+  assert.deepEqual(directImports(page, "a\nb\nimport('../../lib/posts')"), [`${page}:3`]);
+});
+
 /** dist 가 없어도 돈다: 위 시험은 빌드가 있어야 하므로, 되돌아가면 가장 크게 느는 원인 하나를 소스에서 바로 막는다. */
 test('방문자 화면은 posts · posts-data · event-cards 를 직접 동적 import 하지 않는다(lib/posts-late 로 받는다)', async () => {
-  const direct = /(?<!typeof )import\(\s*['"][^'"]*\/lib\/(?:posts|posts-data|event-cards)(?:\.ts)?['"]\s*\)/;
-  assert.match("await import('../../lib/posts-data')", direct);
-  assert.doesNotMatch("await import('../../lib/posts-late')", direct);
   const src = path.join(ROOT, 'src');
   const found = [];
   for (const e of await readdir(src, { recursive: true, withFileTypes: true })) {
     const file = path.relative(src, path.join(e.parentPath, e.name)).replaceAll('\\', '/');
     if (!e.isFile() || !/\.(?:astro|ts|mjs)$/.test(file) || /(?:^|\/)(?:admin|tests|__tests__)\//.test(file)) continue;
-    (await readFile(path.join(src, file), 'utf8')).split('\n').forEach((line, i) => direct.test(line) && found.push(`${file}:${i + 1}`));
+    found.push(...directImports(file, await readFile(path.join(src, file), 'utf8')));
   }
   assert.deepEqual(found, [], '여러 화면이 함께 쓰는 묶음이 쪼개져 다른 화면의 첫 화면 JS 가 늡니다(까닭은 src/lib/posts-late.ts 머리말)');
 });

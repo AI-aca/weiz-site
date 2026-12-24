@@ -422,9 +422,9 @@ function init(root: HTMLElement): void {
     if (!m && !(Object.keys(base).length && (!input.preferred_date || base.center_id))) {
       // 보내기 조각을 아직 받는 중이거나 받지 못했음: 단추를 잠그고 기다린다. 못 받으면 센터 전화 안내(PR 341 채점 8절)
       sending = true;
-      setSending(submit, true, '예약 중…');
+      setSending(submit, '예약 중…');
       m = await loadToSend(form, more);
-      setSending(submit, false, '예약 중…');
+      setSending(submit);
       sending = false;
       if (!m) return;
       // 기다리는 사이 고친 값으로 보낸다

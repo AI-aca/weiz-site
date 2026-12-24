@@ -73,7 +73,7 @@ function fill({ mode = '지우기', posts, events, bookings, list: l, books }) {
     return sql.replace(from, () => to);
   };
   let sql = DELETE;
-  sql = put(sql, `v_mode            constant text  := '연습';`, `v_mode            constant text  := '${mode}';`);
+  sql = put(sql, `v_mode            constant text  := '연습';`, `v_mode            constant text  := ${mode === null ? 'null' : `'${mode}'`};`);
   sql = put(sql, 'v_expect_posts    constant int   := null;', `v_expect_posts    constant int   := ${posts};`);
   sql = put(sql, 'v_expect_events   constant int   := null;', `v_expect_events   constant int   := ${events};`);
   sql = put(sql, 'v_expect_bookings constant int   := null;', `v_expect_bookings constant int   := ${bookings};`);
@@ -142,7 +142,7 @@ for (const later of [false, true]) {
       await db.exec(`begin read only; ${LIST} commit;`);
     });
 
-    test('고치지 않은 파일 · 수가 다름 · 빠진 예약 · 짝이 하나만 · 일정에 묶이지 않은 예약 · 잘못 적은 방식이면 멈춘다', async () => {
+    test('고치지 않은 파일 · 수가 다름 · 빠진 예약 · 짝이 하나만 · 일정에 묶이지 않은 예약 · 모양이 다르면 멈춘다', async () => {
       await stops(DELETE, /지울 수\(.*를 적지 않아 멈췄습니다/);
       await stops({ posts: 4 }, /기대한 수와 다릅니다\. 글 5\(적은 수 4\)/);
       await stops({ books: {}, bookings: 0 }, /묶인 예약 1건이 v_bookings 에 없습니다/);
@@ -151,12 +151,26 @@ for (const later of [false, true]) {
       // 지문이 맞아도 일정에 묶이지 않은 예약(실제 예약)은 받지 않는다
       const real = (await db.query(`select md5(concat_ws('|', i.id, i.status, i.student_name, extract(epoch from i.created_at))) as fp from public.inquiries i where i.id = '${BK(22)}'`)).rows[0].fp;
       await stops({ books: { ...B, [BK(22)]: real }, bookings: 2 }, /묶이지 않았거나 .*예약이 있습니다/);
-      await stops({ mode: '지워' }, /연습 또는 지우기/);
       await stops({ list: { 글: L['글'] } }, /모양이 목록 파일이 준 값과 다릅니다/);
     });
 
     test('연습: 지우기 전 · 후 줄 수를 알리고 모두 되돌린다', async () => {
       await stops({ mode: '연습' }, /^연습 끝 — 모두 되돌렸습니다[\s\S]*posts 5 → 0[\s\S]*results 1 → 1/);
+    });
+
+    test('정확히 지우기 라고 적지 않으면 null · 빈 값 · 모르는 값 모두 연습이 된다', async () => {
+      for (const mode of [null, '', ' ', '지워', '지우기 ', ' 지우기', '삭제', 'delete']) await stops({ mode }, /^연습 끝 — 모두 되돌렸습니다/);
+    });
+
+    test('숨긴 예약도 목록 · 건수에 나오고 숨긴 예약이라고 적힌다', async () => {
+      await db.exec(`update public.inquiries set hidden_at = now() where id = '${BK(21)}'`);
+      const now = await list(db);
+      const of = (k) => now.filter((r) => r['구분'].startsWith(k));
+      assert.deepEqual([of('0')[2]['번호'], of('0')[2]['제목']], ['1', '숨긴 예약 1건 포함 · 일정에 묶이지 않은 예약 1건은 목록에 없다(지우지 않음)']);
+      assert.match(of('2')[0]['딸린 것'], /예약 1\(숨긴 예약 1\)$/);
+      assert.deepEqual(of('3').map((r) => [r['번호'], r['딸린 것']]), [[BK(21), '일정 00000000 · 숨긴 예약']]);
+      await db.exec(`update public.inquiries set hidden_at = null where id = '${BK(21)}'`);
+      assert.doesNotMatch((await list(db)).find((r) => r['구분'].startsWith('3'))['딸린 것'], /숨긴/);
     });
 
     test('지우지 않을 줄이 바뀌면 되돌린다: 글을 지울 때 합격 실적을 건드리는 트리거를 심어 본다', async () => {

@@ -299,9 +299,12 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
    * 대괄호 글자만 걸렸으면 같은 줄(scope)을 같은 내용으로 한 번 더 누를 때 통과.
    */
   const gate = confirmGate();
+  /** 이 창에는 끝 시각 칸이 없다 — 시작 시각을 그대로 두었으면 저장된 끝 시각까지 본다(오늘 하는 중인 일정을 지났다고 묻지 않게) */
+  const sameStart = (a: unknown, b: unknown): boolean => typeof a === 'string' && typeof b === 'string' && Date.parse(a) === Date.parse(b);
+  const withEnd = (values: Record<string, unknown>, saved: Row | null): Record<string, unknown> => (sameStart(values.event_at, saved?.event_at) ? { ...values, ends_at: saved?.ends_at ?? null } : values);
   async function blockedBy(values: Record<string, unknown>, scope: string, action: 'publish' | 'save' = 'publish', row: Row | null = null): Promise<string | null> {
     // 일정: 이미 지난 날짜로 공개하는 실수를 한 번 묻는다(공개 중인 일정의 날짜를 그대로 두면 묻지 않음)
-    const past = config.review === 'events' ? pastEventHits(values, row && statusOf(row) === 'published' ? row : null) : [];
+    const past = config.review === 'events' ? pastEventHits(withEnd(values, row), row && statusOf(row) === 'published' ? row : null) : [];
     const hits = [...publishCheck(checkFields(config, values), { allowPhones: await centerPhones(ctx.supabase) }), ...past];
     // 지난 날짜만 걸렸으면 문구에 날짜가 이미 있다(같은 말을 두 번 하지 않는다)
     const lines = hits.filter((x) => x.kind !== 'past_event').map(hitLine).join(' / ');
@@ -470,7 +473,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
             required: field.required,
             'aria-describedby': describedBy,
           });
-          form.append(h('div', { class: 'adm-field' }, label, input, h('p', { class: 'adm-help' }, '한국 시간 기준'), eventAtNote(input), help));
+          form.append(h('div', { class: 'adm-field' }, label, input, h('p', { class: 'adm-help' }, '한국 시간 기준'), eventAtNote(input, { end: () => (sameStart(fromKstInput(input.value), row?.event_at) ? ((row?.ends_at as string | null) ?? null) : null) }), help));
           controls.set(field.name, async () => (input.value ? fromKstInput(input.value) : null));
           break;
         }

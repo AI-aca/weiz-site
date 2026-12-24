@@ -14,9 +14,10 @@ import { checkFakeContent } from './launch-build.mjs';
 const ORIGIN = 'https://open-check.example';
 const EV = 'aaaaaaaa-0000-4000-8000-000000000001';
 
+const NOINDEX = '<meta name="robots" content="noindex,nofollow">';
 const page = ({ title, desc, url, canonical = url, image = '/og/default.jpg', ld = '', body = '', ogTitle = title }) =>
   `<html><head><title>${title}</title><meta name="description" content="${desc}">` +
-  (canonical ? `<link rel="canonical" href="${ORIGIN}${canonical}"><meta property="og:url" content="${ORIGIN}${canonical}">` : '<meta name="robots" content="noindex,nofollow">') +
+  (canonical ? `<link rel="canonical" href="${ORIGIN}${canonical}"><meta property="og:url" content="${ORIGIN}${canonical}">` : NOINDEX) +
   `<meta property="og:title" content="${ogTitle}"><meta property="og:description" content="${desc}">${image ? `<meta property="og:image" content="${/^http/.test(image) ? image : ORIGIN + image}">` : ''}` +
   `${ld ? `<script type="application/ld+json">${JSON.stringify(ld)}</script>` : ''}</head><body>${body}<a class="site-footer__admin" href="/admin/">관리자</a></body></html>`;
 
@@ -71,6 +72,10 @@ const BROKEN = [
   ['센터 쪽에 통합 그림', { 'songdo/index.html': page({ ...CENTER, image: '/og/default.jpg' }) }, '그 센터 판이 아닙니다'],
   ['공유 그림 파일 없음', { 'og/songdo.jpg': null, 'songdo/index.html': page(CENTER) }, '그림 파일이 없습니다', 4],
   ['기본 그림이 /og/ 밖', { 'img/people.jpg': 'x', 'index.html': page({ ...HOME, image: '/img/people.jpg' }) }, '/og/ 의 판이어야'],
+  ['고정 쪽 그림이 다른 주소', { 'songdo/index.html': page({ ...CENTER, image: 'https://old.example/og/songdo.jpg' }) }, `${ORIGIN} 주소가 아닙니다`],
+  ['글 쪽 그림이 테스트 주소', { 'songdo/notices/1/index.html': page({ ...POST, image: 'https://weiz.pages.dev/og/songdo.jpg' }) }, '그림이 임시 주소'],
+  ['글 대체 주소가 검색에 열림', { 'songdo/notices/view/index.html': page(VIEW).replace(NOINDEX, '') }, '검색 제외(robots noindex)가 없습니다'],
+  ['일정 대체 주소가 검색에 열림', { 'songdo/notices/event/index.html': page({ ...VIEW, title: '일정 | 송도센터', desc: '송도센터 일정' }).replace(NOINDEX, '') }, '검색 제외(robots noindex)가 없습니다'],
   ['센터 이름 없는 제목', { 'songdo/notices/1/index.html': page({ ...POST, title: '글 | WEIZMANN' }) }, '센터 이름(송도센터)이 없습니다'],
   ['일정 제목에 센터 이름 없음', { [`events/${EV}/index.html`]: page({ ...EVENT, title: '일정 | WEIZMANN' }) }, '일정 쪽의 제목에 센터 이름이 없습니다'],
   ['글 설명이 쪽 이름뿐', { 'songdo/notices/1/index.html': page({ ...POST, desc: VIEW.desc }) }, '다른 글과 겹칩니다'],
@@ -91,6 +96,10 @@ for (const [name, files, want, count = 1] of BROKEN) {
     assert.ok(errors.every((e) => e.includes(want)), errors.join('\n'));
   });
 }
+
+test('글 쪽의 대표 이미지는 다른 주소(Storage)여도 된다', async () => {
+  assert.deepEqual(await check({ 'songdo/notices/1/index.html': page({ ...POST, image: 'https://files.example/media/a.webp' }) }), { errors: [], warnings: [] });
+});
 
 test('글 본문의 임시 주소 · 관리자 링크는 알림만(배포를 막지 않음)', async () => {
   const { errors, warnings } = await check({ 'songdo/notices/1/index.html': page({ ...POST, body: '<a href="https://weiz.pages.dev/admin/">x</a>' }) });

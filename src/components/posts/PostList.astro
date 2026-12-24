@@ -391,7 +391,7 @@ const findId = `plist-find-${scope.type}`;
 
 <style>
   .plist {
-    padding-bottom: 56px;
+    padding-bottom: var(--section-y);
   }
 
   /*
@@ -586,10 +586,6 @@ const findId = `plist-find-${scope.type}`;
   }
 
   @media (min-width: 1024px) {
-    .plist {
-      padding-bottom: var(--section-y);
-    }
-
     .plist__list {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }

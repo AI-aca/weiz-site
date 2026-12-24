@@ -133,6 +133,9 @@ async function actionRow(page, label) {
     }),
   );
   assert.ok(all.length >= 2, label);
+  // [빼기] 이름에도 몇 번 사진인지(화면 읽기로 단추만 훑어도 어느 사진인지 — 위로 · 아래로 · 바꾸기와 같게)
+  const names = await page.locator('.adm-photo[data-status="ready"] [data-remove]').evaluateAll((els) => els.map((b) => b.getAttribute('aria-label')));
+  assert.deepEqual(names, names.map((_, i) => `${i + 1}번 사진 빼기`), label);
   for (const [k, f] of all.entries()) {
     const at = `${label} ${k + 1}번 사진`;
     assert.ok(f.over <= 0 && f.doc <= 0, `${at}: 단추 줄 넘침 ${JSON.stringify(f)}`);

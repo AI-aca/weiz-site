@@ -147,6 +147,70 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await today.getAttribute('aria-pressed'), 'false');
   });
 
+  for (const width of [360, 1280]) {
+    await scenario(`운영 점검 예약함 ${width}px 새 예약 목록: 상태를 바꾼 줄은 그 자리에 바뀐 상태로 남고 건수만 줄어든다 · 되돌리면 돌아오고 · 다시 열면 빠진다`, async () => {
+      const page = await newPage(width);
+      // 한 쪽(20건)을 꽉 채워 [더 보기]가 줄을 건너뛰지 않는지도 본다
+      const rows = Array.from({ length: 20 }, (_, i) => row({ id: `inq-n${i}`, student_name: `가짜새${i}`, parent_phone: '01000000000', created_at: todayNoon() }));
+      const log = await mock(page, ref, { admin: MANAGER, tables: { inquiries: rows, events: [] }, filterState: true });
+      await openList(page, base, '?status=new');
+      await settle(page, '20건 (더 있음)');
+      const card = page.locator('[data-row-id="inq-n1"]');
+      const badge = card.locator('[data-status-badge]');
+      const order = () => page.locator('.adm-list [data-row-id]').evaluateAll((els) => els.slice(0, 3).map((e) => e.getAttribute('data-row-id')));
+      await card.click();
+      await page.locator('dialog .adm-chip', { hasText: '연락함' }).click();
+      await page.locator('dialog [data-status-done]:not([hidden])').waitFor();
+      assert.equal(await countText(page), '19건 (더 있음) · 상태를 바꾼 1건은 다시 열면 목록에서 빠집니다.');
+      assert.equal(await badge.textContent(), '연락함');
+      assert.deepEqual(await order(), ['inq-n0', 'inq-n1', 'inq-n2'], '바꾼 줄이 제자리에 남지 않았습니다');
+      await page.keyboard.press('Escape');
+      await checkScreen(page, `새 예약 상태 바꾼 뒤 ${width}`, width);
+      await page.screenshot({ path: path.join(OUT, `access-new-list-${width}.png`) });
+
+      // 되돌리면 건수도 돌아온다
+      await card.click();
+      await page.locator('dialog .adm-chip', { hasText: '새 예약' }).click();
+      await page.locator('dialog [data-status-done]:not([hidden])').waitFor();
+      assert.equal(await countText(page), '20건 (더 있음)');
+      await page.locator('dialog .adm-chip', { hasText: '연락함' }).click();
+      await page.locator('dialog .adm-chip[aria-pressed="true"]', { hasText: '연락함' }).waitFor();
+      await page.keyboard.press('Escape');
+
+      // [더 보기]: 서버 목록에서 이미 한 줄 빠졌으니 20번째 줄(offset 19)부터 읽는다
+      const before = log.length;
+      await page.locator('.adm-more').click();
+      for (let i = 0; i < 100 && !log.slice(before).some((l) => l.table === 'inquiries' && l.method === 'GET'); i += 1) await page.waitForTimeout(50);
+      const next = log.slice(before).find((l) => l.table === 'inquiries' && l.method === 'GET');
+      assert.equal(new URLSearchParams(next.search).get('offset'), '19');
+
+      // 다시 열면 목록에서 빠진다
+      await openList(page, base, '?status=new');
+      await settle(page, '19건');
+      assert.equal(await card.count(), 0);
+      assert.equal(await countText(page), '19건');
+      await page.context().close();
+    });
+  }
+
+  await scenario('운영 점검 대시보드 360px: 예약함에서 상태를 바꾸고 [뒤로]로 돌아와 옛 화면이 되살아나면 새 예약 건수를 다시 읽는다', async () => {
+    const page = await newPage(360);
+    const counts = { inquiries: 2 };
+    await mock(page, ref, { admin: MANAGER, tables: { inquiries: [], events: [] }, counts });
+    await page.goto(`${base}/admin/`);
+    const value = page.locator('[data-stat="새 예약"] .adm-stat__value');
+    await page.locator('[data-stat="새 예약"] .adm-stat__value', { hasText: '2건' }).waitFor();
+    counts.inquiries = 1;
+    // 브라우저가 옛 화면을 그대로 되살렸을 때 나는 알림(시험 브라우저는 되살리기를 쓰지 않아 직접 낸다)
+    const loads = await page.evaluate(() => performance.timeOrigin);
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await page.waitForTimeout(1500);
+    await value.waitFor();
+    assert.notEqual(await page.evaluate(() => performance.timeOrigin), loads, '되살아난 화면이 옛 건수를 그대로 보입니다');
+    await page.locator('[data-stat="새 예약"] .adm-stat__value', { hasText: '1건' }).waitFor();
+    await page.context().close();
+  });
+
   await scenario('운영 점검 예약함 360px: 접수 기간 직접 선택 — 거꾸로 고르면 목록 자리에 글, 바로잡으면 그 기간만', async () => {
     const page = await newPage(360);
     await mock(page, ref, { admin: MANAGER, tables: tables(), dates: true });
