@@ -12,6 +12,8 @@
  *     열린 동안 아래 고정 줄 [자료 읽기]는 흐리게(막음) — 주 단추는 상자의 [넣고 읽기] 하나.
  *   수업 살펴보기 · 학습노트를 고르면 보내지 않고 글 만들기 화면(사진 얼굴 가리기)으로 안내한다.
  *   사람 이름 물음은 글 만들기 화면과 같은 상자 · 같은 글자(../ai-ask.ts askBox + ../ai-write.ts AI_TEXT).
+ *   엑셀 · CSV 에 학생 이름 · 연락처로 보이는 열이 있으면(../sheet-people.ts findPeople) 자료 줄에서 "AI 에 보내지 않을 열"을 체크로 확정한다 —
+ *     확정하기 전에는 [자료 읽기]도 글 만들기로 넘기기도 하지 않는다. 뺀다고 한 열만 빠지고 나머지는 그대로 간다(총괄 결정 12-24).
  *   문서 속 그림의 얼굴 찾기가 애매하면(../doc-images.ts faceVerdict unsure — 총괄 결정 12-23) 보내기 전에 그림을 작게 보이며 묻는다:
  *     [사람이 없습니다] = 그 그림을 글자 읽기에만 보낸다(사진으로 싣는 길은 지금처럼 얼굴 가리기 — write.ts docPhotoBox),
  *     [사람이 있습니다] · 답하지 않고 다시 [자료 읽기] = 지금처럼 읽지 않고 사진 후보. 답은 자료 기록(extract.face_answers)에 남는다.
@@ -54,7 +56,8 @@ import {
 import { serverKindHint } from '../make-from-read';
 import { PASS_TEXT } from '../make-from-pass';
 import { readMemo } from '../memo-parse';
-import { SHEET_ERROR_TEXT } from '../sheet-extract';
+import { SHEET_ERROR_TEXT, applyPeople, type SheetDraft } from '../sheet-extract';
+import { PEOPLE_TEXT, type PeopleColumn } from '../sheet-people';
 import { MF_FILES_TEXT, addBlock, countText, docFormat, filesOf, isDoc, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
 import { MF_ASK_TEXT, askLines, beforeAsks, daysChoice, readDays, tooThin, type AskField } from '../make-from-ask';
 import { readClassTable } from '../make-from-classes';
@@ -82,7 +85,23 @@ export interface Chosen extends MfItem {
   replaced?: string;
   /** 한글 파일 형식(파일 앞머리로 고른 것) */
   format?: HangulFormat;
+  /** 엑셀에서 학생 이름 · 연락처로 보이는 열과 사용자의 체크(화면 메모리에만) */
+  people?: PeopleChoice;
 }
+export interface PeopleChoice {
+  draft: SheetDraft;
+  list: readonly PeopleColumn[];
+  /** AI 에 보내지 않을 후보 id */
+  drop: readonly string[];
+  /** [빼고 넣기]를 눌러 확정했다 */
+  done: boolean;
+  /** 글자 상한 */
+  max: number;
+  /** 모두 빼면 남는 것이 없다는 안내 */
+  error: string;
+}
+/** 보내지 않을 열을 아직 확정하지 않은 자료 자리(없으면 -1) */
+export const peopleOpen = (items: readonly Chosen[]): number => items.findIndex((c) => c.people && !c.people.done);
 
 /** 고른 파일 하나의 "하는 중". heic: 아이폰 사진 바꾸기(그동안 고르기 단추도 막는다) */
 export interface Working {
@@ -643,7 +662,10 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       const r = await runExtract('sheet', new Uint8Array(await f.arrayBuffer()), undefined, max);
       if (r === 'timeout') return fail(SHEET_ERROR_TEXT.too_complex);
       if (!r.ok) return fail(r.message);
-      add({ id, name: f.name, size: f.size, kind: 'sheet', file: f, text: r.text, warnings: otherWarnings(r.warnings, r.stats.charCount, max), note: MF_TEXT.sheetRead(r.stats, max) });
+      const base = { id, name: f.name, size: f.size, kind: 'sheet' as const, file: f, text: r.text };
+      // 후보가 있으면 확정할 때 글과 안내를 만든다(peopleDone)
+      if (r.people.length) add({ ...base, people: { draft: r.draft, list: r.people, drop: r.people.filter((x) => x.sure).map((x) => x.id), done: false, max, error: '' } });
+      else add({ ...base, warnings: otherWarnings(r.warnings, r.stats.charCount, max), note: MF_TEXT.sheetRead(r.stats, max) });
     } else if (p.kind === 'docx' || p.kind === 'hwp') {
       // 읽는 중 표시(뽑기는 일꾼 스레드 — 화면이 굳지 않는다). 그 사이 고른 파일은 이 파일이 끝난 뒤 이어서 읽는다
       if (rules() === 'old') st.items = [];
@@ -702,9 +724,94 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     finish(job);
     st.asks = [];
     st.before = st.before === 'open' ? 'none' : st.before;
-    host.draw(`[data-mf-item="${st.items.length - 1}"] [data-mf-drop]`);
+    const last = st.items.length - 1;
+    if (peopleOpen(st.items) === last) showPeople(last);
+    else host.draw(`[data-mf-item="${last}"] [data-mf-drop]`);
     // 앞서 넣지 못한 파일이 있으면 까닭도 함께 알린다(이 알림이 앞 알림을 덮으므로)
     announcer.textContent = [`${MF_TEXT.chosen}: ${f.name}`, ...st.fileErrors].join('. ');
+  }
+
+  /** 보내지 않을 열 고르기 상자를 그리고 초점을 옮긴다(단추가 아래 고정 줄에 가리지 않게) */
+  function showPeople(i: number): void {
+    host.draw(`#mf-people-h-${st.items[i].id}`);
+    const t = root.querySelector<HTMLElement>(`#mf-people-h-${st.items[i].id}`);
+    revealAbove(t, t?.closest<HTMLElement>('[data-mf-people]'));
+  }
+
+  const setPeople = (c: Chosen, people: Partial<PeopleChoice>, rest: Partial<Chosen> = {}): void => {
+    st.items = st.items.map((x) => (x.id === c.id && x.people ? { ...x, ...rest, people: { ...x.people, ...people } } : x));
+  };
+
+  /** 체크를 확정한다: 고른 열만 뺀 글을 다시 만든다(이름 물음 · 되묻기는 새 글로 다시) */
+  function peopleDone(c: Chosen, i: number): void {
+    const p = st.items.find((x) => x.id === c.id)?.people;
+    if (!p) return;
+    const r = applyPeople(p.draft, p.list.filter((x) => p.drop.includes(x.id)), p.max);
+    if (!r.ok) {
+      setPeople(c, { error: r.message });
+      showPeople(i);
+      return;
+    }
+    setPeople(c, { done: true, error: '' }, { text: r.text, warnings: otherWarnings(r.warnings, r.stats.charCount, p.max), note: MF_TEXT.sheetRead(r.stats, p.max) });
+    st.asks = [];
+    st.error = '';
+    host.draw(`[data-mf-item="${i}"] [data-mf-people-change]`);
+    announcer.textContent = peopleLines({ ...p, done: true }).join(' ');
+  }
+
+  const peopleName = (p: PeopleChoice, x: PeopleColumn): string => PEOPLE_TEXT.name(x, p.draft.sheets.length > 1 ? p.draft.sheets[x.sheet].name : '');
+  /** 확정한 뒤 한 말 — 보내는 글과 같다 */
+  function peopleLines(p: PeopleChoice): string[] {
+    const names = (on: boolean) => p.list.filter((x) => p.drop.includes(x.id) === on).map((x) => peopleName(p, x));
+    return [...(names(true).length ? [PEOPLE_TEXT.dropped(names(true))] : []), ...(names(false).length ? [PEOPLE_TEXT.kept(names(false))] : [])];
+  }
+
+  /** 엑셀에서 AI 에 보내지 않을 열 고르기: 열마다 머리 · 첫 값 세 개와 체크, 한 번 눌러 확정 */
+  function peopleBox(c: Chosen, i: number): HTMLElement | null {
+    const p = c.people;
+    if (!p) return null;
+    if (p.done) {
+      return h(
+        'div',
+        { class: 'adm-ask', 'data-mf-people-done': String(p.drop.length) },
+        ...peopleLines(p).map((t) => h('p', { class: 'adm-ask__ans' }, t)),
+        h('div', { class: 'adm-ask__btns' }, h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-mf-people-change': '', 'aria-label': `${c.name}: ${PEOPLE_TEXT.change}`, onclick: () => {
+          setPeople(c, { done: false });
+          showPeople(i);
+        } }, PEOPLE_TEXT.change)),
+      );
+    }
+    const title = `mf-people-h-${c.id}`;
+    const go = h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-mf-people-ok': '', onclick: () => peopleDone(c, i) }, PEOPLE_TEXT.drop(p.drop.length));
+    return h(
+      'section',
+      { class: 'adm-ask', role: 'group', 'aria-labelledby': title, 'data-mf-people': String(p.list.length) },
+      h('h3', { class: 'adm-ask__title', id: title, tabindex: -1 }, PEOPLE_TEXT.title),
+      h('p', { class: 'adm-help', id: `${title}-help`, 'data-mf-people-help': '' }, PEOPLE_TEXT.help),
+      h(
+        'ul',
+        { class: 'adm-ask__list' },
+        p.list.map((x, n) => {
+          const id = `mf-people-${c.id}-${n}`;
+          const box = h('input', { id, type: 'checkbox', class: 'adm-check__box', checked: p.drop.includes(x.id), 'data-mf-people-col': String(n), 'aria-describedby': `${id}-v` });
+          box.addEventListener('change', () => {
+            const now = st.items.find((y) => y.id === c.id)?.people?.drop ?? [];
+            const drop = box.checked ? [...now, x.id] : now.filter((y) => y !== x.id);
+            setPeople(c, { drop, error: '' });
+            go.textContent = PEOPLE_TEXT.drop(drop.length);
+            go.closest('[data-mf-people]')?.querySelector('[data-mf-people-error]')?.remove();
+          });
+          return h(
+            'li',
+            { class: 'adm-ask__item', 'data-mf-people-sure': x.sure ? '1' : '0' },
+            h('label', { class: 'adm-check', for: id }, box, h('strong', {}, peopleName(p, x))),
+            h('div', { id: `${id}-v` }, h('p', { class: 'adm-ask__ctx', 'data-mf-people-samples': '' }, PEOPLE_TEXT.samples(x)), x.sure ? null : h('p', { class: 'adm-mf-warn', 'data-mf-people-unsure': '' }, PEOPLE_TEXT.unsure)),
+          );
+        }),
+      ),
+      p.error ? h('p', { class: 'adm-form__error', role: 'alert', 'data-mf-people-error': '' }, p.error) : null,
+      h('div', { class: 'adm-ask__btns' }, go),
+    );
   }
 
   function docxChosen(id: string, f: File, text: string, s: { charCount: number; tableCount: number; truncated: boolean }, warnings: string[], max: number): Chosen {
@@ -874,6 +981,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
                   note: MF_TEXT.gateNoText,
                   onGo: (e) => {
                     e.preventDefault();
+                    // 엑셀에서 보내지 않을 열을 확정하기 전에는 글을 넘기지 않는다
+                    if (askPeople()) return;
                     if (isGated(st.kindHint)) host.onGate(st.kindHint);
                   },
                 },
@@ -977,6 +1086,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       h('p', {}, h('strong', {}, rules() === 'new' ? `${i + 1}. ` : `${MF_TEXT.chosen}: `), `${c.name} (${sizeText(c.size)})`),
       c.replaced ? h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-replaced': '' }, MF_TEXT.replaced(c.replaced)) : null,
       c.note ? h('p', { class: 'adm-help', 'data-mf-chosen-note': '' }, c.note) : null,
+      peopleBox(c, i),
       c.warnings?.length ? h('ul', { class: 'adm-help', 'data-mf-chosen-warn': String(c.warnings.length) }, c.warnings.map((w) => h('li', {}, w))) : null,
       c.pics && (c.pics.images.length || c.images || c.kind === 'pdf') ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, c.kind === 'pdf' ? pdfImagesLine(c.pics) : docImagesLine(c.pics, rules() === 'new')) : null,
       // 위 그림 줄이 꺼낸 그림 · 읽는 상한을 이미 말했으면 같은 말을 되풀이하지 않는다(최종 걸어 보기 1222 G8)
@@ -1182,7 +1292,17 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
 
   /** 진한 단추 한 종류 규칙(../ask-hold.ts): 이름 물음이 답을 기다리는 동안 [읽기]는 옅게(글 만들기 [AI 로 글 만들기]와 같음) */
   function syncHold(): void {
-    applyHold(root, holdOf(waitingAsk(root)), null);
+    applyHold(root, holdOf(waitingAsk(root) ?? root.querySelector('[data-mf-people-help]')?.id ?? null), null);
+  }
+
+  /** 보내지 않을 열을 확정하지 않은 엑셀이 있으면 그 상자로 데려가고 true */
+  function askPeople(): boolean {
+    const i = peopleOpen(st.items);
+    if (i < 0) return false;
+    showPeople(i);
+    host.showError(PEOPLE_TEXT.first);
+    root.querySelector<HTMLElement>(`#mf-people-h-${st.items[i].id}`)?.focus();
+    return true;
   }
 
   function busy(): void {
@@ -1225,6 +1345,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     const files = oldFile ? (oldFile.kind === 'pdf' || oldFile.kind === 'image' ? [oldFile] : []) : (filesOf(items) as Chosen[]);
     if (!texts && !files.length) return host.showError(MF_TEXT.noInput, root.querySelector<HTMLElement>('[data-mf-memo]'));
     if (block === 'too_long' && lvl === 'new') return host.showError(MF_FILES_TEXT.too_long);
+    if (askPeople()) return;
     if (texts && openBefore(texts.text)) return;
 
     let raw = texts ? texts.text : '';

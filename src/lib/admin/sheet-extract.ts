@@ -5,7 +5,8 @@
  *  1. 화면에 보이는 대로: 날짜 · 시각 · 백분율 · 쉼표 · "원" 같은 꼬리말은 칸 서식을 따른다. 서식에 연도가 안 보이면 연도를 적지 않는다
  *     (엑셀이 속에 넣어 둔 연도를 사실처럼 넘기지 않게). 계산식은 엑셀이 마지막에 저장한 값만 읽는다.
  *  2. 숨긴 시트 · 줄 · 열은 읽지 않고 알린다(보이지 않는 연락처 등이 말없이 나가지 않게).
- *  3. 학생 이름 · 연락처로 보이는 칸은 빼고 알린다(./sheet-people.ts) — 명단 엑셀이 통째로 AI 에 가지 않게.
+ *  3. 학생 이름 · 연락처로 보이는 열은 후보로만 고른다(./sheet-people.ts). 화면에서 사용자가 확정한 열만 applyPeople 이 비운다 —
+ *     확정하기 전의 글(text)은 후보를 모두 뺀 것이라, 확정을 건너뛰어도 이름이 나가지 않는다.
  *  4. 빈 줄로 나뉜 덩어리마다: 칸이 하나뿐인 앞줄은 문단, 나머지는 표. 세로로 합친 칸은 합친 줄마다 같은 글을 적는다.
  *  5. 그림 · 차트 · 메모는 있을 때만 "읽지 않은 것" 한 줄. 저장된 값이 없는 계산식 칸 · 오류 칸은 자리와 함께 알린다.
  *
@@ -28,7 +29,7 @@ import {
   type DocExtractStats,
   type XmlNode,
 } from './doc-extract.ts';
-import { cutPeople, hasCutName, isPersonHead, looksName, newCut, type PeopleCut } from './sheet-people.ts';
+import { dropPeople, findPeople, isPersonHead, type PeopleColumn, type PeopleSheet } from './sheet-people.ts';
 import { decodeText } from './text-decode.ts';
 
 export type SheetErrorCode = 'only_unread' | 'empty_file' | 'file_too_large' | 'old_or_locked' | 'not_sheet' | 'corrupt' | 'too_large' | 'too_complex' | 'unsupported_browser' | 'encoding' | 'empty_document' | 'only_person';
@@ -45,12 +46,12 @@ export const SHEET_ERROR_TEXT: Readonly<Record<SheetErrorCode, string>> = {
   encoding: 'CSV 파일의 글자를 읽지 못했습니다(글자 깨짐). 엑셀에서 열어 .xlsx 로 저장해 올려 주세요.',
   empty_document: '엑셀에서 읽을 수 있는 글자를 찾지 못했습니다. 그림만 들어 있거나 숨긴 시트뿐인지 확인해 주세요.',
   only_unread: '계산식 결과가 파일에 저장되어 있지 않거나 오류 칸뿐이라 읽을 값이 없습니다. 엑셀에서 열어 저장한 뒤 다시 올려 주세요.',
-  only_person: '학생 이름 · 연락처로 보이는 칸을 빼고 나니 읽을 것이 없어 넣지 않았습니다. 이름 · 연락처를 뺀 자료를 올려 주세요.',
+  only_person: '고른 열을 모두 빼면 보낼 내용이 없습니다. 체크를 풀거나 [자료 빼기]를 눌러 주세요.',
 };
 
 export const SHEET_WARNING_TEXT = {
-  person: (heads: readonly string[]) =>
-    `학생 이름 · 연락처로 보이는 칸은 뺐습니다: ${heads.slice(0, 6).join(', ')}${heads.length > 6 ? ` 등 ${heads.length}가지` : ''}. 찾지 못한 이름이 남을 수 있으니 이름이 든 열은 지우고 올리는 것이 가장 안전합니다. 반 이름처럼 넣어야 하는 열이 빠졌으면 머리 칸 이름을 바꿔(예: 반) 다시 올려 주세요.`,
+  /** 뺀 이름이 다른 칸(비고 · 안내 글 · 다른 시트)에 또 있어 가린 곳 */
+  masked: (n: number) => `뺀 이름이 다른 칸 ${n.toLocaleString('en-US')}곳에 또 있어 그 이름만 ○○○로 가렸습니다.`,
   /** 저장된 값이 없는 계산식 칸 · 오류 칸(#DIV/0! 등) — 자리는 앞의 다섯 곳까지 */
   unread: (cells: readonly string[]) =>
     `값을 읽지 못한 칸 ${cells.length.toLocaleString('en-US')}개는 비워 두었습니다(${cells.slice(0, 5).join(', ')}${cells.length > 5 ? ' …' : ''}). 계산식 결과가 파일에 저장되지 않았거나 오류가 난 칸입니다. 엑셀에서 열어 저장한 뒤 다시 올리거나 값을 메모 칸에 적어 주세요.`,
@@ -61,8 +62,14 @@ export const SHEET_WARNING_TEXT = {
 export const SHEET_LIMITS = { cells: 50_000, sheets: 50, millis: 4000 } as const;
 
 export type SheetExtractResult =
-  | { ok: true; blocks: DocBlock[]; stats: DocExtractStats & { sheetCount: number }; text: string; warnings: string[] }
+  | { ok: true; blocks: DocBlock[]; stats: DocExtractStats & { sheetCount: number }; text: string; warnings: string[]; people: PeopleColumn[]; draft: SheetDraft }
   | { ok: false; code: SheetErrorCode; message: string };
+/** 읽은 그대로의 시트(화면 메모리에만) — 뺄 열을 고를 때마다 applyPeople 로 글을 다시 만든다 */
+export interface SheetDraft {
+  sheets: PeopleSheet[];
+  warnings: readonly string[];
+  unread: readonly string[];
+}
 
 class SheetFail extends Error {
   readonly code: SheetErrorCode;
@@ -191,24 +198,30 @@ export function gridBlocks(grid: readonly (readonly string[])[]): DocBlock[] {
 }
 
 /**
- * 시트마다의 격자 → 문단 · 표. 사람 칸은 시트 전체에서 빼고, 뺀 이름이 다른 칸 · 다른 시트 · 시트 이름에 또 있으면 그것도 뺀다.
+ * 시트마다의 격자 → 문단 · 표. drop 에 고른 후보의 칸만 비우고, 뺀 이름이 다른 칸 · 다른 시트 · 시트 이름에 또 있으면 그 이름만 가린다.
  * 시트 이름은 글이 있는 시트가 둘 이상일 때만 제목으로.
  */
-function build(sheets: readonly { name: string; grid: string[][] }[], warnings: string[], unread: readonly string[], max?: number): SheetExtractResult {
-  const cut: PeopleCut = newCut();
-  const cleaned = sheets.map((s) => ({ name: s.name, grid: s.grid.map((r) => [...r]), out: cutPeople(s.grid, cut) }));
+export function applyPeople(draft: SheetDraft, drop: readonly PeopleColumn[], max?: number): SheetExtractResult {
+  const cut = dropPeople(draft.sheets, drop);
   // 빈 줄(덩어리 나눔)은 원래 빈 줄만: 칸을 모두 뺀 줄은 표를 가르지 않는다
-  const made = cleaned
-    .map((s) => ({
-      name: looksName(s.name) || hasCutName(s.name, cut) ? '' : s.name,
-      blocks: gridBlocks(s.out.map((r) => r.map((c) => (hasCutName(c, cut) ? '' : c))).filter((r, i) => r.some(Boolean) || !s.grid[i].some(Boolean))),
-    }))
+  const made = cut.sheets
+    .map((s, n) => ({ name: s.name, blocks: gridBlocks(s.grid.filter((r, i) => r.some(Boolean) || !draft.sheets[n].grid[i].some(Boolean))) }))
     .filter((m) => m.blocks.length);
   const blocks = made.flatMap((m) => (made.length > 1 && m.name ? [{ type: 'heading', level: 2, text: normalizeParagraphText(m.name) } as DocBlock, ...m.blocks] : m.blocks));
-  const warns = [...(cut.dropped.size ? [SHEET_WARNING_TEXT.person([...cut.dropped])] : []), ...(unread.length ? [SHEET_WARNING_TEXT.unread(unread)] : []), ...warnings];
+  const warns = [...(cut.masked ? [SHEET_WARNING_TEXT.masked(cut.masked)] : []), ...(draft.unread.length ? [SHEET_WARNING_TEXT.unread(draft.unread)] : []), ...draft.warnings];
   const r = finishBlocks(blocks, warns, max);
-  if (!r.ok) return fail(cut.dropped.size ? 'only_person' : unread.length ? 'only_unread' : 'empty_document');
-  return { ok: true, blocks: r.blocks, stats: { ...r.stats, sheetCount: made.length }, text: r.text, warnings: r.warnings };
+  if (!r.ok) return fail(drop.length ? 'only_person' : draft.unread.length ? 'only_unread' : 'empty_document');
+  return { ok: true, blocks: r.blocks, stats: { ...r.stats, sheetCount: made.length }, text: r.text, warnings: r.warnings, people: [], draft };
+}
+
+/** 읽은 시트 → 결과. 후보가 있으면 모두 뺀 글을 담아 둔다(화면에서 확정하기 전에는 이 글도 보내지 않는다) */
+function build(sheets: PeopleSheet[], warnings: string[], unread: readonly string[], max?: number): SheetExtractResult {
+  const draft: SheetDraft = { sheets, warnings, unread };
+  const people = findPeople(sheets);
+  const r = applyPeople(draft, people, max);
+  if (r.ok) return { ...r, people };
+  if (!people.length) return r;
+  return { ok: true, blocks: [], stats: { charCount: 0, paragraphCount: 0, headingCount: 0, tableCount: 0, truncated: false, sheetCount: 0 }, text: '', warnings: [], people, draft };
 }
 
 // ── CSV ──────────────────────────────────────────────
@@ -328,7 +341,7 @@ function sheetGrid(root: XmlNode, book: Book): string[][] {
     // 다른 칸이 있는 줄에만(합친 칸 하나로 된 큰 제목이 줄 수만큼 되풀이되지 않게)
     for (const [i, row] of rows) if (i > a[0] && i <= b[0] && row.size && !row.has(a[1])) row.set(a[1], text);
   }
-  // 가로로 합친 이름 머리는 덮은 열 모두에 적는다(그 아래 값이 머리 없는 열로 남지 않게)
+  // 가로로 합친 이름 머리는 덮은 열 모두에 적는다(그 아래 값도 같은 후보에 들게)
   for (const m of childElements(root, 'mergeCells').flatMap((x) => childElements(x, 'mergeCell'))) {
     const [a, b] = (m.attrs.ref ?? '').split(':').map(cellAt);
     if (!a || !b || b[1] <= a[1]) continue;

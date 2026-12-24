@@ -4,11 +4,13 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SHEET_ERROR_TEXT, SHEET_WARNING_TEXT, cellNumberText, extractSheet } from '../sheet-extract.ts';
+import * as sheet from '../sheet-extract.ts';
 import { isPersonHead } from '../sheet-people.ts';
 import { readClassTable } from '../make-from-classes.ts';
 import { enc } from './hwp-fixtures.ts';
 import { inlineRow, sheetFile } from './sheet-fixtures.ts';
+
+const { SHEET_ERROR_TEXT, SHEET_WARNING_TEXT, cellNumberText, extractSheet } = sheet;
 
 const ok = async (b: Uint8Array) => {
   const r = await extractSheet(b);
@@ -81,92 +83,146 @@ test('.xlsx: 숨긴 시트 · 줄 · 열은 읽지 않고 알린다(숨긴 연�
   assert.deepEqual(r.warnings, [SHEET_WARNING_TEXT.hidden(['시트', '줄', '열'])]);
 });
 
-test('학생 이름 · 연락처 열은 빼고 알린다. 반 이름 · 대상 학부모 · 센터 전화는 그대로', async () => {
-  const r = await ok(sheetFile([{ name: 's', rows: [inlineRow(1, ['번호', '이름', '학교', '학부모 연락처']), inlineRow(2, ['1', '[가짜]갑돌', '[가짜]초', '010-0000-0000']), inlineRow(3, ['2', '[가짜]갑순', '[가짜]초', '010-0000-0001'])] }]));
-  assert.doesNotMatch(r.text, /갑돌|갑순|010/);
-  assert.match(r.text, /\| 번호 \| 학교 \|/);
-  assert.deepEqual(r.warnings, [SHEET_WARNING_TEXT.person(['이름', '학부모 연락처'])]);
-  // 세로 신청서: 이름 줄만 뺀다
-  const form = await ok(enc.encode('이름,[가짜]갑돌\n연락처,[가짜]번호\n과목,수학\n요일,화'));
-  assert.doesNotMatch(form.text, /갑돌|번호/);
-  assert.match(form.text, /과목 \| 수학/);
-  const keep = await ok(enc.encode('일시,2월 14일\n대상,학부모\n연락처,02-0000-0000\n장소,[가짜] 3층'));
-  for (const w of ['대상 | 학부모', '연락처 | 02-0000-0000', '장소 | [가짜] 3층']) assert.ok(keep.text.includes(w), w);
-  assert.deepEqual(keep.warnings, []);
-  for (const w of ['이름', '성 명', '학생 이름', '보호자 연락처', '전화번호', '생년월일', '비상연락처', '성명(학년)']) assert.ok(isPersonHead(w), w);
-  for (const w of ['반 이름', '과목', '강사', '센터 연락처', '학년', '학교', '문의 전화', '모집']) assert.ok(!isPersonHead(w), w);
-  // 이름만 있는 명단은 아예 넣지 않는다
-  const only = await extractSheet(enc.encode('이름,연락처\n[가짜]갑돌,[가짜]번호'));
-  assert.ok(!only.ok && only.code === 'only_person');
-});
-
 /** 지어낸 이름(어느 파일에서도 가져오지 않음) */
-const KIDS = ['박다솜', '최도담', '이가온', '정마루'];
-const KID = new RegExp(KIDS.join('|'));
-const csv = (rows: readonly (readonly string[])[]) => enc.encode(rows.map((r) => r.join(',')).join('\n'));
-/** "뺐습니다"라고 했으면 보내는 글 · 블록 어디에도 이름이 없어야 한다 */
-async function noKid(name: string, b: Uint8Array, keep: readonly string[] = []) {
+const KID = /박다솜|최도담|이가온|정마루|김솔|남궁가온|\[가짜\]갑돌/;
+const csv = (rows: readonly (readonly string[])[]) => enc.encode(rows.map((r) => r.map((c) => (/[,\n]/.test(c) ? `"${c}"` : c)).join(',')).join('\n'));
+/** 줄은 / 로, 칸은 | 로 적은 표("//" = 빈 줄) */
+const t = (text: string) => csv(text.split('/').map((r) => r.split('|')));
+
+/**
+ * 화면에서 확정한 것과 같은 길: 미리 체크된 열 + tick 으로 더 체크한 열 − untick 으로 푼 열만 뺀 글.
+ * (고치기 전 코드에는 고르기가 없어 저절로 뺀 글을 그대로 견준다 — 단언으로 떨어지게)
+ */
+async function sentBy(b: Uint8Array, tick: readonly string[] = [], untick: readonly string[] = []) {
   const r = await extractSheet(b);
-  if (!r.ok) {
-    assert.equal(r.code, 'only_person', name);
-    assert.deepEqual(keep, [], name);
-    return;
-  }
-  assert.doesNotMatch(JSON.stringify(r.blocks) + r.text, KID, name);
-  assert.match(r.warnings.join(), /뺐습니다/, name);
-  for (const w of keep) assert.ok(r.text.includes(w), `${name}: ${w} 없음 — ${r.text}`);
+  assert.ok(r.ok, r.ok ? '' : r.message);
+  if (!sheet.applyPeople) return { text: r.text, asks: [] as string[], warnings: r.warnings, before: r.text };
+  const asks = r.people.map((c) => `${c.head || '(머리 없음)'}${c.sure ? '✓' : '?'}`);
+  const drop = r.people.filter((c) => (c.sure || tick.includes(c.head)) && !untick.includes(c.head));
+  const out = sheet.applyPeople(r.draft, drop, 40_000);
+  return { text: out.ok ? out.text : `(${out.code})`, asks, warnings: out.ok ? out.warnings : [], before: r.text };
 }
 
-test('이름이 첫 열인 명단: 두 줄 합친 머리 · 되풀이 머리 · 빈 줄로 나뉜 명단에서도 이름이 남지 않는다(PR 355 채점 −6)', async () => {
-  await noKid(
-    '두 줄로 합친 머리',
-    sheetFile([{ name: 's', merges: ['A1:A2', 'B1:C1'], rows: [inlineRow(1, ['이름', '수업']), inlineRow(2, ['', '학교', '시간']), inlineRow(3, [KIDS[0], '[가짜]초', '17:00']), inlineRow(4, [KIDS[1], '[가짜]초', '18:00'])] }]),
-    ['학교', '17:00', '18:00'],
-  );
-  await noKid('반마다 되풀이하는 머리', csv([['이름', '학년'], [KIDS[0], '초5'], ['이름', '학년'], [KIDS[1], '초6']]), ['초5', '초6']);
-  await noKid('빈 줄로 나뉜 명단', csv([['이름', '학년'], [KIDS[0], '초5'], [''], [KIDS[1], '초6'], [''], ['', ''], [KIDS[2], '중1']]), ['초5', '초6', '중1']);
-  await noKid('첫 열이 아닌 이름 · 빈 줄', csv([['번호', '이름', '학년'], ['1', KIDS[0], '초5'], [''], ['2', KIDS[1], '초6']]), ['번호', '초6']);
-  await noKid('가로로 합친 머리', sheetFile([{ name: 's', merges: ['A1:B1'], rows: [inlineRow(1, ['학생 이름', '', '학년']), inlineRow(2, ['1', KIDS[0], '초5'])] }]), ['초5']);
-  await noKid('머리 칸이 빈 오른쪽 열', csv([['이름', '', '학년'], ['1', KIDS[0], '초5']]), ['초5']);
-});
+interface Case {
+  name: string;
+  b: Uint8Array;
+  /** 화면이 묻는 열: ✓ 미리 체크 · ? 확인해 주세요 */
+  asks: readonly string[];
+  /** 사용자가 더 체크한 열 */
+  tick?: readonly string[];
+  /** 남아야 할 글 */
+  keep: readonly string[];
+}
+/** PR 355 채점 보고서 두 개에 나온 꼴 — 빠져야 할 것과 남아야 할 것을 함께 본다. 새 꼴이 나오면 규칙보다 여기에 먼저 넣는다 */
+const ROSTERS: readonly Case[] = [
+  { name: '두 줄로 합친 머리', b: sheetFile([{ name: 's', merges: ['A1:A2', 'B1:C1'], rows: [inlineRow(1, ['이름', '수업']), inlineRow(2, ['', '학교', '시간']), inlineRow(3, ['박다솜', '[가짜]초', '17:00']), inlineRow(4, ['최도담', '[가짜]초', '18:00'])] }]), asks: ['이름✓'], keep: ['학교', '17:00', '18:00'] },
+  { name: '세 줄로 합친 머리', b: sheetFile([{ name: 's', merges: ['A1:A3', 'B1:B3'], rows: [inlineRow(1, ['번호', '성명', '수업']), inlineRow(2, ['', '', '시간']), inlineRow(3, ['', '', '시작', '끝']), inlineRow(4, ['1', '박다솜', '17:00', '18:00'])] }]), asks: ['성명✓'], keep: ['17:00', '시작'] },
+  { name: '가로로 합친 머리', b: sheetFile([{ name: 's', merges: ['A1:B1'], rows: [inlineRow(1, ['학생 이름', '', '학년']), inlineRow(2, ['1', '박다솜', '초5'])] }]), asks: ['학생 이름✓'], keep: ['학년', '초5'] },
+  { name: '반마다 되풀이하는 머리', b: t('이름|학년/박다솜|초5/이름|학년/최도담|초6'), asks: ['이름✓'], keep: ['초5', '초6'] },
+  { name: '되풀이 머리의 차례가 바뀜', b: t('이름|학년/박다솜|초5//학년|이름/초6|최도담'), asks: ['이름✓'], keep: ['초5', '초6'] },
+  { name: '빈 줄로 나뉜 명단', b: t('이름|학년/박다솜|초5//최도담|초6//이가온|중1'), asks: ['이름✓'], keep: ['초5', '초6', '중1'] },
+  { name: '빈 줄 뒤 반 제목', b: t('이름|학년/박다솜|초5//심화반/최도담|초6/이가온|초6'), asks: ['이름✓'], keep: ['심화반', '초6'] },
+  { name: '오른쪽 머리에 연도', b: t('번호|이름|2026학년도 학년/1|박다솜|초5'), asks: ['이름✓'], keep: ['2026학년도 학년', '초5'] },
+  { name: '연도로 시작하는 낯선 머리', b: t('이름|2026 겨울특강/박다솜|초5'), asks: ['이름✓'], keep: ['2026 겨울특강', '초5'] },
+  { name: '학생 머리 아래 두 글자 · 네 글자 이름', b: t('학생|학년/김솔|초5/남궁가온|초6'), asks: ['학생✓'], keep: ['학년', '초6'] },
+  { name: '한 칸에 이름을 여럿(반 · 학생)', b: t('반|학생/유레카|박다솜, 최도담/이오타|이가온'), asks: ['학생✓'], keep: ['유레카', '이오타'] },
+  { name: '한 칸에 이름을 여럿(낯선 머리)', b: t('반|명단/기초반|박다솜 최도담 이가온'), asks: ['명단?'], tick: ['명단'], keep: ['기초반'] },
+  { name: '머리 없는 명단', b: t('1|박다솜|초5/2|최도담|초6'), asks: ['(머리 없음)?'], tick: [''], keep: ['초5', '초6'] },
+  { name: '반마다 이름을 가로로', b: t('기초반|박다솜|최도담/심화반|김솔|이가온'), asks: ['(머리 없음)?'], tick: [''], keep: ['기초반', '심화반'] },
+  { name: '낯선 머리의 이름 열', b: t('번호|겨울특강 신청|학년/1|박다솜|초5/2|최도담|초6'), asks: ['겨울특강 신청?'], tick: ['겨울특강 신청'], keep: ['학년', '초6'] },
+  { name: '세로 신청서', b: t('이름|박다솜/연락처|010-0000-0000/과목|수학/요일|화'), asks: ['이름✓', '연락처✓'], keep: ['과목 | 수학', '요일 | 화'] },
+  { name: '네 칸 신청서', b: t('이름|박다솜|학년|초5/학교|[가짜]초|과목|수학'), asks: ['이름✓'], keep: ['학년', '초5', '[가짜]초', '수학'] },
+  { name: '이름 줄 하나와 낯선 항목', b: t('이름|박다솜/좋아하는 것|[가짜]블록'), asks: ['이름✓'], keep: ['좋아하는 것', '[가짜]블록'] },
+  { name: '옆으로 누운 명단', b: t('이름|박다솜|최도담/학년|초5|초6'), asks: ['이름✓'], keep: ['초5', '초6'] },
+  { name: '한 칸 안의 이름', b: csv([['학생 이름: 박다솜, 과목: 수학'], ['요일', '화']]), asks: ['학생 이름✓'], keep: ['과목: 수학', '요일'] },
+  { name: '명단 아래 안내 글', b: t('이름|학년/박다솜|초5/최도담|초6//실내화를 가져오세요/수업은 1월 5일 시작합니다'), asks: ['이름✓'], keep: ['실내화를 가져오세요', '수업은 1월 5일 시작합니다'] },
+  { name: '빈 줄 없이 붙은 안내 글 · 장소', b: t('이름|학년/박다솜|초5/실내화를 가져오세요/장소|[가짜] 3층'), asks: ['이름✓'], keep: ['실내화를 가져오세요', '장소 | [가짜] 3층'] },
+  { name: '명단 아래 새 표', b: t('이름|학년/박다솜|초5//과목|요일/수학|화'), asks: ['이름✓'], keep: ['과목 | 요일', '수학 | 화'] },
+  { name: '명단 아래 이름 꼴 반의 새 표', b: t('이름|학년/박다솜|초5//반|모집 상황/유레카|여유 있음/이오타|마감 임박'), asks: ['이름✓'], keep: ['유레카', '이오타', '마감 임박'] },
+  { name: '명단 아래 반마다 이름을 묶은 표', b: t('이름|학년/박다솜|초5//반|명단/유레카|이가온, 정마루'), asks: ['이름✓', '명단?'], tick: ['명단'], keep: ['유레카', '초5'] },
+  { name: '첫 칸이 출결인 명단', b: t('출결 확인|이름/결석|박다솜/출석|최도담//결석|이가온'), asks: ['이름✓'], keep: ['결석', '출석'] },
+  { name: '명단 아래 접수방법 전화 한 줄', b: t('학년|이름/초6|최도담//접수방법|전화//대상|학부모//초5|박다솜'), asks: ['이름✓'], keep: ['접수방법 | 전화', '대상 | 학부모', '초5'] },
+  { name: '명단 아래 낯선 새 표', b: t('이름|학년/박다솜|초5//수업 요일|교실 위치/월수금|3층/화목|4층'), asks: ['이름✓'], keep: ['수업 요일', '월수금', '화목', '3층'] },
+  { name: '명단 아래 항목표', b: t('이름|학년/박다솜|초5//개강일|1월 5일/장소|[가짜] 3층'), asks: ['이름✓'], keep: ['개강일 | 1월 5일', '장소 | [가짜] 3층'] },
+];
 
-test('오른쪽 머리에 연도 · 숫자가 있어도, 머리 말이 달라도 이름 열을 뺀다(PR 355 채점 −2)', async () => {
-  await noKid('연도가 든 오른쪽 머리', csv([['번호', '이름', '2026학년도 학년'], ['1', KIDS[0], '초5']]), ['2026학년도 학년', '초5']);
-  await noKid('연도로 시작하는 낯선 머리', csv([['이름', '2026 겨울특강'], [KIDS[0], '초5']]));
-  for (const h of ['이름(한글)', '성명(학년)', '(필수) 이름', '이름/연락처', '상담 학생 이름', 'Name']) await noKid(h, csv([['번호', h, '학년'], ['1', KIDS[0], '초5']]), ['초5']);
-  for (const h of ['비상연락처', '부모님 연락처', 'HP', '모 핸드폰', '이메일(보호자)']) {
-    const r = await ok(csv([['번호', h, '학년'], ['1', '[가짜]사람번호', '초5']]));
-    assert.doesNotMatch(r.text, /사람번호/, h);
+test('명단: 화면에서 확정한 열의 이름은 보내는 글 어디에도 없고, 나머지 칸 · 안내 글은 그대로 남는다(PR 355 채점 두 번의 꼴)', async () => {
+  for (const c of ROSTERS) {
+    const r = await sentBy(c.b, c.tick);
+    for (const w of c.keep) assert.ok(r.text.includes(w), `${c.name}: "${w}" 없음 — ${r.text}`);
+    assert.doesNotMatch(r.text, KID, c.name);
+    assert.deepEqual(r.asks, c.asks, c.name);
+    assert.doesNotMatch(r.before, KID, `${c.name}: 확정하기 전 글에 이름`);
   }
-  await noKid('이름 한 열뿐', csv([['이름'], [KIDS[0]], [KIDS[1]]]));
-  await noKid('머리 없는 이름 열', csv(KIDS.map((k, i) => [String(i + 1), k, '초5'])), ['초5']);
-  await noKid('낯선 머리의 이름 열', csv([['번호', '겨울특강 신청', '학년'], ...KIDS.map((k, i) => [String(i + 1), k, '초5'])]), ['초5']);
-  await noKid('옆으로 누운 명단', csv([['이름', ...KIDS], ['학년', '초5', '초6', '중1', '중2']]), ['초6']);
-  await noKid('머리인지 신청서인지 모르면 줄과 열을 모두', csv([['이름', KIDS[0]], ['좋아하는 것', '[가짜]블록']]));
-  await noKid('한 칸에 적은 이름', csv([[`학생 이름: ${KIDS[0]}`], ['과목', '수학']]), ['수학']);
-  await noKid('다른 칸에 또 적힌 이름', csv([['이름', '메모'], [KIDS[0], '결석'], [KIDS[1], `${KIDS[0]} 친구`]]), ['결석']);
-  await noKid(
-    '다른 시트 · 시트 이름에 또 적힌 이름',
-    sheetFile([
-      { name: KIDS[0], rows: [inlineRow(1, ['과목', '요일']), inlineRow(2, ['수학', '화'])] },
-      { name: '명단', rows: [inlineRow(1, ['이름', '학년']), inlineRow(2, [KIDS[0], '초5'])] },
-    ]),
-    ['수학', '초5', '## 명단'],
-  );
 });
 
-test('이름 열을 뺀 뒤 다른 뜻의 새 표가 나오면 그 표는 읽는다 · 강사 · 명 수 · 반 이름은 그대로', async () => {
-  await noKid('명단 아래 시간표', csv([['이름', '학년'], [KIDS[0], '초5'], [''], ['과목', '요일'], ['수학', '화']]), ['과목 | 요일', '수학 | 화']);
-  for (const rows of [
-    [['반 이름', '강사', '요일'], ['[가짜]기초', '김하늘', '화'], ['[가짜]심화', '이바다', '목'], ['[가짜]실전', '박구름', '토']],
-    [['날짜', '학생', '학부모'], ['1월 5일', '12', '30명']],
-    [['대상', '학생 · 학부모'], ['장소', '[가짜] 3층']],
-    [['반', '시간'], ['기초반', '17:00'], ['심화반', '18:00'], ['이론반', '19:00']],
+test('이름이 없는 표: 묻지도 빼지도 않는다 — 안내표의 접수방법 전화 · 준비물 · 주제 · 반 이름 · 강사 · 명 수(PR 355 재채점 −4 · −2)', async () => {
+  for (const text of [
+    '행사|겨울 특강/접수방법|전화/일시|1월 5일 14:00/장소|[가짜] 3층/대상|초등 3~6학년',
+    '항목|내용/신청|이메일/일시|1월 5일/장소|[가짜] 3층',
+    '일시|1월 5일/장소|[가짜] 3층/문의|전화',
+    '접수방법|전화',
+    '일시|2월 14일/대상|학부모/연락처|02-0000-0000/장소|[가짜] 3층',
+    '행사|설명회/대상|학생 · 학부모/일시|1월 5일',
+    '장소|[가짜] 3층/연락처|센터 데스크/일시|1월 5일/준비물|실내화',
+    '장소|[가짜] 3층/전화|평일 14시 이후/일시|1월 5일',
+    '구분|방법|시간/평일|전화|14:00/주말|방문|10:00/공휴일|온라인|종일',
+    '날짜|내용|비고/1월 5일|개강|학생/1월 6일|상담|학부모/1월 7일|휴원|전체',
+    '반|준비물/기초반|색종이/심화반|고무줄/실전반|신문지/종합반|은박지',
+    '평일 신청|주말 신청/전화|이메일/방문|방문',
+    '차시|주제/1|현미경/2|전자석/3|지시약/4|화산 모형',
+    '요일|교재/월|한국사/화|이야기/수|지구본',
+    '반|시간/유레카|17:00/이오타|18:00/노벨상|19:00',
+    '반 이름|강사|요일/[가짜]기초|김하늘|화/[가짜]심화|이바다|목/[가짜]실전|박구름|토',
+    '날짜|학생|학부모/1월 5일|12|30명',
+    '교구 이름|수량/자석|3/비커|5',
   ]) {
-    const r = await ok(csv(rows));
-    for (const w of rows.flat()) assert.ok(r.text.includes(w), `${w} 없음 — ${r.text}`);
-    assert.deepEqual(r.warnings, []);
+    const r = await sentBy(t(text));
+    for (const w of text.split(/[/|]/)) assert.ok(r.text.includes(w), `"${w}" 없음 — ${r.text}`);
+    assert.deepEqual(r.asks, [], text);
+    assert.deepEqual(r.warnings, [], text);
   }
+});
+
+test('애매한 열은 미리 체크하지 않는다: 이름이 아닌 학생 열 · 센터 대표번호는 그대로 두고 묻기만 한다', async () => {
+  const day = await sentBy(t('시간|학생|학부모/14:00|체험 수업|설명회/15:00|발표|상담'));
+  for (const w of ['체험 수업', '설명회', '발표', '상담']) assert.ok(day.text.includes(w), w);
+  assert.deepEqual(day.asks, ['학생?', '학부모?']);
+  const phones = await sentBy(t('센터|전화|요일/[가짜]센터|02-0000-0000|월/[가짜]둘째센터|02-0000-0001|화'));
+  assert.ok(phones.text.includes('02-0000-0000'));
+  assert.deepEqual(phones.asks, ['전화?']);
+});
+
+test('체크를 풀면 그 열은 그대로 들어가고, 뺀 이름이 다른 칸 · 다른 시트에 있으면 그 이름만 가린다(칸은 남고 몇 곳인지 알린다)', async () => {
+  const kept = await sentBy(t('이름|학년/현미경|초5/전자석|초6'), [], ['이름']);
+  assert.match(kept.text, /현미경 \| 초5/);
+  const memo = await sentBy(t('이름|메모/박다솜|결석/최도담|박다솜 친구//박다솜 학생은 실내화를 가져오세요'));
+  assert.doesNotMatch(memo.text, KID);
+  for (const w of ['결석', '○○○ 친구', '○○○ 학생은 실내화를 가져오세요']) assert.ok(memo.text.includes(w), `${w} — ${memo.text}`);
+  assert.deepEqual(memo.warnings, ['뺀 이름이 다른 칸 2곳에 또 있어 그 이름만 ○○○로 가렸습니다.']);
+  const book = await sentBy(
+    sheetFile([
+      { name: '박다솜', rows: [inlineRow(1, ['과목', '요일']), inlineRow(2, ['수학', '화'])] },
+      { name: '명단', rows: [inlineRow(1, ['이름', '학년']), inlineRow(2, ['박다솜', '초5'])] },
+    ]),
+  );
+  assert.doesNotMatch(book.text, KID);
+  for (const w of ['수학', '초5', '## 명단']) assert.ok(book.text.includes(w), w);
+});
+
+test('머리 말 가르기 · 후보에 보이는 첫 값 세 개와 칸 수 · 모두 빼면 남는 것이 없는 명단', async () => {
+  for (const w of ['이름', '성 명', '학생 이름', '보호자 연락처', '전화번호', '생년월일', '비상연락처', '성명(학년)', '이름(한글)', '(필수) 이름', '이름/연락처', 'Name', 'HP', '모 핸드폰', '이메일(보호자)']) assert.ok(isPersonHead(w), w);
+  for (const w of ['반 이름', '과목', '강사', '센터 연락처', '학년', '학교', '문의 전화', '모집']) assert.ok(!isPersonHead(w), w);
+  const r = await ok(t('번호|이름|부모님 연락처/1|박다솜|010-0000-0000/2|최도담|010-0000-0001/3|이가온|010-0000-0002/4|정마루|010-0000-0003'));
+  assert.ok(sheet.applyPeople, '고르기 없음');
+  assert.deepEqual(r.people.map((c) => [c.head, c.samples, c.count, c.sure]), [
+    ['이름', ['박다솜', '최도담', '이가온'], 4, true],
+    ['부모님 연락처', ['010-0000-0000', '010-0000-0001', '010-0000-0002'], 4, true],
+  ]);
+  const only = await ok(t('이름|연락처/박다솜|010-0000-0000'));
+  assert.equal(only.text, '');
+  const none = sheet.applyPeople(only.draft, only.people);
+  assert.ok(!none.ok && none.code === 'only_person');
 });
 
 test('저장된 값이 없는 계산식 칸 · 오류 칸은 자리와 함께 알린다. 빈 글이 나온 계산식 · 숨긴 칸은 세지 않는다(PR 355 채점 −1)', async () => {

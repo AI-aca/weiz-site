@@ -2125,7 +2125,7 @@ const writeBox = async (page) => [
 ];
 
 for (const width of [360, 1280]) {
-  test(`${width}px 엑셀 · CSV · GIF 를 그대로 올린다: 표 글자 · 날짜 · 시각을 읽고 학생 이름 열 · 숨긴 줄은 빼고 알린다, 옛 엑셀은 저장 방법을 말한다`, async () => {
+  test(`${width}px 엑셀 · CSV · GIF 를 그대로 올린다: 표 글자 · 날짜 · 시각을 읽고, 학생 이름으로 보이는 열은 보내기 전에 확인받아 고른 열만 뺀다(안내 글 · 준비물은 남음), 옛 엑셀은 저장 방법을 말한다`, async () => {
     const page = await newPage(width);
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
     await page.goto(`${base}/admin/make-from/`);
@@ -2143,21 +2143,56 @@ for (const width of [360, 1280]) {
     ];
     await file.setInputFiles({ name: '[가짜] 보강.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(sheetFile([{ name: '보강', rows }])) });
     await page.locator('[data-mf-chosen="sheet"]').waitFor();
+    // 머리 말이 분명한 열은 미리 체크, 첫 값이 보인다 — 한 번 누르면 끝
+    const box = (n) => page.locator(`[data-mf-item="${n}"] [data-mf-people]`);
+    assert.equal(await box(0).count(), 1, '보내지 않을 열을 묻지 않음');
+    assert.equal(await box(0).locator('[data-mf-people-col]').isChecked(), true);
+    assert.match(await box(0).locator('li').textContent(), /'학생 이름' 열.*\[가짜\]갑돌/);
+    assert.match(await page.evaluate(() => document.activeElement?.id ?? ''), /^mf-people-h-/, '초점이 고르기 상자로');
+    assert.equal(await box(0).locator('[data-mf-people-ok]').textContent(), '체크한 1개 빼고 넣기');
+    await box(0).locator('[data-mf-people-ok]').click();
+    assert.match(await page.locator('[data-mf-people-done]').textContent(), /AI 에 보내지 않습니다: '학생 이름' 열\./);
     assert.match(await page.locator('[data-mf-chosen-note]').textContent(), /^엑셀에서 시트 1개 · 표 1개 · 글자 [\d,]+자를 읽었습니다\.$/);
-    assert.match(await page.locator('[data-mf-chosen-warn]').textContent(), /뺐습니다: 학생 이름.*숨긴 줄은 읽지 않았습니다/s);
-    await file.setInputFiles({ name: '[가짜] 준비물.csv', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from('준비물,비고\n실내화,[가짜] 꼭') });
+    assert.match(await page.locator('[data-mf-chosen-warn]').textContent(), /^숨긴 줄은 읽지 않았습니다/);
+    await file.setInputFiles({ name: '[가짜] 준비물.csv', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from('접수방법,전화\n일시,1월 5일 14:00\n장소,[가짜] 강당\n준비물,실내화') });
     await page.locator('[data-mf-chosen="sheet"] >> nth=1').waitFor();
+    assert.equal(await box(1).count(), 0, '이름 열이 없는 안내표는 묻지 않는다');
     // 이름이 첫 열이고 머리가 두 줄로 합쳐진 명단 · 저장된 값이 없는 계산식 칸(PR 355 채점): 화면이 뺐다고 한 이름은 보낸 글에 없다
     const roster = [
       inlineRow(1, ['이름', '수업']),
       inlineRow(2, ['', '학교', '시간']),
       '<row r="3"><c r="A3" t="inlineStr"><is><t>박다솜</t></is></c><c r="B3" t="inlineStr"><is><t>[가짜]학교</t></is></c><c r="C3"><f>1+1</f></c></row>',
       inlineRow(5, ['최도담', '[가짜]학교', '18:00']),
+      inlineRow(7, ['색연필을 가져오세요']),
+      inlineRow(9, ['반', '명단']),
+      inlineRow(10, ['유레카', '이가온, 정마루']),
     ];
     await file.setInputFiles({ name: '[가짜] 명단.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(sheetFile([{ name: '명단', merges: ['A1:A2', 'B1:C1'], rows: roster }])) });
     await page.locator('[data-mf-chosen="sheet"] >> nth=2').waitFor();
-    const told = await page.locator('[data-mf-chosen="sheet"] >> nth=2').locator('[data-mf-chosen-warn]').textContent();
-    assert.match(told, /뺐습니다: 이름\..*값을 읽지 못한 칸 1개는 비워 두었습니다\(C3\)/s);
+    // 확정하기 전에는 [자료 읽기]가 보내지 않고 고르기 상자로 데려간다
+    await page.locator('[data-mf-read]').click();
+    assert.equal(fnCalls(log).length, 0, '확정하기 전에 보냄');
+    assert.equal(await page.locator('[data-mf-error]').textContent(), '엑셀에서 AI 에 보내지 않을 열을 먼저 확인해 주세요.');
+    assert.match(await page.evaluate(() => document.activeElement?.id ?? ''), /^mf-people-h-/);
+    // 애매한 열(한 칸에 여럿)은 체크하지 않은 채 "확인해 주세요"
+    assert.deepEqual(await box(2).locator('[data-mf-people-col]').evaluateAll((l) => l.map((x) => x.checked)), [true, false]);
+    assert.match(await box(2).locator('li >> nth=1').textContent(), /'명단' 열.*이가온, 정마루.*확실하지 않습니다/s);
+    for (const l of await box(2).locator('label').all()) assert.ok((await l.boundingBox()).height >= 44, '체크 줄 누름 자리');
+    await checkScreen(page, `① 엑셀 열 고르기 ${width}`, width);
+    await shot(page, `74-sheet-people-${width}.png`);
+    await box(2).locator('li >> nth=1').locator('label').click();
+    assert.equal(await box(2).locator('[data-mf-people-ok]').textContent(), '체크한 2개 빼고 넣기');
+    await box(2).locator('[data-mf-people-ok]').click();
+    const told = await page.locator('[data-mf-item="2"]').textContent();
+    assert.match(told, /AI 에 보내지 않습니다: '이름' 열, '명단' 열\..*값을 읽지 못한 칸 1개는 비워 두었습니다\(C3\)/s);
+    // 다시 고르기: 체크를 풀면 그 열은 그대로 넣었다고 말한다 → 되돌려 둔다
+    await page.locator('[data-mf-item="2"] [data-mf-people-change]').click();
+    await box(2).locator('li >> nth=1').locator('label').click();
+    await box(2).locator('[data-mf-people-ok]').click();
+    assert.match(await page.locator('[data-mf-item="2"] [data-mf-people-done]').textContent(), /보내지 않습니다: '이름' 열\.확인하고 그대로 넣었습니다: '명단' 열\./);
+    await page.locator('[data-mf-item="2"] [data-mf-people-change]').click();
+    await box(2).locator('li >> nth=1').locator('label').click();
+    await box(2).locator('[data-mf-people-ok]').click();
     await file.setInputFiles({ name: '[가짜] 포스터.gif', mimeType: 'image/gif', buffer: await sharp(await photo()).gif().toBuffer() });
     await page.locator('[data-mf-chosen="image"]').waitFor();
     assert.match(await page.locator('[data-mf-chosen="image"]').textContent(), /\[가짜\] 포스터\.(webp|jpg).*사진으로 바꿔 넣었습니다/s);
@@ -2167,8 +2202,8 @@ for (const width of [360, 1280]) {
     await stage(page, 'kind');
     const sent = fnCalls(log)[0].body;
     assert.equal(sent.source, 'docx');
-    for (const w of ['2026-12-31', '17:00', '[가짜] 3층', '실내화']) assert.ok(sent.text.includes(w), w);
-    assert.doesNotMatch(sent.text, /갑돌|숨긴|박다솜|최도담/, '화면은 뺐다고 한 이름을 보냄');
+    for (const w of ['2026-12-31', '17:00', '[가짜] 3층', '접수방법 | 전화', '1월 5일 14:00', '[가짜] 강당', '실내화', '색연필을 가져오세요', '유레카']) assert.ok(sent.text.includes(w), w);
+    assert.doesNotMatch(sent.text, /갑돌|숨긴|박다솜|최도담|이가온|정마루/, '화면은 뺐다고 한 이름을 보냄');
     assert.ok(sent.text.includes('18:00'), '이름 말고 다른 칸까지 빠짐');
     assert.deepEqual(sent.files.map((f) => /^image\/(webp|jpeg)$/.test(f.mime)), [true]);
     await page.context().close();
