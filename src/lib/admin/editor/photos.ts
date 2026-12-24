@@ -628,7 +628,7 @@ export function photoManager(o: PhotosOptions): Photos {
                   '바꾸기',
                 )
               : null,
-            h('button', { type: 'button', class: 'adm-btn', 'data-remove': '', disabled: item.status === 'working' || Boolean(item.swap), onclick: () => remove(item) }, '빼기'),
+            h('button', { type: 'button', class: 'adm-btn', 'aria-label': `${label} 빼기`, 'data-remove': '', disabled: item.status === 'working' || Boolean(item.swap), onclick: () => remove(item) }, '빼기'),
           )),
         );
       }),

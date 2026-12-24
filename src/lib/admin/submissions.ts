@@ -651,7 +651,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       return;
     }
     searching = false;
-    const from = rows.length;
+    // 상태로 거른 목록에서 상태를 바꾼 줄은 서버 목록에서 이미 빠졌다 — 그만큼 앞에서 읽어야 [더 보기]가 줄을 건너뛰지 않는다
+    const from = rows.length - leftFilter();
     const built = await query();
     if (my !== gen) return;
     if (!('q' in built)) {
@@ -690,6 +691,9 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     });
   }
 
+  /** 상태로 거른 목록에서 그 상태가 아니게 된 줄 수. 줄은 잘못 눌렀을 때 되돌리기 쉽게 자리에 남기고 건수만 바로 줄인다(다시 읽으면 빠진다) */
+  const leftFilter = (): number => (status ? rows.filter((r) => r.status !== status).length : 0);
+
   const isHidden = (row: Submission): boolean => !!hide && row[hide.column] != null;
 
   function renderList(): void {
@@ -707,7 +711,10 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     // 글자로 찾은 목록은 다 읽은 줄이라 총 건수를 알고, [더 보기]는 화면에서 PAGE 건씩
     const visible = searching ? rows.slice(0, shown) : rows;
     if (searching) more.hidden = rows.length <= shown;
-    count.textContent = showHidden && hide ? hide.text.count(rows.length, !searching && !more.hidden) : `${rows.length}건${searching || more.hidden ? '' : ' (더 있음)'}`;
+    const left = leftFilter();
+    const n = rows.length - left;
+    const total = showHidden && hide ? hide.text.count(n, !searching && !more.hidden) : `${n}건${searching || more.hidden ? '' : ' (더 있음)'}`;
+    count.textContent = left ? `${total} · 상태를 바꾼 ${left}건은 다시 열면 목록에서 빠집니다.` : total;
     for (const row of visible) list.append(renderCard(row));
   }
 

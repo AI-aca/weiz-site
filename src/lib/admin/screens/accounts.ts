@@ -44,11 +44,14 @@ function centerNames(ctx: AdminContext, ids: readonly string[]): string {
 /** 여러 센터 체크 상자(묶음 MC 가 있는 DB). 칸 오류 글은 마지막 상자 아래(../field-error.ts 체크 묶음) */
 function centerBoxes(ctx: AdminContext, init: readonly string[], prefix: string) {
   const legendId = uid(`${prefix}-centers`);
+  const helpId = uid(`${prefix}-centers-help`);
   const boxes = ctx.centers.map((c) => h('input', { type: 'checkbox', class: 'adm-check__box', value: c.id, checked: init.includes(c.id) }));
   const box = h(
     'fieldset',
-    { class: 'adm-fieldset', 'aria-labelledby': legendId, 'data-acc-centers': '' },
-    h('legend', { id: legendId }, '맡을 센터(센터 관리자만, 여러 곳 고를 수 있음)', REQ()),
+    { class: 'adm-fieldset', 'aria-labelledby': legendId, 'aria-describedby': helpId, 'data-acc-centers': '' },
+    // 제목은 테두리 위에 놓인다 — 360 에서 두 줄로 접히지 않게 짧게, 나머지는 아래 도움말로
+    h('legend', { id: legendId }, '맡을 센터', REQ()),
+    h('p', { class: 'adm-help', id: helpId }, '센터 관리자만 · 여러 곳을 고를 수 있습니다.'),
     ctx.centers.map((c, i) => h('label', { class: 'adm-check' }, boxes[i], centerLabel(c))),
   );
   return {

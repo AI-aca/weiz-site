@@ -190,6 +190,10 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   // 새 예약 수: 숨긴 예약은 빼고 센다(Item 160 숨기기). 숨김 칸이 없는 DB(묶음 HV 미적용)면 칸 없이 다시 센다 — 건수는 HEAD 라 오류 글이 비므로
   // 실패하면 칸이 있는지 한 번 물어본다(../inquiry-hide.ts hiddenColumnReady)
   // 숨김 칸이 있는지는 한 번만 묻는다(새 예약 건수 · 이번 달 표가 같이 쓴다)
+  // 예약함에서 상태를 바꾸고 [뒤로]로 돌아오면 브라우저가 옛 화면을 그대로 되살린다 — 옛 건수가 남지 않게 다시 읽는다
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted && body.isConnected) location.reload();
+  });
   let hiddenAsk: Promise<boolean | null> | null = null;
   const hiddenReady = () => (hiddenAsk ??= hiddenColumnReady(ctx.supabase));
   const countNew = (withHidden: boolean) => {
