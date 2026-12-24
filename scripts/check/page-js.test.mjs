@@ -60,3 +60,18 @@ test('화면 종류마다 첫 화면 JS 가 상한 안이다', { skip: NO_DIST }
   }
   assert.deepEqual(over, [], '첫 화면 JS 가 늘었습니다. 상한을 올리기 전에 무엇이 더 들어갔는지 찾으세요');
 });
+
+/** dist 가 없어도 돈다: 위 시험은 빌드가 있어야 하므로, 되돌아가면 가장 크게 느는 원인 하나를 소스에서 바로 막는다. */
+test('방문자 화면은 posts · posts-data · event-cards 를 직접 동적 import 하지 않는다(lib/posts-late 로 받는다)', async () => {
+  const direct = /(?<!typeof )import\(\s*['"][^'"]*\/lib\/(?:posts|posts-data|event-cards)(?:\.ts)?['"]\s*\)/;
+  assert.match("await import('../../lib/posts-data')", direct);
+  assert.doesNotMatch("await import('../../lib/posts-late')", direct);
+  const src = path.join(ROOT, 'src');
+  const found = [];
+  for (const e of await readdir(src, { recursive: true, withFileTypes: true })) {
+    const file = path.relative(src, path.join(e.parentPath, e.name)).replaceAll('\\', '/');
+    if (!e.isFile() || !/\.(?:astro|ts|mjs)$/.test(file) || /(?:^|\/)(?:admin|tests|__tests__)\//.test(file)) continue;
+    (await readFile(path.join(src, file), 'utf8')).split('\n').forEach((line, i) => direct.test(line) && found.push(`${file}:${i + 1}`));
+  }
+  assert.deepEqual(found, [], '여러 화면이 함께 쓰는 묶음이 쪼개져 다른 화면의 첫 화면 JS 가 늡니다(까닭은 src/lib/posts-late.ts 머리말)');
+});
