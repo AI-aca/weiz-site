@@ -3,7 +3,7 @@
  * 글 페이지 head: 이 글에 쓰인 글자만 든 작은 글꼴 두 개(data: 주소 @font-face, src/lib/post-fonts.ts).
  * 정적 글 페이지에서만 쓴다(대체 주소는 빌드 때 글을 모른다).
  * 설명회·간담회 안내 글은 일정 상자 글자(post-event.ts eventGlyphs)도 넣는다: 400 → 본문 글꼴, 600 이상 → 제목 글꼴,
- * 500(종류 · 장소 · 대상) → 제목 글꼴 이름에 500 face 하나 더(이름은 D2 허용 목록 두 개만, src/lib/post-fonts.ts). 공용 글꼴 조각을 첫 그리기 전에 여러 개 받지 않게 한다.
+ * 500(장소 · 대상) → 제목 글꼴 이름에 500 face 하나 더(이름은 D2 허용 목록 두 개만, src/lib/post-fonts.ts). 공용 글꼴 조각을 첫 그리기 전에 여러 개 받지 않게 한다.
  */
 import { TEXT_FAMILY, TITLE_FAMILY, codepoints, fontFaceCss, postGlyphs } from '../../lib/post-fonts';
 import { subsetDataUrl } from '../../lib/post-fonts-subset.js';
