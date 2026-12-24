@@ -308,7 +308,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
    */
   /** 파일 읽기가 닫힌 서버이거나 얼굴 확인을 하지 못해 문서 속 그림을 빼고 읽었다(make-from-input.ts read — PR #312 채점 권고 1) */
   function picsNote(): HTMLElement[] {
-    return st.picsUnread ? [h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pics-unread': st.picsUnread }, st.picsUnread === 'face' ? MF_TEXT.picsUnreadFace : MF_TEXT.picsUnread)] : [];
+    return st.picsUnread ? [h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pics-unread': st.picsUnread }, st.picsUnread === 'face' ? MF_TEXT.picsUnreadFace(st.picsSkipped) : MF_TEXT.picsUnread)] : [];
   }
 
   function gateNote(): HTMLElement | null {
@@ -490,6 +490,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.beforeValues = {};
     st.classNotes = [];
     st.picsUnread = '';
+    st.picsSkipped = 0;
     st.faceFailed = [];
     st.faceSkipped = [];
     st.askFirst = false;

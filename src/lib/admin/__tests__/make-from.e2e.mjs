@@ -2714,7 +2714,7 @@ for (const width of [360, 1280]) {
       const unread = page.locator('[data-mf-pics-unread]');
       assert.equal(await unread.count(), back ? 0 : 1);
       if (!back) {
-        assert.match(await unread.textContent(), /^그림 속 글자는 읽지 못했습니다\. 얼굴 확인 프로그램이 열리지 않아/);
+        assert.match(await unread.textContent(), /^문서 속 그림 1장의 글자는 읽지 못했습니다\. 얼굴 확인 프로그램이 열리지 않아/);
         assert.equal(storageUploads(log).length, 0);
         await checkScreen(page, `② 그림 빼고 읽음 ${width}`, width);
       }
@@ -2782,6 +2782,52 @@ for (const width of [360, 1280]) {
     await page.context().close();
   });
 }
+
+/** 얼굴 확인 프로그램이 되살아남(찾기 흉내: 얼굴 없음) */
+async function faceBack(page) {
+  await page.unroute(/\/admin\/vendor\/mediapipe\//);
+  await page.route(/\/admin\/vendor\/mediapipe\/.*vision_bundle\.mjs/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: 'export const FaceDetector = { async createFromOptions() { return { detect() { return { detections: [] }; }, close() {} }; } };' }));
+}
+
+for (const width of [360, 1280]) {
+  test(`${width}px 그림을 빼고 읽다 서버 오류 → [그림 다시 확인]: 아직 안 열리면 보내지 않고 다시 알리고, 되살아났으면 확인한 그림까지 읽는다(PR 350 채점 −1)`, async () => {
+    const { page, log } = await skipThenServerError(width);
+    const again = page.locator('[data-mf-face-recheck]');
+    assert.equal(await again.count(), 1, '서버 오류 뒤 그림을 다시 확인할 단추가 없음');
+    assert.match(await page.locator('[data-mf-face-skipped]').textContent(), /그림 1장은 빼고 읽습니다/);
+    assert.ok((await again.boundingBox()).height >= 44);
+    await checkScreen(page, `서버 오류 뒤 그림 다시 확인 ${width}`, width);
+    await shot(page, `73-face-recheck-${width}.png`);
+    await again.click();
+    const box = page.locator('[data-mf-face-fail]');
+    await box.waitFor({ timeout: 60_000 });
+    assert.equal(await again.count(), 0, '알림과 단추가 겹쳐 보임');
+    assert.equal(fnCalls(log).length, 1, '얼굴을 확인하지 못한 채 보냄');
+    await faceBack(page);
+    await box.locator('[data-mf-face-retry]').click();
+    await stage(page, 'kind');
+    assert.equal(fnCalls(log).length, 2);
+    assert.equal(fnCalls(log)[1].body.files?.length, 1, '다시 확인한 그림이 요청에 없음');
+    assert.equal(await page.locator('[data-mf-pics-unread]').count(), 0);
+    await page.context().close();
+  });
+}
+
+test('360px 첫 문서의 그림만 빼고 둘째 문서의 그림은 읽으면, 빼고 읽은 그림 수만 말한다(PR 350 채점 −1)', async () => {
+  const { page, log } = await skipThenServerError(360);
+  await faceBack(page);
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 둘째 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
+  await page.locator('[data-mf-chosen="docx"]').nth(1).waitFor();
+  const note = await page.locator('[data-mf-face-skipped]').evaluateAll((els) => els.map((e) => e.dataset.mfFaceSkipped));
+  await page.locator('[data-mf-read]').click();
+  await stage(page, 'kind');
+  assert.equal(fnCalls(log)[1].body.files?.length, 1, '둘째 문서의 그림만 실려야 함');
+  const said = await page.locator('[data-mf-pics-unread]').textContent();
+  assert.match(said, /^문서 속 그림 1장의 글자는 읽지 못했습니다/);
+  assert.doesNotMatch(said, /글자 · 표만 읽었습니다/, '실어 보낸 그림이 있는데 글자 · 표만 읽었다고 함');
+  assert.deepEqual(note, ['1'], '문서를 더 넣어 다시 그린 뒤 뺀 그림 안내가 없음');
+  await page.context().close();
+});
 
 // ── 총괄 결정 12-23: 얼굴인지 애매한 그림(얼굴 오인 포스터)은 프로그램이 혼자 정하지 않고 운영실에 묻는다 ─────────────
 // 찾기 흉내: 왼쪽 위 · 오른쪽 아래 모서리에 표시 색이 있는 그림(조각이 아닌 전체 그림만 둘 다 보인다)에 상자 하나 · 22px · 점수 0.32
