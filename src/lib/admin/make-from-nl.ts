@@ -2,7 +2,7 @@
  * 자료로 만들기 — 소식지 채우기(프로그램, AI 추가 호출 없음 · 계획서 Mf8Qz3Lk6Rt2Wn9 1절 · P5).
  *
  * AI 가 읽은 결과(make-from-read.ts MfExtracted — 서버 맞대기를 거친 값)에서 소식지 입력 자료(editor/newsletter.ts NlInput)를 만든다.
- *   - 달: 자료 제목 · 글에 제목 줄에 "2월 소식지"라고 적혀 있으면 그 달(titleMonths), 없으면 facts.dates 의 YYYY-MM 가운데 가장 많은 달. 가장 많은 달이 둘 이상이면 고르지 않고 choices 로 돌려준다(되묻기 — 화면이 고르게 함).
+ *   - 달: 자료의 제목 줄 · 첫 문장에 "2월 소식지(입니다)"라고 적혀 있으면 그 달(titleMonths), 적힌 달과 일정의 달이 다른데 정할 수 없으면 되묻기, 적힌 달이 없으면 facts.dates 의 YYYY-MM 가운데 가장 많은 달. 가장 많은 달이 둘 이상이면 고르지 않고 choices 로 돌려준다(되묻기 — 화면이 고르게 함).
  *   - 공휴일: 그 달을 fillHolidays(기존)로. 정상수업 · 휴원은 고르지 않은 채(null) — 지금처럼 사람이 고른다.
  *   - 주차: 비워 둔다(코드가 나누지 않는다).
  *   - 주요 일정: 그 달의 facts.dates → events. 종류는 일정 글의 낱말(memo-parse.ts readSchedule — 휴원 · 시험 · 개강 · 납부 · 설명회 …),
@@ -40,6 +40,8 @@ export const MF_NL_TEXT = {
   offHelp: '소식지에는 소식지 달의 일정만 들어갑니다. 그대로 두면 다른 달 일정은 빠집니다.',
   /** 자료에 적힌 달("2월 소식지")을 먼저 넣어 둠 */
   saidMonth: (said: string) => `자료의 "${said}"에서 읽은 달입니다. 다르면 바꾸세요.`,
+  /** 자료에 적힌 달과 일정의 달이 다른데 프로그램이 정할 수 없음 */
+  saidOther: (said: string) => `자료에 적힌 "${said}"와 일정의 달이 다릅니다. 소식지의 달을 골라 주세요.`,
   otherMonth: (date: string, label: string) => `다른 달 일정: ${date} ${label}`.trim(),
   overEvents: (n: number) => `일정 ${n}개는 한도(${NL_LIMITS.events}개)를 넘어 넣지 않았습니다.`,
   overCards: (n: number) => `표 ${n}개는 카드 한도(${NL_LIMITS.cards}개)를 넘어 넣지 않았습니다.`,
@@ -63,8 +65,18 @@ export const MF_NL_TEXT = {
 } as const;
 
 const SAID = String.raw`(?:(20\d{2})\s?년\s?)?(1[0-2]|[1-9])\s?월\s?(?:호\s?)?(?:소식지|소식|뉴스레터|학사\s?일정|일정표|월간\s?일정)`;
-/** 한 줄이 통째로 제목인 꼴: "[가짜] 송도센터 2027년 2월 소식지 (안내)". 문장 속의 말은 이번 호인지 다른 호인지 가를 수 없어 읽지 않는다 */
-const TITLE_LINE = new RegExp(String.raw`^\s*(?:[[(<【〈《][^\])>】〉》]*[\])>】〉》]\s*)*(?:(?:[가-힣A-Za-z]+\s+){0,3}[가-힣A-Za-z]*(?:센터|학원|본원|본관|캠퍼스)\s+)?(${SAID})\s*(?:안내|입니다)?\s*[.!]?\s*$`, 'u');
+/**
+ * 한 줄(또는 한 문장)이 통째로 제목인 꼴: "[가짜] 와이즈만 송도센터 2027년 2월 소식지 (안내)" · "2월 소식지입니다." · "2월 소식지를 보내 드립니다."
+ * 그 밖의 문장 속 말은 이번 호인지 다른 호인지 가를 수 없어 읽지 않는다. 앞말에 토씨(은 · 는 · 을 · 를)가 붙으면 문장으로 본다("자세한 내용은 송도센터 3월 소식지")
+ */
+const TITLE_LINE = new RegExp(
+  String.raw`^\s*(?:[[(<【〈《][^\])>】〉》]*[\])>】〉》]\s*)*(?:안녕하세요[.,!]?\s*)?(?:이번\s?(?:달|호)?\s*)?(?:(?:[가-힣A-Za-z]+(?<![은는을를])\s+){0,3}[가-힣A-Za-z]*(?:센터|학원|본원|본관|캠퍼스|와이즈만|영재교육|영재교육원|[Ww][Ee][Ii][Zz][Mm][Aa][Nn]{1,2})\s+)?(${SAID})\s*(?:안내|입니다|(?:를|을)?\s?(?:보내|전해)\s?드립니다)?\s*[.!]?\s*$`,
+  'u',
+);
+/** 이번 호인지 가르지 못한 "N월 소식지"("…에서 · …에 이어"처럼 다른 호를 가리키는 꼴은 뺀다) */
+const SAID_LOOSE = /(?<![\d.~-])(?:(20\d{2})\s?년\s?)?(1[0-2]|[1-9])\s?월\s?(?:호\s?)?(?:소식지|뉴스레터)(?!\s?에)/gu;
+/** 줄 → 문장(마침표 · 느낌표 · 물음표 뒤 빈칸에서) */
+const sentences = (s: string): string[] => s.split(/\r?\n|(?<=[.!?])\s+/).filter((t) => t.trim());
 const SAID_ANY = new RegExp(String.raw`(?<![\d.~-])${SAID}`, 'gu');
 /** 다른 호를 가리키는 말(지난번 · 다음 · 이전 …)이 든 줄은 제목이어도 읽지 않는다 */
 const OTHER_ISSUE = /지난|저번|다음|이전|앞선|작년|전년|전달|전월|내달|참고|예고/u;
@@ -77,8 +89,14 @@ export function titleMonths(x: MfExtracted, sent = ''): { month: string; said: s
   const have = new Set(x.facts.dates.map(dateOf).filter(Boolean).map((d) => d.slice(0, 7)));
   const found = new Map<string, { month: string; said: string }>();
   const mention = new Set([...sent.matchAll(SAID_ANY)].map((m) => m[2]));
-  const lines = sent.split(/\r?\n/);
-  const read = (line: string) => (OTHER_ISSUE.test(line) ? null : TITLE_LINE.exec(line));
+  const plain = (line: string) => (OTHER_ISSUE.test(line) ? null : TITLE_LINE.exec(line));
+  // 줄이 통째로 제목이 아니면 그 줄의 첫 문장 · 인사말 다음 문장("[가짜] 안녕하세요. 송도센터 1월 소식지입니다. 새 학기 …")
+  const lines = sent.split(/\r?\n/).flatMap((line) => {
+    if (plain(line)) return [line];
+    const s = sentences(line);
+    return s.slice(0, /안녕하세요[.!]?\s*$/u.test(s[0] ?? '') ? 2 : 1);
+  });
+  const read = plain;
   const inSent = new Set(lines.map((l) => read(l)?.[3]).filter(Boolean));
   for (const line of [x.title, ...lines]) {
     const m = read(line);
@@ -94,13 +112,14 @@ export function titleMonths(x: MfExtracted, sent = ''): { month: string; said: s
 
 /**
  * 달 고르기: 자료의 제목 줄에 적힌 달(titleMonths — said 에 그 글자)이 먼저, 그런 달이 둘 이상이면 고르지 않고 choices, 없으면 가장 많은 달 하나면 month, 둘 이상이면 choices(같은 수인 달들, 앞선 달 먼저), 날짜가 없으면 둘 다 빈 값.
- * 적힌 달이 자료의 날짜에 하나도 없으면 날짜 쪽을 따른다(날짜가 아예 없으면 적힌 달).
+ * 적힌 달이 자료의 날짜에 없으면 말없이 날짜 쪽을 넣지 않는다: 해까지 알면 적힌 달(화면이 일정의 달로 바꿀지 묻는다 — nlMismatch), 모르면 비우고 choices + said.
+ * 제목으로 읽지 못했어도 글에 "N월 소식지"가 있는데 일정이 많은 달과 다르면 비우고 묻는다(PR 346 채점 −3).
  */
 export function pickMonth(x: MfExtracted, sent = ''): { month: string; choices: string[]; said?: string } {
   const said = titleMonths(x, sent);
   if (said.length > 1) return { month: '', choices: said.map((s) => s.month).filter(Boolean).sort() };
   const t = said[0];
-  if (t?.month && (!x.facts.dates.some(dateOf) || x.facts.dates.some((d) => dateOf(d).startsWith(t.month)))) return { month: t.month, choices: [], said: t.said };
+  if (t?.month) return { month: t.month, choices: [], said: t.said };
   const count = new Map<string, number>();
   for (const d of x.facts.dates) {
     const v = typeof d.date.value === 'string' ? d.date.value : '';
@@ -114,7 +133,21 @@ export function pickMonth(x: MfExtracted, sent = ''): { month: string; choices: 
     .filter(([, n]) => n === top)
     .map(([m]) => m)
     .sort();
-  return best.length === 1 ? { month: best[0], choices: [] } : { month: '', choices: best };
+  const have = [...count.keys()].sort();
+  if (t) {
+    // 해를 모르는 적힌 달: 그 달 일정이 없거나(다른 달뿐) 두 해에 걸쳐 있다
+    const mm = /(\d{1,2})\s?월/.exec(t.said)?.[1].padStart(2, '0');
+    const years = have.filter((m) => m.slice(5) === mm);
+    return years.length ? { month: '', choices: years } : { month: '', choices: have, said: t.said };
+  }
+  if (best.length > 1) return { month: '', choices: best };
+  const loose = [x.title, ...sentences(sent)].filter((s) => !OTHER_ISSUE.test(s)).flatMap((s) => [...s.matchAll(SAID_LOOSE)]);
+  const mine = (m: RegExpMatchArray) => best[0].slice(5) === m[2].padStart(2, '0') && (!m[1] || best[0].startsWith(m[1]));
+  if (loose.length && !loose.some(mine)) {
+    const others = have.filter((h) => loose.some((m) => h.slice(5) === m[2].padStart(2, '0')));
+    return { month: '', choices: [...new Set([...others, best[0]])].sort(), said: loose[0][0].trim() };
+  }
+  return { month: best[0], choices: [] };
 }
 
 const text = (f: MfField): string => (Array.isArray(f.value) ? f.value.join(' ') : f.value).trim();
