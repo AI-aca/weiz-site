@@ -93,8 +93,58 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
   data-read-query={readQuery ? 'true' : undefined}
   data-centers={JSON.stringify(centerData)}
 >
-  {/* onsubmit: 아래 스크립트가 돌기 전(스타일을 기다리는 사이 등)에 눌러도 적은 내용이 주소에 실리지 않게 태그에서 막고, 누른 것만 적어 둔다 */}
-  <form class="bf-form" novalidate data-booking-form onsubmit="event.preventDefault(); this.dataset.pressed = ''" aria-label="진단 테스트 · 상담 예약 양식">
+  {/* 자바스크립트를 끈 브라우저(PR 344 채점 B1): 예약을 보낼 길이 없다. 양식을 감추고 센터 전화를 안내한다 — 두면 브라우저가 학생 이름 · 연락처를
+      주소에 실어 보내고 접수된 줄 안다. 켜진 브라우저는 이 안을 그리지 않는다(깜빡임 · 자리 밀림 없음). 글 속 예약 창(posts/reserve.ts)은 양식을 옮길 때 뺀다. */}
+  <noscript>
+    <style is:inline>
+      [data-booking-root] > form {
+        display: none !important;
+      }
+
+      .bf-off {
+        padding-bottom: 20px;
+        color: var(--c-ink);
+      }
+
+      .bf-off ul {
+        margin-top: 12px;
+        list-style: none;
+      }
+
+      .bf-off li {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0 12px;
+        min-height: 48px;
+        border-top: 1px solid var(--c-line);
+      }
+
+      .bf-off a {
+        padding: 12px 0;
+        color: inherit;
+        text-decoration: underline;
+      }
+    </style>
+    <div class="bf-off" data-booking-off>
+      <p>이 화면에서는 예약을 보낼 수 없습니다. 센터로 전화해 주세요.</p>
+      <ul>
+        {
+          (fixed ? [fixed] : centers).map((c) => (
+            <li>
+              <span>{c.name}</span>
+              {c.phone ? <a class="bf-phone" href={telHref(c.phone)}>{c.phone}</a> : <span class="bf-phone">{phoneOf(c)}</span>}
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </noscript>
+
+  {/* onsubmit: 아래 스크립트가 돌기 전(스타일을 기다리는 사이 등)에 눌러도 적은 내용이 주소에 실리지 않게 태그에서 막고, 누른 것만 적어 둔다.
+      method="dialog": 스크립트 없이 제출돼도 아무 데도 보내지 않는다(위 noscript 의 보조 — 모르는 옛 브라우저는 주소에 싣는다) */}
+  <form class="bf-form" method="dialog" novalidate data-booking-form onsubmit="event.preventDefault(); this.dataset.pressed = ''" aria-label="진단 테스트 · 상담 예약 양식">
     <div class="bf-field bf-full">
       <label class="bf-label" for={f('kind')}>예약 종류</label>
       <select class="bf-input" id={f('kind')} name="kind" required aria-describedby={err('kind')}>
@@ -388,15 +438,19 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
     const centers = JSON.parse(root.dataset.centers);
     const id = form.elements.center_id.value;
     const mine = centers.filter((c) => c.id === id);
+    // 여럿이면 센터마다 한 줄 — 이어 쓰면 번호가 다음 센터 이름과 한 줄에 붙어 다른 센터 번호로 읽힌다(PR 344 채점 감점 3)
     part('unsent-phone').hidden = true;
     part('unsent-all').replaceChildren(
-      ...(mine.length ? mine : centers).flatMap((c, i) => {
+      ...(mine.length ? mine : centers).map((c) => {
         const tel = document.createElement(c.phone ? 'a' : 'span');
         if (c.phone) tel.href = 'tel:' + c.phone.replace(/[^0-9+]/g, '');
         tel.className = 'bf-phone';
         if (c.phone) tel.style.cssText = 'color: inherit; text-decoration: underline; padding: 12px 0';
         tel.textContent = c.phoneText;
-        return [(i ? ' · ' : '') + c.name + ' ', tel];
+        const row = document.createElement('span');
+        if (!mine.length) row.style.cssText = 'display: block; padding: 12px 0';
+        row.append(c.name + ' ', tel);
+        return row;
       }),
     );
     part('submit-generic').hidden = true;

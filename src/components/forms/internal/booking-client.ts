@@ -392,9 +392,10 @@ function init(root: HTMLElement): void {
     // 오늘은 한국 시간으로(기기 시간대가 달라도 자정 무렵 한국 오늘을 지난 날로 보지 않음)
     let base = validateInquiry(input, kstToday(), centerIds);
     // 날짜를 비운 채 빈 칸 오류만 있으면 날짜 · 시간 검사 조각을 기다리지 않고 바로 알린다(받아 둔 뒤면 같이).
+    // 센터를 고르지 않았으면 쉬는 날을 볼 수 없고, 못 받았을 때 안내할 전화도 정해지지 않으므로 기다리지 않는다.
     // 날짜를 골랐으면 기다려 날짜 오류(일요일 · 쉬는 날 · 고를 시간 없음)를 "희망 시간을 선택해 주세요."보다 앞세운다
     let m = moreMod;
-    if (!m && !(Object.keys(base).length && !input.preferred_date)) {
+    if (!m && !(Object.keys(base).length && (!input.preferred_date || base.center_id))) {
       // 보내기 조각을 아직 받는 중이거나 받지 못했음: 단추를 잠그고 기다린다. 못 받으면 센터 전화 안내(PR 341 채점 8절)
       sending = true;
       setSending(submit, true, '예약 중…');
