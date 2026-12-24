@@ -781,7 +781,12 @@ test('센터 메뉴 줄에 더 있음 표시: 360 은 › → 누르면 한 화�
   const { page, context } = await newPage(360);
   await page.goto(`${BASE}/songdo/`);
   await page.evaluate(() => document.fonts.ready);
-  const cells = (p) => p.locator('[data-center-chips] a').evaluateAll((els) => els.map((a) => [a.textContent.trim(), Math.round(a.getBoundingClientRect().width)]));
+  const cells = (p) => p.locator('[data-center-chips] a').evaluateAll((els) => els.map((a) => [a.textContent.trim(), a.getBoundingClientRect().width]));
+  /** 글자는 똑같고 너비는 1px 안(글자 그리기의 소수점 차이) */
+  const sameCells = (got, want, label) => {
+    assert.deepEqual(got.map((c) => c[0]), want.map((c) => c[0]), label);
+    got.forEach(([name, w], i) => assert.ok(Math.abs(w - want[i][1]) <= 1, `${label}: ${name} ${want[i][1]} → ${w}`));
+  };
   const drawn = await cells(page);
   const shown = (p) => p.locator('[data-chips-move]').evaluateAll((els) => els.map((b) => b.checkVisibility()));
   assert.deepEqual(await shown(page), [false, true], '처음');
@@ -797,7 +802,7 @@ test('센터 메뉴 줄에 더 있음 표시: 360 은 › → 누르면 한 화�
   await page.waitForFunction(() => document.querySelector('[data-chips-move="1"]').hidden && !document.querySelector('[data-chips-move="-1"]').hidden);
   const map = await page.locator('[data-center-chips] a').last().boundingBox();
   assert.ok(map.x >= 0 && map.x + map.width <= 360, '마지막 칸이 화면 안');
-  assert.deepEqual(await cells(page), drawn, '밀어도 칸 글자 · 너비 그대로');
+  sameCells(await cells(page), drawn, '밀어도 칸 글자 · 너비 그대로');
   await page.locator('[data-chips-move="-1"]').click();
   await page.waitForFunction(() => !document.querySelector('[data-chips-move="1"]').hidden && document.querySelector('[data-chips-move="-1"]').hidden);
   await context.close();
@@ -809,7 +814,7 @@ test('센터 메뉴 줄에 더 있음 표시: 360 은 › → 누르면 한 화�
   const p = await off.newPage();
   await p.goto(`${BASE}/songdo/`);
   await p.waitForLoadState('networkidle');
-  assert.deepEqual(await cells(p), drawn, '표시(›)가 있어도 없어도 칸 글자 · 너비가 같다');
+  sameCells(await cells(p), drawn, '표시(›)가 있어도 없어도 칸 글자 · 너비가 같다');
   assert.deepEqual(await shown(p), [false, false], '스크립트가 없으면 누를 수 없는 단추를 두지 않는다');
   assert.equal(await p.locator('[data-center-chips]').evaluate((u) => ((u.scrollLeft = 200), u.scrollLeft)), 200);
   await off.close();
