@@ -26,6 +26,7 @@ import { editRequestScenarios } from './edit-request.e2e.mjs';
 import { adminFixScenarios } from './admin-fix.e2e.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
 import { adminFix2AccountScenarios, adminFix2ClosedScenarios, adminFix2DashScenarios, adminFix2InboxScenarios, adminFix2ResultScenarios } from './admin-fix2.e2e.mjs';
+import { adminDayScenarios } from './admin-day.e2e.mjs';
 import { adminFix3Scenarios } from './admin-fix3.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
@@ -2988,6 +2989,8 @@ async function main() {
     await adminFix2AccountScenarios({ scenario, newPage, ref, base: BASE });
     // 관리자 화면 걷기 12-23 고치면 좋은 것(admin-fix3.e2e.mjs)
     await adminFix3Scenarios({ scenario, newPage, ref, base: BASE });
+    // 관리자 실제 상황 따라가기 12-25(admin-day.e2e.mjs)
+    await adminDayScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();
