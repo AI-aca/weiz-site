@@ -71,6 +71,8 @@ export interface PhotosOptions {
   onInsert: (n: number) => void;
   /** 가리기 화면을 거쳐서만 올린다(센터 이야기 — ../template-gate.ts maskedPhotos) */
   masked?: boolean;
+  /** 본문 글(사진을 뺀 뒤 [되돌리기]가 본문의 [이미지 N] 자리까지 되살리게). 없으면 사진만 되살린다 */
+  body?: { get: () => string; set: (v: string) => void };
   /** 저장된 가림 기록(글의 template_data.photo_checks) */
   initialChecks?: readonly PhotoCheck[];
   /** W-HUB 가 보낸 내신 우수자 그림인가(가리기 대상 아님 — ../template-gate.ts whubImage). 배지만 다르게, [대표로]는 된다 */
@@ -103,6 +105,8 @@ export interface Photos {
   addFiles(files: readonly File[], o: { mask: boolean; kindKnown?: readonly boolean[] }): void;
   busy(): boolean;
   redraw(): void;
+  /** 저장이 끝나 뺀 파일이 지워지기 직전에 부른다: 뺀 사진의 [되돌리기]를 거둔다(지워진 파일을 되살리지 않게) */
+  forgetRemoved(): void;
 }
 
 /**
@@ -175,6 +179,11 @@ export function photoManager(o: PhotosOptions): Photos {
   // [바꾸기]: 한 장만 고르는 따로 둔 입력 · 바꾼 뒤 알림 한 줄(다시 그려도 지워지지 않게 진행 표시와 따로)
   const swapInput = h('input', { type: 'file', accept: 'image/*', class: 'adm-file-input', tabindex: -1, 'aria-hidden': 'true', 'data-photo-swap-input': '' });
   const swapNote = h('p', { class: 'adm-help', role: 'status', 'aria-live': 'polite', 'data-photo-swap-note': '' });
+  // [빼기] 바로 뒤의 알림 + [되돌리기](저장하기 전까지) — 휴대폰에서 [바꾸기] 옆 [빼기]를 잘못 누르면 가리기부터 다시 해야 했다
+  const removedText = h('p', { class: 'adm-undo__text', role: 'status', 'data-photo-removed-text': '' });
+  const undoRemove = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-photo-undo': '', onclick: () => restore() }, '되돌리기');
+  const removedBox = h('div', { class: 'adm-undo', role: 'group', 'aria-label': '뺀 사진 되돌리기', hidden: true, 'data-photo-removed': '' }, removedText, undoRemove);
+  let removed: { item: Item; index: number; cover: boolean; before: string; after: string } | null = null;
   /** [바꾸기]를 누른 사진(파일 고르기 창이 열린 동안) */
   let swapTarget: Item | null = null;
   const el = h(
@@ -188,6 +197,7 @@ export function photoManager(o: PhotosOptions): Photos {
       '[본문에 넣기]를 누르면 본문 커서 자리에 "[이미지 번호]" 줄이 들어가 그 자리에 보입니다. 넣지 않은 사진은 본문 아래에 순서대로 붙습니다.',
     ),
     list,
+    removedBox,
     pickLabel,
     input,
     swapInput,
@@ -396,12 +406,51 @@ export function photoManager(o: PhotosOptions): Photos {
     void run();
   }
 
+  function forgetRemoved(): void {
+    if (removed?.item.local) URL.revokeObjectURL(removed.item.local);
+    removed = null;
+    removedBox.hidden = true;
+    removedText.textContent = '';
+  }
+
   function remove(item: Item): void {
+    const index = items.indexOf(item);
+    const n = ready().indexOf(item) + 1;
+    const cover = Boolean(item.url && o.cover() === item.url);
+    const before = o.body?.get() ?? '';
+    forgetRemoved();
     mutate(() => {
-      items.splice(items.indexOf(item), 1);
-      if (item.url && o.cover() === item.url) o.setCover(null);
+      items.splice(index, 1);
+      if (cover) o.setCover(null);
     });
-    if (item.local) URL.revokeObjectURL(item.local);
+    // 다 올라간 사진만 되돌린다(실패한 칸은 되살릴 그림이 없다)
+    if (item.status !== 'ready' || n < 1) {
+      if (item.local) URL.revokeObjectURL(item.local);
+      return;
+    }
+    removed = { item, index, cover, before, after: o.body?.get() ?? '' };
+    removedBox.hidden = false;
+    removedText.textContent = `${n}번 사진을 뺐습니다.`;
+    undoRemove.focus();
+  }
+
+  /** [되돌리기]: 뺀 자리에 다시 넣고, 대표 · 본문의 [이미지 N] 자리도 그대로 되살린다(그 사이 본문을 고쳤으면 본문은 번호만 맞춘다) */
+  function restore(): void {
+    if (!removed) return;
+    const { item, index, cover, before, after } = removed;
+    removed = null; // 그림 주소는 아직 쓴다
+    const same = o.body ? o.body.get() === after : false;
+    mutate(() => {
+      items.splice(Math.min(index, items.length), 0, item);
+      if (cover && !o.cover()) o.setCover(item.url);
+    });
+    if (same && o.body && o.body.get() !== before) {
+      o.body.set(before);
+      o.onChange(readyUrls(), readyUrls());
+    }
+    forgetRemoved();
+    const li = list.querySelector<HTMLElement>(`[data-key="${item.key}"]`);
+    li?.querySelector<HTMLElement>('[data-remove]')?.focus();
   }
 
   function move(item: Item, dir: -1 | 1): void {
@@ -682,5 +731,6 @@ export function photoManager(o: PhotosOptions): Photos {
     },
     busy,
     redraw: draw,
+    forgetRemoved,
   };
 }

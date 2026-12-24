@@ -319,6 +319,6 @@ function editLine(n: number): HTMLElement {
     'p',
     { class: 'adm-lock-note', role: 'note', 'data-dash-edit': String(n) },
     `공개 글 수정 요청 ${n}건이 확인을 기다립니다. `,
-    h('a', { href: '/admin/review/' }, '수정 요청 보기'),
+    h('a', { class: 'adm-btn adm-btn--small', href: '/admin/review/' }, '수정 요청 보기'),
   );
 }

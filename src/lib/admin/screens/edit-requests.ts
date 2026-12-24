@@ -28,6 +28,7 @@ import {
   nameHits,
   nameUi,
   notNameStore,
+  pastEventHits,
   postCheckFields,
   publishCheck,
   rosterSummary,
@@ -243,7 +244,7 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
     fields.push(...eventCheckTexts(eventAfter).filter((x) => x.label !== '일정 제목' || x.text !== str(after.title)));
     fields.push({ label: '일정 설명', text: str(eventAfter.body) || null });
   }
-  const runCheck = (): CheckHit[] => publishCheck(fields, { allowPhones: phones, allowConceptHeading: conceptPost(after) });
+  const runCheck = (): CheckHit[] => [...publishCheck(fields, { allowPhones: phones, allowConceptHeading: conceptPost(after) }), ...pastEventHits(eventAfter, event)];
   const roster = rosterSummary(fields.find((x) => x.label === '본문')?.text);
   // 사람 이름: 답한 낱말(이름 아님)은 글의 post_sources 에 남긴다. 센터 관리자가 고칠 곳은 [돌려보내기]로
   const names2 = notNameStore(ctx.supabase);

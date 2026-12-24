@@ -229,15 +229,15 @@ export const hwpBullet = (char: string, o: { checked?: string; image?: number; i
   concat([headInfo(0, o.info ?? 12), le([2, char.charCodeAt(0)], [4, o.image ?? 0], [4, 0], [2, o.checked?.charCodeAt(0) ?? 0])]);
 
 export const HEAD_TYPE = { none: 0, outline: 1, number: 2, bullet: 3 } as const;
-/** paras: [머리 종류, 번호 · 글머리표 ID, 수준(0부터)] — 문단 모양 0 은 늘 머리 없는 문단. styles: 스타일 이름 — 스타일 0 은 늘 "바탕글" */
-export function docInfo(o: { numberings?: Uint8Array[]; bullets?: Uint8Array[]; paras?: (readonly [keyof typeof HEAD_TYPE, number, number])[]; styles?: string[]; counts?: boolean } = {}): Uint8Array {
+/** paras: [머리 종류, 번호 · 글머리표 ID, 수준(0부터)] — 문단 모양 0 은 늘 머리 없는 문단. styles: 스타일 이름 — 스타일 0 은 늘 "바탕글". styleRefs: 스타일마다 [다음 스타일, 문단 모양] */
+export function docInfo(o: { numberings?: Uint8Array[]; bullets?: Uint8Array[]; paras?: (readonly [keyof typeof HEAD_TYPE, number, number])[]; styles?: string[]; styleRefs?: (readonly [next: number, shape: number])[]; counts?: boolean } = {}): Uint8Array {
   const paras = [['none', 0, 0] as const, ...(o.paras ?? [])];
   const styles = ['바탕글', ...(o.styles ?? [])];
   const lists: (readonly [tag: number, items: Uint8Array[], index: number])[] = [
     [0x17, o.numberings ?? [], 11],
     [0x18, o.bullets ?? [], 12],
     [0x19, paras.map(([type, ref, level]) => concat([le([4, ((HEAD_TYPE[type] << 23) | (level << 25)) >>> 0]), new Uint8Array(24), le([2, 0], [2, ref]), new Uint8Array(22)])), 13],
-    [0x1a, styles.map((name, i) => concat([wstr(name), wstr(''), le([1, 0], [1, i], [2, 1042], [2, 0], [2, 0])])), 14],
+    [0x1a, styles.map((name, i) => concat([wstr(name), wstr(''), le([1, 0], [1, o.styleRefs?.[i][0] ?? i], [2, 1042], [2, o.styleRefs?.[i][1] ?? 0], [2, 0])])), 14],
   ];
   const map = new Uint8Array(72);
   for (const [, items, k] of lists) new DataView(map.buffer).setUint32(k * 4, items.length + (o.counts === false ? 1 : 0), true);

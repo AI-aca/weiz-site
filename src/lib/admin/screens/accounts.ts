@@ -170,7 +170,11 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
   let form = preApproveForm(ctx, () => void load(), false);
   body.append(pending.box, form, pre.box, admins.box);
 
-  async function load(): Promise<void> {
+  /** 승인 대기 카드에서 고르던 권한 · 센터(이메일별): 다른 카드를 처리해 목록을 다시 읽어도 남긴다 */
+  const picks = new Map<string, { role: 'owner' | 'manager'; ids: string[] }>();
+
+  /** 목록을 다시 읽는다. back: 처리한 카드가 사라지거나 새로 그려진 뒤 초점을 둘 곳 */
+  async function load(back?: () => HTMLElement | null): Promise<void> {
     for (const s of [pending, pre, admins]) {
       s.status.textContent = '불러오는 중…';
       clear(s.list);
@@ -197,6 +201,8 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       admins.status.textContent = `${rows.length}명`;
       if (!rows.length) admins.list.append(h('li', {}, emptyNotice('관리자', false)));
       for (const a of rows) admins.list.append(accountCard(a));
+      // 새로 그리면 누른 단추가 사라진다 — 그 사이 다른 칸으로 옮겨 가지 않았을 때만 초점을 돌려준다
+      if (back && (document.activeElement === document.body || !document.activeElement)) back()?.focus({ preventScroll: true });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       for (const s of [pending, pre, admins]) s.status.textContent = '';
@@ -204,8 +210,17 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
     }
   }
 
+  /** 승인 · 거절로 카드가 사라진 뒤: 남은 건수 줄 */
+  const toPending = () => {
+    pending.status.tabIndex = -1;
+    return pending.status;
+  };
+  /** 권한 저장 · 비활성화 뒤: 새로 그린 그 사람 카드의 단추 */
+  const toCard = (a: AccountRow, attr: string) => () => admins.list.querySelector<HTMLElement>(`[data-admin-card="${CSS.escape(a.email ?? a.id)}"] [${attr}]`);
+
   function pendingCard(r: ApprovalRow): HTMLElement {
-    const pair = roleCenterPair(ctx, { role: 'manager', center_id: null, center_ids: r.center_ids }, 'pend', multi);
+    const kept = picks.get(r.email);
+    const pair = roleCenterPair(ctx, { role: kept?.role ?? 'manager', center_id: (multi ? null : kept?.ids[0]) ?? null, center_ids: kept?.ids ?? r.center_ids }, 'pend', multi);
     const err = cardErrorBox();
     const approve = h('button', { type: 'button', class: 'adm-btn adm-btn--primary' }, '승인');
     const reject = h('button', { type: 'button', class: 'adm-btn adm-btn--danger' }, '거절');
@@ -226,7 +241,8 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       try {
         await callAccounts(ctx.supabase, { action: 'approve_request', email: r.email, ...target });
         toast(`${r.name} 계정을 승인했습니다.`);
-        await load();
+        picks.delete(r.email);
+        await load(toPending);
       } catch (e) {
         err.show(e);
         busy(false);
@@ -239,7 +255,8 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       try {
         await callAccounts(ctx.supabase, { action: 'reject_request', email: r.email });
         toast('권한 요청을 거절했습니다.');
-        await load();
+        picks.delete(r.email);
+        await load(toPending);
       } catch (e) {
         err.show(e);
         busy(false);
@@ -256,6 +273,11 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       h('div', { class: 'adm-card__actions' }, approve, reject),
       err.box,
     );
+    card.addEventListener('change', () => {
+      const boxes = (Array.isArray(pair.center) ? pair.center : [pair.center]) as (HTMLInputElement | HTMLSelectElement)[];
+      const ids = boxes.filter((b) => (b instanceof HTMLInputElement ? b.checked : b.value)).map((b) => b.value);
+      picks.set(r.email, { role: pair.role.value === 'owner' ? 'owner' : 'manager', ids });
+    });
     return card;
   }
 
@@ -334,7 +356,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
 
     if (!isProtected(a, ctx.admin.id)) {
       const pair = roleCenterPair(ctx, { role: a.role, center_id: a.center_id, center_ids: a.center_ids }, 'acc', multi);
-      const save = h('button', { type: 'button', class: 'adm-btn' }, '권한 저장');
+      const save = h('button', { type: 'button', class: 'adm-btn', 'data-acc-save': '' }, '권한 저장');
       save.addEventListener('click', async () => {
         err.hide();
         clearFieldErrors(card);
@@ -355,13 +377,13 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
         try {
           await callAccounts(ctx.supabase, { action: 'update', user_id: a.id, ...target });
           toast('권한을 바꿨습니다.');
-          await load();
+          await load(toCard(a, 'data-acc-save'));
         } catch (e) {
           err.show(e);
           save.disabled = false;
         }
       });
-      const toggle = h('button', { type: 'button', class: `adm-btn${a.disabled ? '' : ' adm-btn--danger'}` }, a.disabled ? '다시 활성화' : '비활성화');
+      const toggle = h('button', { type: 'button', class: `adm-btn${a.disabled ? '' : ' adm-btn--danger'}`, 'data-acc-toggle': '' }, a.disabled ? '다시 활성화' : '비활성화');
       toggle.addEventListener('click', async () => {
         const question = a.disabled
           ? `${a.name} 계정을 다시 쓸 수 있게 할까요?`
@@ -372,7 +394,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
         try {
           await callAccounts(ctx.supabase, { action: a.disabled ? 'enable' : 'disable', user_id: a.id });
           toast(a.disabled ? '다시 활성화했습니다.' : '비활성화했습니다.');
-          await load();
+          await load(toCard(a, 'data-acc-toggle'));
         } catch (e) {
           err.show(e);
           toggle.disabled = false;
