@@ -231,6 +231,12 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
     border-top: 1px solid var(--c-line-soft);
   }
 
+  @media (max-width: 299px) {
+    .curri__line {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
   .curri__line dt {
     padding-top: 3px;
     font-size: 12px;

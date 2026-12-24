@@ -226,6 +226,21 @@
   font-weight: 700;
 }
 
+/* 휴대폰에서 글자를 아주 크게 키운 폭(180 · 200): 사진 아래에 글, 상태 아래에 단추 — 글이 한 글자씩 쌓이지 않게 */
+@media (max-width: 299px) {
+  .events .events__item {
+    flex-direction: column;
+  }
+
+  .events .events__text {
+    width: 100%;
+  }
+
+  .events .events__foot {
+    flex-wrap: wrap;
+  }
+}
+
 @media (min-width: 1024px) {
   /* 사진(112px)만큼은 늘 잡는다 */
   .events .events__text {

@@ -103,6 +103,43 @@
   display: none;
 }
 
+/* 휴대폰에서 글자를 아주 크게 키운 폭(180 · 200 · 240): 사진이 낮아 날짜가 사진 아래로 잘린다. 여백을 줄이고,
+   카드가 더 좁으면 주제 한 줄 · 날짜, 가장 좁으면(센터 첫 화면 넘김 줄 180 · 200) 날짜만 둔다 — 주제와 대상은 바로 아래 카드 글에 다시 있다 */
+@media (max-width: 299px) {
+  .pcard .pcard__over {
+    padding: 6px 12px;
+  }
+}
+
+@container (max-width: 149px) {
+  .pcard .pcard__over-title {
+    -webkit-line-clamp: 1;
+  }
+
+  .pcard .pcard__over-line .pcard__over-who {
+    display: none;
+  }
+
+  .pcard .pcard__over-line .pcard__over-day {
+    flex: 0 1 auto;
+  }
+
+  .pcard .pcard__over-line .pcard__over-who:not([hidden]) + .pcard__over-day:not([hidden])::before {
+    content: none;
+  }
+}
+
+@container (max-width: 109px) {
+  .pcard .pcard__over-title {
+    display: none;
+  }
+
+  .pcard .pcard__over-line .pcard__over-day {
+    line-height: 1.2;
+    white-space: normal;
+  }
+}
+
 /* 칸 폭은 안쪽 여백(16 × 2)을 뺀 값이라 228 = 카드 260 */
 @container (min-width: 228px) {
   .pcard .pcard__over-title {
@@ -184,6 +221,35 @@
 
   .pcard.pcard--ev:has(.pcard__ev-state[data-long]) .pcard__title:last-child {
     margin-bottom: 89.8px;
+  }
+}
+
+/* 휴대폰에서 글자를 아주 크게 키운 폭(180 · 200 · 240 — 카드 199px 이하): 상태 글 아래에 단추. 요약 자리를 그만큼 늘린다(상태 세 줄 59 + 8 + 단추 44, 해가 다른 마감은 다섯 줄 98) */
+@container (max-width: 199px) {
+  .pcard.pcard--ev .pcard__summary {
+    min-height: 114px;
+  }
+
+  .pcard.pcard--ev .pcard__title:last-child {
+    margin-bottom: 122px;
+  }
+
+  .pcard.pcard--ev:has(.pcard__ev-state[data-long]) .pcard__summary {
+    min-height: 154px;
+  }
+
+  .pcard.pcard--ev:has(.pcard__ev-state[data-long]) .pcard__title:last-child {
+    margin-bottom: 162px;
+  }
+
+  .pcard .pcard__ev {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+  }
+
+  .pcard .pcard__ev .pcard__ev-state {
+    flex: none;
   }
 }
 
