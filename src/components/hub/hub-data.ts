@@ -8,6 +8,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { lazySupabase } from '../../lib/lazy-data';
+import { fetchNoticeTitles, withNoticeTitles } from '../../lib/notice-title';
 import { eventWhenText, isMissingEventTargetColumn, toPostEvent, type PostEvent } from '../../lib/post-event';
 import { pickListEvents, recentSince } from './events-pick';
 
@@ -60,10 +61,11 @@ export async function fetchListEvents(limit?: number): Promise<EventRow[]> {
       .eq('is_visible', true)
       .or(`ends_at.gte.${since},event_at.gte.${since}`)
       .order('event_at', { ascending: true });
+  const titles = fetchNoticeTitles(sb);
   let { data, error } = await query(EVENT_COLUMNS);
   if (error && isMissingEventTargetColumn(error)) ({ data, error } = await query(EVENT_COLUMNS_LEGACY));
   if (error) throw new Error(`설명회 조회 실패: ${error.message}`);
-  return pickListEvents(data ? rows(data) : [], now, limit);
+  return withNoticeTitles(pickListEvents(data ? rows(data) : [], now, limit), await titles);
 }
 
 /**

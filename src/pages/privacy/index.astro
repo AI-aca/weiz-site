@@ -12,6 +12,7 @@ import HubLayout from '../../layouts/HubLayout.astro';
 import FromCenterBack from '../../components/hub/FromCenterBack.astro';
 import PageHead from '../../components/common/PageHead.astro';
 import Section from '../../components/common/Section.astro';
+import { centerBackLabels } from '../../components/hub/from-center.ts';
 import { getCenters } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
 import {
@@ -25,6 +26,9 @@ import {
 } from '../../lib/privacy';
 
 const centers = await getCenters();
+const back = centerBackLabels(centers);
+/** 센터 바닥글에서 오면 그 센터 항목으로 바로 내려가므로, 돌아가는 줄을 그 항목 안에도 보인다(html[data-from-center] 는 FromCenterBack 이 첫 그리기 전에 붙인다) */
+const againCss = Object.keys(back).map((id) => `html[data-from-center='${id}'] #${id} .again`).join(',');
 
 /** 처리 위탁 — 수탁자 이름은 줄이지 않는다(개인정보 처리방침 작성지침). */
 const processors = [
@@ -182,6 +186,9 @@ const transfer = [
   {
     centers.map((c, i) => (
       <Section id={c.id} title={c.name} tone={i % 2 === 0 ? 'alt' : 'base'}>
+        {back[c.id] && (
+          <a class="again" href={`/${c.id}/`} data-from-center-again><span aria-hidden="true">←</span><span>{back[c.id]} 돌아가기</span></a>
+        )}
         <div class="policy">
           <dl class="pairs">
             <dt>수집 주체(법인)</dt>
@@ -197,9 +204,22 @@ const transfer = [
       </Section>
     ))
   }
+  <style is:inline set:html={`${againCss}{display:inline-flex}`}></style>
 </HubLayout>
 
 <style>
+  .again {
+    display: none;
+    gap: 6px;
+    align-items: center;
+    min-height: var(--tap);
+    margin-bottom: 8px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--c-ink);
+    text-decoration: none;
+  }
+
   .toc {
     padding-bottom: 24px;
   }

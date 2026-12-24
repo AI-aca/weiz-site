@@ -102,6 +102,9 @@ const tels = centerTelHrefs(centers);
     linkReserveToCenter(center);
     hintAdmissionLinks(center);
     const tels = JSON.parse(document.querySelector('[data-from-center][data-tels]')?.getAttribute('data-tels') || '{}') as Record<string, string>;
+    // 센터 항목 안의 같은 줄(개인정보처리방침 — 그 항목으로 바로 내려가면 맨 위 줄이 안 보인다)도 같은 자리로
+    const at = document.querySelector('[data-from-center-link]')?.getAttribute('href');
+    for (const a of document.querySelectorAll('[data-from-center-again]')) if (at) a.setAttribute('href', at);
     callCenterFromBar(Object.prototype.hasOwnProperty.call(tels, center) ? tels[center] : undefined);
   }
 </script>

@@ -6,6 +6,7 @@
 import { getCenters } from '../../lib/centers';
 import { getSupabase } from '../../lib/supabase';
 import { EVENT_COLUMNS, EVENT_COLUMNS_LEGACY, eventShown, pickListEvents, toEvent, type EventRow } from './hub-data';
+import { fetchNoticeTitles, withNoticeTitles } from '../../lib/notice-title';
 import { isMissingEventTargetColumn } from '../../lib/post-event';
 
 let cache: Promise<EventRow[]> | undefined;
@@ -22,9 +23,8 @@ async function load(): Promise<EventRow[]> {
   }
   // 감춘 센터의 일정은 뺀다(상세 페이지 · 목록 · 구조화 자료에 나오지 않게)
   const names = Object.fromEntries((await getCenters()).map((c) => [c.id, c.name]));
-  return (data as unknown as Record<string, unknown>[])
-    .map(toEvent)
-    .filter((e): e is EventRow => e !== null && eventShown(e.center_id, names));
+  const events = (data as unknown as Record<string, unknown>[]).map(toEvent).filter((e): e is EventRow => e !== null && eventShown(e.center_id, names));
+  return withNoticeTitles(events, await fetchNoticeTitles(sb));
 }
 
 /** 빌드 한 번에 한 번만 조회한다. */

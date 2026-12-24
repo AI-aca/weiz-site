@@ -27,6 +27,7 @@ import {
   type EventKind,
   type PostEvent,
 } from './post-event.ts';
+import { fetchNoticeTitles, withNoticeTitles } from './notice-title.ts';
 import { noticeKind, type PostSummary } from './posts.ts';
 
 /** 넘김 장면 수 상한(원장님 결정 2026-12-17 Item 157) */
@@ -129,7 +130,8 @@ export function readHeroEvents(sb: SupabaseClient | null): Promise<PostEvent[]> 
       console.warn(`[hero] 빌드 시 설명회 조회 실패 → 설명회 장면 없이 빌드 (${error?.message ?? '응답 없음'})`);
       return [];
     }
-    return (data as unknown[]).map(toPostEvent).filter((e): e is PostEvent => e !== null);
+    const events = (data as unknown[]).map(toPostEvent).filter((e): e is PostEvent => e !== null);
+    return withNoticeTitles(events, await fetchNoticeTitles(sb));
   })();
   return cache;
 }

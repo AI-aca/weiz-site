@@ -360,7 +360,7 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'pmodal-title');
     // 미리 채운 설명회 · 센터
     const facts = await page.locator('dialog.pmodal .pmr__event').textContent();
-    assert.ok(facts.includes('[가짜] 중등 학부모 간담회') && facts.includes('[가짜] 송도센터 세미나실'), facts);
+    assert.ok(facts.includes('[가짜] 중등 학부모 간담회 안내') && facts.includes('[가짜] 송도센터 세미나실'), facts);
     // 대상(events.target)이 있으면 대상 줄(원장님 2026-12-18)
     assert.deepEqual(await page.locator('dialog.pmodal .pmr__event dt').allTextContents(), ['간담회', '일시', '장소', '대상', '신청'], '일정 정보 줄 차례');
     assert.ok(facts.includes('[가짜] 중1~중2 학부모'), facts);
@@ -1309,7 +1309,7 @@ test('통합 설명회 상세 → 예약(센터 없음): 센터를 고르기 전
     const pick = page.locator(`${form} [data-event-pick]`);
     await pick.waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
     assert.equal(await page.locator(`${form} [name="center_id"]`).inputValue(), '', `${width}: 센터는 아직 고르지 않음`);
-    assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '[가짜] 5개 센터 통합 설명회', `${width}: 제목`);
+    assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '[가짜] 5개 센터 통합 설명회 안내', `${width}: 제목`);
     assert.match((await pick.locator('[data-event-pick-detail]').textContent()) ?? '', /\d+월\s*\d+일/, `${width}: 일시`);
     assert.equal((await page.locator(`${form} [data-event-status]`).textContent())?.trim(), '참석하실 센터를 골라 주세요.', `${width}: 안내`);
     const box = await pick.boundingBox();
@@ -1320,7 +1320,7 @@ test('통합 설명회 상세 → 예약(센터 없음): 센터를 고르기 전
     await page.selectOption(`${form} [name="center_id"]`, 'songdo');
     await page.waitForFunction((id) => document.querySelector('[data-booking-form] [name="event_id"]')?.value === id, EV_HUB, { timeout: STALL_WAIT_MS });
     assert.match((await page.locator(`${form} [data-event-status]`).textContent()) ?? '', /^송도센터 및 통합 .+ \d+건$/, `${width}: 센터를 고르면 목록 글`);
-    assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '[가짜] 5개 센터 통합 설명회');
+    assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '[가짜] 5개 센터 통합 설명회 안내');
     await context.close();
   }
   // 신청할 수 없는 일정(지난 일정) · 없는 id: 일정 줄 없이 지금 안내 그대로
