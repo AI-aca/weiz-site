@@ -1,7 +1,7 @@
 // 화면끼리 같은 요소 검사(same-rules.mjs) 자가 시험: 같은 값이면 통과, 한 곳만 다르게 고치면 실패하는지
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkActions, checkNavNow, checkSame } from './same-rules.mjs';
+import { checkActions, checkNavNow, checkSame, checkTwins, twins } from './same-rules.mjs';
 
 const head = (tag = 'h2', kicker = null) => ({ tag, fs: 30, fw: '700', ls: '-0.9px', lh: '39px', kicker });
 const kicker = { text: '다섯 개 센터 통합', fs: 13, fw: '700', color: 'rgb(1, 2, 3)', gap: 4 };
@@ -225,3 +225,39 @@ test('머리 메뉴 지금 쪽: 같은 주소 · 하위 쪽 링크만 aria-curre
   const dull = links('/results/').map((l) => (l.current ? { ...l, color: 'ink' } : l));
   assert.match(checkNavNow({ x: { path: '/results/', links: dull, accent: 'gold' } }).fails.join(), /표시/);
 });
+
+// 짝이 되는 요소(twins, 화면 맞대 보기 2026-12-25)
+const TWINS = [
+  { label: '탭', keys: ['h', 'fs'], want: { h: 48 }, at: [['/', '.a'], ['/songdo/', '.b']] },
+  { label: '단계', keys: ['topSpread'], want: { topSpread: 0 }, wide: true, at: [['/', '.c']] },
+];
+const twinValues = () => {
+  const got = {};
+  for (const w of [360, 1440]) {
+    got[`/ .a@${w}`] = { h: 48, fs: 15 };
+    got[`/songdo/ .b@${w}`] = { h: 48, fs: 15 };
+    got[`/ .c@${w}`] = { topSpread: w === 360 ? 300 : 0 };
+  }
+  return got;
+};
+
+test('짝 요소: 같으면 통과(세로로 쌓이는 360 의 단계 위 끝은 보지 않음), 자리마다 견주는 값이 있다', () => {
+  assert.deepEqual(checkTwins(TWINS, twinValues(), [360, 1440]), { fails: [], checks: 3 });
+  for (const t of twins('e1')) {
+    assert.ok(t.keys.length && t.at.length, t.label);
+    assert.ok(t.at.length > 1 || t.want, `${t.label}: 한 자리뿐이면 want 가 있어야 견줄 것이 있다`);
+  }
+});
+
+for (const [name, spoil, re] of [
+  ['한쪽 글자만 다름', (g) => (g['/songdo/ .b@360'].fs = 14), /탭 360: 화면마다 다름/],
+  ['둘이 같아도 정한 값이 아님', (g) => (g['/ .a@1440'].h = g['/songdo/ .b@1440'].h = 44), /탭: .* h=44\(48/],
+  ['단계 위 끝이 어긋남', (g) => (g['/ .c@1440'].topSpread = 8), /단계: .* topSpread=8/],
+  ['자리를 못 찾음', (g) => (g['/songdo/ .b@360'] = null), /짝 요소를 못 찾음: 탭 ← \/songdo\/ \.b@360/],
+]) {
+  test(`짝 요소: ${name} → 실패`, () => {
+    const got = twinValues();
+    spoil(got);
+    assert.match(checkTwins(TWINS, got, [360, 1440]).fails.join('\n'), re);
+  });
+}

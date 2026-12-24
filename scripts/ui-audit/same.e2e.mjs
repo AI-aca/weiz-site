@@ -14,7 +14,7 @@ import { EV_BARE, EV_OPEN, FAKE_TABLES } from '../../verify/fake-data.mjs';
 import { ROOT, launch, openPage, settle, startPreview, withPosts } from './harness.mjs';
 import { idle } from '../lib/stall-safe.mjs';
 import { chipRowsInPage, sectionsInPage } from './extract.mjs';
-import { ACTION_LOOK, CARD_ROWS, ROW_COLUMNS_1440, checkSame } from './same-rules.mjs';
+import { ACTION_LOOK, CARD_ROWS, ROW_COLUMNS_1440, checkSame, twins } from './same-rules.mjs';
 
 const PORT = Number(process.env.UI_SAME_PORT ?? 4492);
 const WIDTHS = [360, 1440];
@@ -412,6 +412,52 @@ try {
     }, p);
     await context.close();
   }
+  // 짝이 되는 요소(화면 맞대 보기 2026-12-25, same-rules.mjs twins)
+  {
+    const list = twins(EV_BARE);
+    const got = {};
+    // 세 쪽씩 함께 연다(값만 읽으므로 서로 영향 없음)
+    const jobs = WIDTHS.flatMap((width) => [...new Set(list.flatMap((t) => t.at.map(([x]) => x)))].map((p) => ({ width, p })));
+    const measure = async () => {
+      for (let job = jobs.shift(); job; job = jobs.shift()) {
+        const { width, p } = job;
+        const { page, context } = await openPage(browser, base + p, { width });
+        await settle(page);
+        // 화면 밖 구역도 실제 크기로 재게 한다(content-visibility: auto 자리 높이를 재지 않게)
+        await page.addStyleTag({ content: '* { content-visibility: visible !important; }' });
+        const want = list.flatMap((t) => t.at.filter(([x]) => x === p).map(([, sel]) => ({ sel, hidden: Boolean(t.hidden) })));
+        const values = await page.evaluate((items) => items.map(({ sel, hidden }) => {
+          const px = (x) => Math.round(parseFloat(x) * 10) / 10 || 0;
+          const shown = (e) => e.getClientRects().length > 0;
+          const all = [...document.querySelectorAll(sel)].filter((e) => hidden || shown(e));
+          const el = all[0];
+          if (!el) return null;
+          const cs = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          let next = el.nextElementSibling;
+          while (next && !shown(next)) next = next.nextElementSibling;
+          const tops = all.map((e) => {
+            const range = document.createRange();
+            range.selectNodeContents(e);
+            return range.getBoundingClientRect().top;
+          });
+          return {
+            h: Math.round(r.height), w: Math.round(r.width), x: Math.round(r.left),
+            radius: px(cs.borderTopLeftRadius), fs: px(cs.fontSize), fw: cs.fontWeight, lh: cs.lineHeight,
+            pad: `${px(cs.paddingTop)} ${px(cs.paddingLeft)}`, pt: px(cs.paddingTop), pb: px(cs.paddingBottom), gap: px(cs.columnGap),
+            below: next ? Math.round(next.getBoundingClientRect().top - r.bottom) : null,
+            topSpread: Math.round(Math.max(...tops) - Math.min(...tops)),
+          };
+        }), want);
+        want.forEach(({ sel }, i) => {
+          got[`${p} ${sel}@${width}`] = values[i];
+        });
+        await context.close();
+      }
+    };
+    await Promise.all([measure(), measure(), measure()]);
+    v.twins = { list, got, widths: WIDTHS };
+  }
 } finally {
   await browser.close();
   stop();
@@ -428,6 +474,6 @@ if (all.length) {
   for (const f of all) console.error(`- ${f}`);
   code = 1;
 } else {
-  console.log(`ui-same: ${checks}/${checks} 통과 (화면 ${PAGES.length}개 × 폭 ${WIDTHS.join('·')}, 숫자판 3곳, 칩 ${CHIP_PAGES.length} · 카드 1장 3 · 왼쪽부터 ${Object.keys(v.leftFill).length} · 빈 상태 3 · 빈 상자 ${Object.keys(v.emptyLook).length} · 설명회 신청 줄 ${Object.keys(v.evRow).length})`);
+  console.log(`ui-same: ${checks}/${checks} 통과 (화면 ${PAGES.length}개 × 폭 ${WIDTHS.join('·')}, 숫자판 3곳, 칩 ${CHIP_PAGES.length} · 카드 1장 3 · 왼쪽부터 ${Object.keys(v.leftFill).length} · 빈 상태 3 · 빈 상자 ${Object.keys(v.emptyLook).length} · 설명회 신청 줄 ${Object.keys(v.evRow).length} · 짝 요소 ${v.twins.list.length})`);
 }
 process.exit(code);

@@ -18,6 +18,7 @@
  *   leftFill 카드 줄 구역(CARD_ROWS)은 768 · 1024 · 1280 · 1440 에서 왼쪽부터 채움(원장님 지시 2026-12-16 — 예전 "줄 끝 카드 가운데"를 바꿈):
  *           첫 줄 첫 카드의 왼쪽 끝 = 줄 안쪽 왼쪽 끝(1 · 2장도), 여러 줄이면 마지막 줄 첫 카드의 왼쪽 끝 = 첫 줄 첫 카드의 왼쪽 끝,
  *           마지막 줄 카드 폭 = 첫 줄 카드 폭(남은 카드를 줄 너비만큼 늘리지 않음). 넘기는 줄(가로 스크롤이 실제로 넘침)은 첫 줄 왼쪽만 본다
+ *   twins   짝이 되는 요소(과목 탭 · 고르기 칩 · 구역 머리 아래 간격 · 하위 화면 끝 여백 · 글과 일정 화면의 왼쪽 끝 · 알약 굵기 등) — 아래 twins
  *   empty   글 목록 0건 글자, 빈 상자(목록 · 센터 구역 · 실적 · 설명회) 모양 같음 · 가운데(채점 #138 뒤 총괄 6)
  * 의도된 차이는 INTENDED 에 이유와 함께 적는다(여기 없는 차이는 실패).
  */
@@ -118,6 +119,72 @@ function oneLook(items, keys, label, fails) {
     const lines = [...groups].sort((a, b) => b[1].length - a[1].length).map(([k, ws]) => `    ${keys.map((x, i) => `${x}=${JSON.parse(k)[i]}`).join(' ')} ← ${ws.slice(0, 4).join(', ')}${ws.length > 4 ? ` 외 ${ws.length - 4}` : ''}`);
     fails.push(`${label}: 화면마다 다름(${groups.size}가지)\n${lines.join('\n')}`);
   }
+}
+
+/**
+ * 짝이 되는 요소(화면 맞대 보기 2026-12-25): 같은 일을 하는 요소가 화면마다 따로 적은 CSS 로 그려져 값이 갈라지던 곳. 무리(label) 안 자리끼리 keys 값이 모두 같아야 한다.
+ * at: [화면, 선택자] — 그 화면에서 보이는 첫 요소(숨긴 상자의 여백 · 글자를 견주는 무리는 hidden: true). 한 자리도 빠지면 실패(이름이 바뀌었으면 여기를 고친다).
+ * want: 서로 같을 뿐 아니라 이 값이어야 함. 잰 값(same.e2e.mjs twinInPage):
+ *   h 높이 · radius 둥글기 · fs 글자 · fw 굵기 · lh 줄 높이 · pad 안쪽 여백(위 왼쪽) · pt · pb 위 · 아래 여백 · x 왼쪽 끝 · gap 칸 사이 · below 다음 형제까지의 간격 ·
+ *   topSpread 선택자에 걸린 요소들의 위 끝 차이
+ * 의도된 차이는 무리에 넣지 않고 까닭을 적는다: 센터 과목 탭 색(남색 구역), 실적판 머리 간격 22 · 34(PR #96 규칙), 좌우로 나뉘는 머리(통합 학습 방식 · 예약 · 오시는 길 1024 이상),
+ * 교습비 화면 아래 "← 송도센터로"(다른 화면의 줄은 "… 돌아가기" — '돌' 한 글자 때문에 첫 그리기 전에 글꼴 조각 33KB 를 더 받아 db-glyphs 가 막는다).
+ */
+export const twins = (eventId) => [
+  { label: '과목 탭 단추', keys: ['h', 'fs', 'radius'], want: { h: 48 }, at: [['/', '#curriculum [role="tab"]'], ['/songdo/', '#roadmap [role="tab"]']] },
+  { label: '과목 탭 폭', keys: ['w'], at: [['/', '#curriculum [role="tablist"]'], ['/songdo/', '#roadmap [role="tablist"]']] },
+  { label: '과목 탭 머리 아래 간격', keys: ['below'], at: [['/', '.curri__head'], ['/songdo/', '.roadmap__head']] },
+  { label: '과목 탭 안내 글 아래 간격', keys: ['below'], at: [['/', '.curri__lead'], ['/songdo/', '.roadmap__lead']] },
+  { label: '고르기 칩', keys: ['h', 'fs', 'radius'], at: [['/notices/', '.plist__filter li:last-child > *'], ['/results/', '.scope__list li:last-child > *'], ['/privacy/', '.toc li:last-child > *']] },
+  { label: '고르기 칩 사이', keys: ['gap'], at: [['/notices/', '.plist__filter ul'], ['/results/', '.scope__list'], ['/privacy/', '.toc ul']] },
+  {
+    label: '구역 머리 아래 간격',
+    keys: ['below'],
+    at: [['/', '.picker__head'], ['/', '.program__head'], ['/', '.care__head'], ['/', '.tracks__head'], ['/', '.process__title'], ['/songdo/', '.ccare__head']],
+  },
+  { label: '하위 화면 끝 여백', keys: ['pb'], at: [['/notices/', '.plist'], ['/events/', '.events--page'], ['/results/', '#results'], ['/songdo/tuition/', '#tuition'], ['/songdo/notices/231/', '.post'], [`/events/${eventId}/`, '.detail']] },
+  { label: '글 · 일정 화면 위 여백', keys: ['pt'], at: [['/songdo/notices/231/', '.post'], [`/events/${eventId}/`, '.detail']] },
+  {
+    label: '글 · 일정 화면 왼쪽 끝',
+    keys: ['x'],
+    at: [
+      ['/songdo/notices/231/', '.post__title'],
+      ['/songdo/notices/231/', '.copylink'],
+      ['/songdo/notices/231/', '.post__back'],
+      ...['.detail__title', '.post-ev', '.copylink', '.detail__back'].map((s) => [`/events/${eventId}/`, s]),
+    ],
+  },
+  { label: '종류 · 분류 알약 굵기', keys: ['fw'], at: [['/songdo/notices/', '.pcard__category'], ['/songdo/notices/231/', '.post__category'], ['/songdo/notices/231/', '.post-ev__kind'], [`/events/${eventId}/`, '.post-ev__kind']] },
+  { label: '카드 안 작은 머리말', keys: ['fs', 'fw'], at: [['/', '.care__label'], ['/', '.card__level'], ['/', '.extras__kind'], ['/songdo/', '.ccare__label']] },
+  { label: '학습 관리 카드 제목', keys: ['fs', 'fw', 'lh'], at: [['/', '.care__title'], ['/songdo/', '.ccare__title']] },
+  { label: '입학 절차 단계 제목 위 끝(한 줄로 놓일 때)', keys: ['topSpread'], want: { topSpread: 0 }, wide: true, at: [['/', '.process__list h3']] },
+  { label: '입력 칸 둥글기', keys: ['radius'], hidden: true, at: [['/reserve/', '[name="student_name"]'], ['/songdo/notices/231/', '.copylink__input']] },
+  { label: '불러오는 중 · 못 찾음 상자', keys: ['pad', 'fs', 'radius'], hidden: true, at: [['/songdo/notices/231/', '.post__state'], [`/events/${eventId}/`, '.detail__missing'], [`/events/${eventId}/`, '.detail__loading']] },
+];
+
+/**
+ * @param {ReturnType<typeof twins>} list
+ * @param {Record<string, Record<string, unknown> | null>} got 키 = `${화면} ${선택자}@${폭}`, 못 찾으면 null
+ * @param {readonly number[]} widths
+ */
+export function checkTwins(list, got, widths) {
+  const fails = [];
+  let checks = 0;
+  for (const width of widths) {
+    for (const t of list) {
+      if (t.wide && width < 1024) continue;
+      checks += 1;
+      const items = t.at.map(([p, sel]) => ({ where: `${p} ${sel}@${width}`, value: got[`${p} ${sel}@${width}`] }));
+      const lost = items.filter((i) => !i.value);
+      if (lost.length) {
+        fails.push(`짝 요소를 못 찾음: ${t.label} ← ${lost.map((i) => i.where).join(', ')}(same-rules.mjs twins 를 고치세요)`);
+        continue;
+      }
+      oneLook(items, t.keys, `${t.label} ${width}`, fails);
+      for (const [k, want] of Object.entries(t.want ?? {})) for (const i of items) if (i.value[k] !== want) fails.push(`${t.label}: ${i.where} ${k}=${i.value[k]}(${want} 이어야 함)`);
+    }
+  }
+  return { fails, checks };
 }
 
 /**
@@ -386,7 +453,8 @@ export function checkSame(v) {
   // 뽑은 값이 있을 때만(자가 시험의 작은 v 에는 없다)
   const acts = v.actions ? checkActions(v.actions) : { fails: [], checks: 0 };
   const navs = checkNavNow(v.navNow ?? {});
-  fails.push(...acts.fails, ...navs.fails);
-  checks += acts.checks + navs.checks;
+  const pairs = v.twins ? checkTwins(v.twins.list, v.twins.got, v.twins.widths) : { fails: [], checks: 0 };
+  fails.push(...acts.fails, ...navs.fails, ...pairs.fails);
+  checks += acts.checks + navs.checks + pairs.checks;
   return { fails, checks };
 }

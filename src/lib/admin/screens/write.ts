@@ -38,7 +38,7 @@
 import { hideScope, markNavHref, onUnmount, type AdminContext, type Mount } from '../boot';
 import { HUB_LABEL, canPickCenter, centerLabel, managesCenter, ownCenterOr, pickableCenters } from '../my-centers';
 import { eventAtNote } from '../event-at-note';
-import { errorText, formatDateTime, formatEventAt, h, loadErrorText, notice, toast, uid } from '../dom';
+import { errorText, formatDateTime, formatEventAt, fromKstInput, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
 import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
 import {
@@ -114,7 +114,8 @@ import { BODY_HELP, bodyField } from '../editor/body-field';
 import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
 import { autoStore, cleanupMedia, dropNotes, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
-import { photoManager, type Photos } from '../editor/photos';
+import { createPhotoUndo } from '../editor/photo-undo';
+import { photoManager, type PhotoItem, type Photos } from '../editor/photos';
 import { aiCoverPanel } from '../editor/ai-cover';
 import { textPicNote } from '../editor/photos';
 import { buildImageRequest } from '../ai-image';
@@ -584,6 +585,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 공개된 적이 있는 글에서 저장된 사진 · 대표 이미지를 [빼기]하면 사진 칸 아래 한 줄(저장하면 바로 지워짐 — review.ts MEDIA_DROP_TEXT) */
   let drops: ReturnType<typeof dropNotes> | null = null;
   const fresh = new Set<string>();
+  /** 뺀 사진 묶음: 걸음을 옮겨 사진 칸을 새로 그려도 [되돌리기]가 남게 화면이 든다(저장하면 비움) */
+  const photoUndo = createPhotoUndo<PhotoItem>();
+  const forgetRemoved = () => {
+    photos?.forgetRemoved();
+    photoUndo.gone.length = 0;
+    photoUndo.order = [];
+  };
   /** 가리기 창에서 [글로 옮기기]를 고른 그림(사진으로 올리지 않음 — 화면 메모리에만, ../doc-images.ts TEXT_PIC_TEXT) */
   const textPics: File[] = [];
   let step: StepKey = row ? 'info' : 'pick';
@@ -2608,6 +2616,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       },
       onFresh: (url) => fresh.add(url),
       masked: masked(),
+      undo: photoUndo,
       body: { get: () => bodyArea.value, set: (v) => void (bodyArea.value = state.body = v) },
       // 공책 안내 한 줄(가리기 창)은 학습노트 · 우수일기 글에서만(../template-gate.ts notebookPost)
       notebook: () => notebookPost({ type: typeOf(), template: dbTemplate(state.template), category: state.category }),
@@ -2764,8 +2773,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     };
     const at = input('at', 'ev_at', { type: 'datetime-local' });
     const atField = field('일시', at.id, at.el, '한국 시간 기준', true);
-    atField.append(eventAtNote(at.el));
     const end = input('end', 'ev_end', { type: 'time' });
+    // 끝 시각이 있으면 끝날 때까지는 지난 일정이 아니다(공개할 때 묻는 규칙과 같게)
+    atField.append(eventAtNote(at.el, { end: () => (end.el.value ? fromKstInput(`${at.el.value.slice(0, 10)}T${end.el.value}`) : null), watch: [end.el] }));
     const apply = input('apply', 'ev_apply', { type: 'date' });
     const loc = input('location', 'ev_location', { type: 'text', maxlength: EVENT_LIMITS.location });
     const target = input('target', 'ev_target', { type: 'text', maxlength: EVENT_LIMITS.target, placeholder: '예: 학부모' });
@@ -3234,6 +3244,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       },
       onFresh: (url) => fresh.add(url),
       masked: masked(),
+      undo: photoUndo,
       body: { get: () => introArea.value, set: (v) => void (introArea.value = state.body = v) },
       notebook: () => false,
       onTextImage: (file) => {
@@ -5243,7 +5254,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       return fail(failKeptText(errorText(res.error), kept));
     }
     const prev = ereq ? mediaOf(withRequest(row, ereq)) : null;
-    photos?.forgetRemoved();
+    forgetRemoved();
     for (const url of mediaAfterSubmit(original, prev, { cover: state.cover, images: state.images, files: state.files }, fresh)) await removeMedia(ctx.supabase, url);
     fresh.clear();
     window.clearTimeout(timer);
@@ -5489,7 +5500,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   /** 서버 저장 뒤 공통: 빠진 파일 정리 · 기기 보관본 지움 · 서버 값으로 다시 채움 */
   async function afterSave(saved: Row): Promise<Row> {
-    photos?.forgetRemoved();
+    forgetRemoved();
     await cleanupMedia(ctx.supabase, original, state, fresh);
     fresh.clear();
     window.clearTimeout(timer);

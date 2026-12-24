@@ -368,7 +368,7 @@ export const EVENT_GONE_NOTE_SHORT = '공개가 끝난 일정입니다.';
 /**
  * 일정 상자 · 아래 칸이 그릴 수 있는 글자를 굵기별로(정적 글 페이지의 글 전용 작은 글꼴, src/lib/post-fonts.ts · PostFonts.astro).
  * 브라우저가 다시 판정해 상태가 바뀌어도(신청 중 · 마감 · 끝남 · 공개 끝남) 같은 글꼴로 그리도록 모든 상태의 글자를 넣는다.
- * 굵기는 PostArticle.astro 의 일정 상자 CSS 와 맞춘다: text 400 · medium 500(종류 · 장소 · 대상) · bold 600 이상(일시 · 마감 상태 · 버튼).
+ * 굵기는 PostArticle.astro 의 일정 상자 CSS 와 맞춘다: text 400 · medium 500(장소 · 대상) · bold 600 이상(종류 · 일시 · 마감 상태 · 버튼).
  * 공용 글꼴 조각(src/styles/fonts.css)을 첫 그리기 전에 여러 개 받지 않게 한다(채점 stage5 8-1: 231 · 234 LCP 3.8~4.6s 의 원인).
  */
 export function eventGlyphs(e: PostEvent): { text: string; medium: string; bold: string } {
@@ -377,8 +377,8 @@ export function eventGlyphs(e: PostEvent): { text: string; medium: string; bold:
   const enr = e.enrolled_only ? `${ENROLLED_BADGE} ${enrolledNoticeText(e.kind)}` : '';
   return {
     text: ['일시 장소 대상', eventStateText(e, 'open'), ...states.map((s) => eventNoteText(e, s) ?? ''), EVENT_GONE_NOTE, EVENTS_LIST_LABEL, CENTER_LIST_LABEL, enr, '→'].join(' '),
-    medium: [EVENT_KIND_LABEL[e.kind], e.location ?? '', target, enr].join(' '),
-    bold: [eventWhen(e), eventStateText(e, 'closed'), eventStateText(e, 'past'), EVENT_GONE_STATE, RESERVE_LABEL, enr].join(' '),
+    medium: [e.location ?? '', target, enr].join(' '),
+    bold: [EVENT_KIND_LABEL[e.kind], eventWhen(e), eventStateText(e, 'closed'), eventStateText(e, 'past'), EVENT_GONE_STATE, RESERVE_LABEL, enr].join(' '),
   };
 }
 

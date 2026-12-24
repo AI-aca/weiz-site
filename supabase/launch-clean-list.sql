@@ -10,7 +10,8 @@
 -- 표의 구분
 --   0 합계                지울 것의 수. 지우기 파일(2/2)의 "기대한 수"에 손으로 옮겨 적는다
 --   1 글 · 2 일정         글과 일정 전부(샘플인지 아닌지는 DB 가 모른다 — 남길 것이 있으면 사람이 고른다)
---   3 일정에 묶인 예약    이름은 첫 글자만, 연락처는 보이지 않는다. 시험 예약인지 관리자 예약함에서 확인한다
+--   3 일정에 묶인 예약    이름은 첫 글자만, 연락처는 보이지 않는다. 시험 예약인지 관리자 예약함에서 확인한다.
+--                         숨긴 예약도 나온다("딸린 것"에 "숨긴 예약") — 예약함 기본 목록에는 없으니 숨긴 예약까지 켜고 본다
 --   4 사진 · 첨부 파일    위 글 · 일정이 쓰는 보관함(media) 파일 경로. SQL 로는 지워지지 않아 따로 지운다(docs/17)
 --   5 지우지 않는 기록    글 번호가 적힌 AI 기록 · W-HUB 수신 기록. 지우지 않는다(AI 기록은 DB 가 지우기를 막는다)
 --   6 붙여넣을 값         지우기 파일에 붙여넣는 값. 글 · 일정마다 번호와 지문(제목 · 상태 · 고친 시각)이 들어 있다
@@ -35,6 +36,8 @@ event_row as (
 ),
 booking as (
   select i.*, coalesce(c.name, i.center_id) as center_name, e.title as event_title,
+         -- 숨김 칸(inquiries-hide.sql)이 없는 DB 에서도 돌게 줄을 jsonb 로 바꿔 본다
+         (to_jsonb(i) ->> 'hidden_at') is not null as was_hidden,
          md5(concat_ws('|', i.id, i.status, i.student_name, extract(epoch from i.created_at))) as fp
     from public.inquiries i
     join public.events e on e.id = i.event_id
@@ -57,7 +60,7 @@ rows_ as (
          '공개 ' || (select count(*) from post_row where status = 'published') || ' · 확인 대기 ' || (select count(*) from post_row where status = 'pending')
            || ' · 임시저장 ' || (select count(*) from post_row where status = 'draft') as "제목", '' as "상태", '' as "만든 날", '' as "딸린 것"
   union all select 0, 2, '0 합계', '', '일정', (select count(*)::text from event_row), '', '', '', ''
-  union all select 0, 3, '0 합계', '', '일정에 묶인 예약', (select count(*)::text from booking), '일정에 묶이지 않은 예약 ' || (select count(*) from public.inquiries where event_id is null) || '건은 목록에 없다(지우지 않음)', '', '', ''
+  union all select 0, 3, '0 합계', '', '일정에 묶인 예약', (select count(*)::text from booking), '숨긴 예약 ' || (select count(*) from booking where was_hidden) || '건 포함 · 일정에 묶이지 않은 예약 ' || (select count(*) from public.inquiries where event_id is null) || '건은 목록에 없다(지우지 않음)', '', '', ''
   union all select 0, 4, '0 합계', '', '사진 · 첨부 파일', (select count(*)::text from file), '', '', '', ''
   union all
   select 1, row_number() over (order by p.id), '1 글', p.center_name, p.type_name || coalesce(' · ' || p.category, ''), p.id::text, p.title,
@@ -75,13 +78,13 @@ rows_ as (
          case e.status when 'published' then '공개' when 'pending' then '확인 대기' when 'draft' then '임시저장' else e.status end,
          coalesce(to_char(e.made_at at time zone 'Asia/Seoul', 'YYYY-MM-DD'), '기록 없음'),
          concat_ws(' · ', '일시 ' || to_char(e.event_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI'), '안내 글 ' || e.post_id,
-           (select '예약 ' || count(*) from booking b where b.event_id = e.id having count(*) > 0))
+           (select '예약 ' || count(*) || coalesce('(숨긴 예약 ' || nullif(count(*) filter (where b.was_hidden), 0) || ')', '') from booking b where b.event_id = e.id having count(*) > 0))
     from event_row e
   union all
   select 3, row_number() over (order by b.created_at, b.id), '3 일정에 묶인 예약', b.center_name, '예약', b.id::text,
          left(b.student_name, 1) || '○○ — ' || b.event_title,
          case b.status when 'new' then '새 예약' when 'contacted' then '연락함' when 'booked' then '예약확정' when 'done' then '완료' when 'no_show' then '불참' when 'canceled' then '취소' else b.status end,
-         to_char(b.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD'), '일정 ' || left(b.event_id::text, 8)
+         to_char(b.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD'), '일정 ' || left(b.event_id::text, 8) || case when b.was_hidden then ' · 숨긴 예약' else '' end
     from booking b
   union all
   select 4, row_number() over (order by f.path), '4 사진 · 첨부 파일', split_part(f.path, '/', 1), '파일', '', f.path, '', '', f.owners from file f

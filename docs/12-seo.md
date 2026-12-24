@@ -22,7 +22,7 @@
 
 ## 기술 설정
 
-- `sitemap.xml` 자동 생성(@astrojs/sitemap), `/admin` 제외
+- `sitemap.xml` 하나를 빌드 때 직접 만든다(src/components/seo/sitemap.mjs, `sitemap-index.xml` 은 만들지 않음), `/admin` 제외. 테스트 주소 빌드의 `robots.txt` 에는 Sitemap 줄을 일부러 넣지 않는다
 - `robots.txt`: `Disallow: /admin`, Sitemap 경로
 - 네이버 서치어드바이저, 구글 서치 콘솔 소유 확인 메타 태그 자리(`[원장님 계정으로 발급]`)
 - 네이버 플레이스(지도) 센터별 등록 정보와 사이트의 주소·전화가 **완전히 같게**

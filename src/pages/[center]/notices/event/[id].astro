@@ -44,13 +44,5 @@ const { center, event } = Astro.props;
   event={event}
 >
   <EventFonts slot="head" event={event} />
-  <div class="event-page">
-    <EventDetail centers={await getCenters()} event={event} center={center.id} />
-  </div>
+  <EventDetail centers={await getCenters()} event={event} center={center.id} />
 </CenterSubPage>
-
-<style>
-  .event-page {
-    padding-top: 32px;
-  }
-</style>

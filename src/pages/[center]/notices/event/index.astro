@@ -16,13 +16,5 @@ const { center } = Astro.props;
 ---
 
 <CenterSubPage center={center} pageTitle="공지사항" description={`${center.name} 공지사항`} chip="notice" seo={{ index: false }}>
-  <div class="event-page">
-    <EventDetail centers={await getCenters()} center={center.id} />
-  </div>
+  <EventDetail centers={await getCenters()} center={center.id} />
 </CenterSubPage>
-
-<style>
-  .event-page {
-    padding-top: 32px;
-  }
-</style>

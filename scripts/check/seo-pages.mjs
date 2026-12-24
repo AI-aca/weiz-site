@@ -5,9 +5,11 @@
  * 쪽마다(dist/admin/ 밖의 HTML):
  *   - 제목 · 설명이 있고 [… 확정 필요] 같은 자리표시가 아니다. og:title · og:description 은 그 값과 같다(글 대체 주소 …/view/ 도 — 막 올린 글을 공유하면 이 주소다)
  *   - og:image 는 절대 주소. 우리 사이트 그림이면 /og/ 의 판(사람 없는 정물 + 이름, scripts/og.mjs)이고 dist 에 파일이 있다. 센터 쪽은 그 센터 판이다
+ *     다른 주소의 그림은 글 · 일정 쪽의 대표 이미지(Storage)만 — 고정 쪽은 우리 주소만 받고, 글 쪽도 테스트 주소(*.pages.dev · *.github.io)의 그림은 막는다
  *   - 센터 쪽은 제목에 센터 이름이 있다. 일정 쪽(/events/{id}/)은 제목에 센터 이름, 통합 일정이면 설명이 "통합" 으로 시작한다
  *   - 구조 정보(JSON-LD)의 url · @id · mainEntityOfPage 가 사이트 주소이고, 자리표시 · 관리자 주소가 없다
  *   - 관리자 주소로 가는 링크는 바닥의 "관리자" 하나뿐이다(원장님 승인 2026-12-17 — Footer.astro .site-footer__admin)
+ *   - 대체 주소(…/view/ · …/notices/event/)는 robots noindex 가 있다(빈 틀이 검색에 잡히지 않게)
  * 검색에 넣는 쪽(대체 주소 · 404 가 아닌 쪽):
  *   - canonical = og:url, 우리 주소, 그 주소의 쪽이 있고 그 쪽의 canonical 도 자기 자신
  *   - 자기 주소가 canonical 인 쪽 = sitemap.xml 의 주소(빠진 것도 남는 것도 없음)
@@ -25,6 +27,8 @@ const PLACEHOLDER = /\[[^\]]*(?:확정|필요|미정|자리표시)[^\]]*\]/;
 /** 글 · 일정 쪽(원장님이 쓰는 제목 · 설명) */
 const CONTENT_PAGE = /^(?:[a-z]+\/)?(?:stories|notices|admission|events)\/(?:event\/)?[0-9a-f][0-9a-f-]*\/$/;
 const FALLBACK_PAGE = /(^|\/)view\/$|(^|\/)notices\/event\/$/;
+/** 테스트 · 임시 주소 */
+const TEMP_URL = /https?:\/\/([a-z0-9.-]+\.(?:pages\.dev|github\.io))\b/i;
 
 const decode = (s) => s.replace(/&(?:amp|#38);/g, '&').replace(/&(?:quot|#34);/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w:-]+)="([^"]*)"/g)].map((m) => [m[1], decode(m[2])]));
@@ -78,7 +82,7 @@ export async function checkSeoPages(distDir, origin, warn = () => undefined) {
     const report = content ? warn : (message) => errors.push(message);
     if (!/\.(html|js|css|json|xml|txt|webmanifest)$/.test(f)) continue;
     const text = await readFile(path.join(distDir, f), 'utf8');
-    for (const m of text.matchAll(/https?:\/\/([a-z0-9.-]+\.(?:pages\.dev|github\.io))\b/gi)) {
+    for (const m of text.matchAll(new RegExp(TEMP_URL, 'gi'))) {
       if (m[1].toLowerCase() !== ourHost) report(`${f}: 다른 임시 주소가 적혀 있습니다(${m[0]}).`);
     }
     if (/(^|\/)rss\.xml$/.test(f)) {
@@ -123,6 +127,9 @@ export async function checkSeoPages(distDir, origin, warn = () => undefined) {
       if (!imageFile.startsWith('og/')) bad(`공유 미리보기 기본 그림은 /og/ 의 판이어야 합니다(${imageFile}).`);
       else if (center && imageFile !== `og/${center.id}.jpg`) bad(`센터 쪽의 공유 미리보기 그림이 그 센터 판이 아닙니다(${imageFile}).`);
     }
+    else if (!written) bad(`공유 미리보기 그림이 ${origin} 주소가 아닙니다(${image}).`);
+    else if (TEMP_URL.test(image)) bad(`공유 미리보기 그림이 임시 주소입니다(${image}).`);
+    if (FALLBACK_PAGE.test(page) && !/\bnoindex\b/.test(meta.robots ?? '')) bad('대체 주소에 검색 제외(robots noindex)가 없습니다.');
     if (center && !title.includes(center.name)) bad(`제목에 센터 이름(${center.name})이 없습니다(${title}).`);
     if (/^events\/[0-9a-f-]+\/$/.test(page) && !centers.some((c) => title.includes(c.name)) && !desc.startsWith('통합')) bad(`일정 쪽의 제목에 센터 이름이 없습니다(${title}).`);
 

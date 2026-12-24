@@ -336,15 +336,14 @@ export function bindConsentRecheck(form: HTMLFormElement): void {
     if (e.target === agree) note.textContent = '';
     else if (e.target instanceof HTMLSelectElement && e.target.name === 'center_id' && agree.checked) {
       agree.checked = false;
-      note.textContent = note.dataset.consentRecheck ?? '';
+      note.textContent = note.dataset.consentRecheck!;
     }
   });
 }
 
-/** 보내는 동안("예약 중…") 센터 고르기 칸을 잠근다 — 바꿔도 앞 센터로 나가는데 동의를 다시 받고 완료 화면의 센터 이름이 어긋났다(PR 368 채점). 다섯 예약 화면이 같이 쓴다 */
-export function lockCenter(form: HTMLFormElement | null, on: boolean): void {
-  const center = form?.querySelector('select[name="center_id"]');
-  if (center instanceof HTMLSelectElement) center.disabled = on;
+/** 보내는 동안("접수 중…" · "예약 중…") 양식의 모든 칸과 단추를 잠근다 — 고쳐도 누를 때의 값으로 나가 말없이 버려졌다(PR 374 채점). 풀 때는 여기서 잠근 칸만 푼다(값은 그대로 — 고르기 칸의 보기까지 잠가도 고른 값은 남는다). 다섯 예약 화면이 같이 쓴다 */
+export function lockForm(form: HTMLFormElement, on: boolean): void {
+  for (const el of form.querySelectorAll<HTMLInputElement>(on ? ':enabled' : '[data-lock]')) el.disabled = el.toggleAttribute('data-lock', on);
 }
 
 /**

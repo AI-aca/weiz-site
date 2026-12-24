@@ -3,6 +3,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as check from '../publish-check.ts';
 import { blocks, CONFIRM_TEXT, confirmGate, pastEventHits, publishCheck, verdict, verdictText } from '../publish-check.ts';
 import { dayProblem } from '../inquiry-edit.ts';
 
@@ -20,6 +21,18 @@ test('지난 일정: 시작(끝 시각이 있으면 끝)이 지났을 때만, �
   assert.equal(pastEventHits(at('2026-12-25T02:00:00Z', '2026-12-25T05:00:00Z'), null, NOW).length, 0);
   assert.equal(pastEventHits(at('2026-12-25T01:00:00Z', '2026-12-25T02:00:00Z'), null, NOW).length, 1);
   for (const none of [null, undefined, {}, at(''), at('아무 글')]) assert.deepEqual(pastEventHits(none, null, NOW), []);
+});
+
+test('지난 일정: 일시 칸 알림과 공개 때 묻기가 같은 판정 — 하는 중 · 오늘 뒤 시각은 아님, 오늘 안에서 지났으면 날짜가 아니라 시각', () => {
+  const { eventPast } = check;
+  assert.equal(typeof eventPast, 'function', '일시 칸 알림과 같이 쓰는 판정이 없음');
+  assert.equal(eventPast('2026-12-25T02:00:00Z', '2026-12-25T05:00:00Z', NOW), null);
+  assert.equal(eventPast('2026-12-25T03:01:00Z', null, NOW), null);
+  assert.equal(eventPast('2026-12-25T02:00:00Z', null, NOW), 'time');
+  assert.equal(eventPast('2026-12-24T15:00:00Z', null, NOW), 'time'); // 한국 0시
+  assert.equal(eventPast('2026-12-24T14:59:00Z', null, NOW), 'day');
+  assert.equal(eventPast('', null, NOW), null);
+  assert.match(verdictText(pastEventHits(at('2026-12-25T02:00:00Z'), null, NOW)), /^일정 시각이 이미 지났습니다\(2026\. 12\. 25\.\(금\) 11:00\)\. 시각을 잘못/);
 });
 
 test('지난 일정: 공개 중인 일정의 날짜를 그대로 두면 묻지 않고, 다른 지난 날짜로 바꾸면 묻는다(시각 표기가 달라도 같은 때면 같음)', () => {
