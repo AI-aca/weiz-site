@@ -2,7 +2,7 @@
  * 예약·수강신청 양식이 같이 쓰는 브라우저 동작: 오류 표시, 첫 오류 칸 포커스, 전송 중 버튼, 결과 화면 전환.
  * forms 내부용.
  */
-import { lockCenter, type FieldErrors } from '../../../lib/booking';
+import { lockForm, type FieldErrors } from '../../../lib/booking';
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
@@ -45,7 +45,7 @@ export function clearError(form: HTMLFormElement, name: string): void {
  */
 export function showErrors(form: HTMLFormElement, errors: FieldErrors): boolean {
   for (const box of form.querySelectorAll<HTMLElement>('[data-error-for]')) {
-    clearError(form, box.dataset.errorFor ?? '');
+    clearError(form, box.dataset.errorFor!);
   }
   const names = Object.keys(errors);
   if (names.length === 0) return false;
@@ -81,13 +81,12 @@ export function clearOnEdit(form: HTMLFormElement): void {
   form.addEventListener('change', handler);
 }
 
-/** 전송 중: 버튼 비활성 + 글자 교체. */
-export function setSending(button: HTMLButtonElement, sending: boolean, sendingLabel: string): void {
-  button.dataset.label ??= button.textContent?.trim() ?? '';
-  button.disabled = sending;
-  lockCenter(button.form, sending);
-  button.setAttribute('aria-busy', String(sending));
-  button.textContent = sending ? sendingLabel : (button.dataset.label ?? '');
+/** 전송 중 글자를 주면 양식의 칸 · 단추를 잠그고 글자를 바꾼다. 안 주면 원래대로 푼다. */
+export function setSending(button: HTMLButtonElement, label?: string): void {
+  button.dataset.label ??= button.textContent!.trim();
+  lockForm(button.form!, !!label); // 누른 단추도 양식 안이라 같이 잠긴다
+  button.setAttribute('aria-busy', `${!!label}`);
+  button.textContent = label ?? button.dataset.label!;
 }
 
 /** 양식 위 안내 한 줄(스팸 차단 안내 등). 빈 문자열이면 숨긴다. */
