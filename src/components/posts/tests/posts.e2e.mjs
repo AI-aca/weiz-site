@@ -1554,7 +1554,7 @@ test('요점 상자 틀: 일반 공지 · 수업 살펴보기 · 우수 학습�
 /**
  * 예약 상자 모양 하나로(W1 다듬기, 총괄 캡처 판단 2026-12-10): 글 아래 기본 예약 상자(.post__cta)와 틀 예약 상자(.post-cta-box)가
  * 같은 껍데기(테두리 1px + 금색 왼쪽 줄 4px, 회색 바탕 없음)이고, 한 글에 예약 상자는 하나만 보인다.
- * 안의 글은 그대로 — 기본은 "회원가입 없이도 예약하실 수 있습니다." 한 줄, 틀 상자는 제목 + 두 문장. 설명회 안내 글은 일정 쪽 예약 상자 하나.
+ * 안의 글은 그대로 — 기본은 "회원가입 없이도 예약하실 수 있습니다." 한 줄, 틀 상자는 제목 + 두 문장. 신청 받는 설명회 안내 글은 없음 — [참석 예약]은 맨 위 일정 상자에만(2026-12-24).
  * 캡처: reports/posts-fake/cta-{종류}-{360|1280}.png(예약 상자와 그 위아래 조금)
  */
 const CTA_KINDS = [
@@ -1565,13 +1565,13 @@ const CTA_KINDS = [
   ['newsletter', '/songdo/notices/221/', 'default'],
   ['general-notice', '/songdo/notices/261/', 'default'],
   ['class-open', '/songdo/notices/212/', 'box'],
-  ['event-open', '/songdo/notices/231/', 'box'],
+  ['event-open', '/songdo/notices/231/', null],
   ['class-look-photos', '/songdo/stories/263/', 'box'],
   ['class-look-no-photo', '/songdo/stories/265/', 'box'],
   ['study-note', '/songdo/stories/264/', 'box'],
 ];
 
-test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색 왼쪽 줄) · 한 글에 하나 · 안의 글은 종류대로 · 360 · 1280', async () => {
+test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색 왼쪽 줄) · 한 글에 하나(설명회는 일정 상자) · 안의 글은 종류대로 · 360 · 1280', async () => {
   for (const width of [360, 1280]) {
     for (const [kind, url, want] of CTA_KINDS) {
       const { page, errors, context } = await open(url, width);
@@ -1599,7 +1599,13 @@ test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색
           btn: el?.querySelector('a')?.getBoundingClientRect().height ?? 0,
         };
       });
-      assert.equal(m.count, 1, `${at}: 예약 상자는 하나(${m.count})`);
+      assert.equal(m.count, want ? 1 : 0, `${at}: 예약 상자 수`);
+      if (!want) {
+        assert.equal(await page.locator('main article a[href^="/reserve/"]:visible').count(), 1, `${at}: 예약 단추는 일정 상자에 하나`);
+        assert.deepEqual(errors, [], at);
+        await context.close();
+        continue;
+      }
       assert.equal(m.cls, want === 'default' ? 'post__cta' : 'post-cta-box', at);
       assert.deepEqual(m.left, ['4px', 'solid', m.accentRgb], `${at}: 금색 왼쪽 줄`);
       assert.deepEqual(m.top, ['1px', 'solid'], `${at}: 테두리`);
