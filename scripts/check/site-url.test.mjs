@@ -99,6 +99,9 @@ test('빌드 결과: 테스트 주소 빌드는 noindex · Disallow: / · X-Robo
     await write('admin/index.html', '<meta name="robots" content="noindex,nofollow">');
     await mkdir(path.join(dir, 'songdo/stories/view'), { recursive: true });
     await write('songdo/stories/view/index.html', '<meta name="robots" content="noindex,nofollow">');
+    // 일정 대체 주소(2026-12-24)도 언제나 noindex — 검사가 이 쪽을 몰라 공개 주소 배포를 막던 것(공개 준비 점검 2026-12-25)
+    await mkdir(path.join(dir, 'songdo/notices/event'), { recursive: true });
+    await write('songdo/notices/event/index.html', '<meta name="robots" content="noindex,nofollow">');
     await write('sitemap.xml', `<urlset><url><loc>${origin}/</loc></url></urlset>`);
     await write('rss.xml', `<rss><channel><link>${origin}/</link></channel></rss>`);
   };

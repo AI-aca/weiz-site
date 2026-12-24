@@ -79,7 +79,7 @@ export const SHARD_TOTALS = { verify: 3, 'editor-e2e': 3, 'reserve-e2e': 2 };
  */
 export const SINGLE_RUNS = [
   'build', 'check-types', 'check-style', 'check-lint', 'check-rules', 'check-selftest', 'unit',
-  'verify-selftest', 'check-tests',
+  'verify-selftest', 'check-tests', 'launch-build',
   'posts-e2e', 'modal-e2e', 'find-e2e', 'stall-selftest',
   'mask-e2e', 'mask-detect-e2e', 'make-from-e2e', 'ai-image-e2e', 'screen-trial-e2e',
   'admin-mock', 'admin-same',
@@ -88,7 +88,7 @@ export const SINGLE_RUNS = [
   'forms-e2e', 'closed-build',
 ];
 /** 시험이 아니어서(빌드 · 코드 검사 · 화면 검사) 시험 0개로 적히는 것이 정상인 기록. 그 밖의 기록이 0개면 시험이 돌지 않은 것으로 친다. 이름을 더하려면 ci-parity.test.mjs 의 목록도 고친다 */
-export const UNCOUNTED_RUNS = new Set(['build', 'check-types', 'check-style', 'check-lint', 'check-rules', 'check-tests', 'verify']);
+export const UNCOUNTED_RUNS = new Set(['build', 'check-types', 'check-style', 'check-lint', 'check-rules', 'check-tests', 'launch-build', 'verify']);
 /** 시험별 ✔ 줄 대신 끝에 센 수를 적는 화면 시험: 그 수(첫 묶음)가 없거나 0 이면 시험 0개로 친다(PR 363 채점 감점 1) */
 export const PRINTED_COUNTS = {
   'admin-same': /^admin-same: (\d+)\/\d+ 통과/m,
