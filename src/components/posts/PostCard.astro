@@ -183,12 +183,17 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
       {(!post || summary) && <span class="pcard__summary" data-slot="summary">{summary}</span>}
     </span>
   </a>
-  <p class="pcard__ev" data-slot="ev" hidden={!event}>
-    <span class="pcard__ev-state" data-slot="ev-state" data-state={evState ?? undefined} data-long={evText && cardEventLong(evText) ? '' : undefined}>{evText}</span>
-    <a class="pcard__ev-btn" data-slot="ev-reserve" href={event ? eventReserveHref(event) : '/reserve/?type=event'} hidden={evState !== 'open'} aria-label={post ? `${post.title} 참석 예약` : undefined}>
-      참석 예약
-    </a>
-  </p>
+  {/* 일정이 없는 카드에는 칸 자체를 두지 않는다(숨은 [참석 예약] 링크가 남지 않게) — 빈 틀은 client.ts fillCard 가 일정이 없으면 뺀다 */}
+  {
+    (!post || event) && (
+      <p class="pcard__ev" data-slot="ev" hidden={!event}>
+        <span class="pcard__ev-state" data-slot="ev-state" data-state={evState ?? undefined} data-long={evText && cardEventLong(evText) ? '' : undefined}>{evText}</span>
+        <a class="pcard__ev-btn" data-slot="ev-reserve" href={event ? eventReserveHref(event) : '/reserve/?type=event'} hidden={evState !== 'open'} aria-label={post ? `${post.title} 참석 예약` : undefined}>
+          참석 예약
+        </a>
+      </p>
+    )
+  }
 </li>
 
 <style>
