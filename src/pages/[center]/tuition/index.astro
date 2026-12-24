@@ -85,14 +85,14 @@ const asOf = asOfText(tuition.asOf);
     margin-top: 16px;
     border-top: 2px solid var(--c-ink);
     border-collapse: collapse;
-    font-size: 15px;
+    font-size: 13px;
     line-height: 1.5;
     color: var(--c-body);
   }
 
   th,
   td {
-    padding: 11px 8px;
+    padding: 11px 3px;
     border-bottom: 1px solid var(--c-line);
     font-weight: 400;
     text-align: left;
@@ -100,7 +100,7 @@ const asOf = asOfText(tuition.asOf);
 
   thead th {
     background: var(--c-bg-alt);
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 700;
     color: var(--c-ink);
   }
@@ -118,13 +118,45 @@ const asOf = asOfText(tuition.asOf);
   }
 
   .tuition__unit {
-    width: 84px;
+    width: 54px;
     text-align: center;
     white-space: nowrap;
   }
 
   .tuition__back {
     margin-top: 28px;
+  }
+
+  /* 금액 범위(200,000~220,000원)가 있는 줄도 320 부터 한 줄에 들어가게 폭에 맞춰 넓힌다 */
+  @media (min-width: 360px) {
+    table,
+    thead th {
+      font-size: 14px;
+    }
+
+    th,
+    td {
+      padding-inline: 5px;
+    }
+
+    .tuition__unit {
+      width: 62px;
+    }
+  }
+
+  @media (min-width: 390px) {
+    table {
+      font-size: 15px;
+    }
+
+    th,
+    td {
+      padding-inline: 8px;
+    }
+
+    .tuition__unit {
+      width: 72px;
+    }
   }
 
   @media (min-width: 768px) {

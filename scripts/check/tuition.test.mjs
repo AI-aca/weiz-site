@@ -14,7 +14,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const DIST = path.join(ROOT, 'dist');
 const DATA = JSON.parse(readFileSync(path.join(ROOT, 'src/data/tuition.json'), 'utf8'));
-const won = (s) => Number(s.replace(/[,원]/g, ''));
+/** 금액 글자 → 원. 범위("200,000~220,000")는 두 끝을 더한다 — 어느 끝이 바뀌어도 합이 달라진다 */
+const won = (s) => s.replace(/[,원]/g, '').split('~').reduce((a, n) => a + Number(n), 0);
 const sum = (rows) => rows.reduce((a, r) => a + won(r[1]), 0);
 const NO_DIST = existsSync(path.join(DIST, 'index.html')) ? false : 'dist 없음(빌드 뒤에 돈다)';
 
@@ -30,7 +31,9 @@ test('교습비 자료: 줄 수 · 금액 합 · 칸 모양', () => {
       const [course, fee, unit] = row;
       assert.equal(row.length, 3, `${id} ${row}`);
       assert.ok(course.trim() === course && course !== '' && course === course.toUpperCase(), `${id} 과정 이름 ${course}`);
-      assert.match(fee, /^[1-9]\d{0,2}(,\d{3})+$/, `${id} ${course} 금액`);
+      assert.match(fee, /^[1-9]\d{0,2}(,\d{3})+(~[1-9]\d{0,2}(,\d{3})+)?$/, `${id} ${course} 금액`);
+      const [low, high] = fee.split('~').map(won);
+      assert.ok(high === undefined || low < high, `${id} ${course} 범위의 앞이 뒤보다 작아야 함`);
       assert.equal(unit, '월', `${id} ${course} 징수단위`);
     }
     assert.equal(new Set(t.rows.map(String)).size, t.rows.length, `${id}: 이름 · 금액이 똑같은 줄이 두 번`);
