@@ -248,6 +248,34 @@ export async function adminDayScenarios({ scenario, newPage, ref, base }) {
   }
 
   for (const width of [360, 1280]) {
+    await scenario(`상황1225 ④-2 ${width}px 사진을 잇달아 뺌: 줄 글과 단추 이름이 서로 다름(처음 차례 · 사진 설명)`, async () => {
+      const page = await newPage(width);
+      const t = bundle();
+      const url = (n) => `${supabaseOrigin()}/storage/v1/object/public/media/songdo/${n}.webp`;
+      Object.assign(t.posts.find((r) => r.id === 11), { title: '방학 안내', body: '본문', images: ['a', 'b', 'c', 'd'].map((n) => ({ url: url(n), alt: n === 'd' ? '교구로 만든 다리를 친구들과 함께 살펴보는 모습입니다' : '' })), cover_url: url('b') });
+      await mock(page, ref, { admin: MANAGER, tables: t });
+      await page.goto(`${base}/admin/notices/#edit-11`);
+      const photos = page.locator('[data-photos]');
+      await photos.locator('[data-remove]').first().waitFor();
+      for (const k of [0, 1, 1]) {
+        await photos.locator('[data-remove]').nth(k).click();
+        await settle(page);
+      }
+      assert.deepEqual(await photos.locator('[data-photo-removed-text]').allTextContents(), ['처음 1번 사진을 뺐습니다.', '처음 3번 사진을 뺐습니다.', '처음 4번 사진(교구로 만든 다리를 친구들과 함께…)을 뺐습니다.']);
+      const labels = await photos.locator('[data-photo-undo]').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label')));
+      assert.deepEqual(labels, ['처음 1번 사진 되돌리기', '처음 3번 사진 되돌리기', '처음 4번 사진(교구로 만든 다리를 친구들과 함께…) 되돌리기']);
+      await photos.locator('[data-photo-removed]').scrollIntoViewIfNeeded();
+      await checkScreen(page, `사진 잇달아 뺀 뒤 ${width}`, width);
+      await shot(page, `photo-undo-many-${width}`);
+      await photos.locator('[data-photo-undo]').nth(1).click();
+      await settle(page);
+      assert.deepEqual(await photos.locator('[data-remove]').count(), 2);
+      assert.match(await textOf(photos.locator('[data-photo-removed-text]').first()), /^처음 1번 사진을/);
+      await page.context().close();
+    });
+  }
+
+  for (const width of [360, 1280]) {
     await scenario(`상황1225 ③-2 ${width}px 오늘 하는 중인 일정: 칸 아래도 공개도 지났다고 하지 않음 · 끝 시각까지 지났으면 "지난 시각" · 일정 고치기 창도 같음`, async () => {
       const page = await newPage(width);
       await page.clock.setFixedTime(new Date('2026-12-28T06:00:00Z')); // 한국 15:00

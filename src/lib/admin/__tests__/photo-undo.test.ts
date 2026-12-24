@@ -1,13 +1,14 @@
 /** 뺀 사진 되돌리기 규칙(DOM 없음) — editor/photo-undo.ts: 어느 것부터 되돌려도 처음 차례 · 본문의 [이미지 N] 자리로 돌아온다 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as photoUndo from '../editor/photo-undo.ts';
 import { createPhotoUndo, placeOf, restoreBody, syncOrder, type PhotoUndo } from '../editor/photo-undo.ts';
 import { remapImageRefs } from '../editor/format.ts';
 
 const BODY = '첫 문단\n\n[이미지 1]\n\n둘째\n\n[이미지 2]\n\n[이미지 3 4]\n\n끝';
 /** 사진 칸(photos.ts)이 하는 차례 그대로 흉내낸 것 */
-function desk(urls: string[], body: string) {
-  const undo: PhotoUndo<null> = createPhotoUndo();
+function desk(urls: string[], body: string, alts: Record<string, string> = {}) {
+  const undo: PhotoUndo<{ alt: string }> = createPhotoUndo();
   const s = { urls, body };
   const keep = () => (undo.order = syncOrder(undo.order, s.urls, undo.gone.map((g) => g.key)));
   return {
@@ -19,7 +20,7 @@ function desk(urls: string[], body: string) {
       const before = s.body;
       s.urls = s.urls.filter((u) => u !== url);
       s.body = remapImageRefs(before, urlsBefore, s.urls);
-      undo.gone.push({ key: url, item: null, url, n: urlsBefore.indexOf(url) + 1, cover: false, before, after: s.body, urlsBefore, urlsAfter: s.urls });
+      undo.gone.push({ key: url, item: { alt: alts[url] ?? '' }, url, cover: false, before, after: s.body, urlsBefore, urlsAfter: s.urls });
     },
     back(url: string) {
       keep();
@@ -46,6 +47,34 @@ test('세 장을 어떤 차례로 빼고 어떤 차례로 되돌려도 사진 �
       assert.equal(d.undo.gone.length, 0);
     }
   }
+});
+
+const names = (d: ReturnType<typeof desk>) => photoUndo.goneNames?.(d.undo, d.s.urls);
+test('잇달아 뺀 사진의 이름이 서로 다르다: 뺀 순간의 번호가 아니라 처음 차례의 번호', () => {
+  // 화면 번호로는 1번 · 2번 · 2번을 뺀 것(PR 376 채점 감점 1)
+  const d = desk(all, BODY);
+  d.drop('a');
+  assert.deepEqual(names(d), ['1번 사진']);
+  d.drop('c');
+  d.drop('d');
+  assert.deepEqual(names(d), ['처음 1번 사진', '처음 3번 사진', '처음 4번 사진']);
+  d.back('c');
+  assert.deepEqual(names(d), ['처음 1번 사진', '처음 4번 사진']);
+  d.back('a');
+  assert.deepEqual(names(d), ['4번 사진']);
+  for (const out of orders(all)) {
+    const e = desk(all, BODY);
+    out.forEach((u) => e.drop(u));
+    assert.deepEqual(names(e), out.map((u) => `처음 ${all.indexOf(u) + 1}번 사진`));
+  }
+});
+
+test('사진 설명이 있으면 이름에 붙이고, 길면 20자에서 줄인다', () => {
+  const d = desk(all, BODY, { a: ' 교구로  만든 다리 ', b: '가'.repeat(30) });
+  d.drop('a');
+  assert.deepEqual(names(d), ['1번 사진(교구로 만든 다리)']);
+  d.drop('b');
+  assert.deepEqual(names(d), ['처음 1번 사진(교구로 만든 다리)', `처음 2번 사진(${'가'.repeat(20)}…)`]);
 });
 
 test('뺀 뒤 본문을 고쳤으면 고친 글을 덮지 않고 번호만 맞춘다', () => {

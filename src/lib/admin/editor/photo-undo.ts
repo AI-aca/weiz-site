@@ -10,8 +10,6 @@ export interface GonePhoto<T> {
   key: string;
   item: T;
   url: string;
-  /** 뺄 때 화면에 적혀 있던 번호 */
-  n: number;
   cover: boolean;
   /** 빼기 바로 앞 · 바로 뒤의 본문과 사진 주소 차례 */
   before: string;
@@ -41,6 +39,20 @@ export function syncOrder(order: readonly string[], present: readonly string[], 
     else if (here.has(key)) out.push(queue.shift()!);
   }
   return [...out, ...queue];
+}
+
+/**
+ * 뺀 사진 줄의 이름(뺀 차례대로). 뺀 순간의 번호를 적으면 1 · 2 · 2번처럼 서로 다른 사진이 같은 글이 되므로, 뺀 사진까지 모두 넣은 처음 차례의 번호로 적는다.
+ * 여러 장이면 "처음 N번 사진"(지금 화면의 번호와 다를 수 있다), 사진 설명이 있으면 뒤에 붙인다. present = 지금 있는, 다 올라간 사진의 열쇠.
+ */
+export function goneNames<T extends { alt: string }>(undo: PhotoUndo<T>, present: readonly string[]): string[] {
+  const shown = new Set([...present, ...undo.gone.map((g) => g.key)]);
+  const all = undo.order.filter((k) => shown.has(k));
+  return undo.gone.map((g) => {
+    const alt = g.item.alt.trim().replace(/\s+/g, ' ');
+    const clip = [...alt].length > 20 ? `${[...alt].slice(0, 20).join('')}…` : alt;
+    return `${undo.gone.length > 1 ? '처음 ' : ''}${all.indexOf(g.key) + 1}번 사진${clip ? `(${clip})` : ''}`;
+  });
 }
 
 /** 되돌릴 사진이 들어갈 자리(present 안의 번호, 0부터) */
