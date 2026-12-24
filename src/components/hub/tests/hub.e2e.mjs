@@ -918,6 +918,12 @@ test('설명회 목록 센터별 골라 보기(운영 점검 Item 166): 입시�
   await axe(e.page, '설명회 센터 0건 + 다른 센터 일정 360');
   await e.page.screenshot({ path: path.join(SHOTS, 'events-filter-empty-others-360.png'), fullPage: true });
   await e.context.close();
+  // 어느 센터에도 일정이 없으면(공개 직전 샘플을 지운 뒤) 다른 센터로 보내는 글을 쓰지 않는다
+  const zero = await open('/events/?only=gimpo', 360, { data: { ...DATA, events: [] } });
+  await zero.page.waitForFunction(() => document.querySelector('[data-event-list]')?.getAttribute('data-loaded') === '1');
+  assert.equal((await zero.page.locator('.events__empty').textContent()).trim(), '예정된 일정이 없습니다. 일정이 정해지면 이 페이지에 안내합니다.');
+  assert.equal(await zero.page.locator('[data-others]').count(), 0);
+  await zero.context.close();
   // 다른 센터 일정의 모양은 전체 목록과 같다(걷기 2026-12-25 1번: 제목이 위아래에 붙고 카드 간격 0 · 1280 한 칸) — 빌드 때 목록을 거른 직후와 조회 뒤 모두
   const songdo = EVENTS.find((x) => x.id === EVENT_B);
   const four = { ...DATA, events: [1, 2, 3, 4].map((n) => ({ ...songdo, id: songdo.id.slice(0, -1) + n, title: `[가짜] 송도 설명회 ${n}` })) };
@@ -1257,6 +1263,40 @@ test('합격 실적 긴 구분 접기(Item 131, 360 먼저): 앞 줄만 보이�
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '가로 스크롤');
     await page.screenshot({ path: path.join(SHOTS, `results-fold-${width}.png`), fullPage: true });
     assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('합격 실적, 200% 로 키운 휴대폰(폭 180): 세 자리 건수 띠 · 목록 글자가 칸 밖으로 잘리지 않음 · 360 은 띠가 한 줄 그대로(PR 368 채점)', async () => {
+  for (const width of [180, 240, 360]) {
+    const { page, context } = await openBulk('/results/', width);
+    await page.waitForLoadState('load');
+    const bands = await page.locator('.res-band__n b').allTextContents();
+    assert.ok(bands.filter((n) => Number(n) >= 100).length >= 3, '시험 전제 — 세 자리 건수 띠: ' + bands.join(' '));
+    // 기기마다 글꼴 폭이 달라 글자를 5% 넓혀도 본다(posts/tests/modal.e2e 의 200% 시험과 같게)
+    for (const wide of [false, true]) {
+      if (wide) await page.addStyleTag({ content: '* { letter-spacing: 0.05em !important; }' });
+      const out = await page.evaluate(() => {
+        // 그리기 미룸을 풀어 화면 밖 구분도 잰다
+        for (const c of document.querySelectorAll('.res-cat')) c.style.contentVisibility = 'visible';
+        const bad = [];
+        for (const el of document.querySelectorAll('.res-band, .res-sch__t, .res-fold__btn')) {
+          if (!el.checkVisibility()) continue;
+          const text = document.createRange();
+          text.selectNodeContents(el);
+          const over = Math.round(Math.max(text.getBoundingClientRect().right, el.getBoundingClientRect().right) - Math.min(el.getBoundingClientRect().right, document.documentElement.clientWidth));
+          if (over > 0) bad.push(`${el.textContent} +${over}px`);
+        }
+        return bad;
+      });
+      assert.deepEqual(out, [], `${width}${wide ? ' 넓은 글자' : ''}: 칸 밖으로 잘림`);
+      if (width === 360 && !wide) {
+        const rows = await page.locator('.res-band').evaluateAll((els) => els.map((el) => { const [a, b] = [...el.children].map((c) => c.getBoundingClientRect()); return Math.abs(a.bottom - b.bottom) < 10; }));
+        assert.ok(rows.every(Boolean), '360: 이름과 건수가 한 줄');
+      }
+    }
+    await page.locator('#res-h-gifted_center').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(SHOTS, `results-band-${width}.png`) });
     await context.close();
   }
 });

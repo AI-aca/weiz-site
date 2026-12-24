@@ -402,11 +402,13 @@ const data = JSON.stringify({ entries, settings, names, heads: center ? {} : hea
     contain-intrinsic-size: auto var(--res-h-fold, 720px);
   }
 
+  /* 200% 로 키운 휴대폰(폭 180px)에서 세 자리 건수는 이름 아래 줄 오른쪽으로 */
   .res :global(.res-band) {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 12px;
+    gap: 0 12px;
     padding: 12px 18px;
     border-radius: var(--radius-sm);
     background: var(--c-navy-cell);
@@ -419,6 +421,7 @@ const data = JSON.stringify({ entries, settings, names, heads: center ? {} : hea
 
   .res :global(.res-band__n) {
     flex: none;
+    margin-left: auto;
     font-size: 17px;
   }
 

@@ -66,7 +66,7 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
       // 조회 코드 · 카드 채우기(사진 표 · 표 미리보기 · 주제 낱말)는 칸이 가까워질 때 조회 도구와 함께 받는다 — 첫 화면 JS 예산(posts/built.ts 주석)
       void lazySupabase();
       const [loaded, { fillCard, showEmpty }] = await Promise.all([
-        import('../../lib/posts-data').then((m) => m.fetchPostPage({ type: 'admission', centerId: null }, 0, limit)),
+        import('../../lib/posts-late').then((m) => m.fetchPostPage({ type: 'admission', centerId: null }, 0, limit)),
         import('../posts/client'),
       ]);
       if (!loaded.ok) {

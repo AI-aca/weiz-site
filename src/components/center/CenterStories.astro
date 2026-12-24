@@ -102,7 +102,7 @@ const builtSet = new Set(built);
       // 조회 코드 · 카드 채우기(posts/client.ts)는 칸이 가까워질 때 조회 도구와 함께 받는다(센터 첫 화면 JS 예산 — CenterNotices.astro 와 같음)
       void lazySupabase();
       const [loaded, { fillCard, showEmpty, swapCards }] = await Promise.all([
-        import('../../lib/posts-data').then((m) => m.fetchPostPage({ type: 'story', centerId }, 0, limit)),
+        import('../../lib/posts-late').then((m) => m.fetchPostPage({ type: 'story', centerId }, 0, limit)),
         import('../posts/client'),
       ]);
       if (!loaded.ok) {
