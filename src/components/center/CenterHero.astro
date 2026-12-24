@@ -6,7 +6,7 @@
  * 소개 문구는 확정 문구(./lib/intro.ts, 2026-12-17)를 쓰고, 문구가 없는 센터만 [자리표시]. 페이지 head 에 같은 name·sizes 로 ImagePreload 를 넣는다(heroImage).
  *
  * 맨 위 넘김 화면(계획서 Hc4Wn8Tq2Lx6Vb9 묶음 가, 공용 HeroCarousel · HeroSlide): ① 센터 소개(아래 모양 그대로) →
- *   ② 그 센터 합격 실적(영재학교 · 과학고, 운영 DB 숫자 그대로 · 둘 다 0 이면 장면 없음) + 실적 전체 보기(/results/?center=) →
+ *   ② 그 센터 합격 실적(영재학교 · 과학고, 운영 DB 숫자 그대로 · 둘 다 0 이면 장면 없음) + 실적 전체 보기(/{센터}/results/) →
  *   ③ 진단 테스트 · 상담 예약(예약 칸의 확인된 문구) → ④ 그 센터(또는 통합) 설명회 · 간담회(끝나지 않은 공개 일정이 있을 때만,
  *   라벨 "송도센터 · 설명회" / "다섯 개 센터 통합 · 간담회") → ⑤ 공지(그 센터 + 통합 공지, 상단 고정 먼저 · 최신 — 설명회 · 간담회 안내 글은 빼고,
  *   글 대표 이미지 또는 공지 종류별 기본 사진, 누르면 그 글). 공지 장면은 전체 5장을 넘지 않게 1~2장(Item 157 원장님 결정 2026-12-17, src/lib/hero-slides.ts).
@@ -125,14 +125,14 @@ const count = others + notices.length;
           until={heroEventUntil(event)}
         >
           <Fragment slot="actions">
-            {/* 신청 중이면 [참석 예약] 옆에 이 센터 공지사항 목록으로 가는 보조 단추 — 이름은 구역 머리 "전체 보기"와 같은 꼴. 통합 일정표로는 가지 않는다(원장님 결정 2026-12-24) */}
+            {/* 신청 중이면 [참석 예약] 옆에 이 센터 공지사항 목록으로 가는 보조 단추 — 일정 제목 옆이라 무엇의 전체인지 이름에 적는다(PR 351 채점 권고 3). 통합 일정표로는 가지 않는다(원장님 결정 2026-12-24) */}
             {canApply(event, now) ? (
               <>
-                <Button href={eventReserveHref(event)} size="lg">
+                <Button href={eventReserveHref(event)} size="lg" data-reserve-modal>
                   {RESERVE_LABEL}
                 </Button>
-                <Button href={eventsListLink(center.id).href} variant="on-dark" size="lg" aria-label={CENTER_LIST_LABEL}>
-                  전체 보기
+                <Button href={eventsListLink(center.id).href} variant="on-dark" size="lg">
+                  {CENTER_LIST_LABEL}
                 </Button>
               </>
             ) : (

@@ -125,6 +125,20 @@ export function evDom(doc: Document, node: EvNode): Node {
 }
 
 /**
+ * 아래 고정 단추(common/BottomBar.astro)를 이 화면 일정의 지금 상태에 맞춘다: 신청 받는 중이면 [참석 예약](글 안 단추와 같은 창), 아니면 [예약하기].
+ * 바로 보기 창 안(또는 창에 넣기 전)의 일정은 뒤 화면의 단추를 바꾸지 않는다.
+ */
+export function syncEventBar(host: HTMLElement, e: PostEvent | null): void {
+  if (!host.isConnected || host.closest('dialog')) return;
+  const a = host.ownerDocument.querySelector<HTMLAnchorElement>('[data-bottom-bar] a[data-base-href]');
+  if (!a) return;
+  a.setAttribute('href', e ? eventReserveHref(e) : (a.dataset.baseHref ?? ''));
+  a.toggleAttribute('data-reserve-modal', Boolean(e));
+  const label = e ? RESERVE_LABEL : '예약하기';
+  if (a.textContent !== label) a.textContent = label;
+}
+
+/**
  * 정적 글 페이지 · 설명회 상세의 브라우저 다시 판정: 빌드 때 그린 일정 상자 · 아래 칸을 지금 시각으로 다시 그린다.
  * 칸이 없으면(빌드 때 일정을 못 읽음) 본문 맨 앞 · 맨 뒤에 넣는다 — 새로 그린 글과 같은 자리.
  */
@@ -156,6 +170,7 @@ export function markEventGone(body: HTMLElement): void {
  * 첫 큰 그림(LCP)이 그만큼 늦어졌다(PR #277 채점 권고 1: 일정 상세 LCP 1.96 → 2.6초).
  */
 export function redrawEventBox(host: HTMLElement, e: PostEvent, state: EventState): void {
+  syncEventBar(host, state === 'open' ? e : null);
   // data-ev-list 가 있는 칸(일정 상세)은 마감 · 끝남 안내 아래 일정 목록 링크까지 — 빌드 때 상자와 같은 모양
   const box = evDom(host.ownerDocument, eventBoxNode(e, state, host.hasAttribute('data-ev-list'), centerOf(host)));
   const old = host.querySelector('[data-ev="box"]');
@@ -166,6 +181,7 @@ export function redrawEventBox(host: HTMLElement, e: PostEvent, state: EventStat
 
 /** 일정 상자를 "공개 끝남"으로(참석 예약 단추를 빼고 안내 한 줄). 일시 · 장소 줄은 그대로. 상자가 없으면 false */
 export function markEventBoxGone(host: HTMLElement): boolean {
+  syncEventBar(host, null);
   const doc = host.ownerDocument;
   const box = host.querySelector<HTMLElement>('[data-ev="box"]');
   if (!box) return false;

@@ -2,15 +2,14 @@
 /**
  * 통합 영역 페이지 틀: 통합 헤더 + 본문(main#main) + 통합 푸터 + 모바일 하단 바.
  * 통합 메인처럼 같은 페이지에 예약 양식이 있으면 reserveHref="#reserve" 를 넘긴다.
- * 한 센터의 일정 상세처럼 아래 고정 막대의 [전화]를 그 센터로 바로 걸게 하려면 barCenter 를 넘긴다
- * (머리 · 바닥글은 통합 그대로, 화면 통일 B-5).
  */
 import Base from './Base.astro';
 import type { SeoExtra } from '../components/seo/schema';
 import SiteHeader from '../components/common/SiteHeader.astro';
 import Footer from '../components/common/Footer.astro';
 import BottomBar from '../components/common/BottomBar.astro';
-import { getCenters, type Center } from '../lib/centers';
+import { getCenters } from '../lib/centers';
+import type { PostEvent } from '../lib/post-event';
 
 interface Props {
   title: string;
@@ -18,11 +17,11 @@ interface Props {
   reserveHref?: string;
   /** 글 페이지의 공유 메타(대표 이미지 등) */
   seo?: SeoExtra;
-  /** 아래 고정 막대 [전화]를 걸 센터. 없으면 5개 센터 목록 창을 여는 [센터 전화] */
-  barCenter?: Pick<Center, 'id' | 'name' | 'phone'>;
+  /** 이 화면이 보이는 일정(통합 일정) — 신청 받는 중이면 아래 고정 단추가 [참석 예약] */
+  event?: PostEvent | null;
 }
 
-const { title, description, reserveHref = '/reserve/', seo, barCenter } = Astro.props;
+const { title, description, reserveHref = '/reserve/', seo, event } = Astro.props;
 const centers = await getCenters();
 ---
 
@@ -33,13 +32,7 @@ const centers = await getCenters();
     <slot />
   </main>
   <Footer variant="hub" centers={centers} />
-  {
-    barCenter ? (
-      <BottomBar variant="center" center={barCenter} reserveHref={reserveHref} />
-    ) : (
-      <BottomBar variant="hub" centers={centers} reserveHref={reserveHref} />
-    )
-  }
+  <BottomBar variant="hub" centers={centers} reserveHref={reserveHref} event={event} />
 </Base>
 
 <script>

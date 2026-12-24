@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { centerBackLabels, reserveWithCenter } from '../from-center.ts';
+import { centerBackLabels, reserveFromCenter, reserveWithCenter } from '../from-center.ts';
 
 const O = 'https://weiz.example';
 
@@ -38,6 +38,14 @@ test('reserveWithCenter: 이미 센터가 있거나 · 예약 화면이 아니�
   assert.equal(reserveWithCenter('/reserve/', 'Songdo', O), null);
   assert.equal(reserveWithCenter('/reserve/', 'songdo&x=1', O), null);
   assert.equal(reserveWithCenter('#reserve', 'songdo', O), null);
+});
+
+test('reserveFromCenter: 센터에서 온 사람의 [예약하기]는 그 센터 화면의 예약 칸, 종류가 정해진 예약은 센터를 붙인 창 주소(구조 점검 2026-12-24 3번)', () => {
+  assert.equal(reserveFromCenter('/reserve/', 'songdo', O), '/songdo/#reserve');
+  assert.equal(reserveFromCenter('/reserve/?type=test', 'songdo', O), '/reserve/?type=test&center=songdo');
+  assert.equal(reserveFromCenter('/reserve/?type=test&center=gimpo', 'songdo', O), null);
+  assert.equal(reserveFromCenter('/songdo/#reserve', 'songdo', O), null);
+  assert.equal(reserveFromCenter('/reserve/', 'a/b', O), null);
 });
 
 /** 파일 글자(줄바꿈 CRLF/LF 같게) */
@@ -86,16 +94,4 @@ test('centerTelHrefs: 공개 센터의 번호만 tel: 로(첫 번호), 번호 �
     ]),
     { songdo: 'tel:0328311552' },
   );
-});
-
-test('합격 실적(방문자 점검 1220 나-3): 입시정보와 같은 부품(주소의 ?center= 가 그 센터일 때만, 줄만) — 본문 맨 위(PageHead 앞)', () => {
-  const m = markup('../../../pages/results/index.astro');
-  const line = m.indexOf('<FromCenterBack carry="/results/" carryParam="center" extras={false} />');
-  assert.ok(line >= 0, '합격 실적이 FromCenterBack(carry /results/ · carryParam center · extras 없음)을 넣지 않음');
-  assert.equal(m.match(/<FromCenterBack\b/g)?.length, 1, 'FromCenterBack 은 한 번만');
-  // HubLayout 여는 줄(설명 글에 => 가 있어 줄 끝 }> 까지) 바로 뒤
-  assert.equal(m.slice(m.indexOf('}>\n', m.indexOf('<HubLayout')) + 3, line).trim(), '', '줄이 HubLayout 본문 맨 처음이 아님');
-  assert.ok(m.indexOf('<PageHead') > line, '줄이 제목 머리(PageHead) 앞에 있어야 함');
-  // 부품이 carryParam 을 받아 줄 상자에 넘긴다(첫 그리기 전 스크립트가 읽음)
-  assert.match(read('../FromCenterBack.astro'), /data-carry-param=\{carryParam\}/);
 });

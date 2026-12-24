@@ -3,6 +3,8 @@
  * /results/ 합격 실적 학생별 줄(9단계 ②, res-r1 인쇄물형). 그리기는 results-view.ts 한 곳(빌드 · 브라우저 같은 HTML).
  *
  * - 범위: 전체(통합, 한 줄 한 번) · 5개 센터(?center=songdo — 그 센터가 center_ids 에 든 공개 줄). 주소는 브라우저가 읽는다.
+ * - center 를 주면 그 센터 화면(/{센터}/results/): 센터 고르기 없이 그 센터 줄만 자료에 넣고 그린다(구조 점검 2026-12-24 5번).
+ * - 통합 화면에서 센터를 고르면 머리 · 아래 [예약하기]도 그 센터를 들고 간다 — 앞서 본 센터가 골라지지 않게(같은 점검 1번).
  * - 기본은 역대 누적만. 그 범위의 설정(result_settings)이 학년도 보기를 켰을 때만 기간 버튼(periodOptions).
  * - 빌드 때 통합 범위를 그려 둔다(첫 화면 · 검색 · 스크립트 없이도 보임). 공개 14칸 자료를 페이지 안 JSON 으로 함께 넣어
  *   센터 범위 · 기간 바꾸기는 조회 없이 바로 다시 그린다. 칸이 화면에 가까워지면 공개 줄 · 설정을 다시 읽어 바뀌었을 때만 다시 그린다.
@@ -14,7 +16,7 @@
  *   아래 인라인 스크립트가 html[data-res-fold] 를 붙일 때만 접는다 — 스크립트 꺼짐 · 검색 로봇 · 인쇄는 모두 펼친 꼴.
  */
 import type { Center } from '../../lib/centers';
-import { SCOPE_ALL, withVisibleCenters } from '../../lib/results';
+import { SCOPE_ALL, entriesForScope, withVisibleCenters } from '../../lib/results';
 import { centerResultsLabel, hubCentersLabel, resultsIntro, resultsScopeLabel } from '../../lib/scope-label';
 import type { BuiltResults } from './results-build';
 import { renderResults } from './results-view';
@@ -23,51 +25,57 @@ import '../common/results-board.css';
 interface Props {
   centers: readonly Pick<Center, 'id' | 'name'>[];
   built: BuiltResults;
+  /** 센터 화면이면 그 센터 id(centers 도 그 센터 하나) */
+  center?: string;
 }
 
-const { centers, built } = Astro.props;
+const { centers, built, center } = Astro.props;
+const scope = center ?? SCOPE_ALL;
 // 범위 줄의 숫자 쓰는 법은 다른 작은 윗글과 같게("다섯 개 센터", src/lib/scope-label.ts)
 const allName = hubCentersLabel(centers.length);
-const names: Record<string, string> = { [SCOPE_ALL]: allName, ...Object.fromEntries(centers.map((c) => [c.id, c.name])) };
+const names: Record<string, string> = { ...(center ? {} : { [SCOPE_ALL]: allName }), ...Object.fromEntries(centers.map((c) => [c.id, c.name])) };
 // 감춘 센터(is_visible = false) id 는 페이지 자료에 넣지 않는다 — 줄은 그대로 세고(통합 숫자 같음) 보이는 센터 id 만 남긴다(다듬기 7차 3-6, scripts/check/hidden-centers.mjs)
-const entries = built.entries ? withVisibleCenters(built.entries, centers.map((c) => c.id)) : null;
-const html = renderResults({ entries, scope: SCOPE_ALL, scopeName: allName, settings: built.settings[SCOPE_ALL], period: 'all' });
+const entries = built.entries ? entriesForScope(withVisibleCenters(built.entries, centers.map((c) => c.id)), scope) : null;
+const html = renderResults({ entries, scope, scopeName: names[scope], settings: built.settings[scope], period: 'all' });
 // 페이지 안 자료: 공개 14칸 · 설정만. </script> 가 글자에 들어 있어도 끊기지 않게 < 를 바꾼다.
 // 쪽 머리(작은 윗글 · 소개 한 줄)를 범위마다 미리 만들어 둔다 — 센터를 고르면 그 센터 글자로 바꾼다(총괄 12). 브라우저에서 scope-label 을 부르지 않게(센터 목록 모듈이 따라옴)
 const heads = Object.fromEntries(
   Object.entries(names).map(([id, name]) => [id, { kicker: id === SCOPE_ALL ? resultsScopeLabel(centers.length) : centerResultsLabel(name), intro: resultsIntro(name) }]),
 );
-const data = JSON.stringify({ entries, settings: built.settings, names, heads }).replace(/</g, '\\u003c');
+const settings = center ? { [center]: built.settings[center] } : built.settings;
+const data = JSON.stringify({ entries, settings, names, heads: center ? {} : heads }).replace(/</g, '\\u003c');
 ---
 
-<nav class="container scope" aria-label="실적 범위">
-  <ul class="scope__list">
-    <li>
-      <a href="/results/" data-scope-link={SCOPE_ALL} aria-current="page">전체</a>
-    </li>
-    {
-      centers.map((c) => (
+{
+  !center && (
+    <nav class="container scope" aria-label="실적 범위">
+      <ul class="scope__list">
         <li>
-          <a href={`/results/?center=${c.id}`} data-scope-link={c.id}>
-            {c.name}
-          </a>
+          <a href="/results/" data-scope-link={SCOPE_ALL} aria-current="page">전체</a>
         </li>
-      ))
-    }
-  </ul>
-</nav>
-<script is:inline>
+        {centers.map((c) => (
+          <li>
+            <a href={`/results/?center=${c.id}`} data-scope-link={c.id}>
+              {c.name}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
+}
+<script is:inline define:vars={{ hub: !center }}>
   // 센터 범위 주소면 통합 목록을 그리기 전까지 감춘다(통합 숫자가 잠깐 보였다 바뀌지 않게). 아래 모듈이 다시 그린 뒤 푼다.
-  if (/[?&]center=/.test(location.search)) document.documentElement.setAttribute('data-res-wait', '');
+  if (hub && /[?&]center=/.test(location.search)) document.documentElement.setAttribute('data-res-wait', '');
   // 스크립트가 켜졌으면 긴 구분을 첫 그리기 전부터 접는다(그린 뒤 접으면 화면이 밀림). 펴기 단추는 results-fold.ts.
   document.documentElement.setAttribute('data-res-fold', '');
   // 펼친 구분이 있는 기록으로 돌아올 때 브라우저가 접힌(짧은) 페이지에서 자리를 잘라 두지 않게 — 자리는 results-fold.ts keepScroll 이 되돌린다
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 </script>
 
-<section id="results" class="res" aria-labelledby="res-title" data-results-page>
+<section id="results" class="res" aria-labelledby="res-title" data-results-page data-center={center}>
   <div class="container">
-    <h2 id="res-title" class="sr-only" data-res-title>{allName} 합격 실적</h2>
+    <h2 id="res-title" class="sr-only" data-res-title>{names[scope]} 합격 실적</h2>
     <div class="res-body" data-res-body data-res-lite set:html={html} />
   </div>
   <script type="application/json" data-res-data set:html={data} />
@@ -75,8 +83,9 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
 
 <script>
   import { afterFirstScreen, lazySupabase } from '../../lib/lazy-data';
-  import { SCOPE_ALL, readResultEntries, readResultSettings, defaultSettings, type ResultEntry, type ResultPeriod, type ResultSettings } from '../../lib/results';
+  import { SCOPE_ALL, entriesForScope, readResultEntries, readResultSettings, defaultSettings, type ResultEntry, type ResultPeriod, type ResultSettings } from '../../lib/results';
   import { whenNear } from './hub-data';
+  import { reserveWithCenter } from './from-center.ts';
   import { revealChip } from '../../lib/chip-row';
   import { asPageEntries, entriesKey, renderResults, validPeriod } from './results-view';
   import { countUp } from '../../lib/motion';
@@ -97,7 +106,8 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
     const body = rootEl.querySelector<HTMLElement>('[data-res-body]')!;
     const title = rootEl.querySelector<HTMLElement>('[data-res-title]')!;
     // 범위(?center=…). 모르는 값이면 전체로 본다(주소 글자가 화면 · 조회에 들어가지 않게).
-    const param = new URLSearchParams(location.search).get('center');
+    const only = rootEl.dataset.center;
+    const param = only ?? new URLSearchParams(location.search).get('center');
     const scope = param && param !== SCOPE_ALL && Object.prototype.hasOwnProperty.call(data.names, param) ? param : SCOPE_ALL;
     const scopeName = data.names[scope];
     let entries = data.entries;
@@ -112,6 +122,10 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
     const current = document.querySelector<HTMLElement>('[data-scope-link][aria-current="page"]');
     if (current) revealChip(current.closest('ul')!, current);
     title.textContent = `${scopeName} 합격 실적`;
+    // 통합 화면에서 센터를 골랐으면 [예약하기]도 그 센터로(센터 화면은 이미 그 센터 예약 칸으로 간다)
+    if (!only && scope !== SCOPE_ALL) {
+      for (const a of document.querySelectorAll<HTMLAnchorElement>('a[href="/reserve/"]')) a.href = reserveWithCenter('/reserve/', scope, location.origin) ?? '/reserve/';
+    }
     // 쪽 머리 작은 윗글 · 소개 한 줄도 고른 범위로(빌드 때는 전체 — 센터 주소면 data-res-wait 동안 감춰 둠)
     const head = data.heads[scope];
     const kicker = document.querySelector<HTMLElement>('main .page-head .kicker');
@@ -140,7 +154,7 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
       body.querySelector<HTMLButtonElement>(`button[data-period="${period}"]`)?.focus();
     });
 
-    if (scope !== SCOPE_ALL) render();
+    if (!only && scope !== SCOPE_ALL) render();
     else {
       setupFold(body);
       countTotals();
@@ -160,7 +174,8 @@ const data = JSON.stringify({ entries, settings: built.settings, names, heads })
         const set = await readResultSettings(sb, scope);
         const nextSettings = set.ok ? set.data : settings;
         // 빌드 때 자료와 같은 꼴(감춘 센터 id 뺌)로 비교한다 — 같으면 다시 그리지 않는다
-        const next = asPageEntries(read.data, data.names);
+        const shownRows = asPageEntries(read.data, data.names);
+        const next = only ? entriesForScope(shownRows, only) : shownRows;
         if (entriesKey(next) === entriesKey(entries) && JSON.stringify(nextSettings) === JSON.stringify(settings)) return;
         entries = next;
         settings = nextSettings;

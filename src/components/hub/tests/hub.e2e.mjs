@@ -137,7 +137,7 @@ test('통합 메인 모바일 하단 바: [센터 전화] · [예약하기] 2칸
   await wide.context.close();
 });
 
-test('일정 상세 쪽 아래 고정 막대: 한 센터 일정이면 [전화]가 그 센터로 바로 걸림(센터 쪽 막대와 같은 칸) · 통합 일정은 [센터 전화] 목록 창 · 머리 · 바닥글은 통합 그대로(화면 통일 B-5)', async () => {
+test('일정 상세 쪽 아래 고정 막대: 한 센터 일정이면 센터 머리이고 [전화]가 그 센터로 바로 걸림(센터 쪽 막대와 같은 칸) · 통합 일정은 통합 머리 · [센터 전화] 목록 창 · 신청 받는 중이면 [참석 예약](구조 점검 2026-12-24)', async () => {
   const first = async (p) => {
     const { page, context } = await open(p, 360);
     const bar = page.locator('[data-bottom-bar]');
@@ -151,13 +151,14 @@ test('일정 상세 쪽 아래 고정 막대: 한 센터 일정이면 [전화]�
   };
   const center = await first('/songdo/');
   const detail = await first(`/events/${EV_OPEN}/`);
-  assert.equal(detail.texts[1], '예약하기');
+  assert.equal(detail.texts[1], '참석 예약');
   assert.deepEqual(detail.item, center.item, '송도 일정 상세의 [전화]가 송도 센터 쪽 막대의 [전화]와 다름');
   assert.equal(detail.sheets, 0, '한 센터 일정 상세에 5개 센터 전화 창이 남아 있음');
-  assert.equal(detail.hub, 1, '일정 상세 머리가 통합 머리가 아님');
+  assert.equal(detail.hub, 0, '한 센터 일정 상세는 센터 머리');
   const hubEvent = await first(`/events/${EV_HUB}/`);
-  assert.deepEqual(hubEvent.texts, ['센터 전화', '예약하기'], '통합 일정 상세는 5개 센터 목록 창');
+  assert.deepEqual(hubEvent.texts, ['센터 전화', '참석 예약'], '통합 일정 상세는 5개 센터 목록 창');
   assert.equal(hubEvent.sheets, 1);
+  assert.equal(hubEvent.hub, 1, '통합 일정 상세는 통합 머리');
 });
 
 /**

@@ -3,10 +3,7 @@
  * 입시정보 화면 맨 위 "← {센터}로 돌아가기" 줄(원장님 결정 2026-12-18). 센터에서 들어왔을 때만 보인다 — 고르는 규칙은 from-center.ts.
  * 줄은 처음엔 숨겨 두고, 바로 뒤 스크립트가 첫 그리기 전에(동기) 보이게 한다 — 늦게 나타나 아래를 밀지 않는다(CLS 0).
  * 자바스크립트가 없으면 줄이 없다(통합 화면 그대로).
- * 일정 목록 · 일정 상세(/events/…)도 같은 줄을 쓴다(통합 점검 2 6-2): carry="/events/" — 일정 화면끼리 옮겨 다녀도 그 센터를 잇는다.
- * 일정 쪽은 carryParam="center": 목록(/events/)은 주소의 ?center= 가 기억한 센터와 같을 때만 줄을 두고, 목록에서 온 상세도 그 목록이 같은 센터로 고른 것일 때만
- * 잇는다 — 머리 메뉴로 연 전체 일정 · 다른 센터 칩으로 바꾼 목록에는 줄이 남지 않는다(PR #279 채점 권고 1).
- * 일정 쪽은 줄만 둔다(extras={false}: 예약 잇기 · 하단 바 [전화] 바꾸기 없음 — 원장님 결정 "센터 상단 메뉴는 그대로, 돌아가기 줄만").
+ * 일정 · 합격 실적은 센터 머리 안의 화면이 따로 있어 이 줄을 쓰지 않는다(원장님 결정 2026-12-24, 구조 점검 5번).
  */
 import { getCenters } from '../../lib/centers';
 import { centerBackLabels, centerTelHrefs, FROM_CENTER_HINT_KEY, FROM_CENTER_KEY } from './from-center.ts';
@@ -14,21 +11,15 @@ import { centerBackLabels, centerTelHrefs, FROM_CENTER_HINT_KEY, FROM_CENTER_KEY
 interface Props {
   /** list: 목록 머리(PageHead)와 같은 왼쪽 끝 · post: 글 화면 읽기 폭(PostArticle .post__head)과 같은 왼쪽 끝 */
   align?: 'list' | 'post';
-  /** 바로 앞 화면이 이 주소 아래면 이 탭에 기억한 센터를 잇는다(입시정보 '/admission/' · 일정 '/events/') */
-  carry?: string;
-  /** carry 경로 그 자체(목록)에서는 이 주소 값이 기억한 센터와 같을 때만 줄(일정 '/events/?center=') */
-  carryParam?: string;
-  /** 예약 링크를 그 센터로 잇고 하단 바 [센터 전화]를 [전화]로 바꾼다(입시정보만) */
-  extras?: boolean;
 }
 
-const { align = 'list', carry = '/admission/', carryParam = '', extras = true } = Astro.props;
+const { align = 'list' } = Astro.props;
 const centers = await getCenters();
 const labels = centerBackLabels(centers);
 const tels = centerTelHrefs(centers);
 ---
 
-<div class:list={['container', 'from-center', `from-center--${align}`]} data-from-center data-centers={JSON.stringify(labels)} data-key={FROM_CENTER_KEY} data-hint-key={FROM_CENTER_HINT_KEY} data-tels={JSON.stringify(tels)} data-carry={carry} data-carry-param={carryParam} data-extras={extras ? '1' : '0'} hidden>
+<div class:list={['container', 'from-center', `from-center--${align}`]} data-from-center data-centers={JSON.stringify(labels)} data-key={FROM_CENTER_KEY} data-hint-key={FROM_CENTER_HINT_KEY} data-tels={JSON.stringify(tels)} hidden>
   <p class="from-center__in">
     <a class="from-center__link" href="/" data-from-center-link><span aria-hidden="true">←</span><span data-from-center-text></span></a>
   </p>
@@ -68,24 +59,17 @@ const tels = centerTelHrefs(centers);
     } catch {
       navType = '';
     }
-    const carry = box.getAttribute('data-carry') || '/admission/';
-    const param = box.getAttribute('data-carry-param');
-    // carryParam: 목록(carry 경로 그 자체) 주소의 값이 그 센터일 때만 그 센터 목록
-    const picked = (url, v) => !param || url.pathname !== carry || new URLSearchParams(url.search).get(param) === v;
     let id = null;
     if (ref && ref.origin === location.origin) {
       const first = ref.pathname.split('/')[1];
       if (has(first)) id = first;
-      else if (ref.pathname.startsWith(carry) && store) {
-        const kept = store.getItem(key);
-        if (picked(ref, kept)) id = kept;
-      }
+      else if (ref.pathname.startsWith('/admission/') && store) id = store.getItem(key);
     } else if (!ref) {
       // 앞 화면 주소가 없음: 방금 누른 기록이 있으면 그 센터, 새로 고침 · 뒤로 · 앞으로면 기억한 센터, 그 밖(주소 직접 입력)은 없음
       if (hinted) id = hinted;
       else if ((navType === 'reload' || navType === 'back_forward') && store) id = store.getItem(key);
     }
-    if (!has(id) || !picked(location, id)) id = null;
+    if (!has(id)) id = null;
     try {
       if (store && id) store.setItem(key, id);
       else if (store) store.removeItem(key);
@@ -104,7 +88,7 @@ const tels = centerTelHrefs(centers);
   import { callCenterFromBar, hintAdmissionLinks, linkReserveToCenter } from './from-center.ts';
 
   const center = document.documentElement.getAttribute('data-from-center');
-  if (center && document.querySelector('[data-from-center][data-extras="1"]')) {
+  if (center) {
     linkReserveToCenter(center);
     hintAdmissionLinks(center);
     const tels = JSON.parse(document.querySelector('[data-from-center][data-tels]')?.getAttribute('data-tels') || '{}') as Record<string, string>;
@@ -130,15 +114,13 @@ const tels = centerTelHrefs(centers);
 
   /* 줄이 보일 때는 아래 제목 머리 위 여백을 줄인다(줄이 제목에 붙어 보이게). 첫 그리기 전에 정해져 밀림이 없다 */
   .from-center:not([hidden]) ~ :global(.page-head),
-  .from-center:not([hidden]) ~ :global(.post),
-  .from-center:not([hidden]) ~ :global(.event-page) {
+  .from-center:not([hidden]) ~ :global(.post) {
     padding-top: 16px;
   }
 
   @media (min-width: 1024px) {
     .from-center:not([hidden]) ~ :global(.page-head),
-    .from-center:not([hidden]) ~ :global(.post),
-    .from-center:not([hidden]) ~ :global(.event-page) {
+    .from-center:not([hidden]) ~ :global(.post) {
       padding-top: 32px;
     }
   }

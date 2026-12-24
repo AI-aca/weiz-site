@@ -41,6 +41,7 @@ const { center, event } = Astro.props;
   description={`${center.name} ${EVENT_KIND_LABEL[event.kind]} · ${plainWhen(formatEventDate(event.event_at, event.ends_at))}`}
   chip="notice"
   seo={{ canonical: `/events/${event.id}/` }}
+  event={event}
 >
   <EventFonts slot="head" event={event} />
   <div class="event-page">

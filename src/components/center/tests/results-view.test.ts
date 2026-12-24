@@ -54,5 +54,5 @@ test('숫자판 HTML: 칸마다 구분 이름 · 숫자 · 단위, 글자는 HTM
 });
 
 test('전체 보기 주소는 그 센터 범위', () => {
-  assert.equal(resultsHref('songdo'), '/results/?center=songdo');
+  assert.equal(resultsHref('songdo'), '/songdo/results/');
 });

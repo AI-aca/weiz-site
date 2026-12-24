@@ -1,0 +1,43 @@
+---
+/**
+ * 한 센터의 합격 실적(/{센터}/results/) — 센터 화면 [실적 전체 보기]가 여는 곳(구조 점검 2026-12-24 5 · 10 · 13번).
+ * 센터 머리 · 메뉴 · [전화] · [예약하기]가 그대로이고 그 센터 실적만 보인다(센터 고르기 없음). 여러 센터를 견주는 화면은 통합 /results/.
+ * 실적은 DB result_entries 공개 줄 중 이 센터가 든 것만(본사 실적 금지, docs/11 4절). 가린 이름만 나온다.
+ */
+import type { GetStaticPaths } from 'astro';
+import CenterSubPage from '../../../components/center/CenterSubPage.astro';
+import PageHead from '../../../components/common/PageHead.astro';
+import ResultsPage from '../../../components/hub/ResultsPage.astro';
+import { getBuiltResults } from '../../../components/hub/results-build';
+import { getCenters, type Center } from '../../../lib/centers';
+import { SCOPE_ALL } from '../../../lib/results';
+import { centerResultsLabel, centerResultsIntro } from '../../../lib/scope-label';
+
+export const getStaticPaths = (async () => {
+  const centers = await getCenters();
+  return centers.map((center) => ({ params: { center: center.id }, props: { center } }));
+}) satisfies GetStaticPaths;
+
+interface Props {
+  center: Center;
+}
+
+const { center } = Astro.props;
+// 통합 /results/ 와 같은 목록으로 부른다(빌드 한 번에 한 번만 읽고 나눠 쓴다 — results-build.ts)
+const built = await getBuiltResults([SCOPE_ALL, ...(await getCenters()).map((c) => c.id)]);
+---
+
+<CenterSubPage center={center} pageTitle="합격 실적" description={`와이즈만 ${center.name}의 영재학교 · 과학고 · 영재교육원 합격 실적을 안내합니다.`}>
+  <PageHead title="합격 실적" kicker={centerResultsLabel(center.name)}>
+    <p>{centerResultsIntro(center.name)}</p>
+  </PageHead>
+  <ResultsPage centers={[center]} built={built} center={center.id} />
+</CenterSubPage>
+
+<style>
+  /* 통합 /results/ 와 같게: 첫 화면 밖 바닥글은 화면 가까이 올 때 그린다 */
+  :global(.site-footer) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 720px;
+  }
+</style>

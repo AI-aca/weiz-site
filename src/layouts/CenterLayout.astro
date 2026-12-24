@@ -5,6 +5,7 @@
  */
 import Base from './Base.astro';
 import type { SeoExtra } from '../components/seo/schema';
+import type { PostEvent } from '../lib/post-event';
 import CenterHeader from '../components/common/CenterHeader.astro';
 import Footer from '../components/common/Footer.astro';
 import BottomBar from '../components/common/BottomBar.astro';
@@ -18,9 +19,11 @@ interface Props {
   description: string;
   /** 글 페이지의 공유 메타(대표 이미지 등) */
   seo?: SeoExtra;
+  /** 이 화면이 보이는 일정 — 신청 받는 중이면 아래 고정 단추가 [참석 예약] */
+  event?: PostEvent | null;
 }
 
-const { center, title, description, seo } = Astro.props;
+const { center, title, description, seo, event } = Astro.props;
 const centers = await getCenters();
 // 공유 미리보기: 글 대표 이미지가 없으면 센터명이 든 판(npm run og)
 const shareSeo: SeoExtra = seo?.image
@@ -35,7 +38,7 @@ const shareSeo: SeoExtra = seo?.image
     <slot />
   </main>
   <Footer variant="center" center={center} />
-  <BottomBar variant="center" center={center} reserveHref={`${centerPath(center.id)}#reserve`} />
+  <BottomBar variant="center" center={center} reserveHref={`${centerPath(center.id)}#reserve`} event={event} />
 </Base>
 
 <script>

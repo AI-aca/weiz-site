@@ -76,7 +76,7 @@ async function assertNoPrivate(page) {
 async function assertBoardLink(page, centerId) {
   const link = page.locator('#results a', { hasText: '실적 전체 보기' });
   assert.equal(await link.isVisible(), true, '실적 전체 보기 링크');
-  assert.equal(await link.getAttribute('href'), `/results/?center=${centerId}`);
+  assert.equal(await link.getAttribute('href'), `/${centerId}/results/`);
   assert.ok(((await link.boundingBox())?.height ?? 0) >= 44, '링크 높이 44px 이상');
   assert.equal(await page.locator('#results li').count(), 0, '센터 페이지에 학생별 줄 목록 없음');
   assert.equal(await page.locator('#results').getByText('역대 누적').isVisible(), true);
@@ -560,12 +560,12 @@ test('스크립트 끔: 다섯 센터 모두 빌드 때 그린 숫자판 · 링�
         await page.locator('#results').screenshot({ path: path.join(SHOTS, `${id}-results-nojs-${width}.png`) });
       }
     }
-    // 링크가 그 센터 범위의 /results/ 로 열린다
+    // 링크가 그 센터의 실적 화면으로 열린다
     await page.goto(`${BASE}/cheongna/`);
     await page.locator('#results a', { hasText: '실적 전체 보기' }).click();
     await page.waitForLoadState('load');
-    assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, '/results/?center=cheongna');
-    assert.equal(await page.locator('#results').count(), 1, '/results/ 실적 칸');
+    assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, '/cheongna/results/');
+    assert.equal(await page.locator('#results').count(), 1, '센터 실적 화면의 실적 칸');
     await context.close();
   }
 });
@@ -604,13 +604,13 @@ test('맨 위 넘김 화면(센터 5곳): 센터 소개 → 그 센터 실적(�
     const name = await page.locator('#about-title').evaluate((el) => el.textContent.replace(/WEIZMANN/, '').replace(/\s+/g, ''));
     const expect = [
       ...(HERO[id].length
-        ? [{ kind: 'results', label: `${name} · 역대 누적`, title: '합격 실적', stats: HERO[id], links: [`실적 전체 보기 → /results/?center=${id}`], lazy: ['lazy'] }]
+        ? [{ kind: 'results', label: `${name} · 역대 누적`, title: '합격 실적', stats: HERO[id], links: [`실적 전체 보기 → /${id}/results/`], lazy: ['lazy'] }]
         : []),
       { kind: 'reserve', label: name, title: '진단 테스트 · 상담 예약', stats: [], links: ['진단 테스트 예약 #reserve'], lazy: ['lazy'] },
       id === 'songdo'
-        ? { kind: 'event', label: '송도센터 · 간담회', title: '[가짜] 중등 학부모 간담회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_OPEN}&center=songdo`, '전체 보기 /songdo/notices/'], lazy: ['lazy'] }
+        ? { kind: 'event', label: '송도센터 · 간담회', title: '[가짜] 중등 학부모 간담회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_OPEN}&center=songdo`, '공지사항 전체 보기 /songdo/notices/'], lazy: ['lazy'] }
         : // 통합 설명회([가짜] ev-234)는 재원생 대상 — 라벨 끝에 "재원생 대상"(PR #250 재채점 고칠 것 #4)
-          { kind: 'event', label: `${HUB_SCOPE} · 설명회 · 재원생 대상`, title: '[가짜] 5개 센터 통합 설명회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_HUB}`, `전체 보기 /${id}/notices/`], lazy: ['lazy'] },
+          { kind: 'event', label: `${HUB_SCOPE} · 설명회 · 재원생 대상`, title: '[가짜] 5개 센터 통합 설명회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_HUB}`, `공지사항 전체 보기 /${id}/notices/`], lazy: ['lazy'] },
       id === 'songdo'
         ? { kind: 'notice', label: '송도센터 · 일반 공지', title: '[가짜] 송도 고정 공지', stats: [], links: ['공지 보기 → /songdo/notices/201/'], lazy: ['lazy'] }
         : { kind: 'notice', label: `${HUB_SCOPE} · 일반 공지`, title: '[가짜] 통합 공지', stats: [], links: ['공지 보기 → /notices/203/'], lazy: ['lazy'] },

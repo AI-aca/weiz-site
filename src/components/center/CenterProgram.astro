@@ -3,10 +3,13 @@
  * 이 센터에서 배우는 과정(#program, 디자인 A 문법): PC 왼쪽 제목 4 : 오른쪽 과목 2칸. 교차 바탕.
  * 과목 칸 안에 과정 단계(초등·중등)별 과정: 이름 · 대상 학년 · 과정표 줄(중등은 내신·특목 과정) · 한 줄 설명.
  * 아래 "함께 운영" 줄: 후츠파(모든 센터) · WTC(programs.json extras[].centers 에 든 센터만 — 송도·시흥배곧·김포한강, 원장님 결정 2026-12-01).
+ * [학년별 과정표 보기]는 이 구역 안에서 펼친다(details — 스크립트 없이도 열림). 전에는 통합 첫 화면 한가운데(/#curriculum)로 나갔다(구조 점검 2026-12-24 2번).
+ * 과정표 자료는 통합 메인 과정표 · 이 화면 로드맵과 같은 src/data/roadmap.json.
  * 문구는 src/data/programs.json 한 곳(통합 메인과 같은 자료). 정규 과정은 5개 센터 모두 같다(원장님 결정 2026-11-29, 중등 CNI 포함 2026-12-01).
  * 수업 시간·횟수는 쓰지 않는다(본사 두 사이트 표기가 다른 곳이 있음).
  */
 import programs from '../../data/programs.json';
+import roadmap from '../../data/roadmap.json';
 import { centerCountWord, getCenters, type Center } from '../../lib/centers';
 
 interface Props {
@@ -35,7 +38,14 @@ interface Extra {
   centers?: string[];
 }
 
+interface Stage {
+  grade: string;
+  title: string;
+  lines: { label: string; items: string[] }[];
+}
+
 const { center } = Astro.props;
+const stages = roadmap as unknown as Record<string, Stage[]>;
 const note = programs.note.replace('{count}', centerCountWord((await getCenters()).length));
 const offered = programs.subjects.filter((s) => center.subjects.length === 0 || center.subjects.includes(s.id as 'math' | 'science'));
 const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.centers.includes(center.id));
@@ -47,8 +57,34 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
       <p class="kicker">{center.name}에서 배우는 과정</p>
       <h2 id="program-title" class="h-section">수학과 과학,<br />초등부터 중등까지</h2>
       <p class="cprog__lead">{note}</p>
-      <a class="more-link cprog__more" href="/#curriculum">학년별 과정표 보기 <span aria-hidden="true">→</span></a>
     </div>
+    <details class="cprog__table" data-curri-table>
+      <summary class="more-link">학년별 과정표 보기</summary>
+      {
+        offered.map((s) => (
+          <section aria-label={`${s.ko} 학년별 과정표`}>
+            <h3 class="cprog__name">{s.ko}</h3>
+            <ol>
+              {stages[s.id].map((stage) => (
+                <li>
+                  <p>
+                    <span class="cprog__grade">{stage.grade}</span> <b>{stage.title}</b>
+                  </p>
+                  <dl>
+                    {stage.lines.map((l) => (
+                      <div>
+                        <dt>{l.label}</dt>
+                        <dd>{l.items.join(' · ')}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ))
+      }
+    </details>
     <div class="cprog__body">
       <div class="cprog__grid" data-motion="stagger-list">
         {
@@ -120,8 +156,63 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
     color: var(--c-body);
   }
 
-  .cprog__more {
-    margin-top: 12px;
+  .cprog__table {
+    margin-bottom: 24px;
+  }
+
+  .cprog__table summary {
+    display: flex;
+    width: fit-content;
+    margin: 0 auto;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .cprog__table summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .cprog__table summary::after {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border: solid;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-2px) rotate(45deg);
+  }
+
+  .cprog__table[open] summary::after {
+    transform: translateY(2px) rotate(-135deg);
+  }
+
+  .cprog__table section {
+    margin-top: 24px;
+  }
+
+  .cprog__table ol {
+    display: grid;
+    gap: 8px;
+    margin-top: 8px;
+    list-style: none;
+  }
+
+  .cprog__table li {
+    padding: 14px 18px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
+    font-size: 15px;
+  }
+
+  .cprog__table .cprog__grade {
+    display: inline-block;
+  }
+
+  .cprog__table dt {
+    margin-top: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--c-accent);
   }
 
   .cprog__grid {
@@ -270,6 +361,17 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
 
     .cprog__subject {
       padding: 32px 32px 36px;
+    }
+
+    /* PC: 과목 칸 아래에 단추, 펼치면 구역 폭을 다 쓰는 다섯 칸(학년이 가로로) */
+    .cprog__table {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      margin-bottom: 0;
+    }
+
+    .cprog__table ol {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
     }
   }
 </style>

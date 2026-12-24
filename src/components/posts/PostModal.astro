@@ -3,6 +3,8 @@
  * 글 바로 보기 창(계획서 Ux8Kd3Rp6Tn2Wq5 묶음 2 · 3 · 4) — 목록 카드(data-post-modal 안의 정적 글 · 설명회 상세 링크)를 누르면
  * 같은 화면 위 창에 그 화면 본문을 그대로 연다. 카드 · 창 안의 [참석 예약] · [진단 테스트 예약](/reserve/?type=…)은 같은 창에서
  * 짧은 예약 양식을 연다(reserve.ts). 열 수 있는 주소는 modal-path.ts. 한 페이지에 여러 번 넣어도 스크립트는 한 번만 들어간다.
+ * - 글 · 일정 화면 자체(주소로 바로 연 것)에서는 예약 단추만 창으로 연다: data-reserve-modal 안의 /reserve/?type=… 링크(글 틀 PostArticle · 일정 상세
+ *   EventDetail)와 그 표시가 붙은 링크(아래 고정 단추 BottomBar · 첫 장면 일정 단추 Hero · CenterHero). 글에 딸린 예약은 어디서 눌러도 같은 창이다(구조 점검 2026-12-24 4 · 6 · 14번).
  * - 주소: 창이 열리면 주소가 그 글 주소로 바뀐다(pushState). 그 주소로 바로 들어오면(공유 · 검색 · RSS · 새로 고침) 온전한 글 화면이다.
  * - 뒤로 가기 · Esc · 바깥 누르기 · [닫기] · [목록으로]는 창만 닫는다(목록은 보던 자리 그대로).
  * - 스크립트가 없거나 창을 못 열면 링크 그대로 글 화면으로 간다.
@@ -18,7 +20,7 @@
   const getView = () => (view ??= import('./modal'));
 
   const cardLink = (target: EventTarget | null): { a: HTMLAnchorElement; path: string } | null => {
-    const a = target instanceof Element ? target.closest('[data-post-modal] a[href]') : null;
+    const a = target instanceof Element ? target.closest('[data-post-modal] a[href], [data-reserve-modal] a[href^="/reserve/"], a[data-reserve-modal]') : null;
     if (!(a instanceof HTMLAnchorElement) || a.target) return null;
     const path = modalPath(new URL(a.href));
     return path ? { a, path } : null;

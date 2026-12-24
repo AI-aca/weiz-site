@@ -9,6 +9,7 @@ import CenterNavState from './CenterNavState.astro';
 import type { Center } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
 import type { SeoExtra } from '../seo/schema';
+import type { PostEvent } from '../../lib/post-event';
 
 interface Props {
   center: Center;
@@ -17,17 +18,19 @@ interface Props {
   description: string;
   /** 머리말 h1. 글 페이지처럼 본문이 h1 을 직접 그리면 생략 */
   heading?: string;
-  /** 고정 강조할 칩 id */
-  chip: string;
+  /** 고정 강조할 칩 id. 메뉴에 없는 화면(합격 실적)은 생략 */
+  chip?: string;
   /** 문서 제목을 통째로 정할 때(글 페이지: '{글 제목} | {센터명}') */
   fullTitle?: string;
   seo?: SeoExtra;
+  /** 이 화면이 보이는 일정 — 신청 받는 중이면 아래 고정 단추가 [참석 예약](CenterLayout) */
+  event?: PostEvent | null;
 }
 
-const { center, pageTitle, description, heading, chip, fullTitle, seo } = Astro.props;
+const { center, pageTitle, description, heading, chip, fullTitle, seo, event } = Astro.props;
 ---
 
-<CenterLayout center={center} title={fullTitle ?? `${pageTitle} | ${center.name} | ${BRAND}`} description={description} seo={seo}>
+<CenterLayout center={center} title={fullTitle ?? `${pageTitle} | ${center.name} | ${BRAND}`} description={description} seo={seo} event={event}>
   <slot name="head" slot="head" />
   {
     heading && (
