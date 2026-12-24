@@ -7,6 +7,7 @@
 
 .bf-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* 띄어쓰기 없는 긴 이름이 칸을 넓히지 않게(폭 180 · 200) */
   gap: 16px;
   padding-bottom: 24px; /* 휴대폰 키보드가 올라와도 제출 버튼이 가려지지 않게(docs/09) */
 }
@@ -65,6 +66,7 @@
 /* 관심 분야: 체크박스를 품은 알약 단추(원장님 결정 2026-12-14). 고른 것은 남색 테두리 · 옅은 골드 바탕 · 체크 표시. 터치 44px */
 .bf-chips {
   display: flex;
+  overflow-wrap: anywhere;
   flex-wrap: wrap;
   gap: 8px;
 }
@@ -145,8 +147,10 @@
 /* 개인정보 동의 */
 .bf-consent {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   padding-top: 4px;
+  overflow-wrap: anywhere; /* 수집 주체(법인 이름)가 길면 줄을 바꾼다 */
 }
 
 .bf-check {
@@ -266,7 +270,7 @@
   position: absolute;
 }
 
-/* 고를 시간이 없는 날 · 일요일 안내 뒤의 센터 전화 걸기(터치 44px) */
+/* 고를 시간이 없는 날 · 일요일 안내 뒤의 센터 전화 걸기 · 센터 칸 아래 고른 센터의 전화(터치 44px) */
 .bf-call {
   display: inline-flex;
   align-items: center;
