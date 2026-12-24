@@ -30,6 +30,7 @@ import { docxWithPics } from './doc-image-fixtures.ts';
 import sharp from 'sharp';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
 import { HWP_ERROR_TEXT } from '../hwp-extract.ts';
+import { inlineRow, sheetFile } from './sheet-fixtures.ts';
 import { TBL as HWP_TBL, concat, hp, hwp, hwpx, para, sec, t as hwpxT, table, tbl as hwpxTbl, tc as hwpxTc } from './hwp-fixtures.ts';
 
 const OUT = process.env.MF_SHOT_DIR ? path.resolve(process.env.MF_SHOT_DIR) : path.join(ROOT, 'reports', 'make-from');
@@ -344,7 +345,7 @@ for (const width of [360, 1280]) {
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 공문.hwpx', mimeType: 'application/octet-stream', buffer: Buffer.from('[가짜]') });
     assert.equal(await fileErrorText(page), HWP_ERROR_TEXT.not_hwp);
     // 워드 · 사진 · PDF 의 파일 안내도 같은 자리
-    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 표.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('[가짜]') });
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 표.zip', mimeType: 'application/octet-stream', buffer: Buffer.from('[가짜]') });
     assert.match(await fileErrorText(page), /파일만 올릴 수 있습니다/);
     await fileErrorNearButtons(page);
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 운영안.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('[가짜]') });
@@ -2124,6 +2125,89 @@ const writeBox = async (page) => [
 ];
 
 for (const width of [360, 1280]) {
+  test(`${width}px 엑셀 · CSV · GIF 를 그대로 올린다: 표 글자 · 날짜 · 시각을 읽고, 학생 이름으로 보이는 열은 보내기 전에 확인받아 고른 열만 뺀다(안내 글 · 준비물은 남음), 옛 엑셀은 저장 방법을 말한다`, async () => {
+    const page = await newPage(width);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    const file = page.locator('[data-mf-file]');
+    for (const t of ['.xlsx', '.csv', '.gif']) assert.ok((await file.getAttribute('accept')).split(',').includes(t), t);
+    await file.setInputFiles({ name: '[가짜] 옛 표.xls', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from('[가짜]') });
+    assert.match(await fileErrorText(page), /옛 엑셀\(\.xls\).*\.xlsx.*저장해 올려 주세요/);
+    await fileErrorNearButtons(page);
+    const rows = [
+      inlineRow(1, ['[가짜] 겨울방학 보강 안내']),
+      inlineRow(3, ['날짜', '시간', '장소', '학생 이름']),
+      '<row r="4"><c r="A4" s="2"><v>46387</v></c><c r="B4" s="1"><v>0.708333333333333</v></c><c r="C4" t="inlineStr"><is><t>[가짜] 3층</t></is></c><c r="D4" t="inlineStr"><is><t>[가짜]갑돌</t></is></c></row>',
+      inlineRow(5, ['숨긴 내용'], 'hidden="1"'),
+    ];
+    await file.setInputFiles({ name: '[가짜] 보강.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(sheetFile([{ name: '보강', rows }])) });
+    await page.locator('[data-mf-chosen="sheet"]').waitFor();
+    // 머리 말이 분명한 열은 미리 체크, 첫 값이 보인다 — 한 번 누르면 끝
+    const box = (n) => page.locator(`[data-mf-item="${n}"] [data-mf-people]`);
+    assert.equal(await box(0).count(), 1, '보내지 않을 열을 묻지 않음');
+    assert.equal(await box(0).locator('[data-mf-people-col]').isChecked(), true);
+    assert.match(await box(0).locator('li').textContent(), /'학생 이름' 열.*\[가짜\]갑돌/);
+    assert.match(await page.evaluate(() => document.activeElement?.id ?? ''), /^mf-people-h-/, '초점이 고르기 상자로');
+    assert.equal(await box(0).locator('[data-mf-people-ok]').textContent(), '체크한 1개 빼고 넣기');
+    await box(0).locator('[data-mf-people-ok]').click();
+    assert.match(await page.locator('[data-mf-people-done]').textContent(), /AI 에 보내지 않습니다: '학생 이름' 열\./);
+    assert.match(await page.locator('[data-mf-chosen-note]').textContent(), /^엑셀에서 시트 1개 · 표 1개 · 글자 [\d,]+자를 읽었습니다\.$/);
+    assert.match(await page.locator('[data-mf-chosen-warn]').textContent(), /^숨긴 줄은 읽지 않았습니다/);
+    await file.setInputFiles({ name: '[가짜] 준비물.csv', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from('접수방법,전화\n일시,1월 5일 14:00\n장소,[가짜] 강당\n준비물,실내화') });
+    await page.locator('[data-mf-chosen="sheet"] >> nth=1').waitFor();
+    assert.equal(await box(1).count(), 0, '이름 열이 없는 안내표는 묻지 않는다');
+    // 이름이 첫 열이고 머리가 두 줄로 합쳐진 명단 · 저장된 값이 없는 계산식 칸(PR 355 채점): 화면이 뺐다고 한 이름은 보낸 글에 없다
+    const roster = [
+      inlineRow(1, ['이름', '수업']),
+      inlineRow(2, ['', '학교', '시간']),
+      '<row r="3"><c r="A3" t="inlineStr"><is><t>박다솜</t></is></c><c r="B3" t="inlineStr"><is><t>[가짜]학교</t></is></c><c r="C3"><f>1+1</f></c></row>',
+      inlineRow(5, ['최도담', '[가짜]학교', '18:00']),
+      inlineRow(7, ['색연필을 가져오세요']),
+      inlineRow(9, ['반', '명단']),
+      inlineRow(10, ['유레카', '이가온, 정마루']),
+    ];
+    await file.setInputFiles({ name: '[가짜] 명단.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(sheetFile([{ name: '명단', merges: ['A1:A2', 'B1:C1'], rows: roster }])) });
+    await page.locator('[data-mf-chosen="sheet"] >> nth=2').waitFor();
+    // 확정하기 전에는 [자료 읽기]가 보내지 않고 고르기 상자로 데려간다
+    await page.locator('[data-mf-read]').click();
+    assert.equal(fnCalls(log).length, 0, '확정하기 전에 보냄');
+    assert.equal(await page.locator('[data-mf-error]').textContent(), '엑셀에서 AI 에 보내지 않을 열을 먼저 확인해 주세요.');
+    assert.match(await page.evaluate(() => document.activeElement?.id ?? ''), /^mf-people-h-/);
+    // 애매한 열(한 칸에 여럿)은 체크하지 않은 채 "확인해 주세요"
+    assert.deepEqual(await box(2).locator('[data-mf-people-col]').evaluateAll((l) => l.map((x) => x.checked)), [true, false]);
+    assert.match(await box(2).locator('li >> nth=1').textContent(), /'명단' 열.*이가온, 정마루.*확실하지 않습니다/s);
+    for (const l of await box(2).locator('label').all()) assert.ok((await l.boundingBox()).height >= 44, '체크 줄 누름 자리');
+    await checkScreen(page, `① 엑셀 열 고르기 ${width}`, width);
+    await shot(page, `74-sheet-people-${width}.png`);
+    await box(2).locator('li >> nth=1').locator('label').click();
+    assert.equal(await box(2).locator('[data-mf-people-ok]').textContent(), '체크한 2개 빼고 넣기');
+    await box(2).locator('[data-mf-people-ok]').click();
+    const told = await page.locator('[data-mf-item="2"]').textContent();
+    assert.match(told, /AI 에 보내지 않습니다: '이름' 열, '명단' 열\..*값을 읽지 못한 칸 1개는 비워 두었습니다\(C3\)/s);
+    // 다시 고르기: 체크를 풀면 그 열은 그대로 넣었다고 말한다 → 되돌려 둔다
+    await page.locator('[data-mf-item="2"] [data-mf-people-change]').click();
+    await box(2).locator('li >> nth=1').locator('label').click();
+    await box(2).locator('[data-mf-people-ok]').click();
+    assert.match(await page.locator('[data-mf-item="2"] [data-mf-people-done]').textContent(), /보내지 않습니다: '이름' 열\.확인하고 그대로 넣었습니다: '명단' 열\./);
+    await page.locator('[data-mf-item="2"] [data-mf-people-change]').click();
+    await box(2).locator('li >> nth=1').locator('label').click();
+    await box(2).locator('[data-mf-people-ok]').click();
+    await file.setInputFiles({ name: '[가짜] 포스터.gif', mimeType: 'image/gif', buffer: await sharp(await photo()).gif().toBuffer() });
+    await page.locator('[data-mf-chosen="image"]').waitFor();
+    assert.match(await page.locator('[data-mf-chosen="image"]').textContent(), /\[가짜\] 포스터\.(webp|jpg).*사진으로 바꿔 넣었습니다/s);
+    await checkScreen(page, `① 엑셀 · GIF ${width}`, width);
+    await shot(page, `74-sheet-${width}.png`);
+    await readOn(page);
+    await stage(page, 'kind');
+    const sent = fnCalls(log)[0].body;
+    assert.equal(sent.source, 'docx');
+    for (const w of ['2026-12-31', '17:00', '[가짜] 3층', '접수방법 | 전화', '1월 5일 14:00', '[가짜] 강당', '실내화', '색연필을 가져오세요', '유레카']) assert.ok(sent.text.includes(w), w);
+    assert.doesNotMatch(sent.text, /갑돌|숨긴|박다솜|최도담|이가온|정마루/, '화면은 뺐다고 한 이름을 보냄');
+    assert.ok(sent.text.includes('18:00'), '이름 말고 다른 칸까지 빠짐');
+    assert.deepEqual(sent.files.map((f) => /^image\/(webp|jpeg)$/.test(f.mime)), [true]);
+    await page.context().close();
+  });
   test(`${width}px 텍스트 파일(.txt): UTF-16 · 한글 완성형(CP949)을 깨짐 없이 읽어 보내고, 글자가 아닌 파일은 쉬운 말로 막음 → 일반 공지 알림 상자 · 빠진 것 한 번 묻기 → 글 만들기 상자`, async () => {
     const page = await newPage(width);
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn({ build: true }) } });
@@ -2724,11 +2808,11 @@ for (const width of [360, 1280]) {
 }
 
 /** 얼굴 확인 프로그램이 안 열리는 화면에서 워드 하나를 [그림 빼고 읽기] → 서버 오류(첫 부르기만)까지 */
-async function skipThenServerError(width) {
+async function skipThenServerError(width, fails = 1) {
   const page = await newPage(width);
   const real = suggestFn('event_notice');
   let n = 0;
-  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': async (b) => (b && 'source' in b && ++n === 1 ? { http: 500, body: { code: 'server', message: '[가짜] 서버 오류' } } : real(b)) } });
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': async (b) => (b && 'source' in b && ++n <= fails ? { http: 500, body: { code: 'server', message: '[가짜] 서버 오류' } } : real(b)) } });
   await page.route(/\/admin\/vendor\/mediapipe\//, (r) => r.fulfill({ status: 404, body: '' }));
   await page.goto(`${base}/admin/make-from/`);
   await page.locator('[data-mf-level="new"]').waitFor();
@@ -2812,6 +2896,21 @@ for (const width of [360, 1280]) {
     await page.context().close();
   });
 }
+
+test('360px [그림 다시 확인]으로 그림을 보낸 뒤 서버 오류가 또 나면 "빼고 읽습니다" 안내가 남지 않는다(PR 353 채점 −1)', async () => {
+  const { page, log } = await skipThenServerError(360, 2);
+  await faceBack(page);
+  await page.locator('[data-mf-face-recheck]').click();
+  for (let i = 0; i < 600 && fnCalls(log).length < 2; i++) await page.waitForTimeout(100);
+  await page.locator('[data-mf-error]:not([hidden]):not(:empty)').waitFor({ timeout: 60_000 });
+  assert.equal(fnCalls(log)[1].body.files?.length, 1, '다시 확인한 그림을 보내지 않음');
+  assert.equal(await page.locator('[data-mf-face-skipped]').count(), 0, '그림을 보냈는데 "빼고 읽습니다" 안내가 남음');
+  await page.locator('[data-mf-read]').click();
+  await stage(page, 'kind');
+  assert.equal(fnCalls(log)[2].body.files?.length, 1);
+  assert.equal(await page.locator('[data-mf-pics-unread]').count(), 0);
+  await page.context().close();
+});
 
 test('360px 첫 문서의 그림만 빼고 둘째 문서의 그림은 읽으면, 빼고 읽은 그림 수만 말한다(PR 350 채점 −1)', async () => {
   const { page, log } = await skipThenServerError(360);

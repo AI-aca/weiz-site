@@ -64,7 +64,7 @@ import { MF_ADMISSION, MF_LIMITS, faceAnswersOf, fileKind, type MfGated, type Mf
 import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImageName } from '../doc-images';
 import { readAiEnabled } from '../ai-switch';
 import { MF_CLASS_TEXT, withoutClassTables } from '../make-from-classes';
-import { INPUT_HELP, INPUT_TYPE, daysError, daysOk, emptyInput, gateBox, makeInput, type Done, type InputState } from './make-from-input';
+import { INPUT_HELP, INPUT_TYPE, daysError, daysOk, emptyInput, gateBox, makeInput, peopleOpen, type Done, type InputState } from './make-from-input';
 import {
   MF_DAILY,
   MF_GUESS,
@@ -1603,7 +1603,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
    */
   async function passLook(t: MfGated, after: boolean): Promise<void> {
     // 읽기 전 길: 고른 파일이 아직 읽히거나 바뀌는 중이면 넘기지 않는다(말없이 빠지지 않게)
-    if (!after && st.working.length) return;
+    if (!after && (st.working.length || peopleOpen(st.items) >= 0)) return;
     if (!keepAsk()) return;
     let src = '';
     if (after) src = passSource(curAll(), st.sent, st.done?.passed ?? false);
