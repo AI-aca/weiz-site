@@ -282,13 +282,20 @@ const cards = (programs.subjects as Subject[])
     }
   }
 
-  /* 768px 미만: 카드 위 빈 띠 70px 에 넘김 조작 칩을 둔다(위 머리글 · hero-carousel.ts placeBar) */
+  /* 768px 미만: 카드 위 빈 띠 70px 에 넘김 조작 칩을 둔다(위 머리글 · hero-carousel.ts placeBar).
+     200% 로 키운 휴대폰(폭 180px)에서는 한 줄에 한 장(카드 이름이 잘리지 않게), 보통 휴대폰부터 두 장 */
   .hero__cards {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     margin-top: 70px;
     list-style: none;
+  }
+
+  @media (min-width: 300px) {
+    .hero__cards {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   /* 낮은 휴대폰 화면(320×568 등): 칩이 하단 바 위에 통째로 보이게 본문 위 여백을 없앤다(제목 · 설명 줄 간격이 띄워 줌). 라벨과 위 띠 사이는 8px 남긴다(채점 #153).

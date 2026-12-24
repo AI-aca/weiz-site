@@ -132,6 +132,12 @@
         { "run": "hub-e2e", "test": "설명회 목록:" }
       ]
     },
+    "events-view": {
+      "source": ["src/pages/events/view/index.astro"],
+      "flows": [
+        { "run": "from-center-e2e", "test": "/events/ 주소로 연 일정 하나:" }
+      ]
+    },
     "events-detail-query": {
       "source": ["src/pages/events/index.astro"],
       "flows": [

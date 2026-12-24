@@ -1,6 +1,7 @@
 ---
 /**
  * 404 페이지(docs/12): 센터 바로가기 5개 + 홈 링크.
+ * 센터 안의 없는 주소(/songdo/no-such/)면 그 센터 첫 화면으로 가는 단추를 맨 앞에 보인다(걷기 2026-12-25 7번). 바로 뒤 스크립트가 첫 그리기 전에 보이게 한다.
  * 글 주소(/songdo/stories/12/ 등)인데 정적 페이지가 아직 없으면(마지막 빌드 뒤 발행된 글) 같은 글의 대체 주소(…/view/?no=12)로 옮긴다.
  */
 import HubLayout from '../layouts/HubLayout.astro';
@@ -16,6 +17,21 @@ const centers = await getCenters();
 <HubLayout title={`페이지를 찾을 수 없습니다 | ${BRAND}`} description="요청한 페이지를 찾을 수 없습니다.">
   <PageHead title="페이지를 찾을 수 없습니다">
     <p>주소가 바뀌었거나 없는 페이지입니다. 아래에서 센터를 고르거나 처음 화면으로 이동하세요.</p>
+    <div class="here" data-here data-centers={JSON.stringify(Object.fromEntries(centers.map((c) => [c.id, c.name])))} hidden>
+      <Button href="/">센터 첫 화면으로</Button>
+    </div>
+    <script is:inline>
+      (() => {
+        const box = document.currentScript.previousElementSibling;
+        const names = JSON.parse(box.dataset.centers);
+        const id = location.pathname.split('/')[1];
+        if (!Object.prototype.hasOwnProperty.call(names, id)) return;
+        const a = box.querySelector('a');
+        a.href = `/${id}/`;
+        a.textContent = `${names[id]} 첫 화면으로`;
+        box.hidden = false;
+      })();
+    </script>
   </PageHead>
   <Section id="centers" title="센터 바로가기">
     <ul class="links">
@@ -72,6 +88,10 @@ const centers = await getCenters();
 
   .links span {
     color: var(--c-accent);
+  }
+
+  .here {
+    margin-top: 24px;
   }
 
   .home {

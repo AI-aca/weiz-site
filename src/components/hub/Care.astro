@@ -94,8 +94,10 @@ const { elementary, middle } = programs.care;
     text-align: center;
   }
 
+  /* 한 칸은 minmax(0, 1fr) — 200% 로 키운 휴대폰(폭 180px)에서 카드가 글자 폭만큼 넓어져 끝이 잘리지 않게 */
   .care__grid {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
 

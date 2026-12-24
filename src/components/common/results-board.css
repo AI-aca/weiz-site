@@ -29,7 +29,7 @@
   display: flex;
   flex-direction: column-reverse;
   justify-content: flex-end;
-  grid-column: span var(--board-span, 2);
+  grid-column: 1 / -1;
   gap: 6px;
   /* --fit-pl = 둥근 칸 들임 + 칸 안 왼쪽 여백, --fit-pr = 칸 안 오른쪽 여백(숫자는 둥근 칸 안쪽 끝까지 쓸 수 있다) */
   --fit-max: var(--board-num, 40px);
@@ -41,7 +41,15 @@
   min-width: 0;
   padding: 20px calc(var(--board-inset) + 8px) calc(18px + var(--board-inset) * 2) 16px;
   border-bottom: 1px solid transparent;
-  border-left: var(--board-line, 1px) solid transparent;
+  border-left: 0 solid transparent;
+}
+
+/* 360px 화면을 200% 로 키우면 폭이 180px 이다 — 그때는 이름이 칸 밖으로 나가지 않게 한 줄에 한 칸(위), 보통 휴대폰부터 칸 수 규칙대로 */
+@media (min-width: 300px) {
+  .board__stats .board__stat {
+    grid-column: span var(--board-span, 2);
+    border-left-width: var(--board-line, 1px);
+  }
 }
 
 /* 보이는 둥근 칸: 흰 바탕 + 가는 테두리 */

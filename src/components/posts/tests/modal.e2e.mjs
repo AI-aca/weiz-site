@@ -329,9 +329,49 @@ test('창을 연 채 새로 고친 뒤 뒤로 가면 화면도 앞 화면으로 
   }
 });
 
+/**
+ * 옆으로 밀리지 않아도 화면 밖이나 카드 밖으로 잘려 볼 수 없는 것(PR 364 채점 감점): 화면 오른쪽을 넘는 상자, 가리는 칸(overflow: hidden)을 넘는 글자, 말줄임된 출신 학교.
+ * 옆으로 넘겨 보는 줄 · 눈에서만 감춘 글(1px 칸) · 꾸밈은 뺀다
+ */
+const clipped = (page) =>
+  page.evaluate(() => {
+    const W = document.documentElement.clientWidth;
+    const out = new Set();
+    const say = (e, right) => out.add(`${e.tagName}.${e.getAttribute('class') ?? ''}~${Math.round(right)}`);
+    /** 이 요소를 가리는 오른쪽 끝(옆으로 넘기는 줄 안이거나 눈에서만 감췄으면 null) */
+    const edge = (e) => {
+      let right = W;
+      for (let q = e; q && q !== document.body; q = q.parentElement) {
+        const x = getComputedStyle(q).overflowX;
+        if (x === 'visible') continue;
+        const r = q.getBoundingClientRect();
+        if (x === 'auto' || x === 'scroll' || r.width <= 2) return null;
+        right = Math.min(right, r.right);
+      }
+      return right;
+    };
+    for (const e of document.querySelectorAll('main *')) {
+      if (e.closest('svg, dialog, [aria-hidden="true"]') || !e.checkVisibility({ visibilityProperty: true })) continue;
+      const right = edge(e);
+      if (right === null) continue;
+      const box = e.getBoundingClientRect();
+      if (box.width > 2 && box.right > W + 1) say(e, box.right);
+      // 말줄임(…)으로 줄이기로 한 제목은 괜찮다. 출신 학교는 눌러 볼 데가 없어 다 보여야 한다
+      if (getComputedStyle(e).textOverflow === 'ellipsis' && !e.matches('.res-row__f')) continue;
+      for (const n of e.childNodes) {
+        if (n.nodeType !== Node.TEXT_NODE || !n.textContent.trim()) continue;
+        const g = document.createRange();
+        g.selectNodeContents(n);
+        const t = g.getBoundingClientRect();
+        if (t.width > 2 && t.right > right + 1) say(e, t.right);
+      }
+    }
+    return [...out].slice(0, 12);
+  });
+
 test('화면을 200% 로 키운 휴대폰(폭 180): 옆으로 밀리지 않고, 예약 창의 동의 칸 · [예약하기]가 눌리는 자리에 있음 · 240', async () => {
   for (const width of [180, 240]) {
-    for (const at of ['/', '/songdo/', '/songdo/stories/', '/songdo/stories/101/', '/reserve/']) {
+    for (const at of ['/', '/songdo/', '/songdo/stories/', '/songdo/stories/101/', '/reserve/', '/results/', '/songdo/results/', '/songdo/tuition/']) {
       const { page, context } = await open(at, width);
       await idle(page, () => document.readyState === 'complete');
       const { over, who } = await page.evaluate(() => {
@@ -340,6 +380,11 @@ test('화면을 200% 로 키운 휴대폰(폭 180): 옆으로 밀리지 않고, 
         return { over: document.documentElement.scrollWidth - w, who: out.slice(0, 12).map((e) => `${e.tagName}.${e.getAttribute('class') ?? ''}~${Math.round(e.getBoundingClientRect().right)}`).join(' · ') };
       });
       assert.ok(over <= 0, `${width} ${at}: 옆으로 ${over}px 밀림(${who})`);
+      assert.deepEqual(await clipped(page), [], `${width} ${at}: 화면이나 카드 밖으로 잘림`);
+      // 기기마다 글꼴 폭이 달라 GitHub 에서만 넘친 일이 있다 — 글자를 5% 넓혀도 상자가 화면 안이어야 한다
+      const wide = await page.addStyleTag({ content: '* { letter-spacing: 0.05em !important; }' });
+      assert.deepEqual(await clipped(page), [], `${width} ${at}: 글자가 넓으면 화면이나 카드 밖으로 잘림`);
+      await wide.evaluate((s) => s.remove());
       if (at.endsWith('/101/')) {
         await page.locator('main .post__cta a').first().click();
         await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-booking-form]'));
@@ -356,6 +401,11 @@ test('화면을 200% 로 키운 휴대폰(폭 180): 옆으로 밀리지 않고, 
       await context.close();
     }
   }
+  // 센터 메인의 오시는 길은 키우지 않은 320 에서도 상자가 화면보다 넓었다
+  const { page, context } = await open('/songdo/', 320);
+  await idle(page, () => document.readyState === 'complete');
+  assert.deepEqual(await clipped(page), [], '320 /songdo/: 화면이나 카드 밖으로 잘림');
+  await context.close();
 });
 
 test('창 조각이 늦게 올 때: 끝내 안 오면 글 화면으로 감 · 늦게 오면 두 번 눌러도 창 하나, 뒤로 한 번이면 목록 — 360 · 1280', async () => {

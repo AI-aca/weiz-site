@@ -420,8 +420,8 @@ test('압축 폭탄: 풀면 20MB 를 넘는 본문은 용량 초과로 빠르게
       assert.ok(r.bytes <= most && (name === 'hwpx' || r.bytes > 20 * MB), `${name} 폭탄: ${(r.bytes / MB).toFixed(1)}MB 를 풀었음(상한 ${most / MB}MB)`);
       assert.equal(r.timers, 0, `${name} 폭탄: 타이머로 기다림`);
     }
-    // 푼 뒤의 계산이 늘지 않았는지(이 스레드의 CPU 시간)
-    const c = await cpuCost(() => extractHwp(b, { limits: { millis: 600_000 } }), { budget: 40 });
+    // 푼 뒤의 계산이 늘지 않았는지(이 스레드의 CPU 시간). 보통 5 ~ 10배, 부하에서 25배까지 재졌고 잡으려는 낭비(1.5 ~ 2.5초)는 163배부터다
+    const c = await cpuCost(() => extractHwp(b, { limits: { millis: 600_000 } }), { budget: 80 });
     console.log(`${name} 폭탄: ${c.why}`);
     assert.ok(c.ok, `${name} 폭탄: ${c.why}`);
   }
@@ -500,5 +500,5 @@ test('순수성: hwp-extract.ts 에 브라우저 전역 · node: import · 외�
   assert.doesNotMatch(code, /\bfrom\s+['"]node:/);
   assert.doesNotMatch(code, /\bwindow\b|\blocalStorage\b|\bfetch\s*\(|\bsupabase\b/i);
   const imports = [...code.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);
-  assert.deepEqual(imports, ['./doc-extract.ts', './hwpx-numbering.ts']);
+  assert.deepEqual(imports, ['./doc-extract.ts', './hwp5-head.ts', './hwpx-numbering.ts']);
 });

@@ -667,6 +667,7 @@ test('창 안 예약: 통합 설명회는 통합 화면에서 센터를 고른�
   assert.equal(r.posts.length, 0);
   await r.page.locator('dialog.pmodal [name="center_id"]').selectOption('cheongna');
   assert.match(await r.page.locator('dialog.pmodal [data-consent-corp]').first().textContent(), /청라/);
+  await r.page.locator('dialog.pmodal [name="privacy_agreed"]').check(); // 센터를 바꾸면 동의가 풀린다
   await r.page.locator('dialog.pmodal [data-submit]').click();
   await r.page.locator('dialog.pmodal [data-submit-error]:not([hidden])').waitFor();
   assert.equal(r.posts[0].body.center_id, 'cheongna');
@@ -1719,6 +1720,116 @@ test('예약 네 곳: 희망 날짜의 가장 이른 날은 한국 시간 오늘
       await context.close();
     }
   }
+});
+
+test('예약 네 곳: 동의한 뒤 센터를 바꾸면 동의가 풀리고 까닭을 알림 · 동의문의 법인 · 방침 링크도 바뀐 센터 것 · 다시 동의해야 보냄 · 360 · 1280', async () => {
+  const places = [...FIVE.filter((p) => p.key !== 'post' && p.key !== 'events'), { key: 'modal', name: '창 안 예약' }];
+  for (const width of [360, 1280]) {
+    for (const place of places) {
+      const where = `${place.name} ${width}`;
+      let r;
+      if (place.key === 'modal') {
+        r = await open('/notices/', width);
+        await settle(r.page);
+        await card(r.page, '[가짜] 5개 센터 통합 설명회 안내').locator('[data-slot="ev-reserve"]').click();
+        await reserveReady(r.page);
+        r.form = r.page.locator('dialog.pmodal [data-booking-form]');
+        await r.form.locator('[name="center_id"]').selectOption('songdo');
+        await r.page.evaluate(() => new Promise((res) => setTimeout(res, 3100)));
+        await fillPerson(r.page);
+      } else r = await openFive(place, 'test', {}, { width });
+      const { form, page, posts, errors, context } = r;
+      const agree = form.locator('[name="privacy_agreed"]');
+      const note = form.locator('[data-consent-recheck]');
+      const corp = async () => (await form.locator('[data-consent-corp]').first().textContent()).trim();
+      assert.equal(await agree.isChecked(), true, `${where}: 처음 동의`);
+      const before = await corp();
+      await form.locator('[name="center_id"]').selectOption('cheongna');
+      assert.equal(await agree.isChecked(), false, `${where}: 센터를 바꿨는데 동의가 그대로`);
+      assert.equal(await fiveText(note), '센터가 바뀌어 개인정보 동의를 다시 확인해 주세요.', where);
+      assert.equal(await note.isVisible(), true, `${where}: 알림이 보임`);
+      assert.match(before, /송도/, where);
+      assert.match(await corp(), /청라/, `${where}: 수집 주체`);
+      assert.equal(await form.locator('[data-consent-link]').getAttribute('href'), '/privacy/#cheongna', where);
+      // 동의하지 않고 누르면 나가지 않는다
+      await form.locator('[data-submit]').click();
+      await form.locator('[data-error-for="privacy_agreed"]').waitFor();
+      assert.equal(posts.length, 0, `${where}: 동의 없이 나감`);
+      await agree.check();
+      assert.equal(await fiveText(note), '', `${where}: 다시 동의하면 알림이 사라짐`);
+      // 동의하지 않은 채 센터를 바꾸면 알릴 것이 없다
+      await agree.uncheck();
+      await form.locator('[name="center_id"]').selectOption('songdo');
+      assert.equal(await fiveText(note), '', `${where}: 동의 전에는 알림 없음`);
+      await agree.check();
+      await form.locator('[data-submit]').click();
+      await page.locator('[data-booking-result]:not([hidden])').waitFor();
+      assert.equal(posts[0].body.center_id, 'songdo', where);
+      assert.deepEqual(errors, [], where);
+      await context.close();
+    }
+  }
+});
+
+test('예약 다섯 곳 · 접수 완료: 진단 테스트는 그 센터의 [오시는 길], 설명회는 지도 대신 일정의 장소(비면 줄 없음) · 360 · 1280', async () => {
+  const at = (location) => ({ ...DATA, events: DATA.events.map((e) => (e.id === EV_OPEN ? { ...e, location } : e)) });
+  for (const width of [360, 1280]) {
+    for (const place of FIVE) {
+      for (const [kind, location] of [['test'], ['event', '[가짜] 시민회관 소강당'], ['event', '  ']]) {
+        if (kind === 'test' && place.key === 'events') continue;
+        // 1280 은 양식 하나 · 창 하나로 충분하고, 빈 장소는 폭과 상관없어 360 의 양식 · 창 하나씩만
+        if (width === 1280 && !['center', 'post'].includes(place.key)) continue;
+        if (location === '  ' && (width === 1280 || !['reserve', 'post'].includes(place.key))) continue;
+        const where = `${place.name} ${width} ${kind} ${location ?? ''}`;
+        const { page, form, context, errors, posts } = await openFive(place, kind, kind === 'event' ? { data: at(location) } : {}, { width });
+        await form.locator('[data-submit]').click();
+        const done = page.locator('[data-booking-result]:not([hidden])');
+        await done.waitFor();
+        assert.equal(posts.length, 1, where);
+        const map = done.getByRole('link', { name: '오시는 길' });
+        const place_ = await done.locator('[data-booking-summary] > div', { has: page.locator('dt', { hasText: /^장소$/ }) }).evaluateAll((ds) => ds.map((d) => d.querySelector('dd').textContent));
+        assert.equal(await map.count(), kind === 'test' ? 1 : 0, `${where}: [오시는 길]`);
+        assert.deepEqual(place_, kind === 'event' && location.trim() ? [location] : [], `${where}: 장소 줄`);
+        if (kind === 'test') {
+          assert.equal(await map.getAttribute('href'), '/songdo/#map', where);
+          await map.click();
+          await page.waitForURL('**/songdo/#map');
+          await page.waitForFunction(() => { const r = document.querySelector('#map')?.getBoundingClientRect(); return r && r.top >= 0 && r.top < innerHeight / 2; });
+          assert.equal(await dialogOpen(page), false, `${where}: 지도 자리에 창이 덮지 않음`);
+        }
+        assert.deepEqual(errors, [], where);
+        await context.close();
+      }
+    }
+  }
+});
+
+test('설명회 안내 글: 1280 첫 화면에 일시 · [참석 예약]이 보임(글 화면 · 바로 보기 창) · 360 은 큰 그림 아래 일정 상자 그대로', async () => {
+  const box = (page, scope) =>
+    page.locator(scope).first().evaluate((root) => {
+      const f = (s) => { const r = root.querySelector(s).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width }; };
+      return { cover: f('.post__cover:not([hidden])'), box: f('.post-ev'), when: f('.post-ev__when'), btn: f('.post-ev__btn'), h: innerHeight, w: innerWidth };
+    });
+  for (const modal of [false, true]) {
+    const where = modal ? '창' : '글 화면';
+    const { page, context } = await open(modal ? '/songdo/notices/' : '/songdo/notices/231/', 1280);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    if (modal) {
+      await settle(page);
+      await page.locator('[data-list] a[href="/songdo/notices/231/"]').first().click();
+      await page.waitForFunction(() => document.querySelector('dialog.pmodal .post-ev__btn'));
+      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+    }
+    const m = await box(page, modal ? 'dialog.pmodal [data-post-article]' : '[data-post-article]');
+    assert.ok(m.when.bottom <= m.h && m.btn.bottom <= m.h, `${where}: 일시 ${m.when.bottom} · 단추 ${m.btn.bottom} 이 첫 화면(${m.h}) 아래`);
+    assert.ok(m.cover.left >= m.box.right && m.cover.right <= m.w, `${where}: 그림이 상자 옆에 겹치지 않게`);
+    assert.ok(m.cover.width >= 280, `${where}: 그림 폭 ${m.cover.width}`);
+    await context.close();
+  }
+  const { page, context } = await open('/songdo/notices/231/', 360);
+  const m = await box(page, '[data-post-article]');
+  assert.ok(m.cover.width === 320 && m.box.top >= m.cover.bottom, '360: 그림 아래 상자');
+  await context.close();
 });
 
 // 자동 채우기처럼 연 뒤 3초 안에 누름(전체 돌아보기 1221 고치면 좋은 것 1): 다시 누르게 하지 않고 "접수 중…"으로 잠갔다가 남은 시간 뒤 저절로 한 번만 보낸다.

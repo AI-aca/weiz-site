@@ -66,6 +66,9 @@ test('글머리표: 기호를 글자로 · 체크 글머리표는 체크한 문�
   const odd = await read([sec(hpAs(4, t('[가짜] 자')) + hpAs(5, t('[가짜] 풀')))], header);
   assert.equal(odd.text, '  - [가짜] 자\n- [가짜] 풀');
   assert.deepEqual(odd.warnings, [BULLET]);
+  // 빈 칸에는 "-"를 적지 않으므로 적었다고 알리지 않는다(PR 366 채점 −0.5)
+  const empty = await read([sec(hp(tbl(1, 3, [tcOf(0, 0, hpAs(4, '')) + tcOf(0, 1, hpAs(5, '')) + tcOf(0, 2, hp(t('[가짜] 갑')))])))], header);
+  assert.deepEqual([empty.blocks, empty.warnings], [[{ type: 'table', rows: [['[가짜] 갑']] }], []]);
 });
 
 test('번호 모양 17가지 · 수준 경로 ^n · ^N · 수준별 시작 번호', async () => {

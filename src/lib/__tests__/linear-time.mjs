@@ -134,13 +134,14 @@ function cpuTick() {
   return tickMs;
 }
 
-/** 첫 판에 쓰는 글자 훑기 시간(한 프로세스에 한 번만 잰다) */
+/** 훑어보기에 쓰는 글자 훑기의 CPU 시간(한 프로세스에 한 번만 잰다) */
 let firstRef;
 
 /**
  * measureGrowth 와 같은 물음(길이 n · 4n 의 비가 8 미만, 4n 글이 글자 훑기의 budget 배 안)을 벽시계 대신 이 스레드의 CPU 시간으로 본다.
  * CPU 를 다 쓰는 실행기에서는 짧은 글만 끊기지 않고 재져 벽시계의 비가 9.9 까지 튀었다(PR 362 채점). 동기 함수만 잰다.
- * CPU 시계는 칸이 굵으므로 칸의 몇 배가 될 때까지 되풀이한 합으로 견준다. 첫 판은 짧게 재고 기준의 3/4 안일 때만 통과(훑기는 한 번 잰 값을 같이 쓴다) — 아니면 셋을 번갈아 두 배씩 더 길게 재어 모은다.
+ * CPU 시계는 칸이 굵어(윈도우 16ms) 칸의 몇 배가 될 때까지 되풀이해야 하므로 잴 것이 많으면 오래 걸린다. 그래서 먼저 벽시계로 세 번씩 재어 가장 빠른 값으로 훑어보고
+ * 기준의 3/4 안이면 끝낸다 — 벽시계는 계산 시간보다 짧을 수 없으므로 훑기의 배수를 낮게 볼 일이 없다. 아니면 CPU 시간으로 셋을 번갈아 두 배씩 더 길게 재어 모은다.
  * @param {(text: any) => unknown} fn
  * @param {(n: number) => any} make
  * @param {{ n: number, budget: number, maxRatio?: number, ceilingMs?: number, rounds?: number, clock?: () => number, tick?: number }} opts
@@ -164,13 +165,27 @@ export function cpuGrowth(fn, make, { n, budget, maxRatio = 8, ceilingMs = 2000,
     sum.ms += used;
     return sum.ms / sum.n;
   };
-  let got = sums();
+  if (clock === cpuMs) {
+    const fastest = (arg) => {
+      let best = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const s = performance.now();
+        fn(arg);
+        best = Math.min(best, performance.now() - s);
+      }
+      return best;
+    };
+    const ref = (firstRef ??= add(sums().ref, scan, RULER, Math.max(10, tick * 3) * 4));
+    const big = fastest(b);
+    const ratio = big / Math.max(fastest(a), ref / 16);
+    const cost = big / ref;
+    if (big <= ceilingMs && ratio < maxRatio * 0.75 && cost < budget * 0.75) return { ok: true, ratio, cost, why: `훑어보기 ${n * 4}자 ${big.toFixed(2)}ms · 비 ${ratio.toFixed(2)} · 훑기의 ${cost.toFixed(1)}배` };
+  }
+  const got = sums();
   let last;
   for (let round = 0; round < rounds; round++) {
-    // 첫 판의 짧은 값은 버리고, 둘째 판부터 모은다
-    if (round === 1) got = sums();
     const minMs = Math.max(10, tick * 3) * 2 ** round;
-    const ref = round === 0 && clock === cpuMs ? (firstRef ??= add(got.ref, scan, RULER, minMs * 4)) : add(got.ref, scan, RULER, minMs);
+    const ref = add(got.ref, scan, RULER, minMs);
     const big = add(got.b, fn, b, minMs);
     const cost = big / ref;
     // 아주 빠른 함수는 비가 잡음이라 바닥값(훑기의 1/16)으로 나눈다 — 긴 글이 그 8배도 안 되면 짧은 글은 재지 않아도 된다

@@ -1,13 +1,13 @@
 ---
 /**
  * 일정 하나 화면(/events/{id}/)의 본문: 안내 글이 있으면 글 화면과 같은 부품(일정 상자 + 안내 글), 없으면 일정 상자(원장님 지시 2026-12-24).
- * 머리(센터 · 통합)는 부르는 쪽(pages/events/[id].astro)이 고른다. center 는 그 머리의 센터 — 통합 일정이면 null.
+ * 통합 화면이라 [목록으로] · "다른 일정"은 통합 일정이다. center 는 이 일정의 센터(예약에 골라 둘 값) — 통합 일정이면 null.
  */
 import EventDetail from './EventDetail.astro';
 import PostArticle from '../posts/PostArticle.astro';
 import type { EventRow } from './hub-data';
 import type { Center } from '../../lib/centers';
-import { listPath, type Post } from '../../lib/posts';
+import type { Post } from '../../lib/posts';
 import { builtIds } from '../../lib/posts-build';
 
 interface Props {
@@ -16,7 +16,7 @@ interface Props {
   /** 어느 센터 일정인지(제목 위 알약 — 통합 일정표에서 연 바로 보기 창에도 보인다) */
   owner: string;
   center: Center | null;
-  centers: readonly Pick<Center, 'id' | 'name'>[];
+  centers: readonly Center[];
 }
 
 const { event, notice, owner, center, centers } = Astro.props;
@@ -28,16 +28,16 @@ const { event, notice, owner, center, centers } = Astro.props;
       post={notice}
       scope={{ type: 'notice', centerId: notice.center_id }}
       centerName={notice.center_id ? owner : null}
-      backHref={center ? listPath('notice', center.id) : '/events/'}
+      backHref="/events/"
       reserveHref={center ? `/reserve/?center=${center.id}&type=test` : '/reserve/?type=test'}
       built={await builtIds()}
       builtHere={[]}
       owner={owner}
-      evCenter={center?.id ?? null}
+      evCenter={null}
     />
   ) : (
     <div class="event-page">
-      <EventDetail centers={centers} event={event} center={center?.id} />
+      <EventDetail centers={centers} event={event} />
     </div>
   )
 }
