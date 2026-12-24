@@ -4,6 +4,7 @@
  * 과목 칸 안에 과정 단계(초등·중등)별 과정: 이름 · 대상 학년 · 과정표 줄(중등은 내신·특목 과정) · 한 줄 설명.
  * 아래 "함께 운영" 줄: 후츠파(모든 센터) · WTC(programs.json extras[].centers 에 든 센터만 — 송도·시흥배곧·김포한강, 원장님 결정 2026-12-01).
  * [학년별 과정표 보기]는 이 구역 안에서 펼친다(details — 스크립트 없이도 열림). 전에는 통합 첫 화면 한가운데(/#curriculum)로 나갔다(구조 점검 2026-12-24 2번).
+ * 펼치면 단추 글자가 "접기"로 바뀌고, 표 끝에도 접기 단추가 있다(휴대폰에서 표가 길다 — 채점 356). 끝 단추는 스크립트가 있을 때만 보인다.
  * 과정표 자료는 통합 메인 과정표 · 이 화면 로드맵과 같은 src/data/roadmap.json.
  * 문구는 src/data/programs.json 한 곳(통합 메인과 같은 자료). 정규 과정은 5개 센터 모두 같다(원장님 결정 2026-11-29, 중등 CNI 포함 2026-12-01).
  * 수업 시간·횟수는 쓰지 않는다(본사 두 사이트 표기가 다른 곳이 있음).
@@ -59,7 +60,10 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
       <p class="cprog__lead">{note}</p>
     </div>
     <details class="cprog__table" data-curri-table>
-      <summary class="more-link">학년별 과정표 보기</summary>
+      <summary class="more-link">
+        <span class="cprog__show">학년별 과정표 보기</span>
+        <span class="cprog__hide">학년별 과정표 접기</span>
+      </summary>
       {
         offered.map((s) => (
           <section aria-label={`${s.ko} 학년별 과정표`}>
@@ -84,6 +88,7 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
           </section>
         ))
       }
+      <button type="button" class="more-link cprog__close" data-curri-close hidden>학년별 과정표 접기</button>
     </details>
     <div class="cprog__body">
       <div class="cprog__grid" data-motion="stagger-list">
@@ -137,6 +142,20 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
   </div>
 </section>
 
+<script>
+  // 과정표 끝의 [접기]: 접고, 펼친 단추 자리로 되돌아간다(그대로 두면 짧아진 만큼 아래 구역으로 밀려난다)
+  document.querySelectorAll<HTMLButtonElement>('[data-curri-close]').forEach((btn) => {
+    btn.hidden = false;
+    btn.addEventListener('click', () => {
+      const box = btn.closest('details')!;
+      const summary = box.querySelector('summary')!;
+      box.open = false;
+      summary.focus({ preventScroll: true });
+      summary.scrollIntoView({ block: 'center', behavior: 'instant' });
+    });
+  });
+</script>
+
 <style>
   /* 확정 톤 시안 G: 옅은 남회색 구역, 과목은 흰 칸(가는 테두리 · 둥글기 20px), 학년 · 과정 표시는 알약.
      과정 목록이 길어 PC 제목은 왼쪽에 붙어 따라온다(읽기 편한 쪽), 휴대폰은 가운데. */
@@ -183,6 +202,17 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
 
   .cprog__table[open] summary::after {
     transform: translateY(2px) rotate(-135deg);
+  }
+
+  .cprog__table[open] .cprog__show,
+  .cprog__table:not([open]) .cprog__hide {
+    display: none;
+  }
+
+  .cprog__close {
+    display: flex;
+    margin: 16px auto 0;
+    cursor: pointer;
   }
 
   .cprog__table section {
@@ -357,6 +387,11 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
       text-align: left;
       position: sticky;
       top: calc(var(--header-h) + var(--chips-h) + 32px);
+    }
+
+    /* 과정표를 펼치면 제목을 붙이지 않는다 — 둘째 줄의 표 위까지 따라 내려와 글자를 덮던 것(채점 356) */
+    .cprog__head:has(+ .cprog__table[open]) {
+      position: static;
     }
 
     .cprog__subject {

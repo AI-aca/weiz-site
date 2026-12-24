@@ -43,7 +43,7 @@ const { center } = Astro.props;
 const ALL_SUBJECTS: Subject[] = ['math', 'science'];
 const offered = ALL_SUBJECTS.filter((s) => center.subjects.includes(s));
 const subjects = offered.length ? offered : ALL_SUBJECTS;
-// 합격 실적 숫자판(9단계): 그 센터 합계 보기. 표가 없거나(운영 DB 적용 전) 줄이 0이면 '준비 중입니다'. 학생별 줄은 /results/?center=…
+// 합격 실적 숫자판(9단계): 그 센터 합계 보기. 표가 없거나(운영 DB 적용 전) 줄이 0이면 '준비 중입니다'. 학생별 줄은 /{센터}/results/
 const initialResults = await readResultTotals(getSupabase(), center.id);
 // 맨 위 넘김 화면: 그 센터 합격 실적 장면(영재학교 · 과학고, 둘 다 0 이면 없음) · 그 센터(또는 통합) 설명회 장면(있을 때만)
 const heroResults = centerHeroResults(initialResults, center.id);
