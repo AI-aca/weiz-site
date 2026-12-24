@@ -516,6 +516,14 @@ test('앞 화면 주소 없음: 바로 보기 창으로 열었다 닫은 누름�
 
 // ---------- 구조 점검 2026-12-24: 센터에서 누르면 끝까지 그 센터 · 예약 칸의 센터는 지금 보는 화면 ----------
 
+/** 통합 화면으로 보이는 한 센터(송도)의 일정: 머리 · 돌아갈 길은 통합, [예약하기]는 그 센터 */
+async function hubSees(page, label) {
+  assert.deepEqual([await page.locator('.site-header').count(), await page.locator('[data-center-header]').count()], [1, 0], `${label}: 통합 머리`);
+  assert.equal(await page.locator('.post__back a, .detail__back a').getAttribute('href'), '/events/', `${label}: [목록으로]`);
+  assert.equal(await page.locator('.site-header__cta').getAttribute('href'), '/reserve/?center=songdo', `${label}: [예약하기]`);
+  assert.equal(await page.locator('[data-bottom-bar] a[data-base-href]').getAttribute('data-base-href'), '/reserve/?center=songdo', `${label}: 아래 [예약하기]`);
+}
+
 /** 늘 보이는 [예약하기]: 휴대폰은 아래 고정 단추, PC 는 머리 단추 */
 const mainReserve = (page, width) => (width < 1024 ? page.locator('[data-bottom-bar] a.bottom-bar__item--primary') : page.locator('.site-header__cta, .center-header__cta'));
 const formCenter = (page, id) => page.waitForFunction((v) => document.querySelector('[data-booking-root] [name="center_id"]')?.value === v, id);
@@ -771,7 +779,7 @@ test('센터 메뉴 [센터 이야기] · [공지사항]: 글 · 목록 · 일�
   const rest = ['입시정보 /admission/', '학습 과정 /songdo/#program', '로드맵 /songdo/#roadmap', '오시는 길 /songdo/#map'];
   await page.goto(`${BASE}/songdo/`);
   assert.deepEqual(await hrefs(), ['센터 소개 /songdo/#about', '센터 이야기 /songdo/#stories', '공지사항 /songdo/#notice', ...rest]);
-  for (const at of ['/songdo/notices/', '/songdo/notices/231/', '/songdo/stories/252/', '/songdo/results/', `/events/${EV_OPEN}/`, '/songdo/notices/view/?no=1']) {
+  for (const at of ['/songdo/notices/', '/songdo/notices/231/', '/songdo/stories/252/', '/songdo/results/', `/songdo/notices/event/${EV_BARE}/`, '/songdo/notices/view/?no=1']) {
     await page.goto(`${BASE}${at}`);
     assert.deepEqual(await hrefs(), ['센터 소개 /songdo/#about', '센터 이야기 /songdo/stories/', '공지사항 /songdo/notices/', ...rest], at);
   }
@@ -837,11 +845,11 @@ test('돌아가기는 온 자리로: 입시정보 · 개인정보처리방침의
     await page.locator('[data-center-chips] a[href="/admission/"]').click();
     await page.waitForURL(`${BASE}/admission/`);
     assert.equal(await link.getAttribute('href'), '/songdo/notices/231/', `${width} 보던 글`);
-    // 한 센터의 일정 하나(/events/{id}/)에서도 이어진다
-    await page.goto(`${BASE}/events/${EV_OPEN}/`);
+    // 센터 안의 일정 하나(/{센터}/notices/event/{id}/)에서도 이어진다
+    await page.goto(`${BASE}/songdo/notices/event/${EV_BARE}/`);
     await page.locator('[data-center-chips] a[href="/admission/"]').click();
     await page.waitForURL(`${BASE}/admission/`);
-    assert.equal(await link.getAttribute('href'), `/events/${EV_OPEN}/`, `${width} 일정 하나`);
+    assert.equal(await link.getAttribute('href'), `/songdo/notices/event/${EV_BARE}/`, `${width} 일정 하나`);
     // 개인정보처리방침: 그 센터 항목으로 바로 내려가도 돌아가는 줄이 보인다
     await page.goto(`${BASE}/songdo/notices/231/`);
     await page.locator('footer a[href="/privacy/#songdo"]').click();
@@ -962,7 +970,7 @@ test('신청 받는 설명회 · 간담회 · 행사 화면의 아래 고정 단
   const text = async (page) => (await bar(page).textContent()).trim();
   for (const [at, id, base] of [
     ['/songdo/notices/231/', EV_OPEN, '/songdo/#reserve'],
-    [`/events/${EV_OPEN}/`, EV_OPEN, '/songdo/#reserve'],
+    [`/events/${EV_OPEN}/`, EV_OPEN, '/reserve/?center=songdo'],
     [`/songdo/notices/event/${EV_BARE}/`, EV_BARE, '/songdo/#reserve'],
     [`/songdo/notices/event/?id=${EV_BARE}`, EV_BARE, '/songdo/#reserve'],
     [`/events/${EV_HUB}/`, EV_HUB, '/reserve/'],
@@ -997,19 +1005,33 @@ test('신청 받는 설명회 · 간담회 · 행사 화면의 아래 고정 단
   await context.close();
 });
 
-test('공유받은 한 센터의 일정 하나(/events/{id}/): 그 센터 머리 · 메뉴 · 바닥글, [목록으로]도 그 센터 · 조회 주소(?id=)도 그 센터 화면으로 · 통합 일정은 통합 머리 (360 · 1280)', async () => {
+test('/events/ 주소로 연 일정 하나: 한 센터의 일정도 통합 머리 · [목록으로]는 통합 일정 · 빌드 뒤 올라온 일정(?id=)도 같음 · [예약하기]는 그 센터 · 센터 주소로 연 같은 일정은 센터 머리 (360 · 1280)', async () => {
   for (const width of [360, 1280]) {
     const { page, context, errors } = await newPage(width);
     for (const id of [EV_OPEN, EV_BARE]) {
       await page.goto(`${BASE}/events/${id}/`);
-      assert.equal(await page.locator('[data-center-header]').count(), 1, `${width}: 센터 머리`);
-      assert.equal(await centerName(page), '송도센터');
-      assert.equal(await page.locator('.post__back a, .detail__back a').getAttribute('href'), '/songdo/notices/');
-      assert.equal(await page.locator('main a[href^="/events/"]').count(), 0, '통합 일정표로 나가는 길');
+      await hubSees(page, `${width} ${id}`);
     }
+    // 빌드 뒤 올라온 일정: 안내 글이 없으면 그 자리에서, 있으면 통합 머리의 글 화면(/events/view/)에서
     await page.goto(`${BASE}/events/?id=${EV_BARE}`);
-    await page.waitForURL(`${BASE}/songdo/notices/event/?id=${EV_BARE}`);
     await page.locator('#event .post-ev__btn').waitFor();
+    assert.equal(new URL(page.url()).pathname, '/events/');
+    await hubSees(page, `${width} ?id= 안내 글 없음`);
+    await page.goto(`${BASE}/events/?id=${EV_OPEN}`);
+    await page.locator('[data-post-article][data-ev-ready="1"]').waitFor();
+    assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, `/events/view/?id=${EV_OPEN}`);
+    assert.equal(await page.locator('main h1').textContent(), '[가짜] 중등 학부모 간담회 안내');
+    assert.equal(await page.locator('main .post__owner').textContent(), '송도센터');
+    await hubSees(page, `${width} ?id= 안내 글 있음`);
+    await page.goto(`${BASE}/events/view/?id=00000000-0000-0000-0000-000000000000`);
+    await page.locator('[data-post-article][data-state="message"]').waitFor();
+    assert.match(await page.locator('[data-f="state"]').textContent(), /찾을 수 없습니다/);
+    // 센터 주소로 연 같은 일정은 센터 그대로
+    for (const at of ['/songdo/notices/231/', `/songdo/notices/event/${EV_BARE}/`]) {
+      await page.goto(`${BASE}${at}`);
+      assert.equal(await centerName(page), '송도센터', at);
+      assert.equal(await page.locator('.post__back a, .detail__back a').getAttribute('href'), '/songdo/notices/', at);
+    }
     await page.goto(`${BASE}/events/${EV_HUB}/`);
     assert.equal(await page.locator('.site-header').count(), 1, '통합 일정은 통합 머리');
     assert.equal(await page.locator('.post__back a, .detail__back a').getAttribute('href'), '/events/');

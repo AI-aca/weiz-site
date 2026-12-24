@@ -134,6 +134,15 @@ export function syncEventBar(host: HTMLElement, e: PostEvent | null): void {
   if (a.textContent !== label) a.textContent = label;
 }
 
+/** 통합 머리로 보는 한 센터의 일정(브라우저 조회): 늘 보이는 [예약하기]에 그 센터를 골라 둔다(빌드한 /events/{id}/ 와 같게) */
+export function reserveAt(center: string): void {
+  const href = `/reserve/?center=${center}`;
+  for (const a of document.querySelectorAll<HTMLAnchorElement>('.site-header__cta, [data-bottom-bar] a[data-base-href]')) {
+    if (a.dataset.baseHref) a.dataset.baseHref = href;
+    if (a.getAttribute('href') === '/reserve/') a.setAttribute('href', href);
+  }
+}
+
 /**
  * 정적 글 페이지 · 설명회 상세의 브라우저 다시 판정: 빌드 때 그린 일정 상자 · 아래 칸을 지금 시각으로 다시 그린다.
  * 칸이 없으면(빌드 때 일정을 못 읽음) 본문 맨 앞 · 맨 뒤에 넣는다 — 새로 그린 글과 같은 자리.

@@ -504,7 +504,7 @@ async function showView(path: string): Promise<void> {
   // 센터 화면 위 창이면 통합 글 · 일정이라도 "다른 일정" 링크가 그 센터 공지사항으로 가게(post-event.ts eventsListLink)
   const pageCenter = document.querySelector('[data-center-header]') ? pagePath.split('/')[1] : '';
   if (pageCenter) article.dataset.evCenter = pageCenter;
-  // 통합 화면 위 창이면 센터 머리로 만든 일정 화면(/events/{id}/)이라도 통합 일정표로
+  // 통합 화면 위 창이면 "다른 일정" 링크는 통합 일정표로
   else delete article.dataset.evCenter;
   const eventId = article.dataset.eventId;
   const recheck = eventId ? await import('./event-recheck').catch(() => null) : null;

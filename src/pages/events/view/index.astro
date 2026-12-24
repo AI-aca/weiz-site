@@ -1,0 +1,18 @@
+---
+/**
+ * 통합 일정 안내 글의 대체 주소(/events/view/?id=일정): 마지막 빌드 뒤 올라와 /events/{id}/ 가 아직 없는 일정에 안내 글이 있을 때 브라우저가 그린다.
+ * /events/{id}/ 와 같이 통합 머리이고 [목록으로]는 통합 일정이다. /events/?id=… 가 여기로 옮긴다(hub/EventDetail.astro).
+ */
+import HubLayout from '../../../layouts/HubLayout.astro';
+import PostArticle from '../../../components/posts/PostArticle.astro';
+import { getCenters } from '../../../lib/centers';
+import { builtIds } from '../../../lib/posts-build';
+import { EVENTS_LIST_TITLE } from '../../../lib/post-event';
+import { BRAND } from '../../../lib/site';
+
+const names = Object.fromEntries((await getCenters()).map((c) => [c.id, c.name]));
+---
+
+<HubLayout title={`${EVENTS_LIST_TITLE} | ${BRAND}`} description={EVENTS_LIST_TITLE} seo={{ index: false }}>
+  <PostArticle scope={{ type: 'notice', centerId: null }} centerName={null} backHref="/events/" reserveHref="/reserve/?type=test" built={await builtIds()} builtHere={[]} eventNames={names} />
+</HubLayout>

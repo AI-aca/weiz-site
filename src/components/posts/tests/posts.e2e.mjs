@@ -467,6 +467,26 @@ test('404: 아직 빌드되지 않은 글 주소 → 대체 주소', async () =>
   await context.close();
 });
 
+test('404: 센터 안의 없는 주소에서는 그 센터 첫 화면으로 가는 단추가 맨 앞 · 다른 없는 주소에는 없음 (360 · 1280)', async () => {
+  for (const width of [360, 1280]) {
+    const { page, context } = await open('/songdo/no-such/', width);
+    const links = () => page.locator('main a').evaluateAll((els) => els.filter((a) => a.checkVisibility()).map((a) => `${a.textContent.replace(/\s+/g, ' ').trim()} ${a.getAttribute('href')}`));
+    assert.equal((await links())[0], '송도센터 첫 화면으로 /songdo/', `${width}`);
+    const box = await page.locator('main a').first().boundingBox();
+    assert.ok(box.height >= 44 && box.y + box.height < 800, `${width}: 첫 화면 안 · 누르기 쉬운 크기 ${JSON.stringify(box)}`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}: 가로 넘침`);
+    await axe(page, `404 센터 ${width}`);
+    await page.screenshot({ path: path.join(SHOTS, `404-center-${width}.png`), fullPage: true });
+    await page.locator('main a').first().click();
+    await page.waitForURL(`${BASE}/songdo/`);
+    for (const p of ['/no-such/', '/constructor/x/', '/songdox/']) {
+      await page.goto(`${BASE}${p}`);
+      assert.match((await links())[0], /센터 ?→ \/[a-z]+\/$/, `${width} ${p}: 센터 목록이 먼저`);
+    }
+    await context.close();
+  }
+});
+
 test('통합 메인: 수강후기 없음, 디자인 A 순서(프로그램 → 입학 절차 → 입시정보), 통합 공지 한 줄, 상단 메뉴 입시정보', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/', width);
@@ -2166,7 +2186,7 @@ test('설명회 상세(/events/{id}/): 어느 센터 일정인지 · 일정 상�
   const closed = await evMetrics(b.page);
   assert.equal(closed.stateText, '신청 마감');
   assert.equal(closed.btnHref, null, '빌드 뒤 마감 → 예약 버튼 없음');
-  assert.equal(closed.endHref, '/songdo/notices/', '한 센터의 일정은 그 센터 공지사항');
+  assert.equal(closed.endHref, '/events/', '통합 주소로 연 일정은 통합 일정');
   await b.context.close();
 
   const c = await open(`/events/${EV_PAST}/`, 360);
@@ -2177,10 +2197,10 @@ test('설명회 상세(/events/{id}/): 어느 센터 일정인지 · 일정 상�
   await c.context.close();
 });
 
-test('안내 글 없는 일정: 센터 안 주소(/{센터}/notices/event/{id}/) · 통합 주소(/events/{id}/) 모두 상자 + 일정에 적은 설명 · 센터 머리 유지 · 빌드 뒤 등록된 일정(?id=) · 안내 글이 있으면 그 글로 (360 · 1280)', async () => {
+test('안내 글 없는 일정: 센터 안 주소(/{센터}/notices/event/{id}/) · 통합 주소(/events/{id}/) 모두 상자 + 일정에 적은 설명 · 센터 주소는 센터 머리, 통합 주소는 통합 머리 · 빌드 뒤 등록된 일정(?id=) · 안내 글이 있으면 그 글로 (360 · 1280)', async () => {
   for (const p of [`/songdo/notices/event/${EV_BARE}/`, '/songdo/notices/event/', `/events/${EV_BARE}/`]) assert.equal((await fetch(BASE + p)).status, 200, `${p}: 화면이 없음`);
   for (const width of [360, 1280]) {
-    for (const [p, back, center] of [[`/songdo/notices/event/${EV_BARE}/`, '/songdo/notices/', true], [`/events/${EV_BARE}/`, '/songdo/notices/', true], [`/songdo/notices/event/?id=${EV_BARE}`, '/songdo/notices/', true]]) {
+    for (const [p, back, center] of [[`/songdo/notices/event/${EV_BARE}/`, '/songdo/notices/', true], [`/events/${EV_BARE}/`, '/events/', false], [`/songdo/notices/event/?id=${EV_BARE}`, '/songdo/notices/', true]]) {
       const { page, errors, context } = await open(p, width);
       const at = `${p} ${width}`;
       await page.locator('#event .post-ev__btn').waitFor({ timeout: STALL_WAIT_MS });
@@ -2227,7 +2247,7 @@ test('일정 상자 다시 판정: 결과가 빌드 때 상자와 같으면 상�
   }
 });
 
-test('안내 글 없는 일정 마감 · 끝남 · 공개 끝남 안내 아래 "다른 일정" 링크(PR #277 채점 권고 3): 한 센터의 일정은 두 주소 모두 그 센터 공지사항 · 44px · 글 안 상자에는 없음(글 끝에 같은 링크) (360 · 1280)', async () => {
+test('안내 글 없는 일정 마감 · 끝남 · 공개 끝남 안내 아래 "다른 일정" 링크(PR #277 채점 권고 3): 통합 주소는 통합 일정, 센터 주소는 그 센터 공지사항 · 44px · 글 안 상자에는 없음(글 끝에 같은 링크) (360 · 1280)', async () => {
   const list = (page) =>
     page.locator('#event [data-ev="box"] .post-ev__list a').evaluateAll((els) =>
       els.map((a) => ({ text: a.textContent.replace(/\s+/g, ' ').trim(), href: a.getAttribute('href'), h: Math.round(a.getBoundingClientRect().height) })),
@@ -2235,7 +2255,7 @@ test('안내 글 없는 일정 마감 · 끝남 · 공개 끝남 안내 아래 "
   const ready = (page) => page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
   for (const width of [360, 1280]) {
     for (const [p, want] of [
-      [`/events/${EV_BARE}/`, { text: '공지사항 전체 보기 →', href: '/songdo/notices/', h: 44 }],
+      [`/events/${EV_BARE}/`, { text: '설명회·간담회·행사 일정 보기 →', href: '/events/', h: 44 }],
       [`/songdo/notices/event/${EV_BARE}/`, { text: '공지사항 전체 보기 →', href: '/songdo/notices/', h: 44 }],
     ]) {
       for (const time of [BARE_CLOSED, BARE_ENDED]) {
@@ -2283,7 +2303,7 @@ test('설명회 상세(/events/{id}/) 다시 읽기: 빈 응답은 공개 끝남
     };
   };
   for (const [id, goneNote, times] of [
-    [EV_OPEN, '공개가 끝난 일정입니다. 다른 설명회·간담회·행사는 공지사항에서 보실 수 있습니다.', [BEFORE_APPLY_END, AFTER_APPLY_END, AFTER_EVENT_END]],
+    [EV_OPEN, '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 보실 수 있습니다.', [BEFORE_APPLY_END, AFTER_APPLY_END, AFTER_EVENT_END]],
     [EV_BARE, '공개가 끝난 일정입니다.', [BARE_BEFORE, BARE_CLOSED, BARE_ENDED]],
   ]) {
     const gone = await openEv(`/events/${id}/`, { events: 'empty' });

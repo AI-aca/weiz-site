@@ -41,9 +41,11 @@ interface Props {
   owner?: string | null;
   /** 이 화면의 센터(마감 · 끝난 일정의 "다른 일정" 링크 — post-event.ts eventsListLink). 통합 일정 화면은 null */
   evCenter?: string | null;
+  /** 통합 일정의 대체 주소(/events/view/?id=일정): 글 번호 대신 일정 id 로 안내 글을 찾는다. 공개 센터 이름표({ songdo: '송도센터' }) */
+  eventNames?: Record<string, string>;
 }
 
-const { post, scope, centerName, backHref, reserveHref, built, builtHere, prev = null, next = null, owner = null, evCenter = scope.centerId } = Astro.props;
+const { post, scope, centerName, backHref, reserveHref, built, builtHere, prev = null, next = null, owner = null, evCenter = scope.centerId, eventNames } = Astro.props;
 const builtSet = new Set(built);
 const isEventNotice = post?.template === 'event_notice' && Boolean(post.event_id);
 const event = isEventNotice && post ? await builtPostEvent(post) : null;
@@ -83,11 +85,12 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
   data-event-id={isEventNotice ? post?.event_id : undefined}
   data-event={event ? JSON.stringify(event) : undefined}
   data-ev-center={evCenter ?? undefined}
+  data-event-names={eventNames ? JSON.stringify(eventNames) : undefined}
   aria-busy={post ? undefined : 'true'}
 >
   <header class="post__head">
     <p class="post__meta">
-      {owner && <span class="post__owner" data-owner>{owner}</span>}
+      {(owner || eventNames) && <span class="post__owner" data-owner hidden={!owner}>{owner}</span>}
       <span class="post__category" data-f="category" hidden={!category}>{category}</span>
       <time datetime={post?.published_at ?? undefined} data-f="date">{formatPostDate(post?.published_at)}</time>
       <span class="post__ended" data-f="ended" hidden={!ended}>{ENDED_TAG}</span>
@@ -179,7 +182,7 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
 <PostModal />
 
 <script>
-  import { fetchNeighbors, fetchPost, fetchPostEvent, type Scope } from '../../lib/posts-data';
+  import { fetchEventPost, fetchNeighbors, fetchPost, fetchPostEvent, type Scope } from '../../lib/posts-data';
   import {
     cardLabel,
     formatPostDate,
@@ -249,7 +252,18 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
     // 관리자 미리보기 안에서는 방문자 하단 고정 바(전화 · 예약하기)를 감춘다: 360px 확인 화면에서 관리자 하단 단추 줄과 겹쳐 본문 볼 자리가 좁았다(W-HUB 검수 권고 #4)
     if (preview) document.querySelector<HTMLElement>('[data-bottom-bar]')?.style.setProperty('display', 'none');
     let post: Post | null = preview?.post ?? null;
-    if (!preview) {
+    const eventNames = root.dataset.eventNames ? (JSON.parse(root.dataset.eventNames) as Record<string, string>) : null;
+    if (eventNames && !preview) {
+      // 통합 일정의 대체 주소: 일정 id → 그 안내 글. 감춘 센터의 글은 없는 글로 본다
+      const id = new URLSearchParams(location.search).get('id') ?? '';
+      const found = /^[0-9a-f-]{36}$/i.test(id) ? await fetchEventPost(id) : { ok: true as const, data: null };
+      if (!found.ok) return done(MSG[found.reason]);
+      const { data: p } = found;
+      if (!p || (p.center_id && !eventNames[p.center_id])) return done(MSG.notFound);
+      const loaded = await fetchPost({ type: p.type, centerId: p.center_id }, p.id);
+      if (!loaded.ok) return done(MSG[loaded.reason]);
+      post = loaded.data;
+    } else if (!preview) {
       const no = parsePostNo(new URLSearchParams(location.search).get('no'));
       if (no === null) return done(MSG.notFound);
       // 이 목록의 정적 글이면 정적 주소로(정적 주소가 canonical). 다른 범위의 번호는 아래 조회에서 없는 글이 된다.
@@ -270,13 +284,24 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
       return done(MSG.error);
     }
     const { renderPost, templateSummary } = tpl;
-    const centerName = root.dataset.centerName || null;
+    const centerName = root.dataset.centerName || (post.center_id && eventNames?.[post.center_id]) || null;
+    if (eventNames) {
+      const owner = root.querySelector<HTMLElement>('[data-owner]')!;
+      owner.textContent = centerName ?? '통합';
+      owner.hidden = false;
+      if (post.center_id) {
+        root.dataset.reserveHref = `/reserve/?center=${post.center_id}&type=test`;
+        root.querySelector('.post__cta a')!.setAttribute('href', root.dataset.reserveHref);
+        const { reserveAt } = await import('../../lib/post-event-box');
+        reserveAt(post.center_id);
+      }
+    }
 
     const date = f('date');
     date.textContent = formatPostDate(post.published_at);
     if (post.published_at) date.setAttribute('datetime', post.published_at);
     f('title').textContent = post.title;
-    document.title = postDocTitle(post.title, root.dataset.centerName || null);
+    document.title = postDocTitle(post.title, centerName);
     // 본문 · 요약이 모두 비면 빌드 때 넣은 대체 설명("센터 이름 + 공지사항", 통합은 "공지사항")을 그대로 둔다(정적 글과 같음, docs/07)
     const description = postDescription({ ...post, summary: templateSummary(post, centerName) });
     if (description) document.querySelector('meta[name="description"]')?.setAttribute('content', description);
@@ -345,6 +370,8 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
     if (preview) return;
     // 방문자 열람 집계(Item 156 — 대체 주소로 연 공개 글). 미리보기는 위에서 끝났다. 조회수는 이 화면에 보이지 않는다.
     countView(post.id);
+    // 통합 일정 화면에는 이전 · 다음 글이 없다(정적 /events/{id}/ 와 같음)
+    if (eventNames) return;
 
     const { prev, next } = await fetchNeighbors(post);
     const link = (name: 'prev' | 'next', p: PostSummary | null) => {
