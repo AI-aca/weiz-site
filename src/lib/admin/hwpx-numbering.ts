@@ -1,5 +1,6 @@
 /**
  * .hwpx 문단 머리(자동 번호 · 글머리표 · 개요) 읽기 — hwp-extract.ts 가 문단마다 부른다. 브라우저 전역 · 외부 라이브러리 없음.
+ * 세는 일(HwpxNumbering)은 .hwp 도 같이 쓴다 — 그쪽 표는 hwp5-head.ts 가 같은 모양으로 바꿔 준다.
  *
  * 한글은 번호를 글자로 저장하지 않고 "이 문단은 이 번호 모양의 몇 단계"만 적어 둔다. 그래서 차례로 세어 글자로 되살린다.
  *
@@ -30,9 +31,12 @@ export interface ParaHead {
   mark: string;
   /** 글자가 하나도 없던 문단이면 부른다(번호 문단만) */
   blank?: () => void;
+  /** 글머리표 글자를 실제로 적을 때 부른다(적지 않은 빈 문단은 알리지 않게) */
+  written?: () => void;
 }
 
-export type HeadIssue = 'number' | 'bullet' | 'doubt';
+/** number 번호를 적지 못함 · bullet 글머리표를 "-"로 적음 · doubt 번호가 다를 수 있음 · check 체크 글머리표의 상태를 모름 · base ID 의 시작 값을 확인하지 못함(.hwp) */
+export type HeadIssue = 'number' | 'bullet' | 'doubt' | 'check' | 'base';
 
 interface HeadLevel {
   start: number | null;
@@ -48,6 +52,8 @@ interface BulletDef {
   checkedChar: string;
   image: boolean;
   checkable: boolean;
+  /** 체크 글머리표인데 체크된 상태를 읽을 수 없음(.hwp) */
+  unsure?: boolean;
 }
 interface ParaShape {
   type: string;
@@ -192,6 +198,8 @@ export class HwpxNumbering {
   private readonly lists = new Map<string, Counter>();
   private outline: NumberingDef | null = null;
   private sections = 0;
+  /** 읽은 문단에 쓰인 머리 종류 · 'STYLE'(제목 스타일) */
+  readonly used = new Set<string>();
   private readonly head: HwpxHead;
   private readonly issue: (kind: HeadIssue) => void;
 
@@ -210,6 +218,8 @@ export class HwpxNumbering {
   next(paraPr: string | undefined, style: string | undefined, scope: number): ParaHead {
     const shape = this.head.paras.get(paraPr ?? '0');
     const styled = (style !== undefined && this.head.styles.get(style)) || null;
+    if (styled) this.used.add('STYLE');
+    if (shape) this.used.add(shape.type);
     if (!shape) {
       // 문단 모양을 찾지 못함: 번호가 있었는지 알 수 없다
       if (paraPr !== undefined && paraPr !== '0') this.issue('number');
@@ -224,16 +234,15 @@ export class HwpxNumbering {
       const n = this.count(`n${shape.idRef}`, this.head.numberings.get(shape.idRef) ?? null, shape.level + 1, scope);
       return { heading: styled, list: n.mark ? { level: shape.level, ordered: true } : null, ...n };
     }
-    if (shape.type === 'BULLET') return { heading: styled, list: { level: shape.level, ordered: false }, mark: this.bullet(shape) };
+    if (shape.type === 'BULLET') return { heading: styled, list: { level: shape.level, ordered: false }, ...this.bullet(shape) };
     return styled ? { ...NO_HEAD, heading: styled } : NO_HEAD;
   }
 
-  private bullet(shape: ParaShape): string {
+  private bullet(shape: ParaShape): { mark: string; written?: () => void } {
     const b = this.head.bullets.get(shape.idRef);
     const char = (b && (b.checkable && shape.checked ? b.checkedChar : b.char))?.trim() ?? '';
-    if (b && !b.image && char && !PRIVATE_USE.test(char)) return char;
-    this.issue('bullet');
-    return '-';
+    if (b && !b.image && char && !PRIVATE_USE.test(char)) return b.unsure ? { mark: char, written: () => this.issue('check') } : { mark: char };
+    return { mark: '-', written: () => this.issue('bullet') };
   }
 
   private count(key: string, def: NumberingDef | null, level: number, scope: number): { mark: string; blank?: () => void } {

@@ -157,14 +157,17 @@ export function paraText(pieces: readonly Piece[]): Uint8Array {
   return b;
 }
 
-/** 문단: PARA_HEADER(level) + PARA_TEXT(level+1) + 조종들(level+1 부터) */
-export function para(level: number, pieces: readonly Piece[], ctrls: Uint8Array[] = []): Uint8Array {
-  return concat([rec(TAG.paraHeader, level, new Uint8Array(22)), rec(TAG.paraText, level + 1, paraText(pieces)), ...ctrls]);
+/** 문단: PARA_HEADER(level) + PARA_TEXT(level+1) + 조종들(level+1 부터). as = 문단 모양 ID · 스타일 ID(표 58) */
+export function para(level: number, pieces: readonly Piece[], ctrls: Uint8Array[] = [], as: { shape?: number; style?: number } = {}): Uint8Array {
+  const h = new Uint8Array(22);
+  new DataView(h.buffer).setUint16(8, as.shape ?? 0, true);
+  h[10] = as.style ?? 0;
+  return concat([rec(TAG.paraHeader, level, h), rec(TAG.paraText, level + 1, paraText(pieces)), ...ctrls]);
 }
 export const TBL: Piece = { ext: 11 };
 
 /** 표 조종: CTRL_HEADER 'tbl '(level) → TABLE(level+1) → 칸마다 LIST_HEADER(level+1, 47바이트) + 그 칸 문단(level+1) */
-export function table(level: number, rows: number, cols: number, cells: { row: number; col: number; text: string; colSpan?: number; rowSpan?: number; inner?: Uint8Array }[], opts: { short?: boolean; childParas?: boolean; caption?: string } = {}): Uint8Array {
+export function table(level: number, rows: number, cols: number, cells: { row: number; col: number; text: string; colSpan?: number; rowSpan?: number; inner?: Uint8Array; shape?: number }[], opts: { short?: boolean; childParas?: boolean; caption?: string } = {}): Uint8Array {
   const tb = new Uint8Array(22);
   new DataView(tb.buffer).setUint16(4, rows, true);
   new DataView(tb.buffer).setUint16(6, cols, true);
@@ -188,18 +191,62 @@ export function table(level: number, rows: number, cols: number, cells: { row: n
     v.setUint16(base + 6, c.rowSpan ?? 1, true);
     parts.push(rec(TAG.listHeader, level + 1, lh));
     const pLevel = opts.childParas ? level + 2 : level + 1;
-    parts.push(para(pLevel, c.inner ? [c.text, TBL] : [c.text], c.inner ? [c.inner] : []));
+    parts.push(para(pLevel, c.inner ? [c.text, TBL] : [c.text], c.inner ? [c.inner] : [], { shape: c.shape }));
   }
   return concat(parts);
 }
 
 /** 글상자 조종: CTRL_HEADER 'gso '(level) → SHAPE_COMPONENT(level+1) → LIST_HEADER(level+2) + 문단(level+2) */
-export function textBox(level: number, text: string): Uint8Array {
+export function textBox(level: number, text: string, shape = 0): Uint8Array {
   const lh = new Uint8Array(33);
   new DataView(lh.buffer).setInt32(0, 1, true);
-  return concat([rec(TAG.ctrlHeader, level, u32le(fourcc('gso '))), rec(TAG.shape, level + 1, new Uint8Array(8)), rec(TAG.listHeader, level + 2, lh), para(level + 2, [text])]);
+  return concat([rec(TAG.ctrlHeader, level, u32le(fourcc('gso '))), rec(TAG.shape, level + 1, new Uint8Array(8)), rec(TAG.listHeader, level + 2, lh), para(level + 2, [text], [], { shape })]);
 }
 export const ctrlOnly = (level: number, id: string) => rec(TAG.ctrlHeader, level, u32le(fourcc(id)));
+
+
+// ── DocInfo(문단 모양 · 번호 · 글머리표 · 스타일) — 한컴 "한글 문서 파일 형식 5.0" 표 15 · 38 ~ 48 의 자리 ──
+
+const le = (...items: (readonly [size: 1 | 2 | 4, value: number])[]): Uint8Array => concat(items.map(([size, n]) => u32le(n).slice(0, size)));
+const wstr = (s: string) => concat([le([2, s.length]), le(...Array.from(s, (c) => [2, c.charCodeAt(0)] as const))]);
+/** 문단 머리 정보(표 39). 표의 합계는 8 이지만 항목을 더하면 12 — 둘 다 만든다. attr 의 bit 5 부터는 규격에 뜻이 없다 */
+const headInfo = (attr: number, size: 8 | 12) => le([4, attr], [2, 0], [2, 50], ...(size === 12 ? ([[4, 0xffffffff]] as const) : []));
+
+/** 문단 번호(표 38): levels = 1수준부터 [번호 형식, 시작 번호, 속성]. 모자란 수준은 빈 형식 */
+export function hwpNumbering(levels: readonly (readonly [format: string, start?: number, attr?: number])[], o: { start?: number; info?: 8 | 12; tail?: 'none' | 'starts' | 'ext' } = {}): Uint8Array {
+  const info = o.info ?? 12;
+  const seven = Array.from({ length: 7 }, (_, i) => levels[i] ?? ([''] as const));
+  const tail = o.tail ?? 'ext';
+  return concat([
+    ...seven.flatMap(([format, , attr]) => [headInfo(attr ?? 0b01100, info), wstr(format)]),
+    le([2, o.start ?? 0]),
+    ...(tail === 'none' ? [] : [le(...seven.map(([, start]) => [4, start ?? 1] as const))]),
+    ...(tail === 'ext' ? [...[8, 9, 10].flatMap(() => [headInfo(0, info), wstr('')]), le([4, 1], [4, 1], [4, 1])] : []),
+  ]);
+}
+/** 글머리표(표 42) */
+export const hwpBullet = (char: string, o: { checked?: string; image?: number; info?: 8 | 12 } = {}) =>
+  concat([headInfo(0, o.info ?? 12), le([2, char.charCodeAt(0)], [4, o.image ?? 0], [4, 0], [2, o.checked?.charCodeAt(0) ?? 0])]);
+
+export const HEAD_TYPE = { none: 0, outline: 1, number: 2, bullet: 3 } as const;
+/** paras: [머리 종류, 번호 · 글머리표 ID, 수준(0부터)] — 문단 모양 0 은 늘 머리 없는 문단. styles: 스타일 이름 — 스타일 0 은 늘 "바탕글" */
+export function docInfo(o: { numberings?: Uint8Array[]; bullets?: Uint8Array[]; paras?: (readonly [keyof typeof HEAD_TYPE, number, number])[]; styles?: string[]; counts?: boolean } = {}): Uint8Array {
+  const paras = [['none', 0, 0] as const, ...(o.paras ?? [])];
+  const styles = ['바탕글', ...(o.styles ?? [])];
+  const lists: (readonly [tag: number, items: Uint8Array[], index: number])[] = [
+    [0x17, o.numberings ?? [], 11],
+    [0x18, o.bullets ?? [], 12],
+    [0x19, paras.map(([type, ref, level]) => concat([le([4, ((HEAD_TYPE[type] << 23) | (level << 25)) >>> 0]), new Uint8Array(24), le([2, 0], [2, ref]), new Uint8Array(22)])), 13],
+    [0x1a, styles.map((name, i) => concat([wstr(name), wstr(''), le([1, 0], [1, i], [2, 1042], [2, 0], [2, 0])])), 14],
+  ];
+  const map = new Uint8Array(72);
+  for (const [, items, k] of lists) new DataView(map.buffer).setUint32(k * 4, items.length + (o.counts === false ? 1 : 0), true);
+  return concat([rec(0x10, 0, new Uint8Array(26)), rec(0x11, 0, map), ...lists.flatMap(([tag, items]) => items.map((x) => rec(tag, 1, x)))]);
+}
+/** 구역의 첫 문단에 드는 구역 정의(표 129 — 번호 문단 모양 ID) · 글 속 자동 번호(표 142 · 143: 종류 3 그림 · 4 표 · 5 수식) */
+export const sectionDef = (level: number, outline: number) => rec(TAG.ctrlHeader, level, le([4, fourcc('secd')], [4, 0], [2, 1134], [2, 0], [2, 0], [4, 8000], [2, outline], [2, 0], [2, 0], [2, 0], [2, 0], [2, 0]));
+export const autoNumber = (level: number, kind: number, shape: number, n: number, [before, after] = ['', '']) =>
+  rec(TAG.ctrlHeader, level, le([4, fourcc('atno')], [4, kind | (shape << 4)], [2, n], [2, 0], [2, before.charCodeAt(0) || 0], [2, after.charCodeAt(0) || 0]));
 
 /** 실제 한글 파일 꼴: raw deflate + CRC32 + 원래 크기 */
 export function hwpDeflate(data: Uint8Array, trailer = true): Uint8Array {
@@ -331,12 +378,13 @@ export function buildCfb(top: CfbNode[]): Uint8Array {
   return concat([header, sectors]);
 }
 
-export function hwp(sections: Uint8Array[], opts: { props?: number; trailer?: boolean; header?: Uint8Array; extra?: CfbNode[]; storage?: string } = {}): Uint8Array {
+export function hwp(sections: Uint8Array[], opts: { props?: number; trailer?: boolean; header?: Uint8Array; extra?: CfbNode[]; storage?: string; info?: Uint8Array | null } = {}): Uint8Array {
+  const info = opts.info === undefined ? docInfo() : opts.info;
   const props = opts.props ?? 1;
   const compressed = (props & 1) === 1;
   return buildCfb([
     { name: 'FileHeader', data: opts.header ?? fileHeader(props) },
-    { name: 'DocInfo', data: compressed ? hwpDeflate(new Uint8Array(4), opts.trailer) : new Uint8Array(4) },
+    ...(info ? [{ name: 'DocInfo', data: compressed ? hwpDeflate(info, opts.trailer) : info }] : []),
     { name: opts.storage ?? 'BodyText', kids: sections.map((s, i) => ({ name: `Section${i}`, data: compressed ? hwpDeflate(s, opts.trailer) : s })) },
     ...(opts.extra ?? []),
   ]);
