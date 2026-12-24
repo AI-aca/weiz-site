@@ -49,7 +49,7 @@ const ROWS = [
 const results = [];
 /** 혼자 돌리기: EDITOR_ONLY=정규식 이면 이름이 맞는 시나리오만(CI 는 쓰지 않음) */
 const ONLY = process.env.EDITOR_ONLY ? new RegExp(process.env.EDITOR_ONLY) : null;
-/** CI 조각: EDITOR_SHARD=1/2 · 2/2 이면 그 조각 묶음만(editor-shard.mjs). 값이 없으면 전체 */
+/** CI 조각: EDITOR_SHARD=1/3 ~ 3/3 이면 그 조각 묶음만(editor-shard.mjs). 값이 없으면 전체 */
 const SHARD = parseShard(process.env.EDITOR_SHARD);
 /** 목록만: EDITOR_LIST=1 이면 시나리오를 돌리지 않고 "· [묶음] 이름" 만 찍는다(조각 나눔 확인용) */
 const LIST = process.env.EDITOR_LIST === '1';
