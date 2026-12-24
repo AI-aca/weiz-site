@@ -1,0 +1,28 @@
+---
+/** 안내 글 없는 일정의 대체 주소(/{center}/notices/event/?id=일정): 마지막 빌드 뒤 등록돼 정적 화면이 아직 없는 일정을 브라우저가 읽어 그린다. */
+import type { GetStaticPaths } from 'astro';
+import CenterSubPage from '../../../../components/center/CenterSubPage.astro';
+import EventDetail from '../../../../components/hub/EventDetail.astro';
+import { centerStaticPaths } from '../../../../components/center/lib/paths';
+import { getCenters, type Center } from '../../../../lib/centers';
+
+export const getStaticPaths = (() => centerStaticPaths()) satisfies GetStaticPaths;
+
+interface Props {
+  center: Center;
+}
+
+const { center } = Astro.props;
+---
+
+<CenterSubPage center={center} pageTitle="공지사항" description={`${center.name} 공지사항`} chip="notice" seo={{ index: false }}>
+  <div class="event-page">
+    <EventDetail centers={await getCenters()} center={center.id} />
+  </div>
+</CenterSubPage>
+
+<style>
+  .event-page {
+    padding-top: 32px;
+  }
+</style>

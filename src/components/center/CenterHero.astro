@@ -21,7 +21,7 @@ import { BRAND } from '../../lib/site';
 import { centerResultsLabel } from '../../lib/scope-label';
 import { centerImage } from '../../lib/images';
 import type { BoardCell } from '../../lib/results';
-import { EVENTS_LIST_LABEL, EVENTS_LIST_TITLE, eventsListHref, EVENT_KIND_LABEL, RESERVE_LABEL, canApply, eventReserveHref, eventWhen, type PostEvent } from '../../lib/post-event';
+import { CENTER_LIST_LABEL, eventsListLink, EVENT_KIND_LABEL, RESERVE_LABEL, canApply, eventReserveHref, eventWhen, type PostEvent } from '../../lib/post-event';
 import { heroEventLabel, heroEventUntil, heroNoticeRoom, pickHeroNotices } from '../../lib/hero-slides';
 import { hubScopeLabel } from '../../lib/scope-label';
 import { getCenters } from '../../lib/centers';
@@ -125,19 +125,19 @@ const count = others + notices.length;
           until={heroEventUntil(event)}
         >
           <Fragment slot="actions">
-            {/* 신청 중이면 [참석 예약] 옆에 일정 전체 화면(이 센터로 거른 목록)으로 가는 보조 단추 — 일정이 있는 센터에서도 한 번에 보이게(다듬기 8차 5, 이름은 구역 머리 "전체 보기"와 같은 꼴) */}
+            {/* 신청 중이면 [참석 예약] 옆에 이 센터 공지사항 목록으로 가는 보조 단추 — 이름은 구역 머리 "전체 보기"와 같은 꼴. 통합 일정표로는 가지 않는다(원장님 결정 2026-12-24) */}
             {canApply(event, now) ? (
               <>
                 <Button href={eventReserveHref(event)} size="lg">
                   {RESERVE_LABEL}
                 </Button>
-                <Button href={eventsListHref(center.id)} variant="on-dark" size="lg" aria-label={`${EVENTS_LIST_TITLE} 전체 보기`}>
-                  일정 전체 보기
+                <Button href={eventsListLink(center.id).href} variant="on-dark" size="lg" aria-label={CENTER_LIST_LABEL}>
+                  전체 보기
                 </Button>
               </>
             ) : (
-              <Button href={eventsListHref(center.id)} size="lg">
-                {EVENTS_LIST_LABEL}
+              <Button href={eventsListLink(center.id).href} size="lg">
+                {CENTER_LIST_LABEL}
               </Button>
             )}
           </Fragment>

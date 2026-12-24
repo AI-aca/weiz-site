@@ -1,0 +1,55 @@
+---
+/**
+ * 안내 글이 없는 일정의 센터 안 화면(/{center}/notices/event/{일정 id}/) — 센터 공지사항 목록의 카드가 여는 곳(lib/event-cards.ts).
+ * 센터에서 들어온 사람이 통합 화면(/events/{id}/)으로 나가지 않게 센터 머리 · 메뉴 안에서 같은 일정 상자를 보인다(원장님 결정 2026-12-24).
+ * 검색 주소(canonical)는 통합 상세 하나로 둔다 — 통합 일정은 센터마다 같은 화면이 생기므로.
+ */
+import type { GetStaticPaths } from 'astro';
+import CenterSubPage from '../../../../components/center/CenterSubPage.astro';
+import EventDetail from '../../../../components/hub/EventDetail.astro';
+import EventFonts from '../../../../components/hub/EventFonts.astro';
+import { getBuiltEvents } from '../../../../components/hub/events-build';
+import { formatEventDate, type EventRow } from '../../../../components/hub/hub-data';
+import { getCenters, type Center } from '../../../../lib/centers';
+import { postDocTitle } from '../../../../lib/posts';
+import { builtBareEvents } from '../../../../lib/posts-build';
+import { EVENT_KIND_LABEL, plainWhen } from '../../../../lib/post-event';
+
+export const getStaticPaths = (async () => {
+  const [centers, events] = await Promise.all([getCenters(), getBuiltEvents()]);
+  const pages = await Promise.all(
+    centers.map(async (center) => {
+      const bare = new Set((await builtBareEvents(center.id)).map((e) => e.id));
+      return events.filter((e) => bare.has(e.id)).map((event) => ({ params: { center: center.id, id: event.id }, props: { center, event } }));
+    }),
+  );
+  return pages.flat();
+}) satisfies GetStaticPaths;
+
+interface Props {
+  center: Center;
+  event: EventRow;
+}
+
+const { center, event } = Astro.props;
+---
+
+<CenterSubPage
+  center={center}
+  pageTitle={event.title}
+  fullTitle={postDocTitle(event.title, center.name)}
+  description={`${center.name} ${EVENT_KIND_LABEL[event.kind]} · ${plainWhen(formatEventDate(event.event_at, event.ends_at))}`}
+  chip="notice"
+  seo={{ canonical: `/events/${event.id}/` }}
+>
+  <EventFonts slot="head" event={event} />
+  <div class="event-page">
+    <EventDetail centers={await getCenters()} event={event} center={center.id} />
+  </div>
+</CenterSubPage>
+
+<style>
+  .event-page {
+    padding-top: 32px;
+  }
+</style>
