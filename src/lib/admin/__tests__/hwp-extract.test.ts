@@ -426,5 +426,5 @@ test('순수성: hwp-extract.ts 에 브라우저 전역 · node: import · 외�
   assert.doesNotMatch(code, /\bfrom\s+['"]node:/);
   assert.doesNotMatch(code, /\bwindow\b|\blocalStorage\b|\bfetch\s*\(|\bsupabase\b/i);
   const imports = [...code.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);
-  assert.deepEqual(imports, ['./doc-extract.ts']);
+  assert.deepEqual(imports, ['./doc-extract.ts', './hwpx-numbering.ts']);
 });

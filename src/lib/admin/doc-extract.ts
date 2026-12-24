@@ -78,7 +78,8 @@ export type DocHeadingLevel = 1 | 2 | 3;
 export type DocBlock =
   | { type: 'heading'; level: DocHeadingLevel; text: string }
   | { type: 'paragraph'; text: string }
-  | { type: 'list_item'; text: string; level: number; ordered: boolean }
+  /** mark: 되살린 번호 · 글머리표 글자(한글 .hwpx — hwpx-numbering.ts). 없으면 "1." · "-" 로 적는다 */
+  | { type: 'list_item'; text: string; level: number; ordered: boolean; mark?: string }
   | { type: 'table'; rows: string[][] };
 
 export interface DocExtractStats {
@@ -575,7 +576,7 @@ function attrVal(node: XmlNode | null, name = 'val'): string | undefined {
 
 // ── styles.xml · numbering.xml 파싱 ──────────────────
 
-function headingLevelFromName(raw: string): DocHeadingLevel | null {
+export function headingLevelFromName(raw: string): DocHeadingLevel | null {
   const s = raw.trim().toLowerCase();
   if (!s) return null;
   if (s === 'title' || s === '제목' || /^heading\s*1$/.test(s) || /^제목\s*1$/.test(s)) return 1;
@@ -904,7 +905,7 @@ export function serializeBlocks(blocks: readonly DocBlock[]): string {
       while (j < blocks.length && blocks[j].type === 'list_item') {
         const item = blocks[j] as Extract<DocBlock, { type: 'list_item' }>;
         const indent = '  '.repeat(Math.min(item.level, 3));
-        const marker = item.ordered ? '1. ' : '- ';
+        const marker = item.mark ? `${item.mark} ` : item.ordered ? '1. ' : '- ';
         lines.push(`${indent}${marker}${item.text}`);
         j++;
       }

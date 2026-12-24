@@ -501,6 +501,9 @@ test('한글 · 워드 자료 카드: 그림 줄이 이미 말한 "문서당 3�
   const R = MF_TEXT as unknown as Record<string, string>;
   assert.ok(F.docImagesMore && !F.docImagesMore.includes('문서당'), F.docImagesMore);
   assert.ok(R.hwpSkipPics && !R.hwpSkipPics.includes('그림'), R.hwpSkipPics);
+  // .hwpx 는 번호 · 글머리표 · 제목을 읽는다 — 낡은 안내를 보이지 않는다
+  for (const s of [R.hwpxSkip, R.hwpxSkipPics]) assert.doesNotMatch(s ?? '자동 번호', /자동 번호|글머리표|제목/);
+  assert.ok(!R.hwpxSkipPics.includes('그림'), R.hwpxSkipPics);
 });
 
 test('③ 빠진 칸 (필수)/(선택)은 글 만들기 화면 · 검사와 같은 규칙: 설명회는 날짜 · 시작 시각만 필수, 장소 · 대상은 선택 · 상자 안내도 섞임으로(PR #321 채점 D1)', () => {
