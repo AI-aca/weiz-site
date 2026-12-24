@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { HWP_WARNING_TEXT, extractHwp, type HwpExtractResult } from '../hwp-extract.ts';
 import { toneCheck } from '../../tone.ts';
-import { TBL, autoNumber, concat, docInfo, hwp, hwpBullet, hwpNumbering, para, sectionDef, table, textBox } from './hwp-fixtures.ts';
+import { TAG, TBL, autoNumber, concat, docInfo, hwp, hwpBullet, hwpNumbering, para, paraText, rec, sectionDef, table, textBox } from './hwp-fixtures.ts';
 
 type Ok = Extract<HwpExtractResult, { ok: true }>;
 async function read(sections: Uint8Array[], info: Uint8Array | null): Promise<Ok> {
@@ -116,6 +116,66 @@ test('.hwp ID 가 1 부터인지 · 0 부터인지 파일 안에서 뒷받침되
   assert.deepEqual([zero.text, zero.warnings], ['[가짜] 하나', [UNREAD, MISSING]], 'ID 0 은 없는 번호');
   // 번호를 쓰지 않은 문서는 알리지 않는다
   assert.deepEqual((await read([p(0, '보통')], docInfo({ numberings: two, paras: [['number', 1, 0]] }))).warnings, []);
+});
+
+test('.hwp 스타일의 문단 모양 · 다음 스타일 · 글머리표 ID 의 시작 값도 뒷받침되지 않으면 알린다', async () => {
+  const numbered = { numberings: [hwpNumbering([['^1.']])], paras: [['number', 1, 0]] as const, styles: ['본문'] };
+  const titled = { styles: ['제목'] };
+  const bullets = [hwpBullet('○'), hwpBullet('■')];
+  const cases: [string, Parameters<typeof docInfo>[0], Uint8Array, string, string[]][] = [
+    ['스타일의 문단 모양이 0 부터', { ...numbered, paras: [...numbered.paras], styleRefs: [[0, 0], [1, 1]] }, p(1, '글'), '1. [가짜] 글', []],
+    ['스타일의 문단 모양에 0 이 없음', { ...numbered, paras: [...numbered.paras], styleRefs: [[0, 1], [1, 1]] }, p(1, '글'), '1. [가짜] 글', [BASE]],
+    ['스타일의 문단 모양이 개수를 넘음', { ...numbered, paras: [...numbered.paras], styleRefs: [[0, 0], [1, 2]] }, p(1, '글'), '1. [가짜] 글', [BASE]],
+    ['다음 스타일이 0 부터', { ...titled, styleRefs: [[0, 0], [1, 0]] }, p(0, '글', 1), '# [가짜] 글', []],
+    ['다음 스타일에 0 이 없음', { ...titled, styleRefs: [[1, 0], [1, 0]] }, p(0, '글', 1), '# [가짜] 글', [BASE]],
+    ['다음 스타일이 개수를 넘음', { ...titled, styleRefs: [[0, 0], [2, 0]] }, p(0, '글', 1), '# [가짜] 글', [BASE]],
+    ['마지막 글머리표까지 쓰임', { bullets, paras: [['bullet', 1, 0], ['bullet', 2, 0]] }, p(1, '글'), '○ [가짜] 글', []],
+    ['첫 글머리표만 쓰임', { bullets, paras: [['bullet', 1, 0]] }, p(1, '글'), '○ [가짜] 글', [BASE]],
+  ];
+  for (const [name, o, body, text, want] of cases) {
+    const r = await read([body], docInfo(o));
+    assert.deepEqual([r.text, r.warnings], [text, want], name);
+  }
+});
+
+test('.hwp 번호 형식에 조종 글자가 섞이면 자리를 잘못 읽은 것이라 번호를 적지 않는다', async () => {
+  for (const format of ['^1\u0001.', '\u001f^1.']) {
+    const r = await read([p(1, '글')], docInfo({ numberings: [hwpNumbering([[format]])], paras: [['number', 1, 0]] }));
+    assert.deepEqual([r.text, r.warnings], ['[가짜] 글', [UNREAD, MISSING]], JSON.stringify(format));
+  }
+});
+
+test('.hwp 시작 번호가 0 이면 알리고, 여섯 자리를 넘으면 적지 않는다(PR 369 채점 −0.5)', async () => {
+  for (const [start, text, want] of [[1, '1. [가짜] 글', []], [0, '0. [가짜] 글', [DOUBT]], [999_999, '999999. [가짜] 글', []], [1_000_000, '[가짜] 글', [UNREAD, MISSING]], [0xffffffff, '[가짜] 글', [UNREAD, MISSING]]] as const) {
+    const r = await read([p(1, '글')], docInfo({ numberings: [hwpNumbering([['^1.', start]])], paras: [['number', 1, 0]] }));
+    assert.deepEqual([r.text, r.warnings], [text, want], String(start));
+  }
+});
+
+test('.hwp 짧게 잘린 문단 헤더 · 문단 모양 0번은 글만 읽고 알린다(PR 369 채점 −0.5)', async () => {
+  const info = docInfo({ numberings: [hwpNumbering([['^1.']])], paras: [['number', 1, 0]] });
+  const text = rec(TAG.paraText, 1, paraText(['[가짜] 글']));
+  for (const [size, want] of [[10, [UNREAD, MISSING]], [11, []]] as const) {
+    const r = await read([concat([rec(TAG.paraHeader, 0, new Uint8Array(size)), text])], info);
+    assert.deepEqual([r.text, r.warnings], ['[가짜] 글', want], `문단 헤더 ${size}바이트`);
+  }
+  for (const [size, want] of [[31, [UNREAD, MISSING]], [32, []]] as const) {
+    const r = await read([p(0, '글')], rec(0x19, 1, new Uint8Array(size)));
+    assert.deepEqual([r.text, r.warnings], ['[가짜] 글', want], `문단 모양 ${size}바이트`);
+  }
+});
+
+test('.hwp 번호 형식이 100자를 넘으면 적지 않는다 — 65,000자 형식 × 번호 문단 60,000개도 시간 상한에 걸리지 않고 읽는다(PR 369 채점 −0.5)', async () => {
+  const info = (format: string) => docInfo({ numberings: [hwpNumbering([[format]])], paras: [['number', 1, 0]] });
+  const at = async (format: string) => {
+    const r = await read([p(1, '글')], info(format));
+    return [r.text, r.warnings];
+  };
+  assert.deepEqual(await at(`${'가'.repeat(98)}^1`), [`${'가'.repeat(98)}1 [가짜] 글`, []]);
+  assert.deepEqual(await at(`${'가'.repeat(99)}^1`), ['[가짜] 글', [UNREAD, MISSING]]);
+  const many = await read([concat(Array.from({ length: 60_000 }, () => p(1, '글')))], info(`${'가'.repeat(65_000)}^1`));
+  assert.equal(many.stats.paragraphCount, 60_000);
+  assert.deepEqual(many.warnings.slice(0, 2), [UNREAD, MISSING]);
 });
 
 test('.hwp 문단 모양을 읽지 못하면(DocInfo 없음 · 깨짐 · 빈 것 · 없는 ID) 글자만 읽고 알린다', async () => {

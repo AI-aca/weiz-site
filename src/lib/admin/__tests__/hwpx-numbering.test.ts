@@ -179,6 +179,25 @@ test('맞는지 확인하지 못한 번호는 알린다: 글자 없는 번호 �
   assert.deepEqual(starts.warnings, [DOUBT]);
 });
 
+test('시작 번호 0 은 알리고, 여섯 자리를 넘으면 적지 않는다 · 100자를 넘는 번호 형식 · 글머리표와 모르는 머리 종류 · 없는 문단 모양 0번도 알린다(PR 369 채점)', async () => {
+  const one = async (header: string, para = 1) => {
+    const r = await read([sec(hpAs(para, t('[가짜] 글')))], header);
+    return [r.text, r.warnings];
+  };
+  const num = (format: string, start = 1, type = 'NUMBER') => headerXml({ numberings: [numbering(1, 0, [['DIGIT', format, start]])], paras: [[1, type, 1, 0]] });
+  assert.deepEqual(await one(num('^1.', 0)), ['0. [가짜] 글', [DOUBT]]);
+  assert.deepEqual(await one(num('^1.', 999_999)), ['999999. [가짜] 글', []]);
+  for (const start of [1_000_000, 0xffffffff, -1]) assert.deepEqual(await one(num('^1.', start)), ['[가짜] 글', [UNREAD]], String(start));
+  assert.deepEqual(await one(num(`${'가'.repeat(98)}^1`)), [`${'가'.repeat(98)}1 [가짜] 글`, []]);
+  assert.deepEqual(await one(num(`${'가'.repeat(99)}^1`)), ['[가짜] 글', [UNREAD]]);
+  // 형식은 짧아도 채운 글이 길면 적지 않는다
+  assert.deepEqual(await one(num('^1'.repeat(50), 100_000)), ['[가짜] 글', [UNREAD]]);
+  const dot = (char: string) => headerXml({ bullets: [bullet(1, char)], paras: [[1, 'BULLET', 1, 0]] });
+  assert.deepEqual(await one(dot('○'.repeat(101))), ['- [가짜] 글', [BULLET]]);
+  assert.deepEqual(await one(num('^1.', 1, 'SOMETHING')), ['[가짜] 글', [UNREAD]]);
+  assert.deepEqual(await one(num('^1.').replace('<hh:paraPr id="0"', '<hh:paraPr id="7"'), 0), ['[가짜] 글', [UNREAD]]);
+});
+
 test('글자 없이 표 · 글상자 · 그림만 든 번호 · 개요 문단: 번호를 그 앞에 적고 견주어 보라고 알린다(PR 360 채점 −3)', async () => {
   const header = headerXml({ numberings: [KOREAN], bullets: [bullet(1, '○')], paras: [[1, 'NUMBER', 1, 0], [2, 'OUTLINE', 0, 0], [3, 'BULLET', 1, 0]] });
   const table = tbl(1, 1, [tcOf(0, 0, hp(t('[가짜] 칸')))]);
