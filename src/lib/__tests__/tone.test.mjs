@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as tone from '../tone.ts';
-import { measureGrowth } from './linear-time.mjs';
+import { cpuGrowth } from './linear-time.mjs';
 import { aiTextCheck } from '../ai-guard.ts';
 
 const {
@@ -495,8 +495,9 @@ test('숨은 글자: stripToneHidden 이 지우는 글자 = ai-guard 가 "보이
 // ── 성능(최악 입력) ─────────────────────────────────────
 
 // "0.1초 안" 같은 절대 시간은 느린 실행기에서 뜻이 달라진다 → 글 길이 비(선형) + 같은 실행에서 잰 글자 훑기의 배수(linear-time.mjs)
-// 훑기의 배수: 이 PC 에서 가장 비싼 글이 2.4 · GitHub 3.4(2026-12-24). 여섯 배 느려지면 떨어지고 다섯 배는 통과한다(이 PC, PR 362 채점)
-const growth = (fn, make, n) => measureGrowth(fn, make, { n, reps: 2, budget: 9 });
+// 벽시계의 비는 CPU 를 다 쓰는 실행기에서 기준을 넘었다(PR 362 채점) → 이 스레드의 CPU 시간으로 잰다
+// 훑기의 배수: 이 PC 에서 가장 비싼 글이 1.4 ~ 4.8(CPU 를 다 쓰는 부하에서도 1.9 ~ 4.3, 2026-12-25). toneCheck 를 다섯 · 여섯 번 되풀이하게 하면 떨어진다(9.8 · 14.2)
+const growth = (fn, make, n) => cpuGrowth(fn, make, { n, budget: 9 });
 
 test('성능: 최악 입력 50,000자(같은 걸림 수천 번 · 마침표 없음 · 한 글자 반복 · 공백만)에서 toneCheck · findExaggeration · formatKoDate 가 글 길이에 선형', (t) => {
   const rep = (u, N) => u.repeat(Math.ceil(N / u.length)).slice(0, N);

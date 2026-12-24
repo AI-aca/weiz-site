@@ -67,17 +67,16 @@ export function measureGrowth(fn, make, opts = {}) {
  * 번갈아 재고 가장 빠른 값을 이어서 모은다(measureGrowth 와 같음).
  * @param {() => unknown} base
  * @param {() => unknown} run
- * @param {{ maxRatio: number, reps?: number, rounds?: number, floorMs?: number, budget?: number, yard?: () => unknown }} opts budget: base 와 run 이
- *   같은 코드라 함께 느려지면 비로는 안 보이므로, 바깥 기준 yard(기본은 글자 훑기)의 몇 배 안인지도 본다. 다른 스레드를 거치는 일(압축 풀기)은
- *   바쁜 실행기에서 글자 훑기와 따로 느려지므로 yard 도 같은 꼴의 일로 준다
+ * @param {{ maxRatio: number, reps?: number, rounds?: number, floorMs?: number, budget?: number }} opts budget: base 와 run 이
+ *   같은 코드라 함께 느려지면 비로는 안 보이므로, 바깥 기준(글자 훑기)의 몇 배 안인지도 본다
  * @returns {Promise<{ ok: boolean, ratio: number, cost: number, why: string }>}
  */
-export async function compareTime(base, run, { maxRatio, reps = 2, rounds = 4, floorMs = 1, budget = Infinity, yard = () => scan(RULER) }) {
+export async function compareTime(base, run, { maxRatio, reps = 2, rounds = 4, floorMs = 1, budget = Infinity }) {
   let a = Infinity;
   let b = Infinity;
   let ref = Infinity;
   let last = { ok: false, ratio: Infinity, cost: Infinity, why: '' };
-  if (budget < Infinity) await yard();
+  if (budget < Infinity) scan(RULER);
   // JIT 컴파일을 잰 시간에서 뺀다(먼저 도는 base 만 늦게 재지면 비가 작아 보인다)
   await base();
   await run();
@@ -91,7 +90,7 @@ export async function compareTime(base, run, { maxRatio, reps = 2, rounds = 4, f
       b = Math.min(b, performance.now() - s);
       if (budget < Infinity) {
         s = performance.now();
-        await yard();
+        scan(RULER);
         ref = Math.min(ref, performance.now() - s);
       }
     }
@@ -119,6 +118,72 @@ async function cpuOnce(fn, minMs) {
     used = cpuMs() - s;
   }
   return used / n;
+}
+
+/** CPU 시계의 한 칸(ms): 윈도우 약 16, 리눅스 0 에 가깝다 */
+let tickMs;
+function cpuTick() {
+  if (tickMs !== undefined) return tickMs;
+  tickMs = Infinity;
+  for (let i = 0, last = cpuMs(); i < 4; i++) {
+    let now = last;
+    while (now === last) now = cpuMs();
+    tickMs = Math.min(tickMs, now - last);
+    last = now;
+  }
+  return tickMs;
+}
+
+/** 첫 판에 쓰는 글자 훑기 시간(한 프로세스에 한 번만 잰다) */
+let firstRef;
+
+/**
+ * measureGrowth 와 같은 물음(길이 n · 4n 의 비가 8 미만, 4n 글이 글자 훑기의 budget 배 안)을 벽시계 대신 이 스레드의 CPU 시간으로 본다.
+ * CPU 를 다 쓰는 실행기에서는 짧은 글만 끊기지 않고 재져 벽시계의 비가 9.9 까지 튀었다(PR 362 채점). 동기 함수만 잰다.
+ * CPU 시계는 칸이 굵으므로 칸의 몇 배가 될 때까지 되풀이한 합으로 견준다. 첫 판은 짧게 재고 기준의 3/4 안일 때만 통과(훑기는 한 번 잰 값을 같이 쓴다) — 아니면 셋을 번갈아 두 배씩 더 길게 재어 모은다.
+ * @param {(text: any) => unknown} fn
+ * @param {(n: number) => any} make
+ * @param {{ n: number, budget: number, maxRatio?: number, ceilingMs?: number, rounds?: number, clock?: () => number, tick?: number }} opts
+ * @returns {{ ok: boolean, ratio: number, cost: number, why: string }}
+ */
+export function cpuGrowth(fn, make, { n, budget, maxRatio = 8, ceilingMs = 2000, rounds = 4, clock = cpuMs, tick = cpuTick() }) {
+  const a = make(n);
+  const b = make(n * 4);
+  fn(a);
+  fn(b);
+  scan(RULER);
+  const sums = () => ({ ref: { ms: 0, n: 0 }, a: { ms: 0, n: 0 }, b: { ms: 0, n: 0 } });
+  const add = (sum, f, arg, minMs) => {
+    const s = clock();
+    let used = 0;
+    for (let i = 0; used < minMs && i < 100_000; i++) {
+      f(arg);
+      sum.n += 1;
+      used = clock() - s;
+    }
+    sum.ms += used;
+    return sum.ms / sum.n;
+  };
+  let got = sums();
+  let last;
+  for (let round = 0; round < rounds; round++) {
+    // 첫 판의 짧은 값은 버리고, 둘째 판부터 모은다
+    if (round === 1) got = sums();
+    const minMs = Math.max(10, tick * 3) * 2 ** round;
+    const ref = round === 0 && clock === cpuMs ? (firstRef ??= add(got.ref, scan, RULER, minMs * 4)) : add(got.ref, scan, RULER, minMs);
+    const big = add(got.b, fn, b, minMs);
+    const cost = big / ref;
+    // 아주 빠른 함수는 비가 잡음이라 바닥값(훑기의 1/16)으로 나눈다 — 긴 글이 그 8배도 안 되면 짧은 글은 재지 않아도 된다
+    const floor = ref / 16;
+    const small = big < floor * maxRatio * 0.75 ? 0 : add(got.a, fn, a, minMs);
+    const ratio = big / Math.max(small, floor);
+    const tooSlow = big > ceilingMs;
+    const margin = round === 0 ? 0.75 : 1;
+    const why = `계산 ${n}자 ${small.toFixed(2)}ms · ${n * 4}자 ${big.toFixed(2)}ms · 비 ${ratio.toFixed(2)}(기준 ${maxRatio} 미만, 선형 ≈4 · 제곱 ≈16) · 훑기의 ${cost.toFixed(1)}배(기준 ${budget} 미만)${tooSlow ? ` · 상한 ${ceilingMs}ms 넘음` : ''}`;
+    last = { ok: !tooSlow && ratio < maxRatio * margin && cost < budget * margin, ratio, cost, why };
+    if (last.ok || tooSlow) return last;
+  }
+  return last;
 }
 
 /**

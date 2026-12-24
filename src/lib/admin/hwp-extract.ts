@@ -357,12 +357,19 @@ function hwpxPara(p: XmlNode, out: DocBlock[], ctx: Ctx): void {
   /** 표 · 글상자 · 그림처럼 글자가 아닌 것이 든 문단인가 */
   let object = false;
   const start = out.length;
+  const numberAhead = () => {
+    out.splice(start, 0, { type: 'paragraph', text: head.mark });
+    ctx.heads.add('doubt');
+  };
   const flush = () => {
     const text = normalizeParagraphText(buf.join(''));
     buf = [];
     if (!text) return;
+    // 번호 문단이 표 · 글상자로 시작하면 번호는 그 앞에 적고(글 없는 문단과 같게), 한글이 번호를 그리는 자리는 확인하지 못해 알린다
+    const ahead = first && head.blank !== undefined && head.mark !== '' && out.length > start;
+    if (ahead) numberAhead();
     // 번호 · 제목은 문단의 첫 글 덩어리에만(표 · 글상자 뒤로 이어진 글은 보통 문단)
-    const mark = first ? head.mark : '';
+    const mark = first && !ahead ? head.mark : '';
     if (first && head.heading) out.push({ type: 'heading', level: head.heading, text: `${mark ? `${mark} ` : ''}${text.replace(/\n+/g, ' ')}` });
     else if (first && head.list && mark) out.push({ type: 'list_item', text: text.replace(/\n+/g, ' '), level: head.list.level, ordered: head.list.ordered, mark });
     else out.push({ type: 'paragraph', text });
@@ -414,11 +421,11 @@ function hwpxPara(p: XmlNode, out: DocBlock[], ctx: Ctx): void {
   // 글자가 없던 번호 · 글머리표 문단
   head.blank?.();
   if (!head.mark || !(object || ctx.scope)) return;
-  if (!head.blank) ctx.skipped.add('bullet');
-  else if (object) {
-    out.splice(start, 0, { type: 'paragraph', text: head.mark });
-    ctx.heads.add('doubt');
-  } else ctx.blanks.push(head.mark);
+  if (!head.blank) {
+    // 빈 글머리표 칸은 읽을 내용이 없어 알리지 않는다
+    if (object) ctx.skipped.add('bullet');
+  } else if (object) numberAhead();
+  else ctx.blanks.push(head.mark);
 }
 
 /** 표 캡션의 문단들. 문단 목록(hp:subList)이 없는 꼴은 읽지 못했다고 알린다 */
