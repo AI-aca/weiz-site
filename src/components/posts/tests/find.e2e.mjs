@@ -326,7 +326,7 @@ test('글 목록: 분류 칩으로 걸러 0건 · 찾아서 0건이면 찾기 �
 });
 
 test('찾기 파일: 카드 칸만(본문 · 글 안 사진 목록 · 틀 자료 · 상태 없음) · robots.txt 가 /post-find/ 를 막음', async () => {
-  const allowed = new Set(['id', 'type', 'center_id', 'category', 'title', 'summary', 'cover_url', 'pinned', 'published_at', 'template', 'event_id', 'face', 'table', 'ev']);
+  const allowed = new Set(['id', 'type', 'center_id', 'category', 'title', 'summary', 'cover_url', 'pinned', 'published_at', 'template', 'event_id', 'newsletter_month', 'face', 'table', 'ev']);
   for (const list of ['hub-notice', 'hub-admission', 'songdo-notice', 'songdo-story']) {
     const rows = await (await fetch(`${BASE}/post-find/${list}.json`)).json();
     assert.ok(rows.length > 0, list);
