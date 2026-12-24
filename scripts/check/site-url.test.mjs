@@ -131,6 +131,15 @@ test('빌드 결과: 테스트 주소 빌드는 noindex · Disallow: / · X-Robo
     await write('robots.txt', `User-agent: *\nAllow: /\nDisallow: /admin/\n\nSitemap: ${live}/sitemap.xml\n`);
     await write('_headers', cache);
     assert.deepEqual(await checkDist(dir, live), []);
+    // 검색에서 빼도 되는 쪽은 관리자 · 대체 주소뿐 — 공지 글 하나, 일정 글 하나가 막히면 하나씩 잡는다(예외를 notices/ 전체로 넓히면 여기서 떨어짐)
+    for (const rel of ['songdo/notices/201', 'songdo/notices/event/11111111-0000-4000-8000-000000000001', 'songdo/stories/7', 'events/11111111-0000-4000-8000-000000000001']) {
+      await mkdir(path.join(dir, rel), { recursive: true });
+      await write(`${rel}/index.html`, '<meta name="robots" content="noindex,nofollow">');
+      const blocked = await checkDist(dir, live);
+      assert.equal(blocked.length, 1, `${rel}: ${blocked.join('\n') || '막힌 글을 잡지 못했다'}`);
+      assert.ok(blocked[0].includes(`${rel}/index.html`), blocked[0]);
+      await rm(path.join(dir, rel), { recursive: true });
+    }
     await write('index.html', page(live, TEST_ROBOTS_META));
     await write('robots.txt', TEST_ROBOTS_TXT);
     await write('_headers', `${TEST_HEADERS}\n${cache}`);
