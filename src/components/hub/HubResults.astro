@@ -42,17 +42,15 @@ const ready = cells.length > 0;
 </section>
 
 <script>
-  import { RESULTS_PREPARING, boardFitStyle, readResultTotals, SCOPE_ALL } from '../../lib/results';
-  import { lazySupabase } from '../../lib/lazy-data';
-  import { whenNear } from './hub-data';
-  import { hubBoard, hubBoardHtml, hubBoardKey } from './hub-board';
-  import { shownBoardKey } from '../common/results-board';
+  import { lazySupabase, whenNear } from '../../lib/lazy-data';
 
   const root = document.querySelector<HTMLElement>('[data-hub-results]');
   if (root) {
     whenNear(root, () => {
       return (async () => {
-        const read = await readResultTotals(await lazySupabase(), SCOPE_ALL);
+        // 조회 · 숫자판 코드는 칸이 가까워질 때 조회 도구와 함께 받는다(첫 화면 JS 예산)
+        const [sb, { RESULTS_PREPARING, SCOPE_ALL, boardFitStyle, hubBoard, hubBoardHtml, hubBoardKey, readResultTotals, shownBoardKey }] = await Promise.all([lazySupabase(), import('./hub-board')]);
+        const read = await readResultTotals(sb, SCOPE_ALL);
         // 읽지 못하면 빌드 때 그린 그대로 둔다(회선 끊김에 숫자가 "준비 중"으로 바뀌지 않게).
         if (!read.ok) return;
         const cells = hubBoard(read.data);

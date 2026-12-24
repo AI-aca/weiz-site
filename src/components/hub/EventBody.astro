@@ -33,6 +33,7 @@ const { event, notice, owner, center, centers } = Astro.props;
       built={await builtIds()}
       builtHere={[]}
       owner={owner}
+      ownerHref={center ? `/${center.id}/` : undefined}
       evCenter={null}
     />
   ) : (

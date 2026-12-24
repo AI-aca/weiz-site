@@ -34,48 +34,19 @@
   object-fit: cover;
 }
 
-/* 같은 목록 안 카드 높이를 같게(ui-audit 카드 줄 높이): 글 칸이 종류 24 · 일시 두 줄 44 · 제목 두 줄 52 자리(+ 틈 4 × 2)를 늘 잡고,
-   일시 · 제목은 두 줄, 장소는 한 줄까지만 보인다(줄 높이 px 고정 — 글꼴 차이로 높이가 흔들리지 않게). 통합 메인 · /events/ 모두 장소 줄이 있는 카드가 하나라도 있을 때만
-   장소 한 줄(4 + 24)을 더 잡는다 — 장소가 센터 이름과 같아 빠진 카드(events-pick.ts cardPlace)만 있으면 빈 줄을 남기지 않는다(방문자 화면 점검 2026-12-17 F2) */
+/* 글 칸은 내용만큼만 높다. 한 칸(767 까지)이면 카드마다 높이가 다르고, 두 칸(768 이상)이면 격자가 같은 줄 카드끼리만 높이를 맞춘다
+   — 전에는 장소 · 대상 줄이 있는 카드가 하나라도 있으면 목록의 모든 카드가 그 자리를 비워 두어 360 에서 최대 100px 쯤 비었다(테스트 사이트 점검 2026-12-25).
+   일시 · 제목 · 대상은 두 줄, 장소 · 재원생 안내는 한 줄까지만 보인다(줄 높이 px 고정 — 글꼴 차이로 높이가 흔들리지 않게).
+   통합 메인의 자리 상자(EventList .events__size)가 같은 글자 크기 · 줄 높이 · 여백으로 높이를 잡는다. 여기를 바꾸면 거기도 같이 고친다(hub.e2e 늦은 응답 밀림 시험이 잡는다) */
 .events .events__text {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  min-height: 128px;
 }
 
-/* 대상 줄은 두 줄까지(학년 묶음이 여럿인 "초1~초3, 초5~중1 학부모 및 학생"이 360 에서 잘리지 않게 — PR #250 재채점 고칠 것 #2),
-   재원생 안내는 한 줄. 같은 목록 안 카드 높이를 맞추려고 그 줄이 있는 목록은 두 줄(20px × 2 + 틈 4px) 자리를 잡는다 */
-.events .events__list:has(.events__enrolled-note) .events__text {
-  min-height: 152px;
-}
-
-.events .events__list:has(.events__target) .events__text {
-  min-height: 172px;
-}
-
-.events .events__list:has(.events__target):has(.events__enrolled-note) .events__text {
-  min-height: 196px;
-}
-
-.events .events__list:has(.events__place) .events__text {
-  min-height: 156px;
-}
-
-.events .events__list:has(.events__place):has(.events__enrolled-note) .events__text {
-  min-height: 180px;
-}
-
-.events .events__list:has(.events__place):has(.events__target) .events__text {
-  min-height: 200px;
-}
-
-.events .events__list:has(.events__place):has(.events__target):has(.events__enrolled-note) .events__text {
-  min-height: 224px;
-}
-
+/* 대상 줄은 두 줄까지: 학년 묶음이 여럿인 "초1~초3, 초5~중1 학부모 및 학생"이 360 에서 잘리지 않게(PR #250 재채점 고칠 것 #2) */
 .events .events__meta,
 .events .events__name,
 .events .events__place,
@@ -255,32 +226,9 @@
   font-weight: 700;
 }
 
-/* 768 이상(두 칸): 줄 안 카드끼리만 높이가 같으면 된다(격자 줄이 늘이고, 긴 제목이 든 줄만 늘어남). 두 줄 자리를 늘 잡으면 제목이 한 줄인 카드에서
-   제목(장소)과 점선 사이가 약 60px 비었다(총괄 대조 2026-12-17). 글 칸 최소 높이는 사진만큼만(768~1023 72px 은 사진 칸이 잡음, 1024 이상 112px).
-   늦게 그리는 목록: /events/ 는 빌드 때 같은 마크업으로 먼저 그려 다시 그려도 높이가 같다. 통합 메인은 빌드 때 일정 수만큼 카드 한 장 크기 자리 상자를 둔다
-   (EventList SKEL_CARD_H · .events__skel--card — 767 까지 223 · 768~1023 186 · 1024 이상 207px). 여기 높이를 바꾸면 그 값도 같이 고친다(hub.e2e 늦은 응답 밀림 시험이 잡는다) */
-@media (min-width: 768px) {
-  .events .events__text,
-  .events .events__list:has(.events__target) .events__text,
-  .events .events__list:has(.events__enrolled-note) .events__text,
-  .events .events__list:has(.events__target):has(.events__enrolled-note) .events__text,
-  .events .events__list:has(.events__place) .events__text,
-  .events .events__list:has(.events__place):has(.events__target) .events__text,
-  .events .events__list:has(.events__place):has(.events__enrolled-note) .events__text,
-  .events .events__list:has(.events__place):has(.events__target):has(.events__enrolled-note) .events__text {
-    min-height: 0;
-  }
-}
-
 @media (min-width: 1024px) {
-  .events .events__text,
-  .events .events__list:has(.events__target) .events__text,
-  .events .events__list:has(.events__enrolled-note) .events__text,
-  .events .events__list:has(.events__target):has(.events__enrolled-note) .events__text,
-  .events .events__list:has(.events__place) .events__text,
-  .events .events__list:has(.events__place):has(.events__target) .events__text,
-  .events .events__list:has(.events__place):has(.events__enrolled-note) .events__text,
-  .events .events__list:has(.events__place):has(.events__target):has(.events__enrolled-note) .events__text {
+  /* 사진(112px)만큼은 늘 잡는다 */
+  .events .events__text {
     min-height: 112px;
   }
 

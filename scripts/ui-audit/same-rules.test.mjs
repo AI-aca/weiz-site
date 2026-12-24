@@ -104,6 +104,14 @@ test('설명회 일정 1440: 줄끼리 높이가 달라도(긴 제목 줄만 늘
   assert.deepEqual(checkSame(v).fails, []);
 });
 
+test('설명회 일정 360(한 칸): 카드마다 높이가 달라도(제 내용만큼) 통과, 1440 은 같은 줄이 다르면 실패', () => {
+  const v = sample();
+  v.pages['/@360'].sections[1].cards[0].lineHeights = [[250], [167], [206]];
+  assert.deepEqual(checkSame(v).fails, []);
+  v.pages['/@1440'].sections[1].cards[0].lineHeights = [[250, 206], [206]];
+  assert.equal(checkSame(v).fails.length, 1);
+});
+
 test('센터 메인 일정 한 줄(6-1): 건수 없는 글자는 INTENDED.more 로 통과, 건수가 붙은 옛 글자 · 다른 글자는 실패', () => {
   const line = (text) => ({ ...more, text, where: 'middle', align: 'center' });
   const v = sample();

@@ -58,7 +58,6 @@ const builtSet = new Set(built);
 <PostModal />
 
 <script>
-  import { fetchPostPage } from '../../lib/posts-data';
   import { releaseFontHoldWhenNear } from '../../lib/font-hold';
   import { afterLoadAndPaint } from '../../lib/after-paint';
 
@@ -92,7 +91,7 @@ const builtSet = new Set(built);
     afterLoadAndPaint(() => ('requestIdleCallback' in window ? requestIdleCallback(coversNow(held, 2), { timeout: 1000 }) : setTimeout(coversNow(held, 2), 200)));
   }
   import { readBuilt } from '../posts/built';
-  import { whenNear } from './lib/dom';
+  import { lazySupabase, whenNear } from '../../lib/lazy-data';
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-center-stories]')) {
     const centerId = root.dataset.centerStories ?? '';
@@ -100,8 +99,12 @@ const builtSet = new Set(built);
     const built = readBuilt(root);
     const list = root.querySelector<HTMLElement>('[data-list]')!;
     const refresh = async () => {
-      // 카드 채우기(posts/client.ts)는 칸이 가까워질 때 조회와 함께 받는다(센터 첫 화면 JS 예산 — CenterNotices.astro 와 같음)
-      const [loaded, { fillCard, showEmpty, swapCards }] = await Promise.all([fetchPostPage({ type: 'story', centerId }, 0, limit), import('../posts/client')]);
+      // 조회 코드 · 카드 채우기(posts/client.ts)는 칸이 가까워질 때 조회 도구와 함께 받는다(센터 첫 화면 JS 예산 — CenterNotices.astro 와 같음)
+      void lazySupabase();
+      const [loaded, { fillCard, showEmpty, swapCards }] = await Promise.all([
+        import('../../lib/posts-data').then((m) => m.fetchPostPage({ type: 'story', centerId }, 0, limit)),
+        import('../posts/client'),
+      ]);
       if (!loaded.ok) {
         root.dataset.loaded = loaded.reason; // 조회 끝 표시(시험이 기다림 — CenterResults 와 같음)
         return; // 조회를 못 하면 빌드 때 그린 대로 둔다(0건이었으면 '준비 중입니다' 그대로).
