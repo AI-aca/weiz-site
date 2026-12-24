@@ -126,8 +126,9 @@ function oneLook(items, keys, label, fails) {
  * at: [화면, 선택자] — 그 화면에서 보이는 첫 요소(숨긴 상자의 여백 · 글자를 견주는 무리는 hidden: true). 한 자리도 빠지면 실패(이름이 바뀌었으면 여기를 고친다).
  * want: 서로 같을 뿐 아니라 이 값이어야 함. 잰 값(same.e2e.mjs twinInPage):
  *   h 높이 · radius 둥글기 · fs 글자 · fw 굵기 · lh 줄 높이 · pad 안쪽 여백(위 왼쪽) · pt · pb 위 · 아래 여백 · x 왼쪽 끝 · gap 칸 사이 · below 다음 형제까지의 간격 ·
- *   topSpread 선택자에 걸린 요소들의 위 끝 차이 · text 글자
- * 의도된 차이는 무리에 넣지 않고 까닭을 적는다: 센터 과목 탭 색(남색 구역), 실적판 머리 간격 22 · 34(PR #96 규칙), 좌우로 나뉘는 머리(통합 학습 방식 · 예약 · 오시는 길 1024 이상).
+ *   topSpread 선택자에 걸린 요소들의 위 끝 차이
+ * 의도된 차이는 무리에 넣지 않고 까닭을 적는다: 센터 과목 탭 색(남색 구역), 실적판 머리 간격 22 · 34(PR #96 규칙), 좌우로 나뉘는 머리(통합 학습 방식 · 예약 · 오시는 길 1024 이상),
+ * 교습비 화면 아래 "← 송도센터로"(다른 화면의 줄은 "… 돌아가기" — '돌' 한 글자 때문에 첫 그리기 전에 글꼴 조각 33KB 를 더 받아 db-glyphs 가 막는다).
  */
 export const twins = (eventId) => [
   { label: '과목 탭 단추', keys: ['h', 'fs', 'radius'], want: { h: 48 }, at: [['/', '#curriculum [role="tab"]'], ['/songdo/', '#roadmap [role="tab"]']] },
@@ -159,8 +160,6 @@ export const twins = (eventId) => [
   { label: '입학 절차 단계 제목 위 끝(한 줄로 놓일 때)', keys: ['topSpread'], want: { topSpread: 0 }, wide: true, at: [['/', '.process__list h3']] },
   { label: '입력 칸 둥글기', keys: ['radius'], hidden: true, at: [['/reserve/', '[name="student_name"]'], ['/songdo/notices/231/', '.copylink__input']] },
   { label: '불러오는 중 · 못 찾음 상자', keys: ['pad', 'fs', 'radius'], hidden: true, at: [['/songdo/notices/231/', '.post__state'], [`/events/${eventId}/`, '.detail__missing'], [`/events/${eventId}/`, '.detail__loading']] },
-  // 센터에서 들어온 화면의 "← 송도센터로 돌아가기" 줄(FromCenterBack)과 같은 말 — 그 줄은 앞 화면이 있어야 보여 from-center.e2e 가 본다
-  { label: '센터로 돌아가는 단추 글자', keys: ['text'], want: { text: '← 송도센터로 돌아가기' }, at: [['/songdo/tuition/', '.tuition__back a']] },
 ];
 
 /**

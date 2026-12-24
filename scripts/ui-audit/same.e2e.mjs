@@ -447,7 +447,6 @@ try {
             pad: `${px(cs.paddingTop)} ${px(cs.paddingLeft)}`, pt: px(cs.paddingTop), pb: px(cs.paddingBottom), gap: px(cs.columnGap),
             below: next ? Math.round(next.getBoundingClientRect().top - r.bottom) : null,
             topSpread: Math.round(Math.max(...tops) - Math.min(...tops)),
-            text: (el.textContent ?? '').replace(/\s+/g, ' ').trim(),
           };
         }), want);
         want.forEach(({ sel }, i) => {
