@@ -496,44 +496,44 @@ test('숨은 글자: stripToneHidden 이 지우는 글자 = ai-guard 가 "보이
 
 // "0.1초 안" 같은 절대 시간은 느린 실행기에서 뜻이 달라진다 → 글 길이 비(선형) + 같은 실행에서 잰 글자 훑기의 배수(linear-time.mjs)
 // 벽시계의 비는 CPU 를 다 쓰는 실행기에서 기준을 넘었다(PR 362 채점) → 이 스레드의 CPU 시간으로 잰다
-// 훑기의 배수: 이 PC 에서 가장 비싼 글이 1.4 ~ 4.8(CPU 를 다 쓰는 부하에서도 1.9 ~ 4.3, 2026-12-25). toneCheck 를 다섯 · 여섯 번 되풀이하게 하면 떨어진다(9.8 · 14.2)
-const growth = (fn, make, n) => cpuGrowth(fn, make, { n, budget: 9 });
+// 훑기의 배수: 이 PC 에서 가장 비싼 글이 1.4 ~ 2.0(CPU 를 다 쓰는 부하에서 2.6 ~ 3.1, 2026-12-25). toneCheck 를 다섯 · 여섯 번 되풀이하게 하면 떨어진다(8.3 · 8.9)
+const growth = (fn, make, n) => cpuGrowth(fn, make, { n, budget: 6 });
 
 test('성능: 최악 입력 50,000자(같은 걸림 수천 번 · 마침표 없음 · 한 글자 반복 · 공백만)에서 toneCheck · findExaggeration · formatKoDate 가 글 길이에 선형', (t) => {
   const rep = (u, N) => u.repeat(Math.ceil(N / u.length)).slice(0, N);
-  const inputsOf = (N) => ({
-    '100% 만 번': '100% '.repeat(N / 5),
-    '100% 합격 반복': rep('100% 합격 ', N),
-    '100.0% 반복': rep('100.0% ', N),
-    '백 퍼센트 반복': rep('백 퍼센트 ', N),
-    '마침표 없는 한글': '가'.repeat(N),
-    '띄어 쓴 한글': rep('가나 ', N),
-    '공백만': ' '.repeat(N),
-    '가운데 긴 공백': `가${' '.repeat(N)}가`,
-    '줄바꿈만': '\n'.repeat(N),
-    '마침표만': '.'.repeat(N),
-    '느낌표 반복(걸림 5만 번)': '!'.repeat(N),
-    '해요 쉼표 반복(걸림 수천 번)': rep('해요, ', N),
-    '해요체 문장 반복': rep('배워요. ', N),
-    '따옴표 인용 반복': rep('"왜 떴을까요?"라고 ', N),
-    '따옴표만': '"'.repeat(N),
-    '호칭 반복': rep('아이에게는 ', N),
-    '부탁 어미 반복': rep('확인해 주시기 바랍니다 ', N),
-    '주십시오 반복': rep('확인해 주십시오 ', N),
-    '시 반복': '시'.repeat(N),
-    '하였 반복': rep('하였', N),
-    '원장이 반복': rep('원장이 ', N),
-    '원장 공백': `원장이${' '.repeat(N)}직접`,
-    '아래 표 반복': rep('아래 표를 ', N),
-    '아래 공백': `아래${' '.repeat(N)}표`,
-    '요 반복': '요'.repeat(N),
-    '죠 반복': '죠'.repeat(N),
-    '센터 반복': rep('가짜 센터 ', N),
-    '최상 반복': rep('최상 ', N),
-    '반드시 공백': `반드시${' '.repeat(N)}합격`,
-    '날짜 꼴 + 공백': `2026-05-15T10:30${' '.repeat(N)}x`,
-    '숫자만': '2'.repeat(N),
-  });
+  const inputs = {
+    '100% 만 번': (N) => '100% '.repeat(N / 5),
+    '100% 합격 반복': (N) => rep('100% 합격 ', N),
+    '100.0% 반복': (N) => rep('100.0% ', N),
+    '백 퍼센트 반복': (N) => rep('백 퍼센트 ', N),
+    '마침표 없는 한글': (N) => '가'.repeat(N),
+    '띄어 쓴 한글': (N) => rep('가나 ', N),
+    '공백만': (N) => ' '.repeat(N),
+    '가운데 긴 공백': (N) => `가${' '.repeat(N)}가`,
+    '줄바꿈만': (N) => '\n'.repeat(N),
+    '마침표만': (N) => '.'.repeat(N),
+    '느낌표 반복(걸림 5만 번)': (N) => '!'.repeat(N),
+    '해요 쉼표 반복(걸림 수천 번)': (N) => rep('해요, ', N),
+    '해요체 문장 반복': (N) => rep('배워요. ', N),
+    '따옴표 인용 반복': (N) => rep('"왜 떴을까요?"라고 ', N),
+    '따옴표만': (N) => '"'.repeat(N),
+    '호칭 반복': (N) => rep('아이에게는 ', N),
+    '부탁 어미 반복': (N) => rep('확인해 주시기 바랍니다 ', N),
+    '주십시오 반복': (N) => rep('확인해 주십시오 ', N),
+    '시 반복': (N) => '시'.repeat(N),
+    '하였 반복': (N) => rep('하였', N),
+    '원장이 반복': (N) => rep('원장이 ', N),
+    '원장 공백': (N) => `원장이${' '.repeat(N)}직접`,
+    '아래 표 반복': (N) => rep('아래 표를 ', N),
+    '아래 공백': (N) => `아래${' '.repeat(N)}표`,
+    '요 반복': (N) => '요'.repeat(N),
+    '죠 반복': (N) => '죠'.repeat(N),
+    '센터 반복': (N) => rep('가짜 센터 ', N),
+    '최상 반복': (N) => rep('최상 ', N),
+    '반드시 공백': (N) => `반드시${' '.repeat(N)}합격`,
+    '날짜 꼴 + 공백': (N) => `2026-05-15T10:30${' '.repeat(N)}x`,
+    '숫자만': (N) => '2'.repeat(N),
+  };
   const ctx = { source: 'ai', centerNames: ['송도센터', '가짜센터'], recentClosings: ['끝 문장입니다.'] };
   toneCheck({ body: '워밍업 문장입니다.' }, AIC);
   const slow = [];
@@ -545,9 +545,9 @@ test('성능: 최악 입력 50,000자(같은 걸림 수천 번 · 마침표 없�
     findExaggeration: (s) => findExaggeration(s),
     formatKoDate: (s) => formatKoDate(s, { end: s, now: NOW_2026 }),
   };
-  for (const name of Object.keys(inputsOf(10))) {
+  for (const [name, make] of Object.entries(inputs)) {
     for (const [fn, run] of Object.entries(runs)) {
-      const g = growth(run, (n) => inputsOf(n)[name], 12500);
+      const g = growth(run, make, 12500);
       if (!g.ok) slow.push(`${name} · ${fn}: ${g.why}`);
       if (!(top[fn]?.cost > g.cost)) top[fn] = { cost: g.cost, name };
     }
