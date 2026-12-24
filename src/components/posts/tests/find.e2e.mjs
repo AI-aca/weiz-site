@@ -5,6 +5,7 @@
  * - 화면에 없는 예전 글(목록 21번째 뒤)도 찾는다 · 주소 ?q= (뒤로 가기 · 앞으로 · 공유 주소) · 종류 · 분류 칩과 함께 · 0건 안내 · 건수 role=status
  * - 찾을 때 DB 요청 없음, 찾기 코드 · 파일은 찾을 때만 받음 · 빌드 뒤 새 글도 찾음 · 파일을 못 받으면 화면 카드에서만 + 알림 한 줄
  * - 찾기 파일: 카드 칸만(본문 · 글 안 사진 목록 · 틀 자료 · 상태 없음), robots.txt Disallow /post-find/
+ * - 공지 카드 사진 위 글자(card-over.ts) 시험도 여기 둔다 — 예약 시험 묶음은 GitHub 시간 제한(25분)에 닿아 있다
  *
  * 준비: node scripts/build-fake.mjs
  * 실행: node --test --test-concurrency=1 src/components/posts/tests/find.e2e.mjs
@@ -20,7 +21,7 @@ import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
-import { FAKE_FILES, FAKE_TABLES, LATE_POSTS } from '../../../../verify/fake-data.mjs';
+import { EV_CLOSED, FAKE_FILES, FAKE_TABLES, LATE_POSTS } from '../../../../verify/fake-data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.MODAL_PORT ?? 4397);
@@ -58,8 +59,8 @@ after(async () => {
   server?.kill();
 });
 
-async function open(pathname, width = 360, { findFile = true, extra = [] } = {}) {
-  const data = extra.length ? { ...DATA, posts: [...DATA.posts, ...extra] } : DATA;
+async function open(pathname, width = 360, { findFile = true, extra = [], data: base = DATA } = {}) {
+  const data = extra.length ? { ...base, posts: [...base.posts, ...extra] } : base;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
   const rest = [];
   const finds = [];
@@ -99,7 +100,7 @@ async function open(pathname, width = 360, { findFile = true, extra = [] } = {})
   page.on('request', (r) => {
     if (r.resourceType() === 'script') scripts.push(r.url());
   });
-  await page.goto(BASE + pathname);
+  if (pathname !== 'about:blank') await page.goto(BASE + pathname);
   return { page, context, errors, rest, finds, scripts };
 }
 
@@ -337,4 +338,74 @@ test('찾기 파일: 카드 칸만(본문 · 글 안 사진 목록 · 틀 자료
   }
   const robots = await readFile(path.join(ROOT, 'public', 'robots.txt'), 'utf8');
   assert.match(robots, /^Disallow: \/post-find\/$/m);
+});
+
+/** 카드 사진 위 글자 시험 자료: 최근 공지 3건이 긴 제목 간담회 · 띄어쓰기 없는 영문 설명회 · 소식지가 되게 한다 */
+const OVER_TITLES = {
+  231: '[샘플] 우리 아이 중학교 수학 첫걸음, 초등 고학년부터 차근차근 준비하는 방법과 가정에서 함께 나누는 수학 대화 이야기',
+  232: 'Mathematics&ScienceOpenHouse2099InternationalSongdoCampus',
+  233: '수학대화',
+  221: '[샘플] 우리 센터 소식지',
+};
+const OVER_DATA = {
+  ...FAKE_TABLES,
+  posts: FAKE_TABLES.posts.map((p) => (OVER_TITLES[p.id] ? { ...p, title: OVER_TITLES[p.id], pinned: true, published_at: `2026-11-20T0${[233, 221, 232, 231].indexOf(p.id)}:00:00.000Z` } : { ...p, pinned: false })),
+  events: FAKE_TABLES.events.map((e) => (e.id === EV_CLOSED ? { ...e, target: '초1~초3, 초5~중1 학부모 및 학생 누구나 오실 수 있습니다' } : e)),
+};
+
+test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소식지는 달과 센터 — 센터 첫 화면 · 목록, 320 · 360 · 1280 에서 넘침 없음, 다른 종류는 그대로', async () => {
+  for (const [width, path_] of [[360, '/songdo/'], [320, '/songdo/'], [1280, '/songdo/'], [360, '/songdo/notices/'], [1280, '/songdo/notices/']]) {
+    const label = `${path_} ${width}`;
+    const { page, errors, context } = await open(path_, width, { data: OVER_DATA });
+    await page.addStyleTag({ content: '* { content-visibility: visible !important; }' });
+    const list = page.locator(path_ === '/songdo/' ? '#notice [data-list]' : 'main [data-list]').first();
+    await list.scrollIntoViewIfNeeded();
+    await list.locator('.pcard', { hasText: 'Mathematics' }).first().waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const cards = await list.locator('.pcard').evaluateAll((els) =>
+      els.map((li) => {
+        const t = (s) => { const e = li.querySelector(`[data-slot="${s}"]`); return e && !e.hidden ? e.textContent.replace(/\u00a0/g, ' ').replace(/\u2060/g, '').trim() : null; };
+        const over = li.querySelector('.pcard__over');
+        const out = { title: t('title'), label: t('category'), kind: t('over-kind'), big: t('over-title'), who: t('over-who'), day: t('over-day'), alt: [...li.querySelectorAll('.pcard__media img')].map((i) => i.alt).join('') };
+        if (!over) return out;
+        const box = over.getBoundingClientRect();
+        const r = (s) => li.querySelector(s).getBoundingClientRect();
+        const [k, big, line, day] = [r('.pcard__over-kind'), r('.pcard__over-title'), r('.pcard__over-line'), r('.pcard__over-day')];
+        return { ...out, size: getComputedStyle(li.querySelector('.pcard__over-title')).fontSize, lines: Math.round(big.height / 26.25), apart: big.top - k.bottom, inside: big.right <= box.right && Math.max(big.bottom, line.bottom) <= box.bottom && day.right <= box.right && k.top >= box.top };
+      }),
+    );
+    const by = (title) => cards.find((c) => c.title === title);
+    const long = by(OVER_TITLES[231]);
+    assert.deepEqual([long.kind, long.big, long.who, long.day], ['간담회', OVER_TITLES[231], '[가짜] 중1~중2 학부모', '2099년 5월 15일(금)'], label);
+    const eng = by(OVER_TITLES[232]);
+    assert.deepEqual([eng.kind, eng.big, eng.day], ['설명회', OVER_TITLES[232], '2099년 6월 5일(금)'], label);
+    const nl = by(OVER_TITLES[221]);
+    assert.deepEqual([nl.kind, nl.big, nl.who, nl.day], ['소식지', '2027년 5월', '송도센터', null], label);
+    for (const c of cards.filter((x) => x.kind)) {
+      assert.equal(c.size, '21px', `${label} ${c.title}: 글자 크기를 줄임`);
+      assert.ok(c.inside, `${label} ${c.title}: 사진 칸 밖으로 넘침`);
+      assert.ok(c.lines <= 3 && c.apart >= 2, `${label} ${c.title}: ${c.lines}줄, 종류 표시와 ${c.apart}px`);
+      assert.equal(c.alt, '', `${label}: 사진 alt 가 바뀜`);
+    }
+    if (path_ !== '/songdo/') {
+      assert.equal(by(OVER_TITLES[233]).kind, '행사');
+      const others = cards.filter((c) => ['개강반', '일반 공지'].includes(c.label));
+      assert.ok(others.length > 2 && others.every((c) => c.kind === null), `${label}: 다른 종류 카드에 글자가 얹힘`);
+    }
+    assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `${label}: 가로 넘침`);
+    if (width !== 320) await axe(page, label);
+    assert.deepEqual(errors, [], label);
+    await list.screenshot({ path: path.join(SHOTS, `over-${path_ === '/songdo/' ? 'center' : 'list'}-${width}.png`) });
+    await context.close();
+  }
+});
+
+test('공지 카드 사진 위 글자: 최신 조회가 빌드 때와 같으면 카드를 다시 그리지 않는다', async () => {
+  const { page, context } = await open('about:blank', 360, { data: FAKE_TABLES });
+  await context.addInitScript(() => addEventListener('DOMContentLoaded', () => { for (const li of document.querySelectorAll('.pcard')) li.__built = true; }));
+  await page.goto(`${BASE}/songdo/notices/`);
+  await idle(page, LISTS_SETTLED);
+  const kept = await page.locator('main [data-list] > .pcard:has(.pcard__over)').evaluateAll((els) => els.map((li) => Boolean(li.__built)));
+  assert.ok(kept.length >= 5 && kept.every(Boolean), `다시 그린 카드가 있음: ${kept}`);
+  await context.close();
 });
