@@ -4,7 +4,8 @@
  * - viewport: 확대를 막는 옵션을 넣지 않는다(npm run check 가 강제).
  * - 글꼴 preload 는 첫 화면 제목용 조각(Pretendard Bold k0) 1개만(docs/09 성능 규칙).
  * - 검색·공유 메타(canonical, OG)는 T5 의 <Seo> 를 여기서 한 번 넣는다(모든 공개 페이지가 같은 title·description 을 OG 로 받는다).
- *   noindex 페이지(관리자)에는 넣지 않는다. 404 는 canonical·og:url 을 뺀다.
+ *   관리자(noindex)에는 넣지 않는다. 404 와 글 대체 주소(…/view/, seo.index false)는 canonical·og:url 을 뺀다 —
+ *   막 올린 글을 다음 빌드 전에 공유하면 대체 주소라, 제목 · 기본 그림이라도 보이게 한다.
  * - 페이지별 구조화 데이터(JSON-LD)는 각 페이지가 name="head" 슬롯에 넣는다.
  */
 import '../styles/tokens.css';
@@ -49,11 +50,11 @@ const ogImage = seo.image
     <link rel="icon" href="/icon-512.png" type="image/png" sizes="512x512" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     {
-      !noindex && (
+      Astro.props.noindex !== true && (
         <Seo
           title={title}
           description={description}
-          canonical={isNotFound ? false : seo.canonical}
+          canonical={isNotFound || noindex ? false : seo.canonical}
           image={ogImage.image}
           imageAlt={ogImage.imageAlt}
           imageWidth={ogImage.imageWidth}
