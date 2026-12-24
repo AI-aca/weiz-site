@@ -90,7 +90,9 @@ test('여러 구역의 개요: 시작 번호 0 이면 앞 구역에 이어, 1 �
   const header = headerXml({ numberings: [KOREAN, numbering(2, 1, [['DIGIT', '^1.']])], paras: [[1, 'OUTLINE', 0, 0]] });
   const s = (shape: number) => sec(hp(secPr(shape)) + hpAs(1, t('[가짜]')) + hpAs(1, t('[가짜]')));
   const nums = (r: Ok) => r.blocks.map((b) => (b.type === 'heading' ? b.text.split(' ')[0] : b.type));
-  assert.deepEqual(nums(await read([s(1), s(1)], header)), ['1.', '2.', '3.', '4.']);
+  const joined = await read([s(1), s(1)], header);
+  assert.deepEqual(nums(joined), ['1.', '2.', '3.', '4.']);
+  assert.deepEqual(joined.warnings, [], '시작 번호 0 이면 잇는다고 문서에 있으니 알리지 않는다(PR 360 재채점)');
   assert.deepEqual(nums(await read([s(1), s(2)], header)), ['1.', '2.', '1.', '2.']);
 });
 
@@ -192,6 +194,22 @@ test('글자 없이 표 · 글상자 · 그림만 든 번호 · 개요 문단: �
   assert.deepEqual([show(dot), dot.warnings], [['표'], ['읽지 못한 것: 일부 글머리표.']], '글머리표');
 });
 
+test('표 · 글상자로 시작하고 뒤에 글이 있는 번호 · 개요 문단: 번호를 맨 앞에 두고 알린다(PR 360 재채점)', async () => {
+  const header = headerXml({ numberings: [KOREAN], bullets: [bullet(1, '○')], paras: [[1, 'NUMBER', 1, 0], [2, 'OUTLINE', 0, 0], [3, 'BULLET', 1, 0]] });
+  const table = tbl(1, 1, [tcOf(0, 0, hp(t('[가짜] 칸')))]);
+  const box = `<hp:rect id="1"><hp:drawText>${subList(hp(t('[가짜] 상자')))}</hp:drawText></hp:rect>`;
+  const one = async (para: number, inner: string) => {
+    const r = await read([sec(hp(secPr(1) + t('[가짜] 앞')) + hpAs(para, inner) + hpAs(para, t('[가짜] 다음')))], header);
+    return [r.blocks.slice(1, -1).map((b) => (b.type === 'table' ? '표' : b.type === 'list_item' ? `${b.mark} ${b.text}` : b.type === 'heading' ? `# ${b.text}` : b.text)), r.warnings];
+  };
+  const back = t('[가짜] 뒤글');
+  assert.deepEqual(await one(1, table + back), [['1.', '표', '[가짜] 뒤글'], [DOUBT]], '번호 표');
+  assert.deepEqual(await one(1, box + back), [['1.', '[가짜] 상자', '[가짜] 뒤글'], [DOUBT]], '번호 글상자');
+  assert.deepEqual(await one(2, table + back), [['1.', '표', '# [가짜] 뒤글'], [DOUBT]], '개요 표 — 글은 제목 그대로');
+  assert.deepEqual(await one(1, t('[가짜] 글') + table + back), [['1. [가짜] 글', '표', '[가짜] 뒤글'], []], '글로 시작하면 그대로');
+  assert.deepEqual(await one(3, table + back), [['표', '○ [가짜] 뒤글'], []], '글머리표는 차례가 없어 글 앞에 둔다');
+});
+
 test('순번 칸(빈 번호 문단만 든 표 칸)은 번호를 살리고 알린다 — 한 줄 표도 · 다른 글이 있는 칸의 빈 번호는 "읽지 못한 것"(PR 360 채점 −1)', async () => {
   const header = headerXml({ numberings: [KOREAN], bullets: [bullet(1, '○')], paras: [[1, 'NUMBER', 1, 0], [2, 'BULLET', 1, 0]] });
   const rows = (n: number) => read([sec(hp(tbl(n, 2, Array.from({ length: n }, (_, i) => tcOf(i, 0, hpAs(1, '')) + tcOf(i, 1, hp(t(`[가짜] 줄 ${i}`)))))))], header);
@@ -202,7 +220,7 @@ test('순번 칸(빈 번호 문단만 든 표 칸)은 번호를 살리고 알린
   const mixed = await read([sec(hp(tbl(1, 1, [tcOf(0, 0, hpAs(1, t('[가짜] 글')) + hpAs(1, ''))])))], header);
   assert.deepEqual([mixed.blocks, mixed.warnings], [[{ type: 'table', rows: [['1. [가짜] 글']] }], [UNREAD]]);
   const dots = await read([sec(hp(tbl(1, 2, [tcOf(0, 0, hpAs(2, '')) + tcOf(0, 1, hp(t('[가짜] 글')))])))], header);
-  assert.deepEqual(dots.warnings, ['읽지 못한 것: 일부 글머리표.']);
+  assert.deepEqual([dots.blocks, dots.warnings], [[{ type: 'table', rows: [['[가짜] 글']] }], []], '빈 글머리표 칸은 볼 것이 없어 알리지 않는다(PR 360 재채점)');
 });
 
 test('구역이 바뀐 뒤 이어 센 번호 목록 · 호환 분기(hp:switch) 안에 적힌 문단 머리는 알린다(PR 360 채점 −1)', async () => {

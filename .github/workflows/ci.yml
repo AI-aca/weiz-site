@@ -64,7 +64,9 @@ jobs:
       - &playwright-version
         name: Playwright 판 확인
         id: playwright
-        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "image=${ImageVersion:-none}" >> "$GITHUB_OUTPUT"
       - &playwright-cache
         name: Playwright 브라우저 캐시
         id: playwright-cache
@@ -72,10 +74,24 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
-      # 갈래마다 apt 를 부르므로 저장소 한 곳이 잠깐 막혀도(예: packages.microsoft.com 403, 실행 49326015230) 갈래가 떨어지지 않게 3번까지 다시 한다.
+      # 글꼴 꾸러미(22MB)를 갈래마다 우분투 저장소에서 받다가 저장소가 느린 날 13분(실행 51347489491) · 8분(51126538817)이 걸려 25분 제한에 닿았다.
+      # 받은 .deb 를 캐시에 두고 apt 가 거기서 읽게 한다. 러너 판(image)이 바뀌면 새로 받는다. 캐시는 PR 마다 따로라 PR 의 첫 실행은 그대로 받는다.
+      - &apt-cache
+        name: 글꼴 꾸러미(.deb) 캐시
+        uses: actions/cache@v6
+        with:
+          path: /var/tmp/apt-debs
+          key: apt-debs-${{ runner.os }}-${{ steps.playwright.outputs.image }}-${{ steps.playwright.outputs.version }}
+      # 갈래마다 apt 를 부르므로 저장소가 잠깐 막혀도 갈래가 떨어지지 않게 3번까지 다시 한다.
+      # packages.microsoft.com 은 403 이 이어지면 세 번 다 떨어진다(실행 49326015230 · 50758222812). 우리가 받는 꾸러미는 거기 없으므로 목록에서 뺀다.
       - &playwright-install
         name: Playwright 브라우저 설치(캐시 있으면 시스템 의존성만, 실패하면 3번까지)
         run: |
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm -f
+          mkdir -p /var/tmp/apt-debs/partial
+          echo 'Dir::Cache::archives "/var/tmp/apt-debs";' | sudo tee /etc/apt/apt.conf.d/99apt-debs > /dev/null
+          # 캐시에 담을 수 있게 apt 가 만든 잠금 · 받는 중 폴더(root 전용)를 치우고 주인을 되돌린다
+          trap 'sudo rm -rf /var/tmp/apt-debs/partial /var/tmp/apt-debs/lock; sudo chown -R "$(id -u)" /var/tmp/apt-debs; ls /var/tmp/apt-debs | wc -l' EXIT
           for try in 1 2 3; do
             if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
               npx playwright install-deps chromium && exit 0
@@ -145,6 +161,7 @@ jobs:
       - *npm-ci
       - *playwright-version
       - *playwright-cache
+      - *apt-cache
       - *playwright-install
       - name: verify 자가 시험(가려짐 · 꺾임 · 좁은 폭 머리)
         run: node scripts/quality/record.mjs verify-selftest -- npm run verify:selftest
@@ -168,6 +185,7 @@ jobs:
       - *npm-ci
       - *playwright-version
       - *playwright-cache
+      - *apt-cache
       - *playwright-install
       - name: 빌드
         run: npm run build
@@ -187,6 +205,7 @@ jobs:
       - *npm-ci
       - *playwright-version
       - *playwright-cache
+      - *apt-cache
       - *playwright-install
       - name: 빌드
         run: npm run build
@@ -207,6 +226,7 @@ jobs:
       - *npm-ci
       - *playwright-version
       - *playwright-cache
+      - *apt-cache
       - *playwright-install
       - &build-fake
         name: 가짜 응답 시험용 빌드
@@ -245,6 +265,7 @@ jobs:
       - *npm-ci
       - *playwright-version
       - *playwright-cache
+      - *apt-cache
       - *playwright-install
       - *build-fake
       # 관리자 화면 · 글쓰기 가짜 응답 시험: 가짜 글 빌드의 Supabase 주소로 가는 요청을 Playwright 가 모두 가로채 답한다(로그인·저장·사진 올리기 흉내).
@@ -271,6 +292,7 @@ jobs:
       - *npm-ci
       - *playwright-version
       - *playwright-cache
+      - *apt-cache
       - *playwright-install
       # 사진 가리기(ci:local 의 mask-e2e): 손으로 가리기 · 화소 · 원본 유출 · 여러 장 · 관문. 틀리면 학생 얼굴이 밖으로 나가는 묶음이라 반드시 돈다
       - name: 사진 가리기 시험
@@ -294,6 +316,7 @@ jobs:
       - *npm-ci
       - *playwright-version
       - *playwright-cache
+      - *apt-cache
       - *playwright-install
       - *build-fake
       - name: 자료로 만들기 시험(가짜 응답)
@@ -325,6 +348,7 @@ jobs:
       - *npm-ci
       - *playwright-version
       - *playwright-cache
+      - *apt-cache
       - *playwright-install
       - *build-fake
       - name: 관리자 화면 시험(가짜 응답)
@@ -351,6 +375,7 @@ jobs:
       - *npm-ci
       - *playwright-version
       - *playwright-cache
+      - *apt-cache
       - *playwright-install
       - *build-fake
       - name: 합격 실적 · 설명회 시험(가짜 응답)
@@ -387,6 +412,7 @@ jobs:
       - *npm-ci
       - *playwright-version
       - *playwright-cache
+      - *apt-cache
       - *playwright-install
       - *build-fake
       # 화면끼리 같은 요소(구역 머리 · 더 보기 · 글 카드 · 칩 · 움직임 유무, 360 · 1440). 의도된 차이는 scripts/ui-audit/same-rules.mjs INTENDED
@@ -426,6 +452,7 @@ jobs:
       - *npm-ci
       - *playwright-version
       - *playwright-cache
+      - *apt-cache
       - *playwright-install
       - *build-fake
       # ci:local --with-e2e 의 reserve-e2e 와 같은 시험(채점 #135 · #136 E — 창 안 예약 시험이 CI 밖에 있었다)
@@ -460,6 +487,7 @@ jobs:
       - *npm-ci
       - *playwright-version
       - *playwright-cache
+      - *apt-cache
       - *playwright-install
       - *build-fake
       - name: Lighthouse 기록(실패로 치지 않음)

@@ -23,6 +23,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_BARE, EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_HOURS_MON_CLOSED, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
 import { inspectFormGaps } from '../../../../scripts/verify.mjs';
+import { settleMotion } from '../../../../scripts/lib/settled.mjs';
 import { RECENT_SUBMIT_KEY, submitKey } from '../../../lib/booking-more.ts';
 import { installFillHold, pressEarly, releaseFill, waitedAgain } from './fill-hold.mjs';
 import { parseReserveShard, shardTests } from './reserve-shard.mjs';
@@ -151,13 +152,13 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
 
 async function axe(page, label) {
   // 창이 열리는 움직임(투명도) 중에 재면 글자 대비가 낮게 잡힌다(채점 #113 막음 2) — 움직임이 끝난 뒤 잰다
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+  await settleMotion(page);
   const result = await new AxeBuilder({ page }).analyze();
   assert.deepEqual(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`), [], `${label}: axe 위반`);
 }
 
 async function shot(page, file, fullPage = false) {
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  await settleMotion(page);
   await page.screenshot({ path: path.join(SHOTS, file), fullPage });
 }
 
@@ -1496,6 +1497,12 @@ async function openFive(place, kind, opts = {}, { subject = true, width = 360, f
   await form.locator('[name="privacy_agreed"]').check();
   return { ...r, form };
 }
+/**
+ * 누른 뒤의 마지막 안내. 코드 조각이 늦으면 "보낼 준비를 하고 있습니다" · "접수하고 있습니다"가 먼저 뜨고 이어서 바뀐다 —
+ * 처음 보인 글을 읽으면 조각이 늦은 날만 떨어졌다(2026-12-24, 조각을 1.5초 늦추면 늘 떨어짐).
+ */
+const PASSING_NOTICE = /예약을 (보낼 준비를 하|접수하)고 있습니다/;
+const lastNotice = (form) => form.locator('[data-form-notice]:not([hidden])').filter({ hasNotText: PASSING_NOTICE });
 const fiveText = (loc) => loc.evaluate((el) => el.textContent.replace(/\s+/g, ' ').trim());
 /** 양식에 든 값으로 만든 1분 견주기 열쇠(lib/booking-more submitKey — 학생 이름만 바꿔 다른 예약을 만든다) */
 async function fiveKey(form, studentName) {
@@ -1575,11 +1582,11 @@ test('예약 다섯 곳 · 같은 가짜 거절(마감 · 정원 · 정기 휴�
       }, [RECENT_SUBMIT_KEY, k]);
       await form.locator('[data-submit]').click();
       if (same) {
-        await form.locator('[data-form-notice]:not([hidden])').waitFor();
+        await lastNotice(form).waitFor();
         assert.equal(await fiveText(form.locator('[data-form-notice]')), '같은 예약을 방금 보내셨습니다. 이 예약은 다시 보내지 않았습니다. 고쳐서 다시 보내시려면 1분 뒤에 눌러 주세요.', `${where} 1분 같은 예약`);
         assert.equal(posts.length, 0, `${where} 1분 같은 예약: 보내지 않음`);
       } else {
-        await page.waitForFunction(() => [...document.querySelectorAll('[data-booking-result], .pmr [data-result], [data-reserve-result]')].some((el) => !el.hidden) || [...document.querySelectorAll('[data-form-notice]')].some((el) => !el.hidden), null, { timeout: STALL_WAIT_MS });
+        await page.waitForFunction((passing) => [...document.querySelectorAll('[data-booking-result], .pmr [data-result], [data-reserve-result]')].some((el) => !el.hidden) || [...document.querySelectorAll('[data-form-notice]')].some((el) => !el.hidden && !new RegExp(passing).test(el.textContent)), PASSING_NOTICE.source, { timeout: STALL_WAIT_MS });
         assert.equal(await form.locator('[data-form-notice]').isHidden(), true, `${where} 1분 다른 학생: 막는 안내 없음 — ${await fiveText(form.locator('[data-form-notice]')).catch(() => '')}`);
         assert.equal(posts.length, 1, `${where} 1분 다른 학생: 바로 보냄${fiveWhy({ posts, sendLog: [] })}`);
       }
@@ -2197,7 +2204,7 @@ for (const { place, width } of [360, 1280].flatMap((w) => FIVE.map((p) => ({ pla
     await again.form.locator('[data-submit]').click();
     const notice = again.form.locator('[data-form-notice]');
     // 두 번째가 나가거나(고장) 안내가 뜰 때까지
-    for (let i = 0; i < STALL_WAIT_MS / 100 && first.posts.length < 2 && (await notice.isHidden()); i += 1) await again.page.waitForTimeout(100);
+    for (let i = 0; i < STALL_WAIT_MS / 100 && first.posts.length < 2 && !(await lastNotice(again.form).count()); i += 1) await again.page.waitForTimeout(100);
     assert.equal(first.posts.length, 1, where + ': 두 번 보냄');
     assert.equal(await fiveText(notice), CHECKING, where);
     assert.equal(await notice.getAttribute('role'), 'status', where);

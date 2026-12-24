@@ -15,7 +15,7 @@
  * 문서에 없는 꼴은 지어내지 않는다: 번호 글자를 비우고 unread('number')로 알린다 — 8 ~ 10수준, 견본 밖의 번호(가 ~ 하 · ㄱ ~ ㅎ 14개, A ~ Z 26개,
  * 동그라미 50 · 十 10을 넘는 것), 숫자가 아닌 수준이 섞인 ^n 경로, 아직 나오지 않은 윗 수준을 쓰는 번호, 사용자 문자 · 기호 번호.
  * 번호 글자는 되살리지만 한글에서 보이는 번호와 같은지 문서로 확인하지 못한 꼴은 doubt 로 알린다: 글자 없는 번호 문단 뒤의 번호,
- * 글자 없이 표 · 글상자 · 그림만 든 번호 문단과 빈 번호 문단만 든 표 칸의 번호(hwp-extract.ts), 구역이 바뀐 뒤 이어 센 번호 목록(이어 센다는 말은 개요에만 있다),
+ * 글자 없이 표 · 글상자 · 그림만 들었거나 표 · 글상자로 시작하는 번호 문단과 빈 번호 문단만 든 표 칸의 번호(hwp-extract.ts), 구역이 바뀐 뒤 이어 센 번호 목록(이어 센다는 말은 개요에만 있다),
  * 문단 머리가 호환 분기(hp:switch) 안에 적힌 것(공개 모델에는 이 자리에 분기가 없다 — 본문처럼 default, 없으면 case 를 읽는다),
  * 표 칸 · 글상자와 본문이 같은 번호 목록을 나눠 쓰는 것, 번호 모양의 시작 번호와 1수준 시작 번호가 다른 것,
  * 여러 단계를 쓰는 목록(윗 단계가 바뀌면 아래 단계를 처음부터 다시 센다고 문서에 적혀 있지 않다).
@@ -247,7 +247,8 @@ export class HwpxNumbering {
       c = { counts: new Map(), scope, section: this.sections, blank: false, levels: new Set() };
       this.lists.set(key, c);
     }
-    if (c.blank || c.scope !== scope || c.section !== this.sections) this.issue('doubt');
+    // 개요는 시작 번호 0 일 때만 앞 구역에 잇고, 그것은 문서에 적힌 규칙이라 알리지 않는다
+    if (c.blank || c.scope !== scope || (key !== 'outline' && c.section !== this.sections)) this.issue('doubt');
     c.section = this.sections;
     const now = c.counts.get(level);
     if (now === undefined) {
