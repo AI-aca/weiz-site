@@ -3,6 +3,7 @@
  *
  *   node scripts/check/site-url.mjs --env    빌드 전: 환경 변수(PUBLIC_SITE_URL · Supabase 공개 값) 검사
  *   node scripts/check/site-url.mjs --dist   빌드 뒤: dist 의 canonical · og:url · sitemap · robots · RSS 가 그 주소로 만들어졌는지 검사
+ *     + 방문자 쪽 전부의 대표 주소 · 공유 미리보기 · 구조 정보 · sitemap · 제목과 설명(seo-pages.mjs)
  *   (둘 다 주면 둘 다. 값은 환경 변수에서 읽고, 없으면 저장소 루트 .env 에서 읽는다.)
  *
  * 사이트 주소가 빌드에 들어가는 곳은 모두 Astro 의 site(astro.config.mjs 의 siteUrl() ← PUBLIC_SITE_URL)에서 나온다:
@@ -16,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isTestSite } from '../../src/components/seo/test-site.mjs';
 import { checkHeaderRules } from './headers.mjs';
+import { checkSeoPages } from './seo-pages.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -185,8 +187,8 @@ export async function checkDist(distDir, origin) {
   // 자리표시 주소·이 PC 주소가 공개 파일에 남았는지(html·xml·txt)
   const bad = /\[도메인-미정\]|https?:\/\/(localhost|127\.0\.0\.1)[:/]/;
   const noindexMeta = /<meta name="robots" content="noindex/;
-  /** 공개 주소 빌드에서도 noindex 인 쪽: 관리자 · 글 대체 주소(…/view/) */
-  const noindexByDesign = /^admin(\/|$)|(^|\/)view\//;
+  /** 공개 주소 빌드에서도 noindex 인 쪽: 관리자 · 글 대체 주소(…/view/) · 일정 대체 주소(/{센터}/notices/event/ — sitemap.mjs DEFAULT_EXCLUDE 와 같음) */
+  const noindexByDesign = /^admin(\/|$)|(^|\/)view\/|(^|\/)notices\/event\/index\.html$/;
   const indexed = [];
   const notIndexed = [];
   for (const file of await walk(distDir)) {
@@ -233,12 +235,9 @@ async function main() {
   if (doEnv) errors.push(...checkSupabase(process.env.PUBLIC_SUPABASE_URL, process.env.PUBLIC_SUPABASE_ANON_KEY));
   if (doDist && site.ok) {
     const distDir = path.join(ROOT, 'dist');
-    try {
-      await stat(distDir);
-      errors.push(...(await checkDist(distDir, site.origin)));
-    } catch {
-      errors.push('dist 가 없습니다. 먼저 npm run build.');
-    }
+    const built = await stat(distDir).then(() => true, () => false);
+    if (built) errors.push(...(await checkDist(distDir, site.origin)), ...(await checkSeoPages(distDir, site.origin, (m) => console.warn(`알림(배포는 막지 않음): ${m}`))));
+    else errors.push('dist 가 없습니다. 먼저 npm run build.');
   }
   if (errors.length) {
     for (const e of errors) console.error(`✗ ${e}`);

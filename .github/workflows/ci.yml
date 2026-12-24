@@ -149,7 +149,7 @@ jobs:
   # 헛시험 잡기(origin/main 뒤 바뀐 시험이 바뀐 소스를 실제로 보는지 — 임시 worktree 에서 소스만 되돌려 돌림, 이력이 필요해 fetch-depth 0).
   # 다른 갈래와 나란히 돌아 전체 시간은 늘지 않는다(결정 2026-12-17: 각 3분 안).
   selftest:
-    name: verify 자가 시험 · 헛시험 잡기
+    name: verify 자가 시험 · 헛시험 잡기 · 공개 준비 검사
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -168,6 +168,10 @@ jobs:
       - name: 헛시험 잡기(check:tests — 기준 origin/main)
         if: ${{ !cancelled() }}
         run: node scripts/quality/record.mjs check-tests -- node scripts/check-mutation.mjs --base origin/main
+      # 도메인 하나만 넣으면 공개할 수 있는지: 지어낸 정식 주소 · 테스트 주소로 두 번 빌드해 검색 · 공유 정보를 본다(배포 없음, 약 3분)
+      - name: 공개 준비 검사(정식 · 테스트 주소 빌드)
+        if: ${{ !cancelled() }}
+        run: node scripts/quality/record.mjs launch-build -- node scripts/check/launch-build.mjs
       - *upload-part
 
   verify:

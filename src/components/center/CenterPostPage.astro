@@ -27,8 +27,8 @@ const built = await builtIds();
 const siblings = await builtList(scope);
 const { prev, next } = post ? neighbors(siblings, post.id) : { prev: null, next: null };
 const label = POST_TYPE_LABEL[type];
-// 소식지는 자료에서 만든 요약(post-template.ts templateSummary)
-const description = post ? postDescription({ ...post, summary: templateSummary(post, center.name) }) || `${center.name} ${label}` : `${center.name} ${label}`;
+// 소식지는 자료에서 만든 요약(post-template.ts templateSummary). 본문 · 요약이 모두 비면(사진만 올린 글) 제목을 붙인다 — 그런 글끼리 설명이 같지 않게
+const description = post ? postDescription({ ...post, summary: templateSummary(post, center.name) }) || `${center.name} ${label} — ${post.title}` : `${center.name} ${label}`;
 ---
 
 <CenterSubPage

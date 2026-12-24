@@ -134,7 +134,7 @@ AI 서버 함수 `ai-write` · `ai-extract` · `ai-image`: **2026-12-17 16:51 �
 - 틀은 새 글에서만 고르고, 고칠 때는 `template` 칸을 보내지 않는다(트리거 `posts_template_lock` 과 어긋나지 않게).
 - 자동 검사: 틀 자료 안의 글자(반 이름 · 한 줄 설명 · 과목 · 학년)도 공개 버튼 검사(`postCheckFields` → `templateTexts`)가 보고, 빌드 결과 HTML 에 그려지므로 배포 검사(banned-phrases)도 본다.
 - 목록 · RSS · 검색 설명은 지금 규칙(요약 → 본문 앞부분) 그대로다. 본문 · 요약이 모두 비면 목록 · RSS 설명은 비고(RSS `description` 빈 값은 허용),
-  글 페이지 설명은 "센터 이름 + 공지사항"(통합 글은 "공지사항")으로 대신한다 — 정적 글과 임시 주소(`…/view/?no=`, 빌드 때 넣은 설명을 그대로 둠) 모두.
+  글 페이지 설명은 "센터 이름 + 공지사항 — 글 제목"(통합 글은 "공지사항 — 글 제목")으로 대신한다 — 정적 글과 임시 주소(`…/view/?no=`) 모두.
 - 글 페이지 전용 작은 글꼴(`post-fonts.ts`)에 틀 요소 글자도 넣는다.
 
 **소식지 자료 모양**(글 자동화 4단계-가·나, 2026-12-07, 설계안 5-1 · 시안 post-tools nl-b): DB 칸은 바꾸지 않는다(`template = 'newsletter'`, `template_data`, `newsletter_month` 는 review-flow.sql 에 이미 있다).

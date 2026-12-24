@@ -71,7 +71,7 @@ test('품질 채점이 기다리는 기록(SINGLE_RUNS)은 ci.yml 이 조각 없
   const known = new Set([...SINGLE_RUNS, ...Object.keys(SHARD_TOTALS)]);
   assert.deepEqual([...UNCOUNTED_RUNS, ...Object.keys(PRINTED_COUNTS)].filter((n) => !known.has(n)), [], '없어진 이름');
   // 시험을 세지 않는 이름은 시험이 아닌 것만: 진짜 시험을 넣으면 0개로 끝나도 초록이 된다(PR 363 채점 감점 1)
-  assert.deepEqual([...UNCOUNTED_RUNS].sort(), ['build', 'check-lint', 'check-rules', 'check-style', 'check-tests', 'check-types', 'verify']);
+  assert.deepEqual([...UNCOUNTED_RUNS].sort(), ['build', 'check-lint', 'check-rules', 'check-style', 'check-tests', 'check-types', 'launch-build', 'verify']);
 });
 
 test('실패를 삼키는 꼴(|| true · || : · || exit 0 · set +e)은 ci.yml 에 없고, 채점은 정해 둔 명령 그대로다(PR 363 채점 감점 2)', () => {

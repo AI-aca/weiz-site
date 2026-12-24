@@ -1191,12 +1191,12 @@ test('학급개설안내 틀: 세 그리기 길이 같은 마크업 — 정적 �
   }
 });
 
-test('본문 · 요약이 빈 학급개설안내: 임시 주소 검색 설명은 빈 값이 아니라 "센터 이름 + 공지사항"(정적 글과 같음, 채점 R4)', async () => {
+test('본문 · 요약이 빈 학급개설안내: 임시 주소 검색 설명은 빈 값이 아니라 "센터 이름 + 공지사항 — 제목"(정적 글과 같음, 채점 R4)', async () => {
   const src = CLASS_POSTS.find((p) => p.id === 211);
   const empty = { ...src, id: 217, title: '[가짜] 본문 없는 학급개설안내', body: '', summary: null, published_at: '2026-11-29T04:00:00.000Z' };
   const q = await open('/songdo/notices/view/?no=217', 360, { data: { ...DATA, posts: [...DATA.posts, empty] } });
   await q.page.locator('h1', { hasText: '[가짜] 본문 없는 학급개설안내' }).waitFor({ timeout: STALL_WAIT_MS });
-  assert.equal(await q.page.locator('meta[name="description"]').getAttribute('content'), '송도센터 공지사항');
+  assert.equal(await q.page.locator('meta[name="description"]').getAttribute('content'), '송도센터 공지사항 — [가짜] 본문 없는 학급개설안내');
   assert.equal(await q.page.locator('.post-table--classes').count(), 1, '반 정보 표는 그린다');
   assert.deepEqual(q.errors, []);
   await q.context.close();

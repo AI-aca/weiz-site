@@ -186,6 +186,9 @@
 - sitemap: 정적 페이지 전부(글 페이지 포함), 제외 = `/admin/`·404·`…/view/`(대체 주소)·`*.xml`. 주소가 없으면 만들지 않는다.
 - RSS: `/rss.xml`(입시정보+통합 공지), `/{center}/rss.xml`(센터 이야기+센터 공지), 최신 50개, 주소가 있으면 절대 주소.
 
+- 2026-12-25 공개 준비 점검: 지어낸 정식 주소 · 테스트 주소로 실제 빌드해 모든 방문자 쪽의 대표 주소 · 공유 미리보기 · 구조 정보 · sitemap · 제목과 설명을 보는 검사를 넣었다(`scripts/check/seo-pages.mjs`, PR 마다 `scripts/check/launch-build.mjs`, 배포 전 `site-url.mjs --dist`). sitemap 은 일정 대체 주소(`/{센터}/notices/event/`)도 뺀다.
+- 글 대체 주소(`…/view/?no=`)는 검색에서 빼되 공유 미리보기의 제목 · 기본 그림은 넣는다 — 막 올린 글을 다음 빌드 전에 공유할 때 쓴다(그 글의 제목은 빌드 뒤 정적 주소부터 나온다).
+
 ### 4-2. 공개 전 검색 차단 장치 — 테스트 주소(*.pages.dev)는 막혀 있음 · 공개 주소 빌드는 풀림(확인됨, 코드 기준)
 
 - 2026-12-15 바뀜(테스트 사이트 전수 점검 F1): 사이트 주소(`PUBLIC_SITE_URL`)가 `*.pages.dev` 로 끝나면 테스트 주소로 보고 검색에서 뺀다 — 모든 쪽 `<meta name="robots" content="noindex, nofollow">`(`src/layouts/Base.astro`), `robots.txt` 는 `Disallow: /` 하나(Sitemap 줄 없음), `dist/_headers` 로 모든 응답 `X-Robots-Tag: noindex, nofollow`. 판정은 한 곳 `src/components/seo/test-site.mjs` `isTestSite`, 빌드 뒤 검사 `scripts/check/site-url.mjs --dist`.
