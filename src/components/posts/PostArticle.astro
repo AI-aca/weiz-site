@@ -22,6 +22,7 @@ import { imageSet, postDefaultImage } from '../../lib/images';
 import { admissionTable } from '../../lib/card-table';
 import { coverSrcset, withBodySrcset } from '../../lib/cover-copies';
 import CopyLink from './CopyLink.astro';
+import PostModal from './PostModal.astro';
 import './event-box.css';
 
 interface Props {
@@ -71,6 +72,7 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
 <article
   class="container post"
   data-post-article
+  data-reserve-modal
   data-mode={post ? 'static' : 'query'}
   data-post-id={post ? String(post.id) : undefined}
   data-scope={JSON.stringify(scope)}
@@ -174,6 +176,7 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
     <a href={backHref}>목록으로</a>
   </p>
 </article>
+<PostModal />
 
 <script>
   import { fetchNeighbors, fetchPost, fetchPostEvent, type Scope } from '../../lib/posts-data';
@@ -317,7 +320,11 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
       fimg.loading = 'eager';
     }
     const drawn = renderPost(f('body'), f('gallery'), { ...post, event }, { reserveHref: root.dataset.reserveHref ?? '/reserve/', centerName, evCenter: root.dataset.evCenter || null, now: Date.now() }, f('tail'));
-    if (isEventNotice) root.dataset.evReady = '1';
+    if (isEventNotice) {
+      const box = await import('../../lib/post-event-box');
+      box.syncEventBar(root, event && box.eventState(event, Date.now()) === 'open' ? event : null);
+      root.dataset.evReady = '1';
+    }
 
     const list = f('file-list');
     list.replaceChildren(

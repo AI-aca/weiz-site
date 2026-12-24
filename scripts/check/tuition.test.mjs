@@ -73,8 +73,11 @@ test('바닥글 [교습비 등 안내]: 자료가 있는 센터의 화면에만 
   const pages = readdirSync(DIST, { recursive: true }).map((f) => String(f).split(path.sep).join('/')).filter((f) => f.endsWith('.html') && !f.startsWith('admin'));
   let seen = 0;
   for (const f of pages) {
-    const id = f.split('/')[0];
-    const links = [...readFileSync(path.join(DIST, f), 'utf8').matchAll(/href="([^"]*\/tuition\/[^"]*)"/g)].map((m) => m[1]);
+    const html = readFileSync(path.join(DIST, f), 'utf8');
+    // 한 센터의 일정 하나(/events/{id}/)는 그 센터 머리 · 바닥글로 나온다(구조 점검 2026-12-24 8번) — 그 화면의 센터는 머리의 센터 이름으로 안다
+    const head = f.startsWith('events/') ? html.match(/data-center-header[\s\S]*?href="\/([a-z]+)\/#about"/) : null;
+    const id = head ? head[1] : f.split('/')[0];
+    const links = [...html.matchAll(/href="([^"]*\/tuition\/[^"]*)"/g)].map((m) => m[1]);
     assert.deepEqual(links.filter((h) => !/^https?:/.test(h)), DATA[id] ? [`/${id}/tuition/`] : [], f);
     if (DATA[id]) seen += 1;
   }

@@ -1,12 +1,12 @@
 ---
 /**
  * 합격 실적(docs/02 · 9단계 ②): 우리 5개 센터 합격 실적 학생별 줄을 res-r1 인쇄물형으로(구분 → 학교 → 학년도 → 가린 이름).
- * ?center=songdo 로 한 센터만(브라우저에서 주소를 읽는다). 실적은 DB result_entries 공개 줄만 쓴다. 본사 실적 금지(docs/11 4절).
+ * ?center=songdo 로 한 센터만(브라우저에서 주소를 읽는다). 센터 화면의 [실적 전체 보기]는 여기가 아니라 /{센터}/results/ 로 간다(구조 점검 2026-12-24 5번).
+ * 실적은 DB result_entries 공개 줄만 쓴다. 본사 실적 금지(docs/11 4절).
  * 방문자 화면에는 가린 이름만 나온다(공개 14칸, src/lib/results.ts).
  */
 import HubLayout from '../../layouts/HubLayout.astro';
 import PageHead from '../../components/common/PageHead.astro';
-import FromCenterBack from '../../components/hub/FromCenterBack.astro';
 import ResultsPage from '../../components/hub/ResultsPage.astro';
 import { getBuiltResults } from '../../components/hub/results-build';
 import { getCenters } from '../../lib/centers';
@@ -20,8 +20,6 @@ const built = await getBuiltResults([SCOPE_ALL, ...centers.map((c) => c.id)]);
 ---
 
 <HubLayout title={`합격 실적 | ${BRAND}`} description={`와이즈만 ${hubCentersPhrase(centers.map((c) => c.name))}의 영재학교 · 과학고 · 영재교육원 합격 실적을 센터별로 안내합니다.`}>
-  {/* 센터에서 들어왔으면 "← {센터}로 돌아가기" 줄(일정 목록과 같은 부품 · 같은 규칙 — 주소의 ?center= 가 그 센터일 때만, 통합 메뉴로 오면 없음. 방문자 점검 1220 나-3) */}
-  <FromCenterBack carry="/results/" carryParam="center" extras={false} />
   <PageHead title="합격 실적" kicker={resultsScopeLabel(centers.length)}>
     <p data-res-intro>{resultsIntro(hubCentersLabel(centers.length))}</p>
   </PageHead>

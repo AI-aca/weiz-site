@@ -17,7 +17,7 @@ import PostFonts from '../posts/PostFonts.astro';
 import FromCenterBack from './FromCenterBack.astro';
 import { BRAND } from '../../lib/site';
 import { POST_TYPE_LABEL, listPath, neighbors, postDescription, postDocTitle, postPath, type Post } from '../../lib/posts';
-import { builtIds, builtList } from '../../lib/posts-build';
+import { builtIds, builtList, builtPostEvent } from '../../lib/posts-build';
 import type { Scope } from '../../lib/posts-data';
 import { templateSummary } from '../../lib/post-template';
 
@@ -41,6 +41,7 @@ const description = post ? postDescription({ ...post, summary: templateSummary(p
   title={post ? postDocTitle(post.title, null) : `${label} | ${BRAND}`}
   description={description}
   seo={post ? { type: 'article', image: post.cover_url ?? undefined, imageAlt: post.cover_url ? post.title : undefined } : { index: false }}
+  event={post?.template === 'event_notice' && post.event_id ? await builtPostEvent(post) : null}
 >
   {post && <PostJsonLd slot="head" post={{ ...post, description }} center={null} pagePath={postPath(post)} />}
   {post && <PostFonts slot="head" post={post} prev={prev} next={next} />}

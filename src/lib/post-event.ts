@@ -1,7 +1,7 @@
 /**
  * 설명회·간담회 일정(events) 판정 · 표시 공용 함수(글 자동화 5단계, 계획서 Ev5nT8qLw2Rk7Xc 1-J ③, docs/07 "설명회·간담회 일정(events)").
  *
- * 쓰는 곳: 안내 글(posts.template = 'event_notice')의 일정 상자 · 아래 예약 상자(post-template.ts 가 세 그리기 길에 넘김),
+ * 쓰는 곳: 안내 글(posts.template = 'event_notice')의 일정 상자 · 아래 일정 목록 링크(post-template.ts 가 세 그리기 길에 넘김),
  * 정적 글 페이지의 브라우저 다시 판정(PostArticle.astro), 설명회 상세(/events/{id}/ · /events/?id=, hub EventDetail.astro),
  * 예약 양식의 설명회 목록(src/lib/booking.ts). 관리자 화면도 이 파일을 가져다 쓴다(판정 · 글자를 두 곳에 두지 않는다).
  *
@@ -11,7 +11,7 @@
  *   최종 거절은 DB 시계(supabase/event-notice.sql 묶음 5E inquiries_event_guard). 이 판정은 방문자 기기 시계를 쓴다(안내용).
  * - 표시는 한국 시간(Asia/Seoul, UTC+9 고정 · 서머타임 없음)을 직접 셈한다 — Intl 을 쓰지 않아 기기 시간대 · 빌드 환경(Node)과
  *   브라우저의 글자가 같다.
- * - 그리기(일정 상자 · 글 아래 예약 상자)는 ./post-event-box.ts.
+ * - 그리기(일정 상자 · 글 아래 일정 목록 링크)는 ./post-event-box.ts.
  *
  * 이 파일은 다른 모듈을 import 하지 않는다(정적 글 페이지 스크립트가 작게 받고, node --test 로 바로 시험한다).
  */
@@ -355,8 +355,6 @@ export function eventsListLink(center?: string | null): { href: string; label: s
   return center ? { href: `/${encodeURIComponent(center)}/notices/`, label: CENTER_LIST_LABEL } : { href: EVENTS_LIST_HREF, label: EVENTS_LIST_LABEL };
 }
 export const RESERVE_LABEL = '참석 예약';
-export const RESERVE_TITLE = '참석 예약';
-export const RESERVE_TEXT = '미리 신청해 주시면 좋습니다. 회원가입 없이도 신청하실 수 있습니다.';
 /** 글 머리의 끝남 표시 */
 export const ENDED_TAG = '끝남';
 /** 브라우저가 다시 읽었더니 일정이 없을 때(내려감 · 지워짐) 상태 글자 · 안내 한 줄 */
@@ -369,7 +367,7 @@ export const EVENT_GONE_NOTE_SHORT = '공개가 끝난 일정입니다.';
 /**
  * 일정 상자 · 아래 칸이 그릴 수 있는 글자를 굵기별로(정적 글 페이지의 글 전용 작은 글꼴, src/lib/post-fonts.ts · PostFonts.astro).
  * 브라우저가 다시 판정해 상태가 바뀌어도(신청 중 · 마감 · 끝남 · 공개 끝남) 같은 글꼴로 그리도록 모든 상태의 글자를 넣는다.
- * 굵기는 PostArticle.astro 의 일정 상자 CSS 와 맞춘다: text 400 · medium 500(종류 · 장소 · 대상) · bold 600 이상(일시 · 마감 상태 · 버튼 · 예약 상자 제목).
+ * 굵기는 PostArticle.astro 의 일정 상자 CSS 와 맞춘다: text 400 · medium 500(종류 · 장소 · 대상) · bold 600 이상(일시 · 마감 상태 · 버튼).
  * 공용 글꼴 조각(src/styles/fonts.css)을 첫 그리기 전에 여러 개 받지 않게 한다(채점 stage5 8-1: 231 · 234 LCP 3.8~4.6s 의 원인).
  */
 export function eventGlyphs(e: PostEvent): { text: string; medium: string; bold: string } {
@@ -377,8 +375,8 @@ export function eventGlyphs(e: PostEvent): { text: string; medium: string; bold:
   const target = eventTargetText(e) ?? '';
   const enr = e.enrolled_only ? `${ENROLLED_BADGE} ${enrolledNoticeText(e.kind)}` : '';
   return {
-    text: ['일시 장소 대상', eventStateText(e, 'open'), ...states.map((s) => eventNoteText(e, s) ?? ''), EVENT_GONE_NOTE, EVENTS_LIST_LABEL, CENTER_LIST_LABEL, RESERVE_TEXT, enr, '→'].join(' '),
+    text: ['일시 장소 대상', eventStateText(e, 'open'), ...states.map((s) => eventNoteText(e, s) ?? ''), EVENT_GONE_NOTE, EVENTS_LIST_LABEL, CENTER_LIST_LABEL, enr, '→'].join(' '),
     medium: [EVENT_KIND_LABEL[e.kind], e.location ?? '', target, enr].join(' '),
-    bold: [eventWhen(e), eventStateText(e, 'closed'), eventStateText(e, 'past'), EVENT_GONE_STATE, RESERVE_LABEL, RESERVE_TITLE, enr].join(' '),
+    bold: [eventWhen(e), eventStateText(e, 'closed'), eventStateText(e, 'past'), EVENT_GONE_STATE, RESERVE_LABEL, enr].join(' '),
   };
 }

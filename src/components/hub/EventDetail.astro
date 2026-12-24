@@ -3,7 +3,8 @@
  * 안내 글이 없는 일정의 상세(docs/04 6절). 안내 글이 있으면 글 화면과 같은 부품(posts/PostArticle.astro)으로 그린다 — 일정 상자 바로 아래에
  * 안내 글이 이어지고, 같은 내용이 두 화면에 따로 있지 않게(원장님 지시 2026-12-24, "안내 글 보기 →" 링크는 없앰).
  * - event 를 주면(빌드 때 만든 /events/{id}/ · /{센터}/notices/event/{id}/) 내용을 HTML 로 그린다. 제목은 h1.
- * - event 가 없으면(/events/?id=… · /{센터}/notices/event/?id=…) 숨겨 두었다가 주소의 id 로 브라우저 조회해 채운다. 안내 글이 있으면 그 글 화면으로 옮긴다.
+ * - event 가 없으면(/events/?id=… · /{센터}/notices/event/?id=…) 숨겨 두었다가 주소의 id 로 브라우저 조회해 채운다. 안내 글이 있으면 그 글 화면으로,
+ *   통합 주소로 연 한 센터의 일정이면 그 센터 화면(/{센터}/notices/event/?id=…)으로 옮긴다(구조 점검 2026-12-24 8번).
  * - center: 센터 화면에 그리면 그 센터 id — [목록으로] · "다른 일정" 링크가 그 센터 공지사항으로 가고, 다른 센터 일정은 없는 일정으로 본다.
  * 비어 있는 칸(장소·대상·내용)은 지어내지 않고 줄을 뺀다. 정원은 보이지 않는다(원장님 결정 2026-12-07).
  * 상태(신청 받는 중 · 신청 마감 · 끝난 행사)는 src/lib/post-event.ts 로 판정하고, 정적 페이지도 브라우저에서 일정을 다시 읽어
@@ -13,6 +14,7 @@
  */
 import '../posts/event-box.css';
 import CopyLink from '../posts/CopyLink.astro';
+import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { DETAIL_MSG, eventOwnerLabel, type EventRow } from './hub-data';
 import { eventState } from '../../lib/post-event';
@@ -41,6 +43,7 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
   class="container detail"
   aria-labelledby="event-title"
   data-event-detail
+  data-reserve-modal
   data-mode={event ? 'static' : 'query'}
   data-names={JSON.stringify(names)}
   data-event-id={event?.id}
@@ -70,6 +73,7 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
     <a href={center ? `/${center}/notices/` : '/events/'}>목록으로</a>
   </p>
 </article>
+<PostModal />
 
 <script>
   import { DETAIL_MSG, eventOwnerLabel, eventShown, fetchEvent, toEvent, type EventRow } from './hub-data';
@@ -105,6 +109,10 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
         const mine = (centerId: string | null) => eventShown(centerId, names) && (!center || !centerId || centerId === center);
         if (loaded.ok && loaded.data && mine(loaded.data.center_id) && post.ok && post.data) {
           location.replace(postHref(post.data, new Set()));
+          return;
+        }
+        if (!center && loaded.ok && loaded.data?.center_id && mine(loaded.data.center_id)) {
+          location.replace(`/${loaded.data.center_id}/notices/event/?id=${encodeURIComponent(id)}`);
           return;
         }
         q('[data-loading]').hidden = true;

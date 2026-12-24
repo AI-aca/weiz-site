@@ -4,19 +4,27 @@
  * 2칸이다. 카카오톡 상담은 쓰지 않는다(원장 결정 2026-12-12).
  * - variant="center": [전화] tel: · [예약하기]
  * - variant="hub": [센터 전화]는 5개 센터 목록 창을 연다 · [예약하기]
+ * 신청 받는 일정의 화면(event)이면 오른쪽 칸이 [참석 예약]이고 글 안 단추와 같은 창을 연다(PostModal data-reserve-modal, 구조 점검 2026-12-24 6번 —
+ * 설명회를 보고 [예약하기]를 누르면 진단 테스트로 열렸다). 마감 · 끝남이면 [예약하기]. 브라우저가 지금 시각으로 다시 맞춘다(lib/post-event-box.ts syncEventBar).
  * 전화 값이 DB에 없으면 링크 대신 [자리표시]를 보여 준다.
  */
 import type { Center } from '../../lib/centers';
 import { phoneTelHref } from '../../lib/phone';
+import { eventReserveHref, eventState, RESERVE_LABEL, type PostEvent } from '../../lib/post-event';
 
 type BarCenter = Pick<Center, 'id' | 'name' | 'phone'>;
 
-type Props =
+type Props = (
   | { variant: 'hub'; centers: readonly BarCenter[]; reserveHref?: string }
-  | { variant: 'center'; center: BarCenter; reserveHref?: string };
+  | { variant: 'center'; center: BarCenter; reserveHref?: string }
+) & {
+  /** 이 화면이 보이는 일정(글에 이어진 일정 · 일정 하나 화면) */
+  event?: PostEvent | null;
+};
 
 const props = Astro.props;
 const reserveHref = props.reserveHref ?? '#reserve';
+const attend = props.event && eventState(props.event, Date.now()) === 'open' ? eventReserveHref(props.event) : null;
 
 /** 전화 걸기 주소. "032-831-1552 / 1553"이면 첫 번호로 건다(src/lib/phone.ts). */
 const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
@@ -41,7 +49,7 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
         </button>
       )
     }
-    <a class="bottom-bar__item bottom-bar__item--primary" href={reserveHref}>예약하기</a>
+    <a class="bottom-bar__item bottom-bar__item--primary" href={attend ?? reserveHref} data-base-href={reserveHref} data-reserve-modal={attend ? '' : undefined}>{attend ? RESERVE_LABEL : '예약하기'}</a>
   </nav>
 </div>
 

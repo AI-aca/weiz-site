@@ -1554,7 +1554,7 @@ test('요점 상자 틀: 일반 공지 · 수업 살펴보기 · 우수 학습�
 /**
  * 예약 상자 모양 하나로(W1 다듬기, 총괄 캡처 판단 2026-12-10): 글 아래 기본 예약 상자(.post__cta)와 틀 예약 상자(.post-cta-box)가
  * 같은 껍데기(테두리 1px + 금색 왼쪽 줄 4px, 회색 바탕 없음)이고, 한 글에 예약 상자는 하나만 보인다.
- * 안의 글은 그대로 — 기본은 "회원가입 없이도 예약하실 수 있습니다." 한 줄, 틀 상자는 제목 + 두 문장. 설명회 안내 글은 일정 쪽 예약 상자 하나.
+ * 안의 글은 그대로 — 기본은 "회원가입 없이도 예약하실 수 있습니다." 한 줄, 틀 상자는 제목 + 두 문장. 신청 받는 설명회 안내 글은 없음 — [참석 예약]은 맨 위 일정 상자에만(2026-12-24).
  * 캡처: reports/posts-fake/cta-{종류}-{360|1280}.png(예약 상자와 그 위아래 조금)
  */
 const CTA_KINDS = [
@@ -1565,13 +1565,13 @@ const CTA_KINDS = [
   ['newsletter', '/songdo/notices/221/', 'default'],
   ['general-notice', '/songdo/notices/261/', 'default'],
   ['class-open', '/songdo/notices/212/', 'box'],
-  ['event-open', '/songdo/notices/231/', 'box'],
+  ['event-open', '/songdo/notices/231/', null],
   ['class-look-photos', '/songdo/stories/263/', 'box'],
   ['class-look-no-photo', '/songdo/stories/265/', 'box'],
   ['study-note', '/songdo/stories/264/', 'box'],
 ];
 
-test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색 왼쪽 줄) · 한 글에 하나 · 안의 글은 종류대로 · 360 · 1280', async () => {
+test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색 왼쪽 줄) · 한 글에 하나(설명회는 일정 상자) · 안의 글은 종류대로 · 360 · 1280', async () => {
   for (const width of [360, 1280]) {
     for (const [kind, url, want] of CTA_KINDS) {
       const { page, errors, context } = await open(url, width);
@@ -1599,7 +1599,13 @@ test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색
           btn: el?.querySelector('a')?.getBoundingClientRect().height ?? 0,
         };
       });
-      assert.equal(m.count, 1, `${at}: 예약 상자는 하나(${m.count})`);
+      assert.equal(m.count, want ? 1 : 0, `${at}: 예약 상자 수`);
+      if (!want) {
+        assert.equal(await page.locator('main article a[href^="/reserve/"]:visible').count(), 1, `${at}: 예약 단추는 일정 상자에 하나`);
+        assert.deepEqual(errors, [], at);
+        await context.close();
+        continue;
+      }
       assert.equal(m.cls, want === 'default' ? 'post__cta' : 'post-cta-box', at);
       assert.deepEqual(m.left, ['4px', 'solid', m.accentRgb], `${at}: 금색 왼쪽 줄`);
       assert.deepEqual(m.top, ['1px', 'solid'], `${at}: 테두리`);
@@ -1824,7 +1830,7 @@ async function evMetrics(page) {
       endHref: end?.querySelector('a')?.getAttribute('href') ?? null,
       endText: end?.textContent ?? null,
       first: body.firstElementChild === box,
-      last: body.lastElementChild === end,
+      last: !end || body.lastElementChild === end,
       h2: [...body.querySelectorAll('h2')].map((h) => h.textContent),
       topics: [...body.querySelectorAll('ul li')].map((li) => li.textContent),
       ended: !document.querySelector('[data-f="ended"]').hidden,
@@ -1846,7 +1852,7 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
       // 분류 자리는 짝 일정 종류로 정한 공지 종류(원장님 결정 2026-12-14 · 2026-12-17 합침): 231 간담회 · 232 · 234 설명회 → 설명회 및 간담회, 233 행사
       assert.equal(m.category, { 231: '설명회 및 간담회', 232: '설명회 및 간담회', 233: '행사', 234: '설명회 및 간담회' }[no]);
       assert.equal(m.first, true, '일정 상자는 본문 맨 위');
-      assert.equal(m.last, true, '예약 상자 · 일정 링크는 본문 맨 아래');
+      assert.equal(m.last, true, '일정 링크는 본문 맨 아래');
       assert.equal(m.ctaHidden, true, '아래 기본 진단 테스트 예약 한 줄은 숨김');
       assert.ok(!/정원|20가정|20명|남은 자리/.test(m.text), `${no}: 정원 · 남은 자리가 화면에 없음`);
       if (no === 231) {
@@ -1858,7 +1864,7 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
         assert.match(m.facts[0], /^일시=2099년\s5월\s15일\u2060\([월화수목금토일]\) 10:30\u2060–\u206012:00$/);
         assert.equal(m.btnHref, `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
         assert.ok(m.btnHeight >= 44, '터치 44px');
-        assert.equal(m.endHref, `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
+        assert.equal(m.endHref, null, '신청 중이면 아래 칸 없음 — [참석 예약]은 일정 상자에만');
         assert.deepEqual(m.h2, ['다루는 내용']);
         assert.deepEqual(m.topics, ['[가짜] 중등 평가 방식과 준비 순서', '[가짜] 학년별 수업 흐름', '[가짜] <가정>에서 함께 볼 학습 기록']);
         assert.equal(m.ended, false);
@@ -2125,7 +2131,7 @@ test('통합 안내 글(통합 설명회): 5개 센터 공지사항 목록에 �
 });
 
 test('설명회 상세(/events/{id}/): 어느 센터 일정인지 · 일정 상자 바로 아래 안내 글 본문 · "안내 글 보기" 없음 · 정원 없음 · 브라우저 다시 판정(원장님 지시 2026-12-24)', async () => {
-  // 안내 글 화면(/songdo/notices/231/)과 같은 부품 — 본문 칸이 똑같다(통합 화면이라 "다른 일정" 링크만 다름, 신청 받는 중에는 그 링크가 없음)
+  // 안내 글 화면(/songdo/notices/231/)과 같은 부품 — 본문 칸이 똑같다(둘 다 송도센터 화면)
   const n = await open('/songdo/notices/231/', 360);
   await evReady(n.page);
   const noticeBody = await n.page.locator('[data-f="body"]').innerHTML();
@@ -2141,7 +2147,7 @@ test('설명회 상세(/events/{id}/): 어느 센터 일정인지 · 일정 상�
   assert.equal(await a.page.getByText('안내 글 보기').count(), 0);
   assert.match(m.stateText, /^신청\s받는\s중\s·\s2099년\s5월\s13일\u2060\([월화수목금토일]\)\s마감$/);
   assert.equal(m.btnHref, `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
-  assert.equal(m.endHref, m.btnHref, '글 끝에도 [참석 예약](긴 글에서 다시 찾기 쉽게)');
+  assert.equal(m.endHref, null, '[참석 예약]은 일정 상자에만 한 번(2026-12-24)');
   assert.ok(!/정원|20명/.test(m.text));
   // 안내 글이 있는 설명회는 그 글 주소가 canonical(점검 M9). canonical 은 사이트 주소(PUBLIC_SITE_URL)가 있는 빌드에만 나온다
   const canonical = a.page.locator('link[rel="canonical"]');
@@ -2159,7 +2165,7 @@ test('설명회 상세(/events/{id}/): 어느 센터 일정인지 · 일정 상�
   const closed = await evMetrics(b.page);
   assert.equal(closed.stateText, '신청 마감');
   assert.equal(closed.btnHref, null, '빌드 뒤 마감 → 예약 버튼 없음');
-  assert.equal(closed.endHref, '/events/', '통합 화면이면 통합 일정표');
+  assert.equal(closed.endHref, '/songdo/notices/', '한 센터의 일정은 그 센터 공지사항');
   await b.context.close();
 
   const c = await open(`/events/${EV_PAST}/`, 360);
@@ -2173,7 +2179,7 @@ test('설명회 상세(/events/{id}/): 어느 센터 일정인지 · 일정 상�
 test('안내 글 없는 일정: 센터 안 주소(/{센터}/notices/event/{id}/) · 통합 주소(/events/{id}/) 모두 상자 + 일정에 적은 설명 · 센터 머리 유지 · 빌드 뒤 등록된 일정(?id=) · 안내 글이 있으면 그 글로 (360 · 1280)', async () => {
   for (const p of [`/songdo/notices/event/${EV_BARE}/`, '/songdo/notices/event/', `/events/${EV_BARE}/`]) assert.equal((await fetch(BASE + p)).status, 200, `${p}: 화면이 없음`);
   for (const width of [360, 1280]) {
-    for (const [p, back, center] of [[`/songdo/notices/event/${EV_BARE}/`, '/songdo/notices/', true], [`/events/${EV_BARE}/`, '/events/', false], [`/songdo/notices/event/?id=${EV_BARE}`, '/songdo/notices/', true]]) {
+    for (const [p, back, center] of [[`/songdo/notices/event/${EV_BARE}/`, '/songdo/notices/', true], [`/events/${EV_BARE}/`, '/songdo/notices/', true], [`/songdo/notices/event/?id=${EV_BARE}`, '/songdo/notices/', true]]) {
       const { page, errors, context } = await open(p, width);
       const at = `${p} ${width}`;
       await page.locator('#event .post-ev__btn').waitFor({ timeout: STALL_WAIT_MS });
@@ -2220,7 +2226,7 @@ test('일정 상자 다시 판정: 결과가 빌드 때 상자와 같으면 상�
   }
 });
 
-test('안내 글 없는 일정 마감 · 끝남 · 공개 끝남 안내 아래 "다른 일정" 링크(PR #277 채점 권고 3): 통합 화면은 통합 일정표, 센터 화면은 그 센터 공지사항 · 44px · 글 안 상자에는 없음(글 끝에 같은 링크) (360 · 1280)', async () => {
+test('안내 글 없는 일정 마감 · 끝남 · 공개 끝남 안내 아래 "다른 일정" 링크(PR #277 채점 권고 3): 한 센터의 일정은 두 주소 모두 그 센터 공지사항 · 44px · 글 안 상자에는 없음(글 끝에 같은 링크) (360 · 1280)', async () => {
   const list = (page) =>
     page.locator('#event [data-ev="box"] .post-ev__list a').evaluateAll((els) =>
       els.map((a) => ({ text: a.textContent.replace(/\s+/g, ' ').trim(), href: a.getAttribute('href'), h: Math.round(a.getBoundingClientRect().height) })),
@@ -2228,7 +2234,7 @@ test('안내 글 없는 일정 마감 · 끝남 · 공개 끝남 안내 아래 "
   const ready = (page) => page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
   for (const width of [360, 1280]) {
     for (const [p, want] of [
-      [`/events/${EV_BARE}/`, { text: '설명회·간담회·행사 일정 보기 →', href: '/events/', h: 44 }],
+      [`/events/${EV_BARE}/`, { text: '공지사항 전체 보기 →', href: '/songdo/notices/', h: 44 }],
       [`/songdo/notices/event/${EV_BARE}/`, { text: '공지사항 전체 보기 →', href: '/songdo/notices/', h: 44 }],
     ]) {
       for (const time of [BARE_CLOSED, BARE_ENDED]) {
@@ -2276,7 +2282,7 @@ test('설명회 상세(/events/{id}/) 다시 읽기: 빈 응답은 공개 끝남
     };
   };
   for (const [id, goneNote, times] of [
-    [EV_OPEN, '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 보실 수 있습니다.', [BEFORE_APPLY_END, AFTER_APPLY_END, AFTER_EVENT_END]],
+    [EV_OPEN, '공개가 끝난 일정입니다. 다른 설명회·간담회·행사는 공지사항에서 보실 수 있습니다.', [BEFORE_APPLY_END, AFTER_APPLY_END, AFTER_EVENT_END]],
     [EV_BARE, '공개가 끝난 일정입니다.', [BARE_BEFORE, BARE_CLOSED, BARE_ENDED]],
   ]) {
     const gone = await openEv(`/events/${id}/`, { events: 'empty' });

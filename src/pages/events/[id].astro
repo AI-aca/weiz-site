@@ -6,15 +6,15 @@
  */
 import type { GetStaticPaths } from 'astro';
 import HubLayout from '../../layouts/HubLayout.astro';
-import EventDetail from '../../components/hub/EventDetail.astro';
-import PostArticle from '../../components/posts/PostArticle.astro';
+import CenterSubPage from '../../components/center/CenterSubPage.astro';
+import EventBody from '../../components/hub/EventBody.astro';
 import PostFonts from '../../components/posts/PostFonts.astro';
 import EventFonts from '../../components/hub/EventFonts.astro';
 import EventJsonLd from '../../components/seo/EventJsonLd.astro';
 import { getBuiltEvents } from '../../components/hub/events-build';
 import { eventOwnerLabel, formatEventDate, type EventRow } from '../../components/hub/hub-data';
 import { getCenters } from '../../lib/centers';
-import { builtIds, getBuiltPosts } from '../../lib/posts-build';
+import { getBuiltPosts } from '../../lib/posts-build';
 import { postPath } from '../../lib/posts';
 import { BRAND } from '../../lib/site';
 import { EVENTS_LIST_TITLE, plainWhen } from '../../lib/post-event';
@@ -35,37 +35,26 @@ const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 const notice = (await getBuiltPosts()).find((p) => p.template === 'event_notice' && p.event_id === event.id);
 const owner = eventOwnerLabel(event.center_id, names);
 const description = `${owner} 설명회 · ${plainWhen(formatEventDate(event.event_at, event.ends_at))}`;
-// 한 센터 일정이면 아래 고정 막대 [전화]가 그 센터로 바로 걸린다(통합 일정 · 감춘 센터는 5개 센터 목록 창, 화면 통일 B-5)
-const barCenter = event.center_id ? centers.find((c) => c.id === event.center_id) : undefined;
+// 한 센터의 일정은 그 센터 머리 · 메뉴 안에서 보인다(구조 점검 2026-12-24 8번) — 공유받은 설명회 하나로 온 사람도 그 센터의 위치 · 반 · 이야기로 갈 수 있고,
+// [예약하기] · [전화] · [목록으로]가 모두 그 센터다. 통합 일정 · 감춘 센터의 일정은 통합 머리.
+const center = centers.find((c) => c.id === event.center_id) ?? null;
+const title = `${event.title} | ${EVENTS_LIST_TITLE} | ${BRAND}`;
+// 같은 설명회의 안내 글이 있으면 그 글 주소가 canonical(점검 M9) — 두 주소가 서로 자기 주소를 내세우지 않게. sitemap 도 같은 기준(sitemap.mjs)
+const seo = notice ? { canonical: postPath(notice) } : undefined;
 ---
 
-{/* 같은 설명회의 안내 글이 있으면 그 글 주소가 canonical(점검 M9) — 두 주소가 서로 자기 주소를 내세우지 않게. sitemap 도 같은 기준(sitemap.mjs) */}
-<HubLayout title={`${event.title} | ${EVENTS_LIST_TITLE} | ${BRAND}`} description={description} seo={notice ? { canonical: postPath(notice) } : undefined} barCenter={barCenter}>
-  <EventJsonLd slot="head" events={[event]} centers={centers} pagePath={`/events/${event.id}/`} />
-  {notice ? <PostFonts slot="head" post={notice} prev={null} next={null} centerName={owner} /> : <EventFonts slot="head" event={event} />}
-  {
-    notice ? (
-      <PostArticle
-        post={notice}
-        scope={{ type: 'notice', centerId: notice.center_id }}
-        centerName={notice.center_id ? owner : null}
-        backHref="/events/"
-        reserveHref="/reserve/?type=test"
-        built={await builtIds()}
-        builtHere={[]}
-        owner={owner}
-        evCenter={null}
-      />
-    ) : (
-      <div class="event-page">
-        <EventDetail centers={centers} event={event} />
-      </div>
-    )
-  }
-</HubLayout>
-
-<style>
-  .event-page {
-    padding-top: 32px;
-  }
-</style>
+{
+  center ? (
+    <CenterSubPage center={center} pageTitle={event.title} fullTitle={title} description={description} chip="notice" seo={seo} event={event}>
+      <EventJsonLd slot="head" events={[event]} centers={centers} pagePath={`/events/${event.id}/`} />
+      {notice ? <PostFonts slot="head" post={notice} prev={null} next={null} centerName={owner} /> : <EventFonts slot="head" event={event} />}
+      <EventBody event={event} notice={notice} owner={owner} center={center} centers={centers} />
+    </CenterSubPage>
+  ) : (
+    <HubLayout title={title} description={description} seo={seo} event={event}>
+      <EventJsonLd slot="head" events={[event]} centers={centers} pagePath={`/events/${event.id}/`} />
+      {notice ? <PostFonts slot="head" post={notice} prev={null} next={null} centerName={owner} /> : <EventFonts slot="head" event={event} />}
+      <EventBody event={event} notice={notice} owner={owner} center={null} centers={centers} />
+    </HubLayout>
+  )
+}

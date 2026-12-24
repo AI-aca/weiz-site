@@ -1,7 +1,8 @@
 /**
  * 센터에서 들어온 입시정보 화면(원장님 결정 2026-12-18 "1번으로 하고 돌아가기를 넣죠 뭐").
  * 센터 페이지 칩 띠의 입시정보(src/lib/site.ts CENTER_CHIPS)는 통합 화면 /admission/ 으로 간다. 그 센터에서 들어왔으면
- * 본문 맨 위에 "← {센터}로 돌아가기" 줄을 두고, 이 화면의 예약 단추(머리 · 하단 바 · 글 안 · 바로 보기 창 안)를 그 센터 예약으로 잇는다.
+ * 본문 맨 위에 "← {센터}로 돌아가기" 줄을 두고, 이 화면의 예약 단추를 그 센터로 잇는다 — 머리 · 하단 바 [예약하기]는 그 센터 화면의
+ * 예약 칸(/{센터}/#reserve), 글 안 · 창 안 [진단 테스트 예약]은 같은 창에서 그 센터 예약(구조 점검 2026-12-24 3 · 14번).
  *
  * 센터를 고르는 규칙(FromCenterBack.astro 의 첫 그리기 전 스크립트 — 늦게 나타나 아래를 밀지 않게 동기로 돈다):
  * - 바로 앞 화면(document.referrer)이 같은 사이트의 공개 센터 화면(/songdo/ · /songdo/stories/… 등)이면 그 센터.
@@ -65,10 +66,16 @@ export function reserveWithCenter(href: string, center: string, origin: string):
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
+/** 센터에서 온 사람의 예약 주소: 종류가 정해진 예약(창)은 센터를 붙이고, 그냥 [예약하기](/reserve/)는 그 센터 화면의 예약 칸으로 */
+export function reserveFromCenter(href: string, center: string, origin: string): string | null {
+  const next = reserveWithCenter(href, center, origin);
+  return next && !new URL(next, origin).searchParams.has('type') ? `/${center}/#reserve` : next;
+}
+
 /** 화면의 예약 링크(지금 있는 것 + 나중에 그린 것 · 바로 보기 창 안의 것)를 그 센터 예약으로 잇는다. */
 export function linkReserveToCenter(center: string): void {
   const fix = (a: HTMLAnchorElement) => {
-    const next = reserveWithCenter(a.getAttribute('href') ?? '', center, location.origin);
+    const next = reserveFromCenter(a.getAttribute('href') ?? '', center, location.origin);
     if (next) a.setAttribute('href', next);
   };
   const fixIn = (root: ParentNode) => {
