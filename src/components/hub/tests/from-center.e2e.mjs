@@ -588,10 +588,15 @@ test('센터 [학년별 과정표 보기]: 센터 화면 그 구역 안에서 �
     const { page, context, errors } = await newPage(width);
     await page.goto(`${BASE}/songdo/`);
     assert.equal(await page.locator('main a[href^="/#"]').count(), 0, '통합 첫 화면 가운데로 가는 단추');
-    const open = page.locator('#program').getByText('학년별 과정표 보기');
+    const open = page.locator('#program [data-curri-table] summary');
+    /** 단추에 보이는 글자(화면 밖 구역은 아직 그리지 않아 빈 글자라 먼저 화면에 넣고 기다린다) */
+    const says = (text) => page.waitForFunction((t) => document.querySelector('#program summary').innerText.trim() === t, text, { timeout: 5000 });
+    await open.scrollIntoViewIfNeeded();
+    await says('학년별 과정표 보기');
     await open.focus();
     await page.keyboard.press('Enter');
     await page.locator('#program [data-curri-table][open]').waitFor();
+    await says('학년별 과정표 접기');
     assert.equal(new URL(page.url()).pathname + new URL(page.url()).hash, '/songdo/');
     assert.deepEqual(await page.locator('#program [data-curri-table]').evaluate(table), want);
     assert.ok((await open.boundingBox()).height >= 44, '누름 자리 44px');
@@ -600,6 +605,53 @@ test('센터 [학년별 과정표 보기]: 센터 화면 그 구역 안에서 �
     assert.deepEqual(axe.violations.map((v) => v.id), [], 'axe');
     await open.click();
     assert.equal(await page.locator('#program [data-curri-table][open]').count(), 0, '다시 누르면 접힘');
+    // 표 끝의 [접기]: 접히고, 펼친 단추가 화면 안에 다시 보인다
+    await open.click();
+    await page.locator('#program [data-curri-close]').click();
+    assert.equal(await page.locator('#program [data-curri-table][open]').count(), 0, '표 끝 단추로 접힘');
+    await page.waitForFunction(() => {
+      const s = document.querySelector('#program [data-curri-table] summary');
+      const r = s.getBoundingClientRect();
+      return document.activeElement === s && r.top >= 0 && r.bottom <= innerHeight;
+    });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('센터 과정표: 접었을 때도 펼친 뒤에도 구역을 내려가는 동안 제목이 표 · 과목 칸 글자와 겹치지 않음 (360 · 1024 · 1280)', async () => {
+  for (const width of [360, 1024, 1280]) {
+    const { page, context, errors } = await newPage(width);
+    await page.goto(`${BASE}/songdo/`);
+    for (const opened of [false, true]) {
+      if (opened) await page.locator('#program [data-curri-table] summary').click();
+      const hits = await page.evaluate(async () => {
+        const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const root = document.querySelector('#program');
+        root.scrollIntoView({ behavior: 'instant' });
+        await frame();
+        const heads = [...root.querySelectorAll('.cprog__head > *')];
+        const body = [...root.querySelectorAll('summary, .cprog__table h3, .cprog__table li, .cprog__table button, .cprog__subject, .cprog__extras li')].filter((e) => e.checkVisibility());
+        const out = [];
+        const end = scrollY + root.getBoundingClientRect().bottom;
+        for (let y = scrollY; y < end; y += 100) {
+          scrollTo({ top: y, behavior: 'instant' });
+          await frame();
+          for (const h of heads) {
+            const a = h.getBoundingClientRect();
+            for (const e of body) {
+              const b = e.getBoundingClientRect();
+              const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+              const v = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+              if (x > 1 && v > 1) out.push(`${h.tagName} × ${e.tagName} ${Math.round(v)}px (y=${Math.round(y)})`);
+            }
+          }
+        }
+        return { out: out.slice(0, 5), n: body.length };
+      });
+      assert.ok(hits.n >= (opened ? 14 : 3), `${width}: 견줄 칸 ${hits.n}`);
+      assert.deepEqual(hits.out, [], `${width} ${opened ? '펼침' : '접힘'}`);
+    }
     assert.deepEqual(errors, []);
     await context.close();
   }
