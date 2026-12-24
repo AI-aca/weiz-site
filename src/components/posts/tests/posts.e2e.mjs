@@ -164,6 +164,9 @@ test('센터 이야기 목록: 카드 · 분류 거르기 · 임시저장/다른
 });
 
 test('센터 공지 목록: 통합 공지 포함, 고정 먼저', async () => {
+  // 글이 한 쪽(20건) 안이면 빌드 HTML 에도 [더 보기]가 없다 — 안내 글 없는 일정 카드는 쪽 수에 세지 않음(최신 조회 뒤와 같게)
+  const built = await (await fetch(`${BASE}/songdo/notices/`)).text();
+  assert.match(built, /<button class="plist__more"[^>]*\shidden[\s>]/, '빌드 HTML 에 쓸데없는 [더 보기]');
   const { page, errors, context } = await open('/songdo/notices/');
   await idle(page, LIST_LOADED);
   const rows = await page.locator('[data-list] > li.pcard').allTextContents();

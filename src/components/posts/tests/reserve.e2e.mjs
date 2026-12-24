@@ -863,7 +863,9 @@ const centerData = (n, m) => {
   const order = (a, b) => Number(b.pinned) - Number(a.pinned) || String(b.published_at).localeCompare(String(a.published_at)) || b.id - a.id;
   const keepN = new Set(DATA.posts.filter(inNotice).sort(order).slice(0, n).map((p) => p.id));
   const keepM = new Set(DATA.posts.filter(inStory).sort(order).slice(0, m).map((p) => p.id));
-  return { ...DATA, posts: DATA.posts.filter((p) => (inNotice(p) ? keepN.has(p.id) : inStory(p) ? keepM.has(p.id) : true)) };
+  const posts = DATA.posts.filter((p) => (inNotice(p) ? keepN.has(p.id) : inStory(p) ? keepM.has(p.id) : true));
+  // 안내 글 없는 일정도 공지 카드가 되므로, 남긴 글의 짝 일정만 남겨 장 수를 맞춘다
+  return { ...DATA, posts, events: DATA.events.filter((e) => posts.some((p) => p.event_id === e.id)) };
 };
 async function openCenter(width, data) {
   const o = await open('/songdo/', width, { data });
@@ -1123,7 +1125,7 @@ test('채점 #113 권고 1: 예약 양식 창의 위 막대는 [닫기]만(이�
     await shot(page, `reserve-bar-${width}.png`);
     await page.locator('dialog.pmodal .pmodal__btn--close').click();
     await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
-    await page.locator('[data-list] a[data-slot="link"]').first().click();
+    await page.locator('[data-list] a[data-slot="link"][href="/songdo/notices/231/"]').click();
     await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
     assert.ok((await visible()).includes('공유'), '글 창은 공유 · 인쇄 그대로');
     assert.deepEqual(errors, []);
