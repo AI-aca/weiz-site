@@ -236,8 +236,8 @@ export function checkSame(v) {
             if (g.lineCounts?.[0] !== ROW_COLUMNS_1440[g.name]) fails.push(`카드 줄 칸 수: ${at2} ${g.name} 첫 줄 ${g.lineCounts?.[0]}장(${ROW_COLUMNS_1440[g.name]}칸이어야 함)`);
           }
           if (width >= 1024) checks += leftFill(g, at2, fails);
-          // 설명회 일정(두 칸 이상): 줄 안 카드끼리만 같으면 된다 — 긴 제목이 든 줄만 늘어남(한 줄 제목 카드의 빈자리 60px 를 없앰, 총괄 대조 2026-12-17, hub/events-card.css)
-          const perLine = g.name === 'ul.events__list' && width >= 768;
+          // 설명회 일정: 줄 안 카드끼리만 같으면 된다 — 긴 카드가 든 줄만 늘어나고, 한 칸(767 까지)이면 카드마다 제 내용만큼(빈자리를 없앰, 총괄 대조 2026-12-17 · 테스트 사이트 점검 2026-12-25, hub/events-card.css)
+          const perLine = g.name === 'ul.events__list';
           for (const hs of perLine ? (g.lineHeights ?? []) : [(g.lineHeights ?? []).flat()]) {
             if (hs.length < 2) continue;
             checks += 1;
