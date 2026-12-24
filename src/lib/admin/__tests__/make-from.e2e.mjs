@@ -31,7 +31,7 @@ import sharp from 'sharp';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
 import { HWP_ERROR_TEXT } from '../hwp-extract.ts';
 import { inlineRow, sheetFile } from './sheet-fixtures.ts';
-import { TBL as HWP_TBL, concat, hp, hwp, hwpx, para, sec, t as hwpxT, table, tbl as hwpxTbl, tc as hwpxTc } from './hwp-fixtures.ts';
+import { TBL as HWP_TBL, bullet, concat, headerXml, hp, hpAs, hwp, hwpx, numbering, para, sec, secPr, t as hwpxT, table, tbl as hwpxTbl, tc as hwpxTc } from './hwp-fixtures.ts';
 
 const OUT = process.env.MF_SHOT_DIR ? path.resolve(process.env.MF_SHOT_DIR) : path.join(ROOT, 'reports', 'make-from');
 const NOW = new Date('2026-12-09T03:00:00Z');
@@ -165,6 +165,34 @@ const HWPX = Buffer.from(
         hp(hwpxTbl(2, 2, [hwpxTc(0, 0, '반') + hwpxTc(0, 1, '요일'), hwpxTc(1, 0, '[가짜] 중1 심화수학') + hwpxTc(1, 1, '화목')])),
     ),
   ]),
+);
+/** 자동 번호 · 글머리표 · 개요가 든 .hwpx(번호는 글자가 아니라 header.xml 의 문단 모양에만 있다) */
+const HWPX_NUMBERED = Buffer.from(
+  hwpx(
+    [
+      sec(
+        hp(secPr(1) + hwpxT('[가짜] 겨울 독서 행사 운영안')) +
+          hpAs(1, hwpxT('행사 소개')) +
+          hp(hwpxT('[가짜] 겨울방학 동안 책을 함께 읽는 행사입니다.')) +
+          hpAs(1, hwpxT('진행 방법')) +
+          hpAs(2, hwpxT('[가짜] 매주 한 권을 읽습니다.')) +
+          hpAs(3, hwpxT('[가짜] 책은 센터에서 빌려 줍니다.')) +
+          hpAs(3, hwpxT('[가짜] 다 읽으면 이야기를 나눕니다.')) +
+          hpAs(2, hwpxT('[가짜] 마지막 주에 발표합니다.')) +
+          hpAs(4, hwpxT('[가짜] 공책')),
+      ),
+    ],
+    [
+      {
+        name: 'Contents/header.xml',
+        content: headerXml({
+          numberings: [numbering(1, 0, [['ROMAN_CAPITAL', '^1.']]), numbering(2, 0, [['DIGIT', '^1.'], ['HANGUL_SYLLABLE', '^2.']])],
+          bullets: [bullet(1, '○')],
+          paras: [[1, 'OUTLINE', 0, 0], [2, 'NUMBER', 2, 0], [3, 'NUMBER', 2, 1], [4, 'BULLET', 1, 0]],
+        }),
+      },
+    ],
+  ),
 );
 /** 표 격자 부풀리기(칸 주소 (999,199) 하나짜리 표 n개 — 문서 전체 표 상한 1,000개를 넘김) */
 const HWPX_GRID = Buffer.from(
@@ -522,7 +550,8 @@ for (const [width, name, buffer, format] of [
     await page.locator('[data-mf-chosen="hwp"]').waitFor();
     const note = await page.locator('[data-mf-chosen-note]').textContent();
     assert.match(note, new RegExp(`^한글\\(\\.${format}\\)에서 문단 2개 · 표 1개 · 글자 [0-9,]+자를 읽었습니다\\.$`), note);
-    assert.match(await page.locator('[data-mf-hwp-skip]').textContent(), /자동 번호 · 글머리표 기호와 그림 · 수식 · 차트는 읽지 않고, 제목도 보통 문단으로 읽습니다\. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다\./);
+    // .hwpx 는 번호 · 글머리표 · 제목을 읽는다 — 읽지 않는다는 안내는 .hwp 에만
+    assert.equal(await page.locator('[data-mf-hwp-skip]').textContent(), format === 'hwpx' ? MF_TEXT.hwpxSkip : MF_TEXT.hwpSkip);
     assert.match(await page.locator('[data-mf-chosen]').textContent(), /한글 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다/);
     assert.equal(await page.locator('[data-mf-error]:not([hidden])').count(), 0);
     await checkScreen(page, `① 한글 고름 ${width}`, width);
@@ -571,6 +600,34 @@ for (const [width, name, buffer, format] of [
     const src = log.find((l) => l.table === 'post_sources' && l.method === 'POST').body;
     assert.deepEqual([src.input.extract.source, src.input.extract.file], ['docx', format]);
     assert.equal(src.input.extract.text, sent.text, '보낸 가린 글이 원문');
+  });
+}
+
+for (const width of [360, 1280]) {
+  test(`${width}px 자동 번호 · 글머리표 · 개요가 든 .hwpx → 번호는 글자로, 개요는 제목으로 보냄 → 확인 → 글 만들기 본문에 소제목`, async () => {
+    const page = await newPage(width);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn() } });
+    await page.goto(`${base}/admin/make-from/`);
+    await stage(page, 'input');
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 운영안.hwpx', mimeType: 'application/octet-stream', buffer: HWPX_NUMBERED });
+    await page.locator('[data-mf-chosen="hwp"]').waitFor();
+    assert.match(await page.locator('[data-mf-chosen-note]').textContent(), /^한글\(\.hwpx\)에서 제목 2개 · 문단 /);
+    assert.doesNotMatch(await page.locator('[data-mf-chosen]').textContent(), /자동 번호|보통 문단으로/);
+    await checkScreen(page, `① 번호 든 한글 고름 ${width}`, width);
+    await shot(page, `11-hwpx-number-chosen-${width}.png`);
+    await readOn(page);
+    await stage(page, 'kind');
+    const { text } = fnCalls(log)[0].body;
+    for (const want of ['# I. 행사 소개', '# II. 진행 방법', '1. [가짜] 매주 한 권을 읽습니다.\n  가. [가짜] 책은 센터에서 빌려 줍니다.\n  나. [가짜] 다 읽으면 이야기를 나눕니다.\n2. [가짜] 마지막 주에 발표합니다.\n○ [가짜] 공책']) assert.ok(text.includes(want), `${want}\n---\n${text}`);
+    await page.locator('[data-mf-keep]').click();
+    await stage(page, 'check');
+    await checkScreen(page, `③ 번호 든 한글 확인 ${width}`, width);
+    await shot(page, `11-hwpx-number-check-${width}.png`);
+    await page.locator('[data-mf-next]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    const body = await page.locator('[data-write-step="info"] [data-field="body"]').inputValue();
+    assert.ok(body.includes('## I. 행사 소개') && body.includes('## II. 진행 방법'), body);
+    await shot(page, `11-hwpx-number-write-${width}.png`);
   });
 }
 
