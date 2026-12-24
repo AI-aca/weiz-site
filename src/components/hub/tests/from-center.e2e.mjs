@@ -673,6 +673,7 @@ test('센터 머리의 로고는 그 센터 첫 화면으로, 통합으로 가�
     const { page, context, errors } = await newPage(width);
     await page.goto(`${BASE}/songdo/notices/231/`);
     const home = page.locator('[data-center-header] a[aria-label="송도센터 첫 화면"]');
+    assert.equal(await home.count(), 1, '로고 = 센터 첫 화면');
     assert.equal(await home.getAttribute('href'), '/songdo/');
     assert.equal(await home.locator('svg').count(), 0, '뒤로 가기처럼 보이는 화살표 없음');
     assert.deepEqual(
@@ -745,7 +746,8 @@ test('돌아가기는 온 자리로: 입시정보 · 개인정보처리방침의
     const { page, context, errors } = await newPage(width);
     await page.goto(`${BASE}/songdo/#program`);
     await page.waitForFunction(() => Math.abs(document.querySelector('#program').getBoundingClientRect().top) < 200);
-    await page.locator('[data-center-chips] a[href="/admission/"]').click();
+    // Playwright 의 click 은 붙어 있는(sticky) 메뉴 칸을 누르기 전에 화면을 옮긴다 — 보던 자리가 바뀌지 않게 그 자리에서 누른다
+    await page.locator('[data-center-chips] a[href="/admission/"]').evaluate((a) => a.click());
     await page.waitForURL(`${BASE}/admission/`);
     const link = page.locator('[data-from-center-link]').first();
     assert.equal(await link.getAttribute('href'), '/songdo/#program', `${width} 보던 구역`);
@@ -795,7 +797,7 @@ test('첫 화면에서 연 글 창에는 [목록으로]가 없고 [닫기]만 ·
 
 test('예약 화면 접수 안내의 [홈으로]: 센터에서 온 사람은 그 센터 첫 화면, 통합 · 주소로 바로 오면 통합 첫 화면', async () => {
   const { page, context } = await newPage(360);
-  const home = () => page.locator('[data-booking-home]').getAttribute('href');
+  const home = () => page.locator('[data-booking-result] a', { hasText: '홈으로' }).getAttribute('href');
   const go = async (from) => {
     await page.goto(`${BASE}${from}`);
     await page.evaluate(() => { const a = document.createElement('a'); a.href = '/reserve/?center=songdo'; document.body.append(a); a.click(); });
@@ -803,7 +805,7 @@ test('예약 화면 접수 안내의 [홈으로]: 센터에서 온 사람은 그
     await page.waitForLoadState('load');
   };
   await go('/songdo/notices/');
-  await page.waitForFunction(() => document.querySelector('[data-booking-home]').getAttribute('href') !== '/');
+  await page.waitForFunction(() => document.querySelector('[data-booking-home]')?.getAttribute('href') !== '/');
   assert.equal(await home(), '/songdo/');
   await go('/events/');
   assert.equal(await home(), '/');

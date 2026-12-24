@@ -77,7 +77,7 @@ const tels = centerTelHrefs(centers);
     try {
       const ak = box.getAttribute('data-at-key');
       const moved = !again && ref && has(ref.pathname.split('/')[1]);
-      at = hinted === id && hint.at ? hint.at : store && !moved ? store.getItem(ak) : null;
+      at = id && hinted === id && hint.at ? hint.at : store && !moved ? store.getItem(ak) : null;
       if (typeof at !== 'string' || !new RegExp('^/(' + id + '|events)/[\\w/-]*(\\?[\\w=%&.-]*)?(#[a-z-]+)?$').test(at)) at = null;
       if (store && id) store.setItem(key, id);
       else if (store) store.removeItem(key);
