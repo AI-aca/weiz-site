@@ -142,6 +142,22 @@ async function checkToWrite(ctx, rec) {
 /** 저장이 막혔을 때 보이는 글: 아래 오류 줄 · 칸 아래 오류 */
 const SAVE_ERROR = '[data-post-error]:not([hidden]):not(:empty), [data-field-error]:not([hidden]):not(:empty), [data-fact-error]:not([hidden]):not(:empty), .adm-field__error:not([hidden]):not(:empty)';
 
+/**
+ * 미리보기 칸(따로 읽는 쪽 — editor/preview.ts)이 [시험] 제목의 글을 다 그릴 때까지. 기다리지 않고 찍으면 칸이 비어 보인다(실제 판 12-23 · 12-24 c-06).
+ * 돌려줌: 그려졌으면 true, 30초 안에 안 그려지면 false
+ */
+const previewDrawn = (page) =>
+  page
+    .waitForFunction(
+      (mark) => {
+        const f = document.querySelector('iframe[data-preview-frame][data-preview-state="ready"]');
+        return Boolean(f?.contentDocument?.querySelector('[data-post-article]')?.innerText.includes(mark));
+      },
+      TRIAL_MARK,
+      { timeout: 30_000 },
+    )
+    .then(() => true, () => false);
+
 /** 보이는 오류 글(SAVE_ERROR) 목록 */
 const errorTexts = (page) => page.locator(SAVE_ERROR).allInnerTexts().then((a) => a.map((t) => t.trim()).filter(Boolean)).catch(() => []);
 
@@ -303,7 +319,7 @@ export async function flowC(ctx, rec) {
   await page.locator('[data-action="ai-use"]').first().click();
   await page.locator('[data-write-step="preview"]').waitFor({ timeout: 30_000 });
   await fillTitle(ctx, rec);
-  await rec.step('[이 글 쓰기] → 미리보기');
+  await rec.step(`[이 글 쓰기] → 미리보기(${(await previewDrawn(page)) ? '글이 보임' : '30초 안에 글이 안 보임'})`);
   const r = await saveDraft(ctx, rec);
   rec.outcome = r === 'saved' ? '끝까지 감(임시저장)' : `임시저장 ${r}`;
   return rec;

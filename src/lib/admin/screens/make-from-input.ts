@@ -302,24 +302,28 @@ async function invoke(ctx: AdminContext, body: Record<string, unknown>, waitMs: 
 }
 
 /** 서버 판 확인(AI · 기록 없음 — 탭마다 한 번 기억). 글 만들기 화면의 그림 글자 읽기(text-pic-call.ts)도 같이 쓴다 */
-export async function readLevel(ctx: AdminContext): Promise<ServerLevel> {
+export const readLevel = async (ctx: AdminContext): Promise<ServerLevel> => (await probeLevel(ctx)).level;
+
+/** answered: 서버가 답했다(끊김 · 늦음이면 false — 그때 level 은 어림한 old) */
+async function probeLevel(ctx: AdminContext): Promise<{ level: ServerLevel; answered: boolean }> {
   try {
     const v = sessionStorage.getItem(LEVEL_KEY);
-    if (v === 'new' || v === 'old' || v === 'off') return v;
+    if (v === 'new' || v === 'old' || v === 'off') return { level: v, answered: true };
   } catch {
     // 저장소를 못 쓰면 매번 확인
   }
   const r = await invoke(ctx, {}, PROBE_WAIT_MS);
   const level = serverLevel(r.raw);
+  const answered = Boolean(r.raw && typeof r.raw === 'object');
   // 응답 본문이 있을 때만 기억한다(끊김 · 늦음은 다음에 다시 확인)
-  if (r.raw && typeof r.raw === 'object') {
+  if (answered) {
     try {
       sessionStorage.setItem(LEVEL_KEY, level);
     } catch {
       // 저장소를 못 쓰면 기억하지 않음
     }
   }
-  return level;
+  return { level, answered };
 }
 
 export async function callExtract(ctx: AdminContext, body: Record<string, unknown>): Promise<MfResult> {
@@ -451,8 +455,25 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     if (document.activeElement !== box) announcer.textContent = [...box.querySelectorAll('p')].map((p) => p.textContent).join(' ');
   }
 
-  async function probe(): Promise<void> {
-    const level = await readLevel(ctx);
+  /** 지금 하는(마지막으로 한) 판 확인과, 서버가 판을 답했는지 */
+  let probing: Promise<void> | null = null;
+  let levelKnown = false;
+  const probe = (): Promise<void> => (probing = probeOnce());
+
+  /**
+   * 판을 알 때까지 기다린다 — 자료를 뽑기 전 · 보내기 전에.
+   * 판 확인이 끝나기 전에 올리고 [자료 읽기]를 누르면 옛 판으로 보고 문서 속 그림 · 고른 종류 · 반 표를 말없이 뺐다(실제 시험 12-24 F14 — 판 확인 2.7초).
+   * 답이 없었으면 한 번 더 확인하고, 그래도 없으면 옛 판으로 간다.
+   */
+  async function levelReady(): Promise<void> {
+    if (levelKnown) return;
+    if (probing && st.level === 'checking') await probing;
+    if (!levelKnown) await probe();
+  }
+
+  async function probeOnce(): Promise<void> {
+    const { level, answered } = await probeLevel(ctx);
+    levelKnown = answered;
     if (level === st.level) return;
     st.level = level;
     if (!root.querySelector('[data-mf-stage="input"]') || st.busy) return;
@@ -534,6 +555,13 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
 
   async function choose(picked: File, job: Working): Promise<void> {
     st.error = '';
+    if (!levelKnown) {
+      // 글자 상한 · 함께 넣기 · 그림 읽기가 서버 판에 달렸다: 읽는 중으로 보이며 판을 기다린다
+      host.draw();
+      announcer.textContent = MF_TEXT.picking(picked.name);
+      await levelReady();
+      if (closed()) return;
+    }
     replacing = rules() === 'old' ? st.items[0]?.name : undefined;
     let f = picked;
     let p = pickFile(f);
@@ -866,9 +894,9 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       c.replaced ? h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-replaced': '' }, MF_TEXT.replaced(c.replaced)) : null,
       c.note ? h('p', { class: 'adm-help', 'data-mf-chosen-note': '' }, c.note) : null,
       c.warnings?.length ? h('ul', { class: 'adm-help', 'data-mf-chosen-warn': String(c.warnings.length) }, c.warnings.map((w) => h('li', {}, w))) : null,
-      c.pics && (c.pics.images.length || c.images || c.kind === 'pdf') ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, c.kind === 'pdf' ? pdfImagesLine(c.pics) : docImagesLine(c.pics)) : null,
+      c.pics && (c.pics.images.length || c.images || c.kind === 'pdf') ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, c.kind === 'pdf' ? pdfImagesLine(c.pics) : docImagesLine(c.pics, rules() === 'new')) : null,
       // 위 그림 줄이 꺼낸 그림 · 읽는 상한을 이미 말했으면 같은 말을 되풀이하지 않는다(최종 걸어 보기 1222 G8)
-      c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, c.pics?.images.length ? MF_FILES_TEXT.docImagesMore : MF_FILES_TEXT.docImages) : null,
+      c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, c.pics?.images.length || rules() === 'old' ? MF_FILES_TEXT.docImagesMore : MF_FILES_TEXT.docImages) : null,
       c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, c.pics?.images.length ? MF_TEXT.hwpSkipPics : MF_TEXT.hwpSkip) : null,
       h('p', { class: 'adm-help', 'data-mf-chosen-send': '' }, (c.kind === 'docx' || c.kind === 'hwp') && rules() === 'new' && c.pics?.images.length ? MF_TEXT.docPicsNote(c.kind === 'docx' ? '워드' : '한글') : c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? MF_TEXT.txtNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
       c.kind === 'docx' || c.kind === 'hwp' || c.kind === 'txt' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
@@ -1088,7 +1116,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     return true;
   }
 
-  async function read(): Promise<void> {
+  async function read(waited = false): Promise<void> {
     // 파일을 읽거나 바꾸는 중에는 어느 단추로도(되묻기 [넣고 읽기] 포함) 읽기를 시작하지 않는다
     if (st.busy || working() || closed()) return;
     st.error = '';
@@ -1134,6 +1162,19 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       if (!m.text.trim()) return host.showError(MF_TEXT.noInput);
       Object.assign(request, { text: m.text, screen_masked: m.masked, name_answers: { names: st.answers.names, not_names: st.answers.notNames } });
       sent = m.text;
+    }
+    if (!levelKnown && !waited) {
+      // 판을 모르는 채 보내지 않는다: 판이 오면 처음부터 다시 고른다(물음에 한 답 · 되묻기 답은 그대로)
+      st.busy = true;
+      busy();
+      await levelReady();
+      st.busy = false;
+      if (closed()) {
+        redraw();
+        root.querySelector<HTMLElement>('[data-ai-off], [data-mf-off]')?.focus({ preventScroll: true });
+        return;
+      }
+      return read(true);
     }
     // 반 표는 프로그램이 읽는다(새 판만 — 옛 판은 반 칸을 비우라는 말을 모른다)
     const classes = lvl === 'new' && texts ? readClassTable(sent, { base: kstDate(), limit: limit() }) : null;
@@ -1212,7 +1253,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     }
     st.fileKeys = keys;
     st.faceKeys = faces;
-    st.picsUnread = false;
+    // 옛 판: 문서 속 그림을 보내지 못했다 — 말없이 빼지 않는다
+    st.picsUnread = lvl === 'old' && Boolean(oldFile && oldFile.kind !== 'pdf' && pickDocReads(oldFile.pics?.images ?? [], 1).length);
     st.sent = sent;
     st.source = source;
     st.file = oldFile

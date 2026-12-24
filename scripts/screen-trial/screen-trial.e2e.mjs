@@ -171,6 +171,8 @@ test('가짜 판 세 흐름: 360 폭에서 단추로 끝까지 — 송도 · 임
   assert.ok(b.steps.some((s) => /틀 event_notice/.test(s.what)), b.steps.map((s) => s.what).join(' / '));
   assert.equal(c.shown, '결과 passed');
   assert.match(c.text, /자동 검사를 통과했습니다/);
+  // 미리보기는 다 그려진 뒤 찍는다(실제 판 12-24 c-06 은 그리기 전에 찍혀 빈칸)
+  assert.ok(c.steps.some((s) => s.what === '[이 글 쓰기] → 미리보기(글이 보임)'), c.steps.map((s) => s.what).join(' / '));
   assert.ok(FLOW_C_MEMO.includes('겨울방학 동안') && FLOW_C_MEMO.includes('3층 세미나실'));
 });
 
