@@ -694,11 +694,16 @@ DB 가 거절하면 트리거의 한국어 문구(예: "공개는 원장님만 �
 한글 파일을 외부 라이브러리 없이 이 기기(브라우저)에서 열어 문단 · 표를 뽑는다. 결과 모양은 워드와 같다(성공 `{ ok, format: 'hwp' | 'hwpx', blocks, stats, text, warnings }`, 실패 `{ ok: false, code, message }`). 형식은 파일 이름이 아니라 앞머리로 고른다(OLE2 → .hwp, ZIP → .hwpx, `HWP Document File V3` → 옛 형식).
 
 - .hwpx(OWPML): `Contents/section*.xml`(번호 차례)의 `hp:p` · `hp:run` · `hp:t`(탭 · 줄바꿈 · 묶음 빈칸 포함), 표 `hp:tbl`(`hp:cellAddr` 행 · 열 주소, `hp:cellSpan` 병합 — 가려진 자리는 빈칸), 칸 안 표(줄마다 ` / `), 글상자(`hp:drawText`). `META-INF/manifest.xml` 에 `encryption-data` 가 있으면 암호.
+  - 자동 번호 · 글머리표 · 개요: `Contents/header.xml` 의 문단 모양 · 번호 모양을 보고 `hwpx-numbering.ts` 가 차례로 세어 글자로 되살린다. 개요 문단과 스타일 이름이 "제목" 꼴인 문단은 제목 1 ~ 3단계(`headingCount`). 빈 번호 문단만 든 표 칸(순번 칸)과 표 · 글상자 · 그림만 든 번호 문단도 번호를 적는다. 규격에서 확인한 것과 확인하지 못한 꼴은 그 파일 머리말.
+  - 표 캡션(`hp:caption`): 위 · 왼쪽(기본값)은 표 바로 앞, 아래 · 오른쪽은 표 바로 뒤 문단. 그림 · 도형 · 수식의 캡션은 읽지 않고 알린다.
 - .hwp(HWP 5.0, 한컴 공개 문서 "한글 문서 파일 형식 5.0"): OLE2 복합 문서 → `FileHeader`(압축 bit0 · 암호 bit1 · 배포용 bit2 · DRM bit4 · 공인인증서 암호 bit8 · 공인인증서 DRM bit10) → `BodyText/Section*` → 레코드(문단 `HWPTAG_PARA_TEXT`, 표 조종 `'tbl '` → `TABLE` · 칸마다 `LIST_HEADER`(칸 주소 · 병합) 뒤 문단, 글상자 `'gso '`). 확장 조종 글자 자리에서 표 · 글상자를 문단 사이 제자리에 넣는다.
   - 실제 한글 파일의 본문 스트림은 raw deflate 뒤에 8바이트 꼬리(CRC32 · 원래 크기)가 붙어 있어 `DecompressionStream('deflate-raw')` 가 "뒤에 남은 바이트"로 거절한다. gzip 머리 10바이트를 붙여 `DecompressionStream('gzip')` 으로 푼다(CRC 까지 맞대 봄). 안 되면 그대로 · 꼬리 뗀 raw deflate 차례로.
-- 읽지 않는 것은 두 갈래로 알린다(화면 `MF_TEXT.hwpSkip` · 모듈 `HWP_SKIP_LABEL` 과 같은 목록):
-  - 늘 보이는 한 줄(파일에 있는지 알 수 없거나 늘 해당): 자동 번호 · 글머리표 기호(한글이 그릴 때 붙여 글자에 없다), 그림 · 수식 · 차트(글자가 아님), 제목 단계(모두 보통 문단 — `headingCount` 0). 문구: "자동 번호 · 글머리표 기호와 그림 · 수식 · 차트는 읽지 않고, 제목도 보통 문단으로 읽습니다. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다."
+- 읽지 않는 것은 두 갈래로 알린다(화면 `MF_TEXT.hwpSkip` · `hwpxSkip` · 모듈 `HWP_SKIP_LABEL` 과 같은 목록):
+  - 늘 보이는 한 줄(파일에 있는지 알 수 없거나 늘 해당). 그림 · 수식 · 차트(글자가 아님)는 두 형식 모두, 자동 번호 · 글머리표 기호(한글이 그릴 때 붙여 글자에 없다)와 제목 단계(모두 보통 문단 — `headingCount` 0)는 .hwp 만 읽지 않는다.
+    - .hwpx 문구(`hwpxSkip`): "그림 · 수식 · 차트는 읽지 않습니다. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다."
+    - .hwp 문구(`hwpSkip`): "자동 번호 · 글머리표 기호와 그림 · 수식 · 차트는 읽지 않고, 제목도 보통 문단으로 읽습니다. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다."
   - 이 파일에 실제로 있을 때만 경고 한 줄 "읽지 않은 것: …": 머리글 · 바닥글, 각주 · 미주, 메모(.hwp 마지막 문단 밑 메모 목록 `HWPTAG_MEMO_LIST` · 맨 위 문단 목록, .hwpx `hp:memogroup`), 숨은 설명, 바탕쪽(.hwp 구역 정의 밑 문단 목록, .hwpx `Contents/masterpage*.xml`), 그림(`BinData`, .hwpx `hp:pic`), 수식(.hwp `eqed`, .hwpx `hp:equation`).
+  - .hwpx 에서 읽으려 했지만 되살리지 못한 것이 있을 때만: "읽지 못한 것: 일부 캡션, 일부 글머리표, 일부 자동 번호."(해당하는 것만), 그림 · 글꼴 전용 글머리표는 '글자로 옮길 수 없는 글머리표는 "-"로 적었습니다.', 여러 단계 번호처럼 한글 화면과 같은지 확인하지 못한 번호는 "자동 번호가 한글 화면과 다를 수 있으니 원본과 견주어 확인해 주세요."
 - 못 읽는 것(쉬운 말 + "PDF로 저장" 안내, `HWP_ERROR_TEXT`): 암호 · DRM(`encrypted`), 배포용 문서(`distribution` — `ViewText` 만 있는 파일 포함), HWP 3.x 등 옛 형식(`old_hwp`), 손상(`corrupt` — 잘린 OLE2 · 깨진 압축 · 레코드 크기 넘침 · 깨진 XML), 한글 아님(`not_hwp`), 본문 용량 초과(`too_large`), 브라우저 미지원(`unsupported_browser`), 빈 문서(`empty_document`), 빈 파일 · 10MB 초과.
 - 안전 제한: 워드와 같은 것(파일 10MB, 압축 해제 합계 20MB, ZIP 항목 2,000개, XML 깊이 512)에 문서 전체 상한(`HWP_LIMITS`)을 더한다. 넘으면 `too_complex`("파일이 너무 복잡해 읽지 못했습니다. … PDF로 저장"). 실제 한글 파일 409개의 최댓값은 표 8개 · 표 하나 1,664칸 · 레코드 4,389개 · 59ms 였다.
   - 표 1,000개 · 칸 5만 개 · 표 격자 합 50만 칸 · 레코드 40만 개 · 작업 4초(256번에 한 번 시계를 봄).
