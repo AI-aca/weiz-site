@@ -28,6 +28,8 @@ import {
   INTEREST_OTHER_LABEL,
   INTEREST_OTHER_MAX,
   KIND_OPTIONS,
+  LOAD_MAX_MS,
+  LOAD_WAIT,
   METHOD_OPTIONS,
   NAME_MAX,
   SCHOOL_MAX,
@@ -91,7 +93,58 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
   data-read-query={readQuery ? 'true' : undefined}
   data-centers={JSON.stringify(centerData)}
 >
-  <form class="bf-form" novalidate data-booking-form aria-label="진단 테스트 · 상담 예약 양식">
+  {/* 자바스크립트를 끈 브라우저(PR 344 채점 B1): 예약을 보낼 길이 없다. 양식을 감추고 센터 전화를 안내한다 — 두면 브라우저가 학생 이름 · 연락처를
+      주소에 실어 보내고 접수된 줄 안다. 켜진 브라우저는 이 안을 그리지 않는다(깜빡임 · 자리 밀림 없음). 글 속 예약 창(posts/reserve.ts)은 양식을 옮길 때 뺀다. */}
+  <noscript>
+    <style is:inline>
+      [data-booking-root] > form {
+        display: none !important;
+      }
+
+      .bf-off {
+        padding-bottom: 20px;
+        color: var(--c-ink);
+      }
+
+      .bf-off ul {
+        margin-top: 12px;
+        list-style: none;
+      }
+
+      .bf-off li {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0 12px;
+        min-height: 48px;
+        border-top: 1px solid var(--c-line);
+      }
+
+      .bf-off a {
+        padding: 12px 0;
+        color: inherit;
+        text-decoration: underline;
+      }
+    </style>
+    <div class="bf-off" data-booking-off>
+      <p>이 화면에서는 예약을 보낼 수 없습니다. 센터로 전화해 주세요.</p>
+      <ul>
+        {
+          (fixed ? [fixed] : centers).map((c) => (
+            <li>
+              <span>{c.name}</span>
+              {c.phone ? <a class="bf-phone" href={telHref(c.phone)}>{c.phone}</a> : <span class="bf-phone">{phoneOf(c)}</span>}
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </noscript>
+
+  {/* onsubmit: 아래 스크립트가 돌기 전(스타일을 기다리는 사이 등)에 눌러도 적은 내용이 주소에 실리지 않게 태그에서 막고, 누른 것만 적어 둔다.
+      method="dialog": 스크립트 없이 제출돼도 아무 데도 보내지 않는다(위 noscript 의 보조 — 모르는 옛 브라우저는 주소에 싣는다) */}
+  <form class="bf-form" method="dialog" novalidate data-booking-form onsubmit="event.preventDefault(); this.dataset.pressed = ''" aria-label="진단 테스트 · 상담 예약 양식">
     <div class="bf-field bf-full">
       <label class="bf-label" for={f('kind')}>예약 종류</label>
       <select class="bf-input" id={f('kind')} name="kind" required aria-describedby={err('kind')}>
@@ -321,6 +374,10 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
 
     <div class="bf-notice bf-full" data-submit-error role="alert" hidden>
       <p data-submit-reason hidden></p>
+      {/* 보내는 데 쓰는 파일을 받지 못해 요청이 나가지 않음(lib/booking loadToSend · 아래 스크립트) */}
+      <p data-submit-unsent hidden>
+        예약을 보내지 못했습니다. 잠시 후 다시 눌러 주시거나 센터로 전화해 주세요. <span data-unsent-phone><span data-center-name>{preset?.name ?? '센터'}</span> <span class="bf-phone" data-center-phone-text>{preset ? phoneOf(preset) : '센터 전화'}</span></span><span data-unsent-all></span>
+      </p>
       <p data-submit-generic>
         잠시 후 다시 시도해 주세요. 급하시면 <span class="bf-phone" data-center-phone-text>{preset ? phoneOf(preset) : '센터 전화'}</span><span data-center-phone-josa>{euroRo(preset ? phoneOf(preset) : '센터 전화')}</span> 연락 주세요.
       </p>
@@ -356,6 +413,84 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
     </div>
   </div>
 </div>
+
+{/* 예약 스크립트(아래 booking-client)를 받기 전에 [예약하기]를 누름(PR 341 채점 8절): 그대로 두면 브라우저가 양식을 주소에 실어 보내
+    (학생 이름 · 연락처가 주소에 남고 예약은 나가지 않음) 막고 기다리게 한다. 받으면 저절로 이어서 누른 것으로 하고, 못 받으면 센터 전화를 안내한다. */}
+<script is:inline define:vars={{ waitText: LOAD_WAIT, maxMs: LOAD_MAX_MS }}>
+  const root = document.currentScript.previousElementSibling;
+  const form = root.querySelector('[data-booking-form]');
+  const part = (name) => form.querySelector('[data-' + name + ']');
+  let timer = 0;
+  let broken = false;
+  const say = (text) => {
+    part('form-notice').textContent = text;
+    part('form-notice').hidden = !text;
+  };
+  const stop = () => {
+    clearTimeout(timer);
+    timer = 0;
+    say('');
+  };
+  const fail = () => {
+    if (!timer) return;
+    stop();
+    // 센터 이름 · 전화를 맞추는 스크립트도 없으므로 따로 채운다. 센터를 고르지 않았으면 모두
+    const centers = JSON.parse(root.dataset.centers);
+    const id = form.elements.center_id.value;
+    const mine = centers.filter((c) => c.id === id);
+    // 여럿이면 센터마다 한 줄 — 이어 쓰면 번호가 다음 센터 이름과 한 줄에 붙어 다른 센터 번호로 읽힌다(PR 344 채점 감점 3)
+    part('unsent-phone').hidden = true;
+    part('unsent-all').replaceChildren(
+      ...(mine.length ? mine : centers).map((c) => {
+        const tel = document.createElement(c.phone ? 'a' : 'span');
+        if (c.phone) tel.href = 'tel:' + c.phone.replace(/[^0-9+]/g, '');
+        tel.className = 'bf-phone';
+        if (c.phone) tel.style.cssText = 'color: inherit; text-decoration: underline; padding: 12px 0';
+        tel.textContent = c.phoneText;
+        const row = document.createElement('span');
+        if (!mine.length) row.style.cssText = 'display: block; padding: 12px 0';
+        row.append(c.name + ' ', tel);
+        return row;
+      }),
+    );
+    part('submit-generic').hidden = true;
+    part('submit-unsent').hidden = false;
+    part('submit-error').hidden = false;
+    part('submit-error').scrollIntoView({ block: 'center' });
+  };
+  const press = (e) => {
+    e.preventDefault();
+    if (timer) return;
+    part('submit-error').hidden = true;
+    say(waitText);
+    timer = setTimeout(fail, maxMs);
+    // 받다가 실패한 뒤면 다시 받는다(이미 받은 것은 다시 돌지 않는다)
+    if (broken) Promise.all([...document.querySelectorAll('script[type="module"][src]')].map((s) => import(s.src))).catch(fail);
+  };
+  const onError = (e) => {
+    if (!(e.target instanceof HTMLScriptElement)) return;
+    broken = true;
+    fail();
+  };
+  form.addEventListener('submit', press);
+  if ('pressed' in form.dataset) press(new Event('submit'));
+  addEventListener('error', onError, true);
+  addEventListener('pagehide', fail);
+  form.addEventListener(
+    'booking-ready',
+    () => {
+      const pressed = timer;
+      stop();
+      part('unsent-phone').hidden = false;
+      part('unsent-all').replaceChildren();
+      form.removeEventListener('submit', press);
+      removeEventListener('error', onError, true);
+      removeEventListener('pagehide', fail);
+      if (pressed) form.dispatchEvent(new Event('submit', { cancelable: true }));
+    },
+    { once: true },
+  );
+</script>
 
 <script>
   import { initBookingForms } from './internal/booking-client';

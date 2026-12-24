@@ -14,7 +14,8 @@ import '../posts/event-box.css';
 import CopyLink from '../posts/CopyLink.astro';
 import type { Center } from '../../lib/centers';
 import { DETAIL_MSG, eventOwnerLabel, type EventRow } from './hub-data';
-import { EVENT_KIND_LABEL, eventBoxNode, eventState, evHtml } from '../../lib/post-event';
+import { EVENT_KIND_LABEL, eventState } from '../../lib/post-event';
+import { eventBoxNode, evHtml } from '../../lib/post-event-box';
 
 interface Props {
   centers: readonly Pick<Center, 'id' | 'name'>[];
@@ -69,7 +70,8 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true)) : '';
 
 <script>
   import { DETAIL_MSG, eventOwnerLabel, eventShown, fetchEvent, toEvent, type EventRow } from './hub-data';
-  import { EVENT_KIND_LABEL, eventState, markEventBoxGone, redrawEventBox } from '../../lib/post-event';
+  import { EVENT_KIND_LABEL, eventState } from '../../lib/post-event';
+  import { markEventBoxGone, redrawEventBox } from '../../lib/post-event-box';
   import { afterFirstScreen } from '../../lib/lazy-data';
   import { fetchEventPost } from '../../lib/posts-data';
   import { postHref } from '../../lib/posts';

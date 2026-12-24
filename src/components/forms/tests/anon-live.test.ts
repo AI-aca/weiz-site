@@ -14,7 +14,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { localDateString, submitInquiry, toInquiryRow, type InquiryInput } from '../../../lib/booking.ts';
+import { localDateString, submitInquiry, type InquiryInput } from '../../../lib/booking.ts';
+import { toInquiryRow } from '../../../lib/booking-submit.ts';
 
 function readEnv(): { url: string; key: string } | null {
   let text = '';

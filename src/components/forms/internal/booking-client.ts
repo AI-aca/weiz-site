@@ -14,6 +14,7 @@ import {
   INTEREST_OTHER,
   isKind,
   kstToday,
+  loadToSend,
   reserveTitle,
   telHref,
   validateInquiry,
@@ -21,7 +22,7 @@ import {
   type UpcomingEvent,
 } from '../../../lib/booking';
 import { euroRo } from '../../../lib/josa';
-import { checked, clearOnEdit, control, setNotice, showErrors, storage, value } from './form-client';
+import { checked, clearOnEdit, control, setNotice, setSending, showErrors, storage, value } from './form-client';
 
 interface CenterInfo {
   id: string;
@@ -236,7 +237,7 @@ function init(root: HTMLElement): void {
     showEventsState('idle');
     eventStatus.textContent = `${EVENT_GROUP} 일정을 불러오는 중입니다.`;
     // 일정 조회(supabase-js · 일정 줄 읽기)는 늦게 받는 조각에서(첫 화면 JS 예산, booking-send.ts)
-    const events = await (await more()).loadUpcoming(center.id);
+    const events = await more().then((m) => m.loadUpcoming(center.id)).catch(() => null);
     if (request !== eventsRequest) return;
     if (events === null) {
       // 조회 실패(DB 오류 · 회선 끊김 · 설정 없음): 0건 안내와 나눠 알리고 다시 불러오기를 보인다(창 안 예약 posts/reserve.ts 의 loadFail 과 같은 글)
@@ -367,8 +368,10 @@ function init(root: HTMLElement): void {
     if (sending) return;
     setNotice(notice, '');
     if (submitError) submitError.hidden = true;
+    const unsent = form.querySelector<HTMLElement>('[data-submit-unsent]');
+    if (unsent) unsent.hidden = true;
 
-    const input: InquiryInput = {
+    const read = (): InquiryInput => ({
       kind: value(form, 'kind'),
       event_id: value(form, 'event_id'),
       center_id: value(form, 'center_id'),
@@ -383,20 +386,35 @@ function init(root: HTMLElement): void {
       interests: interestPicks(form),
       interest_other: value(form, 'interest_other'),
       privacy_agreed: checked(form, 'privacy_agreed'),
-    };
+    });
 
-    const center = currentCenter();
+    let input = read();
     // 오늘은 한국 시간으로(기기 시간대가 달라도 자정 무렵 한국 오늘을 지난 날로 보지 않음)
-    const base = validateInquiry(input, kstToday(), centerIds);
+    let base = validateInquiry(input, kstToday(), centerIds);
     // 날짜를 비운 채 빈 칸 오류만 있으면 날짜 · 시간 검사 조각을 기다리지 않고 바로 알린다(받아 둔 뒤면 같이).
+    // 센터를 고르지 않았으면 쉬는 날을 볼 수 없고, 못 받았을 때 안내할 전화도 정해지지 않으므로 기다리지 않는다.
     // 날짜를 골랐으면 기다려 날짜 오류(일요일 · 쉬는 날 · 고를 시간 없음)를 "희망 시간을 선택해 주세요."보다 앞세운다
-    const early = moreMod ?? (Object.keys(base).length && !input.preferred_date ? null : await more());
-    if (showErrors(form, early ? early.bookingErrors(base, input, center) : base)) {
+    let m = moreMod;
+    if (!m && !(Object.keys(base).length && (!input.preferred_date || base.center_id))) {
+      // 보내기 조각을 아직 받는 중이거나 받지 못했음: 단추를 잠그고 기다린다. 못 받으면 센터 전화 안내(PR 341 채점 8절)
+      sending = true;
+      setSending(submit, true, '예약 중…');
+      m = await loadToSend(form, more);
+      setSending(submit, false, '예약 중…');
+      sending = false;
+      if (!m) return;
+      // 기다리는 사이 고친 값으로 보낸다
+      input = read();
+      base = validateInquiry(input, kstToday(), centerIds);
+    }
+    const center = currentCenter();
+    if (showErrors(form, m ? m.bookingErrors(base, input, center) : base)) {
       // 날짜 칸 아래 안내와 같은 말이면 오류 상자는 숨겨 한 번만(쉬는 날 · 일요일 — lib/booking-more.ts)
-      early?.quietDayError(form);
+      m?.quietDayError(form);
       return;
     }
-    const m = early ?? (await more());
+    // 오류가 없으면 위에서 받았다
+    if (!m) return;
 
     sending = true;
     await m.sendBooking({
@@ -418,6 +436,8 @@ function init(root: HTMLElement): void {
     });
     sending = false;
   });
+  // 이 스크립트를 받기 전에 누른 것이 있으면 이어서 보낸다(BookingForm.astro 의 앞 스크립트)
+  form.dispatchEvent(new Event('booking-ready'));
 }
 
 export function initBookingForms(): void {

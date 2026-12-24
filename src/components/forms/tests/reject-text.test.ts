@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { EVENT_FULL_DB, EVENT_REJECT_TEXT, POST_REJECT_LINK_TEXT, POST_REJECT_TAIL, eventRejectInPost, eventRejectText } from '../../../lib/booking.ts';
+import { EVENT_FULL_DB, EVENT_REJECT_TEXT, POST_REJECT_LINK_TEXT, POST_REJECT_TAIL, eventRejectInPost, eventRejectText } from '../../../lib/booking-submit.ts';
 import { SUBMIT_NOTICE, closedDayRejectText } from '../../../lib/booking-more.ts';
 
 const src = (rel: string) => readFileSync(new URL(`../../../${rel}`, import.meta.url), 'utf8');

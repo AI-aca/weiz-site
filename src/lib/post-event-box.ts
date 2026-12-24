@@ -1,0 +1,178 @@
+/**
+ * 일정 상자 · 글 아래 예약 상자 그리기(글 자동화 5단계). 판정 · 글자는 ./post-event.ts.
+ * 작은 마크업 나무(EvNode) 하나를 HTML 문자열(빌드)과 DOM(브라우저, textContent 만) 두 출력이 같은 마크업으로 낸다.
+ * 판정만 쓰는 첫 화면 묶음(통합 메인 · 센터 메인)에 그리기까지 들어가지 않게 post-event.ts 에서 나눴다(첫 화면 JS 예산, PR 344 채점 감점 4).
+ */
+import {
+  ENROLLED_BADGE,
+  enrolledNoticeText,
+  EVENT_GONE_NOTE,
+  EVENT_GONE_NOTE_SHORT,
+  EVENT_GONE_STATE,
+  EVENT_KIND_LABEL,
+  EVENTS_LIST_LABEL,
+  eventNoteText,
+  eventReserveHref,
+  eventsListHref,
+  eventStateText,
+  eventTargetText,
+  eventWhen,
+  RESERVE_LABEL,
+  RESERVE_TEXT,
+  RESERVE_TITLE,
+  type EventState,
+  type PostEvent,
+} from './post-event.ts';
+
+// 다시 판정(posts/event-recheck.ts)이 이 파일 하나만 늦게 받게 — post-event.ts 를 통째로 늦게 부르면 첫 화면 묶음이 그 파일을 모두 담는다
+export { eventState, toPostEvent } from './post-event.ts';
+
+// ── 그리기: 마크업 나무 → HTML 문자열 / DOM ─────────────
+
+export interface EvNode {
+  tag: string;
+  attrs?: Record<string, string>;
+  text?: string;
+  children?: EvNode[];
+}
+
+const n = (tag: string, attrs: Record<string, string>, ...children: (EvNode | string)[]): EvNode => {
+  if (children.length === 1 && typeof children[0] === 'string') return { tag, attrs, text: children[0] };
+  return { tag, attrs, children: children.map((c) => (typeof c === 'string' ? { tag: '#text', text: c } : c)) };
+};
+const arrow = (): EvNode => n('span', { 'aria-hidden': 'true' }, '→');
+
+/**
+ * 일정 상자(글 본문 맨 위). data-ev="box" — 정적 글 페이지가 다시 판정할 때 이 칸을 바꾼다.
+ * listLink: 마감 · 끝남 안내 아래에 일정 목록 링크 한 줄(일정 상세 쪽, PR #277 채점 권고 3). 이때 안내는 첫 문장만(링크가 "목록에서 확인"을 대신함, PR #279 채점 권고 3).
+ * 글 안 상자는 글 맨 아래에 같은 링크(eventListLinkNode)가 있어 넣지 않는다.
+ */
+export function eventBoxNode(e: PostEvent, state: EventState, listLink = false): EvNode {
+  const kind = EVENT_KIND_LABEL[e.kind];
+  const row = (label: string, value: string, cls?: string): EvNode => n('div', {}, n('dt', {}, label), n('dd', cls ? { class: cls } : {}, value));
+  const facts: EvNode[] = [row('일시', eventWhen(e), 'post-ev__when')];
+  if (e.location) facts.push(row('장소', e.location));
+  const target = eventTargetText(e);
+  if (target) facts.push(row('대상', target));
+  const headKids: EvNode[] = [n('span', { class: 'post-ev__kind' }, kind)];
+  if (e.enrolled_only) headKids.push(n('span', { class: 'post-ev__enrolled' }, ENROLLED_BADGE));
+  headKids.push(n('span', { class: 'post-ev__state' }, eventStateText(e, state)));
+  const kids: EvNode[] = [n('p', { class: 'post-ev__head' }, ...headKids)];
+  if (e.enrolled_only) kids.push(n('p', { class: 'post-ev__enrolled-note' }, enrolledNoticeText(e.kind)));
+  kids.push(n('dl', { class: 'post-ev__facts' }, ...facts));
+  if (state === 'open') {
+    // 예약 행동 단추는 → 없음(→ 는 다른 쪽으로 넘어가는 더 보기 단추만 — 화면 통일 점검 2026-12-19 가1)
+    kids.push(n('p', { class: 'post-ev__actions' }, n('a', { class: 'post-ev__btn', href: eventReserveHref(e) }, RESERVE_LABEL)));
+  } else {
+    kids.push(n('p', { class: 'post-ev__note' }, eventNoteText(e, state, listLink) ?? ''));
+    if (listLink) kids.push(evListLine(e.center_id));
+  }
+  return n('section', { class: `post-ev post-ev--${state}`, 'data-ev': 'box', 'aria-label': `${kind} 안내` }, ...kids);
+}
+
+/** 일정 상자 안 안내 아래 일정 목록 링크 한 줄(일정 상세 쪽만) */
+const evListLine = (centerId: string | null): EvNode => n('p', { class: 'post-ev__list' }, n('a', { href: eventsListHref(centerId) }, `${EVENTS_LIST_LABEL} `, arrow()));
+
+/** 글 맨 아래 일정 목록 링크(마감 · 끝남 · 공개 끝남). data-ev="end" */
+function eventListLinkNode(e: Pick<PostEvent, 'center_id'>): EvNode {
+  return n('p', { class: 'post-ev-link', 'data-ev': 'end' }, n('a', { href: eventsListHref(e.center_id) }, `${EVENTS_LIST_LABEL} `, arrow()));
+}
+
+/** 글 맨 아래: 신청 중이면 예약 상자(학급개설안내 예약 상자와 같은 모양), 아니면 일정 목록 링크. data-ev="end" */
+export function eventEndNode(e: PostEvent, state: EventState): EvNode {
+  if (state === 'open') {
+    return n(
+      'div',
+      { class: 'post-cta-box', 'data-ev': 'end' },
+      n('div', { class: 'post-cta-box__text' }, n('p', { class: 'post-cta-box__t' }, RESERVE_TITLE), n('p', { class: 'post-cta-box__d' }, RESERVE_TEXT)),
+      n('a', { class: 'post-cta-box__btn', href: eventReserveHref(e) }, RESERVE_LABEL),
+    );
+  }
+  return eventListLinkNode(e);
+}
+
+const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escText = (s: string) => s.replace(/[&<>]/g, (c) => ESC[c]);
+const escAttr = (s: string) => s.replace(/[&<>"']/g, (c) => ESC[c]);
+
+/** HTML 문자열(빌드). 브라우저 innerHTML 이 내는 모양과 같게 글자는 & < > 만, 속성은 " 까지 이스케이프한다. */
+export function evHtml(node: EvNode): string {
+  if (node.tag === '#text') return escText(node.text ?? '');
+  const attrs = Object.entries(node.attrs ?? {})
+    .map(([k, v]) => ` ${k}="${escAttr(v)}"`)
+    .join('');
+  const inner = node.text !== undefined ? escText(node.text) : (node.children ?? []).map(evHtml).join('');
+  return `<${node.tag}${attrs}>${inner}</${node.tag}>`;
+}
+
+/** DOM(브라우저, textContent 만) */
+export function evDom(doc: Document, node: EvNode): Node {
+  if (node.tag === '#text') return doc.createTextNode(node.text ?? '');
+  const el = doc.createElement(node.tag);
+  for (const [k, v] of Object.entries(node.attrs ?? {})) el.setAttribute(k, v);
+  if (node.text !== undefined) el.textContent = node.text;
+  else el.append(...(node.children ?? []).map((c) => evDom(doc, c)));
+  return el;
+}
+
+/**
+ * 정적 글 페이지 · 설명회 상세의 브라우저 다시 판정: 빌드 때 그린 일정 상자 · 아래 칸을 지금 시각으로 다시 그린다.
+ * 칸이 없으면(빌드 때 일정을 못 읽음) 본문 맨 앞 · 맨 뒤에 넣는다 — 새로 그린 글과 같은 자리.
+ */
+export function redrawEvent(body: HTMLElement, e: PostEvent, state: EventState): void {
+  redrawEventBox(body, e, state);
+  const end = evDom(body.ownerDocument, eventEndNode(e, state));
+  const oldEnd = body.querySelector('[data-ev="end"]');
+  if (oldEnd) oldEnd.replaceWith(end);
+  else body.append(end);
+}
+
+/**
+ * 다시 읽은 결과가 빈 응답(일정이 내려감 · 지워짐)일 때: 빌드 때 그린 일정 상자의 참석 예약 단추를 없애고
+ * 상태를 "공개 끝남"으로, 아래 칸은 일정 목록 링크로 바꾼다. 일시 · 장소 줄은 그대로 둔다. 상자가 없으면(빌드 때 못 읽음) 그대로.
+ * centerId: 빌드 때 일정의 센터(센터 일정이면 그 센터로 거른 목록, 다듬기 7차 3-4).
+ */
+export function markEventGone(body: HTMLElement, centerId?: string | null): void {
+  const doc = body.ownerDocument;
+  if (!markEventBoxGone(body)) return;
+  const end = evDom(doc, eventListLinkNode({ center_id: centerId ?? null }));
+  const oldEnd = body.querySelector('[data-ev="end"]');
+  if (oldEnd) oldEnd.replaceWith(end);
+  else body.append(end);
+}
+
+/**
+ * 일정 상자만 다시 그린다(일정 상세 쪽 — 글 아래 칸이 없음, hub/EventDetail.astro · 바로 보기 창 posts/event-recheck.ts recheckDetail).
+ * 상자가 없으면 host 맨 앞에 넣는다. 글 안 상자와 같은 부품(eventBoxNode, 화면 통일 점검 2026-12-19 가2).
+ * 다시 그린 상자가 빌드 때 상자와 같으면 바꾸지 않는다 — 바꾸면 상자의 큰 글자(일시 줄)가 조회 뒤에 새로 그려져
+ * 첫 큰 그림(LCP)이 그만큼 늦어졌다(PR #277 채점 권고 1: 일정 상세 LCP 1.96 → 2.6초).
+ */
+export function redrawEventBox(host: HTMLElement, e: PostEvent, state: EventState): void {
+  // data-ev-list 가 있는 칸(일정 상세)은 마감 · 끝남 안내 아래 일정 목록 링크까지 — 빌드 때 상자와 같은 모양
+  const box = evDom(host.ownerDocument, eventBoxNode(e, state, host.hasAttribute('data-ev-list')));
+  const old = host.querySelector('[data-ev="box"]');
+  if (old?.isEqualNode(box)) return;
+  if (old) old.replaceWith(box);
+  else host.prepend(box);
+}
+
+/** 일정 상자를 "공개 끝남"으로(참석 예약 단추를 빼고 안내 한 줄). 일시 · 장소 줄은 그대로. 상자가 없으면 false */
+export function markEventBoxGone(host: HTMLElement): boolean {
+  const doc = host.ownerDocument;
+  const box = host.querySelector<HTMLElement>('[data-ev="box"]');
+  if (!box) return false;
+  box.setAttribute('class', 'post-ev post-ev--closed');
+  const st = box.querySelector('.post-ev__state');
+  if (st) st.textContent = EVENT_GONE_STATE;
+  box.querySelector('.post-ev__actions')?.remove();
+  let note = box.querySelector('.post-ev__note');
+  if (!note) {
+    note = doc.createElement('p');
+    note.setAttribute('class', 'post-ev__note');
+    box.append(note);
+  }
+  note.textContent = host.hasAttribute('data-ev-list') ? EVENT_GONE_NOTE_SHORT : EVENT_GONE_NOTE;
+  // 일정 상세 칸: 안내 아래 일정 목록 링크(이미 있으면 그대로 — 공개가 끝나 센터를 모르면 전체 목록)
+  if (host.hasAttribute('data-ev-list') && !box.querySelector('.post-ev__list')) box.append(evDom(doc, evListLine(null)));
+  return true;
+}

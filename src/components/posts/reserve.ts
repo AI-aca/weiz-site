@@ -17,20 +17,23 @@
 import {
   BOOKING_HEADING,
   eventLabel,
-  eventRejectInPost,
   INTEREST_OTHER,
-  POST_REJECT_LINK_TEXT,
-  POST_REJECT_TAIL,
   kstToday,
-  spamCheck,
-  submitInquiry,
+  loadToSend,
   telHref,
-  toInquiryRow,
   validateInquiry,
+  submitInquiry,
   type FieldErrors,
   type InquiryInput,
   type SubmitResult,
 } from '../../lib/booking';
+import {
+  eventRejectInPost,
+  POST_REJECT_LINK_TEXT,
+  POST_REJECT_TAIL,
+  spamCheck,
+  toInquiryRow,
+} from '../../lib/booking-submit';
 import {
   bookingErrors,
   closedDayRejectText,
@@ -231,6 +234,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   const eventId = params.get('event');
 
   const root = document.importNode(source, true);
+  // 자바스크립트를 끈 브라우저용 안내: 받아 온 문서에서는 안의 <style>(양식을 감춤)이 요소로 읽혀 옮기면 쪽에 먹는다
+  root.querySelector('noscript')?.remove();
   root.removeAttribute('data-booking-root');
   root.removeAttribute('data-read-query');
   root.classList.add('pmr__form');
@@ -410,6 +415,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     if (sending) return;
     setNotice('');
     if (submitError) submitError.hidden = true;
+    const unsent = form.querySelector<HTMLElement>('[data-submit-unsent]');
+    if (unsent) unsent.hidden = true;
     const input: InquiryInput = {
       kind,
       event_id: value(form, 'event_id'),
@@ -481,10 +488,15 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     }
     sending = true;
     lockSubmit(true, '예약 중…');
-    // 보내는 코드를 못 받으면(회선 끊김) 요청이 나가지 않은 실패로 다룬다
-    const client = await lazySupabase().catch(() => null);
+    // 보내는 코드를 못 받으면(회선 끊김) 요청이 나가지 않았으므로 "보내지 못했습니다" + 센터 전화(세 예약 화면과 같음)
+    const client = await loadToSend(form, lazySupabase);
     // 보내는 코드를 받는 사이 창을 떠났으면 보내지 않는다 — 떠날 때 이미 "보내지 않았습니다"라고 알렸다(PR #336 채점 B1)
     if (!opts.stillMine()) return;
+    if (!client) {
+      sending = false;
+      lockSubmit(false, '예약 중…');
+      return;
+    }
     const center = currentCenter();
     const sendCenter = { name: center?.name ?? '', phone: center?.phone ? center.phoneText : null };
     // 앞서 보낸 같은 예약의 결과를 아직 모르면 내보내지 않는다(두 번 접수 막기, PR 336 재채점 E1 — 세 예약 화면과 같은 문)

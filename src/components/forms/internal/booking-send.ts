@@ -4,16 +4,14 @@
  * 빈 칸 · 형식 검사(validateInquiry)는 booking-client 에 남아 받기를 기다리지 않고 곧바로 보인다.
  * 날짜 · 시간 맞추기 · 요약 · 다른 자녀(lib/booking-more.ts)도 이 조각으로 같이 받는다(아래 export *).
  */
+import { loadToSend, submitInquiry, type InquiryInput, type UpcomingEvent } from '../../../lib/booking';
 import {
   eventRejectText,
   fetchUpcomingEvent,
   fetchUpcomingEvents,
   spamCheck,
-  submitInquiry,
   toInquiryRow,
-  type InquiryInput,
-  type UpcomingEvent,
-} from '../../../lib/booking';
+} from '../../../lib/booking-submit';
 import { closedDayRejectText, endSend, fillWaitMs, holdSame, rememberSubmit, repeatBlock, showSummary, showUnknown, startSend, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows, waitBeforeSend } from '../../../lib/booking-more';
 import { setNotice, setSending, showResult, storage, value } from './form-client';
 import { phoneParts } from '../../../lib/booking-phone';
@@ -91,8 +89,12 @@ export async function sendBooking(c: {
   }
 
   setSending(c.submit, true, '예약 중…');
-  // 보내는 코드를 못 받으면(회선 끊김) 요청이 나가지 않은 실패로 다룬다
-  const client = await loadClient().catch(() => null);
+  // 보내는 코드를 못 받으면(회선 끊김) 요청이 나가지 않았으므로 "보내지 못했습니다" + 센터 전화
+  const client = await loadToSend(form, loadClient);
+  if (!client) {
+    setSending(c.submit, false, '예약 중…');
+    return;
+  }
   const center = { name: c.centerName, phone: c.centerTel ?? null };
   // 앞서 보낸 같은 예약의 결과를 아직 모르면 내보내지 않는다(두 번 접수 막기, PR 336 재채점 E1)
   if (holdSame(form, row, center, store)) {

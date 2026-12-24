@@ -13,7 +13,8 @@
  */
 import { eunNeun, euroRo } from './josa.ts';
 import { EVENT_KIND_LABEL, eventWhenText, type EventKind } from './post-event.ts';
-import { BOOKING_HEADING, EVENT_GROUP, KIND_OPTIONS, KINDER_GRADE, kstToday, MIN_FILL_MS, telHref, TIME_OPTIONS, type FieldErrors, type InquiryRow } from './booking.ts';
+import { BOOKING_HEADING, EVENT_GROUP, KIND_OPTIONS, KINDER_GRADE, kstToday, telHref, TIME_OPTIONS, type FieldErrors, type InquiryRow } from './booking.ts';
+import { MIN_FILL_MS } from './booking-submit.ts';
 import { phoneParts } from './booking-phone.ts';
 import { TRIP_KEY } from './booking-trip-key.ts';
 

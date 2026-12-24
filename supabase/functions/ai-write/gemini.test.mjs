@@ -23,7 +23,8 @@ import {
   userText,
 } from './prompt.ts';
 import { CLASS_HEAD } from '../../../src/lib/post-template.ts';
-import { EVENT_PUBLIC_COLUMNS, eventBoxNode } from '../../../src/lib/post-event.ts';
+import { EVENT_PUBLIC_COLUMNS } from '../../../src/lib/post-event.ts';
+import { eventBoxNode } from '../../../src/lib/post-event-box.ts';
 import { maskRequest, parseRequest } from './request.ts';
 
 const masked = (memo, template = 'class_open') => {

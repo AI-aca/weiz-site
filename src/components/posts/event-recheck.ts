@@ -14,7 +14,7 @@ import { fetchPostEvent } from '../../lib/posts-data';
 export async function recheckEvent(root: HTMLElement, eventId: string): Promise<void> {
   const f = (name: string) => root.querySelector<HTMLElement>(`[data-f="${name}"]`)!;
   await afterFirstScreen();
-  const [loaded, ev] = await Promise.all([fetchPostEvent(eventId), import('../../lib/post-event')]);
+  const [loaded, ev] = await Promise.all([fetchPostEvent(eventId), import('../../lib/post-event-box')]);
   const redraw = (event: import('../../lib/post-event').PostEvent) => {
     const state = ev.eventState(event, Date.now());
     ev.redrawEvent(f('body'), event, state);
@@ -38,12 +38,12 @@ export async function recheckEvent(root: HTMLElement, eventId: string): Promise<
 
 /**
  * 설명회 상세(/events/{id}/ 의 article[data-event-detail])를 바로 보기 창에 넣었을 때(묶음 4): 일정 상자(상태 · [참석 예약])를 지금 시각으로 다시 그린다.
- * 상세 화면 스크립트(hub EventDetail.astro)와 같은 규칙 · 같은 부품(post-event.ts redrawEventBox — 글 안 일정 상자와 같음, 화면 통일 가2) —
+ * 상세 화면 스크립트(hub EventDetail.astro)와 같은 규칙 · 같은 부품(post-event-box.ts redrawEventBox — 글 안 일정 상자와 같음, 화면 통일 가2) —
  * 빈 응답이면 공개 끝남, 읽기 실패면 빌드 때 일정(data-event)으로.
  */
 export async function recheckDetail(root: HTMLElement, eventId: string): Promise<void> {
   const host = root.querySelector<HTMLElement>('[data-ev-host]');
-  const [loaded, ev] = await Promise.all([fetchPostEvent(eventId), import('../../lib/post-event')]);
+  const [loaded, ev] = await Promise.all([fetchPostEvent(eventId), import('../../lib/post-event-box')]);
   const judge = (event: import('../../lib/post-event').PostEvent) => {
     if (host) ev.redrawEventBox(host, event, ev.eventState(event, Date.now()));
   };

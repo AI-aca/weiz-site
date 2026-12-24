@@ -1027,10 +1027,9 @@ test('설명회 대상 학년 범위 묶기 · 재원생 안내 · 학년 불일
     enrolledNoticeText,
     gradeMismatchNotice,
     isMissingEventTargetColumn,
-    eventBoxNode,
-    evHtml,
     toPostEvent,
   } = await import('../post-event.ts');
+  const { eventBoxNode, evHtml } = await import('../post-event-box.ts');
   assert.equal(formatTargetGrades([]), '');
   assert.equal(formatTargetGrades(['초5']), '초5');
   assert.equal(formatTargetGrades(['중1', '초5', '초6', '초5']), '초5~중1');
@@ -1116,7 +1115,8 @@ test('안내 글 그리기: 일정 상자 맨 위 · 다루는 내용 · 아래 
 });
 
 test('일정 상자 글자(글 전용 작은 글꼴, 채점 stage5 재작업 0): 굵기별로 모든 상태의 글자 · 정원 없음', async () => {
-  const { toPostEvent, eventWhen, eventGlyphs, eventBoxNode, eventEndNode, evHtml, EVENT_GONE_STATE, EVENT_GONE_NOTE } = await import('../post-event.ts');
+  const { toPostEvent, eventWhen, eventGlyphs, EVENT_GONE_STATE, EVENT_GONE_NOTE } = await import('../post-event.ts');
+  const { eventBoxNode, eventEndNode, evHtml } = await import('../post-event-box.ts');
   const e = toPostEvent({ ...EV, location: '[가짜] 세미나실', target: '[가짜] 중1 학부모', capacity: 20 })!;
   const g = eventGlyphs(e);
   const all = `${g.text} ${g.medium} ${g.bold}`;
