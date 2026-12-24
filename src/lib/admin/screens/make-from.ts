@@ -306,9 +306,9 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
    * AI 가 수업 살펴보기 · 학습노트 · 센터 이모저모로 보았을 때: 사진 얼굴 가리기가 있는 화면으로 가는 길. 사진은 넘기지 않는다.
    * 센터 이모저모만 만든 제목 · 본문 글자를 넘긴다(PR D — ../make-from-handoff.ts). 수업 살펴보기 · 학습노트는 글자도 넘기지 않는다.
    */
-  /** 파일 읽기가 닫힌 서버라 문서 속 그림을 빼고 읽었다(make-from-input.ts read — PR #312 채점 권고 1) */
+  /** 파일 읽기가 닫힌 서버이거나 얼굴 확인을 하지 못해 문서 속 그림을 빼고 읽었다(make-from-input.ts read — PR #312 채점 권고 1) */
   function picsNote(): HTMLElement[] {
-    return st.picsUnread ? [h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pics-unread': '' }, MF_TEXT.picsUnread)] : [];
+    return st.picsUnread ? [h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pics-unread': st.picsUnread }, st.picsUnread === 'face' ? MF_TEXT.picsUnreadFace : MF_TEXT.picsUnread)] : [];
   }
 
   function gateNote(): HTMLElement | null {
@@ -489,7 +489,9 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.before = 'none';
     st.beforeValues = {};
     st.classNotes = [];
-    st.picsUnread = false;
+    st.picsUnread = '';
+    st.faceFailed = [];
+    st.faceSkipped = [];
     st.askFirst = false;
     st.confirmed = new Set();
     st.cleared = new Set();
@@ -517,6 +519,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     return x && storyRead() ? noticeFit(x).x : x;
   };
   /** 소식지 달: 고른 달, 없으면 자료에서 하나로 정해지는 달 */
+  /** 달을 정하지 못한 까닭: 적힌 달과 일정의 달이 다름 · 여러 달이 비슷함 · 날짜 없음 */
+  const monthAsk = (pm: ReturnType<typeof pickMonth>): string => (pm.said ? MF_NL_TEXT.saidOther(pm.said) : pm.choices.length ? MF_NL_TEXT.pickMonth : MF_NL_TEXT.noMonth);
   const nlMonthOf = (x: MfExtracted): string => st.nlMonth || pickMonth(x, st.sent).month;
   /** 고른 달이 일정과 어긋나고 아직 답하지 않음(넘기기 전에 답해야 한다) */
   const nlMonthOff = (x: MfExtracted) => {
@@ -1099,7 +1103,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         { class: 'adm-field' },
         h('label', { for: id }, MF_FIX_TEXT.nlMonth, h('span', { class: 'adm-req' }, ' (필수)')),
         monthInput,
-        h('p', { class: 'adm-help', id: `${id}-h`, 'data-mf-nl-month-help': month ? 'ok' : pm.choices.length ? 'pick' : 'none' }, month ? (pm.said && month === pm.month ? MF_NL_TEXT.saidMonth(pm.said) : '') : pm.choices.length ? MF_NL_TEXT.pickMonth : MF_NL_TEXT.noMonth),
+        h('p', { class: 'adm-help', id: `${id}-h`, 'data-mf-nl-month-help': month ? 'ok' : pm.choices.length ? 'pick' : 'none' }, month ? (pm.said && month === pm.month ? MF_NL_TEXT.saidMonth(pm.said) : '') : monthAsk(pm)),
       ),
       ...(off
         ? [
@@ -1638,7 +1642,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     if (!d || !x) return;
     if (mode === 'next' && st.template === 'newsletter' && !nlMonthOf(x)) {
       // 소식지는 달이 있어야 만든다(posts.newsletter_month)
-      showError(pickMonth(x, st.sent).choices.length ? MF_NL_TEXT.pickMonth : MF_NL_TEXT.noMonth);
+      showError(monthAsk(pickMonth(x, st.sent)));
       st.blockedBy = 'month';
       root.querySelector<HTMLElement>('[data-mf-nl-month]')?.focus();
       return;
