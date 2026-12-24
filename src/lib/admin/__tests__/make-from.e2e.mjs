@@ -2543,6 +2543,9 @@ for (const width of [360, 1280]) {
     // 사람처럼 되는 대로 바로 누른다: 판 확인은 1.5초 뒤에야 온다
     setTimeout(release, 1500);
     await page.locator('[data-mf-chosen="docx"]').waitFor();
+    // 그림을 읽는다는 말은 한 번만(최종 걸어 보기 1222 G8)
+    const helps = await page.locator('[data-mf-chosen] .adm-help').allTextContents();
+    assert.equal(helps.filter((t) => t.includes('문서당 3장까지 AI 가 함께 읽고')).length, 1, helps.join(' / '));
     await readOn(page);
     await stage(page, 'kind');
     const calls = fnCalls(log);
