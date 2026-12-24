@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { stallSafe } from '../../../../scripts/lib/stall-safe.mjs'; // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
 import { CENTERS, MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseOrigin, supabaseRef } from './mock.mjs';
 import { eventScenarios } from './event.e2e.mjs';
 import { resultScenarios } from './results.e2e.mjs';
@@ -250,7 +251,7 @@ async function main() {
   await mkdir(OUT, { recursive: true });
   const server = await startPreview(PORT);
   // 직원 PC 꼴(한국어 날짜·시간 칸)로 찍는다
-  const browser = await chromium.launch({ args: ['--lang=ko-KR'] });
+  const browser = stallSafe(await chromium.launch({ args: ['--lang=ko-KR'] }));
   const newPage = async (width = 390) => {
     const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
     const page = await context.newPage();

@@ -356,7 +356,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await frame.locator('h1').textContent(), EV_PASSED(2).title);
       assert.equal(await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue(), EV_PASSED(2).body);
       // 날짜 · 시각 · 장소는 AI 가 아니라 일정 칸이 그린다(지금 규칙 그대로)
-      assert.match(await page.locator('[data-ev-summary]').textContent(), /2099\. 03\. 02\. 14:30/);
+      assert.match(await page.locator('[data-ev-summary]').textContent(), /2099\. 03\. 02\.\(월\) 14:30/);
       const box = frame.locator('[data-ev="box"]');
       await box.waitFor({ timeout: 15_000 });
       assert.match(await box.textContent(), /가짜 시험 3층 강의실/);

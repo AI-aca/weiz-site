@@ -127,7 +127,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
       await shot(page, `write-info-${width}.png`);
       await next(page);
       await page.locator('[data-write-step="preview"]').waitFor();
-      assert.match(await page.locator('[data-ev-summary]').textContent(), /2099\. 03\. 02\. 14:30 – 16:00/);
+      assert.match(await page.locator('[data-ev-summary]').textContent(), /2099\. 03\. 02\.\(월\) 14:30 – 16:00/);
       // 미리보기 iframe 안: 방문자와 같은 일시 · 장소 · 대상 상자(post-event.ts) — 정원은 보이지 않는다
       await visitorBox(page, ['가짜 시험 3층 강의실', '중1~중2 학부모'], `write-preview-box-${width}.png`);
       await checkScreen(page, `설명회 미리보기 ${width}`, width);
