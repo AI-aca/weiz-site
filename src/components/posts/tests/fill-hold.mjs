@@ -5,6 +5,7 @@
  * 그래서 쪽의 시계(Date.now)를 세워 누를 때 늘 "0초 지남"이 되게 하고, 3초 기다림(waitBeforeSend 의 setTimeout)은 붙잡았다가 시험이 놓을 때 끝낸다.
  * 기다림이 정말 3초인지는 붙잡은 값으로 본다(held). 다른 타이머 · new Date() 는 그대로 흐른다.
  */
+import assert from 'node:assert/strict';
 import { MIN_FILL_MS } from '../../../lib/booking-submit.ts';
 
 /** 쪽을 열기 전에(context) 건다 */
@@ -13,20 +14,27 @@ export const installFillHold = (context) =>
     const realTimeout = window.setTimeout.bind(window);
     let now = Date.now();
     const held = [];
+    const others = [];
     let armed = false;
+    let released = false;
     Date.now = () => now;
     window.setTimeout = (fn, wait, ...args) => {
+      if (released && wait === ms) window.__fillHold.again += 1;
+      if (armed && wait >= 500 && wait !== ms) others.push(wait);
       if (!armed || wait !== ms) return realTimeout(fn, wait, ...args);
       held.push(() => fn(...args));
       return 0;
     };
     window.__fillHold = {
       held,
+      others,
+      again: 0,
       arm: () => {
         armed = true;
       },
       release: () => {
         armed = false;
+        released = true;
         now += ms;
         for (const run of held.splice(0)) run();
       },
@@ -37,8 +45,15 @@ export const installFillHold = (context) =>
 export async function pressEarly(page, submit, timeout) {
   await page.evaluate(() => window.__fillHold.arm());
   await submit.click();
-  await page.waitForFunction(() => window.__fillHold.held.length === 1, null, { timeout });
+  await page.waitForFunction(() => window.__fillHold.held.length > 0, null, { timeout }).catch((e) => {
+    if (e?.name !== 'TimeoutError') throw e;
+  });
+  const got = await page.evaluate(() => ({ held: window.__fillHold.held.length, others: window.__fillHold.others }));
+  assert.equal(got.held, 1, `누른 뒤 ${MIN_FILL_MS}ms 기다림이 하나여야 하는데 ${got.held}개 · 다른 길이(0.5초 이상)로 건 기다림: ${got.others.length ? got.others.map((n) => `${n}ms`).join(', ') : '없음'}`);
 }
+
+/** 놓아준 뒤 또 건 3초 기다림 수(이어서 두 번 기다리는 잘못은 접수가 3초 늦을 뿐이라 접수 여부로는 보이지 않는다) */
+export const waitedAgain = (page) => page.evaluate(() => window.__fillHold.again);
 
 /** 3초가 지난 것으로 한다. 쪽을 떠났다 새로 열렸으면 붙잡은 것이 없다. 돌려주는 값 = 끝낸 기다림 수 */
 export const releaseFill = (page) =>

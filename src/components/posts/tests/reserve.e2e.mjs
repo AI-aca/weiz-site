@@ -24,7 +24,7 @@ import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_BARE, EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_HOURS_MON_CLOSED, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
 import { inspectFormGaps } from '../../../../scripts/verify.mjs';
 import { RECENT_SUBMIT_KEY, submitKey } from '../../../lib/booking-more.ts';
-import { installFillHold, pressEarly, releaseFill } from './fill-hold.mjs';
+import { installFillHold, pressEarly, releaseFill, waitedAgain } from './fill-hold.mjs';
 import { parseReserveShard, shardTests } from './reserve-shard.mjs';
 
 /** CI 조각: RESERVE_SHARD=1/2 · 2/2 이면 그 조각 시험만(reserve-shard.mjs). 값이 없으면 전체 */
@@ -1618,7 +1618,11 @@ test('예약 다섯 곳 · 같은 가짜 거절(마감 · 정원 · 정기 휴�
 // 3초 뒤 누름은 기다림 없이 바로 보낸다. 1분 같은 예약 막기는 위 "예약 다섯 곳" 4) 가 그대로 본다
 test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창): 3초 안에 누르면 "접수 중…" 잠금 + 안내(role=status) → 두 번 눌러도 저절로 한 번만 접수 · 3초 뒤 누르면 곧바로 · 360 · 1280', async () => {
   const WAITING = '예약을 접수하고 있습니다. 잠시만 기다려 주세요.';
-  const done = (page) => page.waitForFunction(() => [...document.querySelectorAll('[data-booking-result], .pmr [data-result], [data-reserve-result]')].some((el) => !el.hidden), null, { timeout: STALL_WAIT_MS });
+  const done = (page, where, posts) =>
+    page.waitForFunction(() => [...document.querySelectorAll('[data-booking-result], .pmr [data-result], [data-reserve-result]')].some((el) => !el.hidden), null, { timeout: STALL_WAIT_MS }).catch((e) => {
+      if (e?.name !== 'TimeoutError') throw e;
+      assert.fail(`${where}: 접수 안내가 뜨지 않음(보낸 예약 ${posts.length}건)`);
+    });
   for (const width of [360, 1280]) {
     for (const place of FIVE.filter((p) => p.key !== 'events')) {
       const where = `${place.name} ${width}`;
@@ -1639,7 +1643,8 @@ test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창)
         await form.locator('[name="student_name"]').press('Enter');
         await form.evaluate((f) => f.requestSubmit());
         assert.equal(await releaseFill(page), 1, `${where}: 기다림은 하나(두 번 눌러도)`);
-        await done(page);
+        await done(page, `${where}: 3초가 찬 뒤`, posts);
+        assert.equal(await waitedAgain(page), 0, `${where}: 3초가 찬 뒤 또 기다림`);
         await page.waitForTimeout(500);
         assert.equal(posts.length, 1, `${where}: 저절로 한 번만 접수${fiveWhy({ posts, sendLog: [] })}`);
         assert.equal(await notice.isHidden(), true, `${where}: 접수 뒤 안내 숨김`);
@@ -1651,7 +1656,7 @@ test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창)
       if (width === 360) {
         const { page, form, context, posts } = await openFive(place, 'test', {}, { width });
         await form.locator('[data-submit]').click();
-        await done(page);
+        await done(page, `${where} 3초 뒤`, posts);
         assert.equal(posts.length, 1, `${where} 3초 뒤: 곧바로 접수`);
         assert.notEqual(await fiveText(form.locator('[data-form-notice]')), WAITING, `${where} 3초 뒤: 기다림 안내 없음`);
         await context.close();
