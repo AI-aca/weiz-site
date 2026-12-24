@@ -222,7 +222,19 @@ export const PLACEHOLDER_NOTE = '채우지 않은 자리표시이면 확인된 �
 
 /** 지난 일정 줄 이유 · 안내 */
 export const PAST_WHY = '일정 날짜가 이미 지났습니다.';
-export const PAST_NOTE = '연도 · 날짜를 잘못 넣었으면 고쳐 주세요. 지난 일정이 맞으면 그대로 둡니다.';
+export const PAST_TIME_WHY = '일정 시각이 이미 지났습니다.';
+export const PAST_NOTE = '날짜 · 시각을 잘못 넣었으면 고쳐 주세요. 지난 일정이 맞으면 그대로 둡니다.';
+
+/**
+ * 일정이 지금보다 앞인가: 끝 시각(없으면 시작 시각)이 지났을 때만. 오늘(한국 날짜) 안에서 지났으면 'time', 지난 날이면 'day', 아직이면 null.
+ * 일시 칸 아래 알림(./event-at-note.ts)과 공개할 때 묻기가 같이 쓴다.
+ */
+export function eventPast(start: string, end: string | null, now: number = Date.now()): 'day' | 'time' | null {
+  const last = Math.max(Date.parse(start), Date.parse(end ?? '') || 0);
+  if (Number.isNaN(last) || last >= now) return null;
+  const day = (ms: number) => Math.floor((ms + 9 * 3_600_000) / 86_400_000);
+  return day(last) === day(now) ? 'time' : 'day';
+}
 
 /**
  * 일정 날짜가 이미 지났는가(끝 시각, 없으면 시작 시각 — 설명회 목록의 "지난 일정" 꼬리표와 같은 판정). 연도를 잘못 고른 채 공개하는 실수를 잡는다.
@@ -232,11 +244,11 @@ export function pastEventHits(ev: Readonly<Record<string, unknown>> | null | und
   const ms = (v: unknown): number => (typeof v === 'string' && v ? Date.parse(v) : NaN);
   const at = ms(ev?.event_at);
   if (Number.isNaN(at)) return [];
-  const last = Math.max(at, ms(ev?.ends_at) || 0);
-  if (last >= now) return [];
+  const past = eventPast(String(ev?.event_at), typeof ev?.ends_at === 'string' ? ev.ends_at : null, now);
+  if (!past) return [];
   if (before && at === ms(before.event_at)) return [];
   const text = formatEventAt(String(ev?.event_at));
-  return [{ kind: 'past_event', field: '일시', sentence: text, match: text, why: PAST_WHY }];
+  return [{ kind: 'past_event', field: '일시', sentence: text, match: text, why: past === 'time' ? PAST_TIME_WHY : PAST_WHY }];
 }
 
 /** 공개를 막는 종류(금지 문구 · 개인정보 · 보이지 않는 글자 · 사람 이름 · 명단 이름 · 명단 점수). 대괄호 글자 · 지난 일정은 확인만 받는다. */
@@ -248,10 +260,11 @@ export function blocks(hit: CheckHit): boolean {
 function confirmText(hits: readonly CheckHit[]): string {
   const past = hits.find((x) => x.kind === 'past_event');
   if (!past) return CONFIRM_TEXT;
+  const what = past.why === PAST_TIME_WHY ? '일정 시각이' : '일정 날짜가';
   if (hits.some((x) => x.kind === 'placeholder')) {
-    return `일정 날짜가 이미 지났고(${past.sentence}) 대괄호 글자도 있습니다. 잘못 넣은 것이면 고치세요. 둘 다 맞으면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.`;
+    return `${what} 이미 지났고(${past.sentence}) 대괄호 글자도 있습니다. 잘못 넣은 것이면 고치세요. 둘 다 맞으면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.`;
   }
-  return `일정 날짜가 이미 지났습니다(${past.sentence}). 연도 · 날짜를 잘못 넣었으면 고치세요. 지난 일정이 맞으면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.`;
+  return `${what} 이미 지났습니다(${past.sentence}). ${past.why === PAST_TIME_WHY ? '시각을' : '연도 · 날짜를'} 잘못 넣었으면 고치세요. 지난 일정이 맞으면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.`;
 }
 
 /** ok: 통과 · blocked: 막음 · confirm: 대괄호 글자 · 지난 일정만 걸림(한 번 더 누르면 공개) */
