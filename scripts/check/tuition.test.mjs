@@ -1,6 +1,6 @@
 /**
  * 센터별 교습비 등 안내(src/data/tuition.json → /{center}/tuition/): 값이 하나라도 빠지거나 바뀌면 떨어진다.
- *   1) 자료: 줄 수 · 금액 합이 같은 파일의 count · sum 과 같고, 줄 전체의 확인값(check — 이름 · 차례 · 상쇄되는 금액 바뀜까지 잡는다)이 같고, 칸 모양(금액 쉼표 · 징수단위 "월" · 알파벳 대문자)이 맞고, 똑같은 줄이 두 번 없다.
+ *   1) 자료: 줄 수 · 금액 합이 같은 파일의 count · sum 과 같고, 기준일과 줄 전체의 확인값(check — 기준일 · 이름 · 차례 · 상쇄되는 금액 바뀜까지 잡는다)이 같고, 칸 모양(금액 쉼표 · 징수단위 "월" · 알파벳 대문자)이 맞고, 똑같은 줄이 두 번 없다.
  *   2) 빌드 결과(dist): 표의 줄이 자료와 차례 · 글자까지 같고, 기준일은 자료에 있는 센터에만, 링크는 그 센터 화면의 바닥글에만(통합 화면 · 자료 없는 센터에는 없음).
  *      dist 가 없으면 2) 만 건너뛴다(CI 는 빌드 뒤에 단위 시험을 돌린다).
  */
@@ -24,8 +24,8 @@ test('교습비 자료: 줄 수 · 금액 합 · 칸 모양', () => {
   for (const [id, t] of Object.entries(DATA)) {
     assert.equal(t.rows.length, t.count, `${id} 줄 수`);
     assert.equal(sum(t.rows), t.sum, `${id} 금액 합`);
-    const check = createHash('sha256').update(JSON.stringify(t.rows)).digest('hex').slice(0, 12);
-    assert.equal(check, t.check, `${id}: 줄이 바뀜 — 일부러 고쳤으면 tuition.json 의 check 를 ${check} 로 바꾼다`);
+    const check = createHash('sha256').update(JSON.stringify([t.asOf, t.rows])).digest('hex').slice(0, 12);
+    assert.equal(check, t.check, `${id}: 줄이나 기준일이 바뀜 — 일부러 고쳤으면 tuition.json 의 check 를 ${check} 로 바꾼다`);
     assert.ok(t.asOf === null || /^\d{4}-\d{2}-\d{2}$/.test(t.asOf), `${id} 기준일`);
     for (const row of t.rows) {
       const [course, fee, unit] = row;
@@ -48,9 +48,11 @@ test('학원 등록번호 · 교육지원청: 예비 값이 네 센터 모두 �
   const list = Array.isArray(centers) ? centers : centers.centers;
   assert.deepEqual(Object.fromEntries(list.filter((c) => DATA[c.id]).map((c) => [c.id, c.academy_reg_no])), REG);
   if (NO_DIST) return;
+  // 가짜 글 빌드(scripts/build-fake.mjs)의 센터 자료에는 등록번호가 없어 자리표시가 나온다 — 그 빌드에서는 자리표시를 확인한다
+  const fake = readFileSync(path.join(DIST, 'songdo/notices/index.html'), 'utf8').includes('[가짜]');
   for (const c of list.filter((x) => DATA[x.id])) {
     const main = readFileSync(path.join(DIST, c.id, 'tuition/index.html'), 'utf8').split('<table')[0].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ');
-    assert.ok(main.includes(`${c.corp_name} · ${REG[c.id]}`), `${c.id}: 표 위에 학원 이름 · 등록번호 줄이 없음`);
+    assert.ok(main.includes(fake ? `[${c.name} 학원 등록번호 · 관할 교육지원청]` : `${c.corp_name} · ${REG[c.id]}`), `${c.id}: 표 위에 학원 이름 · 등록번호 줄이 없음`);
   }
 });
 

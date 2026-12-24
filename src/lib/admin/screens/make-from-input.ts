@@ -133,6 +133,8 @@ export interface InputState {
    * closed: 파일 읽기가 닫힌 서버(files_closed) · 옛 판, face: 얼굴 확인 프로그램이 열리지 않아 [그림 빼고 읽기]를 고름
    */
   picsUnread: '' | 'closed' | 'face';
+  /** picsUnread 가 face 일 때 빼고 읽은 그림 수 — 다른 문서의 그림은 실렸을 수 있어 몇 장인지 적는다 */
+  picsSkipped: number;
   /** 얼굴 확인을 하지 못해 멈춘 문서 그림(열쇠) — ① 에 까닭 · [다시 시도] · [그림 빼고 읽기] */
   faceFailed: string[];
   /** [그림 빼고 읽기]로 빼기로 한 문서 그림(열쇠) — 확인하지 못했으므로 보내지 않는다 */
@@ -182,6 +184,7 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   fileKeys: [],
   faceKeys: [],
   picsUnread: '',
+  picsSkipped: 0,
   faceFailed: [],
   faceSkipped: [],
   faceAsks: [],
@@ -732,6 +735,22 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     );
   }
 
+  /** [그림 빼고 읽기]로 뺀 그림이 있는 동안(서버 오류 뒤 등): 몇 장을 빼는지와 [그림 다시 확인] — 눌러도 얼굴 확인을 거친 그림만 보낸다(PR 350 채점 −1) */
+  function faceSkipNote(): HTMLElement | null {
+    const n = st.faceSkipped.filter((key) => liveFace({ key })).length;
+    if (!n) return null;
+    const recheck = () => {
+      st.faceSkipped = [];
+      void read();
+    };
+    return h(
+      'section',
+      { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'mf-face-skipped-p', 'data-mf-face-skipped': String(n) },
+      h('p', { id: 'mf-face-skipped-p' }, FACE_FAIL_TEXT.skipped(n)),
+      h('div', { class: 'adm-form__actions' }, h('button', { type: 'button', class: 'adm-btn', 'data-mf-face-recheck': '', 'data-mf-busy': '', disabled: working(), onclick: recheck }, FACE_FAIL_TEXT.recheck)),
+    );
+  }
+
   /** 다시 그려 sel 로 초점을 옮기고, 그 단추 줄이 아래 고정 줄에 가리지 않게 굴린다(../ai-ask.ts revealAbove) */
   function showFace(sel: string): void {
     host.draw(sel);
@@ -1108,7 +1127,9 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     const faceItems = st.faceAsks.filter(liveFace);
     if (faceItems.length) scope.append(faceAskBox(faceItems));
     const failed = st.faceFailed.filter((key) => liveFace({ key })).length;
+    const skipNote = failed ? null : faceSkipNote();
     if (failed) scope.append(faceFailBox(failed));
+    else if (skipNote) scope.append(skipNote);
     scope.append(host.errorLine());
     // 주 단추는 다른 걸음처럼 아래 고정 줄(통합 점검 4번 — ③ 과 같은 .adm-post-actions)
     scope.append(
@@ -1335,6 +1356,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     st.faceKeys = faces;
     // 옛 판: 문서 속 그림을 보내지 못했다 — 말없이 빼지 않는다
     st.picsUnread = lvl === 'old' && oldFile && oldFile.kind !== 'pdf' && pickDocReads(oldFile.pics?.images ?? [], 1).length ? 'closed' : skipped ? 'face' : '';
+    st.picsSkipped = skipped;
     st.sent = sent;
     st.source = source;
     st.file = oldFile
@@ -1362,7 +1384,11 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     if (r.kind === 'failed' ? r.aiOff || st.aiOff : r.kind === 'confirm' && st.aiOff) return goOff(true);
     if (r.kind === 'failed') {
       // 이미 고른 알림(그림을 빼고 읽는 중이었다)은 치운다 — 남기면 그 단추가 같은 알림을 한 번 더 띄운다(PR 348 채점 −1). 고른 것은 그대로라 [자료 읽기]로 이어진다
-      root.querySelector('[data-mf-face-fail]')?.remove();
+      // 그 자리에는 뺀 그림 수와 [그림 다시 확인]을 둔다(그 사이 얼굴 확인이 되살아났으면 그림까지 읽을 수 있게)
+      const note = faceSkipNote();
+      const old = root.querySelector('[data-mf-face-fail]');
+      if (note) old?.replaceWith(note);
+      else old?.remove();
       return host.showError(r.message);
     }
     if (r.kind === 'confirm') {
