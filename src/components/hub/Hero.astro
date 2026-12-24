@@ -266,6 +266,21 @@ const cards = (programs.subjects as Subject[])
     white-space: nowrap;
   }
 
+  /* 360px 화면을 200% 로 키우면 폭이 180px 이다(상황 따라가기 2026-12-24) — 제목은 줄을 바꾸고 단추는 한 줄에 하나씩 */
+  @media (max-width: 299px) {
+    .hero__title {
+      font-size: 26px;
+    }
+
+    .hero__actions {
+      flex-wrap: wrap;
+    }
+
+    .hero__actions > :global(*) {
+      flex-basis: 100%;
+    }
+  }
+
   /* 768px 미만: 카드 위 빈 띠 70px 에 넘김 조작 칩을 둔다(위 머리글 · hero-carousel.ts placeBar) */
   .hero__cards {
     display: grid;

@@ -168,6 +168,18 @@ const current = (href: string) =>
     background: var(--c-accent-soft);
   }
 
+  /* 360px 화면을 200% 로 키우면 폭이 180px 이다(상황 따라가기 2026-12-24) — [예약하기]는 아래 고정 단추에도 있어 감추고 [메뉴]를 화면 안에 둔다 */
+  @media (max-width: 299px) {
+    .site-header__cta {
+      display: none;
+    }
+
+    .site-header__logo {
+      font-size: 13px;
+      letter-spacing: 0;
+    }
+  }
+
   .site-header__toggle {
     display: inline-flex;
     align-items: center;

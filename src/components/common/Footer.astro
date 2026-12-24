@@ -153,6 +153,13 @@ function bizRows(c: FooterCenter) {
     color: var(--c-on-dark);
   }
 
+  /* 화면을 200% 로 키운 휴대폰(폭 180px)에서 글자가 화면 밖으로 나가 옆으로 밀리던 것 */
+  @media (max-width: 239px) {
+    .site-footer__logo {
+      font-size: 18px;
+    }
+  }
+
   .site-footer__logo :global(img) {
     position: relative;
     width: auto;

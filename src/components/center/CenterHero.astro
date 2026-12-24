@@ -252,6 +252,25 @@ const count = others + notices.length;
     white-space: nowrap;
   }
 
+  /* 360px 화면을 200% 로 키우면 폭이 180px 이다(상황 따라가기 2026-12-24) — 장면이 글자 폭만큼 넓어지지 않게 하고 단추는 한 줄에 하나씩 */
+  @media (max-width: 299px) {
+    .hero__slide {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .hero__title {
+      font-size: 24px;
+    }
+
+    .hero__actions {
+      flex-wrap: wrap;
+    }
+
+    .hero__btn {
+      flex-basis: 100%;
+    }
+  }
+
   .hero__btn:hover {
     border-color: var(--c-accent-soft);
     background: var(--c-accent-soft);

@@ -261,6 +261,14 @@
   border-bottom: 1px solid var(--c-line);
 }
 
+/* 화면을 200% 로 키운 휴대폰(폭 180px): 값이 한두 글자씩 끊기지 않게 이름 아래에 둔다 */
+@media (max-width: 299px) {
+  .pmr__event > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+
 .pmr__event > div:last-child {
   border-bottom: 0;
 }

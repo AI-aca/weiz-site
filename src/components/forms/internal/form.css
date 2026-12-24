@@ -334,6 +334,14 @@
   gap: 8px;
 }
 
+/* 화면을 200% 로 키운 휴대폰(폭 180px): 값을 이름 아래에 둔다 */
+@media (max-width: 299px) {
+  .bf-summary div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+
 .bf-summary dt {
   color: var(--c-muted);
 }

@@ -565,7 +565,8 @@ export async function openModal(path: string, { push, opener: from = null }: { p
     opener = from;
     returnHeading = sectionHeading(from);
   }
-  if (push) history.pushState({ ...(history.state as object | null), pmodal: path }, '', path);
+  // pdoc: 창을 연 문서의 주소 — 새로 고친 뒤 뒤로 · 앞으로 갈 때 그 문서를 다시 받는다(PostModal.astro). 창 안에서 넘기면 그대로 이어진다
+  if (push) history.pushState({ ...(history.state as object | null), pmodal: path, pdoc: location.pathname + location.search, pfull: undefined }, '', path);
   if (path !== current || !ui.body.querySelector('[data-post-article], [data-event-detail], .pmr')) await showView(path);
 }
 

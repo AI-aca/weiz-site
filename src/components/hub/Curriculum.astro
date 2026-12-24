@@ -144,6 +144,7 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
 
   .curri__head {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     justify-items: center;
     gap: 16px;
     text-align: center;
@@ -153,6 +154,7 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 240px;
+    max-width: 100%;
     padding: 4px;
     border: 1px solid var(--c-line-strong);
     border-radius: var(--radius-pill);

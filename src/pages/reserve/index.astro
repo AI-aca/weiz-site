@@ -24,6 +24,15 @@ const centers = await getCenters();
   <ReserveSection kicker={hubCentersLabel(centers.length)} level="h1" tone="alt" mode="hub" readQuery />
 </HubLayout>
 
+<script>
+  // 예약 창을 연 채 새로 고치면 이 화면이 뜬다. 뒤로 가면 보던 화면을 새로 받는다(posts/entry-doc.ts)
+  import { otherDoc } from '../../components/posts/entry-doc';
+
+  window.addEventListener('popstate', () => {
+    if (otherDoc()) location.reload();
+  });
+</script>
+
 <style is:global>
   /*
    * 이 화면 자체가 예약 양식이라 하단 바를 고정하지 않고 페이지 끝에 둔다(총괄 결정 2026-12-18 — HANDOFF "모바일 고정 바"의 /reserve/ 예외).

@@ -301,6 +301,13 @@ const chipHref = (id: string) => (home ? undefined : LISTS[id]) ?? `${base}#${id
     white-space: nowrap;
   }
 
+  /* 360px 화면을 200% 로 키우면 폭이 180px 이다(상황 따라가기 2026-12-24) — 센터 이름이 "청…"으로 잘리던 것. [예약하기]는 아래 고정 단추에도 있다 */
+  @media (max-width: 299px) {
+    .center-header__cta {
+      display: none;
+    }
+  }
+
   .center-header__cta:hover {
     color: var(--c-ink);
     background: var(--c-accent-soft);

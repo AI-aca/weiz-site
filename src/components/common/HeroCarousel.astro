@@ -178,6 +178,27 @@ const many = count > 1;
     color: var(--c-on-dark-note);
   }
 
+  /* 화면을 200% 로 키운 휴대폰(폭 180px): 조작 칩이 장면보다 넓어 화면이 옆으로 밀리던 것 — 장면 번호를 눈에서만 감춘다 */
+  @media (max-width: 239px) {
+    .hc {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .hc__bar {
+      gap: 0;
+      padding: 2px;
+    }
+
+    .hc__count {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+
   /* 하단 고정 바가 없는 폭(BottomBar 1024px 이상 숨김) */
   @media (min-width: 1024px) {
     .hc__bar {
