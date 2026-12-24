@@ -341,6 +341,12 @@ export function bindConsentRecheck(form: HTMLFormElement): void {
   });
 }
 
+/** 보내는 동안("예약 중…") 센터 고르기 칸을 잠근다 — 바꿔도 앞 센터로 나가는데 동의를 다시 받고 완료 화면의 센터 이름이 어긋났다(PR 368 채점). 다섯 예약 화면이 같이 쓴다 */
+export function lockCenter(form: HTMLFormElement | null, on: boolean): void {
+  const center = form?.querySelector('select[name="center_id"]');
+  if (center instanceof HTMLSelectElement) center.disabled = on;
+}
+
 /**
  * [예약하기]를 누른 뒤 보내는 데 쓰는 파일을 받는다 — 다섯 예약 화면이 같이 쓴다(PR 341 채점 8절).
  * 받는 중이면 기다리라고 알리고, 못 받음 · 너무 늦음 · 기다리다 쪽을 떠남이면 "예약을 보내지 못했습니다" + 센터 전화(BookingForm 의

@@ -1771,6 +1771,84 @@ test('예약 네 곳: 동의한 뒤 센터를 바꾸면 동의가 풀리고 까�
   }
 });
 
+test('예약 네 곳: "예약 중…"인 동안 센터 칸이 잠기고, 끝나면 풀림 · 360 · 1280(PR 368 채점)', async () => {
+  const places = [...FIVE.filter((p) => p.key !== 'post' && p.key !== 'events'), { key: 'modal', name: '창 안 예약' }];
+  for (const width of [360, 1280]) {
+    for (const place of places) {
+      const where = `${place.name} ${width}`;
+      let release;
+      const hold = new Promise((r) => { release = r; });
+      let r;
+      if (place.key === 'modal') {
+        r = await open('/notices/', width, { hold });
+        await settle(r.page);
+        await card(r.page, '[가짜] 5개 센터 통합 설명회 안내').locator('[data-slot="ev-reserve"]').click();
+        await reserveReady(r.page);
+        r.form = r.page.locator('dialog.pmodal [data-booking-form]');
+        await r.form.locator('[name="center_id"]').selectOption('songdo');
+        await r.page.evaluate(() => new Promise((res) => setTimeout(res, 3100)));
+        await fillPerson(r.page);
+      } else r = await openFive(place, 'test', { hold }, { width });
+      const { form, page, posts, context } = r;
+      const center = form.locator('[name="center_id"]');
+      assert.equal(await center.isDisabled(), false, `${where}: 누르기 전`);
+      await form.locator('[data-submit]').click();
+      for (let i = 0; i < STALL_WAIT_MS / 100 && posts.length === 0; i += 1) await page.waitForTimeout(100);
+      assert.equal(await fiveText(form.locator('[data-submit]')), '예약 중…', where);
+      assert.equal(await center.isDisabled(), true, `${where}: 예약 중인데 센터 칸이 열려 있음`);
+      release();
+      const done = page.locator('[data-booking-result]:not([hidden])').first();
+      await done.waitFor({ timeout: STALL_WAIT_MS });
+      assert.equal(posts[0].body.center_id, 'songdo', where);
+      await done.locator('[data-another]').click();
+      await form.locator('[data-submit]').waitFor();
+      assert.equal(await center.isDisabled(), false, `${where}: 끝난 뒤에는 풀림`);
+      await context.close();
+    }
+  }
+});
+
+test('예약 세 화면: 다른 쪽에 갔다가 뒤로 오면 되살아난 센터 · 종류에 동의문 법인 이름 · 보이는 칸이 맞음 · 360 · 1280(PR 368 채점)', async () => {
+  for (const width of [360, 1280]) {
+    for (const place of FIVE.filter((p) => p.key !== 'post' && p.key !== 'events')) {
+      const where = `${place.name} ${width}`;
+      const { page, form, context, errors } = await openFive(place, 'consult', {}, { width, fast: true });
+      await form.locator('[name="center_id"]').selectOption('cheongna');
+      const other = form.locator('input[name="interest"][value="기타"]');
+      await form.locator('label', { has: page.locator('input[name="interest"][value="기타"]') }).click();
+      await form.locator('[name="privacy_agreed"]').check();
+      const state = () =>
+        form.evaluate((f) => {
+          const seen = (el) => el.getClientRects().length > 0;
+          return {
+            center: f.elements.center_id.value,
+            kind: f.elements.kind.value,
+            agree: f.elements.privacy_agreed.checked,
+            corp: f.querySelector('[data-consent-corp]').textContent.trim(),
+            link: f.querySelector('[data-consent-link]').getAttribute('href'),
+            method: seen(f.elements.method),
+            subject: seen(f.elements.subject),
+            other: seen(f.elements.interest_other),
+          };
+        });
+      const before = await state();
+      assert.equal(await other.isChecked(), true, where);
+      assert.match(before.corp, /청라/, where);
+      assert.deepEqual([before.method, before.subject, before.other], [true, false, true], `${where}: 시험 전제 — 상담 칸`);
+      await page.goto(`${BASE}/privacy/`);
+      await page.goBack();
+      await page.waitForFunction(() => document.querySelector('[data-booking-form]')?.elements.center_id.value === 'cheongna');
+      // 되살리기 뒤의 맞춤은 쪽이 다 열린 때(pageshow) 끝난다
+      await page.waitForLoadState('load');
+      await page.evaluate(() => new Promise((res) => setTimeout(res, 300)));
+      assert.deepEqual(await state(), before, `${where}: 뒤로 온 뒤`);
+      await shot(page, `back-${place.key}-${width}.png`);
+      assert.deepEqual(errors, [], where);
+      await context.close();
+    }
+  }
+});
+
 test('예약 다섯 곳 · 접수 완료: 진단 테스트는 그 센터의 [오시는 길], 설명회는 지도 대신 일정의 장소(비면 줄 없음) · 360 · 1280', async () => {
   const at = (location) => ({ ...DATA, events: DATA.events.map((e) => (e.id === EV_OPEN ? { ...e, location } : e)) });
   for (const width of [360, 1280]) {
