@@ -431,7 +431,7 @@ export function summaryRows(row: Pick<InquiryRow, 'kind' | 'student_name' | 'pre
   if (row.kind === 'event') {
     if (event?.title) rows.push(['일정', event.title]);
     if (event?.when) rows.push(['일시', event.when]);
-    if (event?.location) rows.push(['장소', event.location]);
+    if (event?.location?.trim()) rows.push(['장소', event.location.trim()]);
   } else {
     if (row.preferred_date) rows.push(['희망 날짜', dateText(row.preferred_date)]);
     if (row.preferred_time) rows.push(['희망 시간', row.preferred_time]);
@@ -439,8 +439,21 @@ export function summaryRows(row: Pick<InquiryRow, 'kind' | 'student_name' | 'pre
   return rows;
 }
 
-/** 요약 줄을 접수 완료 화면의 [data-booking-summary](dl)에 그린다(textContent 만). 빈 목록이면 비우고 숨긴다 */
-export function showSummary(result: HTMLElement, rows: readonly [string, string][]): void {
+/**
+ * 접수 완료 화면의 [오시는 길] 주소: 진단 테스트 · 상담은 그 센터 메인의 지도. 설명회 · 간담회 · 행사는 센터 밖에서 열 수 있어
+ * 센터 지도를 두지 않고(null) 요약의 "장소" 줄만 보인다(총괄 결정 2026-12-25).
+ */
+export function mapHref(row: Pick<InquiryRow, 'kind' | 'center_id'>): string | null {
+  return row.kind === 'event' || !row.center_id ? null : `/${row.center_id}/#map`;
+}
+
+/** 요약 줄을 접수 완료 화면의 [data-booking-summary](dl)에 그린다(textContent 만). 빈 목록이면 비우고 숨긴다. map: [오시는 길] 주소(없으면 숨김) */
+export function showSummary(result: HTMLElement, rows: readonly [string, string][], map: string | null = null): void {
+  const link = result.querySelector<HTMLAnchorElement>('[data-booking-map]');
+  if (link) {
+    link.hidden = !map;
+    if (map) link.href = map;
+  }
   const dl = result.querySelector<HTMLElement>('[data-booking-summary]');
   if (!dl) return;
   dl.replaceChildren(

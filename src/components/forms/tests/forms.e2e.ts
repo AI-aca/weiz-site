@@ -1184,6 +1184,7 @@ test('센터 쉬는 요일(가짜 자료 — 송도 자리에 "일 · 월 정기
       await page.selectOption(`${form} [name="center_id"]`, 'baegot');
       await page.waitForFunction(() => (document.querySelector('[data-booking-form] [data-day-hint]')?.textContent ?? '') === '');
       await page.selectOption(`${form} [name="preferred_time"]`, '평일 14:00–16:00');
+      await page.check(`${form} [name="privacy_agreed"]`); // 센터를 바꾸면 동의가 풀린다
       await page.locator(`${form} [data-submit]`).click();
       await page.locator('[data-booking-result]').waitFor({ state: 'visible' });
       assert.equal(captured.posts[0].body.center_id, 'baegot');

@@ -12,7 +12,7 @@ import {
   spamCheck,
   toInquiryRow,
 } from '../../../lib/booking-submit';
-import { closedDayRejectText, endSend, fillWaitMs, holdSame, rememberSubmit, repeatBlock, showSummary, showUnknown, startSend, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows, waitBeforeSend } from '../../../lib/booking-more';
+import { closedDayRejectText, endSend, fillWaitMs, holdSame, mapHref, rememberSubmit, repeatBlock, showSummary, showUnknown, startSend, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows, waitBeforeSend } from '../../../lib/booking-more';
 import { setNotice, setSending, showResult, storage, value } from './form-client';
 import { phoneParts } from '../../../lib/booking-phone';
 
@@ -108,7 +108,7 @@ export async function sendBooking(c: {
   setSending(c.submit, false, '예약 중…');
 
   if (outcome.ok) {
-    if (result) showSummary(result, summaryRows(row, c.centerName, c.picked ? summaryEvent(c.picked) : null));
+    if (result) showSummary(result, summaryRows(row, c.centerName, c.picked ? summaryEvent(c.picked) : null), mapHref(row));
     showResult(form, result);
     return;
   }

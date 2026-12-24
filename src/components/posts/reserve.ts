@@ -15,6 +15,7 @@
  * - forms 의 브라우저 코드(forms/internal)는 forms 안에서만 쓰는 것이라 가져오지 않는다(AGENTS.md 3절 영역 규칙). 같은 일을 lib/booking.ts 로 한다.
  */
 import {
+  bindConsentRecheck,
   BOOKING_HEADING,
   eventLabel,
   INTEREST_OTHER,
@@ -39,6 +40,7 @@ import {
   closedDayRejectText,
   endSend,
   holdSame,
+  mapHref,
   quietDayError,
   rememberSubmit,
   repeatBlock,
@@ -359,6 +361,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     }
     syncSchedule(form, center);
   };
+  bindConsentRecheck(form);
   centerControl?.addEventListener('change', applyCenter);
   applyCenter();
 
@@ -522,7 +525,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     // 답을 기다리는 사이 창을 떠났으면 화면은 건드리지 않는다(창에는 이미 다른 글이 있다 — 스크롤 · 초점을 뺏지 않게)
     if (!opts.stillMine()) return;
     if (outcome.ok) {
-      showSummary(result, summaryRows(row, currentCenter()?.name ?? '', event ? summaryEvent(event) : null));
+      showSummary(result, summaryRows(row, currentCenter()?.name ?? '', event ? summaryEvent(event) : null), mapHref(row));
       done();
       return;
     }

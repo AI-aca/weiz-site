@@ -325,6 +325,23 @@ export const LOAD_WAIT = '예약을 보낼 준비를 하고 있습니다. 잠시
 export const LOAD_MAX_MS = 20_000;
 
 /**
+ * 동의한 뒤 센터를 바꾸면 정보를 받는 법인이 달라지므로 체크를 풀고 까닭을 한 줄 알린다(총괄 결정 2026-12-25) — 세 예약 화면 · 창 안 예약이 같이 쓴다.
+ * 글은 동의 칸 마크업(Consent.astro data-consent-recheck)에 있다. 다시 체크하면 알림을 지운다.
+ */
+export function bindConsentRecheck(form: HTMLFormElement): void {
+  form.addEventListener('change', (e) => {
+    const agree = form.querySelector<HTMLInputElement>('[name="privacy_agreed"]');
+    const note = form.querySelector<HTMLElement>('[data-consent-recheck]');
+    if (!agree || !note) return;
+    if (e.target === agree) note.textContent = '';
+    else if (e.target instanceof HTMLSelectElement && e.target.name === 'center_id' && agree.checked) {
+      agree.checked = false;
+      note.textContent = note.dataset.consentRecheck ?? '';
+    }
+  });
+}
+
+/**
  * [예약하기]를 누른 뒤 보내는 데 쓰는 파일을 받는다 — 다섯 예약 화면이 같이 쓴다(PR 341 채점 8절).
  * 받는 중이면 기다리라고 알리고, 못 받음 · 너무 늦음 · 기다리다 쪽을 떠남이면 "예약을 보내지 못했습니다" + 센터 전화(BookingForm 의
  * [data-submit-unsent])를 보이고 null — 부르는 쪽은 보내지 않는다.

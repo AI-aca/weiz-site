@@ -330,7 +330,7 @@ test('창을 연 채 새로 고친 뒤 뒤로 가면 화면도 앞 화면으로 
 
 test('화면을 200% 로 키운 휴대폰(폭 180): 옆으로 밀리지 않고, 예약 창의 동의 칸 · [예약하기]가 눌리는 자리에 있음 · 240', async () => {
   for (const width of [180, 240]) {
-    for (const at of ['/', '/songdo/', '/songdo/stories/', '/songdo/stories/101/', '/reserve/']) {
+    for (const at of ['/', '/songdo/', '/songdo/stories/', '/songdo/stories/101/', '/reserve/', '/results/', '/songdo/results/', '/songdo/tuition/']) {
       const { page, context } = await open(at, width);
       await idle(page, () => document.readyState === 'complete');
       const { over, who } = await page.evaluate(() => {
