@@ -114,6 +114,8 @@ export interface Post {
   template_data: unknown;
   /** 설명회·간담회 안내 글(template = 'event_notice')의 짝 일정 id(events.id, supabase/event-notice.sql). 그 밖의 글은 null */
   event_id?: string | null;
+  /** 소식지의 달(그 달 1일 'YYYY-MM-01'). 소식지가 아닌 글은 null */
+  newsletter_month?: string | null;
 }
 
 /**
@@ -127,6 +129,7 @@ export type PostSummary = Pick<
 > & {
   template?: TemplateCode | null;
   event_id?: string | null;
+  newsletter_month?: string | null;
   images?: PostImage[];
   body?: string;
   /** 글이 아닌 카드의 주소(안내 글 없는 일정 — event-cards.ts). 있으면 postHref 가 그대로 쓴다 */
@@ -135,6 +138,11 @@ export type PostSummary = Pick<
 
 /** event_id: 설명회·간담회 안내 글 카드의 신청 상태 · 마감일 · [참석 예약](계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1, 칸은 이미 있음 — supabase/event-notice.sql) */
 export const POST_LIST_COLUMNS = 'id,type,center_id,category,title,summary,cover_url,pinned,published_at,template,event_id';
+
+/**
+ * 공지 목록 칸: 소식지 카드의 사진 위 글자("2027년 1월", card-over.ts)에 newsletter_month 를 더 받는다. anon 은 이 칸을 이미 읽는다(supabase/review-flow.sql).
+ */
+export const NOTICE_LIST_COLUMNS = `${POST_LIST_COLUMNS},newsletter_month`;
 
 /**
  * 센터 이야기 목록 칸: 카드 그림 칸(글 안 첫 사진 · 본문 표 미리보기 — card-table.ts)에 images · body 를 더 받는다.
@@ -231,7 +239,7 @@ export function cardLabel(post: Pick<PostSummary, 'category' | 'template'> & { t
 }
 
 export const POST_COLUMNS =
-  'id,type,center_id,category,title,summary,body,cover_url,images,attachments,pinned,status,published_at,updated_at,created_at,template,template_data,event_id';
+  'id,type,center_id,category,title,summary,body,cover_url,images,attachments,pinned,status,published_at,updated_at,created_at,template,template_data,event_id,newsletter_month';
 
 // ── 값 정리(외부 도구가 넣은 값도 안전하게) ──────────────────────
 
@@ -296,6 +304,7 @@ export function toSummary(r: Record<string, unknown>): PostSummary {
     published_at: text(r.published_at),
     template: isTemplateCode(r.template) ? r.template : null,
     event_id: text(r.event_id),
+    ...(text(r.newsletter_month) ? { newsletter_month: text(r.newsletter_month) } : {}),
     // 센터 이야기 목록(STORY_LIST_COLUMNS)에만 오는 칸. 카드는 첫 사진 한 장만 쓴다(글 화면은 toPost 가 전부 다시 읽음).
     ...(r.images !== undefined ? { images: toImages(r.images).slice(0, 1) } : {}),
     ...(typeof r.body === 'string' ? { body: r.body } : {}),
