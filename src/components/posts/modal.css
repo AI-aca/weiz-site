@@ -169,8 +169,8 @@
   justify-content: flex-end;
 }
 
-/* 창 안 설명회 상세(묶음 4): 상세 화면의 위 여백(.event-page)은 창에 없어 여기서 준다 */
-.pmodal__body [data-event-detail] {
+/* 창 안 설명회 상세(묶음 4): 상세 화면의 위 여백(hub/EventDetail.astro .detail--page) 대신 창에 맞는 여백 */
+.pmodal .pmodal__body [data-event-detail] {
   padding-top: 28px;
 }
 
