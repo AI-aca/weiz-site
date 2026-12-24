@@ -76,6 +76,36 @@ export const tc = (row: number, col: number, text: string, colSpan = 1, rowSpan 
   `<hp:tc name="" header="0"><hp:subList id="" textDirection="HORIZONTAL">${hp(t(text))}</hp:subList><hp:cellAddr colAddr="${col}" rowAddr="${row}"/><hp:cellSpan colSpan="${colSpan}" rowSpan="${rowSpan}"/><hp:cellSz width="100" height="100"/></hp:tc>`;
 export const tbl = (rows: number, cols: number, trs: string[]) => `<hp:tbl id="1" rowCnt="${rows}" colCnt="${cols}">${trs.map((x) => `<hp:tr>${x}</hp:tr>`).join('')}</hp:tbl>`;
 
+/** 표에 캡션 붙이기(hp:caption 은 hp:tr 앞) — side 를 비우면 속성 없이 */
+export const withCaption = (table: string, side: string, inner: string) => table.replace('<hp:tr>', `<hp:caption${side ? ` side="${side}"` : ''} fullSz="0" width="8504" gap="850" lastWidth="42520">${inner}</hp:caption><hp:tr>`);
+export const subList = (paras: string) => `<hp:subList id="" textDirection="HORIZONTAL">${paras}</hp:subList>`;
+
+// ── Contents/header.xml(문단 모양 · 번호 · 글머리표 · 스타일) — 한컴 OWPML 모델(hwpx-owpml-model)의 요소 · 속성 이름 ──
+
+/** 문단 모양 번호를 골라 쓴 문단 · 칸 안에 문단을 그대로 넣는 표 칸 · 구역 정의(개요 번호 모양) */
+export const hpAs = (paraPr: number, runs: string) => hp(runs).replace('paraPrIDRef="0"', `paraPrIDRef="${paraPr}"`);
+export const tcOf = (row: number, col: number, paras: string) =>
+  `<hp:tc name="" header="0"><hp:subList id="" textDirection="HORIZONTAL">${paras}</hp:subList><hp:cellAddr colAddr="${col}" rowAddr="${row}"/><hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc>`;
+export const secPr = (outlineShape: number) => `<hp:secPr id="" textDirection="HORIZONTAL" spaceColumns="1134" tabStop="8000" outlineShapeIDRef="${outlineShape}" memoShapeIDRef="0" textVerticalWidthHead="0" masterPageCnt="0"/>`;
+
+/** 번호 모양: levels = 1수준부터 [번호 모양, 번호 형식, 시작 번호] */
+export const numbering = (id: number, start: number, levels: readonly (readonly [string, string, number?])[]) =>
+  `<hh:numbering id="${id}" start="${start}">${levels
+    .map(([f, s, n], i) => `<hh:paraHead start="${n ?? 1}" level="${i + 1}" align="LEFT" useInstWidth="1" autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="${f}" charPrIDRef="4294967295" checkable="0">${s}</hh:paraHead>`)
+    .join('')}</hh:numbering>`;
+export const bullet = (id: number, char: string, o: { checked?: string; image?: boolean } = {}) =>
+  `<hh:bullet id="${id}" char="${char}"${o.checked ? ` checkedChar="${o.checked}"` : ''} useImage="${o.image ? 1 : 0}"><hh:paraHead level="0" align="LEFT" useInstWidth="0" autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="DIGIT" charPrIDRef="4294967295" checkable="${o.checked ? 1 : 0}"/></hh:bullet>`;
+
+/** paras: [문단 모양 id, 머리 종류, 번호 · 글머리표 id, 단계(0부터), 체크] — id 0 은 늘 머리 없는 문단 */
+export function headerXml(o: { numberings?: string[]; bullets?: string[]; paras?: (readonly [number, string, number, number, boolean?])[]; styles?: (readonly [number, string])[] }): string {
+  const list = (name: string, items: string[]) => (items.length ? `<hh:${name} itemCnt="${items.length}">${items.join('')}</hh:${name}>` : '');
+  const paras: (readonly [number, string, number, number, boolean?])[] = [[0, 'NONE', 0, 0], ...(o.paras ?? [])];
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head" version="1.4" secCnt="1"><hh:beginNum page="1" footnote="1" endnote="1" pic="1" tbl="1" equation="1"/><hh:refList>${list('numberings', o.numberings ?? [])}${list('bullets', o.bullets ?? [])}${list(
+    'paraProperties',
+    paras.map(([id, type, ref, level, checked]) => `<hh:paraPr id="${id}" tabPrIDRef="0" condense="0" fontLineHeight="0" snapToGrid="1" suppressLineNumbers="0" checked="${checked ? 1 : 0}"><hh:align horizontal="JUSTIFY" vertical="BASELINE"/><hh:heading type="${type}" idRef="${ref}" level="${level}"/></hh:paraPr>`),
+  )}${list('styles', (o.styles ?? []).map(([id, name]) => `<hh:style id="${id}" type="PARA" name="${name}" engName="" paraPrIDRef="0" charPrIDRef="0" nextStyleIDRef="${id}" langID="1042" lockForm="0"/>`))}</hh:refList></hh:head>`;
+}
+
 export function hwpx(sections: string[], extra: { name: string; content: string }[] = []): Uint8Array {
   return buildZip([
     { name: 'mimetype', content: 'application/hwp+zip', deflate: false },

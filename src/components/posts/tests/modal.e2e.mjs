@@ -359,14 +359,23 @@ test('창 조각이 늦게 올 때: 끝내 안 오면 글 화면으로 감 · �
     const card = '[data-list] a[href="/songdo/notices/231/"]';
     let held = 0;
     const never = await open('/songdo/notices/', width, { beforeGoto: async (c) => {
-        await c.addInitScript(() => void (window.weizCardWait = 4000)); // 방문자와 같은 시간(시험 도구가 늘린 값을 쓰지 않음)
+        // 방문자와 같은 상태: 기다림을 정하지 않는다(시험 도구가 늘린 값도 받지 않음) — 제품의 기본값 4초를 본다(PR 359 채점 감점 2)
+        // 걸린 시간을 재면 작업 PC 의 멈춤에 흔들리므로, 누를 때 제품이 거는 기다림의 길이를 적어 둔다
+        await c.addInitScript(() => {
+          Object.defineProperty(window, 'weizCardWait', { configurable: true, get: () => undefined, set: () => {} });
+          const real = window.setTimeout.bind(window);
+          window.__waits = [];
+          window.setTimeout = (fn, ms, ...rest) => (ms >= 1000 && window.__waits.push(ms), real(fn, ms, ...rest));
+        });
         await c.route(CHUNK, () => void (held += 1));
       } });
     await settle(never.page);
+    await never.page.evaluate(() => void (window.__waits.length = 0));
     await never.page.locator(card).first().click();
+    assert.deepEqual(await never.page.evaluate(() => window.__waits), [4000], `방문자의 기다림은 4초(${width})`);
     await never.page.waitForTimeout(1500);
     assert.equal(new URL(never.page.url()).pathname, '/songdo/notices/', '바로 떠나지는 않음');
-    await never.page.waitForURL('**/songdo/notices/231/', { timeout: 20_000 });
+    await never.page.waitForURL('**/songdo/notices/231/', { timeout: 45_000 });
     assert.ok(held > 0, '창 조각을 붙잡음');
     assert.equal(await never.page.locator('main article[data-post-article]').count(), 1, '온전한 글 화면');
     assert.equal(await dialogOpen(never.page), false);

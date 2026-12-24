@@ -64,6 +64,36 @@ test('품질 채점이 아는 조각 수(SHARD_TOTALS)는 ci.yml 에서 조각�
   assert.deepEqual(found, SHARD_TOTALS);
 });
 
+test('품질 채점이 기다리는 기록(SINGLE_RUNS)은 ci.yml 이 조각 없이 남기는 기록과 같다 — 시험을 더하거나 빼면 목록도 고친다', async () => {
+  const { SINGLE_RUNS, SHARD_TOTALS, UNCOUNTED_RUNS } = await import('../quality/score.mjs');
+  const found = [...yml.matchAll(/^[^#\n]*record\.mjs ([a-z0-9-]+) -- /gm)].map((m) => m[1]);
+  assert.deepEqual([...found].sort(), [...SINGLE_RUNS].sort());
+  const known = new Set([...SINGLE_RUNS, ...Object.keys(SHARD_TOTALS)]);
+  assert.deepEqual([...UNCOUNTED_RUNS].filter((n) => !known.has(n)), [], '없어진 이름');
+});
+
+/** "실패해도 이어서"를 붙인 자리의 단계 이름(단계가 아니라 갈래에 붙었으면 "갈래") */
+const carriesOn = (text) => {
+  const out = [];
+  let step = '';
+  for (const line of text.replace(/\r\n/g, '\n').split('\n')) {
+    if (/^ {2}[a-z0-9-]+:$/.test(line)) step = '갈래';
+    if (/^ {6}- /.test(line)) step = '';
+    step = /^ {6}(?:- | {2})name: (.+)$/.exec(line)?.[1] ?? step;
+    if (/^\s*(?:- )?continue-on-error:/.test(line)) out.push(step);
+  }
+  return out;
+};
+
+test('"실패해도 이어서"(continue-on-error)는 실패로 치지 않기로 한 두 단계에만 — 채점 · 시험 단계에 붙으면 잡힌다(PR 357 채점 감점 4)', () => {
+  const ALLOWED = ['Lighthouse 기록(실패로 치지 않음)', 'verify 묶음 합치기'];
+  assert.deepEqual(carriesOn(yml), ALLOWED);
+  const on = yml.replace(/\r\n/g, '\n').replace('        run: npm run score -- --ci', '        continue-on-error: true\n        run: npm run score -- --ci');
+  assert.deepEqual(carriesOn(on), [...ALLOWED, '품질 채점(기계 칸, 결과 reports/quality/score.md)']);
+  const job = yml.replace(/\r\n/g, '\n').replace('    name: 품질 채점(기계 칸)\n', '    name: 품질 채점(기계 칸)\n    continue-on-error: true\n');
+  assert.deepEqual(carriesOn(job), [ALLOWED[0], '갈래', ALLOWED[1]]);
+});
+
 test('품질 채점(score)은 점수표를 올린 뒤 맨 끝에서 앞 갈래 결과를 본다 — 조각 하나가 떨어지면 이 칸도 빨갛다', () => {
   const job = /\n {2}score:\n([\s\S]*)$/.exec(yml.replace(/\r\n/g, '\n'))[1];
   assert.match(job, /name: reports\n[\s\S]*\n {6}- name: [^\n]+\n {8}if: always\(\)\n {8}env:\n {10}NEEDS: \$\{\{ toJSON\(needs\) \}\}\n {8}run: node scripts\/quality\/needs\.mjs\s*$/);

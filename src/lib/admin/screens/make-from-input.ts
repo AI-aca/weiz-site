@@ -1094,7 +1094,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       c.pics && (c.pics.images.length || c.images || c.kind === 'pdf') ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, c.kind === 'pdf' ? pdfImagesLine(c.pics) : docImagesLine(c.pics, rules() === 'new')) : null,
       // 위 그림 줄이 꺼낸 그림 · 읽는 상한을 이미 말했으면 같은 말을 되풀이하지 않는다(최종 걸어 보기 1222 G8)
       c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, c.pics?.images.length || rules() === 'old' ? MF_FILES_TEXT.docImagesMore : MF_FILES_TEXT.docImages) : null,
-      c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, c.pics?.images.length ? MF_TEXT.hwpSkipPics : MF_TEXT.hwpSkip) : null,
+      c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, c.format === 'hwpx' ? (c.pics?.images.length ? MF_TEXT.hwpxSkipPics : MF_TEXT.hwpxSkip) : c.pics?.images.length ? MF_TEXT.hwpSkipPics : MF_TEXT.hwpSkip) : null,
       h('p', { class: 'adm-help', 'data-mf-chosen-send': '' }, (c.kind === 'docx' || c.kind === 'hwp') && rules() === 'new' && c.pics?.images.length ? MF_TEXT.docPicsNote(c.kind === 'docx' ? '워드' : '한글') : c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? MF_TEXT.txtNote : c.kind === 'sheet' ? MF_TEXT.sheetNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
       c.kind === 'docx' || c.kind === 'hwp' || c.kind === 'txt' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
       h(

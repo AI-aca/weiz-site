@@ -780,6 +780,14 @@ test('센터 메뉴 [센터 이야기] · [공지사항]: 글 · 목록 · 일�
 test('센터 메뉴 줄에 더 있음 표시: 360 은 › → 누르면 한 화면 옆으로 → 끝에서 사라지고 ‹, 1280 은 없음 · 칸 글자와 너비는 그대로 · 스크립트가 없어도 밀림', async () => {
   const { page, context } = await newPage(360);
   await page.goto(`${BASE}/songdo/`);
+  await page.evaluate(() => document.fonts.ready);
+  const cells = (p) => p.locator('[data-center-chips] a').evaluateAll((els) => els.map((a) => [a.textContent.trim(), a.getBoundingClientRect().width]));
+  /** 글자는 똑같고 너비는 1px 안(글자 그리기의 소수점 차이) */
+  const sameCells = (got, want, label) => {
+    assert.deepEqual(got.map((c) => c[0]), want.map((c) => c[0]), label);
+    got.forEach(([name, w], i) => assert.ok(Math.abs(w - want[i][1]) <= 1, `${label}: ${name} ${want[i][1]} → ${w}`));
+  };
+  const drawn = await cells(page);
   const shown = (p) => p.locator('[data-chips-move]').evaluateAll((els) => els.map((b) => b.checkVisibility()));
   assert.deepEqual(await shown(page), [false, true], '처음');
   const cover = await page.evaluate(() => {
@@ -794,6 +802,7 @@ test('센터 메뉴 줄에 더 있음 표시: 360 은 › → 누르면 한 화�
   await page.waitForFunction(() => document.querySelector('[data-chips-move="1"]').hidden && !document.querySelector('[data-chips-move="-1"]').hidden);
   const map = await page.locator('[data-center-chips] a').last().boundingBox();
   assert.ok(map.x >= 0 && map.x + map.width <= 360, '마지막 칸이 화면 안');
+  sameCells(await cells(page), drawn, '밀어도 칸 글자 · 너비 그대로');
   await page.locator('[data-chips-move="-1"]').click();
   await page.waitForFunction(() => !document.querySelector('[data-chips-move="1"]').hidden && document.querySelector('[data-chips-move="-1"]').hidden);
   await context.close();
@@ -804,6 +813,8 @@ test('센터 메뉴 줄에 더 있음 표시: 360 은 › → 누르면 한 화�
   const off = await browser.newContext({ viewport: { width: 360, height: 800 }, javaScriptEnabled: false });
   const p = await off.newPage();
   await p.goto(`${BASE}/songdo/`);
+  await p.waitForLoadState('networkidle');
+  sameCells(await cells(p), drawn, '표시(›)가 있어도 없어도 칸 글자 · 너비가 같다');
   assert.deepEqual(await shown(p), [false, false], '스크립트가 없으면 누를 수 없는 단추를 두지 않는다');
   assert.equal(await p.locator('[data-center-chips]').evaluate((u) => ((u.scrollLeft = 200), u.scrollLeft)), 200);
   await off.close();
@@ -878,6 +889,27 @@ test('예약 화면 접수 안내의 [홈으로]: 센터에서 온 사람은 그
   await go('/events/');
   assert.equal(await home(), '/');
   await context.close();
+});
+
+test('일정 화면에서 창이 못 떠 예약 화면으로 간 사람의 [홈으로]: 그 일정의 센터 첫 화면 · 통합 일정 · 일정 목록은 통합 첫 화면 (360 · 1280)', async () => {
+  for (const width of [360, 1280]) {
+    for (const [at, link, want] of [
+      [`/events/${EV_OPEN}/`, 'main .post-ev__btn', '/songdo/'],
+      [`/events/${EV_HUB}/`, 'main .post-ev__btn', '/'],
+      ['/events/', `main a[href*="event=${EV_OPEN}"]:visible`, '/'],
+    ]) {
+      const { page, context } = await newPage(width);
+      await context.route(/\/_astro\/(p\/)?modal\.[\w-]+\.js$/, (route) => route.abort());
+      await page.goto(`${BASE}${at}`);
+      await page.locator(link).first().click();
+      await page.waitForURL(/\/reserve\/\?/);
+      // 센터 고르기까지 됐으면 [홈으로]도 정해졌다(같은 함수에서 이어 함)
+      if (want !== '/') await page.waitForFunction(() => document.querySelector('[name="center_id"]')?.value === 'songdo');
+      else await page.waitForLoadState('networkidle');
+      assert.equal(await page.locator('[data-booking-result] a', { hasText: '홈으로' }).getAttribute('href'), want, `${width} ${at}`);
+      await context.close();
+    }
+  }
 });
 
 test('같은 설명회의 제목은 하나(안내 글 제목): 통합 일정 목록 · 첫 장면 · 글 화면 · 예약 창', async () => {

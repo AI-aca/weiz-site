@@ -127,10 +127,11 @@ function init(root: HTMLElement): void {
     }
     if (kindSelect && isKind(qType)) kindSelect.value = qType;
     // 접수 안내의 [홈으로]: 센터 화면(또는 그 센터에서 들어온 입시정보)에서 온 사람은 그 센터 첫 화면으로(구조 점검 2026-12-24 8절)
+    // 일정 화면(/events/{id}/)은 주소에 센터가 없다: 그 [참석 예약] 주소에 붙은 센터 = 화면 머리의 센터. 통합 일정은 센터가 붙지 않고, 일정 목록(/events/)은 통합 화면이다
     try {
       const ref = new URL(document.referrer);
       const first = ref.origin === location.origin ? ref.pathname.split('/')[1] : '';
-      const from = first === 'admission' ? sessionStorage.getItem('weiz-from-center') : first;
+      const from = first === 'admission' ? sessionStorage.getItem('weiz-from-center') : /^\/events\/[^/]/.test(ref.pathname) ? qCenter : first;
       if (from && centerIds.includes(from)) root.querySelector('[data-booking-home]')?.setAttribute('href', `/${from}/`);
     } catch {
       // 앞 화면 주소가 없거나 저장소가 막힘: 통합 첫 화면 그대로
