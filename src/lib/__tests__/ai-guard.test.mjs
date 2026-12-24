@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AI_LIMITS, AI_LIMITS_FOR, aiTextCheck, CLASS_LOOK_LIMITS, maskInput, NAME_LISTS, personNames, personNameSuspects, principleOneHits, RULE_LABEL } from '../ai-guard.ts';
 import { LIVE_DRAFTS_2026_12_09 } from './ai-live-drafts.mjs';
-import { measureGrowth } from './linear-time.mjs';
+import { BUDGET, measureGrowth } from './linear-time.mjs';
 import { NAME_FORMS_MAIN } from './ai-name-main.mjs';
 import { NAME_FORMS_230 } from './ai-name-main-230.mjs';
 import { REVIEW_89_ROWS } from './ai-name-review-89.mjs';
@@ -520,7 +520,7 @@ test('⑦ 사람 이름 · 못 잡음(한계): 영문 · 다섯 자 이상 · �
 });
 
 // 예전에는 한 번(가장 빠른 3번) 재서 "0.1초 안"으로 봤으나 PC 가 바쁠 때 한 번씩 떨어졌다(혼자 돌리면 통과).
-// 재는 뜻(정규식이 폭발하지 않음 — 글 길이에 선형)은 그대로 두고, 5만 자 → 10만 자 시간 비로 본다(linear-time.mjs — 번갈아 4번씩 재어 가장 빠른 값).
+// 재는 뜻(정규식이 폭발하지 않음 — 글 길이에 선형)은 그대로 두고, 2만 5천 자 → 10만 자 시간 비로 본다(linear-time.mjs — 번갈아 재어 가장 빠른 값).
 const repeatTo = (unit) => (n) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n);
 const LONG_TEXTS = {
   안내문: repeatTo('청라센터에서 학부모님과 학생 여러분을 모시고 설명회를 엽니다. 원장 선생님 김가짜 학생 담임 선생님 학부모 상담 김○가 '),
@@ -529,9 +529,9 @@ const LONG_TEXTS = {
   '원장 반복': repeatTo('원장'),
 };
 
-test('⑦ 사람 이름 · 정규식이 긴 글(5만 자 → 10만 자)에서 길이에 선형(폭발하지 않음)', () => {
+test('⑦ 사람 이름 · 정규식이 긴 글(2만 5천 자 → 10만 자)에서 길이에 선형(폭발하지 않음)', () => {
   for (const [label, make] of Object.entries(LONG_TEXTS)) {
-    const r = measureGrowth((t) => (principleOneHits(t), maskInput(t)), make, { n: 50000, reps: 4 });
+    const r = measureGrowth((t) => (principleOneHits(t), maskInput(t)), make, { n: 25000, reps: 4 });
     assert.ok(r.ok, `${label} · principleOneHits + maskInput: ${r.why}`);
   }
 });
@@ -541,17 +541,33 @@ test('선형 시간 도우미 자가 시험: 일부러 느린(제곱) 정규식�
   // /a+b/g 는 b 가 없는 a 줄에서 자리마다 끝까지 훑는다 — 길이 2배면 시간 약 4배
   const slow = measureGrowth((t) => [...t.matchAll(/a+b/g)], as, { n: 3000 });
   assert.equal(slow.ok, false, `제곱 정규식이 통과하면 안 됩니다: ${slow.why}`);
+  // 가짜 시계: 재는 값에 흔들림을 넣어도 판정이 같다. 앞 판에서 짧은 글이 두 배 가까이 늦게 재져도(실행기가 잠깐 느림) 제곱은 떨어지고,
+  // 긴 글이 첫 판 내내 세 배 늦게 재져도 선형은 통과한다. 예전 도우미(2n · 한 판만 맞으면 통과)는 앞의 것을 통과시켰다
+  const fake = (cost, noise) => {
+    let now = 0;
+    let calls = 0;
+    return measureGrowth((t) => (now += cost(t.length) * noise(calls++, t.length)), as, { n: 1000, clock: () => now });
+  };
+  const square = (n) => (n / 1000) ** 2 * 5;
+  const line = (n) => (n / 1000) * 5;
+  assert.equal(fake(square, (_c, n) => (n === 1000 ? 1.95 : 1)).ok, false, '제곱 + 짧은 글이 내내 늦게 재짐');
+  assert.equal(fake(square, (c) => (c < 12 ? 1 + (c % 5) : 1)).ok, false, '제곱 + 첫 판이 흔들림');
+  assert.equal(fake(line, (c, n) => (c < 12 && n > 1000 ? 3 : 1)).ok, true, '선형 + 첫 판의 긴 글이 늦게 재짐');
+  assert.equal(fake(line, (c) => 1 + (c % 5)).ok, true, '선형 + 흔들림');
   const countA = (t) => {
     const re = /a/g;
     let c = 0;
     while (re.exec(t)) c++;
     return c;
   };
-  const fast = measureGrowth(countA, as, { n: 100000 });
+  const fast = measureGrowth(countA, as, { n: 50000, budget: 1000 });
   assert.ok(fast.ok, `선형 정규식은 통과해야 합니다: ${fast.why}`);
   // 폭발 막이: 상한을 넘으면 비와 상관없이 실패
   const capped = measureGrowth(countA, as, { n: 100000, ceilingMs: 0 });
   assert.equal(capped.ok, false, capped.why);
+  // 선형이어도 글자 한 번 훑기의 budget 배를 넘으면 실패
+  const heavy = measureGrowth(countA, as, { n: 50000, budget: 0.0001 });
+  assert.equal(heavy.ok, false, heavy.why);
 });
 
 // ── 성능 고침(정규식 → 찾기)의 같은 결과 시험: 예전 코드를 여기 그대로 두고 새 코드와 견준다 ──
@@ -727,19 +743,12 @@ test('성능 고침 같은 결과: 걸린 문장 찾개(sentenceFinder) 빠른 �
   assert.ok(calls > 18000, String(calls));
 });
 
-test('aiTextCheck · 성능: 마침표 없는 10만 자 · 걸림 수천~수만 건도 0.2초 안(2차 채점 새 문제 6 — 문장 찾기 선형)', () => {
+test('aiTextCheck · 성능: 마침표 없는 10만 자 · 걸림 수천~수만 건도 글 길이에 선형(2차 채점 새 문제 6 — 문장 찾기)', () => {
   for (const unit of ['김가짜 학생 ', '김○가 ', '원장님김가짜 ', '학생 사고력을 ']) {
-    const body = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
-    // 한 번 먼저 돌려 JIT 컴파일을 잰 시간에서 뺀다(기준 200ms 는 그대로)
-    aiTextCheck({ title: '안내', summary: '요약입니다.', body });
-    let best = Infinity;
+    // "0.2초 안"으로 보면 느린 실행기에서 떨어졌다(GitHub 490ms). 길이 비 + 같은 실행에서 잰 글자 훑기의 배수로 본다
     let r;
-    for (let i = 0; i < 3; i++) {
-      const s = performance.now();
-      r = aiTextCheck({ title: '안내', summary: '요약입니다.', body });
-      best = Math.min(best, performance.now() - s);
-    }
-    assert.ok(best < 200, `${JSON.stringify(unit)} aiTextCheck ${best.toFixed(1)}ms (걸림 ${r.hits.length})`);
+    const g = measureGrowth((body) => (r = aiTextCheck({ title: '안내', summary: '요약입니다.', body })), repeatTo(unit), { n: 25000, reps: 3, budget: BUDGET });
+    assert.ok(g.ok, `${JSON.stringify(unit)} aiTextCheck ${g.why} (걸림 ${r.hits.length})`);
     assert.ok(r.hits.every((h) => h.sentence.length <= 82), '문장은 80자 + 줄임표까지');
   }
   const many = aiTextCheck({ title: '안내', summary: '요약입니다.', body: '김가짜 학생 '.repeat(3000) });

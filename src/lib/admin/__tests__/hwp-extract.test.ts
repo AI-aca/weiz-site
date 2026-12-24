@@ -15,6 +15,7 @@ import { HWP_ERROR_TEXT, HWP_LIMITS, HWP_SKIP_LABEL, HWP_WARNING_TEXT, extractHw
 import { DOC_WARNING_TEXT } from '../doc-extract.ts';
 import { maskInput } from '../../ai-guard.ts';
 import { toneCheck } from '../../tone.ts';
+import { compareTime } from '../../__tests__/linear-time.mjs';
 import {
   buildZip,
   concat,
@@ -263,19 +264,23 @@ test('.hwp: 암호 · DRM · 배포용 · 옛 형식 · 한글 아닌 OLE2 · �
 
 // ── 안전: 표 격자 부풀리기 · 레코드 홍수 · 압축 폭탄 · OLE2 고리 · 문서 전체 상한 · 작업 시간 ──────────
 
-/** 실행 시간(ms)과 결과 코드 */
+/** 결과 코드 */
 async function timed(b: Uint8Array, o: Parameters<typeof extractHwp>[1] = {}) {
-  const t0 = performance.now();
   const r = await extractHwp(b, o);
-  return { ms: performance.now() - t0, code: r.ok ? 'ok' : r.code, r };
+  return { code: r.ok ? 'ok' : r.code, r };
+}
+/** "빠르게 멈춘다"를 절대 시간(1.5 ~ 3초) 대신 같은 실행에서 견준다: worse 를 읽는 시간이 base 의 maxRatio 배 안 */
+async function notSlower(base: Uint8Array, worse: Uint8Array, maxRatio: number, what: string) {
+  const r = await compareTime(() => extractHwp(base), () => extractHwp(worse), { maxRatio });
+  assert.ok(r.ok, `${what}: ${r.why}`);
 }
 
 /** .hwpx: 칸 주소를 (999,199)로 적은 칸 하나짜리 표 n개 */
-const hwpxGrid = (n: number) =>
-  hwpx([sec(hp(`<hp:tbl rowCnt="1" colCnt="1"><hp:tr><hp:tc><hp:subList>${hp(t('[가짜]'))}</hp:subList><hp:cellAddr colAddr="199" rowAddr="999"/><hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc></hp:tr></hp:tbl>`.repeat(n)))]);
+const hwpxGrid = (n: number, row = 999, col = 199) =>
+  hwpx([sec(hp(`<hp:tbl rowCnt="1" colCnt="1"><hp:tr><hp:tc><hp:subList>${hp(t('[가짜]'))}</hp:subList><hp:cellAddr colAddr="${col}" rowAddr="${row}"/><hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc></hp:tr></hp:tbl>`.repeat(n)))]);
 /** .hwp: 표 머리 줄 · 칸 수 0, 칸 주소 (999,199) 표 n개 */
-const hwpGrid = (n: number) => {
-  const one = para(0, [TBL], [table(1, 0, 0, [{ row: 999, col: 199, text: '[가짜]' }])]);
+const hwpGrid = (n: number, row = 999, col = 199) => {
+  const one = para(0, [TBL], [table(1, 0, 0, [{ row, col, text: '[가짜]' }])]);
   return hwp([concat(Array.from({ length: n }, () => one))]);
 };
 
@@ -283,14 +288,15 @@ test('표 격자 부풀리기: 칸 주소가 터무니없어도 격자는 실제
   for (const [name, make] of [['hwpx', hwpxGrid], ['hwp', hwpGrid]] as const) {
     const small = await timed(make(500));
     assert.equal(small.code, 'ok', name);
-    assert.ok(small.ms < 1500, `${name} 500개 ${small.ms}ms`);
+    // 칸 주소가 (0,0)인 같은 표와 견준다 — 주소만큼 격자를 만들면 수백 배
+    await notSlower(make(500, 0, 0), make(500), 4, `${name} 표 500개`);
     if (small.r.ok) {
       assert.equal(small.r.stats.tableCount, 500);
       assert.deepEqual(small.r.blocks[0], { type: 'table', rows: [['[가짜]']] }, '격자는 1×1');
     }
     const big = await timed(make(HWP_LIMITS.tables + 500));
     assert.equal(big.code, 'too_complex', name);
-    assert.ok(big.ms < 1500, `${name} ${HWP_LIMITS.tables + 500}개 ${big.ms}ms`);
+    await notSlower(make(HWP_LIMITS.tables + 500, 0, 0), make(HWP_LIMITS.tables + 500), 4, `${name} 표 상한 넘음`);
   }
 });
 
@@ -327,30 +333,38 @@ test('작업 시간 상한: 넘으면 너무 복잡 안내로 멈춘다', async 
 
 test('레코드 홍수: 빈 레코드 수십만 개는 흘려 읽다 상한에서 멈춘다(빠르게)', async () => {
   for (const tag of [TAG.paraHeader, 0x20]) {
-    const n = HWP_LIMITS.records + 100_000;
-    const b = new Uint8Array(n * 4);
-    const v = new DataView(b.buffer);
-    for (let i = 0; i < n; i++) v.setUint32(i * 4, tag, true);
-    const r = await timed(hwp([b]));
-    assert.equal(r.code, 'too_complex', `태그 ${tag}`);
-    assert.ok(r.ms < 2000, `태그 ${tag} ${r.ms}ms`);
+    const flood = (n: number) => {
+      const b = new Uint8Array(n * 4);
+      const v = new DataView(b.buffer);
+      for (let i = 0; i < n; i++) v.setUint32(i * 4, tag, true);
+      return hwp([b]);
+    };
+    const over = flood(HWP_LIMITS.records + 100_000);
+    assert.equal((await timed(over)).code, 'too_complex', `태그 ${tag}`);
+    // 압축을 푸는 시간만 길이만큼 는다: 레코드가 네 배면 시간도 네 배쯤(제곱이면 열여섯 배)
+    const more = flood((HWP_LIMITS.records + 100_000) * 4);
+    assert.equal((await timed(more)).code, 'too_complex', `태그 ${tag}`);
+    await notSlower(over, more, 8, `태그 ${tag} 레코드 네 배`);
   }
 });
 
 test('압축 폭탄: 풀면 20MB 를 넘는 본문은 용량 초과로 빠르게 멈춘다', async () => {
-  const xbomb = buildZip([
-    { name: 'mimetype', content: 'application/hwp+zip', deflate: false },
-    { name: 'Contents/section0.xml', content: sec(hp(t('A'.repeat(25 * 1024 * 1024)))) },
-  ]);
-  assert.ok(xbomb.length < 200_000);
-  const x = await timed(xbomb);
-  assert.equal(x.code, 'too_large');
-  assert.ok(x.ms < 3000, `${x.ms}ms`);
-  const hbomb = hwp([new Uint8Array(25 * 1024 * 1024)]);
-  assert.ok(hbomb.length < 200_000);
-  const h = await timed(hbomb);
-  assert.equal(h.code, 'too_large');
-  assert.ok(h.ms < 3000, `${h.ms}ms`);
+  const MB = 1024 * 1024;
+  const xbomb = (mb: number) =>
+    buildZip([
+      { name: 'mimetype', content: 'application/hwp+zip', deflate: false },
+      { name: 'Contents/section0.xml', content: sec(hp(t('A'.repeat(mb * MB)))) },
+    ]);
+  const hbomb = (mb: number) => hwp([new Uint8Array(mb * MB)]);
+  for (const [name, bomb] of [['hwpx', xbomb], ['hwp', hbomb]] as const) {
+    const b = bomb(25);
+    assert.ok(b.length < 200_000);
+    assert.equal((await timed(b)).code, 'too_large', name);
+    // 20MB 에서 멈추면 폭탄이 여섯 배(150MB)여도 걸리는 시간이 거의 같다
+    const worse = bomb(150);
+    assert.equal((await timed(worse)).code, 'too_large', name);
+    await notSlower(b, worse, 3, `${name} 폭탄 여섯 배`);
+  }
 });
 
 test('OLE2 FAT 고리: 사슬이 자기 자신으로 돌아오면 손상으로 멈춘다', { timeout: 5000 }, async () => {
@@ -367,7 +381,6 @@ test('OLE2 FAT 고리: 사슬이 자기 자신으로 돌아오면 손상으로 �
   v.setUint32(fatAt(s), start, true);
   const r = await timed(b);
   assert.equal(r.code, 'corrupt');
-  assert.ok(r.ms < 1000);
 });
 
 test('.hwpx 칸 주소가 없으면 읽은 차례대로 · 병합 폭만큼 건너뛴다', async () => {

@@ -17,6 +17,7 @@ import { chromium, firefox, webkit } from 'playwright';
 import sharp from 'sharp';
 import { STALL_WAIT_MS, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
+import { waitAnimations } from '../../../../scripts/verify.mjs';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import {
   ADMISSION_POSTS,
@@ -2450,7 +2451,7 @@ test('입시정보 틀: 바로 보기 창(PostModal)도 글 화면 스타일 그
       await idle(page, LIST_LOADED);
       await page.locator(`[data-list] a[href="/admission/${no}/"]`).first().click();
       await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
-      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+      await page.evaluate(waitAnimations, 5000);
       const dialog = page.locator('dialog.pmodal');
       assert.equal(await dialog.locator('h1').textContent(), ADMISSION_POSTS.find((p) => p.id === no).title);
       const m = await admMeasure(dialog);

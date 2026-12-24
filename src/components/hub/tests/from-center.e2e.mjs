@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { waitAnimations } from '../../../../scripts/verify.mjs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
@@ -152,7 +153,7 @@ const shifted = (page) =>
   );
 
 async function shot(page, file) {
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+  await page.evaluate(waitAnimations, 5000);
   await page.screenshot({ path: path.join(SHOTS, file) });
 }
 
