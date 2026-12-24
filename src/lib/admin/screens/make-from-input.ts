@@ -713,7 +713,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   /** 얼굴 확인 프로그램이 열리지 않아 멈춤: 까닭과 [다시 시도] · [그림 빼고 읽기]. 어느 쪽도 확인하지 못한 그림은 보내지 않는다 */
   function faceFailBox(n: number): HTMLElement {
     const go = (skip: boolean) => () => {
-      st.faceSkipped = skip ? [...st.faceFailed] : [];
+      // 앞서 빼기로 한 그림에 더한다 — 이번 것으로 바꾸면 문서를 하나 더 넣었을 때 앞 그림과 새 그림이 번갈아 멈춘다(PR 348 채점 −2)
+      st.faceSkipped = skip ? [...new Set([...st.faceSkipped, ...st.faceFailed])] : [];
       void read();
     };
     return h(
@@ -1359,7 +1360,11 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     // 스위치 읽기가 늦어 놓친 꺼짐을 서버가 알려 왔거나, 읽는 도중 꺼짐이 왔는데 서버가 다른 오류(500 · 통신)로 끝났다:
     // 오류 줄 · 다시 살아난 [자료 읽기] 대신 꺼짐 화면(PR #252 권고 #3 — 눌러도 반응 없는 단추를 남기지 않는다)
     if (r.kind === 'failed' ? r.aiOff || st.aiOff : r.kind === 'confirm' && st.aiOff) return goOff(true);
-    if (r.kind === 'failed') return host.showError(r.message);
+    if (r.kind === 'failed') {
+      // 이미 고른 알림(그림을 빼고 읽는 중이었다)은 치운다 — 남기면 그 단추가 같은 알림을 한 번 더 띄운다(PR 348 채점 −1). 고른 것은 그대로라 [자료 읽기]로 이어진다
+      root.querySelector('[data-mf-face-fail]')?.remove();
+      return host.showError(r.message);
+    }
     if (r.kind === 'confirm') {
       // 서버가 더 찾은 이름 의심: 보낸 글에서 앞뒤 문맥을 붙여 묻는다
       const t = st.sent;

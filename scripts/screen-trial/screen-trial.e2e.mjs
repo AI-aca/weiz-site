@@ -263,6 +263,25 @@ test('F14 포스터가 얼굴인지 애매하면 물음 → 도구가 [사람이
   assert.equal(run.calls, 1);
 });
 
+test('얼굴 확인 프로그램이 열리지 않으면: 알림을 알아보고 까닭을 적은 뒤 바로 멈춘다 — AI 를 부르지 않고 [그림 빼고 읽기]도 누르지 않음(PR 348 채점 7)', { timeout: 120_000 }, async () => {
+  const noFace = {
+    newContext: async (opts) => {
+      const c = await browser.newContext(opts);
+      await c.route('**/admin/vendor/mediapipe/**', (r) => r.fulfill({ status: 404, body: '' }));
+      return c;
+    },
+  };
+  // 도구의 결과 기다림 상한(200초)까지 가면 까닭을 알아보지 못한 것이다
+  const run = await Promise.race([trial(['--only', 'b'], { name: 'face-fail', browser: noFace }), new Promise((r) => setTimeout(() => r(null), 100_000).unref())]);
+  assert.ok(run, '알림을 알아보지 못하고 계속 기다림');
+  const [b] = run.flows;
+  assert.equal(b.outcome, '얼굴 확인 프로그램이 열리지 않음(보내지 않음)', `${b.outcome} ${b.error} ${b.shown}`);
+  assert.match(b.shown, /얼굴 확인 프로그램이 열리지 않았습니다.*2장은 보내지 않았습니다/s);
+  assert.equal(run.calls, 0);
+  assert.deepEqual(aiReqs(b), []);
+  assert.ok(b.steps.some((s) => s.what === '① 읽기 → 얼굴 확인 프로그램이 열리지 않음(보내지 않음)' && s.shot), b.steps.map((s) => s.what).join(' / '));
+});
+
 test('서버가 비운 칸(blanked): 칸 · 까닭 · 근거 글 · 기호 번호(U+) · run_id 를 결과 기록과 보고서에 남긴다 — 12-22 실제 F14 target:mismatch 를 다음 실제 판에서 다시 보려고', async () => {
   // 근거 글과 정말 어긋난 값(중1 ↔ 중2)이면 서버 맞대기(verify)가 target 을 mismatch 로 비운다. 물결표 모양(～ U+FF5E)은 기호 번호를 보려고 둔다
   const odd = structuredClone(fixtures.f14.fake);
