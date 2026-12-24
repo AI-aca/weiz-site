@@ -115,7 +115,8 @@ export function readHwp5Head(records: readonly DocRec[]): Hwp5Head | null {
   const levels: number[] = [];
   const refs: Record<string, number[]> = { NUMBER: [], BULLET: [] };
   shapes.forEach((d, i) => {
-    if (d.length < 32) return;
+    // 짧게 잘린 문단 모양: 번호가 있었는지 알 수 없다 — 쓰는 문단이 있으면 알린다
+    if (d.length < 32) return void head.paras.set(String(i), { type: 'UNKNOWN', idRef: '0', level: 0, checked: false, branched: false });
     const v = view(d);
     const attr = v.getUint32(0, true);
     const type = ['NONE', 'OUTLINE', 'NUMBER', 'BULLET'][(attr >>> 23) & 3];
