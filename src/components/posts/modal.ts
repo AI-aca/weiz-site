@@ -488,6 +488,8 @@ async function showView(path: string): Promise<void> {
   hider?.watchImages(article);
   // 글 · 설명회 화면 아래 [링크 복사]는 창 위 막대의 [공유(주소 복사)]와 겹치므로 창 안에서는 뗀다(posts/CopyLink.astro)
   for (const el of article.querySelectorAll('[data-copy-link]')) el.remove();
+  // 첫 화면(목록이 아닌 화면)에서 연 창의 [목록으로]는 [닫기]와 하는 일이 같고 가는 곳도 목록이 아니어서 뗀다(구조 점검 2026-12-24 19번)
+  if (!/\/(stories|notices|admission|events)\/$/.test(pagePath)) for (const el of article.querySelectorAll('.post__back, .detail__back')) el.remove();
   // 설명회 상세의 id(#event · #event-title)는 /events/ 화면의 조회용 상세와 겹치므로 뗀다(제목은 아래에서 pmodal-title)
   const detail = article.hasAttribute('data-event-detail');
   if (detail) {

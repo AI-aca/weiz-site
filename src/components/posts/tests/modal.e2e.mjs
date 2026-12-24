@@ -273,6 +273,43 @@ test('바로 보기 창: 뒤로 가기는 창만 닫음 · 앞으로 가기는 �
   await context.close();
 });
 
+test('창 조각이 늦게 올 때: 끝내 안 오면 글 화면으로 감 · 늦게 오면 두 번 눌러도 창 하나, 뒤로 한 번이면 목록 — 360 · 1280', async () => {
+  const CHUNK = /\/_astro\/(p\/)?modal\.[\w-]+\.js$/;
+  for (const width of [360, 1280]) {
+    const card = '[data-list] a[href="/songdo/notices/231/"]';
+    let held = 0;
+    const never = await open('/songdo/notices/', width, { beforeGoto: async (c) => {
+        await c.addInitScript(() => void (window.weizCardWait = 4000)); // 방문자와 같은 시간(시험 도구가 늘린 값을 쓰지 않음)
+        await c.route(CHUNK, () => void (held += 1));
+      } });
+    await settle(never.page);
+    await never.page.locator(card).first().click();
+    await never.page.waitForTimeout(1500);
+    assert.equal(new URL(never.page.url()).pathname, '/songdo/notices/', '바로 떠나지는 않음');
+    await never.page.waitForURL('**/songdo/notices/231/', { timeout: 20_000 });
+    assert.ok(held > 0, '창 조각을 붙잡음');
+    assert.equal(await never.page.locator('main article[data-post-article]').count(), 1, '온전한 글 화면');
+    assert.equal(await dialogOpen(never.page), false);
+    await never.context.close();
+
+    let free;
+    const gate = new Promise((r) => (free = r));
+    const slow = await open('/songdo/notices/', width, { beforeGoto: (c) => c.route(CHUNK, async (route) => { await gate; await route.continue(); }) });
+    await settle(slow.page);
+    const before = await slow.page.evaluate(() => history.length);
+    await slow.page.locator(card).first().click();
+    await slow.page.locator(card).first().click();
+    free();
+    await slow.page.locator('dialog.pmodal[open] article').waitFor({ timeout: 45_000 }); // 작업 PC 의 30초 멈춤보다 넉넉히(stall-safe.mjs)
+    assert.equal(await slow.page.evaluate(() => history.length), before + 1, '기록은 한 칸');
+    await slow.page.goBack();
+    await slow.page.waitForFunction(() => !document.querySelector('dialog.pmodal').open);
+    assert.equal(new URL(slow.page.url()).pathname, '/songdo/notices/');
+    assert.deepEqual([...never.errors, ...slow.errors], []);
+    await slow.context.close();
+  }
+});
+
 test('바로 보기 창: 이전 · 다음 글(휴대폰 위 단추 · 컴퓨터 양옆 화살표 · 키보드 ← →), 주소는 바꿔 끼워 뒤로 한 번이면 목록', async () => {
   for (const width of [360, 1280]) {
     const { page, errors, context } = await open('/songdo/notices/', width);

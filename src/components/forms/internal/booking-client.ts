@@ -126,6 +126,15 @@ function init(root: HTMLElement): void {
       centerControl.value = qCenter;
     }
     if (kindSelect && isKind(qType)) kindSelect.value = qType;
+    // 접수 안내의 [홈으로]: 센터 화면(또는 그 센터에서 들어온 입시정보)에서 온 사람은 그 센터 첫 화면으로(구조 점검 2026-12-24 8절)
+    try {
+      const ref = new URL(document.referrer);
+      const first = ref.origin === location.origin ? ref.pathname.split('/')[1] : '';
+      const from = first === 'admission' ? sessionStorage.getItem('weiz-from-center') : first;
+      if (from && centerIds.includes(from)) root.querySelector('[data-booking-home]')?.setAttribute('href', `/${from}/`);
+    } catch {
+      // 앞 화면 주소가 없거나 저장소가 막힘: 통합 첫 화면 그대로
+    }
   }
   if (centerControl instanceof HTMLSelectElement && centerControl.value === '') {
     try {
