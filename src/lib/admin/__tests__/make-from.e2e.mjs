@@ -2723,6 +2723,66 @@ for (const width of [360, 1280]) {
   });
 }
 
+/** 얼굴 확인 프로그램이 안 열리는 화면에서 워드 하나를 [그림 빼고 읽기] → 서버 오류(첫 부르기만)까지 */
+async function skipThenServerError(width) {
+  const page = await newPage(width);
+  const real = suggestFn('event_notice');
+  let n = 0;
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': async (b) => (b && 'source' in b && ++n === 1 ? { http: 500, body: { code: 'server', message: '[가짜] 서버 오류' } } : real(b)) } });
+  await page.route(/\/admin\/vendor\/mediapipe\//, (r) => r.fulfill({ status: 404, body: '' }));
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
+  await page.locator('[data-mf-chosen="docx"]').waitFor();
+  await page.locator('[data-mf-read]').click();
+  await page.locator('[data-mf-before], [data-mf-face-fail]').first().waitFor({ timeout: 60_000 });
+  if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+  await page.locator('[data-mf-face-skip]').click();
+  await page.locator('[data-mf-error]:not([hidden]):not(:empty)').waitFor({ timeout: 60_000 });
+  assert.equal(fnCalls(log).length, 1);
+  return { page, log };
+}
+/** 확인하지 못한 그림이 어느 요청에도 · 보관함에도 없는가 */
+function noPicSent(log) {
+  assert.ok(fnCalls(log).every((c) => !c.body.files?.length && !c.body.file), '얼굴을 확인하지 못한 그림을 보냄');
+  assert.equal(storageUploads(log).length, 0);
+}
+
+test('360px 그림을 빼고 읽다 서버 오류 → 문서를 하나 더 넣어도 [그림 빼고 읽기] 한 번이면 읽힌다(알림이 되풀이되지 않음 — PR 348 채점 −2)', async () => {
+  const { page, log } = await skipThenServerError(360);
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 둘째 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
+  await page.locator('[data-mf-chosen="docx"]').nth(1).waitFor();
+  await page.locator('[data-mf-read]').click();
+  // 새로 넣은 문서의 그림만 새로 알린다
+  await page.locator('[data-mf-wait]').waitFor({ state: 'detached', timeout: 60_000 });
+  const box = page.locator('[data-mf-face-fail]');
+  await box.waitFor();
+  assert.equal(await box.getAttribute('data-mf-face-fail'), '1');
+  assert.equal(fnCalls(log).length, 1, '알리기 전에 보냄');
+  await box.locator('[data-mf-face-skip]').click();
+  await page.locator('[data-mf-wait]').waitFor({ state: 'detached', timeout: 60_000 });
+  assert.equal(await box.count(), 0, '[그림 빼고 읽기] 뒤에 같은 알림이 또 뜸');
+  await stage(page, 'kind');
+  assert.equal(fnCalls(log).length, 2);
+  assert.equal(await page.locator('[data-mf-pics-unread]').count(), 1, '그림을 말없이 뺌');
+  noPicSent(log);
+  await page.context().close();
+});
+
+for (const width of [360, 1280]) {
+  test(`${width}px 그림을 빼고 읽다 서버 오류가 나면 이미 고른 알림을 치우고, [자료 읽기] 한 번으로 이어진다(PR 348 채점 −1)`, async () => {
+    const { page, log } = await skipThenServerError(width);
+    assert.equal(await page.locator('[data-mf-face-fail]').count(), 0, '이미 고른 알림이 남아 두 번 눌러야 함');
+    await checkScreen(page, `그림 빼고 읽다 서버 오류 ${width}`, width);
+    await page.locator('[data-mf-read]').click();
+    await stage(page, 'kind');
+    assert.equal(fnCalls(log).length, 2);
+    assert.equal(await page.locator('[data-mf-pics-unread]').count(), 1, '그림을 말없이 뺌');
+    noPicSent(log);
+    await page.context().close();
+  });
+}
+
 // ── 총괄 결정 12-23: 얼굴인지 애매한 그림(얼굴 오인 포스터)은 프로그램이 혼자 정하지 않고 운영실에 묻는다 ─────────────
 // 찾기 흉내: 왼쪽 위 · 오른쪽 아래 모서리에 표시 색이 있는 그림(조각이 아닌 전체 그림만 둘 다 보인다)에 상자 하나 · 22px · 점수 0.32
 // (12-23 실제 F14 포스터 측정과 같은 꼴 — ../doc-images.ts faceVerdict unsure). FACE_MARK 바탕 그림은 지금처럼 또렷한 얼굴
