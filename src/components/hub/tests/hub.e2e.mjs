@@ -456,11 +456,11 @@ test('설명회 목록: 빌드 때 목록을 먼저 그림(스켈레톤 → 짧�
 });
 
 test('통합 메인 설명회 칸: 응답이 늦게 와도 자리 상자가 카드 수 · 크기만큼이라 화면이 밀리지 않는다(CLS 0.02 미만 — 전에는 252px 상자 하나 → 카드 3장, 360 0.227 · 1280 0.044, PR #241 채점 참고 2)', async () => {
-  // 가짜 빌드 자료의 보일 일정은 3건 이상(자리 상자 3장), 조회 답도 3건(DATA.events: 송도 · 통합 · 지난 청라)
-  for (const width of [360, 768, 1280]) {
+  // 조회 답은 빌드 때와 같은 자료(보일 일정 3건 이상 → 자리 상자 3장). 자리 상자는 일정마다 그 카드와 같은 높이다
+  for (const width of [360, 412, 768, 1280]) {
     let release;
     const holdEvents = new Promise((r) => (release = r));
-    const { page, errors, context } = await open('/', width, { holdEvents });
+    const { page, errors, context } = await open('/', width, { holdEvents, data: FAKE_TABLES });
     await page.waitForLoadState('load');
     await page.evaluate(() => document.getElementById('events').scrollIntoView({ block: 'start' }));
     await page.waitForTimeout(800);
@@ -478,6 +478,8 @@ test('통합 메인 설명회 칸: 응답이 늦게 와도 자리 상자가 카�
     await page.waitForTimeout(1000);
     const r = await page.evaluate(() => ({ cls: window.__cls, cards: document.querySelectorAll('#events .events__card').length, skel: document.querySelectorAll('#events .events__skel').length }));
     assert.deepEqual([r.cards, r.skel], [3, 0], `${width}: 카드로 바뀌지 않음`);
+    const cards = await page.locator('#events .events__card').evaluateAll((lis) => lis.map((li) => Math.round(li.getBoundingClientRect().height)));
+    assert.deepEqual(skel, cards, `${width}: 자리 상자 높이 = 카드 높이`);
     assert.ok(r.cls < 0.02, `${width}: 설명회 칸이 늦게 채워질 때 밀림 CLS ${r.cls.toFixed(4)} (0.02 미만이어야)`);
     assert.deepEqual(errors, []);
     await context.close();
@@ -531,6 +533,38 @@ test('통합 메인 설명회 칸: 조회가 늦거나(3초 넘게) 실패하면
     assert.deepEqual([failed.n, failed.texts], [1, [FAIL]], `${width}: 실패 안내는 상자 하나에만`);
     assert.equal(failed.h, before.h, `${width}: 실패해도 목록 높이 그대로`);
     await f.context.close();
+  }
+});
+
+test('일정 카드 높이: 한 칸(360)이면 제 내용만큼, 두 칸(1280)이면 같은 줄끼리만 같다 — /events/ 전체 · 센터별 · 다른 센터 일정 · 통합 메인(테스트 사이트 점검 2026-12-25: 360 에서 내용 아래가 80px 쯤 비었다)', async () => {
+  const [hub, songdo, past] = [EVENT_A, EVENT_B, EVENT_PAST].map((id) => EVENTS.find((e) => e.id === id));
+  const long = { ...hub, target_grades: ['초1', '초2', '초3', '초5', '초6', '중1'], target: '학부모 및 학생', enrolled_only: true };
+  const mixed = { ...DATA, events: [songdo, long, past, { ...songdo, id: EVENT_OLD, title: '[가짜] 송도 간담회', event_at: at(4) }] };
+  const onlySongdo = { ...DATA, events: mixed.events.filter((e) => e.center_id === 'songdo').concat({ ...long, id: EVENT_HIDDEN, center_id: 'songdo' }) };
+  for (const [path_, data, n] of [['/events/', mixed, 4], ['/events/?only=cheongna', mixed, 2], ['/events/?only=gimpo', onlySongdo, 3], ['/', mixed, 3]]) {
+    for (const width of [360, 1280]) {
+      const { page, context } = await open(path_, width, { data });
+      if (path_ === '/') await page.evaluate(() => document.getElementById('events').scrollIntoView({ block: 'start' }));
+      await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: 10_000 });
+      // 카드마다: 줄(top) · 높이 · 글(또는 사진) 끝과 아래 칸 사이 빈 자리
+      const cards = await page.locator('.events__card').evaluateAll((lis) =>
+        lis.map((li) => {
+          const r = li.getBoundingClientRect();
+          const end = Math.max(li.querySelector('.events__text').lastElementChild.getBoundingClientRect().bottom, li.querySelector('.events__thumb').getBoundingClientRect().bottom);
+          return { top: Math.round(r.top), h: Math.round(r.height), blank: Math.round(li.querySelector('.events__foot').getBoundingClientRect().top - end) };
+        }),
+      );
+      const label = `${path_} ${width} ${JSON.stringify(cards)}`;
+      assert.equal(cards.length, n, label);
+      const rows = Object.values(Object.groupBy(cards, (c) => c.top));
+      assert.equal(rows.length, width === 360 ? n : Math.ceil(n / 2), label);
+      for (const row of rows) {
+        assert.equal(new Set(row.map((c) => c.h)).size, 1, `같은 줄 카드 높이가 다름 ${label}`);
+        assert.ok(Math.min(...row.map((c) => c.blank)) <= 18, `줄에서 가장 긴 카드도 아래가 비었음(안쪽 여백 16px 만 있어야) ${label}`);
+      }
+      if (path_ !== '/') await page.screenshot({ path: path.join(SHOTS, `events-height-${path_.split('=')[1] ?? 'all'}-${width}.png`), fullPage: true });
+      await context.close();
+    }
   }
 });
 

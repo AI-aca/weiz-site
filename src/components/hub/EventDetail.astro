@@ -34,6 +34,9 @@ const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 const Heading = event || center ? 'h1' : 'h2';
 /** 센터 화면에서 통합 일정은 "공통"(카드와 같은 말 — posts/meta.ts cardFlags) */
 const owner = event ? (center && !event.center_id ? '공통' : eventOwnerLabel(event.center_id, names)) : '';
+/** 통합 화면에서는 알약이 그 센터 첫 화면으로 가는 링크(글 화면 PostArticle .post__owner 와 같음). 센터 화면은 머리에 그 센터 메뉴가 있어 글자만 */
+const Owner = center ? 'span' : 'a';
+const ownerHref = !center && event?.center_id ? `/${event.center_id}/` : undefined;
 
 const state = event ? eventState(event, Date.now()) : 'open';
 const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
@@ -55,7 +58,7 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
 >
   <div data-found hidden={!event}>
     {/* 어느 센터 일정인지 — 글 화면의 알약(posts/PostArticle.astro .post__owner)과 같은 꼴 */}
-    <p class="detail__meta"><span class="detail__owner" data-f="owner" data-owner>{owner}</span></p>
+    <p class="detail__meta"><Owner class="detail__owner" data-f="owner" data-owner href={ownerHref} aria-label={ownerHref && `${owner} 첫 화면`}>{owner}</Owner></p>
     <Heading id="event-title" class="detail__title" data-f="title">{event?.title ?? '설명회'}</Heading>
     {/* 일정 상자: 빌드 때 그리고(정적), 브라우저가 지금 시각으로 다시 그린다(redrawEventBox) — 조회 모드는 브라우저가 처음 그린다 */}
     <div class="detail__box ev-box-host" data-ev-host data-ev-list set:html={boxHtml} />
@@ -126,7 +129,12 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
         set('title', event.title);
         set('body', event.body);
         q('[data-f="body"]').hidden = !event.body;
-        if (!center && event.center_id) reserveAt(event.center_id, (JSON.parse(root.dataset.tels ?? '{}') as Record<string, string>)[event.center_id]);
+        if (!center && event.center_id) {
+          const owner = q<HTMLAnchorElement>('[data-owner]');
+          owner.href = `/${event.center_id}/`;
+          owner.setAttribute('aria-label', `${owner.textContent} 첫 화면`);
+          reserveAt(event.center_id, (JSON.parse(root.dataset.tels ?? '{}') as Record<string, string>)[event.center_id]);
+        }
         judge(event);
 
         document.title = `${event.title} | ${document.title}`;
@@ -184,6 +192,22 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
     font-size: 15px;
     font-weight: 700;
     color: var(--c-on-dark);
+    text-decoration: none;
+  }
+
+  /* 센터 첫 화면으로 가는 알약(PostArticle .post__owner 와 같음) */
+  .detail__owner[href] {
+    position: relative;
+  }
+
+  .detail__owner[href]::after {
+    content: ' →';
+  }
+
+  .detail__owner[href]::before {
+    content: '';
+    position: absolute;
+    inset: -12px 0;
   }
 
   .detail__title {

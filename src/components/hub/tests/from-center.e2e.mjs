@@ -1023,6 +1023,40 @@ test('신청 받는 설명회 · 간담회 · 행사 화면의 아래 고정 단
   await context.close();
 });
 
+test('/events/ 주소로 연 일정: 제목 위 센터 이름을 누르면 그 센터 첫 화면(PR 367 채점 — 통합 머리에는 센터 소개 · 위치로 가는 메뉴가 없다) · 창에서도 같음 · 통합 일정과 센터 주소에는 링크 없음 · 누르는 자리 44px (360 · 1280)', async () => {
+  for (const width of [360, 1280]) {
+    const { page, context, errors } = await newPage(width);
+    const owner = page.locator('main [data-owner]');
+    for (const at of [`/events/${EV_OPEN}/`, `/events/${EV_BARE}/`, `/events/?id=${EV_BARE}`, `/events/view/?id=${EV_OPEN}`]) {
+      await page.goto(`${BASE}${at}`);
+      await page.locator('main article[data-ev-ready="1"]').waitFor();
+      assert.equal(await owner.getAttribute('href'), '/songdo/', `${width} ${at}`);
+      assert.equal(await owner.getAttribute('aria-label'), '송도센터 첫 화면', at);
+      // 알약 가운데에서 위아래 21px 자리도 이 링크다
+      const hit = await owner.evaluate((a) => {
+        a.scrollIntoView({ block: 'center' });
+        const r = a.getBoundingClientRect();
+        return [-21, 0, 21].map((d) => document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2 + d) === a);
+      });
+      assert.deepEqual(hit, [true, true, true], `${width} ${at}: 누르는 자리 44px`);
+      await owner.click();
+      await page.waitForURL(`${BASE}/songdo/`);
+    }
+    // 통합 일정 · 센터 주소로 연 일정은 링크가 아니다
+    for (const at of [`/events/${EV_HUB}/`, `/songdo/notices/event/${EV_BARE}/`]) {
+      await page.goto(`${BASE}${at}`);
+      assert.equal(await page.locator('main [data-owner][href]').count(), 0, at);
+    }
+    // 통합 일정표에서 창으로 열어도 그 센터로 간다
+    await page.goto(`${BASE}/events/`);
+    await page.locator(`[data-post-modal] a[href="/events/${EV_OPEN}/"]`).first().click();
+    await page.locator('dialog.pmodal[open] [data-owner]').click();
+    await page.waitForURL(`${BASE}/songdo/`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test('/events/ 주소로 연 일정 하나: 한 센터의 일정도 통합 머리 · [목록으로]는 통합 일정 · 빌드 뒤 올라온 일정(?id=)도 같음 · [예약하기]는 그 센터 · 센터 주소로 연 같은 일정은 센터 머리 (360 · 1280)', async () => {
   for (const width of [360, 1280]) {
     const { page, context, errors } = await newPage(width);
@@ -1043,7 +1077,10 @@ test('/events/ 주소로 연 일정 하나: 한 센터의 일정도 통합 머�
     await hubSees(page, `${width} ?id= 안내 글 있음`);
     await page.goto(`${BASE}/events/view/?id=00000000-0000-0000-0000-000000000000`);
     await page.locator('[data-post-article][data-state="message"]').waitFor();
-    assert.match(await page.locator('[data-f="state"]').textContent(), /찾을 수 없습니다/);
+    // 일정 주소이므로 "글"이 아니라 "일정"이라고 말한다(PR 367 채점)
+    assert.match(await page.locator('[data-f="state"]').textContent(), /^일정을 찾을 수 없습니다\./);
+    assert.equal(await page.locator('main h1').textContent(), '일정');
+    assert.equal(await page.locator('main [data-owner]').isVisible(), false);
     // 센터 주소로 연 같은 일정은 센터 그대로
     for (const at of ['/songdo/notices/231/', `/songdo/notices/event/${EV_BARE}/`]) {
       await page.goto(`${BASE}${at}`);

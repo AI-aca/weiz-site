@@ -25,7 +25,7 @@ import HubReserve from '../components/hub/HubReserve.astro';
 import HubJsonLd from '../components/seo/HubJsonLd.astro';
 import { HERO_IMAGE } from '../components/hub/hero-image';
 import { getBuiltEvents, getListedEvents } from '../components/hub/events-build';
-import { cardPlace, eventOwnerLabel, eventShown } from '../components/hub/hub-data';
+import { eventShown } from '../components/hub/hub-data';
 import { getBuiltHubTotals } from '../components/hub/results-build';
 import { getCenters } from '../lib/centers';
 import { hubCentersPhrase } from '../lib/center-phrase';
@@ -37,13 +37,10 @@ const events = await getBuiltEvents();
 const builtIds = events.map((e) => e.id);
 const now = Date.now();
 // 일정 칸에 보일 일정(다가오는 일정 + 끝난 지 30일 안 — hub-data.ts pickListEvents)이 빌드 때 있었는지. 없으면 칸을 감춘 채 그린다
-// 감춘 센터 일정은 브라우저처럼 빼고 센다(hub-data.ts eventShown) — 자리 상자를 이 수(최대 3)만큼 카드 크기로 잡는다(늦게 채워질 때 밀림, PR #241 채점 참고 2)
+// 감춘 센터 일정은 브라우저처럼 뺀다(hub-data.ts eventShown) — 자리 상자를 이 일정(최대 3)마다 그 카드 크기로 잡는다(늦게 채워질 때 밀림, PR #241 채점 참고 2)
 const centerNames = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 const listed = (await getListedEvents(now)).filter((e) => eventShown(e.center_id, centerNames)).slice(0, 3);
-const listedCount = listed.length;
-// 카드 장소 줄(화면 통일 2026-12-19 B-2 — /events/ 카드와 같이)이 하나라도 있으면 자리 상자도 그 줄만큼 높게
-const listedPlace = listed.some((e) => cardPlace(e.location, eventOwnerLabel(e.center_id, centerNames)) !== null);
-const upcoming = listedCount > 0;
+const upcoming = listed.length > 0;
 const resultTotals = await getBuiltHubTotals();
 const regions = centers.map((c) => c.name.replace(/센터$/, '')).join('·');
 // 맨 위 넘김 화면: 합격 실적 장면(영재학교 · 과학고, 둘 다 0 이면 없음) · 설명회 장면(끝나지 않은 공개 설명회가 있을 때만)
@@ -69,7 +66,7 @@ const heroEvent = pickHeroEvent(events, now, null);
   <Care />
   <Tracks />
   <Process />
-  <EventList variant="hub" centers={centers} builtIds={builtIds} upcoming={upcoming} count={listedCount} place={listedPlace} />
+  <EventList variant="hub" centers={centers} builtIds={builtIds} upcoming={upcoming} soon={listed} />
   <AdmissionPosts />
   <HubReserve />
 </HubLayout>
