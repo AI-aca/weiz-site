@@ -88,10 +88,10 @@ function bizRows(c: FooterCenter) {
           </dl>
           <ul class="site-footer__links">
             <li>
-              <a href="/">다른 센터 보기</a>
+              <a href="/" data-switch-open>다른 센터 보기</a>
             </li>
             <li>
-              <a class="site-footer__privacy" href={`/privacy/#${props.center.id}`}>
+              <a class="site-footer__privacy" href={`/privacy/#${props.center.id}`} data-from-center-hint={props.center.id}>
                 개인정보처리방침
               </a>
             </li>

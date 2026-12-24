@@ -9,6 +9,7 @@
  * - 원장님만 아는 값(센터별 법인 · 대표자 · 보호책임자 · 연락처, 사이트 운영 주체 법인, 시행일)은 [자리표시]로 둔다.
  */
 import HubLayout from '../../layouts/HubLayout.astro';
+import FromCenterBack from '../../components/hub/FromCenterBack.astro';
 import PageHead from '../../components/common/PageHead.astro';
 import Section from '../../components/common/Section.astro';
 import { getCenters } from '../../lib/centers';
@@ -51,6 +52,8 @@ const transfer = [
   title={`개인정보처리방침 | ${BRAND}`}
   description="예약으로 받은 개인정보의 수집 항목, 이용 목적, 보관 기간, 위탁, 권리 행사 방법을 안내합니다."
 >
+  {/* 센터 바닥글에서 왔으면 "← {센터}로 돌아가기"(구조 점검 2026-12-24 19번) */}
+  <FromCenterBack />
   <PageHead title="개인정보처리방침">
     <p>
       예약으로 받은 개인정보는 예약한 센터의 법인이 수집·이용합니다. 센터마다 법인이 다를 수 있으므로 센터별

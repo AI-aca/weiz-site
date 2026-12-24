@@ -7,6 +7,7 @@
  * 센터를 고르는 규칙(FromCenterBack.astro 의 첫 그리기 전 스크립트 — 늦게 나타나 아래를 밀지 않게 동기로 돈다):
  * - 바로 앞 화면(document.referrer)이 같은 사이트의 공개 센터 화면(/songdo/ · /songdo/stories/… 등)이면 그 센터.
  * - 바로 앞 화면이 입시정보 화면(/admission/…: 분류 바꾸기 · 목록 ↔ 글 · 대체 주소)이면 이 탭에 기억한 센터(sessionStorage)를 잇는다.
+ * - 바로 앞 화면이 한 센터의 일정 하나(/events/{id}/ — 센터 머리)이면 방금 누른 기록의 센터.
  * - 그 밖(주소 직접 입력 · 검색 · 통합 홈페이지 · 다른 통합 화면)은 줄 없음, 기억도 지운다.
  * 새로 고침 · 뒤로 · 앞으로 가기는 그 화면의 처음 referrer 가 그대로라 같은 결과다. 주소에 센터 값을 붙이지 않으므로
  * canonical · sitemap · 공유 주소 · 바로 보기 창 주소(modal-path.ts 는 ? 붙은 글 주소를 창으로 열지 않는다)가 그대로다.
@@ -19,12 +20,15 @@ import { phoneTelHref } from '../../lib/phone.ts';
 export const FROM_CENTER_KEY = 'weiz-from-center';
 
 /**
- * 누름 기록 열쇠(sessionStorage, 값 { id, until }). 카카오톡 · 네이버 앱 안 브라우저처럼 앞 화면 주소(referrer)를 보내지 않는 곳에서
+ * 누름 기록 열쇠(sessionStorage, 값 { id, until, at? }). 카카오톡 · 네이버 앱 안 브라우저처럼 앞 화면 주소(referrer)를 보내지 않는 곳에서
  * 센터 칩 · 입시정보 안 링크를 누를 때 적고, 다음 입시정보 화면이 한 번 읽고 지운다(만료 FROM_CENTER_HINT_MS).
  * 센터 칩 쪽 글쓴이는 src/components/common/CenterHeader.astro(같은 열쇠 글자 — 영역끼리 import 하지 않음).
  */
 export const FROM_CENTER_HINT_KEY = 'weiz-from-center-hint';
 export const FROM_CENTER_HINT_MS = 30_000;
+
+/** 돌아갈 자리(센터 화면 주소 + 보던 구역)를 이 탭에 기억하는 열쇠. 누름 기록의 at 을 옮겨 적는다(목록 ↔ 글을 오가도 이어지게) */
+export const FROM_CENTER_AT_KEY = 'weiz-from-center-at';
 
 /** 센터 id 꼴(modal-path.ts 예약 주소 검사와 같음) */
 const CENTER_ID = /^[a-z]{1,20}$/;
