@@ -47,7 +47,7 @@ import { inlineText, isImageRef, parseBody } from '../post-body.ts';
 import { ROSTER_SCORE_MIN, isMaskedName, rosterScoreColumn, scoreBelowMin, scoreNotNumber } from '../roster-rules.ts';
 import { emailPattern, phoneKey, phonePattern, rrnPattern } from '../privacy-patterns.ts';
 import { hiddenTextHits, stripHidden } from '../text-guard.ts';
-import { h } from './dom.ts';
+import { formatEventAt, h } from './dom.ts';
 import { CONSENT_LABEL } from '../posts.ts';
 import { maskRosterName } from './editor/roster-input.ts';
 
@@ -59,7 +59,7 @@ export function consentNeededText(action: string): string {
   return `${action} 전에 [${CONSENT_LABEL.replace(/\.$/, '')}]에 체크해 주세요.`;
 }
 
-export type CheckKind = 'banned' | 'privacy' | 'hidden' | 'placeholder' | 'roster_name' | 'roster_score' | 'person_name';
+export type CheckKind = 'banned' | 'privacy' | 'hidden' | 'placeholder' | 'roster_name' | 'roster_score' | 'person_name' | 'past_event';
 
 export interface CheckField {
   /** 칸 이름(예: 제목 · 본문) */
@@ -91,6 +91,7 @@ export const CHECK_LABEL: Record<CheckKind, { ok: string; bad: (n: number) => st
   roster_name: { ok: '명단 이름 모두 가린 꼴', bad: (n) => `명단에 가리지 않은 이름 ${n}건` },
   roster_score: { ok: `명단 점수 모두 ${ROSTER_SCORE_MIN}점 이상`, bad: (n) => `명단 점수 줄 ${n}개 고칠 것(${ROSTER_SCORE_MIN}점 미만 · 숫자 아님)` },
   person_name: { ok: '사람 이름으로 보이는 낱말 없음', bad: (n) => `사람 이름으로 보이는 낱말 ${n}건` },
+  past_event: { ok: '일정 날짜가 아직 지나지 않음', bad: () => '일정 날짜가 이미 지남 · 날짜 확인' },
 };
 
 /** 명단 이름 줄 이유 · 목록 안내(고치는 법 — 동그라미 · 숫자 0 · 소문자 o 는 가린 꼴이 아님) */
@@ -219,12 +220,41 @@ export const PLACEHOLDER_WHY = '대괄호 글자입니다. 채우지 않은 자�
 /** 결과 목록에서 대괄호 줄 아래 한 번 붙이는 안내 */
 export const PLACEHOLDER_NOTE = '채우지 않은 자리표시이면 확인된 내용으로 바꿔 주세요. 일부러 쓴 대괄호이면 그대로 둡니다.';
 
-/** 공개를 막는 종류(금지 문구 · 개인정보 · 보이지 않는 글자 · 사람 이름 · 명단 이름 · 명단 점수). 대괄호 글자만 확인을 받는다. */
-export function blocks(hit: CheckHit): boolean {
-  return hit.kind !== 'placeholder';
+/** 지난 일정 줄 이유 · 안내 */
+export const PAST_WHY = '일정 날짜가 이미 지났습니다.';
+export const PAST_NOTE = '연도 · 날짜를 잘못 넣었으면 고쳐 주세요. 지난 일정이 맞으면 그대로 둡니다.';
+
+/**
+ * 일정 날짜가 이미 지났는가(끝 시각, 없으면 시작 시각 — 설명회 목록의 "지난 일정" 꼬리표와 같은 판정). 연도를 잘못 고른 채 공개하는 실수를 잡는다.
+ * 지난 행사를 일부러 남기는 글도 있어 막지 않고 확인만 받는다. before(공개 중인 일정)와 날짜 · 시각이 같으면 이미 확인한 것이라 다시 묻지 않는다.
+ */
+export function pastEventHits(ev: Readonly<Record<string, unknown>> | null | undefined, before: Readonly<Record<string, unknown>> | null = null, now: number = Date.now()): CheckHit[] {
+  const ms = (v: unknown): number => (typeof v === 'string' && v ? Date.parse(v) : NaN);
+  const at = ms(ev?.event_at);
+  if (Number.isNaN(at)) return [];
+  const last = Math.max(at, ms(ev?.ends_at) || 0);
+  if (last >= now) return [];
+  if (before && at === ms(before.event_at)) return [];
+  const text = formatEventAt(String(ev?.event_at));
+  return [{ kind: 'past_event', field: '일시', sentence: text, match: text, why: PAST_WHY }];
 }
 
-/** ok: 통과 · blocked: 막음 · confirm: 대괄호 글자만 걸림(한 번 더 누르면 공개) */
+/** 공개를 막는 종류(금지 문구 · 개인정보 · 보이지 않는 글자 · 사람 이름 · 명단 이름 · 명단 점수). 대괄호 글자 · 지난 일정은 확인만 받는다. */
+export function blocks(hit: CheckHit): boolean {
+  return hit.kind !== 'placeholder' && hit.kind !== 'past_event';
+}
+
+/** 확인만 받는 줄의 문구(한 번 더 누르면 진행) */
+function confirmText(hits: readonly CheckHit[]): string {
+  const past = hits.find((x) => x.kind === 'past_event');
+  if (!past) return CONFIRM_TEXT;
+  if (hits.some((x) => x.kind === 'placeholder')) {
+    return `일정 날짜가 이미 지났고(${past.sentence}) 대괄호 글자도 있습니다. 잘못 넣은 것이면 고치세요. 둘 다 맞으면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.`;
+  }
+  return `일정 날짜가 이미 지났습니다(${past.sentence}). 연도 · 날짜를 잘못 넣었으면 고치세요. 지난 일정이 맞으면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.`;
+}
+
+/** ok: 통과 · blocked: 막음 · confirm: 대괄호 글자 · 지난 일정만 걸림(한 번 더 누르면 공개) */
 export type CheckVerdict = 'ok' | 'blocked' | 'confirm';
 
 export function verdict(hits: CheckHit[]): CheckVerdict {
@@ -246,7 +276,7 @@ export function verdictText(hits: CheckHit[], action: 'publish' | 'save' = 'publ
   if (v === 'blocked' && hits.filter(blocks).every((x) => x.kind === 'roster_name' || x.kind === 'roster_score')) {
     return [hits.some((x) => x.kind === 'roster_name') ? rosterNameText(hits) : '', hits.some((x) => x.kind === 'roster_score') ? rosterScoreText(hits) : ''].filter(Boolean).join(' ');
   }
-  return v === 'blocked' ? BLOCKED_TEXT : v === 'confirm' ? (action === 'save' ? CONFIRM_SAVE_TEXT : CONFIRM_TEXT) : '';
+  return v === 'blocked' ? BLOCKED_TEXT : v === 'confirm' ? (action === 'save' ? confirmText(hits).replace(/공개합니다.$/, '저장합니다.') : confirmText(hits)) : '';
 }
 
 /**
@@ -691,6 +721,7 @@ export function postCheckFields(p: {
 
 /** 걸린 목록 한 줄: 칸 · "문장" · 걸린 글자 — 이유 */
 export function hitLine(hit: CheckHit): string {
+  if (hit.kind === 'past_event') return `${hit.field}: ${hit.sentence} — ${hit.why}`;
   return `${hit.field}: "${hit.sentence}" — ${hit.match} · ${hit.why}`;
 }
 
@@ -733,11 +764,11 @@ export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | 
     rosterItem,
     (Object.keys(CHECK_LABEL) as CheckKind[]).map((kind) => {
       const mine = hits.filter((x) => x.kind === kind);
-      if ((kind === 'hidden' || kind === 'roster_name' || kind === 'roster_score') && !mine.length) return null; // 걸릴 때만 보인다
+      if ((kind === 'hidden' || kind === 'roster_name' || kind === 'roster_score' || kind === 'past_event') && !mine.length) return null; // 걸릴 때만 보인다
       // 사람 이름 줄은 걸렸거나 "이름이 아닙니다"로 답한 낱말이 있을 때 보인다(숨은 글자 · 명단 이름 줄과 같게).
       // namesNone(확인 대기 — 이름 검사를 돈 글)이면 걸린 것이 없어도 "사람 이름으로 보이는 낱말 없음" ✓ 한 줄(검사를 돌았는지 보이게)
       if (kind === 'person_name') return mine.length || names?.answered().length || options.namesNone ? nameItem(mine, names) : null;
-      const state = !mine.length ? 'done' : kind === 'placeholder' ? 'warn' : 'bad';
+      const state = !mine.length ? 'done' : kind === 'placeholder' || kind === 'past_event' ? 'warn' : 'bad';
       return h(
         'li',
         { 'data-state': state, 'data-check-kind': kind },
@@ -747,10 +778,11 @@ export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | 
           {},
           h('p', { class: 'adm-progress__t' }, !mine.length ? CHECK_LABEL[kind].ok : kind === 'roster_name' ? rosterNameLabel(mine) : CHECK_LABEL[kind].bad(mine.length)),
           mine.length && kind === 'placeholder' ? h('p', { class: 'adm-help', 'data-check-note': '' }, PLACEHOLDER_NOTE) : null,
+          mine.length && kind === 'past_event' ? h('p', { class: 'adm-help', 'data-check-note': 'past-event' }, PAST_NOTE) : null,
           mine.some((x) => kind === 'roster_name' && !isFirstHit(x)) ? h('p', { class: 'adm-help', 'data-check-note': '' }, ROSTER_NAME_NOTE) : null,
           mine.some(isFirstHit) ? h('p', { class: 'adm-help', 'data-check-note': 'honor-first' }, HONOR_FIRST_FIX) : null,
           mine.length
-            ? h('ul', { class: 'adm-check-hits' }, mine.map((x) => h('li', { 'data-check-hit': '' }, kind === 'placeholder' ? placeholderLine(x) : kind === 'roster_name' || kind === 'roster_score' ? rosterNameLine(x) : hitLine(x))))
+            ? h('ul', { class: 'adm-check-hits' }, mine.map((x) => h('li', { 'data-check-hit': '' }, kind === 'placeholder' ? placeholderLine(x) : kind === 'past_event' ? `${x.field}: ${x.sentence}` : kind === 'roster_name' || kind === 'roster_score' ? rosterNameLine(x) : hitLine(x))))
             : null,
         ),
       );

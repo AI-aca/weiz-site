@@ -29,7 +29,7 @@ import {
   type InquiryInput,
 } from '../booking.ts';
 import { EVENT_FULL_DB } from '../booking-submit.ts';
-import { SUNDAY_TEXT, bookingErrors, centerClosedDays, noSlotText, type ScheduleCenter } from '../booking-more.ts';
+import { SUNDAY_TEXT, bookingErrors, centerClosedDays, noSlotText, scheduleErrors, type ScheduleCenter } from '../booking-more.ts';
 import { PURPOSE, REQUIRED_ITEMS, RETENTION_PERIOD, SCHEDULE_ITEM } from '../privacy.ts';
 import { managesCenter } from './my-centers.ts';
 
@@ -140,6 +140,11 @@ export function adminScheduleText(errors: FieldErrors, centerName?: string): Fie
   else if (out.preferred_date && out.preferred_date === noSlotText(centerName)) out.preferred_date = ADMIN_NO_SLOT_TEXT;
   if (out.privacy_agreed) out.privacy_agreed = INQUIRY_EDIT_TEXT.verbalMissing;
   return out;
+}
+
+/** 날짜만 골랐을 때 바로 보일 글: 그날은 예약을 받지 않는 까닭(일요일 · 정기 휴무 · 지난 날짜 · 고를 시간이 없는 날), 받는 날이면 ''(보낼 때 검사와 같은 글) */
+export function dayProblem(date: string, center: ScheduleCenter | undefined, now: number = Date.now()): string {
+  return adminScheduleText(scheduleErrors({ kind: 'test', preferred_date: date, preferred_time: '' }, center, now), center?.name).preferred_date ?? '';
 }
 
 /** 센터 정기 휴무 칸(없으면 운영 요일 글) → 날짜 검사에 넘길 센터(방문자 양식 BookingForm 과 같은 셈 — centerClosedDays) */

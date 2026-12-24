@@ -37,7 +37,8 @@
  */
 import { hideScope, markNavHref, onUnmount, type AdminContext, type Mount } from '../boot';
 import { HUB_LABEL, canPickCenter, centerLabel, managesCenter, ownCenterOr, pickableCenters } from '../my-centers';
-import { errorText, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
+import { eventAtNote } from '../event-at-note';
+import { errorText, formatDateTime, formatEventAt, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
 import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
 import {
@@ -199,7 +200,7 @@ import { stepNavList, type NavStep } from '../step-nav';
 import { MF_FAIL, MF_TEXT, flowSteps, makeFromHref, pickFile, type MfImageKind } from '../make-from-read';
 import { TEXT_PIC_DOC, TEXT_PIC_READ, TEXT_PIC_WHERE, textPicFill, textPicTarget } from '../text-pic-read';
 import { readPdf, readTextPics, type TextPicRead } from './text-pic-call';
-import { centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, consentNeededText, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
+import { blocks, centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, consentNeededText, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, pastEventHits, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, SITE_TEXT, UNPUBLISH_CONFIRM, editedTime, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
@@ -2512,6 +2513,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       },
       onFresh: (url) => fresh.add(url),
       masked: masked(),
+      body: { get: () => bodyArea.value, set: (v) => void (bodyArea.value = state.body = v) },
       // 공책 안내 한 줄(가리기 창)은 학습노트 · 우수일기 글에서만(../template-gate.ts notebookPost)
       notebook: () => notebookPost({ type: typeOf(), template: dbTemplate(state.template), category: state.category }),
       // 그림 갈래 물음(가리기 창 맨 위): 글자 중심 그림은 사진으로 넣지 않고 글로(원장님 요구 2026-12-22)
@@ -2666,6 +2668,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       return wrap;
     };
     const at = input('at', 'ev_at', { type: 'datetime-local' });
+    const atField = field('일시', at.id, at.el, '한국 시간 기준', true);
+    atField.append(eventAtNote(at.el));
     const end = input('end', 'ev_end', { type: 'time' });
     const apply = input('apply', 'ev_apply', { type: 'date' });
     const loc = input('location', 'ev_location', { type: 'text', maxlength: EVENT_LIMITS.location });
@@ -2727,7 +2731,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       : null;
     return {
       main: [
-        marked('at', field('일시', at.id, at.el, '한국 시간 기준', true)),
+        marked('at', atField),
         // 장소 · 대상 학년 · 대상 덧붙이는 말 · 끝 시각 · 신청 마감 · 정원은 비워도 된다(post-event-input.ts validateEventForm)
         marked('location', field('장소', loc.id, loc.el, `${EVENT_LIMITS.location}자까지`, false)),
         ...(lockNote ? [lockNote] : []),
@@ -3135,6 +3139,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       },
       onFresh: (url) => fresh.add(url),
       masked: masked(),
+      body: { get: () => introArea.value, set: (v) => void (introArea.value = state.body = v) },
       notebook: () => false,
       onTextImage: (file) => {
         textPics.push(file);
@@ -4815,7 +4820,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function eventPreview(): { label: string; value: string }[] {
     const ev = evOut();
     const v = validateEventForm(ev, state.title).values;
-    const when = (iso: string | null | undefined) => (iso ? formatDateTime(iso) : '');
+    // 요일까지(날짜를 잘못 넣은 것을 여기서 알아보게 — 확인 대기 · 설명회 목록과 같은 꼴)
+    const when = (iso: string | null | undefined) => (iso ? formatEventAt(iso) : '');
     const kind = isEventKind(ev.kind) ? ev.kind : 'briefing';
     return [
       { label: '종류', value: EVENT_KIND_LABEL[kind] ?? '' },
@@ -4898,6 +4904,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     for (const w of ai.answers.notNames) names.set(w, true);
     // 본문 "## [참고]" 소제목은 [참고] 상자로 그리는 글(수업 살펴보기)에서만 대괄호 확인에서 뺀다
     const hits = [...publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase), allowConceptHeading: conceptPost(current()) }), ...(await nameHits(fields, names, row?.id))];
+    // 일정 날짜가 이미 지났으면 한 번 묻는다(연도를 잘못 고른 채 공개하는 실수). 공개 중인 일정의 날짜를 그대로 두면 묻지 않는다
+    if (isEv()) hits.push(...pastEventHits(validateEventForm(evOut(), state.title).values as Record<string, unknown> | null, eventRow && statusOf(eventRow) === 'published' ? eventRow : null));
     return { hits, p: problems(true) };
   }
 
@@ -4976,7 +4984,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       );
     }
     if (p && p.field !== 'classes' && p.field !== 'newsletter' && p.field !== 'topics') items.push(h('p', { class: 'adm-form__error', 'data-write-problem': '' }, p.message));
-    const blocked = hits.some((x) => x.kind !== 'placeholder') || p !== null || left.length > 0;
+    const blocked = hits.some(blocks) || p !== null || left.length > 0;
     report.dataset.writeCheck = blocked ? 'blocked' : hits.length ? 'confirm' : 'ok';
     report.replaceChildren(...items);
   }
@@ -5137,6 +5145,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       return fail(failKeptText(errorText(res.error), kept));
     }
     const prev = ereq ? mediaOf(withRequest(row, ereq)) : null;
+    photos?.forgetRemoved();
     for (const url of mediaAfterSubmit(original, prev, { cover: state.cover, images: state.images, files: state.files }, fresh)) await removeMedia(ctx.supabase, url);
     fresh.clear();
     window.clearTimeout(timer);
@@ -5382,6 +5391,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   /** 서버 저장 뒤 공통: 빠진 파일 정리 · 기기 보관본 지움 · 서버 값으로 다시 채움 */
   async function afterSave(saved: Row): Promise<Row> {
+    photos?.forgetRemoved();
     await cleanupMedia(ctx.supabase, original, state, fresh);
     fresh.clear();
     window.clearTimeout(timer);

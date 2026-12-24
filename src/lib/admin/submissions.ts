@@ -849,7 +849,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       statusQueue = statusQueue.then(() => (turn !== statusTurn || (undoing && undoTo !== value) ? undefined : runStatus(value, undoing))).catch(() => undefined);
       return statusQueue;
     }
-    const focusNow = () => statusGroup.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+    const focusNow = () => statusGroup.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
     const clearUndoTo = () => {
       statusUndo.hidden = true;
       undoTo = null;
@@ -917,7 +917,10 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       }
       const from = row.status;
       row.status = value;
+      // 단추를 새로 그리면 방금 누른 단추가 사라진다 — 초점이 거기 있었으면 새 단추로(키보드 · 화면 읽기가 창 맨 위로 튕기지 않게)
+      const had = statusGroup.contains(document.activeElement);
       renderStatus();
+      if (had) focusNow();
       renderList();
       const label = statusName(value, kindOf(row));
       const fromLabel = statusName(from, kindOf(row));

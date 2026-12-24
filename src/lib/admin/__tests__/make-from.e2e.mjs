@@ -22,6 +22,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, webkit } from 'playwright';
+import { stallSafe } from '../../../../scripts/lib/stall-safe.mjs'; // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
 import { MANAGER, OWNER, ROOT, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { photo } from './fixtures.mjs';
 import { FACE_MARK, confirmMask, fakeFaces, waitMask } from './photo-mask.e2e.mjs';
@@ -346,7 +347,7 @@ test.before(async () => {
   await mkdir(OUT, { recursive: true });
   server = await startPreview(Number(process.env.MF_MOCK_PORT ?? 0));
   base = server.base;
-  browser = await chromium.launch({ args: ['--lang=ko-KR'] });
+  browser = stallSafe(await chromium.launch({ args: ['--lang=ko-KR'] }));
 });
 test.after(async () => {
   await browser?.close();

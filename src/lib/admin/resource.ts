@@ -11,9 +11,10 @@
  */
 import type { AdminContext } from './boot';
 import { HUB_LABEL, canPickCenter, centerLabel, mineWhenAll, pickableCenters } from './my-centers';
+import { eventAtNote } from './event-at-note';
 import { clear, emptyNotice, errorRow, errorText, fromKstInput, h, loadErrorText, toKstInput, toast, uid } from './dom';
 import type { Option } from './labels';
-import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from './publish-check';
+import { centerPhones, confirmGate, hitLine, pastEventHits, publishCheck, verdictText, type CheckField } from './publish-check';
 import { updateRowIfSame } from './save';
 import { revealBox, showFieldErrors } from './field-error';
 import { eulReul } from '../josa';
@@ -298,9 +299,13 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
    * 대괄호 글자만 걸렸으면 같은 줄(scope)을 같은 내용으로 한 번 더 누를 때 통과.
    */
   const gate = confirmGate();
-  async function blockedBy(values: Record<string, unknown>, scope: string, action: 'publish' | 'save' = 'publish'): Promise<string | null> {
-    const hits = publishCheck(checkFields(config, values), { allowPhones: await centerPhones(ctx.supabase) });
-    return gate.pass(hits, scope) ? null : `${verdictText(hits, action)} ${hits.map(hitLine).join(' / ')}`;
+  async function blockedBy(values: Record<string, unknown>, scope: string, action: 'publish' | 'save' = 'publish', row: Row | null = null): Promise<string | null> {
+    // 일정: 이미 지난 날짜로 공개하는 실수를 한 번 묻는다(공개 중인 일정의 날짜를 그대로 두면 묻지 않음)
+    const past = config.review === 'events' ? pastEventHits(values, row && statusOf(row) === 'published' ? row : null) : [];
+    const hits = [...publishCheck(checkFields(config, values), { allowPhones: await centerPhones(ctx.supabase) }), ...past];
+    // 지난 날짜만 걸렸으면 문구에 날짜가 이미 있다(같은 말을 두 번 하지 않는다)
+    const lines = hits.filter((x) => x.kind !== 'past_event').map(hitLine).join(' / ');
+    return gate.pass(hits, scope) ? null : [verdictText(hits, action), lines].filter(Boolean).join(' ');
   }
 
   async function toggleVisible(row: Row, next: boolean): Promise<void> {
@@ -465,7 +470,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
             required: field.required,
             'aria-describedby': describedBy,
           });
-          form.append(h('div', { class: 'adm-field' }, label, input, h('p', { class: 'adm-help' }, '한국 시간 기준'), help));
+          form.append(h('div', { class: 'adm-field' }, label, input, h('p', { class: 'adm-help' }, '한국 시간 기준'), eventAtNote(input), help));
           controls.set(field.name, async () => (input.value ? fromKstInput(input.value) : null));
           break;
         }
@@ -655,7 +660,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       }
       // 공개 · 고쳐서 공개: 저장 전 자동 검사(내용과 함께 보내면 보낼 내용, 상태만 바꾸면 지금 줄의 내용)
       if (nextStatus(action) === 'published') {
-        const blocked = await blockedBy(sendsContent(action, evPlan.status) ? values : (row ?? values), `edit-${String(row?.id ?? 'new')}`);
+        const blocked = await blockedBy(sendsContent(action, evPlan.status) ? values : (row ?? values), `edit-${String(row?.id ?? 'new')}`, 'publish', row);
         if (blocked) return fail(blocked);
       }
       const error = isNew ? (await ctx.supabase.from(config.table).insert(values)).error : await updateRow(row, values);
