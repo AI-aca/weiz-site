@@ -174,6 +174,55 @@ test('맞는지 확인하지 못한 번호는 알린다: 글자 없는 번호 �
   assert.deepEqual(starts.warnings, [DOUBT]);
 });
 
+test('글자 없이 표 · 글상자 · 그림만 든 번호 · 개요 문단: 번호를 그 앞에 적고 견주어 보라고 알린다(PR 360 채점 −3)', async () => {
+  const header = headerXml({ numberings: [KOREAN], bullets: [bullet(1, '○')], paras: [[1, 'NUMBER', 1, 0], [2, 'OUTLINE', 0, 0], [3, 'BULLET', 1, 0]] });
+  const table = tbl(1, 1, [tcOf(0, 0, hp(t('[가짜] 칸')))]);
+  const box = `<hp:rect id="1"><hp:drawText>${subList(hp(t('[가짜] 상자')))}</hp:drawText></hp:rect>`;
+  const show = (r: Ok) => r.blocks.map((b) => (b.type === 'table' ? '표' : b.text));
+  for (const [name, para, outline] of [['번호', 1, ''], ['개요', 2, secPr(1)]] as const) {
+    const only = async (inner: string) => read([sec(hp(outline + t('[가짜] 앞')) + hpAs(para, inner) + hp(t('[가짜] 뒤')))], header);
+    const a = await only(table);
+    assert.deepEqual([show(a), a.warnings], [['[가짜] 앞', '1.', '표', '[가짜] 뒤'], [DOUBT]], `${name} 표`);
+    const b = await only(box);
+    assert.deepEqual([show(b), b.warnings], [['[가짜] 앞', '1.', '[가짜] 상자', '[가짜] 뒤'], [DOUBT]], `${name} 글상자`);
+    const c = await only('<hp:pic id="1"/>');
+    assert.deepEqual([show(c), c.warnings[0]], [['[가짜] 앞', '1.', '[가짜] 뒤'], DOUBT], `${name} 그림`);
+  }
+  const dot = await read([sec(hpAs(3, table))], header);
+  assert.deepEqual([show(dot), dot.warnings], [['표'], ['읽지 못한 것: 일부 글머리표.']], '글머리표');
+});
+
+test('순번 칸(빈 번호 문단만 든 표 칸)은 번호를 살리고 알린다 — 한 줄 표도 · 다른 글이 있는 칸의 빈 번호는 "읽지 못한 것"(PR 360 채점 −1)', async () => {
+  const header = headerXml({ numberings: [KOREAN], bullets: [bullet(1, '○')], paras: [[1, 'NUMBER', 1, 0], [2, 'BULLET', 1, 0]] });
+  const rows = (n: number) => read([sec(hp(tbl(n, 2, Array.from({ length: n }, (_, i) => tcOf(i, 0, hpAs(1, '')) + tcOf(i, 1, hp(t(`[가짜] 줄 ${i}`)))))))], header);
+  const three = await rows(3);
+  assert.deepEqual([three.blocks, three.warnings], [[{ type: 'table', rows: [['1.', '[가짜] 줄 0'], ['2.', '[가짜] 줄 1'], ['3.', '[가짜] 줄 2']] }], [DOUBT]]);
+  const one = await rows(1);
+  assert.deepEqual([one.blocks, one.warnings], [[{ type: 'table', rows: [['1.', '[가짜] 줄 0']] }], [DOUBT]]);
+  const mixed = await read([sec(hp(tbl(1, 1, [tcOf(0, 0, hpAs(1, t('[가짜] 글')) + hpAs(1, ''))])))], header);
+  assert.deepEqual([mixed.blocks, mixed.warnings], [[{ type: 'table', rows: [['1. [가짜] 글']] }], [UNREAD]]);
+  const dots = await read([sec(hp(tbl(1, 2, [tcOf(0, 0, hpAs(2, '')) + tcOf(0, 1, hp(t('[가짜] 글')))])))], header);
+  assert.deepEqual(dots.warnings, ['읽지 못한 것: 일부 글머리표.']);
+});
+
+test('구역이 바뀐 뒤 이어 센 번호 목록 · 호환 분기(hp:switch) 안에 적힌 문단 머리는 알린다(PR 360 채점 −1)', async () => {
+  const header = headerXml({ numberings: [KOREAN], paras: [[1, 'NUMBER', 1, 0]] });
+  const p = sec(hpAs(1, t('[가짜]')));
+  const two = await read([p, p], header);
+  assert.deepEqual([two.text.split(/\n+/), two.warnings], [['1. [가짜]', '2. [가짜]'], [DOUBT]]);
+  const heading = '<hh:heading type="NUMBER" idRef="1" level="0"/>';
+  for (const [inner, name] of [[`<hp:case>${heading}</hp:case><hp:default>${heading}</hp:default>`, 'default'], [`<hp:case>${heading}</hp:case>`, 'case 만']]) {
+    const r = await read([p], header.replace(heading, `<hp:switch xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">${inner}</hp:switch>`));
+    assert.deepEqual([r.text, r.warnings], ['1. [가짜]', [DOUBT]], name);
+  }
+});
+
+test('글상자 안 표의 캡션은 읽었으니 "읽지 못한 것"에 넣지 않는다', async () => {
+  const table = withCaption(tbl(1, 1, [tcOf(0, 0, hp(t('[가짜] 칸')))]), 'TOP', subList(hp(t('[가짜] 캡션'))));
+  const r = await read([sec(hp(`<hp:rect id="1"><hp:drawText>${subList(hp(table))}</hp:drawText></hp:rect>`))], headerXml({}));
+  assert.deepEqual([r.blocks[0], r.warnings], [{ type: 'paragraph', text: '[가짜] 캡션' }, []]);
+});
+
 test('알림 말투 · 순수성', () => {
   for (const s of [UNREAD, DOUBT, BULLET]) assert.deepEqual(toneCheck({ title: '', summary: '', body: s }).hits, [], s);
   const code = readFileSync(new URL('../hwpx-numbering.ts', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');

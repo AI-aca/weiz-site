@@ -15,6 +15,8 @@
  * 문서에 없는 꼴은 지어내지 않는다: 번호 글자를 비우고 unread('number')로 알린다 — 8 ~ 10수준, 견본 밖의 번호(가 ~ 하 · ㄱ ~ ㅎ 14개, A ~ Z 26개,
  * 동그라미 50 · 十 10을 넘는 것), 숫자가 아닌 수준이 섞인 ^n 경로, 아직 나오지 않은 윗 수준을 쓰는 번호, 사용자 문자 · 기호 번호.
  * 번호 글자는 되살리지만 한글에서 보이는 번호와 같은지 문서로 확인하지 못한 꼴은 doubt 로 알린다: 글자 없는 번호 문단 뒤의 번호,
+ * 글자 없이 표 · 글상자 · 그림만 든 번호 문단과 빈 번호 문단만 든 표 칸의 번호(hwp-extract.ts), 구역이 바뀐 뒤 이어 센 번호 목록(이어 센다는 말은 개요에만 있다),
+ * 문단 머리가 호환 분기(hp:switch) 안에 적힌 것(공개 모델에는 이 자리에 분기가 없다 — 본문처럼 default, 없으면 case 를 읽는다),
  * 표 칸 · 글상자와 본문이 같은 번호 목록을 나눠 쓰는 것, 번호 모양의 시작 번호와 1수준 시작 번호가 다른 것,
  * 여러 단계를 쓰는 목록(윗 단계가 바뀌면 아래 단계를 처음부터 다시 센다고 문서에 적혀 있지 않다).
  */
@@ -52,6 +54,8 @@ interface ParaShape {
   idRef: string;
   level: number;
   checked: boolean;
+  /** 호환 분기 안에서 찾은 머리 */
+  branched: boolean;
 }
 export interface HwpxHead {
   paras: Map<string, ParaShape>;
@@ -77,8 +81,10 @@ export function readHwpxHead(root: XmlNode): HwpxHead {
     for (const ref of lists) for (const l of childElements(ref, list)) for (const n of childElements(l, item)) if (n.attrs.id !== undefined) fn(n.attrs.id, n);
   };
   each('paraProperties', 'paraPr', (id, n) => {
-    const h = firstChild(n, 'heading');
-    head.paras.set(id, { type: h?.attrs.type ?? 'NONE', idRef: h?.attrs.idRef ?? '0', level: int(h?.attrs.level) ?? 0, checked: yes(n.attrs.checked) });
+    const own = firstChild(n, 'heading');
+    const picks = childElements(n, 'switch').flatMap((s) => [firstChild(s, 'default'), firstChild(s, 'case')]);
+    const h = own ?? picks.map((x) => x && firstChild(x, 'heading')).find(Boolean) ?? null;
+    head.paras.set(id, { type: h?.attrs.type ?? 'NONE', idRef: h?.attrs.idRef ?? '0', level: int(h?.attrs.level) ?? 0, checked: yes(n.attrs.checked), branched: !own && h !== null });
   });
   each('numberings', 'numbering', (id, n) => {
     const levels = new Map<number, HeadLevel>();
@@ -175,6 +181,7 @@ const PRIVATE_USE = /[\u{E000}-\u{F8FF}\u{F0000}-\u{10FFFF}]/u;
 interface Counter {
   counts: Map<number, number>;
   scope: number;
+  section: number;
   blank: boolean;
   /** 번호 글자를 낸 수준들 */
   levels: Set<number>;
@@ -208,6 +215,7 @@ export class HwpxNumbering {
       if (paraPr !== undefined && paraPr !== '0') this.issue('number');
       return styled ? { ...NO_HEAD, heading: styled } : NO_HEAD;
     }
+    if (shape.branched && shape.type !== 'NONE') this.issue('doubt');
     if (shape.type === 'OUTLINE') {
       const heading = styled ?? (Math.min(shape.level + 1, 3) as DocHeadingLevel);
       return { heading, list: null, ...this.count('outline', this.outline, shape.level + 1, scope) };
@@ -236,10 +244,11 @@ export class HwpxNumbering {
     }
     let c = this.lists.get(key);
     if (!c) {
-      c = { counts: new Map(), scope, blank: false, levels: new Set() };
+      c = { counts: new Map(), scope, section: this.sections, blank: false, levels: new Set() };
       this.lists.set(key, c);
     }
-    if (c.blank || c.scope !== scope) this.issue('doubt');
+    if (c.blank || c.scope !== scope || c.section !== this.sections) this.issue('doubt');
+    c.section = this.sections;
     const now = c.counts.get(level);
     if (now === undefined) {
       const start = h.start ?? (level === 1 && def.start ? def.start : 1);

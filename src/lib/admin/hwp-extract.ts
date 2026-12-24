@@ -80,7 +80,7 @@ export const HWP_ERROR_TEXT: Readonly<Record<HwpExtractErrorCode, string>> = {
 };
 
 /** 실제로 있을 때만 알리는 "읽지 않은 것" 종류 */
-export type HwpSkipKind = 'headerFooter' | 'notes' | 'memo' | 'hidden' | 'master' | 'media' | 'equation' | 'caption' | 'number';
+export type HwpSkipKind = 'headerFooter' | 'notes' | 'memo' | 'hidden' | 'master' | 'media' | 'equation' | 'caption' | 'bullet' | 'number';
 export const HWP_SKIP_LABEL: Readonly<Record<HwpSkipKind, string>> = {
   headerFooter: '머리글 · 바닥글',
   notes: '각주 · 미주',
@@ -90,15 +90,16 @@ export const HWP_SKIP_LABEL: Readonly<Record<HwpSkipKind, string>> = {
   media: '그림',
   equation: '수식',
   caption: '일부 캡션',
+  bullet: '일부 글머리표',
   number: '일부 자동 번호',
 };
-const SKIP_ORDER: readonly HwpSkipKind[] = ['headerFooter', 'notes', 'memo', 'hidden', 'master', 'media', 'equation', 'caption', 'number'];
+const SKIP_ORDER: readonly HwpSkipKind[] = ['headerFooter', 'notes', 'memo', 'hidden', 'master', 'media', 'equation', 'caption', 'bullet', 'number'];
 
 /** 읽는 종류지만 이 파일에서 일부를 되살리지 못한 것 */
-const HWP_PARTIAL: ReadonlySet<HwpSkipKind> = new Set<HwpSkipKind>(['caption', 'number']);
+const HWP_PARTIAL: ReadonlySet<HwpSkipKind> = new Set<HwpSkipKind>(['caption', 'bullet', 'number']);
 
 export const HWP_WARNING_TEXT = {
-  /** 이 파일에서 실제로 뺀 종류만 한 줄로. 읽으려 했지만 되살리지 못한 것(캡션 · 번호)은 다음 문장으로 */
+  /** 이 파일에서 실제로 뺀 종류만 한 줄로. 읽으려 했지만 되살리지 못한 것(캡션 · 글머리표 · 번호)은 다음 문장으로 */
   skipped: (kinds: readonly HwpSkipKind[]) =>
     ([['읽지 않은 것', (k) => !HWP_PARTIAL.has(k)], ['읽지 못한 것', (k) => HWP_PARTIAL.has(k)]] as readonly [string, (k: HwpSkipKind) => boolean][])
       .map(([lead, mine]) => [lead, SKIP_ORDER.filter((k) => kinds.includes(k) && mine(k)).map((k) => HWP_SKIP_LABEL[k])] as const)
@@ -189,6 +190,8 @@ interface Ctx {
   /** 지금 읽는 자리(본문 0, 표 칸 · 글상자마다 새 수) · 마지막으로 준 수 */
   scope: number;
   scopes: number;
+  /** 지금 읽는 칸 · 글상자에서 나온 빈 번호 문단의 번호(본문이면 쓰지 않음) */
+  blanks: string[];
   /** .hwpx 미리 센 표 · 칸 여는 태그 */
   xmlTables: number;
   xmlCells: number;
@@ -199,7 +202,7 @@ const NO_HWPX_HEAD: HwpxHead = { paras: new Map(), numberings: new Map(), bullet
 function newCtx(limits: HwpExtractOptions['limits']): Ctx {
   const l = { ...HWP_LIMITS, ...limits };
   const heads = new Set<HeadIssue>();
-  return { skipped: new Set(), heads, numbering: new HwpxNumbering(NO_HWPX_HEAD, (k) => heads.add(k)), scope: 0, scopes: 0, limits: l, deadline: Date.now() + l.millis, tables: 0, cells: 0, grid: 0, records: 0, ticks: 0, xmlTables: 0, xmlCells: 0 };
+  return { skipped: new Set(), heads, numbering: new HwpxNumbering(NO_HWPX_HEAD, (k) => heads.add(k)), scope: 0, scopes: 0, blanks: [], limits: l, deadline: Date.now() + l.millis, tables: 0, cells: 0, grid: 0, records: 0, ticks: 0, xmlTables: 0, xmlCells: 0 };
 }
 
 /** 작업 시간 상한(256번에 한 번 시계를 본다) */
@@ -313,13 +316,28 @@ function hwpxMarkCtrl(ctrl: XmlNode, buf: string[], ctx: Ctx): void {
   }
 }
 
-/** 표 칸 · 글상자 안 문단 목록: 번호 셈에 다른 자리임을 알린다 */
+/**
+ * 표 칸 · 글상자 안 문단 목록: 번호 셈에 다른 자리임을 알린다.
+ * 빈 번호 문단만 든 칸(순번 칸)은 번호를 글자로 적는다 — 한글이 빈 문단에도 번호를 그리는지는 문서로 확인하지 못해 doubt 로 알린다.
+ * 다른 글이 함께 있으면 남는 빈 줄일 수 있어 적지 않고, 읽지 못했다고 알린다.
+ */
 function hwpxInner(sub: XmlNode, out: DocBlock[], ctx: Ctx): void {
-  const outer = ctx.scope;
+  const { scope, blanks } = ctx;
+  const before = out.length;
   ctx.scope = ++ctx.scopes;
+  ctx.blanks = [];
   hwpxParas(sub, out, ctx);
-  ctx.scope = outer;
+  if (ctx.blanks.length) {
+    const empty = out.length === before;
+    if (empty) for (const text of ctx.blanks) out.push({ type: 'paragraph', text });
+    ctx.heads.add(empty ? 'doubt' : 'number');
+  }
+  ctx.scope = scope;
+  ctx.blanks = blanks;
 }
+
+/** 도형이 직접 단 캡션이 있는가(글상자 안 표의 캡션은 그 표에서 읽는다) */
+const hasCaption = (n: XmlNode): boolean => n.children.some((c) => typeof c !== 'string' && (c.local === 'caption' || (c.local !== 'drawText' && hasCaption(c))));
 
 /** 문단 목록(hp:subList · hp:sec 등). 구역 아래 메모 묶음(hp:memogroup)은 읽지 않고 알린다 */
 function hwpxParas(container: XmlNode, out: DocBlock[], ctx: Ctx): void {
@@ -336,6 +354,9 @@ function hwpxPara(p: XmlNode, out: DocBlock[], ctx: Ctx): void {
   const head = ctx.numbering.next(p.attrs.paraPrIDRef, p.attrs.styleIDRef, ctx.scope);
   let buf: string[] = [];
   let first = true;
+  /** 표 · 글상자 · 그림처럼 글자가 아닌 것이 든 문단인가 */
+  let object = false;
+  const start = out.length;
   const flush = () => {
     const text = normalizeParagraphText(buf.join(''));
     buf = [];
@@ -350,6 +371,7 @@ function hwpxPara(p: XmlNode, out: DocBlock[], ctx: Ctx): void {
   const visitRunChild = (c: XmlNode) => {
     if (c.local === 't') return hwpxRunText(c, buf);
     if (c.local === 'tbl') {
+      object = true;
       flush();
       const captions = childElements(c, 'caption');
       const after = (x: XmlNode) => x.attrs.side === 'BOTTOM' || x.attrs.side === 'RIGHT';
@@ -366,10 +388,12 @@ function hwpxPara(p: XmlNode, out: DocBlock[], ctx: Ctx): void {
       if (pick) for (const x of pick.children) if (typeof x !== 'string') visitRunChild(x);
       return;
     }
-    if (findDescendants(c, 'caption').length) ctx.skipped.add('caption');
+    if (c.local === 'secPr' || c.local.startsWith('markpen')) return;
+    object = true;
+    if (hasCaption(c)) ctx.skipped.add('caption');
     if (c.local === 'equation') return void ctx.skipped.add('equation');
     if (c.local === 'pic') return void ctx.skipped.add('media');
-    if (c.local === 'secPr' || c.local === 'ole' || c.local === 'chart') return;
+    if (c.local === 'ole' || c.local === 'chart') return;
     // 도형(사각형 · 묶음 등) 안 글상자
     const boxes = findDescendants(c, 'drawText');
     if (boxes.length) {
@@ -386,7 +410,15 @@ function hwpxPara(p: XmlNode, out: DocBlock[], ctx: Ctx): void {
     }
   }
   flush();
-  if (first) head.blank?.();
+  if (!first) return;
+  // 글자가 없던 번호 · 글머리표 문단
+  head.blank?.();
+  if (!head.mark || !(object || ctx.scope)) return;
+  if (!head.blank) ctx.skipped.add('bullet');
+  else if (object) {
+    out.splice(start, 0, { type: 'paragraph', text: head.mark });
+    ctx.heads.add('doubt');
+  } else ctx.blanks.push(head.mark);
 }
 
 /** 표 캡션의 문단들. 문단 목록(hp:subList)이 없는 꼴은 읽지 못했다고 알린다 */
