@@ -56,6 +56,7 @@ export const INTENDED = {
     'ul.hero__cards': '첫 화면 사진 카드 — 첫 화면 순서 움직임(hero-media)이 맡음(docs/10)',
     '/events/ ul.events__list': '설명회 목록 페이지 — 하위 페이지는 움직임 없음(상자째 fade-up, 통합 메인 설명회 일정은 차례로 — 채점 #138 f2)',
     'ul.cprog__extras': '센터 과정 칸 안 덧붙인 과정 두 줄 — 칸(cprog__grid)이 이미 차례로 올라옴',
+    '/songdo/#program ol.': '눌러서 펼치는 학년별 과정표(details) — 펼친 내용이 바로 다 보여야 함(구조 점검 2026-12-24 2번)',
     'ol.reserve__steps': '예약 구역 안 순서 단계(1 · 2 · 3 — 따라 내려오는 단계 표시, 카드 목록 아님, 공용 ReserveSection)',
     'ul.plist__list': '하위 페이지 목록 — 하위 페이지는 움직임 없음(같은 하위 페이지끼리 같음)',
   },
@@ -256,7 +257,7 @@ export function checkSame(v) {
             checks += 1;
             if (g.rowUneven) fails.push(`카드 높이: ${key}@${width} 같은 줄 카드 높이가 다름 ${JSON.stringify(g.rowHeights)}`);
           }
-          if (g.count >= 2 && !g.stagger && !INTENDED.noStagger[g.name] && !INTENDED.noStagger[`${p.path} ${g.name}`]) {
+          if (g.count >= 2 && !g.stagger && !INTENDED.noStagger[g.name] && !INTENDED.noStagger[`${p.path} ${g.name}`] && !INTENDED.noStagger[`${key} ${g.name}`]) {
             checks += 1;
             fails.push(`움직임: ${key}@${width} ${g.name} 카드 ${g.count}장에 차례로 올라오는 움직임이 없음 — data-motion="stagger-list" 를 붙이거나 INTENDED.noStagger 에 이유를 적으세요`);
           }

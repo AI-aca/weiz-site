@@ -110,6 +110,14 @@
       "source": ["src/pages/results/index.astro"],
       "flows": [{ "run": "hub-e2e", "test": "합격 실적 센터(?center=songdo):" }]
     },
+    "center-songdo-results-list": {
+      "source": ["src/pages/[center]/results/index.astro"],
+      "flows": [{ "run": "from-center-e2e", "test": "센터 [실적 전체 보기]:" }]
+    },
+    "center-songdo-results-entries": {
+      "source": ["src/pages/[center]/results/index.astro"],
+      "flows": [{ "run": "from-center-e2e", "test": "센터 [실적 전체 보기]:" }]
+    },
     "center-songdo-results": {
       "source": ["src/pages/[center]/index.astro"],
       "flows": [
