@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AI_LIMITS, AI_LIMITS_FOR, aiTextCheck, CLASS_LOOK_LIMITS, maskInput, NAME_LISTS, personNames, personNameSuspects, principleOneHits, RULE_LABEL } from '../ai-guard.ts';
 import { LIVE_DRAFTS_2026_12_09 } from './ai-live-drafts.mjs';
-import { measureGrowth } from './linear-time.mjs';
+import { cpuGrowth, measureGrowth } from './linear-time.mjs';
 import { NAME_FORMS_MAIN } from './ai-name-main.mjs';
 import { NAME_FORMS_230 } from './ai-name-main-230.mjs';
 import { REVIEW_89_ROWS } from './ai-name-review-89.mjs';
@@ -568,6 +568,15 @@ test('선형 시간 도우미 자가 시험: 일부러 느린(제곱) 정규식�
   // 선형이어도 글자 한 번 훑기의 budget 배를 넘으면 실패
   const heavy = measureGrowth(countA, as, { n: 50000, budget: 0.0001 });
   assert.equal(heavy.ok, false, heavy.why);
+  // CPU 시간으로 재는 쪽도 같은 것을 가른다
+  const cpuSlow = cpuGrowth((t) => [...t.matchAll(/a+b/g)], as, { n: 6000, budget: 1000, rounds: 2 });
+  assert.equal(cpuSlow.ok, false, `제곱 정규식이 통과하면 안 됩니다: ${cpuSlow.why}`);
+  const cpuFast = cpuGrowth(countA, as, { n: 50000, budget: 1000 });
+  assert.ok(cpuFast.ok, cpuFast.why);
+  const cpuHeavy = cpuGrowth(countA, as, { n: 50000, budget: 0.0001, rounds: 2 });
+  assert.equal(cpuHeavy.ok, false, cpuHeavy.why);
+  const cpuCapped = cpuGrowth(countA, as, { n: 50000, budget: 1000, ceilingMs: 0 });
+  assert.equal(cpuCapped.ok, false, cpuCapped.why);
 });
 
 // ── 성능 고침(정규식 → 찾기)의 같은 결과 시험: 예전 코드를 여기 그대로 두고 새 코드와 견준다 ──
