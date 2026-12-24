@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { RECENT_PAST_DAYS, cardPlace, eventThumbFiles, eventThumbs, pickListEvents, recentSince } from '../events-pick.ts';
+import { BARE_PAST_DAYS, recentSince as bareSince } from '../../../lib/event-cards.ts';
 import type { PostEvent } from '../../../lib/post-event.ts';
 
 const NOW = Date.parse('2026-12-17T03:00:00.000Z');
@@ -54,6 +55,9 @@ test('통합 메인 3건: 다가오는 일정이 모자라면 지난 일정으�
 test('조회 시작 시각은 30일 전', () => {
   assert.equal(RECENT_PAST_DAYS, 30);
   assert.equal(recentSince(NOW), at(-30));
+  // 센터 공지사항 목록에 남겨 두는 날 수도 같다(안내 글 없는 일정 — src/lib/event-cards.ts)
+  assert.equal(BARE_PAST_DAYS, RECENT_PAST_DAYS);
+  assert.equal(bareSince(NOW), recentSince(NOW));
 });
 
 test('작은 사진: 설명회 · 간담회 = 공지 briefing, 행사 = event, 같은 종류끼리 a · b 번갈아 · 파일은 실제로 있는 공지 기본 사진', () => {

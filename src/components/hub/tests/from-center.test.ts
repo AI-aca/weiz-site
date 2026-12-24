@@ -88,7 +88,7 @@ test('centerTelHrefs: 공개 센터의 번호만 tel: 로(첫 번호), 번호 �
   );
 });
 
-test('합격 실적(방문자 점검 1220 나-3): 일정 목록과 같은 부품 · 같은 규칙(주소의 ?center= 가 그 센터일 때만, 줄만) — 본문 맨 위(PageHead 앞)', () => {
+test('합격 실적(방문자 점검 1220 나-3): 입시정보와 같은 부품(주소의 ?center= 가 그 센터일 때만, 줄만) — 본문 맨 위(PageHead 앞)', () => {
   const m = markup('../../../pages/results/index.astro');
   const line = m.indexOf('<FromCenterBack carry="/results/" carryParam="center" extras={false} />');
   assert.ok(line >= 0, '합격 실적이 FromCenterBack(carry /results/ · carryParam center · extras 없음)을 넣지 않음');

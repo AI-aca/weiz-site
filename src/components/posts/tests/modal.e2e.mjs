@@ -290,7 +290,7 @@ test('바로 보기 창: 이전 · 다음 글(휴대폰 위 단추 · 컴퓨터 
     await page.waitForFunction((t) => document.querySelector('dialog.pmodal h1') && document.querySelector('dialog.pmodal h1').textContent !== t, before);
     const moved = new URL(page.url()).pathname;
     assert.notEqual(moved, '/songdo/notices/202/');
-    assert.match(moved, /^\/(songdo\/)?notices\/\d+\/$/);
+    assert.match(moved, /^\/(songdo\/)?notices\/(\d+|event\/[0-9a-f-]{36})\/$/);
     if (width >= 1024) await shot(page, `modal-step-${width}.png`);
     // 키보드 ← (또는 →)
     const key = (await page.locator('dialog.pmodal .pmodal__side--prev, dialog.pmodal .pmodal__step [data-act="prev"]').first().isEnabled()) ? 'ArrowLeft' : 'ArrowRight';
@@ -671,9 +671,12 @@ test('글 제목 · 설명회 상세 제목 크기 25 · 30 · 38px(원장님 20
     assert.match(String(title.wrap), /balance/, `${width}: 고른 줄 나눔`);
     const h2 = await page.locator('main .post-body h2').first().evaluate((h) => parseFloat(getComputedStyle(h).fontSize)).catch(() => null);
     if (h2 !== null) assert.ok(parseFloat(size) >= h2 + 3, `${width}: 제목 ${size} 이 본문 소제목 ${h2}px 보다 분명히 큼`);
-    const ev = await open('/events/aaaaaaaa-0000-4000-8000-000000000231/', width);
-    assert.equal(await ev.page.locator('main [data-event-detail] h1').evaluate((h) => getComputedStyle(h).fontSize), size, `${width}: 설명회 상세 제목`);
-    await ev.context.close();
+    // 안내 글이 있는 일정(글과 같은 부품) · 없는 일정(센터 안 주소) 모두
+    for (const p of ['/events/aaaaaaaa-0000-4000-8000-000000000231/', '/songdo/notices/event/aaaaaaaa-0000-4000-8000-000000000235/']) {
+      const ev = await open(p, width);
+      assert.equal(await ev.page.locator('main h1').evaluate((h) => getComputedStyle(h).fontSize), size, `${width}: 설명회 상세 제목 ${p}`);
+      await ev.context.close();
+    }
     // 바로 보기 창 안 제목도 같은 크기
     await page.goto(`${BASE}/songdo/stories/`);
     await settle(page);

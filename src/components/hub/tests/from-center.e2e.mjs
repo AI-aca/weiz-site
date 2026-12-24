@@ -281,104 +281,43 @@ test('대체 주소 /admission/view/ · 다른 센터(청라)에서 들어옴 ·
   }
 });
 
-test('일정 목록 · 일정 상세(통합 점검 2 6-2): 센터에서 들어오면 입시정보와 같은 돌아가기 줄 · 목록 → 상세로 이어짐 · 머리줄 · 하단 바 · 예약 단추는 그대로 · 주소 직접 입력 · 통합에서 오면 줄 없음 (360 · 1280)', async () => {
-  const look = (page) =>
-    page.locator('main [data-from-center] a').evaluate((a) => {
-      const s = getComputedStyle(a);
-      return { font: `${s.fontSize}/${s.fontWeight}`, color: s.color, h: Math.round(a.getBoundingClientRect().height) };
-    });
+test('센터 화면에는 통합 일정표로 가는 길이 없다 · 옛 주소 /events/?center= 는 그 센터 공지사항의 설명회·간담회·행사로 · 일정 화면에는 돌아가기 줄이 없다(원장님 결정 2026-12-24) (360 · 1280)', async () => {
   for (const width of [360, 1280]) {
-    // 입시정보의 줄 모양(같은 부품)
-    const ref = await newPage(width);
-    await ref.page.goto(`${BASE}/songdo/`);
-    await ref.page.locator('[data-center-chips] a[href="/admission/"]').click();
-    await ref.page.waitForURL(`${BASE}/admission/`);
-    await expectLine(ref.page, `${width} 입시정보`);
-    const admissionLook = await look(ref.page);
-    await ref.context.close();
-
     const { page, context, errors } = await newPage(width);
-    await page.goto(`${BASE}/songdo/`);
-    await page.locator('#notice a[data-events-link]').first().click();
-    await page.waitForURL(`${BASE}/events/?center=songdo`);
-    await expectLine(page, `${width} 일정 목록`);
-    assert.deepEqual(await look(page), admissionLook, `${width}: 일정 목록 줄 모양이 입시정보 줄과 다름`);
-    const order = await page.evaluate(() => {
-      const main = document.querySelector('main');
-      return main.firstElementChild === main.querySelector('[data-from-center]');
-    });
-    assert.equal(order, true, '줄은 본문 맨 위');
-    // 머리줄은 통합 그대로, 하단 바 · 예약 단추는 바꾸지 않는다(일정 쪽은 줄만)
-    assert.equal(await page.locator('.site-header').count(), 1);
-    assert.equal(await page.locator('.site-header__cta').getAttribute('href'), '/reserve/');
-    if (width < 1024) assert.equal((await page.locator('[data-bottom-bar] .bottom-bar__item').first().innerText()).trim(), '센터 전화');
-    await page.locator('[data-event-list][data-loaded="1"]').waitFor({ timeout: 15_000 }).catch(() => undefined);
-    assert.deepEqual(await shifted(page), [], '줄이 늦게 나타나 아래를 밀었다(CLS)');
-    await shot(page, `events-from-center-${width}.png`);
-
-    // 목록 → 상세(같은 탭): 센터 일정 · 통합 일정 모두 줄이 이어진다
-    for (const id of [EV_OPEN, EV_HUB]) {
-      await page.goto(`${BASE}/events/${id}/`, { referer: `${BASE}/events/?center=songdo` });
-      await expectLine(page, `${width} 상세 ${id.slice(-3)}`);
-      assert.deepEqual(await look(page), admissionLook, `${width}: 상세 줄 모양`);
-      assert.deepEqual(await shifted(page), [], '상세: 줄이 늦게 나타나 아래를 밀었다(CLS)');
+    for (const p of ['/songdo/', '/songdo/notices/', '/songdo/stories/', '/songdo/notices/231/', '/songdo/notices/232/', '/songdo/notices/233/', '/songdo/notices/202/', '/cheongna/', '/cheongna/notices/']) {
+      await page.goto(`${BASE}${p}`);
+      await settled(page);
+      assert.deepEqual(await page.locator('a[href^="/events"]').evaluateAll((els) => els.map((a) => a.outerHTML)), [], `${width} ${p}`);
     }
-    await shot(page, `event-detail-from-center-${width}.png`);
+    // 옛 주소(즐겨찾기 · 문자로 보낸 링크): 그 센터 안에서 설명회 · 간담회 · 행사만 고른 목록 — 두 종류 칩이 켜지고 뒤로 가기에 옛 주소가 남지 않는다
+    await page.goto(`${BASE}/songdo/`);
+    await page.goto(`${BASE}/events/?center=songdo`);
+    await page.waitForURL(`${BASE}/songdo/notices/?kind=events`);
+    await page.locator('[data-list] > li').first().waitFor();
+    await settled(page);
+    const kinds = await page.locator('[data-list] > li').evaluateAll((lis) => [...new Set(lis.map((li) => li.dataset.kind))].sort());
+    assert.deepEqual(kinds, ['briefing', 'event'], `${width}: 설명회 · 간담회 · 행사만`);
+    assert.deepEqual((await page.locator('nav[aria-label="공지사항 종류"] a[aria-current="true"]').allTextContents()).map((t) => t.trim()), ['설명회 및 간담회', '행사']);
+    await shot(page, `old-events-address-${width}.png`);
+    await page.goBack();
+    await page.waitForURL(`${BASE}/songdo/`);
+    // 일정이 없는 센터(청라 — 가짜 일정은 송도 것과 공통뿐): 다른 센터(송도) 일정은 보이지 않고 모든 센터 공통 일정만(구조 점검 7번)
+    await page.goto(`${BASE}/events/?center=cheongna`);
+    await page.waitForURL(`${BASE}/cheongna/notices/?kind=events`);
+    await page.locator('[data-list] > li').first().waitFor();
+    await settled(page);
+    assert.deepEqual(await page.locator('[data-list] [data-slot="title"]').allTextContents(), ['[가짜] 5개 센터 통합 설명회 안내'], `${width}: 청라 목록에 다른 센터 일정`);
+    // 없는 센터 값은 통합 일정표 그대로
+    await page.goto(`${BASE}/events/?center=nowhere`);
+    assert.equal(new URL(page.url()).pathname, '/events/');
+    // 센터에서 온 앞 화면 주소가 있어도(남의 화면에 저장된 링크 등) 통합 일정 화면에는 줄이 없다
+    for (const p of ['/events/', `/events/${EV_OPEN}/`, `/events/${EV_HUB}/`]) {
+      await page.goto(`${BASE}${p}`, { referer: `${BASE}/songdo/` });
+      assert.equal(await line(page).count(), 0, `${width} ${p}`);
+      assert.equal(await page.locator('.site-header').count(), 1, '통합 머리');
+    }
     assert.deepEqual(errors, []);
     await context.close();
-
-    // 센터 화면에서 바로 상세로
-    const direct = await newPage(width);
-    await direct.page.goto(`${BASE}/events/${EV_OPEN}/`, { referer: `${BASE}/songdo/notices/231/` });
-    await expectLine(direct.page, `${width} 센터 글 → 상세`);
-    // 주소 직접 입력(센터 값이 붙어 있어도) · 통합에서 들어옴은 줄 없음
-    await direct.page.goto(`${BASE}/events/?center=songdo`);
-    await expectNoLine(direct.page, `${width} 일정 목록 직접 입력`);
-    await direct.page.goto(`${BASE}/events/${EV_OPEN}/`, { referer: `${BASE}/` });
-    await expectNoLine(direct.page, `${width} 통합 메인 → 상세`);
-    await direct.page.goto(`${BASE}/events/`, { referer: `${BASE}/admission/` });
-    await expectNoLine(direct.page, `${width} 입시정보 → 일정 목록`);
-    await direct.context.close();
-  }
-});
-
-test('일정 쪽 줄은 그 센터로 고른 목록에서만 이어짐(PR #279 채점 권고 1): 머리 메뉴로 연 전체 일정 · 다른 센터 칩 · 그 목록에서 연 상세는 줄 없음 (360 · 1280)', async () => {
-  for (const width of [360, 1280]) {
-    const fromSongdo = async () => {
-      const p = await newPage(width);
-      await p.page.goto(`${BASE}/songdo/`);
-      await p.page.locator('#notice a[data-events-link]').first().click();
-      await p.page.waitForURL(`${BASE}/events/?center=songdo`);
-      await expectLine(p.page, `${width} 센터 → 일정 목록`);
-      return p;
-    };
-    // 머리 메뉴 [설명회·간담회·행사 일정] → 전체 목록(1280 은 실제 누름, 360 은 메뉴 펼침 대신 같은 앞 화면 주소로 연다)
-    const a = await fromSongdo();
-    if (width >= 1024) {
-      await a.page.locator('.site-header__desk a[href="/events/"]').click();
-      await a.page.waitForURL(`${BASE}/events/`);
-    } else {
-      await a.page.goto(`${BASE}/events/`, { referer: `${BASE}/events/?center=songdo` });
-    }
-    await expectNoLine(a.page, `${width} 머리 메뉴 → 전체 일정`);
-    // 그 전체 목록에서 연 상세도 줄 없음
-    await a.page.goto(`${BASE}/events/${EV_OPEN}/`, { referer: `${BASE}/events/` });
-    await expectNoLine(a.page, `${width} 전체 일정 → 상세`);
-    assert.deepEqual(a.errors, []);
-    await a.context.close();
-    // 다른 센터 칩 → 그 센터 목록 · 그 목록에서 연 상세는 줄 없음(줄이 처음 센터를 가리키지 않게)
-    const b = await fromSongdo();
-    await b.page.locator('[data-center-filter="cheongna"]').click();
-    await b.page.waitForURL(`${BASE}/events/?center=cheongna`);
-    await expectNoLine(b.page, `${width} 다른 센터 칩`);
-    await b.page.goto(`${BASE}/events/${EV_HUB}/`, { referer: `${BASE}/events/?center=cheongna` });
-    await expectNoLine(b.page, `${width} 다른 센터 목록 → 상세`);
-    await b.context.close();
-    // 전체 목록에서 연 상세(같은 탭에서 바로): 센터 목록을 거쳤어도 줄 없음
-    const c = await fromSongdo();
-    await c.page.goto(`${BASE}/events/${EV_OPEN}/`, { referer: `${BASE}/events/` });
-    await expectNoLine(c.page, `${width} 센터 목록 뒤 전체 목록 주소 → 상세`);
-    await c.context.close();
   }
 });
 
@@ -552,26 +491,22 @@ test('앞 화면 주소를 보내지 않는 브라우저(앱 안 브라우저): 
   }
 });
 
-test('앞 화면 주소 없음(앱 안 브라우저): 센터의 일정 목록 · 합격 실적 링크를 누르면 그 화면에도 돌아가기 줄 · 다른 센터 칩으로 바꾸면 · 주소 직접 입력은 없음 (360 · 1280, 1223b L7)', async () => {
+test('앞 화면 주소 없음(앱 안 브라우저): 센터의 합격 실적 링크를 누르면 그 화면에도 돌아가기 줄 · 다른 센터 칩으로 바꾸면 · 주소 직접 입력은 없음 (360 · 1280, 1223b L7)', async () => {
   for (const width of [360, 1280]) {
     const { page, context, errors } = await newPage(width, { noReferrer: true });
     await page.goto(`${BASE}/songdo/`);
-    await page.locator('#notice a[data-events-link]').first().click();
-    await page.waitForURL(`${BASE}/events/?center=songdo`);
-    assert.equal(await page.evaluate(() => document.referrer), '', '시험 전제: 앞 화면 주소가 비어 있음');
-    await expectLine(page, `${width} 센터 → 일정 목록(주소 없음)`);
-    assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz-from-center-hint')), null, '누름 기록은 한 번 읽고 지움');
-    await page.locator('[data-center-filter="cheongna"]').click();
-    await page.waitForURL(`${BASE}/events/?center=cheongna`);
-    await expectNoLine(page, `${width} 다른 센터 칩(주소 없음)`);
-    await page.goto(`${BASE}/songdo/`);
     await page.locator('a.board__more[href="/results/?center=songdo"]').click();
     await page.waitForURL(`${BASE}/results/?center=songdo`);
+    assert.equal(await page.evaluate(() => document.referrer), '', '시험 전제: 앞 화면 주소가 비어 있음');
     await expectLine(page, `${width} 센터 → 합격 실적(주소 없음)`);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz-from-center-hint')), null, '누름 기록은 한 번 읽고 지움');
     await page.reload();
     await expectLine(page, `${width} 합격 실적 새로 고침(주소 없음)`);
-    await page.goto(`${BASE}/events/?center=songdo`);
-    await expectNoLine(page, `${width} 일정 목록 직접 입력(주소 없음)`);
+    await page.locator('a[data-scope-link="cheongna"]').click();
+    await page.waitForURL(`${BASE}/results/?center=cheongna`);
+    await expectNoLine(page, `${width} 다른 센터 칩(주소 없음)`);
+    await page.goto(`${BASE}/results/?center=songdo`);
+    await expectNoLine(page, `${width} 합격 실적 직접 입력(주소 없음)`);
     assert.deepEqual(errors, []);
     await context.close();
   }
@@ -598,7 +533,7 @@ test('앞 화면 주소 없음: 바로 보기 창으로 열었다 닫은 누름�
   await context.close();
 });
 
-test('합격 실적(방문자 점검 1220 나-3): 센터의 실적 전체 보기 → /results/?center=그 센터 에 일정 목록과 같은 돌아가기 줄 · 같은 모양 · CLS 0 · 다른 센터 칩 · 전체 · 통합 메뉴 · 주소 직접 입력은 줄 없음 · 입시정보 쪽은 그대로 (360 · 1280)', async () => {
+test('합격 실적(방문자 점검 1220 나-3): 센터의 실적 전체 보기 → /results/?center=그 센터 에 입시정보와 같은 돌아가기 줄 · 같은 모양 · CLS 0 · 다른 센터 칩 · 전체 · 통합 메뉴 · 주소 직접 입력은 줄 없음 · 입시정보 쪽은 그대로 (360 · 1280)', async () => {
   const look = (page) =>
     page.locator('main [data-from-center] a').evaluate((a) => {
       const s = getComputedStyle(a);
@@ -606,9 +541,9 @@ test('합격 실적(방문자 점검 1220 나-3): 센터의 실적 전체 보기
     });
   for (const width of [360, 1280]) {
     const ref = await newPage(width);
-    await ref.page.goto(`${BASE}/events/?center=songdo`, { referer: `${BASE}/songdo/` });
-    await expectLine(ref.page, `${width} 일정 목록`);
-    const eventsLook = await look(ref.page);
+    await ref.page.goto(`${BASE}/admission/`, { referer: `${BASE}/songdo/` });
+    await expectLine(ref.page, `${width} 입시정보`);
+    const admissionLook = await look(ref.page);
     await ref.context.close();
 
     const { page, context, errors } = await newPage(width);
@@ -616,11 +551,11 @@ test('합격 실적(방문자 점검 1220 나-3): 센터의 실적 전체 보기
     await page.locator('a.board__more[href="/results/?center=songdo"]').click();
     await page.waitForURL(`${BASE}/results/?center=songdo`);
     await expectLine(page, `${width} 실적 전체 보기 → 합격 실적`);
-    assert.deepEqual(await look(page), eventsLook, `${width}: 합격 실적 줄 모양이 일정 목록 줄과 다름`);
+    assert.deepEqual(await look(page), admissionLook, `${width}: 합격 실적 줄 모양이 입시정보 줄과 다름`);
     assert.equal(await page.evaluate(() => document.querySelector('main').firstElementChild === document.querySelector('main [data-from-center]')), true, '줄은 본문 맨 위');
     assert.ok((await lineLink(page).boundingBox()).height >= 44, '줄 누름 자리 44px');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}: 가로 넘침`);
-    // 머리줄 · 예약 단추는 통합 그대로(일정 쪽처럼 줄만)
+    // 머리줄 · 예약 단추는 통합 그대로(줄만)
     assert.equal(await page.locator('.site-header__cta').getAttribute('href'), '/reserve/');
     assert.deepEqual(await shifted(page), [], '줄이 늦게 나타나 아래를 밀었다(CLS)');
     await shot(page, `results-from-center-${width}.png`);

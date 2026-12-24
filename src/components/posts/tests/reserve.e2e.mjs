@@ -20,7 +20,7 @@ import { STALL_WAIT_MS, idle, stallSafe, LISTS_SETTLED } from '../../../../scrip
 import { axDescription } from '../../../../scripts/lib/ax-description.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
-import { EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_HOURS_MON_CLOSED, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
+import { EV_BARE, EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_HOURS_MON_CLOSED, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
 import { inspectFormGaps } from '../../../../scripts/verify.mjs';
 import { RECENT_SUBMIT_KEY, submitKey } from '../../../lib/booking-more.ts';
 
@@ -195,7 +195,7 @@ test('가짜 DB: anon 은 events 를 칸별로만 — 빈 끼워 넣기 · * · 
 });
 
 /** 최신 조회 요청(글 목록) 가운데 마지막 것 */
-const lastPostsRequest = (requests) => [...requests].reverse().find((u) => /^GET .*\/rest\/v1\/posts\?/.test(u)) ?? '';
+const lastPostsRequest = (requests) => [...requests].reverse().find((u) => /^GET .*\/rest\/v1\/posts\?/.test(u) && !/[?&]select=event_id&/.test(u)) ?? ''; // 안내 글 없는 일정을 찾는 조회(select=event_id)는 목록 조회가 아님
 
 test('공지 종류 고르기: 실제 있는 종류만 칩 · 5종 모두 고르면 그 종류만(빌드 목록 · 최신 조회 모두) · 360 · 768 · 1280', async () => {
   for (const width of [360, 768, 1280]) {
@@ -212,7 +212,7 @@ test('공지 종류 고르기: 실제 있는 종류만 칩 · 5종 모두 고르
     await page.waitForURL(/\?kind=briefing$/);
     await settle(page);
     const titles = await page.locator('[data-list] [data-slot="title"]').allTextContents();
-    assert.deepEqual(titles.sort(), ['[가짜] 5개 센터 통합 설명회 안내', '[가짜] 마감된 설명회 안내', '[가짜] 중등 학부모 간담회 안내'].sort(), '짝 일정 설명회 · 간담회 모두');
+    assert.deepEqual(titles.sort(), ['[가짜] 5개 센터 통합 설명회 안내', '[가짜] 마감된 설명회 안내', '[가짜] 안내 글 없는 설명회', '[가짜] 중등 학부모 간담회 안내'].sort(), '짝 일정 설명회 · 간담회 모두 · 안내 글 없는 일정도');
     assert.equal(await chips.filter({ hasText: /^설명회 및 간담회$/ }).getAttribute('aria-current'), 'true');
     // 최신 조회는 짝 일정을 끼워 넣기로 끌어와 거른다(ek.kind=in.(briefing,meeting) + ek=not.is.null — 일정 id 를 늘어놓지 않음).
     // 끼워 넣기에는 칸(id)을 적는다: 운영 anon 은 events 를 칸별로만 읽어 빈 events() 는 401 42501(2026-12-14 운영 확인)
@@ -234,7 +234,8 @@ test('공지 종류 고르기: 실제 있는 종류만 칩 · 5종 모두 고르
   const all = await open('/songdo/notices/', 360);
   await settle(all.page);
   const full = await all.page.locator('[data-list] > li').evaluateAll((lis) => lis.map((li) => [li.dataset.kind, li.querySelector('[data-slot="title"]').textContent]));
-  assert.ok(full.length >= 15 && full.length <= 20, `전체 ${full.length}건(한 쪽)`);
+  // 한 쪽 20건 + 안내 글 없는 일정 카드 1장(글 쪽 수에 들지 않고 끼움 — src/lib/event-cards.ts)
+  assert.ok(full.length >= 15 && full.length <= 21, `전체 ${full.length}건(한 쪽)`);
   for (const key of KIND_KEYS) {
     const want = full.filter(([k]) => k === key).map(([, t]) => t).sort();
     assert.ok(want.length > 0, `가짜 자료에 ${key} 글이 있어야 함`);
@@ -252,7 +253,7 @@ test('공지 종류 고르기: 실제 있는 종류만 칩 · 5종 모두 고르
   await all.context.close();
   // 예전 주소 ?kind=event 는 지금 "행사"로 열린다(깨지지 않음) · 예전 간담회 주소 ?kind=meeting 은 설명회 및 간담회(briefing)로 열린다(하위 호환, 최신 조회 뒤까지)
   for (const [kind, chip, label, want] of [
-    ['meeting', 'briefing', '설명회 및 간담회', ['[가짜] 5개 센터 통합 설명회 안내', '[가짜] 마감된 설명회 안내', '[가짜] 중등 학부모 간담회 안내']],
+    ['meeting', 'briefing', '설명회 및 간담회', ['[가짜] 5개 센터 통합 설명회 안내', '[가짜] 마감된 설명회 안내', '[가짜] 안내 글 없는 설명회', '[가짜] 중등 학부모 간담회 안내']],
     ['event', 'event', '행사', ['[가짜] 지난 행사 안내']],
   ]) {
     const k = await open(`/songdo/notices/?kind=${kind}`, 360);
@@ -295,8 +296,10 @@ test('채점 #135 E · 종류 거르기 주소 길이: 공개 일정이 300개�
       const url = req.replace(/^GET /, '');
       (lengths[kind] ??= []).push(url.length);
       assert.ok(url.length < 1200, `${label} ${kind}: 주소 ${url.length}자`);
-      // 거른 결과는 일정이 늘어도 같다(짝 글이 없는 일정은 목록을 바꾸지 않음)
-      const titles = await page.locator('[data-list] [data-slot="title"]').allTextContents();
+      // 안내 글 없는 일정을 찾는 조회까지 모든 글 조회 주소가 짧다(일정 id 를 늘어놓지 않음)
+      for (const r of requests.filter((u) => u.includes('/rest/v1/posts?'))) assert.ok(r.length < 1200, `${label} ${kind}: 글 조회 주소 ${r.length}자`);
+      // 거른 글은 일정이 늘어도 같다(안내 글 없는 일정은 카드로 더해질 뿐 — 그 카드는 빼고 견줌)
+      const titles = await page.locator('[data-list] > li:not(:has(a[href*="/notices/event/"])) [data-slot="title"]').allTextContents();
       assert.ok(titles.length > 0);
       if (label === '기본') seen[kind] = titles;
       else assert.deepEqual(titles, seen[kind], kind);
@@ -658,8 +661,8 @@ test('창 안 예약: 통합 설명회는 통합 화면에서 센터를 고른�
   assert.equal(r.posts[0].body.center_id, 'cheongna');
   // 까닭은 세 예약 화면과 같은 첫 문장, 끝말만 창에 맞게(채점 #269 W2 — lib/booking eventRejectInPost)
   assert.equal(await r.page.locator('dialog.pmodal [data-submit-reason]').textContent(), '고른 설명회·간담회·행사는 신청이 마감되었습니다. 다른 일정은 설명회·간담회·행사 일정 보기 →에서 확인해 주세요.');
-  // 끝말의 "설명회·간담회·행사 일정 보기 →"는 실제 링크 — 통합 일정이라도 고른 센터(청라)로 거른 목록(화면 통일 점검 1219 가3)
-  assert.equal(await r.page.locator('dialog.pmodal [data-submit-reason] a').getAttribute('href'), '/events/?center=cheongna');
+  // 끝말의 "설명회·간담회·행사 일정 보기 →"는 실제 링크 — 통합 화면이라 통합 일정표(화면 통일 점검 1219 가3 · 원장님 결정 2026-12-24)
+  assert.equal(await r.page.locator('dialog.pmodal [data-submit-reason] a').getAttribute('href'), '/events/');
   await shot(r.page, 'reserve-rejected-360.png');
   assert.deepEqual(r.errors, []);
   await r.context.close();
@@ -678,8 +681,8 @@ test('창 안 예약: 통합 설명회는 통합 화면에서 센터를 고른�
     await reserveReady(r.page);
     assert.equal(await r.page.locator('dialog.pmodal .bf-form').count(), 0);
     assert.match(await r.page.locator('dialog.pmodal .pmr__closed').textContent(), /지금 신청할 수 없습니다/);
-    assert.match(await r.page.locator('dialog.pmodal .pmr__more').textContent(), /설명회·간담회·행사 일정 보기/);
-    assert.equal(await r.page.locator('dialog.pmodal .pmr__more').getAttribute('href'), '/events/?center=songdo', '송도 일정 → 송도로 거른 일정 목록(다듬기 7차 3-4)');
+    assert.match(await r.page.locator('dialog.pmodal .pmr__more').textContent(), /공지사항 전체 보기/);
+    assert.equal(await r.page.locator('dialog.pmodal .pmr__more').getAttribute('href'), '/songdo/notices/', '센터 화면 위 창 → 그 센터 공지사항(원장님 결정 2026-12-24)');
     await r.context.close();
   }
 });
@@ -730,12 +733,12 @@ test('설명회 일정(/events/ · 통합 메인): 카드 + 상태 · 마감일 
     await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: STALL_WAIT_MS });
     const cards = page.locator('#events .events__card');
     const states = await cards.locator('.events__state').allTextContents();
-    assert.equal(states.length, 3, '다가오는 일정 3개(지난 일정 제외)');
+    assert.equal(states.length, 4, '다가오는 일정 4개(지난 일정 제외)');
     // 일정(2099년)이 올해가 아니라 마감 날짜에 해를 붙인다(화면 통일 B-4)
     assert.match(states[0], /^신청\s받는\s중\s·\s2099년\s5월\s13일/);
     assert.equal(states[1], '신청 마감');
     assert.equal(states[2], '신청 받는 중');
-    assert.deepEqual(await cards.locator('.events__kind').allTextContents(), ['간담회', '설명회', '설명회']);
+    assert.deepEqual(await cards.locator('.events__kind').allTextContents(), ['간담회', '설명회', '설명회', '설명회']);
     assert.equal(await cards.nth(1).locator('.events__reserve').isVisible(), false, '마감은 단추 없음');
     assert.equal(await noHScroll(page), true);
     await axe(page, `설명회 카드 ${width}`);
@@ -743,10 +746,12 @@ test('설명회 일정(/events/ · 통합 메인): 카드 + 상태 · 마감일 
 
     // 카드 → 같은 화면 위 창에 상세(정적 상세 주소)
     await cards.first().locator('.events__item').click();
-    await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-event-detail]')?.dataset.evReady === '1');
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]')?.dataset.evReady === '1');
     assert.equal(new URL(page.url()).pathname, `/events/${EV_OPEN}/`);
-    assert.equal(await page.locator('dialog.pmodal #pmodal-title').textContent(), '[가짜] 중등 학부모 간담회');
-    assert.equal(await page.locator('[id="event"]').count(), 1, '상세 id 가 겹치지 않음');
+    assert.equal(await page.locator('dialog.pmodal #pmodal-title').textContent(), '[가짜] 중등 학부모 간담회 안내');
+    // 통합 일정표에서 누르면 어느 센터 일정인지 제목 위에 보인다(원장님 지시 2026-12-24)
+    assert.equal((await page.locator('dialog.pmodal .post__owner').textContent()).trim(), '송도센터');
+    assert.equal(await page.evaluate(() => { const ids = [...document.querySelectorAll('[id]')].map((e) => e.id); return ids.filter((id, i) => ids.indexOf(id) !== i).join(); }), '', 'id 가 겹치지 않음');
     await axe(page, `설명회 상세 창 ${width}`);
     await shot(page, `events-modal-${width}.png`);
     await page.locator('dialog.pmodal .post-ev__btn').click();
@@ -754,8 +759,8 @@ test('설명회 일정(/events/ · 통합 메인): 카드 + 상태 · 마감일 
     assert.equal(await page.locator('dialog.pmodal #pmodal-title').textContent(), '참석 예약');
     await shot(page, `events-modal-reserve-${width}.png`);
     await page.goBack();
-    await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-event-detail]'));
-    await page.locator('dialog.pmodal .detail__back a').click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+    await page.locator('dialog.pmodal .post__back a').click();
     await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
     assert.equal(new URL(page.url()).pathname, '/events/');
 
@@ -989,19 +994,75 @@ test('채점 #110 경미 1: 기록(history.state)에 창으로 열 수 없는 �
   await context.close();
 });
 
-test('창 안 설명회 상세의 "안내 글 보기"는 같은 창에서 안내 글로(주소 바꿔 끼움 · 뒤로 가기 한 번이면 목록)', async () => {
-  const { page, errors, context } = await open('/events/', 1280);
-  await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: STALL_WAIT_MS });
-  await page.locator('#events .events__card').first().locator('.events__item').click();
-  await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-event-detail]'));
-  assert.ok((await page.locator('dialog.pmodal [data-event-detail]').evaluate((a) => parseFloat(getComputedStyle(a).paddingTop))) >= 24, '창 안 상세 위 여백');
-  await page.locator('dialog.pmodal [data-notice-link]').click();
-  await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
-  assert.equal(new URL(page.url()).pathname, '/songdo/notices/231/');
-  await page.goBack();
-  await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
-  assert.equal(new URL(page.url()).pathname, '/events/');
-  assert.deepEqual(errors, []);
+test('바로 보기 창의 일정(원장님 지시 2026-12-24): 상자 바로 아래에 안내 글 본문이 이어짐 · "안내 글 보기" 없음 · 센터 목록과 통합 일정표에서 연 창의 본문이 같음 · 뒤로 가기 한 번이면 목록 (360 · 1280)', async () => {
+  for (const width of [360, 1280]) {
+    const bodies = [];
+    for (const [from, link] of [['/events/', '#events .events__card .events__item'], ['/songdo/notices/', '[data-list] a[href="/songdo/notices/231/"]']]) {
+      const { page, errors, context } = await open(from, width);
+      await settle(page);
+      if (from === '/events/') await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: STALL_WAIT_MS });
+      await page.locator(link).first().click();
+      await page.waitForFunction(() => document.querySelector('dialog.pmodal article')?.dataset.evReady === '1');
+      const m = await page.locator('dialog.pmodal').evaluate((d) => {
+        const body = d.querySelector('[data-f="body"]');
+        return { first: body.firstElementChild?.dataset.ev, next: body.children[1]?.tagName, h2: [...body.querySelectorAll('h2')].map((h) => h.textContent), html: body.innerHTML, old: d.textContent.includes('안내 글 보기') };
+      });
+      const at = `${from} ${width}`;
+      assert.equal(m.first, 'box', `${at}: 맨 위는 일정 상자`);
+      assert.equal(m.next, 'P', `${at}: 상자 바로 다음이 안내 글 본문`);
+      assert.deepEqual(m.h2, ['다루는 내용'], at);
+      assert.equal(m.old, false, `${at}: "안내 글 보기"가 남음`);
+      bodies.push(m.html);
+      await page.goBack();
+      await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+      assert.equal(new URL(page.url()).pathname, from);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+    assert.equal(bodies[0], bodies[1], `${width}: 두 길에서 연 창의 내용이 다름`);
+  }
+});
+
+test('안내 글 없는 일정: 센터 공지사항 목록 · 센터 메인에 카드(행사 날짜 · 신청 상태)로 보이고 누르면 센터 화면 위 창에 상자 · 창 안 예약 · 통합 일정은 "공통" · 그 창의 링크도 센터 안 (360 · 1280)', async () => {
+  for (const width of [360, 1280]) {
+    for (const from of ['/songdo/notices/', '/songdo/']) {
+      const at = `${from} ${width}`;
+      const { page, errors, context, denied } = await open(from, width);
+      await settle(page);
+      if (from === '/songdo/') {
+        await page.locator('#notice').scrollIntoViewIfNeeded();
+        await page.waitForFunction(() => document.querySelector('#notice')?.dataset.loaded === 'ok', undefined, { timeout: STALL_WAIT_MS });
+      }
+      const li = card(page, '[가짜] 안내 글 없는 설명회');
+      assert.equal(await li.count(), 1, `${at}: 카드`);
+      const text = (await li.textContent()).replace(/\s+/g, ' ');
+      assert.match(text, /2099년 8월 20일/, `${at}: 행사 날짜`);
+      assert.match(text, /신청 받는 중/, `${at}: 신청 상태`);
+      await li.locator(`a[href="/songdo/notices/event/${EV_BARE}/"]`).first().click();
+      await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-event-detail]')?.dataset.evReady === '1');
+      assert.equal(await page.locator('dialog.pmodal #pmodal-title').textContent(), '[가짜] 안내 글 없는 설명회');
+      assert.equal(await page.locator('dialog.pmodal [data-f="body"]').textContent(), '[가짜] 일정에 적어 둔 설명 문장입니다.');
+      assert.equal(await page.locator('a[href^="/events/"]').count(), 0, `${at}: 통합 일정표 링크`);
+      await axe(page, `안내 글 없는 일정 창 ${at}`);
+      await shot(page, `event-only-modal-${from === '/songdo/' ? 'main' : 'list'}-${width}.png`);
+      await page.locator('dialog.pmodal .post-ev__btn').click();
+      await reserveReady(page);
+      assert.match(await page.locator('dialog.pmodal .pmr__lead').textContent(), /송도센터로 예약됩니다/);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(denied, []);
+      await context.close();
+    }
+  }
+  // 통합 글(모든 센터 공통)을 센터 화면 위 창에서: 마감 뒤에도 "다른 일정" 링크는 그 센터 공지사항
+  const data = { ...DATA, events: DATA.events.map((e) => (e.id === EV_HUB ? { ...e, is_closed: true } : e)) };
+  const { page, context } = await open('/songdo/notices/', 360, { data });
+  await settle(page);
+  const hub = card(page, '[가짜] 5개 센터 통합 설명회 안내');
+  assert.match((await hub.textContent()) ?? '', /공통/, '센터 목록에 섞인 통합 설명회는 "공통"');
+  await hub.locator('a[href="/notices/234/"]').first().click();
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]')?.dataset.evReady === '1');
+  assert.equal(await page.locator('dialog.pmodal [data-ev="end"] a').getAttribute('href'), '/songdo/notices/');
+  assert.equal(await page.locator('a[href^="/events/"]').count(), 0);
   await context.close();
 });
 
@@ -1304,8 +1365,8 @@ test('재원생 대상 배지: /reserve/ · 통합 메인 · 센터 페이지 �
     {
       const { page, context } = await open(`/events/${EV_HUB}/`, width);
       // 브라우저 다시 판정이 일정 상자를 새로 그린 뒤에 잰다(그리는 사이 옛 칸을 재면 떨어진 칸이라 모양이 빈 값)
-      await page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
-      seen.detail = await look(page.locator('#event .post-ev__enrolled').first());
+      await page.locator('[data-post-article][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
+      seen.detail = await look(page.locator('main .post-ev__enrolled').first());
       await context.close();
     }
     {
@@ -1452,10 +1513,12 @@ test('예약 다섯 곳 · 같은 가짜 거절(마감 · 정원 · 정기 휴�
       assert.ok(reason.startsWith(CLOSED_LEAD), `${where} 마감: ${reason}${fiveWhy(five)}`);
       assert.doesNotMatch(reason, /설명회 목록/, `${where}: 화면에 없는 이름 "설명회 목록"을 쓰지 않음`);
       if (isWindow) {
-        assert.equal(reason, `${CLOSED_LEAD} 다른 일정은 설명회·간담회·행사 일정 보기 →에서 확인해 주세요.`, where);
+        // 센터 화면 위 창은 그 센터 공지사항, 통합 화면 위 창은 통합 일정표(원장님 결정 2026-12-24)
+        const [label, href] = place.key === 'post' ? ['공지사항 전체 보기 →', '/songdo/notices/'] : ['설명회·간담회·행사 일정 보기 →', '/events/'];
+        assert.equal(reason, `${CLOSED_LEAD} 다른 일정은 ${label}에서 확인해 주세요.`, where);
         const link = form.locator('[data-submit-reason] a');
-        assert.equal(await link.textContent(), '설명회·간담회·행사 일정 보기 →', where);
-        assert.equal(await link.getAttribute('href'), '/events/?center=songdo', `${where}: 센터가 정해져 있으면 ?center=`);
+        assert.equal(await link.textContent(), label, where);
+        assert.equal(await link.getAttribute('href'), href, where);
       } else {
         assert.equal(reason, `${CLOSED_LEAD} 목록을 새로 불러왔으니 다른 일정을 고르시거나 진단 테스트 · 상담으로 예약해 주세요.`, where);
       }

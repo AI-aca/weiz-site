@@ -26,6 +26,7 @@ import {
   CONCEPT_POSTS,
   EV_CLOSED,
   EV_HUB,
+  EV_BARE,
   EV_OPEN,
   EV_PAST,
   EVENT_POSTS,
@@ -169,6 +170,9 @@ test('센터 공지 목록: 통합 공지 포함, 고정 먼저', async () => {
   // 송도 공지 2(201 · 202) + 통합 공지 1(203) + 학급개설안내 틀 시험 글 3(211~213) + 소식지 틀 시험 글 4(221~224)
   // + 설명회·간담회 안내 글 4(송도 231~233 + 통합 234) + 낱말로 사진을 고르는 일반 공지 1(209) + 일반 공지 틀 시험 글(261 …, 발행일이 가장 앞이라 맨 뒤)
   const noticeFacts = FACTS_POSTS.filter((p) => p.type === 'notice').length;
+  // 안내 글 없는 일정(235)은 고정 글 바로 뒤에 카드로 — 이것을 빼고 나머지 차례를 본다(원장님 결정 2026-12-24)
+  assert.ok(rows[1].includes('[가짜] 안내 글 없는 설명회') && /2099년\s8월\s20일/.test(rows[1]), rows[1]);
+  rows.splice(1, 1);
   assert.equal(rows.length, 3 + CLASS_POSTS.length + NL_POSTS.length + EVENT_POSTS.length + 1 + noticeFacts);
   assert.ok(rows.slice(3, 3 + CLASS_POSTS.length).every((r) => r.includes('[가짜] 학급개설안내')), '틀 글도 목록 줄이 깨지지 않음');
   const nlEnd = 3 + CLASS_POSTS.length + NL_POSTS.length;
@@ -1862,7 +1866,7 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
         assert.deepEqual(m.facts.map((f) => f.split('=')[0]), ['일시', '장소'], '대상이 비면 줄을 뺀다');
         assert.equal(m.btnHref, null, '예약 버튼 없음');
         assert.match(m.note, /신청이 마감되었습니다/);
-        assert.equal(m.endHref, '/events/?center=songdo', '송도 일정 → 송도로 거른 일정 목록(다듬기 7차 3-4)');
+        assert.equal(m.endHref, '/songdo/notices/', '센터 화면 → 그 센터 공지사항 목록(원장님 결정 2026-12-24)');
         assert.deepEqual(m.h2, [], '다루는 내용 0개면 제목도 없음');
         assert.equal(m.ended, false);
       } else if (no === 233) {
@@ -1870,9 +1874,9 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
         assert.equal(m.kind, '행사');
         assert.equal(m.stateText, '끝난 행사입니다');
         assert.equal(m.btnHref, null);
-        assert.equal(m.note, '이 행사는 끝났습니다. 다음 설명회·간담회·행사 일정은 일정 목록에서 보실 수 있습니다.');
-        assert.equal(m.endHref, '/events/?center=songdo');
-        assert.match(m.endText, /설명회·간담회·행사 일정 보기/);
+        assert.equal(m.note, '이 행사는 끝났습니다. 다음 설명회·간담회·행사는 공지사항에서 보실 수 있습니다.');
+        assert.equal(m.endHref, '/songdo/notices/');
+        assert.match(m.endText, /공지사항 전체 보기/);
         assert.equal(m.ended, true, '글 머리에 끝남 표시');
       } else {
         assert.equal(m.state, 'open');
@@ -1957,7 +1961,7 @@ test('설명회·간담회 안내 글: 정적 글도 브라우저에서 다시 �
   let m = await evMetrics(a.page);
   assert.equal(m.state, 'closed');
   assert.equal(m.btnHref, null);
-  assert.equal(m.endHref, '/events/?center=songdo');
+  assert.equal(m.endHref, '/songdo/notices/');
   await a.page.screenshot({ path: path.join(SHOTS, 'event-open-rejudged-closed-360.png'), fullPage: true });
   await a.context.close();
   // 빌드 때 신청 중 → 브라우저: 끝난 행사(일정이 지남 — 끝 시각이 지난 날)
@@ -1981,9 +1985,9 @@ test('설명회·간담회 안내 글: 정적 글도 브라우저에서 다시 �
   m = await evMetrics(d.page);
   assert.equal(m.state, 'closed');
   assert.equal(m.stateText, '공개 끝남');
-  assert.equal(m.note, '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 보실 수 있습니다.');
+  assert.equal(m.note, '공개가 끝난 일정입니다. 다른 설명회·간담회·행사는 공지사항에서 보실 수 있습니다.');
   assert.equal(m.btnHref, null, '공개가 끝난 일정에 참석 예약 단추가 남음');
-  assert.equal(m.endHref, '/events/?center=songdo', '공개 끝남도 빌드 때 일정의 센터로 거른 목록');
+  assert.equal(m.endHref, '/songdo/notices/', '공개 끝남도 그 센터 공지사항 목록');
   assert.equal(m.ctaHidden, true);
   assert.ok(m.facts.some((f) => f.startsWith('일시=')), '일시 줄은 그대로');
   await d.page.screenshot({ path: path.join(SHOTS, 'event-gone-360.png'), fullPage: true });
@@ -2024,6 +2028,10 @@ async function openEv(pathname, { time = null, events = 'ok', width = 360, init 
 const BEFORE_APPLY_END = '2099-05-10T00:00:00Z';
 const AFTER_APPLY_END = '2099-05-14T00:00:00Z';
 const AFTER_EVENT_END = '2099-05-16T00:00:00Z';
+// 안내 글 없는 가짜 일정 235: 신청 마감 2099-08-18 23:59(한국) · 시작 08-20 14:00 · 끝 시각 없음
+const BARE_BEFORE = '2099-08-01T00:00:00Z';
+const BARE_CLOSED = '2099-08-19T00:00:00Z';
+const BARE_ENDED = '2099-08-22T00:00:00Z';
 
 test('설명회·간담회 안내 글: 다시 읽기 실패(네트워크 · 500)면 빌드 때 일정으로 지금 시각에 다시 판정 · 시계를 바꿔 신청 받는 중 → 마감 → 끝남', async () => {
   for (const events of ['abort', '500']) {
@@ -2038,7 +2046,7 @@ test('설명회·간담회 안내 글: 다시 읽기 실패(네트워크 · 500)
       const label = `${events} ${time}`;
       assert.equal(m.state, state, label);
       assert.equal(m.btnHref !== null, state === 'open', `${label}: 참석 예약 단추`);
-      assert.equal(m.endHref === '/events/?center=songdo', state !== 'open', `${label}: 아래 칸`);
+      assert.equal(m.endHref === '/songdo/notices/', state !== 'open', `${label}: 아래 칸`);
       assert.equal(m.ended, state === 'past', `${label}: 끝남 표시`);
       assert.deepEqual(errors, [], label);
       if (events === 'abort' && state === 'closed') await page.screenshot({ path: path.join(SHOTS, 'event-fail-closed-360.png'), fullPage: true });
@@ -2084,7 +2092,7 @@ test('통합 안내 글 /notices/234/: 다시 읽기 실패(네트워크 · 500)
 });
 
 test('설명회·간담회 안내 글: 일정 다시 읽기는 첫 그리기 뒤(supabase 조각 · events 조회가 FCP 전에 시작하지 않음, 채점 stage5 재작업 0)', async () => {
-  for (const p of ['/songdo/notices/231/', '/notices/234/', `/events/${EV_OPEN}/`]) {
+  for (const p of ['/songdo/notices/231/', '/notices/234/', `/events/${EV_OPEN}/`, `/events/${EV_BARE}/`]) {
     const { page, context } = await openEv(p);
     await page.locator('[data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
     const t = await page.evaluate(() => {
@@ -2113,46 +2121,86 @@ test('통합 안내 글(통합 설명회): 5개 센터 공지사항 목록에 �
   }
 });
 
-test('설명회 상세(/events/{id}/): 정원 없음 · 안내 글 링크 · 브라우저 다시 판정', async () => {
+test('설명회 상세(/events/{id}/): 어느 센터 일정인지 · 일정 상자 바로 아래 안내 글 본문 · "안내 글 보기" 없음 · 정원 없음 · 브라우저 다시 판정(원장님 지시 2026-12-24)', async () => {
+  // 안내 글 화면(/songdo/notices/231/)과 같은 부품 — 본문 칸이 똑같다(통합 화면이라 "다른 일정" 링크만 다름, 신청 받는 중에는 그 링크가 없음)
+  const n = await open('/songdo/notices/231/', 360);
+  await evReady(n.page);
+  const noticeBody = await n.page.locator('[data-f="body"]').innerHTML();
+  await n.context.close();
   const a = await open(`/events/${EV_OPEN}/`, 360);
-  await a.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
-  assert.equal(await a.page.locator('[data-f="owner"]').textContent(), '송도센터 · 간담회');
-  // 일정 정보는 글 안 일정 상자와 같은 부품(post-event.ts eventBoxNode, 화면 통일 가2)
-  assert.match(await a.page.locator('#event .post-ev__state').textContent(), /^신청\s받는\s중\s·\s2099년\s5월\s13일\u2060\([월화수목금토일]\)\s마감$/);
-  assert.match(await a.page.locator('#event .post-ev__when').textContent(), /^2099년\s5월\s15일\u2060\([월화수목금토일]\) 10:30\u2060–\u206012:00$/);
-  assert.equal(await a.page.locator('#event .post-ev__facts > div', { has: a.page.locator('dt', { hasText: '대상' }) }).locator('dd').textContent(), '[가짜] 중1~중2 학부모');
-  assert.equal(await a.page.locator('[data-notice-link]').getAttribute('href'), '/songdo/notices/231/');
+  assert.equal(await a.page.locator('main h1').textContent(), '[가짜] 중등 학부모 간담회 안내');
+  await evReady(a.page);
+  assert.equal((await a.page.locator('main .post__owner').textContent()).trim(), '송도센터', '제목 위에 센터 이름');
+  assert.equal(await a.page.locator('[data-f="body"]').innerHTML(), noticeBody, '일정 화면의 본문(상자 + 안내 글)이 안내 글 화면과 다름');
+  const m = await evMetrics(a.page);
+  assert.equal(m.first, true, '일정 상자가 본문 맨 위');
+  assert.deepEqual(m.h2, ['다루는 내용'], '상자 아래에 안내 글 본문이 이어짐');
+  assert.equal(await a.page.getByText('안내 글 보기').count(), 0);
+  assert.match(m.stateText, /^신청\s받는\s중\s·\s2099년\s5월\s13일\u2060\([월화수목금토일]\)\s마감$/);
+  assert.equal(m.btnHref, `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
+  assert.equal(m.endHref, m.btnHref, '글 끝에도 [참석 예약](긴 글에서 다시 찾기 쉽게)');
+  assert.ok(!/정원|20명/.test(m.text));
   // 안내 글이 있는 설명회는 그 글 주소가 canonical(점검 M9). canonical 은 사이트 주소(PUBLIC_SITE_URL)가 있는 빌드에만 나온다
   const canonical = a.page.locator('link[rel="canonical"]');
   if (await canonical.count()) {
     assert.match((await canonical.getAttribute('href')) ?? '', /\/songdo\/notices\/231\/$/);
     assert.equal(await a.page.locator('meta[property="og:url"]').getAttribute('content'), await canonical.getAttribute('href'));
   }
-  assert.equal(await a.page.locator('#event .post-ev__btn').isVisible(), true);
-  assert.ok(!/정원|20명/.test(await a.page.locator('#event').textContent()));
   await axe(a.page, '설명회 상세 정적');
   await a.page.screenshot({ path: path.join(SHOTS, 'event-detail-open-360.png'), fullPage: true });
   await a.context.close();
 
   const data = { ...DATA, events: DATA.events.map((e) => (e.id === EV_OPEN ? { ...e, is_closed: true } : e)) };
   const b = await open(`/events/${EV_OPEN}/`, 360, { data });
-  await b.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
-  assert.equal(await b.page.locator('#event .post-ev__state').textContent(), '신청 마감');
-  assert.equal(await b.page.locator('#event .post-ev__btn').count(), 0, '빌드 뒤 마감 → 예약 버튼 없음');
+  await evReady(b.page);
+  const closed = await evMetrics(b.page);
+  assert.equal(closed.stateText, '신청 마감');
+  assert.equal(closed.btnHref, null, '빌드 뒤 마감 → 예약 버튼 없음');
+  assert.equal(closed.endHref, '/events/', '통합 화면이면 통합 일정표');
   await b.context.close();
 
   const c = await open(`/events/${EV_PAST}/`, 360);
-  await c.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
-  assert.equal(await c.page.locator('#event .post-ev__state').textContent(), '끝난 행사입니다');
-  assert.equal(await c.page.locator('#event .post-ev__btn').count(), 0);
+  await evReady(c.page);
+  const past = await evMetrics(c.page);
+  assert.equal(past.stateText, '끝난 행사입니다');
+  assert.equal(past.btnHref, null);
   await c.context.close();
+});
+
+test('안내 글 없는 일정: 센터 안 주소(/{센터}/notices/event/{id}/) · 통합 주소(/events/{id}/) 모두 상자 + 일정에 적은 설명 · 센터 머리 유지 · 빌드 뒤 등록된 일정(?id=) · 안내 글이 있으면 그 글로 (360 · 1280)', async () => {
+  for (const width of [360, 1280]) {
+    for (const [p, back, center] of [[`/songdo/notices/event/${EV_BARE}/`, '/songdo/notices/', true], [`/events/${EV_BARE}/`, '/events/', false], [`/songdo/notices/event/?id=${EV_BARE}`, '/songdo/notices/', true]]) {
+      const { page, errors, context } = await open(p, width);
+      const at = `${p} ${width}`;
+      await page.locator('#event .post-ev__btn').waitFor({ timeout: STALL_WAIT_MS });
+      assert.equal(await page.locator('#event-title').textContent(), '[가짜] 안내 글 없는 설명회', at);
+      assert.equal(await page.locator('main h1').count(), 1, `${at}: 큰 제목 하나`);
+      assert.equal(await page.locator('[data-f="owner"]').textContent(), '송도센터', at);
+      assert.equal(await page.locator('[data-f="body"]').textContent(), '[가짜] 일정에 적어 둔 설명 문장입니다.', at);
+      assert.equal(await page.locator('.detail__back a').getAttribute('href'), back, at);
+      assert.equal(await page.locator('[data-center-header]').count(), center ? 1 : 0, `${at}: 센터 화면이면 센터 머리`);
+      if (center) assert.equal(await page.locator('a[href^="/events/"]').count(), 0, `${at}: 통합 일정표 링크`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${at}: 가로 넘침`);
+      await axe(page, at);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  }
+  // 조회 주소로 안내 글이 있는 일정을 열면 그 센터의 글 화면 하나로 모인다
+  const { page, context } = await open(`/songdo/notices/event/?id=${EV_OPEN}`, 360);
+  await page.waitForURL(`${BASE}/songdo/notices/231/`);
+  await context.close();
+  // 다른 센터 일정은 이 센터 화면에서 없는 일정
+  const other = await open(`/cheongna/notices/event/?id=${EV_BARE}`, 360);
+  await other.page.locator('[data-missing]:not([hidden])').waitFor({ timeout: STALL_WAIT_MS });
+  await other.context.close();
 });
 
 test('일정 상자 다시 판정: 결과가 빌드 때 상자와 같으면 상자를 바꾸지 않는다(일정 상세 · 글 — 바꾸면 일시 줄이 조회 뒤 다시 그려져 LCP 가 늦어짐, PR #277 채점 권고 1) · 다르면 바꾼다', async () => {
   // 처음 그려진 상자를 잡아 두고(문서가 다 읽힌 때), 다시 판정이 끝난 뒤 같은 칸인지 본다
   const keep = () => document.addEventListener('DOMContentLoaded', () => { window.__firstBox = document.querySelector('[data-ev="box"]'); });
   const same = (page) => page.evaluate(() => { const now = document.querySelector('[data-ev="box"]'); return Boolean(window.__firstBox) && now === window.__firstBox && now.isConnected; });
-  for (const [p, ready] of [[`/events/${EV_OPEN}/`, '[data-event-detail][data-ev-ready="1"]'], ['/songdo/notices/231/', '[data-post-article][data-ev-ready="1"]']]) {
+  for (const [p, ready] of [[`/events/${EV_OPEN}/`, '[data-post-article][data-ev-ready="1"]'], [`/songdo/notices/event/${EV_BARE}/`, '[data-event-detail][data-ev-ready="1"]'], ['/songdo/notices/231/', '[data-post-article][data-ev-ready="1"]']]) {
     // 시계는 그대로(빌드 때와 같은 해 — 2099 로 돌리면 마감 줄 연도 표기가 달라져 새로 그리는 것이 맞다)
     const open = await openEv(p, { init: keep });
     await open.page.locator(ready).waitFor({ timeout: STALL_WAIT_MS });
@@ -2160,7 +2208,7 @@ test('일정 상자 다시 판정: 결과가 빌드 때 상자와 같으면 상�
     assert.deepEqual(open.errors, []);
     await open.context.close();
     // 마감 뒤 시각이면 상태가 달라 새로 그린다([참석 예약] 빠짐)
-    const closed = await openEv(p, { time: AFTER_APPLY_END, init: keep });
+    const closed = await openEv(p, { time: p.includes(EV_BARE) ? BARE_CLOSED : AFTER_APPLY_END, init: keep });
     await closed.page.locator(ready).waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(await same(closed.page), false, `${p}: 판정이 달라졌는데 상자를 그대로 둠`);
     assert.equal(await closed.page.locator('[data-ev="box"] .post-ev__btn').count(), 0);
@@ -2168,35 +2216,42 @@ test('일정 상자 다시 판정: 결과가 빌드 때 상자와 같으면 상�
   }
 });
 
-test('일정 상세 마감 · 끝남 · 공개 끝남 안내 아래 일정 목록 링크(PR #277 채점 권고 3): 그 센터 목록으로 · 44px · 다시 판정해도 같은 칸 · 글 안 상자에는 없음(글 끝에 같은 링크) (360 · 1280)', async () => {
+test('안내 글 없는 일정 마감 · 끝남 · 공개 끝남 안내 아래 "다른 일정" 링크(PR #277 채점 권고 3): 통합 화면은 통합 일정표, 센터 화면은 그 센터 공지사항 · 44px · 글 안 상자에는 없음(글 끝에 같은 링크) (360 · 1280)', async () => {
   const list = (page) =>
     page.locator('#event [data-ev="box"] .post-ev__list a').evaluateAll((els) =>
       els.map((a) => ({ text: a.textContent.replace(/\s+/g, ' ').trim(), href: a.getAttribute('href'), h: Math.round(a.getBoundingClientRect().height) })),
     );
+  const ready = (page) => page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
   for (const width of [360, 1280]) {
-    for (const id of [EV_CLOSED, EV_PAST]) {
-      const { page, errors, context } = await openEv(`/events/${id}/`, { width });
-      await page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
-      assert.deepEqual(await list(page), [{ text: '설명회·간담회·행사 일정 보기 →', href: '/events/?center=songdo', h: 44 }], `${width} ${id.slice(-3)}`);
-      assert.equal(await page.locator('#event [data-ev="box"] .post-ev__note').count(), 1);
-      // 안내는 한 번만 말한다: 바로 아래 링크가 목록으로 가므로 "일정 목록에서 확인해 주세요"를 붙이지 않는다(PR #279 채점 권고 3)
-      const note = (await page.locator('#event [data-ev="box"] .post-ev__note').textContent()).trim();
-      assert.match(note, id === EV_CLOSED ? /^신청이 마감되었습니다\.$/ : /^이 \S+는 끝났습니다\.$/, `${width} ${id.slice(-3)} 안내: ${note}`);
-      if (width === 360) await page.locator('#event [data-ev="box"]').screenshot({ path: path.join(SHOTS, `event-detail-list-${id.slice(-3)}-360.png`) });
-      assert.deepEqual(errors, []);
-      await context.close();
+    for (const [p, want] of [
+      [`/events/${EV_BARE}/`, { text: '설명회·간담회·행사 일정 보기 →', href: '/events/', h: 44 }],
+      [`/songdo/notices/event/${EV_BARE}/`, { text: '공지사항 전체 보기 →', href: '/songdo/notices/', h: 44 }],
+    ]) {
+      for (const time of [BARE_CLOSED, BARE_ENDED]) {
+        const { page, errors, context } = await openEv(p, { width, time });
+        await ready(page);
+        const at = `${width} ${p} ${time}`;
+        assert.deepEqual(await list(page), [want], at);
+        // 안내는 한 번만 말한다: 바로 아래 링크가 목록으로 가므로 "일정 목록에서 확인해 주세요"를 붙이지 않는다(PR #279 채점 권고 3)
+        assert.equal(await page.locator('#event [data-ev="box"] .post-ev__note').count(), 1, at);
+        const note = (await page.locator('#event [data-ev="box"] .post-ev__note').textContent()).trim();
+        assert.equal(note, time === BARE_CLOSED ? '신청이 마감되었습니다.' : '이 설명회는 끝났습니다.', at);
+        if (width === 360) await page.locator('#event [data-ev="box"]').screenshot({ path: path.join(SHOTS, `event-detail-list-${p.startsWith('/events/') ? 'hub' : 'center'}-${time.slice(5, 10)}-360.png`) });
+        assert.deepEqual(errors, []);
+        await context.close();
+      }
+      // 신청 받는 중이면 링크 없음([참석 예약])
+      const open_ = await openEv(p, { width });
+      await ready(open_.page);
+      assert.deepEqual(await list(open_.page), []);
+      await open_.context.close();
+      // 공개 끝남(빈 응답)
+      const gone = await openEv(p, { width, events: 'empty' });
+      await ready(gone.page);
+      assert.deepEqual(await list(gone.page), [want]);
+      assert.equal((await gone.page.locator('#event [data-ev="box"] .post-ev__note').textContent()).trim(), '공개가 끝난 일정입니다.');
+      await gone.context.close();
     }
-    // 신청 받는 중이면 링크 없음([참석 예약])
-    const open_ = await openEv(`/events/${EV_OPEN}/`, { width });
-    await open_.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
-    assert.deepEqual(await list(open_.page), []);
-    await open_.context.close();
-    // 공개 끝남(빈 응답): 전체 목록으로 한 줄
-    const gone = await openEv(`/events/${EV_OPEN}/`, { width, events: 'empty' });
-    await gone.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
-    assert.deepEqual(await list(gone.page), [{ text: '설명회·간담회·행사 일정 보기 →', href: '/events/', h: 44 }]);
-    assert.equal((await gone.page.locator('#event [data-ev="box"] .post-ev__note').textContent()).trim(), '공개가 끝난 일정입니다.');
-    await gone.context.close();
     // 글 안 상자는 그대로(링크는 글 맨 아래)
     const post = await openEv('/songdo/notices/232/', { width });
     await post.page.locator('[data-post-article][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
@@ -2205,33 +2260,41 @@ test('일정 상세 마감 · 끝남 · 공개 끝남 안내 아래 일정 목�
   }
 });
 
-test('설명회 상세(/events/{id}/) 다시 읽기: 빈 응답은 공개 끝남 · 실패는 빌드 때 일정으로 지금 시각에 다시 판정 · 시계 바꾸기', async () => {
+test('설명회 상세(/events/{id}/) 다시 읽기: 빈 응답은 공개 끝남 · 실패는 빌드 때 일정으로 지금 시각에 다시 판정 · 시계 바꾸기 — 안내 글이 있는 일정 · 없는 일정', async () => {
   const detail = async (page) => {
-    await page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: 45_000 });
+    await page.locator('main article[data-ev-ready="1"]').waitFor({ timeout: 45_000 });
+    const box = page.locator('main [data-ev="box"]');
+    const note = box.locator('.post-ev__note');
     return {
-      state: await page.locator('#event .post-ev__state').textContent(),
-      reserveHidden: (await page.locator('#event .post-ev__btn').count()) === 0,
-      gone: (await page.locator('#event .post-ev__note').count()) ? await page.locator('#event .post-ev__note').textContent() : null,
+      state: await box.locator('.post-ev__state').textContent(),
+      reserveHidden: (await box.locator('.post-ev__btn').count()) === 0,
+      gone: (await note.count()) ? await note.textContent() : null,
     };
   };
-  const gone = await openEv(`/events/${EV_OPEN}/`, { events: 'empty' });
-  assert.deepEqual(await detail(gone.page), { state: '공개 끝남', reserveHidden: true, gone: '공개가 끝난 일정입니다.' });
-  await gone.page.screenshot({ path: path.join(SHOTS, 'event-detail-gone-360.png'), fullPage: true });
-  await gone.context.close();
-  for (const events of ['abort', '500', 'ok']) {
-    for (const [time, state, hidden] of [
-      [BEFORE_APPLY_END, /^신청\s받는\s중\s·/, false],
-      [AFTER_APPLY_END, /^신청 마감$/, true],
-      [AFTER_EVENT_END, /^끝난 행사입니다$/, true],
-    ]) {
-      const { page, errors, context } = await openEv(`/events/${EV_OPEN}/`, { time, events });
-      const m = await detail(page);
-      assert.match(m.state, state, `${events} ${time}`);
-      assert.equal(m.reserveHidden, hidden, `${events} ${time}: 참석 예약`);
-      // 공개 끝남 안내는 없다(신청 마감이면 글 안 일정 상자와 같은 마감 안내 한 줄은 있다 — 같은 부품, 화면 통일 가2)
-      assert.doesNotMatch(m.gone ?? '', /공개가 끝난/, `${events} ${time}`);
-      assert.deepEqual(errors, []);
-      await context.close();
+  for (const [id, goneNote, times] of [
+    [EV_OPEN, '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 보실 수 있습니다.', [BEFORE_APPLY_END, AFTER_APPLY_END, AFTER_EVENT_END]],
+    [EV_BARE, '공개가 끝난 일정입니다.', [BARE_BEFORE, BARE_CLOSED, BARE_ENDED]],
+  ]) {
+    const gone = await openEv(`/events/${id}/`, { events: 'empty' });
+    assert.deepEqual(await detail(gone.page), { state: '공개 끝남', reserveHidden: true, gone: goneNote });
+    await gone.page.screenshot({ path: path.join(SHOTS, `event-detail-gone-${id.slice(-3)}-360.png`), fullPage: true });
+    await gone.context.close();
+    for (const events of ['abort', '500', 'ok']) {
+      for (const [i, [state, hidden]] of [
+        [/^신청\s받는\s중/, false],
+        [/^신청 마감$/, true],
+        [/^끝난 행사입니다$/, true],
+      ].entries()) {
+        const { page, errors, context } = await openEv(`/events/${id}/`, { time: times[i], events });
+        const m = await detail(page);
+        const at = `${id.slice(-3)} ${events} ${times[i]}`;
+        assert.match(m.state, state, at);
+        assert.equal(m.reserveHidden, hidden, `${at}: 참석 예약`);
+        // 공개 끝남 안내는 없다(신청 마감이면 글 안 일정 상자와 같은 마감 안내 한 줄은 있다 — 같은 부품, 화면 통일 가2)
+        assert.doesNotMatch(m.gone ?? '', /공개가 끝난/, at);
+        assert.deepEqual(errors, []);
+        await context.close();
+      }
     }
   }
 });
@@ -3152,7 +3215,7 @@ test('[참고] 개념 상자: 가짜 글 241 · 242 · 243 — 360 · 1280 상�
 
 test('[링크 복사](운영 점검 Item 166): 글 · 설명회 상세 아래 — 복사되면 알림(화면 읽기 status) · 막히면 주소 칸을 골라 둠 · 바로 보기 창 안에는 없음 · 360 · 1280', async () => {
   for (const width of [360, 1280]) {
-    for (const [name, p] of [['post', '/songdo/notices/202/'], ['event', `/events/${EV_OPEN}/`]]) {
+    for (const [name, p] of [['post', '/songdo/notices/202/'], ['event', `/events/${EV_OPEN}/`], ['event-only', `/songdo/notices/event/${EV_BARE}/`]]) {
       const { page, errors, context } = await open(p, width);
       await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
       const btn = page.locator('[data-copy-btn]');

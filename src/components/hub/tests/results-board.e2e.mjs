@@ -342,16 +342,16 @@ test('/results/ 큰 합계: 기간 버튼으로 칸 수가 바뀌어도(다시 �
   }
 });
 
-test('센터 메인 일정 한 줄(통합 점검 2 6-1): 실적 머리 위 · 건수 없음(빌드 때 센 숫자가 관리자 마감 · 새 공개와 어긋나지 않게, PR #279 채점 권고 2) · 그 센터 일정 목록으로 · 44px · 마감이 남아 있으면 그대로, 모두 지나면 줄도 틈도 없음 · 스크립트 끔에도 보임 (360 · 1280)', async () => {
+test('센터 메인 일정 한 줄(통합 점검 2 6-1): 실적 머리 위 · 건수 없음(빌드 때 센 숫자가 관리자 마감 · 새 공개와 어긋나지 않게, PR #279 채점 권고 2) · 그 센터 공지사항 목록의 설명회·간담회·행사로 · 44px · 마감이 남아 있으면 그대로, 모두 지나면 줄도 틈도 없음 · 스크립트 끔에도 보임 (360 · 1280)', async () => {
   const line = '#results .cres__events';
   for (const width of [360, 1280]) {
     const { page, context, errors } = await open('/songdo/', width, FAKE_TABLES);
     assert.equal(await page.locator(line).isVisible(), true, `${width}: 일정 줄이 보여야 함`);
     const ends = JSON.parse(await page.locator(line).getAttribute('data-open-events'));
     assert.ok(ends.length >= 1);
-    assert.equal((await page.locator(`${line} a`).innerText()).replace(/\s+/g, ' ').trim(), '신청 받는 설명회·간담회·행사 일정 보기 →');
+    assert.equal((await page.locator(`${line} a`).innerText()).replace(/\s+/g, ' ').trim(), '신청 받는 설명회·간담회·행사 보기 →');
     assert.equal(await page.locator(`${line} [data-open-count]`).count(), 0, '건수 칸 없음');
-    assert.equal(await page.locator(`${line} a`).getAttribute('href'), '/events/?center=songdo');
+    assert.equal(await page.locator(`${line} a`).getAttribute('href'), '/songdo/notices/?kind=events');
     const pos = await page.evaluate((sel) => {
       const a = document.querySelector(`${sel} a`).getBoundingClientRect();
       const head = document.querySelector('#results .board__head').getBoundingClientRect();
