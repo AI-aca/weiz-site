@@ -54,11 +54,13 @@ const thumbs = initial ? eventThumbs(initial) : [];
 const skels = (variant === 'hub' ? soon.slice(0, limit) : []).map((e) => {
   const owner = eventOwnerLabel(e.center_id, names);
   const target = eventTargetText(e);
+  const note = e.target?.trim() ?? '';
   return {
     top: 41 + (e.enrolled_only ? 24 : 0) + (cardPlace(e.location, owner) ? 28 : 0),
     meta: `${owner} · ${formatEventDate(e.event_at, e.ends_at)}`,
     title: e.title,
-    target: target ? `대상: ${target}` : null,
+    // 우리 글자("대상: 초5~중1 ")와 관리자가 적은 글자(note)를 나눈다 — 드문 글자 자리 표시(data-db-text)는 뒤에만
+    target: target ? { head: `대상: ${note && target.endsWith(note) ? target.slice(0, -note.length) : target}`, note: note && target.endsWith(note) ? note : '' } : null,
   };
 });
 /** 오른쪽 회색 알약 글자: 신청 마감 = 마감, 끝난 일정 = 완료 */
@@ -124,10 +126,15 @@ const filterCenters = variant === 'page' ? centers : [];
           skels.map((s, i) => (
             <li class="events__skel events__skel--card">
               <SkeletonBlock height={167} label={i === 0 ? `${EVENTS_LIST_TITLE}을 불러오는 중` : undefined} />
-              <div class="events__size" style={`padding-top: ${s.top}px`} aria-hidden="true" data-db-text>
-                <p>{s.meta}</p>
-                <p>{s.title}</p>
-                {s.target && <p>{s.target}</p>}
+              <div class="events__size" style={`padding-top: ${s.top}px`} aria-hidden="true">
+                <p data-db-text>{s.meta}</p>
+                <p data-db-text>{s.title}</p>
+                {s.target && (
+                  <p>
+                    {s.target.head}
+                    {s.target.note && <span data-db-text>{s.target.note}</span>}
+                  </p>
+                )}
               </div>
             </li>
           ))
