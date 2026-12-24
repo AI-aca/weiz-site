@@ -6,7 +6,7 @@
  * 그래서 빌드 때 글마다 "그 글에 쓰인 글자만" 든 작은 woff2 두 개를 만들어 글 페이지 head 에 data: 주소로 넣는다
  * (src/lib/post-fonts-subset.js, components/posts/PostFonts.astro).
  *   - TITLE_FAMILY: 제목 글꼴(Pretendard Bold 700, 시안 V2) — 제목(h1)·본문 소제목(h2)·표 머리(휴대폰 600)·예약 상자 제목과 버튼(600).
- *                   설명회·간담회 안내 글은 같은 이름에 500 face(Pretendard Medium, 일정 상자 종류 · 장소 · 대상)를 하나 더 둔다.
+ *                   설명회·간담회 안내 글은 같은 이름에 500 face(Pretendard Medium, 일정 상자 장소 · 대상)를 하나 더 둔다.
  *   - TEXT_FAMILY : 프리텐다드 400 — 본문·이미지 설명·첨부 이름·이전/다음 글 제목
  * 글꼴 이름은 디자인 채점 D2 허용 목록(scripts/quality/score.mjs ALLOWED_FONTS)의 두 이름만 쓰고 굵기는 face 로 나눈다.
  * 500 face 를 TEXT 가 아니라 TITLE 에 두는 까닭: TEXT 에 두면 굵게(600, strong · h3)가 400 이 아니라 500 face 를 골라

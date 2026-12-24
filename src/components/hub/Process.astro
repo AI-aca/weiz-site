@@ -57,7 +57,7 @@ const steps = [
     position: relative;
     display: grid;
     gap: 28px;
-    margin-top: 28px;
+    margin-top: 24px;
     list-style: none;
   }
 
@@ -116,7 +116,7 @@ const steps = [
     .process__list {
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 32px;
-      margin-top: 56px;
+      margin-top: 40px;
     }
 
     .process__list::before {
@@ -130,6 +130,8 @@ const steps = [
 
     .process__list li {
       grid-template-columns: minmax(0, 1fr);
+      /* 설명 줄 수가 달라도 단계 제목의 위 끝이 같게(칸 높이가 남으면 줄을 늘려 벌리던 것) */
+      align-content: start;
       justify-items: center;
       text-align: center;
     }
