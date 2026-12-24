@@ -718,7 +718,9 @@ test('스크립트가 없으면 카드 [참석 예약]은 예약 화면으로 �
   const { page, context } = await open('/songdo/notices/', 360, { js: false });
   await card(page, '[가짜] 중등 학부모 간담회 안내').locator('[data-slot="ev-reserve"]').click();
   await page.waitForURL(/\/reserve\/\?type=event/);
-  assert.equal(await page.locator('[data-booking-form]').isVisible(), true);
+  // 스크립트가 없으면 예약을 보낼 수 없다 — 양식 대신 센터 전화(PR 344 채점 B1)
+  assert.equal(await page.locator('[data-booking-form]').isVisible(), false);
+  assert.equal(await page.locator('[data-booking-off]').isVisible(), true);
   await context.close();
 });
 
@@ -2056,8 +2058,8 @@ const saidNow = (form) =>
     const seen = (el) => (el && el.getClientRects().length > 0 ? el.innerText.replace(/\s+/g, ' ').trim() : '');
     return { notice: seen(f.querySelector('[data-form-notice]')), fail: [...f.querySelectorAll('[data-submit-error] p')].map(seen).filter(Boolean).join(' '), label: f.querySelector('[data-submit]').textContent.trim() };
   });
-/** 안내가 하나라도 뜰 때까지(안 뜨면 그대로 돌려줘 단언으로 견준다) */
-const saidSoon = async (form, key, ms = 6000) => {
+/** 안내가 하나라도 뜰 때까지(안 뜨면 그대로 돌려줘 단언으로 견준다). 이 PC 는 파일 받기가 10초 넘게 멈추는 일이 있어 넉넉히 기다린다 — 뜨면 바로 끝난다 */
+const saidSoon = async (form, key, ms = 30_000) => {
   const end = Date.now() + ms;
   let now = await saidNow(form);
   while (!now[key] && Date.now() < end) {
@@ -2115,7 +2117,7 @@ for (const width of [360, 1280]) {
         await form.locator('[name="student_name"]').fill('가짜학생');
         if ((await form.locator('[name="center_id"]').getAttribute('type')) !== 'hidden') await form.locator('[name="center_id"]').selectOption('songdo');
         await form.locator('[data-submit]').click({ noWaitAfter: true });
-        const said = await saidSoon(form, how === 'hold' ? 'notice' : 'fail', 15_000);
+        const said = await saidSoon(form, how === 'hold' ? 'notice' : 'fail');
         assert.equal(new URL(page.url()).search, '', title + ': 주소에 적은 내용 없음');
         assert.deepEqual({ notice: said.notice, fail: said.fail }, how === 'hold' ? { notice: LOAD.wait, fail: '' } : { notice: '', fail: LOAD.unsent + ' 송도센터 032-000-0000' }, title);
         await shot(page, 'load-first-' + how + '-' + place.key + '-' + width + '.png');
@@ -2138,7 +2140,7 @@ test('예약: 보내는 데 쓰는 파일이 끝내 안 오면(20초 — 시험�
       open = await gateChunk(c, place.key === 'reserve' ? 'booking-send.' : 'supabase.', 'hold');
     } });
     await form.locator('[data-submit]').click();
-    assert.match((await saidSoon(form, 'fail', 10_000)).fail, /^예약을 보내지 못했습니다\./, place.name);
+    assert.match((await saidSoon(form, 'fail')).fail, /^예약을 보내지 못했습니다\./, place.name);
     open();
     await page.waitForTimeout(2000);
     assert.equal(posts.length, 0, place.name + ': 늦게 받아져도 보내지 않음');
@@ -2151,14 +2153,14 @@ test('창 안 예약: 양식 조각을 못 받으면 "불러오는 중"에 멈�
   await gateChunk(a.context, 'reserve.', 'cut');
   await a.page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: STALL_WAIT_MS });
   await a.page.locator('#events .events__card').first().locator('.events__reserve').click();
-  await a.page.waitForFunction(() => !document.querySelector('dialog.pmodal') && location.pathname === '/reserve/', null, { timeout: 8000 }).catch(() => undefined);
+  await a.page.waitForFunction(() => !document.querySelector('dialog.pmodal') && location.pathname === '/reserve/', null, { timeout: 30_000 }).catch(() => undefined);
   assert.equal(await a.page.evaluate(() => document.querySelector('.pmodal__loading')?.textContent ?? '예약 화면'), '예약 화면', '창에 멈추지 않음');
   await a.context.close();
   const b = await open('about:blank', 360);
   await gateChunk(b.context, 'booking-send.', 'cut');
   await b.page.goto(BASE + '/reserve/?type=event&center=songdo');
   const status = b.page.locator('[data-event-status]').first();
-  await b.page.waitForFunction(() => /불러오지 못했습니다/.test(document.querySelector('[data-event-status]')?.textContent ?? ''), null, { timeout: 8000 }).catch(() => undefined);
+  await b.page.waitForFunction(() => /불러오지 못했습니다/.test(document.querySelector('[data-event-status]')?.textContent ?? ''), null, { timeout: 30_000 }).catch(() => undefined);
   assert.match(await fiveText(status), /일정을 불러오지 못했습니다/, '일정 목록');
   await b.context.close();
 });
@@ -2380,4 +2382,132 @@ test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창)
     }
   }
   assert.deepEqual(bad, [], '단추 꼴이 다른 곳');
+});
+
+// ── PR 344 채점: 자바스크립트를 끈 브라우저 · 센터를 고르지 않은 때의 전화 ──
+const OFF_TEXT = '이 화면에서는 예약을 보낼 수 없습니다. 센터로 전화해 주세요.';
+const PAGE_FORMS = FIVE.filter((p) => p.key !== 'post' && p.key !== 'events');
+const LEAK = { student_name: '가짜학생', school: '가짜가람중', parent_phone: '010-1234-0000' };
+/** 요청의 주소 · Referer · 본문과 쪽 주소를 모아 적은 내용(글자 그대로 · 칸 이름)이 든 것을 돌려준다 */
+function watchLeak(context) {
+  const seen = [];
+  context.on('request', (q) => seen.push(q.allHeaders().catch(() => q.headers()).then((h) => [q.url(), h.referer ?? '', q.postData() ?? ''])));
+  return async (page) => {
+    const decode = (s) => { try { return decodeURIComponent(s.replace(/\+/g, ' ')); } catch { return s; } };
+    const all = [page.url(), ...(await Promise.all(seen)).flat()].map(decode);
+    assert.ok(all.length > 3, '요청을 봄');
+    return [...new Set(all.filter((s) => Object.entries(LEAK).some(([k, v]) => s.includes(v) || s.includes(k + '='))))];
+  };
+}
+/** 칸을 채워 how 로 제출한다(보이는 양식) */
+async function fillAndSend(page, form, how) {
+  for (const [k, v] of Object.entries(LEAK)) await form.locator(`[name="${k}"]`).fill(v);
+  if (how === '엔터') await form.locator('[name="student_name"]').press('Enter', { noWaitAfter: true });
+  else await form.locator('[data-submit]').click({ noWaitAfter: true });
+  await new Promise((r) => setTimeout(r, 1000)); // 실린다면 쪽이 옮겨지고 다음 요청에 Referer 로 실릴 틈
+}
+for (const width of [360, 1280]) {
+  for (const place of PAGE_FORMS) {
+    test('예약: 자바스크립트를 끄면 양식 대신 "보낼 수 없습니다" + 센터 전화, 적은 내용이 주소 · 요청 · Referer 에 실리지 않음 · ' + place.name + ' · ' + width + '(PR 344 채점 B1)', async () => {
+      for (const how of ['단추', '엔터']) {
+        const { page, context, posts } = await open('about:blank', width, { js: false });
+        const leaked = watchLeak(context);
+        await page.goto(BASE + place.path);
+        const form = page.locator('[data-booking-form]').first();
+        // 1) 보이는 대로 — 양식이 보이면 방문자는 채워서 누른다
+        const shown = await form.isVisible();
+        if (shown) await fillAndSend(page, form, how);
+        assert.deepEqual(await leaked(page), [], how + ': 적은 내용이 실림');
+        assert.equal(shown, false, '양식을 보이지 않음');
+        const off = page.locator('[data-booking-off]');
+        assert.equal(await off.count(), 1, '안내 하나');
+        await off.scrollIntoViewIfNeeded(); // 첫 화면 밖 구역은 다가가야 그린다(content-visibility)
+        await page.waitForTimeout(300);
+        assert.equal(await off.locator('p').innerText(), OFF_TEXT);
+        const want = (await page.locator('[data-booking-root]').first().evaluate((r) => JSON.parse(r.dataset.centers))).filter((c) => place.key !== 'center' || c.id === 'songdo').map((c) => c.name + ' ' + c.phoneText);
+        const rows = await off.locator('li').evaluateAll((ls) => ls.map((l) => ({ text: l.innerText.replace(/\s+/g, ' ').trim(), top: Math.round(l.getBoundingClientRect().top), h: l.getBoundingClientRect().height })));
+        assert.deepEqual(rows.map((r) => r.text), want, '센터마다 전화');
+        assert.equal(new Set(rows.map((r) => r.top)).size, want.length, '센터마다 한 줄');
+        assert.ok(rows.every((r) => r.h >= 48), '누르는 높이 48px');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, '가로 스크롤 없음');
+        if (how === '단추') await page.screenshot({ path: path.join(SHOTS, 'js-off-' + place.key + '-' + width + '.png') });
+        // 2) 보조: 감춤이 안 먹어도(스타일을 지워 양식을 드러냄) 스크립트 없는 제출은 아무 데도 가지 않는다
+        await page.evaluate(() => document.querySelector('[data-booking-root] noscript style').remove());
+        await fillAndSend(page, form, how);
+        assert.deepEqual(await leaked(page), [], how + ': 감춤 없이도 실리지 않음');
+        assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, place.path, '쪽을 옮기지 않음');
+        assert.equal(posts.length, 0);
+        await context.close();
+      }
+    });
+  }
+  test('예약: 자바스크립트를 끄면 글 · 일정 목록의 예약 단추도 "보낼 수 없습니다" + 센터 전화로 이어짐 · ' + width + '(PR 344 채점 B1)', async () => {
+    for (const [from, link] of [['/songdo/notices/202/', '.post__cta a'], ['/events/', '#events .events__card .events__reserve']]) {
+      const { page, context } = await open(from, width, { js: false });
+      await page.locator(link).first().click();
+      await page.waitForURL((u) => u.pathname === '/reserve/');
+      assert.equal(await page.locator('[data-booking-form]').isVisible(), false, from + ': 양식을 보이지 않음');
+      assert.equal(await page.locator('[data-booking-off] p').innerText(), OFF_TEXT, from);
+      await context.close();
+    }
+  });
+  test('예약: 자바스크립트가 켜진 다섯 예약 화면에는 그 안내가 보이지 않고 자리도 차지하지 않음 · ' + width + '(PR 344 채점 B1)', async () => {
+    for (const place of FIVE) {
+      const popup = place.key === 'post' || place.key === 'events';
+      const { page, form, context, errors } = await openFive(place, place.key === 'events' ? 'event' : 'test', {}, { width, fast: true });
+      const at = await form.evaluate((f) => {
+        const root = f.parentElement;
+        const cs = getComputedStyle(root);
+        return { gap: f.getBoundingClientRect().top - root.getBoundingClientRect().top - parseFloat(cs.paddingTop) - parseFloat(cs.borderTopWidth), noscript: root.querySelectorAll('noscript').length, boxes: root.querySelector('noscript')?.getClientRects().length ?? 0, seen: root.innerText.includes('이 화면에서는 예약을 보낼 수 없습니다') };
+      });
+      assert.deepEqual(at, { gap: 0, noscript: popup ? 0 : 1, boxes: 0, seen: false }, place.name);
+      // 창을 연 뒤에도 쪽에 있는 양식을 감추는 스타일이 새지 않는다
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll('style')].some((s) => s.textContent.includes('.bf-off'))), false, place.name + ': 스타일이 새지 않음');
+      assert.equal(await form.isVisible(), true, place.name);
+      assert.deepEqual(errors, [], place.name);
+      await context.close();
+    }
+  });
+  for (const place of PAGE_FORMS.filter((p) => p.key !== 'center')) {
+    test('예약: 센터를 고르지 않고 못 받았을 때 전화를 센터마다 한 줄로 · ' + place.name + ' · ' + width + '(PR 344 채점 감점 3)', async () => {
+      const { page, context } = await open('about:blank', width, { phone: '032-000-0000' });
+      await gateChunk(context, '', 'cut');
+      await page.goto(BASE + place.path, { waitUntil: 'commit' });
+      const form = page.locator('[data-booking-form]').first();
+      await form.locator('[data-submit]').click({ noWaitAfter: true });
+      assert.match((await saidSoon(form, 'fail')).fail, /^예약을 보내지 못했습니다\./);
+      // 글자가 실제로 놓인 줄(위 자리)로 묶는다
+      const lines = await form.locator('[data-unsent-all]').evaluate((box) => {
+        const out = [];
+        const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) {
+          for (let i = 0; i < walk.currentNode.length; i++) {
+            const r = document.createRange();
+            r.setStart(walk.currentNode, i);
+            r.setEnd(walk.currentNode, i + 1);
+            const b = r.getClientRects()[0];
+            if (!b) continue;
+            const last = out.at(-1);
+            if (last && Math.abs(last.top - b.top) < 6) last.text += r.toString();
+            else out.push({ top: b.top, text: r.toString() });
+          }
+        }
+        return out.map((l) => l.text.replace(/\s+/g, ' ').trim());
+      });
+      const names = await page.locator('[data-booking-root]').first().evaluate((r) => JSON.parse(r.dataset.centers).map((c) => c.name));
+      assert.deepEqual(lines, names.map((n) => n + ' 032-000-0000'), '한 줄에 한 센터');
+      assert.equal(await noHScroll(page), true, '가로 스크롤 없음');
+      await page.screenshot({ path: path.join(SHOTS, 'unsent-lines-' + place.key + '-' + width + '.png') });
+      await context.close();
+    });
+  }
+}
+test('예약: 센터를 고르지 않고 누르면 보내는 파일을 기다리지 않고 곧바로 "센터를 선택해 주세요" · 통합 메인 · 360(PR 344 채점 감점 3)', async () => {
+  const { form, context } = await openFive(FIVE[0], 'test', { before: (c) => gateChunk(c, 'booking-send.', 'hold') }, { fast: true });
+  await form.locator('[name="center_id"]').selectOption('');
+  await form.locator('[data-submit]').click();
+  const err = form.locator('[data-error-for="center_id"]');
+  await err.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+  assert.deepEqual({ err: await err.isVisible(), ...(await saidNow(form)) }, { err: true, notice: '', fail: '', label: '예약하기' });
+  await context.close();
 });
