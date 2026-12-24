@@ -50,6 +50,25 @@ test('품질 채점(score)은 결과를 올리는 갈래를 모두 기다린다(
   assert.deepEqual([...needs].sort(), [...uploads].sort());
 });
 
+test('품질 채점이 아는 조각 수(SHARD_TOTALS)는 ci.yml 에서 조각으로 기록하는 시험 · 조각 번호와 같다', async () => {
+  const { SHARD_TOTALS } = await import('../quality/score.mjs');
+  const jobs = yml.replace(/\r\n/g, '\n').split(/\n(?= {2}[a-z0-9-]+:\n)/);
+  const found = {};
+  for (const job of jobs) {
+    const nums = /\n\s+shard: \[([\d, ]+)\]/.exec(job)?.[1].split(',').map((s) => Number(s.trim()));
+    for (const m of job.matchAll(/record\.mjs ([a-z0-9-]+)-shard-\$\{\{ matrix\.shard \}\}/g)) {
+      assert.deepEqual(nums, nums?.map((_, i) => i + 1), m[1]);
+      found[m[1]] = nums.length;
+    }
+  }
+  assert.deepEqual(found, SHARD_TOTALS);
+});
+
+test('품질 채점(score)은 점수표를 올린 뒤 맨 끝에서 앞 갈래 결과를 본다 — 조각 하나가 떨어지면 이 칸도 빨갛다', () => {
+  const job = /\n {2}score:\n([\s\S]*)$/.exec(yml.replace(/\r\n/g, '\n'))[1];
+  assert.match(job, /name: reports\n[\s\S]*\n {6}- name: [^\n]+\n {8}if: always\(\)\n {8}env:\n {10}NEEDS: \$\{\{ toJSON\(needs\) \}\}\n {8}run: node scripts\/quality\/needs\.mjs\s*$/);
+});
+
 test('verify-selftest · check-tests 는 GitHub 검사에 있다 — 예외가 아니고, ci.yml 에서 빼면 잡힌다', () => {
   for (const step of ['verify-selftest', 'check-tests']) {
     assert.equal(CI_PARITY_EXCEPT[step], undefined, `${step} 가 예외 목록에 남아 있음`);

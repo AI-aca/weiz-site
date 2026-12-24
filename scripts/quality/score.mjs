@@ -20,7 +20,7 @@
  *
  * 속도 항목 제외: config 의 SPEED_EXCLUDED_ROUTES(측정 도구가 구조적으로 잴 수 없는 경로, 지금은 not-found 404 하나)는
  * 속도를 빼고 남은 항목 만점에 대한 비율로 100점 환산해 같은 합격선으로 판정한다(docs/18 2-4·5절, 2026-12-06 원장님 결정).
- *   --ci : 기계로 찾은 즉시 불합격(F2 비밀 키·F4 동의 제약·F5 본사 실적·F6 360px 가로 스크롤/기능 막힘)이 있을 때만 1.
+ *   --ci : 기계로 찾은 즉시 불합격(F2 비밀 키·F4 동의 제약·F5 본사 실적·F6 360px 가로 스크롤/기능 막힘)이 있거나 시험 조각 기록이 빠졌을 때만 1.
  *          판단 항목이 없는 CI 에서 미채점·속도로 실패하지 않게 한다(Lighthouse 는 러너마다 흔들려 실패 조건이 아니다).
  */
 import { existsSync } from 'node:fs';
@@ -70,13 +70,32 @@ export function mergePages(a, b) {
   return [...a, ...b.filter((p) => !seen.has(p.path))];
 }
 
+/** ci.yml 이 나눠 도는 시험과 조각 수. ci.yml 의 matrix 와 같은지는 scripts/check/ci-parity.test.mjs 가 본다. */
+export const SHARD_TOTALS = { verify: 3, 'editor-e2e': 3, 'reserve-e2e': 2 };
+
+/**
+ * 받지 못한 조각을 이름마다 한 줄로. 전체로 돈 기록(<이름>)이 있으면 조각이 없어도 된다(PC 의 ci:local).
+ * @param {Record<string, unknown>} runs 합치기 전 기록
+ * @returns {{ base: string, note: string }[]}
+ */
+export function missingShards(runs, totals = SHARD_TOTALS) {
+  const out = [];
+  for (const [base, total] of Object.entries(totals)) {
+    if (runs[base]) continue;
+    const gone = Array.from({ length: total }, (_, i) => i + 1).filter((i) => !runs[`${base}-shard-${i}`]);
+    if (gone.length) out.push({ base, note: `${base}: 조각 ${total}개 중 ${total - gone.length}개만 받음(${gone.join(' · ')}번 기록 없음)` });
+  }
+  return out;
+}
+
 /**
  * 조각으로 나눠 돈 시험 기록(<이름>-shard-<i>, 예: CI 글쓰기 시험 editor-e2e-shard-1 · -2)을 <이름> 하나로 합친다.
  * 시험 목록은 이어 붙이고, 조각 하나라도 실패면 실패. <이름> 기록이 이미 있으면(PC 에서 전체로 돈 기록) 그대로 둔다.
- * 조각 하나가 빠지면 그 조각 시험은 route-map 에서 "찾지 못함"으로 드러난다.
+ * 있어야 할 조각(SHARD_TOTALS)이 빠졌으면 남은 조각이 다 통과했어도 실패로 치고 몇 개를 받았는지 적는다.
  */
-export function mergeShardRuns(runs) {
+export function mergeShardRuns(runs, totals = SHARD_TOTALS) {
   const out = { ...runs };
+  const missing = new Map(missingShards(runs, totals).map((m) => [m.base, m.note]));
   const parts = new Map();
   for (const [id, rec] of Object.entries(runs)) {
     const m = /^(.+)-shard-(\d+)$/.exec(id);
@@ -92,11 +111,11 @@ export function mergeShardRuns(runs) {
       id: base,
       shards: list.map(([, id]) => id),
       command: recs.map((r) => r.command).join(' ; '),
-      exitCode: recs.find((r) => r.exitCode !== 0)?.exitCode ?? 0,
-      ok: recs.every((r) => r.ok),
+      exitCode: recs.find((r) => r.exitCode !== 0)?.exitCode ?? (missing.has(base) ? 1 : 0),
+      ok: recs.every((r) => r.ok) && !missing.has(base),
       durationMs: Math.max(...recs.map((r) => r.durationMs ?? 0)),
       tests: recs.flatMap((r) => r.tests ?? []),
-      tail: recs.flatMap((r) => r.tail ?? []),
+      tail: [...recs.flatMap((r) => r.tail ?? []), ...(missing.has(base) ? [missing.get(base)] : [])],
     };
   }
   return out;
@@ -108,6 +127,7 @@ export async function loadInputs({ root = ROOT, reviewFile = null, lighthouseFil
   if (existsSync(runsDir)) {
     for (const f of await readdir(runsDir)) if (f.endsWith('.json')) runs[f.slice(0, -5)] = await readJson(path.join(runsDir, f));
   }
+  const missing = missingShards(runs);
   runs = mergeShardRuns(runs);
   const lhQuality = path.join(root, 'reports', 'quality', 'lighthouse', 'summary.json');
   const lhBasic = path.join(root, 'reports', 'lighthouse', 'summary.json');
@@ -124,6 +144,7 @@ export async function loadInputs({ root = ROOT, reviewFile = null, lighthouseFil
     review: reviewFile ? await readJson(path.resolve(reviewFile)) : null,
     reviewFile,
     runs,
+    missingShards: missing,
   };
 }
 
@@ -454,6 +475,7 @@ export function toMarkdown(out, meta) {
   L.push('');
   L.push(`- 일시: ${meta.date} · 커밋: ${meta.commit ?? '미확인'} · 기준: docs/18-quality-rubric.md · 합격선: 총점 ${PASS_TOTAL} 이상 + 모든 항목 배점 ${ITEM_MIN_RATIO * 100}% 이상 + 즉시 불합격 0건`);
   L.push(`- 검수 결과 파일: ${meta.reviewFile ?? '없음(판단 항목 미채점)'} · Lighthouse: ${meta.lighthouseFile}`);
+  for (const m of meta.missingShards ?? []) L.push(`- **시험 기록 빠짐** ${m.note}`);
   const pass = out.results.filter((r) => r.pass).length;
   L.push(`- 결과: 경로 ${out.results.length}개 중 합격 ${pass}, 불합격 ${out.results.filter((r) => r.verdict.startsWith('불합격')).length}, 판정 보류 ${out.results.filter((r) => r.verdict.startsWith('판정 보류')).length}`);
   const exRoutes = out.results.filter((r) => r.excluded.length);
@@ -517,7 +539,7 @@ async function main() {
   const ci = process.argv.includes('--ci');
   const inp = await loadInputs({ reviewFile: arg('--review'), lighthouseFile: arg('--lighthouse') });
   const out = scoreAll(inp);
-  const meta = { date: new Date().toISOString(), commit: await gitCommit(), reviewFile: inp.reviewFile, lighthouseFile: inp.lighthouseFile, ci };
+  const meta = { date: new Date().toISOString(), commit: await gitCommit(), reviewFile: inp.reviewFile, lighthouseFile: inp.lighthouseFile, ci, missingShards: ci ? inp.missingShards : [] };
   const md = toMarkdown(out, meta);
   const json = JSON.stringify({ meta, passTotal: PASS_TOTAL, itemMinRatio: ITEM_MIN_RATIO, ...out }, null, 2);
   const dir = path.join(ROOT, 'reports', 'quality');
@@ -538,6 +560,10 @@ async function main() {
   if (ci) {
     if (machineInstant.length) {
       console.error(`\n기계로 찾은 즉시 불합격 ${machineInstant.length}건 — docs/18 3절`);
+      process.exit(1);
+    }
+    if (inp.missingShards.length) {
+      console.error(`\n시험 조각 기록이 빠졌습니다 — ${inp.missingShards.map((m) => m.note).join(', ')}`);
       process.exit(1);
     }
     return;

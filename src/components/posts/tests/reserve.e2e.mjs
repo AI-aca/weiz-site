@@ -24,6 +24,7 @@ import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_BARE, EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_HOURS_MON_CLOSED, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
 import { inspectFormGaps } from '../../../../scripts/verify.mjs';
 import { RECENT_SUBMIT_KEY, submitKey } from '../../../lib/booking-more.ts';
+import { installFillHold, pressEarly, releaseFill } from './fill-hold.mjs';
 import { parseReserveShard, shardTests } from './reserve-shard.mjs';
 
 /** CI 조각: RESERVE_SHARD=1/2 · 2/2 이면 그 조각 시험만(reserve-shard.mjs). 값이 없으면 전체 */
@@ -69,7 +70,7 @@ after(async () => {
  * hold: 이 약속이 끝날 때까지 예약 저장의 답을 붙잡아 둔다(요청은 posts 에 바로 적힌다). cut: 예약 저장의 답을 주지 않고 끊는다
  * phone: 센터 자료(data-centers)에 넣을 가짜 번호 — 가짜 빌드는 번호가 없어 [센터 전화 걸기]가 안 보인다. 문서와 창이 받아 오는 예약 화면 HTML 둘 다
  */
-async function open(pathname, width = 360, { data = DATA, js = true, reject = null, fail = false, phone = null, hold = null, cut = false, from = null, limit = false, on = browser, before = null } = {}) {
+async function open(pathname, width = 360, { data = DATA, js = true, reject = null, fail = false, phone = null, hold = null, cut = false, from = null, limit = false, on = browser, before = null, hold3s = false } = {}) {
   // from: 앞서 연 것과 같은 브라우저(저장소 · 가짜 서버를 함께 씀)의 새 탭
   if (from) {
     const page = await from.context.newPage();
@@ -91,6 +92,8 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
       const real = AbortSignal.timeout.bind(AbortSignal);
       AbortSignal.timeout = (ms) => real(ms * 6);
     });
+  // 3초 안에 누르는 시험: 쪽의 시계를 세우고 3초 기다림을 붙잡는다(fill-hold.mjs)
+  if (hold3s) await installFillHold(context);
   const posts = [];
   const requests = [];
   /** 가짜 DB 가 거절한 조회(운영 anon 권한 밖 — 401 42501). 화면은 빌드 목록으로 남아 글만으로는 안 보이므로 따로 센다 */
@@ -1621,11 +1624,10 @@ test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창)
       const where = `${place.name} ${width}`;
       // 1) 3초 안
       {
-        const { page, form, context, posts, errors } = await openFive(place, 'test', {}, { width, fast: true });
+        const { page, form, context, posts, errors } = await openFive(place, 'test', { hold3s: true }, { width, fast: true });
         const submit = form.locator('[data-submit]');
-        await submit.click();
+        await pressEarly(page, submit, STALL_WAIT_MS);
         const notice = form.locator('[data-form-notice]');
-        await notice.waitFor({ state: 'visible' });
         assert.equal(await fiveText(notice), WAITING, `${where}: 접수 중 안내`);
         assert.equal(await notice.getAttribute('role'), 'status', `${where}: 화면 읽기 도구에 전함`);
         assert.equal(await submit.isDisabled(), true, `${where}: 단추 잠금`);
@@ -1636,6 +1638,7 @@ test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창)
         // 두 번째 누름(잠긴 단추 대신 Enter · requestSubmit — 같은 submit 길)
         await form.locator('[name="student_name"]').press('Enter');
         await form.evaluate((f) => f.requestSubmit());
+        assert.equal(await releaseFill(page), 1, `${where}: 기다림은 하나(두 번 눌러도)`);
         await done(page);
         await page.waitForTimeout(500);
         assert.equal(posts.length, 1, `${where}: 저절로 한 번만 접수${fiveWhy({ posts, sendLog: [] })}`);
@@ -1667,9 +1670,8 @@ test('예약 네 곳: 3초 안에 누르고 기다리는 사이 창 닫기 · Es
   for (const width of [360, 1280]) {
     for (const { place, how } of cases) {
       const where = `${place.name} ${how} ${width}`;
-      const { page, form, context, posts } = await openFive(place, 'test', {}, { width, fast: true });
-      await form.locator('[data-submit]').click();
-      await form.locator('[data-form-notice]').waitFor({ state: 'visible' });
+      const { page, form, context, posts } = await openFive(place, 'test', { hold3s: true }, { width, fast: true });
+      await pressEarly(page, form.locator('[data-submit]'), STALL_WAIT_MS);
       assert.equal(await form.locator('[data-submit]').isDisabled(), true, where);
       // 기다리는 동안 칸 잠금(보냄 0건을 먼저 보고, 잠금은 끝에 단언)
       const lock = [await form.locator('[name="student_name"]').isDisabled(), await form.locator('[name="preferred_date"]').isDisabled()];
@@ -1682,8 +1684,9 @@ test('예약 네 곳: 3초 안에 누르고 기다리는 사이 창 닫기 · Es
         await page.waitForTimeout(500);
         await page.goBack();
       }
-      // 남은 시간(3초 안)보다 넉넉히 기다린다
-      await page.waitForTimeout(4_500);
+      // 떠난 뒤에 3초가 찬다(다음 쪽이 늦게 와도 떠나기 전에 차지 않게 붙잡아 둠) → 보내는 데 걸릴 만큼 기다려 본다
+      await releaseFill(page);
+      await page.waitForTimeout(1_500);
       assert.equal(posts.length, 0, `${where}: 떠났는데 접수됨`);
       assert.deepEqual(lock, [true, true], `${where}: 기다리는 동안 이름 · 날짜 칸 잠금`);
       if (how === 'leave' && width === 360) await shot(page, `wait-left-${place.key}-360.png`);
@@ -1911,12 +1914,13 @@ for (const width of [360, 1280]) {
     // 3초 기다림("접수 중…") 가운데 떠남: 요청이 나가지 않는다
     for (const place of POST_EVENTS) {
       const where = '보내기 전 ' + place.name + ' ' + width;
-      const { page, form, context, posts } = await openFive(place, place.key === 'events' ? 'event' : 'test', {}, { width, fast: true });
-      await form.locator('[data-submit]').click();
-      await form.locator('[data-form-notice]').waitFor({ state: 'visible' });
+      const { page, form, context, posts } = await openFive(place, place.key === 'events' ? 'event' : 'test', { hold3s: true }, { width, fast: true });
+      await pressEarly(page, form.locator('[data-submit]'), STALL_WAIT_MS);
       await leaveSending(page, place);
       await waitWord(page, SENT.unsent, where);
-      await page.waitForTimeout(4_000);
+      // 글로 돌아가면 창이 스타일을 기다리는 3초(modal.ts)도 같은 값이라 함께 붙잡힌다 → 하나 이상
+      assert.ok((await releaseFill(page)) >= 1, where + ': 떠난 뒤에 3초가 참');
+      await page.waitForTimeout(1_500);
       assert.equal(posts.length, 0, where + ': 보내지 않음');
       await context.close();
     }
@@ -2354,13 +2358,12 @@ test('예약 네 곳: 3초 안에 누르고 기다리는 동안 관심 분야 �
   for (const width of [360, 1280]) {
     for (const place of FIVE.filter((p) => p.key !== 'events')) {
       const where = `${place.name} ${width}`;
-      const { page, form, context, posts, errors } = await openFive(place, 'test', {}, { width, fast: true });
+      const { page, form, context, posts, errors } = await openFive(place, 'test', { hold3s: true }, { width, fast: true });
       const chips = form.locator('.bf-chip');
       assert.ok((await chips.count()) >= 2, `${where}: 관심 분야 칩`);
       await chips.first().locator('input').check();
       const before = await look(chips.nth(1));
-      await form.locator('[data-submit]').click();
-      await form.locator('[data-form-notice]').waitFor({ state: 'visible' });
+      await pressEarly(page, form.locator('[data-submit]'), STALL_WAIT_MS);
       const name = await look(form.locator('[name="student_name"]'));
       const locked = [];
       for (const i of [0, 1]) {
@@ -2378,6 +2381,7 @@ test('예약 네 곳: 3초 안에 누르고 기다리는 동안 관심 분야 �
         assert.equal(c.box, 'not-allowed', `${where} ${which} 체크박스: 금지 손가락`);
       }
       assert.notEqual(before.color, name.color, `${where}: 잠기기 전 칩 글자는 흐리지 않음`);
+      await releaseFill(page);
       await page.waitForFunction(() => [...document.querySelectorAll('[data-booking-result], .pmr [data-result], [data-reserve-result]')].some((el) => !el.hidden), null, { timeout: STALL_WAIT_MS });
       assert.equal(posts.length, 1, `${where}: 저절로 한 번 접수${fiveWhy({ posts, sendLog: [] })}`);
       assert.equal(await chips.nth(1).locator('input').isDisabled(), false, `${where}: 끝나면 잠금 풀림`);
