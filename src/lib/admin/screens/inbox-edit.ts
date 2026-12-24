@@ -30,7 +30,7 @@ import { clear, formatDateTime, formatEventAt, h, toast, uid } from '../dom';
 import { CONTACT_TEXT, CREATE_STATUS, CREATE_TEXT, inquiryStatusLabel, seatFilledText, type ContactRow } from '../inbox-more';
 import { INQUIRY_KIND, labelOf } from '../labels';
 import type { InboxExtras } from './inbox-tools';
-import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
+import { clearFieldError, clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 import {
   INQUIRY_EDIT_TEXT,
   VERBAL_CONSENT_HELP,
@@ -38,6 +38,7 @@ import {
   canEditInquiry,
   createInquiry,
   createValues,
+  dayProblem,
   editChanges,
   editInitial,
   failText,
@@ -57,6 +58,33 @@ import type { Submission } from '../submissions';
 const REQ = () => h('span', { class: 'adm-req' }, ' (필수)');
 const OPT = () => h('span', { class: 'adm-req' }, ' (선택)');
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/**
+ * 받지 않는 날(일요일 · 정기 휴무 …)을 고르면 [넣기] · [저장]을 누르기 전에 날짜 칸 바로 아래에 까닭을 보인다 — 전화 중에 바로 다른 날을 여쭙게.
+ * 글은 보낼 때 검사와 같다(그때도 이 줄을 그대로 쓴다 — ../field-error.ts 가 화면이 그린 칸 글을 쓴다).
+ */
+function dayNote(date: HTMLInputElement, time: HTMLElement | null, problem: () => string): { el: HTMLElement; sync: () => void } {
+  const el = h('p', { class: 'adm-field__error', id: uid('day'), role: 'status', hidden: true, 'data-day-problem': '' });
+  const others = () => (date.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((x) => x && x !== el.id);
+  const sync = () => {
+    // 연도를 치는 중(0002 · 0020 …)에는 말하지 않는다
+    const text = date.value >= '2000' ? problem() : '';
+    if (text === (el.textContent ?? '') && el.hidden === !text) return;
+    el.textContent = text;
+    el.hidden = !text;
+    const ids = text ? [...others(), el.id] : others();
+    if (ids.length) date.setAttribute('aria-describedby', ids.join(' '));
+    else date.removeAttribute('aria-describedby');
+    if (text) {
+      date.setAttribute('aria-invalid', 'true');
+      // 고를 수 없는 날에 "희망 시간을 선택해 주세요."를 남기지 않는다(보낼 때 검사와 같게)
+      if (time) clearFieldError(time);
+    } else date.removeAttribute('aria-invalid');
+  };
+  // 앞선 칸 오류를 지우는 처리(field-error.ts)가 끝난 뒤에 그린다
+  date.addEventListener('change', () => window.setTimeout(sync));
+  return { el, sync };
+}
 
 /** 학교 칸 이름: 유치부(7세)면 방문자 양식(lib/booking-more.ts syncSchool)처럼 "유치원 (선택)", 아니면 "학교 (필수)" — 고치기 · 넣기 양식 같게(PR #260 재채점 권고 1) */
 function setSchoolLabel(label: Element | null, grade: string): void {
@@ -293,6 +321,15 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
         labelled(ids.preferred_date, '희망 날짜', REQ(), controls.preferred_date, '일요일 · 센터 정기 휴무일은 고를 수 없습니다.'),
         labelled(ids.preferred_time, '희망 시간', REQ(), controls.preferred_time),
       );
+      const day = controls.preferred_date as HTMLInputElement;
+      let hours: CenterHours[] = [];
+      // 날짜를 바꿨을 때만(지난 예약의 다른 칸 오타만 고칠 때는 날짜를 보지 않는다 — 보낼 때 검사와 같게)
+      const note = dayNote(day, controls.preferred_time, () => (day.value === before.preferred_date ? '' : dayProblem(day.value, scheduleCenter(hours.find((c) => c.id === str(row.center_id))))));
+      day.after(note.el);
+      void centerHours(ctx).then((list) => {
+        hours = list;
+        note.sync();
+      });
       if (kind === 'test') {
         controls.subject = select(ids.subject, SUBJECT_OPTIONS, before.subject, PICK);
         lead.push(labelled(ids.subject, '과목', REQ(), controls.subject));
@@ -524,6 +561,7 @@ function openCreate(ctx: AdminContext, centers: CreateCenter[], opened: (id: str
     loadedFor = '';
     sync();
     syncTime();
+    day.sync();
   });
   grade.addEventListener('change', sync);
   sync();
@@ -541,11 +579,14 @@ function openCreate(ctx: AdminContext, centers: CreateCenter[], opened: (id: str
     }
     if (time.value && !fits.includes(time.value)) time.value = '';
   }
+  const day = dayNote(date, time, () => dayProblem(date.value, scheduleCenter(hours.find((c) => c.id === centerNow()))));
+  date.after(day.el);
   date.addEventListener('input', syncTime);
   date.addEventListener('change', syncTime);
   void centerHours(ctx).then((list) => {
     hours = list;
     syncTime();
+    day.sync();
   });
 
   const dirty = (): boolean =>
