@@ -37,6 +37,20 @@ test('교습비 자료: 줄 수 · 금액 합 · 칸 모양', () => {
   }
 });
 
+/** 원장님이 주신 등록 자료(2026-12-24) — 운영 DB centers.academy_reg_no 와 같은 글자 */
+const REG = { songdo: '제1806호 · 인천동부교육지원청', cheongna: '제 서부1478호 · 인천서부교육지원청', baegot: '제 시1018호 · 시흥교육지원청', gimpo: '제1281호 · 김포교육지원청' };
+
+test('학원 등록번호 · 교육지원청: 예비 값이 네 센터 모두 자료 그대로이고, 교습비 화면 위쪽에 학원 이름과 함께 한 줄로 보인다', () => {
+  const centers = JSON.parse(readFileSync(path.join(ROOT, 'src/data/centers.fallback.json'), 'utf8'));
+  const list = Array.isArray(centers) ? centers : centers.centers;
+  assert.deepEqual(Object.fromEntries(list.filter((c) => DATA[c.id]).map((c) => [c.id, c.academy_reg_no])), REG);
+  if (NO_DIST) return;
+  for (const c of list.filter((x) => DATA[x.id])) {
+    const main = readFileSync(path.join(DIST, c.id, 'tuition/index.html'), 'utf8').split('<table')[0].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ');
+    assert.ok(main.includes(`${c.corp_name} · ${REG[c.id]}`), `${c.id}: 표 위에 학원 이름 · 등록번호 줄이 없음`);
+  }
+});
+
 test('빌드한 교습비 화면: 표가 자료와 줄 · 차례 · 글자까지 같고 기준일은 자료에 있는 것만', { skip: NO_DIST }, () => {
   for (const [id, t] of Object.entries(DATA)) {
     const html = readFileSync(path.join(DIST, id, 'tuition/index.html'), 'utf8');
