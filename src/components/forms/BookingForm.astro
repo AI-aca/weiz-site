@@ -174,6 +174,11 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
           ))
         }
       </select>
+      {/* 고른 센터의 전화 한 줄: 센터 화면의 머리 · 아래 막대는 그 화면 센터 그대로라, 다른 센터를 고르면 어디로 예약하는지 여기서 보인다(두 번째 걷기 2번).
+          글자 · 주소 · 보임은 booking-client · posts/reserve 의 applyCenter 가 바꾼다. 번호가 없는 센터는 줄이 없다 */}
+      <a class="bf-call" href={preset?.phone ? telHref(preset.phone) : undefined} data-center-phone-link hidden={!preset?.phone}>
+        <span><span data-center-name>{preset?.name}</span> 전화 <span class="bf-phone" data-center-phone-text>{preset && phoneOf(preset)}</span></span>
+      </a>
       <FieldError name="center_id" id={err('center_id')} />
     </div>
 
