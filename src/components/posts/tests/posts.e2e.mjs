@@ -2168,6 +2168,7 @@ test('설명회 상세(/events/{id}/): 어느 센터 일정인지 · 일정 상�
 });
 
 test('안내 글 없는 일정: 센터 안 주소(/{센터}/notices/event/{id}/) · 통합 주소(/events/{id}/) 모두 상자 + 일정에 적은 설명 · 센터 머리 유지 · 빌드 뒤 등록된 일정(?id=) · 안내 글이 있으면 그 글로 (360 · 1280)', async () => {
+  for (const p of [`/songdo/notices/event/${EV_BARE}/`, '/songdo/notices/event/', `/events/${EV_BARE}/`]) assert.equal((await fetch(BASE + p)).status, 200, `${p}: 화면이 없음`);
   for (const width of [360, 1280]) {
     for (const [p, back, center] of [[`/songdo/notices/event/${EV_BARE}/`, '/songdo/notices/', true], [`/events/${EV_BARE}/`, '/events/', false], [`/songdo/notices/event/?id=${EV_BARE}`, '/songdo/notices/', true]]) {
       const { page, errors, context } = await open(p, width);
