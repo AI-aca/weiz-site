@@ -162,8 +162,8 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
             <span class="pcard__over-kind" data-slot="over-kind" aria-hidden="true">{over?.kind}</span>
             <span class="pcard__over-text">
               <span class="pcard__over-title" data-slot="over-title" data-db-text={over && !over.fromTitle ? undefined : ''} aria-hidden="true">{over?.title}</span>
-              <span class="pcard__over-line" data-slot="over-line" hidden={Boolean(post) && !over?.who && !over?.day}>
-                <span class="pcard__over-who" data-slot="over-who" data-db-text hidden={Boolean(post) && !over?.who}>{over?.who}</span>
+              <span class="pcard__over-line" data-slot="over-line" hidden={Boolean(post) && !over?.grades && !over?.who && !over?.day}>
+                <span class="pcard__over-who" data-slot="over-who" hidden={Boolean(post) && !over?.grades && !over?.who}><span data-slot="over-grades">{over?.grades}</span><span data-slot="over-note" data-db-text>{over?.who}</span></span>
                 <span class="pcard__over-day" data-slot="over-day" hidden={Boolean(post) && !over?.day}>{over?.day}</span>
               </span>
             </span>

@@ -5,7 +5,7 @@
  * - 그 밖의 글은 null — 사진 위에 아무것도 얹지 않는다.
  * 그림 파일은 만들지 않는다(화면 글자). 모양은 card-event.css.
  */
-import { EVENT_KIND_LABEL, eventTargetText, eventWhenText, type PostEvent } from '../../lib/post-event.ts';
+import { EVENT_KIND_LABEL, eventTargetText, eventWhenText, formatTargetGrades, type PostEvent } from '../../lib/post-event.ts';
 import type { PostSummary } from '../../lib/posts.ts';
 
 export interface CardOver {
@@ -13,7 +13,9 @@ export interface CardOver {
   title: string;
   /** 큰 글자가 글 제목인가(운영 DB 글자 — data-db-text 표시). 소식지의 달은 고정 문구다 */
   fromTitle: boolean;
-  /** 작은 줄 앞: 대상(안내 글) · 센터 이름(소식지) */
+  /** 작은 줄 앞의 대상 학년("중1~중2 ", 프로그램이 만든 글자라 운영 DB 글자 표시를 달지 않는다). 없으면 빈 글 */
+  grades: string;
+  /** 작은 줄 앞: 대상에 덧붙인 말(안내 글) · 센터 이름(소식지) — 운영 DB 글자 */
   who: string | null;
   /** 작은 줄 뒤: 행사 날짜 "1월 23일(토)"(올해가 아니면 해를 붙임 — 사이트 날짜 표기) */
   day: string | null;
@@ -34,10 +36,16 @@ export function cardOver(
   if (post.type !== 'notice') return null;
   if (post.template === 'newsletter') {
     const month = newsletterMonthText(post.newsletter_month);
-    return { kind: '소식지', title: month ?? post.title, fromTitle: !month, who: centerName, day: null };
+    return { kind: '소식지', title: month ?? post.title, fromTitle: !month, grades: '', who: centerName, day: null };
   }
   if (post.template !== 'event_notice') return null;
   // 날짜만(시각은 글 화면 · 일정 상자에) — 표기는 eventWhenText 하나를 따른다
   const day = event ? eventWhenText({ event_at: event.event_at, ends_at: null }, now).replace(/ \d{2}:\d{2}$/, '') : '';
-  return { kind: EVENT_KIND_LABEL[event?.kind ?? 'other'], title: post.title, fromTitle: true, who: event ? eventTargetText(event) : null, day: day || null };
+  // 대상 글자는 eventTargetText 그대로 — 앞에 학년 범위를 붙인 때만 둘로 나눈다(덧붙인 말이 같은 학년을 이미 적었으면 덧붙인 말만 온다)
+  const target = event ? (eventTargetText(event) ?? '') : '';
+  const range = event ? formatTargetGrades(event.target_grades) : '';
+  const note = event?.target?.trim() ?? '';
+  const split = range !== '' && target === [range, note].filter(Boolean).join(' ');
+  const grades = split ? (note ? `${range} ` : range) : '';
+  return { kind: EVENT_KIND_LABEL[event?.kind ?? 'other'], title: post.title, fromTitle: true, grades, who: target.slice(grades.length) || null, day: day || null };
 }

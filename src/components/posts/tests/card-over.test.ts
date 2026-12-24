@@ -16,20 +16,25 @@ test('안내 글: 종류 셋 · 글 제목(머리말 그대로) · "대상" + "�
   const over = cardOver(post, event(), '송도센터', NOW);
   assert.equal(over?.kind, '간담회');
   assert.equal(over?.title, '[샘플] 집에서 나누는 수학 대화');
-  assert.equal(over?.who, '중1~중2 학부모');
+  assert.deepEqual([over?.grades, over?.who], ['중1~중2 ', '학부모']);
   assert.equal(plainWhen(over?.day ?? ''), '1월 23일(토)');
   assert.equal(cardOver(post, event({ kind: 'briefing' }), null, NOW)?.kind, '설명회');
   assert.equal(cardOver(post, event({ kind: 'other' }), null, NOW)?.kind, '행사');
   assert.equal(plainWhen(cardOver(post, event({ event_at: '2028-01-23T05:00:00Z', ends_at: '2028-01-23T07:00:00Z' }), null, NOW)?.day ?? ''), '2028년 1월 23일(일)');
   assert.equal(cardOver(post, event({ target: null, target_grades: [] }), null, NOW)?.who, null);
+  // 학년만 · 덧붙인 말만 · 덧붙인 말이 같은 학년을 이미 적음(두 번 적지 않음)
+  const who = (f: Record<string, unknown>) => { const o = cardOver(post, event(f), null, NOW); return [o?.grades, o?.who]; };
+  assert.deepEqual(who({ target: null }), ['중1~중2', null]);
+  assert.deepEqual(who({ target_grades: [] }), ['', '학부모']);
+  assert.deepEqual(who({ target: '중1~2 학부모' }), ['', '중1~2 학부모']);
 });
 
 test('짝 일정을 모르는 안내 글: "행사" + 제목만(대상 · 날짜를 지어내지 않음)', () => {
-  assert.deepEqual(cardOver(row({ template: 'event_notice' }), null, '송도센터', NOW), { kind: '행사', title: '제목', fromTitle: true, who: null, day: null });
+  assert.deepEqual(cardOver(row({ template: 'event_notice' }), null, '송도센터', NOW), { kind: '행사', title: '제목', fromTitle: true, grades: '', who: null, day: null });
 });
 
 test('소식지: 달 값이 있으면 "2027년 1월", 없거나 모양이 틀리면 글 제목 · 작은 줄은 센터 이름', () => {
-  assert.deepEqual(cardOver(row({ template: 'newsletter', newsletter_month: '2027-01-01' }), null, '송도센터', NOW), { kind: '소식지', title: '2027년 1월', fromTitle: false, who: '송도센터', day: null });
+  assert.deepEqual(cardOver(row({ template: 'newsletter', newsletter_month: '2027-01-01' }), null, '송도센터', NOW), { kind: '소식지', title: '2027년 1월', fromTitle: false, grades: '', who: '송도센터', day: null });
   for (const newsletter_month of [undefined, null, '', '2027-13-01', '2027-01-15']) {
     const over = cardOver(row({ template: 'newsletter', newsletter_month }), null, '송도센터', NOW);
     assert.equal(over?.title, '제목');

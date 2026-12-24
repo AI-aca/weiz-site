@@ -137,10 +137,13 @@ function fillOver(li: HTMLElement, post: PostSummary, event: PostEvent | null): 
   const title = slot(box, 'over-title');
   setText(title, over.title);
   title?.toggleAttribute('data-db-text', over.fromTitle);
-  setText(slot(box, 'over-who'), over.who);
+  setText(slot(box, 'over-grades'), over.grades);
+  setText(slot(box, 'over-note'), over.who);
+  const who = slot(box, 'over-who');
+  if (who) who.hidden = !over.grades && !over.who;
   setText(slot(box, 'over-day'), over.day);
   const line = slot(box, 'over-line');
-  if (line) line.hidden = !over.who && !over.day;
+  if (line) line.hidden = !over.grades && !over.who && !over.day;
 }
 
 /** 빌드 때 그린 카드의 작은 판(대표 이미지 src → [srcset, sizes], src/lib/cover-copies.ts) — 칸마다 처음 채울 때(빌드 카드가 아직 있을 때) 한 번 읽는다 */
