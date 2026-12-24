@@ -310,7 +310,7 @@ export async function extractDocImages(input: Uint8Array, format: 'docx' | 'hwpx
 export const DOC_PHOTO_NOT_TO = '글자만 넘기는 [센터 이야기로 넘기기]로는 넘어가지 않습니다';
 
 /** 화면 한 줄: 꺼낸 그림 · 뺀 것 */
-export function docImagesLine(r: DocImagesResult): string {
+export function docImagesLine(r: DocImagesResult, reads = true): string {
   const s = r.skipped;
   const left = [
     s.format ? `형식이 달라 읽지 못한 그림 ${s.format}장` : '',
@@ -319,7 +319,7 @@ export function docImagesLine(r: DocImagesResult): string {
     s.many ? `${DOC_IMAGE_LIMITS.count}장을 넘는 그림 ${s.many}장` : '',
   ].filter(Boolean);
   const head = r.images.length
-    ? `문서 속 그림 ${r.images.length}장을 꺼냈습니다. 글자가 있을 만한 그림은 문서당 ${DOC_READ.perDoc}장까지 AI 가 함께 읽고(얼굴이 보이는 그림은 보내지 않음), 다음 화면(글 만들기) 사진 칸에서 사진 후보로 고를 수 있습니다(${DOC_PHOTO_NOT_TO}).`
+    ? `문서 속 그림 ${r.images.length}장을 꺼냈습니다. ${reads ? `글자가 있을 만한 그림은 문서당 ${DOC_READ.perDoc}장까지 AI 가 함께 읽고(얼굴이 보이는 그림은 보내지 않음)` : '그림 속 글자는 읽지 못하고'}, 다음 화면(글 만들기) 사진 칸에서 사진 후보로 고를 수 있습니다(${DOC_PHOTO_NOT_TO}).`
     : '문서 속 그림에서 사진 후보로 쓸 그림을 찾지 못했습니다.';
   return left.length ? `${head} 뺀 것: ${left.join(' · ')}.` : head;
 }

@@ -124,14 +124,15 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
       const line = page.locator('[data-mf-doc-pics]');
       assert.equal(await line.count(), 1, '문서 속 그림 줄이 없음');
       assert.equal(await line.getAttribute('data-mf-doc-pics'), '2');
-      assert.match(await line.textContent(), /^문서 속 그림 2장을 꺼냈습니다\. 글자가 있을 만한 그림은 문서당 3장까지 AI 가 함께 읽고/);
+      // 이 가짜는 옛 서버 판(파일 하나 — 문서 속 그림은 보내지 못한다): 아래에서 요청에 그림이 없으므로 "AI 가 함께 읽고"라고 하면 거짓이다(실제 시험 12-24)
+      assert.match(await line.textContent(), /^문서 속 그림 2장을 꺼냈습니다\. 그림 속 글자는 읽지 못하고, 다음 화면/);
       // 관리자 점검 draft-final-1221d G2: 사진 후보로 꺼낸 그림을 "읽지 않은 것: 그림"으로 적지 않고, 워드 · 한글 모두 같은 뜻 분명한 줄
       const chosen = page.locator('[data-mf-chosen]');
       const warns = await chosen.locator('[data-mf-chosen-warn] li').allTextContents();
       assert.ok(!warns.some((w) => w.includes('그림') || w.includes('이미지')), warns.join(' / '));
-      // 최종 걸어 보기 1222 G8: 위 그림 줄이 이미 "문서당 3장까지 AI 가 함께 읽고"를 말하므로 되풀이하지 않고, "그림은 읽지 않고"와도 어긋나지 않는다
+      // 최종 걸어 보기 1222 G8: 그림 줄과 어긋나는 말("AI 가 함께 읽고")이 없다(새 서버 판의 문구는 make-from.e2e.mjs "워드 속 글자 그림은 …")
       const helps = await chosen.locator('.adm-help').allTextContents();
-      assert.equal(helps.filter((t) => t.includes('문서당 3장까지')).length, 1, helps.join(' / '));
+      assert.equal(helps.filter((t) => t.includes('문서당 3장까지')).length, 0, helps.join(' / '));
       assert.match(await chosen.locator('[data-mf-doc-images]').textContent(), /^다른 그림의 글자가 필요하면/);
       assert.ok(!helps.some((t) => t.includes('그림 · 수식')), helps.join(' / '));
       // G1: 목록 점이 상자 안(상자 왼쪽 테두리 1 + 안 여백 12 + 점 자리 16 이상 뒤에 글자). .docx 는 머리글 줄이 있어 목록이 있다

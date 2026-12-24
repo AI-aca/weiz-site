@@ -2525,6 +2525,85 @@ test('360px 워드 속 그림(포스터 · 사람 사진 · 사물 사진): 글�
   await page.context().close();
 });
 
+// ── 실제 시험 12-24: 서버 판 확인이 늦으면(2.7초) 옛 판으로 보고 워드 속 포스터를 말없이 빼고 글자만 보냈다 ─────────────
+// 이 파일의 다른 시험은 모두 [data-mf-level="new"]를 기다린 뒤 올려 이 틈을 보지 못했다 — 여기서는 기다리지 않는다
+const posterDoc = async () =>
+  Buffer.from(docxWithPics(['[가짜] 겨울 특강 안내를 드립니다. 많은 관심 부탁드립니다.', '[가짜] 날짜 · 시간 · 장소는 아래 포스터에 있습니다.'], [{ file: 'image1.png', bytes: await patterned(1131, 1600, 'png', '#1d3b6a') }]));
+for (const width of [360, 1280]) {
+  test(`${width}px 워드 속 글자 그림은 서버 판 확인이 늦어도 서버 요청에 실린다(실제 시험 12-24 F14)`, async () => {
+    const page = await newPage(width);
+    const real = suggestFn('event_notice');
+    let release;
+    const late = new Promise((res) => (release = res));
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': async (b) => (b && 'source' in b ? real(b) : (await late, real(b))) } });
+    await fakeFaces(page);
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="checking"]').waitFor();
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
+    // 사람처럼 되는 대로 바로 누른다: 판 확인은 1.5초 뒤에야 온다
+    setTimeout(release, 1500);
+    await page.locator('[data-mf-chosen="docx"]').waitFor();
+    // 그림을 읽는다는 말은 한 번만(최종 걸어 보기 1222 G8)
+    const helps = await page.locator('[data-mf-chosen] .adm-help').allTextContents();
+    assert.equal(helps.filter((t) => t.includes('문서당 3장까지 AI 가 함께 읽고')).length, 1, helps.join(' / '));
+    await readOn(page);
+    await stage(page, 'kind');
+    const calls = fnCalls(log);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].body.files?.length, 1, '워드 속 글자 그림이 요청에 없음');
+    assert.match(calls[0].body.files[0].mime, /^image\/(webp|jpeg)$/);
+    assert.ok(calls[0].body.files[0].data.length > 1000);
+    assert.equal(probeCalls(log).length, 1);
+    await page.context().close();
+  });
+}
+
+test('360px 메모만: 판 확인이 늦으면 [자료 읽기]가 기다렸다가 새 판으로 보낸다(고른 종류 kind_hint 가 빠지지 않음) · 기다리는 사이 꺼짐이 오면 보내지 않는다', async () => {
+  for (const off of [false, true]) {
+    const page = await newPage(360);
+    const real = extractFn(off ? { build: true, env: { AI_EXTRACT_MODE: 'off' } } : { build: true });
+    let release;
+    const late = new Promise((res) => (release = res));
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': async (b) => (b && 'source' in b ? real(b) : (await late, real(b))) } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="checking"]').waitFor();
+    await page.locator('[data-mf-hint]').selectOption('general_notice');
+    await page.getByLabel('메모 붙여넣기').fill('[가짜] 겨울방학 동안 자습실을 3층 세미나실로 옮깁니다. 1월 9일부터 2월 27일까지 오전 10시부터 오후 1시까지 엽니다.');
+    await page.locator('[data-mf-read]').click();
+    await page.locator('[data-mf-wait]').waitFor();
+    assert.equal(fnCalls(log).length, 0, '판을 모르는 채 보냄');
+    release();
+    if (off) {
+      await page.locator('[data-mf-off]').waitFor();
+      assert.equal(fnCalls(log).length, 0);
+    } else {
+      await page.locator('[data-mf-stage="kind"], [data-mf-stage="check"]').first().waitFor();
+      assert.equal(fnCalls(log)[0].body.kind_hint, 'general_notice');
+    }
+    await page.context().close();
+  }
+});
+
+test('360px 판 확인에 답이 없으면 읽기 전에 한 번 더 확인한다 → 되면 그림을 싣고, 끝내 옛 판이면 그림을 못 읽었다고 말한다', async () => {
+  for (const back of [true, false]) {
+    const page = await newPage(360);
+    const real = suggestFn('event_notice');
+    let n = 0;
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': async (b) => (b && 'source' in b ? real(b) : back && ++n > 1 ? real(b) : { http: 503, body: null }) } });
+    await fakeFaces(page);
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-stage="input"]:not([data-mf-level="checking"])').waitFor();
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
+    await page.locator('[data-mf-chosen="docx"]').waitFor();
+    if (!back) assert.doesNotMatch(await page.locator('[data-mf-chosen]').textContent(), /AI 가 함께 읽/, '보내지 않을 그림을 읽는다고 함');
+    await readOn(page);
+    await stage(page, 'kind');
+    assert.equal(fnCalls(log)[0].body.files?.length ?? 0, back ? 1 : 0);
+    assert.equal(await page.locator('[data-mf-pics-unread]').count(), back ? 0 : 1, '그림을 말없이 뺌');
+    await page.context().close();
+  }
+});
+
 // ── 총괄 결정 12-23: 얼굴인지 애매한 그림(얼굴 오인 포스터)은 프로그램이 혼자 정하지 않고 운영실에 묻는다 ─────────────
 // 찾기 흉내: 왼쪽 위 · 오른쪽 아래 모서리에 표시 색이 있는 그림(조각이 아닌 전체 그림만 둘 다 보인다)에 상자 하나 · 22px · 점수 0.32
 // (12-23 실제 F14 포스터 측정과 같은 꼴 — ../doc-images.ts faceVerdict unsure). FACE_MARK 바탕 그림은 지금처럼 또렷한 얼굴
