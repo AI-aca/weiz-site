@@ -1,0 +1,439 @@
+/**
+ * 브라우저 엑셀(.xlsx · .xlsm) · CSV 글자 뽑기 순수 모듈 — 자료로 만들기가 워드(doc-extract.ts)와 같은 길로 쓴다.
+ * 외부 라이브러리 없이 이 기기에서 연다(ZIP · XML 읽기는 doc-extract.ts 것을 같이 쓴다). 파일 자체는 보내지 않는다.
+ *
+ *  1. 화면에 보이는 대로: 날짜 · 시각 · 백분율 · 쉼표 · "원" 같은 꼬리말은 칸 서식을 따른다. 서식에 연도가 안 보이면 연도를 적지 않는다
+ *     (엑셀이 속에 넣어 둔 연도를 사실처럼 넘기지 않게). 계산식은 엑셀이 마지막에 저장한 값만 읽는다.
+ *  2. 숨긴 시트 · 줄 · 열은 읽지 않고 알린다(보이지 않는 연락처 등이 말없이 나가지 않게).
+ *  3. 학생 이름 · 연락처로 보이는 머리 칸(PERSON_HEAD)의 열은 빼고 알린다 — 명단 엑셀이 통째로 AI 에 가지 않게.
+ *  4. 빈 줄로 나뉜 덩어리마다: 칸이 하나뿐인 앞줄은 문단, 나머지는 표. 세로로 합친 칸은 합친 줄마다 같은 글을 적는다.
+ *  5. 그림 · 차트 · 메모는 있을 때만 "읽지 않은 것" 한 줄.
+ *
+ * 시험: node --test src/lib/admin/__tests__/sheet-extract.test.ts
+ */
+import {
+  DOC_LIMITS,
+  DocFail,
+  OLE2_MAGIC,
+  childElements,
+  finishBlocks,
+  firstChild,
+  hasPrefix,
+  normalizeParagraphText,
+  parseXml,
+  parseZipEntries,
+  readZipEntry,
+  type DocBlock,
+  type DocExtractOptions,
+  type DocExtractStats,
+  type XmlNode,
+} from './doc-extract.ts';
+import { decodeText } from './text-decode.ts';
+
+export type SheetErrorCode = 'empty_file' | 'file_too_large' | 'old_or_locked' | 'not_sheet' | 'corrupt' | 'too_large' | 'too_complex' | 'unsupported_browser' | 'encoding' | 'empty_document' | 'only_person';
+
+export const SHEET_ERROR_TEXT: Readonly<Record<SheetErrorCode, string>> = {
+  empty_file: '파일이 비어 있습니다. 내용을 확인한 뒤 다시 올려 주세요.',
+  file_too_large: '파일 크기가 10MB를 넘습니다. 필요한 시트만 새 파일로 저장해 올려 주세요.',
+  old_or_locked: '암호가 걸렸거나 옛 형식(.xls)인 엑셀 파일이라 읽지 못합니다. 암호를 풀고 엑셀에서 .xlsx 로 저장해 올려 주세요.',
+  not_sheet: '엑셀 파일로 읽지 못했습니다. 엑셀에서 .xlsx 로 다시 저장해 올려 주세요.',
+  corrupt: '파일이 손상되어 읽지 못했습니다. 엑셀에서 다시 저장해 올려 주세요.',
+  too_large: '엑셀 안 내용이 너무 커서 열 수 없습니다. 필요한 시트만 새 파일로 저장해 올려 주세요.',
+  too_complex: '엑셀 안 칸이 너무 많아 읽지 못했습니다. 필요한 시트만 새 파일로 저장해 올려 주세요.',
+  unsupported_browser: '이 브라우저에서는 엑셀 파일을 열 수 없습니다. 최신 브라우저를 쓰거나 PDF로 저장해 올려 주세요.',
+  encoding: 'CSV 파일의 글자를 읽지 못했습니다(글자 깨짐). 엑셀에서 열어 .xlsx 로 저장해 올려 주세요.',
+  empty_document: '엑셀에서 읽을 수 있는 글자를 찾지 못했습니다. 그림만 들어 있거나 숨긴 시트뿐인지 확인해 주세요.',
+  only_person: '학생 이름 · 연락처 열만 있어 읽지 않았습니다. 이름 · 연락처를 뺀 자료를 올려 주세요.',
+};
+
+export const SHEET_WARNING_TEXT = {
+  person: (heads: readonly string[]) => `학생 이름 · 연락처로 보이는 열은 뺐습니다: ${heads.join(', ')}. 반 이름처럼 넣어야 하는 열이면 머리 칸 이름을 바꿔(예: 반) 다시 올려 주세요.`,
+  hidden: (what: readonly string[]) => `숨긴 ${what.join(' · ')}은 읽지 않았습니다. 필요하면 엑셀에서 숨기기를 풀고 다시 올려 주세요.`,
+  skipped: (what: readonly string[]) => `읽지 않은 것: ${what.join(', ')}. 그 안의 글자가 필요하면 캡처해 [사진/캡처]로 올려 주세요.`,
+} as const;
+
+export const SHEET_LIMITS = { cells: 50_000, sheets: 50, millis: 4000 } as const;
+
+export type SheetExtractResult =
+  | { ok: true; blocks: DocBlock[]; stats: DocExtractStats & { sheetCount: number }; text: string; warnings: string[] }
+  | { ok: false; code: SheetErrorCode; message: string };
+
+class SheetFail extends Error {
+  readonly code: SheetErrorCode;
+  constructor(code: SheetErrorCode) {
+    super(SHEET_ERROR_TEXT[code]);
+    this.code = code;
+  }
+}
+const fail = (code: SheetErrorCode): SheetExtractResult => ({ ok: false, code, message: SHEET_ERROR_TEXT[code] });
+
+/** 사람을 가리키는 머리 칸(칸 글자 전체가 이 말일 때만). "반 이름" · "센터 연락처"는 걸리지 않는다 */
+const PERSON_HEAD =
+  /^(?:(?:학생|원생|아동|자녀|수강생|신청자|참가자|보호자|학부모|부모|모|부|어머니|아버지)(?:이름|성명|명|성함)?|이름|성명|성함|(?:학생|원생|자녀|신청자|참가자|보호자|학부모|부모|모|부|어머니|아버지)?(?:연락처|전화|전화번호|휴대폰|휴대폰번호|휴대전화|핸드폰|핸드폰번호|이메일|생년월일|주민등록번호|주민번호))$/;
+export const isPersonHead = (cell: string): boolean => PERSON_HEAD.test(cell.replace(/[\s()·*:]/g, ''));
+
+// ── 칸 서식 ───────────────────────────────────────────
+
+/** 엑셀 기본 서식 번호 가운데 날짜 · 시각 · 수(파일에는 번호만 적힌다). 27~58 은 한국어 엑셀의 날짜 · 시각 */
+const BUILTIN: Readonly<Record<number, string>> = {
+  1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%',
+  14: 'yyyy-mm-dd', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'yyyy-mm-dd h:mm',
+  27: 'yyyy"年" mm"月" dd"日"', 28: 'mm-dd', 29: 'mm-dd', 30: 'mm-dd-yy', 31: 'yyyy"년" mm"월" dd"일"', 32: 'h"시" mm"분"', 33: 'h"시" mm"분" ss"초"', 34: 'yyyy-mm-dd', 35: 'yyyy-mm-dd', 36: 'yyyy"年" mm"月" dd"日"',
+  37: '#,##0', 38: '#,##0', 39: '#,##0.00', 40: '#,##0.00', 41: '#,##0', 42: '#,##0', 43: '#,##0.00', 44: '#,##0.00', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss.0',
+  50: 'yyyy"年" mm"月" dd"日"', 51: 'mm-dd', 52: 'yyyy-mm-dd', 53: 'yyyy-mm-dd', 54: 'mm-dd', 55: 'yyyy-mm-dd', 56: 'yyyy-mm-dd', 57: 'yyyy"年" mm"月" dd"日"', 58: 'mm-dd',
+};
+const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
+const two = (n: number) => String(n).padStart(2, '0');
+
+/** 1.1000000000000001 같은 계산 찌꺼기 없이 */
+const plainNumber = (n: number): string => String(Number(n.toPrecision(12)));
+
+function numberText(n: number, code: string): string {
+  // 양수;음수;0;글자 가운데 맞는 토막
+  const parts = code.split(';');
+  const neg = n < 0 && parts.length > 1 && parts[1] !== '';
+  const part = neg ? parts[1] : n === 0 && parts[2] ? parts[2] : parts[0];
+  // 색 · 조건 · 자리 채움을 걷고, 따옴표 글과 \글자는 그대로 둔다
+  const cleaned = part.replace(/\[\$([^\]-]*)[^\]]*\]/g, '"$1"').replace(/\[[^\]]*\]/g, '').replace(/_./g, '').replace(/\*./g, '');
+  const tokens = [...cleaned.matchAll(/"([^"]*)"|\\(.)|([0#?][0#?,.]*)|(.)/g)];
+  const digits = tokens.find((t) => t[3])?.[3];
+  if (!digits) return plainNumber(n);
+  const percent = tokens.some((t) => t[4] === '%');
+  const decimals = (digits.split('.')[1] ?? '').replace(/[^0#?]/g, '');
+  const must = decimals.replace(/[^0]/g, '').length;
+  const v = Number((Math.abs(n) * (percent ? 100 : 1)).toPrecision(12));
+  let num = v.toFixed(Math.min(decimals.length, 10));
+  if (decimals.length > must) num = num.replace(new RegExp(`(\\.\\d{${must}}\\d*?)0+$`), '$1').replace(/\.$/, '');
+  if (/,\d*[0#?]/.test(digits) || /[0#?],[0#?]/.test(digits)) num = num.replace(/^\d+/, (d) => d.replace(/\B(?=(\d{3})+$)/g, ','));
+  // 0000 처럼 앞자리를 채우는 서식(번호)
+  const lead = digits.split('.')[0].replace(/[^0]/g, '').length;
+  if (!digits.includes(',')) num = num.replace(/^\d+/, (d) => d.padStart(lead, '0'));
+  let done = false;
+  const out = tokens
+    .map((t) => {
+      if (t[3]) return done ? '' : ((done = true), num);
+      return t[1] ?? t[2] ?? t[4] ?? '';
+    })
+    .join('')
+    .trim();
+  return n < 0 && !neg ? `-${out}` : out;
+}
+
+/** 날짜 · 시각 서식이면 보이는 토막만(연도가 안 보이면 연도 없이) */
+function dateText(serial: number, code: string, date1904: boolean): string | null {
+  const c = code.split(';')[0].replace(/"[^"]*"|\\./g, '').replace(/\[\$[^\]]*\]/g, '');
+  const elapsed = /\[(h+|m+|s+)\]/i.test(c);
+  const f = c.replace(/\[(?!h+\]|m+\]|s+\])[^\]]*\]/gi, '').toLowerCase().replace(/general|g\/표준/g, '');
+  if (!/[ymdhsa]/.test(f) || /[0#?](?!$)/.test(f.replace(/s+\.0+/g, ''))) return null;
+  const secs = Math.round(serial * 86_400);
+  if (elapsed) {
+    const m = Math.floor(secs / 60);
+    return `${Math.floor(m / 60)}:${two(m % 60)}`;
+  }
+  const bare = f.replace(/am\/pm|a\/p/g, '');
+  const hasH = /h/.test(bare);
+  const hasS = /s/.test(bare);
+  // m 은 시 · 초와 붙어 있으면 분
+  const noMin = bare.replace(/h+[^ymda]*?m+/g, 'h').replace(/m+[^ymdah]*?s/g, 's');
+  const y = /y/.test(noMin);
+  const mo = /m/.test(noMin);
+  const d = /(?:^|[^d])d{1,2}(?!d)/.test(noMin);
+  const wd = /a{3,4}|d{3,4}/.test(noMin);
+  if (serial < 0 || serial > 2_958_466) return null;
+  // 1900 방식은 없는 날(1900-02-29)을 세므로 60 이상은 하루를 뺀 자리가 1899-12-30 기준과 맞는다
+  const days = Math.floor(secs / 86_400) + (date1904 ? 1462 : 0);
+  const at = new Date(Date.UTC(1899, 11, days < 60 ? 31 : 30) + days * 86_400_000);
+  const [Y, M, D] = [at.getUTCFullYear(), at.getUTCMonth() + 1, at.getUTCDate()];
+  let day = '';
+  if (y && mo && d) day = `${Y}-${two(M)}-${two(D)}`;
+  else day = [y ? `${Y}년` : '', mo ? `${M}월` : '', d ? `${D}일` : ''].filter(Boolean).join(' ');
+  if (wd) day = day ? `${day}(${WEEKDAY[at.getUTCDay()]})` : WEEKDAY[at.getUTCDay()];
+  const s = ((secs % 86_400) + 86_400) % 86_400;
+  const time = hasH ? `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}` : hasS ? `${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : '';
+  return [day, time].filter(Boolean).join(' ') || null;
+}
+
+/** 수 칸 → 엑셀 화면에 보이는 글자 */
+export function cellNumberText(raw: string, code: string, date1904 = false): string {
+  const n = Number(raw);
+  if (raw.trim() === '' || !Number.isFinite(n)) return raw.trim();
+  if (!code || /^general$/i.test(code) || code === '@') return plainNumber(n);
+  return dateText(n, code, date1904) ?? numberText(n, code);
+}
+
+// ── 줄 묶음 → 문단 · 표 ────────────────────────────────
+
+/** "학생" · "학부모" 한 낱말: 머리 칸일 수도, "대상 | 학부모"의 값일 수도 있다 */
+const BARE_PERSON = /^(?:학생|원생|아동|자녀|수강생|신청자|참가자|보호자|학부모|부모|모|부|어머니|아버지)$/;
+
+/**
+ * 표에서 사람 열 빼기(뺀 머리 칸은 dropped 에).
+ *  - 머리 줄(이름 | 학교 | 연락처): 그 열을 머리 칸부터 아래로 비운다
+ *  - 세로 표(이름 | 홍길동 / 연락처 | …): 그 줄을 비운다
+ *  - "연락처 | 02-000-0000"처럼 옆 칸이 번호인 안내 줄은 둔다(휴대전화 · 이메일은 보내기 전 가리기가 따로 가린다)
+ */
+function withoutPeople(rows: string[][], dropped: Set<string>): string[][] {
+  const out = rows.map((r) => [...r]);
+  const first = rows.findIndex((r) => r.filter(Boolean).length >= 2);
+  rows.forEach((r, i) => {
+    const filled = r.filter(Boolean).length;
+    const heads = r.filter(isPersonHead).length;
+    if (filled < 2 || !heads) return;
+    r.forEach((c, k) => {
+      if (!isPersonHead(c)) return;
+      if (BARE_PERSON.test(c.trim()) && !(i === first && (filled >= 3 || heads >= 2))) return;
+      const right = r.slice(k + 1).find(Boolean) ?? '';
+      const lonely = heads === 1 && r.slice(0, k).every((x) => !x);
+      const sameCol = rows.filter((x) => isPersonHead(x[k])).length;
+      if (lonely && (sameCol >= 2 || (filled === 2 && i > first))) {
+        if (/\d{3,}|@/.test(right) && sameCol < 2) return;
+        out[i] = out[i].map(() => '');
+      } else {
+        if (/\d{3,}|@/.test(right)) return;
+        if (!rows.slice(i + 1).some((x) => x[k])) return;
+        for (let x = i; x < out.length; x++) out[x][k] = '';
+      }
+      dropped.add(c.replace(/\s+/g, ' '));
+    });
+  });
+  return out;
+}
+
+/** 빈 줄로 나뉜 덩어리 → 문단(칸 하나뿐인 앞줄) + 표 */
+export function gridBlocks(grid: readonly (readonly string[])[], dropped: Set<string>): DocBlock[] {
+  const out: DocBlock[] = [];
+  let run: string[][] = [];
+  const flush = () => {
+    let rows = run;
+    run = [];
+    while (rows.length && rows[0].filter(Boolean).length === 1) {
+      out.push({ type: 'paragraph', text: rows[0].find(Boolean) as string });
+      rows = rows.slice(1);
+    }
+    if (!rows.length) return;
+    const width = Math.max(...rows.map((r) => r.length));
+    rows = withoutPeople(rows.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? '')), dropped).filter((r) => r.some(Boolean));
+    const cols = Array.from({ length: width }, (_, i) => i).filter((i) => rows.some((r) => r[i]));
+    if (!cols.length) return;
+    out.push({ type: 'table', rows: rows.map((r) => cols.map((i) => r[i])) });
+  };
+  for (const r of grid) {
+    if (r.some(Boolean)) run.push([...r]);
+    else flush();
+  }
+  flush();
+  return out;
+}
+
+function done(blocks: DocBlock[], warnings: string[], dropped: Set<string>, sheetCount: number, max?: number): SheetExtractResult {
+  const warns = [...(dropped.size ? [SHEET_WARNING_TEXT.person([...dropped])] : []), ...warnings];
+  const r = finishBlocks(blocks, warns, max);
+  if (!r.ok) return fail(dropped.size ? 'only_person' : 'empty_document');
+  return { ok: true, blocks: r.blocks, stats: { ...r.stats, sheetCount }, text: r.text, warnings: r.warnings };
+}
+
+// ── CSV ──────────────────────────────────────────────
+
+/** 따옴표 · 칸 안 줄바꿈까지 읽는다. 나눔 글자(쉼표 · 탭 · 쌍반점)는 첫 줄에 가장 많은 것 */
+export function parseCsv(text: string): string[][] {
+  const first = text.slice(0, text.indexOf('\n') < 0 ? undefined : text.indexOf('\n')).replace(/"[^"]*"/g, '');
+  const sep = [',', '\t', ';'].map((s) => ({ s, n: first.split(s).length })).sort((a, b) => b.n - a.n)[0].s;
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  let cells = 0;
+  const end = () => {
+    if (++cells > SHEET_LIMITS.cells) throw new SheetFail('too_complex');
+    row.push(normalizeParagraphText(cell));
+    cell = '';
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch !== '"') cell += ch;
+      else if (text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else quoted = false;
+    } else if (ch === '"' && !cell) quoted = true;
+    else if (ch === sep) end();
+    else if (ch === '\n') {
+      end();
+      rows.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  if (cell || row.length) {
+    end();
+    rows.push(row);
+  }
+  return rows;
+}
+
+// ── .xlsx ────────────────────────────────────────────
+
+/** 글자 묶음(<si> · <is>): <t> 와 <r><t> 만 — 읽는 소리(<rPh>)는 뺀다 */
+const richText = (n: XmlNode): string =>
+  childElements(n)
+    .map((c) => (c.local === 't' ? c.children.filter((x) => typeof x === 'string').join('') : c.local === 'r' ? richText(c) : ''))
+    .join('');
+const nodeText = (n: XmlNode | null): string => (n ? n.children.filter((x) => typeof x === 'string').join('') : '');
+const on = (v: string | undefined): boolean => v === '1' || v === 'true';
+
+/** "BC12" → [줄 11, 열 54] */
+function cellAt(ref: string): [number, number] | null {
+  const m = /^\$?([A-Z]{1,3})\$?(\d{1,7})$/.exec(ref);
+  if (!m) return null;
+  return [Number(m[2]) - 1, [...m[1]].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1];
+}
+
+interface Book {
+  shared: string[];
+  /** 칸 모양 번호 → 서식 */
+  formats: string[];
+  date1904: boolean;
+  cells: number;
+  deadline: number;
+  hidden: Set<string>;
+}
+
+function sheetGrid(root: XmlNode, book: Book): string[][] {
+  const hiddenCols: [number, number][] = [];
+  for (const cols of childElements(root, 'cols'))
+    for (const c of childElements(cols, 'col')) if (on(c.attrs.hidden)) hiddenCols.push([Number(c.attrs.min) - 1, Number(c.attrs.max) - 1]);
+  const colHidden = (k: number) => hiddenCols.some(([a, b]) => k >= a && k <= b);
+  const rows = new Map<number, Map<number, string>>();
+  const hiddenRows = new Set<number>();
+  let r = -1;
+  for (const data of childElements(root, 'sheetData')) {
+    for (const row of childElements(data, 'row')) {
+      r = row.attrs.r ? Number(row.attrs.r) - 1 : r + 1;
+      if (Date.now() > book.deadline) throw new SheetFail('too_complex');
+      const hide = on(row.attrs.hidden);
+      if (hide) hiddenRows.add(r);
+      const cells = new Map<number, string>();
+      let k = -1;
+      for (const c of childElements(row, 'c')) {
+        k = cellAt(c.attrs.r ?? '')?.[1] ?? k + 1;
+        const t = c.attrs.t ?? 'n';
+        const v = nodeText(firstChild(c, 'v'));
+        const inline = firstChild(c, 'is');
+        let text = '';
+        if (t === 's') text = book.shared[Number(v)] ?? '';
+        else if (t === 'inlineStr') text = inline ? richText(inline) : '';
+        else if (t === 'str') text = v;
+        else if (t === 'b') text = v === '1' ? 'TRUE' : v === '0' ? 'FALSE' : '';
+        else if (t === 'd') text = v;
+        else if (t === 'n') text = cellNumberText(v, book.formats[Number(c.attrs.s ?? 0)] ?? '', book.date1904);
+        text = normalizeParagraphText(text);
+        if (!text) continue;
+        if (++book.cells > SHEET_LIMITS.cells) throw new SheetFail('too_complex');
+        if (hide) book.hidden.add('줄');
+        else if (colHidden(k)) book.hidden.add('열');
+        else cells.set(k, text);
+      }
+      if (!hide) rows.set(r, cells);
+    }
+  }
+  // 세로로 합친 칸: 합친 줄마다 같은 글(엑셀 화면에서 그 줄들에 걸쳐 보인다). 가로는 한 번만
+  for (const m of childElements(root, 'mergeCells').flatMap((x) => childElements(x, 'mergeCell'))) {
+    const [a, b] = (m.attrs.ref ?? '').split(':').map(cellAt);
+    if (!a || !b || b[0] <= a[0]) continue;
+    const text = rows.get(a[0])?.get(a[1]);
+    if (!text) continue;
+    // 다른 칸이 있는 줄에만(합친 칸 하나로 된 큰 제목이 줄 수만큼 되풀이되지 않게)
+    for (const [i, row] of rows) if (i > a[0] && i <= b[0] && row.size && !row.has(a[1])) row.set(a[1], text);
+  }
+  const keys = [...rows.keys()].sort((x, y) => x - y);
+  const cols = [...new Set(keys.flatMap((i) => [...(rows.get(i) as Map<number, string>).keys()]))].sort((x, y) => x - y);
+  if (keys.length * cols.length > 500_000) throw new SheetFail('too_complex');
+  const grid: string[][] = [];
+  let before = -1;
+  for (const i of keys) {
+    const row = rows.get(i) as Map<number, string>;
+    if (!row.size) continue;
+    // 파일에 적히지 않은 빈 줄도 덩어리를 나눈다(숨긴 줄은 빈 줄이 아니다)
+    let gap = false;
+    for (let x = before + 1; x < i && !gap; x++) gap = !hiddenRows.has(x);
+    if (before >= 0 && gap) grid.push([]);
+    grid.push(cols.map((k) => row.get(k) ?? ''));
+    before = i;
+  }
+  return grid;
+}
+
+async function readXlsx(bytes: Uint8Array, o: DocExtractOptions): Promise<SheetExtractResult> {
+  const entries = parseZipEntries(bytes, o.maxEntries ?? DOC_LIMITS.maxEntries);
+  const has = (re: RegExp) => entries.some((e) => re.test(e.lowerName));
+  let left = o.maxXmlBytes ?? DOC_LIMITS.maxXmlBytes;
+  const read = async (path: string): Promise<XmlNode | null> => {
+    const e = entries.find((x) => x.lowerName === path.toLowerCase());
+    if (!e) return null;
+    if (left <= 0) throw new SheetFail('too_large');
+    const raw = await readZipEntry(bytes, e, left, o.inflateRaw);
+    left -= raw.byteLength;
+    const root = parseXml(new TextDecoder('utf-8').decode(raw), DOC_LIMITS.maxXmlDepth);
+    if (!root) throw new SheetFail('corrupt');
+    return root;
+  };
+  const wb = await read('xl/workbook.xml');
+  if (!wb) throw new SheetFail('not_sheet');
+  const rels = new Map(childElements((await read('xl/_rels/workbook.xml.rels')) ?? wb, 'Relationship').map((r) => [r.attrs.Id, r.attrs.Target ?? '']));
+  const sst = await read('xl/sharedStrings.xml');
+  const styles = await read('xl/styles.xml');
+  const custom = new Map<number, string>();
+  for (const f of styles ? childElements(styles, 'numFmts').flatMap((x) => childElements(x, 'numFmt')) : []) custom.set(Number(f.attrs.numFmtId), f.attrs.formatCode ?? '');
+  const book: Book = {
+    shared: sst ? childElements(sst, 'si').map(richText) : [],
+    formats: styles ? childElements(styles, 'cellXfs').flatMap((x) => childElements(x, 'xf')).map((x) => custom.get(Number(x.attrs.numFmtId)) ?? BUILTIN[Number(x.attrs.numFmtId)] ?? '') : [],
+    date1904: on(firstChild(wb, 'workbookPr')?.attrs.date1904),
+    cells: 0,
+    deadline: Date.now() + SHEET_LIMITS.millis,
+    hidden: new Set(),
+  };
+  const dropped = new Set<string>();
+  const made: { name: string; blocks: DocBlock[] }[] = [];
+  const sheets = childElements(wb, 'sheets').flatMap((x) => childElements(x, 'sheet'));
+  if (sheets.length > SHEET_LIMITS.sheets) throw new SheetFail('too_complex');
+  for (const s of sheets) {
+    if (s.attrs.state === 'hidden' || s.attrs.state === 'veryHidden') {
+      book.hidden.add('시트');
+      continue;
+    }
+    const target = rels.get(s.attrs['r:id'] ?? Object.entries(s.attrs).find(([k]) => k.endsWith(':id'))?.[1] ?? '') ?? '';
+    // 차트만 있는 시트(chartsheets)는 글자 칸이 없다
+    if (!target || /chartsheets\//i.test(target)) continue;
+    const root = await read(target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`);
+    if (!root) continue;
+    const blocks = gridBlocks(sheetGrid(root, book), dropped);
+    if (blocks.length) made.push({ name: s.attrs.name ?? '', blocks });
+  }
+  // 시트가 둘 이상일 때만 시트 이름을 제목으로
+  const blocks = made.flatMap((m) => (made.length > 1 && m.name ? [{ type: 'heading', level: 2, text: normalizeParagraphText(m.name) } as DocBlock, ...m.blocks] : m.blocks));
+  const skipped = [has(/^xl\/media\/./) ? '그림' : '', has(/^xl\/charts\/chart/) ? '차트' : '', has(/^xl\/(?:comments\d*\.xml|comments\/|threadedcomments\/)/) ? '메모' : ''].filter(Boolean);
+  const warnings = [
+    ...(book.hidden.size ? [SHEET_WARNING_TEXT.hidden(['시트', '줄', '열'].filter((x) => book.hidden.has(x)))] : []),
+    ...(skipped.length ? [SHEET_WARNING_TEXT.skipped(skipped)] : []),
+  ];
+  return done(blocks, warnings, dropped, made.length, o.maxOutputChars);
+}
+
+/** 엑셀 · CSV 바이트에서 문단 · 표를 뽑는다. 이름이 아니라 앞머리로 고른다(엑셀이 아닌 ZIP 은 not_sheet) */
+export async function extractSheet(input: ArrayBuffer | Uint8Array, options: DocExtractOptions = {}): Promise<SheetExtractResult> {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (!bytes.byteLength) return fail('empty_file');
+  if (bytes.byteLength > (options.maxFileBytes ?? DOC_LIMITS.maxFileBytes)) return fail('file_too_large');
+  if (hasPrefix(bytes, OLE2_MAGIC)) return fail('old_or_locked');
+  try {
+    if (hasPrefix(bytes, [0x50, 0x4b])) return await readXlsx(bytes, options);
+    const t = decodeText(bytes);
+    if (!t.ok) return fail(t.code === 'empty' ? 'empty_document' : t.code === 'binary' ? 'not_sheet' : 'encoding');
+    const dropped = new Set<string>();
+    return done(gridBlocks(parseCsv(t.text), dropped), [], dropped, 1, options.maxOutputChars);
+  } catch (err) {
+    if (err instanceof SheetFail) return fail(err.code);
+    if (err instanceof DocFail) return fail(err.code === 'xml_too_large' ? 'too_large' : err.code === 'unsupported_browser' ? 'unsupported_browser' : 'corrupt');
+    return fail('corrupt');
+  }
+}

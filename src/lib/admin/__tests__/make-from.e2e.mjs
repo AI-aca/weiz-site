@@ -30,6 +30,7 @@ import { docxWithPics } from './doc-image-fixtures.ts';
 import sharp from 'sharp';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
 import { HWP_ERROR_TEXT } from '../hwp-extract.ts';
+import { inlineRow, sheetFile } from './sheet-fixtures.ts';
 import { TBL as HWP_TBL, concat, hp, hwp, hwpx, para, sec, t as hwpxT, table, tbl as hwpxTbl, tc as hwpxTc } from './hwp-fixtures.ts';
 
 const OUT = process.env.MF_SHOT_DIR ? path.resolve(process.env.MF_SHOT_DIR) : path.join(ROOT, 'reports', 'make-from');
@@ -344,7 +345,7 @@ for (const width of [360, 1280]) {
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 공문.hwpx', mimeType: 'application/octet-stream', buffer: Buffer.from('[가짜]') });
     assert.equal(await fileErrorText(page), HWP_ERROR_TEXT.not_hwp);
     // 워드 · 사진 · PDF 의 파일 안내도 같은 자리
-    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 표.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('[가짜]') });
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 표.zip', mimeType: 'application/octet-stream', buffer: Buffer.from('[가짜]') });
     assert.match(await fileErrorText(page), /파일만 올릴 수 있습니다/);
     await fileErrorNearButtons(page);
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 운영안.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('[가짜]') });
@@ -2124,6 +2125,42 @@ const writeBox = async (page) => [
 ];
 
 for (const width of [360, 1280]) {
+  test(`${width}px 엑셀 · CSV · GIF 를 그대로 올린다: 표 글자 · 날짜 · 시각을 읽고 학생 이름 열 · 숨긴 줄은 빼고 알린다, 옛 엑셀은 저장 방법을 말한다`, async () => {
+    const page = await newPage(width);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    const file = page.locator('[data-mf-file]');
+    for (const t of ['.xlsx', '.csv', '.gif']) assert.ok((await file.getAttribute('accept')).split(',').includes(t), t);
+    await file.setInputFiles({ name: '[가짜] 옛 표.xls', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from('[가짜]') });
+    assert.match(await fileErrorText(page), /옛 엑셀\(\.xls\).*\.xlsx.*저장해 올려 주세요/);
+    await fileErrorNearButtons(page);
+    const rows = [
+      inlineRow(1, ['[가짜] 겨울방학 보강 안내']),
+      inlineRow(3, ['날짜', '시간', '장소', '학생 이름']),
+      '<row r="4"><c r="A4" s="2"><v>46387</v></c><c r="B4" s="1"><v>0.708333333333333</v></c><c r="C4" t="inlineStr"><is><t>[가짜] 3층</t></is></c><c r="D4" t="inlineStr"><is><t>[가짜]갑돌</t></is></c></row>',
+      inlineRow(5, ['숨긴 내용'], 'hidden="1"'),
+    ];
+    await file.setInputFiles({ name: '[가짜] 보강.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(sheetFile([{ name: '보강', rows }])) });
+    await page.locator('[data-mf-chosen="sheet"]').waitFor();
+    assert.match(await page.locator('[data-mf-chosen-note]').textContent(), /^엑셀에서 시트 1개 · 표 1개 · 글자 [\d,]+자를 읽었습니다\.$/);
+    assert.match(await page.locator('[data-mf-chosen-warn]').textContent(), /뺐습니다: 학생 이름.*숨긴 줄은 읽지 않았습니다/s);
+    await file.setInputFiles({ name: '[가짜] 준비물.csv', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from('준비물,비고\n실내화,[가짜] 꼭') });
+    await page.locator('[data-mf-chosen="sheet"] >> nth=1').waitFor();
+    await file.setInputFiles({ name: '[가짜] 포스터.gif', mimeType: 'image/gif', buffer: await sharp(await photo()).gif().toBuffer() });
+    await page.locator('[data-mf-chosen="image"]').waitFor();
+    assert.match(await page.locator('[data-mf-chosen="image"]').textContent(), /\[가짜\] 포스터\.(webp|jpg).*사진으로 바꿔 넣었습니다/s);
+    await checkScreen(page, `① 엑셀 · GIF ${width}`, width);
+    await shot(page, `74-sheet-${width}.png`);
+    await readOn(page);
+    await stage(page, 'kind');
+    const sent = fnCalls(log)[0].body;
+    assert.equal(sent.source, 'docx');
+    for (const w of ['2026-12-31', '17:00', '[가짜] 3층', '실내화']) assert.ok(sent.text.includes(w), w);
+    assert.doesNotMatch(sent.text, /갑돌|숨긴/);
+    assert.deepEqual(sent.files.map((f) => /^image\/(webp|jpeg)$/.test(f.mime)), [true]);
+    await page.context().close();
+  });
   test(`${width}px 텍스트 파일(.txt): UTF-16 · 한글 완성형(CP949)을 깨짐 없이 읽어 보내고, 글자가 아닌 파일은 쉬운 말로 막음 → 일반 공지 알림 상자 · 빠진 것 한 번 묻기 → 글 만들기 상자`, async () => {
     const page = await newPage(width);
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn({ build: true }) } });
@@ -2724,11 +2761,11 @@ for (const width of [360, 1280]) {
 }
 
 /** 얼굴 확인 프로그램이 안 열리는 화면에서 워드 하나를 [그림 빼고 읽기] → 서버 오류(첫 부르기만)까지 */
-async function skipThenServerError(width) {
+async function skipThenServerError(width, fails = 1) {
   const page = await newPage(width);
   const real = suggestFn('event_notice');
   let n = 0;
-  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': async (b) => (b && 'source' in b && ++n === 1 ? { http: 500, body: { code: 'server', message: '[가짜] 서버 오류' } } : real(b)) } });
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': async (b) => (b && 'source' in b && ++n <= fails ? { http: 500, body: { code: 'server', message: '[가짜] 서버 오류' } } : real(b)) } });
   await page.route(/\/admin\/vendor\/mediapipe\//, (r) => r.fulfill({ status: 404, body: '' }));
   await page.goto(`${base}/admin/make-from/`);
   await page.locator('[data-mf-level="new"]').waitFor();
@@ -2812,6 +2849,21 @@ for (const width of [360, 1280]) {
     await page.context().close();
   });
 }
+
+test('360px [그림 다시 확인]으로 그림을 보낸 뒤 서버 오류가 또 나면 "빼고 읽습니다" 안내가 남지 않는다(PR 353 채점 −1)', async () => {
+  const { page, log } = await skipThenServerError(360, 2);
+  await faceBack(page);
+  await page.locator('[data-mf-face-recheck]').click();
+  for (let i = 0; i < 600 && fnCalls(log).length < 2; i++) await page.waitForTimeout(100);
+  await page.locator('[data-mf-error]:not([hidden]):not(:empty)').waitFor({ timeout: 60_000 });
+  assert.equal(fnCalls(log)[1].body.files?.length, 1, '다시 확인한 그림을 보내지 않음');
+  assert.equal(await page.locator('[data-mf-face-skipped]').count(), 0, '그림을 보냈는데 "빼고 읽습니다" 안내가 남음');
+  await page.locator('[data-mf-read]').click();
+  await stage(page, 'kind');
+  assert.equal(fnCalls(log)[2].body.files?.length, 1);
+  assert.equal(await page.locator('[data-mf-pics-unread]').count(), 0);
+  await page.context().close();
+});
 
 test('360px 첫 문서의 그림만 빼고 둘째 문서의 그림은 읽으면, 빼고 읽은 그림 수만 말한다(PR 350 채점 −1)', async () => {
   const { page, log } = await skipThenServerError(360);

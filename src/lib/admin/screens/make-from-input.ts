@@ -37,6 +37,7 @@ import {
   gateHref,
   gateLabel,
   gateWhere,
+  badTypeText,
   isGated,
   kindChoices,
   pickFile,
@@ -53,7 +54,8 @@ import {
 import { serverKindHint } from '../make-from-read';
 import { PASS_TEXT } from '../make-from-pass';
 import { readMemo } from '../memo-parse';
-import { MF_FILES_TEXT, addBlock, countText, docFormat, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
+import { SHEET_ERROR_TEXT } from '../sheet-extract';
+import { MF_FILES_TEXT, addBlock, countText, docFormat, filesOf, isDoc, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
 import { MF_ASK_TEXT, askLines, beforeAsks, daysChoice, readDays, tooThin, type AskField } from '../make-from-ask';
 import { readClassTable } from '../make-from-classes';
 import type { TemplateCode } from '../../post-template';
@@ -532,18 +534,18 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
 
   const isHeic = (f: File): boolean => {
     const p = pickFile(f);
-    return p.kind === 'bad' && p.code === 'heic';
+    return p.kind === 'bad' && (p.code === 'heic' || p.code === 'convert');
   };
 
   /**
-   * 아이폰 HEIC 를 이 기기에서 올릴 수 있는 사진(WebP · JPG)으로 바꾼다 — 브라우저가 HEIC 를 열 수 있을 때만(아이폰 · 맥 사파리).
+   * 아이폰 HEIC · GIF · BMP · AVIF 를 이 기기에서 올릴 수 있는 사진(WebP · JPG)으로 바꾼다 — 브라우저가 열 수 있을 때만(HEIC 는 아이폰 · 맥 사파리). 움직이는 그림은 첫 장면.
    * 사진을 보낼 때 쓰는 것과 같은 줄이기(../media.ts resizeImage)라 위치 정보도 남지 않는다. 못 열면 null(안내).
    */
-  async function heicPhoto(f: File): Promise<File | null> {
+  async function openPhoto(f: File): Promise<File | null> {
     if (f.size <= 0 || f.size > MF_LIMITS.fileBytes) return null;
     try {
       const r = await resizeImage(f);
-      return new File([r.blob], `${f.name.replace(/\.hei[cf]$/i, '')}.${r.ext}`, { type: r.type });
+      return new File([r.blob], `${f.name.replace(/\.(?:hei[cf]|gif|bmp|avif)$/i, '')}.${r.ext}`, { type: r.type });
     } catch {
       return null;
     }
@@ -604,20 +606,21 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       finish(job);
       failFile(picked.name, message);
     };
-    if (p.kind === 'bad' && p.code === 'heic') {
+    if (p.kind === 'bad' && (p.code === 'heic' || p.code === 'convert')) {
+      const heic = p.code === 'heic';
       if (f.size > MF_LIMITS.fileBytes) return fail(MF_TEXT.tooBig);
       host.draw();
       announcer.textContent = MF_TEXT.heicPicking(f.name);
-      const photo = await heicPhoto(f);
+      const photo = await openPhoto(f);
       // 바꾸는 사이 AI 가 꺼졌으면 꺼짐 화면 그대로
       if (closed()) return;
       if (photo) {
         f = photo;
         p = pickFile(f);
-        note = MF_TEXT.heicDone;
+        note = heic ? MF_TEXT.heicDone : MF_TEXT.convertDone;
       }
     }
-    if (p.kind === 'bad') return fail(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : p.code === 'heic' ? MF_TEXT.heic : MF_TEXT.badType);
+    if (p.kind === 'bad') return fail(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : p.code === 'heic' ? MF_TEXT.heic : p.code === 'convert' ? MF_TEXT.convertFail : badTypeText(f.name));
     if (rules() === 'new') {
       const block = addBlock(st.items, p.kind, Boolean(st.memo.trim()), 'new');
       if (block) return fail(MF_FILES_TEXT[block]);
@@ -631,6 +634,16 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       const c = cutText(r.text, max);
       if (rules() === 'old') st.items = [];
       add({ id, name: f.name, size: f.size, kind: 'txt', file: f, text: c.text, note: MF_TEXT.txtRead(ENCODING_LABEL[r.encoding], c.length, c.cut, max) });
+    } else if (p.kind === 'sheet') {
+      // 엑셀 · CSV: 이 기기에서 표 글자만(../sheet-extract.ts) — 숨긴 줄 · 학생 이름 열은 빼고 알린다
+      if (rules() === 'old') st.items = [];
+      host.draw();
+      announcer.textContent = MF_TEXT.picking(f.name);
+      const max = limit();
+      const r = await runExtract('sheet', new Uint8Array(await f.arrayBuffer()), undefined, max);
+      if (r === 'timeout') return fail(SHEET_ERROR_TEXT.too_complex);
+      if (!r.ok) return fail(r.message);
+      add({ id, name: f.name, size: f.size, kind: 'sheet', file: f, text: r.text, warnings: otherWarnings(r.warnings, r.stats.charCount, max), note: MF_TEXT.sheetRead(r.stats, max) });
     } else if (p.kind === 'docx' || p.kind === 'hwp') {
       // 읽는 중 표시(뽑기는 일꾼 스레드 — 화면이 굳지 않는다). 그 사이 고른 파일은 이 파일이 끝난 뒤 이어서 읽는다
       if (rules() === 'old') st.items = [];
@@ -969,7 +982,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       // 위 그림 줄이 꺼낸 그림 · 읽는 상한을 이미 말했으면 같은 말을 되풀이하지 않는다(최종 걸어 보기 1222 G8)
       c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, c.pics?.images.length || rules() === 'old' ? MF_FILES_TEXT.docImagesMore : MF_FILES_TEXT.docImages) : null,
       c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, c.pics?.images.length ? MF_TEXT.hwpSkipPics : MF_TEXT.hwpSkip) : null,
-      h('p', { class: 'adm-help', 'data-mf-chosen-send': '' }, (c.kind === 'docx' || c.kind === 'hwp') && rules() === 'new' && c.pics?.images.length ? MF_TEXT.docPicsNote(c.kind === 'docx' ? '워드' : '한글') : c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? MF_TEXT.txtNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
+      h('p', { class: 'adm-help', 'data-mf-chosen-send': '' }, (c.kind === 'docx' || c.kind === 'hwp') && rules() === 'new' && c.pics?.images.length ? MF_TEXT.docPicsNote(c.kind === 'docx' ? '워드' : '한글') : c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? MF_TEXT.txtNote : c.kind === 'sheet' ? MF_TEXT.sheetNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
       c.kind === 'docx' || c.kind === 'hwp' || c.kind === 'txt' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
       h(
         'div',
@@ -1065,7 +1078,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       tabindex: -1,
       'aria-hidden': 'true',
       // HEIC 는 이 칸에만: [사진/캡처]는 목록에 없어야 아이폰이 JPG 로 바꿔 준다
-      accept: '.docx,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.hwp,.hwpx,.txt,application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif,text/plain',
+      accept:
+        '.docx,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.gif,.bmp,.avif,.hwp,.hwpx,.txt,.xlsx,.xlsm,.csv,.tsv,application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,image/bmp,image/avif,text/plain,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       multiple: wide,
       'data-mf-file': '',
     });
@@ -1207,7 +1221,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     const oldFile = lvl === 'old' && items.length ? items[0] : null;
     const block = sendBlock(items, lvl === 'new' && memoOn, lvl);
     if (block && block !== 'too_long') return host.showError(MF_FILES_TEXT[block]);
-    const texts = oldFile ? (oldFile.kind === 'docx' || oldFile.kind === 'hwp' || oldFile.kind === 'txt' ? joinTexts([oldFile], '') : null) : joinTexts(items, st.memo);
+    const texts = oldFile ? (isDoc(oldFile.kind) ? joinTexts([oldFile], '') : null) : joinTexts(items, st.memo);
     const files = oldFile ? (oldFile.kind === 'pdf' || oldFile.kind === 'image' ? [oldFile] : []) : (filesOf(items) as Chosen[]);
     if (!texts && !files.length) return host.showError(MF_TEXT.noInput, root.querySelector<HTMLElement>('[data-mf-memo]'));
     if (block === 'too_long' && lvl === 'new') return host.showError(MF_FILES_TEXT.too_long);
@@ -1362,8 +1376,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     st.file = oldFile
       ? oldFile.kind === 'hwp'
         ? (oldFile.format ?? null)
-        : oldFile.kind === 'txt'
-          ? 'txt'
+        : oldFile.kind === 'txt' || oldFile.kind === 'sheet'
+          ? oldFile.kind
           : null
       : texts?.source === 'docx'
         ? docFormat(items, st.memo, items.find((c) => c.kind === 'hwp')?.format ?? null)
@@ -1386,7 +1400,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       // 이미 고른 알림(그림을 빼고 읽는 중이었다)은 치운다 — 남기면 그 단추가 같은 알림을 한 번 더 띄운다(PR 348 채점 −1). 고른 것은 그대로라 [자료 읽기]로 이어진다
       // 그 자리에는 뺀 그림 수와 [그림 다시 확인]을 둔다(그 사이 얼굴 확인이 되살아났으면 그림까지 읽을 수 있게)
       const note = faceSkipNote();
-      const old = root.querySelector('[data-mf-face-fail]');
+      // [그림 다시 확인]으로 그림을 보낸 뒤 또 오류가 나면 뺀 그림이 없으므로, 앞서 띄운 "빼고 읽습니다" 안내도 치운다(PR 353 채점 −1)
+      const old = root.querySelector('[data-mf-face-fail], [data-mf-face-skipped]');
       if (note) old?.replaceWith(note);
       else old?.remove();
       return host.showError(r.message);

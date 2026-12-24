@@ -38,6 +38,7 @@ export const SOURCE_TEXT = {
   /** 워드 · 한글이 아닌 글자 자료(최종 걸어 보기 1222 G3) */
   doc: {
     txt: '텍스트(.txt)에서 뽑은 글자',
+    sheet: '엑셀에서 뽑은 글자',
     mixed: '여러 문서 · 메모에서 뽑은 글자',
     memo: '메모',
   } as Readonly<Record<Exclude<DocFormat, HangulFormat>, string>>,
@@ -51,7 +52,7 @@ export const factsFolded = (n: number): boolean => n > FACTS_FOLD;
 
 const KINDS: readonly SourceKind[] = ['memo', 'docx', 'pdf', 'image'];
 const HANGUL: readonly HangulFormat[] = ['hwp', 'hwpx'];
-const FORMATS: readonly DocFormat[] = [...HANGUL, 'txt', 'mixed', 'memo'];
+const FORMATS: readonly DocFormat[] = [...HANGUL, 'txt', 'sheet', 'mixed', 'memo'];
 
 /** 기록의 자료 이름표(한글 파일이면 한글, 텍스트 · 여러 문서 · 긴 메모면 그 이름, 아니면 종류대로) */
 export function sourceLabel(r: Pick<ExtractRecord, 'source' | 'file'>): string {
