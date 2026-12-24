@@ -371,7 +371,7 @@ test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소
         const box = over.getBoundingClientRect();
         const r = (s) => li.querySelector(s).getBoundingClientRect();
         const [k, big, line, day] = [r('.pcard__over-kind'), r('.pcard__over-title'), r('.pcard__over-line'), r('.pcard__over-day')];
-        return { ...out, size: getComputedStyle(li.querySelector('.pcard__over-title')).fontSize, lines: Math.round(big.height / 26.25), apart: big.top - k.bottom, inside: big.right <= box.right && Math.max(big.bottom, line.bottom) <= box.bottom && day.right <= box.right && k.top >= box.top };
+        return { ...out, size: getComputedStyle(li.querySelector('.pcard__over-title')).fontSize, veil: ['::before', '::after'].map((s) => getComputedStyle(li.querySelector('.pcard__over-text'), s).content).join(), shadows: ['title', 'line'].map((s) => getComputedStyle(li.querySelector(`.pcard__over-${s}`)).textShadow), lines: Math.round(big.height / 26.25), apart: big.top - k.bottom, inside: big.right <= box.right && Math.max(big.bottom, line.bottom) <= box.bottom && day.right <= box.right && k.top >= box.top };
       }),
     );
     const by = (title) => cards.find((c) => c.title === title);
@@ -383,6 +383,8 @@ test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소
     assert.deepEqual([nl.kind, nl.big, nl.who, nl.day], ['소식지', '2027년 5월', '송도센터', null], label);
     for (const c of cards.filter((x) => x.kind)) {
       assert.equal(c.size, '21px', `${label} ${c.title}: 글자 크기를 줄임`);
+      assert.equal(c.veil, 'none,none', `${label} ${c.title}: 시안에 없는 덮개를 글자 뒤에 더 얹음`);
+      assert.ok(c.shadows.every((s) => s !== 'none'), `${label} ${c.title}: 글자 그림자가 없음`);
       assert.ok(c.inside, `${label} ${c.title}: 사진 칸 밖으로 넘침`);
       assert.ok(c.lines <= 3 && c.apart >= 2, `${label} ${c.title}: ${c.lines}줄, 종류 표시와 ${c.apart}px`);
       assert.equal(c.alt, '', `${label}: 사진 alt 가 바뀜`);
