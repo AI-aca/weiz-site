@@ -381,6 +381,10 @@ test('화면을 200% 로 키운 휴대폰(폭 180): 옆으로 밀리지 않고, 
       });
       assert.ok(over <= 0, `${width} ${at}: 옆으로 ${over}px 밀림(${who})`);
       assert.deepEqual(await clipped(page), [], `${width} ${at}: 화면이나 카드 밖으로 잘림`);
+      // 기기마다 글꼴 폭이 달라 GitHub 에서만 넘친 일이 있다 — 글자를 5% 넓혀도 상자가 화면 안이어야 한다
+      const wide = await page.addStyleTag({ content: '* { letter-spacing: 0.05em !important; }' });
+      assert.deepEqual(await clipped(page), [], `${width} ${at}: 글자가 넓으면 화면이나 카드 밖으로 잘림`);
+      await wide.evaluate((s) => s.remove());
       if (at.endsWith('/101/')) {
         await page.locator('main .post__cta a').first().click();
         await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-booking-form]'));
