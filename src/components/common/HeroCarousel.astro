@@ -76,6 +76,7 @@ const many = count > 1;
 <style>
   .hc {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
   }
 
@@ -106,9 +107,9 @@ const many = count > 1;
     display: flex;
     justify-self: start;
     align-items: center;
-    gap: 4px;
+    gap: 0;
     margin-top: 20px;
-    padding: 4px 16px 4px 4px;
+    padding: 2px;
     border: 1px solid var(--c-on-dark-line);
     border-radius: var(--radius-pill);
     background: var(--c-navy-cell);
@@ -164,9 +165,13 @@ const many = count > 1;
   }
 
   .hc__count {
+    position: absolute;
     display: flex;
     gap: 4px;
-    margin-left: 6px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
     font-size: 14px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
@@ -178,24 +183,20 @@ const many = count > 1;
     color: var(--c-on-dark-note);
   }
 
-  /* 화면을 200% 로 키운 휴대폰(폭 180px): 조작 칩이 장면보다 넓어 화면이 옆으로 밀리던 것 — 장면 번호를 눈에서만 감춘다 */
-  @media (max-width: 239px) {
-    .hc {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
+  /* 화면을 200% 로 키운 휴대폰(폭 180px): 위 값은 조작 칩이 장면보다 넓어 옆으로 밀리지 않게 장면 번호를 눈에서만 감춘 것. 보통 휴대폰부터 보인다 */
+  @media (min-width: 300px) {
     .hc__bar {
-      gap: 0;
-      padding: 2px;
+      gap: 4px;
+      padding: 4px 16px 4px 4px;
     }
 
     .hc__count {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      margin: 0;
-      overflow: hidden;
-      clip-path: inset(50%);
+      position: static;
+      width: auto;
+      height: auto;
+      margin-left: 6px;
+      overflow: visible;
+      clip-path: none;
     }
   }
 

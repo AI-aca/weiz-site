@@ -119,8 +119,8 @@ const current = (href: string) =>
     gap: 6px;
     min-height: var(--tap);
     font-family: var(--f-accent);
-    font-size: 18px;
-    letter-spacing: 0.04em;
+    font-size: 12px;
+    letter-spacing: 0;
     white-space: nowrap;
     text-decoration: none;
   }
@@ -150,7 +150,7 @@ const current = (href: string) =>
   }
 
   .site-header__cta {
-    display: inline-flex;
+    display: none;
     align-items: center;
     min-height: var(--tap);
     padding: 0 12px;
@@ -168,15 +168,15 @@ const current = (href: string) =>
     background: var(--c-accent-soft);
   }
 
-  /* 360px 화면을 200% 로 키우면 폭이 180px 이다(상황 따라가기 2026-12-24) — [예약하기]는 아래 고정 단추에도 있어 감추고 [메뉴]를 화면 안에 둔다 */
-  @media (max-width: 299px) {
+  /* 360px 화면을 200% 로 키우면 폭이 180px 이다(상황 따라가기 2026-12-24) — 그때는 [메뉴]가 화면 안에 들게 [예약하기]를 감춘다(아래 고정 단추에도 있음) */
+  @media (min-width: 300px) {
     .site-header__cta {
-      display: none;
+      display: inline-flex;
     }
 
     .site-header__logo {
-      font-size: 13px;
-      letter-spacing: 0;
+      font-size: 18px;
+      letter-spacing: 0.04em;
     }
   }
 

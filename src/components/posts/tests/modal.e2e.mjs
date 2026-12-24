@@ -333,8 +333,12 @@ test('화면을 200% 로 키운 휴대폰(폭 180): 옆으로 밀리지 않고, 
     for (const at of ['/', '/songdo/', '/songdo/stories/', '/songdo/stories/101/', '/reserve/']) {
       const { page, context } = await open(at, width);
       await idle(page, () => document.readyState === 'complete');
-      const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      assert.ok(over <= 0, `${width} ${at}: 옆으로 ${over}px 밀림`);
+      const { over, who } = await page.evaluate(() => {
+        const w = document.documentElement.clientWidth;
+        const out = [...document.querySelectorAll('body *')].filter((e) => e.checkVisibility() && (e.getBoundingClientRect().right > w || e.scrollWidth > e.clientWidth + e.getBoundingClientRect().left + 20));
+        return { over: document.documentElement.scrollWidth - w, who: out.slice(0, 12).map((e) => `${e.tagName}.${e.getAttribute('class') ?? ''}~${Math.round(e.getBoundingClientRect().right)}`).join(' · ') };
+      });
+      assert.ok(over <= 0, `${width} ${at}: 옆으로 ${over}px 밀림(${who})`);
       if (at.endsWith('/101/')) {
         await page.locator('main .post__cta a').first().click();
         await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-booking-form]'));
