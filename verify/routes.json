@@ -29,6 +29,7 @@
     { "name": "center-songdo-results-list", "center": "songdo", "path": "/songdo/results/", "sections": ["results"] },
     { "name": "events", "path": "/events/", "sections": ["events", "event"] },
     { "name": "events-detail-query", "path": "/events/?id=00000000-0000-0000-0000-000000000000", "sections": ["event"] },
+    { "name": "events-view", "path": "/events/view/?id=00000000-0000-0000-0000-000000000000", "sections": ["main"] },
     { "name": "center-songdo-event-notice", "center": "songdo", "path": "/songdo/notices/231/", "build": "fake", "sections": ["main"] },
     { "name": "notices-event", "path": "/notices/234/", "build": "fake", "sections": ["main"] },
     { "name": "admission-info-max", "path": "/admission/313/", "build": "fake", "sections": ["main"] },

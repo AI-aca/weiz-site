@@ -64,7 +64,6 @@ const tels = centerTelHrefs(centers);
     if (ref && ref.origin === location.origin) {
       const first = ref.pathname.split('/')[1];
       if (has(first)) id = first;
-      else if (first === 'events' && (hinted || again)) id = hinted || (store && store.getItem(key));
       else if (ref.pathname.startsWith('/admission/') && store) id = store.getItem(key);
     } else if (!ref) {
       // 앞 화면 주소가 없음: 방금 누른 기록이 있으면 그 센터, 새로 고침 · 뒤로 · 앞으로면 기억한 센터, 그 밖(주소 직접 입력)은 없음
@@ -78,7 +77,7 @@ const tels = centerTelHrefs(centers);
       const ak = box.getAttribute('data-at-key');
       const moved = !again && ref && has(ref.pathname.split('/')[1]);
       at = id && hinted === id && hint.at ? hint.at : store && !moved ? store.getItem(ak) : null;
-      if (typeof at !== 'string' || !new RegExp('^/(' + id + '|events)/[\\w/-]*(\\?[\\w=%&.-]*)?(#[a-z-]+)?$').test(at)) at = null;
+      if (typeof at !== 'string' || !new RegExp('^/' + id + '/[\\w/-]*(\\?[\\w=%&.-]*)?(#[a-z-]+)?$').test(at)) at = null;
       if (store && id) store.setItem(key, id);
       else if (store) store.removeItem(key);
       if (store && id && at) store.setItem(ak, at);
@@ -95,7 +94,8 @@ const tels = centerTelHrefs(centers);
 </script>
 
 <script>
-  import { callCenterFromBar, hintAdmissionLinks, linkReserveToCenter } from './from-center.ts';
+  import { callCenterFromBar } from '../../lib/bottom-call.ts';
+  import { hintAdmissionLinks, linkReserveToCenter } from './from-center.ts';
 
   const center = document.documentElement.getAttribute('data-from-center');
   if (center) {

@@ -7,7 +7,6 @@
  * 센터를 고르는 규칙(FromCenterBack.astro 의 첫 그리기 전 스크립트 — 늦게 나타나 아래를 밀지 않게 동기로 돈다):
  * - 바로 앞 화면(document.referrer)이 같은 사이트의 공개 센터 화면(/songdo/ · /songdo/stories/… 등)이면 그 센터.
  * - 바로 앞 화면이 입시정보 화면(/admission/…: 분류 바꾸기 · 목록 ↔ 글 · 대체 주소)이면 이 탭에 기억한 센터(sessionStorage)를 잇는다.
- * - 바로 앞 화면이 한 센터의 일정 하나(/events/{id}/ — 센터 머리)이면 방금 누른 기록의 센터.
  * - 그 밖(주소 직접 입력 · 검색 · 통합 홈페이지 · 다른 통합 화면)은 줄 없음, 기억도 지운다.
  * 새로 고침 · 뒤로 · 앞으로 가기는 그 화면의 처음 referrer 가 그대로라 같은 결과다. 주소에 센터 값을 붙이지 않으므로
  * canonical · sitemap · 공유 주소 · 바로 보기 창 주소(modal-path.ts 는 ? 붙은 글 주소를 창으로 열지 않는다)가 그대로다.
@@ -122,20 +121,4 @@ export function hintAdmissionLinks(center: string): void {
       // 기억하지 못하면 잇지 않는다
     }
   });
-}
-
-/**
- * 하단 바 [센터 전화](센터 목록 창)를 그 센터로 바로 거는 [전화]로 바꾼다(센터 페이지 하단 바와 같은 글자 · 동작).
- * 번호가 없으면 그대로(목록). 고정 바 안 같은 칸이라 바뀌어도 밀림이 없다.
- */
-export function callCenterFromBar(tel: string | undefined): void {
-  if (!tel || !/^tel:[0-9+]{3,20}$/.test(tel)) return;
-  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-bottom-bar] button[data-sheet-open="bottom-sheet-call"]')) {
-    const a = document.createElement('a');
-    for (const attr of button.attributes) if (!['type', 'data-sheet-open'].includes(attr.name)) a.setAttribute(attr.name, attr.value);
-    a.setAttribute('href', tel);
-    a.setAttribute('data-from-center-call', '');
-    a.textContent = '전화';
-    button.replaceWith(a);
-  }
 }
