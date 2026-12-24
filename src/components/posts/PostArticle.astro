@@ -67,7 +67,8 @@ const fallback = imageSet(postDefaultImage(post ?? { type: scope.type, category:
 // 입시정보도 대표 이미지가 없고 본문에 표가 있으면 두지 않는다 — 카드가 사진 대신 표 미리보기를 보이고, 표는 본문에 있다(card-table.ts admissionTable, Item 159 2단계).
 const noFallback = scope.type === 'story' || (post?.type === 'admission' && admissionTable(post) !== null);
 const showFallback = Boolean(post) && !post?.cover_url && !noFallback;
-const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
+// 설명회 안내 글은 1024px 부터 그림을 일정 상자 옆에 작게 둔다(아래 .post:has(.post-ev))
+const COVER_SIZES = event ? '(min-width: 1024px) 360px, 100vw' : '(min-width: 1024px) 960px, 100vw';
 // 대표 이미지의 작은 판(빌드 때, src/lib/cover-copies.ts) — src 는 원본 그대로
 const coverSet = await coverSrcset(post?.cover_url);
 // 대표 이미지가 본문 · 본문 아래 사진에도 있으면(같은 원본) 그 그림도 작은 판에서 고른다 — 원본을 따로 받지 않게(PR 324 채점 D2, 글 21)
@@ -541,6 +542,22 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
     overflow: hidden;
     border-radius: var(--radius-img);
     background: var(--c-bg-alt);
+  }
+
+  /*
+   * 설명회 · 간담회 · 행사 안내 글, 넓은 화면: 폭 960px 그림이 첫 화면을 다 차지해 일시 · [참석 예약]이 아래로 밀리던 것(상황 따라가기 2026-12-24).
+   * 그림을 일정 상자 오른쪽에 작게 두고, 상자 아래 글은 본래 읽기 폭으로 이어진다. 1024px 미만은 그대로
+   */
+  @media (min-width: 1024px) {
+    .post:has(:global(.post-ev)) > .post__cover {
+      float: right;
+      width: 360px;
+      margin: 32px 0 24px 32px;
+    }
+
+    .post:has(:global(.post-ev)) :global(.post-ev) {
+      display: flow-root;
+    }
   }
 
   .post__cover picture {

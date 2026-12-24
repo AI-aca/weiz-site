@@ -330,6 +330,13 @@
     height: 320px;
   }
 
+  /* 설명회 안내 글은 그림이 일정 상자 옆에 있다(PostArticle .post:has(.post-ev)) — 창이 좁은 만큼 그림도 작게 */
+  .pmodal .pmodal__body[class] .post:has(.post-ev) > .post__cover {
+    width: 300px;
+    height: auto;
+    aspect-ratio: 3 / 2;
+  }
+
   .pmodal__step {
     display: none;
   }

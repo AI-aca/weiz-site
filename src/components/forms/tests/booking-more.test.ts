@@ -5,6 +5,7 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fallback from '../../../data/centers.fallback.json' with { type: 'json' };
+import * as bookingMore from '../../../lib/booking-more.ts';
 import { FAKE_HOURS_MON_CLOSED } from '../../../../verify/fake-data.mjs';
 import {
   closedText,
@@ -269,6 +270,15 @@ test('접수 요약: 진단 테스트 · 상담은 희망 날짜 · 시간, 설�
   assert.equal(rows[3][1], '겨울방학 설명회');
   assert.match(rows[4][1].replace(/[\u00a0\u2060]/g, ' '), /1월 +9일 *\(토\) 14:00/);
   assert.equal(rows[5][1], '송도센터 7층');
+  const blank = summaryRows(toInquiryRow({ ...input, kind: 'event', event_id: 'e1' }), '송도센터', { ...ev, location: '  ' });
+  assert.deepEqual(blank.map((r) => r[0]), ['센터', '예약 종류', '학생 이름', '일정', '일시'], '장소가 비면 줄 없음');
+});
+
+test('접수 완료의 [오시는 길]: 진단 테스트 · 상담은 그 센터 지도, 설명회는 없음', () => {
+  const at = (kind: string, center_id = 'songdo') => bookingMore.mapHref?.(toInquiryRow({ ...input, kind, center_id }));
+  assert.equal(at('test'), '/songdo/#map');
+  assert.equal(at('consult', 'cheongna'), '/cheongna/#map');
+  assert.equal(at('event'), null);
 });
 
 test('보내는 중 · 결과를 모르는 예약: 같은 예약만 막고(다른 이름 · 연락처 · 일정은 보냄), 답이 오면 풀리고, 모르면 1분 동안 막는다 — 저장소에는 해시 · 시각만(PR 336 재채점 E1)', () => {
