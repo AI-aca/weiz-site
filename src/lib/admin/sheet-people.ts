@@ -336,9 +336,11 @@ function sheetPeople(grid: readonly (readonly string[])[], sheet: number): Peopl
       const head = first && rows[0] < names[0] && !manyNames(first) ? first : '';
       if (head && thingHead(head)) continue;
       const many = names.some((i) => manyNames(src[i][k]));
+      // 머리 칸은 세지 않는다(세면 "날짜 | 보강" 아래 이름 둘 · 없음 하나가 절반을 넘지 못해 묻지 않았다 — PR 358 채점 −3)
+      const count = body.filter((i) => !head || i !== rows[0]).length;
       // 이름 하나뿐이면 머리가 있고 그 아래가 모두 이름일 때만("날짜 | 결석" 아래 한 줄)
-      const few = new Set(names.map((i) => src[i][k])).size < 2 && !(head && !keyed && names.length === body.filter((i) => i !== rows[0]).length);
-      if (!many && !(who && head) && (!names.some((i) => looksName(src[i][k])) || few || names.length * 2 <= body.length)) continue;
+      const few = new Set(names.map((i) => src[i][k])).size < 2 && !(head && !keyed && names.length === count);
+      if (!many && !(who && head) && (!names.some((i) => looksName(src[i][k])) || few || names.length * 2 <= count)) continue;
       if (head) add('col', head, false, rows[0], k, true);
       // 여럿 적은 칸 때문에 고른 열도 열 전체를 보인다
       for (const i of body) if (src[i][k] !== head) add('col', head, false, i, k);
