@@ -54,7 +54,7 @@ import { serverKindHint } from '../make-from-read';
 import { PASS_TEXT } from '../make-from-pass';
 import { readMemo } from '../memo-parse';
 import { MF_FILES_TEXT, addBlock, countText, docFormat, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
-import { MF_ASK_TEXT, askLines, beforeAsks, tooThin, type AskField } from '../make-from-ask';
+import { MF_ASK_TEXT, askLines, beforeAsks, readDays, tooThin, type AskField } from '../make-from-ask';
 import { readClassTable } from '../make-from-classes';
 import type { TemplateCode } from '../../post-template';
 
@@ -334,7 +334,34 @@ const otherWarnings = (warnings: readonly string[], chars: number, limit: number
 
 /** 되묻기 칸 입력 모양 → <input type> */
 export const INPUT_TYPE: Readonly<Record<AskField['input'], string>> = { date: 'date', time: 'time', month: 'month', grade: 'text', days: 'text', subject: 'text', text: 'text', notice_kind: 'text', adm_category: 'text' };
-export const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목', subject: '수학 · 과학 가운데 하나(글 만들기는 이 둘만 받습니다)', notice_kind: '예: 휴원 · 일정 변경 · 행사 · 안내', adm_category: '영재학교 · 과학고 · 영재교육원 · 일반 가운데 하나' };
+export const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목 · 화목', subject: '수학 · 과학 가운데 하나(글 만들기는 이 둘만 받습니다)', notice_kind: '예: 휴원 · 일정 변경 · 행사 · 안내', adm_category: '영재학교 · 과학고 · 영재교육원 · 일반 가운데 하나' };
+
+/** 요일 칸 아래 알림 자리(처음에는 숨김). 고쳐 쓰면 지운다 */
+export function daysError(input: HTMLInputElement, key: string): HTMLElement {
+  const el = h('p', { class: 'adm-form__error', id: `${input.id}-e`, role: 'alert', hidden: true, 'data-mf-days-error': key });
+  input.addEventListener('input', () => {
+    el.hidden = true;
+    el.textContent = '';
+    input.removeAttribute('aria-invalid');
+  });
+  return el;
+}
+/** 되묻기 답의 요일 칸을 요일로 읽을 수 있는지. 못 읽으면 그 칸에서 알리고 초점을 옮긴 뒤 false */
+export function daysOk(root: HTMLElement, attr: string, values: Readonly<Record<string, string>>): boolean {
+  const bad = Object.keys(values).filter((k) => k.endsWith('.days') && values[k].trim() && !readDays(values[k]));
+  for (const k of bad) {
+    const input = root.querySelector<HTMLInputElement>(`[${attr}="${k}"]`);
+    const el = root.querySelector<HTMLElement>(`[data-mf-days-error="${k}"]`);
+    // 다른 종류로 바꿔 화면에 없는 칸의 답은 막지 않는다
+    if (!input || !el) continue;
+    el.textContent = MF_ASK_TEXT.daysBad;
+    el.hidden = false;
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+    return false;
+  }
+  return true;
+}
 
 export function makeInput(host: InputHost): { drawInput(): void; redraw(): void; goOff(fromRead?: boolean): void; probe(): Promise<void> } {
   const { ctx, root, announcer, st } = host;
@@ -749,6 +776,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     sel.addEventListener('change', () => {
       st.kindHint = sel.value;
       fillGate();
+      // 막힌 [자료 읽기]의 까닭도 고른 종류에 맞춘다
+      root.querySelector('[data-mf-read-wait]')?.replaceWith(readWaitLine());
       // 되묻기 칸은 고른 틀에 따라 바뀐다
       if (st.before === 'open') {
         root.querySelector('[data-mf-before]')?.replaceWith(beforeBox());
@@ -763,6 +792,12 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       h('p', { class: 'adm-help', id: `${id}-help` }, '모르면 비워 두세요. AI 가 자료를 보고 고릅니다.'),
       gate,
     );
+  }
+
+  /** 파일을 읽거나 바꾸는 동안 [자료 읽기]가 막힌 까닭(단추 바로 위) */
+  function readWaitLine(): HTMLElement {
+    const t = st.kindHint;
+    return h('p', { class: 'adm-help', id: 'mf-read-wait', 'data-mf-read-wait': '' }, MF_TEXT.readWait(st.working.some((w) => w.heic), isGated(t) ? MF_TEXT.gateGo(gateLabel(t), gateWhere(t)) : ''));
   }
 
   /** 읽기 전 되묻기 칸: 종류를 골랐으면 그 틀의 칸, "모름"이면 지금 자료 글에 없는 것만 */
@@ -788,7 +823,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
         st.beforeValues[f.key] = input.value;
       });
       box.append(
-        h('div', { class: 'adm-field' }, h('label', { for: id }, f.label, h('span', { class: 'adm-req' }, ' (선택)')), input, INPUT_HELP[f.input] ? h('p', { class: 'adm-help', id: `${id}-h` }, INPUT_HELP[f.input]) : null),
+        h('div', { class: 'adm-field' }, h('label', { for: id }, f.label, h('span', { class: 'adm-req' }, ' (선택)')), input, INPUT_HELP[f.input] ? h('p', { class: 'adm-help', id: `${id}-h` }, INPUT_HELP[f.input]) : null, f.input === 'days' ? daysError(input, f.key) : null),
       );
     }
     box.append(
@@ -807,6 +842,9 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     // 늦은 꺼짐 응답 뒤(PR #251 채점 권고 #2): 보내지 않고, 적은 답도 지우지 않는다
     if (st.busy || working() || closed()) return;
     if (!useValues) st.beforeValues = {};
+    if (!daysOk(root, 'data-mf-before-field', st.beforeValues)) return;
+    // "월수" · "월요일 수요일"도 "월, 수"로 적어 보낸다(보낸 글의 "요일: …" 줄)
+    for (const [k, v] of Object.entries(st.beforeValues)) if (k.endsWith('.days')) st.beforeValues[k] = readDays(v)?.join(', ') ?? '';
     st.before = 'done';
     return read();
   }
@@ -995,6 +1033,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       h(
         'div',
         { class: 'adm-post-actions', 'data-post-actions': '' },
+        // 고정 줄에는 단추만 두지만, 막혀 있는 동안에는 까닭이 단추와 함께 보여야 해서 이 줄만 잠깐 둔다
+        working() ? readWaitLine() : null,
         h(
           'div',
           { class: 'adm-form__actions', 'data-count': '2' },
@@ -1011,7 +1051,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
               ...(st.before === 'open' ? {} : { [HOLD_PRIMARY]: '' }),
               disabled: st.busy || working() || st.before === 'open',
               // 막힌 까닭을 읽게: 위 되묻기 상자 안내([넣고 읽기] · [이대로 읽기])와 잇는다
-              'aria-describedby': st.before === 'open' ? 'mf-before-help' : undefined,
+              'aria-describedby': [st.before === 'open' ? 'mf-before-help' : '', working() ? 'mf-read-wait' : ''].filter(Boolean).join(' ') || undefined,
               onclick: () => void read(),
             },
             MF_TEXT.read,

@@ -154,6 +154,13 @@ async function saveDraft(ctx, rec) {
   const { page } = ctx;
   const before = await errorTexts(page);
   await page.locator('[data-action="draft"]').first().click();
+  // 소식지: 시험 달(12달 뒤)은 일정의 달과 다르므로 화면이 "소식지 달을 바꿀까요?"를 묻는다 — 시험 달을 지키려고 [그대로 임시저장]
+  const ask = page.locator('[data-nl-month-ask]');
+  if ((await page.locator('[data-nl-panel]').count()) && (await ask.waitFor({ timeout: 3000 }).then(() => true, () => false))) {
+    const said = await text(ask.locator('.adm-return-box__t'));
+    await ask.locator('[data-nl-month-keep]').click();
+    await rec.step(`달 물음 "${scrub(said, ctx.secrets)}" → [그대로 임시저장](시험 달을 지킴 — 일정이 달 밖이라 공개하면 본문이 보이지 않는 글입니다. 공개하지 마세요)`);
+  }
   const r = await Promise.race([
     // 저장되면 주소가 ?id=<글 번호> 로 바뀐다(history.replaceState — 쪽 다시 읽기 없음)
     page.waitForFunction(() => /[?&]id=\d+/.test(location.search), null, { timeout: 30_000 }).then(() => 'saved'),

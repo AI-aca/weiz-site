@@ -47,7 +47,8 @@ import {
   readSchoolNames,
 } from '../make-from-check';
 import { MF_ASK_TEXT, missingAsks, missingKind } from '../make-from-ask';
-import { MF_NL_TEXT, askedMonth, fillNlAsks, nlAsks, nlFromExtract, pickMonth } from '../make-from-nl';
+import { MISMATCH_TEXT } from '../editor/newsletter';
+import { MF_NL_TEXT, askedMonth, fillNlAsks, nlAsks, nlFromExtract, nlMismatch, pickMonth } from '../make-from-nl';
 import { NL_KINDS } from '../../post-newsletter';
 import { uid } from '../dom';
 import { draftKey, loadDraft, shouldOffer, writeKey } from '../editor/draft';
@@ -63,7 +64,7 @@ import { MF_ADMISSION, MF_LIMITS, faceAnswersOf, fileKind, type MfGated, type Mf
 import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImageName } from '../doc-images';
 import { readAiEnabled } from '../ai-switch';
 import { MF_CLASS_TEXT, withoutClassTables } from '../make-from-classes';
-import { INPUT_HELP, INPUT_TYPE, emptyInput, gateBox, makeInput, type Done, type InputState } from './make-from-input';
+import { INPUT_HELP, INPUT_TYPE, daysError, daysOk, emptyInput, gateBox, makeInput, type Done, type InputState } from './make-from-input';
 import {
   MF_DAILY,
   MF_GUESS,
@@ -160,6 +161,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     missingLeft: boolean;
     /** 소식지 달(자료로 정하지 못했을 때 고른 달) */
     nlMonth: string;
+    /** 달이 일정과 어긋나는데 "그대로"로 답한 달 짝("2027-12|2027-02") */
+    nlKept: string;
   } = {
     ...emptyInput(noAnswers()),
     stage: 'input',
@@ -184,6 +187,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     missingValues: {},
     missingLeft: false,
     nlMonth: '',
+    nlKept: '',
   };
 
   const announcer = h('p', {
@@ -289,6 +293,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.missingValues = {};
     st.missingLeft = false;
     st.nlMonth = '';
+    st.nlKept = '';
   }
 
   /** 노란 칸이 있는 반만 처음에 펼친다(반이 적으면 모두 펼친 그대로) */
@@ -512,7 +517,24 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     return x && storyRead() ? noticeFit(x).x : x;
   };
   /** 소식지 달: 고른 달, 없으면 자료에서 하나로 정해지는 달 */
-  const nlMonthOf = (x: MfExtracted): string => st.nlMonth || pickMonth(x).month;
+  const nlMonthOf = (x: MfExtracted): string => st.nlMonth || pickMonth(x, st.sent).month;
+  /** 고른 달이 일정과 어긋나고 아직 답하지 않음(넘기기 전에 답해야 한다) */
+  const nlMonthOff = (x: MfExtracted) => {
+    const month = nlMonthOf(x);
+    const off = nlMismatch(x, month);
+    return off && st.nlKept !== `${month}|${off.month}` ? off : null;
+  };
+  function setNlMonth(month: string): void {
+    st.nlMonth = month;
+    // 달이 바뀌면 빠진 것도 그 달로 다시 찾는다
+    st.missing = 'none';
+    st.missingValues = {};
+    st.missingLeft = false;
+    // 달이 바뀌면 일정이 바뀌므로 소식지 확인은 처음부터
+    st.confirmed = new Set([...st.confirmed].filter((k) => !k.startsWith('nl.')));
+    st.okAll = null;
+    redrawTo('[data-mf-nl-month]');
+  }
   const pending = (): string[] => {
     const x = cur();
     if (!x) return [];
@@ -783,6 +805,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   function putMissing(): void {
     const before = cur();
     if (st.template !== 'newsletter' || !st.x || !before) {
+      // 요일로 읽지 못하는 글은 받지 않고 그 칸에서 알린다(받아 놓고 다음 화면에서 막지 않게)
+      if (!daysOk(root, 'data-mf-missing-field', st.missingValues)) return;
       if (st.x) st.x = fillAsks(st.x, st.missingValues);
       st.missing = 'done';
       st.say = MF_FIX_TEXT.missingDone;
@@ -837,6 +861,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
           h('label', { for: id }, f.label, h('span', { class: 'adm-req', 'data-mf-missing-req': f.required ? 'required' : 'optional' }, f.required ? ' (필수)' : ' (선택)')),
           input,
           help ? h('p', { class: 'adm-help', id: `${id}-h` }, help) : null,
+          f.input === 'days' ? daysError(input, f.key) : null,
         ),
       );
     }
@@ -1032,22 +1057,13 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
 
   /** 소식지 칸: 달 · 주요 일정 · 소식 카드(make-from-nl.ts — AI 문장은 쓰지 않음). 노란 칸은 [맞음] */
   function nlSection(x: MfExtracted): HTMLElement[] {
-    const pm = pickMonth(x);
+    const pm = pickMonth(x, st.sent);
     const month = nlMonthOf(x);
     const nl = nlFromExtract(x, month);
     const id = uid('mfnl');
     const monthInput = h('input', { id, class: 'adm-input', type: 'month', value: month, 'aria-describedby': `${id}-h`, 'data-mf-nl-month': '' });
-    monthInput.addEventListener('change', () => {
-      st.nlMonth = monthInput.value;
-      // 달이 바뀌면 빠진 것도 그 달로 다시 찾는다
-      st.missing = 'none';
-      st.missingValues = {};
-      st.missingLeft = false;
-      // 달이 바뀌면 일정이 바뀌므로 소식지 확인은 처음부터
-      st.confirmed = new Set([...st.confirmed].filter((k) => !k.startsWith('nl.')));
-      st.okAll = null;
-      redrawTo('[data-mf-nl-month]');
-    });
+    monthInput.addEventListener('change', () => setNlMonth(monthInput.value));
+    const off = nlMonthOff(x);
     const ok = (key: string, why: string) =>
       st.confirmed.has(key)
         ? null
@@ -1083,8 +1099,36 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         { class: 'adm-field' },
         h('label', { for: id }, MF_FIX_TEXT.nlMonth, h('span', { class: 'adm-req' }, ' (필수)')),
         monthInput,
-        h('p', { class: 'adm-help', id: `${id}-h`, 'data-mf-nl-month-help': month ? 'ok' : pm.choices.length ? 'pick' : 'none' }, month ? '' : pm.choices.length ? MF_NL_TEXT.pickMonth : MF_NL_TEXT.noMonth),
+        h('p', { class: 'adm-help', id: `${id}-h`, 'data-mf-nl-month-help': month ? 'ok' : pm.choices.length ? 'pick' : 'none' }, month ? (pm.said && month === pm.month ? MF_NL_TEXT.saidMonth(pm.said) : '') : pm.choices.length ? MF_NL_TEXT.pickMonth : MF_NL_TEXT.noMonth),
       ),
+      ...(off
+        ? [
+            h(
+              'div',
+              { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'mf-month-off-h', 'data-mf-nl-month-off': off.month },
+              h('p', { class: 'adm-return-box__t', id: 'mf-month-off-h', tabindex: -1 }, MISMATCH_TEXT.ask(off, month)),
+              h('p', { class: 'adm-help' }, MF_NL_TEXT.offHelp),
+              h(
+                'div',
+                { class: 'adm-form__actions' },
+                h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-mf-nl-month-change': '', onclick: () => setNlMonth(off.month) }, MISMATCH_TEXT.change(off, month)),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'adm-btn',
+                    'data-mf-nl-month-keep': '',
+                    onclick: () => {
+                      st.nlKept = `${month}|${off.month}`;
+                      redrawTo('[data-mf-nl-month]');
+                    },
+                  },
+                  MISMATCH_TEXT.keep(off, month),
+                ),
+              ),
+            ),
+          ]
+        : []),
     ];
     if (month && !nl.holidaysKnown) out.push(h('p', { class: 'adm-help', 'data-mf-nl-holiday': '' }, MF_FIX_TEXT.nlHoliday));
     out.push(
@@ -1140,7 +1184,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     // [이어서 글 만들기]로 막힌 뒤 이름 물음에 다 답했거나 노란 칸을 다 확인했으면(소식지는 달을 고르면) 맨 아래 남은 오류 글을 지운다.
     // 아직 남았으면 노란 칸 수만 지금 값으로
     if (st.blockedBy && st.error) {
-      const r = blockAfter(st.blockedBy, { names: namesOpen(st.names, st.answers), pending: pending().length, month: Boolean(nlMonthOf(x)) });
+      const r = blockAfter(st.blockedBy, { names: namesOpen(st.names, st.answers), pending: pending().length, month: Boolean(nlMonthOf(x)) && !nlMonthOff(x) });
       if (r.clear) {
         st.error = '';
         st.blockedBy = null;
@@ -1594,9 +1638,19 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     if (!d || !x) return;
     if (mode === 'next' && st.template === 'newsletter' && !nlMonthOf(x)) {
       // 소식지는 달이 있어야 만든다(posts.newsletter_month)
-      showError(pickMonth(x).choices.length ? MF_NL_TEXT.pickMonth : MF_NL_TEXT.noMonth);
+      showError(pickMonth(x, st.sent).choices.length ? MF_NL_TEXT.pickMonth : MF_NL_TEXT.noMonth);
       st.blockedBy = 'month';
       root.querySelector<HTMLElement>('[data-mf-nl-month]')?.focus();
+      return;
+    }
+    const off = mode === 'next' && st.template === 'newsletter' ? nlMonthOff(x) : null;
+    if (off) {
+      // 다른 달 일정은 넘기지 않으므로 달부터 정한다(12월 소식지 · 일정은 모두 2월 — 실제 시험 12-23)
+      showError(MISMATCH_TEXT.ask(off, nlMonthOf(x)));
+      st.blockedBy = 'month';
+      const t = root.querySelector<HTMLElement>('#mf-month-off-h');
+      t?.focus({ preventScroll: true });
+      t?.scrollIntoView({ block: 'center' });
       return;
     }
     if (mode === 'next') {

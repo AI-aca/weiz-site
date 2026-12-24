@@ -162,6 +162,8 @@ test('가짜 판 세 흐름: 360 폭에서 단추로 끝까지 — 송도 · 임
   const [a, b, c] = run.flows;
   assert.match(a.draft.title, /^\[시험\] \d{4}년 \d{1,2}월 소식지$/);
   assert.ok(a.steps.some((s) => /소식지 달 \d{4}-\d{2}/.test(s.what)));
+  // 시험 달은 일정의 달과 다르므로 화면이 되묻고, 도구는 시험 달을 지킨 까닭 · 공개하지 말라는 말을 기록에 남긴다
+  assert.ok(a.steps.some((s) => /^달 물음 ".*바꿀까요\?" → \[그대로 임시저장\]\(.*공개하지 마세요\)$/.test(s.what)), a.steps.map((s) => s.what).join(' / '));
   // 이름 물음: ③ 에서 [이름이 아닙니다]로 답하고 [이어서 글 만들기]로 넘어감(실제 판 12-23 흐름 a · c 가 여기서 멈춤)
   assert.deepEqual(a.asked, [{ where: '③', word: '지우' }], JSON.stringify(a.asked));
   assert.ok(a.steps.some((s) => /^③ 사람 이름 물음 1개\(지우\) → 모두 \[이름이 아닙니다\]$/.test(s.what)), a.steps.map((s) => s.what).join(' / '));

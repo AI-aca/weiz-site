@@ -350,6 +350,44 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     assert.equal(postsOf(log, 'POST').length, 0);
   });
 
+  for (const width of [360, 1440]) {
+    await scenario(`소식지 ${width}px: 일정은 모두 2월인데 달이 12월 — 임시저장 전에 되묻고, 바꾸면 2월 · 그대로면 12월로 저장(실제 시험 12-23)`, async () => {
+      for (const change of [true, false]) {
+        const page = await newPage(width, { onDialog: (d) => d.accept() });
+        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+        await openNl(page, base);
+        await month(page).selectOption('2027-02');
+        await addEvent(page, { kind: 'exam', start: '2027-02-20', title: '[가짜] 단원 평가' });
+        await addEvent(page, { kind: 'event', start: '2027-02-27', title: '[가짜] 발표회' });
+        await month(page).selectOption('2027-12');
+        assert.equal(await page.locator('[data-nl-outside] [data-nl-month-change]').count(), 1, '달 밖 상자에 [2월로 바꾸기]가 없음');
+        await page.locator('[data-action="draft"]').first().click();
+        const ask = page.locator('[data-nl-month-ask="2027-02"]');
+        await ask.waitFor();
+        assert.match(await ask.textContent(), /일정이 모두 2월입니다\. 소식지 달을 2월로 바꿀까요\?/);
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'nl-month-ask-h');
+        assert.equal(postsOf(log, 'POST').length, 0, '묻기 전에 저장함');
+        if (change) {
+          await checkScreen(page, `소식지 달 물음 ${width}`, width);
+          await shot(page, `nl-month-ask-${width}.png`);
+        }
+        await ask.locator(change ? '[data-nl-month-change]' : '[data-nl-month-keep]').click();
+        await page.waitForFunction(() => /[?&]id=\d+/.test(location.search));
+        const sent = postsOf(log, 'POST');
+        assert.equal(sent.length, 1);
+        assert.equal(sent[0].body.newsletter_month, change ? '2027-02-01' : '2027-12-01');
+        assert.equal(sent[0].body.template_data.month, change ? '2027-02' : '2027-12');
+        assert.equal(sent[0].body.template_data.events.length, 2, '일정이 빠짐');
+        if (!change) {
+          // 한 번 답한 것은 다시 묻지 않는다
+          await page.locator('[data-action="draft"]').first().click();
+          await page.waitForFunction(() => document.querySelector('[data-admin-toast]')?.textContent.includes('임시저장'));
+          assert.equal(await page.locator('[data-nl-month-ask]').count(), 0, '답했는데 다시 물음');
+        }
+      }
+    });
+  }
+
   // 같은 센터 · 같은 달 소식지가 이미 있을 때(운영실): 새로 만들지 않음 · 그 글 열기 · 임시저장도 막힘(유일 색인 오류로 끝나지 않게)
   const EXIST = [
     { kind: 'draft', row: {}, label: '임시저장', text: /이어서 고칩니다/ },
