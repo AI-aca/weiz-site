@@ -22,7 +22,7 @@ export const EDITOR_GROUPS = {
   'ai-write': 3, // 2.8
   'admission-write': 1, // 0.3
   'ai-off': 1, // 0.8
-  'ai-off-walk': 3, // 1.5
+  'ai-off-walk': 3, // 3.5(작업 PC)
   'event-target': 1, // 0.1
   'name-check': 2, // 0.4
   'photo-mask': 1, // 7.5

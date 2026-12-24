@@ -211,6 +211,13 @@ async function toDirect(page, base, code, state, fx, shotName) {
     await page.locator('[data-mf-read]').click();
     await page.locator('[data-mf-before], [data-mf-wait], [data-mf-error]:not([hidden])').first().waitFor();
     if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+    // 보내기 전 이름 물음("3월 20일 학부모" 의 "월 20일" 을 이름으로 의심함 — 소식지 자료)이 끼면 답하고 다시 누른다
+    const notName = page.getByRole('button', { name: '이름이 아닙니다' });
+    await page.locator('[data-mf-wait], [data-mf-error]:not([hidden])').or(notName).first().waitFor();
+    if (await notName.count()) {
+      await notName.first().click();
+      await page.locator('[data-mf-read]').click();
+    }
     if (state === 'late') await page.locator('[data-mf-wait]').waitFor();
     else {
       const err = page.locator('[data-mf-error]:not([hidden])');
@@ -325,6 +332,7 @@ export async function aiOffWalkScenarios({ scenario, newPage, ref, base }) {
     await info(page).waitFor();
     assert.equal(await bodyOf(page).inputValue(), '', '묻지 않고 본문에 넣음');
     const box = info(page).locator('[data-ai-carry]');
+    assert.equal(await box.count(), 1, '적어 둔 글을 본문으로 옮기는 상자가 없음');
     assert.match(await box.innerText(), /저장되지 않으니, 쓰려면 본문으로 옮겨 주세요/, '적어 둔 글이 저장되지 않는다는 안내 · 옮기는 단추 없음');
     await checkScreen(page, '적어 둔 글 옮기기', page.viewportSize().width);
     await shot(page, `carry-${page.viewportSize().width}.png`);
@@ -342,7 +350,8 @@ export async function aiOffWalkScenarios({ scenario, newPage, ref, base }) {
         const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [], ai_limits: ON }, functions: { 'ai-write': reply } });
         const make = await classToMake(page);
         await make.locator('[data-action="ai-make"]').click();
-        await page.waitForFunction((re) => new RegExp(re).test(document.querySelector('[data-write-step="make"]')?.innerText.replace(/\[?AI 글 없이 직접 쓰기\]?/g, '') ?? ''), said.source);
+        await make.getByText('글을 만들지 못했습니다').first().waitFor();
+        assert.match((await make.innerText()).replace(/\[?AI 글 없이 직접 쓰기\]?/g, ''), said, '까닭 · 할 일이 없음');
         assert.doesNotMatch(await make.innerText(), /서버 문구|Internal|limit_/, '영어 · 서버 문구가 그대로 보임');
         await shot(page, `make-${state === '하루 상한' ? 'limit' : 'error'}-${width}.png`);
         await make.locator('[data-action="ai-direct"]').first().click();
@@ -364,7 +373,8 @@ export async function aiOffWalkScenarios({ scenario, newPage, ref, base }) {
       const make = await classToMake(page);
       await make.locator('[data-action="ai-make"]').click();
       const wait = make.locator('[data-ai-nowait]');
-      await wait.waitFor();
+      await make.locator('[data-ai-busy]:not([hidden])').waitFor();
+      assert.equal(await wait.count(), 1, '기다리는 동안 직접 쓸 길이 없음');
       assert.equal(await make.locator('[data-action="ai-direct"]').isVisible(), false, '기다리는 동안 눌리지 않는 [AI 글 없이 직접 쓰기]와 "누르세요" 안내가 보임');
       await checkScreen(page, `기다리는 중 ${width}`, width);
       await shot(page, `make-late-${width}.png`);
