@@ -1115,7 +1115,7 @@ test('360px 자료 읽기 꺼짐(mode_off): 화면이 깨지지 않고 쉬운 �
   assert.equal(await memo.inputValue(), '[가짜] 쓰는 중');
   release();
   await page.locator('[data-mf-level="off"]').waitFor();
-  assert.equal(await page.locator('[data-mf-off]').textContent(), '자료 읽기가 지금 꺼져 있습니다. 칸에 직접 넣어 쓰세요.');
+  assert.match(await page.locator('[data-mf-off]').textContent(), /^자료 읽기가 지금 꺼져 있습니다\..*\[직접 쓰기\]/);
   assert.ok(!(await page.locator('[data-mf-stage="input"]').textContent()).includes('서버'));
   assert.equal(await page.locator('[data-mf-read]').count(), 0);
   assert.equal(await page.locator('[data-mf-direct]').getAttribute('href'), '/admin/write/');
