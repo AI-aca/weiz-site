@@ -67,9 +67,8 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
     <CopyLink id="event-copy" />
   </div>
 
-  {/* 없는 일정 · 불러오기 실패: 첫 문장이 큰 제목, 까닭은 상자(글 화면과 같은 꼴) */}
+  {/* 없는 일정 · 불러오기 실패: 첫 문장이 큰 제목, 까닭은 상자(글 화면과 같은 꼴). 큰 제목은 위 하나뿐 — 스크립트가 이리로 옮긴다 */}
   <div data-missing hidden>
-    <Heading class="detail__title" data-missing-title>{DETAIL_MSG.notFound.split('. ')[0]}</Heading>
     <p class="detail__missing" data-missing-text>{DETAIL_MSG.notFound.split('. ')[1]}</p>
   </div>
 
@@ -124,7 +123,8 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
         if (!event) {
           // 네트워크 · 서버 오류와 "없음"을 구분해 알린다(채점 stage5 다음 재작업 6)
           const [title, why] = DETAIL_MSG[loaded.ok ? 'notFound' : loaded.reason].split('. ');
-          q('[data-missing-title]').textContent = title;
+          set('title', title);
+          q('[data-missing]').prepend(q('[data-f="title"]'));
           q('[data-missing-text]').textContent = why;
           q('[data-missing]').hidden = false;
           return;
