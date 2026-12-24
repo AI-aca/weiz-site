@@ -871,6 +871,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       },
       onFresh: (url) => fresh.add(url),
       masked,
+      body: { get: () => bodyArea.value, set: (v) => void (bodyArea.value = v) },
       // 공책 사진 안내(가리기 창 data-mask-notebook)는 학습노트 · 우수일기 글에서만 — 분류를 바꿔도 고르는 그때 본다
       notebook: () => notebookPost({ type, template, category: category?.value || null }),
       // 그림 갈래 물음(가리기 창 맨 위 — 원장님 요구 2026-12-22): [글로 옮기기]는 올리지 않고 사진 칸 위에 한 상자
@@ -1463,6 +1464,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const result = base ? await updatePostIfSame(ctx.supabase, base, payload) : await ctx.supabase.from('posts').insert({ ...payload, template }).select('*').single();
       if (result.error) return fail(keptFail(errorText(result.error)));
 
+      photos.forgetRemoved();
       await cleanupMedia(ctx.supabase, original, { cover, images, files }, fresh);
       fresh.clear();
       dirty = false;
@@ -1513,6 +1515,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         return fail(keptFail(errorText(res.error)));
       }
       const prev = ereq ? mediaOf(withRequest(row, ereq)) : null;
+      photos.forgetRemoved();
       for (const url of mediaAfterSubmit(original, prev, { cover, images, files }, fresh)) await removeMedia(ctx.supabase, url);
       fresh.clear();
       dirty = false;

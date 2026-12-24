@@ -23,7 +23,7 @@ import { centerLabel } from '../my-centers';
 import type { AdminContext, Mount } from '../boot';
 import { emptyBox, emptyText, emptyTitle, errorText, formatDateTime, formatEventAt, h, loadErrorText, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
-import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, consentNeededText, nameFixQuery, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, consentNeededText, nameFixQuery, nameHits, nameUi, notNameStore, pastEventHits, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
 import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
 import {
   ACTION_LABEL,
@@ -282,7 +282,10 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   // 짝 일정의 글자 칸(일정 제목은 글 제목과 다를 때만 — 같은 문장을 두 번 세지 않게)
   if (event) fields.push(...eventCheckTexts(event).filter((f) => f.label !== '일정 제목' || f.text !== str(row.title)));
   // 본문 "## [참고]" 소제목은 [참고] 상자로 그리는 글(수업 살펴보기)에서만 대괄호 확인에서 뺀다
-  const runCheck = (): CheckHit[] => publishCheck(fields, { allowPhones: phones, allowConceptHeading: part === 'post' && conceptPost(toPost(row)) });
+  const runCheck = (): CheckHit[] => [
+    ...publishCheck(fields, { allowPhones: phones, allowConceptHeading: part === 'post' && conceptPost(toPost(row)) }),
+    ...pastEventHits(event ?? (part === 'event' ? row : null)),
+  ];
   const gate = confirmGate();
   // 명단 글(내신 우수자 명단)이면 검사 칸 맨 위에 요약 한 줄(명단 몇 명 · 가린 이름 꼴 · 90점 미만)
   const roster = part === 'post' ? rosterSummary(fields.find((f) => f.label === '본문')?.text) : null;
@@ -674,7 +677,7 @@ function eventBox(event: Row, post: Row): HTMLElement {
     ['종류', isEventKind(event.kind) ? EVENT_KIND_LABEL[event.kind] : ''],
     ['일정 제목', str(event.title)],
     ['일시', `${formatEventAt(str(event.event_at))}${end ? ` – ${end}` : ''}`],
-    ['신청 마감', formatDateTime(str(event.apply_until) || str(event.event_at))],
+    ['신청 마감', formatEventAt(str(event.apply_until) || str(event.event_at))],
     ['장소', str(event.location)],
     ['대상', target],
     // 재원생 대상 칸이 없는 DB(묶음 ET 적용 전)의 줄이면 "아니요"로도 적지 않는다(고른 값처럼 보이지 않게 — PR #250 재채점 막음 #1)

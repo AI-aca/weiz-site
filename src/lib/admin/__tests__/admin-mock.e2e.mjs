@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { stallSafe } from '../../../../scripts/lib/stall-safe.mjs'; // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
 import { CENTERS, MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseOrigin, supabaseRef } from './mock.mjs';
 import { eventScenarios } from './event.e2e.mjs';
 import { resultScenarios } from './results.e2e.mjs';
@@ -26,6 +27,7 @@ import { editRequestScenarios } from './edit-request.e2e.mjs';
 import { adminFixScenarios } from './admin-fix.e2e.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
 import { adminFix2AccountScenarios, adminFix2ClosedScenarios, adminFix2DashScenarios, adminFix2InboxScenarios, adminFix2ResultScenarios } from './admin-fix2.e2e.mjs';
+import { adminDayScenarios } from './admin-day.e2e.mjs';
 import { adminFix3Scenarios } from './admin-fix3.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
@@ -249,7 +251,7 @@ async function main() {
   await mkdir(OUT, { recursive: true });
   const server = await startPreview(PORT);
   // 직원 PC 꼴(한국어 날짜·시간 칸)로 찍는다
-  const browser = await chromium.launch({ args: ['--lang=ko-KR'] });
+  const browser = stallSafe(await chromium.launch({ args: ['--lang=ko-KR'] }));
   const newPage = async (width = 390) => {
     const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
     const page = await context.newPage();
@@ -2988,6 +2990,8 @@ async function main() {
     await adminFix2AccountScenarios({ scenario, newPage, ref, base: BASE });
     // 관리자 화면 걷기 12-23 고치면 좋은 것(admin-fix3.e2e.mjs)
     await adminFix3Scenarios({ scenario, newPage, ref, base: BASE });
+    // 관리자 실제 상황 따라가기 12-25(admin-day.e2e.mjs)
+    await adminDayScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

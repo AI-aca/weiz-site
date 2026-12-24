@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { stallSafe } from '../../../../scripts/lib/stall-safe.mjs'; // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
 import { MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { inspect, photo } from './fixtures.mjs';
 import { writeScenarios } from './write.e2e.mjs';
@@ -108,7 +109,7 @@ async function main() {
   const big = await photo();
   const server = await startPreview(PORT);
   // 직원 PC 꼴(한국어 날짜·시간 칸)로 찍는다
-  const browser = await chromium.launch({ args: ['--lang=ko-KR'] });
+  const browser = stallSafe(await chromium.launch({ args: ['--lang=ko-KR'] }));
   const newPage = async (width, { height = 844, init, onDialog, tz } = {}) => {
     const mobile = width < 1024;
     const context = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, locale: 'ko-KR', ...(tz ? { timezoneId: tz } : {}) });
