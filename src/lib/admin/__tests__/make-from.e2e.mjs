@@ -1703,6 +1703,25 @@ for (const width of [360, 1280]) {
   });
 }
 
+for (const width of [360, 1280]) {
+  test(`${width}px 소식지 달: "1월 소식지입니다. …"의 1월을 먼저 넣고, 일정이 많은 2월로 바꿀지 묻는다 · 그 달 일정이 없으면 비워 두고 묻는다(PR 346 채점 −3)`, async () => {
+    const page = await newPage(width);
+    const memo = '[가짜] 1월 소식지입니다. 새 학기 일정을 알려 드립니다. 납부와 개강 일정을 확인해 주세요. 많은 관심 부탁드립니다.';
+    const feb = [['2027-02-02', '[가짜] 개강'], ['2027-02-20', '[가짜] 평가']];
+    await toCheck(page, memo, nlFn([['2027-01-05', '[가짜] 납부'], ...feb]));
+    assert.equal(await page.locator('[data-mf-nl-month]').inputValue(), '2027-01', '적힌 달을 읽지 않음');
+    assert.match(await page.locator('[data-mf-nl-month-off="2027-02"]').textContent(), /일정 3건 가운데 2건이 2월입니다\. 소식지 달을 2월로 바꿀까요\?/);
+    await checkScreen(page, `③ 적힌 달 ${width}`, width);
+    const p2 = await newPage(width);
+    await toCheck(p2, memo, nlFn(feb));
+    assert.equal(await p2.locator('[data-mf-nl-month]').inputValue(), '', '적힌 달과 다른 달을 묻지 않고 넣음');
+    assert.equal(await p2.locator('[data-mf-nl-month-help]').textContent(), '자료에 적힌 "1월 소식지"와 일정의 달이 다릅니다. 소식지의 달을 골라 주세요.');
+    assert.ok((await missKeys(p2)).includes('nl.month'), '달을 묻지 않음');
+    await checkScreen(p2, `③ 적힌 달 물음 ${width}`, width);
+    await shot(p2, `71-nl-said-month-${width}.png`);
+  });
+}
+
 test('360px 소식지: 읽기 전에 고른 달은 읽은 뒤 다시 묻지 않는다', async () => {
   const page = await newPage(360);
   await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': nlFn([]) } });
@@ -2633,6 +2652,181 @@ test('360px 판 확인에 답이 없으면 읽기 전에 한 번 더 확인한�
     assert.equal(await page.locator('[data-mf-pics-unread]').count(), back ? 0 : 1, '그림을 말없이 뺌');
     await page.context().close();
   }
+});
+
+test('360px 판 확인에 JSON 본문 오류(503 · 401)가 오면 옛 판으로 기억하지 않고 다시 확인해 그림을 싣는다(PR 347 채점 −2)', async () => {
+  for (const [http, code] of [[503, 'BOOT_ERROR'], [401, 'UNAUTHORIZED']]) {
+    const page = await newPage(360);
+    const real = suggestFn('event_notice');
+    let n = 0;
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': async (b) => (b && 'source' in b ? real(b) : ++n > 1 ? real(b) : { http, body: { code, message: '[가짜] 오류' } }) } });
+    await fakeFaces(page);
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-stage="input"]:not([data-mf-level="checking"])').waitFor();
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz.admin.mf-level')), null, `${http} 오류를 판으로 기억함`);
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
+    await page.locator('[data-mf-chosen="docx"]').waitFor();
+    await readOn(page);
+    await stage(page, 'kind');
+    assert.equal(fnCalls(log)[0].body.files?.length, 1, `${http} 뒤 그림이 요청에 없음`);
+    assert.equal(probeCalls(log).length, 2);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz.admin.mf-level')), 'new', '답한 판은 기억');
+    await page.context().close();
+  }
+});
+
+for (const width of [360, 1280]) {
+  test(`${width}px 얼굴 확인 프로그램이 열리지 않으면: 보내지 않고 까닭을 보임 → [다시 시도]는 되면 그림을 싣고, [그림 빼고 읽기]는 글자만 보내고 뺐다고 말한다(PR 347 채점 −2)`, async () => {
+    for (const back of [true, false]) {
+      const page = await newPage(width);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': suggestFn('event_notice') } });
+      await page.route(/\/admin\/vendor\/mediapipe\//, (r) => r.fulfill({ status: 404, body: '' }));
+      await page.goto(`${base}/admin/make-from/`);
+      await page.locator('[data-mf-level="new"]').waitFor();
+      await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
+      await page.locator('[data-mf-chosen="docx"]').waitFor();
+      await page.locator('[data-mf-read]').click();
+      await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-mf-face-fail]').first().waitFor({ timeout: 60_000 });
+      if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+      await page.locator('[data-mf-stage="kind"], [data-mf-face-fail]').first().waitFor({ timeout: 60_000 });
+      const box = page.locator('[data-mf-face-fail]');
+      assert.equal(await box.count(), 1, '그림을 말없이 뺌');
+      assert.equal(fnCalls(log).length, 0, '알리기 전에 보냄');
+      assert.match(await box.textContent(), /얼굴 확인 프로그램이 열리지 않았습니다/);
+      assert.ok(await box.evaluate((el) => el.contains(document.activeElement)), '초점이 알림으로 가지 않음');
+      await checkScreen(page, `얼굴 확인 못 함 ${width}`, width);
+      if (back) {
+        await shot(page, `72-face-fail-${width}.png`);
+        // 아직 안 열리면 다시 알리고, 그때도 보내지 않는다
+        await box.locator('[data-mf-face-retry]').click();
+        await page.locator('[data-mf-wait]').waitFor({ state: 'detached', timeout: 60_000 });
+        assert.equal(await box.count(), 1);
+        assert.equal(fnCalls(log).length, 0, '얼굴을 확인하지 못한 그림을 보냄');
+        // 프로그램이 열리게 되면(찾기 흉내: 얼굴 없음) 그림을 싣는다
+        await page.unroute(/\/admin\/vendor\/mediapipe\//);
+        await page.route(/\/admin\/vendor\/mediapipe\/.*vision_bundle\.mjs/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: 'export const FaceDetector = { async createFromOptions() { return { detect() { return { detections: [] }; }, close() {} }; } };' }));
+        await box.locator('[data-mf-face-retry]').click();
+      } else await box.locator('[data-mf-face-skip]').click();
+      await stage(page, 'kind');
+      const calls = fnCalls(log);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].body.files?.length ?? 0, back ? 1 : 0, back ? '다시 시도했는데 그림이 없음' : '얼굴을 확인하지 못한 그림을 보냄');
+      const unread = page.locator('[data-mf-pics-unread]');
+      assert.equal(await unread.count(), back ? 0 : 1);
+      if (!back) {
+        assert.match(await unread.textContent(), /^문서 속 그림 1장의 글자는 읽지 못했습니다\. 얼굴 확인 프로그램이 열리지 않아/);
+        assert.equal(storageUploads(log).length, 0);
+        await checkScreen(page, `② 그림 빼고 읽음 ${width}`, width);
+      }
+      await page.context().close();
+    }
+  });
+}
+
+/** 얼굴 확인 프로그램이 안 열리는 화면에서 워드 하나를 [그림 빼고 읽기] → 서버 오류(첫 부르기만)까지 */
+async function skipThenServerError(width) {
+  const page = await newPage(width);
+  const real = suggestFn('event_notice');
+  let n = 0;
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': async (b) => (b && 'source' in b && ++n === 1 ? { http: 500, body: { code: 'server', message: '[가짜] 서버 오류' } } : real(b)) } });
+  await page.route(/\/admin\/vendor\/mediapipe\//, (r) => r.fulfill({ status: 404, body: '' }));
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
+  await page.locator('[data-mf-chosen="docx"]').waitFor();
+  await page.locator('[data-mf-read]').click();
+  await page.locator('[data-mf-before], [data-mf-face-fail]').first().waitFor({ timeout: 60_000 });
+  if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+  await page.locator('[data-mf-face-skip]').click();
+  await page.locator('[data-mf-error]:not([hidden]):not(:empty)').waitFor({ timeout: 60_000 });
+  assert.equal(fnCalls(log).length, 1);
+  return { page, log };
+}
+/** 확인하지 못한 그림이 어느 요청에도 · 보관함에도 없는가 */
+function noPicSent(log) {
+  assert.ok(fnCalls(log).every((c) => !c.body.files?.length && !c.body.file), '얼굴을 확인하지 못한 그림을 보냄');
+  assert.equal(storageUploads(log).length, 0);
+}
+
+test('360px 그림을 빼고 읽다 서버 오류 → 문서를 하나 더 넣어도 [그림 빼고 읽기] 한 번이면 읽힌다(알림이 되풀이되지 않음 — PR 348 채점 −2)', async () => {
+  const { page, log } = await skipThenServerError(360);
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 둘째 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
+  await page.locator('[data-mf-chosen="docx"]').nth(1).waitFor();
+  await page.locator('[data-mf-read]').click();
+  // 새로 넣은 문서의 그림만 새로 알린다
+  await page.locator('[data-mf-wait]').waitFor({ state: 'detached', timeout: 60_000 });
+  const box = page.locator('[data-mf-face-fail]');
+  await box.waitFor();
+  assert.equal(await box.getAttribute('data-mf-face-fail'), '1');
+  assert.equal(fnCalls(log).length, 1, '알리기 전에 보냄');
+  await box.locator('[data-mf-face-skip]').click();
+  await page.locator('[data-mf-wait]').waitFor({ state: 'detached', timeout: 60_000 });
+  assert.equal(await box.count(), 0, '[그림 빼고 읽기] 뒤에 같은 알림이 또 뜸');
+  await stage(page, 'kind');
+  assert.equal(fnCalls(log).length, 2);
+  assert.equal(await page.locator('[data-mf-pics-unread]').count(), 1, '그림을 말없이 뺌');
+  noPicSent(log);
+  await page.context().close();
+});
+
+for (const width of [360, 1280]) {
+  test(`${width}px 그림을 빼고 읽다 서버 오류가 나면 이미 고른 알림을 치우고, [자료 읽기] 한 번으로 이어진다(PR 348 채점 −1)`, async () => {
+    const { page, log } = await skipThenServerError(width);
+    assert.equal(await page.locator('[data-mf-face-fail]').count(), 0, '이미 고른 알림이 남아 두 번 눌러야 함');
+    await checkScreen(page, `그림 빼고 읽다 서버 오류 ${width}`, width);
+    await page.locator('[data-mf-read]').click();
+    await stage(page, 'kind');
+    assert.equal(fnCalls(log).length, 2);
+    assert.equal(await page.locator('[data-mf-pics-unread]').count(), 1, '그림을 말없이 뺌');
+    noPicSent(log);
+    await page.context().close();
+  });
+}
+
+/** 얼굴 확인 프로그램이 되살아남(찾기 흉내: 얼굴 없음) */
+async function faceBack(page) {
+  await page.unroute(/\/admin\/vendor\/mediapipe\//);
+  await page.route(/\/admin\/vendor\/mediapipe\/.*vision_bundle\.mjs/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: 'export const FaceDetector = { async createFromOptions() { return { detect() { return { detections: [] }; }, close() {} }; } };' }));
+}
+
+for (const width of [360, 1280]) {
+  test(`${width}px 그림을 빼고 읽다 서버 오류 → [그림 다시 확인]: 아직 안 열리면 보내지 않고 다시 알리고, 되살아났으면 확인한 그림까지 읽는다(PR 350 채점 −1)`, async () => {
+    const { page, log } = await skipThenServerError(width);
+    const again = page.locator('[data-mf-face-recheck]');
+    assert.equal(await again.count(), 1, '서버 오류 뒤 그림을 다시 확인할 단추가 없음');
+    assert.match(await page.locator('[data-mf-face-skipped]').textContent(), /그림 1장은 빼고 읽습니다/);
+    assert.ok((await again.boundingBox()).height >= 44);
+    await checkScreen(page, `서버 오류 뒤 그림 다시 확인 ${width}`, width);
+    await shot(page, `73-face-recheck-${width}.png`);
+    await again.click();
+    const box = page.locator('[data-mf-face-fail]');
+    await box.waitFor({ timeout: 60_000 });
+    assert.equal(await again.count(), 0, '알림과 단추가 겹쳐 보임');
+    assert.equal(fnCalls(log).length, 1, '얼굴을 확인하지 못한 채 보냄');
+    await faceBack(page);
+    await box.locator('[data-mf-face-retry]').click();
+    await stage(page, 'kind');
+    assert.equal(fnCalls(log).length, 2);
+    assert.equal(fnCalls(log)[1].body.files?.length, 1, '다시 확인한 그림이 요청에 없음');
+    assert.equal(await page.locator('[data-mf-pics-unread]').count(), 0);
+    await page.context().close();
+  });
+}
+
+test('360px 첫 문서의 그림만 빼고 둘째 문서의 그림은 읽으면, 빼고 읽은 그림 수만 말한다(PR 350 채점 −1)', async () => {
+  const { page, log } = await skipThenServerError(360);
+  await faceBack(page);
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 둘째 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
+  await page.locator('[data-mf-chosen="docx"]').nth(1).waitFor();
+  const note = await page.locator('[data-mf-face-skipped]').evaluateAll((els) => els.map((e) => e.dataset.mfFaceSkipped));
+  await page.locator('[data-mf-read]').click();
+  await stage(page, 'kind');
+  assert.equal(fnCalls(log)[1].body.files?.length, 1, '둘째 문서의 그림만 실려야 함');
+  const said = await page.locator('[data-mf-pics-unread]').textContent();
+  assert.match(said, /^문서 속 그림 1장의 글자는 읽지 못했습니다/);
+  assert.doesNotMatch(said, /글자 · 표만 읽었습니다/, '실어 보낸 그림이 있는데 글자 · 표만 읽었다고 함');
+  assert.deepEqual(note, ['1'], '문서를 더 넣어 다시 그린 뒤 뺀 그림 안내가 없음');
+  await page.context().close();
 });
 
 // ── 총괄 결정 12-23: 얼굴인지 애매한 그림(얼굴 오인 포스터)은 프로그램이 혼자 정하지 않고 운영실에 묻는다 ─────────────

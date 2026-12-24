@@ -1,7 +1,8 @@
 # PR 마다 실행. 검사를 서로 기다리지 않는 작업(job) 여러 개로 나눠 동시에 돌리고, 마지막 '품질 채점' 작업이 모아서 채점한다.
 #   폴더 소유권 · 정적 검사(빌드 · check 5종 · 정적 점검 · 자리표시 · 채점 자가 시험 · 단위 시험)
 #   · 화면 검사 verify 묶음 1/3 · 2/3 · 3/3(scripts/verify.mjs --shard, 경로를 나눠 잼 — 폭 · 검사 종류는 그대로)
-#   · 디자인 점검 · 브라우저 시험 6갈래(가짜 글 빌드마다 따로 · 얼굴 자동 찾기는 빌드 없이 · 글쓰기 시험은 조각 1/2 · 2/2) · Lighthouse 기록 → 품질 채점(verify 묶음 합치기 --merge → npm run score -- --ci)
+#   · 디자인 점검 · 브라우저 시험 11갈래(가짜 글 빌드마다 따로 · 얼굴 자동 찾기는 빌드 없이 · 글쓰기 시험은 조각 1/3 ~ 3/3 · 창 안 예약 시험은 1/2 · 2/2) · Lighthouse 기록 → 품질 채점(verify 묶음 합치기 --merge → npm run score -- --ci)
+# 갈래마다 18분 안쪽을 목표로 나눈다(제한 25분 — 걸리면 취소된다). 가까워지면 제한을 올리지 말고 걸음을 가벼운 갈래로 옮기거나 조각을 늘린다.
 # 각 단계를 scripts/quality/record.mjs 로 감싸 시험별 결과를 reports/quality/runs 에 남긴다(종료 코드는 그대로).
 # 갈래마다 reports/ 를 아티팩트(reports-<갈래>)로 올리고, 품질 채점 작업이 모두 받아 합친 결과를 아티팩트 reports 로 올린다
 # (verify 캡처·보고서, 자리표시 목록, 품질 채점 reports/quality — 실행 페이지의 Artifacts).
@@ -220,27 +221,23 @@ jobs:
       - name: 글 목록 찾기 시험(가짜 응답 — 찾기 파일 · 주소 ?q= · 칩과 함께 · 파일 못 받음)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: node scripts/quality/record.mjs find-e2e -- node --test --test-concurrency=1 src/components/posts/tests/find.e2e.mjs
-      # 구역 이동 자리(ci:local 의 ui-jump): 화면 중간에서 예약 단추 · 센터 칩 · 메뉴 · 해시 주소로 간 구역 위 끝이 머리 아래 −4~+24px(최종 점검 2026-12-16)
-      - name: 구역 이동 자리 시험(가짜 응답)
-        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
-        run: node scripts/quality/record.mjs ui-jump -- node scripts/ui-audit/jump.e2e.mjs
       # 시험 도구의 멈춤 대비(scripts/lib/stall-safe.mjs): 12초 늦은 첫 요청은 다시 열어 통과, 끝내 안 열리면 실패 — 빌드 필요 없음
       - name: 멈춤 대비 자가 시험(쪽 열기 한 번 다시 · networkidle 상한)
         if: ${{ !cancelled() }}
         run: node scripts/quality/record.mjs stall-selftest -- node --test scripts/lib/stall-safe.e2e.mjs
       - *upload-part
 
-  # 글쓰기 시험은 한 러너에서 약 23분(279건, 실행 49950638022)이라 느린 러너에서 한도에 걸려 취소됐다 — 묶음 단위로 2조각에 나눠 나란히 돈다.
+  # 글쓰기 시험은 한 러너에서 약 40분(434건, 실행 51487735782)이고 두 조각일 때도 하나가 20 ~ 25분이라 — 묶음 단위로 3조각에 나눠 나란히 돈다(조각마다 약 14분).
   # 어느 묶음이 어느 조각인지는 src/lib/admin/__tests__/editor-shard.mjs EDITOR_GROUPS(합이 전체 · 겹침 0 은 editor-shard.test.mjs 단위 시험).
-  # 기록은 editor-e2e-shard-1 · -2 로 남고 품질 채점(scripts/quality/score.mjs mergeShardRuns)이 editor-e2e 하나로 합친다. ci:local 은 그대로 전체 한 번.
+  # 기록은 editor-e2e-shard-1 ~ -3 으로 남고 품질 채점(scripts/quality/score.mjs mergeShardRuns)이 editor-e2e 하나로 합친다. ci:local 은 그대로 전체 한 번.
   e2e-editor:
-    name: 글쓰기 시험 ${{ matrix.shard }}/2
+    name: 글쓰기 시험 ${{ matrix.shard }}/3
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - *checkout
       - *setup-node
@@ -251,18 +248,18 @@ jobs:
       - *playwright-install
       - *build-fake
       # 관리자 화면 · 글쓰기 가짜 응답 시험: 가짜 글 빌드의 Supabase 주소로 가는 요청을 Playwright 가 모두 가로채 답한다(로그인·저장·사진 올리기 흉내).
-      - name: 글쓰기 시험(가짜 응답, 조각 ${{ matrix.shard }}/2)
+      - name: 글쓰기 시험(가짜 응답, 조각 ${{ matrix.shard }}/3)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         env:
           PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
-          EDITOR_SHARD: ${{ matrix.shard }}/2
+          EDITOR_SHARD: ${{ matrix.shard }}/3
         run: node scripts/quality/record.mjs editor-e2e-shard-${{ matrix.shard }} -- node src/lib/admin/__tests__/editor.e2e.mjs
       - *upload-part
 
   # 사진 가리기 · 얼굴 자동 찾기(ci:local 의 mask-e2e · mask-detect-e2e). 얼굴 자동 찾기는 같이 둔 MediaPipe 파일(public/admin/vendor/mediapipe — 저장소 안, 내려받기 없음)로
   # 헤드리스 Chromium(SwiftShader)에서 GPU · CPU 찾기 · 실패 흉내 · 바깥 요청 0건 · 캡처. 가짜 글 빌드가 필요 없다(시험 쪽을 vite 로 묶어 띄움).
   # 저장소 밖 가상 인물 그림(MASK_FACES) · 채점자 그림(MASK_REVIEW)은 러너에 없어 그 부분은 가짜 장면으로 하거나 건너뛴다.
-  # 글쓰기 시험 갈래(2조각, 조각마다 약 12분)와 따로 둔다(25분 상한).
+  # 글쓰기 시험 갈래(3조각, 조각마다 약 14분)와 따로 둔다(25분 상한).
   e2e-mask:
     name: 사진 가리기 · 얼굴 자동 찾기 시험
     runs-on: ubuntu-latest
@@ -285,7 +282,7 @@ jobs:
 
   # 자료로 만들기 · AI 대표 이미지(ci:local 의 make-from-e2e · ai-image-e2e). editor.e2e · admin-mock.e2e 가 부르지 않는 따로 선 node --test 묶음이라
   # 어느 검사에도 걸리지 않아 PR #299 의 칸 이름 바꿈이 자료로 만들기 이름 물음을 깨뜨린 채 병합됐다(채점 #301). 가짜 응답만(실제 AI · DB 없음).
-  # 둘 합쳐 약 4분 — 글쓰기 시험 갈래(조각마다 약 12분)와 나란히 돌아 전체 검사 시간은 늘지 않는다.
+  # 단추 시험 도구까지 약 10분 — 글쓰기 시험 갈래(조각마다 약 14분)와 나란히 돌아 전체 검사 시간은 늘지 않는다.
   e2e-make-from:
     name: 자료로 만들기 · AI 대표 이미지 시험
     runs-on: ubuntu-latest
@@ -318,7 +315,7 @@ jobs:
       - *upload-part
 
   e2e-admin:
-    name: 관리자 화면 · 센터 가짜 데이터 시험
+    name: 관리자 화면 시험
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -341,13 +338,10 @@ jobs:
         env:
           PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
         run: node scripts/quality/record.mjs admin-same -- node scripts/admin-audit/same.e2e.mjs
-      - name: 센터 가짜 데이터 시험
-        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
-        run: node scripts/quality/record.mjs center-fake -- node --test src/components/center/tests/fake-data.test.mjs
       - *upload-part
 
   e2e-hub:
-    name: 합격 실적 · 설명회 시험
+    name: 합격 실적 · 설명회 · 센터 가짜 데이터 시험
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -366,6 +360,35 @@ jobs:
       - name: 센터에서 들어온 입시정보 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: node scripts/quality/record.mjs from-center-e2e -- node --test --test-concurrency=1 src/components/hub/tests/from-center.e2e.mjs
+      - name: 센터 가짜 데이터 시험
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: node scripts/quality/record.mjs center-fake -- node --test src/components/center/tests/fake-data.test.mjs
+      # 실적 숫자판 배치(ci:local 의 results-board). 리눅스 글꼴에서 세는 동안 단위가 약 3px 움직이던 것(PR #137 실행 49317283945)은
+      # 세기 시작할 때 실제 끝값 폭을 재어 숫자 칸 최소 폭으로 두는 것으로 고쳤다(src/lib/motion.ts stat-count).
+      - name: 실적 숫자판 배치 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: node scripts/quality/record.mjs results-board -- node --test src/components/hub/tests/results-board.e2e.mjs
+      # 드문 글자 빌드 시험(ci:local 의 db-glyphs): 관리자 글자 칸을 글꼴 조각 s 밖 음절로 바꾼 가짜 자료로 다시 빌드해
+      # 첫 페인트 전 글자 검사(10)가 모든 공개 쪽에서 0건인지, DB 글자 자리 표시([data-db-text])가 고정 문구를 싸지 않는지 본다. dist 를 바꾸므로 이 갈래 끝에 둔다.
+      - name: 드문 글자 빌드 시험(DB 글자 자리)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: node scripts/quality/record.mjs db-glyphs -- node scripts/check/db-glyphs.mjs
+      - *upload-part
+
+  # 방문자 화면 점검(scripts/ui-audit): 화면끼리 같은 요소 · 겹침 · 남색 대비 · 구역 이동. 합격 실적 갈래 · 글 화면 갈래에 있던 것을 옮겨 모았다(그 갈래들이 17 ~ 18분이었다)
+  e2e-ui:
+    name: 화면끼리 같은 요소 · 겹침 · 구역 이동 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - *checkout
+      - *setup-node
+      - *node-modules-cache
+      - *npm-ci
+      - *playwright-version
+      - *playwright-cache
+      - *playwright-install
+      - *build-fake
       # 화면끼리 같은 요소(구역 머리 · 더 보기 · 글 카드 · 칩 · 움직임 유무, 360 · 1440). 의도된 차이는 scripts/ui-audit/same-rules.mjs INTENDED
       - name: 화면끼리 같은 요소 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
@@ -380,22 +403,22 @@ jobs:
       - name: 남색 기울기 위 글자 대비 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: node scripts/quality/record.mjs navy-contrast -- node scripts/ui-audit/navy-contrast.e2e.mjs
-      # 실적 숫자판 배치(ci:local 의 results-board). 리눅스 글꼴에서 세는 동안 단위가 약 3px 움직이던 것(PR #137 실행 49317283945)은
-      # 세기 시작할 때 실제 끝값 폭을 재어 숫자 칸 최소 폭으로 두는 것으로 고쳤다(src/lib/motion.ts stat-count).
-      - name: 실적 숫자판 배치 시험(가짜 응답)
+      # 구역 이동 자리(ci:local 의 ui-jump): 화면 중간에서 예약 단추 · 센터 칩 · 메뉴 · 해시 주소로 간 구역 위 끝이 머리 아래 −4~+24px(최종 점검 2026-12-16)
+      - name: 구역 이동 자리 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
-        run: node scripts/quality/record.mjs results-board -- node --test src/components/hub/tests/results-board.e2e.mjs
-      # 드문 글자 빌드 시험(ci:local 의 db-glyphs): 관리자 글자 칸을 글꼴 조각 s 밖 음절로 바꾼 가짜 자료로 다시 빌드해
-      # 첫 페인트 전 글자 검사(10)가 모든 공개 쪽에서 0건인지, DB 글자 자리 표시([data-db-text])가 고정 문구를 싸지 않는지 본다. dist 를 바꾸므로 이 갈래 끝에 둔다.
-      - name: 드문 글자 빌드 시험(DB 글자 자리)
-        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
-        run: node scripts/quality/record.mjs db-glyphs -- node scripts/check/db-glyphs.mjs
+        run: node scripts/quality/record.mjs ui-jump -- node scripts/ui-audit/jump.e2e.mjs
       - *upload-part
 
+  # 창 안 예약 시험은 한 러너에서 20 ~ 22분이라 시험 하나씩을 2조각에 나눠 나란히 돈다(src/components/posts/tests/reserve-shard.mjs — 합이 전체 · 겹침 0 은 단위 시험).
+  # 기록은 reserve-e2e-shard-1 · -2 로 남고 품질 채점이 reserve-e2e 하나로 합친다. ci:local 은 그대로 전체 한 번. 예약 폼 · 정기 휴무 빌드 시험은 조각 2 에서만 한 번 돈다.
   e2e-forms:
-    name: 창 안 예약 · 예약 폼 시험
+    name: 창 안 예약 · 예약 폼 시험 ${{ matrix.shard }}/2
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - *checkout
       - *setup-node
@@ -406,18 +429,20 @@ jobs:
       - *playwright-install
       - *build-fake
       # ci:local --with-e2e 의 reserve-e2e 와 같은 시험(채점 #135 · #136 E — 창 안 예약 시험이 CI 밖에 있었다)
-      - name: 공지 종류 칩 · 센터 카드 규격 · 창 안 예약 시험(가짜 응답)
+      - name: 공지 종류 칩 · 센터 카드 규격 · 창 안 예약 시험(가짜 응답, 조각 ${{ matrix.shard }}/2)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
-        run: node scripts/quality/record.mjs reserve-e2e -- node --test --test-concurrency=1 src/components/posts/tests/reserve.e2e.mjs
+        env:
+          RESERVE_SHARD: ${{ matrix.shard }}/2
+        run: node scripts/quality/record.mjs reserve-e2e-shard-${{ matrix.shard }} -- node --test --test-concurrency=1 src/components/posts/tests/reserve.e2e.mjs
       - name: 예약 폼 시험
-        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.shard == 2 && steps.build-fake.outcome == 'success' }}
         run: |
           npx astro preview --host 127.0.0.1 --port 4374 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:4374/ > /dev/null && break; sleep 0.5; done
           WEIZ_BASE=http://127.0.0.1:4374 node scripts/quality/record.mjs forms-e2e -- node --test src/components/forms/tests/forms.e2e.ts
       # 빌드가 DB 정기 휴무 칸(closed_weekdays)을 예약 양식에 넣는지(채점 #274 W7) — 이 시험만 쓰는 가짜 서버로 따로 빌드(reports/closed-build/dist, dist 는 그대로)
       - name: 정기 휴무 칸 빌드 시험
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.shard == 2 }}
         run: node scripts/quality/record.mjs closed-build -- node --test --test-concurrency=1 src/components/forms/tests/closed-build.e2e.mjs
       - *upload-part
 
@@ -450,7 +475,7 @@ jobs:
     name: 품질 채점(기계 칸)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [static, selftest, verify, design, e2e-posts, e2e-editor, e2e-mask, e2e-admin, e2e-hub, e2e-forms, lighthouse]
+    needs: [static, selftest, verify, design, e2e-posts, e2e-editor, e2e-mask, e2e-make-from, e2e-admin, e2e-hub, e2e-ui, e2e-forms, lighthouse]
     if: ${{ !cancelled() }}
     steps:
       - *checkout

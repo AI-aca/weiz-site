@@ -7,9 +7,10 @@
  * ci:local --with-e2e 의 reserve-e2e 단계(RESERVE_PORT).
  * 준비: node scripts/build-fake.mjs
  * 실행: node --test --test-concurrency=1 src/components/posts/tests/reserve.e2e.mjs
+ * 조각만: RESERVE_SHARD=1/2(CI — reserve-shard.mjs)
  * 캡처: reports/reserve-fake/*.png (SHOTS_DIR 로 바꿈)
  */
-import { test, before, after } from 'node:test';
+import { test as nodeTest, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readdir } from 'node:fs/promises';
@@ -23,6 +24,11 @@ import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_BARE, EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_HOURS_MON_CLOSED, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
 import { inspectFormGaps } from '../../../../scripts/verify.mjs';
 import { RECENT_SUBMIT_KEY, submitKey } from '../../../lib/booking-more.ts';
+import { parseReserveShard, shardTests } from './reserve-shard.mjs';
+
+/** CI 조각: RESERVE_SHARD=1/2 · 2/2 이면 그 조각 시험만(reserve-shard.mjs). 값이 없으면 전체 */
+const SHARD = parseReserveShard(process.env.RESERVE_SHARD);
+const { test, count } = shardTests(nodeTest, SHARD);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.RESERVE_PORT ?? 4397);
@@ -53,6 +59,7 @@ before(async () => {
 });
 
 after(async () => {
+  if (SHARD) console.log(`창 안 예약 시험 조각 ${SHARD.index}/${SHARD.total}: ${count.mine}건 돌림 · 다른 조각 ${count.other}건 · 합 ${count.mine + count.other}건`);
   await browser?.close();
   server?.kill();
 });

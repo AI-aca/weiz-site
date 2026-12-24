@@ -146,6 +146,18 @@ export const FACE_ASK_TEXT = {
   done: (read: string) => `모두 답했습니다. [${read}]를 누르면 보냅니다.`,
 } as const;
 
+/** 얼굴 확인 프로그램이 열리지 않아 문서 속 그림을 보내지 못할 때(자료로 만들기 ①) */
+export const FACE_FAIL_TEXT = {
+  title: '문서 속 그림을 아직 읽지 못했습니다',
+  why: (n: number) => `그림은 보내기 전에 사람 얼굴이 있는지 먼저 확인합니다. 얼굴 확인 프로그램이 열리지 않았습니다. 확인하지 못한 그림 ${n}장은 보내지 않았습니다.`,
+  help: '인터넷이 느리거나 끊기면 생길 수 있습니다. 잠시 뒤 다시 시도해 주세요. 그림을 빼고 읽으면 그림에만 있는 날짜 · 시간 · 장소는 직접 넣어야 합니다.',
+  retry: '다시 시도',
+  skip: '그림 빼고 읽기',
+  /** 빼기로 한 뒤 서버 오류 등으로 ① 에 남아 있을 때 */
+  skipped: (n: number) => `얼굴을 확인하지 못한 그림 ${n}장은 빼고 읽습니다. 그림까지 읽으려면 [그림 다시 확인]을 누르세요.`,
+  recheck: '그림 다시 확인',
+} as const;
+
 /** 머리 바이트로 그림 가로 · 세로(PNG IHDR · JPEG SOFn · WebP VP8/VP8L/VP8X). 못 읽으면 null */
 export function imageDims(b: Uint8Array): { width: number; height: number } | null {
   const u16 = (i: number) => (b[i] << 8) | b[i + 1];

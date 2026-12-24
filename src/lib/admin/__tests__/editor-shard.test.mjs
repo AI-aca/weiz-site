@@ -1,7 +1,7 @@
 /**
- * 글쓰기 시험 조각 나누기(editor-shard.mjs) 단위 시험: 조각 1/2 · 2/2 의 합이 editor.e2e.mjs 의 묶음 전부이고 겹치는 묶음이 없다.
+ * 글쓰기 시험 조각 나누기(editor-shard.mjs) 단위 시험: 조각 1/3 ~ 3/3 의 합이 editor.e2e.mjs 의 묶음 전부이고 겹치는 묶음이 없다.
  * editor.e2e.mjs 는 브라우저를 띄우므로 불러오지 않고 글로 읽는다(묶음 이름 · 감싸지 않은 모듈 호출).
- * 시나리오 이름 단위의 확인은 EDITOR_LIST=1 EDITOR_SHARD=1/2 · 2/2 로 목록을 찍어 본다(가짜 글 빌드 필요 — 이 시험 밖).
+ * 시나리오 이름 단위의 확인은 EDITOR_LIST=1 EDITOR_SHARD=1/3 ~ 3/3 으로 목록을 찍어 본다(가짜 글 빌드 필요 — 이 시험 밖).
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -13,13 +13,14 @@ const groupsInSource = [...src.matchAll(/\bgroup\('([a-z0-9-]+)'/g)].map((m) => 
 const all = Object.keys(EDITOR_GROUPS);
 const shards = Array.from({ length: EDITOR_SHARD_TOTAL }, (_, i) => ({ index: i + 1, total: EDITOR_SHARD_TOTAL }));
 
-test('EDITOR_SHARD 읽기: 비면 전체, 1/2 · 2/2 만 받고 틀린 값은 오류', () => {
+test('EDITOR_SHARD 읽기: 비면 전체, 1/3 ~ 3/3 만 받고 틀린 값은 오류', () => {
   assert.equal(parseShard(undefined), null);
   assert.equal(parseShard(''), null);
   assert.equal(parseShard('  '), null);
-  assert.deepEqual(parseShard('1/2'), { index: 1, total: 2 });
-  assert.deepEqual(parseShard(' 2 / 2 '), { index: 2, total: 2 });
-  for (const bad of ['0/2', '3/2', '1/3', '1', 'a/b', '1/2/3', '-1/2']) assert.throws(() => parseShard(bad), /EDITOR_SHARD/, bad);
+  assert.deepEqual(parseShard('1/3'), { index: 1, total: 3 });
+  assert.deepEqual(parseShard(' 2 / 3 '), { index: 2, total: 3 });
+  assert.deepEqual(parseShard('3/3'), { index: 3, total: 3 });
+  for (const bad of ['0/3', '4/3', '1/2', '1', 'a/b', '1/2/3', '-1/3']) assert.throws(() => parseShard(bad), /EDITOR_SHARD/, bad);
 });
 
 test('editor.e2e.mjs 의 묶음은 EDITOR_GROUPS 와 같다(빠짐 · 남음 · 두 번 없음)', () => {
@@ -36,7 +37,7 @@ test('editor.e2e.mjs 의 모듈 시나리오 호출은 모두 group(…) 안에 
   assert.deepEqual([...wrapped].sort(), [...imported].sort(), '불러온 시나리오 모듈마다 group 하나');
 });
 
-test('조각 1/2 + 2/2 = 전체 묶음, 겹침 0, 빈 조각 없음', () => {
+test('조각 1/3 + 2/3 + 3/3 = 전체 묶음, 겹침 0, 빈 조각 없음', () => {
   for (const [g, n] of Object.entries(EDITOR_GROUPS)) assert.ok(Number.isInteger(n) && n >= 1 && n <= EDITOR_SHARD_TOTAL, `${g}: 조각 번호 ${n}`);
   const picked = shards.map((s) => all.filter((g) => inShard(g, s)));
   for (const [i, gs] of picked.entries()) assert.ok(gs.length > 0, `조각 ${i + 1} 이 비었음`);
@@ -62,9 +63,9 @@ test('group(): 다른 조각 묶음은 모듈 run() 을 부르지 않고, 조각
     const want = all.filter((g) => g !== 'editor' && inShard(g, shard));
     assert.deepEqual(ran, want, `조각 ${shard ? `${shard.index}/${shard.total}` : '없음'}`);
   }
-  // 조각 1/2 에서 write-facts(2번 조각) 모듈은 불리지 않는다 — 빈 taps.json · 폴더 · 가짜 사진 준비가 돌지 않음
+  // 조각 1/3 에서 write-facts(2번 조각) 모듈은 불리지 않는다 — 빈 taps.json · 폴더 · 가짜 사진 준비가 돌지 않음
   let called = false;
-  await makeGroup({ index: 1, total: 2 })('write-facts', async () => {
+  await makeGroup({ index: 1, total: 3 })('write-facts', async () => {
     called = true;
   });
   assert.equal(called, false);
@@ -90,5 +91,5 @@ test('group(): 모르는 묶음은 조각이 있든 없든 run() 전에 오류',
 
 test('모르는 묶음은 조각이 있든 없든 오류', () => {
   assert.throws(() => inShard('no-such-group', null), /EDITOR_GROUPS/);
-  assert.throws(() => inShard('no-such-group', { index: 1, total: 2 }), /EDITOR_GROUPS/);
+  assert.throws(() => inShard('no-such-group', { index: 1, total: 3 }), /EDITOR_GROUPS/);
 });

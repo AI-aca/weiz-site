@@ -1,0 +1,172 @@
+---
+/**
+ * 센터별 교습비 등 안내(/{center}/tuition/, 원장님 결정 2026-12-17 · 12-24): 바닥글 [교습비 등 안내]에서만 들어온다(상단 메뉴 · 통합 화면에는 없음).
+ * 칸은 교습과정 · 교습비 · 징수단위 셋, 값은 src/data/tuition.json 그대로(src/lib/tuition.ts). 자료에 없는 말(할인 · 환불 등)은 쓰지 않는다.
+ * 자료가 없는 센터 · 감춘 센터는 화면을 만들지 않는다.
+ */
+import type { GetStaticPaths } from 'astro';
+import CenterSubPage from '../../../components/center/CenterSubPage.astro';
+import { centerStaticPaths } from '../../../components/center/lib/paths';
+import type { Center } from '../../../lib/centers';
+import { euroRo } from '../../../lib/josa';
+import { centerPath } from '../../../lib/site';
+import { asOfText, centerTuition } from '../../../lib/tuition';
+
+export const getStaticPaths = (async () => (await centerStaticPaths()).filter((p) => centerTuition(p.params.center))) satisfies GetStaticPaths;
+
+interface Props {
+  center: Center;
+}
+
+const { center } = Astro.props;
+const tuition = centerTuition(center.id)!;
+const asOf = asOfText(tuition.asOf);
+---
+
+<CenterSubPage center={center} pageTitle="교습비 등 안내" heading="교습비 등 안내" description={`와이즈만 ${center.name} 교습비 등 안내입니다.`} chip="">
+  <div class="container tuition" id="tuition">
+    <p class="tuition__academy">
+      <span data-db-text={center.corp_name == null ? undefined : ''}>{center.corp_name ?? `[${center.name} 법인명]`}</span> ·{' '}
+      <span data-db-text={center.academy_reg_no == null ? undefined : ''}>{center.academy_reg_no ?? `[${center.name} 학원 등록번호 · 관할 교육지원청]`}</span>
+    </p>
+    {asOf && <p class="tuition__asof">{asOf}</p>}
+    <table>
+      <caption class="sr-only">{center.name} 교습비 등 안내</caption>
+      <thead>
+        <tr>
+          <th scope="col">교습과정</th>
+          <th scope="col" class="tuition__fee">교습비</th>
+          <th scope="col" class="tuition__unit">징수단위</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          tuition.rows.map(([course, fee, unit]) => (
+            <tr>
+              <th scope="row">{course}</th>
+              <td class="tuition__fee">{fee}원</td>
+              <td class="tuition__unit">{unit}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+    <p class="tuition__back">
+      <a class="more-link" href={centerPath(center.id)}><span aria-hidden="true">←</span> {center.name}{euroRo(center.name)}</a>
+    </p>
+  </div>
+</CenterSubPage>
+
+<style>
+  .tuition {
+    padding-bottom: var(--section-y);
+  }
+
+  .tuition__academy,
+  .tuition__asof,
+  table {
+    max-width: 720px;
+  }
+
+  .tuition__academy {
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--c-body);
+  }
+
+  .tuition__asof {
+    margin-top: 4px;
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  table {
+    width: 100%;
+    margin-top: 16px;
+    border-top: 2px solid var(--c-ink);
+    border-collapse: collapse;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--c-body);
+  }
+
+  th,
+  td {
+    padding: 11px 3px;
+    border-bottom: 1px solid var(--c-line);
+    font-weight: 400;
+    text-align: left;
+  }
+
+  thead th {
+    background: var(--c-bg-alt);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--c-ink);
+  }
+
+  tbody th {
+    font-weight: 500;
+    color: var(--c-ink);
+    overflow-wrap: anywhere;
+  }
+
+  .tuition__fee {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .tuition__unit {
+    width: 54px;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .tuition__back {
+    margin-top: 28px;
+  }
+
+  /* 금액 범위(200,000~220,000원)가 있는 줄도 320 부터 한 줄에 들어가게 폭에 맞춰 넓힌다 */
+  @media (min-width: 360px) {
+    table,
+    thead th {
+      font-size: 14px;
+    }
+
+    th,
+    td {
+      padding-inline: 5px;
+    }
+
+    .tuition__unit {
+      width: 62px;
+    }
+  }
+
+  @media (min-width: 390px) {
+    table {
+      font-size: 15px;
+    }
+
+    th,
+    td {
+      padding-inline: 8px;
+    }
+
+    .tuition__unit {
+      width: 72px;
+    }
+  }
+
+  @media (min-width: 768px) {
+    th,
+    td {
+      padding: 12px 16px;
+    }
+
+    .tuition__unit {
+      width: 120px;
+    }
+  }
+</style>
