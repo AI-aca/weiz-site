@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { extractHwp, type HwpExtractResult } from '../hwp-extract.ts';
 import { toneCheck } from '../../tone.ts';
-import { bullet, headerXml, hp, hpAs, hwpx, numbering, sec, secPr, t, tbl, tcOf } from './hwp-fixtures.ts';
+import { bullet, headerXml, hp, hpAs, hwpx, numbering, sec, secPr, subList, t, tbl, tcOf, withCaption } from './hwp-fixtures.ts';
 
 type Ok = Extract<HwpExtractResult, { ok: true }>;
 async function read(sections: string[], header: string): Promise<Ok> {
@@ -17,8 +17,8 @@ async function read(sections: string[], header: string): Promise<Ok> {
   assert.equal(r.ok, true, JSON.stringify(r));
   return r as Ok;
 }
-const UNREAD = '읽지 않은 것: 일부 자동 번호.';
-const DOUBT = '자동 번호 일부는 한글에서 보이는 번호와 다를 수 있습니다. 원본과 견주어 확인해 주세요.';
+const UNREAD = '읽지 못한 것: 일부 자동 번호.';
+const DOUBT = '자동 번호가 한글 화면과 다를 수 있으니 원본과 견주어 확인해 주세요.';
 const BULLET = '글자로 옮길 수 없는 글머리표는 "-"로 적었습니다.';
 const KOREAN = numbering(1, 0, [['DIGIT', '^1.'], ['HANGUL_SYLLABLE', '^2.'], ['DIGIT', '(^3)'], ['CIRCLED_DIGIT', '^4']]);
 
@@ -31,7 +31,7 @@ test('번호 문단: 1. 가. (1) ① 단계마다 세고, 윗 단계로 돌아�
     ['1. [가짜] 접수', '  가. [가짜] 기간', '  나. [가짜] 방법', '    (1) [가짜] 전화', '      ① [가짜] 낮', '      ② [가짜] 저녁', '    (2) [가짜] 방문', '', '[가짜] 보통 문단', '', '2. [가짜] 수업', '  가. [가짜] 교재'].join('\n'),
   );
   assert.deepEqual(r.blocks[1], { type: 'list_item', text: '[가짜] 기간', level: 1, ordered: true, mark: '가.' });
-  assert.deepEqual(r.warnings, []);
+  assert.deepEqual(r.warnings, [DOUBT], '여러 단계 번호는 한글 화면과 견주어 보라고 알린다');
 });
 
 test('개요 문단은 제목(1 · 2 · 3단계)으로, 번호는 구역이 가리키는 개요 번호 모양으로 · 스타일 이름이 "제목"인 문단도 제목', async () => {
@@ -52,7 +52,7 @@ test('개요 문단은 제목(1 · 2 · 3단계)으로, 번호는 구역이 가�
   ]);
   assert.match(r.text, /^# \[가짜\] 운영 안내\n\n# I\. \[가짜\] 학사\n\n## 1\) /);
   assert.equal(r.stats.headingCount, 6);
-  assert.deepEqual(r.warnings, []);
+  assert.deepEqual(r.warnings, [DOUBT], '여러 단계 개요 번호도 알린다');
 });
 
 test('글머리표: 기호를 글자로 · 체크 글머리표는 체크한 문단만 다른 기호 · 그림 · 글꼴 전용 기호는 "-"로 적고 알린다', async () => {
@@ -104,6 +104,34 @@ test('표 칸 안 번호 · 글머리표도 글자로 · 표가 든 번호 문�
   assert.deepEqual(mid.blocks.map((b) => (b.type === 'table' ? 'table' : b.type === 'list_item' ? `${b.mark}${b.text}` : b.text)), ['1.[가짜] 앞', 'table', '[가짜] 뒤']);
 });
 
+test('표 캡션: 위 · 왼쪽은 표 바로 앞, 아래 · 오른쪽은 표 바로 뒤 · 캡션 속 표 번호도 글자로', async () => {
+  const num = '<hp:ctrl><hp:autoNum num="1" numType="TABLE"><hp:autoNumFormat type="DIGIT" userChar="" prefixChar="" suffixChar="" supscript="0"/></hp:autoNum></hp:ctrl>';
+  const table = tbl(1, 1, [tcOf(0, 0, hp(t('[가짜] 칸')))]);
+  const cap = subList(hp(t('[가짜] 표 ') + num + t(' 시간표')));
+  const order = async (side: string) => {
+    const r = await read([sec(hp(t('[가짜] 앞글') + withCaption(table, side, cap) + t('[가짜] 뒷글')))], headerXml({}));
+    assert.deepEqual(r.warnings, [], side);
+    return r.blocks.map((b) => (b.type === 'table' ? '표' : b.text.replace('[가짜] ', '')));
+  };
+  for (const side of ['TOP', 'LEFT', '']) assert.deepEqual(await order(side), ['앞글', '표 1 시간표', '표', '뒷글'], side);
+  for (const side of ['BOTTOM', 'RIGHT']) assert.deepEqual(await order(side), ['앞글', '표', '표 1 시간표', '뒷글'], side);
+  const nested = await read([sec(hp(tbl(1, 1, [tcOf(0, 0, hp(withCaption(table, 'TOP', cap)))])))], headerXml({}));
+  assert.deepEqual(nested.blocks, [{ type: 'table', rows: [['[가짜] 표 1 시간표\n[가짜] 칸']] }], '칸 안 표의 캡션');
+});
+
+test('읽지 못하는 캡션(문단 목록이 없는 꼴 · 그림 · 도형 캡션)은 알린다', async () => {
+  const table = tbl(1, 1, [tcOf(0, 0, hp(t('[가짜] 칸')))]);
+  const line = '읽지 못한 것: 일부 캡션.';
+  const odd = await read([sec(hp(withCaption(table, 'TOP', '')))], headerXml({}));
+  assert.deepEqual([odd.text.includes('[가짜] 칸'), odd.warnings], [true, [line]]);
+  const cap = `<hp:caption side="BOTTOM">${subList(hp(t('[가짜] 캡션')))}</hp:caption>`;
+  const box = await read([sec(hp(`<hp:rect id="1">${cap}<hp:drawText>${subList(hp(t('[가짜] 글상자')))}</hp:drawText></hp:rect>`))], headerXml({}));
+  assert.deepEqual([box.text, box.warnings], ['[가짜] 글상자', [line]]);
+  const pic = await read([sec(hp(t('[가짜] 글') + `<hp:pic id="1">${cap}</hp:pic>`))], headerXml({}));
+  assert.equal(pic.warnings[0], line);
+  assert.deepEqual(toneCheck({ title: '', summary: '', body: line }).hits, []);
+});
+
 test('글 속 자동 번호(그림 · 표 · 수식 번호)는 글자로, 쪽 번호는 읽지 않고 알린다', async () => {
   const auto = (type: string, num: number) => `<hp:ctrl><hp:autoNum num="${num}" numType="${type}"><hp:autoNumFormat type="DIGIT" userChar="" prefixChar="&lt;" suffixChar="&gt;" supscript="0"/></hp:autoNum></hp:ctrl>`;
   const r = await read([sec(hp(t('[가짜] 표 ') + auto('TABLE', 2) + t(' 시간표')))], headerXml({}));
@@ -140,6 +168,8 @@ test('맞는지 확인하지 못한 번호는 알린다: 글자 없는 번호 �
   assert.deepEqual(last.warnings, [], '끝의 빈 문단은 뒤 번호가 없어 알릴 것이 없다');
   const shared = await read([sec(hpAs(1, t('[가짜] 가')) + hp(tbl(1, 1, [tcOf(0, 0, hpAs(1, t('[가짜] 칸')))])))], header);
   assert.deepEqual(shared.warnings, [DOUBT]);
+  const flat = await read([sec(hpAs(1, t('[가짜] 가')) + hpAs(1, t('[가짜] 나')))], header);
+  assert.deepEqual(flat.warnings, [], '한 단계만 쓰는 번호는 알리지 않는다');
   const starts = await read([sec(hpAs(1, t('[가짜]')))], headerXml({ numberings: [numbering(1, 5, [['DIGIT', '^1.', 1]])], paras: [[1, 'NUMBER', 1, 0]] }));
   assert.deepEqual(starts.warnings, [DOUBT]);
 });

@@ -76,6 +76,10 @@ export const tc = (row: number, col: number, text: string, colSpan = 1, rowSpan 
   `<hp:tc name="" header="0"><hp:subList id="" textDirection="HORIZONTAL">${hp(t(text))}</hp:subList><hp:cellAddr colAddr="${col}" rowAddr="${row}"/><hp:cellSpan colSpan="${colSpan}" rowSpan="${rowSpan}"/><hp:cellSz width="100" height="100"/></hp:tc>`;
 export const tbl = (rows: number, cols: number, trs: string[]) => `<hp:tbl id="1" rowCnt="${rows}" colCnt="${cols}">${trs.map((x) => `<hp:tr>${x}</hp:tr>`).join('')}</hp:tbl>`;
 
+/** 표에 캡션 붙이기(hp:caption 은 hp:tr 앞) — side 를 비우면 속성 없이 */
+export const withCaption = (table: string, side: string, inner: string) => table.replace('<hp:tr>', `<hp:caption${side ? ` side="${side}"` : ''} fullSz="0" width="8504" gap="850" lastWidth="42520">${inner}</hp:caption><hp:tr>`);
+export const subList = (paras: string) => `<hp:subList id="" textDirection="HORIZONTAL">${paras}</hp:subList>`;
+
 // ── Contents/header.xml(문단 모양 · 번호 · 글머리표 · 스타일) — 한컴 OWPML 모델(hwpx-owpml-model)의 요소 · 속성 이름 ──
 
 /** 문단 모양 번호를 골라 쓴 문단 · 칸 안에 문단을 그대로 넣는 표 칸 · 구역 정의(개요 번호 모양) */

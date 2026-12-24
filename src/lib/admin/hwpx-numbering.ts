@@ -15,7 +15,8 @@
  * 문서에 없는 꼴은 지어내지 않는다: 번호 글자를 비우고 unread('number')로 알린다 — 8 ~ 10수준, 견본 밖의 번호(가 ~ 하 · ㄱ ~ ㅎ 14개, A ~ Z 26개,
  * 동그라미 50 · 十 10을 넘는 것), 숫자가 아닌 수준이 섞인 ^n 경로, 아직 나오지 않은 윗 수준을 쓰는 번호, 사용자 문자 · 기호 번호.
  * 번호 글자는 되살리지만 한글에서 보이는 번호와 같은지 문서로 확인하지 못한 꼴은 doubt 로 알린다: 글자 없는 번호 문단 뒤의 번호,
- * 표 칸 · 글상자와 본문이 같은 번호 목록을 나눠 쓰는 것, 번호 모양의 시작 번호와 1수준 시작 번호가 다른 것.
+ * 표 칸 · 글상자와 본문이 같은 번호 목록을 나눠 쓰는 것, 번호 모양의 시작 번호와 1수준 시작 번호가 다른 것,
+ * 여러 단계를 쓰는 목록(윗 단계가 바뀌면 아래 단계를 처음부터 다시 센다고 문서에 적혀 있지 않다).
  */
 import { childElements, firstChild, headingLevelFromName, type DocHeadingLevel, type XmlNode } from './doc-extract.ts';
 
@@ -175,6 +176,8 @@ interface Counter {
   counts: Map<number, number>;
   scope: number;
   blank: boolean;
+  /** 번호 글자를 낸 수준들 */
+  levels: Set<number>;
 }
 
 /** 문서 하나를 읽는 동안의 번호 셈. 문단을 문서 차례대로 next() 에 넘긴다 */
@@ -233,7 +236,7 @@ export class HwpxNumbering {
     }
     let c = this.lists.get(key);
     if (!c) {
-      c = { counts: new Map(), scope, blank: false };
+      c = { counts: new Map(), scope, blank: false, levels: new Set() };
       this.lists.set(key, c);
     }
     if (c.blank || c.scope !== scope) this.issue('doubt');
@@ -247,6 +250,7 @@ export class HwpxNumbering {
     for (const l of [...c.counts.keys()]) if (l > level) c.counts.delete(l);
     const mark = fillFormat(h.format, level, c.counts, def);
     if (mark === null) this.issue('number');
+    if (mark && c.levels.add(level).size > 1) this.issue('doubt');
     const list = c;
     return { mark: mark ?? '', blank: () => void (list.blank = true) };
   }

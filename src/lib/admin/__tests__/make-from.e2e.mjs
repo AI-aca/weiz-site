@@ -29,9 +29,9 @@ import { MF_TEXT } from '../make-from-read.ts';
 import { docxWithPics } from './doc-image-fixtures.ts';
 import sharp from 'sharp';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
-import { HWP_ERROR_TEXT } from '../hwp-extract.ts';
+import { HWP_ERROR_TEXT, HWP_WARNING_TEXT } from '../hwp-extract.ts';
 import { inlineRow, sheetFile } from './sheet-fixtures.ts';
-import { TBL as HWP_TBL, bullet, concat, headerXml, hp, hpAs, hwp, hwpx, numbering, para, sec, secPr, t as hwpxT, table, tbl as hwpxTbl, tc as hwpxTc } from './hwp-fixtures.ts';
+import { TBL as HWP_TBL, bullet, concat, headerXml, hp, hpAs, hwp, hwpx, numbering, para, sec, secPr, subList, t as hwpxT, table, tbl as hwpxTbl, tc as hwpxTc, withCaption } from './hwp-fixtures.ts';
 
 const OUT = process.env.MF_SHOT_DIR ? path.resolve(process.env.MF_SHOT_DIR) : path.join(ROOT, 'reports', 'make-from');
 const NOW = new Date('2026-12-09T03:00:00Z');
@@ -179,7 +179,8 @@ const HWPX_NUMBERED = Buffer.from(
           hpAs(3, hwpxT('[가짜] 책은 센터에서 빌려 줍니다.')) +
           hpAs(3, hwpxT('[가짜] 다 읽으면 이야기를 나눕니다.')) +
           hpAs(2, hwpxT('[가짜] 마지막 주에 발표합니다.')) +
-          hpAs(4, hwpxT('[가짜] 공책')),
+          hpAs(4, hwpxT('[가짜] 공책')) +
+          hp(withCaption(hwpxTbl(2, 2, [hwpxTc(0, 0, '주') + hwpxTc(0, 1, '읽을 책'), hwpxTc(1, 0, '1주') + hwpxTc(1, 1, '[가짜] 책 하나')]), 'TOP', subList(hp(hwpxT('[가짜] 읽을 책 표'))))),
       ),
     ],
     [
@@ -612,13 +613,15 @@ for (const width of [360, 1280]) {
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 운영안.hwpx', mimeType: 'application/octet-stream', buffer: HWPX_NUMBERED });
     await page.locator('[data-mf-chosen="hwp"]').waitFor();
     assert.match(await page.locator('[data-mf-chosen-note]').textContent(), /^한글\(\.hwpx\)에서 제목 2개 · 문단 /);
-    assert.doesNotMatch(await page.locator('[data-mf-chosen]').textContent(), /자동 번호|보통 문단으로/);
+    const chosen = await page.locator('[data-mf-chosen]').textContent();
+    assert.doesNotMatch(chosen, /글머리표 기호|보통 문단으로/);
+    assert.ok(chosen.includes(HWP_WARNING_TEXT.doubt), chosen);
     await checkScreen(page, `① 번호 든 한글 고름 ${width}`, width);
     await shot(page, `11-hwpx-number-chosen-${width}.png`);
     await readOn(page);
     await stage(page, 'kind');
     const { text } = fnCalls(log)[0].body;
-    for (const want of ['# I. 행사 소개', '# II. 진행 방법', '1. [가짜] 매주 한 권을 읽습니다.\n  가. [가짜] 책은 센터에서 빌려 줍니다.\n  나. [가짜] 다 읽으면 이야기를 나눕니다.\n2. [가짜] 마지막 주에 발표합니다.\n○ [가짜] 공책']) assert.ok(text.includes(want), `${want}\n---\n${text}`);
+    for (const want of ['# I. 행사 소개', '# II. 진행 방법', '1. [가짜] 매주 한 권을 읽습니다.\n  가. [가짜] 책은 센터에서 빌려 줍니다.\n  나. [가짜] 다 읽으면 이야기를 나눕니다.\n2. [가짜] 마지막 주에 발표합니다.\n○ [가짜] 공책', '[가짜] 읽을 책 표\n\n| 주 | 읽을 책 |']) assert.ok(text.includes(want), `${want}\n---\n${text}`);
     await page.locator('[data-mf-keep]').click();
     await stage(page, 'check');
     await checkScreen(page, `③ 번호 든 한글 확인 ${width}`, width);

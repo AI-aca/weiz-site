@@ -7,6 +7,7 @@
  *  1. .hwpx(OWPML): ZIP + XML. Contents/section*.xml 의 hp:p(문단) · hp:run · hp:t(글자) · hp:tbl(표: hp:tr · hp:tc ·
  *     hp:cellAddr · hp:cellSpan · hp:subList), 글상자(hp:drawText) 글자를 읽는다. ZIP · XML 읽기는 doc-extract.ts 것을 같이 쓴다.
  *     META-INF/manifest.xml 에 encryption-data 가 있으면 암호 걸린 파일.
+ *     표 캡션(hp:caption — side LEFT · RIGHT · TOP · BOTTOM, 없으면 LEFT)은 위 · 왼쪽이면 표 바로 앞, 아래 · 오른쪽이면 표 바로 뒤 문단으로. 그림 · 도형 · 수식의 캡션은 읽지 않고 알린다.
  *     자동 번호 · 글머리표 · 개요 단계는 Contents/header.xml 의 문단 모양을 보고 차례로 세어 글자 · 제목으로 되살린다(hwpx-numbering.ts).
  *  2. .hwp(HWP 5.0, 한컴 공개 문서 "한글 문서 파일 형식 5.0"): OLE2 복합 문서 → FileHeader(압축 bit0 · 암호 bit1 · 배포용 bit2 ·
  *     DRM bit4 · 공인인증서 암호 bit8 · 공인인증서 DRM bit10) → BodyText/Section* 스트림(압축이면 raw deflate — DecompressionStream)
@@ -79,7 +80,7 @@ export const HWP_ERROR_TEXT: Readonly<Record<HwpExtractErrorCode, string>> = {
 };
 
 /** 실제로 있을 때만 알리는 "읽지 않은 것" 종류 */
-export type HwpSkipKind = 'headerFooter' | 'notes' | 'memo' | 'hidden' | 'master' | 'media' | 'equation' | 'number';
+export type HwpSkipKind = 'headerFooter' | 'notes' | 'memo' | 'hidden' | 'master' | 'media' | 'equation' | 'caption' | 'number';
 export const HWP_SKIP_LABEL: Readonly<Record<HwpSkipKind, string>> = {
   headerFooter: '머리글 · 바닥글',
   notes: '각주 · 미주',
@@ -88,17 +89,26 @@ export const HWP_SKIP_LABEL: Readonly<Record<HwpSkipKind, string>> = {
   master: '바탕쪽',
   media: '그림',
   equation: '수식',
+  caption: '일부 캡션',
   number: '일부 자동 번호',
 };
-const SKIP_ORDER: readonly HwpSkipKind[] = ['headerFooter', 'notes', 'memo', 'hidden', 'master', 'media', 'equation', 'number'];
+const SKIP_ORDER: readonly HwpSkipKind[] = ['headerFooter', 'notes', 'memo', 'hidden', 'master', 'media', 'equation', 'caption', 'number'];
+
+/** 읽는 종류지만 이 파일에서 일부를 되살리지 못한 것 */
+const HWP_PARTIAL: ReadonlySet<HwpSkipKind> = new Set<HwpSkipKind>(['caption', 'number']);
 
 export const HWP_WARNING_TEXT = {
-  /** 이 파일에서 실제로 뺀 종류만 한 줄로 */
-  skipped: (kinds: readonly HwpSkipKind[]) => `읽지 않은 것: ${SKIP_ORDER.filter((k) => kinds.includes(k)).map((k) => HWP_SKIP_LABEL[k]).join(', ')}.`,
+  /** 이 파일에서 실제로 뺀 종류만 한 줄로. 읽으려 했지만 되살리지 못한 것(캡션 · 번호)은 다음 문장으로 */
+  skipped: (kinds: readonly HwpSkipKind[]) =>
+    ([['읽지 않은 것', (k) => !HWP_PARTIAL.has(k)], ['읽지 못한 것', (k) => HWP_PARTIAL.has(k)]] as readonly [string, (k: HwpSkipKind) => boolean][])
+      .map(([lead, mine]) => [lead, SKIP_ORDER.filter((k) => kinds.includes(k) && mine(k)).map((k) => HWP_SKIP_LABEL[k])] as const)
+      .filter(([, names]) => names.length)
+      .map(([lead, names]) => `${lead}: ${names.join(', ')}.`)
+      .join(' '),
   /** .hwpx: 그림 글머리표 · 글꼴 전용 기호처럼 글자로 옮길 수 없는 글머리표 */
   bullet: '글자로 옮길 수 없는 글머리표는 "-"로 적었습니다.',
   /** .hwpx: 번호를 되살렸지만 한글에서 보이는 번호와 같은지 확인하지 못한 꼴(hwpx-numbering.ts 머리말) */
-  doubt: '자동 번호 일부는 한글에서 보이는 번호와 다를 수 있습니다. 원본과 견주어 확인해 주세요.',
+  doubt: '자동 번호가 한글 화면과 다를 수 있으니 원본과 견주어 확인해 주세요.',
 } as const;
 
 /** 문서 전체 상한(넘으면 too_complex). 실제 한글 파일 409개의 최댓값: 표 8개 · 표 하나 1,664칸 · 레코드 4,389개 · 59ms */
@@ -341,8 +351,12 @@ function hwpxPara(p: XmlNode, out: DocBlock[], ctx: Ctx): void {
     if (c.local === 't') return hwpxRunText(c, buf);
     if (c.local === 'tbl') {
       flush();
+      const captions = childElements(c, 'caption');
+      const after = (x: XmlNode) => x.attrs.side === 'BOTTOM' || x.attrs.side === 'RIGHT';
+      for (const x of captions) if (!after(x)) hwpxCaption(x, out, ctx);
       const tb = hwpxTable(c, ctx);
       if (tb) out.push(tb);
+      for (const x of captions) if (after(x)) hwpxCaption(x, out, ctx);
       return;
     }
     if (c.local === 'ctrl') return hwpxMarkCtrl(c, buf, ctx);
@@ -352,6 +366,7 @@ function hwpxPara(p: XmlNode, out: DocBlock[], ctx: Ctx): void {
       if (pick) for (const x of pick.children) if (typeof x !== 'string') visitRunChild(x);
       return;
     }
+    if (findDescendants(c, 'caption').length) ctx.skipped.add('caption');
     if (c.local === 'equation') return void ctx.skipped.add('equation');
     if (c.local === 'pic') return void ctx.skipped.add('media');
     if (c.local === 'secPr' || c.local === 'ole' || c.local === 'chart') return;
@@ -372,6 +387,13 @@ function hwpxPara(p: XmlNode, out: DocBlock[], ctx: Ctx): void {
   }
   flush();
   if (first) head.blank?.();
+}
+
+/** 표 캡션의 문단들. 문단 목록(hp:subList)이 없는 꼴은 읽지 못했다고 알린다 */
+function hwpxCaption(caption: XmlNode, out: DocBlock[], ctx: Ctx): void {
+  const subs = childElements(caption, 'subList');
+  if (!subs.length) ctx.skipped.add('caption');
+  for (const sub of subs) hwpxInner(sub, out, ctx);
 }
 
 function hwpxTable(tbl: XmlNode, ctx: Ctx): DocBlock | null {
