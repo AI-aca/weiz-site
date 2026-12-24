@@ -234,6 +234,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   const eventId = params.get('event');
 
   const root = document.importNode(source, true);
+  // 자바스크립트를 끈 브라우저용 안내: 받아 온 문서에서는 안의 <style>(양식을 감춤)이 요소로 읽혀 옮기면 쪽에 먹는다
+  root.querySelector('noscript')?.remove();
   root.removeAttribute('data-booking-root');
   root.removeAttribute('data-read-query');
   root.classList.add('pmr__form');
