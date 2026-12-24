@@ -63,6 +63,7 @@ async function createDb(later) {
   return db;
 }
 
+const without = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
 const list = async (db) => (await db.query(LIST)).rows;
 const paste = (rows) => rows.filter((r) => r['구분'] === '6 붙여넣을 값').map((r) => JSON.parse(r['제목']));
 /** 사람이 고치는 칸만 바꾼 지우기 파일 */
@@ -145,11 +146,11 @@ for (const later of [false, true]) {
       await stops(DELETE, /지울 수\(.*를 적지 않아 멈췄습니다/);
       await stops({ posts: 4 }, /기대한 수와 다릅니다\. 글 5\(적은 수 4\)/);
       await stops({ books: {}, bookings: 0 }, /묶인 예약 1건이 v_bookings 에 없습니다/);
-      const { 5: _five, ...four } = L['글'];
-      await stops({ list: { ...L, 글: four }, posts: 4 }, /하나만 적혀 있습니다\. 글 번호: 5/);
-      const { [EV(12)]: _e, ...one } = L['일정'];
-      await stops({ list: { ...L, 일정: one }, events: 1 }, /하나만 적혀 있습니다\. 글 번호: 5/);
-      await stops({ books: { ...B, [BK(22)]: 'x' }, bookings: 2 }, /묶이지 않았거나 .*예약이 있습니다/);
+      await stops({ list: { ...L, 글: without(L['글'], '5') }, posts: 4 }, /하나만 적혀 있습니다\. 글 번호: 5/);
+      await stops({ list: { ...L, 일정: without(L['일정'], EV(12)) }, events: 1 }, /하나만 적혀 있습니다\. 글 번호: 5/);
+      // 지문이 맞아도 일정에 묶이지 않은 예약(실제 예약)은 받지 않는다
+      const real = (await db.query(`select md5(concat_ws('|', i.id, i.status, i.student_name, extract(epoch from i.created_at))) as fp from public.inquiries i where i.id = '${BK(22)}'`)).rows[0].fp;
+      await stops({ books: { ...B, [BK(22)]: real }, bookings: 2 }, /묶이지 않았거나 .*예약이 있습니다/);
       await stops({ mode: '지워' }, /연습 또는 지우기/);
       await stops({ list: { 글: L['글'] } }, /모양이 목록 파일이 준 값과 다릅니다/);
     });
@@ -172,16 +173,19 @@ for (const later of [false, true]) {
       await db.exec('drop trigger zz_skip on public.posts; drop function public._skip();');
     });
 
-    test('목록을 뽑은 뒤 고친 글이 있으면 멈춘다', async () => {
+    test('목록을 뽑은 뒤 고친 글 · 일정이 있거나 상태가 바뀐 예약이 있으면 멈춘다', async () => {
       await stops({}, /바뀌거나 없어진 글이 있습니다: 3\./, `update public.posts set title = '[가짜] 고친 제목' where id = 3`);
+      [L, B] = paste(await list(db));
+      await stops({}, /바뀌거나 없어진 일정이 있습니다: .*12\./, `update public.events set title = '[가짜] 고친 일정' where id = '${EV(12)}'`);
+      [L, B] = paste(await list(db));
+      await stops({}, /묶이지 않았거나 목록을 뽑은 뒤 바뀐 예약이 있습니다/, `update public.inquiries set status = 'contacted' where id = '${BK(21)}'`);
       [L, B] = paste(await list(db));
     });
 
     test('목록에서 뺀 글과 목록을 뽑은 뒤 올라온 글 · 일정에 묶이지 않은 예약 · 나머지 표는 그대로 남는다', async () => {
       await db.exec(`insert into public.posts (id, type, center_id, title, body, status) overriding system value values (6, 'notice', 'songdo', '[가짜] 진짜 첫 글', '글', 'draft')`);
       const was = await dump(db);
-      const { 3: _three, ...four } = L['글'];
-      const r = await db.exec(full({ list: { ...L, 글: four }, posts: 4 }));
+      const r = await db.exec(full({ list: { ...L, 글: without(L['글'], '3') }, posts: 4 }));
       const result = Object.fromEntries(r.at(-1).rows.map((x) => [x['표'], [x['지우기 전'], x['지운 수'], x['지운 뒤']].map(Number)]));
       assert.deepEqual(['posts', 'events', 'inquiries', 'post_views', 'post_edit_requests', 'post_sources', 'results', 'centers'].map((t) => result[t]),
         [[6, 4, 2], [2, 2, 0], [2, 1, 1], [2, 2, 0], [1, 1, 0], [1, 1, 0], [1, 0, 1], [5, 0, 5]]);
