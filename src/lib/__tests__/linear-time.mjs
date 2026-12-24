@@ -67,16 +67,17 @@ export function measureGrowth(fn, make, opts = {}) {
  * 번갈아 재고 가장 빠른 값을 이어서 모은다(measureGrowth 와 같음).
  * @param {() => unknown} base
  * @param {() => unknown} run
- * @param {{ maxRatio: number, reps?: number, rounds?: number, floorMs?: number, budget?: number }} opts budget: measureGrowth 와 같음 —
- *   base 와 run 이 같은 코드라 함께 느려지면 비로는 안 보이므로, 바깥 기준(글자 훑기)의 몇 배 안인지도 본다
+ * @param {{ maxRatio: number, reps?: number, rounds?: number, floorMs?: number, budget?: number, yard?: () => unknown }} opts budget: base 와 run 이
+ *   같은 코드라 함께 느려지면 비로는 안 보이므로, 바깥 기준 yard(기본은 글자 훑기)의 몇 배 안인지도 본다. 다른 스레드를 거치는 일(압축 풀기)은
+ *   바쁜 실행기에서 글자 훑기와 따로 느려지므로 yard 도 같은 꼴의 일로 준다
  * @returns {Promise<{ ok: boolean, ratio: number, cost: number, why: string }>}
  */
-export async function compareTime(base, run, { maxRatio, reps = 2, rounds = 4, floorMs = 1, budget = Infinity }) {
+export async function compareTime(base, run, { maxRatio, reps = 2, rounds = 4, floorMs = 1, budget = Infinity, yard = () => scan(RULER) }) {
   let a = Infinity;
   let b = Infinity;
   let ref = Infinity;
   let last = { ok: false, ratio: Infinity, cost: Infinity, why: '' };
-  if (budget < Infinity) scan(RULER);
+  if (budget < Infinity) await yard();
   // JIT 컴파일을 잰 시간에서 뺀다(먼저 도는 base 만 늦게 재지면 비가 작아 보인다)
   await base();
   await run();
@@ -90,13 +91,13 @@ export async function compareTime(base, run, { maxRatio, reps = 2, rounds = 4, f
       b = Math.min(b, performance.now() - s);
       if (budget < Infinity) {
         s = performance.now();
-        scan(RULER);
+        await yard();
         ref = Math.min(ref, performance.now() - s);
       }
     }
     const ratio = b / Math.max(a, floorMs);
     const cost = budget < Infinity ? b / ref : 0;
-    last = { ok: ratio < maxRatio && cost < budget, ratio, cost, why: `기준 ${a.toFixed(1)}ms · 잰 것 ${b.toFixed(1)}ms · 비 ${ratio.toFixed(2)}(기준 ${maxRatio} 미만)${budget < Infinity ? ` · 훑기의 ${cost.toFixed(1)}배(기준 ${budget} 미만)` : ''}` };
+    last = { ok: ratio < maxRatio && cost < budget, ratio, cost, why: `기준 ${a.toFixed(1)}ms · 잰 것 ${b.toFixed(1)}ms · 비 ${ratio.toFixed(2)}(기준 ${maxRatio} 미만)${budget < Infinity ? ` · 바깥 기준의 ${cost.toFixed(1)}배(기준 ${budget} 미만)` : ''}` };
     if (last.ok) return last;
   }
   return last;

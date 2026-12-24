@@ -9,6 +9,7 @@
  * 실행: node --test src/lib/admin/__tests__/hwp-extract.test.ts
  */
 import { test } from 'node:test';
+import { deflateRawSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { HWP_ERROR_TEXT, HWP_LIMITS, HWP_SKIP_LABEL, HWP_WARNING_TEXT, extractHwp, sniffHwp, type HwpSkipKind } from '../hwp-extract.ts';
@@ -271,13 +272,22 @@ async function timed(b: Uint8Array, o: Parameters<typeof extractHwp>[1] = {}) {
 }
 /**
  * "빠르게 멈춘다"를 절대 시간(1.5 ~ 3초) 대신 같은 실행에서 견준다: worse 를 읽는 시간이 base 의 maxRatio 배 안.
- * 둘 다 같은 읽기 코드라 함께 느려지는 것은 비로 안 보인다 → budget: 글자 훑기(linear-time.mjs)의 몇 배 안인지도 본다(PR 362 채점).
- * 이 PC 에서 잰 배수(2026-12-24): 표 0.5 ~ 2.2 · 레코드 7 ~ 25 · 폭탄 0 ~ 13 · 고리 0
+ * 둘 다 같은 읽기 코드라 함께 느려지는 것은 비로 안 보인다 → budget: 바깥 기준의 몇 배 안인지도 본다(PR 362 채점). 표 · 고리는 글자 훑기, 레코드 · 폭탄은 풀기만 하는 시간(inflateOnly).
+ * 이 PC 에서 잰 배수(2026-12-24): 표 0.4 ~ 2.2(GitHub 3.1) · 레코드 1.7 ~ 6 · 폭탄 0 ~ 1 · 고리 0
  */
-async function notSlower(base: Uint8Array, worse: Uint8Array, maxRatio: number, budget: number, what: string) {
-  const r = await compareTime(() => extractHwp(base), () => extractHwp(worse), { maxRatio, budget });
+async function notSlower(base: Uint8Array, worse: Uint8Array, maxRatio: number, budget: number, what: string, yard?: () => unknown) {
+  const r = await compareTime(() => extractHwp(base), () => extractHwp(worse), { maxRatio, budget, yard });
   console.log(`${what}: ${r.why}`);
   assert.ok(r.ok, `${what}: ${r.why}`);
+}
+
+/** 바깥 기준: 제품 코드 없이 bytes 바이트를 압축에서 풀기만 한다(제품과 같은 브라우저 스트림 — 바쁜 실행기에서 함께 느려진다) */
+function inflateOnly(raw: Uint8Array) {
+  const packed = new Uint8Array(deflateRawSync(raw));
+  return async () => {
+    const reader = new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+    while (!(await reader.read()).done);
+  };
 }
 
 /** .hwpx: 칸 주소를 (999,199)로 적은 칸 하나짜리 표 n개 */
@@ -338,18 +348,19 @@ test('작업 시간 상한: 넘으면 너무 복잡 안내로 멈춘다', async 
 
 test('레코드 홍수: 빈 레코드 수십만 개는 흘려 읽다 상한에서 멈춘다(빠르게)', async () => {
   for (const tag of [TAG.paraHeader, 0x20]) {
-    const flood = (n: number) => {
+    const records = (n: number) => {
       const b = new Uint8Array(n * 4);
       const v = new DataView(b.buffer);
       for (let i = 0; i < n; i++) v.setUint32(i * 4, tag, true);
-      return hwp([b]);
+      return b;
     };
+    const flood = (n: number) => hwp([records(n)]);
     const over = flood(HWP_LIMITS.records + 100_000);
     assert.equal((await timed(over)).code, 'too_complex', `태그 ${tag}`);
     // 압축을 푸는 시간만 길이만큼 는다: 레코드가 네 배면 시간도 네 배쯤(제곱이면 열여섯 배)
     const more = flood((HWP_LIMITS.records + 100_000) * 4);
     assert.equal((await timed(more)).code, 'too_complex', `태그 ${tag}`);
-    await notSlower(over, more, 8, 60, `태그 ${tag} 레코드 네 배`);
+    await notSlower(over, more, 8, 20, `태그 ${tag} 레코드 네 배`, inflateOnly(records((HWP_LIMITS.records + 100_000) * 4)));
   }
 });
 
@@ -368,7 +379,7 @@ test('압축 폭탄: 풀면 20MB 를 넘는 본문은 용량 초과로 빠르게
     // 20MB 에서 멈추면 폭탄이 여섯 배(150MB)여도 걸리는 시간이 거의 같다
     const worse = bomb(150);
     assert.equal((await timed(worse)).code, 'too_large', name);
-    await notSlower(b, worse, 3, 40, `${name} 폭탄 여섯 배`);
+    await notSlower(b, worse, 3, 20, `${name} 폭탄 여섯 배`, inflateOnly(new Uint8Array(20 * MB)));
   }
 });
 
