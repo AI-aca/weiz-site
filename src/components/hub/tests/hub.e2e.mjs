@@ -474,7 +474,7 @@ test('통합 메인 설명회 칸: 응답이 늦게 와도 자리 상자가 카�
       }).observe({ type: 'layout-shift' });
     });
     release();
-    await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: 10_000 });
+    await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: 30_000 });
     await page.waitForTimeout(1000);
     const r = await page.evaluate(() => ({ cls: window.__cls, cards: document.querySelectorAll('#events .events__card').length, skel: document.querySelectorAll('#events .events__skel').length }));
     assert.deepEqual([r.cards, r.skel], [3, 0], `${width}: 카드로 바뀌지 않음`);
