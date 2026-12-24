@@ -2421,7 +2421,8 @@ for (const width of [360, 1280]) {
         assert.equal(shown, false, '양식을 보이지 않음');
         const off = page.locator('[data-booking-off]');
         assert.equal(await off.count(), 1, '안내 하나');
-        await off.scrollIntoViewIfNeeded(); // 첫 화면 밖 구역은 다가가야 그린다(content-visibility)
+        // 첫 화면 밖 구역은 다가가야 그린다(content-visibility). scrollIntoViewIfNeeded 는 WebKit 에서 움직이지 않는다
+        await off.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
         await page.waitForTimeout(300);
         assert.equal(await off.locator('p').innerText(), OFF_TEXT);
         const want = (await page.locator('[data-booking-root]').first().evaluate((r) => JSON.parse(r.dataset.centers))).filter((c) => place.key !== 'center' || c.id === 'songdo').map((c) => c.name + ' ' + c.phoneText);
