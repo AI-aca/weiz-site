@@ -1261,6 +1261,40 @@ test('합격 실적 긴 구분 접기(Item 131, 360 먼저): 앞 줄만 보이�
   }
 });
 
+test('합격 실적, 200% 로 키운 휴대폰(폭 180): 세 자리 건수 띠 · 목록 글자가 칸 밖으로 잘리지 않음 · 360 은 띠가 한 줄 그대로(PR 368 채점)', async () => {
+  for (const width of [180, 240, 360]) {
+    const { page, context } = await openBulk('/results/', width);
+    await page.waitForLoadState('load');
+    const bands = await page.locator('.res-band__n b').allTextContents();
+    assert.ok(bands.filter((n) => Number(n) >= 100).length >= 3, '시험 전제 — 세 자리 건수 띠: ' + bands.join(' '));
+    // 기기마다 글꼴 폭이 달라 글자를 5% 넓혀도 본다(posts/tests/modal.e2e 의 200% 시험과 같게)
+    for (const wide of [false, true]) {
+      if (wide) await page.addStyleTag({ content: '* { letter-spacing: 0.05em !important; }' });
+      const out = await page.evaluate(() => {
+        // 그리기 미룸을 풀어 화면 밖 구분도 잰다
+        for (const c of document.querySelectorAll('.res-cat')) c.style.contentVisibility = 'visible';
+        const bad = [];
+        for (const el of document.querySelectorAll('.res-band, .res-sch__t, .res-fold__btn')) {
+          if (!el.checkVisibility()) continue;
+          const text = document.createRange();
+          text.selectNodeContents(el);
+          const over = Math.round(Math.max(text.getBoundingClientRect().right, el.getBoundingClientRect().right) - Math.min(el.getBoundingClientRect().right, document.documentElement.clientWidth));
+          if (over > 0) bad.push(`${el.textContent} +${over}px`);
+        }
+        return bad;
+      });
+      assert.deepEqual(out, [], `${width}${wide ? ' 넓은 글자' : ''}: 칸 밖으로 잘림`);
+      if (width === 360 && !wide) {
+        const rows = await page.locator('.res-band').evaluateAll((els) => els.map((el) => { const [a, b] = [...el.children].map((c) => c.getBoundingClientRect()); return Math.abs(a.bottom - b.bottom) < 10; }));
+        assert.ok(rows.every(Boolean), '360: 이름과 건수가 한 줄');
+      }
+    }
+    await page.locator('#res-h-gifted_center').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(SHOTS, `results-band-${width}.png`) });
+    await context.close();
+  }
+});
+
 test('합격 실적 긴 구분 접기: 구분 바로가기 · 찾기(접힌 칸 글자 → 그 구분 펼침) · 인쇄는 모두 펼친 꼴 · 스크립트 끔은 모두 보임 · 센터 범위(?center=)도 같은 규칙', async () => {
   const { page, context, errors } = await openBulk('/results/', 360);
   await page.waitForLoadState('load');
