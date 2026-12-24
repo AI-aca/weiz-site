@@ -360,13 +360,19 @@ test('시험 조각 기록이 빠지면 남은 조각이 통과했어도 실패 
 });
 
 test('조각이 아닌 시험 기록이 빠지거나 시험이 0개여도 --ci 는 실패(PR 357 채점 감점 1)', async () => {
-  const { SINGLE_RUNS, UNCOUNTED_RUNS, SHARD_TOTALS, missingSingles, missingShards, loadInputs } = await import('../score.mjs');
+  const { SINGLE_RUNS, UNCOUNTED_RUNS, PRINTED_COUNTS, SHARD_TOTALS, missingSingles, missingShards, loadInputs } = await import('../score.mjs');
   const rec = { ok: true, exitCode: 0, tests: [{ name: '시험', ok: true }] };
-  const all = Object.fromEntries(SINGLE_RUNS.map((n) => [n, UNCOUNTED_RUNS.has(n) ? { ...rec, tests: [] } : rec]));
+  const printed = (n, count) => (n === 'navy-contrast' ? `남색 기울기 위 글자 대비 통과: 글자 칸 ${count}개, 가장 낮은 곳` : `${n}: ${count}/${count} 통과 (화면)`);
+  const all = Object.fromEntries(SINGLE_RUNS.map((n) => [n, UNCOUNTED_RUNS.has(n) ? { ...rec, tests: [] } : PRINTED_COUNTS[n] ? { ...rec, tests: [], tail: [printed(n, 344)] } : rec]));
   assert.deepEqual(missingSingles(all), []);
+  for (const n of Object.keys(PRINTED_COUNTS)) {
+    const zero = [{ base: n, note: `${n}: 시험 0개` }];
+    assert.deepEqual(missingSingles({ ...all, [n]: { ...all[n], tail: [printed(n, 0)] } }), zero, `${n}: 0/0 통과`);
+    assert.deepEqual(missingSingles({ ...all, [n]: { ...all[n], tail: ['끝'] } }), zero, `${n}: 센 수를 적지 않음`);
+  }
   for (const n of SINGLE_RUNS) {
     assert.deepEqual(missingSingles({ ...all, [n]: undefined }), [{ base: n, note: `${n}: 기록 없음` }], n);
-    assert.equal(missingSingles({ ...all, [n]: { ...rec, tests: [] } }).length, UNCOUNTED_RUNS.has(n) ? 0 : 1, `${n}: 시험 0개`);
+    assert.equal(missingSingles({ ...all, [n]: { ...rec, tests: [], tail: [] } }).length, UNCOUNTED_RUNS.has(n) ? 0 : 1, `${n}: 시험 0개`);
   }
   // 파일로 읽는 길까지: 기록 하나를 빼고 읽으면 빠진 이름이 나온다
   const [{ default: os }, { default: path }] = await Promise.all([import('node:os'), import('node:path')]);
@@ -380,6 +386,14 @@ test('조각이 아닌 시험 기록이 빠지거나 시험이 0개여도 --ci �
     for (const n of SINGLE_RUNS) if (n !== 'posts-e2e') await writeFile(`${dir}/${n}.json`, JSON.stringify(all[n]));
     for (const [n, total] of Object.entries(SHARD_TOTALS)) for (let i = 1; i <= total; i += 1) await writeFile(`${dir}/${n}-shard-${i}.json`, JSON.stringify(rec));
     assert.deepEqual((await loadInputs({ root })).missingRuns, [{ base: 'posts-e2e', note: 'posts-e2e: 기록 없음' }]);
+    // 마지막 자리: 실제 명령이 빠진 기록이 있으면 1, 다 있으면 0 으로 끝난다(PR 363 채점 감점 2)
+    const run = () => spawnSync(process.execPath, [fileURLToPath(new URL('../score.mjs', import.meta.url)), '--ci', '--root', root], { encoding: 'utf8' });
+    const gone = run();
+    assert.equal(gone.status, 1, gone.stdout + gone.stderr);
+    assert.match(gone.stderr, /시험 기록이 빠졌습니다 — posts-e2e: 기록 없음/);
+    await writeFile(`${dir}/posts-e2e.json`, JSON.stringify(all['posts-e2e']));
+    const full = run();
+    assert.equal(full.status, 0, full.stdout + full.stderr);
   } finally {
     await rm(root, { recursive: true });
   }
