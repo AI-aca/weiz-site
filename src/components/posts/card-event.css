@@ -7,7 +7,8 @@
 /*
  * 대표 사진 위 글자(card-over.ts, 원장님 결정 2026-12-24 시안 1224e 오른쪽): 종류 알약 왼쪽 위, 주제 · 작은 줄 왼쪽 아래.
  * 덮개는 시안 그대로 남색(--c-navy-from = 30,61,110) 12% → 70% 자리부터 55% 하나뿐이다 — 글자를 또렷하게 하려고 덮개를 더 얹지 않는다(원장님은 사진을 덜 가리는 쪽을 고르셨다).
- * 모자란 대비는 글자 그림자로 채운다: 번짐을 5px 안으로 좁혀 글자에서 4px 밖의 사진은 시안과 똑같이 보인다(기본 사진 6장에서 큰 글자 3:1 · 작은 줄 4.5:1 이상).
+ * 모자란 대비는 글자 그림자로 채운다: 번짐을 5px 안으로 좁혀 글자에서 4px 밖의 사진은 시안과 똑같이 보인다(큰 글자 3:1 · 작은 줄 4.5:1 이상).
+ * 흰 포스터가 대표 사진이어도 그 기준을 넘게 4px 번짐을 겹친다. 그림자 색(--c-ink)은 어두운 사진에 덮개를 얹은 색과 거의 같아 어두운 사진에서는 겹쳐도 보이지 않는다.
  * 글자 크기는 줄이지 않고 줄 수로 막는다: 폭 260px 미만 두 줄, 그 이상 세 줄. 작은 줄은 한 줄 — 넘치면 대상만 말줄임하고 날짜는 다 보인다.
  */
 .pcard .pcard__media {
@@ -60,6 +61,7 @@
   word-break: keep-all;
   overflow-wrap: anywhere;
   text-shadow:
+    0 0 4px color-mix(in srgb, var(--c-ink) 75%, transparent),
     0 1px 3px color-mix(in srgb, var(--c-ink) 75%, transparent),
     0 0 5px color-mix(in srgb, var(--c-ink) 55%, transparent);
   -webkit-box-orient: vertical;
@@ -73,6 +75,9 @@
   line-height: 1.4;
   white-space: nowrap;
   text-shadow:
+    0 0 3px var(--c-ink),
+    0 0 4px var(--c-ink),
+    0 0 4px var(--c-ink),
     0 0 2px color-mix(in srgb, var(--c-ink) 90%, transparent),
     0 0 3px color-mix(in srgb, var(--c-ink) 90%, transparent),
     0 0 4px color-mix(in srgb, var(--c-ink) 95%, transparent);

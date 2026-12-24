@@ -65,11 +65,21 @@ test('품질 채점이 아는 조각 수(SHARD_TOTALS)는 ci.yml 에서 조각�
 });
 
 test('품질 채점이 기다리는 기록(SINGLE_RUNS)은 ci.yml 이 조각 없이 남기는 기록과 같다 — 시험을 더하거나 빼면 목록도 고친다', async () => {
-  const { SINGLE_RUNS, SHARD_TOTALS, UNCOUNTED_RUNS } = await import('../quality/score.mjs');
+  const { SINGLE_RUNS, SHARD_TOTALS, UNCOUNTED_RUNS, PRINTED_COUNTS } = await import('../quality/score.mjs');
   const found = [...yml.matchAll(/^[^#\n]*record\.mjs ([a-z0-9-]+) -- /gm)].map((m) => m[1]);
   assert.deepEqual([...found].sort(), [...SINGLE_RUNS].sort());
   const known = new Set([...SINGLE_RUNS, ...Object.keys(SHARD_TOTALS)]);
-  assert.deepEqual([...UNCOUNTED_RUNS].filter((n) => !known.has(n)), [], '없어진 이름');
+  assert.deepEqual([...UNCOUNTED_RUNS, ...Object.keys(PRINTED_COUNTS)].filter((n) => !known.has(n)), [], '없어진 이름');
+  // 시험을 세지 않는 이름은 시험이 아닌 것만: 진짜 시험을 넣으면 0개로 끝나도 초록이 된다(PR 363 채점 감점 1)
+  assert.deepEqual([...UNCOUNTED_RUNS].sort(), ['build', 'check-lint', 'check-rules', 'check-style', 'check-tests', 'check-types', 'verify']);
+});
+
+test('실패를 삼키는 꼴(|| true · || : · || exit 0 · set +e)은 ci.yml 에 없고, 채점은 정해 둔 명령 그대로다(PR 363 채점 감점 2)', () => {
+  const text = yml.replace(/\r\n/g, '\n').replace(/^\s*#.*$/gm, '');
+  const swallow = (t) => t.split('\n').filter((l) => /\|\|\s*(?:true|:|exit 0|echo)(?=\s|$|"|')|;\s*(?:true|exit 0)\s*$|\bset \+e\b/.test(l));
+  assert.deepEqual(swallow(text), []);
+  assert.match(text, /\n {8}run: npm run score -- --ci\n/);
+  assert.equal(swallow(text.replace('npm run score -- --ci', 'npm run score -- --ci || true')).length, 1);
 });
 
 /** "실패해도 이어서"를 붙인 자리의 단계 이름(단계가 아니라 갈래에 붙었으면 "갈래") */

@@ -87,11 +87,26 @@ export const SINGLE_RUNS = [
   'ui-same', 'ui-overlap', 'navy-contrast', 'ui-jump',
   'forms-e2e', 'closed-build',
 ];
-/** 출력에 시험별 ✔ 줄이 없어 시험 0개로 적히는 것이 정상인 기록. 그 밖의 기록이 0개면 시험이 돌지 않은 것으로 친다 */
-export const UNCOUNTED_RUNS = new Set(['build', 'check-types', 'check-style', 'check-lint', 'check-rules', 'check-tests', 'verify', 'admin-same', 'ui-same', 'ui-overlap', 'navy-contrast', 'ui-jump']);
+/** 시험이 아니어서(빌드 · 코드 검사 · 화면 검사) 시험 0개로 적히는 것이 정상인 기록. 그 밖의 기록이 0개면 시험이 돌지 않은 것으로 친다. 이름을 더하려면 ci-parity.test.mjs 의 목록도 고친다 */
+export const UNCOUNTED_RUNS = new Set(['build', 'check-types', 'check-style', 'check-lint', 'check-rules', 'check-tests', 'verify']);
+/** 시험별 ✔ 줄 대신 끝에 센 수를 적는 화면 시험: 그 수(첫 묶음)가 없거나 0 이면 시험 0개로 친다(PR 363 채점 감점 1) */
+export const PRINTED_COUNTS = {
+  'admin-same': /^admin-same: (\d+)\/\d+ 통과/m,
+  'ui-same': /^ui-same: (\d+)\/\d+ 통과/m,
+  'ui-overlap': /^ui-overlap: (\d+)\/\d+ 통과/m,
+  'ui-jump': /^ui-jump: (\d+)\/\d+ 통과/m,
+  'navy-contrast': /통과: 글자 칸 (\d+)개/,
+};
+
+/** 기록에 적힌 시험 수. 떨어진 화면 시험은 "통과" 줄이 없으므로 세지 않는다(실패는 그 갈래가 이미 알린다) */
+function testCount(rec, name) {
+  const printed = PRINTED_COUNTS[name];
+  if (!printed) return rec.tests?.length ?? 0;
+  return rec.ok === false ? 1 : Number(printed.exec((rec.tail ?? []).join('\n'))?.[1] ?? 0);
+}
 
 /** 기록 하나의 흠: 없음(깨진 파일 포함) · 시험 0개. 멀쩡하면 '' */
-const runFault = (rec, name) => (!rec ? '기록 없음' : !UNCOUNTED_RUNS.has(name) && !rec.tests?.length ? '시험 0개' : '');
+const runFault = (rec, name) => (!rec ? '기록 없음' : !UNCOUNTED_RUNS.has(name) && !testCount(rec, name) ? '시험 0개' : '');
 
 /** 조각 없이 도는 기록 가운데 없거나 시험이 0개인 것을 한 줄씩(--ci 에서만 본다 — PC 는 일부만 돌리기도 한다) */
 export function missingSingles(runs, names = SINGLE_RUNS) {
@@ -563,12 +578,14 @@ function arg(flag) {
 
 async function main() {
   const ci = process.argv.includes('--ci');
-  const inp = await loadInputs({ reviewFile: arg('--review'), lighthouseFile: arg('--lighthouse') });
+  // --root: 다른 폴더의 기록으로 채점한다(자가 시험이 실제 명령의 종료 코드를 본다)
+  const root = path.resolve(arg('--root') ?? ROOT);
+  const inp = await loadInputs({ root, reviewFile: arg('--review'), lighthouseFile: arg('--lighthouse') });
   const out = scoreAll(inp);
   const meta = { date: new Date().toISOString(), commit: await gitCommit(), reviewFile: inp.reviewFile, lighthouseFile: inp.lighthouseFile, ci, missingRuns: ci ? inp.missingRuns : [] };
   const md = toMarkdown(out, meta);
   const json = JSON.stringify({ meta, passTotal: PASS_TOTAL, itemMinRatio: ITEM_MIN_RATIO, ...out }, null, 2);
-  const dir = path.join(ROOT, 'reports', 'quality');
+  const dir = path.join(root, 'reports', 'quality');
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, 'score.md'), md);
   await writeFile(path.join(dir, 'score.json'), json);
