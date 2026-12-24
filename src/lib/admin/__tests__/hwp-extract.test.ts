@@ -16,7 +16,7 @@ import { HWP_ERROR_TEXT, HWP_LIMITS, HWP_SKIP_LABEL, HWP_WARNING_TEXT, extractHw
 import { DOC_WARNING_TEXT } from '../doc-extract.ts';
 import { maskInput } from '../../ai-guard.ts';
 import { toneCheck } from '../../tone.ts';
-import { compareTime } from '../../__tests__/linear-time.mjs';
+import { compareTime, cpuCost } from '../../__tests__/linear-time.mjs';
 import {
   buildZip,
   concat,
@@ -272,8 +272,8 @@ async function timed(b: Uint8Array, o: Parameters<typeof extractHwp>[1] = {}) {
 }
 /**
  * "빠르게 멈춘다"를 절대 시간(1.5 ~ 3초) 대신 같은 실행에서 견준다: worse 를 읽는 시간이 base 의 maxRatio 배 안.
- * 둘 다 같은 읽기 코드라 함께 느려지는 것은 비로 안 보인다 → budget: 바깥 기준의 몇 배 안인지도 본다(PR 362 채점). 표 · 고리는 글자 훑기, 레코드 · 폭탄은 풀기만 하는 시간(inflateOnly).
- * 이 PC 에서 잰 배수(2026-12-24): 표 0.4 ~ 2.2(GitHub 3.1) · 레코드 1.7 ~ 6 · 폭탄 0 ~ 1 · 고리 0
+ * 둘 다 같은 읽기 코드라 함께 느려지는 것은 비로 안 보인다 → budget: 바깥 기준의 몇 배 안인지도 본다(PR 362 채점). 표 · 고리는 글자 훑기, 폭탄은 풀기만 하는 시간(inflateOnly).
+ * 이 PC 에서 잰 배수(2026-12-24): 표 0.4 ~ 2.2(GitHub 3.1) · 폭탄 0 ~ 1 · 고리 0
  */
 async function notSlower(base: Uint8Array, worse: Uint8Array, maxRatio: number, budget: number, what: string, yard?: () => unknown) {
   const r = await compareTime(() => extractHwp(base), () => extractHwp(worse), { maxRatio, budget, yard });
@@ -346,21 +346,43 @@ test('작업 시간 상한: 넘으면 너무 복잡 안내로 멈춘다', async 
   assert.equal((await timed(many)).code, 'ok');
 });
 
+/** 레코드 머리를 읽은 수: 읽는 동안만 DataView.getUint32 를 센다(레코드 하나에 머리 한 번 — 시계를 쓰지 않는다) */
+async function headsRead(b: Uint8Array): Promise<{ code: string; heads: number }> {
+  const real = DataView.prototype.getUint32;
+  let heads = 0;
+  DataView.prototype.getUint32 = function (this: DataView, ...a: [number, boolean?]) {
+    heads += 1;
+    return real.apply(this, a);
+  };
+  try {
+    // 바쁜 실행기에서 작업 시간 상한(4초)이 먼저 걸리지 않게 — 여기서는 레코드 상한을 본다
+    const { code } = await timed(b, { limits: { millis: 600_000 } });
+    return { code, heads };
+  } finally {
+    DataView.prototype.getUint32 = real;
+  }
+}
+
 test('레코드 홍수: 빈 레코드 수십만 개는 흘려 읽다 상한에서 멈춘다(빠르게)', async () => {
   for (const tag of [TAG.paraHeader, 0x20]) {
-    const records = (n: number) => {
+    const flood = (n: number) => {
       const b = new Uint8Array(n * 4);
       const v = new DataView(b.buffer);
       for (let i = 0; i < n; i++) v.setUint32(i * 4, tag, true);
-      return b;
+      return hwp([b]);
     };
-    const flood = (n: number) => hwp([records(n)]);
     const over = flood(HWP_LIMITS.records + 100_000);
-    assert.equal((await timed(over)).code, 'too_complex', `태그 ${tag}`);
-    // 압축을 푸는 시간만 길이만큼 는다: 레코드가 네 배면 시간도 네 배쯤(제곱이면 열여섯 배)
     const more = flood((HWP_LIMITS.records + 100_000) * 4);
-    assert.equal((await timed(more)).code, 'too_complex', `태그 ${tag}`);
-    await notSlower(over, more, 8, 20, `태그 ${tag} 레코드 네 배`, inflateOnly(records((HWP_LIMITS.records + 100_000) * 4)));
+    // 한 일의 양: 레코드가 네 배여도 상한까지만 읽는다(여유 1,000 = OLE2 · 파일 머리)
+    for (const [b, what] of [[over, '상한 넘음'], [more, '그 네 배']] as const) {
+      const r = await headsRead(b);
+      assert.equal(r.code, 'too_complex', `태그 ${tag} ${what}`);
+      assert.ok(r.heads >= HWP_LIMITS.records && r.heads <= HWP_LIMITS.records + 1000, `태그 ${tag} ${what}: 레코드 머리를 ${r.heads}번 읽음(상한 ${HWP_LIMITS.records})`);
+    }
+    // 계산이 터무니없이 늘지 않았는지(벽시계가 아니라 이 스레드의 CPU 시간). 이 PC 4 ~ 23배, 2.5초를 낭비하면 약 300배(2026-12-25)
+    const c = await cpuCost(() => extractHwp(over, { limits: { millis: 600_000 } }), { budget: 80 });
+    console.log(`태그 ${tag} 레코드 홍수: ${c.why}`);
+    assert.ok(c.ok, `태그 ${tag} 레코드 홍수: ${c.why}`);
   }
 });
 

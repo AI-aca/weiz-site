@@ -102,3 +102,43 @@ export async function compareTime(base, run, { maxRatio, reps = 2, rounds = 4, f
   }
   return last;
 }
+
+/** 이 스레드가 실제로 계산한 시간(ms). 차례를 기다린 시간 · 다른 스레드(압축 풀기)는 들지 않는다. Node 23.9 앞은 프로세스 전체 */
+const cpuMs = () => {
+  const u = typeof process.threadCpuUsage === 'function' ? process.threadCpuUsage() : process.cpuUsage();
+  return (u.user + u.system) / 1000;
+};
+/** 윈도우의 CPU 시계는 약 16ms 칸이라, 합이 minMs 를 넘을 때까지 되풀이해 한 번 값을 낸다 */
+async function cpuOnce(fn, minMs) {
+  const s = cpuMs();
+  let n = 0;
+  let used = 0;
+  while (used < minMs && n < 200) {
+    await fn();
+    n += 1;
+    used = cpuMs() - s;
+  }
+  return used / n;
+}
+
+/**
+ * run 의 계산 시간이 글자 훑기의 budget 배 안인지 본다. 벽시계를 쓰지 않으므로 CPU 가 꽉 차 차례를 기다려도 값이 거의 그대로다
+ * (압축 풀기가 섞인 레코드 홍수는 벽시계 비가 8 → 21 까지 튀었다 — PR 362 재채점).
+ * @param {() => unknown} run
+ * @param {{ budget: number, rounds?: number, minMs?: number }} opts
+ */
+export async function cpuCost(run, { budget, rounds = 3, minMs = 160 }) {
+  await run();
+  scan(RULER);
+  let ref = Infinity;
+  let used = Infinity;
+  let last = { ok: false, cost: Infinity, why: '' };
+  for (let i = 0; i < rounds; i++) {
+    ref = Math.min(ref, await cpuOnce(() => scan(RULER), minMs));
+    used = Math.min(used, await cpuOnce(run, minMs));
+    const cost = used / ref;
+    last = { ok: cost < budget, cost, why: `계산 ${used.toFixed(1)}ms · 글자 훑기의 ${cost.toFixed(1)}배(기준 ${budget} 미만)` };
+    if (last.ok) return last;
+  }
+  return last;
+}
