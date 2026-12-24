@@ -4,6 +4,7 @@
 import { cardLabel, formatPostDate, noticeKind, postHref, type PostSummary } from '../../lib/posts';
 import type { PostEvent } from '../../lib/post-event';
 import { applyCardEvent } from './card-event';
+import { cardOver } from './card-over';
 import { POSTS_PREPARING } from './empty';
 import { cardFlags, cardSummary } from './meta';
 import { imageSet, postDefaultImage } from '../../lib/images';
@@ -116,6 +117,35 @@ function fillTable(li: HTMLElement, table: CardTablePreview | null, label: strin
   }
 }
 
+/** 대표 사진 위 글자(설명회 · 간담회 · 행사 · 소식지 — card-over.ts, PostCard.astro 와 같은 규칙). 얹을 글자가 없는 글은 칸째 뺀다 */
+function fillOver(li: HTMLElement, post: PostSummary, event: PostEvent | null): void {
+  const box = slot(li, 'over');
+  if (!box) return;
+  let names: Record<string, string> = {};
+  try {
+    names = JSON.parse(box.dataset.overNames ?? '{}') as Record<string, string>;
+  } catch {
+    // 이름표를 읽지 못하면 센터 이름 줄만 비운다
+  }
+  box.removeAttribute('data-over-names');
+  const over = cardOver(post, event, (post.center_id && names[post.center_id]) || null);
+  if (!over) {
+    box.remove();
+    return;
+  }
+  setText(slot(box, 'over-kind'), over.kind);
+  const title = slot(box, 'over-title');
+  setText(title, over.title);
+  title?.toggleAttribute('data-db-text', over.fromTitle);
+  setText(slot(box, 'over-grades'), over.grades);
+  setText(slot(box, 'over-note'), over.who);
+  const who = slot(box, 'over-who');
+  if (who) who.hidden = !over.grades && !over.who;
+  setText(slot(box, 'over-day'), over.day);
+  const line = slot(box, 'over-line');
+  if (line) line.hidden = !over.grades && !over.who && !over.day;
+}
+
 /** 빌드 때 그린 카드의 작은 판(대표 이미지 src → [srcset, sizes], src/lib/cover-copies.ts) — 칸마다 처음 채울 때(빌드 카드가 아직 있을 때) 한 번 읽는다 */
 const copies = new WeakMap<ParentNode, Map<string, [string, string]>>();
 function builtCopies(root: ParentNode): Map<string, [string, string]> {
@@ -190,6 +220,7 @@ export function fillCard(
       }
     }
   }
+  fillOver(li, post, event);
   setText(slot(li, 'category'), cardLabel(post, evKind));
   setText(slot(li, 'flags'), cardFlags(post, markHub) || null);
   setDate(slot(li, 'date'), post.published_at);
