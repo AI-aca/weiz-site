@@ -58,20 +58,21 @@ export function shardPicker(total = RESERVE_SHARD_TOTAL) {
 
 /**
  * node:test 의 test 를 감싼다: 이 조각의 시험만 등록하고, 다른 조각 것은 세기만 한다.
- * @returns {{ test: (name: string, fn: Function) => void, count: { mine: number, other: number } }}
+ * 이름 뒤에 온 값(시간 제한 같은 옵션 · 시험 내용)은 받은 그대로 넘긴다 — 옵션이 있으면 내용이 버려져 빈 시험이 통과했다(PR 354 채점 −1.5).
+ * @returns {{ test: (name: string, ...rest: unknown[]) => void, count: { mine: number, other: number } }}
  */
 export function shardTests(base, shard) {
   const pick = shardPicker();
   const count = { mine: 0, other: 0 };
   return {
     count,
-    test: (name, fn) => {
+    test: (name, ...rest) => {
       if (shard && pick(name) !== shard.index) {
         count.other += 1;
         return;
       }
       count.mine += 1;
-      base(name, fn);
+      base(name, ...rest);
     },
   };
 }

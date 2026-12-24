@@ -37,6 +37,15 @@ test('조각의 합 = 전체, 겹침 0, 차례 그대로(이름이 같은 시험
   }
 });
 
+test('시험에 옵션(시간 제한 등)을 함께 적어도 내용 · 옵션이 그대로 넘어간다(PR 354 채점 −1.5)', () => {
+  const got = [];
+  const { test: t } = shardTests((...args) => got.push(args), null);
+  const body = () => undefined;
+  t('옵션 있음', { timeout: 1000 }, body);
+  t('옵션 없음', body);
+  assert.deepEqual(got, [['옵션 있음', { timeout: 1000 }, body], ['옵션 없음', body]]);
+});
+
 test('조각마다 무게가 비슷하다(가장 무거운 시험 하나 안쪽 차이) · HEAVY 에 적은 시험은 실제로 있다', () => {
   const load = shards.map((s) => run(names, s).got.reduce((sum, n) => sum + secondsOf(n), 0));
   assert.ok(Math.max(...load) - Math.min(...load) <= Math.max(...HEAVY.map(([, s]) => s)), load.join(' · '));

@@ -6,7 +6,9 @@
  *   node --test scripts/quality/tests/score.test.mjs
  */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
 import { chromium } from 'playwright';
 import { hiddenCentersOf, inspectHiddenCenters, inspectLayout, routeForCenters } from '../../verify.mjs';
@@ -322,7 +324,8 @@ test('가짜 글 빌드 경로("build": "fake")의 측정 결과를 배포용 �
 });
 
 test('조각 시험 기록(editor-e2e-shard-1 · -2)을 editor-e2e 하나로 합친다 — 전체 기록이 있으면 그대로', async () => {
-  const { mergeShardRuns } = await import('../score.mjs');
+  const score = await import('../score.mjs');
+  const mergeShardRuns = (runs) => score.mergeShardRuns(runs, { 'editor-e2e': 2 });
   const one = { id: 'editor-e2e-shard-1', command: 'a', exitCode: 0, ok: true, durationMs: 5, tests: [{ name: '가', ok: true }], tail: ['1'] };
   const two = { id: 'editor-e2e-shard-2', command: 'b', exitCode: 1, ok: false, durationMs: 9, tests: [{ name: '나', ok: false }], tail: ['2'] };
   const merged = mergeShardRuns({ 'editor-e2e-shard-2': two, 'editor-e2e-shard-1': one, 'posts-e2e': { ok: true } })['editor-e2e'];
@@ -333,6 +336,39 @@ test('조각 시험 기록(editor-e2e-shard-1 · -2)을 editor-e2e 하나로 합
   const full = { id: 'editor-e2e', ok: true, tests: [] };
   assert.equal(mergeShardRuns({ 'editor-e2e': full, 'editor-e2e-shard-1': one })['editor-e2e'], full, 'PC 전체 기록은 그대로');
   assert.equal(mergeShardRuns({ 'posts-e2e': { ok: true } })['editor-e2e'], undefined);
+});
+
+test('시험 조각 기록이 빠지면 남은 조각이 통과했어도 실패 · 몇 개를 받았는지 적음(PR 354 채점 −1.0)', async () => {
+  const { mergeShardRuns, missingShards } = await import('../score.mjs');
+  const part = (n) => ({ id: `reserve-e2e-shard-${n}`, command: 'a', exitCode: 0, ok: true, tests: [{ name: `시험 ${n}`, ok: true }], tail: [] });
+  const totals = { 'reserve-e2e': 2 };
+  const one = { 'reserve-e2e-shard-1': part(1) };
+  const both = { ...one, 'reserve-e2e-shard-2': part(2) };
+  const note = 'reserve-e2e: 조각 2개 중 1개만 받음(2번 기록 없음)';
+  const merged = mergeShardRuns(one, totals)['reserve-e2e'];
+  assert.deepEqual([merged.ok, merged.exitCode, merged.tail.at(-1)], [false, 1, note]);
+  assert.equal(mergeShardRuns(both, totals)['reserve-e2e'].ok, true);
+  assert.deepEqual(missingShards(one, totals), [{ base: 'reserve-e2e', note }]);
+  assert.deepEqual(missingShards(both, totals), []);
+  assert.equal(missingShards({}, totals)[0].note, 'reserve-e2e: 조각 2개 중 0개만 받음(1 · 2번 기록 없음)', '하나도 없어도 알림');
+  assert.deepEqual(missingShards({ 'reserve-e2e': part(1) }, totals), [], 'PC 에서 전체로 돈 기록');
+});
+
+test('앞 갈래가 실패 · 취소 · 돌지 않음이면 품질 채점도 실패로 끝난다(PR 354 채점 4절)', async () => {
+  const { notPassed } = await import('../needs.mjs');
+  const ok = { result: 'success', outputs: {} };
+  assert.deepEqual(notPassed({ static: ok, 'e2e-editor': ok }), []);
+  assert.deepEqual(notPassed({ static: ok, 'e2e-editor': { result: 'failure' }, 'e2e-forms': { result: 'cancelled' }, 'e2e-ui': { result: 'skipped' } }), [
+    'e2e-editor: 실패',
+    'e2e-forms: 취소됨(시간 제한 포함)',
+    'e2e-ui: 돌지 않음',
+  ]);
+  const run = (needs) => spawnSync(process.execPath, [fileURLToPath(new URL('../needs.mjs', import.meta.url))], { env: { ...process.env, NEEDS: needs }, encoding: 'utf8' });
+  assert.equal(run(JSON.stringify({ static: ok })).status, 0);
+  const bad = run(JSON.stringify({ static: ok, 'e2e-forms': { result: 'cancelled' } }));
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /2개 가운데 1개가 통과하지 못했습니다[\s\S]*e2e-forms: 취소됨/);
+  assert.equal(run('').status, 1, '결과를 못 받으면 통과로 치지 않는다');
 });
 
 test('감춘 센터(verify): 고유 주소는 404 기대 · 센터 id 섹션은 뺌 · 흔적이 있으면 잡고 없으면 통과', { timeout: 60_000 }, async () => {
