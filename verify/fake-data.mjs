@@ -163,6 +163,7 @@ const nlEv = (start, kind, title, fields = {}) => ({ start, end: '', kind, title
 export const NL_POSTS = [
   post({
     id: 221,
+    newsletter_month: '2027-05-01',
     type: 'notice',
     center_id: 'songdo',
     category: null,
@@ -217,6 +218,7 @@ export const NL_POSTS = [
   }),
   post({
     id: 222,
+    newsletter_month: '2026-02-01',
     type: 'notice',
     center_id: 'songdo',
     category: null,
@@ -235,6 +237,7 @@ export const NL_POSTS = [
   }),
   post({
     id: 223,
+    newsletter_month: '2027-03-01',
     type: 'notice',
     center_id: 'songdo',
     category: null,

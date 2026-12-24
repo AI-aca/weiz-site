@@ -5,6 +5,105 @@
  */
 
 /*
+ * 대표 사진 위 글자(card-over.ts, 원장님 결정 2026-12-24 시안 1224e 오른쪽): 종류 알약 왼쪽 위, 주제 · 작은 줄 왼쪽 아래.
+ * 덮개는 시안 그대로 남색(--c-navy-from = 30,61,110) 12% → 70% 자리부터 55%. 그것만으로는 기본 사진에서 흰 글자가 모자라(큰 글자 2.1 ~ 3.0:1 · 작은 줄 3.7:1)
+ * 글자 칸 뒤에만 38% 를 더 얹는다(글자 칸 위 28px 에서 옅어짐) — 사진 위쪽은 시안보다 더 가리지 않는다. 흰 포스터를 올려도 큰 글자 3:1 · 작은 줄 4.5:1.
+ * 글자 크기는 줄이지 않고 줄 수로 막는다: 폭 260px 미만 두 줄, 그 이상 세 줄. 작은 줄은 한 줄 — 넘치면 대상만 말줄임하고 날짜는 다 보인다.
+ */
+.pcard .pcard__media {
+  position: relative;
+}
+
+.pcard .pcard__over {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 14px 16px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c-navy-from) 12%, transparent) 0%, color-mix(in srgb, var(--c-navy-from) 55%, transparent) 70%);
+  color: var(--c-on-dark);
+  container-type: inline-size;
+}
+
+.pcard .pcard__over-kind {
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--c-gold);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--c-ink);
+}
+
+.pcard .pcard__over-text {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+}
+
+.pcard .pcard__over-text::before {
+  position: absolute;
+  inset: -28px -16px -14px;
+  background: linear-gradient(180deg, transparent 0, color-mix(in srgb, var(--c-navy-from) 38%, transparent) 28px);
+  content: '';
+}
+
+.pcard .pcard__over-title {
+  position: relative;
+  display: -webkit-box;
+  overflow: hidden;
+  font-family: var(--f-display);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.3px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.pcard .pcard__over-line {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.pcard .pcard__over-who {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pcard .pcard__over-day {
+  flex: none;
+}
+
+.pcard .pcard__over-who:not([hidden]) + .pcard__over-day:not([hidden])::before {
+  content: '\a0· ';
+}
+
+.pcard .pcard__over-line[hidden],
+.pcard .pcard__over-line [hidden] {
+  display: none;
+}
+
+/* 칸 폭은 안쪽 여백(16 × 2)을 뺀 값이라 228 = 카드 260 */
+@container (min-width: 228px) {
+  .pcard .pcard__over-title {
+    -webkit-line-clamp: 3;
+  }
+}
+
+/*
  * 설명회·간담회 안내 글: 신청 상태 칸(card-event.ts)은 카드 안 아래쪽, 요약 자리(제목 아래 늘 잡아 둔 두 줄 + 아래 여백)에 겹쳐 놓는다.
  * 카드 밖에 붙이던 예전 칸은 그 카드만 키를 키워 목록에서 상태 칸이 든 줄만 높았다(채점 #138 남은 것 1, /songdo/notices/ 1440 519 ↔ 446).
  * 요약 자리는 모든 카드가 이미 비워 두므로 상태 칸 없는 카드에 빈 띠가 새로 생기지 않는다. 상태 칸이 든 카드는 요약 대신 상태를 보인다

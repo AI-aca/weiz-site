@@ -11,7 +11,7 @@ import {
   NOTICE_KINDS,
   NOTICE_KIND_TEMPLATES,
   POST_COLUMNS,
-  POST_LIST_COLUMNS,
+  NOTICE_LIST_COLUMNS,
   STORY_LIST_COLUMNS,
   ADMISSION_LIST_COLUMNS,
   TEMPLATE_CODES,
@@ -62,7 +62,8 @@ async function run<T>(build: (sb: SupabaseClient) => Pending<T>): Promise<Loaded
 /** select 뒤의 조회 객체(칸 이름 문자열을 타입으로 풀지 않도록 string 으로 받는다). */
 type Query = ReturnType<ReturnType<SupabaseClient['from']>['select']>;
 
-const LIST: string = POST_LIST_COLUMNS;
+/** 공지 목록: 소식지의 달(newsletter_month)을 더 받는다(posts.ts NOTICE_LIST_COLUMNS) */
+const LIST: string = NOTICE_LIST_COLUMNS;
 const FULL: string = POST_COLUMNS;
 /** 센터 이야기 목록: 카드 그림 칸용 images · body 를 더 받는다(posts.ts STORY_LIST_COLUMNS). 공지는 LIST 그대로, 입시정보는 아래 ADMISSION_LIST */
 const STORY_LIST: string = STORY_LIST_COLUMNS;

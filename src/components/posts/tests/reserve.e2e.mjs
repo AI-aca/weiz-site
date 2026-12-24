@@ -724,6 +724,76 @@ test('스크립트가 없으면 카드 [참석 예약]은 예약 화면으로 �
   await context.close();
 });
 
+/** 카드 사진 위 글자 시험 자료: 최근 공지 3건이 긴 제목 간담회 · 띄어쓰기 없는 영문 설명회 · 소식지가 되게 한다 */
+const OVER_TITLES = {
+  231: '[샘플] 우리 아이 중학교 수학 첫걸음, 초등 고학년부터 차근차근 준비하는 방법과 가정에서 함께 나누는 수학 대화 이야기',
+  232: 'Mathematics&ScienceOpenHouse2099InternationalSongdoCampus',
+  233: '수학대화',
+  221: '[샘플] 우리 센터 소식지',
+};
+const OVER_DATA = {
+  ...DATA,
+  posts: DATA.posts.map((p) => (OVER_TITLES[p.id] ? { ...p, title: OVER_TITLES[p.id], pinned: true, published_at: `2026-11-20T0${[233, 221, 232, 231].indexOf(p.id)}:00:00.000Z` } : { ...p, pinned: false })),
+  events: DATA.events.map((e) => (e.id === EV_CLOSED ? { ...e, target: '초1~초3, 초5~중1 학부모 및 학생 누구나 오실 수 있습니다' } : e)),
+};
+
+test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소식지는 달과 센터 — 센터 첫 화면 · 목록, 320 · 360 · 1280 에서 넘침 없음, 다른 종류는 그대로', async () => {
+  for (const [width, path_] of [[360, '/songdo/'], [320, '/songdo/'], [1280, '/songdo/'], [360, '/songdo/notices/'], [1280, '/songdo/notices/']]) {
+    const label = `${path_} ${width}`;
+    const { page, errors, context } = await open(path_, width, { data: OVER_DATA });
+    await page.addStyleTag({ content: '* { content-visibility: visible !important; }' });
+    const list = page.locator(path_ === '/songdo/' ? '#notice [data-list]' : 'main [data-list]').first();
+    await list.scrollIntoViewIfNeeded();
+    await list.locator('.pcard', { hasText: 'Mathematics' }).first().waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const cards = await list.locator('.pcard').evaluateAll((els) =>
+      els.map((li) => {
+        const t = (s) => { const e = li.querySelector(`[data-slot="${s}"]`); return e && !e.hidden ? e.textContent.replace(/\u00a0/g, ' ').replace(/\u2060/g, '').trim() : null; };
+        const over = li.querySelector('.pcard__over');
+        const out = { title: t('title'), label: t('category'), kind: t('over-kind'), big: t('over-title'), who: t('over-who'), day: t('over-day'), alt: [...li.querySelectorAll('.pcard__media img')].map((i) => i.alt).join('') };
+        if (!over) return out;
+        const box = over.getBoundingClientRect();
+        const r = (s) => li.querySelector(s).getBoundingClientRect();
+        const [k, big, line, day] = [r('.pcard__over-kind'), r('.pcard__over-title'), r('.pcard__over-line'), r('.pcard__over-day')];
+        return { ...out, size: getComputedStyle(li.querySelector('.pcard__over-title')).fontSize, lines: Math.round(big.height / 26.25), apart: big.top - k.bottom, inside: big.right <= box.right && Math.max(big.bottom, line.bottom) <= box.bottom && day.right <= box.right && k.top >= box.top };
+      }),
+    );
+    const by = (title) => cards.find((c) => c.title === title);
+    const long = by(OVER_TITLES[231]);
+    assert.deepEqual([long.kind, long.big, long.who, long.day], ['간담회', OVER_TITLES[231], '[가짜] 중1~중2 학부모', '2099년 5월 15일(금)'], label);
+    const eng = by(OVER_TITLES[232]);
+    assert.deepEqual([eng.kind, eng.big, eng.day], ['설명회', OVER_TITLES[232], '2099년 6월 5일(금)'], label);
+    const nl = by(OVER_TITLES[221]);
+    assert.deepEqual([nl.kind, nl.big, nl.who, nl.day], ['소식지', '2027년 5월', '송도센터', null], label);
+    for (const c of cards.filter((x) => x.kind)) {
+      assert.equal(c.size, '21px', `${label} ${c.title}: 글자 크기를 줄임`);
+      assert.ok(c.inside, `${label} ${c.title}: 사진 칸 밖으로 넘침`);
+      assert.ok(c.lines <= 3 && c.apart >= 2, `${label} ${c.title}: ${c.lines}줄, 종류 표시와 ${c.apart}px`);
+      assert.equal(c.alt, '', `${label}: 사진 alt 가 바뀜`);
+    }
+    if (path_ !== '/songdo/') {
+      assert.equal(by(OVER_TITLES[233]).kind, '행사');
+      const others = cards.filter((c) => ['개강반', '일반 공지'].includes(c.label));
+      assert.ok(others.length > 2 && others.every((c) => c.kind === null), `${label}: 다른 종류 카드에 글자가 얹힘`);
+    }
+    assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `${label}: 가로 넘침`);
+    if (width !== 320) await axe(page, label);
+    assert.deepEqual(errors, [], label);
+    await list.screenshot({ path: path.join(SHOTS, `over-${path_ === '/songdo/' ? 'center' : 'list'}-${width}.png`) });
+    await context.close();
+  }
+});
+
+test('공지 카드 사진 위 글자: 최신 조회가 빌드 때와 같으면 카드를 다시 그리지 않는다', async () => {
+  const { page, context } = await open('about:blank', 360);
+  await context.addInitScript(() => addEventListener('DOMContentLoaded', () => { for (const li of document.querySelectorAll('.pcard')) li.__built = true; }));
+  await page.goto(`${BASE}/songdo/notices/`);
+  await idle(page, LISTS_SETTLED);
+  const kept = await page.locator('main [data-list] > .pcard:has(.pcard__over)').evaluateAll((els) => els.map((li) => Boolean(li.__built)));
+  assert.ok(kept.length >= 5 && kept.every(Boolean), `다시 그린 카드가 있음: ${kept}`);
+  await context.close();
+});
+
 test('설명회 일정(/events/ · 통합 메인): 카드 + 상태 · 마감일 · [참석 예약] · 카드 → 바로 보기 창(상세) · 창 안 예약 · 360 · 768 · 1280', async () => {
   for (const width of [360, 768, 1280]) {
     const { page, errors, context } = await open('/events/', width);
