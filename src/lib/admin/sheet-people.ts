@@ -90,9 +90,11 @@ const surelyPerson = (cell: string): boolean =>
     const s = bare(x);
     return WHO_ONLY.test(s) || WHO_HEAD.test(s) || PRIVATE_HEAD.test(s) || WHO_IN.test(s) || new RegExp(`^(?:필수|선택)?(?:${NAME})$`).test(s) || CONTACT_HEAD.test(s);
   });
-/** 이름이 들었을 수 있는 머리 낱말(준비물 · 주제 · 반처럼 사람일 수 없는 머리와 다르다) */
-const OPEN_HEAD = /(?:비고|메모|내용|명단|대상|구분|신청|접수|항목|제목|특이사항|번호|순번|결과|상태|분류)$/;
-const thingHead = (cell: string): boolean => STAFF_HEAD.test(cell) || (labelLike(cell) && !OPEN_HEAD.test(bare(cell)));
+/** 물건 · 장소 · 과목 이름이나 안내 글이 들어가는 머리 — 아래 칸이 이름 꼴이어도 묻지 않는 것은 이것과 강사 머리뿐이다. 그 밖의 항목 낱말(결석 · 수업 · 시간 …)은 묻는다 */
+const THING_HEAD = /(?:학교|학교명|반|반명|반이름|강좌|강좌명|과목|과목명|요일|수업명|장소|센터|지점|교재|준비물|과정|단계|레벨|주소|영역|교실|강의실|주제|단원|진도|프로그램|행사|행사명|안내|문의|신청방법|접수방법|혜택)$/;
+/** 강사 머리("담당"). "담당 학생"처럼 사람이 함께 적혔으면 아니다 */
+const staffHead = (cell: string): boolean => STAFF_HEAD.test(cell) && !WHO_IN.test(cell);
+const thingHead = (cell: string): boolean => staffHead(cell) || (labelLike(cell) && THING_HEAD.test(bare(cell)));
 
 export interface PeopleColumn {
   id: string;
@@ -119,7 +121,9 @@ export interface PeopleSheet {
 const headText = (c: string) => c.replace(/\s+/g, ' ').trim().slice(0, 30);
 /** 한 칸 안의 "이름: 값" — 다음 항목("과목: …") · 줄바꿈 앞까지가 값 */
 const INLINE = /(^|[\n,/])(\s*)([^:：\n,/]{1,20})([:：]\s*)([^\n]*?)(?=\s*[,/]\s*[^:：\n,/]{1,12}[:：]|\n|$)/g;
-const inlinePerson = (key: string, value: string): boolean => Boolean(value.trim()) && isPersonHead(key) && (whoOnly(key) ? anyName(value) : !weakContact(key));
+/** 학생이 함께 적힌 말("담당 학생")과 그 값의 이름 */
+const whoName = (key: string, value: string): boolean => WHO_IN.test(key) && words(value).some(looksName);
+const inlinePerson = (key: string, value: string): boolean => Boolean(value.trim()) && (isPersonHead(key) ? (whoOnly(key) ? anyName(value) : !weakContact(key)) : whoName(key, value));
 
 /** 시트들에서 사람 칸으로 보이는 후보를 고른다(아무것도 빼지 않는다) */
 export function findPeople(sheets: readonly PeopleSheet[]): PeopleColumn[] {
@@ -246,7 +250,7 @@ function sheetPeople(grid: readonly (readonly string[])[], sheet: number): Peopl
         const at = filled(i);
         const allHeads = headRow(i) && (at.length > 1 || below(i, at[0]).length > 0 || rows.length === 1);
         // 명단에 바로 붙은 "장소 | 3층" 한 줄("결석 | 최도담"처럼 이름 열에 이름이 있으면 명단의 줄이다)
-        const member = active.has(at[1]) && anyName(r[at[1]]) && !STAFF_HEAD.test(r[at[0]]);
+        const member = active.has(at[1]) && anyName(r[at[1]]) && !staffHead(r[at[0]]);
         if (!allHeads && at.length === 2 && isLabel(r[at[0]]) && !isPersonHead(r[at[0]]) && !member) {
           pairs(i);
           continue;
@@ -308,24 +312,41 @@ function sheetPeople(grid: readonly (readonly string[])[], sheet: number): Peopl
     /** 왼쪽이 항목 이름인 값("강사 | 김하늘" · "준비물 | 색종이, 고무줄") */
     const labelled = (i: number, k: number) => {
       const left = filled(i).filter((x) => x < k).at(-1);
-      return left !== undefined && (keyed || filled(i).length === 2) && thingHead(src[i][left]) && !headRow(i) && isLabel(src[i][left]);
+      return left !== undefined && (keyed || filled(i).length === 2) && thingHead(src[i][left]) && !headRow(i) && isLabel(src[i][left]) && !WHO_IN.test(src[i][k]);
     };
+    // "담당 학생 | 박다솜" 한 줄
+    for (const i of rows) {
+      const at = filled(i);
+      at.slice(1).forEach((k, j) => {
+        const key = src[i][at[j]];
+        if (!free(i, at[j]) || !free(i, k) || key.length > 14 || !whoName(key, src[i][k])) return;
+        add('row', key, false, i, at[j], true);
+        add('row', key, false, i, k);
+      });
+    }
     for (let k = 0; k < width; k++) {
       const cells = rows.filter((i) => free(i, k));
       const body = cells.filter((i) => !labelLike(src[i][k]) && !labelled(i, k));
-      const names = body.filter((i) => nameish(src[i][k].replace(/\s+/g, '')) || manyNames(src[i][k]));
-      if (!names.length) continue;
+      if (!cells.length) continue;
       const first = src[rows[0]][k];
+      // 머리에 학생이 함께 적혔으면("담당 학생") 이름 하나만 있어도 묻는다
+      const who = WHO_IN.test(first);
+      const names = body.filter((i) => nameish(src[i][k].replace(/\s+/g, '')) || manyNames(src[i][k]) || (i !== rows[0] && whoName(first, src[i][k])));
+      if (!names.length) continue;
       const head = first && rows[0] < names[0] && !manyNames(first) ? first : '';
       if (head && thingHead(head)) continue;
       const many = names.some((i) => manyNames(src[i][k]));
-      if (!many && (!names.some((i) => looksName(src[i][k])) || new Set(names.map((i) => src[i][k])).size < 2 || names.length * 2 <= body.length)) continue;
+      // 머리 칸은 세지 않는다(세면 "날짜 | 보강" 아래 이름 둘 · 없음 하나가 절반을 넘지 못해 묻지 않았다 — PR 358 채점 −3)
+      const count = body.filter((i) => !head || i !== rows[0]).length;
+      // 이름 하나뿐이면 머리가 있고 그 아래가 모두 이름일 때만("날짜 | 결석" 아래 한 줄)
+      const few = new Set(names.map((i) => src[i][k])).size < 2 && !(head && !keyed && names.length === count);
+      if (!many && !(who && head) && (!names.some((i) => looksName(src[i][k])) || few || names.length * 2 <= count)) continue;
       if (head) add('col', head, false, rows[0], k, true);
       // 여럿 적은 칸 때문에 고른 열도 열 전체를 보인다
       for (const i of body) if (src[i][k] !== head) add('col', head, false, i, k);
     }
     for (const i of rows) {
-      const at = filled(i).filter((k) => free(i, k) && !labelLike(src[i][k]));
+      const at = filled(i).filter((k) => free(i, k) && !labelLike(src[i][k]) && !(i !== rows[0] && thingHead(src[rows[0]][k])));
       const names = at.filter((k) => looksName(src[i][k]));
       if (new Set(names.map((k) => src[i][k])).size < 3 || names.length * 2 <= filled(i).length || thingHead(src[i][filled(i)[0]])) continue;
       for (const k of names) add('col', '', false, i, k);
@@ -338,7 +359,7 @@ function sheetPeople(grid: readonly (readonly string[])[], sheet: number): Peopl
       for (const m of c.matchAll(INLINE)) {
         if (!inlinePerson(m[3], m[5])) continue;
         const id = `${sheet}:cell:${headText(m[3])}`;
-        const p = found.get(id) ?? { id, sheet, kind: 'cell' as const, head: headText(m[3]), samples: [], count: 0, sure: surelyPerson(m[3]), cells: [] };
+        const p = found.get(id) ?? { id, sheet, kind: 'cell' as const, head: headText(m[3]), samples: [], count: 0, sure: isPersonHead(m[3]) && surelyPerson(m[3]), cells: [] };
         found.set(id, p);
         p.count++;
         p.cells.push([i, k]);
