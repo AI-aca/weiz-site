@@ -407,7 +407,8 @@ const filterCenters = variant === 'page' ? centers : [];
         if (!isPage) root.hidden = events.length === 0;
         if (events.length === 0) {
           const empty = fillTemplate(tpl('empty'), {});
-          if (emptyText) empty.querySelector('p')!.textContent = emptyText;
+          // 어느 센터에도 일정이 없으면 "다른 센터나 전체 일정을 확인해 주세요"로 보내지 않고 틀의 글(예정된 일정이 없습니다)을 둔다
+          if (emptyText && rows.some((e) => late.eventShown(e.center_id, names))) empty.querySelector('p')!.textContent = emptyText;
           if (center) {
             const now = Date.now();
             const rest = rows.filter((e) => late.eventShown(e.center_id, names) && !inCenter(e.center_id) && late.eventState(e, now) === 'open');

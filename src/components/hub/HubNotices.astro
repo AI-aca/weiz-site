@@ -43,9 +43,9 @@ const builtSet = new Set(built);
     void afterFirstScreen().then(async () => {
       // 조회 코드도 첫 화면 뒤에 조회 도구와 함께 받는다(첫 화면 JS 예산). 받지 못하면 빌드 때 그린 대로 둔다
       void lazySupabase();
-      const late = await Promise.all([import('../../lib/posts-data'), import('../../lib/posts')]).catch(() => null);
+      const late = await import('../../lib/posts-late').catch(() => null);
       if (!late) return;
-      const [{ fetchPostPage }, { postHref }] = late;
+      const { fetchPostPage, postHref } = late;
       const loaded = await fetchPostPage({ type: 'notice', centerId: null }, 0, 1);
       if (!loaded.ok) return; // 조회를 못 하면 빌드 때 그린 대로 둔다.
       const post = loaded.data.rows[0];

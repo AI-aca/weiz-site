@@ -81,18 +81,18 @@ const builtSet = new Set(built);
       // 조회 코드 · 카드 채우기(사진 표 · 표 미리보기 · 주제 낱말 — posts/client.ts)는 칸이 가까워질 때 조회 도구와 함께 받는다
       // (센터 첫 화면 JS 예산 25KB gzip — 통합 메인 입시정보 칸 AdmissionPosts.astro 와 같은 방법)
       void lazySupabase();
-      const data = import('../../lib/posts-data');
-      const [loaded, bareLoaded, { fillCard, showEmpty, swapCards }, { bareEventPost, mergeBareEvents }] = await Promise.all([
+      const data = import('../../lib/posts-late');
+      const [loaded, bareLoaded, { fillCard, showEmpty, swapCards }, { bareEventPost, mergeBareEvents, fetchPostEvents }] = await Promise.all([
         data.then((m) => m.fetchPostPage({ type: 'notice', centerId, withHub: true }, 0, limit)),
         data.then((m) => m.fetchBareEvents(centerId)),
         import('../posts/client'),
-        import('../../lib/event-cards'),
+        data,
       ]);
       if (!loaded.ok) {
         root.dataset.loaded = loaded.reason; // 조회 끝 표시(시험이 기다림 — CenterResults 와 같음)
         return; // 조회를 못 하면 빌드 때 그린 대로 둔다(0건이었으면 '준비 중입니다' 그대로).
       }
-      const ev = await (await data).fetchPostEvents(loaded.data.rows.flatMap((r) => (r.event_id ? [r.event_id] : [])));
+      const ev = await fetchPostEvents(loaded.data.rows.flatMap((r) => (r.event_id ? [r.event_id] : [])));
       const events = ev.ok ? ev.data : new Map();
       // 안내 글 없는 일정(못 읽으면 빌드 때 것)을 끼우고 앞의 세 장만
       const builtBare = JSON.parse(root.dataset.bare ?? '[]') as PostEvent[];

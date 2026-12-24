@@ -918,6 +918,12 @@ test('설명회 목록 센터별 골라 보기(운영 점검 Item 166): 입시�
   await axe(e.page, '설명회 센터 0건 + 다른 센터 일정 360');
   await e.page.screenshot({ path: path.join(SHOTS, 'events-filter-empty-others-360.png'), fullPage: true });
   await e.context.close();
+  // 어느 센터에도 일정이 없으면(공개 직전 샘플을 지운 뒤) 다른 센터로 보내는 글을 쓰지 않는다
+  const zero = await open('/events/?only=gimpo', 360, { data: { ...DATA, events: [] } });
+  await zero.page.waitForFunction(() => document.querySelector('[data-event-list]')?.getAttribute('data-loaded') === '1');
+  assert.equal((await zero.page.locator('.events__empty').textContent()).trim(), '예정된 일정이 없습니다. 일정이 정해지면 이 페이지에 안내합니다.');
+  assert.equal(await zero.page.locator('[data-others]').count(), 0);
+  await zero.context.close();
   // 다른 센터 일정의 모양은 전체 목록과 같다(걷기 2026-12-25 1번: 제목이 위아래에 붙고 카드 간격 0 · 1280 한 칸) — 빌드 때 목록을 거른 직후와 조회 뒤 모두
   const songdo = EVENTS.find((x) => x.id === EVENT_B);
   const four = { ...DATA, events: [1, 2, 3, 4].map((n) => ({ ...songdo, id: songdo.id.slice(0, -1) + n, title: `[가짜] 송도 설명회 ${n}` })) };
