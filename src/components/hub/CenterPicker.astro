@@ -32,7 +32,8 @@ const locatable = canLocate(centers);
       {
         locatable && (
           <>
-            <button class="picker__locate" type="button" data-locate>
+            {/* onclick: 아래 스크립트가 오기 전에 누른 것을 적어 둔다 — 온 뒤 이어서 찾는다 */}
+            <button class="picker__locate" type="button" data-locate onclick="this.dataset.pressed=''">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8" />
                 <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="1.8" />
@@ -91,7 +92,7 @@ const locatable = canLocate(centers);
       notice.textContent = text;
     };
 
-    button.addEventListener('click', () => {
+    const locate = () => {
       if (!items.some(coords)) {
         say('센터 위치 정보가 아직 등록되지 않아 거리순으로 정렬할 수 없습니다.');
         return;
@@ -114,6 +115,8 @@ const locatable = canLocate(centers);
           });
           ranked.sort((a, b) => a.km - b.km || a.index - b.index);
           list.append(...ranked.map((r) => r.li));
+          // 번호도 새 차례대로 01 부터
+          list.querySelectorAll('.picker__no').forEach((no, i) => (no.textContent = String(i + 1).padStart(2, '0')));
           button.disabled = false;
           say('가까운 순으로 정렬했습니다.');
         },
@@ -124,7 +127,9 @@ const locatable = canLocate(centers);
         },
         { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 },
       );
-    });
+    };
+    button.addEventListener('click', locate);
+    if ('pressed' in button.dataset) locate();
   }
 </script>
 
@@ -225,6 +230,13 @@ const locatable = canLocate(centers);
     background: var(--c-bg-tint);
     color: var(--c-ink);
     font-size: 18px;
+  }
+
+  /* 휴대폰에서 글자를 아주 크게 키운 폭(180 · 200): 이름을 번호 아래 온 줄에 */
+  @media (max-width: 299px) {
+    .picker__list a {
+      grid-template: 'no arrow' 'name name' 'meta meta' / 1fr 36px;
+    }
   }
 
   .picker__list a:hover {
