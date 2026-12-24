@@ -10,7 +10,7 @@
 import { MF_LIMITS, MF_TEXT, type DocFormat, type HangulFormat, type ServerLevel } from './make-from-read.ts';
 import { DOC_READ } from './doc-images.ts';
 
-export type MfFileKind = 'docx' | 'hwp' | 'txt' | 'pdf' | 'image';
+export type MfFileKind = 'docx' | 'hwp' | 'txt' | 'sheet' | 'pdf' | 'image';
 
 export interface MfItem {
   /** 화면 안 열쇠(파일 이름이 같아도 구별) */
@@ -27,9 +27,9 @@ export type MfBlock = 'one' | 'files' | 'with_text' | 'pdf' | 'too_long';
 export const MF_FILES_TEXT = {
   one: `${MF_TEXT.oneFile} 다른 파일을 읽으려면 먼저 [자료 빼기]를 누르세요.`,
   files: `파일(PDF · 사진)은 한 번에 ${MF_LIMITS.files}개까지입니다.`,
-  with_text: `워드 · 한글 · 텍스트 · 메모와 함께 보낼 때 파일(PDF · 사진)은 ${MF_LIMITS.filesWithText}개까지입니다.`,
+  with_text: `워드 · 한글 · 엑셀 · 텍스트 · 메모와 함께 보낼 때 파일(PDF · 사진)은 ${MF_LIMITS.filesWithText}개까지입니다.`,
   pdf: 'PDF 는 한 번에 1개만 읽습니다. 여러 PDF 는 하나로 묶어 올려 주세요.',
-  too_long: `워드 · 한글 · 텍스트 글자를 합쳐 ${MF_LIMITS.docxWide.toLocaleString('en-US')}자까지입니다. 파일을 빼거나 두 번에 나눠 만들어 주세요.`,
+  too_long: `워드 · 한글 · 엑셀 · 텍스트 글자를 합쳐 ${MF_LIMITS.docxWide.toLocaleString('en-US')}자까지입니다. 파일을 빼거나 두 번에 나눠 만들어 주세요.`,
   total: '파일은 모두 합쳐 10MB까지입니다. 파일 수나 크기를 줄여 다시 올려 주세요.',
   /** 셈 줄(최종 걸어 보기 1222 G1): 상한은 PDF · 사진에만 걸리므로 그 이름으로 세고, 워드 · 한글 · 텍스트는 따로 "문서 n개" — 넣었는데 0으로 보이지 않게 */
   count: (n: number, max: number, docs = 0) => `PDF · 사진 ${n}/${max}${docs ? ` · 문서 ${docs}개` : ''}`,
@@ -43,8 +43,8 @@ export const MF_FILES_TEXT = {
 } as const;
 
 const isFile = (k: MfFileKind) => k === 'pdf' || k === 'image';
-/** 이 기기에서 글자로 읽는 자료(워드 · 한글 · 텍스트) */
-const isDoc = (k: MfFileKind) => k === 'docx' || k === 'hwp' || k === 'txt';
+/** 이 기기에서 글자로 읽는 자료(워드 · 한글 · 텍스트 · 엑셀) */
+export const isDoc = (k: MfFileKind) => k === 'docx' || k === 'hwp' || k === 'txt' || k === 'sheet';
 
 /** PDF · 사진 상한(글자 자료와 함께면 5, 아니면 6) */
 export const fileMax = (items: readonly MfItem[], memo: boolean): number => (memo || items.some((x) => isDoc(x.kind)) ? MF_LIMITS.filesWithText : MF_LIMITS.files);
@@ -102,14 +102,14 @@ export const countText = (items: readonly MfItem[], memo: boolean): string =>
   MF_FILES_TEXT.count(items.filter((x) => isFile(x.kind)).length, fileMax(items, memo), items.filter((x) => isDoc(x.kind)).length);
 
 /**
- * 보낸 글자 자료의 모양(자료 기록 file — 이름표). 워드 하나면 null("워드"), 한글 하나면 그 형식, 텍스트 하나면 'txt',
+ * 보낸 글자 자료의 모양(자료 기록 file — 이름표). 워드 하나면 null("워드"), 한글 하나면 그 형식, 텍스트 하나면 'txt', 엑셀 하나면 'sheet',
  * 문서가 둘 이상이거나 문서 + 메모면 'mixed', 문서 없이 메모만이면 'memo'(긴 메모도 글자 길로 가므로). 글자가 없으면 null.
  */
 export function docFormat(items: readonly MfItem[], memo: string, hangul: HangulFormat | null = null): DocFormat | null {
   const docs = items.filter((x) => isDoc(x.kind));
   if (!docs.length) return memo.trim() ? 'memo' : null;
   if (docs.length > 1 || memo.trim()) return 'mixed';
-  return docs[0].kind === 'txt' ? 'txt' : docs[0].kind === 'hwp' ? hangul : null;
+  return docs[0].kind === 'txt' || docs[0].kind === 'sheet' ? docs[0].kind : docs[0].kind === 'hwp' ? hangul : null;
 }
 
 /** 파일째 보낼 것(PDF · 사진) — 목록 차례 그대로 */

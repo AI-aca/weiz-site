@@ -38,12 +38,12 @@ export const MF_LIMITS = {
 
 export type SourceKind = 'memo' | 'docx' | 'pdf' | 'image';
 
-export type FilePick = { kind: 'docx' | 'hwp' | 'txt' | 'pdf' | 'image'; mime: string } | { kind: 'bad'; code: 'type' | 'size' | 'empty' | 'heic' };
+export type FilePick = { kind: 'docx' | 'hwp' | 'txt' | 'sheet' | 'pdf' | 'image'; mime: string } | { kind: 'bad'; code: 'type' | 'size' | 'empty' | 'heic' | 'convert' };
 
 /** 한글 파일 형식(hwp-extract.ts HwpFormat 과 같은 값) */
 export type HangulFormat = 'hwp' | 'hwpx';
 /** 글자 길('docx')로 보낸 자료의 실제 모양: 한글 파일 · 텍스트 파일 · 여러 문서나 문서 + 메모 · 긴 메모(최종 걸어 보기 1222 G3 — TXT 가 "워드"로 보이지 않게) */
-export type DocFormat = HangulFormat | 'txt' | 'mixed' | 'memo';
+export type DocFormat = HangulFormat | 'txt' | 'sheet' | 'mixed' | 'memo';
 
 const EXT = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '';
 const IMAGE_MIME: Readonly<Record<string, string>> = {
@@ -57,12 +57,16 @@ const IMAGE_MIME: Readonly<Record<string, string>> = {
 export function pickFile(f: { name: string; type: string; size: number }): FilePick {
   const ext = EXT(f.name);
   // 아이폰 HEIC: [파일] 앱에서 고르면 원본 그대로 온다(사진 보관함에서 [사진/캡처]로 고르면 JPEG 로 바뀜 — 계획서 6절)
-  // 화면이 이 기기에서 바꿔 본다(screens/make-from-input.ts heicPhoto) — 못 열면 안내
+  // 화면이 이 기기에서 바꿔 본다(screens/make-from-input.ts openPhoto) — 못 열면 안내
   if (ext === 'heic' || ext === 'heif' || /^image\/hei[cf]/i.test(f.type)) return { kind: 'bad', code: 'heic' };
+  // GIF · BMP · AVIF: 서버가 받지 않는 그림 — 화면이 이 기기에서 사진으로 바꿔 넣는다(HEIC 와 같은 길)
+  if (/^(?:gif|bmp|avif)$/.test(ext) || /^image\/(?:gif|bmp|avif)$/i.test(f.type)) return { kind: 'bad', code: f.size > 0 ? 'convert' : 'empty' };
   let pick: FilePick;
   if (ext === 'hwp' || ext === 'hwpx' || /hwp/i.test(f.type)) pick = { kind: 'hwp', mime: 'hwp' };
   else if (ext === 'docx' || f.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') pick = { kind: 'docx', mime: 'docx' };
   else if (ext === 'pdf' || f.type === 'application/pdf') pick = { kind: 'pdf', mime: 'application/pdf' };
+  // 엑셀 · CSV: 이 기기에서 표 글자로 읽는다(./sheet-extract.ts). 확장자가 먼저 — 윈도우는 .csv 를 옛 엑셀 형식(vnd.ms-excel)으로 알린다
+  else if (/^(?:xlsx|xlsm|csv|tsv)$/.test(ext) || f.type === 'text/csv' || f.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') pick = { kind: 'sheet', mime: 'sheet' };
   // 텍스트(.txt — 메모장 등): 워드처럼 이 기기에서 글자로 읽는다(글자 깨짐 판별은 ./text-decode.ts)
   else if (ext === 'txt' || f.type === 'text/plain') pick = { kind: 'txt', mime: 'text/plain' };
   else if (IMAGE_MIME[ext] || /^image\/(jpeg|png|webp)$/.test(f.type)) pick = { kind: 'image', mime: IMAGE_MIME[ext] ?? f.type };
@@ -97,13 +101,13 @@ export function flowSteps<T extends { key: string; label: string }>(write: reado
 
 export const MF_TEXT = {
   title: '자료로 만들기',
-  intro: '메모 · 텍스트 · 워드 · 한글 · PDF · 사진을 넣으면 AI 가 글 종류를 고르고 칸을 채웁니다. 자료에 있는 값만 넣고, 짐작한 값은 노란 칸으로 보입니다.',
+  intro: '메모 · 텍스트 · 워드 · 한글 · 엑셀 · PDF · 사진을 넣으면 AI 가 글 종류를 고르고 칸을 채웁니다. 자료에 있는 값만 넣고, 짐작한 값은 노란 칸으로 보입니다.',
   /** 이 화면의 세 걸음. 뒤 걸음(주요 정보 · 만들기 · 미리보기 · 확인 요청)은 글 만들기 화면 것을 그대로 잇는다(flowSteps) */
   steps: ['자료 넣기', '무엇을 만들까', '확인'],
   /** 만들기 걸음이 없는 틀(소식지)에서 자리만 지키는 걸음 이름(글 만들기 화면 stepsFor 의 만들기와 같은 말) */
   makeStep: '만들기',
   file: '파일 고르기',
-  fileHelp: '워드(.docx) · 한글(.hwp · .hwpx) · 텍스트(.txt) · PDF · 사진(JPG · PNG · WEBP), 10MB까지.',
+  fileHelp: '워드(.docx) · 한글(.hwp · .hwpx) · 엑셀(.xlsx · .csv) · 텍스트(.txt) · PDF · 사진(JPG · PNG · WEBP · GIF), 10MB까지.',
   photo: '사진/캡처',
   memo: '메모 붙여넣기',
   memoHelp: '핵심 정보를 적거나 붙여 넣으세요. 대충 써도 됩니다. 긴 글(문서 · 텍스트 파일 내용)도 붙여 넣을 수 있습니다. 학생 이름 · 전화번호는 적지 마세요.',
@@ -124,7 +128,11 @@ export const MF_TEXT = {
   notTried: '앞 파일을 넣지 못해 이 파일은 읽지 않았습니다. 다시 골라 주세요.',
   /** 한글 파일을 읽지 못했을 때만(까닭 글이 없을 때 쓰는 기본 안내) */
   hwp: '한글 파일을 읽지 못했습니다. 한글에서 [파일] → [PDF로 저장]한 뒤 올려 주세요.',
-  badType: '워드(.docx) · 한글(.hwp · .hwpx) · 텍스트(.txt) · PDF · 사진(JPG · PNG · WEBP) 파일만 올릴 수 있습니다.',
+  badType: '워드(.docx) · 한글(.hwp · .hwpx) · 엑셀(.xlsx · .csv) · 텍스트(.txt) · PDF · 사진(JPG · PNG · WEBP · GIF) 파일만 올릴 수 있습니다.',
+  /** 형식은 알지만 읽지 못하는 파일: 무엇으로 저장해 올리면 되는지 */
+  badTypeSave: (what: string, how: string) => `${what} 파일은 바로 읽지 못합니다. ${how} 올려 주세요.`,
+  convertDone: '그림을 올릴 수 있는 사진으로 바꿔 넣었습니다. 움직이는 그림이면 첫 장면만 읽습니다.',
+  convertFail: '그림을 열지 못해 넣지 못했습니다. 화면을 캡처하거나 JPG · PNG 로 저장해 올려 주세요.',
   tooBig: '파일은 10MB까지입니다. 파일 크기를 줄여 다시 올려 주세요.',
   empty: '파일이 비어 있습니다.',
   heic: '이 기기에서는 아이폰 사진(HEIC)을 열지 못해 넣지 못했습니다. 아이폰에서 [사진/캡처] 단추로 사진 보관함에서 고르면 JPG 로 바뀌어 올라갑니다.',
@@ -151,6 +159,10 @@ export const MF_TEXT = {
   /** 얼굴 확인 프로그램이 열리지 않아 그림을 빼고 읽음([그림 빼고 읽기]). 다른 문서의 그림은 읽었을 수 있어 뺀 수만 말한다(PR 350 채점 −1) */
   picsUnreadFace: (n: number) => `문서 속 그림 ${n}장의 글자는 읽지 못했습니다. 얼굴 확인 프로그램이 열리지 않아 그 그림은 보내지 않았습니다. 그 그림에만 있던 날짜 · 시간 · 장소는 칸에 직접 넣어 주세요. [처음부터 다시]를 누르면 그림까지 다시 읽어 볼 수 있습니다.`,
   txtNote: '텍스트 파일은 이 기기에서 글자만 읽어 보냅니다. 파일 자체는 보내지 않습니다.',
+  sheetNote: '엑셀 파일은 이 기기에서 칸의 글자만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
+  /** 엑셀 · CSV 읽은 결과 한 줄 */
+  sheetRead: (s: { sheetCount: number; tableCount: number; charCount: number; truncated: boolean }, limit: number) =>
+    `엑셀에서 시트 ${s.sheetCount}개 · 표 ${s.tableCount}개 · 글자 ${s.charCount.toLocaleString('en-US')}자를 읽었습니다.${s.truncated ? ` 뒷부분은 ${limit.toLocaleString('en-US')}자에서 잘렸습니다.` : ''}`,
   /** 텍스트 파일 읽은 결과 한 줄(인코딩 이름 · 글자 수 · 잘림) */
   txtRead: (encoding: string, chars: number, cut: boolean, limit: number) =>
     `텍스트(${encoding})에서 글자 ${chars.toLocaleString('en-US')}자를 읽었습니다.${cut ? ` 뒷부분은 ${limit.toLocaleString('en-US')}자에서 잘렸습니다.` : ''}`,
@@ -222,10 +234,10 @@ export const MF_TEXT = {
   sourceTitle: '자료 원문(가린 뒤)',
   sourceKeep: '자료 원문은 이 기기에 보관하지 않습니다. 저장할 때 총괄 관리자 확인용으로 가린 글자만 함께 저장합니다.',
   writeLink: '자료로 만들기',
-  writeLinkHelp: '메모 · 워드 · 한글 · PDF · 사진을 넣으면 글 종류와 칸을 먼저 채워 줍니다.',
+  writeLinkHelp: '메모 · 워드 · 한글 · 엑셀 · PDF · 사진을 넣으면 글 종류와 칸을 먼저 채워 줍니다.',
   /** 수업 살펴보기 · 학습노트 · 센터 이모저모 · 통합 입시정보 글 만들기 주요 정보 맨 위(원장님 요구 2026-12-22 — B2 · B3) */
-  writeLinkLook: '한글 · 워드 · 텍스트 파일 · 사진을 올려 시작합니다. 읽은 글자는 [AI 에게 전할 말]로, 사진은 사진 후보(얼굴 가리기를 거침)로 이 화면에 가져옵니다.',
-  writeLinkAdmission: '모집 요강 · 안내문(한글 · 워드 · PDF · 텍스트 · 사진)을 올려 시작합니다. 읽은 분류 · 일정 · 요점은 칸으로, 자료 글은 [참고할 글]로 이 화면에 가져옵니다.',
+  writeLinkLook: '한글 · 워드 · 엑셀 · 텍스트 파일 · 사진을 올려 시작합니다. 읽은 글자는 [AI 에게 전할 말]로, 사진은 사진 후보(얼굴 가리기를 거침)로 이 화면에 가져옵니다.',
+  writeLinkAdmission: '모집 요강 · 안내문(한글 · 워드 · 엑셀 · PDF · 텍스트 · 사진)을 올려 시작합니다. 읽은 분류 · 일정 · 요점은 칸으로, 자료 글은 [참고할 글]로 이 화면에 가져옵니다.',
   directLink: '직접 쓰기',
 } as const;
 
@@ -241,6 +253,18 @@ export const makeFromHref = (from: string | null, kind = ''): string => {
   return `/admin/make-from/${q ? `?${q}` : ''}`;
 };
 export const makeFromBack = (from: string | null): string => (knownFrom(from) ? `/admin/write/?from=${from}` : '/admin/write/');
+
+/** 받지 않는 형식의 안내: 흔한 옛 형식은 무엇으로 저장하면 되는지까지 */
+const SAVE_AS: Readonly<Record<string, readonly [string, string]>> = {
+  doc: ['옛 워드(.doc)', '워드에서 [다른 이름으로 저장] → Word 문서(.docx)로 저장해'],
+  xls: ['옛 엑셀(.xls)', '엑셀에서 [다른 이름으로 저장] → Excel 통합 문서(.xlsx)로 저장해'],
+  ppt: ['파워포인트', 'PDF로 저장해'],
+  pptx: ['파워포인트', 'PDF로 저장해'],
+};
+export function badTypeText(name: string): string {
+  const s = SAVE_AS[EXT(name)];
+  return s ? MF_TEXT.badTypeSave(...s) : MF_TEXT.badType;
+}
 
 /** 한글 파일 이름표: 한글(.hwp) · 한글(.hwpx) */
 export function hangulLabel(format: HangulFormat): string {
