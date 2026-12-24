@@ -1,18 +1,20 @@
 ---
 /**
  * 설명회 상세(docs/04 6절: /events/[id]). 빌드 때 공개 설명회마다 정적 페이지를 만든다(검색 노출, docs/12).
+ * 안내 글이 있으면 그 글 화면과 같은 부품(일정 상자 + 안내 글 본문)으로, 없으면 일정 상자만 그린다(원장님 지시 2026-12-24).
  * 빌드 이후 등록·수정된 내용은 다음 빌드에 반영된다. 그 사이 새 설명회는 /events/?id=… 로 연결된다.
  */
 import type { GetStaticPaths } from 'astro';
 import HubLayout from '../../layouts/HubLayout.astro';
 import EventDetail from '../../components/hub/EventDetail.astro';
-import FromCenterBack from '../../components/hub/FromCenterBack.astro';
+import PostArticle from '../../components/posts/PostArticle.astro';
+import PostFonts from '../../components/posts/PostFonts.astro';
 import EventFonts from '../../components/hub/EventFonts.astro';
 import EventJsonLd from '../../components/seo/EventJsonLd.astro';
 import { getBuiltEvents } from '../../components/hub/events-build';
 import { eventOwnerLabel, formatEventDate, type EventRow } from '../../components/hub/hub-data';
 import { getCenters } from '../../lib/centers';
-import { getBuiltPosts } from '../../lib/posts-build';
+import { builtIds, getBuiltPosts } from '../../lib/posts-build';
 import { postPath } from '../../lib/posts';
 import { BRAND } from '../../lib/site';
 import { EVENTS_LIST_TITLE, plainWhen } from '../../lib/post-event';
@@ -29,9 +31,10 @@ interface Props {
 const { event } = Astro.props;
 const centers = await getCenters();
 const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
-// 설명회·간담회 안내 글(같은 일정과 짝인 공개 글)이 빌드에 있으면 상세에서 링크한다
+// 설명회·간담회 안내 글(같은 일정과 짝인 공개 글)이 빌드에 있으면 상자 아래에 그대로 이어 보인다
 const notice = (await getBuiltPosts()).find((p) => p.template === 'event_notice' && p.event_id === event.id);
-const description = `${eventOwnerLabel(event.center_id, names)} 설명회 · ${plainWhen(formatEventDate(event.event_at, event.ends_at))}`;
+const owner = eventOwnerLabel(event.center_id, names);
+const description = `${owner} 설명회 · ${plainWhen(formatEventDate(event.event_at, event.ends_at))}`;
 // 한 센터 일정이면 아래 고정 막대 [전화]가 그 센터로 바로 걸린다(통합 일정 · 감춘 센터는 5개 센터 목록 창, 화면 통일 B-5)
 const barCenter = event.center_id ? centers.find((c) => c.id === event.center_id) : undefined;
 ---
@@ -39,12 +42,26 @@ const barCenter = event.center_id ? centers.find((c) => c.id === event.center_id
 {/* 같은 설명회의 안내 글이 있으면 그 글 주소가 canonical(점검 M9) — 두 주소가 서로 자기 주소를 내세우지 않게. sitemap 도 같은 기준(sitemap.mjs) */}
 <HubLayout title={`${event.title} | ${EVENTS_LIST_TITLE} | ${BRAND}`} description={description} seo={notice ? { canonical: postPath(notice) } : undefined} barCenter={barCenter}>
   <EventJsonLd slot="head" events={[event]} centers={centers} pagePath={`/events/${event.id}/`} />
-  <EventFonts slot="head" event={event} names={names} />
-  {/* 센터에서 들어왔으면 "← {센터}로 돌아가기" 줄(입시정보와 같은 부품 — 통합 점검 2 6-2) */}
-  <FromCenterBack carry="/events/" carryParam="center" extras={false} />
-  <div class="event-page">
-    <EventDetail centers={centers} event={event} noticeHref={notice ? postPath(notice) : null} />
-  </div>
+  {notice ? <PostFonts slot="head" post={notice} prev={null} next={null} centerName={owner} /> : <EventFonts slot="head" event={event} />}
+  {
+    notice ? (
+      <PostArticle
+        post={notice}
+        scope={{ type: 'notice', centerId: notice.center_id }}
+        centerName={notice.center_id ? owner : null}
+        backHref="/events/"
+        reserveHref="/reserve/?type=test"
+        built={await builtIds()}
+        builtHere={[]}
+        owner={owner}
+        evCenter={null}
+      />
+    ) : (
+      <div class="event-page">
+        <EventDetail centers={centers} event={event} />
+      </div>
+    )
+  }
 </HubLayout>
 
 <style>

@@ -13,8 +13,8 @@
  */
 import PostCard from './PostCard.astro';
 import PostModal from './PostModal.astro';
-import { NOTICE_KINDS, listPath, noticeKind, postHref, type PostSummary } from '../../lib/posts';
-import { builtPhotoOrderFor, builtPostEvent } from '../../lib/posts-build';
+import { NOTICE_KINDS, listPath, noticeKind, postHref } from '../../lib/posts';
+import { builtBareEvents, builtCards, builtPhotoOrderFor } from '../../lib/posts-build';
 import './card-event.css';
 import './card-table.css';
 import type { Scope } from '../../lib/posts-data';
@@ -23,8 +23,6 @@ import { FIND_MAX, FIND_TEXT } from '../../lib/post-find';
 
 interface Props {
   scope: Scope;
-  /** 빌드 때 읽은 이 목록의 글(정렬됨) */
-  initial: readonly PostSummary[];
   /** 정적 페이지가 있는 글 번호 전체 */
   built: readonly number[];
   /** 공지사항 카드(종류별 기본 사진 · 종류 이름, PostCard notice) */
@@ -34,15 +32,19 @@ interface Props {
   emptyText: string;
 }
 
-const { scope, initial, built, notice = false, label, categories = [], emptyText } = Astro.props;
+const { scope, built, notice = false, label, categories = [], emptyText } = Astro.props;
 const builtSet = new Set(built);
-const first = initial.slice(0, PAGE_SIZE);
+// 빌드 때 읽은 이 목록의 카드(정렬됨). 센터 공지사항은 안내 글이 없는 일정도 카드로 넣는다(event-cards.ts)
+const initial = await builtCards(scope);
+const bare = scope.type === 'notice' && scope.centerId ? await builtBareEvents(scope.centerId) : [];
+// 한 쪽은 글 PAGE_SIZE 건 — 안내 글 없는 일정 카드는 세지 않는다(브라우저 최신 조회와 같게. 세면 쓸데없는 [더 보기]가 잠깐 보인다)
+const posts = initial.filter((c) => !c.post.href);
+const hasMore = posts.length > PAGE_SIZE;
+const first = hasMore ? initial.slice(0, initial.indexOf(posts[PAGE_SIZE - 1]) + 1) : initial;
 const base = listPath(scope.type, scope.centerId);
 const markHub = Boolean(scope.withHub);
-// 짝 일정(설명회·간담회·행사 안내 글): 카드 상태 칸과 종류(설명회 · 간담회 · 행사) 나누기에 쓴다. 빌드 때 한 번 읽은 표에서 찾는다.
-const allEvents = await Promise.all(initial.map((p) => builtPostEvent(p)));
-const events = allEvents.slice(0, PAGE_SIZE);
-const present = new Set(initial.map((p, i) => noticeKind(p, allEvents[i]?.kind ?? null)));
+// 짝 일정(설명회·간담회·행사 안내 글)은 카드 상태 칸과 종류(설명회 · 간담회 · 행사) 나누기에 쓴다.
+const present = new Set(initial.map((c) => noticeKind(c.post, c.event?.kind ?? null)));
 const kinds = scope.type === 'notice' ? NOTICE_KINDS.filter((k) => present.has(k.key)) : [];
 const kindChips = kinds.length > 1 ? kinds : [];
 const findId = `plist-find-${scope.type}`;
@@ -58,6 +60,7 @@ const findId = `plist-find-${scope.type}`;
   data-categories={JSON.stringify(categories)}
   data-kinds={JSON.stringify(kindChips.map((k) => [k.key, k.label]))}
   data-empty={emptyText}
+  data-bare={bare.length ? JSON.stringify(bare) : undefined}
 >
   {
     categories.length > 0 && (
@@ -122,13 +125,13 @@ const findId = `plist-find-${scope.type}`;
   <p class="plist__found-note" data-find-note hidden>{FIND_TEXT.partial}</p>
   <ul class="plist__list" aria-label={label} data-list>
     {
-      first.map((post, i) => (
-        <PostCard post={post} href={postHref(post, builtSet)} eager={i === 0} notice={notice} markHub={markHub} event={events[i]} />
+      first.map(({ post, event }, i) => (
+        <PostCard post={post} href={postHref(post, builtSet)} eager={i === 0} notice={notice} markHub={markHub} event={event} />
       ))
     }
   </ul>
   <p class="plist__status" role="status" data-status hidden={first.length > 0}>{first.length > 0 ? '' : emptyText}</p>
-  <button class="plist__more" type="button" data-more hidden={initial.length <= PAGE_SIZE}>더 보기</button>
+  <button class="plist__more" type="button" data-more hidden={!hasMore}>더 보기</button>
   <template data-tpl="card"><PostCard notice={notice} story={scope.type === 'story'} admission={scope.type === 'admission'} /></template>
 </div>
 <PostModal />
@@ -136,8 +139,9 @@ const findId = `plist-find-${scope.type}`;
 <script>
   import { afterFirstScreen } from '../../lib/lazy-data';
   import { revealChip } from '../../lib/chip-row';
-  import { fetchPostEvents, fetchPostPage, type Scope } from '../../lib/posts-data';
-  import { normalizeNoticeKind } from '../../lib/posts';
+  import { fetchBareEvents, fetchPostEvents, fetchPostPage, type Scope } from '../../lib/posts-data';
+  import { NOTICE_KIND_EVENTS, inNoticeKind, normalizeNoticeKind, noticeKind } from '../../lib/posts';
+  import { bareEventPost, mergeBareEvents, type BareCard, type EventCard } from '../../lib/event-cards';
   import type { PostEvent } from '../../lib/post-event';
   import { fillCard, readBuilt, swapCards } from './client';
   import { judgeCards } from './card-event';
@@ -170,10 +174,13 @@ const findId = `plist-find-${scope.type}`;
     }
     // 공지사항 종류(칩에 있는 종류만, 예전 열쇠 meeting → briefing)
     const kinds = new Map(JSON.parse(root.dataset.kinds ?? '[]') as [string, string][]);
+    // 묶음 열쇠(?kind=events)는 칩 두 개(설명회 및 간담회 · 행사)를 함께 켠다. 둘 다 없는 목록이면 전체
+    const all = params.get('kind') === NOTICE_KIND_EVENTS && [...kinds.keys()].some((k) => inNoticeKind(k, NOTICE_KIND_EVENTS));
     const wantedKind = normalizeNoticeKind(params.get('kind'));
-    const kind = wantedKind && kinds.has(wantedKind) ? wantedKind : null;
+    const kind = all ? NOTICE_KIND_EVENTS : wantedKind && kinds.has(wantedKind) ? wantedKind : null;
     for (const a of root.querySelectorAll<HTMLAnchorElement>('[data-kind-filter]')) {
-      if ((a.dataset.kindFilter || null) === kind) a.setAttribute('aria-current', 'true');
+      const key = a.dataset.kindFilter || null;
+      if (kind ? inNoticeKind(key, kind) : !key) a.setAttribute('aria-current', 'true');
       else a.removeAttribute('aria-current');
     }
     // 휴대폰에서 뒤쪽 칩을 고르고 쪽이 다시 열리면 고른 칩이 줄 밖에 있었다 — 보이게 줄을 옮긴다(src/lib/chip-row.ts)
@@ -282,14 +289,14 @@ const findId = `plist-find-${scope.type}`;
     });
 
     const empty = () =>
-      category ? `'${category}' 분류의 글이 없습니다.` : kind ? `'${kinds.get(kind)}' 종류의 글이 없습니다.` : (root.dataset.empty ?? '');
+      category ? `'${category}' 분류의 글이 없습니다.` : kind ? `'${kinds.get(kind) ?? '설명회·간담회·행사'}' 종류의 글이 없습니다.` : (root.dataset.empty ?? '');
 
     /** 빌드 때 그린 목록에서 고른 분류 · 종류의 글만 남긴다(최신 조회 전·조회 실패 때). */
     const keepCategory = () => {
       if (!category && !kind) return;
       for (const li of [...list.children] as HTMLElement[]) {
         const c = li.querySelector('[data-slot="category"]')?.textContent ?? '';
-        if ((category && c !== category) || (kind && li.dataset.kind !== kind)) li.remove();
+        if ((category && c !== category) || (kind && !inNoticeKind(li.dataset.kind, kind))) li.remove();
       }
       status.textContent = list.children.length ? '' : empty();
       status.hidden = list.children.length > 0;
@@ -299,22 +306,34 @@ const findId = `plist-find-${scope.type}`;
     keepCategory();
     // 설명회 안내 글 카드: 빌드 때 상태를 지금 시각으로 다시 판정(빌드 뒤 마감 · 지남)
     judgeCards(list);
-    const render = (rows: Parameters<typeof fillCard>[1][], first: boolean, events: Map<string, PostEvent>) =>
-      rows.map((post, i) =>
-        fillCard(root, post, built, first && i === 0, Boolean(scope.withHub), post.event_id ? (events.get(post.event_id) ?? null) : null),
-      );
+    const render = (rows: EventCard[], first: boolean) =>
+      rows.map(({ post, event }, i) => fillCard(root, post, built, first && i === 0, Boolean(scope.withHub), event));
+
+    // 안내 글이 없는 일정(센터 공지사항만): 빌드 때 읽은 것을 두었다가 첫 조회 때 최신으로 바꾼다. 못 읽으면 빌드 때 것 그대로
+    const builtBare = JSON.parse(root.dataset.bare ?? '[]') as PostEvent[];
+    const bareIds = new Set(builtBare.map((e) => e.id));
+    const bareCards = (list: PostEvent[]) =>
+      list
+        .filter((e) => !kind || inNoticeKind(noticeKind({ template: 'event_notice' }, e.kind), kind))
+        .map((e) => ({ post: bareEventPost(e, scope.centerId!, bareIds), event: e }));
+    let bare: BareCard[] = [];
 
     let page = 0;
     const load = async (reset: boolean) => {
       more.disabled = true;
       if (!finding) list.setAttribute('aria-busy', 'true');
-      const loaded = await fetchPostPage(scope, page, PAGE_SIZE, category, kind);
+      const [loaded, bareLoaded] = await Promise.all([
+        fetchPostPage(scope, page, PAGE_SIZE, category, kind),
+        reset && scope.type === 'notice' && scope.centerId ? fetchBareEvents(scope.centerId) : null,
+      ]);
+      if (reset) bare = scope.centerId ? bareCards(bareLoaded?.ok ? bareLoaded.data : builtBare) : [];
       // 안내 글의 짝 일정(한 번에). 못 읽으면 상태 칸 없이 그린다.
       const evLoaded = loaded.ok
         ? await fetchPostEvents(loaded.data.rows.flatMap((r) => (r.event_id ? [r.event_id] : [])))
         : null;
       const events = evLoaded?.ok ? evLoaded.data : new Map<string, PostEvent>();
       more.disabled = false;
+      if (reset) for (const b of bare) fresh.set(b.post.id, b);
       if (loaded.ok) for (const r of loaded.data.rows) fresh.set(r.id, { post: r, event: r.event_id ? (events.get(r.event_id) ?? null) : null });
       // 찾는 중이면 목록 화면은 찾기 결과 그대로(읽은 줄은 찾기 자료로만 — 찾기를 지우면 다시 읽어 그린다)
       if (finding) {
@@ -328,12 +347,20 @@ const findId = `plist-find-${scope.type}`;
         if (reset) root.dataset.loaded = loaded.reason;
         return;
       }
-      const { rows, more: hasMore } = loaded.data;
+      const { more: hasMore } = loaded.data;
+      const merged = mergeBareEvents(
+        loaded.data.rows.map((post) => ({ post, event: post.event_id ? (events.get(post.event_id) ?? null) : null })),
+        bare,
+        hasMore,
+        Date.now(),
+      );
+      bare = merged.rest;
+      const rows = merged.cards;
       if (reset) {
         // 빌드 때 그린 항목과 보이는 내용이 같으면 그 요소를 그대로 두고 바뀐 자리만 바꾼다(client.ts swapCards)
-        swapCards(list, render(rows, true, events));
+        swapCards(list, render(rows, true));
       } else {
-        list.append(...render(rows, false, events));
+        list.append(...render(rows, false));
       }
       page += 1;
       more.hidden = !hasMore;

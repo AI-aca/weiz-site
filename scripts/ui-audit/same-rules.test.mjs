@@ -107,10 +107,10 @@ test('설명회 일정 1440: 줄끼리 높이가 달라도(긴 제목 줄만 늘
 test('센터 메인 일정 한 줄(6-1): 건수 없는 글자는 INTENDED.more 로 통과, 건수가 붙은 옛 글자 · 다른 글자는 실패', () => {
   const line = (text) => ({ ...more, text, where: 'middle', align: 'center' });
   const v = sample();
-  v.pages['/songdo/@360'].sections[2].more = [line('신청 받는 설명회·간담회·행사 일정 보기→')];
-  v.pages['/songdo/@1440'].sections[2].more = [line('신청 받는 설명회·간담회·행사 일정 보기→')];
+  v.pages['/songdo/@360'].sections[2].more = [line('신청 받는 설명회·간담회·행사 보기→')];
+  v.pages['/songdo/@1440'].sections[2].more = [line('신청 받는 설명회·간담회·행사 보기→')];
   assert.deepEqual(checkSame(v).fails, []);
-  v.pages['/songdo/@1440'].sections[2].more = [line('신청 받는 설명회·간담회·행사 12건 · 일정 보기→')];
+  v.pages['/songdo/@1440'].sections[2].more = [line('신청 받는 설명회·간담회·행사 12건 보기→')];
   assert.equal(checkSame(v).fails.length, 1);
 });
 

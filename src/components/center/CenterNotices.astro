@@ -3,18 +3,15 @@
  * 공지사항(#notice, 교차 바탕, 원장님 결정 2026-11-30): 이 센터 + 통합 공지 최근 3개(상단 고정 먼저).
  * 카드(대표 이미지가 없으면 종류별 기본 사진, PostCard notice)로 보이고, 누르면 같은 화면 위 바로 보기 창(PostModal, 계획서 Ux8Kd3Rp6Tn2Wq5).
  * 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다. 글이 0건이면 칸과 칩은 그대로 두고 '준비 중입니다'를 보인다(원장님 결정 2026-12-05).
- * 머리 아래 [전체 보기 →] 밑에 이 센터로 거른 일정 목록(/events/?center=) 링크를 늘 둔다 — 센터 상단 메뉴는 그대로 두고(원장님 결정),
- *   센터 화면에서 설명회 · 간담회 · 행사 일정으로 가는 길(방문자 점검 2026-12-19 나1). 공지 0건이어도 보인다(전체 보기만 감춤).
- *   모양은 같은 알약(.more-link), 구역 머리 규칙(docs/03 — 카드 줄 더 보기는 머리 아래 가운데 "전체 보기 →" 하나)대로 두 단추를 한 묶음(.crow-head__more)으로 머리 아래 가운데에 둔다.
- *   한 줄에 들어가면(390px 이상 — 두 단추 117 + 203 + 사이 12px) 옆으로 나란히, 안 들어가는 360 은 위아래(원장님 지적 2026-12-22 — 전에는 PC 에서도 위아래).
+ * 머리 아래 단추는 [전체 보기 →](이 센터 공지사항 목록) 하나다. 설명회 · 간담회 · 행사도 이 목록의 카드로 보이고, 통합 일정표(/events/)로 가는 길은
+ *   센터 화면에 두지 않는다 — 센터에서 들어온 사람은 끝까지 그 센터 안에 머문다(원장님 결정 2026-12-24 "전체보기만 남겨요").
  * 배치 · 카드 규격은 센터 이야기(CenterStories)와 같다(card-row.css — 360 가로 넘김 78% · 넓은 화면 3칸 · 1 · 2장과 줄 끝에 남은 카드도 왼쪽부터, 머리의 "전체 보기 →" 자리 · 모양도 같게).
  */
 import PostCard from '../posts/PostCard.astro';
 import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { listPath, postHref } from '../../lib/posts';
-import { EVENTS_LIST_TITLE, eventsListHref } from '../../lib/post-event';
-import { builtIds, builtList, builtPhotoOrderFor, builtPostEvent } from '../../lib/posts-build';
+import { builtBareEvents, builtCards, builtIds, builtPhotoOrderFor } from '../../lib/posts-build';
 import { POSTS_PREPARING } from '../posts/empty';
 import '../posts/card-event.css';
 import '../posts/card-row.css';
@@ -25,11 +22,11 @@ interface Props {
 
 const { center } = Astro.props;
 const LIMIT = 3;
-const initial = (await builtList({ type: 'notice', centerId: center.id, withHub: true })).slice(0, LIMIT);
+// 안내 글이 없는 일정도 카드로(event-cards.ts) — 아직 안 끝난 일정은 고정 글 바로 뒤
+const initial = (await builtCards({ type: 'notice', centerId: center.id, withHub: true })).slice(0, LIMIT);
+const bare = await builtBareEvents(center.id);
 const built = await builtIds();
 const builtSet = new Set(built);
-// 설명회·간담회 안내 글 카드의 신청 상태 · 마감일 · [참석 예약](PostCard event, 계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1)
-const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
 ---
 
 <section
@@ -40,6 +37,7 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
   data-built={JSON.stringify(built)}
   data-photo-order={JSON.stringify(await builtPhotoOrderFor({ type: 'notice', centerId: center.id, withHub: true }))}
   data-limit={LIMIT}
+  data-bare={bare.length ? JSON.stringify(bare) : undefined}
 >
   {/* 글꼴 미룸 표시는 스크립트가 붙인다(스크립트 끔이면 처음부터 원래 글꼴). 칸 안 글을 배치하기 전에 — 아래 스타일 설명 */}
   <script is:inline>
@@ -51,23 +49,21 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
         <p class="kicker">{center.name} · 통합</p>
         <h2 id="notice-title" class="h-section">공지사항</h2>
       </div>
-      <div class="crow-head__more" data-more-row>
-        <a class="more-link" data-more hidden={initial.length === 0} href={listPath('notice', center.id)} aria-label="공지사항 전체 보기">전체 보기 <span aria-hidden="true">→</span></a>
-        <a class="more-link" href={eventsListHref(center.id)} data-events-link>{EVENTS_LIST_TITLE} <span aria-hidden="true">→</span></a>
-      </div>
+      <a class="more-link" data-more hidden={initial.length === 0} href={listPath('notice', center.id)} aria-label="공지사항 전체 보기">전체 보기 <span aria-hidden="true">→</span></a>
     </header>
     {/* 글이 있으면 글자 없이(숨은 '준비 중입니다'를 HTML 에 남기지 않음 — posts/empty.ts), 화면에서 0건이 되면 showEmpty 가 넣는다 */}
     <p class="crow-empty notice__empty" data-empty hidden={initial.length > 0}>{initial.length > 0 ? null : POSTS_PREPARING}</p>
   </div>
   <ul class="crow" aria-label={`${center.name} 공지사항 최근 글`} data-list data-post-modal data-motion="stagger-list" hidden={initial.length === 0}>
-    {initial.map((post, i) => <PostCard post={post} href={postHref(post, builtSet)} notice markHub event={events[i]} />)}
+    {initial.map(({ post, event }) => <PostCard post={post} href={postHref(post, builtSet)} notice markHub event={event} />)}
   </ul>
   <template data-tpl="card"><PostCard notice /></template>
 </section>
 <PostModal />
 
 <script>
-  import { fetchPostEvents, fetchPostPage } from '../../lib/posts-data';
+  import { fetchBareEvents, fetchPostEvents, fetchPostPage } from '../../lib/posts-data';
+  import type { PostEvent } from '../../lib/post-event';
   import { readBuilt } from '../posts/built';
   import { judgeCards } from '../posts/card-event';
   import { whenNear } from './lib/dom';
@@ -85,9 +81,11 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
     const refresh = async () => {
       // 카드 채우기(사진 표 · 표 미리보기 · 주제 낱말 — posts/client.ts)는 칸이 가까워질 때 조회와 함께 받는다
       // (센터 첫 화면 JS 예산 25KB gzip — 통합 메인 입시정보 칸 AdmissionPosts.astro 와 같은 방법)
-      const [loaded, { fillCard, showEmpty, swapCards }] = await Promise.all([
+      const [loaded, bareLoaded, { fillCard, showEmpty, swapCards }, { bareEventPost, mergeBareEvents }] = await Promise.all([
         fetchPostPage({ type: 'notice', centerId, withHub: true }, 0, limit),
+        fetchBareEvents(centerId),
         import('../posts/client'),
+        import('../../lib/event-cards'),
       ]);
       if (!loaded.ok) {
         root.dataset.loaded = loaded.reason; // 조회 끝 표시(시험이 기다림 — CenterResults 와 같음)
@@ -95,12 +93,21 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
       }
       const ev = await fetchPostEvents(loaded.data.rows.flatMap((r) => (r.event_id ? [r.event_id] : [])));
       const events = ev.ok ? ev.data : new Map();
+      // 안내 글 없는 일정(못 읽으면 빌드 때 것)을 끼우고 앞의 세 장만
+      const builtBare = JSON.parse(root.dataset.bare ?? '[]') as PostEvent[];
+      const bareIds = new Set(builtBare.map((e) => e.id));
+      const cards = mergeBareEvents(
+        loaded.data.rows.map((post) => ({ post, event: post.event_id ? (events.get(post.event_id) ?? null) : null })),
+        (bareLoaded.ok ? bareLoaded.data : builtBare).map((e) => ({ post: bareEventPost(e, centerId, bareIds), event: e })),
+        loaded.data.more,
+        Date.now(),
+      ).cards.slice(0, limit);
       // 빌드 때 그린 카드와 같은 자리는 그대로 두고 바뀐 자리만 바꾼다(첫 그리기 뒤 다시 배치를 줄임 — posts/client.ts swapCards)
       swapCards(
         list,
-        loaded.data.rows.map((post) => fillCard(root, post, built, false, true, post.event_id ? (events.get(post.event_id) ?? null) : null)),
+        cards.map(({ post, event }) => fillCard(root, post, built, false, true, event)),
       );
-      showEmpty(root, loaded.data.rows.length === 0);
+      showEmpty(root, cards.length === 0);
       root.dataset.loaded = 'ok';
     };
     whenNear(root, refresh);

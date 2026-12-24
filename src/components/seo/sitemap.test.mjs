@@ -17,9 +17,9 @@ test('관리자·404 를 빼고 끝 슬래시 절대 주소로 정렬한다', ()
   assert.deepEqual(urls, ['https://example.com/', 'https://example.com/events/', 'https://example.com/songdo/']);
 });
 
-test('?no= 로 채우는 글 대체 주소(view/)와 RSS 파일을 빼고 글 페이지는 넣는다', () => {
+test('?no= · ?id= 로 채우는 글 · 일정 대체 주소(view/ · notices/event/)와 RSS 파일을 빼고 글 페이지는 넣는다', () => {
   const urls = sitemapUrls(
-    ['songdo/stories/', 'songdo/stories/view/', 'songdo/stories/12/', 'admission/view/', 'notices/3/', 'rss.xml', 'songdo/rss.xml'],
+    ['songdo/stories/', 'songdo/stories/view/', 'songdo/stories/12/', 'admission/view/', 'songdo/notices/event/', 'notices/3/', 'rss.xml', 'songdo/rss.xml'],
     'https://example.com',
   );
   assert.deepEqual(urls, [

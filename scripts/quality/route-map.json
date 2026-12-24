@@ -152,6 +152,13 @@
         { "run": "posts-e2e", "test": "설명회 상세(/events/{id}/) 다시 읽기:" }
       ]
     },
+    "center-songdo-event-only": {
+      "source": ["src/pages/[center]/notices/event/[id].astro"],
+      "flows": [
+        { "run": "posts-e2e", "test": "안내 글 없는 일정: 센터 안 주소" },
+        { "run": "posts-e2e", "test": "안내 글 없는 일정 마감" }
+      ]
+    },
     "privacy": { "source": ["src/pages/privacy/index.astro"], "interactive": false, "flows": [] },
     "reserve": {
       "source": ["src/pages/reserve/index.astro"],

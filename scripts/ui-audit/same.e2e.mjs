@@ -10,7 +10,7 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { EV_OPEN, FAKE_TABLES } from '../../verify/fake-data.mjs';
+import { EV_BARE, EV_OPEN, FAKE_TABLES } from '../../verify/fake-data.mjs';
 import { ROOT, launch, openPage, settle, startPreview, withPosts } from './harness.mjs';
 import { idle } from '../lib/stall-safe.mjs';
 import { chipRowsInPage, sectionsInPage } from './extract.mjs';
@@ -105,7 +105,7 @@ try {
   };
   for (const [key, url, sel, data] of [
     ['/songdo/#stories', '/songdo/', '#stories', one('story', (x) => x.center_id === 'songdo')],
-    ['/songdo/#notice', '/songdo/', '#notice', one('notice', (x) => x.center_id === 'songdo')],
+    ['/songdo/#notice', '/songdo/', '#notice', { ...one('notice', (x) => x.center_id === 'songdo'), events: [] }],
     ['/#admission', '/', '#admission', one('admission', () => true)],
   ]) {
     const { page, context } = await openPage(browser, base + url, { width: 360, data });
@@ -130,11 +130,13 @@ try {
     };
     const mine = (x) => x.center_id === 'songdo';
     const notice = (x) => x.center_id === 'songdo' || x.center_id === null;
+    /** 안내 글 없는 일정(카드 한 장이 더 생김)을 뺀 자료 — 장 수를 맞춰 세려고 */
+    const noBare = { ...FAKE_TABLES, events: FAKE_TABLES.events.filter((e) => e.id !== EV_BARE) };
     const LEFT_FILL = [
       ['/', '기본(설명회 3 · 입시정보 4)', FAKE_TABLES],
       ['/', '설명회 1 · 입시정보 2', { ...keep(FAKE_TABLES, 'admission', () => true, 2), events: FAKE_TABLES.events.slice(0, 1) }],
-      ['/songdo/', '이야기 5 · 공지 1', keep(keep(FAKE_TABLES, 'story', mine, 5), 'notice', notice, 1)],
-      ['/songdo/', '이야기 1 · 공지 2', keep(keep(FAKE_TABLES, 'story', mine, 1), 'notice', notice, 2)],
+      ['/songdo/', '이야기 5 · 공지 1', keep(keep(noBare, 'story', mine, 5), 'notice', notice, 1)],
+      ['/songdo/', '이야기 1 · 공지 2', keep(keep(noBare, 'story', mine, 1), 'notice', notice, 2)],
     ];
     for (const [url, scene, data] of LEFT_FILL) {
       for (const width of [768, 1024, 1280, 1440]) {
@@ -184,7 +186,9 @@ try {
           ? { ...e, event_at: '2099-12-31T14:00:00.000Z', ends_at: '2100-01-01T01:00:00.000Z', apply_until: '2099-12-30T01:30:00.000Z' } // "12월 30일(수) 10:30 마감"(일정은 해를 넘김)
           : e.id === ev234.id
             ? { ...e, apply_until: '2099-07-09T14:59:00.000Z' } // "7월 9일(목) 마감"
-            : e,
+            : e.id === EV_BARE
+              ? { ...e, apply_until: '2099-07-09T14:59:00.000Z' } // 안내 글 없는 일정 카드도 같은 짧은 문구로
+              : e,
       ),
     };
     // 해가 다른 마감 두 건(시각 없음 · 있음) — 연도가 붙어 길다(채점 #147 재작업 1: 320 · 340 · 360 가로 넘김 줄에서 날짜 덩어리 안이 끊겼다)

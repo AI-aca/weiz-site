@@ -1092,8 +1092,13 @@ test('안내 글 그리기: 일정 상자 맨 위 · 다루는 내용 · 아래 
   assert.match(open.body, /<div class="post-cta-box" data-ev="end">[\s\S]*참석 예약[\s\S]*<\/div>$/);
   assert.ok(!/정원|20/.test(open.body.replace(/2027|aaaaaaaa-0000-4000-8000-000000000001/g, '')), '정원 숫자 없음');
   const past = postToHtml(post, { reserveHref: '/reserve/', now: Date.parse('2027-06-01T00:00:00Z') });
-  // 센터 일정(송도)의 끝 링크는 그 센터로 거른 일정 목록(총괄 결정 2026-12-18 다듬기 7차 3-4), 통합 일정은 전체 목록
-  assert.ok(past.body.includes('post-ev--past') && past.body.includes('<p class="post-ev-link" data-ev="end"><a href="/events/?center=songdo">'), past.body);
+  // 끝 링크는 일정의 센터가 아니라 그리는 화면으로 고른다: 센터 화면(evCenter)이면 통합 일정이라도 그 센터 공지사항, 통합 화면이면 전체 일정표(원장님 결정 2026-12-24)
+  assert.ok(past.body.includes('post-ev--past') && past.body.includes('<p class="post-ev-link" data-ev="end"><a href="/events/">'), past.body);
+  for (const center_id of ['songdo', null]) {
+    const inCenter = postToHtml({ ...post, event: { ...event!, center_id } }, { reserveHref: '/reserve/', now: Date.parse('2027-06-01T00:00:00Z'), evCenter: 'songdo' });
+    assert.ok(inCenter.body.includes('<p class="post-ev-link" data-ev="end"><a href="/songdo/notices/">공지사항 전체 보기'), inCenter.body);
+    assert.ok(!inCenter.body.includes('/events/'), '센터 화면에는 통합 일정표 링크가 없다');
+  }
   const hubPast = postToHtml({ ...post, event: { ...event!, center_id: null } }, { reserveHref: '/reserve/', now: Date.parse('2027-06-01T00:00:00Z') });
   assert.ok(hubPast.body.includes('<p class="post-ev-link" data-ev="end"><a href="/events/">'), hubPast.body);
   assert.ok(!past.body.includes('/reserve/'), '끝난 행사는 예약 링크 없음');

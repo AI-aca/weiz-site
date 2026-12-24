@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { lazySupabase } from './lazy-data';
 import {
   NOTICE_KINDS,
+  NOTICE_KIND_EVENTS,
   NOTICE_KIND_TEMPLATES,
   POST_COLUMNS,
   NOTICE_LIST_COLUMNS,
@@ -22,6 +23,7 @@ import {
   type PostSummary,
   type PostType,
 } from './posts';
+import { recentSince } from './event-cards';
 import { EVENT_PUBLIC_COLUMNS, EVENT_PUBLIC_COLUMNS_LEGACY, isMissingEventTargetColumn, toPostEvent, type PostEvent } from './post-event';
 
 export interface Scope {
@@ -112,7 +114,8 @@ export async function fetchPostPage(
   const loaded = await run<unknown[]>((sb) => {
     let q = scoped(sb.from('posts').select(eventKinds ? `${cols},${EVENT_EMBED}` : cols), scope);
     if (category) q = q.eq('category', category);
-    if (kindDef?.template) q = q.eq('template', kindDef.template);
+    if (kind === NOTICE_KIND_EVENTS) q = q.eq('template', 'event_notice');
+    else if (kindDef?.template) q = q.eq('template', kindDef.template);
     else if (kindDef) q = q.or(['template.is.null', ...TEMPLATE_CODES.filter((t) => !NOTICE_KIND_TEMPLATES.includes(t)).map((t) => `template.eq.${t}`)].join(','));
     if (eventKinds?.includes('other')) q = q.in(`${EVENT_ALIAS}.kind`, [...NAMED_EVENT_KINDS]).is(EVENT_ALIAS, null);
     else if (eventKinds) q = q.in(`${EVENT_ALIAS}.kind`, [...eventKinds]).not(EVENT_ALIAS, 'is', null);
@@ -185,6 +188,28 @@ export async function fetchPostEvents(ids: readonly string[]): Promise<Loaded<Ma
     if (e) map.set(e.id, e);
   }
   return { ok: true, data: map };
+}
+
+/**
+ * 안내 글이 없는 일정(센터 공지사항 목록에 카드로 넣음 — event-cards.ts): 그 센터 + 통합의 공개 일정 가운데 끝난 지 30일 안이고,
+ * 이 목록에 보이는 안내 글이 없는 것. 관리자 화면은 일정과 안내 글을 늘 함께 만들지만, 그 전에 만든 일정은 글이 없을 수 있다.
+ */
+export async function fetchBareEvents(centerId: string): Promise<Loaded<PostEvent[]>> {
+  const since = recentSince(Date.now());
+  const loaded = await runEvent<unknown[]>((sb, cols) => sb.from('events').select(cols).eq('is_visible', true).or(`ends_at.gte.${since},event_at.gte.${since}`));
+  if (!loaded.ok) return loaded;
+  const events = loaded.data.map(toPostEvent).filter((e): e is PostEvent => e !== null && (e.center_id === null || e.center_id === centerId));
+  if (events.length === 0) return { ok: true, data: [] };
+  // 일정 id 를 주소에 늘어놓지 않는다(일정이 많아도 주소 길이가 같게, 채점 #135 E) — 이 목록의 안내 글을 새것부터 번호만 읽어 견준다
+  const posts = await run<{ event_id: string }[]>((sb) =>
+    scoped(sb.from('posts').select('event_id' as string), { type: 'notice', centerId, withHub: true })
+      .not('event_id', 'is', null)
+      .order('published_at', { ascending: false })
+      .limit(1000) as unknown as Pending<{ event_id: string }[]>,
+  );
+  if (!posts.ok) return posts;
+  const noticed = new Set(posts.data.map((p) => p.event_id));
+  return { ok: true, data: events.filter((e) => !noticed.has(e.id)) };
 }
 
 /** 일정의 공개 안내 글(설명회 상세 → 안내 글 링크). 없으면 null. */

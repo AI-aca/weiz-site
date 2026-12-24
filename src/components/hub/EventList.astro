@@ -6,7 +6,7 @@
  * - variant="page": /events 목록 전체. 주소에 ?id= 가 있으면 목록 대신 상세(EventDetail)가 보인다.
  * 로딩 중에는 고정 높이 스켈레톤(CLS 방지), 없으면 안내 문구.
  * - /events/ 센터별 골라 보기(운영 점검 Item 166 가) 8): 입시정보 목록의 분류 단추(posts/PostList.astro .plist__filter)와 같은 모양 · 같은 동작 —
- *   링크 ?center={센터 id}(주소에 남음, 새로 열어도 그대로), 고른 단추 aria-current, 줄 밖이면 보이게 옮김(chip-row). 센터를 고르면 그 센터 일정과
+ *   링크 ?only={센터 id}(주소에 남음 — 옛 ?center= 는 그 센터 공지사항으로 간다, pages/events/index.astro, 새로 열어도 그대로), 고른 단추 aria-current, 줄 밖이면 보이게 옮김(chip-row). 센터를 고르면 그 센터 일정과
  *   통합 일정(center_id 없음 — 모든 센터 학부모 대상)을 보이고 그 사실을 한 줄 알린다. 빌드 때 그린 목록도 곧바로 거른다.
  *   고른 센터 일정이 0건이면 "'○○센터' 일정이 없습니다" 아래에 작은 머리 "다른 센터 일정" + 다른 센터의 신청 받는 일정을 곧바로 보인다
  *   ([전체]를 한 번 더 누르지 않게 — 방문자 점검 2026-12-19 나1). 다른 센터에도 신청 받는 일정이 없으면 안내 한 줄만.
@@ -96,7 +96,7 @@ const filterCenters = variant === 'page' ? centers : [];
             </li>
             {filterCenters.map((c) => (
               <li>
-                <a href={`/events/?center=${c.id}`} data-center-filter={c.id}>
+                <a href={`/events/?only=${c.id}`} data-center-filter={c.id}>
                   {c.name}
                 </a>
               </li>
@@ -331,8 +331,8 @@ const filterCenters = variant === 'page' ? centers : [];
         return [h, ul];
       };
 
-      // ── /events/ 센터별 골라 보기: ?center= (모르는 값이면 전체) ──
-      const wanted = isPage ? new URLSearchParams(location.search).get('center') : null;
+      // ── /events/ 센터별 골라 보기: ?only= (모르는 값이면 전체) ──
+      const wanted = isPage ? new URLSearchParams(location.search).get('only') : null;
       const center = wanted && names[wanted] ? wanted : null;
       /** 고른 센터 일정 + 통합 일정(center_id 없음) */
       const inCenter = (id: string | null) => !center || !id || id === center;

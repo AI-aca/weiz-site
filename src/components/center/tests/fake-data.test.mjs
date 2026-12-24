@@ -16,7 +16,7 @@ import { chromium } from 'playwright';
 import { STALL_WAIT_MS, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
-import { EV_HUB, EV_OPEN, FAKE_FILES, FAKE_RESULT_ENTRIES, FAKE_TABLES, LATE_POSTS, withoutResultTables } from '../../../../verify/fake-data.mjs';
+import { EV_BARE, EV_HUB, EV_OPEN, FAKE_FILES, FAKE_RESULT_ENTRIES, FAKE_TABLES, LATE_POSTS, withoutResultTables } from '../../../../verify/fake-data.mjs';
 import { CHIP_VIEWPORTS, checkButtonsSolid, checkCarousel, checkChip, checkNoScript, checkReduced, heroState, photoFit, slideBands } from '../../../lib/__tests__/hero-e2e.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -29,6 +29,9 @@ const DATA = {
   ...FAKE_TABLES,
   posts: [...FAKE_TABLES.posts, ...LATE_POSTS],
 };
+
+/** 안내 글 없는 일정(EV_BARE)이 없는 자료 — 그 카드가 최근 3건 안에 드는 것은 posts/tests/reserve.e2e.mjs 가 본다 */
+const NO_BARE = { ...DATA, events: DATA.events.filter((e) => e.id !== EV_BARE) };
 
 /** 센터별 숫자판(가짜 자료에서 센 값): [구분 이름, 숫자+단위]. 0 인 구분은 칸이 없다 */
 const BOARD = {
@@ -170,7 +173,7 @@ async function scrollThrough(page, ready) {
 
 test('송도 메인: 실적·로드맵 탭·센터 이야기(최신 조회)·공지사항(통합 포함), 관리자 입력은 글자로만', async () => {
   for (const width of [360, 1440]) {
-    const { page, errors, context, restUrls } = await open('/songdo/', width);
+    const { page, errors, context, restUrls } = await open('/songdo/', width, { data: NO_BARE });
     // 빌드 때 그린 실적: 그 센터 숫자판(0 인 구분 없음) + 실적 전체 보기(그 센터 범위). 학생별 줄은 /results/ 에만.
     await assertResultsPreparing(page, false);
     assert.deepEqual(await board(page), BOARD.songdo);
@@ -190,6 +193,7 @@ test('송도 메인: 실적·로드맵 탭·센터 이야기(최신 조회)·공
       ['results', () => !!document.querySelector('#results')?.dataset.loaded],
       // 빌드 뒤 발행된 글(108)이 브라우저 조회로 더해진다(상단 고정 글 101 다음).
       ['stories', () => [...document.querySelectorAll('#stories [data-slot="title"]')].some((el) => el.textContent === '[가짜] 빌드 뒤 발행된 글')],
+      ['notice', () => document.querySelector('#notice')?.dataset.loaded === 'ok'],
     ]);
     for (let i = 0; i < 100 && !restUrls.some(isTotals); i += 1) await page.waitForTimeout(100);
     await idle(page, RESULTS_LOADED);
@@ -358,7 +362,7 @@ test('빌드 때 0건 → 브라우저 조회로 글이 생기면 "준비 중입
 });
 
 test('빌드 때 글 있음 → 브라우저 조회 0건이면 두 칸 모두 "준비 중입니다"(칸·칩 유지)', async () => {
-  const data = { ...DATA, posts: [] };
+  const data = { ...DATA, posts: [], events: [] };
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/songdo/', width, { data });
     await assertSection(page, 'stories', '센터 이야기', false);
@@ -389,7 +393,7 @@ test('조회 실패 → 빌드 때 그린 대로(0건 칸은 "준비 중입니�
 });
 
 test('글 목록 0건: 센터 이야기·공지사항·통합 공지 목록이 "준비 중입니다"', async () => {
-  const data = { ...DATA, posts: [] };
+  const data = { ...DATA, posts: [], events: [] };
   for (const pathname of ['/sanbon/stories/', '/songdo/notices/', '/notices/']) {
     const { page, errors, context } = await open(pathname, 360, { data });
     await page.locator('[data-status]:not([hidden])').waitFor({ timeout: STALL_WAIT_MS });
@@ -604,9 +608,9 @@ test('맨 위 넘김 화면(센터 5곳): 센터 소개 → 그 센터 실적(�
         : []),
       { kind: 'reserve', label: name, title: '진단 테스트 · 상담 예약', stats: [], links: ['진단 테스트 예약 #reserve'], lazy: ['lazy'] },
       id === 'songdo'
-        ? { kind: 'event', label: '송도센터 · 간담회', title: '[가짜] 중등 학부모 간담회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_OPEN}&center=songdo`, '일정 전체 보기 /events/?center=songdo'], lazy: ['lazy'] }
+        ? { kind: 'event', label: '송도센터 · 간담회', title: '[가짜] 중등 학부모 간담회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_OPEN}&center=songdo`, '전체 보기 /songdo/notices/'], lazy: ['lazy'] }
         : // 통합 설명회([가짜] ev-234)는 재원생 대상 — 라벨 끝에 "재원생 대상"(PR #250 재채점 고칠 것 #4)
-          { kind: 'event', label: `${HUB_SCOPE} · 설명회 · 재원생 대상`, title: '[가짜] 5개 센터 통합 설명회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_HUB}`, `일정 전체 보기 /events/?center=${id}`], lazy: ['lazy'] },
+          { kind: 'event', label: `${HUB_SCOPE} · 설명회 · 재원생 대상`, title: '[가짜] 5개 센터 통합 설명회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_HUB}`, `전체 보기 /${id}/notices/`], lazy: ['lazy'] },
       id === 'songdo'
         ? { kind: 'notice', label: '송도센터 · 일반 공지', title: '[가짜] 송도 고정 공지', stats: [], links: ['공지 보기 → /songdo/notices/201/'], lazy: ['lazy'] }
         : { kind: 'notice', label: `${HUB_SCOPE} · 일반 공지`, title: '[가짜] 통합 공지', stats: [], links: ['공지 보기 → /notices/203/'], lazy: ['lazy'] },
@@ -783,82 +787,32 @@ test('맨 위 넘김 화면(센터 5곳): 화면 폭이 540 → 768 로 바뀌�
   }
 });
 
-test('공지사항 구역 머리: [전체 보기 →] 옆에 이 센터로 거른 일정 목록 링크 — 네 센터 모두 · 글 0건이어도 보임(방문자 점검 2026-12-19 나1)', async () => {
+test('공지사항 구역 머리: 단추는 [전체 보기 →](그 센터 공지사항) 하나 · 가운데 · 통합 일정표로 가는 링크 없음 — 네 센터 모두 · 글도 일정도 0건이면 감춤(원장님 결정 2026-12-24)', async () => {
   for (const width of [360, 1280]) {
     for (const id of ['songdo', 'cheongna', 'baegot', 'gimpo']) {
-      // 공지 0건(조회가 빈 표)이어도 일정 링크는 남는다(전체 보기만 감춤)
-      const data = id === 'cheongna' ? { ...DATA, posts: [] } : DATA;
+      const data = id === 'cheongna' ? { ...DATA, posts: [], events: [] } : DATA;
       const { page, errors, context } = await open(`/${id}/`, width, { data });
+      const at = `${id} ${width}`;
       const head = page.locator('#notice .crow-head');
       await head.scrollIntoViewIfNeeded();
-      const link = head.locator(`a[href="/events/?center=${id}"]`);
-      assert.equal(await link.count(), 1, `${id} ${width}: 일정 링크`);
-      assert.equal(await link.isVisible(), true, `${id} ${width}`);
-      assert.equal((await link.textContent()).replace(/\s+/g, ' ').trim(), '설명회·간담회·행사 일정 →', `${id} ${width}`);
-      // 모양은 [전체 보기 →] 알약과 같은 계열(.more-link)
-      assert.equal(await link.evaluate((a) => a.classList.contains('more-link')), true);
-      const box = await link.boundingBox();
-      assert.ok(box.height >= 44, `${id} ${width}: 높이 ${box.height}`);
-      assert.ok(box.x >= 0 && box.x + box.width <= width, `${id} ${width}: 화면 밖`);
-      if (id === 'cheongna') {
-        await page.waitForFunction(() => document.querySelector('#notice')?.dataset.loaded === 'ok', undefined, { timeout: STALL_WAIT_MS });
-        assert.equal(await page.locator('#notice [data-more]').isHidden(), true, '0건이면 전체 보기는 감춤');
-        assert.equal(await link.isVisible(), true, '0건이어도 일정 링크는 보임');
+      await page.waitForFunction(() => document.querySelector('#notice')?.dataset.loaded === 'ok', undefined, { timeout: STALL_WAIT_MS });
+      const links = head.locator('a');
+      assert.equal(await links.count(), 1, `${at}: 단추 하나`);
+      assert.equal(await links.getAttribute('href'), `/${id}/notices/`, at);
+      assert.equal((await links.textContent()).replace(/\s+/g, ' ').trim(), '전체 보기 →', at);
+      assert.equal(await links.isVisible(), id !== 'cheongna', `${at}: 0건이면 감춤`);
+      if (id !== 'cheongna') {
+        const [b, h] = [await links.boundingBox(), await head.boundingBox()];
+        assert.ok(b.height >= 44, `${at}: 높이 ${b.height}`);
+        assert.ok(Math.abs(b.x + b.width / 2 - (h.x + h.width / 2)) < 2, `${at}: 가운데`);
       }
-      if (id === 'songdo' || id === 'cheongna') await head.screenshot({ path: path.join(SHOTS, `notice-events-link-${id}-${width}.png`) });
-      assert.deepEqual(errors, [], `${id} ${width}`);
+      // 머리 · 구역 · 바닥글 · 창까지 센터 화면 어디에도 통합 일정표로 가는 링크가 없다
+      assert.deepEqual(await page.locator('a[href^="/events"]').evaluateAll((els) => els.map((a) => a.outerHTML)), [], at);
+      if (id === 'songdo') await head.screenshot({ path: path.join(SHOTS, `notice-head-${id}-${width}.png`) });
+      assert.deepEqual(errors, [], at);
       await context.close();
     }
   }
-});
-
-/** 공지사항 머리 단추 두 개([전체 보기 →] · [설명회·간담회·행사 일정 →])의 자리 — 줄 묶음 · 두 단추 상자 · 머리 제목 */
-async function noticeHeadLinks(page) {
-  return page.locator('#notice .crow-head').evaluate((head) => {
-    const r = (el) => {
-      const b = el.getBoundingClientRect();
-      return { l: b.left, r: b.right, t: b.top, b: b.bottom, cx: (b.left + b.right) / 2 };
-    };
-    const links = [...head.querySelectorAll('a.more-link')].filter((a) => a.getClientRects().length > 0);
-    return { head: r(head), title: r(head.querySelector('h2')), links: links.map((a) => ({ text: a.textContent.replace(/\s+/g, ' ').trim(), ...r(a) })) };
-  });
-}
-
-test('공지사항 머리 단추 둘: 한 줄에 들어가는 폭(태블릿 가로 · PC)은 옆으로 나란히 · 묶음이 가운데, 안 들어가는 360 은 위아래(겹침 없음 · 각자 가운데) — 원장님 지적 2026-12-22', async () => {
-  const seen = [];
-  for (const width of [360, 768, 1024, 1280]) {
-    const { page, errors, context } = await open('/songdo/', width, { data: DATA });
-    await page.locator('#notice .crow-head').scrollIntoViewIfNeeded();
-    const m = await noticeHeadLinks(page);
-    const at = `${width}`;
-    assert.deepEqual(m.links.map((l) => l.text), ['전체 보기 →', '설명회·간담회·행사 일정 →'], at);
-    const [a, b] = m.links;
-    // 겹치지 않음 · 화면 안 · 제목 아래
-    const overlap = a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
-    assert.equal(overlap, false, `${at}: 두 단추가 겹침`);
-    for (const l of m.links) {
-      assert.ok(l.l >= 0 && l.r <= width, `${at}: 화면 밖 ${l.text}`);
-      assert.ok(l.t >= m.title.b, `${at}: 제목 아래가 아님 ${l.text}`);
-    }
-    const side = Math.abs(a.t - b.t) < 1;
-    seen.push(`${width}:${side ? '나란히' : '위아래'}`);
-    if (width >= 768) {
-      // 넓은 화면: 같은 높이에 [전체 보기 →] 가 왼쪽, 사이 12px, 두 단추 묶음의 가운데 = 머리 가운데
-      assert.equal(side, true, `${at}: 넓은 화면인데 위아래로 쌓임(${a.t} / ${b.t})`);
-      assert.ok(a.r <= b.l, `${at}: 차례`);
-      assert.ok(Math.abs(b.l - a.r - 12) < 1, `${at}: 사이 ${b.l - a.r}px(12px)`);
-      assert.ok(Math.abs((a.l + b.r) / 2 - m.head.cx) < 2, `${at}: 묶음이 가운데가 아님`);
-    } else {
-      // 360: 한 줄에 들어가지 않아 위아래, 줄마다 가운데, 사이 12px
-      assert.equal(side, false, `${at}: 360 에서 한 줄`);
-      assert.ok(Math.abs(b.t - a.b - 12) < 1, `${at}: 위아래 사이 ${b.t - a.b}px(12px)`);
-      for (const l of m.links) assert.ok(Math.abs(l.cx - m.head.cx) < 2, `${at}: ${l.text} 가 가운데가 아님`);
-    }
-    await page.locator('#notice .crow-head').screenshot({ path: path.join(SHOTS, `notice-head-buttons-${width}.png`) });
-    assert.deepEqual(errors, [], at);
-    await context.close();
-  }
-  console.log(`  공지 머리 단추: ${seen.join(' · ')}`);
 });
 
 test('센터 구역 메뉴: 메뉴에 없는 구역(예약 #reserve)에 있으면 아무 칩도 강조하지 않고, 메뉴에 있는 구역으로 돌아오면 다시 강조(방문자 점검 2026-12-19 다8)', async () => {

@@ -6,7 +6,7 @@ import CenterSubPage from './CenterSubPage.astro';
 import PostList from '../posts/PostList.astro';
 import { centerCountWord, getCenters, type Center } from '../../lib/centers';
 import { POST_TYPE_LABEL, STORY_CATEGORIES } from '../../lib/posts';
-import { builtIds, builtList } from '../../lib/posts-build';
+import { builtIds } from '../../lib/posts-build';
 import type { Scope } from '../../lib/posts-data';
 
 interface Props {
@@ -16,7 +16,6 @@ interface Props {
 
 const { center, type } = Astro.props;
 const scope: Scope = type === 'story' ? { type, centerId: center.id } : { type, centerId: center.id, withHub: true };
-const initial = await builtList(scope);
 const built = await builtIds();
 const label = POST_TYPE_LABEL[type];
 const centerCount = (await getCenters()).length;
@@ -35,7 +34,6 @@ const description =
 >
   <PostList
     scope={scope}
-    initial={initial}
     built={built}
     notice={type === 'notice'}
     label={label}

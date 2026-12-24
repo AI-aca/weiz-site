@@ -1,12 +1,13 @@
 ---
 /**
- * 설명회 상세(docs/04 6절).
- * - event 를 주면(빌드 때 만든 /events/{id}/) 내용을 HTML 로 그린다. 제목은 h1.
- * - event 가 없으면(/events/?id=…) 숨겨 두었다가 주소의 id 로 브라우저 조회해 채운다. 제목은 h2.
+ * 안내 글이 없는 일정의 상세(docs/04 6절). 안내 글이 있으면 글 화면과 같은 부품(posts/PostArticle.astro)으로 그린다 — 일정 상자 바로 아래에
+ * 안내 글이 이어지고, 같은 내용이 두 화면에 따로 있지 않게(원장님 지시 2026-12-24, "안내 글 보기 →" 링크는 없앰).
+ * - event 를 주면(빌드 때 만든 /events/{id}/ · /{센터}/notices/event/{id}/) 내용을 HTML 로 그린다. 제목은 h1.
+ * - event 가 없으면(/events/?id=… · /{센터}/notices/event/?id=…) 숨겨 두었다가 주소의 id 로 브라우저 조회해 채운다. 안내 글이 있으면 그 글 화면으로 옮긴다.
+ * - center: 센터 화면에 그리면 그 센터 id — [목록으로] · "다른 일정" 링크가 그 센터 공지사항으로 가고, 다른 센터 일정은 없는 일정으로 본다.
  * 비어 있는 칸(장소·대상·내용)은 지어내지 않고 줄을 뺀다. 정원은 보이지 않는다(원장님 결정 2026-12-07).
  * 상태(신청 받는 중 · 신청 마감 · 끝난 행사)는 src/lib/post-event.ts 로 판정하고, 정적 페이지도 브라우저에서 일정을 다시 읽어
  * 지금 시각으로 다시 판정한다(빌드 뒤 마감 · 지남이 다음 빌드까지 남지 않게). 신청 받는 중일 때만 참석 예약 버튼을 보인다.
- * 안내 글(설명회·간담회 틀 글)이 있으면 "안내 글 보기" 링크(정적은 빌드 때, 조회 모드는 브라우저가 찾는다).
  * 일정 정보(종류 꼬리표 · 신청 상태 · 일시 · 장소 · 대상 · 재원생 안내 · [참석 예약] · 마감 · 끝남 안내)는 글 안 일정 상자와 같은 부품
  * (lib/post-event.ts eventBoxNode · posts/event-box.css — 화면 통일 점검 2026-12-19 가2: 상세 쪽은 흰 표, 글 안은 남색 상자로 달랐다).
  */
@@ -14,22 +15,25 @@ import '../posts/event-box.css';
 import CopyLink from '../posts/CopyLink.astro';
 import type { Center } from '../../lib/centers';
 import { DETAIL_MSG, eventOwnerLabel, type EventRow } from './hub-data';
-import { EVENT_KIND_LABEL, eventState } from '../../lib/post-event';
+import { eventState } from '../../lib/post-event';
 import { eventBoxNode, evHtml } from '../../lib/post-event-box';
 
 interface Props {
   centers: readonly Pick<Center, 'id' | 'name'>[];
   event?: EventRow;
-  /** 안내 글 주소(빌드 때 찾은 것). 없으면 링크를 숨긴다 */
-  noticeHref?: string | null;
+  /** 센터 화면이면 그 센터 id */
+  center?: string | null;
 }
 
-const { centers, event, noticeHref = null } = Astro.props;
+const { centers, event, center = null } = Astro.props;
 const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
-const Heading = event ? 'h1' : 'h2';
+// 통합 /events/ 의 조회 모드만 h2(쪽 제목 h1 이 따로 있음)
+const Heading = event || center ? 'h1' : 'h2';
+/** 센터 화면에서 통합 일정은 "공통"(카드와 같은 말 — posts/meta.ts cardFlags) */
+const owner = event ? (center && !event.center_id ? '공통' : eventOwnerLabel(event.center_id, names)) : '';
 
 const state = event ? eventState(event, Date.now()) : 'open';
-const boxHtml = event ? evHtml(eventBoxNode(event, state, true)) : '';
+const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
 ---
 
 <article
@@ -41,17 +45,16 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true)) : '';
   data-names={JSON.stringify(names)}
   data-event-id={event?.id}
   data-event={event ? JSON.stringify(event) : undefined}
+  data-ev-center={center ?? undefined}
   hidden={!event}
 >
   <div data-found hidden={!event}>
-    <p class="detail__owner" data-f="owner">{event ? `${eventOwnerLabel(event.center_id, names)} · ${EVENT_KIND_LABEL[event.kind]}` : ''}</p>
+    {/* 어느 센터 일정인지 — 글 화면의 알약(posts/PostArticle.astro .post__owner)과 같은 꼴 */}
+    <p class="detail__meta"><span class="detail__owner" data-f="owner" data-owner>{owner}</span></p>
     <Heading id="event-title" class="detail__title" data-f="title">{event?.title ?? '설명회'}</Heading>
     {/* 일정 상자: 빌드 때 그리고(정적), 브라우저가 지금 시각으로 다시 그린다(redrawEventBox) — 조회 모드는 브라우저가 처음 그린다 */}
     <div class="detail__box ev-box-host" data-ev-host data-ev-list set:html={boxHtml} />
     <p class="detail__body" data-f="body" hidden={!event?.body}>{event?.body ?? ''}</p>
-    <p class="detail__notice" data-notice hidden={!noticeHref}>
-      <a href={noticeHref ?? '/events/'} data-notice-link>안내 글 보기 <span aria-hidden="true">→</span></a>
-    </p>
     {/* [링크 복사](운영 점검 Item 166) — 찾은 일정에만(못 찾음 · 불러오는 중에는 이 묶음째 숨음) */}
     <CopyLink id="event-copy" />
   </div>
@@ -64,13 +67,13 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true)) : '';
 
   {/* 글 화면 아래 [목록으로](posts/PostArticle.astro .post__back)와 같은 모양 · 글자(방문자 화면 점검 2026-12-17 N3) */}
   <p class="detail__back">
-    <a href="/events/">목록으로</a>
+    <a href={center ? `/${center}/notices/` : '/events/'}>목록으로</a>
   </p>
 </article>
 
 <script>
   import { DETAIL_MSG, eventOwnerLabel, eventShown, fetchEvent, toEvent, type EventRow } from './hub-data';
-  import { EVENT_KIND_LABEL, eventState } from '../../lib/post-event';
+  import { eventState } from '../../lib/post-event';
   import { markEventBoxGone, redrawEventBox } from '../../lib/post-event-box';
   import { afterFirstScreen } from '../../lib/lazy-data';
   import { fetchEventPost } from '../../lib/posts-data';
@@ -96,17 +99,24 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true)) : '';
       root.hidden = false;
       q('[data-loading]').hidden = false;
 
-      void fetchEvent(id).then((loaded) => {
+      const center = root.dataset.evCenter || null;
+      void Promise.all([fetchEvent(id), fetchEventPost(id)]).then(([loaded, post]) => {
+        // 안내 글이 있으면 그 글 화면 하나로 모은다(일정 상자 + 안내 글). 대체 주소(…/view/?no=)로 보내면 정적 글이 있을 때 그 주소로 옮긴다
+        const mine = (centerId: string | null) => eventShown(centerId, names) && (!center || !centerId || centerId === center);
+        if (loaded.ok && loaded.data && mine(loaded.data.center_id) && post.ok && post.data) {
+          location.replace(postHref(post.data, new Set()));
+          return;
+        }
         q('[data-loading]').hidden = true;
         // 감춘 센터의 일정은 없는 일정처럼 안내한다(hub-data.ts eventShown)
-        const event = loaded.ok && loaded.data && eventShown(loaded.data.center_id, names) ? loaded.data : null;
+        const event = loaded.ok && loaded.data && mine(loaded.data.center_id) ? loaded.data : null;
         if (!event) {
           // 네트워크 · 서버 오류와 "없음"을 구분해 알린다(채점 stage5 다음 재작업 6)
           q('[data-missing-text]').textContent = loaded.ok ? DETAIL_MSG.notFound : DETAIL_MSG[loaded.reason];
           q('[data-missing]').hidden = false;
           return;
         }
-        set('owner', `${eventOwnerLabel(event.center_id, names)} · ${EVENT_KIND_LABEL[event.kind]}`);
+        set('owner', center && !event.center_id ? '공통' : eventOwnerLabel(event.center_id, names));
         set('title', event.title);
         set('body', event.body);
         q('[data-f="body"]').hidden = !event.body;
@@ -114,12 +124,6 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true)) : '';
 
         document.title = `${event.title} | ${document.title}`;
         q('[data-found]').hidden = false;
-        // 안내 글 링크: 대체 주소(…/view/?no=)로 보낸다. 정적 글이 있으면 그 페이지가 정적 주소로 옮긴다.
-        void fetchEventPost(event.id).then((loaded) => {
-          if (!loaded.ok || !loaded.data) return;
-          q<HTMLAnchorElement>('[data-notice-link]').href = postHref(loaded.data, new Set());
-          q('[data-notice]').hidden = false;
-        });
       });
     } else if (root.dataset.mode === 'static' && root.dataset.eventId) {
       // 정적 상세: 첫 화면 뒤(supabase 조각이 LCP 를 늦추지 않게) 일정을 다시 읽어 지금 시각으로 다시 판정한다.
@@ -157,19 +161,26 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true)) : '';
     padding-bottom: var(--section-y);
   }
 
-  .detail__owner,
-  .detail__body,
-  .detail__notice a {
+  .detail__body {
     font-family: 'WEIZ Post Text', var(--f-body);
   }
 
+  .detail__meta {
+    font-size: 14px;
+  }
+
   .detail__owner {
-    font-size: 13px;
-    color: var(--c-accent);
+    display: inline-block;
+    padding: 0 12px;
+    border-radius: var(--radius-pill);
+    background: var(--c-navy-cell);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--c-on-dark);
   }
 
   .detail__title {
-    margin-top: 6px;
+    margin-top: 8px;
     /* 다른 화면 h1(.h-section)과 같은 700 · -0.03em · 1.3(채점 #138 R2). 제목 글꼴 조각이 Pretendard Bold(700)라 새 글꼴 파일이 필요 없다 */
     font-family: 'WEIZ Post Title', var(--f-display);
     font-weight: 700;
@@ -190,15 +201,6 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true)) : '';
     .detail__title {
       font-size: 38px;
     }
-  }
-
-  .detail__notice a {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: var(--tap);
-    margin-top: 16px;
-    font-size: 15px;
   }
 
   /* 일정 상자(posts/event-box.css): 글 안 상자와 같은 폭(본문 칸 720px) · 제목 아래 간격 */

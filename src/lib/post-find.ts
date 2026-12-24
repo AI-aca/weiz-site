@@ -11,7 +11,7 @@
 import type { CardTablePreview, StoryFace } from './card-table.ts';
 import { admissionTable, storyFace } from './card-table.ts';
 import type { PostEvent } from './post-event.ts';
-import { cardLabel, noticeKind, type Post, type PostSummary, type PostType } from './posts.ts';
+import { cardLabel, inNoticeKind, noticeKind, type PostSummary, type PostType } from './posts.ts';
 import type { Scope } from './posts-data.ts';
 
 /** 찾는 말 최대 글자 수 */
@@ -21,6 +21,8 @@ export const FIND_MAX = 40;
 export type FindEntry = Pick<PostSummary, 'id' | 'type' | 'center_id' | 'category' | 'title' | 'summary' | 'cover_url' | 'pinned' | 'published_at'> & {
   template: PostSummary['template'];
   event_id: string | null;
+  /** 안내 글 없는 일정 카드의 주소(event-cards.ts) */
+  href?: string;
   /** 소식지의 달(카드 사진 위 글자 — 소식지에만) */
   newsletter_month?: string | null;
   /** 센터 이야기 카드 그림 칸(card-table.ts storyFace 결과) */
@@ -41,7 +43,7 @@ export function findIndexPath(scope: Pick<Scope, 'type' | 'centerId'>): string {
 }
 
 /** 빌드: 글 한 개 → 찾기 파일 한 줄(본문 · 글 안 사진 목록 · 틀 자료 · 상태 · 수정 시각은 넣지 않는다) */
-export function toFindEntry(p: Post, ev: PostEvent | null): FindEntry {
+export function toFindEntry(p: PostSummary, ev: PostEvent | null): FindEntry {
   const e: FindEntry = {
     id: p.id,
     type: p.type,
@@ -59,6 +61,7 @@ export function toFindEntry(p: Post, ev: PostEvent | null): FindEntry {
   if (p.type === 'admission') e.table = admissionTable(p);
   if (p.newsletter_month) e.newsletter_month = p.newsletter_month;
   if (ev) e.ev = ev;
+  if (p.href) e.href = p.href;
   return e;
 }
 
@@ -86,7 +89,7 @@ export function matchesQuery(text: string, q: string): boolean {
 /** 분류(센터 이야기 · 입시정보) · 공지 종류 칩과 함께 거르기 — PostList.astro keepCategory 와 같은 판정 */
 export function inFilter(e: Pick<FindEntry, 'category' | 'template' | 'ev'>, category: string | null, kind: string | null): boolean {
   if (category && e.category !== category) return false;
-  if (kind && noticeKind(e, e.ev?.kind ?? null) !== kind) return false;
+  if (kind && !inNoticeKind(noticeKind(e, e.ev?.kind ?? null), kind)) return false;
   return true;
 }
 

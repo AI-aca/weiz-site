@@ -120,7 +120,8 @@ test('화면 연결: 글 화면(정적 · 대체 주소) · 바로 보기 창은
   assert.match(article, /if \(preview\) return;\n\s*\/\/[^\n]*\n\s*countView\(post\.id\);/, '대체 주소: 미리보기가 끝난 뒤에만');
   assert.match(article, /\[data-mode="static"\]\[data-post-id\]'\);\n\s*if \(staticPost\) countView\(Number\(staticPost\.dataset\.postId\)\);/, '정적 글');
   const modal = src('src/components/posts/modal.ts');
-  assert.match(modal, /ui\.body\.replaceChildren\(article\);[\s\S]{0,200}if \(kind === 'post'\) recordPostView\(Number\(article\.dataset\.postId\)\);/, '바로 보기 창: 글을 넣은 뒤');
+  assert.match(modal, /ui\.body\.replaceChildren\(article\);[\s\S]{0,200}if \(!detail\) recordPostView\(Number\(article\.dataset\.postId\)\);/, '바로 보기 창: 글을 넣은 뒤(안내 글 없는 일정은 글이 아니라 세지 않음)');
+  assert.match(modal, /const detail = article\.hasAttribute\('data-event-detail'\);/, '안내 글 없는 일정 판정');
   assert.doesNotMatch(modal.slice(modal.indexOf('function load('), modal.indexOf('function load(') + 1500), /recordPostView/, '미리 받기(load)에서 셈');
   const posts = src('src/lib/admin/screens/posts.ts');
   // 묶음 ER: 같은 자리에서 수정 요청(readEditRequests)도 함께 읽는다

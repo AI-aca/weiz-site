@@ -25,14 +25,17 @@ test('설명회 거절: 글 안 창은 예약 화면과 첫 문장(까닭)이 �
   assert.equal(eventRejectInPost('신청 기간이 끝난 설명회입니다.'), '고른 설명회·간담회·행사는 신청 기간이 끝났습니다. 다른 일정은 설명회·간담회·행사 일정 보기 →에서 확인해 주세요.');
 });
 
-test('창 끝말은 화면에 있는 이름(설명회·간담회·행사 일정 보기 →)을 가리키고 창은 그 글자를 링크로 그린다 — "설명회 목록" 없음(화면 통일 점검 1219 가3)', () => {
+test('창 끝말은 화면에 있는 이름(설명회·간담회·행사 일정 보기 → · 센터 화면이면 공지사항 전체 보기 →)을 가리키고 창은 그 글자를 링크로 그린다 — "설명회 목록" 없음(화면 통일 점검 1219 가3)', () => {
   assert.equal(POST_REJECT_LINK_TEXT, '설명회·간담회·행사 일정 보기 →');
   assert.ok(POST_REJECT_TAIL.includes(POST_REJECT_LINK_TEXT));
   for (const { db } of EVENT_REJECT_TEXT) assert.doesNotMatch(eventRejectInPost(db) ?? '', /설명회 목록/, db);
   // 마감 까닭은 다섯 곳 모두 같은 첫 문장
   assert.ok(eventRejectInPost('신청이 마감된 설명회입니다.')?.startsWith('고른 설명회·간담회·행사는 신청이 마감되었습니다.'));
   assert.ok(eventRejectText('신청이 마감된 설명회입니다.')?.startsWith('고른 설명회·간담회·행사는 신청이 마감되었습니다.'));
-  assert.match(src('components/posts/reserve.ts'), /make\('a', \{ href: eventsListHref\(/);
+  // 링크 주소 · 글자는 창을 연 화면의 센터로 고른다(센터 화면이면 그 센터 공지사항 — 원장님 결정 2026-12-24)
+  const post = src('components/posts/reserve.ts');
+  assert.match(post, /const others = eventsListLink\(centerIds\.includes\(pageCenter\) \? pageCenter : null\);/);
+  assert.match(post, /make\('a', \{ href: others\.href \}, `\$\{others\.label\} →`\)/);
 });
 
 test('정원이 차서 막 닫힘 · 모르는 거절: 두 곳이 같은 함수(같은 글 · 같은 null)', () => {

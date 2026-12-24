@@ -36,14 +36,18 @@ interface Props {
   builtHere: readonly number[];
   prev?: PostSummary | null;
   next?: PostSummary | null;
+  /** 통합 일정 화면(/events/{id}/)에서 어느 센터 일정인지 — 제목 위 알약 */
+  owner?: string | null;
+  /** 이 화면의 센터(마감 · 끝난 일정의 "다른 일정" 링크 — post-event.ts eventsListLink). 통합 일정 화면은 null */
+  evCenter?: string | null;
 }
 
-const { post, scope, centerName, backHref, reserveHref, built, builtHere, prev = null, next = null } = Astro.props;
+const { post, scope, centerName, backHref, reserveHref, built, builtHere, prev = null, next = null, owner = null, evCenter = scope.centerId } = Astro.props;
 const builtSet = new Set(built);
 const isEventNotice = post?.template === 'event_notice' && Boolean(post.event_id);
 const event = isEventNotice && post ? await builtPostEvent(post) : null;
 const now = Date.now();
-const html = post ? postToHtml({ ...post, event }, { reserveHref, centerName, now }) : { body: '', gallery: '', tail: '', cta: false };
+const html = post ? postToHtml({ ...post, event }, { reserveHref, centerName, evCenter, now }) : { body: '', gallery: '', tail: '', cta: false };
 const ended = event ? eventState(event, now) === 'past' : false;
 // 분류 자리: 카드와 같은 종류 표시(공지사항은 공지 종류 — 설명회 · 간담회 · 행사는 짝 일정 종류, posts.ts cardLabel)
 const category = post ? cardLabel(post, event?.kind ?? null) : null;
@@ -76,10 +80,12 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
   data-reserve-href={reserveHref}
   data-event-id={isEventNotice ? post?.event_id : undefined}
   data-event={event ? JSON.stringify(event) : undefined}
+  data-ev-center={evCenter ?? undefined}
   aria-busy={post ? undefined : 'true'}
 >
   <header class="post__head">
     <p class="post__meta">
+      {owner && <span class="post__owner" data-owner>{owner}</span>}
       <span class="post__category" data-f="category" hidden={!category}>{category}</span>
       <time datetime={post?.published_at ?? undefined} data-f="date">{formatPostDate(post?.published_at)}</time>
       <span class="post__ended" data-f="ended" hidden={!ended}>{ENDED_TAG}</span>
@@ -310,7 +316,7 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
       fimg.src = set.src;
       fimg.loading = 'eager';
     }
-    const drawn = renderPost(f('body'), f('gallery'), { ...post, event }, { reserveHref: root.dataset.reserveHref ?? '/reserve/', centerName, now: Date.now() }, f('tail'));
+    const drawn = renderPost(f('body'), f('gallery'), { ...post, event }, { reserveHref: root.dataset.reserveHref ?? '/reserve/', centerName, evCenter: root.dataset.evCenter || null, now: Date.now() }, f('tail'));
     if (isEventNotice) root.dataset.evReady = '1';
 
     const list = f('file-list');
@@ -413,6 +419,15 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
     border-radius: var(--radius-pill);
     background: var(--c-navy-cell);
     font-weight: 500;
+    color: var(--c-on-dark);
+  }
+
+  .post__owner {
+    padding: 0 12px;
+    border-radius: var(--radius-pill);
+    background: var(--c-navy-cell);
+    font-size: 15px;
+    font-weight: 700;
     color: var(--c-on-dark);
   }
 

@@ -92,13 +92,13 @@ const listId = `center-switch-${center.id}`;
   // 앞 화면 주소(referrer)를 보내지 않아도 입시정보 화면의 "← {센터}로 돌아가기" 줄 · 예약이 이어지게(원장님 결정 2026-12-18).
   // 읽는 쪽 · 규칙: src/components/hub/from-center.ts FROM_CENTER_HINT_KEY(영역끼리 import 하지 않아 열쇠 글자를 같이 적음).
   // 새 탭 · 수정 키 누름은 적지 않는다(새 탭은 탭 기억이 따로라 잇지 않음).
-  // 센터 화면 안 "이 센터 일정 목록 · 합격 실적"(/events/?center= · /results/?center={센터}) 링크도 같은 기록을 적는다 — 앱 안 브라우저에서
+  // 센터 화면 안 "이 센터 합격 실적"(/results/?center={센터}) 링크도 같은 기록을 적는다 — 앱 안 브라우저에서
   // 그 화면의 돌아가기 줄(1223b L7). 그쪽은 주소의 center 값이 기록과 같을 때만 줄을 그린다(FromCenterBack carryParam).
   const listCenter = (a: HTMLAnchorElement): string | null => {
     try {
       const url = new URL(a.href, location.href);
       const id = url.searchParams.get('center');
-      return url.origin === location.origin && (url.pathname === '/events/' || url.pathname === '/results/') && id && /^[a-z]{1,20}$/.test(id) ? id : null;
+      return url.origin === location.origin && url.pathname === '/results/' && id && /^[a-z]{1,20}$/.test(id) ? id : null;
     } catch {
       return null;
     }
