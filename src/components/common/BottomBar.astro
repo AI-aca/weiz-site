@@ -3,7 +3,7 @@
  * 모바일 하단 고정 바(docs/03, docs/04 10절, docs/05 10절). 1024px 이상에서는 숨긴다.
  * 2칸이다. 카카오톡 상담은 쓰지 않는다(원장 결정 2026-12-12).
  * - variant="center": [전화] tel: · [예약하기]
- * - variant="hub": [센터 전화]는 5개 센터 목록 창을 연다 · [예약하기]
+ * - variant="hub": [센터 전화]는 5개 센터 목록 창을 연다 · [예약하기]. 한 센터의 일정을 보이는 화면(callCenter)이면 목록 대신 그 센터로 바로 거는 [전화]
  * 신청 받는 일정의 화면(event)이면 오른쪽 칸이 [참석 예약]이고 글 안 단추와 같은 창을 연다(PostModal data-reserve-modal, 구조 점검 2026-12-24 6번 —
  * 설명회를 보고 [예약하기]를 누르면 진단 테스트로 열렸다). 마감 · 끝남이면 [예약하기]. 브라우저가 지금 시각으로 다시 맞춘다(lib/post-event-box.ts syncEventBar).
  * 전화 값이 DB에 없으면 링크 대신 [자리표시]를 보여 준다.
@@ -15,7 +15,7 @@ import { eventReserveHref, eventState, RESERVE_LABEL, type PostEvent } from '../
 type BarCenter = Pick<Center, 'id' | 'name' | 'phone'>;
 
 type Props = (
-  | { variant: 'hub'; centers: readonly BarCenter[]; reserveHref?: string }
+  | { variant: 'hub'; centers: readonly BarCenter[]; reserveHref?: string; callCenter?: BarCenter | null }
   | { variant: 'center'; center: BarCenter; reserveHref?: string }
 ) & {
   /** 이 화면이 보이는 일정(글에 이어진 일정 · 일정 하나 화면) */
@@ -23,6 +23,8 @@ type Props = (
 };
 
 const props = Astro.props;
+/** 바로 걸 센터. 없으면 센터 목록 창 */
+const call = props.variant === 'center' ? props.center : (props.callCenter ?? null);
 const reserveHref = props.reserveHref ?? '#reserve';
 const attend = props.event && eventState(props.event, Date.now()) === 'open' ? eventReserveHref(props.event) : null;
 
@@ -33,14 +35,14 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
 <div class="bottom-bar" data-bottom-bar>
   <nav class="bottom-bar__inner" aria-label="빠른 연락">
     {
-      props.variant === 'center' ? (
-        props.center.phone ? (
-          <a class="bottom-bar__item" href={telHref(props.center.phone)}>
+      call ? (
+        call.phone ? (
+          <a class="bottom-bar__item" href={telHref(call.phone)}>
             전화
           </a>
         ) : (
           <span class="bottom-bar__item bottom-bar__item--empty">
-            전화<span class="sr-only">[{props.center.name} 전화번호]</span>
+            전화<span class="sr-only">[{call.name} 전화번호]</span>
           </span>
         )
       ) : (
@@ -54,7 +56,7 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
 </div>
 
 {
-  props.variant === 'hub' && (
+  props.variant === 'hub' && !call && (
     <dialog id="bottom-sheet-call" class="sheet" aria-labelledby="bottom-sheet-call-title">
       <div class="sheet__head">
         <h2 id="bottom-sheet-call-title">센터 전화</h2>

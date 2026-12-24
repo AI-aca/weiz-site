@@ -201,6 +201,10 @@ const filterCenters = variant === 'page' ? centers : [];
   <template data-tpl-list>
     <ul class="events__list"></ul>
   </template>
+  <template data-tpl-others>
+    <h3 class="events__others-title" data-others-title>다른 센터 일정</h3>
+    <ul class="events__list" data-others></ul>
+  </template>
   <template data-tpl-item>
     <li class="events__card">
       <a class="events__item">
@@ -310,15 +314,10 @@ const filterCenters = variant === 'page' ? centers : [];
       /** 고른 센터 일정이 0건일 때 그 아래 "다른 센터 일정"(작은 머리 h3 + 카드 목록). 카드가 없으면 아무것도 넣지 않는다 */
       const others = (cards: readonly HTMLElement[]): HTMLElement[] => {
         if (cards.length === 0) return [];
-        const h = document.createElement('h3');
-        h.className = 'events__others-title';
-        h.dataset.othersTitle = '';
-        h.textContent = '다른 센터 일정';
-        const ul = document.createElement('ul');
-        ul.className = 'events__list';
-        ul.dataset.others = '';
-        ul.append(...cards);
-        return [h, ul];
+        // 틀(template)에서 떼어 온다 — 브라우저에서 새로 만든 요소에는 이 파일의 모양이 붙지 않는다(간격 0 · 1280 한 칸, 걷기 2026-12-25 1번)
+        const made = fillTemplate(tpl('others'), {});
+        made.querySelector('ul')!.append(...cards);
+        return [...made.children] as HTMLElement[];
       };
 
       // ── /events/ 센터별 골라 보기: ?only= (모르는 값이면 전체) ──

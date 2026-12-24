@@ -8,7 +8,7 @@ import type { SeoExtra } from '../components/seo/schema';
 import SiteHeader from '../components/common/SiteHeader.astro';
 import Footer from '../components/common/Footer.astro';
 import BottomBar from '../components/common/BottomBar.astro';
-import { getCenters } from '../lib/centers';
+import { getCenters, type Center } from '../lib/centers';
 import type { PostEvent } from '../lib/post-event';
 
 interface Props {
@@ -19,9 +19,11 @@ interface Props {
   seo?: SeoExtra;
   /** 이 화면이 보이는 일정(통합 일정) — 신청 받는 중이면 아래 고정 단추가 [참석 예약] */
   event?: PostEvent | null;
+  /** 한 센터의 일정 화면이면 그 센터 — 아래 고정 막대의 전화가 목록 대신 그 센터로 바로 걸린다 */
+  callCenter?: Center | null;
 }
 
-const { title, description, reserveHref = '/reserve/', seo, event } = Astro.props;
+const { title, description, reserveHref = '/reserve/', seo, event, callCenter } = Astro.props;
 const centers = await getCenters();
 ---
 
@@ -32,7 +34,7 @@ const centers = await getCenters();
     <slot />
   </main>
   <Footer variant="hub" centers={centers} />
-  <BottomBar variant="hub" centers={centers} reserveHref={reserveHref} event={event} />
+  <BottomBar variant="hub" centers={centers} reserveHref={reserveHref} event={event} callCenter={callCenter} />
 </Base>
 
 <script>
