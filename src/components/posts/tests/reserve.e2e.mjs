@@ -22,7 +22,8 @@ import { axDescription } from '../../../../scripts/lib/ax-description.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_BARE, EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_HOURS_MON_CLOSED, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
-import { inspectFormGaps, waitAnimations } from '../../../../scripts/verify.mjs';
+import { inspectFormGaps } from '../../../../scripts/verify.mjs';
+import { settleMotion } from '../../../../scripts/lib/settled.mjs';
 import { RECENT_SUBMIT_KEY, submitKey } from '../../../lib/booking-more.ts';
 import { installFillHold, pressEarly, releaseFill } from './fill-hold.mjs';
 import { parseReserveShard, shardTests } from './reserve-shard.mjs';
@@ -151,13 +152,13 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
 
 async function axe(page, label) {
   // 창이 열리는 움직임(투명도) 중에 재면 글자 대비가 낮게 잡힌다(채점 #113 막음 2) — 움직임이 끝난 뒤 잰다
-  await page.evaluate(waitAnimations, 5000);
+  await settleMotion(page);
   const result = await new AxeBuilder({ page }).analyze();
   assert.deepEqual(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`), [], `${label}: axe 위반`);
 }
 
 async function shot(page, file, fullPage = false) {
-  await page.evaluate(waitAnimations, 5000);
+  await settleMotion(page);
   await page.screenshot({ path: path.join(SHOTS, file), fullPage });
 }
 

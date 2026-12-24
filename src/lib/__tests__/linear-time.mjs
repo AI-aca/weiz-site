@@ -13,9 +13,7 @@
 
 const realClock = () => performance.now();
 
-/** 글 검사 시험의 budget: 10만 자(tone 5만 자) 검사가 글자 5만 자 스무 번 훑기의 이만큼 안. 이 PC 에서 5 ~ 11배(2026-12-24) */
-export const BUDGET = 60;
-
+const RULER = 'a가'.repeat(25000);
 /** 글자를 한 번 훑는 일을 여러 번 — 이 실행기가 지금 얼마나 빠른지의 자(코드가 바뀌어도 같은 일) */
 const sink = { h: 0 };
 function scan(text) {
@@ -39,11 +37,10 @@ export function measureGrowth(fn, make, opts = {}) {
   };
   const a = make(n);
   const b = make(n * 4);
-  const ruler = 'a가'.repeat(25000);
   // JIT 컴파일 · 낱말 판정 담아 두기를 잰 시간에서 뺀다
   fn(a);
   fn(b);
-  if (budget < Infinity) scan(ruler);
+  if (budget < Infinity) scan(RULER);
   let small = Infinity;
   let big = Infinity;
   let ref = Infinity;
@@ -52,7 +49,7 @@ export function measureGrowth(fn, make, opts = {}) {
     for (let i = 0; i < reps; i++) {
       small = Math.min(small, once(fn, a));
       big = Math.min(big, once(fn, b));
-      if (budget < Infinity) ref = Math.min(ref, once(scan, ruler));
+      if (budget < Infinity) ref = Math.min(ref, once(scan, RULER));
     }
     // 아주 빠른 함수는 비가 잡음이라 바닥값으로 나눈다
     const ratio = big / Math.max(small, floorMs);
@@ -70,13 +67,16 @@ export function measureGrowth(fn, make, opts = {}) {
  * 번갈아 재고 가장 빠른 값을 이어서 모은다(measureGrowth 와 같음).
  * @param {() => unknown} base
  * @param {() => unknown} run
- * @param {{ maxRatio: number, reps?: number, rounds?: number, floorMs?: number }} opts
- * @returns {Promise<{ ok: boolean, ratio: number, why: string }>}
+ * @param {{ maxRatio: number, reps?: number, rounds?: number, floorMs?: number, budget?: number }} opts budget: measureGrowth 와 같음 —
+ *   base 와 run 이 같은 코드라 함께 느려지면 비로는 안 보이므로, 바깥 기준(글자 훑기)의 몇 배 안인지도 본다
+ * @returns {Promise<{ ok: boolean, ratio: number, cost: number, why: string }>}
  */
-export async function compareTime(base, run, { maxRatio, reps = 2, rounds = 4, floorMs = 1 }) {
+export async function compareTime(base, run, { maxRatio, reps = 2, rounds = 4, floorMs = 1, budget = Infinity }) {
   let a = Infinity;
   let b = Infinity;
-  let last = { ok: false, ratio: Infinity, why: '' };
+  let ref = Infinity;
+  let last = { ok: false, ratio: Infinity, cost: Infinity, why: '' };
+  if (budget < Infinity) scan(RULER);
   // JIT 컴파일을 잰 시간에서 뺀다(먼저 도는 base 만 늦게 재지면 비가 작아 보인다)
   await base();
   await run();
@@ -88,9 +88,15 @@ export async function compareTime(base, run, { maxRatio, reps = 2, rounds = 4, f
       s = performance.now();
       await run();
       b = Math.min(b, performance.now() - s);
+      if (budget < Infinity) {
+        s = performance.now();
+        scan(RULER);
+        ref = Math.min(ref, performance.now() - s);
+      }
     }
     const ratio = b / Math.max(a, floorMs);
-    last = { ok: ratio < maxRatio, ratio, why: `기준 ${a.toFixed(1)}ms · 잰 것 ${b.toFixed(1)}ms · 비 ${ratio.toFixed(2)}(기준 ${maxRatio} 미만)` };
+    const cost = budget < Infinity ? b / ref : 0;
+    last = { ok: ratio < maxRatio && cost < budget, ratio, cost, why: `기준 ${a.toFixed(1)}ms · 잰 것 ${b.toFixed(1)}ms · 비 ${ratio.toFixed(2)}(기준 ${maxRatio} 미만)${budget < Infinity ? ` · 훑기의 ${cost.toFixed(1)}배(기준 ${budget} 미만)` : ''}` };
     if (last.ok) return last;
   }
   return last;

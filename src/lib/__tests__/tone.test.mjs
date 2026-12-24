@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as tone from '../tone.ts';
-import { BUDGET, measureGrowth } from './linear-time.mjs';
+import { measureGrowth } from './linear-time.mjs';
 import { aiTextCheck } from '../ai-guard.ts';
 
 const {
@@ -495,9 +495,10 @@ test('숨은 글자: stripToneHidden 이 지우는 글자 = ai-guard 가 "보이
 // ── 성능(최악 입력) ─────────────────────────────────────
 
 // "0.1초 안" 같은 절대 시간은 느린 실행기에서 뜻이 달라진다 → 글 길이 비(선형) + 같은 실행에서 잰 글자 훑기의 배수(linear-time.mjs)
-const growth = (fn, make, n) => measureGrowth(fn, make, { n, reps: 2, budget: BUDGET });
+// 훑기의 배수: 이 PC 에서 가장 비싼 글이 2.4(2026-12-24). 여덟 배 느려지면 떨어진다(PR 362 채점)
+const growth = (fn, make, n) => measureGrowth(fn, make, { n, reps: 2, budget: 6 });
 
-test('성능: 최악 입력 50,000자(같은 걸림 수천 번 · 마침표 없음 · 한 글자 반복 · 공백만)에서 toneCheck · findExaggeration · formatKoDate 가 글 길이에 선형', () => {
+test('성능: 최악 입력 50,000자(같은 걸림 수천 번 · 마침표 없음 · 한 글자 반복 · 공백만)에서 toneCheck · findExaggeration · formatKoDate 가 글 길이에 선형', (t) => {
   const rep = (u, N) => u.repeat(Math.ceil(N / u.length)).slice(0, N);
   const inputsOf = (N) => ({
     '100% 만 번': '100% '.repeat(N / 5),
@@ -535,6 +536,7 @@ test('성능: 최악 입력 50,000자(같은 걸림 수천 번 · 마침표 없�
   const ctx = { source: 'ai', centerNames: ['송도센터', '가짜센터'], recentClosings: ['끝 문장입니다.'] };
   toneCheck({ body: '워밍업 문장입니다.' }, AIC);
   const slow = [];
+  const top = {};
   const runs = {
     title: (s) => toneCheck({ title: s }, ctx),
     summary: (s) => toneCheck({ summary: s }, ctx),
@@ -546,8 +548,10 @@ test('성능: 최악 입력 50,000자(같은 걸림 수천 번 · 마침표 없�
     for (const [fn, run] of Object.entries(runs)) {
       const g = growth(run, (n) => inputsOf(n)[name], 12500);
       if (!g.ok) slow.push(`${name} · ${fn}: ${g.why}`);
+      if (!(top[fn]?.cost > g.cost)) top[fn] = { cost: g.cost, name };
     }
   }
+  t.diagnostic(`가장 비싼 글(훑기의 배수): ${Object.entries(top).map(([fn, x]) => `${fn} ${x.cost.toFixed(1)} ${x.name}`).join(' · ')}`);
   assert.deepEqual(slow, []);
 });
 

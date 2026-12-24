@@ -269,9 +269,14 @@ async function timed(b: Uint8Array, o: Parameters<typeof extractHwp>[1] = {}) {
   const r = await extractHwp(b, o);
   return { code: r.ok ? 'ok' : r.code, r };
 }
-/** "빠르게 멈춘다"를 절대 시간(1.5 ~ 3초) 대신 같은 실행에서 견준다: worse 를 읽는 시간이 base 의 maxRatio 배 안 */
-async function notSlower(base: Uint8Array, worse: Uint8Array, maxRatio: number, what: string) {
-  const r = await compareTime(() => extractHwp(base), () => extractHwp(worse), { maxRatio });
+/**
+ * "빠르게 멈춘다"를 절대 시간(1.5 ~ 3초) 대신 같은 실행에서 견준다: worse 를 읽는 시간이 base 의 maxRatio 배 안.
+ * 둘 다 같은 읽기 코드라 함께 느려지는 것은 비로 안 보인다 → budget: 글자 훑기(linear-time.mjs)의 몇 배 안인지도 본다(PR 362 채점).
+ * 이 PC 에서 잰 배수(2026-12-24): 표 0.5 ~ 2.2 · 레코드 7 ~ 25 · 폭탄 0 ~ 13 · 고리 0
+ */
+async function notSlower(base: Uint8Array, worse: Uint8Array, maxRatio: number, budget: number, what: string) {
+  const r = await compareTime(() => extractHwp(base), () => extractHwp(worse), { maxRatio, budget });
+  console.log(`${what}: ${r.why}`);
   assert.ok(r.ok, `${what}: ${r.why}`);
 }
 
@@ -289,14 +294,14 @@ test('표 격자 부풀리기: 칸 주소가 터무니없어도 격자는 실제
     const small = await timed(make(500));
     assert.equal(small.code, 'ok', name);
     // 칸 주소가 (0,0)인 같은 표와 견준다 — 주소만큼 격자를 만들면 수백 배
-    await notSlower(make(500, 0, 0), make(500), 4, `${name} 표 500개`);
+    await notSlower(make(500, 0, 0), make(500), 4, 10, `${name} 표 500개`);
     if (small.r.ok) {
       assert.equal(small.r.stats.tableCount, 500);
       assert.deepEqual(small.r.blocks[0], { type: 'table', rows: [['[가짜]']] }, '격자는 1×1');
     }
     const big = await timed(make(HWP_LIMITS.tables + 500));
     assert.equal(big.code, 'too_complex', name);
-    await notSlower(make(HWP_LIMITS.tables + 500, 0, 0), make(HWP_LIMITS.tables + 500), 4, `${name} 표 상한 넘음`);
+    await notSlower(make(HWP_LIMITS.tables + 500, 0, 0), make(HWP_LIMITS.tables + 500), 4, 10, `${name} 표 상한 넘음`);
   }
 });
 
@@ -344,7 +349,7 @@ test('레코드 홍수: 빈 레코드 수십만 개는 흘려 읽다 상한에�
     // 압축을 푸는 시간만 길이만큼 는다: 레코드가 네 배면 시간도 네 배쯤(제곱이면 열여섯 배)
     const more = flood((HWP_LIMITS.records + 100_000) * 4);
     assert.equal((await timed(more)).code, 'too_complex', `태그 ${tag}`);
-    await notSlower(over, more, 8, `태그 ${tag} 레코드 네 배`);
+    await notSlower(over, more, 8, 60, `태그 ${tag} 레코드 네 배`);
   }
 });
 
@@ -363,7 +368,7 @@ test('압축 폭탄: 풀면 20MB 를 넘는 본문은 용량 초과로 빠르게
     // 20MB 에서 멈추면 폭탄이 여섯 배(150MB)여도 걸리는 시간이 거의 같다
     const worse = bomb(150);
     assert.equal((await timed(worse)).code, 'too_large', name);
-    await notSlower(b, worse, 3, `${name} 폭탄 여섯 배`);
+    await notSlower(b, worse, 3, 40, `${name} 폭탄 여섯 배`);
   }
 });
 
@@ -381,6 +386,7 @@ test('OLE2 FAT 고리: 사슬이 자기 자신으로 돌아오면 손상으로 �
   v.setUint32(fatAt(s), start, true);
   const r = await timed(b);
   assert.equal(r.code, 'corrupt');
+  await notSlower(b, b, 4, 5, 'OLE2 고리');
 });
 
 test('.hwpx 칸 주소가 없으면 읽은 차례대로 · 병합 폭만큼 건너뛴다', async () => {

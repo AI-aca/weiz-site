@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AI_LIMITS, AI_LIMITS_FOR, aiTextCheck, CLASS_LOOK_LIMITS, maskInput, NAME_LISTS, personNames, personNameSuspects, principleOneHits, RULE_LABEL } from '../ai-guard.ts';
 import { LIVE_DRAFTS_2026_12_09 } from './ai-live-drafts.mjs';
-import { BUDGET, measureGrowth } from './linear-time.mjs';
+import { measureGrowth } from './linear-time.mjs';
 import { NAME_FORMS_MAIN } from './ai-name-main.mjs';
 import { NAME_FORMS_230 } from './ai-name-main-230.mjs';
 import { REVIEW_89_ROWS } from './ai-name-review-89.mjs';
@@ -743,11 +743,14 @@ test('성능 고침 같은 결과: 걸린 문장 찾개(sentenceFinder) 빠른 �
   assert.ok(calls > 18000, String(calls));
 });
 
-test('aiTextCheck · 성능: 마침표 없는 10만 자 · 걸림 수천~수만 건도 글 길이에 선형(2차 채점 새 문제 6 — 문장 찾기)', () => {
+test('aiTextCheck · 성능: 마침표 없는 10만 자 · 걸림 수천~수만 건도 글 길이에 선형(2차 채점 새 문제 6 — 문장 찾기)', (t) => {
+  // 훑기의 배수: 이 PC 4.5 ~ 11.8(2026-12-24). 다섯 배 느려지면 떨어진다(PR 362 채점)
+  const budget = 25;
   for (const unit of ['김가짜 학생 ', '김○가 ', '원장님김가짜 ', '학생 사고력을 ']) {
     // "0.2초 안"으로 보면 느린 실행기에서 떨어졌다(GitHub 490ms). 길이 비 + 같은 실행에서 잰 글자 훑기의 배수로 본다
     let r;
-    const g = measureGrowth((body) => (r = aiTextCheck({ title: '안내', summary: '요약입니다.', body })), repeatTo(unit), { n: 25000, reps: 3, budget: BUDGET });
+    const g = measureGrowth((body) => (r = aiTextCheck({ title: '안내', summary: '요약입니다.', body })), repeatTo(unit), { n: 25000, reps: 3, budget });
+    t.diagnostic(`${JSON.stringify(unit)} ${g.why}`);
     assert.ok(g.ok, `${JSON.stringify(unit)} aiTextCheck ${g.why} (걸림 ${r.hits.length})`);
     assert.ok(r.hits.every((h) => h.sentence.length <= 82), '문장은 80자 + 줄임표까지');
   }

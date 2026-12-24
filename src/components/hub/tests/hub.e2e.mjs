@@ -15,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, firefox, webkit } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
-import { waitAnimations } from '../../../../scripts/verify.mjs';
+import { settleMotion } from '../../../../scripts/lib/settled.mjs';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
 import { EV_HUB, EV_OPEN, FAKE_RESULT_ENTRIES, FAKE_RESULT_SETTINGS_ON, FAKE_TABLES, bulkResultEntries, withoutResultTables } from '../../../../verify/fake-data.mjs';
 import { ANON_SELECT, entryTotals } from '../../../../verify/fake-results.mjs';
@@ -91,7 +91,7 @@ test('글자 대비(맨 위에서 스크롤 없이 — Lighthouse 휴대폰처�
     const { page, errors, context } = await open(pathname, 412);
     await page.waitForLoadState('load');
     // 센터 소개 글은 첫 화면 움직임(투명 → 보임, 휴대폰 약 1.3초)이 끝나야 제 색이다. 0.8초 뒤에 재면 덜 진한 색(4.48 — 기준 4.5)이 잡혔다(GitHub 2번)
-    assert.deepEqual(await page.evaluate(waitAnimations, 5000), [], `${pathname}: 첫 화면 움직임이 끝나지 않음`);
+    await settleMotion(page, pathname);
     assert.equal(await page.evaluate(() => scrollY), 0);
     const result = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
     assert.deepEqual(result.violations.flatMap((v) => v.nodes.map((n) => `${n.target.join(' ')} ${n.any[0]?.message ?? ''}`)), [], `${pathname}: 글자 대비 위반`);
@@ -723,7 +723,7 @@ test('맨 위 넘김 화면(통합 메인): 소개 → 합격 실적(영재학�
     // 첫 장면 제목은 첫 화면 움직임이 줄마다 나눠 감싼다(motion.ts) — 빈칸 빼고 비교
     assert.equal(slides[0].title.replace(/\s/g, ''), '수학과과학,스스로묻고답을찾습니다');
     // 첫 화면 움직임(motion.ts, 3초 안)이 끝난 뒤 대비를 잰다
-    await page.evaluate(waitAnimations, 5000);
+    await settleMotion(page);
     await axeIn(page, '#brand', `넘김 1번째 장면 ${width}`);
     await checkCarousel(page, '#brand', ['intro', 'results', 'reserve', 'event'], { touch: width < 1024 });
     // 장면마다 axe(전환 0.6초가 끝난 뒤 대비를 잰다)
