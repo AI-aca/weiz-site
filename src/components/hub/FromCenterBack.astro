@@ -1,12 +1,12 @@
 ---
 /**
- * 입시정보 화면 맨 위 "← {센터}로 돌아가기" 줄(원장님 결정 2026-12-18). 센터에서 들어왔을 때만 보인다 — 고르는 규칙은 from-center.ts.
+ * 입시정보 · 개인정보처리방침 화면 맨 위 "← {센터}로 돌아가기" 줄(원장님 결정 2026-12-18). 누르고 온 자리(보던 구역 · 글)로 돌아간다. 센터에서 들어왔을 때만 보인다 — 고르는 규칙은 from-center.ts.
  * 줄은 처음엔 숨겨 두고, 바로 뒤 스크립트가 첫 그리기 전에(동기) 보이게 한다 — 늦게 나타나 아래를 밀지 않는다(CLS 0).
  * 자바스크립트가 없으면 줄이 없다(통합 화면 그대로).
  * 일정 · 합격 실적은 센터 머리 안의 화면이 따로 있어 이 줄을 쓰지 않는다(원장님 결정 2026-12-24, 구조 점검 5번).
  */
 import { getCenters } from '../../lib/centers';
-import { centerBackLabels, centerTelHrefs, FROM_CENTER_HINT_KEY, FROM_CENTER_KEY } from './from-center.ts';
+import { centerBackLabels, centerTelHrefs, FROM_CENTER_AT_KEY, FROM_CENTER_HINT_KEY, FROM_CENTER_KEY } from './from-center.ts';
 
 interface Props {
   /** list: 목록 머리(PageHead)와 같은 왼쪽 끝 · post: 글 화면 읽기 폭(PostArticle .post__head)과 같은 왼쪽 끝 */
@@ -19,7 +19,7 @@ const labels = centerBackLabels(centers);
 const tels = centerTelHrefs(centers);
 ---
 
-<div class:list={['container', 'from-center', `from-center--${align}`]} data-from-center data-centers={JSON.stringify(labels)} data-key={FROM_CENTER_KEY} data-hint-key={FROM_CENTER_HINT_KEY} data-tels={JSON.stringify(tels)} hidden>
+<div class:list={['container', 'from-center', `from-center--${align}`]} data-from-center data-centers={JSON.stringify(labels)} data-key={FROM_CENTER_KEY} data-at-key={FROM_CENTER_AT_KEY} data-hint-key={FROM_CENTER_HINT_KEY} data-tels={JSON.stringify(tels)} hidden>
   <p class="from-center__in">
     <a class="from-center__link" href="/" data-from-center-link><span aria-hidden="true">←</span><span data-from-center-text></span></a>
   </p>
@@ -60,24 +60,34 @@ const tels = centerTelHrefs(centers);
       navType = '';
     }
     let id = null;
+    const again = navType === 'reload' || navType === 'back_forward';
     if (ref && ref.origin === location.origin) {
       const first = ref.pathname.split('/')[1];
       if (has(first)) id = first;
+      else if (first === 'events' && (hinted || again)) id = hinted || (store && store.getItem(key));
       else if (ref.pathname.startsWith('/admission/') && store) id = store.getItem(key);
     } else if (!ref) {
       // 앞 화면 주소가 없음: 방금 누른 기록이 있으면 그 센터, 새로 고침 · 뒤로 · 앞으로면 기억한 센터, 그 밖(주소 직접 입력)은 없음
       if (hinted) id = hinted;
-      else if ((navType === 'reload' || navType === 'back_forward') && store) id = store.getItem(key);
+      else if (again && store) id = store.getItem(key);
     }
     if (!has(id)) id = null;
+    // 돌아갈 자리: 방금 누른 기록의 자리, 입시정보 안을 오가거나 새로 고침이면 기억한 자리, 없으면 센터 첫 화면
+    let at = null;
     try {
+      const ak = box.getAttribute('data-at-key');
+      const moved = !again && ref && has(ref.pathname.split('/')[1]);
+      at = id && hinted === id && hint.at ? hint.at : store && !moved ? store.getItem(ak) : null;
+      if (typeof at !== 'string' || !new RegExp('^/(' + id + '|events)/[\\w/-]*(\\?[\\w=%&.-]*)?(#[a-z-]+)?$').test(at)) at = null;
       if (store && id) store.setItem(key, id);
       else if (store) store.removeItem(key);
+      if (store && id && at) store.setItem(ak, at);
+      else if (store) store.removeItem(ak);
     } catch {
       // 기억하지 못해도 이 화면의 줄은 그린다
     }
     if (!id) return;
-    box.querySelector('[data-from-center-link]').setAttribute('href', '/' + id + '/');
+    box.querySelector('[data-from-center-link]').setAttribute('href', at || '/' + id + '/');
     box.querySelector('[data-from-center-text]').textContent = labels[id] + ' 돌아가기';
     box.hidden = false;
     document.documentElement.setAttribute('data-from-center', id);
@@ -92,6 +102,9 @@ const tels = centerTelHrefs(centers);
     linkReserveToCenter(center);
     hintAdmissionLinks(center);
     const tels = JSON.parse(document.querySelector('[data-from-center][data-tels]')?.getAttribute('data-tels') || '{}') as Record<string, string>;
+    // 센터 항목 안의 같은 줄(개인정보처리방침 — 그 항목으로 바로 내려가면 맨 위 줄이 안 보인다)도 같은 자리로
+    const at = document.querySelector('[data-from-center-link]')?.getAttribute('href');
+    for (const a of document.querySelectorAll('[data-from-center-again]')) if (at) a.setAttribute('href', at);
     callCenterFromBar(Object.prototype.hasOwnProperty.call(tels, center) ? tels[center] : undefined);
   }
 </script>

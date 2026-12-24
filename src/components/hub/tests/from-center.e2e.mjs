@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
+import { stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_BARE, EV_HUB, EV_OPEN, EV_PAST, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
 
@@ -47,7 +48,7 @@ before(async () => {
   }
   const html = await (await fetch(`${BASE}${POST}`)).text();
   assert.ok(html.includes('[가짜]'), '가짜 입시정보 정적 글이 없습니다. node scripts/build-fake.mjs 로 먼저 빌드하세요.');
-  browser = await chromium.launch();
+  browser = stallSafe(await chromium.launch()); // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
 });
 
 after(async () => {
@@ -590,7 +591,14 @@ test('센터 [학년별 과정표 보기]: 센터 화면 그 구역 안에서 �
     assert.equal(await page.locator('main a[href^="/#"]').count(), 0, '통합 첫 화면 가운데로 가는 단추');
     const open = page.locator('#program [data-curri-table] summary');
     /** 단추에 보이는 글자(화면 밖 구역은 아직 그리지 않아 빈 글자라 먼저 화면에 넣고 기다린다) */
-    const says = (text) => page.waitForFunction((t) => document.querySelector('#program summary').innerText.trim() === t, text, { timeout: 5000 });
+    const says = async (text) => {
+      let now = '';
+      for (let i = 0; i < 50 && now !== text; i += 1) {
+        now = (await open.innerText()).trim();
+        if (now !== text) await page.waitForTimeout(100);
+      }
+      assert.equal(now, text, `${width}: 과정표 단추 글자`);
+    };
     await open.scrollIntoViewIfNeeded();
     await says('학년별 과정표 보기');
     await open.focus();
@@ -624,13 +632,21 @@ test('센터 과정표: 접었을 때도 펼친 뒤에도 구역을 내려가는
     const { page, context, errors } = await newPage(width);
     await page.goto(`${BASE}/songdo/`);
     for (const opened of [false, true]) {
-      if (opened) await page.locator('#program [data-curri-table] summary').click();
+      if (opened) {
+        // 펼치는 순간 제목이 그 자리에 남는다(붙어 있던 제목이 구역 맨 위로 사라지던 것 — 채점 356 재채점)
+        const summary = page.locator('#program [data-curri-table] summary');
+        await summary.evaluate((s) => s.scrollIntoView({ block: 'end', behavior: 'instant' }));
+        const top = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(Math.round(document.querySelector('#program-title').getBoundingClientRect().top))))));
+        const was = await top();
+        await summary.evaluate((s) => s.click());
+        assert.equal(await top(), was, `${width}: 펼칠 때 제목 자리`);
+      }
       const hits = await page.evaluate(async () => {
         const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         const root = document.querySelector('#program');
         root.scrollIntoView({ behavior: 'instant' });
         await frame();
-        const heads = [...root.querySelectorAll('.cprog__head > *')];
+        const heads = [...root.querySelectorAll('.cprog__head p, .cprog__head h2')];
         const body = [...root.querySelectorAll('summary, .cprog__table h3, .cprog__table li, .cprog__table button, .cprog__subject, .cprog__extras li')].filter((e) => e.checkVisibility());
         const out = [];
         const end = scrollY + root.getBoundingClientRect().bottom;
@@ -718,6 +734,170 @@ test('일정이 아닌 글 카드에는 숨은 [참석 예약] 링크도 없다 
     if (at === '/songdo/notices/') assert.ok(await page.locator('li.pcard[data-ev] a[href^="/reserve/"]').count(), '일정 카드에는 있음');
     await context.close();
   }
+});
+
+test('센터 머리의 로고는 그 센터 첫 화면으로, 통합으로 가는 길은 센터 목록의 [… 센터 모두 보기] 하나 · 바닥글 [다른 센터 보기]도 같은 목록 (360 · 1280)', async () => {
+  for (const width of [360, 1280]) {
+    const { page, context, errors } = await newPage(width);
+    await page.goto(`${BASE}/songdo/notices/231/`);
+    const home = page.locator('[data-center-header] a[aria-label="송도센터 첫 화면"]');
+    assert.equal(await home.count(), 1, '로고 = 센터 첫 화면');
+    assert.equal(await home.getAttribute('href'), '/songdo/');
+    assert.equal(await home.locator('svg').count(), 0, '뒤로 가기처럼 보이는 화살표 없음');
+    assert.deepEqual(
+      await page.locator('body a[href="/"]').evaluateAll((els) => els.map((a) => a.textContent.trim())),
+      ['다섯 개 센터 모두 보기', '다른 센터 보기'],
+      '통합 첫 화면으로 가는 링크(바닥글은 스크립트가 없을 때만)',
+    );
+    const list = page.locator('[data-switch-list]');
+    await page.locator('footer [data-switch-open]').click();
+    await list.waitFor();
+    assert.equal(new URL(page.url()).pathname, '/songdo/notices/231/', '옮겨 가지 않고 목록이 열림');
+    assert.ok(await list.locator('a').last().evaluate((a) => a.getBoundingClientRect().bottom <= innerHeight), '목록이 화면 안');
+    await page.keyboard.press('Escape');
+    assert.equal(await list.isVisible(), false);
+    await page.locator('[data-switch-toggle]').click();
+    await list.locator('[data-switch-all]').click();
+    await page.waitForURL(`${BASE}/`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('센터 메뉴 [센터 이야기] · [공지사항]: 글 · 목록 · 일정 화면에서는 전체 목록으로, 센터 첫 화면에서는 그 구역으로', async () => {
+  const { page, context } = await newPage(360);
+  const hrefs = () => page.locator('[data-center-chips] a').evaluateAll((els) => els.map((a) => `${a.textContent.trim()} ${a.getAttribute('href')}`));
+  const rest = ['입시정보 /admission/', '학습 과정 /songdo/#program', '로드맵 /songdo/#roadmap', '오시는 길 /songdo/#map'];
+  await page.goto(`${BASE}/songdo/`);
+  assert.deepEqual(await hrefs(), ['센터 소개 /songdo/#about', '센터 이야기 /songdo/#stories', '공지사항 /songdo/#notice', ...rest]);
+  for (const at of ['/songdo/notices/', '/songdo/notices/231/', '/songdo/stories/252/', '/songdo/results/', `/events/${EV_OPEN}/`, '/songdo/notices/view/?no=1']) {
+    await page.goto(`${BASE}${at}`);
+    assert.deepEqual(await hrefs(), ['센터 소개 /songdo/#about', '센터 이야기 /songdo/stories/', '공지사항 /songdo/notices/', ...rest], at);
+  }
+  await context.close();
+});
+
+test('센터 메뉴 줄에 더 있음 표시: 360 은 › → 누르면 한 화면 옆으로 → 끝에서 사라지고 ‹, 1280 은 없음 · 칸 글자와 너비는 그대로 · 스크립트가 없어도 밀림', async () => {
+  const { page, context } = await newPage(360);
+  await page.goto(`${BASE}/songdo/`);
+  const shown = (p) => p.locator('[data-chips-move]').evaluateAll((els) => els.map((b) => b.checkVisibility()));
+  assert.deepEqual(await shown(page), [false, true], '처음');
+  const cover = await page.evaluate(() => {
+    const b = document.querySelector('[data-chips-move="1"]').getBoundingClientRect();
+    const r = document.createRange();
+    r.selectNodeContents(document.querySelector('[data-center-chips] a[href="/admission/"]'));
+    return { tap: Math.min(b.width, b.height), text: r.getBoundingClientRect().right - b.left };
+  });
+  assert.ok(cover.tap >= 44, `누르는 자리 ${cover.tap}`);
+  assert.ok(cover.text <= 14, `덮개의 비치는 폭(12px) 뒤로 글자가 ${cover.text - 12}px 들어감`);
+  await page.locator('[data-chips-move="1"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-chips-move="1"]').hidden && !document.querySelector('[data-chips-move="-1"]').hidden);
+  const map = await page.locator('[data-center-chips] a').last().boundingBox();
+  assert.ok(map.x >= 0 && map.x + map.width <= 360, '마지막 칸이 화면 안');
+  await page.locator('[data-chips-move="-1"]').click();
+  await page.waitForFunction(() => !document.querySelector('[data-chips-move="1"]').hidden && document.querySelector('[data-chips-move="-1"]').hidden);
+  await context.close();
+  const wide = await newPage(1280);
+  await wide.page.goto(`${BASE}/songdo/`);
+  assert.deepEqual(await shown(wide.page), [false, false], '1280');
+  await wide.context.close();
+  const off = await browser.newContext({ viewport: { width: 360, height: 800 }, javaScriptEnabled: false });
+  const p = await off.newPage();
+  await p.goto(`${BASE}/songdo/`);
+  assert.deepEqual(await shown(p), [false, false], '스크립트가 없으면 누를 수 없는 단추를 두지 않는다');
+  assert.equal(await p.locator('[data-center-chips]').evaluate((u) => ((u.scrollLeft = 200), u.scrollLeft)), 200);
+  await off.close();
+});
+
+test('돌아가기는 온 자리로: 입시정보 · 개인정보처리방침의 "← 센터로 돌아가기"가 보던 구역 · 보던 글로 · 새로 고침과 글을 거쳐도 (360 · 1280)', async () => {
+  for (const width of [360, 1280]) {
+    const { page, context, errors } = await newPage(width);
+    await page.goto(`${BASE}/songdo/#program`);
+    await page.waitForFunction(() => Math.abs(document.querySelector('#program').getBoundingClientRect().top) < 200);
+    // Playwright 의 click 은 붙어 있는(sticky) 메뉴 칸을 누르기 전에 화면을 옮긴다 — 보던 자리가 바뀌지 않게 그 자리에서 누른다
+    await page.locator('[data-center-chips] a[href="/admission/"]').evaluate((a) => a.click());
+    await page.waitForURL(`${BASE}/admission/`);
+    const link = page.locator('[data-from-center-link]').first();
+    assert.equal(await link.getAttribute('href'), '/songdo/#program', `${width} 보던 구역`);
+    await page.reload();
+    assert.equal(await link.getAttribute('href'), '/songdo/#program', `${width} 새로 고침`);
+    await page.goto(`${BASE}/songdo/notices/231/`);
+    await page.locator('[data-center-chips] a[href="/admission/"]').click();
+    await page.waitForURL(`${BASE}/admission/`);
+    assert.equal(await link.getAttribute('href'), '/songdo/notices/231/', `${width} 보던 글`);
+    // 한 센터의 일정 하나(/events/{id}/)에서도 이어진다
+    await page.goto(`${BASE}/events/${EV_OPEN}/`);
+    await page.locator('[data-center-chips] a[href="/admission/"]').click();
+    await page.waitForURL(`${BASE}/admission/`);
+    assert.equal(await link.getAttribute('href'), `/events/${EV_OPEN}/`, `${width} 일정 하나`);
+    // 개인정보처리방침: 그 센터 항목으로 바로 내려가도 돌아가는 줄이 보인다
+    await page.goto(`${BASE}/songdo/notices/231/`);
+    await page.locator('footer a[href="/privacy/#songdo"]').click();
+    await page.waitForURL(`${BASE}/privacy/#songdo`);
+    const back = page.locator('#songdo [data-from-center-again]');
+    await back.waitFor();
+    assert.equal((await back.textContent()).trim(), '←송도센터로 돌아가기');
+    assert.ok(await back.evaluate((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), `${width} 화면 안`);
+    assert.equal(await page.locator('#cheongna [data-from-center-again]').isVisible(), false, '다른 센터 항목에는 없음');
+    await back.click();
+    await page.waitForURL(`${BASE}/songdo/notices/231/`);
+    await page.goto(`${BASE}/`);
+    await page.locator('footer a[href="/privacy/"]').click();
+    await page.waitForURL(`${BASE}/privacy/`);
+    assert.equal(await page.locator('[data-from-center-link]:visible, [data-from-center-again]:visible').count(), 0, '통합에서 오면 줄 없음');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('첫 화면에서 연 글 창에는 [목록으로]가 없고 [닫기]만 · 목록에서 연 창에는 그대로 (360)', async () => {
+  for (const [at, sel, n] of [['/songdo/', '#notice [data-list] a[href*="/notices/2"]', 0], ['/songdo/notices/', '[data-list] a[href="/songdo/notices/231/"]', 1]]) {
+    const { page, context } = await newPage(360);
+    await page.goto(`${BASE}${at}`);
+    await page.locator(sel).first().click();
+    await page.locator('dialog.pmodal[open] article').waitFor();
+    assert.equal(await page.locator('dialog.pmodal a', { hasText: '목록으로' }).count(), n, at);
+    await page.locator('dialog.pmodal [data-act="close"]:visible').first().click();
+    await page.waitForURL(`${BASE}${at}`);
+    await context.close();
+  }
+});
+
+test('예약 화면 접수 안내의 [홈으로]: 센터에서 온 사람은 그 센터 첫 화면, 통합 · 주소로 바로 오면 통합 첫 화면', async () => {
+  const { page, context } = await newPage(360);
+  const home = () => page.locator('[data-booking-result] a', { hasText: '홈으로' }).getAttribute('href');
+  const go = async (from) => {
+    await page.goto(`${BASE}${from}`);
+    await page.evaluate(() => { const a = document.createElement('a'); a.href = '/reserve/?center=songdo'; document.body.append(a); a.click(); });
+    await page.waitForURL(/\/reserve\//);
+    await page.waitForLoadState('load');
+  };
+  await go('/songdo/notices/');
+  await page.waitForFunction(() => document.querySelector('[data-booking-home]')?.getAttribute('href') !== '/');
+  assert.equal(await home(), '/songdo/');
+  await go('/events/');
+  assert.equal(await home(), '/');
+  await context.close();
+});
+
+test('같은 설명회의 제목은 하나(안내 글 제목): 통합 일정 목록 · 첫 장면 · 글 화면 · 예약 창', async () => {
+  const { page, context } = await newPage(360);
+  const TITLE = '[가짜] 중등 학부모 간담회 안내';
+  for (const at of ['/events/', '/']) {
+    await page.goto(`${BASE}${at}`);
+    await page.locator('#events').scrollIntoViewIfNeeded();
+    await page.locator('[data-event-list][data-loaded="1"]').waitFor();
+    const card = page.locator(`[data-event-list] li:has(a[href="/events/${EV_OPEN}/"])`);
+    assert.equal(await card.locator('.events__name').textContent(), TITLE, at);
+  }
+  await page.goto(`${BASE}/songdo/`);
+  assert.equal((await page.locator('[data-hc-kind="event"] h2').textContent()).trim(), TITLE, '첫 장면');
+  await page.goto(`${BASE}/events/${EV_OPEN}/`);
+  assert.equal(await page.locator('main h1').textContent(), TITLE);
+  await page.locator('main .post-ev__btn').click();
+  await page.locator('dialog.pmodal .pmr__event').waitFor();
+  assert.equal(await page.locator('dialog.pmodal .pmr__event dd').first().textContent(), TITLE, '예약 창');
+  await context.close();
 });
 
 test('첫 장면 일정의 [참석 예약]도 같은 창 — 센터 첫 화면이면 그 센터(통합 일정이어도), 통합 첫 화면이면 일정의 센터 · 닫으면 보던 첫 화면 (360 · 1280)', async () => {

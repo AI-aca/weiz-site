@@ -1,9 +1,14 @@
 ---
 /**
  * 센터 페이지 헤더(docs/05 0절, 하위 페이지 공통).
- * ‹ + 로고 그림(통합 메인으로) · WEIZMANN + 센터명 ▾(5개 센터 목록 펼침) · [예약하기]
- * 로고 그림은 통합 메인으로 가는 링크 안에 둔다(alt="" — 링크 이름은 "통합 메인으로", 사이트 이름은 옆 글자로 한 번만 읽힌다).
- * 아래 48px 칩 띠(가로 스크롤). 칩은 /{센터}/#섹션 링크라 하위 페이지에서도 그대로 동작한다.
+ * 로고 그림(이 센터 첫 화면으로) · WEIZMANN + 센터명 ▾(센터 목록 펼침) · [예약하기]
+ * 로고 그림은 이 센터 첫 화면으로 가는 링크 안에 둔다(alt="" — 링크 이름은 "{센터} 첫 화면", 사이트 이름은 옆 글자로 한 번만 읽힌다).
+ * 전에는 "‹ 로고"가 통합 메인으로 가서 뒤로 가기로 알고 누르면 센터를 잃었다. 통합으로 가는 길은 센터 목록 맨 아래
+ * [○ 센터 모두 보기] 하나다(구조 점검 2026-12-24 9번). 바닥글 [다른 센터 보기](data-switch-open)도 같은 목록을 연다(18번).
+ * 아래 48px 칩 띠(가로 스크롤). 센터 첫 화면에서는 /{센터}/#섹션, 그 밖의 센터 화면(목록 · 글 · 일정 · 실적 …)에서는
+ * 센터 이야기 · 공지사항이 전체 목록으로 간다(11번 — 글을 더 보려고 누르면 첫 화면의 몇 개만 나왔다).
+ * 띠가 화면보다 길면 더 있는 쪽 끝에 옅은 덮개와 ‹ › 단추가 보인다(원장님 결정 2026-12-24 — 메뉴 글자 · 차례 · 칸 너비는 그대로).
+ * 단추는 스크립트가 띄운다. 스크립트가 없어도 띠는 밀 수 있다.
  * href 가 있는 칩(입시정보 → /admission/)은 섹션이 아닌 다른 쪽 링크라 data-chip 없이 그린다(강조 · 구역 이동 대상 아님).
  *
  * 칩은 항상 모두 보인다. 글이 0건인 칸(센터 이야기·공지사항)도 칸에 '준비 중입니다'를 보이므로 칩을 감추지 않는다
@@ -14,6 +19,8 @@
  */
 import type { Center } from '../../lib/centers';
 import { BRAND, CENTER_CHIPS, centerPath } from '../../lib/site';
+import { centerCountWord } from '../../lib/centers';
+import { listPath } from '../../lib/posts';
 import Logo from './Logo.astro';
 
 interface Props {
@@ -24,15 +31,15 @@ interface Props {
 const { center, centers } = Astro.props;
 const base = centerPath(center.id);
 const listId = `center-switch-${center.id}`;
+const home = Astro.url.pathname.replace(/\/?$/, '/') === base;
+const LISTS: Record<string, string> = { stories: listPath('story', center.id), notice: listPath('notice', center.id) };
+const chipHref = (id: string) => (home ? undefined : LISTS[id]) ?? `${base}#${id}`;
 ---
 
 <header class="center-header" data-center-header data-motion="hero-header">
   <div class="container center-header__bar">
     <div class="center-header__left">
-      <a class="center-header__back" href="/" aria-label="통합 메인으로">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="1.6"></path>
-        </svg>
+      <a class="center-header__home" href={base} aria-label={`${center.name} 첫 화면`}>
         <Logo tone="light" mark />
       </a>
       <button
@@ -65,6 +72,9 @@ const listId = `center-switch-${center.id}`;
           </li>
         ))
       }
+      <li>
+        <a href="/" data-switch-all>{centerCountWord(centers.length)} 센터 모두 보기</a>
+      </li>
     </ul>
   </nav>
 
@@ -76,7 +86,7 @@ const listId = `center-switch-${center.id}`;
             {chip.href ? (
               <a href={chip.href} data-from-center-hint={center.id}>{chip.label}</a>
             ) : (
-              <a href={`${base}#${chip.id}`} data-chip={chip.id}>
+              <a href={chipHref(chip.id)} data-chip={chip.id}>
                 {chip.label}
               </a>
             )}
@@ -84,11 +94,17 @@ const listId = `center-switch-${center.id}`;
         ))
       }
     </ul>
+    <button class="center-header__more center-header__more--prev" type="button" aria-label="앞 메뉴 보기" tabindex="-1" data-chips-move="-1" hidden>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2"></path></svg>
+    </button>
+    <button class="center-header__more" type="button" aria-label="메뉴 더 보기" tabindex="-1" data-chips-move="1" hidden>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 5l7 7-7 7" stroke="currentColor" stroke-width="2"></path></svg>
+    </button>
   </nav>
 </header>
 
 <script>
-  // 입시정보 칩(→ 통합 /admission/)을 누르면 이 센터를 짧은 만료와 함께 탭 기억에 적는다 — 카카오톡 · 네이버 앱 안 브라우저처럼
+  // 입시정보 칩(→ 통합 /admission/) · 바닥글 개인정보처리방침을 누르면 이 센터를 짧은 만료와 함께 탭 기억에 적는다 — 카카오톡 · 네이버 앱 안 브라우저처럼
   // 앞 화면 주소(referrer)를 보내지 않아도 입시정보 화면의 "← {센터}로 돌아가기" 줄 · 예약이 이어지게(원장님 결정 2026-12-18).
   // 읽는 쪽 · 규칙: src/components/hub/from-center.ts FROM_CENTER_HINT_KEY(영역끼리 import 하지 않아 열쇠 글자를 같이 적음).
   // 새 탭 · 수정 키 누름은 적지 않는다(새 탭은 탭 기억이 따로라 잇지 않음).
@@ -97,7 +113,13 @@ const listId = `center-switch-${center.id}`;
     const id = a?.dataset.fromCenterHint;
     if (!id || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     try {
-      sessionStorage.setItem('weiz-from-center-hint', JSON.stringify({ id, until: Date.now() + 30_000 }));
+      // at: 돌아올 자리 — 보던 화면, 센터 첫 화면이면 보던 구역까지("← 돌아가기"가 맨 위가 아니라 온 자리로, 구조 점검 2026-12-24 10번)
+      let at = location.pathname + location.search;
+      if (location.pathname === `/${id}/`) {
+        const seen = [...document.querySelectorAll<HTMLElement>('main section[id]')].filter((s) => s.getBoundingClientRect().top < innerHeight * 0.45).pop();
+        if (seen && seen.id !== 'about') at += `#${seen.id}`;
+      }
+      sessionStorage.setItem('weiz-from-center-hint', JSON.stringify({ id, at, until: Date.now() + 30_000 }));
     } catch {
       // 기억하지 못하면 잇지 않는다
     }
@@ -118,6 +140,13 @@ const listId = `center-switch-${center.id}`;
     // 도착한 구역의 이름표 · 제목이 그 밑에 깔렸다(채점 #158 B2). 기본 이동보다 먼저 닫혀 이동이 닫힌 머리 기준으로 자리를 잡는다.
     document.addEventListener('click', (event) => {
       const t = event.target;
+      // 바닥글 [다른 센터 보기]: 머리(늘 화면 위에 붙어 있음)의 같은 목록을 연다. 새 탭으로 열기 등은 링크 그대로(통합 메인)
+      if (t instanceof Element && t.closest('[data-switch-open]') && event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
+        event.preventDefault();
+        setOpen(true);
+        toggle.focus({ preventScroll: true });
+        return;
+      }
       if (toggle.getAttribute('aria-expanded') === 'true' && t instanceof Element && t.closest('a[href]') && !list.contains(t)) setOpen(false);
     });
     header.addEventListener('keydown', (event) => {
@@ -126,6 +155,24 @@ const listId = `center-switch-${center.id}`;
         toggle.focus();
       }
     });
+
+    // 메뉴 띠 끝의 ‹ ›: 그쪽에 가려진 칸이 있을 때만. 누르면 한 화면(양 끝 덮개 폭을 뺀 만큼) 옆으로
+    const chips = header.querySelector<HTMLElement>('[data-center-chips]');
+    const moves = header.querySelectorAll<HTMLButtonElement>('[data-chips-move]');
+    if (!chips) continue;
+    const mark = () => {
+      const rest = [chips.scrollLeft, chips.scrollWidth - chips.clientWidth - chips.scrollLeft];
+      moves.forEach((b, i) => (b.hidden = rest[i] < 2));
+    };
+    for (const b of moves) {
+      b.addEventListener('click', () => {
+        const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        chips.scrollBy({ left: Number(b.dataset.chipsMove) * (chips.clientWidth - 88), behavior: reduce ? 'auto' : 'smooth' });
+      });
+    }
+    chips.addEventListener('scroll', mark, { passive: true });
+    new ResizeObserver(mark).observe(chips);
+    mark();
   }
 </script>
 
@@ -159,34 +206,28 @@ const listId = `center-switch-${center.id}`;
   }
 
   /*
-   * ‹ 와 로고 그림을 한 링크(누르는 자리 높이 44px)로. ‹ 는 전과 같은 자리(왼쪽 12px 안쪽)에 둔다.
+   * 로고 그림 링크(누르는 자리 44px). 그림 왼쪽 끝이 화면 여백 줄에 맞게 안쪽 여백만큼 당긴다.
    * 360px 에서 가장 긴 센터명(시흥배곧센터 · 김포한강센터)까지 한 줄에 들어가게 휴대폰은 그림 24px,
    * 센터 바꾸기 단추 · 예약하기의 안쪽 여백을 조금 줄였다(2026-12-15). 768px 부터 그림 36px.
    */
-  .center-header__back {
+  .center-header__home {
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
     min-width: var(--tap);
     height: var(--tap);
-    margin-left: -12px;
-    padding-left: 12px;
+    margin-left: -8px;
+    padding: 0 8px;
   }
 
-  /* ‹ 그림의 오른쪽 빈자리(약 7px)를 줄여 로고를 붙인다 */
-  .center-header__back svg {
-    flex-shrink: 0;
-    margin-right: -5px;
-  }
-
-  .center-header__back :global(img) {
+  .center-header__home :global(img) {
     position: relative;
     width: auto;
     height: 24px;
   }
 
   /* 그림을 못 받을 때 깨진 그림 상자를 머리 바탕색으로 덮는다(Logo.astro) */
-  .center-header__back :global(img)::after {
+  .center-header__home :global(img)::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -314,11 +355,40 @@ const listId = `center-switch-${center.id}`;
     height: var(--chips-h);
     list-style: none;
     overflow-x: auto;
+    scroll-padding-inline: 44px;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
   }
 
   .center-header__chips ul::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* 띠 끝 덮개 단추: 화살표 쪽은 바탕색, 메뉴 쪽은 옅게 사라져 아래 글자(360 에서 "입시정보" 오른쪽 끝 329px)를 가리지 않는다 */
+  .center-header__more {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    width: var(--tap);
+    padding: 0 4px;
+    border: 0;
+    background: linear-gradient(to right, transparent 12px, var(--c-bg) 24px);
+    color: var(--c-ink);
+  }
+
+  .center-header__more--prev {
+    right: auto;
+    left: 0;
+    justify-content: flex-start;
+    background: linear-gradient(to left, transparent 12px, var(--c-bg) 24px);
+  }
+
+  .center-header__more[hidden] {
     display: none;
   }
 
@@ -342,7 +412,7 @@ const listId = `center-switch-${center.id}`;
   }
 
   @media (min-width: 768px) {
-    .center-header__back :global(img) {
+    .center-header__home :global(img) {
       height: 36px;
     }
 

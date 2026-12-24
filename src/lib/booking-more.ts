@@ -351,7 +351,10 @@ export function syncSchedule(form: HTMLFormElement, center: ScheduleCenter | und
   const dayHint = form.querySelector<HTMLElement>('[data-day-hint]');
   const timeHint = form.querySelector<HTMLElement>('[data-time-hint]');
   if (!date || !time) return;
-  date.min = kstNow(now).date;
+  // 값이 다를 때만 넣는다: 같은 값이어도 다시 넣으면 Chrome 이 자판으로 치던 날짜를 끊는다 — 숫자마다 change 로 여기가 불려
+  // 한국어 화면은 27일이 7일로, 영어 화면은 빈 날짜로 남았다(2026-12-24)
+  const today = kstNow(now).date;
+  if (date.min !== today) date.min = today;
   const iso = date.value;
   const wd = weekdayOf(iso);
   // 센터가 쉬는 요일은 일요일처럼 희망 시간을 모두 막는다(평일 시간이 열려 있으면 고를 수 있는 것처럼 보임 — 운영 점검 live-1218d 고칠 것 1)

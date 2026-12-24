@@ -363,7 +363,7 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'pmodal-title');
     // 미리 채운 설명회 · 센터
     const facts = await page.locator('dialog.pmodal .pmr__event').textContent();
-    assert.ok(facts.includes('[가짜] 중등 학부모 간담회') && facts.includes('[가짜] 송도센터 세미나실'), facts);
+    assert.ok(facts.includes('[가짜] 중등 학부모 간담회 안내') && facts.includes('[가짜] 송도센터 세미나실'), facts);
     // 대상(events.target)이 있으면 대상 줄(원장님 2026-12-18)
     assert.deepEqual(await page.locator('dialog.pmodal .pmr__event dt').allTextContents(), ['간담회', '일시', '장소', '대상', '신청'], '일정 정보 줄 차례');
     assert.ok(facts.includes('[가짜] 중1~중2 학부모'), facts);
@@ -1312,7 +1312,7 @@ test('통합 설명회 상세 → 예약(센터 없음): 센터를 고르기 전
     const pick = page.locator(`${form} [data-event-pick]`);
     await pick.waitFor({ state: 'visible', timeout: STALL_WAIT_MS });
     assert.equal(await page.locator(`${form} [name="center_id"]`).inputValue(), '', `${width}: 센터는 아직 고르지 않음`);
-    assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '[가짜] 5개 센터 통합 설명회', `${width}: 제목`);
+    assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '[가짜] 5개 센터 통합 설명회 안내', `${width}: 제목`);
     assert.match((await pick.locator('[data-event-pick-detail]').textContent()) ?? '', /\d+월\s*\d+일/, `${width}: 일시`);
     assert.equal((await page.locator(`${form} [data-event-status]`).textContent())?.trim(), '참석하실 센터를 골라 주세요.', `${width}: 안내`);
     const box = await pick.boundingBox();
@@ -1323,7 +1323,7 @@ test('통합 설명회 상세 → 예약(센터 없음): 센터를 고르기 전
     await page.selectOption(`${form} [name="center_id"]`, 'songdo');
     await page.waitForFunction((id) => document.querySelector('[data-booking-form] [name="event_id"]')?.value === id, EV_HUB, { timeout: STALL_WAIT_MS });
     assert.match((await page.locator(`${form} [data-event-status]`).textContent()) ?? '', /^송도센터 및 통합 .+ \d+건$/, `${width}: 센터를 고르면 목록 글`);
-    assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '[가짜] 5개 센터 통합 설명회');
+    assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '[가짜] 5개 센터 통합 설명회 안내');
     await context.close();
   }
   // 신청할 수 없는 일정(지난 일정) · 없는 id: 일정 줄 없이 지금 안내 그대로
@@ -1612,6 +1612,63 @@ test('예약 다섯 곳 · 같은 가짜 거절(마감 · 정원 · 정기 휴�
   }
   assert.equal(seen.full.size, 1, `정원 거절 글이 다섯 곳 같음: ${[...seen.full].join(' | ')}`);
   assert.equal(seen.generic.size, 1, `500 안내가 다섯 곳 같음: ${[...seen.generic].join(' | ')}`);
+});
+
+// 희망 날짜를 자판으로 사람 속도로 침(2026-12-24): 숫자마다 change 가 나고, 그때 min 을 다시 넣으면 Chrome 이 치던 숫자를 버려
+// 한국어 화면(연 · 월 · 일)은 27일이 7일로 · 30일이 빈 날짜로, 영어 화면(월 · 일 · 연)은 빈 날짜로 남았다.
+// 날짜 칸의 차례는 브라우저 언어를 따른다: 한국어로 켜되, 말을 안 듣는 실행기도 있어 제품 코드가 없는 빈 쪽에서 맞는 차례를 먼저 찾는다.
+// 달력에서 고르기는 값이 한 번에 들어오므로(fill = input + change) 그 길도 함께 본다
+async function typeDate(page, date, [y, m, d], order) {
+  await date.fill('');
+  await date.focus();
+  if (order === 'ymd') {
+    await page.keyboard.type(y, { delay: 80 });
+    await page.keyboard.press('ArrowRight'); // 연도 칸은 여섯 자리까지 받아 저절로 넘어가지 않는다
+    await page.keyboard.type(m + d, { delay: 80 });
+  } else await page.keyboard.type(m + d + y, { delay: 80 });
+}
+test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창): 희망 날짜를 자판으로 천천히 쳐도 끊기지 않고, 달력처럼 한 번에 넣어도 그대로 · 360 · 1280', async (t) => {
+  const korean = await chromium.launch({ args: ['--lang=ko-KR'], env: { ...process.env, LANGUAGE: 'ko' } });
+  t.after(() => korean.close());
+  // 일의 첫 숫자만으로도 날짜가 되는 두 자리 날(끊기면 틀린 날이 남는다)
+  // 두 자리 날 수요일: 01 ~ 09일은 첫 숫자 0 이 날짜가 되지 않아 이 결함이 드러나지 않는다
+  const wed = new Date(`${fiveWed()}T00:00:00Z`);
+  while (wed.getUTCDate() < 10) wed.setUTCDate(wed.getUTCDate() + 7);
+  const [y, m, d] = wed.toISOString().slice(0, 10).split('-');
+  const bare = await korean.newPage();
+  await bare.setContent('<input type="date" min="2026-01-01">');
+  let order = '';
+  for (const o of ['ymd', 'mdy']) {
+    await typeDate(bare, bare.locator('input'), [y, m, d], o);
+    if (!order && (await bare.locator('input').inputValue()) === `${y}-${m}-${d}`) order = o;
+  }
+  await bare.close();
+  assert.ok(order, '빈 쪽의 날짜 칸을 칠 차례를 찾지 못함');
+  for (const width of [360, 1280]) {
+    for (const place of FIVE.filter((p) => p.key !== 'events')) {
+      const where = `${place.name} ${width} ${order}`;
+      const { page, form, context, errors } = await openFive(place, 'test', { on: korean }, { width, fast: true });
+      const date = form.locator('[name="preferred_date"]');
+      const time = form.locator('[name="preferred_time"]');
+      // 달력처럼 한 번에
+      await date.fill(`${y}-${m}-${d}`);
+      assert.equal(await date.inputValue(), `${y}-${m}-${d}`, `${where}: 한 번에 넣은 날짜`);
+      assert.match((await date.getAttribute('min')) ?? '', /^\d{4}-\d{2}-\d{2}$/, `${where}: 오늘보다 앞은 막음`);
+      // 비우고 한 자씩
+      await typeDate(page, date, [y, m, d], order);
+      assert.equal(await date.inputValue(), `${y}-${m}-${d}`, `${where}: 자판으로 친 날짜`);
+      // 친 날짜로 희망 시간을 고를 수 있다
+      await time.selectOption('평일 16:00–18:00');
+      assert.equal(await time.inputValue(), '평일 16:00–18:00', `${where}: 희망 시간`);
+      // 일요일을 넣으면 안내도 그대로 뜬다
+      const sunday = new Date(`${y}-${m}-${d}T00:00:00Z`);
+      sunday.setUTCDate(sunday.getUTCDate() + 4);
+      await date.fill(sunday.toISOString().slice(0, 10));
+      await form.locator('[data-day-hint]').filter({ hasText: '일요일' }).waitFor();
+      assert.deepEqual(errors, [], where);
+      await context.close();
+    }
+  }
 });
 
 // 자동 채우기처럼 연 뒤 3초 안에 누름(전체 돌아보기 1221 고치면 좋은 것 1): 다시 누르게 하지 않고 "접수 중…"으로 잠갔다가 남은 시간 뒤 저절로 한 번만 보낸다.

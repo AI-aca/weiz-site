@@ -7,7 +7,7 @@
  *   EventDetail)와 그 표시가 붙은 링크(아래 고정 단추 BottomBar · 첫 장면 일정 단추 Hero · CenterHero). 글에 딸린 예약은 어디서 눌러도 같은 창이다(구조 점검 2026-12-24 4 · 6 · 14번).
  * - 주소: 창이 열리면 주소가 그 글 주소로 바뀐다(pushState). 그 주소로 바로 들어오면(공유 · 검색 · RSS · 새로 고침) 온전한 글 화면이다.
  * - 뒤로 가기 · Esc · 바깥 누르기 · [닫기] · [목록으로]는 창만 닫는다(목록은 보던 자리 그대로).
- * - 스크립트가 없거나 창을 못 열면 링크 그대로 글 화면으로 간다.
+ * - 스크립트가 없거나 창을 못 열면 링크 그대로 글 화면으로 간다. 창 조각이 4초 안에 오지 않을 때도 같다(전에는 올 때까지 눌러도 아무 일이 없었다).
  * - 첫 화면 JS 를 키우지 않도록 이 스크립트는 누르기 · 뒤로 가기만 듣고, 창 그리기(modal.ts · modal.css)는 처음 쓸 때 받는다.
  */
 ---
@@ -26,14 +26,29 @@
     return path ? { a, path } : null;
   };
 
+  /** 창 조각을 기다리는 가장 긴 시간(ms). 넘기면 글 화면으로 간다. 작업 PC 의 시험만 늘려 잡는다(scripts/lib/stall-safe.mjs) */
+  const waitMs = () => (window as { weizCardWait?: number }).weizCardWait ?? 4000;
+  /** 마지막 누름만 연다 — 기다리는 사이 또 누르면 기록이 두 칸 쌓이던 것 */
+  let turn = 0;
+
   document.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const hit = cardLink(e.target);
     if (!hit) return;
     e.preventDefault();
+    const mine = ++turn;
+    const leave = () => {
+      if (mine !== turn) return;
+      turn += 1;
+      location.assign(hit.a.href);
+    };
+    const late = setTimeout(leave, waitMs());
     getView()
-      .then((m) => m.openModal(hit.path, { push: true, opener: hit.a }))
-      .catch(() => location.assign(hit.a.href));
+      .then((m) => {
+        clearTimeout(late);
+        if (mine === turn) return m.openModal(hit.path, { push: true, opener: hit.a });
+      })
+      .catch(leave);
   });
 
   // 누르려는 낌새(마우스 올림 · 손가락 닿음 · 초점)가 보이면 창 조각과 글을 미리 받는다.

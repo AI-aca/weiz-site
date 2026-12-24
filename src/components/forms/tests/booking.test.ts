@@ -254,6 +254,13 @@ test('제출: 서버가 거절 · 오류로 답하면 실패, 답을 받지 못�
   for (const status of [0, 408, 502, 504, 522]) assert.deepEqual(await send(status), { ok: false, error: 'x', unknown: true }, String(status));
 });
 
+/** 안내 글 제목 조회(post-event.ts)에 답하는 가짜: rows 를 돌려준다 */
+const noticesOf = (rows: unknown[]) => {
+  const q: Record<string, unknown> = { limit: () => Promise.resolve({ data: rows, error: null }) };
+  for (const k of ['select', 'eq', 'not', 'order']) q[k] = () => q;
+  return q;
+};
+
 test('설명회 조회: 센터 + 통합, 공개 · 마감 아님 · 신청 마감 전만, 정원은 읽지 않음, 실패하면 빈 목록', async () => {
   const seen: string[] = [];
   const now = new Date('2026-12-01T00:00:00Z');
@@ -272,9 +279,10 @@ test('설명회 조회: 센터 + 통합, 공개 · 마감 아님 · 신청 마�
     order: (col: string) => (seen.push(`order:${col}`), chain),
     limit: () => Promise.resolve({ data: rows, error: null }),
   };
-  const client = { from: (t: string) => (seen.push(`from:${t}`), chain) };
+  const client = { from: (t: string) => (t === 'posts' ? noticesOf([{ event_id: 'e1', title: '안내 글 제목' }]) : (seen.push(`from:${t}`), chain)) };
   assert.deepEqual(await fetchUpcomingEvents(client as never, 'songdo', now), [
-    { id: 'e1', kind: 'other', title: '설명회', event_at: '2026-12-06T05:00:00Z', center_id: null, ends_at: '2026-12-06T06:30:00Z', location: '세미나실', target: '초1~초3 학부모', target_grades: [], enrolled_only: false },
+    // 제목은 안내 글 제목(구조 점검 2026-12-24 16번)
+    { id: 'e1', kind: 'other', title: '안내 글 제목', event_at: '2026-12-06T05:00:00Z', center_id: null, ends_at: '2026-12-06T06:30:00Z', location: '세미나실', target: '초1~초3 학부모', target_grades: [], enrolled_only: false },
   ]);
   // 종류 · 대상 · 대상 학년 · 재원생 대상 칸을 함께 읽는다(post-event EVENT_PUBLIC_COLUMNS)
   assert.ok(
@@ -284,7 +292,8 @@ test('설명회 조회: 센터 + 통합, 공개 · 마감 아님 · 신청 마�
   // 새 칸이 아직 없는 운영 DB(42703 오류)에서는 기존 칸으로 1회 다시 읽어 정상 응답한다
   const legacySelects: string[] = [];
   const legacyClient = {
-    from: () => {
+    from: (t: string) => {
+      if (t === 'posts') return noticesOf([]);
       let curCols = '';
       const q = {
         select: (cols: string) => ((curCols = cols), legacySelects.push(cols), q),
@@ -344,7 +353,7 @@ test('주소로 고른 일정 하나(방문자 점검 1220 나-2): 같은 거르
     order: () => chain,
     limit: () => Promise.resolve({ data: rows, error: null }),
   };
-  const client = { from: () => chain };
+  const client = { from: (t: string) => (t === 'posts' ? noticesOf([]) : chain) };
   assert.equal((await fetchUpcomingEvent(client as never, ID, now))?.title, '통합 설명회');
   assert.deepEqual(seen, ['eq:is_visible=true', 'eq:is_closed=false', 'gte:event_at', `eq:id=${ID}`], '센터 조건(or) 없이 id 로');
   rows = [{ id: ID, title: '신청 마감 지남', event_at: '2026-12-06T05:00:00Z', center_id: null, apply_until: '2026-11-30T14:59:00Z', is_visible: true, is_closed: false }];
