@@ -80,7 +80,9 @@ const asOf = asOfText(tuition.asOf);
     color: var(--c-muted);
   }
 
+  /* 360px 화면을 200% 로 키우면 폭이 180px 이다 — 그때는 칸 폭을 정해 두고 글자를 칸 안에서 줄 바꿈, 보통 휴대폰(300px)부터 한 줄로 */
   table {
+    table-layout: fixed;
     width: 100%;
     margin-top: 16px;
     border-top: 2px solid var(--c-ink);
@@ -112,19 +114,36 @@ const asOf = asOfText(tuition.asOf);
   }
 
   .tuition__fee {
+    width: 70px;
     font-variant-numeric: tabular-nums;
     text-align: right;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .tuition__unit {
-    width: 54px;
+    width: 33px;
     text-align: center;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .tuition__back {
     margin-top: 28px;
+  }
+
+  @media (min-width: 300px) {
+    table {
+      table-layout: auto;
+    }
+
+    .tuition__fee {
+      width: auto;
+      white-space: nowrap;
+    }
+
+    .tuition__unit {
+      width: 54px;
+      white-space: nowrap;
+    }
   }
 
   /* 금액 범위(200,000~220,000원)가 있는 줄도 320 부터 한 줄에 들어가게 폭에 맞춰 넓힌다 */

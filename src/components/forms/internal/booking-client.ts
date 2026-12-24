@@ -7,6 +7,7 @@
  *   첫 화면 JS 예산(docs/09) 밖에서 양식을 처음 만질 때 · 제출 때 받는다(글 속 예약 창 posts/reserve.ts 와 같은 조각).
  */
 import {
+  bindConsentRecheck,
   EVENT_GROUP,
   eventLabel,
   eventPickText,
@@ -366,6 +367,7 @@ function init(root: HTMLElement): void {
 
   kindSelect?.addEventListener('change', applyKind);
   bindInterestOther(form);
+  bindConsentRecheck(form);
   centerControl?.addEventListener('change', applyCenter);
   clearOnEdit(form);
   applyKind();

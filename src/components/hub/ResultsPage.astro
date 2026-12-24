@@ -507,17 +507,29 @@ const data = JSON.stringify({ entries, settings, names, heads: center ? {} : hea
     overflow-wrap: anywhere;
   }
 
+  /* 200% 로 키운 휴대폰(폭 180px)에서는 한 줄에 한 명(출신 학교가 잘리지 않게), 보통 휴대폰부터 두 명 */
   .res :global(.res-list) {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 0 12px;
     list-style: none;
   }
 
+  @media (min-width: 300px) {
+    .res :global(.res-list) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .res :global(.res-row:not(.res-row--wrap)) {
+      flex-wrap: nowrap;
+    }
+  }
+
   .res :global(.res-row) {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
+    gap: 0 4px;
     min-width: 0;
     padding: 5px 0;
     font-size: 15px;

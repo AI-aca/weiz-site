@@ -407,6 +407,8 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
       <Button href={preset?.phone ? telHref(preset.phone) : '#'} data-center-phone-link hidden={!preset?.phone}>
         센터 전화 걸기
       </Button>
+      {/* 진단 테스트 · 상담만 — 주소 · 보이기는 lib/booking-more.ts mapHref · showSummary */}
+      <Button variant="secondary" href={preset ? `${centerPath(preset.id)}#map` : '#'} data-booking-map hidden>오시는 길</Button>
       {/* 형제 · 남매: 보호자 연락처 · 센터 · 예약 종류 · 일정은 그대로 두고 학생 칸만 비운 양식으로 */}
       <Button variant="secondary" data-another>다른 자녀 예약하기</Button>
       <Button variant="secondary" href={homeHref} data-booking-home>홈으로</Button>

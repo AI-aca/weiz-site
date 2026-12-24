@@ -77,9 +77,11 @@ const rows = [
 <style>
   /* 확정 톤 시안 G: 지도 자리는 둥근 상자(20px), 정보 줄은 흰 둥근 상자, 단추는 알약 */
   /* 차례(1024 미만): 머리(윗글 · 제목) → 지도 → 주소 · 단추 — 다른 구역처럼 제목이 먼저(총괄 8). 1024 이상은 지도 왼쪽 · 머리와 정보 오른쪽 가운데(전과 같음) */
+  /* 한 칸은 minmax(0, 1fr) — 좁은 휴대폰(320px 이하)에서 지도 · 정보 상자가 화면보다 넓어져 끝이 잘리지 않게 */
   .map {
     display: grid;
     grid-template-areas: 'head' 'frame' 'info';
+    grid-template-columns: minmax(0, 1fr);
     padding-top: var(--section-y);
     padding-bottom: var(--section-y);
   }
@@ -163,10 +165,18 @@ const rows = [
     line-height: 1.7;
   }
 
+  /* 200% 로 키운 휴대폰(폭 180px)에서는 값을 이름 아래에, 보통 휴대폰부터 옆에 */
   .map__row {
     display: grid;
-    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     padding: 12px 0;
+    overflow-wrap: anywhere;
+  }
+
+  @media (min-width: 300px) {
+    .map__row {
+      grid-template-columns: 72px minmax(0, 1fr);
+    }
   }
 
   .map__row + .map__row {
