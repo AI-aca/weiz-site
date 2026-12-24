@@ -590,7 +590,14 @@ test('센터 [학년별 과정표 보기]: 센터 화면 그 구역 안에서 �
     assert.equal(await page.locator('main a[href^="/#"]').count(), 0, '통합 첫 화면 가운데로 가는 단추');
     const open = page.locator('#program [data-curri-table] summary');
     /** 단추에 보이는 글자(화면 밖 구역은 아직 그리지 않아 빈 글자라 먼저 화면에 넣고 기다린다) */
-    const says = (text) => page.waitForFunction((t) => document.querySelector('#program summary').innerText.trim() === t, text, { timeout: 5000 });
+    const says = async (text) => {
+      let now = '';
+      for (let i = 0; i < 50 && now !== text; i += 1) {
+        now = (await open.innerText()).trim();
+        if (now !== text) await page.waitForTimeout(100);
+      }
+      assert.equal(now, text, `${width}: 과정표 단추 글자`);
+    };
     await open.scrollIntoViewIfNeeded();
     await says('학년별 과정표 보기');
     await open.focus();
@@ -624,13 +631,21 @@ test('센터 과정표: 접었을 때도 펼친 뒤에도 구역을 내려가는
     const { page, context, errors } = await newPage(width);
     await page.goto(`${BASE}/songdo/`);
     for (const opened of [false, true]) {
-      if (opened) await page.locator('#program [data-curri-table] summary').click();
+      if (opened) {
+        // 펼치는 순간 제목이 그 자리에 남는다(붙어 있던 제목이 구역 맨 위로 사라지던 것 — 채점 356 재채점)
+        const summary = page.locator('#program [data-curri-table] summary');
+        await summary.evaluate((s) => s.scrollIntoView({ block: 'end', behavior: 'instant' }));
+        const top = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(Math.round(document.querySelector('#program-title').getBoundingClientRect().top))))));
+        const was = await top();
+        await summary.evaluate((s) => s.click());
+        assert.equal(await top(), was, `${width}: 펼칠 때 제목 자리`);
+      }
       const hits = await page.evaluate(async () => {
         const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         const root = document.querySelector('#program');
         root.scrollIntoView({ behavior: 'instant' });
         await frame();
-        const heads = [...root.querySelectorAll('.cprog__head > *')];
+        const heads = [...root.querySelectorAll('.cprog__head p, .cprog__head h2')];
         const body = [...root.querySelectorAll('summary, .cprog__table h3, .cprog__table li, .cprog__table button, .cprog__subject, .cprog__extras li')].filter((e) => e.checkVisibility());
         const out = [];
         const end = scrollY + root.getBoundingClientRect().bottom;

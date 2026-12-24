@@ -55,9 +55,11 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
 <section id="program" class="cprog" aria-labelledby="program-title">
   <div class="container cprog__in">
     <div class="cprog__head" data-motion="fade-up">
-      <p class="kicker">{center.name} 학습 과정</p>
-      <h2 id="program-title" class="h-section">수학과 과학,<br />초등부터 중등까지</h2>
-      <p class="cprog__lead">{note}</p>
+      <div class="cprog__stick">
+        <p class="kicker">{center.name} 학습 과정</p>
+        <h2 id="program-title" class="h-section">수학과 과학,<br />초등부터 중등까지</h2>
+        <p class="cprog__lead">{note}</p>
+      </div>
     </div>
     <details class="cprog__table" data-curri-table>
       <summary class="more-link">
@@ -191,7 +193,8 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
     display: none;
   }
 
-  .cprog__table summary::after {
+  .cprog__table summary::after,
+  .cprog__close::after {
     content: '';
     width: 8px;
     height: 8px;
@@ -200,7 +203,8 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
     transform: translateY(-2px) rotate(45deg);
   }
 
-  .cprog__table[open] summary::after {
+  .cprog__table[open] summary::after,
+  .cprog__close::after {
     transform: translateY(2px) rotate(-135deg);
   }
 
@@ -383,15 +387,15 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
       align-items: start;
     }
 
+    /* 제목은 첫 줄(과목 칸 높이) 안에서만 따라온다 — 둘째 줄의 과정표 위까지 내려와 글자를 덮던 것(채점 356) */
     .cprog__head {
+      align-self: stretch;
       text-align: left;
-      position: sticky;
-      top: calc(var(--header-h) + var(--chips-h) + 32px);
     }
 
-    /* 과정표를 펼치면 제목을 붙이지 않는다 — 둘째 줄의 표 위까지 따라 내려와 글자를 덮던 것(채점 356) */
-    .cprog__head:has(+ .cprog__table[open]) {
-      position: static;
+    .cprog__stick {
+      position: sticky;
+      top: calc(var(--header-h) + var(--chips-h) + 32px);
     }
 
     .cprog__subject {
