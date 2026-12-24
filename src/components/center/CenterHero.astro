@@ -173,8 +173,10 @@ const count = others + notices.length;
     color: var(--c-on-dark);
   }
 
+  /* 한 칸은 minmax(0, 1fr) — 장면이 글자 폭만큼 넓어지지 않게(통합 메인 .hero__inner 와 같음) */
   .hero__slide {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
   }
 
@@ -193,7 +195,7 @@ const count = others + notices.length;
     margin-top: 12px;
     font-family: var(--f-display);
     font-weight: 700;
-    font-size: clamp(34px, 9vw, 64px);
+    font-size: 24px;
     line-height: 1.25;
     letter-spacing: -0.02em;
   }
@@ -228,13 +230,14 @@ const count = others + notices.length;
 
   .hero__actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin-top: 20px;
   }
 
   .hero__btn {
     display: inline-flex;
-    flex: 1 1 0;
+    flex: 1 1 100%;
     align-items: center;
     justify-content: center;
     min-width: 0;
@@ -250,6 +253,21 @@ const count = others + notices.length;
     font-weight: 700;
     text-decoration: none;
     white-space: nowrap;
+  }
+
+  /* 360px 화면을 200% 로 키우면 폭이 180px 이다(상황 따라가기 2026-12-24) — 그때는 위 값(작은 제목 · 단추 한 줄에 하나), 보통 휴대폰부터 이 값 */
+  @media (min-width: 300px) {
+    .hero__title {
+      font-size: clamp(34px, 9vw, 64px);
+    }
+
+    .hero__actions {
+      flex-wrap: nowrap;
+    }
+
+    .hero__btn {
+      flex-basis: 0;
+    }
   }
 
   .hero__btn:hover {

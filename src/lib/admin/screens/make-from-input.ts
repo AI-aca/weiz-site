@@ -27,7 +27,7 @@ import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, FACE_ASK_TEXT, FACE_FAIL_TEXT, docIma
 import { runExtract } from '../file-extract';
 import { ENCODING_LABEL, TEXT_DECODE_MESSAGE, cutText, decodeText } from '../text-decode';
 import { MAX_EDGE, resizeImage } from '../media';
-import { AI_TEXT, AI_WAIT_MS, maskMemo, openAsks, setAnswer, type AskItem, type NameAnswers } from '../ai-write';
+import { AI_TEXT, AI_WAIT_MS, openAsks, setAnswer, type AskItem, type NameAnswers } from '../ai-write';
 import { askBox, focusAsk, revealAbove } from '../ai-ask';
 import { HOLD_PRIMARY, applyHold, holdOf, waitingAsk } from '../ask-hold';
 import { kstDate } from '../editor/memo-fill';
@@ -58,7 +58,7 @@ import { PASS_TEXT } from '../make-from-pass';
 import { readMemo } from '../memo-parse';
 import { SHEET_ERROR_TEXT, applyPeople, type SheetDraft } from '../sheet-extract';
 import { PEOPLE_TEXT, type PeopleColumn } from '../sheet-people';
-import { MF_FILES_TEXT, addBlock, countText, docFormat, filesOf, isDoc, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
+import { MF_FILES_TEXT, addBlock, countText, docFormat, filesOf, isDoc, joinTexts, maskSource, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
 import { MF_ASK_TEXT, askLines, beforeAsks, daysChoice, readDays, tooThin, type AskField } from '../make-from-ask';
 import { readClassTable } from '../make-from-classes';
 import type { TemplateCode } from '../../post-template';
@@ -122,6 +122,8 @@ export interface InputState {
   busy: boolean;
   error: string;
   answers: NameAnswers;
+  /** 칸 이름이라 묻지 않고 "이름이 아닙니다"로 답해 둔 낱말(label-words.ts) */
+  labels: string[];
   asks: AskItem[];
   level: ServerLevel | 'checking';
   /** 무엇을 만들까요(빈 값 = 모름, AI 가 고름) */
@@ -190,6 +192,7 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   busy: false,
   error: '',
   answers,
+  labels: [],
   asks: [],
   level: 'checking',
   kindHint: '',
@@ -1358,7 +1361,9 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       const max = texts.source === 'docx' ? limit() : MF_LIMITS.memo;
       // 문서 · 메모 · 되묻기 답을 합쳐 상한을 넘으면 말없이 자르지 않고 멈춘다
       if ([...raw].length > max) return host.showError(MF_FILES_TEXT.too_long);
-      const m = maskMemo(raw, max, st.answers, 'memo');
+      const m = maskSource(raw, max, st.answers, st.labels);
+      st.answers = m.answers;
+      st.labels = m.labels;
       // 물음이 이미 보이는데 다시 눌렀으면 위에 "먼저 답해 주세요" 띠
       const shown = openAsks(st.asks, st.answers).length > 0;
       st.asks = m.asks;

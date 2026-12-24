@@ -13,6 +13,7 @@
 ---
 
 <script>
+  import { otherDoc, savedPath } from './entry-doc';
   import { modalPath } from './modal-path';
 
   type View = typeof import('./modal');
@@ -59,19 +60,9 @@
   document.addEventListener('pointerover', intent, { passive: true });
   document.addEventListener('focusin', intent);
 
-  /** 기록에 든 창 주소를 다시 검사한다(다른 스크립트가 history.state 를 바꿔도 창으로 열 수 있는 주소만, 채점 #110 경미 1). */
-  const savedPath = (): string | null => {
-    const state = history.state as { pmodal?: unknown } | null;
-    if (typeof state?.pmodal !== 'string') return null;
-    try {
-      return modalPath(new URL(state.pmodal, location.origin));
-    } catch {
-      return null;
-    }
-  };
-
-  // 뒤로 가기 = 창 닫기, 앞으로 가기 = 창 다시 열기(같은 문서 안의 기록)
+  // 뒤로 가기 = 창 닫기, 앞으로 가기 = 창 다시 열기(같은 문서 안의 기록). 다른 문서의 칸이면 그 화면을 새로 받는다
   window.addEventListener('popstate', () => {
+    if (otherDoc()) return location.reload();
     const path = savedPath();
     if (path) void getView().then((m) => m.openModal(path, { push: false }), () => location.reload());
     else if (view) void view.then((m) => m.closeNow());

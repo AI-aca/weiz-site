@@ -1678,6 +1678,49 @@ test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창)
   }
 });
 
+test('예약 네 곳: 희망 날짜의 가장 이른 날은 한국 시간 오늘 — 자정을 넘기면 다음 날로 바뀌고 지난 날은 받지 않음 · 360 · 1280', async () => {
+  // 쪽의 시계만 옮긴다: 한국 시간 수요일 9시에 열고, 다음 날 0시 1분으로. 두 때 모두 세계 표준시로는 같은 날이라 표준시로 센 오늘이면 떨어진다
+  const day = fiveWed();
+  const next = new Date(new Date(`${day}T00:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10);
+  const shift = new Date(`${day}T00:00:00Z`).getTime() - Date.now();
+  const before = (context) =>
+    context.addInitScript((ms) => {
+      const Real = Date;
+      window.weizShift = ms;
+      window.Date = class extends Real {
+        constructor(...a) {
+          if (a.length) super(...a);
+          else super(Real.now() + window.weizShift);
+        }
+        static now() {
+          return Real.now() + window.weizShift;
+        }
+      };
+    }, shift);
+  for (const width of [360, 1280]) {
+    for (const place of FIVE.filter((p) => p.key !== 'events')) {
+      const where = `${place.name} ${width}`;
+      const { page, form, context, errors, posts } = await openFive(place, 'test', { before }, { width, fast: true });
+      const date = form.locator('[name="preferred_date"]');
+      const min = () => date.getAttribute('min');
+      assert.equal(await min(), day, `${where}: 자정 전 가장 이른 날`);
+      assert.equal(await date.evaluate((e) => e.validity.rangeUnderflow), false, `${where}: 오늘은 고를 수 있음`);
+      await page.evaluate(() => (window.weizShift += (15 * 60 + 1) * 60_000));
+      // 자정이 지난 뒤 칸을 바꾸면 가장 이른 날도 넘어간다
+      await date.fill(next);
+      await page.waitForFunction((d) => document.querySelector('dialog.pmodal[open] [name="preferred_date"], [name="preferred_date"]')?.min === d, next, { timeout: 5000 }).catch(() => undefined);
+      assert.equal(await min(), next, `${where}: 자정을 넘긴 뒤 가장 이른 날`);
+      // 지난 날을 넣고 보내면 그 칸에서 막는다
+      await date.fill(day);
+      await form.locator('[data-submit]').click();
+      await form.getByText('오늘 이후 날짜를 선택해 주세요.').first().waitFor();
+      assert.equal(posts.length, 0, `${where}: 지난 날로 예약이 나감`);
+      assert.deepEqual(errors, [], where);
+      await context.close();
+    }
+  }
+});
+
 // 자동 채우기처럼 연 뒤 3초 안에 누름(전체 돌아보기 1221 고치면 좋은 것 1): 다시 누르게 하지 않고 "접수 중…"으로 잠갔다가 남은 시간 뒤 저절로 한 번만 보낸다.
 // 3초 뒤 누름은 기다림 없이 바로 보낸다. 1분 같은 예약 막기는 위 "예약 다섯 곳" 4) 가 그대로 본다
 test('예약 네 곳(통합 메인 · 센터 메인 · /reserve/ · 글 안 창): 3초 안에 누르면 "접수 중…" 잠금 + 안내(role=status) → 두 번 눌러도 저절로 한 번만 접수 · 3초 뒤 누르면 곧바로 · 360 · 1280', async () => {

@@ -287,7 +287,7 @@ const chipHref = (id: string) => (home ? undefined : LISTS[id]) ?? `${base}#${id
   }
 
   .center-header__cta {
-    display: inline-flex;
+    display: none;
     flex-shrink: 0;
     align-items: center;
     min-height: var(--tap);
@@ -299,6 +299,13 @@ const chipHref = (id: string) => (home ? undefined : LISTS[id]) ?? `${base}#${id
     font-weight: 700;
     text-decoration: none;
     white-space: nowrap;
+  }
+
+  /* 360px 화면을 200% 로 키우면 폭이 180px 이다(상황 따라가기 2026-12-24) — 그때는 센터 이름이 "청…"으로 잘리지 않게 [예약하기]를 감춘다(아래 고정 단추에도 있음) */
+  @media (min-width: 300px) {
+    .center-header__cta {
+      display: inline-flex;
+    }
   }
 
   .center-header__cta:hover {

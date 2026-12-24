@@ -230,7 +230,7 @@ const cards = (programs.subjects as Subject[])
     margin-top: 12px;
     font-family: var(--f-display);
     font-weight: 700;
-    font-size: var(--fs-display);
+    font-size: 26px;
     line-height: 1.3;
     letter-spacing: -0.02em;
   }
@@ -252,18 +252,34 @@ const cards = (programs.subjects as Subject[])
 
   .hero__actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin-top: 20px;
   }
 
   /* 360px 에서 두 단추가 한 줄씩 들어가게(줄바꿈 없음) */
   .hero__actions > :global(*) {
-    flex: 1 1 0;
+    flex: 1 1 100%;
     min-width: 0;
     padding: 0 8px;
     font-size: 14px;
     letter-spacing: -0.02em;
     white-space: nowrap;
+  }
+
+  /* 360px 화면을 200% 로 키우면 폭이 180px 이다(상황 따라가기 2026-12-24) — 그때는 위 값(작은 제목 · 단추 한 줄에 하나), 보통 휴대폰부터 이 값 */
+  @media (min-width: 300px) {
+    .hero__title {
+      font-size: var(--fs-display);
+    }
+
+    .hero__actions {
+      flex-wrap: nowrap;
+    }
+
+    .hero__actions > :global(*) {
+      flex-basis: 0;
+    }
   }
 
   /* 768px 미만: 카드 위 빈 띠 70px 에 넘김 조작 칩을 둔다(위 머리글 · hero-carousel.ts placeBar) */

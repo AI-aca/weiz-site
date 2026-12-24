@@ -1358,6 +1358,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function navSteps(): NavStep[] {
     return handoff && step !== 'pick' ? flowSteps(steps()) : steps();
   }
+  /** 안내 글 속 "2단계 주요 정보"를 지금 걸음 줄의 번호로(자료로 만들기에서 오면 4단계 — 상황 따라가기 2026-12-24) */
+  const infoAt = (text: string): string => text.replace('2단계 주요 정보', `${navSteps().findIndex((s) => s.key === 'info') + 1}단계 주요 정보`);
   function stepTitle(): string {
     const list = navSteps();
     const at = list.findIndex((s) => s.key === step);
@@ -4718,13 +4720,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         h(
           'p',
           { class: 'adm-help' },
-          def.data === 'class_open'
-            ? '반 정보(표) · 사진은 2단계 주요 정보에서 고칩니다.'
-            : isAdm()
-              ? ADM_TEXT.previewHelp
-              : state.template && isFactsTemplate(state.template)
-              ? '글 맨 위 상자 · 목록 · 사진은 2단계 주요 정보에서 고칩니다.'
-              : '사진은 2단계 주요 정보에서 고칩니다.',
+          infoAt(
+            def.data === 'class_open'
+              ? '반 정보(표) · 사진은 2단계 주요 정보에서 고칩니다.'
+              : isAdm()
+                ? ADM_TEXT.previewHelp
+                : state.template && isFactsTemplate(state.template)
+                  ? '글 맨 위 상자 · 목록 · 사진은 2단계 주요 정보에서 고칩니다.'
+                  : '사진은 2단계 주요 정보에서 고칩니다.',
+          ),
         ),
         aiUndo
           ? h(
@@ -4834,7 +4838,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       h('h2', { class: 'adm-h2', id: 'write-ev' }, '일정'),
       dl,
       topics.length ? h('div', {}, h('p', { class: 'adm-help' }, '다루는 내용'), h('ul', { class: 'adm-check-hits' }, topics.map((t) => h('li', {}, t)))) : null,
-      h('p', { class: 'adm-help' }, '일정 값은 2단계 주요 정보에서 고칩니다.'),
+      h('p', { class: 'adm-help' }, infoAt('일정 값은 2단계 주요 정보에서 고칩니다.')),
     );
   }
 
