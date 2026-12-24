@@ -14,8 +14,9 @@
  *   시험 계정은 송도 센터 관리자(manager · songdo)여야 한다 — 아니면 브라우저를 열기 전에 멈춘다. 계정 값은 환경 값으로만 받고 어디에도 쓰지 않는다.
  *   세션은 이 PC 에서 암호 로그인으로 받아 브라우저 저장소에 넣는다(화면의 Google 로그인을 거치지 않음 — 저장 파일 없음).
  *   AI 부르기는 흐름마다 1번 · 한 판 3번 · 누적 어림 $2 에서 멈춤. 장부(STATE_FILE)는 부르기 직전 예약 · 부른 뒤 잰 값으로 고침.
- *   만드는 글: 송도 · 임시저장 · 제목 "[시험] …"(소식지는 제목 칸이 없어 문지기가 머리를 붙임, 달은 고를 수 있는 마지막 달). 공개 · 확인 요청 · 지우기 없음.
+ *   만드는 글: 송도 · 임시저장 · 제목 "[시험] …"(소식지는 제목 칸이 없어 문지기가 머리를 붙임, 달은 자료에서 읽은 달 그대로). 공개 · 확인 요청 · 지우기 없음.
  *   만든 글은 지우지 않는다 — 결과의 글 번호를 보고 사람이 지운다(소식지 시험 글은 그 달 송도 소식지 자리를 차지한다).
+ *   그 달 송도 소식지가 이미 있으면 흐름 a 의 [임시저장]은 막히고(있는 글은 건드리지 않음) 그 까닭을 결과에 적는다.
  *
  * 결과: <out>/report.md · result.json · 캡처(<흐름>-<번호>.png). 기본 out = ~/weiz-qa/screen-trial/runs/<때>-<fake|live>[-slow<초>]
  * 끝 코드: 흐름이 하나라도 끝까지 가지 못하면 1, 도구 오류 · 막이 멈춤은 2.
@@ -151,13 +152,9 @@ export async function runScreenTrial(o) {
   for (const flow of o.only) {
     const context = await o.browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul', serviceWorkers: 'block' });
     const page = await context.newPage();
-    // 확인 창: 흐름이 받기로 한 것(ctx.acceptDialog)만 [확인], 나머지는 [취소] — 무엇이 떴는지는 걸음에 적는다
-    const dialogs = { accept: false, seen: [] };
-    page.on('dialog', (d) => {
-      dialogs.seen.push(d.message().split(/\r?\n/)[0]);
-      (dialogs.accept ? d.accept() : d.dismiss()).catch(() => {});
-    });
-    const tables = { posts: [], post_sources: [] };
+    // 확인 창은 모두 [취소]
+    page.on('dialog', (d) => d.dismiss().catch(() => {}));
+    const tables = { posts: [...(o.posts ?? [])], post_sources: [] };
     let answer = null;
     let fake = null;
     if (mode === 'fake') {
@@ -188,7 +185,6 @@ export async function runScreenTrial(o) {
       secrets,
       files: o.fixtures,
       guard: (file) => file.check(file.bytes),
-      dialogs,
     };
     const rec = recorder(ctx, flow);
     gate.setFlow(flow, rec);

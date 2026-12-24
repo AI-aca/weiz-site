@@ -109,12 +109,17 @@ export function fnKind(name, body) {
 /** 읽기만 하는 DB 함수(보내도 되는 것) */
 export const READ_RPC = Object.freeze(['media_referenced', 'inquiry_admin_ready', 'admin_export_check']);
 
-const KST_MONTH = (now) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' }).format(now).slice(0, 7);
-/** 소식지 시험 달: 고를 수 있는 마지막 달(오늘의 12달 뒤 — editor/newsletter.ts monthOptions). 그 센터 · 그 달 자리 하나를 시험 글이 차지하므로 가장 먼 달 */
-export function trialMonth(now = new Date()) {
-  const [y, m] = KST_MONTH(now).split('-').map(Number);
-  const t = y * 12 + (m - 1) + 12;
-  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
+/**
+ * 소식지 시험 글의 달: 자료에서 읽은 달 그대로(소식지 자료의 달과 같고, 일정이 모두 그 달 안). 맞으면 '', 아니면 막은 까닭.
+ * 달 밖 일정이 하나라도 있으면 방문자 화면이 본문을 통째로 빼므로 그런 글은 만들지 않는다(12-23 글 128).
+ */
+export function newsletterMonthProblem(body) {
+  const month = /^(\d{4}-(?:0[1-9]|1[0-2]))-01$/.exec(body?.newsletter_month ?? '')?.[1];
+  const data = body?.template_data;
+  if (!month || data?.month !== month) return `소식지 달 ${body?.newsletter_month} — 소식지 자료의 달(${data?.month ?? '없음'})과 다름`;
+  const days = (Array.isArray(data.events) ? data.events : []).flatMap((e) => [e?.start, e?.end]).filter(Boolean);
+  const out = days.filter((d) => !String(d).startsWith(`${month}-`));
+  return out.length ? `소식지 달 ${month} 밖의 일정 ${out.join(', ')}` : '';
 }
 
 const marked = (t) => typeof t === 'string' && t.trimStart().startsWith(TRIAL_MARK);
@@ -126,17 +131,17 @@ const no = (why) => ({ ok: false, why, body: null });
  *   - 로그인(auth): GET /auth/v1/user · POST /auth/v1/token?grant_type=refresh_token(세션 늘리기)만. 정보 바꾸기(PUT) · 나가기 · 그 밖은 막음
  *   - 읽기(rest GET · HEAD): READ_TABLES 의 표만(읽기 함수는 POST rpc/<READ_RPC>)
  *   - 쓰기(rest):
- *       POST posts(?select 만, 끼워 넣기 Prefer resolution 없음, 본문에 id 없음 — 임시저장 · 송도 · "[시험]" 제목, 소식지는 시험 달 · 제목 머리)
- *       PATCH posts?id=eq.<이 판이 만든 글>(나머지 조건은 eq. · is. 만, or · in 없음 — 상태 임시저장 · 센터 송도 · 소식지 달은 시험 달)
+ *       POST posts(?select 만, 끼워 넣기 Prefer resolution 없음, 본문에 id 없음 — 임시저장 · 송도 · "[시험]" 제목, 소식지는 자료의 달 · 일정이 모두 그 달 · 제목 머리)
+ *       PATCH posts?id=eq.<이 판이 만든 글>(나머지 조건은 eq. · is. 만, or · in 없음 — 상태 임시저장 · 센터 송도 · 소식지 달을 보내면 자료의 달 · 일정이 모두 그 달)
  *       POST post_sources(?on_conflict=post_id · select 만 — 줄마다 이 판이 만든 글)
  *       POST rpc/event_notice_create(임시저장 · 송도 · "[시험]" 제목)
  *   - 서버 함수: POST /functions/v1/ai-extract · ai-write 만(AI 부르기는 장부를 거친다 — gate.mjs)
  *   - 보관함: 공개 읽기(GET /storage/v1/object/public/…)만
  *   - 새 창 · 새 탭 · 워커의 요청도 같은 문을 지난다(gate.mjs 가 브라우저 문맥 전체에 건다)
- * req = { method, path(주소의 길), search(주소의 ? 부분), prefer(머리 값), body(JSON), made(이 판이 만든 글 번호), now }.
+ * req = { method, path(주소의 길), search(주소의 ? 부분), prefer(머리 값), body(JSON), made(이 판이 만든 글 번호) }.
  * 돌려줌 { ok, why, body(바꿔 보낼 본문 | null), kind('fn' — 서버 함수, gate 가 장부로 다룬다 | 'pass') }
  */
-export function checkRequest({ method, path, search = '', prefer = '', body = null, made = new Set(), now = new Date() }) {
+export function checkRequest({ method, path, search = '', prefer = '', body = null, made = new Set() }) {
   const m = String(method).toUpperCase();
   const p = new URLSearchParams(search);
   const keys = [...p.keys()];
@@ -183,7 +188,8 @@ export function checkRequest({ method, path, search = '', prefer = '', body = nu
     if ((body.status ?? 'draft') !== 'draft') return no(`posts 상태 ${body.status} — 임시저장만`);
     if (body.center_id !== TRIAL_CENTER) return no(`posts 센터 ${body.center_id} — ${TRIAL_CENTER} 만`);
     if (body.template === 'newsletter') {
-      if (body.newsletter_month !== `${trialMonth(now)}-01`) return no(`소식지 달 ${body.newsletter_month} — 시험 달 ${trialMonth(now)}-01 만`);
+      const bad = newsletterMonthProblem(body);
+      if (bad) return no(bad);
       return { ...pass, body: marked(body.title) ? null : { ...body, title: `${TRIAL_MARK} ${body.title ?? ''}`.trim() } };
     }
     if (!marked(body.title)) return no(`posts 제목이 "${TRIAL_MARK}"로 시작하지 않음`);
@@ -197,7 +203,7 @@ export function checkRequest({ method, path, search = '', prefer = '', body = nu
     if ('id' in body) return no('posts 글 번호 바꾸기');
     if (body.status !== undefined && body.status !== 'draft') return no(`posts 상태 ${body.status} — 임시저장만`);
     if (body.center_id !== undefined && body.center_id !== TRIAL_CENTER) return no(`posts 센터 ${body.center_id}`);
-    if (body.newsletter_month !== undefined && body.newsletter_month !== null && body.newsletter_month !== `${trialMonth(now)}-01`) return no(`소식지 달 ${body.newsletter_month} — 시험 달만`);
+    if (body.newsletter_month !== undefined && body.newsletter_month !== null && newsletterMonthProblem(body)) return no(newsletterMonthProblem(body));
     if (body.title !== undefined && !marked(body.title)) {
       if (body.template === 'newsletter' || body.newsletter_month) return { ...pass, body: { ...body, title: `${TRIAL_MARK} ${body.title ?? ''}`.trim() } };
       return no(`posts 제목이 "${TRIAL_MARK}"로 시작하지 않음`);

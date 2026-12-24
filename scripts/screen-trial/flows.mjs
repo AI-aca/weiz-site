@@ -1,6 +1,6 @@
 /**
  * 화면 단추 시험의 세 흐름 — 사람처럼 360 폭에서 단추를 누른다(서버 함수를 직접 부르지 않는다).
- *   a. 자료로 만들기: F6(종이 소식지 사진) 올리기 → [읽기] → [이대로] → 노란 칸 [맞음] → [다음] → 소식지 글 만들기 → 시험 달 · [임시저장]
+ *   a. 자료로 만들기: F6(종이 소식지 사진) 올리기 → [읽기] → [이대로] → 노란 칸 [맞음] → [다음] → 소식지 글 만들기 → 달은 자료에서 읽은 그대로 · [임시저장]
  *   b. 자료로 만들기: F14(글자 그림이 든 워드) 올리기 → [읽기] → [이대로] → [맞음] → [다음] → 안내 글 만들기 → 제목 "[시험] …" · [임시저장]
  *   c. 일반 공지 글 만들기: 고정 메모("겨울방학 동안" · "3층 세미나실") → [AI 로 글 만들기] → 결과 → [이 글 쓰기] → 제목 "[시험] …" · [임시저장]
  * 걸음마다 누른 것 · 시각 · 캡처를 rec.steps 에, 요청은 문지기(gate.mjs)가 rec.requests 에 적는다.
@@ -8,7 +8,7 @@
  * 사진 · 문서는 올리기 전에 그림 막이(make-from-trial/drawn.mjs — 고정 폴더 · sha256 고정 목록)를 지나야 한다.
  */
 import path from 'node:path';
-import { scrub, TRIAL_MARK, trialMonth } from './lib.mjs';
+import { scrub, TRIAL_MARK } from './lib.mjs';
 
 /** 기다리는 동안 진행 표시를 보는 때(ms) */
 export const PROGRESS_MARKS = Object.freeze([11_000, 59_000]);
@@ -170,13 +170,6 @@ async function saveDraft(ctx, rec) {
   const { page } = ctx;
   const before = await errorTexts(page);
   await page.locator('[data-action="draft"]').first().click();
-  // 소식지: 시험 달(12달 뒤)은 일정의 달과 다르므로 화면이 "소식지 달을 바꿀까요?"를 묻는다 — 시험 달을 지키려고 [그대로 임시저장]
-  const ask = page.locator('[data-nl-month-ask]');
-  if ((await page.locator('[data-nl-panel]').count()) && (await ask.waitFor({ timeout: 3000 }).then(() => true, () => false))) {
-    const said = await text(ask.locator('.adm-return-box__t'));
-    await ask.locator('[data-nl-month-keep]').click();
-    await rec.step(`달 물음 "${scrub(said, ctx.secrets)}" → [그대로 임시저장](시험 달을 지킴 — 일정이 달 밖이라 공개하면 본문이 보이지 않는 글입니다. 공개하지 마세요)`);
-  }
   const r = await Promise.race([
     // 저장되면 주소가 ?id=<글 번호> 로 바뀐다(history.replaceState — 쪽 다시 읽기 없음)
     page.waitForFunction(() => /[?&]id=\d+/.test(location.search), null, { timeout: 30_000 }).then(() => 'saved'),
@@ -259,13 +252,9 @@ export async function flowA(ctx, rec) {
   if (!template) return rec;
   const { page } = ctx;
   if (template === 'newsletter') {
-    const month = trialMonth();
-    // 달을 바꾸면 "새 달 밖이 되는 날짜는 지우지 않고 남겨 둡니다 … 바꿀까요?" 확인 창 — [확인](지우는 것 없음)
-    ctx.dialogs.accept = true;
-    await page.locator('[data-nl-month]').selectOption(month);
-    ctx.dialogs.accept = false;
-    const asked = ctx.dialogs.seen.at(-1);
-    await rec.step(`④ 소식지 달 ${month}(고를 수 있는 마지막 달 — 시험 글이 그 달 자리를 차지)${asked ? ` · 확인 창 "${asked}" [확인]` : ''}`);
+    // 달은 바꾸지 않는다 — 다른 달로 바꾸면 일정이 달 밖이 되어 본문이 빈 글이 남는다(12-23 글 128). 그 달 소식지가 이미 있으면 [임시저장]이 막히고 그 까닭을 적는다
+    const month = await page.locator('[data-nl-month]').inputValue();
+    await rec.step(`④ 소식지 달 ${month || '비어 있음'}(자료에서 읽은 달 그대로)`);
   } else await fillTitle(ctx, rec);
   const r = await saveDraft(ctx, rec);
   rec.outcome = r === 'saved' ? '끝까지 감(임시저장)' : `임시저장 ${r}`;

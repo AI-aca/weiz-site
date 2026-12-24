@@ -160,10 +160,9 @@ test('가짜 판 세 흐름: 360 폭에서 단추로 끝까지 — 송도 · 임
   assert.deepEqual(run.blocked, []);
   // a: 소식지(제목 칸이 없어 문지기가 머리를 붙임) · b: 안내 글 · c: 고정 메모의 결과 글이 화면에 보임
   const [a, b, c] = run.flows;
-  assert.match(a.draft.title, /^\[시험\] \d{4}년 \d{1,2}월 소식지$/);
-  assert.ok(a.steps.some((s) => /소식지 달 \d{4}-\d{2}/.test(s.what)));
-  // 시험 달은 일정의 달과 다르므로 화면이 되묻고, 도구는 시험 달을 지킨 까닭 · 공개하지 말라는 말을 기록에 남긴다
-  assert.ok(a.steps.some((s) => /^달 물음 ".*바꿀까요\?" → \[그대로 임시저장\]\(.*공개하지 마세요\)$/.test(s.what)), a.steps.map((s) => s.what).join(' / '));
+  // 달은 자료에서 읽은 2월 그대로(일정 2/9) — 다른 달로 바꾸면 일정이 달 밖이 되어 본문이 빈 글이 남는다
+  assert.equal(a.draft.title, '[시험] 2027년 2월 소식지');
+  assert.ok(a.steps.some((s) => s.what === '④ 소식지 달 2027-02(자료에서 읽은 달 그대로)'), a.steps.map((s) => s.what).join(' / '));
   // 이름 물음: ③ 에서 [이름이 아닙니다]로 답하고 [이어서 글 만들기]로 넘어감(실제 판 12-23 흐름 a · c 가 여기서 멈춤)
   assert.deepEqual(a.asked, [{ where: '③', word: '지우' }], JSON.stringify(a.asked));
   assert.ok(a.steps.some((s) => /^③ 사람 이름 물음 1개\(지우\) → 모두 \[이름이 아닙니다\]$/.test(s.what)), a.steps.map((s) => s.what).join(' / '));
@@ -174,6 +173,15 @@ test('가짜 판 세 흐름: 360 폭에서 단추로 끝까지 — 송도 · 임
   // 미리보기는 다 그려진 뒤 찍는다(실제 판 12-24 c-06 은 그리기 전에 찍혀 빈칸)
   assert.ok(c.steps.some((s) => s.what === '[이 글 쓰기] → 미리보기(글이 보임)'), c.steps.map((s) => s.what).join(' / '));
   assert.ok(FLOW_C_MEMO.includes('겨울방학 동안') && FLOW_C_MEMO.includes('3층 세미나실'));
+});
+
+test('흐름 a: 그 달 소식지가 이미 있으면 저장하지 않고 까닭을 적는다(있는 글은 그대로)', async () => {
+  const old = { id: 77, title: '2027년 2월 소식지', center_id: 'songdo', status: 'draft', type: 'notice', template: 'newsletter', newsletter_month: '2027-02-01', template_data: { month: '2027-02', events: [] }, updated_at: '2026-12-20T00:00:00Z' };
+  const run = await trial(['--only', 'a'], { name: 'month-taken', posts: [old] });
+  const [a] = run.flows;
+  assert.equal(a.outcome, '임시저장 error', `${a.outcome} ${a.error} ${a.shown}`);
+  assert.match(a.shown, /2027년 2월 소식지가 이미 있습니다/);
+  assert.ok(!a.requests.some((r) => /DB (POST|PATCH|DELETE)/.test(r.name)), JSON.stringify(a.requests));
 });
 
 test('개강반으로 읽어 빈 칸 알림이 먼저 보여도 [임시저장]은 저장으로 적는다(실제 판 12-23 흐름 b — posts 201 인데 막힘으로 적음)', async () => {

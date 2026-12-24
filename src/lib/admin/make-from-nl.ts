@@ -2,7 +2,7 @@
  * 자료로 만들기 — 소식지 채우기(프로그램, AI 추가 호출 없음 · 계획서 Mf8Qz3Lk6Rt2Wn9 1절 · P5).
  *
  * AI 가 읽은 결과(make-from-read.ts MfExtracted — 서버 맞대기를 거친 값)에서 소식지 입력 자료(editor/newsletter.ts NlInput)를 만든다.
- *   - 달: 자료 제목 · 글에 "2월 소식지"처럼 적혀 있으면 그 달(titleMonth), 없으면 facts.dates 의 YYYY-MM 가운데 가장 많은 달. 가장 많은 달이 둘 이상이면 고르지 않고 choices 로 돌려준다(되묻기 — 화면이 고르게 함).
+ *   - 달: 자료 제목 · 글에 제목 줄에 "2월 소식지"라고 적혀 있으면 그 달(titleMonths), 없으면 facts.dates 의 YYYY-MM 가운데 가장 많은 달. 가장 많은 달이 둘 이상이면 고르지 않고 choices 로 돌려준다(되묻기 — 화면이 고르게 함).
  *   - 공휴일: 그 달을 fillHolidays(기존)로. 정상수업 · 휴원은 고르지 않은 채(null) — 지금처럼 사람이 고른다.
  *   - 주차: 비워 둔다(코드가 나누지 않는다).
  *   - 주요 일정: 그 달의 facts.dates → events. 종류는 일정 글의 낱말(memo-parse.ts readSchedule — 휴원 · 시험 · 개강 · 납부 · 설명회 …),
@@ -62,34 +62,45 @@ export const MF_NL_TEXT = {
   aiText: '자료에서 읽은 아래 문장은 칸에 바로 넣지 않았습니다. 다음 화면의 [AI 로 소식 문장 만들기]가 자료 글을 함께 읽어 머리말 · 카드 설명을 씁니다.',
 } as const;
 
-const SAID_MONTH = /(?<!지난\s?|작년\s?|[\d.~-])(?:(20\d{2})\s?년\s?)?(1[0-2]|[1-9])\s?월\s?(?:의\s|호\s)?\s?(?:소식지|소식|뉴스레터|학사\s?일정|일정표|월간\s?일정)/gu;
+const SAID = String.raw`(?:(20\d{2})\s?년\s?)?(1[0-2]|[1-9])\s?월\s?(?:호\s?)?(?:소식지|소식|뉴스레터|학사\s?일정|일정표|월간\s?일정)`;
+/** 한 줄이 통째로 제목인 꼴: "[가짜] 송도센터 2027년 2월 소식지 (안내)". 문장 속의 말은 이번 호인지 다른 호인지 가를 수 없어 읽지 않는다 */
+const TITLE_LINE = new RegExp(String.raw`^\s*(?:[[(<【〈《][^\])>】〉》]*[\])>】〉》]\s*)*(?:(?:[가-힣A-Za-z]+\s+){0,3}[가-힣A-Za-z]*(?:센터|학원|본원|본관|캠퍼스)\s+)?(${SAID})\s*(?:안내|입니다)?\s*[.!]?\s*$`, 'u');
+const SAID_ANY = new RegExp(String.raw`(?<![\d.~-])${SAID}`, 'gu');
+/** 다른 호를 가리키는 말(지난번 · 다음 · 이전 …)이 든 줄은 제목이어도 읽지 않는다 */
+const OTHER_ISSUE = /지난|저번|다음|이전|앞선|작년|전년|전달|전월|내달|참고|예고/u;
 /**
- * 자료 제목 · 글에 적힌 소식지 달("2027년 2월 소식지"). 해가 없으면 일정 날짜에 그 달이 한 해로만 있을 때 그 해.
- * 해를 알 수 없거나 서로 다른 달이 적혀 있으면 null(짐작하지 않는다).
+ * 자료의 제목 줄에 적힌 소식지 달("2027년 2월 소식지"). 해가 없으면 일정 날짜에 그 달이 한 해로만 있을 때 그 해, 모르면 빈 값.
+ * 서로 다른 달의 제목이 둘 이상이면 모두 돌려준다(화면이 고르게 한다). "지난번 2월 소식지에 이어" · "3월 소식지에서 알려 드립니다"는 읽지 않는다(PR 345 채점 −2).
+ * x.title 은 AI 가 줄여 쓴 것일 수 있어, 보낸 글에서 그 달이 문장 속에만 나오면 제목으로 보지 않는다.
  */
-export function titleMonth(x: MfExtracted, sent = ''): { month: string; said: string } | null {
+export function titleMonths(x: MfExtracted, sent = ''): { month: string; said: string }[] {
   const have = new Set(x.facts.dates.map(dateOf).filter(Boolean).map((d) => d.slice(0, 7)));
-  for (const src of [x.title, sent]) {
-    const found = new Map<string, string>();
-    for (const m of src.matchAll(SAID_MONTH)) {
-      const mm = m[2].padStart(2, '0');
-      const same = [...have].filter((h) => h.slice(5) === mm);
-      const month = m[1] ? `${m[1]}-${mm}` : same.length === 1 ? same[0] : '';
-      if (!found.has(month)) found.set(month, m[0].trim());
-    }
-    if (found.size > 1) return null;
-    for (const [month, said] of found) return month ? { month, said } : null;
+  const found = new Map<string, { month: string; said: string }>();
+  const mention = new Set([...sent.matchAll(SAID_ANY)].map((m) => m[2]));
+  const lines = sent.split(/\r?\n/);
+  const read = (line: string) => (OTHER_ISSUE.test(line) ? null : TITLE_LINE.exec(line));
+  const inSent = new Set(lines.map((l) => read(l)?.[3]).filter(Boolean));
+  for (const line of [x.title, ...lines]) {
+    const m = read(line);
+    if (!m || (line === x.title && mention.has(m[3]) && !inSent.has(m[3]))) continue;
+    const mm = m[3].padStart(2, '0');
+    const same = [...have].filter((h) => h.slice(5) === mm);
+    const month = m[2] ? `${m[2]}-${mm}` : same.length === 1 ? same[0] : '';
+    const key = month || mm;
+    if (!found.has(key)) found.set(key, { month, said: m[1].trim() });
   }
-  return null;
+  return [...found.values()];
 }
 
 /**
- * 달 고르기: 자료에 적힌 달(titleMonth — said 에 그 글자)이 먼저, 없으면 가장 많은 달 하나면 month, 둘 이상이면 choices(같은 수인 달들, 앞선 달 먼저), 날짜가 없으면 둘 다 빈 값.
+ * 달 고르기: 자료의 제목 줄에 적힌 달(titleMonths — said 에 그 글자)이 먼저, 그런 달이 둘 이상이면 고르지 않고 choices, 없으면 가장 많은 달 하나면 month, 둘 이상이면 choices(같은 수인 달들, 앞선 달 먼저), 날짜가 없으면 둘 다 빈 값.
  * 적힌 달이 자료의 날짜에 하나도 없으면 날짜 쪽을 따른다(날짜가 아예 없으면 적힌 달).
  */
 export function pickMonth(x: MfExtracted, sent = ''): { month: string; choices: string[]; said?: string } {
-  const t = titleMonth(x, sent);
-  if (t && (!x.facts.dates.some(dateOf) || x.facts.dates.some((d) => dateOf(d).startsWith(t.month)))) return { month: t.month, choices: [], said: t.said };
+  const said = titleMonths(x, sent);
+  if (said.length > 1) return { month: '', choices: said.map((s) => s.month).filter(Boolean).sort() };
+  const t = said[0];
+  if (t?.month && (!x.facts.dates.some(dateOf) || x.facts.dates.some((d) => dateOf(d).startsWith(t.month)))) return { month: t.month, choices: [], said: t.said };
   const count = new Map<string, number>();
   for (const d of x.facts.dates) {
     const v = typeof d.date.value === 'string' ? d.date.value : '';
