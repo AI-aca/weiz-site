@@ -70,7 +70,7 @@ import {
   gradeMismatchNotice,
   type PostEvent,
 } from '../../lib/post-event';
-import { fetchPostEvent } from '../../lib/posts-data';
+import { fetchTitledEvent } from '../../lib/posts-data';
 
 interface CenterInfo {
   id: string;
@@ -259,7 +259,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   // ── 설명회: 그 일정을 읽어 신청할 수 있는지 본다 ──
   let event: PostEvent | null = null;
   if (kind === 'event' && eventId) {
-    const loaded = await fetchPostEvent(eventId);
+    const loaded = await fetchTitledEvent(eventId);
     if (!opts.stillMine()) return true;
     event = loaded.ok ? loaded.data : null;
     if (!event || !canApply(event, Date.now())) {

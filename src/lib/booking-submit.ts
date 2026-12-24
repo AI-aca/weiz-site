@@ -7,7 +7,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { clean, formatInterest, normalizePhone, type ConsultMethod, type InquiryInput, type InquiryKind, type InquiryRow, type InquirySubject, type UpcomingEvent } from './booking.ts';
 import { euroRo } from './josa.ts';
-import { canApply, EVENT_PUBLIC_COLUMNS, EVENT_PUBLIC_COLUMNS_LEGACY, EVENTS_LIST_LABEL, isMissingEventTargetColumn, toPostEvent } from './post-event.ts';
+import { canApply, EVENT_PUBLIC_COLUMNS, EVENT_PUBLIC_COLUMNS_LEGACY, EVENTS_LIST_LABEL, fetchNoticeTitles, isMissingEventTargetColumn, toPostEvent, withNoticeTitles } from './post-event.ts';
 
 // ── DB 행 ─────────────────────────────────────────────────
 
@@ -143,25 +143,26 @@ async function upcomingEvents(client: Client | null, by: { centerId: string } | 
       const q = client.from('events').select(cols).eq('is_visible', true).eq('is_closed', false).gte('event_at', now.toISOString());
       return ('id' in by ? q.eq('id', by.id) : q.or(`center_id.eq.${by.centerId},center_id.is.null`)).order('event_at').limit(50);
     };
+    const titles = fetchNoticeTitles(client, 'id' in by ? by.id : undefined);
     let { data, error } = await query(EVENT_PUBLIC_COLUMNS);
     if (error && isMissingEventTargetColumn(error)) ({ data, error } = await query(EVENT_PUBLIC_COLUMNS_LEGACY));
     if (error || !Array.isArray(data)) return null;
-    return (data as unknown[])
+    const events = (data as unknown[])
       .map((r) => toPostEvent(r))
       .filter((e): e is NonNullable<typeof e> => e !== null && canApply(e, now.getTime()))
-      .slice(0, 20)
-      .map((e) => ({
-        id: e.id,
-        kind: e.kind,
-        title: e.title,
-        event_at: e.event_at,
-        center_id: e.center_id,
-        ends_at: e.ends_at,
-        location: e.location,
-        target: e.target,
-        target_grades: e.target_grades,
-        enrolled_only: e.enrolled_only,
-      }));
+      .slice(0, 20);
+    return withNoticeTitles(events, await titles).map((e) => ({
+      id: e.id,
+      kind: e.kind,
+      title: e.title,
+      event_at: e.event_at,
+      center_id: e.center_id,
+      ends_at: e.ends_at,
+      location: e.location,
+      target: e.target,
+      target_grades: e.target_grades,
+      enrolled_only: e.enrolled_only,
+    }));
   } catch {
     return null;
   }

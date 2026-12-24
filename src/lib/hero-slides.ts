@@ -26,6 +26,8 @@ import {
   toPostEvent,
   type EventKind,
   type PostEvent,
+  fetchNoticeTitles,
+  withNoticeTitles,
 } from './post-event.ts';
 import { noticeKind, type PostSummary } from './posts.ts';
 
@@ -129,7 +131,8 @@ export function readHeroEvents(sb: SupabaseClient | null): Promise<PostEvent[]> 
       console.warn(`[hero] 빌드 시 설명회 조회 실패 → 설명회 장면 없이 빌드 (${error?.message ?? '응답 없음'})`);
       return [];
     }
-    return (data as unknown[]).map(toPostEvent).filter((e): e is PostEvent => e !== null);
+    const events = (data as unknown[]).map(toPostEvent).filter((e): e is PostEvent => e !== null);
+    return withNoticeTitles(events, await fetchNoticeTitles(sb));
   })();
   return cache;
 }

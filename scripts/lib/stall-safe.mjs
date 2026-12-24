@@ -113,7 +113,15 @@ function guardContext(context) {
   context.__stallSafe = true;
   context.on('page', guardPage); // 창 안에서 열린 새 창(target=_blank 등)도
   const newPage = context.newPage.bind(context);
-  context.newPage = async (...a) => guardPage(await newPage(...a));
+  context.newPage = async (...a) => {
+    // 카드 창은 조각이 4초 안에 안 오면 글 화면으로 간다(PostModal.astro). 10초 멈춤에 걸리면 창을 기다리는 시험이 헛떨어지므로 늘린다.
+    // 4초 규칙 자체를 보는 시험은 이 값을 4초로 되돌려 본다(posts/tests/modal.e2e.mjs "창 조각이 늦게 올 때")
+    if (!context.__cardWait) {
+      context.__cardWait = true;
+      await context.addInitScript((ms) => void (window.weizCardWait ??= ms), STALL_WAIT_MS);
+    }
+    return guardPage(await newPage(...a));
+  };
   return context;
 }
 

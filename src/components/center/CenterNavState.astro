@@ -46,7 +46,7 @@ const { centerId, current } = Astro.props;
     }
     const chip = id ? chips.get(id) : undefined;
     if (!strip || !chip) return;
-    revealChip(strip, chip, { smooth: true });
+    revealChip(strip, chip, { smooth: true, pad: 44 }); // 띠 끝 ‹ › 단추(CenterHeader, 44px)에 가리지 않게
   }
 
   const fixed = host?.dataset.centerNavCurrent;
