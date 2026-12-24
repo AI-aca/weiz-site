@@ -17,6 +17,8 @@
     { "name": "center-songdo-story-view", "center": "songdo", "path": "/songdo/stories/view/?no=1", "sections": ["main"] },
     { "name": "center-songdo-notices", "center": "songdo", "path": "/songdo/notices/", "sections": ["main"] },
     { "name": "center-songdo-notice-view", "center": "songdo", "path": "/songdo/notices/view/?no=1", "sections": ["main"] },
+    { "name": "center-songdo-tuition", "center": "songdo", "path": "/songdo/tuition/", "sections": ["tuition"] },
+    { "name": "center-gimpo-tuition", "center": "gimpo", "path": "/gimpo/tuition/", "sections": ["tuition"] },
     { "name": "center-sanbon-stories", "center": "sanbon", "path": "/sanbon/stories/", "sections": ["main"] },
     { "name": "admission", "path": "/admission/", "sections": ["main"] },
     { "name": "admission-view", "path": "/admission/view/?no=1", "sections": ["main"] },
