@@ -111,6 +111,13 @@
   gap: 8px;
 }
 
+/* 화면을 200% 로 키운 휴대폰(폭 180px): 옆 칸(학교)의 폭이 0 이 되어 보이지 않던 것 — 한 줄에 하나씩 */
+@media (max-width: 299px) {
+  .bf-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .bf-hint {
   font-size: 13px;
   line-height: 1.5;

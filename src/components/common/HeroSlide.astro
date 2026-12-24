@@ -248,6 +248,13 @@ const Title = href ? 'a' : Fragment;
     white-space: nowrap;
   }
 
+  /* 화면을 200% 로 키운 휴대폰(폭 180px): 단추 글자가 화면 밖으로 나가 옆으로 밀리던 것 — 한 줄에 하나씩 */
+  @media (max-width: 299px) {
+    .hs__actions > :global(*) {
+      flex-basis: 100%;
+    }
+  }
+
   .hs__media {
     position: relative;
     flex: 1 0 auto;

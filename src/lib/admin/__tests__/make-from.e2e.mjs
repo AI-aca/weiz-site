@@ -637,6 +637,33 @@ test('360px PDF → 파일째 · 칸은 "확인 필요"(노란 칸) → [직접 
   assert.equal(await page.locator('[data-make-from-link]').count(), 1, '틀 고르기에 자료로 만들기 진입 링크');
 });
 
+test('360px 설명회 자료: 칸 이름(장소 · 정원)을 사람 이름으로 묻지 않고 그대로 읽음 · 미리보기 안내의 단계 번호 = 걸음 줄 번호', async () => {
+  const page = await newPage(360);
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [], events: [] }, functions: { 'ai-extract': suggestFn('event_notice') } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.getByLabel('메모 붙여넣기').fill('[가짜] 예비 중등 설명회\n일시: 2027년 1월 16일 오전 10시 30분\n대상: 초6 학부모\n장소: [가짜] 강당\n대상: 초6 학생\n정원: 20명');
+  await readOn(page);
+  await page.locator('[data-mf-stage="kind"], [data-ai-ask="input"]').first().waitFor();
+  const asked = await page.locator('[data-ai-ask="input"] [data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem));
+  assert.deepEqual(asked, [], '칸 이름을 사람 이름으로 물음');
+  const sent = fnCalls(log)[0].body;
+  assert.match(sent.text, /장소: \[가짜\] 강당[\s\S]*정원: 20명/, '칸 이름이 가려짐');
+  await page.locator('[data-mf-keep]').click();
+  await stage(page, 'check');
+  for (let i = 0; i < 20 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
+  await page.locator('[data-mf-next]').click();
+  await page.locator('[data-write-step="info"]').waitFor();
+  await page.locator('[data-field="title"]').fill('[가짜] 예비 중등 설명회');
+  await page.locator('[data-field="ev_at"]').fill('2027-01-16T10:30');
+  await page.locator('[data-write-step="info"] textarea[data-field="body"]').fill('[가짜] 안내 문장입니다.');
+  const at = (await page.locator('[data-step-title]').textContent()).match(/(\d)단계 주요 정보/)[1];
+  await page.locator('[data-post-actions] [data-action="next"]').click();
+  await page.locator('[data-write-step="preview"]').waitFor();
+  const told = (await page.locator('main').textContent()).match(/\d단계 주요 정보에서 고칩니다/g);
+  assert.deepEqual([...new Set(told)], [`${at}단계 주요 정보에서 고칩니다`], '안내의 단계 번호가 걸음 줄과 다름');
+});
+
 test('360px 설명회로 만든 자료 글: 저장 전 새로 고침에도 기기 보관본에 자료 표시(from extract)가 남음 · 자료 원문은 없음', async () => {
   const page = await newPage(360);
   await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [], events: [] }, keepInserts: true, functions: { 'ai-extract': extractFn() } });

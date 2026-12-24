@@ -273,6 +273,86 @@ test('바로 보기 창: 뒤로 가기는 창만 닫음 · 앞으로 가기는 �
   await context.close();
 });
 
+test('창을 연 채 새로 고친 뒤 뒤로 가면 화면도 앞 화면으로 돌아감(글 창 · 예약 창 · 글 창에서 연 예약 창) — 360 · 1280', async () => {
+  const h1 = (page) => page.evaluate(() => document.querySelector('main h1')?.textContent.replace(/\s+/g, ' ').trim());
+  /** 주소가 at 이고 창 없이 제목이 want 인 화면이 될 때까지(안 되면 지금 제목으로 단언) */
+  const lands = async (page, at, want, what) => {
+    await page.waitForFunction(([p, t]) => location.pathname === p && document.querySelector('main h1')?.textContent.replace(/\s+/g, ' ').trim() === t, [at, want], { timeout: 12_000 }).catch(() => undefined);
+    assert.deepEqual([new URL(page.url()).pathname, await h1(page), await page.locator('dialog.pmodal[open]').count()], [at, want, 0], what);
+  };
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open('/songdo/stories/', width);
+    await settle(page);
+    const list = await h1(page);
+    const TITLE = '[가짜] 2학기 기말 수학 내신분석';
+    const story = '/songdo/stories/101/';
+    // 목록 → 글 창 → 새로 고침 → 뒤로 → 앞으로
+    await page.locator(`[data-list] a[href="${story}"]`).click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+    await page.reload();
+    await lands(page, story, TITLE, `${width}: 새로 고치면 온전한 글`);
+    await page.goBack();
+    await lands(page, '/songdo/stories/', list, `${width}: 뒤로 가면 목록`);
+    await page.goForward();
+    await lands(page, story, TITLE, `${width}: 앞으로 가면 글`);
+    // 글 화면 → 예약 창 → 새로 고침 → 뒤로
+    await page.locator('main .post__cta a').first().click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-booking-form]'));
+    await page.reload();
+    const reserve = await h1(page);
+    assert.notEqual(reserve, TITLE, `${width}: 새로 고치면 예약 화면`);
+    await page.goBack();
+    await lands(page, story, TITLE, `${width}: 예약 화면에서 뒤로 가면 글`);
+    // 다시 고치지 않은 창은 전처럼 뒤로 = 창만 닫음
+    await page.locator('main .post__cta a').first().click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-booking-form]'));
+    await page.evaluate(() => (window.weizSame = true));
+    await page.goBack();
+    await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+    assert.equal(await page.evaluate(() => window.weizSame), true, `${width}: 뒤로 가기에 화면을 새로 받음`);
+    assert.deepEqual(errors, []);
+    await context.close();
+    // 목록 → 글 창 → 예약 창 → 새로 고침 → 뒤로 두 번
+    const two = await open('/songdo/stories/', width);
+    await settle(two.page);
+    await two.page.locator(`[data-list] a[href="${story}"]`).click();
+    await two.page.locator('dialog.pmodal .post__cta a').first().click();
+    await two.page.waitForFunction(() => document.querySelector('dialog.pmodal [data-booking-form]'));
+    await two.page.reload();
+    await two.page.goBack();
+    await lands(two.page, story, TITLE, `${width}: 창 둘 뒤 뒤로 한 번 = 글`);
+    await two.page.goBack();
+    await lands(two.page, '/songdo/stories/', list, `${width}: 창 둘 뒤 뒤로 두 번 = 목록`);
+    assert.deepEqual(two.errors, []);
+    await two.context.close();
+  }
+});
+
+test('화면을 200% 로 키운 휴대폰(폭 180): 옆으로 밀리지 않고, 예약 창의 동의 칸 · [예약하기]가 눌리는 자리에 있음 · 240', async () => {
+  for (const width of [180, 240]) {
+    for (const at of ['/', '/songdo/', '/songdo/stories/', '/songdo/stories/101/', '/reserve/']) {
+      const { page, context } = await open(at, width);
+      await idle(page, () => document.readyState === 'complete');
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(over <= 0, `${width} ${at}: 옆으로 ${over}px 밀림`);
+      if (at.endsWith('/101/')) {
+        await page.locator('main .post__cta a').first().click();
+        await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-booking-form]'));
+        for (const sel of ['[name="privacy_agreed"]', '[data-submit]']) {
+          const el = page.locator(`dialog.pmodal ${sel}`);
+          await el.scrollIntoViewIfNeeded();
+          const hit = await el.evaluate((e) => {
+            const r = e.getBoundingClientRect();
+            return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e && r.left >= 0 && r.right <= innerWidth;
+          });
+          assert.ok(hit, `${width} ${sel}: 눌리는 자리에 없음`);
+        }
+      }
+      await context.close();
+    }
+  }
+});
+
 test('창 조각이 늦게 올 때: 끝내 안 오면 글 화면으로 감 · 늦게 오면 두 번 눌러도 창 하나, 뒤로 한 번이면 목록 — 360 · 1280', async () => {
   const CHUNK = /\/_astro\/(p\/)?modal\.[\w-]+\.js$/;
   for (const width of [360, 1280]) {
