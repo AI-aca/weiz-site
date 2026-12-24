@@ -8,8 +8,12 @@ import { after, before, describe, test } from 'node:test';
 import { BUNDLES, NOT_BUNDLE, OUT, apply, buildSql, newDb } from './applied-check-build.mjs';
 
 const sql = readFileSync(OUT, 'utf8').replace(/\r\n/g, '\n');
-const ON = BUNDLES.filter((b) => b.record === 'on').map((b) => b.id);
-const OFF = BUNDLES.filter((b) => b.record === 'off').map((b) => b.id);
+/** 넣은 차례를 아는 것 · 모르는 것(자동 삭제 빼고) */
+const ON = BUNDLES.filter((b) => !b.loose).map((b) => b.id);
+const OFF = BUNDLES.filter((b) => b.loose && b.record !== 'never').map((b) => b.id);
+/** 저장소 기록에 적용됨으로 적힌 것 · 아닌 것 */
+const RECORDED = BUNDLES.filter((b) => b.record === 'on').map((b) => b.id);
+const NOT_YET = BUNDLES.filter((b) => b.record !== 'on').map((b) => b.id);
 const idOf = (file) => file.replace(/\.sql$/, '');
 
 async function check(db) {
@@ -67,8 +71,8 @@ describe('운영 적용 점검 SQL', () => {
   });
 
   test('저장소 기록대로 → 적용한 것은 모두 있음 · 나머지는 없음 · 기록과 같음 · 저장소에 없는 것 0', async () => {
-    const r = await inDb(ON);
-    assert.deepEqual(notFull(r), Object.fromEntries([...OFF, 'inquiries-retention'].map((id) => [id, '없음'])));
+    const r = await inDb(RECORDED);
+    assert.deepEqual(notFull(r), Object.fromEntries(NOT_YET.map((id) => [id, '없음'])));
     assert.equal(r.list[0].verdict, '기록과 모두 같음');
     assert.deepEqual(r.bundles.filter((b) => !b.same.startsWith('같음')), []);
     for (const k of ['정책', '함수', '트리거']) assert.equal(r.stray(k).count, '0', r.stray(k).text);
@@ -84,7 +88,7 @@ describe('운영 적용 점검 SQL', () => {
     const r = await inDb([...ON, mc, ...rest.reverse()], '', 'pg_catalog');
     assert.deepEqual(notFull(r), NONE);
     for (const k of ['정책', '함수', '트리거']) assert.equal(r.stray(k).count, '0', r.stray(k).text);
-    assert.match(r.of(mc).same, /★ 다름/, '기록(미적용)과 다르다고 알려야 합니다');
+    assert.match((await inDb(ON)).of(mc).same, /★ 다름/, '기록(적용됨)과 다르다고 알려야 합니다');
   });
 
   describe('묶음 하나를 빼면 그 묶음만 없음', () => {

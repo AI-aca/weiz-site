@@ -39,7 +39,8 @@ alter table storage.objects enable row level security;
 create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
 `;
 
-/** 저장소 기록(파일 머리말 · docs/07): on 적용됨 · off 미적용 · never 적용하지 않기로 함. 차례 = 운영에 넣은 차례, 미적용은 그 뒤 */
+/** 저장소 기록(파일 머리말 · docs/07): on 적용됨 · off 미적용 · never 적용하지 않기로 함. 차례 = 운영에 넣은 차례.
+ * loose: 넣은 차례를 모르거나 아직 안 넣은 것 — 여러 차례로 얹어 본다. 여섯(여러 센터 MC ~ W-HUB)은 2026-12-25 운영에서 이 점검을 돌려 모두 있음을 확인했다 */
 export const BUNDLES = [
   ['schema', '기본 표', 'on'],
   ['storage-policies', '사진 보관함', 'on'],
@@ -61,16 +62,16 @@ export const BUNDLES = [
   ['events-target', '대상 학년 ET', 'on'],
   ['seats-export', '정원 · 내려받기 SX', 'on'],
   ['edit-requests', '수정 요청 ER', 'on'],
-  ['multi-center', '여러 센터 MC', 'off'],
-  ['center-closed-days', '휴무 요일 CD', 'off'],
-  ['inquiry-admin-edit', '예약 고치기 IE', 'off'],
-  ['honor-roster-guard', '우수자 명단 HR', 'off'],
-  ['photo-guard-notice', '사진 가림 PG', 'off'],
-  ['whub-ingest', 'W-HUB 받기', 'off'],
-  ['access-guard', '접근 규칙 AG', 'off'],
-  ['inquiries-retention', '예약 자동 삭제', 'never'],
+  ['multi-center', '여러 센터 MC', 'on', 'loose'],
+  ['center-closed-days', '휴무 요일 CD', 'on', 'loose'],
+  ['inquiry-admin-edit', '예약 고치기 IE', 'on', 'loose'],
+  ['honor-roster-guard', '우수자 명단 HR', 'on', 'loose'],
+  ['photo-guard-notice', '사진 가림 PG', 'on', 'loose'],
+  ['whub-ingest', 'W-HUB 받기', 'on', 'loose'],
+  ['access-guard', '접근 규칙 AG', 'off', 'loose'],
+  ['inquiries-retention', '예약 자동 삭제', 'never', 'loose'],
 ]
-  .map(([id, name, record]) => ({ id, name, record, file: `${id}.sql` }))
+  .map(([id, name, record, loose]) => ({ id, name, record, loose: !!loose, file: `${id}.sql` }))
   // 접근 규칙 AG 는 다른 PR(376)에 있다 — 파일이 들어오면 저절로 표에 든다(다시 만들기만 하면 됨)
   .filter((b) => b.id !== 'access-guard' || existsSync(url(b.file)));
 /** 묶음이 아닌 SQL(점검 · 되돌림 · 샘플) */
@@ -213,7 +214,7 @@ export async function buildMarks() {
   let now = new Map(); // 빈 DB
   const pending = [];
   for (const [i, b] of BUNDLES.entries()) {
-    if (b.record !== 'on') {
+    if (b.loose) {
       pending.push(i);
       continue;
     }
@@ -237,7 +238,7 @@ export async function buildMarks() {
     }
     now = next;
   }
-  // 아직 넣지 않은 묶음은 넣는 차례가 정해지지 않았다 — 앞에서부터 · 뒤에서부터 · 하나만 넣어 보고 나온 모양을 모두 받아들인다
+  // loose 묶음은 넣는 차례를 모른다 — 앞에서부터 · 뒤에서부터 · 하나만 넣어 보고 나온 모양을 모두 받아들인다
   // (여러 센터 MC 는 예약 고치기 IE 보다 먼저여야 들어간다 — 뒤에서부터도 MC 만 맨 앞)
   for (const order of [pending, [pending[0], ...pending.slice(1).reverse()], ...pending.map((i) => [i])]) {
     await db.exec('begin');

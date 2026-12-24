@@ -39,12 +39,12 @@ with bundle(no, name, file, record) as (values
   (18, '대상 학년 ET', 'events-target.sql', 'on'),
   (19, '정원 · 내려받기 SX', 'seats-export.sql', 'on'),
   (20, '수정 요청 ER', 'edit-requests.sql', 'on'),
-  (21, '여러 센터 MC', 'multi-center.sql', 'off'),
-  (22, '휴무 요일 CD', 'center-closed-days.sql', 'off'),
-  (23, '예약 고치기 IE', 'inquiry-admin-edit.sql', 'off'),
-  (24, '우수자 명단 HR', 'honor-roster-guard.sql', 'off'),
-  (25, '사진 가림 PG', 'photo-guard-notice.sql', 'off'),
-  (26, 'W-HUB 받기', 'whub-ingest.sql', 'off'),
+  (21, '여러 센터 MC', 'multi-center.sql', 'on'),
+  (22, '휴무 요일 CD', 'center-closed-days.sql', 'on'),
+  (23, '예약 고치기 IE', 'inquiry-admin-edit.sql', 'on'),
+  (24, '우수자 명단 HR', 'honor-roster-guard.sql', 'on'),
+  (25, '사진 가림 PG', 'photo-guard-notice.sql', 'on'),
+  (26, 'W-HUB 받기', 'whub-ingest.sql', 'on'),
   (27, '예약 자동 삭제', 'inquiries-retention.sql', 'never')
 ),
 -- 표식: 묶음 번호 · 갈래 · 이름 · 모양(글의 md5 앞 12자, null = 이 묶음이 지운 것) · 뒤 묶음도 똑같이 만드는 것인가(1 이면 있어도 이 묶음이 들어갔다는 증거로 세지 않는다)
