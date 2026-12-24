@@ -7,6 +7,8 @@
  *   - 차례는 사람이 [위로] · [아래로]로 바꾼다(끌어 옮기기 없음 — 키보드 · 화면 읽기 도구로 다 됨). 차례 그대로 AI 에 간다.
  * 화면 · DOM · 서버에 기대지 않는 순수 함수.
  */
+import { answerOf, maskMemo, setAnswer, type NameAnswers } from './ai-write.ts';
+import { labelWords } from './label-words.ts';
 import { MF_LIMITS, MF_TEXT, type DocFormat, type HangulFormat, type ServerLevel } from './make-from-read.ts';
 import { DOC_READ } from './doc-images.ts';
 
@@ -114,3 +116,16 @@ export function docFormat(items: readonly MfItem[], memo: string, hangul: Hangul
 
 /** 파일째 보낼 것(PDF · 사진) — 목록 차례 그대로 */
 export const filesOf = (items: readonly MfItem[]): MfItem[] => items.filter((x) => isFile(x.kind));
+
+/**
+ * 보낼 글자 자료 가리기 + 물을 이름. 자료의 칸 이름("장소:" · "정원 | 20명")은 묻지 않고 "이름이 아닙니다"로 답해 둔다(label-words.ts).
+ * labels: 앞서 이렇게 답해 둔 낱말 — 자료를 고쳤을 수 있으므로 먼저 거두고 다시 본다(사람이 한 답은 그대로).
+ */
+export function maskSource(raw: string, max: number, before: NameAnswers, labels: readonly string[]) {
+  let answers = before;
+  for (const w of labels) answers = setAnswer(answers, w, null);
+  const now = labelWords(raw).filter((w) => answerOf(answers, w) === null);
+  for (const w of now) answers = setAnswer(answers, w, 'no');
+  const m = maskMemo(raw, max, answers, 'memo');
+  return { text: m.text, masked: m.masked, asks: m.asks.filter((x) => !now.includes(x.key)), answers, labels: now };
+}
