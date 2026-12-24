@@ -330,6 +330,20 @@ test('스크립트가 오기 전에 누른 [내 위치에서 가까운 센터]�
   await context.close();
 });
 
+test('교습비 화면의 돌아가는 줄은 처리방침 화면의 줄과 같은 꼴이다(테두리 없는 글자 링크)', async () => {
+  const style = (el) => {
+    const s = getComputedStyle(el);
+    return [s.display, s.columnGap, s.borderTopWidth, s.paddingLeft, s.backgroundColor, s.fontSize, s.fontWeight, s.color, s.textDecorationLine, el.getBoundingClientRect().height].join(' ');
+  };
+  for (const width of [360, 1280]) {
+    const { page, context } = await openPage(browser, `${base}/songdo/tuition/`, { width });
+    const mine = await page.locator('.tuition__back a').evaluate(style);
+    await page.goto(`${base}/privacy/`, { referer: `${base}/songdo/` });
+    assert.equal(mine, await page.locator('[data-from-center-link]').evaluate(style), String(width));
+    await context.close();
+  }
+});
+
 test('같은 옅은 바탕 구역이 잇달아 붙으면 사이에 1px 줄이 있다', async () => {
   const missing = [];
   let pairs = 0;
