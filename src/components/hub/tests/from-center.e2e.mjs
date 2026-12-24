@@ -524,6 +524,24 @@ async function hubSees(page, label) {
   assert.equal(await page.locator('[data-bottom-bar] a[data-base-href]').getAttribute('data-base-href'), '/reserve/?center=songdo', `${label}: 아래 [예약하기]`);
 }
 
+test('빌드 뒤 올라온 한 센터의 일정(/events/?id= · /events/view/?id=): 아래 [전화]는 그 센터로 바로 · 통합 일정은 [센터 전화] 목록 (360)', async () => {
+  const TEL = 'tel:0320000000';
+  for (const [id, ready, want] of [
+    [EV_BARE, '#event .post-ev__btn', ['A', TEL, '전화']],
+    [EV_OPEN, '[data-post-article][data-ev-ready="1"]', ['A', TEL, '전화']],
+    [EV_HUB, '[data-post-article][data-ev-ready="1"]', ['BUTTON', null, '센터 전화']],
+  ]) {
+    const { page, context, errors } = await newPage(360, { tels: { songdo: TEL } });
+    await page.goto(`${BASE}/events/?id=${id}`);
+    await page.locator(ready).waitFor();
+    const got = await page.locator('[data-bottom-bar] .bottom-bar__item').first().evaluate((el) => [el.tagName, el.getAttribute('href'), el.textContent.trim()]);
+    assert.deepEqual(got, want, id);
+    assert.equal((await page.locator('[data-bottom-bar] .bottom-bar__item--primary').textContent()).trim(), '참석 예약', id);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 /** 늘 보이는 [예약하기]: 휴대폰은 아래 고정 단추, PC 는 머리 단추 */
 const mainReserve = (page, width) => (width < 1024 ? page.locator('[data-bottom-bar] a.bottom-bar__item--primary') : page.locator('.site-header__cta, .center-header__cta'));
 const formCenter = (page, id) => page.waitForFunction((v) => document.querySelector('[data-booking-root] [name="center_id"]')?.value === v, id);

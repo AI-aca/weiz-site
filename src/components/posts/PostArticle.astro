@@ -43,9 +43,11 @@ interface Props {
   evCenter?: string | null;
   /** 통합 일정의 대체 주소(/events/view/?id=일정): 글 번호 대신 일정 id 로 안내 글을 찾는다. 공개 센터 이름표({ songdo: '송도센터' }) */
   eventNames?: Record<string, string>;
+  /** eventNames 와 함께: 센터 전화 걸기 주소({ songdo: 'tel:…' }) — 아래 고정 막대의 전화가 그 센터로 걸린다 */
+  eventTels?: Record<string, string>;
 }
 
-const { post, scope, centerName, backHref, reserveHref, built, builtHere, prev = null, next = null, owner = null, evCenter = scope.centerId, eventNames } = Astro.props;
+const { post, scope, centerName, backHref, reserveHref, built, builtHere, prev = null, next = null, owner = null, evCenter = scope.centerId, eventNames, eventTels } = Astro.props;
 const builtSet = new Set(built);
 const isEventNotice = post?.template === 'event_notice' && Boolean(post.event_id);
 const event = isEventNotice && post ? await builtPostEvent(post) : null;
@@ -86,6 +88,7 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
   data-event={event ? JSON.stringify(event) : undefined}
   data-ev-center={evCenter ?? undefined}
   data-event-names={eventNames ? JSON.stringify(eventNames) : undefined}
+  data-tels={eventTels ? JSON.stringify(eventTels) : undefined}
   aria-busy={post ? undefined : 'true'}
 >
   <header class="post__head">
@@ -293,7 +296,7 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
         root.dataset.reserveHref = `/reserve/?center=${post.center_id}&type=test`;
         root.querySelector('.post__cta a')!.setAttribute('href', root.dataset.reserveHref);
         const { reserveAt } = await import('../../lib/post-event-box');
-        reserveAt(post.center_id);
+        reserveAt(post.center_id, (JSON.parse(root.dataset.tels ?? '{}') as Record<string, string>)[post.center_id]);
       }
     }
 

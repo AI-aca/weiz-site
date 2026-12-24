@@ -94,7 +94,8 @@ const tels = centerTelHrefs(centers);
 </script>
 
 <script>
-  import { callCenterFromBar, hintAdmissionLinks, linkReserveToCenter } from './from-center.ts';
+  import { callCenterFromBar } from '../../lib/bottom-call.ts';
+  import { hintAdmissionLinks, linkReserveToCenter } from './from-center.ts';
 
   const center = document.documentElement.getAttribute('data-from-center');
   if (center) {

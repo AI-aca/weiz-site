@@ -17,11 +17,12 @@ import CopyLink from '../posts/CopyLink.astro';
 import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { DETAIL_MSG, eventOwnerLabel, type EventRow } from './hub-data';
+import { centerTelHrefs } from './from-center';
 import { eventState } from '../../lib/post-event';
 import { eventBoxNode, evHtml } from '../../lib/post-event-box';
 
 interface Props {
-  centers: readonly Pick<Center, 'id' | 'name'>[];
+  centers: readonly Pick<Center, 'id' | 'name' | 'phone' | 'is_visible'>[];
   event?: EventRow;
   /** 센터 화면이면 그 센터 id */
   center?: string | null;
@@ -46,6 +47,7 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
   data-reserve-modal
   data-mode={event ? 'static' : 'query'}
   data-names={JSON.stringify(names)}
+  data-tels={event || center ? undefined : JSON.stringify(centerTelHrefs(centers))}
   data-event-id={event?.id}
   data-event={event ? JSON.stringify(event) : undefined}
   data-ev-center={center ?? undefined}
@@ -124,7 +126,7 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
         set('title', event.title);
         set('body', event.body);
         q('[data-f="body"]').hidden = !event.body;
-        if (!center && event.center_id) reserveAt(event.center_id);
+        if (!center && event.center_id) reserveAt(event.center_id, (JSON.parse(root.dataset.tels ?? '{}') as Record<string, string>)[event.center_id]);
         judge(event);
 
         document.title = `${event.title} | ${document.title}`;

@@ -5,14 +5,16 @@
  */
 import HubLayout from '../../../layouts/HubLayout.astro';
 import PostArticle from '../../../components/posts/PostArticle.astro';
+import { centerTelHrefs } from '../../../components/hub/from-center';
 import { getCenters } from '../../../lib/centers';
 import { builtIds } from '../../../lib/posts-build';
 import { EVENTS_LIST_TITLE } from '../../../lib/post-event';
 import { BRAND } from '../../../lib/site';
 
-const names = Object.fromEntries((await getCenters()).map((c) => [c.id, c.name]));
+const centers = await getCenters();
+const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 ---
 
 <HubLayout title={`${EVENTS_LIST_TITLE} | ${BRAND}`} description={EVENTS_LIST_TITLE} seo={{ index: false }}>
-  <PostArticle scope={{ type: 'notice', centerId: null }} centerName={null} backHref="/events/" reserveHref="/reserve/?type=test" built={await builtIds()} builtHere={[]} eventNames={names} />
+  <PostArticle scope={{ type: 'notice', centerId: null }} centerName={null} backHref="/events/" reserveHref="/reserve/?type=test" built={await builtIds()} builtHere={[]} eventNames={names} eventTels={centerTelHrefs(centers)} />
 </HubLayout>

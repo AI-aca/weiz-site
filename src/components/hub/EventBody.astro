@@ -16,7 +16,7 @@ interface Props {
   /** 어느 센터 일정인지(제목 위 알약 — 통합 일정표에서 연 바로 보기 창에도 보인다) */
   owner: string;
   center: Center | null;
-  centers: readonly Pick<Center, 'id' | 'name'>[];
+  centers: readonly Center[];
 }
 
 const { event, notice, owner, center, centers } = Astro.props;

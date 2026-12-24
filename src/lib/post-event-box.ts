@@ -21,6 +21,7 @@ import {
   type EventState,
   type PostEvent,
 } from './post-event.ts';
+import { callCenterFromBar } from './bottom-call.ts';
 
 // 다시 판정(posts/event-recheck.ts)이 이 파일 하나만 늦게 받게 — post-event.ts 를 통째로 늦게 부르면 첫 화면 묶음이 그 파일을 모두 담는다
 export { eventState, toPostEvent } from './post-event.ts';
@@ -134,8 +135,9 @@ export function syncEventBar(host: HTMLElement, e: PostEvent | null): void {
   if (a.textContent !== label) a.textContent = label;
 }
 
-/** 통합 머리로 보는 한 센터의 일정(브라우저 조회): 늘 보이는 [예약하기]에 그 센터를 골라 둔다(빌드한 /events/{id}/ 와 같게) */
-export function reserveAt(center: string): void {
+/** 통합 머리로 보는 한 센터의 일정(브라우저 조회): 늘 보이는 [예약하기]에 그 센터를 골라 두고 아래 전화는 그 센터로 바로 건다(빌드한 /events/{id}/ 와 같게) */
+export function reserveAt(center: string, tel?: string): void {
+  callCenterFromBar(tel);
   const href = `/reserve/?center=${center}`;
   for (const a of document.querySelectorAll<HTMLAnchorElement>('.site-header__cta, [data-bottom-bar] a[data-base-href]')) {
     if (a.dataset.baseHref) a.dataset.baseHref = href;
