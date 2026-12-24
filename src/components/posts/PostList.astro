@@ -37,7 +37,10 @@ const builtSet = new Set(built);
 // 빌드 때 읽은 이 목록의 카드(정렬됨). 센터 공지사항은 안내 글이 없는 일정도 카드로 넣는다(event-cards.ts)
 const initial = await builtCards(scope);
 const bare = scope.type === 'notice' && scope.centerId ? await builtBareEvents(scope.centerId) : [];
-const first = initial.slice(0, PAGE_SIZE);
+// 한 쪽은 글 PAGE_SIZE 건 — 안내 글 없는 일정 카드는 세지 않는다(브라우저 최신 조회와 같게. 세면 쓸데없는 [더 보기]가 잠깐 보인다)
+const posts = initial.filter((c) => !c.post.href);
+const hasMore = posts.length > PAGE_SIZE;
+const first = hasMore ? initial.slice(0, initial.indexOf(posts[PAGE_SIZE - 1]) + 1) : initial;
 const base = listPath(scope.type, scope.centerId);
 const markHub = Boolean(scope.withHub);
 // 짝 일정(설명회·간담회·행사 안내 글)은 카드 상태 칸과 종류(설명회 · 간담회 · 행사) 나누기에 쓴다.
@@ -128,7 +131,7 @@ const findId = `plist-find-${scope.type}`;
     }
   </ul>
   <p class="plist__status" role="status" data-status hidden={first.length > 0}>{first.length > 0 ? '' : emptyText}</p>
-  <button class="plist__more" type="button" data-more hidden={initial.length <= PAGE_SIZE}>더 보기</button>
+  <button class="plist__more" type="button" data-more hidden={!hasMore}>더 보기</button>
   <template data-tpl="card"><PostCard notice={notice} story={scope.type === 'story'} admission={scope.type === 'admission'} /></template>
 </div>
 <PostModal />
