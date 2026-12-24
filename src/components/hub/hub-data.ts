@@ -8,8 +8,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { lazySupabase } from '../../lib/lazy-data';
-import { fetchNoticeTitles, withNoticeTitles } from '../../lib/notice-title';
-import { eventWhenText, isMissingEventTargetColumn, toPostEvent, type PostEvent } from '../../lib/post-event';
+import { eventWhenText, fetchNoticeTitles, isMissingEventTargetColumn, toPostEvent, withNoticeTitles, type PostEvent } from '../../lib/post-event';
 import { pickListEvents, recentSince } from './events-pick';
 
 export { eventReserveHref } from '../../lib/post-event';

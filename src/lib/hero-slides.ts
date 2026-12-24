@@ -26,8 +26,9 @@ import {
   toPostEvent,
   type EventKind,
   type PostEvent,
+  fetchNoticeTitles,
+  withNoticeTitles,
 } from './post-event.ts';
-import { fetchNoticeTitles, withNoticeTitles } from './notice-title.ts';
 import { noticeKind, type PostSummary } from './posts.ts';
 
 /** 넘김 장면 수 상한(원장님 결정 2026-12-17 Item 157) */

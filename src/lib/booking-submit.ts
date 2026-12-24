@@ -7,8 +7,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { clean, formatInterest, normalizePhone, type ConsultMethod, type InquiryInput, type InquiryKind, type InquiryRow, type InquirySubject, type UpcomingEvent } from './booking.ts';
 import { euroRo } from './josa.ts';
-import { fetchNoticeTitles, withNoticeTitles } from './notice-title.ts';
-import { canApply, EVENT_PUBLIC_COLUMNS, EVENT_PUBLIC_COLUMNS_LEGACY, EVENTS_LIST_LABEL, isMissingEventTargetColumn, toPostEvent } from './post-event.ts';
+import { canApply, EVENT_PUBLIC_COLUMNS, EVENT_PUBLIC_COLUMNS_LEGACY, EVENTS_LIST_LABEL, fetchNoticeTitles, isMissingEventTargetColumn, toPostEvent, withNoticeTitles } from './post-event.ts';
 
 // ── DB 행 ─────────────────────────────────────────────────
 

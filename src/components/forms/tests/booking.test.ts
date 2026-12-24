@@ -254,7 +254,7 @@ test('제출: 서버가 거절 · 오류로 답하면 실패, 답을 받지 못�
   for (const status of [0, 408, 502, 504, 522]) assert.deepEqual(await send(status), { ok: false, error: 'x', unknown: true }, String(status));
 });
 
-/** 안내 글 제목 조회(notice-title.ts)에 답하는 가짜: rows 를 돌려준다 */
+/** 안내 글 제목 조회(post-event.ts)에 답하는 가짜: rows 를 돌려준다 */
 const noticesOf = (rows: unknown[]) => {
   const q: Record<string, unknown> = { limit: () => Promise.resolve({ data: rows, error: null }) };
   for (const k of ['select', 'eq', 'not', 'order']) q[k] = () => q;

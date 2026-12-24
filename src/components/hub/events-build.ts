@@ -6,8 +6,7 @@
 import { getCenters } from '../../lib/centers';
 import { getSupabase } from '../../lib/supabase';
 import { EVENT_COLUMNS, EVENT_COLUMNS_LEGACY, eventShown, pickListEvents, toEvent, type EventRow } from './hub-data';
-import { fetchNoticeTitles, withNoticeTitles } from '../../lib/notice-title';
-import { isMissingEventTargetColumn } from '../../lib/post-event';
+import { fetchNoticeTitles, isMissingEventTargetColumn, withNoticeTitles } from '../../lib/post-event';
 
 let cache: Promise<EventRow[]> | undefined;
 

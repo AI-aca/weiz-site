@@ -6,7 +6,6 @@
  * - 같은 브라우저에 관리자가 로그인해 있어도 임시저장 글이 공개 화면에 나오지 않도록 status 조건을 함께 건다.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { fetchNoticeTitles, withNoticeTitles } from './notice-title';
 import { lazySupabase } from './lazy-data';
 import {
   NOTICE_KINDS,
@@ -25,7 +24,7 @@ import {
   type PostType,
 } from './posts';
 import { recentSince } from './event-cards';
-import { EVENT_PUBLIC_COLUMNS, EVENT_PUBLIC_COLUMNS_LEGACY, isMissingEventTargetColumn, toPostEvent, type PostEvent } from './post-event';
+import { EVENT_PUBLIC_COLUMNS, EVENT_PUBLIC_COLUMNS_LEGACY, fetchNoticeTitles, isMissingEventTargetColumn, toPostEvent, withNoticeTitles, type PostEvent } from './post-event';
 
 export interface Scope {
   type: PostType;
@@ -213,7 +212,7 @@ export async function fetchBareEvents(centerId: string): Promise<Loaded<PostEven
   return { ok: true, data: events.filter((e) => !noticed.has(e.id)) };
 }
 
-/** 글 속 예약 창의 일정: 짝 일정에 안내 글 제목을 입힌다(notice-title.ts) */
+/** 글 속 예약 창의 일정: 짝 일정에 안내 글 제목을 입힌다(post-event.ts withNoticeTitles) */
 export async function fetchTitledEvent(eventId: string): Promise<Loaded<PostEvent | null>> {
   const sb = await lazySupabase().catch(() => null);
   const [loaded, titles] = await Promise.all([fetchPostEvent(eventId), sb && UUID.test(eventId) ? fetchNoticeTitles(sb, eventId) : []]);

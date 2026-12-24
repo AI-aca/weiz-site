@@ -1,7 +1,7 @@
 /** 일정 제목을 안내 글 제목으로(구조 점검 2026-12-24 16번): node --test src/lib/__tests__/notice-title.test.ts */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fetchNoticeTitles, withNoticeTitles } from '../notice-title.ts';
+import { fetchNoticeTitles, withNoticeTitles } from '../post-event.ts';
 
 const EV = [
   { id: 'a', title: '일정 제목', kind: 'briefing' },
