@@ -124,7 +124,14 @@ export interface Post {
 export type PostSummary = Pick<
   Post,
   'id' | 'type' | 'center_id' | 'category' | 'title' | 'summary' | 'cover_url' | 'pinned' | 'published_at'
-> & { template?: TemplateCode | null; event_id?: string | null; images?: PostImage[]; body?: string };
+> & {
+  template?: TemplateCode | null;
+  event_id?: string | null;
+  images?: PostImage[];
+  body?: string;
+  /** 글이 아닌 카드의 주소(안내 글 없는 일정 — event-cards.ts). 있으면 postHref 가 그대로 쓴다 */
+  href?: string;
+};
 
 /** event_id: 설명회·간담회 안내 글 카드의 신청 상태 · 마감일 · [참석 예약](계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1, 칸은 이미 있음 — supabase/event-notice.sql) */
 export const POST_LIST_COLUMNS = 'id,type,center_id,category,title,summary,cover_url,pinned,published_at,template,event_id';
@@ -187,6 +194,16 @@ export function normalizeNoticeKind(raw: string | null | undefined): NoticeKindK
   if (!raw) return null;
   const key = Object.prototype.hasOwnProperty.call(LEGACY_NOTICE_KINDS, raw) ? LEGACY_NOTICE_KINDS[raw] : raw;
   return NOTICE_KINDS.find((k) => k.key === key)?.key ?? null;
+}
+
+/**
+ * 설명회 · 간담회 · 행사를 한꺼번에 보는 묶음 열쇠(?kind=events) — 칩은 따로 없고 "설명회 및 간담회" · "행사" 두 칩이 함께 켜진다.
+ * 센터 화면의 "신청 받는 설명회·간담회·행사" 줄과 옛 주소 /events/?center={센터} 가 쓴다(원장님 결정 2026-12-24).
+ */
+export const NOTICE_KIND_EVENTS = 'events';
+/** 종류 열쇠가 고른 종류(또는 묶음)에 드는가 */
+export function inNoticeKind(key: string | null | undefined, wanted: string): boolean {
+  return wanted === NOTICE_KIND_EVENTS ? key === 'briefing' || key === 'event' : key === wanted;
 }
 
 /** 따로 칩이 있는 틀(일반 공지 = 이 틀이 아닌 글) */
@@ -327,15 +344,19 @@ export function postFallbackPath(post: Pick<Post, 'id' | 'type' | 'center_id'>):
 }
 
 /** 빌드 때 만든 글이면 정적 주소, 아니면 대체 주소. */
-export function postHref(post: Pick<Post, 'id' | 'type' | 'center_id'>, built: ReadonlySet<number>): string {
+export function postHref(post: Pick<Post, 'id' | 'type' | 'center_id'> & { href?: string }, built: ReadonlySet<number>): string {
+  if (post.href) return post.href;
   return built.has(post.id) ? postPath(post) : postFallbackPath(post);
 }
 
 /**
  * 대체 주소가 정적 글 주소의 404 로 들어왔는지(404.html 이 대체 주소로 옮길 때 쓴다).
  * /songdo/stories/12/ → /songdo/stories/view/?no=12
+ * 안내 글 없는 일정의 센터 안 주소도 같다: /songdo/notices/event/{일정 id}/ → /songdo/notices/event/?id=…(event-cards.ts)
  */
 export function fallbackForMissing(pathname: string, centerIds: readonly string[]): string | null {
+  const ev = /^\/([a-z]+)\/notices\/event\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i.exec(pathname);
+  if (ev) return centerIds.includes(ev[1]) ? `/${ev[1]}/notices/event/?id=${ev[2]}` : null;
   const m = /^\/(?:([a-z]+)\/)?(stories|notices|admission)\/([1-9][0-9]{0,15})\/?$/.exec(pathname);
   if (!m) return null;
   const [, center, kind, no] = m;

@@ -61,8 +61,7 @@ import { lazySupabase } from '../../lib/lazy-data';
 import {
   ENROLLED_BADGE,
   EVENT_KIND_LABEL,
-  eventsListHref,
-  EVENTS_LIST_LABEL,
+  eventsListLink,
   applyUntilText,
   canApply,
   enrolledNoticeText,
@@ -249,6 +248,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   const centers = readCenters(source);
   const centerIds = centers.map((c) => c.id);
   const pageCenter = opts.pagePath.split('/')[1] ?? '';
+  // "다른 일정" 링크: 센터 화면 위 창이면 그 센터 공지사항, 통합 화면이면 통합 일정표(원장님 결정 2026-12-24)
+  const others = eventsListLink(centerIds.includes(pageCenter) ? pageCenter : null);
 
   const section = make('section', { class: 'pmr', 'aria-labelledby': 'pmodal-title' });
   const title = make('h2', { class: 'pmr__title', id: 'pmodal-title', tabindex: '-1' }, HEADING[kind] ?? '예약');
@@ -264,7 +265,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     if (!event || !canApply(event, Date.now())) {
       const box = make('div', { class: 'pmr__closed', role: 'status' });
       box.append(make('p', {}, loaded.ok ? NOTICE.unavailable : NOTICE.loadFail));
-      const more = make('a', { href: eventsListHref(event?.center_id), class: 'pmr__more' }, `${EVENTS_LIST_LABEL} →`);
+      const more = make('a', { href: others.href, class: 'pmr__more' }, `${others.label} →`);
       box.append(more);
       section.append(box);
       host.replaceChildren(section);
@@ -533,10 +534,10 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     const reason = form.querySelector<HTMLElement>('[data-submit-reason]');
     const generic = form.querySelector<HTMLElement>('[data-submit-generic]');
     if (reason) {
-      // 설명회 끝말의 "설명회·간담회·행사 일정 보기 →"는 실제 링크(센터가 정해져 있으면 그 센터로 거른 목록 — 화면 통일 점검 1219 가3)
+      // 설명회 끝말의 "설명회·간담회·행사 일정 보기 →"는 실제 링크(화면 통일 점검 1219 가3 — 센터 화면이면 "공지사항 전체 보기 →")
       const at = rejected ? rejected.indexOf(POST_REJECT_LINK_TEXT) : -1;
       if (rejected && at >= 0) {
-        const link = make('a', { href: eventsListHref(event?.center_id ?? currentCenter()?.id) }, POST_REJECT_LINK_TEXT);
+        const link = make('a', { href: others.href }, `${others.label} →`);
         reason.replaceChildren(rejected.slice(0, at), link, rejected.slice(at + POST_REJECT_LINK_TEXT.length));
       } else reason.replaceChildren(...phoneParts(rejected ?? '', currentCenter()?.phoneText)); // 정원 마감 안내의 센터 번호는 한 덩어리(방문자 점검 1220 가-1)
       reason.hidden = !rejected;

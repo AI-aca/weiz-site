@@ -7,13 +7,13 @@ import {
   ENROLLED_BADGE,
   enrolledNoticeText,
   EVENT_GONE_NOTE,
+  EVENT_GONE_NOTE_CENTER,
   EVENT_GONE_NOTE_SHORT,
   EVENT_GONE_STATE,
   EVENT_KIND_LABEL,
-  EVENTS_LIST_LABEL,
   eventNoteText,
   eventReserveHref,
-  eventsListHref,
+  eventsListLink,
   eventStateText,
   eventTargetText,
   eventWhen,
@@ -46,8 +46,9 @@ const arrow = (): EvNode => n('span', { 'aria-hidden': 'true' }, '→');
  * 일정 상자(글 본문 맨 위). data-ev="box" — 정적 글 페이지가 다시 판정할 때 이 칸을 바꾼다.
  * listLink: 마감 · 끝남 안내 아래에 일정 목록 링크 한 줄(일정 상세 쪽, PR #277 채점 권고 3). 이때 안내는 첫 문장만(링크가 "목록에서 확인"을 대신함, PR #279 채점 권고 3).
  * 글 안 상자는 글 맨 아래에 같은 링크(eventListLinkNode)가 있어 넣지 않는다.
+ * center: 센터 화면에 그리면 그 센터 id — 안내 · 링크가 통합 일정표가 아니라 그 센터 공지사항을 가리킨다(post-event.ts eventsListLink).
  */
-export function eventBoxNode(e: PostEvent, state: EventState, listLink = false): EvNode {
+export function eventBoxNode(e: PostEvent, state: EventState, listLink = false, center: string | null = null): EvNode {
   const kind = EVENT_KIND_LABEL[e.kind];
   const row = (label: string, value: string, cls?: string): EvNode => n('div', {}, n('dt', {}, label), n('dd', cls ? { class: cls } : {}, value));
   const facts: EvNode[] = [row('일시', eventWhen(e), 'post-ev__when')];
@@ -64,22 +65,30 @@ export function eventBoxNode(e: PostEvent, state: EventState, listLink = false):
     // 예약 행동 단추는 → 없음(→ 는 다른 쪽으로 넘어가는 더 보기 단추만 — 화면 통일 점검 2026-12-19 가1)
     kids.push(n('p', { class: 'post-ev__actions' }, n('a', { class: 'post-ev__btn', href: eventReserveHref(e) }, RESERVE_LABEL)));
   } else {
-    kids.push(n('p', { class: 'post-ev__note' }, eventNoteText(e, state, listLink) ?? ''));
-    if (listLink) kids.push(evListLine(e.center_id));
+    kids.push(n('p', { class: 'post-ev__note' }, eventNoteText(e, state, listLink, center) ?? ''));
+    if (listLink) kids.push(evListLine(center));
   }
   return n('section', { class: `post-ev post-ev--${state}`, 'data-ev': 'box', 'aria-label': `${kind} 안내` }, ...kids);
 }
 
+const listAnchor = (center: string | null): EvNode => {
+  const { href, label } = eventsListLink(center);
+  return n('a', { href }, `${label} `, arrow());
+};
+
 /** 일정 상자 안 안내 아래 일정 목록 링크 한 줄(일정 상세 쪽만) */
-const evListLine = (centerId: string | null): EvNode => n('p', { class: 'post-ev__list' }, n('a', { href: eventsListHref(centerId) }, `${EVENTS_LIST_LABEL} `, arrow()));
+const evListLine = (center: string | null): EvNode => n('p', { class: 'post-ev__list' }, listAnchor(center));
 
 /** 글 맨 아래 일정 목록 링크(마감 · 끝남 · 공개 끝남). data-ev="end" */
-function eventListLinkNode(e: Pick<PostEvent, 'center_id'>): EvNode {
-  return n('p', { class: 'post-ev-link', 'data-ev': 'end' }, n('a', { href: eventsListHref(e.center_id) }, `${EVENTS_LIST_LABEL} `, arrow()));
+function eventListLinkNode(center: string | null): EvNode {
+  return n('p', { class: 'post-ev-link', 'data-ev': 'end' }, listAnchor(center));
 }
 
+/** 지금 이 칸이 센터 화면에 있으면 그 센터 id(글 · 상세 article 의 data-ev-center — 센터 화면 위 바로 보기 창은 modal.ts 가 붙인다) */
+const centerOf = (el: Element): string | null => el.closest<HTMLElement>('[data-ev-center]')?.dataset.evCenter || null;
+
 /** 글 맨 아래: 신청 중이면 예약 상자(학급개설안내 예약 상자와 같은 모양), 아니면 일정 목록 링크. data-ev="end" */
-export function eventEndNode(e: PostEvent, state: EventState): EvNode {
+export function eventEndNode(e: PostEvent, state: EventState, center: string | null = null): EvNode {
   if (state === 'open') {
     return n(
       'div',
@@ -88,7 +97,7 @@ export function eventEndNode(e: PostEvent, state: EventState): EvNode {
       n('a', { class: 'post-cta-box__btn', href: eventReserveHref(e) }, RESERVE_LABEL),
     );
   }
-  return eventListLinkNode(e);
+  return eventListLinkNode(center);
 }
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -121,7 +130,7 @@ export function evDom(doc: Document, node: EvNode): Node {
  */
 export function redrawEvent(body: HTMLElement, e: PostEvent, state: EventState): void {
   redrawEventBox(body, e, state);
-  const end = evDom(body.ownerDocument, eventEndNode(e, state));
+  const end = evDom(body.ownerDocument, eventEndNode(e, state, centerOf(body)));
   const oldEnd = body.querySelector('[data-ev="end"]');
   if (oldEnd) oldEnd.replaceWith(end);
   else body.append(end);
@@ -130,12 +139,11 @@ export function redrawEvent(body: HTMLElement, e: PostEvent, state: EventState):
 /**
  * 다시 읽은 결과가 빈 응답(일정이 내려감 · 지워짐)일 때: 빌드 때 그린 일정 상자의 참석 예약 단추를 없애고
  * 상태를 "공개 끝남"으로, 아래 칸은 일정 목록 링크로 바꾼다. 일시 · 장소 줄은 그대로 둔다. 상자가 없으면(빌드 때 못 읽음) 그대로.
- * centerId: 빌드 때 일정의 센터(센터 일정이면 그 센터로 거른 목록, 다듬기 7차 3-4).
  */
-export function markEventGone(body: HTMLElement, centerId?: string | null): void {
+export function markEventGone(body: HTMLElement): void {
   const doc = body.ownerDocument;
   if (!markEventBoxGone(body)) return;
-  const end = evDom(doc, eventListLinkNode({ center_id: centerId ?? null }));
+  const end = evDom(doc, eventListLinkNode(centerOf(body)));
   const oldEnd = body.querySelector('[data-ev="end"]');
   if (oldEnd) oldEnd.replaceWith(end);
   else body.append(end);
@@ -149,7 +157,7 @@ export function markEventGone(body: HTMLElement, centerId?: string | null): void
  */
 export function redrawEventBox(host: HTMLElement, e: PostEvent, state: EventState): void {
   // data-ev-list 가 있는 칸(일정 상세)은 마감 · 끝남 안내 아래 일정 목록 링크까지 — 빌드 때 상자와 같은 모양
-  const box = evDom(host.ownerDocument, eventBoxNode(e, state, host.hasAttribute('data-ev-list')));
+  const box = evDom(host.ownerDocument, eventBoxNode(e, state, host.hasAttribute('data-ev-list'), centerOf(host)));
   const old = host.querySelector('[data-ev="box"]');
   if (old?.isEqualNode(box)) return;
   if (old) old.replaceWith(box);
@@ -171,8 +179,8 @@ export function markEventBoxGone(host: HTMLElement): boolean {
     note.setAttribute('class', 'post-ev__note');
     box.append(note);
   }
-  note.textContent = host.hasAttribute('data-ev-list') ? EVENT_GONE_NOTE_SHORT : EVENT_GONE_NOTE;
-  // 일정 상세 칸: 안내 아래 일정 목록 링크(이미 있으면 그대로 — 공개가 끝나 센터를 모르면 전체 목록)
-  if (host.hasAttribute('data-ev-list') && !box.querySelector('.post-ev__list')) box.append(evDom(doc, evListLine(null)));
+  note.textContent = host.hasAttribute('data-ev-list') ? EVENT_GONE_NOTE_SHORT : centerOf(host) ? EVENT_GONE_NOTE_CENTER : EVENT_GONE_NOTE;
+  // 일정 상세 칸: 안내 아래 일정 목록 링크(이미 있으면 그대로)
+  if (host.hasAttribute('data-ev-list') && !box.querySelector('.post-ev__list')) box.append(evDom(doc, evListLine(centerOf(host))));
   return true;
 }

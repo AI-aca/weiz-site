@@ -6,6 +6,7 @@
 import { getSupabase } from './supabase';
 import { POST_COLUMNS, comparePosts, toPost, type Post, type PostType } from './posts';
 import { inScope, type Scope } from './posts-data';
+import { bareEventPost, mergeBareEvents, type EventCard } from './event-cards';
 import { EVENT_PUBLIC_COLUMNS, EVENT_PUBLIC_COLUMNS_LEGACY, isMissingEventTargetColumn, toPostEvent, type PostEvent } from './post-event';
 import { STORY_PHOTO_PREFIX, photoOrder } from './notice-photo';
 import { photoCountOf, postPhotoSet } from './images';
@@ -36,12 +37,11 @@ async function loadBuilt(): Promise<Post[]> {
 
 let builtEvents: Promise<Map<string, PostEvent>> | undefined;
 
-/** 안내 글의 짝 일정(공개 일정, 방문자 칸만 — capacity 없음). 실패하면 빈 목록 → 일정 상자 없이 그리고 브라우저가 다시 읽는다. */
+/** 공개 일정 전체(안내 글의 짝 일정 · 안내 글 없는 일정이 같이 씀, 방문자 칸만 — capacity 없음). 실패하면 빈 목록 → 일정 상자 없이 그리고 브라우저가 다시 읽는다. */
 async function loadEvents(): Promise<Map<string, PostEvent>> {
   const map = new Map<string, PostEvent>();
-  const ids = new Set((await getBuiltPosts()).map((p) => p.event_id).filter((id): id is string => Boolean(id)));
   const sb = getSupabase();
-  if (!sb || ids.size === 0) return map;
+  if (!sb) return map;
   try {
     const query = (cols: string) => sb.from('events').select(cols).eq('is_visible', true).limit(5000);
     let { data, error } = await query(EVENT_PUBLIC_COLUMNS);
@@ -52,7 +52,7 @@ async function loadEvents(): Promise<Map<string, PostEvent>> {
     }
     for (const row of data as unknown[]) {
       const e = toPostEvent(row);
-      if (e && ids.has(e.id)) map.set(e.id, e);
+      if (e) map.set(e.id, e);
     }
   } catch (err) {
     console.warn(`[posts] 빌드 시 안내 글 일정 조회 실패 → 일정 상자 없이 빌드 (${err instanceof Error ? err.message : String(err)})`);
@@ -65,6 +65,23 @@ export async function builtPostEvent(post: Pick<Post, 'event_id'>): Promise<Post
   if (!post.event_id) return null;
   builtEvents ??= loadEvents();
   return (await builtEvents).get(post.event_id) ?? null;
+}
+
+/** 이 센터 공지사항 목록에 안내 글이 없는 일정(그 센터 + 통합, 끝난 지 오래된 것 포함 — 목록에 넣을 때 mergeBareEvents 가 거른다) */
+export async function builtBareEvents(centerId: string): Promise<PostEvent[]> {
+  builtEvents ??= loadEvents();
+  const noticed = new Set((await builtList({ type: 'notice', centerId, withHub: true })).map((p) => p.event_id));
+  return [...(await builtEvents).values()].filter((e) => (e.center_id === null || e.center_id === centerId) && !noticed.has(e.id));
+}
+
+/** 빌드 때 센터 공지사항 목록(글 + 안내 글 없는 일정)의 카드. 센터가 아닌 범위 · 다른 종류는 글만 */
+export async function builtCards(scope: Scope): Promise<EventCard[]> {
+  const cards = await Promise.all((await builtList(scope)).map(async (post) => ({ post, event: await builtPostEvent(post) })));
+  if (scope.type !== 'notice' || !scope.centerId) return cards;
+  const { centerId } = scope;
+  const bare = await builtBareEvents(centerId);
+  const built = new Set(bare.map((e) => e.id));
+  return mergeBareEvents(cards, bare.map((e) => ({ post: bareEventPost(e, centerId, built), event: e })), false, Date.now()).cards;
 }
 
 /** 빌드 한 번에 한 번만 조회한다. 발행된 글, 최신순. */

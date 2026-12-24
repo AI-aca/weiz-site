@@ -274,6 +274,11 @@ export function eventWhenText(e: Timing, now?: Now): string {
   return `${start}${NBSP}– ${dayText(b, a.y)} ${b.hm}`;
 }
 
+/** 카드 날짜 자리의 행사 날짜: "5월 15일(금)" · 올해가 아니면 "2099년 5월 15일(금)" */
+export function eventDayText(e: Pick<PostEvent, 'event_at'>, now?: Now): string {
+  return dayText(kst(Date.parse(e.event_at)), nowYear(now));
+}
+
 /** 상세 · 글 일정 상자 · 창 안 예약의 일시 — eventWhenText 와 같다(연도 규칙 하나) */
 export function eventWhen(e: Timing, now?: Now): string {
   return eventWhenText(e, now);
@@ -312,9 +317,11 @@ export function eventStateText(e: Pick<PostEvent, 'apply_until'> & { event_at?: 
 /**
  * 마감 · 끝난 뒤 안내 한 줄(설명회 · 간담회 · 행사 모두 받침 없는 말이라 "는").
  * short: 바로 아래 일정 목록 링크가 있는 칸(일정 상세)은 첫 문장만 — 같은 말을 두 번 하지 않는다(PR #279 채점 권고 3).
+ * center: 센터 화면이면 그 센터 id — 통합 일정표 대신 그 센터 공지사항을 가리킨다(eventsListLink).
  */
-export function eventNoteText(e: Pick<PostEvent, 'kind'>, state: EventState, short = false): string | null {
-  const tail = short ? '' : ` ${state === 'past' ? '다음' : '다른'} 설명회·간담회·행사 일정은 일정 목록에서 보실 수 있습니다.`;
+export function eventNoteText(e: Pick<PostEvent, 'kind'>, state: EventState, short = false, center: string | null = null): string | null {
+  const word = state === 'past' ? '다음' : '다른';
+  const tail = short ? '' : center ? ` ${word} 설명회·간담회·행사는 공지사항에서 보실 수 있습니다.` : ` ${word} 설명회·간담회·행사 일정은 일정 목록에서 보실 수 있습니다.`;
   if (state === 'past') return `이 ${EVENT_KIND_LABEL[e.kind]}는 끝났습니다.${tail}`;
   if (state === 'closed') return `신청이 마감되었습니다.${tail}`;
   return null;
@@ -336,12 +343,16 @@ export const EVENTS_LIST_HREF = '/events/';
 export const EVENTS_LIST_TITLE = '설명회·간담회·행사 일정';
 export const EVENTS_LIST_LABEL = `${EVENTS_LIST_TITLE} 보기`;
 
+/** 센터 화면에서 다른 설명회 · 간담회 · 행사를 찾는 길의 이름(그 센터 공지사항 목록) */
+export const CENTER_LIST_LABEL = '공지사항 전체 보기';
+/** 센터 공지사항 목록에서 설명회 · 간담회 · 행사만 보는 주소(posts.ts NOTICE_KIND_EVENTS) */
+export const centerEventsHref = (centerId: string): string => `/${encodeURIComponent(centerId)}/notices/?kind=events`;
 /**
- * 일정 목록 주소: 센터 일정이면 그 센터로 거른 목록(/events/?center=송도 id — 통합 일정도 함께 보이는 지금 규칙 그대로), 통합 일정 · 모름은 전체.
- * 센터 화면(센터 첫 화면 · 센터 글 · 창 안 예약)에서 가는 "설명회·간담회·행사 일정 보기"가 쓴다(총괄 결정 2026-12-18 다듬기 7차 3-4).
+ * 마감 · 끝남 뒤 "다른 일정" 링크. 지금 화면이 센터 화면이면(center = 센터 id) 그 센터 공지사항 목록, 통합 화면이면 통합 일정표.
+ * 센터에서 들어온 사람은 끝까지 그 센터 안에 머문다(원장님 결정 2026-12-24) — 일정의 센터가 아니라 "어느 화면에 그리는가"로 고른다.
  */
-export function eventsListHref(centerId?: string | null): string {
-  return centerId ? `${EVENTS_LIST_HREF}?center=${encodeURIComponent(centerId)}` : EVENTS_LIST_HREF;
+export function eventsListLink(center?: string | null): { href: string; label: string } {
+  return center ? { href: `/${encodeURIComponent(center)}/notices/`, label: CENTER_LIST_LABEL } : { href: EVENTS_LIST_HREF, label: EVENTS_LIST_LABEL };
 }
 export const RESERVE_LABEL = '참석 예약';
 export const RESERVE_TITLE = '참석 예약';
@@ -351,6 +362,7 @@ export const ENDED_TAG = '끝남';
 /** 브라우저가 다시 읽었더니 일정이 없을 때(내려감 · 지워짐) 상태 글자 · 안내 한 줄 */
 export const EVENT_GONE_STATE = '공개 끝남';
 export const EVENT_GONE_NOTE = '공개가 끝난 일정입니다. 다른 설명회·간담회·행사 일정은 일정 목록에서 보실 수 있습니다.';
+export const EVENT_GONE_NOTE_CENTER = '공개가 끝난 일정입니다. 다른 설명회·간담회·행사는 공지사항에서 보실 수 있습니다.';
 /** 바로 아래 일정 목록 링크가 있는 칸(일정 상세)의 공개 끝남 안내 — 첫 문장만 */
 export const EVENT_GONE_NOTE_SHORT = '공개가 끝난 일정입니다.';
 
@@ -365,7 +377,7 @@ export function eventGlyphs(e: PostEvent): { text: string; medium: string; bold:
   const target = eventTargetText(e) ?? '';
   const enr = e.enrolled_only ? `${ENROLLED_BADGE} ${enrolledNoticeText(e.kind)}` : '';
   return {
-    text: ['일시 장소 대상', eventStateText(e, 'open'), ...states.map((s) => eventNoteText(e, s) ?? ''), EVENT_GONE_NOTE, EVENTS_LIST_LABEL, RESERVE_TEXT, enr, '→'].join(' '),
+    text: ['일시 장소 대상', eventStateText(e, 'open'), ...states.map((s) => eventNoteText(e, s) ?? ''), EVENT_GONE_NOTE, EVENTS_LIST_LABEL, CENTER_LIST_LABEL, RESERVE_TEXT, enr, '→'].join(' '),
     medium: [EVENT_KIND_LABEL[e.kind], e.location ?? '', target, enr].join(' '),
     bold: [eventWhen(e), eventStateText(e, 'closed'), eventStateText(e, 'past'), EVENT_GONE_STATE, RESERVE_LABEL, RESERVE_TITLE, enr].join(' '),
   };

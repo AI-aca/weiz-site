@@ -1047,6 +1047,8 @@ export interface RenderOptions {
   reserveHref: string;
   /** 센터 이름(소식지 "○월 소식" 위 작은 글자). 통합 글이면 null */
   centerName?: string | null;
+  /** 센터 화면에 그리면 그 센터 id — 마감 · 끝난 일정의 "다른 일정" 링크가 그 센터 공지사항으로 간다(post-event.ts eventsListLink) */
+  evCenter?: string | null;
   /** 일정 상태 판정 시각(ms). 기본 지금. 빌드는 빌드 시각으로 그리고, 정적 페이지가 브라우저에서 다시 판정한다 */
   now?: number;
 }
@@ -1112,7 +1114,7 @@ function eventBlocks(body: Block[], post: RenderInput, options: RenderOptions): 
   if (!e) return { blocks: [...body, ...list], cta: false };
   const state = eventState(e, options.now ?? Date.now());
   return {
-    blocks: [{ t: 'event', node: eventBoxNode(e, state) }, ...body, ...list, { t: 'event', node: eventEndNode(e, state) }],
+    blocks: [{ t: 'event', node: eventBoxNode(e, state, false, options.evCenter ?? null) }, ...body, ...list, { t: 'event', node: eventEndNode(e, state, options.evCenter ?? null) }],
     cta: true,
   };
 }

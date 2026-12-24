@@ -4,7 +4,7 @@
  * - 신청 마감 · 끝난 행사: "신청 마감" · "마감 · 끝난 행사", 예약 단추 없음.
  * 판정은 src/lib/post-event.ts(글 화면 · 설명회 상세와 같은 규칙). 브라우저는 지금 시각으로 다시 판정한다(빌드 뒤 마감 · 지남).
  */
-import { eventReserveHref, eventState, eventStateText, toPostEvent, type EventState, type PostEvent } from '../../lib/post-event';
+import { eventDayText, eventReserveHref, eventState, eventStateText, toPostEvent, type EventState, type PostEvent } from '../../lib/post-event';
 
 export function cardEventText(e: PostEvent, state: EventState): string {
   if (state === 'past') return '마감 · 끝난 행사';
@@ -28,6 +28,12 @@ export function applyCardEvent(li: HTMLElement, event: PostEvent | null, now = D
     return;
   }
   li.dataset.ev = JSON.stringify(event);
+  // 날짜 자리는 올린 날이 아니라 행사 날짜(목록에서 언제 하는지 바로 보이게 — 올린 날은 글 화면에)
+  const day = li.querySelector<HTMLElement>('[data-slot="date"]');
+  if (day) {
+    day.textContent = eventDayText(event, now);
+    day.setAttribute('datetime', event.event_at);
+  }
   const state = eventState(event, now);
   const text = box.querySelector<HTMLElement>('[data-slot="ev-state"]');
   if (text) {
