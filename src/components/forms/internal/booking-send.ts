@@ -60,12 +60,12 @@ export async function sendBooking(c: {
     // 기다리는 동안 칸 잠금 · 기다리는 사이 쪽을 떠났거나 양식이 사라졌으면 보내지 않음(waitBeforeSend)
     const go = await waitBeforeSend(form, wait, {
       onStart: () => {
-        setSending(c.submit, true, NOTICE.waitLabel);
+        setSending(c.submit, NOTICE.waitLabel);
         setNotice(c.notice, NOTICE.waiting);
       },
       onEnd: () => {
         setNotice(c.notice, '');
-        setSending(c.submit, false, NOTICE.waitLabel);
+        setSending(c.submit);
       },
     });
     if (!go) return;
@@ -88,24 +88,24 @@ export async function sendBooking(c: {
     return;
   }
 
-  setSending(c.submit, true, '예약 중…');
+  setSending(c.submit, '예약 중…');
   // 보내는 코드를 못 받으면(회선 끊김) 요청이 나가지 않았으므로 "보내지 못했습니다" + 센터 전화
   const client = await loadToSend(form, loadClient);
   if (!client) {
-    setSending(c.submit, false, '예약 중…');
+    setSending(c.submit);
     return;
   }
   const center = { name: c.centerName, phone: c.centerTel ?? null };
   // 앞서 보낸 같은 예약의 결과를 아직 모르면 내보내지 않는다(두 번 접수 막기, PR 336 재채점 E1)
   if (holdSame(form, row, center, store)) {
-    setSending(c.submit, false, '예약 중…');
+    setSending(c.submit);
     return;
   }
   const flight = startSend(row, center, Date.now(), store);
   const outcome = await submitInquiry(client, row);
   if (outcome.ok) rememberSubmit(row, Date.now(), store);
   endSend(flight, outcome.unknown ? 'unknown' : 'done', Date.now(), store);
-  setSending(c.submit, false, '예약 중…');
+  setSending(c.submit);
 
   if (outcome.ok) {
     if (result) showSummary(result, summaryRows(row, c.centerName, c.picked ? summaryEvent(c.picked) : null), mapHref(row));

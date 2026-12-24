@@ -21,7 +21,7 @@ import {
   INTEREST_OTHER,
   kstToday,
   loadToSend,
-  lockCenter,
+  lockForm,
   telHref,
   validateInquiry,
   submitInquiry,
@@ -411,7 +411,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   const lockSubmit = (on: boolean, label: string) => {
     submit.dataset.label ??= submit.textContent?.trim() ?? '';
     submit.disabled = on;
-    lockCenter(form, on);
+    lockForm(form, on);
     submit.setAttribute('aria-busy', String(on));
     submit.textContent = on ? label : (submit.dataset.label ?? '예약하기');
   };

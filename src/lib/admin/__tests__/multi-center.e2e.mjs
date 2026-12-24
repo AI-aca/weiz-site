@@ -263,6 +263,15 @@ export async function multiCenterScenarios({ scenario, newPage, ref, base }) {
       // 관리자 카드: 지금 맡은 두 센터가 체크됨, 그대로 저장하면 막음
       const boxes = card.locator('[data-acc-centers] input[type=checkbox]');
       assert.equal(await boxes.count(), 5);
+      // 제목은 한 줄(360 에서 두 줄로 접히면 테두리에 걸친다), 나머지 말은 도움말로 묶음에 이어진다
+      const heads = await page.locator('[data-acc-centers]').evaluateAll((els) => els.map((f) => {
+        const legend = f.querySelector('legend');
+        return { lines: Math.round(legend.getBoundingClientRect().height / parseFloat(getComputedStyle(legend).lineHeight)), help: document.getElementById(f.getAttribute('aria-describedby') ?? '')?.textContent ?? '' };
+      }));
+      assert.ok(heads.length >= 3);
+      assert.deepEqual([...new Set(heads.map((x) => x.lines))], [1], '맡을 센터 제목이 두 줄입니다');
+      assert.ok(heads.every((x) => x.help.includes('여러 곳')), JSON.stringify(heads));
+      await page.locator('[data-pre-form] [data-acc-centers]').screenshot({ path: path.join(OUT, `access-centers-legend-${width}.png`) });
       assert.deepEqual(await card.locator('[data-acc-centers] input:checked').evaluateAll((els) => els.map((e) => e.value)), ['songdo', 'cheongna']);
       await card.getByRole('button', { name: '권한 저장' }).click();
       await card.getByText('바뀐 권한이 없습니다.').waitFor();
