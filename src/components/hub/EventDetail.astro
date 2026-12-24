@@ -44,7 +44,7 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
 
 <article
   id="event"
-  class="container detail"
+  class:list={['container detail', (event || center) && 'detail--page']}
   aria-labelledby="event-title"
   data-event-detail
   data-reserve-modal
@@ -180,6 +180,23 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
     padding-bottom: var(--section-y);
   }
 
+  /* 한 쪽을 통째로 쓰는 상세(h1): 글 화면(PostArticle)과 같은 자리의 가운데 읽기 폭. 통합 조회 모드(h2)는 위 쪽 제목과 같은 왼쪽 끝에 둔다 */
+  .detail--page {
+    max-width: calc(var(--measure) + var(--gutter) * 2);
+    padding-top: 32px;
+  }
+
+  @media (min-width: 1024px) {
+    .detail--page {
+      padding-top: 56px;
+    }
+  }
+
+  /* 읽기 폭 가운데 놓기(CopyLink)는 이 화면에서 쓰지 않는다 — 제목 · 상자 · [목록으로]와 왼쪽 끝을 맞춘다 */
+  .detail :global(.copylink) {
+    margin-inline: 0;
+  }
+
   .detail__body {
     font-family: 'WEIZ Post Text', var(--f-body);
   }
@@ -260,11 +277,12 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
 
   .detail__missing,
   .detail__loading {
-    padding: 20px;
+    /* 글 화면의 불러오는 중 · 못 찾음 상자(PostArticle .post__state)와 같은 여백 · 글자 */
+    padding: 24px 18px;
     border: 1px solid var(--c-line);
     border-radius: var(--radius);
     background: var(--c-bg-alt);
-    font-size: var(--fs-body);
+    font-size: 15px;
     color: var(--c-body);
   }
 

@@ -13,7 +13,7 @@
  */
 import { eunNeun, euroRo } from './josa.ts';
 import { EVENT_KIND_LABEL, eventWhenText, type EventKind } from './post-event.ts';
-import { BOOKING_HEADING, EVENT_GROUP, KIND_OPTIONS, KINDER_GRADE, kstToday, telHref, TIME_OPTIONS, type FieldErrors, type InquiryRow } from './booking.ts';
+import { BOOKING_HEADING, EVENT_GROUP, KIND_OPTIONS, KINDER_GRADE, kstToday, lockForm, telHref, TIME_OPTIONS, type FieldErrors, type InquiryRow } from './booking.ts';
 import { MIN_FILL_MS } from './booking-submit.ts';
 import { phoneParts } from './booking-phone.ts';
 import { TRIP_KEY } from './booking-trip-key.ts';
@@ -109,18 +109,13 @@ export async function waitBeforeSend(
     left = true;
   };
   window.addEventListener('pagehide', onHide);
-  const locked: (HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement)[] = [];
-  for (const el of form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>('input, select, textarea, button')) {
-    if (el.disabled || el.matches('[data-submit]')) continue;
-    el.disabled = true;
-    locked.push(el);
-  }
+  lockForm(form, true);
   opts.onStart?.();
   try {
     await new Promise((res) => setTimeout(res, wait));
   } finally {
     window.removeEventListener('pagehide', onHide);
-    for (const el of locked) el.disabled = false;
+    lockForm(form, false);
     opts.onEnd?.();
   }
   const onScreen = form.isConnected && !form.hidden && form.getClientRects().length > 0;

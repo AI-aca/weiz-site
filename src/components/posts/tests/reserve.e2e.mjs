@@ -1771,16 +1771,19 @@ test('예약 네 곳: 동의한 뒤 센터를 바꾸면 동의가 풀리고 까�
   }
 });
 
-test('예약 네 곳: "예약 중…"인 동안 센터 칸이 잠기고, 끝나면 풀림 · 360 · 1280(PR 368 채점)', async () => {
+test('예약 네 곳: "예약 중…"인 동안 모든 칸과 단추가 잠기고, 끝나면 풀림 · 실패하면 넣었던 값 그대로 풀림 · 360 · 1280(PR 368 · 374 채점)', async () => {
+  /** 칸마다 [이름, 잠김, 값 · 고름] */
+  const fields = (form) => form.evaluate((f) => [...f.elements].map((el) => [el.name || el.textContent.trim().slice(0, 12), el.disabled, el.type === 'checkbox' ? el.checked : (el.value ?? '')]));
+  const open3 = (list) => list.filter(([, off]) => !off).map(([name]) => name);
   const places = [...FIVE.filter((p) => p.key !== 'post' && p.key !== 'events'), { key: 'modal', name: '창 안 예약' }];
-  for (const width of [360, 1280]) {
+  for (const [width, fail] of [[360, false], [1280, false], [360, true]]) {
     for (const place of places) {
-      const where = `${place.name} ${width}`;
+      const where = `${place.name} ${width}${fail ? ' 실패' : ''}`;
       let release;
       const hold = new Promise((r) => { release = r; });
       let r;
       if (place.key === 'modal') {
-        r = await open('/notices/', width, { hold });
+        r = await open('/notices/', width, { hold, fail });
         await settle(r.page);
         await card(r.page, '[가짜] 5개 센터 통합 설명회 안내').locator('[data-slot="ev-reserve"]').click();
         await reserveReady(r.page);
@@ -1788,15 +1791,23 @@ test('예약 네 곳: "예약 중…"인 동안 센터 칸이 잠기고, 끝나�
         await r.form.locator('[name="center_id"]').selectOption('songdo');
         await r.page.evaluate(() => new Promise((res) => setTimeout(res, 3100)));
         await fillPerson(r.page);
-      } else r = await openFive(place, 'test', { hold }, { width });
+      } else r = await openFive(place, 'test', { hold, fail }, { width });
       const { form, page, posts, context } = r;
       const center = form.locator('[name="center_id"]');
-      assert.equal(await center.isDisabled(), false, `${where}: 누르기 전`);
+      const before = await fields(form);
+      assert.ok(open3(before).includes('center_id') && open3(before).includes('student_name'), `${where}: 누르기 전`);
       await form.locator('[data-submit]').click();
       for (let i = 0; i < STALL_WAIT_MS / 100 && posts.length === 0; i += 1) await page.waitForTimeout(100);
       assert.equal(await fiveText(form.locator('[data-submit]')), '예약 중…', where);
-      assert.equal(await center.isDisabled(), true, `${where}: 예약 중인데 센터 칸이 열려 있음`);
+      assert.deepEqual(open3(await fields(form)), [], `${where}: 예약 중인데 열려 있는 칸 · 단추`);
+      if (width === 360 && !fail) await shot(page, `send-lock-${place.key}.png`);
       release();
+      if (fail) {
+        await form.locator('[data-submit-error]:not([hidden])').waitFor({ timeout: STALL_WAIT_MS });
+        assert.deepEqual(await fields(form), before, `${where}: 넣었던 값 그대로 풀리지 않음`);
+        await context.close();
+        continue;
+      }
       const done = page.locator('[data-booking-result]:not([hidden])').first();
       await done.waitFor({ timeout: STALL_WAIT_MS });
       assert.equal(posts[0].body.center_id, 'songdo', where);

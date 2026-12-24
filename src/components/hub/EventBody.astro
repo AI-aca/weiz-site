@@ -37,14 +37,6 @@ const { event, notice, owner, center, centers } = Astro.props;
       evCenter={null}
     />
   ) : (
-    <div class="event-page">
-      <EventDetail centers={centers} event={event} />
-    </div>
+    <EventDetail centers={centers} event={event} />
   )
 }
-
-<style>
-  .event-page {
-    padding-top: 32px;
-  }
-</style>

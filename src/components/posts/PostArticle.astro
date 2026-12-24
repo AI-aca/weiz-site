@@ -431,7 +431,7 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
   .post {
     max-width: calc(960px + var(--gutter) * 2);
     padding-top: 32px;
-    padding-bottom: 56px;
+    padding-bottom: var(--section-y);
   }
 
   /* 글자 덩어리는 읽기 폭(--measure)으로, 대표 이미지만 넓게 */
@@ -465,7 +465,7 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
     padding: 0 10px;
     border-radius: var(--radius-pill);
     background: var(--c-navy-cell);
-    font-weight: 500;
+    font-weight: 700;
     color: var(--c-on-dark);
   }
 
@@ -498,7 +498,7 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
     padding: 0 10px;
     border-radius: var(--radius-pill);
     background: var(--c-bg-tint);
-    font-weight: 500;
+    font-weight: 700;
     color: var(--c-ink);
   }
 
@@ -2142,7 +2142,6 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
   @media (min-width: 1024px) {
     .post {
       padding-top: 56px;
-      padding-bottom: var(--section-y);
     }
   }
 </style>

@@ -23,9 +23,10 @@ import { AI_PHOTO_MAX_BYTES, fitBytes, isImageFile, makeThumb, resizeImage, uplo
 import { NONE_BADGE, TEXT_PIC_TEXT, WHUB_BADGE, badgeText, photoCheck, type MaskRecord, type PhotoCheck } from './mask/record';
 import type { DetectFaces } from './mask/tool';
 import { swapRefs } from './format';
+import { createPhotoUndo, placeOf, restoreBody, syncOrder, type PhotoUndo } from './photo-undo';
 import { swapCover, swapImage } from './photo-swap';
 
-interface Item {
+export interface PhotoItem {
   key: string;
   url: string | null;
   alt: string;
@@ -73,6 +74,8 @@ export interface PhotosOptions {
   masked?: boolean;
   /** 본문 글(사진을 뺀 뒤 [되돌리기]가 본문의 [이미지 N] 자리까지 되살리게). 없으면 사진만 되살린다 */
   body?: { get: () => string; set: (v: string) => void };
+  /** 뺀 사진 묶음. 화면이 들고 있으면(글 만들기 — 걸음을 옮기면 사진 칸을 새로 그린다) 다시 그려도 [되돌리기]가 남는다 */
+  undo?: PhotoUndo<PhotoItem>;
   /** 저장된 가림 기록(글의 template_data.photo_checks) */
   initialChecks?: readonly PhotoCheck[];
   /** W-HUB 가 보낸 내신 우수자 그림인가(가리기 대상 아님 — ../template-gate.ts whubImage). 배지만 다르게, [대표로]는 된다 */
@@ -141,11 +144,14 @@ const UNCHECKED_NOTE = '가리기를 거치지 않은 사진입니다. [빼기]�
 /** [바꾸기] 중에 [사진 고르기]를 부르면(서식 줄 [사진] 등) 알리는 글자 */
 const PICK_LOCKED = '사진을 바꾸는 중입니다. 다 바뀐 뒤 다시 골라 주세요.';
 
+type Item = PhotoItem;
+
 export function photoManager(o: PhotosOptions): Photos {
   const masked = o.masked === true;
   const saved = new Map((o.initialChecks ?? []).map((c) => [c.url, c] as const));
+  const undo = o.undo ?? createPhotoUndo<PhotoItem>();
   const items: Item[] = o.initial.map((img) => ({
-    key: `p${(seq += 1)}`,
+    key: undo.keys.get(img.url) ?? `p${(seq += 1)}`,
     url: img.url,
     alt: img.alt,
     width: img.width,
@@ -179,11 +185,8 @@ export function photoManager(o: PhotosOptions): Photos {
   // [바꾸기]: 한 장만 고르는 따로 둔 입력 · 바꾼 뒤 알림 한 줄(다시 그려도 지워지지 않게 진행 표시와 따로)
   const swapInput = h('input', { type: 'file', accept: 'image/*', class: 'adm-file-input', tabindex: -1, 'aria-hidden': 'true', 'data-photo-swap-input': '' });
   const swapNote = h('p', { class: 'adm-help', role: 'status', 'aria-live': 'polite', 'data-photo-swap-note': '' });
-  // [빼기] 바로 뒤의 알림 + [되돌리기](저장하기 전까지) — 휴대폰에서 [바꾸기] 옆 [빼기]를 잘못 누르면 가리기부터 다시 해야 했다
-  const removedText = h('p', { class: 'adm-undo__text', role: 'status', 'data-photo-removed-text': '' });
-  const undoRemove = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-photo-undo': '', onclick: () => restore() }, '되돌리기');
-  const removedBox = h('div', { class: 'adm-undo', role: 'group', 'aria-label': '뺀 사진 되돌리기', hidden: true, 'data-photo-removed': '' }, removedText, undoRemove);
-  let removed: { item: Item; index: number; cover: boolean; before: string; after: string } | null = null;
+  // 뺀 사진마다 한 줄 + [되돌리기](저장하거나 화면을 떠나기 전까지) — 휴대폰에서 [바꾸기] 옆 [빼기]를 잘못 누르면 가리기부터 다시 해야 했다
+  const removedBox = h('div', { class: 'adm-undo adm-undo--photos', role: 'group', 'aria-label': '뺀 사진 되돌리기', hidden: true, 'data-photo-removed': '' });
   /** [바꾸기]를 누른 사진(파일 고르기 창이 열린 동안) */
   let swapTarget: Item | null = null;
   const el = h(
@@ -407,20 +410,42 @@ export function photoManager(o: PhotosOptions): Photos {
   }
 
   function forgetRemoved(): void {
-    if (removed?.item.local) URL.revokeObjectURL(removed.item.local);
-    removed = null;
-    removedBox.hidden = true;
-    removedText.textContent = '';
+    for (const g of undo.gone) if (g.item.local) URL.revokeObjectURL(g.item.local);
+    undo.gone.length = 0;
+    undo.order = [];
+    drawRemoved();
+  }
+
+  const keepOrder = () => {
+    undo.order = syncOrder(undo.order, items.map((it) => it.key), undo.gone.map((g) => g.key));
+  };
+
+  function drawRemoved(): void {
+    removedBox.hidden = undo.gone.length === 0;
+    removedBox.replaceChildren(
+      ...undo.gone.map((g, i) => {
+        const id = uid('removed');
+        const thumb = g.item.local ?? g.item.thumb ?? g.url;
+        return h(
+          'div',
+          { class: 'adm-undo__row', 'data-photo-gone': g.key },
+          h('img', { class: 'adm-thumb adm-thumb--small', src: thumb, alt: '', width: 48, height: 36 }),
+          h('p', { class: 'adm-undo__text', id, 'data-photo-removed-text': '' }, `${g.n}번 사진을 뺐습니다.`),
+          h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'aria-label': undo.gone.length > 1 ? `${i + 1}번째로 뺀 사진 되돌리기` : '되돌리기', 'aria-describedby': id, 'data-photo-undo': '', onclick: () => restore(g.key) }, '되돌리기'),
+        );
+      }),
+      ...(undo.gone.length ? [h('p', { class: 'adm-help', 'data-photo-removed-help': '' }, '글을 저장하거나 이 화면을 떠나면 되돌릴 수 없습니다.')] : []),
+    );
   }
 
   function remove(item: Item): void {
-    const index = items.indexOf(item);
     const n = ready().indexOf(item) + 1;
     const cover = Boolean(item.url && o.cover() === item.url);
     const before = o.body?.get() ?? '';
-    forgetRemoved();
+    const urlsBefore = readyUrls();
+    keepOrder();
     mutate(() => {
-      items.splice(index, 1);
+      items.splice(items.indexOf(item), 1);
       if (cover) o.setCover(null);
     });
     // 다 올라간 사진만 되돌린다(실패한 칸은 되살릴 그림이 없다)
@@ -428,27 +453,27 @@ export function photoManager(o: PhotosOptions): Photos {
       if (item.local) URL.revokeObjectURL(item.local);
       return;
     }
-    removed = { item, index, cover, before, after: o.body?.get() ?? '' };
-    removedBox.hidden = false;
-    removedText.textContent = `${n}번 사진을 뺐습니다.`;
-    undoRemove.focus();
+    undo.gone.push({ key: item.key, item, url: item.url!, n, cover, before, after: o.body?.get() ?? '', urlsBefore, urlsAfter: readyUrls() });
+    drawRemoved();
+    removedBox.querySelector<HTMLElement>(`[data-photo-gone="${item.key}"] [data-photo-undo]`)?.focus();
   }
 
-  /** [되돌리기]: 뺀 자리에 다시 넣고, 대표 · 본문의 [이미지 N] 자리도 그대로 되살린다(그 사이 본문을 고쳤으면 본문은 번호만 맞춘다) */
-  function restore(): void {
-    if (!removed) return;
-    const { item, index, cover, before, after } = removed;
-    removed = null; // 그림 주소는 아직 쓴다
-    const same = o.body ? o.body.get() === after : false;
+  /** [되돌리기]: 뺀 자리에 다시 넣고, 대표 · 본문의 [이미지 N] 자리도 그대로 되살린다(그 사이 본문을 고쳤으면 본문은 번호만 맞춘다). 다른 뺀 사진은 그대로 남는다 */
+  function restore(key: string): void {
+    const k = undo.gone.findIndex((g) => g.key === key);
+    if (k < 0) return;
+    const { item, cover } = undo.gone[k];
+    keepOrder();
+    const text = restoreBody(undo.gone, k, o.body?.get() ?? '', readyUrls());
     mutate(() => {
-      items.splice(Math.min(index, items.length), 0, item);
+      items.splice(placeOf(undo.order, items.map((it) => it.key), key), 0, item);
       if (cover && !o.cover()) o.setCover(item.url);
     });
-    if (same && o.body && o.body.get() !== before) {
-      o.body.set(before);
+    if (text !== null && o.body && o.body.get() !== text) {
+      o.body.set(text);
       o.onChange(readyUrls(), readyUrls());
     }
-    forgetRemoved();
+    drawRemoved();
     const li = list.querySelector<HTMLElement>(`[data-key="${item.key}"]`);
     li?.querySelector<HTMLElement>('[data-remove]')?.focus();
   }
@@ -567,6 +592,7 @@ export function photoManager(o: PhotosOptions): Photos {
 
   function draw(): void {
     const readyList = ready();
+    for (const it of readyList) undo.keys.set(it.url!, it.key);
     const cover = o.cover();
     // 다시 그려도 누르던 버튼·입력 칸에 포커스를 둔다(키보드·화면 읽기 사용자가 자리를 잃지 않게).
     const active = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
@@ -677,7 +703,7 @@ export function photoManager(o: PhotosOptions): Photos {
                   '바꾸기',
                 )
               : null,
-            h('button', { type: 'button', class: 'adm-btn', 'data-remove': '', disabled: item.status === 'working' || Boolean(item.swap), onclick: () => remove(item) }, '빼기'),
+            h('button', { type: 'button', class: 'adm-btn', 'aria-label': `${label} 빼기`, 'data-remove': '', disabled: item.status === 'working' || Boolean(item.swap), onclick: () => remove(item) }, '빼기'),
           )),
         );
       }),
@@ -703,6 +729,7 @@ export function photoManager(o: PhotosOptions): Photos {
   }
 
   draw();
+  drawRemoved();
 
   return {
     el,

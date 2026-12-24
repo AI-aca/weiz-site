@@ -196,6 +196,15 @@ test('시작 번호 0 은 알리고, 여섯 자리를 넘으면 적지 않는다
   assert.deepEqual(await one(dot('○'.repeat(101))), ['- [가짜] 글', [BULLET]]);
   assert.deepEqual(await one(num('^1.', 1, 'SOMETHING')), ['[가짜] 글', [UNREAD]]);
   assert.deepEqual(await one(num('^1.').replace('<hh:paraPr id="0"', '<hh:paraPr id="7"'), 0), ['[가짜] 글', [UNREAD]]);
+  // 문단 모양 표가 아예 없으면 0번(기본값)은 알리지 않고, 다른 번호는 알린다(PR 372 채점)
+  const noTable = num('^1.').replace(/<hh:paraProperties[\s\S]*<\/hh:paraProperties>/, '');
+  assert.ok(!noTable.includes('paraPr'), '문단 모양 표를 떼지 못했다');
+  assert.deepEqual(await one(noTable, 0), ['[가짜] 글', []]);
+  assert.deepEqual(await one(noTable, 1), ['[가짜] 글', [UNREAD]]);
+  // 단계의 시작 번호가 없으면 번호 정의의 것을 쓴다 — 여섯 자리를 넘으면 "1."로 지어내지 않는다(PR 372 채점)
+  const onlyDef = (start: number) => headerXml({ numberings: [numbering(1, start, [['DIGIT', '^1.']]).replace('<hh:paraHead start="1"', '<hh:paraHead')], paras: [[1, 'NUMBER', 1, 0]] });
+  assert.deepEqual(await one(onlyDef(3)), ['3. [가짜] 글', []]);
+  assert.deepEqual(await one(onlyDef(1_000_000)), ['[가짜] 글', [UNREAD]]);
 });
 
 test('글자 없이 표 · 글상자 · 그림만 든 번호 · 개요 문단: 번호를 그 앞에 적고 견주어 보라고 알린다(PR 360 채점 −3)', async () => {

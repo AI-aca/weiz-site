@@ -1132,7 +1132,7 @@ test('일정 상자 글자(글 전용 작은 글꼴, 채점 stage5 재작업 0):
     for (const ch of visible.replace(/\s/g, '')) assert.ok(all.includes(ch), `${state}: ${ch} 가 글꼴 글자에 없음`);
   }
   for (const ch of `${EVENT_GONE_STATE}${EVENT_GONE_NOTE}`.replace(/\s/g, '')) assert.ok(all.includes(ch), `공개 끝남: ${ch}`);
-  assert.ok(g.medium.includes('[가짜] 세미나실') && g.medium.includes('간담회'));
+  assert.ok(g.medium.includes('[가짜] 세미나실') && g.bold.includes('간담회'));
   assert.ok(g.bold.includes(eventWhen(e)), '일시 글자(줄바꿈 묶음 포함)가 굵은 글꼴 조각에 있다');
   assert.ok(!/20명|정원/.test(all));
 });

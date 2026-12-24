@@ -44,11 +44,14 @@ function centerNames(ctx: AdminContext, ids: readonly string[]): string {
 /** 여러 센터 체크 상자(묶음 MC 가 있는 DB). 칸 오류 글은 마지막 상자 아래(../field-error.ts 체크 묶음) */
 function centerBoxes(ctx: AdminContext, init: readonly string[], prefix: string) {
   const legendId = uid(`${prefix}-centers`);
+  const helpId = uid(`${prefix}-centers-help`);
   const boxes = ctx.centers.map((c) => h('input', { type: 'checkbox', class: 'adm-check__box', value: c.id, checked: init.includes(c.id) }));
   const box = h(
     'fieldset',
-    { class: 'adm-fieldset', 'aria-labelledby': legendId, 'data-acc-centers': '' },
-    h('legend', { id: legendId }, '맡을 센터(센터 관리자만, 여러 곳 고를 수 있음)', REQ()),
+    { class: 'adm-fieldset', 'aria-labelledby': legendId, 'aria-describedby': helpId, 'data-acc-centers': '' },
+    // 제목은 테두리 위에 놓인다 — 360 에서 두 줄로 접히지 않게 짧게, 나머지는 아래 도움말로
+    h('legend', { id: legendId }, '맡을 센터', REQ()),
+    h('p', { class: 'adm-help', id: helpId }, '센터 관리자만 · 여러 곳을 고를 수 있습니다.'),
     ctx.centers.map((c, i) => h('label', { class: 'adm-check' }, boxes[i], centerLabel(c))),
   );
   return {
@@ -68,20 +71,27 @@ function centerBoxes(ctx: AdminContext, init: readonly string[], prefix: string)
   };
 }
 
+/** 저장하기 전에 고르던 권한 · 센터 */
+interface Picked {
+  role: 'owner' | 'manager';
+  ids: string[];
+}
+
 /**
  * 역할 고르기 + 소속 센터 고르기 한 쌍. 총괄 관리자를 고르면 센터 칸을 끈다(총괄은 센터 없음).
  * multi(묶음 MC 가 있는 DB)면 센터 칸이 체크 상자 묶음 — target() 이 center_ids 까지 만든다. 아니면 지금처럼 센터 1곳.
+ * kept: 목록을 다시 읽기 전에 고르던 것(대표 센터는 저장된 init 것을 그대로 본다).
  */
-function roleCenterPair(ctx: AdminContext, init: { role: 'owner' | 'manager'; center_id: string | null; center_ids?: string[] }, prefix: string, multi = false) {
-  if (multi) return roleCentersMulti(ctx, init, prefix);
-  return roleCenterSingle(ctx, init, prefix);
+function roleCenterPair(ctx: AdminContext, init: { role: 'owner' | 'manager'; center_id: string | null; center_ids?: string[] }, prefix: string, multi = false, kept?: Picked) {
+  if (multi) return roleCentersMulti(ctx, init, prefix, kept);
+  return roleCenterSingle(ctx, init, prefix, kept);
 }
 
-function roleCentersMulti(ctx: AdminContext, init: { role: 'owner' | 'manager'; center_id: string | null; center_ids?: string[] }, prefix: string) {
+function roleCentersMulti(ctx: AdminContext, init: { role: 'owner' | 'manager'; center_id: string | null; center_ids?: string[] }, prefix: string, kept?: Picked) {
   const roleId = uid(`${prefix}-role`);
   const role = h('select', { id: roleId, class: 'adm-input' }, h('option', { value: 'manager' }, MANAGER_LABEL), h('option', { value: 'owner' }, OWNER_LABEL));
-  role.value = init.role;
-  const centers = centerBoxes(ctx, centersOf({ role: init.role, center_id: init.center_id, center_ids: init.center_ids }), prefix);
+  role.value = kept?.role ?? init.role;
+  const centers = centerBoxes(ctx, kept?.ids ?? centersOf({ role: init.role, center_id: init.center_id, center_ids: init.center_ids }), prefix);
   const sync = () => centers.setDisabled(role.value === 'owner');
   role.addEventListener('change', sync);
   sync();
@@ -96,7 +106,7 @@ function roleCentersMulti(ctx: AdminContext, init: { role: 'owner' | 'manager'; 
   };
 }
 
-function roleCenterSingle(ctx: AdminContext, init: { role: 'owner' | 'manager'; center_id: string | null }, prefix: string) {
+function roleCenterSingle(ctx: AdminContext, init: { role: 'owner' | 'manager'; center_id: string | null }, prefix: string, kept?: Picked) {
   const roleId = uid(`${prefix}-role`);
   const centerId = uid(`${prefix}-center`);
   const role = h(
@@ -105,14 +115,14 @@ function roleCenterSingle(ctx: AdminContext, init: { role: 'owner' | 'manager'; 
     h('option', { value: 'manager' }, MANAGER_LABEL),
     h('option', { value: 'owner' }, OWNER_LABEL),
   );
-  role.value = init.role;
+  role.value = kept?.role ?? init.role;
   const center = h(
     'select',
     { id: centerId, class: 'adm-input' },
     h('option', { value: '' }, '센터를 고르세요'),
     ctx.centers.map((c) => h('option', { value: c.id }, centerLabel(c))),
   );
-  center.value = init.center_id ?? '';
+  center.value = (kept ? kept.ids[0] : init.center_id) ?? '';
   const sync = () => {
     center.disabled = role.value === 'owner';
     if (center.disabled) center.value = '';
@@ -167,8 +177,17 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
   let form = preApproveForm(ctx, () => void load(), false);
   body.append(pending.box, form, pre.box, admins.box);
 
-  /** 승인 대기 카드에서 고르던 권한 · 센터(이메일별): 다른 카드를 처리해 목록을 다시 읽어도 남긴다 */
-  const picks = new Map<string, { role: 'owner' | 'manager'; ids: string[] }>();
+  /** 저장하기 전에 고르던 권한 · 센터(승인 대기는 이메일 · 관리자 목록은 계정 번호별): 다른 카드를 처리해 목록을 다시 읽어도 남긴다 */
+  const picks = new Map<string, Picked>();
+  /** 사전 등록 [고치기]에서 고치던 이름 · 펼침 */
+  const preEdits = new Map<string, { name: string; open: boolean }>();
+  /** 카드에서 고른 것을 바꿀 때마다 적어 둔다 */
+  const keepPicks = (card: HTMLElement, key: string, pair: ReturnType<typeof roleCenterPair>) =>
+    card.addEventListener('change', () => {
+      const boxes = (Array.isArray(pair.center) ? pair.center : [pair.center]) as (HTMLInputElement | HTMLSelectElement)[];
+      const ids = boxes.filter((b) => (b instanceof HTMLInputElement ? b.checked : b.value)).map((b) => b.value);
+      picks.set(key, { role: pair.role.value === 'owner' ? 'owner' : 'manager', ids });
+    });
 
   /** 목록을 다시 읽는다. back: 처리한 카드가 사라지거나 새로 그려진 뒤 초점을 둘 곳 */
   async function load(back?: () => HTMLElement | null): Promise<void> {
@@ -216,8 +235,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
   const toCard = (a: AccountRow, attr: string) => () => admins.list.querySelector<HTMLElement>(`[data-admin-card="${CSS.escape(a.email ?? a.id)}"] [${attr}]`);
 
   function pendingCard(r: ApprovalRow): HTMLElement {
-    const kept = picks.get(r.email);
-    const pair = roleCenterPair(ctx, { role: kept?.role ?? 'manager', center_id: (multi ? null : kept?.ids[0]) ?? null, center_ids: kept?.ids ?? r.center_ids }, 'pend', multi);
+    const pair = roleCenterPair(ctx, { role: 'manager', center_id: null, center_ids: r.center_ids }, 'pend', multi, picks.get(r.email));
     const err = cardErrorBox();
     const approve = h('button', { type: 'button', class: 'adm-btn adm-btn--primary' }, '승인');
     const reject = h('button', { type: 'button', class: 'adm-btn adm-btn--danger' }, '거절');
@@ -270,11 +288,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       h('div', { class: 'adm-card__actions' }, approve, reject),
       err.box,
     );
-    card.addEventListener('change', () => {
-      const boxes = (Array.isArray(pair.center) ? pair.center : [pair.center]) as (HTMLInputElement | HTMLSelectElement)[];
-      const ids = boxes.filter((b) => (b instanceof HTMLInputElement ? b.checked : b.value)).map((b) => b.value);
-      picks.set(r.email, { role: pair.role.value === 'owner' ? 'owner' : 'manager', ids });
-    });
+    keepPicks(card, r.email, pair);
     return card;
   }
 
@@ -288,6 +302,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       try {
         await callAccounts(ctx.supabase, { action: 'cancel_pre_approve', email: r.email });
         toast('사전 등록을 취소했습니다.');
+        forgetEdit();
         await load();
       } catch (e) {
         err.show(e);
@@ -296,9 +311,14 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
     });
     const label = r.role ? (r.role === 'owner' ? OWNER_LABEL : `${centerNames(ctx, centersOf(r))} 관리자`) : '—';
     // 고치기(관리자 점검 1219 D-4): 이름 · 역할 · 맡길 센터를 바꿔 같은 이메일로 다시 사전 등록(함수 pre_approve 가 그 줄을 고친다 — 취소 · 다시 등록 없이)
+    const preKey = `pre:${r.email}`;
+    const forgetEdit = () => {
+      picks.delete(preKey);
+      preEdits.delete(r.email);
+    };
     const nameId = uid('pre-edit-name');
-    const nameInput = h('input', { id: nameId, type: 'text', class: 'adm-input', maxlength: 50, value: r.name }) as HTMLInputElement;
-    const pair = roleCenterPair(ctx, { role: r.role ?? 'manager', center_id: r.center_id, center_ids: r.center_ids }, 'pre-edit', multi);
+    const nameInput = h('input', { id: nameId, type: 'text', class: 'adm-input', maxlength: 50, value: preEdits.get(r.email)?.name ?? r.name }) as HTMLInputElement;
+    const pair = roleCenterPair(ctx, { role: r.role ?? 'manager', center_id: r.center_id, center_ids: r.center_ids }, 'pre-edit', multi, picks.get(preKey));
     const saveEdit = h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-pre-save': '' }, '고친 내용 저장');
     const card: HTMLElement = h('li', { class: 'adm-card', 'data-pre-card': r.email });
     saveEdit.addEventListener('click', async () => {
@@ -319,6 +339,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       try {
         await callAccounts(ctx.supabase, { action: 'pre_approve', email: r.email, name, ...target });
         toast('사전 등록을 고쳤습니다.');
+        forgetEdit();
         await load();
       } catch (e) {
         err.show(e);
@@ -327,7 +348,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
     });
     const edit = h(
       'details',
-      { class: 'adm-pre-edit', 'data-pre-edit': '' },
+      { class: 'adm-pre-edit', 'data-pre-edit': '', open: preEdits.get(r.email)?.open === true },
       h('summary', { class: 'adm-find-more__summary' }, '고치기(이름 · 역할 · 센터)'),
       h('div', { class: 'adm-field' }, h('label', { for: nameId }, '이름(화면 표시용)', REQ()), nameInput),
       pair.fields,
@@ -342,6 +363,12 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       h('div', { class: 'adm-card__actions' }, cancel),
       err.box,
     );
+    keepPicks(card, preKey, pair);
+    const keepEdit = () => preEdits.set(r.email, { name: nameInput.value, open: edit.open });
+    nameInput.addEventListener('input', keepEdit);
+    edit.addEventListener('toggle', () => {
+      if (edit.isConnected) keepEdit();
+    });
     return card;
   }
 
@@ -350,9 +377,11 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
     const badges = accountBadges(a, centerNames(ctx, centersOf(a)), self);
     const err = cardErrorBox();
     const parts: (HTMLElement | null)[] = [];
+    let accPair: ReturnType<typeof roleCenterPair> | null = null;
 
     if (!isProtected(a, ctx.admin.id)) {
-      const pair = roleCenterPair(ctx, { role: a.role, center_id: a.center_id, center_ids: a.center_ids }, 'acc', multi);
+      const pair = roleCenterPair(ctx, { role: a.role, center_id: a.center_id, center_ids: a.center_ids }, 'acc', multi, picks.get(a.id));
+      accPair = pair;
       const save = h('button', { type: 'button', class: 'adm-btn', 'data-acc-save': '' }, '권한 저장');
       save.addEventListener('click', async () => {
         err.hide();
@@ -374,6 +403,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
         try {
           await callAccounts(ctx.supabase, { action: 'update', user_id: a.id, ...target });
           toast('권한을 바꿨습니다.');
+          picks.delete(a.id);
           await load(toCard(a, 'data-acc-save'));
         } catch (e) {
           err.show(e);
@@ -412,6 +442,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       h('p', { class: 'adm-card__meta' }, `최근 로그인 ${formatDateTime(a.last_sign_in_at)}`),
       ...parts,
     );
+    if (accPair) keepPicks(card, a.id, accPair);
     return card;
   }
 
