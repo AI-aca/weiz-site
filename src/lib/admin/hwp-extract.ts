@@ -805,6 +805,8 @@ function hwpPara(p: Rec, out: DocBlock[], ctx: Ctx, depth: number): void {
   const ctrls = p.kids.filter((k) => k.tag === TAG.ctrlHeader);
   // 문단 헤더(표 58): 글자 수 4 · 조종 표시 4 · 문단 모양 ID 2 · 스타일 ID 1
   const known = p.data.length >= 11;
+  // 짧게 잘린 헤더: 번호 문단인지 알 수 없다
+  if (!known) ctx.skipped.add('number');
   const w = paraWriter(ctx.numbering.next(known ? String(u16(p.data, 8)) : undefined, known ? String(p.data[10]) : undefined, ctx.scope), out, ctx);
   let ci = 0;
   let buf = '';

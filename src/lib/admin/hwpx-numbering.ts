@@ -14,10 +14,10 @@
  *  - ParameterSet 표 NumberingShape: 시작 번호 0 = 앞 구역에 이어(구역의 개요 정의에만), n = 그 번호로 시작
  *
  * 문서에 없는 꼴은 지어내지 않는다: 번호 글자를 비우고 unread('number')로 알린다 — 8 ~ 10수준, 견본 밖의 번호(가 ~ 하 · ㄱ ~ ㅎ 14개, A ~ Z 26개,
- * 동그라미 50 · 十 10을 넘는 것), 숫자가 아닌 수준이 섞인 ^n 경로, 아직 나오지 않은 윗 수준을 쓰는 번호, 사용자 문자 · 기호 번호.
+ * 동그라미 50 · 十 10을 넘는 것, 여섯 자리를 넘거나 숫자가 아닌 시작 번호), 100자를 넘는 번호 형식, 모르는 머리 종류, 숫자가 아닌 수준이 섞인 ^n 경로, 아직 나오지 않은 윗 수준을 쓰는 번호, 사용자 문자 · 기호 번호.
  * 번호 글자는 되살리지만 한글에서 보이는 번호와 같은지 문서로 확인하지 못한 꼴은 doubt 로 알린다: 글자 없는 번호 문단 뒤의 번호,
  * 글자 없이 표 · 글상자 · 그림만 들었거나 표 · 글상자로 시작하는 번호 문단과 빈 번호 문단만 든 표 칸의 번호(hwp-extract.ts), 구역이 바뀐 뒤 이어 센 번호 목록(이어 센다는 말은 개요에만 있다),
- * 문단 머리가 호환 분기(hp:switch) 안에 적힌 것(공개 모델에는 이 자리에 분기가 없다 — 본문처럼 default, 없으면 case 를 읽는다),
+ * 수준별 시작 번호 0 에서 나온 번호("0." — 0 의 뜻이 적힌 곳은 구역의 개요 정의뿐이다), 문단 머리가 호환 분기(hp:switch) 안에 적힌 것(공개 모델에는 이 자리에 분기가 없다 — 본문처럼 default, 없으면 case 를 읽는다),
  * 표 칸 · 글상자와 본문이 같은 번호 목록을 나눠 쓰는 것, 번호 모양의 시작 번호와 1수준 시작 번호가 다른 것,
  * 여러 단계를 쓰는 목록(윗 단계가 바뀌면 아래 단계를 처음부터 다시 센다고 문서에 적혀 있지 않다).
  */
@@ -74,8 +74,14 @@ export interface HwpxHead {
 const NO_HEAD: ParaHead = { heading: null, list: null, mark: '' };
 /** 문서에 뜻이 적힌 수준(1 ~ 7) */
 const MAX_LEVEL = 7;
+/** 적을 수 있는 가장 큰 번호(여섯 자리) */
+const MAX_NUMBER = 999_999;
+/** 번호 형식 · 되살린 번호 · 글머리표 글자의 상한. 긴 형식 하나를 문단 수만큼 되풀이해 메모리를 채우는 파일을 막는다 */
+const MAX_MARK = 100;
 
 const int = (raw: string | undefined): number | null => (raw !== undefined && /^\d{1,6}$/.test(raw.trim()) ? Number(raw) : null);
+/** 시작 번호: 적혀 있지 않으면 null, 적혀 있는데 여섯 자리 숫자가 아니면 Infinity(번호를 적지 않는다) */
+const startOf = (raw: string | undefined): number | null => (raw?.trim() ? (int(raw) ?? Infinity) : null);
 const yes = (raw: string | undefined): boolean => raw === '1' || raw?.toLowerCase() === 'true';
 const textOf = (n: XmlNode): string => n.children.filter((c): c is string => typeof c === 'string').join('');
 
@@ -96,9 +102,9 @@ export function readHwpxHead(root: XmlNode): HwpxHead {
     const levels = new Map<number, HeadLevel>();
     for (const p of childElements(n, 'paraHead')) {
       const level = int(p.attrs.level);
-      if (level !== null) levels.set(level, { start: int(p.attrs.start), numFormat: p.attrs.numFormat ?? 'DIGIT', format: textOf(p) });
+      if (level !== null) levels.set(level, { start: startOf(p.attrs.start), numFormat: p.attrs.numFormat ?? 'DIGIT', format: textOf(p) });
     }
-    head.numberings.set(id, { start: int(n.attrs.start), levels });
+    head.numberings.set(id, { start: startOf(n.attrs.start), levels });
   });
   each('bullets', 'bullet', (id, n) => {
     head.bullets.set(id, { char: n.attrs.char ?? '', checkedChar: n.attrs.checkedChar ?? '', image: yes(n.attrs.useImage), checkable: yes(firstChild(n, 'paraHead')?.attrs.checkable) });
@@ -136,7 +142,7 @@ function tens(ones: string, ten: string, n: number): string | null {
 }
 
 const FORMATS: Readonly<Record<string, (n: number) => string | null>> = {
-  DIGIT: (n) => String(n),
+  DIGIT: (n) => (n <= MAX_NUMBER ? String(n) : null),
   CIRCLED_DIGIT: circledDigit,
   ROMAN_CAPITAL: roman,
   ROMAN_SMALL: (n) => roman(n)?.toLowerCase() ?? null,
@@ -160,8 +166,9 @@ export function numberText(format: string, n: number): string | null {
   return Object.hasOwn(FORMATS, format) ? FORMATS[format](n) : null;
 }
 
-/** 번호 형식(^1 · ^n · ^N)을 채운다. counts = 수준(1부터) → 지금 번호. 채우지 못하면 null */
+/** 번호 형식(^1 · ^n · ^N)을 채운다. counts = 수준(1부터) → 지금 번호. 채우지 못하거나 너무 길면 null */
 function fillFormat(format: string, level: number, counts: ReadonlyMap<number, number>, def: NumberingDef): string | null {
+  if (format.length > MAX_MARK) return null;
   const one = (l: number, digitOnly = false): string | null => {
     const n = counts.get(l);
     const h = def.levels.get(l);
@@ -177,7 +184,7 @@ function fillFormat(format: string, level: number, counts: ReadonlyMap<number, n
     if (got === null) bad = true;
     return got ?? '';
   });
-  return bad ? null : out.replace(/\s+/g, ' ').trim();
+  return bad || out.length > MAX_MARK ? null : out.replace(/\s+/g, ' ').trim();
 }
 
 /** 글꼴마다 다르게 그려지는 사용자 영역 글자 — 글자로 옮기면 깨져 보인다 */
@@ -221,8 +228,8 @@ export class HwpxNumbering {
     if (styled) this.used.add('STYLE');
     if (shape) this.used.add(shape.type);
     if (!shape) {
-      // 문단 모양을 찾지 못함: 번호가 있었는지 알 수 없다
-      if (paraPr !== undefined && paraPr !== '0') this.issue('number');
+      // 문단 모양을 찾지 못함: 번호가 있었는지 알 수 없다(0 번은 문단 모양 표가 아예 없는 .hwpx 의 기본값이라 표가 있을 때만)
+      if (paraPr !== undefined && (paraPr !== '0' || this.head.paras.size)) this.issue('number');
       return styled ? { ...NO_HEAD, heading: styled } : NO_HEAD;
     }
     if (shape.branched && shape.type !== 'NONE') this.issue('doubt');
@@ -235,13 +242,15 @@ export class HwpxNumbering {
       return { heading: styled, list: n.mark ? { level: shape.level, ordered: true } : null, ...n };
     }
     if (shape.type === 'BULLET') return { heading: styled, list: { level: shape.level, ordered: false }, ...this.bullet(shape) };
+    // 모르는 머리 종류(.hwp 의 짧게 잘린 문단 모양 포함)
+    if (shape.type !== 'NONE') this.issue('number');
     return styled ? { ...NO_HEAD, heading: styled } : NO_HEAD;
   }
 
   private bullet(shape: ParaShape): { mark: string; written?: () => void } {
     const b = this.head.bullets.get(shape.idRef);
     const char = (b && (b.checkable && shape.checked ? b.checkedChar : b.char))?.trim() ?? '';
-    if (b && !b.image && char && !PRIVATE_USE.test(char)) return b.unsure ? { mark: char, written: () => this.issue('check') } : { mark: char };
+    if (b && !b.image && char && char.length <= MAX_MARK && !PRIVATE_USE.test(char)) return b.unsure ? { mark: char, written: () => this.issue('check') } : { mark: char };
     return { mark: '-', written: () => this.issue('bullet') };
   }
 
@@ -269,6 +278,7 @@ export class HwpxNumbering {
     for (const l of [...c.counts.keys()]) if (l > level) c.counts.delete(l);
     const mark = fillFormat(h.format, level, c.counts, def);
     if (mark === null) this.issue('number');
+    if (mark && [...c.counts.values()].includes(0)) this.issue('doubt');
     if (mark && c.levels.add(level).size > 1) this.issue('doubt');
     const list = c;
     return { mark: mark ?? '', blank: () => void (list.blank = true) };
