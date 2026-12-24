@@ -44,10 +44,27 @@ test('소식지 달: 자료에 적힌 달("2월 소식지")을 먼저 — 해는
   assert.equal(pickMonth(x('[가짜] 3월 소식지', [...tie, D('2027-02-26', '[가짜] 평가')])).month, '2027-03');
   // 적힌 달이 일정에 하나도 없으면 일정 쪽
   assert.equal(pickMonth(x('[가짜] 12월 소식지', [D('2027-02-01', '[가짜] 개강')])).month, '2027-02');
-  assert.equal(pickMonth(x('[가짜] 소식', []), '[가짜] 2027년 4월 소식지를 준비합니다').month, '2027-04');
+  assert.equal(pickMonth(x('[가짜] 소식', []), '[가짜] 2027년 4월 소식지\n새 교재를 소개합니다').month, '2027-04');
   assert.equal(pickMonth(x('[가짜] 4월 소식지', [])).month, '', '해를 지어내지 않음');
   assert.equal(pickMonth(x('[가짜] 소식', tie), '2월 소식지와 3월 소식지').month, '');
   assert.equal(pickMonth(x('[가짜] 소식', tie), '지난 2월 소식지에 이어').month, '');
+});
+
+test('소식지 달: 다른 호를 가리키는 말 · 달 둘은 넣지 않고 고르게 한다(PR 345 채점 −2)', () => {
+  const x = (title: string, dates: ReturnType<typeof D>[]) => readExtracted({ title, facts: { dates } });
+  const tie = [D('2027-02-25', '[가짜] 납부'), D('2027-03-02', '[가짜] 개강')];
+  const ask = { month: '', choices: ['2027-02', '2027-03'] };
+  for (const s of [
+    '지난번 2월 소식지에 이어 알려 드립니다', '자세한 것은 3월 소식지에서 알려 드립니다', '저번 2월 소식지 참고', '다음 3월 소식지', '이전 호: 2월 소식지', '[지난 호] 2월 소식지',
+    '2월 소식지를 보신 분께', '자세한 내용은 3월 소식지', '2월 소식지에 실린 일정입니다', '2월 소식지\n3월 소식지',
+  ]) assert.deepEqual(pickMonth(x('[가짜] 소식', tie), s), ask, s);
+  // AI 가 줄여 쓴 제목: 보낸 글에서 그 달이 문장 속에만 나오면 읽지 않는다
+  assert.deepEqual(pickMonth(x('2월 소식지', tie), '지난번 2월 소식지에 이어 알려 드립니다'), ask);
+  // 적힌 제목이 둘이면 일정이 한 달에 몰려도 고르게 한다
+  assert.deepEqual(pickMonth(x('[가짜] 소식', [...tie, D('2027-03-05', '[가짜] 평가')]), '2월 소식지\n3월 소식지'), ask);
+  // 제목 줄은 그대로 읽는다(다른 호를 가리키는 말이 본문에 있어도)
+  for (const s of ['3월 소식지', '[가짜] 송도센터 2027년 3월 소식지 안내', '3월 소식지\n지난번 2월 소식지에 이어 알려 드립니다']) assert.equal(pickMonth(x('[가짜] 소식', tie), s).month, '2027-03', s);
+  assert.equal(pickMonth(x('3월 소식지', tie)).month, '2027-03', '사진(보낸 글 없음)');
 });
 
 test('소식지 달과 일정의 달이 어긋남: 일정이 더 많은 달을 권한다(실제 시험 12-23 — 12월 소식지 · 일정은 모두 2월)', () => {
@@ -68,8 +85,16 @@ test('소식지 달과 일정의 달이 어긋남: 일정이 더 많은 달을 �
 test('요일 되묻기: 붙여 쓴 요일 · "월요일 수요일" · 범위도 요일로, 요일이 아닌 말은 받지 않는다(전체 점검 12-24)', () => {
   const put = (v: string) => fillAsks(readExtracted({}), { 'c.0.days': v }).facts.classes[0].days.value;
   assert.deepEqual(put('월수'), ['월', '수']);
-  for (const [v, want] of [['화목토', '화목토'], ['월요일 수요일', '월수'], ['월, 수', '월수'], ['수 · 월', '월수'], ['매주 화요일과 목요일', '화목'], ['월~금', '월화수목금'], ['월/수/금', '월수금'], ['일', '일']]) assert.deepEqual(put(v), [...want], v);
+  for (const [v, want] of [['화목토', '화목토'], ['월요일 수요일', '월수'], ['월, 수', '월수'], ['수 · 월', '월수'], ['매주 화요일과 목요일', '화목'], ['월/수/금', '월수금'], ['일', '일']]) assert.deepEqual(put(v), [...want], v);
   for (const v of ['주 2회', '월수 5시', '수학', '']) assert.equal(ask.readDays(v), null, v);
+});
+
+test('요일 되묻기: 두 요일 사이의 줄표 · 물결은 뜻이 둘이라 값으로 넣지 않고 두 뜻을 묻는다(PR 345 채점 −1)', () => {
+  for (const v of ['화-목', '화~목', '화 - 목', '화요일~목요일', '화–목', '월~금', '월-금', '월~수, 금', '금~월']) assert.equal(ask.readDays(v), null, v);
+  assert.deepEqual(ask.daysChoice('화-목'), { list: ['화', '목'], range: ['화', '수', '목'], ask: '화 · 목인가요, 화 ~ 목(화 · 수 · 목)인가요?' });
+  assert.deepEqual(ask.daysChoice('월~수, 금')?.range, ['월', '화', '수', '금']);
+  assert.deepEqual(ask.readDays('월-화'), ['월', '화'], '이웃한 두 요일은 뜻이 하나');
+  for (const v of ['월수', '화-목 5시', '금~월', '주 2회']) assert.equal(ask.daysChoice(v), null, v);
 });
 
 test('소식지 채우기: 공휴일 · 그 달 일정(종류 낱말) · 표 → 카드, 다른 달 일정 · AI 문장 · 뺀 것은 넣지 않은 것으로, 확인 필요는 노란 칸', () => {

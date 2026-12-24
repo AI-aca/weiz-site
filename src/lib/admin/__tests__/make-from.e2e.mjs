@@ -1672,6 +1672,37 @@ test('360px 개강반 요일 되묻기: "월수"는 월 · 수로 받고, 요일
   assert.match(await p2.locator('[data-mf-field="c.0.days"]').textContent(), /화 · 목 · 토/);
 });
 
+for (const width of [360, 1280]) {
+  test(`${width}px 요일 "화-목": 값으로 넣지 않고 그 칸에서 두 뜻을 묻는다 → 고르면 칸에 적고 그대로 넣는다(PR 345 채점 −1)`, async () => {
+    const page = await newPage(width);
+    await toCheck(page, '[가짜] 중1 수학반을 새로 엽니다. 자세한 안내는 따로 드립니다. 겨울방학 전에 시작합니다.');
+    const days = page.locator('[data-mf-missing-field="c.0.days"]');
+    await days.fill('화-목');
+    await page.locator('[data-mf-missing-put]').click();
+    assert.equal(await page.locator('[data-mf-missing]').count(), 1, '"화-목"을 그대로 받음');
+    const which = page.locator('[data-mf-days-error="c.0.days"]');
+    assert.equal(await which.locator('p').textContent(), '화 · 목인가요, 화 ~ 목(화 · 수 · 목)인가요?');
+    assert.deepEqual(await which.locator('button').allTextContents(), ['화 · 목', '화 · 수 · 목']);
+    await checkScreen(page, `③ 요일 두 뜻 ${width}`, width);
+    await shot(page, `69-days-which-${width}.png`);
+    await which.locator('[data-mf-days-pick="list"]').click();
+    assert.equal(await days.inputValue(), '화, 목');
+    assert.ok(await which.isHidden(), '골랐는데 물음이 남음');
+    await page.locator('[data-mf-missing-put]').click();
+    assert.match(await page.locator('[data-mf-field="c.0.days"]').textContent(), /화 · 목/);
+    assert.doesNotMatch(await page.locator('[data-mf-field="c.0.days"]').textContent(), /수/);
+  });
+
+  test(`${width}px 소식지 달: "지난번 2월 소식지에 이어"는 이번 달로 읽지 않고 고르게 한다(PR 345 채점 −2)`, async () => {
+    const page = await newPage(width);
+    await toCheck(page, '[가짜] 지난번 2월 소식지에 이어 알려 드립니다. 납부와 개강 일정을 확인해 주세요. 많은 관심 부탁드립니다. 감사합니다.', nlFn([['2027-02-25', '[가짜] 납부'], ['2027-03-02', '[가짜] 개강']]));
+    assert.equal(await page.locator('[data-mf-nl-month]').inputValue(), '', '다른 호의 달을 넣음');
+    assert.equal(await page.locator('[data-mf-nl-month-help]').getAttribute('data-mf-nl-month-help'), 'pick');
+    assert.ok((await missKeys(page)).includes('nl.month'), '달을 묻지 않음');
+    assert.equal(await page.locator('[data-write-step]').count(), 0);
+  });
+}
+
 test('360px 소식지: 읽기 전에 고른 달은 읽은 뒤 다시 묻지 않는다', async () => {
   const page = await newPage(360);
   await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': nlFn([]) } });

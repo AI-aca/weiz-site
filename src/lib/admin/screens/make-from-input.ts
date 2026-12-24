@@ -54,7 +54,7 @@ import { serverKindHint } from '../make-from-read';
 import { PASS_TEXT } from '../make-from-pass';
 import { readMemo } from '../memo-parse';
 import { MF_FILES_TEXT, addBlock, countText, docFormat, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
-import { MF_ASK_TEXT, askLines, beforeAsks, readDays, tooThin, type AskField } from '../make-from-ask';
+import { MF_ASK_TEXT, askLines, beforeAsks, daysChoice, readDays, tooThin, type AskField } from '../make-from-ask';
 import { readClassTable } from '../make-from-classes';
 import type { TemplateCode } from '../../post-template';
 
@@ -338,10 +338,10 @@ export const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '
 
 /** 요일 칸 아래 알림 자리(처음에는 숨김). 고쳐 쓰면 지운다 */
 export function daysError(input: HTMLInputElement, key: string): HTMLElement {
-  const el = h('p', { class: 'adm-form__error', id: `${input.id}-e`, role: 'alert', hidden: true, 'data-mf-days-error': key });
+  const el = h('div', { id: `${input.id}-e`, role: 'alert', hidden: true, 'data-mf-days-error': key });
   input.addEventListener('input', () => {
     el.hidden = true;
-    el.textContent = '';
+    el.replaceChildren();
     input.removeAttribute('aria-invalid');
   });
   return el;
@@ -354,7 +354,18 @@ export function daysOk(root: HTMLElement, attr: string, values: Readonly<Record<
     const el = root.querySelector<HTMLElement>(`[data-mf-days-error="${k}"]`);
     // 다른 종류로 바꿔 화면에 없는 칸의 답은 막지 않는다
     if (!input || !el) continue;
-    el.textContent = MF_ASK_TEXT.daysBad;
+    const two = daysChoice(values[k]);
+    el.replaceChildren(h('p', { class: 'adm-form__error' }, two ? two.ask : MF_ASK_TEXT.daysBad));
+    if (two) {
+      // "화-목"은 뜻이 둘 — 고르면 칸에 그 요일을 적어 준다(사람이 보고 [넣고 읽기] · [칸에 넣기])
+      const pick = (name: string, days: string[], label: string) =>
+        h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-mf-days-pick': name, onclick: () => {
+          input.value = days.join(', ');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.focus();
+        } }, label);
+      el.append(h('div', { class: 'adm-form__actions' }, pick('list', two.list, two.list.join(' · ')), pick('range', two.range, two.range.join(' · '))));
+    }
     el.hidden = false;
     input.setAttribute('aria-invalid', 'true');
     input.focus();

@@ -32,6 +32,8 @@ export interface AskField {
 export const MF_ASK_TEXT = {
   /** 요일 칸에 적은 글을 요일로 읽지 못함 */
   daysBad: '요일을 알아보지 못했습니다. "화, 목"이나 "화목"처럼 월~일 가운데에서 적어 주세요.',
+  /** "화-목" · "화~목": 뜻이 둘이라 고르게 한다 */
+  daysWhich: (list: string, range: string, all: string) => `${list}인가요, ${range}(${all})인가요?`,
   title: '빠진 것만 알려 주세요',
   help: '자료가 짧아 읽을 것이 적습니다. 아는 것만 넣고 [넣고 읽기]를 누르세요. 모르면 [이대로 읽기].',
   /** 종류를 "모름"으로 둔 때 */
@@ -190,22 +192,34 @@ export function askLines(values: Readonly<Record<string, string | readonly strin
 }
 
 const DAYS = '월화수목금토일';
+const tidyDays = (raw: string) =>
+  raw
+    .replace(/매주/gu, ' ')
+    .replace(/([월화수목금토일])요일/gu, '$1')
+    .replace(/([월화수목금토일])\s*(?:과|와|및)(?=\s|[월화수목금토일])/gu, '$1 ');
+const DAY_SPAN = /([월화수목금토일])\s*[~～∼〜\-‐‑‒–—―−]\s*([월화수목금토일])/gu;
 /**
- * 되묻기 "요일" 칸에 적은 글 → 월~일 순서의 요일 목록. "월수" · "화목토" · "월요일 수요일" · "월, 수" · "매주 월 · 수" · "월~금"을 받는다.
+ * 되묻기 "요일" 칸에 적은 글 → 월~일 순서의 요일 목록. "월수" · "화목토" · "월요일 수요일" · "월, 수" · "매주 월 · 수"를 받는다.
+ * 두 요일 사이의 줄표 · 물결("화-목")은 뜻이 둘(화와 목 / 화부터 목까지)이라 값으로 넣지 않고 null — 화면이 daysChoice 로 묻는다(PR 345 채점 −1).
  * 요일이 아닌 말이 섞였으면 짐작하지 않고 null(그 자리에서 알린다 — 전체 점검 12-24 2절 1번: 받아 놓고 다음 화면에서 막혔다).
  */
 export function readDays(raw: string): string[] | null {
-  const s = raw
-    .replace(/매주/gu, ' ')
-    .replace(/([월화수목금토일])요일/gu, '$1')
-    .replace(/([월화수목금토일])\s*(?:과|와|및)(?=\s|[월화수목금토일])/gu, '$1 ')
-    .replace(/([월화수목금토일])\s*[~～∼–-]\s*([월화수목금토일])/gu, (all, a: string, b: string) => {
-      const [i, j] = [DAYS.indexOf(a), DAYS.indexOf(b)];
-      return i < j ? DAYS.slice(i, j + 1) : all;
-    })
-    .replace(/[\s,·・/、.]+/gu, '');
+  // "월-화"처럼 이웃한 두 요일은 두 뜻이 같다
+  const near = tidyDays(raw).replace(DAY_SPAN, (all, a: string, b: string) => (DAYS.indexOf(b) - DAYS.indexOf(a) === 1 ? a + b : all));
+  const s = near.replace(/[\s,·・/、.]+/gu, '');
   if (!s || [...s].some((c) => !DAYS.includes(c))) return null;
   return [...DAYS].filter((c) => s.includes(c));
+}
+
+/** "화-목"처럼 두 요일 사이에 줄표 · 물결이 있는 글의 두 뜻: list = 적힌 요일만, range = 사이 요일까지. 그런 글이 아니거나 다른 말이 섞였으면 null */
+export function daysChoice(raw: string): { list: string[]; range: string[]; ask: string } | null {
+  const s = tidyDays(raw);
+  const spans = [...s.matchAll(DAY_SPAN)];
+  const list = readDays(s.replace(DAY_SPAN, '$1 $2'));
+  if (!spans.length || !list || spans.some(([, a, b]) => DAYS.indexOf(a) >= DAYS.indexOf(b))) return null;
+  const range = readDays(s.replace(DAY_SPAN, (_, a: string, b: string) => DAYS.slice(DAYS.indexOf(a), DAYS.indexOf(b) + 1))) ?? list;
+  const short = spans.length === 1 && list.length === 2 ? list.join(' ~ ') : raw.trim();
+  return { list, range, ask: MF_ASK_TEXT.daysWhich(list.join(' · '), short, range.join(' · ')) };
 }
 
 const emptyOf = (f: MfField | undefined) => !f || f.status === 'empty';

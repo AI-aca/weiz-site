@@ -50,14 +50,17 @@ test('요청 종류: 판 확인(빈 본문)은 AI 아님, 자료 읽기 · 글 �
 
 test('허락한 것만 통과(PR 329 채점 −2): 세 흐름이 내는 요청은 지나가고, 목록 밖(끼워 넣기 · graphql · 로그인 바꾸기 · 남의 줄 · 다른 함수 · 다른 표)은 막는다', () => {
   assert.equal(typeof L.checkRequest, 'function', 'checkRequest 없음');
-  const now = new Date('2026-12-23T03:00:00Z');
   const made = new Set(['501']);
   const R = (method, url, body = null, prefer = '') => {
     const u = new URL(url, 'https://x.supabase.co');
-    return L.checkRequest({ method, path: u.pathname, search: u.search, prefer, body, made, now });
+    return L.checkRequest({ method, path: u.pathname, search: u.search, prefer, body, made });
   };
-  assert.equal(L.trialMonth(now), '2027-12');
   const draft = { status: 'draft', center_id: 'songdo', title: '[시험] 공지' };
+  // 소식지: 자료의 달 그대로 · 일정이 모두 그 달 안(달 밖 일정이 있으면 방문자 화면이 본문을 빼 빈 글이 된다 — 12-23 글 128)
+  const nl = (month, start, end = '') => ({ ...draft, template: 'newsletter', newsletter_month: `${month}-01`, template_data: { month, events: [{ start, end }] } });
+  const feb = nl('2027-02', '2027-02-09', '2027-02-11');
+  assert.equal(R('POST', '/rest/v1/posts?select=*', feb).ok, true, `자료에서 읽은 달의 소식지를 막음: ${R('POST', '/rest/v1/posts?select=*', feb).why}`);
+  assert.equal(R('PATCH', '/rest/v1/posts?id=eq.501', feb).ok, true);
   // 세 흐름이 실제로 내는 요청(가짜 판 요청 기록 12-23)
   for (const [m, u, b, pf] of [
     ['GET', '/rest/v1/admins?select=*&id=eq.u'],
@@ -88,7 +91,8 @@ test('허락한 것만 통과(PR 329 채점 −2): 세 흐름이 내는 요청�
     ['PUT', '/auth/v1/user', { email: 'x@y' }, '', /로그인 PUT/],
     ['POST', '/auth/v1/logout', null, '', /로그인 POST/],
     ['POST', '/auth/v1/token?grant_type=password', {}, '', /로그인 POST/],
-    ['PATCH', '/rest/v1/posts?id=eq.501', { newsletter_month: '2026-12-01' }, '', /시험 달만/],
+    ['PATCH', '/rest/v1/posts?id=eq.501', { newsletter_month: '2026-12-01' }, '', /자료의 달\(없음\)과 다름/],
+    ['PATCH', '/rest/v1/posts?id=eq.501', nl('2027-12', '2027-02-09'), '', /2027-12 밖의 일정/],
     ['PATCH', '/rest/v1/posts?id=eq.42', { status: 'draft' }, '', /만들지 않은 글/],
     ['PATCH', '/rest/v1/posts?id=in.(501,42)', { status: 'draft' }, '', /만들지 않은 글/],
     ['PATCH', '/rest/v1/posts?id=eq.501&or=(id.eq.42)', { status: 'draft' }, '', /eq\. · is\. 만/],
@@ -101,7 +105,9 @@ test('허락한 것만 통과(PR 329 채점 −2): 세 흐름이 내는 요청�
     ['POST', '/rest/v1/posts?select=*', { ...draft, center_id: 'cheongna' }, '', /songdo 만/],
     ['POST', '/rest/v1/posts?select=*', { ...draft, title: '겨울 공지' }, '', /\[시험\]/],
     ['POST', '/rest/v1/posts?select=*', [draft, draft], '', /여러 줄/],
-    ['POST', '/rest/v1/posts?select=*', { ...draft, template: 'newsletter', newsletter_month: '2027-02-01' }, '', /시험 달 2027-12-01 만/],
+    ['POST', '/rest/v1/posts?select=*', nl('2027-12', '2027-02-09'), '', /2027-12 밖의 일정/],
+    ['POST', '/rest/v1/posts?select=*', nl('2027-02', '2027-02-27', '2027-03-02'), '', /2027-02 밖의 일정/],
+    ['POST', '/rest/v1/posts?select=*', { ...feb, newsletter_month: '2027-12-01' }, '', /자료의 달\(2027-02\)과 다름/],
     ['POST', '/rest/v1/post_sources?on_conflict=post_id', { post_id: 42 }, 'resolution=merge-duplicates', /만들지 않은 글/],
     ['POST', '/rest/v1/post_sources?on_conflict=id', { post_id: 501 }, 'resolution=merge-duplicates', /끼워 넣기/],
     ['DELETE', '/rest/v1/post_sources?post_id=eq.501', null, '', /목록 밖/],
@@ -121,7 +127,7 @@ test('허락한 것만 통과(PR 329 채점 −2): 세 흐름이 내는 요청�
     assert.match(r.why, why, `${m} ${u}: ${r.why}`);
   }
   // 소식지: 제목 칸이 없어 머리를 붙여 보낸다
-  assert.equal(R('POST', '/rest/v1/posts?select=*', { ...draft, template: 'newsletter', title: '2027년 12월 소식지', newsletter_month: '2027-12-01' }).body.title, '[시험] 2027년 12월 소식지');
+  assert.equal(R('POST', '/rest/v1/posts?select=*', { ...feb, title: '2027년 2월 소식지' }).body.title, '[시험] 2027년 2월 소식지');
 });
 
 test('가리기: 계정 · 암호 · 토큰 · 키 값과 토큰 모양 글자를 지우고, 오류는 첫 줄만', () => {
