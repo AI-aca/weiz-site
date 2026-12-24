@@ -31,7 +31,7 @@ import sharp from 'sharp';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
 import { HWP_ERROR_TEXT, HWP_WARNING_TEXT } from '../hwp-extract.ts';
 import { inlineRow, sheetFile } from './sheet-fixtures.ts';
-import { TBL as HWP_TBL, bullet, concat, headerXml, hp, hpAs, hwp, hwpx, numbering, para, sec, secPr, subList, t as hwpxT, table, tbl as hwpxTbl, tc as hwpxTc, withCaption } from './hwp-fixtures.ts';
+import { TBL as HWP_TBL, bullet, concat, docInfo, headerXml, hp, hpAs, hwp, hwpBullet, hwpNumbering, hwpx, numbering, para, sec, secPr, sectionDef, subList, t as hwpxT, table, tbl as hwpxTbl, tc as hwpxTc, withCaption } from './hwp-fixtures.ts';
 
 const OUT = process.env.MF_SHOT_DIR ? path.resolve(process.env.MF_SHOT_DIR) : path.join(ROOT, 'reports', 'make-from');
 const NOW = new Date('2026-12-09T03:00:00Z');
@@ -193,6 +193,31 @@ const HWPX_NUMBERED = Buffer.from(
         }),
       },
     ],
+  ),
+);
+/** 같은 내용의 .hwp(DocInfo 의 문단 모양) — 번호 모양의 자리가 규격에 없는 단계(bit 5 부터)는 번호를 적지 않는다 */
+const HWP_NUMBERED = Buffer.from(
+  hwp(
+    [
+      concat([
+        para(0, [{ ext: 2 }, '[가짜] 겨울 독서 행사 운영안'], [sectionDef(1, 1)]),
+        para(0, ['행사 소개'], [], { shape: 1 }),
+        para(0, ['[가짜] 겨울방학 동안 책을 함께 읽는 행사입니다.']),
+        para(0, ['진행 방법'], [], { shape: 1 }),
+        para(0, ['[가짜] 매주 한 권을 읽습니다.'], [], { shape: 2 }),
+        para(0, ['[가짜] 책은 센터에서 빌려 줍니다.'], [], { shape: 3 }),
+        para(0, ['[가짜] 마지막 주에 발표합니다.'], [], { shape: 2 }),
+        para(0, ['[가짜] 공책'], [], { shape: 4 }),
+        para(0, [HWP_TBL], [table(1, 2, 2, [{ row: 0, col: 0, text: '주' }, { row: 0, col: 1, text: '읽을 책' }, { row: 1, col: 0, text: '1주' }, { row: 1, col: 1, text: '[가짜] 책 하나' }])]),
+      ]),
+    ],
+    {
+      info: docInfo({
+        numberings: [hwpNumbering([['^1.']]), hwpNumbering([['^1)'], ['^2.', 1, 0x10c]])],
+        bullets: [hwpBullet('○')],
+        paras: [['outline', 0, 0], ['number', 2, 0], ['number', 2, 1], ['bullet', 1, 0]],
+      }),
+    },
   ),
 );
 /** 표 격자 부풀리기(칸 주소 (999,199) 하나짜리 표 n개 — 문서 전체 표 상한 1,000개를 넘김) */
@@ -551,8 +576,9 @@ for (const [width, name, buffer, format] of [
     await page.locator('[data-mf-chosen="hwp"]').waitFor();
     const note = await page.locator('[data-mf-chosen-note]').textContent();
     assert.match(note, new RegExp(`^한글\\(\\.${format}\\)에서 문단 2개 · 표 1개 · 글자 [0-9,]+자를 읽었습니다\\.$`), note);
-    // .hwpx 는 번호 · 글머리표 · 제목을 읽는다 — 읽지 않는다는 안내는 .hwp 에만
-    assert.equal(await page.locator('[data-mf-hwp-skip]').textContent(), format === 'hwpx' ? MF_TEXT.hwpxSkip : MF_TEXT.hwpSkip);
+    // 두 형식 모두 번호 · 글머리표 · 제목을 읽는다 — 읽지 않는다는 낡은 안내가 없다
+    assert.equal(await page.locator('[data-mf-hwp-skip]').textContent(), MF_TEXT.hwpSkip);
+    assert.doesNotMatch(await page.locator('[data-mf-chosen]').textContent(), /글머리표|보통 문단으로/);
     assert.match(await page.locator('[data-mf-chosen]').textContent(), /한글 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다/);
     assert.equal(await page.locator('[data-mf-error]:not([hidden])').count(), 0);
     await checkScreen(page, `① 한글 고름 ${width}`, width);
@@ -605,6 +631,25 @@ for (const [width, name, buffer, format] of [
 }
 
 for (const width of [360, 1280]) {
+  test(`${width}px 자동 번호 · 글머리표 · 개요가 든 .hwp → 번호는 글자로, 개요는 제목으로 보냄 · 모양을 모르는 번호는 적지 않고 견주어 보라고 알림`, async () => {
+    const page = await newPage(width);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn() } });
+    await page.goto(`${base}/admin/make-from/`);
+    await stage(page, 'input');
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 운영안.hwp', mimeType: 'application/octet-stream', buffer: HWP_NUMBERED });
+    await page.locator('[data-mf-chosen="hwp"]').waitFor();
+    assert.match(await page.locator('[data-mf-chosen-note]').textContent(), /^한글\(\.hwp\)에서 제목 2개 · 문단 /);
+    const chosen = await page.locator('[data-mf-chosen]').textContent();
+    assert.doesNotMatch(chosen, /글머리표 기호|보통 문단으로/);
+    assert.ok(chosen.includes('읽지 못한 것: 일부 자동 번호.') && chosen.includes('원본과 견주어 확인해 주세요.'), chosen);
+    await checkScreen(page, `① 번호 든 옛 한글 고름 ${width}`, width);
+    await shot(page, `11-hwp-number-chosen-${width}.png`);
+    await readOn(page);
+    await stage(page, 'kind');
+    const { text } = fnCalls(log)[0].body;
+    for (const want of ['# 1. 행사 소개', '# 2. 진행 방법', '1) [가짜] 매주 한 권을 읽습니다.', '\n[가짜] 책은 센터에서 빌려 줍니다.', '2) [가짜] 마지막 주에 발표합니다.\n○ [가짜] 공책', '| 주 | 읽을 책 |']) assert.ok(text.includes(want), `${want}\n---\n${text}`);
+  });
+
   test(`${width}px 자동 번호 · 글머리표 · 개요가 든 .hwpx → 번호는 글자로, 개요는 제목으로 보냄 → 확인 → 글 만들기 본문에 소제목`, async () => {
     const page = await newPage(width);
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn() } });

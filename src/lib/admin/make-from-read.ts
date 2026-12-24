@@ -169,13 +169,10 @@ export const MF_TEXT = {
   /** 메모 칸에 붙여 넣은 글이 상한을 넘어 잘림(말없이 자르지 않는다) */
   memoCut: (chars: number, limit: number) =>
     `붙여 넣은 글 ${chars.toLocaleString('en-US')}자 가운데 앞 ${limit.toLocaleString('en-US')}자만 넣었습니다. 나머지는 .txt 파일로 저장해 [파일 고르기]로 올리거나 두 번에 나눠 만들어 주세요.`,
-  /** 한글 파일에서 늘 읽지 않는 것(조용히 빠뜨리지 않게 늘 보인다 — hwp-extract.ts 머리말 3). 실제로 뺀 머리글 · 메모 등은 경고 줄로 */
-  hwpSkip: '자동 번호 · 글머리표 기호와 그림 · 수식 · 차트는 읽지 않고, 제목도 보통 문단으로 읽습니다. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다.',
-  /** 문서 속 그림을 꺼낸 한글 파일: 위 그림 줄과 어긋나지 않게 "그림은 읽지 않고"를 뺀다(최종 걸어 보기 1222 G8) */
-  hwpSkipPics: '자동 번호 · 글머리표 기호와 수식 · 차트는 읽지 않고, 제목도 보통 문단으로 읽습니다. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다.',
-  /** .hwpx 는 번호 · 글머리표 · 제목을 읽는다(hwpx-numbering.ts — 되살리지 못한 것이 있으면 경고 줄로) */
-  hwpxSkip: '그림 · 수식 · 차트는 읽지 않습니다. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다.',
-  hwpxSkipPics: '수식 · 차트는 읽지 않습니다. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다.',
+  /** 한글 파일에서 늘 읽지 않는 것(조용히 빠뜨리지 않게 늘 보인다 — hwp-extract.ts 머리말 3). 실제로 뺀 머리글 · 메모와 되살리지 못한 번호 등은 경고 줄로 */
+  hwpSkip: '그림 · 수식 · 차트는 읽지 않습니다. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다.',
+  /** 문서 속 그림을 꺼낸 한글 파일: 위 그림 줄과 어긋나지 않게 "그림"을 뺀다(최종 걸어 보기 1222 G8) */
+  hwpSkipPics: '수식 · 차트는 읽지 않습니다. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다.',
   /** 뽑은 결과 한 줄 */
   hwpRead: (format: HangulFormat, s: { paragraphCount: number; headingCount?: number; tableCount: number; charCount: number; truncated: boolean }, limit: number = MF_LIMITS.docx) =>
     `${hangulLabel(format)}에서 ${s.headingCount ? `제목 ${s.headingCount.toLocaleString('en-US')}개 · ` : ''}문단 ${s.paragraphCount.toLocaleString('en-US')}개 · 표 ${s.tableCount}개 · 글자 ${s.charCount.toLocaleString('en-US')}자를 읽었습니다.${s.truncated ? ` 뒷부분은 ${limit.toLocaleString('en-US')}자에서 잘렸습니다.` : ''}`,
