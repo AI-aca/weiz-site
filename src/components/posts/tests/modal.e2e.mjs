@@ -17,6 +17,7 @@ import { STALL_WAIT_MS, idle, stallSafe, LISTS_SETTLED } from '../../../../scrip
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { FAKE_FILES, FAKE_TABLES, LATE_POSTS } from '../../../../verify/fake-data.mjs';
+import { settleMotion } from '../../../../scripts/lib/settled.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.MODAL_PORT ?? 4396);
@@ -104,14 +105,14 @@ async function open(pathname, width = 360, { data = DATA, js = true, reduced = f
 
 async function axe(page, label) {
   // 창이 열리는 움직임(투명도) 중에 재면 글자 대비가 낮게 잡힌다(채점 #113 막음 2) — 움직임이 끝난 뒤 잰다
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+  await settleMotion(page);
   const result = await new AxeBuilder({ page }).analyze();
   assert.deepEqual(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`), [], `${label}: axe 위반`);
 }
 
 /** 움직임이 끝난 뒤 캡처(여는 움직임 중간이 찍히지 않게) */
 async function shot(page, file, fullPage = false) {
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  await settleMotion(page);
   await page.screenshot({ path: path.join(SHOTS, file), fullPage });
 }
 
@@ -424,7 +425,7 @@ test('바로 보기 창: 움직임 줄이기면 여닫는 움직임 없음 · �
     await page.locator('[data-list] a[href="/songdo/notices/202/"]').click();
     await page.waitForFunction(() => document.querySelector('dialog.pmodal')?.open);
     const anim = await page.locator('dialog.pmodal .pmodal__panel').evaluate((p) => getComputedStyle(p).animationName);
-    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+    await settleMotion(page);
     assert.equal(anim, reduced ? 'none' : 'pmodal-up');
     // 휴대폰: 판이 화면 아래에 붙은 큰 창
     const box = await page.locator('dialog.pmodal .pmodal__panel').boundingBox();

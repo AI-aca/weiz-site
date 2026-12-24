@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { entryFindKey, findKey, findMatches } from '../result-find.ts';
+import { compareTime } from '../../__tests__/linear-time.mjs';
 
 const row = (o: Partial<{ masked_name: string; institution: string; detail: string | null; origin_school: string | null }> = {}) => ({
   masked_name: '김O수',
@@ -43,12 +44,14 @@ test('칸을 넘어 맞지 않는다(이름 끝 + 학교 앞)', () => {
   assert.equal(findKey(' 가 나 '), '가나');
 });
 
-test('1,200줄 × 찾기 100번이 0.5초 안(줄마다 찾기 글자는 한 번만 만든다)', () => {
+test('1,200줄 × 찾기 100번이 같은 글자 맞대기 100번의 몇 배 안(줄마다 찾기 글자는 한 번만 만든다)', async () => {
   const keys = Array.from({ length: 1200 }, (_, i) => entryFindKey(row({ institution: `[가짜] 학교${i}` }), `가짜학생${i}`));
-  const t0 = performance.now();
-  let hits = 0;
-  for (let q = 0; q < 100; q += 1) hits += keys.filter((k) => findMatches(k, `학생${q}`)).length;
-  const ms = performance.now() - t0;
-  assert.ok(hits > 100);
-  assert.ok(ms < 500, `${ms.toFixed(0)}ms`);
+  const search = (match: (key: string, q: string) => boolean) => () => {
+    let hits = 0;
+    for (let q = 0; q < 100; q += 1) hits += keys.filter((k) => match(k, `학생${q}`)).length;
+    assert.ok(hits > 100);
+  };
+  // 절대 시간(0.5초) 대신 같은 실행에서 가장 단순한 맞대기와 견준다. 지금 1.0배 · 줄마다 찾기 글자를 다시 만들면 2.5배(2026-12-24)
+  const r = await compareTime(search((k, q) => k.includes(q.normalize('NFC').replace(/\s+/g, '').toLowerCase())), search(findMatches), { maxRatio: 1.8 });
+  assert.ok(r.ok, r.why);
 });

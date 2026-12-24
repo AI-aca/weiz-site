@@ -129,6 +129,37 @@ async function tabTo(page: Page, selector: string, max = 60): Promise<void> {
   assert.fail(`Tab ${max}번 안에 ${selector} 에 닿지 못했습니다`);
 }
 
+/**
+ * 접수 결과를 기다린다. 안 나오면 그때 화면 상태(칸 값 · 보이는 안내 · 단추 · 보낸 횟수 · 초점)를 실패 글에 싣는다 —
+ * GitHub 에서 드물게 "결과가 30초 안에 안 보임"만 남아 까닭을 못 찾았다(실행 51040836708 등 5번). 기다리는 시간은 그대로.
+ */
+async function waitResult(page: Page, captured: Captured): Promise<void> {
+  try {
+    await page.locator('[data-booking-result]').waitFor({ state: 'visible' });
+  } catch (err) {
+    const state = await page.evaluate(() => {
+      const form = document.querySelector<HTMLFormElement>('[data-booking-form]');
+      const shown = [...(form?.querySelectorAll<HTMLElement>('[data-error-for], [data-form-notice], [data-submit-error]') ?? [])].filter((el) => el.offsetParent !== null);
+      const button = form?.querySelector<HTMLButtonElement>('[data-submit]');
+      return {
+        path: location.pathname + location.search,
+        values: form ? Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, String(v)])) : null,
+        shown: shown.map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()),
+        button: button ? `${(button.textContent ?? '').trim()}${button.disabled ? ' (꺼짐)' : ''}` : null,
+        focus: document.activeElement?.getAttribute('name') ?? document.activeElement?.tagName ?? null,
+      };
+    });
+    throw new Error(`접수 결과가 안 보임 — 보낸 횟수 ${captured.posts.length}, 화면 ${JSON.stringify(state)}`, { cause: err });
+  }
+}
+
+/** 누른 뒤 이 글이 든 안내. 코드 조각이 늦으면 "보낼 준비를 하고 있습니다"가 먼저 뜨므로 처음 보인 안내를 읽지 않는다 */
+async function noticeWith(page: Page, text: string): Promise<string> {
+  const notice = page.locator('[data-form-notice]:not([hidden])').filter({ hasText: text });
+  await notice.waitFor();
+  return (await notice.textContent()) ?? '';
+}
+
 const activeName = (page: Page) => page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.name ?? '');
 
 test('키보드만으로 예약 제출 → 접수 완료 화면', async () => {
@@ -162,8 +193,8 @@ test('키보드만으로 예약 제출 → 접수 완료 화면', async () => {
   await tabTo(page, `${form} [data-submit]`);
   await page.keyboard.press('Enter');
 
+  await waitResult(page, captured);
   const result = page.locator('[data-booking-result]');
-  await result.waitFor({ state: 'visible' });
   assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-booking-result')), true);
   assert.match((await result.textContent()) ?? '', /예약이 접수되었습니다\./);
   assert.match((await result.textContent()) ?? '', /송도센터에서 확인 후/);
@@ -276,8 +307,7 @@ test('스팸: 진입 3초 안 제출은 "접수 중…"으로 잠갔다가 남�
   await fillValid(page);
   const submit = page.locator('[data-booking-form] [data-submit]');
   await submit.click();
-  await page.locator('[data-form-notice]').waitFor({ state: 'visible' });
-  assert.equal((await page.locator('[data-form-notice]').textContent()) ?? '', '예약을 접수하고 있습니다. 잠시만 기다려 주세요.');
+  assert.equal(await noticeWith(page, '접수하고 있습니다'), '예약을 접수하고 있습니다. 잠시만 기다려 주세요.');
   assert.equal(await submit.isDisabled(), true);
   assert.equal((await submit.textContent())?.trim(), '접수 중…');
   assert.equal(captured.posts.length, 0);
@@ -293,8 +323,7 @@ test('스팸: 진입 3초 안 제출은 "접수 중…"으로 잠갔다가 남�
   await page.clock.fastForward(4_000);
   await fillValid(page);
   await page.locator('[data-booking-form] [data-submit]').click();
-  await page.locator('[data-form-notice]').waitFor({ state: 'visible' });
-  assert.match((await page.locator('[data-form-notice]').textContent()) ?? '', /1분 뒤/);
+  assert.match(await noticeWith(page, '1분 뒤'), /다시 보내지 않았습니다/);
   assert.equal(captured.posts.length, 1);
   await page.context().close();
 });
@@ -1544,8 +1573,7 @@ test('접수 요약 · 바꾸기 안내 · [다른 자녀 예약하기](학생 �
     await page.selectOption(`${form} [name="grade"]`, '초5');
     await page.check(`${form} [name="privacy_agreed"]`);
     await page.locator(`${form} [data-submit]`).click();
-    await page.locator('[data-form-notice]').waitFor({ state: 'visible' });
-    assert.match((await page.locator('[data-form-notice]').textContent()) ?? '', /1분 뒤/, path);
+    assert.match(await noticeWith(page, '1분 뒤'), /다시 보내지 않았습니다/, path);
     assert.equal(captured.posts.length, 2, `${path}: 같은 내용은 보내지 않음`);
     await page.context().close();
   }

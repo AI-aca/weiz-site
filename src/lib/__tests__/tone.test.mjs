@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as tone from '../tone.ts';
+import { measureGrowth } from './linear-time.mjs';
 import { aiTextCheck } from '../ai-guard.ts';
 
 const {
@@ -493,77 +494,71 @@ test('숨은 글자: stripToneHidden 이 지우는 글자 = ai-guard 가 "보이
 
 // ── 성능(최악 입력) ─────────────────────────────────────
 
-/** 다섯 번 재어 가장 짧은 값(다른 일로 컴퓨터가 바쁠 때 튄 값을 빼려고) */
-const bestMs = (fn) => {
-  let best = Infinity;
-  for (let i = 0; i < 5; i += 1) {
-    const t0 = performance.now();
-    fn();
-    best = Math.min(best, performance.now() - t0);
-  }
-  return best;
-};
+// "0.1초 안" 같은 절대 시간은 느린 실행기에서 뜻이 달라진다 → 글 길이 비(선형) + 같은 실행에서 잰 글자 훑기의 배수(linear-time.mjs)
+// 훑기의 배수: 이 PC 에서 가장 비싼 글이 2.4 · GitHub 3.4(2026-12-24). 여섯 배 느려지면 떨어지고 다섯 배는 통과한다(이 PC, PR 362 채점)
+const growth = (fn, make, n) => measureGrowth(fn, make, { n, reps: 2, budget: 9 });
 
-test('성능: 최악 입력 50,000자(같은 걸림 수천 번 · 마침표 없음 · 한 글자 반복 · 공백만)에서 toneCheck · findExaggeration · formatKoDate 각 0.1초 안', () => {
-  const N = 50000;
-  const rep = (u) => u.repeat(Math.ceil(N / u.length)).slice(0, N);
-  const inputs = {
-    '100% 만 번': '100% '.repeat(10000),
-    '100% 합격 반복': rep('100% 합격 '),
-    '100.0% 반복': rep('100.0% '),
-    '백 퍼센트 반복': rep('백 퍼센트 '),
+test('성능: 최악 입력 50,000자(같은 걸림 수천 번 · 마침표 없음 · 한 글자 반복 · 공백만)에서 toneCheck · findExaggeration · formatKoDate 가 글 길이에 선형', (t) => {
+  const rep = (u, N) => u.repeat(Math.ceil(N / u.length)).slice(0, N);
+  const inputsOf = (N) => ({
+    '100% 만 번': '100% '.repeat(N / 5),
+    '100% 합격 반복': rep('100% 합격 ', N),
+    '100.0% 반복': rep('100.0% ', N),
+    '백 퍼센트 반복': rep('백 퍼센트 ', N),
     '마침표 없는 한글': '가'.repeat(N),
-    '띄어 쓴 한글': rep('가나 '),
+    '띄어 쓴 한글': rep('가나 ', N),
     '공백만': ' '.repeat(N),
     '가운데 긴 공백': `가${' '.repeat(N)}가`,
     '줄바꿈만': '\n'.repeat(N),
     '마침표만': '.'.repeat(N),
     '느낌표 반복(걸림 5만 번)': '!'.repeat(N),
-    '해요 쉼표 반복(걸림 수천 번)': rep('해요, '),
-    '해요체 문장 반복': rep('배워요. '),
-    '따옴표 인용 반복': rep('"왜 떴을까요?"라고 '),
+    '해요 쉼표 반복(걸림 수천 번)': rep('해요, ', N),
+    '해요체 문장 반복': rep('배워요. ', N),
+    '따옴표 인용 반복': rep('"왜 떴을까요?"라고 ', N),
     '따옴표만': '"'.repeat(N),
-    '호칭 반복': rep('아이에게는 '),
-    '부탁 어미 반복': rep('확인해 주시기 바랍니다 '),
-    '주십시오 반복': rep('확인해 주십시오 '),
+    '호칭 반복': rep('아이에게는 ', N),
+    '부탁 어미 반복': rep('확인해 주시기 바랍니다 ', N),
+    '주십시오 반복': rep('확인해 주십시오 ', N),
     '시 반복': '시'.repeat(N),
-    '하였 반복': rep('하였'),
-    '원장이 반복': rep('원장이 '),
+    '하였 반복': rep('하였', N),
+    '원장이 반복': rep('원장이 ', N),
     '원장 공백': `원장이${' '.repeat(N)}직접`,
-    '아래 표 반복': rep('아래 표를 '),
+    '아래 표 반복': rep('아래 표를 ', N),
     '아래 공백': `아래${' '.repeat(N)}표`,
     '요 반복': '요'.repeat(N),
     '죠 반복': '죠'.repeat(N),
-    '센터 반복': rep('가짜 센터 '),
-    '최상 반복': rep('최상 '),
+    '센터 반복': rep('가짜 센터 ', N),
+    '최상 반복': rep('최상 ', N),
     '반드시 공백': `반드시${' '.repeat(N)}합격`,
     '날짜 꼴 + 공백': `2026-05-15T10:30${' '.repeat(N)}x`,
     '숫자만': '2'.repeat(N),
-  };
+  });
   const ctx = { source: 'ai', centerNames: ['송도센터', '가짜센터'], recentClosings: ['끝 문장입니다.'] };
   toneCheck({ body: '워밍업 문장입니다.' }, AIC);
   const slow = [];
-  for (const [name, s] of Object.entries(inputs)) {
-    const runs = {
-      title: () => toneCheck({ title: s }, ctx),
-      summary: () => toneCheck({ summary: s }, ctx),
-      body: () => toneCheck({ body: s }, ctx),
-      findExaggeration: () => findExaggeration(s),
-      formatKoDate: () => formatKoDate(s, { end: s, now: NOW_2026 }),
-    };
+  const top = {};
+  const runs = {
+    title: (s) => toneCheck({ title: s }, ctx),
+    summary: (s) => toneCheck({ summary: s }, ctx),
+    body: (s) => toneCheck({ body: s }, ctx),
+    findExaggeration: (s) => findExaggeration(s),
+    formatKoDate: (s) => formatKoDate(s, { end: s, now: NOW_2026 }),
+  };
+  for (const name of Object.keys(inputsOf(10))) {
     for (const [fn, run] of Object.entries(runs)) {
-      const ms = bestMs(run);
-      if (ms >= 100) slow.push(`${name} · ${fn}: ${ms.toFixed(1)}ms`);
+      const g = growth(run, (n) => inputsOf(n)[name], 12500);
+      if (!g.ok) slow.push(`${name} · ${fn}: ${g.why}`);
+      if (!(top[fn]?.cost > g.cost)) top[fn] = { cost: g.cost, name };
     }
   }
+  t.diagnostic(`가장 비싼 글(훑기의 배수): ${Object.entries(top).map(([fn, x]) => `${fn} ${x.cost.toFixed(1)} ${x.name}`).join(' · ')}`);
   assert.deepEqual(slow, []);
 });
 
-test('성능: 요약 문장 수천 개 × 긴 본문 첫 문장(요약 되풀이 비교)도 0.1초 안', () => {
-  const summary = '입체를 접어 봅니다. '.repeat(2500);
-  const body = `${'입체를 접어 봅니다 그리고 '.repeat(1800)}끝입니다.`;
-  const ms = bestMs(() => toneCheck({ summary, body }, AIC));
-  assert.ok(ms < 100, `${ms.toFixed(1)}ms`);
+test('성능: 요약 문장 수천 개 × 긴 본문 첫 문장(요약 되풀이 비교)도 길이에 선형', () => {
+  // n = 요약 문장 수. 요약 · 본문이 함께 늘어난다(문장마다 본문을 다시 훑으면 제곱)
+  const g = growth((s) => toneCheck(s, AIC), (n) => ({ summary: '입체를 접어 봅니다. '.repeat(n), body: `${'입체를 접어 봅니다 그리고 '.repeat(Math.round(n * 0.72))}끝입니다.` }), 625);
+  assert.ok(g.ok, g.why);
 });
 
 // ── 경계: 빠르게 고친 길(필드 사전 거름 · 한 번 훑기)이 결과를 바꾸지 않는다 ──
