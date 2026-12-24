@@ -278,9 +278,14 @@ test('창 조각이 늦게 올 때: 끝내 안 오면 글 화면으로 감 · �
   for (const width of [360, 1280]) {
     const card = '[data-list] a[href="/songdo/notices/231/"]';
     let held = 0;
-    const never = await open('/songdo/notices/', width, { beforeGoto: (c) => c.route(CHUNK, () => void (held += 1)) });
+    const never = await open('/songdo/notices/', width, { beforeGoto: async (c) => {
+        await c.addInitScript(() => void (window.weizCardWait = 4000)); // 방문자와 같은 시간(시험 도구가 늘린 값을 쓰지 않음)
+        await c.route(CHUNK, () => void (held += 1));
+      } });
     await settle(never.page);
     await never.page.locator(card).first().click();
+    await never.page.waitForTimeout(1500);
+    assert.equal(new URL(never.page.url()).pathname, '/songdo/notices/', '바로 떠나지는 않음');
     await never.page.waitForURL('**/songdo/notices/231/', { timeout: 20_000 });
     assert.ok(held > 0, '창 조각을 붙잡음');
     assert.equal(await never.page.locator('main article[data-post-article]').count(), 1, '온전한 글 화면');

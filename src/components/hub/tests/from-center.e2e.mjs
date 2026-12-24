@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
+import { stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_BARE, EV_HUB, EV_OPEN, EV_PAST, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
 
@@ -47,7 +48,7 @@ before(async () => {
   }
   const html = await (await fetch(`${BASE}${POST}`)).text();
   assert.ok(html.includes('[가짜]'), '가짜 입시정보 정적 글이 없습니다. node scripts/build-fake.mjs 로 먼저 빌드하세요.');
-  browser = await chromium.launch();
+  browser = stallSafe(await chromium.launch()); // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
 });
 
 after(async () => {

@@ -26,8 +26,8 @@
     return path ? { a, path } : null;
   };
 
-  /** 창 조각을 기다리는 가장 긴 시간(ms). 넘기면 글 화면으로 간다 */
-  const WAIT_MS = 4000;
+  /** 창 조각을 기다리는 가장 긴 시간(ms). 넘기면 글 화면으로 간다. 작업 PC 의 시험만 늘려 잡는다(scripts/lib/stall-safe.mjs) */
+  const waitMs = () => (window as { weizCardWait?: number }).weizCardWait ?? 4000;
   /** 마지막 누름만 연다 — 기다리는 사이 또 누르면 기록이 두 칸 쌓이던 것 */
   let turn = 0;
 
@@ -42,7 +42,7 @@
       turn += 1;
       location.assign(hit.a.href);
     };
-    const late = setTimeout(leave, WAIT_MS);
+    const late = setTimeout(leave, waitMs());
     getView()
       .then((m) => {
         clearTimeout(late);
