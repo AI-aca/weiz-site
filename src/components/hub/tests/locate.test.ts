@@ -48,5 +48,6 @@ test('빌드 HTML: 좌표(data-lat)가 하나도 없으면 단추(data-locate)�
   const html = readFileSync(HUB_HTML, 'utf8');
   assert.ok(html.includes('data-index='), '센터 목록이 빌드 HTML 에 없음');
   const located = /data-lat="/.test(html);
-  assert.equal(html.includes('data-locate'), located, located ? '좌표가 있는데 단추가 없음' : '좌표가 없는데 단추가 있음');
+  // 단추 요소만 본다: 페이지 스크립트가 작으면 HTML 안에 그대로 들어가 그 안의 [data-locate] 글자가 단추로 보였다
+  assert.equal(/<button\b[^>]*\sdata-locate[\s>]/.test(html), located, located ? '좌표가 있는데 단추가 없음' : '좌표가 없는데 단추가 있음');
 });
