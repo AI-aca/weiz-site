@@ -352,6 +352,38 @@ test('시험 조각 기록이 빠지면 남은 조각이 통과했어도 실패 
   assert.deepEqual(missingShards(both, totals), []);
   assert.equal(missingShards({}, totals)[0].note, 'reserve-e2e: 조각 2개 중 0개만 받음(1 · 2번 기록 없음)', '하나도 없어도 알림');
   assert.deepEqual(missingShards({ 'reserve-e2e': part(1) }, totals), [], 'PC 에서 전체로 돈 기록');
+  const empty = { ...both, 'reserve-e2e-shard-2': { ...part(2), tests: [] } };
+  const zero = 'reserve-e2e: 조각 2개 중 1개만 받음(2번 시험 0개)';
+  assert.deepEqual(missingShards(empty, totals), [{ base: 'reserve-e2e', note: zero }], '시험 0개가 적힌 조각(PR 357 채점 감점 2)');
+  assert.equal(mergeShardRuns(empty, totals)['reserve-e2e'].ok, false);
+  assert.deepEqual(missingShards({ 'verify-shard-1': { ok: true, tests: [] } }, { verify: 1 }), [], 'verify 는 시험 줄을 적지 않는다');
+});
+
+test('조각이 아닌 시험 기록이 빠지거나 시험이 0개여도 --ci 는 실패(PR 357 채점 감점 1)', async () => {
+  const { SINGLE_RUNS, UNCOUNTED_RUNS, SHARD_TOTALS, missingSingles, missingShards, loadInputs } = await import('../score.mjs');
+  const rec = { ok: true, exitCode: 0, tests: [{ name: '시험', ok: true }] };
+  const all = Object.fromEntries(SINGLE_RUNS.map((n) => [n, UNCOUNTED_RUNS.has(n) ? { ...rec, tests: [] } : rec]));
+  assert.deepEqual(missingSingles(all), []);
+  for (const n of SINGLE_RUNS) {
+    assert.deepEqual(missingSingles({ ...all, [n]: undefined }), [{ base: n, note: `${n}: 기록 없음` }], n);
+    assert.equal(missingSingles({ ...all, [n]: { ...rec, tests: [] } }).length, UNCOUNTED_RUNS.has(n) ? 0 : 1, `${n}: 시험 0개`);
+  }
+  // 파일로 읽는 길까지: 기록 하나를 빼고 읽으면 빠진 이름이 나온다
+  const [{ default: os }, { default: path }] = await Promise.all([import('node:os'), import('node:path')]);
+  const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises');
+  const root = await mkdtemp(path.join(os.tmpdir(), 'score-test-'));
+  try {
+    const dir = `${root}/reports/quality/runs`;
+    await mkdir(dir, { recursive: true });
+    await mkdir(`${root}/verify`);
+    await writeFile(`${root}/verify/routes.json`, '{"routes":[]}');
+    for (const n of SINGLE_RUNS) if (n !== 'posts-e2e') await writeFile(`${dir}/${n}.json`, JSON.stringify(all[n]));
+    for (const [n, total] of Object.entries(SHARD_TOTALS)) for (let i = 1; i <= total; i += 1) await writeFile(`${dir}/${n}-shard-${i}.json`, JSON.stringify(rec));
+    assert.deepEqual((await loadInputs({ root })).missingRuns, [{ base: 'posts-e2e', note: 'posts-e2e: 기록 없음' }]);
+  } finally {
+    await rm(root, { recursive: true });
+  }
+  assert.equal(missingShards({}).length, 3);
 });
 
 test('앞 갈래가 실패 · 취소 · 돌지 않음이면 품질 채점도 실패로 끝난다(PR 354 채점 4절)', async () => {

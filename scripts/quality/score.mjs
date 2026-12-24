@@ -20,7 +20,7 @@
  *
  * 속도 항목 제외: config 의 SPEED_EXCLUDED_ROUTES(측정 도구가 구조적으로 잴 수 없는 경로, 지금은 not-found 404 하나)는
  * 속도를 빼고 남은 항목 만점에 대한 비율로 100점 환산해 같은 합격선으로 판정한다(docs/18 2-4·5절, 2026-12-06 원장님 결정).
- *   --ci : 기계로 찾은 즉시 불합격(F2 비밀 키·F4 동의 제약·F5 본사 실적·F6 360px 가로 스크롤/기능 막힘)이 있거나 시험 조각 기록이 빠졌을 때만 1.
+ *   --ci : 기계로 찾은 즉시 불합격(F2 비밀 키·F4 동의 제약·F5 본사 실적·F6 360px 가로 스크롤/기능 막힘)이 있거나 시험 기록이 빠졌을 때(시험 0개 포함)만 1.
  *          판단 항목이 없는 CI 에서 미채점·속도로 실패하지 않게 한다(Lighthouse 는 러너마다 흔들려 실패 조건이 아니다).
  */
 import { existsSync } from 'node:fs';
@@ -74,7 +74,32 @@ export function mergePages(a, b) {
 export const SHARD_TOTALS = { verify: 3, 'editor-e2e': 3, 'reserve-e2e': 2 };
 
 /**
- * 받지 못한 조각을 이름마다 한 줄로. 전체로 돈 기록(<이름>)이 있으면 조각이 없어도 된다(PC 의 ci:local).
+ * ci.yml 이 조각 없이 남기는 기록(record.mjs <이름>). 하나라도 없으면 그 시험을 돌렸는지 알 수 없다(PR 357 채점 감점 1).
+ * ci.yml 과 같은지는 scripts/check/ci-parity.test.mjs 가 본다.
+ */
+export const SINGLE_RUNS = [
+  'build', 'check-types', 'check-style', 'check-lint', 'check-rules', 'check-selftest', 'unit',
+  'verify-selftest', 'check-tests',
+  'posts-e2e', 'modal-e2e', 'find-e2e', 'stall-selftest',
+  'mask-e2e', 'mask-detect-e2e', 'make-from-e2e', 'ai-image-e2e', 'screen-trial-e2e',
+  'admin-mock', 'admin-same',
+  'hub-e2e', 'from-center-e2e', 'center-fake', 'results-board', 'db-glyphs',
+  'ui-same', 'ui-overlap', 'navy-contrast', 'ui-jump',
+  'forms-e2e', 'closed-build',
+];
+/** 출력에 시험별 ✔ 줄이 없어 시험 0개로 적히는 것이 정상인 기록. 그 밖의 기록이 0개면 시험이 돌지 않은 것으로 친다 */
+export const UNCOUNTED_RUNS = new Set(['build', 'check-types', 'check-style', 'check-lint', 'check-rules', 'check-tests', 'verify', 'admin-same', 'ui-same', 'ui-overlap', 'navy-contrast', 'ui-jump']);
+
+/** 기록 하나의 흠: 없음(깨진 파일 포함) · 시험 0개. 멀쩡하면 '' */
+const runFault = (rec, name) => (!rec ? '기록 없음' : !UNCOUNTED_RUNS.has(name) && !rec.tests?.length ? '시험 0개' : '');
+
+/** 조각 없이 도는 기록 가운데 없거나 시험이 0개인 것을 한 줄씩(--ci 에서만 본다 — PC 는 일부만 돌리기도 한다) */
+export function missingSingles(runs, names = SINGLE_RUNS) {
+  return names.map((base) => ({ base, fault: runFault(runs[base], base) })).filter((x) => x.fault).map(({ base, fault }) => ({ base, note: `${base}: ${fault}` }));
+}
+
+/**
+ * 받지 못했거나 시험이 0개인 조각을 이름마다 한 줄로. 전체로 돈 기록(<이름>)이 있으면 조각이 없어도 된다(PC 의 ci:local).
  * @param {Record<string, unknown>} runs 합치기 전 기록
  * @returns {{ base: string, note: string }[]}
  */
@@ -82,8 +107,9 @@ export function missingShards(runs, totals = SHARD_TOTALS) {
   const out = [];
   for (const [base, total] of Object.entries(totals)) {
     if (runs[base]) continue;
-    const gone = Array.from({ length: total }, (_, i) => i + 1).filter((i) => !runs[`${base}-shard-${i}`]);
-    if (gone.length) out.push({ base, note: `${base}: 조각 ${total}개 중 ${total - gone.length}개만 받음(${gone.join(' · ')}번 기록 없음)` });
+    const bad = Array.from({ length: total }, (_, i) => ({ i: i + 1, fault: runFault(runs[`${base}-shard-${i + 1}`], base) })).filter((x) => x.fault);
+    const why = ['기록 없음', '시험 0개'].map((f) => [f, bad.filter((x) => x.fault === f).map((x) => x.i)]).filter(([, n]) => n.length).map(([f, n]) => `${n.join(' · ')}번 ${f}`);
+    if (bad.length) out.push({ base, note: `${base}: 조각 ${total}개 중 ${total - bad.length}개만 받음(${why.join(', ')})` });
   }
   return out;
 }
@@ -91,7 +117,7 @@ export function missingShards(runs, totals = SHARD_TOTALS) {
 /**
  * 조각으로 나눠 돈 시험 기록(<이름>-shard-<i>, 예: CI 글쓰기 시험 editor-e2e-shard-1 · -2)을 <이름> 하나로 합친다.
  * 시험 목록은 이어 붙이고, 조각 하나라도 실패면 실패. <이름> 기록이 이미 있으면(PC 에서 전체로 돈 기록) 그대로 둔다.
- * 있어야 할 조각(SHARD_TOTALS)이 빠졌으면 남은 조각이 다 통과했어도 실패로 치고 몇 개를 받았는지 적는다.
+ * 있어야 할 조각(SHARD_TOTALS)이 빠졌거나 시험이 0개면 남은 조각이 다 통과했어도 실패로 치고 몇 개를 받았는지 적는다.
  */
 export function mergeShardRuns(runs, totals = SHARD_TOTALS) {
   const out = { ...runs };
@@ -127,7 +153,7 @@ export async function loadInputs({ root = ROOT, reviewFile = null, lighthouseFil
   if (existsSync(runsDir)) {
     for (const f of await readdir(runsDir)) if (f.endsWith('.json')) runs[f.slice(0, -5)] = await readJson(path.join(runsDir, f));
   }
-  const missing = missingShards(runs);
+  const missing = [...missingShards(runs), ...missingSingles(runs)];
   runs = mergeShardRuns(runs);
   const lhQuality = path.join(root, 'reports', 'quality', 'lighthouse', 'summary.json');
   const lhBasic = path.join(root, 'reports', 'lighthouse', 'summary.json');
@@ -144,7 +170,7 @@ export async function loadInputs({ root = ROOT, reviewFile = null, lighthouseFil
     review: reviewFile ? await readJson(path.resolve(reviewFile)) : null,
     reviewFile,
     runs,
-    missingShards: missing,
+    missingRuns: missing,
   };
 }
 
@@ -475,7 +501,7 @@ export function toMarkdown(out, meta) {
   L.push('');
   L.push(`- 일시: ${meta.date} · 커밋: ${meta.commit ?? '미확인'} · 기준: docs/18-quality-rubric.md · 합격선: 총점 ${PASS_TOTAL} 이상 + 모든 항목 배점 ${ITEM_MIN_RATIO * 100}% 이상 + 즉시 불합격 0건`);
   L.push(`- 검수 결과 파일: ${meta.reviewFile ?? '없음(판단 항목 미채점)'} · Lighthouse: ${meta.lighthouseFile}`);
-  for (const m of meta.missingShards ?? []) L.push(`- **시험 기록 빠짐** ${m.note}`);
+  for (const m of meta.missingRuns ?? []) L.push(`- **시험 기록 빠짐** ${m.note}`);
   const pass = out.results.filter((r) => r.pass).length;
   L.push(`- 결과: 경로 ${out.results.length}개 중 합격 ${pass}, 불합격 ${out.results.filter((r) => r.verdict.startsWith('불합격')).length}, 판정 보류 ${out.results.filter((r) => r.verdict.startsWith('판정 보류')).length}`);
   const exRoutes = out.results.filter((r) => r.excluded.length);
@@ -539,7 +565,7 @@ async function main() {
   const ci = process.argv.includes('--ci');
   const inp = await loadInputs({ reviewFile: arg('--review'), lighthouseFile: arg('--lighthouse') });
   const out = scoreAll(inp);
-  const meta = { date: new Date().toISOString(), commit: await gitCommit(), reviewFile: inp.reviewFile, lighthouseFile: inp.lighthouseFile, ci, missingShards: ci ? inp.missingShards : [] };
+  const meta = { date: new Date().toISOString(), commit: await gitCommit(), reviewFile: inp.reviewFile, lighthouseFile: inp.lighthouseFile, ci, missingRuns: ci ? inp.missingRuns : [] };
   const md = toMarkdown(out, meta);
   const json = JSON.stringify({ meta, passTotal: PASS_TOTAL, itemMinRatio: ITEM_MIN_RATIO, ...out }, null, 2);
   const dir = path.join(ROOT, 'reports', 'quality');
@@ -562,8 +588,8 @@ async function main() {
       console.error(`\n기계로 찾은 즉시 불합격 ${machineInstant.length}건 — docs/18 3절`);
       process.exit(1);
     }
-    if (inp.missingShards.length) {
-      console.error(`\n시험 조각 기록이 빠졌습니다 — ${inp.missingShards.map((m) => m.note).join(', ')}`);
+    if (inp.missingRuns.length) {
+      console.error(`\n시험 기록이 빠졌습니다 — ${inp.missingRuns.map((m) => m.note).join(', ')}`);
       process.exit(1);
     }
     return;
