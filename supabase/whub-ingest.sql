@@ -1,7 +1,7 @@
 -- =====================================================================
 -- W-HUB 내신 분석 · 우수자 이미지 수신 멱등 기록 표 whub_ingest_logs (항목 100, 설계 design-prep.md 1절)
 --
--- ** 운영 DB 미적용. 원장님 승인(설계 5.1 승인 1) 뒤에만 적용한다. **
+-- ** 운영 DB 적용됨(2026-12-25 운영 읽기 전용 점검으로 확인, 적용한 날짜 기록 없음). 다시 실행하지 않는다(표가 이미 있어 멈춘다). **
 --
 -- 전제: schema.sql + posts.sql + review-flow.sql 적용 완료 DB(centers · posts 표가 있음).
 -- 쓰는 곳: Edge Function supabase/functions/whub-ingest(service_role 접속) 하나뿐.

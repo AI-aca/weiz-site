@@ -1,7 +1,7 @@
 -- =====================================================================
 -- 되돌림 MC — 묶음 MC(supabase/multi-center.sql, 센터 관리자 여러 센터)를 적용 전 모양으로.
 --
--- ** 묶음 MC 운영 DB 미적용. 이 파일은 MC 를 적용한 뒤 되돌릴 때만 쓴다. **
+-- ** 묶음 MC 는 운영 DB 적용됨(2026-12-25 운영 읽기 전용 점검으로 확인, 적용한 날짜 기록 없음). 이 파일은 MC 를 되돌릴 때만 쓴다. **
 --
 -- 하는 일: can_manage · ai_run_begin 을 묶음 GA 본문(한 센터 — md5 a3b4e63ebeb8f17044ea70895a9fd8f6 · 738ecb92fafb9c70f75458eb69d9c171)으로,
 --   함수 admin_centers_set · 정책 admin_centers_read · 표 admin_centers · admin_approvals.extra_center_ids 칸과 제약을 지운다.
