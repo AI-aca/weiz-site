@@ -1,0 +1,125 @@
+/**
+ * 자료로 만들기 → 직접 쓰기(AI 없이): AI 가 꺼졌거나 · 하루 상한에 닿았거나 · 오류 · 늦음으로 자료를 읽지 못해도
+ * 이 기기에서 이미 읽은 글자(한글 · 워드 · 엑셀 · 텍스트 · 메모 · 되묻기 답)를 글 만들기의 칸으로 가져간다(AI 꺼짐 걷기 2026-12-25).
+ *
+ *   글자: 전화 · 이메일 · 이름을 가린 뒤 본문으로(표 · 소제목은 본문 문법 그대로). 소식지만 [메모로 일정 넣기] 칸으로 — 머리말에 온 자료를 싣지 않게.
+ *   개강반: 반 표를 프로그램이 읽어 개설 반 칸으로(make-from-classes.ts). 짐작한 값(연도 · 오후 …)은 넣지 않고 비운다 — 확인 걸음을 거치지 않으므로.
+ *   개강반(반 표 없음) · 설명회 · 간담회 · 행사: [메모로 칸 채우기] 칸에도 넣어 [칸 채우기]로 일시 · 장소를 채우게.
+ *   PDF · 사진 속 글자는 이 기기에서 읽지 못한다 — 어느 파일인지와 할 일을 적는다. 사진은 사진 후보로만(고른 장마다 얼굴 가리기 — write.ts docPhotoBox).
+ *
+ * 화면 · DOM · 서버에 기대지 않는 순수 함수(node --test: __tests__/make-from-direct.test.ts).
+ */
+import type { ClassRow, TemplateCode } from '../post-template.ts';
+import { splitTableRow, tableSpans } from '../body-table.ts';
+import { maskMemo, type NameAnswers } from './ai-write.ts';
+import { classTableIndexes, readClassTable } from './make-from-classes.ts';
+import { classRows, eventEnrolledHint, eventKindFrom, MF_ADMISSION, MF_DAILY, MF_LIMITS, type MfExtracted } from './make-from-read.ts';
+import { admissionCategoryFrom, lessonFrom } from './make-from-pass.ts';
+import type { EventKind } from '../post-event.ts';
+
+const n = (v: number) => v.toLocaleString('en-US');
+
+export const DIRECT_TEXT = {
+  body: '넣은 자료의 글자를 본문 칸에 넣었습니다. 방문자에게 보일 글로 고쳐 주세요.',
+  bodyLater: '넣은 자료의 글자를 본문에 넣어 두었습니다. 방문자에게 보일 글로 고쳐 주세요.',
+  newsletter: '넣은 자료의 글자를 [메모로 일정 넣기] 칸에 넣었습니다. 달을 고르고 [일정 줄 채우기]를 누르면 날짜가 있는 줄이 일정으로 들어갑니다.',
+  classes: (c: number) => `반 표에서 반 ${c}개를 개설 반 칸에 넣었습니다. 맞는지 확인해 주세요.`,
+  guessBlank: '연도 · 오전/오후처럼 자료에 없어 짐작해야 하는 칸은 비워 두었습니다.',
+  fill: '일시 · 장소 같은 칸은 [칸 채우기]를 누르면 자료에서 찾아 넣습니다.',
+  photos: (c: number) => `사진 ${c}장은 사진 칸의 사진 후보에 있습니다. 고른 장마다 얼굴 가리기를 거쳐 올라갑니다.`,
+  unread: (names: readonly string[]) => `PDF · 사진 속 글자는 가져오지 못했습니다(${names.slice(0, 3).join(', ')}${names.length > 3 ? ` 외 ${names.length - 3}개` : ''}). 필요한 글자는 직접 적어 주세요.`,
+  masked: (c: number) => `전화번호 · 이메일 · 이름으로 보이는 ${n(c)}곳은 [전화번호] · [이름]처럼 가려 두었습니다. 그 자리는 지우거나 고쳐 주세요.`,
+  cut: (chars: number, max: number) => `자료 글 ${n(chars)}자 가운데 앞 ${n(max)}자만 넣었습니다.`,
+} as const;
+
+export interface DirectPass {
+  template: TemplateCode | typeof MF_DAILY | null;
+  body: string;
+  templateData: unknown;
+  category: string;
+  /** [메모로 칸 채우기] · 소식지 [메모로 일정 넣기]에 넣을 글 */
+  fillMemo: string;
+  eventKind: EventKind | null;
+  enrolledHint: boolean;
+  note: string;
+}
+
+const EMPTY: MfExtracted = { kind_suggest: '', title: '', points: [], sections: [], tables: [], facts: { classes: [], event: null, dates: [] }, omitted: [] };
+
+/** 자료 글(문서 · 메모를 이은 것 — make-from-files.ts joinTexts) → 본문 글: "== 문서 n ==" 줄을 빼고, 소제목은 본문 소제목(##)으로 */
+export function sourceBody(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .filter((l) => !/^== (?:문서 \d+|메모) ==$/.test(l.trim()))
+    .map((l) => l.replace(/^#\s+/, '## '))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** 개설 반 칸으로 넘긴 반 표를 본문에서 뺀다(같은 반이 두 번 보이지 않게 — withoutClassTables 와 같은 규칙) */
+function dropClassTables(text: string, names: readonly string[]): string {
+  const lines = text.split('\n');
+  const spans = tableSpans(lines);
+  const tables = spans.map((s) => ({ head: splitTableRow(lines[s.head]), rows: lines.slice(s.head + 2, s.end + 1).map(splitTableRow) }));
+  const drop = new Set(classTableIndexes(tables, names).flatMap((i) => Array.from({ length: spans[i].end - spans[i].head + 1 }, (_, k) => spans[i].head + k)));
+  return lines.filter((_, i) => !drop.has(i)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export function directPass(o: {
+  /** 고른 종류(무엇을 만들까요 — 모르면 '') */
+  kind: string;
+  /** 자료 글(가리기 전) */
+  text: string;
+  answers: NameAnswers;
+  /** 오늘(한국 날짜 — 반 표의 연도 없는 날짜 읽기) */
+  base: string;
+  /** 사진 후보 수 · 글자를 읽지 못한 파일 이름(PDF · 사진) */
+  photos: number;
+  unread: readonly string[];
+}): DirectPass {
+  const max = MF_LIMITS.docxWide;
+  const m = maskMemo(o.text, max, o.answers);
+  const src = sourceBody(m.text);
+  const template = (o.kind || null) as DirectPass['template'];
+  const out: DirectPass = { template, body: src, templateData: null, category: '', fillMemo: src, eventKind: null, enrolledHint: false, note: '' };
+  const notes: string[] = [];
+  if (template === 'newsletter') {
+    out.body = '';
+    if (src) notes.push(DIRECT_TEXT.newsletter);
+  } else if (template === 'class_open') {
+    const read = readClassTable(src, { base: o.base, limit: max });
+    // 짐작한 칸(노란 칸)은 비운다: 이 길에는 [맞음]을 누르는 확인 걸음이 없다
+    const guessed = Boolean(read?.classes.some((c) => Object.values(c).some((f) => f.status === 'guess')));
+    const rows: ClassRow[] = read
+      ? classRows({ ...EMPTY, facts: { ...EMPTY.facts, classes: read.classes.map((c) => Object.fromEntries(Object.entries(c).map(([k, f]) => [k, f.status === 'guess' ? { ...f, value: k === 'days' ? [] : '' } : f])) as typeof c) } })
+      : [];
+    if (rows.length) {
+      out.templateData = { classes: rows };
+      out.body = dropClassTables(src, rows.map((r) => r.name));
+      out.fillMemo = '';
+      notes.push(DIRECT_TEXT.classes(rows.length), ...(guessed ? [DIRECT_TEXT.guessBlank] : []), ...(read?.notes ?? []));
+    } else if (src) notes.push(DIRECT_TEXT.fill);
+    if (out.body) notes.unshift(DIRECT_TEXT.body);
+  } else {
+    if (src) notes.push(template ? DIRECT_TEXT.body : DIRECT_TEXT.bodyLater);
+    if (template === 'event_notice' && src) {
+      out.eventKind = eventKindFrom(EMPTY, src);
+      out.enrolledHint = eventEnrolledHint(EMPTY, src);
+      notes.push(DIRECT_TEXT.fill);
+    }
+    if (template === 'class_look') {
+      const lesson = lessonFrom(src);
+      if (lesson) out.templateData = { lesson };
+    }
+    if (template === MF_ADMISSION) out.category = admissionCategoryFrom(src);
+  }
+  if (o.photos) notes.push(DIRECT_TEXT.photos(o.photos));
+  if (o.unread.length) notes.push(DIRECT_TEXT.unread(o.unread));
+  if (src && m.masked) notes.push(DIRECT_TEXT.masked(m.masked));
+  const chars = [...o.text].length;
+  if (chars > max) notes.push(DIRECT_TEXT.cut(chars, max));
+  out.note = notes.join(' ');
+  return out;
+}

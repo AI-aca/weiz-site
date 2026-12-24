@@ -140,7 +140,8 @@ export const FAIL_TEXT: Readonly<Record<AiFailReason, string>> = {
   off: '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
   key: '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
   billing: '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
-  limit_ours: '오늘 만들기 횟수를 다 썼습니다. 내일 다시 하거나 직접 써 주세요.',
+  // 하루 = 한국 시간 0시부터(supabase/ai-write.sql ai_day_start)
+  limit_ours: '오늘 만들기 횟수를 다 썼습니다. 밤 12시가 지나면 다시 쓸 수 있습니다. 지금은 직접 써 주세요.',
   limit_google: '요청이 몰려 잠시 쓸 수 없습니다. 잠시 뒤 다시 누르거나 직접 써 주세요.',
   timeout: '응답이 늦어 멈췄습니다. 다시 누르거나 직접 써 주세요.',
   blocked: '메모에 개인정보로 보이는 내용이 있어 만들지 못했습니다. 메모를 고치거나 직접 써 주세요.',
@@ -195,6 +196,15 @@ export const MAKE_TEXT = {
   memoLabel: 'AI 에게 전할 말',
   direct: 'AI 글 없이 직접 쓰기',
   directHelp: 'AI 없이 쓰려면 [AI 글 없이 직접 쓰기]를 누르세요. 주요 정보의 본문 칸으로 갑니다.',
+  /** AI 를 기다리는 동안(늦으면 2분 넘게 — AI_WAIT_MS): 기다리지 않고 직접 쓰는 길 */
+  noWait: '기다리지 않고 직접 쓰기',
+  noWaitHelp: '기다리는 동안 직접 써도 됩니다. AI 글이 오면 만들기 걸음에서 볼 수 있습니다.',
+  arrived: 'AI 응답이 왔습니다. 만들기 걸음에서 볼 수 있습니다.',
+  /** AI 에게 적어 둔 글(전할 말 · 참고할 글)을 본문으로 옮기는 상자 — 그 글은 저장되지 않는다 */
+  carry: (chars: number) => `AI 에게 주려고 적어 둔 글 ${chars.toLocaleString('en-US')}자가 있습니다. 이 글은 저장되지 않으니, 쓰려면 본문으로 옮겨 주세요.`,
+  carryOff: (chars: number) => `위 칸에 적은 글 ${chars.toLocaleString('en-US')}자는 방문자에게 보이지 않고 저장되지도 않습니다. 쓰려면 본문으로 옮겨 주세요.`,
+  carryBtn: '적어 둔 글을 본문에 넣기',
+  carried: '적어 둔 글을 본문 끝에 넣었습니다. 방문자에게 보일 글로 고쳐 주세요.',
   fix: 'AI 글을 고쳐 쓰기',
   passed: '자동 검사를 통과했습니다.',
   /** 총괄 관리자에게만 보이는 접힌 상자 머리(실패 — 코드 · 서버 설명 · 기록 번호) */

@@ -380,6 +380,10 @@ export const PEOPLE_TEXT = {
   kept: (names: readonly string[]) => `확인하고 그대로 넣었습니다: ${names.join(', ')}.`,
   change: '다시 고르기',
   first: '엑셀에서 AI 에 보내지 않을 열을 먼저 확인해 주세요.',
+  /** AI 가 꺼져 있을 때(글자를 글 만들기로 가져가기만 한다 — AI 에 보내지 않으므로 AI 말을 쓰지 않는다) */
+  offTitle: '글에 넣지 않을 열을 확인해 주세요',
+  offDropped: (names: readonly string[]) => `글에 넣지 않습니다: ${names.join(', ')}.`,
+  offFirst: '엑셀에서 글에 넣지 않을 열을 먼저 확인해 주세요.',
   /** 후보 이름(시트가 여럿이면 시트 이름을 앞에) */
   name: (c: Pick<PeopleColumn, 'kind' | 'head'>, sheet = ''): string => {
     const what = c.kind === 'sheet' ? '시트 이름' : c.kind === 'cell' ? `칸 안의 '${c.head}'` : c.head ? `'${c.head}' ${c.kind === 'row' ? '줄' : '열'}` : '머리 글이 없는 열';

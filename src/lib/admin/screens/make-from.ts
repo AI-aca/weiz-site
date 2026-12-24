@@ -63,6 +63,9 @@ import { maskMemo } from '../ai-write';
 import { MF_ADMISSION, MF_LIMITS, faceAnswersOf, fileKind, type MfGated, type MfImageKind } from '../make-from-read';
 import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImageName } from '../doc-images';
 import { readAiEnabled } from '../ai-switch';
+import { directPass } from '../make-from-direct';
+import { askLines } from '../make-from-ask';
+import { kstDate } from '../editor/memo-fill';
 import { MF_CLASS_TEXT, withoutClassTables } from '../make-from-classes';
 import { INPUT_HELP, INPUT_TYPE, daysError, daysOk, emptyInput, gateBox, makeInput, peopleOpen, type Done, type InputState } from './make-from-input';
 import {
@@ -206,7 +209,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     return stepNavList({ label: `${MF_TEXT.title} 단계`, steps: list, at });
   }
 
+  /** 글 만들기 화면으로 바꿨다(mountWriteHere) — 늦게 온 응답 · 스위치가 이 화면을 다시 그려 쓰던 글을 덮지 않게 */
+  let gone = false;
   function draw(focus?: string): void {
+    if (gone) return;
     root.replaceChildren(h('div', { class: 'adm-post-head' }, h('a', { class: 'adm-btn', href: writeHref, 'data-mf-direct-top': '' }, '← 글 만들기')), steps());
     if (st.stage === 'input') input.drawInput();
     else if (st.stage === 'kind') drawKind();
@@ -282,6 +288,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       go('kind');
     },
     onGate: (t) => void passLook(t, false),
+    gone: () => gone,
+    onDirect: () => void passDirect(),
   });
 
   function resetFix(): void {
@@ -1588,6 +1596,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
 
   /** 글 만들기 화면으로 바꾼다(주소는 들어온 목록을 따른다) */
   async function mountWriteHere(href: string, h0: Parameters<typeof mountWriteFrom>[2]): Promise<void> {
+    gone = true;
     history.replaceState(null, '', href);
     document.title = document.title.replace(MF_TEXT.title, '글 만들기');
     announcer.remove();
@@ -1633,6 +1642,43 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       docKinds,
       memo: memo.text,
       note: [PASS_TEXT.note(docImages.length), need, memo.note].filter(Boolean).join(' '),
+    });
+  }
+
+  /**
+   * [직접 쓰기](AI 꺼짐 걷기 2026-12-25): AI 가 읽지 못해도(꺼짐 · 하루 상한 · 오류 · 늦음) 이 기기에서 읽은 글자를 칸으로 가져간다(../make-from-direct.ts).
+   * 종류를 골랐으면 그 글의 주요 정보로, 모르면 틀 고르기로(글자는 본문에). 사진 · 문서 속 그림은 사진 후보로만 — 얼굴 가리기를 건너뛰는 길 없음.
+   */
+  async function passDirect(): Promise<void> {
+    if (gone || !keepAsk()) return;
+    const asked = askLines(st.beforeValues);
+    const docImages = candidates();
+    const p = directPass({
+      kind: st.kindHint,
+      text: [joinTexts(st.items, st.memo)?.text ?? '', asked].filter((x) => x.trim()).join('\n'),
+      answers: st.answers,
+      base: kstDate(),
+      photos: docImages.length,
+      unread: st.items.filter((c) => c.kind === 'pdf' || c.kind === 'image').map((c) => c.name),
+    });
+    const story = p.template === MF_DAILY || p.template === 'class_look' || p.template === 'study_note';
+    await mountWriteHere(story ? '/admin/write/?from=story' : p.template === MF_ADMISSION ? '/admin/write/?from=admission' : writeHref, {
+      template: p.template === MF_DAILY ? MISC : p.template,
+      center_id: p.template === MF_ADMISSION ? null : centerId,
+      title: '',
+      summary: '',
+      body: p.body,
+      templateData: p.templateData,
+      ...(p.category ? { category: p.category } : {}),
+      event: p.eventKind ? { ...EMPTY_EVENT_FORM, kind: p.eventKind } : null,
+      enrolledHint: p.enrolledHint,
+      step: p.template ? 'info' : 'pick',
+      extract: null,
+      used: null,
+      docImages,
+      docKinds: candidateList().map((x) => x.kind),
+      fillMemo: p.fillMemo,
+      note: p.note,
     });
   }
 

@@ -273,6 +273,10 @@ export interface InputHost {
   showError(message: string, field?: HTMLElement | null): void;
   /** 읽기가 끝남(② 로) */
   onDone(r: Done): void;
+  /** 글 만들기 화면으로 떠났다 — 늦게 온 응답 · 스위치가 그 화면을 다시 그리지 않게 */
+  gone(): boolean;
+  /** [직접 쓰기]: 이 기기에서 읽은 글자 · 사진을 AI 없이 글 만들기로 가져간다(../make-from-direct.ts) */
+  onDirect(): void;
   /** 관문 종류(수업 살펴보기 · 학습노트 · 센터 이모저모)를 ① 에서 고르고 [글 만들기에서 … 쓰기]: 읽지 않고 넣은 자료를 넘긴다 */
   onGate(t: MfGated): void;
 }
@@ -432,8 +436,11 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   // 글 만들기 화면의 [자료로 만들기] 고리(?kind=)로 왔으면 그 종류를 골라 둔다(고를 수 있는 종류만)
   const kindParam = new URLSearchParams(location.search).get('kind') ?? '';
   if (!st.kindHint && ((choices as readonly string[]).includes(kindParam) || (gated as readonly string[]).includes(kindParam))) st.kindHint = kindParam;
-  const rules = (): ServerLevel => (st.level === 'new' ? 'new' : 'old');
-  const limit = () => (st.level === 'new' ? MF_LIMITS.docxWide : MF_LIMITS.docx);
+  /** 자료 읽기를 지금 쓸 수 없다(AI 스위치 꺼짐 · 서버 판 꺼짐) — 읽기 · 되묻기 단추를 그리지도 받지도 않는다. 파일 고르기 · 메모는 그대로(이 기기에서만 읽어 [직접 쓰기]로) */
+  const closed = () => st.aiOff || st.level === 'off';
+  // 꺼짐이면 서버에 보내지 않으므로 서버 판의 상한(파일 하나 · 12,000자)을 따르지 않는다
+  const rules = (): ServerLevel => (st.level === 'new' || closed() ? 'new' : 'old');
+  const limit = () => (rules() === 'new' ? MF_LIMITS.docxWide : MF_LIMITS.docx);
   let seq = 0;
   /** 고른 차례대로 하나씩(앞 파일이 끝난 뒤 다음) — 동시에 읽다 앞 것을 버리지 않는다 */
   let queue: Promise<void> = Promise.resolve();
@@ -441,8 +448,6 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   const finish = (w: Working) => {
     st.working = st.working.filter((x) => x !== w);
   };
-  /** 자료 읽기를 지금 쓸 수 없다(AI 스위치 꺼짐 · 서버 판 꺼짐) — 읽기 · 되묻기 단추를 그리지도 받지도 않는다 */
-  const closed = () => st.aiOff || st.level === 'off';
 
   /** 다시 그리되 메모 칸 초점 · 글자 자리는 지킨다(판 확인이 늦게 와도 쓰던 것이 끊기지 않게) */
   /**
@@ -502,6 +507,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
    * 초점이 메모 칸 등에 남아 안내를 읽지 않으면 화면 읽기에 알린다(권고 #2).
    */
   function goOff(fromRead = false): void {
+    if (host.gone()) return;
     st.aiOff = true;
     st.error = '';
     redraw();
@@ -523,7 +529,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
    * 답이 없었으면 한 번 더 확인하고, 그래도 없으면 옛 판으로 간다.
    */
   async function levelReady(): Promise<void> {
-    if (levelKnown) return;
+    if (levelKnown || closed()) return;
     if (probing && st.level === 'checking') await probing;
     if (!levelKnown) await probe();
   }
@@ -533,6 +539,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     levelKnown = answered;
     if (level === st.level) return;
     st.level = level;
+    if (host.gone()) return;
     if (!root.querySelector('[data-mf-stage="input"]') || st.busy) return;
     redraw();
   }
@@ -617,7 +624,6 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       host.draw();
       announcer.textContent = MF_TEXT.picking(picked.name);
       await levelReady();
-      if (closed()) return;
     }
     replacing = rules() === 'old' ? st.items[0]?.name : undefined;
     let f = picked;
@@ -634,8 +640,6 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       host.draw();
       announcer.textContent = MF_TEXT.heicPicking(f.name);
       const photo = await openPhoto(f);
-      // 바꾸는 사이 AI 가 꺼졌으면 꺼짐 화면 그대로
-      if (closed()) return;
       if (photo) {
         f = photo;
         p = pickFile(f);
@@ -766,7 +770,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   /** 확정한 뒤 한 말 — 보내는 글과 같다 */
   function peopleLines(p: PeopleChoice): string[] {
     const names = (on: boolean) => p.list.filter((x) => p.drop.includes(x.id) === on).map((x) => peopleName(p, x));
-    return [...(names(true).length ? [PEOPLE_TEXT.dropped(names(true))] : []), ...(names(false).length ? [PEOPLE_TEXT.kept(names(false))] : [])];
+    return [...(names(true).length ? [(closed() ? PEOPLE_TEXT.offDropped : PEOPLE_TEXT.dropped)(names(true))] : []), ...(names(false).length ? [PEOPLE_TEXT.kept(names(false))] : [])];
   }
 
   /** 엑셀에서 AI 에 보내지 않을 열 고르기: 열마다 머리 · 첫 값 세 개와 체크, 한 번 눌러 확정 */
@@ -789,7 +793,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     return h(
       'section',
       { class: 'adm-ask', role: 'group', 'aria-labelledby': title, 'data-mf-people': String(p.list.length) },
-      h('h3', { class: 'adm-ask__title', id: title, tabindex: -1 }, PEOPLE_TEXT.title),
+      h('h3', { class: 'adm-ask__title', id: title, tabindex: -1 }, closed() ? PEOPLE_TEXT.offTitle : PEOPLE_TEXT.title),
       h('p', { class: 'adm-help', id: `${title}-help`, 'data-mf-people-help': '' }, PEOPLE_TEXT.help),
       h(
         'ul',
@@ -965,7 +969,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     const sel = h(
       'select',
       { id, class: 'adm-input', 'aria-describedby': `${id}-help`, 'data-mf-hint': '' },
-      h('option', { value: '' }, '모름(AI 가 고름)'),
+      h('option', { value: '' }, closed() ? MF_TEXT.kindOff : '모름(AI 가 고름)'),
       ...choices.map((t) => h('option', { value: t }, templateLabel(t))),
       ...gated.map((t) => h('option', { value: t }, `${gateLabel(t)} — ${gateWhere(t)}에서 씀`)),
     );
@@ -976,7 +980,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     const fillGate = () =>
       gate.replaceChildren(
         ...[
-          isGated(st.kindHint)
+          // 꺼짐이면 [직접 쓰기] 하나로 간다(그 화면의 [AI 에게 전할 말] 칸이 없다)
+          isGated(st.kindHint) && !closed()
             ? gateBox(
                 st.kindHint,
                 true,
@@ -1013,7 +1018,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       // 고르지 않아도 된다(모름 = AI 가 고름) — 관리자 화면 칸 표시 규칙 D3
       h('label', { for: id }, MF_TEXT.kindTitle, h('span', { class: 'adm-req' }, ' (선택)')),
       sel,
-      h('p', { class: 'adm-help', id: `${id}-help` }, '모르면 비워 두세요. AI 가 자료를 보고 고릅니다.'),
+      h('p', { class: 'adm-help', id: `${id}-help` }, closed() ? MF_TEXT.kindOffHelp : '모르면 비워 두세요. AI 가 자료를 보고 고릅니다.'),
       gate,
     );
   }
@@ -1073,7 +1078,16 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     return read();
   }
 
+  /** 꺼짐: 자료 줄마다 이 기기에서 읽은 것 · 읽지 못하는 것과 할 일(AI 가 읽는다는 말을 쓰지 않는다) */
+  function offLines(c: Chosen): HTMLElement[] {
+    const pics = c.pics?.images.length ?? 0;
+    return [isDoc(c.kind) ? MF_TEXT.offDoc : c.kind === 'pdf' ? MF_TEXT.offPdf : MF_TEXT.offImage, pics ? MF_TEXT.offPics(pics) : '']
+      .filter(Boolean)
+      .map((t) => h('p', { class: isDoc(c.kind) || t !== MF_TEXT.offPdf ? 'adm-help' : 'adm-mf-warn', 'data-mf-off-line': c.kind }, t));
+  }
+
   function itemRow(c: Chosen, i: number): HTMLElement {
+    const off = closed();
     const many = rules() === 'new' && st.items.length > 1;
     const small = (label: string, attr: string, onclick: () => void, disabled = false) =>
       h('button', { type: 'button', class: 'adm-btn adm-btn--small', [attr]: '', disabled, 'aria-label': `${c.name}: ${label}`, onclick }, label);
@@ -1091,11 +1105,12 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       c.note ? h('p', { class: 'adm-help', 'data-mf-chosen-note': '' }, c.note) : null,
       peopleBox(c, i),
       c.warnings?.length ? h('ul', { class: 'adm-help', 'data-mf-chosen-warn': String(c.warnings.length) }, c.warnings.map((w) => h('li', {}, w))) : null,
-      c.pics && (c.pics.images.length || c.images || c.kind === 'pdf') ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, c.kind === 'pdf' ? pdfImagesLine(c.pics) : docImagesLine(c.pics, rules() === 'new')) : null,
+      ...(off ? offLines(c) : []),
+      !off && c.pics && (c.pics.images.length || c.images || c.kind === 'pdf') ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, c.kind === 'pdf' ? pdfImagesLine(c.pics) : docImagesLine(c.pics, rules() === 'new')) : null,
       // 위 그림 줄이 꺼낸 그림 · 읽는 상한을 이미 말했으면 같은 말을 되풀이하지 않는다(최종 걸어 보기 1222 G8)
-      c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, c.pics?.images.length || rules() === 'old' ? MF_FILES_TEXT.docImagesMore : MF_FILES_TEXT.docImages) : null,
+      c.images && !off ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, c.pics?.images.length || rules() === 'old' ? MF_FILES_TEXT.docImagesMore : MF_FILES_TEXT.docImages) : null,
       c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, c.pics?.images.length ? MF_TEXT.hwpSkipPics : MF_TEXT.hwpSkip) : null,
-      h('p', { class: 'adm-help', 'data-mf-chosen-send': '' }, (c.kind === 'docx' || c.kind === 'hwp') && rules() === 'new' && c.pics?.images.length ? MF_TEXT.docPicsNote(c.kind === 'docx' ? '워드' : '한글') : c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? MF_TEXT.txtNote : c.kind === 'sheet' ? MF_TEXT.sheetNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
+      off ? null : h('p', { class: 'adm-help', 'data-mf-chosen-send': '' }, (c.kind === 'docx' || c.kind === 'hwp') && rules() === 'new' && c.pics?.images.length ? MF_TEXT.docPicsNote(c.kind === 'docx' ? '워드' : '한글') : c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? MF_TEXT.txtNote : c.kind === 'sheet' ? MF_TEXT.sheetNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
       c.kind === 'docx' || c.kind === 'hwp' || c.kind === 'txt' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
       h(
         'div',
@@ -1161,30 +1176,38 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     return h('div', { class: 'adm-field' }, h('label', { for: id }, MF_ASK_TEXT.kept), box, h('p', { class: 'adm-help', id: `${id}-help` }, MF_ASK_TEXT.keptHelp));
   }
 
+  /** 넣은 자료가 있나(파일 · 메모 · 되묻기 답 · 읽는 중인 파일) */
+  const hasMaterial = (): boolean => st.items.length > 0 || working() || Boolean(st.memo.trim()) || Boolean(askLines(st.beforeValues));
+
+  /**
+   * [직접 쓰기]: 넣은 자료가 있으면 이 기기에서 읽은 글자 · 사진을 가지고 간다(꺼짐 · 하루 상한 · 오류 · 늦음 — 어느 때든 같은 길, AI 를 부르지 않음).
+   * 자료가 없으면 링크 그대로. 응답을 기다리는 중에도 갈 수 있다(늦게 온 응답은 host.gone 이 버린다).
+   */
+  function goDirect(e: Event): void {
+    if (!hasMaterial()) return;
+    e.preventDefault();
+    if (working()) return host.showError(MF_TEXT.directWait);
+    if (askPeople()) return;
+    host.onDirect();
+  }
+  const directLink = (primary: boolean): HTMLElement => h('a', { class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, href: host.writeHref, 'data-mf-direct': '', onclick: goDirect }, MF_TEXT.directLink);
+
   function drawInput(): void {
     const scope = h('div', { 'data-mf-stage': 'input', 'data-mf-level': st.level });
     scope.append(h('h2', { class: 'adm-h2', tabindex: -1, 'data-mf-title': '' }, `① ${MF_TEXT.steps[0]}`));
     const aiClosed = closed();
+    const kept = aiClosed ? askLines(st.beforeValues) : '';
     if (aiClosed) {
       // 자료 읽기 꺼짐(서버 판 확인) · AI 스위치 꺼짐(F1): 처음부터 꺼짐(PR #249)이든 늦은 꺼짐 응답(PR #251 채점 권고 #2 · #3)이든 같은 모양 —
-      // 꺼짐 안내 → (적어 둔 메모 · 되묻기 답이 있으면 그 칸만, 복사용) → [직접 쓰기](들어온 목록의 글 만들기 — 틀 고르기부터).
-      // 지금 쓸 수 없는 것(AI 설명 · 무엇을 만들까요 · 파일 · 사진 · 읽기 · 되묻기 단추)은 그리지 않는다
-      const answers = askLines(st.beforeValues);
-      const keep = Boolean(st.memo.trim()) || Boolean(answers);
+      // 꺼짐 안내 → 종류 · 파일 · 메모(이 기기에서만 읽는다) → [직접 쓰기]로 읽은 글자 · 사진을 가지고 글 만들기로(AI 꺼짐 걷기 2026-12-25).
+      // 지금 쓸 수 없는 것(AI 설명 · 읽기 · 되묻기 단추)은 그리지 않는다
       scope.append(
-        ...[
           st.aiOff
-            ? h('div', { class: 'adm-return-box', role: 'note', tabindex: -1, 'data-ai-off': '' }, h('p', { class: 'adm-return-box__t' }, AI_OFF_TEXT.title), h('p', {}, keep ? AI_OFF_TEXT.makeFromKeep : AI_OFF_TEXT.makeFrom))
-            : h('div', { class: 'adm-return-box', role: 'note', tabindex: -1, 'data-mf-off': '' }, h('p', { class: 'adm-return-box__t' }, MF_TEXT.off)),
-          keep ? memoField() : null,
-          answers ? keptAnswers(answers) : null,
-          h('div', { class: 'adm-form__actions adm-mf-actions' }, h('a', { class: 'adm-btn adm-btn--primary', href: host.writeHref, 'data-mf-direct': '' }, MF_TEXT.directLink)),
-        ].filter((x): x is HTMLElement => x !== null),
+            ? h('div', { class: 'adm-return-box', role: 'note', tabindex: -1, 'data-ai-off': '' }, h('p', { class: 'adm-return-box__t' }, AI_OFF_TEXT.title), h('p', {}, hasMaterial() ? AI_OFF_TEXT.makeFromKeep : AI_OFF_TEXT.makeFrom), ctx.isOwner ? null : h('p', {}, AI_OFF_TEXT.when))
+            : h('div', { class: 'adm-return-box', role: 'note', tabindex: -1, 'data-mf-off': '' }, h('p', { class: 'adm-return-box__t' }, MF_TEXT.offTitle), h('p', {}, hasMaterial() ? AI_OFF_TEXT.makeFromKeep : AI_OFF_TEXT.makeFrom)),
       );
-      root.append(scope);
-      return;
     }
-    const wide = st.level === 'new';
+    const wide = rules() === 'new';
     const fileInput = h('input', {
       type: 'file',
       class: 'sr-only',
@@ -1215,15 +1238,15 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     photoInput.addEventListener('change', onPick(photoInput));
     const files = filesOf(st.items).length;
     const levelLine =
-      st.level === 'old'
+      rules() === 'old' && st.level === 'old'
         ? h('p', { class: 'adm-help', 'data-mf-one': '' }, MF_TEXT.oneFile)
-        : wide
+        : wide && !aiClosed
           ? h('p', { class: 'adm-help', role: 'status', 'data-mf-count-files': String(files) }, countText(st.items, Boolean(st.memo.trim())))
           : null;
     const hasItems = st.items.length > 0;
     scope.append(
       ...[
-        h('p', { class: 'adm-intro' }, MF_TEXT.intro),
+        aiClosed ? null : h('p', { class: 'adm-intro' }, MF_TEXT.intro),
         hintField(),
         h(
           'section',
@@ -1238,16 +1261,22 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
           photoInput,
           h('p', { class: 'adm-help', 'data-mf-file-help': '' }, MF_TEXT.fileHelp),
           levelLine,
-          h('p', { class: 'adm-mf-warn', 'data-mf-privacy': '' }, `PDF · 사진: ${MF_TEXT.privacy}.`),
+          aiClosed ? null : h('p', { class: 'adm-mf-warn', 'data-mf-privacy': '' }, `PDF · 사진: ${MF_TEXT.privacy}.`),
           ...st.working.map((w) => h('div', { class: 'adm-mf-chosen', 'data-mf-picking': '' }, h('p', { role: 'status' }, (w.heic ? MF_TEXT.heicPicking : MF_TEXT.picking)(w.name)))),
           st.fileErrors.length ? h('div', { role: 'alert', 'data-mf-file-error': '' }, st.fileErrors.map((m) => h('p', { class: 'adm-form__error' }, m))) : null,
           ...(working() && rules() === 'old' ? [] : st.items.map((c, i) => itemRow(c, i))),
         ),
         memoField(),
         rules() === 'old' && hasItems && st.memo.trim() ? h('p', { class: 'adm-help', 'data-mf-both': '' }, MF_TEXT.memoAndFile) : null,
-        h('p', { class: 'adm-help' }, MF_TEXT.sourceKeep),
+        kept ? keptAnswers(kept) : null,
+        h('p', { class: 'adm-help' }, aiClosed ? MF_TEXT.directCarry : MF_TEXT.sourceKeep),
       ].filter((x): x is HTMLElement => x !== null),
     );
+    if (aiClosed) {
+      scope.append(host.errorLine(), h('div', { class: 'adm-form__actions adm-mf-actions' }, directLink(true)));
+      root.append(scope);
+      return;
+    }
     if (st.before === 'open') scope.append(beforeBox());
     if (st.askFirst && openAsks(st.asks, st.answers).length) scope.append(h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-ask-first': '' }, AI_TEXT.askFirst));
     if (openAsks(st.asks, st.answers).length || st.asks.length) scope.append(askPanel());
@@ -1269,7 +1298,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
           'div',
           { class: 'adm-form__actions', 'data-count': '2' },
           // 다른 관리자 화면처럼 [보조(왼쪽)] [주 단추(오른쪽)](꺼짐이면 위에서 [직접 쓰기] 하나만 그리고 끝난다)
-          h('a', { class: 'adm-btn', href: host.writeHref, 'data-mf-direct': '' }, MF_TEXT.directLink),
+          directLink(false),
           h(
             'button',
             {
@@ -1303,7 +1332,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     const i = peopleOpen(st.items);
     if (i < 0) return false;
     showPeople(i);
-    host.showError(PEOPLE_TEXT.first);
+    host.showError(closed() ? PEOPLE_TEXT.offFirst : PEOPLE_TEXT.first);
     root.querySelector<HTMLElement>(`#mf-people-h-${st.items[i].id}`)?.focus();
     return true;
   }
@@ -1384,6 +1413,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       busy();
       await levelReady();
       st.busy = false;
+      if (host.gone()) return;
       if (closed()) {
         redraw();
         root.querySelector<HTMLElement>('[data-ai-off], [data-mf-off]')?.focus({ preventScroll: true });
@@ -1508,7 +1538,9 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       : texts?.source === 'docx'
         ? docFormat(items, st.memo, items.find((c) => c.kind === 'hwp')?.format ?? null)
         : null;
+    if (host.gone()) return;
     let r = await callExtract(ctx, request);
+    if (host.gone()) return;
     // 파일 읽기가 닫힌 서버(files_closed — 서버 판 확인은 build 만 보고 파일 열림은 모른다): 사람이 넣은 파일 없이 문서 속 그림만 붙였으면
     // 통째로 실패시키지 않고 그림을 빼고 글자 · 표만 한 번 더 읽는다(PR #312 채점 권고 1). 서버는 AI 를 부르기 전에 거절하므로 횟수는 한 번 그대로
     if (r.kind === 'failed' && r.filesClosed && keys.length && keys.every((k) => k.includes('#')) && !closed()) {
@@ -1516,6 +1548,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       st.fileKeys = [];
       st.picsUnread = 'closed';
       r = await callExtract(ctx, request);
+      if (host.gone()) return;
       if (r.kind !== 'done') st.picsUnread = '';
     }
     st.busy = false;
@@ -1530,7 +1563,11 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       const old = root.querySelector('[data-mf-face-fail], [data-mf-face-skipped]');
       if (note) old?.replaceWith(note);
       else old?.remove();
-      return host.showError(r.message);
+      host.showError(r.message);
+      // 못 읽어도 넣은 것은 그대로 가져갈 수 있다 — [직접 쓰기]가 무엇을 하는지 오류 줄 바로 아래에
+      root.querySelector('[data-mf-carry]')?.remove();
+      root.querySelector('[data-mf-error]')?.after(h('p', { class: 'adm-help', 'data-mf-carry': '' }, MF_TEXT.directCarry));
+      return;
     }
     if (r.kind === 'confirm') {
       // 서버가 더 찾은 이름 의심: 보낸 글에서 앞뒤 문맥을 붙여 묻는다
