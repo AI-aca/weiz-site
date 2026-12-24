@@ -35,7 +35,8 @@ import {
   summaryRows,
   weekdayOf,
 } from '../../../lib/booking-more.ts';
-import { kstToday, spamCheck, toInquiryRow, validateInquiry, type InquiryInput } from '../../../lib/booking.ts';
+import { kstToday, validateInquiry, type InquiryInput } from '../../../lib/booking.ts';
+import { spamCheck, toInquiryRow } from '../../../lib/booking-submit.ts';
 
 test('timeChoices(관리자 점검 1220 나-2 — 방문자 양식 · 관리자 직접 넣기가 같이 씀): 날짜 없음 → 모두, 토요일 → 토요일 시간, 평일 → 평일 시간, 정기 휴무 요일 · 일요일 → 없음', () => {
   const now = Date.parse('2026-12-20T00:00:00Z'); // 한국 시간 12월 20일(일) 오전 9시

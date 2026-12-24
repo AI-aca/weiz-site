@@ -59,7 +59,8 @@ import {
   type NlNode,
 } from './post-newsletter.ts';
 import { INVISIBLE_ONLY_MESSAGE, isBlankText, textProblem } from './text-guard.ts';
-import { eventBoxNode, eventEndNode, eventState, evDom, evHtml, type EvNode, type PostEvent } from './post-event.ts';
+import { eventState, type PostEvent } from './post-event.ts';
+import { eventBoxNode, eventEndNode, evDom, evHtml, type EvNode } from './post-event-box.ts';
 import { factsDom, factsHtml, factsNode, type FactRow, type FactsNode } from './post-facts.ts';
 import { pointsNode, timelineNode, validateVisuals, visualTexts, type VisualFields } from './post-visuals.ts';
 import { conceptSplit, conceptTexts, validateConcept, type ConceptData } from './post-concept.ts';

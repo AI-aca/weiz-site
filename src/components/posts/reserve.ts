@@ -17,21 +17,23 @@
 import {
   BOOKING_HEADING,
   eventLabel,
-  eventRejectInPost,
   INTEREST_OTHER,
-  POST_REJECT_LINK_TEXT,
-  POST_REJECT_TAIL,
   kstToday,
   loadToSend,
-  spamCheck,
-  submitInquiry,
   telHref,
-  toInquiryRow,
   validateInquiry,
+  submitInquiry,
   type FieldErrors,
   type InquiryInput,
   type SubmitResult,
 } from '../../lib/booking';
+import {
+  eventRejectInPost,
+  POST_REJECT_LINK_TEXT,
+  POST_REJECT_TAIL,
+  spamCheck,
+  toInquiryRow,
+} from '../../lib/booking-submit';
 import {
   bookingErrors,
   closedDayRejectText,

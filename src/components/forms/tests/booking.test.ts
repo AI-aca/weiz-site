@@ -8,8 +8,6 @@ import { readFileSync } from 'node:fs';
 import {
   eventLabel,
   eventPickText,
-  fetchUpcomingEvent,
-  fetchUpcomingEvents,
   formatInterest,
   GRADE_OPTIONS,
   gradeMismatchNotice,
@@ -17,17 +15,21 @@ import {
   parseInterest,
   INTEREST_OPTIONS,
   MESSAGE_MAX,
+  isValidPhone,
+  normalizePhone,
+  validateInquiry,
+  submitInquiry,
+  type InquiryInput,
+} from '../../../lib/booking.ts';
+import {
+  fetchUpcomingEvent,
+  fetchUpcomingEvents,
   eventRejectText,
   eventFullText,
   EVENT_FULL_DB,
-  isValidPhone,
-  normalizePhone,
   spamCheck,
-  submitInquiry,
   toInquiryRow,
-  validateInquiry,
-  type InquiryInput,
-} from '../../../lib/booking.ts';
+} from '../../../lib/booking-submit.ts';
 import * as booking from '../../../lib/booking.ts';
 
 const CENTERS = ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon'];

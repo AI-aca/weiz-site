@@ -14,7 +14,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 // .ts 확장자: 단위 시험(node 형 지우기)이 바로 읽는다
 import {
-  EVENT_FULL_DB,
   GRADE_OPTIONS,
   KINDER_GRADE,
   NAME_MAX,
@@ -29,6 +28,7 @@ import {
   type FieldErrors,
   type InquiryInput,
 } from '../booking.ts';
+import { EVENT_FULL_DB } from '../booking-submit.ts';
 import { SUNDAY_TEXT, bookingErrors, centerClosedDays, noSlotText, type ScheduleCenter } from '../booking-more.ts';
 import { PURPOSE, REQUIRED_ITEMS, RETENTION_PERIOD, SCHEDULE_ITEM } from '../privacy.ts';
 import { managesCenter } from './my-centers.ts';
