@@ -2,11 +2,12 @@
 /**
  * 푸터(docs/04 9절, docs/05 9절, docs/11 1절).
  * - variant="hub": 사이트 운영 주체 + 5개 센터 사업자 정보 접이식
- * - variant="center": 해당 센터 법인 정보
+ * - variant="center": 해당 센터 법인 정보 · [교습비 등 안내](자료가 있는 센터만 — src/lib/tuition.ts, 통합에는 두지 않는다)
  * DB 값이 없으면 지어내지 않고 [자리표시]를 보여 준다.
  */
 import type { Center } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
+import { centerTuition, tuitionPath } from '../../lib/tuition';
 import Logo from './Logo.astro';
 
 type FooterCenter = Pick<
@@ -94,6 +95,11 @@ function bizRows(c: FooterCenter) {
                 개인정보처리방침
               </a>
             </li>
+            {centerTuition(props.center.id) && (
+              <li>
+                <a href={tuitionPath(props.center.id)}>교습비 등 안내</a>
+              </li>
+            )}
             <li>
               <a class="site-footer__admin" href="/admin/">
                 관리자
