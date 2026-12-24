@@ -261,8 +261,9 @@
   margin-top: calc(var(--bf-label-gap) * -1);
 }
 
+/* 동의 칸은 grid 라 빈 줄도 간격 4px 을 차지한다 — 빈 동안은 흐름에서 뺀다 */
 .bf-consent > [data-consent-recheck]:empty {
-  margin-top: -4px;
+  position: absolute;
 }
 
 /* 고를 시간이 없는 날 · 일요일 안내 뒤의 센터 전화 걸기(터치 44px) */
