@@ -8,8 +8,7 @@
  * - canonical·og:url·og:image 는 절대 주소여야 한다. 사이트 주소(PUBLIC_SITE_URL → Astro.site)가
  *   없으면(도메인 미정) 이 셋은 출력하지 않는다. 상대 주소 canonical 은 Lighthouse SEO 감점이고
  *   카카오톡 미리보기도 상대 주소 이미지를 읽지 못한다.
- * - og:image(1200×630)는 아직 파일이 없다(대표 이미지 수령 대기). image 를 넘기지 않으면 빠진다.
- *   글 페이지는 대표 이미지(Storage 의 절대 주소)를 넘긴다. 절대 주소는 사이트 주소가 없어도 그대로 쓴다.
+ * - og:image: 글 페이지는 대표 이미지(Storage 의 절대 주소), 그 밖은 Base · CenterLayout 이 기본판(/og/, 1200×630 — npm run og)을 넘긴다. 절대 주소는 사이트 주소가 없어도 그대로 쓴다.
  *   크기는 넘긴 경우에만 og:image:width/height 로 적는다(모르는 크기를 적지 않는다).
  * - 네이버 서치어드바이저·구글 서치 콘솔 소유 확인 메타는 통합 메인(/)에서만, 환경변수에 값이 있을 때만 출력한다.
  *   값: PUBLIC_NAVER_SITE_VERIFICATION, PUBLIC_GOOGLE_SITE_VERIFICATION ([원장님 계정으로 발급]).

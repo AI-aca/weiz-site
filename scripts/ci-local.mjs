@@ -227,6 +227,8 @@ async function planSteps(ports) {
       ...(ADMIN_E2E ? mask : []),
       // 드문 글자 빌드(관리자 글자 칸을 s 밖 음절로 바꾼 가짜 자료)로 다시 빌드해 DB 글자 자리 표시 빠짐을 잡는다 — dist 를 바꾸므로 되돌림 바로 앞
       { name: 'db-glyphs', label: '드문 글자 빌드 시험(DB 글자 자리)', cmd: node('scripts/check/db-glyphs.mjs'), ...fake },
+      // 정식 주소 · 테스트 주소로 각각 빌드해 검색 · 공유 정보를 본다(도메인만 넣으면 공개할 수 있는지) — 이것도 dist 를 바꾼다
+      { name: 'launch-build', label: '공개 준비 검사(정식 · 테스트 주소 빌드)', cmd: node('scripts/check/launch-build.mjs') },
       restore,
     );
   }

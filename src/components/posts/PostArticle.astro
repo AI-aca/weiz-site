@@ -306,9 +306,10 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
     if (post.published_at) date.setAttribute('datetime', post.published_at);
     f('title').textContent = post.title;
     document.title = postDocTitle(post.title, centerName);
-    // 본문 · 요약이 모두 비면 빌드 때 넣은 대체 설명("센터 이름 + 공지사항", 통합은 "공지사항")을 그대로 둔다(정적 글과 같음, docs/07)
+    // 본문 · 요약이 모두 비면 빌드 때 넣은 쪽 설명("센터 이름 + 공지사항", 통합은 "공지사항") 뒤에 제목을 붙인다(정적 글과 같음, docs/07)
     const description = postDescription({ ...post, summary: templateSummary(post, centerName) });
-    if (description) document.querySelector('meta[name="description"]')?.setAttribute('content', description);
+    const descMeta = document.querySelector('meta[name="description"]');
+    descMeta?.setAttribute('content', description || `${descMeta.getAttribute('content')} — ${post.title}`);
 
     // 설명회·간담회 안내 글: 짝 일정(미리보기는 부모 창이 넘긴 값, 대체 주소는 조회). 못 읽으면 일정 상자 없이 그린다.
     let event: import('../../lib/post-event').PostEvent | null = null;
