@@ -74,7 +74,7 @@ function interestPicks(form: HTMLFormElement): string[] {
 }
 
 /** 기타를 고르면 한 줄 글 칸을 보이고, 풀면 숨긴다(숨은 글은 formatInterest 가 보내지 않음). */
-function bindInterestOther(form: HTMLFormElement): void {
+function bindInterestOther(form: HTMLFormElement): (() => void) | undefined {
   const box = form.querySelector<HTMLElement>('[data-interest-other]');
   const toggle = form.querySelector<HTMLInputElement>(`input[name="interest"][value="${INTEREST_OTHER}"]`);
   if (!box || !toggle) return;
@@ -86,6 +86,7 @@ function bindInterestOther(form: HTMLFormElement): void {
     if (toggle.checked) box.querySelector<HTMLInputElement>('input')?.focus();
   });
   sync();
+  return sync;
 }
 
 function init(root: HTMLElement): void {
@@ -366,12 +367,23 @@ function init(root: HTMLElement): void {
   root.querySelector('[data-another]')?.addEventListener('click', () => void more().then((m) => result && m.restartForSibling(form, result)));
 
   kindSelect?.addEventListener('change', applyKind);
-  bindInterestOther(form);
+  const syncOther = bindInterestOther(form);
   bindConsentRecheck(form);
   centerControl?.addEventListener('change', applyCenter);
   clearOnEdit(form);
   applyKind();
   applyCenter();
+  // 다른 쪽에 갔다가 뒤로 오면 브라우저가 이 스크립트가 돈 뒤에 알림(change) 없이 적던 값을 되살린다 — 동의문의 법인 이름 · 전화,
+  // 종류별 칸, 기타 글 칸, 학교 칸을 되살아난 값에 다시 맞춘다(PR 368 채점)
+  const picked = () => `${kindSelect?.value} ${centerControl?.value}`;
+  const drawn = picked();
+  addEventListener('pageshow', () => {
+    syncOther?.();
+    if (gradeSelect?.value) void more().then((m) => m.syncSchool(form));
+    if (picked() === drawn) return;
+    applyKind();
+    applyCenter();
+  });
 
   // ── 제출 ──
   let sending = false;

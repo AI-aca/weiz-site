@@ -2,7 +2,7 @@
  * 예약·수강신청 양식이 같이 쓰는 브라우저 동작: 오류 표시, 첫 오류 칸 포커스, 전송 중 버튼, 결과 화면 전환.
  * forms 내부용.
  */
-import type { FieldErrors } from '../../../lib/booking';
+import { lockCenter, type FieldErrors } from '../../../lib/booking';
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
@@ -85,6 +85,7 @@ export function clearOnEdit(form: HTMLFormElement): void {
 export function setSending(button: HTMLButtonElement, sending: boolean, sendingLabel: string): void {
   button.dataset.label ??= button.textContent?.trim() ?? '';
   button.disabled = sending;
+  lockCenter(button.form, sending);
   button.setAttribute('aria-busy', String(sending));
   button.textContent = sending ? sendingLabel : (button.dataset.label ?? '');
 }
