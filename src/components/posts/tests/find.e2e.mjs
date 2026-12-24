@@ -465,6 +465,75 @@ test('공지 카드 사진 위 글자: 기본 사진 6장에서 큰 글자 3:1 �
   await context.close();
 });
 
+/** 카드 하나의 대표 사진 · 폭 · 제목을 바꾼다(사진은 작은 판 없이 그대로) */
+async function dress(card, { src, width = 0, title = '' }) {
+  await card.evaluate(async (li, o) => {
+    if (o.width) li.style.width = `${o.width}px`;
+    if (o.title) li.querySelector('.pcard__over-title').textContent = o.title;
+    const media = li.querySelector('.pcard__media');
+    for (const p of media.querySelectorAll('picture')) p.replaceWith(p.querySelector('img'));
+    const img = media.querySelector('img');
+    img.hidden = false;
+    img.removeAttribute('srcset');
+    img.loading = 'eager';
+    img.src = o.src;
+    await img.decode();
+  }, { src, width, title });
+}
+const plain = async (r, g, b) => `data:image/png;base64,${(await sharp({ create: { width: 90, height: 60, channels: 3, background: { r, g, b } } }).png().toBuffer()).toString('base64')}`;
+
+test('공지 카드 사진 위 글자: 흰 포스터가 대표 사진이어도 큰 글자 3:1 · 작은 줄 4.5:1 — 덮개는 확정한 12% → 55% 그대로, 어두운 사진은 앞과 같은 모양이다', async () => {
+  const { page, context } = await open('/songdo/notices/', 1280, { data: OVER_DATA });
+  await settle(page);
+  const card = page.locator('main [data-list] > .pcard', { hasText: OVER_TITLES[231] }).first();
+  const media = card.locator('.pcard__media');
+  // 덮개: 확정 시안 값(남색 12% → 70% 자리부터 55%)과 같은 그림인가
+  const [veil, want] = await card.locator('.pcard__over').evaluate((el) => {
+    const probe = document.createElement('i');
+    probe.style.background = 'linear-gradient(180deg, color-mix(in srgb, var(--c-navy-from) 12%, transparent) 0%, color-mix(in srgb, var(--c-navy-from) 55%, transparent) 70%)';
+    el.append(probe);
+    const out = [el, probe].map((e) => getComputedStyle(e).backgroundImage);
+    probe.remove();
+    return out;
+  });
+  assert.equal(veil, want, '덮개 짙기');
+  const white = await plain(255, 255, 255);
+  // 흰 바탕에 색 띠와 글자 줄이 있는 포스터 흉내
+  const poster = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600"><rect width="900" height="600" fill="#fff"/><rect width="900" height="90" fill="#f5c518"/><path d="M80 180h740M80 260h600M80 340h680M80 420h520M80 500h700" stroke="#222" stroke-width="22"/></svg>')}`;
+  for (const [kind, src] of [['흰 사진', white], ['흰 바탕 포스터', poster]]) for (const width of [240, 318, 387]) {
+    for (const title of ['수학 간담회', OVER_TITLES[231]]) {
+      await dress(card, { src, width, title });
+      const label = `${kind} ${width}px "${title.slice(0, 8)}"`;
+      const [big, line] = [await overContrast(media, 'over-title'), await overContrast(media, 'over-line')];
+      if (process.env.SHOW_CONTRAST) console.log(label, big.toFixed(2), line.toFixed(2));
+      assert.ok(big >= 3, `${label}: 큰 글자 ${big.toFixed(2)} < 3`);
+      assert.ok(line >= 4.5, `${label}: 작은 줄 ${line.toFixed(2)} < 4.5`);
+    }
+  }
+  await dress(card, { src: await plain(20, 24, 34) });
+  const shot = async (css) => {
+    const style = await page.addStyleTag({ content: css });
+    const { data } = await sharp(await media.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    await style.evaluate((e) => e.remove());
+    return data;
+  };
+  // 흰 포스터까지 받치기 전의 그림자(PR 349)와 견준다: 밝기(0~255)가 8 넘게 달라진 점의 넓이와 가장 큰 차이
+  const ink = (n) => `color-mix(in srgb, var(--c-ink) ${n}%, transparent)`;
+  const before = `.pcard .pcard__over-title{text-shadow:0 1px 3px ${ink(75)},0 0 5px ${ink(55)}!important}.pcard .pcard__over-line{text-shadow:0 0 2px ${ink(90)},0 0 3px ${ink(90)},0 0 4px ${ink(95)}!important}`;
+  const [now, old] = [await shot('i{}'), await shot(before)];
+  let most = 0;
+  let wide = 0;
+  for (let i = 0; i < now.length; i += 3) {
+    const d = Math.abs(0.2126 * (now[i] - old[i]) + 0.7152 * (now[i + 1] - old[i + 1]) + 0.0722 * (now[i + 2] - old[i + 2]));
+    most = Math.max(most, d);
+    if (d > 8) wide += 1;
+  }
+  const share = (wide * 300) / now.length;
+  if (process.env.SHOW_CONTRAST) console.log('어두운 사진 앞뒤 차이', most.toFixed(1), `${share.toFixed(2)}%`);
+  assert.ok(most <= 16 && share <= 1, `어두운 사진에서 모양이 달라짐: 밝기 차이 ${most.toFixed(1)} · 넓이 ${share.toFixed(2)}%`);
+  await context.close();
+});
+
 test('공지 카드 사진 위 글자: 최신 조회가 빌드 때와 같으면 카드를 다시 그리지 않는다', async () => {
   const { page, context } = await open('about:blank', 360, { data: FAKE_TABLES });
   await context.addInitScript(() => addEventListener('DOMContentLoaded', () => { for (const li of document.querySelectorAll('.pcard')) li.__built = true; }));
