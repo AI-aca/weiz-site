@@ -10,6 +10,10 @@
 import { hubBoardCells, type BoardCell, type ResultTotal } from '../../lib/results';
 import { boardHtml, boardKey } from '../common/results-board';
 
+// 브라우저가 다시 읽을 때 쓰는 것을 한 조각으로 받는다(HubResults.astro)
+export { RESULTS_PREPARING, SCOPE_ALL, boardFitStyle, readResultTotals } from '../../lib/results';
+export { shownBoardKey } from '../common/results-board';
+
 /** 보일 칸(수가 0 인 구분 제외). 빈 배열 = "준비 중입니다" */
 export function hubBoard(totals: readonly ResultTotal[]): BoardCell[] {
   return hubBoardCells(totals).filter((c) => c.n > 0);

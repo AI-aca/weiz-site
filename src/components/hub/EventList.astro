@@ -236,24 +236,14 @@ const filterCenters = variant === 'page' ? centers : [];
 <PostModal />
 
 <script>
-  import {
-    cardPlace,
-    eventHref,
-    eventOwnerLabel,
-    eventShown,
-    eventThumbFiles,
-    eventThumbs,
-    fetchListEvents,
-    fillTemplate,
-    formatEventDate,
-    whenNear,
-    type EventRow,
-    type EventThumbName,
-  } from './hub-data';
-  import { LAZY_DEADLINE_MS, afterFirstScreen } from '../../lib/lazy-data';
-  import { ENROLLED_BADGE, EVENTS_LIST_TITLE, EVENT_KIND_LABEL, enrolledNoticeText, eventReserveHref, eventState, eventTargetText } from '../../lib/post-event';
-  import { cardEventText } from '../posts/card-event';
+  import type { EventRow, EventThumbName } from './hub-data';
+  import { fillTemplate } from './fill-template';
+  import { LAZY_DEADLINE_MS, afterFirstScreen, lazySupabase, whenNear } from '../../lib/lazy-data';
+  import { EVENTS_LIST_TITLE } from '../../lib/post-event';
   import { revealChip } from '../../lib/chip-row';
+
+  /** 조회 · 카드 채우기 코드: 칸이 가까워질 때 조회와 함께 받는다(첫 화면 JS 예산). draw 가 받은 뒤에만 쓴다 */
+  let late: typeof import('./events-late');
 
   /** 자리 상자 기다림 글(겹침 점검 5번): 조회가 이만큼 지나도 안 끝나면 보인다 */
   const WAIT_MS = 3000;
@@ -272,16 +262,16 @@ const filterCenters = variant === 'page' ? centers : [];
 
   /** 카드 아래 칸: 신청 상태 · 마감일 · 오른쪽 [참석 예약] 또는 회색 알약 [마감] · [완료](지금 시각으로 판정) */
   const judge = (li: HTMLElement, e: EventRow) => {
-    const state = eventState(e, Date.now());
+    const state = late.eventState(e, Date.now());
     const text = li.querySelector<HTMLElement>('[data-card="state"]');
     if (text) {
-      text.textContent = cardEventText(e, state);
+      text.textContent = late.cardEventText(e, state);
       text.dataset.state = state;
     }
     const btn = li.querySelector<HTMLAnchorElement>('[data-card="reserve"]');
     if (btn) {
       btn.hidden = state !== 'open';
-      btn.href = eventReserveHref(e);
+      btn.href = late.eventReserveHref(e);
       btn.setAttribute('aria-label', `${e.title} 참석 예약`);
     }
     const done = li.querySelector<HTMLElement>('[data-card="done"]');
@@ -296,7 +286,7 @@ const filterCenters = variant === 'page' ? centers : [];
   const thumb = (li: HTMLElement, name: EventThumbName) => {
     const pic = li.querySelector<HTMLElement>('[data-card="thumb"]');
     if (!pic) return;
-    const f = eventThumbFiles(name);
+    const f = late.eventThumbFiles(name);
     pic.dataset.thumb = name;
     pic.querySelector('source')?.setAttribute('srcset', f.avif);
     pic.querySelector('img')?.setAttribute('src', f.webp);
@@ -367,20 +357,20 @@ const filterCenters = variant === 'page' ? centers : [];
 
       /** 일정 카드 한 장(목록 · 다른 센터 일정이 같이 씀) */
       const card = (e: EventRow, name: EventThumbName): HTMLElement => {
-        const owner = eventOwnerLabel(e.center_id, names);
-        const target = eventTargetText(e);
+        const owner = late.eventOwnerLabel(e.center_id, names);
+        const target = late.eventTargetText(e);
         const item = fillTemplate(tpl('item'), {
-          kind: EVENT_KIND_LABEL[e.kind],
-          enrolledBadge: e.enrolled_only ? ENROLLED_BADGE : null,
-          meta: `${owner} · ${formatEventDate(e.event_at, e.ends_at)}`,
+          kind: late.EVENT_KIND_LABEL[e.kind],
+          enrolledBadge: e.enrolled_only ? late.ENROLLED_BADGE : null,
+          meta: `${owner} · ${late.formatEventDate(e.event_at, e.ends_at)}`,
           title: e.title,
           target: target ? `대상: ${target}` : null,
-          enrolledNote: e.enrolled_only ? enrolledNoticeText(e.kind) : null,
+          enrolledNote: e.enrolled_only ? late.enrolledNoticeText(e.kind) : null,
           // 장소가 주체(센터 이름)와 같으면 두 번 적지 않는다(events-pick.ts cardPlace)
           // 장소 줄은 통합 메인 · /events/ 카드 모두(화면 통일 2026-12-19 B-2 — 전에는 /events/ 만)
-          place: cardPlace(e.location, owner),
+          place: late.cardPlace(e.location, owner),
         });
-        item.querySelector<HTMLAnchorElement>('a')!.href = eventHref(e.id, built);
+        item.querySelector<HTMLAnchorElement>('a')!.href = late.eventHref(e.id, built);
         const li = item.querySelector<HTMLElement>('li')!;
         li.dataset.center = e.center_id ?? '';
         thumb(li, name);
@@ -389,10 +379,13 @@ const filterCenters = variant === 'page' ? centers : [];
       };
 
       const draw = async () => {
+        // 조회 도구도 같은 때 받기 시작한다(코드 → 조회 도구 차례로 기다리지 않게)
+        void lazySupabase();
+        late = await import('./events-late');
         // 감춘 센터의 일정은 뺀다(hub-data.ts eventShown). 통합 메인은 카드 모양(events-card.css)을 이때 넣는다(/events/ 는 페이지가 가져옴)
         // 다가오는 일정 먼저, 그 뒤 끝난 지 30일 안 일정(fetchListEvents → pickListEvents). 감춘 센터 일정을 빼고 나서 개수를 자른다
-        const [rows] = await Promise.all([fetchListEvents(), isPage ? null : cardCss()]);
-        const shown = rows.filter((e) => eventShown(e.center_id, names) && inCenter(e.center_id));
+        const [rows] = await Promise.all([late.fetchListEvents(), isPage ? null : cardCss()]);
+        const shown = rows.filter((e) => late.eventShown(e.center_id, names) && inCenter(e.center_id));
         const events = limit ? shown.slice(0, limit) : shown;
         // 통합 메인: 보일 일정(다가오는 · 최근 지난)이 없으면 칸을 감춘다(디자인 A). /events 는 안내 문구.
         if (!isPage) root.hidden = events.length === 0;
@@ -401,8 +394,8 @@ const filterCenters = variant === 'page' ? centers : [];
           if (emptyText) empty.querySelector('p')!.textContent = emptyText;
           if (center) {
             const now = Date.now();
-            const rest = rows.filter((e) => eventShown(e.center_id, names) && !inCenter(e.center_id) && eventState(e, now) === 'open');
-            const thumbs = eventThumbs(rest);
+            const rest = rows.filter((e) => late.eventShown(e.center_id, names) && !inCenter(e.center_id) && late.eventState(e, now) === 'open');
+            const thumbs = late.eventThumbs(rest);
             holder.replaceChildren(empty, ...others(rest.map((e, i) => card(e, thumbs[i]))));
             root.dataset.loaded = '1';
             return;
@@ -418,7 +411,7 @@ const filterCenters = variant === 'page' ? centers : [];
         }
         const list = fillTemplate(tpl('list'), {});
         const ul = list.querySelector('ul')!;
-        const thumbs = eventThumbs(events);
+        const thumbs = late.eventThumbs(events);
         for (const [i, e] of events.entries()) ul.append(card(e, thumbs[i]));
         if (isList) holder.replaceChildren(...ul.children);
         else holder.replaceChildren(list);
