@@ -287,7 +287,6 @@ export async function aiOffWalkScenarios({ scenario, newPage, ref, base }) {
     const k = KINDS[code];
     await scenario(`AI 없이 끝까지 ${width}px ${k.label} · ${label[state]}: 자료 → [직접 쓰기] → 읽은 글자가 칸에 → ${k.owner ? '공개' : '확인 요청'}`, async () => {
       const page = await newPage(width);
-      page.setDefaultTimeout(state === 'late' ? 20_000 : 10_000);
       if (code === 'newsletter') await page.clock.setFixedTime(new Date('2026-12-07T09:00:00+09:00'));
       if (k.photos) await fakeFaces(page);
       const s = stateMock(state);
@@ -340,7 +339,6 @@ export async function aiOffWalkScenarios({ scenario, newPage, ref, base }) {
     for (const [state, reply, said] of [['하루 상한', () => LIMIT, /밤 12시가 지나면 다시 쓸 수 있습니다\. 지금은 직접 써 주세요/], ['서버 오류', () => BROKEN, /직접/]]) {
       await scenario(`AI 없이 끝까지 ${width}px 만들기 걸음 · ${state}: 까닭 · 할 일 → [직접 쓰기] → 적어 둔 글을 본문으로 옮겨 확인 요청`, async () => {
         const page = await newPage(width);
-        page.setDefaultTimeout(10_000);
         const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [], ai_limits: ON }, functions: { 'ai-write': reply } });
         const make = await classToMake(page);
         await make.locator('[data-action="ai-make"]').click();
@@ -356,7 +354,6 @@ export async function aiOffWalkScenarios({ scenario, newPage, ref, base }) {
 
     await scenario(`AI 없이 끝까지 ${width}px 만들기 걸음 · 응답이 늦음: [기다리지 않고 직접 쓰기] → 쓰는 사이 응답이 와도 쓰던 본문 그대로 → 확인 요청`, async () => {
       const page = await newPage(width);
-      page.setDefaultTimeout(10_000);
       let answer;
       const held = new Promise((resolve) => (answer = resolve));
       const log = await mock(page, ref, {
@@ -386,7 +383,6 @@ export async function aiOffWalkScenarios({ scenario, newPage, ref, base }) {
 
   await scenario('AI 없이 끝까지 360px 자료로 만들기 · 읽는 중 [직접 쓰기]로 간 뒤 늦은 응답이 와도 글 만들기 화면 · 고친 본문 그대로', async () => {
     const page = await newPage(360);
-    page.setDefaultTimeout(10_000);
     let answer;
     const held = new Promise((resolve) => (answer = resolve));
     const probe = extractFn(true);
@@ -402,7 +398,6 @@ export async function aiOffWalkScenarios({ scenario, newPage, ref, base }) {
   for (const [who, admin, button] of [['센터 관리자', MANAGER, '확인 요청'], ['총괄 관리자', OWNER, '공개']]) {
     await scenario(`AI 없이 끝까지 360px 수업 살펴보기 · 전체 꺼짐 · ${who}: 가리기를 거치지 않은 사진이 든 글은 [${button}]이 막힘`, async () => {
       const page = await newPage(360);
-      page.setDefaultTimeout(10_000);
       await fakeImages(page);
       const row = lookRow(9201, { body: '[가짜] 얼음이 녹는 모습을 지켜본 수업입니다.' }, { photo_checks: [] });
       const log = await mock(page, ref, { admin, tables: { posts: [row], post_sources: [], ai_limits: OFF } });
