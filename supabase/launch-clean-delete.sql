@@ -15,7 +15,7 @@
 --      예약은 시험 예약으로 확인한 것만 넣는다. 처음 값은 빈 칸이고, 묶인 예약이 남아 있으면 지우지 않고 멈춘다.
 --   2. v_expect_* 에 원장님께 알린 수를 손으로 적는다(붙여넣은 값이 잘렸는지 여기서 드러난다).
 --   3. v_mode 는 '연습' 그대로 Run → "연습 끝" 오류 글에 지우기 전 · 후 줄 수가 나온다. 모두 되돌려져 바뀐 것이 없다.
---   4. 수가 맞으면 v_mode 를 '지우기' 로 바꾸고 Run → 결과 표가 나온다. CSV 로 보관한다.
+--   4. 수가 맞으면 v_mode 를 정확히 '지우기' 로 바꾸고 Run(빈칸이 붙거나 다른 낱말이면 연습으로 돈다) → 결과 표가 나온다. CSV 로 보관한다.
 --
 -- 멈추는 때(한 거래라 아무것도 바뀌지 않는다): 적은 수와 다름 · 목록을 뽑은 뒤 글이 고쳐지거나 지워짐 · 묶인 예약이 남음 ·
 --   안내 글과 일정 가운데 하나만 적음 · 일정에 묶이지 않은 예약을 적음 · 지우지 않을 줄이 하나라도 바뀜(public 의 모든 표를 앞뒤로 견준다).
@@ -28,7 +28,7 @@ create temp table launch_clean_result ("표" text, "지우기 전" bigint, "지�
 do $clean$
 declare
   -- ===== 여기만 고친다 =====
-  v_mode            constant text  := '연습';        -- '연습'(모두 되돌림) 또는 '지우기'
+  v_mode            constant text  := '연습';        -- 정확히 '지우기' 일 때만 지운다. 그 밖의 값 · 빈 값 · null 은 모두 연습(되돌림)
   v_expect_posts    constant int   := null;          -- 지울 글 수
   v_expect_events   constant int   := null;          -- 지울 일정 수
   v_expect_bookings constant int   := null;          -- 지울 시험 예약 수(없으면 0)
@@ -47,9 +47,6 @@ declare
   v_row    text;
   t        text;
 begin
-  if v_mode not in ('연습', '지우기') then
-    raise exception 'v_mode 는 연습 또는 지우기 로 적습니다.';
-  end if;
   if v_expect_posts is null or v_expect_events is null or v_expect_bookings is null then
     raise exception '지울 수(v_expect_posts · v_expect_events · v_expect_bookings)를 적지 않아 멈췄습니다.';
   end if;
@@ -122,9 +119,10 @@ begin
     insert into launch_clean_result values (t, (v_state -> t ->> 'all')::bigint, (v_state -> t ->> 'all')::bigint - v_n, v_n);
   end loop;
 
-  if v_mode = '연습' then
+  -- is distinct from: null 도 '지우기' 가 아닌 값으로 친다(= · not in 은 null 이면 어느 쪽도 아니어서 그대로 지웠다)
+  if v_mode is distinct from '지우기' then
     select string_agg(format('%s %s → %s', "표", "지우기 전", "지운 뒤"), E'\n' order by "지운 수" desc, "표") into v_txt from launch_clean_result;
-    raise exception E'연습 끝 — 모두 되돌렸습니다. 바뀐 것은 없습니다.\n%', v_txt;
+    raise exception E'연습 끝 — 모두 되돌렸습니다. 바뀐 것은 없습니다(v_mode: %).\n%', coalesce(quote_literal(v_mode), 'null'), v_txt;
   end if;
 end
 $clean$;
