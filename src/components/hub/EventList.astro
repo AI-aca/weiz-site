@@ -504,8 +504,8 @@ const filterCenters = variant === 'page' ? centers : [];
   .events__filter ul {
     display: flex;
     gap: 8px;
-    margin-bottom: 24px;
-    padding-bottom: 4px;
+    margin: -4px -4px 24px;
+    padding: 4px; /* 넘김 줄이 알약의 초점 테두리를 자르지 않게(ui-a11y). 당긴 만큼 채워 알약 자리는 그대로 */
     overflow-x: auto;
     list-style: none;
     scrollbar-width: none;
