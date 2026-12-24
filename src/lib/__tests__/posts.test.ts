@@ -1079,7 +1079,7 @@ test('설명회 대상 학년 범위 묶기 · 재원생 안내 · 학년 불일
   assert.ok(html.includes('<dt>대상</dt><dd>초5~중1 학부모</dd>'), html);
 });
 
-test('안내 글 그리기: 일정 상자 맨 위 · 다루는 내용 · 아래 예약 상자/일정 링크 · 정원 없음 · 틀린 다루는 내용은 그 목록만 뺀다', async () => {
+test('안내 글 그리기: 일정 상자 맨 위 · 다루는 내용 · 신청 중이면 예약은 상자에만, 끝나면 아래 일정 링크 · 정원 없음 · 틀린 다루는 내용은 그 목록만 뺀다', async () => {
   const { postBlocks, postToHtml, validateEventNotice, templateTexts, categoryLabel } = await import('../post-template.ts');
   const { toPostEvent } = await import('../post-event.ts');
   const event = toPostEvent(EV);
@@ -1089,7 +1089,8 @@ test('안내 글 그리기: 일정 상자 맨 위 · 다루는 내용 · 아래 
   assert.match(open.body, /^<section class="post-ev post-ev--open" data-ev="box" aria-label="간담회 안내">/);
   assert.ok(open.body.includes('<h2>다루는 내용</h2>'));
   assert.ok(open.body.includes('&lt;둘&gt;'));
-  assert.match(open.body, /<div class="post-cta-box" data-ev="end">[\s\S]*참석 예약[\s\S]*<\/div>$/);
+  assert.equal(open.body.split('참석 예약</a>').length - 1, 1, '[참석 예약]은 일정 상자에만 한 번');
+  assert.ok(!open.body.includes('data-ev="end"') && !open.body.includes('post-cta-box'), open.body);
   assert.ok(!/정원|20/.test(open.body.replace(/2027|aaaaaaaa-0000-4000-8000-000000000001/g, '')), '정원 숫자 없음');
   const past = postToHtml(post, { reserveHref: '/reserve/', now: Date.parse('2027-06-01T00:00:00Z') });
   // 끝 링크는 일정의 센터가 아니라 그리는 화면으로 고른다: 센터 화면(evCenter)이면 통합 일정이라도 그 센터 공지사항, 통합 화면이면 전체 일정표(원장님 결정 2026-12-24)
@@ -1114,7 +1115,7 @@ test('안내 글 그리기: 일정 상자 맨 위 · 다루는 내용 · 아래 
   assert.equal(validateEventNotice({ topics: ['  '] }).ok, false);
   assert.equal(validateEventNotice({ topics: [3] }).ok, false);
   const bad = postBlocks({ ...post, template_data: { topics: 'x' } }, { reserveHref: '/reserve/', now: 0 });
-  assert.deepEqual(bad.blocks.map((b) => b.t), ['event', 'p', 'event'], '틀린 다루는 내용은 목록만 뺀다');
+  assert.deepEqual(bad.blocks.map((b) => b.t), ['event', 'p'], '틀린 다루는 내용은 목록만 뺀다');
   assert.deepEqual(templateTexts(post), [{ label: '다루는 내용', text: '[가짜] 하나\n[가짜] <둘>' }]);
   assert.equal(categoryLabel({ category: null, template: 'event_notice' }), '설명회·간담회·행사');
 });
@@ -1127,7 +1128,7 @@ test('일정 상자 글자(글 전용 작은 글꼴, 채점 stage5 재작업 0):
   const all = `${g.text} ${g.medium} ${g.bold}`;
   // 세 상태로 그린 상자 · 아래 칸의 글자는 모두 어느 한 굵기에 든다
   for (const state of ['open', 'closed', 'past'] as const) {
-    const visible = `${evHtml(eventBoxNode(e, state))}${evHtml(eventEndNode(e, state))}`.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ');
+    const visible = `${evHtml(eventBoxNode(e, state))}${((end) => (end ? evHtml(end) : ''))(eventEndNode(state))}`.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ');
     for (const ch of visible.replace(/\s/g, '')) assert.ok(all.includes(ch), `${state}: ${ch} 가 글꼴 글자에 없음`);
   }
   for (const ch of `${EVENT_GONE_STATE}${EVENT_GONE_NOTE}`.replace(/\s/g, '')) assert.ok(all.includes(ch), `공개 끝남: ${ch}`);
@@ -2129,11 +2130,10 @@ test('접는 명단: 빌드 HTML 과 브라우저 DOM 이 같은 마크업, 글�
 
 test('방문자 고정 안내 문구: 공지 갈래 말투(부드러운 합니다체)로 막힘 · 반말 · 되풀이 없음(docs/19 0-3)', async () => {
   const { toneCheck } = await import('../tone.ts');
-  const { RESERVE_TEXT, EVENT_GONE_NOTE, eventNoteText, gradeMismatchNotice } = await import('../post-event.ts');
+  const { EVENT_GONE_NOTE, eventNoteText, gradeMismatchNotice } = await import('../post-event.ts');
   const { RESERVE_CTA } = await import('../post-template.ts');
   const { ADM_TEXT } = await import('../post-admission.ts');
   const texts = [
-    RESERVE_TEXT,
     EVENT_GONE_NOTE,
     RESERVE_CTA.text,
     ADM_TEXT.change.replace(/^※ /, ''),
@@ -2147,6 +2147,5 @@ test('방문자 고정 안내 문구: 공지 갈래 말투(부드러운 합니�
     // 기계적으로 읽히던 꼴: 명령만 하는 "~해 주세요." 맺음 · "그래도" 덧붙임 · 짧은 사실 문장 "~확인합니다."
     assert.ok(!/그래도 예약|수준을 확인합니다|신청해 주세요\./.test(t), t);
   }
-  assert.match(RESERVE_TEXT, /주시면 좋습니다/);
   assert.match(ADM_TEXT.change, /바뀔 수 있으니, /);
 });

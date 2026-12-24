@@ -639,6 +639,35 @@ test('글 · 일정에 딸린 예약은 주소로 바로 연 화면에서도 창
   }
 });
 
+test('신청 받는 안내 글에는 [참석 예약]이 일정 상자에 한 번만 — 글 화면 · 바로 보기 창 · 조회 뒤 다시 그려도 (360 · 1280)', async () => {
+  for (const width of [360, 1280]) {
+    for (const [at, open] of [['/songdo/notices/231/', false], [`/events/${EV_OPEN}/`, false], ['/songdo/notices/', true]]) {
+      const { page, context, errors } = await newPage(width);
+      await page.goto(`${BASE}${at}`);
+      if (open) await page.locator('[data-list] a[href="/songdo/notices/231/"]').first().click();
+      const article = page.locator(`${open ? 'dialog.pmodal[open]' : 'main'} article[data-ev-ready="1"]`);
+      await article.waitFor();
+      const hits = await article.locator('a[href*="type=event"]').evaluateAll((els) => els.map((a) => a.className));
+      assert.deepEqual(hits, ['post-ev__btn'], `${width} ${at}`);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  }
+});
+
+test('일정이 아닌 글 카드에는 숨은 [참석 예약] 링크도 없다 — 빌드 HTML · 최신 조회로 다시 그린 뒤 (360)', async () => {
+  for (const at of ['/songdo/', '/songdo/notices/', '/songdo/stories/', '/admission/', '/']) {
+    const { page, context } = await newPage(360);
+    await page.goto(`${BASE}${at}`);
+    const bad = () => page.locator('li.pcard:not([data-ev]) a[href^="/reserve/"]').count();
+    assert.equal(await bad(), 0, `${at} 처음`);
+    await settled(page);
+    assert.equal(await bad(), 0, `${at} 조회 뒤`);
+    if (at === '/songdo/notices/') assert.ok(await page.locator('li.pcard[data-ev] a[href^="/reserve/"]').count(), '일정 카드에는 있음');
+    await context.close();
+  }
+});
+
 test('첫 장면 일정의 [참석 예약]도 같은 창 — 센터 첫 화면이면 그 센터(통합 일정이어도), 통합 첫 화면이면 일정의 센터 · 닫으면 보던 첫 화면 (360 · 1280)', async () => {
   for (const width of [360, 1280]) {
     for (const [at, center] of [['/songdo/', 'songdo'], ['/sanbon/', 'sanbon'], ['/', null]]) {

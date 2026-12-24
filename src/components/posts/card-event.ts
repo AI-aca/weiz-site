@@ -17,16 +17,17 @@ export function cardEventText(e: PostEvent, state: EventState): string {
  */
 export const cardEventLong = (text: string): boolean => /\d년 /.test(text);
 
-/** 카드 아래 칸 그리기. event 가 없으면(일정 없음 · 공개 끝남) 칸을 감춘다. */
+/** 카드 아래 칸 그리기. event 가 없으면(일정 없음 · 공개 끝남) 칸을 뺀다. */
 export function applyCardEvent(li: HTMLElement, event: PostEvent | null, now = Date.now()): void {
   const box = li.querySelector<HTMLElement>('[data-slot="ev"]');
   if (!box) return;
   li.classList.toggle('pcard--ev', Boolean(event));
-  box.hidden = !event;
   if (!event) {
     li.removeAttribute('data-ev');
+    box.remove();
     return;
   }
+  box.hidden = false;
   li.dataset.ev = JSON.stringify(event);
   // 날짜 자리는 올린 날이 아니라 행사 날짜(목록에서 언제 하는지 바로 보이게 — 올린 날은 글 화면에)
   const day = li.querySelector<HTMLElement>('[data-slot="date"]');

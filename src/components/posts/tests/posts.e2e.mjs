@@ -1824,7 +1824,7 @@ async function evMetrics(page) {
       endHref: end?.querySelector('a')?.getAttribute('href') ?? null,
       endText: end?.textContent ?? null,
       first: body.firstElementChild === box,
-      last: body.lastElementChild === end,
+      last: !end || body.lastElementChild === end,
       h2: [...body.querySelectorAll('h2')].map((h) => h.textContent),
       topics: [...body.querySelectorAll('ul li')].map((li) => li.textContent),
       ended: !document.querySelector('[data-f="ended"]').hidden,
@@ -1846,7 +1846,7 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
       // 분류 자리는 짝 일정 종류로 정한 공지 종류(원장님 결정 2026-12-14 · 2026-12-17 합침): 231 간담회 · 232 · 234 설명회 → 설명회 및 간담회, 233 행사
       assert.equal(m.category, { 231: '설명회 및 간담회', 232: '설명회 및 간담회', 233: '행사', 234: '설명회 및 간담회' }[no]);
       assert.equal(m.first, true, '일정 상자는 본문 맨 위');
-      assert.equal(m.last, true, '예약 상자 · 일정 링크는 본문 맨 아래');
+      assert.equal(m.last, true, '일정 링크는 본문 맨 아래');
       assert.equal(m.ctaHidden, true, '아래 기본 진단 테스트 예약 한 줄은 숨김');
       assert.ok(!/정원|20가정|20명|남은 자리/.test(m.text), `${no}: 정원 · 남은 자리가 화면에 없음`);
       if (no === 231) {
@@ -1858,7 +1858,7 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
         assert.match(m.facts[0], /^일시=2099년\s5월\s15일\u2060\([월화수목금토일]\) 10:30\u2060–\u206012:00$/);
         assert.equal(m.btnHref, `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
         assert.ok(m.btnHeight >= 44, '터치 44px');
-        assert.equal(m.endHref, `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
+        assert.equal(m.endHref, null, '신청 중이면 아래 칸 없음 — [참석 예약]은 일정 상자에만');
         assert.deepEqual(m.h2, ['다루는 내용']);
         assert.deepEqual(m.topics, ['[가짜] 중등 평가 방식과 준비 순서', '[가짜] 학년별 수업 흐름', '[가짜] <가정>에서 함께 볼 학습 기록']);
         assert.equal(m.ended, false);
@@ -2141,7 +2141,7 @@ test('설명회 상세(/events/{id}/): 어느 센터 일정인지 · 일정 상�
   assert.equal(await a.page.getByText('안내 글 보기').count(), 0);
   assert.match(m.stateText, /^신청\s받는\s중\s·\s2099년\s5월\s13일\u2060\([월화수목금토일]\)\s마감$/);
   assert.equal(m.btnHref, `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
-  assert.equal(m.endHref, m.btnHref, '글 끝에도 [참석 예약](긴 글에서 다시 찾기 쉽게)');
+  assert.equal(m.endHref, null, '[참석 예약]은 일정 상자에만 한 번(2026-12-24)');
   assert.ok(!/정원|20명/.test(m.text));
   // 안내 글이 있는 설명회는 그 글 주소가 canonical(점검 M9). canonical 은 사이트 주소(PUBLIC_SITE_URL)가 있는 빌드에만 나온다
   const canonical = a.page.locator('link[rel="canonical"]');

@@ -981,7 +981,7 @@ export type CtaBlock = { t: 'cta'; title: string; text: string; label: string; h
 export type ClassesBlock = { t: 'classes'; table: Extract<Block, { t: 'table' }> };
 /** 틀 요소: 소식지(한눈에 · 달력 · 주차별 일정 · 소식 카드) — 마크업 나무 하나(post-newsletter.ts)를 두 출력이 같은 마크업으로 낸다. */
 export type NewsletterBlock = { t: 'newsletter'; node: NlNode };
-/** 틀 요소: 설명회·간담회 일정 상자 · 맨 아래 예약 상자/일정 링크(post-event.ts 마크업 나무) */
+/** 틀 요소: 설명회·간담회 일정 상자 · 맨 아래 일정 목록 링크(post-event.ts 마크업 나무) */
 export type EventBlock = { t: 'event'; node: EvNode };
 /** 틀 요소: 요점 상자(일반 공지 · 수업 살펴보기 · 우수 학습노트, post-facts.ts 마크업 나무) */
 export type FactsBlock = { t: 'facts'; node: FactsNode };
@@ -1102,7 +1102,7 @@ export function postBlocks(post: RenderInput, options: RenderOptions): Rendered 
 }
 
 /**
- * 설명회·간담회 안내 글: [일정 상자] + 본문 + [다루는 내용] + [예약 상자 또는 일정 목록 링크](시안 event-open · event-past).
+ * 설명회·간담회 안내 글: [일정 상자] + 본문 + [다루는 내용] + [마감 · 끝난 일정이면 일정 목록 링크](시안 event-open · event-past).
  * 일정이 없으면(못 읽음) 일정 상자 · 아래 칸 없이 본문과 다루는 내용만(아래 기본 예약 한 줄이 보인다). 다루는 내용 자료가 틀리면 그 목록만 뺀다.
  */
 function eventBlocks(body: Block[], post: RenderInput, options: RenderOptions): { blocks: PostBlock[]; cta: boolean } {
@@ -1113,8 +1113,9 @@ function eventBlocks(body: Block[], post: RenderInput, options: RenderOptions): 
   const e = post.event;
   if (!e) return { blocks: [...body, ...list], cta: false };
   const state = eventState(e, options.now ?? Date.now());
+  const end = eventEndNode(state, options.evCenter ?? null);
   return {
-    blocks: [{ t: 'event', node: eventBoxNode(e, state, false, options.evCenter ?? null) }, ...body, ...list, { t: 'event', node: eventEndNode(e, state, options.evCenter ?? null) }],
+    blocks: [{ t: 'event', node: eventBoxNode(e, state, false, options.evCenter ?? null) }, ...body, ...list, ...(end ? [{ t: 'event' as const, node: end }] : [])],
     cta: true,
   };
 }
