@@ -68,7 +68,7 @@ export const looksName = (cell: string): boolean => {
 const isContactValue = (cell: string): boolean => /@/.test(cell) || (/^[\d\s()+.~-]+$/.test(cell) && (cell.match(/\d/g)?.length ?? 0) >= 7);
 /** 이름 머리 옆에 올 수 있는 값이 아니라 틀림없는 수(명 수 등) */
 const isSmallCount = (cell: string): boolean => /^\d{1,3}\s?명?$/.test(cell.trim());
-const STAFF_HEAD = /강사|담임|담당|선생|교사|원장|실장/;
+const STAFF_HEAD = /강사|담임|담당|선생|교사/;
 
 export interface PeopleCut {
   /** 뺀 머리 칸 이름(화면 알림) */
