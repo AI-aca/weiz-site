@@ -55,18 +55,18 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
 <PostModal />
 
 <script>
-  import { fetchPostPage } from '../../lib/posts-data';
   import { readBuilt } from '../posts/built';
-  import { whenNear } from './hub-data';
+  import { lazySupabase, whenNear } from '../../lib/lazy-data';
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-hub-admission]')) {
     const limit = Number(root.dataset.limit ?? 4);
     const built = readBuilt(root);
     const list = root.querySelector<HTMLElement>('[data-list]')!;
     const refresh = async () => {
-      // 카드 채우기(사진 표 · 표 미리보기 · 주제 낱말)는 칸이 가까워질 때 조회와 함께 받는다 — 첫 화면 JS 예산(posts/built.ts 주석)
+      // 조회 코드 · 카드 채우기(사진 표 · 표 미리보기 · 주제 낱말)는 칸이 가까워질 때 조회 도구와 함께 받는다 — 첫 화면 JS 예산(posts/built.ts 주석)
+      void lazySupabase();
       const [loaded, { fillCard, showEmpty }] = await Promise.all([
-        fetchPostPage({ type: 'admission', centerId: null }, 0, limit),
+        import('../../lib/posts-data').then((m) => m.fetchPostPage({ type: 'admission', centerId: null }, 0, limit)),
         import('../posts/client'),
       ]);
       if (!loaded.ok) {

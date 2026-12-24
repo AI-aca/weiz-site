@@ -34,28 +34,35 @@ interface Props {
   /** hub: 빌드 때 보일 일정(다가오는 일정 · 끝난 지 30일 안 일정)이 있었는지. 없으면 칸을 감춘 채 그린다(디자인 A: 자료 0건 칸은 감춤). */
   upcoming?: boolean;
   /**
-   * hub: 빌드 때 보일 일정 수(감춘 센터 일정 뺌, 최대 3). 1 이상이면 자리 상자를 이 수만큼 카드 한 장 크기(화면 폭별 높이 — 아래 .events__skel--card)로 잡는다.
-   * 252px 상자 하나를 카드 3장(360 에서 685px)으로 바꾸던 밀림(CLS 360 0.227 · 1280 0.044, PR #241 채점 참고 2)을 없애려고.
+   * hub: 빌드 때 보일 일정(감춘 센터 일정 뺌, 최대 3). 자리 상자를 이 일정마다 하나씩, 그 카드와 같은 높이로 잡는다(아래 .events__size).
+   * 252px 상자 하나를 카드 3장으로 바꾸던 밀림(CLS 360 0.227 · 1280 0.044, PR #241 채점 참고 2)을 없애려고.
    */
-  count?: number;
-  /** 통합 메인: 빌드 때 보일 카드 가운데 장소 줄이 있는 카드가 있는지(자리 상자 높이에 장소 한 줄 4 + 24px 를 더함) */
-  place?: boolean;
+  soon?: readonly EventRow[];
   /** 빌드 때 고른 목록 일정(events-build.ts getListedEvents 차례). 주면 스켈레톤 대신 목록 · 안내 문구를 먼저 그린다 */
   initial?: readonly EventRow[];
 }
 
-const { variant, centers, builtIds, upcoming = true, count = 0, place = false, initial } = Astro.props;
+const { variant, centers, builtIds, upcoming = true, soon = [], initial } = Astro.props;
 const builtSet = new Set(builtIds);
 const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 const limit = variant === 'hub' ? 3 : 0;
 const now = Date.now();
 const thumbs = initial ? eventThumbs(initial) : [];
-/** 통합 메인 자리 상자 수: 빌드 때 보일 일정 수만큼 카드 크기(0 이면 — 칸을 감춘 채 그림 — 예전처럼 252px 상자 하나) */
-const skelCards = variant === 'hub' ? Math.min(Math.max(0, count), limit) : 0;
-/** 767 까지 카드 한 장 높이(events-card.css: 위 칸 안쪽 16 × 2 + 글 칸 128 + 테두리 1 · 아래 칸 62 — 제목 길이와 상관없이 같음). 넓은 폭은 아래 <style> */
-const SKEL_CARD_H = 223;
-/** 카드 장소 한 줄(틈 4 + 줄 24, events-card.css .events__place) */
-const PLACE_LINE_H = 28;
+/** 통합 메인 자리 상자: 빌드 때 보일 일정마다 그 카드와 같은 높이(없으면 — 칸을 감춘 채 그림 — 252px 상자 하나).
+ *  줄 수가 폭마다 다른 글(일시 · 제목 · 대상)은 보이지 않게 넣어 브라우저가 재고, 늘 한 줄인 것은 top 에 더한다(events-card.css:
+ *  테두리 1 + 안쪽 16 + 종류 24, 재원생 안내 4 + 20, 장소 4 + 24) */
+const skels = (variant === 'hub' ? soon.slice(0, limit) : []).map((e) => {
+  const owner = eventOwnerLabel(e.center_id, names);
+  const target = eventTargetText(e);
+  const note = e.target?.trim() ?? '';
+  return {
+    top: 41 + (e.enrolled_only ? 24 : 0) + (cardPlace(e.location, owner) ? 28 : 0),
+    meta: `${owner} · ${formatEventDate(e.event_at, e.ends_at)}`,
+    title: e.title,
+    // 우리 글자("대상: 초5~중1 ")와 관리자가 적은 글자(note)를 나눈다 — 드문 글자 자리 표시(data-db-text)는 뒤에만
+    target: target ? { head: `대상: ${note && target.endsWith(note) ? target.slice(0, -note.length) : target}`, note: note && target.endsWith(note) ? note : '' } : null,
+  };
+});
 /** 오른쪽 회색 알약 글자: 신청 마감 = 마감, 끝난 일정 = 완료 */
 const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
 /** 센터별 골라 보기 단추(/events/ 만) */
@@ -115,10 +122,20 @@ const filterCenters = variant === 'page' ? centers : [];
   {
     variant === 'hub' && (
       <ul class="events__list" data-holder data-motion="stagger-list">
-        {skelCards > 0 ? (
-          Array.from({ length: skelCards }, (_, i) => (
-            <li class:list={['events__skel', 'events__skel--card', place && 'events__skel--place']}>
-              <SkeletonBlock height={SKEL_CARD_H + (place ? PLACE_LINE_H : 0)} label={i === 0 ? `${EVENTS_LIST_TITLE}을 불러오는 중` : undefined} />
+        {skels.length > 0 ? (
+          skels.map((s, i) => (
+            <li class="events__skel events__skel--card">
+              <SkeletonBlock height={167} label={i === 0 ? `${EVENTS_LIST_TITLE}을 불러오는 중` : undefined} />
+              <div class="events__size" style={`padding-top: ${s.top}px`} aria-hidden="true">
+                <p data-db-text>{s.meta}</p>
+                <p data-db-text>{s.title}</p>
+                {s.target && (
+                  <p>
+                    {s.target.head}
+                    {s.target.note && <span data-db-text>{s.target.note}</span>}
+                  </p>
+                )}
+              </div>
             </li>
           ))
         ) : (
@@ -240,24 +257,14 @@ const filterCenters = variant === 'page' ? centers : [];
 <PostModal />
 
 <script>
-  import {
-    cardPlace,
-    eventHref,
-    eventOwnerLabel,
-    eventShown,
-    eventThumbFiles,
-    eventThumbs,
-    fetchListEvents,
-    fillTemplate,
-    formatEventDate,
-    whenNear,
-    type EventRow,
-    type EventThumbName,
-  } from './hub-data';
-  import { LAZY_DEADLINE_MS, afterFirstScreen } from '../../lib/lazy-data';
-  import { ENROLLED_BADGE, EVENTS_LIST_TITLE, EVENT_KIND_LABEL, enrolledNoticeText, eventReserveHref, eventState, eventTargetText } from '../../lib/post-event';
-  import { cardEventText } from '../posts/card-event';
+  import type { EventRow, EventThumbName } from './hub-data';
+  import { fillTemplate } from './fill-template';
+  import { LAZY_DEADLINE_MS, afterFirstScreen, lazySupabase, whenNear } from '../../lib/lazy-data';
+  import { EVENTS_LIST_TITLE } from '../../lib/post-event';
   import { revealChip } from '../../lib/chip-row';
+
+  /** 조회 · 카드 채우기 코드: 칸이 가까워질 때 조회와 함께 받는다(첫 화면 JS 예산). draw 가 받은 뒤에만 쓴다 */
+  let late: typeof import('./events-late');
 
   /** 자리 상자 기다림 글(겹침 점검 5번): 조회가 이만큼 지나도 안 끝나면 보인다 */
   const WAIT_MS = 3000;
@@ -276,16 +283,16 @@ const filterCenters = variant === 'page' ? centers : [];
 
   /** 카드 아래 칸: 신청 상태 · 마감일 · 오른쪽 [참석 예약] 또는 회색 알약 [마감] · [완료](지금 시각으로 판정) */
   const judge = (li: HTMLElement, e: EventRow) => {
-    const state = eventState(e, Date.now());
+    const state = late.eventState(e, Date.now());
     const text = li.querySelector<HTMLElement>('[data-card="state"]');
     if (text) {
-      text.textContent = cardEventText(e, state);
+      text.textContent = late.cardEventText(e, state);
       text.dataset.state = state;
     }
     const btn = li.querySelector<HTMLAnchorElement>('[data-card="reserve"]');
     if (btn) {
       btn.hidden = state !== 'open';
-      btn.href = eventReserveHref(e);
+      btn.href = late.eventReserveHref(e);
       btn.setAttribute('aria-label', `${e.title} 참석 예약`);
     }
     const done = li.querySelector<HTMLElement>('[data-card="done"]');
@@ -300,7 +307,7 @@ const filterCenters = variant === 'page' ? centers : [];
   const thumb = (li: HTMLElement, name: EventThumbName) => {
     const pic = li.querySelector<HTMLElement>('[data-card="thumb"]');
     if (!pic) return;
-    const f = eventThumbFiles(name);
+    const f = late.eventThumbFiles(name);
     pic.dataset.thumb = name;
     pic.querySelector('source')?.setAttribute('srcset', f.avif);
     pic.querySelector('img')?.setAttribute('src', f.webp);
@@ -366,20 +373,20 @@ const filterCenters = variant === 'page' ? centers : [];
 
       /** 일정 카드 한 장(목록 · 다른 센터 일정이 같이 씀) */
       const card = (e: EventRow, name: EventThumbName): HTMLElement => {
-        const owner = eventOwnerLabel(e.center_id, names);
-        const target = eventTargetText(e);
+        const owner = late.eventOwnerLabel(e.center_id, names);
+        const target = late.eventTargetText(e);
         const item = fillTemplate(tpl('item'), {
-          kind: EVENT_KIND_LABEL[e.kind],
-          enrolledBadge: e.enrolled_only ? ENROLLED_BADGE : null,
-          meta: `${owner} · ${formatEventDate(e.event_at, e.ends_at)}`,
+          kind: late.EVENT_KIND_LABEL[e.kind],
+          enrolledBadge: e.enrolled_only ? late.ENROLLED_BADGE : null,
+          meta: `${owner} · ${late.formatEventDate(e.event_at, e.ends_at)}`,
           title: e.title,
           target: target ? `대상: ${target}` : null,
-          enrolledNote: e.enrolled_only ? enrolledNoticeText(e.kind) : null,
+          enrolledNote: e.enrolled_only ? late.enrolledNoticeText(e.kind) : null,
           // 장소가 주체(센터 이름)와 같으면 두 번 적지 않는다(events-pick.ts cardPlace)
           // 장소 줄은 통합 메인 · /events/ 카드 모두(화면 통일 2026-12-19 B-2 — 전에는 /events/ 만)
-          place: cardPlace(e.location, owner),
+          place: late.cardPlace(e.location, owner),
         });
-        item.querySelector<HTMLAnchorElement>('a')!.href = eventHref(e.id, built);
+        item.querySelector<HTMLAnchorElement>('a')!.href = late.eventHref(e.id, built);
         const li = item.querySelector<HTMLElement>('li')!;
         li.dataset.center = e.center_id ?? '';
         thumb(li, name);
@@ -388,10 +395,13 @@ const filterCenters = variant === 'page' ? centers : [];
       };
 
       const draw = async () => {
+        // 조회 도구도 같은 때 받기 시작한다(코드 → 조회 도구 차례로 기다리지 않게)
+        void lazySupabase();
+        late = await import('./events-late');
         // 감춘 센터의 일정은 뺀다(hub-data.ts eventShown). 통합 메인은 카드 모양(events-card.css)을 이때 넣는다(/events/ 는 페이지가 가져옴)
         // 다가오는 일정 먼저, 그 뒤 끝난 지 30일 안 일정(fetchListEvents → pickListEvents). 감춘 센터 일정을 빼고 나서 개수를 자른다
-        const [rows] = await Promise.all([fetchListEvents(), isPage ? null : cardCss()]);
-        const shown = rows.filter((e) => eventShown(e.center_id, names) && inCenter(e.center_id));
+        const [rows] = await Promise.all([late.fetchListEvents(), isPage ? null : cardCss()]);
+        const shown = rows.filter((e) => late.eventShown(e.center_id, names) && inCenter(e.center_id));
         const events = limit ? shown.slice(0, limit) : shown;
         // 통합 메인: 보일 일정(다가오는 · 최근 지난)이 없으면 칸을 감춘다(디자인 A). /events 는 안내 문구.
         if (!isPage) root.hidden = events.length === 0;
@@ -400,8 +410,8 @@ const filterCenters = variant === 'page' ? centers : [];
           if (emptyText) empty.querySelector('p')!.textContent = emptyText;
           if (center) {
             const now = Date.now();
-            const rest = rows.filter((e) => eventShown(e.center_id, names) && !inCenter(e.center_id) && eventState(e, now) === 'open');
-            const thumbs = eventThumbs(rest);
+            const rest = rows.filter((e) => late.eventShown(e.center_id, names) && !inCenter(e.center_id) && late.eventState(e, now) === 'open');
+            const thumbs = late.eventThumbs(rest);
             holder.replaceChildren(empty, ...others(rest.map((e, i) => card(e, thumbs[i]))));
             root.dataset.loaded = '1';
             return;
@@ -417,7 +427,7 @@ const filterCenters = variant === 'page' ? centers : [];
         }
         const list = fillTemplate(tpl('list'), {});
         const ul = list.querySelector('ul')!;
-        const thumbs = eventThumbs(events);
+        const thumbs = late.eventThumbs(events);
         for (const [i, e] of events.entries()) ul.append(card(e, thumbs[i]));
         if (isList) holder.replaceChildren(...ul.children);
         else holder.replaceChildren(list);
@@ -443,6 +453,7 @@ const filterCenters = variant === 'page' ? centers : [];
             li.classList.remove('events__skel--card');
             box.style.setProperty('--skeleton-h', `${h}px`);
             box.style.height = `${h}px`;
+            li.replaceChildren(box); // 높이를 재던 숨은 글(.events__size)은 치운다
             holder.replaceChildren(li);
           }
         }
@@ -549,31 +560,57 @@ const filterCenters = variant === 'page' ? centers : [];
     grid-column: 1 / -1;
   }
 
-  /* 빌드 때 일정이 있던 통합 메인: 자리 상자를 카드 한 장씩(격자 한 칸) — 768 이상 2칸에서도 카드와 같은 자리 */
+  /* 빌드 때 일정이 있던 통합 메인: 자리 상자를 카드 한 장씩(격자 한 칸) — 768 이상 2칸에서도 카드와 같은 자리.
+     상자와 보이지 않는 글(.events__size)을 겹쳐, 상자가 그 글로 잰 카드 높이만큼 늘어난다 */
   .events__skel--card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-column: auto;
   }
 
-  /* 넓은 폭 카드 한 장 높이(events-card.css, 2026-12-18 실측): 768~1023 은 제목 · 일시 줄 수에 따라 175~197px 이라 가운데 값,
-     1024 이상은 글 칸 112 + 안쪽 32 + 테두리 1 · 아래 칸 62 = 207px. 767 까지는 SKEL_CARD_H(223px) */
-  @media (min-width: 768px) {
-    .events__skel--card :global([data-skeleton]) {
-      height: 186px;
-    }
-
-    /* 장소 한 줄(4 + 24)을 더한 카드 — PLACE_LINE_H */
-    .events__skel--place :global([data-skeleton]) {
-      height: 214px;
-    }
+  .events__skel--card > :global(*) {
+    grid-area: 1 / 1;
   }
 
-  @media (min-width: 1024px) {
-    .events__skel--card :global([data-skeleton]) {
-      height: 207px;
-    }
+  .events__skel--card > :global([data-skeleton]) {
+    height: auto;
+  }
 
-    .events__skel--place :global([data-skeleton]) {
-      height: 235px;
+  /* 카드(events-card.css)와 같은 폭 · 글자 · 여백: 왼쪽 테두리 1 + 안쪽 18 + 사진 72 + 틈 14, 아래 안쪽 16 + 아래 칸 62. 가장 낮은 높이는 사진 72px 카드 */
+  .events__size {
+    min-height: 167px;
+    padding: 0 19px 78px 105px;
+    font-size: 13px;
+    line-height: 20px;
+    visibility: hidden;
+  }
+
+  .events__size p {
+    display: -webkit-box;
+    overflow: hidden;
+    margin-top: 4px;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .events__size p:first-child {
+    font-weight: 700;
+    line-height: 22px;
+  }
+
+  .events__size p:nth-child(2) {
+    font-family: var(--f-display);
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 26px;
+  }
+
+  /* 1024 부터 카드 사진은 112px */
+  @media (min-width: 1024px) {
+    .events__size {
+      min-height: 207px;
+      padding-left: 149px;
     }
   }
 

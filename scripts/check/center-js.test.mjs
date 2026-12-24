@@ -18,22 +18,30 @@ const DIST = path.join(ROOT, 'dist');
 const CENTERS = ['songdo', 'cheongna', 'baegot', 'gimpo'];
 /** 예산보다 이만큼 적어야 한다 */
 const HEADROOM = 1024;
+/** 통합 메인은 3KB 이상 남긴다: 실적 · 일정 · 글 조회와 카드 채우기를 칸이 가까워질 때 받는다(hub/events-late.ts · hub-board.ts, 2026-12-25 — 전에는 23.8KB) */
+const HUB_HEADROOM = 3 * 1024;
 
 const NO_DIST = existsSync(path.join(DIST, 'index.html')) ? false : 'dist 없음(npm run build 뒤에 돈다)';
 
+const kb = (n) => `${(n / 1024).toFixed(2)}KB`;
+
+/** 그 페이지의 첫 화면 JS 가 예산보다 headroom 이상 적은지 */
+async function roomy(page, headroom) {
+  const js = await firstScreenJs(await readFile(path.join(DIST, page, 'index.html'), 'utf8'), page, async (u) => {
+    try {
+      return await readFile(path.join(DIST, u));
+    } catch {
+      return null;
+    }
+  });
+  assert.ok(js.total <= BUDGET.firstScreenJsGzip - headroom, `${page} 첫 화면 JS ${kb(js.total)} — 예산 ${kb(BUDGET.firstScreenJsGzip)} 에서 ${kb(headroom)} 이상 남아야 함`);
+}
+
 test(`센터 메인 첫 화면 JS 가 예산보다 ${HEADROOM / 1024}KB 이상 적다(카드 채우기는 칸이 가까워질 때)`, { skip: NO_DIST }, async () => {
   for (const id of CENTERS) {
-    const file = path.join(DIST, id, 'index.html');
-    if (!existsSync(file)) continue; // 감춘 센터는 페이지가 없다
-    const html = await readFile(file, 'utf8');
-    const js = await firstScreenJs(html, `/${id}/`, async (u) => {
-      try {
-        return await readFile(path.join(DIST, u));
-      } catch {
-        return null;
-      }
-    });
-    const kb = (n) => `${(n / 1024).toFixed(2)}KB`;
-    assert.ok(js.total <= BUDGET.firstScreenJsGzip - HEADROOM, `/${id}/ 첫 화면 JS ${kb(js.total)} — 예산 ${kb(BUDGET.firstScreenJsGzip)} 에서 ${kb(HEADROOM)} 이상 남아야 함`);
+    if (!existsSync(path.join(DIST, id, 'index.html'))) continue; // 감춘 센터는 페이지가 없다
+    await roomy(`/${id}/`, HEADROOM);
   }
 });
+
+test(`통합 메인 첫 화면 JS 가 예산보다 ${HUB_HEADROOM / 1024}KB 이상 적다(조회 · 카드 채우기는 칸이 가까워질 때)`, { skip: NO_DIST }, () => roomy('/', HUB_HEADROOM));

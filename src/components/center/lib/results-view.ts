@@ -18,6 +18,9 @@ export function centerBoard(load: ResultsLoad<ResultTotal[]>, centerId: string):
 /** 숫자판 칸 HTML — 통합 메인 숫자판과 같은 공용 함수(common/results-board.ts, 채점 #138 R1: 통합 꼴이 기준) */
 export { boardHtml, boardKey, shownBoardKey } from '../../common/results-board.ts';
 
+// 브라우저가 다시 조회할 때 쓰는 것을 한 조각으로 받는다(CenterResults.astro — 첫 화면 JS 예산)
+export { RESULTS_PREPARING, boardFitStyle, readResultTotals } from '../../../lib/results.ts';
+
 /** 그 센터 실적 전체 보기 주소 — 센터 머리 · 메뉴 안에서 그 센터 줄만 보인다(pages/[center]/results) */
 export function resultsHref(centerId: string): string {
   return `/${encodeURIComponent(centerId)}/results/`;

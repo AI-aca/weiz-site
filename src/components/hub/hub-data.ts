@@ -144,36 +144,9 @@ export function eventHref(id: string, builtIds: ReadonlySet<string>): string {
   return builtIds.has(id) ? `/events/${id}/` : `/events/?id=${encodeURIComponent(id)}`;
 }
 
-/** 두 좌표 사이 거리(km), 하버사인 공식. */
-export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const rad = (d: number) => (d * Math.PI) / 180;
-  const dLat = rad(lat2 - lat1);
-  const dLng = rad(lng2 - lng1);
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-/** 예: "약 2.3km", 1km 미만은 "약 800m". */
-export function distanceText(km: number): string {
-  if (km < 1) return `약 ${Math.max(100, Math.round((km * 1000) / 100) * 100)}m`;
-  return `약 ${km < 10 ? km.toFixed(1) : Math.round(km)}km`;
-}
+export { distanceText, haversineKm } from './distance';
 
 /** 구역이 가까이 오면(또는 지나가면) 첫 화면 뒤 한 번 실행 — 센터 메인과 같은 함수(src/lib/lazy-data.ts) */
 export { whenNear } from '../../lib/lazy-data';
 
-/** <template> 을 복제해 [data-f="이름"] 칸에 글자를 넣는다. 값이 null 이면 그 칸을 지운다. */
-export function fillTemplate(
-  template: HTMLTemplateElement,
-  fields: Record<string, string | null>,
-): DocumentFragment {
-  const frag = template.content.cloneNode(true) as DocumentFragment;
-  for (const [name, value] of Object.entries(fields)) {
-    for (const el of frag.querySelectorAll<HTMLElement>(`[data-f="${name}"]`)) {
-      if (value === null) el.remove();
-      else el.textContent = value;
-    }
-  }
-  return frag;
-}
-
+export { fillTemplate } from './fill-template';

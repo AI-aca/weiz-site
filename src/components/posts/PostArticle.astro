@@ -39,6 +39,8 @@ interface Props {
   next?: PostSummary | null;
   /** 통합 일정 화면(/events/{id}/)에서 어느 센터 일정인지 — 제목 위 알약 */
   owner?: string | null;
+  /** 그 센터 첫 화면 주소 — 통합 머리에는 센터 소개 · 위치로 가는 메뉴가 없어 알약이 그 길이다(PR 367 채점). 통합 일정은 없음 */
+  ownerHref?: string;
   /** 이 화면의 센터(마감 · 끝난 일정의 "다른 일정" 링크 — post-event.ts eventsListLink). 통합 일정 화면은 null */
   evCenter?: string | null;
   /** 통합 일정의 대체 주소(/events/view/?id=일정): 글 번호 대신 일정 id 로 안내 글을 찾는다. 공개 센터 이름표({ songdo: '송도센터' }) */
@@ -47,7 +49,7 @@ interface Props {
   eventTels?: Record<string, string>;
 }
 
-const { post, scope, centerName, backHref, reserveHref, built, builtHere, prev = null, next = null, owner = null, evCenter = scope.centerId, eventNames, eventTels } = Astro.props;
+const { post, scope, centerName, backHref, reserveHref, built, builtHere, prev = null, next = null, owner = null, ownerHref, evCenter = scope.centerId, eventNames, eventTels } = Astro.props;
 const builtSet = new Set(built);
 const isEventNotice = post?.template === 'event_notice' && Boolean(post.event_id);
 const event = isEventNotice && post ? await builtPostEvent(post) : null;
@@ -94,15 +96,15 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
 >
   <header class="post__head">
     <p class="post__meta">
-      {(owner || eventNames) && <span class="post__owner" data-owner hidden={!owner}>{owner}</span>}
+      {(owner || eventNames) && <a class="post__owner" data-owner href={ownerHref} aria-label={ownerHref && `${owner} 첫 화면`} hidden={!owner}>{owner}</a>}
       <span class="post__category" data-f="category" hidden={!category}>{category}</span>
       <time datetime={post?.published_at ?? undefined} data-f="date">{formatPostDate(post?.published_at)}</time>
       <span class="post__ended" data-f="ended" hidden={!ended}>{ENDED_TAG}</span>
     </p>
-    <h1 class="post__title" data-f="title">{post?.title ?? '글'}</h1>
+    <h1 class="post__title" data-f="title">{post?.title ?? (eventNames ? '일정' : '글')}</h1>
   </header>
 
-  <p class="post__state" role="status" data-f="state" hidden={Boolean(post)}>{post ? '' : '글을 불러오는 중입니다.'}</p>
+  <p class="post__state" role="status" data-f="state" hidden={Boolean(post)}>{post ? '' : `${eventNames ? '일정' : '글'}을 불러오는 중입니다.`}</p>
 
   <figure class="post__cover" data-f="cover" hidden={!post?.cover_url}>
     <img
@@ -205,11 +207,12 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
   import { admissionTable } from '../../lib/card-table';
   import { watchImages } from './img-hide';
 
-  const MSG = {
-    notFound: '글을 찾을 수 없습니다. 삭제되었거나 공개가 끝난 글일 수 있습니다.',
-    error: '글을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.',
-    unconfigured: '지금은 글을 불러올 수 없습니다.',
-  } as const;
+  /** what: "글" — 통합 일정의 대체 주소(/events/view/)는 "일정" */
+  const messages = (what: string) => ({
+    notFound: `${what}을 찾을 수 없습니다. 삭제되었거나 공개가 끝난 ${what}일 수 있습니다.`,
+    error: `${what}을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.`,
+    unconfigured: `지금은 ${what}을 불러올 수 없습니다.`,
+  });
 
   /**
    * 관리자 글쓰기의 미리보기(src/lib/admin/editor/preview.ts): 같은 사이트의 관리자 화면이 이 페이지를 iframe 으로 열고
@@ -239,6 +242,7 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
     const f = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-f="${name}"]`)!;
     const scope = JSON.parse(root.dataset.scope ?? '{}') as Scope;
     const built = readBuilt(root);
+    const MSG = messages(root.dataset.eventNames ? '일정' : '글');
     const done = (message: string) => {
       root.removeAttribute('aria-busy');
       // 안내 문구(없는 글·불러오기 실패)도 불러오는 동안과 같은 높이를 유지한다. 높이가 줄면 아래 바닥글이 위로 크게 밀렸다(CLS 0.25~0.3).
@@ -290,10 +294,12 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
     const { renderPost, templateSummary } = tpl;
     const centerName = root.dataset.centerName || (post.center_id && eventNames?.[post.center_id]) || null;
     if (eventNames) {
-      const owner = root.querySelector<HTMLElement>('[data-owner]')!;
+      const owner = root.querySelector<HTMLAnchorElement>('[data-owner]')!;
       owner.textContent = centerName ?? '통합';
       owner.hidden = false;
       if (post.center_id) {
+        owner.href = `/${post.center_id}/`;
+        owner.setAttribute('aria-label', `${centerName} 첫 화면`);
         root.dataset.reserveHref = `/reserve/?center=${post.center_id}&type=test`;
         root.querySelector('.post__cta a')!.setAttribute('href', root.dataset.reserveHref);
         const { reserveAt } = await import('../../lib/post-event-box');
@@ -468,6 +474,22 @@ const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, p
     font-size: 15px;
     font-weight: 700;
     color: var(--c-on-dark);
+    text-decoration: none;
+  }
+
+  /* 센터 첫 화면으로 가는 알약: 화살표, 누르는 자리는 위아래로 넓혀 44px 이상 */
+  .post__owner[href] {
+    position: relative;
+  }
+
+  .post__owner[href]::after {
+    content: ' →';
+  }
+
+  .post__owner[href]::before {
+    content: '';
+    position: absolute;
+    inset: -12px 0;
   }
 
   .post__category {
