@@ -18,6 +18,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import sharp from 'sharp';
 import { AxeBuilder } from '@axe-core/playwright';
 import { idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
@@ -400,6 +401,66 @@ test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소
     await list.screenshot({ path: path.join(SHOTS, `over-${path_ === '/songdo/' ? 'center' : 'list'}-${width}.png`) });
     await context.close();
   }
+});
+
+/** 글자 바로 둘레(1px)의 실제 바탕과 흰 글자의 대비 — 그림자까지 넣고 잰다(남색 기울기 시험 navy-contrast 는 사진 위 글자를 뺀다). 가장 밝은 1% 자리 */
+async function overContrast(media, slot) {
+  const page = media.page();
+  const take = async (css) => {
+    const style = await page.addStyleTag({ content: css });
+    const { data, info } = await sharp(await media.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    await style.evaluate((e) => e.remove());
+    return { data, info };
+  };
+  const only = `.pcard__over [data-slot]:not([data-slot="${slot}"], [data-slot="${slot}"] *, :has([data-slot="${slot}"])){visibility:hidden!important}`;
+  const glyph = await take(`${only}.pcard__media img{visibility:hidden!important}.pcard__media{background:#000!important}.pcard__over{background:none!important}.pcard__over *{text-shadow:none!important}`);
+  const back = await take(`${only}.pcard__over *{color:transparent!important}`);
+  const { width: W, height: H } = glyph.info;
+  // 글자 칸 안만 본다(카드 둥근 모서리의 흰 바탕을 글자로 세지 않게)
+  const [x0, y0, x1, y1] = await media.evaluate((el, name) => {
+    const m = el.getBoundingClientRect();
+    const b = el.querySelector(`[data-slot="${name}"]`).getBoundingClientRect();
+    return [b.left - m.left, b.top - m.top, b.right - m.left, b.bottom - m.top].map(Math.round);
+  }, slot);
+  const ink = (x, y) => x >= x0 && y >= y0 && x < x1 && y < y1 && glyph.data[(y * W + x) * 3] > 110;
+  const lin = (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+  const found = [];
+  for (let y = Math.max(0, y0); y < Math.min(H, y1); y += 1) {
+    for (let x = Math.max(0, x0); x < Math.min(W, x1); x += 1) {
+      if (ink(x, y) || ![-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) => ink(x + dx, y + dy)))) continue;
+      const [r, g, b] = back.data.subarray((y * W + x) * 3);
+      found.push(1.05 / (0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) + 0.05));
+    }
+  }
+  assert.ok(found.length > 100, `${slot}: 글자를 찾지 못함(시험 고장)`);
+  return found.sort((a, b) => a - b)[Math.floor(found.length / 100)];
+}
+
+test('공지 카드 사진 위 글자: 기본 사진 6장에서 큰 글자 3:1 · 작은 줄 4.5:1(글자 둘레 실제 픽셀, 그림자까지)', async () => {
+  const { photos } = JSON.parse(await readFile(path.join(ROOT, 'src/data/visuals.json'), 'utf8')).postDefaults;
+  const names = ['briefing', 'event', 'newsletter'].flatMap((k) => photos[k]);
+  assert.equal(names.length, 6);
+  const { page, context } = await open('/songdo/notices/', 1280, { data: OVER_DATA });
+  await settle(page);
+  const card = page.locator('main [data-list] > .pcard', { hasText: OVER_TITLES[231] }).first();
+  for (const name of names) {
+    await card.evaluate(async (li, src) => {
+      const media = li.querySelector('.pcard__media');
+      for (const p of media.querySelectorAll('picture')) p.replaceWith(p.querySelector('img'));
+      const img = media.querySelector('img');
+      img.hidden = false;
+      img.removeAttribute('srcset');
+      img.loading = 'eager';
+      img.src = src;
+      await img.decode();
+    }, `/img/${name}-900.webp`);
+    const media = card.locator('.pcard__media');
+    const [big, line] = [await overContrast(media, 'over-title'), await overContrast(media, 'over-line')];
+    if (process.env.SHOW_CONTRAST) console.log(name, big.toFixed(2), line.toFixed(2));
+    assert.ok(big >= 3, `${name}: 큰 글자 ${big.toFixed(2)} < 3`);
+    assert.ok(line >= 4.5, `${name}: 작은 줄 ${line.toFixed(2)} < 4.5`);
+  }
+  await context.close();
 });
 
 test('공지 카드 사진 위 글자: 최신 조회가 빌드 때와 같으면 카드를 다시 그리지 않는다', async () => {
