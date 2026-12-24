@@ -288,12 +288,15 @@ export const NL_POSTS = [
  *   231 송도 간담회 — 신청 받는 중(신청 마감 5월 13일 23:59, 끝 시각 있음), 다루는 내용 3개
  *   232 송도 설명회 — 신청 마감([마감] 누름), 대상 없음(줄 빼기), 다루는 내용 0개
  *   233 송도 행사 — 끝난 행사(2020년), 다루는 내용 1개
+ *   235 송도 설명회 — 안내 글이 없는 일정(글 화면 없음), 신청 마감 8월 18일 23:59. 일정에 적은 설명(body)만 있다
  *   234 통합 설명회(center_id null) — 신청 받는 중, 신청 마감 칸 없음(시작 시각까지) → 5개 센터 공지사항에 함께 보인다
  */
 export const EV_OPEN = 'aaaaaaaa-0000-4000-8000-000000000231';
 export const EV_CLOSED = 'aaaaaaaa-0000-4000-8000-000000000232';
 export const EV_PAST = 'aaaaaaaa-0000-4000-8000-000000000233';
 export const EV_HUB = 'aaaaaaaa-0000-4000-8000-000000000234';
+/** 안내 글이 없는 송도 일정(관리자 화면이 일정 · 글을 함께 만들기 전에 등록한 옛 일정 꼴) — 센터 공지사항 목록에 카드로 보여야 한다(src/lib/event-cards.ts) */
+export const EV_BARE = 'aaaaaaaa-0000-4000-8000-000000000235';
 const ev = (fields) => ({
   center_id: 'songdo',
   kind: 'briefing',
@@ -349,6 +352,14 @@ export const FAKE_EVENTS = [
     target: '[가짜] 학부모',
     target_grades: ['초5', '초6', '중1'],
     enrolled_only: true,
+  }),
+  ev({
+    id: EV_BARE,
+    title: '[가짜] 안내 글 없는 설명회',
+    event_at: '2099-08-20T05:00:00.000Z',
+    apply_until: '2099-08-18T14:59:00.000Z',
+    location: '[가짜] 송도센터 강의실',
+    body: '[가짜] 일정에 적어 둔 설명 문장입니다.',
   }),
 ];
 const evPost = (id, center_id, event_id, title, topics, published_at) =>
