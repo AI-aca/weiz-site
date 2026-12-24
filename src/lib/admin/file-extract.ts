@@ -7,18 +7,20 @@
  */
 import { extractDocx, type DocExtractResult } from './doc-extract';
 import { extractHwp, type HwpExtractResult } from './hwp-extract';
+import { extractSheet, type SheetExtractResult } from './sheet-extract';
 
 export const EXTRACT_WAIT_MS = 15_000;
 
-type Result<K> = K extends 'hwp' ? HwpExtractResult : DocExtractResult;
+export type ExtractKind = 'docx' | 'hwp' | 'sheet';
+type Result<K> = K extends 'hwp' ? HwpExtractResult : K extends 'sheet' ? SheetExtractResult : DocExtractResult;
 
 let seq = 0;
 
 /** 뽑기. 기다림 상한을 넘으면 'timeout' */
-export async function runExtract<K extends 'docx' | 'hwp'>(kind: K, bytes: Uint8Array, waitMs = EXTRACT_WAIT_MS, maxOutputChars?: number): Promise<Result<K> | 'timeout'> {
+export async function runExtract<K extends ExtractKind>(kind: K, bytes: Uint8Array, waitMs = EXTRACT_WAIT_MS, maxOutputChars?: number): Promise<Result<K> | 'timeout'> {
   // maxOutputChars: 뽑은 글자 상한(새 서버 판은 40,000 — make-from-read.ts MF_LIMITS.docxWide). 주지 않으면 doc-extract 기본(12,000)
   const opts = maxOutputChars ? { maxOutputChars } : {};
-  const here = () => (kind === 'hwp' ? extractHwp(bytes, opts) : extractDocx(bytes, opts)) as Promise<Result<K>>;
+  const here = () => (kind === 'hwp' ? extractHwp(bytes, opts) : kind === 'sheet' ? extractSheet(bytes, opts) : extractDocx(bytes, opts)) as Promise<Result<K>>;
   let worker: Worker;
   try {
     if (typeof Worker !== 'function') return await here();

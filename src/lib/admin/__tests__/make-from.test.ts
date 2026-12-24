@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  badTypeText,
   MF_FAIL,
   MF_FILES_CLOSED,
   MF_PROBLEM,
@@ -76,9 +77,19 @@ test('파일: .docx · .hwp · .hwpx · .pdf · 사진은 받고(한글은 이 �
   assert.deepEqual(pickFile({ name: '공문', type: 'application/x-hwp', size: 2000 }), { kind: 'hwp', mime: 'hwp' });
   assert.deepEqual(pickFile({ name: '공문.hwp', type: '', size: 10 * MB + 1 }), { kind: 'bad', code: 'size' });
   assert.deepEqual(pickFile({ name: '공문.hwpx', type: '', size: 0 }), { kind: 'bad', code: 'empty' });
-  assert.deepEqual(pickFile({ name: 'a.gif', type: 'image/gif', size: 2000 }), { kind: 'bad', code: 'type' });
+  for (const n of ['a.gif', 'a.BMP', 'a.avif']) assert.deepEqual(pickFile({ name: n, type: '', size: 2000 }), { kind: 'bad', code: 'convert' }, n);
+  assert.deepEqual(pickFile({ name: 'a.gif', type: 'image/gif', size: 0 }), { kind: 'bad', code: 'empty' });
   assert.deepEqual(pickFile({ name: 'a.heic', type: 'image/heic', size: 2000 }), { kind: 'bad', code: 'heic' });
-  assert.deepEqual(pickFile({ name: 'a.xlsx', type: '', size: 2000 }), { kind: 'bad', code: 'type' });
+  for (const n of ['a.xlsx', 'a.XLSM', 'a.csv', 'a.tsv']) assert.deepEqual(pickFile({ name: n, type: 'application/vnd.ms-excel', size: 2000 }), { kind: 'sheet', mime: 'sheet' }, n);
+  // 옛 형식은 받지 않지만 무엇으로 저장하면 되는지 말한다
+  for (const n of ['a.doc', 'a.xls', 'a.pptx']) assert.deepEqual(pickFile({ name: n, type: '', size: 2000 }), { kind: 'bad', code: 'type' }, n);
+  assert.match(badTypeText('a.doc'), /옛 워드\(\.doc\).*\.docx/);
+  assert.match(badTypeText('a.xls'), /옛 엑셀\(\.xls\).*\.xlsx/);
+  assert.match(badTypeText('a.pptx'), /PDF로 저장해 올려 주세요/);
+  assert.equal(badTypeText('a.zip'), MF_TEXT.badType);
+  assert.equal(sourceLabel({ source: 'docx', file: 'sheet' }), '엑셀에서 뽑은 글자');
+  assert.equal(mfFiles.docFormat([{ id: '1', kind: 'sheet', name: 'a.xlsx', size: 1, text: '가' }], ''), 'sheet');
+  assert.deepEqual(joinTexts([{ id: '1', kind: 'sheet', name: 'a.xlsx', size: 1, text: '가' }], ''), { source: 'docx', text: '가' });
   assert.deepEqual(pickFile({ name: 'a.pdf', type: 'application/pdf', size: 10 * MB }), { kind: 'pdf', mime: 'application/pdf' });
   assert.deepEqual(pickFile({ name: 'a.pdf', type: 'application/pdf', size: 10 * MB + 1 }), { kind: 'bad', code: 'size' });
   assert.deepEqual(pickFile({ name: 'a.pdf', type: 'application/pdf', size: 0 }), { kind: 'bad', code: 'empty' });
