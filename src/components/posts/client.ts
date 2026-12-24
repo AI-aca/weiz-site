@@ -123,11 +123,11 @@ function fillOver(li: HTMLElement, post: PostSummary, event: PostEvent | null): 
   if (!box) return;
   let names: Record<string, string> = {};
   try {
-    names = JSON.parse(box.dataset.centers ?? '{}') as Record<string, string>;
+    names = JSON.parse(box.dataset.overNames ?? '{}') as Record<string, string>;
   } catch {
     // 이름표를 읽지 못하면 센터 이름 줄만 비운다
   }
-  box.removeAttribute('data-centers');
+  box.removeAttribute('data-over-names');
   const over = cardOver(post, event, (post.center_id && names[post.center_id]) || null);
   if (!over) {
     box.remove();

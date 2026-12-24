@@ -64,7 +64,7 @@ const evState = event ? eventState(event, Date.now()) : null;
 const evText = event && evState ? cardEventText(event, evState) : '';
 const evKind = event?.kind ?? null;
 const label = post ? cardLabel(post, evKind) : null;
-// 사진 위 글자: 공지 카드에만 칸을 둔다. 빈 틀은 브라우저가 센터 이름을 알 수 있게 이름표(data-centers)를 싣는다(client.ts fillOver)
+// 사진 위 글자: 공지 카드에만 칸을 둔다. 빈 틀은 브라우저가 센터 이름을 알 수 있게 이름표(data-over-names)를 싣는다(client.ts fillOver)
 const centers = notice ? await getCenters() : [];
 const over = post && notice ? cardOver(post, event, centers.find((c) => c.id === post.center_id)?.name ?? null) : null;
 const flags = post ? cardFlags(post, markHub) : '';
@@ -158,7 +158,7 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
       }
       {
         notice && (over || !post) && (
-          <span class="pcard__over" data-slot="over" data-centers={post ? undefined : JSON.stringify(Object.fromEntries(centers.map((c) => [c.id, c.name])))}>
+          <span class="pcard__over" data-slot="over" data-over-names={post ? undefined : JSON.stringify(Object.fromEntries(centers.map((c) => [c.id, c.name])))}>
             <span class="pcard__over-kind" data-slot="over-kind" aria-hidden="true">{over?.kind}</span>
             <span class="pcard__over-text">
               <span class="pcard__over-title" data-slot="over-title" data-db-text={over && !over.fromTitle ? undefined : ''} aria-hidden="true">{over?.title}</span>
