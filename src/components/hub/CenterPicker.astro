@@ -180,8 +180,9 @@ const locatable = canLocate(centers);
 
   .picker__list a {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) 36px;
-    grid-template-areas: 'no name arrow' 'no meta arrow';
+    /* 휴대폰에서 글자를 아주 크게 키운 폭(180 · 200)은 이름을 번호 아래 온 줄에, 보통 휴대폰(300 이상)은 번호 옆에 */
+    grid-template-columns: minmax(0, 1fr) 36px;
+    grid-template-areas: 'no arrow' 'name name' 'meta meta';
     align-items: center;
     column-gap: 16px;
     min-height: 76px;
@@ -232,10 +233,10 @@ const locatable = canLocate(centers);
     font-size: 18px;
   }
 
-  /* 휴대폰에서 글자를 아주 크게 키운 폭(180 · 200): 이름을 번호 아래 온 줄에 */
-  @media (max-width: 299px) {
+  @media (min-width: 300px) {
     .picker__list a {
-      grid-template: 'no arrow' 'name name' 'meta meta' / 1fr 36px;
+      grid-template-columns: 44px minmax(0, 1fr) 36px;
+      grid-template-areas: 'no name arrow' 'no meta arrow';
     }
   }
 

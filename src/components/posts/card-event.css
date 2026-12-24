@@ -23,7 +23,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 6px;
-  padding: 14px 16px;
+  padding: 6px 12px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--c-navy-from) 12%, transparent) 0%, color-mix(in srgb, var(--c-navy-from) 55%, transparent) 70%);
   color: var(--c-on-dark);
   container-type: inline-size;
@@ -103,11 +103,11 @@
   display: none;
 }
 
-/* 휴대폰에서 글자를 아주 크게 키운 폭(180 · 200 · 240): 사진이 낮아 날짜가 사진 아래로 잘린다. 여백을 줄이고,
+/* 휴대폰에서 글자를 아주 크게 키운 폭(180 · 200 · 240): 사진이 낮아 날짜가 사진 아래로 잘려 여백을 줄여 둔다(위 6px 12px). 보통 휴대폰(300 이상)은 시안 그대로 14px 16px.
    카드가 더 좁으면 주제 한 줄 · 날짜, 가장 좁으면(센터 첫 화면 넘김 줄 180 · 200) 날짜만 둔다 — 주제와 대상은 바로 아래 카드 글에 다시 있다 */
-@media (max-width: 299px) {
+@media (min-width: 300px) {
   .pcard .pcard__over {
-    padding: 6px 12px;
+    padding: 14px 16px;
   }
 }
 
