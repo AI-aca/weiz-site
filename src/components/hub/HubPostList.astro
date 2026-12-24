@@ -11,7 +11,7 @@ import { BRAND } from '../../lib/site';
 import { centerCountWord, getCenters } from '../../lib/centers';
 import { hubScopeLabel } from '../../lib/scope-label';
 import { ADMISSION_CATEGORIES, POST_TYPE_LABEL } from '../../lib/posts';
-import { builtIds, builtList } from '../../lib/posts-build';
+import { builtIds } from '../../lib/posts-build';
 import type { Scope } from '../../lib/posts-data';
 
 interface Props {
@@ -20,7 +20,6 @@ interface Props {
 
 const { type } = Astro.props;
 const scope: Scope = { type, centerId: null };
-const initial = await builtList(scope);
 const built = await builtIds();
 const label = POST_TYPE_LABEL[type];
 const centers = await getCenters();
@@ -37,7 +36,6 @@ const description =
   <PageHead title={label} kicker={hubScopeLabel(centers.length)} />
   <PostList
     scope={scope}
-    initial={initial}
     built={built}
     notice={type === 'notice'}
     label={label}

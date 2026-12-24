@@ -2,11 +2,12 @@
 /**
  * 설명회(docs/02 공통 메뉴, docs/04 6절).
  * - /events/        : 설명회·간담회·행사 일정 목록(다가오는 일정 + 끝난 지 30일 안 일정 — hub-data.ts pickListEvents)
+ *   통합 화면에서만 들어온다. 센터 화면은 그 센터 공지사항 목록 하나로 모은다(원장님 결정 2026-12-24).
+ * - /events/?center={센터}: 옛 주소(센터로 거른 일정표) — 그 센터 공지사항 목록의 설명회 · 간담회 · 행사로 보낸다.
  * - /events/?id=…   : 빌드 이후 등록된 설명회의 상세(브라우저 조회). 빌드 때 있던 설명회는 /events/{id}/.
  */
 import HubLayout from '../../layouts/HubLayout.astro';
 import PageHead from '../../components/common/PageHead.astro';
-import FromCenterBack from '../../components/hub/FromCenterBack.astro';
 import EventList from '../../components/hub/EventList.astro';
 import EventDetail from '../../components/hub/EventDetail.astro';
 import { getBuiltEvents, getListedEvents } from '../../components/hub/events-build';
@@ -21,13 +22,21 @@ import '../../components/hub/events-card.css';
 const centers = await getCenters();
 const builtEvents = await getBuiltEvents();
 const builtIds = builtEvents.map((e) => e.id);
+const builtCenterIds = centers.map((c) => c.id).join(' ');
 // 빌드 때 목록(브라우저 목록과 같은 조건 · 차례: 다가오는 일정 먼저, 끝난 지 30일 안 일정은 뒤에 [완료]) — 목록을 먼저 그려 아래 줄 밀림을 없앤다
 const initial = await getListedEvents(Date.now());
 ---
 
 <HubLayout title={`${EVENTS_LIST_TITLE} | ${BRAND}`} description={`와이즈만 ${hubCentersPhrase(centers.map((c) => c.name))}의 설명회 · 간담회 일정을 안내하고 참석을 예약할 수 있습니다.`}>
-  {/* 센터에서 들어왔으면 "← {센터}로 돌아가기" 줄(입시정보와 같은 부품 — 통합 점검 2 6-2, 머리줄 · 상단 메뉴는 그대로) */}
-  <FromCenterBack carry="/events/" carryParam="center" extras={false} />
+  {/* 옛 주소 ?center= : 화면을 그리기 전에 옮긴다(보이는 센터만, 그 밖의 값은 전체 일정표 그대로) */}
+  <meta slot="head" name="weiz-centers" content={builtCenterIds} />
+  <script slot="head" is:inline>
+    (() => {
+      const id = new URLSearchParams(location.search).get('center');
+      const ids = document.querySelector('meta[name="weiz-centers"]').content.split(' ');
+      if (id && ids.includes(id)) location.replace(`/${id}/notices/?kind=events`);
+    })();
+  </script>
   <PageHead title={EVENTS_LIST_TITLE} kicker={hubScopeLabel(centers.length)} />
   <EventList variant="page" centers={centers} builtIds={builtIds} initial={initial} />
   <EventDetail centers={centers} />

@@ -5,7 +5,7 @@
  * (채점 stage5 8-1: 상세 LCP 3.5s). 이름은 글 페이지와 같은 두 이름(디자인 채점 D2 허용 목록)이고 굵기는 face 로 나눈다 — EventDetail.astro 의 font-family 와 같다:
  *   'WEIZ Post Title' 700 — 제목(시안 V2 제목 글꼴 Pretendard Bold)
  *   'WEIZ Post Title' 500 — 상태 줄(모든 상태의 글자 — 브라우저가 다시 판정해 바뀌어도 같은 글꼴)
- *   'WEIZ Post Text'  400 — 주체 · 내용 · 링크 · 일정 상자의 400 글자
+ *   'WEIZ Post Text'  400 — 내용 · 일정 상자의 400 글자
  * 일정 상자(글 안 상자와 같은 부품 — post-event.ts eventBoxNode)의 글자는 글 화면과 같은 굵기 나눔(post-event.ts eventGlyphs):
  *   text 400 → 'WEIZ Post Text' 400, medium 500 → 'WEIZ Post Title' 500, bold 600 이상 → 'WEIZ Post Title' 700.
  * 이 페이지에는 글 페이지 글꼴(PostFonts.astro)이 없어 이름이 겹치지 않는다.
@@ -13,18 +13,17 @@
  */
 import { TEXT_FAMILY, TITLE_FAMILY, codepoints, fontFaceCss } from '../../lib/post-fonts';
 import { subsetDataUrl } from '../../lib/post-fonts-subset.js';
-import { EVENT_KIND_LABEL, eventGlyphs } from '../../lib/post-event';
-import { eventOwnerLabel, type EventRow } from './hub-data';
+import { eventGlyphs } from '../../lib/post-event';
+import type { EventRow } from './hub-data';
 
 interface Props {
   event: EventRow;
-  names: Record<string, string>;
 }
 
-const { event, names } = Astro.props;
+const { event } = Astro.props;
 const box = eventGlyphs(event);
 const title = [event.title, box.bold].join(' ');
-const text = [`${eventOwnerLabel(event.center_id, names)} · ${EVENT_KIND_LABEL[event.kind]}`, event.body ?? '', '안내 글 보기 →', box.text].join(' ');
+const text = [event.body ?? '', box.text].join(' ');
 const medium = box.medium;
 const css = [
   fontFaceCss(TITLE_FAMILY, 700, await subsetDataUrl('Pretendard-Bold.woff2', codepoints(title))),

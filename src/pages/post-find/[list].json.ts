@@ -5,7 +5,7 @@
  */
 import type { APIRoute, GetStaticPaths } from 'astro';
 import { getCenters } from '../../lib/centers';
-import { builtList, builtPostEvent } from '../../lib/posts-build';
+import { builtCards } from '../../lib/posts-build';
 import { findListKey, toFindEntry } from '../../lib/post-find';
 import type { Scope } from '../../lib/posts-data';
 
@@ -20,7 +20,7 @@ export const getStaticPaths = (async () => {
 
 export const GET: APIRoute = async ({ props }) => {
   const scope = (props as { scope: Scope }).scope;
-  const posts = await builtList(scope);
-  const entries = await Promise.all(posts.map(async (p) => toFindEntry(p, await builtPostEvent(p))));
+  // 센터 공지사항은 안내 글 없는 일정 카드까지(목록 화면과 같은 묶음 — posts-build.ts builtCards)
+  const entries = (await builtCards(scope)).map(({ post, event }) => toFindEntry(post, event));
   return new Response(JSON.stringify(entries), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 };
