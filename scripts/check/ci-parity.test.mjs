@@ -27,6 +27,29 @@ test('글쓰기 시험(editor-e2e)은 ci.yml 에서 조각마다 한 갈래 — 
   assert.deepEqual(checkCiParity(local, cut).map((f) => f.step), ['editor-e2e']);
 });
 
+test('창 안 예약 시험(reserve-e2e)도 조각마다 한 갈래 — 조각 수가 reserve-shard.mjs 와 같고, 같은 갈래의 예약 폼 · 정기 휴무 시험은 있는 조각에서 한 번만 돈다', async () => {
+  const { RESERVE_SHARD_TOTAL } = await import('../../src/components/posts/tests/reserve-shard.mjs');
+  const job = /\n {2}e2e-forms:\n([\s\S]*?)(?=\n {2}[a-z0-9-]+:\n|\n {2}# |$)/.exec(yml.replace(/\r\n/g, '\n'))?.[1] ?? '';
+  const want = Array.from({ length: RESERVE_SHARD_TOTAL }, (_, i) => i + 1);
+  assert.deepEqual(/\n\s+shard: \[([\d, ]+)\]/.exec(job)?.[1].split(',').map((s) => Number(s.trim())), want, '조각 번호 목록');
+  assert.match(job, new RegExp(`RESERVE_SHARD: \\$\\{\\{ matrix\\.shard \\}\\}/${RESERVE_SHARD_TOTAL}\\n`), '조각 환경 변수');
+  assert.match(job, /record\.mjs reserve-e2e-shard-\$\{\{ matrix\.shard \}\} -- node --test --test-concurrency=1 src\/components\/posts\/tests\/reserve\.e2e\.mjs/);
+  const once = [...job.matchAll(/matrix\.shard == (\d+)/g)].map((m) => Number(m[1]));
+  assert.equal(once.length, 2, '한 번만 도는 시험 2개(예약 폼 · 정기 휴무 칸 빌드)');
+  for (const n of once) assert.ok(want.includes(n), `없는 조각 ${n} — 그 시험은 아무 데서도 돌지 않는다`);
+  const cut = yml.replace(/record\.mjs reserve-e2e-shard-/g, 'record.mjs removed-');
+  assert.deepEqual(checkCiParity(local, cut).map((f) => f.step), ['reserve-e2e']);
+});
+
+test('품질 채점(score)은 결과를 올리는 갈래를 모두 기다린다(빠지면 그 갈래 기록 없이 채점할 수 있다)', () => {
+  const text = yml.replace(/\r\n/g, '\n');
+  const jobs = text.slice(text.indexOf('\njobs:\n') + 6).split(/\n(?= {2}[a-z0-9-]+:\n)/).map((t) => t.replace(/^\n/, ''));
+  const uploads = jobs.filter((t) => /- [*&]upload-part\n/.test(`${t}\n`)).map((t) => /^ {2}([a-z0-9-]+):/.exec(t)[1]);
+  assert.ok(uploads.length >= 13, uploads.join(', '));
+  const needs = /\n {4}needs: \[([^\]]+)\]/.exec(text)[1].split(',').map((s) => s.trim());
+  assert.deepEqual([...needs].sort(), [...uploads].sort());
+});
+
 test('verify-selftest · check-tests 는 GitHub 검사에 있다 — 예외가 아니고, ci.yml 에서 빼면 잡힌다', () => {
   for (const step of ['verify-selftest', 'check-tests']) {
     assert.equal(CI_PARITY_EXCEPT[step], undefined, `${step} 가 예외 목록에 남아 있음`);
