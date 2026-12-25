@@ -2879,24 +2879,30 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       // 지난 날 · 둘 이상이면 넣지 않고 되묻는다: 자료에 적힌 날짜를 사람이 눌러야 칸에 들어간다
       const note = h(
         'div',
-        { class: dl.problem ? 'adm-lock-note' : 'adm-help', 'data-ev-deadline-note': dl.problem || 'filled' },
+        { class: dl.problem ? 'adm-return-box' : 'adm-help', 'data-ev-deadline-note': dl.problem || 'filled' },
         h('p', {}, dl.problem ? problemText(dl) : [DEADLINE_TEXT.filled(dl.quote), dl.timed ? DEADLINE_TEXT.timed : ''].filter(Boolean).join(' ')),
-        ...dl.offers.map((day) =>
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'adm-btn adm-btn--small',
-              'data-action': 'deadline-use',
-              onclick: () => {
-                apply.el.value = day;
-                apply.el.dispatchEvent(new Event('input', { bubbles: true }));
-                apply.el.focus({ preventScroll: true });
-              },
-            },
-            DEADLINE_TEXT.use(day, kstDate(), dl.offers.length > 1),
-          ),
-        ),
+        dl.offers.length
+          ? h(
+              'div',
+              { class: 'adm-form__actions' },
+              dl.offers.map((day) =>
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'adm-btn adm-btn--small',
+                    'data-action': 'deadline-use',
+                    onclick: () => {
+                      apply.el.value = day;
+                      apply.el.dispatchEvent(new Event('input', { bubbles: true }));
+                      apply.el.focus({ preventScroll: true });
+                    },
+                  },
+                  DEADLINE_TEXT.use(day, kstDate(), dl.offers.length > 1),
+                ),
+              ),
+            )
+          : null,
       );
       const paint = () => {
         const now = state.event.apply;
