@@ -1844,12 +1844,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
    * 만들기 걸음 아래 [다음]: AI 를 쓰지 않았고 본문을 아직 쓰지 않았으면 [AI 글 없이 직접 쓰기]와 같은 길, 아니면 지금처럼 검사 뒤 미리보기.
    * 개강반은 본문 없이 반 표만으로도 글이 되므로 제목을 넣었으면 미리보기로(주요 정보 [다음]이 다시 만들기 걸음으로 와 맴돌지 않게).
    */
-  let unusedTold = '';
+  let unusedTold: number | null = null;
   function makeNext(): void {
     // AI 글이 나왔는데 [이 글 쓰기]를 누르지 않음: 말없이 AI 글을 버리지 않고 한 번 알린다(같은 글에 한 번 더 누르면 지금 글로 — 만들기 걷기 1226)
-    const use = ai.used === null ? root.querySelector<HTMLElement>('[data-write-step="make"] [data-action="ai-use"]') : null;
-    const made = use ? String(isLook() ? (look.result && look.result.kind !== 'failed' ? look.result.run_id : '') : ai.result && ai.result.kind !== 'failed' ? ai.result.run_id : '') || 'made' : '';
-    if (use && unusedTold !== made) {
+    const use = root.querySelector<HTMLElement>('[data-write-step="make"] [data-action="ai-use"]');
+    const done = isLook() ? look.result : ai.result;
+    const made = done && done.kind !== 'failed' ? done.run_id : null;
+    // 지금 칸의 글이 이 AI 글이 아닐 때만(자료에서 넘어온 글 · 앞서 쓴 AI 글은 기록 번호가 다르다)
+    if (use && made !== null && ai.used?.run_id !== made && unusedTold !== made) {
       unusedTold = made;
       return fail(MAKE_TEXT.unusedAsk, use);
     }
