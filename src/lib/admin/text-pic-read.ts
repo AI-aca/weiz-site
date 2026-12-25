@@ -13,7 +13,7 @@
  *
  * 화면 · DOM · 서버에 기대지 않는 순수 함수(node --test: __tests__/text-pic-read.test.ts).
  */
-import { composeText, classRows, eventForm, type MfExtracted } from './make-from-read.ts';
+import { composeText, classRows, eventDeadline, eventForm, type MfExtracted } from './make-from-read.ts';
 import type { ClassRow } from '../post-template.ts';
 import { PASS_MEMO_MAX, PASS_REFERENCE_MAX, passSource } from './make-from-pass.ts';
 import { cutText } from './text-decode.ts';
@@ -123,9 +123,9 @@ function fillEvent(cur: EventForm, read: EventForm): EventForm {
 
 /**
  * 읽은 결과를 넣은 칸 값. passed = 문장 검사 통과(아니면 문장은 빼고 표 · 날짜만 — composeText).
- * template = 지금 글 종류(write.ts state.template).
+ * template = 지금 글 종류(write.ts state.template). base = 오늘(YYYY-MM-DD) — 신청 마감의 연도 없는 날짜를 읽는 기준(없으면 마감은 읽지 않음).
  */
-export function textPicFill(x: MfExtracted, passed: boolean, template: string | null, cur: TextPicCurrent): TextPicFill {
+export function textPicFill(x: MfExtracted, passed: boolean, template: string | null, cur: TextPicCurrent, base = ''): TextPicFill {
   const target = textPicTarget(template);
   const out: TextPicFill = { title: cur.title, summary: cur.summary, body: cur.body, memo: cur.memo, event: cur.event, classes: null, changed: false, cutAt: null };
   if (target !== 'body') {
@@ -143,7 +143,7 @@ export function textPicFill(x: MfExtracted, passed: boolean, template: string | 
   if (!cur.title.trim() && t.title.trim()) out.title = t.title.trim();
   if (!cur.summary.trim() && t.summary.trim()) out.summary = t.summary.trim();
   if (t.body.trim()) out.body = joinEnd(cur.body, t.body.trim());
-  if (template === 'event_notice' && cur.event) out.event = fillEvent(cur.event, eventForm(x, { ...EMPTY_EVENT_FORM, target_grades: [] }));
+  if (template === 'event_notice' && cur.event) out.event = fillEvent(cur.event, eventForm(x, { ...EMPTY_EVENT_FORM, target_grades: [] }, base ? eventDeadline(x, '', base) : null));
   if (rows.length) out.classes = rows;
   out.changed =
     out.title !== cur.title || out.summary !== cur.summary || out.body !== cur.body || out.classes !== null || JSON.stringify(out.event) !== JSON.stringify(cur.event);

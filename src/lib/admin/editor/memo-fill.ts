@@ -16,6 +16,7 @@ import { GUESS_TEXT, UNREAD_TEXT, dateText, type ClassesRead, type EventRead, ty
 import type { EventForm } from '../post-event-input.ts';
 import { emptyClass, type ClassMarkKey } from './classes.ts';
 import { extractTargetGrades, mentionsEnrolled } from './grade-pick.ts';
+import { DEADLINE_TEXT, type Deadline } from '../event-deadline.ts';
 import { h } from '../dom.ts';
 
 /** 메모 칸 안내(계획서 1-7 "안내 문구") */
@@ -134,8 +135,8 @@ export function remapClassMarks<T extends object>(
   return out;
 }
 
-export type EventFillKey = 'at' | 'end' | 'location' | 'target' | 'capacity';
-export const EVENT_FILL_KEYS: readonly EventFillKey[] = ['at', 'end', 'location', 'target', 'capacity'];
+export type EventFillKey = 'at' | 'end' | 'apply' | 'location' | 'target' | 'capacity';
+export const EVENT_FILL_KEYS: readonly EventFillKey[] = ['at', 'end', 'apply', 'location', 'target', 'capacity'];
 export const eventMarkKey = (key: EventFillKey): MarkKey => `ev.${key}`;
 /** 설명회 제목 칸 표시(제목은 일정 칸이 아니라 글 제목 state.title — 관리자 점검 1220 (가) 7) */
 export const EVENT_TITLE_KEY: MarkKey = 'ev.title';
@@ -268,7 +269,7 @@ export function planEventFill(
   current: EventForm,
   ev: EventRead,
   base: string,
-  opts: { targetLocked?: boolean; title?: string } = {},
+  opts: { targetLocked?: boolean; title?: string; deadline?: Deadline | null } = {},
 ): FillPlan<EventForm> & { enrolledHint: boolean; title: string } {
   const locked = opts.targetLocked === true;
   const next: EventForm = { ...current, target_grades: [...current.target_grades] };
@@ -291,6 +292,12 @@ export function planEventFill(
     if (ev.start_time) notes.push(`일시: 메모에 날짜가 없어 시각(${ev.start_time.value})만으로는 채우지 않았습니다.`);
   }
   put('end', ev.end_time);
+  // 신청 마감(../event-deadline.ts): 적혀 있을 때만. 없는 것은 흔한 일이라 "메모에 없음"으로 알리지 않는다
+  const dl = opts.deadline;
+  if (dl?.value) {
+    settle(marks, eventMarkKey('apply'), eventValue(next, 'apply'), dl.value, dl.quote, [...dl.guess], (v) => (next.apply = v), count);
+    if (dl.timed) notes.push(`"${dl.quote}" — ${DEADLINE_TEXT.timed}`);
+  } else if (dl?.problem) notes.push(DEADLINE_TEXT[dl.problem](dl.quote));
   put('location', ev.place);
   if (ev.target && locked) {
     put('target', ev.target);
@@ -410,7 +417,7 @@ export function markEl(key: MarkKey, mark: FillMark, state: MarkState, label: st
 export function markLabel(key: MarkKey): string {
   const m = /^(\d+)\.(.+)$/.exec(key);
   if (m) return `반 ${Number(m[1]) + 1} ${CLASS_LABEL[m[2] as ClassMarkKey] ?? m[2]}`;
-  const ev: Record<string, string> = { 'ev.title': '제목', 'ev.at': '일시', 'ev.end': '끝 시각', 'ev.location': '장소', 'ev.target': '대상', 'ev.capacity': '정원' };
+  const ev: Record<string, string> = { 'ev.title': '제목', 'ev.at': '일시', 'ev.end': '끝 시각', 'ev.apply': '신청 마감', 'ev.location': '장소', 'ev.target': '대상', 'ev.capacity': '정원' };
   return ev[key] ?? key;
 }
 
