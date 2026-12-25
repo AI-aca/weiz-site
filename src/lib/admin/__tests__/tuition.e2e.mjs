@@ -94,8 +94,8 @@ export async function tuitionScenarios({ scenario, newPage, ref, base }) {
       await page.getByText('교습비를 저장했습니다.', { exact: false }).waitFor();
       const [save] = writes();
       assert.equal(save.method, 'PATCH');
-      assert.deepEqual(save.body, { as_of: '2026-12-25', rows });
-      assert.ok(save.search.includes('center_id=eq.songdo') && save.search.includes(`updated_at=eq.${AT}`), save.search);
+      assert.deepEqual(save.body, { as_of: '2026-12-25', rows, updated_at: AT });
+      assert.ok(save.search.includes('center_id=eq.songdo'), save.search);
       assert.deepEqual(await cells(page.locator('[data-fee-table]')), view(rows));
       assert.match(await page.locator('[data-tuition-count]').textContent(), /마지막으로 고친 때/);
       await shot(page, `saved-${width}`);
@@ -105,7 +105,9 @@ export async function tuitionScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await page.frameLocator('[data-tuition-frame]').locator('.tuition__asof').count(), 0);
       await page.locator('[data-tuition-confirm]').click();
       await page.getByText('바로 앞 값으로 되돌렸습니다.', { exact: false }).waitFor();
-      assert.deepEqual(writes()[1].body, { as_of: null, rows: row().rows });
+      const { updated_at: at, ...reverted } = writes()[1].body;
+      assert.deepEqual(reverted, { as_of: null, rows: row().rows });
+      assert.notEqual(at, AT, '저장 뒤 다시 읽은 시각을 보낸다');
       assert.deepEqual(await cells(page.locator('[data-fee-table]')), view(row().rows));
     });
 

@@ -77,7 +77,7 @@ const CALLABLE = {
     'post_edit_request_apply', 'post_edit_request_return', 'post_edit_request_submit', 'post_edit_request_withdraw', 'result_entries_private', 'result_mask_name', 'same_content',
   ],
 };
-const CALLABLE_PENDING = ['inquiry_admin_check', 'inquiry_admin_create', 'inquiry_admin_ready', 'inquiry_admin_update'];
+const CALLABLE_PENDING = ['center_tuition_private', 'inquiry_admin_check', 'inquiry_admin_create', 'inquiry_admin_ready', 'inquiry_admin_update'];
 
 const code = (r) => (r.error === '42501' ? 'x' : r.error === '23503' ? 'f' : r.error ? `(${r.error} ${r.message})` : String(r.n));
 /** 그 사람이 그 센터에서 어떤 처지인가(여러 센터 묶음 MC 전에는 대표 센터 하나뿐) */
@@ -202,6 +202,7 @@ const PENDING_ATTEMPTS = [
   ['교습비 고치기(비활성 관리자)', 'disabled', `update center_tuition set as_of = null where center_id = 'songdo'`, false],
   ['교습비 고치기(방문자)', 'visitor', `update center_tuition set as_of = null where center_id = 'songdo'`, false],
   ['교습비 바로 앞 판 읽기(방문자)', 'visitor', 'select prev_rows from center_tuition', false],
+  ['교습비 바로 앞 판 읽기(승인 안 된 계정)', 'outsider', 'select prev_rows from center_tuition', false],
   ['교습비 고치기(총괄)', 'owner', `update center_tuition set rows = '[["X", "1,000"]]' where center_id = 'songdo'`, true],
   ['교습비 지우기(총괄)', 'owner', `delete from center_tuition where center_id = 'songdo'`, false],
   ['맡은 센터 스스로 늘리기', 'managerA', `insert into admin_centers (admin_id, center_id) values ('${A}', 'cheongna')`, false],

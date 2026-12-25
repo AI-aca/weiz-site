@@ -272,8 +272,8 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     }
 
     // 교습비 표(묶음 TU): tables.center_tuition 이 없으면 적용 전 DB
-    if (table === 'center_tuition') {
-      const r = tuitionRest({ method, params: url.searchParams, body, admin, tables, accept: req.headers()['accept'] ?? '', now: `2026-12-25T0${Math.min(9, ++tick)}:00:00+00:00` });
+    if (table === 'center_tuition' || table === 'center_tuition_private') {
+      const r = tuitionRest({ table, method, params: url.searchParams, body, admin, tables, accept: req.headers()['accept'] ?? '', now: `2026-12-25T0${Math.min(9, ++tick)}:00:00+00:00` });
       return route.fulfill({ status: r.status ?? 200, headers: CORS, json: r.json });
     }
 
