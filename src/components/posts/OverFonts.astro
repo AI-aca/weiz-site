@@ -4,15 +4,17 @@ import { TITLE_FAMILY, fontFaceCss } from '../../lib/post-fonts';
 import { subsetDataUrl } from '../../lib/post-fonts-subset.js';
 import { admissionTable } from '../../lib/card-table';
 import type { PostSummary } from '../../lib/posts';
-import { overFont } from './over-fonts';
+import { HOME_PACKS, overFont } from './over-fonts';
 
 interface Props {
   posts: readonly PostSummary[];
+  /** 통합 메인 · 센터 첫 화면의 카드 줄 */
+  home?: boolean;
 }
 
 // 사진 위에 제목을 얹지 않는 카드(센터 이야기 · 표 미리보기 입시정보 — PostCard.astro 와 같은 규칙)는 뺀다
 const titles = Astro.props.posts.filter((p) => p.type !== 'story' && (p.cover_url || !admissionTable(p))).map((p) => p.title);
-const css = fontFaceCss(TITLE_FAMILY, 700, await overFont(titles, (cps) => subsetDataUrl('Pretendard-Bold.woff2', cps)));
+const css = fontFaceCss(TITLE_FAMILY, 700, await overFont(titles, (cps) => subsetDataUrl('Pretendard-Bold.woff2', cps), Astro.props.home ? HOME_PACKS : undefined));
 // 값은 빌드가 만든 글꼴 이름 · base64 뿐이라 그대로 넣는다(PostFonts.astro 와 같은 까닭)
 const tag = css ? `<style>${css}</style>` : '';
 ---

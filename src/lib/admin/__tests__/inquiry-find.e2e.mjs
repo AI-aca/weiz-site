@@ -612,7 +612,7 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-results-count]').waitFor();
     assert.equal(await page.locator('[data-results-csv]').count(), 0, '센터 관리자에게 실적 내려받기 단추');
     assert.equal(await page.getByRole('button', { name: '엑셀용 파일 내려받기' }).count(), 0);
-    assert.deepEqual(await page.locator('[data-list-new] .adm-btn').allTextContents(), ['새 합격 실적 한 줄 넣기', '새 합격 실적 여러 줄 붙여넣기']);
+    assert.deepEqual(await page.locator('[data-list-new] .adm-btn').allTextContents(), ['새 합격 실적 한 건 넣기', '새 합격 실적 여러 건 붙여넣기']);
     assert.deepEqual(await downloads(), []);
     await checkScreen(page, '합격 실적 센터 관리자 단추 줄 360', 360);
     await shot(page, 'results-manager-360');

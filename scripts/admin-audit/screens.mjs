@@ -158,9 +158,9 @@ export const SCREENS = [
   },
   { key: 'results', name: '합격 실적', path: '/admin/results/', roles: ['manager', 'owner'], ready: '[data-entry-id]' },
   {
-    key: 'result-new', name: '합격 실적 한 줄 넣기(창)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
+    key: 'result-new', name: '합격 실적 한 건 넣기(창)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
     open: async (page) => {
-      await page.getByRole('button', { name: /한 줄 넣기|줄 넣기|새 줄/ }).first().click();
+      await page.getByRole('button', { name: /한 건 넣기/ }).first().click();
       await page.locator('dialog[open]').waitFor();
     },
   },
@@ -251,7 +251,7 @@ export const SCREENS = [
     },
   },
   {
-    key: 'result-paste', name: '합격 실적 여러 줄 붙여넣기(창)', path: '/admin/results/', roles: ['manager', 'owner'], ready: '[data-entry-id]',
+    key: 'result-paste', name: '합격 실적 여러 건 붙여넣기(창)', path: '/admin/results/', roles: ['manager', 'owner'], ready: '[data-entry-id]',
     open: async (page) => {
       await page.locator('[data-results-paste]').click();
       await page.locator('dialog[open]').waitFor();
@@ -315,7 +315,7 @@ export const SCREENS = [
     },
   },
   {
-    key: 'result-new-error', error: 'field', name: '합격 실적 한 줄 넣기(칸 오류)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
+    key: 'result-new-error', error: 'field', name: '합격 실적 한 건 넣기(칸 오류)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
     open: async (page) => {
       await page.locator('[data-results-new]').click();
       await page.locator('dialog[open]').waitFor();
@@ -396,7 +396,7 @@ export const SCREENS = [
     },
   },
   {
-    key: 'result-new-server', error: 'server', name: '합격 실적 한 줄 넣기(서버 거절)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
+    key: 'result-new-server', error: 'server', name: '합격 실적 한 건 넣기(서버 거절)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
     before: (page) => failWrite(page, 'result_entries'),
     open: async (page) => {
       await page.locator('[data-results-new]').click();
@@ -409,7 +409,7 @@ export const SCREENS = [
     },
   },
   {
-    key: 'result-paste-error', error: 'field', name: '합격 실적 여러 줄 붙여넣기(빈 채 미리보기)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
+    key: 'result-paste-error', error: 'field', name: '합격 실적 여러 건 붙여넣기(빈 채 미리보기)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
     open: async (page) => {
       await page.locator('[data-results-paste]').click();
       await page.locator('dialog[open]').waitFor();
@@ -587,7 +587,7 @@ export const SCREENS = [
     },
   },
   {
-    key: 'result-new-fixed', error: 'fixed', gone: '합격 학교 · 기관 · 대회를 적으세요.', name: '합격 실적 한 줄 넣기(빈 채 → 학교만 채움)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
+    key: 'result-new-fixed', error: 'fixed', gone: '합격 학교 · 기관 · 대회를 적으세요.', name: '합격 실적 한 건 넣기(빈 채 → 학교만 채움)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
     open: async (page) => {
       await page.locator('[data-results-new]').click();
       await page.locator('dialog[open]').waitFor();

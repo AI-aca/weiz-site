@@ -105,7 +105,20 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
       root.dataset.evReady = '1';
     };
 
-    if (root.dataset.mode === 'query' && id) {
+    /** 없는 일정 · 불러오기 실패: 첫 문장을 큰 제목으로, 까닭은 아래 상자로 */
+    const missing = (message: string) => {
+      const [title, why] = message.split('. ');
+      set('title', title);
+      q('[data-missing]').prepend(q('[data-f="title"]'));
+      q('[data-missing-text]').textContent = why;
+      q('[data-missing]').hidden = false;
+    };
+
+    if (root.dataset.mode === 'query' && !id && root.dataset.evCenter) {
+      // 일정 번호가 빠진 주소(링크가 잘림): 센터 화면에는 다른 내용이 없어 숨긴 채 두면 빈 화면이 된다. 통합 /events/ 는 목록이 있어 그대로 숨긴다
+      root.hidden = false;
+      missing(DETAIL_MSG.notFound);
+    } else if (root.dataset.mode === 'query' && id) {
       root.hidden = false;
       q('[data-loading]').hidden = false;
 
@@ -122,11 +135,7 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
         const event = loaded.ok && loaded.data && mine(loaded.data.center_id) ? loaded.data : null;
         if (!event) {
           // 네트워크 · 서버 오류와 "없음"을 구분해 알린다(채점 stage5 다음 재작업 6)
-          const [title, why] = DETAIL_MSG[loaded.ok ? 'notFound' : loaded.reason].split('. ');
-          set('title', title);
-          q('[data-missing]').prepend(q('[data-f="title"]'));
-          q('[data-missing-text]').textContent = why;
-          q('[data-missing]').hidden = false;
+          missing(DETAIL_MSG[loaded.ok ? 'notFound' : loaded.reason]);
           return;
         }
         set('owner', center && !event.center_id ? '공통' : eventOwnerLabel(event.center_id, names));
