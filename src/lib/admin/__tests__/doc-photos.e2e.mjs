@@ -13,6 +13,7 @@ import sharp from 'sharp';
 import { MANAGER, checkScreen, mock, supabaseOrigin } from './mock.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
 import { docxWithPics, fakeBytes, hwpxWithPics, pdfWithPics } from './doc-image-fixtures.ts';
+import { confirmPdf } from './pdf-pick-steps.mjs';
 import { handle as extractHandle } from '../../../../supabase/functions/ai-extract/handler.ts';
 
 const NOW = new Date('2026-12-17T03:00:00Z');
@@ -241,8 +242,9 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
       await shot(page, `pdf-pics-chosen-${width}.png`);
       await checkScreen(page, `PDF 그림 꺼냄 ${width}`, width);
       await page.locator('[data-mf-read]').click();
-      await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
+      await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
       if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+      await confirmPdf(page, { sent: () => fnCalls(log).length });
       await page.locator('[data-mf-stage="kind"]').waitFor();
       const sent = fnCalls(log);
       assert.equal(sent.length, 1);
