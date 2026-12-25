@@ -17,7 +17,8 @@
  * 서버 함수: supabase/functions/ai-extract(요청 · 응답 약속은 그 handler.ts 머리말). 응답 읽기 · 글 조립은 ../make-from-read.ts(순수, 단위 시험).
  * data-mf-stage · data-mf-* 로 시험한다(__tests__/make-from.e2e.mjs).
  */
-import { markNavHref, type AdminContext, type Mount } from '../boot';
+import { markNavHref, onScopeLeave, onUnmount, type AdminContext, type Mount } from '../boot';
+import { guardLeave } from '../leave-guard';
 import { h, notice } from '../dom';
 import { AI_TEXT, noAnswers, setAnswer, type AiUsed, type AskItem } from '../ai-write';
 import { askBox, focusAsk, revealAbove } from '../ai-ask';
@@ -211,6 +212,12 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
 
   /** 글 만들기 화면으로 바꿨다(mountWriteHere) — 늦게 온 응답 · 스위치가 이 화면을 다시 그려 쓰던 글을 덮지 않게 */
   let gone = false;
+  /** 센터 이야기 글쓰기로 제목 · 본문을 넘기며 떠남(passTo) */
+  let handed = false;
+  // 넣은 파일 · 메모 · 읽은 결과는 화면 메모리에만 있다 — 메뉴 · 새로 고침 · [← 글 만들기]로 떠나면 말없이 사라졌다(PR 398 채점 −1 과 같은 일, 만들기 걷기 1226)
+  const held = (): boolean => !gone && !handed && (st.done !== null || input.hasMaterial());
+  onUnmount(guardLeave(held));
+  onScopeLeave(() => !held() || window.confirm(MF_TEXT.scopeAsk));
   function draw(focus?: string): void {
     if (gone) return;
     root.replaceChildren(h('div', { class: 'adm-post-head' }, h('a', { class: 'adm-btn', href: writeHref, 'data-mf-direct-top': '' }, '← 글 만들기')), steps());
@@ -288,7 +295,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       // 사진 글 관문의 [AI 로 PDF 읽고 넘기기]: 종류를 이미 골랐으므로 바로 그 글 만들기로(취소하면 ② 에 남는다)
       const gate = st.gateRead;
       st.gateRead = '';
-      go('kind');
+      // ① 에서 고른 종류 그대로 읽혔으면 ② 에서 같은 것을 다시 묻지 않고 ③ 으로(만들기 걷기 1226 — 종류마다 한 번 덜 누른다. 바꾸려면 ③ 의 [종류 바꾸기])
+      const same = !gate && st.kindHint !== '' && k.template === st.kindHint && !k.note && !isGated(r.extracted.kind_suggest);
+      if (same) openYellow();
+      go(same ? 'check' : 'kind');
       if (gate) void passLook(gate, true);
     },
     onGate: (t) => void passLook(t, false),
@@ -370,6 +380,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       return;
     }
     putHandoff(ctx.admin.id, { ...handoffText(x, d.passed), category, center_id: centerId });
+    // 가지고 가는 길이라 떠나기 전 물음을 띄우지 않는다
+    handed = true;
   };
 
   // ── ② 무엇을 만들까 ─────────────────────────────────

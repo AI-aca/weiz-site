@@ -285,6 +285,8 @@ export function nlFromExtract(x: MfExtracted, month = pickMonth(x).month): NlFil
     if (!found || kindGuess) yellowKeys.push(`nl.e.${i}.kind`);
   }
   if (overEvents) left.push(MF_NL_TEXT.overEvents(overEvents));
+  // 자료가 그 공휴일에 쉰다고 적었으면 공휴일 칸에서 "정상수업 · 휴원"을 다시 묻지 않는다(만들기 걷기 1226). 적히지 않은 공휴일은 그대로 비워 사람이 고른다
+  data.holidays = data.holidays.map((x) => (x.open === null && data.events.some((e) => e.kind === 'closed' && e.start <= x.date && x.date <= (e.end || e.start)) ? { ...x, open: false } : x));
 
   let overCards = 0;
   x.tables.forEach((t, k) => {

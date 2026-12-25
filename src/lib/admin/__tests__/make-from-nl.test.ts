@@ -158,6 +158,17 @@ test('소식지 채우기: 공휴일 · 그 달 일정(종류 낱말) · 표 →
   assert.ok(r.data.cards.every((c) => c.desc === ''));
 });
 
+test('소식지 채우기: 자료가 쉰다고 적은 공휴일은 휴원으로 넣고 다시 묻지 않는다, 적히지 않은 공휴일은 비워 둔다(만들기 걷기 1226)', () => {
+  const open = (dates: unknown[], month: string) => nlFromExtract(readExtracted({ facts: { dates } }), month).data.holidays.map((h) => [h.date, h.open]);
+  assert.deepEqual(open([D('2027-03-01', '[가짜] 삼일절 휴원'), D('2027-03-02', '[가짜] 개강')], '2027-03'), [['2027-03-01', false]]);
+  // 날짜만 같고 쉰다는 말이 없으면 · 다른 날 휴원이면 사람이 고른다
+  assert.deepEqual(open([D('2027-03-01', '[가짜] 개강')], '2027-03'), [['2027-03-01', null]]);
+  assert.deepEqual(open([D('2027-03-05', '[가짜] 휴원')], '2027-03'), [['2027-03-01', null]]);
+  // 여러 날 휴원은 그 사이 공휴일 모두
+  const lunar = open([{ ...D('2027-02-05', '[가짜] 설 연휴 휴원'), end_date: F('2027-02-10') }], '2027-02');
+  assert.ok(lunar.length >= 3 && lunar.every(([, o]) => o === false), JSON.stringify(lunar));
+});
+
 test('소식지 채우기: 날짜만 있고 내용이 없는 일정은 일정 칸에 넣지 않고 넣지 않은 것으로 — 다음 화면 [다음]에서 막히지 않게(PR #321 채점 D4)', () => {
   const r = nlFromExtract(readExtracted({ facts: { dates: [D('2027-01-05', ''), D('2027-01-12', '[가짜] 개강')] } }), '2027-01');
   assert.deepEqual(r.data.events.map((e) => [e.start, e.title]), [['2027-01-12', '[가짜] 개강']]);
@@ -367,6 +378,14 @@ test('되묻기(읽기 전): 짧은 자료 · 읽을 낱말이 없는 자료만,
   assert.deepEqual(beforeAsks('class_open').map((a) => [a.key, a.input]), [['b.name', 'text'], ['b.subject', 'subject'], ['b.grade', 'grade'], ['b.days', 'days'], ['b.start_time', 'time']]);
   assert.deepEqual(beforeAsks('event_notice').map((a) => a.label), ['날짜', '시작 시각', '장소', '대상']);
   assert.deepEqual(beforeAsks('newsletter').map((a) => a.input), ['month']);
+  // 종류를 골라도 메모에 이미 적은 것은 묻지 않는다(만들기 걷기 1226 — "3월 센터 소식"이라 적었는데 소식지 달을 물었다)
+  const picked = (t: Parameters<typeof beforeAsks>[0], memo: string) => beforeAsks(t, readMemo(memo, OPTS)).map((a) => a.key);
+  assert.deepEqual(picked('newsletter', '[가짜] 3월 센터 소식'), []);
+  assert.deepEqual(picked('newsletter', '[가짜] 센터 소식. 3개월 등록'), ['b.month']);
+  assert.deepEqual(picked('class_open', '[가짜] 중1 수학 화목 오후 5시'), ['b.name']);
+  assert.deepEqual(picked('event_notice', '[가짜] 1월 16일 중2 설명회'), ['b.start_time', 'b.place']);
+  assert.deepEqual(picked('general_notice', '[가짜] 1월 5일 휴원합니다'), ['b.target']);
+  assert.deepEqual(picked('admission_info', '[가짜] 과학고 전형'), ['b.topic']);
   // 종류 "모름": 어느 종류에나 쓰이는 네 칸 가운데 메모에 없는 것만(열쇠는 설명회와 같음)
   const unknown = (memo: string) => beforeAsks(null, readMemo(memo, OPTS)).map((a) => a.key);
   assert.deepEqual(beforeAsks(null).map((a) => [a.key, a.input]), [['b.date', 'date'], ['b.start_time', 'time'], ['b.place', 'text'], ['b.target', 'text']]);
