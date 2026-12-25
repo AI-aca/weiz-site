@@ -50,6 +50,8 @@ export interface PdfLook {
   shots: Map<number, PageShot>;
   /** 지금까지 고른 것(화면이 다시 그려져도 남는다) */
   picks: Map<number, 'keep' | 'drop'>;
+  /** 사람이 고를 때마다 부른다(그림 — ./picture-look.ts 가 마지막 답을 적어 둔다. PDF 쪽은 이 look 이 그대로 남는다) */
+  onPick?: (n: number, v: 'keep' | 'drop') => void;
   /** 나눠 보일 때 보고 있는 묶음 */
   batch: number;
 }
@@ -276,7 +278,10 @@ export async function readyPdf(file: Blob, o: LookOptions & { answer?: PdfPick; 
   const look = seen.get(file) ?? (await lookAtPdf(bytes, o));
   // 열지 못한 것 · 떠나서 멈춘 것은 기억하지 않는다(다시 누르면 다시 본다)
   if (look.check.pages && !o.stopped?.()) seen.set(file, look);
-  const plan = planPdf(look.check, o.answer);
+  // [확인하고 보내기]를 누른 뒤 준비하는 사이에 [빼기]로 바꾼 쪽도 뺀다
+  const late = (p: number): boolean => look.picks.get(p) === 'drop';
+  const answer = o.answer && { keep: o.answer.keep.filter((p) => !late(p)), drop: [...o.answer.drop, ...o.answer.keep.filter(late)] };
+  const plan = planPdf(look.check, answer);
   // 확인 표시(./ai-gate.ts): 그림이 든 쪽이 있으면 planPdf 가 답 없이는 여기까지 보내지 않는다
   const by = look.check.pics.length ? 'picked' : 'text';
   if (plan.kind === 'all') return { kind: 'send', blob: markSeen(file, by), note: '' };
@@ -286,7 +291,7 @@ export async function readyPdf(file: Blob, o: LookOptions & { answer?: PdfPick; 
   try {
     const packed = await repack(bytes, plan.keep);
     if (!packed) return { kind: 'none', message: PDF_SEND_TEXT.tooBig };
-    return { kind: 'send', blob: markSeen(new Blob([packed as BlobPart], { type: 'application/pdf' }), by), note: PDF_SEND_TEXT.left(look.check, o.answer) };
+    return { kind: 'send', blob: markSeen(new Blob([packed as BlobPart], { type: 'application/pdf' }), by), note: PDF_SEND_TEXT.left(look.check, answer) };
   } catch {
     return { kind: 'none', message: PDF_SEND_TEXT.packFail };
   }

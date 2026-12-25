@@ -321,7 +321,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   /** 파일 읽기가 닫힌 서버라 문서 속 그림을 빼고 읽었거나, 고르기 화면에서 뺀 그림이 있다(make-from-input.ts read) */
   function picsNote(): HTMLElement[] {
     return [
-      ...(st.picsUnread ? [h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pics-unread': st.picsUnread }, st.picsUnread === 'left' ? PICTURE_SEND_TEXT.left(st.picsSkipped) : MF_TEXT.picsUnread)] : []),
+      ...(st.picsUnread ? [h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pics-unread': st.picsUnread }, st.picsUnread === 'left' ? PICTURE_SEND_TEXT.left(st.picsSkipped, st.picsOver) : MF_TEXT.picsUnread)] : []),
       // 얼굴이 있어 빼고 보낸 PDF 쪽 · 글자로만 읽은 둘째 PDF 의 못 읽은 쪽
       ...[st.pdfNote, ...pdfGaps(st.items, true)].filter(Boolean).map((t) => h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pdf-left': '' }, t)),
     ];
@@ -513,6 +513,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.classNotes = [];
     st.picsUnread = '';
     st.picsSkipped = 0;
+    st.picsOver = 0;
     st.picAsk = null;
     st.picAnswers = null;
     st.askFirst = false;
@@ -1679,7 +1680,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       docKinds,
       memo: memo.text,
       names: knownNames(),
-      note: [PASS_TEXT.note(docImages.length, memo.from), ...memo.notes, ...(after ? [st.pdfNote, st.picsUnread === 'left' ? PICTURE_SEND_TEXT.left(st.picsSkipped) : ''] : []), unread.length ? PDF_TEXT_WORDS.notPassed(unread) : '', ...pdfGaps(st.items, after), need].filter(Boolean).join(' '),
+      note: [PASS_TEXT.note(docImages.length, memo.from), ...memo.notes, ...(after ? [st.pdfNote, st.picsUnread === 'left' ? PICTURE_SEND_TEXT.left(st.picsSkipped, st.picsOver) : ''] : []), unread.length ? PDF_TEXT_WORDS.notPassed(unread) : '', ...pdfGaps(st.items, after), need].filter(Boolean).join(' '),
     });
   }
 

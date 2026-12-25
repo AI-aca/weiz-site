@@ -636,6 +636,115 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  // 네 번째 채점 재현: 실패 → [빼기] → 진한 단추를 다시 누름 → 앞서 확인한 [넣기]로 되돌아가 나갔다
+  const jpgs = await Promise.all([[800, 1000], [900, 700], [1000, 800]].map(async ([w, h], i) => ({ name: `안내문${i + 1}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(await sharp({ create: { width: w, height: h, channels: 3, background: ['#dfe7d2', '#d2dfe7', '#e7d2df'][i] } }).jpeg().toBuffer()) })));
+  const choice = (page, n) => page.locator(`[data-pdf-page="${n}"]`).getAttribute('data-pick');
+  const failOnce = () => {
+    const real = extractFn(true);
+    let n = 0;
+    return (b) => ('source' in b && (n += 1) === 1 ? { http: 500, body: { error: 'server' } } : real(b));
+  };
+  const until = async (page, log, n) => {
+    for (let i = 0; i < 600 && calls(log).length < n; i += 1) await page.waitForTimeout(50);
+    assert.equal(calls(log).length, n);
+  };
+  /** 나머지 고르지 않은 그림은 넣기 → 확인 */
+  const confirmRest = async (page) => {
+    const box = await waitPick(page);
+    for (const card of await box.locator('[data-pdf-page][data-pick=""]').all()) await card.locator('[data-pdf-choose="keep"]').click();
+    await box.locator('[data-pdf-pick-send]').click();
+  };
+  for (const [width, how] of [[360, '다시 누름'], [1280, '다시 누름'], [360, '사진을 더함'], [360, '사진을 뺌']]) {
+    await scenario(`재작업391 (되) ${width}px 자료로 만들기 × 실패 뒤 [빼기]로 바꾼 사진: ${how}에도 [빼기]로 남고 나가지 않는다`, async () => {
+      const page = await newPage(width);
+      const log = await open(page, { from: 'notice', fn: failOnce() });
+      const more = how === '사진을 뺌' ? jpgs : jpgs.slice(0, 2);
+      await page.locator('[data-mf-photo]').first().setInputFiles(more);
+      await page.waitForFunction((n) => document.querySelectorAll('[data-mf-chosen="image"]').length === n, more.length);
+      await press(page, '[data-mf-read]');
+      await settled(page);
+      await confirmPdf(page, { sent: sentN(log) });
+      await page.locator('[data-mf-error]:not([hidden]):not(:empty)').waitFor({ timeout: 60_000 });
+      const [gone, ...rest] = picsOf(calls(log)[0]).map((f) => f.data);
+      assert.equal(rest.length, more.length - 1);
+      await page.locator('[data-mf-read]').click();
+      const box = await waitPick(page);
+      await box.locator('[data-pdf-page="1"] [data-pdf-choose="drop"]').click();
+      const main = await page.locator('main .adm-btn--primary:visible').allInnerTexts();
+      if (how === '다시 누름') await page.locator('[data-mf-read]').click();
+      else if (how === '사진을 더함') {
+        await page.locator('[data-mf-photo]').first().setInputFiles([jpgs[2]]);
+        await page.waitForFunction(() => document.querySelectorAll('[data-mf-chosen="image"]').length === 3);
+        await confirmRest(page);
+      } else {
+        await page.locator('[data-mf-chosen="image"]').nth(2).getByRole('button', { name: /빼기/ }).click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-mf-chosen="image"]').length === 2);
+        await page.locator('[data-mf-read]').click();
+      }
+      await page.waitForTimeout(500);
+      await waitPick(page);
+      const shown = await choice(page, 1);
+      await shot(page, `back-${width}-${how.replace(/ /g, '')}.png`);
+      await confirmRest(page);
+      await until(page, log, 2);
+      const second = picsOf(calls(log)[1]).map((f) => f.data);
+      assert.ok(!second.includes(gone), '사람이 [빼기]로 바꾼 사진을 보냄');
+      assert.equal(second.length, how === '사진을 더함' ? 2 : 1);
+      assert.equal(shown, 'drop', '사람이 누른 [빼기]가 [넣기]로 되돌아감');
+      assert.deepEqual(main, ['확인하고 보내기'], '고르는 동안 진한 단추가 둘');
+    });
+  }
+
+  await scenario('재작업391 (되) 360px 글 만들기 [그림 글자 읽기] × 실패 뒤 [빼기]로 바꾼 그림: 다시 눌러도 [빼기]로 남고 나가지 않는다', async () => {
+    const page = await newPage(360);
+    const log = await open(page, { fn: failOnce() });
+    await page.goto(`${base}/admin/write/?from=notice`);
+    await page.locator('[data-template="general_notice"]').click();
+    await info(page).waitFor();
+    const fold = page.locator('[data-more]').filter({ has: page.locator('[data-photo-input]') });
+    if ((await fold.count()) && !(await fold.evaluate((d) => d.open))) await fold.locator('> summary').click();
+    await page.locator('[data-photo-input]').setInputFiles(jpgs.slice(0, 2));
+    for (let i = 0; i < 2; i += 1) {
+      await waitMask(page);
+      await page.locator('[data-mask-kind-text]').click();
+      await page.waitForTimeout(300);
+    }
+    const readBtn = page.locator('[data-text-pics-read]');
+    await readBtn.click();
+    await confirmPdf(page, { sent: sentN(log) });
+    await page.locator('[data-text-pics-error]').waitFor({ timeout: 60_000 });
+    const [gone] = picsOf(calls(log)[0]).map((f) => f.data);
+    assert.equal(sentPics(log), 2);
+    await readBtn.click();
+    await page.locator('[data-pdf-pick]').waitFor();
+    await page.locator('[data-pdf-page="1"] [data-pdf-choose="drop"]').click();
+    await readBtn.click();
+    await page.waitForTimeout(500);
+    await page.locator('[data-pdf-pick]').waitFor();
+    const shown = await choice(page, 1);
+    await page.locator('[data-pdf-pick-send]').click();
+    await until(page, log, 2);
+    assert.ok(!picsOf(calls(log)[1]).some((f) => f.data === gone), '사람이 [빼기]로 바꾼 그림을 보냄');
+    assert.equal(sentPics(log), 3);
+    assert.equal(shown, 'drop', '사람이 누른 [빼기]가 [넣기]로 되돌아감');
+  });
+
+  await scenario('재작업391 (문-3) 360px 스캔 그림 6장이 든 워드: 보여 주지 못한 그림까지 보내지 않았다고 말한다', async () => {
+    const page = await newPage(360);
+    const log = await open(page, { from: 'notice' });
+    const pics = await Promise.all(Array.from({ length: 6 }, async (_, i) => ({ file: `image${i + 1}.jpg`, bytes: new Uint8Array(await paper(3 + i)) })));
+    await put(page, [{ name: '스캔.docx', mimeType: 'application/octet-stream', buffer: Buffer.from(docxWithPics(['[가짜] 겨울 책 읽기 행사 안내', '[가짜] 자세한 것은 아래 그림에 있습니다.'], pics)) }]);
+    await press(page, '[data-mf-read]');
+    await settled(page);
+    const seen = await page.locator('[data-pdf-page]').count();
+    await confirmPdf(page, { sent: sentN(log) });
+    await stageKind(page);
+    assert.equal(sentPics(log), seen);
+    assert.ok(seen < 6);
+    assert.equal(await page.locator('[data-mf-pics-unread]').count(), 1, '보내지 않은 그림을 말하지 않음');
+    assert.match(await page.locator('[data-mf-pics-unread]').innerText(), new RegExp(`^그림 ${6 - seen}장은 보내지 않았습니다\\(한 번에 보낼 수 있는 수를 넘어 보여 드리지 못한 ${6 - seen}장 포함\\)`));
+  });
+
   await scenario('재작업391 (문) 360px 글 만들기 [그림 글자 읽기]: 고르기 전에는 0장 · 모두 빼면 부르지 않고 그림을 보내지 않았다고 말한다', async () => {
     const page = await newPage(360);
     const log = await open(page);

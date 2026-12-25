@@ -22,7 +22,7 @@ import { h, uid } from '../dom';
 import { setFieldError } from '../field-error';
 import { DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
 import { HWP_ERROR_TEXT } from '../hwp-extract';
-import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImageName, docImagesLine, extractDocImages, pdfImagesLine, pickDocReads, type DocImage, type DocImagesResult } from '../doc-images';
+import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImageName, docImagesLine, extractDocImages, pdfImagesLine, pickDocReads, readable, type DocImage, type DocImagesResult } from '../doc-images';
 import { runExtract } from '../file-extract';
 import { ENCODING_LABEL, TEXT_DECODE_MESSAGE, cutText, decodeText } from '../text-decode';
 import { resizeImage } from '../media';
@@ -187,6 +187,8 @@ export interface InputState {
   picsUnread: '' | 'closed' | 'left';
   /** picsUnread 가 left 일 때 보내지 않은 그림 수 */
   picsSkipped: number;
+  /** 그 가운데 한 번에 보낼 수 있는 수를 넘어 고르기 화면에도 없던 그림 수 */
+  picsOver: number;
   /** 관문에서 [AI 로 PDF 읽고 넘기기]로 읽는 중인 사진 글 종류('' = 보통 읽기) — 읽히면 ② 를 거치지 않고 그 글 만들기로 */
   gateRead: MfGated | '';
   /** 그림이 든 쪽이 있어 보내기 전에 멈춘 PDF(id = 자료) — 쪽마다 넣기 · 빼기를 고르는 화면 */
@@ -238,6 +240,7 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   faceKeys: [],
   picsUnread: '',
   picsSkipped: 0,
+  picsOver: 0,
   gateRead: '',
   pdfAsk: null,
   pdfAnswers: {},
@@ -1320,8 +1323,10 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
         }),
       );
     // 물은 뒤 뺀 자료가 있으면 그 물음은 거둔다([자료 읽기]를 다시 누르면 지금 자료로 새로 묻는다)
-    const pics = st.picAsk;
-    if (pics && pics.items.every((x) => st.items.some((c) => x.key === c.id || x.key.startsWith(`${c.id}#`))))
+    const pics = st.picAsk?.items.every((x) => st.items.some((c) => x.key === c.id || x.key.startsWith(`${c.id}#`))) ? st.picAsk : null;
+    // 고르는 동안 진한 단추는 [확인하고 보내기] 하나만
+    const picking = Boolean((ask && asked) || pics);
+    if (pics)
       scope.append(
         pdfPickBox(
           pics,
@@ -1351,11 +1356,11 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
             'button',
             {
               type: 'button',
-              class: st.before === 'open' ? 'adm-btn' : 'adm-btn adm-btn--primary',
+              class: st.before === 'open' || picking ? 'adm-btn' : 'adm-btn adm-btn--primary',
               'data-mf-read': '',
               'data-mf-busy': '',
               // 이름 물음이 답을 기다리는 동안 옅게(누르면 "먼저 답해 주세요" — ../ask-hold.ts)
-              ...(st.before === 'open' ? {} : { [HOLD_PRIMARY]: '' }),
+              ...(st.before === 'open' || picking ? {} : { [HOLD_PRIMARY]: '' }),
               disabled: st.busy || working() || st.before === 'open',
               // 막힌 까닭을 읽게: 위 되묻기 상자 안내([넣고 읽기] · [이대로 읽기])와 잇는다
               'aria-describedby': [st.before === 'open' ? 'mf-before-help' : '', working() ? 'mf-read-wait' : ''].filter(Boolean).join(' ') || undefined,
@@ -1500,9 +1505,11 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     st.pdfNote = '';
     st.picsUnread = '';
     st.picsSkipped = 0;
+    st.picsOver = 0;
     /** 싣고 싶은 것 모두(고르지 않은 것도) — 확인 표시가 없는 것은 문(../ai-gate.ts)이 뺀다 */
     const pdfs = new Map<string, AiPicture>();
     /** 사람이 보고 고를 그림: 직접 올린 사진 → 문서 속 그림(사람이 넣은 파일이 먼저) */
+    let over = 0;
     const cands: PictureItem[] = files.filter((c) => c.kind === 'image').map((c) => ({ key: c.id, name: c.name, blob: c.file }));
     // 문서 속 그림 글자 읽기(원장님 요구 2026-12-22): 글자가 있을 만한 그림만 문서당 몇 장, 같은 부르기에 함께(서버 상한 안).
     // PDF 에서 온 그림은 넣지 않는다 — 첫 PDF 는 고른 쪽째 가고, 둘째 PDF 는 글자만 보낸다(PR 391 세 번째 채점)
@@ -1510,8 +1517,9 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       for (const c of items) {
         const imgs = c.pdf ? [] : (c.pics?.images ?? []);
         const room = MF_LIMITS.filesWithText - files.filter((x) => x.kind === 'pdf').length - cands.length;
-        if (!imgs.length || room <= 0) continue;
-        for (const i of pickDocReads(imgs, room)) cands.push({ key: `${c.id}#${i}`, name: docImageName(c.name, i + 1, imgs[i].type), blob: pictureBlob(imgs[i]) });
+        const reads = pickDocReads(imgs, room);
+        over += imgs.filter(readable).length - reads.length;
+        for (const i of reads) cands.push({ key: `${c.id}#${i}`, name: docImageName(c.name, i + 1, imgs[i].type), blob: pictureBlob(imgs[i]) });
       }
     }
     try {
@@ -1587,7 +1595,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     st.fileKeys = got.sent;
     // 사람이 뺀 그림 · 얼굴이 찾아진 그림은 사람 사진으로 보고 사진 후보로만(가림 길)
     st.faceKeys = got.left;
-    st.picsSkipped = cands.filter((x) => !got.sent.includes(x.key)).length;
+    st.picsSkipped = cands.filter((x) => !got.sent.includes(x.key)).length + over;
+    st.picsOver = over;
     // 옛 판: 문서 속 그림을 보내지 못했다 — 말없이 빼지 않는다
     st.picsUnread = lvl === 'old' && oldFile && oldFile.kind !== 'pdf' && pickDocReads(oldFile.pics?.images ?? [], 1).length ? 'closed' : st.picsSkipped ? 'left' : '';
     // 파일 읽기가 닫힌 서버(files_closed — 서버 판 확인은 build 만 보고 파일 열림은 모른다): 사람이 넣은 파일 없이 문서 속 그림만 붙였으면
@@ -1606,6 +1615,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     if (r.kind === 'failed') {
       // 이미 답한 고르기 화면은 치운다 — 다시 [자료 읽기]를 누르면 고른 것이 표시된 화면에서 다시 확인한다
       root.querySelector('[data-pdf-pick]')?.remove();
+      root.querySelector('[data-mf-read]')?.classList.add('adm-btn--primary');
       host.showError(r.message);
       // 못 읽어도 넣은 것은 그대로 가져갈 수 있다 — [직접 쓰기]가 무엇을 하는지 오류 줄 바로 아래에
       root.querySelector('[data-mf-carry]')?.remove();

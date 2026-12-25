@@ -76,6 +76,7 @@ export function pdfPickBox(look: PdfLook, name: string, off: boolean, onSend: (p
     for (const p of pages) {
       if (!can.includes(p)) continue;
       picks.set(p, v);
+      look.onPick?.(p, v);
       mark(p);
     }
     say.hidden = true;

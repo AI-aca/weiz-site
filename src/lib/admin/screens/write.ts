@@ -4815,7 +4815,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             ),
             button: h(
               'button',
-              { type: 'button', class: 'adm-btn adm-btn--primary', 'data-text-pics-read': '', disabled: picRead.busy, 'aria-busy': picRead.busy ? 'true' : 'false', onclick: () => void readPics() },
+              { type: 'button', class: picAsk ? 'adm-btn' : 'adm-btn adm-btn--primary', 'data-text-pics-read': '', disabled: picRead.busy, 'aria-busy': picRead.busy ? 'true' : 'false', onclick: () => void readPics() },
               picRead.busy ? TEXT_PIC_READ.reading : TEXT_PIC_READ.read,
             ),
           };

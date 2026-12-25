@@ -62,10 +62,14 @@ interface Kept {
   blob: Blob;
   mime: string;
   face: FaceVerdict | null;
-  pick?: 'keep' | 'drop';
 }
-/** 같은 그림을 다시 볼 때 또 찾지 않는다. 고른 것도 표시로 남지만, 보내려면 늘 [확인하고 보내기]를 다시 눌러야 한다 */
+/** 같은 그림을 다시 볼 때 또 찾지 않는다 */
 const seen = new WeakMap<Blob, Kept>();
+/**
+ * 사람이 그 그림에 마지막으로 누른 답. 누르는 순간 적고, 여기 말고는 아무 데서도 바꾸지 않는다 — [확인하고 보내기]를 받을 때만 적었더니
+ * 실패 뒤 [빼기]로 바꾼 그림이 앞서 확인한 [넣기]로 되돌아가 나갔다(PR 391 네 번째 채점). 표시로만 남고, 보내려면 늘 [확인하고 보내기]를 다시 눌러야 한다.
+ */
+const answers = new WeakMap<Blob, 'keep' | 'drop'>();
 
 async function lookOne(blob: Blob, noTool: boolean): Promise<Kept | null> {
   const old = seen.get(blob);
@@ -79,7 +83,7 @@ async function lookOne(blob: Blob, noTool: boolean): Promise<Kept | null> {
     const thumb = await new Promise<Blob | null>((resolve) => small.toBlob(resolve, 'image/jpeg', 0.8));
     small.width = small.height = 0;
     if (!thumb) return null;
-    const kept: Kept = { shot: { thumb, big: r.blob, crops: [], more: 0 }, blob: r.blob, mime: r.type, face, pick: old?.pick };
+    const kept: Kept = { shot: { thumb, big: r.blob, crops: [], more: 0 }, blob: r.blob, mime: r.type, face };
     seen.set(blob, kept);
     return kept;
   } catch {
@@ -89,7 +93,7 @@ async function lookOne(blob: Blob, noTool: boolean): Promise<Kept | null> {
 
 /** 던지지 않는다. 열지 못한 그림은 hidden(보내지 않음) */
 export async function lookAtPictures(items: readonly PictureItem[], o: { progress?(n: number, of: number): void; stopped?(): boolean } = {}): Promise<PictureLook> {
-  const look: PictureLook = { check: { pages: items.length, pics: items.map((_, i) => i + 1), faces: [], hidden: [], unsure: [], noTool: false }, shots: new Map(), picks: new Map(), batch: 0, items, ready: new Map() };
+  const look: PictureLook = { check: { pages: items.length, pics: items.map((_, i) => i + 1), faces: [], hidden: [], unsure: [], noTool: false }, shots: new Map(), picks: new Map(), batch: 0, items, ready: new Map(), onPick: (n, v) => void answers.set(items[n - 1].blob, v) };
   for (const [i, item] of items.entries()) {
     const n = i + 1;
     if (o.stopped?.()) break;
@@ -104,7 +108,8 @@ export async function lookAtPictures(items: readonly PictureItem[], o: { progres
     if (got.face === null) look.check.noTool = true;
     if (got.face === 'face') look.check.faces.push(n);
     else if (got.face === 'unsure') look.check.unsure.push(n);
-    if (got.pick && got.face !== 'face') look.picks.set(n, got.pick);
+    const last = answers.get(item.blob);
+    if (last && got.face !== 'face') look.picks.set(n, last);
   }
   void import('./editor/mask/detect').then((m) => m.releaseSoon()).catch(() => {});
   return look;
@@ -115,16 +120,14 @@ export const needsPick = (look: PictureLook, pick?: PdfPick): boolean => choosab
 
 /**
  * [확인하고 보내기]의 답대로 넣기로 고른 그림에만 확인 표시를 붙이고, 보낼 후보를 모두 돌려준다(뺀 그림도 — 문이 빼고 세어 준다).
- * 얼굴이 찾아진 그림 · 열지 못한 그림은 답에 넣기로 들어 있어도 표시하지 않는다.
+ * 얼굴이 찾아진 그림 · 열지 못한 그림은 답에 넣기로 들어 있어도 표시하지 않는다. 누른 뒤 준비하는 사이에 [빼기]로 바꾼 그림도 뺀다.
  */
 export function confirmPictures(look: PictureLook, pick?: PdfPick): AiPicture[] {
   const can = choosable(look.check);
   return look.items.map((item, i) => {
     const n = i + 1;
     const ready = look.ready.get(n);
-    const keep = can.includes(n) && Boolean(pick?.keep.includes(n)) && !pick?.drop.includes(n);
-    const kept = seen.get(item.blob);
-    if (kept && can.includes(n) && pick) kept.pick = keep ? 'keep' : 'drop';
+    const keep = can.includes(n) && Boolean(pick?.keep.includes(n)) && !pick?.drop.includes(n) && answers.get(item.blob) === 'keep';
     if (ready && keep) markSeen(ready.blob, 'picked');
     else if (ready) clearSeen(ready.blob);
     return { key: item.key, blob: ready?.blob ?? item.blob, mime: ready?.mime ?? item.blob.type };
