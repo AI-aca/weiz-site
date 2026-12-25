@@ -1,6 +1,6 @@
 # 같이 둔 파일 — pdf.js(pdfjs-dist) 6.5.438
 
-관리자 화면의 자료로 만들기가 PDF 속 그림을 사진 후보로 꺼낼 때 쓴다(`src/lib/admin/pdf-images.ts`).
+관리자 화면의 자료로 만들기가 PDF 속 그림을 사진 후보로 꺼낼 때와 글자를 뽑을 때(2026-12-25부터, `getTextContent`) 쓴다(`src/lib/admin/pdf-images.ts`, 글자 정리는 `pdf-text.ts`).
 자료로 만들기에서 PDF 를 고를 때만 받는다. 방문자 화면 · 관리자 첫 화면은 이 폴더를 받지 않는다. PDF 와 그림은 브라우저 밖으로 나가지 않는다
 (PDF 를 AI 에 보내는 것은 지금처럼 [자료 읽기] 때 따로다).
 
@@ -18,7 +18,7 @@
 - 묶음 무결성: 등록처 `versions["6.5.438"].dist.integrity` =
   `sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==`
   받은 tgz 의 `openssl dgst -sha512 -binary | base64` 가 같음을 확인한 뒤 풀었다(shasum `e7f8986ec4ea04057b5d9d2f0e5b63ea94d2303f` 도 같음).
-- 쓰지 않아 두지 않은 것: `pdf.mjs`(줄이지 않은 판) · `.map` · `pdf.renderer*` · `pdf.sandbox*` · `web/`(보기 화면) · `cmaps/` · `standard_fonts/`(쪽을 그리지 않으므로 글꼴 · 문자표가 필요 없다) ·
+- 쓰지 않아 두지 않은 것: `pdf.mjs`(줄이지 않은 판) · `.map` · `pdf.renderer*` · `pdf.sandbox*` · `web/`(보기 화면) · `cmaps/` · `standard_fonts/`(쪽을 그리지 않으므로 글꼴이 필요 없다. 문자표가 없으므로 글자 표(ToUnicode)도 글꼴도 넣지 않은 PDF 의 글자는 못 읽고, 화면이 못 읽었다고 적는다) ·
   `wasm/`(JPEG 2000 · JBIG2 해독 — 그런 그림은 꺼내지 못한 그림으로 센다) · `legacy/` · `image_decoders/`.
 
 ## 파일별 크기 · sha256
