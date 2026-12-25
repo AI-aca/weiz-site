@@ -10,6 +10,8 @@
  * - 같은 쪽 #구역 링크를 누르면 브라우저 기본 이동 직전에 미룬 칸을 모두 그리게 한다(style.contentVisibility = 'visible').
  *   처음 한 번은 눌린 모습을 먼저 그린 다음(다음 그림 뒤) 칸을 그리고 이동한다(메뉴 닫기 등 다른 처리는 누른 바로 그때) — 칸 그리기가 느린 휴대폰에서
  *   0.4 ~ 0.6초라 그동안 누름에 답이 없었다(휴대폰 속도 점검 2026-12-25: 통합 메인 [예약하기] 624ms). 그 뒤로는 그릴 것이 없어 바로 이동한다.
+ *   칸은 차례로 그리고 SLICE 를 넘길 때마다 브라우저에 차례를 넘긴다 — 한꺼번에 그리면 이어지는 누름(1초 뒤 다시 누름)이 그 일에 걸려 1초쯤 늦었다(PR 392 채점 1).
+ *   굴리면 어차피 풀리는 글꼴 미룸(font-hold.ts)도 칸을 그릴 때 함께 푼다 — 따로 풀면 다 그린 칸을 한 번 더 배치한다.
  *   그러면 기본 이동이 실제 높이로 자리를 잡는다. 주소 해시 · 기록(뒤로 가기) · 초점 시작점은 브라우저 기본 그대로다.
  * - 나머지(누른 뒤 늦은 높이 변화 따라가기, 해시 주소로 새로 들어옴, 새로 고침 · 뒤로/앞으로 돌아왔을 때 보던 구역 되살리기)는
  *   section-jump-follow.ts — 첫 화면 뒤(load)에 받아 붙인다(누른 뒤에 받으면 받기가 늦어 따라가기가 늦게 · 안 붙던 때가 있었다, 채점 #158 D1).
@@ -17,6 +19,9 @@
  */
 
 import { afterLoadAndPaint } from './after-paint';
+
+/** 칸을 이어서 그리는 시간(ms) — 넘으면 그 사이 온 누름부터 답한다 */
+const SLICE = 40;
 
 /** deferred: 그리기 미룸 칸 선택자(페이지 <style> 의 content-visibility: auto 대상과 같게). 예: '#main > section, .site-footer' */
 export function initSectionJump(deferred: string): void {
@@ -26,23 +31,31 @@ export function initSectionJump(deferred: string): void {
   // 이미 끝났고, 그중 하나가 막은(preventDefault) 누름은 건드리지 않는다. 이동은 같은 주소의 임시 링크를 눌러 한다 — 다른 듣기가 같은
   // 링크의 누름을 두 번 받지 않고, 해시 · 기록 · 초점 시작점은 브라우저 기본 그대로다. 따라가기(init)도 이 두 번째 누름에 붙는다
   let state = 0; // 0 아직 · 1 그리는 중 · 2 다 그림
+  let to = ''; // 그리는 사이 다른 구역 링크를 누르면 마지막에 누른 곳으로
   addEventListener('click', (e) => {
     const a = (e.target as Element).closest<HTMLAnchorElement>('a[href*="#"]');
     if (state > 1 || !a || e.defaultPrevented || a.href.split('#')[0] !== location.href.split('#')[0] || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    to = a.href;
     if (state) return;
     state = 1;
-    requestAnimationFrame(() =>
-      setTimeout(() => {
-        for (const el of document.querySelectorAll<HTMLElement>(deferred)) el.style.contentVisibility = 'visible';
-        state = 2;
-        const go = document.createElement('a');
-        go.hidden = true;
-        go.href = a.href;
-        document.body.append(go);
-        go.click();
-        go.remove();
-      }),
-    );
+    const wait = [...document.querySelectorAll<HTMLElement>(deferred)];
+    const step = () => {
+      const end = performance.now() + SLICE;
+      for (let el; (el = wait.shift()); ) {
+        el.removeAttribute('data-font-hold');
+        el.style.contentVisibility = 'visible';
+        el.getBoundingClientRect(); // 이 칸의 배치를 지금 한다(모든 칸이 한 덩어리가 되지 않게)
+        if (performance.now() > end) return void setTimeout(step);
+      }
+      state = 2;
+      const go = document.createElement('a');
+      go.hidden = true;
+      go.href = to;
+      document.body.append(go);
+      go.click();
+      go.remove();
+    };
+    requestAnimationFrame(() => setTimeout(step));
   });
 }

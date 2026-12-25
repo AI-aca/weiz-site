@@ -229,6 +229,13 @@ function reserveCount(num: HTMLElement) {
   num.style.minWidth = `${w / size}em`;
 }
 
+/** 다음 차례로 넘긴다 — 그 사이 누름 · 그리기가 먼저 돈다 */
+const turn = () => new Promise<void>((done) => setTimeout(done));
+
+/**
+ * 준비는 요소 하나씩 하고 사이마다 차례를 넘긴다(turn). 한꺼번에 하면 느린 휴대폰에서 1초 넘게 걸려, 그사이 누른 단추가 답하지 못했다(PR 392 채점 1).
+ * 화면 안인지는 그 요소의 차례에 본다 — 준비하는 사이 굴려서 보게 된 요소는 숨기지 않는다.
+ */
 async function startScroll() {
   const targets = SCROLL_KINDS.flatMap((kind) =>
     [...document.querySelectorAll(sel(kind))].map((el) => ({ el, kind })),
@@ -245,9 +252,8 @@ async function startScroll() {
   const k = factor();
   const distance = wideQuery.matches ? 64 : 40;
   const duration = 1.0 * k;
-  const viewportBottom = window.innerHeight;
   // 지금 화면 안이나 위에 있는 요소, 그려지지 않는 요소(닫힌 탭 등)는 건드리지 않는다.
-  const waiting = (el: Element) => rendered(el) && el.getBoundingClientRect().top >= viewportBottom;
+  const waiting = (el: Element) => rendered(el) && el.getBoundingClientRect().top >= window.innerHeight;
 
   const reveal = (el: Element) => {
     const show = pending.get(el);
@@ -257,6 +263,8 @@ async function startScroll() {
   };
 
   for (const { el, kind } of targets) {
+    await turn();
+    if (reduceQuery.matches) break; // 준비하는 사이 움직임 줄이기를 켬 — 아래에서 되돌린다
     if (!waiting(el)) continue;
     let show: () => void;
 
@@ -396,6 +404,7 @@ async function startScroll() {
     counting.clear();
     teardown = null;
   };
+  if (reduceQuery.matches) teardown();
 }
 
 /**
@@ -434,12 +443,14 @@ export function countUp(root: Element): void {
 /**
  * 처음 스크롤·터치·키 입력 때 스크롤 모션을 준비한다(앵커 이동·위치 복원도 scroll 이벤트로 온다).
  * 누름은 0.3초 뒤에 — 준비(느린 휴대폰에서 1초쯤)가 누름의 답(메뉴 열기 등)보다 먼저 돌지 않게. 손가락으로 굴리면 바로 scroll 이 온다.
+ * #구역 링크의 누름은 세지 않는다 — 곧 이동해 scroll 이 오고, 그 전에는 미룬 칸을 그리느라 바쁘다(section-jump.ts).
  */
 function armScroll() {
   const events = ['scroll', 'wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
   let timer = 0;
   const start = (e?: Event) => {
     if (e?.type === 'touchstart' || e?.type === 'pointerdown') {
+      if ((e.target as Element).closest?.('a[href*="#"]')) return;
       timer ||= window.setTimeout(start, 300);
       return;
     }
