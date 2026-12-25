@@ -8,17 +8,21 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import sharp from 'sharp';
 import { checkSeoPages, readHead } from './seo-pages.mjs';
 import { checkFakeContent } from './launch-build.mjs';
 
 const ORIGIN = 'https://open-check.example';
+const panel = (width, height) => sharp({ create: { width, height, channels: 3, background: '#fff' } }).jpeg().toBuffer();
+const PANEL = await panel(1200, 630);
 const EV = 'aaaaaaaa-0000-4000-8000-000000000001';
 
 const NOINDEX = '<meta name="robots" content="noindex,nofollow">';
-const page = ({ title, desc, url, canonical = url, image = '/og/default.jpg', ld = '', body = '', ogTitle = title }) =>
+const SIZE = '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">';
+const page = ({ title, desc, url, canonical = url, image = '/og/default.jpg', ld = '', body = '', ogTitle = title, size = image?.startsWith('/') ? SIZE : '' }) =>
   `<html><head><title>${title}</title><meta name="description" content="${desc}">` +
   (canonical ? `<link rel="canonical" href="${ORIGIN}${canonical}"><meta property="og:url" content="${ORIGIN}${canonical}">` : NOINDEX) +
-  `<meta property="og:title" content="${ogTitle}"><meta property="og:description" content="${desc}">${image ? `<meta property="og:image" content="${/^http/.test(image) ? image : ORIGIN + image}">` : ''}` +
+  `<meta property="og:title" content="${ogTitle}"><meta property="og:description" content="${desc}">${image ? `<meta property="og:image" content="${/^http/.test(image) ? image : ORIGIN + image}">` : ''}${size}` +
   `${ld ? `<script type="application/ld+json">${JSON.stringify(ld)}</script>` : ''}</head><body>${body}<a class="site-footer__admin" href="/admin/">관리자</a></body></html>`;
 
 const HOME = { title: 'WEIZMANN 수학·과학', desc: '통합 홈페이지입니다.', url: '/', ld: { '@id': `${ORIGIN}/#organization`, url: `${ORIGIN}/` } };
@@ -38,8 +42,8 @@ async function check(files = {}, run = (dir, warn) => checkSeoPages(dir, ORIGIN,
     [`events/${EV}/index.html`]: page(EVENT),
     '404.html': page({ title: '없는 쪽', desc: '없는 쪽입니다.', canonical: null }),
     'admin/index.html': '<title></title>',
-    'og/default.jpg': 'x',
-    'og/songdo.jpg': 'x',
+    'og/default.jpg': PANEL,
+    'og/songdo.jpg': PANEL,
     'rss.xml': `<rss><link>${ORIGIN}/</link></rss>`,
     'sitemap.xml': `<urlset>${['/', '/songdo/', '/songdo/notices/1/', `/events/${EV}/`].map((u) => `<loc>${ORIGIN}${u}</loc>`).join('')}</urlset>`,
     ...files,
@@ -49,7 +53,7 @@ async function check(files = {}, run = (dir, warn) => checkSeoPages(dir, ORIGIN,
     for (const [f, text] of Object.entries(all)) {
       if (text === null) continue;
       await mkdir(path.dirname(path.join(dir, f)), { recursive: true });
-      await writeFile(path.join(dir, f), text, 'utf8');
+      await writeFile(path.join(dir, f), text);
     }
     return { errors: await run(dir, (m) => warnings.push(m)), warnings };
   } finally {
@@ -87,6 +91,14 @@ const BROKEN = [
   ['sitemap 에 대체 주소', { 'sitemap.xml': ['/', '/songdo/', '/songdo/notices/1/', `/events/${EV}/`, '/songdo/notices/view/'].map((u) => `<loc>${ORIGIN}${u}</loc>`).join('') }, '검색에 넣을 쪽이 아닌'],
   ['센터 RSS 링크가 경로뿐', { 'songdo/rss.xml': '<link>/songdo/</link>' }, 'songdo/rss.xml'],
   ['스크립트에 테스트 주소가 적힘', { '_astro/a.js': 'fetch("https://weiz.pages.dev/x")' }, '다른 임시 주소'],
+  ['고정 쪽 제목이 너무 김', { 'index.html': page({ ...HOME, title: '가'.repeat(41) }) }, '제목이 깁니다'],
+  ['고정 쪽 설명이 너무 김', { 'index.html': page({ ...HOME, desc: '가'.repeat(111) }) }, '설명이 깁니다'],
+  ['고정 쪽 설명에 [샘플]', { 'index.html': page({ ...HOME, desc: '[샘플] 통합 홈페이지입니다.' }) }, '시험용 글자'],
+  ['고정 쪽 제목에 빈 값 글자', { 'index.html': page({ ...HOME, title: 'undefined | WEIZMANN' }) }, '시험용 글자'],
+  ['그림 크기를 적지 않음', { 'index.html': page({ ...HOME, size: '' }) }, '1200x630 이 아닙니다'],
+  ['그림 파일이 적은 크기와 다름', { 'og/songdo.jpg': await panel(600, 600), 'songdo/notices/view/index.html': null, 'songdo/notices/1/index.html': null, [`events/${EV}/index.html`]: null, 'sitemap.xml': `<loc>${ORIGIN}/</loc><loc>${ORIGIN}/songdo/</loc>` }, '1200x630 이 아닙니다'],
+  ['대표 사진 크기를 한쪽만 적음', { 'songdo/notices/1/index.html': page({ ...POST, image: 'https://files.example/a.webp', size: '<meta property="og:image:width" content="900">' }) }, '한쪽만'],
+  ['없는 주소 화면이 검색에 열림', { '404.html': page({ title: '없는 쪽', desc: '없는 쪽입니다.', canonical: null }).replace(NOINDEX, '') }, '없는 주소 화면에 검색 제외'],
   ['고정 쪽에 관리자 링크', { 'index.html': page({ ...HOME, body: '<a href="/admin/write/">x</a>' }) }, '관리자 주소로 가는 링크'],
 ];
 for (const [name, files, want, count = 1] of BROKEN) {
@@ -99,6 +111,14 @@ for (const [name, files, want, count = 1] of BROKEN) {
 
 test('글 쪽의 대표 이미지는 다른 주소(Storage)여도 된다', async () => {
   assert.deepEqual(await check({ 'songdo/notices/1/index.html': page({ ...POST, image: 'https://files.example/media/a.webp' }) }), { errors: [], warnings: [] });
+});
+
+test('센터 설명의 주소가 구조 정보의 주소와 다르면 알림만(관리자가 주소를 고친 때)', async () => {
+  const at = (streetAddress) => ({ 'songdo/index.html': page({ ...CENTER, desc: '송도센터(나무시 가람로)입니다.', ld: { address: { streetAddress } } }) });
+  assert.deepEqual(await check(at('나무시 가람로 1 2층')), { errors: [], warnings: [] }, '같은 주소');
+  const { errors, warnings } = await check(at('나무시 나루로 1'));
+  assert.deepEqual(errors, []);
+  assert.equal(warnings.length, 1, warnings.join('\n'));
 });
 
 test('글 본문의 임시 주소 · 관리자 링크는 알림만(배포를 막지 않음)', async () => {
@@ -115,4 +135,28 @@ test('가짜 자료와 견줌: 임시저장 글이 새거나 간담회를 설명
   assert.equal(leak.length, 1, leak.join('\n'));
   const kind = (await check({ [`events/${EV}/index.html`]: page({ ...EVENT, desc: '송도센터 설명회 · 2099년' }) }, run)).errors;
   assert.equal(kind.length, 1, kind.join('\n'));
+});
+
+test('가짜 자료와 견줌: 글마다 공유 그림 · 센터 구조 정보 = DB 값', async () => {
+  const centers = [{ id: 'songdo', name: '송도센터', address: '가짜시 1', phone: '000-1 / 2', hours: null, is_visible: true }, { id: 'sanbon', name: '산본센터', is_visible: false }];
+  const post = { id: 1, type: 'notice', center_id: 'songdo', title: '글', status: 'published', cover_url: null };
+  const org = { '@type': 'EducationalOrganization', name: 'WEIZMANN 송도센터', address: { streetAddress: '가짜시 1' }, telephone: '000-1' };
+  const files = (over = {}, o = org) => ({
+    'index.html': page({ ...HOME, ld: { '@type': 'Organization', subOrganization: [o] } }),
+    'songdo/index.html': page({ ...CENTER, ld: org }),
+    'songdo/notices/1/index.html': page({ ...POST, ...over }).replace('</head>', '<meta property="og:type" content="article"></head>'),
+  });
+  const run = (posts) => (dir) => checkFakeContent(dir, { posts, events: [], centers });
+  const errorsOf = async (f, posts = [post]) => (await check(f, run(posts))).errors;
+  assert.deepEqual(await errorsOf(files()), []);
+  const one = async (label, f, want, posts) => {
+    const errors = await errorsOf(f, posts);
+    assert.equal(errors.length, 1, `${label}: ${errors.join('\n')}`);
+    assert.ok(errors[0].includes(want), errors[0]);
+  };
+  await one('전화가 다름', files({}, { ...org, telephone: '000-9' }), 'DB 와 다릅니다');
+  await one('감춘 센터', { ...files(), 'index.html': page({ ...HOME, ld: { subOrganization: [org, { name: 'WEIZMANN 산본센터' }] } }) }, '2곳');
+  await one('설명에 본문 기호', files({ desc: '글 ::: 명단' }), '본문 기호');
+  await one('대표 사진이 그림으로 안 감', files(), '공유 그림이', [{ ...post, cover_url: 'https://files.example/a.webp' }]);
+  await one('글 쪽이 없음', files(), '쪽이 없습니다', [post, { ...post, id: 2 }]);
 });

@@ -189,8 +189,8 @@ export async function checkDist(distDir, origin) {
   // 자리표시 주소·이 PC 주소가 공개 파일에 남았는지(html·xml·txt)
   const bad = /\[도메인-미정\]|https?:\/\/(localhost|127\.0\.0\.1)[:/]/;
   const noindexMeta = /<meta name="robots" content="noindex/;
-  /** 공개 주소 빌드에서도 noindex 인 쪽: 관리자 · 글 대체 주소(…/view/) · 일정 대체 주소(/{센터}/notices/event/ — sitemap.mjs DEFAULT_EXCLUDE 와 같음) */
-  const noindexByDesign = /^admin(\/|$)|(^|\/)view\/|(^|\/)notices\/event\/index\.html$/;
+  /** 공개 주소 빌드에서도 noindex 인 쪽: 없는 주소 화면(404) · 관리자 · 글 대체 주소(…/view/) · 일정 대체 주소(/{센터}/notices/event/ — sitemap.mjs DEFAULT_EXCLUDE 와 같음) */
+  const noindexByDesign = /^404\.html$|^admin(\/|$)|(^|\/)view\/|(^|\/)notices\/event\/index\.html$/;
   const indexed = [];
   const notIndexed = [];
   for (const file of await walk(distDir)) {
