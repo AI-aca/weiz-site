@@ -11,7 +11,7 @@ import { answerOf, askKey, listAsk, maskMemo, setAnswer, type AskItem, type Name
 import { labelWords } from './label-words.ts';
 import { MF_LIMITS, MF_TEXT, type DocFormat, type HangulFormat, type ServerLevel } from './make-from-read.ts';
 import { DOC_READ } from './doc-images.ts';
-import { LIST_WHY, hasName, listNames } from './name-list.ts';
+import { LIST_WHY, hasName, hideNames, listNames } from './name-list.ts';
 
 export type MfFileKind = 'docx' | 'hwp' | 'txt' | 'sheet' | 'pdf' | 'image';
 
@@ -133,5 +133,7 @@ export function maskSource(raw: string, max: number, before: NameAnswers, labels
   const shown = maskMemo(raw, max).text;
   const listed = [...listNames(raw), ...more.filter((w) => hasName(raw, w))].map((w) => listAsk(shown, w, 'memo', LIST_WHY)).filter((x): x is AskItem => x !== null);
   const asks = [...m.asks, ...listed].filter((x, i, all) => !now.includes(x.key) && all.findIndex((y) => y.key === x.key) === i);
-  return { text: m.text, masked: m.masked, asks, answers, labels: now };
+  // "이름입니다"로 답한 낱말은 다른 글자에 붙여 쓴 자리("금상이하은")까지 가려서 보낸다
+  const rest = hideNames(m.text, answers.names, () => '[이름]');
+  return { text: rest.text, masked: m.masked + rest.masked, asks, answers, labels: now };
 }

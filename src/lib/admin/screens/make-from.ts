@@ -1592,6 +1592,9 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     return !(kept && (kept.template || kept.fields.title || kept.fields.body) && !window.confirm(MF_TEXT.draftAsk));
   }
 
+  /** 넣은 자료에서 이름으로 정해진 낱말(답했거나 답하지 않아 가린 것) — 글 만들기의 자동 검사가 다시 나오면 막는다 */
+  const knownNames = (): string[] => [...new Set([...st.answers.names, ...maskForBody(directText(st), st.answers, peopleWords(st.items).out).words])];
+
   /** 글 만들기 화면으로 바꾼다(주소는 들어온 목록을 따른다) */
   async function mountWriteHere(href: string, h0: Parameters<typeof mountWriteFrom>[2]): Promise<void> {
     gone = true;
@@ -1640,6 +1643,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       docImages,
       docKinds,
       memo: memo.text,
+      names: knownNames(),
       note: [PASS_TEXT.note(docImages.length), need, memo.note].filter(Boolean).join(' '),
     });
   }
@@ -1678,6 +1682,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       docKinds: candidateList().map((x) => x.kind),
       fillMemo: p.fillMemo,
       note: p.note,
+      names: p.hiddenNames,
+      hidden: { words: p.unanswered, body: p.bodyMarks, memo: p.memoMarks },
       notNames: st.answers.notNames.filter((w) => !st.labels.includes(w)),
     });
   }
@@ -1752,6 +1758,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         used: null,
         docImages: candidates(),
         docKinds: candidateList().map((x) => x.kind),
+        names: knownNames(),
         note: a.note,
       });
       return;

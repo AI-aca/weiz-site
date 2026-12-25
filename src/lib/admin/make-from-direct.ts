@@ -15,7 +15,10 @@ import type { ClassRow, TemplateCode } from '../post-template.ts';
 import { NAME_LISTS } from '../ai-guard.ts';
 import { splitTableRow, tableSpans } from '../body-table.ts';
 import { emailPattern, phonePattern, rrnPattern } from '../privacy-patterns.ts';
-import { askKey, maskMemo, type NameAnswers } from './ai-write.ts';
+import { answerOf, askKey, maskMemo, type NameAnswers } from './ai-write.ts';
+import { maskRosterName } from './editor/roster-input.ts';
+import { knowable } from './name-known.ts';
+import { cleanMarks, dropMarks, markOf, takeMarks, type HiddenText } from './name-undo.ts';
 import { dropContacts, hideNames, listNames } from './name-list.ts';
 import { classTableIndexes, readClassTable } from './make-from-classes.ts';
 import { classRows, eventEnrolledHint, eventKindFrom, MF_ADMISSION, MF_DAILY, MF_LIMITS, type MfExtracted } from './make-from-read.ts';
@@ -35,6 +38,9 @@ export const DIRECT_TEXT = {
   unread: (names: readonly string[]) => `PDF · 사진 속 글자는 가져오지 못했습니다(${names.slice(0, 3).join(', ')}${names.length > 3 ? ` 외 ${names.length - 3}개` : ''}). 필요한 글자는 직접 적어 주세요.`,
   masked: (c: number) => `전화번호 · 이메일 · 이름으로 보이는 ${n(c)}곳은 가려 두었습니다(전화번호는 [전화번호], 이름은 김O현 꼴). 그대로 두거나 고쳐 주세요.`,
   contacts: '표의 연락처 열은 넣지 않았습니다.',
+  hidden: (c: number) => `가려서 넣은 낱말 ${c}개입니다. 이름이 아니면 낱말을 눌러 되돌리세요. 이름이면 그대로 두세요.`,
+  back: (w: string) => `"${w}" 되돌리기`,
+  backDone: (w: string, left: number) => `"${w}" 낱말을 되돌렸습니다.${left ? ` 글을 고친 곳 ${left}곳은 찾지 못했습니다. 직접 고쳐 주세요.` : ''}`,
   cut: (chars: number, max: number) => `자료 글 ${n(chars)}자 가운데 앞 ${n(max)}자만 넣었습니다.`,
 } as const;
 
@@ -48,6 +54,12 @@ export interface DirectPass {
   eventKind: EventKind | null;
   enrolledHint: boolean;
   note: string;
+  /** 이름으로 정해져 가린 낱말 모두(확인 요청 · 공개 전 검사가 다시 본다 — publish-check.ts NotNameStore.confirm) */
+  hiddenNames: string[];
+  /** 그 가운데 사람이 답하지 않아 가린 낱말 — 본문 위에서 한 번 눌러 되돌린다(name-undo.ts) */
+  unanswered: string[];
+  bodyMarks: HiddenText;
+  memoMarks: HiddenText;
 }
 
 const EMPTY: MfExtracted = { kind_suggest: '', title: '', points: [], sections: [], tables: [], facts: { classes: [], event: null, dates: [] }, omitted: [] };
@@ -74,11 +86,11 @@ export const nameShaped = (word: string): boolean => {
  * 본문에 넣을 글의 이름 · 연락처를 가린다. 이름은 답(answers)과 상관없이 "이름이 아닙니다"로 답한 것만 빼고 모두 — 이름 + 호칭, 이름일 수 있는 말,
  * 이름이 늘어선 자리(./name-list.ts), more(문서 표에서 뺀 열의 이름).
  */
-export function maskForBody(raw: string, answers: NameAnswers, more: readonly string[] = [], token?: (w: string) => string): { text: string; masked: number; contacts: number } {
+export function maskForBody(raw: string, answers: NameAnswers, more: readonly string[] = [], token?: (w: string) => string): { text: string; masked: number; contacts: number; words: string[] } {
   const cut = dropContacts(raw);
   const seen = maskMemo(cut.text, cut.text.length);
   const no = new Set(answers.notNames);
-  const words = [...listNames(cut.text), ...more, ...seen.names, ...seen.asks.map((x) => x.word).filter(nameShaped), ...answers.names].filter((w) => /^[가-힣]{2,5}$/u.test(askKey(w)) && !no.has(askKey(w)));
+  const words = [...listNames(cut.text), ...more, ...seen.names, ...seen.asks.map((x) => x.word).filter(nameShaped), ...answers.names].map(askKey).filter((w, i, all) => knowable(w) && !no.has(w) && all.indexOf(w) === i);
   const names = hideNames(cut.text, words, token);
   let { text, masked } = names;
   for (const [re, to] of [[rrnPattern(), '[주민번호]'], [emailPattern(), '[이메일]'], [phonePattern(), '[전화번호]']] as const)
@@ -86,16 +98,16 @@ export function maskForBody(raw: string, answers: NameAnswers, more: readonly st
       masked += 1;
       return to;
     });
-  return { text, masked, contacts: cut.dropped };
+  return { text, masked, contacts: cut.dropped, words };
 }
 
-/** 개설 반 칸으로 넘긴 반 표를 본문에서 뺀다(같은 반이 두 번 보이지 않게 — withoutClassTables 와 같은 규칙) */
-function dropClassTables(text: string, names: readonly string[]): string {
+/** 개설 반 칸으로 넘긴 반 표를 본문에서 뺀다. marked = 가린 자리 표식이 든 같은 글(줄 수가 같다) (같은 반이 두 번 보이지 않게 — withoutClassTables 와 같은 규칙) */
+function dropClassTables(text: string, names: readonly string[], marked: string): string {
   const lines = text.split('\n');
   const spans = tableSpans(lines);
   const tables = spans.map((s) => ({ head: splitTableRow(lines[s.head]), rows: lines.slice(s.head + 2, s.end + 1).map(splitTableRow) }));
   const drop = new Set(classTableIndexes(tables, names).flatMap((i) => Array.from({ length: spans[i].end - spans[i].head + 1 }, (_, k) => spans[i].head + k)));
-  return lines.filter((_, i) => !drop.has(i)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return marked.split('\n').filter((_, i) => !drop.has(i)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 export function directPass(o: {
@@ -113,10 +125,18 @@ export function directPass(o: {
   unread: readonly string[];
 }): DirectPass {
   const max = MF_LIMITS.docxWide;
-  const m = maskForBody([...o.text].slice(0, max).join('').trim(), o.answers, o.dropped);
-  const src = sourceBody(m.text);
+  // 가린 자리마다 보이지 않는 표식을 붙여 두었다가 끝에 걷는다 — 어느 낱말을 가렸는지 자리로 되돌리려고(name-undo.ts)
+  const seen: string[] = [];
+  const mark = (w: string): string => {
+    if (!seen.includes(w)) seen.push(w);
+    return maskRosterName(w) + markOf(seen.indexOf(w));
+  };
+  const m = maskForBody(cleanMarks([...o.text].slice(0, max).join('').trim()), o.answers, o.dropped, mark);
+  const marked = sourceBody(m.text);
+  const src = dropMarks(marked);
+  let bodyMarked = marked;
   const template = (o.kind || null) as DirectPass['template'];
-  const out: DirectPass = { template, body: src, templateData: null, category: '', fillMemo: src, eventKind: null, enrolledHint: false, note: '' };
+  const out: DirectPass = { template, body: src, templateData: null, category: '', fillMemo: src, eventKind: null, enrolledHint: false, note: '', hiddenNames: m.words, unanswered: seen.filter((w) => answerOf(o.answers, w) !== 'yes'), bodyMarks: { base: '', at: [] }, memoMarks: { base: '', at: [] } };
   const notes: string[] = [];
   if (template === 'newsletter') {
     out.body = '';
@@ -130,7 +150,8 @@ export function directPass(o: {
       : [];
     if (rows.length) {
       out.templateData = { classes: rows };
-      out.body = dropClassTables(src, rows.map((r) => r.name));
+      bodyMarked = dropClassTables(src, rows.map((r) => r.name), marked);
+      out.body = dropMarks(bodyMarked);
       out.fillMemo = '';
       notes.push(DIRECT_TEXT.classes(rows.length), ...(guessed ? [DIRECT_TEXT.guessBlank] : []), ...(read?.notes ?? []));
     } else if (src) notes.push(DIRECT_TEXT.fill);
@@ -154,6 +175,9 @@ export function directPass(o: {
   if (src && m.contacts) notes.push(DIRECT_TEXT.contacts);
   const chars = [...o.text].length;
   if (chars > max) notes.push(DIRECT_TEXT.cut(chars, max));
+  const tokens = seen.map(maskRosterName);
+  if (out.body) out.bodyMarks = takeMarks(bodyMarked, seen, tokens);
+  if (out.fillMemo) out.memoMarks = takeMarks(marked, seen, tokens);
   out.note = notes.join(' ');
   return out;
 }

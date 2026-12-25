@@ -6,7 +6,8 @@
  *   확실(이름 + 호칭, "박서연 학생이")  → maskInput 의 names
  *   의심(직함 뒤 · 띄어 쓴 이름 · "서연이가" 꼴) → maskInput 의 suspects
  *   늘어선 이름(참가자 · 명단 줄, 이름 열 — 호칭이 없어 위 둘이 못 찾는 것) → ./name-list.ts listNames(PR 380 채점). 내신 우수자 본문은 honorHits 가 막으므로 뺀다.
- * 둘 다 같은 줄로 묻는다(공개하는 글이라 확실한 이름도 막고 사람이 고치게 한다).
+ *   이름으로 정해진 낱말(물음에 "이름입니다" · 답하지 않아 가림 · [고치러 가기]) → 앞뒤에 무엇이 붙었든 들어 있으면(./name-known.ts, PR 380 재채점)
+ * 모두 같은 줄로 묻는다(공개하는 글이라 확실한 이름도 막고 사람이 고치게 한다).
  *
  * 빼는 것:
  *   - 가린 이름 꼴: 명단 꼴(김O현 — ../roster-rules.ts isMaskedName)과 이름 찾기의 가린 꼴(김○현 · 김*현 … — ../ai-guard.ts isMaskedPersonName,
@@ -28,6 +29,7 @@ import { stripHidden } from '../text-guard.ts';
 import { splitTableRow, tableSpans } from '../body-table.ts';
 import { askKey } from './ai-write.ts';
 import { LIST_WHY, listNames } from './name-list.ts';
+import { knownNamesIn } from './name-known.ts';
 import { sentenceAt, type CheckField, type CheckHit } from './publish-check.ts';
 
 /** 공식 공휴일 이름(긴 것 먼저) */
@@ -56,16 +58,33 @@ export function blankRosterNames(text: string): string {
 /** 확실(이름 + 호칭) 줄의 이유 */
 export const SURE_NAME_WHY = '호칭(학생 · 군 · 어린이 …) 앞에 온 사람 이름입니다.';
 
+/** 자료로 만들기 · 이 화면에서 이름으로 정해진 낱말이 다시 나온 줄의 이유 */
+export const KNOWN_WHY = '앞에서 이름으로 가린 낱말입니다.';
+
+/** 이름으로 정해진 낱말(words)과 다시 연 글에서 읽은 맞춰 보기용 값(keys — ./name-known.ts) */
+export interface KnownNames { words: readonly string[]; keys: readonly string[] }
+
 /** 낱말 → 글에서 찾는 식(글자 사이 빈칸 하나까지 — "김 지우" = 김지우) */
 export function wordPattern(key: string): RegExp {
   return new RegExp([...key].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s?'), 'u');
 }
 
 /** 칸마다 사람 이름으로 보이는 낱말(낱말마다 한 줄, 처음 나온 칸 · 문장). notNames = "이름이 아닙니다"로 답한 낱말 */
-export function personNameHits(fields: readonly CheckField[], notNames: Iterable<string> = []): CheckHit[] {
+export function personNameHits(fields: readonly CheckField[], notNames: Iterable<string> = [], known: KnownNames = { words: [], keys: [] }): CheckHit[] {
   const no = new Set([...notNames].map(askKey));
   const seen = new Set<string>();
   const out: CheckHit[] = [];
+  // 이름으로 정해진 글자열은 낱말 경계 · 칸 종류를 보지 않고 들어 있기만 하면 막는다(PR 380 재채점). 규칙이 찾는 낱말보다 먼저
+  for (const { label, text: raw } of fields) {
+    if (!raw) continue;
+    const text = stripHidden(raw).normalize('NFC');
+    for (const key of knownNamesIn(text, known.words, known.keys)) {
+      if (seen.has(key) || no.has(key)) continue;
+      seen.add(key);
+      const m = wordPattern(key).exec(text);
+      out.push({ kind: 'person_name', field: label, sentence: m ? sentenceAt(text, m.index, m[0].length) : '', match: key, why: KNOWN_WHY });
+    }
+  }
   for (const { label, text: raw, honor } of fields) {
     if (!raw) continue;
     // 명단 이름 칸은 비우고 본다(roster_name 이 따로 막는다 — 이름 글자가 이 줄에 새지 않게). 자리는 그대로라 문장도 이 글에서 찾는다

@@ -11,9 +11,10 @@
 import { NAME_LISTS } from '../ai-guard.ts';
 import { splitTableRow, tableSpans, type TableSpan } from '../body-table.ts';
 import { maskRosterName } from './editor/roster-input.ts';
+import { knownNamesIn, plainName, spacedPattern } from './name-known.ts';
 import { dropPeople, findPeople, isContactHead, looksName, type PeopleColumn, type PeopleSheet } from './sheet-people.ts';
 
-const WHO = '참가자|참가학생|참석자|참여자|수상자|우수자|우수학생|합격자|입상자|신청자|수강생|응시자|장학생|선발자|발표자|대표학생|학생|원생|조원|팀원|명단|이름|성명';
+const WHO = '참가자|참가학생|참석자|참여자|수상자|우수자|우수학생|합격자|입상자|신청자|수강생|응시자|장학생|선발자|발표자|대상자|대표학생|학생|원생|조원|팀원|명단|이름|성명';
 /** 상 이름은 붙임표 없이도 이름이 바로 온다("금상 이하은"). "대상"은 "대상: 초등"과 같은 글자라 넣지 않는다 */
 const AWARD = '금상|은상|동상|최우수상|우수상|장려상|특별상|입상';
 const LEAD = '^[\\s>#*_-]*(?:[•·▪◦○●■□◆▶※]\\s*|\\d{1,2}[.)]\\s*)?';
@@ -25,7 +26,7 @@ const AWARD_LEAD = new RegExp(`^(?:${AWARD}|대상|\\d등|\\d위)\\s*[:：-]?\\s
 /** 학교 · 반 · 묶음 이름의 끝 — 같은 토막에 다른 낱말이 있으면 그쪽을 이름으로 본다("신송중 이하은") */
 const GROUP_END = /(?:초|중|고|대|반|부|팀|조|학년|센터|학교|학원|등|위|상)$/u;
 const NOT_NAME = /(?:학년|과정|교실|센터|시간|수업|학교|학원|시험|평가|문제|안내|모집|신청|접수|마감|상담|특강|교재|요일|전원|모두|전체|누구나|이상|이하|미만|예정|입니다|습니다|합니다|주세요|으로|에게|까지|부터)$/u;
-const ORDINARY = new Set('학생 원생 학부모 보호자 어머니 아버지 부모 가족 친구 형제 초등 중등 고등 초등부 중등부 고등부 재원생 신입생 신규 선착순 추후 별도 문의 전화 문자 이메일 메일 방문 온라인 현장 무료 유료 없음 미정 확인 공지 비고 학교 학년 점수 연락처 전화번호 명단 이름 성명 외 총 및'.split(' '));
+const ORDINARY = new Set('학생 원생 학부모 보호자 어머니 아버지 부모 가족 친구 형제 초등 중등 고등 초등부 중등부 고등부 재원생 신입생 신규 선착순 추후 별도 문의 전화 문자 이메일 메일 방문 온라인 현장 무료 유료 없음 미정 확인 공지 비고 학교 학년 점수 연락처 전화번호 명단 이름 성명 외 총 및 준비물 필기구 실내화 간식 물통 도시락 교과서 공책 신청서 동의서 일정 장소 날짜 대상 일시 내용 주제'.split(' '));
 
 /** 이름일 수 있는 낱말인가(한글 2~4자, 닫힌 목록 · 묶음 이름 · 안내말이 아님) */
 const possible = (w: string): boolean => /^[가-힣]{2,4}$/u.test(w) && !ORDINARY.has(w) && !NOT_NAME.test(w) && NAME_LISTS.reason(w) === null;
@@ -79,6 +80,55 @@ export const LIST_WHY = '참가자 · 명단처럼 이름을 늘어놓는 자리
 const key = (w: string) => w.replace(/\s+/gu, '');
 const uniq = (xs: readonly string[]): string[] => [...new Map(xs.map((x) => [key(x), x])).values()];
 
+/** 머리 줄을 괄호로 두른 꼴("<참가자>" · "[수상자]")은 괄호를 걷고, 머리만 적은 줄 끝의 "입니다"도 걷고 본다 */
+const headLine = (line: string): string =>
+  line
+    .replace(/^(\s*)[<＜[［【〈《「『(（]\s*([가-힣A-Za-z0-9 ]{2,24}?)\s*[>＞\]］】〉》」』)）]/u, '$1$2 ')
+    .replace(/(명단|참가자|수상자|우수자|발표자|대상자|합격자)\s*(?:입니다|이에요|예요)\s*[.!:：]*\s*$/u, '$1');
+/** 머리 뒤에 붙은 수("수상자 명단 3명")는 머리로 본다 */
+const HEAD_COUNT = /^[:：]?\s*(?:총\s*)?\d+\s*(?:명|인)?\s*[:：]?$/u;
+
+const HONOR_END = /^(?:학생|어린이|군|양|님|원생|친구)$/u;
+/** 명단 줄에서는 안내말로 끝나는 이름("김수업" · "정시간")도 성 + 두 글자면 이름으로 본다 */
+const surnamed = (w: string): boolean => /^[가-힣]{3}$/u.test(w) && NAME_LISTS.surnames1.has(w[0]) && !ORDINARY.has(w) && !/(?:학년|학교|학원|센터|교실|과정)$/u.test(w);
+/**
+ * 명단 머리 아래의 한 줄 → 이름 · 건너뛸 줄(빈 묶음 이름 · 괄호 · 숫자만: "중등부" · "(가나다순)" · "2학년") · 끝(null).
+ * 한 줄에 한 명씩 적은 꼴: "1. 이하은" · "이하은(가짜중 2)" · "가짜중 이하은" · "이하은 학생" · "이솔 2학년".
+ */
+function rosterLine(raw: string): string[] | null {
+  const line = raw.replace(new RegExp(LEAD, 'u'), '').replace(/^\s*[①-⑳]\s*/u, '');
+  if (line.length > 80) return null;
+  if (/[,，、·•/;；]/u.test(line)) {
+    const found = namesIn(line, true);
+    return found.length ? found : null;
+  }
+  const words = line.replace(/[(（[][^)）\]]*[)）\]]/gu, ' ').replace(AWARD_LEAD, '').split(/[\s*_]+/u).filter((w) => w && !HONOR_END.test(w) && !/\d/u.test(w) && !/^[^가-힣A-Za-z]+$/u.test(w));
+  if (!words.length) return [];
+  if (words.length === 2 && words[0].length === 1 && NAME_LISTS.surnames1.has(words[0]) && /^[가-힣]{2}$/u.test(words[1])) return [words.join(' ')];
+  if (/(?:다|요|세요|니다)[.!]?$/u.test(line.trim()) && words.length > 1) return null;
+  if (words.length === 1) {
+    const w = words[0];
+    if (full(w) || (possible(w) && !GROUP_END.test(w)) || surnamed(w)) return [w];
+    return GROUP_END.test(w) ? [] : null;
+  }
+  if (words.length > 5) return null;
+  const strong = words.filter((w) => full(w) || (surnamed(w) && !GROUP_END.test(w)));
+  if (strong.length) return strong;
+  // "가짜중 이솔": 묶음 이름을 뺀 낱말이 하나면 그것
+  const rest = words.filter((w) => !GROUP_END.test(w));
+  if (rest.length) return rest.length === 1 && possible(rest[0]) ? rest : null;
+  // "가짜중 이현중": 모두 묶음 끝 글자면 맨 끝의 성 + 두 글자
+  const end = words[words.length - 1];
+  return surnamed(end) ? [end] : [];
+}
+/** 머리 없이 순위로 늘어놓은 줄: "이하은 1등, 김서준 2등" · "금상: 이하은 은상: 정도윤". 둘 이상일 때만 */
+function rankedNames(line: string): string[] {
+  const after = [...line.matchAll(new RegExp(`(?<![가-힣])([가-힣]{2,4})\\s*(?:\\d{1,2}\\s?(?:등|위)|${AWARD}|대상)(?![가-힣])`, 'gu'))].map((m) => m[1]).filter(full);
+  const before = [...line.matchAll(new RegExp(`(?:\\d{1,2}\\s?(?:등|위)|${AWARD}|대상)\\s*[:：-]?\\s*([가-힣]{2,4})(?![가-힣])`, 'gu'))].map((m) => m[1]).filter(full);
+  const found = uniq([...before, ...after]);
+  return found.length >= 2 ? found : [];
+}
+
 /** 이 글에서 이름이 늘어선 자리의 낱말(처음 나온 차례, 같은 낱말은 한 번) */
 export function listNames(text: string): string[] {
   const lines = text.normalize('NFC').split('\n');
@@ -88,7 +138,8 @@ export function listNames(text: string): string[] {
   for (const { span, sheet } of tables) for (const c of findPeople([sheet])) for (const word of peopleWords(sheet.grid, c)) at.push({ line: span.head, word });
   for (let i = 0; i < lines.length; i += 1) {
     if (inTable.has(i)) continue;
-    const m = HEAD.exec(lines[i]);
+    for (const word of rankedNames(lines[i])) at.push({ line: i, word });
+    const m = HEAD.exec(headLine(lines[i]));
     if (!m) continue;
     const rest = m[3].trim();
     if (rest) {
@@ -98,40 +149,39 @@ export function listNames(text: string): string[] {
       // 붙임표 없이 이은 줄("참가자는 …" · "참가자 …")은 성 + 이름 꼴이 둘 이상일 때만. 상 이름 뒤는 하나여도
       if (sep || (award ? found.some(full) : found.filter(full).length >= 2)) for (const word of found) at.push({ line: i, word });
       if (found.length) continue;
-      if (!/^[:：]?$/u.test(rest)) continue;
+      if (!/^[:：]?$/u.test(rest) && !HEAD_COUNT.test(rest)) continue;
     }
-    // 머리 줄 아래에 줄마다 적은 이름
+    // 머리 줄 아래에 줄마다 적은 이름. 한글 · 워드에서 읽은 글은 문단 사이마다 빈 줄이 하나씩 있다 — 빈 줄이 이어 두 번이면 끝
     for (let j = i + 1, gap = 0; j < lines.length && !inTable.has(j); j += 1) {
-      const line = lines[j].replace(new RegExp(LEAD, 'u'), '');
-      if (!line.trim()) {
+      if (!lines[j].trim()) {
         if ((gap += 1) > 1) break;
         continue;
       }
-      if (line.length > 80 || HEAD.test(lines[j])) break;
-      const found = namesIn(line, /[,，、]/u.test(line) || /^\s*[가-힣]{2,4}\s*$/u.test(line));
-      if (!found.length) break;
+      gap = 0;
+      // 다음 머리(머리 낱말 + 붙임표 · 머리만 적은 줄)에서 끝 — 그 줄은 바깥 고리가 다시 본다
+      const next = HEAD.exec(headLine(lines[j]));
+      if (next && (/[:：|\-–—]/u.test(next[2]) || !next[3].trim()) && !HONOR_END.test(lines[j].trim().split(/\s+/u).at(-1) ?? '')) break;
+      const found = rosterLine(lines[j]);
+      if (!found) break;
       for (const word of found) at.push({ line: j, word });
     }
   }
   return uniq(at.sort((a, b) => a.line - b.line).map((x) => x.word));
 }
 
-/** 이름 뒤에 올 수 있는 말(두 글자 낱말이 다른 말의 앞부분과 겹치지 않게) */
-const AFTER = '(?=$|[^가-힣]|(?:이|가|은|는|을|를|의|와|과|도|에게|께|님|군|양|씨|학생|입니다|이다|이가|이는|이를|이의|이도|이에게)(?:$|[^가-힣]))';
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-/** 이 낱말이 글에 이름 자리로 있는가 · 있는 자리마다 바꾼다(긴 낱말부터, 글자 사이 빈칸 하나까지) */
-const finder = (word: string): RegExp => new RegExp(`(?<![가-힣])${[...key(word)].map(escape).join(' ?')}${[...key(word)].length > 2 ? '' : AFTER}`, 'gu');
-export const hasName = (text: string, word: string): boolean => finder(word).test(text);
+/** 이 낱말이 글에 들어 있는가(앞뒤에 무엇이 붙었든 — ./name-known.ts) */
+export const hasName = (text: string, word: string): boolean => knownNamesIn(text, [word]).length > 0;
 
-/** 낱말들을 가린 꼴(김O현)로 바꾼다 */
+/** 이름으로 정해진 낱말을 가린 꼴(김O현)로 바꾼다: 앞뒤에 무엇이 붙었든 글자열이 들어 있으면 모두(긴 낱말부터), 띄어 쓴 꼴("이 하은")도 */
 export function hideNames(text: string, words: readonly string[], token: (w: string) => string = maskRosterName): { text: string; masked: number } {
   let masked = 0;
-  let out = text;
+  let out = text.normalize('NFC');
   for (const w of uniq(words).sort((a, b) => key(b).length - key(a).length)) {
-    out = out.replace(finder(w), () => {
+    const hide = () => {
       masked += 1;
       return token(key(w));
-    });
+    };
+    out = out.replaceAll(plainName(w), hide).replace(spacedPattern(w), hide);
   }
   return { text: out, masked };
 }

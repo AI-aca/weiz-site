@@ -201,6 +201,9 @@ import { stepNavList, type NavStep } from '../step-nav';
 import { MF_FAIL, MF_TEXT, flowSteps, makeFromHref, pickFile, type MfImageKind } from '../make-from-read';
 import { TEXT_PIC_DOC, TEXT_PIC_READ, TEXT_PIC_WHERE, textPicFill, textPicTarget } from '../text-pic-read';
 import { readPdf, readTextPics, type TextPicRead } from './text-pic-call';
+import { DIRECT_TEXT } from '../make-from-direct';
+import { restoreDeep, restoreWord, type HiddenText } from '../name-undo';
+import { maskRosterName } from '../editor/roster-input';
 import { blocks, centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, consentNeededText, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, pastEventHits, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, SITE_TEXT, UNPUBLISH_CONFIRM, editedTime, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
@@ -409,6 +412,10 @@ export interface WriteHandoff {
   fillMemo?: string;
   /** 자료로 만들기에서 "이름이 아닙니다"로 답한 낱말 — 자동 검사가 다시 묻지 않는다 */
   notNames?: string[];
+  /** 자료에서 이름으로 정해진 낱말 — 이 글 어디에든 다시 나오면 자동 검사가 막는다(화면 메모리에만, 기기 · DB 에는 맞춰 보기용 값만) */
+  names?: string[];
+  /** 답하지 않아 가려서 넣은 낱말과 그 자리 — 본문 위 되돌리기 줄(../name-undo.ts, 화면 메모리에만) */
+  hidden?: { words: string[]; body: HiddenText; memo: HiddenText };
   /** 넘겨받은 화면 주요 정보 맨 위 안내 한 줄 */
   note?: string;
   /** 자료로 만들기가 꺼낸 문서 속 그림(사진 후보 — 사진 칸 위 상자에서 고른 것만 얼굴 가리기를 거쳐 올린다, ../doc-images.ts) */
@@ -822,6 +829,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     ai.fromExtract = true;
   }
   for (const w of handoff?.notNames ?? []) names.set(w, true);
+  names.confirm(handoff?.names ?? []);
+  let hidden = handoff?.hidden ?? null;
   if (handoff?.memo) ai.memo = handoff.memo;
   if (handoff?.reference) adm.reference = handoff.reference;
   /** 넘겨받은 화면 맨 위 안내(주요 정보 걸음) */
@@ -904,6 +913,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   seedFill();
   /** 보관본의 남은 노란 칸을 되살린다(원문 조각 없이) */
   function restoreFill(d: Draft | null): void {
+    names.addKeys(d?.nameKeys ?? []);
     for (const p of pendingFrom(d?.fill)) fill.marks.set(p.key, { state: 'guess', value: p.value, quote: '', guess: p.guess });
     // 소식지 일정의 노란 칸(nl.<자리>.<칸>)
     const nlMarks = nlMarksFrom(d?.fill);
@@ -1014,6 +1024,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         : {}),
       // 메모 채우기의 남은 노란 칸(메모 글자 · 원문 조각은 넣지 않는다)
       ...(pending.length ? { fill: pending } : {}),
+      // 이름으로 정해진 낱말의 맞춰 보기용 값(이름 글자가 아님) — 새로 고침 뒤에도 막게
+      ...(names.keys().length ? { nameKeys: names.keys() } : {}),
     };
   }
   function storeNow(): void {
@@ -1708,6 +1720,58 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     };
     paint();
     return { el, paint };
+  }
+  /**
+   * 답하지 않아 가려서 넣은 낱말(PR 380 재채점): 이름이 아니면 한 번 눌러 글 · 메모 · 칸에서 모두 되돌린다. 되돌린 낱말은 "이름이 아닙니다"로 답한 것과 같다.
+   */
+  function hiddenBox(): HTMLElement | null {
+    if (!hidden?.words.length) return null;
+    const box = h('div', { class: 'adm-return-box', role: 'group', 'aria-label': '가려서 넣은 낱말', 'data-hidden-names': '' });
+    box.append(
+      h('p', { tabindex: -1, 'data-hidden-title': '' }, DIRECT_TEXT.hidden(hidden.words.length)),
+      h('div', { class: 'adm-card__actions' }, hidden.words.map((w) => h('button', { type: 'button', class: 'adm-btn', 'data-hidden-word': w, 'aria-label': DIRECT_TEXT.back(w), onclick: () => undoHidden(w) }, w))),
+    );
+    return box;
+  }
+  function undoHidden(word: string): void {
+    if (!hidden) return;
+    // 화면 칸의 값을 먼저 거둔다(다시 그리므로)
+    if (photos) {
+      state.images = photos.images();
+      state.checks = photos.checks();
+    }
+    if (classes) state.templateData = { ...classes.data() };
+    if (isNl() && nl) state.templateData = nl.data();
+    let left = 0;
+    if (state.body) {
+      const b = restoreWord(state.body, hidden.body, word);
+      state.body = b.text;
+      hidden.body = b.hidden;
+      left += b.left;
+    }
+    const memo = isNl() ? nlFill.memo : fill.memo;
+    if (memo) {
+      const m = restoreWord(memo, hidden.memo, word);
+      fill.memo = nlFill.memo = m.text;
+      hidden.memo = m.hidden;
+    }
+    // 칸으로 옮겨진 값(반 이름 · 일정 이름 · 장소 …): 같은 꼴로 가린 다른 낱말이 없을 때만
+    const token = maskRosterName(word);
+    if (!names.known().words.some((w) => w !== word && maskRosterName(w) === token)) {
+      state.templateData = restoreDeep(state.templateData, token, word);
+      state.event = restoreDeep(state.event, token, word);
+      state.title = restoreDeep(state.title, token, word);
+      state.summary = restoreDeep(state.summary, token, word);
+    }
+    names.set(word, true);
+    hidden.words = hidden.words.filter((w) => w !== word);
+    changed();
+    draw();
+    const say = DIRECT_TEXT.backDone(word, left);
+    toast(say);
+    announcer.textContent = say;
+    const next = root.querySelector<HTMLElement>('[data-hidden-word]') ?? fieldEl('body');
+    next?.focus({ preventScroll: true });
   }
   /** 이 글에서 AI 를 써 봤나(결과 · 되묻기 · 넣은 AI 글) — 아니면 만들기 걸음 [다음]은 [AI 글 없이 직접 쓰기]와 같은 길 */
   const aiTried = (): boolean => ai.used !== null || (isLook() ? look.result !== null || look.questions !== null : ai.result !== null);
@@ -2605,6 +2669,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       },
     );
     form.addEventListener('input', carry.paint);
+    // 본문을 [더 넣기]로 접는 틀에서는 접기 밖(늘 보이는 자리)에
+    const back = hiddenBox();
+    if (back) form.append(back);
     if (!classMore) form.append(carry.el, bodyBox.el);
 
     // 사진(여러 장 · 대표 · 본문에 넣기) — 글쓰기 화면과 같은 조각. 센터 이야기 글(수업 살펴보기 · 학습노트 등)은 장마다 가리기 화면을 거쳐 올린다(masked).
@@ -3348,6 +3415,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     });
     if (handoffNote) form.append(h('p', { class: 'adm-return-box', role: 'note', 'data-write-handoff-note': '' }, handoffNote));
     if (handoffHeld()) form.append(handoffKeepLine());
+    const back = hiddenBox();
+    if (back) form.append(back);
     form.append(nl.el);
     // AI 소식 문장 · 머리말 · 사진 칸(원장님 요구 2026-12-22). AI 가 꺼져 있으면 AI 칸 없이 직접 쓴다
     const intro = nlIntroBox();
@@ -5032,6 +5101,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const fields = [...postCheckFields({ ...current(), template_data: tdata() }), ...evFields];
     // AI 칸 이름 물음에서 "이름이 아닙니다"로 답한 낱말은 이 글에서 다시 묻지 않는다(같은 답으로 기록)
     for (const w of ai.answers.notNames) names.set(w, true);
+    names.confirm(ai.answers.names);
     // 본문 "## [참고]" 소제목은 [참고] 상자로 그리는 글(수업 살펴보기)에서만 대괄호 확인에서 뺀다
     const hits = [...publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase), allowConceptHeading: conceptPost(current()) }), ...(await nameHits(fields, names, row?.id))];
     // 일정 날짜가 이미 지났으면 한 번 묻는다(연도를 잘못 고른 채 공개하는 실수). 공개 중인 일정의 날짜를 그대로 두면 묻지 않는다
@@ -5455,6 +5525,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     setBusy(true);
     const saved = await save('draft');
     if (!saved) return;
+    // 이름으로 정해진 낱말의 값 · "이름이 아닙니다" 답: 다시 열어도 막고 다시 묻지 않게
+    const nameErr = names.dirty() ? await names.save(row?.id) : null;
     const srcErr = await writeSources();
     const lostMsg = eventTargetLostWarning;
     eventTargetLostWarning = '';
@@ -5467,6 +5539,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       draw();
     }
     if (srcErr) fail(AI_TEXT.sourcesFailed(srcErr));
+    else if (nameErr) fail(NAME_TEXT.saveFailed(nameErr));
   }
 
   async function save(action: 'draft' | 'request' | 'publish' | 'fix-publish'): Promise<Row | null> {

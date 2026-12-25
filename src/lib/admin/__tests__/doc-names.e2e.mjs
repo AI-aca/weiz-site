@@ -10,6 +10,7 @@ import path from 'node:path';
 import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
 import { fakeFaces, markedPerson, waitMask } from './photo-mask.e2e.mjs';
 import { extractFn } from './ai-off.e2e.mjs';
+import { docxWithPics } from './doc-image-fixtures.ts';
 import { hp, hwpx, sec, t, tbl, tc } from './hwp-fixtures.ts';
 
 const OUT = path.join(ROOT, 'reports', 'ai-off-walk');
@@ -34,12 +35,13 @@ async function shot(page, name) {
   await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.removeProperty('position'));
 }
 
+const lines = (name, ...xs) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(hwpx([sec(xs.map((s) => hp(t(s))).join(''))])) });
 /** 자료로 만들기에 문서를 넣는다 */
-async function put(page, base, kind = 'general_notice', from = 'notice') {
+async function put(page, base, kind = 'general_notice', from = 'notice', doc = DOC) {
   await page.goto(`${base}/admin/make-from/?from=${from}`);
   await page.locator('[data-ai-off], [data-mf-level="new"]').first().waitFor();
   await page.locator('[data-mf-hint]').selectOption(kind);
-  await page.locator('[data-mf-file]').first().setInputFiles([DOC]);
+  await page.locator('[data-mf-file]').first().setInputFiles([doc]);
   await page.locator('[data-mf-chosen]').first().waitFor();
   await page.waitForFunction(() => /글자/.test(document.querySelector('[data-mf-chosen]')?.textContent ?? ''));
 }
@@ -221,6 +223,84 @@ export async function docNamesScenarios({ scenario, newPage, ref, base }) {
       await shot(page, `names-block-${admin.role}-360.png`);
     });
   }
+
+  const STUCK = lines('결과.hwpx', '[가짜] 겨울 대회 안내', '참가자: 이솔, 정도윤, 김별', '결승에는 이솔만 올랐습니다.', '김별처럼 꾸준히 연습해 봅시다.', '가짜중정도윤 학생이 1등입니다.');
+  const LEFT = /이솔|정도윤|김별/;
+  for (const [how, admin, button] of [['모두 [이름입니다]로 답함', OWNER, '공개'], ['답하지 않음', MANAGER, '확인 요청']])
+    await scenario(`AI 없이 문서의 이름 360px: 조사 · 다른 글자에 붙은 이름까지 가려서 [${button}] — ${how}(PR 380 재채점)`, async () => {
+      const { page, log } = await open(360, admin);
+      await put(page, base, 'general_notice', 'notice', STUCK);
+      assert.equal(await direct(page), 'ask');
+      if (admin === OWNER) for (const w of ['이솔', '정도윤', '김별']) await page.locator(`[data-ai-ask-item="${w}"] [data-action="ask-yes"]`).click();
+      assert.equal(await direct(page), 'info');
+      assert.doesNotMatch(await bodyOf(page).inputValue(), LEFT);
+      const rows = await send(page, log, button);
+      assert.ok(rows.length, '나가지 않음');
+      assert.doesNotMatch(JSON.stringify(rows), LEFT, '이름이 다른 자리에 남아 나감');
+    });
+
+  await scenario('AI 없이 문서의 이름 360px: 가린 이름을 본문 · 제목에 손으로 다시 적으면 막힌다 — 임시저장하고 다시 열어도(PR 380 재채점)', async () => {
+    const { page, log } = await open(360, MANAGER);
+    await put(page, base, 'general_notice', 'notice', STUCK);
+    assert.equal(await direct(page), 'ask');
+    assert.equal(await direct(page), 'info');
+    await info(page).locator('[data-field="title"]').fill('[가짜] 김별네 겨울 대회');
+    await bodyOf(page).fill(`${await bodyOf(page).inputValue()}\n\n이번에도 이솔만 남았습니다.`);
+    const stopped = async (rows) => {
+      assert.equal(rows.length, 0, `다시 적은 이름이 나감: ${JSON.stringify(rows).slice(0, 300)}`);
+      assert.deepEqual((await page.locator('[data-write-check] [data-name-hit]').evaluateAll((els) => els.map((e) => e.dataset.nameHit))).sort(), ['김별', '이솔']);
+    };
+    await stopped(await send(page, log));
+    await page.getByRole('button', { name: '임시저장', exact: true }).click();
+    await page.waitForTimeout(800);
+    const kept = log.filter((l) => /post_sources/.test(l.url ?? l.path ?? l.table ?? '') && l.method !== 'GET');
+    assert.ok(kept.length, '이름으로 정해진 값을 기록하지 않음');
+    assert.doesNotMatch(JSON.stringify(kept), LEFT, '이름 글자를 기록에 남김');
+    await page.goto(`${base}/admin/write/?id=501`);
+    await info(page).waitFor();
+    assert.match(await bodyOf(page).inputValue(), /이솔만 남았습니다/);
+    await stopped(await send(page, log));
+  });
+
+  for (const [label, doc] of [
+    ['한글', lines('명단.hwpx', '[가짜] 겨울 대회 안내', '수상자 명단', '1. 이하은', '2. 정도윤', '3. 김서준', '다음 주에 상장을 드립니다.')],
+    ['워드', { name: '명단.docx', mimeType: 'application/octet-stream', buffer: Buffer.from(docxWithPics(['[가짜] 겨울 대회 안내', '참가자', '이하은', '정도윤', '김서준'], [])) }],
+  ])
+    await scenario(`AI 없이 문서의 이름 360px: ${label} 문서에 한 줄에 한 명씩 적은 명단은 모두 묻고 가린다(PR 380 재채점)`, async () => {
+      const { page, log } = await open(360, MANAGER);
+      await put(page, base, 'general_notice', 'notice', doc);
+      assert.equal(await direct(page), 'ask');
+      assert.deepEqual(await page.locator('[data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['이하은', '정도윤', '김서준']);
+      assert.equal(await direct(page), 'info');
+      sentMasked(await send(page, log));
+    });
+
+  for (const width of [360, 1280])
+    for (const [kind, label] of [['general_notice', '일반 공지'], ['newsletter', '소식지']])
+      await scenario(`AI 없이 문서의 이름 ${width}px: 답하지 않아 가려진 낱말을 ${label}에서 한 번 눌러 되돌린다(PR 380 재채점)`, async () => {
+        const { page, log } = await open(width, MANAGER);
+        await put(page, base, kind, 'notice', lines('소식.hwpx', '3월 중순 교사 연수', '참가자: 이하은, 정도윤', '연수 자료는 이하은에게 받으세요.'));
+        assert.equal(await direct(page), 'ask');
+        await page.locator('[data-ai-ask-item="이하은"] [data-action="ask-yes"]').click();
+        assert.equal(await direct(page), 'info');
+        if (kind === 'newsletter') await page.locator('[data-nl-month]').selectOption('2027-03');
+        const area = kind === 'newsletter' ? page.locator('[data-nl-memo]') : bodyOf(page);
+        assert.match(await area.inputValue(), /연O 자료는 이O은에게/);
+        assert.equal(await page.locator('[data-hidden-names]').count(), 1, '가려서 넣은 낱말을 되돌릴 자리가 없음');
+        assert.match(await page.locator('[data-hidden-names]').innerText(), /가려서 넣은 낱말 .*되돌리세요/);
+        const left = () => page.locator('[data-hidden-word]').evaluateAll((els) => els.map((e) => e.dataset.hiddenWord));
+        assert.ok((await left()).includes('연수') && !(await left()).includes('이하은'), String(await left()));
+        await page.locator('[data-hidden-names]').scrollIntoViewIfNeeded();
+        await checkScreen(page, `되돌리기 줄 ${label}`, width);
+        await shot(page, `names-undo-${kind}-${width}.png`);
+        await page.locator('[data-hidden-word="연수"]').click();
+        assert.match(await area.inputValue(), /교사 연수\s+참가자: 이O은, 정O윤\s+연수 자료는 이O은에게/);
+        assert.ok(!(await left()).includes('연수'));
+        if (kind === 'newsletter') return;
+        const rows = await send(page, log);
+        assert.ok(rows.length, '되돌린 낱말 때문에 막힘');
+        assert.doesNotMatch(JSON.stringify(rows), /이하은|정도윤/);
+      });
 
   await scenario('AI 켜짐 · 문서의 이름 360px: [자료 읽기]도 [직접 쓰기]도 같은 열 확인 · 이름 물음을 거친다', async () => {
     const { page, log } = await open(360, MANAGER, { on: true });
