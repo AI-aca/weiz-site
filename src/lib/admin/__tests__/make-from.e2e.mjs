@@ -25,9 +25,10 @@ import { chromium, webkit } from 'playwright';
 import { stallSafe } from '../../../../scripts/lib/stall-safe.mjs'; // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
 import { MANAGER, OWNER, ROOT, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { photo } from './fixtures.mjs';
+import { confirmPdf, waitPick } from './pdf-pick-steps.mjs';
 import { FACE_MARK, confirmMask, fakeFaces, waitMask } from './photo-mask.e2e.mjs';
 import { MF_TEXT } from '../make-from-read.ts';
-import { docxWithPics } from './doc-image-fixtures.ts';
+import { docxWithPics, pdfWithText } from './doc-image-fixtures.ts';
 import sharp from 'sharp';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
 import { HWP_ERROR_TEXT, HWP_WARNING_TEXT } from '../hwp-extract.ts';
@@ -228,7 +229,8 @@ const HWPX_GRID = Buffer.from(
 /** 암호 걸린 .hwp(FileHeader 속성 bit1) */
 const HWP_LOCKED = Buffer.from(hwp([para(0, ['[가짜] 잠긴 문서'])], { props: 1 | 2 }));
 
-const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n%[가짜]\n'), Buffer.alloc(300, 32)]);
+/** 열리는 빈 쪽 하나(글자 · 그림 없음 — 이 기기에서 글자를 뽑지 못하는 PDF). 열리지 않는 파일이면 보내기 전에 얼굴 확인을 묻는다 */
+const PDF = Buffer.from(pdfWithText([[]]));
 
 async function shot(page, name) {
   await page.evaluate(() => {
@@ -304,12 +306,16 @@ async function fileErrorNearButtons(page) {
 // 자료 읽기 요청(source 가 있는 것) — 화면을 열 때의 판 확인 요청({} — AI · 기록 없음)은 따로 센다
 const fnCalls = (log) => log.filter((l) => l.method === 'FN' && l.table === 'ai-extract' && l.body && 'source' in l.body);
 const probeCalls = (log) => log.filter((l) => l.method === 'FN' && l.table === 'ai-extract' && !(l.body && 'source' in l.body));
-/** [자료 읽기] — 짧은 글자 자료면 먼저 뜨는 "빠진 것만 알려 주세요" 상자는 [이대로 읽기]로 지난다 */
-async function readOn(page) {
+/**
+ * [자료 읽기] — 짧은 글자 자료면 먼저 뜨는 "빠진 것만 알려 주세요" 상자는 [이대로 읽기]로 지난다.
+ * pick: 보낼 그림이 있는 자료 — 그림마다 고르는 화면이 꼭 떠야 하고(없으면 단언으로 떨어짐), drop 에 적은 번호는 빼기 · 나머지는 넣기로 고른 뒤 보낸다
+ */
+async function readOn(page, pick = null) {
   await page.locator('[data-mf-read]').click();
   // 읽기(사진 줄이기 · 얼굴 찾기 · 가짜 AI)는 PC 가 바쁘면 30초를 넘기도 한다(PR #315 채점 −1 — 1280 ③ 소식지 시간 초과)
-  await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-ai-ask="input"], [data-mf-error]:not([hidden])').first().waitFor({ timeout: 60_000 });
+  await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"], [data-ai-ask="input"], [data-mf-file-error], [data-mf-error]:not([hidden])').first().waitFor({ timeout: 60_000 });
   if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+  if (pick) await confirmPdf(page, pick);
 }
 const draftText = (page) =>
   page.evaluate(() =>
@@ -874,7 +880,8 @@ test('360px 사진 → 1600px 로 줄여 인라인 · 사람 이름 물음 → n
   await page.getByLabel('메모 붙여넣기').fill('');
   await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 캡처.jpg', mimeType: 'image/jpeg', buffer: await photo() });
   await page.locator('[data-mf-chosen="image"]').waitFor();
-  await page.locator('[data-mf-read]').click();
+  await fakeFaces(page);
+  await readOn(page, {});
   await stage(page, 'kind');
   const sent = fnCalls(log).at(-1).body;
   assert.equal(sent.source, 'image');
@@ -967,7 +974,8 @@ for (const width of [360, 1280]) {
     await checkScreen(page, `① 여러 파일 ${width}`, width);
     await shot(page, `12-files-${width}.png`);
 
-    await readOn(page);
+    await fakeFaces(page);
+    await readOn(page, {});
     await stage(page, 'kind');
     const sent = fnCalls(log)[0].body;
     assert.equal(sent.source, 'docx');
@@ -1115,7 +1123,8 @@ for (const width of [360, 1280]) {
     assert.match(await page.locator('[data-mf-chosen-note]').textContent(), /올릴 수 있는 사진으로 바꿔 넣었습니다/);
     await checkScreen(page, `① HEIC 바꿈 ${width}`, width);
     await shot(page, `62-heic-${width}.png`);
-    await readOn(page);
+    await fakeFaces(page);
+    await readOn(page, {});
     await stage(page, 'kind');
     const sent = fnCalls(log)[0].body;
     const files = sent.files ?? [sent.file];
@@ -1162,7 +1171,8 @@ for (const width of [360, 1280]) {
     await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 안내문.jpg', mimeType: 'image/jpeg', buffer: await photo() });
     await page.locator('[data-mf-chosen="image"]').waitFor();
     await page.getByLabel('메모 붙여넣기').fill('[가짜:이름의심] 3월 2일 개강 중1 심화수학 화목 5시~7시 안내입니다');
-    await readOn(page);
+    await fakeFaces(page);
+    await readOn(page, {});
     await stage(page, 'kind');
     assert.equal(fnCalls(log)[0].body.files.length, 1);
     // 사진 자료는 가짜 응답이 소식지를 제안한다(C2) → 반 칸이 있는 개강반으로
@@ -1476,7 +1486,8 @@ for (const width of [360, 1280]) {
     await page.locator('[data-mf-level="new"]').waitFor();
     await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 이달 일정.jpg', mimeType: 'image/jpeg', buffer: await photo() });
     await page.locator('[data-mf-chosen="image"]').waitFor();
-    await readOn(page);
+    await fakeFaces(page);
+    await readOn(page, {});
     await stage(page, 'kind');
     assert.equal(await page.locator('[data-mf-suggest]').getAttribute('data-mf-suggest'), 'newsletter');
     assert.match(await page.locator('[data-mf-suggest]').textContent(), /소식지로 만듭니다/);
@@ -1539,7 +1550,8 @@ for (const width of [360, 1280]) {
     await page.locator('[data-mf-chosen="image"]').waitFor();
     assert.equal(await page.locator('[data-mf-picking]').count(), 0);
     assert.ok(await page.locator('[data-mf-pick-file]').isEnabled());
-    await readOn(page);
+    await fakeFaces(page);
+    await readOn(page, {});
     await stage(page, 'kind');
     const sent = fnCalls(log)[0].body;
     assert.equal((sent.files ?? [sent.file]).filter(Boolean).length, 1, '바꾼 사진이 빠짐');
@@ -1629,7 +1641,8 @@ for (const width of [360, 1280]) {
     await page.evaluate(() => window.__go('heic'));
     await picksDone(page);
     assert.deepEqual(await page.locator('[data-mf-item]').evaluateAll((els) => els.map((e) => e.dataset.mfChosen)), ['docx', 'image', 'docx'], `못 넣은 까닭: ${await fileErrors(page)}`);
-    await readOn(page);
+    await fakeFaces(page);
+    await readOn(page, {});
     await stage(page, 'kind');
     const sent = fnCalls(log)[0].body;
     assert.equal((sent.files ?? [sent.file]).filter(Boolean).length, 1, '사진이 빠짐');
@@ -1973,7 +1986,8 @@ for (const width of [360, 1280]) {
     await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 행사 사진.jpg', mimeType: 'image/jpeg', buffer: await photo() });
     await page.locator('[data-mf-chosen="image"]').waitFor();
     await page.getByLabel('메모 붙여넣기').fill('[가짜:이름의심] 3월 2일 개강 중1 심화수학 화목 5시~7시 안내입니다');
-    await readOn(page);
+    await fakeFaces(page);
+    await readOn(page, {});
     await stage(page, 'kind');
     // ②: 제안 이름 · 관문 상자(넘기는 것 안내)
     assert.equal(await page.locator('[data-mf-suggest]').getAttribute('data-mf-suggest'), 'center_misc');
@@ -2357,7 +2371,8 @@ for (const width of [360, 1280]) {
     assert.match(await page.locator('[data-mf-chosen="image"]').textContent(), /\[가짜\] 포스터\.(webp|jpg).*사진으로 바꿔 넣었습니다/s);
     await checkScreen(page, `① 엑셀 · GIF ${width}`, width);
     await shot(page, `74-sheet-${width}.png`);
-    await readOn(page);
+    await fakeFaces(page);
+    await readOn(page, {});
     await stage(page, 'kind');
     const sent = fnCalls(log)[0].body;
     assert.equal(sent.source, 'docx');
@@ -2511,7 +2526,8 @@ test('360px PDF · 사진만 올린 자료: 읽은 뒤 고른 틀(개강반 · �
   await page.locator('[data-mf-level="new"]').waitFor();
   await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 안내문.jpg', mimeType: 'image/jpeg', buffer: await photo() });
   await page.locator('[data-mf-chosen="image"]').waitFor();
-  await readOn(page);
+  await fakeFaces(page);
+  await readOn(page, {});
   await stage(page, 'kind');
   await page.locator('[data-mf-other] summary').click();
   await page.locator('[data-mf-kind="general_notice"]').click();
@@ -2546,7 +2562,8 @@ for (const width of [360, 1280]) {
     await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 수업 사진.jpg', mimeType: 'image/jpeg', buffer: await photo() });
     await page.locator('[data-mf-chosen="image"]').waitFor();
     await page.getByLabel('메모 붙여넣기').fill(`${M1}\n자석으로 철가루 무늬를 보았습니다. 문의 ${PHONE}`);
-    await readOn(page);
+    await fakeFaces(page);
+    await readOn(page, {});
     await stage(page, 'kind');
     const gate = page.locator('[data-mf-gate="class_look"]');
     assert.equal(await gate.locator('[data-mf-gate-pics]').textContent(), '수업 살펴보기로 넣은 사진 · 문서 속 그림 1장이 사진 후보로 넘어갑니다.');
@@ -2652,7 +2669,8 @@ test('360px ② [다른 종류] → [센터 이모저모 — 글 만들기에서
   await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 교실 꾸미기.jpg', mimeType: 'image/jpeg', buffer: await photo() });
   await page.locator('[data-mf-chosen="image"]').waitFor();
   await page.getByLabel('메모 붙여넣기').fill(`[가짜] 겨울 맞이 교실 꾸미기\n창문에 종이 장식을 붙였습니다. 문의 ${PHONE}`);
-  await readOn(page);
+  await fakeFaces(page);
+  await readOn(page, {});
   await stage(page, 'kind');
   await page.locator('[data-mf-other] summary').click();
   const look = page.locator('[data-mf-look-list]');
@@ -2768,11 +2786,11 @@ test('360px 워드 속 그림(포스터 · 사람 사진 · 사물 사진): 글�
   await page.locator('[data-mf-level="new"]').waitFor();
   await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 겨울 특강.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(doc) });
   await page.locator('[data-mf-chosen="docx"]').waitFor();
-  assert.match(await page.locator('[data-mf-doc-pics]').textContent(), /^문서 속 그림 4장을 꺼냈습니다\. 글자가 있을 만한 그림은 문서당 3장까지 AI 가 함께 읽고/);
+  assert.match(await page.locator('[data-mf-doc-pics]').textContent(), /^문서 속 그림 4장을 꺼냈습니다\. 글자가 있을 만한 그림은 문서당 3장까지 보내기 전에 보여 드리고 넣기로 고른 것만 AI 가 읽고/);
   // 그림을 함께 보내는 문서에 "글자 · 표만 보냅니다"(옛 안내)를 남기지 않는다(PR #312 채점 −1)
   assert.equal(await page.locator('[data-mf-chosen-send]').textContent(), MF_TEXT.docPicsNote('워드'));
   assert.doesNotMatch(await page.locator('[data-mf-chosen]').textContent(), /글자 · 표만 뽑아 보냅니다/);
-  await readOn(page);
+  await readOn(page, {});
   await stage(page, 'kind');
   // 부르기는 한 번 — 문서 글자 + 글자가 있을 만한 그림(아이콘은 빼고, 얼굴을 찾은 사람 사진도 빼고). 그림은 긴 변 1600 이하로 줄여 보냄
   const calls = fnCalls(log);
@@ -2842,8 +2860,8 @@ for (const width of [360, 1280]) {
     await page.locator('[data-mf-chosen="docx"]').waitFor();
     // 그림을 읽는다는 말은 한 번만(최종 걸어 보기 1222 G8)
     const helps = await page.locator('[data-mf-chosen] .adm-help').allTextContents();
-    assert.equal(helps.filter((t) => t.includes('문서당 3장까지 AI 가 함께 읽고')).length, 1, helps.join(' / '));
-    await readOn(page);
+    assert.equal(helps.filter((t) => t.includes('문서당 3장까지 보내기 전에 보여 드리고')).length, 1, helps.join(' / '));
+    await readOn(page, {});
     await stage(page, 'kind');
     const calls = fnCalls(log);
     assert.equal(calls.length, 1);
@@ -2892,8 +2910,8 @@ test('360px 판 확인에 답이 없으면 읽기 전에 한 번 더 확인한�
     await page.locator('[data-mf-stage="input"]:not([data-mf-level="checking"])').waitFor();
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
     await page.locator('[data-mf-chosen="docx"]').waitFor();
-    if (!back) assert.doesNotMatch(await page.locator('[data-mf-chosen]').textContent(), /AI 가 함께 읽/, '보내지 않을 그림을 읽는다고 함');
-    await readOn(page);
+    if (!back) assert.doesNotMatch(await page.locator('[data-mf-chosen]').textContent(), /것만 AI 가 읽/, '보내지 않을 그림을 읽는다고 함');
+    await readOn(page, back ? {} : null);
     await stage(page, 'kind');
     assert.equal(fnCalls(log)[0].body.files?.length ?? 0, back ? 1 : 0);
     assert.equal(await page.locator('[data-mf-pics-unread]').count(), back ? 0 : 1, '그림을 말없이 뺌');
@@ -2913,7 +2931,7 @@ test('360px 판 확인에 JSON 본문 오류(503 · 401)가 오면 옛 판으로
     assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz.admin.mf-level')), null, `${http} 오류를 판으로 기억함`);
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
     await page.locator('[data-mf-chosen="docx"]').waitFor();
-    await readOn(page);
+    await readOn(page, {});
     await stage(page, 'kind');
     assert.equal(fnCalls(log)[0].body.files?.length, 1, `${http} 뒤 그림이 요청에 없음`);
     assert.equal(probeCalls(log).length, 2);
@@ -2922,56 +2940,8 @@ test('360px 판 확인에 JSON 본문 오류(503 · 401)가 오면 옛 판으로
   }
 });
 
-for (const width of [360, 1280]) {
-  test(`${width}px 얼굴 확인 프로그램이 열리지 않으면: 보내지 않고 까닭을 보임 → [다시 시도]는 되면 그림을 싣고, [그림 빼고 읽기]는 글자만 보내고 뺐다고 말한다(PR 347 채점 −2)`, async () => {
-    for (const back of [true, false]) {
-      const page = await newPage(width);
-      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': suggestFn('event_notice') } });
-      await page.route(/\/admin\/vendor\/mediapipe\//, (r) => r.fulfill({ status: 404, body: '' }));
-      await page.goto(`${base}/admin/make-from/`);
-      await page.locator('[data-mf-level="new"]').waitFor();
-      await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
-      await page.locator('[data-mf-chosen="docx"]').waitFor();
-      await page.locator('[data-mf-read]').click();
-      await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-mf-face-fail]').first().waitFor({ timeout: 60_000 });
-      if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
-      await page.locator('[data-mf-stage="kind"], [data-mf-face-fail]').first().waitFor({ timeout: 60_000 });
-      const box = page.locator('[data-mf-face-fail]');
-      assert.equal(await box.count(), 1, '그림을 말없이 뺌');
-      assert.equal(fnCalls(log).length, 0, '알리기 전에 보냄');
-      assert.match(await box.textContent(), /얼굴 확인 프로그램이 열리지 않았습니다/);
-      assert.ok(await box.evaluate((el) => el.contains(document.activeElement)), '초점이 알림으로 가지 않음');
-      await checkScreen(page, `얼굴 확인 못 함 ${width}`, width);
-      if (back) {
-        await shot(page, `72-face-fail-${width}.png`);
-        // 아직 안 열리면 다시 알리고, 그때도 보내지 않는다
-        await box.locator('[data-mf-face-retry]').click();
-        await page.locator('[data-mf-wait]').waitFor({ state: 'detached', timeout: 60_000 });
-        assert.equal(await box.count(), 1);
-        assert.equal(fnCalls(log).length, 0, '얼굴을 확인하지 못한 그림을 보냄');
-        // 프로그램이 열리게 되면(찾기 흉내: 얼굴 없음) 그림을 싣는다
-        await page.unroute(/\/admin\/vendor\/mediapipe\//);
-        await page.route(/\/admin\/vendor\/mediapipe\/.*vision_bundle\.mjs/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: 'export const FaceDetector = { async createFromOptions() { return { detect() { return { detections: [] }; }, close() {} }; } };' }));
-        await box.locator('[data-mf-face-retry]').click();
-      } else await box.locator('[data-mf-face-skip]').click();
-      await stage(page, 'kind');
-      const calls = fnCalls(log);
-      assert.equal(calls.length, 1);
-      assert.equal(calls[0].body.files?.length ?? 0, back ? 1 : 0, back ? '다시 시도했는데 그림이 없음' : '얼굴을 확인하지 못한 그림을 보냄');
-      const unread = page.locator('[data-mf-pics-unread]');
-      assert.equal(await unread.count(), back ? 0 : 1);
-      if (!back) {
-        assert.match(await unread.textContent(), /^문서 속 그림 1장의 글자는 읽지 못했습니다\. 얼굴 확인 프로그램이 열리지 않아/);
-        assert.equal(storageUploads(log).length, 0);
-        await checkScreen(page, `② 그림 빼고 읽음 ${width}`, width);
-      }
-      await page.context().close();
-    }
-  });
-}
-
-/** 얼굴 확인 프로그램이 안 열리는 화면에서 워드 하나를 [그림 빼고 읽기] → 서버 오류(첫 부르기만)까지 */
-async function skipThenServerError(width, fails = 1) {
+/** 얼굴 확인 프로그램이 열리지 않는 화면에서 포스터 든 워드를 올려 그림 고르는 화면까지 */
+async function noToolPick(width, fails = 0) {
   const page = await newPage(width);
   const real = suggestFn('event_notice');
   let n = 0;
@@ -2981,117 +2951,82 @@ async function skipThenServerError(width, fails = 1) {
   await page.locator('[data-mf-level="new"]').waitFor();
   await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
   await page.locator('[data-mf-chosen="docx"]').waitFor();
-  await page.locator('[data-mf-read]').click();
-  await page.locator('[data-mf-before], [data-mf-face-fail]').first().waitFor({ timeout: 60_000 });
-  if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
-  await page.locator('[data-mf-face-skip]').click();
-  await page.locator('[data-mf-error]:not([hidden]):not(:empty)').waitFor({ timeout: 60_000 });
-  assert.equal(fnCalls(log).length, 1);
-  return { page, log };
+  await readOn(page);
+  const box = await waitPick(page, () => fnCalls(log).length);
+  return { page, log, box };
 }
-/** 확인하지 못한 그림이 어느 요청에도 · 보관함에도 없는가 */
-function noPicSent(log) {
-  assert.ok(fnCalls(log).every((c) => !c.body.files?.length && !c.body.file), '얼굴을 확인하지 못한 그림을 보냄');
-  assert.equal(storageUploads(log).length, 0);
-}
-
-test('360px 그림을 빼고 읽다 서버 오류 → 문서를 하나 더 넣어도 [그림 빼고 읽기] 한 번이면 읽힌다(알림이 되풀이되지 않음 — PR 348 채점 −2)', async () => {
-  const { page, log } = await skipThenServerError(360);
-  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 둘째 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
-  await page.locator('[data-mf-chosen="docx"]').nth(1).waitFor();
-  await page.locator('[data-mf-read]').click();
-  // 새로 넣은 문서의 그림만 새로 알린다
-  await page.locator('[data-mf-wait]').waitFor({ state: 'detached', timeout: 60_000 });
-  const box = page.locator('[data-mf-face-fail]');
-  await box.waitFor();
-  assert.equal(await box.getAttribute('data-mf-face-fail'), '1');
-  assert.equal(fnCalls(log).length, 1, '알리기 전에 보냄');
-  await box.locator('[data-mf-face-skip]').click();
-  await page.locator('[data-mf-wait]').waitFor({ state: 'detached', timeout: 60_000 });
-  assert.equal(await box.count(), 0, '[그림 빼고 읽기] 뒤에 같은 알림이 또 뜸');
-  await stage(page, 'kind');
-  assert.equal(fnCalls(log).length, 2);
-  assert.equal(await page.locator('[data-mf-pics-unread]').count(), 1, '그림을 말없이 뺌');
-  noPicSent(log);
-  await page.context().close();
-});
+const pics = (log, i) => fnCalls(log)[i]?.body.files?.length ?? 0;
+const serverError = (page) => page.locator('[data-mf-error]:not([hidden]):not(:empty)').waitFor({ timeout: 60_000 });
 
 for (const width of [360, 1280]) {
-  test(`${width}px 그림을 빼고 읽다 서버 오류가 나면 이미 고른 알림을 치우고, [자료 읽기] 한 번으로 이어진다(PR 348 채점 −1)`, async () => {
-    const { page, log } = await skipThenServerError(width);
-    assert.equal(await page.locator('[data-mf-face-fail]').count(), 0, '이미 고른 알림이 남아 두 번 눌러야 함');
-    await checkScreen(page, `그림 빼고 읽다 서버 오류 ${width}`, width);
-    await page.locator('[data-mf-read]').click();
-    await stage(page, 'kind');
-    assert.equal(fnCalls(log).length, 2);
-    assert.equal(await page.locator('[data-mf-pics-unread]').count(), 1, '그림을 말없이 뺌');
-    noPicSent(log);
-    await page.context().close();
+  test(`${width}px 얼굴 확인 프로그램이 열리지 않으면: 그렇다고 적고 그림을 보여 준다 → 넣기로 고르면 싣고, 빼기로 고르면 글자만 보내고 뺐다고 말한다(PR 347 채점 −2 · PR 391 문-2)`, async () => {
+    for (const keep of [true, false]) {
+      const { page, log, box } = await noToolPick(width);
+      assert.match(await box.textContent(), /이 기기에서 얼굴 찾기를 쓸 수 없어/);
+      assert.ok(await box.evaluate((el) => el.contains(document.activeElement)), '초점이 고르는 화면으로 가지 않음');
+      assert.equal(await box.locator('[data-pdf-page="1"] [data-pdf-choose][aria-pressed="true"]').count(), 0, '처음부터 골라 둠');
+      await checkScreen(page, `얼굴 확인 못 함 그림 고르기 ${width}`, width);
+      if (keep) await shot(page, `72-pick-no-tool-${width}.png`);
+      // 고르지 않고 보내면 보내지 않는다
+      await box.locator('[data-pdf-pick-send]').click();
+      assert.equal(fnCalls(log).length, 0, '고르지 않은 그림이 있는데 보냄');
+      await confirmPdf(page, { drop: keep ? [] : [1] });
+      await stage(page, 'kind');
+      assert.equal(fnCalls(log).length, 1);
+      assert.equal(pics(log, 0), keep ? 1 : 0);
+      const unread = page.locator('[data-mf-pics-unread]');
+      assert.equal(await unread.count(), keep ? 0 : 1);
+      if (!keep) {
+        assert.match(await unread.textContent(), /^그림 1장은 보내지 않았습니다/);
+        await checkScreen(page, `② 그림 빼고 읽음 ${width}`, width);
+      }
+      assert.equal(storageUploads(log).length, 0);
+      await page.context().close();
+    }
+  });
+
+  test(`${width}px 그림을 고르고 읽다 서버 오류: 고르는 화면을 치우고, [자료 읽기]를 다시 누르면 고른 표시가 남은 화면에서 다시 확인해야만 보낸다(PR 348 채점 −1 · PR 391 문-1)`, async () => {
+    for (const keep of [true, false]) {
+      const { page, log } = await noToolPick(width, 1);
+      await confirmPdf(page, { drop: keep ? [] : [1] });
+      await serverError(page);
+      assert.equal(fnCalls(log).length, 1);
+      assert.equal(await page.locator('[data-pdf-pick]').count(), 0, '이미 고른 화면이 남음');
+      await checkScreen(page, `그림 고르고 서버 오류 ${width}`, width);
+      await readOn(page);
+      const box = await waitPick(page, () => fnCalls(log).length - 1);
+      assert.equal(await box.locator(`[data-pdf-page="1"] [data-pdf-choose="${keep ? 'keep' : 'drop'}"]`).getAttribute('aria-pressed'), 'true', '고른 표시가 없음');
+      // 이번에는 거꾸로 고른다 — 앞에서 넣기로 고른 그림도 빼면 나가지 않는다
+      await box.locator(`[data-pdf-page="1"] [data-pdf-choose="${keep ? 'drop' : 'keep'}"]`).click();
+      await box.locator('[data-pdf-pick-send]').click();
+      await stage(page, 'kind');
+      assert.equal(fnCalls(log).length, 2);
+      assert.deepEqual([pics(log, 0), pics(log, 1)], keep ? [1, 0] : [0, 1]);
+      assert.equal(await page.locator('[data-mf-pics-unread]').count(), keep ? 1 : 0);
+      await page.context().close();
+    }
   });
 }
 
-/** 얼굴 확인 프로그램이 되살아남(찾기 흉내: 얼굴 없음) */
-async function faceBack(page) {
-  await page.unroute(/\/admin\/vendor\/mediapipe\//);
-  await page.route(/\/admin\/vendor\/mediapipe\/.*vision_bundle\.mjs/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: 'export const FaceDetector = { async createFromOptions() { return { detect() { return { detections: [] }; }, close() {} }; } };' }));
-}
-
-for (const width of [360, 1280]) {
-  test(`${width}px 그림을 빼고 읽다 서버 오류 → [그림 다시 확인]: 아직 안 열리면 보내지 않고 다시 알리고, 되살아났으면 확인한 그림까지 읽는다(PR 350 채점 −1)`, async () => {
-    const { page, log } = await skipThenServerError(width);
-    const again = page.locator('[data-mf-face-recheck]');
-    assert.equal(await again.count(), 1, '서버 오류 뒤 그림을 다시 확인할 단추가 없음');
-    assert.match(await page.locator('[data-mf-face-skipped]').textContent(), /그림 1장은 빼고 읽습니다/);
-    assert.ok((await again.boundingBox()).height >= 44);
-    await checkScreen(page, `서버 오류 뒤 그림 다시 확인 ${width}`, width);
-    await shot(page, `73-face-recheck-${width}.png`);
-    await again.click();
-    const box = page.locator('[data-mf-face-fail]');
-    await box.waitFor({ timeout: 60_000 });
-    assert.equal(await again.count(), 0, '알림과 단추가 겹쳐 보임');
-    assert.equal(fnCalls(log).length, 1, '얼굴을 확인하지 못한 채 보냄');
-    await faceBack(page);
-    await box.locator('[data-mf-face-retry]').click();
-    await stage(page, 'kind');
-    assert.equal(fnCalls(log).length, 2);
-    assert.equal(fnCalls(log)[1].body.files?.length, 1, '다시 확인한 그림이 요청에 없음');
-    assert.equal(await page.locator('[data-mf-pics-unread]').count(), 0);
-    await page.context().close();
-  });
-}
-
-test('360px [그림 다시 확인]으로 그림을 보낸 뒤 서버 오류가 또 나면 "빼고 읽습니다" 안내가 남지 않는다(PR 353 채점 −1)', async () => {
-  const { page, log } = await skipThenServerError(360, 2);
-  await faceBack(page);
-  await page.locator('[data-mf-face-recheck]').click();
-  for (let i = 0; i < 600 && fnCalls(log).length < 2; i++) await page.waitForTimeout(100);
-  await page.locator('[data-mf-error]:not([hidden]):not(:empty)').waitFor({ timeout: 60_000 });
-  assert.equal(fnCalls(log)[1].body.files?.length, 1, '다시 확인한 그림을 보내지 않음');
-  assert.equal(await page.locator('[data-mf-face-skipped]').count(), 0, '그림을 보냈는데 "빼고 읽습니다" 안내가 남음');
-  await page.locator('[data-mf-read]').click();
-  await stage(page, 'kind');
-  assert.equal(fnCalls(log)[2].body.files?.length, 1);
-  assert.equal(await page.locator('[data-mf-pics-unread]').count(), 0);
-  await page.context().close();
-});
-
-test('360px 첫 문서의 그림만 빼고 둘째 문서의 그림은 읽으면, 빼고 읽은 그림 수만 말한다(PR 350 채점 −1)', async () => {
-  const { page, log } = await skipThenServerError(360);
-  await faceBack(page);
+test('360px 서버 오류 뒤 문서를 하나 더 넣으면 두 문서의 그림을 함께 보여 주고, 뺀 그림 수만 말한다(PR 348 채점 −2 · PR 350 채점 −1)', async () => {
+  const { page, log } = await noToolPick(360, 1);
+  await confirmPdf(page, { drop: [1] });
+  await serverError(page);
   await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 둘째 포스터.docx', mimeType: DOCX_MIME, buffer: await posterDoc() });
   await page.locator('[data-mf-chosen="docx"]').nth(1).waitFor();
-  const note = await page.locator('[data-mf-face-skipped]').evaluateAll((els) => els.map((e) => e.dataset.mfFaceSkipped));
-  await page.locator('[data-mf-read]').click();
+  await readOn(page);
+  const box = await waitPick(page, () => fnCalls(log).length - 1);
+  assert.equal(await box.locator('[data-pdf-page]').count(), 2);
+  assert.equal(await box.locator('[data-pdf-page="1"] [data-pdf-choose="drop"]').getAttribute('aria-pressed'), 'true');
+  await box.locator('[data-pdf-page="2"] [data-pdf-choose="keep"]').click();
+  await box.locator('[data-pdf-pick-send]').click();
   await stage(page, 'kind');
-  assert.equal(fnCalls(log)[1].body.files?.length, 1, '둘째 문서의 그림만 실려야 함');
-  const said = await page.locator('[data-mf-pics-unread]').textContent();
-  assert.match(said, /^문서 속 그림 1장의 글자는 읽지 못했습니다/);
-  assert.doesNotMatch(said, /글자 · 표만 읽었습니다/, '실어 보낸 그림이 있는데 글자 · 표만 읽었다고 함');
-  assert.deepEqual(note, ['1'], '문서를 더 넣어 다시 그린 뒤 뺀 그림 안내가 없음');
+  assert.equal(pics(log, 1), 1, '둘째 문서의 그림만 실려야 함');
+  assert.match(await page.locator('[data-mf-pics-unread]').textContent(), /^그림 1장은 보내지 않았습니다/);
   await page.context().close();
 });
 
-// ── 총괄 결정 12-23: 얼굴인지 애매한 그림(얼굴 오인 포스터)은 프로그램이 혼자 정하지 않고 운영실에 묻는다 ─────────────
+// ── 총괄 결정 12-23: 얼굴인지 애매한 그림(얼굴 오인 포스터)은 프로그램이 혼자 정하지 않고 사람이 고른다 ─────────────
 // 찾기 흉내: 왼쪽 위 · 오른쪽 아래 모서리에 표시 색이 있는 그림(조각이 아닌 전체 그림만 둘 다 보인다)에 상자 하나 · 22px · 점수 0.32
 // (12-23 실제 F14 포스터 측정과 같은 꼴 — ../doc-images.ts faceVerdict unsure). FACE_MARK 바탕 그림은 지금처럼 또렷한 얼굴
 const UNSURE_A = '#ff00ff';
@@ -3120,7 +3055,7 @@ async function unsurePoster() {
     .png()
     .toBuffer();
 }
-/** 애매한 포스터 + 사람 사진(또렷한 얼굴) 워드 → ① [자료 읽기] → 물음 상자 또는 ② 가운데 먼저 보이는 것 */
+/** 애매한 포스터 + 사람 사진(또렷한 얼굴) 워드 → ① [자료 읽기] → 그림 고르는 화면 */
 async function unsureDoc(page) {
   const doc = docxWithPics(['[가짜] 겨울 특강 안내', '[가짜] 날짜 · 시간 · 장소는 아래 포스터에 있습니다.'], [
     { file: 'image1.png', bytes: await unsurePoster() },
@@ -3132,44 +3067,34 @@ async function unsureDoc(page) {
   await page.locator('[data-mf-level="new"]').waitFor();
   await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 겨울 특강.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(doc) });
   await page.locator('[data-mf-chosen="docx"]').waitFor();
-  await page.locator('[data-mf-read]').click();
-  await page.locator('[data-mf-face-ask], [data-mf-stage="kind"], [data-mf-before]').first().waitFor({ timeout: 60_000 });
-  if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
-  await page.locator('[data-mf-face-ask], [data-mf-stage="kind"]').first().waitFor({ timeout: 60_000 });
+  await readOn(page);
+  await waitPick(page, () => fnCalls(log).length);
   return log;
 }
 
-test('360px 얼굴인지 애매한 워드 속 그림(포스터): 보내기 전에 그림을 작게 보이며 묻는다 → [사람이 없습니다] → 그 그림만 글자 읽기에 · 사진으로 넣으면 그대로 얼굴 가리기 · 답은 자료 기록에', async () => {
+test('360px 얼굴인지 애매한 워드 속 그림(포스터): 고르는 화면에서 정하지 못했다고 적는다 → [넣기] → 그 그림만 글자 읽기에 · 사진으로 넣으면 그대로 얼굴 가리기 · 답은 자료 기록에', async () => {
   const page = await newPage(360);
   const log = await unsureDoc(page);
-  const box = page.locator('[data-mf-face-ask]');
-  assert.equal(await box.count(), 1, '애매한 그림을 묻지 않고 정함');
-  assert.equal(fnCalls(log).length, 0, '답하기 전에 보냄');
-  // 물음은 애매한 그림 한 장만(또렷한 얼굴 사진은 지금처럼 묻지 않고 사진 후보로)
-  assert.equal(await box.locator('[data-mf-face-item]').count(), 1);
-  assert.equal(await box.locator('h3').textContent(), '이 그림에 사람 얼굴이 있나요?');
-  assert.equal(await box.getAttribute('data-mf-face-ask'), '1');
-  const img = box.locator('img.adm-mf-face__img');
-  assert.ok(await img.evaluate((el) => el.complete && el.naturalWidth === 1131), '그림이 보이지 않음');
-  const w = (await img.boundingBox()).width;
-  assert.ok(w > 0 && w <= 160, `작게 보이지 않음: ${w}px`);
-  assert.match(await box.locator('.adm-ask__word').textContent(), /^\[가짜\] 겨울 특강 그림 1\.(png|webp|jpg)$/);
-  assert.deepEqual(await box.locator('button').allTextContents(), ['사람이 있습니다', '사람이 없습니다 — 글자를 읽습니다']);
-  await checkScreen(page, '애매한 그림 물음 360', 360);
-  await shot(page, '70-face-ask-360.png');
-  await box.locator('[data-mf-face-no]').click();
-  assert.equal(await box.locator('[data-mf-face-done]').getAttribute('data-mf-face-done'), 'none');
-  assert.match(await box.locator('.adm-ask__left').textContent(), /모두 답했습니다/);
-  assert.equal(fnCalls(log).length, 0, '답하자마자 보냄');
-  await readOn(page);
+  const box = page.locator('[data-pdf-pick]');
+  assert.equal(await box.locator('[data-pdf-page]').count(), 2);
+  // 또렷한 얼굴 사진은 처음부터 뺌 · 다시 넣을 수 없음
+  assert.equal(await box.locator('[data-pdf-page="2"] [data-pdf-choose]').count(), 0, '얼굴이 찾아진 그림을 넣을 수 있음');
+  assert.match(await box.locator('[data-pdf-page="1"]').textContent(), /\[가짜\] 겨울 특강 그림 1\.(png|webp|jpg)/);
+  // 누르면 크게(보내는 그림 그대로)
+  await box.locator('[data-pdf-see="1"]').click();
+  assert.ok(await page.locator('dialog[open] img').first().evaluate((el) => el.decode().then(() => el.naturalWidth === 1131, () => false)), '큰 그림이 보이지 않음');
+  await page.locator('[data-pdf-big-close]').click();
+  await checkScreen(page, '애매한 그림 고르기 360', 360);
+  await shot(page, '70-pick-unsure-360.png');
+  await confirmPdf(page, { sent: () => fnCalls(log).length });
   await stage(page, 'kind');
   const calls = fnCalls(log);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].body.files?.length, 1, '사람이 없다고 답한 그림만 글자 읽기에(또렷한 얼굴 사진은 보내지 않음)');
+  assert.equal(calls[0].body.files?.length, 1, '넣기로 고른 그림만 글자 읽기에(또렷한 얼굴 사진은 보내지 않음)');
   await page.locator('[data-mf-keep]').click();
   await stage(page, 'check');
   await toWrite(page);
-  // 사진으로 넣는 길: [사람이 없습니다]로 답한 그림도 고르면 얼굴 가리기 화면을 거친다(가리기 확인 전에는 올리지 않음)
+  // 사진으로 넣는 길: 넣기로 고른 그림도 고르면 얼굴 가리기 화면을 거친다(가리기 확인 전에는 올리지 않음)
   const pics = page.locator('[data-doc-pics]');
   await pics.waitFor();
   const fold = pics.locator('[data-doc-pics-text]');
@@ -3199,22 +3124,14 @@ test('360px 얼굴인지 애매한 워드 속 그림(포스터): 보내기 전�
   await page.context().close();
 });
 
-test('360px 애매한 그림: [사람이 있습니다] · 답을 거두고 답하지 않은 채 다시 [자료 읽기] → 지금처럼 읽지 않고 사진 후보 · 기록에 답 없음', async () => {
+test('360px 애매한 그림: [빼기]로 고르면 읽지 않고 사진 후보로만', async () => {
   const page = await newPage(360);
   const log = await unsureDoc(page);
-  const box = page.locator('[data-mf-face-ask]');
-  assert.equal(await box.count(), 1, '애매한 그림을 묻지 않고 정함');
-  await box.locator('[data-mf-face-yes]').click();
-  assert.equal(await box.locator('[data-mf-face-done]').getAttribute('data-mf-face-done'), 'person');
-  assert.match(await box.locator('[data-mf-face-done]').textContent(), /읽지 않고 사진 후보로 둡니다/);
-  await box.locator('[data-mf-face-change]').click();
-  assert.equal(await box.locator('[data-mf-face-yes]').count(), 1, '답 바꾸기');
-  // 건너뛰기: 답하지 않고 다시 누르면 보낸다 — 그 그림은 빼고(지금처럼)
-  await readOn(page);
+  await confirmPdf(page, { drop: [1], sent: () => fnCalls(log).length });
   await stage(page, 'kind');
   const calls = fnCalls(log);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].body.files, undefined, '답하지 않은 애매한 그림을 보냄');
+  assert.equal(calls[0].body.files, undefined, '빼기로 고른 그림을 보냄');
   await page.locator('[data-mf-keep]').click();
   await stage(page, 'check');
   await toWrite(page);
@@ -3222,6 +3139,28 @@ test('360px 애매한 그림: [사람이 있습니다] · 답을 거두고 답�
   await pics.waitFor();
   assert.equal(await pics.locator('[data-doc-pics-text]').count(), 0, '읽지 않은 그림을 글로 옮긴 그림으로');
   assert.equal(await pics.locator('[data-doc-pic]').count(), 2, '두 그림 모두 사진 후보');
+  await page.context().close();
+});
+
+test('360px 그림 고르기 화면이 떠 있을 때 [직접 쓰기]: AI 를 부르지 않고 글자 · 그림을 가져왔다고 말하고, 떠나면 먼저 묻고, 틀을 고르면 본문과 사진 후보에 있다', async () => {
+  const page = await newPage(360);
+  const log = await unsureDoc(page);
+  await page.locator('[data-post-actions] [data-mf-direct]').click();
+  await page.locator('[data-write-step="pick"]').waitFor();
+  assert.equal(fnCalls(log).length, 0, '고르지 않은 그림을 보냄');
+  const box = page.locator('[data-carried]');
+  assert.equal(await box.count(), 1, '가져온 자료가 있다는 말이 없음');
+  await page.evaluate(() => {
+    window.__asked = 0;
+    window.confirm = () => ((window.__asked += 1), false);
+  });
+  await page.locator('[data-action="cancel"]').first().click();
+  assert.equal(await page.evaluate(() => window.__asked), 1, '떠나기 전에 묻지 않음');
+  await page.locator('[data-template="general_notice"]').click();
+  const text = page.locator('[data-write-step="info"] textarea[data-field="body"]');
+  await text.waitFor();
+  assert.ok((await text.inputValue()).trim().length > 0, '문서 글자가 본문에 없음');
+  assert.equal(await page.locator('[data-doc-pics] [data-doc-pic]').count(), 2, '두 그림 모두 사진 후보');
   await page.context().close();
 });
 
@@ -3239,14 +3178,11 @@ async function aboveBar(page, focus, all, what) {
   for (const e of r.els) assert.ok(e.top >= 0 && e.bottom <= r.bar, `${what}: 단추가 고정 줄(위 ${r.bar}px)에 가림 — ${JSON.stringify(r.els)}`);
 }
 for (const width of [360, 1280]) {
-  test(`${width}px 물음 상자(애매한 그림 · 빠진 것 되묻기 · 사람 이름)가 뜨면 초점 간 단추와 같은 줄 단추가 아래 고정 줄 위에 보임(높이 844)`, async () => {
+  test(`${width}px 물음 상자(그림 고르기 · 빠진 것 되묻기 · 사람 이름)가 뜨면 초점 간 단추와 같은 줄 단추가 아래 고정 줄 위에 보임(높이 844)`, async () => {
     const page = await newPage(width);
     await unsureDoc(page);
-    await page.locator('[data-mf-face-ask]').waitFor();
-    await aboveBar(page, '[data-mf-face-yes]', '[data-mf-face-answer=""] .adm-ask__btns button', '애매한 그림 물음');
-    await page.screenshot({ path: path.join(OUT, `71-face-ask-bar-${width}.png`) });
-    await page.locator('[data-mf-face-no]').click();
-    await aboveBar(page, '[data-mf-face-change]', '[data-mf-face-change]', '애매한 그림 답한 뒤');
+    await aboveBar(page, '#pdf-face-h', '#pdf-face-h', '그림 고르기');
+    await page.screenshot({ path: path.join(OUT, `71-pick-bar-${width}.png`) });
     await page.context().close();
 
     const p2 = await newPage(width);
@@ -3377,7 +3313,8 @@ async function toNewsletter(page, nlFn) {
   await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 이달 일정.jpg', mimeType: 'image/jpeg', buffer: await photo() });
   await page.locator('[data-mf-chosen="image"]').waitFor();
   await page.getByLabel('메모 붙여넣기').fill(`[가짜] 새 학기 개강 준비를 합니다. 문의 ${PHONE}`);
-  await readOn(page);
+  await fakeFaces(page);
+  await readOn(page, {});
   await stage(page, 'kind');
   await page.locator('[data-mf-keep]').click();
   await stage(page, 'check');
@@ -3489,7 +3426,7 @@ test('360px 파일 읽기가 닫힌 서버: 그림 든 워드 → 그림을 빼�
   await page.locator('[data-mf-level="new"]').waitFor();
   await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 겨울 특강.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(doc) });
   await page.locator('[data-mf-chosen="docx"]').waitFor();
-  await readOn(page);
+  await readOn(page, {});
   await stage(page, 'kind');
   const calls = fnCalls(log);
   assert.equal(calls.length, 2, '그림을 빼고 한 번 더');
@@ -3551,7 +3488,8 @@ for (const engine of process.env.MF_STEP_WEBKIT === '1' ? ['chromium', 'webkit']
       await navCheck(page, '① 자료 넣기', { at: 1, names: ALL });
       await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 이달 일정.jpg', mimeType: 'image/jpeg', buffer: await photo() });
       await page.locator('[data-mf-chosen="image"]').waitFor();
-      await readOn(page);
+      await fakeFaces(page);
+      await readOn(page, {});
       await stage(page, 'kind');
       assert.equal(await page.locator('[data-mf-suggest]').getAttribute('data-mf-suggest'), 'newsletter');
       // ② 소식지로 읽어도 7걸음 — 만들기 자리는 건너뜀(번호 그대로)

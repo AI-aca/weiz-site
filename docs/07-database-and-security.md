@@ -729,6 +729,14 @@ npx --no-install supabase functions deploy ai-write --remote=<ref> --use-api --y
 - 적용 뒤 서버 함수 `invite-admin` · `whub-ingest` 를 다시 설치했다(활동 로그를 적는 판). **`rebuild-site` 는 아직 설치하지 않았다** — 정식 공개 때(docs/17 3절). 그 전에는 `site.rebuild` 기록이 생기지 않는다.
 - 화면: `/admin/logs/`(docs/08 "활동 로그").
 
+### 방문자 신청으로 정원이 차서 자동 마감된 기록 — 묶음 AC · **운영 DB 미적용(아직 안 넣음, 준비만)**
+
+파일: `supabase/event-autoclose-log.sql` · 되돌림 `event-autoclose-log-revert.sql` · 시험 `supabase/tests/event-autoclose-log-pglite.test.mjs`. 전제: 묶음 AL · SX.
+
+- 까닭: `audit_row_change` 는 로그인한 관리자가 바꾼 것만 적는다. 방문자가 마지막 자리를 채워 일정이 저절로 닫힌 것은 활동 로그에 남지 않는다.
+- 넣으면: 그때 `event.autoclose` 한 줄을 남긴다(누가 = 시스템, 일정 제목 · 센터 · 시각만. 신청한 사람은 적지 않는다). 관리자가 한 일로 찬 것은 전처럼 한 번만 적는다. 기록에 실패해도 예약은 접수된다.
+- 넣지 않은 DB 에서는 지금 그대로이고 화면 코드도 바뀌지 않는다. 적용 점검(`applied-check.sql`)에는 "자동 마감 기록 AC" 가 `off`(아직 안 넣음)로 들어 있다.
+
 ## 글 조회수(post_views) — 묶음 PV (Item 156, 원장님 승인 2026-12-17) · **운영 DB 2026-12-17 22시대 적용**
 
 관리자만 보는 글 조회수. 방문자 화면에는 조회수를 보이지도 읽지도 않는다(`npm run check` 규칙 `post-views-visitor` 가 방문자 코드의 `post_views` 읽기를 막는다). SQL `supabase/post-views.sql`(schema.sql "묶음 PV" 와 본문이 글자 그대로 같음 — `src/lib/admin/__tests__/post-views-sql.test.mjs`).

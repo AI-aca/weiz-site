@@ -8,6 +8,7 @@
  *   미리보기 · [다시 만들기] · 취소에서는 아무것도 올리지 않는다(쓰레기 파일 0).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { sendAi } from './ai-gate.ts';
 import { AI_COVER_PREFIX, MAX_EDGE, resizeImage, uploadPrepared, type Uploaded } from './media.ts';
 import { iGa } from '../josa.ts';
 
@@ -142,7 +143,7 @@ export async function callAiImage(supabase: SupabaseClient, request: ImageReques
   }, waitMs);
   const timeout = (): ImageResult => ({ kind: 'failed', reason: 'timeout', code: 'client_timeout', message: IMAGE_FAIL_TEXT.timeout, run_id: null, tries_left: null });
   try {
-    const { data, error } = await supabase.functions.invoke(AI_IMAGE_FUNCTION, { body: request, signal: ctrl.signal });
+    const { data, error } = await sendAi(supabase, AI_IMAGE_FUNCTION, request, { signal: ctrl.signal });
     if (!error) return readImageResponse(data, 200);
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) {

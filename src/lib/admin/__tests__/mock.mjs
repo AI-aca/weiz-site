@@ -546,7 +546,8 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
       return route.fulfill({ status: wrapped ? out.http : 200, headers: CORS, json: wrapped ? out.body : out }).catch((e) => log.push({ method: 'FN-ABORTED', table: name, search: String(e?.message ?? e), body }));
     }
     log.push({ method: 'FN', table: 'invite-admin', search: '', body });
-    const handler = functions[body.action];
+    // 총괄 관리자 대시보드가 권한 요청 수를 늘 묻는다 — 장면이 따로 정하지 않으면 기다리는 사람 없음
+    const handler = functions[body.action] ?? (body.action === 'list' ? () => ({ admins: [], pre_approved: [], pending: [] }) : null);
     if (!handler) return route.fulfill({ status: 400, json: { error: 'unknown action' } });
     // { http: 상태, body: 본문 } 이면 그 상태로(함수의 거절 · 보호 응답 흉내), 아니면 200
     const out = handler(body);

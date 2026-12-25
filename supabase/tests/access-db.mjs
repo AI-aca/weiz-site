@@ -50,7 +50,7 @@ export const APPLIED = [
   'multi-center', 'center-closed-days', 'inquiry-admin-edit', 'honor-roster-guard', 'photo-guard-notice', 'whub-ingest', 'center-tuition',
 ];
 /** 아직 운영에 적용하지 않은 것으로 적힌 SQL */
-export const PENDING = ['center-tuition-seen'];
+export const PENDING = ['center-tuition-seen', 'event-autoclose-log'];
 
 const uid = (n) => `00000000-0000-4000-8000-00000000000${n}`;
 /** 시험하는 사람. centers = 맡은 센터(null 이면 관리자가 아님, '*' 이면 전부) */

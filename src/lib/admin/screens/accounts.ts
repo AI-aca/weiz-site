@@ -259,7 +259,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       busy(true);
       try {
         await callAccounts(ctx.supabase, { action: 'approve_request', email: r.email, ...target });
-        toast(`${r.name} 계정을 승인했습니다.`);
+        toast(`${r.name} 계정을 승인했습니다. 본인에게 알림이 가지 않으니 다시 로그인하라고 알려 주세요.`);
         picks.delete(r.email);
         await load(toPending);
       } catch (e) {

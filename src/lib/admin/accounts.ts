@@ -146,10 +146,10 @@ export function preApproveProblems(v: { email: string; name: string; role: strin
 
 /** 로그인 화면 안내(claim · request_access 결과). 이 글을 보인 뒤 바로 로그아웃한다 */
 export const CLAIM_TEXT = {
-  pending: '이미 승인 대기 중입니다. 총괄 관리자가 승인한 뒤 다시 로그인하세요.',
+  pending: '이미 승인 대기 중입니다. 다시 요청하지 않아도 됩니다. 총괄 관리자에게 어느 센터에서 일하는지 알려 주고, 승인된 뒤 다시 로그인하세요.',
   rejected: '승인이 거절된 계정입니다. 총괄 관리자에게 문의하세요.',
   disabled: '비활성화된 계정입니다. 총괄 관리자에게 문의하세요.',
-  requested: '승인 요청을 보냈습니다. 총괄 관리자가 승인하면 바로 로그인할 수 있습니다.',
+  requested: '승인 요청을 보냈습니다. 총괄 관리자에게 어느 센터에서 일하는지 알려 주세요. 승인되면 이 화면에서 다시 로그인해 들어옵니다(승인 알림은 따로 가지 않습니다).',
 } as const;
 
 /**

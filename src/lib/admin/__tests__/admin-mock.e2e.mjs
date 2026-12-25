@@ -31,6 +31,7 @@ import { adminDayScenarios } from './admin-day.e2e.mjs';
 import { adminFix3Scenarios } from './admin-fix3.e2e.mjs';
 import { dayWalkScenarios } from './day-walk.e2e.mjs';
 import { dayWalk2Scenarios } from './day-walk2.e2e.mjs';
+import { firstDayScenarios } from './first-day.e2e.mjs';
 import { coverPlainScenarios } from './cover-plain.e2e.mjs';
 import { tuitionScenarios } from './tuition.e2e.mjs';
 
@@ -2778,7 +2779,8 @@ async function main() {
           await page.locator('.adm-stat').evaluateAll((els) => els.map((e) => `${e.querySelector('.adm-stat__label').textContent} ${e.querySelector('.adm-stat__value').textContent}`)),
           ['새 예약 3건', '확인 대기 4건', '돌려보냄 1건'],
         );
-        const heads = log.filter((l) => l.method === 'HEAD' && l.table !== 'inquiries');
+        // 내가 쓴 글이 있는지(처음 온 직원 안내 — first-day.e2e.mjs)는 센터 건수가 아니다
+        const heads = log.filter((l) => l.method === 'HEAD' && l.table !== 'inquiries' && !l.search.includes('author_id='));
         assert.equal(heads.length, 9, '종류별 건수(공지 · 이야기 · 일정 · 옛 실적 + 짝)');
         assert.ok(heads.every((l) => l.search.includes('center_id=eq.songdo')), '자기 센터 조건이 없는 건수 조회');
         assert.equal(await page.locator('[data-review-count]').count(), 0, '운영실 메뉴에 확인 대기');
@@ -2858,7 +2860,7 @@ async function main() {
         assert.equal(fnCalls(log, 'request_access').length, 0);
         await page.getByLabel('이름(화면 표시용) (필수)').fill('새 강사');
         await page.getByRole('button', { name: '권한 요청 보내기' }).click();
-        await page.getByText('승인 요청을 보냈습니다. 총괄 관리자가 승인하면 바로 로그인할 수 있습니다.').waitFor();
+        await page.getByText('승인 요청을 보냈습니다. 총괄 관리자에게 어느 센터에서 일하는지 알려 주세요.').waitFor();
         assert.deepEqual(fnCalls(log, 'request_access'), [{ action: 'request_access', name: '새 강사' }]);
         assert.equal(log.logouts, 1, '요청 뒤 로그아웃하지 않았습니다');
         assert.equal(await page.locator('[data-login-request]').isHidden(), true);
@@ -2899,7 +2901,7 @@ async function main() {
 
     await scenario('로그인: 승인 대기 · 거절 · 비활성 Google 계정 → 안내 뒤 바로 로그아웃(관리자 화면으로 가지 않음)', async () => {
       const cases = [
-        ['pending', { status: 'pending', email: STRANGER.email }, '이미 승인 대기 중입니다. 총괄 관리자가 승인한 뒤 다시 로그인하세요.'],
+        ['pending', { status: 'pending', email: STRANGER.email }, '이미 승인 대기 중입니다. 다시 요청하지 않아도 됩니다. 총괄 관리자에게 어느 센터에서 일하는지 알려 주고, 승인된 뒤 다시 로그인하세요.'],
         ['rejected', { status: 'rejected', email: STRANGER.email }, '승인이 거절된 계정입니다. 총괄 관리자에게 문의하세요.'],
         ['disabled', { status: 'disabled' }, '비활성화된 계정입니다. 총괄 관리자에게 문의하세요.'],
       ];
@@ -3007,6 +3009,8 @@ async function main() {
     await dayWalkScenarios({ scenario, newPage, ref, base: BASE });
     // 하루 줄기 4차: 계정 · 센터 정보 · 직접 넣은 예약 · 로그 · 실적 인쇄(day-walk2.e2e.mjs)
     await dayWalk2Scenarios({ scenario, newPage, ref, base: BASE });
+    // 첫날 줄기: 권한 요청 → 승인 → 첫 글 → 수정 요청(first-day.e2e.mjs)
+    await firstDayScenarios({ scenario, newPage, ref, base: BASE });
     // 글마다 "사진 위에 제목 얹지 않기"(cover-plain.e2e.mjs)
     await coverPlainScenarios({ scenario, newPage, ref, base: BASE });
   } finally {

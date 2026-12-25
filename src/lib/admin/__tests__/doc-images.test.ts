@@ -136,10 +136,10 @@ test('글자 읽기 고르기: 아주 작은 그림 · 선 · 띠 · 작은 파�
   assert.equal(DOC_READ.perDoc, 3);
 });
 
-test('안내 글: 문서 속 그림은 글자가 있을 만한 그림을 문서당 3장까지 AI 가 함께 읽는다(예전 "AI 가 읽지 않습니다" 없음)', () => {
+test('안내 글: 문서 속 그림은 글자가 있을 만한 그림을 문서당 3장까지 보여 주고 넣기로 고른 것만 읽는다(예전 "AI 가 읽지 않습니다" 없음)', () => {
   const line = docImagesLine({ images: [{ name: 'a.png', type: 'image/png', bytes: pngSized(800, 600) }], skipped: { format: 0, big: 0, many: 0, tiny: 0 } });
-  assert.match(line, /^문서 속 그림 1장을 꺼냈습니다. 글자가 있을 만한 그림은 문서당 3장까지 AI 가 함께 읽고\(얼굴이 보이는 그림은 보내지 않음\)/);
-  assert.match(MF_FILES_TEXT.docImages, /^문서 속 그림 가운데 글자가 있을 만한 그림은 문서당 3장까지 AI 가 함께 읽습니다/);
+  assert.match(line, /^문서 속 그림 1장을 꺼냈습니다. 글자가 있을 만한 그림은 문서당 3장까지 보내기 전에 보여 드리고 넣기로 고른 것만 AI 가 읽고/);
+  assert.match(MF_FILES_TEXT.docImages, /^문서 속 그림 가운데 글자가 있을 만한 그림은 문서당 3장까지 보내기 전에 보여 드리고, 넣기로 고른 그림만 AI 가 함께 읽습니다/);
   for (const s of [line, MF_FILES_TEXT.docImages]) assert.doesNotMatch(s, /AI 가 읽지 않|AI 에 보내지 않/);
 });
 

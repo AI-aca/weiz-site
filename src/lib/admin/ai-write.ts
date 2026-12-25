@@ -26,6 +26,7 @@
  *   서버는 HTTP 200(로그인 실패만 401)으로 답한다. 오류 상태의 본문도 같은 모양이면 같게 읽는다. 함수가 없으면(404) off, 504 · 546 은 timeout.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { sendAi } from './ai-gate.ts';
 import {
   AI_INPUT_LIMITS,
   AI_LIMITS_FOR,
@@ -944,7 +945,7 @@ export async function callAiWrite(
     ctrl.abort();
   }, waitMs);
   try {
-    const { data, error } = await supabase.functions.invoke(AI_FUNCTION, { body: request, signal: ctrl.signal });
+    const { data, error } = await sendAi(supabase, AI_FUNCTION, request, { signal: ctrl.signal });
     if (!error) return readResponse(data, 200, names, answers, opts);
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) {

@@ -16,6 +16,7 @@
  *   나머지 줄이 memo 로 간다(splitMiscMemo). 사진은 1~8장(CENTER_MISC_AI), [참고]는 없다. 문구는 MISC_TEXT. 화면 재검사(noteRecheck)는 학습노트와 같다.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { sendAi } from './ai-gate.ts';
 import { euroRo } from '../josa.ts';
 import { AI_INPUT_LIMITS, CLASS_LOOK_LIMITS, maskInput } from '../ai-guard.ts';
 import { AI_FUNCTION, AI_WAIT_MS, MAKE_TEXT, maskMemo, noAnswers, readResponse, type AiResult, type AskItem, type NameAnswers } from './ai-write.ts';
@@ -528,8 +529,8 @@ export function noteRecheck(r: LookResult, request: LookRequest): LookResult {
   return { ...r, state: 'rejected', hits: [...r.hits, ...added] };
 }
 
-/** supabase.functions.invoke 를 불러 결과로 나눈다. 던지지 않는다(./ai-write.ts callAiWrite 와 같은 방법). */
-export async function callLook(supabase: SupabaseClient, request: LookRequest, waitMs: number = AI_WAIT_MS): Promise<LookResult> {
+/** 서버 함수를 불러 결과로 나눈다. 던지지 않는다(./ai-write.ts callAiWrite 와 같은 방법). checks = 사진의 가림 기록 — 기록이 없는 사진은 문(./ai-gate.ts)이 뺀다 */
+export async function callLook(supabase: SupabaseClient, request: LookRequest, checks: unknown, waitMs: number = AI_WAIT_MS): Promise<LookResult> {
   const ctrl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -538,7 +539,7 @@ export async function callLook(supabase: SupabaseClient, request: LookRequest, w
   }, waitMs);
   const late = (): LookResult => ({ kind: 'failed', reason: 'timeout', message: `${Math.round(waitMs / 1000)}초 동안 응답이 없었습니다.`, run_id: null, status: null });
   try {
-    const { data, error } = await supabase.functions.invoke(AI_FUNCTION, { body: request, signal: ctrl.signal });
+    const { data, error } = await sendAi(supabase, AI_FUNCTION, request, { checks, signal: ctrl.signal });
     if (!error) return noteRecheck(readLookResponse(data, 200), request);
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) {
