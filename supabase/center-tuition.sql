@@ -8,10 +8,12 @@
 -- 만드는 것
 --   TU-1 표 center_tuition(센터마다 한 줄): 기준일 · 줄(차례대로 [과정 이름, 금액]) · 바로 앞 판(되돌리기용 한 판) · 고친 시각.
 --        징수단위는 적지 않는다 — 모두 "월"이다(원장님 규칙). 기준일은 자료에 없으면 비운다.
---   TU-2 권한: 방문자는 보이는 센터의 지금 값만 읽는다(바로 앞 판 · 고친 시각은 못 읽음). 센터 관리자도 읽기만. 넣기 · 고치기는 총괄 관리자만, 지우기는 아무도 못 한다.
---        바로 앞 판 · 고친 시각은 총괄도 직접 못 적는다(트리거가 적음).
+--   TU-2 권한: 방문자 · 로그인한 계정 모두 표에서는 보이는 센터의 지금 값(center_id · as_of · rows)만 읽는다.
+--        바로 앞 판 · 고친 시각은 함수 center_tuition_private(센터)로만 — 그 센터를 관리하는 사람(총괄 · 맡은 센터 관리자)에게만 준다. 승인 전 · 비활성 계정은 0줄.
+--        넣기 · 고치기는 총괄 관리자만, 지우기는 아무도 못 한다. 바로 앞 판은 총괄도 직접 못 적고, 고친 시각은 트리거가 적는다.
 --   TU-3 트리거 center_tuition_guard: 표 규칙(1~100줄 · 이름 60자 · 알파벳 대문자 · 금액 꼴 · 범위의 앞이 뒤보다 작음 · 이름과 금액이 똑같은 줄 없음)에
---        어긋나면 거절(22023). 고치면 앞 값을 바로 앞 판에 옮긴다. 바뀐 것이 없으면 그대로 둔다.
+--        어긋나면 거절(22023). 화면이 읽은 고친 시각을 updated_at 에 실어 보내면 지금 것과 견줘, 다르면 거절(PT409 = HTTP 409 — 다른 곳에서 먼저 고침).
+--        고치면 앞 값을 바로 앞 판에 옮긴다. 바뀐 것이 없으면 그대로 둔다.
 --   TU-4 트리거 audit_center_tuition: 관리자가 넣거나 고치면 활동 기록 한 줄(고침 · 되돌림, 줄 수 · 더한 줄 · 뺀 줄 수).
 --   TU-5 처음 값: 저장소의 네 센터 값(src/data/tuition.json) 그대로. 송도는 기준일이 없다. 이미 줄이 있는 센터는 건드리지 않는다.
 -- 바꾸지 않는 것: 다른 표 · 정책 · 함수.
@@ -40,9 +42,9 @@ comment on table public.center_tuition is '센터별 교습비 등 안내(묶음
 -- TU-2 권한
 alter table public.center_tuition enable row level security;
 revoke all on public.center_tuition from public, anon, authenticated;
-grant select (center_id, as_of, rows) on public.center_tuition to anon;
-grant select on public.center_tuition to authenticated;
-grant insert (center_id, as_of, rows), update (as_of, rows) on public.center_tuition to authenticated;
+grant select (center_id, as_of, rows) on public.center_tuition to anon, authenticated;
+-- updated_at 고치기는 읽은 시각을 실어 보내는 데만 쓴다(적히는 값은 늘 트리거가 정한다)
+grant insert (center_id, as_of, rows), update (as_of, rows, updated_at) on public.center_tuition to authenticated;
 
 drop policy if exists "center_tuition_read" on public.center_tuition;
 create policy "center_tuition_read" on public.center_tuition for select to anon, authenticated
@@ -51,6 +53,17 @@ drop policy if exists "center_tuition_owner_insert" on public.center_tuition;
 create policy "center_tuition_owner_insert" on public.center_tuition for insert to authenticated with check (public.is_owner());
 drop policy if exists "center_tuition_owner_update" on public.center_tuition;
 create policy "center_tuition_owner_update" on public.center_tuition for update to authenticated using (public.is_owner()) with check (public.is_owner());
+
+-- 관리자 화면이 읽는 길: 바로 앞 판 · 고친 시각까지
+create or replace function public.center_tuition_private(p_center text)
+returns table (center_id text, as_of date, rows jsonb, prev_as_of date, prev_rows jsonb, updated_at timestamptz)
+language sql stable security definer set search_path = public, pg_temp as $tu$
+  select t.center_id, t.as_of, t.rows, t.prev_as_of, t.prev_rows, t.updated_at
+    from public.center_tuition t
+   where t.center_id = p_center and public.can_manage(t.center_id)
+$tu$;
+revoke all on function public.center_tuition_private(text) from public, anon, authenticated, service_role;
+grant execute on function public.center_tuition_private(text) to authenticated;
 
 -- TU-3 표 규칙 · 바로 앞 판
 create or replace function public.center_tuition_guard() returns trigger
@@ -63,6 +76,9 @@ declare
   v_high bigint;
   v_n    int := 0;
 begin
+  if tg_op = 'UPDATE' and new.updated_at is distinct from old.updated_at then
+    raise exception '그 사이 다른 곳에서 먼저 고쳤습니다.' using errcode = 'PT409';
+  end if;
   if tg_op = 'UPDATE' and new.rows = old.rows and new.as_of is not distinct from old.as_of then
     return old;
   end if;

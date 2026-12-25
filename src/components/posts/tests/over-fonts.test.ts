@@ -1,0 +1,22 @@
+/** 사진 위 제목의 드문 글자 글꼴(over-fonts.ts, PR 386 채점) — 넣을 글자 고르기와 10KB 한도. 실행: node --test src/components/posts/tests/over-fonts.test.ts */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { OVER_FONT_MAX, overFont, rareGlyphs } from '../over-fonts.ts';
+
+const chars = (groups: number[][]) => groups.map((g) => String.fromCodePoint(...g));
+
+test('어느 화면이나 받는 조각(k0)의 글자는 넣지 않고, 드문 글자는 조각별로 적게 걸린 것부터', () => {
+  assert.deepEqual(rareGlyphs(['입시정보 영재학교', '[가 나]']), []);
+  assert.deepEqual(chars(rareGlyphs(['입시정보 값', '값 하나씩 최소 입력'])).map((s) => s.length), [1, 1, 4]);
+  assert.ok(chars(rareGlyphs(['값 하나씩'])).includes('값'));
+});
+
+test('한도를 넘으면 글자가 가장 많이 걸린 조각부터 뺀다. 넣을 것이 없으면 빈 글', async () => {
+  const asked: number[] = [];
+  const fake = (size: number) => async (cps: number[]) => { asked.push(cps.length); return 'x'.repeat(cps.length * size); };
+  assert.equal((await overFont(['값 하나씩 최소 입력'], fake(100))).length, 600);
+  assert.equal((await overFont(['값 하나씩 최소 입력'], fake(OVER_FONT_MAX / 2))).length, OVER_FONT_MAX);
+  assert.deepEqual(asked, [6, 6, 2]);
+  assert.equal(await overFont(['값 하나씩 최소 입력'], fake(OVER_FONT_MAX + 1)), '');
+  assert.equal(await overFont(['입시정보'], fake(1)), '');
+});

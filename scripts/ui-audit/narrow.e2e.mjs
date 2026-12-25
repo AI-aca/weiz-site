@@ -213,7 +213,9 @@ test('폭 180 · 200: 센터 첫 화면 소식지 카드의 사진 위에 제목
       const li = document.querySelector('#notice .crow > li');
       li.innerHTML = html;
       const month = li.querySelector('.pcard__over-title');
-      month.textContent = month.textContent.replace(/^\[가짜\] /, ''); // 관리자 화면이 만드는 소식지 제목 꼴("2027년 5월 소식지")로
+      const full = month.dataset.full ?? month.textContent; // 좁은 목록에서 이미 말줄임했으면 줄이기 전 글(card-over-fit.ts)
+      delete month.dataset.full;
+      month.textContent = full.replace(/^\[가짜\] /, ''); // 관리자 화면이 만드는 소식지 제목 꼴("2027년 5월 소식지")로
       const [a, b, kind] = [month, li.querySelector('.pcard__media'), li.querySelector('.pcard__over-kind')].map((el) => el.getBoundingClientRect());
       return { text: month.textContent, inside: month.checkVisibility() && a.height > 0 && month.scrollHeight <= month.clientHeight + 1 && a.top >= kind.bottom && a.bottom <= b.bottom && a.right <= b.right + 6 };
     }, card);

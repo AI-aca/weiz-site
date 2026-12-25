@@ -13,6 +13,7 @@
  */
 import PostCard from './PostCard.astro';
 import PostModal from './PostModal.astro';
+import OverFonts from './OverFonts.astro';
 import { NOTICE_KINDS, listPath, noticeKind, postHref } from '../../lib/posts';
 import { builtBareEvents, builtCards, builtPhotoOrderFor } from '../../lib/posts-build';
 import './card-event.css';
@@ -124,6 +125,7 @@ const findId = `plist-find-${scope.type}`;
     <a href={base} class="plist__found-clear" data-find-clear>{FIND_TEXT.clear}</a>
   </p>
   <p class="plist__found-note" data-find-note hidden>{FIND_TEXT.partial}</p>
+  <OverFonts posts={first.map((c) => c.post)} />
   <ul class="plist__list" aria-label={label} data-list>
     {
       first.map(({ post, event }, i) => (
@@ -144,7 +146,7 @@ const findId = `plist-find-${scope.type}`;
   import { NOTICE_KIND_EVENTS, inNoticeKind, normalizeNoticeKind, noticeKind } from '../../lib/posts';
   import { bareEventPost, mergeBareEvents, type BareCard, type EventCard } from '../../lib/event-cards';
   import type { PostEvent } from '../../lib/post-event';
-  import { fillCard, readBuilt, swapCards } from './client';
+  import { fillCard, readBuilt, swapCards, watchOver } from './client';
   import { judgeCards } from './card-event';
   import { PAGE_SIZE } from './page-size';
   import type { PostSummary } from '../../lib/posts';
@@ -307,6 +309,7 @@ const findId = `plist-find-${scope.type}`;
     keepCategory();
     // 설명회 안내 글 카드: 빌드 때 상태를 지금 시각으로 다시 판정(빌드 뒤 마감 · 지남)
     judgeCards(list);
+    watchOver(list);
     const render = (rows: EventCard[], first: boolean) =>
       rows.map(({ post, event }, i) => fillCard(root, post, built, first && i === 0, Boolean(scope.withHub), event));
 

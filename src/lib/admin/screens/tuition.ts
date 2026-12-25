@@ -9,7 +9,7 @@ import { hideScope, onUnmount, showScope, type AdminContext } from '../boot';
 import { clear, emptyBox, errorRow, formatDate, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 import { EDITED_LABEL } from '../review-ui';
-import { COURSE_MAX, MAX_ROWS, TUITION_TEXT as T, changeText, loadTuition, rowProblems, sameValue, saveTuition, tidyCourse, tidyFee, type FeeRow, type TuitionSaved, type TuitionValue } from '../tuition-edit';
+import { MAX_ROWS, TUITION_TEXT as T, changeText, loadTuition, rowProblems, sameValue, saveTuition, tidyCourse, tidyFee, type FeeRow, type TuitionSaved, type TuitionValue } from '../tuition-edit';
 import { feeTable, openTuitionPreview } from '../tuition-preview';
 
 export async function tuitionScreen(body: HTMLElement, ctx: AdminContext): Promise<void> {
@@ -57,6 +57,7 @@ export async function tuitionScreen(body: HTMLElement, ctx: AdminContext): Promi
           action: T.revertDo,
           opener: revert,
           run: () => saveTuition(ctx.supabase, centerId as string, saved, prev),
+          failed: (problem) => toast(problem, 'error'),
           done: () => void reload(T.reverted),
         }),
       );
@@ -73,7 +74,7 @@ export async function tuitionScreen(body: HTMLElement, ctx: AdminContext): Promi
     }
     const edited = saved?.prev_rows ? ` · ${EDITED_LABEL} ${formatDateTime(saved.updated_at)}` : '';
     body.append(
-      h('p', { class: 'adm-count', 'data-tuition-count': '' }, `${now.rows.length}줄 · ${now.asOf ? `${T.asOf} ${formatDate(now.asOf)}` : T.noDate}${edited}`),
+      h('p', { class: 'adm-count', 'data-tuition-count': '' }, `${now.rows.length}건 · ${now.asOf ? `${T.asOf} ${formatDate(now.asOf)}` : T.noDate}${edited}`),
       feeTable(now.rows, `${center} 교습비`),
     );
   }
@@ -153,8 +154,8 @@ export async function tuitionScreen(body: HTMLElement, ctx: AdminContext): Promi
           return h(
             'li',
             { class: 'adm-fee-row', 'data-fee-row': String(i + 1) },
-            field(0, '과정 이름', 'course', { maxlength: COURSE_MAX, 'data-fee-course': '' }),
-            field(1, '금액', 'fee', { maxlength: 24, 'data-fee-amount': '' }),
+            field(0, '과정 이름', 'course', { 'data-fee-course': '' }),
+            field(1, '금액', 'fee', { 'data-fee-amount': '' }),
             h(
               'div',
               { class: 'adm-fact-row__tools', role: 'group', 'aria-label': `${i + 1}번째 줄 순서 · 빼기` },
@@ -237,6 +238,7 @@ export async function tuitionScreen(body: HTMLElement, ctx: AdminContext): Promi
         action: T.save,
         opener: next,
         run: () => saveTuition(ctx.supabase, centerId as string, saved, kept),
+        failed: (problem) => (el.isConnected ? fail(problem) : toast(problem, 'error')),
         done: () => {
           stop();
           void reload(T.saved);

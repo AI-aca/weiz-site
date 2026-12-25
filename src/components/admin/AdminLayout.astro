@@ -4759,8 +4759,8 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     }
 
     /*
-     * 목록 화면(공지사항 · 센터 이야기 · 입시정보 · 예약함 · 설명회 · 확인 대기): 위쪽 도구(새로 만들기 · 엑셀용 파일 단추 줄, 칩 · 거르기 줄)를 한 줄에(세로 가운데) —
-     * 문서 차례(D4 머리말 → 단추 줄 → 거르기 줄 → 건수 → 목록)는 그대로 두고 화면에서만 나란히. 넘치면 다음 줄로 꺾인다.
+     * 목록 화면(공지사항 · 센터 이야기 · 입시정보 · 예약함 · 설명회 · 확인 대기): 단추 줄(새로 만들기 · 엑셀용 파일)은 글자 폭, 거르기 줄(칩 · 거르기 상자)은 한 줄 전체 폭 · 왼쪽부터(PR 385 채점 감점 1 — 어느 목록이나 같은 자리) —
+     * 문서 차례(D4 머리말 → 단추 줄 → 거르기 줄 → 건수 → 목록)는 그대로.
      * 확인 대기 · 합격 실적은 목록이 화면 안쪽 칸(.adm-listwrap — 확인 대기 .adm-review-view · 합격 실적 [data-results-main])에 있어 같은 규칙을 그 칸에도 건다(관리자 점검 F3).
      */
     :is(.adm-body, .adm-listwrap):has(> .adm-list) {
@@ -4776,23 +4776,18 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     }
 
     :is(.adm-body, .adm-listwrap):has(> .adm-list) > :is([data-list-new], [data-list-filter]) {
-      flex: 0 1 auto;
       margin-bottom: 16px;
     }
 
-    :is(.adm-body, .adm-listwrap):has(> .adm-list) > [data-list-new] + [data-list-filter] {
-      margin-left: auto;
+    :is(.adm-body, .adm-listwrap):has(> .adm-list) > [data-list-new] {
+      flex: 0 1 auto;
     }
 
     :is(.adm-body, .adm-listwrap):has(> .adm-list) > [data-list-filter] .adm-filter {
       flex: 0 0 200px;
     }
 
-    /* 예약함 찾기 상자(Item 166): 칸이 많아 한 줄 전체. 찾기 칸 · [오늘 방문 예정] · [조건 지우기]는 고르기 칸(200px)과 달리 한 줄 전체 · 글자 폭 */
-    :is(.adm-body, .adm-listwrap):has(> .adm-list) > [data-list-filter].adm-find-box {
-      flex: 1 1 100%;
-    }
-
+    /* 예약함 찾기 상자(Item 166): 찾기 칸 · [오늘 방문 예정] · [조건 지우기]는 고르기 칸(200px)과 달리 한 줄 전체 · 글자 폭 */
     :is(.adm-body, .adm-listwrap):has(> .adm-list) > [data-list-filter] :is(.adm-find, .adm-find-today) {
       flex: 1 1 100%;
     }

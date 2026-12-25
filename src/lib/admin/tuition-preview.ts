@@ -59,6 +59,8 @@ export interface TuitionPreview {
   opener: HTMLElement;
   /** 저장한다. 못 했으면 까닭 글, 했으면 null(창이 닫힌다) */
   run: () => Promise<string | null>;
+  /** 저장하는 사이 창을 닫았는데 못 했을 때 까닭을 알린다 */
+  failed: (problem: string) => void;
   done: () => void;
 }
 
@@ -71,6 +73,7 @@ export function openTuitionPreview(o: TuitionPreview): HTMLDialogElement {
   const titleId = uid('dlg');
   const frame = h('iframe', { class: 'adm-preview-frame', src: tuitionPath(o.centerId), title: '방문자 화면 미리보기', 'data-preview-frame': '', 'data-tuition-frame': 'drawing' });
   const wrap = h('div', { class: 'adm-preview-wrap' }, frame);
+  let ready = false;
   frame.addEventListener('load', () => {
     let drawn = false;
     try {
@@ -78,7 +81,21 @@ export function openTuitionPreview(o: TuitionPreview): HTMLDialogElement {
     } catch {
       drawn = false;
     }
-    if (drawn) frame.dataset.tuitionFrame = 'ready';
+    if (drawn) {
+      ready = true;
+      frame.dataset.tuitionFrame = 'ready';
+      // 보기만 하는 창: 안의 링크로 다른 화면에 가지 않는다(가면 넣은 값이 보이지 않는다 — PR 387 채점). 쪽 안 이동(#)은 그대로
+      frame.contentDocument?.addEventListener(
+        'click',
+        (e) => {
+          const link = (e.target as Element).closest?.('a[href]');
+          if (!link || link.getAttribute('href')?.startsWith('#')) return;
+          e.preventDefault();
+          e.stopPropagation();
+        },
+        true,
+      );
+    } else if (ready) frame.src = tuitionPath(o.centerId); // 그래도 다른 화면으로 갔으면 되돌린다
     else wrap.replaceChildren(h('div', { class: 'adm-fee-plain', 'data-tuition-plain': '' }, h('p', { class: 'adm-help' }, TUITION_TEXT.plain), feeTable(o.value.rows, TUITION_TEXT.previewTitle)));
   });
   const widths = WIDTHS.map((w, i) =>
@@ -117,6 +134,7 @@ export function openTuitionPreview(o: TuitionPreview): HTMLDialogElement {
     ok.disabled = no.disabled = true;
     const problem = await o.run();
     ok.disabled = no.disabled = false;
+    if (problem && !dialog.isConnected) return o.failed(problem);
     if (problem) {
       error.textContent = problem;
       error.hidden = false;

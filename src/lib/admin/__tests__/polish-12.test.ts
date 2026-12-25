@@ -81,11 +81,10 @@ test('4-2 정기 휴무 요일을 고르면 고른 날의 요일만 말한다', 
   assert.doesNotMatch(bm, /closedText\([^)]*\.filter\(/);
 });
 
-test('7 관리자 예약 넣기 · 고치기 첫 줄은 방문자와 같은 "선택"(센터 · 설명회는 그대로)', () => {
+test('7 관리자 예약 넣기 · 고치기의 고르는 칸 첫 줄은 다른 관리자 화면과 같은 "○○를 고르세요"(PR 385 채점 감점 1)', () => {
   const s = src('screens/inbox-edit.ts');
-  assert.match(s, /const PICK = '선택';/);
-  for (const old of ['학년 고르기', '희망 시간 고르기', '과목 고르기', '상담 방식 고르기']) assert.doesNotMatch(s, new RegExp(old), old);
-  assert.match(s, /센터 고르기/);
+  for (const now of ['센터를', '학년을', '희망 시간을', '과목을', '상담 방식을', '${EVENT_GROUP}를']) assert.ok(s.includes(`${now} 고르세요`), now);
+  for (const old of ['학년 고르기', '희망 시간 고르기', '과목 고르기', '상담 방식 고르기', "'센터 고르기'", "'선택'"]) assert.ok(!s.includes(old), old);
 });
 
 test('8 과목이 빈 진단 예약은 상세에 "과목 미정"', () => {

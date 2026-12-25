@@ -632,7 +632,7 @@ export async function inquiryFindScenarios({ scenario, newPage, ref, base }) {
       await btn.waitFor();
       assert.equal(await btn.textContent(), '엑셀용 파일 내려받기');
       await page.locator('[data-filter-center]').selectOption('songdo');
-      const shown = Number((await page.locator('[data-results-count]').textContent()).match(/^(\d+)줄/)[1]);
+      const shown = Number((await page.locator('[data-results-count]').textContent()).match(/^(\d+)건/)[1]);
       await checkScreen(page, `합격 실적 내려받기 단추 총괄 ${width}`, width);
       await shot(page, `results-owner-${width}`);
       await btn.click();

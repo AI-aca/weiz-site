@@ -307,7 +307,7 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
       const dlg = page.locator('dialog[open][data-create-dialog]');
       await dlg.getByLabel('상담', { exact: true }).check();
       const time = dlg.getByLabel('희망 시간');
-      /** 보이고 고를 수 있는 희망 시간(첫 줄 "선택" 빼고) */
+      /** 보이고 고를 수 있는 희망 시간(첫 줄 "희망 시간을 고르세요" 빼고) */
       const offered = () => time.evaluate((s) => [...s.options].filter((o) => o.value && !o.disabled && !o.hidden).map((o) => o.value));
       const ALL = ['평일 14:00–16:00', '평일 16:00–18:00', '평일 18:00–20:00', '토요일 오전', '토요일 오후'];
       assert.deepEqual(await offered(), ALL, '날짜를 고르기 전에는 모두');
@@ -415,7 +415,7 @@ export async function inquiryEditScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-create-open]').click();
     const dlg = page.locator('dialog[open][data-create-dialog]');
     await dlg.waitFor();
-    assert.deepEqual(await dlg.getByLabel('센터').locator('option').allTextContents(), ['센터 고르기', '송도센터', '청라센터']);
+    assert.deepEqual(await dlg.getByLabel('센터').locator('option').allTextContents(), ['센터를 고르세요', '송도센터', '청라센터']);
   });
 
   // 화면 통일 점검 1219 가5: [새 예약 직접 넣기] · [예약 내용 고치기]의 칸 이름 차례 = 방문자 /reserve/ 칸 이름 차례(종류마다, 같은 미리보기 빌드에서 읽음)
