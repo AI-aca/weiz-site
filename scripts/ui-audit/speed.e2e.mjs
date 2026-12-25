@@ -122,7 +122,7 @@ for (const [url, limit] of Object.entries(LIMITS)) {
     const big = pics.filter((p) => p.file > p.drawn * VIEW.scale * OVER_MAX).map((p) => `${p.src} ${p.file}px → ${Math.round(p.drawn)}px 칸(${(p.file / p.drawn / VIEW.scale).toFixed(1)}배)`);
     assert.deepEqual({ early, big }, { early: [], big: [] }, `${url}: early = 화면 밖인데 바로 받는 그림(loading="lazy" 를 붙이세요), big = 그려지는 폭의 ${OVER_MAX}배를 넘는 그림`);
 
-    for (const k of ['code', 'font']) assert.ok(first[k] <= limit[k], `${url}: 처음 받는 ${k === 'code' ? 'HTML · CSS · JS' : '글꼴'} ${first[k].toFixed(1)}KB > 상한 ${limit[k]}KB`);
+    for (const k of ['code', 'font']) assert.ok(first[k] <= limit[k], `${url}: 처음 받는 ${k === 'code' ? 'HTML · CSS · JS' : '글꼴'} ${first[k].toFixed(1)}KB > 상한 ${limit[k]}KB — ${[...got[k]].map(([u, n]) => `${u.split('/').pop() || 'html'} ${(n / 1024).toFixed(1)}`).join(' · ')}`);
     await context.close();
   });
 }

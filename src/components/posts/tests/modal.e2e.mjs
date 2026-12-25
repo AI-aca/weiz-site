@@ -479,6 +479,24 @@ test('창 조각은 카드가 가까워지면 누르기 전에 받는다 — 첫
   }
 });
 
+test('창 조각: 화면이 그대로인데 브라우저가 스스로 보낸 굴림 · 포인터 이벤트로는 받지 않는다(카드가 첫 화면에 있는 목록의 처음 받는 양) — 360', async () => {
+  const CHUNK = /\/_astro\/(p\/)?modal\.[\w-]+\.js$/;
+  const asked = [];
+  const { page, errors, context } = await open('/admission/', 360, { beforeGoto: (c) => c.on('request', (r) => CHUNK.test(r.url()) && asked.push(r.url())) });
+  await page.waitForLoadState('load');
+  await page.evaluate(() => {
+    dispatchEvent(new Event('scroll'));
+    document.body.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, movementX: 0, movementY: 0 }));
+  });
+  await page.waitForTimeout(3000);
+  assert.deepEqual(asked, [], '움직이지 않았으면 받지 않음');
+  // 정말 굴리면 받는다
+  await page.mouse.wheel(0, 200);
+  await until(() => asked.length > 0, '굴리면 창 조각을 받음');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('바로 보기 창: 이전 · 다음 글(휴대폰 위 단추 · 컴퓨터 양옆 화살표 · 키보드 ← →), 주소는 바꿔 끼워 뒤로 한 번이면 목록', async () => {
   for (const width of [360, 1280]) {
     const { page, errors, context } = await open('/songdo/notices/', width);
