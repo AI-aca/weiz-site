@@ -725,16 +725,17 @@ test('사진 위에 제목 얹지 않기를 켠 글: 주제 · 작은 줄 · 덮
     }
   }
   // 찾기로 나온 카드(찾기 파일의 줄)
-  const row = (await (await fetch(`${BASE}/post-find/hub-admission.json`)).json()).find((r) => r.id === 316);
-  assert.equal(row.cover_plain, true, '찾기 파일에 켠 표시가 없음');
   const { page, context } = await open('/admission/', 360, { data: FAKE_TABLES });
+  // 앞의 화면들이 오래 걸려 시험 쪽 연결이 끊겨 있을 수 있다 — 브라우저 안에서 받는다
+  const text = (p) => page.evaluate(async (u) => (await fetch(u)).text(), p);
+  const [rows, html] = [JSON.parse(await text('/post-find/hub-admission.json')), await text('/admission/')];
+  assert.equal(rows.find((r) => r.id === 316).cover_plain, true, '찾기 파일에 켠 표시가 없음');
   await settle(page);
   await search(page, '사진 있음');
   const found = await overOf(page.locator('main [data-list] > li', { hasText: '입시정보 사진 있음' }).first());
   assert.deepEqual([found.veil, found.text, found.kind], [false, false, '일반'], '찾기 카드');
   await context.close();
   // 빌드한 HTML(자바스크립트 없이)
-  const html = await (await fetch(`${BASE}/admission/`)).text();
   const li = html.split('<li').find((s) => s.includes('입시정보 사진 있음') && s.includes('pcard__over'));
   assert.ok(li, '시험 전제: 빌드한 입시정보 목록에 316 카드');
   assert.ok(li.includes('data-plain') && !li.includes('pcard__over-title'), '빌드한 카드에 사진 위 제목이 남음');
