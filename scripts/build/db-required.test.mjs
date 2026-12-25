@@ -9,23 +9,28 @@ import config from '../../astro.config.mjs';
 const REST = 'https://fake-ref.supabase.co/rest/v1';
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
 
-/** 빌드 한 번: 요청들을 보낸 뒤 끝낸다. 돌려주는 값 = 막은 까닭(막지 않으면 null) · 알림 */
+/** 빌드 한 번: 요청들을 차례로 보낸 뒤 끝낸다. 요청 = [주소, 답, 다시 물은 번호(postgrest-js 의 X-Retry-Count)]. 돌려주는 값 = 막은 까닭(막지 않으면 null) · 알림 */
 async function build(site, answers) {
   const step = config.integrations.flat().find((x) => x.name === 'weiz-db-required');
   assert.ok(step, 'DB 조회 실패를 보는 빌드 단계가 없음 — 글이 0건인 사이트가 그대로 배포된다');
   const real = globalThis.fetch;
   const warned = [];
   let stopped = null;
+  let now;
   try {
-    globalThis.fetch = async (url) => {
-      const a = answers.find(([u]) => String(url).endsWith(u))[1];
+    globalThis.fetch = async () => {
+      const a = now;
       if (a instanceof Error) throw a;
+      if (a instanceof Response) return a;
       return Array.isArray(a) ? json(a) : json({ message: '[가짜]' }, a);
     };
     const stub = globalThis.fetch;
     step.hooks['astro:config:done']({ config: { site } });
     step.hooks['astro:build:start']({});
-    for (const [u] of answers) await globalThis.fetch(u.startsWith('http') ? u : `${REST}/${u}`).then((r) => r.text(), () => {});
+    for (const [u, a, nth] of answers) {
+      now = a;
+      await globalThis.fetch(u.startsWith('http') ? u : `${REST}/${u}`, nth ? { headers: { 'X-Retry-Count': String(nth) } } : undefined).then((r) => r.text()).catch(() => {});
+    }
     try {
       step.hooks['astro:build:done']({ logger: { warn: (m) => warned.push(m), info() {} } });
     } catch (e) {
@@ -65,8 +70,47 @@ test('테스트 주소 · 주소 없음은 알림만', async () => {
   }
 });
 
-test('없는 칸(400)이라 칸을 줄여 다시 읽은 표 · DB 가 아닌 요청은 세지 않는다. 다른 표가 되었다고 500 을 잊지도 않는다', async () => {
-  assert.equal((await build(SITE, [['events?select=a,b', 400], ['events?select=a', []]])).stopped, null);
+const LIST = 'posts?select=id,title,body&status=eq.published&limit=5000';
+const TITLES = ['posts?select=event_id,title&status=eq.published&type=eq.notice', []];
+
+test('글 목록이 400 · 404 로 실패하면 뒤에 다른 posts 조회가 되어도 막는다(글 0건 사이트)', async () => {
+  for (const status of [400, 404]) {
+    const { stopped } = await build(SITE, [OK[0], [LIST, status], TITLES]);
+    assert.match(stopped ?? '(막지 않음)', new RegExp(`posts\\(${status}\\)`));
+  }
+});
+
+test('실적 · 센터 · 일정도 하나라도 실패하면 막는다: 같은 표의 다른 조건 · 칸을 줄인 다른 표 · 같은 주소를 따로 물은 것이 되어도', async () => {
+  for (const [bad, good, said] of [
+    [['result_entries?select=id,school', 400], ['result_entries?select=id', []], /result_entries\(400\)/],
+    [['centers?select=id,name', 404], ['centers?select=id', [{ id: 'songdo' }]], /centers\(404\)/],
+    [['events?select=id,target_grades&is_visible=eq.true', 400], ['events?select=id&is_visible=eq.true&limit=1', []], /events\(400\)/],
+    [['events?select=id&is_visible=eq.true', 400], ['events?select=title&is_visible=eq.true', []], /events\(400\)/],
+    [[LIST, 400], [LIST, []], /posts\(400\)/],
+  ]) {
+    assert.match((await build(SITE, [bad, good])).stopped ?? '(막지 않음)', said, `${bad[0]} → ${good[0]}`);
+  }
+});
+
+test('답을 받다가 끊겨도 막는다', async () => {
+  const cut = new Response(new ReadableStream({ start: (c) => c.error(new Error('끊김')) }));
+  assert.match((await build(SITE, [OK[0], [LIST, cut]])).stopped ?? '(막지 않음)', /posts\(응답 없음\)/);
+});
+
+test('통신 도구가 스스로 다시 물어 받은 것은 세지 않는다. 끝까지 안 되면 막는다', async () => {
+  const down = new Error('ECONNRESET');
+  assert.equal((await build(SITE, [[LIST, down], [LIST, 503, 1], [LIST, [], 2]])).stopped, null);
+  assert.match((await build(SITE, [[LIST, 503], [LIST, 503, 1], [LIST, 503, 2], [LIST, 503, 3], TITLES])).stopped ?? '(막지 않음)', /posts\(503\)/);
+});
+
+test('테스트 주소는 글 목록이 400 이어도 알림만', async () => {
+  const r = await build('https://weiz.pages.dev', [OK[0], [LIST, 400], TITLES]);
+  assert.equal(r.stopped, null);
+  assert.match(r.warned.join(), /posts\(400\)/);
+});
+
+test('없는 칸(400)이라 칸만 줄여 다시 읽은 일정 · DB 가 아닌 요청은 세지 않는다. 다른 표가 되었다고 500 을 잊지도 않는다', async () => {
+  assert.equal((await build(SITE, [['events?select=a,b&is_visible=eq.true', 400], ['events?select=a&is_visible=eq.true', []]])).stopped, null);
   assert.equal((await build(SITE, [['https://img.example.com/a.jpg', 404], ...OK])).stopped, null);
   assert.match((await build(SITE, [['posts?select=a', 500], ['posts?select=b', []], ...OK])).stopped ?? '(막지 않음)', /posts\(500\)/);
 });
