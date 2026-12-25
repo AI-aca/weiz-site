@@ -338,6 +338,17 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await page.locator('[data-mf-pdf-left]').count(), 0);
   });
 
+  await scenario('재작업391 (다) 360px 이 기기에서 열지 못하는 PDF: 얼굴이 없다고 치지 않고 보내기 전에 묻는다', async () => {
+    const page = await newPage(360);
+    const log = await open(page, { from: 'notice' });
+    await put(page, [{ name: '깨짐.pdf', mimeType: 'application/pdf', buffer: Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(300, 32)]) }]);
+    await toKind(page);
+    await page.locator('[data-pdf-face-ask], [data-mf-stage="kind"]').first().waitFor({ timeout: 60_000 });
+    assert.equal(calls(log).length, 0, '확인을 받지 않고 보냄');
+    assert.match(await page.locator('[data-pdf-face-ask]').innerText(), /열지 못해 사람 얼굴이 있는지 보지 못했습니다/);
+    assert.equal(await page.locator('[data-pdf-face-answer="drop"]').count(), 0);
+  });
+
   await scenario('재작업391 (다) 1280px 얼굴 찾기를 쓸 수 없는 기기에서 [확인하지 못한 쪽만 빼고 보내기]: 그 쪽을 빼고 보내고 말한다', async () => {
     const page = await newPage(1280);
     const log = await open(page, { from: 'notice' });

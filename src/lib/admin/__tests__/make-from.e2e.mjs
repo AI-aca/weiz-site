@@ -27,7 +27,7 @@ import { MANAGER, OWNER, ROOT, checkScreen, mock, startPreview, supabaseRef } fr
 import { photo } from './fixtures.mjs';
 import { FACE_MARK, confirmMask, fakeFaces, waitMask } from './photo-mask.e2e.mjs';
 import { MF_TEXT } from '../make-from-read.ts';
-import { docxWithPics } from './doc-image-fixtures.ts';
+import { docxWithPics, pdfWithText } from './doc-image-fixtures.ts';
 import sharp from 'sharp';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
 import { HWP_ERROR_TEXT, HWP_WARNING_TEXT } from '../hwp-extract.ts';
@@ -228,7 +228,8 @@ const HWPX_GRID = Buffer.from(
 /** 암호 걸린 .hwp(FileHeader 속성 bit1) */
 const HWP_LOCKED = Buffer.from(hwp([para(0, ['[가짜] 잠긴 문서'])], { props: 1 | 2 }));
 
-const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n%[가짜]\n'), Buffer.alloc(300, 32)]);
+/** 열리는 빈 쪽 하나(글자 · 그림 없음 — 이 기기에서 글자를 뽑지 못하는 PDF). 열리지 않는 파일이면 보내기 전에 얼굴 확인을 묻는다 */
+const PDF = Buffer.from(pdfWithText([[]]));
 
 async function shot(page, name) {
   await page.evaluate(() => {
