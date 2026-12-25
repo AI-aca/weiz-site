@@ -106,7 +106,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
   const centerSelect = h(
     'select',
     { id: centerId, class: 'adm-input', 'data-queue-center': '' },
-    h('option', { value: '' }, '전체 센터'),
+    h('option', { value: '' }, '전체'),
     ctx.centers.map((c) => h('option', { value: c.id }, centerLabel(c))),
   );
   centerSelect.value = filters.center;

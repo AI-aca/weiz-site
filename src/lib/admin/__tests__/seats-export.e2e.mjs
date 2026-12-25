@@ -297,7 +297,7 @@ export async function seatsExportScenarios({ scenario, newPage, ref, base }) {
     const btn = page.locator('[data-results-csv]');
     await btn.waitFor();
     await page.locator('[data-filter-center]').selectOption('songdo');
-    const shown = Number((await page.locator('[data-results-count]').textContent()).match(/^(\d+)줄/)[1]);
+    const shown = Number((await page.locator('[data-results-count]').textContent()).match(/^(\d+)건/)[1]);
     await btn.click();
     await page.locator('[data-admin-toast]', { hasText: `${shown}건을 내려받았습니다.` }).waitFor();
     assert.ok(seen[0].endsWith(NOTICE), seen[0]);

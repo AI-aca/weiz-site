@@ -37,12 +37,41 @@ test('읽기: 방문자는 보이는 센터의 지금 값만, 바로 앞 판은 
   await db.exec(`update public.centers set is_visible = false where id = 'songdo'`);
   assert.equal((await as(db, 'visitor', `select center_id from center_tuition where center_id = 'songdo'`)).n, 0);
   assert.equal((await as(db, 'outsider', `select center_id from center_tuition where center_id = 'songdo'`)).n, 0);
-  assert.equal((await as(db, 'managerA', `select prev_rows from center_tuition where center_id = 'songdo'`)).n, 1);
-  assert.equal((await as(db, 'owner', `select prev_rows from center_tuition where center_id = 'songdo'`)).n, 1);
+  assert.equal((await as(db, 'managerA', `select rows from center_tuition where center_id = 'songdo'`)).n, 1);
+  assert.equal((await as(db, 'owner', `select rows from center_tuition where center_id = 'songdo'`)).n, 1);
   await db.exec(`update public.centers set is_visible = true where id = 'songdo'`);
 });
 
-test('쓰기: 총괄만 넣고 고친다. 아무도 못 지우고, 바로 앞 판 · 시각 · 센터는 직접 못 적는다', async () => {
+test('바로 앞 판 · 고친 시각은 그 센터를 관리하는 사람만 읽는다 — 승인 전 · 비활성 계정과 방문자는 지금 공개 값만(PR 387 채점)', async () => {
+  await db.exec('begin');
+  await db.exec(`update public.center_tuition set rows = ${json(ROW)} where center_id in ('songdo', 'cheongna')`);
+  await db.exec('commit');
+  try {
+    for (const actor of ['outsider', 'disabled', 'managerA', 'managerAB', 'owner']) {
+      assert.equal((await as(db, actor, 'select center_id, as_of, rows from center_tuition')).n, 4, `${actor} 지금 값`);
+      for (const col of ['prev_rows', 'prev_as_of', 'updated_at', '*']) assert.equal((await as(db, actor, `select ${col} from center_tuition`)).error, '42501', `${actor} ${col}`);
+    }
+    const seen = async (actor, center) => (await as(db, actor, `select 1 from center_tuition_private('${center}') where prev_rows is not null and updated_at is not null`)).n;
+    assert.equal((await as(db, 'visitor', `select * from center_tuition_private('songdo')`)).error, '42501');
+    for (const [actor, songdo, cheongna] of [['outsider', 0, 0], ['disabled', 0, 0], ['managerA', 1, 0], ['managerAB', 1, 1], ['owner', 1, 1]]) {
+      assert.deepEqual([await seen(actor, 'songdo'), await seen(actor, 'cheongna')], [songdo, cheongna], actor);
+    }
+  } finally {
+    for (const id of ['songdo', 'cheongna']) await db.exec(`delete from public.center_tuition where center_id = '${id}'`);
+    await db.exec(SQL);
+  }
+});
+
+test('읽은 고친 시각이 지금 것과 다르면 덮어쓰지 않는다(PT409). 같으면 되고, 새 시각은 트리거가 적는다', async () => {
+  const at = (await db.query(`select updated_at::text as at from public.center_tuition where center_id = 'songdo'`)).rows[0].at;
+  const update = (t) => `update center_tuition set rows = ${json(ROW)}, updated_at = '${t}' where center_id = 'songdo'`;
+  assert.equal((await as(db, 'owner', update('2020-01-01T00:00:00Z'))).error, 'PT409');
+  assert.equal((await as(db, 'owner', update(at))).n, 1);
+  const [now] = await ownerRun([update(at)], `select updated_at > '${at}'::timestamptz as later from public.center_tuition where center_id = 'songdo'`);
+  assert.equal(now.later, true);
+});
+
+test('쓰기: 총괄만 넣고 고친다. 아무도 못 지우고, 바로 앞 판 · 센터는 직접 못 적는다', async () => {
   const update = `update center_tuition set rows = ${json(ROW)} where center_id = 'songdo'`;
   const insert = `insert into center_tuition (center_id, rows) values ('sanbon', ${json(ROW)})`;
   assert.equal((await as(db, 'owner', update)).n, 1);
@@ -54,7 +83,7 @@ test('쓰기: 총괄만 넣고 고친다. 아무도 못 지우고, 바로 앞 �
   assert.equal((await as(db, 'visitor', update)).error, '42501');
   assert.equal((await as(db, 'visitor', insert)).error, '42501');
   for (const actor of ['visitor', 'managerA', 'owner']) assert.equal((await as(db, actor, `delete from center_tuition where center_id = 'songdo'`)).error, '42501', `${actor} 지우기`);
-  for (const set of [`prev_rows = ${json(ROW)}`, 'updated_at = now()', `center_id = 'sanbon'`]) assert.equal((await as(db, 'owner', `update center_tuition set ${set} where center_id = 'songdo'`)).error, '42501', set);
+  for (const set of [`prev_rows = ${json(ROW)}`, `center_id = 'sanbon'`]) assert.equal((await as(db, 'owner', `update center_tuition set ${set} where center_id = 'songdo'`)).error, '42501', set);
 });
 
 test('표 규칙에 어긋나면 거절한다', async () => {
@@ -99,7 +128,7 @@ test('고치면 앞 값이 바로 앞 판에 남고, 그 값으로 되돌리면 
   const old = DATA.cheongna.rows.map(([c, f]) => [c, f]);
   const next = [...old.slice(1), ['[가짜]새 과정', '200,000~220,000']];
   const change = `update center_tuition set rows = ${json(next)}, as_of = '2026-12-25' where center_id = 'cheongna'`;
-  const back = `update center_tuition set rows = prev_rows, as_of = prev_as_of where center_id = 'cheongna'`;
+  const back = `update center_tuition set rows = ${json(old)}, as_of = '2024-07-01' where center_id = 'cheongna'`;
   const look = `select as_of::text as as_of, rows, prev_as_of::text as prev_as_of, prev_rows from public.center_tuition where center_id = 'cheongna'`;
   assert.deepEqual(await ownerRun([change], look), [{ as_of: '2026-12-25', rows: next, prev_as_of: '2024-07-01', prev_rows: old }]);
   assert.deepEqual(await ownerRun([change, back], look), [{ as_of: '2024-07-01', rows: old, prev_as_of: '2026-12-25', prev_rows: next }]);

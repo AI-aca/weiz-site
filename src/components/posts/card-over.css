@@ -3,7 +3,8 @@
  * 원장님 확정 2026-12-25: 휴대폰 · PC 모두 사진 한가운데, 주제 = 사진 폭의 8.75%(휴대폰 28px · PC 34px, 24 ~ 38px) · 작은 한 줄 = 5%(16px · 19px). 종류 알약은 왼쪽 위 그대로.
  * 덮개는 원장님이 고르신 옅은 남색(--c-navy-from = 30,61,110) 12% → 70% 자리부터 55% 하나뿐이다(시안 1224e 오른쪽) — 글자를 또렷하게 하려고 덮개를 더 얹지 않는다.
  * 모자란 대비(4.5:1)는 글자 그림자로 채운다: 진한 번짐은 5px 안으로 좁혀 글자에서 떨어진 사진은 그대로 보인다. 흰 포스터가 대표 사진이어도 기준을 넘게 겹친다.
- * 주제는 두 줄까지(낱말 단위), 넘치면 말줄임. 작은 줄은 한 줄 — 넘치면 대상만 말줄임하고 날짜는 다 보인다.
+ * 주제는 두 줄까지(낱말 단위), 넘치면 말줄임. 작은 줄은 한 줄 — 넘치면 대상만 말줄임하고 날짜는 다 보인다. 말줄임은 card-over-fit.ts 가 글자로 넣는다(여기 것은 스크립트가 없을 때).
+ * 제목 글꼴은 드문 글자만 든 작은 글꼴(OverFonts.astro)을 먼저 쓴다 — 글자 하나로 큰 조각을 받지 않게.
  * 글자 묶음은 위 · 아래 같은 높이의 줄 사이에 둬 가운데에 서고, 사진이 낮아 알약과 닿을 때만 알약 아래로 내려간다.
  * .pcard 를 앞에 붙인 까닭은 card-event.css 머리말과 같다.
  */
@@ -23,8 +24,8 @@
 
 .pcard .pcard__over-kind {
   place-self: start;
-  margin: 6px 12px 2px;
-  padding: 2px 9px;
+  margin: 5px 12px 2px;
+  padding: 1px 9px;
   border-radius: var(--radius-pill);
   background: var(--c-gold);
   font-size: 11.5px;
@@ -41,10 +42,16 @@
   grid-row: 2;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
   min-width: 0;
   padding-inline: 12px;
   text-align: center;
+}
+
+/* 글꼴 미룸 동안(CenterNotices · PostList)은 기기 글꼴 하나로 — 두 글꼴이 한 제목에 섞여 보이지 않게 */
+.notice[data-font-hold] .pcard .pcard__over-title,
+html[data-font-hold] .plist__list > li:nth-child(n + 2) .pcard__over-title {
+  font-family: var(--f-display);
 }
 
 /* 넘친 글자를 자르는 칸이 그림자까지 네모나게 자르지 않게, 글자 자리는 그대로 두고 칸만 6px 넓힌다(제목 아래쪽은 넓히면 잘린 다음 줄이 보여 옆만) */
@@ -53,10 +60,10 @@
   overflow: hidden;
   margin-inline: -6px;
   padding-inline: 6px;
-  font-family: var(--f-display);
+  font-family: 'WEIZ Post Title', var(--f-display);
   font-size: clamp(24px, 8.75cqi, 38px);
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.18;
   letter-spacing: -0.3px;
   word-break: keep-all;
   overflow-wrap: anywhere;
@@ -113,10 +120,22 @@
 @container (min-width: 240px) {
   .pcard .pcard__over-kind {
     margin: 14px 16px 2px;
+    padding-block: 2px;
   }
 
   .pcard .pcard__over-text {
     padding-inline: 16px;
+  }
+}
+
+/* 사진이 낮은 카드(280px 미만 — 센터 첫 화면 넘김 줄)는 줄 사이를 좁혀 알약과 떨어지게 두고(PR 386 채점), 그 위는 시안 그대로 */
+@container (min-width: 280px) {
+  .pcard .pcard__over-text {
+    gap: 5px;
+  }
+
+  .pcard .pcard__over-title {
+    line-height: 1.25;
   }
 }
 

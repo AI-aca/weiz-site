@@ -13,9 +13,9 @@ SQL 파일은 GitHub 화면의 파일 오른쪽 위 [Copy raw file] 단추로 �
 
 | # | 할 일 | 맞으면 |
 |---|---|---|
-| 1 ★ | 원장님께 받을 것: 도메인 주소(D1) · 개인정보처리방침 시행일 · 샘플을 지워도 되는지 · 서버 함수를 다시 설치해도 되는지(3번) · AI 를 켤지 끈 채로 둘지(3-1번) | 다섯 다 답이 있다 |
+| 1 ★ | 원장님께 받을 것: 도메인 주소(D1) · 개인정보처리방침 시행일 · 샘플을 지워도 되는지 · AI 를 켤지 끈 채로 둘지(3-1번) · 글을 공개하면 사이트에 저절로 반영되게 할지(자동 반영, 18-1번) | 다섯 다 답이 있다 |
 | 2 | DB 상태 보기(읽기만): [applied-check.sql](https://github.com/AI-aca/weiz-site/blob/main/supabase/applied-check.sql) 실행 | 첫 줄이 "기록과 모두 같음". ★ 다름이 있으면 멈추고 그 줄부터 본다. 접근 규칙(묶음 AG)은 **2026-12-25 에 이미 넣었다** — 표의 "접근 규칙 AG" 줄이 6/6 이면 된다(따로 보려면 ㉮ 가 2줄) |
-| 3 ★ | 서버 함수 다시 설치(원장님 승인 뒤 총괄): `ai-extract` · `ai-write` · `whub-ingest` — main 의 새 판이 운영에는 아직 없다(PR 383). 명령 ㉯ | 명령 셋이 오류 없이 끝나고 ㉯ 의 목록에서 셋의 고친 시각이 방금이다. **설치만으로 AI 가 켜지지 않는다** |
+| 3 | 서버 함수 보기: `ai-extract` · `ai-write` · `whub-ingest` 는 **2026-12-25 13:31 에 이미 새 판을 설치했다**(PR 383). ㉯ 의 목록 명령으로 고친 시각만 본다 | 셋의 고친 시각이 2026-12-25 13:31 이거나 그 뒤다(목록이 세계 표준시면 04:31). ★ 그보다 옛것이거나 그 뒤 main 에서 함수 코드가 바뀌었으면 원장님 승인 뒤 총괄이 ㉯ 로 다시 설치한다. **설치만으로 AI 가 켜지지 않는다** |
 | 3-1 ★ | AI 스위치: 켤지, 끈 채로 둘지 원장님 답대로. 끈 채로 두어도 ㉴ 로 꺼짐을 확인한다 | 끈 채로: `enabled` 가 `false`(글 · 자료 읽기 · 그림 셋 다 멈춘다). 켤 때: 하루 숫자와 비밀 값까지 7-4 의 3번 줄대로 넣은 뒤 `true` |
 | 4 | 코드 PR 하나: `src/pages/privacy/index.astro` 의 `[시행일 — 확정 필요]` 를 원장님이 정한 날짜로 · 처리 위탁 표에서 쓰지 않는 호스팅 줄 빼기 | 검사 통과 뒤 main 에 합침. **시행일이 비어 있으면 11번 배포가 멈춘다** |
 | 5 | 센터 네 곳의 학원 등록번호가 DB 에 있는지: 테스트 주소의 `/privacy/` 또는 관리자 [센터 정보] | 빈 곳 없음. 비어 있으면 11번 배포가 멈춘다 |
@@ -36,7 +36,8 @@ SQL 파일은 GitHub 화면의 파일 오른쪽 위 [Copy raw file] 단추로 �
 | 15 ★ | 원장님이 새 주소를 보고 "이대로"라고 답함 | 여기까지는 지운 글을 되돌릴 수 있다. **아래 둘은 되돌릴 수 없다** |
 | 16 | 사진 파일 지우기: 6번을 다시 실행해 아직 나오는 경로는 빼고, CSV 의 경로를 Storage → `media` 에서 지운다 | 다시 실행한 목록에 없는 경로만 지웠다 |
 | 17 | 떠 둔 것 지우기(시험 예약의 이름 · 연락처가 들어 있다): ㉳ | 오류 없음 |
-| 18 | Lighthouse(7-1) · 실제 기기(7-2) · 검색 등록(4절) · 자동 반영(3절, 켜기로 했을 때) | 각 절의 통과 조건 |
+| 18 | Lighthouse(7-1) · 실제 기기(7-2) · 검색 등록(4절) | 각 절의 통과 조건 |
+| 18-1 ★ | 자동 반영 서버 함수 `rebuild-site` 설치 — **운영에 아직 없다.** 원장님이 켜기로 답했을 때만 3-1 의 표 차례대로(토큰 · 비밀 값 → 설치 → 시험 → `AUTO_DEPLOY` → 웹훅). 켜지 않으면 건너뛴다 — 그동안 새 글 · 고친 글은 ㉱ 의 배포를 다시 실행해야 글 주소 · 검색에 반영된다 | 3-1 의 6번이 202, 9번의 시험 글이 2~4분 뒤 열린다 |
 | 19 ★ | 저장소를 비공개로 바꾸기(7-4 의 5번 줄 — 먼저 호스팅 요금제를 본다) | 비공개로 바꾼 뒤에도 사이트가 열리고 배포가 된다 |
 
 ### 붙여넣을 명령
@@ -52,7 +53,7 @@ select enabled from public.ai_limits where id = 1;
 ```
 
 ```bash
-# ㉯ 서버 함수 다시 설치 — 최신 main 을 받은 폴더에서. <ref> 는 Supabase 프로젝트 번호. whub-ingest 만 --no-verify-jwt 를 붙인다(W-HUB 는 로그인 토큰이 없어 함수 안에서 서명을 본다)
+# ㉯ 서버 함수 — 고친 시각만 볼 때는 마지막 줄(functions list)만. 다시 설치할 때는 최신 main 을 받은 폴더에서. <ref> 는 Supabase 프로젝트 번호. whub-ingest 만 --no-verify-jwt 를 붙인다(W-HUB 는 로그인 토큰이 없어 함수 안에서 서명을 본다)
 npx --no-install supabase functions deploy ai-extract --remote=<ref> --use-api --yes
 npx --no-install supabase functions deploy ai-write --remote=<ref> --use-api --yes
 npx --no-install supabase functions deploy whub-ingest --no-verify-jwt --remote=<ref> --use-api --yes
@@ -244,7 +245,7 @@ curl -si https://여기에-도메인/ | grep -ci noindex
 
 코드(이 PR, 적용하지 않음): `supabase/functions/rebuild-site/index.ts`, 판단 규칙 `decide.ts`(시험 `decide.test.ts`, CI 에서 실행).
 
-- **2026-12-17 기준 `rebuild-site` 는 운영 Supabase 에 설치하지 않았다 — 정식 공개 때 아래 3-1 순서로 설치한다.** 같은 날 활동 로그(묶음 AL) 적용 뒤 `invite-admin` · `whub-ingest` 는 다시 설치했다. `rebuild-site` 도 수동 재빌드(MANUAL)를 활동 로그에 적는 판이므로(docs/07 "활동 로그"), 설치 전에는 `site.rebuild` 기록이 생기지 않는다.
+- **`rebuild-site` 는 운영 Supabase 에 아직 없다(2026-12-25) — 공개 날 원장님 확인 뒤 아래 3-1 순서로 설치한다(순서표 18-1번).** 같은 날 활동 로그(묶음 AL) 적용 뒤 `invite-admin` · `whub-ingest` 는 다시 설치했다. `rebuild-site` 도 수동 재빌드(MANUAL)를 활동 로그에 적는 판이므로(docs/07 "활동 로그"), 설치 전에는 `site.rebuild` 기록이 생기지 않는다.
 
 - 다시 빌드하는 변경: `posts` 에서 발행 상태였거나 지금 발행 상태인 것(공개·공개 글 수정·공개 취소·공개 글 삭제). 임시저장끼리의 변경은 건너뜀. `result_entries` 는 공개(`is_visible`) 줄이 걸린 변경만. `centers`·`events`·`result_settings` 는 변경마다(빌드 때 정적 페이지에 들어가는 표 — `supabase/functions/rebuild-site/decide.ts` STATIC_TABLES. 옛 `results` 표는 빌드가 더 읽지 않아 보지 않는다).
 - 중복 줄이기: 신호 뒤 60초 기다렸다가 빌드 시작(그 사이 변경을 한 번에), 같은 그룹은 진행 중 1개 + 대기 1개만(대기 중에 새 신호가 오면 대기 것이 바뀜). 글 10개를 연달아 고쳐도 빌드는 많아야 2번. 진행 중 배포는 끊지 않는다.
@@ -372,7 +373,7 @@ curl -si https://여기에-도메인/ | grep -ci noindex
 | # | 할 일 | 지금 상태 | 누가 · 언제 |
 |---|---|---|---|
 | 1 | 운영실 쪽 7일 지난 임시 사진 정리용 DB 함수 `supabase/media-referenced.sql`(묶음 MR) | **적용됨**(총괄 읽기 전용 조회 2026-12-18 00:25, docs/07) — 할 일 없음 | — |
-| 2 | 서버 함수 최신판 설치 | `ai-write` · `ai-extract` · `ai-image` 는 2026-12-17 16:51 에 설치한 기록이 마지막이다. 그 뒤 코드가 바뀌어 **`ai-extract` · `ai-write` · `whub-ingest` 를 다시 설치해야 한다**(PR 383, 2026-12-25). `ai-image` · `invite-admin` 도 2026-12-18~21 에 코드가 바뀌었는데 그 뒤 설치한 기록이 저장소에 없다(미확인) — ㉯ 의 목록에서 고친 시각을 보고 옛것이면 함께 설치한다(둘 다 `--no-verify-jwt` 없이) | **순서표 3번 ★** — 원장님 승인 뒤 총괄 |
+| 2 | 서버 함수 최신판 설치 | **`ai-extract` · `ai-write` · `whub-ingest` 는 2026-12-25 13:31 에 새 판을 설치했다**(PR 383). `rebuild-site` 는 운영에 없다(순서표 18-1번). `ai-image` · `invite-admin` 은 2026-12-18~21 에 코드가 바뀌었는데 그 뒤 설치한 기록이 저장소에 없다(미확인) — ㉯ 의 목록에서 고친 시각을 보고 옛것이면 함께 설치한다(둘 다 `--no-verify-jwt` 없이) | 순서표 3번 — 다시 설치할 때는 원장님 승인 뒤 총괄 |
 | 3 | (순서표 3-1번 ★) AI 기능을 켤 때(원장님 결정 뒤에만): 비밀 값 `AI_WRITE_MODE` · `AI_EXTRACT_MODE` · `AI_EXTRACT_FILES` · `AI_IMAGE_MODE` · (자료 받기) `WHUB_INGEST_MODE`, DB `ai_limits.enabled` 와 목적별 하루 숫자 | 꺼짐(2026-12-18 총괄 확인. 지금 값은 순서표 ㉴ 로 본다) | 원장님 승인 뒤 Supabase 프로젝트 관리자. 켜는 값 · 끄는 법은 docs/07 각 함수 절 |
 | 4 | 비공개 임시저장 시험 글 31건(16~18, 23~50) 정리 | 남아 있음 | 1-8 |
 | 4-1 | 관리자 계정 | 운영 `admins` 1줄(총괄 관리자 1명, 2026-12-18 00:25 총괄 읽기 전용 확인) — 지울 시험용 계정 없음 | 1-8 · 5절 |

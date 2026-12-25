@@ -5,6 +5,7 @@ import { cardLabel, formatPostDate, noticeKind, postHref, type PostSummary } fro
 import type { PostEvent } from '../../lib/post-event';
 import { applyCardEvent } from './card-event';
 import { cardOver } from './card-over';
+import { fullText, watchOver } from './card-over-fit';
 import { POSTS_PREPARING } from './empty';
 import { cardFlags, cardSummary } from './meta';
 import { imageSet, postDefaultImage } from '../../lib/images';
@@ -14,7 +15,8 @@ import { admissionTable, numericColumns, storyFace, tableCountText, type CardTab
 const cardSignature = (el: Element) =>
   JSON.stringify([
     el.querySelector('[data-slot="link"]')?.getAttribute('href') ?? '',
-    (el.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    // 사진 위 글자는 말줄임으로 줄이기 전 글로 견준다(card-over-fit.ts)
+    [...el.querySelectorAll('[data-full]')].reduce((s, x) => s.replace(x.textContent ?? '', () => fullText(x)), el.textContent ?? '').replace(/\s+/g, ' ').trim(),
     [...el.querySelectorAll('img')].filter((img) => !img.closest('[hidden]')).map((img) => img.getAttribute('src') ?? ''),
   ]);
 
@@ -135,6 +137,7 @@ function fillOver(li: HTMLElement, post: PostSummary, event: PostEvent | null, p
   setText(slot(box, 'over-day'), over.day);
   const line = slot(box, 'over-line');
   if (line) line.hidden = !over.grades && !over.who && !over.day;
+  watchOver(li);
 }
 
 /** 빌드 때 그린 카드의 작은 판(대표 이미지 src → [srcset, sizes], src/lib/cover-copies.ts) — 칸마다 처음 채울 때(빌드 카드가 아직 있을 때) 한 번 읽는다 */
@@ -228,6 +231,7 @@ export function fillCard(
 
 /** data-built="[1,2]" → 정적 페이지가 있는 글 번호(built.ts — 통합 메인 첫 화면은 이 조각만 받는다) */
 export { readBuilt } from './built';
+export { watchOver };
 
 /**
  * 글 카드 줄 구역(센터 이야기 · 센터 공지사항 · 통합 입시정보)의 빈 상태: 글이 0건이면 목록([data-list])과 "전체 보기 →"([data-more])를

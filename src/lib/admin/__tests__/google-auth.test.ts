@@ -63,7 +63,7 @@ test('Google 복귀 오류: 취소 · 가입 막힘 · 그 밖 — 영어 원문
   assert.equal(cancel, 'Google 로그인을 취소했습니다. 다시 하려면 아래 단추를 누르세요.');
   assert.equal(oauthErrorText('?error=access_denied&error_description=Signups+not+allowed+for+this+instance', ''), '이 Google 계정으로는 로그인할 수 없습니다. 총괄 관리자에게 문의하세요.');
   const other = oauthErrorText('', '#error=server_error&error_description=Unable+to+exchange+external+code');
-  assert.equal(other, 'Google 로그인을 마치지 못했습니다. 잠시 뒤 다시 해 보세요.');
+  assert.equal(other, 'Google 로그인을 마치지 못했습니다. 잠시 뒤 다시 시도하세요.');
   for (const t of [cancel, other]) assert.doesNotMatch(t ?? '', /denied|exchange|Unable/);
 });
 
