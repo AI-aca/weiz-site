@@ -1,0 +1,159 @@
+/*
+ * 글 카드(PostCard)의 대표 사진 위 글자(card-over.ts) — 글 목록(PostList) · 센터 메인 공지(CenterNotices) · 통합 메인 입시정보(AdmissionPosts)가 가져온다.
+ * 원장님 확정 2026-12-25: 휴대폰 · PC 모두 사진 한가운데, 주제 = 사진 폭의 8.75%(휴대폰 28px · PC 34px, 24 ~ 38px) · 작은 한 줄 = 5%(16px · 19px). 종류 알약은 왼쪽 위 그대로.
+ * 덮개는 원장님이 고르신 옅은 남색(--c-navy-from = 30,61,110) 12% → 70% 자리부터 55% 하나뿐이다(시안 1224e 오른쪽) — 글자를 또렷하게 하려고 덮개를 더 얹지 않는다.
+ * 모자란 대비(4.5:1)는 글자 그림자로 채운다: 진한 번짐은 5px 안으로 좁혀 글자에서 떨어진 사진은 그대로 보인다. 흰 포스터가 대표 사진이어도 기준을 넘게 겹친다.
+ * 주제는 두 줄까지(낱말 단위), 넘치면 말줄임. 작은 줄은 한 줄 — 넘치면 대상만 말줄임하고 날짜는 다 보인다.
+ * 글자 묶음은 위 · 아래 같은 높이의 줄 사이에 둬 가운데에 서고, 사진이 낮아 알약과 닿을 때만 알약 아래로 내려간다.
+ * .pcard 를 앞에 붙인 까닭은 card-event.css 머리말과 같다.
+ */
+.pcard .pcard__media {
+  position: relative;
+}
+
+.pcard .pcard__over {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: minmax(max-content, 1fr) auto minmax(0, 1fr);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c-navy-from) 12%, transparent) 0%, color-mix(in srgb, var(--c-navy-from) 55%, transparent) 70%);
+  color: var(--c-on-dark);
+  container-type: inline-size;
+}
+
+.pcard .pcard__over-kind {
+  place-self: start;
+  margin: 6px 12px 2px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--c-gold);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--c-ink);
+}
+
+.pcard .pcard__over-kind:empty {
+  visibility: hidden;
+}
+
+.pcard .pcard__over-text {
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding-inline: 12px;
+  text-align: center;
+}
+
+/* 넘친 글자를 자르는 칸이 그림자까지 네모나게 자르지 않게, 글자 자리는 그대로 두고 칸만 6px 넓힌다(제목 아래쪽은 넓히면 잘린 다음 줄이 보여 옆만) */
+.pcard .pcard__over-title {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-inline: -6px;
+  padding-inline: 6px;
+  font-family: var(--f-display);
+  font-size: clamp(24px, 8.75cqi, 38px);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.3px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-shadow:
+    0 0 3px var(--c-ink),
+    0 0 3px var(--c-ink),
+    0 0 4px var(--c-ink),
+    0 0 4px var(--c-ink),
+    0 0 5px var(--c-ink),
+    0 2px 8px color-mix(in srgb, var(--c-ink) 55%, transparent);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.pcard .pcard__over-line {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  font-size: clamp(12.5px, 5cqi, 22px);
+  line-height: 1.4;
+  white-space: nowrap;
+  text-shadow:
+    0 0 2px var(--c-ink),
+    0 0 3px var(--c-ink),
+    0 0 3px var(--c-ink),
+    0 0 4px var(--c-ink),
+    0 0 4px var(--c-ink),
+    0 0 4px var(--c-ink),
+    0 0 4px var(--c-ink),
+    0 2px 8px color-mix(in srgb, var(--c-ink) 55%, transparent);
+}
+
+.pcard .pcard__over-who {
+  overflow: hidden;
+  margin: -5px -6px;
+  padding: 5px 6px;
+  text-overflow: ellipsis;
+}
+
+.pcard .pcard__over-day {
+  flex: none;
+}
+
+.pcard .pcard__over-who:not([hidden]) + .pcard__over-day:not([hidden])::before {
+  content: '\a0· ';
+}
+
+.pcard .pcard__over-line[hidden],
+.pcard .pcard__over-line [hidden] {
+  display: none;
+}
+
+/* 사진 폭 240px 이상(보통 휴대폰 · PC): 알약 자리 · 옆 여백은 시안 그대로. 그보다 좁은 카드는 사진이 낮아 여백을 줄여 둔다(위) */
+@container (min-width: 240px) {
+  .pcard .pcard__over-kind {
+    margin: 14px 16px 2px;
+  }
+
+  .pcard .pcard__over-text {
+    padding-inline: 16px;
+  }
+}
+
+/* 휴대폰에서 글자를 아주 크게 키운 폭(180 · 200 · 240): 주제 한 줄 · 날짜, 가장 좁으면(센터 첫 화면 넘김 줄 180 · 200) 날짜만 둔다 — 주제와 대상은 바로 아래 카드 글에 다시 있다 */
+@container (max-width: 173px) {
+  .pcard .pcard__over-title {
+    -webkit-line-clamp: 1;
+  }
+
+  .pcard .pcard__over-line .pcard__over-who {
+    display: none;
+  }
+
+  .pcard .pcard__over-line .pcard__over-day {
+    flex: 0 1 auto;
+  }
+
+  .pcard .pcard__over-line .pcard__over-who:not([hidden]) + .pcard__over-day:not([hidden])::before {
+    content: none;
+  }
+}
+
+@container (max-width: 133px) {
+  /* 날짜 줄이 있으면 주제는 숨기고(카드 글에 있다), 주제만 있는 카드는 작게 남긴다 */
+  .pcard .pcard__over-title {
+    display: none;
+  }
+
+  .pcard .pcard__over-title:has(+ [hidden]) {
+    display: -webkit-box;
+    font-size: 16px;
+    line-height: 1.2;
+    -webkit-line-clamp: 2;
+  }
+
+  .pcard .pcard__over-line .pcard__over-day {
+    line-height: 1.2;
+    white-space: normal;
+  }
+}
