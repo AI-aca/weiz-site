@@ -417,6 +417,13 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     font-size: var(--fs-input);
   }
 
+  /* 고르는 칸: 사파리(WebKit)의 기본 모양은 흰 바탕을 회색으로 덮어 막힌 칸처럼 보인다 — 브라우저 모양을 끄고 화살표를 직접 */
+  select.adm-input {
+    appearance: none;
+    padding-right: 32px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 5'%3E%3Cpath d='M0 0h10L5 5z'/%3E%3C/svg%3E") right 12px center / 10px 5px no-repeat var(--c-surface);
+  }
+
   .adm-textarea {
     min-height: 120px;
     line-height: 1.6;
@@ -2537,7 +2544,7 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     background: var(--c-surface);
   }
 
-  .adm-post-actions[data-keyboard] {
+  :root[data-keyboard] .adm-post-actions {
     padding-bottom: 10px;
   }
 
@@ -3935,7 +3942,7 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     height: 100%;
     max-height: 100%;
     margin: 0;
-    padding: 0;
+    padding: 0 0 max(var(--kb, 0px), env(safe-area-inset-bottom)); /* 창 끝의 [저장]이 키보드 · 아이폰 홈 막대에 가리지 않게 */
     border: 0;
     background: var(--c-surface);
     color: var(--c-ink);
@@ -3983,7 +3990,7 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     position: fixed;
     left: var(--gutter);
     right: var(--gutter);
-    bottom: calc(16px + env(safe-area-inset-bottom));
+    bottom: calc(16px + max(var(--kb, 0px), env(safe-area-inset-bottom)));
     z-index: 200;
     padding: 12px 16px;
     background: var(--c-ink);

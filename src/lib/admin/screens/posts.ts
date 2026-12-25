@@ -50,7 +50,6 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager, textPicNote } from '../editor/photos';
 import { makeFromHref } from '../make-from-read';
 import { openPreview } from '../editor/preview';
-import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, consentNeededText, HONOR_CATEGORY, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { listThumb } from '../list-thumb';
@@ -1192,9 +1191,6 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       ? stepNavList({ label: '공개 글 수정 요청 단계', steps: ASK_STEPS.map((label) => ({ key: label, label })), at: 0, done: () => false })
       : null;
     body.append(head, ...[askSteps, handNote, lockNote, editBox, reasonNote, oldNote, banner].filter((el): el is HTMLElement => el !== null), form);
-    const stopKeyboard = followKeyboard(bar);
-    // 초점 받은 칸이 아래 고정 줄에 겹치지 않게(360px · 버튼 넷에서 본문 칸 아래가 가려졌다)
-    const stopFocusFit = keepFocusAboveBar(form, bar);
 
     // ── 자동 보관(이 기기)
     let timer: number | undefined;
@@ -1265,8 +1261,6 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     function teardown(): void {
       window.clearTimeout(timer);
       stopStore();
-      stopKeyboard();
-      stopFocusFit();
     }
     if (restore) storeNow();
 

@@ -124,7 +124,6 @@ import { textPicNote } from '../editor/photos';
 import { buildImageRequest } from '../ai-image';
 import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
 import { previewPane, redrawPreview } from '../editor/preview';
-import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { AI_INPUT_LIMITS, type AllowSource } from '../../ai-guard';
 import { checkRecentAiRun, type RecoverFound } from '../ai-recover';
 import {
@@ -1671,12 +1670,6 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   function mountFooter(scope: HTMLElement, f: { notes: HTMLElement; bar: HTMLElement }): void {
     scope.append(f.notes, f.bar);
-    const stopKb = followKeyboard(f.bar);
-    const stopFit = keepFocusAboveBar(scope, f.bar);
-    stopStep = () => {
-      stopKb();
-      stopFit();
-    };
   }
   const btn = (label: string, action: string, onclick: () => void, primary = false) =>
     h('button', { type: 'button', class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, 'data-action': action, onclick }, label);
