@@ -261,11 +261,7 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
 
           // 미리보기: 방문자 화면과 같은 그리기(요점 상자)
           await t.click(page.getByRole('button', { name: '다음', exact: true }));
-          if (f.code === 'class_look') {
-            // 수업 살펴보기는 만들기 걸음(AI, 화면 P5)을 지난다 — 직접 쓴 글이면 [다음] 한 번
-            await page.locator('[data-write-step="make"]').waitFor();
-            await t.click(page.getByRole('button', { name: '다음', exact: true }));
-          }
+          // 본문을 직접 썼으면 만들기 걸음(AI)을 건너뛴다(수업 살펴보기도 — 하루 따라가기 2026-12-25)
           await page.locator('[data-write-step="preview"]').waitFor();
           await waitDrawn(page, 0);
           const frame = page.frameLocator('[data-preview-frame]');
@@ -330,7 +326,7 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
           assert.equal(await page.locator('[data-admin-toast]:visible').count(), 0, '완료 화면에 떠 있는 알림');
           assert.equal(await page.locator('[data-step-announce]').textContent(), '총괄 관리자에게 확인을 요청했습니다.');
           await shot(page, `${pre}-6-done-${width}.png`);
-          if (way === 'min') taps.push({ template: f.code, label: f.label, width, steps: f.code === 'class_look' ? 5 : 4, ...t.c, taps: t.taps() });
+          if (way === 'min') taps.push({ template: f.code, label: f.label, width, steps: 4, ...t.c, taps: t.taps() });
         });
       }
     }
@@ -536,10 +532,7 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
     await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 3 && !document.querySelector('.adm-photo[data-status="working"]'), null, { timeout: 60_000 });
     await tabTo('[data-post-actions] [data-action="next"]');
     await page.keyboard.press('Enter');
-    // 만들기 걸음(AI, 화면 P5): 직접 쓴 글이면 [다음]
-    await page.locator('[data-write-step="make"]').waitFor();
-    await tabTo('[data-post-actions] [data-action="next"]');
-    await page.keyboard.press('Enter');
+    // 본문을 직접 썼으면 만들기 걸음(AI)을 건너뛴다(하루 따라가기 2026-12-25)
     await page.locator('[data-write-step="preview"]').waitFor();
     await waitDrawn(page, 0);
     await tabTo('[data-post-actions] [data-action="next"]');

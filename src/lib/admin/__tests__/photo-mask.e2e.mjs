@@ -357,9 +357,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       // 대표: 가린 사진 [대표로]
       await page.locator('.adm-photo[data-status="ready"]').nth(0).locator('[data-cover]').click();
 
-      // 확인 요청 걸음으로 → 사진 수 관문(만들기 걸음은 [다음]으로 지난다 — 화면 P5)
-      await page.getByRole('button', { name: '다음', exact: true }).click();
-      await page.locator('[data-write-step="make"]').waitFor();
+      // 확인 요청 걸음으로 → 사진 수 관문(본문을 직접 썼으면 만들기 걸음을 건너뛴다)
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       await page.getByRole('button', { name: '다음', exact: true }).click();
@@ -374,8 +372,6 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
 
       // 한 장 더(뒷모습) → 3장 → 확인 요청
       await passMask(page, [fx.back]);
-      await page.getByRole('button', { name: '다음', exact: true }).click();
-      await page.locator('[data-write-step="make"]').waitFor();
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       await page.getByRole('button', { name: '다음', exact: true }).click();
