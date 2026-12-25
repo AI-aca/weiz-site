@@ -14,7 +14,7 @@
   height: 100%;
   max-height: 100%;
   margin: 0;
-  padding: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); /* 아이폰 홈 막대 · 노치 */
   border: 0;
   background: var(--c-ink);
   color: var(--c-on-dark);
