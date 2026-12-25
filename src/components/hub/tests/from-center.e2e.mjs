@@ -449,6 +449,7 @@ test('센터를 본 뒤 통합 첫 화면에서 연 창을 새로 고치면 줄�
       await page.goto(`${BASE}/songdo/`);
       await Promise.all([page.waitForURL(`${BASE}/`), page.evaluate(() => setTimeout(() => location.assign('/')))]);
       assert.equal(await page.evaluate(() => document.referrer), `${BASE}/songdo/`, '시험 전제 — 통합 첫 화면의 앞 화면은 송도');
+      await page.waitForLoadState('networkidle');
       await page.evaluate((at) => history.pushState({ pmodal: at, pdoc: '/' }, '', at), at);
       await page.reload();
       for (const label of ['새로 고침', '두 번째 새로 고침']) {
@@ -461,6 +462,7 @@ test('센터를 본 뒤 통합 첫 화면에서 연 창을 새로 고치면 줄�
     await page.goto(`${BASE}/songdo/`);
     await page.locator('[data-center-chips] a[href="/admission/"]').click();
     await page.waitForURL(`${BASE}/admission/`);
+    await page.waitForLoadState('networkidle');
     await page.evaluate((at) => history.pushState({ pmodal: at, pdoc: '/admission/' }, '', at), POST);
     await page.reload();
     await line(page).waitFor({ state: 'visible', timeout: 5000 });

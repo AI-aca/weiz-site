@@ -6,6 +6,8 @@
  *   1. 길이 n 과 4n 을 번갈아 잰다. 선형이면 약 4, 제곱이면 약 16 이고 기준은 가운데인 8 — 어느 쪽이든 두 배 어긋나야 잘못 본다.
  *   2. 가장 빠른 값은 판마다 새로 잡지 않고 이어서 모은다. 늦게 잰 값은 판이 늘수록 빠지므로 참값에 가까워진다.
  *      예전에는 세 판 가운데 한 판만 기준에 들면 통과라, 판을 늘릴수록 제곱을 놓치기 쉬웠다.
+ *      비가 기준의 3/4(6) 을 넘으면 통과로 끝내지 않고 더 잰다 — 첫 판의 짧은 글이 통째로 늦게 재지면 제곱도 7.19 로 나와 그 판에서 통과했다
+ *      (자가 시험이 GitHub 에서, 2026-12-25). 기준 8 은 끝까지 재고도 6 ~ 8 사이일 때만 쓴다.
  *   3. 폭발 막이: 4n 글이 ceilingMs(기본 2초) 를 넘으면 비와 상관없이 실패(지수 정규식은 여기서 걸린다).
  *   4. budget 을 주면 4n 글의 시간이 같은 실행에서 잰 "글자 한 번 훑기"의 몇 배 안인지도 본다(선형이지만 터무니없이 느려진 것).
  * 자가 시험: ai-guard.test.mjs 의 "선형 시간 도우미 자가 시험"(가짜 시계 + 실제 제곱 정규식).
@@ -56,7 +58,9 @@ export function measureGrowth(fn, make, opts = {}) {
     const cost = budget < Infinity ? big / ref : 0;
     const tooSlow = big > ceilingMs;
     const why = `${n}자 ${small.toFixed(1)}ms · ${n * 4}자 ${big.toFixed(1)}ms · 비 ${ratio.toFixed(2)}(기준 ${maxRatio} 미만, 선형 ≈4 · 제곱 ≈16)${budget < Infinity ? ` · 훑기의 ${cost.toFixed(1)}배(기준 ${budget} 미만)` : ''}${tooSlow ? ` · 상한 ${ceilingMs}ms 넘음` : ''}`;
-    last = { ok: !tooSlow && ratio < maxRatio && cost < budget, small, big, ratio, cost, why };
+    // 모은 판이 적을 때는 기준에서 멀리 떨어진 것만 통과로 끝낸다
+    const near = round < rounds - 1 ? 0.75 : 1;
+    last = { ok: !tooSlow && ratio < maxRatio * near && cost < budget, small, big, ratio, cost, why };
     if (last.ok || tooSlow) return last;
   }
   return last;
