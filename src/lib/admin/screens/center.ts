@@ -6,13 +6,16 @@
  *   칸이 없는 DB(묶음 CD 미적용)에서는 고르기 칸 대신 안내 한 줄 — 예약은 지금처럼 운영시간 글을 읽어 막는다. 아직 고르지 않은 센터(null)는 운영시간 글에서 읽은 요일을 처음 값으로 보인다.
  * 센터 정보는 빌드 시 정적으로 만들어지므로 저장 후 사이트를 다시 빌드해야 방문자 화면에 반영된다(docs/02).
  */
-import type { AdminContext } from '../boot';
+import { ACCESS_TEXT, accessLostText } from '../access';
+import { onScopeLeave, onUnmount, type AdminContext } from '../boot';
+import { centerChanges, centerMerge, tidyPhone } from '../center-save';
 import { errorText, h, loadErrorText, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 import { SUBJECT } from '../labels';
 import { coordCheck, type CoordName } from '../center-coord';
 import { closedWeekdays, closedWeekdaysColumn } from '../../booking-more';
 import { SITE_TEXT } from '../review-ui';
+import { guardLeave } from '../leave-guard';
 
 export const CLOSED_TEXT = {
   legend: '정기 휴무 요일',
@@ -38,6 +41,15 @@ export function closedMismatch(hours: string, picked: readonly number[]): string
   const same = fromText.length === picked.length && fromText.every((d) => picked.includes(d));
   return same ? null : CLOSED_TEXT.mismatch(dayNames(fromText), dayNames(picked));
 }
+
+export const CENTER_SAVE_TEXT = {
+  noChange: '바꾼 것이 없습니다.',
+  /** 내가 고친 칸을 그 사이 다른 관리자가 바꿨을 때: 덮어쓰지 않고 먼저 알린다 */
+  clash: (what: string) => `그 사이 다른 관리자가 바꾼 칸이 있어 아직 저장하지 않았습니다. 지금 저장된 값 — ${what}. 적은 값으로 바꾸려면 [센터 정보 저장]을 한 번 더 누르세요.`,
+  /** 내가 건드리지 않은 칸은 다른 관리자가 바꾼 값을 그대로 둔다 */
+  theirs: (what: string) => `그 사이 다른 관리자가 바꾼 칸(${what})은 그대로 두고 화면에도 새 값을 넣었습니다.`,
+  leave: '저장하지 않은 센터 정보가 있습니다. 버리고 다른 센터를 볼까요?',
+} as const;
 
 interface TextField {
   name: string;
@@ -90,6 +102,8 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
     return;
   }
   const row = data as Record<string, unknown>;
+  /** 화면이 알고 있는 저장된 값(저장하거나 다시 읽으면 바뀐다) */
+  let base: Record<string, unknown> = row;
 
   const form = h('form', { class: 'adm-form adm-form--page', novalidate: true });
   const inputs = new Map<string, HTMLInputElement>();
@@ -195,9 +209,48 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
   form.append(errorBox, h('div', { class: 'adm-form__actions' }, save));
   body.append(form);
 
+  const LABEL: Record<string, string> = {
+    ...Object.fromEntries(GROUPS.flatMap((g) => g.fields.map((f) => [f.name, f.label]))),
+    subjects: '개설 과목',
+    closed_weekdays: CLOSED_TEXT.legend,
+    is_visible: '사이트에 보이기',
+    sort_order: '표시 순서',
+  };
+  const say = (k: string, v: unknown): string => {
+    if (k === 'subjects') return SUBJECT.filter((s) => Array.isArray(v) && v.includes(s.value)).map((s) => s.label).join(' · ') || '없음';
+    if (k === 'closed_weekdays') return dayNames((closedWeekdaysColumn(v) ?? []).filter((d) => d !== 0)) || '없음';
+    if (k === 'is_visible') return v === false ? '감춤' : '보임';
+    return v === null || v === undefined || v === '' ? '(비어 있음)' : `"${String(v)}"`;
+  };
+  /** 다른 관리자가 바꾼 값을 칸에 넣는다(내가 건드리지 않은 칸만) */
+  const setField = (k: string, v: unknown): void => {
+    const input = inputs.get(k);
+    if (input) input.value = v === null || v === undefined ? '' : String(v);
+    else if (k === 'subjects') for (const s of subjectBoxes) s.box.checked = Array.isArray(v) && v.includes(s.box.value);
+    else if (k === 'closed_weekdays') for (const b of closedBoxes) b.box.checked = (closedWeekdaysColumn(v) ?? []).includes(Number(b.box.value));
+    else if (k === 'is_visible' && visibleBox) visibleBox.checked = v !== false;
+    else if (k === 'sort_order' && sortInput) sortInput.value = String(v ?? 0);
+  };
+
+  // 저장하지 않고 센터 선택을 바꾸거나 다른 메뉴로 가면 적던 것이 말없이 사라졌다 — 한 번 묻는다
+  const snapshot = (): string => JSON.stringify([...form.querySelectorAll('input')].map((i) => (i.type === 'checkbox' ? i.checked : i.value)));
+  let saved = snapshot();
+  const dirty = (): boolean => snapshot() !== saved;
+  onUnmount(guardLeave(dirty));
+  onScopeLeave(() => !dirty() || window.confirm(CENTER_SAVE_TEXT.leave));
+  const savedNote = h('p', { class: 'adm-help', role: 'status', hidden: true, 'data-center-note': '' });
+  save.closest('.adm-form__actions')?.after(savedNote);
+  const failWith = (text: string): void => {
+    save.disabled = false;
+    errorBox.textContent = text;
+    errorBox.hidden = false;
+    revealBox(errorBox);
+  };
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     errorBox.hidden = true;
+    savedNote.hidden = true;
     clearFieldErrors(form);
     for (const w of form.querySelectorAll('[data-coord-warn]')) w.remove();
     // 칸 오류는 한 번에 모두 — 칸(과목은 체크 묶음) 바로 아래 글, 첫 칸으로 초점(../field-error.ts). 묶음 상자(저장 단추 위)에도 같은 글
@@ -218,7 +271,7 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
           payload[name] = n;
         }
       } else {
-        payload[name] = raw || null;
+        payload[name] = (input.type === 'tel' || name === 'privacy_contact' ? tidyPhone(raw) : raw) || null;
       }
     }
     const chosen = subjectBoxes.filter((s) => s.box.checked).map((s) => s.box.value);
@@ -236,14 +289,35 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
       payload.sort_order = Number.parseInt(sortInput.value, 10) || 0;
     }
 
-    save.disabled = true;
-    const { error: saveError } = await ctx.supabase.from('centers').update(payload).eq('id', centerId);
-    save.disabled = false;
-    if (saveError) {
-      errorBox.textContent = errorText(saveError);
-      errorBox.hidden = false;
-      revealBox(errorBox);
+    const changes = centerChanges(base, payload);
+    if (!Object.keys(changes).length) {
+      savedNote.textContent = CENTER_SAVE_TEXT.noChange;
+      savedNote.hidden = false;
       return;
+    }
+    save.disabled = true;
+    // 저장 직전에 다시 읽어 그 사이 바뀐 칸을 본다: 고친 칸이 겹치면 먼저 알리고, 겹치지 않으면 고친 칸만 보낸다
+    const again = await ctx.supabase.from('centers').select('*').eq('id', centerId).maybeSingle();
+    if (again.error) return failWith(errorText(again.error));
+    const now = (again.data as Record<string, unknown> | null) ?? base;
+    const { clash, theirs } = centerMerge(base, now, payload, changes);
+    if (clash.length) {
+      base = { ...base, ...Object.fromEntries(clash.map((k) => [k, now[k]])) };
+      return failWith(CENTER_SAVE_TEXT.clash(clash.map((k) => `${LABEL[k] ?? k}: ${say(k, now[k])}`).join(', ')));
+    }
+    const res = await ctx.supabase.from('centers').update(changes).eq('id', centerId).select('id');
+    if (res.error) return failWith(errorText(res.error));
+    // 고칠 권한이 없으면 DB 는 오류 없이 0줄 — 저장된 것으로 말하지 않는다
+    if (Array.isArray(res.data) && res.data.length === 0) return failWith((await accessLostText(ctx.supabase, centerId)) ?? ACCESS_TEXT.noRow);
+    save.disabled = false;
+    base = { ...now, ...changes };
+    for (const k of theirs) setField(k, now[k]);
+    for (const k of ['phone', 'privacy_contact']) if (k in changes) setField(k, changes[k]);
+    syncMismatch();
+    saved = snapshot();
+    if (theirs.length) {
+      savedNote.textContent = CENTER_SAVE_TEXT.theirs(theirs.map((k) => LABEL[k] ?? k).join(' · '));
+      savedNote.hidden = false;
     }
     for (const [input, text] of warns.slice(0, 1)) input.closest('.adm-field')?.append(h('p', { class: 'adm-help', role: 'status', 'data-coord-warn': '' }, text));
     toast(`센터 정보를 저장했습니다. ${SITE_TEXT.later}`);

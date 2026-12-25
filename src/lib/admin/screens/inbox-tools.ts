@@ -90,6 +90,8 @@ export function inboxExtras(): InboxExtras {
   let contactRead: Promise<void> | null = null;
   /** 같은 연락처는 화면을 열 때 한 번 읽고, 상태를 바꾸거나 넣은 뒤에만 다시 읽는다(거르기를 바꿀 때마다 읽지 않는다) */
   let contactsLoaded = false;
+  /** 목록 위 "고른 설명회: …" 줄 — 자리를 다시 읽을 때마다 함께 고친다(취소 뒤에도 옛 신청 수가 남던 것, 하루 따라가기 1225) */
+  let paintSeat: (eventId: string, s: SeatInfo) => void = () => {};
 
   async function readEvents(ctx: AdminContext, ids: string[], force = false): Promise<boolean> {
     const want = [...new Set(ids)].filter((id) => id && (force || !events.has(id)));
@@ -138,7 +140,9 @@ export function inboxExtras(): InboxExtras {
   async function seatOf(ctx: AdminContext, eventId: string): Promise<SeatInfo | null> {
     if (!eventId) return null;
     await readEvents(ctx, [eventId], true);
-    return events.get(eventId)?.seat ?? null;
+    const s = events.get(eventId)?.seat ?? null;
+    if (s) paintSeat(eventId, s);
+    return s;
   }
 
   return {
@@ -197,6 +201,9 @@ export function inboxExtras(): InboxExtras {
       const node = h('div', { class: 'adm-toolbar adm-bulk', 'data-bulk-tools': '', hidden: true }, btn, seat);
       let shownFor = '';
       btn.addEventListener('click', () => openBulk(ctx, api, btn, seatOf));
+      paintSeat = (id, s) => {
+        if (id === shownFor && api.eventId() === id) seat.textContent = `고른 설명회: ${seatLine(s)}`;
+      };
       return {
         node,
         sync: () => {

@@ -54,6 +54,7 @@ import {
 } from '../inquiry-edit';
 import { centerLabel, managedCenters } from '../my-centers';
 import type { Submission } from '../submissions';
+import { guardLeave } from '../leave-guard';
 
 const REQ = () => h('span', { class: 'adm-req' }, ' (필수)');
 const OPT = () => h('span', { class: 'adm-req' }, ' (선택)');
@@ -365,6 +366,10 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
       openBtn.focus();
     };
     cancel.addEventListener('click', close);
+    // 고친 칸이 있으면 표시한다 — 상세 창(../submissions.ts)이 닫기 전에 버릴지 묻는다
+    const mark = () => form.toggleAttribute('data-dirty', Object.keys(editChanges(kind, before, values())).length > 0);
+    form.addEventListener('input', mark);
+    form.addEventListener('change', mark);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -589,6 +594,7 @@ function openCreate(ctx: AdminContext, centers: CreateCenter[], opened: (id: str
 
   const dirty = (): boolean =>
     !!(name.value.trim() || school.value.trim() || phone.value.trim() || date.value || grade.value || kindNow() || verbal.checked || interestBoxes.some((b) => b.checked));
+  const stopGuard = guardLeave(dirty);
   /** 저장 전 닫기: 적은 것이 있으면 버릴지 묻는다(실수로 닫지 않게) */
   const tryClose = (): void => {
     if (dirty() && !window.confirm('적은 내용을 버리고 닫을까요? 예약은 넣지 않습니다.')) return;
@@ -601,6 +607,7 @@ function openCreate(ctx: AdminContext, centers: CreateCenter[], opened: (id: str
     tryClose();
   });
   dialog.addEventListener('close', () => {
+    stopGuard();
     dialog.remove();
     if (opener.isConnected) opener.focus();
   });

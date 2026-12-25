@@ -30,6 +30,7 @@ import { adminFix2AccountScenarios, adminFix2ClosedScenarios, adminFix2DashScena
 import { adminDayScenarios } from './admin-day.e2e.mjs';
 import { adminFix3Scenarios } from './admin-fix3.e2e.mjs';
 import { dayWalkScenarios } from './day-walk.e2e.mjs';
+import { dayWalk2Scenarios } from './day-walk2.e2e.mjs';
 import { tuitionScenarios } from './tuition.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
@@ -3003,6 +3004,8 @@ async function main() {
     await adminDayScenarios({ scenario, newPage, ref, base: BASE });
     // 하루 따라가기 12-25(day-walk.e2e.mjs)
     await dayWalkScenarios({ scenario, newPage, ref, base: BASE });
+    // 하루 줄기 4차: 계정 · 센터 정보 · 직접 넣은 예약 · 로그 · 실적 인쇄(day-walk2.e2e.mjs)
+    await dayWalk2Scenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

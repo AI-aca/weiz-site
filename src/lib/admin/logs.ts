@@ -212,6 +212,25 @@ export const FIELD_LABEL: Readonly<Record<string, string>> = {
   removed: '뺀 줄 수',
   role: '권한',
   is_active: '활성',
+  closed_weekdays: '정기 휴무 요일',
+  kakao_url: '카카오톡 채널 주소',
+  closed_reason: '마감 까닭',
+  over_capacity_ok: '정원을 넘겨 받기',
+  entered_by: '넣은 관리자',
+  entered_by_name: '넣은 관리자 이름',
+  privacy_agreed: '개인정보 동의',
+  privacy_method: '동의 받은 방법',
+  author_id: '글쓴이',
+  newsletter_month: '소식지 달',
+  scope: '적용 범위',
+  extract_user_day: 'AI 자료 읽기 사람별 하루',
+  extract_center_day: 'AI 자료 읽기 센터별 하루',
+  extract_total_day: 'AI 자료 읽기 전체 하루',
+  image_user_day: 'AI 이미지 사람별 하루',
+  image_center_day: 'AI 이미지 센터별 하루',
+  image_total_day: 'AI 이미지 전체 하루',
+  prev_rows: '되돌리기용 앞 표',
+  prev_as_of: '되돌리기용 앞 기준일',
 };
 
 const STATUS_LABEL: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -344,9 +363,9 @@ const show = (v: unknown): string => {
 
 /**
  * 상세(펼침) 줄: 작업 · 대상 · 부가 정보(상태 전이 · 바뀐 칸 이름 · 건수 등). 값은 모두 글자로만 넣는다(화면이 textContent).
- * meta 에는 개인정보가 없다(DB 가 칸 이름 · 상태 · 건수만 적음).
+ * meta 에는 개인정보가 없다(DB 가 칸 이름 · 상태 · 건수만 적음). centerName: 센터 코드("songdo") → 이름(화면이 넘긴다).
  */
-export function detailLines(row: Pick<LogRow, 'action' | 'target_type' | 'target_id' | 'category' | 'meta'>): [string, string][] {
+export function detailLines(row: Pick<LogRow, 'action' | 'target_type' | 'target_id' | 'category' | 'meta'>, centerName: (id: string) => string = (id) => id): [string, string][] {
   const out: [string, string][] = [
     ['작업', actionLabel(row.action)],
     ['대상', row.target_id ? `${targetLabel(row.target_type)} · ${row.target_id}` : targetLabel(row.target_type)],
@@ -402,7 +421,8 @@ export function detailLines(row: Pick<LogRow, 'action' | 'target_type' | 'target
     ['reason', '사유'],
   ] as const) {
     if (key in meta) {
-      out.push([label, key === 'role' && typeof meta.role === 'string' ? (ROLE_LABEL[meta.role] ?? meta.role) : show(meta[key])]);
+      const v = meta[key];
+      out.push([label, key === 'role' && typeof v === 'string' ? (ROLE_LABEL[v] ?? v) : key === 'center' && typeof v === 'string' && v ? centerName(v) : show(v)]);
       used.add(key);
     }
   }
@@ -411,6 +431,11 @@ export function detailLines(row: Pick<LogRow, 'action' | 'target_type' | 'target
       out.push(['결과', typeof meta[key] === 'string' ? (OUTCOME[meta[key] as string] ?? (meta[key] as string)) : show(meta[key])]);
       used.add(key);
     }
+  }
+  // 센터 묶음: 관리자 계정이면 맡은 센터, 글이면 함께 보일 센터 — 이름으로
+  if (Array.isArray(meta.center_ids)) {
+    out.push([row.category === 'account' ? '맡은 센터' : fieldLabel('center_ids'), meta.center_ids.map((c) => centerName(String(c))).join(' · ') || '—']);
+    used.add('center_ids');
   }
   for (const [key, value] of Object.entries(meta)) if (!used.has(key)) out.push([fieldLabel(key), show(value)]);
   return out;
