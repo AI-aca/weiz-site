@@ -24,7 +24,7 @@ import { hubScopeLabel } from '../../lib/scope-label';
 import { ENROLLED_BADGE, EVENTS_LIST_TITLE, EVENT_KIND_LABEL, enrolledNoticeText, eventState, eventTargetText, formatTargetGrades } from '../../lib/post-event';
 import { cardEventText } from '../posts/card-event';
 import '../posts/card-row.css';
-import { cardPlace, eventHref, eventOwnerLabel, eventReserveHref, eventThumbFiles, eventThumbs, formatEventDate, type EventRow } from './hub-data';
+import { EVENT_THUMB_SIZES, cardPlace, eventHref, eventOwnerLabel, eventReserveHref, eventThumbFiles, eventThumbs, formatEventDate, type EventRow } from './hub-data';
 
 interface Props {
   variant: 'hub' | 'page';
@@ -166,8 +166,8 @@ const filterCenters = variant === 'page' ? centers : [];
               <li class="events__card" data-center={e.center_id ?? ''}>
                 <a class="events__item" href={eventHref(e.id, builtSet)}>
                   <picture class="events__thumb" data-card="thumb" data-thumb={thumbs[i]}>
-                    <source type="image/avif" srcset={img.avif} />
-                    <img src={img.webp} alt="" width="112" height="112" loading="lazy" decoding="async" />
+                    <source type="image/avif" srcset={img.avif} sizes={EVENT_THUMB_SIZES} />
+                    <img src={img.webp} srcset={img.webpSet} sizes={EVENT_THUMB_SIZES} alt="" width="112" height="112" loading="lazy" decoding="async" />
                   </picture>
                   <span class="events__text">
                     <span class="events__badges">
@@ -226,8 +226,8 @@ const filterCenters = variant === 'page' ? centers : [];
     <li class="events__card">
       <a class="events__item">
         <picture class="events__thumb" data-card="thumb">
-          <source type="image/avif" />
-          <img alt="" width="112" height="112" loading="lazy" decoding="async" />
+          <source type="image/avif" sizes={EVENT_THUMB_SIZES} />
+          <img sizes={EVENT_THUMB_SIZES} alt="" width="112" height="112" loading="lazy" decoding="async" />
         </picture>
         <span class="events__text">
           <span class="events__badges">
@@ -310,7 +310,9 @@ const filterCenters = variant === 'page' ? centers : [];
     const f = late.eventThumbFiles(name);
     pic.dataset.thumb = name;
     pic.querySelector('source')?.setAttribute('srcset', f.avif);
-    pic.querySelector('img')?.setAttribute('src', f.webp);
+    const img = pic.querySelector('img');
+    img?.setAttribute('srcset', f.webpSet);
+    img?.setAttribute('src', f.webp);
   };
 
   const root = document.querySelector<HTMLElement>('[data-event-list]');

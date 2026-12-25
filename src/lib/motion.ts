@@ -431,10 +431,19 @@ export function countUp(root: Element): void {
   }
 }
 
-/** 처음 스크롤·터치·키 입력 때 스크롤 모션을 준비한다(앵커 이동·위치 복원도 scroll 이벤트로 온다). */
+/**
+ * 처음 스크롤·터치·키 입력 때 스크롤 모션을 준비한다(앵커 이동·위치 복원도 scroll 이벤트로 온다).
+ * 누름은 0.3초 뒤에 — 준비(느린 휴대폰에서 1초쯤)가 누름의 답(메뉴 열기 등)보다 먼저 돌지 않게. 손가락으로 굴리면 바로 scroll 이 온다.
+ */
 function armScroll() {
   const events = ['scroll', 'wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
-  const start = () => {
+  let timer = 0;
+  const start = (e?: Event) => {
+    if (e?.type === 'touchstart' || e?.type === 'pointerdown') {
+      timer ||= window.setTimeout(start, 300);
+      return;
+    }
+    window.clearTimeout(timer);
     for (const type of events) window.removeEventListener(type, start, true);
     startScroll().catch(() => {
       // 모듈을 못 불러오면 모션 없이 둔다(아무것도 숨기지 않았으므로 콘텐츠는 보인다).

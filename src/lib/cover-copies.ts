@@ -15,6 +15,7 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { CELL_SIZES, type BundleCell } from './post-body.ts';
 
 /** 만드는 폭(px). 카드 칸 318~387px × 기기 배율 1~2, 글 화면 대표 이미지 360~960px 를 덮는다 */
 export const COVER_WIDTHS = [320, 480, 640, 960, 1280] as const;
@@ -136,6 +137,8 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
     queue.shift()?.();
   }
 }
+/** 본문 사진에 쓴 시간(ms, cacheDir 마다) — 대표 이미지의 시간 상한에서 뺀다: 본문 사진이 많아도 카드 · 대표 이미지의 작은 판이 밀려나지 않게 */
+const bodySpent = new Map<string, number>();
 /** 받고 만드는 일의 첫 시작 시각(빌드 한 번 — cacheDir 마다) */
 const firstStart = new Map<string, number>();
 
@@ -145,7 +148,7 @@ async function build(url: string, o: CoverCopyOptions): Promise<CoverCopies | nu
   const now = Date.now();
   const t0 = firstStart.get(o.cacheDir) ?? now;
   firstStart.set(o.cacheDir, t0);
-  if (now - t0 > (o.budgetMs ?? BUDGET_MS)) {
+  if (now - t0 - (bodySpent.get(o.cacheDir) ?? 0) > (o.budgetMs ?? BUDGET_MS)) {
     count(o, 'skipped');
     return null;
   }
@@ -207,8 +210,8 @@ export function coverCopies(url: string | null | undefined, o: CoverCopyOptions)
   return p;
 }
 
-/** 본문 사진 칸 폭(글 본문 읽기 폭 --measure 720px, 좁은 화면은 화면 폭) */
-export const BODY_IMG_SIZES = '(min-width: 768px) 720px, 100vw';
+/** 본문 사진 칸 폭(글 본문 읽기 폭 --measure 720px, 좁은 화면은 화면 폭에서 좌우 여백 --gutter 20px 둘을 뺀 폭 — 360px 화면에서 320px) */
+export const BODY_IMG_SIZES = '(min-width: 768px) 720px, calc(100vw - 40px)';
 
 /**
  * 그려 둔 본문 HTML 에서 src 가 정확히 url 인 <img>(srcset 없는 것)에 작은 판 srcset · sizes 를 붙인다 — 대표 이미지와 같은 사진이
@@ -221,6 +224,38 @@ export function withBodySrcset(html: string, url: string, srcset: string, sizes 
   return html.replace(/<img\b[^>]*>/g, (t) => (t.startsWith(tag) && !/\ssrcset=/.test(t) ? `${tag} srcset="${srcset}" sizes="${sizes}"${t.slice(tag.length)}` : t));
 }
 
+/** 한 빌드에서 본문 사진의 작은 판에 쓰는 시간 상한(넘으면 남은 글의 본문 사진은 지금 있는 판 · 원본) */
+export const BODY_BUDGET_MS = 90_000;
+/** 본문 사진 하나: 묶음 칸이면 칸 링크(href = 원본 주소) + 그림, 아니면 그림만 */
+const BODY_IMG = /(?:<a class="post-bundle__item post-bundle__item--(\w+)[^"]*" href="([^"]+)"[^>]*>)?<img src="([^"]+)"([^>]*)>/g;
+
+/**
+ * 그려 둔 본문 HTML 의 올린 사진마다 빌드 때 만든 작은 판 srcset · sizes 를 붙인다(휴대폰 속도 점검 2026-12-25) — 정적 글에만.
+ * 왜: 한 장만 둔 사진과 작은 판(.w800.) 없이 올린 옛 글의 묶음 사진은 휴대폰도 1600px 원본을 받았고(2배 화면 158px 칸에 5배),
+ * 작은 판이 있는 묶음도 800px 하나라 158px · 104px 칸에는 2.5~3.8배였다.
+ * src 는 그대로 둔다(작은 판을 못 받으면 layouts/Base.astro 가 srcset 을 떼고 src 로 되돌린다). 만들지 못한 사진은 태그를 그대로 둔다.
+ */
+export async function bodySrcset(html: string, o: CoverCopyOptions, budgetMs = BODY_BUDGET_MS): Promise<string> {
+  const original = (m: RegExpMatchArray) => m[2] ?? m[3];
+  const urls = [...new Set([...html.matchAll(BODY_IMG)].map(original))].filter((u) => coverSource(u, o.supabaseUrl));
+  if (!urls.length) return html;
+  const spent = bodySpent.get(o.cacheDir) ?? 0;
+  if (spent >= budgetMs) {
+    count(o, 'skipped', urls.length);
+    return html;
+  }
+  const began = Date.now();
+  const made = new Map(await Promise.all(urls.map(async (u) => [u, (await coverCopies(u, o))?.srcset] as const)));
+  bodySpent.set(o.cacheDir, (bodySpent.get(o.cacheDir) ?? 0) + Date.now() - began);
+  return html.replace(BODY_IMG, (tag: string, cell: string | undefined, href: string | undefined, src: string, rest: string) => {
+    const set = made.get(href ?? src);
+    if (!set || /["<>]/.test(set)) return tag;
+    const link = tag.slice(0, tag.lastIndexOf('<img '));
+    const sizes = cell && Object.hasOwn(CELL_SIZES, cell) ? CELL_SIZES[cell as BundleCell] : BODY_IMG_SIZES;
+    return `${link}<img src="${src}" srcset="${set}" sizes="${sizes}"${rest.replace(/ (?:srcset|sizes)="[^"]*"/g, '')}>`;
+  });
+}
+
 /** 빌드에서 쓰는 곳(node_modules/.cache/weiz-covers) — scripts/build/cover-copies.mjs 와 같은 곳 */
 export const COVER_CACHE = path.join(process.cwd(), 'node_modules', '.cache', 'weiz-covers');
 export const COVER_LIST = path.join(COVER_CACHE, 'used.txt');
@@ -229,6 +264,13 @@ export const COVER_LIST = path.join(COVER_CACHE, 'used.txt');
 export async function coverSrcset(url: string | null | undefined): Promise<string | null> {
   // node --test 로 직접 부르면 import.meta.env 가 없다(빌드는 Vite 가 채운다)
   if (!import.meta.env?.PROD) return null;
-  const r = await coverCopies(url, { supabaseUrl: import.meta.env.PUBLIC_SUPABASE_URL, cacheDir: COVER_CACHE, listFile: COVER_LIST });
+  const r = await coverCopies(url, buildOptions());
   return r?.srcset ?? null;
+}
+
+const buildOptions = (): CoverCopyOptions => ({ supabaseUrl: import.meta.env.PUBLIC_SUPABASE_URL, cacheDir: COVER_CACHE, listFile: COVER_LIST });
+
+/** 글 화면용: 빌드(PROD)에서만 본문 사진에 작은 판을 붙인다(개발 서버는 그대로) */
+export async function builtBodySrcset(html: string): Promise<string> {
+  return import.meta.env?.PROD ? bodySrcset(html, buildOptions()) : html;
 }

@@ -117,7 +117,7 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
     if (root.dataset.mode === 'query' && !id && root.dataset.evCenter) {
       // 일정 번호가 빠진 주소(링크가 잘림): 센터 화면에는 다른 내용이 없어 숨긴 채 두면 빈 화면이 된다. 통합 /events/ 는 목록이 있어 그대로 숨긴다
       root.hidden = false;
-      missing(DETAIL_MSG.notFound);
+      missing(DETAIL_MSG.noId);
     } else if (root.dataset.mode === 'query' && id) {
       root.hidden = false;
       q('[data-loading]').hidden = false;
