@@ -29,6 +29,13 @@ test('안내 글: 종류 셋 · 글 제목(머리말 그대로) · "대상" + "�
   assert.deepEqual(who({ target: '중1~2 학부모' }), ['', '중1~2 학부모']);
 });
 
+test('끝의 한 글자 낱말은 앞 낱말과 떨어지지 않는다(빈칸이 줄 바꾸지 않는 빈칸), 두 글자부터는 그대로', () => {
+  const big = (title: string) => cardOver(row({ template: 'class_open', title }), null, NOW)?.title;
+  assert.equal(big('초등 사고력 수학 새 반'), '초등 사고력 수학 새\u00a0반');
+  assert.equal(big('재원생 학부모 간담회'), '재원생 학부모 간담회');
+  assert.equal(big('반'), '반');
+});
+
 test('짝 일정을 모르는 안내 글: "행사" + 제목만(대상 · 날짜를 지어내지 않음)', () => {
   assert.deepEqual(cardOver(row({ template: 'event_notice' }), null, NOW), { kind: '행사', title: '제목', grades: '', who: null, day: null });
 });

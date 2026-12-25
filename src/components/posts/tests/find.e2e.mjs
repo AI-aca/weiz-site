@@ -540,6 +540,35 @@ test('공지 카드 사진 위 글자: 흰 포스터가 대표 사진이어도 �
   await context.close();
 });
 
+test('공지 카드 사진 위 글자의 줄바꿈: 확정 시안(간담회 · 소식지)과 같고, 끝의 한 글자 낱말만 둘째 줄에 떨어지지 않는다 — 360 · 1280', async () => {
+  const titles = { 231: '[샘플] 재원생 학부모 간담회', 221: '2027년 1월 소식지', 233: '[샘플] 초등 사고력 수학 새 반' };
+  const data = { ...FAKE_TABLES, posts: FAKE_TABLES.posts.map((p) => (titles[p.id] ? { ...p, title: titles[p.id], pinned: true } : p)) };
+  for (const width of [360, 1280]) {
+    const { page, context } = await open('/songdo/notices/', width, { data });
+    const got = {};
+    for (const t of Object.values(titles)) {
+      const big = page.locator('main .pcard', { has: page.locator('.pcard__title', { hasText: t }) }).first().locator('.pcard__over-title');
+      await big.waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      got[t] = await big.evaluate((el) => {
+        const lines = [];
+        let top = null;
+        [...el.textContent].forEach((ch, i) => {
+          const r = document.createRange();
+          r.setStart(el.firstChild, i);
+          r.setEnd(el.firstChild, i + 1);
+          const b = r.getBoundingClientRect();
+          if (b.width && (top === null || b.top - top > 8)) { lines.push(''); top = b.top; }
+          lines[lines.length - 1] += ch;
+        });
+        return lines.map((l) => l.replace(/\u00a0/g, ' ').trim());
+      });
+    }
+    assert.deepEqual(got, { [titles[231]]: ['[샘플] 재원생 학부모', '간담회'], [titles[221]]: ['2027년 1월 소식지'], [titles[233]]: ['[샘플] 초등 사고력 수학', '새 반'] }, `${width}`);
+    await context.close();
+  }
+});
+
 test('입시정보 카드도 사진 위에 분류 · 주제만 얹고(표 미리보기 카드는 빼고), 센터 이야기 카드에는 얹지 않는다 — 통합 메인 · 목록, 빌드 카드 · 새로 채운 카드', async () => {
   const renamed = { ...FAKE_TABLES, posts: FAKE_TABLES.posts.map((p) => (p.type === 'admission' ? { ...p, title: `${p.title} 새로` } : p)) };
   for (const [path_, scope, data] of [['/', '#admission', FAKE_TABLES], ['/', '#admission', renamed], ['/admission/', 'main', FAKE_TABLES], ['/admission/', 'main', renamed]]) {

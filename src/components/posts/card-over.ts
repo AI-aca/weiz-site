@@ -19,13 +19,16 @@ export interface CardOver {
   day: string | null;
 }
 
+/** 끝의 한 글자 낱말("… 새 반"의 "반")은 앞 낱말과 붙여 둔다 — 둘째 줄에 한 글자만 떨어지지 않게(text-wrap: balance 는 원장님이 확정한 간담회 카드의 줄바꿈까지 바꾼다) */
+const keepLast = (title: string): string => title.replace(/ (\S)$/, '\u00a0$1');
+
 export function cardOver(
   post: Pick<PostSummary, 'type' | 'category' | 'template' | 'title'>,
   event: PostEvent | null,
   now?: number,
 ): CardOver | null {
   if (post.type === 'story') return null;
-  if (post.template !== 'event_notice') return { kind: cardLabel(post) ?? '', title: post.title, grades: '', who: null, day: null };
+  if (post.template !== 'event_notice') return { kind: cardLabel(post) ?? '', title: keepLast(post.title), grades: '', who: null, day: null };
   // 날짜만(시각은 글 화면 · 일정 상자에) — 표기는 eventWhenText 하나를 따른다
   const day = event ? eventWhenText({ event_at: event.event_at, ends_at: null }, now).replace(/ \d{2}:\d{2}$/, '') : '';
   // 대상 글자는 eventTargetText 그대로 — 앞에 학년 범위를 붙인 때만 둘로 나눈다(덧붙인 말이 같은 학년을 이미 적었으면 덧붙인 말만 온다)
@@ -34,5 +37,5 @@ export function cardOver(
   const note = event?.target?.trim() ?? '';
   const split = range !== '' && target === [range, note].filter(Boolean).join(' ');
   const grades = split ? (note ? `${range} ` : range) : '';
-  return { kind: EVENT_KIND_LABEL[event?.kind ?? 'other'], title: post.title, grades, who: target.slice(grades.length) || null, day: day || null };
+  return { kind: EVENT_KIND_LABEL[event?.kind ?? 'other'], title: keepLast(post.title), grades, who: target.slice(grades.length) || null, day: day || null };
 }
