@@ -226,7 +226,7 @@ export async function docNamesScenarios({ scenario, newPage, ref, base }) {
     const { page, log } = await open(360, MANAGER, { on: true });
     await put(page, base);
     await page.locator('[data-mf-read]').click();
-    await page.locator('[data-mf-people-ok], [data-mf-before], [data-mf-wait]').first().waitFor();
+    await page.locator('[data-mf-people-ok]').waitFor({ timeout: 5000 }).catch(() => {});
     assert.equal(await page.locator('[data-mf-people-ok]').count(), 1, '이름 · 연락처 열을 확인하지 않고 보냄');
     await page.locator('[data-mf-people-ok]').click();
     await page.locator('[data-mf-read]').click();
