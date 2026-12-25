@@ -76,6 +76,35 @@ async function portIsFree(port) {
  * 다른 작업공간의 서버가 같은 포트를 쓰고 있으면 그 서버에 붙어 시험하지 않도록, 띄우기 전에 포트가 비었는지 보고(차 있으면 멈춤)
  * 뜬 뒤에도 우리 child 가 살아 있는지 본다(포트를 못 잡고 죽었는데 남의 서버가 답하는 경우를 막음).
  */
+/** startPreview 가 띄운 서버들의 주소(serveDist 가 이 주소의 요청만 메모리에서 답한다) */
+const previews = new Set();
+const DIST = path.join(ROOT, 'dist');
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', ico: 'image/x-icon', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8', xml: 'application/xml' };
+/** @type {Map<string, Promise<Buffer | null>>} */
+const distFiles = new Map();
+/**
+ * 빌드 결과를 통신 없이 메모리에서 답한다(시험 도구만).
+ * 까닭(2026-12-25 잰 값): 이 PC 는 통신을 하는 과정이 통째로 약 10초씩 멈춘다(1ms 시계도 10초 — 화면 · 서버 코드와 무관). 관리자 쪽은 파일 40여 개를 받아서
+ * 멈춤이 겹치면 쪽 열기가 90초도 넘겼다(상황1225 ④-2 가 한 번 떨어진 회차와 같은 자리). 기다림을 늘려서는 못 덮는다.
+ * 빌드에 있는 파일의 GET 만 답하고 나머지(없는 주소 · 옮김)는 미리보기 서버로 보낸다. 맥락(context)에 걸어 시험이 page.route 로 건 것이 늘 먼저다.
+ */
+export async function serveDist(context) {
+  if (context.__serveDist) return;
+  context.__serveDist = true;
+  await context.route((url) => previews.has(url.origin), async (route) => {
+    const req = route.request();
+    const name = decodeURIComponent(new URL(req.url()).pathname);
+    const rel = name.endsWith('/') ? `${name}index.html` : name;
+    const type = TYPES[path.extname(rel).slice(1)];
+    const file = path.join(DIST, rel);
+    if (req.method() !== 'GET' || !type || !file.startsWith(DIST + path.sep)) return route.fallback();
+    if (!distFiles.has(file)) distFiles.set(file, readFile(file).catch(() => null));
+    const body = await distFiles.get(file);
+    if (!body) return route.fallback();
+    return route.fulfill({ body, headers: { 'content-type': type } });
+  });
+}
+
 export async function startPreview(port = 0) {
   const p = port || (await freePort());
   if (!(await portIsFree(p))) throw new Error(`포트 ${p} 를 다른 서버가 쓰고 있습니다. 다른 포트를 주거나(환경변수) 비워 두세요(빈 포트를 고름).`);
@@ -91,7 +120,10 @@ export async function startPreview(port = 0) {
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(`미리보기 서버가 멈췄습니다(포트 ${p}, 끝남 코드 ${child.exitCode}).`);
     try {
-      if ((await fetch(`${base}/admin/login/`)).ok && child.exitCode === null) return child;
+      if ((await fetch(`${base}/admin/login/`)).ok && child.exitCode === null) {
+        previews.add(base);
+        return child;
+      }
     } catch {
       // 서버가 뜨는 중
     }
@@ -176,6 +208,7 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  * requestedBy: posts_guard 처럼 → pending 으로 바뀔 때 requested_by 를 로그인한 관리자 id 로 적는다(db-rules.mjs — 기본은 적지 않음).
  */
 export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false, inquiryDelete = null, inquiryHidden = true, eventTarget = true, oauth = null, oauthError = null, dates = false } = {}) {
+  await serveDist(page.context());
   const log = [];
   // 대상 학년 · 재원생 대상 칸(묶음 ET): 'lost' 는 처음엔 있다가 짝 함수가 두 칸을 버린 뒤부터 없는 DB 처럼(저장 뒤 경고 시험)
   let targetGone = eventTarget === false;
