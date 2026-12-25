@@ -22,8 +22,10 @@ export interface PdfText {
   state: PdfTextState;
   text: string;
   pages: number;
-  /** 글자가 없던 쪽 수(state text 에서 — 일부만 스캔) */
-  blank: number;
+  /** 글자가 하나도 없는 쪽(그림 · 선뿐 — 정말 빈 쪽은 넣지 않는다). state text 에서만 */
+  blank: number[];
+  /** 글자가 조금뿐인 그림 쪽(스캔 앱이 찍은 글자만 있는 스캔일 수 있다). state text 에서만 */
+  thin: number[];
   /** 상한 때문에 보지 않은 뒤쪽 수 */
   left: number;
 }
@@ -32,9 +34,14 @@ export const PDF_TEXT_LIMITS = {
   /** 이 쪽 수까지 읽는다 */
   pages: 60,
   waitMs: 20_000,
+  /** 그림이 있는 쪽의 글자가 이보다 적으면 스캔한 쪽일 수 있다고 말한다 */
+  thinChars: 80,
   /** 빈칸 뺀 글자가 이보다 적으면 글자 없는 PDF 로 본다(쪽 번호 · 도장만 있는 스캔) */
   minChars: 12,
 } as const;
+
+/** 글자가 적은 쪽에 그려진 것: 그림 · 선(글자를 선으로 바꾼 것일 수 있음) · 없음 */
+export type PageDrawn = 'image' | 'lines' | 'none';
 
 interface Cell {
   x: number;
@@ -45,11 +52,15 @@ interface Line {
   y: number;
   size: number;
   cells: Cell[];
+  /** 더 좁은 틈(NARROW_GAP)에서도 끊은 칸 — 칸이 좁은 표 찾기에만 쓴다 */
+  fine: Cell[];
 }
 
 /** 칸 사이로 볼 틈(글자 크기의 배). 보통 띄어쓰기는 0.2 ~ 1 */
 const CELL_GAP = 1.8;
 const SPACE_GAP = 0.15;
+/** 칸이 좁은 표의 틈. 이 틈만으로는 표로 보지 않는다 — 세 줄 · 세 칸 이상에서 같은 자리에 틈이 이어질 때만(narrowTable) */
+const NARROW_GAP = 1;
 
 /** 한 쪽의 조각 → 위에서 아래로 줄. 같은 줄 = 글자 크기의 절반 안 */
 function linesOf(items: readonly PdfPiece[]): Line[] {
@@ -65,19 +76,36 @@ function linesOf(items: readonly PdfPiece[]): Line[] {
       row.size = Math.max(row.size, p.size);
     } else rows.push({ y: p.y, size: p.size, parts: [p] });
   }
-  return rows.map(({ y, size, parts }) => {
+  const cut = (parts: typeof pieces, size: number, wide: number): Cell[] => {
     const cells: Cell[] = [];
     for (const p of [...parts].sort((a, b) => a.x - b.x)) {
       const last = cells.at(-1);
       const gap = last ? p.x - last.end : Infinity;
-      if (last && gap <= size * CELL_GAP) {
+      if (last && gap <= size * wide) {
         last.text += (gap > size * SPACE_GAP ? ' ' : '') + p.str;
         last.end = Math.max(last.end, p.x + p.width);
       } else cells.push({ x: p.x, end: p.x + p.width, text: p.str });
     }
     for (const c of cells) c.text = c.text.normalize('NFC').replace(/\s+/g, ' ').trim();
-    return { y, size, cells };
-  });
+    return cells;
+  };
+  return rows.map(({ y, size, parts }) => ({ y, size, cells: cut(parts, size, CELL_GAP), fine: cut(parts, size, NARROW_GAP) }));
+}
+
+/** 칸이 좁은 표: from 줄부터 칸 수가 같은 줄이 셋 이상(칸 셋 이상)이고, 칸 사이마다 모든 줄이 함께 비운 세로 틈이 있으면 그 줄 수와 칸. 아니면 null */
+function narrowTable(lines: readonly Line[], from: number): string[][] | null {
+  const cols = lines[from].fine.length;
+  if (cols < 3) return null;
+  let to = from;
+  while (to < lines.length && lines[to].fine.length === cols) to++;
+  const run = lines.slice(from, to);
+  if (run.length < 3) return null;
+  for (let c = 1; c < cols; c++) {
+    const left = Math.max(...run.map((l) => l.fine[c - 1].end));
+    const right = Math.min(...run.map((l) => l.fine[c].x));
+    if (right - left < run[0].size * 0.5) return null;
+  }
+  return run.map((l) => l.fine.map((c) => c.text));
 }
 
 /** 칸이 둘 이상인 줄들 → 표의 칸 배열. 칸 자리가 서로 맞지 않으면 null */
@@ -125,10 +153,17 @@ export function pdfPageText(items: readonly PdfPiece[]): string {
     while (j < lines.length && lines[j].cells.length > 1) j++;
     // 문단 사이가 벌어진 곳은 빈 줄
     const wide = prev !== null && prev.y - lines[i].y > Math.max(prev.size, lines[i].size) * 2.4;
+    const narrow = narrowTable(lines, i);
+    const run = lines.slice(i, j);
+    const cols = j - i >= 2 ? columnsOf(run) : null;
+    const table = j - i >= 2 && !cols ? tableOf(run) : null;
+    if (narrow && !cols && (!table || table[0].length < narrow[0].length)) {
+      out.push(out.length ? `\n${tableText(narrow)}\n` : `${tableText(narrow)}\n`);
+      i += narrow.length;
+      prev = lines[i - 1];
+      continue;
+    }
     if (j - i >= 2) {
-      const run = lines.slice(i, j);
-      const cols = columnsOf(run);
-      const table = cols ? null : tableOf(run);
       const text = cols ? cols.join('\n') : table ? tableText(table) : run.map((l) => l.cells.map((c) => c.text).join('  ')).join('\n');
       out.push(out.length ? `\n${text}\n` : `${text}\n`);
       prev = run.at(-1) ?? null;
@@ -149,14 +184,34 @@ export function garbled(text: string): boolean {
   return chars.length > 0 && chars.filter((c) => /[\p{Cc}\p{Co}\p{Cn}\uFFFD]/u.test(c)).length > chars.length * 0.1;
 }
 
-/** 쪽마다의 조각 → 결과. total = PDF 전체 쪽 수 */
-export function pdfTextFrom(pages: readonly (readonly PdfPiece[])[], total: number = pages.length): PdfText {
+/** 빈칸을 뺀 글자 수 */
+export const charsOf = (items: readonly PdfPiece[]): number => [...items.map((i) => i.str).join('').replace(/\s/g, '')].length;
+
+/** 쪽마다의 조각 → 결과. total = PDF 전체 쪽 수, drawn = 쪽마다 그려진 것(모르면 글자 없는 쪽을 못 읽은 쪽으로 친다) */
+export function pdfTextFrom(pages: readonly (readonly PdfPiece[])[], total: number = pages.length, drawn: readonly PageDrawn[] = []): PdfText {
   const raw = pages.flatMap((p) => p.map((i) => i.str)).join('');
-  const base = { pages: total, blank: 0, left: Math.max(0, total - pages.length) };
-  if ([...raw.replace(/\s/g, '')].length < PDF_TEXT_LIMITS.minChars) return { ...base, state: 'scan', text: '' };
+  const base = { pages: total, blank: [], thin: [], left: Math.max(0, total - pages.length) };
+  // 글자가 몇 자뿐이어도 그림이 하나도 없으면("휴강 안내" 한 줄) 스캔이 아니라 그대로 읽은 것이다
+  const plain = raw.trim() !== '' && drawn.length === pages.length && drawn.every((d) => d === 'none');
+  if ([...raw.replace(/\s/g, '')].length < PDF_TEXT_LIMITS.minChars && !plain) return { ...base, state: 'scan', text: '' };
   if (garbled(raw)) return { ...base, state: 'garbled', text: '' };
   const texts = pages.map(pdfPageText);
-  return { ...base, state: 'text', text: texts.filter(Boolean).join('\n\n'), blank: texts.filter((t) => !t).length };
+  const at = (f: (i: number) => boolean): number[] => pages.flatMap((_, i) => (f(i) ? [i + 1] : []));
+  return { ...base, state: 'text', text: texts.filter(Boolean).join('\n\n'), blank: at((i) => !texts[i] && drawn[i] !== 'none'), thin: at((i) => texts[i] !== '' && drawn[i] === 'image' && charsOf(pages[i]) < PDF_TEXT_LIMITS.thinChars) };
+}
+
+/** 다 읽지 못했다(글자가 없는 쪽 · 스캔일 수 있는 쪽 · 보지 않은 뒤쪽) */
+export const partial = (r: PdfText | undefined): boolean => !!r && r.state === 'text' && (r.blank.length > 0 || r.thin.length > 0 || r.left > 0);
+
+/** [1,2,3,7] → "1~3쪽 · 7쪽" */
+export function pageList(pages: readonly number[]): string {
+  const spans: [number, number][] = [];
+  for (const p of [...pages].sort((a, b) => a - b)) {
+    const last = spans.at(-1);
+    if (last && p === last[1] + 1) last[1] = p;
+    else spans.push([p, p]);
+  }
+  return spans.map(([a, b]) => (a === b ? `${a}쪽` : `${a}~${b}쪽`)).join(' · ');
 }
 
 const n = (v: number) => v.toLocaleString('en-US');
@@ -170,20 +225,46 @@ const WHY: Readonly<Record<Exclude<PdfTextState, 'text'>, string>> = {
 export const PDF_TEXT_WORDS = {
   locked: '암호가 걸린 PDF 라 열지 못했습니다. PDF 를 열어 암호를 풀고 다시 저장하거나, 인쇄에서 [PDF로 저장]한 새 파일을 올려 주세요.',
   /** 이 기기에서 뽑은 글자 한 줄(AI 꺼짐 · 관문) */
-  read: (r: PdfText) => `이 기기에서 PDF 글자 ${n([...r.text].length)}자를 뽑았습니다.${rest(r)}`,
+  read: (r: PdfText) => `이 기기에서 PDF ${partial(r) ? `${n(r.pages)}쪽 가운데 ${pageList(readPages(r))}의 ` : ''}글자 ${n([...r.text].length)}자를 뽑았습니다.${rest(r)}`,
+  /** 읽지 못한 쪽만(파일 이름과 함께 — 관문 · 넘겨받은 글 만들기 화면) */
+  gaps: (name: string, r: PdfText | undefined) => (partial(r) && r ? `${name}: ${rest(r).trim()}` : ''),
   /** 못 뽑은 까닭 한 줄 */
   not: (s: PdfTextState) => `${WHY[s === 'text' ? 'failed' : s]} 이 기기에서 글자를 뽑지 못했습니다.`,
   /** 꺼짐: 못 뽑았을 때 할 일 */
   offNot: (s: PdfTextState) => `${PDF_TEXT_WORDS.not(s)} 필요한 글은 아래 메모 칸에 적어 주세요.`,
   /** 사진 글 관문 */
-  gateRead: 'PDF 의 글자도 이 기기에서 뽑아 함께 넘깁니다.',
-  gateNot: (names: readonly string[]) => `${names.join(' · ')}: 이 기기에서 글자를 뽑지 못했습니다(스캔한 PDF 등). [AI 로 PDF 읽고 넘기기]를 누르면 AI 가 PDF 만 읽어 그 글을 넘깁니다. 넣은 사진은 보내지 않습니다.`,
+  gateRead: 'PDF 의 글자도 이 기기에서 뽑아 함께 넘깁니다. 그림 속 글자는 넘기지 않습니다.',
+  gatePart: (name: string, r: PdfText) => `${name}: PDF ${n(r.pages)}쪽 가운데 ${pageList(readPages(r))}의 글자만 뽑아 넘깁니다.${rest(r)}`,
+  gateNot: (names: readonly string[]) => `${names.join(' · ')}: 이 기기에서 글자를 뽑지 못했습니다(스캔한 PDF 등). 그대로 넘기면 이 PDF 의 글은 넘어가지 않습니다.`,
+  /** 읽기 전에 넘긴 글 만들기 화면: 글자를 못 뽑은 PDF */
+  notPassed: (names: readonly string[]) => `${names.join(' · ')}: 글자를 뽑지 못해 이 PDF 의 글은 넣지 못했습니다. 필요한 내용은 직접 적어 주세요.`,
   gateAi: 'AI 로 PDF 읽고 넘기기',
+  /** 그 단추가 실제로 보내는 것(screens/make-from-input.ts read 의 gate 와 같아야 한다) */
+  gateSend: (o: { docs: boolean; memo: boolean; asked: boolean; docPics: boolean; photos: boolean }) => {
+    const more = [o.docs ? '문서 글' : '', o.memo ? '메모' : '', o.asked ? '물음에 적은 답' : ''].filter(Boolean).join(' · ');
+    return [
+      `[AI 로 PDF 읽고 넘기기]를 누르면 ${more ? `PDF 와 함께 넣은 ${more}도 AI 에 보내고,` : 'PDF 를 AI 에 보내고,'} AI 가 읽어 정리한 글을 넘깁니다.`,
+      o.docPics ? '문서 속 그림은 글자가 있을 만하고 사람이 없는 것만 보냅니다.' : '',
+      o.photos ? '따로 넣은 사진은 보내지 않습니다.' : '',
+      '사람 얼굴이 있는 PDF 쪽도 보내지 않습니다.',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  },
   /** 둘째 PDF */
-  second: (r: PdfText) => `PDF 는 1개만 그림까지 통째로 읽습니다. 이 PDF 는 이 기기에서 글자 ${n([...r.text].length)}자를 뽑아 함께 읽습니다(그림 속 글자는 읽지 않습니다).${rest(r)}`,
+  second: (r: PdfText) => `그림 속 글자까지 AI 가 읽는 PDF 는 1개입니다. 이 PDF 는 이 기기에서 글자 ${n([...r.text].length)}자를 뽑아 함께 읽습니다(그림 속 글자는 읽지 않습니다).${rest(r)}`,
   secondNot: (s: PdfTextState) => `PDF 는 한 번에 1개만 통째로 읽습니다. 이 PDF 는 ${WHY[s === 'text' ? 'failed' : s]} 함께 읽지 못합니다. 앞의 PDF 와 하나로 묶거나, 필요한 쪽을 캡처해 [사진/캡처]로 올려 주세요.`,
 } as const;
 
+/** 글자를 읽은 쪽 */
+const readPages = (r: PdfText): number[] => Array.from({ length: r.pages - r.left }, (_, i) => i + 1).filter((p) => !r.blank.includes(p));
+
+/** 못 읽은 쪽과 까닭. 다 읽었으면 '' */
 function rest(r: PdfText): string {
-  return `${r.blank ? ` 글자가 없는 ${r.blank}쪽은 읽지 못했습니다.` : ''}${r.left ? ` 뒤 ${r.left}쪽은 보지 않았습니다.` : ''}`;
+  const end = r.pages - r.left;
+  return [
+    r.blank.length ? ` ${pageList(r.blank)}은 글자가 없는 그림 쪽(스캔 등)이라 읽지 못했습니다.` : '',
+    r.thin.length ? ` ${pageList(r.thin)}은 글자가 거의 없는 그림 쪽입니다. 스캔한 것이면 그림 속 글은 읽지 못했습니다.` : '',
+    r.left ? ` ${pageList(Array.from({ length: r.left }, (_, i) => end + 1 + i))}은 한 번에 ${end}쪽까지만 읽어 보지 않았습니다.` : '',
+  ].join('');
 }

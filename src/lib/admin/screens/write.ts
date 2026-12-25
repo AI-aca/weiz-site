@@ -202,6 +202,8 @@ import { stepNavList, type NavStep } from '../step-nav';
 import { MF_FAIL, MF_TEXT, flowSteps, makeFromHref, pickFile, type MfImageKind } from '../make-from-read';
 import { TEXT_PIC_DOC, TEXT_PIC_READ, TEXT_PIC_WHERE, textPicFill, textPicTarget } from '../text-pic-read';
 import { readPdf, readTextPics, type TextPicRead } from './text-pic-call';
+import { pdfAskBox } from './make-from-input';
+import type { PdfAnswer, PdfFaceCheck } from '../pdf-send';
 import { DIRECT_TEXT } from '../make-from-direct';
 import { restoreDeep, restoreWord, type HiddenText } from '../name-undo';
 import { maskRosterName } from '../editor/roster-input';
@@ -4609,6 +4611,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   /** [문서 올리기(PDF)]: 수업 살펴보기 · 학습노트 · 센터 이모저모 새 글 · 임시저장 글(AI 가 켜져 있을 때) */
   const docReadOn = (): boolean => isLook() && !aiOff && !afterRequest;
+  /** 얼굴이 있는지 확인하지 못해 보내기 전에 멈춘 PDF · 쪽을 보는 동안의 진행 한 줄 */
+  let docAsk: { file: File; check: PdfFaceCheck; canDrop: boolean } | null = null;
+  let docWait = '';
   function docReadBox(): HTMLElement {
     const t = TEXT_PIC_DOC;
     const where = TEXT_PIC_WHERE[picTarget()];
@@ -4629,13 +4634,19 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       { class: 'adm-field', 'data-doc-read-box': '' },
       h('p', { class: 'adm-help', 'data-doc-read-help': '' }, picRead.closed ? t.closed(where) : t.help(where)),
       h('p', { class: 'adm-form__actions' }, btn, input),
+      mine && picRead.busy ? h('p', { class: 'adm-help', role: 'status', 'data-doc-read-wait': '' }, docWait) : null,
+      docAsk && !picRead.busy ? docAskBox(docAsk) : null,
       mine && picRead.error ? h('p', { class: 'adm-lock-note', role: 'alert', tabindex: -1, 'data-doc-read-error': '' }, picRead.error) : null,
       mine ? readDoneBox() : null,
     );
   }
 
-  async function readDoc(f: File): Promise<void> {
+  const docAskBox = (a: NonNullable<typeof docAsk>): HTMLElement => pdfAskBox(a, a.file.name, false, (v) => void readDoc(a.file, v));
+
+  async function readDoc(f: File, answer?: PdfAnswer): Promise<void> {
     if (picRead.busy) return;
+    docAsk = null;
+    docWait = '';
     picRead.from = 'doc';
     picRead.error = '';
     picRead.note = '';
@@ -4648,10 +4659,26 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     docRedraw();
     // PDF 속 그림 → 사진 후보(가리기를 거쳐야 올라감) · 글자 → 같은 ai-extract 한 번. 그림 꺼내기가 실패해도 글자 읽기는 한다
     const [r, pics] = await Promise.all([
-      readPdf(ctx, f, { centerId: state.center_id, postId: row?.id ?? null, template: state.template }),
+      readPdf(ctx, f, {
+        centerId: state.center_id,
+        postId: row?.id ?? null,
+        template: state.template,
+        answer,
+        wait: (text) => {
+          docWait = text;
+          const p = root.querySelector('[data-doc-read-wait]');
+          if (p) p.textContent = text;
+        },
+        stopped: () => !root.isConnected,
+      }),
       f.arrayBuffer().then(async (b) => (await import('../pdf-images')).extractPdfImages(new Uint8Array(b))).catch(() => null),
     ]);
     picRead.busy = false;
+    if (r.kind === 'ask') {
+      // 사진 후보도 답한 뒤에 넣는다(두 번 들어가지 않게)
+      docAsk = { file: f, check: r.check, canDrop: r.canDrop };
+      return docRedraw('#pdf-face-h');
+    }
     // 그림 갈래(글자 · 사진)는 서버에 보내지 않았으니 모름(null) — 고르면 가리기 창이 묻는다
     const got = (pics?.images ?? []).slice(0, Math.max(0, DOC_IMAGE_LIMITS.count - docPics.length));
     if (got.length) {
@@ -4664,7 +4691,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       picRead.error = [TEXT_PIC_DOC.closed(TEXT_PIC_WHERE[picTarget()]), picLine].filter(Boolean).join(' ');
     } else if (r.kind === 'failed') picRead.error = [r.message || MF_FAIL.error, picLine].filter(Boolean).join(' ');
     else if (r.kind === 'none') picRead.error = TEXT_PIC_DOC.empty;
-    else if (applyRead(r, TEXT_PIC_DOC.done(TEXT_PIC_WHERE[picTarget()]), TEXT_PIC_DOC.empty, [picLine])) {
+    else if (applyRead(r, TEXT_PIC_DOC.done(TEXT_PIC_WHERE[picTarget()]), TEXT_PIC_DOC.empty, [r.note ?? '', picLine])) {
       changed();
       draw();
       root.querySelector<HTMLElement>('[data-text-pics-done]')?.focus();

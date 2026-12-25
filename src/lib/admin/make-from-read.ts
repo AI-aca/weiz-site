@@ -180,6 +180,10 @@ export const MF_TEXT = {
   hwpRead: (format: HangulFormat, s: { paragraphCount: number; headingCount?: number; tableCount: number; charCount: number; truncated: boolean }, limit: number = MF_LIMITS.docx) =>
     `${hangulLabel(format)}에서 ${s.headingCount ? `제목 ${s.headingCount.toLocaleString('en-US')}개 · ` : ''}문단 ${s.paragraphCount.toLocaleString('en-US')}개 · 표 ${s.tableCount}개 · 글자 ${s.charCount.toLocaleString('en-US')}자를 읽었습니다.${s.truncated ? ` 뒷부분은 ${limit.toLocaleString('en-US')}자에서 잘렸습니다.` : ''}`,
   fileNote: 'PDF · 사진은 읽는 데만 쓰고 보관하지 않습니다.',
+  /** 사진 글(관문)을 골랐을 때의 사진 줄 — [AI 로 PDF 읽고 넘기기]도 사진은 보내지 않는다 */
+  photoGated: '이 사진은 AI 에 보내지 않고 사진 후보로만 넘깁니다.',
+  /** 첫 PDF: AI 에 보내기 전에 하는 일(../pdf-pages.ts readyPdf) */
+  pdfNote: 'AI 에 보내기 전에 이 기기에서 사람 얼굴을 찾아, 얼굴이 있는 쪽은 빼고 보냅니다.',
   photoNote: '사진은 긴 변 1600px 로 줄여 보냅니다.',
   /** 사진 · 캡처도 글 만들기 사진 칸의 사진 후보로(고른 것만 얼굴 가리기를 거쳐 올림 — screens/write.ts docPhotoBox) */
   photoPick: '다음 화면(글 만들기) 사진 칸에서 이 사진을 사진 후보로 고를 수 있습니다(글자만 넘기는 [센터 이야기로 넘기기]로는 넘어가지 않습니다). 고르면 얼굴을 가린 그림만 올립니다.',

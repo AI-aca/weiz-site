@@ -237,7 +237,7 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
       assert.equal(await line.getAttribute('data-mf-doc-pics'), '2');
       assert.ok(await page.evaluate(() => performance.getEntriesByType('resource').some((e) => e.name.includes('/admin/vendor/pdfjs/6.5.438/pdf.worker.min.mjs'))), '같이 둔 pdf.js 일꾼을 받지 않음');
       assert.deepEqual(outside, [], '바깥 요청');
-      assert.match(await line.textContent(), /^PDF 속 그림 2장을 꺼냈습니다\. PDF 는 그대로 AI 가 읽고, .* 뺀 것: 아주 작은 그림\(기호 · 선\) 1장\.$/);
+      assert.match(await line.textContent(), /^PDF 속 그림 2장을 꺼냈습니다\. 꺼낸 그림은 .* 뺀 것: 아주 작은 그림\(기호 · 선\) 1장\.$/);
       await shot(page, `pdf-pics-chosen-${width}.png`);
       await checkScreen(page, `PDF 그림 꺼냄 ${width}`, width);
       await page.locator('[data-mf-read]').click();

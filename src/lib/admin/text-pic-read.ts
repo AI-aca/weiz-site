@@ -70,7 +70,7 @@ export const TEXT_PIC_READ = {
 export const TEXT_PIC_DOC = {
   button: '문서 올리기(PDF)',
   help: (where: string) =>
-    `PDF 를 올리면 AI 가 이 화면에서 글자를 읽어 ${where}에 넣고, PDF 속 그림은 사진 칸의 사진 후보로 둡니다(사진은 고른 장마다 얼굴 가리기를 거쳐 올라갑니다). PDF 는 자료로 만들기와 같이 통째로 AI 에 보내니, 학생 얼굴 · 이름이 든 PDF 는 올리지 말고 직접 적어 주세요. 한글 · 워드 · 사진은 [자료로 만들기]로 올립니다.`,
+    `PDF 를 올리면 AI 가 이 화면에서 글자를 읽어 ${where}에 넣고, PDF 속 그림은 사진 칸의 사진 후보로 둡니다(사진은 고른 장마다 얼굴 가리기를 거쳐 올라갑니다). PDF 는 이 기기에서 먼저 사람 얼굴을 찾아, 얼굴이 있는 쪽은 빼고 AI 에 보냅니다. 이름 · 전화번호는 가리지 못하니 그런 PDF 는 올리지 말고 직접 적어 주세요. 한글 · 워드 · 사진은 [자료로 만들기]로 올립니다.`,
   reading: 'PDF 를 읽는 중입니다…',
   done: (where: string) => `PDF 의 글자를 읽어 ${where}에 넣었습니다. 맞는지 확인하고 고쳐 주세요.`,
   /** left: 후보 상한을 채워 보지 않은 뒤쪽 수(pdf-images.ts pagesLeft — 자료로 만들기 pdfImagesLine 과 같은 알림, 채점 #320 −2) */

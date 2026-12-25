@@ -7,11 +7,11 @@
  *
  * 부품: pdf.js(Mozilla, Apache-2.0)를 우리 사이트에 같이 둔 파일(public/admin/vendor/pdfjs/6.5.438/ — 출처 · 무결성은 그 README)로,
  * PDF 를 고를 때만 처음 받는다(관리자 첫 화면 · 방문자 화면은 받지 않는다). 받는 양 pdf.min.mjs 474KB(gzip 136KB) + 일꾼 1.27MB(gzip 378KB).
- * 그리기(쪽 그림)는 하지 않고 쪽마다 연산자 목록의 그림 그리기(paintImageXObject)만 따라가 그림 객체를 받는다 — 글꼴 · 문자표 파일이 필요 없다.
+ * 그림 꺼내기 · 글자 뽑기는 쪽을 그리지 않고 연산자 목록의 그림 그리기(paintImageXObject)만 따라가 그림 객체를 받는다. 쪽을 그리는 것은 AI 에 보내기 전 얼굴 보기(./pdf-pages.ts)뿐이다.
  * JPEG 2000 · JBIG2 그림(해독 wasm 을 두지 않음)과 아주 작은 그림(기호 · 선)은 빼고 센다.
  */
 import { DOC_IMAGE_LIMITS, pickImages, sniffImage, type DocImagesResult } from './doc-images';
-import { PDF_TEXT_LIMITS, pdfTextFrom, type PdfPiece, type PdfText } from './pdf-text';
+import { PDF_TEXT_LIMITS, charsOf, pdfTextFrom, type PageDrawn, type PdfPiece, type PdfText } from './pdf-text';
 
 export const PDF_VENDOR_DIR = '/admin/vendor/pdfjs/6.5.438/';
 
@@ -42,17 +42,18 @@ interface PdfImageObj {
 interface PdfObjs {
   get(id: string, callback: (v: unknown) => void): void;
 }
-interface PdfPage {
+export interface PdfPage {
+  getViewport(o: { scale: number }): { width: number; height: number };
+  render(o: { canvas: HTMLCanvasElement; canvasContext: CanvasRenderingContext2D; viewport: { width: number; height: number } }): { promise: Promise<void> };
   getOperatorList(): Promise<{ fnArray: number[]; argsArray: unknown[][] }>;
   getTextContent(): Promise<{ items: (PdfPiece | { type: string })[] }>;
   objs: PdfObjs;
   commonObjs: PdfObjs;
   cleanup(): void;
 }
-interface PdfDoc {
+export interface PdfDoc {
   numPages: number;
   getPage(n: number): Promise<PdfPage>;
-  destroy(): Promise<void>;
 }
 interface PdfJs {
   GlobalWorkerOptions: { workerSrc: string };
@@ -78,12 +79,26 @@ function loadPdfJs(): Promise<PdfJs> {
 /** pdf.js 를 여는 값(그림 · 글자 같음): 문자열을 코드로 실행하지 않고, 글꼴을 화면에 붙이지 않는다 */
 const openWith = (input: Uint8Array) => ({ data: input.slice(), isEvalSupported: false, disableFontFace: true, useSystemFonts: false, stopAtErrors: false });
 
+/** PDF 를 연다(쪽 그리기 — ./pdf-pages.ts). 못 열면 던진다 */
+export async function openPdf(input: Uint8Array): Promise<{ doc: PdfDoc; OPS: Record<string, number>; close(): void }> {
+  const pdfjs = await loadPdfJs();
+  const task = pdfjs.getDocument(openWith(input));
+  // 닫기는 여는 일(task) 쪽에 있다 — 문서(doc)에는 없다
+  const close = (): void => void task.destroy().catch(() => {});
+  try {
+    return { doc: await task.promise, OPS: pdfjs.OPS, close };
+  } catch (e) {
+    close();
+    throw e;
+  }
+}
+
 /**
  * PDF 글자를 이 기기에서 뽑는다(글로 잇는 규칙은 ./pdf-text.ts). 던지지 않는다 — 암호면 locked, 열지 못하거나 늦으면 failed.
  * 늦으면 그때까지 읽은 쪽을 버린다(앞부분만 넣고 다 읽은 것처럼 보이지 않게).
  */
 export async function readPdfText(input: Uint8Array): Promise<PdfText> {
-  const none = (state: PdfText['state']): PdfText => ({ state, text: '', pages: 0, blank: 0, left: 0 });
+  const none = (state: PdfText['state']): PdfText => ({ state, text: '', pages: 0, blank: [], thin: [], left: 0 });
   let task: { destroy(): Promise<void> } | null = null;
   let stop = false;
   const work = (async (): Promise<PdfText> => {
@@ -92,14 +107,22 @@ export async function readPdfText(input: Uint8Array): Promise<PdfText> {
     task = t;
     const doc = await t.promise;
     const pages: PdfPiece[][] = [];
+    const drawn: PageDrawn[] = [];
+    const image = new Set(Object.entries(pdfjs.OPS).flatMap(([k, v]) => (/image/i.test(k) ? [v] : [])));
+    const paint = new Set(['constructPath', 'shadingFill', 'fill', 'stroke', 'showText', 'paintFormXObjectBegin'].map((k) => pdfjs.OPS[k]));
     for (let n = 1; n <= Math.min(doc.numPages, PDF_TEXT_LIMITS.pages) && !stop; n++) {
       const page = await doc.getPage(n);
       const { items } = await page.getTextContent();
-      pages.push(items.filter((i): i is PdfPiece => 'str' in i));
+      const pieces = items.filter((i): i is PdfPiece => 'str' in i);
+      pages.push(pieces);
+      // 글자가 없거나 아주 적은 쪽만: 그림 쪽(스캔)인지, 정말 빈 쪽인지 본다
+      const few = charsOf(pieces) < PDF_TEXT_LIMITS.thinChars;
+      const fns = few ? (await page.getOperatorList()).fnArray : [];
+      drawn.push(!few ? 'none' : fns.some((f) => image.has(f)) ? 'image' : fns.some((f) => paint.has(f)) ? 'lines' : 'none');
       page.cleanup();
       await yieldToScreen();
     }
-    return pdfTextFrom(pages, doc.numPages);
+    return pdfTextFrom(pages, doc.numPages, drawn);
   })().catch((e: unknown) => none((e as { name?: string } | null)?.name === 'PasswordException' ? 'locked' : 'failed'));
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<PdfText>((resolve) => {

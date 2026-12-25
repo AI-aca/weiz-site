@@ -57,7 +57,7 @@ import { sourceView, type SourceView } from '../editor/source-view';
 import { EMPTY_EVENT_FORM } from '../post-event-input';
 import { MISC, mountWriteFrom, stepsFor } from './write';
 import { stepNavList } from '../step-nav';
-import { PASS_MEMO_MAX, PASS_TEXT, admissionFrom, lessonFrom, passCut, passSource } from '../make-from-pass';
+import { PASS_MEMO_MAX, PASS_TEXT, admissionFrom, lessonFrom, passParts, passSource } from '../make-from-pass';
 import { carryTexts } from '../make-from-files';
 import { MF_ADMISSION, MF_LIMITS, eventDeadline, faceAnswersOf, fileKind, type MfGated, type MfImageKind } from '../make-from-read';
 import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImageName } from '../doc-images';
@@ -65,7 +65,8 @@ import { readAiEnabled } from '../ai-switch';
 import { directPass, maskForBody } from '../make-from-direct';
 import { kstDate } from '../editor/memo-fill';
 import { MF_CLASS_TEXT, withoutClassTables } from '../make-from-classes';
-import { INPUT_HELP, INPUT_TYPE, daysError, daysOk, directText, emptyInput, gateBox, makeInput, peopleOpen, peopleWords, unreadPdfs, type Done, type InputState } from './make-from-input';
+import { PDF_TEXT_WORDS } from '../pdf-text';
+import { INPUT_HELP, INPUT_TYPE, daysError, daysOk, directText, emptyInput, gateBox, makeInput, pdfGaps, pdfsForAi, peopleOpen, peopleWords, unreadPdfs, type Done, type InputState } from './make-from-input';
 import {
   MF_DAILY,
   MF_GUESS,
@@ -318,7 +319,11 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
    */
   /** 파일 읽기가 닫힌 서버이거나 얼굴 확인을 하지 못해 문서 속 그림을 빼고 읽었다(make-from-input.ts read — PR #312 채점 권고 1) */
   function picsNote(): HTMLElement[] {
-    return st.picsUnread ? [h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pics-unread': st.picsUnread }, st.picsUnread === 'face' ? MF_TEXT.picsUnreadFace(st.picsSkipped) : MF_TEXT.picsUnread)] : [];
+    return [
+      ...(st.picsUnread ? [h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pics-unread': st.picsUnread }, st.picsUnread === 'face' ? MF_TEXT.picsUnreadFace(st.picsSkipped) : MF_TEXT.picsUnread)] : []),
+      // 얼굴이 있어 빼고 보낸 PDF 쪽 · 글자로만 읽은 둘째 PDF 의 못 읽은 쪽
+      ...[st.pdfNote, ...pdfGaps(st.items, true)].filter(Boolean).map((t) => h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pdf-left': '' }, t)),
+    ];
   }
 
   function gateNote(): HTMLElement | null {
@@ -328,7 +333,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       k,
       false,
       {
-        note: MF_TEXT.gateNoText,
+        note: gatePassText(),
         onGo: (e) => {
           e.preventDefault();
           void passLook(k, true);
@@ -336,6 +341,12 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       },
       picCount(),
     );
+  }
+
+  /** 사진 글로 넘어가는 것 한 줄 — 넘길 때와 같은 셈(lookParts) */
+  function gatePassText(): string {
+    const from = lookParts().from;
+    return from === 'ai' ? PASS_TEXT.gatePassAi : from === 'both' ? PASS_TEXT.gatePassBoth : PASS_TEXT.gatePass;
   }
 
   /** 글 만들기로 넘길 사진 후보 수(넣은 사진 · 캡처 + 문서 속 그림, 상한까지 — 넘길 때와 같은 셈) */
@@ -437,7 +448,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
             ? h(
                 'div',
                 { 'data-mf-look-list': '' },
-                h('p', { class: 'adm-help' }, h('strong', {}, MF_TEXT.lookTitle), ` — ${PASS_TEXT.gatePass}`),
+                h('p', { class: 'adm-help' }, h('strong', {}, MF_TEXT.lookTitle), ` — ${gatePassText()}`),
                 h(
                   'ul',
                   { class: 'adm-mf-kinds' },
@@ -1592,15 +1603,20 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
 
   /**
    * 읽은 뒤 글 만들기로 넘길 자료 글: 보낸 글(가린 뒤) + 이 기기에서 뽑은 PDF 글자(가림). PDF 는 파일째 보내므로 보낸 글에 없다 —
-   * 문서와 함께 넣으면 PDF 내용이 말없이 빠졌다(글 종류 × 자료 표 2026-12-25). 글자를 못 뽑은 PDF 가 섞였으면 AI 가 정리한 글을 덧붙인다.
+   * 문서와 함께 넣으면 PDF 내용이 말없이 빠졌다(글 종류 × 자료 표 2026-12-25). 이 기기에서 다 읽지 못한 PDF 가 섞였으면 AI 가 정리한 글을 덧붙인다.
    */
   function readText(): string {
+    const src = sourceText();
+    return [src, src && pdfsForAi(st.items).length ? passSource(curAll(), '', st.done?.passed ?? false) : ''].filter(Boolean).join('\n\n');
+  }
+  /** 자료에 적힌 글자만(AI 가 정리한 글 없이) */
+  function sourceText(): string {
     const pdfs = st.items.filter((c) => c.kind === 'pdf' && c.text).map((c) => c.text ?? '');
     const local = pdfs.length ? maskForBody(pdfs.join('\n\n').slice(0, MF_LIMITS.docxWide), st.answers, peopleWords(st.items).out, () => '[이름]').text : '';
-    const parts = [st.sent, local].map((s) => s.trim()).filter(Boolean);
-    if (parts.length && unreadPdfs(st.items).length) parts.push(passSource(curAll(), '', st.done?.passed ?? false));
-    return parts.filter(Boolean).join('\n\n');
+    return [st.sent, local].map((s) => s.trim()).filter(Boolean).join('\n\n');
   }
+  /** 사진 글 · 일반 공지의 [AI 에게 전할 말]로 넘길 글과 그 바탕 */
+  const lookParts = () => passParts(curAll(), sourceText(), { passed: st.done?.passed ?? false, pdf: pdfsForAi(st.items).length > 0, max: PASS_MEMO_MAX });
 
   /** 쓰던 글 만들기 새 글이 이 기기에 있으면 먼저 묻는다(글 만들기 화면이 그 보관본을 덮는다). 취소면 false */
   function keepAsk(): boolean {
@@ -1632,18 +1648,20 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     if (!after && (st.working.length || peopleOpen(st.items) >= 0)) return;
     if (!keepAsk()) return;
     let src = '';
-    if (after) src = passSource(curAll(), readText(), st.done?.passed ?? false);
-    else {
+    let over = 0;
+    if (!after) {
       const j = carryTexts(st.items, st.memo);
       // 물음은 관문 단추가 먼저 보였다(make-from-input.ts askDirect) — 답하지 않은 낱말은 가린다
+      over = Math.max(0, j.length - MF_LIMITS.docxWide);
       src = j ? maskForBody(j.slice(0, MF_LIMITS.docxWide).trim(), st.answers, peopleWords(st.items).out, () => '[이름]').text : '';
     }
-    const memo = passCut(src, PASS_MEMO_MAX);
+    const memo = after ? lookParts() : passParts(null, src, { passed: true, pdf: false, max: PASS_MEMO_MAX, over });
+    const unread = after ? [] : unreadPdfs(st.items).map((c) => c.name);
     const docImages = candidates();
     const docKinds = candidateList().map((x) => x.kind);
     // 필수 한 줄(최종 걸어 보기 1222 E3): 수업 살펴보기 "어떤 수업"은 자료에서 채우고, 못 채우면 · 학습노트 "좋은 점"은 직접 넣으라고 한 번 알린다
     // 읽은 뒤(② 길)는 AI 가 정리한 글이 아니라 보낸 자료 글(st.sent)에서만 — 사진만 넣었으면 비우고 알린다(PR #321 채점 D2)
-    const lesson = t === 'class_look' ? lessonFrom(after ? readText() : src) : '';
+    const lesson = t === 'class_look' ? lessonFrom(after ? sourceText() : src) : '';
     const need = t === 'class_look' ? (lesson ? PASS_TEXT.lessonFilled : PASS_TEXT.lessonAsk) : t === 'study_note' ? PASS_TEXT.strengthAsk : '';
     await mountWriteHere('/admin/write/?from=story', {
       template: t === MF_DAILY ? MISC : t,
@@ -1660,7 +1678,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       docKinds,
       memo: memo.text,
       names: knownNames(),
-      note: [PASS_TEXT.note(docImages.length, Boolean(memo.text.trim())), need, memo.note].filter(Boolean).join(' '),
+      note: [PASS_TEXT.note(docImages.length, memo.from), ...memo.notes, ...(after ? [st.pdfNote] : []), unread.length ? PDF_TEXT_WORDS.notPassed(unread) : '', ...pdfGaps(st.items, after), need].filter(Boolean).join(' '),
     });
   }
 
@@ -1679,6 +1697,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       base: kstDate(),
       photos: docImages.length,
       unread: st.items.filter((c) => (c.kind === 'pdf' && !c.text) || c.kind === 'image').map((c) => c.name),
+      gaps: pdfGaps(st.items, false),
     });
     const story = p.template === MF_DAILY || p.template === 'class_look' || p.template === 'study_note';
     await mountWriteHere(story ? '/admin/write/?from=story' : p.template === MF_ADMISSION ? '/admin/write/?from=admission' : writeHref, {
@@ -1758,7 +1777,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     const template = mode === 'next' ? st.template : null;
     // 통합 입시정보(B3): 읽은 분류 · 어떤 내용 · 일정 · 요점은 칸으로, 자료 글은 [참고할 글]로 — 글은 그 화면의 AI 가 쓴다(통합 글 — 센터 없음)
     if (template === MF_ADMISSION) {
-      const a = admissionFrom(x, readText(), d.passed);
+      const a = admissionFrom(x, sourceText(), d.passed, pdfsForAi(st.items).length > 0);
       await mountWriteHere('/admin/write/?from=admission', {
         template,
         center_id: null,
@@ -1815,7 +1834,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     };
     // 일반 공지(최종 걸어 보기 1222 G4): 그 화면의 [AI 로 글 만들기]는 [AI 에게 전할 말]만 읽는다 — 보낸 자료 글(가린 뒤)을 넣어 두어 다시 적지 않게(상한을 넘으면 자르고 알림)
     const deadline = template === 'event_notice' ? eventDeadline(x, readText(), kstDate()) : null;
-    const gMemo = template === 'general_notice' ? passCut(passSource(x, readText(), d.passed), PASS_MEMO_MAX) : null;
+    const gMemo = template === 'general_notice' ? passParts(x, sourceText(), { passed: d.passed, pdf: pdfsForAi(st.items).length > 0, max: PASS_MEMO_MAX }) : null;
     // 들어온 목록(?from=)을 글 만들기 주소에도 남긴다 — 메뉴 지금 위치 · 틀 고르기 차례 · [← 목록으로]가 그 목록을 따른다(관리자 점검 1218 N2)
     await mountWriteHere(writeHref, {
       template,
@@ -1835,7 +1854,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       // 화면 메모리로만 넘긴다(기기 보관본 · 서버에 두지 않음). 고른 것만 글 만들기 사진 칸에서 얼굴 가리기를 거쳐 올린다
       docImages: candidates(),
       docKinds: candidateList().map((x) => x.kind),
-      ...(gMemo?.text ? { memo: gMemo.text, ...(gMemo.note ? { note: gMemo.note } : {}) } : {}),
+      ...(gMemo?.text ? { memo: gMemo.text, ...(gMemo.notes.length ? { note: gMemo.notes.join(' ') } : {}) } : {}),
     });
   }
 

@@ -336,7 +336,7 @@ export function docImagesLine(r: DocImagesResult, reads = true): string {
   return left.length ? `${head} 뺀 것: ${left.join(' · ')}.` : head;
 }
 
-/** 화면 한 줄: PDF 속 그림(pdf-images.ts) — PDF 는 통째로 AI 가 읽으므로 꺼낸 그림은 사진 후보로만 */
+/** 화면 한 줄: PDF 속 그림(pdf-images.ts) — PDF 는 파일로 보내 AI 가 읽으므로(얼굴이 있는 쪽은 빼고 — pdf-send.ts) 꺼낸 그림은 사진 후보로만 */
 export function pdfImagesLine(r: DocImagesResult): string {
   const s = r.skipped;
   const left = [
@@ -346,8 +346,8 @@ export function pdfImagesLine(r: DocImagesResult): string {
     s.many ? `${DOC_IMAGE_LIMITS.count}장을 넘는 그림 ${s.many}장` : '',
   ].filter(Boolean);
   const head = r.images.length
-    ? `PDF 속 그림 ${r.images.length}장을 꺼냈습니다. PDF 는 그대로 AI 가 읽고, 꺼낸 그림은 다음 화면(글 만들기) 사진 칸에서 사진 후보로 고를 수 있습니다(${DOC_PHOTO_NOT_TO}). 고른 그림은 얼굴 가리기를 거쳐 올라갑니다.`
-    : 'PDF 속에서 사진 후보로 쓸 그림을 찾지 못했습니다. PDF 는 그대로 AI 가 읽습니다.';
+    ? `PDF 속 그림 ${r.images.length}장을 꺼냈습니다. 꺼낸 그림은 다음 화면(글 만들기) 사진 칸에서 사진 후보로 고를 수 있습니다(${DOC_PHOTO_NOT_TO}). 고른 그림은 얼굴 가리기를 거쳐 올라갑니다.`
+    : 'PDF 속에서 사진 후보로 쓸 그림을 찾지 못했습니다.';
   const rest = r.pagesLeft ? ` 그림 ${DOC_IMAGE_LIMITS.count}장을 채워 뒤 ${r.pagesLeft}쪽은 보지 않았습니다.` : '';
   return `${left.length ? `${head} 뺀 것: ${left.join(' · ')}.` : head}${rest}`;
 }

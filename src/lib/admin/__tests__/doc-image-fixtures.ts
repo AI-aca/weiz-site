@@ -158,10 +158,11 @@ export interface PdfTextItem {
  * .pdf: 글자가 있는 PDF(한글 · 워드에서 [PDF로 저장]한 것처럼 — Type0 글꼴 + ToUnicode). 이 기기에서 글자 뽑기(../pdf-text.ts) 시험용.
  * 글꼴 파일은 넣지 않는다(글자 뽑기에는 ToUnicode 만 쓰인다). 쪽마다 글 조각의 자리(x · y)를 그대로 준다 — 표는 칸 자리가 맞는 줄들.
  * o.noUnicode: 글자표(ToUnicode)를 빼서 뽑아도 알 수 없는 글자가 나오는 PDF. o.locked: 여는 암호가 걸린 PDF. jpg: 1쪽에 그림 하나.
+ * pics[i]: 쪽 i 를 가득 채운 그림(글자 뒤에 깐다 — 글자 조각이 없는 쪽이면 스캔한 쪽).
  */
 export function pdfWithText(
   pages: readonly (readonly PdfTextItem[])[],
-  o: { noUnicode?: boolean; locked?: boolean; jpg?: { bytes: Uint8Array; width: number; height: number } } = {},
+  o: { noUnicode?: boolean; locked?: boolean; jpg?: { bytes: Uint8Array; width: number; height: number }; pics?: readonly ({ bytes: Uint8Array; width: number; height: number } | null)[] } = {},
 ): Uint8Array {
   const chars = [...new Set(pages.flatMap((p) => p.flatMap((i) => [...i.text])))];
   const gid = new Map(chars.map((c, i) => [c, i + 1]));
@@ -189,6 +190,14 @@ export function pdfWithText(
     objs[n] = [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >>${pic ? ' /XObject << /Im1 7 0 R >>' : ''} >> /Contents ${n + 1} 0 R >>`];
     const text = items.map((t) => `BT /F1 ${t.size ?? 10} Tf ${t.x} ${t.y} Td <${[...t.text].map((c) => hex4(gid.get(c) ?? 0)).join('')}> Tj ET`).join('\n');
     objs[n + 1] = stream('', `${text}${pic ? '\nq 300 0 0 200 60 60 cm /Im1 Do Q' : ''}`);
+  });
+  o.pics?.forEach((p, i) => {
+    if (!p) return;
+    objs.push(stream(`/Type /XObject /Subtype /Image /Width ${p.width} /Height ${p.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode `, p.bytes));
+    const n = first + i * 2;
+    const text = pages[i].map((t) => `BT /F1 ${t.size ?? 10} Tf ${t.x} ${t.y} Td <${[...t.text].map((c) => hex4(gid.get(c) ?? 0)).join('')}> Tj ET`).join('\n');
+    objs[n] = [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> /XObject << /Full ${objs.length - 1} 0 R >> >> /Contents ${n + 1} 0 R >>`];
+    objs[n + 1] = stream('', `q 595 0 0 842 0 0 cm /Full Do Q\n${text}`);
   });
   let lock = '';
   if (o.locked) {

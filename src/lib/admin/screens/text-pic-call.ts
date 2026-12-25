@@ -9,19 +9,25 @@
 import type { AdminContext } from '../boot';
 import { resizeImage } from '../media';
 import { MF_FAIL, MF_LIMITS, MF_TEXT, serverKindHint, type MfResult } from '../make-from-read';
-import { callExtract, faceIn, readLevel, toBase64 } from './make-from-input';
+import type { PdfAnswer, PdfFaceCheck } from '../pdf-send';
+import { callExtract, faceIn, pdfToSend, readLevel, toBase64 } from './make-from-input';
 
 /** 서버 config.ts KINDS(글 종류 힌트로 받는 값) */
 const HINTS = new Set(['class_open', 'event_notice', 'newsletter', 'general_notice', 'admission_story', 'class_look', 'study_note', 'center_misc']);
 
 export type TextPicRead =
-  | { kind: 'done'; result: Extract<MfResult, { kind: 'done' }>; sent: number; skipped: number; unread: number }
+  | { kind: 'done'; result: Extract<MfResult, { kind: 'done' }>; sent: number; skipped: number; unread: number; note?: string }
+  /** PDF: 얼굴이 있는지 확인하지 못한 쪽이 있어 보내지 않고 묻는다 */
+  | { kind: 'ask'; check: PdfFaceCheck; canDrop: boolean }
   | { kind: 'none'; skipped: number }
   | { kind: 'closed' }
   | { kind: 'off' }
   | { kind: 'failed'; message: string };
 
-export async function readTextPics(ctx: AdminContext, files: readonly File[], o: { centerId: string | null; postId: number | null; template: string | null }): Promise<TextPicRead> {
+/** 그림 읽기에는 PDF 물음이 없다 */
+export type PicRead = Exclude<TextPicRead, { kind: 'ask' }>;
+
+export async function readTextPics(ctx: AdminContext, files: readonly File[], o: { centerId: string | null; postId: number | null; template: string | null }): Promise<PicRead> {
   const level = await readLevel(ctx);
   if (level === 'off') return { kind: 'closed' };
   const out: { mime: string; data: string }[] = [];
@@ -61,7 +67,7 @@ export async function readTextPics(ctx: AdminContext, files: readonly File[], o:
   return answer(await callExtract(ctx, request), out.length - unread, skipped, unread);
 }
 
-function answer(r: MfResult, sent: number, skipped: number, unread: number): TextPicRead {
+function answer(r: MfResult, sent: number, skipped: number, unread: number): PicRead {
   if (r.kind === 'done') return { kind: 'done', result: r, sent, skipped, unread };
   if (r.kind === 'confirm') return { kind: 'failed', message: MF_FAIL.error };
   if (r.aiOff) return { kind: 'off' };
@@ -71,15 +77,26 @@ function answer(r: MfResult, sent: number, skipped: number, unread: number): Tex
 
 /**
  * [문서 올리기(PDF)]: PDF 하나를 자료로 만들기와 같은 모양으로 보낸다(source pdf — 새 판 files 한 장 + kind_hint, 옛 판 file). 파일 이름은 보내지 않는다.
- * PDF 속 그림은 보내지 않는다(화면이 사진 후보로 꺼내 가리기를 거친다 — ../pdf-images.ts).
+ * 보내기 전에 이 기기에서 얼굴을 보고 얼굴이 있는 쪽은 뺀다(../pdf-pages.ts).
+ * 꺼낸 PDF 속 그림은 따로 보내지 않는다(화면이 사진 후보로 꺼내 가리기를 거친다 — ../pdf-images.ts).
  */
-export async function readPdf(ctx: AdminContext, file: File, o: { centerId: string | null; postId: number | null; template: string | null }): Promise<TextPicRead> {
+export async function readPdf(
+  ctx: AdminContext,
+  file: File,
+  o: { centerId: string | null; postId: number | null; template: string | null; answer?: PdfAnswer; wait?(text: string): void; stopped?(): boolean },
+): Promise<TextPicRead> {
   if (file.size > MF_LIMITS.fileBytes) return { kind: 'failed', message: MF_TEXT.tooBig };
   const level = await readLevel(ctx);
   if (level === 'off') return { kind: 'closed' };
   let one: { mime: string; data: string };
+  let note = '';
   try {
-    one = { mime: 'application/pdf', data: await toBase64(file) };
+    const ready = await pdfToSend(file, o);
+    if (ready.kind === 'ask') return ready;
+    if (ready.kind === 'none') return { kind: 'failed', message: ready.message };
+    note = ready.note;
+    if (o.stopped?.()) return { kind: 'failed', message: MF_FAIL.error };
+    one = { mime: 'application/pdf', data: await toBase64(ready.blob) };
   } catch {
     return { kind: 'failed', message: MF_TEXT.fileUnread };
   }
@@ -89,5 +106,6 @@ export async function readPdf(ctx: AdminContext, file: File, o: { centerId: stri
     request.files = [one];
     if (HINTS.has(hint)) request.kind_hint = hint;
   } else request.file = one;
-  return answer(await callExtract(ctx, request), 1, 0, 0);
+  const r = answer(await callExtract(ctx, request), 1, 0, 0);
+  return r.kind === 'done' ? { ...r, note } : r;
 }

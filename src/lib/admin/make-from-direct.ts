@@ -123,6 +123,8 @@ export function directPass(o: {
   /** 사진 후보 수 · 글자를 읽지 못한 파일 이름(PDF · 사진) */
   photos: number;
   unread: readonly string[];
+  /** 일부 쪽만 읽은 PDF: 못 읽은 쪽과 까닭(pdf-text.ts PDF_TEXT_WORDS.gaps) */
+  gaps?: readonly string[];
 }): DirectPass {
   const max = MF_LIMITS.docxWide;
   // 가린 자리마다 보이지 않는 표식을 붙여 두었다가 끝에 걷는다 — 어느 낱말을 가렸는지 자리로 되돌리려고(name-undo.ts)
@@ -171,6 +173,7 @@ export function directPass(o: {
   }
   if (o.photos) notes.push(DIRECT_TEXT.photos(o.photos));
   if (o.unread.length) notes.push(DIRECT_TEXT.unread(o.unread));
+  if (o.gaps?.length) notes.push(...o.gaps);
   if (src && m.masked) notes.push(DIRECT_TEXT.masked(m.masked));
   if (src && m.contacts) notes.push(DIRECT_TEXT.contacts);
   const chars = [...o.text].length;

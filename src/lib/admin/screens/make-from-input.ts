@@ -56,7 +56,9 @@ import {
 import { serverKindHint } from '../make-from-read';
 import { readMemo } from '../memo-parse';
 import { nameShaped } from '../make-from-direct';
-import { PDF_TEXT_WORDS, type PdfText } from '../pdf-text';
+import { PDF_TEXT_WORDS, partial, type PdfText } from '../pdf-text';
+import { PDF_SEND_TEXT, type PdfAnswer, type PdfFaceCheck } from '../pdf-send';
+import type { PdfReady } from '../pdf-pages';
 import { LIST_WHY, applyDocPeople, columnNames, docPeople } from '../name-list';
 import { SHEET_ERROR_TEXT, applyPeople, type SheetDraft } from '../sheet-extract';
 import { PEOPLE_TEXT, type PeopleColumn } from '../sheet-people';
@@ -115,6 +117,10 @@ export function peopleWords(items: readonly Chosen[]): { out: string[]; plain: s
 }
 /** 글자를 이 기기에서 뽑지 못한 PDF(스캔 · 글자 정보 없음) */
 export const unreadPdfs = (items: readonly Chosen[]): Chosen[] => items.filter((c) => c.kind === 'pdf' && !c.text);
+/** 이 기기에서 다 읽지 못한 PDF(스캔 · 일부 쪽만 스캔 · 60쪽 넘음) — AI 가 읽으면 더 나오는 것 */
+export const pdfsForAi = (items: readonly Chosen[]): Chosen[] => items.filter((c) => c.kind === 'pdf' && (!c.text || partial(c.pdf)));
+/** 일부 쪽만 읽은 PDF 마다 못 읽은 쪽 한 줄. ai = 첫 PDF 는 AI 가 읽었다(글자로 넣은 둘째 PDF 만) */
+export const pdfGaps = (items: readonly Chosen[], ai: boolean): string[] => items.filter((c) => !ai || c.kind !== 'pdf').flatMap((c) => PDF_TEXT_WORDS.gaps(c.name, c.pdf) || []);
 /** 이 기기에서 읽은 글자(문서 · PDF · 메모 · 되묻기 답) — [직접 쓰기]가 가져가는 글 */
 export const directText = (st: Pick<InputState, 'items' | 'memo' | 'beforeValues'>): string => [carryTexts(st.items, st.memo), askLines(st.beforeValues)].filter((x) => x.trim()).join('\n');
 /** 보내지 않을 열을 아직 확정하지 않은 자료 자리(없으면 -1) */
@@ -181,6 +187,12 @@ export interface InputState {
   picsSkipped: number;
   /** 관문에서 [AI 로 PDF 읽고 넘기기]로 읽는 중인 사진 글 종류('' = 보통 읽기) — 읽히면 ② 를 거치지 않고 그 글 만들기로 */
   gateRead: MfGated | '';
+  /** 얼굴이 있는지 확인하지 못한 쪽이 있어 보내기 전에 멈춘 PDF(id = 자료) */
+  pdfAsk: { id: string; check: PdfFaceCheck; canDrop: boolean } | null;
+  /** 그 물음의 답(자료 id → 답) */
+  pdfAnswers: Record<string, PdfAnswer>;
+  /** 얼굴 때문에 빼고 보낸 쪽을 말하는 줄('' = 뺀 쪽 없음) — ② · ③ · 넘겨받은 글 만들기 화면 */
+  pdfNote: string;
   /** 얼굴 확인을 하지 못해 멈춘 문서 그림(열쇠) — ① 에 까닭 · [다시 시도] · [그림 빼고 읽기] */
   faceFailed: string[];
   /** [그림 빼고 읽기]로 빼기로 한 문서 그림(열쇠) — 확인하지 못했으므로 보내지 않는다 */
@@ -235,12 +247,35 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   picsUnread: '',
   picsSkipped: 0,
   gateRead: '',
+  pdfAsk: null,
+  pdfAnswers: {},
+  pdfNote: '',
   faceFailed: [],
   faceSkipped: [],
   faceAsks: [],
   faceAnswers: {},
   faceLog: [],
 });
+
+/** PDF 를 보내기 직전: 얼굴이 있는 쪽을 뺀 파일 · 물을 것(../pdf-pages.ts — 이때 처음 받는다). wait = 진행 한 줄 */
+export async function pdfToSend(file: Blob, o: { answer?: PdfAnswer; wait?(text: string): void; stopped?(): boolean }): Promise<PdfReady> {
+  const { readyPdf } = await import('../pdf-pages');
+  return readyPdf(file, { answer: o.answer, stopped: o.stopped, progress: (n, of) => o.wait?.(PDF_SEND_TEXT.looking(n, of)), packing: () => o.wait?.(PDF_SEND_TEXT.packing) });
+}
+
+/** 얼굴이 있는지 확인하지 못한 PDF: 까닭 · [이 PDF 에 학생 얼굴 사진이 없습니다] · [확인하지 못한 쪽만 빼고 보내기] */
+export function pdfAskBox(a: { check: PdfFaceCheck; canDrop: boolean }, name: string, off: boolean, onAnswer: (v: PdfAnswer) => void): HTMLElement {
+  const button = (v: PdfAnswer, label: string, more: Record<string, string> = {}) =>
+    h('button', { type: 'button', class: 'adm-btn', 'data-pdf-face-answer': v, 'data-mf-busy': '', disabled: off, onclick: () => onAnswer(v), ...more }, label);
+  return h(
+    'section',
+    { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'pdf-face-h', 'data-pdf-face-ask': '' },
+    h('h3', { class: 'adm-return-box__t', id: 'pdf-face-h', tabindex: -1 }, PDF_SEND_TEXT.askTitle),
+    h('p', {}, `${name}: ${PDF_SEND_TEXT.ask(a.check)}`),
+    h('p', { class: 'adm-help', id: 'pdf-face-help' }, PDF_SEND_TEXT.sureHelp(a.check.faces.length > 0)),
+    h('div', { class: 'adm-form__actions' }, a.canDrop ? button('drop', PDF_SEND_TEXT.drop) : null, button('sure', a.check.faces.length ? PDF_SEND_TEXT.sureRest : PDF_SEND_TEXT.sure, { 'aria-describedby': 'pdf-face-help' })),
+  );
+}
 
 /** 얼굴 자동 찾기(가리기 창과 같은 도구 — ../editor/mask/detect.ts). 찾으면 true(애매도 true — 묻지 않는 곳은 지금처럼 막는다), 없으면 false, 찾기가 실패하거나 늦으면 null */
 export async function faceIn(blob: Blob): Promise<boolean | null> {
@@ -311,7 +346,7 @@ export interface InputHost {
  * 관문 상자: 사진 얼굴 가리기가 있는 화면으로(읽은 글자 · 사진은 넘기지 않음 — 화면에 그렇게 적는다).
  * pass 를 주면 그 글을 넘기는 길(② · ③ 센터 이모저모 — make-from-handoff.ts): 안내 글을 바꾸고 링크를 누를 때 onGo 를 부른다.
  */
-export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: (e: Event) => void } | null = null, pics = 0, pdf: { read: boolean; unread: readonly string[]; onAi: (() => void) | null } | null = null, wait = false): HTMLElement {
+export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: (e: Event) => void } | null = null, pics = 0, pdf: { read: boolean; part: readonly string[]; unread: readonly string[]; send: string; onAi: () => void } | null = null, wait = false): HTMLElement {
   const label = gateLabel(t);
   const where = gateWhere(t);
   return h(
@@ -324,9 +359,12 @@ export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: 
     // 사진 후보(넣은 사진 · 캡처 · 문서 속 그림)도 넘어가지 않는다 — 말없이 사라지지 않게
     pics ? h('p', { class: 'adm-help', 'data-mf-gate-pics': String(pics) }, DOC_PHOTO_TEXT.gated(pics, label)) : null,
     pdf?.read ? h('p', { class: 'adm-help', 'data-mf-gate-pdf': 'read' }, PDF_TEXT_WORDS.gateRead) : null,
+    ...(pdf?.part ?? []).map((line) => h('p', { class: 'adm-mf-warn', 'data-mf-gate-pdf': 'part' }, line)),
     pdf?.unread.length ? h('p', { class: 'adm-mf-warn', 'data-mf-gate-pdf': 'unread' }, PDF_TEXT_WORDS.gateNot(pdf.unread)) : null,
-    pdf?.unread.length && pdf.onAi
-      ? h('p', {}, h('button', { type: 'button', class: 'adm-btn', disabled: wait, 'data-mf-gate-ai': t, 'data-mf-busy': '', onclick: pdf.onAi }, PDF_TEXT_WORDS.gateAi))
+    // 누르면 실제로 보내는 것을 단추 바로 위에 그대로(PR 391 채점 (나))
+    pdf?.send ? h('p', { class: 'adm-help', id: 'mf-gate-send', 'data-mf-gate-send': '' }, pdf.send) : null,
+    pdf?.send
+      ? h('p', {}, h('button', { type: 'button', class: 'adm-btn', disabled: wait, 'aria-describedby': 'mf-gate-send', 'data-mf-gate-ai': t, 'data-mf-busy': '', onclick: pdf.onAi }, PDF_TEXT_WORDS.gateAi))
       : null,
     h(
       'p',
@@ -778,7 +816,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
         add({ ...docxChosen(id, f, doc.text, doc.stats, doc.warnings, max), pics });
       }
     } else if (p.kind === 'pdf') {
-      // PDF 속 그림(사진 후보 — ../pdf-images.ts): PDF 는 그대로 통째로 AI 가 읽고, 꺼낸 그림은 AI 에 다시 보내지 않는다
+      // PDF 속 그림(사진 후보 — ../pdf-images.ts): PDF 는 파일로 보내 AI 가 읽고, 꺼낸 그림은 AI 에 다시 보내지 않는다
       if (rules() === 'old') st.items = [];
       host.draw();
       announcer.textContent = MF_TEXT.picking(f.name);
@@ -1044,6 +1082,29 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     });
   }
 
+  /** 사진 글 관문의 PDF 줄: 다 읽은 PDF · 일부 쪽만 읽은 PDF · 못 읽은 PDF · [AI 로 PDF 읽고 넘기기]가 보내는 것(read 의 gate 와 같은 셈) */
+  function gatePdf(): Parameters<typeof gateBox>[4] {
+    const read1 = st.items.filter((c) => c.pdf && c.text);
+    const wide = rules() === 'new';
+    const docs = st.items.filter((c) => isDoc(c.kind));
+    const texts = wide && (docs.length > 0 || Boolean(st.memo.trim()));
+    return {
+      read: read1.some((c) => !partial(c.pdf)),
+      part: read1.flatMap((c) => (c.pdf && partial(c.pdf) ? PDF_TEXT_WORDS.gatePart(c.name, c.pdf) : [])),
+      unread: unreadPdfs(st.items).map((c) => c.name),
+      send: pdfsForAi(st.items).length
+        ? PDF_TEXT_WORDS.gateSend({
+            docs: wide && docs.length > 0,
+            memo: wide && Boolean(st.memo.trim()),
+            asked: texts && Boolean(askLines(st.beforeValues)),
+            docPics: texts && docs.some((c) => pickDocReads(c.pics?.images ?? [], 1).length > 0),
+            photos: st.items.some((c) => c.kind === 'image'),
+          })
+        : '',
+      onAi: () => isGated(st.kindHint) && void read(false, st.kindHint),
+    };
+  }
+
   function hintField(): HTMLElement {
     const id = uid('mfhint');
     const sel = h(
@@ -1075,7 +1136,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
                   },
                 },
                 gatePics(),
-                { read: st.items.some((c) => c.kind === 'pdf' && c.text), unread: unreadPdfs(st.items).map((c) => c.name), onAi: () => isGated(st.kindHint) && void read(false, st.kindHint) },
+                gatePdf(),
                 working(),
               )
             : null,
@@ -1086,6 +1147,11 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       st.kindHint = sel.value;
       st.gateRead = '';
       fillGate();
+      // 사진 글을 고르면 사진은 AI 에 보내지 않는다 — 자료 줄도 고른 종류에 맞춘다
+      for (const c of st.items) {
+        const p = root.querySelector(`[data-mf-chosen-send="${c.id}"]`);
+        if (p) p.textContent = sendNote(c);
+      }
       // 막힌 [자료 읽기]의 까닭도 고른 종류에 맞춘다
       root.querySelector('[data-mf-read-wait]')?.replaceWith(readWaitLine());
       // 되묻기 칸은 고른 틀에 따라 바뀐다
@@ -1169,6 +1235,16 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       .map((t) => h('p', { class: t === warn ? 'adm-mf-warn' : 'adm-help', 'data-mf-off-line': c.kind }, t));
   }
 
+  /** 이 자료에서 AI 에 보내는 것 한 줄 */
+  function sendNote(c: Chosen): string {
+    if (c.kind === 'image') return `${isGated(st.kindHint) ? MF_TEXT.photoGated : `${MF_TEXT.photoNote} ${MF_TEXT.fileNote}`} ${MF_TEXT.photoPick}`;
+    if ((c.kind === 'docx' || c.kind === 'hwp') && rules() === 'new' && c.pics?.images.length) return MF_TEXT.docPicsNote(c.kind === 'docx' ? '워드' : '한글');
+    if (c.kind === 'docx') return MF_TEXT.docxNote;
+    if (c.kind === 'hwp') return MF_TEXT.hwpNote;
+    if (c.kind === 'txt') return c.pdf ? MF_TEXT.pdfTextNote : MF_TEXT.txtNote;
+    return c.kind === 'sheet' ? MF_TEXT.sheetNote : `${MF_TEXT.pdfNote} ${MF_TEXT.fileNote}`;
+  }
+
   function itemRow(c: Chosen, i: number): HTMLElement {
     const off = closed();
     const many = rules() === 'new' && st.items.length > 1;
@@ -1193,7 +1269,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       // 위 그림 줄이 꺼낸 그림 · 읽는 상한을 이미 말했으면 같은 말을 되풀이하지 않는다(최종 걸어 보기 1222 G8)
       c.images && !off ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, c.pics?.images.length || rules() === 'old' ? MF_FILES_TEXT.docImagesMore : MF_FILES_TEXT.docImages) : null,
       c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, c.pics?.images.length ? MF_TEXT.hwpSkipPics : MF_TEXT.hwpSkip) : null,
-      off ? null : h('p', { class: 'adm-help', 'data-mf-chosen-send': '' }, (c.kind === 'docx' || c.kind === 'hwp') && rules() === 'new' && c.pics?.images.length ? MF_TEXT.docPicsNote(c.kind === 'docx' ? '워드' : '한글') : c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? (c.pdf ? MF_TEXT.pdfTextNote : MF_TEXT.txtNote) : c.kind === 'sheet' ? MF_TEXT.sheetNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
+      off ? null : h('p', { class: 'adm-help', 'data-mf-chosen-send': c.id }, sendNote(c)),
       c.kind === 'docx' || c.kind === 'hwp' || c.kind === 'txt' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
       h(
         'div',
@@ -1391,6 +1467,15 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     if (faceItems.length) scope.append(faceAskBox(faceItems));
     const failed = st.faceFailed.filter((key) => liveFace({ key })).length;
     const skipNote = failed ? null : faceSkipNote();
+    const ask = st.pdfAsk;
+    const asked = ask && st.items.find((c) => c.id === ask.id);
+    if (ask && asked)
+      scope.append(
+        pdfAskBox(ask, asked.name, working(), (v) => {
+          st.pdfAnswers[ask.id] = v;
+          void read(false, st.gateRead);
+        }),
+      );
     if (failed) scope.append(faceFailBox(failed));
     else if (skipNote) scope.append(skipNote);
     scope.append(host.errorLine());
@@ -1445,6 +1530,12 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     return true;
   }
 
+  /** 기다리는 줄의 글(PDF 쪽을 보는 동안) */
+  function waitText(text: string): void {
+    const p = root.querySelector('[data-mf-wait]');
+    if (p) p.textContent = text;
+  }
+
   function busy(): void {
     for (const b of root.querySelectorAll<HTMLButtonElement>('[data-mf-busy]')) b.disabled = true;
     root.querySelector('[data-mf-wait]')?.remove();
@@ -1471,8 +1562,9 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     if (st.busy || working() || closed()) return;
     st.error = '';
     // 이름 물음에 답한 뒤 [자료 읽기]를 눌러도 관문에서 시작한 읽기를 잇는다
-    const gate = from || (st.gateRead && st.gateRead === st.kindHint && unreadPdfs(st.items).length ? st.gateRead : '');
+    const gate = from || (st.gateRead && st.gateRead === st.kindHint && pdfsForAi(st.items).length ? st.gateRead : '');
     st.gateRead = gate;
+    st.pdfAsk = null;
     if (isGated(st.kindHint) && !gate) {
       // 수업 살펴보기 · 학습노트: 보내지 않는다(사진 얼굴 가리기가 있는 글 만들기로)
       root.querySelector<HTMLElement>('[data-mf-gate-go]')?.focus();
@@ -1549,6 +1641,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     const failed: string[] = [];
     let skipped = 0;
     let total = 0;
+    st.pdfNote = '';
     if (files.length) {
       try {
         for (const c of files) {
@@ -1558,6 +1651,22 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
             const prepared = await resizeImage(c.file);
             blob = prepared.blob;
             mime = prepared.type;
+          }
+          if (c.kind === 'pdf') {
+            // 얼굴이 있는 쪽은 빼고, 확인하지 못한 쪽이 있으면 보내지 않고 묻는다(PR 391 채점 (다))
+            const ready = await pdfToSend(c.file, { answer: st.pdfAnswers[c.id], wait: waitText, stopped: host.gone });
+            if (host.gone()) return;
+            if (ready.kind === 'ask') {
+              st.busy = false;
+              st.pdfAsk = { id: c.id, check: ready.check, canDrop: ready.canDrop };
+              host.draw('#pdf-face-h');
+              revealAbove(root.querySelector<HTMLElement>('[data-pdf-face-ask] .adm-form__actions'), root.querySelector<HTMLElement>('#pdf-face-h'));
+              return;
+            }
+            if (ready.kind === 'none') return showFileError(ready.message);
+            blob = ready.blob;
+            st.pdfNote = ready.note;
+            waitText(MF_TEXT.reading);
           }
           total += blob.size;
           if (total > MF_LIMITS.filesBytes) return showFileError(files.length > 1 ? MF_FILES_TEXT.total : MF_TEXT.tooBig);
@@ -1572,7 +1681,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     // 얼굴을 찾은 그림은 보내지 않고(사람 사진 — 사진 후보로 가려 올린다), 찾기가 실패한 그림도 보내지 않는다(말없이 빼지 않고 보내기 전에 알린다)
     if (lvl === 'new' && texts) {
       for (const c of items) {
-        // PDF 는 통째로 보낸다 — 꺼낸 그림(사진 후보)은 다시 보내지 않는다
+        // PDF 는 파일로 보낸다 — 꺼낸 그림(사진 후보)은 다시 보내지 않는다
         const imgs = c.kind === 'pdf' ? [] : (c.pics?.images ?? []);
         const room = MF_LIMITS.filesWithText - out.length;
         if (!imgs.length || room <= 0) continue;

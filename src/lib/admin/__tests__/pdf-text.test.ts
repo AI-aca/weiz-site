@@ -4,9 +4,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { garbled, pdfPageText, pdfTextFrom, type PdfPiece } from '../pdf-text.ts';
+import { PDF_TEXT_WORDS, garbled, pageList, partial, pdfPageText, pdfTextFrom, type PdfPiece } from '../pdf-text.ts';
 import * as files from '../make-from-files.ts';
-import { PASS_TEXT, lessonFrom } from '../make-from-pass.ts';
+import { PASS_TEXT, lessonFrom, passParts } from '../make-from-pass.ts';
+import type { MfExtracted } from '../make-from-read.ts';
 import { extractDocx } from '../doc-extract.ts';
 import { buildZip } from './hwp-fixtures.ts';
 
@@ -39,13 +40,45 @@ test('두 단으로 짠 줄글은 표로 보지 않고 왼쪽 단 다음에 오�
 });
 
 test('못 읽는 PDF 는 지어내지 않고 상태로: 글자 없음(스캔) · 글자표 없음 · 일부 쪽만 스캔 · 쪽 상한', () => {
-  assert.deepEqual(pdfTextFrom([[], [at(290, 30, '2')]]), { state: 'scan', text: '', pages: 2, blank: 0, left: 0 });
+  assert.deepEqual(pdfTextFrom([[], [at(290, 30, '2')]]), { state: 'scan', text: '', pages: 2, blank: [], thin: [], left: 0 });
   const bad = '\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u0008\u000e\u000f\u0010\u0011\u0012\u0013';
   assert.equal(garbled(bad), true);
   assert.equal(garbled('가짜 안내 ①②③ — ※ 2027년'), false);
-  assert.deepEqual(pdfTextFrom([[at(60, 780, bad)]]), { state: 'garbled', text: '', pages: 1, blank: 0, left: 0 });
+  assert.deepEqual(pdfTextFrom([[at(60, 780, bad)]]), { state: 'garbled', text: '', pages: 1, blank: [], thin: [], left: 0 });
   const some = pdfTextFrom([[at(60, 780, '[가짜] 겨울 방학 운영 시간 안내')], []], 5);
-  assert.deepEqual([some.state, some.text, some.blank, some.left], ['text', '[가짜] 겨울 방학 운영 시간 안내', 1, 3]);
+  assert.deepEqual([some.state, some.text, some.blank, some.left], ['text', '[가짜] 겨울 방학 운영 시간 안내', [2], 3]);
+});
+
+test('다 읽지 못한 PDF: 몇 쪽부터 몇 쪽을 왜 못 읽었는지 말한다 — 스캔한 쪽 · 도장만 찍힌 스캔 쪽 · 60쪽 뒤 · 빈 종이는 못 읽은 쪽이 아니다(PR 391 채점 (가))', () => {
+  const full = [at(60, 780, '[가짜] 겨울 방학 운영 시간을 안내합니다. '.repeat(6))];
+  const r = pdfTextFrom([full, [], [], full, [at(60, 20, '가짜 스캐너로 찍음')], [], [at(60, 780, '짧은 표지')]], 70, ['none', 'image', 'image', 'image', 'image', 'none', 'none']);
+  assert.deepEqual([r.blank, r.thin, r.left, partial(r)], [[2, 3], [5], 63, true]);
+  const line = PDF_TEXT_WORDS.gatePart('가짜.pdf', r);
+  assert.match(line, /^가짜\.pdf: PDF 70쪽 가운데 1쪽 · 4~7쪽의 글자만 뽑아 넘깁니다\./);
+  for (const re of [/2~3쪽은 글자가 없는 그림 쪽\(스캔 등\)이라 읽지 못했습니다/, /5쪽은 글자가 거의 없는 그림 쪽/, /8~70쪽은 한 번에 7쪽까지만 읽어 보지 않았습니다/]) assert.match(line, re);
+  assert.match(PDF_TEXT_WORDS.read(r), /PDF 70쪽 가운데 1쪽 · 4~7쪽의 글자/);
+  assert.match(PDF_TEXT_WORDS.gaps('가짜.pdf', r), /^가짜\.pdf: 2~3쪽은/);
+  const all = pdfTextFrom([full, []], 2, ['none', 'none']);
+  assert.equal(partial(all), false);
+  assert.equal(PDF_TEXT_WORDS.gaps('가짜.pdf', all), '');
+  assert.match(PDF_TEXT_WORDS.read(all), /^이 기기에서 PDF 글자 [\d,]+자를 뽑았습니다\.$/);
+  assert.equal(pageList([7, 1, 2, 3]), '1~3쪽 · 7쪽');
+});
+
+test('[AI 로 PDF 읽고 넘기기] 옆 글: 보내는 것을 그대로 — 문서 글 · 메모 · 답 · 문서 속 그림은 넣었을 때만(PR 391 채점 (나))', () => {
+  const none = { docs: false, memo: false, asked: false, docPics: false, photos: false };
+  assert.match(PDF_TEXT_WORDS.gateSend(none), /누르면 PDF 를 AI 에 보내고, AI 가 읽어 정리한 글을 넘깁니다\. 사람 얼굴이 있는 PDF 쪽도 보내지 않습니다\.$/);
+  const all = PDF_TEXT_WORDS.gateSend({ docs: true, memo: true, asked: true, docPics: true, photos: true });
+  for (const s of ['PDF 와 함께 넣은 문서 글 · 메모 · 물음에 적은 답도 AI 에 보내고', '문서 속 그림은 글자가 있을 만하고 사람이 없는 것만 보냅니다', '따로 넣은 사진은 보내지 않습니다']) assert.ok(all.includes(s), all);
+});
+
+test('칸이 좁은 표: 칸 셋 · 줄 셋 이상에서 같은 자리에 틈이 이어지면 표로 — 틈이 어긋난 줄글은 줄글 그대로(PR 391 채점 (라))', () => {
+  const row = (y: number, cells: string[], xs: number[]) => cells.map((c, i) => at(xs[i], y, c, 14));
+  const xs = [60, 145, 195, 242];
+  const text = pdfPageText([...row(780, ['반', '과목', '학년', '요일'], xs), ...row(760, ['가짜 심화', '수학', '중1', '화, 목'], xs), ...row(740, ['가짜 기본', '과학', '초5', '월, 수'], xs), at(60, 700, '문의는 센터로', 14)]);
+  assert.equal(text, '| 반 | 과목 | 학년 | 요일 |\n| --- | --- | --- | --- |\n| 가짜 심화 | 수학 | 중1 | 화, 목 |\n| 가짜 기본 | 과학 | 초5 | 월, 수 |\n\n문의는 센터로');
+  const prose = pdfPageText([...row(780, ['가짜 글이', '넓게', '띄어짐'], [60, 140, 190]), ...row(760, ['둘째 줄은 조금 더', '긴 글', '이다'], [60, 200, 255]), ...row(740, ['셋째', '줄', '끝'], [60, 110, 150])]);
+  assert.doesNotMatch(prose, /\|/);
 });
 
 test('가져갈 글: PDF 에서 뽑은 글자도 문서와 함께 · AI 에 보낼 글에는 넣지 않는다(파일째 가므로)', () => {
@@ -82,6 +115,23 @@ test('넘겨받은 화면 안내: 가져온 글자가 없으면 넣었다고 말
   assert.match(note(0, true), /글자를 \[AI 에게 전할 말\]에 넣었습니다/);
   assert.doesNotMatch(note(2, false), /글자를 \[AI 에게 전할 말\]에 넣었습니다/);
   assert.match(note(2, false), /가져온 글자는 없습니다.*사진 후보 2장/);
+});
+
+test('읽은 뒤 넘기는 글: AI 가 정리한 글을 자료의 글자라고 말하지 않고, 잘려 나간 것을 넣었다고 말하지 않는다(PR 391 채점 (가))', () => {
+  const x = { kind_suggest: 'center_misc', title: '[가짜] 겨울 행사', points: [{ text: '첫째 요점' }], sections: [], tables: [], facts: { classes: [], event: null, dates: [] }, omitted: [] } as unknown as MfExtracted;
+  const go = (src: string, o: Partial<{ passed: boolean; pdf: boolean; max: number }> = {}, of: MfExtracted | null = x) => passParts(of, src, { passed: true, pdf: false, max: 1000, ...o });
+  assert.deepEqual(go('자료 글'), { text: '자료 글', from: 'src', notes: [] });
+  assert.equal(go('').from, 'ai');
+  const both = go('자료 글', { pdf: true });
+  assert.equal(both.from, 'both');
+  assert.ok(both.text.indexOf('겨울 행사') < both.text.indexOf('자료 글'));
+  assert.match(PASS_TEXT.note(0, both.from), /AI 가 자료를 읽고 정리한 글\(앞\)과 자료의 글자\(뒤\)/);
+  const long = go('자료 글', { pdf: true, max: 8 });
+  assert.equal(long.from, 'ai');
+  assert.doesNotMatch(PASS_TEXT.note(0, long.from), /자료의 글자/);
+  assert.match(long.notes.join(' '), /가져온 글 [\d,]+자 가운데 앞 8자만/);
+  const none = go('자료 글', { pdf: true }, null);
+  assert.deepEqual([none.from, none.notes], ['src', [PASS_TEXT.aiEmpty]]);
 });
 
 // ── 워드 자동 번호 ──
