@@ -355,7 +355,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     // [크게 보기]: 휴대폰에서 560px 칸 안을 내려 보지 않아도 글 끝(사진 · 표 · [참고])까지 보게(flow-fix-d (나))
     const pane = previewPane(event ? ({ ...toPost(row), event: previewEvent(event) } as Post) : toPost(row), { big: true });
     const made = pane ?? notice('센터가 정해지지 않은 글이라 미리보기를 열 수 없습니다.', 'error');
-    // 요약: 목록 카드 · 검색 · 공유 설명에 쓰이는 글. 미리보기 본문에는 보이지 않으므로 따로 보인다(비면 본문 앞부분이 쓰인다 — posts.ts postDescription)
+    // 요약: 목록 카드 · 검색 · 공유 설명에 쓰이는 글. 미리보기 본문에는 보이지 않으므로 따로 보인다(비면 본문 앞부분이 쓰인다 — post-description.ts postDescription)
     const summary = str(row.summary).trim();
     main.append(
       h(

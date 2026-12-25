@@ -198,7 +198,6 @@ const galleryHtml = await withCopies(html.gallery);
     cardLabel,
     formatPostDate,
     parsePostNo,
-    postDescription,
     postDocTitle,
     postHref,
     postPath,
@@ -298,7 +297,7 @@ const galleryHtml = await withCopies(html.gallery);
     } catch {
       return done(MSG.error);
     }
-    const { renderPost, templateSummary } = tpl;
+    const { postDescription, renderPost, templateSummary } = tpl;
     const centerName = root.dataset.centerName || (post.center_id && eventNames?.[post.center_id]) || null;
     if (eventNames) {
       const owner = root.querySelector<HTMLAnchorElement>('[data-owner]')!;

@@ -1,5 +1,5 @@
 /**
- * 본문 표 줄 판정 — 한 곳(본문 해석 post-body.ts · 관리자 표 고치기 tableAt · 목록 설명 posts.ts plainText)이 같은 규칙을 쓴다.
+ * 본문 표 줄 판정 — 한 곳(본문 해석 post-body.ts · 관리자 표 고치기 tableAt · 목록 설명 post-description.ts plainText)이 같은 규칙을 쓴다.
  * 가져오는 것이 없는 순수 모듈(posts.ts ↔ post-body.ts 가 서로 가져오지 않게 따로 둔다).
  *
  *   | 머리 | 머리 |   ← 머리 줄: | 로 시작하고 바로 다음 줄이 나눔 줄

@@ -16,10 +16,11 @@ import PostJsonLd from '../seo/PostJsonLd.astro';
 import PostFonts from '../posts/PostFonts.astro';
 import FromCenterBack from './FromCenterBack.astro';
 import { BRAND } from '../../lib/site';
-import { POST_TYPE_LABEL, listPath, neighbors, postDescription, postDocTitle, postPath, type Post } from '../../lib/posts';
+import { POST_TYPE_LABEL, listPath, neighbors, postDocTitle, postPath, type Post } from '../../lib/posts';
 import { builtIds, builtList, builtPostEvent } from '../../lib/posts-build';
 import type { Scope } from '../../lib/posts-data';
 import { templateSummary } from '../../lib/post-template';
+import { postDescription } from '../../lib/post-description';
 import { builtCoverSize } from '../../lib/cover-copies';
 
 interface Props {

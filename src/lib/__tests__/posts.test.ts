@@ -12,8 +12,6 @@ import {
   neighbors,
   needsConsent,
   parsePostNo,
-  plainText,
-  postDescription,
   postDocTitle,
   postFallbackPath,
   postHref,
@@ -23,6 +21,7 @@ import {
   toPost,
   type PostSummary,
 } from '../posts.ts';
+import { plainText, postDescription } from '../post-description.ts';
 import { bodyToHtml, parseBody, parseInline, splitTableRow, tableAt, tableMarkdown } from '../post-body.ts';
 
 test('주소: 종류·범위별 목록과 글', () => {

@@ -4,7 +4,8 @@ import { rssXml } from '../../components/seo/rss';
 import { centerStaticPaths } from '../../components/center/lib/paths';
 import type { Center } from '../../lib/centers';
 import { BRAND, centerPath } from '../../lib/site';
-import { POST_TYPE_LABEL, cardLabel, postDescription, postPath } from '../../lib/posts';
+import { POST_TYPE_LABEL, cardLabel, postPath } from '../../lib/posts';
+import { postDescription } from '../../lib/post-description';
 import { builtPostEvent, getBuiltPosts } from '../../lib/posts-build';
 import { templateSummary } from '../../lib/post-template';
 

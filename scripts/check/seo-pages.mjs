@@ -25,7 +25,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import sharp from 'sharp';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const TITLE_MAX = 40;
@@ -42,6 +41,16 @@ const TEMP_URL = /https?:\/\/([a-z0-9.-]+\.(?:pages\.dev|github\.io))\b/i;
 
 const decode = (s) => s.replace(/&(?:amp|#38);/g, '&').replace(/&(?:quot|#34);/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w:-]+)="([^"]*)"/g)].map((m) => [m[1], decode(m[2])]));
+
+/** JPEG 의 크기("1200x630"), 읽지 못하면 "?" — 배포 검사가 설치한 꾸러미 없이도 돌게 SOF 머리만 읽는다 */
+export function jpegSize(buf) {
+  if (buf.length < 4 || buf.readUInt16BE(0) !== 0xffd8) return '?';
+  for (let i = 2; i + 9 < buf.length && buf[i] === 0xff; i += 2 + buf.readUInt16BE(i + 2)) {
+    // SOF0~15 가운데 DHT(c4) · JPG(c8) · DAC(cc) 는 크기 머리가 아니다
+    if (buf[i + 1] >= 0xc0 && buf[i + 1] <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(buf[i + 1])) return `${buf.readUInt16BE(i + 7)}x${buf.readUInt16BE(i + 5)}`;
+  }
+  return '?';
+}
 
 /** 쪽 하나의 머리 정보 */
 export function readHead(html) {
@@ -118,7 +127,7 @@ export async function checkSeoPages(distDir, origin, warn = () => undefined) {
   /** 우리 그림의 실제 크기("1200x630"), 읽지 못하면 "?" */
   const sizes = new Map();
   const sizeOf = async (file) => {
-    if (!sizes.has(file)) sizes.set(file, await sharp(path.join(distDir, file)).metadata().then((m) => `${m.width}x${m.height}`, () => '?'));
+    if (!sizes.has(file)) sizes.set(file, jpegSize(await readFile(path.join(distDir, file))));
     return sizes.get(file);
   };
 
