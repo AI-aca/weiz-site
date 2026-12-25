@@ -408,7 +408,7 @@ jobs:
   e2e-ui:
     name: 화면끼리 같은 요소 · 겹침 · 구역 이동 시험
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - *checkout
       - *setup-node
@@ -437,6 +437,20 @@ jobs:
       - name: 구역 이동 자리 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: node scripts/quality/record.mjs ui-jump -- node scripts/ui-audit/jump.e2e.mjs
+      # 구역 이동 뒤 위 · 아래로 굴릴 때 화면이 튀지 않음(PR 397 채점) — 스크롤 고정이 없는 사파리 엔진에서만 드러나 WebKit 을 여기서만 받는다
+      - name: WebKit 설치
+        id: webkit
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: |
+          for try in 1 2 3; do
+            npx playwright install --with-deps webkit && exit 0
+            echo "::warning::WebKit 설치 실패($try/3) — 20초 뒤 다시"
+            sleep 20
+          done
+          exit 1
+      - name: 구역 이동 뒤 굴리기 시험(가짜 응답 · WebKit · Chromium)
+        if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}
+        run: node scripts/quality/record.mjs ui-jump-roll -- node --test --test-concurrency=1 scripts/ui-audit/jump-roll.e2e.mjs
       # 아주 좁은 폭(180 ~ 360) 넘침 · 스크립트가 오기 전 누름 · 없는 글 제목 · 같은 바탕 사이 줄(두 번째 걷기 2026-12-25)
       - name: 아주 좁은 폭 · 스크립트 전 누름 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
