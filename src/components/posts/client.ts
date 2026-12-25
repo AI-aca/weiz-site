@@ -12,13 +12,18 @@ import { imageSet, postDefaultImage } from '../../lib/images';
 import { admissionTable, numericColumns, storyFace, tableCountText, type CardTablePreview, type StoryFace } from '../../lib/card-table';
 
 /** 카드의 보이는 내용(주소 · 글자 · 보이는 그림) — 빌드 때 그린 카드와 새로 채운 카드가 같은지 본다 */
-const cardSignature = (el: Element) =>
-  JSON.stringify([
+const cardSignature = (el: Element) => {
+  // 대표 이미지가 지워져 글자 면 · 기본 사진으로 대신 보이는 카드(layouts/Base.astro)는 원래 그림 주소로 견준다 — 같은 카드를 갈아 끼워 없는 사진을 또 받으러 가지 않게
+  const cover = el.querySelector('img[data-slot="cover"]');
+  const gone = cover?.hasAttribute('hidden') ? cover.getAttribute('src') : null;
+  const text = gone ? (el.textContent ?? '').replace(slot(el, 'blank')?.textContent ?? '', '') : (el.textContent ?? '');
+  return JSON.stringify([
     el.querySelector('[data-slot="link"]')?.getAttribute('href') ?? '',
     // 사진 위 글자는 말줄임으로 줄이기 전 글로 견준다(card-over-fit.ts)
-    [...el.querySelectorAll('[data-full]')].reduce((s, x) => s.replace(x.textContent ?? '', () => fullText(x)), el.textContent ?? '').replace(/\s+/g, ' ').trim(),
-    [...el.querySelectorAll('img')].filter((img) => !img.closest('[hidden]')).map((img) => img.getAttribute('src') ?? ''),
+    [...el.querySelectorAll('[data-full]')].reduce((s, x) => s.replace(x.textContent ?? '', () => fullText(x)), text).replace(/\s+/g, ' ').trim(),
+    gone ? [gone] : [...el.querySelectorAll('img')].filter((img) => !img.closest('[hidden]')).map((img) => img.getAttribute('src') ?? ''),
   ]);
+};
 
 /**
  * 목록 카드를 최신 조회로 바꾼다. 같은 자리의 카드가 보이는 내용이 같으면 그대로 두고(그림을 다시 받고 그리지 않게, LCP 그림 유지)
