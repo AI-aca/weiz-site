@@ -208,7 +208,7 @@ async function openBox(ctx: AdminContext): Promise<HTMLElement | null> {
     h('h2', { id: 'adm-open', class: 'adm-h2' }, '사이트에 공개된 글이 없습니다'),
     h('p', {}, '방문자에게는 공지사항 · 센터 이야기 · 입시정보 자리에 "준비 중입니다"가 보입니다.'),
     h('p', {}, '글 만들기에서 글을 써서 공개하세요. 센터 관리자가 [확인 요청]한 글은 확인 대기에 모입니다.'),
-    h('a', { class: 'adm-btn', href: '/admin/write/' }, '글 만들기'),
+    h('a', { class: 'adm-btn', href: '/admin/write/' }, '첫 글 쓰기'),
     h('p', {}, '글을 하나라도 공개하면 이 안내는 사라집니다.'),
   );
 }

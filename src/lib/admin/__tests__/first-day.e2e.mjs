@@ -129,7 +129,7 @@ export async function firstDayScenarios({ scenario, newPage, ref, base }) {
       const box = page.locator('[data-dashboard-open]');
       assert.equal(await box.count(), 1, '공개된 글이 없는데 무엇부터 할지 말하지 않음');
       assert.match(await box.innerText(), /준비 중입니다/);
-      assert.equal(await box.getByRole('link', { name: '글 만들기' }).getAttribute('href'), '/admin/write/');
+      assert.equal(await box.getByRole('link', { name: '첫 글 쓰기' }).getAttribute('href'), '/admin/write/');
       await checkScreen(page, `공개 글 0건 대시보드 ${width}`, width);
       await shot(page, `open-${width}`);
       open = 1;
