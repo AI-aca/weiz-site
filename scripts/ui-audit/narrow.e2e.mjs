@@ -303,10 +303,13 @@ test('없는 글 · 일정: 큰 제목이 "…을 찾을 수 없습니다" 이�
     [`/events/view/?id=${none}`, '일정을 찾을 수 없습니다'],
     [`/events/?id=${none}`, '일정을 찾을 수 없습니다'],
     [`/songdo/notices/event/?id=${none}`, '일정을 찾을 수 없습니다'],
+    // 일정 번호가 빠진 주소(링크가 잘림)도 빈 화면이 아니다(걷기 3차 2026-12-25)
+    ['/songdo/notices/event/', '일정을 찾을 수 없습니다'],
   ];
   for (const [path, title] of cases) {
     const { page, context } = await openPage(browser, base + path, { width: 360 });
-    await page.locator('[data-state="message"], [data-missing]:not([hidden])').first().waitFor({ timeout: 15_000 });
+    // 안내가 끝내 안 나오면 아래 단언이 빈 제목으로 떨어진다
+    await page.locator('[data-state="message"], [data-missing]:not([hidden])').first().waitFor({ timeout: 15_000 }).catch(() => undefined);
     const main = page.locator('[data-post-article], [data-event-detail]');
     assert.deepEqual(await main.locator('h1:visible, h2:visible').allTextContents(), [title], path);
     const text = await main.innerText();
