@@ -1301,6 +1301,7 @@ export function rareGlyphTables(data = FAKE_TABLES) {
     })),
     posts: data.posts.map((p) => rareRow(p, ['title', 'summary', 'body'])),
     events: data.events.map((e) => rareRow(e, ['title', 'location', 'target'])),
+    ...(data.center_tuition ? { center_tuition: data.center_tuition.map((t) => ({ ...t, rows: t.rows.map(([course, fee]) => [rare(course), fee]) })) } : {}),
     ...(data.result_entries ? { result_entries: entries, result_entry_totals: entryTotals(entries) } : {}),
   };
 }
