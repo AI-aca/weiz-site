@@ -874,6 +874,7 @@ test('바로 보기 창: 표가 있는 긴 글도 창 상자가 안에서 밀리
   await settle(page);
   await page.locator('[data-list] a[href*="/admission/302/"]').first().click();
   await page.waitForFunction(() => document.querySelector('.pmodal__body .post-table'));
+  await settleMotion(page); // 창이 올라오는 움직임이 끝난 뒤 잰다
   const m = await page.evaluate(() => {
     const panel = document.querySelector('.pmodal__panel');
     const bar = () => document.querySelector('.pmodal__bar').getBoundingClientRect().top;
