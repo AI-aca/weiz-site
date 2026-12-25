@@ -40,8 +40,8 @@ export const stop = (): void => teardown?.();
 /** 화면에 그려지는 요소인지(hidden · display: none 조상 안이면 false) */
 const rendered = (el: Element) => el.getClientRects().length > 0;
 
-/** 한 차례에 준비하는 시간(ms) — 한 그림(16ms)의 절반 */
-const SLICE_MS = 8;
+/** 한 차례에 준비하는 시간(ms). 짧으면 바로 빨리 굴릴 때 숫자판이 준비 전에 화면에 들어와 세지 않는다 */
+const SLICE_MS = 24;
 
 /** 그림 한 번 뒤로 넘긴다 — 그 사이 온 누름의 답이 먼저 그려진다 */
 const turn = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
@@ -222,7 +222,6 @@ export async function start({ targets, parallax, gsap, ScrollTrigger, k, distanc
     counting.clear();
     teardown = null;
   };
-  await turn();
   let from = performance.now();
   for (const t of first) {
     if (performance.now() - from > SLICE_MS) {
