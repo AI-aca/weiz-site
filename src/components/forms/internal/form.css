@@ -373,7 +373,22 @@
    실패 · 접수 뒤 문장(BookingForm)과 정원 마감 · 일요일 · 휴무 안내(lib/booking-phone.ts phoneParts)가 같이 쓴다.
    번호가 없는 센터의 자리표시([… 전화번호])는 문장 안 한 번만 보인다 — 단추 자리에 또 그리던 점선 상자는 뺐다(나-4) */
 .bf-phone {
-  white-space: nowrap;
+  display: inline-block;
+  max-width: 100%;
+}
+
+/* 통째로 넘기는 칸(inline-block)에는 링크 밑줄이 이어지지 않는다 */
+.bf-call .bf-phone {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 아주 좁은 폭(180 ~)에서는 번호가 통째로 다음 줄로 넘어가고, 번호가 둘이라("번호 / 번호") 칸보다 길면 그 안에서 접힌다 — 화면이 옆으로 넘치지 않게(테스트 사이트 송도 180) */
+@media (min-width: 300px) {
+  .bf-phone {
+    display: inline;
+    white-space: nowrap;
+  }
 }
 
 @media (min-width: 768px) {

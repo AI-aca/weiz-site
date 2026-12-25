@@ -130,8 +130,15 @@
 }
 
 @container (max-width: 109px) {
-  .pcard .pcard__over-title {
+  /* 글 제목은 카드 글에 있어 숨긴다. 소식지의 연 · 월(글 제목이 아님)은 작게 남긴다 */
+  .pcard .pcard__over-title[data-db-text] {
     display: none;
+  }
+
+  .pcard .pcard__over-title:not([data-db-text]) {
+    font-size: 16px;
+    line-height: 1.2;
+    -webkit-line-clamp: 2;
   }
 
   .pcard .pcard__over-line .pcard__over-day {

@@ -189,7 +189,8 @@ const data = JSON.stringify({ entries, settings, names, heads: center ? {} : hea
   .scope__list {
     display: flex;
     gap: 8px;
-    padding-bottom: 20px;
+    margin: -4px -4px 0;
+    padding: 4px 4px 20px; /* 넘김 줄이 알약의 초점 테두리를 자르지 않게(ui-a11y). 당긴 만큼 채워 알약 자리는 그대로 */
     overflow-x: auto;
     overscroll-behavior-x: contain;
     list-style: none;
@@ -373,6 +374,10 @@ const data = JSON.stringify({ entries, settings, names, heads: center ? {} : hea
 
   .res :global(.res-jump ul::-webkit-scrollbar) {
     display: none;
+  }
+
+  .res :global(.res-jump a:focus-visible) {
+    outline-offset: -2px; /* 넘김 줄이 위 · 아래 변을 자른다(ui-a11y) */
   }
 
   .res :global(.res-jump a) {

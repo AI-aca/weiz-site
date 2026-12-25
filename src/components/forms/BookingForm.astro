@@ -145,6 +145,9 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
   {/* onsubmit: 아래 스크립트가 돌기 전(스타일을 기다리는 사이 등)에 눌러도 적은 내용이 주소에 실리지 않게 태그에서 막고, 누른 것만 적어 둔다.
       method="dialog": 스크립트 없이 제출돼도 아무 데도 보내지 않는다(위 noscript 의 보조 — 모르는 옛 브라우저는 주소에 싣는다) */}
   <form class="bf-form" method="dialog" novalidate data-booking-form onsubmit="event.preventDefault(); this.dataset.pressed = ''" aria-label="진단 테스트 · 상담 예약 양식">
+    {/* 꼭 적을 칸 표시(접근성 걷기 2026-12-25): 비워도 되는 칸 이름표에만 "(선택)"이 있어 나머지가 필수임을 글로 알린다. 글 속 예약 창도 같은 양식을 쓴다 */}
+    <p class="bf-hint bf-full" data-required-note>(선택) 표시가 없는 칸은 모두 적어 주세요.</p>
+
     <div class="bf-field bf-full">
       <label class="bf-label" for={f('kind')}>예약 종류</label>
       <select class="bf-input" id={f('kind')} name="kind" required aria-describedby={err('kind')}>
@@ -201,6 +204,7 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
         class="bf-input"
         id={f('event_id')}
         name="event_id"
+        required
         aria-describedby={`${f('event-pick')} ${f('event-status')} ${err('event_id')}`}
       >
         <option value="">{EVENT_GROUP}를 선택해 주세요</option>

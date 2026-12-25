@@ -97,5 +97,9 @@ const ogImage = seo.image
   <body>
     <a class="skip-link" href="#main">본문 바로가기</a>
     <slot />
+    <script>
+      import { showFocusedInStrip } from '../lib/strip-focus';
+      document.addEventListener('focusin', (e) => showFocusedInStrip(e.target));
+    </script>
   </body>
 </html>

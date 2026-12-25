@@ -224,6 +224,7 @@ async function planSteps(ports) {
       { name: 'ui-jump', label: '구역 이동 자리 시험', cmd: node('scripts/ui-audit/jump.e2e.mjs'), env: { UI_JUMP_PORT: String(ports.UI_SAME_PORT) }, ...fake },
       // 남색 기울기 위 글자 실제 픽셀 대비(반투명 칸 위 글자를 axe 가 "판단 보류"로 넘김 — PR #263 채점) — 같은 포트를 차례로 쓴다
       { name: 'ui-narrow', label: '아주 좁은 폭 · 스크립트 전 누름 시험', cmd: t('scripts/ui-audit/narrow.e2e.mjs'), env: { UI_NARROW_PORT: String(ports.UI_SAME_PORT) }, ...fake },
+      { name: 'ui-a11y', label: '자판 걷기 · 초점 테두리 시험', cmd: t('scripts/ui-audit/a11y.e2e.mjs'), env: { UI_A11Y_PORT: String(ports.UI_SAME_PORT) }, ...fake },
       { name: 'navy-contrast', label: '남색 기울기 위 글자 대비 시험', cmd: node('scripts/ui-audit/navy-contrast.e2e.mjs'), env: { NAVY_CONTRAST_PORT: String(ports.UI_SAME_PORT) }, ...fake },
       ...(ADMIN_E2E ? mask : []),
       // 드문 글자 빌드(관리자 글자 칸을 s 밖 음절로 바꾼 가짜 자료)로 다시 빌드해 DB 글자 자리 표시 빠짐을 잡는다 — dist 를 바꾸므로 되돌림 바로 앞

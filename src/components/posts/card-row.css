@@ -26,7 +26,8 @@
   grid-auto-columns: 78%;
   grid-auto-flow: column;
   gap: 12px;
-  padding: 0 var(--gutter) 4px;
+  margin-top: -4px; /* 아래 위 여백 4px 만큼 당겨 카드 자리는 그대로 */
+  padding: 4px var(--gutter); /* 위 · 아래 4px: 넘김 줄이 카드 초점 테두리를 자르지 않게(ui-a11y) */
   overflow-x: auto;
   overscroll-behavior-x: contain;
   list-style: none;
@@ -78,7 +79,7 @@
     justify-content: flex-start;
     gap: 20px;
     max-width: var(--container);
-    margin: 0 auto;
+    margin: -4px auto 0;
     overflow: visible;
   }
 
