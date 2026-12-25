@@ -1,5 +1,5 @@
 /**
- * 문서 그림 얼굴 찾기 나누기(../doc-images.ts faceVerdict — 총괄 결정 12-23: 애매한 그림은 운영실에 묻는다).
+ * 문서 그림 얼굴 찾기 나누기(../doc-images.ts faceVerdict — 총괄 결정 12-23: 애매한 그림은 사람이 정한다).
  * 숫자는 12-23 측정(화면과 같은 찾기 · 긴 변 1600 — 보고서 reviews/face-ask-1223): 가상 인물 교실 사진 12장 · F14 포스터 · F12 학습지.
  * 실행: node --test src/lib/admin/__tests__/face-verdict.test.ts
  */
