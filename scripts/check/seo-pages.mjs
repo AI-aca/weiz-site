@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PLACEHOLDER = /\[[^\]]*(?:확정|필요|미정|자리표시)[^\]]*\]/;
 /** 글 · 일정 쪽(원장님이 쓰는 제목 · 설명) */
-const CONTENT_PAGE = /^(?:[a-z]+\/)?(?:stories|notices|admission|events)\/(?:event\/)?[0-9a-f][0-9a-f-]*\/$/;
+export const CONTENT_PAGE = /^(?:[a-z]+\/)?(?:stories|notices|admission|events)\/(?:event\/)?[0-9a-f][0-9a-f-]*\/$/;
 const FALLBACK_PAGE = /(^|\/)view\/$|(^|\/)notices\/event\/$/;
 /** 테스트 · 임시 주소 */
 const TEMP_URL = /https?:\/\/([a-z0-9.-]+\.(?:pages\.dev|github\.io))\b/i;
