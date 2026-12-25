@@ -12,7 +12,7 @@ import { eventWhenText, fetchNoticeTitles, isMissingEventTargetColumn, toPostEve
 import { pickListEvents, recentSince } from './events-pick';
 
 export { eventReserveHref } from '../../lib/post-event';
-export { RECENT_PAST_DAYS, cardPlace, eventThumbFiles, eventThumbs, pickListEvents, recentSince, type EventThumbName } from './events-pick';
+export { EVENT_THUMB_SIZES, RECENT_PAST_DAYS, cardPlace, eventThumbFiles, eventThumbs, pickListEvents, recentSince, type EventThumbName } from './events-pick';
 
 // ── 조회 ────────────────────────────────────────────────
 

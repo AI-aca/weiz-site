@@ -3,7 +3,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { RECENT_PAST_DAYS, cardPlace, eventThumbFiles, eventThumbs, pickListEvents, recentSince } from '../events-pick.ts';
 import { BARE_PAST_DAYS, recentSince as bareSince } from '../../../lib/event-cards.ts';
 import type { PostEvent } from '../../../lib/post-event.ts';
@@ -70,7 +70,10 @@ test('작은 사진: 설명회 · 간담회 = 공지 briefing, 행사 = event, �
     const kind = name.split('-')[1];
     assert.ok(visuals.postDefaults.photos[kind].includes(name), `${name} 이 공지 ${kind} 기본 사진이 아님`);
     assert.ok(manifest.images[name]?.widths.includes(480), `${name} 480 폭 파일이 없음`);
-    assert.deepEqual(eventThumbFiles(name), { avif: `/img/${name}-480.avif`, webp: `/img/${name}-480.webp` });
+    // 240(2배 휴대폰의 72px 칸) · 480(3배 휴대폰 · 2배 PC) 두 판 — 480 하나면 휴대폰에서 2배 넘게 큰 그림(휴대폰 속도 점검 2026-12-25)
+    const set = (ext: string) => `/img/${name}-240.${ext} 240w, /img/${name}-480.${ext} 480w`;
+    assert.deepEqual(eventThumbFiles(name), { avif: set('avif'), webpSet: set('webp'), webp: `/img/${name}-480.webp` });
+    for (const f of [`${name}-240.avif`, `${name}-240.webp`]) assert.ok(existsSync(new URL(`../../../../public/img/${f}`, import.meta.url)), `${f} 가 없다(npm run images)`);
   }
 });
 

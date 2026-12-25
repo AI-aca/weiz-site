@@ -111,6 +111,9 @@ export const IMAGES = [
   { name: 'story-daily-c', v2: { file: 'SD-daily-c.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '세운 책 셋 · 황동 북엔드 · 황동 모래시계 (센터 이모저모)' },
 ];
 
+/** 설명회 · 행사 카드의 72px 칸에 쓰는 240 폭도 만드는 사진(src/components/hub/events-pick.ts eventThumbFiles). 다른 칸의 srcset 이 고르지 않게 목록(manifest)에는 넣지 않는다 */
+export const SMALL_THUMBS = { width: 240, names: ['notice-briefing-a', 'notice-briefing-b', 'notice-event-a', 'notice-event-b'] };
+
 /** 원본 가운데를 ratio 비율로, 들어가는 가장 큰 크기의 scale 배만큼 자른다. */
 function fitCrop(meta, { ratio: [rw, rh], scale }) {
   const full = Math.min(meta.width / rw, meta.height / rh);
@@ -141,14 +144,14 @@ async function main() {
     if (widths.length === 0) throw new Error(`${img.name}: 자른 폭(${width})보다 작은 폭이 없습니다(키우지 않는다).`);
     if (widths.length < img.widths.length) widths.push(width);
     const sizes = [];
-    for (const w of widths) {
+    for (const w of SMALL_THUMBS.names.includes(img.name) ? [SMALL_THUMBS.width, ...widths] : widths) {
       const h = Math.round((w * height) / width);
       const base = sharp(src).extract({ left, top, width, height }).resize(w, h, { kernel: 'lanczos3' });
       const avif = await base.clone().avif(AVIF).toBuffer();
       const webp = await base.clone().webp(WEBP).toBuffer();
       await writeFile(path.join(OUT_DIR, `${img.name}-${w}.avif`), avif);
       await writeFile(path.join(OUT_DIR, `${img.name}-${w}.webp`), webp);
-      sizes.push({ w, h, avif: avif.length, webp: webp.length });
+      if (widths.includes(w)) sizes.push({ w, h, avif: avif.length, webp: webp.length });
       rows.push(`${img.name}-${w}  ${w}×${h}  avif ${(avif.length / 1024).toFixed(1)}KB  webp ${(webp.length / 1024).toFixed(1)}KB`);
     }
     manifest[img.name] = {
