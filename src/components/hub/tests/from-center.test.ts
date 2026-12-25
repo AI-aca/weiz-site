@@ -53,24 +53,24 @@ const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8'
 /** 틀(.astro)의 그리는 부분(--- 머리 뒤)에서 JSX 주석을 뺀 것 */
 const markup = (rel: string) => read(rel).split(/^---$/m).slice(2).join('---').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
 
-test('목록 틀(HubPostList): 입시정보일 때만 줄을 넣고, 본문 맨 위(제목 머리 PageHead 앞)에 둔다', () => {
+test('목록 틀(HubPostList): 줄을 넣고, 본문 맨 위(제목 머리 PageHead 앞)에 둔다', () => {
   const m = markup('../HubPostList.astro');
-  const line = m.indexOf("{type === 'admission' && <FromCenterBack />}");
-  assert.ok(line >= 0, 'HubPostList 가 입시정보일 때 FromCenterBack 을 넣지 않음');
+  const line = m.indexOf('<FromCenterBack />');
+  assert.ok(line >= 0, 'HubPostList 가 FromCenterBack 을 넣지 않음');
   assert.equal(m.match(/<FromCenterBack\b/g)?.length, 1, 'FromCenterBack 은 한 번만');
   const head = m.indexOf('<PageHead');
   assert.ok(head > line, '줄이 제목 머리(PageHead) 앞에 있어야 함');
   assert.equal(m.slice(m.indexOf('<HubLayout'), line).replace(/<HubLayout[^>]*>/, '').trim(), '', '줄이 HubLayout 본문 맨 처음이 아님');
 });
 
-test('글 틀(HubPostPage): 입시정보일 때만 글 읽기 폭 줄(align="post")을 글(PostArticle) 바로 앞에 둔다', () => {
+test('글 틀(HubPostPage): 글 읽기 폭 줄(align="post")을 글(PostArticle) 바로 앞에 둔다', () => {
   const m = markup('../HubPostPage.astro');
-  const line = m.indexOf(`{type === 'admission' && <FromCenterBack align="post" />}`);
-  assert.ok(line >= 0, 'HubPostPage 가 입시정보일 때 FromCenterBack align="post" 를 넣지 않음');
+  const line = m.indexOf('<FromCenterBack align="post" />');
+  assert.ok(line >= 0, 'HubPostPage 가 FromCenterBack align="post" 를 넣지 않음');
   assert.equal(m.match(/<FromCenterBack\b/g)?.length, 1, 'FromCenterBack 은 한 번만');
   const article = m.indexOf('<PostArticle');
   assert.ok(article > line, '줄이 글(PostArticle) 앞에 있어야 함');
-  assert.equal(m.slice(line, article).replace(/\{type === 'admission' && <FromCenterBack align="post" \/>\}/, '').trim(), '', '줄과 글 사이에 다른 것이 끼어 있음');
+  assert.equal(m.slice(line, article).replace(/<FromCenterBack align="post" \/>/, '').trim(), '', '줄과 글 사이에 다른 것이 끼어 있음');
 });
 
 test('브라우저 시험 from-center.e2e 가 ci:local --with-e2e · 품질 수집에 들어 있다(한 번에 하나, 차례로 쓰는 포트)', () => {

@@ -9,6 +9,7 @@
  *   - 고칠 때는 읽은 값과 같을 때만 저장한다(이 두 표에는 updated_at 이 없어 모든 칸을 조건으로 건다. 긴 내용은 저장 직전에 다시 읽어 비교 — save.ts). 바뀌었으면 덮어쓰지 않고 알린다.
  *   - DB 가 거절하면 트리거의 한국어 문구를 그대로 보여 준다(dom.ts errorText).
  */
+import { ACCESS_TEXT, accessLostText } from './access';
 import type { AdminContext } from './boot';
 import { HUB_LABEL, canPickCenter, centerLabel, mineWhenAll, pickableCenters } from './my-centers';
 import { eventAtNote } from './event-at-note';
@@ -696,8 +697,9 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     async function remove(): Promise<void> {
       if (!row) return;
       if (!window.confirm(`이 ${config.noun}${eulReul(config.noun)} 지울까요? 되돌릴 수 없습니다.`)) return;
-      const { error } = await ctx.supabase.from(config.table).delete().eq('id', row.id);
+      const { data, error } = await ctx.supabase.from(config.table).delete().eq('id', row.id).select('id');
       if (error) return fail(errorText(error));
+      if (data?.length === 0) return fail((await accessLostText(ctx.supabase, typeof row.center_id === 'string' ? row.center_id : null)) ?? ACCESS_TEXT.notDeleted);
       await finish('지웠습니다.');
     }
   }

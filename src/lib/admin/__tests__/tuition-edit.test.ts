@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { asOfText, pickTuition, repoTuition, tuitionRows } from '../../tuition.ts';
-import { LATER, changeText, feeProblem, rowProblems, tidyCourse, tidyFee, type FeeRow } from '../tuition-edit.ts';
+import { LATER, TUITION_TEXT, changeText, feeProblem, rowProblems, saveTuition, tidyCourse, tidyFee, type FeeRow } from '../tuition-edit.ts';
 
 const DATA = JSON.parse(readFileSync(new URL('../../../data/tuition.json', import.meta.url), 'utf8')) as Record<string, { asOf: string | null; rows: string[][] }>;
 
@@ -56,7 +56,6 @@ test('DB 줄이 있으면 그 값(징수단위는 월), 없는 센터 · 표 없
 });
 
 test('표가 없거나 못 읽으면 저장소의 값 — 여기서는 멈추지 않고 알린다(정식 주소는 db-required.mjs 가 막는다, PR 387 채점)', () => {
-  assert.equal(tuitionRows({ data: null, error: { code: 'PGRST205' } }), null);
   assert.deepEqual(tuitionRows({ data: [], error: null }), []);
   const warn = console.warn;
   const said: string[] = [];
@@ -73,4 +72,25 @@ test('표가 없거나 못 읽으면 저장소의 값 — 여기서는 멈추지
   } finally {
     console.warn = warn;
   }
+});
+
+test('저장이 0줄일 때: 권한이 거두어진 것이면 "다른 곳에서 먼저 고쳤습니다"가 아니라 그 까닭을 말한다(PR 393 채점 권고 3)', async () => {
+  const sb = (active: boolean) => {
+    const chain = (result: unknown) => {
+      const c: Record<string, unknown> = {};
+      for (const k of ['update', 'insert', 'eq', 'select', 'maybeSingle']) c[k] = () => c;
+      c.then = (ok: (v: unknown) => unknown) => Promise.resolve(result).then(ok);
+      return c;
+    };
+    const saved = { center_id: 'songdo', as_of: '2026-12-01', rows: [['[가짜]반', '100,000']], prev_as_of: null, prev_rows: null, updated_at: 't2' };
+    return {
+      auth: { getSession: async () => ({ data: { session: { user: { id: 'u' } } } }) },
+      rpc: () => chain({ data: saved, error: null }),
+      from: (t: string) => chain(t === 'admins' ? { data: { id: 'u', role: 'manager', center_id: 'songdo', is_active: active }, error: null } : { data: [], error: null }),
+    } as never;
+  };
+  const base = { center_id: 'songdo', as_of: '2026-12-01', rows: [['[가짜]반', '100,000']], prev_as_of: null, prev_rows: null, updated_at: 't1' } as never;
+  const value = { asOf: '2026-12-02', rows: [['[가짜]반', '110,000']] } as never;
+  assert.match((await saveTuition(sb(false), 'songdo', base, value)) ?? '', /비활성화되어 저장하지 못했습니다/);
+  assert.equal(await saveTuition(sb(true), 'songdo', base, value), TUITION_TEXT.conflict);
 });

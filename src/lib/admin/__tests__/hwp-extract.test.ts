@@ -378,6 +378,19 @@ async function headsRead(b: Uint8Array): Promise<{ code: string; heads: number }
   }
 }
 
+/** 견줄 일(자): 레코드 n 개를 나무 자리로 만들기만 한다 — 읽는 코드와 같은 종류의 일(메모리 만들기)이고, 읽는 코드가 바뀌어도 그대로다 */
+const WALK = new Uint8Array(HWP_LIMITS.records * 4 + 4);
+function plainWalk(n: number): number {
+  const v = new DataView(WALK.buffer);
+  let at: object[] = [];
+  for (let i = 0; i < n; i++) {
+    const h = v.getUint32(i * 4, true);
+    at.push({ tag: h & 0x3ff, level: (h >>> 10) & 0x3ff, data: WALK.subarray(i * 4 + 4, i * 4 + 4), kids: [] });
+    if (at.length === 1000) at = [];
+  }
+  return at.length;
+}
+
 test('레코드 홍수: 빈 레코드 수십만 개는 흘려 읽다 상한에서 멈춘다(빠르게)', async () => {
   for (const tag of [TAG.paraHeader, 0x20]) {
     const flood = (n: number) => {
@@ -394,10 +407,28 @@ test('레코드 홍수: 빈 레코드 수십만 개는 흘려 읽다 상한에�
       assert.equal(r.code, 'too_complex', `태그 ${tag} ${what}`);
       assert.ok(r.heads >= HWP_LIMITS.records && r.heads <= HWP_LIMITS.records + 1000, `태그 ${tag} ${what}: 레코드 머리를 ${r.heads}번 읽음(상한 ${HWP_LIMITS.records})`);
     }
-    // 계산이 터무니없이 늘지 않았는지(벽시계가 아니라 이 스레드의 CPU 시간). 이 PC 4 ~ 23배, 2.5초를 낭비하면 약 300배(2026-12-25)
-    const c = await cpuCost(() => extractHwp(over, { limits: { millis: 600_000 } }), { budget: 80 });
+    // 계산이 터무니없이 늘지 않았는지(벽시계가 아니라 이 스레드의 CPU 시간). 자는 같은 수의 레코드를 나무 자리로 만들기만 하는 일이고, 상한을 1/4 로 줄인 읽기와도 견준다.
+    // 이 PC(부하 · 작은 메모리 포함) 1.4 ~ 9.2배 · 늘어남 2.5 ~ 4.2(2026-12-25)
+    const read = (records: number) => () => extractHwp(over, { limits: { millis: 600_000, records } });
+    const full = read(HWP_LIMITS.records);
+    const opts = { budget: 30, ruler: () => plainWalk(HWP_LIMITS.records), quarter: read(HWP_LIMITS.records / 4) };
+    const c = await cpuCost(full, opts);
     console.log(`태그 ${tag} 레코드 홍수: ${c.why}`);
     assert.ok(c.ok, `태그 ${tag} 레코드 홍수: ${c.why}`);
+    if (tag !== TAG.paraHeader) continue;
+    // 자가 시험: 일부러 느리게 만들면 떨어진다 — 멈추기 전에 헛일을 더함(자의 40배) · 레코드마다 앞의 것을 다시 봄(제곱)
+    const waste = await cpuCost(async () => {
+      await full();
+      for (let i = 0; i < 40; i++) plainWalk(HWP_LIMITS.records);
+    }, { ...opts, rounds: 1, minMs: 1 });
+    assert.ok(!waste.ok && waste.cost >= 30, `헛일을 놓침: ${waste.why}`);
+    const square = (n: number) => () => {
+      let h = 0;
+      for (let i = 0; i < n; i++) for (let k = 0; k < i; k++) h = (h * 31 + k) | 0;
+      return h;
+    };
+    const grown = await cpuCost(square(12_000), { budget: Infinity, quarter: square(3000), rounds: 1, minMs: 60 });
+    assert.ok(!grown.ok && grown.ratio >= 8, `제곱을 놓침: ${grown.why}`);
   }
 });
 

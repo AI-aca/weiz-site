@@ -16,7 +16,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(OUT, `fix2-${name
 const EV = { title: '[가짜] 겨울 설명회', event_at: '2099-01-10T05:00:00Z' };
 
 /** 묶음 SX(불참) · IE(직접 넣기)가 있는 DB + 설명회 ev-1 신청자 */
-function fixTables() {
+export function fixTables() {
   const t = auditTables();
   t.seats_bundle = {};
   t.inquiry_edit_bundle = {};
@@ -36,7 +36,7 @@ function fixTables() {
 }
 
 /** 신청 수(취소 · 불참 제외) HEAD: 지금 표로 센다(상태를 바꾸면 따라 바뀐다) */
-const seatCounts = (t) => ({
+export const seatCounts = (t) => ({
   inquiries: (search) => {
     const m = /event_id=eq\.([^&]+)/.exec(search);
     if (!m) return t.inquiries.filter((r) => r.status === 'new').length;
@@ -1100,6 +1100,7 @@ export async function adminFix2ClosedScenarios({ scenario, newPage, ref, base })
       await page.goto(`${base}/admin/center/`);
       await page.locator('[data-closed-days="missing"]').waitFor();
       assert.equal(await page.locator('[data-closed-day]').count(), 0);
+      await page.locator('main input[type="tel"]').first().fill('032-000-0000');
       await page.getByRole('button', { name: '저장' }).click();
       await page.getByText('센터 정보를 저장했습니다.', { exact: false }).waitFor();
       const patch = log.find((l) => l.method === 'PATCH' && l.table === 'centers');

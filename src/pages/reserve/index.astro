@@ -6,6 +6,7 @@
  * (정적 페이지라 쿼리는 브라우저에서 읽는다. center: 센터 id, type: test | consult | event).
  */
 import HubLayout from '../../layouts/HubLayout.astro';
+import FromCenterBack from '../../components/hub/FromCenterBack.astro';
 import ReserveSection from '../../components/forms/ReserveSection.astro';
 import { BRAND } from '../../lib/site';
 import { RESERVE_TITLE } from '../../lib/booking';
@@ -21,6 +22,8 @@ const centers = await getCenters();
   description={`와이즈만 ${hubCentersPhrase(centers.map((c) => c.name))}의 진단 테스트와 상담을 예약하는 화면입니다.`}
   reserveHref="#reserve"
 >
+  {/* 센터 화면 위 예약 창을 연 채 새로 고치면 이 화면이 뜬다 — "← {센터}로 돌아가기"(방문자 걸음 4차 2026-12-25) */}
+  <FromCenterBack />
   <ReserveSection kicker={hubCentersLabel(centers.length)} level="h1" tone="alt" mode="hub" readQuery />
 </HubLayout>
 

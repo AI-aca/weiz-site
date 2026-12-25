@@ -1,4 +1,5 @@
 /** 예약함 화면 설정(docs/08). 수강신청은 쓰지 않는다(원장님 결정 2026-11-30). 칸 이름은 supabase/schema.sql 과 같다. */
+import { accessLostText } from '../access';
 import type { AdminContext } from '../boot';
 import { parseInterest } from '../../booking';
 import { GUARDIAN_ADMIN_HINT } from '../../privacy';
@@ -163,6 +164,8 @@ export const inquiriesConfig: SubmissionConfig = {
       const outcome = await setInquiryHidden(ctx.supabase, row.id, hidden);
       const message = hideOutcomeText(outcome, row.student_name, hidden);
       if (outcome.kind === 'done') return { ok: true, message };
+      const lost = outcome.kind === 'gone' || outcome.kind === 'denied' ? await accessLostText(ctx.supabase, str(row.center_id)) : null;
+      if (lost) return { ok: false, message: lost };
       return { ok: false, message, reload: outcome.kind === 'gone' || outcome.kind === 'already', notReady: outcome.kind === 'notReady' };
     },
   },
@@ -181,6 +184,8 @@ export const inquiriesConfig: SubmissionConfig = {
     confirm: (row) => INQUIRY_DELETE_TEXT.confirm(row.student_name, formatDateTime(str(row.created_at))),
     run: async (row, ctx) => {
       const outcome = await deleteInquiry(ctx.supabase, row.id);
+      const lost = outcome.kind === 'gone' || outcome.kind === 'denied' ? await accessLostText(ctx.supabase, str(row.center_id)) : null;
+      if (lost) return { ok: false, message: lost };
       const message = deleteOutcomeText(outcome, row.student_name);
       return outcome.kind === 'deleted' ? { ok: true, message } : { ok: false, message, reload: outcome.kind === 'gone' };
     },

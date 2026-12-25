@@ -54,6 +54,9 @@ test('HeroSlide: 공지 장면 대표 이미지에 작은 판 srcset · sizes, l
   assert.match(img, /sizes=\{coverSet \? SIZES : undefined\}/);
   assert.match(img, /loading="lazy"/);
   assert.match(img, /fetchpriority="low"/);
+  // 그 이미지가 지워졌을 때 layouts/Base.astro 가 감추고 대신 보일 정물(감춘 lazy 라 받지 않음)
+  assert.match(img, /data-slot="cover"/);
+  assert.match(s, /<picture class="fill-img" data-slot="fallback" hidden=\{Boolean\(cover\)\}>/);
 });
 
 test('바로 보기 창: img-hide 는 글 받기 전에 받기 시작하고, 글 상자를 만들자마자(창에 넣기 전) 붙인다', () => {

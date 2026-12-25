@@ -14,12 +14,14 @@
  *   [조건 지우기]는 상태 칩 · 고르기 · 찾기를 처음으로 돌린다. 내려받기도 같은 조건(찾는 글 포함)으로 읽는다.
  *   (글 목록 posts.ts · resource.ts 의 차례 번호와 같은 꼴). 센터를 바꾸면 boot.ts 가 화면을 새로 그려 옛 화면의 응답은 떼어 낸 칸에만 닿는다.
  */
+import { accessLostText } from './access';
 import type { AdminContext } from './boot';
 import { CSV_BUTTON, csvConfirmText, csvDoneText, csvStamp, downloadCsv, toCsv } from './csv';
 import { EXPORT_LOG_TEXT, mayDownload, type ExportFilters, type ExportLogResult, type ExportReadiness } from './export-log';
 import { clear, emptyBox, emptyText, emptyTitle, errorRow, errorText, formatPhone, h, loadErrorText, maskPhone, notice, telHref, toast, uid } from './dom';
 import { euroRo, eulReul } from '../josa';
 import { revealBox } from './field-error';
+import { guardLeave } from './leave-guard';
 import { MEMO_DRAFT, readKeep, writeKeep } from './session-keep';
 import { labelOf, type Option } from './labels';
 import { STATUS_CHANGE_TEXT, changeStatusChecked, createStatusWatch, lateStatusText } from './inbox-more';
@@ -209,6 +211,10 @@ export const MEMO_TEXT = {
   notKept: '적은 메모를 이 기기에 남기지 못했습니다. 따로 적어 두세요.',
   restored: '저장하지 못했던 메모를 되살렸습니다. [메모 저장]을 눌러야 저장됩니다.',
   /** 되살린 글을 적은 뒤 다른 관리자가 서버 메모를 바꿨을 때 */
+  /** 저장하지 않고 창을 닫음: 적던 글은 이 탭에 남는다 */
+  left: '적던 메모를 저장하지 않았습니다. 그 예약을 다시 열면 이어 적을 수 있습니다(창을 닫으면 사라집니다).',
+  /** 저장을 누른 순간 서버 메모가 화면이 아는 것과 다를 때 */
+  clash: (server: string) => `그 사이 다른 관리자가 메모를 바꿨습니다. 아직 저장하지 않았습니다. 지금 저장된 메모: "${server || '(비어 있음)'}". 적은 글로 바꾸려면 [메모 저장]을 한 번 더 누르세요.`,
   changed: (server: string) => `그 사이 서버 메모가 바뀌었습니다. 지금 서버 메모: "${server || '(비어 있음)'}". [메모 저장]을 누르면 아래 글로 바뀝니다 — 서버 메모를 함께 옮겨 적을지 확인하세요.`,
 } as const;
 
@@ -916,10 +922,12 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           statusDone.textContent = doneBefore;
           statusDone.hidden = false;
         }
-        statusError.textContent = outcome.kind === 'error' ? errorText(outcome.error) : STATUS_CHANGE_TEXT[outcome.kind];
+        // 0줄: 지워진 예약과 권한이 거두어진 것을 가린다(권한이 없으면 목록을 다시 읽어도 빈 목록이라 그대로 둔다)
+        const lost = outcome.kind === 'error' ? null : await accessLostText(ctx.supabase, typeof row.center_id === 'string' ? row.center_id : null);
+        statusError.textContent = lost ?? (outcome.kind === 'error' ? errorText(outcome.error) : STATUS_CHANGE_TEXT[outcome.kind]);
         statusError.hidden = false;
         revealBox(statusError);
-        if (outcome.kind !== 'error') void load(true);
+        if (outcome.kind !== 'error' && !lost) void load(true);
         return;
       }
       const from = row.status;
@@ -953,6 +961,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     }
 
     let memoBlock: HTMLElement | null = null;
+    /** 저장하지 않은 메모가 이 탭에 남아 있는가(창을 닫을 때 알린다) */
+    let memoLeft: () => boolean = () => false;
     const memoColumn = config.memoColumn;
     if (memoColumn) {
       const id = uid('memo');
@@ -976,25 +986,47 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       // 서버가 거절한 글: [메모 저장] 바로 아래(단추 가까이 — 총괄 결정 2026-12-15, 4초 뒤 사라지는 알림 띠 대신)
       const memoError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-memo-error': '' });
       const memoDone = h('p', { class: 'adm-help', role: 'status', hidden: true, 'data-memo-done': '' });
+      /** 적던 글을 저장하기 전에 처음 본 서버 메모 — 겹쳤다고 알린 뒤 창을 닫아도 남겨, 다시 열 때 남이 적은 메모를 또 보여 준다(PR 393 채점 권고 1) */
+      let seen = draft?.base ?? server;
+      /** 화면이 아는 서버 메모 */
+      const known = (): string => (typeof row[memoColumn] === 'string' ? (row[memoColumn] as string) : '');
+      // 적는 동안 이 탭에 남긴다 — 저장하지 않고 창을 닫거나 [고친 내용 저장]으로 창이 새로 열려도 말없이 사라지지 않게(하루 따라가기 1225)
+      const keep = (): boolean => writeKeep(draftKey, area.value.trim() === known().trim() ? null : JSON.stringify({ text: area.value, base: seen } satisfies MemoDraft));
+      area.addEventListener('input', () => void keep());
+      memoLeft = () => area.value.trim() !== known().trim();
+      const failMemo = (text: string): void => {
+        save.disabled = false;
+        memoError.textContent = text;
+        memoError.hidden = false;
+        revealBox(memoError);
+      };
+      const failKept = (text: string): void => failMemo(`${text} ${keep() ? MEMO_TEXT.kept : MEMO_TEXT.notKept}`);
       save.addEventListener('click', async () => {
         detailNotice?.remove();
         memoError.hidden = true;
         memoDone.hidden = true;
         save.disabled = true;
         const value = area.value.trim() || null;
-        const { error } = await ctx.supabase.from(config.table).update({ [memoColumn]: value }).eq('id', row.id);
-        save.disabled = false;
-        if (error) {
-          const base = typeof row[memoColumn] === 'string' ? (row[memoColumn] as string) : '';
-          const kept = writeKeep(draftKey, JSON.stringify({ text: area.value, base } satisfies MemoDraft));
-          memoError.textContent = `${errorText(error)} ${kept ? MEMO_TEXT.kept : MEMO_TEXT.notKept}`;
-          memoError.hidden = false;
-          revealBox(memoError);
-          return;
+        const center = typeof row.center_id === 'string' ? row.center_id : null;
+        // 저장 직전에 서버 메모를 읽어 견준다(메모 글을 고치기 조건 — 요청 주소 — 에 싣지 않는다)
+        const now = await ctx.supabase.from(config.table).select(`id,${memoColumn}`).eq('id', row.id).maybeSingle();
+        if (now.error) return failKept(errorText(now.error));
+        if (!now.data) return failKept((await accessLostText(ctx.supabase, center)) ?? STATUS_CHANGE_TEXT.gone);
+        const serverNow = (now.data as unknown as Record<string, unknown>)[memoColumn];
+        const serverText = typeof serverNow === 'string' ? serverNow : '';
+        if (serverText !== known() && serverText !== (value ?? '')) {
+          row[memoColumn] = serverText || null;
+          keep();
+          return failMemo(MEMO_TEXT.clash(serverText));
         }
+        const { data, error } = await ctx.supabase.from(config.table).update({ [memoColumn]: value }).eq('id', row.id).select('id');
+        if (error) return failKept(errorText(error));
+        if (data?.length === 0) return failKept((await accessLostText(ctx.supabase, center)) ?? STATUS_CHANGE_TEXT.gone);
+        save.disabled = false;
         writeKeep(draftKey, null);
         restored?.remove();
         row[memoColumn] = value;
+        seen = value ?? '';
         memoDone.textContent = '메모를 저장했습니다.';
         memoDone.hidden = false;
       });
@@ -1024,11 +1056,14 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       const at = rows.findIndex((r) => r.id === row.id);
       if (at >= 0) rows[at] = full;
       renderList();
+      reopening = true;
       dialog.close();
       showDetail(full, message);
     };
     const editNode = config.edit && editReady ? config.edit.block(row, ctx, editReady, refresh) : null;
 
+    /** 고친 뒤 같은 예약을 새로 여는 중(적던 메모는 새 창에 되살아난다) */
+    let reopening = false;
     /** 창을 닫은 까닭: 지움(건수 줄로 초점) · 숨김(되돌리기 단추로 초점) */
     let removed = false;
     let hiddenUndo: HTMLButtonElement | null = null;
@@ -1128,12 +1163,22 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       return h('div', { class: 'adm-detail__remove', 'data-delete-block': '' }, remove.help ? h('p', { class: 'adm-help' }, remove.help) : null, btn, removeError);
     }
 
+    /** [예약 내용 고치기]에서 고친 칸을 저장하지 않았으면 닫기 전에 묻는다(× · Esc) */
+    const editDirty = (): boolean => !!dialog.querySelector('[data-edit-form][data-dirty]');
+    const mayClose = (): boolean => !editDirty() || window.confirm('고친 예약 내용을 버리고 닫을까요? 저장하지 않았습니다.');
+    const tryClose = (): void => {
+      if (mayClose()) dialog.close();
+    };
+    dialog.addEventListener('cancel', (e) => {
+      if (!mayClose()) e.preventDefault();
+    });
+    const stopGuard = guardLeave(editDirty);
     dialog.append(
       h(
         'div',
         { class: 'adm-dialog__head' },
         h('h2', { id: titleId, class: 'adm-dialog__title' }, `${row.student_name} ${config.noun}`),
-        h('button', { type: 'button', class: 'adm-btn adm-btn--icon', 'aria-label': '닫기', onclick: () => dialog.close() }, '×'),
+        h('button', { type: 'button', class: 'adm-btn adm-btn--icon', 'aria-label': '닫기', onclick: () => tryClose() }, '×'),
       ),
       h(
         'div',
@@ -1173,7 +1218,9 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
 
     dialog.addEventListener('close', () => {
       unwatch();
+      stopGuard();
       dialog.remove();
+      if (!removed && !hiddenUndo && !reopening && memoLeft()) toast(MEMO_TEXT.left);
       // 지운 줄: 카드가 곧 사라지므로 건수 줄로 초점을 돌려준다(목록을 다시 그린 뒤에도 남는 곳)
       if (removed) {
         count.tabIndex = -1;
