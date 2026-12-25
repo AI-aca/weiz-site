@@ -276,6 +276,7 @@ export async function dayWalk2Scenarios({ scenario, newPage, ref, base }) {
     await card(page, '가짜참가일').click();
     await page.locator('dialog[open] .adm-chip', { hasText: '취소' }).first().click();
     await settle(page);
+    assert.match(await page.locator('[data-detail-seat]').innerText(), /정원 30명 중 2명/, '예약 창 안의 자리 줄이 옛 신청 수');
     await page.keyboard.press('Escape');
     await settle(page);
     assert.match(await seat.innerText(), /정원 30명 중 2명/, '취소했는데 옛 신청 수');

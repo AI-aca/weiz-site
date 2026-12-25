@@ -92,15 +92,26 @@ export function inboxExtras(): InboxExtras {
   let contactsLoaded = false;
   /** 목록 위 "고른 설명회: …" 줄 — 자리를 다시 읽을 때마다 함께 고친다(취소 뒤에도 옛 신청 수가 남던 것, 하루 따라가기 1225) */
   let paintSeat: (eventId: string, s: SeatInfo) => void = () => {};
+  /** 열린 예약 상세의 "설명회 자리: …" 줄 — 바로 위 "자리가 났습니다"와 다른 수를 말하지 않게 같이 고친다 */
+  let paintDetail: (eventId: string, s: SeatInfo) => void = () => {};
+  /** 먼저 물은 답이 늦게 와서 새 수를 덮지 않게: 물은 차례 · 일정마다 마지막으로 적은 차례 */
+  let asked = 0;
+  const written = new Map<string, number>();
 
   async function readEvents(ctx: AdminContext, ids: string[], force = false): Promise<boolean> {
     const want = [...new Set(ids)].filter((id) => id && (force || !events.has(id)));
     if (!want.length) return false;
+    const turn = ++asked;
     const { data, error } = await ctx.supabase.from('events').select('*').in('id', want);
     if (error) return false;
     const rows = (data ?? []) as Record<string, unknown>[];
     const counts = await Promise.all(rows.map((r) => applyCount(ctx.supabase, String(r.id))));
-    rows.forEach((r, i) => events.set(String(r.id), { title: str(r.title), event_at: str(r.event_at) || null, seat: seatFrom(r, counts[i] ?? null) }));
+    rows.forEach((r, i) => {
+      const id = String(r.id);
+      if ((written.get(id) ?? 0) > turn) return;
+      written.set(id, turn);
+      events.set(id, { title: str(r.title), event_at: str(r.event_at) || null, seat: seatFrom(r, counts[i] ?? null) });
+    });
     return rows.length > 0;
   }
 
@@ -141,7 +152,10 @@ export function inboxExtras(): InboxExtras {
     if (!eventId) return null;
     await readEvents(ctx, [eventId], true);
     const s = events.get(eventId)?.seat ?? null;
-    if (s) paintSeat(eventId, s);
+    if (s) {
+      paintSeat(eventId, s);
+      paintDetail(eventId, s);
+    }
     return s;
   }
 
@@ -164,6 +178,9 @@ export function inboxExtras(): InboxExtras {
         const show = (s: SeatInfo | null) => {
           seat.textContent = s ? `설명회 자리: ${seatLine(s)}` : '';
           seat.hidden = !s;
+        };
+        paintDetail = (id, s) => {
+          if (id === eventIdOf(row)) show(s);
         };
         show(events.get(eventIdOf(row))?.seat ?? null);
         void seatOf(ctx, eventIdOf(row)).then(show);
