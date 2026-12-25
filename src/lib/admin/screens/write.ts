@@ -5195,7 +5195,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       h('section', { class: 'adm-section', 'aria-labelledby': 'write-check' }, h('h2', { class: 'adm-h2', id: 'write-check' }, '자동 검사'), report),
       h('section', { class: 'adm-section', 'aria-labelledby': 'write-sum' }, h('h2', { class: 'adm-h2', id: 'write-sum' }, fixing() ? '고칠 글' : asking() ? '수정 요청할 글' : isOwner ? '공개할 글' : '요청할 글'), summaryCard(false)),
     );
-    if (!isOwner && !fixing() && !asking()) scope.append(h('p', { class: 'adm-help', 'data-request-next': '' }, '[확인 요청]을 누르면 총괄 관리자에게 갑니다. 총괄 관리자가 공개해야 사이트에 보이고, 고칠 것이 있으면 사유와 함께 돌아옵니다.'));
+    if (!isOwner && !fixing() && !asking()) scope.prepend(h('p', { class: 'adm-intro', 'data-request-next': '' }, '[확인 요청]을 누르면 총괄 관리자에게 갑니다. 총괄 관리자가 공개해야 사이트에 보이고, 고칠 것이 있으면 사유와 함께 돌아옵니다.'));
     // 센터 관리자의 공개 짝: 수정 요청을 보내지 않고 내릴 수도 있다(지금처럼 짝 [내리기])
     if (asking()) {
       const manage = pairManage();

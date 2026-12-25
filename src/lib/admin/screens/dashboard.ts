@@ -194,7 +194,7 @@ async function firstBox(ctx: AdminContext): Promise<HTMLElement | null> {
     h('p', {}, '글: 글을 쓰고 [확인 요청]을 누르면 총괄 관리자가 확인해 사이트에 공개합니다.'),
     h('p', {}, '예약: 예약함에서 새 예약에 전화한 뒤 상태를 [연락함]이나 [예약확정]으로 바꿉니다.'),
     h('a', { class: 'adm-btn', href: '/admin/write/?from=notice' }, '첫 글 쓰기'),
-    h('p', { class: 'adm-help' }, '첫 글을 저장하면 이 안내는 사라집니다.'),
+    h('p', {}, '첫 글을 저장하면 이 안내는 사라집니다.'),
   );
 }
 
@@ -205,7 +205,7 @@ async function waitingBox(ctx: AdminContext): Promise<HTMLElement | null> {
       'div',
       { class: 'adm-local', role: 'status', 'data-dashboard-access': n },
       h('p', {}, line),
-      help ? h('p', { class: 'adm-help' }, help) : null,
+      help ? h('p', {}, help) : null,
       h('a', { class: 'adm-btn', href: '/admin/accounts/' }, link),
     );
   try {
