@@ -7,7 +7,8 @@
  * 이때 브라우저 스크롤 고정(overflow-anchor)이 보정하지 않는 경우가 있어 #reserve 를 수백 px 지나쳐 도착했다(가짜 빌드 360 · 3000px 에서 554px).
  *
  * 이 파일(첫 화면 JS — 통합 메인은 예산 25KB gzip 에 가까워 누를 때 꼭 지금 해야 하는 일만 둔다):
- * - 같은 쪽 #구역 링크를 누르면 브라우저 기본 이동 직전에 미룬 칸을 모두 그리게 한다(style.contentVisibility = 'visible').
+ * - 같은 쪽 #구역 링크를 누르면 브라우저 기본 이동 직전에 도착 자리에 닿는 미룬 칸만 그리게 한다(style.contentVisibility = 'visible'):
+ *   목표 구역 · 그 위 두 칸 · 아래 한 칸. 더 위 칸은 도착한 뒤 화면에 들지 않아 어림 높이 그대로여도 자리가 틀어지지 않는다.
  *   처음 한 번은 눌린 모습을 먼저 그린 다음(다음 그림 뒤) 칸을 그리고 이동한다(메뉴 닫기 등 다른 처리는 누른 바로 그때) — 칸 그리기가 느린 휴대폰에서
  *   0.4 ~ 0.6초라 그동안 누름에 답이 없었다(휴대폰 속도 점검 2026-12-25: 통합 메인 [예약하기] 624ms). 그 뒤로는 그릴 것이 없어 바로 이동한다.
  *   칸은 차례로 그리고 SLICE 를 넘길 때마다 브라우저에 차례를 넘긴다 — 한꺼번에 그리면 이어지는 누름(1초 뒤 다시 누름)이 그 일에 걸려 1초쯤 늦었다(PR 392 채점 1).
@@ -27,28 +28,37 @@ const SLICE = 40;
 export function initSectionJump(deferred: string): void {
   // load 와 첫 그리기 둘 다 지난 뒤에 받는다(after-paint.ts — 첫 그리기 앞에 끼면 Lighthouse 가 FCP 에 셈한다, PR 324 채점 D3)
   afterLoadAndPaint(() => void import('./section-jump-follow').then((m) => m.init(deferred)));
-  // 이 쪽 #구역 링크의 첫 누름만 미룬다(보조 키 · 새 탭 · 다른 쪽 링크는 그대로). window 에서 받으므로 메뉴 닫기 · 창 열기 등 다른 듣기는
+  // 이 쪽 #구역 링크의 누름만 미룬다(보조 키 · 새 탭 · 다른 쪽 링크는 그대로). window 에서 받으므로 메뉴 닫기 · 창 열기 등 다른 듣기는
   // 이미 끝났고, 그중 하나가 막은(preventDefault) 누름은 건드리지 않는다. 이동은 같은 주소의 임시 링크를 눌러 한다 — 다른 듣기가 같은
   // 링크의 누름을 두 번 받지 않고, 해시 · 기록 · 초점 시작점은 브라우저 기본 그대로다. 따라가기(init)도 이 두 번째 누름에 붙는다
-  let state = 0; // 0 아직 · 1 그리는 중 · 2 다 그림
   let to = ''; // 그리는 사이 다른 구역 링크를 누르면 마지막에 누른 곳으로
+  let busy = false;
+  /** to 로 가기 전에 그릴 칸: 목표 구역 · 그 위 두 칸 · 아래 한 칸 가운데 아직 안 그린 첫 칸 */
+  const next = () => {
+    const target = document.getElementById(to.split('#')[1]);
+    const all = [...document.querySelectorAll<HTMLElement>(deferred)];
+    const i = all.findIndex((el) => el.contains(target));
+    return i < 0 ? undefined : all.slice(Math.max(0, i - 2), i + 2).find((el) => el.style.contentVisibility !== 'visible');
+  };
   addEventListener('click', (e) => {
     const a = (e.target as Element).closest<HTMLAnchorElement>('a[href*="#"]');
-    if (state > 1 || !a || e.defaultPrevented || a.href.split('#')[0] !== location.href.split('#')[0] || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
+    if (!a || e.defaultPrevented || a.href.split('#')[0] !== location.href.split('#')[0] || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     to = a.href;
-    if (state) return;
-    state = 1;
-    const wait = [...document.querySelectorAll<HTMLElement>(deferred)];
+    if (!busy && !next()) return;
+    e.preventDefault();
+    if (busy) return;
+    busy = true;
+    // 그림 한 번 뒤에 — 그 사이 온 누름의 답까지 그려지고 나서 잇는다
+    const later = () => requestAnimationFrame(() => setTimeout(step));
     const step = () => {
       const end = performance.now() + SLICE;
-      for (let el; (el = wait.shift()); ) {
+      for (let el; (el = next()); ) {
         el.removeAttribute('data-font-hold');
         el.style.contentVisibility = 'visible';
-        el.getBoundingClientRect(); // 이 칸의 배치를 지금 한다(모든 칸이 한 덩어리가 되지 않게)
-        if (performance.now() > end) return void setTimeout(step);
+        el.getBoundingClientRect(); // 이 칸의 배치를 지금 한다(여러 칸이 한 덩어리가 되지 않게)
+        if (performance.now() > end) return later();
       }
-      state = 2;
+      busy = false;
       const go = document.createElement('a');
       go.hidden = true;
       go.href = to;
@@ -56,6 +66,6 @@ export function initSectionJump(deferred: string): void {
       go.click();
       go.remove();
     };
-    requestAnimationFrame(() => setTimeout(step));
+    later();
   });
 }

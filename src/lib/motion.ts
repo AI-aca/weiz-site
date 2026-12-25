@@ -229,11 +229,11 @@ function reserveCount(num: HTMLElement) {
   num.style.minWidth = `${w / size}em`;
 }
 
-/** 다음 차례로 넘긴다 — 그 사이 누름 · 그리기가 먼저 돈다 */
-const turn = () => new Promise<void>((done) => setTimeout(done));
+/** 그림 한 번 뒤로 넘긴다 — 그 사이 온 누름의 답이 먼저 그려진다 */
+const turn = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
 
 /**
- * 준비는 요소 하나씩 하고 사이마다 차례를 넘긴다(turn). 한꺼번에 하면 느린 휴대폰에서 1초 넘게 걸려, 그사이 누른 단추가 답하지 못했다(PR 392 채점 1).
+ * 준비는 요소 하나씩 하고 사이마다 차례를 넘긴다(turn). 아직 그리지 않은 칸은 건너뛰었다가 그릴 때 한다. 한꺼번에 하면 느린 휴대폰에서 1초 넘게 걸려, 그사이 누른 단추가 답하지 못했다(PR 392 채점 1).
  * 화면 안인지는 그 요소의 차례에 본다 — 준비하는 사이 굴려서 보게 된 요소는 숨기지 않는다.
  */
 async function startScroll() {
@@ -262,10 +262,8 @@ async function startScroll() {
     show();
   };
 
-  for (const { el, kind } of targets) {
-    await turn();
-    if (reduceQuery.matches) break; // 준비하는 사이 움직임 줄이기를 켬 — 아래에서 되돌린다
-    if (!waiting(el)) continue;
+  const prepare = ({ el, kind }: (typeof targets)[number]) => {
+    if (!waiting(el)) return;
     let show: () => void;
 
     if (kind === 'fade-up') {
@@ -273,7 +271,7 @@ async function startScroll() {
       show = () => gsap.to(el, { opacity: 1, y: 0, duration, ease: GSAP_EASE_OUT, clearProps: CLEAR });
     } else if (kind === 'stagger-list') {
       const items = () => [...el.children].filter(rendered);
-      if (!items().length) continue;
+      if (!items().length) return;
       gsap.set(items(), { opacity: 0, y: distance });
       // 화면에 들어오기 전에 조회로 카드가 바뀌면(글 카드 줄의 replaceChildren) 새 카드도 숨겨 두었다가 같이 올린다(ui-audit f1).
       // 그대로 두면 새 카드는 움직임 없이 보이고 숨긴 옛 카드만 (문서 밖에서) 움직였다.
@@ -302,7 +300,7 @@ async function startScroll() {
     } else {
       // stat-count: 숫자만 잠시 감췄다가 0 → 값으로 센다. 값이 없으면(—) 대상이 아니다.
       const nums = statTargets(el);
-      if (!nums.length) continue;
+      if (!nums.length) return;
       gsap.set(nums, { opacity: 0 });
       // 세기 전에 끝값 자리를 잡아 둔다. 그 전에 글자가 바뀌면(최신 값으로 다시 맞춤) 다시 잰다.
       for (const num of nums) reserveCount(num);
@@ -351,7 +349,23 @@ async function startScroll() {
       once: true,
       onEnter: () => reveal(el),
     });
-  }
+  };
+  // 브라우저가 아직 그리지 않은 칸(content-visibility: auto) 안의 요소는 그 칸을 그릴 때(화면에 닿기 한참 전) 준비한다 — 지금 자리를 물으면
+  // 그 칸을 모두 배치하게 된다. 그 때를 알려 주지 않는 브라우저에서는 지금 준비한다
+  const skipped = (el: Element) => {
+    // 칸의 스타일만 본다 — 안쪽 요소의 자리나 checkVisibility() 를 물으면 그 칸을 배치한다(실측: 송도 첫 화면 8번)
+    const box = el.closest('section, footer');
+    return box !== null && getComputedStyle(box).contentVisibility === 'auto' && !el.checkVisibility({ contentVisibilityAuto: true });
+  };
+  let later = 'oncontentvisibilityautostatechange' in document ? targets.filter(({ el }) => skipped(el)) : [];
+  const onDrawn = (e: Event) => {
+    if ((e as ContentVisibilityAutoStateChangeEvent).skipped) return;
+    const now = later.filter(({ el }) => (e.target as Element).contains(el));
+    later = later.filter((t) => !now.includes(t));
+    now.forEach(prepare);
+  };
+  document.addEventListener('contentvisibilityautostatechange', onDrawn, true);
+  const first = targets.filter((t) => !later.includes(t));
 
   // 안전장치: 높이 변화·탭 전환·앵커 이동 뒤 화면 안(또는 위)에 들어온 요소는 바로 보여 준다.
   const sweep = () => {
@@ -383,6 +397,8 @@ async function startScroll() {
   }
 
   teardown = () => {
+    document.removeEventListener('contentvisibilityautostatechange', onDrawn, true);
+    later = [];
     resize.disconnect();
     for (const o of observers.splice(0)) o.disconnect();
     document.removeEventListener('click', onClick);
@@ -404,7 +420,11 @@ async function startScroll() {
     counting.clear();
     teardown = null;
   };
-  if (reduceQuery.matches) teardown();
+  for (const t of first) {
+    await turn();
+    if (!teardown) return; // 준비하는 사이 움직임 줄이기를 켜 되돌렸다
+    prepare(t);
+  }
 }
 
 /**
