@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { directPass, sourceBody } from '../make-from-direct.ts';
 import { noAnswers } from '../ai-write.ts';
 
+const ROSTER = '| 이름 | 학년 | 점수 | 연락처 |\n| --- | --- | --- | --- |\n| 이하은 | 중1 | 95 | 010-1234-5678 |\n| 정도윤 | 중2 | 90 | 010-1234-5679 |';
+
 const pass = (kind: string, text: string, over: Partial<Parameters<typeof directPass>[0]> = {}) =>
   directPass({ kind, text, answers: noAnswers(), base: '2026-12-25', photos: 0, unread: [], ...over });
 
@@ -48,4 +50,23 @@ test('전화 · 이메일은 가린 채로만 넘어가고, 읽지 못한 파일
   assert.match(p.note, /사진 2장은 .*얼굴 가리기/);
   assert.match(p.note, /가져오지 못했습니다\(가짜 안내\.pdf, 가짜 사진\.jpg\)/);
   assert.match(p.note, /2곳은 .*가려 두었습니다/);
+});
+
+test('참가자 줄 · 이름 열 표: 묻지 않고 와도 이름은 가린 꼴(김O현)로, 연락처 열은 넣지 않는다(PR 380 채점)', () => {
+  for (const kind of ['', 'general_notice', 'event_notice', 'class_look', 'study_note', 'center_misc', 'admission_info', 'newsletter', 'class_open']) {
+    const p = pass(kind, `[가짜] 겨울 대회\n참가자: 이하은, 정도윤, 김서준\n\n${ROSTER}\n\n박지우 어머니께 알렸습니다.`);
+    const all = p.body + p.fillMemo + JSON.stringify(p.templateData ?? '');
+    assert.doesNotMatch(all, /이하은|정도윤|김서준|박지우|010-1234|연락처/, `${kind}: ${all}`);
+    assert.match(all, /참가자: 이O은, 정O윤, 김O준/, kind);
+    assert.match(p.note, /가려 두었습니다.*연락처 열은 넣지 않았습니다/, kind);
+  }
+});
+
+test('"이름이 아닙니다"로 답한 낱말만 그대로 둔다', () => {
+  const p = pass('general_notice', '참가자: 이하은, 정도윤', { answers: { names: [], notNames: ['정도윤'] } });
+  assert.equal(p.body, '참가자: 이O은, 정도윤');
+});
+
+test('문서 표에서 뺀 열의 이름이 표 밖에 또 있으면 가린다', () => {
+  assert.equal(pass('general_notice', '이번 달에는 이하은이 발표합니다.', { dropped: ['이하은'] }).body, '이번 달에는 이O은이 발표합니다.');
 });

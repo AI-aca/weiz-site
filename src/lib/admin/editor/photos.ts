@@ -89,6 +89,8 @@ export interface PhotosOptions {
    * 주면 가리기 창마다 물음을 띄운다 — AI 가 갈래를 알려 주지 않은 그림(원장님 요구 2026-12-22 "문장 중심 사진이면 문장으로").
    */
   onTextImage?: (file: File) => void;
+  /** 가리기 화면을 마치지 않고 닫아 올리지 않은 원본 파일들(사진 후보로 되돌리는 데 쓴다) */
+  onUnused?: (files: readonly File[]) => void;
 }
 
 export interface Photos {
@@ -316,6 +318,7 @@ export function photoManager(o: PhotosOptions): Photos {
           const drop = out.status === 'stop' ? items.filter((it) => it.status === 'masking') : [item];
           for (const it of drop) items.splice(items.indexOf(it), 1);
           draw();
+          o.onUnused?.(drop.flatMap((it) => (it.file instanceof File ? [it.file] : [])));
           if (out.status === 'stop') break;
         }
       }

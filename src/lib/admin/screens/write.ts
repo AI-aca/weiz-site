@@ -407,6 +407,8 @@ export interface WriteHandoff {
   reference?: string;
   /** AI 없이 가져온 글([직접 쓰기] — ../make-from-direct.ts): [메모로 칸 채우기] · 소식지 [메모로 일정 넣기] 칸에 넣어 둔다(화면 메모리에만) */
   fillMemo?: string;
+  /** 자료로 만들기에서 "이름이 아닙니다"로 답한 낱말 — 자동 검사가 다시 묻지 않는다 */
+  notNames?: string[];
   /** 넘겨받은 화면 주요 정보 맨 위 안내 한 줄 */
   note?: string;
   /** 자료로 만들기가 꺼낸 문서 속 그림(사진 후보 — 사진 칸 위 상자에서 고른 것만 얼굴 가리기를 거쳐 올린다, ../doc-images.ts) */
@@ -811,11 +813,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   let ext: Record<string, unknown> | null = handoff ? handoff.extract : null;
   /** 문서 속 그림 사진 후보(docPhotoBox). on = 고름 */
   // bad = 브라우저가 열지 못한 그림(썸네일 error) — 고를 수 없게 표시한다
-  let docPics: { file: File; url: string | null; on: boolean; bad?: boolean; kind: MfImageKind | null }[] = (handoff?.docImages ?? []).map((file, i) => ({ file, url: null, on: false, kind: handoff?.docKinds?.[i] ?? null }));
+  interface DocPic { file: File; url: string | null; on: boolean; bad?: boolean; kind: MfImageKind | null }
+  /** 가리기 화면으로 보낸 사진 후보 — 가리기를 마치지 않고 닫으면 후보로 되돌린다 */
+  const sentPics = new Map<File, DocPic>();
+  let docPics: DocPic[] = (handoff?.docImages ?? []).map((file, i) => ({ file, url: null, on: false, kind: handoff?.docKinds?.[i] ?? null }));
   if (handoff?.used) {
     ai.used = handoff.used;
     ai.fromExtract = true;
   }
+  for (const w of handoff?.notNames ?? []) names.set(w, true);
   if (handoff?.memo) ai.memo = handoff.memo;
   if (handoff?.reference) adm.reference = handoff.reference;
   /** 넘겨받은 화면 맨 위 안내(주요 정보 걸음) */
@@ -2621,6 +2627,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       // 공책 안내 한 줄(가리기 창)은 학습노트 · 우수일기 글에서만(../template-gate.ts notebookPost)
       notebook: () => notebookPost({ type: typeOf(), template: dbTemplate(state.template), category: state.category }),
       // 그림 갈래 물음(가리기 창 맨 위): 글자 중심 그림은 사진으로 넣지 않고 글로(원장님 요구 2026-12-22)
+      onUnused: photosUnused,
       onTextImage: (file) => {
         textPics.push(file);
         drawTextPics();
@@ -3247,6 +3254,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       undo: photoUndo,
       body: { get: () => introArea.value, set: (v) => void (introArea.value = state.body = v) },
       notebook: () => false,
+      onUnused: photosUnused,
       onTextImage: (file) => {
         textPics.push(file);
         drawTextPics();
@@ -4583,6 +4591,21 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     textPicSlot.replaceChildren(...(done ? [done] : []), box);
   }
 
+  /** 사진 후보 상자를 다시 그린다(후보가 없으면 자리만 남긴다 — 되돌아오는 후보를 그 자리에) */
+  function drawDocPics(): void {
+    root.querySelector('[data-doc-pics], [data-doc-pics-slot]')?.replaceWith(docPhotoBox() ?? h('div', { hidden: true, 'data-doc-pics-slot': '' }));
+  }
+  /** 가리기를 마치지 않은 사진: 후보에서 온 것은 후보로 되돌리고 알린다(말없이 사라지지 않게 — PR 380 채점) */
+  function photosUnused(files: readonly File[]): void {
+    const back = files.flatMap((f) => sentPics.get(f) ?? []);
+    if (!back.length) return;
+    for (const p of back) sentPics.delete(p.file);
+    docPics = [...docPics, ...back];
+    drawDocPics();
+    const note = root.querySelector<HTMLElement>('[data-doc-pics-note]');
+    if (note) note.textContent = DOC_PHOTO_TEXT.back(back.length);
+  }
+
   function docPhotoBox(): HTMLElement | null {
     if (!docPics.length) return null;
     const t = DOC_PHOTO_TEXT;
@@ -4664,11 +4687,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       docPics = docPics.filter((p) => !p.on);
       for (const p of picked) if (p.url) URL.revokeObjectURL(p.url);
       // AI 가 갈래를 알려 준 그림은 가리기 창에서 다시 묻지 않는다(모르는 그림만 "글로 옮기겠습니까, 사진으로 넣겠습니까?")
+      for (const p of picked) sentPics.set(p.file, { ...p, url: null });
       photos.addFiles(picked.map((p) => p.file), { mask: true, kindKnown: picked.map((p) => p.kind !== null) });
-      const next = docPhotoBox();
-      const box = root.querySelector('[data-doc-pics]');
-      if (next) box?.replaceWith(next);
-      else box?.remove();
+      drawDocPics();
     });
     sync();
     box.append(title, empty, help, list, ...(textFold ? [textFold] : []), h('p', { class: 'adm-form__actions' }, use), note);

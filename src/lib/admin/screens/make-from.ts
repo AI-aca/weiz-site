@@ -59,15 +59,13 @@ import { MISC, mountWriteFrom, stepsFor } from './write';
 import { stepNavList } from '../step-nav';
 import { PASS_MEMO_MAX, PASS_TEXT, admissionFrom, lessonFrom, passCut, passSource } from '../make-from-pass';
 import { joinTexts } from '../make-from-files';
-import { maskMemo } from '../ai-write';
 import { MF_ADMISSION, MF_LIMITS, faceAnswersOf, fileKind, type MfGated, type MfImageKind } from '../make-from-read';
 import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImageName } from '../doc-images';
 import { readAiEnabled } from '../ai-switch';
-import { directPass } from '../make-from-direct';
-import { askLines } from '../make-from-ask';
+import { directPass, maskForBody } from '../make-from-direct';
 import { kstDate } from '../editor/memo-fill';
 import { MF_CLASS_TEXT, withoutClassTables } from '../make-from-classes';
-import { INPUT_HELP, INPUT_TYPE, daysError, daysOk, emptyInput, gateBox, makeInput, peopleOpen, type Done, type InputState } from './make-from-input';
+import { INPUT_HELP, INPUT_TYPE, daysError, daysOk, directText, emptyInput, gateBox, makeInput, peopleOpen, peopleWords, type Done, type InputState } from './make-from-input';
 import {
   MF_DAILY,
   MF_GUESS,
@@ -1618,7 +1616,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     if (after) src = passSource(curAll(), st.sent, st.done?.passed ?? false);
     else {
       const j = joinTexts(st.items, st.memo);
-      src = j ? maskMemo(j.text, MF_LIMITS.docxWide, st.answers).text : '';
+      // 물음은 관문 단추가 먼저 보였다(make-from-input.ts askDirect) — 답하지 않은 낱말은 가린다
+      src = j ? maskForBody(j.text.slice(0, MF_LIMITS.docxWide).trim(), st.answers, peopleWords(st.items).out, () => '[이름]').text : '';
     }
     const memo = passCut(src, PASS_MEMO_MAX);
     const docImages = candidates();
@@ -1651,12 +1650,12 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
    */
   async function passDirect(): Promise<void> {
     if (gone || !keepAsk()) return;
-    const asked = askLines(st.beforeValues);
     const docImages = candidates();
     const p = directPass({
       kind: st.kindHint,
-      text: [joinTexts(st.items, st.memo)?.text ?? '', asked].filter((x) => x.trim()).join('\n'),
+      text: directText(st),
       answers: st.answers,
+      dropped: peopleWords(st.items).out,
       base: kstDate(),
       photos: docImages.length,
       unread: st.items.filter((c) => c.kind === 'pdf' || c.kind === 'image').map((c) => c.name),
@@ -1679,6 +1678,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       docKinds: candidateList().map((x) => x.kind),
       fillMemo: p.fillMemo,
       note: p.note,
+      notNames: st.answers.notNames.filter((w) => !st.labels.includes(w)),
     });
   }
 

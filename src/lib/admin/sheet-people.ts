@@ -84,6 +84,8 @@ const anyName = (cell: string): boolean => nameish(cell.replace(/\s+/g, '')) || 
 const mobile = (cell: string): boolean => /@|01\d[\s.)-]*\d{3,4}[\s.-]*\d{4}|(?<!\d)10\d{8}(?!\d)/.test(cell);
 const contactish = (cell: string): boolean => mobile(cell) || /(?<!\d)0\d{1,3}[\s.)-]*\d{3,4}[\s.-]*\d{4}/.test(cell);
 const weakContact = (cell: string): boolean => PLAIN_CONTACT.test(bare(cell));
+/** 연락처 머리인가("연락처" · "학부모 전화"). 이름과 묶어 적은 머리("이름/연락처")는 아니다 */
+export const isContactHead = (cell: string): boolean => parts(cell).length > 0 && parts(cell).every((x) => CONTACT_HEAD.test(bare(x)) && !NAME_HEAD.test(bare(x)));
 /** 이름 머리가 틀림없는가("교구 이름" · "겨울 이름"은 값까지 보고 정한다) */
 const surelyPerson = (cell: string): boolean =>
   parts(cell).some((x) => {
@@ -384,6 +386,11 @@ export const PEOPLE_TEXT = {
   offTitle: '글에 넣지 않을 열을 확인해 주세요',
   offDropped: (names: readonly string[]) => `글에 넣지 않습니다: ${names.join(', ')}.`,
   offFirst: '엑셀에서 글에 넣지 않을 열을 먼저 확인해 주세요.',
+  /** 한글 · 워드 · 텍스트 문서의 표(../name-list.ts docPeople): 처음에 모두 체크해 둔다(이름일 수 있으면 빼는 쪽) */
+  docFirst: '문서의 표에서 AI 에 보내지 않을 열을 먼저 확인해 주세요.',
+  docOffFirst: '문서의 표에서 글에 넣지 않을 열을 먼저 확인해 주세요.',
+  docUnsure: '이름인지 확실하지 않습니다. 학생 이름 · 연락처가 아니면 체크를 풀어 주세요.',
+  docEmpty: '체크한 열을 빼면 문서에 남는 글이 없습니다. 이름 · 연락처가 아닌 열은 체크를 풀어 주세요.',
   /** 후보 이름(시트가 여럿이면 시트 이름을 앞에) */
   name: (c: Pick<PeopleColumn, 'kind' | 'head'>, sheet = ''): string => {
     const what = c.kind === 'sheet' ? '시트 이름' : c.kind === 'cell' ? `칸 안의 '${c.head}'` : c.head ? `'${c.head}' ${c.kind === 'row' ? '줄' : '열'}` : '머리 글이 없는 열';

@@ -5,6 +5,7 @@
  * (../ai-guard.ts maskInput — ai-write.ts maskMemo 가 부르는 것, 서버 함수는 _shared 복사본)를 칸마다 돌린다:
  *   확실(이름 + 호칭, "박서연 학생이")  → maskInput 의 names
  *   의심(직함 뒤 · 띄어 쓴 이름 · "서연이가" 꼴) → maskInput 의 suspects
+ *   늘어선 이름(참가자 · 명단 줄, 이름 열 — 호칭이 없어 위 둘이 못 찾는 것) → ./name-list.ts listNames(PR 380 채점). 내신 우수자 본문은 honorHits 가 막으므로 뺀다.
  * 둘 다 같은 줄로 묻는다(공개하는 글이라 확실한 이름도 막고 사람이 고치게 한다).
  *
  * 빼는 것:
@@ -26,6 +27,7 @@ import { HOLIDAYS } from '../holidays.ts';
 import { stripHidden } from '../text-guard.ts';
 import { splitTableRow, tableSpans } from '../body-table.ts';
 import { askKey } from './ai-write.ts';
+import { LIST_WHY, listNames } from './name-list.ts';
 import { sentenceAt, type CheckField, type CheckHit } from './publish-check.ts';
 
 /** 공식 공휴일 이름(긴 것 먼저) */
@@ -64,12 +66,12 @@ export function personNameHits(fields: readonly CheckField[], notNames: Iterable
   const no = new Set([...notNames].map(askKey));
   const seen = new Set<string>();
   const out: CheckHit[] = [];
-  for (const { label, text: raw } of fields) {
+  for (const { label, text: raw, honor } of fields) {
     if (!raw) continue;
     // 명단 이름 칸은 비우고 본다(roster_name 이 따로 막는다 — 이름 글자가 이 줄에 새지 않게). 자리는 그대로라 문장도 이 글에서 찾는다
     const text = blankRosterNames(stripHidden(raw));
     const r = maskInput(blankHolidays(text), { notNames: [...no] });
-    const words: { word: string; why: string; at?: { index: number; end: number } }[] = [...r.names.map((word) => ({ word, why: SURE_NAME_WHY })), ...r.suspects.map((s) => ({ word: s.text, why: s.why, at: s }))];
+    const words: { word: string; why: string; at?: { index: number; end: number } }[] = [...r.names.map((word) => ({ word, why: SURE_NAME_WHY })), ...r.suspects.map((s) => ({ word: s.text, why: s.why, at: s })), ...(honor ? [] : listNames(text)).map((word) => ({ word, why: LIST_WHY }))];
     for (const w of words) {
       const key = askKey(w.word);
       if (key.length < 2 || seen.has(key) || no.has(key) || isMaskedName(key) || isMaskedPersonName(key)) continue;

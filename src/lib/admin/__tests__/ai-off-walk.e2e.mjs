@@ -18,6 +18,7 @@ import { confirmMask, fakeFaces, fakePhotos, markedPerson, waitMask } from './ph
 import { extractFn } from './ai-off.e2e.mjs';
 import { docxWithPics, hwpWithPics, hwpxWithPics, pdfWithPics } from './doc-image-fixtures.ts';
 import { inlineRow, sheetFile } from './sheet-fixtures.ts';
+import { docNamesScenarios } from './doc-names.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'ai-off-walk');
 const ALL = process.env.AI_OFF_WALK === 'all';
@@ -230,8 +231,10 @@ async function toDirect(page, base, code, state, fx, shotName) {
   }
   await checkScreen(page, `자료로 만들기 ${code} ${state}`, page.viewportSize().width);
   if (shotName) await shot(page, `${shotName}-1-material.png`);
+  assert.ok(await page.locator('[data-mf-direct]').count(), '지금 직접 쓸 길([직접 쓰기])이 없음');
   await page.locator('[data-mf-direct]').click();
-  await info(page).waitFor();
+  await info(page).waitFor().catch(() => {});
+  assert.equal(await info(page).count(), 1, `[직접 쓰기]를 눌러도 그 글의 주요 정보로 가지 않음: ${page.url()} · ${(await page.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 200)}`);
 }
 
 /** 사진 후보(얼굴 있는 사진)를 올린다: 가리기 화면이 반드시 열리고, 그만두면 아무것도 올라가지 않는다 */
@@ -277,6 +280,7 @@ async function toEnd(page, code) {
 
 export async function aiOffWalkScenarios({ scenario, newPage, ref, base }) {
   await mkdir(OUT, { recursive: true });
+  await docNamesScenarios({ scenario, newPage, ref, base });
   const photos = await fakePhotos();
   const { default: sharp } = await import('sharp');
   const fx = { ...photos, person: await markedPerson(), jpg: { bytes: new Uint8Array(await sharp({ create: { width: 640, height: 480, channels: 3, background: '#7a8899' } }).jpeg().toBuffer()), width: 640, height: 480 } };

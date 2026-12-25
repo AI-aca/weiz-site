@@ -265,6 +265,8 @@ export const AI_TEXT = {
   askedYes: '답: 이름 — 가려서 보냅니다',
   askedNo: '답: 이름 아님 — 그대로 보냅니다',
   askChange: '답 바꾸기',
+  /** 물을 낱말이 많을 때(명단) — 가리는 쪽만 한 번에 답한다. "모두 아님"은 두지 않는다 */
+  askAllYes: (n: number) => `남은 ${n}개 모두 이름입니다 · 가립니다`,
   askWhere: (field: string) => `${field}에서 찾음`,
   askServer: '서버가 사람 이름일 수 있는 낱말을 더 찾았습니다. 답한 뒤 다시 눌러 주세요.',
   outAskTitle: '사람 이름인지 확인해 주세요(AI 가 쓴 글)',
@@ -495,6 +497,11 @@ function askAt(text: string, index: number, end: number, word: string, field: st
     after: show(text.slice(end, to)) + (to < text.length ? '…' : ''),
     why,
   };
+}
+/** 이름이 늘어선 자리의 낱말(./name-list.ts) → 물음. text 는 전화 · 이메일을 가린 글(문맥에 보인다). 글에 없으면 null */
+export function listAsk(text: string, word: string, field: string, why: string): AskItem | null {
+  const at = text.indexOf(word);
+  return at < 0 ? null : askAt(text, at, at + word.length, word, field, why);
 }
 /** 같은 낱말은 한 번만(먼저 나온 자리) */
 const uniqueAsks = (xs: readonly AskItem[]): AskItem[] => {
