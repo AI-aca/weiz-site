@@ -409,10 +409,10 @@ export function checkSame(v) {
       const { first, labelIn, label } = x.it.v;
       if (labelIn === 'filter' ? first !== '전체' : labelIn !== 'scope' && !/\(선택\)$/.test(label) && !/고르세요$/.test(first) && !Object.hasOwn(INTENDED.pickFirst, first)) fails.push(`고르는 칸 첫 줄: ${x.p.key}:${x.p.role ?? '-'}@${width} [${label}] "${first}" — ${labelIn === 'filter' ? '거르기는 "전체"' : '"○○를 고르세요"'}`);
     }
-    // 건수 줄: "8건 · 임시저장 3건 · 확인 대기 2건"처럼 숫자마다 단위를 붙이고, 줄 수로 세지 않는다
+    // 건수 줄: "8건 · 임시저장 3건 · 확인 대기 2건"처럼 상태마다 단위를 붙이고, 줄 수로 세지 않는다
     for (const x of of('notice', (it) => it.variant === 'adm-count' && /\d/.test(it.text))) {
       checks += 1;
-      if (/\d줄/.test(x.it.text) || /\d(?= ·|$)/.test(x.it.text)) fails.push(`건수 줄: ${x.p.key}:${x.p.role ?? '-'}@${width} "${x.it.text}" — "19건 · 공개 17건 · 숨김 2건"처럼`);
+      if (/\d줄/.test(x.it.text) || /(공개|숨김|임시저장|확인 대기) \d+(?![\d건])/.test(x.it.text)) fails.push(`건수 줄: ${x.p.key}:${x.p.role ?? '-'}@${width} "${x.it.text}" — "19건 · 공개 17건 · 숨김 2건"처럼`);
     }
     // 기다리는 상태("확인 대기" · "승인 대기")는 어느 화면이나 같은 꼬리표 색
     for (const x of of('badge', (it) => /대기$/.test(it.text))) {

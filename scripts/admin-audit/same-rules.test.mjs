@@ -278,9 +278,9 @@ test('거르기 줄 자리 · 고르는 칸 첫 줄 · 건수 줄은 어느 화�
   const pick = (labelIn, first) => item('field', 'select', '', { ...F, labelIn, first });
   const count = (text) => item('notice', 'adm-count', text, {});
   const only = (r) => r.fails.filter((f) => /^(거르기 줄 자리|고르는 칸 첫 줄|건수 줄)/.test(f));
-  const bad = only(run([page('inquiries', [row('chips', 524, 0), pick('field', '센터 고르기'), pick('field', '선택')]), page('review', [row('box', 0, 524), pick('filter', '전체 센터')]), page('results', [count('19줄 · 공개 17 · 숨김 2')])]));
+  const bad = only(run([page('inquiries', [row('chips', 524, 0), pick('field', '센터 고르기'), pick('field', '선택')]), page('review', [row('box', 0, 524), pick('filter', '전체 센터')]), page('results', [count('19건 · 공개 17 · 숨김 2건')])]));
   assert.equal(bad.length, 6, bad.join('\n'));
-  assert.deepEqual(only(run([page('inquiries', [row('chips', 0, 0), pick('field', '센터를 고르세요'), { ...pick('field', '없음'), v: { ...pick('field', '없음').v, label: '학년 (선택)' } }]), page('review', [row('box', 0, 0), pick('filter', '전체')]), page('results', [count('19건 · 공개 17건 · 숨김 2건'), count('최근 7일 · 총 35건 (30건 표시)'), count('2명')])])), []);
+  assert.deepEqual(only(run([page('inquiries', [row('chips', 0, 0), pick('field', '센터를 고르세요'), { ...pick('field', '없음'), v: { ...pick('field', '없음').v, label: '학년 (선택)' } }]), page('review', [row('box', 0, 0), pick('filter', '전체')]), page('results', [count('19건 · 공개 17건 · 숨김 2건'), count('최근 7일 · 총 35건 (30건 표시)'), count('2명'), count('2건 · 기준일 2026. 12. 01. · 마지막으로 고친 때 2026')])])), []);
 });
 
 test('D4 찾기 칸은 거르기 상자 안 맨 앞, 대기 꼬리표는 한 가지 색, 목록이 둘인 화면만 차례에서 뺀다(관리자 화면 맞대 보기 1225)', () => {
