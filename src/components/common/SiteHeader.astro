@@ -50,7 +50,7 @@ const current = (href: string) =>
       </button>
     </div>
   </div>
-  <nav id="site-menu" class="site-header__menu" aria-label="모바일 메뉴" hidden data-menu>
+  <nav id="site-menu" class="site-header__menu" aria-label="모바일 메뉴" hidden data-menu onclick="event.target.closest('a')&&document.querySelector('[data-menu-toggle]').click()">
     <ul class="container">
       {
         HUB_NAV.map((item) => (
@@ -71,10 +71,7 @@ const current = (href: string) =>
     const menu = header.querySelector<HTMLElement>('[data-menu]');
     if (!toggle || !menu) continue;
 
-    // 열고 닫기는 단추의 onclick 에 있다(이 스크립트가 오기 전에 눌러도 되게). 여기서는 닫는 길만 더한다
-    menu.addEventListener('click', (event) => {
-      if ((event.target as HTMLElement).closest('a')) toggle.click();
-    });
+    // 열고 닫기 · 메뉴 안 링크를 누르면 닫기는 태그의 onclick 에 있다(이 스크립트가 오기 전에 눌러도 되게). 여기서는 Esc 만 더한다
     header.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !menu.hidden) {
         toggle.click();
