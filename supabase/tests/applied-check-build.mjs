@@ -75,7 +75,7 @@ export const BUNDLES = [
   // 접근 규칙 AG 는 다른 PR(376)에 있다 — 파일이 들어오면 저절로 표에 든다(다시 만들기만 하면 됨)
   .filter((b) => b.id !== 'access-guard' || existsSync(url(b.file)));
 /** 묶음이 아닌 SQL(점검 · 되돌림 · 샘플) */
-export const NOT_BUNDLE = /(-revert|-audit|-precheck)\.sql$|^(applied-check|seed-sample|launch-clean-(list|delete))\.sql$/;
+export const NOT_BUNDLE = /(-revert|-audit|-precheck)\.sql$|^(applied-check|seed-sample|launch-clean-(list|delete|restore))\.sql$/;
 
 /** 가짜 DB 에 얹을 글: 한 거래로 되돌릴 수 있게 begin · commit 을 떼고, 지금 파일이 그때와 달라진 곳만 그때 모양으로 */
 export function sqlOf(id) {

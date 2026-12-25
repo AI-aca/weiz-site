@@ -5,12 +5,14 @@
  */
 import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const LIST = read('supabase/launch-clean-list.sql');
 const DELETE = read('supabase/launch-clean-delete.sql');
+const RESTORE = existsSync(new URL('../launch-clean-restore.sql', import.meta.url)) ? read('supabase/launch-clean-restore.sql') : '';
+const restore = (mode = '되돌리기', only = {}) => RESTORE.replace(`v_mode constant text  := '연습';`, `v_mode constant text  := '${mode}';`).replace(`v_only constant jsonb := '{}';`, `v_only constant jsonb := '${JSON.stringify(only)}';`);
 
 const SUPABASE_STUB = `
 create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls; create role supabase_admin nologin;
@@ -194,6 +196,36 @@ for (const later of [false, true]) {
       [L, B] = paste(await list(db));
       await stops({}, /묶이지 않았거나 목록을 뽑은 뒤 바뀐 예약이 있습니다/, `update public.inquiries set status = 'contacted' where id = '${BK(21)}'`);
       [L, B] = paste(await list(db));
+    });
+
+    test('되돌리기: 모두 지운 뒤 떠 둔 것으로 글 · 일정 · 예약 · 딸린 것이 번호 · 시각까지 처음과 같다(트리거 · 활동 기록도 그대로)', async () => {
+      const triggers = async () => (await db.query(`select tgrelid::regclass::text as t, tgname, tgenabled from pg_trigger where not tgisinternal order by 1, 2`)).rows;
+      const links = async () => (later ? (await db.query('select id, post_id from public.whub_ingest_logs order by id')).rows : []);
+      const was = [await dump(db), await triggers(), await links()];
+      assert.ok(RESTORE.includes('launch_backup.rows'), '되돌리기 파일이 있어야 한다');
+      assert.match(await fails(db, restore()), /떠 둔 것이 없습니다/);
+      await db.exec(full());
+      assert.deepEqual((await dump(db)).posts, []);
+      const mid = await dump(db);
+      assert.match(await fails(db, restore('연습')), /^연습 끝 — 바뀐 것은 없습니다[^]*posts 떠 둔 줄 5 · 다시 넣을 줄 5/);
+      assert.deepEqual(await dump(db), mid);
+      // 방문자 · 관리자 · 서버 함수는 떠 둔 것을 읽지 못한다(시험 예약의 이름 · 연락처)
+      for (const role of ['anon', 'authenticated', 'service_role']) assert.match(await fails(db, `begin; set local role ${role}; select * from launch_backup.rows; commit;`), /permission denied/, role);
+      // 짝 가운데 하나만 적으면 멈춘다
+      assert.match(await fails(db, restore('되돌리기', { events: [EV(11)] })), /짝 안내 글을 적지 않았습니다/);
+      assert.match(await fails(db, restore('되돌리기', { posts: ['4'] })), /foreign key|외래/);
+      assert.match(await fails(db, restore('되돌리기', { post: ['4'] })), /모르는 표 이름/);
+      assert.deepEqual(await dump(db), mid);
+      // 일부만: 글 하나와 딸린 조회수 · 수정 요청
+      await db.exec(restore('되돌리기', { posts: ['1'] }));
+      const part = await dump(db);
+      assert.deepEqual([part.posts.map((p) => p.id), part.post_views.length, part.post_edit_requests.length, part.events.length], [[1], 1, 1, 0]);
+      const r = await db.exec(restore());
+      assert.deepEqual(r.at(-1).rows.slice(0, 3).map((x) => [x['표'], Number(x['떠 둔 줄']), Number(x['다시 넣은 줄'])]), [['events', 2, 2], ['posts', 5, 4], ['inquiries', 1, 1]]);
+      assert.deepEqual([await dump(db), await triggers(), await links()], was);
+      await db.exec(restore()); // 두 번 돌려도 그대로
+      assert.deepEqual([await dump(db), await triggers(), await links()], was);
+      await db.exec('drop schema launch_backup cascade');
     });
 
     test('목록에서 뺀 글과 목록을 뽑은 뒤 올라온 글 · 일정에 묶이지 않은 예약 · 나머지 표는 그대로 남는다', async () => {
