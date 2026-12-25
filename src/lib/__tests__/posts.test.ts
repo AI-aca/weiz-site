@@ -637,6 +637,14 @@ test('소식지 그리기: 한눈에 건수는 자료에서 센다 · 달력 줄
   assert.ok(none.includes('>2월 일정</h2>'));
 });
 
+test('검색 · 공유 설명: 접는 명단은 제목만 남긴다 — 기호(:::)와 학생 줄이 설명 · RSS 에 나오지 않는다(공유 걷기 2026-12-26)', () => {
+  const roster = '::: 명단 펼침: [가짜] 중2 우수자 · 2명\n| 이름 | 점수 |\n| --- | --- |\n| 가*하 | 100 |\n| 나*하 | 98 |\n:::';
+  assert.equal(plainText(`첫 문장\n${roster}\n끝 문장`), '첫 문장 [가짜] 중2 우수자 · 2명 끝 문장');
+  assert.equal(postDescription({ summary: null, body: roster }), '[가짜] 중2 우수자 · 2명');
+  // 명단 모양이 아니면(닫는 줄 없음) 화면처럼 글자 그대로
+  assert.ok(plainText(roster.slice(0, -4)).startsWith('::: 명단 펼침:'));
+});
+
 test('본문 표: 짧은 숫자 칸만 줄을 나누지 않게 표시하고, 모두 묶으면 글 폭을 넘을 표는 표시하지 않는다(PR 399 채점)', async () => {
   const { tableHtml } = await import('../post-body.ts');
   const c = (v: string) => [{ t: 'text' as const, v }];

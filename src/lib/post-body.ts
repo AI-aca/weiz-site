@@ -24,7 +24,7 @@
  * 같은 해석 결과(parseBody)를 빌드(bodyToHtml, 문자열 이스케이프)와 브라우저(renderBody, textContent)가 그린다.
  */
 import { safeUrl, type PostImage } from './posts.ts';
-import { splitTableRow, tableSpans } from './body-table.ts';
+import { rosterOf, splitTableRow, tableSpans } from './body-table.ts';
 import { bundleCells, type BundleCell } from './bundle-cells.ts';
 import { checkedThumb } from './image-thumb.ts';
 
@@ -56,11 +56,6 @@ export type Block =
   | { t: 'table'; head: Inline[][]; rows: Inline[][][] }
   /** 접는 명단(제목 + 표 하나). open: 처음부터 펼침 */
   | { t: 'roster'; title: Inline[]; open: boolean; table: { t: 'table'; head: Inline[][]; rows: Inline[][][] } };
-
-/** 접는 명단 여는 줄 · 닫는 줄 · 표 칸 수 */
-const ROSTER_OPEN = /^:::\s*명단(\s+펼침)?\s*:\s*(\S.*)$/;
-const ROSTER_CLOSE = /^:::$/;
-const ROSTER_COLUMNS = { min: 2, max: 4 } as const;
 
 const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/;
 /** 문장 끝 구두점은 주소에서 뺀다. */
@@ -278,19 +273,17 @@ export function parseBody(src: string | null | undefined, images: readonly PostI
       flush();
       continue;
     }
-    // 접는 명단: 여는 줄 바로 아래가 표(2~4칸)이고, 표 바로 아래가 닫는 줄일 때만(아니면 여는 줄은 글자).
-    const roster = ROSTER_OPEN.exec(line);
-    const rosterEnd = roster ? spans.get(i + 1) : undefined;
-    if (roster && rosterEnd !== undefined && ROSTER_CLOSE.test((lines[rosterEnd + 1] ?? '').trim())) {
+    // 접는 명단: 여는 줄 바로 아래가 표(2~4칸)이고, 표 바로 아래가 닫는 줄일 때만(아니면 여는 줄은 글자) — 목록 설명과 같은 판정(body-table.ts rosterOf).
+    const rosterEnd = spans.get(i + 1);
+    const roster = rosterEnd === undefined ? null : rosterOf(lines, { head: i + 1, end: rosterEnd });
+    if (roster && rosterEnd !== undefined) {
       const headCells = splitTableRow(lines[i + 1]);
-      if (headCells.length >= ROSTER_COLUMNS.min && headCells.length <= ROSTER_COLUMNS.max) {
-        flush();
-        // 명단 칸은 글자 한 덩이로만 그린다(굵게 · 링크 · 맨 주소 자동 링크 없음) — 바깥에서 받은 칸 글자가 링크 · 꾸밈이 되지 않게
-        const rows = lines.slice(i + 3, rosterEnd + 1).map((l) => fit(splitTableRow(l), headCells.length, '').map(plainInline));
-        blocks.push({ t: 'roster', title: plainInline(roster[2].trim()), open: Boolean(roster[1]), table: { t: 'table', head: headCells.map(plainInline), rows } });
-        i = rosterEnd + 1;
-        continue;
-      }
+      flush();
+      // 명단 칸은 글자 한 덩이로만 그린다(굵게 · 링크 · 맨 주소 자동 링크 없음) — 바깥에서 받은 칸 글자가 링크 · 꾸밈이 되지 않게
+      const rows = lines.slice(i + 3, rosterEnd + 1).map((l) => fit(splitTableRow(l), headCells.length, '').map(plainInline));
+      blocks.push({ t: 'roster', title: plainInline(roster.title), open: roster.open, table: { t: 'table', head: headCells.map(plainInline), rows } });
+      i = rosterEnd + 1;
+      continue;
     }
     // 표: 머리 줄 + 나눔 줄이 있어야 표다(없으면 아래로 내려가 글자로 보인다).
     const tableEnd = spans.get(i);

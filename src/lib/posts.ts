@@ -7,7 +7,7 @@
  * 예외: '내신 우수자'(동의 확인이 필요한 분류)는 DB 제약(supabase/posts.sql posts_consent_check)과 같은 이름이어야 한다.
  */
 import { BRAND } from './site.ts';
-import { splitTableRow, tableSpans } from './body-table.ts';
+import { rosterOf, splitTableRow, tableSpans } from './body-table.ts';
 import { COVER_PLAIN_COLUMN, coverPlainOf } from './cover-plain.ts';
 
 export type PostType = 'notice' | 'story' | 'admission';
@@ -368,9 +368,11 @@ export function postHref(post: Pick<Post, 'id' | 'type' | 'center_id'> & { href?
  * 대체 주소가 정적 글 주소의 404 로 들어왔는지(404.html 이 대체 주소로 옮길 때 쓴다).
  * /songdo/stories/12/ → /songdo/stories/view/?no=12
  * 안내 글 없는 일정의 센터 안 주소도 같다: /songdo/notices/event/{일정 id}/ → /songdo/notices/event/?id=…(event-cards.ts)
+ * 통합 일정 주소도 같다: /events/{일정 id}/ → /events/view/?id=…
  */
 export function fallbackForMissing(pathname: string, centerIds: readonly string[]): string | null {
-  const ev = /^\/([a-z]+)\/notices\/event\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i.exec(pathname);
+  const ev = /^\/(?:events|([a-z]+)\/notices\/event)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i.exec(pathname);
+  if (ev && !ev[1]) return `/events/view/?id=${ev[2]}`;
   if (ev) return centerIds.includes(ev[1]) ? `/${ev[1]}/notices/event/?id=${ev[2]}` : null;
   const m = /^\/(?:([a-z]+)\/)?(stories|notices|admission)\/([1-9][0-9]{0,15})\/?$/.exec(pathname);
   if (!m) return null;
@@ -405,12 +407,16 @@ export function plainText(body: string): string {
   const lines = body.replace(/\r\n?/g, '\n').split('\n');
   // 표: 본문 해석과 같은 규칙으로 표로 판정된 줄만(body-table.ts). 나눔 줄은 빼고, 칸은 빈칸으로 잇는다(칸 글자의 \| 는 |).
   // 표가 아닌 | 줄은 글자 그대로 둔다(2026-12-07 채점 R6).
+  // 접는 명단(::: 명단: 제목)은 제목만 남긴다 — 검색 결과 · 공유 미리보기 · RSS 설명에 기호와 학생 줄이 이어 붙었다(공유 걷기 2026-12-26).
   const kind = new Map<number, 'sep' | 'row'>();
+  const title = new Map<number, string>();
   for (const sp of tableSpans(lines)) {
-    for (let i = sp.head; i <= sp.end; i += 1) kind.set(i, i === sp.head + 1 ? 'sep' : 'row');
+    const roster = rosterOf(lines, sp);
+    if (roster) title.set(sp.head - 1, roster.title);
+    for (let i = sp.head; i <= sp.end + (roster ? 1 : 0); i += 1) kind.set(i, roster || i === sp.head + 1 ? 'sep' : 'row');
   }
   return lines
-    .flatMap((line, i) => (kind.get(i) === 'sep' ? [] : kind.get(i) === 'row' ? [splitTableRow(line).join(' ')] : [line]))
+    .flatMap((line, i) => (kind.get(i) === 'sep' ? [] : kind.get(i) === 'row' ? [splitTableRow(line).join(' ')] : [title.get(i) ?? line]))
     .filter((line) => !/^\s*!\[[^\]]*\]\([^)]*\)\s*$/.test(line) && !/^\s*\[이미지\s*\d+\]\s*$/.test(line))
     .map((line) => line.replace(/^\s*(#{1,3}\s+|[-*]\s+|\d+[.)]\s+)/, ''))
     .join(' ')

@@ -49,6 +49,9 @@ test('카드 주소: 그 센터 안 — 빌드 때 만든 화면이 있으면 �
   // 아직 만들어지지 않은 일정 화면(404)은 브라우저가 읽어 그리는 주소로
   assert.equal(fallbackForMissing(`/songdo/notices/event/${id(1)}/`, ['songdo']), `/songdo/notices/event/?id=${id(1)}`);
   assert.equal(fallbackForMissing(`/busan/notices/event/${id(1)}/`, ['songdo']), null);
+  // 통합 일정 주소도 아직 빌드 전이면 대체 주소로(공유 걷기 2026-12-26) — 그 밖의 /events/ 주소는 404 그대로
+  assert.equal(fallbackForMissing(`/events/${id(1)}/`, ['songdo']), `/events/view/?id=${id(1)}`);
+  assert.equal(fallbackForMissing('/events/not-an-id/', ['songdo']), null);
 });
 
 test('카드 번호는 글 번호와 겹치지 않고 일정마다 다르다', () => {
