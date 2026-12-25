@@ -868,3 +868,20 @@ test('글 제목 · 설명회 상세 제목 크기 25 · 30 · 38px(원장님 20
     await context.close();
   }
 });
+
+test('바로 보기 창: 표가 있는 긴 글도 창 상자가 안에서 밀리지 않는다 — 숨긴 표 머리로 옮겨도 단추 줄이 그대로 (360)', async () => {
+  const { page, errors, context } = await open('/admission/', 360);
+  await settle(page);
+  await page.locator('[data-list] a[href*="/admission/302/"]').first().click();
+  await page.waitForFunction(() => document.querySelector('.pmodal__body .post-table'));
+  const m = await page.evaluate(() => {
+    const panel = document.querySelector('.pmodal__panel');
+    const bar = () => document.querySelector('.pmodal__bar').getBoundingClientRect().top;
+    const before = bar();
+    [...document.querySelectorAll('.pmodal__body .post-table thead')].at(-1).scrollIntoView();
+    return { over: panel.scrollHeight - panel.clientHeight, moved: Math.round(bar() - before) };
+  });
+  assert.deepEqual(m, { over: 0, moved: 0 });
+  assert.deepEqual(errors, []);
+  await context.close();
+});

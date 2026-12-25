@@ -136,6 +136,7 @@
 }
 
 .pmodal__body {
+  position: relative; /* 글 안의 화면 읽기용 숨긴 글자(절대 위치)가 창 밖으로 길게 놓이지 않게 */
   flex: 1;
   min-height: 0;
   overflow-y: auto;

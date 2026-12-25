@@ -22,6 +22,7 @@ export const GRAY_PATH = '/fake/gray.svg';
 const GRAY = `${FAKE_URL}${GRAY_PATH}`;
 export const TALL_PATH = '/fake/gray-tall.svg';
 const TALL = `${FAKE_URL}${TALL_PATH}`;
+export const LONG_PATH = '/fake/gray-long.svg';
 export const FAKE_FILES = {
   [GRAY_PATH]: {
     type: 'image/svg+xml',
@@ -31,6 +32,11 @@ export const FAKE_FILES = {
   [TALL_PATH]: {
     type: 'image/svg+xml',
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200" viewBox="0 0 900 1200"><rect width="900" height="1200" fill="#cfd6d9"/></svg>',
+  },
+  // 아주 긴 세로 회색 상자(1:4 — 극단 자료, 사진 아님)
+  [LONG_PATH]: {
+    type: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="2400" viewBox="0 0 600 2400"><rect width="600" height="2400" fill="#d9cfd6"/></svg>',
   },
 };
 
