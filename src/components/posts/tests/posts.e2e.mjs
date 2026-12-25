@@ -730,6 +730,8 @@ test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받�
     // 굴리기(1px)로 풀면 브라우저가 칸을 그릴 때도 있고 아닐 때도 있어 흔들렸다(채점 D1 — 14번 중 4번). 자판(Shift)은 창까지 오지 않을 때가 있었다.
     // 그래서 푸는 쪽이 듣는 창(window)에 바로 pointerdown 을 보낸다. 칸은 아직 그리지 않았으므로(굴리지 않음), 그림 요청이 나가면 미리 받기 덕이다.
     await page.evaluate(() => dispatchEvent(new PointerEvent('pointerdown')));
+    // 누름의 답을 먼저 그리고 0.3초 뒤에 푼다(font-hold.ts TAP_WAIT — 휴대폰 속도 점검 2026-12-25)
+    for (let i = 0; i < 20 && (await page.locator('#stories[data-font-hold]').count()) > 0; i++) await page.waitForTimeout(100);
     assert.equal(await page.locator('#stories[data-font-hold]').count(), 0, `${width}: 누르기에 미룸이 풀리지 않았다`);
     for (let i = 0; i < 30 && askedImages().includes(false); i++) await page.waitForTimeout(100);
     assert.deepEqual(askedImages(), perImage.map(() => true), `${width}: 미룸을 풀었는데 칸을 그리기 전에 카드 그림을 다 받으러 가지 않았다`);
@@ -1653,9 +1655,9 @@ test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색
   }
 });
 
-/** 세 그리기 길 비교용: 본문 · 사진 칸 · 글 끝 칸 마크업(빌드의 블록 사이 줄바꿈은 뺀다) · 기본 예약 한 줄 숨김 · 분류 */
+/** 세 그리기 길 비교용: 본문 · 사진 칸 · 글 끝 칸 마크업(빌드의 블록 사이 줄바꿈과 빌드만 만드는 그림의 작은 판 srcset · sizes 는 뺀다) · 기본 예약 한 줄 숨김 · 분류 */
 async function factsSlots(root) {
-  const html = async (f) => (await root.locator(`[data-f="${f}"]`).innerHTML()).replace(BETWEEN_BLOCKS, '><');
+  const html = async (f) => (await root.locator(`[data-f="${f}"]`).innerHTML()).replace(BETWEEN_BLOCKS, '><').replace(/ (?:srcset|sizes)="[^"]*"/g, '');
   return {
     body: await html('body'),
     gallery: await html('gallery'),
