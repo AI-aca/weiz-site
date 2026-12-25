@@ -508,7 +508,7 @@ async function main() {
         assert.equal(reqs[1].get('or'), `(created_at.lt."${last30.created_at}",and(created_at.eq."${last30.created_at}",id.lt.${last30.id}))`);
         // 상세: 상태 전이 · 예약 종류(이름 · 연락처 없음)
         const inq = page.locator('[data-log-action="inquiry.status_change"]').first();
-        await inq.getByText('상세').click();
+        await inq.getByText('자세히').click();
         await inq.locator('dd').getByText('새 예약 → 연락함', { exact: true }).waitFor();
         await inq.getByText('진단 테스트', { exact: true }).waitFor();
         await checkScreen(page, `활동 로그 총괄 ${width}`, width);
@@ -533,8 +533,8 @@ async function main() {
         await page.getByText('시작일이 종료일보다 늦습니다.').waitFor();
         if (width === 360) await page.screenshot({ path: path.join(OUT, 'logs-owner-filters-360.png'), fullPage: true });
         await checkScreen(page, `활동 로그 거르기 ${width}`, width);
-        // 초기화: 기본(최근 7일 · 전체)으로
-        await page.getByRole('button', { name: '초기화' }).click();
+        // 조건 지우기: 기본(최근 7일 · 전체)으로
+        await page.getByRole('button', { name: '조건 지우기' }).click();
         await page.locator('[data-log-count]').getByText('최근 7일 · 총 35건 (30건 표시)').waitFor();
         assert.equal(await page.getByLabel('시작일').isHidden(), true);
         assert.equal(reqs.at(-1).get('category'), null);
@@ -546,7 +546,7 @@ async function main() {
 
     await scenario('총괄 관리자 활동 로그: 표 없음(적용 전) · 권한 오류 · 빈 목록 안내', async () => {
       for (const [reply, text] of [
-        [{ status: 404, json: { code: 'PGRST205', message: "Could not find the table 'public.audit_logs' in the schema cache" } }, '활동 로그 표가 아직 서버에 없습니다(적용 전).'],
+        [{ status: 404, json: { code: 'PGRST205', message: "Could not find the table 'public.audit_logs' in the schema cache" } }, '활동 로그를 남기는 자리가 서버에 아직 없습니다(준비 중).'],
         [{ status: 403, json: { code: '42501', message: 'permission denied for table audit_logs' } }, '총괄 관리자만 볼 수 있는 화면입니다.'],
       ]) {
         const page = await newPage(390);
@@ -1445,7 +1445,7 @@ async function main() {
         // ② Google 계정 사전 등록: 빈 채 → 칸마다 글(이메일 · 이름 · 센터), 요청 없음
         const form = page.locator('[data-pre-form]');
         await form.getByRole('button', { name: '사전 등록' }).click();
-        assert.deepEqual(await form.locator('.adm-field__error').allTextContents(), ['Google 계정 이메일 주소를 확인하세요.', '이름을 입력하세요.', '소속 센터를 고르세요.']);
+        assert.deepEqual(await form.locator('.adm-field__error').allTextContents(), ['Google 계정 이메일 주소를 확인하세요.', '이름을 적으세요.', '소속 센터를 고르세요.']);
         assert.equal(fn('pre_approve').length, 0);
         await form.screenshot({ path: path.join(OUT, `google-accounts-pre-form-error-${width}.png`) });
         await form.getByLabel('Google 계정 이메일').fill('newowner@example.test');
@@ -1679,7 +1679,7 @@ async function main() {
         assert.deepEqual(await page.locator('[data-dashboard-queue] [data-queue-item]').evaluateAll((els) => els.map((e) => e.getAttribute('data-queue-item'))), ['result-res-q1', 'event-ev-q1', 'story-22']);
         await page.getByRole('link', { name: '확인 대기 5건 모두 보기' }).waitFor();
         assert.equal(await navBadge(page), '5건');
-        assert.equal(await page.locator('[data-dashboard-queue] [data-queue-item="event-ev-q1"] .adm-card__meta').last().textContent(), `${await page.evaluate(() => new Date('2026-12-03T01:00:00Z').toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }))} 요청 · 센터 관리자`);
+        assert.equal(await page.locator('[data-dashboard-queue] [data-queue-item="event-ev-q1"] .adm-card__meta').last().textContent(), `요청 ${await page.evaluate(() => new Date('2026-12-03T01:00:00Z').toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }))} · 센터 관리자`);
         await checkScreen(page, `원장님 대시보드 ${width}`, width);
         await page.screenshot({ path: path.join(OUT, `review-owner-dashboard-${width}.png`), fullPage: true });
 
@@ -1708,7 +1708,7 @@ async function main() {
         await page.waitForURL(/#post-21$/);
         await page.locator('[data-preview-pane] iframe').waitFor();
         assert.equal(await page.locator('.adm-h1').textContent(), '글 확인');
-        assert.match(await page.locator('[data-review-head]').textContent(), /확인 대기송도센터공지사항센터 관리자 · .+ 요청/);
+        assert.match(await page.locator('[data-review-head]').textContent(), /확인 대기송도센터공지사항센터 관리자 · 요청 .+/);
         assert.equal(await page.locator('[data-publish-check]').getAttribute('data-publish-check'), 'ok');
         assert.deepEqual(await page.locator('[data-review-check] [data-publish-check] .adm-progress__t').allTextContents(), ['금지 문구 없음', '전화번호 · 이메일 · 주민번호 없음', '[자리표시] 없음', '사람 이름으로 보이는 낱말 없음']);
         assert.equal(await page.locator('[data-review-source]').count(), 0, '원본이 없는데 칸이 있습니다');
@@ -1832,8 +1832,8 @@ async function main() {
         await page.locator('[data-queue-list] [data-queue-item]').first().waitFor();
         const card = (id) => page.locator(`[data-queue-item="${id}"]`);
         assert.equal(await card('story-31').locator('[data-queue-from]').textContent(), `W-HUB 에서 받음 · ${await when('2026-12-07T01:00:00Z')}`);
-        assert.equal(await card('notice-32').locator('[data-queue-from]').textContent(), `${await when('2026-12-07T02:00:00Z')} 요청 · 센터 관리자`);
-        assert.equal(await card('story-33').locator('[data-queue-from]').textContent(), `${await when('2026-12-07T03:00:00Z')} 요청`, '요청한 사람이 빈 글을 운영실로 적었습니다');
+        assert.equal(await card('notice-32').locator('[data-queue-from]').textContent(), `요청 ${await when('2026-12-07T02:00:00Z')} · 센터 관리자`);
+        assert.equal(await card('story-33').locator('[data-queue-from]').textContent(), `요청 ${await when('2026-12-07T03:00:00Z')}`, '요청한 사람이 빈 글을 운영실로 적었습니다');
         await card('story-31').locator('[data-queue-warn]:not([hidden])').waitFor();
         assert.match(await card('story-31').locator('[data-queue-warn]').textContent(), /^참고 경고: 이름 의심 \d+건 · 말투 경고 \d+건$/);
         assert.equal(await card('notice-32').locator('[data-queue-warn]').isHidden(), true, '경고 없는 글에 경고 줄이 보입니다');
@@ -1867,7 +1867,7 @@ async function main() {
         // 운영실 글: 경고 없음 · 운영실 표기 그대로
         await page.goto(`${BASE}/admin/review/#post-32`);
         await page.locator('[data-review-warn="ok"]').waitFor();
-        assert.match(await page.locator('[data-review-head]').textContent(), /센터 관리자 · .+ 요청/);
+        assert.match(await page.locator('[data-review-head]').textContent(), /센터 관리자 · 요청 .+/);
         // 운영실 글은 사람 이름을 자동 검사 이름 줄이 본다 — 참고 경고에는 남는 이름이 없으면 사람 이름 줄을 그리지 않는다(최종 점검 2부 재작업 1)
         assert.deepEqual(await page.locator('[data-review-warn] .adm-progress__t').allTextContents(), ['말투 경고 없음']);
         assert.equal(await page.locator('[data-review-summary]').getAttribute('data-review-summary'), 'empty');
@@ -1975,7 +1975,7 @@ async function main() {
         await page.goto(`${BASE}/admin/review/`);
         const failed = page.locator('[data-queue-warn-failed]');
         await failed.waitFor();
-        assert.equal(await failed.textContent(), '참고 경고를 재지 못했습니다. 새로 고침 해 보세요.');
+        assert.equal(await failed.textContent(), '참고 경고를 재지 못했습니다. 화면을 새로 고침하세요.');
         assert.ok(blocked > 0, '검사 모듈 요청을 막지 못했습니다(조각 이름 확인)');
         assert.equal(await page.locator('[data-queue-warn]:not([hidden])').count(), 0);
         await checkScreen(page, `모듈 실패 목록 ${width}`, width);
@@ -1983,7 +1983,7 @@ async function main() {
 
         await page.goto(`${BASE}/admin/review/#post-34`);
         await page.locator('[data-review-warn="failed"]').waitFor();
-        assert.equal(await page.locator('[data-review-warn-failed]').textContent(), '참고 경고를 재지 못했습니다. 새로 고침 해 보세요.');
+        assert.equal(await page.locator('[data-review-warn-failed]').textContent(), '참고 경고를 재지 못했습니다. 화면을 새로 고침하세요.');
         assert.equal(await page.locator('[data-review-warn-failed]').evaluate((el) => getComputedStyle(el).borderLeftStyle), 'solid', '실패 문구가 노란 칸이 아닙니다');
         assert.equal(await page.locator('[data-review-warn-jump]').isHidden(), true);
         await page.locator('[data-review-check]').scrollIntoViewIfNeeded();
@@ -2845,7 +2845,7 @@ async function main() {
         // 이름을 비우면 칸 바로 아래 글, 요청 없음
         await page.getByLabel('이름(화면 표시용) (필수)').fill('');
         await page.getByRole('button', { name: '권한 요청 보내기' }).click();
-        await form.locator('.adm-field__error').getByText('이름을 입력하세요.').waitFor();
+        await form.locator('.adm-field__error').getByText('이름을 적으세요.').waitFor();
         assert.equal(fnCalls(log, 'request_access').length, 0);
         await page.getByLabel('이름(화면 표시용) (필수)').fill('새 강사');
         await page.getByRole('button', { name: '권한 요청 보내기' }).click();

@@ -172,7 +172,7 @@ test('재작업 2: 목록 머리말 · 빈 목록 건수 줄 · D2 여섯 상태
 });
 
 // ── 오류 장면(2026-12-15 총괄 결정 — 관리자 입력 화면 오류 통일) ──
-const OK_FIELD = { label: '제목', err: '제목을 입력하세요.', gap: 6, errFs: 16, errBorder: true, inView: true, errInView: true };
+const OK_FIELD = { label: '제목', err: '제목을 적으세요.', gap: 6, errFs: 16, errBorder: true, inView: true, errInView: true };
 const errPage = (error, errs) => ({ key: 'e', role: 'manager', width: 360, ok: true, error, errs: { invalid: [], focus: { onFirst: null, what: 'body' }, boxes: [], toasts: [], vh: 640, ...errs } });
 const errRun = (p) => checkErrors({ pages: { e: p } });
 
@@ -270,4 +270,16 @@ test('D4 새로 만들기 단추: 합격 실적 · 입시정보도 "새 ○○ �
   assert.ok(d4.some((f) => f.includes('[한 줄 넣기]')), r.fails.join('\n'));
   assert.ok(d4.some((f) => f.includes('[AI 로 쓰기]')), r.fails.join('\n'));
   assert.ok(!d4.some((f) => f.includes('[새 입시정보 AI 로 쓰기]')), r.fails.join('\n'));
+});
+
+test('D4 찾기 칸은 거르기 상자 안 맨 앞, 대기 꼬리표는 한 가지 색, 목록이 둘인 화면만 차례에서 뺀다(관리자 화면 맞대 보기 1225)', () => {
+  const order = (seq, findAt) => item('listOrder', 'page', '', { seq, newTexts: [], findAt });
+  const badge = (variant) => item('badge', variant, '승인 대기', { h: 24 });
+  const bad = run([page('results', [order('new filter count list', 'outside')]), page('notices', [order('new filter count list', 'later')]), page('accounts', [badge('base')])]);
+  assert.equal(bad.fails.filter((f) => f.startsWith('찾기 칸 자리(D4)')).length, 2, bad.fails.join('\n'));
+  assert.equal(bad.fails.filter((f) => f.startsWith('대기 꼬리표')).length, 1, bad.fails.join('\n'));
+  const two = 'count list filter count list';
+  const ok = run([page('results', [order('new filter count list', 'first')]), page('review-edit-list', [order(two, null)]), page('accounts', [badge('adm-badge--wait')])]);
+  assert.deepEqual(ok.fails.filter((f) => /^(찾기 칸 자리|대기 꼬리표|목록 화면 차례)/.test(f)), []);
+  assert.ok(run([page('notices', [order(two, null)])]).fails.some((f) => f.startsWith('목록 화면 차례(D4)')));
 });

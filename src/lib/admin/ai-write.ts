@@ -176,9 +176,9 @@ export function failText(r: { reason: AiFailReason; code?: string }): string {
 
 /** 원장님 줄의 확인할 곳(틀을 서버에서 아직 열지 않음은 꺼짐과 따로) */
 export function ownerHint(r: { reason: AiFailReason; code?: string }): string {
-  if (r.reason === 'off' && r.code === 'template_closed') return '이 틀은 서버에서 아직 열지 않았습니다(AI_WRITE_TEMPLATES).';
+  if (r.reason === 'off' && r.code === 'template_closed') return '이 틀은 서버에서 아직 열지 않았습니다.';
   if (r.code === 'owner_only') return '입시정보 AI 글 만들기는 총괄 관리자 계정만 쓸 수 있습니다.';
-  if (r.code === 'admission_hub_only') return '입시정보는 통합 글(센터 없음)로만 보낼 수 있습니다(서버 admission_hub_only).';
+  if (r.code === 'admission_hub_only') return '입시정보는 통합 글(센터 없음)로만 보낼 수 있습니다.';
   if (r.code === 'reference_too_long' || r.code === 'input_too_long') return '참고 자료 · 메모가 서버 상한을 넘었습니다. 줄여서 다시 보내세요.';
   return OWNER_HINT[r.reason];
 }
@@ -903,7 +903,7 @@ export function readResponse(
     return { kind: 'failed', reason: o.reason as AiFailReason, message: str(o.message), run_id: runId(o.run_id), status, code, tries_left: triesLeft(o.tries_left) };
   }
   // 약속 모양이 아닌 오류 응답: 상태 번호로만 나눈다
-  if (status === 404) return { kind: 'failed', reason: 'off', message: 'AI 글쓰기 함수가 아직 배포되지 않았습니다(ai-write).', run_id: null, status };
+  if (status === 404) return { kind: 'failed', reason: 'off', message: 'AI 글쓰기 기능이 서버에 아직 없습니다.', run_id: null, status };
   if (status === 504 || status === 546) return { kind: 'failed', reason: 'timeout', message: `HTTP ${status}`, run_id: null, status };
   return { kind: 'failed', reason: 'error', message: status && status !== 200 ? `HTTP ${status}` : '응답 모양이 약속과 다릅니다.', run_id: null, status };
 }

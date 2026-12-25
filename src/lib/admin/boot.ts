@@ -112,7 +112,7 @@ const SCOPE_KEY = 'weiz.admin.scope';
 export const COMMON_LABEL = '통합';
 /** 여러 센터를 맡은 센터 관리자의 머리글 "전체" */
 export const MINE_ALL_LABEL = '맡은 센터 전체';
-export const CENTERS_FAILED_TEXT = '맡은 센터 목록을 다 불러오지 못해 대표 센터만 보입니다. 새로 고쳐 보세요.';
+export const CENTERS_FAILED_TEXT = '맡은 센터 목록을 다 불러오지 못해 대표 센터만 보입니다. 화면을 새로 고침하세요.';
 
 /** 센터 id 목록을 센터 차례(centers.sort_order)로, 겹침 · 빈 값 없이. 목록에 없는 id 는 뒤에 그대로 */
 export function orderCenters(ids: readonly (string | null | undefined)[], centers: readonly CenterLite[]): string[] {
@@ -220,7 +220,7 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
   if (!supabase) {
     showState(
       '관리자 화면을 쓸 수 없습니다',
-      'Supabase 접속 정보(PUBLIC_SUPABASE_URL·ANON_KEY) 없이 빌드된 사이트입니다. 사이트 관리 담당자에게 문의하세요.',
+      '서버에 연결하는 설정이 빠져 있습니다. 사이트 관리 담당자에게 문의하세요.',
     );
     return;
   }

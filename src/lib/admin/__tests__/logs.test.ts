@@ -109,7 +109,7 @@ test('상세 줄: 작업 · 대상 · 상태 전이(종류별 이름) · 바뀐 
 });
 
 test('오류 글: 표 없음(적용 전) · 권한 없음(총괄 관리자만) · 그 밖은 null(공통 글)', () => {
-  assert.equal(logsErrorText({ code: 'PGRST205', message: 'x' }), '활동 로그 표가 아직 서버에 없습니다(적용 전).');
+  assert.equal(logsErrorText({ code: 'PGRST205', message: 'x' }), '활동 로그를 남기는 자리가 서버에 아직 없습니다(준비 중).');
   assert.equal(logsErrorText({ code: '42501', message: 'permission denied' }), '총괄 관리자만 볼 수 있는 화면입니다.');
   assert.equal(logsErrorText({ code: 'x', status: 403 }), '총괄 관리자만 볼 수 있는 화면입니다.');
   assert.equal(logsErrorText({ code: '57014', message: 'timeout' }), null);

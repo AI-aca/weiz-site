@@ -207,7 +207,7 @@ export const NAME_TEXT = {
   no: '이름이 아닙니다',
   answered: (words: string) => `이름이 아니라고 답한 낱말: ${words}`,
   undo: '답 바꾸기',
-  loadFailed: '사람 이름 검사를 불러오지 못했습니다. 새로 고침 한 뒤 다시 누르세요.',
+  loadFailed: '사람 이름 검사를 불러오지 못했습니다. 화면을 새로 고침한 뒤 다시 누르세요.',
   loadFailedTitle: '사람 이름 검사를 불러오지 못했습니다',
   saveFailed: (e: string) => `"이름이 아닙니다" 답을 저장하지 못했습니다. 이 화면에서는 다시 묻지 않지만, 다시 열면 또 묻습니다. ${e}`,
 } as const;

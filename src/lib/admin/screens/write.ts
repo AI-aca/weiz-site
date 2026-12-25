@@ -451,7 +451,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     root.replaceChildren();
     if (error || !data) {
       root.append(
-        notice(error ? `글을 불러오지 못했습니다. ${loadErrorText(error)}` : '글을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.', 'error'),
+        notice(error ? `글을 불러오지 못했습니다. ${loadErrorText(error)}` : '글을 찾을 수 없습니다. 지워졌거나 권한이 없습니다.', 'error'),
         h('a', { class: 'adm-btn', href: fromParam === 'events' ? EVENTS_HREF : LIST_HREF[fromType] }, '목록으로'),
       );
       return;
@@ -1291,7 +1291,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const first = validateEventForm(state.event, state.title).problems.filter((x) => !(aiMake && x.field === 'title' && !state.title.trim()))[0];
       if (first) return { message: first.message, field: first.field, step: 'info' };
       if (draftOnly) return null;
-      if (!state.body.trim() && !aiMake) return { message: '본문(안내 문장)을 입력하세요.', field: 'body', step: 'info' };
+      if (!state.body.trim() && !aiMake) return { message: '본문(안내 문장)을 적으세요.', field: 'body', step: 'info' };
       const gated = templateGate({ template: dbTemplate(state.template), template_data: tdata() });
       if (!gated.ok) return { message: gated.message, field: 'topics', step: 'info' };
       return null;
@@ -1302,11 +1302,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const bad = admissionProblem(admissionRaw(state.templateData), draftOnly);
       if (bad) return { message: bad.message, field: `adm:${bad.key}`, step: 'info' };
       // 제목은 AI 가 만들거나 미리보기에서 직접 넣는다(주요 정보 걸음에는 제목 칸이 없다 — 임시저장에도 제목은 있어야 한다)
-      if (!forMake && !state.title.trim()) return { message: '제목을 입력하세요.', field: 'title', step: 'preview' };
+      if (!forMake && !state.title.trim()) return { message: '제목을 적으세요.', field: 'title', step: 'preview' };
       if (draftOnly) return null;
     }
     // 만들기 걸음으로 갈 때는 제목을 보지 않는다(AI 가 만들거나 그 걸음에서 직접 쓰는 길로 간다 — 미리보기로 갈 때 본다)
-    if (!forMake && !state.title.trim()) return { message: '제목을 입력하세요.', field: 'title', step: 'info' };
+    if (!forMake && !state.title.trim()) return { message: '제목을 적으세요.', field: 'title', step: 'info' };
     if (!scopeAllowed(type, state.center_id)) return { message: '센터를 고르세요.', field: 'center_id', step: 'info' };
     syncCategory();
     if (categoriesOf(type).length && !state.category) return { message: '분류를 고르세요.', field: 'category', step: 'info' };
@@ -1321,7 +1321,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const lookLater = isLook() && (forPreview || forMake);
     // 일반 공지: 만들기 걸음으로 갈 때는 빈 본문을 보지 않는다(AI 가 만들거나 그 걸음에서 직접 쓰는 길로 — 설명회와 같음). AI 가 꺼져 있으면 지금처럼 여기서 본다
     const genLater = isGen() && forMake && !aiOff;
-    if (def.data === 'none' && !state.body.trim() && !lookLater && !genLater) return { message: '본문을 입력하세요.', field: 'body', step: isLook() ? 'preview' : 'info' };
+    if (def.data === 'none' && !state.body.trim() && !lookLater && !genLater) return { message: '본문을 적으세요.', field: 'body', step: isLook() ? 'preview' : 'info' };
     // 사진 가림 관문(센터 이야기 — ../template-gate.ts photoGate): 확인 요청 · 공개 때만. 걸린 사진 칸으로 초점
     if (final) {
       const pg = photoGate({
@@ -5105,7 +5105,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (!asking()) return null;
     if (!ereq) return h('div', { class: 'adm-return-box', role: 'note', 'data-edit-box': 'none' }, h('p', {}, EDIT_TEXT.managerNote));
     const returned = ereq.status === 'returned';
-    const when = ereq.requested_at ? `${formatDateTime(ereq.requested_at)} 보냄` : '';
+    const when = ereq.requested_at ? `요청 ${formatDateTime(ereq.requested_at)}` : '';
     return h(
       'div',
       { class: 'adm-return-box', role: 'note', 'data-edit-box': ereq.status },

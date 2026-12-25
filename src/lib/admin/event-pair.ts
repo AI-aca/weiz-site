@@ -46,7 +46,7 @@ export const PAIR_TEXT = {
   reopenHelp: '[마감 풀기]를 누르면 다시 받습니다(자세한 규칙은 맨 위 안내).',
   commonOwner: '통합 설명회는 총괄 관리자만 마감 · 내리기를 할 수 있습니다.',
   centerLocked: '센터는 저장한 뒤 바꿀 수 없습니다(안내 글과 일정이 같은 센터여야 합니다).',
-  noFunction: '설명회 함수를 서버에서 찾지 못했습니다. 저장하지 않았습니다. 총괄 관리자에게 알리세요.',
+  noFunction: '설명회 저장 기능을 서버에서 찾지 못했습니다. 저장하지 않았습니다. 총괄 관리자에게 알리세요.',
   bothKept: '일정과 안내 글 둘 다 저장하지 않았습니다.',
   /** 앞 고치기 요청이 응답 없이 끊긴 뒤 다시 눌러 동시에 고치기 거절(P0001)이 난 경우 — 앞 요청이 서버에 저장됐을 수 있다 */
   maybeSaved: '이번 요청은 저장하지 않았습니다(일정 · 안내 글 둘 다 그대로). 연결이 끊겼던 앞 저장 요청이 이미 저장됐을 수 있습니다. 다시 열어 확인하세요.',
@@ -81,7 +81,7 @@ const CHECK_TEXT: Record<string, string> = {
   events_location_len: '장소는 100자까지입니다.',
   events_target_len: '대상은 60자까지입니다.',
   events_target_grades_check: '대상 학년은 초1~고3 가운데 고릅니다.',
-  events_capacity_chk: '정원은 1~10000 사이 정수로 씁니다.',
+  events_capacity_chk: '정원은 1~10000 사이 숫자로 적으세요.',
   events_ends_chk: '끝 시각은 시작 시각보다 늦어야 합니다.',
   events_apply_chk: '신청 마감은 시작 시각보다 늦을 수 없습니다.',
   posts_event_required: '설명회·간담회·행사 안내 글은 일정과 함께 만듭니다.',
@@ -214,7 +214,7 @@ export async function loadEvent(supabase: SupabaseClient, id: unknown): Promise<
   if (typeof id !== 'string' || !id) return { data: null, error: { message: '안내 글에 연결된 일정이 없습니다.' } };
   const { data, error } = await supabase.from('events').select('*').eq('id', id).maybeSingle();
   if (error) return { data: null, error };
-  if (!data) return { data: null, error: { message: '연결된 일정을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.' } };
+  if (!data) return { data: null, error: { message: '연결된 일정을 찾을 수 없습니다. 지워졌거나 권한이 없습니다.' } };
   return { data: data as AnyRow, error: null };
 }
 

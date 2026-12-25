@@ -232,7 +232,7 @@ export async function refreshNavCount(supabase: SupabaseClient): Promise<void> {
  */
 export function queueCard(item: QueueItem, ctx: AdminContext): HTMLElement {
   const when = item.at ? formatDateTime(item.at) : '';
-  const meta = item.kind === 'result' ? (when ? `${when} 입력` : '') : requestText(item.from ?? 'none', when);
+  const meta = item.kind === 'result' ? (when ? `입력 ${when}` : '') : requestText(item.from ?? 'none', when);
   return h(
     'li',
     { class: 'adm-card adm-q-card', 'data-queue-item': `${item.kind}-${item.id}`, 'data-kind': item.kind },

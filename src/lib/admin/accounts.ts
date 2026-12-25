@@ -139,7 +139,7 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function preApproveProblems(v: { email: string; name: string; role: string; center_id: string }): ['email' | 'name' | 'center', string][] {
   const out: ['email' | 'name' | 'center', string][] = [];
   if (!EMAIL_RE.test(v.email.trim())) out.push(['email', 'Google 계정 이메일 주소를 확인하세요.']);
-  if (!v.name.trim()) out.push(['name', '이름을 입력하세요.']);
+  if (!v.name.trim()) out.push(['name', '이름을 적으세요.']);
   if (v.role !== 'owner' && !v.center_id) out.push(['center', '소속 센터를 고르세요.']);
   return out;
 }
@@ -177,10 +177,10 @@ async function messageOf(error: unknown): Promise<string> {
     } catch {
       // JSON 이 아닌 응답이면 아래 기본 문구를 쓴다.
     }
-    if (context.status === 404) return '관리자 계정 함수가 아직 배포되지 않았습니다(invite-admin).';
+    if (context.status === 404) return '관리자 계정 기능이 서버에 아직 없습니다. 사이트 관리 담당자에게 알리세요.';
   }
   const msg = (error as { message?: string }).message ?? '';
-  if (/Failed to send|fetch/i.test(msg)) return '관리자 계정 함수에 연결하지 못했습니다. 배포 여부와 인터넷 연결을 확인하세요.';
+  if (/Failed to send|fetch/i.test(msg)) return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.';
   return msg ? plainServerText(msg) : '요청을 처리하지 못했습니다.';
 }
 

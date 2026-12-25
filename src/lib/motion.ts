@@ -444,6 +444,17 @@ function armScroll() {
   if (window.scrollY > 0) start();
 }
 
+// ── 자판 초점 ───────────────────────────────────────────────────
+
+/**
+ * 옆으로 넘기는 줄(카드 줄 · 거르기 알약 · 센터 메뉴 띠): Tab 으로 간 칸이 일부만 보이면 다 보이게 넘긴다 — 브라우저는 일부라도 보이는 칸을 넘기지 않는다
+ * (접근성 걷기 2026-12-25, ui-a11y). 모션은 아니지만 두 틀이 늘 받는 파일이 이것뿐이라 여기 둔다(따로 두면 모든 화면의 첫 화면 JS 가 0.25KB 늘었다 — PR 382 채점 2).
+ */
+document.addEventListener('focusin', ({ target }) => {
+  const el = target as HTMLElement;
+  if (el.closest('li') && el.matches(':focus-visible')) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+});
+
 // ── 시작 ───────────────────────────────────────────────────────
 
 if (!reduceQuery.matches) {

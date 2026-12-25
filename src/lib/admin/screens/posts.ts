@@ -495,7 +495,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     clear(body);
     if (error || !data) {
       body.append(
-        notice(error ? `글을 불러오지 못했습니다. ${loadErrorText(error)}` : '글을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.', 'error'),
+        notice(error ? `글을 불러오지 못했습니다. ${loadErrorText(error)}` : '글을 찾을 수 없습니다. 지워졌거나 권한이 없습니다.', 'error'),
         h('a', { class: 'adm-btn', href: '#' }, '목록으로'),
       );
       return;
@@ -1394,7 +1394,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       // 칸 오류는 한 번에 모두(칸마다 아래 글, 첫 칸으로 초점 — 총괄 결정 2026-12-15)
       const needs = needsConsent(category?.value);
       const bad: [HTMLElement | null, string][] = [];
-      if (!t) bad.push([title, '제목을 입력하세요.']);
+      if (!t) bad.push([title, '제목을 적으세요.']);
       // 센터 관리자는 통합(센터 없음) 글을 쓰지 않는다 — 여러 센터를 맡았으면 저장 전에 고르게(DB 도 막음)
       if (!scopeAllowed(type, center) || (!ctx.isOwner && type !== 'admission' && !center)) bad.push([centerSelect, '센터를 고르세요.']);
       if (category && !category.value) bad.push([category, '분류를 고르세요.']);
@@ -1564,7 +1564,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       }
       if (!req) return asking ? h('div', { class: 'adm-return-box', role: 'note', 'data-edit-box': 'none' }, h('p', {}, EDIT_TEXT.managerNote)) : null;
       const returned = req.status === 'returned';
-      const when = req.requested_at ? `${formatDateTime(req.requested_at)} 보냄` : '';
+      const when = req.requested_at ? `요청 ${formatDateTime(req.requested_at)}` : '';
       return h(
         'div',
         { class: 'adm-return-box', role: 'note', 'data-edit-box': req.status },
