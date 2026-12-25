@@ -51,9 +51,12 @@ export async function adminDayScenarios({ scenario, newPage, ref, base }) {
     /** 미리보기 서버까지 다녀온 파일(메모리에서 답한 것은 서버 주소가 없다) */
     const far = [];
     const got = [];
-    page.on('response', (r) => { if (r.url().startsWith(base)) got.push(r.serverAddr().then((a) => (a ? far.push(new URL(r.url()).pathname) : null))); });
+    const count = (r) => { if (r.url().startsWith(base)) got.push(r.serverAddr().then((a) => (a ? far.push(new URL(r.url()).pathname) : null))); };
+    page.on('response', count);
     await page.goto(`${base}/admin/write/?id=11`);
     await page.locator('[data-photos]').waitFor();
+    // 듣기를 멈춘 뒤 센다: 늦게 온 응답의 주소를 묻는 사이 쪽을 닫으면 받는 곳 없는 오류로 시험 전체가 멈춘다(PR 400 의 GitHub 검사)
+    page.off('response', count);
     await Promise.all(got);
     assert.ok(got.length > 10, `화면 파일을 세지 못함(${got.length})`);
     assert.deepEqual(far, [], '화면 파일이 미리보기 서버로 나감');
