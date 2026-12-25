@@ -57,9 +57,10 @@ with bundle(no, name, file, record) as (values
   (25, '사진 가림 PG', 'photo-guard-notice.sql', 'on'),
   (26, 'W-HUB 받기', 'whub-ingest.sql', 'on'),
   (27, '접근 규칙 AG', 'access-guard.sql', 'on'),
-  (28, '교습비 TU', 'center-tuition.sql', 'off'),
-  (29, '자동 마감 기록 AC', 'event-autoclose-log.sql', 'off'),
-  (30, '예약 자동 삭제', 'inquiries-retention.sql', 'never')
+  (28, '교습비 TU', 'center-tuition.sql', 'on'),
+  (29, '교습비 저장 시각 TS', 'center-tuition-seen.sql', 'off'),
+  (30, '자동 마감 기록 AC', 'event-autoclose-log.sql', 'off'),
+  (31, '예약 자동 삭제', 'inquiries-retention.sql', 'never')
 ),
 -- 표식: 묶음 번호 · 갈래 · 이름 · 모양(글의 md5 앞 12자, null = 이 묶음이 지운 것) · 뒤 묶음도 똑같이 만드는 것인가(1 이면 있어도 이 묶음이 들어갔다는 증거로 세지 않는다)
 mark(no, kind, name, h, shared) as (values
@@ -967,14 +968,18 @@ mark(no, kind, name, h, shared) as (values
   (28,'함수','audit_center_tuition()','469096007ebc',0),
   (28,'함수','center_tuition_guard()','be083088b85e',0),
   (28,'함수','center_tuition_private(text)','cd6a5b0d8e68',0),
-  (29,'트리거','events.audit_event_autoclose','9cc4649bd70e',0),
-  (29,'함수 권한','audit_by_admin()','a245e6fedccb',0),
-  (29,'함수 권한','audit_event_autoclose()','a245e6fedccb',0),
-  (29,'함수','audit_by_admin()','e27227cb6854',0),
-  (29,'함수','audit_event_autoclose()','ff0c50eeaf03',0),
-  (30,'함수 권한','inquiries_purge_expired()','a245e6fedccb',0),
-  (30,'함수','inquiries_purge_expired()','19ae79479c3e',0),
-  (30,'확장','pg_cron','any',0)
+  (29,'트리거','center_tuition.center_tuition_a_seen','b9e06e4b7a36',0),
+  (29,'트리거','center_tuition.center_tuition_b_need','2c5d9fffc4ef',0),
+  (29,'함수 권한','center_tuition_seen()','a245e6fedccb',0),
+  (29,'함수','center_tuition_seen()','89fd14511e95',0),
+  (30,'트리거','events.audit_event_autoclose','9cc4649bd70e',0),
+  (30,'함수 권한','audit_by_admin()','a245e6fedccb',0),
+  (30,'함수 권한','audit_event_autoclose()','a245e6fedccb',0),
+  (30,'함수','audit_by_admin()','e27227cb6854',0),
+  (30,'함수','audit_event_autoclose()','ff0c50eeaf03',0),
+  (31,'함수 권한','inquiries_purge_expired()','a245e6fedccb',0),
+  (31,'함수','inquiries_purge_expired()','19ae79479c3e',0),
+  (31,'확장','pg_cron','any',0)
 ),
 -- 저장소의 정책 조건 글(자세히에서 견주어 보라고)
 policy_text(no, name, want) as (values

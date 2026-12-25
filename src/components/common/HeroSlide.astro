@@ -102,9 +102,10 @@ const Title = href ? 'a' : Fragment;
   </div>
   <div class="hs__media" data-hc-media>
     {
-      cover ? (
+      cover && (
         <img
           class="fill-img"
+          data-slot="cover"
           src={cover}
           srcset={coverSet ?? undefined}
           sizes={coverSet ? SIZES : undefined}
@@ -115,13 +116,13 @@ const Title = href ? 'a' : Fragment;
           decoding="async"
           fetchpriority="low"
         />
-      ) : (
-        <picture class="fill-img">
-          <source type="image/avif" srcset={pic.avif} sizes={SIZES} />
-          <img src={pic.src} srcset={pic.webp} sizes={SIZES} width={pic.width} height={pic.height} alt={imageAlt(image)} loading="lazy" decoding="async" fetchpriority="low" />
-        </picture>
       )
     }
+    {/* 대표 이미지가 있으면 정물은 감춰 둔다(받지 않음) — 그 이미지가 지워졌을 때 layouts/Base.astro 가 대신 보인다 */}
+    <picture class="fill-img" data-slot="fallback" hidden={Boolean(cover)}>
+      <source type="image/avif" srcset={pic.avif} sizes={SIZES} />
+      <img src={pic.src} srcset={pic.webp} sizes={SIZES} width={pic.width} height={pic.height} alt={imageAlt(image)} loading="lazy" decoding="async" fetchpriority="low" />
+    </picture>
   </div>
 </div>
 

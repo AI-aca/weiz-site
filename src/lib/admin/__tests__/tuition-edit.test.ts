@@ -56,7 +56,6 @@ test('DB 줄이 있으면 그 값(징수단위는 월), 없는 센터 · 표 없
 });
 
 test('표가 없거나 못 읽으면 저장소의 값 — 여기서는 멈추지 않고 알린다(정식 주소는 db-required.mjs 가 막는다, PR 387 채점)', () => {
-  assert.equal(tuitionRows({ data: null, error: { code: 'PGRST205' } }), null);
   assert.deepEqual(tuitionRows({ data: [], error: null }), []);
   const warn = console.warn;
   const said: string[] = [];

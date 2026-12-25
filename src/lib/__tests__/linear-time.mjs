@@ -204,20 +204,29 @@ export function cpuGrowth(fn, make, { n, budget, maxRatio = 8, ceilingMs = 2000,
 /**
  * run 의 계산 시간이 글자 훑기의 budget 배 안인지 본다. 벽시계를 쓰지 않으므로 CPU 가 꽉 차 차례를 기다려도 값이 거의 그대로다
  * (압축 풀기가 섞인 레코드 홍수는 벽시계 비가 8 → 21 까지 튀었다 — PR 362 재채점).
+ * - ruler: 글자 훑기 대신 쓸 자. 잴 일이 메모리를 많이 만들면 자도 같은 종류의 일이어야 한다 — 글자 훑기는 셈만 해서, 실행기가 그 되풀이를 더 잘 최적화한
+ *   때만 3배 빨라진다(이 PC 부하에서 10ms → 3ms). 그 탓에 레코드 홍수가 GitHub 에서 42 ~ 102배로 흔들렸다(PR 392, 2026-12-25).
+ * - quarter: 같은 일을 1/4 만큼만 하는 것. 주면 run 이 quarter 의 8배 안인지도 본다(선형 ≈4 · 제곱 ≈16) — 기계 빠르기와 상관없는 판정이다.
  * @param {() => unknown} run
- * @param {{ budget: number, rounds?: number, minMs?: number }} opts
+ * @param {{ budget: number, ruler?: () => unknown, quarter?: () => unknown, rounds?: number, minMs?: number }} opts
  */
-export async function cpuCost(run, { budget, rounds = 3, minMs = 160 }) {
+export async function cpuCost(run, { budget, ruler, quarter, rounds = 3, minMs = 160 }) {
+  const unit = ruler ?? (() => scan(RULER));
   await run();
-  scan(RULER);
+  await quarter?.();
+  await unit();
   let ref = Infinity;
   let used = Infinity;
-  let last = { ok: false, cost: Infinity, why: '' };
+  let part = Infinity;
+  let last = { ok: false, cost: Infinity, ratio: 0, why: '' };
   for (let i = 0; i < rounds; i++) {
-    ref = Math.min(ref, await cpuOnce(() => scan(RULER), minMs));
+    ref = Math.min(ref, await cpuOnce(unit, minMs));
     used = Math.min(used, await cpuOnce(run, minMs));
+    if (quarter) part = Math.min(part, await cpuOnce(quarter, minMs));
     const cost = used / ref;
-    last = { ok: cost < budget, cost, why: `계산 ${used.toFixed(1)}ms · 글자 훑기의 ${cost.toFixed(1)}배(기준 ${budget} 미만)` };
+    const ratio = quarter ? used / part : 0;
+    const why = `계산 ${used.toFixed(1)}ms · ${ruler ? '견줄 일' : '글자 훑기'}의 ${cost.toFixed(1)}배(기준 ${budget} 미만)${quarter ? ` · 1/4 의 ${ratio.toFixed(2)}배(기준 8 미만, 선형 ≈4 · 제곱 ≈16)` : ''}`;
+    last = { ok: cost < budget && ratio < 8, cost, ratio, why };
     if (last.ok) return last;
   }
   return last;

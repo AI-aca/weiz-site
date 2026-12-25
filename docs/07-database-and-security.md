@@ -729,6 +729,14 @@ npx --no-install supabase functions deploy ai-write --remote=<ref> --use-api --y
 - 적용 뒤 서버 함수 `invite-admin` · `whub-ingest` 를 다시 설치했다(활동 로그를 적는 판). **`rebuild-site` 는 아직 설치하지 않았다** — 정식 공개 때(docs/17 3절). 그 전에는 `site.rebuild` 기록이 생기지 않는다.
 - 화면: `/admin/logs/`(docs/08 "활동 로그").
 
+### 방문자 신청으로 정원이 차서 자동 마감된 기록 — 묶음 AC · **운영 DB 미적용(아직 안 넣음, 준비만)**
+
+파일: `supabase/event-autoclose-log.sql` · 되돌림 `event-autoclose-log-revert.sql` · 시험 `supabase/tests/event-autoclose-log-pglite.test.mjs`. 전제: 묶음 AL · SX.
+
+- 까닭: `audit_row_change` 는 로그인한 관리자가 바꾼 것만 적는다. 방문자가 마지막 자리를 채워 일정이 저절로 닫힌 것은 활동 로그에 남지 않는다.
+- 넣으면: 그때 `event.autoclose` 한 줄을 남긴다(누가 = 시스템, 일정 제목 · 센터 · 시각만. 신청한 사람은 적지 않는다). 관리자가 한 일로 찬 것은 전처럼 한 번만 적는다. 기록에 실패해도 예약은 접수된다.
+- 넣지 않은 DB 에서는 지금 그대로이고 화면 코드도 바뀌지 않는다. 적용 점검(`applied-check.sql`)에는 "자동 마감 기록 AC" 가 `off`(아직 안 넣음)로 들어 있다.
+
 ## 글 조회수(post_views) — 묶음 PV (Item 156, 원장님 승인 2026-12-17) · **운영 DB 2026-12-17 22시대 적용**
 
 관리자만 보는 글 조회수. 방문자 화면에는 조회수를 보이지도 읽지도 않는다(`npm run check` 규칙 `post-views-visitor` 가 방문자 코드의 `post_views` 읽기를 막는다). SQL `supabase/post-views.sql`(schema.sql "묶음 PV" 와 본문이 글자 그대로 같음 — `src/lib/admin/__tests__/post-views-sql.test.mjs`).
@@ -1041,7 +1049,9 @@ PR #256(묶음 SX)과의 차례: 서로 같은 함수를 고치지 않는다(SX 
 
 바꾸지 않는 것: RLS · 표 권한 · `centers.hours` · 묶음 IE `inquiries_entry_stamp`(일요일) · SX · HV · MC 함수. 칸이 없는 DB 에서도 화면(센터 정보 · 방문자 예약 · 관리자 예약)은 지금처럼 움직인다.
 
-## 센터별 교습비 표 — 묶음 TU (총괄 지시 2026-12-25) · **운영 DB 미적용 — 적용은 원장님 승인 뒤 총괄이**
+## 센터별 교습비 표 — 묶음 TU (총괄 지시 2026-12-25) · **운영 DB 2026-12-25 적용**(원장님 승인 뒤 총괄)
+
+적용 뒤 확인(총괄): 줄 수 시흥배곧 8 · 청라 6 · 김포한강 17 · 송도 32, 정책 3, 트리거 2 켜짐.
 
 파일: `supabase/center-tuition.sql` · 되돌림 `center-tuition-revert.sql` · 시험 `supabase/tests/center-tuition-pglite.test.mjs`. 전제: `schema.sql` · `audit-logs.sql`.
 
@@ -1050,8 +1060,15 @@ PR #256(묶음 SX)과의 차례: 서로 같은 함수를 고치지 않는다(SX 
 - 쓰기: 총괄만 넣고 고친다(`is_owner()`). 지우기는 아무도 못 한다. 화면은 읽은 `updated_at` 을 함께 보내고, 지금 것과 다르면 트리거가 거절한다(PT409 — 다른 곳에서 먼저 고침). 적히는 `prev_*` · `updated_at` 은 트리거가 정한다.
 - 트리거: `center_tuition_guard`(표 규칙 · 바로 앞 판) · `audit_center_tuition`(활동 기록).
 - 처음 값은 저장소 `src/data/tuition.json` 의 네 센터 값 그대로다. 송도는 기준일이 비어 있다. 다시 실행해도 관리자가 고친 값은 그대로다.
-- 빌드(`src/lib/tuition-build.ts`): 표가 없거나 줄이 없는 센터는 저장소의 값. 다른 까닭으로 읽지 못하면 알리고 저장소의 값으로 만든다 — 정식 주소에서는 `scripts/build/db-required.mjs` 가 그 빌드를 내보내지 않는다(먼저 올린 사이트가 그대로 남는다).
-- 적용한 뒤에는 DB 값이 기준이다. `src/data/tuition.json` 은 표가 없는 DB 와 DB 없는 빌드에서만 쓰인다.
+- 빌드(`src/lib/tuition-build.ts`): 줄이 없는 센터는 저장소의 값. 표를 읽지 못하면(표가 없다는 답도) 알리고 저장소의 값으로 만든다 — 정식 주소에서는 `scripts/build/db-required.mjs` 가 그 빌드를 내보내지 않는다(먼저 올린 사이트가 그대로 남는다). 넣기 전에 두었던 "표가 없다는 답은 봐준다" 예외는 2026-12-25 에 걷었다.
+- DB 값이 기준이다. `src/data/tuition.json` 은 DB 없는 빌드 · 테스트 주소 빌드 · 줄이 없는 센터에서만 쓰인다.
+
+### 읽은 시각 없이 저장하면 거절 — 묶음 TS · **운영 DB 미적용(아직 안 넣음, 준비만)**
+
+파일: `supabase/center-tuition-seen.sql` · 되돌림 `center-tuition-seen-revert.sql` · 시험은 위와 같은 파일. 전제: 묶음 TU.
+
+- 작은 틈: 총괄이 화면을 거치지 않고 `updated_at` 없이 저장하면 겹쳐 쓰기 확인을 건너뛴다(트리거에는 보내지 않은 것과 같은 값을 보낸 것이 똑같이 보인다). 관리자 화면은 늘 시각을 보낸다.
+- 고치는 규칙: 고치는 문장에 `updated_at` 이 적혀 있을 때만 도는 트리거가 표시를 남기고, 다음 트리거가 표시 없는 고침을 거절한다(PT428). 로그인한 계정만 보고, SQL Editor 는 전과 같다. 화면은 고칠 것이 없다.
 
 ## T4 완료 조건 확인 절차 (실제 프로젝트)
 
