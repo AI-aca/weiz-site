@@ -198,7 +198,6 @@ const galleryHtml = await withCopies(html.gallery);
     cardLabel,
     formatPostDate,
     parsePostNo,
-    postDescription,
     postDocTitle,
     postHref,
     postPath,
@@ -298,7 +297,7 @@ const galleryHtml = await withCopies(html.gallery);
     } catch {
       return done(MSG.error);
     }
-    const { renderPost, templateSummary } = tpl;
+    const { postDescription, renderPost, templateSummary } = tpl;
     const centerName = root.dataset.centerName || (post.center_id && eventNames?.[post.center_id]) || null;
     if (eventNames) {
       const owner = root.querySelector<HTMLAnchorElement>('[data-owner]')!;
@@ -1099,6 +1098,11 @@ const galleryHtml = await withCopies(html.gallery);
     .post-body :global(.post-table tbody th) {
       font-family: 'WEIZ Post Text', var(--f-body);
       font-weight: 500;
+    }
+
+    /* 짧은 숫자 칸은 가운데에서 끊지 않는다(post-body.ts shortCell) */
+    .post-body :global(.post-table [data-short]) {
+      white-space: nowrap;
     }
 
     .post-body :global(.post-table tbody th[data-num]::before),

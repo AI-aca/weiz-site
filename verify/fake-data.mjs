@@ -1069,12 +1069,14 @@ export const FAKE_HIDDEN_CENTERS = (process.env.FAKE_HIDDEN_CENTERS ?? '')
  */
 export const FAKE_COORDS = { songdo: { lat: 37.0, lng: 127.0 }, cheongna: { lat: 37.2, lng: 127.0 }, baegot: { lat: 37.1, lng: 127.0 } };
 
-export const FAKE_CENTERS = fallback.map((c) => ({
+/** FAKE_CENTER_FACTS=1 이면 센터마다 지어낸 주소 · 전화(번호 둘) · 운영시간을 넣는다 — 구조화 자료가 DB 값과 같은지 볼 때만(launch-build.mjs) */
+const facts = (n) =>
+  process.env.FAKE_CENTER_FACTS === '1' ? { address: `[가짜] 가람시 나루로 ${n} ${n}층`, phone: `000-000-100${n} / 100${n + 1}`, hours: 'Mo-Fr 14:00-22:00' } : { address: null, phone: null, hours: null };
+
+export const FAKE_CENTERS = fallback.map((c, i) => ({
   ...c,
-  address: null,
-  phone: null,
+  ...facts(i + 1),
   kakao_url: null,
-  hours: null,
   map_url: null,
   lat: FAKE_COORDS[c.id]?.lat ?? null,
   lng: FAKE_COORDS[c.id]?.lng ?? null,

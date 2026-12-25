@@ -3,7 +3,8 @@ import type { APIRoute } from 'astro';
 import { rssXml } from '../components/seo/rss';
 import { BRAND } from '../lib/site';
 import { centerCountWord, getCenters } from '../lib/centers';
-import { POST_TYPE_LABEL, cardLabel, postDescription, postPath } from '../lib/posts';
+import { POST_TYPE_LABEL, cardLabel, postPath } from '../lib/posts';
+import { postDescription } from '../lib/post-description';
 import { builtPostEvent, getBuiltPosts } from '../lib/posts-build';
 import { templateSummary } from '../lib/post-template';
 

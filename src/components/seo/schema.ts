@@ -129,6 +129,8 @@ export interface EventRow {
   title: string;
   /** timestamptz(ISO 8601 문자열) */
   event_at: string;
+  /** 끝 시각(없을 수 있음) */
+  ends_at?: string | null;
   location: string | null;
   body: string | null;
 }
@@ -166,6 +168,7 @@ export function eventJsonLd(
     '@type': 'Event',
     name: event.title,
     startDate: event.event_at,
+    endDate: event.ends_at ?? null,
     eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
     location: compact({
       '@type': 'Place',
