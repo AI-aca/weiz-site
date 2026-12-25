@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FAKE_TUITION } from '../../verify/fake-data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const DIST = path.join(ROOT, 'dist');
@@ -18,6 +19,8 @@ const DATA = JSON.parse(readFileSync(path.join(ROOT, 'src/data/tuition.json'), '
 const won = (s) => s.replace(/[,원]/g, '').split('~').reduce((a, n) => a + Number(n), 0);
 const sum = (rows) => rows.reduce((a, r) => a + won(r[1]), 0);
 const NO_DIST = existsSync(path.join(DIST, 'index.html')) ? false : 'dist 없음(빌드 뒤에 돈다)';
+/** 가짜 글 빌드(scripts/build-fake.mjs)인가 — 그 빌드는 DB 표 center_tuition 의 줄이 있는 센터만 그 값으로 나온다 */
+const FAKE = !NO_DIST && readFileSync(path.join(DIST, 'songdo/notices/index.html'), 'utf8').includes('[가짜]');
 
 test('교습비 자료: 줄 수 · 금액 합 · 칸 모양', () => {
   assert.deepEqual(Object.keys(DATA), ['songdo', 'cheongna', 'baegot', 'gimpo']);
@@ -48,16 +51,17 @@ test('학원 등록번호 · 교육지원청: 예비 값이 네 센터 모두 �
   const list = Array.isArray(centers) ? centers : centers.centers;
   assert.deepEqual(Object.fromEntries(list.filter((c) => DATA[c.id]).map((c) => [c.id, c.academy_reg_no])), REG);
   if (NO_DIST) return;
-  // 가짜 글 빌드(scripts/build-fake.mjs)의 센터 자료에는 등록번호가 없어 자리표시가 나온다 — 그 빌드에서는 자리표시를 확인한다
-  const fake = readFileSync(path.join(DIST, 'songdo/notices/index.html'), 'utf8').includes('[가짜]');
+  // 가짜 글 빌드의 센터 자료에는 등록번호가 없어 자리표시가 나온다 — 그 빌드에서는 자리표시를 확인한다
   for (const c of list.filter((x) => DATA[x.id])) {
     const main = readFileSync(path.join(DIST, c.id, 'tuition/index.html'), 'utf8').split('<table')[0].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ');
-    assert.ok(main.includes(fake ? `[${c.name} 학원 등록번호 · 관할 교육지원청]` : `${c.corp_name} · ${REG[c.id]}`), `${c.id}: 표 위에 학원 이름 · 등록번호 줄이 없음`);
+    assert.ok(main.includes(FAKE ? `[${c.name} 학원 등록번호 · 관할 교육지원청]` : `${c.corp_name} · ${REG[c.id]}`), `${c.id}: 표 위에 학원 이름 · 등록번호 줄이 없음`);
   }
 });
 
 test('빌드한 교습비 화면: 표가 자료와 줄 · 차례 · 글자까지 같고 기준일은 자료에 있는 것만', { skip: NO_DIST }, () => {
-  for (const [id, t] of Object.entries(DATA)) {
+  for (const [id, repo] of Object.entries(DATA)) {
+    const db = FAKE && FAKE_TUITION.find((r) => r.center_id === id);
+    const t = db ? { asOf: db.as_of, rows: db.rows.map(([c, f]) => [c, f, '월']), count: db.rows.length, sum: sum(db.rows) } : repo;
     const html = readFileSync(path.join(DIST, id, 'tuition/index.html'), 'utf8');
     const text = (s) => s.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
     const rows = [...html.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/)[1].matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => text(c[1])));

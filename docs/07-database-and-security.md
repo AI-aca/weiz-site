@@ -12,6 +12,7 @@ AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 �
 글 조회수(묶음 PV, Item 156, **운영 DB 2026-12-17 22시대 적용** — 원장님 승인, 되돌림 시험 40/40): `supabase/post-views.sql` · 시험 `supabase/tests/post-views-test.sql` · 본문 같음 `src/lib/admin/__tests__/post-views-sql.test.mjs` (아래 "글 조회수(post_views)" 절)
 AI 서버 함수 `ai-write` · `ai-extract` · `ai-image`: **2026-12-17 16:51 운영 프로젝트에 다시 설치**(최신판). AI 스위치는 꺼져 있다(총괄 확인 2026-12-18) — 켜는 값은 각 함수 절, 공개 날 할 일은 docs/17 7-4
 관리자 Google 권한 승인(묶음 GA, Item 149, **운영 DB 적용됨 — 2026-12-17 총괄 읽기 전용 확인**: `admins.is_master` · `is_active`, `admins_master_check`, `admins_guard`, `admin_approvals`, `can_manage` · `is_owner` · 정책 `ai_limits_read` 의 `is_active`. 적용 시각 기록 없음): `supabase/google-auth.sql` · 시험 `supabase/tests/google-auth-test.sql`
+접근 규칙(묶음 AG, **운영 DB 2026-12-25 적용** — 원장님 승인 뒤 총괄. 적용 뒤 읽기 전용 확인: 트리거 `centers_access_guard` · `inquiries_access_guard` 있음, 적용 점검 6/6): `supabase/access-guard.sql` · 되돌림 `supabase/access-guard-revert.sql` · 시험 `supabase/tests/access-matrix-pglite.test.mjs`
 예약 자동 삭제(`supabase/inquiries-retention.sql`): **적용하지 않음(원장님 결정 2026-12-17)** — 아래 보안 체크
 트리거 안내 글의 역할 이름(묶음 RN, Item 131, **운영 DB 적용됨 — 2026-12-18**, 원장님 승인 뒤 총괄 적용): `supabase/role-names.sql` · 되돌림 `supabase/role-names-revert.sql` · 시험 `supabase/tests/role-names-test.sql` · 본문 같음 `supabase/tests/role-names-sql.test.mjs` · PGlite 시험 `supabase/tests/role-names-pglite.test.mjs`. posts_guard · events_guard · results_guard · result_entries_guard 의 raise exception 글자만(원장님만 → 총괄 관리자만, 원장님께 → 총괄 관리자에게, 운영실은 → 센터 관리자는) 바꾸고 동작 · 오류 코드 · search_path · 권한은 그대로. 적용 · 되돌림 전에 함수 넷의 본문 md5 가 알려진 값(저장소 옛 값 · 운영 옛 값 · 새 값)인지 대조하고, 모르는 값이면 아무것도 바꾸지 않고 55000 으로 멈춘다. 운영 옛 값(2026-12-18 총괄 읽기 전용 대조): posts_guard 01cbd6aa… · results_guard 5325eaf3… 는 저장소 옛 본문에서 주석 줄 · 줄 끝 주석 · 빈 줄만 빠진 모양이라 저장소 옛 값과 다르다(실행되는 글은 같다 — 시험 `role-names-sql.test.mjs` 가 주석 · 빈 줄을 뺀 줄 대조, 시험 SQL 80xx 가 이 운영 본문 위에서 적용 · 되돌림 · 멈춤을 확인). events_guard · result_entries_guard 는 저장소 옛 값과 같다. 되돌리면 두 함수는 운영 옛 본문이 아니라 저장소 옛 본문(주석이 붙은 모양, md5 = 저장소 옛 값)이 된다. 화면은 DB 안내 글을 글자로 판별하지 않으므로(코드 42501 로 판별, 한글 글은 그대로 보임) 적용 전 · 뒤 모두 같게 동작한다. 저장소 원본(review-flow.sql · event-notice.sql · result-entries.sql · schema.sql)도 새 역할 이름으로 맞췄다(`role-names-pglite.test.mjs` 가 원본만 적용한 결과와 원본 + role-names.sql 적용 결과의 함수 본문 md5 일치를 확인).
 개발용 샘플: `supabase/seed-sample.sql` (**운영 DB에 넣지 말 것**)
@@ -1039,6 +1040,17 @@ PR #256(묶음 SX)과의 차례: 서로 같은 함수를 고치지 않는다(SX 
 | CD-3 | 트리거 `inquiries_closed_day_guard`(넣기 · 희망 날짜나 센터를 바꾸는 고치기 전, security definer, 실행 권한 회수): 희망 날짜 요일이 그 센터 칸에 있으면 22023 "○○센터은(는) ○요일 정기휴무입니다. 다른 날짜를 골라 주세요." 칸이 null · 날짜 없음 · 일요일은 보지 않는다. 상태 · 메모만 바꾸는 고치기는 보지 않는다 |
 
 바꾸지 않는 것: RLS · 표 권한 · `centers.hours` · 묶음 IE `inquiries_entry_stamp`(일요일) · SX · HV · MC 함수. 칸이 없는 DB 에서도 화면(센터 정보 · 방문자 예약 · 관리자 예약)은 지금처럼 움직인다.
+
+## 센터별 교습비 표 — 묶음 TU (총괄 지시 2026-12-25) · **운영 DB 미적용 — 적용은 원장님 승인 뒤 총괄이**
+
+파일: `supabase/center-tuition.sql` · 되돌림 `center-tuition-revert.sql` · 시험 `supabase/tests/center-tuition-pglite.test.mjs`. 전제: `schema.sql` · `audit-logs.sql`.
+
+- 표 `center_tuition`(센터마다 한 줄): `as_of`(없으면 null) · `rows`(차례대로 [과정 이름, 금액]) · `prev_as_of` · `prev_rows`(바로 앞 판) · `updated_at`.
+- 읽기: 방문자는 보이는 센터의 `center_id` · `as_of` · `rows` 만. 로그인한 관리자는 바로 앞 판까지. 쓰기: 총괄만 넣고 고친다(`is_owner()`). 지우기는 아무도 못 한다. `prev_*` · `updated_at` 은 트리거만 적는다.
+- 트리거: `center_tuition_guard`(표 규칙 · 바로 앞 판) · `audit_center_tuition`(활동 기록).
+- 처음 값은 저장소 `src/data/tuition.json` 의 네 센터 값 그대로다. 송도는 기준일이 비어 있다. 다시 실행해도 관리자가 고친 값은 그대로다.
+- 빌드(`src/lib/tuition-build.ts`): 표가 없거나 줄이 없는 센터는 저장소의 값. 센터 정보는 DB 에서 읽었는데 교습비만 읽지 못하면 옛 금액이 올라가지 않게 빌드를 멈춘다(먼저 올린 사이트가 그대로 남는다).
+- 적용한 뒤에는 DB 값이 기준이다. `src/data/tuition.json` 은 표가 없는 DB 와 DB 없는 빌드에서만 쓰인다.
 
 ## T4 완료 조건 확인 절차 (실제 프로젝트)
 

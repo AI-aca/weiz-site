@@ -1,0 +1,120 @@
+---
+/** 교습비 안내 화면(docs/08, 묶음 TU). 내용은 브라우저에서 로그인 확인 후 그린다. */
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+---
+
+<AdminLayout title="교습비 안내" active="tuition" form />
+
+<script>
+  import { boot } from '../../lib/admin/boot';
+  import { tuitionScreen } from '../../lib/admin/screens/tuition';
+
+  void boot(tuitionScreen);
+</script>
+
+<style is:global>
+  .adm-fee-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0 20px;
+  }
+
+  /* 지금 값 · 방문자 화면이 없는 센터의 미리보기 표 */
+  .adm-fee-table {
+    width: 100%;
+    border-top: 2px solid var(--c-ink);
+    border-collapse: collapse;
+    background: var(--c-surface);
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  .adm-fee-table th,
+  .adm-fee-table td {
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--c-line);
+    font-weight: 400;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .adm-fee-table thead th {
+    background: var(--c-bg-alt);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .adm-fee-table :is(th, td):nth-child(2) {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .adm-fee-table :is(th, td):nth-child(3) {
+    width: 68px;
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  .adm-fee-plain {
+    width: 100%;
+    padding: 16px var(--gutter);
+    overflow-y: auto;
+    background: var(--c-surface);
+  }
+
+  .adm-fee-confirm {
+    padding: 12px var(--gutter);
+    border-top: 1px solid var(--c-line);
+    background: var(--c-surface);
+  }
+
+  /* 고치기: 360 에서 이름 · 금액 한 줄, 그 아래 [위로][아래로][빼기]. 넓은 화면은 모두 한 줄 */
+  .adm-fee-head,
+  .adm-fee-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 156px;
+    gap: 6px 8px;
+    align-items: center;
+  }
+
+  .adm-fee-head {
+    margin: 12px 0 4px;
+    font-size: 13px;
+    color: var(--c-muted);
+  }
+
+  /* 칸 오류 글은 반쪽 칸이 아니라 두 칸 아래 줄 전체로 */
+  .adm-fee-cell {
+    display: contents;
+  }
+
+  .adm-fee-row .adm-field__error {
+    grid-column: 1 / -1;
+    order: 1;
+  }
+
+  .adm-fee-cell .adm-input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .adm-fee-row > .adm-fact-row__tools {
+    grid-column: 1 / -1;
+    order: 2;
+  }
+
+  @media (min-width: 768px) {
+    .adm-fee-head,
+    .adm-fee-row {
+      grid-template-columns: minmax(0, 1fr) 180px 200px;
+    }
+
+    .adm-fee-row > .adm-fact-row__tools {
+      flex-wrap: nowrap;
+      grid-column: auto;
+      order: 0;
+    }
+  }
+</style>

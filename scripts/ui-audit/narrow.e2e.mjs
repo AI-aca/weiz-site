@@ -200,7 +200,7 @@ test('폭 180 · 200 · 320: 네 센터의 예약 화면 · 첫 화면이 긴 �
   assert.deepEqual(found.sort(), []);
 });
 
-test('폭 180 · 200: 센터 첫 화면 소식지 카드의 사진 위에 연 · 월이 남는다', async () => {
+test('폭 180 · 200: 센터 첫 화면 소식지 카드의 사진 위에 제목이 남는다', async () => {
   const lost = [];
   for (const width of [180, 200]) {
     const { page, context } = await openPage(browser, `${base}/songdo/notices/`, { width, reduce: true });
@@ -213,10 +213,11 @@ test('폭 180 · 200: 센터 첫 화면 소식지 카드의 사진 위에 연 ·
       const li = document.querySelector('#notice .crow > li');
       li.innerHTML = html;
       const month = li.querySelector('.pcard__over-title');
+      month.textContent = month.textContent.replace(/^\[가짜\] /, ''); // 관리자 화면이 만드는 소식지 제목 꼴("2027년 5월 소식지")로
       const [a, b, kind] = [month, li.querySelector('.pcard__media'), li.querySelector('.pcard__over-kind')].map((el) => el.getBoundingClientRect());
       return { text: month.textContent, inside: month.checkVisibility() && a.height > 0 && month.scrollHeight <= month.clientHeight + 1 && a.top >= kind.bottom && a.bottom <= b.bottom && a.right <= b.right + 6 };
     }, card);
-    assert.match(got.text, /^\d{4}년 \d{1,2}월$/);
+    assert.match(got.text, /^\d{4}년 \d{1,2}월 소식지$/);
     if (!got.inside) lost.push(`${width}: ${got.text}`);
     await context.close();
   }

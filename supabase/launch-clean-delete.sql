@@ -2,11 +2,13 @@
 -- 공개 직전 샘플 정리 2/2 — 지우기
 --
 -- ** 운영 DB 에서 실행하지 않았다. 원장님이 목록(1/2)을 확인하신 뒤 총괄이 쓴다. 순서는 docs/17 "1-7". **
--- ** 되돌릴 수 없다. 실행 전에 DB 백업(대시보드 → Database → Backups)이 있는지 본다. **
+-- ** 지우는 줄은 같은 거래 안에서 launch_backup.rows 에 먼저 떠 둔다 → 잘못 지웠으면 launch-clean-restore.sql 로 되돌린다. **
+--    launch_backup 은 방문자 · 관리자 화면(Data API)에서 보이지 않는 따로 둔 칸이다. 시험 예약의 이름 · 연락처도 들어가므로 확인이 끝나면 지운다(docs/17 순서표).
+--    사진 파일은 여기 들어가지 않는다 — 보관함에서 지우면 되돌릴 수 없으니 맨 마지막에 지운다.
 --
 -- 지우는 것: 아래 v_list 에 적힌 글 · 일정, v_bookings 에 적힌 예약, 그 글의 조회수 · 수정 요청 · 원본 자료(글과 함께 지워진다).
 -- 그대로 두는 것: 나머지 모두. 합격 실적 · 센터 정보 · 관리자 권한 · 활동 기록 · AI 기록 · 적지 않은 예약 · 적지 않은 글.
---   교습비는 DB 가 아니라 코드(src/lib/tuition.ts)에 있어 닿지 않는다. W-HUB 수신 기록은 줄이 남고 글 번호 칸만 빈다.
+--   교습비(표 center_tuition, 묶음 TU 를 넣은 뒤)에는 닿지 않는다. W-HUB 수신 기록은 줄이 남고 글 번호 칸만 빈다.
 --   활동 기록에는 남지 않는다(SQL Editor 에서 한 일은 적지 않는 규칙). 지우기 결과 표를 따로 보관한다.
 --
 -- 사용법
@@ -96,6 +98,22 @@ begin
       into v_n, v_hash using v_posts, v_events, v_books;
     v_state := v_state || jsonb_build_object(t, jsonb_build_object('all', v_all, 'keep', v_n, 'hash', v_hash::text, 'row', v_row));
   end loop;
+
+  -- 떠 두기(launch-clean-restore.sql 이 읽는다). 연습이면 이것도 함께 되돌려진다
+  create schema if not exists launch_backup;
+  revoke all on schema launch_backup from public, anon, authenticated, service_role;
+  create table if not exists launch_backup.rows (taken_at timestamptz not null, tbl text not null, id text not null, row jsonb not null);
+  revoke all on launch_backup.rows from public, anon, authenticated, service_role;
+  insert into launch_backup.rows
+    select now(), 'events', x.id::text, to_jsonb(x) from public.events x where x.id = any(v_events)
+    union all select now(), 'posts', x.id::text, to_jsonb(x) from public.posts x where x.id = any(v_posts)
+    union all select now(), 'inquiries', x.id::text, to_jsonb(x) from public.inquiries x where x.id = any(v_books)
+    union all select now(), 'post_views', x.post_id::text, to_jsonb(x) from public.post_views x where x.post_id = any(v_posts)
+    union all select now(), 'post_edit_requests', x.post_id::text, to_jsonb(x) from public.post_edit_requests x where x.post_id = any(v_posts)
+    union all select now(), 'post_sources', x.post_id::text, to_jsonb(x) from public.post_sources x where x.post_id = any(v_posts);
+  if to_regclass('public.whub_ingest_logs') is not null then
+    execute 'insert into launch_backup.rows select now(), ''whub_ingest_logs'', x.id::text, jsonb_build_object(''id'', x.id, ''post_id'', x.post_id) from public.whub_ingest_logs x where x.post_id = any($1)' using v_posts;
+  end if;
 
   -- 지우기
   delete from public.inquiries where id = any(v_books);

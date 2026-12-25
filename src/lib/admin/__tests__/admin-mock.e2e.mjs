@@ -30,6 +30,7 @@ import { adminFix2AccountScenarios, adminFix2ClosedScenarios, adminFix2DashScena
 import { adminDayScenarios } from './admin-day.e2e.mjs';
 import { adminFix3Scenarios } from './admin-fix3.e2e.mjs';
 import { dayWalkScenarios } from './day-walk.e2e.mjs';
+import { tuitionScenarios } from './tuition.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
 const PORT = Number(process.env.ADMIN_MOCK_PORT ?? 4405);
@@ -272,7 +273,7 @@ async function main() {
       assert.ok(head.find((l) => l.table === 'inquiries' && l.search.includes('center_id=eq.songdo')), '예약 건수 조회에 송도 필터가 없습니다');
       assert.deepEqual(
         await page.locator('.adm-nav a').allTextContents(),
-        ['대시보드', '예약함', '공지사항', '센터 이야기', '설명회·간담회·행사', '합격 실적', '센터 정보'],
+        ['대시보드', '예약함', '공지사항', '센터 이야기', '설명회·간담회·행사', '합격 실적', '센터 정보', '교습비 안내'],
         '센터 관리자 메뉴',
       );
       assert.equal(await page.locator('[data-admin-scope]').isVisible(), false, '센터 관리자에게 센터 선택이 보입니다');
@@ -585,7 +586,7 @@ async function main() {
       await page.locator('[data-review-count]').waitFor();
       assert.deepEqual(
         (await page.locator('.adm-nav a').allTextContents()).map((t) => t.replace(/\d+건$/, '')),
-        ['대시보드', '확인 대기', '예약함', '공지사항', '센터 이야기', '설명회·간담회·행사', '합격 실적', '입시정보', '센터 정보', '관리자 계정', '활동 로그'],
+        ['대시보드', '확인 대기', '예약함', '공지사항', '센터 이야기', '설명회·간담회·행사', '합격 실적', '입시정보', '센터 정보', '교습비 안내', '관리자 계정', '활동 로그'],
       );
       await page.getByText('아직 공지사항 글이 없습니다.').waitFor();
       const list = log.find((l) => l.method === 'GET' && l.table === 'posts');
@@ -2991,6 +2992,8 @@ async function main() {
     await adminFix2AccountScenarios({ scenario, newPage, ref, base: BASE });
     // 관리자 화면 걷기 12-23 고치면 좋은 것(admin-fix3.e2e.mjs)
     await adminFix3Scenarios({ scenario, newPage, ref, base: BASE });
+    // 교습비 안내(묶음 TU — 보기 · 고치기 · 미리보기 · 되돌리기 · 표 없는 DB, tuition.e2e.mjs)
+    await tuitionScenarios({ scenario, newPage, ref, base: BASE });
     // 관리자 실제 상황 따라가기 12-25(admin-day.e2e.mjs)
     await adminDayScenarios({ scenario, newPage, ref, base: BASE });
     // 하루 따라가기 12-25(day-walk.e2e.mjs)

@@ -11,6 +11,7 @@
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { extractBrackets } from './check/leftovers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -29,16 +30,6 @@ async function walk(dir) {
   return out;
 }
 
-function decode(s) {
-  return s
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&#x27;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&');
-}
-
 /** dist 파일 경로 → 사이트 경로(끝 슬래시 정책: directory 형식) */
 function pagePath(file) {
   const rel = path.relative(DIST, file).split(path.sep).join('/');
@@ -47,22 +38,7 @@ function pagePath(file) {
   return `/${rel}`;
 }
 
-function extract(html) {
-  const cleaned = html.replace(/<script\b[\s\S]*?<\/script>/gi, ' ').replace(/<style\b[\s\S]*?<\/style>/gi, ' ');
-  const texts = [];
-  const attrRe = /\s(?:alt|aria-label|title|placeholder|content)\s*=\s*"([^"]*)"/gi;
-  let m;
-  while ((m = attrRe.exec(cleaned))) texts.push(decode(m[1]));
-  const body = cleaned.replace(/<[^>]*>/g, '\n');
-  texts.push(...decode(body).split('\n'));
-
-  const found = [];
-  for (const t of texts) {
-    const text = t.replace(/\s+/g, ' ');
-    for (const p of text.matchAll(/\[[^[\]]{1,200}\]/g)) if (!FAKE || !TEST_MARKS.has(p[0])) found.push(p[0]);
-  }
-  return found;
-}
+const extract = (html) => extractBrackets(html).filter((s) => !FAKE || !TEST_MARKS.has(s));
 
 try {
   await stat(DIST);

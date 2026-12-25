@@ -76,6 +76,7 @@ export function tables() {
     events: structuredClone(EVENTS),
     result_entries: structuredClone(FAKE_RESULT_ENTRIES),
     result_settings: [],
+    center_tuition: [{ center_id: 'songdo', as_of: '2026-12-01', rows: [['[가짜]초등수학A', '160,000'], ['[가짜]중등과학', '200,000~220,000']], prev_as_of: null, prev_rows: [['[가짜]초등수학A', '150,000']], updated_at: '2026-12-20T01:00:00Z' }],
     post_sources: [],
   };
 }
@@ -164,6 +165,23 @@ export const SCREENS = [
     },
   },
   { key: 'center', name: '센터 정보', path: '/admin/center/', roles: ['manager'], ready: 'form', centers: [CENTER_ROW] },
+  { key: 'tuition', name: '교습비 안내', path: '/admin/tuition/', roles: ['manager', 'owner'], ready: '[data-fee-table]', scope: 'songdo' },
+  {
+    key: 'tuition-edit', name: '교습비 고치기', path: '/admin/tuition/', roles: ['owner'], ready: '[data-fee-table]', scope: 'songdo',
+    open: async (page) => {
+      await page.locator('[data-tuition-edit]').click();
+      await page.locator('[data-tuition-form]').waitFor();
+    },
+  },
+  {
+    key: 'tuition-error', error: 'field', name: '교습비 고치기(칸 오류)', path: '/admin/tuition/', roles: ['owner'], ready: '[data-fee-table]', scope: 'songdo',
+    open: async (page) => {
+      await page.locator('[data-tuition-edit]').click();
+      await page.locator('[data-fee-amount]').first().fill('16만원');
+      await page.locator('[data-tuition-preview]').click();
+      await page.locator('.adm-field__error').first().waitFor();
+    },
+  },
   { key: 'accounts', name: '관리자 계정', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card' },
   // 관리자 화면 맞대 보기(2026-12-25)에서 더한 장면: 활동 로그 · 수정 요청 · 예약 고치기 · 넣기 · 실적 고치기 · 권한 없음 안내
   { key: 'logs', name: '활동 로그', path: '/admin/logs/', roles: ['owner'], ready: '[data-log-list] tbody tr', tables: (t) => (t.audit_logs = AUDIT_LOGS) },
