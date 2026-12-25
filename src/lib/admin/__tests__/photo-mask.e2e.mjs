@@ -101,7 +101,8 @@ export async function waitMask(page) {
 
 /** 지금 열린 가리기 화면에서 확인 칸 → [이 사진 올리기](자동 스티커 확인 물음이면 [그대로 올리기]) → 화면이 닫히거나 다음 장 */
 export async function confirmMask(page) {
-  const before = await page.locator('[data-mask-step]').textContent().catch(() => null);
+  // 한 장이면 "n장 중 n번째"가 없다 — 없는 글자를 30초 기다리지 않게 지금 화면에서 바로 본다
+  const before = await page.evaluate(() => document.querySelector('[data-mask-step]')?.textContent ?? null);
   await page.locator('[data-mask-confirm]').check();
   await page.locator('[data-mask-upload]').click();
   const ask = page.locator('[data-mask-ask]:not([hidden]) [data-mask-ask-yes]');
