@@ -1748,9 +1748,34 @@ function dropInner(hits: PrincipleHit[]): PrincipleHit[] {
   return out;
 }
 
+/**
+ * 숫자 바로 뒤에 붙은 셈말과 초1 ~ 고3 꼴("중3반"은 둘 다). "3월 20일 학부모"의 "월 20일"을 사람 이름으로 묻지 않는 데만 쓴다.
+ * 이 목록을 넓히지 않는다(총괄 결정 2026-12-25 — 중순 · 열흘간 · 호점처럼 숫자에 붙지 않은 말은 그대로 묻는다).
+ */
+const UNIT_RE = /(?<=\d)(?:학년도|학년|주차|개월|만원|교시|[월일시분주명회차반년원호층번])|초[1-6](?!\d)|[중고][1-3](?!\d)/gu;
+/**
+ * 물을 말에서 날짜 · 셈 글자만으로 된 것을 뺀다. 찾기 · 판정이 모두 끝난 뒤에만 부른다 — 글자가 하나라도 그 꼴 밖이면("중1초은"의 초은,
+ * "3반 김 하 늘"의 반김하늘) 고치기 전 그대로 묻는다. 옆 낱말의 판정은 바뀌지 않는다.
+ */
+function dropUnits(t: string, suspects: NameSuspect[]): NameSuspect[] {
+  if (!suspects.length) return suspects;
+  const units = [...t.matchAll(UNIT_RE)].map((m) => [m.index, m.index + m[0].length] as const);
+  let from = 0;
+  return suspects.filter((s) => {
+    while (from < units.length && units[from][1] <= s.index) from += 1;
+    let u = from;
+    for (let i = s.index; i < s.end; i += 1) {
+      while (u < units.length && units[u][1] <= i) u += 1;
+      if (/\p{L}/u.test(t[i]) && !(u < units.length && units[u][0] <= i)) return true;
+    }
+    return false;
+  });
+}
+
 /** 사람 이름 "의심"(사람에게 물을 말). index · end 는 normalizeForCheck 를 거친 글자 기준. ctx.notNames(이름 아님 답)는 빠진다 */
 export function personNameSuspects(text: string, ctx: Pick<AiGuardContext, 'knownNames' | 'suspectNames' | 'notNames'> = {}): NameSuspect[] {
-  return nameHits(normalizeForCheck(text), ctx).suspects;
+  const t = normalizeForCheck(text);
+  return dropUnits(t, nameHits(t, ctx).suspects);
 }
 
 /** 시험용: 낱말이 든 닫힌 목록 이름(없으면 null) · 목록 크기. 화면 · 서버는 쓰지 않는다 */
@@ -1871,7 +1896,7 @@ function principleOne(t: string, ctx: AiGuardContext): { hits: PrincipleHit[]; s
       return true;
     })
     .sort((a, b) => a.index - b.index);
-  return { hits, suspects: names.suspects };
+  return { hits, suspects: dropUnits(t, names.suspects) };
 }
 
 /**
@@ -2468,7 +2493,8 @@ export function maskInput(text: string, ctx: MaskContext = {}): MaskResult {
     suspects.push({ text: b.text, index: sp.start, end: sp.end, why: WHY_SUSPECT.nameI });
   }
   suspects.sort((a, b) => a.index - b.index);
-  return { text: t, masked, names, suspects: ctx.aiText ? suspects.filter((x) => keepAiSuspect(t, x)) : suspects };
+  const left = dropUnits(t, suspects);
+  return { text: t, masked, names, suspects: ctx.aiText ? left.filter((x) => keepAiSuspect(t, x)) : left };
 }
 
 /** AI 글에서도 묻는 이름 꼴: 이름 모양(성 · 이름 글자 + 이름 글자, 성 + 이름 글자 둘, 복성 + 하나 · 둘) 또는 성 + 두 글자(이름 글자 목록 밖 글자도) */
