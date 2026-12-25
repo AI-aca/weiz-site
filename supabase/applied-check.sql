@@ -20,6 +20,13 @@
 --     google-auth.sql → multi-center.sql   (그 사이 더 맡은 센터가 안 보인다)
 --     seats-export.sql → inquiry-admin-edit.sql   ·   edit-requests.sql → photo-guard-notice.sql   ·   event-notice-update.sql → events-target.sql
 --   posts.sql 은 다시 돌리지 않는다(방문자가 글 표의 모든 칸을 읽게 된다 — 이 점검에서는 확인 흐름의 "표 권한 posts"로 나온다).
+--     이미 다시 돌렸다면 아래 한 거래를 곧바로 넣는다(review-flow.sql 묶음 C 와 같은 두 문장 — review-flow.sql 은 통째로 다시 돌릴 수 없다). 달라지는 것은 이 권한 하나뿐이고 글 자료는 그대로다.
+--     revoke 만 넣으면 칸 권한까지 함께 지워져 방문자 화면에 글이 안 나오므로 두 문장을 반드시 같이 넣는다. 넣은 뒤 이 점검을 다시 돌려 "기록과 모두 같음"을 본다.
+--       begin;
+--       revoke select on public.posts from anon;
+--       grant select (id, type, center_id, category, title, summary, body, cover_url, images, attachments, pinned, status, published_at,
+--         updated_at, created_at, template, template_data, event_id, newsletter_month) on public.posts to anon;
+--       commit;
 -- 시험: node --test supabase/tests/applied-check-pglite.test.mjs
 -- =====================================================================
 with bundle(no, name, file, record) as (values

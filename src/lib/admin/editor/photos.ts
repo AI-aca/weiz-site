@@ -23,7 +23,7 @@ import { AI_PHOTO_MAX_BYTES, fitBytes, isImageFile, makeThumb, resizeImage, uplo
 import { NONE_BADGE, TEXT_PIC_TEXT, WHUB_BADGE, badgeText, photoCheck, type MaskRecord, type PhotoCheck } from './mask/record';
 import type { DetectFaces } from './mask/tool';
 import { swapRefs } from './format';
-import { createPhotoUndo, placeOf, restoreBody, syncOrder, type PhotoUndo } from './photo-undo';
+import { createPhotoUndo, goneNames, placeOf, restoreBody, syncOrder, type PhotoUndo } from './photo-undo';
 import { swapCover, swapImage } from './photo-swap';
 
 export interface PhotoItem {
@@ -422,6 +422,7 @@ export function photoManager(o: PhotosOptions): Photos {
 
   function drawRemoved(): void {
     removedBox.hidden = undo.gone.length === 0;
+    const names = goneNames(undo, ready().map((it) => it.key));
     removedBox.replaceChildren(
       ...undo.gone.map((g, i) => {
         const id = uid('removed');
@@ -430,8 +431,8 @@ export function photoManager(o: PhotosOptions): Photos {
           'div',
           { class: 'adm-undo__row', 'data-photo-gone': g.key },
           h('img', { class: 'adm-thumb adm-thumb--small', src: thumb, alt: '', width: 48, height: 36 }),
-          h('p', { class: 'adm-undo__text', id, 'data-photo-removed-text': '' }, `${g.n}번 사진을 뺐습니다.`),
-          h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'aria-label': undo.gone.length > 1 ? `${i + 1}번째로 뺀 사진 되돌리기` : '되돌리기', 'aria-describedby': id, 'data-photo-undo': '', onclick: () => restore(g.key) }, '되돌리기'),
+          h('p', { class: 'adm-undo__text', id, 'data-photo-removed-text': '' }, `${names[i].name}을 뺐습니다.${names[i].alt ? ` (${names[i].alt})` : ''}`),
+          h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'aria-label': undo.gone.length > 1 ? `${names[i].name} 되돌리기` : '되돌리기', 'aria-describedby': id, 'data-photo-undo': '', onclick: () => restore(g.key) }, '되돌리기'),
         );
       }),
       ...(undo.gone.length ? [h('p', { class: 'adm-help', 'data-photo-removed-help': '' }, '글을 저장하거나 이 화면을 떠나면 되돌릴 수 없습니다.')] : []),
@@ -453,7 +454,7 @@ export function photoManager(o: PhotosOptions): Photos {
       if (item.local) URL.revokeObjectURL(item.local);
       return;
     }
-    undo.gone.push({ key: item.key, item, url: item.url!, n, cover, before, after: o.body?.get() ?? '', urlsBefore, urlsAfter: readyUrls() });
+    undo.gone.push({ key: item.key, item, url: item.url!, cover, before, after: o.body?.get() ?? '', urlsBefore, urlsAfter: readyUrls() });
     drawRemoved();
     removedBox.querySelector<HTMLElement>(`[data-photo-gone="${item.key}"] [data-photo-undo]`)?.focus();
   }

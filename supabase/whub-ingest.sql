@@ -28,8 +28,8 @@
 --   guard_summary    안전장치 경고 요약(수 · 규칙 이름만. 글자 원문 · 개인정보 없음, 8KB 까지)
 --   http_status      돌려준 HTTP 상태 · error_code 실패 코드(60자까지)
 --
--- 유형 C(exam_honors_list) 추가(2026-12-14): 위 kind 제약에 값 하나만 더했다. 이 파일은 아직 운영 DB 에 적용하지 않은 상태로 고쳤다.
---   만약 그 전에 옛 제약(exam_analysis · exam_honors 둘)으로 이미 적용했다면, 유형 C 요청은 기록 선점에서 23514 로 막혀 500 log_failed 가 된다.
+-- 유형 C(exam_honors_list) 추가(2026-12-14): 위 kind 제약에 값 하나만 더했다. 운영 DB 에는 이 파일의 지금 모양이 들어가 있다(2026-12-25 운영 읽기 전용 점검으로 확인).
+--   다른 DB(개발용 등)에 옛 제약(exam_analysis · exam_honors 둘)으로 이미 적용했다면, 유형 C 요청은 기록 선점에서 23514 로 막혀 500 log_failed 가 된다.
 --   그때는 원장님 승인 뒤 아래 한 거래만 실행한다(줄을 고치지 않음, 제약만 바꿈):
 --     begin; set local lock_timeout = '5s';
 --     alter table public.whub_ingest_logs drop constraint whub_ingest_logs_kind_chk,
