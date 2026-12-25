@@ -180,10 +180,11 @@ export async function coverPlainScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-write-step="preview"]').waitFor();
     // 글 만들기 3걸음의 칸에도 [목록 카드] — 설명회 안내는 짝 일정의 종류까지
     await drawn(page);
+    assert.equal(await page.locator('[data-preview-view="card"]').count(), 1, '글 만들기 칸에 [목록 카드] 단추가 없음');
     await page.locator('[data-preview-view="card"]').click();
     await drawn(page);
     const card = page.frameLocator('[data-preview-frame]').locator('main .pcard');
-    assert.equal(await card.locator('.pcard__over-title').textContent(), '가짜 시험 겨울 설명회\u00a0고침'.replace('\u00a0', ' '));
+    assert.equal(await card.locator('.pcard__over-title').textContent(), '가짜 시험 겨울 설명회 고침');
     await page.screenshot({ path: path.join(OUT, 'plain-card-write-360.png') });
     await page.getByRole('button', { name: '임시저장' }).first().click();
     await until(page, () => rpcs(log, 'event_notice_update').length > 0);
