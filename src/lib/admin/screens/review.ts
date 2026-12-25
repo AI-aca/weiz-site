@@ -40,14 +40,14 @@ import { headRequest, requesterOf } from '../requester';
 import { REVIEW_TEXT, inputLines, leftGroups, leftLine, leftoverHits, noteKeepText, readAiOutput, runIdsText } from '../ai-sources';
 import { DONE_TEXT, photoReview, photoUnseen, reasonInput as makeReasonInput, sourceCompare } from '../review-ui';
 import { readExtractRecord } from '../editor/source-view';
-import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
+import { statusLanded, updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
 import { needsConsent, toPost, type Post, type PostType } from '../../posts';
 import { TEMPLATES, problemLine, templateBlockText } from '../../post-template';
 import { CONCEPT_GATE_TEXT, maskedPhotos, photoGate, templateGate } from '../template-gate';
 import { revealBox, showFieldErrors } from '../field-error';
 import { eventsConfig, resultsConfig } from './content';
 import { editRequestSection, openEditRequest } from './edit-requests';
-import { PAIR_TEXT, loadEvent, pairErrorText, pairPosts, previewEvent, setPairStatus } from '../event-pair';
+import { PAIR_TEXT, isLostRequest, loadEvent, pairErrorText, pairPosts, previewEvent, setPairStatus } from '../event-pair';
 import { DEADLINE_TEXT } from '../event-deadline';
 import { EVENT_KIND_LABEL, enrolledNoticeText, eventCheckTexts, eventTargetText, isEventKind, normalizeTargetGrades, topicsOf, validateEventRow } from '../post-event-input';
 
@@ -525,6 +525,14 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     if (!showFieldErrors([[focus, message]], { box: errorBox })) revealBox(errorBox);
   };
 
+  // 앞 [공개] · [돌려보내기]의 응답을 받지 못했다(통신 끊김 · 10초 제한) — 서버에서는 됐을 수 있다
+  let lost = false;
+  /** 오류가 났지만 서버에서는 이미 됐는가(응답만 못 받음). 다시 읽어 확인한 것만 참 */
+  const landed = async (err: SaveError, values: Record<string, unknown>): Promise<boolean> => {
+    if (isLostRequest(err)) lost = true;
+    return lost && part === 'post' && (await statusLanded(ctx.supabase, row, values));
+  };
+
   async function act(action: PostAction, nameHit?: CheckHit): Promise<void> {
     errorBox.hidden = true;
     if (action === 'fix-publish') {
@@ -588,7 +596,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     if (event) {
       // 짝: 두 줄을 한 거래로(event_notice_set_status). 한쪽만 바꾸면 DB 가 거절한다.
       const err = await setPairStatus(ctx.supabase, row, event, action === 'return' ? 'return' : 'publish', str(values.return_reason));
-      if (err) return fail(pairErrorText(err, { common: (row.center_id ?? null) === null, isOwner: true }));
+      if (err && !(await landed(err, values))) return fail(pairErrorText(err, { common: (row.center_id ?? null) === null, isOwner: true }));
       toast(DONE_TEXT[action]);
       void refreshNavCount(ctx.supabase);
       location.hash = '';
@@ -596,7 +604,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     }
     if (part === 'post') error = (await updatePostIfSame(ctx.supabase, row, values)).error;
     else error = await updateRowIfSame(ctx.supabase, TABLE[part], row, values);
-    if (error) return fail(errorText(error));
+    if (error && !(await landed(error, values))) return fail(errorText(error));
     toast(DONE_TEXT[action]);
     void refreshNavCount(ctx.supabase);
     location.hash = '';

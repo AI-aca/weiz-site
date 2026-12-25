@@ -1676,6 +1676,41 @@ async function main() {
     });
     const navBadge = (page) => page.locator('[data-review-count]').textContent();
 
+    // 공개 응답을 받지 못함(통신이 10초 넘게 멈춤 — 앱의 10초 제한이 요청을 끊는다): 서버에서는 됐으면 다시 읽어 공개로 끝난다.
+    // 예전에는 "서버에 연결하지 못했습니다"로 남고, 다시 누르면 자기가 한 공개인데 "다른 곳에서 먼저 바뀌었습니다"였다(이 PC 의 멈춤에 "확인 대기 1440px" 장면이 가끔 떨어진 까닭)
+    for (const [name, saved] of [['서버에서는 됨 → 공개로 끝남', true], ['서버에도 닿지 않음 → 오류를 보이고 다시 누르면 공개', false]]) {
+      await scenario(`확인 대기 응답 잃음 360px: ${name}`, async () => {
+        const page = await newPage(360);
+        const t = QUEUE();
+        await mock(page, ref, { admin: OWNER, tables: t, counts: queueCounts(t), filterState: true });
+        let cut = 0;
+        await page.route(api('rest'), async (route) => {
+          const url = new URL(route.request().url());
+          if (route.request().method() !== 'PATCH' || !url.pathname.endsWith('/posts') || cut++) return route.fallback();
+          if (saved) Object.assign(t.posts.find((r) => r.id === 21), { status: 'published', published_at: '2026-12-06T02:00:00Z', updated_at: '2026-12-06T02:00:00Z' });
+          return route.abort('timedout');
+        });
+        await page.goto(`${BASE}/admin/review/#post-21`);
+        await page.getByText('사람 이름으로 보이는 낱말 없음').waitFor();
+        const go = page.getByRole('button', { name: '공개', exact: true });
+        await go.click();
+        const error = page.locator('[data-post-error]:not([hidden])');
+        const done = page.getByText('공개했습니다.', { exact: false });
+        await error.or(done).first().waitFor();
+        if (!saved) {
+          assert.match(await error.textContent(), /서버에 연결하지 못했습니다/);
+          assert.equal(t.posts.find((r) => r.id === 21).status, 'pending');
+          await go.click();
+          await error.or(done).first().waitFor();
+          await done.waitFor();
+        }
+        assert.equal(await error.count(), 0, '공개가 됐는데 오류를 보입니다');
+        assert.match(page.url(), /\/admin\/review\/#?$/, '목록으로 돌아가지 않음');
+        await page.locator('[data-queue-list] [data-queue-item]').first().waitFor();
+        assert.equal(await page.locator('[data-queue-item="notice-21"]').count(), 0, '처리한 글이 목록에 남음');
+      });
+    }
+
     for (const width of [360, 1440]) {
       await scenario(`확인 대기 ${width}px 원장님: 대시보드 건수·오래된 순 3건 → 목록 거르기·센터·정렬 → 글 확인(미리보기) → 공개 뒤 건수 줄어듦`, async () => {
         const page = await newPage(width);
