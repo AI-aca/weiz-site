@@ -204,8 +204,15 @@ test('주석만인지 판정: 글자열 · 템플릿 · 정규식 안의 // 와 
     ['const r = /https?:\\/\\/a/;', 'const r = /https?:\\/\\/b/;'],
     ['const r = /[/]/* 1;', 'const r = /[/]/* 2;'],
     ['a();\nb();', '// a();\nb();'],
+    // 조건 괄호 뒤의 정규식(PR 381 채점) — 조건이 겹 괄호여도
+    ['if (x) /[//]a/.test(y);', 'if (x) /[//]b/.test(y);'],
+    ['while (f(x)) /[//]a/.test(y);', 'while (f(x)) /[//]b/.test(y);'],
+    ['if (x) y(); else /[//]a/.test(y);', 'if (x) y(); else /[//]b/.test(y);'],
   ])
     assert.equal(same(a, b), false, `${a} → ${b}`);
+  // 나눗셈 뒤의 주석은 여전히 주석
+  assert.equal(same('const r = (a + b) / 2; // 옛', 'const r = (a + b) / 2; // 새'), true);
+  assert.equal(same('const r = f(a) / g(b); // 옛', 'const r = f(a) / g(b); // 새'), true);
   assert.equal(same('<a href="//x">가</a>', '<a href="//y">나</a>', 'src/a.astro'), false);
 });
 

@@ -58,6 +58,9 @@ export function maskCode(text, commentsOnly = false) {
   /** 템플릿 글자열 안 ${ … } 깊이 */
   const tpl = [];
   let prev = ''; // 마지막 의미 글자(정규식 / 나눗셈 구분)
+  /** 열린 소괄호마다: if · while · for 의 조건 괄호인가(그 닫는 괄호 뒤의 / 는 나눗셈이 아니라 정규식) */
+  const heads = [];
+  let afterHead = false;
   while (i < text.length) {
     const c = text[i];
     const n = text[i + 1];
@@ -96,7 +99,7 @@ export function maskCode(text, commentsOnly = false) {
       prev = '`';
       continue;
     }
-    if (c === '/' && (prev === '' || /[(,=:[!&|?{};+\-*%<>~^]/.test(prev) || /\b(?:return|typeof|case|of|in)$/.test(text.slice(Math.max(0, i - 8), i).trimEnd()))) {
+    if (c === '/' && (prev === '' || /[(,=:[!&|?{};+\-*%<>~^]/.test(prev) || (prev === ')' && afterHead) || /\b(?:return|typeof|case|of|in|do|else|throw|void|delete|await|yield)$/.test(text.slice(Math.max(0, i - 16), i).trimEnd()))) {
       // 정규식 글자
       let j = i + 1;
       let cls = false;
@@ -116,6 +119,8 @@ export function maskCode(text, commentsOnly = false) {
         continue;
       }
     }
+    if (c === '(') heads.push(/(?:^|[^\w$.])(?:if|while|for(?:\s+await)?|with)$/.test(text.slice(Math.max(0, i - 16), i).trimEnd()));
+    else if (c === ')') afterHead = heads.pop() ?? false;
     if (!/\s/.test(c)) prev = c;
     i += 1;
   }
