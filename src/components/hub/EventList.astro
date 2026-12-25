@@ -359,7 +359,7 @@ const filterCenters = variant === 'page' ? centers : [];
         for (const a of root.querySelectorAll<HTMLElement>('.events__filter [aria-current="true"]')) revealChip(a.closest('ul')!, a);
         const note = root.querySelector<HTMLElement>('[data-center-note]');
         if (note && center) note.textContent = `${names[center]} 일정과 통합 일정을 보여 줍니다.`;
-        noneAtAll(root.querySelector<HTMLElement>('.events__filter')!.hidden);
+        noneAtAll(root.querySelector<HTMLElement>('.events__filter')!.hidden === true);
         // 빌드 때 그린 목록도 조회를 기다리지 않고 곧바로 거른다(다른 센터 카드가 보였다 사라지지 않게)
         const built = holder.querySelector('ul.events__list');
         if (center && built) {
