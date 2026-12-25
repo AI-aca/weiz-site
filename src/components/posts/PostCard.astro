@@ -16,6 +16,7 @@
  * - 설명회·간담회 안내 글(event 를 줌): 카드 아래에 신청 상태 · 마감일, 신청 받는 중이면 [참석 예약](창 안 예약, 묶음 3).
  *   [참석 예약]은 글 링크 밖의 따로 된 링크다(링크 안에 링크를 넣지 않음). 판정 · 글자는 card-event.ts.
  * - 공지사항 · 입시정보: 대표 사진 한가운데에 주제(글 제목), 안내 글은 작은 한 줄까지, 왼쪽 위에 종류를 얹는다(card-over.ts · card-over.css, 원장님 결정 2026-12-24 · 12-25).
+ *   "사진 위에 제목 얹지 않기"를 켠 글은 종류만 남는다(src/lib/cover-plain.ts).
  *   종류 · 주제 · 날짜는 바로 아래 글자와 같은 말이라 화면 읽기에서 뺀다(aria-hidden). 대상은 아래에 없어 읽힌다. 사진 alt 는 그대로 빈 값.
  * - data-kind: 공지사항 종류 고르기(posts.ts noticeKind)가 빌드 때 그린 목록을 거를 때 쓴다.
  */
@@ -157,15 +158,15 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
       }
       {
         overSlot && (over || !post) && (
-          <span class="pcard__over" data-slot="over">
+          <span class="pcard__over" data-slot="over" data-plain={over?.plain ? '' : undefined}>
             <span class="pcard__over-kind" data-slot="over-kind" aria-hidden="true">{over?.kind}</span>
-            <span class="pcard__over-text">
+            {!over?.plain && <span class="pcard__over-text" data-slot="over-text">
               <span class="pcard__over-title" data-slot="over-title" data-db-text aria-hidden="true">{over?.title}</span>
               <span class="pcard__over-line" data-slot="over-line" hidden={Boolean(post) && !over?.grades && !over?.who && !over?.day}>
                 <span class="pcard__over-who" data-slot="over-who" hidden={Boolean(post) && !over?.grades && !over?.who}><span data-slot="over-grades">{over?.grades}</span><span data-slot="over-note" data-db-text>{over?.who}</span></span>
                 <span class="pcard__over-day" data-slot="over-day" aria-hidden="true" hidden={Boolean(post) && !over?.day}>{over?.day}</span>
               </span>
-            </span>
+            </span>}
           </span>
         )
       }

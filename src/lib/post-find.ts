@@ -25,6 +25,8 @@ export type FindEntry = Pick<PostSummary, 'id' | 'type' | 'center_id' | 'categor
   href?: string;
   /** 소식지의 달(카드 사진 위 글자 — 소식지에만) */
   newsletter_month?: string | null;
+  /** 대표 사진 위에 제목을 얹지 않는 글(켠 글에만) */
+  cover_plain?: true;
   /** 센터 이야기 카드 그림 칸(card-table.ts storyFace 결과) */
   face?: StoryFace;
   /** 입시정보 카드 표 미리보기(card-table.ts admissionTable 결과, 없으면 null) */
@@ -60,6 +62,7 @@ export function toFindEntry(p: PostSummary, ev: PostEvent | null): FindEntry {
   if (p.type === 'story') e.face = storyFace(p);
   if (p.type === 'admission') e.table = admissionTable(p);
   if (p.newsletter_month) e.newsletter_month = p.newsletter_month;
+  if (p.cover_plain) e.cover_plain = true;
   if (ev) e.ev = ev;
   if (p.href) e.href = p.href;
   return e;
