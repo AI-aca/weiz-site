@@ -73,6 +73,7 @@
   공개 중인 센터(`getCenters()`)만 받는다 — 감춘 센터 · 없는 이름 · 이상한 글자는 무시.
 - 통합 공지사항(`/notices/…`)도 같은 줄 · 같은 규칙이다(센터 공지 목록에 통합 공지가 함께 있어, 새로 고치면 통합 화면에 남아 돌아갈 길이 없었다 — 방문자 걸음 4차 2026-12-25).
   센터 화면 위 창을 연 채 새로 고치면 창을 연 그 센터 화면으로 돌아가고, 글의 [목록으로]는 그 센터 공지 목록으로 간다.
+  예약 화면(`/reserve/`)도 같다(센터 화면 위 예약 창을 연 채 새로 고친 때).
 - 구현: `src/components/hub/FromCenterBack.astro`(줄 · 첫 그리기 전 동기 스크립트, 밀림 없음) · `from-center.ts`(규칙 · 예약 링크 잇기),
   시험 `src/components/hub/tests/from-center.e2e.mjs` · `from-center.test.ts`.
 

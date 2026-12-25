@@ -1,6 +1,6 @@
 ---
 /**
- * 입시정보 · 통합 공지사항 · 개인정보처리방침 화면 맨 위 "← {센터}로 돌아가기" 줄(원장님 결정 2026-12-18). 누르고 온 자리(보던 구역 · 글)로 돌아간다. 센터에서 들어왔을 때만 보인다 — 고르는 규칙은 from-center.ts.
+ * 입시정보 · 통합 공지사항 · 예약 · 개인정보처리방침 화면 맨 위 "← {센터}로 돌아가기" 줄(원장님 결정 2026-12-18). 누르고 온 자리(보던 구역 · 글)로 돌아간다. 센터에서 들어왔을 때만 보인다 — 고르는 규칙은 from-center.ts.
  * 줄은 처음엔 숨겨 두고, 바로 뒤 스크립트가 첫 그리기 전에(동기) 보이게 한다 — 늦게 나타나 아래를 밀지 않는다(CLS 0).
  * 자바스크립트가 없으면 줄이 없다(통합 화면 그대로).
  * 일정 · 합격 실적은 센터 머리 안의 화면이 따로 있어 이 줄을 쓰지 않는다(원장님 결정 2026-12-24, 구조 점검 5번).
@@ -115,7 +115,8 @@ const tels = centerTelHrefs(centers);
     // 센터 항목 안의 같은 줄(개인정보처리방침 — 그 항목으로 바로 내려가면 맨 위 줄이 안 보인다)도 같은 자리로
     const at = document.querySelector('[data-from-center-link]')?.getAttribute('href');
     for (const a of document.querySelectorAll('[data-from-center-again]')) if (at) a.setAttribute('href', at);
-    callCenterFromBar(Object.prototype.hasOwnProperty.call(tels, center) ? tels[center] : undefined);
+    // 예약 화면은 양식에서 센터를 바꿀 수 있어 하단 바를 한 센터로 고정하지 않는다(센터 목록 그대로)
+    if (location.pathname !== '/reserve/') callCenterFromBar(Object.prototype.hasOwnProperty.call(tels, center) ? tels[center] : undefined);
   }
 </script>
 

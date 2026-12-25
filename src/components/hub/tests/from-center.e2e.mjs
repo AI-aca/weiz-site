@@ -396,13 +396,25 @@ test('센터 공지 목록의 통합 공지: 창 안 예약 주소에 그 센터
     // 앞 화면은 송도 — 새로 고친 화면이 앞 화면이 아니라 창을 연 청라를 따르는지
     await page.goto(`${BASE}/cheongna/notices/`, { referer: `${BASE}/songdo/` });
     const card = page.locator('.pcard__link[href="/notices/203/"]');
+    await card.evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+    assert.ok((await page.evaluate(() => scrollY)) > 100, `${width}: 시험 전제 — 목록을 굴렸다`);
     await card.click();
     await page.locator('dialog.pmodal h1').waitFor();
     await page.locator('dialog.pmodal a[href^="/reserve/?type=test"]').click();
     await page.locator('dialog.pmodal .pmr').waitFor();
     assert.equal(new URL(page.url()).searchParams.get('center'), 'cheongna', `${width}: 창 안 예약 주소의 센터`);
+    // 예약 창을 연 채 새로 고치면 뜨는 예약 화면에도 돌아가기 줄 · 고른 센터
+    await page.reload();
+    await line(page).waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    assert.equal(await line(page).isVisible(), true, `${width} 예약 화면: 돌아가기 줄`);
+    assert.equal(await lineLink(page).getAttribute('href'), '/cheongna/notices/', `${width} 예약 화면: 줄 링크`);
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => scrollY), 0, `${width} 예약 화면: 목록을 굴린 자리가 아니라 맨 위에서 열린다`);
+    assert.equal(await page.evaluate(() => history.scrollRestoration), 'auto');
+    assert.equal(await page.locator('[data-from-center-call]').count(), 0, `${width} 예약 화면: 센터를 바꿀 수 있어 하단 바 전화는 센터 목록 그대로`);
+    await page.screenshot({ path: path.join(SHOTS, `reserve-${width}.png`) });
     await page.goBack();
-    await page.locator('dialog.pmodal h1').waitFor();
+    await line(page).waitFor({ state: 'visible', timeout: 5000 });
     for (const label of ['새로 고침', '두 번째 새로 고침']) {
       await page.reload();
       await line(page).waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
@@ -411,6 +423,8 @@ test('센터 공지 목록의 통합 공지: 창 안 예약 주소에 그 센터
       await page.waitForFunction(() => document.querySelector('.post__back a')?.getAttribute('href') === '/cheongna/notices/', null, { timeout: 5000 }).catch(() => undefined);
       assert.equal(await page.locator('.post__back a').getAttribute('href'), '/cheongna/notices/', `${width} ${label}: [목록으로]`);
       await expectReserveCenter(page, `${width} ${label}`, 'cheongna');
+      await page.waitForTimeout(700);
+      assert.equal(await page.evaluate(() => scrollY), 0, `${width} ${label}: 맨 위에서 열린다`);
     }
     await page.screenshot({ path: path.join(SHOTS, `notice-${width}.png`) });
     await page.locator('.post__back a').click();
