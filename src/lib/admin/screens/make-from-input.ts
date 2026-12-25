@@ -1113,7 +1113,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   /** 읽기 전 되묻기 칸: 종류를 골랐으면 그 틀의 칸, "모름"이면 지금 자료 글에 없는 것만 */
   function beforeFields(): AskField[] {
     const t = st.kindHint && !isGated(st.kindHint) ? (st.kindHint as TemplateCode) : null;
-    return beforeAsks(t, t ? null : readMemo(joinTexts(st.items, st.memo)?.text ?? '', { base: kstDate() }));
+    return beforeAsks(t, t ? null : readMemo(carryTexts(st.items, st.memo), { base: kstDate() }));
   }
 
   function beforeBox(): HTMLElement {
@@ -1451,9 +1451,9 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     root.querySelector('[data-mf-error]')?.before(h('p', { class: 'adm-help', role: 'status', 'data-mf-wait': '' }, MF_TEXT.reading));
   }
 
-  /** 짧은 글자 자료면 한 번만 되묻기를 연다(열었으면 true) */
+  /** 짧은 글자 자료면 한 번만 되묻기를 연다(열었으면 true). 이 기기에서 읽은 PDF 글자에 답이 있으면 묻지 않는다 */
   function openBefore(text: string): boolean {
-    if (st.before !== 'none' || !tooThin(text, { base: kstDate() })) return false;
+    if (st.before !== 'none' || !tooThin(st.items.some((c) => c.kind === 'pdf' && c.text) ? carryTexts(st.items, st.memo) : text, { base: kstDate() })) return false;
     // 종류는 모르지만 날짜 · 시각 · 장소 · 대상이 메모에 다 있으면 물을 것이 없다
     if (!beforeFields().length) return false;
     st.before = 'open';

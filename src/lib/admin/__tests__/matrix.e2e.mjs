@@ -155,6 +155,17 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     assert.doesNotMatch(sent[0].body.text, /얼음이 녹는/, '첫 PDF 를 파일과 글자로 두 번 보냄');
   });
 
+  await scenario('표1225 ④ 360px 첫 PDF 에 날짜 · 시각 · 장소 · 대상이 있으면 둘째가 짧아도 읽기 전에 묻지 않는다', async () => {
+    const page = await newPage(360);
+    const log = await open(page, { from: 'notice' });
+    await put(page, [pdf('안내.pdf', pdfWithText([pdfPage(['[가짜] 겨울 책 읽기 행사 안내', '일시: 2027년 3월 6일 오후 2시', '장소: 가짜 강의실 3층', '대상: 초등 학부모'])])), pdf('붙임.pdf', pdfWithText([pdfPage(['[가짜] 붙임 안내입니다'])]))]);
+    assert.equal(await page.locator('[data-mf-chosen]').count(), 2);
+    await press(page, '[data-mf-read]');
+    await page.locator('[data-mf-before], [data-mf-stage="kind"]').first().waitFor({ timeout: 40_000 });
+    assert.equal(await page.locator('[data-mf-before]').count(), 0, '첫 PDF 에 적힌 것을 다시 물음');
+    assert.equal(calls(log).length, 1);
+  });
+
   await scenario('표1225 ④ 360px 스캔한 둘째 PDF 는 넣지 않고 까닭과 할 일을 말한다', async () => {
     const page = await newPage(360);
     await open(page, { from: 'notice' });
