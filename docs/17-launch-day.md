@@ -13,10 +13,11 @@ SQL 파일은 GitHub 화면의 파일 오른쪽 위 [Copy raw file] 단추로 �
 
 | # | 할 일 | 맞으면 |
 |---|---|---|
-| 1 ★ | 원장님께 받을 것: 도메인 주소(D1) · 개인정보처리방침 시행일 · 접근 규칙 묶음 적용 승인 · 샘플을 지워도 되는지 | 넷 다 답이 있다 |
-| 2 | DB 상태 보기(읽기만): [applied-check.sql](https://github.com/AI-aca/weiz-site/blob/main/supabase/applied-check.sql) 실행 | 첫 줄이 "기록과 모두 같음". ★ 다름이 있으면 멈추고 그 줄부터 본다 |
-| 3 ★ | 접근 규칙 넣기: [access-guard.sql](https://github.com/AI-aca/weiz-site/blob/main/supabase/access-guard.sql) 실행 → 아래 ㉮ 로 확인 | 2줄. 그 뒤 2번을 다시 돌리면 묶음 AG 한 줄만 "★ 다름"으로 나온다(저장소 기록이 아직 "미적용"이라서다 — 4번 PR 에서 함께 고친다) |
-| 4 | 코드 PR 하나: `src/pages/privacy/index.astro` 의 `[시행일 — 확정 필요]` 를 원장님이 정한 날짜로 · 처리 위탁 표에서 쓰지 않는 호스팅 줄 빼기 · 3번 기록: `supabase/tests/applied-check-build.mjs` 의 `access-guard` 줄 `'off'` 를 `'on'` 으로 바꾸고 ㉯(access-guard.sql 머리말도 "운영 DB 적용됨"으로) | 검사 통과 뒤 main 에 합침. **시행일이 비어 있으면 11번 배포가 멈춘다** |
+| 1 ★ | 원장님께 받을 것: 도메인 주소(D1) · 개인정보처리방침 시행일 · 샘플을 지워도 되는지 · 서버 함수를 다시 설치해도 되는지(3번) · AI 를 켤지 끈 채로 둘지(3-1번) | 다섯 다 답이 있다 |
+| 2 | DB 상태 보기(읽기만): [applied-check.sql](https://github.com/AI-aca/weiz-site/blob/main/supabase/applied-check.sql) 실행 | 첫 줄이 "기록과 모두 같음". ★ 다름이 있으면 멈추고 그 줄부터 본다. 접근 규칙(묶음 AG)은 **2026-12-25 에 이미 넣었다** — 표의 "접근 규칙 AG" 줄이 6/6 이면 된다(따로 보려면 ㉮ 가 2줄) |
+| 3 ★ | 서버 함수 다시 설치(원장님 승인 뒤 총괄): `ai-extract` · `ai-write` · `whub-ingest` — main 의 새 판이 운영에는 아직 없다(PR 383). 명령 ㉯ | 명령 셋이 오류 없이 끝나고 ㉯ 의 목록에서 셋의 고친 시각이 방금이다. **설치만으로 AI 가 켜지지 않는다** |
+| 3-1 ★ | AI 스위치: 켤지, 끈 채로 둘지 원장님 답대로. 끈 채로 두어도 ㉴ 로 꺼짐을 확인한다 | 끈 채로: `enabled` 가 `false`(글 · 자료 읽기 · 그림 셋 다 멈춘다). 켤 때: 하루 숫자와 비밀 값까지 7-4 의 3번 줄대로 넣은 뒤 `true` |
+| 4 | 코드 PR 하나: `src/pages/privacy/index.astro` 의 `[시행일 — 확정 필요]` 를 원장님이 정한 날짜로 · 처리 위탁 표에서 쓰지 않는 호스팅 줄 빼기 | 검사 통과 뒤 main 에 합침. **시행일이 비어 있으면 11번 배포가 멈춘다** |
 | 5 | 센터 네 곳의 학원 등록번호가 DB 에 있는지: 테스트 주소의 `/privacy/` 또는 관리자 [센터 정보] | 빈 곳 없음. 비어 있으면 11번 배포가 멈춘다 |
 
 ### 당일
@@ -27,8 +28,8 @@ SQL 파일은 GitHub 화면의 파일 오른쪽 위 [Copy raw file] 단추로 �
 | 7 ★ | 원장님께 목록과 수를 보이고 답 받기. 일정에 묶인 예약이 정말 시험 예약인지 예약함(숨긴 예약까지 켜고)에서 하나씩 본다 | 지울 글 · 일정 · 예약의 번호와 수가 정해졌다 |
 | 8 | 지우기 연습: [launch-clean-delete.sql](https://github.com/AI-aca/weiz-site/blob/main/supabase/launch-clean-delete.sql) 에 값 두 줄과 수 세 개를 넣고 `연습` 그대로 실행 | "연습 끝" 글의 지우기 전 · 후 수가 7번과 같다(오류 꼴로 나오는 것이 정상이다) |
 | 9 | 실제 지우기: 같은 창에서 `연습` 을 `지우기` 로 바꿔 실행 → 결과 표 CSV 보관 | 지운 수가 7번과 같다. **틀렸으면 바로 8절 "잘못 지웠을 때"** |
-| 10 | GitHub 설정: Settings → Pages → Source `GitHub Actions` · Custom domain 입력 · DNS(2-4) → ㉰ 로 변수 넣기 | `gh variable list --repo AI-aca/weiz-site` 에 셋이 보인다 |
-| 11 | 배포: ㉱ | 초록. 빨간색이면 공개되지 않은 것이다 — 아래 "배포가 멈췄을 때" |
+| 10 ★ | 도메인 연결 — **원장님께 "지금 이 주소로 연결합니다"를 확인받고** GitHub 설정: Settings → Pages → Source `GitHub Actions` · Custom domain 입력 · DNS(2-4) → ㉰ 로 변수 넣기 | `gh variable list --repo AI-aca/weiz-site` 에 셋이 보인다 |
+| 11 ★ | 첫 공개(배포) — **여기서 사이트가 처음 공개된다. 원장님의 "지금 공개" 답을 받고** ㉱ | 초록. 빨간색이면 공개되지 않은 것이다 — 아래 "배포가 멈췄을 때" |
 | 12 | 검색 막음 풀림 확인: ㉲ + 7-0 | `Disallow: /admin/` 과 `Sitemap:` 줄이 있고, noindex 가 0 |
 | 13 | 화면 보기: 통합 메인 · 센터 넷 · 공지 · 센터 이야기 · 입시정보 · 합격 실적 · 교습비 · 처리방침 | 샘플 없음, 빈 칸은 "준비 중입니다", 실적 · 센터 정보 · 교습비는 그대로 |
 | 14 | Supabase 설정: Site URL · Redirect URLs · `ADMIN_ALLOWED_ORIGINS`(5절) | 새 주소의 `/admin/login/` 에서 로그인된다(7-3) |
@@ -36,6 +37,7 @@ SQL 파일은 GitHub 화면의 파일 오른쪽 위 [Copy raw file] 단추로 �
 | 16 | 사진 파일 지우기: 6번을 다시 실행해 아직 나오는 경로는 빼고, CSV 의 경로를 Storage → `media` 에서 지운다 | 다시 실행한 목록에 없는 경로만 지웠다 |
 | 17 | 떠 둔 것 지우기(시험 예약의 이름 · 연락처가 들어 있다): ㉳ | 오류 없음 |
 | 18 | Lighthouse(7-1) · 실제 기기(7-2) · 검색 등록(4절) · 자동 반영(3절, 켜기로 했을 때) | 각 절의 통과 조건 |
+| 19 ★ | 저장소를 비공개로 바꾸기(7-4 의 5번 줄 — 먼저 호스팅 요금제를 본다) | 비공개로 바꾼 뒤에도 사이트가 열리고 배포가 된다 |
 
 ### 붙여넣을 명령
 
@@ -44,11 +46,17 @@ SQL 파일은 GitHub 화면의 파일 오른쪽 위 [Copy raw file] 단추로 �
 select tgrelid::regclass, tgname from pg_trigger where tgname in ('centers_access_guard', 'inquiries_access_guard');
 -- ㉳ 떠 둔 것 지우기(15번 답을 받은 뒤에만)
 drop schema launch_backup cascade;
+-- ㉴ AI 스위치 보기(읽기만)
+select enabled from public.ai_limits where id = 1;
+--    켜져 있는데 끄기로 했을 때만: update public.ai_limits set enabled = false where id = 1;
 ```
 
 ```bash
-# ㉯ 점검 SQL 다시 만들기
-node supabase/tests/applied-check-build.mjs --write
+# ㉯ 서버 함수 다시 설치 — 최신 main 을 받은 폴더에서. <ref> 는 Supabase 프로젝트 번호. whub-ingest 만 --no-verify-jwt 를 붙인다(W-HUB 는 로그인 토큰이 없어 함수 안에서 서명을 본다)
+npx --no-install supabase functions deploy ai-extract --remote=<ref> --use-api --yes
+npx --no-install supabase functions deploy ai-write --remote=<ref> --use-api --yes
+npx --no-install supabase functions deploy whub-ingest --no-verify-jwt --remote=<ref> --use-api --yes
+npx --no-install supabase functions list --remote=<ref>
 # ㉰ 저장소 변수 — "여기에-도메인" 만 바꾼다. 아래 두 줄은 값을 물으면 Supabase → Project Settings → API 의 Project URL · anon public 키를 붙여넣는다
 gh variable set PUBLIC_SITE_URL --repo AI-aca/weiz-site --body "https://여기에-도메인"
 gh variable set PUBLIC_SUPABASE_URL --repo AI-aca/weiz-site
@@ -78,7 +86,7 @@ curl -si https://여기에-도메인/ | grep -ci noindex
 | 걸음 | 시간 | 막힌 곳 · 찾은 것 | 전 문서에 있었나 |
 |---|---|---|---|
 | 상태 점검 SQL | 0.2초 | 없음(28묶음 모두 기록과 같음) | **없었음** → 2번 |
-| 접근 규칙 넣기 · 확인 · 되돌리기 · 다시 넣기 | 0.3초 | 되돌리면 처음 모양과 똑같다. 넣은 뒤 점검 SQL 이 "★ 다름"으로 나온다(기록이 옛것) | **없었음** → 3 · 4번 |
+| 접근 규칙 확인 · 되돌리기 · 다시 넣기 | 3초 | 되돌리면 넣기 전 모양과 똑같다. 다시 넣으면 점검 SQL 이 모두 같음(2026-12-25 운영에 넣은 뒤 기록을 맞춤) | **없었음** → 2번 |
 | 목록 보기 | 0.1초 안 | 머리말 `[샘플]` 이 없는 글 9건 — 화면 글자로는 못 찾고 목록으로만 보인다 | 있음 |
 | 지우기 연습 → 실제 지우기 → 줄 수 | 0.2초 | 글 23→0 · 일정 6→0 · 예약 6→3. 진짜 예약 3 · 실적 6 · 센터 5 그대로 | 있음 |
 | 잘못 지웠을 때 되돌리기 | 0.1초 | **되돌릴 방법이 없었다** → 지우기 파일이 먼저 떠 두고, 되돌리기 파일을 만듦. 지우기 전과 글자까지 같음 | **없었음** → 9번 · 8절 |
@@ -93,7 +101,7 @@ curl -si https://여기에-도메인/ | grep -ci noindex
 | 검색 막힘 · sitemap | 0.1초 안 | 풀림. sitemap 27쪽, 관리자 · 산본 없음 | 있음 |
 | 글 0건 화면 8쪽 × 360 · 1280 | 23초 | 빈 칸은 "준비 중입니다", 오류 · 가로 넘침 없음 | 있음 |
 
-해 보지 못한 것(가짜 환경으로는 볼 수 없음 — 미확인): Pages · DNS · 인증서 발급, 실제 로그인, SQL Editor 화면에서 붙여넣기 · CSV, Storage 화면에서 파일 지우기, 위 `gh` 명령의 실제 실행.
+해 보지 못한 것(가짜 환경으로는 볼 수 없음 — 미확인): 서버 함수 설치(㉯ — 명령의 옵션 이름만 CLI 3.8.0 도움말로 확인), 운영 AI 스위치의 지금 값, Pages · DNS · 인증서 발급, 실제 로그인, SQL Editor 화면에서 붙여넣기 · CSV, Storage 화면에서 파일 지우기, 위 `gh` 명령의 실제 실행.
 
 ## 0. 원장님이 정해야 할 것 (자료가 오기 전에 결정)
 
@@ -364,8 +372,8 @@ curl -si https://여기에-도메인/ | grep -ci noindex
 | # | 할 일 | 지금 상태 | 누가 · 언제 |
 |---|---|---|---|
 | 1 | 운영실 쪽 7일 지난 임시 사진 정리용 DB 함수 `supabase/media-referenced.sql`(묶음 MR) | **적용됨**(총괄 읽기 전용 조회 2026-12-18 00:25, docs/07) — 할 일 없음 | — |
-| 2 | AI 서버 함수 `ai-write` · `ai-extract` · `ai-image` 최신판 설치 | **2026-12-17 16:51 다시 설치됨**. AI 스위치는 꺼져 있다(총괄 확인) — AI 를 쓰지 않으면 할 일 없음 | — |
-| 3 | AI 기능을 켤 때(원장님 결정 뒤에만): 비밀 값 `AI_WRITE_MODE` · `AI_EXTRACT_MODE` · `AI_EXTRACT_FILES` · `AI_IMAGE_MODE` · (자료 받기) `WHUB_INGEST_MODE`, DB `ai_limits.enabled` 와 목적별 하루 숫자 | 꺼짐 | 원장님 승인 뒤 Supabase 프로젝트 관리자. 켜는 값 · 끄는 법은 docs/07 각 함수 절 |
+| 2 | 서버 함수 최신판 설치 | `ai-write` · `ai-extract` · `ai-image` 는 2026-12-17 16:51 에 설치한 기록이 마지막이다. 그 뒤 코드가 바뀌어 **`ai-extract` · `ai-write` · `whub-ingest` 를 다시 설치해야 한다**(PR 383, 2026-12-25). `ai-image` · `invite-admin` 도 2026-12-18~21 에 코드가 바뀌었는데 그 뒤 설치한 기록이 저장소에 없다(미확인) — ㉯ 의 목록에서 고친 시각을 보고 옛것이면 함께 설치한다(둘 다 `--no-verify-jwt` 없이) | **순서표 3번 ★** — 원장님 승인 뒤 총괄 |
+| 3 | (순서표 3-1번 ★) AI 기능을 켤 때(원장님 결정 뒤에만): 비밀 값 `AI_WRITE_MODE` · `AI_EXTRACT_MODE` · `AI_EXTRACT_FILES` · `AI_IMAGE_MODE` · (자료 받기) `WHUB_INGEST_MODE`, DB `ai_limits.enabled` 와 목적별 하루 숫자 | 꺼짐(2026-12-18 총괄 확인. 지금 값은 순서표 ㉴ 로 본다) | 원장님 승인 뒤 Supabase 프로젝트 관리자. 켜는 값 · 끄는 법은 docs/07 각 함수 절 |
 | 4 | 비공개 임시저장 시험 글 31건(16~18, 23~50) 정리 | 남아 있음 | 1-8 |
 | 4-1 | 관리자 계정 | 운영 `admins` 1줄(총괄 관리자 1명, 2026-12-18 00:25 총괄 읽기 전용 확인) — 지울 시험용 계정 없음 | 1-8 · 5절 |
 | 5 | GitHub 저장소 비공개(Private) 전환 | 원장님 지시 "완성 뒤 비공개" | 정식 도메인 첫 배포 · 7-0 확인 직후. **먼저 호스팅 요금제를 본다** — GitHub Pages 는 무료 요금제에서 비공개 저장소로 배포할 수 없고(유료 요금제 필요), Cloudflare Pages 는 비공개 저장소도 무료로 배포한다(요금 조건은 전환 날 각 회사 안내로 다시 확인). 비공개로 바꾸면 Actions 무료 시간 한도도 생긴다(3-2) |
