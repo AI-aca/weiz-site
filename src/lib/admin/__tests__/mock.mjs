@@ -71,11 +71,6 @@ async function portIsFree(port) {
   return !answered;
 }
 
-/**
- * dist 를 미리보기 서버로 띄운다. port 를 주지 않으면(0) 빈 포트를 고른다. 돌려주는 child 에 base · port 를 붙인다.
- * 다른 작업공간의 서버가 같은 포트를 쓰고 있으면 그 서버에 붙어 시험하지 않도록, 띄우기 전에 포트가 비었는지 보고(차 있으면 멈춤)
- * 뜬 뒤에도 우리 child 가 살아 있는지 본다(포트를 못 잡고 죽었는데 남의 서버가 답하는 경우를 막음).
- */
 /** startPreview 가 띄운 서버들의 주소(serveDist 가 이 주소의 요청만 메모리에서 답한다) */
 const previews = new Set();
 const DIST = path.join(ROOT, 'dist');
@@ -105,6 +100,11 @@ export async function serveDist(context) {
   });
 }
 
+/**
+ * dist 를 미리보기 서버로 띄운다. port 를 주지 않으면(0) 빈 포트를 고른다. 돌려주는 child 에 base · port 를 붙인다.
+ * 다른 작업공간의 서버가 같은 포트를 쓰고 있으면 그 서버에 붙어 시험하지 않도록, 띄우기 전에 포트가 비었는지 보고(차 있으면 멈춤)
+ * 뜬 뒤에도 우리 child 가 살아 있는지 본다(포트를 못 잡고 죽었는데 남의 서버가 답하는 경우를 막음).
+ */
 export async function startPreview(port = 0) {
   const p = port || (await freePort());
   if (!(await portIsFree(p))) throw new Error(`포트 ${p} 를 다른 서버가 쓰고 있습니다. 다른 포트를 주거나(환경변수) 비워 두세요(빈 포트를 고름).`);

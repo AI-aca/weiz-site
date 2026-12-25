@@ -12,7 +12,7 @@
  */
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { CENTERS, MANAGER, OWNER, ROOT, checkScreen, mock, startPreview, supabaseOrigin } from './mock.mjs';
+import { CENTERS, MANAGER, OWNER, ROOT, checkScreen, mock, supabaseOrigin } from './mock.mjs';
 import { ACCOUNTS, tables as auditTables } from '../../../../scripts/admin-audit/screens.mjs';
 import { FAKE_HOURS_MON_CLOSED } from '../../../../verify/fake-data.mjs';
 
@@ -45,15 +45,18 @@ function bundle() {
 const focusText = (page) => page.evaluate(() => (document.activeElement === document.body ? '(없음)' : (document.activeElement?.textContent ?? '').trim()));
 
 export async function adminDayScenarios({ scenario, newPage, ref, base }) {
-  await scenario('상황1225 ⓪ 시험 도구: 화면 파일을 통신 없이 받음(미리보기 서버가 죽어도 화면이 뜬다 — 이 PC 의 10초 멈춤이 파일마다 겹치지 않게)', async () => {
-    const gone = await startPreview();
-    gone.kill();
-    await new Promise((r) => (gone.exitCode === null && gone.signalCode === null ? gone.once('exit', r) : r()));
+  await scenario('상황1225 ⓪ 시험 도구: 화면 파일을 통신 없이 받음(이 PC 의 10초 멈춤이 파일마다 겹치지 않게)', async () => {
     const page = await newPage(360);
     await mock(page, ref, { admin: MANAGER, tables: bundle() });
-    const opened = await page.goto(`${gone.base}/admin/write/?id=11`).then(() => '열림', (e) => e.message.split('\n')[0]);
-    assert.equal(opened, '열림', '화면 파일이 미리보기 서버로 나감');
+    /** 미리보기 서버까지 다녀온 파일(메모리에서 답한 것은 서버 주소가 없다) */
+    const far = [];
+    const got = [];
+    page.on('response', (r) => { if (r.url().startsWith(base)) got.push(r.serverAddr().then((a) => (a ? far.push(new URL(r.url()).pathname) : null))); });
+    await page.goto(`${base}/admin/write/?id=11`);
     await page.locator('[data-photos]').waitFor();
+    await Promise.all(got);
+    assert.ok(got.length > 10, `화면 파일을 세지 못함(${got.length})`);
+    assert.deepEqual(far, [], '화면 파일이 미리보기 서버로 나감');
     await page.context().close();
   });
 
