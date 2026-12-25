@@ -50,7 +50,7 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
     {/* 글이 있으면 글자 없이(숨은 '준비 중입니다'를 HTML 에 남기지 않음 — posts/empty.ts), 화면에서 0건이 되면 showEmpty 가 넣는다 */}
     <p class="crow-empty admission__empty" data-empty hidden={initial.length > 0}>{initial.length > 0 ? null : POSTS_PREPARING}</p>
   </div>
-  <OverFonts posts={initial} />
+  <OverFonts posts={initial} home />
   <ul class="crow" aria-label="입시정보 최근 글" data-list data-post-modal data-motion="stagger-list" hidden={initial.length === 0}>
     {initial.map((post) => <PostCard post={post} href={postHref(post, builtSet)} sizes={SIZES} />)}
   </ul>
