@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import { DEADLINE_TEXT, readDeadline, withoutDeadline } from '../event-deadline.ts';
 import * as draft from '../editor/draft.ts';
 import { planEventFill } from '../editor/memo-fill.ts';
-import { eventDeadline, eventForm, type MfExtracted } from '../make-from-read.ts';
+import * as mf from '../make-from-read.ts';
+import type { MfExtracted } from '../make-from-read.ts';
 import { readEvent } from '../memo-parse.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
 
@@ -74,6 +75,9 @@ test('메모 채우기: 신청 마감 줄이 있어도 행사 일시를 비우�
   assert.equal(planEventFill({ ...EMPTY_EVENT_FORM, target_grades: [] }, readEvent('1월 20일 10시 30분', { base: BASE }), BASE).marks.has('ev.apply'), false);
 });
 
+// 이름 전체로 불러와, 이 함수가 없던 옛 코드에서도 불러오기 오류가 아니라 아래 단언(빈 마감 칸)으로 떨어지게 한다
+const eventForm = mf.eventForm;
+const eventDeadline: typeof mf.eventDeadline = mf.eventDeadline ?? (() => null);
 const f = (value: string) => ({ value, status: value ? 'sure' : 'empty', quote: value, guess: [], problem: null });
 const made = (omitted: string[]): MfExtracted =>
   ({
@@ -95,6 +99,7 @@ test('자료로 만들기(AI 켜짐): 보낸 글에서, 글자를 못 뽑은 자
 });
 
 test('다시 열 때: 올라가지 못한 사진 수를 알린다(없거나 이상한 값이면 말 없음)', () => {
+  assert.equal(typeof draft.photosLeftNote, 'function', '빠진 사진을 알리는 글이 없음');
   assert.match(draft.photosLeftNote({ photosLeft: 2 }), /사진 가운데 2장은 .*빠졌습니다.*다시 골라/);
   for (const v of [undefined, 0, -1, 1.5]) assert.equal(draft.photosLeftNote({ photosLeft: v }), '');
   assert.equal(draft.photosLeftNote(null), '');
