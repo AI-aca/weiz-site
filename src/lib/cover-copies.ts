@@ -18,7 +18,7 @@ import path from 'node:path';
 import { CELL_SIZES, type BundleCell } from './post-body.ts';
 
 /** 만드는 폭(px). 카드 칸 318~387px × 기기 배율 1~2, 글 화면 대표 이미지 360~960px 를 덮는다 */
-export const COVER_WIDTHS = [320, 480, 640, 960, 1280] as const;
+export const COVER_WIDTHS = [320, 400, 480, 640, 800, 960, 1280] as const;
 /** dist 안 폴더(주소 /_covers/) */
 export const COVER_DIR = '_covers';
 const QUALITY = 80;
@@ -88,6 +88,8 @@ function readRecord(o: CoverCopyOptions, hash: string): HashRecord | null {
   try {
     const r = JSON.parse(readFileSync(recordFile(o, hash), 'utf8')) as HashRecord;
     if (r.hash !== hash || !r.widths?.length) return null;
+    // 만드는 폭(COVER_WIDTHS)이 바뀌었으면 다시 만든다 — 옛 기록을 그대로 쓰면 새 폭이 빌드에 나오지 않는다
+    if (r.widths.join() !== COVER_WIDTHS.filter((w) => w < r.width).join()) return null;
     return r.widths.every((w) => existsSync(path.join(o.cacheDir, copyName(r.hash, w)))) ? r : null;
   } catch {
     return null;
