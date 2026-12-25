@@ -64,7 +64,7 @@ const findId = `plist-find-${scope.type}`;
   data-empty={emptyText}
   data-bare={bare.length ? JSON.stringify(bare) : undefined}
 >
-  {/* 글이 하나도 없는 목록에는 분류 단추도 감춘다 — 눌러도 모두 빈 화면이라(첫날 걷기 2026-12-26). 찾기 칸과 같은 때 보인다 */}
+  {/* 글이 하나도 없는 목록에는 분류 단추도 감춘다 — 눌러도 모두 빈 화면이라(첫날 걷기 2026-12-26). 첫 글이 생기면 다음 빌드부터 보인다 */}
   {
     categories.length > 0 && (
       <nav class="plist__filter" aria-label={`${label} 분류`} data-category-nav hidden={initial.length === 0}>
@@ -377,7 +377,8 @@ const findId = `plist-find-${scope.type}`;
       // 분류 · 종류로 거르지 않은 목록이 0건이면 찾기 칸을 감추고, 글이 있으면 보인다(분류로 걸러 0건이면 그대로 둔다)
       if (reset && !category && !kind) {
         form.hidden = list.children.length === 0;
-        if (categoryNav) categoryNav.hidden = form.hidden;
+        // 글이 막 생겼을 때 단추까지 끼워 넣으면 아래가 더 밀린다(CLS 0.24 → 0.45) — 단추는 다음 빌드부터
+        if (categoryNav && form.hidden) categoryNav.hidden = true;
       }
       if (reset) root.dataset.loaded = 'ok';
     };

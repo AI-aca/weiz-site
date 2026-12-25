@@ -346,10 +346,12 @@ const filterCenters = variant === 'page' ? centers : [];
       /** 고른 센터 일정 + 통합 일정(center_id 없음) */
       const inCenter = (id: string | null) => !center || !id || id === center;
       const emptyText = center ? `'${names[center]}' 일정이 없습니다. 다른 센터나 전체 일정을 확인해 주세요.` : null;
-      /** 어느 센터에도 보일 일정이 없으면(none) 센터 단추와 "○○센터 일정과 통합 일정을 보여 줍니다" 줄을 감춘다 */
+      /** 어느 센터에도 보일 일정이 없으면(none) 센터 단추와 "○○센터 일정과 통합 일정을 보여 줍니다" 줄을 감춘다.
+       *  빌드 때 감춘 단추는 일정이 막 생겨도 다시 보이지 않는다(끼워 넣으면 목록이 밀림 — 다음 빌드부터) */
       const noneAtAll = (none: boolean) => {
-        root.querySelector<HTMLElement>('.events__filter')!.hidden = none;
-        root.querySelector<HTMLElement>('[data-center-note]')!.hidden = none || !center;
+        const nav = root.querySelector<HTMLElement>('.events__filter')!;
+        if (none) nav.hidden = true;
+        root.querySelector<HTMLElement>('[data-center-note]')!.hidden = !center || nav.hidden === true;
       };
       if (isPage) {
         for (const a of root.querySelectorAll<HTMLAnchorElement>('[data-center-filter]')) {
@@ -359,7 +361,7 @@ const filterCenters = variant === 'page' ? centers : [];
         for (const a of root.querySelectorAll<HTMLElement>('.events__filter [aria-current="true"]')) revealChip(a.closest('ul')!, a);
         const note = root.querySelector<HTMLElement>('[data-center-note]');
         if (note && center) note.textContent = `${names[center]} 일정과 통합 일정을 보여 줍니다.`;
-        noneAtAll(root.querySelector<HTMLElement>('.events__filter')!.hidden === true);
+        noneAtAll(false);
         // 빌드 때 그린 목록도 조회를 기다리지 않고 곧바로 거른다(다른 센터 카드가 보였다 사라지지 않게)
         const built = holder.querySelector('ul.events__list');
         if (center && built) {

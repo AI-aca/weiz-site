@@ -296,7 +296,7 @@ test('글 목록 0건("준비 중입니다")이면 찾기 칸을 감추고, 최�
   await settle(b.page);
   await b.page.locator('[data-list] > li').first().waitFor();
   assert.equal(await b.page.locator('[data-find-form]').isVisible(), true, '글이 생겼는데 찾기 칸이 감춰짐');
-  assert.equal(await b.page.locator('.plist__filter').isVisible(), true, '글이 생겼는데 분류 단추가 감춰짐');
+  assert.equal(await b.page.locator('.plist__filter').isVisible(), false, '늦게 온 글과 함께 분류 단추까지 끼워 넣어 화면이 더 밀림(다음 빌드부터 보인다)');
   await b.context.close();
 
   // 주소에 찾는 말이 있으면(공유 주소) 빈 목록이어도 칸이 보인다 — 찾는 말을 고치거나 지울 수 있게
