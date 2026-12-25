@@ -418,8 +418,6 @@ export async function aiOffWalkScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/write/?id=9201`);
       await info(page).waitFor();
       await next(page);
-      await page.locator('[data-write-step="make"]').waitFor();
-      await next(page);
       await page.locator('[data-write-step="preview"]').waitFor();
       await next(page);
       await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();

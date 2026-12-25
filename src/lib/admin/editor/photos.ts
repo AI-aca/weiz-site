@@ -109,6 +109,8 @@ export interface Photos {
    */
   addFiles(files: readonly File[], o: { mask: boolean; kindKnown?: readonly boolean[] }): void;
   busy(): boolean;
+  /** 골랐지만 아직 올라가지 않은 사진 수(가리기 기다림 · 올리는 중 · 실패해 다시 시도할 수 있는 것) — 화면이 닫히면 사라진다 */
+  waiting(): number;
   redraw(): void;
   /** 저장이 끝나 뺀 파일이 지워지기 직전에 부른다: 뺀 사진의 [되돌리기]를 거둔다(지워진 파일을 되살리지 않게) */
   forgetRemoved(): void;
@@ -761,6 +763,7 @@ export function photoManager(o: PhotosOptions): Photos {
       addPicked(files, false, opt.mask, null, opt.kindKnown);
     },
     busy,
+    waiting: () => items.filter((it) => it.status !== 'ready' && Boolean(it.file || it.prepared)).length,
     redraw: draw,
     forgetRemoved,
   };

@@ -67,6 +67,6 @@ test('단추 글자: [센터 정보 저장] · [완전히 지우기](확인 창 
     assert.doesNotMatch(t, /완전 삭제/, t);
   }
   const review = src('screens/review.ts');
-  assert.ok(review.includes('실적은 직접 숨긴 줄도 함께 나옵니다.'));
+  assert.ok(review.includes('실적은 직접 숨긴 것도 함께 나옵니다.'));
   assert.ok(!review.includes('숨기거나 내린'));
 });

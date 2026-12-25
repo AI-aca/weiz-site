@@ -180,7 +180,7 @@ const CONSTRAINT_TEXT: Record<string, string> = {
 export const RESULT_TEXT = {
   missing: '합격 실적을 저장하는 자리가 서버에 아직 없습니다(준비 중). 저장하지 않았습니다.',
   conflict: '다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않았습니다. 다시 열어 확인하세요.',
-  denied: '권한이 없습니다. 센터 관리자는 자기 센터의 숨긴 줄만 넣고 고칠 수 있습니다.',
+  denied: '권한이 없습니다. 센터 관리자는 자기 센터의 숨긴 실적만 넣고 고칠 수 있습니다.',
   network: '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.',
 } as const;
 

@@ -33,9 +33,9 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
   const SCAN = pdf('스캔.pdf', pdfWithPics([{ line: '', jpg }]));
   const TEXT = pdf('수업.pdf', pdfWithText([pdfPage([...LINES, ['주', '내용'], ['1주', '가짜 얼음 놀이']])]));
 
-  async function open(page, { on = true, kind = '', from = 'story' } = {}) {
+  async function open(page, { on = true, kind = '', from = 'story', fn = extractFn(true) } = {}) {
     await fakeFaces(page);
-    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [], post_sources: [], ai_limits: limits(on) }, functions: { 'ai-extract': extractFn(true) }, keepInserts: true });
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [], post_sources: [], ai_limits: limits(on) }, functions: { 'ai-extract': fn }, keepInserts: true });
     await page.goto(`${base}/admin/make-from/?from=${from}`);
     await page.waitForFunction(() => document.querySelector('[data-mf-level="new"]') || document.querySelector('[data-ai-off]'));
     if (kind) await page.locator('[data-mf-hint]').selectOption(kind);
@@ -172,6 +172,27 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     await put(page, [TEXT, SCAN]);
     assert.match(await page.locator('[data-mf-file-error]').innerText(), /글자가 없는 PDF.*캡처해 \[사진\/캡처\]로/);
     assert.equal(await page.locator('[data-mf-chosen]').count(), 1);
+  });
+
+  await scenario('표1225 ⑤ 360px 설명회 × 글자 있는 PDF: AI 가 돌려주지 않는 신청 마감도 PDF 글자에서 칸으로', async () => {
+    const page = await newPage(360);
+    const real = extractFn(true);
+    const fn = async (body) => {
+      const out = await real(body);
+      if (out?.extracted?.facts) out.extracted.facts.event = { ...out.extracted.facts.event, date: { value: '2099-03-06', quote: '2099년 3월 6일', status: 'ok', guess: [], problem: null } };
+      return out;
+    };
+    await open(page, { from: 'events', fn });
+    await put(page, [pdf('안내.pdf', pdfWithText([pdfPage(['[가짜] 예비 중1 설명회 안내', '일시: 2099년 3월 6일 오후 2시', '장소: 가짜 강의실 3층', '대상: 초6 학부모', '신청 마감: 2099년 3월 4일'])]))]);
+    await press(page, '[data-mf-read]');
+    await page.locator('[data-mf-stage="kind"]').waitFor({ timeout: 40_000 });
+    await page.locator('[data-mf-other] summary').click();
+    await page.locator('[data-mf-kind="event_notice"]').click();
+    await page.locator('[data-mf-stage="check"]').waitFor();
+    for (let i = 0; i < 30 && (await page.locator('[data-mf-ok]').count()); i++) await page.locator('[data-mf-ok]').first().click();
+    await page.locator('[data-mf-next]').click();
+    await info(page).waitFor();
+    assert.equal(await page.locator('[data-field="ev_apply"]').inputValue(), '2099-03-04', 'PDF 에 적힌 신청 마감이 칸에 없음');
   });
 
   await scenario('표1225 ⑤ 360px 한글 + PDF 를 읽은 뒤 센터 이모저모로: PDF 내용도 [AI 에게 전할 말]에', async () => {

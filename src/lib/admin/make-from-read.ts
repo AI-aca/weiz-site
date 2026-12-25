@@ -14,6 +14,7 @@ import type { EventKind } from '../post-event.ts';
 import { extractTargetGrades, mentionsEnrolled } from './editor/grade-pick.ts';
 import { scopeAllowed } from '../posts.ts';
 import { euroRo } from '../josa.ts';
+import { readDeadline, type Deadline } from './event-deadline.ts';
 
 // ── 파일 ─────────────────────────────────────────────
 
@@ -990,10 +991,21 @@ export function classRows(x: MfExtracted): ClassRow[] {
     .filter((r) => Object.entries(r).some(([k, v]) => k !== 'desc' && (Array.isArray(v) ? v.length : v)));
 }
 
-/** 설명회 일정 칸(일시는 날짜와 시작 시각이 둘 다 있을 때만 — 지어내지 않는다) */
-export function eventForm(x: MfExtracted, empty: EventForm): EventForm {
+/**
+ * 신청 마감(서버 AI 는 이 값을 돌려주지 않는다 — "글에 넣지 않은 것"에만 남아 방문자가 행사 시작까지 신청할 수 있었다):
+ * 보낸 자료 글에서 이 기기가 읽고, 글자를 못 뽑은 자료(PDF · 사진)는 AI 가 돌려준 글에서 읽는다.
+ */
+export function eventDeadline(x: MfExtracted, sourceText: string, base: string): Deadline | null {
   const e = x.facts.event;
-  if (!e) return { ...empty, target_grades: [...empty.target_grades] };
+  const date = e ? val(e.date) : '';
+  const made = [...x.omitted, ...x.points.map((p) => p.text), ...x.sections.flatMap((s) => s.paragraphs), ...x.tables.flatMap((t) => t.rows.map((r) => r.join(' | ')))].join('\n');
+  return readDeadline(sourceText, base, date) ?? readDeadline(made, base, date);
+}
+
+/** 설명회 일정 칸(일시는 날짜와 시작 시각이 둘 다 있을 때만 — 지어내지 않는다) */
+export function eventForm(x: MfExtracted, empty: EventForm, deadline: Deadline | null = null): EventForm {
+  const e = x.facts.event;
+  if (!e) return { ...empty, apply: deadline?.value || empty.apply, target_grades: [...empty.target_grades] };
   const date = val(e.date);
   const start = val(e.start_time);
   const rawTarget = val(e.target);
@@ -1002,6 +1014,7 @@ export function eventForm(x: MfExtracted, empty: EventForm): EventForm {
     ...empty,
     at: date && start ? `${date}T${start}` : '',
     end: date && start ? val(e.end_time) : '',
+    apply: deadline?.value ?? '',
     location: val(e.place),
     target: split.rest,
     target_grades: split.grades,

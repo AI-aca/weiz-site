@@ -72,11 +72,21 @@ export interface Draft {
    * 이 칸이 생기기 전 보관본 · 그 밖의 글에는 없다.
    */
   misc?: boolean;
+  /**
+   * 보관할 때 골랐지만 아직 올라가지 않은 사진 수(원본은 이 기기에 두지 않으므로 화면을 닫으면 사라진다). 다시 열 때 몇 장을 다시 골라야 하는지 알린다(photosLeftNote).
+   */
+  photosLeft?: number;
   /** 이름으로 정해져 가린 낱말의 맞춰 보기용 값(../name-known.ts nameKey — 이름 글자가 아님). 새로 고침 뒤에도 그 이름을 다시 적으면 막게 둔다 */
   nameKeys?: string[];
 }
 
 const PREFIX = 'weiz.admin.draft';
+
+/** 사진을 고른 채 화면이 닫혔을 때(하루 따라가기 2026-12-25 — 5장을 골라 3장만 올라간 채 말없이 이어졌다). 없으면 '' */
+export function photosLeftNote(d: Pick<Draft, 'photosLeft'> | null): string {
+  const n = d?.photosLeft;
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? `고른 사진 가운데 ${n}장은 올라가기 전에 화면이 닫혀 빠졌습니다. 사진 칸에서 다시 골라 주세요.` : '';
+}
 
 /** 로그아웃 없이 남은 보관본을 두는 날 수(마지막으로 내용을 고쳐 보관한 때부터). 지나면 관리자 화면 · 로그인 화면을 열 때 지운다. */
 export const KEEP_DAYS = 7;

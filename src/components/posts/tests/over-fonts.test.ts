@@ -1,7 +1,7 @@
 /** 사진 위 제목의 드문 글자 글꼴(over-fonts.ts, PR 386 채점) — 넣을 글자 고르기와 10KB 한도. 실행: node --test src/components/posts/tests/over-fonts.test.ts */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OVER_FONT_MAX, overFont, rareGlyphs } from '../over-fonts.ts';
+import { HOME_PACKS, OVER_FONT_MAX, overFont, rareGlyphs } from '../over-fonts.ts';
 
 const chars = (groups: number[][]) => groups.map((g) => String.fromCodePoint(...g));
 
@@ -9,6 +9,13 @@ test('어느 화면이나 받는 조각(k0)의 글자는 넣지 않고, 드문 �
   assert.deepEqual(rareGlyphs(['입시정보 영재학교', '[가 나]']), []);
   assert.deepEqual(chars(rareGlyphs(['입시정보 값', '값 하나씩 최소 입력'])).map((s) => s.length), [1, 1, 4]);
   assert.ok(chars(rareGlyphs(['값 하나씩'])).includes('값'));
+});
+
+test('첫 화면(통합 메인 · 센터)은 사이트 글 조각(s)을 어차피 받으므로 그 글자를 또 넣지 않는다. 드문 한글은 그대로 넣는다(PR 389 채점)', async () => {
+  const title = '안내 글 값';
+  assert.deepEqual(chars(rareGlyphs([title])).sort(), ['값', '글'], '목록 화면은 s 를 받지 않아 넣는다');
+  assert.deepEqual(chars(rareGlyphs([title], HOME_PACKS)), ['값']);
+  assert.equal(await overFont(['안내 글'], async () => 'x', HOME_PACKS), '');
 });
 
 test('한도를 넘으면 글자가 가장 많이 걸린 조각부터 뺀다. 넣을 것이 없으면 빈 글', async () => {

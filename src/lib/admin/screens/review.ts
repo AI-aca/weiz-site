@@ -38,7 +38,7 @@ import {
 import { checkFields } from '../resource';
 import { headRequest, requesterOf } from '../requester';
 import { REVIEW_TEXT, inputLines, leftGroups, leftLine, leftoverHits, noteKeepText, readAiOutput, runIdsText } from '../ai-sources';
-import { DONE_TEXT, PHOTO_REVIEW_TEXT, photoReview, reasonInput as makeReasonInput, sourceCompare } from '../review-ui';
+import { DONE_TEXT, photoReview, photoUnseen, reasonInput as makeReasonInput, sourceCompare } from '../review-ui';
 import { readExtractRecord } from '../editor/source-view';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
 import { needsConsent, toPost, type Post, type PostType } from '../../posts';
@@ -48,6 +48,7 @@ import { revealBox, showFieldErrors } from '../field-error';
 import { eventsConfig, resultsConfig } from './content';
 import { editRequestSection, openEditRequest } from './edit-requests';
 import { PAIR_TEXT, loadEvent, pairErrorText, pairPosts, previewEvent, setPairStatus } from '../event-pair';
+import { DEADLINE_TEXT } from '../event-deadline';
 import { EVENT_KIND_LABEL, enrolledNoticeText, eventCheckTexts, eventTargetText, isEventKind, normalizeTargetGrades, topicsOf, validateEventRow } from '../post-event-input';
 
 type Row = Record<string, unknown> & { id: string | number };
@@ -117,7 +118,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
     h('option', { value: 'new' }, '최근 순'),
   );
   body.append(
-    h('p', { class: 'adm-intro' }, '센터 관리자가 확인을 요청한 글 · 일정, W-HUB(내신 분석 · 내신 우수자 글을 보내는 프로그램)에서 받은 글과 숨긴 실적입니다. 실적은 직접 숨긴 줄도 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
+    h('p', { class: 'adm-intro' }, '센터 관리자가 확인을 요청한 글 · 일정, W-HUB(내신 분석 · 내신 우수자 글을 보내는 프로그램)에서 받은 글과 숨긴 실적입니다. 실적은 직접 숨긴 것도 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
     // 공개 글 수정 요청(묶음 ER): 표가 있을 때만 보인다(적용 전 DB 에서는 칸이 스스로 빠진다)
     editRequestSection(ctx),
     // 목록 화면 차례(총괄 결정 D4): 머리말 → 거르기 줄 → 건수 → 목록(새로 만들기 단추 없음)
@@ -406,7 +407,6 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   const photoView = gateInput && maskedPhotos(gateInput.type, gateInput.template) ? photoReview(gateInput) : null;
   if (photoView) side.append(photoView.el);
   if (conceptBody) side.append(h('p', { class: 'adm-lock-note', role: 'note', 'data-review-concept-body': '' }, `${conceptBody} [${ACTION_LABEL['fix-publish']}]로 고칠 수 있습니다.`));
-  const photoBox = photoView && photoView.confirm ? { confirm: photoView.confirm } : null;
   if (post?.template) {
     side.append(
       h(
@@ -572,9 +572,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
         if (!pg.ok) return fail(`${pg.message} [${ACTION_LABEL['fix-publish']}]로 고칠 수 있습니다.`);
       }
       // "가린 곳 없음" 그림은 한 번 열어 봐야 한다(가린 곳이 있는 그림은 강제하지 않음)
-      const unopened = photoView?.unopened();
-      if (unopened) return fail(unopened.message, unopened.button);
-      if (photoBox && !photoBox.confirm.checked) return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${PHOTO_REVIEW_TEXT.confirm}`, photoBox.confirm);
+      const unseen = photoUnseen(photoView, ACTION_LABEL.publish);
+      if (unseen) return fail(unseen.message, unseen.focus);
       if (part === 'post' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
         return fail(consentNeededText(ACTION_LABEL.publish));
       }
@@ -677,7 +676,7 @@ function eventBox(event: Row, post: Row): HTMLElement {
     ['종류', isEventKind(event.kind) ? EVENT_KIND_LABEL[event.kind] : ''],
     ['일정 제목', str(event.title)],
     ['일시', `${formatEventAt(str(event.event_at))}${end ? ` – ${end}` : ''}`],
-    ['신청 마감', formatEventAt(str(event.apply_until) || str(event.event_at))],
+    ['신청 마감', str(event.apply_until) ? formatEventAt(str(event.apply_until)) : DEADLINE_TEXT.empty(formatEventAt(str(event.event_at)))],
     ['장소', str(event.location)],
     ['대상', target],
     // 재원생 대상 칸이 없는 DB(묶음 ET 적용 전)의 줄이면 "아니요"로도 적지 않는다(고른 값처럼 보이지 않게 — PR #250 재채점 막음 #1)
