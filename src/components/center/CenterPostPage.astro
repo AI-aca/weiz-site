@@ -1,7 +1,7 @@
 ---
 /**
  * 센터 글 페이지: 정적 주소(/{center}/stories/{번호}/ · /{center}/notices/{번호}/)와 대체 주소(…/view/?no=) 공통.
- * 센터 헤더·칩 띠·하단 예약 바가 그대로 보인다(글을 읽고 바로 예약). 메타: '{글 제목} | {센터명}', 설명 = 요약, og:image = 대표 이미지.
+ * 센터 헤더·칩 띠·하단 예약 바가 그대로 보인다(글을 읽고 바로 예약). 메타: '{글 제목} | {센터명}', 설명 = 요약, og:image = 대표 이미지(JPG 판).
  */
 import CenterSubPage from './CenterSubPage.astro';
 import PostArticle from '../posts/PostArticle.astro';
@@ -15,7 +15,7 @@ import { builtIds, builtList, builtPostEvent } from '../../lib/posts-build';
 import type { Scope } from '../../lib/posts-data';
 import { templateSummary } from '../../lib/post-template';
 import { postDescription } from '../../lib/post-description';
-import { builtCoverSize } from '../../lib/cover-copies';
+import { builtShareImage } from '../../lib/cover-copies';
 
 interface Props {
   center: Center;
@@ -41,7 +41,7 @@ const event = post?.template === 'event_notice' && post.event_id ? await builtPo
   fullTitle={post ? postDocTitle(post.title, center.name) : `${label} | ${center.name} | ${BRAND}`}
   description={description}
   chip={type === 'story' ? 'stories' : 'notice'}
-  seo={post ? { type: 'article', image: post.cover_url ?? undefined, imageAlt: post.cover_url ? post.title : undefined, ...(await builtCoverSize(post.cover_url)) } : { index: false }}
+  seo={post ? { type: 'article', ...(await builtShareImage(post.cover_url, post.title)) } : { index: false }}
   event={event}
 >
   {post && <PostJsonLd slot="head" post={{ ...post, description }} center={center} pagePath={postPath(post)} />}

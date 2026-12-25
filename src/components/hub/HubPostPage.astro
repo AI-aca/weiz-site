@@ -1,7 +1,7 @@
 ---
 /**
  * 통합 글 페이지: 입시정보(/admission/{번호}/) · 통합 공지(/notices/{번호}/)와 대체 주소(…/view/?no=) 공통.
- * 메타: '{글 제목} | {브랜드}', 설명 = 요약, og:image = 대표 이미지.
+ * 메타: '{글 제목} | {브랜드}', 설명 = 요약, og:image = 대표 이미지(JPG 판).
  *
  * 입시정보 틀(admission_info) 전용 모양(입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-D, 마크업 src/lib/post-admission.ts · post-template.ts).
  * PostArticle.astro 가 아니라 여기에 두는 까닭: 입시정보 글은 통합 글 페이지(/admission/{번호}/ · /admission/view/)에서만 그려지므로
@@ -21,7 +21,7 @@ import { builtIds, builtList, builtPostEvent } from '../../lib/posts-build';
 import type { Scope } from '../../lib/posts-data';
 import { templateSummary } from '../../lib/post-template';
 import { postDescription } from '../../lib/post-description';
-import { builtCoverSize } from '../../lib/cover-copies';
+import { builtShareImage } from '../../lib/cover-copies';
 
 interface Props {
   type: 'admission' | 'notice';
@@ -42,7 +42,7 @@ const description = post ? postDescription({ ...post, summary: templateSummary(p
 <HubLayout
   title={post ? postDocTitle(post.title, null) : `${label} | ${BRAND}`}
   description={description}
-  seo={post ? { type: 'article', image: post.cover_url ?? undefined, imageAlt: post.cover_url ? post.title : undefined, ...(await builtCoverSize(post.cover_url)) } : { index: false }}
+  seo={post ? { type: 'article', ...(await builtShareImage(post.cover_url, post.title)) } : { index: false }}
   event={post?.template === 'event_notice' && post.event_id ? await builtPostEvent(post) : null}
 >
   {post && <PostJsonLd slot="head" post={{ ...post, description }} center={null} pagePath={postPath(post)} />}

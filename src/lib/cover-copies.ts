@@ -268,11 +268,47 @@ export async function coverSrcset(url: string | null | undefined): Promise<strin
   return r?.srcset ?? null;
 }
 
-/** 공유 미리보기용: 대표 이미지의 실제 크기(og:image:width · height). 빌드에서 받아 본 것만 — 모르면 빈 값(크기를 지어 적지 않는다) */
-export async function builtCoverSize(url: string | null | undefined): Promise<{ imageWidth?: number; imageHeight?: number }> {
-  if (!import.meta.env?.PROD) return {};
-  const r = await coverCopies(url, buildOptions());
-  return r ? { imageWidth: r.width, imageHeight: r.height } : {};
+/** 공유 그림의 형식 · 화질 */
+const SHARE_QUALITY = 84;
+const JPG = /\.jpe?g$/i;
+
+export interface ShareImage {
+  image: string;
+  imageWidth?: number;
+  imageHeight?: number;
+}
+
+/**
+ * 공유 미리보기(og:image)에 쓸 그림 — 카카오톡 등은 WebP 미리보기를 못 띄울 수 있어 JPG 로 내보낸다. 화면 · 구조 정보의 그림은 그대로다.
+ * 대표 이미지가 JPG 면 그 주소 그대로. WebP · PNG 면 빌드 때 만든 가장 큰 작은 판에서 JPG 를 뽑아 /_covers/ 에 둔다
+ * (이름이 원본 바이트의 해시라 같은 주소에 가린 사진을 덮어쓰면 다음 빌드에서 새 파일이 된다. 가로세로 비율 그대로, 자르지 않는다).
+ * 만들지 못하면 null — 부르는 쪽은 센터 판(JPG)을 쓴다. 우리 저장소 밖의 주소는 WebP 만 null, 그 밖은 그대로.
+ * 크기는 받아 본 것만 적는다(지어 적지 않는다).
+ */
+export async function shareImage(url: string | null | undefined, o: CoverCopyOptions): Promise<ShareImage | null> {
+  if (!url) return null;
+  const copies = await coverCopies(url, o);
+  if (JPG.test(url)) return copies ? { image: url, imageWidth: copies.width, imageHeight: copies.height } : { image: url };
+  const big = [...(copies?.srcset ?? '').matchAll(/\/_covers\/([0-9a-f]+-\d+)\.webp /g)].at(-1)?.[1];
+  if (!big) return coverSource(url, o.supabaseUrl) || /\.webp(?:[?#]|$)/i.test(url) ? null : { image: url };
+  try {
+    const { default: sharp } = await import('sharp');
+    const name = `${big}.jpg`;
+    const file = path.join(o.cacheDir, name);
+    // 이름이 원본 해시라 지난 빌드의 것을 그대로 쓴다. 투명한 PNG 는 흰 바탕에 얹는다(JPG 는 투명이 없어 검게 나온다)
+    if (!existsSync(file)) writeFileSync(file, await sharp(readFileSync(path.join(o.cacheDir, `${big}.webp`))).flatten({ background: '#ffffff' }).jpeg({ quality: SHARE_QUALITY, mozjpeg: true }).toBuffer());
+    const { width, height } = await sharp(readFileSync(file)).metadata();
+    appendFileSync(o.listFile, `${name}\n`);
+    return { image: `/${COVER_DIR}/${name}`, imageWidth: width, imageHeight: height };
+  } catch {
+    return null;
+  }
+}
+
+/** 글 쪽의 공유 그림 정보(빌드에서만 JPG 를 만든다 — 개발 서버는 원본 주소). 없으면 빈 값 → 레이아웃이 센터 판 · 기본판을 넣는다 */
+export async function builtShareImage(url: string | null | undefined, alt: string): Promise<Partial<ShareImage> & { imageAlt?: string }> {
+  const r = import.meta.env?.PROD ? await shareImage(url, buildOptions()) : url ? { image: url } : null;
+  return r ? { ...r, imageAlt: alt } : {};
 }
 
 const buildOptions = (): CoverCopyOptions => ({ supabaseUrl: import.meta.env.PUBLIC_SUPABASE_URL, cacheDir: COVER_CACHE, listFile: COVER_LIST });

@@ -18,7 +18,7 @@ import { postPath } from '../../lib/posts';
 import { BRAND } from '../../lib/site';
 import { EVENTS_LIST_TITLE, EVENT_KIND_LABEL, plainWhen } from '../../lib/post-event';
 import { OG_SIZE, centerOgImage } from '../../lib/images';
-import { builtCoverSize } from '../../lib/cover-copies';
+import { builtShareImage } from '../../lib/cover-copies';
 import type { SeoExtra } from '../../components/seo/schema';
 
 export const getStaticPaths = (async () => {
@@ -43,8 +43,9 @@ const center = centers.find((c) => c.id === event.center_id) ?? null;
 const title = `${event.title} | ${center ? `${center.name} 일정` : EVENTS_LIST_TITLE} | ${BRAND}`;
 // 같은 설명회의 안내 글이 있으면 그 글 주소가 canonical(점검 M9) — 두 주소가 서로 자기 주소를 내세우지 않게. sitemap 도 같은 기준(sitemap.mjs)
 // 공유 미리보기: 안내 글의 대표 이미지, 없으면 그 센터 판(센터 주소로 연 같은 일정과 같음). 통합 일정은 기본판(Base)
-const share: SeoExtra | undefined = notice?.cover_url
-  ? { image: notice.cover_url, imageAlt: notice.title, ...(await builtCoverSize(notice.cover_url)) }
+const cover: SeoExtra = notice ? await builtShareImage(notice.cover_url, notice.title) : {};
+const share: SeoExtra | undefined = cover.image
+  ? cover
   : center
     ? { image: centerOgImage(center.id), imageAlt: `${BRAND} ${center.name}`, imageWidth: OG_SIZE.width, imageHeight: OG_SIZE.height }
     : undefined;
