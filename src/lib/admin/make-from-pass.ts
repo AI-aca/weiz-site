@@ -135,7 +135,9 @@ export function passParts(x: MfExtracted | null, src: string, o: { passed: boole
 
 /** 입시정보 분류: 자료에 가장 많이 나온 분류 낱말(영재학교 · 과학고 · 영재교육원). 같은 수로 갈리거나 없으면 '' — 되묻기가 묻는다 */
 export function admissionCategoryFrom(text: string): string {
-  const count = (re: RegExp) => (text.match(re) ?? []).length;
+  // "과학고 전형은 다루지 않습니다" · "과학고 말고"는 세지 않는다
+  const plain = text.replace(/(?:영재학교|과학고(?:등학교)?|영재교육원)[^.,\n]{0,14}?(?:말고|아니|아닙|아님|제외|빼고|않|없)/g, ' ');
+  const count = (re: RegExp) => (plain.match(re) ?? []).length;
   const scores = [
     ['영재학교', count(/영재학교/g)],
     ['과학고', count(/과학고(?:등학교)?/g)],

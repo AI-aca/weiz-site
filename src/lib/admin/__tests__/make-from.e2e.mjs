@@ -313,7 +313,7 @@ const probeCalls = (log) => log.filter((l) => l.method === 'FN' && l.table === '
 async function readOn(page, pick = null) {
   await page.locator('[data-mf-read]').click();
   // 읽기(사진 줄이기 · 얼굴 찾기 · 가짜 AI)는 PC 가 바쁘면 30초를 넘기도 한다(PR #315 채점 −1 — 1280 ③ 소식지 시간 초과)
-  await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"], [data-ai-ask="input"], [data-mf-file-error], [data-mf-error]:not([hidden])').first().waitFor({ timeout: 60_000 });
+  await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"], [data-mf-stage="check"], [data-ai-ask="input"], [data-mf-file-error], [data-mf-error]:not([hidden])').first().waitFor({ timeout: 60_000 });
   if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
   if (pick) await confirmPdf(page, pick);
 }
@@ -943,8 +943,9 @@ for (const width of [360, 1280]) {
     assert.match(await gate.textContent(), /사진 얼굴 가리기/);
     assert.equal(await gate.locator('[data-mf-gate-go]').getAttribute('href'), '/admin/write/?template=class_look');
     await page.getByLabel('메모 붙여넣기').fill(`${M1} 문의 ${PHONE}`);
-    await page.locator('[data-mf-read]').click();
-    assert.equal(await errorText(page), '이 종류는 여기서 자료를 읽지 않습니다. 위 [글 만들기에서 수업 살펴보기 쓰기]를 누르면 넣은 자료를 그 화면으로 넘깁니다.');
+    // 이 종류에서 되지 않는 [자료 읽기] 대신 아래 줄에도 그 화면으로 가는 단추(만들기 걷기 1226)
+    assert.ok(await page.locator('[data-mf-read]').isHidden(), '이 종류에서 막히는 [자료 읽기]가 보임');
+    assert.deepEqual(await page.locator('[data-post-actions] .adm-btn--primary:visible').allTextContents(), ['글 만들기에서 수업 살펴보기 쓰기']);
     assert.equal((await page.locator('main').textContent()).split('사진 얼굴 가리기를 거쳐야').length, 2, '관문 글은 한 번만');
     assert.match(await gate.textContent(), /^수업 살펴보기는 사진 얼굴 가리기/, '받침에 맞는 조사');
     assert.equal(fnCalls(log).length, 0, '관문 틀인데 보냄');
@@ -1829,7 +1830,7 @@ test('360px 개강반 요일 되묻기: "월수"는 월 · 수로 받고, 요일
   await before.fill('월수');
   assert.ok(await bad.isHidden(), '고쳤는데 알림이 남음');
   await page.locator('[data-mf-before-send]').click();
-  await stage(page, 'kind');
+  await page.locator('[data-mf-stage="kind"], [data-mf-stage="check"]').first().waitFor();
   assert.match(fnCalls(log)[0].body.text, /^요일: 월, 수$/m);
 
   // 읽은 뒤(③ 빠진 칸) → 글 만들기에서 막히지 않는 요일로
@@ -1905,8 +1906,6 @@ test('360px 소식지: 읽기 전에 고른 달은 읽은 뒤 다시 묻지 않�
   await page.locator('[data-mf-read]').click();
   await page.locator('[data-mf-before-field="b.month"]').fill('2027-03');
   await page.locator('[data-mf-before-send]').click();
-  await stage(page, 'kind');
-  await page.locator('[data-mf-keep]').click();
   await stage(page, 'check');
   assert.equal(await page.locator('[data-mf-nl-month]').inputValue(), '2027-03');
   assert.deepEqual(await missKeys(page), ['nl.n.date', 'nl.n.label']);
@@ -1925,8 +1924,7 @@ test('360px ① 센터 이모저모: 읽지 않고 글 만들기(AI 이모저모
   assert.equal(await gate.locator('[data-mf-gate-go]').getAttribute('href'), '/admin/write/?template=center_misc');
   assert.equal(await gate.locator('[data-mf-gate-go]').textContent(), '글 만들기에서 센터 이모저모 쓰기');
   await page.getByLabel('메모 붙여넣기').fill(`${M1} 안내입니다. 겨울 특강도 함께 엽니다.`);
-  await page.locator('[data-mf-read]').click();
-  assert.match(await errorText(page), /위 \[글 만들기에서 센터 이모저모 쓰기\]를 누르면 넣은 자료를 그 화면으로 넘깁니다/);
+  assert.deepEqual(await page.locator('[data-post-actions] .adm-btn--primary:visible').allTextContents(), ['글 만들기에서 센터 이모저모 쓰기']);
   assert.equal(fnCalls(log).length, 0);
   await checkScreen(page, '① 이모저모 관문 360', 360);
   await shot(page, '24-gate-daily-360.png');
@@ -2485,10 +2483,12 @@ test('360px 일반 공지 되묻기(읽기 전): 짧은 메모 → 일반 공지
   await page.locator('[data-mf-before-field="b.date"]').fill('2027-01-12');
   await page.locator('[data-mf-before-field="b.target"]').fill('[가짜] 전체 학부모');
   await page.locator('[data-mf-before-send]').click();
-  await stage(page, 'kind');
+  await page.locator('[data-mf-stage="kind"], [data-mf-stage="check"]').first().waitFor();
   assert.ok(fnCalls(log)[0].body.text.endsWith('알림 종류: 안내\n날짜: 2027-01-12\n대상: [가짜] 전체 학부모'));
-  await page.locator('[data-mf-other] summary').click();
-  await page.locator('[data-mf-kind="general_notice"]').click();
+  if (await page.locator('[data-mf-stage="kind"]').count()) {
+    await page.locator('[data-mf-other] summary').click();
+    await page.locator('[data-mf-kind="general_notice"]').click();
+  }
   await stage(page, 'check');
   assert.equal(await page.locator('[data-mf-missing]').count(), 0, '읽기 전에 답한 것을 다시 묻지 않음');
   assert.match(await page.locator('[data-mf-field="gn"]').textContent(), /안내/);
@@ -2747,8 +2747,6 @@ test('360px 통합 입시정보: 센터 관리자에게는 종류 목록에 없�
   // 분류 낱말이 없는 자료 → 읽은 뒤 분류를 묻는다
   await owner.getByLabel('메모 붙여넣기').fill('[가짜] 고입 전형 안내입니다. 3월 2일 원서 접수를 시작합니다. 서류와 면담으로 뽑습니다. 자세한 것은 요강을 보세요.');
   await readOn(owner);
-  await stage(owner, 'kind');
-  await owner.locator('[data-mf-keep]').click();
   await stage(owner, 'check');
   assert.deepEqual(await missingKeys(owner), ['ad.category']);
   await owner.locator('[data-mf-missing-field="ad.category"]').fill('영재교육원');
@@ -3589,3 +3587,138 @@ for (const width of [360, 1280]) {
     await shot(page, `52-range-adm-write-${width}.png`);
   });
 }
+
+// ── 만들기 걷기 1226: 같은 것을 두 번 묻지 않기 · 다음에 누를 단추 · 떠나기 전에 묻기 ───────────
+const asksOnLeave = (page) => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+const CLASS_AI = { ok: true, run_id: 611, title: '가짜 학급 개설 안내', summary: '가짜 새 반을 안내합니다.', body: '가짜 안내 문장입니다. 반 정보는 아래 표에서 확인해 주세요.\n\n가짜 이어지는 문단입니다.', checks: { passed: true, hits: [] }, tries_left: 2, masked: 0, mode: 'fake' };
+for (const width of [360, 1280]) {
+  test(`${width}px 종류를 고르고 읽은 개강반: 종류를 다시 묻지 않고 ③ 으로 · 되돌아가도 [다음]이 있음 · AI 글을 말없이 버리지 않음 · 고치지 않은 글은 묻지 않고 바꿈(만들기 걷기 1226)`, async () => {
+    const page = await newPage(width);
+    const said = [];
+    page.on('dialog', (d) => said.push(d.message()));
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': suggestFn('class_open'), 'ai-write': () => CLASS_AI } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    assert.equal(await asksOnLeave(page), false, '넣은 것이 없는데 물음');
+    await page.locator('[data-mf-hint]').selectOption('class_open');
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 새 반.docx', mimeType: DOCX_MIME, buffer: docxOpen([['[가짜] 반1', '수학', '중2', '화, 목', '17:00~19:00', '2027-03-02']]) });
+    await page.locator('[data-mf-chosen="docx"]').waitFor();
+    assert.equal(await asksOnLeave(page), true, '① 넣은 자료가 묻지 않고 사라짐');
+    await page.locator('[data-mf-read]').click();
+    await page.locator('[data-mf-stage="kind"], [data-mf-stage="check"]').first().waitFor({ timeout: 60_000 });
+    assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-stage'), 'check', '① 에서 고른 종류를 ② 에서 또 물음');
+    assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-template'), 'class_open');
+    assert.equal(await page.locator('[data-mf-rekind]').count(), 1, '종류를 바꿀 길이 없음');
+    assert.equal(await asksOnLeave(page), true, '③ 읽은 결과가 묻지 않고 사라짐');
+    await checkScreen(page, `③ 바로 ${width}`, width);
+    await toWrite(page);
+    const name = await page.locator('[data-write-step="info"] [data-class-panel] input[type="text"]').first().inputValue();
+    // [이전] → 틀 고르기: 고른 틀 그대로 앞으로 가는 단추
+    await page.locator('[data-post-actions] [data-action="prev"]').click();
+    await page.locator('[data-write-step="pick"]').waitFor();
+    const next = page.locator('[data-write-step="pick"] [data-action="next"]');
+    assert.equal(await next.count(), 1, '틀 고르기로 돌아오면 앞으로 가는 단추가 없음');
+    await checkScreen(page, `틀 고르기로 돌아옴 ${width}`, width);
+    await shot(page, `80-back-to-pick-${width}.png`);
+    await next.click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(await page.locator('[data-write-step="info"] [data-class-panel] input[type="text"]').first().inputValue(), name, '반 값이 사라짐');
+    await page.locator('[data-post-actions] [data-action="next"]').click();
+    await page.locator('[data-write-step="make"]').waitFor();
+    await page.locator('[data-action="ai-make"]').click();
+    const use = page.locator('[data-action="ai-use"]');
+    await page.locator('[data-action="ai-use"], [data-ai-fail]').first().waitFor();
+    assert.equal(await use.count(), 1, await page.locator('[data-write-step="make"]').innerText());
+    // [이 글 쓰기] 없이 [다음]: 한 번 멈추고 알린다
+    await page.locator('[data-post-actions] [data-action="next"]').click();
+    assert.equal(await page.locator('[data-write-step]').getAttribute('data-write-step'), 'make', 'AI 글을 넣지 않은 채 말없이 넘어감');
+    assert.match(await page.locator('[data-post-error]').textContent(), /AI 가 쓴 글을 아직 넣지 않았습니다/);
+    await checkScreen(page, `AI 글 넣지 않음 ${width}`, width);
+    await shot(page, `81-ai-unused-${width}.png`);
+    await page.locator('[data-post-actions] [data-action="next"]').click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    assert.notEqual(await page.locator('[data-field="title"]').inputValue(), CLASS_AI.title, '넣지 않겠다고 했는데 AI 글이 들어감');
+    await page.locator('[data-post-actions] [data-action="prev"]').click();
+    await use.click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    assert.equal(await page.locator('[data-field="title"]').inputValue(), CLASS_AI.title);
+    assert.deepEqual(said, [], '사람이 고치지 않은 글인데 바꿀지 물음');
+    await page.context().close();
+  });
+
+  test(`${width}px 사진 글을 고르면 아래 진한 단추가 그 화면으로 가는 단추 하나 · 사진 후보 [모두 고르기]는 고르기만 하고 장마다 얼굴 가리기를 거친다(만들기 걷기 1226)`, async () => {
+    const page = await newPage(width);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn({ build: true }) } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    const shots = [await photo(), await photo()];
+    const read = page.locator('[data-mf-read]');
+    const bar = page.locator('[data-post-actions] .adm-btn--primary:visible');
+    await page.locator('[data-mf-hint]').selectOption('center_misc');
+    await page.locator('[data-mf-file]').setInputFiles([1, 2].map((n) => ({ name: `[가짜] 사진${n}.jpg`, mimeType: 'image/jpeg', buffer: shots[n - 1] })));
+    await page.waitForFunction(() => document.querySelectorAll('[data-mf-chosen="image"]').length === 2 && !document.querySelector('[data-mf-picking]'));
+    assert.deepEqual(await bar.allTextContents(), ['글 만들기에서 센터 이모저모 쓰기'], '아래 진한 단추가 이 종류에서 되지 않는 [자료 읽기]');
+    assert.equal(await page.locator('.adm-btn--primary:visible').count(), 1, '진한 단추가 둘');
+    await checkScreen(page, `① 사진 글 아래 단추 ${width}`, width);
+    await shot(page, `82-gate-bar-${width}.png`);
+    // 종류를 바꾸면 따라 바뀐다
+    await page.locator('[data-mf-hint]').selectOption('general_notice');
+    assert.deepEqual(await bar.allTextContents(), ['자료 읽기']);
+    assert.ok(await read.isVisible());
+    await page.locator('[data-mf-hint]').selectOption('center_misc');
+    await bar.click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(fnCalls(log).length, 0, '사진 글 자료가 AI 로 나감');
+    const box = page.locator('[data-doc-pics]');
+    const all = box.locator('[data-doc-pics-all]');
+    assert.equal(await all.count(), 1, '사진을 한 장씩 골라야 함');
+    await all.click();
+    assert.equal(await box.locator('[data-doc-pic]:checked').count(), 2);
+    assert.equal(await all.textContent(), '모두 고르기 풀기');
+    assert.equal(await box.locator('[data-doc-pics-use]').textContent(), '고른 그림 2장 올리기(얼굴 가리기 거침)');
+    await all.click();
+    assert.equal(await box.locator('[data-doc-pic]:checked').count(), 0);
+    await all.click();
+    await checkScreen(page, `사진 후보 모두 고르기 ${width}`, width);
+    await shot(page, `83-pics-all-${width}.png`);
+    await fakeFaces(page);
+    await box.locator('[data-doc-pics-use]').click();
+    await page.locator('[data-mask-dialog]').waitFor();
+    assert.equal(storageUploads(log).length, 0, '얼굴 가리기 전에 올림');
+    await page.context().close();
+  });
+}
+
+test('360px 소식지를 고르고 달을 적은 짧은 메모: 달을 되묻지 않고, 쉰다고 적은 공휴일은 휴원으로 들어가 있다(만들기 걷기 1226)', async () => {
+  const page = await newPage(360);
+  await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': suggestFn('newsletter') } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-hint]').selectOption('newsletter');
+  await page.getByLabel('메모 붙여넣기').fill('3월 1일 삼일절 휴원 [가짜]');
+  await page.locator('[data-mf-read]').click();
+  await page.locator('[data-mf-before], [data-mf-stage="check"], [data-mf-stage="kind"]').first().waitFor();
+  assert.equal(await page.locator('[data-mf-before]').count(), 0, '메모에 적은 달을 또 물음');
+  await stage(page, 'check');
+  await toWrite(page);
+  assert.ok(await page.locator('[data-nl-holiday-open="closed"]').first().isChecked(), '자료에 휴원이라 적었는데 정상수업인지 또 물음');
+  await page.context().close();
+});
+
+for (const memo of ['3월 1일 삼일절 휴원 없이 정상 수업합니다 [가짜]', '3월 1일 고등부만 휴강 [가짜]'])
+  test(`360px 소식지: "${memo.slice(6)}" — 공휴일을 휴원으로 채우지 않고 사람이 고를 때까지 막는다(PR 401 채점)`, async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': suggestFn('newsletter') } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    await page.locator('[data-mf-hint]').selectOption('newsletter');
+    await page.getByLabel('메모 붙여넣기').fill(memo);
+    await page.locator('[data-mf-read]').click();
+    await stage(page, 'check');
+    assert.equal(await page.locator('[data-mf-nl-rest="set"]').count(), 0, '휴원으로 넣는다고 알림');
+    const told = page.locator('[data-mf-nl-rest="ask"]');
+    if (await told.count()) assert.match(await told.textContent(), /3·1절/);
+    await toWrite(page);
+    assert.equal(await page.locator('[data-nl-holiday-open]:checked').count(), 0, '묻지 않고 공휴일을 정함');
+    await page.context().close();
+  });
