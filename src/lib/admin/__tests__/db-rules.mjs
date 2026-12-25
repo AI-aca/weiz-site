@@ -696,15 +696,21 @@ export function editRequestRest({ table, method, params, body, admin, tables, ac
 
 /**
  * 교습비 표(묶음 TU supabase/center-tuition.sql): tables.center_tuition 이 없으면 적용 전 DB(404 PGRST205).
- * 읽기는 모두, 넣기 · 고치기는 총괄만(정책), 고친 시각 조건이 다르면 0줄, 고치면 앞 값을 prev_* 로(트리거). 줄 규칙은 PGlite 시험이 본다.
+ * 표에서는 공개 세 칸만 읽히고(칸 권한), 바로 앞 판 · 고친 시각은 함수 center_tuition_private 가 그 센터를 관리하는 사람에게만 준다.
+ * 넣기 · 고치기는 총괄만(정책), 보낸 고친 시각이 다르면 PT409, 고치면 앞 값을 prev_* 로(트리거). 줄 규칙은 PGlite 시험이 본다.
  */
-export function tuitionRest({ method, params, body, admin, tables, accept, now }) {
+export function tuitionRest({ table, method, params, body, admin, tables, accept, now }) {
   const list = tables.center_tuition;
+  if (!list && table === 'center_tuition_private') return { status: 404, json: { code: 'PGRST202', message: 'Could not find the function public.center_tuition_private(p_center) in the schema cache', details: null, hint: null } };
   if (!list) return { status: 404, json: { code: 'PGRST205', message: "Could not find the table 'public.center_tuition' in the schema cache", details: null, hint: null } };
   const eq = (k) => params.get(k)?.replace(/^eq\./, '');
   const deny = { status: admin ? 403 : 401, json: { code: '42501', message: 'permission denied for table center_tuition', details: null, hint: null } };
-  if (method === 'GET') {
-    const rows = list.filter((r) => !eq('center_id') || r.center_id === eq('center_id'));
+  if (method === 'GET' || table === 'center_tuition_private') {
+    const own = table === 'center_tuition_private';
+    if (own ? !admin : (params.get('select') ?? '*').split(',').some((c) => !['center_id', 'as_of', 'rows'].includes(c))) return deny;
+    const center = own ? body.p_center : eq('center_id');
+    const mine = !own || admin.role === 'owner' || (admin.center_ids ?? [admin.center_id]).includes(center);
+    const rows = list.filter((r) => mine && (!center || r.center_id === center));
     if (!accept.includes('vnd.pgrst.object')) return { json: rows };
     return rows.length ? { json: rows[0] } : { status: 406, json: { code: 'PGRST116', message: 'no rows', details: 'The result contains 0 rows' } };
   }
@@ -714,9 +720,10 @@ export function tuitionRest({ method, params, body, admin, tables, accept, now }
     list.push({ prev_as_of: null, prev_rows: null, ...body, updated_at: now });
     return { status: 201, json: [{ center_id: body.center_id }] };
   }
-  if (method !== 'PATCH' || Object.keys(body).some((k) => k !== 'as_of' && k !== 'rows')) return deny;
-  const row = list.find((r) => r.center_id === eq('center_id') && (!eq('updated_at') || r.updated_at === eq('updated_at')));
+  if (method !== 'PATCH' || Object.keys(body).some((k) => !['as_of', 'rows', 'updated_at'].includes(k))) return deny;
+  const row = list.find((r) => r.center_id === eq('center_id'));
   if (!row || admin?.role !== 'owner') return { json: [] };
+  if (body.updated_at && body.updated_at !== row.updated_at) return { status: 409, json: { code: 'PT409', message: '그 사이 다른 곳에서 먼저 고쳤습니다.', details: null, hint: null } };
   Object.assign(row, { prev_as_of: row.as_of, prev_rows: row.rows, ...body, updated_at: now });
   return { json: [{ center_id: row.center_id }] };
 }

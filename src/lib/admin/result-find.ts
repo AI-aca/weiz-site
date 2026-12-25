@@ -36,7 +36,7 @@ export const RESULT_FIND_TEXT = {
   help: '학생 이름은 일부만 적어도 됩니다. 실명은 이 관리자 화면에서만 찾고 서버로 보내지 않습니다.',
   helpCsv: '엑셀용 파일은 찾기와 관계없이 거르기 조건대로 내려받습니다.',
   none: (q: string) => `"${q}" — 찾은 줄이 없습니다. 이름 일부나 학교 이름을 다시 적어 보세요.`,
-  count: (n: number, total: number) => `찾은 ${n}줄 / 거른 ${total}줄`,
+  count: (n: number, total: number) => `찾은 ${n}건 / 거른 ${total}건`,
 } as const;
 
 /** 입력 뒤 기다리는 시간(밀리초) */

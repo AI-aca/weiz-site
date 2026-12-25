@@ -14,7 +14,7 @@ export const FUNCTION_NAME = 'invite-admin';
  */
 export const ACCOUNTS_WAIT_MS = 30_000;
 /** 늦음 안내: 서버가 이미 처리했을 수 있어 목록을 먼저 보게 한다 */
-export const ACCOUNTS_LATE_TEXT = '응답이 늦어 멈췄습니다. 처리됐을 수 있으니 목록을 새로 고쳐 확인한 뒤 다시 해 주세요.';
+export const ACCOUNTS_LATE_TEXT = '응답이 늦어 멈췄습니다. 처리됐을 수 있으니 목록을 새로 고침해 확인한 뒤 다시 시도하세요.';
 
 export type AdminRole = 'owner' | 'manager';
 
@@ -164,7 +164,7 @@ export function oauthErrorText(search: string, hash: string): string | null {
   if (!code && !desc) return null;
   if (code === 'access_denied' && !/signups? not allowed/i.test(desc ?? '')) return 'Google 로그인을 취소했습니다. 다시 하려면 아래 단추를 누르세요.';
   if (/signups? not allowed/i.test(desc ?? '')) return '이 Google 계정으로는 로그인할 수 없습니다. 총괄 관리자에게 문의하세요.';
-  return 'Google 로그인을 마치지 못했습니다. 잠시 뒤 다시 해 보세요.';
+  return 'Google 로그인을 마치지 못했습니다. 잠시 뒤 다시 시도하세요.';
 }
 
 async function messageOf(error: unknown): Promise<string> {

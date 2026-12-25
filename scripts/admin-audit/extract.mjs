@@ -91,6 +91,8 @@ export function adminInPage() {
       labelIn: !label ? null : label.closest('.adm-card') ? 'card' : label.closest('.adm-filter') ? 'filter' : label.closest('.adm-scope') ? 'scope' : label.parentElement?.matches('.adm-field') ? 'field' : 'other',
       // 칸 오류 상태(aria-invalid — 골드 테두리)는 모양 비교에서 뺀다(오류 표시는 의도된 모양)
       invalid: el.getAttribute('aria-invalid') === 'true',
+      // 고르는 칸의 첫 줄(빈 값 — 아직 고르지 않음 · 거르지 않음) 글
+      first: el.tagName === 'SELECT' ? ([...el.options].find((o) => o.value === '')?.textContent.trim() ?? null) : null,
     });
   }
 
@@ -177,6 +179,15 @@ export function adminInPage() {
     const box = find?.closest('[data-list-filter]');
     const findAt = !find ? null : !box ? 'outside' : box.firstElementChild?.contains(find) ? 'first' : 'later';
     if (seq.includes('list') && (findAt || seq.some((x) => x === 'new' || x === 'filter' || x === 'mixed'))) push('listOrder', 'page', bodyEl, { seq: seq.join(' '), newTexts, findAt });
+  }
+
+  // 목록 위 거르기 줄(종류 · 상태 알약 줄 · 거르기 상자): 화면 본문 칸의 양 끝에서 얼마나 들어갔나
+  for (const el of [...document.querySelectorAll('[data-admin-body] [data-list-filter]')].filter((e) => vis(e) && !e.closest('dialog, form'))) {
+    const p = el.parentElement;
+    const pr = p.getBoundingClientRect();
+    const ps = getComputedStyle(p);
+    const r = el.getBoundingClientRect();
+    push('filterRow', el.matches('.adm-chips') ? 'chips' : 'box', el, { left: Math.round(r.left - pr.left - px(ps.paddingLeft)), right: Math.round(pr.right - px(ps.paddingRight) - r.right) });
   }
 
   // 대화상자

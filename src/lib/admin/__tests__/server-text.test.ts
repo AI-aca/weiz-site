@@ -32,17 +32,17 @@ test('괄호 안에 한글이 있거나 영어가 없으면 그대로 둔다', (
 test('":" 뒤 영어 꼬리 · 한국어 없는 글은 예전대로', () => {
   quiet(() => {
     assert.equal(plainServerText('저장할 수 없습니다: check constraint violated'), '저장할 수 없습니다.');
-    assert.equal(plainServerText('Forbidden'), '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.');
+    assert.equal(plainServerText('Forbidden'), '저장하지 못했습니다. 잠시 뒤 다시 시도하세요.');
   });
 });
 
 test('조회 실패(load)에는 "저장하지 못했습니다"가 붙지 않고, 저장 실패(save)는 그대로다(관리자 점검 B1)', () => {
   quiet(() => {
     const unknown = { message: 'Internal Server Error' };
-    assert.equal(loadErrorText(unknown), '잠시 뒤 다시 해 보세요.');
-    assert.equal(`목록을 불러오지 못했습니다. ${loadErrorText(unknown)}`, '목록을 불러오지 못했습니다. 잠시 뒤 다시 해 보세요.');
-    assert.equal(errorText(unknown), '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.');
-    assert.equal(errorText(unknown, 'save'), '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.');
+    assert.equal(loadErrorText(unknown), '잠시 뒤 다시 시도하세요.');
+    assert.equal(`목록을 불러오지 못했습니다. ${loadErrorText(unknown)}`, '목록을 불러오지 못했습니다. 잠시 뒤 다시 시도하세요.');
+    assert.equal(errorText(unknown), '저장하지 못했습니다. 잠시 뒤 다시 시도하세요.');
+    assert.equal(errorText(unknown, 'save'), '저장하지 못했습니다. 잠시 뒤 다시 시도하세요.');
     // 권한 거절: 조회는 "볼 수", 저장은 "고칠 수"
     assert.equal(loadErrorText({ code: '42501', message: 'permission denied for table posts' }), '권한이 없습니다. 자기 센터 자료만 볼 수 있습니다.');
     assert.equal(errorText({ code: '42501', message: 'permission denied for table posts' }), '권한이 없습니다. 자기 센터 자료만 고칠 수 있습니다.');

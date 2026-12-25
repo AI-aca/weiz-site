@@ -15,6 +15,7 @@ import { listPath, postHref } from '../../lib/posts';
 import { builtIds, builtList, builtPhotoOrderFor } from '../../lib/posts-build';
 import { hubScopeLabel } from '../../lib/scope-label';
 import { POSTS_PREPARING } from '../posts/empty';
+import OverFonts from '../posts/OverFonts.astro';
 import '../posts/card-row.css';
 // 대표 사진 위 주제(공지 카드와 같은 꼴, 원장님 결정 2026-12-25)
 import '../posts/card-over.css';
@@ -49,6 +50,7 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
     {/* 글이 있으면 글자 없이(숨은 '준비 중입니다'를 HTML 에 남기지 않음 — posts/empty.ts), 화면에서 0건이 되면 showEmpty 가 넣는다 */}
     <p class="crow-empty admission__empty" data-empty hidden={initial.length > 0}>{initial.length > 0 ? null : POSTS_PREPARING}</p>
   </div>
+  <OverFonts posts={initial} />
   <ul class="crow" aria-label="입시정보 최근 글" data-list data-post-modal data-motion="stagger-list" hidden={initial.length === 0}>
     {initial.map((post) => <PostCard post={post} href={postHref(post, builtSet)} sizes={SIZES} />)}
   </ul>
@@ -67,6 +69,7 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
     const refresh = async () => {
       // 조회 코드 · 카드 채우기(사진 표 · 표 미리보기 · 주제 낱말)는 칸이 가까워질 때 조회 도구와 함께 받는다 — 첫 화면 JS 예산(posts/built.ts 주석)
       void lazySupabase();
+      void import('../posts/client').then((m) => m.watchOver(list));
       const [loaded, { fillCard, showEmpty }] = await Promise.all([
         import('../../lib/posts-late').then((m) => m.fetchPostPage({ type: 'admission', centerId: null }, 0, limit)),
         import('../posts/client'),
