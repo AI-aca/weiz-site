@@ -556,11 +556,11 @@ test('올린 대표 이미지: 빌드 때 만든 작은 판(/_covers/) srcset ·
     const cov = d.page.locator('[data-f="cover"] img');
     assert.equal(await cov.getAttribute('src'), original);
     await checkFiles(await coverCopiesOf(cov));
-    assert.equal(await cov.getAttribute('sizes'), '(min-width: 1024px) 960px, 100vw');
+    assert.equal(await cov.getAttribute('sizes'), '(min-width: 1024px) 960px, (min-width: 768px) 100vw, calc(100vw - 40px)');
     await d.page.waitForFunction(() => { const i = document.querySelector('[data-f="cover"] img'); return i?.complete && i.naturalWidth > 0; });
-    // 360: 칸 360px → 480 판. 1280: 칸 960px → 원본(900)보다 넓어 원본
+    // 360: 칸 320px(좌우 여백 20px 둘을 뺀 폭) → 320 판. 1280: 칸 960px → 원본(900)보다 넓어 원본
     const cur = await cov.evaluate((i) => i.currentSrc);
-    if (width === 360) assert.match(cur, /\/_covers\/[0-9a-f]{16}-480\.webp$/, cur);
+    if (width === 360) assert.match(cur, /\/_covers\/[0-9a-f]{16}-320\.webp$/, cur);
     else assert.equal(cur, original);
     await d.context.close();
   }
@@ -617,12 +617,12 @@ test('대표 이미지와 같은 본문 사진(글 21 꼴, PR 324 채점 D2): �
     assert.match(set, /^\/_covers\/[0-9a-f]{16}-320\.webp 320w, \/_covers\/[0-9a-f]{16}-480\.webp 480w, \/_covers\/[0-9a-f]{16}-640\.webp 640w, /, set);
     assert.ok(set.endsWith(`${original} 900w`), set);
     assert.equal(set, await page.locator('[data-f="cover"] img').getAttribute('srcset'), '대표 이미지와 같은 판');
-    assert.equal(await body.getAttribute('sizes'), '(min-width: 768px) 720px, 100vw');
+    assert.equal(await body.getAttribute('sizes'), '(min-width: 768px) 720px, calc(100vw - 40px)');
     await body.scrollIntoViewIfNeeded();
     await page.waitForFunction((u) => [...document.querySelectorAll('[data-f="body"] img, [data-f="gallery"] img')].some((i) => i.getAttribute('src') === u && i.complete && i.naturalWidth > 0), original);
     const cur = await body.evaluate((i) => i.currentSrc);
     if (width === 360) {
-      assert.match(cur, /\/_covers\/[0-9a-f]{16}-480\.webp$/, cur);
+      assert.match(cur, /\/_covers\/[0-9a-f]{16}-320\.webp$/, cur);
       assert.equal(asked.filter((u) => u === original).length, 0, '360: 원본을 받았다');
     } else assert.equal(cur, original, '1280: 칸 720px > 판 640 이라 원본');
     assert.deepEqual(errors, []);
@@ -2555,7 +2555,7 @@ async function bundleMetrics(page) {
             const p = items[i].getBoundingClientRect();
             return Math.round(r.top) === Math.round(p.top) ? Math.round(r.left - p.right) : null;
           }).filter((g) => g !== null),
-          small: items.map((a) => a.querySelector('img').currentSrc.includes('.w800.')),
+          small: items.map((a) => /\/_covers\/[0-9a-f]{16}-(320|480)\.webp$/.test(a.querySelector('img').currentSrc)),
           fit: items.map((a) => getComputedStyle(a.querySelector('img')).objectFit),
           tall: items.map((a) => a.classList.contains('is-tall')),
           third: items.map((a) => a.classList.contains('post-bundle__item--third')),
@@ -2588,7 +2588,7 @@ test('사진 묶음: 가짜 글 251 · 252 — 360 · 1280 줄 배치 · 칸 비
         assert.deepEqual(b.ratios.map((r) => Math.abs(r - 4 / 3) < 0.03), b.ratios.map(() => true), `${bt}: 칸 비율 ${b.ratios}`);
         assert.equal(b.out, 0, `${bt}: 묶음 밖으로 넘친 사진`);
         assert.ok(b.loaded, `${bt}: 그림을 받았다`);
-        assert.ok(b.small.every(Boolean), `${bt}: 격자는 작은 판(.w800.)을 받는다 ${b.small}`);
+        assert.ok(b.small.every(Boolean), `${bt}: 격자는 빌드 때 만든 작은 판(/_covers/)을 받는다 ${b.small}`);
         assert.ok(b.tap >= 44, `${bt}: 누르는 칸 44px 이상(${b.tap})`);
         // 세로 그림: 큰 칸은 다 보이게(contain), 3분의 1 칸은 채우고 위쪽 기준(cover 50% 20%)
         assert.deepEqual(b.fit, b.tall.map((t, k) => (t && !b.third[k] ? 'contain' : 'cover')), `${bt}: 세로 그림 맞춤`);
