@@ -124,7 +124,6 @@ import { textPicNote } from '../editor/photos';
 import { buildImageRequest } from '../ai-image';
 import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
 import { previewPane, redrawPreview } from '../editor/preview';
-import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { AI_INPUT_LIMITS, type AllowSource } from '../../ai-guard';
 import { checkRecentAiRun, type RecoverFound } from '../ai-recover';
 import {
@@ -862,8 +861,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   const handoffHeld = (): boolean => !afterRequest && (docPics.some((p) => !p.bad) || Boolean(handoff?.memo && ai.memo.trim()));
   // 이 화면에서 읽어 넣은 글([그림 글자 읽기] · [문서 올리기(PDF)] → [AI 에게 전할 말] 등) · PDF 속 그림 후보도 화면 메모리에만 — 같이 떠나기 전에 묻는다
   let readHeld = false;
+  /** 화면 안 링크의 물음에 이미 [확인]으로 답함 — 브라우저가 같은 것을 또 묻지 않게 */
+  let leaving = false;
   window.addEventListener('beforeunload', (e) => {
-      if (!handoffHeld() && !(readHeld && !afterRequest && (picMemo().trim() !== '' || docPics.some((p) => !p.bad)))) return;
+      // 틀을 고르기 전의 가져온 글자도 화면 메모리에만 — 메뉴 · 새로 고침으로 떠나도 묻는다(PR 398 채점 −1)
+      if (leaving) return;
+      if (!carried() && !handoffHeld() && !(readHeld && !afterRequest && (picMemo().trim() !== '' || docPics.some((p) => !p.bad)))) return;
       e.preventDefault();
       e.returnValue = '';
     });
@@ -1472,11 +1475,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
 
   /** 자료로 만들기에서 글 종류 없이 넘어왔고 아직 고르지 않았다 — 가져온 글자 · 사진은 화면 메모리에만 있다(보관본은 틀을 골라야 남는다) */
-  const carried = (): boolean => handoff !== undefined && step === 'pick' && !state.template && (state.body.trim() !== '' || docPics.length > 0);
+  function carried(): boolean {
+    return handoff !== undefined && step === 'pick' && !state.template && (state.body.trim() !== '' || docPics.length > 0);
+  }
   /** 그때 이 화면을 떠나는 링크는 먼저 묻는다(말없이 빈 글이 열렸다 — 첫날 따라가기 2026-12-26) */
   function guardCarried<T extends HTMLElement>(a: T): T {
     a.addEventListener('click', (e) => {
-      if (carried() && !window.confirm(DIRECT_TEXT.leave)) e.preventDefault();
+      if (!carried()) return;
+      if (!window.confirm(DIRECT_TEXT.leave)) return e.preventDefault();
+      leaving = true;
+      // 떠나지 않은 채 화면에 남았으면(새 창 열기 등) 다시 묻는다
+      window.setTimeout(() => (leaving = false), 1500);
     });
     return a;
   }
@@ -1671,12 +1680,6 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   function mountFooter(scope: HTMLElement, f: { notes: HTMLElement; bar: HTMLElement }): void {
     scope.append(f.notes, f.bar);
-    const stopKb = followKeyboard(f.bar);
-    const stopFit = keepFocusAboveBar(scope, f.bar);
-    stopStep = () => {
-      stopKb();
-      stopFit();
-    };
   }
   const btn = (label: string, action: string, onclick: () => void, primary = false) =>
     h('button', { type: 'button', class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, 'data-action': action, onclick }, label);
@@ -1834,7 +1837,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
    * 만들기 걸음 아래 [다음]: AI 를 쓰지 않았고 본문을 아직 쓰지 않았으면 [AI 글 없이 직접 쓰기]와 같은 길, 아니면 지금처럼 검사 뒤 미리보기.
    * 개강반은 본문 없이 반 표만으로도 글이 되므로 제목을 넣었으면 미리보기로(주요 정보 [다음]이 다시 만들기 걸음으로 와 맴돌지 않게).
    */
+  let unusedTold: number | null = null;
   function makeNext(): void {
+    // AI 글이 나왔는데 [이 글 쓰기]를 누르지 않음: 말없이 AI 글을 버리지 않고 한 번 알린다(같은 글에 한 번 더 누르면 지금 글로 — 만들기 걷기 1226)
+    const use = root.querySelector<HTMLElement>('[data-write-step="make"] [data-action="ai-use"]');
+    const done = isLook() ? look.result : ai.result;
+    const made = done && done.kind !== 'failed' ? done.run_id : null;
+    // 지금 칸의 글이 이 AI 글이 아닐 때만(자료에서 넘어온 글 · 앞서 쓴 AI 글은 기록 번호가 다르다)
+    if (use && made !== null && ai.used?.run_id !== made && unusedTold !== made) {
+      unusedTold = made;
+      return fail(MAKE_TEXT.unusedAsk, use);
+    }
     const p = problems(false, false, true);
     const noBody = !state.body.trim() && (state.template !== 'class_open' || !state.title.trim());
     if (!aiTried() && (noBody || (p && (p.field === 'title' || p.field === 'body')))) return goDirect();
@@ -2064,7 +2077,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ...groups,
       h('p', { class: 'adm-help adm-tpl-direct' }, '틀 없이 쓰려면 ', guardCarried(h('a', { class: 'adm-btn', href: `${LIST_HREF[fromType]}#new`, 'data-direct': '' }, '직접 쓰기'))),
     );
-    const f = footer([guardLeave(h('a', { class: 'adm-btn', href: listHref(), 'data-action': 'cancel' }, '취소'))]);
+    // 주요 정보에서 [이전]으로 돌아왔으면 고른 틀 그대로 앞으로 가는 단추(없으면 다음에 무엇을 누를지 모른다 — 만들기 걷기 1226)
+    const forward = state.template && templateReady(state.template) ? btn('다음', 'next', () => go('info'), true) : null;
+    const f = footer([guardLeave(h('a', { class: 'adm-btn', href: listHref(), 'data-action': 'cancel' }, '취소')), ...(forward ? [forward] : [])]);
     f.notes.prepend(note);
     root.append(scope);
     mountFooter(scope, f);
@@ -4479,7 +4494,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function useAi(draft: { title: string; summary: string; body: string }, passed: boolean, hits: AiUsed['hits'] = [], record: { title: string; summary: string; body: string } = draft): void {
     const has = [state.title, state.summary, state.body].some((x) => x.trim());
     const same = state.title === draft.title && state.summary === draft.summary && state.body === draft.body;
-    if (has && !same && !window.confirm(AI_TEXT.replaceAsk)) return;
+    // 자료에서 넘어온 글 그대로면(사람이 고치지 않음) 묻지 않는다 — 덮어쓴 뒤에도 [되돌리기]가 있다(만들기 걷기 1226)
+    const untouched = Boolean(handoff?.extract) && state.title === handoff?.title && state.summary === handoff.summary && state.body === handoff.body;
+    if (has && !same && !untouched && !window.confirm(AI_TEXT.replaceAsk)) return;
     if (!undoTaken) takeUndo();
     undoTaken = false;
     state.title = draft.title;
@@ -4870,6 +4887,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (!docPics.length) return null;
     const t = DOC_PHOTO_TEXT;
     const use = h('button', { type: 'button', class: 'adm-btn', 'data-doc-pics-use': '' }, t.use);
+    // 사진으로 볼 그림(글자 중심 그림 빼고)을 한 번에 — 고르기만 하고 올리지는 않는다(얼굴 가리기는 장마다 그대로)
+    const photosOnly = () => docPics.filter((p) => !p.bad && p.kind !== 'text');
+    const all = h('button', { type: 'button', class: 'adm-btn', 'data-doc-pics-all': '' }, t.all);
+    all.addEventListener('click', () => {
+      const on = photosOnly().some((p) => !p.on);
+      for (const p of photosOnly()) p.on = on;
+      for (const cb of box.querySelectorAll<HTMLInputElement>('[data-doc-pic]')) cb.checked = docPics[Number(cb.dataset.docPic)]?.on ?? false;
+      sync();
+    });
     const note = h('p', { class: 'adm-help', role: 'status', 'aria-live': 'polite', 'data-doc-pics-note': '' });
     const title = h('h3', { class: 'adm-doc-pics__t', id: 'doc-pics-h' });
     // 모두 열 수 없는 그림일 때 한 줄(role=status — 그림을 열어 보고 나서야 알 수 있어 늦게 바뀐다)
@@ -4886,6 +4912,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       title.textContent = t.title(usable);
       box.dataset.docPics = String(usable);
       use.disabled = usable === 0;
+      all.hidden = photosOnly().length < 2;
+      all.textContent = photosOnly().every((p) => p.on) ? t.allOff : t.all;
       empty.hidden = usable > 0;
       help.hidden = usable === 0;
       empty.textContent = usable ? '' : t.noneUsable(docPics.length);
@@ -4952,7 +4980,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       drawDocPics();
     });
     sync();
-    box.append(title, empty, help, list, ...(textFold ? [textFold] : []), h('p', { class: 'adm-form__actions' }, use), note);
+    box.append(title, empty, help, list, ...(textFold ? [textFold] : []), h('p', { class: 'adm-form__actions' }, all, use), note);
     return box;
   }
 
@@ -5462,6 +5490,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       return;
     }
     draw();
+    focusDone();
     // 완료 화면 맨 위 상자가 같은 말을 하므로 떠 있는 알림(toast)은 띄우지 않는다 — 360 에서 상태 줄 · 요청한 글 제목을 가렸다(재작업 #94 8).
     // 화면 읽기 도구에는 걸음 알림 자리(한 번 만든 알림 영역)로 알린다.
     announcer.textContent = doneText;
@@ -5564,7 +5593,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     afterRequest = true;
     autosaveText = '';
     draw();
+    focusDone();
     announcer.textContent = EDIT_TEXT.sent;
+  }
+
+  /** 요청 · 공개 뒤: 누른 단추가 사라져 초점이 문서 처음으로 돌아가던 것 — 완료 상자 제목으로 옮긴다(자판 · 화면 읽기 도구, 관리자 걷기 1226) */
+  function focusDone(): void {
+    const t = root.querySelector<HTMLElement>('[data-write-done] .adm-done-box__t');
+    if (!t) return;
+    t.tabIndex = -1;
+    t.focus();
   }
 
   /** [수정 요청 거두기]: 요청 줄을 지우고 요청에만 있던 파일을 지운 뒤 공개 글 값으로 다시 연다 */

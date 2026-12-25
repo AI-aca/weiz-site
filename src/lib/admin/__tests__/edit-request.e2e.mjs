@@ -88,6 +88,10 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/notices/`);
       await page.locator('[data-edit-badge="open"]').waitFor();
       assert.equal(await page.locator('[data-edit-badge]').count(), 1);
+      // 대시보드 "확인 대기"와 같은 셈(PR 398 채점 −1: 대시보드 1건인데 목록 위에는 0건)
+      const pend = t.posts.filter((p) => p.type === 'notice' && p.status === 'pending').length;
+      const head = await page.locator('.adm-count, [role="status"]').filter({ hasText: '확인 대기' }).first().textContent();
+      assert.ok(head.includes(`확인 대기 ${pend + 1}건(공개 글 수정 요청 1건 포함)`), `목록 위 셈이 대시보드와 다름: ${head}`);
       await shot(page, `manager-list-${width}`);
 
       await page.goto(`${base}/admin/notices/#edit-13`);

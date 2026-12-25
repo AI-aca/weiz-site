@@ -1,11 +1,11 @@
 /**
- * 휴대폰 키보드가 올라왔을 때 아래에 붙은 저장·공개 버튼 줄이 키보드에 가려지지 않게 한다.
+ * 휴대폰 키보드가 올라왔을 때 아래에 붙은 저장·공개 버튼 줄 · 알림 띠 · 창의 끝이 키보드에 가려지지 않게 한다.
  * 아이폰 사파리와 안드로이드 크롬(기본값)은 키보드가 올라와도 레이아웃 높이가 그대로이고 "보이는 영역"(visualViewport)만 줄어
- * 화면 아래에 붙인(sticky bottom) 요소가 키보드 뒤로 숨는다. 가려진 높이를 --kb 로 넘겨 그만큼 위에 붙인다.
+ * 화면 아래에 붙인(sticky bottom) 요소가 키보드 뒤로 숨는다. 가려진 높이를 문서 전체(:root)의 --kb 로 넘겨 그만큼 위에 붙인다(AdminLayout.astro).
  */
-export function followKeyboard(el: HTMLElement): () => void {
+function followKeyboard(el: HTMLElement): void {
   const vv = window.visualViewport;
-  if (!vv) return () => {};
+  if (!vv) return;
   const update = () => {
     const covered = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
     el.style.setProperty('--kb', `${covered}px`);
@@ -14,10 +14,6 @@ export function followKeyboard(el: HTMLElement): () => void {
   vv.addEventListener('resize', update);
   vv.addEventListener('scroll', update);
   update();
-  return () => {
-    vv.removeEventListener('resize', update);
-    vv.removeEventListener('scroll', update);
-  };
 }
 
 /**
@@ -26,11 +22,15 @@ export function followKeyboard(el: HTMLElement): () => void {
  * 위에 붙어 다니는 서식 줄(.adm-fmtbar)에 칸 윗변이 가리면 아래로 굴린다(Shift+Tab 으로 위로 옮길 때).
  * 휴대폰 키보드가 올라와 보이는 영역이 줄어들 때도 다시 맞춘다.
  */
-export function keepFocusAboveBar(form: HTMLElement, bar: HTMLElement): () => void {
+function keepFocusAboveBar(): void {
   const GAP = 8;
   const fit = () => {
     const el = document.activeElement;
-    if (!(el instanceof HTMLElement) || !form.contains(el) || bar.contains(el) || el.matches('button, [type="checkbox"]')) return;
+    // 창(dialog) 안의 칸은 뒤 화면의 고정 줄과 겹치지 않는다. 단추 · 확인 칸은 자판으로 왔을 때만(누를 때 화면이 움직이지 않게)
+    if (!(el instanceof HTMLElement) || el === document.body || el.closest('dialog, .adm-post-actions')) return;
+    if (el.matches('button, [type="checkbox"]') && !el.matches(':focus-visible')) return;
+    const bar = [...document.querySelectorAll<HTMLElement>('.adm-post-actions')].find((b) => b.getClientRects().length > 0);
+    if (!bar) return;
     // 고르기 단추(소식지 공휴일 정상수업 · 휴원)는 보이는 글자 칸(감싼 label)을 줄 위로 — 단추 자체는 화면에 1px 이라 그것만 보면 글자가 줄에 가린다
     // (2026-12-07 재채점 N3: 머리 줄 센터 선택을 숨겨 칸이 위로 올라오며 드러남)
     const r = (el.matches('[type="radio"]') ? (el.closest('label') ?? el) : el).getBoundingClientRect();
@@ -52,10 +52,15 @@ export function keepFocusAboveBar(form: HTMLElement, bar: HTMLElement): () => vo
     if (by > 0) window.scrollBy({ top: by, behavior: 'instant' });
   };
   const later = () => requestAnimationFrame(() => requestAnimationFrame(fit));
-  form.addEventListener('focusin', later);
+  document.addEventListener('focusin', later);
   window.visualViewport?.addEventListener('resize', later);
-  return () => {
-    form.removeEventListener('focusin', later);
-    window.visualViewport?.removeEventListener('resize', later);
-  };
+}
+
+let watching = false;
+/** 관리자 화면마다 한 번(boot.ts): 화면마다 따로 붙이면 빠지는 화면이 생긴다(자료로 만들기 · 확인 대기에 없었음, 웹킷 걷기 2026-12-26) */
+export function watchKeyboard(): void {
+  if (watching) return;
+  watching = true;
+  followKeyboard(document.documentElement);
+  keepFocusAboveBar();
 }

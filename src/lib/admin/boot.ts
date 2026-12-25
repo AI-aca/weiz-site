@@ -12,6 +12,8 @@ import { clear, h } from './dom';
 import { HUB_LABEL, centerLabel } from './my-centers';
 import { accountDraftCount, forgetAccount, notePurged, purgeExpired, purgedText, takePurged, watchOtherTabLogout } from './editor/draft';
 import { FLUSH_EVENT } from './editor/post-form';
+import { watchKeyboard } from './editor/viewport';
+import { keepFocus } from './focus-keep';
 import { forgetHandoffs } from './make-from-handoff';
 import { forgetSessionKeeps } from './session-keep';
 import { removeMedia } from './media';
@@ -220,6 +222,8 @@ function isAuthError(error: { message?: string; code?: string; status?: number }
 }
 
 export async function boot(mount: Mount, options: BootOptions = {}): Promise<void> {
+  watchKeyboard();
+  keepFocus();
   // 로그아웃 없이 남은 기기 보관본 가운데 기한(editor/draft.ts KEEP_DAYS)이 지난 것을 지운다(공용 PC).
   // 지운 건수는 화면을 그린 뒤 알린다(로그인 화면에서 지운 것 포함, N5). 화면까지 못 가면 다음 화면이 알리게 남는다.
   notePurged(purgeExpired());

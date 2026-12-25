@@ -3,7 +3,7 @@
  *
  * AI 가 읽은 결과(make-from-read.ts MfExtracted — 서버 맞대기를 거친 값)에서 소식지 입력 자료(editor/newsletter.ts NlInput)를 만든다.
  *   - 달: 자료의 제목 줄 · 첫 문장에 "2월 소식지(입니다)"라고 적혀 있으면 그 달(titleMonths), 적힌 달과 일정의 달이 다른데 정할 수 없으면 되묻기, 적힌 달이 없으면 facts.dates 의 YYYY-MM 가운데 가장 많은 달. 가장 많은 달이 둘 이상이면 고르지 않고 choices 로 돌려준다(되묻기 — 화면이 고르게 함).
- *   - 공휴일: 그 달을 fillHolidays(기존)로. 정상수업 · 휴원은 고르지 않은 채(null) — 지금처럼 사람이 고른다.
+ *   - 공휴일: 그 달을 fillHolidays(기존)로. 자료가 그날 "센터가 쉰다"고 분명히 적은 것만 휴원, 나머지는 고르지 않은 채(null) — 사람이 고른다.
  *   - 주차: 비워 둔다(코드가 나누지 않는다).
  *   - 주요 일정: 그 달의 facts.dates → events. 종류는 일정 글의 낱말(memo-parse.ts readSchedule — 휴원 · 시험 · 개강 · 납부 · 설명회 …),
  *     못 고르면 "행사" + 노란 칸, 낱말이 섞였거나 부정하는 말이 붙어 짐작한 종류도 노란 칸. 날짜 · 글이 짐작 · 확인 필요면 노란 칸. 다른 달 일정은 넣지 않고 "글에 넣지 않은 것"으로.
@@ -17,6 +17,7 @@ import { NL_KINDS, NL_LIMITS, parseYmd, type NlKind } from '../post-newsletter.t
 import { emptyNl, fillHolidays, monthMismatch, type MonthMismatch, type NlCardIn, type NlEventIn, type NlInput } from './editor/newsletter.ts';
 import { ASK_MAX, type AskField } from './make-from-ask.ts';
 import type { MfExtracted, MfField } from './make-from-read.ts';
+import { restDoubt, shakenDay, wholeRest } from './make-from-sure.ts';
 import { readSchedule } from './memo-parse.ts';
 
 /**
@@ -47,6 +48,12 @@ export const MF_NL_TEXT = {
   overCards: (n: number) => `표 ${n}개는 카드 한도(${NL_LIMITS.cards}개)를 넘어 넣지 않았습니다.`,
   tableCut: (title: string) => `"${title}" 표가 카드 표 크기(${NL_LIMITS.tableCols}칸 × ${NL_LIMITS.tableRows}줄)를 넘어 카드에 넣지 않았습니다.`,
   kindGuess: `일정 글에서 종류를 찾지 못해 "${NL_KINDS.event}"로 두었습니다.`,
+  /** 낱말로 정한 종류를 확인받을 때(낱말이 섞임 · "고등부만 휴강"처럼 일부 · 조건 · 지난 일) */
+  kindCheck: (label: string) => `일정 종류를 "${label}"${/[원강]$/.test(label) ? '으로' : '로'} 두었습니다. 자료의 뜻과 다르면 다음 화면에서 바꾸세요.`,
+  /** 자료에 휴원이라 적혀 묻지 않고 넣은 공휴일 */
+  restSet: (names: string) => `자료에 적힌 대로 공휴일 칸에 휴원으로 넣습니다: ${names}. 방문자 글에 "센터가 쉽니다"로 나옵니다. 다르면 다음 화면의 [공휴일]에서 바꾸세요.`,
+  /** 고르지 않고 비워 둔 공휴일 */
+  restAsk: (names: string) => `다음 화면의 [공휴일]에서 정상수업 · 휴원을 골라 주세요: ${names}`,
   /** 내용(제목)이 빈 일정 칸 — 자료의 일정 글이 길어 비운 것. 다음 화면 [다음]이 막으므로 여기서 미리 알린다(최종 걸어 보기 1222 G6) */
   emptyTitle: '일정 내용이 비어 있습니다. 다음 화면에서 내용을 넣거나 이 일정을 지워야 [다음]으로 갈 수 있습니다.',
   /** 자료에 날짜만 있고 내용이 없는 일정은 일정 칸에 넣지 않는다 — 넣으면 다음 화면 [다음]이 "내용: 비어 있습니다"로 막는다(PR #321 채점 D4) */
@@ -74,7 +81,7 @@ const TITLE_LINE = new RegExp(
   'u',
 );
 /** 이번 호인지 가르지 못한 "N월 소식지"("…에서 · …에 이어"처럼 다른 호를 가리키는 꼴은 뺀다) */
-const SAID_LOOSE = /(?<![\d.~-])(?:(20\d{2})\s?년\s?)?(1[0-2]|[1-9])\s?월\s?(?:호\s?)?(?:소식지|뉴스레터)(?!\s?에)/gu;
+const SAID_LOOSE = /(?<![\d.~-])(?:(20\d{2})\s?년\s?)?(1[0-2]|[1-9])\s?월\s?(?:호\s?)?(?:소식지|뉴스레터)(?!\s?(?:에|가 아니|는 아니|이 아니|말고|아님|아닙))/gu;
 /** 줄 → 문장(마침표 · 느낌표 · 물음표 뒤 빈칸에서) */
 const sentences = (s: string): string[] => s.split(/\r?\n|(?<=[.!?])\s+/).filter((t) => t.trim());
 const SAID_ANY = new RegExp(String.raw`(?<![\d.~-])${SAID}`, 'gu');
@@ -222,6 +229,8 @@ export interface NlFill {
   yellow: string[];
   /** 글에 넣지 않은 것(다른 달 일정 · 한도 넘침 · AI 문장 안내) */
   left: string[];
+  /** 자료에 적힌 대로 휴원으로 넣은 공휴일 이름(확인 화면이 알린다) */
+  rest: string[];
   /** 공휴일 자료에 그 해가 있나(없으면 화면이 "공휴일을 직접 넣어 주세요") */
   holidaysKnown: boolean;
 }
@@ -244,15 +253,18 @@ function cardOf(t: MfExtracted['tables'][number], n: number): NlCardIn | null {
 
 /**
  * 소식지 입력 자료 만들기. month 를 주면 그 달로(되묻기에서 고른 달), 주지 않으면 pickMonth 가 하나로 정할 때만.
+ * sent: 보낸 자료 글 — 공휴일을 휴원으로 넣기 전에 그 날을 말하는 다른 문장("단, 고등부는 정상 수업합니다")을 본다.
  * 달이 없으면 일정 · 공휴일은 비운 채 카드만 채우고, 일정은 모두 left 로(달을 고른 뒤 다시 부르면 들어간다).
  */
-export function nlFromExtract(x: MfExtracted, month = pickMonth(x).month): NlFill {
+export function nlFromExtract(x: MfExtracted, month = pickMonth(x).month, sent = ''): NlFill {
   const data = emptyNl(month);
   const yellowKeys: string[] = [];
   const left: string[] = [];
   const hol = month ? fillHolidays(month) : { list: [], known: false };
   data.holidays = hol.list;
 
+  /** 일정마다 근거 글(내용 · 자료 자리) */
+  const said: string[][] = [];
   let overEvents = 0;
   for (const d of x.facts.dates) {
     const date = typeof d.date.value === 'string' ? d.date.value : '';
@@ -272,7 +284,13 @@ export function nlFromExtract(x: MfExtracted, month = pickMonth(x).month): NlFil
       continue;
     }
     const i = data.events.length;
-    const { kind: found, guess: kindGuess } = scheduleKindRead(label);
+    const read = scheduleKindRead(label);
+    // "휴원 없이 정상 수업"은 휴원 일정이 아니다. 일부 · 조건 · 지난 일("고등부만 휴강")은 종류를 확인받는다
+    const texts = [label, d.label.quote, d.date.quote].filter(Boolean);
+    const doubt = read.kind === 'closed' ? (texts.some((t) => restDoubt(t) === 'denied') ? 'denied' : texts.some((t) => restDoubt(t)) ? 'unsure' : '') : '';
+    const found = doubt === 'denied' ? null : read.kind;
+    const kindGuess = read.guess || doubt !== '';
+    said.push(texts);
     const kind: NlKind = found ?? 'event';
     const title = [...label].length > NL_LIMITS.eventTitle ? '' : label;
     // 범위 일정("2/9~2/11 설 연휴 휴원")은 끝 날짜도 — 서버가 같은 자료 글자에서 읽은 끝 날짜(verify.ts rangeEnd)가 시작 뒤일 때만(실제 시험 12-23 F6)
@@ -285,6 +303,20 @@ export function nlFromExtract(x: MfExtracted, month = pickMonth(x).month): NlFil
     if (!found || kindGuess) yellowKeys.push(`nl.e.${i}.kind`);
   }
   if (overEvents) left.push(MF_NL_TEXT.overEvents(overEvents));
+  // 자료가 그 공휴일에 "센터가 쉰다"고 분명히 적었으면 "정상수업 · 휴원"을 다시 묻지 않는다(만들기 걷기 1226). 부정 · 일부 · 조건 · 지난 일이거나 모르겠으면 비워 사람이 고른다(PR 401 채점)
+  const doc = [sent, x.title, ...x.points.map((p) => p.text), ...x.sections.flatMap((s) => [s.heading, ...s.paragraphs]), ...x.omitted, ...said.flatMap((t, i) => t.map((s) => `${data.events[i].start} ${s}`))].join('\n');
+  const rest: string[] = [];
+  data.holidays = data.holidays.map((hd) => {
+    if (hd.open !== null) return hd;
+    const on = data.events.map((e, i) => ({ e, i })).filter(({ e }) => e.start <= hd.date && hd.date <= (e.end || e.start));
+    const closing = on.filter(({ e, i }) => e.kind === 'closed' && wholeRest(said[i][0]));
+    if (!closing.length) return hd;
+    // 같은 날 다른 일정(특강 · 시험 · 일부 휴강)이 있으면 센터 전체가 쉬는지 모른다(교육비 납부 기간은 괜찮다)
+    if (on.some(({ e, i }) => e.kind !== 'pay' && !closing.some((c) => c.i === i))) return hd;
+    if (shakenDay(doc, hd, closing.flatMap(({ i }) => said[i]))) return hd;
+    rest.push(hd.name);
+    return { ...hd, open: false };
+  });
 
   let overCards = 0;
   x.tables.forEach((t, k) => {
@@ -305,5 +337,5 @@ export function nlFromExtract(x: MfExtracted, month = pickMonth(x).month): NlFil
   const aiText = [x.title, ...x.points.map((p) => p.text), ...x.sections.flatMap((s) => [s.heading, ...s.paragraphs])].map((s) => s.trim()).filter(Boolean);
   if (aiText.length) left.push(MF_NL_TEXT.aiText, ...aiText);
   left.push(...x.omitted);
-  return { data, yellow: yellowKeys, left, holidaysKnown: hol.known };
+  return { data, yellow: yellowKeys, left, rest, holidaysKnown: hol.known };
 }

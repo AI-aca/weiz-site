@@ -50,7 +50,6 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager, textPicNote } from '../editor/photos';
 import { makeFromHref } from '../make-from-read';
 import { openPreview } from '../editor/preview';
-import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, consentNeededText, HONOR_CATEGORY, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { listThumb } from '../list-thumb';
@@ -369,9 +368,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       }
       const drafts = rows.filter((r) => statusOf(r) === 'draft').length;
       const pending = rows.filter((r) => statusOf(r) === 'pending').length;
-      status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'} · 임시저장 ${drafts}건 · 확인 대기 ${pending}건`;
       await Promise.all([readEventKinds(page), readViews(page), readEditRequests(page)]);
       if (ticket !== loading) return; // 짝 일정 · 조회수를 읽는 사이 거르기가 바뀜 — 새 읽기가 그린다
+      // 공개 글의 "수정 요청 중"도 총괄 확인을 기다리는 것 — 대시보드 "확인 대기"(review-queue.ts centerReviewCounts)와 같은 셈으로(PR 398 채점: 대시보드 1건인데 목록 위에는 0건)
+      const edits = rows.filter((r) => statusOf(r) === 'published' && editReqs?.get(r.id)?.status === 'open').length;
+      status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'} · 임시저장 ${drafts}건 · 확인 대기 ${pending + edits}건${edits ? `(공개 글 수정 요청 ${edits}건 포함)` : ''}`;
       for (const row of rows) list.append(card(row, local.has(row.id)));
     }
 
@@ -1192,9 +1193,6 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       ? stepNavList({ label: '공개 글 수정 요청 단계', steps: ASK_STEPS.map((label) => ({ key: label, label })), at: 0, done: () => false })
       : null;
     body.append(head, ...[askSteps, handNote, lockNote, editBox, reasonNote, oldNote, banner].filter((el): el is HTMLElement => el !== null), form);
-    const stopKeyboard = followKeyboard(bar);
-    // 초점 받은 칸이 아래 고정 줄에 겹치지 않게(360px · 버튼 넷에서 본문 칸 아래가 가려졌다)
-    const stopFocusFit = keepFocusAboveBar(form, bar);
 
     // ── 자동 보관(이 기기)
     let timer: number | undefined;
@@ -1265,8 +1263,6 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     function teardown(): void {
       window.clearTimeout(timer);
       stopStore();
-      stopKeyboard();
-      stopFocusFit();
     }
     if (restore) storeNow();
 
