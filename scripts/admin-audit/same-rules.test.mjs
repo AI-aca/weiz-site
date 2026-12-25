@@ -247,7 +247,7 @@ test('E4 한글 없는 영어 한 낱말도 실패 · E7 글 한 번 장면에 �
   assert.deepEqual(wide([[388, 389, 388], [600, 600, 600]]).fails, []);
   assert.deepEqual(errRun({ ...errPage('field', { invalid: cells, fieldTexts: [H], focus: { onFirst: true, what: 'input' }, rowTops: [[100, 200]] }), oneMessage: true, width: 360 }).fails, [], '360 은 한 줄 한 칸');
   const want = '지금 쓰는 비밀번호와 다른 비밀번호를 정하세요.';
-  const generic = errRun({ ...errPage('server', { boxes: [{ text: '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.', inView: true }] }), expect: want });
+  const generic = errRun({ ...errPage('server', { boxes: [{ text: '저장하지 못했습니다. 잠시 뒤 다시 시도하세요.', inView: true }] }), expect: want });
   assert.ok(generic.fails.some((f) => f.startsWith('기대 글(E8)')), generic.fails.join('\n'));
   const under = errRun({ ...errPage('server', { boxes: [{ text: want, inView: true }], fieldTexts: [want] }), expect: want });
   assert.deepEqual(under.fails.filter((f) => f.startsWith('기대 글')), []);
@@ -270,6 +270,17 @@ test('D4 새로 만들기 단추: 합격 실적 · 입시정보도 "새 ○○ �
   assert.ok(d4.some((f) => f.includes('[한 줄 넣기]')), r.fails.join('\n'));
   assert.ok(d4.some((f) => f.includes('[AI 로 쓰기]')), r.fails.join('\n'));
   assert.ok(!d4.some((f) => f.includes('[새 입시정보 AI 로 쓰기]')), r.fails.join('\n'));
+});
+
+test('거르기 줄 자리 · 고르는 칸 첫 줄 · 건수 줄은 어느 화면이나 같다(PR 385 채점 감점 1)', () => {
+  const row = (variant, left, right) => item('filterRow', variant, '', { left, right });
+  const F = { h: 52, fs: 16, border: 'b', radius: 0, padX: 12, bg: 'w', labelAt: 'above', labelFs: 16, labelFw: '500', labelGap: 6, help: [], label: '센터', mark: '필수', inline: false };
+  const pick = (labelIn, first) => item('field', 'select', '', { ...F, labelIn, first });
+  const count = (text) => item('notice', 'adm-count', text, {});
+  const only = (r) => r.fails.filter((f) => /^(거르기 줄 자리|고르는 칸 첫 줄|건수 줄)/.test(f));
+  const bad = only(run([page('inquiries', [row('chips', 524, 0), pick('field', '센터 고르기'), pick('field', '선택')]), page('review', [row('box', 0, 524), pick('filter', '전체 센터')]), page('results', [count('19줄 · 공개 17 · 숨김 2')])]));
+  assert.equal(bad.length, 6, bad.join('\n'));
+  assert.deepEqual(only(run([page('inquiries', [row('chips', 0, 0), pick('field', '센터를 고르세요'), { ...pick('field', '없음'), v: { ...pick('field', '없음').v, label: '학년 (선택)' } }]), page('review', [row('box', 0, 0), pick('filter', '전체')]), page('results', [count('19건 · 공개 17건 · 숨김 2건'), count('최근 7일 · 총 35건 (30건 표시)'), count('2명')])])), []);
 });
 
 test('D4 찾기 칸은 거르기 상자 안 맨 앞, 대기 꼬리표는 한 가지 색, 목록이 둘인 화면만 차례에서 뺀다(관리자 화면 맞대 보기 1225)', () => {
