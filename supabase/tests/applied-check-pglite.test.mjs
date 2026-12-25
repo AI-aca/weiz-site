@@ -101,6 +101,7 @@ describe('운영 적용 점검 SQL', () => {
       'google-auth': ['multi-center', 'inquiry-admin-edit'],
       'seats-export': ['inquiry-admin-edit'],
       'edit-requests': ['photo-guard-notice'],
+      'center-tuition': ['center-tuition-seen'],
     };
     // 다른 판정이 맞는 것과 까닭
     const OTHER = {
@@ -124,7 +125,7 @@ describe('운영 적용 점검 SQL', () => {
   });
 
   test('되돌림 파일을 돌리면 다시 없음', async () => {
-    for (const id of ['multi-center', 'center-closed-days', 'inquiry-admin-edit', 'honor-roster-guard', 'photo-guard-notice']) {
+    for (const id of ['multi-center', 'center-closed-days', 'inquiry-admin-edit', 'honor-roster-guard', 'photo-guard-notice', 'center-tuition-seen']) {
       const r = await inDb([...ON, id, `${id}-revert`]);
       assert.equal(r.of(id).verdict, '없음', `${id}: ${r.of(id).count} ${r.of(id).text}`);
     }

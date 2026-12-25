@@ -115,11 +115,14 @@ test('없는 칸(400)이라 칸만 줄여 다시 읽은 일정 · DB 가 아닌 
   assert.match((await build(SITE, [['posts?select=a', 500], ['posts?select=b', []], ...OK])).stopped ?? '(막지 않음)', /posts\(500\)/);
 });
 
-test('교습비 표가 아직 없는 DB(묶음 TU 넣기 전)는 저장소의 값으로 만드는 것이 정해진 길이라 세지 않는다. 다른 까닭 · 다른 표의 없음은 막는다', async () => {
+test('교습비 표가 없다는 답도 막는다(묶음 TU 운영 적용 2026-12-25 — 넣기 전의 예외를 걷음). 테스트 주소는 알림만', async () => {
   const none = (code) => json({ code, message: '[가짜]' }, 404);
   const TU = 'center_tuition?select=center_id,as_of,rows';
-  assert.deepEqual(await build(SITE, [...OK, [TU, none('PGRST205')]]), { stopped: null, warned: [] });
-  assert.match((await build(SITE, [...OK, [TU, none('PGRST125')]])).stopped ?? '(막지 않음)', /center_tuition\(404\)/);
+  for (const code of ['PGRST205', '42P01', 'PGRST125']) assert.match((await build(SITE, [...OK, [TU, none(code)]])).stopped ?? '(막지 않음)', /center_tuition\(404\)/, code);
+  assert.deepEqual(await build(SITE, [...OK, [TU, []]]), { stopped: null, warned: [] });
+  const r = await build('https://weiz.pages.dev', [...OK, [TU, none('PGRST205')]]);
+  assert.equal(r.stopped, null);
+  assert.match(r.warned.join(), /center_tuition\(404\)/);
   assert.match((await build(SITE, [...OK, [TU, 500]])).stopped ?? '(막지 않음)', /center_tuition\(500\)/);
   assert.match((await build(SITE, [...OK, ['posts?select=id', none('PGRST205')]])).stopped ?? '(막지 않음)', /posts\(404\)/);
 });
