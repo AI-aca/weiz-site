@@ -689,7 +689,8 @@ test('설명회 상세 보기(?id=) 읽기 실패: 네트워크 끊김 · 서버
   for (const fail of ['abort', '500']) {
     const { page, errors, context } = await open(`/events/?id=${EVENT_A}`, 360, { fail });
     await page.locator('[data-missing]:not([hidden])').waitFor({ timeout: 10_000 });
-    assert.equal(await page.locator('[data-missing-text]').textContent(), '설명회 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.', fail);
+    assert.equal(await page.locator('[data-missing-text]').textContent(), '잠시 후 다시 시도해 주세요.', fail);
+    assert.equal(await page.locator('[data-missing] [data-f="title"]').textContent(), '일정을 불러오지 못했습니다', fail);
     assert.equal(await page.locator('[data-found]').isHidden(), true, fail);
     assert.equal(await page.locator('[data-loading]').isHidden(), true, fail);
     assert.deepEqual(errors, [], fail);
@@ -699,7 +700,8 @@ test('설명회 상세 보기(?id=) 읽기 실패: 네트워크 끊김 · 서버
   // 없는 id 는 그대로 "찾을 수 없습니다"
   const d = await open('/events/?id=00000000-0000-0000-0000-000000000000', 360);
   await d.page.locator('[data-missing]:not([hidden])').waitFor({ timeout: 10_000 });
-  assert.equal(await d.page.locator('[data-missing-text]').textContent(), '설명회를 찾을 수 없습니다. 일정이 바뀌었거나 공개가 끝났을 수 있습니다.');
+  assert.equal(await d.page.locator('[data-missing-text]').textContent(), '삭제되었거나 공개가 끝난 일정일 수 있습니다.');
+  assert.equal(await d.page.locator('[data-missing] [data-f="title"]').textContent(), '일정을 찾을 수 없습니다');
   await d.context.close();
 });
 

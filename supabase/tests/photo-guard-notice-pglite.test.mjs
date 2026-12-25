@@ -111,7 +111,7 @@ test('시험 SQL 의 본문 · 되돌림 본문이 적용 · 되돌림 파일과
   }
   assert.equal(between(TEST, '-- ---- 되돌림 PG 본문 시작 ----\n', '-- ---- 되돌림 PG 본문 끝 ----', '시험 되돌림'), REVERT);
   assert.ok(REVERT.endsWith(ER_GUARD), '되돌림 본문 끝은 묶음 ER 의 post_edit_guard 정의 그대로');
-  assert.ok(APPLY.includes('** 운영 DB 에 적용하지 않았다(원장님 승인 뒤 총괄이 적용). **'), '머리말: 운영 미적용');
+  assert.ok(APPLY.includes('** 운영 DB 적용됨(2026-12-25 운영 읽기 전용 점검으로 확인'), '머리말: 운영 적용됨');
   assert.ok(APPLY.includes(`"PHOTO_GUARD_TEST total=${TOTAL} mismatches=0"`), '머리말의 시험 건수가 이 시험과 같다');
 });
 

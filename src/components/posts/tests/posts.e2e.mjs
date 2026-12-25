@@ -450,13 +450,13 @@ test('대체 주소: 정적 글은 정적 주소로, 임시저장·없는 번호
 
   for (const q of ['106', '999', '1%20or%201=1']) {
     const b = await open(`/songdo/stories/view/?no=${q}`);
-    await b.page.locator('[data-f="state"]', { hasText: '글을 찾을 수 없습니다' }).waitFor();
+    await b.page.locator('[data-f="title"]', { hasText: '글을 찾을 수 없습니다' }).waitFor();
     await b.context.close();
   }
 
   // 다른 센터 범위의 글 번호는 열리지 않는다
   const c = await open('/sanbon/stories/view/?no=101');
-  await c.page.locator('[data-f="state"]', { hasText: '글을 찾을 수 없습니다' }).waitFor();
+  await c.page.locator('[data-f="title"]', { hasText: '글을 찾을 수 없습니다' }).waitFor();
   await c.context.close();
 });
 
@@ -857,7 +857,7 @@ const recordShifts = () => {
 /** 대체 주소에서 안내 문구가 나올 때까지 기다리고, 그 사이 화면이 밀리지 않았는지 본다. */
 async function expectNotFound(pathname) {
   const { page, errors, context } = await open(pathname, 390, { data: DATA_MORE, init: recordShifts, delay: 500 });
-  await page.locator('[data-f="state"]', { hasText: '글을 찾을 수 없습니다' }).waitFor({ timeout: STALL_WAIT_MS });
+  await page.locator('[data-f="title"]', { hasText: '글을 찾을 수 없습니다' }).waitFor({ timeout: STALL_WAIT_MS });
   await page.waitForTimeout(300);
   // 불러오는 중 → 안내로 바뀔 때 바닥글이 밀리면 안 된다(2026-12-05 CLS 0.25~0.3 이던 결함)
   const shift = await page.evaluate(() => window.__shift);

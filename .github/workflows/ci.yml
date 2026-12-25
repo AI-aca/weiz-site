@@ -437,6 +437,14 @@ jobs:
       - name: 구역 이동 자리 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: node scripts/quality/record.mjs ui-jump -- node scripts/ui-audit/jump.e2e.mjs
+      # 아주 좁은 폭(180 ~ 360) 넘침 · 스크립트가 오기 전 누름 · 없는 글 제목 · 같은 바탕 사이 줄(두 번째 걷기 2026-12-25)
+      - name: 아주 좁은 폭 · 스크립트 전 누름 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: node scripts/quality/record.mjs ui-narrow -- node --test --test-concurrency=1 scripts/ui-audit/narrow.e2e.mjs
+      # 자판 걷기: Tab 차례 · 초점 테두리 네 변(실제 픽셀) · 적는 칸 테두리 3 대 1 · 꼭 적을 칸 안내 · 자동 넘김(접근성 걷기 2026-12-25)
+      - name: 자판 걷기 · 초점 테두리 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: node scripts/quality/record.mjs ui-a11y -- node --test --test-concurrency=1 scripts/ui-audit/a11y.e2e.mjs
       - *upload-part
 
   # 창 안 예약 시험은 한 러너에서 20 ~ 22분이라 시험 하나씩을 2조각에 나눠 나란히 돈다(src/components/posts/tests/reserve-shard.mjs — 합이 전체 · 겹침 0 은 단위 시험).

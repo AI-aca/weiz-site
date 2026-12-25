@@ -110,7 +110,7 @@ test('시험 SQL 의 본문 · 되돌림 본문이 적용 파일 · 되돌림 �
     assert.equal(between(TEST, s, e, 'inquiry-admin-edit-test.sql'), BODY, s.trim());
   }
   assert.equal(between(TEST, '-- ---- 되돌림 IE 본문 시작 ----\n', '-- ---- 되돌림 IE 본문 끝 ----', '시험 되돌림'), REVERT);
-  assert.ok(APPLY.includes('** 운영 DB 미적용. 총괄이 원장님께 여쭌 뒤 적용한다.'));
+  assert.ok(APPLY.includes('** 운영 DB 적용됨(2026-12-25 운영 읽기 전용 점검으로 확인'));
   assert.ok(APPLY.includes(`"INQUIRY_ADMIN_EDIT_TEST total=${TOTAL} mismatches=0"`), '머리말의 시험 건수가 이 시험과 같다');
 });
 

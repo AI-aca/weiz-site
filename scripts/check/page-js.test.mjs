@@ -63,10 +63,10 @@ test('화면 종류마다 첫 화면 JS 가 상한 안이다', { skip: NO_DIST }
 
 /**
  * 파일(src 아래 경로) 글에서 lib/posts · posts-data · event-cards 를 부르는 동적 import 자리("파일:줄"). 파일 전체를 보고 주소를 파일 자리에서 풀어 견준다 —
- * 줄을 나눈 import( · 백틱 주소 · lib 안의 './posts-data' · 주석이 든 괄호도 잡는다(PR 375 채점 3). 자료형 자리(typeof import('…') · import('…').이름)는 뺀다.
+ * 줄을 나눈 import( · 백틱 주소 · lib 안의 './posts-data' · 주석이 든 괄호 · 괄호 앞을 띄운 것 · 줄 주석도 잡는다(PR 375 · 377 채점 3). 자료형 자리(typeof import('…') · import('…').이름)는 뺀다.
  */
 function directImports(file, text) {
-  const call = /(?<!typeof\s+)\bimport\(\s*(?:\/\*[\s\S]*?\*\/\s*)*(['"`])([^'"`]+)\1\s*[,)](?!\s*\.\s*[A-Z])/g;
+  const call = /(?<!typeof\s+)\bimport(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*\((?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*(['"`])([^'"`]+)\1(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*[,)](?!\s*\.\s*[A-Z])/g;
   return [...text.matchAll(call)]
     .filter((m) => /^lib\/(?:posts|posts-data|event-cards)(?:\.ts)?$/.test(m[2].startsWith('.') ? path.posix.join(path.posix.dirname(file), m[2]) : m[2].replace(/^(?:\/src\/|@\/|~\/)/, '')))
     .map((m) => `${file}:${text.slice(0, m.index).split('\n').length}`);
@@ -80,12 +80,16 @@ test('직접 동적 import 찾기: 줄 나눔 · 백틱 · lib 안 상대 주소
     [page, "await import(\n  '../../lib/posts-data'\n)"],
     [page, 'await import(`../../lib/posts`)'],
     [page, "await import(/* 늦게 */ '../../lib/posts')"],
+    [page, "await import ('../../lib/posts')"],
+    [page, "await import(// 늦게\n  '../../lib/posts-data'\n)"],
+    [page, "await import('../../lib/posts' /* 끝 */)"],
     ['lib/x.ts', "await import('./posts-data')"],
     ['lib/deep/x.ts', "await import('../posts')"],
   ]) assert.deepEqual(directImports(file, text), [`${file}:1`], text);
   for (const [file, text] of [
     [page, "await import('../../lib/posts-late')"],
     [page, "let m: typeof import('../../lib/posts-data');"],
+    [page, "let m: typeof import ('../../lib/posts-data');"],
     [page, "let p: import('../../lib/posts').Post;"],
     [page, "await import('./posts')"],
     ['lib/x.ts', "await import('./post-event')"],

@@ -1,7 +1,7 @@
 -- =====================================================================
 -- 묶음 IE 되돌림 — supabase/inquiry-admin-edit.sql 을 되돌린다.
 --
--- ** 운영 DB 미적용(묶음 IE 가 적용된 뒤에만 쓴다). **
+-- ** 묶음 IE 는 운영 DB 적용됨(2026-12-25 운영 읽기 전용 점검으로 확인, 적용한 날짜 기록 없음). 이 파일은 IE 를 되돌릴 때만 쓴다. **
 --   되돌리면: 관리자 함수 넷(inquiry_admin_ready · update · create · check)과 트리거 둘(inquiries_entry_stamp · inquiries_event_move)이 없어지고,
 --   신청 가드(inquiries_event_guard)는 묶음 SX 본문(seats-export.sql SX-4) 글자 그대로 돌아간다. 칸 셋(entered_by · entered_by_name · privacy_method)도 지운다.
 --   화면은 [예약 내용 고치기] · [직접 예약 넣기]를 다시 "준비 중"으로 막는다.

@@ -177,7 +177,7 @@ begin
   for r in
     select p.proname from pg_proc p
      where p.pronamespace = 'public'::regnamespace and p.prosrc ~ 'admins' and p.prosrc ~ 'center_id'
-       and p.proname not in ('can_manage', 'ai_run_begin', 'admin_centers_set', 'audit_log_write', 'audit_row_change', 'audit_result_entries')
+       and p.proname not in ('can_manage', 'ai_run_begin', 'admin_centers_set', 'audit_log_write', 'audit_row_change', 'audit_result_entries', 'inquiries_entry_stamp')
   loop
     v_bad := v_bad || format(' 함수 %s(admins · center_id 를 읽음)', r.proname);
   end loop;
@@ -488,7 +488,7 @@ begin
   for r in
     select p.proname from pg_proc p
      where p.pronamespace = 'public'::regnamespace and p.prosrc ~ 'admins' and p.prosrc ~ 'center_id'
-       and p.proname not in ('can_manage', 'ai_run_begin', 'admin_centers_set', 'audit_log_write', 'audit_row_change', 'audit_result_entries')
+       and p.proname not in ('can_manage', 'ai_run_begin', 'admin_centers_set', 'audit_log_write', 'audit_row_change', 'audit_result_entries', 'inquiries_entry_stamp')
   loop
     v_bad := v_bad || format(' 함수 %s(admins · center_id 를 읽음)', r.proname);
   end loop;

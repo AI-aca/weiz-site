@@ -79,7 +79,7 @@ const { id = 'copy-link' } = Astro.props;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 160px;
+    min-width: min(160px, 100%);
     min-height: var(--btn-h);
     padding: 0 24px;
     border: 1px solid var(--c-line-strong);
