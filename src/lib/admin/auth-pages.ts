@@ -9,6 +9,7 @@
 import { afterFirstScreen, lazySupabase } from '../lazy-data';
 import { notePurged, purgeExpired } from './editor/draft';
 import { CLAIM_TEXT, type ClaimResult, callAccounts, oauthErrorText } from './accounts';
+import { UNKNOWN_SAVE_TEXT } from './dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from './field-error';
 
 /**
@@ -174,7 +175,9 @@ export async function initLogin(): Promise<void> {
     claim = await callAccounts<ClaimResult>(supabase, { action: 'claim' });
   } catch (err) {
     await signOut();
-    return finish(err instanceof Error && err.message ? err.message : CLAIM_FAIL, 'error');
+    // 까닭 모를 서버 오류의 기본 글은 "저장하지 못했습니다" — 로그인 화면에서는 저장한 것이 없다(하루 따라가기 2026-12-25)
+    const why = err instanceof Error ? err.message : '';
+    return finish(why && why !== UNKNOWN_SAVE_TEXT ? why : CLAIM_FAIL, 'error');
   }
 
   if (claim.status === 'approved') {
