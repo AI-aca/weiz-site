@@ -15,7 +15,7 @@
  * - 카드를 누르면 같은 화면 위 바로 보기 창으로 연다(PostModal.astro). 스크립트가 없으면 링크 그대로 글 화면으로 간다.
  * - 설명회·간담회 안내 글(event 를 줌): 카드 아래에 신청 상태 · 마감일, 신청 받는 중이면 [참석 예약](창 안 예약, 묶음 3).
  *   [참석 예약]은 글 링크 밖의 따로 된 링크다(링크 안에 링크를 넣지 않음). 판정 · 글자는 card-event.ts.
- * - 설명회 · 간담회 · 행사 안내 글과 소식지: 대표 사진 위에 종류 · 주제(소식지는 달) · 작은 한 줄을 얹는다(card-over.ts, 원장님 결정 2026-12-24).
+ * - 공지사항 · 입시정보: 대표 사진 한가운데에 주제(글 제목), 안내 글은 작은 한 줄까지, 왼쪽 위에 종류를 얹는다(card-over.ts · card-over.css, 원장님 결정 2026-12-24 · 12-25).
  *   종류 · 주제는 바로 아래 글자와 같은 말이라 화면 읽기에서 뺀다(aria-hidden). 사진 alt 는 그대로 빈 값.
  * - data-kind: 공지사항 종류 고르기(posts.ts noticeKind)가 빌드 때 그린 목록을 거를 때 쓴다.
  */
@@ -25,7 +25,6 @@ import { eventDayText, eventReserveHref, eventState, type PostEvent } from '../.
 import { cardFlags, cardSummary } from './meta';
 import { cardEventLong, cardEventText } from './card-event';
 import { cardOver } from './card-over';
-import { getCenters } from '../../lib/centers';
 import { builtPhotoOrder } from '../../lib/posts-build';
 import { admissionTable, numericColumns, storyFace, tableCountText } from '../../lib/card-table';
 import { coverSrcset } from '../../lib/cover-copies';
@@ -64,9 +63,6 @@ const evState = event ? eventState(event, Date.now()) : null;
 const evText = event && evState ? cardEventText(event, evState) : '';
 const evKind = event?.kind ?? null;
 const label = post ? cardLabel(post, evKind) : null;
-// 사진 위 글자: 공지 카드에만 칸을 둔다. 빈 틀은 브라우저가 센터 이름을 알 수 있게 이름표(data-over-names)를 싣는다(client.ts fillOver)
-const centers = notice ? await getCenters() : [];
-const over = post && notice ? cardOver(post, event, centers.find((c) => c.id === post.center_id)?.name ?? null) : null;
 const flags = post ? cardFlags(post, markHub) : '';
 // 요약은 공백만 있으면 없는 것으로 본다(meta.ts cardSummary — 빈 요약 칸이 남지 않게)
 const summary = post ? cardSummary(post.summary) : null;
@@ -77,7 +73,10 @@ const face = post?.type === 'story' ? storyFace(post) : null;
 const admTable = post?.type === 'admission' ? admissionTable(post) : null;
 const storySlots = post ? post.type === 'story' : story;
 const tableSlot = storySlots || (post ? post.type === 'admission' : admission);
+// 사진 위 글자: 공지 · 입시정보 카드에만 칸을 둔다(사진 대신 표 미리보기를 보이는 카드는 뺀다)
+const overSlot = notice || (post ? post.type === 'admission' : admission);
 const cover = face ? (face.kind === 'cover' || face.kind === 'photo' ? face.src : null) : (post?.cover_url ?? null);
+const over = post && overSlot && (cover || !admTable) ? cardOver(post, event) : null;
 const table = face?.kind === 'table' ? face.table : admTable;
 // 숫자 칸(객관식 수 · 점수 등)은 가운데 정렬(data-num) — client.ts fillTable 과 같은 판정 · 같은 속성
 const numCols = table ? numericColumns(table) : [];
@@ -157,11 +156,11 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
         )
       }
       {
-        notice && (over || !post) && (
-          <span class="pcard__over" data-slot="over" data-over-names={post ? undefined : JSON.stringify(Object.fromEntries(centers.map((c) => [c.id, c.name])))}>
+        overSlot && (over || !post) && (
+          <span class="pcard__over" data-slot="over">
             <span class="pcard__over-kind" data-slot="over-kind" aria-hidden="true">{over?.kind}</span>
             <span class="pcard__over-text">
-              <span class="pcard__over-title" data-slot="over-title" data-db-text={over && !over.fromTitle ? undefined : ''} aria-hidden="true">{over?.title}</span>
+              <span class="pcard__over-title" data-slot="over-title" data-db-text aria-hidden="true">{over?.title}</span>
               <span class="pcard__over-line" data-slot="over-line" hidden={Boolean(post) && !over?.grades && !over?.who && !over?.day}>
                 <span class="pcard__over-who" data-slot="over-who" hidden={Boolean(post) && !over?.grades && !over?.who}><span data-slot="over-grades">{over?.grades}</span><span data-slot="over-note" data-db-text>{over?.who}</span></span>
                 <span class="pcard__over-day" data-slot="over-day" hidden={Boolean(post) && !over?.day}>{over?.day}</span>

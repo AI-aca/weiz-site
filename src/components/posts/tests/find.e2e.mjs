@@ -356,7 +356,7 @@ const OVER_DATA = {
   events: FAKE_TABLES.events.map((e) => (e.id === EV_CLOSED ? { ...e, target: '초1~초3, 초5~중1 학부모 및 학생 누구나 오실 수 있습니다' } : e)),
 };
 
-test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소식지는 달과 센터 — 센터 첫 화면 · 목록, 320 · 360 · 1280 에서 넘침 없음, 다른 종류는 그대로', async () => {
+test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소식지 · 그 밖은 주제만, 사진 가운데 · 사진 폭에 견준 크기 — 센터 첫 화면 · 목록, 320 · 360 · 1280 에서 넘침 없음', async () => {
   for (const [width, path_] of [[360, '/songdo/'], [320, '/songdo/'], [1280, '/songdo/'], [360, '/songdo/notices/'], [1280, '/songdo/notices/']]) {
     const label = `${path_} ${width}`;
     const { page, errors, context } = await open(path_, width, { data: OVER_DATA });
@@ -374,7 +374,7 @@ test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소
         const box = over.getBoundingClientRect();
         const r = (s) => li.querySelector(s).getBoundingClientRect();
         const [k, big, line, day] = [r('.pcard__over-kind'), r('.pcard__over-title'), r('.pcard__over-line'), r('.pcard__over-day')];
-        return { ...out, size: getComputedStyle(li.querySelector('.pcard__over-title')).fontSize, veil: ['::before', '::after'].map((s) => getComputedStyle(li.querySelector('.pcard__over-text'), s).content).join(), shadows: ['title', 'line'].map((s) => getComputedStyle(li.querySelector(`.pcard__over-${s}`)).textShadow), lines: Math.round(big.height / 26.25), apart: big.top - k.bottom, inside: big.right <= box.right && Math.max(big.bottom, line.bottom) <= box.bottom && day.right <= box.right && k.top >= box.top };
+        return { ...out, size: getComputedStyle(li.querySelector('.pcard__over-title')).fontSize, veil: ['::before', '::after'].map((s) => getComputedStyle(li.querySelector('.pcard__over-text'), s).content).join(), shadows: ['title', 'line'].map((s) => getComputedStyle(li.querySelector(`.pcard__over-${s}`)).textShadow), lines: Math.round(big.height / parseFloat(getComputedStyle(li.querySelector('.pcard__over-title')).lineHeight)), apart: big.top - k.bottom, W: box.width, small: parseFloat(getComputedStyle(li.querySelector('.pcard__over-line')).fontSize), off: (() => { const m = r('.pcard__over-text'); return [(m.left + m.right - box.left - box.right) / 2, (m.top + m.bottom - box.top - box.bottom) / 2]; })(), align: getComputedStyle(li.querySelector('.pcard__over-title')).textAlign, inside: big.right <= box.right && Math.max(big.bottom, line.bottom) <= box.bottom && day.right <= box.right && k.top >= box.top };
       }),
     );
     const by = (title) => cards.find((c) => c.title === title);
@@ -383,19 +383,24 @@ test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소
     const eng = by(OVER_TITLES[232]);
     assert.deepEqual([eng.kind, eng.big, eng.day], ['설명회', OVER_TITLES[232], '2099년 6월 5일(금)'], label);
     const nl = by(OVER_TITLES[221]);
-    assert.deepEqual([nl.kind, nl.big, nl.who, nl.day], ['소식지', '2027년 5월', '송도센터', null], label);
+    assert.deepEqual([nl.kind, nl.big, nl.who, nl.day], ['소식지', OVER_TITLES[221], null, null], label);
     for (const c of cards.filter((x) => x.kind)) {
-      assert.equal(c.size, '21px', `${label} ${c.title}: 글자 크기를 줄임`);
+      // 원장님 확정 2026-12-25: 주제 = 사진 폭의 8.75%(휴대폰 28px · PC 34px, 24 ~ 38px), 작은 줄 = 5%, 휴대폰 · PC 모두 사진 한가운데
+      assert.ok(Math.abs(parseFloat(c.size) - Math.min(38, Math.max(24, c.W * 0.0875))) < 0.6, `${label} ${c.title}: 주제 ${c.size}, 사진 폭 ${c.W}`);
+      assert.ok(Math.abs(c.small - Math.min(22, Math.max(12.5, c.W * 0.05))) < 0.6, `${label} ${c.title}: 작은 줄 ${c.small}px, 사진 폭 ${c.W}`);
+      assert.equal(c.align, 'center', `${label} ${c.title}: 가운데 맞춤이 아님`);
+      // 좁은 넘김 카드(320)는 알약과 닿지 않게 조금 내려갈 수 있다
+      assert.ok(Math.abs(c.off[0]) <= 1 && c.off[1] >= -1 && c.off[1] <= (c.W < 240 ? 8 : 1), `${label} ${c.title}: 사진 가운데에서 ${c.off}px`);
       assert.equal(c.veil, 'none,none', `${label} ${c.title}: 시안에 없는 덮개를 글자 뒤에 더 얹음`);
       assert.ok(c.shadows.every((s) => s !== 'none'), `${label} ${c.title}: 글자 그림자가 없음`);
       assert.ok(c.inside, `${label} ${c.title}: 사진 칸 밖으로 넘침`);
-      assert.ok(c.lines <= 3 && c.apart >= 2, `${label} ${c.title}: ${c.lines}줄, 종류 표시와 ${c.apart}px`);
+      assert.ok(c.lines <= 2 && c.apart >= 2, `${label} ${c.title}: ${c.lines}줄, 종류 표시와 ${c.apart}px`);
       assert.equal(c.alt, '', `${label}: 사진 alt 가 바뀜`);
     }
     if (path_ !== '/songdo/') {
       assert.equal(by(OVER_TITLES[233]).kind, '행사');
       const others = cards.filter((c) => ['개강반', '일반 공지'].includes(c.label));
-      assert.ok(others.length > 2 && others.every((c) => c.kind === null), `${label}: 다른 종류 카드에 글자가 얹힘`);
+      assert.ok(others.length > 2 && others.every((c) => c.kind === c.label && c.big === c.title && c.who === null && c.day === null), `${label}: 개강반 · 일반 공지 카드의 사진 위 주제`);
     }
     assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `${label}: 가로 넘침`);
     if (width !== 320) await axe(page, label);
@@ -438,10 +443,10 @@ async function overContrast(media, slot) {
   return found.sort((a, b) => a - b)[Math.floor(found.length / 100)];
 }
 
-test('공지 카드 사진 위 글자: 기본 사진 6장에서 큰 글자 3:1 · 작은 줄 4.5:1(글자 둘레 실제 픽셀, 그림자까지)', async () => {
+test('공지 카드 사진 위 글자: 기본 사진에서 큰 글자 · 작은 줄 모두 4.5:1(글자 둘레 실제 픽셀, 그림자까지)', async () => {
   const { photos } = JSON.parse(await readFile(path.join(ROOT, 'src/data/visuals.json'), 'utf8')).postDefaults;
-  const names = ['briefing', 'event', 'newsletter'].flatMap((k) => photos[k]);
-  assert.equal(names.length, 6);
+  const names = Object.values(photos).flat();
+  assert.ok(names.length >= 6);
   const { page, context } = await open('/songdo/notices/', 1280, { data: OVER_DATA });
   await settle(page);
   const card = page.locator('main [data-list] > .pcard', { hasText: OVER_TITLES[231] }).first();
@@ -459,7 +464,7 @@ test('공지 카드 사진 위 글자: 기본 사진 6장에서 큰 글자 3:1 �
     const media = card.locator('.pcard__media');
     const [big, line] = [await overContrast(media, 'over-title'), await overContrast(media, 'over-line')];
     if (process.env.SHOW_CONTRAST) console.log(name, big.toFixed(2), line.toFixed(2));
-    assert.ok(big >= 3, `${name}: 큰 글자 ${big.toFixed(2)} < 3`);
+    assert.ok(big >= 4.5, `${name}: 큰 글자 ${big.toFixed(2)} < 4.5`);
     assert.ok(line >= 4.5, `${name}: 작은 줄 ${line.toFixed(2)} < 4.5`);
   }
   await context.close();
@@ -482,7 +487,7 @@ async function dress(card, { src, width = 0, title = '' }) {
 }
 const plain = async (r, g, b) => `data:image/png;base64,${(await sharp({ create: { width: 90, height: 60, channels: 3, background: { r, g, b } } }).png().toBuffer()).toString('base64')}`;
 
-test('공지 카드 사진 위 글자: 흰 포스터가 대표 사진이어도 큰 글자 3:1 · 작은 줄 4.5:1 — 덮개는 확정한 12% → 55% 그대로, 어두운 사진은 앞과 같은 모양이다', async () => {
+test('공지 카드 사진 위 글자: 흰 포스터가 대표 사진이어도 큰 글자 · 작은 줄 모두 4.5:1 — 덮개는 확정한 12% → 55% 그대로, 어두운 사진은 앞과 같은 모양이다', async () => {
   const { page, context } = await open('/songdo/notices/', 1280, { data: OVER_DATA });
   await settle(page);
   const card = page.locator('main [data-list] > .pcard', { hasText: OVER_TITLES[231] }).first();
@@ -506,7 +511,7 @@ test('공지 카드 사진 위 글자: 흰 포스터가 대표 사진이어도 �
       const label = `${kind} ${width}px "${title.slice(0, 8)}"`;
       const [big, line] = [await overContrast(media, 'over-title'), await overContrast(media, 'over-line')];
       if (process.env.SHOW_CONTRAST) console.log(label, big.toFixed(2), line.toFixed(2));
-      assert.ok(big >= 3, `${label}: 큰 글자 ${big.toFixed(2)} < 3`);
+      assert.ok(big >= 4.5, `${label}: 큰 글자 ${big.toFixed(2)} < 4.5`);
       assert.ok(line >= 4.5, `${label}: 작은 줄 ${line.toFixed(2)} < 4.5`);
     }
   }
@@ -517,9 +522,9 @@ test('공지 카드 사진 위 글자: 흰 포스터가 대표 사진이어도 �
     await style.evaluate((e) => e.remove());
     return data;
   };
-  // 흰 포스터까지 받치기 전의 그림자(PR 349)와 견준다: 밝기(0~255)가 8 넘게 달라진 점의 넓이와 가장 큰 차이
+  // 원장님이 고르신 그림자(시안 2026-12-25, 0 2px 8px)만 있을 때와 견준다: 밝기(0~255)가 8 넘게 달라진 점의 넓이와 가장 큰 차이
   const ink = (n) => `color-mix(in srgb, var(--c-ink) ${n}%, transparent)`;
-  const before = `.pcard .pcard__over-title{text-shadow:0 1px 3px ${ink(75)},0 0 5px ${ink(55)}!important}.pcard .pcard__over-line{text-shadow:0 0 2px ${ink(90)},0 0 3px ${ink(90)},0 0 4px ${ink(95)}!important}`;
+  const before = `.pcard .pcard__over-title,.pcard .pcard__over-line{text-shadow:0 2px 8px ${ink(55)}!important}`;
   const [now, old] = [await shot('i{}'), await shot(before)];
   let most = 0;
   let wide = 0;
@@ -530,7 +535,63 @@ test('공지 카드 사진 위 글자: 흰 포스터가 대표 사진이어도 �
   }
   const share = (wide * 300) / now.length;
   if (process.env.SHOW_CONTRAST) console.log('어두운 사진 앞뒤 차이', most.toFixed(1), `${share.toFixed(2)}%`);
-  assert.ok(most <= 16 && share <= 1, `어두운 사진에서 모양이 달라짐: 밝기 차이 ${most.toFixed(1)} · 넓이 ${share.toFixed(2)}%`);
+  // 한계 18 · 5%: 글자가 21 → 34px 로 커지고 견주는 그림자가 옅어져(PR 349 때 16 · 1%) 다시 잰 값 16.3 · 3.7% 에 맞춤
+  assert.ok(most <= 18 && share <= 5, `어두운 사진에서 모양이 달라짐: 밝기 차이 ${most.toFixed(1)} · 넓이 ${share.toFixed(2)}%`);
+  await context.close();
+});
+
+test('공지 카드 사진 위 글자의 줄바꿈: 확정 시안(간담회 · 소식지)과 같고, 끝의 한 글자 낱말만 둘째 줄에 떨어지지 않는다 — 360 · 1280', async () => {
+  const titles = { 231: '[샘플] 재원생 학부모 간담회', 221: '2027년 1월 소식지', 233: '[샘플] 초등 사고력 수학 새 반' };
+  const data = { ...FAKE_TABLES, posts: FAKE_TABLES.posts.map((p) => (titles[p.id] ? { ...p, title: titles[p.id], pinned: true } : p)) };
+  for (const width of [360, 1280]) {
+    const { page, context } = await open('/songdo/notices/', width, { data });
+    const got = {};
+    for (const t of Object.values(titles)) {
+      const big = page.locator('main .pcard', { has: page.locator('.pcard__title', { hasText: t }) }).first().locator('.pcard__over-title');
+      await big.waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      got[t] = await big.evaluate((el) => {
+        const lines = [];
+        let top = null;
+        [...el.textContent].forEach((ch, i) => {
+          const r = document.createRange();
+          r.setStart(el.firstChild, i);
+          r.setEnd(el.firstChild, i + 1);
+          const b = r.getBoundingClientRect();
+          if (b.width && (top === null || b.top - top > 8)) { lines.push(''); top = b.top; }
+          lines[lines.length - 1] += ch;
+        });
+        return lines.map((l) => l.replace(/\u00a0/g, ' ').trim());
+      });
+    }
+    assert.deepEqual(got, { [titles[231]]: ['[샘플] 재원생 학부모', '간담회'], [titles[221]]: ['2027년 1월 소식지'], [titles[233]]: ['[샘플] 초등 사고력 수학', '새 반'] }, `${width}`);
+    await context.close();
+  }
+});
+
+test('입시정보 카드도 사진 위에 분류 · 주제만 얹고(표 미리보기 카드는 빼고), 센터 이야기 카드에는 얹지 않는다 — 통합 메인 · 목록, 빌드 카드 · 새로 채운 카드', async () => {
+  const renamed = { ...FAKE_TABLES, posts: FAKE_TABLES.posts.map((p) => (p.type === 'admission' ? { ...p, title: `${p.title} 새로` } : p)) };
+  for (const [path_, scope, data] of [['/', '#admission', FAKE_TABLES], ['/', '#admission', renamed], ['/admission/', 'main', FAKE_TABLES], ['/admission/', 'main', renamed]]) {
+    const { page, context } = await open(path_, 360, { data });
+    const list = page.locator(`${scope} [data-list]`).first();
+    await list.scrollIntoViewIfNeeded();
+    if (data === renamed) await list.locator('.pcard__title', { hasText: '새로' }).first().waitFor();
+    const cards = await list.locator('.pcard').evaluateAll((els) => els.map((li) => {
+      const t = (s) => li.querySelector(`[data-slot="${s}"]`)?.textContent.trim() ?? null;
+      const table = li.querySelector('[data-slot="table"]');
+      return { table: Boolean(table && !table.hidden), over: Boolean(li.querySelector('.pcard__over')), kind: t('over-kind'), big: t('over-title'), title: t('title'), label: t('category'), line: li.querySelector('.pcard__over-line')?.hidden, place: li.querySelector('.pcard__over') && getComputedStyle(li.querySelector('.pcard__over')).position };
+    }));
+    assert.ok(cards.some((c) => !c.table), `${path_}: 사진 카드가 없음(헛시험)`);
+    for (const c of cards) {
+      if (c.table) assert.equal(c.over, false, `${path_} ${c.title}: 표 위에 글자를 얹음`);
+      else assert.deepEqual([c.big, c.kind, c.line, c.place], [c.title, c.label, true, 'absolute'], `${path_} ${c.title}`);
+    }
+    await context.close();
+  }
+  const { page, context } = await open('/songdo/stories/', 360, { data: FAKE_TABLES });
+  await idle(page, LISTS_SETTLED);
+  assert.ok((await page.locator('main .pcard').count()) > 0);
+  assert.equal(await page.locator('main .pcard .pcard__over').count(), 0, '센터 이야기 카드');
   await context.close();
 });
 
