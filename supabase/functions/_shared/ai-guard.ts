@@ -1101,8 +1101,6 @@ interface View {
   soft: Set<number>;
   /** 나열 구분자(쉼표 · 가운뎃점 · 빗금)가 있던 빈칸 */
   sep: Set<number>;
-  /** 셈 · 날짜 단위 낱말의 시작 자리(unitsOf) — 이름 후보가 되지 않는다 */
-  unit: Set<number>;
   sites?: Sites;
 }
 const OPEN_MARKS = new Set([...'[【［〈「『《(（“‘<{≪«｛＜']);
@@ -1127,87 +1125,6 @@ const isGradeHead = (t: string, i: number) =>
   (t[i] === '초' || t[i] === '중' || t[i] === '고') &&
   (GRADE_DIGIT.test(t[i + 1] ?? '') || (t[i + 1] === ' ' && GRADE_DIGIT.test(t[i + 2] ?? ''))) &&
   (!isHangul(t[i - 1]) || t.slice(i - 2, i) === '예비');
-/**
- * 셈 · 날짜 자리: 숫자가 빈칸이 되면 "3월 20일 학부모"가 "월 일 학부모", "오후 2시 30분 학생"이 "시 분 학생"으로 보여 단위 글자를 띄어 쓴 이름으로 물었다.
- * 단위 낱말은 지우지 않고(앞 낱말 · 문장 구조는 그대로) 자리만 적어 두고, 이름 후보를 만들 때 그 자리만 건너뛴다 — 옆 낱말("3월 가빈 학생"의 가빈)은 그대로 본다.
- *   ① 숫자 바로 뒤 한글 덩어리 전체가 단위(+ 조사)일 때만. "1반김가빈 학생"처럼 이름이 붙으면 단위가 아니다.
- *   ② 숫자와 한 칸 띄면 조사 없는 단위이고 성이 아닐 때만("3 월" — "1 주 은아 학생"의 주는 성일 수 있어 그대로 본다). 점 · 괄호("1) 주 은아")는 잇지 않는다.
- *   ③ 단위 뒤에 이어 쓰는 닫힌 말(월 말 · 시 반 · 만 원 · 여 명), 날짜 뒤 괄호 요일 "3일(목)", 나열한 요일 "월, 수, 금".
- *   ④ 숫자 없이도 날짜뿐인 낱말(TIME_WORDS · 세 글자 이상 요일 묶음 "월수금"), 한글 수 "오후 두 시" · "시월 이십일".
- */
-const UNIT_RE =
-  /^(?:학년도|년도|학년|학기|년간|년차|년생|년|개월간|개월|개년|월말|월초|월중|월분|월호|월|주년|주차|주간|주일|주|일간|일차|일자|일|박|시간|시반|시|분간|분|초|교시|차시|회차|회|차|여명|여|명|인|분기|반|층|호|번|만원|천원|백원|억원|만|천|억|원|점|등급|등|세|살|과목|단원|개|권|장|쪽|강|팀|조|기|급)$/u;
-/** 단위에 붙는 조사(이름 모양이 되는 "주은 · 시은"은 ①에서 다시 거른다. 숫자에 붙은 "20명은"만 셈으로 본다) */
-const UNIT_TAIL_RE = /(?:까지는|까지|부터는|부터|에는|에도|에|의|은|는|이|을|를|과|와|도|만|씩|마다|로|으로)$/u;
-/** 단위 뒤에 이어 쓰는 닫힌 말 */
-const UNIT_NEXT: Record<string, RegExp> = {
-  월: /^(?:말|초|중|분|호)$/u,
-  시: /^반$/u,
-  만: /^(?:천원|원)$/u,
-  천: /^(?:만원|원)$/u,
-  억: /^원$/u,
-  여: /^(?:명|회|일|개|년)$/u,
-};
-const TIME_WORDS = new Set('월요일 화요일 수요일 목요일 금요일 토요일 일요일 이틀 사흘 나흘 닷새 엿새 열흘 모레 글피'.split(' '));
-const WEEKDAY = /^[월화수목금토일]$/u;
-/** 요일 차례대로 세 글자 이상("월수금" · "화목토"). 두 글자("화목")는 이름일 수 있어 그대로 묻는다 */
-const WEEKDAYS_RUN = /^(?=.{3})월?화?수?목?금?토?일?$/u;
-const SINO_MONTH = /^(?:일|이|삼|사|오|유|칠|팔|구|시|십일|십이)월$/u;
-const SINO_DAY = /^(?:[이삼]?십)?[일이삼사오육칠팔구]?일$/u;
-const HOUR_WORD = /^(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|열한|열두)$/u;
-/** 한글 수 + 단위("세 명") — "한 · 이"는 성이라 넣지 않는다 */
-const COUNT_WORD = /^(?:두|세|네|다섯|여섯|일곱|여덟|아홉|열|[이삼사오육칠팔구]?십)$/u;
-const DAYPART = /^(?:오전|오후|새벽|아침|낮|저녁|밤)$/u;
-function unitsOf(t: string, s: string, at: number[], br: boolean[], sep: Set<number>): Set<number> {
-  const unit = new Set<number>();
-  let prev = '';
-  let prevAt = -1;
-  const words = [...s.matchAll(/[^ ]+/gu)].map((m) => ({ w: m[0], k: m.index }));
-  for (let n = 0; n < words.length; n++) {
-    const { w, k } = words[n];
-    const o = at[k];
-    const before = t[o - 1] ?? '';
-    const afterUnit = prevAt >= 0 && unit.has(prevAt);
-    /** 앞 낱말과 빈칸으로만 떨어졌는가(숫자 · 기호가 끼지 않음) */
-    const joined = prevAt >= 0 && /^\s+$/u.test(t.slice(at[prevAt + prev.length - 1] + 1, o));
-    const nextW = words[n + 1];
-    /** "2시 반 시우 학생" · "만 원 희 학생": 성일 수 있는 글자 뒤에 이름일 수 있는 짧은 낱말이 이어지면 단위로 보지 않는다 */
-    const maybeSurname =
-      SURNAMES_1.has(w) &&
-      nextW !== undefined &&
-      nextW.w.length <= 2 &&
-      HANGUL_WORD.test(nextW.w) &&
-      /^\s+$/u.test(t.slice(o + w.length, at[nextW.k])) &&
-      !titleOccs(nextW.w).length &&
-      // 한 글자씩 띄어 쓴 이름("반 세 빈")의 가운데 글자는 셈말 · 가리킴말과 같아도 이름으로 본다
-      ((!DEIXIS_1.has(nextW.w) && closedReason(nextW.w) === null) || (nextW.w.length === 1 && /^[가-힣]$/u.test(words[n + 2]?.w ?? '')));
-    const tail = w.replace(UNIT_TAIL_RE, '');
-    const num = GRADE_DIGIT.test(before);
-    /** "월요일이라서" · "3교시이며"의 앞부분 */
-    const core = bareNameOf(w)?.name ?? '';
-    if (
-      (num && (UNIT_RE.test(w) || (tail !== w && UNIT_RE.test(tail) && (tail === '명' || !isNameShape(w))) || (core && UNIT_RE.test(core)))) ||
-      (before === ' ' && GRADE_DIGIT.test(t[o - 2] ?? '') && UNIT_RE.test(w) && !SURNAMES_1.has(w) && !/^[만천억]$/u.test(w) && !isNameShape(w)) ||
-      (afterUnit && joined && !maybeSurname && UNIT_NEXT[prev]?.test(w)) ||
-      TIME_WORDS.has(w) ||
-      TIME_WORDS.has(core) ||
-      WEEKDAYS_RUN.test(w) ||
-      (joined && !maybeSurname && COUNT_WORD.test(prev) && /^(?:명|번|반|주|회|개|달|시간)$/u.test(w)) ||
-      (WEEKDAY.test(w) && br[k] && (afterUnit || /[0-9.]\s?[(（]$/u.test(t.slice(Math.max(0, o - 3), o)))) ||
-      (WEEKDAY.test(w) && ((sep.has(k - 1) && WEEKDAY.test(prev)) || (nextW !== undefined && sep.has(nextW.k - 1) && WEEKDAY.test(nextW.w)))) ||
-      (SINO_DAY.test(w) && joined && SINO_MONTH.test(prev))
-    ) {
-      unit.add(k);
-      if (SINO_DAY.test(w) && SINO_MONTH.test(prev)) unit.add(prevAt);
-    } else if (w === '시' && joined && HOUR_WORD.test(prev) && n > 1 && DAYPART.test(words[n - 2].w)) {
-      unit.add(k);
-      unit.add(prevAt);
-    }
-    prev = w;
-    prevAt = k;
-  }
-  return unit;
-}
 function viewOf(t: string): View {
   const out: string[] = [];
   const at: number[] = [];
@@ -1255,8 +1172,7 @@ function viewOf(t: string): View {
     }
   }
   at.push(t.length);
-  const s = out.join('');
-  return { s, at, br, hard, soft, sep, unit: unitsOf(t, s, at, br, sep) };
+  return { s: out.join(''), at, br, hard, soft, sep };
 }
 /** 검사 글의 [i, j) → 원래 글의 [start, end) */
 const spanOf = (v: View, i: number, j: number) => ({ start: v.at[i], end: j > i ? v.at[j - 1] + 1 : v.at[i] });
@@ -1432,7 +1348,7 @@ function titleSites(v: View): Sites {
   const joinOnes = (k: number, first: string) => {
     const parts = [first];
     let m = k;
-    while (m > 0 && parts.length < 4 && !ws[m].softBefore && isOneHead(ws[m - 1].text) && !v.unit.has(ws[m - 1].start)) {
+    while (m > 0 && parts.length < 4 && !ws[m].softBefore && isOneHead(ws[m - 1].text)) {
       const len = parts.join('').length;
       const head = ws[m - 1].text;
       const ok = len === 1 || (len === 2 && (SURNAMES_1.has(head) || SURNAMES_2.includes(head))) || (parts.length >= 2 && len <= 2);
@@ -1443,7 +1359,6 @@ function titleSites(v: View): Sites {
     return { parts, startK: m };
   };
   const addPre = (k: number, first: string, j: number, ti: number, suffix: string) => {
-    if (v.unit.has(ws[k].start)) return;
     const { parts, startK } = joinOnes(k, first);
     if (parts.length === 1 && parts[0].length < 2) return;
     const list = parts.length === 1 ? listOf(startK) : [];
@@ -1474,7 +1389,7 @@ function titleSites(v: View): Sites {
       const P = ws[k - 1].text;
       if (HANGUL_WORD.test(P) && P.length <= 5) addPre(k - 1, P, ws[k - 1].start + P.length, ti, oc.title);
       // 괄호 안 낱말이 호칭 바로 앞에 끼면 괄호 앞 낱말도 후보("노카빈(가명) 학생")
-      if (k > 1 && inBr(ws[k - 1]) && !v.unit.has(ws[k - 1].start) && !ws[k - 1].softBefore && !inBr(ws[k - 2])) {
+      if (k > 1 && inBr(ws[k - 1]) && !ws[k - 1].softBefore && !inBr(ws[k - 2])) {
         const Q = ws[k - 2].text;
         if (HANGUL_WORD.test(Q) && Q.length <= 5) addPre(k - 2, Q, ws[k - 2].start + Q.length, ti, oc.title);
       }
@@ -1492,16 +1407,14 @@ function titleSites(v: View): Sites {
       if (HANGUL_WORD.test(rest) || isMaskedName(rest)) post.push({ ones: [], word: rest, attached: true, title: oc.title, i: ws[k].start + oc.b });
       continue;
     }
-    // 직함 뒤의 셈 · 날짜는 건너뛰고 그다음 낱말을 본다("원장 3월 카빈이")
-    let m = k + 1;
-    while (m < ws.length && !ws[m].hardBefore && v.unit.has(ws[m].start)) m += 1;
+    const m = k + 1;
     if (m >= ws.length || ws[m].hardBefore || usedPre.has(m) || (occs[m].length && occs[m][0].a === 0)) continue;
     const first = ws[m].text;
     if (isOneHead(first)) {
       const ones = [first];
       let n = m + 1;
-      while (n < ws.length && ones.length < 3 && !ws[n].hardBefore && ws[n].text.length === 1 && HANGUL_WORD.test(ws[n].text) && !v.unit.has(ws[n].start)) ones.push(ws[n++].text);
-      if (n < ws.length && !ws[n].hardBefore && !v.unit.has(ws[n].start) && HANGUL_WORD.test(ws[n].text) && !usedPre.has(n) && !(occs[n].length && occs[n][0].a === 0)) {
+      while (n < ws.length && ones.length < 3 && !ws[n].hardBefore && ws[n].text.length === 1 && HANGUL_WORD.test(ws[n].text)) ones.push(ws[n++].text);
+      if (n < ws.length && !ws[n].hardBefore && HANGUL_WORD.test(ws[n].text) && !usedPre.has(n) && !(occs[n].length && occs[n][0].a === 0)) {
         post.push({ ones, word: ws[n].text, attached: false, title: oc.title, i: ws[m].start });
       }
       continue;
@@ -1621,7 +1534,7 @@ function bareSites(v: View): { name: string; text: string; word: string; withI: 
   for (let k = 0; k < ws.length; k++) {
     const w = ws[k].text;
     // 호칭이 든 어절은 호칭 문법(titleSites)이 본다("어린이에게" · "선생님이")
-    if (!HANGUL_WORD.test(w) || w.length < 3 || v.unit.has(ws[k].start) || titleOccs(w).length) continue;
+    if (!HANGUL_WORD.test(w) || w.length < 3 || titleOccs(w).length) continue;
     const bare = bareNameOf(w);
     if (!bare) continue;
     const { name, withI } = bare;
