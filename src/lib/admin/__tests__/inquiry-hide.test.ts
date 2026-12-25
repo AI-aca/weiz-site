@@ -100,7 +100,7 @@ test('오류: 칸 없음 = notReady · 42501 = 권한 밖 · 연결 끊김 = 회
   assert.deepEqual(await setInquiryHidden(fake({ data: [] }, { error: { code: '42703', message: 'column inquiries.hidden_at does not exist' } }).client, 'a1', true), { kind: 'notReady' });
   const other = await setInquiryHidden(fake({ error: { code: '40P01', message: 'deadlock detected' } }).client, 'a1', true);
   assert.equal(other.kind, 'error');
-  assert.equal(hideOutcomeText(other, 'x', true), '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.');
+  assert.equal(hideOutcomeText(other, 'x', true), '저장하지 못했습니다. 잠시 뒤 다시 시도하세요.');
 });
 
 test('칸 있는지 묻기: 오류 없음 true · 칸 없음 false · 그 밖(회선) null', async () => {

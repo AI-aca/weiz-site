@@ -121,7 +121,7 @@ export async function initLogin(): Promise<void> {
       console.warn('Google 로그인 시작 실패:', error.message);
       ss?.removeItem(OAUTH_KEY);
       google.disabled = false;
-      say(message, 'Google 로그인을 시작하지 못했습니다. 잠시 뒤 다시 해 보세요.');
+      say(message, 'Google 로그인을 시작하지 못했습니다. 잠시 뒤 다시 시도하세요.');
     }
   });
 
@@ -234,7 +234,7 @@ export async function initLogin(): Promise<void> {
       finish(CLAIM_TEXT.requested, 'ok');
     } catch (err) {
       requestSubmit.disabled = false;
-      say(requestMessage, err instanceof Error && err.message ? err.message : '요청을 보내지 못했습니다. 잠시 뒤 다시 해 보세요.');
+      say(requestMessage, err instanceof Error && err.message ? err.message : '요청을 보내지 못했습니다. 잠시 뒤 다시 시도하세요.');
     }
   });
   requestName.focus();

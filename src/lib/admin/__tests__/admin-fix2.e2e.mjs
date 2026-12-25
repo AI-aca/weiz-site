@@ -989,31 +989,31 @@ export async function adminFix2ResultScenarios({ scenario, newPage, ref, base })
       const t = { result_entries: [...structuredClone(FAKE_RESULT_ENTRIES), ...many(1200)], result_settings: [] };
       const log = await mock(page, ref, { admin: MANAGER, tables: t });
       await page.goto(`${base}/admin/results/`);
-      await page.locator('[data-results-count]', { hasText: '1214줄' }).waitFor();
+      await page.locator('[data-results-count]', { hasText: '1214건' }).waitFor();
       const find = page.locator('[data-results-find]');
       const before = log.length;
       const t0 = Date.now();
       await find.fill('짜둘');
-      await page.locator('[data-results-count]', { hasText: '찾은 1줄' }).waitFor();
+      await page.locator('[data-results-count]', { hasText: '찾은 1건' }).waitFor();
       const ms = Date.now() - t0;
       assert.ok(ms < 1500, `찾기 ${ms}ms`);
-      assert.equal(await page.locator('[data-results-count]').textContent(), '찾은 1줄 / 거른 1214줄 · 공개 1 · 숨김 0');
+      assert.equal(await page.locator('[data-results-count]').textContent(), '찾은 1건 / 거른 1214건 · 공개 1건 · 숨김 0건');
       assert.equal(await page.locator('[data-results-list] [data-entry-name]').first().textContent(), '가짜둘');
       // 학교로(합격 학교 일부, 빈칸 무시)
       await find.fill('대량 학교7');
-      await page.locator('[data-results-count]', { hasText: '찾은 30줄' }).waitFor();
-      assert.match(await page.locator('[data-results-count]').textContent(), /^찾은 30줄 \/ 거른 1214줄/);
+      await page.locator('[data-results-count]', { hasText: '찾은 30건' }).waitFor();
+      assert.match(await page.locator('[data-results-count]').textContent(), /^찾은 30건 \/ 거른 1214건/);
       // 찾는 글자는 서버로 가지 않는다
       assert.ok(!log.slice(before).some((l) => /짜둘|대량/.test(l.search)), '찾는 글자가 요청에 실림');
       // 다른 센터 줄(가린 이름)은 실명으로 맞지 않는다: 가짜넷(김포 줄)
       await find.fill('가짜넷');
       await page.getByText('"가짜넷" — 찾은 줄이 없습니다.', { exact: false }).waitFor();
       await find.fill('가짜둘');
-      await page.locator('[data-results-count]', { hasText: '찾은 1줄' }).waitFor();
+      await page.locator('[data-results-count]', { hasText: '찾은 1건' }).waitFor();
       await checkScreen(page, `합격 실적 찾기 ${width}`, width);
       await shot(page, `results-find-${width}`);
       await find.fill('');
-      await page.locator('[data-results-count]', { hasText: '1214줄 · 공개' }).waitFor();
+      await page.locator('[data-results-count]', { hasText: '1214건 · 공개' }).waitFor();
     });
   }
 }

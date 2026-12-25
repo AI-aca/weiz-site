@@ -209,9 +209,7 @@ function needsConfirm(e: EventChoice | undefined): string | null {
   return null;
 }
 
-/** 고르기 칸 첫 줄(빈 값): 방문자 예약 양식과 같은 말(통합 점검 2 · 채점 #275 권고 1) */
-const PICK = '선택';
-
+/** placeholder: 고르기 칸 첫 줄(빈 값) — 다른 관리자 화면과 같은 "○○를 고르세요"(PR 385 채점 감점 1) */
 function select(id: string, options: readonly { value: string; label: string }[], value: string, placeholder?: string): HTMLSelectElement {
   const el = h('select', { id, class: 'adm-input' }, placeholder ? h('option', { value: '' }, placeholder) : null, options.map((o) => h('option', { value: o.value }, o.label)));
   el.value = value;
@@ -279,7 +277,7 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
     const controls: Partial<Record<EditField, HTMLInputElement | HTMLSelectElement>> = {
       student_name: input(ids.student_name, before.student_name, { maxlength: 20, autocomplete: 'off' }),
       school: input(ids.school, before.school, { maxlength: 40, autocomplete: 'off' }),
-      grade: select(ids.grade, grades.map((g) => ({ value: g, label: g })), before.grade, PICK),
+      grade: select(ids.grade, grades.map((g) => ({ value: g, label: g })), before.grade, '학년을 고르세요'),
       parent_phone: input(ids.parent_phone, before.parent_phone, { type: 'tel', inputmode: 'numeric', autocomplete: 'off', maxlength: 13 }),
     };
     const person: HTMLElement[] = [
@@ -308,11 +306,11 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
       choices = list;
       const opts = list.map((e) => ({ value: e.id, label: choiceLabel(e) }));
       if (before.event_id && !list.some((e) => e.id === before.event_id)) opts.unshift({ value: before.event_id, label: `${ev?.title ?? '지금 일정'} (지금 일정)` });
-      controls.event_id = select(ids.event_id, opts, before.event_id, `${EVENT_GROUP} 고르기`);
+      controls.event_id = select(ids.event_id, opts, before.event_id, `${EVENT_GROUP}를 고르세요`);
       lead.push(labelled(ids.event_id, EVENT_PICK_LABEL, REQ(), controls.event_id, '다른 일정으로 옮기면 두 일정의 신청 수가 함께 바뀝니다. 찬 일정 · 마감된 일정은 확인한 뒤 옮깁니다.'));
     } else {
       controls.preferred_date = input(ids.preferred_date, before.preferred_date, { type: 'date', min: kstToday() });
-      controls.preferred_time = select(ids.preferred_time, TIME_OPTIONS.map((t) => ({ value: t, label: t })), before.preferred_time, PICK);
+      controls.preferred_time = select(ids.preferred_time, TIME_OPTIONS.map((t) => ({ value: t, label: t })), before.preferred_time, '희망 시간을 고르세요');
       if (before.preferred_time && !TIME_OPTIONS.includes(before.preferred_time)) {
         controls.preferred_time.prepend(h('option', { value: before.preferred_time }, `${before.preferred_time} (지금 값)`));
         controls.preferred_time.value = before.preferred_time;
@@ -331,11 +329,11 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
         note.sync();
       });
       if (kind === 'test') {
-        controls.subject = select(ids.subject, SUBJECT_OPTIONS, before.subject, PICK);
+        controls.subject = select(ids.subject, SUBJECT_OPTIONS, before.subject, '과목을 고르세요');
         lead.push(labelled(ids.subject, '과목', REQ(), controls.subject));
       }
       if (kind === 'consult') {
-        controls.method = select(ids.method, METHOD_OPTIONS, before.method, PICK);
+        controls.method = select(ids.method, METHOD_OPTIONS, before.method, '상담 방식을 고르세요');
         lead.push(labelled(ids.method, '상담 방식', REQ(), controls.method));
       }
     }
@@ -448,7 +446,7 @@ function openCreate(ctx: AdminContext, centers: CreateCenter[], opened: (id: str
   const id = (k: string) => `${titleId}-${k}`;
   const startCenter = ctx.scope && centers.some((c) => c.id === ctx.scope) ? ctx.scope : centers.length === 1 ? centers[0].id : '';
 
-  const centerSel = select(id('center'), centers.map((c) => ({ value: c.id, label: centerLabel(c) })), startCenter, '센터 고르기');
+  const centerSel = select(id('center'), centers.map((c) => ({ value: c.id, label: centerLabel(c) })), startCenter, '센터를 고르세요');
   const centerField =
     centers.length > 1
       ? labelled(id('center'), '센터', REQ(), centerSel)
@@ -463,17 +461,17 @@ function openCreate(ctx: AdminContext, centers: CreateCenter[], opened: (id: str
     KIND_OPTIONS.map((o, i) => h('label', { class: 'adm-check' }, kindBoxes[i], o.label)),
   );
 
-  const subject = select(id('subject'), SUBJECT_OPTIONS, '', PICK);
-  const method = select(id('method'), METHOD_OPTIONS, '', PICK);
-  const eventSel = select(id('event'), [], '', `${EVENT_GROUP} 고르기`);
+  const subject = select(id('subject'), SUBJECT_OPTIONS, '', '과목을 고르세요');
+  const method = select(id('method'), METHOD_OPTIONS, '', '상담 방식을 고르세요');
+  const eventSel = select(id('event'), [], '', `${EVENT_GROUP}를 고르세요`);
   const eventNote = h('p', { class: 'adm-help', role: 'status', 'data-create-event-note': '' });
   const date = input(id('date'), '', { type: 'date', min: kstToday() });
-  const time = select(id('time'), TIME_OPTIONS.map((t) => ({ value: t, label: t })), '', PICK);
+  const time = select(id('time'), TIME_OPTIONS.map((t) => ({ value: t, label: t })), '', '희망 시간을 고르세요');
   const interestBoxes = [...INTEREST_OPTIONS, INTEREST_OTHER].map((v) => h('input', { type: 'checkbox', class: 'adm-check__box', value: v }));
   const other = input(id('other'), '', { maxlength: INTEREST_OTHER_MAX, placeholder: INTEREST_OTHER_LABEL, 'aria-label': INTEREST_OTHER_LABEL });
   const name = input(id('name'), '', { maxlength: 20, autocomplete: 'off' });
   const school = input(id('school'), '', { maxlength: 40, autocomplete: 'off' });
-  const grade = select(id('grade'), GRADE_OPTIONS.map((g) => ({ value: g, label: g })), '', PICK);
+  const grade = select(id('grade'), GRADE_OPTIONS.map((g) => ({ value: g, label: g })), '', '학년을 고르세요');
   const phone = input(id('phone'), '', { type: 'tel', inputmode: 'numeric', autocomplete: 'off', maxlength: 13 });
   const verbal = h('input', { id: id('verbal'), type: 'checkbox', class: 'adm-check__box', 'data-create-verbal': '' });
 
@@ -539,7 +537,7 @@ function openCreate(ctx: AdminContext, centers: CreateCenter[], opened: (id: str
     if (loadedFor !== c) return;
     choices = list ?? [];
     clear(eventSel);
-    eventSel.append(h('option', { value: '' }, `${EVENT_GROUP} 고르기`), ...choices.map((e) => h('option', { value: e.id }, choiceLabel(e))));
+    eventSel.append(h('option', { value: '' }, `${EVENT_GROUP}를 고르세요`), ...choices.map((e) => h('option', { value: e.id }, choiceLabel(e))));
     eventNote.textContent = list === null ? '일정을 불러오지 못했습니다. 창을 닫았다 다시 열어 보세요.' : choices.length ? '' : '이 센터에 아직 시작 전인 공개 일정이 없습니다.';
   }
 

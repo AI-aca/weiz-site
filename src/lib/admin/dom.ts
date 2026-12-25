@@ -172,7 +172,7 @@ export function toast(message: string, tone: 'ok' | 'error' = 'ok'): void {
 }
 
 /** 서버가 준 글을 알 수 없을 때(영어 원문 등) 화면 글. 원문은 콘솔에만 남긴다(PR #149 후속, 총괄 결정 2026-12-15) */
-export const UNKNOWN_SAVE_TEXT = '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.';
+export const UNKNOWN_SAVE_TEXT = '저장하지 못했습니다. 잠시 뒤 다시 시도하세요.';
 
 /**
  * 서버가 준 글에서 영어 원문을 뺀다. 한국어 글은 그대로 두되 뒤에 붙은 ": 영어 원문"은 떼고(예: "초대 메일을 보내지 못했습니다: Email rate limit exceeded"
@@ -199,7 +199,7 @@ export function plainServerText(message: string | null | undefined, fallback: st
 }
 
 /** 조회(읽기) 실패에서 서버 글을 알 수 없을 때. 앞에 "○○을 불러오지 못했습니다."가 붙으므로 "저장하지 못했습니다"를 쓰지 않는다(관리자 점검 B1) */
-export const UNKNOWN_LOAD_TEXT = '잠시 뒤 다시 해 보세요.';
+export const UNKNOWN_LOAD_TEXT = '잠시 뒤 다시 시도하세요.';
 
 /**
  * Supabase 오류를 관리자가 이해할 문구로 바꾼다. kind 'save'(기본)는 저장 · 바꾸기 실패, 'load' 는 조회 실패 —

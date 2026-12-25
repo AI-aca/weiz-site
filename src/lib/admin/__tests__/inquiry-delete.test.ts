@@ -45,7 +45,7 @@ test('확인 창에 이름 · 접수 일시 · "되돌릴 수 없습니다", 지
   assert.equal(INQUIRY_DELETE_TEXT.confirm('[가짜]하나', '2026. 12. 18. 14:05'), '[가짜]하나 님의 예약(접수 2026. 12. 18. 14:05)을 완전히 지울까요?\n되돌릴 수 없습니다.');
   assert.equal(deleteOutcomeText({ kind: 'deleted' }, '[가짜]하나'), '[가짜]하나 님의 예약을 완전히 지웠습니다.');
   const texts = (['denied', 'gone', 'network'] as const).map((kind) => deleteOutcomeText({ kind }, 'x'));
-  texts.push(deleteOutcomeText({ kind: 'error', message: '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.' }, 'x'));
+  texts.push(deleteOutcomeText({ kind: 'error', message: '저장하지 못했습니다. 잠시 뒤 다시 시도하세요.' }, 'x'));
   assert.equal(new Set(texts).size, 4, texts.join(' / '));
   assert.match(deleteOutcomeText({ kind: 'denied' }, 'x', 'owner'), /총괄 관리자만/);
   assert.match(deleteOutcomeText({ kind: 'denied' }, 'x', 'center'), /자기 센터 예약만/);
@@ -90,7 +90,7 @@ test('오류: 42501 · RLS 글 = 권한 밖, 연결 끊김 = 회선, 그 밖은 
   assert.deepEqual(await deleteInquiry(fake({ data: [] }, { error: { message: 'TypeError: Failed to fetch' } }).client, 'a1'), { kind: 'network' });
   const other = await deleteInquiry(fake({ error: { message: 'deadlock detected', code: '40P01' } }).client, 'a1');
   assert.equal(other.kind, 'error');
-  assert.equal(deleteOutcomeText(other, 'x'), '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.');
+  assert.equal(deleteOutcomeText(other, 'x'), '저장하지 못했습니다. 잠시 뒤 다시 시도하세요.');
 });
 
 /**

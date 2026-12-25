@@ -49,7 +49,7 @@ export async function polishScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/inquiries/`);
       const err = page.locator('.adm-notice--error');
       await err.waitFor();
-      assert.equal(await err.textContent(), '목록을 불러오지 못했습니다. 잠시 뒤 다시 해 보세요.');
+      assert.equal(await err.textContent(), '목록을 불러오지 못했습니다. 잠시 뒤 다시 시도하세요.');
       assert.equal(await page.getByText('저장하지 못했습니다', { exact: false }).count(), 0, '조회 실패에 저장 실패 문구');
 
       const dash = await newPage(width);
@@ -58,7 +58,7 @@ export async function polishScenarios({ scenario, newPage, ref, base }) {
       await dash.goto(`${base}/admin/`);
       const box = dash.locator('.adm-stats > .adm-notice--error');
       await box.waitFor();
-      assert.equal(await box.textContent(), '건수를 불러오지 못했습니다. 잠시 뒤 다시 해 보세요.');
+      assert.equal(await box.textContent(), '건수를 불러오지 못했습니다. 잠시 뒤 다시 시도하세요.');
       const [nw, sw] = await Promise.all([box.evaluate((e) => e.getBoundingClientRect().width), dash.locator('.adm-stats').evaluate((e) => e.getBoundingClientRect().width)]);
       assert.ok(Math.abs(nw - sw) <= 1, `건수 오류 알림 폭 ${nw} · 칸 줄 폭 ${sw}`);
       await checkScreen(dash, `대시보드 건수 오류 ${width}`, width);
@@ -73,7 +73,7 @@ export async function polishScenarios({ scenario, newPage, ref, base }) {
     const prep = page.locator('[data-results-preparing="error"]');
     await prep.waitFor();
     assert.equal(await prep.locator('h2').textContent(), '목록을 불러오지 못했습니다');
-    assert.equal(await prep.locator('.adm-help').textContent(), '잠시 후 다시 시도하세요.');
+    assert.equal(await prep.locator('.adm-help').textContent(), '잠시 뒤 다시 시도하세요.');
     assert.equal(await page.getByText('저장하지 못했습니다', { exact: false }).count(), 0);
     assert.equal(await page.locator('[data-results-list]').count(), 0, '실패했는데 빈 목록을 그렸습니다');
     await checkScreen(page, '합격 실적 조회 실패 1280', 1280);
@@ -239,7 +239,7 @@ export async function polishScenarios({ scenario, newPage, ref, base }) {
         await page.goto(`${base}${path}`);
         const row = page.locator('.adm-list > li.adm-retryrow');
         await row.waitFor();
-        assert.equal(await row.locator('.adm-notice--error').textContent(), '목록을 불러오지 못했습니다. 잠시 뒤 다시 해 보세요.', path);
+        assert.equal(await row.locator('.adm-notice--error').textContent(), '목록을 불러오지 못했습니다. 잠시 뒤 다시 시도하세요.', path);
         const btn = row.getByRole('button', { name: '다시 시도' });
         const [n, b] = await Promise.all([row.locator('.adm-notice').boundingBox(), btn.boundingBox()]);
         assert.ok(b.height >= 44 && b.height < 60, `${path} ${width}: 단추 높이 ${b.height}(44 이상 · 글자 한 줄)`);

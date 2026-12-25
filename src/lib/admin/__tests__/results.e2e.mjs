@@ -50,7 +50,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       assert.match(await page.locator('.adm-intro').textContent(), /센터 관리자가 넣은 줄은 숨긴 채 저장됩니다/);
       assert.equal(await page.locator('[data-filter-center]').inputValue(), 'songdo', '운영실 기본 거르기 = 자기 센터');
       // 송도에 보이는 줄: 송도 줄 12개(숨김 1 포함) + 다른 센터가 넣고 송도에도 보이는 공개 줄 2개(4 김포 · 10 배곧)
-      assert.equal(await page.locator('[data-results-count]').textContent(), '14줄 · 공개 13 · 숨김 1');
+      assert.equal(await page.locator('[data-results-count]').textContent(), '14건 · 공개 13건 · 숨김 1건');
       assert.equal(await card(page, 2).locator('[data-entry-name]').textContent(), '가짜둘', '자기 센터 줄은 실명');
       assert.equal(await card(page, 2).locator('[data-entry-masked]').textContent(), '방문자 화면: 가O둘');
       assert.equal(await card(page, 4).locator('[data-entry-name]').textContent(), '가O넷', '다른 센터 줄은 가린 이름');
@@ -69,10 +69,10 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
 
       // 거르기: 구분 · 공개 여부
       await page.locator('[data-filter-category]').selectOption('contest');
-      assert.equal(await page.locator('[data-results-count]').textContent(), '2줄 · 공개 2 · 숨김 0');
+      assert.equal(await page.locator('[data-results-count]').textContent(), '2건 · 공개 2건 · 숨김 0건');
       await page.locator('[data-filter-category]').selectOption('');
       await page.locator('[data-filter-visible]').selectOption('hidden');
-      assert.equal(await page.locator('[data-results-count]').textContent(), '1줄 · 공개 0 · 숨김 1');
+      assert.equal(await page.locator('[data-results-count]').textContent(), '1건 · 공개 0건 · 숨김 1건');
       await page.locator('[data-filter-visible]').selectOption('');
 
       // 공개 줄 열어 보기: 칸 잠김 · 숨기기만 · 지우기 없음
@@ -125,7 +125,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
         student_name: '가짜새학생', origin_school: '[가짜]다온중', origin_grade: 2, is_priority: false, is_early: true, memo: null, sort_key: null, import_batch: null, is_visible: false,
       }]);
       assert.equal(t.result_entries.at(-1).masked_name, '가OOO생', 'DB 가 가린 이름을 만듦');
-      assert.equal(await page.locator('[data-results-count]').textContent(), '15줄 · 공개 13 · 숨김 2');
+      assert.equal(await page.locator('[data-results-count]').textContent(), '15건 · 공개 13건 · 숨김 2건');
       const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
       assert.ok(!stored.includes('가짜새학생') && !stored.includes('가짜둘'), '실명이 기기 저장소에 남았습니다');
     });
@@ -215,7 +215,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       const log = await open(page, OWNER, t);
       await card(page, 4).waitFor();
       assert.equal(await page.locator('[data-filter-center]').inputValue(), '', '통합 = 전체');
-      assert.equal(await page.locator('[data-results-count]').textContent(), '19줄 · 공개 17 · 숨김 2');
+      assert.equal(await page.locator('[data-results-count]').textContent(), '19건 · 공개 17건 · 숨김 2건');
       assert.equal(await card(page, 4).locator('[data-entry-name]').textContent(), '가짜넷', '원장님은 모든 줄 실명');
       assert.equal(await card(page, 10).locator('.adm-card__meta').last().textContent(), '넣은 센터 시흥배곧센터 · 보일 센터 시흥배곧센터 · 송도센터 · 김포한강센터');
       assert.deepEqual(await card(page, 18).locator('button').allTextContents(), ['고치기', '공개']);
