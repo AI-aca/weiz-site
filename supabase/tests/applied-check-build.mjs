@@ -71,6 +71,7 @@ export const BUNDLES = [
   ['access-guard', '접근 규칙 AG', 'on', 'loose'],
   ['center-tuition', '교습비 TU', 'on'],
   ['center-tuition-seen', '교습비 저장 시각 TS', 'off'],
+  ['event-autoclose-log', '자동 마감 기록 AC', 'off', 'loose'],
   ['inquiries-retention', '예약 자동 삭제', 'never', 'loose'],
 ]
   .map(([id, name, record, loose]) => ({ id, name, record, loose: !!loose, file: `${id}.sql` }))

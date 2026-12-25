@@ -14,7 +14,7 @@
 -- 보지 않는 것: 표에 든 자료(센터 값 · AI 상한 숫자 등) · 서버 함수(Edge Functions) · 관리 화면 설정 · service_role 권한 · 순번(sequence) 권한 · 사진 목록 표(storage.objects)의 줄 단위 보안이 켜졌는지 · pg_cron 작업 목록
 -- 주의: "다름"은 틀렸다는 뜻이 아니다. 조건 글은 DB 판(버전)이 풀어 쓴 것이라 뜻이 같아도 글자가 다를 수 있다 — 3 자세히의 글을 눈으로 견준다.
 -- "없음"인 묶음을 넣을 때의 차례(가짜 DB 에서 하나씩 빼고 · 바꿔 넣어 확인):
---   여러 센터 MC 는 구글 로그인 GA, 예약 고치기 IE 는 정원 SX, 사진 가림 PG 는 수정 요청 ER 이 먼저. MC 와 IE 는 어느 쪽이 먼저여도 된다.
+--   여러 센터 MC 는 구글 로그인 GA, 예약 고치기 IE · 자동 마감 기록 AC 는 정원 SX, 사진 가림 PG 는 수정 요청 ER 이 먼저. MC 와 IE 는 어느 쪽이 먼저여도 된다.
 -- 앞 묶음을 다시 돌리면 뒤 묶음이 바꾼 함수가 옛 모양으로 돌아간다. 바로 이어서 뒤 묶음을 다시 넣는다(운영처럼 모두 들어간 가짜 DB 에서 네 쌍을 그대로 해 보아
 --   모양과 자료가 처음과 같음을 확인 — 되돌림 파일은 쓰지 않는다. IE 되돌림은 예약의 "직접 넣은 관리자 · 동의 방법" 칸을 지운다):
 --     google-auth.sql → multi-center.sql   (그 사이 더 맡은 센터가 안 보인다)
@@ -59,7 +59,8 @@ with bundle(no, name, file, record) as (values
   (27, '접근 규칙 AG', 'access-guard.sql', 'on'),
   (28, '교습비 TU', 'center-tuition.sql', 'on'),
   (29, '교습비 저장 시각 TS', 'center-tuition-seen.sql', 'off'),
-  (30, '예약 자동 삭제', 'inquiries-retention.sql', 'never')
+  (30, '자동 마감 기록 AC', 'event-autoclose-log.sql', 'off'),
+  (31, '예약 자동 삭제', 'inquiries-retention.sql', 'never')
 ),
 -- 표식: 묶음 번호 · 갈래 · 이름 · 모양(글의 md5 앞 12자, null = 이 묶음이 지운 것) · 뒤 묶음도 똑같이 만드는 것인가(1 이면 있어도 이 묶음이 들어갔다는 증거로 세지 않는다)
 mark(no, kind, name, h, shared) as (values
@@ -971,9 +972,14 @@ mark(no, kind, name, h, shared) as (values
   (29,'트리거','center_tuition.center_tuition_b_need','2c5d9fffc4ef',0),
   (29,'함수 권한','center_tuition_seen()','a245e6fedccb',0),
   (29,'함수','center_tuition_seen()','89fd14511e95',0),
-  (30,'함수 권한','inquiries_purge_expired()','a245e6fedccb',0),
-  (30,'함수','inquiries_purge_expired()','19ae79479c3e',0),
-  (30,'확장','pg_cron','any',0)
+  (30,'트리거','events.audit_event_autoclose','9cc4649bd70e',0),
+  (30,'함수 권한','audit_by_admin()','a245e6fedccb',0),
+  (30,'함수 권한','audit_event_autoclose()','a245e6fedccb',0),
+  (30,'함수','audit_by_admin()','e27227cb6854',0),
+  (30,'함수','audit_event_autoclose()','ff0c50eeaf03',0),
+  (31,'함수 권한','inquiries_purge_expired()','a245e6fedccb',0),
+  (31,'함수','inquiries_purge_expired()','19ae79479c3e',0),
+  (31,'확장','pg_cron','any',0)
 ),
 -- 저장소의 정책 조건 글(자세히에서 견주어 보라고)
 policy_text(no, name, want) as (values

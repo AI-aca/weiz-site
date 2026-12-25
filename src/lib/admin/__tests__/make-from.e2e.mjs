@@ -3142,6 +3142,28 @@ test('360px 애매한 그림: [빼기]로 고르면 읽지 않고 사진 후보�
   await page.context().close();
 });
 
+test('360px 그림 고르기 화면이 떠 있을 때 [직접 쓰기]: AI 를 부르지 않고 글자 · 그림을 가져왔다고 말하고, 떠나면 먼저 묻고, 틀을 고르면 본문과 사진 후보에 있다', async () => {
+  const page = await newPage(360);
+  const log = await unsureDoc(page);
+  await page.locator('[data-post-actions] [data-mf-direct]').click();
+  await page.locator('[data-write-step="pick"]').waitFor();
+  assert.equal(fnCalls(log).length, 0, '고르지 않은 그림을 보냄');
+  const box = page.locator('[data-carried]');
+  assert.equal(await box.count(), 1, '가져온 자료가 있다는 말이 없음');
+  await page.evaluate(() => {
+    window.__asked = 0;
+    window.confirm = () => ((window.__asked += 1), false);
+  });
+  await page.locator('[data-action="cancel"]').first().click();
+  assert.equal(await page.evaluate(() => window.__asked), 1, '떠나기 전에 묻지 않음');
+  await page.locator('[data-template="general_notice"]').click();
+  const text = page.locator('[data-write-step="info"] textarea[data-field="body"]');
+  await text.waitFor();
+  assert.ok((await text.inputValue()).trim().length > 0, '문서 글자가 본문에 없음');
+  assert.equal(await page.locator('[data-doc-pics] [data-doc-pic]').count(), 2, '두 그림 모두 사진 후보');
+  await page.context().close();
+});
+
 // ── PR 331 채점 −1: 물음 상자가 뜨면 초점 간 단추 · 같은 줄 단추가 아래 고정 줄([직접 쓰기] · [자료 읽기]) 위에 보여야 한다 ─────────────
 /** focus 가 지금 초점이고, all 단추들이 화면 위 0 과 고정 줄 위 사이에 통째로 보이는지 */
 async function aboveBar(page, focus, all, what) {

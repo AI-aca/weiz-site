@@ -68,9 +68,9 @@ test('Google 복귀 오류: 취소 · 가입 막힘 · 그 밖 — 영어 원문
 });
 
 test('로그인 안내 글: 대기 · 거절 · 비활성 · 요청 보냄은 총괄 관리자를 가리킨다', () => {
-  assert.equal(CLAIM_TEXT.pending, '이미 승인 대기 중입니다. 총괄 관리자가 승인한 뒤 다시 로그인하세요.');
+  assert.equal(CLAIM_TEXT.pending, '이미 승인 대기 중입니다. 다시 요청하지 않아도 됩니다. 총괄 관리자에게 어느 센터에서 일하는지 알려 주고, 승인된 뒤 다시 로그인하세요.');
   assert.equal(CLAIM_TEXT.rejected, '승인이 거절된 계정입니다. 총괄 관리자에게 문의하세요.');
   assert.equal(CLAIM_TEXT.disabled, '비활성화된 계정입니다. 총괄 관리자에게 문의하세요.');
-  assert.equal(CLAIM_TEXT.requested, '승인 요청을 보냈습니다. 총괄 관리자가 승인하면 바로 로그인할 수 있습니다.');
+  assert.equal(CLAIM_TEXT.requested, '승인 요청을 보냈습니다. 총괄 관리자에게 어느 센터에서 일하는지 알려 주세요. 승인되면 이 화면에서 다시 로그인해 들어옵니다(승인 알림은 따로 가지 않습니다).');
   for (const t of Object.values(CLAIM_TEXT)) assert.doesNotMatch(t, /통합 관리자|비밀번호|초대/);
 });
