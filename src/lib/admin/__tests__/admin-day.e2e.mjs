@@ -261,15 +261,15 @@ export async function adminDayScenarios({ scenario, newPage, ref, base }) {
         await photos.locator('[data-remove]').nth(k).click();
         await settle(page);
       }
-      assert.deepEqual(await photos.locator('[data-photo-removed-text]').allTextContents(), ['처음 1번 사진을 뺐습니다.', '처음 3번 사진을 뺐습니다.', '처음 4번 사진(교구로 만든 다리를 친구들과 함께 살…)을 뺐습니다.']);
+      assert.deepEqual(await photos.locator('[data-photo-removed-text]').allTextContents(), ['처음 1번 사진을 뺐습니다.', '처음 3번 사진을 뺐습니다.', '처음 4번 사진을 뺐습니다. (교구로 만든 다리를 친구들과 함께 살…)']);
       const labels = await photos.locator('[data-photo-undo]').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label')));
-      assert.deepEqual(labels, ['처음 1번 사진 되돌리기', '처음 3번 사진 되돌리기', '처음 4번 사진(교구로 만든 다리를 친구들과 함께 살…) 되돌리기']);
+      assert.deepEqual(labels, ['처음 1번 사진 되돌리기', '처음 3번 사진 되돌리기', '처음 4번 사진 되돌리기']);
       await photos.locator('[data-photo-removed]').scrollIntoViewIfNeeded();
       await checkScreen(page, `사진 잇달아 뺀 뒤 ${width}`, width);
-      await shot(page, `photo-undo-many-${width}`);
+      await shot(page, `photo-undo-names-${width}`);
       await photos.locator('[data-photo-undo]').nth(1).click();
       await settle(page);
-      assert.deepEqual(await photos.locator('[data-remove]').count(), 2);
+      assert.equal(await photos.locator('[data-remove]').count(), 2);
       assert.match(await textOf(photos.locator('[data-photo-removed-text]').first()), /^처음 1번 사진을/);
       await page.context().close();
     });

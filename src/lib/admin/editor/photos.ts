@@ -431,8 +431,8 @@ export function photoManager(o: PhotosOptions): Photos {
           'div',
           { class: 'adm-undo__row', 'data-photo-gone': g.key },
           h('img', { class: 'adm-thumb adm-thumb--small', src: thumb, alt: '', width: 48, height: 36 }),
-          h('p', { class: 'adm-undo__text', id, 'data-photo-removed-text': '' }, `${names[i]}을 뺐습니다.`),
-          h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'aria-label': undo.gone.length > 1 ? `${names[i]} 되돌리기` : '되돌리기', 'aria-describedby': id, 'data-photo-undo': '', onclick: () => restore(g.key) }, '되돌리기'),
+          h('p', { class: 'adm-undo__text', id, 'data-photo-removed-text': '' }, `${names[i].name}을 뺐습니다.${names[i].alt ? ` (${names[i].alt})` : ''}`),
+          h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'aria-label': undo.gone.length > 1 ? `${names[i].name} 되돌리기` : '되돌리기', 'aria-describedby': id, 'data-photo-undo': '', onclick: () => restore(g.key) }, '되돌리기'),
         );
       }),
       ...(undo.gone.length ? [h('p', { class: 'adm-help', 'data-photo-removed-help': '' }, '글을 저장하거나 이 화면을 떠나면 되돌릴 수 없습니다.')] : []),

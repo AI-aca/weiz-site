@@ -49,7 +49,7 @@ test('세 장을 어떤 차례로 빼고 어떤 차례로 되돌려도 사진 �
   }
 });
 
-const names = (d: ReturnType<typeof desk>) => photoUndo.goneNames?.(d.undo, d.s.urls);
+const names = (d: ReturnType<typeof desk>) => photoUndo.goneNames?.(d.undo, d.s.urls).map((x) => (x.alt ? `${x.name} (${x.alt})` : x.name));
 test('잇달아 뺀 사진의 이름이 서로 다르다: 뺀 순간의 번호가 아니라 처음 차례의 번호', () => {
   // 화면 번호로는 1번 · 2번 · 2번을 뺀 것(PR 376 채점 감점 1)
   const d = desk(all, BODY);
@@ -72,9 +72,9 @@ test('잇달아 뺀 사진의 이름이 서로 다르다: 뺀 순간의 번호�
 test('사진 설명이 있으면 이름에 붙이고, 길면 20자에서 줄인다', () => {
   const d = desk(all, BODY, { a: ' 교구로  만든 다리 ', b: '가'.repeat(30) });
   d.drop('a');
-  assert.deepEqual(names(d), ['1번 사진(교구로 만든 다리)']);
+  assert.deepEqual(names(d), ['1번 사진 (교구로 만든 다리)']);
   d.drop('b');
-  assert.deepEqual(names(d), ['처음 1번 사진(교구로 만든 다리)', `처음 2번 사진(${'가'.repeat(20)}…)`]);
+  assert.deepEqual(names(d), ['처음 1번 사진 (교구로 만든 다리)', `처음 2번 사진 (${'가'.repeat(20)}…)`]);
 });
 
 test('뺀 뒤 본문을 고쳤으면 고친 글을 덮지 않고 번호만 맞춘다', () => {
