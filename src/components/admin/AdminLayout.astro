@@ -2607,10 +2607,15 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
   }
 
   /* 휴대폰 창: 제목 옆에는 [닫기], 화면 고르기는 그 아랫줄 */
-  @media (max-width: 767px) {
+  .adm-dialog--preview .adm-preview-views {
+    order: 1;
+    width: 100%;
+  }
+
+  @media (min-width: 768px) {
     .adm-dialog--preview .adm-preview-views {
-      order: 1;
-      width: 100%;
+      order: 0;
+      width: auto;
     }
   }
 
