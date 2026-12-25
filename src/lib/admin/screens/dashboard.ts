@@ -17,7 +17,7 @@
  */
 import type { AdminContext } from '../boot';
 import { managedCenters } from '../my-centers';
-import { emptyText, formatEventAt, h, loadErrorText, notice } from '../dom';
+import { emptyText, formatDateTime, formatEventAt, h, loadErrorText, notice } from '../dom';
 import { centerReviewCounts, loadQueue, queueCard, type CountPlace } from '../review-queue';
 import { readTopViews, viewsCount, type TopView } from '../post-views';
 import { HIDDEN_COLUMN, hiddenColumnReady } from '../inquiry-hide';
@@ -27,6 +27,7 @@ import { INQUIRY_KIND } from '../labels';
 import { countOpenRequests } from '../edit-request';
 import { applyCount } from '../event-pair';
 import { seatLine } from '../inbox-more';
+import { loadDraft, writeKey } from '../editor/draft';
 
 /** 대시보드 확인 대기 목록에 보이는 건수(시안: 오래된 순 3건) */
 const QUEUE_PREVIEW = 3;
@@ -166,6 +167,19 @@ function monthTable(rows: MonthRow[], fresh: MonthRow[], ctx: AdminContext, labe
   );
 }
 
+/** 글 만들기에서 쓰다 둔 새 글(이 기기에만) — 첫 화면에서 바로 잇는다. 앞서는 글 목록에 들어가야만 보였다(하루 따라가기 2026-12-25) */
+function keptBox(ctx: AdminContext): HTMLElement | null {
+  const d = loadDraft(writeKey(ctx.admin.id));
+  if (!d) return null;
+  return h(
+    'div',
+    { class: 'adm-local', 'data-dashboard-kept': '' },
+    h('p', {}, h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에만 있음'), ` 쓰다 둔 새 글: ${d.fields.title.trim() || '(제목 없음)'}`),
+    h('p', { class: 'adm-help' }, `${formatDateTime(new Date(d.savedAt).toISOString())} 자동 보관. 서버에 저장하지 않았습니다.`),
+    h('a', { class: 'adm-btn', href: '/admin/write/' }, '이어 하기'),
+  );
+}
+
 export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Promise<void> {
   const stats = h('div', { class: 'adm-stats' }, h('p', { class: 'adm-count', role: 'status' }, '불러오는 중…'));
   const queueBox = ctx.isOwner
@@ -185,7 +199,8 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
     h('p', { class: 'adm-help' }, MONTH_TEXT.help),
     h('p', { class: 'adm-count', role: 'status', 'data-month-loading': '' }, '불러오는 중…'),
   );
-  body.append(stats, monthBox, ...(queueBox ? [queueBox] : []), weekBox, viewsBox);
+  const kept = keptBox(ctx);
+  body.append(...(kept ? [kept] : []), stats, monthBox, ...(queueBox ? [queueBox] : []), weekBox, viewsBox);
 
   // 새 예약 수: 숨긴 예약은 빼고 센다(Item 160 숨기기). 숨김 칸이 없는 DB(묶음 HV 미적용)면 칸 없이 다시 센다 — 건수는 HEAD 라 오류 글이 비므로
   // 실패하면 칸이 있는지 한 번 물어본다(../inquiry-hide.ts hiddenColumnReady)

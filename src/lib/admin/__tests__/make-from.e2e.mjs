@@ -770,6 +770,32 @@ test('360px 설명회 자료: 칸 이름(장소 · 정원)을 사람 이름으�
   assert.deepEqual([...new Set(told)], [`${at}단계 주요 정보에서 고칩니다`], '안내의 단계 번호가 걸음 줄과 다름');
 });
 
+for (const width of [360, 1280]) {
+  test(`${width}px 설명회 자료의 "신청 마감: …"이 [신청 마감] 칸으로 이어지고 어디서 왔는지 보임 — 비면 방문자가 행사 시작까지 신청한다(하루 따라가기 2026-12-25)`, async () => {
+    const page = await newPage(width);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [], events: [] }, functions: { 'ai-extract': suggestFn('event_notice') } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    await page.getByLabel('메모 붙여넣기').fill('[가짜] 예비 중등 설명회\n일시: 2099년 1월 16일 오전 10시 30분\n대상: 초6 학부모\n장소: [가짜] 강당\n신청 마감: 2099년 1월 14일\n정원: 20명');
+    await readOn(page);
+    await page.locator('[data-mf-stage="kind"]').waitFor();
+    await page.locator('[data-mf-keep]').click();
+    await stage(page, 'check');
+    for (let i = 0; i < 20 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
+    await page.locator('[data-mf-next]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    const apply = page.locator('[data-field="ev_apply"]');
+    assert.equal(await apply.inputValue(), '2099-01-14', '자료의 신청 마감이 칸으로 이어지지 않음');
+    assert.equal(await apply.isVisible(), true, '채운 칸이 접혀 있음');
+    const note = page.locator('[data-ev-deadline-note]');
+    assert.match(await note.textContent(), /신청 마감: 2099년 1월 14일.*맞는지 보세요/);
+    await apply.scrollIntoViewIfNeeded();
+    await checkScreen(page, `자료의 신청 마감 ${width}`, width);
+    await apply.fill('2099-01-10');
+    assert.equal(await note.isHidden(), true, '직접 고친 뒤에도 자료에서 넣었다고 함');
+  });
+}
+
 test('360px 설명회로 만든 자료 글: 저장 전 새로 고침에도 기기 보관본에 자료 표시(from extract)가 남음 · 자료 원문은 없음', async () => {
   const page = await newPage(360);
   await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [], events: [] }, keepInserts: true, functions: { 'ai-extract': extractFn() } });

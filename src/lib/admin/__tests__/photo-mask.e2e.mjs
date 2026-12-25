@@ -101,7 +101,8 @@ export async function waitMask(page) {
 
 /** 지금 열린 가리기 화면에서 확인 칸 → [이 사진 올리기](자동 스티커 확인 물음이면 [그대로 올리기]) → 화면이 닫히거나 다음 장 */
 export async function confirmMask(page) {
-  const before = await page.locator('[data-mask-step]').textContent().catch(() => null);
+  // 한 장이면 "n장 중 n번째"가 없다 — 없는 글자를 30초 기다리지 않게 지금 화면에서 바로 본다
+  const before = await page.evaluate(() => document.querySelector('[data-mask-step]')?.textContent ?? null);
   await page.locator('[data-mask-confirm]').check();
   await page.locator('[data-mask-upload]').click();
   const ask = page.locator('[data-mask-ask]:not([hidden]) [data-mask-ask-yes]');
@@ -357,9 +358,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       // 대표: 가린 사진 [대표로]
       await page.locator('.adm-photo[data-status="ready"]').nth(0).locator('[data-cover]').click();
 
-      // 확인 요청 걸음으로 → 사진 수 관문(만들기 걸음은 [다음]으로 지난다 — 화면 P5)
-      await page.getByRole('button', { name: '다음', exact: true }).click();
-      await page.locator('[data-write-step="make"]').waitFor();
+      // 확인 요청 걸음으로 → 사진 수 관문(본문을 직접 썼으면 만들기 걸음을 건너뛴다)
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       await page.getByRole('button', { name: '다음', exact: true }).click();
@@ -374,8 +373,6 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
 
       // 한 장 더(뒷모습) → 3장 → 확인 요청
       await passMask(page, [fx.back]);
-      await page.getByRole('button', { name: '다음', exact: true }).click();
-      await page.locator('[data-write-step="make"]').waitFor();
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       await page.getByRole('button', { name: '다음', exact: true }).click();

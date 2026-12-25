@@ -273,8 +273,8 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
           await shot(page, `info-${t.code}-${width}.png`);
         }
         await page.getByRole('button', { name: '다음', exact: true }).click();
-        // 학습노트는 본문을 직접 쓰면 만들기 걸음을 건너뛴다(PR #288 채점 감점 — 직접 쓰기 걸음 수 그대로)
-        if (t.code === 'class_open' || t.code === 'class_look') {
+        // 학습노트 · 수업 살펴보기는 본문을 직접 쓰면 만들기 걸음을 건너뛴다(PR #288 채점 감점 — 직접 쓰기 걸음 수 그대로)
+        if (t.code === 'class_open') {
           // 만들기 걸음(AI): 부르지 않고 직접 쓴 제목 · 본문으로 다음
           await page.locator('[data-write-step="make"]').waitFor();
           assert.equal(await stepNow(page), 'make');
@@ -542,9 +542,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-write-step] [data-field="body"]').fill('문의는 010-1234-5678 로 주세요.');
       await passMask(page, needPhotos('class_look'));
       await page.getByRole('button', { name: '다음', exact: true }).click();
-      // 만들기 걸음(AI, 화면 P5)은 [다음]으로 지난다
-      await page.locator('[data-write-step="make"]').waitFor();
-      await page.getByRole('button', { name: '다음', exact: true }).click();
+      // 본문을 직접 썼으면 만들기 걸음(AI)을 건너뛴다(하루 따라가기 2026-12-25)
       await page.locator('[data-write-step="preview"]').waitFor();
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-check="blocked"]').waitFor();
