@@ -24,7 +24,7 @@ export async function openScreen({ browser, ref, base }, screen, role, width) {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('dialog', (d) => d.dismiss());
   const t = tables();
-  if (screen.centers) t.centers = screen.centers;
+  if (screen.centers) t.centers = structuredClone(screen.centers); // 저장하는 장면이 고친 값이 다음 장면 · 폭에 남지 않게
   // 상태 화면(빈 목록 등): 표를 바꾼다. functions: 함수 답 바꾸기(관리자 계정 빈 목록). before: 가로채기를 더한다(불러오기 실패 — 뒤에 건 것이 먼저)
   if (screen.tables) screen.tables(t);
   await mock(page, ref, { admin: role ? ROLES[role] : undefined, tables: t, functions: screen.functions ?? ACCOUNTS });

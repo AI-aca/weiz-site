@@ -99,6 +99,13 @@ a:hover {
   color: var(--c-on-dark);
 }
 
+/* 인쇄 · PDF 저장: 고정 자리라 장마다 아래쪽에 찍혀 글자를 가렸다 */
+@media print {
+  .skip-link {
+    display: none;
+  }
+}
+
 picture {
   display: block;
 }

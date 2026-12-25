@@ -54,11 +54,15 @@ function centerBoxes(ctx: AdminContext, init: readonly string[], prefix: string)
     h('p', { class: 'adm-help', id: helpId }, '센터 관리자만 · 여러 곳을 고를 수 있습니다.'),
     ctx.centers.map((c, i) => h('label', { class: 'adm-check' }, boxes[i], centerLabel(c))),
   );
+  let before: boolean[] = [];
   return {
     box,
     boxes,
     value: () => boxes.filter((b) => b.checked && !b.disabled).map((b) => b.value),
+    /** 총괄로 바꾸면 끄고 비운다. 다시 센터 관리자로 바꾸면 끄기 전에 고른 센터를 되살린다 */
     setDisabled: (off: boolean) => {
+      if (off && !box.disabled) before = boxes.map((b) => b.checked);
+      if (!off && box.disabled) boxes.forEach((b, i) => (b.checked = before[i] ?? false));
       box.disabled = off;
       for (const b of boxes) {
         b.disabled = off;

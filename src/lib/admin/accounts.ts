@@ -162,6 +162,8 @@ export function oauthErrorText(search: string, hash: string): string | null {
   const code = hq.get('error') ?? q.get('error');
   const desc = hq.get('error_description') ?? q.get('error_description');
   if (!code && !desc) return null;
+  // 비활성화된 계정(서버가 로그인을 막음)도 error 는 access_denied 로 온다 — 취소한 것으로 말하지 않는다
+  if ((hq.get('error_code') ?? q.get('error_code')) === 'user_banned' || /user is banned/i.test(desc ?? '')) return CLAIM_TEXT.disabled;
   if (code === 'access_denied' && !/signups? not allowed/i.test(desc ?? '')) return 'Google 로그인을 취소했습니다. 다시 하려면 아래 단추를 누르세요.';
   if (/signups? not allowed/i.test(desc ?? '')) return '이 Google 계정으로는 로그인할 수 없습니다. 총괄 관리자에게 문의하세요.';
   return 'Google 로그인을 마치지 못했습니다. 잠시 뒤 다시 시도하세요.';

@@ -258,7 +258,7 @@ function rowEl(row: LogRow, ctx: AdminContext): HTMLElement {
         h(
           'dl',
           { class: 'adm-dl' },
-          detailLines(row).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]),
+          detailLines(row, (id) => ctx.centerName(id)).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]),
         ),
       ),
     ),
