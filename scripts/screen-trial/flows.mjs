@@ -61,17 +61,15 @@ async function snap(ctx, file) {
 
 /**
  * AI 결과 기다리기: done(결과) · error(오류 · 늦음) 가운데 먼저 보이는 것. 그동안 PROGRESS_MARKS 에 progress 가 보이는지 적고 캡처.
- * stop: 화면이 보내지 않고 멈춘 알림(얼굴 확인 못 함) — 오래 기다리지 않고 바로 돌아온다.
- * 돌려줌 'result' | 'error' | 'ask' | 'stopped' | 'timeout'
+ * 돌려줌 'result' | 'error' | 'ask' | 'timeout'
  */
-async function waitAi(ctx, rec, { progress, done, error, label, ask = null, stop = null }) {
+async function waitAi(ctx, rec, { progress, done, error, label, ask = null }) {
   const { page } = ctx;
   const t0 = Date.now();
   const marks = [...PROGRESS_MARKS];
   for (;;) {
-    // 보내기 전 물음(애매한 그림): 보내지 않고 기다린다 — 부른 쪽이 답하고 다시 누른다
+    // 보내기 전 그림 고르기: 보내지 않고 기다린다 — 부른 쪽이 고르고 [확인하고 보내기]를 누른다
     if (ask && (await visible(page.locator(ask)))) return 'ask';
-    if (stop && (await visible(page.locator(stop)))) return 'stopped';
     if (await visible(page.locator(done))) return 'result';
     if (await visible(page.locator(error))) return 'error';
     const ms = Date.now() - t0;
@@ -109,32 +107,28 @@ async function answerNotNames(ctx, rec, where) {
   await rec.step(`${where} 사람 이름 물음 ${words.length}개(${words.join(' · ')}) → 모두 [이름이 아닙니다]`);
 }
 
-/** 얼굴인지 애매한 그림 물음(자료로 만들기 ① — 총괄 결정 12-23)의 답하지 않은 줄 */
-export const FACE_ASK_OPEN = '[data-mf-face-ask]:not([data-mf-face-ask="0"])';
+/** 보내기 전에 그림마다 [넣기] · [빼기]를 고르는 화면(자료로 만들기 ① — PR 391 문-2) */
+export const PICK_ASK = '[data-pdf-pick]';
 
 /**
- * 얼굴 확인 프로그램이 열리지 않아 화면이 보내지 않고 멈춘 알림(자료로 만들기 ① — PR 348). [그림 빼고 읽기]는 누르지 않는다:
- * 누르면 포스터 읽기를 시험하지 못한 채 끝까지 간 것으로 적힌다. 까닭을 적고 그 흐름을 멈춘다.
+ * 이 기기에서 얼굴 찾기를 쓸 수 없다고 적힌 고르는 화면: 고르지 않고 까닭을 적은 뒤 그 흐름을 멈춘다(도구가 사람 대신 "사람이 없다"고 정하지 않는다).
  */
-export const FACE_FAIL = '[data-mf-face-fail]';
 export const FACE_FAIL_OUTCOME = '얼굴 확인 프로그램이 열리지 않음(보내지 않음)';
 
 /**
- * 애매한 그림 물음에 [사람이 없습니다 — 글자를 읽습니다]로 답한다 — 시험 자료(F14 포스터 · 오시는 길)는 프로그램이 그린 글자 그림이라 사람이 없다.
- * 그 그림은 글자 읽기에만 쓰인다(사진으로 넣는 길은 화면이 지금처럼 얼굴 가리기를 거친다). 물은 그림 이름은 rec.faces · 걸음 줄에 남긴다.
+ * 고르는 화면의 그림을 모두 [넣기]로 — 시험 자료(F14 포스터 · 오시는 길)는 프로그램이 그린 글자 그림이라 사람이 없다.
+ * 고른 그림 이름은 rec.faces · 걸음 줄에 남긴다. 돌려줌: 보냈으면 true, 얼굴 찾기를 쓸 수 없어 멈췄으면 false
  */
-async function answerFaces(ctx, rec) {
+async function keepPics(ctx, rec) {
   const { page } = ctx;
-  const names = [];
-  for (let i = 0; i < 10; i++) {
-    const b = page.locator('[data-mf-face-answer=""] [data-mf-face-no]').first();
-    if (!(await visible(b))) break;
-    names.push(scrub(String((await b.locator('xpath=ancestor::li[1]').locator('.adm-ask__word').first().textContent().catch(() => '')) ?? '').trim(), ctx.secrets));
-    await b.click();
-    await page.waitForTimeout(100);
-  }
+  const box = page.locator(PICK_ASK);
+  if (await visible(box.locator('[data-pdf-pick-notool]'))) return false;
+  const names = (await box.locator('.adm-pdf-pick__n').allTextContents()).map((t) => scrub(t.replace(/^\d+\.\s*/, '').trim(), ctx.secrets));
+  await box.locator('[data-pdf-all="keep"]').click();
   rec.faces.push(...names);
-  await rec.step(`① 얼굴인지 애매한 그림 ${names.length}장(${names.join(' · ')}) → 모두 [사람이 없습니다 — 글자를 읽습니다]`);
+  await rec.step(`① 보내기 전 그림 고르기 ${names.length}장(${names.join(' · ')}) → 모두 [넣기]`);
+  await box.locator('[data-pdf-pick-send]').click();
+  return true;
 }
 
 /** 자료로 만들기 ③ → ④: 이름 물음 [이름이 아닙니다] · 노란 칸 [맞음] 모두 · 빠진 칸은 [나중에 넣기] · [다음] */
@@ -223,22 +217,17 @@ async function makeFrom(ctx, rec, { input, file, want }) {
   await page.locator('[data-mf-chosen]').first().waitFor({ timeout: 60_000 });
   await rec.step(`① ${file.name} 올림(그림 막이 통과)`);
   await page.locator('[data-mf-read]').click();
-  await page.locator('[data-mf-before], [data-mf-wait], [data-mf-face-fail], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor({ timeout: 60_000 });
+  await page.locator('[data-mf-before], [data-mf-wait], [data-pdf-pick], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor({ timeout: 60_000 });
   if (await visible(page.locator('[data-mf-before]'))) {
     await rec.step('① [읽기] → "빠진 것만" 물음 → [이대로 읽기]');
     await page.locator('[data-mf-before-skip]').click();
   } else await rec.step('① [읽기]', { shot: false });
-  const wait = { progress: '[data-mf-wait]', done: '[data-mf-stage="kind"]', error: '[data-mf-error]:not([hidden]):not(:empty)', stop: FACE_FAIL, label: '자료 읽는 중' };
-  let got = await waitAi(ctx, rec, { ...wait, ask: FACE_ASK_OPEN });
-  if (got === 'ask') {
-    await answerFaces(ctx, rec);
-    await page.locator('[data-mf-read]').click();
-    await rec.step('① 다시 [읽기]', { shot: false });
-    got = await waitAi(ctx, rec, wait);
-  }
+  const wait = { progress: '[data-mf-wait]', done: '[data-mf-stage="kind"]', error: '[data-mf-error]:not([hidden]):not(:empty)', label: '자료 읽는 중' };
+  let got = await waitAi(ctx, rec, { ...wait, ask: PICK_ASK });
+  if (got === 'ask') got = (await keepPics(ctx, rec)) ? await waitAi(ctx, rec, wait) : 'stopped';
   if (got !== 'result') {
     rec.outcome = got === 'stopped' ? FACE_FAIL_OUTCOME : got === 'timeout' ? '결과 안 옴(도구 상한)' : '화면에 오류';
-    rec.shown = scrub(await text(page.locator(got === 'stopped' ? FACE_FAIL : '[data-mf-error]')), ctx.secrets).slice(0, 400);
+    rec.shown = scrub(await text(page.locator(got === 'stopped' ? PICK_ASK : '[data-mf-error]')), ctx.secrets).slice(0, 400);
     await rec.step(`① 읽기 → ${rec.outcome}`);
     return false;
   }

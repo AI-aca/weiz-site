@@ -13,6 +13,8 @@
  *   (전체면 다섯 센터 모두 + 합계 줄), 운영실은 자기 센터 한 줄(ctx.scope · RLS 같은 범위). 줄 칸(center_id · kind · status)만 읽어 화면에서 센다.
  * 새 예약 기준 하나(관리자 점검 1219 A-3): 위 "새 예약" 칸과 표의 "새 예약" 칸 모두 "처리 전(상태 새 예약) · 접수 달과 관계없이 · 숨긴 예약 빼고".
  *   표의 종류 · 합계 칸만 이번 달 접수다. 표의 새 예약 칸은 처리 전 줄의 center_id 만 따로 읽어 센터별로 센다(합계 줄 = 위 칸 숫자). 무엇을 센 것인지 작은 글로.
+ * 권한을 기다리는 사람(총괄 결정 2026-12-26): 총괄 관리자에게만 요약 칸 바로 아래 "권한을 기다리는 사람 n명" + [관리자 계정에서 승인하기]. 0명이면 아무것도 없음.
+ *   요청 표(admin_approvals)는 브라우저에서 읽을 수 없어 관리자 계정 화면과 같은 함수(invite-admin list)로 센다 — 새 DB 규칙 없음. 센터 관리자는 부르지 않는다.
  * 이번 주 설명회 카드(B-2): 신청 수 · 정원 · 마감(설명회 화면 · 예약함과 같은 count head — ../event-pair.ts applyCount, 글은 ../inbox-more.ts seatLine).
  */
 import type { AdminContext } from '../boot';
@@ -28,6 +30,7 @@ import { countOpenRequests } from '../edit-request';
 import { applyCount } from '../event-pair';
 import { seatLine } from '../inbox-more';
 import { loadDraft, writeKey } from '../editor/draft';
+import { callAccounts, type AccountList } from '../accounts';
 
 /** 대시보드 확인 대기 목록에 보이는 건수(시안: 오래된 순 3건) */
 const QUEUE_PREVIEW = 3;
@@ -180,6 +183,42 @@ function keptBox(ctx: AdminContext): HTMLElement | null {
   );
 }
 
+/** 처음 온 센터 관리자(쓴 글 0건)에게만: 첫 화면이 숫자뿐이라 무엇부터 할지 알 수 없었다(첫날 따라가기 2026-12-26). 못 세면 보이지 않는다 */
+async function firstBox(ctx: AdminContext): Promise<HTMLElement | null> {
+  const { count, error } = await ctx.supabase.from('posts').select('id', { count: 'exact', head: true }).eq('author_id', ctx.admin.id);
+  if (error || count !== 0) return null;
+  return h(
+    'section',
+    { class: 'adm-local', 'aria-labelledby': 'adm-first', 'data-dashboard-first': '' },
+    h('h2', { id: 'adm-first', class: 'adm-h2' }, '처음 오셨나요?'),
+    h('p', {}, '글: 글을 쓰고 [확인 요청]을 누르면 총괄 관리자가 확인해 사이트에 공개합니다.'),
+    h('p', {}, '예약: 예약함에서 새 예약에 전화한 뒤 상태를 [연락함]이나 [예약확정]으로 바꿉니다.'),
+    h('a', { class: 'adm-btn', href: '/admin/write/?from=notice' }, '첫 글 쓰기'),
+    h('p', {}, '첫 글을 저장하면 이 안내는 사라집니다.'),
+  );
+}
+
+/** 권한을 기다리는 사람(총괄 관리자만). 느린 함수라 다른 칸을 붙잡지 않게 따로 부르고, 셀 수 없으면 0명으로 보이지 않게 그렇게 적는다 */
+async function waitingBox(ctx: AdminContext): Promise<HTMLElement | null> {
+  const box = (n: string, line: string, help: string | null, link: string) =>
+    h(
+      'div',
+      { class: 'adm-local', role: 'status', 'data-dashboard-access': n },
+      h('p', {}, line),
+      help ? h('p', {}, help) : null,
+      h('a', { class: 'adm-btn', href: '/admin/accounts/' }, link),
+    );
+  try {
+    const { pending } = await callAccounts<Partial<AccountList>>(ctx.supabase, { action: 'list' });
+    if (!Array.isArray(pending)) throw new Error('pending 없음');
+    if (!pending.length) return null;
+    return box(String(pending.length), `권한을 기다리는 사람 ${pending.length}명`, '권한과 센터를 정해 승인해야 그 사람이 관리자 화면에 들어올 수 있습니다.', '관리자 계정에서 승인하기');
+  } catch (e) {
+    console.warn('권한 요청 수를 읽지 못함:', e);
+    return box('unknown', '권한을 기다리는 사람이 있는지 확인하지 못했습니다.', null, '관리자 계정 열기');
+  }
+}
+
 export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Promise<void> {
   const stats = h('div', { class: 'adm-stats' }, h('p', { class: 'adm-count', role: 'status' }, '불러오는 중…'));
   const queueBox = ctx.isOwner
@@ -200,6 +239,8 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
     h('p', { class: 'adm-count', role: 'status', 'data-month-loading': '' }, '불러오는 중…'),
   );
   const kept = keptBox(ctx);
+  if (ctx.isOwner) void waitingBox(ctx).then((box) => box && stats.after(box));
+  else void firstBox(ctx).then((box) => box && stats.before(box));
   body.append(...(kept ? [kept] : []), stats, monthBox, ...(queueBox ? [queueBox] : []), weekBox, viewsBox);
 
   // 새 예약 수: 숨긴 예약은 빼고 센다(Item 160 숨기기). 숨김 칸이 없는 DB(묶음 HV 미적용)면 칸 없이 다시 센다 — 건수는 HEAD 라 오류 글이 비므로

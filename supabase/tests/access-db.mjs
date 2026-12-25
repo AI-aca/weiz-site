@@ -49,7 +49,7 @@ export const APPLIED = [
   'inquiries-hide', 'inquiries-delete', 'audit-logs', 'role-names', 'events-target', 'seats-export', 'edit-requests',
 ];
 /** 아직 운영에 적용하지 않은 것으로 적힌 SQL */
-export const PENDING = ['multi-center', 'center-closed-days', 'inquiry-admin-edit', 'honor-roster-guard', 'photo-guard-notice', 'whub-ingest', 'center-tuition'];
+export const PENDING = ['multi-center', 'center-closed-days', 'inquiry-admin-edit', 'honor-roster-guard', 'photo-guard-notice', 'whub-ingest', 'center-tuition', 'event-autoclose-log'];
 
 const uid = (n) => `00000000-0000-4000-8000-00000000000${n}`;
 /** 시험하는 사람. centers = 맡은 센터(null 이면 관리자가 아님, '*' 이면 전부) */

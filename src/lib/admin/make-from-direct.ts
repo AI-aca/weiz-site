@@ -1,6 +1,6 @@
 /**
  * 자료로 만들기 → 직접 쓰기(AI 없이): AI 가 꺼졌거나 · 하루 상한에 닿았거나 · 오류 · 늦음으로 자료를 읽지 못해도
- * 이 기기에서 이미 읽은 글자(한글 · 워드 · 엑셀 · 텍스트 · 메모 · 되묻기 답)를 글 만들기의 칸으로 가져간다(AI 꺼짐 걷기 2026-12-25).
+ * 이 기기에서 이미 읽은 글자(한글 · 워드 · 엑셀 · 텍스트 · 글자 있는 PDF · 메모 · 되묻기 답)를 글 만들기의 칸으로 가져간다(AI 꺼짐 걷기 2026-12-25).
  *
  *   이름: 넘기기 전에 화면이 묻고(make-from-input.ts — AI 로 보낼 때와 같은 물음 상자), 여기서는 "이름이 아닙니다"로 답한 낱말만 그대로 둔다.
  *     답하지 않은 낱말 · 묻기를 건너뛴 낱말은 모두 가린 꼴(김O현)로 들어간다(PR 380 채점). 연락처 열은 넣지 않는다.
@@ -41,6 +41,9 @@ export const DIRECT_TEXT = {
   hidden: (c: number) => `가려서 넣은 낱말 ${c}개입니다. 이름이 아니면 낱말을 눌러 되돌리세요. 이름이면 그대로 두세요.`,
   back: (w: string) => `"${w}" 되돌리기`,
   backDone: (w: string, left: number) => `"${w}" 낱말을 되돌렸습니다.${left ? ` 글을 고친 곳 ${left}곳은 찾지 못했습니다. 직접 고쳐 주세요.` : ''}`,
+  /** 글 종류를 고르지 않고 가져왔을 때 틀 고르기 맨 위(가져온 것이 보이지 않아 처음 화면으로 돌아온 것처럼 보였다 — 첫날 따라가기 2026-12-26) */
+  pick: '아래에서 글 종류를 고르면 이어집니다. 맞는 종류가 없으면 [일반 공지]를 고르세요.',
+  leave: '가져온 자료의 글자 · 사진은 아직 저장되지 않아 이 화면을 떠나면 사라집니다. 이어 쓰려면 [취소]를 누르고 글 종류를 고르세요. 그래도 떠날까요?',
   cut: (chars: number, max: number) => `자료 글 ${n(chars)}자 가운데 앞 ${n(max)}자만 넣었습니다.`,
 } as const;
 
@@ -123,6 +126,8 @@ export function directPass(o: {
   /** 사진 후보 수 · 글자를 읽지 못한 파일 이름(PDF · 사진) */
   photos: number;
   unread: readonly string[];
+  /** 일부 쪽만 읽은 PDF: 못 읽은 쪽과 까닭(pdf-text.ts PDF_TEXT_WORDS.gaps) */
+  gaps?: readonly string[];
 }): DirectPass {
   const max = MF_LIMITS.docxWide;
   // 가린 자리마다 보이지 않는 표식을 붙여 두었다가 끝에 걷는다 — 어느 낱말을 가렸는지 자리로 되돌리려고(name-undo.ts)
@@ -171,6 +176,7 @@ export function directPass(o: {
   }
   if (o.photos) notes.push(DIRECT_TEXT.photos(o.photos));
   if (o.unread.length) notes.push(DIRECT_TEXT.unread(o.unread));
+  if (o.gaps?.length) notes.push(...o.gaps);
   if (src && m.masked) notes.push(DIRECT_TEXT.masked(m.masked));
   if (src && m.contacts) notes.push(DIRECT_TEXT.contacts);
   const chars = [...o.text].length;
