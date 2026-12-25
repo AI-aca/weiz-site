@@ -20,6 +20,7 @@
 --     상태 값도 review-flow.sql 이 draft/pending/published 로 늘린다(아래 표 정의는 처음 만들 때의 모양).
 --   * **review-flow.sql 을 적용한 DB 에는 이 파일을 다시 실행하지 않는다.** 아래 "grant select on public.posts to anon" 이
 --     방문자 칸 제한(review-flow 묶음 C)을 풀어 돌려보낸 사유 등 내부 칸이 방문자에게 열린다.
+--     이미 실행했다면 applied-check.sql 머리말의 "이미 다시 돌렸다면" 아래 두 문장(review-flow 묶음 C 의 revoke · grant)을 곧바로 넣는다.
 -- =====================================================================
 
 create table if not exists public.posts (

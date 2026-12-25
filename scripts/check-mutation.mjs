@@ -15,6 +15,7 @@
  *   - 소스 변경 0개(문서 · 설정 · 자산만) → skip
  *   - 시험만 바뀜 → 1단계만
  *   - 소스는 바뀌었는데 단위 시험 변경 0개 → warn
+ *   - 주석 · 빈 줄만 바뀐 소스 → 되돌리지 않음(동작이 같아 시험이 떨어질 수 없다). 그런 소스뿐이면 2단계 skip. 글자열 · 템플릿 · 정규식 안이 바뀐 것은 코드가 바뀐 것
  *   - 새 소스(A)만 → 1단계만(지우면 모듈을 못 찾아 늘 실패하므로 판별력이 없다)
  *   - --allow-refactor 또는 커밋 트레일러 "Refactor-Only: <사유>" → 2단계 헛시험 의심을 warn 으로(채점자 확인 대상, 요약에 refactorSkipped)
  *   - 브라우저 · 운영 DB · 품질 자가 시험(unit-tests.mjs excludeReason) → 2단계에서 빼고 목록만 찍는다
@@ -36,16 +37,30 @@ const RUN_TIMEOUT_MS = 10 * 60 * 1000;
 
 // ── 1단계: 정적 헛단언 ──
 
-/** 글자열 · 주석 · 정규식 글자를 같은 길이의 공백으로 지운다(줄 · 자리 유지). 글자열 따옴표는 남긴다. */
-export function maskCode(text) {
+/** commentsOnly 로 지울 때의 표시: 주석 글자 · 템플릿 글자열 안의 줄바꿈 */
+const GONE = '\u0000';
+const TPL_NL = '\u0001';
+
+/**
+ * 글자열 · 주석 · 정규식 글자를 같은 길이의 공백으로 지운다(줄 · 자리 유지). 글자열 따옴표는 남긴다.
+ * commentsOnly: 주석만 GONE 으로 지우고 글자열 · 정규식은 그대로 둔다(템플릿 안 줄바꿈은 TPL_NL — codeOf 가 쓴다).
+ */
+export function maskCode(text, commentsOnly = false) {
   const out = text.split('');
-  const blank = (from, to) => {
-    for (let k = from; k < to; k += 1) if (out[k] !== '\n') out[k] = ' ';
+  const blank = (from, to, comment = false) => {
+    if (commentsOnly && !comment) {
+      for (let k = from; k < to; k += 1) if (out[k] === '\n') out[k] = TPL_NL;
+      return;
+    }
+    for (let k = from; k < to; k += 1) if (out[k] !== '\n') out[k] = comment && commentsOnly ? GONE : ' ';
   };
   let i = 0;
   /** 템플릿 글자열 안 ${ … } 깊이 */
   const tpl = [];
   let prev = ''; // 마지막 의미 글자(정규식 / 나눗셈 구분)
+  /** 열린 소괄호마다: if · while · for 의 조건 괄호인가(그 닫는 괄호 뒤의 / 는 나눗셈이 아니라 정규식) */
+  const heads = [];
+  let afterHead = false;
   while (i < text.length) {
     const c = text[i];
     const n = text[i + 1];
@@ -60,14 +75,14 @@ export function maskCode(text) {
     if (c === '/' && n === '/') {
       const end = text.indexOf('\n', i);
       const e = end < 0 ? text.length : end;
-      blank(i, e);
+      blank(i, e, true);
       i = e;
       continue;
     }
     if (c === '/' && n === '*') {
       const end = text.indexOf('*/', i + 2);
       const e = end < 0 ? text.length : end + 2;
-      blank(i, e);
+      blank(i, e, true);
       i = e;
       continue;
     }
@@ -84,7 +99,7 @@ export function maskCode(text) {
       prev = '`';
       continue;
     }
-    if (c === '/' && (prev === '' || /[(,=:[!&|?{};+\-*%<>~^]/.test(prev) || /\b(?:return|typeof|case|of|in)$/.test(text.slice(Math.max(0, i - 8), i).trimEnd()))) {
+    if (c === '/' && (prev === '' || /[(,=:[!&|?{};+\-*%<>~^]/.test(prev) || (prev === ')' && afterHead) || /\b(?:return|typeof|case|of|in|do|else|throw|void|delete|await|yield)$/.test(text.slice(Math.max(0, i - 16), i).trimEnd()))) {
       // 정규식 글자
       let j = i + 1;
       let cls = false;
@@ -104,6 +119,8 @@ export function maskCode(text) {
         continue;
       }
     }
+    if (c === '(') heads.push(/(?:^|[^\w$.])(?:if|while|for(?:\s+await)?|with)$/.test(text.slice(Math.max(0, i - 16), i).trimEnd()));
+    else if (c === ')') afterHead = heads.pop() ?? false;
     if (!/\s/.test(c)) prev = c;
     i += 1;
   }
@@ -123,12 +140,24 @@ export function maskCode(text) {
         tpl.push(0);
         return j + 2;
       }
-      if (text[j] !== '\n') out[j] = ' ';
+      blank(j, j + 1);
       j += 1;
     }
     return j;
   }
 }
+
+/** 주석 · 빈 줄 · 줄 끝 빈칸을 뺀 코드. 글자열 · 템플릿 · 정규식 안은 글자 그대로 */
+function codeOf(text) {
+  return maskCode(text.replace(/\r\n/g, '\n'), true)
+    .replaceAll(GONE, '')
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .filter((l) => l !== '')
+    .join('\n');
+}
+/** 주석 · 빈 줄만 바뀌었는가. .astro(마크업의 // 를 가릴 수 없음) · .json 은 늘 코드로 본다. 순수 함수 — 자가 시험이 부른다 */
+export const isCommentOnly = (file, before, after) => /\.(?:ts|mts|cts|mjs|cjs|js)$/.test(file) && codeOf(before) === codeOf(after);
 
 /** open 자리의 여는 괄호와 짝인 닫는 괄호 자리(지운 글자 기준). 못 찾으면 -1 */
 function matchBracket(masked, open) {
@@ -404,11 +433,20 @@ export function checkMutation(opts = {}) {
     return r.ok ? r.raw : '';
   };
   const cls = classify(changes, read);
+  const readBase = (rel) => {
+    const r = git('show', `${base}:${rel}`);
+    return r.ok ? r.raw : null;
+  };
+  const commentOnlySources = cls.modifiedSources.filter((f) => {
+    const before = readBase(f);
+    return before !== null && isCommentOnly(f, before, read(f));
+  });
+  cls.modifiedSources = cls.modifiedSources.filter((f) => !commentOnlySources.includes(f));
   const trailers = git('log', '--format=%(trailers:key=Refactor-Only,valueonly)', `${base}..HEAD`).out.split('\n').map((s) => s.trim()).filter(Boolean);
   const refactorReason = opts.allowRefactor ? '--allow-refactor' : trailers[0] ?? null;
 
   /** @type {Record<string, unknown>} */
-  const summary = { tool: 'check:tests', base: baseRef, baseCommit: base, head, ...cls, static: [], stage2: null, notes: [] };
+  const summary = { tool: 'check:tests', base: baseRef, baseCommit: base, head, ...cls, commentOnlySources, static: [], stage2: null, notes: [] };
   const notes = /** @type {string[]} */ (summary.notes);
   let exit = 0;
 
@@ -421,7 +459,7 @@ export function checkMutation(opts = {}) {
   // 2단계
   const stage2 = (status, why, extra = {}) => (summary.stage2 = { status, why, ...extra });
   if (opts.staticOnly) stage2('skip', '--static-only');
-  else if (cls.modifiedSources.length === 0 && cls.addedSources.length === 0) stage2('skip', cls.tests.length ? '소스 변경 없음(시험만 바뀜 — 1단계만)' : '소스 변경 없음');
+  else if (cls.modifiedSources.length === 0 && cls.addedSources.length === 0) stage2('skip', commentOnlySources.length ? '소스는 주석 · 빈 줄만 바뀜(1단계만)' : cls.tests.length ? '소스 변경 없음(시험만 바뀜 — 1단계만)' : '소스 변경 없음');
   else if (cls.modifiedSources.length === 0) stage2('skip', '신규 파일 전용(새 소스는 지우면 모듈을 못 찾아 늘 실패 — 1단계만)');
   else if (cls.unitTests.length === 0) {
     stage2('warn', `관련 단위 시험 변경 없음(수정된 소스 ${cls.modifiedSources.length}개)`);
@@ -445,6 +483,7 @@ export function checkMutation(opts = {}) {
       exit = 1;
     }
   }
+  if (commentOnlySources.length) notes.push(`주석 · 빈 줄만 바뀌어 되돌리지 않은 소스: ${commentOnlySources.join(', ')}`);
   if (cls.excludedTests.length) notes.push(`2단계에서 뺀 시험 ${cls.excludedTests.length}개(브라우저 · 운영 DB · 품질 자가 시험 — 서버 · 가짜 DB 필요)`);
   summary.ok = exit === 0;
   return { exit, summary };
