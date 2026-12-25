@@ -14,10 +14,11 @@
  */
 import type { AdminContext, Mount } from '../boot';
 import { h, toast } from '../dom';
+import { loadEditRequests, type EditRequest } from '../edit-request';
 import { managesCenter } from '../my-centers';
 import { PAIR_TEXT, REOPEN_RULE, applyCount, applyLine, hasSeatsBundle, isFull, pairErrorText, pairPosts, setClosed, setPairStatus } from '../event-pair';
 import { mountResource, type ResourceConfig, type Row } from '../resource';
-import { UNPUBLISH_CONFIRM } from '../review-ui';
+import { UNPUBLISH_CONFIRM, editBadge } from '../review-ui';
 import { ACTION_LABEL, statusOf } from '../review';
 import { DONE_TEXT } from '../review-ui';
 import { eventsConfig } from './content';
@@ -42,12 +43,17 @@ export const CLOSE_TEXT = {
 export function eventsScreenConfig(): ResourceConfig {
   const posts = new Map<string, Row>();
   const counts = new Map<string, number | null>();
+  /** 안내 글의 공개 글 수정 요청(글 번호 → 요청) — 대시보드 [돌려보냄 n건 보기]가 이 목록으로 온다(하루 따라가기 2026-12-25) */
+  const edits = new Map<number, EditRequest>();
   const fromReview = new URLSearchParams(location.search).get('from') === 'review';
 
   async function enrich(rows: Row[], ctx: AdminContext): Promise<void> {
     const ids = rows.map((r) => String(r.id));
     const [pair, ...ns] = await Promise.all([pairPosts(ctx.supabase, ids), ...ids.map((id) => applyCount(ctx.supabase, id))]);
     for (const [k, v] of pair.map) posts.set(k, v as Row);
+    const reqs = await loadEditRequests(ctx.supabase, [...pair.map.values()].map((p) => Number((p as Row).id)));
+    edits.clear();
+    for (const [k, v] of reqs ?? []) edits.set(k, v);
     ids.forEach((id, i) => counts.set(id, ns[i] ?? null));
     // 묶음 유무는 읽은 줄에 closed_reason 칸이 있는지로(빈 목록이면 앞 문장만 둔다)
     const note = document.querySelector<HTMLElement>('[data-new-note]');
@@ -61,6 +67,7 @@ export function eventsScreenConfig(): ResourceConfig {
     // 통합 일정은 총괄만, 센터 일정은 그 센터를 맡은 사람만(여러 센터 관리자의 남의 센터 공개 일정에 단추가 뜨지 않게 — PR #257 채점 막음 2)
     const canAct = ctx.isOwner || managesCenter(ctx.admin, (row.center_id as string | null) ?? null);
     const n = counts.get(id) ?? null;
+    const edit = post ? (edits.get(Number(post.id)) ?? null) : null;
     const full = isFull(n, row.capacity);
     const closed = row.is_closed === true;
     const seats = hasSeatsBundle(row);
@@ -108,10 +115,12 @@ export function eventsScreenConfig(): ResourceConfig {
         h(
           'p',
           { class: 'adm-badges', 'data-apply': id },
+          editBadge(edit),
           h('span', { class: 'adm-badge', 'data-apply-count': n === null ? '' : String(n) }, applyLine(n, row.capacity)),
           full ? h('span', { class: 'adm-badge adm-badge--wait', 'data-full': '' }, PAIR_TEXT.full) : null,
           post ? null : h('span', { class: 'adm-badge', 'data-standalone': '' }, PAIR_TEXT.standalone),
         ),
+        edit?.status === 'returned' && edit.return_reason ? h('p', { class: 'adm-return', 'data-edit-return-reason': '' }, `수정 요청을 돌려보낸 사유: ${edit.return_reason}`) : null,
         // 묶음 없는 DB: 손으로 닫으라는 안내. 묶음 있는 DB: 마감을 풀어 넘겨 받는 중 · 자동 마감된 일정의 [마감 풀기] 안내
         full && !closed && !seats ? h('p', { class: 'adm-help', 'data-full-help': '' }, PAIR_TEXT.fullHelp) : null,
         over ? h('p', { class: 'adm-help', 'data-over-help': '' }, PAIR_TEXT.overCapacity) : null,

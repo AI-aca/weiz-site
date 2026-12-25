@@ -59,7 +59,7 @@ import { MISC, mountWriteFrom, stepsFor } from './write';
 import { stepNavList } from '../step-nav';
 import { PASS_MEMO_MAX, PASS_TEXT, admissionFrom, lessonFrom, passCut, passSource } from '../make-from-pass';
 import { joinTexts } from '../make-from-files';
-import { MF_ADMISSION, MF_LIMITS, faceAnswersOf, fileKind, type MfGated, type MfImageKind } from '../make-from-read';
+import { MF_ADMISSION, MF_LIMITS, eventDeadline, faceAnswersOf, fileKind, type MfGated, type MfImageKind } from '../make-from-read';
 import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImageName } from '../doc-images';
 import { readAiEnabled } from '../ai-switch';
 import { directPass, maskForBody } from '../make-from-direct';
@@ -1798,6 +1798,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       ...(faceAnswers.length ? { face_answers: faceAnswers } : {}),
     };
     // 일반 공지(최종 걸어 보기 1222 G4): 그 화면의 [AI 로 글 만들기]는 [AI 에게 전할 말]만 읽는다 — 보낸 자료 글(가린 뒤)을 넣어 두어 다시 적지 않게(상한을 넘으면 자르고 알림)
+    const deadline = template === 'event_notice' ? eventDeadline(x, st.sent, kstDate()) : null;
     const gMemo = template === 'general_notice' ? passCut(passSource(x, st.sent, d.passed), PASS_MEMO_MAX) : null;
     // 들어온 목록(?from=)을 글 만들기 주소에도 남긴다 — 메뉴 지금 위치 · 틀 고르기 차례 · [← 목록으로]가 그 목록을 따른다(관리자 점검 1218 N2)
     await mountWriteHere(writeHref, {
@@ -1808,7 +1809,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       body: text.body,
       templateData: nl ? nl.data : rows.length ? { classes: rows } : template === 'general_notice' ? generalFacts(x, st.sent) : null,
       // 종류(설명회 · 간담회 · 행사)는 자료 글자로 고른다(eventKindFrom — AI 를 부르지 않음)
-      event: template === 'event_notice' ? eventForm(x, { ...EMPTY_EVENT_FORM, kind: eventKindFrom(x, st.sent) }) : null,
+      event: template === 'event_notice' ? eventForm(x, { ...EMPTY_EVENT_FORM, kind: eventKindFrom(x, st.sent) }, deadline) : null,
+      deadline,
       enrolledHint: template === 'event_notice' && eventEnrolledHint(x, st.sent),
       step: mode === 'next' ? 'info' : 'pick',
       extract,

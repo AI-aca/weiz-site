@@ -63,10 +63,8 @@ async function shot(page, name) {
   await page.screenshot({ path: path.join(OUT, name), fullPage: true });
   await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.removeProperty('position'));
 }
-/** 주요 정보 → 만들기(AI 걸음, 화면 P5 — 부르지 않고 [다음]) → 미리보기 */
+/** 주요 정보 → 미리보기(본문이 있는 글은 만들기 걸음을 건너뛴다 — 하루 따라가기 2026-12-25) */
 async function toPreview(page) {
-  await page.getByRole('button', { name: '다음', exact: true }).click();
-  await page.locator('[data-write-step="make"]').waitFor();
   await page.getByRole('button', { name: '다음', exact: true }).click();
   await page.locator('[data-write-step="preview"]').waitFor();
 }

@@ -29,6 +29,7 @@ import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
 import { adminFix2AccountScenarios, adminFix2ClosedScenarios, adminFix2DashScenarios, adminFix2InboxScenarios, adminFix2ResultScenarios } from './admin-fix2.e2e.mjs';
 import { adminDayScenarios } from './admin-day.e2e.mjs';
 import { adminFix3Scenarios } from './admin-fix3.e2e.mjs';
+import { dayWalkScenarios } from './day-walk.e2e.mjs';
 import { tuitionScenarios } from './tuition.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
@@ -234,6 +235,8 @@ const results = [];
 // PART=n/m: 장면을 차례대로 m 묶음으로 나눠 n 번째 묶음만 돈다(한 번에 10분 안 — 전체는 20분 남짓). ONLY 와 함께 쓸 수 있다
 const PART = /^(\d+)\/(\d+)$/.exec(process.env.PART ?? '');
 let scenarioIndex = 0;
+/** 이 장면에서 연 창(끝나면 닫는다) — 닫지 않으면 400장면 남짓의 창이 끝까지 쌓여 GitHub 기계가 도중에 끊었다(종료 143, PR 388 채점) */
+const opened = [];
 async function scenario(name, fn) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   if (PART && scenarioIndex++ % Number(PART[2]) !== Number(PART[1]) - 1) return;
@@ -244,6 +247,8 @@ async function scenario(name, fn) {
   } catch (err) {
     results.push({ name, ok: false, err });
     console.error(`✗ ${name}\n  ${err.stack ?? err}`);
+  } finally {
+    await Promise.all(opened.splice(0).map((c) => c.close().catch(() => {})));
   }
 }
 
@@ -255,6 +260,7 @@ async function main() {
   const browser = stallSafe(await chromium.launch({ args: ['--lang=ko-KR'] }));
   const newPage = async (width = 390) => {
     const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
+    opened.push(context);
     const page = await context.newPage();
     page.on('pageerror', (e) => console.error(`  [pageerror] ${e.message}`));
     page.on('dialog', (d) => d.accept());
@@ -2995,6 +3001,8 @@ async function main() {
     await tuitionScenarios({ scenario, newPage, ref, base: BASE });
     // 관리자 실제 상황 따라가기 12-25(admin-day.e2e.mjs)
     await adminDayScenarios({ scenario, newPage, ref, base: BASE });
+    // 하루 따라가기 12-25(day-walk.e2e.mjs)
+    await dayWalkScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();
