@@ -218,7 +218,8 @@ function reserveCount(num: HTMLElement) {
 
 /** 스크롤 모션의 본체(motion-scroll.ts)와 GSAP 은 움직일 것이 있을 때만 받는다 */
 async function startScroll() {
-  const targets = SCROLL_KINDS.flatMap((kind) => [...document.querySelectorAll(sel(kind))].map((el) => ({ el, kind })));
+  // 문서 차례(위 → 아래)로: 먼저 닿을 칸부터 준비한다. 종류 차례면 숫자판이 뒤로 밀려, 바로 굴리면 준비 전에 화면에 들어와 세지 않았다
+  const targets = [...document.querySelectorAll(SCROLL_KINDS.map(sel).join())].map((el) => ({ el, kind: el.getAttribute('data-motion') as ScrollKind }));
   const parallax = window.matchMedia('(min-width: 1024px)').matches ? document.querySelector(sel('hero-media')) : null;
   if (!targets.length && !parallax) return;
   // 받는 사이 지나친 자리까지: 끝까지 갔다가 되올라온 칸을 숨기지 않게

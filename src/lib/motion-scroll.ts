@@ -40,11 +40,14 @@ export const stop = (): void => teardown?.();
 /** 화면에 그려지는 요소인지(hidden · display: none 조상 안이면 false) */
 const rendered = (el: Element) => el.getClientRects().length > 0;
 
+/** 한 차례에 준비하는 시간(ms) — 한 그림(16ms)의 절반 */
+const SLICE_MS = 8;
+
 /** 그림 한 번 뒤로 넘긴다 — 그 사이 온 누름의 답이 먼저 그려진다 */
 const turn = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
 
 /**
- * 준비는 요소 하나씩 하고 사이마다 차례를 넘긴다(turn). 아직 그리지 않은 칸은 건너뛰었다가 그릴 때 한다. 한꺼번에 하면 느린 휴대폰에서 1초 넘게 걸려, 그사이 누른 단추가 답하지 못했다(PR 392 채점 1).
+ * 준비는 조금씩(SLICE_MS) 하고 사이마다 차례를 넘긴다(turn). 아직 그리지 않은 칸은 건너뛰었다가 그릴 때 한다. 한꺼번에 하면 느린 휴대폰에서 1초 넘게 걸려, 그사이 누른 단추가 답하지 못했다(PR 392 채점 1).
  * 화면 안인지는 그 요소의 차례에 본다 — 준비하는 사이 굴려서 보게 된 요소는 숨기지 않는다.
  */
 export async function start({ targets, parallax, gsap, ScrollTrigger, k, distance, seen, NUMBER, statTargets, reserveCount }: Options): Promise<void> {
@@ -219,8 +222,13 @@ export async function start({ targets, parallax, gsap, ScrollTrigger, k, distanc
     counting.clear();
     teardown = null;
   };
+  await turn();
+  let from = performance.now();
   for (const t of first) {
-    await turn();
+    if (performance.now() - from > SLICE_MS) {
+      await turn();
+      from = performance.now();
+    }
     if (!teardown) return; // 준비하는 사이 움직임 줄이기를 켜 되돌렸다
     prepare(t);
   }
