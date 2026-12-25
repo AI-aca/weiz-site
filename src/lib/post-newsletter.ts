@@ -682,7 +682,7 @@ export function newsletterNode(data: NewsletterData, centerName: string | null =
       { class: 'post-nl-grid' },
       // 달력 · 범례: 보는 사람용. 같은 내용이 옆 목록에 날짜 · 종류 글자로 모두 있어 화면 읽기 도구에는 숨긴다.
       h('div', { class: 'post-nl-side', 'aria-hidden': 'true' }, calendar(v), legend()),
-      h('div', { class: 'post-nl-list' }, h('h2', { class: 'post-nl-h post-nl-h--first' }, h('small', {}, '주차별로 묶은'), ' ', `${v.m}월 일정`), grouped(v)),
+      h('div', { class: 'post-nl-list' }, h('h2', { class: 'post-nl-h post-nl-h--first' }, ...(v.weeks.length ? [h('small', {}, '주차별로 묶은'), ' '] : []), `${v.m}월 일정`), grouped(v)),
     ),
     cards(data, v, centerName),
   );

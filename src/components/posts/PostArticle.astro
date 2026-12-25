@@ -1101,6 +1101,11 @@ const galleryHtml = await withCopies(html.gallery);
       font-weight: 500;
     }
 
+    /* 짧은 숫자 칸은 가운데에서 끊지 않는다(post-body.ts shortCell) */
+    .post-body :global(.post-table [data-short]) {
+      white-space: nowrap;
+    }
+
     .post-body :global(.post-table tbody th[data-num]::before),
     .post-body :global(.post-table td::before) {
       content: none;
