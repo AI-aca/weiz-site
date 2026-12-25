@@ -70,6 +70,7 @@ export const BUNDLES = [
   ['whub-ingest', 'W-HUB 받기', 'on', 'loose'],
   ['access-guard', '접근 규칙 AG', 'on', 'loose'],
   ['center-tuition', '교습비 TU', 'off', 'loose'],
+  ['event-autoclose-log', '자동 마감 기록 AC', 'off', 'loose'],
   ['inquiries-retention', '예약 자동 삭제', 'never', 'loose'],
 ]
   .map(([id, name, record, loose]) => ({ id, name, record, loose: !!loose, file: `${id}.sql` }))
