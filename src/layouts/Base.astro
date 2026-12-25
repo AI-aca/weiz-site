@@ -25,10 +25,11 @@ interface Props {
 }
 
 const { title, description, seo = {} } = Astro.props;
-const noindex = Astro.props.noindex === true || seo.index === false;
 // 테스트 주소(*.pages.dev) 빌드는 모든 쪽을 검색에서 뺀다. 공유 미리보기 메타는 그대로 둔다(test-site.mjs).
 const testSite = isTestSite(Astro.site);
 const isNotFound = /^\/404(\.html)?\/?$/.test(Astro.url.pathname);
+// 404 화면은 어느 주소에서든 검색에 넣지 않는다(/404.html 을 200 으로 주는 곳에서도)
+const noindex = Astro.props.noindex === true || seo.index === false || isNotFound;
 // 공유 미리보기 이미지: 넘긴 것(글 대표 이미지·센터 판)이 없으면 기본판(npm run og 가 만든 1200×630).
 const ogImage = seo.image
   ? { image: seo.image, imageAlt: seo.imageAlt, imageWidth: seo.imageWidth, imageHeight: seo.imageHeight }
@@ -54,7 +55,7 @@ const ogImage = seo.image
         <Seo
           title={title}
           description={description}
-          canonical={isNotFound || noindex ? false : seo.canonical}
+          canonical={noindex ? false : seo.canonical}
           image={ogImage.image}
           imageAlt={ogImage.imageAlt}
           imageWidth={ogImage.imageWidth}
