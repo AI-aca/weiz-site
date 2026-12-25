@@ -252,43 +252,43 @@ async function deploySteps({ visitor, after }) {
   await step('9. 배포 걸음 1: 주소 · 공개 값 검사', async () => (await good(env)).trim().split('\n').at(-1));
   let steady;
   if (!AFTER_BUILD) {
-  await step('10. 샘플이 남은 채 배포하면 막히는가', async () => {
-    await serve(visitor, () => good(build));
-    steady = await steadyPages();
-    const r = await run(gate);
-    assert.equal(r.code, 1, '샘플 글이 남았는데 배포 검사가 지나감');
-    assert.match(r.out, /샘플 글이 아직 공개 중/);
-    return r.out.split('\n').filter((l) => l.startsWith('✗')).map((l) => l.slice(2, 60)).join(' / ');
-  });
-  await step('11. DB 가 답하지 않을 때 배포하면 막히는가', async () => {
-    const r = await run(build);
-    assert.notEqual(r.code, 0, 'DB 를 못 읽었는데 빌드가 성공함');
-    return r.out.match(/DB 를 읽지 못한 채[^\n]*/)[0].slice(0, 120);
-  });
-  await step('12. 지운 뒤 빌드', async () => {
-    await serve(after, () => good(build));
-    return `쪽 ${(await readdir(DIST, { recursive: true })).filter((f) => f.endsWith('index.html')).length}개`;
-  });
-  await step('13. 합격 실적 · 센터 정보 · 교습비가 그대로인가', async () => {
-    const now = await steadyPages();
-    for (const k of Object.keys(steady)) assert.equal(now[k], steady[k], `${k} 화면이 달라짐`);
-    return `${Object.keys(now).length}쪽 글자까지 같음`;
-  });
-  await step('14. 배포 직전 검사: 시행일이 비어 있으면 막히는가', async () => {
-    const r = await run(gate);
-    const left = r.out.split('\n').filter((l) => l.startsWith('✗'));
-    // 시행일을 채운 뒤에는 코드가 바뀌어 여기서 지나간다
-    if (r.code === 0) return '자리표시 없음 — 지나감';
-    assert.ok(left.every((l) => /시행일 — 확정 필요/.test(l)), left.join('\n'));
-    const tmp = path.join(OUT, 'dist-filled');
-    await rm(tmp, { recursive: true, force: true });
-    await cp(DIST, tmp, { recursive: true });
-    const f = path.join(tmp, 'privacy/index.html');
-    await writeFile(f, (await readFile(f, 'utf8')).replaceAll('[시행일 — 확정 필요]', '(시행일 자리)'));
-    assert.deepEqual(await checkLeftovers(tmp), []);
-    await rm(tmp, { recursive: true, force: true });
-    return `막힘: ${left.map((l) => l.slice(2)).join(' / ')} → 그 칸만 채우면 지나감`;
-  });
+    await step('10. 샘플이 남은 채 배포하면 막히는가', async () => {
+      await serve(visitor, () => good(build));
+      steady = await steadyPages();
+      const r = await run(gate);
+      assert.equal(r.code, 1, '샘플 글이 남았는데 배포 검사가 지나감');
+      assert.match(r.out, /샘플 글이 아직 공개 중/);
+      return r.out.split('\n').filter((l) => l.startsWith('✗')).map((l) => l.slice(2, 60)).join(' / ');
+    });
+    await step('11. DB 가 답하지 않을 때 배포하면 막히는가', async () => {
+      const r = await run(build);
+      assert.notEqual(r.code, 0, 'DB 를 못 읽었는데 빌드가 성공함');
+      return r.out.match(/DB 를 읽지 못한 채[^\n]*/)[0].slice(0, 120);
+    });
+    await step('12. 지운 뒤 빌드', async () => {
+      await serve(after, () => good(build));
+      return `쪽 ${(await readdir(DIST, { recursive: true })).filter((f) => f.endsWith('index.html')).length}개`;
+    });
+    await step('13. 합격 실적 · 센터 정보 · 교습비가 그대로인가', async () => {
+      const now = await steadyPages();
+      for (const k of Object.keys(steady)) assert.equal(now[k], steady[k], `${k} 화면이 달라짐`);
+      return `${Object.keys(now).length}쪽 글자까지 같음`;
+    });
+    await step('14. 배포 직전 검사: 시행일이 비어 있으면 막히는가', async () => {
+      const r = await run(gate);
+      const left = r.out.split('\n').filter((l) => l.startsWith('✗'));
+      // 시행일을 채운 뒤에는 코드가 바뀌어 여기서 지나간다
+      if (r.code === 0) return '자리표시 없음 — 지나감';
+      assert.ok(left.every((l) => /시행일 — 확정 필요/.test(l)), left.join('\n'));
+      const tmp = path.join(OUT, 'dist-filled');
+      await rm(tmp, { recursive: true, force: true });
+      await cp(DIST, tmp, { recursive: true });
+      const f = path.join(tmp, 'privacy/index.html');
+      await writeFile(f, (await readFile(f, 'utf8')).replaceAll('[시행일 — 확정 필요]', '(시행일 자리)'));
+      assert.deepEqual(await checkLeftovers(tmp), []);
+      await rm(tmp, { recursive: true, force: true });
+      return `막힘: ${left.map((l) => l.slice(2)).join(' / ')} → 그 칸만 채우면 지나감`;
+    });
   }
   for (const c of rest.filter((x) => x !== gate).flatMap((x) => x.split(' && '))) await step(`15. 배포 걸음의 나머지 검사: ${c}`, async () => (await good(c)) && '통과');
   await step('16. 검색 막힘이 풀렸는가 · sitemap', async () => {
