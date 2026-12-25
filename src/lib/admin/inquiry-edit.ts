@@ -286,7 +286,7 @@ export function failText(outcome: SaveOutcome): string {
     case 'network':
       return INQUIRY_EDIT_TEXT.network;
     case 'error':
-      return outcome.message || '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.';
+      return outcome.message || '저장하지 못했습니다. 잠시 뒤 다시 시도하세요.';
     case 'override':
       return outcome.ask;
     default:

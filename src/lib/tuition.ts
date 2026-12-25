@@ -45,14 +45,13 @@ export const isTuitionMissing = (error: { code?: string } | null | undefined): b
 
 /**
  * 조회 결과 → 줄. 표가 없으면 null(저장소의 값).
- * 다른 까닭으로 못 읽었고 센터 정보는 DB 에서 읽은 빌드면 멈춘다 — 관리자가 고친 금액 대신 옛 금액이 조용히 올라가지 않게(먼저 올린 사이트가 그대로 남는다).
- * 센터 정보까지 저장소의 값인 빌드(DB 에 닿지 않음)는 다른 구역처럼 저장소의 값으로 만든다.
+ * 다른 까닭으로 못 읽어도 알리고 저장소의 값으로 만든다 — 옛 금액이 정식 주소로 나가는 것은 scripts/build/db-required.mjs 가 막고(먼저 올린 사이트가 그대로 남는다),
+ * 테스트 주소 · 주소 없는 빌드는 다른 표처럼 알림만 낸다(PR 387 채점).
  */
-export function tuitionRows(res: { data: unknown; error: { code?: string; message?: string } | null }, dbUp: boolean): TuitionRow[] | null {
+export function tuitionRows(res: { data: unknown; error: { code?: string; message?: string } | null }): TuitionRow[] | null {
   if (!res.error && Array.isArray(res.data)) return res.data as TuitionRow[];
   if (isTuitionMissing(res.error)) return null;
   const why = res.error?.message ?? '응답 없음';
-  if (dbUp) throw new Error(`[tuition] 교습비를 읽지 못해 빌드를 멈춥니다(옛 금액이 올라가지 않게) (${why})`);
   console.warn(`[tuition] 빌드 시 교습비 조회 실패 → tuition.json 사용 (${why})`);
   return null;
 }

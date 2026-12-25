@@ -68,7 +68,7 @@ export const RESULTS_SCREEN_TEXT = {
   missing: '합격 실적을 저장하는 자리가 서버에 아직 없습니다(준비 중). 준비가 끝나면 이 화면에서 학생별 줄을 넣을 수 있습니다.',
   unconfigured: '서버에 연결하는 설정이 빠져 있어 합격 실적을 읽을 수 없습니다.',
   loadError: '목록을 불러오지 못했습니다',
-  loadErrorText: '잠시 후 다시 시도하세요.',
+  loadErrorText: '잠시 뒤 다시 시도하세요.',
   // 빈 목록 두 가지(총괄 결정 D8 — dom.ts emptyText)
   empty: emptyText('합격 실적', false),
   emptyFiltered: emptyText('합격 실적', true),
@@ -243,7 +243,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     clear(list);
     clear(bulk);
     const on = rows.filter((e) => e.is_visible).length;
-    status.textContent = rows.length ? `${q ? `${RESULT_FIND_TEXT.count(rows.length, all.length)} · ` : `${rows.length}줄 · `}공개 ${on} · 숨김 ${rows.length - on}` : '';
+    status.textContent = rows.length ? `${q ? `${RESULT_FIND_TEXT.count(rows.length, all.length)} · ` : `${rows.length}건 · `}공개 ${on}건 · 숨김 ${rows.length - on}건` : '';
     if (!rows.length) list.append(h('li', {}, emptyBox(emptyTitle('합격 실적', Boolean(q && all.length) || entries.length > 0), q && all.length ? RESULT_FIND_TEXT.none(q) : entries.length ? T.emptyFiltered : T.empty)));
     for (const e of rows.slice(0, shown)) list.append(card(e));
     more.hidden = rows.length <= shown;

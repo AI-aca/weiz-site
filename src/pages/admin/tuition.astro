@@ -32,8 +32,9 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 
   .adm-fee-table th,
   .adm-fee-table td {
-    padding: 10px 8px;
+    padding: 10px 3px;
     border-bottom: 1px solid var(--c-line);
+    font-size: 14px;
     font-weight: 400;
     text-align: left;
     overflow-wrap: anywhere;
@@ -52,9 +53,26 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
   }
 
   .adm-fee-table :is(th, td):nth-child(3) {
-    width: 68px;
+    width: 58px;
     white-space: nowrap;
     text-align: center;
+  }
+
+  /* 휴대폰(위)은 과정 이름이 한 줄에 들어가게 칸 여백 · 글자를 줄인다(PR 387 채점) */
+  @media (min-width: 480px) {
+    .adm-fee-table th,
+    .adm-fee-table td {
+      padding: 10px 8px;
+      font-size: 15px;
+    }
+
+    .adm-fee-table thead th {
+      font-size: 14px;
+    }
+
+    .adm-fee-table :is(th, td):nth-child(3) {
+      width: 68px;
+    }
   }
 
   .adm-fee-plain {

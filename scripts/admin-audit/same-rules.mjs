@@ -82,8 +82,12 @@ export const INTENDED = {
     '이번 주 일정이 없습니다.': '첫 화면 이번 주 일정 — 주 단위 목록이라 "아직"이 맞지 않는다',
     '승인 대기 요청이 없습니다.': '관리자 계정 승인 대기 요청 — 확인 대기와 같은 대기열(처리하면 빈다)이라 "아직"을 붙이지 않는다(관리자 점검 N5)',
   },
-  /** 건수 줄 단위가 화면마다 다른 것("3건" · "19줄 · 공개 17 · 숨김 2" · "2명") — 낱말에 맞는 단위라 그대로(재작업 2 총괄 결정). 검사하지 않음 */
-  countUnit: '예약 · 글 · 설명회 · 확인 대기 = 건, 합격 실적 = 줄(학생 한 줄씩 넣는 표), 관리자 계정 = 명',
+  /** 고르는 칸 첫 줄이 "○○를 고르세요"가 아닌 것(이름표에 "(선택)"이 붙은 칸은 비워도 되므로 보지 않는다) — 키: 첫 줄 글, 값: 이유 */
+  pickFirst: {
+    '통합 (5개 센터 전체)': '공지 글쓰기의 센터 칸 — 아직 고르지 않음이 아니라 고른 값',
+  },
+  /** 건수 줄의 단위: 합격 실적도 건(PR 385 채점 감점 1 — 그 전에는 줄) */
+  countUnit: '예약 · 글 · 설명회 · 확인 대기 · 합격 실적 = 건, 관리자 계정 = 명',
   /** 관리자 머리: WEIZMANN 글자를 480px 미만에서 눈에만 숨긴다(방문자 센터 머리는 400px) — 관리자 머리는 이름 칸 · [로그아웃]이 더 있어
    *  400~479 에서 긴 이름 칸이 줄어든다. 320 에서 15자 이름의 말줄임(…)은 설계대로 둔다(이름 칸 최소 폭). 재작업 2 총괄 결정 */
   header: { wordHiddenBelow: 480, visitorCenterBelow: 400, ellipsisAt320: '15자 이상 이름' },
@@ -393,6 +397,22 @@ export function checkSame(v) {
     for (const x of of('listOrder', (it) => it.v.findAt)) {
       checks += 1;
       if (x.it.v.findAt !== 'first') fails.push(`찾기 칸 자리(D4): ${x.p.key}:${x.p.role ?? '-'}@${width} ${x.it.v.findAt === 'outside' ? '거르기 상자 밖' : '거르기 상자 안 뒤쪽'} — 거르기 상자 안 맨 앞`);
+    }
+    // 거르기 줄 자리: 종류 · 상태 알약 줄과 거르기 상자는 어느 목록이나 왼쪽 끝에서 시작하고 본문 폭을 다 쓴다(PR 385 채점 감점 1)
+    for (const x of of('filterRow')) {
+      checks += 1;
+      if (Math.abs(x.it.v.left) > 1 || Math.abs(x.it.v.right) > 1) fails.push(`거르기 줄 자리: ${x.p.key}:${x.p.role ?? '-'}@${width} ${x.it.variant === 'chips' ? '알약 줄이' : '거르기 상자가'} 왼쪽에서 ${x.it.v.left}px · 오른쪽에서 ${x.it.v.right}px 들어감 — 본문 폭 전체`);
+    }
+    // 고르는 칸의 첫 줄: 거르기는 "전체", 넣는 칸은 "○○를 고르세요"
+    for (const x of of('field', (it) => it.v.first)) {
+      checks += 1;
+      const { first, labelIn, label } = x.it.v;
+      if (labelIn === 'filter' ? first !== '전체' : labelIn !== 'scope' && !/\(선택\)$/.test(label) && !/고르세요$/.test(first) && !Object.hasOwn(INTENDED.pickFirst, first)) fails.push(`고르는 칸 첫 줄: ${x.p.key}:${x.p.role ?? '-'}@${width} [${label}] "${first}" — ${labelIn === 'filter' ? '거르기는 "전체"' : '"○○를 고르세요"'}`);
+    }
+    // 건수 줄: "8건 · 임시저장 3건 · 확인 대기 2건"처럼 상태마다 단위를 붙이고, 줄 수로 세지 않는다
+    for (const x of of('notice', (it) => it.variant === 'adm-count' && /\d/.test(it.text))) {
+      checks += 1;
+      if (/\d줄/.test(x.it.text) || /(공개|숨김|임시저장|확인 대기) \d+(?![\d건])/.test(x.it.text)) fails.push(`건수 줄: ${x.p.key}:${x.p.role ?? '-'}@${width} "${x.it.text}" — "19건 · 공개 17건 · 숨김 2건"처럼`);
     }
     // 기다리는 상태("확인 대기" · "승인 대기")는 어느 화면이나 같은 꼬리표 색
     for (const x of of('badge', (it) => /대기$/.test(it.text))) {

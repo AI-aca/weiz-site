@@ -195,7 +195,7 @@ export async function fitBytes(prepared: Prepared, maxBytes = AI_PHOTO_MAX_BYTES
   } finally {
     decoded.done();
   }
-  throw new Error('사진 파일을 2MB 아래로 줄이지 못했습니다. 다른 사진으로 다시 해 주세요.');
+  throw new Error('사진 파일을 2MB 아래로 줄이지 못했습니다. 다른 사진으로 다시 시도하세요.');
 }
 
 /** 줄인(가린) 사진에서 작은 판을 만든다. 필요 없는 크기면 null. */

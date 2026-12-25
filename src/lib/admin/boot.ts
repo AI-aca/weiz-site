@@ -242,7 +242,7 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
     if (isAuthError(adminError)) {
       showState('로그인이 만료되었습니다', '다시 로그인하세요.', [loginLink()]);
     } else {
-      showState('관리자 정보를 불러오지 못했습니다', '잠시 후 다시 시도하세요.', [
+      showState('관리자 정보를 불러오지 못했습니다', '잠시 뒤 다시 시도하세요.', [
         h('button', { type: 'button', class: 'adm-btn', onclick: () => location.reload() }, '다시 시도'),
       ]);
     }
@@ -270,7 +270,7 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
     .select('id,name,is_visible,sort_order')
     .order('sort_order');
   if (centerError) {
-    showState('센터 목록을 불러오지 못했습니다', '잠시 후 다시 시도하세요.', [
+    showState('센터 목록을 불러오지 못했습니다', '잠시 뒤 다시 시도하세요.', [
       h('button', { type: 'button', class: 'adm-btn', onclick: () => location.reload() }, '다시 시도'),
     ]);
     return;

@@ -55,14 +55,21 @@ test('DB 줄이 있으면 그 값(징수단위는 월), 없는 센터 · 표 없
   assert.equal(asOfText(null), null);
 });
 
-test('표가 없으면 저장소의 값, DB 는 되는데 교습비만 못 읽으면 옛 금액을 올리지 않고 멈춘다', () => {
-  assert.equal(tuitionRows({ data: null, error: { code: 'PGRST205' } }, true), null);
-  assert.deepEqual(tuitionRows({ data: [], error: null }, true), []);
-  assert.throws(() => tuitionRows({ data: null, error: { code: '57014', message: 'timeout' } }, true), /빌드를 멈춥니다/);
+test('표가 없거나 못 읽으면 저장소의 값 — 여기서는 멈추지 않고 알린다(정식 주소는 db-required.mjs 가 막는다, PR 387 채점)', () => {
+  assert.equal(tuitionRows({ data: null, error: { code: 'PGRST205' } }), null);
+  assert.deepEqual(tuitionRows({ data: [], error: null }), []);
   const warn = console.warn;
-  console.warn = () => undefined;
+  const said: string[] = [];
+  console.warn = (m: string) => void said.push(m);
   try {
-    assert.equal(tuitionRows({ data: null, error: { message: 'fetch failed' } }, false), null);
+    let got: unknown = '멈춤';
+    try {
+      got = tuitionRows({ data: null, error: { code: '57014', message: 'timeout' } });
+    } catch {
+      // 아래 단언이 알린다
+    }
+    assert.equal(got, null);
+    assert.match(said.join(), /교습비 조회 실패.*timeout/);
   } finally {
     console.warn = warn;
   }
