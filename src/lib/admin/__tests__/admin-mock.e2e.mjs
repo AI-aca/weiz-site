@@ -508,7 +508,7 @@ async function main() {
         assert.equal(reqs[1].get('or'), `(created_at.lt."${last30.created_at}",and(created_at.eq."${last30.created_at}",id.lt.${last30.id}))`);
         // 상세: 상태 전이 · 예약 종류(이름 · 연락처 없음)
         const inq = page.locator('[data-log-action="inquiry.status_change"]').first();
-        await inq.getByText('상세').click();
+        await inq.getByText('자세히').click();
         await inq.locator('dd').getByText('새 예약 → 연락함', { exact: true }).waitFor();
         await inq.getByText('진단 테스트', { exact: true }).waitFor();
         await checkScreen(page, `활동 로그 총괄 ${width}`, width);
@@ -1708,7 +1708,7 @@ async function main() {
         await page.waitForURL(/#post-21$/);
         await page.locator('[data-preview-pane] iframe').waitFor();
         assert.equal(await page.locator('.adm-h1').textContent(), '글 확인');
-        assert.match(await page.locator('[data-review-head]').textContent(), /확인 대기송도센터공지사항센터 관리자 · .+ 요청/);
+        assert.match(await page.locator('[data-review-head]').textContent(), /확인 대기송도센터공지사항센터 관리자 · 요청 .+/);
         assert.equal(await page.locator('[data-publish-check]').getAttribute('data-publish-check'), 'ok');
         assert.deepEqual(await page.locator('[data-review-check] [data-publish-check] .adm-progress__t').allTextContents(), ['금지 문구 없음', '전화번호 · 이메일 · 주민번호 없음', '[자리표시] 없음', '사람 이름으로 보이는 낱말 없음']);
         assert.equal(await page.locator('[data-review-source]').count(), 0, '원본이 없는데 칸이 있습니다');
@@ -1867,7 +1867,7 @@ async function main() {
         // 운영실 글: 경고 없음 · 운영실 표기 그대로
         await page.goto(`${BASE}/admin/review/#post-32`);
         await page.locator('[data-review-warn="ok"]').waitFor();
-        assert.match(await page.locator('[data-review-head]').textContent(), /센터 관리자 · .+ 요청/);
+        assert.match(await page.locator('[data-review-head]').textContent(), /센터 관리자 · 요청 .+/);
         // 운영실 글은 사람 이름을 자동 검사 이름 줄이 본다 — 참고 경고에는 남는 이름이 없으면 사람 이름 줄을 그리지 않는다(최종 점검 2부 재작업 1)
         assert.deepEqual(await page.locator('[data-review-warn] .adm-progress__t').allTextContents(), ['말투 경고 없음']);
         assert.equal(await page.locator('[data-review-summary]').getAttribute('data-review-summary'), 'empty');

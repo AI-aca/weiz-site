@@ -414,7 +414,7 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
     await op.goto(`${base}/admin/review/#edit-13`);
     await op.locator('[data-edit-unpublished]').waitFor();
     assert.equal(await op.locator('[data-action="edit-apply"]').isDisabled(), true);
-    assert.match(await op.locator('[data-edit-from]').textContent(), /\[가짜\] 송도 실장 · .* 요청/);
+    assert.match(await op.locator('[data-edit-from]').textContent(), /\[가짜\] 송도 실장 · 요청 /);
     assert.equal(rpcs(log, 'post_edit_request_apply').length, 0);
     await shot(op, 'fix1-paused-owner-360');
   });
