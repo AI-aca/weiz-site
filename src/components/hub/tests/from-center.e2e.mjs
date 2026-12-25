@@ -379,9 +379,50 @@ test('줄이 없는 길: 주소 직접 입력 · 검색 · 통합 홈페이지�
     await page.evaluate(() => sessionStorage.setItem('weiz-from-center', 'busan'));
     await page.goto(`${BASE}${POST}`, { referer: `${BASE}/admission/` });
     await expectNoLine(page, `${width} 이상한 기억 값`);
-    // 통합 공지사항(같은 틀)에는 줄이 없다
+    // 통합 공지사항(같은 틀)도 같은 규칙: 센터에서 오면 줄, 바로 들어오면 없음
     await page.goto(`${BASE}/notices/`, { referer: `${BASE}/songdo/` });
-    assert.equal(await line(page).count(), 0, '통합 공지사항에는 줄이 없음');
+    await expectLine(page, `${width} 송도에서 통합 공지 목록`);
+    await page.goto(`${BASE}/notices/203/`);
+    await expectNoLine(page, `${width} 통합 공지 바로 들어옴`);
+    assert.equal(await page.locator('.post__back a').getAttribute('href'), '/notices/');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('센터 공지 목록의 통합 공지: 창 안 예약 주소에 그 센터 · 새로 고친 글 화면에도 돌아가기 줄 · 예약 · [목록으로]가 그 센터(방문자 걸음 4차 2026-12-25)', async () => {
+  for (const width of [360, 1280]) {
+    const { page, context, errors } = await newPage(width);
+    // 앞 화면은 송도 — 새로 고친 화면이 앞 화면이 아니라 창을 연 청라를 따르는지
+    await page.goto(`${BASE}/cheongna/notices/`, { referer: `${BASE}/songdo/` });
+    const card = page.locator('.pcard__link[href="/notices/203/"]');
+    await card.click();
+    await page.locator('dialog.pmodal h1').waitFor();
+    await page.locator('dialog.pmodal a[href^="/reserve/?type=test"]').click();
+    await page.locator('dialog.pmodal .pmr').waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('center'), 'cheongna', `${width}: 창 안 예약 주소의 센터`);
+    await page.goBack();
+    await page.locator('dialog.pmodal h1').waitFor();
+    for (const label of ['새로 고침', '두 번째 새로 고침']) {
+      await page.reload();
+      await line(page).waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
+      assert.equal(await line(page).isVisible(), true, `${width} ${label}: 돌아가기 줄`);
+      assert.equal(await lineLink(page).getAttribute('href'), '/cheongna/notices/', `${width} ${label}: 줄 링크`);
+      await page.waitForFunction(() => document.querySelector('.post__back a')?.getAttribute('href') === '/cheongna/notices/', null, { timeout: 5000 }).catch(() => undefined);
+      assert.equal(await page.locator('.post__back a').getAttribute('href'), '/cheongna/notices/', `${width} ${label}: [목록으로]`);
+      await expectReserveCenter(page, `${width} ${label}`, 'cheongna');
+    }
+    await page.screenshot({ path: path.join(SHOTS, `notice-${width}.png`) });
+    await page.locator('.post__back a').click();
+    await page.waitForURL('**/cheongna/notices/');
+    // 센터 첫 화면에서 연 창이면 그 화면의 공지 칸으로
+    await page.goto(`${BASE}/cheongna/`);
+    await page.evaluate(() => {
+      history.replaceState({ pmodal: '/notices/203/', pdoc: '/cheongna/' }, '', '/notices/203/');
+      location.reload();
+    });
+    await line(page).waitFor({ state: 'visible', timeout: 5000 });
+    assert.equal(await lineLink(page).getAttribute('href'), '/cheongna/#notice', `${width}: 첫 화면에서 연 창`);
     assert.deepEqual(errors, []);
     await context.close();
   }

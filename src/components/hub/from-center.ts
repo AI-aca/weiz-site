@@ -6,7 +6,8 @@
  *
  * 센터를 고르는 규칙(FromCenterBack.astro 의 첫 그리기 전 스크립트 — 늦게 나타나 아래를 밀지 않게 동기로 돈다):
  * - 바로 앞 화면(document.referrer)이 같은 사이트의 공개 센터 화면(/songdo/ · /songdo/stories/… 등)이면 그 센터.
- * - 바로 앞 화면이 입시정보 화면(/admission/…: 분류 바꾸기 · 목록 ↔ 글 · 대체 주소)이면 이 탭에 기억한 센터(sessionStorage)를 잇는다.
+ * - 통합 공지(/notices/…, 센터 공지 목록에 함께 보임)도 같은 규칙이다. 센터 화면 위 창에서 새로 고친 통합 공지는 창을 연 센터 화면(기록 칸 pdoc)을 먼저 본다.
+ * - 바로 앞 화면이 입시정보 · 통합 공지 화면(/admission/… · /notices/…: 분류 바꾸기 · 목록 ↔ 글 · 대체 주소)이면 이 탭에 기억한 센터(sessionStorage)를 잇는다.
  * - 그 밖(주소 직접 입력 · 검색 · 통합 홈페이지 · 다른 통합 화면)은 줄 없음, 기억도 지운다.
  * 새로 고침 · 뒤로 · 앞으로 가기는 그 화면의 처음 referrer 가 그대로라 같은 결과다. 주소에 센터 값을 붙이지 않으므로
  * canonical · sitemap · 공유 주소 · 바로 보기 창 주소(modal-path.ts 는 ? 붙은 글 주소를 창으로 열지 않는다)가 그대로다.
@@ -105,7 +106,7 @@ export function linkReserveToCenter(center: string): void {
   document.addEventListener('auxclick', onPress, true);
 }
 
-/** 입시정보 안의 다른 입시정보 화면으로 가는 링크를 누르면 누름 기록을 적는다(앞 화면 주소가 비는 브라우저에서 줄을 잇게). */
+/** 입시정보 · 통합 공지 안의 다른 입시정보 · 통합 공지 화면으로 가는 링크를 누르면 누름 기록을 적는다(앞 화면 주소가 비는 브라우저에서 줄을 잇게). */
 export function hintAdmissionLinks(center: string): void {
   // window 에 단다: 문서(document)에 단 바로 보기 창(PostModal) · 글 화면 듣는 쪽보다 늦게 돌아, 창으로 열려 이동하지 않은
   // 누름(defaultPrevented)은 적지 않는다(PR #247 증분 재채점 — 창을 열었다 닫고 통합 홈을 거쳐 오면 앞 센터가 되살아났다).
@@ -114,7 +115,7 @@ export function hintAdmissionLinks(center: string): void {
     const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
     if (!(a instanceof HTMLAnchorElement) || (a.target && a.target !== '_self')) return;
     const url = new URL(a.href);
-    if (url.origin !== location.origin || !url.pathname.startsWith('/admission/')) return;
+    if (url.origin !== location.origin || !/^\/(admission|notices)\//.test(url.pathname)) return;
     try {
       sessionStorage.setItem(FROM_CENTER_HINT_KEY, JSON.stringify({ id: center, until: Date.now() + FROM_CENTER_HINT_MS }));
     } catch {
