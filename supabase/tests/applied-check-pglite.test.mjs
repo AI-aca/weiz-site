@@ -252,6 +252,16 @@ describe('운영 적용 점검 SQL', () => {
       }
       await apply(db, 'posts');
       assert.match((await check(db)).of('review-flow').text, /표 권한 posts\(/, 'posts.sql 을 다시 돌린 것이 보여야 한다');
+      const anon = async () => (await db.query(`select has_table_privilege('anon', 'public.posts', 'select') as whole, has_column_privilege('anon', 'public.posts', 'return_reason', 'select') as inner_col, has_column_privilege('anon', 'public.posts', 'title', 'select') as title`)).rows[0];
+      assert.deepEqual(await anon(), { whole: true, inner_col: true, title: true });
+      // 머리말에 적은 되돌리는 문장을 그대로 꺼내 넣어 본다(바깥 거래 안이라 begin · commit 은 뺀다)
+      const fix = /이미 다시 돌렸다면[^]*?^--\s+begin;\n([^]*?)^--\s+commit;/m.exec(sql)?.[1].replace(/^--/gm, '') ?? '';
+      assert.match(fix, /revoke select on public\.posts from anon;[^]*grant select \(/, '머리말에 되돌리는 두 문장이 있어야 한다');
+      await db.exec(fix);
+      assert.deepEqual(await anon(), { whole: false, inner_col: false, title: true });
+      assert.deepEqual(changed(before, await snapshot(db)), [], 'posts.sql → 되돌리는 문장');
+      assert.deepEqual(await data(), rows);
+      assert.equal((await check(db)).list[0].verdict, '기록과 모두 같음');
     } finally {
       await db.exec('rollback');
     }
