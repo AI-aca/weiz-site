@@ -94,7 +94,7 @@ after(async () => {
 const LIST_LOADED = '[data-post-list][data-loaded]';
 
 /** data: 브라우저 조회에 돌려줄 표(기본 DATA). missing: 404 로 줄 가짜 파일 경로. */
-async function open(pathname, width = 390, { data = DATA, init = null, delay = 0, tz = undefined, missing = [], noCovers = false, slow = [] } = {}) {
+async function open(pathname, width = 390, { data = DATA, init = null, delay = 0, tz = undefined, missing = [], noCovers = false, slow = [], cut = [] } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', timezoneId: tz });
   await context.route('**/rest/v1/**', async (route) => {
     // delay: 느린 회선처럼 응답을 늦춘다(조회 결과가 첫 그리기 뒤에 오는 상황).
@@ -113,6 +113,8 @@ async function open(pathname, width = 390, { data = DATA, init = null, delay = 0
     const at = new URL(route.request().url()).pathname;
     // slow: 느린 회선처럼 이 파일만 2초 늦게(받기 전 자리 시험)
     if (slow.includes(at)) await new Promise((r) => setTimeout(r, 2000));
+    // cut: 회선이 끊긴 사진(지워진 것은 아님)
+    if (cut.includes(at)) return route.abort('connectionfailed');
     // missing: 보관함에서 지워진 사진처럼 404 로 준다(못 불러온 사진 감추기 시험)
     const file = missing.includes(at) ? null : FAKE_FILES[at];
     return file ? route.fulfill({ status: 200, contentType: file.type, body: file.body }) : route.fulfill({ status: 404, body: '' });
@@ -556,11 +558,11 @@ test('올린 대표 이미지: 빌드 때 만든 작은 판(/_covers/) srcset ·
     const cov = d.page.locator('[data-f="cover"] img');
     assert.equal(await cov.getAttribute('src'), original);
     await checkFiles(await coverCopiesOf(cov));
-    assert.equal(await cov.getAttribute('sizes'), '(min-width: 1024px) 960px, 100vw');
+    assert.equal(await cov.getAttribute('sizes'), '(min-width: 1024px) 960px, (min-width: 768px) 100vw, calc(100vw - 40px)');
     await d.page.waitForFunction(() => { const i = document.querySelector('[data-f="cover"] img'); return i?.complete && i.naturalWidth > 0; });
-    // 360: 칸 360px → 480 판. 1280: 칸 960px → 원본(900)보다 넓어 원본
+    // 360: 칸 320px(좌우 여백 20px 둘을 뺀 폭) → 320 판. 1280: 칸 960px → 원본(900)보다 넓어 원본
     const cur = await cov.evaluate((i) => i.currentSrc);
-    if (width === 360) assert.match(cur, /\/_covers\/[0-9a-f]{16}-480\.webp$/, cur);
+    if (width === 360) assert.match(cur, /\/_covers\/[0-9a-f]{16}-320\.webp$/, cur);
     else assert.equal(cur, original);
     await d.context.close();
   }
@@ -610,19 +612,20 @@ test('대표 이미지와 같은 본문 사진(글 21 꼴, PR 324 채점 D2): �
   for (const width of [360, 1280]) {
     const { page, errors, context } = await open('/admission/301/', width);
     const asked = [];
-    page.on('request', (r) => asked.push(r.url()));
+    // 원본이 지워졌는지 묻는 HEAD(img-hide.ts)는 그림을 받지 않는다
+    page.on('request', (r) => r.method() === 'GET' && asked.push(r.url()));
     const body = page.locator(`[data-f="body"] img[src="${original}"], [data-f="gallery"] img[src="${original}"]`);
     assert.equal(await body.count(), 1, `${width}: 본문 아래 사진(대표 이미지와 같은 원본)`);
     const set = (await body.getAttribute('srcset')) ?? '';
     assert.match(set, /^\/_covers\/[0-9a-f]{16}-320\.webp 320w, \/_covers\/[0-9a-f]{16}-480\.webp 480w, \/_covers\/[0-9a-f]{16}-640\.webp 640w, /, set);
     assert.ok(set.endsWith(`${original} 900w`), set);
     assert.equal(set, await page.locator('[data-f="cover"] img').getAttribute('srcset'), '대표 이미지와 같은 판');
-    assert.equal(await body.getAttribute('sizes'), '(min-width: 768px) 720px, 100vw');
+    assert.equal(await body.getAttribute('sizes'), '(min-width: 768px) 720px, calc(100vw - 40px)');
     await body.scrollIntoViewIfNeeded();
     await page.waitForFunction((u) => [...document.querySelectorAll('[data-f="body"] img, [data-f="gallery"] img')].some((i) => i.getAttribute('src') === u && i.complete && i.naturalWidth > 0), original);
     const cur = await body.evaluate((i) => i.currentSrc);
     if (width === 360) {
-      assert.match(cur, /\/_covers\/[0-9a-f]{16}-480\.webp$/, cur);
+      assert.match(cur, /\/_covers\/[0-9a-f]{16}-320\.webp$/, cur);
       assert.equal(asked.filter((u) => u === original).length, 0, '360: 원본을 받았다');
     } else assert.equal(cur, original, '1280: 칸 720px > 판 640 이라 원본');
     assert.deepEqual(errors, []);
@@ -727,6 +730,8 @@ test('센터 메인 센터 이야기 카드 그림은 첫 그리기 뒤에 받�
     // 굴리기(1px)로 풀면 브라우저가 칸을 그릴 때도 있고 아닐 때도 있어 흔들렸다(채점 D1 — 14번 중 4번). 자판(Shift)은 창까지 오지 않을 때가 있었다.
     // 그래서 푸는 쪽이 듣는 창(window)에 바로 pointerdown 을 보낸다. 칸은 아직 그리지 않았으므로(굴리지 않음), 그림 요청이 나가면 미리 받기 덕이다.
     await page.evaluate(() => dispatchEvent(new PointerEvent('pointerdown')));
+    // 누름의 답을 먼저 그리고 0.3초 뒤에 푼다(font-hold.ts TAP_WAIT — 휴대폰 속도 점검 2026-12-25)
+    for (let i = 0; i < 20 && (await page.locator('#stories[data-font-hold]').count()) > 0; i++) await page.waitForTimeout(100);
     assert.equal(await page.locator('#stories[data-font-hold]').count(), 0, `${width}: 누르기에 미룸이 풀리지 않았다`);
     for (let i = 0; i < 30 && askedImages().includes(false); i++) await page.waitForTimeout(100);
     assert.deepEqual(askedImages(), perImage.map(() => true), `${width}: 미룸을 풀었는데 칸을 그리기 전에 카드 그림을 다 받으러 가지 않았다`);
@@ -1650,9 +1655,9 @@ test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색
   }
 });
 
-/** 세 그리기 길 비교용: 본문 · 사진 칸 · 글 끝 칸 마크업(빌드의 블록 사이 줄바꿈은 뺀다) · 기본 예약 한 줄 숨김 · 분류 */
+/** 세 그리기 길 비교용: 본문 · 사진 칸 · 글 끝 칸 마크업(빌드의 블록 사이 줄바꿈과 빌드만 만드는 그림의 작은 판 srcset · sizes 는 뺀다) · 기본 예약 한 줄 숨김 · 분류 */
 async function factsSlots(root) {
-  const html = async (f) => (await root.locator(`[data-f="${f}"]`).innerHTML()).replace(BETWEEN_BLOCKS, '><');
+  const html = async (f) => (await root.locator(`[data-f="${f}"]`).innerHTML()).replace(BETWEEN_BLOCKS, '><').replace(/ (?:srcset|sizes)="[^"]*"/g, '');
   return {
     body: await html('body'),
     gallery: await html('gallery'),
@@ -2555,7 +2560,7 @@ async function bundleMetrics(page) {
             const p = items[i].getBoundingClientRect();
             return Math.round(r.top) === Math.round(p.top) ? Math.round(r.left - p.right) : null;
           }).filter((g) => g !== null),
-          small: items.map((a) => a.querySelector('img').currentSrc.includes('.w800.')),
+          small: items.map((a) => /\/_covers\/[0-9a-f]{16}-(320|480)\.webp$/.test(a.querySelector('img').currentSrc)),
           fit: items.map((a) => getComputedStyle(a.querySelector('img')).objectFit),
           tall: items.map((a) => a.classList.contains('is-tall')),
           third: items.map((a) => a.classList.contains('post-bundle__item--third')),
@@ -2588,7 +2593,7 @@ test('사진 묶음: 가짜 글 251 · 252 — 360 · 1280 줄 배치 · 칸 비
         assert.deepEqual(b.ratios.map((r) => Math.abs(r - 4 / 3) < 0.03), b.ratios.map(() => true), `${bt}: 칸 비율 ${b.ratios}`);
         assert.equal(b.out, 0, `${bt}: 묶음 밖으로 넘친 사진`);
         assert.ok(b.loaded, `${bt}: 그림을 받았다`);
-        assert.ok(b.small.every(Boolean), `${bt}: 격자는 작은 판(.w800.)을 받는다 ${b.small}`);
+        assert.ok(b.small.every(Boolean), `${bt}: 격자는 빌드 때 만든 작은 판(/_covers/)을 받는다 ${b.small}`);
         assert.ok(b.tap >= 44, `${bt}: 누르는 칸 44px 이상(${b.tap})`);
         // 세로 그림: 큰 칸은 다 보이게(contain), 3분의 1 칸은 채우고 위쪽 기준(cover 50% 20%)
         assert.deepEqual(b.fit, b.tall.map((t, k) => (t && !b.third[k] ? 'contain' : 'cover')), `${bt}: 세로 그림 맞춤`);
@@ -2646,7 +2651,9 @@ test('사진 묶음 1~12장: 대체 주소(브라우저 그리기)에서도 장�
   // 대체 주소(브라우저 그리기) = 정적 글(빌드 그리기): 같은 자료의 252
   const late252 = { ...src, id: 1253, title: '[가짜] 빌드 뒤 252', published_at: '2026-11-29T04:00:00.000Z' };
   const s = await open(BUNDLE_PATH[252], 360);
-  const html = async (root) => ({ body: (await root.locator('[data-f="body"]').innerHTML()).replace(BETWEEN_BLOCKS, '><'), gallery: (await root.locator('[data-f="gallery"]').innerHTML()).replace(BETWEEN_BLOCKS, '><') });
+  // 그림의 작은 판(srcset · sizes)은 빌드만 만들므로 견주지 않는다
+  const part = async (root, f) => (await root.locator(`[data-f="${f}"]`).innerHTML()).replace(BETWEEN_BLOCKS, '><').replace(/ (?:srcset|sizes)="[^"]*"/g, '');
+  const html = async (root) => ({ body: await part(root, 'body'), gallery: await part(root, 'gallery') });
   const want = await html(s.page);
   assert.match(want.body, /<div class="post-bundle" role="group" aria-label="사진 6장 묶음">/);
   await s.context.close();
@@ -2751,7 +2758,7 @@ test('크게 보기: 원본을 받지 못하면 깔아 둔 작은 판을 그림�
   const src = BUNDLE_POSTS.find((p) => p.id === 252);
   const lost = new URL(src.images[4].url).pathname;
   for (const width of [360, 1280]) {
-    const { page, errors, context } = await open(BUNDLE_PATH[252], width, { missing: [lost] });
+    const { page, errors, context } = await open(BUNDLE_PATH[252], width, { cut: [lost] });
     await page.waitForLoadState('load');
     const item = page.locator('.post-bundle').nth(1).locator('.post-bundle__item').nth(1);
     await item.scrollIntoViewIfNeeded();
@@ -2971,7 +2978,11 @@ test('사진 묶음 글 화면 CLS: 360 · 1280 에서 끝까지 굴려 사진�
   for (const width of [360, 1280]) {
     // 그림을 늦게 주어(400ms) 자리를 먼저 그린 뒤 사진이 오는 상황을 만든다
     const { page, context } = await open(BUNDLE_PATH[252], width, { init });
-    await context.route('**/fake/media/**', async (route) => {
+    await context.route('**/_covers/**', async (route) => {
+      await new Promise((r) => setTimeout(r, 400));
+      return route.continue();
+    });
+    await context.route('**/media/fake/**', async (route) => {
       await new Promise((r) => setTimeout(r, 400));
       const file = FAKE_FILES[new URL(route.request().url()).pathname];
       return file ? route.fulfill({ status: 200, contentType: file.type, body: file.body }) : route.fulfill({ status: 404, body: '' });
@@ -3013,6 +3024,9 @@ async function brokenMetrics(page, scope) {
     }))));
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   }, scope);
+  // 작은 판으로 보이는 사진은 원본이 있는지 물은 뒤 감춘다(img-hide.ts) — 그 물음이 끝날 때까지
+  await page.waitForTimeout(1300);
+  await page.waitForLoadState('networkidle');
   return page.evaluate((sel) => {
     const root = document.querySelector(sel);
     const seen = (el) => el.checkVisibility() && el.getBoundingClientRect().height > 0;

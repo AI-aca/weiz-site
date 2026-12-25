@@ -99,7 +99,7 @@ test('센터 칸 미룸(지켜볼 칸 있음): 굴리지 않으면 load · 첫 �
   }
 });
 
-test('센터 칸 미룸: 첫 굴리기 · 누르기 · 키는 load 전이라도 바로 푼다(칸에 닿기 전에 줄바꿈을 바꿔 둠, PR 324 채점 D3) · 푼 뒤에는 지켜보기를 걸지 않는다', async () => {
+test('센터 칸 미룸: 첫 굴리기 · 키는 load 전이라도 바로 푼다(칸에 닿기 전에 줄바꿈을 바꿔 둠, PR 324 채점 D3) · 누름은 답이 그려질 틈(0.3초) 뒤에 · 푼 뒤에는 지켜보기를 걸지 않는다', async () => {
   const { releaseFontHoldWhenNear } = await load();
   for (const type of ['scroll', 'pointerdown', 'keydown', 'touchstart']) {
     const w = fakeWorld({ complete: false });
@@ -107,6 +107,11 @@ test('센터 칸 미룸: 첫 굴리기 · 누르기 · 키는 load 전이라도 
       const held = el();
       releaseFontHoldWhenNear(held as unknown as HTMLElement);
       w.listeners.get(type)?.();
+      if (type === 'pointerdown' || type === 'touchstart') {
+        // 누르자마자 풀면 칸을 다시 배치하느라 메뉴 열기가 늦다(휴대폰 속도 점검 2026-12-25)
+        assert.equal(held.hasAttribute('data-font-hold'), true, `${type}: 누름의 답이 그려지기 전에 풀었다`);
+        w.idle(); // 걸어 둔 시간이 지남
+      }
       assert.equal(held.hasAttribute('data-font-hold'), false, `${type}: 풀지 않았다`);
       w.load();
       assert.equal(w.ios.length, 0, `${type}: 이미 풀었는데 지켜보기를 걸었다`);

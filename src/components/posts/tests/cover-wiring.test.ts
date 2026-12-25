@@ -71,9 +71,9 @@ test('바로 보기 창: img-hide 는 글 받기 전에 받기 시작하고, 글
 
 test('PostArticle: 대표 이미지와 같은 본문 · 본문 아래 사진에도 작은 판(withBodySrcset) — 빌드 HTML 을 그대로 쓰지 않는다(PR 324 채점 D2)', () => {
   const s = read('../PostArticle.astro');
-  assert.match(s, /import \{ coverSrcset, withBodySrcset \} from '\.\.\/\.\.\/lib\/cover-copies';/);
-  assert.match(s, /const bodyHtml = coverSet && post\?\.cover_url \? withBodySrcset\(html\.body, post\.cover_url, coverSet\) : html\.body;/);
-  assert.match(s, /const galleryHtml = coverSet && post\?\.cover_url \? withBodySrcset\(html\.gallery, post\.cover_url, coverSet\) : html\.gallery;/);
+  assert.match(s, /import \{ builtBodySrcset, coverSrcset, withBodySrcset \} from '\.\.\/\.\.\/lib\/cover-copies';/);
+  assert.match(s, /const out = await builtBodySrcset\(part\);\n  return coverSet && post\?\.cover_url \? withBodySrcset\(out, post\.cover_url, coverSet\) : out;/);
+  assert.match(s, /const bodyHtml = await withCopies\(html\.body\);\nconst galleryHtml = await withCopies\(html\.gallery\);/);
   assert.match(s, /data-f="body" set:html=\{bodyHtml\}/);
   assert.match(s, /data-f="gallery" set:html=\{galleryHtml\}/);
 });

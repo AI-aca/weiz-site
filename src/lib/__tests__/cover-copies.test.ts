@@ -289,7 +289,7 @@ test('본문 그림 srcset: 대표 이미지와 같은 주소의 <img>(srcset �
   assert.equal(
     out,
     [
-      `<figure class="post-figure"><img src="${u}" srcset="${set}" sizes="(min-width: 768px) 720px, 100vw" alt="교구장" width="1248" height="832" loading="lazy" decoding="async"></figure>`,
+      `<figure class="post-figure"><img src="${u}" srcset="${set}" sizes="(min-width: 768px) 720px, calc(100vw - 40px)" alt="교구장" width="1248" height="832" loading="lazy" decoding="async"></figure>`,
       `<img src="${u}" srcset="/x 1w">`,
       `<img src="${u}.w800.webp" alt="">`,
       `<p>${u}</p>`,
@@ -297,4 +297,52 @@ test('본문 그림 srcset: 대표 이미지와 같은 주소의 <img>(srcset �
   );
   assert.equal(mod.withBodySrcset(html, u, 'a" onerror="x 1w'), html, '따옴표가 든 값은 넣지 않는다');
   assert.equal(mod.withBodySrcset('', u, set), '');
+});
+
+test('본문 사진 작은 판(휴대폰 속도 점검 2026-12-25): 한 장 사진 · 작은 판 없는 옛 묶음 · .w800. 하나뿐인 묶음 모두 칸 폭에 맞는 판, src 는 그대로 · 다른 주소는 그대로', async (t) => {
+  const mod = await load<Mod>('../cover-copies.ts');
+  assert.ok(mod && typeof mod.bodySrcset === 'function', 'bodySrcset 가 없다 — 본문 사진이 칸 크기와 상관없이 원본(1600px)이나 800px 판을 받는다');
+  const { bundleHtml, figureHtml } = await import('../post-body.ts');
+  const w = await world();
+  t.after(w.close);
+  const u = `${w.base}${MEDIA}${UUID}.webp`;
+  const item = { src: u, alt: '[가짜] 사진 "하나"', width: 1600, height: 1200 };
+  const thumb = `${w.base}${MEDIA}${UUID}.w800.webp`;
+  const other = figureHtml({ src: 'https://other.example/a.webp', alt: '' });
+  const html = figureHtml(item) + bundleHtml([item, item]) + bundleHtml(Array.from({ length: 6 }, () => ({ ...item, thumb }))) + other;
+  const out = await mod.bodySrcset(html, w.opts);
+  const tags = out.match(/<img\b[^>]*>/g) ?? [];
+  assert.equal(tags.length, 10);
+  const attr = (tag: string, name: string) => new RegExp(` ${name}="([^"]*)"`).exec(tag)?.[1];
+  for (const tag of tags.slice(0, 9)) {
+    assert.match(attr(tag, 'srcset') ?? '', /^\/_covers\/[0-9a-f]{16}-320\.webp 320w, .* 1600w$/);
+    assert.equal(tag.match(/ srcset=/g)?.length, 1, 'srcset 이 두 번');
+    assert.equal(tag.match(/ sizes=/g)?.length, 1, 'sizes 가 두 번');
+    assert.ok(tag.includes('loading="lazy" decoding="async"') && tag.includes('width="1600" height="1200"'), tag);
+  }
+  assert.equal(attr(tags[0], 'sizes'), '(min-width: 768px) 720px, calc(100vw - 40px)');
+  assert.equal(attr(tags[1], 'sizes'), '(min-width: 768px) 360px, 50vw');
+  assert.equal(attr(tags[3], 'sizes'), '(min-width: 768px) 240px, 34vw');
+  assert.equal(attr(tags[0], 'src'), u);
+  assert.equal(attr(tags[3], 'src'), thumb, '작은 판을 못 받으면 되돌아갈 주소');
+  assert.ok(out.endsWith(other), '저장소 밖 사진은 그대로');
+  // 태그 밖(링크 · 설명 글)은 한 글자도 바뀌지 않는다
+  const bare = (s: string) => s.replace(/<img\b[^>]*>/g, '<img>');
+  assert.equal(bare(out), bare(html));
+  assert.equal(w.hits.filter((h) => h.endsWith(`${UUID}.webp`)).length, 1, '같은 사진은 한 번만 받는다');
+});
+
+test('본문 사진의 시간 상한: 넘으면 태그 그대로 두고, 본문에 쓴 시간은 대표 이미지의 상한에서 뺀다(카드 그림이 밀려나지 않게)', async (t) => {
+  const mod = await load<Mod>('../cover-copies.ts');
+  assert.ok(mod && typeof mod.bodySrcset === 'function', 'bodySrcset 가 없다');
+  const w = await world();
+  t.after(w.close);
+  const img = (n: number) => `<img src="${w.base}${MEDIA}many-${n}.webp" alt="">`;
+  const o = { ...w.opts, budgetMs: 120 };
+  // 본문 한 장(150ms 늦게 옴)만으로 대표 이미지 상한 120ms 를 넘지만, 본문에 쓴 시간은 빼므로 다음 대표 이미지를 만든다
+  assert.match(await mod.bodySrcset(img(1), o, 100), / srcset="\/_covers\//);
+  assert.ok(await mod.coverCopies(`${w.base}${MEDIA}many-2.webp`, o), '본문 사진 때문에 대표 이미지의 작은 판이 밀려났다');
+  // 본문 상한 100ms 를 이미 썼다
+  assert.equal(await mod.bodySrcset(img(3), o, 100), img(3));
+  assert.equal(w.hits.filter((h) => h.endsWith('many-3.webp')).length, 0);
 });
