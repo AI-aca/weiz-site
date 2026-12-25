@@ -208,6 +208,32 @@ test('소식지 공휴일 — 센터 전체가 쉰다고 분명히 적은 말은
   const r = nlFromExtract(readExtracted({ facts: { dates: [D('2027-03-01', '[가짜] 삼일절 휴원')] } }), '2027-03');
   assert.deepEqual([r.rest, r.yellow], [['3·1절'], []]);
 });
+// PR 401 재채점: 센터가 아닌 것이 쉬는 말로 "센터가 쉽니다"를 내보내지 않는다. 센터 · 학원이 쉰다는 흔한 말은 다시 묻지 않는다
+const NOT_CENTER = ['셔틀버스 휴무', '셔틀버스는 쉽니다', '셔틀버스 3월 1일 휴무', '데스크 휴무', '3월 1일은 데스크가 쉽니다', '원장님이 쉽니다', '원장님 휴무', '청라센터 휴원', '급식실은 쉬는 날입니다', '휴무: 셔틀버스', '매점과 자습실은 쉽니다', '차량 운행은 쉽니다', '삼일절 셔틀버스 휴무 안내'];
+const CENTER = ['센터가 쉽니다', '학원이 쉽니다', '3월 1일은 삼일절로 센터가 쉽니다', '삼일절에는 저희 학원이 쉽니다', '우리 센터는 쉽니다', '센터도 쉽니다', '삼일절은 센터 휴무입니다', '센터가 휴원합니다', '삼일절 휴원할 예정입니다', '센터 문을 닫습니다'];
+for (const s of NOT_CENTER)
+  test(`쉬는 것이 센터가 아닌 말은 휴원으로 정하지 않고 묻는다: ${s}`, () => {
+    assert.equal(HOL(`[가짜] ${s}`).open, null, '공휴일을 휴원으로 채움');
+    // AI 가 "휴무"로만 줄여 왔어도 올린 자료 글자를 본다
+    const short = HOL('[가짜] 휴무', { sent: `[가짜] 3월 소식\n${s.includes('3월') ? s : `3월 1일 ${s}`}` });
+    assert.deepEqual([short.open, short.ask], [null, true], '줄인 답을 그대로 믿음');
+    assert.equal(HOL('[가짜] 휴무', { sent: `3월 1일\n${s}` }).open, null, '날짜와 줄이 나뉜 자료');
+    assert.equal(generalKindFrom(`[가짜] ${s}`), '', '알림 종류를 휴원으로 정함');
+    assert.equal(noticeKindOf(s), '', '되묻기 답');
+  });
+test('센터 · 학원이 쉰다는 흔한 말은 알아듣고 다시 묻지 않는다', () => {
+  for (const s of CENTER) {
+    const sent = `[가짜] 3월 소식\n${s.includes('3월') ? s : `3월 1일 ${s}`}\n3월 20일 셔틀버스 휴무\n쉬는 시간에는 간식을 드립니다`;
+    assert.equal(HOL(`[가짜] ${s}`, { sent }).open, false, s);
+    assert.equal(generalKindFrom(`[가짜] ${s}`), '휴원', s);
+  }
+  // 까닭 · 때를 적은 흔한 공지도 그대로 휴원
+  for (const s of ['내부 공사로 인해 2월 3일 휴원합니다', '겨울방학 기간 휴원 안내', '2월 14일 설 연휴 휴무 안내', '학부모님께 알려 드립니다. 2월 3일 센터가 쉽니다', '2월 3일(수) 임시 휴원', '전국 방역으로 2월 3일 쉽니다', '다음 주 수요일은 센터 사정으로 쉽니다'])
+    assert.equal(generalKindFrom(`[가짜] ${s}`), '휴원', s);
+});
+test('자료에 다른 것은 열거나 휴원이 아니라는 말이 있으면 줄인 답("휴무")으로 휴원을 채우지 않는다', () => {
+  for (const s of ['3월 1일 자습실은 엽니다', '3월 1일은 휴원이 아닌 단축 수업입니다', '3월 1일 단축 운영']) assert.equal(HOL('[가짜] 휴무', { sent: s }).open, null, s);
+});
 test('소식지 일정 종류 — "휴원 없이 정상 수업"은 휴원 일정이 아니고, 일부 · 조건 휴강은 종류를 확인받는다', () => {
   assert.deepEqual(HOL('[가짜] 삼일절 휴원 없이 정상 수업'), { open: null, kind: 'event', ask: true });
   assert.deepEqual(HOL('[가짜] 고등부만 휴강'), { open: null, kind: 'closed', ask: true });

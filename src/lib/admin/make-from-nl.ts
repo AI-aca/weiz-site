@@ -17,7 +17,7 @@ import { NL_KINDS, NL_LIMITS, parseYmd, type NlKind } from '../post-newsletter.t
 import { emptyNl, fillHolidays, monthMismatch, type MonthMismatch, type NlCardIn, type NlEventIn, type NlInput } from './editor/newsletter.ts';
 import { ASK_MAX, type AskField } from './make-from-ask.ts';
 import type { MfExtracted, MfField } from './make-from-read.ts';
-import { restDoubt, shakenDay, wholeRest } from './make-from-sure.ts';
+import { otherRest, restDoubt, shakenDay, wholeRest } from './make-from-sure.ts';
 import { readSchedule } from './memo-parse.ts';
 
 /**
@@ -29,6 +29,8 @@ import { readSchedule } from './memo-parse.ts';
 export function scheduleKindRead(label: string): { kind: NlKind | null; guess: boolean } {
   const one = label.replace(/\s+/g, ' ').trim();
   if (!one) return { kind: null, guess: false };
+  // 내용에 날짜가 함께 적히면("3월 1일은 센터가 쉽니다") 일정이 둘로 나뉘어 종류를 놓친다 — 통째로 "센터가 쉰다"면 휴원이다
+  if (wholeRest(one)) return { kind: 'closed', guess: false };
   const k = readSchedule(`2000-01-01 ${one}`, { base: '2000-01-01' }).items[0]?.kind;
   return { kind: k?.value ?? null, guess: Boolean(k?.guess?.length) };
 }
@@ -287,7 +289,7 @@ export function nlFromExtract(x: MfExtracted, month = pickMonth(x).month, sent =
     const read = scheduleKindRead(label);
     // "휴원 없이 정상 수업"은 휴원 일정이 아니다. 일부 · 조건 · 지난 일("고등부만 휴강")은 종류를 확인받는다
     const texts = [label, d.label.quote, d.date.quote].filter(Boolean);
-    const doubt = read.kind === 'closed' ? (texts.some((t) => restDoubt(t) === 'denied') ? 'denied' : texts.some((t) => restDoubt(t)) ? 'unsure' : '') : '';
+    const doubt = read.kind === 'closed' ? (texts.some((t) => restDoubt(t) === 'denied') ? 'denied' : texts.some((t) => restDoubt(t)) || otherRest(sent, date) ? 'unsure' : '') : '';
     const found = doubt === 'denied' ? null : read.kind;
     const kindGuess = read.guess || doubt !== '';
     said.push(texts);
