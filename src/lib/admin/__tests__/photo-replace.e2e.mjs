@@ -60,7 +60,15 @@ function row(over = {}) {
 }
 
 /** 글쓰기 화면 버튼 줄의 단추(대괄호 확인 "한 번 더 누르면"까지) */
-async function press(page, label, doneText) {
+async function press(page, label, doneText, swapped = true) {
+  // 공개 글에 새 사진이 들어왔으면 총괄도 사진 확인을 마쳐야 공개된다(총괄 결정 2026-12-25)
+  const seen = page.locator('[data-photo-seen]');
+  assert.equal(await seen.count(), swapped ? 1 : 0, swapped ? '바꾼 사진이 있는데 사진 확인 칸이 없음' : '공개된 사진 그대로인데 다시 물음');
+  for (const open of await page.locator('[data-photo-review="none"] [data-photo-open]').all()) {
+    await open.click();
+    await page.locator('[data-photo-big-close]').click();
+  }
+  if (swapped) await seen.check();
   const button = page.locator('[data-post-actions] button', { hasText: label }).last();
   for (let i = 0; i < 2; i++) {
     await button.click();
@@ -226,7 +234,7 @@ export async function photoReplaceScenarios({ scenario, newPage, ref, base, out 
     assert.equal(await page.locator('[data-photo-swap-note]').textContent(), '', '바꿨다는 알림');
     assert.equal(await page.locator('[data-media-drop="photos"]').isVisible(), false, '안 바뀌었는데 안내 줄');
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), '2번 사진 바꾸기', '닫은 뒤 초점이 [바꾸기]로');
-    await press(page, '고쳐서 공개', '고쳐서 공개했습니다');
+    await press(page, '고쳐서 공개', '고쳐서 공개했습니다', false);
     const saved = saves(log).at(-1).body;
     assert.deepEqual(saved.images.map((i) => i.url), row().images.map((i) => i.url));
     assert.deepEqual(saved.template_data.photo_checks, row().template_data.photo_checks);
