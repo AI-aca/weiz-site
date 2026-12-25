@@ -511,6 +511,17 @@ const cards = (programs.subjects as Subject[])
       font-size: 28px;
     }
 
+    /* 옆으로 옅어지는 덮개라 유리병 밝은 곳에 걸린 글자가 4.5 대 1 아래로 내려간다 — 공지 카드 작은 줄(posts/card-event.css)과 같은 그림자만 */
+    .ocard__sub {
+      text-shadow:
+        0 0 3px var(--c-ink),
+        0 0 4px var(--c-ink),
+        0 0 4px var(--c-ink),
+        0 0 2px color-mix(in srgb, var(--c-ink) 90%, transparent),
+        0 0 3px color-mix(in srgb, var(--c-ink) 90%, transparent),
+        0 0 4px color-mix(in srgb, var(--c-ink) 95%, transparent);
+    }
+
     .ocard__arrow {
       top: auto;
       right: 18px;
