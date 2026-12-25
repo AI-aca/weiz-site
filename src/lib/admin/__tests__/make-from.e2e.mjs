@@ -2009,7 +2009,7 @@ for (const width of [360, 1280]) {
     // 주소 · 저장소: 주소에는 글자가 없고, 넘긴 값은 꺼내자마자 지웠다
     assert.equal(new URL(page.url()).search, '');
     assert.equal(await page.evaluate((k) => sessionStorage.getItem(k), HAND_KEY), null, '꺼낸 뒤에도 남음');
-    const title = await page.getByLabel('제목').inputValue();
+    const title = await page.getByLabel(/제목(?! 얹지)/).inputValue();
     const bodyText = await page.locator('textarea[data-field="body"]').inputValue();
     assert.ok(title.length > 0, '제목이 넘어오지 않음');
     assert.ok(bodyText.length > 0, '본문이 넘어오지 않음');

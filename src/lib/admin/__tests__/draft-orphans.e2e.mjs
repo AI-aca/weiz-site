@@ -54,8 +54,8 @@ export async function draftOrphanScenarios({ scenario, newPage, ref, base }) {
     const g = gone();
     await mock(page, ref, { admin: MANAGER, storage: g.storage, tables: { posts: [] } });
     await page.goto(`${base}/admin/notices/#new`);
-    await page.getByLabel('제목').waitFor();
-    await page.getByLabel('제목').fill('[가짜] 저장하지 않는 글');
+    await page.getByLabel(/제목(?! 얹지)/).waitFor();
+    await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 저장하지 않는 글');
     await page.locator('[data-photo-input]').setInputFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: await photo() });
     // 공지 사진도 장마다 가리기 화면을 거친다(원장님 요구 2026-12-22)
     for (let i = 0; i < 1; i++) {

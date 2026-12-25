@@ -328,7 +328,7 @@ test('글 목록: 분류 칩으로 걸러 0건 · 찾아서 0건이면 찾기 �
 });
 
 test('찾기 파일: 카드 칸만(본문 · 글 안 사진 목록 · 틀 자료 · 상태 없음) · robots.txt 가 /post-find/ 를 막음', async () => {
-  const allowed = new Set(['id', 'type', 'center_id', 'category', 'title', 'summary', 'cover_url', 'pinned', 'published_at', 'template', 'event_id', 'newsletter_month', 'face', 'table', 'ev']);
+  const allowed = new Set(['id', 'type', 'center_id', 'category', 'title', 'summary', 'cover_url', 'pinned', 'published_at', 'template', 'event_id', 'newsletter_month', 'cover_plain', 'face', 'table', 'ev']);
   /** 안내 글 없는 일정 카드만 주소(href)를 더 가진다(src/lib/event-cards.ts) */
   const bare = (r) => r.template === 'event_notice' && r.published_at === null;
   for (const list of ['hub-notice', 'hub-admission', 'songdo-notice', 'songdo-story']) {
@@ -653,11 +653,12 @@ test('입시정보 카드도 사진 위에 분류 · 주제만 얹고(표 미리
     const cards = await list.locator('.pcard').evaluateAll((els) => els.map((li) => {
       const t = (s) => li.querySelector(`[data-slot="${s}"]`)?.textContent.trim() ?? null;
       const table = li.querySelector('[data-slot="table"]');
-      return { table: Boolean(table && !table.hidden), over: Boolean(li.querySelector('.pcard__over')), kind: t('over-kind'), big: t('over-title'), title: t('title'), label: t('category'), line: li.querySelector('.pcard__over-line')?.hidden, place: li.querySelector('.pcard__over') && getComputedStyle(li.querySelector('.pcard__over')).position };
+      return { table: Boolean(table && !table.hidden), over: Boolean(li.querySelector('.pcard__over')), kind: t('over-kind'), big: t('over-title'), title: t('title'), label: t('category'), line: li.querySelector('.pcard__over-line')?.hidden, plain: Boolean(li.querySelector('.pcard__over[data-plain]')), place: li.querySelector('.pcard__over') && getComputedStyle(li.querySelector('.pcard__over')).position };
     }));
     assert.ok(cards.some((c) => !c.table), `${path_}: 사진 카드가 없음(헛시험)`);
     for (const c of cards) {
       if (c.table) assert.equal(c.over, false, `${path_} ${c.title}: 표 위에 글자를 얹음`);
+      else if (c.plain) assert.deepEqual([c.title.startsWith('[가짜] 입시정보 사진 있음'), c.big, c.kind, c.place], [true, null, c.label, 'absolute'], `${path_} ${c.title}: 얹지 않기를 켠 글`);
       else assert.deepEqual([c.big, c.kind, c.line, c.place], [c.title, c.label, true, 'absolute'], `${path_} ${c.title}`);
     }
     await context.close();
@@ -677,4 +678,65 @@ test('공지 카드 사진 위 글자: 최신 조회가 빌드 때와 같으면 
   const kept = await page.locator('main [data-list] > .pcard:has(.pcard__over)').evaluateAll((els) => els.map((li) => Boolean(li.__built)));
   assert.ok(kept.length >= 5 && kept.every(Boolean), `다시 그린 카드가 있음: ${kept}`);
   await context.close();
+});
+
+/** 카드 하나의 사진 위 모양. veil: 남색 덮개(배경 그림)가 있나 */
+const overOf = (card) => card.evaluate((li) => {
+  const t = (s) => li.querySelector(`[data-slot="${s}"]`)?.textContent.trim() ?? null;
+  const over = li.querySelector('.pcard__over');
+  const kind = li.querySelector('.pcard__over-kind');
+  const k = kind?.getBoundingClientRect();
+  return {
+    veil: over ? getComputedStyle(over).backgroundImage !== 'none' : null, text: Boolean(li.querySelector('.pcard__over-text')), big: t('over-title'),
+    kind: kind && kind.getClientRects().length ? kind.textContent.trim() : null, title: t('title'), day: t('date'),
+    html: over?.outerHTML ?? '', at: k ? [Math.round(k.left - li.getBoundingClientRect().left), Math.round(k.top - li.getBoundingClientRect().top)] : null,
+  };
+});
+
+test('사진 위에 제목 얹지 않기를 켠 글: 주제 · 작은 줄 · 덮개가 빠지고 종류 표시와 사진 아래 글은 그대로, 다른 카드는 그대로 — 센터 첫 화면 · 목록 · 찾기 · 입시정보, 360 · 1280', async () => {
+  const on = (ids) => ({ ...OVER_DATA, posts: OVER_DATA.posts.map((p) => (ids.includes(p.id) ? { ...p, template_data: { ...(p.template_data ?? {}), cover_plain: true } } : p)) });
+  for (const width of [360, 1280]) {
+    for (const path_ of ['/songdo/', '/songdo/notices/']) {
+      const seen = {};
+      for (const [name, data] of [['off', OVER_DATA], ['on', on([231, 221])]]) {
+        const { page, errors, context } = await open(path_, width, { data });
+        await page.addStyleTag({ content: '* { content-visibility: visible !important; }' });
+        const list = page.locator(path_ === '/songdo/' ? '#notice [data-list]' : 'main [data-list]').first();
+        await list.scrollIntoViewIfNeeded();
+        await list.locator('.pcard', { hasText: 'Mathematics' }).first().waitFor();
+        await settle(page);
+        await page.evaluate(() => document.fonts.ready);
+        seen[name] = {};
+        for (const id of [231, 232, 221]) seen[name][id] = await overOf(list.locator('.pcard', { has: page.locator('.pcard__title', { hasText: OVER_TITLES[id] }) }).first());
+        assert.deepEqual(errors, []);
+        assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `${path_} ${width}: 가로 넘침`);
+        if (name === 'on') await axe(page, `${path_} ${width} ${name}`);
+        await list.screenshot({ path: path.join(SHOTS, `plain-${path_ === '/songdo/' ? 'center' : 'list'}-${name}-${width}.png`) });
+        await context.close();
+      }
+      for (const id of [231, 221]) {
+        const [off, plain] = [seen.off[id], seen.on[id]];
+        const label = `${path_} ${width} ${id}`;
+        assert.deepEqual([off.veil, off.text, off.big === null], [true, true, false], `${label}: 끈 카드`);
+        assert.deepEqual([plain.veil, plain.text, plain.big], [false, false, null], `${label}: 켠 카드에 주제 글자나 덮개가 남음`);
+        assert.deepEqual([plain.kind, plain.at, plain.title, plain.day], [off.kind, off.at, off.title, off.day], `${label}: 종류 표시 · 사진 아래 글이 달라짐`);
+      }
+      assert.equal(seen.on[232].html, seen.off[232].html, `${path_} ${width}: 켜지 않은 카드가 달라짐`);
+    }
+  }
+  // 찾기로 나온 카드(찾기 파일의 줄)
+  const { page, context } = await open('/admission/', 360, { data: FAKE_TABLES });
+  // 앞의 화면들이 오래 걸려 시험 쪽 연결이 끊겨 있을 수 있다 — 브라우저 안에서 받는다
+  const text = (p) => page.evaluate(async (u) => (await fetch(u)).text(), p);
+  const [rows, html] = [JSON.parse(await text('/post-find/hub-admission.json')), await text('/admission/')];
+  assert.equal(rows.find((r) => r.id === 316).cover_plain, true, '찾기 파일에 켠 표시가 없음');
+  await settle(page);
+  await search(page, '사진 있음');
+  const found = await overOf(page.locator('main [data-list] > li', { hasText: '입시정보 사진 있음' }).first());
+  assert.deepEqual([found.veil, found.text, found.kind], [false, false, '일반'], '찾기 카드');
+  await context.close();
+  // 빌드한 HTML(자바스크립트 없이)
+  const li = html.split('<li').find((s) => s.includes('입시정보 사진 있음') && s.includes('pcard__over'));
+  assert.ok(li, '시험 전제: 빌드한 입시정보 목록에 316 카드');
+  assert.ok(li.includes('data-plain') && !li.includes('pcard__over-title'), '빌드한 카드에 사진 위 제목이 남음');
 });
