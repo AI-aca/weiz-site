@@ -313,7 +313,7 @@ const probeCalls = (log) => log.filter((l) => l.method === 'FN' && l.table === '
 async function readOn(page, pick = null) {
   await page.locator('[data-mf-read]').click();
   // 읽기(사진 줄이기 · 얼굴 찾기 · 가짜 AI)는 PC 가 바쁘면 30초를 넘기도 한다(PR #315 채점 −1 — 1280 ③ 소식지 시간 초과)
-  await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"], [data-ai-ask="input"], [data-mf-file-error], [data-mf-error]:not([hidden])').first().waitFor({ timeout: 60_000 });
+  await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"], [data-mf-stage="check"], [data-ai-ask="input"], [data-mf-file-error], [data-mf-error]:not([hidden])').first().waitFor({ timeout: 60_000 });
   if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
   if (pick) await confirmPdf(page, pick);
 }
@@ -943,8 +943,9 @@ for (const width of [360, 1280]) {
     assert.match(await gate.textContent(), /사진 얼굴 가리기/);
     assert.equal(await gate.locator('[data-mf-gate-go]').getAttribute('href'), '/admin/write/?template=class_look');
     await page.getByLabel('메모 붙여넣기').fill(`${M1} 문의 ${PHONE}`);
-    await page.locator('[data-mf-read]').click();
-    assert.equal(await errorText(page), '이 종류는 여기서 자료를 읽지 않습니다. 위 [글 만들기에서 수업 살펴보기 쓰기]를 누르면 넣은 자료를 그 화면으로 넘깁니다.');
+    // 이 종류에서 되지 않는 [자료 읽기] 대신 아래 줄에도 그 화면으로 가는 단추(만들기 걷기 1226)
+    assert.ok(await page.locator('[data-mf-read]').isHidden(), '이 종류에서 막히는 [자료 읽기]가 보임');
+    assert.deepEqual(await page.locator('[data-post-actions] .adm-btn--primary:visible').allTextContents(), ['글 만들기에서 수업 살펴보기 쓰기']);
     assert.equal((await page.locator('main').textContent()).split('사진 얼굴 가리기를 거쳐야').length, 2, '관문 글은 한 번만');
     assert.match(await gate.textContent(), /^수업 살펴보기는 사진 얼굴 가리기/, '받침에 맞는 조사');
     assert.equal(fnCalls(log).length, 0, '관문 틀인데 보냄');
@@ -1829,7 +1830,7 @@ test('360px 개강반 요일 되묻기: "월수"는 월 · 수로 받고, 요일
   await before.fill('월수');
   assert.ok(await bad.isHidden(), '고쳤는데 알림이 남음');
   await page.locator('[data-mf-before-send]').click();
-  await stage(page, 'kind');
+  await page.locator('[data-mf-stage="kind"], [data-mf-stage="check"]').first().waitFor();
   assert.match(fnCalls(log)[0].body.text, /^요일: 월, 수$/m);
 
   // 읽은 뒤(③ 빠진 칸) → 글 만들기에서 막히지 않는 요일로
@@ -1905,8 +1906,6 @@ test('360px 소식지: 읽기 전에 고른 달은 읽은 뒤 다시 묻지 않�
   await page.locator('[data-mf-read]').click();
   await page.locator('[data-mf-before-field="b.month"]').fill('2027-03');
   await page.locator('[data-mf-before-send]').click();
-  await stage(page, 'kind');
-  await page.locator('[data-mf-keep]').click();
   await stage(page, 'check');
   assert.equal(await page.locator('[data-mf-nl-month]').inputValue(), '2027-03');
   assert.deepEqual(await missKeys(page), ['nl.n.date', 'nl.n.label']);
@@ -1925,8 +1924,7 @@ test('360px ① 센터 이모저모: 읽지 않고 글 만들기(AI 이모저모
   assert.equal(await gate.locator('[data-mf-gate-go]').getAttribute('href'), '/admin/write/?template=center_misc');
   assert.equal(await gate.locator('[data-mf-gate-go]').textContent(), '글 만들기에서 센터 이모저모 쓰기');
   await page.getByLabel('메모 붙여넣기').fill(`${M1} 안내입니다. 겨울 특강도 함께 엽니다.`);
-  await page.locator('[data-mf-read]').click();
-  assert.match(await errorText(page), /위 \[글 만들기에서 센터 이모저모 쓰기\]를 누르면 넣은 자료를 그 화면으로 넘깁니다/);
+  assert.deepEqual(await page.locator('[data-post-actions] .adm-btn--primary:visible').allTextContents(), ['글 만들기에서 센터 이모저모 쓰기']);
   assert.equal(fnCalls(log).length, 0);
   await checkScreen(page, '① 이모저모 관문 360', 360);
   await shot(page, '24-gate-daily-360.png');
@@ -2485,10 +2483,12 @@ test('360px 일반 공지 되묻기(읽기 전): 짧은 메모 → 일반 공지
   await page.locator('[data-mf-before-field="b.date"]').fill('2027-01-12');
   await page.locator('[data-mf-before-field="b.target"]').fill('[가짜] 전체 학부모');
   await page.locator('[data-mf-before-send]').click();
-  await stage(page, 'kind');
+  await page.locator('[data-mf-stage="kind"], [data-mf-stage="check"]').first().waitFor();
   assert.ok(fnCalls(log)[0].body.text.endsWith('알림 종류: 안내\n날짜: 2027-01-12\n대상: [가짜] 전체 학부모'));
-  await page.locator('[data-mf-other] summary').click();
-  await page.locator('[data-mf-kind="general_notice"]').click();
+  if (await page.locator('[data-mf-stage="kind"]').count()) {
+    await page.locator('[data-mf-other] summary').click();
+    await page.locator('[data-mf-kind="general_notice"]').click();
+  }
   await stage(page, 'check');
   assert.equal(await page.locator('[data-mf-missing]').count(), 0, '읽기 전에 답한 것을 다시 묻지 않음');
   assert.match(await page.locator('[data-mf-field="gn"]').textContent(), /안내/);
@@ -2747,8 +2747,6 @@ test('360px 통합 입시정보: 센터 관리자에게는 종류 목록에 없�
   // 분류 낱말이 없는 자료 → 읽은 뒤 분류를 묻는다
   await owner.getByLabel('메모 붙여넣기').fill('[가짜] 고입 전형 안내입니다. 3월 2일 원서 접수를 시작합니다. 서류와 면담으로 뽑습니다. 자세한 것은 요강을 보세요.');
   await readOn(owner);
-  await stage(owner, 'kind');
-  await owner.locator('[data-mf-keep]').click();
   await stage(owner, 'check');
   assert.deepEqual(await missingKeys(owner), ['ad.category']);
   await owner.locator('[data-mf-missing-field="ad.category"]').fill('영재교육원');
