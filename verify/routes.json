@@ -59,6 +59,7 @@
     { "name": "admin-events", "path": "/admin/events/", "sections": ["main"] },
     { "name": "admin-results", "path": "/admin/results/", "sections": ["main"] },
     { "name": "admin-center", "path": "/admin/center/", "sections": ["main"] },
+    { "name": "admin-tuition", "path": "/admin/tuition/", "sections": ["main"] },
     { "name": "admin-accounts", "path": "/admin/accounts/", "sections": ["main"] },
     { "name": "admin-logs", "path": "/admin/logs/", "sections": ["main"] },
     { "name": "not-found", "path": "/this-page-does-not-exist/", "status": 404, "sections": ["centers"] }

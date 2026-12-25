@@ -69,6 +69,7 @@ export const BUNDLES = [
   ['photo-guard-notice', '사진 가림 PG', 'on', 'loose'],
   ['whub-ingest', 'W-HUB 받기', 'on', 'loose'],
   ['access-guard', '접근 규칙 AG', 'on', 'loose'],
+  ['center-tuition', '교습비 TU', 'off', 'loose'],
   ['inquiries-retention', '예약 자동 삭제', 'never', 'loose'],
 ]
   .map(([id, name, record, loose]) => ({ id, name, record, loose: !!loose, file: `${id}.sql` }))
