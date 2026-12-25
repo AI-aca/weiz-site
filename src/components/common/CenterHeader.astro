@@ -413,6 +413,11 @@ const chipHref = (id: string) => (home ? undefined : LISTS[id]) ?? `${base}#${id
     white-space: nowrap;
   }
 
+  /* 초점 테두리는 안쪽에: 넘김 줄이 위 · 아래 변을 자른다(접근성 걷기 2026-12-25, ui-a11y) */
+  .center-header__chips a:focus-visible {
+    outline-offset: -2px;
+  }
+
   .center-header__chips a[aria-current='true'] {
     font-weight: 700;
     color: var(--c-accent);

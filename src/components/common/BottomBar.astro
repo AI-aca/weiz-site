@@ -148,12 +148,19 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
     text-decoration: none;
   }
 
+  /* 초점 테두리는 안쪽에: 밖에 그리면 아래 · 옆 변이 화면 밖이다(접근성 걷기 2026-12-25, ui-a11y) */
+  .bottom-bar__item:focus-visible {
+    outline-offset: -4px;
+  }
+
   .bottom-bar__item--empty {
     color: var(--c-muted);
   }
 
   /* 확정 톤 시안 G: 주 행동(예약하기)은 골드 바탕 + 남색 글자 */
   .bottom-bar__item--primary {
+    --c-focus: var(--c-ink); /* 골드 바탕 위에서는 갈색 초점 테두리가 묻힌다 */
+
     border-right: 0;
     background: var(--c-gold);
     color: var(--c-ink);
