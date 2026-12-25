@@ -1454,7 +1454,7 @@ test('8단계 그리기: 수업 살펴보기 · 우수 학습노트 — 요점 �
   );
   assert.equal(
     look.tail,
-    '<div class="post-cta-box"><div class="post-cta-box__text"><p class="post-cta-box__t">진단 테스트 예약</p><p class="post-cta-box__d">반을 정하기 전에 지금 수준을 먼저 확인해 보시면 좋습니다. 회원가입 없이도 예약하실 수 있습니다.</p></div>' +
+    '<div class="post-cta-box"><div class="post-cta-box__text"><p class="post-cta-box__t">진단 테스트 예약</p><p class="post-cta-box__d">반을 정하기 전에 지금 수준을 먼저 확인해 보시면 좋아요. 회원가입 없이도 예약하실 수 있어요.</p></div>' +
       '<a class="post-cta-box__btn" href="/reserve/?center=songdo&amp;type=test">진단 테스트 예약</a></div>',
     '예약 상자는 글 끝 칸(tail)',
   );

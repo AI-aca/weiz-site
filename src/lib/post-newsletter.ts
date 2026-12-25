@@ -628,9 +628,10 @@ function grouped(v: NewsletterView): NlNode[] {
       h(
         'h3',
         { class: 'post-nl-grp__t' },
-        h('span', { class: `post-nl-grp__wk${sg.wk === null ? ' post-nl-grp__wk--none' : ''}` }, sg.wk === null ? '주차 밖' : `${sg.wk}주차`),
+        // 주차를 하나도 정하지 않은 달은 "주차 밖"이라 할 주차가 없다 — 날짜만
+        v.weeks.length ? h('span', { class: `post-nl-grp__wk${sg.wk === null ? ' post-nl-grp__wk--none' : ''}` }, sg.wk === null ? '주차 밖' : `${sg.wk}주차`) : null,
         // 낱말 사이 빈칸: 화면 읽기 도구 · 글자 복사에서 "1주차5월"처럼 붙지 않게(flex 라 화면 모양은 같다)
-        ' ',
+        v.weeks.length ? ' ' : null,
         h('span', { class: 'post-nl-grp__range' }, L.range(sg.lo, sg.hi)),
       ),
       sg.items.length
