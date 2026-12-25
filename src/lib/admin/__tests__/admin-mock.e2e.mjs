@@ -29,6 +29,7 @@ import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
 import { adminFix2AccountScenarios, adminFix2ClosedScenarios, adminFix2DashScenarios, adminFix2InboxScenarios, adminFix2ResultScenarios } from './admin-fix2.e2e.mjs';
 import { adminDayScenarios } from './admin-day.e2e.mjs';
 import { adminFix3Scenarios } from './admin-fix3.e2e.mjs';
+import { dayWalkScenarios } from './day-walk.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
 const PORT = Number(process.env.ADMIN_MOCK_PORT ?? 4405);
@@ -2992,6 +2993,8 @@ async function main() {
     await adminFix3Scenarios({ scenario, newPage, ref, base: BASE });
     // 관리자 실제 상황 따라가기 12-25(admin-day.e2e.mjs)
     await adminDayScenarios({ scenario, newPage, ref, base: BASE });
+    // 하루 따라가기 12-25(day-walk.e2e.mjs)
+    await dayWalkScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

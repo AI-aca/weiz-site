@@ -1,0 +1,101 @@
+/**
+ * 하루 따라가기(2026-12-25)에서 찾은 것 — 화면 없이 보는 조각. 화면은 day-walk.e2e.mjs(admin-mock 단계).
+ *   신청 마감 읽기(event-deadline.ts) · 메모 채우기에 잇기(memo-fill.ts) · 자료로 만들기에 잇기(make-from-read.ts) · 못 올린 사진 알림(draft.ts)
+ * 시험 글은 모두 지어낸 것이다.
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { DEADLINE_TEXT, readDeadline, withoutDeadline } from '../event-deadline.ts';
+import * as draft from '../editor/draft.ts';
+import { planEventFill } from '../editor/memo-fill.ts';
+import { eventDeadline, eventForm, type MfExtracted } from '../make-from-read.ts';
+import { readEvent } from '../memo-parse.ts';
+import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
+
+const BASE = '2026-12-25';
+const DAY = '2027-01-20';
+const at = (text: string, day = DAY) => readDeadline(text, BASE, day);
+
+test('신청 마감 읽기: 이름표 바로 뒤의 날짜 · 기간의 끝 · "까지 신청"', () => {
+  for (const [text, want] of [
+    ['신청 마감: 1월 18일까지', '2027-01-18'],
+    ['접수 마감일은 1/18', '2027-01-18'],
+    ['신청 기한 2027. 1. 18.', '2027-01-18'],
+    ['| 신청 마감 | 1월 18일(월) |', '2027-01-18'],
+    ['마감: 1월 18일', '2027-01-18'],
+    ['신청 기간: 1월 4일(월) ~ 1월 18일(월)', '2027-01-18'],
+    ['1월 18일(월)까지 신청해 주세요', '2027-01-18'],
+    // 행사가 1월이면 12월 마감은 앞 해
+    ['신청 마감: 12월 30일', '2026-12-30'],
+  ] as const) {
+    const d = at(text);
+    assert.equal(d?.value, want, text);
+    assert.equal(d?.problem, '', text);
+  }
+});
+
+test('신청 마감이 아닌 글은 읽지 않는다 — 날짜 없음 · 시작만 · 다른 말이 낀 날짜 · 행사 일시', () => {
+  for (const text of ['선착순 마감', '신청은 1월 4일(월)부터 받습니다', '신청 기간: 1월 4일부터', '신청 마감 후 1월 19일에 안내', '일시: 1월 20일 14시까지 오세요', '예약 상담 1월 14일', '2월 등록 마감 1월 29일', '신청하신 분은 1월 14일까지 서류 제출'])
+    assert.equal(at(text), null, text);
+});
+
+test('값이 둘이거나 행사보다 늦으면 비우고 까닭 · 마감 시각은 칸이 없다고 알림', () => {
+  const two = at('신청 마감: 1월 18일\n접수 마감: 1월 15일');
+  assert.equal(two?.value, '');
+  assert.equal(two?.problem, 'conflict');
+  const late = at('신청 마감: 1월 22일');
+  assert.equal(late?.value, '');
+  assert.equal(late?.problem, 'late');
+  assert.equal(at('신청 마감: 1월 18일 오후 6시')?.timed, true);
+  // 행사 날짜를 모르면 메모 규칙 그대로 연도 짐작(노란 칸)
+  assert.deepEqual(readDeadline('신청 마감: 1월 18일', BASE)?.guess, ['year']);
+  assert.match(DEADLINE_TEXT.empty('2027. 01. 20.(수) 10:30'), /정하지 않음.*시작 시각까지/);
+});
+
+const MEMO = ['겨울방학 학부모 간담회', '일시: 2027년 1월 20일(수) 오전 10시 30분 ~ 12시', '장소: 송도센터 상담실', '신청 마감: 1월 18일까지', '정원 12명'].join('\n');
+
+test('메모 채우기: 신청 마감 줄이 있어도 행사 일시를 비우지 않고, 마감 칸을 채운다', () => {
+  const plain = readEvent(MEMO, { base: BASE });
+  assert.equal(plain.date, undefined, '마감 줄을 빼지 않고 읽으면 날짜가 둘이라 비었다(고치기 전 화면이 하던 일)');
+  const text = withoutDeadline(MEMO, BASE);
+  assert.equal(text.length, MEMO.length, '자리가 그대로여야 원문 조각이 어긋나지 않는다');
+  const ev = readEvent(text, { base: BASE });
+  const p = planEventFill({ ...EMPTY_EVENT_FORM, target_grades: [] }, ev, BASE, { deadline: readDeadline(MEMO, BASE, ev.date?.value) });
+  assert.equal(p.next.at, '2027-01-20T10:30');
+  assert.equal(p.next.end, '12:00');
+  assert.equal(p.next.apply, '2027-01-18');
+  assert.equal(p.marks.get('ev.apply')?.state, 'filled');
+  assert.equal(p.marks.get('ev.apply')?.quote, '신청 마감: 1월 18일까지');
+  // 이미 넣은 마감은 덮지 않는다
+  const kept = planEventFill({ ...EMPTY_EVENT_FORM, target_grades: [], apply: '2027-01-15' }, ev, BASE, { deadline: readDeadline(MEMO, BASE, ev.date?.value) });
+  assert.equal(kept.next.apply, '2027-01-15');
+  assert.equal(kept.marks.get('ev.apply')?.state, 'differs');
+  // 마감이 없는 메모는 전과 같다(새 표시 없음)
+  assert.equal(planEventFill({ ...EMPTY_EVENT_FORM, target_grades: [] }, readEvent('1월 20일 10시 30분', { base: BASE }), BASE).marks.has('ev.apply'), false);
+});
+
+const f = (value: string) => ({ value, status: value ? 'sure' : 'empty', quote: value, guess: [], problem: null });
+const made = (omitted: string[]): MfExtracted =>
+  ({
+    kind_suggest: 'event_notice',
+    title: '학부모 간담회',
+    points: [],
+    sections: [],
+    tables: [],
+    facts: { classes: [], dates: [], event: { date: f(DAY), start_time: f('10:30'), end_time: f('12:00'), place: f('송도센터 상담실'), target: f('학부모'), capacity: f('12') } },
+    omitted,
+  }) as unknown as MfExtracted;
+
+test('자료로 만들기(AI 켜짐): 보낸 글에서, 글자를 못 뽑은 자료면 "글에 넣지 않은 것"에서 마감을 잇는다', () => {
+  const byText = eventDeadline(made([]), MEMO, BASE);
+  assert.equal(eventForm(made([]), EMPTY_EVENT_FORM, byText).apply, '2027-01-18');
+  const byLeft = eventDeadline(made(['신청 마감: 1월 18일까지']), '', BASE);
+  assert.equal(eventForm(made([]), EMPTY_EVENT_FORM, byLeft).apply, '2027-01-18');
+  assert.equal(eventForm(made([]), EMPTY_EVENT_FORM, eventDeadline(made([]), '일시: 1월 20일', BASE)).apply, '');
+});
+
+test('다시 열 때: 올라가지 못한 사진 수를 알린다(없거나 이상한 값이면 말 없음)', () => {
+  assert.match(draft.photosLeftNote({ photosLeft: 2 }), /사진 가운데 2장은 .*빠졌습니다.*다시 골라/);
+  for (const v of [undefined, 0, -1, 1.5]) assert.equal(draft.photosLeftNote({ photosLeft: v }), '');
+  assert.equal(draft.photosLeftNote(null), '');
+});
