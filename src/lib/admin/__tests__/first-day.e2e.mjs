@@ -86,6 +86,9 @@ export async function firstDayScenarios({ scenario, newPage, ref, base }) {
       const said = await page.evaluate(() => window.__asked);
       assert.equal(said.length, 4, `한 번씩만 묻는다: ${said.length}`);
       assert.match(said[0], /이 화면을 떠나면 사라집니다/);
+      // 메뉴 · 새로 고침으로 떠나도 브라우저가 묻는다(PR 398 채점 −1)
+      const leaveAsks = () => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+      assert.equal(await leaveAsks(), true, '메뉴 · 새로 고침으로 떠나면 묻지 않고 가져온 자료가 사라짐');
       await page.locator('[data-template="general_notice"]').click();
       const text = page.locator('[data-write-step="info"] textarea[data-field="body"]');
       await text.waitFor();
