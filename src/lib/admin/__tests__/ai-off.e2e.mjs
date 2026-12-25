@@ -3,8 +3,8 @@
  * 실제 DB · AI 에 닿지 않는다(도구는 mock.mjs). ai_limits 줄은 tables.ai_limits 로 준다(줄이 없으면 못 읽음과 같다 — 지금 화면 그대로).
  *
  * - 꺼짐: 글 만들기(개강반 · 수업 살펴보기 · 입시정보) 주요 정보 맨 위 안내, 만들기 걸음에 메모 · 남은 횟수 · AI 단추 없이 [직접 쓰기] →
- *   주요 정보 본문 칸, [다음]은 미리보기. 틀 고르기의 [자료로 만들기] · 원장님 AI 대표 이미지 단추 없음. 서버 함수(ai-write) 0번.
- * - 꺼짐: 자료로 만들기는 자료 넣기 대신 안내 + [직접 쓰기](들어온 목록의 글 만들기). 입시정보 목록은 [AI 로 쓰기]를 숨기고 [직접 쓰기]를 진하게.
+ *   주요 정보 본문 칸, [다음]은 미리보기. 틀 고르기의 [자료로 만들기]는 "이 기기에서 읽어" 안내와 함께 남음 · 원장님 AI 대표 이미지 단추 없음. 서버 함수(ai-write) 0번.
+ * - 꺼짐: 자료로 만들기는 읽기 단추 없이 안내 + 파일 · 메모(이 기기에서만 읽음) + [직접 쓰기](들어온 목록의 글 만들기 — 읽은 글자를 가져감, 끝까지 걷기는 ai-off-walk.e2e.mjs). 입시정보 목록은 [AI 로 쓰기]를 숨기고 [직접 쓰기]를 진하게.
  * - 늦은 꺼짐(PR #251 채점 권고 #2 · #3): 메모 · 되묻기 답이 있으면 그 칸만 남기고 처음부터 꺼짐과 같은 모양(AI 설명 · 종류 · 파일 · 사진 · 읽기 · 되묻기 단추 없음).
  *   스위치 읽기가 4초를 넘겨 놓친 꺼짐(11초 늦음)은 서버 ai_off 응답으로 같은 화면에 잇는다.
  * - 켜짐 · 못 읽음(500) · 줄 없음: 지금 화면 그대로(만들기 걸음에 AI 단추 · 남은 횟수).
@@ -60,12 +60,13 @@ async function lateSwitch(page, ms) {
   return () => release();
 }
 
-/** 처음부터 꺼짐과 같은 모양인지: 지금 쓸 수 없는 것(AI 설명 · 무엇을 만들까요 · 파일 · 사진 · 읽기 · 되묻기 · 아래 고정 줄)이 없다 */
+/** 처음부터 꺼짐과 같은 모양인지: 지금 쓸 수 없는 것(AI 설명 · 읽기 · 되묻기 · 아래 고정 줄)이 없고, 이 기기에서 읽는 파일 고르기는 남는다 */
 async function assertClosedShape(page, label) {
   const scope = page.locator('[data-mf-stage="input"]');
-  for (const sel of ['.adm-intro', '[data-mf-hint]', '[data-mf-pick-file]', '[data-mf-pick-photo]', '[data-mf-file]', '[data-mf-photo]', '[data-mf-read]', '[data-mf-before]', '[data-mf-before-send]', '[data-mf-before-skip]', '[data-post-actions]', '[data-mf-error] *'])
+  for (const sel of ['.adm-intro', '[data-mf-read]', '[data-mf-before]', '[data-mf-before-send]', '[data-mf-before-skip]', '[data-post-actions]', '[data-mf-error] *'])
     assert.equal(await scope.locator(sel).count(), 0, `${label}: 꺼진 뒤에도 ${sel} 가 보임`);
-  assert.doesNotMatch(await scope.innerText(), /AI 가 글 종류를 고르고|모름\(AI 가 고름\)|무엇을 만들까요|파일 고르기|사진\/캡처/, `${label}: 꺼진 뒤에도 쓸 수 없는 안내 · 단추 글자`);
+  assert.doesNotMatch(await scope.innerText(), /AI 가 글 종류를 고르고|모름\(AI 가 고름\)|AI 가 자료를 보고|보내기 전에/, `${label}: 꺼진 뒤에도 쓸 수 없는 안내 · 단추 글자`);
+  assert.equal(await scope.locator('[data-mf-file]').count(), 1, `${label}: 파일 넣을 자리가 없음`);
   // [직접 쓰기]는 처음부터 꺼짐과 같은 자리(안내 아래 한 줄) · 같은 진한 단추
   const direct = scope.locator('.adm-mf-actions [data-mf-direct]');
   assert.equal(await direct.count(), 1, `${label}: [직접 쓰기] 자리가 처음부터 꺼짐과 다름`);
@@ -97,8 +98,8 @@ async function classOpenToMake(page, base) {
   assert.equal(await stepNow(page), 'make');
 }
 
-/** 자료 읽기 가짜 모드(slow-fn.e2e.mjs extractFn 과 같은 deps — 지금 운영 판, build 없음) */
-function extractFn() {
+/** 자료 읽기 가짜 모드(slow-fn.e2e.mjs extractFn 과 같은 deps — build: 새 판 표시를 남길지) */
+export function extractFn(build = false) {
   const deps = {
     env: { AI_EXTRACT_MODE: 'fake', AI_EXTRACT_FILES: 'on' },
     userId: async () => 'u',
@@ -118,7 +119,7 @@ function extractFn() {
   };
   return async (body) => {
     const out = (await extractHandle('POST', 'Bearer t', async () => body, deps)).body;
-    if (out && typeof out === 'object') delete out.build;
+    if (!build && out && typeof out === 'object') delete out.build;
     return out;
   };
 }
@@ -132,7 +133,7 @@ export async function aiOffScenarios({ scenario, newPage, ref, base }) {
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], ai_limits: OFF }, functions: { 'ai-write': () => ({ ok: false, reason: 'off', code: 'ai_off' }) } });
       await page.goto(`${base}/admin/write/?from=notice`);
       await page.locator('[data-write-step="pick"]').waitFor();
-      assert.equal(await page.locator('[data-make-from-link]').count(), 0, '꺼진 동안 틀 고르기에 [자료로 만들기]');
+      assert.match(await page.locator('[data-write-step="pick"]').innerText(), /AI 없이 이 기기에서 읽어/, '꺼진 동안 틀 고르기의 [자료로 만들기]가 무엇을 하는지 없음');
       await page.locator('[data-template="class_open"]').click();
       const info = page.locator('[data-write-step="info"]');
       await info.waitFor();
@@ -218,7 +219,7 @@ export async function aiOffScenarios({ scenario, newPage, ref, base }) {
   }
 
   for (const width of [360, 1280]) {
-    await scenario(`AI 꺼짐 ${width}px 자료로 만들기(센터 이야기에서): 자료 넣기 대신 안내 + [직접 쓰기](센터 이야기 글 만들기) · 자료 읽기 단추 없음`, async () => {
+    await scenario(`AI 꺼짐 ${width}px 자료로 만들기(센터 이야기에서): 안내 + 파일 · 메모(이 기기에서만) + [직접 쓰기](센터 이야기 글 만들기) · 자료 읽기 단추 없음`, async () => {
       const page = await newPage(width);
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], ai_limits: OFF }, functions: { 'ai-extract': extractFn() } });
       await page.goto(`${base}/admin/make-from/?from=story`);
@@ -226,7 +227,8 @@ export async function aiOffScenarios({ scenario, newPage, ref, base }) {
       await box.waitFor();
       assert.equal(await box.locator('.adm-return-box__t').textContent(), OFF_TITLE);
       assert.equal(await page.locator('[data-mf-read]').count(), 0);
-      assert.equal(await page.locator('[data-mf-memo]').count(), 0);
+      assert.match(await box.innerText(), /이 기기에서 읽어 글 만들기로 가져갈 수 있습니다/, '꺼져 있을 때 할 수 있는 일이 없음');
+      assert.equal(await page.locator('[data-mf-memo]').count(), 1);
       assert.equal(await page.locator('[data-mf-direct]').getAttribute('href'), '/admin/write/?from=story');
       assert.equal(await navNow(page), '센터 이야기');
       await checkScreen(page, `AI 꺼짐 자료로 만들기 ${width}`, width);
@@ -255,12 +257,12 @@ export async function aiOffScenarios({ scenario, newPage, ref, base }) {
       const box = page.locator('[data-mf-stage="input"] [data-ai-off]');
       await box.waitFor({ timeout: 5000 });
       assert.equal(await box.locator('.adm-return-box__t').textContent(), OFF_TITLE);
-      assert.match(await box.locator('p').nth(1).textContent(), /적어 둔 메모는 아래 칸에 그대로/);
+      assert.match(await box.locator('p').nth(1).textContent(), /적어 둔 메모는 아래에 그대로/);
       assert.equal(await page.locator('[data-mf-memo]').inputValue(), draft, '늦은 꺼짐 응답이 이미 적은 메모를 덮음');
       assert.equal(await page.locator('[data-mf-read]').count(), 0, '꺼진 뒤에도 [자료 읽기] 단추가 남음');
       // PR #252 권고 #2: 메모 칸에 초점이 남아 안내 상자를 읽지 않으니 화면 읽기 알림 줄에 꺼짐 안내
       assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-mf-memo') ?? false), true, '늦은 꺼짐이 메모 칸 초점을 빼앗음');
-      assert.match(await page.locator('[data-mf-announce]').textContent(), /^지금은 AI 글 만들기가 꺼져 있습니다\. 자료로 만들기는 .*적어 둔 메모는 아래 칸에 그대로/, '늦은 꺼짐을 화면 읽기에 알리지 않음');
+      assert.match(await page.locator('[data-mf-announce]').textContent(), /^지금은 AI 글 만들기가 꺼져 있습니다\. .*적어 둔 메모는 아래에 그대로/, '늦은 꺼짐을 화면 읽기에 알리지 않음');
       // PR #251 채점 권고 #3: 안내 아래 AI 설명 · 종류 고르기 · 파일 · 사진이 남지 않고 처음부터 꺼짐과 같은 모양 · 메모 칸은 그대로 써지고 복사된다
       await assertClosedShape(page, `늦은 꺼짐 ${width}`);
       await page.locator('[data-mf-memo]').press('End');
@@ -284,7 +286,7 @@ export async function aiOffScenarios({ scenario, newPage, ref, base }) {
       release();
       const off = page.locator('[data-mf-stage="input"] [data-ai-off]');
       await off.waitFor({ timeout: 5000 });
-      assert.match(await off.locator('p').nth(1).textContent(), /적어 둔 메모는 아래 칸에 그대로/);
+      assert.match(await off.locator('p').nth(1).textContent(), /적어 둔 메모는 아래에 그대로/);
       await assertClosedShape(page, `되묻기 뒤 늦은 꺼짐 ${width}`);
       assert.equal(await page.locator('[data-mf-memo]').inputValue(), draft, '늦은 꺼짐이 메모를 지움');
       assert.match(await page.locator('[data-mf-before-keep]').inputValue(), /중1 심화반/, '되묻기에 적은 답이 사라짐');

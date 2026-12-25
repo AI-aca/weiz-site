@@ -201,6 +201,9 @@ import { stepNavList, type NavStep } from '../step-nav';
 import { MF_FAIL, MF_TEXT, flowSteps, makeFromHref, pickFile, type MfImageKind } from '../make-from-read';
 import { TEXT_PIC_DOC, TEXT_PIC_READ, TEXT_PIC_WHERE, textPicFill, textPicTarget } from '../text-pic-read';
 import { readPdf, readTextPics, type TextPicRead } from './text-pic-call';
+import { DIRECT_TEXT } from '../make-from-direct';
+import { restoreDeep, restoreWord, type HiddenText } from '../name-undo';
+import { maskRosterName } from '../editor/roster-input';
 import { blocks, centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, consentNeededText, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, pastEventHits, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, SITE_TEXT, UNPUBLISH_CONFIRM, editedTime, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
@@ -405,6 +408,14 @@ export interface WriteHandoff {
   /** 통합 입시정보: 분류(posts.category) · [참고할 글](화면 메모리에만) */
   category?: string;
   reference?: string;
+  /** AI 없이 가져온 글([직접 쓰기] — ../make-from-direct.ts): [메모로 칸 채우기] · 소식지 [메모로 일정 넣기] 칸에 넣어 둔다(화면 메모리에만) */
+  fillMemo?: string;
+  /** 자료로 만들기에서 "이름이 아닙니다"로 답한 낱말 — 자동 검사가 다시 묻지 않는다 */
+  notNames?: string[];
+  /** 자료에서 이름으로 정해진 낱말 — 이 글 어디에든 다시 나오면 자동 검사가 막는다(화면 메모리에만, 기기 · DB 에는 맞춰 보기용 값만) */
+  names?: string[];
+  /** 답하지 않아 가려서 넣은 낱말과 그 자리 — 본문 위 되돌리기 줄(../name-undo.ts, 화면 메모리에만) */
+  hidden?: { words: string[]; body: HiddenText; memo: HiddenText };
   /** 넘겨받은 화면 주요 정보 맨 위 안내 한 줄 */
   note?: string;
   /** 자료로 만들기가 꺼낸 문서 속 그림(사진 후보 — 사진 칸 위 상자에서 고른 것만 얼굴 가리기를 거쳐 올린다, ../doc-images.ts) */
@@ -809,11 +820,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   let ext: Record<string, unknown> | null = handoff ? handoff.extract : null;
   /** 문서 속 그림 사진 후보(docPhotoBox). on = 고름 */
   // bad = 브라우저가 열지 못한 그림(썸네일 error) — 고를 수 없게 표시한다
-  let docPics: { file: File; url: string | null; on: boolean; bad?: boolean; kind: MfImageKind | null }[] = (handoff?.docImages ?? []).map((file, i) => ({ file, url: null, on: false, kind: handoff?.docKinds?.[i] ?? null }));
+  interface DocPic { file: File; url: string | null; on: boolean; bad?: boolean; kind: MfImageKind | null }
+  /** 가리기 화면으로 보낸 사진 후보 — 가리기를 마치지 않고 닫으면 후보로 되돌린다 */
+  const sentPics = new Map<File, DocPic>();
+  let docPics: DocPic[] = (handoff?.docImages ?? []).map((file, i) => ({ file, url: null, on: false, kind: handoff?.docKinds?.[i] ?? null }));
   if (handoff?.used) {
     ai.used = handoff.used;
     ai.fromExtract = true;
   }
+  for (const w of handoff?.notNames ?? []) names.set(w, true);
+  names.confirm(handoff?.names ?? []);
+  const hidden = handoff?.hidden ?? null;
   if (handoff?.memo) ai.memo = handoff.memo;
   if (handoff?.reference) adm.reference = handoff.reference;
   /** 넘겨받은 화면 맨 위 안내(주요 정보 걸음) */
@@ -879,8 +896,24 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     past.say = '';
     past.error = '';
   }
+  /**
+   * AI 없이 가져온 글(handoff.fillMemo)을 그 틀의 메모 칸에 둔다 — 틀 고르기에서 틀을 바꾸면 resetFill 이 비우므로 다시 넣는다.
+   * 소식지는 머리말이 짧은 첫 문단이라 자료 글 전체를 본문(머리말)에 두지 않는다(다른 틀로 바꾸면 본문으로 되돌린다).
+   */
+  function seedFill(): void {
+    const memo = handoff?.fillMemo;
+    if (!memo || !state.template) return;
+    fill.memo = memo;
+    nlFill.memo = memo;
+    if (handoff.step !== 'pick') return;
+    if (state.template === 'newsletter') {
+      if (state.body === handoff.body) state.body = '';
+    } else if (!state.body) state.body = handoff.body;
+  }
+  seedFill();
   /** 보관본의 남은 노란 칸을 되살린다(원문 조각 없이) */
   function restoreFill(d: Draft | null): void {
+    names.addKeys(d?.nameKeys ?? []);
     for (const p of pendingFrom(d?.fill)) fill.marks.set(p.key, { state: 'guess', value: p.value, quote: '', guess: p.guess });
     // 소식지 일정의 노란 칸(nl.<자리>.<칸>)
     const nlMarks = nlMarksFrom(d?.fill);
@@ -991,6 +1024,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         : {}),
       // 메모 채우기의 남은 노란 칸(메모 글자 · 원문 조각은 넣지 않는다)
       ...(pending.length ? { fill: pending } : {}),
+      // 이름으로 정해진 낱말의 맞춰 보기용 값(이름 글자가 아님) — 새로 고침 뒤에도 막게
+      ...(names.keys().length ? { nameKeys: names.keys() } : {}),
     };
   }
   function storeNow(): void {
@@ -1439,7 +1474,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (eb && !(afterRequest && asking())) root.append(eb);
     if (step === 'pick') drawPick();
     else if (step === 'info') drawInfo(focusField);
-    else if (step === 'make') drawMake();
+    else if (step === 'make') {
+      drawMake();
+      // 기다리지 않고 직접 쓰러 갔다가 응답이 오기 전에 돌아왔다
+      if (ai.busy) showNoWait();
+    }
     else if (step === 'preview') drawPreview();
     else drawRequest();
   }
@@ -1604,7 +1643,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function setBusy(busy: boolean): void {
     busyIn(root, busy);
     // 물음을 기다리는 동안 막아 둔 [다음](syncHold)은 바쁨이 끝나도 그대로
-    if (!busy) syncHold();
+    if (busy) return;
+    syncHold();
+    root.querySelector('[data-ai-nowait]')?.remove();
+    for (const r of root.querySelectorAll<HTMLElement>('[data-ai-direct-row]')) r.hidden = false;
   }
   /**
    * 진한 단추 한 종류 규칙(../ask-hold.ts): 만들기 걸음에서 이름 물음 · 되묻기가 답을 기다리는 동안 [AI 로 글 만들기] · [이 답으로 글 만들기] ·
@@ -1619,6 +1661,118 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // AI 를 아직 쓰지 않은 동안 아래 [다음]은 진한 단추가 아니다(진한 단추는 [AI 로 글 만들기] — 관리자 점검 ai-side-1221 K1)
     if (next && !aiTried()) next.classList.remove('adm-btn--primary');
   }
+  /** [직접 쓰기]로 갔다 — AI 에게 주려고 적은 글이 남아 있으면 본문 칸 위에서 옮길 수 있게 한다(carryBox) */
+  let directOn = false;
+  /**
+   * AI 를 기다리는 동안(서버가 늦으면 2분 넘게 — ../ai-write.ts AI_WAIT_MS) 아무것도 못 하지 않게: [기다리지 않고 직접 쓰기].
+   * 응답은 버리지 않는다 — 만들기 걸음에 두고 한 줄 알린다. 만들기 걸음으로 돌아오면 다시 이 줄을 보인다(두 번 부르지 않게 만들기 단추는 막힘).
+   */
+  function showNoWait(): void {
+    const note = root.querySelector<HTMLElement>('[data-write-step="make"] [data-ai-busy]');
+    if (!note) return;
+    if (!note.textContent) note.textContent = AI_TEXT.busy;
+    note.hidden = false;
+    root.querySelector('[data-ai-nowait]')?.remove();
+    // 같은 일을 하는 막힌 단추 · "누르세요" 안내는 기다리는 동안 숨긴다(끝나면 setBusy 가 되돌림)
+    for (const r of root.querySelectorAll<HTMLElement>('[data-ai-direct-row]')) r.hidden = true;
+    for (const b of root.querySelectorAll<HTMLButtonElement>('[data-action="ai-make"], [data-action="ai-recover"], [data-look-use], [data-look-skipall]')) b.disabled = true;
+    note.after(
+      h(
+        'div',
+        { class: 'adm-ai__direct', 'data-ai-nowait': '' },
+        h('p', { class: 'adm-help' }, MAKE_TEXT.noWaitHelp),
+        h('div', { class: 'adm-card__actions' }, btn(MAKE_TEXT.noWait, 'ai-nowait', () => {
+          setBusy(false);
+          goDirect();
+        })),
+      ),
+    );
+  }
+  /** AI 응답이 왔는데 만들기 걸음을 떠나 있다: 쓰던 화면은 그대로 두고 한 줄 알린다 */
+  const arrivedElsewhere = (): void => {
+    if (!afterRequest) toast(MAKE_TEXT.arrived);
+  };
+  /**
+   * AI 에게 주려고 적은 글([AI 에게 전할 말] · 입시정보 [하고 싶은 말] · [참고할 글])은 저장되지 않는다 —
+   * AI 가 꺼졌거나 직접 쓰기로 온 때에 본문 칸 바로 위에서 가린 글로 옮길 수 있게 한다. 옮기기는 사람이 누를 때만(본문은 방문자에게 보인다).
+   */
+  function carryBox(body: () => string, put: (v: string) => void): { el: HTMLElement; paint: () => void } {
+    const el = h('div', { class: 'adm-return-box', role: 'note', hidden: true, 'data-ai-carry': '' });
+    const text = (): string =>
+      [ai.memo, isAdm() ? adm.reference : '']
+        .filter((x) => x.trim())
+        .map((x) => maskMemo(x, Math.max(AI_INPUT_LIMITS.memo, x.length), ai.answers).text)
+        .join('\n\n');
+    const paint = (): void => {
+      const t = aiOff || directOn ? text() : '';
+      const on = t !== '' && ai.used === null && !body().includes(t);
+      el.hidden = !on;
+      if (!on) return el.replaceChildren();
+      const n = [...t].length;
+      el.replaceChildren(
+        h('p', {}, aiOff && isAdm() ? MAKE_TEXT.carryOff(n) : MAKE_TEXT.carry(n)),
+        h('div', { class: 'adm-card__actions' }, btn(MAKE_TEXT.carryBtn, 'ai-carry', () => {
+          put(body().trim() ? `${body().trimEnd()}\n\n${t}` : t);
+          paint();
+          toast(MAKE_TEXT.carried);
+        })),
+      );
+    };
+    paint();
+    return { el, paint };
+  }
+  /**
+   * 답하지 않아 가려서 넣은 낱말(PR 380 재채점): 이름이 아니면 한 번 눌러 글 · 메모 · 칸에서 모두 되돌린다. 되돌린 낱말은 "이름이 아닙니다"로 답한 것과 같다.
+   */
+  function hiddenBox(): HTMLElement | null {
+    if (!hidden?.words.length) return null;
+    const box = h('div', { class: 'adm-return-box', role: 'group', 'aria-label': '가려서 넣은 낱말', 'data-hidden-names': '' });
+    box.append(
+      h('p', { tabindex: -1, 'data-hidden-title': '' }, DIRECT_TEXT.hidden(hidden.words.length)),
+      h('div', { class: 'adm-card__actions' }, hidden.words.map((w) => h('button', { type: 'button', class: 'adm-btn', 'data-hidden-word': w, 'aria-label': DIRECT_TEXT.back(w), onclick: () => undoHidden(w) }, w))),
+    );
+    return box;
+  }
+  function undoHidden(word: string): void {
+    if (!hidden) return;
+    // 화면 칸의 값을 먼저 거둔다(다시 그리므로)
+    if (photos) {
+      state.images = photos.images();
+      state.checks = photos.checks();
+    }
+    if (classes) state.templateData = { ...classes.data() };
+    if (isNl() && nl) state.templateData = nl.data();
+    let left = 0;
+    if (state.body) {
+      const b = restoreWord(state.body, hidden.body, word);
+      state.body = b.text;
+      hidden.body = b.hidden;
+      left += b.left;
+    }
+    const memo = isNl() ? nlFill.memo : fill.memo;
+    if (memo) {
+      const m = restoreWord(memo, hidden.memo, word);
+      fill.memo = nlFill.memo = m.text;
+      hidden.memo = m.hidden;
+    }
+    // 칸으로 옮겨진 값(반 이름 · 일정 이름 · 장소 …): 같은 꼴로 가린 다른 낱말이 없을 때만
+    const token = maskRosterName(word);
+    if (!names.known().words.some((w) => w !== word && maskRosterName(w) === token)) {
+      state.templateData = restoreDeep(state.templateData, token, word);
+      state.event = restoreDeep(state.event, token, word);
+      state.title = restoreDeep(state.title, token, word);
+      state.summary = restoreDeep(state.summary, token, word);
+    }
+    names.set(word, true);
+    hidden.words = hidden.words.filter((w) => w !== word);
+    changed();
+    draw();
+    const say = DIRECT_TEXT.backDone(word, left);
+    toast(say);
+    announcer.textContent = say;
+    const next = root.querySelector<HTMLElement>('[data-hidden-word]') ?? fieldEl('body');
+    next?.focus({ preventScroll: true });
+  }
   /** 이 글에서 AI 를 써 봤나(결과 · 되묻기 · 넣은 AI 글) — 아니면 만들기 걸음 [다음]은 [AI 글 없이 직접 쓰기]와 같은 길 */
   const aiTried = (): boolean => ai.used !== null || (isLook() ? look.result !== null || look.questions !== null : ai.result !== null);
   /**
@@ -1626,6 +1780,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
    * 오류 문구 없이 그 칸으로 초점만 옮긴다. 접힌 칸(개강반 · 입시정보의 본문 · 사진)은 펼친다.
    */
   function goDirect(): void {
+    directOn = true;
     const target = state.body.trim() && !state.title.trim() && !isAdm() ? 'title' : 'body';
     go('info', target);
     fieldEl(target)?.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -1756,6 +1911,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         state.templateData = null;
         // 다른 틀로 바꾸면 메모 채우기 표시 · 되돌리기도 버린다(칸이 달라진다)
         resetFill();
+        seedFill();
         if (canPickCenter(ctx) && type === 'story' && state.center_id === null) state.center_id = ctx.scope;
         // 통합 입시정보는 통합 글만(센터 없음 — posts_scope_check · 서버 admission_hub_only)
         if (type === 'admission') state.center_id = null;
@@ -1849,13 +2005,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     scope.append(
       h('p', { class: 'adm-intro' }, '어떤 글을 쓸지 고르세요. 틀을 누르면 바로 주요 정보를 넣습니다. 틀은 저장한 뒤에는 바꿀 수 없습니다.'),
       // 자료로 만들기(W-H): 메모 · 파일 · 사진을 먼저 넣고 틀은 AI 제안으로(새 글만)
-      ...(row || aiOff
+      ...(row
         ? []
         : [h(
             'p',
             { class: 'adm-help adm-make-from-link', 'data-make-from-entry': '' },
             h('a', { class: 'adm-btn', href: makeFromHref(fromParam), 'data-make-from-link': '' }, MF_TEXT.writeLink),
-            h('span', {}, MF_TEXT.writeLinkHelp),
+            h('span', {}, aiOff ? AI_OFF_TEXT.link : MF_TEXT.writeLinkHelp),
           )]),
       ...groups,
       h('p', { class: 'adm-help adm-tpl-direct' }, '틀 없이 쓰려면 ', h('a', { class: 'adm-btn', href: `${LIST_HREF[fromType]}#new`, 'data-direct': '' }, '직접 쓰기')),
@@ -2293,14 +2449,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (handoffNote) form.append(h('p', { class: 'adm-return-box', role: 'note', 'data-write-handoff-note': '' }, handoffNote));
     if (handoffHeld()) form.append(handoffKeepLine());
     // 자료로 만들기 고리(B2 · B3): 틀 고르기를 건너뛰는 AI 틀(입시정보 · ?template= 로 연 수업 살펴보기 · 학습노트 · 이모저모)에도 새 글이면 맨 위에
-    const mfKind = row || aiOff || handoff ? null : isMisc(state.template) ? 'center_misc' : state.template === 'class_look' || state.template === 'study_note' || state.template === 'admission_info' ? state.template : null;
+    const mfKind = row || handoff ? null : isMisc(state.template) ? 'center_misc' : state.template === 'class_look' || state.template === 'study_note' || state.template === 'admission_info' ? state.template : null;
     if (mfKind)
       form.append(
         h(
           'p',
           { class: 'adm-help adm-make-from-link', 'data-make-from-entry': mfKind },
           h('a', { class: 'adm-btn', href: makeFromHref(isAdm() ? 'admission' : 'story', mfKind), 'data-make-from-link': '' }, MF_TEXT.writeLink),
-          h('span', {}, isAdm() ? MF_TEXT.writeLinkAdmission : MF_TEXT.writeLinkLook),
+          h('span', {}, aiOff ? AI_OFF_TEXT.link : isAdm() ? MF_TEXT.writeLinkAdmission : MF_TEXT.writeLinkLook),
         ),
       );
     if (docReadOn()) form.append(docReadBox());
@@ -2504,7 +2660,19 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // 학급개설안내는 본문 · 사진을 [더 넣기]로 접는다(W-C A5). 그 밖의 틀은 지금 자리 그대로.
     // 입시정보도 접는다 — 본문은 AI 가 쓰고 미리보기에서 고친다(처음 화면에는 필수 두 칸 + 메모만, 1-C)
     const classMore = def.data === 'class_open' || isAdm();
-    if (!classMore) form.append(bodyBox.el);
+    const carry = carryBox(
+      () => bodyArea.value,
+      (v) => {
+        bodyArea.value = state.body = v;
+        changed();
+        bodyArea.focus();
+      },
+    );
+    form.addEventListener('input', carry.paint);
+    // 본문을 [더 넣기]로 접는 틀에서는 접기 밖(늘 보이는 자리)에
+    const back = hiddenBox();
+    if (back) form.append(back);
+    if (!classMore) form.append(carry.el, bodyBox.el);
 
     // 사진(여러 장 · 대표 · 본문에 넣기) — 글쓰기 화면과 같은 조각. 센터 이야기 글(수업 살펴보기 · 학습노트 등)은 장마다 가리기 화면을 거쳐 올린다(masked).
     photos = photoManager({
@@ -2526,6 +2694,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       // 공책 안내 한 줄(가리기 창)은 학습노트 · 우수일기 글에서만(../template-gate.ts notebookPost)
       notebook: () => notebookPost({ type: typeOf(), template: dbTemplate(state.template), category: state.category }),
       // 그림 갈래 물음(가리기 창 맨 위): 글자 중심 그림은 사진으로 넣지 않고 글로(원장님 요구 2026-12-22)
+      onUnused: photosUnused,
       onTextImage: (file) => {
         textPics.push(file);
         drawTextPics();
@@ -2583,7 +2752,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     drawTextPics();
     const hasPhotos = state.images.length > 0 || Boolean(state.cover) || pics !== null;
     if (classMore) {
-      form.append(moreFold(isAdm() ? 'admission_body' : 'class_open', '본문 · 사진', Boolean(state.body.trim()) || hasPhotos || aiOff, [bodyBox.el, photos?.el ?? null]));
+      form.append(moreFold(isAdm() ? 'admission_body' : 'class_open', '본문 · 사진', Boolean(state.body.trim()) || hasPhotos || aiOff || !carry.el.hidden, [carry.el, bodyBox.el, photos?.el ?? null]));
     } else if (evFields) {
       // 설명회 · 간담회: 끝 시각 · 신청 마감 · 다루는 내용 · 사진은 [더 넣기](값이 있거나 노란 칸 · 다른 값이 있으면 펼침). 정원은 접기 밖(B-5)
       const markOpen = (['end'] as const).some((k) => {
@@ -3152,6 +3321,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       undo: photoUndo,
       body: { get: () => introArea.value, set: (v) => void (introArea.value = state.body = v) },
       notebook: () => false,
+      onUnused: photosUnused,
       onTextImage: (file) => {
         textPics.push(file);
         drawTextPics();
@@ -3245,6 +3415,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     });
     if (handoffNote) form.append(h('p', { class: 'adm-return-box', role: 'note', 'data-write-handoff-note': '' }, handoffNote));
     if (handoffHeld()) form.append(handoffKeepLine());
+    const back = hiddenBox();
+    if (back) form.append(back);
     form.append(nl.el);
     // AI 소식 문장 · 머리말 · 사진 칸(원장님 요구 2026-12-22). AI 가 꺼져 있으면 AI 칸 없이 직접 쓴다
     const intro = nlIntroBox();
@@ -3274,7 +3446,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   // ── 2½. 만들기(AI, 계획서 1-B · 1-F). 메모 → [AI 로 글 만들기] → 결과(통과 · 걸림 · 실패) → [이 글 쓰기]로 미리보기.
   /** AI 꺼짐 안내 상자(관리자 점검 1218 F1) */
   const aiOffBox = (text: string): HTMLElement =>
-    h('div', { class: 'adm-return-box', role: 'note', 'data-ai-off': '' }, h('p', { class: 'adm-return-box__t' }, AI_OFF_TEXT.title), h('p', {}, text));
+    h('div', { class: 'adm-return-box', role: 'note', 'data-ai-off': '' }, h('p', { class: 'adm-return-box__t' }, AI_OFF_TEXT.title), h('p', {}, text), isOwner ? null : h('p', {}, AI_OFF_TEXT.when));
 
   /** AI 꺼짐의 만들기 걸음: 메모 · 남은 횟수 · AI 단추 없이 안내와 [직접 쓰기](주요 정보 본문 칸)만. [다음]은 미리보기 */
   function drawAiOff(): void {
@@ -3817,13 +3989,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       busyNote.hidden = false;
     }
     root.querySelectorAll<HTMLButtonElement>('[data-look-use], [data-look-skipall]').forEach((b) => (b.disabled = true));
+    showNoWait();
     const result = await callLook(ctx.supabase, request);
     ai.busy = false;
-    setBusy(false);
+    // 기다리지 않고 직접 쓰는 중이면 그 화면의 잠금(저장 중 등)을 건드리지 않는다
+    if (step === 'make') setBusy(false);
     if (result.kind === 'confirm') {
       ai.asks = [...ai.asks, ...result.asks.filter((x) => !ai.asks.some((y) => y.key === x.key))];
       look.serverAsks = [...look.serverAsks, ...result.asks.filter((x) => !look.serverAsks.some((y) => y.key === x.key))];
-      if (step !== 'make') return;
+      if (step !== 'make') return arrivedElsewhere();
       draw();
       toast(AI_TEXT.askServer);
       return focusAsk(root, 'input', null);
@@ -3869,7 +4043,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         look.again = '';
       }
     }
-    if (step !== 'make') return;
+    if (step !== 'make') return arrivedElsewhere();
     draw();
     root.querySelector<HTMLElement>(look.questions && !look.result ? '[data-look-ask-title]' : '[data-ai-result-title]')?.focus();
   }
@@ -4036,6 +4210,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     setBusy(true);
     const busyNote = root.querySelector<HTMLElement>('[data-ai-busy]');
     if (busyNote) busyNote.hidden = false;
+    showNoWait();
     const sent = { request, names, allowTerms };
     // 부르기 전에 최근 기록을 먼저 본다(읽기만 — 계획서 Kq7Vm2Rx9Tn4Wb8 4-1 ②): 앞선 요청을 서버가 아직 만드는 중이면 부르지 않고 기다리게,
     // 이 화면이 받지 못한 같은 요청의 글이 있으면 부르지 않고 그 글을 쓴다. 걸림 · 실패로 끝난 줄은 횟수만 맞추고 그대로 부른다
@@ -4064,8 +4239,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (result.kind === 'confirm') {
       // 서버가 더 찾은 의심: 물음에 더하고 멈춘다(AI 를 부르지 않았고 횟수도 쓰지 않음)
       ai.asks = [...ai.asks, ...result.asks.filter((x) => !ai.asks.some((y) => y.key === x.key))];
+      if (step !== 'make') return arrivedElsewhere();
       setBusy(false);
-      if (step !== 'make') return;
       draw();
       toast(AI_TEXT.askServer);
       return focusAsk(root, 'input', null);
@@ -4081,8 +4256,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ai.left = result.tries_left;
     }
     ai.result = result;
+    if (step !== 'make') return arrivedElsewhere();
     setBusy(false);
-    if (step !== 'make') return;
     draw();
     root.querySelector<HTMLElement>('[data-ai-result-title]')?.focus();
   }
@@ -4132,8 +4307,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 되찾기로 끝낼 때: 잠금을 풀고 다시 그린 뒤 초점(되찾은 글 → 결과 제목, 기다림 → [결과 불러오기]) */
   function endRecover(kind: 'passed' | 'started' | 'other' | 'none'): void {
     ai.busy = false;
+    if (step !== 'make') return arrivedElsewhere();
     setBusy(false);
-    if (step !== 'make') return;
     draw();
     const target = kind === 'started' ? '[data-action="ai-recover"]' : '[data-ai-result-title]';
     root.querySelector<HTMLElement>(target)?.focus();
@@ -4485,6 +4660,21 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     textPicSlot.replaceChildren(...(done ? [done] : []), box);
   }
 
+  /** 사진 후보 상자를 다시 그린다(후보가 없으면 자리만 남긴다 — 되돌아오는 후보를 그 자리에) */
+  function drawDocPics(): void {
+    root.querySelector('[data-doc-pics], [data-doc-pics-slot]')?.replaceWith(docPhotoBox() ?? h('div', { hidden: true, 'data-doc-pics-slot': '' }));
+  }
+  /** 가리기를 마치지 않은 사진: 후보에서 온 것은 후보로 되돌리고 알린다(말없이 사라지지 않게 — PR 380 채점) */
+  function photosUnused(files: readonly File[]): void {
+    const back = files.flatMap((f) => sentPics.get(f) ?? []);
+    if (!back.length) return;
+    for (const p of back) sentPics.delete(p.file);
+    docPics = [...docPics, ...back];
+    drawDocPics();
+    const note = root.querySelector<HTMLElement>('[data-doc-pics-note]');
+    if (note) note.textContent = DOC_PHOTO_TEXT.back(back.length);
+  }
+
   function docPhotoBox(): HTMLElement | null {
     if (!docPics.length) return null;
     const t = DOC_PHOTO_TEXT;
@@ -4566,11 +4756,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       docPics = docPics.filter((p) => !p.on);
       for (const p of picked) if (p.url) URL.revokeObjectURL(p.url);
       // AI 가 갈래를 알려 준 그림은 가리기 창에서 다시 묻지 않는다(모르는 그림만 "글로 옮기겠습니까, 사진으로 넣겠습니까?")
+      for (const p of picked) sentPics.set(p.file, { ...p, url: null });
       photos.addFiles(picked.map((p) => p.file), { mask: true, kindKnown: picked.map((p) => p.kind !== null) });
-      const next = docPhotoBox();
-      const box = root.querySelector('[data-doc-pics]');
-      if (next) box?.replaceWith(next);
-      else box?.remove();
+      drawDocPics();
     });
     sync();
     box.append(title, empty, help, list, ...(textFold ? [textFold] : []), h('p', { class: 'adm-form__actions' }, use), note);
@@ -4913,6 +5101,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const fields = [...postCheckFields({ ...current(), template_data: tdata() }), ...evFields];
     // AI 칸 이름 물음에서 "이름이 아닙니다"로 답한 낱말은 이 글에서 다시 묻지 않는다(같은 답으로 기록)
     for (const w of ai.answers.notNames) names.set(w, true);
+    names.confirm(ai.answers.names);
     // 본문 "## [참고]" 소제목은 [참고] 상자로 그리는 글(수업 살펴보기)에서만 대괄호 확인에서 뺀다
     const hits = [...publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase), allowConceptHeading: conceptPost(current()) }), ...(await nameHits(fields, names, row?.id))];
     // 일정 날짜가 이미 지났으면 한 번 묻는다(연도를 잘못 고른 채 공개하는 실수). 공개 중인 일정의 날짜를 그대로 두면 묻지 않는다
@@ -5336,6 +5525,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     setBusy(true);
     const saved = await save('draft');
     if (!saved) return;
+    // 이름으로 정해진 낱말의 값 · "이름이 아닙니다" 답: 다시 열어도 막고 다시 묻지 않게
+    const nameErr = names.dirty() ? await names.save(row?.id) : null;
     const srcErr = await writeSources();
     const lostMsg = eventTargetLostWarning;
     eventTargetLostWarning = '';
@@ -5348,6 +5539,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       draw();
     }
     if (srcErr) fail(AI_TEXT.sourcesFailed(srcErr));
+    else if (nameErr) fail(NAME_TEXT.saveFailed(nameErr));
   }
 
   async function save(action: 'draft' | 'request' | 'publish' | 'fix-publish'): Promise<Row | null> {

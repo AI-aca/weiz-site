@@ -255,7 +255,7 @@ test('응답 읽기: 성공 · 불합격(문장만 걸림) · 확인 필요 · �
   assert.deepEqual(readExtractResponse({ ok: false, reason: 'limit_ours', code: 'ai_limit_total', message: 'x' }), {
     kind: 'failed',
     reason: 'limit_ours',
-    message: '오늘 자료 읽기 횟수를 다 썼습니다. 내일 다시 하거나 [직접 쓰기]로 넣어 주세요.',
+    message: '오늘 자료 읽기 횟수를 다 썼습니다. 밤 12시가 지나면 다시 쓸 수 있습니다. 지금 쓰려면 [직접 쓰기]를 누르세요.',
   });
   const input = readExtractResponse({ ok: false, reason: 'input', code: 'memo_too_long', message: '메모는 1,000자까지입니다.' });
   assert.equal(input.kind === 'failed' && input.message, '메모는 1,000자까지입니다.', '요청 값 오류는 서버 문구 그대로');

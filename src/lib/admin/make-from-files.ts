@@ -7,10 +7,11 @@
  *   - 차례는 사람이 [위로] · [아래로]로 바꾼다(끌어 옮기기 없음 — 키보드 · 화면 읽기 도구로 다 됨). 차례 그대로 AI 에 간다.
  * 화면 · DOM · 서버에 기대지 않는 순수 함수.
  */
-import { answerOf, maskMemo, setAnswer, type NameAnswers } from './ai-write.ts';
+import { answerOf, askKey, listAsk, maskMemo, setAnswer, type AskItem, type NameAnswers } from './ai-write.ts';
 import { labelWords } from './label-words.ts';
 import { MF_LIMITS, MF_TEXT, type DocFormat, type HangulFormat, type ServerLevel } from './make-from-read.ts';
 import { DOC_READ } from './doc-images.ts';
+import { LIST_WHY, hasName, hideNames, listNames } from './name-list.ts';
 
 export type MfFileKind = 'docx' | 'hwp' | 'txt' | 'sheet' | 'pdf' | 'image';
 
@@ -119,13 +120,20 @@ export const filesOf = (items: readonly MfItem[]): MfItem[] => items.filter((x) 
 
 /**
  * 보낼 글자 자료 가리기 + 물을 이름. 자료의 칸 이름("장소:" · "정원 | 20명")은 묻지 않고 "이름이 아닙니다"로 답해 둔다(label-words.ts).
+ * 이름이 늘어선 자리의 낱말(참가자 줄 · 이름 열 — ./name-list.ts)도 묻는다. more: 문서 표에서 뺀 열의 이름 — 표 밖의 글에 또 있으면 묻는다.
+ * plain: 사람이 이름 열이 아니라고 한 열의 낱말 — 묻지 않는다.
  * labels: 앞서 이렇게 답해 둔 낱말 — 자료를 고쳤을 수 있으므로 먼저 거두고 다시 본다(사람이 한 답은 그대로).
  */
-export function maskSource(raw: string, max: number, before: NameAnswers, labels: readonly string[]) {
+export function maskSource(raw: string, max: number, before: NameAnswers, labels: readonly string[], more: readonly string[] = [], plain: readonly string[] = []) {
   let answers = before;
   for (const w of labels) answers = setAnswer(answers, w, null);
-  const now = labelWords(raw).filter((w) => answerOf(answers, w) === null);
+  const now = [...labelWords(raw), ...plain.map(askKey)].filter((w, i, all) => all.indexOf(w) === i && answerOf(answers, w) === null);
   for (const w of now) answers = setAnswer(answers, w, 'no');
   const m = maskMemo(raw, max, answers, 'memo');
-  return { text: m.text, masked: m.masked, asks: m.asks.filter((x) => !now.includes(x.key)), answers, labels: now };
+  const shown = maskMemo(raw, max).text;
+  const listed = [...listNames(raw), ...more.filter((w) => hasName(raw, w))].map((w) => listAsk(shown, w, 'memo', LIST_WHY)).filter((x): x is AskItem => x !== null);
+  const asks = [...m.asks, ...listed].filter((x, i, all) => !now.includes(x.key) && all.findIndex((y) => y.key === x.key) === i);
+  // "이름입니다"로 답한 낱말은 다른 글자에 붙여 쓴 자리("금상이하은")까지 가려서 보낸다
+  const rest = hideNames(m.text, answers.names, () => '[이름]');
+  return { text: rest.text, masked: m.masked + rest.masked, asks, answers, labels: now };
 }
