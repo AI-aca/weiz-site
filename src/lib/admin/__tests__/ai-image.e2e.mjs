@@ -276,7 +276,7 @@ test('360px 원장님: 새 글 만들기 → [쓰지 않기] 업로드 0건 · [
   await page.goto(`${base}/admin/write/?from=notice`);
   await page.locator('[data-template="general_notice"]').click();
   await page.locator('[data-write-step="info"]').waitFor();
-  await page.getByLabel('제목').fill('[가짜] 과학 실험 안내');
+  await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 과학 실험 안내');
   await page.locator('[data-ai-image-panel]').waitFor();
   assert.equal(await triesLeft(page), '3', '저장 전 글은 화면이 센다');
   await btn(page, 'make').click();
@@ -287,7 +287,7 @@ test('360px 원장님: 새 글 만들기 → [쓰지 않기] 업로드 0건 · [
   await result(page, 'cancelled');
   assert.equal(await page.locator('[data-ai-image-status]').textContent(), '만든 그림을 쓰지 않았습니다.');
 
-  await page.getByLabel('제목').fill('[가짜:글자] 안내');
+  await page.getByLabel(/제목(?! 얹지)/).fill('[가짜:글자] 안내');
   await btn(page, 'make').click();
   await result(page, 'rejected');
   assert.match(await page.locator('[data-ai-image-status]').textContent(), /자동 검사에서 글자가 보여 이 그림은 쓰지 않았습니다\. \[AI 대표 이미지 만들기\]를 다시 누르세요\./);

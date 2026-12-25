@@ -20,7 +20,7 @@ import { builtPhotoOrder, builtPostEvent } from '../../lib/posts-build';
 import { ENDED_TAG, eventState } from '../../lib/post-event';
 import { imageSet, postDefaultImage } from '../../lib/images';
 import { admissionTable } from '../../lib/card-table';
-import { coverSrcset, withBodySrcset } from '../../lib/cover-copies';
+import { builtBodySrcset, coverSrcset, withBodySrcset } from '../../lib/cover-copies';
 import CopyLink from './CopyLink.astro';
 import PostModal from './PostModal.astro';
 import './event-box.css';
@@ -68,12 +68,17 @@ const fallback = imageSet(postDefaultImage(post ?? { type: scope.type, category:
 const noFallback = scope.type === 'story' || (post?.type === 'admission' && admissionTable(post) !== null);
 const showFallback = Boolean(post) && !post?.cover_url && !noFallback;
 // 설명회 안내 글은 1024px 부터 그림을 일정 상자 옆에 작게 둔다(아래 .post:has(.post-ev))
-const COVER_SIZES = event ? '(min-width: 1024px) 360px, 100vw' : '(min-width: 1024px) 960px, 100vw';
+const COVER_SIZES = event ? '(min-width: 1024px) 360px, (min-width: 768px) 100vw, calc(100vw - 40px)' : '(min-width: 1024px) 960px, (min-width: 768px) 100vw, calc(100vw - 40px)';
 // 대표 이미지의 작은 판(빌드 때, src/lib/cover-copies.ts) — src 는 원본 그대로
 const coverSet = await coverSrcset(post?.cover_url);
-// 대표 이미지가 본문 · 본문 아래 사진에도 있으면(같은 원본) 그 그림도 작은 판에서 고른다 — 원본을 따로 받지 않게(PR 324 채점 D2, 글 21)
-const bodyHtml = coverSet && post?.cover_url ? withBodySrcset(html.body, post.cover_url, coverSet) : html.body;
-const galleryHtml = coverSet && post?.cover_url ? withBodySrcset(html.gallery, post.cover_url, coverSet) : html.gallery;
+// 본문 · 본문 아래 사진마다 칸 폭에 맞는 작은 판(빌드 때, bodySrcset). 시간 상한을 넘겨 붙이지 못한 글에서도 대표 이미지와 같은 사진은 이미 만든 판을 쓴다
+// — 원본을 따로 받지 않게(PR 324 채점 D2, 글 21)
+const withCopies = async (part: string) => {
+  const out = await builtBodySrcset(part);
+  return coverSet && post?.cover_url ? withBodySrcset(out, post.cover_url, coverSet) : out;
+};
+const bodyHtml = await withCopies(html.body);
+const galleryHtml = await withCopies(html.gallery);
 ---
 
 <article

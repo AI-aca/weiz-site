@@ -8,6 +8,8 @@
  *
  * 이 파일(첫 화면 JS — 통합 메인은 예산 25KB gzip 에 가까워 누를 때 꼭 지금 해야 하는 일만 둔다):
  * - 같은 쪽 #구역 링크를 누르면 브라우저 기본 이동 직전에 미룬 칸을 모두 그리게 한다(style.contentVisibility = 'visible').
+ *   처음 한 번은 눌린 모습을 먼저 그린 다음(다음 그림 뒤) 칸을 그리고 이동한다(메뉴 닫기 등 다른 처리는 누른 바로 그때) — 칸 그리기가 느린 휴대폰에서
+ *   0.4 ~ 0.6초라 그동안 누름에 답이 없었다(휴대폰 속도 점검 2026-12-25: 통합 메인 [예약하기] 624ms). 그 뒤로는 그릴 것이 없어 바로 이동한다.
  *   그러면 기본 이동이 실제 높이로 자리를 잡는다. 주소 해시 · 기록(뒤로 가기) · 초점 시작점은 브라우저 기본 그대로다.
  * - 나머지(누른 뒤 늦은 높이 변화 따라가기, 해시 주소로 새로 들어옴, 새로 고침 · 뒤로/앞으로 돌아왔을 때 보던 구역 되살리기)는
  *   section-jump-follow.ts — 첫 화면 뒤(load)에 받아 붙인다(누른 뒤에 받으면 받기가 늦어 따라가기가 늦게 · 안 붙던 때가 있었다, 채점 #158 D1).
@@ -20,11 +22,27 @@ import { afterLoadAndPaint } from './after-paint';
 export function initSectionJump(deferred: string): void {
   // load 와 첫 그리기 둘 다 지난 뒤에 받는다(after-paint.ts — 첫 그리기 앞에 끼면 Lighthouse 가 FCP 에 셈한다, PR 324 채점 D3)
   afterLoadAndPaint(() => void import('./section-jump-follow').then((m) => m.init(deferred)));
-  // # 이 든 링크를 누르면 기본 이동보다 먼저 그린다. 다른 쪽 #링크 · 보조 키(새 탭)여도 그리기만 하므로(이 쪽 자리는 그대로) 가리지 않는다
-  // — 첫 화면 JS 를 줄이려고 여기서는 거르지 않는다. 받은 조각(init)이 같은 누름에서 이 쪽 #구역 링크만 골라 따라가기를 붙인다
-  document.addEventListener('click', (e) => {
-    if ((e.target as Element).closest('[href*="#"]')) {
-      for (const el of document.querySelectorAll<HTMLElement>(deferred)) el.style.contentVisibility = 'visible';
-    }
+  // 이 쪽 #구역 링크의 첫 누름만 미룬다(보조 키 · 새 탭 · 다른 쪽 링크는 그대로). window 에서 받으므로 메뉴 닫기 · 창 열기 등 다른 듣기는
+  // 이미 끝났고, 그중 하나가 막은(preventDefault) 누름은 건드리지 않는다. 이동은 같은 주소의 임시 링크를 눌러 한다 — 다른 듣기가 같은
+  // 링크의 누름을 두 번 받지 않고, 해시 · 기록 · 초점 시작점은 브라우저 기본 그대로다. 따라가기(init)도 이 두 번째 누름에 붙는다
+  let state = 0; // 0 아직 · 1 그리는 중 · 2 다 그림
+  addEventListener('click', (e) => {
+    const a = (e.target as Element).closest<HTMLAnchorElement>('a[href*="#"]');
+    if (state > 1 || !a || e.defaultPrevented || a.href.split('#')[0] !== location.href.split('#')[0] || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (state) return;
+    state = 1;
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        for (const el of document.querySelectorAll<HTMLElement>(deferred)) el.style.contentVisibility = 'visible';
+        state = 2;
+        const go = document.createElement('a');
+        go.hidden = true;
+        go.href = a.href;
+        document.body.append(go);
+        go.click();
+        go.remove();
+      }),
+    );
   });
 }

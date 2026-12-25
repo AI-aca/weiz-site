@@ -319,7 +319,7 @@ export async function admissionWriteScenarios({ scenario, newPage, ref, base }) 
     const direct = page.getByRole('link', { name: '직접 쓰기' });
     assert.equal(await direct.getAttribute('href'), '#new');
     await direct.click();
-    await page.getByLabel('제목').first().waitFor();
+    await page.getByLabel(/제목(?! 얹지)/).first().waitFor();
     assert.ok(page.url().endsWith('/admin/admission/#new'), page.url());
     assert.equal(await page.locator('[data-adm-fields]').count(), 0);
     await checkScreen(page, '입시정보 직접 쓰기 360', 360);

@@ -615,6 +615,7 @@ export const FACTS_POSTS = [
  * 통합 입시정보 틀(admission_info, 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-D · 1-J (3) 경계 벌): 가짜 글 311~316.
  * 311 최소(분류 · 주제만, V1) · 312 값 1개씩(V2) · 313 최대(학교 10 · 일정 10줄 · 요점 6 · 출처 링크 · 소제목 단락 5개, V3) ·
  * 314 긴 낱말 · 특수 표기 · 공개 연도와 다른 일정 연도 · 출처 이름만(V7) · 315 틀린 자료(출처 주소 javascript: — 본문만) ·
+ * 316 은 "사진 위에 제목 얹지 않기"를 켠 글(src/lib/cover-plain.ts — 빌드한 카드 시험).
  * 316 본문 아래 사진(예약 상자는 사진 뒤 글 끝 칸). 발행일은 301 · 302 보다 앞이라 목록 · 통합 메인에서 그 뒤에 온다.
  * 학교 · 날짜 · 전형 이름은 모두 지어낸 시험용 값이다([가짜]).
  */
@@ -688,7 +689,7 @@ export const ADMISSION_POSTS = [
     316,
     '일반',
     '[가짜] 입시정보 사진 있음',
-    { topic: '[가짜] 사진 있는 글', schedules: [admSched('[가짜] 설명회', '2026-12-05', { time: '10:00' })] },
+    { topic: '[가짜] 사진 있는 글', schedules: [admSched('[가짜] 설명회', '2026-12-05', { time: '10:00' })], cover_plain: true },
     { body: admBody(1), images: [{ url: `${GRAY}?a1`, alt: '[가짜] 학원과 사람이 보이지 않는 안내 사진', width: 1200, height: 800 }], published_at: at(4) },
   ),
 ];
@@ -719,7 +720,8 @@ export const ROSTER_POSTS = process.env.FAKE_ROSTER === '1' ? await rosterPosts(
  *       본문에 넣지 않은 10~12번은 본문 아래 묶음(3장)
  * 발행일은 다른 송도 센터 이야기보다 앞(센터 메인 최근 글 칸에 끼지 않게).
  */
-const BUNDLE_DIR = '/fake/media/songdo/posts/2026/';
+// 운영 저장소 꼴 주소(아래 STORAGE_COVER_PATH 와 같은 까닭) — 빌드가 본문 사진의 작은 판(/_covers/)을 만든다
+const BUNDLE_DIR = '/storage/v1/object/public/media/fake/songdo/posts/2026/';
 const BUNDLE_ART = [
   'post-class', 'post-analysis', 'post-notice', 'notice-class-a', 'notice-class-b', 'notice-newsletter-a',
   'notice-event-a', 'notice-event-b', 'notice-general-a', 'notice-general-b', 'notice-newsletter-b', 'notice-briefing-a',

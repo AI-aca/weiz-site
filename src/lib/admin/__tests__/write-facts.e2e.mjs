@@ -180,7 +180,7 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
           for (const key of Object.keys(f.full).filter((k) => LIST_KEYS.has(k))) assert.deepEqual(await lines(page, key), ['']);
           await shot(page, `${pre}-2-info-${width}.png`);
 
-          await t.fill(page.getByLabel('제목'), `[가짜] ${f.label} ${way === 'min' ? '짧은' : '모두 넣은'} 시험 글`);
+          await t.fill(page.getByLabel(/제목(?! 얹지)/), `[가짜] ${f.label} ${way === 'min' ? '짧은' : '모두 넣은'} 시험 글`);
           await t.fill(page.locator('[data-write-step] [data-field="body"]'), `가짜 시험 본문입니다. ${f.label}`);
 
           if (f.need) {
@@ -450,7 +450,7 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
     await page.goto(`${base}/admin/write/?from=story`);
     await page.locator('[data-template="class_look"]').click();
-    await page.getByLabel('제목').fill('[가짜] 임시저장 시험');
+    await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 임시저장 시험');
     await page.locator('[data-fact="activities"] [data-fact-line="1"]').fill('[가짜] 한 일만 넣음');
     await page.getByRole('button', { name: '임시저장' }).click();
     await page.locator('[data-fact-error="lesson"]').waitFor({ state: 'visible' });
@@ -468,7 +468,7 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
     const log2 = await mock(p2, ref, { admin: MANAGER, tables: { posts: [] } });
     await p2.goto(`${base}/admin/write/?from=notice`);
     await p2.locator('[data-template="general_notice"]').click();
-    await p2.getByLabel('제목').fill('[가짜] 제목만 넣은 공지');
+    await p2.getByLabel(/제목(?! 얹지)/).fill('[가짜] 제목만 넣은 공지');
     await p2.getByRole('button', { name: '임시저장' }).click();
     await p2.getByText('임시저장했습니다', { exact: false }).first().waitFor();
     assert.equal(log2.find((l) => l.method === 'POST' && l.table === 'posts').body.template_data, null);

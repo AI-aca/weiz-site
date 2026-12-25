@@ -22,6 +22,11 @@
   container-type: inline-size;
 }
 
+/* "사진 위에 제목 얹지 않기"를 켠 글(card-over.ts plain): 덮개 없이 종류 알약만 */
+.pcard .pcard__over[data-plain] {
+  background: none;
+}
+
 .pcard .pcard__over-kind {
   place-self: start;
   margin: 5px 12px 2px;

@@ -12,8 +12,8 @@ interface Props {
   home?: boolean;
 }
 
-// 사진 위에 제목을 얹지 않는 카드(센터 이야기 · 표 미리보기 입시정보 — PostCard.astro 와 같은 규칙)는 뺀다
-const titles = Astro.props.posts.filter((p) => p.type !== 'story' && (p.cover_url || !admissionTable(p))).map((p) => p.title);
+// 사진 위에 제목을 얹지 않는 카드(센터 이야기 · 표 미리보기 입시정보 · 얹지 않기를 켠 글 — PostCard.astro 와 같은 규칙)는 뺀다
+const titles = Astro.props.posts.filter((p) => p.type !== 'story' && !p.cover_plain && (p.cover_url || !admissionTable(p))).map((p) => p.title);
 const css = fontFaceCss(TITLE_FAMILY, 700, await overFont(titles, (cps) => subsetDataUrl('Pretendard-Bold.woff2', cps), Astro.props.home ? HOME_PACKS : undefined));
 // 값은 빌드가 만든 글꼴 이름 · base64 뿐이라 그대로 넣는다(PostFonts.astro 와 같은 까닭)
 const tag = css ? `<style>${css}</style>` : '';

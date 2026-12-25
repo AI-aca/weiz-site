@@ -54,7 +54,12 @@ export function eventThumbs(list: readonly Pick<PostEvent, 'kind'>[]): EventThum
 
 const thumbKind = (kind: EventKind): 'briefing' | 'event' => (kind === 'other' ? 'event' : 'briefing');
 
-/** 작은 사진 파일(npm run images 가 만든 480 폭 — 카드의 72 · 112px 칸에 2배 화면까지 충분) */
-export function eventThumbFiles(name: EventThumbName): { avif: string; webp: string } {
-  return { avif: `/img/${name}-480.avif`, webp: `/img/${name}-480.webp` };
+/**
+ * 작은 사진 파일(npm run images 가 만든 240 · 480 폭). 3:2 사진을 정사각 칸(72px, 1024 부터 112px)에 채우므로 그려지는 폭은 108 · 168px —
+ * 2배 휴대폰은 240, 3배 휴대폰과 2배 PC 는 480 을 고른다(휴대폰 속도 점검 2026-12-25: 480 하나면 2배 휴대폰에서 2.2배 큰 그림).
+ */
+export function eventThumbFiles(name: EventThumbName): { avif: string; webpSet: string; webp: string } {
+  const set = (ext: string) => `/img/${name}-240.${ext} 240w, /img/${name}-480.${ext} 480w`;
+  return { avif: set('avif'), webpSet: set('webp'), webp: `/img/${name}-480.webp` };
 }
+export const EVENT_THUMB_SIZES = '(min-width: 1024px) 168px, 108px';

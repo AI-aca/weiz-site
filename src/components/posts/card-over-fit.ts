@@ -62,7 +62,12 @@ export function watchOver(root: ParentNode): void {
     document.fonts.addEventListener('loadingdone', () => {
       for (const ref of boxes) {
         const box = ref.deref();
-        if (box?.isConnected) fit(box);
+        // 그리기를 미룬 카드(content-visibility: auto, PostList)는 재지 않는다 — 재면 강제로 배치되어 화면 밖 카드 글자의 글꼴 조각까지 받는다
+        // (휴대폰 속도 점검 2026-12-25: 입시정보 목록 글꼴 174 → 354KB). 다시 지켜보게 해 두면 화면에 가까워져 그려질 때 잰다
+        if (box?.isConnected && !box.checkVisibility({ contentVisibilityAuto: true })) {
+          seen?.unobserve(box);
+          seen?.observe(box);
+        } else if (box?.isConnected) fit(box);
         else if (!box) boxes.delete(ref);
       }
     });

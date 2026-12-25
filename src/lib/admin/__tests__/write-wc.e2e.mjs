@@ -204,13 +204,13 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       await row1(page).locator('[data-class-drop]').click();
       assert.equal(await page.locator('[data-class-row]').count(), 1);
       assert.equal(await guessCount(page), 2, '복사본에 노란 칸이 없습니다');
-      await page.getByLabel('제목').fill('[가짜] 메모 채우기 시험');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 메모 채우기 시험');
       await page.getByRole('button', { name: '다음', exact: true }).click();
       assert.match(await errorNow(page), /노란 칸 2곳/);
       assert.equal(await page.locator('[data-write-step="info"]').count(), 1, '노란 칸이 남았는데 다음 걸음으로 갔습니다');
       // 복사본 노란 칸 [맞음]은 복사본만 확인한다(원래 반과 표시를 나눠 가짐)
       for (const k of ['0.start_time', '0.end_time']) await page.locator(`[data-memo-ok="${k}"]`).click();
-      await page.getByLabel('제목').fill('[가짜] 메모 채우기 시험');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 메모 채우기 시험');
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="make"]').waitFor();
     });
@@ -252,7 +252,7 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await guessCount(page), n);
       assert.equal(await page.locator('[data-memo-ok-all]').textContent(), `노란 칸 ${n}곳 모두 맞음`);
       await page.locator('[data-memo-ok-all]').click();
-      await page.getByLabel('제목').fill('[가짜] 모두 맞음 시험');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 모두 맞음 시험');
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="make"]').waitFor();
     });
@@ -292,7 +292,7 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       await checkScreen(page, `W-C 설명회 채운 뒤 ${width}`, width);
       await shotWc(page, `4b-event-filled-${width}.png`);
       // 노란 칸 → 막힘, [맞음] 뒤에는 본문 검사로 넘어간다
-      await page.getByLabel('제목').fill('[가짜] 설명회 메모 시험');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 설명회 메모 시험');
       await page.getByRole('button', { name: '다음', exact: true }).click();
       assert.match(await errorNow(page), /노란 칸 1곳/);
       await page.locator('[data-memo-ok="ev.at"]').click();

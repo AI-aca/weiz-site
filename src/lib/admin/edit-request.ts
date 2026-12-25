@@ -12,6 +12,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { mediaToRemove, type MediaSet } from './review.ts';
 import { toFiles, toImages } from '../posts.ts';
+import { coverPlainOf, withCoverPlain } from '../cover-plain.ts';
 
 export type SaveError = { message?: string; code?: string };
 type AnyRow = Readonly<Record<string, unknown>>;
@@ -311,6 +312,19 @@ const EVENT_LABEL: Record<(typeof EVENT_KEYS)[number], [string, DiffKind]> = {
   body: ['일정 설명', 'long'],
 };
 
+/** 글 칸 하나의 바뀐 곳. 틀 자료에 함께 든 "사진 위에 제목 얹지 않기"(../cover-plain.ts)는 따로 한 줄로 보인다 */
+function postDiff(k: (typeof POST_KEYS)[number], before: unknown, after: unknown): DiffRow[] {
+  if (sameValue(before, after)) return [];
+  const [label, kind] = POST_LABEL[k];
+  if (k !== 'template_data') return [{ key: `post.${k}`, label, kind, before, after }];
+  const out: DiffRow[] = [];
+  const [b, a] = [withCoverPlain(before, false), withCoverPlain(after, false)];
+  if (!sameValue(b, a)) out.push({ key: `post.${k}`, label, kind, before: b, after: a });
+  const [on, next] = [coverPlainOf(before), coverPlainOf(after)];
+  if (on !== next) out.push({ key: 'post.cover_plain', label: '사진 위에 제목 얹지 않기', kind: 'bool', before: on, after: next });
+  return out;
+}
+
 /** 요청에서 바뀐 칸을 "지금 → 바꾼 뒤"로. 지금 값과 같아진 칸(그 사이 총괄이 같은 값으로 고침)은 뺀다 */
 export function diffRows(post: AnyRow, event: AnyRow | null, req: EditRequest): DiffRow[] {
   const out: DiffRow[] = [];
@@ -318,9 +332,7 @@ export function diffRows(post: AnyRow, event: AnyRow | null, req: EditRequest): 
     if (!Object.hasOwn(req.post_values, k)) continue;
     const before = normPostValue(k, post[k]);
     const after = normPostValue(k, req.post_values[k]);
-    if (sameValue(before, after)) continue;
-    const [label, kind] = POST_LABEL[k];
-    out.push({ key: `post.${k}`, label, kind, before, after });
+    out.push(...postDiff(k, before, after));
   }
   if (req.event_values) {
     for (const k of EVENT_KEYS) {
@@ -364,9 +376,7 @@ export function keptDiffRows(server: AnyRow, kept: KeptPost): DiffRow[] {
   for (const k of POST_KEYS) {
     const before = normPostValue(k, server[k]);
     const after = normPostValue(k, mine[k]);
-    if (sameValue(before, after)) continue;
-    const [label, kind] = POST_LABEL[k];
-    out.push({ key: `post.${k}`, label, kind, before, after });
+    out.push(...postDiff(k, before, after));
   }
   if ((server.pinned === true) !== (kept.fields.pinned === true)) out.push({ key: 'post.pinned', label: '맨 위 고정', kind: 'bool', before: server.pinned === true, after: kept.fields.pinned === true });
   return out;
