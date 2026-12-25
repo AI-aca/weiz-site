@@ -367,7 +367,9 @@ test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소
     await page.evaluate(() => document.fonts.ready);
     const cards = await list.locator('.pcard').evaluateAll((els) =>
       els.map((li) => {
-        const t = (s) => { const e = li.querySelector(`[data-slot="${s}"]`); return e && !e.hidden ? e.textContent.replace(/\u00a0/g, ' ').replace(/\u2060/g, '').trim() : null; };
+        // 넘친 글자는 화면에 맞게 줄여 두고 원래 글은 data-full 에 있다(card-over-fit.ts)
+        const full = (e) => e.dataset.full ?? [...e.childNodes].map((n) => (n.nodeType === 3 ? n.data : full(n))).join('');
+        const t = (s) => { const e = li.querySelector(`[data-slot="${s}"]`); return e && !e.hidden ? full(e).replace(/\u00a0/g, ' ').replace(/\u2060/g, '').trim() : null; };
         const over = li.querySelector('.pcard__over');
         const out = { title: t('title'), label: t('category'), kind: t('over-kind'), big: t('over-title'), who: t('over-who'), day: t('over-day'), alt: [...li.querySelectorAll('.pcard__media img')].map((i) => i.alt).join('') };
         if (!over) return out;
@@ -394,7 +396,7 @@ test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소
       assert.equal(c.veil, 'none,none', `${label} ${c.title}: 시안에 없는 덮개를 글자 뒤에 더 얹음`);
       assert.ok(c.shadows.every((s) => s !== 'none'), `${label} ${c.title}: 글자 그림자가 없음`);
       assert.ok(c.inside, `${label} ${c.title}: 사진 칸 밖으로 넘침`);
-      assert.ok(c.lines <= 2 && c.apart >= 2, `${label} ${c.title}: ${c.lines}줄, 종류 표시와 ${c.apart}px`);
+      assert.ok(c.lines <= 2 && c.apart >= 6, `${label} ${c.title}: ${c.lines}줄, 종류 표시와 ${c.apart}px`);
       assert.equal(c.alt, '', `${label}: 사진 alt 가 바뀜`);
     }
     if (path_ !== '/songdo/') {
@@ -474,7 +476,11 @@ test('공지 카드 사진 위 글자: 기본 사진에서 큰 글자 · 작은 
 async function dress(card, { src, width = 0, title = '' }) {
   await card.evaluate(async (li, o) => {
     if (o.width) li.style.width = `${o.width}px`;
-    if (o.title) li.querySelector('.pcard__over-title').textContent = o.title;
+    const big = li.querySelector('.pcard__over-title');
+    if (o.title) {
+      delete big.dataset.full;
+      big.textContent = o.title;
+    }
     const media = li.querySelector('.pcard__media');
     for (const p of media.querySelectorAll('picture')) p.replaceWith(p.querySelector('img'));
     const img = media.querySelector('img');
@@ -535,9 +541,77 @@ test('공지 카드 사진 위 글자: 흰 포스터가 대표 사진이어도 �
   }
   const share = (wide * 300) / now.length;
   if (process.env.SHOW_CONTRAST) console.log('어두운 사진 앞뒤 차이', most.toFixed(1), `${share.toFixed(2)}%`);
-  // 한계 18 · 5%: 글자가 21 → 34px 로 커지고 견주는 그림자가 옅어져(PR 349 때 16 · 1%) 다시 잰 값 16.3 · 3.7% 에 맞춤
-  assert.ok(most <= 18 && share <= 5, `어두운 사진에서 모양이 달라짐: 밝기 차이 ${most.toFixed(1)} · 넓이 ${share.toFixed(2)}%`);
+  // 한계 17 · 4.5%: 글자가 21 → 34px 로 커지고 견주는 그림자가 옅어져(PR 349 때 16 · 1%) 다시 잰 값 16.3 · 3.7% 에 맞춤
+  assert.ok(most <= 17 && share <= 4.5, `어두운 사진에서 모양이 달라짐: 밝기 차이 ${most.toFixed(1)} · 넓이 ${share.toFixed(2)}%`);
   await context.close();
+});
+
+test('공지 카드 사진 위 글자가 넘칠 때: "…"까지 다 보이고 줄마다 가운데, 대상 뒤에 빈틈 없이 날짜 — 폭을 바꾸면 다시 맞춘다', async () => {
+  for (const width of [360, 1280]) {
+    const { page, context } = await open('/songdo/notices/', width, { data: OVER_DATA });
+    await settle(page);
+    const card = page.locator('main [data-list] > .pcard', { hasText: OVER_TITLES[231] }).first();
+    const seen = () =>
+      card.evaluate((li) => {
+        const big = li.querySelector('.pcard__over-title');
+        const box = li.querySelector('.pcard__over').getBoundingClientRect();
+        const lines = [];
+        [...big.textContent].forEach((ch, i) => {
+          const r = document.createRange();
+          r.setStart(big.firstChild, i);
+          r.setEnd(big.firstChild, i + 1);
+          const b = r.getBoundingClientRect();
+          if (!b.width) return;
+          if (!lines.length || b.top - lines.at(-1).top > 8) lines.push({ top: b.top, left: b.left, right: b.right });
+          else if (ch.trim()) lines.at(-1).right = b.right;
+        });
+        const who = document.createRange();
+        who.selectNodeContents(li.querySelector('.pcard__over-who'));
+        const whoText = li.querySelector('.pcard__over-who');
+        return {
+          text: big.textContent,
+          off: lines.map((l) => (l.left + l.right) / 2 - (box.left + box.right) / 2),
+          edge: Math.min(...lines.map((l) => box.right - l.right)),
+          who: whoText.textContent,
+          gap: li.querySelector('.pcard__over-day').getBoundingClientRect().left - who.getBoundingClientRect().right,
+          whoCut: whoText.scrollWidth > whoText.clientWidth,
+        };
+      });
+    const check = (got, label) => {
+      assert.match(got.text, /[^\s,·]…$/, `${label}: 줄인 제목의 끝`);
+      assert.ok(OVER_TITLES[231].startsWith(got.text.slice(0, -1)), `${label}: ${got.text}`);
+      assert.equal(got.off.length, 2, `${label}: 두 줄`);
+      assert.ok(got.off.every((d) => Math.abs(d) <= 2) && got.edge >= 10, `${label}: 줄 가운데에서 ${got.off}px · 오른쪽 여백 ${got.edge}px`);
+      assert.ok(!got.whoCut && Math.abs(got.gap) <= 1, `${label}: 대상 "${got.who}" 뒤 틈 ${got.gap}px`);
+    };
+    const first = await seen();
+    check(first, `${width}`);
+    await card.evaluate((li) => { li.style.width = '300px'; });
+    await page.waitForFunction((old) => [...document.querySelectorAll('main .pcard__over-title')].some((e) => e.dataset.full && e.closest('.pcard').style.width && e.textContent !== old), first.text);
+    check(await seen(), `${width} → 300`);
+    await context.close();
+  }
+});
+
+test('사진 위 제목의 드문 글자 때문에 굵은 글꼴 조각을 더 받지 않는다 — 통합 메인 · 센터 첫 화면 · 공지 목록 · 입시정보 목록', async () => {
+  for (const path_ of ['/', '/songdo/', '/songdo/notices/', '/admission/']) {
+    const got = [];
+    for (const hide of [false, true]) {
+      const { page, context } = await open('about:blank', 360, { data: FAKE_TABLES });
+      const packs = new Set();
+      page.on('request', (r) => { const m = /Pretendard-Bold\.(\w+)\.woff2/.exec(r.url()); if (m) packs.add(m[1]); });
+      if (hide) await page.addInitScript(() => document.addEventListener('readystatechange', () => { const s = document.createElement('style'); s.textContent = '.pcard__over{display:none!important}'; document.documentElement.append(s); }, { once: true }));
+      await page.goto(`${BASE}${path_}`);
+      await page.evaluate(async () => {
+        for (let y = 0; y < document.documentElement.scrollHeight; y += 350) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 40)); }
+      });
+      await idle(page, LISTS_SETTLED);
+      assert.ok((await page.locator('.pcard__over-title').count()) > 0, path_);
+      got.push([...packs].sort());
+      await context.close();
+    }
+    assert.deepEqual(got[0].filter((p) => !got[1].includes(p)), [], `${path_}: 사진 위 제목 때문에 더 받은 조각`);
+  }
 });
 
 test('공지 카드 사진 위 글자의 줄바꿈: 확정 시안(간담회 · 소식지)과 같고, 끝의 한 글자 낱말만 둘째 줄에 떨어지지 않는다 — 360 · 1280', async () => {

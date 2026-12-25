@@ -1,0 +1,20 @@
+---
+/** 사진 위 제목의 드문 글자만 든 작은 글꼴을 카드 줄 바로 앞에 넣는다(까닭과 방법은 over-fonts.ts). 이름 · 모양은 글 화면의 제목 글꼴과 같다 */
+import { TITLE_FAMILY, fontFaceCss } from '../../lib/post-fonts';
+import { subsetDataUrl } from '../../lib/post-fonts-subset.js';
+import { admissionTable } from '../../lib/card-table';
+import type { PostSummary } from '../../lib/posts';
+import { overFont } from './over-fonts';
+
+interface Props {
+  posts: readonly PostSummary[];
+}
+
+// 사진 위에 제목을 얹지 않는 카드(센터 이야기 · 표 미리보기 입시정보 — PostCard.astro 와 같은 규칙)는 뺀다
+const titles = Astro.props.posts.filter((p) => p.type !== 'story' && (p.cover_url || !admissionTable(p))).map((p) => p.title);
+const css = fontFaceCss(TITLE_FAMILY, 700, await overFont(titles, (cps) => subsetDataUrl('Pretendard-Bold.woff2', cps)));
+// 값은 빌드가 만든 글꼴 이름 · base64 뿐이라 그대로 넣는다(PostFonts.astro 와 같은 까닭)
+const tag = css ? `<style>${css}</style>` : '';
+---
+
+{tag && <Fragment set:html={tag} />}
