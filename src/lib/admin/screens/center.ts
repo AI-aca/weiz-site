@@ -9,7 +9,7 @@
 import { ACCESS_TEXT, accessLostText } from '../access';
 import { onScopeLeave, onUnmount, type AdminContext } from '../boot';
 import { centerChanges, centerMerge, tidyPhone } from '../center-save';
-import { errorText, h, loadErrorText, notice, toast, uid } from '../dom';
+import { closeToast, errorText, h, loadErrorText, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 import { SUBJECT } from '../labels';
 import { coordCheck, type CoordName } from '../center-coord';
@@ -241,6 +241,7 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
   const savedNote = h('p', { class: 'adm-help', role: 'status', hidden: true, 'data-center-note': '' });
   save.closest('.adm-form__actions')?.after(savedNote);
   const failWith = (text: string): void => {
+    closeToast();
     save.disabled = false;
     errorBox.textContent = text;
     errorBox.hidden = false;

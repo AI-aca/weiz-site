@@ -291,6 +291,8 @@ export const SCREENS = [
   {
     key: 'center-saved', name: '센터 정보(저장 알림)', path: '/admin/center/', roles: ['manager'], ready: 'form', centers: [CENTER_ROW],
     open: async (page) => {
+      // 바꾼 칸이 없으면 보내지 않으므로(PR 393) 전화 하나를 고친 뒤 저장한다
+      await page.locator('form input[type=tel]').first().fill('032-000-0001');
       await page.getByRole('button', { name: '센터 정보 저장', exact: true }).click();
       await page.locator('.adm-toast').first().waitFor();
     },
@@ -433,6 +435,7 @@ export const SCREENS = [
     key: 'center-server', error: 'server', name: '센터 정보(서버 거절)', path: '/admin/center/', roles: ['manager'], ready: 'form', centers: [CENTER_ROW],
     before: (page) => failWrite(page, 'centers'),
     open: async (page) => {
+      await page.locator('form input[type=tel]').first().fill('032-000-0002');
       await page.getByRole('button', { name: '센터 정보 저장', exact: true }).click();
       await page.locator('.adm-form__error:not([hidden])').waitFor();
     },

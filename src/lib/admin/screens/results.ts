@@ -14,6 +14,7 @@
  * - 표가 없으면(운영 DB 적용 전) "준비 중입니다"(RESULTS_PREPARING)와 이유만 보인다.
  */
 import { hideScope, type AdminContext } from '../boot';
+import { accessLostText } from '../access';
 import { canPickCenter, centerLabel, listedCenters, managesCenter, pickableCenters } from '../my-centers';
 import { euroRo } from '../../josa';
 import { CSV_BUTTON, csvConfirmText, csvDoneText, downloadCsv } from '../csv';
@@ -324,6 +325,11 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     return gate.pass(hits, scope) ? null : `${verdictText(hits, action)} ${hits.map(hitLine).join(' / ')}`;
   }
 
+  /** 고치지 못한 까닭: 0줄이면 겹침인지 권한이 거두어진 것인지 가른다(PR 393 채점 권고 3) */
+  async function whyNot(r: { reason: string; message: string }, centerId: string | null): Promise<string> {
+    return (r.reason === 'conflict' ? await accessLostText(ctx.supabase, centerId) : null) ?? r.message;
+  }
+
   async function setVisible(e: AdminEntry, next: boolean): Promise<void> {
     if (!next && !window.confirm('숨길까요? 방문자 화면과 숫자에서 빠집니다.')) return;
     if (next) {
@@ -332,7 +338,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     }
     const r = await setEntriesVisible(ctx.supabase, [e.id], next);
     if (!r.ok) return toast(r.message, 'error');
-    if (!r.data.length) return toast('바뀐 실적이 없습니다. 다시 열어 확인하세요.', 'error');
+    if (!r.data.length) return toast((await accessLostText(ctx.supabase, e.center_id)) ?? '바뀐 실적이 없습니다. 다시 열어 확인하세요.', 'error');
     toast(next ? '공개했습니다.' : '숨겼습니다. 방문자 화면과 숫자에서 빠집니다.');
     await load();
   }
@@ -607,7 +613,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       if (p) patch.memo = v.memo ?? null;
       if (publish === true) patch.is_visible = true;
       const r = await updateEntry(ctx.supabase, row.id, patch, row.updated_at);
-      if (!r.ok) return fail(r.message);
+      if (!r.ok) return fail(await whyNot(r, row.center_id));
       return done(publish ? '고쳐서 공개했습니다.' : '저장했습니다.');
     }
 
@@ -615,7 +621,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       if (!row || !window.confirm('숨길까요? 방문자 화면과 숫자에서 빠집니다.')) return;
       busy(true);
       const r = await updateEntry(ctx.supabase, row.id, { is_visible: false }, row.updated_at);
-      if (!r.ok) return fail(r.message);
+      if (!r.ok) return fail(await whyNot(r, row.center_id));
       return done('숨겼습니다. 방문자 화면과 숫자에서 빠집니다.');
     }
 
@@ -624,7 +630,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       busy(true);
       const r = await deleteEntry(ctx.supabase, row.id);
       if (!r.ok) return fail(r.message);
-      if (r.data === 0) return fail('지운 실적이 없습니다. 이미 지워졌을 수 있습니다.');
+      if (r.data === 0) return fail((await accessLostText(ctx.supabase, row.center_id)) ?? '지운 실적이 없습니다. 이미 지워졌을 수 있습니다.');
       return done('지웠습니다.');
     }
 

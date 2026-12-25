@@ -986,10 +986,12 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       // 서버가 거절한 글: [메모 저장] 바로 아래(단추 가까이 — 총괄 결정 2026-12-15, 4초 뒤 사라지는 알림 띠 대신)
       const memoError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-memo-error': '' });
       const memoDone = h('p', { class: 'adm-help', role: 'status', hidden: true, 'data-memo-done': '' });
+      /** 적던 글을 저장하기 전에 처음 본 서버 메모 — 겹쳤다고 알린 뒤 창을 닫아도 남겨, 다시 열 때 남이 적은 메모를 또 보여 준다(PR 393 채점 권고 1) */
+      let seen = draft?.base ?? server;
       /** 화면이 아는 서버 메모 */
       const known = (): string => (typeof row[memoColumn] === 'string' ? (row[memoColumn] as string) : '');
       // 적는 동안 이 탭에 남긴다 — 저장하지 않고 창을 닫거나 [고친 내용 저장]으로 창이 새로 열려도 말없이 사라지지 않게(하루 따라가기 1225)
-      const keep = (): boolean => writeKeep(draftKey, area.value.trim() === known().trim() ? null : JSON.stringify({ text: area.value, base: known() } satisfies MemoDraft));
+      const keep = (): boolean => writeKeep(draftKey, area.value.trim() === known().trim() ? null : JSON.stringify({ text: area.value, base: seen } satisfies MemoDraft));
       area.addEventListener('input', () => void keep());
       memoLeft = () => area.value.trim() !== known().trim();
       const failMemo = (text: string): void => {
@@ -1024,6 +1026,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         writeKeep(draftKey, null);
         restored?.remove();
         row[memoColumn] = value;
+        seen = value ?? '';
         memoDone.textContent = '메모를 저장했습니다.';
         memoDone.hidden = false;
       });

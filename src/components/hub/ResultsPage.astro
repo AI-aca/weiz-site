@@ -718,7 +718,8 @@ const data = JSON.stringify({ entries, settings, names, heads: center ? {} : hea
   /* 인쇄: 화면 밖 칸도 모두 그린다. 접힌 나머지 칸도 펼친 꼴, 펴기 단추는 찍지 않는다 */
   @media print {
     /* 어두운 띠 위 흰 글자(구분 제목 · 큰 숫자 · 고른 단추)가 바탕 없이 찍혀 흐린 회색이 되던 것 — 화면 색 그대로 찍는다 */
-    .res {
+    .res,
+    .scope {
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
