@@ -197,7 +197,9 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
       await page.waitForTimeout(300);
       assert.equal(uploads(log).length, before, '가리기를 닫았는데 올림');
       assert.equal(await page.locator('.adm-photo').count(), 1);
-      assert.equal(await page.locator('[data-doc-pics]').count(), 0, '다 넘긴 뒤에도 후보 상자');
+      // 닫은 사진은 말없이 사라지지 않고 후보로 돌아온다(PR 380 채점)
+      assert.equal(await page.locator('[data-doc-pics]').getAttribute('data-doc-pics'), '1', '가리기를 닫은 사진이 후보로 돌아오지 않음');
+      assert.match(await page.locator('[data-doc-pics-note]').textContent(), /사진 후보에 되돌려/);
     });
   }
 

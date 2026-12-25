@@ -2580,13 +2580,17 @@ test('360px ① 센터 이모저모를 고르고 [글 만들기에서 센터 이
   const gate = page.locator('[data-mf-gate="center_misc"]');
   assert.equal(await gate.locator('[data-mf-gate-pics]').getAttribute('data-mf-gate-pics'), '1');
   await gate.locator('[data-mf-gate-go]').click();
+  // 이름일 수 있는 낱말("눈송이를"의 눈송)은 [자료 읽기]와 같은 상자로 먼저 묻는다 — "이름이 아닙니다"면 그대로 넘긴다
+  assert.deepEqual(await page.locator('[data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['눈송']);
+  await page.locator('[data-ai-ask-item="눈송"] [data-action="ask-no"]').click();
+  await gate.locator('[data-mf-gate-go]').click();
   await page.locator('[data-write-step="info"]').waitFor();
   assert.equal(fnCalls(log).length, 0, '읽지 않고 넘김');
   assert.equal(await page.locator('[data-doc-pics]').getAttribute('data-doc-pics'), '1');
   await page.getByRole('button', { name: '다음', exact: true }).click();
   await page.locator('[data-look-make]').waitFor();
   const memo = await page.locator('[data-look-make] [data-field="memo"]').inputValue();
-  assert.ok(memo.startsWith('[가짜] 겨울 맞이 교실 꾸미기\n') && memo.includes('[전화번호]') && !memo.includes(PHONE), memo);
+  assert.ok(memo.startsWith('[가짜] 겨울 맞이 교실 꾸미기\n') && memo.includes('눈송이를') && memo.includes('[전화번호]') && !memo.includes(PHONE), memo);
   await checkScreen(page, '이모저모 넘겨받음 360', 360);
   await shot(page, '42-misc-pass-360.png');
 });
