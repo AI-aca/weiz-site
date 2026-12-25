@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -111,11 +111,11 @@ test('1600px 원본 → 원본보다 좁은 폭마다 WebP 작은 판(가로세�
   const parts = r.srcset.split(', ');
   assert.deepEqual(
     parts.map((p) => Number(p.split(' ')[1].replace('w', ''))),
-    [320, 480, 640, 960, 1280, 1600],
+    [320, 400, 480, 640, 800, 960, 1280, 1600],
   );
   assert.equal(parts.at(-1), `${url} 1600w`);
   const names = (await readdir(w.dir)).filter((n) => n.endsWith('.webp')).sort();
-  assert.equal(names.length, 5);
+  assert.equal(names.length, 7);
   for (const p of parts.slice(0, -1)) {
     const [href, wd] = p.split(' ');
     assert.match(href, /^\/_covers\/[0-9a-f]{16}-\d+\.webp$/);
@@ -146,7 +146,7 @@ test('같은 주소는 한 번만 받는다 · 세로 JPEG 은 세로 비율 그
   assert.equal(w.hits.filter((h) => h.endsWith('tall.jpg')).length, 1);
   assert.deepEqual(
     a.srcset.split(', ').map((p) => p.split(' ')[1]),
-    ['320w', '480w', '640w', '960w', '1200w'],
+    ['320w', '400w', '480w', '640w', '800w', '960w', '1200w'],
   );
   const first = path.join(w.dir, a.srcset.split(' ')[0].replace('/_covers/', ''));
   const m = await sharp(await readFile(first)).metadata();
@@ -188,7 +188,7 @@ test('빌드 끝: 기록된 작은 판만 dist/_covers/ 로 옮기고, 기록에
   assert.equal(await build.copyCovers(dist, w.dir), 0);
   const r = await mod.coverCopies(`${w.base}${MEDIA}${UUID}.webp`, w.opts);
   assert.ok(r);
-  assert.equal(await build.copyCovers(dist, w.dir), 5);
+  assert.equal(await build.copyCovers(dist, w.dir), 7);
   const copied = (await readdir(path.join(dist, '_covers'))).sort();
   assert.deepEqual(
     copied,
@@ -217,7 +217,7 @@ test('빌드 사이 캐시: 원본은 빌드마다 다시 받고, 받은 바이�
   const second = await mod.coverCopies(url, next);
   assert.deepEqual(second, first);
   assert.equal(got(), 2, '다음 빌드에서 원본을 다시 받아 바이트를 견줘야 한다');
-  assert.equal((await readFile(next.listFile, 'utf8')).trim().split('\n').length, 5, '캐시에서 쓴 판도 이번 빌드 기록에 적는다');
+  assert.equal((await readFile(next.listFile, 'utf8')).trim().split('\n').length, 7, '캐시에서 쓴 판도 이번 빌드 기록에 적는다');
   const st = JSON.parse(await readFile(path.join(w.dir, 'stats.json'), 'utf8'));
   assert.equal(st.cached, 1);
   assert.equal(st.made, 1);
@@ -228,6 +228,23 @@ test('빌드 사이 캐시: 원본은 빌드마다 다시 받고, 받은 바이�
   assert.deepEqual(third, first);
   assert.ok(existsSync(path.join(w.dir, name)), '지운 판을 다시 만들지 않았다');
   assert.equal(JSON.parse(await readFile(path.join(w.dir, 'stats.json'), 'utf8')).made, 2);
+});
+
+test('만드는 폭이 바뀌면 지난 빌드의 기록을 쓰지 않고 새 폭까지 만든다(PR 392 채점 2 — 800px 판을 더해도 캐시가 있으면 나오지 않았다)', async (t) => {
+  const mod = await load<Mod>('../cover-copies.ts');
+  assert.ok(mod, 'cover-copies.ts 가 없다');
+  const w = await world();
+  t.after(w.close);
+  const url = `${w.base}${MEDIA}${UUID}.webp`;
+  const first = await mod.coverCopies(url, w.opts);
+  assert.ok(first);
+  // 폭 두 가지만 만들던 때의 기록으로 되돌린다
+  const hash = /_covers\/([0-9a-f]{16})-/.exec(first.srcset)![1];
+  const file = `h-${hash}.json`;
+  const rec = JSON.parse(await readFile(path.join(w.dir, file), 'utf8'));
+  await writeFile(path.join(w.dir, file), JSON.stringify({ ...rec, widths: [320, 960] }));
+  const second = await mod.coverCopies(url, { ...w.opts, listFile: path.join(w.dir, 'used-2.txt') });
+  assert.equal(second?.srcset, first.srcset, '옛 기록의 폭만 나왔다');
 });
 
 test('같은 주소에 다른 그림을 덮어쓰면(예: 얼굴을 가린 그림) 다음 빌드는 새 그림의 판만 쓴다 — 옛 판(가리기 전)을 공개하지 않는다(PR 327 채점 D1)', async (t) => {
@@ -321,8 +338,8 @@ test('본문 사진 작은 판(휴대폰 속도 점검 2026-12-25): 한 장 사�
     assert.ok(tag.includes('loading="lazy" decoding="async"') && tag.includes('width="1600" height="1200"'), tag);
   }
   assert.equal(attr(tags[0], 'sizes'), '(min-width: 768px) 720px, calc(100vw - 40px)');
-  assert.equal(attr(tags[1], 'sizes'), '(min-width: 768px) 360px, 50vw');
-  assert.equal(attr(tags[3], 'sizes'), '(min-width: 768px) 240px, 34vw');
+  assert.equal(attr(tags[1], 'sizes'), '(min-width: 768px) 404px, calc(56.25vw - 24px)');
+  assert.equal(attr(tags[3], 'sizes'), '(min-width: 768px) 268px, calc(37.5vw - 18px)');
   assert.equal(attr(tags[0], 'src'), u);
   assert.equal(attr(tags[3], 'src'), thumb, '작은 판을 못 받으면 되돌아갈 주소');
   assert.ok(out.endsWith(other), '저장소 밖 사진은 그대로');
