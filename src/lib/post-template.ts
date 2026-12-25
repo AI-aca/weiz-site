@@ -1009,6 +1009,11 @@ export const RESERVE_CTA = {
   text: '반을 정하기 전에 지금 수준을 먼저 확인해 보시면 좋습니다. 회원가입 없이도 예약하실 수 있습니다.',
   label: '진단 테스트 예약',
 } as const;
+/** 센터 이야기(수업 살펴보기 · 학습노트)의 예약 상자 글 — 글이 해요체라 상자도 같은 말투로(docs/19-tone-and-voice.md) */
+export const RESERVE_CTA_STORY = {
+  ...RESERVE_CTA,
+  text: '반을 정하기 전에 지금 수준을 먼저 확인해 보시면 좋아요. 회원가입 없이도 예약하실 수 있어요.',
+} as const;
 
 const t = (v: string): Inline[] => (v ? [{ t: 'text', v }] : []);
 
@@ -1198,7 +1203,7 @@ function factsBlocks(body: Block[], post: RenderInput, options: RenderOptions, h
   if (check.kind === 'general_notice') {
     return { blocks: [...facts, ...body, ...listSection(FACTS_TEXT.general_notice.todos, check.data.todos, false)], tail: [], cta: false };
   }
-  const cta: PostBlock = { t: 'cta', ...RESERVE_CTA, href: options.reserveHref };
+  const cta: PostBlock = { t: 'cta', ...RESERVE_CTA_STORY, href: options.reserveHref };
   const list = check.kind === 'class_look'
     ? listSection(FACTS_TEXT.class_look.activities, check.data.activities, true)
     : listSection(FACTS_TEXT.study_note.practice, check.data.practice, true);
