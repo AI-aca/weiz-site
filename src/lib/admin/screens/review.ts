@@ -530,7 +530,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   /** 오류가 났지만 서버에서는 이미 됐는가(응답만 못 받음). 다시 읽어 확인한 것만 참 */
   const landed = async (err: SaveError, values: Record<string, unknown>): Promise<boolean> => {
     if (isLostRequest(err)) lost = true;
-    return lost && part === 'post' && (await statusLanded(ctx.supabase, row, values));
+    return lost && (await statusLanded(ctx.supabase, row, values, { table: TABLE[part], event }));
   };
 
   async function act(action: PostAction, nameHit?: CheckHit): Promise<void> {
