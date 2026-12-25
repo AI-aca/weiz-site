@@ -213,7 +213,6 @@ export const FIELD_LABEL: Readonly<Record<string, string>> = {
   role: '권한',
   is_active: '활성',
   closed_weekdays: '정기 휴무 요일',
-  kakao_url: '카카오톡 채널 주소',
   closed_reason: '마감 까닭',
   over_capacity_ok: '정원을 넘겨 받기',
   entered_by: '넣은 관리자',

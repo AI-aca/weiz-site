@@ -14,8 +14,8 @@ test('활동 로그 상세: 칸 코드 · 센터 코드 대신 이름으로, 계
   const text = lines({ action: 'account_center', target_type: 'admin', target_id: null, category: 'account', meta: { center_ids: ['songdo', 'cheongna'] } }, name).map((l) => l.join(': ')).join('\n');
   assert.match(text, /맡은 센터: 송도센터 · 청라센터/);
   assert.doesNotMatch(text, /songdo|cheongna|center_ids/);
-  const center = lines({ action: 'update', target_type: 'center', target_id: 'songdo', category: 'center', meta: { fields: ['closed_weekdays', 'kakao_url'] } }, name).map((l) => l.join(': ')).join('\n');
-  assert.doesNotMatch(center, /closed_weekdays|kakao_url/, center);
+  const center = lines({ action: 'update', target_type: 'center', target_id: 'songdo', category: 'center', meta: { fields: ['closed_weekdays'] } }, name).map((l) => l.join(': ')).join('\n');
+  assert.doesNotMatch(center, /closed_weekdays/, center);
   assert.match(center, /정기 휴무 요일/);
 });
 
