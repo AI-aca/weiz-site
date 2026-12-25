@@ -227,7 +227,7 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
   const LEFT = /PDF 의 2쪽은 사람 얼굴이 있어 보내지 않았습니다/;
   const toKind = async (page) => {
     await press(page, '[data-mf-read]');
-    await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-pdf-pick], [data-mf-file-error]').first().waitFor({ timeout: 60_000 });
+    await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-pdf-pick], [data-pdf-face-ask], [data-mf-file-error], [data-mf-error]:not([hidden])').first().waitFor({ timeout: 60_000 });
     if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
   };
 
