@@ -204,6 +204,7 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
         class="bf-input"
         id={f('event_id')}
         name="event_id"
+        required
         aria-describedby={`${f('event-pick')} ${f('event-status')} ${err('event_id')}`}
       >
         <option value="">{EVENT_GROUP}를 선택해 주세요</option>
