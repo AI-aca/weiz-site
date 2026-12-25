@@ -35,7 +35,7 @@ export async function tuitionScenarios({ scenario, newPage, ref, base }) {
     await scenario(`교습비 ${width}px 센터 관리자: 자기 센터 표를 보기만(고치기 · 되돌리기 단추 없음)`, async () => {
       const { page } = await open(width, { admin: MANAGER, tables: { center_tuition: [row({ as_of: '2026-12-01', prev_rows: [['X', '1,000']] })] } });
       assert.deepEqual(await cells(page.locator('[data-fee-table]')), view(row().rows));
-      assert.match(await page.locator('[data-tuition-count]').textContent(), /^3줄 · 기준일 2026\. 12\. 01\./);
+      assert.match(await page.locator('[data-tuition-count]').textContent(), /^3건 · 기준일 2026\. 12\. 01\./);
       assert.match(await page.locator('[data-tuition-view-only]').textContent(), /총괄 관리자만/);
       assert.equal(await page.locator('[data-admin-body] button').count(), 0);
       assert.equal(await page.locator('.adm-nav [aria-current="page"]').textContent(), '교습비 안내');
@@ -52,7 +52,7 @@ export async function tuitionScenarios({ scenario, newPage, ref, base }) {
     await scenario(`교습비 ${width}px 표가 없는 DB: 저장소의 값(지금 방문자 화면)을 그대로 보이고 보기만`, async () => {
       const { page, writes } = await open(width, { tables: {} });
       assert.deepEqual(await cells(page.locator('[data-fee-table]')), REPO.songdo.rows.map(([c, f, u]) => [c, `${f}원`, u]));
-      assert.match(await page.locator('[data-tuition-count]').textContent(), /^32줄 · 기준일 없음$/);
+      assert.match(await page.locator('[data-tuition-count]').textContent(), /^32건 · 기준일 없음$/);
       assert.match(await page.locator('[data-tuition-not-ready]').textContent(), /준비 중/);
       assert.equal(await page.locator('[data-tuition-edit]').count(), 0);
       assert.deepEqual(writes(), []);
@@ -182,6 +182,63 @@ export async function tuitionScenarios({ scenario, newPage, ref, base }) {
     assert.equal(asked.length, 2);
     assert.match(asked[0], /저장하지 않은 내용이 있습니다/);
     assert.equal(await page.locator('[data-admin-scope]').isVisible(), true);
+  });
+
+  for (const width of [360, 1280]) {
+    await scenario(`교습비 ${width}px 채점 387: 표의 과정 이름이 한 줄 · 미리보기 안 링크를 눌러도 그 화면 그대로 · 60자 넘는 이름은 자르지 않고 알린다`, async () => {
+      const { page } = await open(width, { tables: { center_tuition: [row({ rows: REPO.songdo.rows.map(([c, f]) => [c, f]) })] } });
+      const broken = await page.locator('[data-fee-table] tbody th').evaluateAll((ths) => ths.filter((th) => {
+        const r = document.createRange();
+        r.selectNodeContents(th);
+        return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1;
+      }).map((th) => th.textContent));
+      assert.deepEqual(broken, [], '두 줄로 꺾인 과정 이름');
+      await page.locator('[data-tuition-edit]').click();
+      const first = page.locator('[data-fee-row="1"]');
+      await first.locator('[data-fee-course]').fill('가'.repeat(61));
+      await page.locator('[data-tuition-preview]').click();
+      assert.deepEqual(await page.locator('[data-fee-rows] .adm-field__error').allTextContents(), ['과정 이름은 60자까지 적을 수 있습니다.']);
+      await first.locator('[data-fee-course]').fill('[가짜]새 과정');
+      await page.locator('[data-tuition-preview]').click();
+      const frame = await frameOf(page);
+      await frame.locator('.tuition__back a').click();
+      await page.waitForTimeout(700);
+      assert.equal(await page.locator('[data-tuition-plain]').count(), 0, '화면이 아직 없다는 틀린 안내');
+      assert.equal((await cells(frame.locator('#tuition')))[0][0], '[가짜]새 과정');
+    });
+  }
+
+  await scenario('교습비 360px 채점 387: 저장하는 사이 창을 닫고 실패하면 까닭을 화면에 알린다 · 저장됐는데 답만 끊긴 뒤 다시 누르면 저장된 것으로 끝난다', async () => {
+    const table = [row()];
+    const { page } = await open(360, { tables: { center_tuition: table } });
+    let mode = 'fail';
+    await page.route('**/rest/v1/center_tuition*', async (route) => {
+      if (route.request().method() !== 'PATCH' || mode === 'pass') return route.fallback();
+      await new Promise((r) => setTimeout(r, 400));
+      // cut: 서버는 저장했고 답만 끊긴다
+      if (mode === 'cut') Object.assign(table[0], route.request().postDataJSON(), { updated_at: '2026-12-21T00:00:00+00:00' });
+      return route.abort();
+    });
+    await page.locator('[data-tuition-edit]').click();
+    await page.locator('[data-fee-row="1"] [data-fee-amount]').fill('165000');
+    await page.locator('[data-tuition-preview]').click();
+    await frameOf(page);
+    await page.locator('[data-tuition-confirm]').click();
+    await page.locator('[data-tuition-dialog]').getByRole('button', { name: '닫기' }).click();
+    await page.waitForTimeout(900);
+    assert.match((await page.locator('[data-tuition-form] > .adm-form__error').textContent()) ?? '', /서버에 연결하지 못했습니다/);
+    assert.equal(await page.locator('[data-fee-row="1"] [data-fee-amount]').inputValue(), '165,000');
+
+    mode = 'cut';
+    await page.locator('[data-tuition-preview]').click();
+    await frameOf(page);
+    await page.locator('[data-tuition-confirm]').click();
+    await page.locator('[data-tuition-dialog] .adm-form__error', { hasText: '서버에 연결하지 못했습니다' }).waitFor();
+    mode = 'pass';
+    await page.locator('[data-tuition-confirm]').click();
+    await page.waitForTimeout(900);
+    assert.equal(await page.locator('[data-tuition-dialog] .adm-form__error:not([hidden])').count(), 0, '내가 저장한 값을 다른 곳에서 고쳤다고 알림');
+    assert.equal((await cells(page.locator('[data-fee-table]')))[0][1], '165,000원');
   });
 
   await scenario('교습비 360px 총괄: 센터를 고르지 않으면 안내 · 자료가 없는 센터는 빈 상태에서 넣고, 화면이 없는 센터는 표로 미리보기', async () => {

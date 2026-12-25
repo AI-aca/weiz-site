@@ -149,13 +149,18 @@ export async function loadTuition(supabase: SupabaseClient, centerId: string): P
   return { kind: 'ok', row: data as TuitionSaved | null };
 }
 
-/** 저장: 읽은 뒤 다른 곳에서 고쳤으면(고친 시각이 다르면) 덮어쓰지 않는다. 못 했으면 까닭 글, 했으면 null */
+/**
+ * 저장: 읽은 뒤 다른 곳에서 고쳤으면(고친 시각이 다르면) 덮어쓰지 않는다. 못 했으면 까닭 글, 했으면 null.
+ * 겹쳤다는 답이면 지금 값을 읽어, 넣으려던 값과 같으면 된 것으로 본다(저장은 됐는데 답만 끊겨 다시 누른 때 — PR 387 채점).
+ */
 export async function saveTuition(supabase: SupabaseClient, centerId: string, base: TuitionSaved | null, value: TuitionValue): Promise<string | null> {
   const body = { as_of: value.asOf, rows: value.rows };
   const table = supabase.from('center_tuition');
   const { data, error } = base
     ? await table.update(body).eq('center_id', centerId).eq('updated_at', base.updated_at).select('center_id')
     : await table.insert({ center_id: centerId, ...body }).select('center_id');
-  if (error) return error.code === '23505' ? TUITION_TEXT.conflict : errorText(error);
-  return data?.length ? null : TUITION_TEXT.conflict;
+  if (error && error.code !== '23505') return errorText(error);
+  if (!error && data?.length) return null;
+  const now = await loadTuition(supabase, centerId);
+  return now.kind === 'ok' && now.row && sameValue({ asOf: now.row.as_of, rows: now.row.rows }, value) ? null : TUITION_TEXT.conflict;
 }
