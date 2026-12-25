@@ -56,7 +56,7 @@ with bundle(no, name, file, record) as (values
   (24, '우수자 명단 HR', 'honor-roster-guard.sql', 'on'),
   (25, '사진 가림 PG', 'photo-guard-notice.sql', 'on'),
   (26, 'W-HUB 받기', 'whub-ingest.sql', 'on'),
-  (27, '접근 규칙 AG', 'access-guard.sql', 'off'),
+  (27, '접근 규칙 AG', 'access-guard.sql', 'on'),
   (28, '교습비 TU', 'center-tuition.sql', 'off'),
   (29, '예약 자동 삭제', 'inquiries-retention.sql', 'never')
 ),

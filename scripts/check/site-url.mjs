@@ -4,6 +4,7 @@
  *   node scripts/check/site-url.mjs --env    빌드 전: 환경 변수(PUBLIC_SITE_URL · Supabase 공개 값) 검사
  *   node scripts/check/site-url.mjs --dist   빌드 뒤: dist 의 canonical · og:url · sitemap · robots · RSS 가 그 주소로 만들어졌는지 검사
  *     + 방문자 쪽 전부의 대표 주소 · 공유 미리보기 · 구조 정보 · sitemap · 제목과 설명(seo-pages.mjs)
+ *     + 원장님이 정할 값의 자리표시 · 샘플 표시가 남았으면 정식 주소로 내보내지 않는다(leftovers.mjs, 테스트 주소는 알림만)
  *   (둘 다 주면 둘 다. 값은 환경 변수에서 읽고, 없으면 저장소 루트 .env 에서 읽는다.)
  *
  * 사이트 주소가 빌드에 들어가는 곳은 모두 Astro 의 site(astro.config.mjs 의 siteUrl() ← PUBLIC_SITE_URL)에서 나온다:
@@ -17,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isTestSite } from '../../src/components/seo/test-site.mjs';
 import { checkHeaderRules } from './headers.mjs';
+import { checkLeftovers } from './leftovers.mjs';
 import { checkSeoPages } from './seo-pages.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -236,8 +238,13 @@ async function main() {
   if (doDist && site.ok) {
     const distDir = path.join(ROOT, 'dist');
     const built = await stat(distDir).then(() => true, () => false);
-    if (built) errors.push(...(await checkDist(distDir, site.origin)), ...(await checkSeoPages(distDir, site.origin, (m) => console.warn(`알림(배포는 막지 않음): ${m}`))));
-    else errors.push('dist 가 없습니다. 먼저 npm run build.');
+    if (built) {
+      const warn = (m) => console.warn(`알림(배포는 막지 않음): ${m}`);
+      errors.push(...(await checkDist(distDir, site.origin)), ...(await checkSeoPages(distDir, site.origin, warn)));
+      const left = await checkLeftovers(distDir);
+      if (isTestSite(site.origin)) left.forEach(warn);
+      else errors.push(...left);
+    } else errors.push('dist 가 없습니다. 먼저 npm run build.');
   }
   if (errors.length) {
     for (const e of errors) console.error(`✗ ${e}`);
