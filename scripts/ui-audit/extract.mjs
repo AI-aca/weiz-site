@@ -121,8 +121,10 @@ export function sectionsInPage() {
       const media = c0.querySelector('img, picture, [class*="media"]');
       const mediaEl = media?.closest('[class*="media"]') ?? media;
       const mr = mediaEl?.getBoundingClientRect();
-      const titleEl = c0.querySelector('[class*="title"], h3, strong');
-      const textEl = c0.querySelector('[class*="text"], [class*="body"]') ?? c0;
+      // 카드 글만 잰다 — 대표 사진 위 글자(.pcard__over, 사진 폭에 견준 크기)는 posts/tests/find.e2e.mjs 가 따로 잰다
+      const inCard = (c, sel) => [...c.querySelectorAll(sel)].find((e) => !e.closest('.pcard__over')) ?? null;
+      const titleEl = inCard(c0, '[class*="title"], h3, strong');
+      const textEl = inCard(c0, '[class*="text"], [class*="body"]') ?? c0;
       const lineCount = (el) => {
         if (!el) return null;
         const lh = px(getComputedStyle(el).lineHeight) || px(getComputedStyle(el).fontSize) * 1.5;
@@ -177,7 +179,7 @@ export function sectionsInPage() {
         mediaSrc: cards.map((c) => ([...c.querySelectorAll('img')].find((i) => !i.hidden && !i.closest('[hidden]'))?.getAttribute('src') ?? '').split('/').pop().replace(/-\d+\.(avif|webp|jpg|png)$/, '') || null),
         pad: textEl ? px(getComputedStyle(textEl).paddingLeft) : null,
         titleFs: titleEl ? px(getComputedStyle(titleEl).fontSize) : null,
-        titleLines: cards.map((c) => lineCount(c.querySelector('[class*="title"], h3, strong'))),
+        titleLines: cards.map((c) => lineCount(inCard(c, '[class*="title"], h3, strong'))),
         rowHeights: [...rows.values()],
         rowUneven: [...rows.values()].some((hs) => Math.max(...hs) - Math.min(...hs) > 2),
         widths: cards.map((c) => Math.round(c.getBoundingClientRect().width)),
