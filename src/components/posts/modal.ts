@@ -81,6 +81,11 @@ const flying = new Set<Booking>();
 /** 이 화면에서 마지막으로 접수된 때 */
 let acceptedAt = -Infinity;
 
+/** 창을 연 화면이 센터 화면이면 그 센터 id */
+const pageCenter = () => (document.querySelector('[data-center-header]') ? pagePath.split('/')[1] : '');
+/** 센터 화면 위 창에서 연 예약은 주소에도 그 센터를 붙인다(통합 공지 · 통합 일정의 예약 주소에는 센터가 없다) — 새로 고쳐도 · 주소를 보내도 그 센터 */
+const inCenter = (path: string) => (pageCenter() && modalKind(path) === 'reserve' && !/[?&]center=/.test(path) ? `${path}&center=${pageCenter()}` : path);
+
 const cache = new Map<string, Promise<Document>>();
 
 /** 받을 문서 주소: 예약은 쿼리와 상관없이 예약 화면 하나(정적) */
@@ -193,8 +198,9 @@ function build(): Ui {
     } else if (reserve && modalKind(reserve) === 'reserve') {
       // 창 안의 [참석 예약] · [진단 테스트 예약]: 같은 창에 예약 양식(기록 한 칸 — 뒤로 가기면 보던 글로)
       e.preventDefault();
-      history.pushState({ ...(history.state as object | null), pmodal: reserve }, '', reserve);
-      void showView(reserve);
+      const to = inCenter(reserve);
+      history.pushState({ ...(history.state as object | null), pmodal: to }, '', to);
+      void showView(to);
     } else if (a.matches('[data-f="prev"], [data-f="next"]')) {
       // 이전 · 다음 글: 정적 글이면 창 안에서(주소는 바꿔 끼움)
       const path = modalPath(new URL(a.href));
@@ -502,8 +508,7 @@ async function showView(path: string): Promise<void> {
     title.tabIndex = -1;
   }
   // 센터 화면 위 창이면 통합 글 · 일정이라도 "다른 일정" 링크가 그 센터 공지사항으로 가게(post-event.ts eventsListLink)
-  const pageCenter = document.querySelector('[data-center-header]') ? pagePath.split('/')[1] : '';
-  if (pageCenter) article.dataset.evCenter = pageCenter;
+  if (pageCenter()) article.dataset.evCenter = pageCenter();
   // 통합 화면 위 창이면 "다른 일정" 링크는 통합 일정표로
   else delete article.dataset.evCenter;
   const eventId = article.dataset.eventId;
@@ -565,6 +570,7 @@ export async function openModal(path: string, { push, opener: from = null }: { p
     opener = from;
     returnHeading = sectionHeading(from);
   }
+  path = inCenter(path);
   // pdoc: 창을 연 문서의 주소 — 새로 고친 뒤 뒤로 · 앞으로 갈 때 그 문서를 다시 받는다(PostModal.astro). 창 안에서 넘기면 그대로 이어진다
   if (push) history.pushState({ ...(history.state as object | null), pmodal: path, pdoc: location.pathname + location.search, pfull: undefined }, '', path);
   if (path !== current || !ui.body.querySelector('[data-post-article], [data-event-detail], .pmr')) await showView(path);

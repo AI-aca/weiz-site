@@ -93,8 +93,8 @@ after(async () => {
 /** networkidle 상한을 넘겼을 때 기다리는 실제 조건(평소에도 기다림 — 목록 다시 조회 끝 표시) */
 const LIST_LOADED = '[data-post-list][data-loaded]';
 
-/** data: 브라우저 조회에 돌려줄 표(기본 DATA). missing: 404 로 줄 가짜 파일 경로. */
-async function open(pathname, width = 390, { data = DATA, init = null, delay = 0, tz = undefined, missing = [], noCovers = false, slow = [], cut = [] } = {}) {
+/** data: 브라우저 조회에 돌려줄 표(기본 DATA). missing: 404(gone 으로 바꿈)로 줄 가짜 파일 경로. sealed: 저장소가 다른 출처에 답을 읽게 하지 않음. */
+async function open(pathname, width = 390, { data = DATA, init = null, delay = 0, tz = undefined, missing = [], noCovers = false, slow = [], cut = [], gone = 404, sealed = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', timezoneId: tz });
   await context.route('**/rest/v1/**', async (route) => {
     // delay: 느린 회선처럼 응답을 늦춘다(조회 결과가 첫 그리기 뒤에 오는 상황).
@@ -117,7 +117,8 @@ async function open(pathname, width = 390, { data = DATA, init = null, delay = 0
     if (cut.includes(at)) return route.abort('connectionfailed');
     // missing: 보관함에서 지워진 사진처럼 404 로 준다(못 불러온 사진 감추기 시험)
     const file = missing.includes(at) ? null : FAKE_FILES[at];
-    return file ? route.fulfill({ status: 200, contentType: file.type, body: file.body }) : route.fulfill({ status: 404, body: '' });
+    const headers = sealed ? { 'access-control-allow-origin': 'https://other.invalid' } : {};
+    return file ? route.fulfill({ status: 200, contentType: file.type, headers, body: file.body }) : route.fulfill({ status: gone, contentType: 'application/json', headers, body: '{"statusCode":"404","error":"not_found"}' });
   });
   // noCovers: 빌드 때 만든 작은 판(/_covers/)이 없는 배포처럼 404 로 준다(원본으로 되돌아가기 시험)
   if (noCovers) await context.route('**/_covers/**', (route) => route.fulfill({ status: 404, body: '' }));
@@ -3100,6 +3101,69 @@ test('못 불러온 사진 감추기: 정적 글 252(묶음 사진 2장 404) · 
     await c.page.screenshot({ path: path.join(SHOTS, `broken-post-101-${width}.png`) });
     assert.deepEqual(c.errors, [], `101 ${width}`);
     await c.context.close();
+  }
+});
+
+test('지운 사진의 작은 판: 저장소가 400 · 404 로 답하든 답을 읽지 못하게 하든 감춘다 · 남아 있는 사진과 서버 오류(500) · 회선 끊김은 그대로 — 360 · 1280', async () => {
+  const bundles = async (width, opts) => {
+    const s = await open(BUNDLE_PATH[252], width, opts);
+    const m = await brokenMetrics(s.page, 'body');
+    const covers = await s.page.locator('.post-bundle img').evaluateAll((els) => els.filter((i) => i.currentSrc.includes('/_covers/')).length);
+    assert.deepEqual(s.errors, []);
+    await s.context.close();
+    return { m, covers };
+  };
+  for (const width of [360, 1280]) {
+    for (const [name, opts] of [['400', { gone: 400 }], ['404', { gone: 404 }], ['읽지 못함(400)', { gone: 400, sealed: true }], ['읽지 못함(404)', { gone: 404, sealed: true }]]) {
+      const { m, covers } = await bundles(width, { missing: MISSING_252, ...opts });
+      assert.ok(covers > 0, `${width} ${name}: 시험 전제 — 작은 판으로 보이는 사진`);
+      assert252(m, width, `${width} ${name}`);
+    }
+    // 지워지지 않은 것까지 감추지 않는다. 서버 오류 · 회선 끊김은 360 에서 작은 판으로 보이는 7번 사진으로 본다(원본을 바로 쓰는 사진은 그림 자체를 못 받아 감추는 것이 맞다)
+    const seventh = MISSING_252.slice(2);
+    const kept = [['모두 있음 · 읽지 못함', { sealed: true }]];
+    if (width === 360) kept.push(['서버 오류 500', { missing: seventh, gone: 500 }], ['회선 끊김', { cut: seventh }]);
+    for (const [name, opts] of kept) {
+      const { m } = await bundles(width, opts);
+      assertHidden(m, `${width} ${name}`);
+      assert.deepEqual(m.bundles.map((b) => b.n), [3, 6, 3], `${width} ${name}: 사진을 감추지 않는다`);
+    }
+  }
+});
+
+test('지운 대표 이미지의 목록 카드: 작은 판도 원본도 없으면(400 · 404 · 읽지 못함) 깨진 그림 대신 기본 사진이나 글자 면(분류 · 제목) — 360 · 1280', async () => {
+  const cardOf = (page, title) => page.locator('.pcard', { hasText: title }).first();
+  for (const width of [360, 1280]) {
+    for (const [name, opts] of [['400', { gone: 400 }], ['404', { gone: 404 }], ['읽지 못함', { gone: 400, sealed: true }]]) {
+      await Promise.all([['/songdo/stories/', '[가짜] 2학기 기말 수학 내신분석', 'blank'], ['/songdo/', '[가짜] 2학기 기말 수학 내신분석', 'blank'], ['/admission/', '[가짜] 영재학교 입시정보', 'fallback']].map(async ([pathname, title, want]) => {
+        const label = `${width} ${name} ${pathname}`;
+        const { page, errors, context } = await open(pathname, width, { missing: [...MISSING_101, STORAGE_COVER_PATH], noCovers: true, delay: 1200, ...opts });
+        const card = cardOf(page, title);
+        await card.evaluate((li) => { li.dataset.first = ''; });
+        await card.evaluate((li) => li.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await card.locator(`[data-slot="${want}"]`).waitFor({ timeout: 8000 }).catch(() => {});
+        // 늦게 온 목록 조회(위 1.2초)까지 본다 — 내용이 같은 카드를 갈아 끼우지 않는다
+        await page.waitForTimeout(pathname === '/songdo/stories/' ? 2000 : 300);
+        const s = await cardOf(page, title).evaluate((li, slot) => {
+          const face = li.querySelector(`[data-slot="${slot}"]`);
+          return {
+            same: 'first' in li.dataset,
+            broken: [...li.querySelectorAll('img')].filter((i) => i.checkVisibility() && i.complete && !i.naturalWidth).length,
+            shown: Boolean(face?.checkVisibility()),
+            text: face?.textContent.replace(/\s+/g, ' ').trim(),
+            h: li.querySelector('.pcard__media').getBoundingClientRect().toJSON(),
+          };
+        }, want);
+        assert.equal(s.broken, 0, `${label}: 깨진 그림이 보인다`);
+        assert.equal(s.shown, true, `${label}: 대신 보일 면이 없다`);
+        if (want === 'blank') assert.equal(s.text, `내신분석${title}`, label);
+        if (pathname === '/songdo/stories/') assert.equal(s.same, true, `${label}: 내용이 같은 카드를 갈아 끼웠다(깜박임 · 없는 사진을 다시 받음)`);
+        assert.ok(Math.abs(s.h.width / s.h.height - 1.5) < 0.02, `${label}: 그림 칸 비율이 바뀌었다`);
+        if (name === '404') await page.screenshot({ path: path.join(SHOTS, `card-gone-${want}${pathname === '/songdo/' ? '-home' : ''}-${width}.png`) });
+        assert.deepEqual(errors, [], label);
+        await context.close();
+      }));
+    }
   }
 });
 

@@ -143,6 +143,37 @@ test('고치면 앞 값이 바로 앞 판에 남고, 그 값으로 되돌리면 
   assert.deepEqual((await db.query(LOG)).rows, [], '처음 값 · SQL Editor 는 활동 기록에 남지 않는다');
 });
 
+test('묶음 TS(운영 미적용): 총괄이 읽은 시각 없이 고치면 거절한다. 시각을 보내면 지금처럼 되고, 다르면 PT409, SQL Editor 는 그대로, 되돌리면 전과 같다', async () => {
+  const TS = read('supabase/center-tuition-seen.sql');
+  const back = read('supabase/center-tuition-seen-revert.sql');
+  const at = async (id) => (await db.query(`select updated_at::text as at from public.center_tuition where center_id = '${id}'`)).rows[0].at;
+  const update = (id, t) => `update center_tuition set rows = ${json(ROW)}${t ? `, updated_at = '${t}'` : ''} where center_id = '${id}'`;
+  const [songdo, gimpo] = [await at('songdo'), await at('gimpo')];
+  assert.equal((await as(db, 'owner', update('songdo'))).n, 1, '넣기 전: 시각 없이도 고쳐진다(이 묶음이 막는 틈)');
+  await db.exec(TS);
+  await db.exec(TS);
+  try {
+    assert.equal((await as(db, 'owner', update('songdo'))).error, 'PT428');
+    assert.equal((await as(db, 'owner', `update center_tuition set rows = ${json(ROW)}`)).error, 'PT428', '여러 줄 한꺼번에');
+    assert.equal((await as(db, 'owner', update('songdo', songdo))).n, 1);
+    assert.equal((await as(db, 'owner', update('songdo', '2020-01-01T00:00:00Z'))).error, 'PT409');
+    assert.equal((await as(db, 'owner', `update center_tuition set rows = ${json(ROW)}, updated_at = null where center_id = 'songdo'`)).error, 'PT409');
+    // 한 거래에서 앞 문장이 보낸 시각이 뒤 문장까지 봐주지 않는다(같은 센터 · 다른 센터)
+    for (const id of ['songdo', 'gimpo']) await assert.rejects(ownerRun([update('songdo', songdo), update(id)], 'select 1'), { code: 'PT428' }, id);
+    await ownerRun([update('songdo', songdo), update('gimpo', gimpo)], 'select 1');
+    assert.equal((await as(db, 'owner', `insert into center_tuition (center_id, rows) values ('sanbon', ${json(ROW)})`)).n, 1, '넣기는 그대로');
+    assert.equal((await as(db, 'managerA', update('songdo', songdo))).n, 0);
+    await db.exec('begin');
+    await db.exec(update('songdo'));
+    await db.exec('rollback');
+    for (const role of ['anon', 'authenticated']) assert.equal((await db.query(`select has_function_privilege('${role}', 'public.center_tuition_seen()', 'execute') as x`)).rows[0].x, false, role);
+  } finally {
+    await db.exec(back);
+    await db.exec(back);
+  }
+  assert.equal((await as(db, 'owner', update('songdo'))).n, 1);
+});
+
 test('다시 적용해도 고친 값이 그대로이고, 되돌리면 표 · 함수가 없어지고, 다시 적용하면 처음 값으로 선다', async () => {
   await db.exec(`update public.center_tuition set rows = ${json(ROW)} where center_id = 'gimpo'`);
   await db.exec(SQL);

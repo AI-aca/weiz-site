@@ -365,7 +365,7 @@ test('줄이 없는 길: 주소 직접 입력 · 검색 · 통합 홈페이지�
     await expectNoLine(page, `${width} 같은 탭 직접 입력`);
 
     // 다른 통합 화면 · 없는 센터 · 이상한 값
-    const known = JSON.parse(await line(page).getAttribute('data-centers'));
+    const known = JSON.parse(await line(page).getAttribute('data-center-names'));
     for (const ref of ['/results/', '/busan/', '/songdo%3Cb%3E/', '/__proto__/', '/hasOwnProperty/', '/SONGDO/']) {
       await page.goto(`${BASE}/admission/`, { referer: `${BASE}${ref}` });
       await expectNoLine(page, `${width} 앞 화면 ${ref}`);
@@ -379,9 +379,64 @@ test('줄이 없는 길: 주소 직접 입력 · 검색 · 통합 홈페이지�
     await page.evaluate(() => sessionStorage.setItem('weiz-from-center', 'busan'));
     await page.goto(`${BASE}${POST}`, { referer: `${BASE}/admission/` });
     await expectNoLine(page, `${width} 이상한 기억 값`);
-    // 통합 공지사항(같은 틀)에는 줄이 없다
+    // 통합 공지사항(같은 틀)도 같은 규칙: 센터에서 오면 줄, 바로 들어오면 없음
     await page.goto(`${BASE}/notices/`, { referer: `${BASE}/songdo/` });
-    assert.equal(await line(page).count(), 0, '통합 공지사항에는 줄이 없음');
+    await expectLine(page, `${width} 송도에서 통합 공지 목록`);
+    await page.goto(`${BASE}/notices/203/`);
+    await expectNoLine(page, `${width} 통합 공지 바로 들어옴`);
+    assert.equal(await page.locator('.post__back a').getAttribute('href'), '/notices/');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('센터 공지 목록의 통합 공지: 창 안 예약 주소에 그 센터 · 새로 고친 글 화면에도 돌아가기 줄 · 예약 · [목록으로]가 그 센터(방문자 걸음 4차 2026-12-25)', async () => {
+  for (const width of [360, 1280]) {
+    const { page, context, errors } = await newPage(width);
+    // 앞 화면은 송도 — 새로 고친 화면이 앞 화면이 아니라 창을 연 청라를 따르는지
+    await page.goto(`${BASE}/cheongna/notices/`, { referer: `${BASE}/songdo/` });
+    const card = page.locator('.pcard__link[href="/notices/203/"]');
+    await card.evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+    assert.ok((await page.evaluate(() => scrollY)) > 100, `${width}: 시험 전제 — 목록을 굴렸다`);
+    await card.click();
+    await page.locator('dialog.pmodal h1').waitFor();
+    await page.locator('dialog.pmodal a[href^="/reserve/?type=test"]').click();
+    await page.locator('dialog.pmodal .pmr').waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('center'), 'cheongna', `${width}: 창 안 예약 주소의 센터`);
+    // 예약 창을 연 채 새로 고치면 뜨는 예약 화면에도 돌아가기 줄 · 고른 센터
+    await page.reload();
+    await line(page).waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    assert.equal(await line(page).isVisible(), true, `${width} 예약 화면: 돌아가기 줄`);
+    assert.equal(await lineLink(page).getAttribute('href'), '/cheongna/notices/', `${width} 예약 화면: 줄 링크`);
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => scrollY), 0, `${width} 예약 화면: 목록을 굴린 자리가 아니라 맨 위에서 열린다`);
+    assert.equal(await page.evaluate(() => history.scrollRestoration), 'auto');
+    assert.equal(await page.locator('[data-from-center-call]').count(), 0, `${width} 예약 화면: 센터를 바꿀 수 있어 하단 바 전화는 센터 목록 그대로`);
+    await page.screenshot({ path: path.join(SHOTS, `reserve-${width}.png`) });
+    await page.goBack();
+    await line(page).waitFor({ state: 'visible', timeout: 5000 });
+    for (const label of ['새로 고침', '두 번째 새로 고침']) {
+      await page.reload();
+      await line(page).waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
+      assert.equal(await line(page).isVisible(), true, `${width} ${label}: 돌아가기 줄`);
+      assert.equal(await lineLink(page).getAttribute('href'), '/cheongna/notices/', `${width} ${label}: 줄 링크`);
+      await page.waitForFunction(() => document.querySelector('.post__back a')?.getAttribute('href') === '/cheongna/notices/', null, { timeout: 5000 }).catch(() => undefined);
+      assert.equal(await page.locator('.post__back a').getAttribute('href'), '/cheongna/notices/', `${width} ${label}: [목록으로]`);
+      await expectReserveCenter(page, `${width} ${label}`, 'cheongna');
+      await page.waitForTimeout(700);
+      assert.equal(await page.evaluate(() => scrollY), 0, `${width} ${label}: 맨 위에서 열린다`);
+    }
+    await page.screenshot({ path: path.join(SHOTS, `notice-${width}.png`) });
+    await page.locator('.post__back a').click();
+    await page.waitForURL('**/cheongna/notices/');
+    // 센터 첫 화면에서 연 창이면 그 화면의 공지 칸으로
+    await page.goto(`${BASE}/cheongna/`);
+    await page.evaluate(() => {
+      history.replaceState({ pmodal: '/notices/203/', pdoc: '/cheongna/' }, '', '/notices/203/');
+      location.reload();
+    });
+    await line(page).waitFor({ state: 'visible', timeout: 5000 });
+    assert.equal(await lineLink(page).getAttribute('href'), '/cheongna/#notice', `${width}: 첫 화면에서 연 창`);
     assert.deepEqual(errors, []);
     await context.close();
   }
@@ -391,7 +446,7 @@ test('빌드 HTML: 줄은 처음에 숨김 · 공개 센터만 · canonical · s
   const html = await (await fetch(`${BASE}/admission/`)).text();
   const tag = html.match(/<div[^>]*data-from-center[^>]*>/)?.[0] ?? '';
   assert.match(tag, /\shidden(\s|>|=)/, '줄은 처음에 숨김(자바스크립트가 없으면 줄 없음)');
-  const centers = JSON.parse(tag.match(/data-centers="([^"]*)"/)[1].replace(/&quot;/g, '"'));
+  const centers = JSON.parse(tag.match(/data-center-names="([^"]*)"/)[1].replace(/&quot;/g, '"'));
   assert.ok(Object.keys(centers).length >= 4, '공개 센터 목록');
   for (const [id, label] of Object.entries(centers)) {
     assert.match(id, /^[a-z]+$/);

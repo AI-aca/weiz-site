@@ -74,7 +74,8 @@ const ogImage = seo.image
     />
     {/* 빌드 때 만든 작은 판(/_covers/, src/lib/cover-copies.ts)을 받지 못하면 srcset 을 떼어 원본 주소(src)로 되돌린다 — 판이 빠진 배포에서
         목록 카드가 깨진 그림이 되지 않게(PR 327 채점 D4). 그림 error 는 거품이 일지 않아 window 잡기 단계로 받고, 그림보다 먼저 붙도록 head 에 둔다.
-        글 화면의 못 불러온 사진 감추기(posts/img-hide.ts)가 이 실패로 사진을 빼지 않게 전파를 멈춘다(원본도 실패하면 그때 감춘다). */}
+        글 화면의 못 불러온 사진 감추기(posts/img-hide.ts)가 이 실패로 사진을 빼지 않게 전파를 멈춘다(원본도 실패하면 그때 감춘다).
+        원본까지 없는 카드 그림(data-slot="cover" — 지운 대표 이미지, 새 목록을 받기 전)은 감추고 옆에 감춰 둔 기본 사진이나 글자 면(분류 · 제목)을 보인다. */}
     {/* 휴대폰 글 목록 글꼴 미룸 표시(posts/PostList.astro 스타일 설명) — 스타일시트보다 앞이라 HTML 읽기를 멈추지 않는다. #주소 · 새로 고침 · 뒤로 ·
         768 이상은 붙이지 않는다. 글 목록이 없는 쪽에는 걸리는 규칙이 없다 */}
     <script is:inline>
@@ -87,6 +88,16 @@ const ogImage = seo.image
             e.stopPropagation();
             i.removeAttribute('srcset');
             i.removeAttribute('sizes');
+          } else if (i instanceof HTMLImageElement && i.dataset.slot === 'cover') {
+            i.hidden = true;
+            const alt = i.parentElement.querySelector('[data-slot="fallback"], [data-slot="blank"]');
+            if (!alt) return;
+            const card = i.closest('li');
+            for (const [to, from] of [['blank-label', 'category'], ['blank-text', 'title']]) {
+              const t = alt.querySelector('[data-slot="' + to + '"]');
+              if (t && card) t.textContent = card.querySelector('[data-slot="' + from + '"]').textContent;
+            }
+            alt.hidden = false;
           }
         },
         true,
