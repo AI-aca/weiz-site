@@ -85,6 +85,10 @@ export async function dayWalkScenarios({ scenario, newPage, ref, base }) {
         await note.locator('button').last().click();
         assert.equal(await apply.inputValue(), want);
         assert.equal(await note.isVisible(), false, '답했는데 계속 물음');
+        await page.locator('[data-memo-undo]').click();
+        await settle(page);
+        assert.equal(await apply.inputValue(), '');
+        assert.equal(await note.locator('visible=true').count(), 0, '채우기를 되돌렸는데 마감 물음이 남음');
       });
     }
 

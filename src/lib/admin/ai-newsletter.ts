@@ -16,6 +16,7 @@
  * - news 의 card = 기존 카드 번호(1부터, 보낸 data.cards 차례) → 그 카드의 제목 · 설명 칸만 바꾼다. null = 새 카드(15개까지). 기간 · 대상 · 표 · 매월은 그대로.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { sendAi } from './ai-gate.ts';
 import { AI_FUNCTION, AI_WAIT_MS, maskMemo, noAnswers, readResponse, type AiResult, type AskItem, type NameAnswers } from './ai-write.ts';
 import type { LookAnswer, LookQuestion } from './ai-look.ts';
 import { emptyCard, type NlCardIn, type NlInput } from './editor/newsletter.ts';
@@ -196,7 +197,7 @@ export async function callNl(supabase: SupabaseClient, request: NlAiRequest, wai
   }, waitMs);
   const late = (): NlResult => ({ kind: 'failed', reason: 'timeout', message: `${Math.round(waitMs / 1000)}초 동안 응답이 없었습니다.`, run_id: null, status: null });
   try {
-    const { data, error } = await supabase.functions.invoke(AI_FUNCTION, { body: request, signal: ctrl.signal });
+    const { data, error } = await sendAi(supabase, AI_FUNCTION, request, { signal: ctrl.signal });
     if (!error) return readNlResponse(data, 200);
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) {

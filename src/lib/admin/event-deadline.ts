@@ -34,7 +34,7 @@ export const DEADLINE_TEXT = {
   conflict: (quote: string) => `신청 마감: 자료에 날짜가 둘 이상(${quote}) 있어 비워 두었습니다. 맞는 날을 [신청 마감] 칸에 넣으세요.`,
   late: (quote: string) => `신청 마감: 자료의 날짜(${quote})가 행사 날짜보다 늦어 비워 두었습니다. [신청 마감] 칸에 직접 넣으세요.`,
   past: (_quote: string, day = '') => `자료의 신청 마감 ${day ? `${dayText(day)}은` : '날짜는'} 이미 지났습니다. 그대로 쓸까요? 지금은 비워 두었습니다.`,
-  unread: (quote: string) => `신청 마감: 자료의 "${quote}"를 날짜로 읽지 못해 비워 두었습니다. [신청 마감] 칸에 직접 넣으세요.`,
+  unread: (quote: string) => `신청 마감: 자료에 적힌 날짜(${quote})를 읽지 못해 비워 두었습니다. [신청 마감] 칸에 직접 넣으세요.`,
   /** 되묻기 단추: 지난 날 하나면 [그대로 쓰기], 여럿이면 날짜마다 */
   use: (day: string, today: string, many: boolean) => (many ? `${dayText(day)}${day < today ? '(지난 날)' : ''}` : '그대로 쓰기'),
   /** 요약(미리보기 · 총괄 확인 화면)에서 빈 칸을 넣은 값처럼 보이지 않게 */
@@ -81,6 +81,8 @@ interface Span {
   date: string;
   /** "또는 15일"처럼 이어 적힌 다른 날짜 */
   alts: { date: string; yearless: boolean }[];
+  /** 이어 적힌 날짜 가운데 없는 날짜가 있음("1월 14일 또는 2월 30일") */
+  bad?: boolean;
   yearless: boolean;
   timed: boolean;
 }
@@ -90,17 +92,24 @@ const TIME = String.raw`(?:(?:오전|오후|낮|밤|저녁)?[^\S\n]*\d{1,2}[^\S\
 const DAY_TAIL = String.raw`[^\S\n]*(?:\([^)\n]{1,4}\))?[^\S\n]*${TIME}[^\S\n]*`;
 const DAY_TOKEN = String.raw`(?:(?:(?<y>\d{4})[^\S\n]*(?:년|[./-])[^\S\n]*)?(?<m>\d{1,2})[^\S\n]*(?:월|[./-])[^\S\n]*(?<d>\d{1,2})(?!\d)(?:[^\S\n]*일)?|(?<only>\d{1,2})[^\S\n]*일)`;
 /** 날짜 뒤에 다른 날짜가 이어짐: "또는 15일" · "이나 1월 15일" · "/ 15일"(기호는 뒤에 다른 말이 없을 때만 — "1월 14일, 20일 행사"는 아니다) */
-const ALT = new RegExp(`^${DAY_TAIL}(?:까지\\s*)?(?:(?:또는|혹은|아니면|이나|나|과|와|및|or)\\s*${DAY_TOKEN}|[,/·]\\s*(?=\\d{1,2}\\s*(?:일|월\\s*\\d{1,2}\\s*일)${DAY_TAIL}(?:까지|마감|$|\\n))${DAY_TOKEN.replace(/\?<(\w+)>/g, '?<$1$1>')})`, 'u');
+const ALT = new RegExp(`^${DAY_TAIL}(?:까지\\s*)?(?:(?:(?:또는|혹은|아니면|이나|나|과|와|및|or)|[,/·]?[^\\S\\n]*\\d{1,2}[^\\S\\n]*차[^\\S\\n]*[:：(]?)[^\\S\\n]*${DAY_TOKEN}|[,/·]\\s*(?=\\d{1,2}\\s*(?:일|월\\s*\\d{1,2}\\s*일)${DAY_TAIL}(?:까지|마감|$|\\n))${DAY_TOKEN.replace(/\?<(\w+)>/g, '?<$1$1>')})`, 'u');
 /** 이름표 뒤가 날짜 꼴인데 읽지 못한 것: 2월 30일 · 13월 4일 · '27.2.14 */
-const DATE_LIKE = /^['’]?\d{1,4}\s*(?:년\s*)?(?:월|[./-])?\s*\d{1,2}\s*(?:월|일|[./-])\s*(?:\d{1,2}\s*일?)?/u;
+const DATE_LIKE = /^['’]?(?:\d{1,4}\s*(?:년\s*)?(?:월|[./-])?\s*\d{1,2}\s*(?:월|일|[./-])\s*(?:\d{1,2}\s*일?)?|\d{1,2}\s*[./]\s*\d{1,2})(?!\d|\s*(?:명|주|시|개|분|층|호|팀))/u;
+/** "까지 신청" 바로 앞의 읽지 못한 날짜: "2월 30일까지 신청" */
+const DATE_LIKE_END = new RegExp(`(?<!\\d)['’]?(?:\\d{1,4}\\s*년\\s*)?\\d{1,2}\\s*(?:월\\s*\\d{1,2}\\s*일|[./]\\s*\\d{1,2})${DAY_TAIL}$`, 'u');
+/** 한 달 안의 두 날: "1월 14~15일" */
+const DAY_SPAN = /^(?:(\d{4})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*[~∼〜–-]\s*(\d{1,2})\s*일/u;
+/** 차수: "1차 1월 10일, 2차 1월 14일" */
+const ROUND = /^\s*(?:은|는)?[\s:：|)\]*\-–—·]*\d{1,2}\s*차\s*[:：(]?\s*$/u;
 
 const pad = (v: number): string => String(v).padStart(2, '0');
 
 /** first 날짜 뒤(text 의 at 자리부터)에 이어 적힌 다른 날짜들과 그 끝 자리 */
-function altsAfter(text: string, at: number, first: string, yearless: boolean): { alts: Span['alts']; end: number } {
+function altsAfter(text: string, at: number, first: string, yearless: boolean): { alts: Span['alts']; end: number; bad: boolean } {
   const alts: Span['alts'] = [];
   let end = at;
   let prev = first;
+  let bad = false;
   for (let m = ALT.exec(text.slice(end)); m && alts.length < 5; m = ALT.exec(text.slice(end))) {
     const g = m.groups ?? {};
     const year = g.y ?? g.yy;
@@ -109,13 +118,16 @@ function altsAfter(text: string, at: number, first: string, yearless: boolean): 
     let y = Number(year ?? prev.slice(0, 4));
     if (!year && `${pad(month)}-${pad(day)}` < prev.slice(5) && (g.m ?? g.mm)) y += 1;
     end += m[0].length;
-    if (month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(y, month, 0)).getUTCDate()) break;
+    if (month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(y, month, 0)).getUTCDate()) {
+      bad = true;
+      break;
+    }
     prev = `${y}-${pad(month)}-${pad(day)}`;
     alts.push({ date: prev, yearless: !year && yearless });
   }
   // 마지막 날짜의 요일 · 시각까지 한 조각으로(남은 시각을 행사 시각으로 읽지 않게)
-  if (alts.length) end += new RegExp(`^${DAY_TAIL}(?:까지)?`, 'u').exec(text.slice(end))?.[0].trimEnd().length ?? 0;
-  return { alts, end };
+  if (alts.length || bad) end += new RegExp(`^${DAY_TAIL}(?:까지)?`, 'u').exec(text.slice(end))?.[0].trimEnd().length ?? 0;
+  return { alts, end, bad };
 }
 
 /** 마감 이름표: 뒤의 날짜가 곧 마감 */
@@ -144,9 +156,19 @@ function spansOf(text: string, base: string): Span[] {
     const seg = text.slice(from, segmentEnd(text, from));
     const read = readMemo(seg, { base });
     const d = read.dates[0];
-    if (!d || !GAP.test(seg.slice(0, d.start))) {
+    const lead = /^\s*(?:은|는)?[\s:：|)\]*\-–—·]*/u.exec(seg)?.[0].length ?? 0;
+    const span = DAY_SPAN.exec(seg.slice(lead));
+    if (span) {
+      // "신청 기간: 1월 14~15일"은 끝나는 날, "신청 마감: 1월 14~15일"은 어느 날인지 되묻는다
+      const one = readMemo(`${span[1] ? `${span[1]}년 ` : ''}${span[2]}월 ${span[3]}일`, { base }).dates[0];
+      const last = readMemo(`${span[1] ? `${span[1]}년 ` : ''}${span[2]}월 ${span[4]}일`, { base }).dates[0];
+      const end = from + lead + span[0].length;
+      const yearless = !span[1];
+      if (one && last) add({ start: m.index, end, quote: text.slice(m.index, end).replace(/\s+/g, ' ').trim(), date: m.groups?.open ? last.value.start : one.value.start, alts: m.groups?.open ? [] : [{ date: last.value.start, yearless }], yearless, timed: false });
+      continue;
+    }
+    if (!d || !(GAP.test(seg.slice(0, d.start)) || (m.groups?.end && ROUND.test(seg.slice(0, d.start))))) {
       // 마감 이름표 바로 뒤가 날짜 꼴인데 읽지 못함(없는 날짜 · 두 자리 연도): 말없이 비우지 않는다
-      const lead = /^\s*(?:은|는)?[\s:：|)\]*\-–—·]*/u.exec(seg)?.[0].length ?? 0;
       const like = m.groups?.end ? DATE_LIKE.exec(seg.slice(lead)) : null;
       if (like) {
         const end = from + lead + like[0].length;
@@ -159,13 +181,13 @@ function spansOf(text: string, base: string): Span[] {
     const until = /^\s*(?:\([^)\n]{1,4}\))?[^가-힣\n]{0,8}(?:(?:오전|오후|낮|밤|저녁)?\s*\d{1,2}\s*(?:시|:\s*\d{2})\s*(?:반|\d{1,2}\s*분)?)?\s*까지/u.exec(tail);
     const date = d.value.end || d.value.start;
     const more = altsAfter(text, from + d.end, date, d.guess.includes('year'));
-    const untilMore = more.alts.length > 0 && /까지$/.test(text.slice(0, more.end));
+    const untilMore = (more.alts.length > 0 || more.bad) && /까지$/.test(text.slice(0, more.end));
     if (m.groups?.open && !d.value.end && !until && !untilMore) continue;
     // "마감: 1월 4일부터"는 끝나는 날이 아니다
     if (!d.value.end && /^\s*(?:\([^)\n]{1,4}\))?\s*부터/u.test(tail)) continue;
     const t = read.times[0];
-    const end = from + Math.max(d.end, until ? d.end + until[0].length : 0, t && t.start - d.end < 8 ? t.end : 0, more.alts.length ? more.end - from : 0);
-    add({ start: m.index, end, quote: text.slice(m.index, end).replace(/\s+/g, ' ').trim(), date, alts: more.alts, yearless: d.guess.includes('year'), timed: Boolean(t && t.start - d.end < 8) });
+    const end = from + Math.max(d.end, until ? d.end + until[0].length : 0, t && t.start - d.end < 8 ? t.end : 0, more.alts.length || more.bad ? more.end - from : 0);
+    add({ start: m.index, end, quote: text.slice(m.index, end).replace(/\s+/g, ' ').trim(), date, alts: more.alts, bad: more.bad, yearless: d.guess.includes('year'), timed: Boolean(t && t.start - d.end < 8) });
   }
   for (const m of text.matchAll(UNTIL_BEFORE)) {
     const lineFrom = Math.max(...['\n', ',', ';'].map((c) => text.lastIndexOf(c, m.index))) + 1;
@@ -173,11 +195,15 @@ function spansOf(text: string, base: string): Span[] {
     const read = readMemo(seg, { base });
     const onlyTime = new RegExp(`^${DAY_TAIL}$`, 'u');
     // 날짜와 "까지" 사이에는 요일 · 시각만("1월 14일 또는 15일까지 신청"은 두 날짜를 함께)
-    const both = read.dates.map((x) => ({ x, more: altsAfter(seg, x.end, x.value.end || x.value.start, x.guess.includes('year')) })).find((v) => v.more.alts.length && onlyTime.test(seg.slice(v.more.end)));
+    const both = read.dates.map((x) => ({ x, more: altsAfter(seg, x.end, x.value.end || x.value.start, x.guess.includes('year')) })).find((v) => (v.more.alts.length || v.more.bad) && onlyTime.test(seg.slice(v.more.end)));
     const d = both?.x ?? read.dates[read.dates.length - 1];
-    if (!d || (!both && !onlyTime.test(seg.slice(d.end)))) continue;
+    if (!d || (!both && !onlyTime.test(seg.slice(d.end)))) {
+      const like = DATE_LIKE_END.exec(seg);
+      if (like) add({ start: lineFrom + like.index, end: m.index + m[0].length, quote: text.slice(lineFrom + like.index, m.index + m[0].length).replace(/\s+/g, ' ').trim(), date: '', alts: [], yearless: false, timed: false });
+      continue;
+    }
     const end = m.index + m[0].length;
-    add({ start: lineFrom + d.start, end, quote: text.slice(lineFrom + d.start, end).replace(/\s+/g, ' ').trim(), date: d.value.end || d.value.start, alts: both?.more.alts ?? [], yearless: d.guess.includes('year'), timed: read.times.some((t) => t.start >= d.end) });
+    add({ start: lineFrom + d.start, end, quote: text.slice(lineFrom + d.start, end).replace(/\s+/g, ' ').trim(), date: d.value.end || d.value.start, alts: both?.more.alts ?? [], bad: both?.more.bad, yearless: d.guess.includes('year'), timed: read.times.some((t) => t.start >= d.end) });
   }
   return out.sort((a, b) => a.start - b.start);
 }
@@ -202,7 +228,7 @@ export function readDeadline(text: string, base: string, eventDate = ''): Deadli
   const quote = [...new Set(found.map((s) => s.quote))].join(' · ');
   const out: Deadline = { value: '', quote, guess: [], timed: found.some((s) => s.timed), problem: '', offers: [] };
   if (!dates.length) return { ...out, problem: 'unread' };
-  if (dates.length > 1) return { ...out, problem: 'conflict', offers: dates };
+  if (dates.length > 1 || found.some((s) => s.bad)) return { ...out, problem: 'conflict', offers: dates };
   if (eventDate && dates[0] > eventDate) return { ...out, problem: 'late' };
   if (dates[0] < base) return { ...out, problem: 'past', offers: dates };
   // 행사 날짜에 맞춘 연도는 짐작이 아니다. 행사 날짜를 모르면 메모 규칙 그대로(노란 칸)
