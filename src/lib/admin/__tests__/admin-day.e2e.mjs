@@ -126,7 +126,7 @@ export async function adminDayScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/write/?from=events&template=event_notice`);
       await page.locator('[data-write-step="info"]').waitFor();
       await page.locator('[data-field="center_id"]').selectOption('songdo');
-      await page.getByLabel('제목').first().fill('겨울 설명회 안내');
+      await page.getByLabel(/제목(?! 얹지)/).first().fill('겨울 설명회 안내');
       const at = page.locator('[data-field="ev_at"]');
       await at.fill(`${lastYear()}T14:00`);
       await at.dispatchEvent('change');
@@ -168,7 +168,7 @@ export async function adminDayScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/write/?from=events&template=event_notice`);
       await page.locator('[data-write-step="info"]').waitFor();
       if (admin === OWNER) await page.locator('[data-field="center_id"]').selectOption('songdo');
-      await page.getByLabel('제목').first().fill('겨울 설명회 안내');
+      await page.getByLabel(/제목(?! 얹지)/).first().fill('겨울 설명회 안내');
       await page.locator('[data-field="ev_at"]').fill(`${day}T14:00`);
       await page.locator('[data-field="body"]').fill('학부모님께 설명회를 안내합니다. 많은 참석 바랍니다.');
       const next = page.getByRole('button', { name: '다음', exact: true });

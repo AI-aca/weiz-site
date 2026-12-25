@@ -125,7 +125,7 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     assert.doesNotMatch(JSON.stringify(s[0].body), /겨울 안내/, '파일 이름이 나감');
     assert.notEqual(sha(Buffer.from(s[0].body.files[0].data, 'base64')), sha(p.buffer), '원본 바이트가 그대로 나감');
     // 넣은 칸: 가짜 응답(ai-extract fake.ts imageResponse) 제목 · 첫 요점 · 날짜 표
-    assert.equal(await page.getByLabel('제목').inputValue(), '가짜 응답 센터 일정 안내');
+    assert.equal(await page.getByLabel(/제목(?! 얹지)/).inputValue(), '가짜 응답 센터 일정 안내');
     assert.match(await page.locator('[data-write-step="info"] textarea[data-field="body"]').inputValue(), /새 학기 개강/);
     assert.equal(await page.locator('[data-text-pics]').count(), 0, '읽은 그림 상자가 남음');
     assert.equal(uploads(log).length, 0, '그림이 사진으로 올라감');
@@ -137,7 +137,7 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     await done.locator('[data-text-pics-undo]').click();
     await page.locator('[data-text-pics-done]').waitFor();
     assert.equal(await page.locator('[data-text-pics-done]').textContent().then((t) => t.includes(TEXT_PIC_READ.undone)), true);
-    assert.equal(await page.getByLabel('제목').inputValue(), '');
+    assert.equal(await page.getByLabel(/제목(?! 얹지)/).inputValue(), '');
     assert.equal(await page.locator('[data-write-step="info"] textarea[data-field="body"]').inputValue(), '');
     await page.close();
   });

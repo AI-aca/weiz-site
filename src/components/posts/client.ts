@@ -129,6 +129,11 @@ function fillOver(li: HTMLElement, post: PostSummary, event: PostEvent | null, p
     return;
   }
   setText(slot(box, 'over-kind'), over.kind);
+  if (over.plain) {
+    box.dataset.plain = '';
+    slot(box, 'over-text')?.remove();
+    return;
+  }
   setText(slot(box, 'over-title'), over.title);
   setText(slot(box, 'over-grades'), over.grades);
   setText(slot(box, 'over-note'), over.who);

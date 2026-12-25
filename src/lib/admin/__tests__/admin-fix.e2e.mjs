@@ -46,7 +46,7 @@ async function pressUntil(page, button, done) {
 async function openHonor(page, base) {
   await page.goto(`${base}/admin/stories/#new`);
   await page.locator('[data-post-actions]').waitFor();
-  await page.getByLabel('제목').fill('[가짜] 2학기 내신 우수자');
+  await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 2학기 내신 우수자');
   await page.getByLabel('분류').selectOption('내신 우수자');
   await page.locator('[data-consent] input[type="checkbox"]').check();
 }
@@ -545,7 +545,7 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/admin/write/?from=notice`);
     await page.locator('[data-template="general_notice"]').click();
     await page.locator('[data-write-step="info"]').waitFor();
-    await page.getByLabel('제목').fill('[가짜] 남겨 둘 공지');
+    await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 남겨 둘 공지');
     await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 본문입니다.');
     await page.locator('[data-autosave]', { hasText: '이 기기에 자동 보관' }).first().waitFor();
     await page.reload();

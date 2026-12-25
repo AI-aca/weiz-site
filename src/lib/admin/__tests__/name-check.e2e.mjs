@@ -66,7 +66,7 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/write/?from=notice`);
       await page.locator('[data-template="general_notice"]').click();
       await page.locator('[data-write-step="info"]').waitFor();
-      await page.getByLabel('제목').fill('[가짜] 자석 실험 안내');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 자석 실험 안내');
       await page.locator('[data-write-step] [data-field="body"]').fill(BODY);
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
@@ -196,7 +196,7 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
     const page = await newPage(360);
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true });
     await page.goto(`${base}/admin/stories/#new`);
-    await page.getByLabel('제목').fill('[가짜] 발표 수업');
+    await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 발표 수업');
     await page.getByLabel('분류').selectOption('센터 이모저모');
     await page.locator('textarea[data-field="body"]').fill('[가짜] 하윤이가 발표 순서를 정했습니다.');
     const req = page.locator('[data-post-actions] button', { hasText: '확인 요청' });
@@ -253,7 +253,7 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/admin/write/?from=notice`);
     await page.locator('[data-template="general_notice"]').click();
     await page.locator('[data-write-step="info"]').waitFor();
-    await page.getByLabel('제목').fill('[가짜] 교실 옮김 안내');
+    await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 교실 옮김 안내');
     await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 이번 주부터 교실을 옮깁니다.');
     const place = page.locator('[data-fact-input="place"]');
     if (!(await place.isVisible())) await page.locator('[data-write-step="info"] details:has([data-fact-input="place"]) > summary').click();
@@ -275,7 +275,7 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
     const page = await newPage(360);
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, reject: ({ table }) => (table === 'post_sources' ? '[가짜] 권한 없음' : null) });
     await page.goto(`${base}/admin/stories/#new`);
-    await page.getByLabel('제목').fill('[가짜] 발표 수업');
+    await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 발표 수업');
     await page.getByLabel('분류').selectOption('센터 이모저모');
     await page.locator('textarea[data-field="body"]').fill('[가짜] 하윤이가 발표 순서를 정했습니다.');
     const req = page.locator('[data-post-actions] button', { hasText: '확인 요청' });
@@ -420,7 +420,7 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/write/?from=notice`);
       await page.locator('[data-template="general_notice"]').click();
       await page.locator('[data-write-step="info"]').waitFor();
-      await page.getByLabel('제목').fill('[가짜] 발표 수업');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 발표 수업');
       await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 하윤이가 발표 순서를 정했습니다.');
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="preview"]').waitFor();

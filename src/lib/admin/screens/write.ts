@@ -118,6 +118,8 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { createPhotoUndo } from '../editor/photo-undo';
 import { photoManager, type PhotoItem, type Photos } from '../editor/photos';
 import { aiCoverPanel } from '../editor/ai-cover';
+import { coverPlainField } from '../editor/cover-plain-field';
+import { coverPlainOf, withCoverPlain } from '../../cover-plain';
 import { textPicNote } from '../editor/photos';
 import { buildImageRequest } from '../ai-image';
 import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
@@ -284,7 +286,7 @@ export const TEMPLATE_DESC: Record<TemplateCode, string> = {
   class_open: '반 정보를 넣으면 반 표가 만들어집니다.',
   event_notice: '일정 · 예약과 안내 글이 함께 만들어집니다.',
   general_notice: '제목과 본문만 써도 됩니다. 날짜 · 시간 · 장소를 넣으면 글 맨 위 상자에 보입니다.',
-  result_news: '합격 실적 화면에 넣은 줄에서 그해 것을 골라 보여 줍니다.',
+  result_news: '합격 실적 화면에 넣은 실적에서 그해 것을 골라 보여 줍니다.',
   admission_story: '제목 · 본문 · 사진을 넣습니다.',
   class_look: '어떤 수업이었는지 한 줄과 본문만 써도 됩니다.',
   study_note: '노트의 좋은 점 한 줄과 본문만 써도 됩니다.',
@@ -358,6 +360,8 @@ interface WState {
   files: PostFile[];
   /** 사진 가림 기록(센터 이야기 글 — 사진 칸이 돌려준 것, 저장 때 template_data.photo_checks) */
   checks: PhotoCheck[];
+  /** 대표 사진 위에 제목을 얹지 않기(공지사항 · 입시정보 — 저장 때 template_data.cover_plain, ../../cover-plain.ts) */
+  coverPlain: boolean;
 }
 
 /** 검사에 걸린 곳: 문구 + 초점을 줄 칸(data-field) + 고칠 걸음 */
@@ -565,6 +569,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     images: toImages(r.images),
     files: toFiles(r.attachments),
     checks: checksOf(r.template_data),
+    coverPlain: coverPlainOf(r.template_data),
   });
   const draftEvent = (d: Draft): { templateData: unknown; event: EventForm } => {
     if (d.template !== 'event_notice') return { templateData: d.templateData ?? null, event: { ...EMPTY_EVENT_FORM, target_grades: [] } };
@@ -586,6 +591,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     images: d.images,
     files: d.files,
     checks: checksOf(d.templateData),
+    coverPlain: coverPlainOf(d.templateData),
   });
 
   // ── 처음 상태: 서버 글 → 기기 보관본이 있으면 그것으로 이어 하기
@@ -594,7 +600,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     ? asking() && ereq
       ? fromRow(withRequest(row, ereq), eventRow ? eventWithRequest(eventRow, ereq) : eventRow)
       : fromRow(row)
-    : { template: null, center_id: ownCenterOr(ctx, ctx.scope), title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, event: { ...EMPTY_EVENT_FORM, target_grades: [] }, cover: null, images: [], files: [], checks: [] };
+    : { template: null, center_id: ownCenterOr(ctx, ctx.scope), title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, event: { ...EMPTY_EVENT_FORM, target_grades: [] }, cover: null, images: [], files: [], checks: [], coverPlain: false };
   /** 총괄 관리자의 새 공지 센터 칸을 골랐나(아래 centerChosen) */
   let centerPicked: boolean | null = null;
   let original = row && asking() ? mediaOf(row) : { cover: state.cover, images: state.images, files: state.files };
@@ -1006,7 +1012,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       // 총괄 관리자의 새 공지: 센터를 골랐나(통합 = center_id null 과 고르지 않음을 가름 — PR #291 채점 막힘 2)
       ...(centerMustPick() ? { centerPicked: centerChosen() } : {}),
       // 설명회·간담회: 틀 자료(다루는 내용) 옆에 일정 입력 값을 함께 보관한다(서버에는 일정 표로 따로 간다)
-      templateData: isEv() ? { ...(tdata() ?? {}), event: { ...state.event } } : withChecks(state.templateData),
+      templateData: isEv() ? { ...(tdata() ?? {}), event: { ...state.event } } : withPlain(withChecks(state.templateData)),
       cover: state.cover,
       images: state.images,
       files: state.files,
@@ -1175,7 +1181,19 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 저장할 틀 자료: 반 목록 · 소식지 틀이면 그 자료, 요점 상자 틀이면 factsSaveData(아는 칸만, 넣은 값이 없거나 걸리면 null), 자료 없는 틀이면 null. 센터 이야기 글은 사진 가림 기록을 붙인다(withChecks) */
   function tdata(): Record<string, unknown> | null {
     const data = rawTdata();
-    return masked() ? withChecks(data) : data;
+    return withPlain(masked() ? withChecks(data) : data);
+  }
+  /** "사진 위에 제목 얹지 않기" 체크를 틀 자료에 적는다(센터 이야기 카드는 처음부터 얹지 않아 적지 않는다) */
+  function withPlain(data: Record<string, unknown> | null): Record<string, unknown> | null {
+    return withCoverPlain(data, state.coverPlain && typeOf() !== 'story');
+  }
+  /** 사진 칸 끝의 체크 하나 */
+  function plainField(): HTMLElement | null {
+    if (typeOf() === 'story') return null;
+    return coverPlainField(state.coverPlain, (on) => {
+      state.coverPlain = on;
+      changed();
+    }).el;
   }
   function rawTdata(): Record<string, unknown> | null {
     if (!state.template || isMisc(state.template)) return null;
@@ -1510,7 +1528,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const ev = asking() && ereq && eventRow ? eventWithRequest(eventRow, ereq) : eventRow;
     const mine = draftEvent(d);
     return [
-      ...keptDiffRows({ ...base, template_data: { topics: topicsOf(base.template_data) } }, { ...d, templateData: mine.templateData }),
+      ...keptDiffRows({ ...base, template_data: withCoverPlain({ topics: topicsOf(base.template_data) }, coverPlainOf(base.template_data)) }, { ...d, templateData: withCoverPlain(mine.templateData, coverPlainOf(d.templateData)) }),
       ...keptEventRows(eventFormOf(ev), mine.event),
     ];
   }
@@ -2766,13 +2784,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       aiCover = panel;
       photos.el.append(panel.el);
     }
+    const plain = photos ? plainField() : null;
+    if (plain && photos) photos.el.append(plain);
     // 문서 속 그림(사진 후보)은 사진 칸 맨 위 — 후보가 남아 있으면 접힌 칸도 펼친다
     const pics = photos ? docPhotoBox() : null;
     if (pics && photos) photos.el.querySelector('legend')?.after(pics);
     textPicSlot = photos ? h('div', { 'data-text-pics-slot': '' }) : null;
     if (textPicSlot && photos) photos.el.querySelector('legend')?.after(textPicSlot);
     drawTextPics();
-    const hasPhotos = state.images.length > 0 || Boolean(state.cover) || pics !== null;
+    const hasPhotos = state.images.length > 0 || Boolean(state.cover) || state.coverPlain || pics !== null;
     if (classMore) {
       form.append(moreFold(isAdm() ? 'admission_body' : 'class_open', '본문 · 사진', Boolean(state.body.trim()) || hasPhotos || aiOff || !carry.el.hidden, [carry.el, bodyBox.el, photos?.el ?? null]));
     } else if (evFields) {
@@ -3444,7 +3464,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     });
     if (!photos) return null;
     drops = dropNotes(() => original);
-    photos.el.append(drops.photos, drops.cover);
+    photos.el.append(drops.photos, drops.cover, ...[plainField()].filter((x): x is HTMLElement => x !== null));
     drops.update({ cover: state.cover, images: state.images, files: state.files }, publishedOnce(row) && !askMode);
     textPicSlot = h('div', { 'data-text-pics-slot': '' });
     photos.el.querySelector('legend')?.after(textPicSlot);

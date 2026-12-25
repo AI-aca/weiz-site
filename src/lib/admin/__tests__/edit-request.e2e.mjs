@@ -38,7 +38,7 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
     const log = await mock(page, ref, { admin: MANAGER, tables: auditTables() });
     await page.goto(`${base}/admin/notices/#edit-13`);
     await page.locator('[data-post-actions]').waitFor();
-    assert.equal(await page.getByLabel('제목').isDisabled(), true, '제목 칸이 잠기지 않았습니다');
+    assert.equal(await page.getByLabel(/제목(?! 얹지)/).isDisabled(), true, '제목 칸이 잠기지 않았습니다');
     assert.equal(await page.locator('[data-lock-note]').count(), 1, '잠긴 이유가 없습니다');
     assert.equal(await page.locator('[data-action="edit-request"]').count(), 0, '묶음 없는 DB 에 수정 요청 단추가 있습니다');
     assert.equal(await page.locator('[data-edit-box]').count(), 0);
@@ -66,11 +66,11 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
       const log = await mock(page, ref, { admin: MANAGER, tables: t });
       await page.goto(`${base}/admin/notices/#edit-13`);
       await page.locator('[data-post-actions]').waitFor();
-      assert.equal(await page.getByLabel('제목').isDisabled(), false, '공개 글 제목 칸이 잠겼습니다');
+      assert.equal(await page.getByLabel(/제목(?! 얹지)/).isDisabled(), false, '공개 글 제목 칸이 잠겼습니다');
       assert.equal(await page.locator('[data-lock-note]').count(), 0, '수정 요청을 받는데 잠긴 이유가 보입니다');
       assert.equal(await page.locator('[data-edit-box]').getAttribute('data-edit-box'), 'none');
       await shot(page, `manager-before-${width}`);
-      await page.getByLabel('제목').fill(NEW_TITLE);
+      await page.getByLabel(/제목(?! 얹지)/).fill(NEW_TITLE);
       await page.locator('[data-action="edit-request"]').click();
       await page.locator('[data-edit-box="open"]').waitFor();
       const sent = rpcs(log, 'post_edit_request_submit');
@@ -93,12 +93,12 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/notices/#edit-13`);
       await page.reload();
       await page.locator('[data-edit-box="open"]').waitFor();
-      assert.equal(await page.getByLabel('제목').inputValue(), NEW_TITLE, '다시 열면 요청한 값이 보여야 합니다');
+      assert.equal(await page.getByLabel(/제목(?! 얹지)/).inputValue(), NEW_TITLE, '다시 열면 요청한 값이 보여야 합니다');
       await page.locator('[data-action="edit-withdraw"]').click();
       await page.locator('[data-edit-box="none"]').waitFor();
       assert.equal(t.post_edit_requests.length, 0, '거둔 요청이 남았습니다');
       assert.equal(t.posts.find((p) => p.id === 13).title, OLD_TITLE);
-      assert.equal(await page.getByLabel('제목').inputValue(), OLD_TITLE, '거둔 뒤에는 공개 글 값으로 돌아가야 합니다');
+      assert.equal(await page.getByLabel(/제목(?! 얹지)/).inputValue(), OLD_TITLE, '거둔 뒤에는 공개 글 값으로 돌아가야 합니다');
     });
   }
 
@@ -433,7 +433,7 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
     const log = await mock(page, ref, { admin: MANAGER, tables: t });
     await page.goto(`${base}/admin/notices/#edit-13`);
     await page.locator('[data-edit-box="none"]').waitFor();
-    await page.getByLabel('제목').fill(NEW_TITLE);
+    await page.getByLabel(/제목(?! 얹지)/).fill(NEW_TITLE);
     // 그 사이 다른 기기에서 요청이 생김 → 보내기 실패
     t.post_edit_requests.push(request({ post_values: { title: '[가짜] 다른 기기 제목' }, updated_at: '2026-12-06T05:00:00Z' }));
     await page.locator('[data-action="edit-request"]').click();

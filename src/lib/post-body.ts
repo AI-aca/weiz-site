@@ -429,7 +429,7 @@ export function bundleLayout(items: readonly GalleryItem[]): { item: GalleryItem
 }
 
 /** 칸 모양별 sizes(본문 폭 720px, 휴대폰은 화면 폭) — 작은 판(800w)과 원본 중 고를 때 */
-const CELL_SIZES: Record<BundleCell, string> = {
+export const CELL_SIZES: Record<BundleCell, string> = {
   third: '(min-width: 768px) 240px, 34vw',
   half: '(min-width: 768px) 360px, 50vw',
   lead: '(min-width: 768px) 240px, 100vw',

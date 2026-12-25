@@ -39,6 +39,8 @@ import {
 } from '../../posts';
 import { KEEP_NOTE, clearDraft, draftIds, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, photosLeftNote, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { bodyField } from '../editor/body-field';
+import { coverPlainField } from '../editor/cover-plain-field';
+import { coverPlainOf, withCoverPlain } from '../../cover-plain';
 import { classPanel, type ClassPanel } from '../editor/classes';
 import { validateConcept } from '../../post-concept';
 import { TEMPLATES, conceptMode, factsSaveData, isFactsTemplate, isTemplateCode, templateBlockText, templatesFor, type TemplateCode } from '../../post-template';
@@ -831,7 +833,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const visuals = Object.fromEntries(Object.entries(keptData ?? {}).filter(([k]) => k === 'points' || k === 'timeline' || k === 'concept'));
       return raw ? { ...visuals, ...facts.form() } : (factsSaveData(factsTpl, { ...visuals, ...facts.value() }) as Record<string, unknown> | null);
     };
-    const templateData = (raw = false): Record<string, unknown> | null => {
+    /** 대표 사진 위에 제목을 얹지 않기(공지사항 · 입시정보 — ../../cover-plain.ts) */
+    let coverPlain = coverPlainOf(start.templateData);
+    const templateData = (raw = false): Record<string, unknown> | null => withCoverPlain(maskedData(raw), coverPlain && type !== 'story');
+    const maskedData = (raw: boolean): Record<string, unknown> | null => {
       const base = classes ? { ...classes.data() } : facts ? factsBase(raw) : keptData;
       if (!masked) return base;
       const rest: Record<string, unknown> = { ...(base ?? {}) };
@@ -975,6 +980,12 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         masked ? null : coverInput,
         coverState,
         drops.cover,
+        type === 'story'
+          ? null
+          : coverPlainField(coverPlain, (on) => {
+              coverPlain = on;
+              changed();
+            }).el,
       ),
     );
 

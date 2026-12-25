@@ -159,7 +159,7 @@ export async function aiOffScenarios({ scenario, newPage, ref, base }) {
       await make.locator('[data-action="ai-direct"]').click();
       await page.locator('[data-write-step="info"]').waitFor();
       await page.locator('[data-write-step="info"] [data-field="body"]').fill('[가짜] 직접 쓴 개강 안내 문장입니다.');
-      await page.getByLabel('제목').fill('[가짜] 개강 안내');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 개강 안내');
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="make"]').waitFor();
       await page.getByRole('button', { name: '다음', exact: true }).click();

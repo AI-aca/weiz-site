@@ -178,13 +178,13 @@ export async function multiCenterScenarios({ scenario, newPage, ref, base }) {
     const log = await mock(page, ref, { admin: { ...TWO, center_ids: ['songdo', 'cheongna'] }, tables: t });
     await page.goto(`${base}/admin/notices/#edit-15`);
     await page.locator('[data-post-actions]').waitFor();
-    assert.equal(await page.getByLabel('제목').isDisabled(), false, '맡은 센터 공개 글 제목 칸이 잠겼습니다');
+    assert.equal(await page.getByLabel(/제목(?! 얹지)/).isDisabled(), false, '맡은 센터 공개 글 제목 칸이 잠겼습니다');
     // 수정 요청 모드에서 센터는 요청 칸이 아니다 — 고르기 칸이 열려 바꿀 수 있어 보이면 안 된다(PR #257 재채점 권고 2)
     const center = page.locator('[data-field="center_id"]');
     assert.equal(await center.isDisabled(), true, '수정 요청 모드에서 센터 고르기 칸이 열려 있습니다');
     assert.equal(await center.inputValue(), 'cheongna', '글의 센터(청라)로 잠겨야 합니다');
     await page.getByText('공개 중인 글의 센터는 수정 요청으로 바꿀 수 없습니다.').waitFor();
-    await page.getByLabel('제목').fill('[가짜] 청라 공지 고친 제목');
+    await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 청라 공지 고친 제목');
     await page.locator('[data-action="edit-request"]').click();
     await page.locator('[data-edit-box="open"]').waitFor();
     assert.deepEqual(log.filter((l) => l.method === 'POST' && l.table === 'post_edit_request_submit').map((l) => l.body.p_post), [15]);
@@ -197,7 +197,7 @@ export async function multiCenterScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-post-actions]').waitFor();
     const btn = page.locator('[data-action="edit-request"]');
     if (await btn.count()) {
-      await page.getByLabel('제목').fill('[가짜] 배곧 공지 고친 제목').catch(() => {});
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 배곧 공지 고친 제목').catch(() => {});
       await btn.click().catch(() => {});
       await page.waitForTimeout(500);
     }

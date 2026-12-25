@@ -8,6 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { FAKE_RESULT_ENTRIES } from '../../../../verify/fake-data.mjs';
 import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
 import { fixTables, seatCounts } from './admin-fix2.e2e.mjs';
 
@@ -23,7 +24,7 @@ const TWO = { ...MANAGER, id: '00000000-0000-0000-0000-0000000000a2', name: '두
 async function revoke(page, log, admin = MANAGER) {
   let gone = false;
   await page.route(/\/rest\/v1\/admins\?/, (r) => (gone ? r.fulfill({ headers: JSON_HEADERS, json: [{ id: admin.id, name: admin.name, role: admin.role, center_id: admin.center_id, is_active: false }] }) : r.fallback()));
-  await page.route(/\/rest\/v1\/(?:centers|inquiries|posts)\?/, (r) => {
+  await page.route(/\/rest\/v1\/(?:centers|inquiries|posts|result_entries)\?/, (r) => {
     const m = r.request().method();
     if (!gone || (m !== 'PATCH' && m !== 'DELETE')) return r.fallback();
     log.push({ method: m, table: new URL(r.request().url()).pathname.split('/').pop(), search: '', body: null });
@@ -82,6 +83,7 @@ export async function dayWalk2Scenarios({ scenario, newPage, ref, base }) {
       await settle(page);
       assert.equal(row.phone, '032-888-0000', '묻지 않고 덮어씀');
       assert.match(await said(page), /다른 관리자가 바꾼 칸이 있어 아직 저장하지 않았습니다.*"032-888-0000"/);
+      assert.equal(await page.locator('.adm-toast:visible').count(), 0, '저장하지 않았는데 앞서 뜬 "저장했습니다" 알림이 남음');
       await checkScreen(page, `센터 정보 겹침 ${width}`, width);
       await shot(page, `center-clash-${width}`);
       await saveCenter(page);
@@ -132,6 +134,22 @@ export async function dayWalk2Scenarios({ scenario, newPage, ref, base }) {
     const text = await said(page);
     assert.doesNotMatch(text, /지웠습니다/);
     assert.match(text, LOST);
+    await page.context().close();
+  });
+
+  await scenario('줄기4차 ① 360px 열어 둔 합격 실적에서 권한이 거두어진 뒤 숨기기: 다른 곳에서 바뀐 것처럼 말하지 않고 까닭을 말한다', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { result_entries: structuredClone(FAKE_RESULT_ENTRIES), result_settings: [] } });
+    const off = await revoke(page, log);
+    await page.goto(`${base}/admin/results/`);
+    const hide = page.locator('[data-row-action="unpublish"]').first();
+    await hide.waitFor();
+    off();
+    page.removeAllListeners('dialog');
+    page.on('dialog', (d) => void d.accept());
+    await hide.click();
+    await settle(page);
+    assert.match(await said(page), LOST);
     await page.context().close();
   });
 
@@ -244,10 +262,10 @@ export async function dayWalk2Scenarios({ scenario, newPage, ref, base }) {
     await page.context().close();
   });
 
-  await scenario('줄기4차 ⑤ 1280px 메모: 그 사이 다른 관리자가 적은 메모를 덮어쓰지 않고 먼저 보여 준다', async () => {
+  await scenario('줄기4차 ⑤ 1280px 메모: 그 사이 다른 관리자가 적은 메모를 덮어쓰지 않고 먼저 보여 준다(창을 닫았다 열어도)', async () => {
     const page = await newPage(1280);
     const t = fixTables();
-    await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t) });
+    const log = await mock(page, ref, { admin: MANAGER, tables: t, counts: seatCounts(t) });
     await page.goto(`${base}/admin/inquiries/`);
     await card(page, '가짜학생').click();
     const dlg = page.locator('dialog[open]');
@@ -256,10 +274,17 @@ export async function dayWalk2Scenarios({ scenario, newPage, ref, base }) {
     row.admin_memo = '[가짜] 다른 관리자가 통화함';
     await dlg.getByRole('button', { name: '메모 저장' }).click();
     await settle(page);
+    assert.deepEqual(saves(log, 'inquiries').map((s) => s.body), [], '다른 관리자의 메모를 보이지 않고 덮어쓰는 저장을 보냄');
     assert.equal(row.admin_memo, '[가짜] 다른 관리자가 통화함', '다른 관리자의 메모를 덮어씀');
     assert.match(await dlg.locator('[data-memo-error]').innerText(), /다른 관리자가 메모를 바꿨습니다.*다른 관리자가 통화함/);
     await checkScreen(page, '메모 겹침 1280', 1280);
     await shot(page, 'memo-clash-1280');
+    // 겹쳤다는 안내를 보고 닫았다 다시 열어도 남이 적은 메모를 다시 보여 준다
+    await dlg.getByRole('button', { name: '닫기', exact: true }).click();
+    await settle(page);
+    await card(page, '가짜학생').click();
+    assert.equal(await dlg.locator('textarea').inputValue(), '[가짜] 내 메모');
+    assert.match(await dlg.locator('[data-memo-restored]').innerText(), /지금 서버 메모: "\[가짜\] 다른 관리자가 통화함"/, '다시 열면 남이 적은 메모를 볼 곳이 없음');
     await dlg.getByRole('button', { name: '메모 저장' }).click();
     await settle(page);
     assert.equal(row.admin_memo, '[가짜] 내 메모');
@@ -288,8 +313,8 @@ export async function dayWalk2Scenarios({ scenario, newPage, ref, base }) {
     await mock(page, ref, { admin: null });
     await page.goto(`${base}/results/`);
     await page.emulateMedia({ media: 'print' });
-    const got = await page.evaluate(() => ({ skip: getComputedStyle(document.querySelector('.skip-link')).display, color: getComputedStyle(document.querySelector('.res')).printColorAdjust }));
-    assert.deepEqual(got, { skip: 'none', color: 'exact' });
+    const got = await page.evaluate(() => ({ skip: getComputedStyle(document.querySelector('.skip-link')).display, color: getComputedStyle(document.querySelector('.res')).printColorAdjust, scope: getComputedStyle(document.querySelector('[data-scope-link][aria-current="page"]')).printColorAdjust }));
+    assert.deepEqual(got, { skip: 'none', color: 'exact', scope: 'exact' });
     await page.context().close();
   });
 }

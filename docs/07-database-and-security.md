@@ -74,7 +74,7 @@ AI 서버 함수 `ai-write` · `ai-extract` · `ai-image`: **2026-12-17 16:51 �
 | `reviewed_at` · `reviewed_by` | 마지막 공개·돌려보내기 시각·확인자 — 트리거만 적는다 |
 | `return_reason` | 돌려보낸 사유(1~300자, 운영실에 보임). 원장님이 확인 대기 글을 임시저장으로 돌릴 때 필수. 다시 요청하거나 공개하면 지워진다 |
 | `template` | 글 틀(null = 직접 쓰기 글). 공지사항: `newsletter`(소식지) · `class_open`(학급개설안내) · `event_notice`(설명회·간담회) · `general_notice`(일반 공지) / 센터 이야기: `result_news`(합격 소식) · `admission_story`(입시정보) · `class_look`(수업 살펴보기) · `study_note`(학습노트 및 우수일기). 만든 뒤 바꿀 수 없다(원장님 포함) |
-| `template_data` | 틀 자료(표·달력을 그릴 공개 값, JSON 객체, 200KB 이하). 운영실 원본 메모·채점은 `post_sources` 에 |
+| `template_data` | 틀 자료(표·달력을 그릴 공개 값, JSON 객체, 200KB 이하). 운영실 원본 메모·채점은 `post_sources` 에. 켠 글에만 `cover_plain: true`(카드 사진 위에 제목 얹지 않기 — `src/lib/cover-plain.ts`, 새 칸 · 새 규칙 없음. 목록 조회는 `template_data->>cover_plain` 값 하나만 받는다) |
 | `event_id` | 설명회·간담회 안내 글 ↔ 일정(`event_notice` 틀만, 일정 하나에 글 하나) |
 | `newsletter_month` | 소식지의 달(그 달 1일, 센터 필수). **센터·달마다 소식지 한 건**(유일 색인) |
 | `published_at` | 발행 시각 — 발행할 때 비어 있으면 트리거가 지금 시각을 넣는다 |
