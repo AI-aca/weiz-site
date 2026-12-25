@@ -19,6 +19,7 @@
 
 - 터치 영역 최소 44×44px, 인접 버튼 간격 8px 이상
 - 입력칸 글자 16px 이상(아이폰 자동 확대 방지)
+- 아이폰 엔진 시험(`scripts/ui-audit/webkit.e2e.mjs`, CI 의 ui-webkit): 예약 양식의 첫 오류 칸 · 완료 안내가 화면 안에 오는지, 고르는 칸 바탕, 안내 글자 대비, 전화 시트 초점. 노치 · 홈 막대는 크롬의 안전 영역 흉내로 잰다(컴퓨터의 웹킷은 `env(safe-area-inset-*)` 가 0). 좌우 노치는 `--gutter` 가, 창 아래 막대는 창 안 글의 아래 여백이 비킨다. 실제 아이폰의 날짜 고르기 · 읽어 주기(VoiceOver)는 이 시험이 보지 못한다
 - 연락처 `type="tel" inputmode="tel" autocomplete="tel"`, 이름 `autocomplete="name"`
 - 날짜는 네이티브 `type="date"` (모바일 달력)
 - 키보드가 올라와도 제출 버튼이 가려지지 않게(폼 아래 여백)
