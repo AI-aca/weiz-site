@@ -26,9 +26,9 @@ const OVER_MAX = 2;
 const LIMITS = {
   '/': { code: 63, font: 135 },
   '/songdo/': { code: 57, font: 108 },
-  '/songdo/notices/': { code: 102, font: 145 },
-  '/songdo/stories/': { code: 98, font: 180 },
-  '/admission/': { code: 101, font: 308 },
+  '/songdo/notices/': { code: 102, font: 108 },
+  '/songdo/stories/': { code: 98, font: 108 },
+  '/admission/': { code: 101, font: 108 },
   '/events/': { code: 93, font: 135 },
   '/songdo/stories/251/': { code: 60, font: 108 },
   '/songdo/stories/252/': { code: 64, font: 108 },
@@ -142,6 +142,9 @@ for (const url of ['/', '/songdo/']) {
     await page.waitForFunction(() => Math.abs(document.getElementById('reserve').getBoundingClientRect().top - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0)) < 40, null, { timeout: 5000 });
     assert.equal(new URL(page.url()).hash, '#reserve');
     assert.equal(await page.evaluate(() => history.length), before + 1, '기록은 하나만 늘어난다');
+    // 도착 자리에 닿는 칸만: 쪽의 칸을 모두 그리면 1초 뒤 다시 누른 단추가 그 일에 걸렸다(PR 392 채점 1)
+    const drawn = await page.evaluate(() => [...document.querySelectorAll('#main > section, .site-footer')].filter((s) => s.style.contentVisibility === 'visible').length);
+    assert.ok(drawn > 0 && drawn <= 4, `${url}: 한 번 눌러 이동하는 데 미룬 칸 ${drawn}개를 그렸다(4개까지)`);
     assert.deepEqual(errors, []);
     await context.close();
   });
@@ -165,6 +168,32 @@ test('/songdo/ 메뉴 첫 누름: 글꼴 되돌리기 · 움직임 준비는 누
   assert.equal(inTap.gsap, 0, '누름의 답이 그려지기 전에 움직임을 준비했다');
   // 그 뒤에는 한다(미루기만 하고 빠뜨리지 않음)
   await page.waitForFunction(() => !document.querySelector('section[data-font-hold]') && performance.getEntriesByType('resource').some((r) => /\/gsap\./.test(r.name)), null, { timeout: 5000 });
+  // 아직 그리지 않은 칸은 건드리지 않고(그 칸을 모두 배치해 이어지는 누름이 늦었다, PR 392 채점 1), 굴려서 그릴 때 준비한다
+  const hidden = (undrawn) => page.evaluate((undrawn) => [...document.querySelectorAll('[data-motion]')].flatMap((el) => [el, ...el.children]).filter((el) => el.style.opacity === '0' && (!undrawn || !el.checkVisibility({ contentVisibilityAuto: true }))).length, undrawn);
+  await page.waitForTimeout(1500);
+  assert.equal(await hidden(true), 0, '아직 그리지 않은 칸의 움직임까지 준비했다');
+  await page.evaluate(() => document.querySelector('[data-switch-toggle]').click());
+  let moved = 0;
+  for (let y = 0; y < (await page.evaluate(() => document.documentElement.scrollHeight)); y += 500) {
+    await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y);
+    await page.waitForTimeout(120);
+    moved += await hidden(false);
+  }
+  assert.ok(moved > 0, '굴려도 움직임이 준비되지 않는다');
+  await page.waitForFunction(() => ![...document.querySelectorAll('[data-motion]')].flatMap((el) => [el, ...el.children]).some((el) => el.style.opacity === '0'), null, { timeout: 5000 });
   assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('2배 PC 화면: 묶음 칸의 사진은 그려지는 폭보다 작은 파일을 고르지 않는다(4:3 칸에 3:2 사진은 칸보다 1.125배 넓게 그려진다, PR 392 채점 4)', async () => {
+  const { page, context } = await openPage(browser, `${base}/songdo/stories/252/`, { width: 1280, height: 800, scale: 2 });
+  await scrollThrough(page);
+  const cells = await page.evaluate(() => [...document.querySelectorAll('.post-bundle__item img')].filter((i) => i.srcset && i.naturalWidth).map((i) => {
+    const box = i.getBoundingClientRect();
+    const drawn = Math.max(box.width, (box.height * Number(i.getAttribute('width'))) / Number(i.getAttribute('height')));
+    return { cell: i.parentElement.className, need: Math.round(drawn * devicePixelRatio), file: Number(new RegExp(`${i.currentSrc.split('/').pop()} (\\d+)w`).exec(i.srcset)?.[1]) };
+  }));
+  assert.ok(cells.some((c) => /--third/.test(c.cell)), '세 칸 사진이 없어 볼 것이 없다(헛시험)');
+  assert.deepEqual(cells.filter((c) => !(c.file >= c.need)), []);
   await context.close();
 });
