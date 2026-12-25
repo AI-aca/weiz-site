@@ -6,8 +6,11 @@
  * - 사진 묶음: 그 칸을 빼고 남은 장수로 칸 모양을 다시 나눈다(bundle-cells.ts — 빌드와 같은 규칙). 크게 보기(lightbox.ts)는
  *   묶음에 남은 링크만 모으므로 뺀 사진은 넘기기 차례에서도 빠진다. 다 빠지면 묶음도 뺀다.
  * - 대표 이미지(figure.post__cover): 감춘다.
+ * - 작은 판(/_covers/ — 빌드 때 만들어 사이트에 함께 올린 것)으로 보이는 사진은 원본이 지워져도 다음 빌드까지 그대로 열린다.
+ *   그래서 그림이 뜬 뒤 원본이 아직 있는지 물어(HEAD, 몸통 없이) 없으면 같은 길로 감춘다(휴대폰 속도 점검 2026-12-25).
  * 이벤트는 속성(onerror)이 아니라 글 상자에 붙인 잡기 단계 듣기로 받는다(그림 error 는 거품이 일지 않는다).
  */
+import { afterLoadAndPaint } from '../../lib/after-paint';
 import { bundleCells } from '../../lib/bundle-cells';
 
 /**
@@ -51,6 +54,27 @@ function hide(img: HTMLImageElement): void {
   if (box && !box.children.length && !box.textContent?.trim()) box.replaceChildren();
 }
 
+/** 원본이 보관함에서 지워졌는가. 저장소는 없는 파일에 400(또는 404)을 준다. 회선 끊김 · 서버 오류는 지워진 것으로 보지 않는다 */
+async function gone(url: string): Promise<boolean> {
+  try {
+    const { status } = await fetch(url, { method: 'HEAD', cache: 'no-store', priority: 'low' });
+    return status === 400 || status === 404 || status === 410;
+  } catch {
+    return false;
+  }
+}
+
+const asked = new WeakSet<HTMLImageElement>();
+/** 작은 판으로 보이는 그림이면 load 와 첫 그리기가 끝나고 1초 뒤 원본을 확인한다(앞에 끼면 대표 이미지가 뜨는 시각이 0.3초 늦어진다 — Lighthouse). 묶음 칸의 원본은 링크 주소(src 는 .w800. 판) */
+function check(img: HTMLImageElement): void {
+  if (!willFallBack(img) || asked.has(img)) return;
+  asked.add(img);
+  const ask = async () => {
+    if (await gone(img.closest<HTMLAnchorElement>('a[data-lb]')?.href ?? img.src)) hide(img);
+  };
+  afterLoadAndPaint(() => setTimeout(() => void ask(), 1000));
+}
+
 /** 글 상자(article)의 그림을 지켜본다. 나중에 그려 넣는 그림(대체 주소 글)도 같은 듣기로 받는다. */
 export function watchImages(root: HTMLElement): void {
   root.addEventListener(
@@ -60,5 +84,9 @@ export function watchImages(root: HTMLElement): void {
     },
     true,
   );
-  for (const img of root.querySelectorAll('img')) if (broken(img)) hide(img);
+  root.addEventListener('load', (e) => e.target instanceof HTMLImageElement && check(e.target), true);
+  for (const img of root.querySelectorAll('img')) {
+    if (broken(img)) hide(img);
+    else if (img.complete) check(img);
+  }
 }
