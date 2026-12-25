@@ -96,7 +96,7 @@ export const logsScreen: Mount = (body, ctx) => {
   };
   syncCustom();
 
-  const refresh = h('button', { type: 'button', class: 'adm-btn', 'data-log-refresh': '', onclick: () => void load(true) }, '새로고침');
+  const refresh = h('button', { type: 'button', class: 'adm-btn', 'data-log-refresh': '', onclick: () => void load(true) }, '새로 고침');
   const reset = h(
     'button',
     {
@@ -112,7 +112,7 @@ export const logsScreen: Mount = (body, ctx) => {
         void load(true);
       },
     },
-    '초기화',
+    '조건 지우기',
   );
 
   const count = h('p', { class: 'adm-count', role: 'status', 'data-log-count': '' }, '불러오는 중…');
@@ -182,7 +182,7 @@ export const logsScreen: Mount = (body, ctx) => {
     else if (filters.actor) q = q.eq('actor_id', filters.actor);
     if (after) {
       const cursor = cursorFilter(after);
-      if (!cursor) return { error: '다음 기록을 찾지 못했습니다. 새로고침하세요.' };
+      if (!cursor) return { error: '다음 기록을 찾지 못했습니다. 새로 고침하세요.' };
       q = q.or(cursor);
     }
     return { q: q.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE_SIZE) };
@@ -254,7 +254,7 @@ function rowEl(row: LogRow, ctx: AdminContext): HTMLElement {
       h(
         'details',
         { class: 'adm-fold adm-logs__fold' },
-        h('summary', {}, '상세'),
+        h('summary', {}, '자세히'),
         h(
           'dl',
           { class: 'adm-dl' },

@@ -2881,6 +2881,11 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     gap: 6px;
   }
 
+  /* 창 맨 위 상태 꼬리표 · 넣은 센터 줄: 바로 아래 칸 이름표와 붙지 않게(관리자 화면 맞대 보기 1225) */
+  .adm-form > :is(.adm-badges, .adm-card__meta) {
+    margin-bottom: 12px;
+  }
+
   .adm-badge {
     display: inline-block;
     padding: 1px 8px;
@@ -4942,7 +4947,7 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
   .adm-logs__fold > summary {
     min-height: var(--tap);
     padding: 6px 12px;
-    font-size: 14px;
+    font-size: 16px;
   }
 
   .adm-logs__fold .adm-dl {

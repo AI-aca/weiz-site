@@ -169,7 +169,7 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-action="edit-return"]').click();
     await page.waitForTimeout(200);
     assert.equal(rpcs(log, 'post_edit_request_return').length, 0, '사유 없이 돌려보냈습니다');
-    await page.getByLabel('돌려보낼 때 사유(한 줄)').fill('[가짜] 제목을 원래대로 두세요');
+    await page.getByLabel('사유 한 줄').fill('[가짜] 제목을 원래대로 두세요');
     await page.locator('[data-action="edit-return"]').click();
     await page.getByText('돌려보냈습니다. 공개 글은 그대로입니다.').waitFor();
     assert.equal(rpcs(log, 'post_edit_request_return').length, 1);

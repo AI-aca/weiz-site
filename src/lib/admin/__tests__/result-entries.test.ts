@@ -140,14 +140,14 @@ test('관리자 쓰기: 운영실 넣기(숨김) → 고치기(충돌) → 원�
   const mSet = await saveResultSettings(m, defaultSettings('songdo'));
   assert.ok(!mSet.ok && mSet.message.startsWith('권한이 없습니다'));
   const missing = await insertEntries(fakeClient(OWNER, withoutResultTables(copy(FAKE_TABLES))).sb, [INPUT]);
-  assert.deepEqual(missing, { ok: false, reason: 'missing', message: '합격 실적 표가 아직 서버에 없습니다(적용 전). 저장하지 않았습니다.' });
+  assert.deepEqual(missing, { ok: false, reason: 'missing', message: '합격 실적을 저장하는 자리가 서버에 아직 없습니다(준비 중). 저장하지 않았습니다.' });
 });
 
 test('오류 문구', () => {
   assert.equal(entryErrorText({ code: '23514', message: 'new row for relation "result_entries" violates check constraint "result_entries_grade_chk"' }), '학년은 1~6 입니다.');
   assert.equal(entryErrorText({ code: '428C9', message: 'x' }), '가린 이름은 저장할 때 자동으로 만듭니다. 이름 칸만 고치세요.');
   assert.equal(entryErrorText({ code: '42501', message: 'permission denied for table result_entries' }).startsWith('권한이 없습니다'), true);
-  assert.equal(entryErrorText({ code: 'PGRST205', message: 'x' }), '합격 실적 표가 아직 서버에 없습니다(적용 전). 저장하지 않았습니다.');
+  assert.equal(entryErrorText({ code: 'PGRST205', message: 'x' }), '합격 실적을 저장하는 자리가 서버에 아직 없습니다(준비 중). 저장하지 않았습니다.');
 });
 
 // ── 여러 줄 붙여넣기 해석(result-paste.ts) ─────────────────

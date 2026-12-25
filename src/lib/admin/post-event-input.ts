@@ -185,13 +185,13 @@ export function validateEventForm(form: EventForm, title: string): { problems: E
   const problems: EventProblem[] = [];
   const add = (field: EventProblem['field'], message: string) => problems.push({ field, message });
   const t = title.trim();
-  if (!t) add('title', '제목을 입력하세요.');
+  if (!t) add('title', '제목을 적으세요.');
   else if (t.length > EVENT_LIMITS.title) add('title', `제목은 ${EVENT_LIMITS.title}자까지입니다(지금 ${t.length}자).`);
   if (!isEventKind(form.kind)) add('ev_kind', '종류를 고르세요.');
 
   const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(form.at);
   const eventAt = m ? kstIso(m[1], m[2]) : null;
-  if (!form.at) add('ev_at', '일시를 입력하세요.');
+  if (!form.at) add('ev_at', '일시를 고르세요.');
   else if (!eventAt) add('ev_at', '일시가 날짜 · 시각 모양이 아닙니다.');
 
   let endsAt: string | null = null;
@@ -224,7 +224,7 @@ export function validateEventForm(form: EventForm, title: string): { problems: E
   if (cap) {
     const n = /^\d+$/.test(cap) ? Number(cap) : NaN;
     if (!Number.isInteger(n) || n < EVENT_LIMITS.capacityMin || n > EVENT_LIMITS.capacityMax) {
-      add('ev_capacity', `정원은 ${EVENT_LIMITS.capacityMin}~${EVENT_LIMITS.capacityMax} 사이 정수로 씁니다. 정하지 않았으면 비워 두세요.`);
+      add('ev_capacity', `정원은 ${EVENT_LIMITS.capacityMin}~${EVENT_LIMITS.capacityMax} 사이 숫자로 적으세요. 정하지 않았으면 비워 두세요.`);
     } else capacity = n;
   }
 

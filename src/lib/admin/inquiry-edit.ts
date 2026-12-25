@@ -192,30 +192,30 @@ export function validateEdit(
 ): FieldErrors {
   const errors: FieldErrors = {};
   const name = (form.student_name ?? '').trim();
-  if (name.length < NAME_MIN || name.length > NAME_MAX) errors.student_name = name ? `학생 이름은 ${NAME_MIN}~${NAME_MAX}자로 입력해 주세요.` : '학생 이름을 입력해 주세요.';
+  if (name.length < NAME_MIN || name.length > NAME_MAX) errors.student_name = name ? `학생 이름은 ${NAME_MIN}~${NAME_MAX}자로 적으세요.` : '학생 이름을 적으세요.';
   const school = (form.school ?? '').trim();
   if ('school' in changes || 'grade' in changes) {
-    if (!school && form.grade !== KINDER_GRADE) errors.school = '학교 이름을 입력해 주세요.';
-    else if (school.length > SCHOOL_MAX) errors.school = `학교 이름은 ${SCHOOL_MAX}자 이내로 입력해 주세요.`;
+    if (!school && form.grade !== KINDER_GRADE) errors.school = '학교 이름을 적으세요.';
+    else if (school.length > SCHOOL_MAX) errors.school = `학교 이름은 ${SCHOOL_MAX}자 이내로 적으세요.`;
   }
-  if ('grade' in changes && !GRADE_OPTIONS.includes(form.grade)) errors.grade = '학년을 선택해 주세요.';
+  if ('grade' in changes && !GRADE_OPTIONS.includes(form.grade)) errors.grade = '학년을 고르세요.';
   const phone = normalizePhone(form.parent_phone ?? '');
   // 형식은 연락처를 바꿨을 때만 본다(바꾸지 않은 날짜처럼 — 010 10자리로 이미 들어온 예약도 다른 칸은 고칠 수 있게, 방문자 점검 1220 나-1)
-  if (!phone) errors.parent_phone = '학부모 연락처를 입력해 주세요.';
+  if (!phone) errors.parent_phone = '학부모 연락처를 적으세요.';
   else if ('parent_phone' in changes && !isValidPhone(phone)) errors.parent_phone = '휴대전화 번호를 확인해 주세요. 예: 010-1234-5678';
   if (kind === 'event') {
-    if (!form.event_id) errors.event_id = '참석할 설명회를 골라 주세요.';
+    if (!form.event_id) errors.event_id = '참석할 설명회를 고르세요.';
     return errors;
   }
-  if (kind === 'test' && 'subject' in changes && !['math', 'science', 'both'].includes(form.subject)) errors.subject = '과목을 선택해 주세요.';
-  if (kind === 'consult' && 'method' in changes && !['visit', 'phone'].includes(form.method)) errors.method = '상담 방식을 선택해 주세요.';
+  if (kind === 'test' && 'subject' in changes && !['math', 'science', 'both'].includes(form.subject)) errors.subject = '과목을 고르세요.';
+  if (kind === 'consult' && 'method' in changes && !['visit', 'phone'].includes(form.method)) errors.method = '상담 방식을 고르세요.';
   if ('preferred_date' in changes || 'preferred_time' in changes) {
     const date = form.preferred_date.trim();
     const time = form.preferred_time.trim();
     const base: FieldErrors = {};
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) base.preferred_date = '희망 날짜를 선택해 주세요.';
-    else if (date < kstToday(now)) base.preferred_date = '오늘 이후 날짜를 선택해 주세요.';
-    if (!TIME_OPTIONS.includes(time)) base.preferred_time = '희망 시간을 선택해 주세요.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) base.preferred_date = '희망 날짜를 고르세요.';
+    else if (date < kstToday(now)) base.preferred_date = '오늘 이후 날짜를 고르세요.';
+    if (!TIME_OPTIONS.includes(time)) base.preferred_time = '희망 시간을 고르세요.';
     Object.assign(errors, adminScheduleText(bookingErrors(base, { kind, preferred_date: date, preferred_time: time }, center, now), center?.name));
   }
   return errors;
