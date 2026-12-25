@@ -5,6 +5,7 @@
  *   2. 바뀐 값을 정확히 보는 시험(되돌리면 실패) → 통과(종료 코드 0)
  *   3. 원래 작업 폴더(미커밋 · 미추적 파일, node_modules 정션 대상)를 건드리지 않고 임시 worktree 를 모두 지움
  *   4. 예외: 문서 전용 skip · 새 파일 전용 skip · --allow-refactor · Refactor-Only 트레일러 warn(모두 종료 코드 0)
+ *   4-2. 주석 · 빈 줄만 바뀐 소스는 되돌리지 않음 — 글자열 · 정규식 · 코드가 함께 바뀐 것은 여전히 되돌려 헛시험을 잡음
  *   5. 정적 헛단언 4종(assert.ok(true) · assert.equal(x, x) · 단언 없는 test() · 빈 catch 삼킴)
  * 시험 표본은 글자열로 적는다(check-mutation 은 글자열 안을 보지 않으므로 이 파일 자체는 걸리지 않는다).
  */
@@ -15,7 +16,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { classify, staticFindings } from '../check-mutation.mjs';
+import * as mutation from '../check-mutation.mjs';
+
+const { classify, staticFindings } = mutation;
 
 const SCRIPT = fileURLToPath(new URL('../check-mutation.mjs', import.meta.url));
 
@@ -159,6 +162,58 @@ test('예외 규칙: 문서 전용 skip · 새 파일 전용 skip · --allow-ref
     ]),
     { tests: ['scripts/quality/tests/post-score.test.mjs'], unitTests: [], excludedTests: [{ file: 'scripts/quality/tests/post-score.test.mjs', reason: '품질 채점 자가 시험(npm run score:selftest 단계)' }], modifiedSources: ['src/lib/a.ts'], addedSources: [] },
   );
+});
+
+const LOOSE = "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { value } from '../value.mjs';\ntest('느슨함', () => assert.equal(typeof value(), 'string'));\n";
+const HEAD_NOTE = '/** 새 머리글 */\n\n';
+
+test('주석 · 빈 줄만 바뀐 소스 + 바뀐 시험 → 2단계 skip(종료 코드 0), 까닭과 파일 이름을 남긴다', (t) => {
+  const r = makeRepo(t);
+  r.write('src/lib/value.mjs', `${HEAD_NOTE}export function value() {\n  // 옛 값\n  return 'old'; /* 그대로 */\n}\n`);
+  r.write('src/lib/__tests__/value.test.mjs', LOOSE);
+  r.commit('주석만');
+  const { code, summary, out } = r.run();
+  assert.equal(code, 0, out);
+  assert.equal(summary.stage2.status, 'skip');
+  assert.match(summary.stage2.why, /주석 · 빈 줄만/);
+  assert.deepEqual([summary.modifiedSources, summary.commentOnlySources], [[], ['src/lib/value.mjs']]);
+});
+
+test('주석과 함께 코드 · 글자열이 바뀌면 여전히 헛시험을 잡는다(주석만 바뀐 다른 파일이 섞여 있어도)', (t) => {
+  const r = makeRepo(t);
+  r.write('src/lib/value.mjs', `${HEAD_NOTE}export function value() {\n  return 'new';\n}\n`);
+  r.write('src/lib/__tests__/value.test.mjs', LOOSE);
+  r.commit('값 바꿈 + 주석');
+  const { code, summary, out } = r.run();
+  assert.equal(code, 1, out);
+  assert.equal(summary.stage2.status, 'fail');
+  assert.deepEqual([summary.modifiedSources, summary.commentOnlySources], [['src/lib/value.mjs'], []]);
+});
+
+test('주석만인지 판정: 글자열 · 템플릿 · 정규식 안의 // 와 빈 줄, .astro 는 코드로 본다', () => {
+  const same = (a, b, f = 'src/a.ts') => mutation.isCommentOnly?.(f, a, b);
+  assert.equal(same('const a = 1;\n', '// 설명\nconst a = 1; // 끝\n\n'), true);
+  assert.equal(same('/* 옛 */\r\nconst a = 1;\r\n', '/* 새\n 줄 */\nconst a = 1;\n'), true);
+  assert.equal(same('const a = `${b /* 옛 */} // x`;', 'const a = `${b /* 새 */} // x`;'), true);
+  for (const [a, b] of [
+    ['const a = 1;', 'const a = 2; // 주석'],
+    ["const u = 'http://a';", "const u = 'http://b';"],
+    ['const u = `// 옛`;', 'const u = `// 새`;'],
+    ['const u = `a\n\nb`;', 'const u = `a\nb`;'],
+    ['const u = `a \nb`;', 'const u = `a\nb`;'],
+    ['const r = /https?:\\/\\/a/;', 'const r = /https?:\\/\\/b/;'],
+    ['const r = /[/]/* 1;', 'const r = /[/]/* 2;'],
+    ['a();\nb();', '// a();\nb();'],
+    // 조건 괄호 뒤의 정규식(PR 381 채점) — 조건이 겹 괄호여도
+    ['if (x) /[//]a/.test(y);', 'if (x) /[//]b/.test(y);'],
+    ['while (f(x)) /[//]a/.test(y);', 'while (f(x)) /[//]b/.test(y);'],
+    ['if (x) y(); else /[//]a/.test(y);', 'if (x) y(); else /[//]b/.test(y);'],
+  ])
+    assert.equal(same(a, b), false, `${a} → ${b}`);
+  // 나눗셈 뒤의 주석은 여전히 주석
+  assert.equal(same('const r = (a + b) / 2; // 옛', 'const r = (a + b) / 2; // 새'), true);
+  assert.equal(same('const r = f(a) / g(b); // 옛', 'const r = f(a) / g(b); // 새'), true);
+  assert.equal(same('<a href="//x">가</a>', '<a href="//y">나</a>', 'src/a.astro'), false);
 });
 
 test('정적 헛단언 4종을 잡고, 정상 시험 · 글자열 안 표본 · 단언 도우미는 통과', () => {
