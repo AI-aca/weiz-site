@@ -11,6 +11,7 @@
  * JPEG 2000 · JBIG2 그림(해독 wasm 을 두지 않음)과 아주 작은 그림(기호 · 선)은 빼고 센다.
  */
 import { DOC_IMAGE_LIMITS, pickImages, sniffImage, type DocImagesResult } from './doc-images';
+import { PDF_TEXT_LIMITS, pdfTextFrom, type PdfPiece, type PdfText } from './pdf-text';
 
 export const PDF_VENDOR_DIR = '/admin/vendor/pdfjs/6.5.438/';
 
@@ -43,6 +44,7 @@ interface PdfObjs {
 }
 interface PdfPage {
   getOperatorList(): Promise<{ fnArray: number[]; argsArray: unknown[][] }>;
+  getTextContent(): Promise<{ items: (PdfPiece | { type: string })[] }>;
   objs: PdfObjs;
   commonObjs: PdfObjs;
   cleanup(): void;
@@ -71,6 +73,43 @@ function loadPdfJs(): Promise<PdfJs> {
     });
   }
   return lib;
+}
+
+/** pdf.js 를 여는 값(그림 · 글자 같음): 문자열을 코드로 실행하지 않고, 글꼴을 화면에 붙이지 않는다 */
+const openWith = (input: Uint8Array) => ({ data: input.slice(), isEvalSupported: false, disableFontFace: true, useSystemFonts: false, stopAtErrors: false });
+
+/**
+ * PDF 글자를 이 기기에서 뽑는다(글로 잇는 규칙은 ./pdf-text.ts). 던지지 않는다 — 암호면 locked, 열지 못하거나 늦으면 failed.
+ * 늦으면 그때까지 읽은 쪽을 버린다(앞부분만 넣고 다 읽은 것처럼 보이지 않게).
+ */
+export async function readPdfText(input: Uint8Array): Promise<PdfText> {
+  const none = (state: PdfText['state']): PdfText => ({ state, text: '', pages: 0, blank: 0, left: 0 });
+  let task: { destroy(): Promise<void> } | null = null;
+  let stop = false;
+  const work = (async (): Promise<PdfText> => {
+    const pdfjs = await loadPdfJs();
+    const t = pdfjs.getDocument(openWith(input));
+    task = t;
+    const doc = await t.promise;
+    const pages: PdfPiece[][] = [];
+    for (let n = 1; n <= Math.min(doc.numPages, PDF_TEXT_LIMITS.pages) && !stop; n++) {
+      const page = await doc.getPage(n);
+      const { items } = await page.getTextContent();
+      pages.push(items.filter((i): i is PdfPiece => 'str' in i));
+      page.cleanup();
+      await yieldToScreen();
+    }
+    return pdfTextFrom(pages, doc.numPages);
+  })().catch((e: unknown) => none((e as { name?: string } | null)?.name === 'PasswordException' ? 'locked' : 'failed'));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<PdfText>((resolve) => {
+    timer = setTimeout(() => resolve(none('failed')), PDF_TEXT_LIMITS.waitMs);
+  });
+  const out = await Promise.race([work, late]);
+  clearTimeout(timer);
+  stop = true;
+  void (task as { destroy(): Promise<void> } | null)?.destroy().catch(() => {});
+  return out;
 }
 
 const objOf = (page: PdfPage, name: string): Promise<PdfImageObj | null> =>
@@ -136,7 +175,7 @@ export async function extractPdfImages(input: Uint8Array): Promise<DocImagesResu
   let pagesLeft = 0;
   const work = (async () => {
     const pdfjs = await loadPdfJs();
-    const t = pdfjs.getDocument({ data: input.slice(), isEvalSupported: false, disableFontFace: true, useSystemFonts: false, stopAtErrors: false });
+    const t = pdfjs.getDocument(openWith(input));
     task = t;
     const doc = await t.promise;
     const seen = new Set<string>();

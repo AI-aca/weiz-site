@@ -54,13 +54,13 @@ import {
   type SourceKind,
 } from '../make-from-read';
 import { serverKindHint } from '../make-from-read';
-import { PASS_TEXT } from '../make-from-pass';
 import { readMemo } from '../memo-parse';
 import { nameShaped } from '../make-from-direct';
+import { PDF_TEXT_WORDS, type PdfText } from '../pdf-text';
 import { LIST_WHY, applyDocPeople, columnNames, docPeople } from '../name-list';
 import { SHEET_ERROR_TEXT, applyPeople, type SheetDraft } from '../sheet-extract';
 import { PEOPLE_TEXT, type PeopleColumn } from '../sheet-people';
-import { MF_FILES_TEXT, addBlock, countText, docFormat, filesOf, isDoc, joinTexts, maskSource, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
+import { MF_FILES_TEXT, addBlock, countText, carryTexts, docFormat, filesOf, isDoc, joinTexts, maskSource, moveItem, sendBlock, tabTables, withoutItem, type MfItem } from '../make-from-files';
 import { MF_ASK_TEXT, askLines, beforeAsks, daysChoice, readDays, tooThin, type AskField } from '../make-from-ask';
 import { readClassTable } from '../make-from-classes';
 import type { TemplateCode } from '../../post-template';
@@ -81,6 +81,8 @@ export interface Chosen extends MfItem {
   warnings?: string[];
   /** 문서 속 그림을 읽지 않음 */
   images?: boolean;
+  /** PDF: 이 기기에서 뽑은 글자의 상태(글자는 text) — 못 뽑았으면 까닭 */
+  pdf?: PdfText;
   /** 문서 속 그림(사진 후보 — 글 만들기 사진 칸에서 고른다, ../doc-images.ts). 글자가 있을 만한 그림만 문서당 몇 장 AI 가 함께 읽는다(pickDocReads) */
   pics?: DocImagesResult;
   /** 옛 판(하나씩)에서 이 파일이 바꾼 앞 파일 이름(말없이 바뀌지 않게 알린다) */
@@ -111,8 +113,10 @@ export function peopleWords(items: readonly Chosen[]): { out: string[]; plain: s
   const out = pick((p, x) => p.drop.includes(x.id));
   return { out, plain: pick((p, x) => !p.drop.includes(x.id) && !x.sure).filter((w) => !out.includes(w)) };
 }
-/** 이 기기에서 읽은 글자(문서 · 메모 · 되묻기 답) — [직접 쓰기]가 가져가는 글 */
-export const directText = (st: Pick<InputState, 'items' | 'memo' | 'beforeValues'>): string => [joinTexts(st.items, st.memo)?.text ?? '', askLines(st.beforeValues)].filter((x) => x.trim()).join('\n');
+/** 글자를 이 기기에서 뽑지 못한 PDF(스캔 · 글자 정보 없음) */
+export const unreadPdfs = (items: readonly Chosen[]): Chosen[] => items.filter((c) => c.kind === 'pdf' && !c.text);
+/** 이 기기에서 읽은 글자(문서 · PDF · 메모 · 되묻기 답) — [직접 쓰기]가 가져가는 글 */
+export const directText = (st: Pick<InputState, 'items' | 'memo' | 'beforeValues'>): string => [carryTexts(st.items, st.memo), askLines(st.beforeValues)].filter((x) => x.trim()).join('\n');
 /** 보내지 않을 열을 아직 확정하지 않은 자료 자리(없으면 -1) */
 export const peopleOpen = (items: readonly Chosen[]): number => items.findIndex((c) => c.people && !c.people.done);
 
@@ -175,6 +179,8 @@ export interface InputState {
   picsUnread: '' | 'closed' | 'face';
   /** picsUnread 가 face 일 때 빼고 읽은 그림 수 — 다른 문서의 그림은 실렸을 수 있어 몇 장인지 적는다 */
   picsSkipped: number;
+  /** 관문에서 [AI 로 PDF 읽고 넘기기]로 읽는 중인 사진 글 종류('' = 보통 읽기) — 읽히면 ② 를 거치지 않고 그 글 만들기로 */
+  gateRead: MfGated | '';
   /** 얼굴 확인을 하지 못해 멈춘 문서 그림(열쇠) — ① 에 까닭 · [다시 시도] · [그림 빼고 읽기] */
   faceFailed: string[];
   /** [그림 빼고 읽기]로 빼기로 한 문서 그림(열쇠) — 확인하지 못했으므로 보내지 않는다 */
@@ -228,6 +234,7 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   faceKeys: [],
   picsUnread: '',
   picsSkipped: 0,
+  gateRead: '',
   faceFailed: [],
   faceSkipped: [],
   faceAsks: [],
@@ -304,7 +311,7 @@ export interface InputHost {
  * 관문 상자: 사진 얼굴 가리기가 있는 화면으로(읽은 글자 · 사진은 넘기지 않음 — 화면에 그렇게 적는다).
  * pass 를 주면 그 글을 넘기는 길(② · ③ 센터 이모저모 — make-from-handoff.ts): 안내 글을 바꾸고 링크를 누를 때 onGo 를 부른다.
  */
-export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: (e: Event) => void } | null = null, pics = 0, pdf = false, wait = false): HTMLElement {
+export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: (e: Event) => void } | null = null, pics = 0, pdf: { read: boolean; unread: readonly string[]; onAi: (() => void) | null } | null = null, wait = false): HTMLElement {
   const label = gateLabel(t);
   const where = gateWhere(t);
   return h(
@@ -316,7 +323,11 @@ export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: 
       : h('p', { class: 'adm-help', 'data-mf-gate-notext': '' }, MF_TEXT.gateNoText),
     // 사진 후보(넣은 사진 · 캡처 · 문서 속 그림)도 넘어가지 않는다 — 말없이 사라지지 않게
     pics ? h('p', { class: 'adm-help', 'data-mf-gate-pics': String(pics) }, DOC_PHOTO_TEXT.gated(pics, label)) : null,
-    pdf ? h('p', { class: 'adm-help', 'data-mf-gate-pdf': '' }, PASS_TEXT.gatePdf) : null,
+    pdf?.read ? h('p', { class: 'adm-help', 'data-mf-gate-pdf': 'read' }, PDF_TEXT_WORDS.gateRead) : null,
+    pdf?.unread.length ? h('p', { class: 'adm-mf-warn', 'data-mf-gate-pdf': 'unread' }, PDF_TEXT_WORDS.gateNot(pdf.unread)) : null,
+    pdf?.unread.length && pdf.onAi
+      ? h('p', {}, h('button', { type: 'button', class: 'adm-btn', disabled: wait, 'data-mf-gate-ai': t, 'data-mf-busy': '', onclick: pdf.onAi }, PDF_TEXT_WORDS.gateAi))
+      : null,
     h(
       'p',
       {},
@@ -639,6 +650,32 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     });
   }
 
+  /**
+   * 둘째 PDF: 서버는 PDF 하나만 통째로 읽는다. 글자가 있는 PDF 면 이 기기에서 글자를 뽑아 글자 자료로 함께 넣는다(AI 부르기 수는 그대로).
+   * 글자가 없으면(스캔) 넣지 않고 까닭과 할 일을 말한다.
+   */
+  async function secondPdf(f: File, job: Working, fail: (message: string) => void): Promise<void> {
+    const textBlock = addBlock(st.items, 'txt', Boolean(st.memo.trim()), 'new');
+    if (textBlock) return fail(MF_FILES_TEXT[textBlock]);
+    host.draw();
+    announcer.textContent = MF_TEXT.picking(f.name);
+    const { extractPdfImages, readPdfText } = await import('../pdf-images');
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const pdf = await readPdfText(bytes);
+    if (pdf.state !== 'text') return fail(pdf.state === 'locked' ? PDF_TEXT_WORDS.locked : PDF_TEXT_WORDS.secondNot(pdf.state));
+    const pics = await extractPdfImages(bytes);
+    const c = cutText(pdf.text, limit());
+    add({ id: `mf${++seq}`, name: f.name, size: f.size, kind: 'txt', file: f, text: c.text, pdf, pics, note: `${PDF_TEXT_WORDS.second(pdf)}${c.cut ? ` 뒷부분은 ${limit().toLocaleString('en-US')}자에서 잘렸습니다.` : ''}` });
+    finish(job);
+    st.asks = [];
+    st.before = st.before === 'open' ? 'none' : st.before;
+    // 둘째 PDF 의 표에도 이름 열이 있으면 다른 문서처럼 먼저 고르게 한다
+    const last = st.items.length - 1;
+    if (peopleOpen(st.items) === last) showPeople(last);
+    else host.draw(`[data-mf-item="${last}"] [data-mf-drop]`);
+    announcer.textContent = `${MF_TEXT.chosen}: ${f.name}`;
+  }
+
   async function choose(picked: File, job: Working): Promise<void> {
     st.error = '';
     if (!levelKnown) {
@@ -671,6 +708,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     if (p.kind === 'bad') return fail(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : p.code === 'heic' ? MF_TEXT.heic : p.code === 'convert' ? MF_TEXT.convertFail : badTypeText(f.name));
     if (rules() === 'new') {
       const block = addBlock(st.items, p.kind, Boolean(st.memo.trim()), 'new');
+      if (block === 'pdf') return secondPdf(f, job, fail);
       if (block) return fail(MF_FILES_TEXT[block]);
     }
     const id = `mf${++seq}`;
@@ -679,7 +717,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       const r = decodeText(new Uint8Array(await f.arrayBuffer()));
       if (!r.ok) return fail(TEXT_DECODE_MESSAGE[r.code]);
       const max = limit();
-      const c = cutText(r.text, max);
+      const c = cutText(tabTables(r.text), max);
       if (rules() === 'old') st.items = [];
       add({ id, name: f.name, size: f.size, kind: 'txt', file: f, text: c.text, note: MF_TEXT.txtRead(ENCODING_LABEL[r.encoding], c.length, c.cut, max) });
     } else if (p.kind === 'sheet') {
@@ -744,9 +782,13 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       if (rules() === 'old') st.items = [];
       host.draw();
       announcer.textContent = MF_TEXT.picking(f.name);
-      const { extractPdfImages } = await import('../pdf-images');
-      const pics = await extractPdfImages(new Uint8Array(await f.arrayBuffer()));
-      add({ id, name: f.name, size: f.size, kind: 'pdf', file: f, pics });
+      // 글자도 이 기기에서 뽑아 둔다(../pdf-text.ts) — AI 에는 파일째 가고, AI 없이 가져갈 때([직접 쓰기] · 사진 글 관문)만 쓴다
+      const { extractPdfImages, readPdfText } = await import('../pdf-images');
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const pdf = await readPdfText(bytes);
+      if (pdf.state === 'locked') return fail(PDF_TEXT_WORDS.locked);
+      const pics = await extractPdfImages(bytes);
+      add({ id, name: f.name, size: f.size, kind: 'pdf', file: f, pics, pdf, ...(pdf.text ? { text: pdf.text } : {}) });
     } else {
       add({ id, name: f.name, size: f.size, kind: p.kind, file: f, ...(note ? { note } : {}) });
     }
@@ -1033,7 +1075,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
                   },
                 },
                 gatePics(),
-                st.items.some((c) => c.kind === 'pdf'),
+                { read: st.items.some((c) => c.kind === 'pdf' && c.text), unread: unreadPdfs(st.items).map((c) => c.name), onAi: () => isGated(st.kindHint) && void read(false, st.kindHint) },
                 working(),
               )
             : null,
@@ -1042,6 +1084,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     fillGate();
     sel.addEventListener('change', () => {
       st.kindHint = sel.value;
+      st.gateRead = '';
       fillGate();
       // 막힌 [자료 읽기]의 까닭도 고른 종류에 맞춘다
       root.querySelector('[data-mf-read-wait]')?.replaceWith(readWaitLine());
@@ -1119,9 +1162,11 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   /** 꺼짐: 자료 줄마다 이 기기에서 읽은 것 · 읽지 못하는 것과 할 일(AI 가 읽는다는 말을 쓰지 않는다) */
   function offLines(c: Chosen): HTMLElement[] {
     const pics = c.pics?.images.length ?? 0;
-    return [isDoc(c.kind) ? MF_TEXT.offDoc : c.kind === 'pdf' ? MF_TEXT.offPdf : MF_TEXT.offImage, pics ? MF_TEXT.offPics(pics) : '']
+    // PDF: 글자를 뽑았으면 몇 자인지, 못 뽑았으면 까닭과 할 일
+    const warn = c.kind === 'pdf' && !c.text ? PDF_TEXT_WORDS.offNot(c.pdf?.state ?? 'failed') : '';
+    return [isDoc(c.kind) ? MF_TEXT.offDoc : c.kind === 'pdf' ? warn || (c.pdf ? PDF_TEXT_WORDS.read(c.pdf) : '') : MF_TEXT.offImage, pics ? MF_TEXT.offPics(pics) : '']
       .filter(Boolean)
-      .map((t) => h('p', { class: isDoc(c.kind) || t !== MF_TEXT.offPdf ? 'adm-help' : 'adm-mf-warn', 'data-mf-off-line': c.kind }, t));
+      .map((t) => h('p', { class: t === warn ? 'adm-mf-warn' : 'adm-help', 'data-mf-off-line': c.kind }, t));
   }
 
   function itemRow(c: Chosen, i: number): HTMLElement {
@@ -1148,7 +1193,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       // 위 그림 줄이 꺼낸 그림 · 읽는 상한을 이미 말했으면 같은 말을 되풀이하지 않는다(최종 걸어 보기 1222 G8)
       c.images && !off ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, c.pics?.images.length || rules() === 'old' ? MF_FILES_TEXT.docImagesMore : MF_FILES_TEXT.docImages) : null,
       c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, c.pics?.images.length ? MF_TEXT.hwpSkipPics : MF_TEXT.hwpSkip) : null,
-      off ? null : h('p', { class: 'adm-help', 'data-mf-chosen-send': '' }, (c.kind === 'docx' || c.kind === 'hwp') && rules() === 'new' && c.pics?.images.length ? MF_TEXT.docPicsNote(c.kind === 'docx' ? '워드' : '한글') : c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? MF_TEXT.txtNote : c.kind === 'sheet' ? MF_TEXT.sheetNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
+      off ? null : h('p', { class: 'adm-help', 'data-mf-chosen-send': '' }, (c.kind === 'docx' || c.kind === 'hwp') && rules() === 'new' && c.pics?.images.length ? MF_TEXT.docPicsNote(c.kind === 'docx' ? '워드' : '한글') : c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'txt' ? (c.pdf ? MF_TEXT.pdfTextNote : MF_TEXT.txtNote) : c.kind === 'sheet' ? MF_TEXT.sheetNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote} ${MF_TEXT.photoPick}` : MF_TEXT.fileNote),
       c.kind === 'docx' || c.kind === 'hwp' || c.kind === 'txt' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
       h(
         'div',
@@ -1420,11 +1465,15 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     return true;
   }
 
-  async function read(waited = false): Promise<void> {
+  /** gate: 사진 글 관문의 [AI 로 PDF 읽고 넘기기] — 사진은 빼고(얼굴 가리기를 거칠 것) 읽은 뒤 그 글 만들기 화면으로 */
+  async function read(waited = false, from: MfGated | '' = ''): Promise<void> {
     // 파일을 읽거나 바꾸는 중에는 어느 단추로도(되묻기 [넣고 읽기] 포함) 읽기를 시작하지 않는다
     if (st.busy || working() || closed()) return;
     st.error = '';
-    if (isGated(st.kindHint)) {
+    // 이름 물음에 답한 뒤 [자료 읽기]를 눌러도 관문에서 시작한 읽기를 잇는다
+    const gate = from || (st.gateRead && st.gateRead === st.kindHint && unreadPdfs(st.items).length ? st.gateRead : '');
+    st.gateRead = gate;
+    if (isGated(st.kindHint) && !gate) {
       // 수업 살펴보기 · 학습노트: 보내지 않는다(사진 얼굴 가리기가 있는 글 만들기로)
       root.querySelector<HTMLElement>('[data-mf-gate-go]')?.focus();
       return host.showError(MF_TEXT.gateBlocked(MF_TEXT.gateGo(gateLabel(st.kindHint), gateWhere(st.kindHint))));
@@ -1432,7 +1481,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     const lvl = rules();
     const memoOn = Boolean(st.memo.trim());
     // 옛 화면: 고른 파일이 있으면 그 파일만(지금처럼), 없으면 메모
-    const items = lvl === 'old' ? st.items.slice(0, 1) : st.items;
+    const items = lvl === 'old' ? st.items.slice(0, 1) : gate ? st.items.filter((c) => c.kind !== 'image') : st.items;
     const oldFile = lvl === 'old' && items.length ? items[0] : null;
     const block = sendBlock(items, lvl === 'new' && memoOn, lvl);
     if (block && block !== 'too_long') return host.showError(MF_FILES_TEXT[block]);
@@ -1441,7 +1490,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     if (!texts && !files.length) return host.showError(MF_TEXT.noInput, root.querySelector<HTMLElement>('[data-mf-memo]'));
     if (block === 'too_long' && lvl === 'new') return host.showError(MF_FILES_TEXT.too_long);
     if (askPeople()) return;
-    if (texts && openBefore(texts.text)) return;
+    if (!gate && texts && openBefore(texts.text)) return;
 
     let raw = texts ? texts.text : '';
     const lines = askLines(st.beforeValues);
@@ -1484,7 +1533,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
         root.querySelector<HTMLElement>('[data-ai-off], [data-mf-off]')?.focus({ preventScroll: true });
         return;
       }
-      return read(true);
+      return read(true, gate);
     }
     // 반 표는 프로그램이 읽는다(새 판만 — 옛 판은 반 칸을 비우라는 말을 모른다)
     const classes = lvl === 'new' && texts ? readClassTable(sent, { base: kstDate(), limit: limit() }) : null;
