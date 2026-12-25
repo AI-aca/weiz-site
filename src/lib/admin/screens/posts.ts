@@ -17,6 +17,7 @@
  *   저장하지 않고 나간 글의 새 파일은 기기 보관본이 쓰므로 남기고,
  *   보관본을 [버리기]하면 지운다.
  */
+import { ACCESS_TEXT, accessLostText } from '../access';
 import { type AdminContext, type Mount, hideScope, showScope } from '../boot';
 import { stepNavList } from '../step-nav';
 import { clear, emptyNotice, errorRow, errorText, formatDate, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
@@ -1632,8 +1633,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     async function remove(): Promise<void> {
       if (!row) return;
       if (!window.confirm(`이 ${noun} 글을 지울까요? 되돌릴 수 없습니다.`)) return;
-      const { error } = await ctx.supabase.from('posts').delete().eq('id', row.id);
+      const { data, error } = await ctx.supabase.from('posts').delete().eq('id', row.id).select('id');
       if (error) return fail(errorText(error));
+      // 0줄이면 글이 남아 있을 수 있다 — 아래에서 사진 · 첨부를 지우지 않는다
+      if (data?.length === 0) return fail((await accessLostText(ctx.supabase, typeof row.center_id === 'string' ? row.center_id : null)) ?? ACCESS_TEXT.notDeleted);
       // 열린 수정 요청이 있던 글: 요청은 글과 함께 지워진다(on delete cascade) — 요청에만 있던 사진 · 첨부도 지운다(PR #259 채점 권고 1)
       const asked = ereq ? mediaOf(withRequest(row, ereq)) : null;
       const all = new Set([

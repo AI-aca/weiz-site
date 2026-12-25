@@ -12,6 +12,7 @@
  *   - [신청자 보기](Item 166 가-7): 그 일정으로 거른 예약함(/admin/inquiries/?event=<id> — screens/inbox-find.ts). 센터 관리자는 예약함 범위대로 자기 센터 신청만 본다.
  * DB 거절은 사유별 문구(../event-pair.ts pairErrorText).
  */
+import { accessLostText } from '../access';
 import type { AdminContext, Mount } from '../boot';
 import { h, toast } from '../dom';
 import { loadEditRequests, type EditRequest } from '../edit-request';
@@ -82,7 +83,9 @@ export function eventsScreenConfig(): ResourceConfig {
       const { error } = await setClosed(ctx.supabase, row, next);
       btn.disabled = false;
       if (error) {
-        toast(pairErrorText(error, errOpts), 'error');
+        // 0줄: 다른 곳에서 먼저 바뀐 것과 권한이 거두어진 것을 가린다
+        const lost = error.code ? null : await accessLostText(ctx.supabase, (row.center_id as string | null) ?? null);
+        toast(lost ?? pairErrorText(error, errOpts), 'error');
         return;
       }
       toast(next ? CLOSE_TEXT.closed : CLOSE_TEXT.reopened);

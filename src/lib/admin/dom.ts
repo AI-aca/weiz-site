@@ -171,6 +171,12 @@ export function toast(message: string, tone: 'ok' | 'error' = 'ok'): void {
   }, 4000);
 }
 
+/** 앞서 띄운 알림을 바로 닫는다(다시 저장하다 막혔을 때 "저장했습니다"가 함께 보이지 않게) */
+export function closeToast(): void {
+  const box = document.querySelector<HTMLElement>('[data-admin-toast]');
+  if (box) box.hidden = true;
+}
+
 /** 서버가 준 글을 알 수 없을 때(영어 원문 등) 화면 글. 원문은 콘솔에만 남긴다(PR #149 후속, 총괄 결정 2026-12-15) */
 export const UNKNOWN_SAVE_TEXT = '저장하지 못했습니다. 잠시 뒤 다시 시도하세요.';
 

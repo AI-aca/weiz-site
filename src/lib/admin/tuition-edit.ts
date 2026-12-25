@@ -5,6 +5,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isTuitionMissing } from '../tuition.ts';
+import { accessLostText } from './access.ts';
 import { errorText } from './dom.ts';
 
 /** [과정 이름, 금액] */
@@ -161,5 +162,5 @@ export async function saveTuition(supabase: SupabaseClient, centerId: string, ba
   if (error && error.code !== '23505' && error.code !== 'PT409') return errorText(error);
   if (!error && data?.length) return null;
   const now = await loadTuition(supabase, centerId);
-  return now.kind === 'ok' && now.row && sameValue({ asOf: now.row.as_of, rows: now.row.rows }, value) ? null : TUITION_TEXT.conflict;
+  return now.kind === 'ok' && now.row && sameValue({ asOf: now.row.as_of, rows: now.row.rows }, value) ? null : ((await accessLostText(supabase, centerId)) ?? TUITION_TEXT.conflict);
 }

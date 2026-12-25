@@ -409,7 +409,8 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
       }
       if (method === 'DELETE') {
         if (base && GUARDED.has(table)) list.splice(list.indexOf(base), 1);
-        return route.fulfill({ status: 204, body: '' });
+        // .select() 를 붙이면 지운 줄을 돌려준다(실제 PostgREST 처럼 — 없는 줄이면 0줄)
+        return url.searchParams.has('select') ? reply(base ? [{ id: base.id }] : []) : route.fulfill({ status: 204, body: '' });
       }
       if (judged?.row) {
         const saved = { id: Number(id ?? 501) || id, created_at: '2026-11-30T00:00:00Z', ...judged.row };

@@ -3,6 +3,7 @@
  * 확인 대기 화면(screens/review.ts)이 함께 쓴다. 그 사이 다른 곳에서 저장했으면 0줄이 바뀌고 CONFLICT_TEXT 를 돌려준다.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { accessLostText } from './access';
 import { CONFLICT_TEXT } from './review';
 
 export type SaveError = { message?: string; code?: string };
@@ -19,7 +20,7 @@ export async function updatePostIfSame<T extends AnyRow>(
   if (base) q = q.eq('updated_at', base);
   const res = await q.select('*').maybeSingle();
   if (res.error) return { data: null, error: res.error };
-  if (!res.data) return { data: null, error: { message: await zeroRowReason(supabase, row.id, base) } };
+  if (!res.data) return { data: null, error: { message: (await accessLostText(supabase, typeof row.center_id === 'string' ? row.center_id : null)) ?? (await zeroRowReason(supabase, row.id, base)) } };
   return { data: res.data as T, error: null };
 }
 
@@ -74,6 +75,6 @@ export async function updateRowIfSame(supabase: SupabaseClient, table: string, r
   }
   const { data, error } = await q.select('id');
   if (error) return error;
-  if (!Array.isArray(data) || data.length === 0) return { message: CONFLICT_TEXT };
+  if (!Array.isArray(data) || data.length === 0) return { message: (await accessLostText(supabase, typeof row.center_id === 'string' ? row.center_id : null)) ?? CONFLICT_TEXT };
   return null;
 }

@@ -64,8 +64,15 @@ export function onUnmount(fn: () => void): void {
   unmounts.push(fn);
 }
 const runUnmounts = () => {
+  scopeGuards.length = 0;
   for (const fn of unmounts.splice(0)) fn();
 };
+
+/** 머리글 센터 선택을 바꾸기 전에 묻는 함수(false 면 바꾸지 않고 앞 센터로 되돌린다) — 저장하지 않은 칸이 있는 화면(센터 정보) */
+const scopeGuards: (() => boolean)[] = [];
+export function onScopeLeave(ok: () => boolean): void {
+  scopeGuards.push(ok);
+}
 
 /** 글 하나를 고치는 화면: 머리글 센터 선택을 숨긴다(그 글의 센터가 화면에 따로 보인다 — 확인 대기 화면처럼, N3 · N9) */
 export function hideScope(): void {
@@ -232,11 +239,10 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
     return;
   }
 
-  const { data: adminRow, error: adminError } = await supabase
-    .from('admins')
-    .select('id,name,role,center_id')
-    .eq('id', session.user.id)
-    .maybeSingle();
+  const readMe = (columns: string) => supabase.from('admins').select(columns).eq('id', session.user.id).maybeSingle();
+  let { data: adminRow, error: adminError } = await readMe('id,name,role,center_id,is_active');
+  // 비활성 칸이 없는 DB(묶음 GA 전)
+  if (adminError && isMissingRelation(adminError)) ({ data: adminRow, error: adminError } = await readMe('id,name,role,center_id'));
 
   if (adminError) {
     if (isAuthError(adminError)) {
@@ -254,7 +260,12 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
     ]);
     return;
   }
-  const admin = adminRow as AdminRow;
+  // 비활성화된 계정은 DB 가 모든 목록을 빈 채로 돌려준다 — "아직 예약이 없습니다"처럼 자료가 없는 것으로 보이지 않게 까닭을 말한다
+  if ((adminRow as { is_active?: boolean }).is_active === false) {
+    showState('비활성화된 계정입니다', '이 계정의 관리자 권한이 거두어졌습니다. 다시 써야 하면 총괄 관리자에게 문의하세요.', [logoutButton(supabase, session.user.id)]);
+    return;
+  }
+  const admin = adminRow as unknown as AdminRow;
   const isOwner = admin.role === 'owner';
   // 더 맡은 센터(묶음 MC). 표가 없는 DB 는 대표 센터만(지금과 같음). 그 밖에 못 읽으면 대표 센터만 보이고 알린다(DB 권한은 그대로라 자료는 안전)
   let extra: string[] = [];
@@ -329,6 +340,10 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
 
   const scopeSelect = q<HTMLSelectElement>('[data-admin-scope-select]');
   scopeSelect?.addEventListener('change', () => {
+    if (scopeGuards.some((ok) => !ok())) {
+      scopeSelect.value = ctx.scope ?? '';
+      return;
+    }
     ctx.scope = scopeSelect.value || null;
     storeScope(ctx.scope);
     void render();
