@@ -145,3 +145,84 @@ export function pdfWithPics(pages: readonly { line: string; jpg: { bytes: Uint8A
   }
   return out;
 }
+
+export interface PdfTextItem {
+  x: number;
+  /** 쪽 아래에서부터(pt) */
+  y: number;
+  text: string;
+  size?: number;
+}
+
+/**
+ * .pdf: 글자가 있는 PDF(한글 · 워드에서 [PDF로 저장]한 것처럼 — Type0 글꼴 + ToUnicode). 이 기기에서 글자 뽑기(../pdf-text.ts) 시험용.
+ * 글꼴 파일은 넣지 않는다(글자 뽑기에는 ToUnicode 만 쓰인다). 쪽마다 글 조각의 자리(x · y)를 그대로 준다 — 표는 칸 자리가 맞는 줄들.
+ * o.noUnicode: 글자표(ToUnicode)를 빼서 뽑아도 알 수 없는 글자가 나오는 PDF. o.locked: 여는 암호가 걸린 PDF. jpg: 1쪽에 그림 하나.
+ */
+export function pdfWithText(
+  pages: readonly (readonly PdfTextItem[])[],
+  o: { noUnicode?: boolean; locked?: boolean; jpg?: { bytes: Uint8Array; width: number; height: number } } = {},
+): Uint8Array {
+  const chars = [...new Set(pages.flatMap((p) => p.flatMap((i) => [...i.text])))];
+  const gid = new Map(chars.map((c, i) => [c, i + 1]));
+  const hex4 = (n: number) => n.toString(16).padStart(4, '0').toUpperCase();
+  const uni = (c: string) => Array.from({ length: c.length }, (_, i) => hex4(c.charCodeAt(i))).join('');
+  const encoder = new TextEncoder();
+  const objs: (string | Uint8Array)[][] = [];
+  const stream = (dict: string, body: string | Uint8Array): (string | Uint8Array)[] => [`<< ${dict}/Length ${typeof body === 'string' ? encoder.encode(body).length : body.length} >>\nstream\n`, body, '\nendstream'];
+  const cmap = [];
+  for (let i = 0; i < chars.length; i += 100) {
+    const part = chars.slice(i, i + 100);
+    cmap.push(`${part.length} beginbfchar\n${part.map((c) => `<${hex4(gid.get(c) ?? 0)}> <${uni(c)}>`).join('\n')}\nendbfchar`);
+  }
+  const first = 8;
+  objs[1] = ['<< /Type /Catalog /Pages 2 0 R >>'];
+  objs[2] = [`<< /Type /Pages /Kids [${pages.map((_, i) => `${first + i * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`];
+  objs[3] = [`<< /Type /Font /Subtype /Type0 /BaseFont /FakeGothic /Encoding /Identity-H /DescendantFonts [4 0 R]${o.noUnicode ? '' : ' /ToUnicode 6 0 R'} >>`];
+  objs[4] = [`<< /Type /Font /Subtype /CIDFontType2 /BaseFont /FakeGothic /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 5 0 R /DW 1000 /W [${chars.map((c) => `${gid.get(c)} [${c.charCodeAt(0) < 0x100 ? 500 : 1000}]`).join(' ')}] >>`];
+  objs[5] = ['<< /Type /FontDescriptor /FontName /FakeGothic /Flags 4 /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>'];
+  objs[6] = stream('', `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${cmap.join('\n')}\nendcmap\nend\nend`);
+  objs[7] = o.jpg ? stream(`/Type /XObject /Subtype /Image /Width ${o.jpg.width} /Height ${o.jpg.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode `, o.jpg.bytes) : ['<< >>'];
+  pages.forEach((items, i) => {
+    const n = first + i * 2;
+    const pic = o.jpg && i === 0;
+    objs[n] = [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >>${pic ? ' /XObject << /Im1 7 0 R >>' : ''} >> /Contents ${n + 1} 0 R >>`];
+    const text = items.map((t) => `BT /F1 ${t.size ?? 10} Tf ${t.x} ${t.y} Td <${[...t.text].map((c) => hex4(gid.get(c) ?? 0)).join('')}> Tj ET`).join('\n');
+    objs[n + 1] = stream('', `${text}${pic ? '\nq 300 0 0 200 60 60 cm /Im1 Do Q' : ''}`);
+  });
+  let lock = '';
+  if (o.locked) {
+    objs.push([`<< /Filter /Standard /V 1 /R 2 /O <${'41'.repeat(32)}> /U <${'42'.repeat(32)}> /P -4 >>`]);
+    lock = ` /Encrypt ${objs.length - 1} 0 R /ID [<${'43'.repeat(16)}> <${'43'.repeat(16)}>]`;
+  }
+  const parts: Uint8Array[] = [];
+  let len = 0;
+  const push = (s: string | Uint8Array) => {
+    const b = typeof s === 'string' ? encoder.encode(s) : s;
+    parts.push(b);
+    len += b.length;
+  };
+  push('%PDF-1.4\n');
+  const off: number[] = [];
+  for (let k = 1; k < objs.length; k++) {
+    off[k] = len;
+    push(`${k} 0 obj\n`);
+    objs[k].forEach(push);
+    push('\nendobj\n');
+  }
+  const xref = len;
+  push(`xref\n0 ${objs.length}\n0000000000 65535 f \n${off.slice(1).map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`);
+  push(`trailer\n<< /Size ${objs.length} /Root 1 0 R${lock} >>\nstartxref\n${xref}\n%%EOF\n`);
+  const out = new Uint8Array(len);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/** 줄글(문자열) · 표(글자 칸 배열)를 위에서 아래로 놓은 한 쪽. 표 칸은 130pt 간격 */
+export function pdfPage(rows: readonly (string | readonly string[])[], size = 10): PdfTextItem[] {
+  return rows.flatMap((r, i) => (typeof r === 'string' ? [{ x: 60, y: 780 - i * 20, text: r, size }] : r.map((text, c) => ({ x: 60 + c * 130, y: 780 - i * 20, text, size })))).filter((t) => t.text !== '');
+}
