@@ -130,21 +130,29 @@ async function dbSteps() {
     assert.equal(star(rows), 0, JSON.stringify(rows.filter((r) => /★/.test(JSON.stringify(r)))));
     return Object.values(rows[0]).filter(Boolean).join(' ');
   });
-  const before = await snapshot(db);
   const data0 = await dump(db);
   const same = (a, b) => assert.deepEqual([...a].sort(), [...b].sort());
-  await step('2. 접근 규칙 묶음 넣기 → 확인 → 되돌리기 연습 → 다시 넣기', async () => {
+  await step('2. 접근 규칙 확인 → 되돌리기 연습 → 다시 넣기', async () => {
     const GUARD = await sql('access-guard');
     const ask = GUARD.match(/^-- 적용 뒤 확인\(읽기 전용\): (select .*?;)/m)[1];
-    await db.exec(GUARD);
+    // 넣기 전 모양은 접근 규칙만 뺀 DB 를 따로 만들어 견준다 — 저장소 기록이 적용됨이든 미적용이든 같은 걸음이 된다
+    const bare = await newDb();
+    for (const b of BUNDLES) if (b.record === 'on' && b.id !== 'access-guard') await apply(bare, b.id);
+    const before = await snapshot(bare);
+    await bare.close();
+    const applied = BUNDLES.find((b) => b.id === 'access-guard').record === 'on';
+    if (!applied) await db.exec(GUARD);
     assert.equal((await db.query(ask)).rows.length, 2);
-    const starred = star(await verdict());
+    const full = await snapshot(db);
     await db.exec(await sql('access-guard-revert'));
     same(await snapshot(db), before);
     assert.equal((await db.query(ask)).rows.length, 0);
     await db.exec(GUARD);
+    same(await snapshot(db), full);
     assert.equal(await dump(db), data0);
-    return `확인 2줄 · 되돌리면 처음 모양과 같음 · 넣은 뒤 점검 SQL 의 ★ ${starred}줄(저장소 기록이 "미적용"이라 다르다고 나옴)`;
+    const starred = star(await verdict());
+    if (applied) assert.equal(starred, 0);
+    return `확인 2줄 · 되돌리면 넣기 전 모양과 같음 · 다시 넣은 뒤 점검 SQL 의 ★ ${starred}줄${applied ? '' : '(저장소 기록이 "미적용"이라 다르다고 나옴)'}`;
   });
   const LIST = await sql('launch-clean-list');
   const DELETE = await sql('launch-clean-delete');

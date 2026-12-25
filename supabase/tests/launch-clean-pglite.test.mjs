@@ -5,7 +5,9 @@
  */
 import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -251,3 +253,9 @@ for (const later of [false, true]) {
     });
   });
 }
+
+test('예행연습 스크립트의 DB 걸음이 지금 적용 기록(applied-check-build.mjs)으로 끝까지 간다', () => {
+  const run = spawnSync(process.execPath, [fileURLToPath(new URL('../../scripts/launch-rehearsal.mjs', import.meta.url)), '--db'], { encoding: 'utf8', timeout: 120_000 });
+  assert.equal(run.status, 0, run.stderr.slice(-600));
+  assert.match(run.stdout, /✓ 8\. 떠 둔 것 지우기/);
+});

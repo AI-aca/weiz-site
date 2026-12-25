@@ -68,11 +68,11 @@ export const BUNDLES = [
   ['honor-roster-guard', '우수자 명단 HR', 'on', 'loose'],
   ['photo-guard-notice', '사진 가림 PG', 'on', 'loose'],
   ['whub-ingest', 'W-HUB 받기', 'on', 'loose'],
-  ['access-guard', '접근 규칙 AG', 'off', 'loose'],
+  ['access-guard', '접근 규칙 AG', 'on', 'loose'],
   ['inquiries-retention', '예약 자동 삭제', 'never', 'loose'],
 ]
   .map(([id, name, record, loose]) => ({ id, name, record, loose: !!loose, file: `${id}.sql` }))
-  // 접근 규칙 AG 는 다른 PR(376)에 있다 — 파일이 들어오면 저절로 표에 든다(다시 만들기만 하면 됨)
+  // 접근 규칙 AG: 파일이 없는 옛 판에서는 표에서 뺀다
   .filter((b) => b.id !== 'access-guard' || existsSync(url(b.file)));
 /** 묶음이 아닌 SQL(점검 · 되돌림 · 샘플) */
 export const NOT_BUNDLE = /(-revert|-audit|-precheck)\.sql$|^(applied-check|seed-sample|launch-clean-(list|delete|restore))\.sql$/;
