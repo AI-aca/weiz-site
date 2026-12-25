@@ -94,7 +94,8 @@ const filterCenters = variant === 'page' ? centers : [];
       </header>
     ) : (
       <>
-        <nav class="events__filter" aria-label={`${EVENTS_LIST_TITLE} 센터`}>
+        {/* 보일 일정이 하나도 없으면 센터 단추를 감춘다 — 눌러도 모두 같은 빈 화면이라(첫날 걷기 2026-12-26) */}
+        <nav class="events__filter" aria-label={`${EVENTS_LIST_TITLE} 센터`} hidden={initial?.length === 0}>
           <ul>
             <li>
               <a href="/events/" aria-current="true" data-center-filter="">
@@ -345,6 +346,11 @@ const filterCenters = variant === 'page' ? centers : [];
       /** 고른 센터 일정 + 통합 일정(center_id 없음) */
       const inCenter = (id: string | null) => !center || !id || id === center;
       const emptyText = center ? `'${names[center]}' 일정이 없습니다. 다른 센터나 전체 일정을 확인해 주세요.` : null;
+      /** 어느 센터에도 보일 일정이 없으면(none) 센터 단추와 "○○센터 일정과 통합 일정을 보여 줍니다" 줄을 감춘다 */
+      const noneAtAll = (none: boolean) => {
+        root.querySelector<HTMLElement>('.events__filter')!.hidden = none;
+        root.querySelector<HTMLElement>('[data-center-note]')!.hidden = none || !center;
+      };
       if (isPage) {
         for (const a of root.querySelectorAll<HTMLAnchorElement>('[data-center-filter]')) {
           if ((a.dataset.centerFilter || null) === center) a.setAttribute('aria-current', 'true');
@@ -352,10 +358,8 @@ const filterCenters = variant === 'page' ? centers : [];
         }
         for (const a of root.querySelectorAll<HTMLElement>('.events__filter [aria-current="true"]')) revealChip(a.closest('ul')!, a);
         const note = root.querySelector<HTMLElement>('[data-center-note]');
-        if (note && center) {
-          note.textContent = `${names[center]} 일정과 통합 일정을 보여 줍니다.`;
-          note.hidden = false;
-        }
+        if (note && center) note.textContent = `${names[center]} 일정과 통합 일정을 보여 줍니다.`;
+        noneAtAll(root.querySelector<HTMLElement>('.events__filter')!.hidden);
         // 빌드 때 그린 목록도 조회를 기다리지 않고 곧바로 거른다(다른 센터 카드가 보였다 사라지지 않게)
         const built = holder.querySelector('ul.events__list');
         if (center && built) {
@@ -407,6 +411,7 @@ const filterCenters = variant === 'page' ? centers : [];
         const events = limit ? shown.slice(0, limit) : shown;
         // 통합 메인: 보일 일정(다가오는 · 최근 지난)이 없으면 칸을 감춘다(디자인 A). /events 는 안내 문구.
         if (!isPage) root.hidden = events.length === 0;
+        else noneAtAll(!rows.some((e) => late.eventShown(e.center_id, names)));
         if (events.length === 0) {
           const empty = fillTemplate(tpl('empty'), {});
           // 어느 센터에도 일정이 없으면 "다른 센터나 전체 일정을 확인해 주세요"로 보내지 않고 틀의 글(예정된 일정이 없습니다)을 둔다

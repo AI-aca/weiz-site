@@ -64,9 +64,10 @@ const findId = `plist-find-${scope.type}`;
   data-empty={emptyText}
   data-bare={bare.length ? JSON.stringify(bare) : undefined}
 >
+  {/* 글이 하나도 없는 목록에는 분류 단추도 감춘다 — 눌러도 모두 빈 화면이라(첫날 걷기 2026-12-26). 찾기 칸과 같은 때 보인다 */}
   {
     categories.length > 0 && (
-      <nav class="plist__filter" aria-label={`${label} 분류`}>
+      <nav class="plist__filter" aria-label={`${label} 분류`} data-category-nav hidden={initial.length === 0}>
         <ul>
           <li>
             <a href={base} aria-current="true" data-category="">
@@ -171,6 +172,9 @@ const findId = `plist-find-${scope.type}`;
     const params = new URLSearchParams(location.search);
     const wanted = params.get('category');
     const category = wanted && categories.includes(wanted) ? wanted : null;
+    const categoryNav = root.querySelector<HTMLElement>('[data-category-nav]');
+    // 분류를 고른 주소로 왔으면 [전체]로 돌아갈 길이라 보인다
+    if (category && categoryNav) categoryNav.hidden = false;
     for (const a of root.querySelectorAll<HTMLAnchorElement>('[data-category]')) {
       if ((a.dataset.category || null) === category) a.setAttribute('aria-current', 'true');
       else a.removeAttribute('aria-current');
@@ -371,7 +375,10 @@ const findId = `plist-find-${scope.type}`;
       status.textContent = list.children.length ? '' : empty();
       status.hidden = list.children.length > 0;
       // 분류 · 종류로 거르지 않은 목록이 0건이면 찾기 칸을 감추고, 글이 있으면 보인다(분류로 걸러 0건이면 그대로 둔다)
-      if (reset && !category && !kind) form.hidden = list.children.length === 0;
+      if (reset && !category && !kind) {
+        form.hidden = list.children.length === 0;
+        if (categoryNav) categoryNav.hidden = form.hidden;
+      }
       if (reset) root.dataset.loaded = 'ok';
     };
 
