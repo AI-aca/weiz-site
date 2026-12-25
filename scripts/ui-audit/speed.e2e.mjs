@@ -103,13 +103,12 @@ for (const [url, limit] of Object.entries(LIMITS)) {
         .filter((i) => i.src && i.getBoundingClientRect().top > innerHeight && i.loading !== 'lazy' && i.fetchPriority !== 'low')
         .map((i) => i.src.replace(/^https?:\/\/[^/]+/, '')),
     );
-    assert.deepEqual(early, [], `${url}: 화면 밖인데 바로 받는 그림(loading="lazy" 를 붙이세요)`);
 
     await settle(page);
     await scrollThrough(page);
     const pics = await pictures(page);
     const big = pics.filter((p) => p.file > p.drawn * VIEW.scale * OVER_MAX).map((p) => `${p.src} ${p.file}px → ${Math.round(p.drawn)}px 칸(${(p.file / p.drawn / VIEW.scale).toFixed(1)}배)`);
-    assert.deepEqual(big, [], `${url}: 그려지는 폭의 ${OVER_MAX}배를 넘는 그림`);
+    assert.deepEqual({ early, big }, { early: [], big: [] }, `${url}: early = 화면 밖인데 바로 받는 그림(loading="lazy" 를 붙이세요), big = 그려지는 폭의 ${OVER_MAX}배를 넘는 그림`);
 
     for (const k of ['code', 'font']) assert.ok(first[k] <= limit[k], `${url}: 처음 받는 ${k === 'code' ? 'HTML · CSS · JS' : '글꼴'} ${first[k].toFixed(1)}KB > 상한 ${limit[k]}KB`);
     await context.close();
