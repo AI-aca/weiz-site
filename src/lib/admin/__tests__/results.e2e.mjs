@@ -147,7 +147,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       '\t영재교육원\t[가짜] 사랑대 과학영재교육원\t[가짜] 초등 수학\t가짜붙임둘\t[가짜]사랑초\t5\t',
     ];
     await d.locator('[data-paste-input]').fill([...good, '27\t모르는구분\t[가짜] 학교\t\t가짜틀림\t\t\t'].join('\n'));
-    await d.getByRole('button', { name: '미리 보기' }).click();
+    await d.getByRole('button', { name: '미리보기' }).click();
     assert.equal(await d.locator('[data-paste-summary]').textContent(), '4줄 가운데 문제 1줄 · 같은 줄 후보 1줄. 문제 줄을 고쳐 다시 붙여 넣으세요.');
     assert.equal(await d.locator('[data-paste-row="5"]').getAttribute('data-state'), 'bad');
     const bad = await d.locator('[data-paste-row="5"] [data-paste-check]').textContent();
@@ -162,8 +162,8 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
 
     // 글을 바꾸면 미리보기를 다시 해야 한다
     await d.locator('[data-paste-input]').fill(good.join('\n'));
-    assert.equal(await d.locator('[data-paste-summary]').textContent(), '붙여 넣은 글이 바뀌었습니다. 다시 [미리 보기]를 누르세요.');
-    await d.getByRole('button', { name: '미리 보기' }).click();
+    assert.equal(await d.locator('[data-paste-summary]').textContent(), '붙여 넣은 글이 바뀌었습니다. 다시 [미리보기]를 누르세요.');
+    await d.getByRole('button', { name: '미리보기' }).click();
     assert.equal(await d.locator('[data-paste-summary]').textContent(), '3줄 가운데 문제 0줄 · 같은 줄 후보 1줄');
     assert.equal(await d.locator('[data-action="save"]').textContent(), '숨긴 채 3줄 저장');
 
@@ -229,7 +229,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       const pd = page.locator('dialog[open]');
       await pd.locator('[data-field="center_id"]').selectOption('songdo');
       await pd.locator('[data-paste-input]').fill(['2027\t과학고\t[가짜] 다온과학고\t\t가짜캡처\t[가짜]다온중3\t\t우', '\t과학고\t[가짜] 다온과학고\t\t가짜캡처둘\t\t\t'].join('\n'));
-      await pd.getByRole('button', { name: '미리 보기' }).click();
+      await pd.getByRole('button', { name: '미리보기' }).click();
       assert.equal(await pd.locator('[data-paste-summary]').textContent(), '2줄 가운데 문제 1줄. 문제 줄을 고쳐 다시 붙여 넣으세요.');
       await checkScreen(page, `붙여넣기(원장님) ${width}`, width);
       await dialogShot(page, `paste-owner-${width}`, pd.locator('[data-paste-summary]'));
@@ -303,7 +303,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       const box = page.locator('[data-results-preparing="missing"]');
       await box.waitFor();
       assert.equal(await box.locator('h2').textContent(), '준비 중입니다');
-      assert.equal(await box.locator('.adm-help').textContent(), '합격 실적 표가 아직 서버에 없습니다(적용 전). 표가 만들어지면 이 화면에서 학생별 줄을 넣을 수 있습니다.');
+      assert.equal(await box.locator('.adm-help').textContent(), '합격 실적을 저장하는 자리가 서버에 아직 없습니다(준비 중). 준비가 끝나면 이 화면에서 학생별 줄을 넣을 수 있습니다.');
       assert.equal(await page.locator('[data-results-new]').count(), 0, '표가 없는데 넣기 버튼');
       assert.ok(!log.some((l) => l.method !== 'GET' && l.method !== 'HEAD' && l.table.startsWith('result')), '표가 없는데 쓰기 요청');
       await checkScreen(page, `표 없음 ${width}`, width);

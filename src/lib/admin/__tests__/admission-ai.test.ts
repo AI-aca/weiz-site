@@ -246,7 +246,7 @@ test('응답: 원장님만 · 통합만 거절(서버 handler.ts 실제 모양 �
   // handler.ts 3-1: 운영실 → fail('error', 'owner_only'), request.ts parseRequest: 센터 값 → fail('input', 'admission_hub_only')
   const cases = [
     { reason: 'error', code: 'owner_only', hint: '입시정보 AI 글 만들기는 총괄 관리자 계정만 쓸 수 있습니다.' },
-    { reason: 'input', code: 'admission_hub_only', hint: '입시정보는 통합 글(센터 없음)로만 보낼 수 있습니다(서버 admission_hub_only).' },
+    { reason: 'input', code: 'admission_hub_only', hint: '입시정보는 통합 글(센터 없음)로만 보낼 수 있습니다.' },
   ] as const;
   for (const c of cases) {
     const r = readResponse({ ok: false, reason: c.reason, code: c.code, message: '[가짜] 서버 문구', run_id: null, tries_left: null, masked: 0 }, 200);

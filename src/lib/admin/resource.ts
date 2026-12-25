@@ -434,7 +434,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
           controls.set(field.name, async () => {
             if (input.value.trim() === '') return null;
             const n = Number(input.value);
-            if (!Number.isInteger(n)) throw new Error(`${field.label}: 정수로 입력하세요.`);
+            if (!Number.isInteger(n)) throw new Error(`${field.label}: 소수점 없는 숫자로 적으세요.`);
             if (field.min !== undefined && n < field.min) throw new Error(`${field.label}: ${field.min} 이상이어야 합니다.`);
             return n;
           });

@@ -105,7 +105,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await errorText(page), '신청 마감은 행사 날짜보다 늦을 수 없습니다.');
       await fillEvent(page, { apply: '2099-02-27', capacity: '0' });
       await page.locator('[data-post-actions] [data-action="draft"]').click();
-      assert.match(await errorText(page), /정원은 1~10000 사이 정수로/);
+      assert.match(await errorText(page), /정원은 1~10000 사이 숫자로/);
       assert.equal(rpcs(log, 'event_notice_create').length, 0, '검사에 걸렸는데 저장 요청이 갔습니다');
 
       await fillEvent(page, { capacity: '20', location: '가짜 시험 3층 강의실', target: '중1~중2 학부모' });
@@ -669,7 +669,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-field="ev_location"]').fill('가짜 시험 바뀐 장소 5층');
     await page.locator('[data-post-actions] [data-action="draft"]').click();
     const msg = await page.locator('[data-post-error]:not([hidden])').textContent({ timeout: 10_000 });
-    assert.equal(msg, '설명회 함수를 서버에서 찾지 못했습니다. 저장하지 않았습니다. 총괄 관리자에게 알리세요. 쓰던 내용은 이 기기에 남아 있습니다.');
+    assert.equal(msg, '설명회 저장 기능을 서버에서 찾지 못했습니다. 저장하지 않았습니다. 총괄 관리자에게 알리세요. 쓰던 내용은 이 기기에 남아 있습니다.');
     assert.equal(JSON.stringify(t), before);
     assert.equal(patches(log).length, 0);
   });
@@ -713,7 +713,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
       const r = await failedUpdate((_t, page) =>
         page.route('**/rest/v1/rpc/event_notice_update', (route) => route.fulfill({ status: 400, json: { code, message, details: null, hint: null } })),
       );
-      assert.equal(r.msg, '일정과 안내 글 둘 다 저장하지 않았습니다. 정원은 1~10000 사이 정수로 씁니다. 쓰던 내용은 이 기기에 남아 있습니다.');
+      assert.equal(r.msg, '일정과 안내 글 둘 다 저장하지 않았습니다. 정원은 1~10000 사이 숫자로 적으세요. 쓰던 내용은 이 기기에 남아 있습니다.');
       assert.doesNotMatch(r.msg, /invalid|violates|저장하지 못했습니다:/);
       assert.equal(JSON.stringify(r.t), r.before);
       assert.equal(r.kept.length, 1);

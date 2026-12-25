@@ -36,8 +36,8 @@ import {
   type CheckField,
   type CheckHit,
 } from '../publish-check';
-import { PHOTO_REVIEW_TEXT, photoReview, reasonInput as makeReasonInput } from '../review-ui';
-import { RULE_TEXT, REASON_MAX } from '../review';
+import { PHOTO_REVIEW_TEXT, photoReview, reasonFieldset } from '../review-ui';
+import { RULE_TEXT } from '../review';
 import { refreshNavCount } from '../review-queue';
 import { loadEvent, previewEvent } from '../event-pair';
 import { MOVED_TEXT, movedFields, movedNote } from '../event-moved';
@@ -146,7 +146,7 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
   body.replaceChildren();
   const backLink = h('a', { class: 'adm-btn adm-er-back', href: '#', 'data-edit-back': '' }, '← 확인 대기 목록');
   if (p.error || !p.data) {
-    body.append(backLink, notice(p.error ? `글을 불러오지 못했습니다. ${loadErrorText(p.error)}` : '글을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.', 'error'));
+    body.append(backLink, notice(p.error ? `글을 불러오지 못했습니다. ${loadErrorText(p.error)}` : '글을 찾을 수 없습니다. 지워졌거나 권한이 없습니다.', 'error'));
     return;
   }
   if (er.state !== 'on' || !er.req || er.req.status !== 'open') {
@@ -192,8 +192,8 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
   const gateBox = h('div', { 'data-edit-gates': 'loading' });
   const staleId = uid('edit-stale');
   const staleBox = stale ? (h('input', { id: staleId, type: 'checkbox', class: 'adm-check__box', 'data-edit-stale-ok': '' }) as HTMLInputElement) : null;
-  const reasonId = uid('edit-reason');
-  const reason = makeReasonInput(reasonId);
+  // 사유 칸은 글 · 설명회 편집 화면과 같은 묶음(../review-ui.ts)
+  const { field: reasonField, input: reason } = reasonFieldset();
   const gate = confirmGate();
   const applyBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-action': 'edit-apply', disabled: !published, onclick: () => void apply() }, EDIT_TEXT.apply);
   const returnBtn = h('button', { type: 'button', class: 'adm-btn', 'data-action': 'edit-return', onclick: () => void sendBack() }, EDIT_TEXT.return);
@@ -225,13 +225,7 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
     ),
     h('section', { class: 'adm-section', 'aria-labelledby': 'edit-check-h' }, h('h2', { class: 'adm-h2', id: 'edit-check-h' }, '바꾼 뒤 글 자동 검사'), report, gateBox),
     staleBox ? h('div', { class: 'adm-field', 'data-edit-stale-field': '' }, h('label', { class: 'adm-check', for: staleId }, staleBox, h('span', {}, EDIT_TEXT.staleConfirm))) : null,
-    h(
-      'div',
-      { class: 'adm-field', 'data-return-field': '' },
-      h('label', { for: reasonId }, '돌려보낼 때 사유(한 줄)'),
-      reason,
-      h('p', { class: 'adm-help', id: `${reasonId}-help` }, `센터 관리자의 글 화면에 그대로 보입니다. ${REASON_MAX}자까지.`),
-    ),
+    reasonField,
     errorBox,
     h('div', { class: 'adm-form__actions adm-edit-actions', 'data-count': '3' }, previewBtn, returnBtn, applyBtn),
   ];
@@ -357,5 +351,5 @@ async function adminNames(ctx: AdminContext, ids: (string | null)[]): Promise<Ma
 
 function requestLine(names: Map<string, string>, r: EditRequest): string {
   const who = (r.requested_by && names.get(r.requested_by)) || '센터 관리자';
-  return `${who} · ${formatDateTime(r.requested_at)} 요청`;
+  return `${who} · 요청 ${formatDateTime(r.requested_at)}`;
 }

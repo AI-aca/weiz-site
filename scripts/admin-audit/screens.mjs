@@ -37,6 +37,23 @@ const INQUIRIES = [
 const NO_SHOW_ROW = { id: 'inq-6', center_id: 'songdo', kind: 'event', event_id: 'ev-1', subject: null, method: null, preferred_date: null, preferred_time: null, student_name: '가짜여섯', school: null, grade: '중2', parent_phone: '01033334444', message: null, privacy_agreed: true, status: 'no_show', admin_memo: null, created_at: '2026-11-24T01:00:00Z', events: { title: '[가짜] 겨울 설명회', event_at: '2099-01-10T05:00:00Z' } };
 const addNoShow = (t) => t.inquiries.push(structuredClone(NO_SHOW_ROW));
 
+/** 공개 글 수정 요청(묶음 ER) 한 건 */
+const withEditRequest = (t) => {
+  t.post_edit_requests = [{
+    post_id: 13, status: 'open', post_values: { title: '[가짜] 고친 공지 제목' }, event_values: null, base_updated_at: '2026-12-06T00:00:00Z',
+    requested_by: MANAGER.id, requested_at: '2026-12-06T03:00:00Z', return_reason: null, reviewed_at: null, updated_at: '2026-12-06T03:00:00Z',
+  }];
+};
+/** 예약 고치기 · 직접 넣기(묶음 IE)가 있는 DB */
+const withInquiryEdit = (t) => {
+  t.inquiry_edit_bundle = {};
+  for (const r of t.inquiries) Object.assign(r, { privacy_method: 'form', entered_by: null, entered_by_name: null });
+};
+const AUDIT_LOGS = [
+  { category: 'post', action: 'post.delete', target_type: 'posts', summary: '[가짜] 공지 지움', meta: { type: 'notice' }, center_id: null, who: OWNER },
+  { category: 'inquiry', action: 'inquiry.status_change', target_type: 'inquiries', summary: '예약(진단 테스트) 상태 변경: 새 예약 → 연락함', meta: { kind: 'test', from: 'new', to: 'contacted' }, center_id: 'songdo', who: MANAGER },
+].map(({ who, ...r }, i) => ({ id: 5000 - i, created_at: `2026-12-17T05:0${5 - i}:00+00:00`, actor_id: who.id, actor_name: who.name, actor_role: who.role, target_id: String(100 + i), ...r }));
+
 /** 띄어쓰기 없는 긴 영문 한 낱말(120자) — 카드 제목 가로 넘침 장면(재작업 2) */
 const LONG_WORD = 'Weizmann'.repeat(15);
 
@@ -148,6 +165,36 @@ export const SCREENS = [
   },
   { key: 'center', name: '센터 정보', path: '/admin/center/', roles: ['manager'], ready: 'form', centers: [CENTER_ROW] },
   { key: 'accounts', name: '관리자 계정', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card' },
+  // 관리자 화면 맞대 보기(2026-12-25)에서 더한 장면: 활동 로그 · 수정 요청 · 예약 고치기 · 넣기 · 실적 고치기 · 권한 없음 안내
+  { key: 'logs', name: '활동 로그', path: '/admin/logs/', roles: ['owner'], ready: '[data-log-list] tbody tr', tables: (t) => (t.audit_logs = AUDIT_LOGS) },
+  { key: 'logs-empty', name: '활동 로그(빈 목록)', path: '/admin/logs/', roles: ['owner'], ready: '[data-log-empty] .adm-notice', tables: (t) => (t.audit_logs = []) },
+  { key: 'logs-denied', name: '활동 로그(센터 관리자 — 총괄만 보는 화면)', path: '/admin/logs/', roles: ['manager'], ready: '.adm-notice, [data-admin-state]:not([hidden])' },
+  { key: 'review-edit-list', name: '확인 대기(수정 요청)', path: '/admin/review/', roles: ['owner'], ready: '[data-edit-item="13"]', tables: withEditRequest },
+  { key: 'review-edit', name: '수정 요청 보기(칸마다 지금 · 바꾼 뒤)', path: '/admin/review/#edit-13', roles: ['owner'], ready: '[data-edit-diff]', tables: withEditRequest },
+  { key: 'notices-edit-open', name: '공지 목록(수정 요청 중)', path: '/admin/notices/', roles: ['manager'], ready: '[data-edit-badge]', tables: withEditRequest },
+  { key: 'notice-edit-open', name: '공지 고치기(수정 요청 중)', path: '/admin/notices/#edit-13', roles: ['manager'], ready: '[data-edit-box="open"]', tables: withEditRequest },
+  {
+    key: 'inquiry-create', name: '새 예약 직접 넣기(창)', path: '/admin/inquiries/', roles: ['manager'], ready: '.adm-card', tables: withInquiryEdit,
+    open: async (page) => {
+      await page.locator('[data-create-open]:not([disabled])').click();
+      await page.locator('dialog[open][data-create-dialog]').waitFor();
+    },
+  },
+  {
+    key: 'inquiry-edit', name: '예약 내용 고치기(창)', path: '/admin/inquiries/', roles: ['manager'], ready: '.adm-card', tables: withInquiryEdit,
+    open: async (page) => {
+      await page.locator('button.adm-card').first().click();
+      await page.locator('dialog[open] [data-edit-open]').click();
+      await page.locator('[data-edit-form]').waitFor();
+    },
+  },
+  {
+    key: 'result-edit', name: '합격 실적 고치기(창)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
+    open: async (page) => {
+      await page.locator('[data-entry-id]').first().getByRole('button', { name: '고치기' }).click();
+      await page.locator('dialog[open]').waitFor();
+    },
+  },
 
   // ── 재작업 1: 보지 못한 화면 ─────────────────────────────
   {
@@ -273,7 +320,7 @@ export const SCREENS = [
       // 일반 공지는 제목 · 본문이 모두 비면 만들기(AI) 걸음으로 간다(원장님 요구 2026-12-16) — 본문만 쓰고 [다음]이면 제목 칸 오류
       await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 점검 본문입니다.');
       await page.getByRole('button', { name: '다음', exact: true }).click();
-      await page.getByText('제목을 입력하세요.').first().waitFor();
+      await page.getByText('제목을 적으세요.').first().waitFor();
     },
   },
   {
@@ -344,7 +391,7 @@ export const SCREENS = [
     },
   },
   {
-    key: 'result-paste-error', error: 'field', name: '합격 실적 여러 줄 붙여넣기(빈 채 미리 보기)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
+    key: 'result-paste-error', error: 'field', name: '합격 실적 여러 줄 붙여넣기(빈 채 미리보기)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
     open: async (page) => {
       await page.locator('[data-results-paste]').click();
       await page.locator('dialog[open]').waitFor();
@@ -545,7 +592,7 @@ export const SCREENS = [
     },
   },
   {
-    key: 'notice-new-fixed', error: 'fixed', gone: '제목을 입력하세요.', name: '공지 글쓰기(빈 채 → 제목만 채움)', path: '/admin/notices/#new', roles: ['manager'], ready: '[data-post-actions]',
+    key: 'notice-new-fixed', error: 'fixed', gone: '제목을 적으세요.', name: '공지 글쓰기(빈 채 → 제목만 채움)', path: '/admin/notices/#new', roles: ['manager'], ready: '[data-post-actions]',
     open: async (page) => {
       await page.locator('[data-post-actions] .adm-btn--primary').first().click();
       const title = page.locator('[data-field="title"]');

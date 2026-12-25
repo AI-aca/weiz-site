@@ -266,7 +266,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       h('span', { class: 'adm-badge' }, ctx.centerName(str(row.center_id) || null)),
       h('span', { class: 'adm-badge' }, KIND_LABEL[kind]),
       part === 'post' && str(row.category) ? h('span', { class: 'adm-badge' }, str(row.category)) : null,
-      at ? h('span', { 'data-review-from': part === 'result' ? '' : from }, part === 'result' ? `${formatDateTime(at)} 입력` : headRequest(from, formatDateTime(at))) : null,
+      at ? h('span', { 'data-review-from': part === 'result' ? '' : from }, part === 'result' ? `입력 ${formatDateTime(at)}` : headRequest(from, formatDateTime(at))) : null,
       event ? h('span', { 'data-pair': '' }, PAIR_TEXT.queue) : null,
     ),
     jump,
@@ -382,7 +382,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
         : [
             ['실적', resultTitle(row)],
             ['연도', typeof row.year === 'number' ? String(row.year) : ''],
-            ['카테고리', str(row.category)],
+            ['구분', str(row.category)],
             ['학교', str(row.school)],
             ['인원', typeof row.count === 'number' ? `${row.count}명` : ''],
           ];
@@ -605,7 +605,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
 }
 
 /** 검사 모듈을 받지 못했을 때(그 모듈 안 글자는 쓸 수 없다) */
-const WARN_FAILED = '참고 경고를 재지 못했습니다. 새로 고침 해 보세요.';
+const WARN_FAILED = '참고 경고를 재지 못했습니다. 화면을 새로 고침하세요.';
 
 /** 노란 한 줄: 참고 경고를 재지 못함 */
 function warnFailedLine(attr: string): HTMLElement {

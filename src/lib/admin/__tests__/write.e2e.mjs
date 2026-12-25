@@ -220,11 +220,11 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
         await page.getByRole('button', { name: '다음', exact: true }).click();
         if (t.code === 'class_open') {
           await page.getByText('반 목록을 고치세요', { exact: false }).waitFor();
-          assert.equal(await page.getByText('제목을 입력하세요.').count(), 0, '학급개설안내 2걸음에서 제목을 요구함');
+          assert.equal(await page.getByText('제목을 적으세요.').count(), 0, '학급개설안내 2걸음에서 제목을 요구함');
         } else if (t.code === 'class_look' || t.code === 'study_note') {
           // 수업 살펴보기(화면 P5) · 학습노트(관리자 점검 1220 (가) 1): 제목도 만들기 걸음에서 AI 로 만들 수 있어 필수 한 줄(어떤 수업)부터 본다
           await page.locator(`[data-fact-error="${t.need.key}"]:not([hidden])`).waitFor();
-          assert.equal(await page.getByText('제목을 입력하세요.').count(), 0, `${t.label} 2걸음에서 제목을 요구함`);
+          assert.equal(await page.getByText('제목을 적으세요.').count(), 0, `${t.label} 2걸음에서 제목을 요구함`);
         } else {
           // 일반 공지(원장님 요구 2026-12-16): 제목 · 본문을 비우고 [다음] → 만들기 걸음(AI 로 만들 수 있어 막지 않는다 — 설명회와 같음).
           // AI 를 부르지 않고 [이전]으로 돌아와 직접 쓴다(본문을 쓰면 [다음]은 만들기 걸음을 건너 미리보기로)

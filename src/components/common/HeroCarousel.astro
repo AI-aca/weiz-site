@@ -90,14 +90,29 @@ const many = count > 1;
   .hc__track > :global([data-hc-slide]) {
     grid-area: 1 / 1;
     min-width: 0;
+  }
+
+  /* 조작 칩이 첫 장면 안에 있으면(휴대폰 띠) 장면 대신 칩 아닌 칸들이 감춰진다 */
+  .hc__track > :global([data-hc-slide]),
+  .hc__track > :global([data-hc-slide]:has(> [data-hc-bar]) > :not([data-hc-bar])) {
     transition:
       opacity 0.6s var(--ease-out),
       visibility 0.6s;
   }
 
-  .hc__track > :global([data-hc-slide][inert]) {
+  .hc__track > :global([data-hc-slide][inert]),
+  .hc__track > :global([data-hc-slide] > [inert]) {
     visibility: hidden;
     opacity: 0;
+  }
+
+  /* 칩만 남은 첫 장면은 보이는 장면의 단추 위에 겹쳐 있으므로 누름을 뒤로 보내고, 칩만 누름을 받는다 */
+  .hc__track > :global([data-hc-slide]:has(> [data-hc-bar]):not([data-active])) {
+    pointer-events: none;
+  }
+
+  .hc__track :global([data-hc-bar]) {
+    pointer-events: auto;
   }
 
   .hc__bar {
@@ -208,7 +223,8 @@ const many = count > 1;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .hc__track > :global([data-hc-slide]) {
+    .hc__track > :global([data-hc-slide]),
+    .hc__track > :global([data-hc-slide]:has(> [data-hc-bar]) > :not([data-hc-bar])) {
       transition: none;
     }
   }

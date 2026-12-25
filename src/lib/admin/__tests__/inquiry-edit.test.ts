@@ -87,7 +87,7 @@ test('고치기 검사: 일요일 · 정기 휴무일은 관리자도 못 고름
   errs = validateEdit('test', { ...base, student_name: '김', parent_phone: '0212345678', grade: '고3', school: '' }, { student_name: '김', parent_phone: '0212345678', grade: '고3', school: '' }, SONGDO, NOW);
   assert.deepEqual(Object.keys(errs).sort(), ['grade', 'parent_phone', 'school', 'student_name']);
   assert.deepEqual(validateEdit('test', { ...base, grade: '유치부(7세)', school: '' }, { grade: '유치부(7세)', school: '' }, SONGDO, NOW), {});
-  assert.equal(validateEdit('event', { ...base, event_id: '' }, { event_id: '' }, SONGDO, NOW).event_id, '참석할 설명회를 골라 주세요.');
+  assert.equal(validateEdit('event', { ...base, event_id: '' }, { event_id: '' }, SONGDO, NOW).event_id, '참석할 설명회를 고르세요.');
 });
 
 test('직접 넣기 검사: 방문자 양식과 같은 칸 · 구두 안내 체크 · 일요일', () => {
