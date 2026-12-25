@@ -364,6 +364,7 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     const log = await open(page, { from: 'notice', fn });
     await put(page, [TINY]);
     await toKind(page);
+    assert.equal(calls(log).length, 0, '확인을 받지 않고 보냄');
     let box = await waitPick(page, sentN(log));
     await box.locator('[data-pdf-page="2"] [data-pdf-choose="keep"]').click();
     // 고르는 화면을 둔 채 [자료 읽기]를 다시 눌러도 다시 묻는다(고른 표시는 남는다)
