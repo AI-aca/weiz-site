@@ -66,6 +66,8 @@ const SINGLE_PENDING = {
   admin_centers: { visitor: 'x', outsider: 0, managerA: 0, managerAB: 1, disabled: 0, owner: 1 },
   photo_guard_kept: SINGLE.admin_approvals,
   whub_ingest_logs: SINGLE.admin_approvals,
+  // 교습비(묶음 TU): 네 센터 줄은 누구나 읽는다(방문자는 칸을 정해서만 — center-tuition-pglite.test.mjs). 쓰기는 아래 시도 표
+  center_tuition: { visitor: 4, outsider: 4, managerA: 4, managerAB: 4, disabled: 4, owner: 4 },
 };
 /** 방문자 · 로그인한 사람이 바로 부를 수 있는 함수(트리거 함수 빼고). 새로 생기면 무엇을 확인하는지 보고 여기에 적는다 */
 const CALLABLE = {
@@ -195,6 +197,13 @@ const GUARDED = [
 ];
 /** 준비해 둔 묶음(여러 센터 · 예약 고치기)이 있을 때만 */
 const PENDING_ATTEMPTS = [
+  ['교습비 고치기(센터 관리자)', 'managerA', `update center_tuition set as_of = null, rows = '[["x", "1,000"]]' where center_id = 'songdo'`, false],
+  ['교습비 넣기(센터 관리자)', 'managerA', `insert into center_tuition (center_id, rows) values ('sanbon', '[["X", "1,000"]]')`, false],
+  ['교습비 고치기(비활성 관리자)', 'disabled', `update center_tuition set as_of = null where center_id = 'songdo'`, false],
+  ['교습비 고치기(방문자)', 'visitor', `update center_tuition set as_of = null where center_id = 'songdo'`, false],
+  ['교습비 바로 앞 판 읽기(방문자)', 'visitor', 'select prev_rows from center_tuition', false],
+  ['교습비 고치기(총괄)', 'owner', `update center_tuition set rows = '[["X", "1,000"]]' where center_id = 'songdo'`, true],
+  ['교습비 지우기(총괄)', 'owner', `delete from center_tuition where center_id = 'songdo'`, false],
   ['맡은 센터 스스로 늘리기', 'managerA', `insert into admin_centers (admin_id, center_id) values ('${A}', 'cheongna')`, false],
   ['맡은 센터 늘리는 함수', 'managerA', `select admin_centers_set('${A}', array['songdo', 'cheongna'])`, false],
   ['두 번째 센터 명단 내려받기', 'managerAB', `select admin_export_log('inquiries', 'cheongna', 3, '{}')`, true],

@@ -50,7 +50,8 @@ with bundle(no, name, file, record) as (values
   (25, '사진 가림 PG', 'photo-guard-notice.sql', 'on'),
   (26, 'W-HUB 받기', 'whub-ingest.sql', 'on'),
   (27, '접근 규칙 AG', 'access-guard.sql', 'off'),
-  (28, '예약 자동 삭제', 'inquiries-retention.sql', 'never')
+  (28, '교습비 TU', 'center-tuition.sql', 'off'),
+  (29, '예약 자동 삭제', 'inquiries-retention.sql', 'never')
 ),
 -- 표식: 묶음 번호 · 갈래 · 이름 · 모양(글의 md5 앞 12자, null = 이 묶음이 지운 것) · 뒤 묶음도 똑같이 만드는 것인가(1 이면 있어도 이 묶음이 들어갔다는 증거로 세지 않는다)
 mark(no, kind, name, h, shared) as (values
@@ -933,9 +934,31 @@ mark(no, kind, name, h, shared) as (values
   (27,'함수 권한','inquiries_access_guard()','a245e6fedccb',0),
   (27,'함수','centers_access_guard()','1b6f03d3883d',0),
   (27,'함수','inquiries_access_guard()','3dda7e7ae255',0),
-  (28,'함수 권한','inquiries_purge_expired()','a245e6fedccb',0),
-  (28,'함수','inquiries_purge_expired()','19ae79479c3e',0),
-  (28,'확장','pg_cron','any',0)
+  (28,'정책','center_tuition.center_tuition_owner_insert','66105ef350b6',0),
+  (28,'정책','center_tuition.center_tuition_owner_update','839248a569fa',0),
+  (28,'정책','center_tuition.center_tuition_read','fbb1a16eaa82',0),
+  (28,'제약','center_tuition.center_tuition_center_id_fkey','4f829cd3f243',0),
+  (28,'제약','center_tuition.center_tuition_pkey','560dd234be0a',0),
+  (28,'칸 권한','center_tuition.as_of','bc202a53804d',0),
+  (28,'칸 권한','center_tuition.center_id','f80d8c65fd0e',0),
+  (28,'칸 권한','center_tuition.rows','bc202a53804d',0),
+  (28,'칸','center_tuition.as_of','06a6bc2e58f1',0),
+  (28,'칸','center_tuition.center_id','6264e2346aba',0),
+  (28,'칸','center_tuition.prev_as_of','06a6bc2e58f1',0),
+  (28,'칸','center_tuition.prev_rows','82c2c48d502b',0),
+  (28,'칸','center_tuition.rows','5839c85d9a75',0),
+  (28,'칸','center_tuition.updated_at','91586c0dbde1',0),
+  (28,'트리거','center_tuition.audit_center_tuition','4192a504ab09',0),
+  (28,'트리거','center_tuition.center_tuition_guard','7fb33b3af0c2',0),
+  (28,'표 권한','center_tuition','ebd7fb17b52d',0),
+  (28,'표','center_tuition','60894d9a4f31',0),
+  (28,'함수 권한','audit_center_tuition()','a245e6fedccb',0),
+  (28,'함수 권한','center_tuition_guard()','a245e6fedccb',0),
+  (28,'함수','audit_center_tuition()','469096007ebc',0),
+  (28,'함수','center_tuition_guard()','807ac516a394',0),
+  (29,'함수 권한','inquiries_purge_expired()','a245e6fedccb',0),
+  (29,'함수','inquiries_purge_expired()','19ae79479c3e',0),
+  (29,'확장','pg_cron','any',0)
 ),
 -- 저장소의 정책 조건 글(자세히에서 견주어 보라고)
 policy_text(no, name, want) as (values
@@ -1007,7 +1030,12 @@ policy_text(no, name, want) as (values
   (20, 'post_edit_requests.post_edit_requests_read', 'SELECT to authenticated using (EXISTS ( SELECT 1
    FROM posts p
   WHERE ((p.id = post_edit_requests.post_id) AND can_manage(p.center_id))))'),
-  (21, 'admin_centers.admin_centers_read', 'SELECT to authenticated using ((admin_id = auth.uid()) OR is_owner())')
+  (21, 'admin_centers.admin_centers_read', 'SELECT to authenticated using ((admin_id = auth.uid()) OR is_owner())'),
+  (28, 'center_tuition.center_tuition_owner_insert', 'INSERT to authenticated with check is_owner()'),
+  (28, 'center_tuition.center_tuition_owner_update', 'UPDATE to authenticated using is_owner() with check is_owner()'),
+  (28, 'center_tuition.center_tuition_read', 'SELECT to anon,authenticated using ((EXISTS ( SELECT 1
+   FROM centers c
+  WHERE ((c.id = center_tuition.center_id) AND c.is_visible))) OR can_manage(center_id))')
 ),
 actual as materialized (
   select kind, name, left(md5(val), 12) as h, shown from (
