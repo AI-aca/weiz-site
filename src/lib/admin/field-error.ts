@@ -10,6 +10,7 @@
  * 검사: scripts/admin-audit/same-rules.mjs checkErrors(오류 장면 screens.mjs error: 'field' · 'server').
  */
 import { h, uid } from './dom.ts';
+import { seenHeight } from './editor/viewport.ts';
 
 type Target = HTMLElement | null | undefined;
 
@@ -84,7 +85,7 @@ export function setFieldError(controls: HTMLElement | HTMLElement[], message: st
 /** 위 · 아래에서 덮는 것(창 머리 · 아래 고정 단추 줄)을 뺀 보이는 띠 */
 function band(el: HTMLElement): { top: number; bottom: number; box: HTMLElement | null } {
   let top = 0;
-  let bottom = window.visualViewport?.height ?? window.innerHeight;
+  let bottom = seenHeight();
   const dialog = el.closest<HTMLElement>('dialog');
   if (dialog) {
     const r = dialog.getBoundingClientRect();

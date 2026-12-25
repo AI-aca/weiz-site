@@ -269,6 +269,7 @@ export function photoManager(o: PhotosOptions): Photos {
   async function maskAll(opener: HTMLElement | null): Promise<void> {
     if (maskRunning) return;
     maskRunning = true;
+    let last: Item | null = null;
     try {
       const { openMaskTool } = await import('./mask/tool');
       let index = 0;
@@ -279,6 +280,7 @@ export function photoManager(o: PhotosOptions): Photos {
         // 모두 몇 장: 이미 가린(건너뛴) 장 + 지금 장부터 남은 장
         const total = index - 1 + items.filter((it) => it.status === 'masking').length;
         item.step = '가리는 중';
+        last = item;
         maskNow = { index, total };
         draw();
         const out = await openMaskTool(item.file, {
@@ -334,7 +336,17 @@ export function photoManager(o: PhotosOptions): Photos {
       maskRunning = false;
       maskNow = null;
       draw();
+      landFocus(last);
     }
+  }
+  /**
+   * 가리기 창을 닫은 뒤 초점이 아무 데도 없으면 방금 가린 사진 칸으로, 뺐으면 [사진 고르기]로(PR 403 채점: 창을 연 단추가 다시 그리며 사라져 문서 처음부터 Tab 38~61번).
+   * 올리는 동안에는 칸의 단추가 꺼져 있어 칸 자체에 둔다 — Enter 를 한 번 더 눌러도 아무 일이 없다.
+   */
+  function landFocus(item: Item | null): void {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const li = item && list.querySelector<HTMLElement>(`[data-key="${item.key}"]`);
+    (li ?? input).focus({ preventScroll: true });
   }
   /** 지금 가리는 장(진행 표시용) */
   let maskNow: { index: number; total: number } | null = null;
@@ -641,7 +653,7 @@ export function photoManager(o: PhotosOptions): Photos {
         });
         return h(
           'li',
-          { class: `adm-photo${isCover ? ' adm-photo--cover' : ''}`, 'data-key': item.key, 'data-status': item.status, ...(checkState ? { 'data-photo-check': checkState } : {}) },
+          { class: `adm-photo${isCover ? ' adm-photo--cover' : ''}`, tabindex: -1, 'data-key': item.key, 'data-status': item.status, ...(checkState ? { 'data-photo-check': checkState } : {}) },
           h(
             'div',
             { class: 'adm-photo__head' },
@@ -714,7 +726,9 @@ export function photoManager(o: PhotosOptions): Photos {
         );
       }),
     );
-    if (focusKey && focusAttr) {
+    if (focusKey && active?.matches('[data-key]')) {
+      list.querySelector<HTMLElement>(`[data-key="${focusKey}"]`)?.focus({ preventScroll: true });
+    } else if (focusKey && focusAttr) {
       const li = list.querySelector<HTMLElement>(`[data-key="${focusKey}"]`);
       const sel = focusAttr === 'data-move' ? `[data-move="${focusMove}"]` : `[${focusAttr}]`;
       const target = li?.querySelector<HTMLElement>(`${sel}:not(:disabled)`) ?? li?.querySelector<HTMLElement>('button:not(:disabled)');

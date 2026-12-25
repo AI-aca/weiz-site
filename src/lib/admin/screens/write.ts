@@ -4881,6 +4881,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     drawDocPics();
     const note = root.querySelector<HTMLElement>('[data-doc-pics-note]');
     if (note) note.textContent = DOC_PHOTO_TEXT.back(back.length);
+    // 되돌아온 후보 옆에 초점을 둔다(가리기 창을 연 단추는 다시 그리며 사라졌다 — PR 403 채점)
+    if (!document.activeElement || document.activeElement === document.body) root.querySelector<HTMLElement>('[data-doc-pics-use]:not(:disabled)')?.focus({ preventScroll: true });
   }
 
   function docPhotoBox(): HTMLElement | null {
