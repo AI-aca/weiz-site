@@ -5,13 +5,14 @@
  *   ③ 총괄 [고쳐서 공개]도 사진 확인을 거침(글쓰기 · 글 만들기 화면)   ④ 사진을 고른 채 화면이 닫힘: 몇 장이 빠졌는지
  *   ⑤ 쓰다 둔 새 글을 대시보드에서 바로   ⑥ 설명회 목록에 수정 요청 돌려보냄 · 사유   ⑦ 날짜를 바꾼 수정 요청을 보낸 화면에 신청자 연락 안내
  *   ⑧ 공개한 화면에 [사이트에서 보기]   ⑨ 로그인 권한 확인 실패 글   ⑩ 본문을 쓴 수업 살펴보기는 만들기 걸음으로 되돌아가지 않음
+ *   ⑪ 총괄이 임시저장 글 · 새 글을 바로 공개할 때 · 공개 글에 새 사진을 더할 때도 사진 확인   ⑫ 행사 날짜를 바꾸면 신청 마감도 확인하라고 알림
  */
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
 import { EV, NP } from './event.e2e.mjs';
 import { fakeImages, lookRow } from './look-write.e2e.mjs';
-import { confirmMask, fakeFaces, fakePhotos, waitMask } from './photo-mask.e2e.mjs';
+import { confirmMask, fakeFaces, fakePhotos, passMask, waitMask } from './photo-mask.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, `walk-${name}.png`) });
@@ -72,18 +73,19 @@ export async function dayWalkScenarios({ scenario, newPage, ref, base }) {
       await shot(page, `review-deadline-${width}`);
     });
 
-    for (const [where, template] of [['글 만들기 화면', 'event_notice'], ['글쓰기 화면', null]]) {
-      await scenario(`하루1225 ③ ${width}px ${where} 총괄 [고쳐서 공개]: 센터가 올린 사진을 보고 확인해야 공개됨`, async () => {
+    for (const [where, template, status] of [['글 만들기 화면', 'event_notice', 'pending'], ['글쓰기 화면', null, 'pending'], ['글 만들기 화면', 'event_notice', 'draft'], ['글쓰기 화면', null, 'draft']]) {
+      const draft = status === 'draft';
+      await scenario(`하루1225 ${draft ? '⑪' : '③'} ${width}px ${where} 총괄 ${draft ? '임시저장 글 [공개]' : '[고쳐서 공개]'}: 센터가 올린 사진을 보고 확인해야 공개됨`, async () => {
         const page = await newPage(width);
         await fakeImages(page);
-        const at = { status: 'pending', requested_at: '2026-12-15T01:00:00Z', requested_by: MANAGER.id };
+        const at = draft ? { status } : { status, requested_at: '2026-12-15T01:00:00Z', requested_by: MANAGER.id };
         const look = lookRow(81, { ...at, body: '가짜 본문입니다.', template: null, category: '센터 이모저모' });
         const photo_checks = look.template_data.photo_checks.map((c, i) => (i === 1 ? { ...c, faces: 0, boxes: 0, auto: 0, none: true } : c));
         look.template_data = { photo_checks };
         const row = template ? NP({ ...at, id: 81, images: look.images, template_data: { topics: [], photo_checks } }) : look;
         const log = await mock(page, ref, { admin: OWNER, tables: { posts: [row], events: [EV(at)], post_sources: [] } });
         await page.goto(template ? `${base}/admin/write/?id=81&from=review` : `${base}/admin/stories/#edit-81`);
-        const go = page.locator('[data-action="fix-publish"]');
+        const go = page.locator(`[data-action="${draft ? 'publish' : 'fix-publish'}"]`);
         if (template) {
           await page.locator('[data-write-step="info"]').waitFor();
           // 주요 정보 → (만들기) → 미리보기 → 공개 걸음
@@ -98,16 +100,55 @@ export async function dayWalkScenarios({ scenario, newPage, ref, base }) {
         assert.equal(saves(log).length, 0, '센터가 올린 사진을 보지 않았는데 공개됨');
         assert.match(await textOf(page.locator('[data-post-error]')), /"가린 곳 없음" 사진은 한 번 크게 열어 봐야/);
         await checkScreen(page, `고쳐서 공개 사진 확인 ${where} ${width}`, width);
-        await shot(page, `photo-seen-${template ?? 'plain'}-${width}`);
+        await shot(page, `photo-seen-${template ?? 'plain'}${draft ? '-draft' : ''}-${width}`);
         await page.locator('[data-photo-review="none"] [data-photo-open]').click();
         await page.locator('[data-photo-big-close]').click();
         await go.click();
         await settle(page);
         assert.equal(saves(log).length, 0, '확인 칸을 켜지 않았는데 공개됨');
-        assert.equal(await page.getByText(/^고쳐서 공개하려면 확인이 필요합니다/).locator('visible=true').count(), 1, '확인 칸을 켜라는 말이 없음');
+        assert.equal(await page.getByText(/^(?:고쳐서 )?공개하려면 확인이 필요합니다/).locator('visible=true').count(), 1, '확인 칸을 켜라는 말이 없음');
         await page.locator('[data-photo-seen]').check();
         await pressTwice(page, go, async () => saves(log).length > 0);
         assert.ok(saves(log).length > 0, '확인을 마쳤는데 공개되지 않음');
+      });
+    }
+
+    for (const who of ['총괄 임시저장 글', '센터 관리자 공개 글']) {
+      await scenario(`하루1225 ⑫ ${width}px ${who}: 설명회 날짜를 바꾸면 신청 마감도 확인하라고 알리고, 막지 않고 한 번 눌러 닫음`, async () => {
+        const page = await newPage(width);
+        const owner = who.startsWith('총괄');
+        const at = owner ? {} : { status: 'published', published_at: '2026-12-04T00:00:00Z' };
+        // 저장된 값: 행사 2099-01-16 10:30, 신청 마감 2099-01-13
+        await mock(page, ref, { admin: owner ? OWNER : MANAGER, tables: { posts: [NP(at)], events: [EV({ ...at, is_visible: !owner })], post_sources: [], post_edit_requests: [], inquiries: [] }, counts: { inquiries: 0 } });
+        await page.goto(`${base}/admin/write/?id=801`);
+        const when = page.locator('[data-field="ev_at"]');
+        await when.waitFor();
+        const note = page.locator('[data-ev-apply-check]');
+        assert.equal((await textOf(note)).trim(), '', '바꾸지 않았는데 알림');
+        await when.fill('2099-01-23T10:30');
+        assert.match(await textOf(note), /신청 마감도 확인해 주세요.*2099년 1월 13일.*바꾸기 전에 정한 날/, '날짜를 바꿨는데 신청 마감 알림이 없음');
+        await note.scrollIntoViewIfNeeded();
+        await checkScreen(page, `신청 마감 확인 알림 ${who} ${width}`, width);
+        await shot(page, `apply-check-${owner ? 'owner' : 'manager'}-${width}`);
+        await when.fill('2099-01-12T10:30');
+        assert.match(await textOf(note), /행사 날짜보다 늦습니다/);
+        await when.fill('2099-01-16T10:30');
+        assert.equal((await textOf(note)).trim(), '', '날짜를 되돌렸는데 알림이 남음');
+        await when.fill('2099-01-23T10:30');
+        await note.locator('button').click();
+        assert.equal((await textOf(note)).trim(), '', '눌러도 닫히지 않음');
+        await next(page);
+        await page.locator('[data-write-step="preview"], [data-write-step="make"]').first().waitFor();
+        // 돌아와도 다시 묻지 않고, 마감을 고친 뒤 날짜를 또 바꾸면 다시 알린다
+        for (let i = 0; i < 3 && !(await when.count()); i++) {
+          await page.getByRole('button', { name: '이전', exact: true }).click();
+          await settle(page);
+        }
+        assert.equal((await textOf(note)).trim(), '', '확인한 것을 다시 물음');
+        await when.fill('2099-01-30T10:30');
+        assert.match(await textOf(note), /신청 마감도 확인해 주세요/);
+        await page.locator('[data-field="ev_apply"]').fill('2099-01-28');
+        assert.equal((await textOf(note)).trim(), '', '마감을 고쳤는데 알림이 남음');
       });
     }
 
@@ -192,6 +233,7 @@ export async function dayWalkScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await page.locator('[data-write-step]').first().getAttribute('data-write-step'), 'preview', '본문을 썼는데 만들기 걸음으로 되돌아감');
       await next(page);
       await checked(page);
+      await page.locator('[data-photo-seen]').check();
       await pressTwice(page, page.locator('[data-action="publish"]'), () => page.locator('[data-write-done]').count());
       await page.locator('[data-write-done="published"]').waitFor();
       const view = page.locator('[data-action="view-site"]');
@@ -201,6 +243,50 @@ export async function dayWalkScenarios({ scenario, newPage, ref, base }) {
       await shot(page, `published-${width}`);
     });
   }
+
+  await scenario('하루1225 ⑪ 360px 총괄 새 공지: 직접 올린 사진도 확인해야 공개됨', async () => {
+    const page = await newPage(360);
+    await fakeFaces(page);
+    await fakeImages(page);
+    const log = await mock(page, ref, { admin: OWNER, tables: { posts: [], events: [], post_sources: [] }, keepInserts: true });
+    await page.goto(`${base}/admin/write/?from=notice`);
+    await page.locator('[data-template="general_notice"]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.locator('[data-write-step] [data-field="center_id"]').selectOption('songdo');
+    await page.getByLabel('제목').fill('가짜 새 공지');
+    await page.locator('[data-write-step="info"] textarea[data-field="body"]').fill('가짜 본문입니다.');
+    await passMask(page, [(await fakePhotos()).empty]);
+    await next(page);
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await next(page);
+    await checked(page);
+    const go = page.locator('[data-action="publish"]');
+    const posted = () => log.filter((l) => l.method === 'POST' && l.table === 'posts').length;
+    await pressTwice(page, go, async () => posted() > 0);
+    assert.equal(posted(), 0, '새 글의 사진을 확인하지 않았는데 공개됨');
+    await page.locator('[data-photo-review="none"] [data-photo-open]').click();
+    await page.locator('[data-photo-big-close]').click();
+    await page.locator('[data-photo-seen]').check();
+    await pressTwice(page, go, async () => posted() > 0);
+    assert.equal(posted(), 1, '확인을 마쳤는데 공개되지 않음');
+  });
+
+  await scenario('하루1225 ⑪ 360px 총괄 공개 글: 사진을 그대로 두면 묻지 않고, 새 사진을 더하면 확인해야 공개됨', async () => {
+    const page = await newPage(360);
+    await fakeFaces(page);
+    await fakeImages(page);
+    const row = lookRow(84, { status: 'published', published_at: '2026-12-16T00:00:00Z', body: '가짜 본문입니다.', template: null, category: '센터 이모저모' });
+    row.template_data = { photo_checks: row.template_data.photo_checks };
+    const log = await mock(page, ref, { admin: OWNER, tables: { posts: [row], post_sources: [] } });
+    await page.goto(`${base}/admin/stories/#edit-84`);
+    const go = page.locator('[data-action="fix-publish"]');
+    await go.waitFor();
+    assert.equal(await page.locator('[data-review-photos]').count(), 0, '공개된 사진 그대로인데 다시 물음');
+    await passMask(page, [(await fakePhotos()).empty]);
+    await pressTwice(page, go, async () => saves(log).length > 0);
+    assert.equal(saves(log).length, 0, '새로 더한 사진을 확인하지 않았는데 공개됨');
+    assert.equal(await page.locator('[data-review-photos]').count(), 1);
+  });
 
   await scenario('하루1225 ⑨ 360px 로그인: 서버가 까닭을 알 수 없는 오류를 주면 "저장하지 못했습니다"가 아니라 권한 확인 실패로', async () => {
     const page = await newPage(360);

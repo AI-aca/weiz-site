@@ -64,7 +64,7 @@ import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
 import { rosterPanel } from '../editor/roster-input';
 import { KEPT_TAGS, keptDiff } from '../editor/diff-view';
 import { POST_FIND_MAX, POST_FIND_TEXT, postFindFilter } from '../post-find';
-import { DONE_TEXT, UNPUBLISH_CONFIRM, editBadge, editedTime, photoReview, photoUnseen, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
+import { DONE_TEXT, UNPUBLISH_CONFIRM, editBadge, editedTime, photoReview, photoSeenNeeded, photoUnseen, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
   EDIT_TEXT,
   failKeptText,
@@ -840,11 +840,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       return Object.keys(rest).length || base !== null ? rest : null;
     };
 
-    /** 총괄 관리자의 확인 대기 글: 센터가 올린 사진을 보았는지 묻는 칸(사진이 바뀌면 다시 그린다) */
+    /** 총괄 관리자가 공개할 글: 사진의 얼굴 · 이름이 가려졌는지 보았다고 묻는 칸(사진이 바뀌면 다시 그린다 — ../review-ui.ts photoSeenNeeded) */
     const photoSeenSlot = h('div', { 'data-photo-seen-slot': '' });
     let photoSeen: ReturnType<typeof photoReview> = null;
     function drawPhotoSeen(): void {
-      const need = ctx.isOwner && row !== null && status === 'pending' && masked;
+      const need = photoSeenNeeded({ isOwner: ctx.isOwner, masked, images: photos.images(), published: status === 'published' ? toImages(row?.images) : null });
       photoSeen = need ? photoReview({ ...gateRow(), images: photos.images(), template_data: templateData(), body: bodyArea.value, category: category?.value || null }) : null;
       photoSeenSlot.replaceChildren(...(photoSeen ? [photoSeen.el] : []));
     }
@@ -1116,7 +1116,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     }
     actions.replaceChildren(...buttons);
     // 아래 고정 줄에는 버튼만 둔다. 오류 · 확인 문구와 자동 보관 표시는 고정 줄 바로 위(본문 흐름)에 두어 휴대폰에서 고정 줄이 커지지 않게 한다.
-    // 총괄이 확인 대기 글을 여기서 고쳐 공개할 때도 확인 대기 화면과 같은 사진 확인을 거친다(../review-ui.ts photoUnseen)
+    // 총괄이 여기서 공개할 때도(새 글 · 임시저장 · 확인 대기 글) 확인 대기 화면과 같은 사진 확인을 거친다(../review-ui.ts photoUnseen)
     form.append(photoSeenSlot);
     drawPhotoSeen();
     const notes = h('div', { class: 'adm-post-notes', 'data-post-notes': '' }, errorBox, autosave);

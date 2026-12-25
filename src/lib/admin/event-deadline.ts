@@ -32,7 +32,37 @@ export const DEADLINE_TEXT = {
   late: (quote: string) => `신청 마감: 자료의 날짜(${quote})가 행사 날짜보다 늦어 비워 두었습니다. [신청 마감] 칸에 직접 넣으세요.`,
   /** 요약(미리보기 · 총괄 확인 화면)에서 빈 칸을 넣은 값처럼 보이지 않게 */
   empty: (at: string) => `정하지 않음(시작 시각까지 받음${at ? ` — ${at}` : ''})`,
+  /** 행사 날짜를 바꿨을 때(staleDeadline) — 알리기만 한다 */
+  check: (why: 'old' | 'late', apply: string) =>
+    `신청 마감도 확인해 주세요. 지금 신청 마감은 ${dayText(apply)}${why === 'late' ? '로, 행사 날짜보다 늦습니다' : '이고, 행사 날짜를 바꾸기 전에 정한 날입니다'}. 아래 [더 넣기]의 [신청 마감] 칸에서 고칩니다.`,
+  checked: '확인했습니다',
 } as const;
+
+/** 2027-01-14 → 2027년 1월 14일 */
+function dayText(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return `${y}년 ${m}월 ${d}일`;
+}
+
+/** 신청 마감을 마지막으로 맞춰 본 행사 날짜 · 그때의 마감. ok: 늦은 줄 알고도 [확인했습니다]를 누른 행사 날짜 */
+export interface DeadlineSeen {
+  day: string;
+  apply: string;
+  ok?: string;
+}
+
+/**
+ * 행사 날짜(day)가 바뀐 뒤 신청 마감(apply)을 다시 봐야 하나: 'late' 새 날짜보다 뒤 · 'old' 옛 날짜 기준 그대로 · '' 볼 것 없음.
+ * 마감을 고치면 그때의 행사 날짜에 맞춘 것으로 보고 seen 을 고쳐 적는다. 날짜를 되돌리면 다시 '' 이다.
+ */
+export function staleDeadline(seen: DeadlineSeen, day: string, apply: string): '' | 'old' | 'late' {
+  // 날짜를 지웠거나 연도를 치는 중(0002 · 0020 …)에는 말하지 않는다
+  if (day < '2000' || (apply && apply < '2000')) return '';
+  if (apply !== seen.apply || !seen.day) Object.assign(seen, { day, apply, ok: undefined });
+  if (!apply) return '';
+  if (apply > day) return seen.ok === day ? '' : 'late';
+  return day === seen.day ? '' : 'old';
+}
 
 interface Span {
   start: number;

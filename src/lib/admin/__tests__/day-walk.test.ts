@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEADLINE_TEXT, readDeadline, withoutDeadline } from '../event-deadline.ts';
+import * as dl from '../event-deadline.ts';
 import * as draft from '../editor/draft.ts';
 import { planEventFill } from '../editor/memo-fill.ts';
 import * as mf from '../make-from-read.ts';
@@ -13,6 +13,7 @@ import type { MfExtracted } from '../make-from-read.ts';
 import { readEvent } from '../memo-parse.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
 
+const { DEADLINE_TEXT, readDeadline, withoutDeadline } = dl;
 const BASE = '2026-12-25';
 const DAY = '2027-01-20';
 const at = (text: string, day = DAY) => readDeadline(text, BASE, day);
@@ -51,6 +52,25 @@ test('값이 둘이거나 행사보다 늦으면 비우고 까닭 · 마감 시�
   // 행사 날짜를 모르면 메모 규칙 그대로 연도 짐작(노란 칸)
   assert.deepEqual(readDeadline('신청 마감: 1월 18일', BASE)?.guess, ['year']);
   assert.match(DEADLINE_TEXT.empty('2027. 01. 20.(수) 10:30'), /정하지 않음.*시작 시각까지/);
+});
+
+test('행사 날짜를 바꾸면 신청 마감을 다시 보라고 한다: 옛 날짜 기준 그대로 · 새 날짜보다 뒤, 고치거나 확인하면 그친다', () => {
+  assert.equal(typeof dl.staleDeadline, 'function', '날짜를 바꿔도 신청 마감을 견주지 않음');
+  const seen = (day: string, apply: string): dl.DeadlineSeen => ({ day, apply });
+  const s = seen('2027-01-20', '2027-01-18');
+  assert.equal(dl.staleDeadline(s, '2027-01-20', '2027-01-18'), '', '바꾸지 않았는데 말함');
+  assert.equal(dl.staleDeadline(s, '0002-01-27', '2027-01-18'), '', '연도를 치는 중에 말함');
+  assert.equal(dl.staleDeadline(s, '2027-01-27', '2027-01-18'), 'old');
+  assert.equal(dl.staleDeadline(s, '2027-01-15', '2027-01-18'), 'late');
+  assert.equal(dl.staleDeadline(s, '2027-01-20', '2027-01-18'), '', '날짜를 되돌렸는데 말함');
+  assert.equal(dl.staleDeadline(s, '2027-01-27', '2027-01-25'), '', '마감을 고쳤는데 말함');
+  assert.equal(dl.staleDeadline(s, '2027-01-29', '2027-01-25'), 'old', '고친 뒤 날짜를 또 바꿈');
+  // 비운 마감 · 행사 날짜보다 먼저 넣은 마감은 견줄 옛 날짜가 없다
+  assert.equal(dl.staleDeadline(seen('2027-01-20', ''), '2027-01-27', ''), '');
+  assert.equal(dl.staleDeadline(seen('', '2027-01-18'), '2027-01-20', '2027-01-18'), '');
+  // 늦은 줄 알고 [확인했습니다]: 그 날짜에서만 그친다
+  assert.equal(dl.staleDeadline({ day: '2027-01-15', apply: '2027-01-18', ok: '2027-01-15' }, '2027-01-15', '2027-01-18'), '');
+  assert.equal(dl.staleDeadline({ day: '2027-01-15', apply: '2027-01-18', ok: '2027-01-15' }, '2027-01-14', '2027-01-18'), 'late');
 });
 
 const MEMO = ['겨울방학 학부모 간담회', '일시: 2027년 1월 20일(수) 오전 10시 30분 ~ 12시', '장소: 송도센터 상담실', '신청 마감: 1월 18일까지', '정원 12명'].join('\n');

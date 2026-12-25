@@ -62,7 +62,7 @@ import {
 import { eulReul } from '../../josa';
 import { classData, classPanel, classesFrom, copyClass, emptyClass, type ClassMarkKey, type ClassPanel } from '../editor/classes';
 import { MAX_CLASSES, type ClassRow } from '../../post-template';
-import { DEADLINE_TEXT, readDeadline, withoutDeadline, type Deadline } from '../event-deadline';
+import { DEADLINE_TEXT, readDeadline, staleDeadline, withoutDeadline, type Deadline, type DeadlineSeen } from '../event-deadline';
 import { MEMO_TEXT, readClasses, readEvent } from '../memo-parse';
 import {
   FILL_TEXT,
@@ -206,7 +206,7 @@ import { DIRECT_TEXT } from '../make-from-direct';
 import { restoreDeep, restoreWord, type HiddenText } from '../name-undo';
 import { maskRosterName } from '../editor/roster-input';
 import { blocks, centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, consentNeededText, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, pastEventHits, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
-import { DONE_TEXT, SITE_TEXT, UNPUBLISH_CONFIRM, editedTime, photoReview, photoUnseen, returnedBadge, statusBadge } from '../review-ui';
+import { DONE_TEXT, SITE_TEXT, UNPUBLISH_CONFIRM, editedTime, photoReview, photoSeenNeeded, photoUnseen, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
 import {
@@ -483,6 +483,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   // 설명회·간담회: 짝인 일정 한 줄(../event-pair.ts). 못 읽으면 고칠 수 없으므로 멈춘다.
   let eventRow: Record<string, unknown> | null = null;
+  /** 신청 마감을 마지막으로 맞춰 본 행사 날짜(일시를 바꾸면 견준다). row 가 바뀌면(저장 · 다시 읽음) 저장된 값부터 다시 */
+  let applySeen: (DeadlineSeen & { row: Record<string, unknown> | null }) | null = null;
   const hasEventTargetCols = (ev: Record<string, unknown> | null | undefined): boolean =>
     !!ev && Object.hasOwn(ev, 'target_grades') && Object.hasOwn(ev, 'enrolled_only');
   /**
@@ -2881,6 +2883,46 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       apply.el.addEventListener('input', paint);
       applyField.append(note);
     }
+    // 행사 날짜를 바꿨는데 신청 마감이 옛 날짜 기준 그대로이거나 새 날짜보다 늦으면 일시 칸 바로 아래에서 알린다(막지 않음 · [확인했습니다]로 닫음 — 총괄 결정 2026-12-25)
+    const applyNote = h('div', { role: 'status', 'data-ev-apply-check': '' });
+    const syncApplyNote = () => {
+      if (!applySeen || applySeen.row !== eventRow) {
+        const was = eventRow ? eventFormOf(eventRow) : state.event;
+        applySeen = { row: eventRow, day: was.at.slice(0, 10), apply: was.apply };
+      }
+      const why = staleDeadline(applySeen, state.event.at.slice(0, 10), state.event.apply);
+      const text = why ? DEADLINE_TEXT.check(why, state.event.apply) : '';
+      if ((applyNote.querySelector('p')?.textContent ?? '') === text) return;
+      applyNote.dataset.evApplyCheck = why;
+      applyNote.replaceChildren(
+        ...(why
+          ? [
+              h(
+                'div',
+                { class: 'adm-lock-note' },
+                h('p', {}, text),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'adm-btn adm-btn--small',
+                    'data-action': 'apply-checked',
+                    onclick: () => {
+                      if (applySeen) Object.assign(applySeen, { day: state.event.at.slice(0, 10), apply: state.event.apply, ok: state.event.at.slice(0, 10) });
+                      syncApplyNote();
+                      at.el.focus({ preventScroll: true });
+                    },
+                  },
+                  DEADLINE_TEXT.checked,
+                ),
+              ),
+            ]
+          : []),
+      );
+    };
+    syncApplyNote();
+    for (const el of [at.el, apply.el]) el.addEventListener('input', syncApplyNote);
+    atField.append(applyNote);
     const loc = input('location', 'ev_location', { type: 'text', maxlength: EVENT_LIMITS.location });
     const target = input('target', 'ev_target', { type: 'text', maxlength: EVENT_LIMITS.target, placeholder: '예: 학부모' });
     const cap = input('capacity', 'ev_capacity', { type: 'number', inputmode: 'numeric', min: EVENT_LIMITS.capacityMin, max: EVENT_LIMITS.capacityMax, step: 1 });
@@ -5123,15 +5165,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           : btn(final === 'fix-publish' ? fixLabel() : ACTION_LABEL[final], final, () => void submit(), true),
       ]),
     );
-    // 총괄이 확인 대기 글을 여기서 고쳐 공개할 때도 확인 대기 화면과 같은 사진 확인을 거친다(../review-ui.ts photoUnseen)
+    // 총괄이 여기서 공개할 때도(새 글 · 임시저장 · 확인 대기 글) 확인 대기 화면과 같은 사진 확인을 거친다(../review-ui.ts photoUnseen)
     photoSeen =
-      isOwner && row !== null && statusOf(row) === 'pending' && masked()
-        ? photoReview({ images: state.images, template_data: tdata(), body: state.body, center_id: state.center_id, author_id: row.author_id, requested_by: row.requested_by, category: state.category })
+      photoSeenNeeded({ isOwner, masked: masked(), images: state.images, published: row && statusOf(row) === 'published' ? toImages(row.images) : null })
+        ? photoReview({ images: state.images, template_data: tdata(), body: state.body, center_id: state.center_id, author_id: row?.author_id, requested_by: row?.requested_by, category: state.category })
         : null;
     if (photoSeen) scope.querySelector('[data-post-notes]')?.before(photoSeen.el);
     void runCheck().then(({ hits, p }) => drawReport(report, hits, p));
   }
-  /** 사진 확인 칸(총괄이 확인 대기 글을 고쳐 공개할 때만) */
+  /** 사진 확인 칸(총괄이 공개할 때 — ../review-ui.ts photoSeenNeeded) */
   let photoSeen: ReturnType<typeof photoReview> = null;
 
   async function runCheck(): Promise<{ hits: CheckHit[]; p: Problem | null }> {

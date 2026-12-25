@@ -190,6 +190,17 @@ export function photoUnseen(view: PhotoReview | null, action: string): { message
   return null;
 }
 
+/**
+ * 총괄 관리자가 글쓰기 · 글 만들기 화면에서 공개할 때 사진 확인을 물어야 하나: 새 글 · 임시저장 · 확인 대기 글은 늘, 이미 공개된 글은 공개된 적 없는 사진이 들었을 때만.
+ * 확인 대기 글에만 묻던 때에는 임시저장 글 · 새 글의 사진이 아무도 확인했다고 하지 않은 채 공개될 수 있었다(총괄 결정 2026-12-25).
+ * published: 공개 중인 글이면 DB 에 저장된 그 글의 사진(기기 보관본 · 지금 화면 값이 아니라), 아니면 null.
+ */
+export function photoSeenNeeded(o: { isOwner: boolean; masked: boolean; images: readonly { url: string }[]; published: readonly { url: string }[] | null }): boolean {
+  if (!o.isOwner || !o.masked) return false;
+  const live = o.published;
+  return live === null || o.images.some((i) => !live.some((p) => p.url === i.url));
+}
+
 export interface PhotoReviewOptions {
   /**
    * "가리기 안 거침" 그림도 한 번 열어 봐야 확인 칸을 누를 수 있고 반영된다 — 수정 요청 반영 화면(이미 공개된 옛 사진을 이번에 한 번 점검, PR #261 채점 권고 3).
