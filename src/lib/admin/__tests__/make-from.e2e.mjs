@@ -3082,7 +3082,7 @@ test('360px 얼굴인지 애매한 워드 속 그림(포스터): 고르는 화�
   assert.match(await box.locator('[data-pdf-page="1"]').textContent(), /\[가짜\] 겨울 특강 그림 1\.(png|webp|jpg)/);
   // 누르면 크게(보내는 그림 그대로)
   await box.locator('[data-pdf-see="1"]').click();
-  assert.ok(await page.locator('dialog[open] img').first().evaluate((el) => el.complete && el.naturalWidth === 1131), '큰 그림이 보이지 않음');
+  assert.ok(await page.locator('dialog[open] img').first().evaluate((el) => el.decode().then(() => el.naturalWidth === 1131, () => false)), '큰 그림이 보이지 않음');
   await page.locator('[data-pdf-big-close]').click();
   await checkScreen(page, '애매한 그림 고르기 360', 360);
   await shot(page, '70-pick-unsure-360.png');
