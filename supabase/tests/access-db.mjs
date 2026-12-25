@@ -43,13 +43,14 @@ grant usage on schema storage to anon, authenticated, service_role;
 grant all on storage.objects to anon, authenticated, service_role;
 `;
 
-/** 운영 DB 에 적용된 것으로 적힌 SQL(파일 머리말 기준) */
+/** 운영 DB 에 적용된 것으로 적힌 SQL(파일 머리말 · applied-check-build.mjs 의 'on' 기준). 묶음 AG(access-guard)는 시험마다 얹으므로 적지 않는다 */
 export const APPLIED = [
   'schema', 'result-entries', 'ai-write', 'ai-extract', 'admission-info', 'google-auth', 'storage-policies', 'media-referenced',
   'inquiries-hide', 'inquiries-delete', 'audit-logs', 'role-names', 'events-target', 'seats-export', 'edit-requests',
+  'multi-center', 'center-closed-days', 'inquiry-admin-edit', 'honor-roster-guard', 'photo-guard-notice', 'whub-ingest', 'center-tuition',
 ];
 /** 아직 운영에 적용하지 않은 것으로 적힌 SQL */
-export const PENDING = ['multi-center', 'center-closed-days', 'inquiry-admin-edit', 'honor-roster-guard', 'photo-guard-notice', 'whub-ingest', 'center-tuition'];
+export const PENDING = ['center-tuition-seen'];
 
 const uid = (n) => `00000000-0000-4000-8000-00000000000${n}`;
 /** 시험하는 사람. centers = 맡은 센터(null 이면 관리자가 아님, '*' 이면 전부) */

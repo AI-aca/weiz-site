@@ -442,6 +442,34 @@ test('센터 공지 목록의 통합 공지: 창 안 예약 주소에 그 센터
   }
 });
 
+test('센터를 본 뒤 통합 첫 화면에서 연 창을 새로 고치면 줄이 없다 — 입시정보 · 통합 공지 · 예약, 두 번 새로 고쳐도(PR 394 채점). 센터에서 들어온 입시정보 목록에서 연 창은 그 센터 그대로 (360 · 1280)', async () => {
+  for (const width of [360, 1280]) {
+    const { page, context, errors } = await newPage(width);
+    for (const at of [POST, '/notices/203/', '/reserve/?type=test']) {
+      await page.goto(`${BASE}/songdo/`);
+      await Promise.all([page.waitForURL(`${BASE}/`), page.evaluate(() => setTimeout(() => location.assign('/')))]);
+      assert.equal(await page.evaluate(() => document.referrer), `${BASE}/songdo/`, '시험 전제 — 통합 첫 화면의 앞 화면은 송도');
+      await page.evaluate((at) => history.pushState({ pmodal: at, pdoc: '/' }, '', at), at);
+      await page.reload();
+      for (const label of ['새로 고침', '두 번째 새로 고침']) {
+        if (label !== '새로 고침') await page.reload();
+        assert.equal(new URL(page.url()).pathname, at.split('?')[0]);
+        await expectNoLine(page, `${width} ${at} ${label}`);
+      }
+    }
+    // 송도 → 입시정보 목록 → 창 → 새로 고침: 목록이 잇던 센터
+    await page.goto(`${BASE}/songdo/`);
+    await page.locator('[data-center-chips] a[href="/admission/"]').click();
+    await page.waitForURL(`${BASE}/admission/`);
+    await page.evaluate((at) => history.pushState({ pmodal: at, pdoc: '/admission/' }, '', at), POST);
+    await page.reload();
+    await line(page).waitFor({ state: 'visible', timeout: 5000 });
+    await expectLine(page, `${width} 목록에서 연 창`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test('빌드 HTML: 줄은 처음에 숨김 · 공개 센터만 · canonical · sitemap 에 센터 값 없음', async () => {
   const html = await (await fetch(`${BASE}/admission/`)).text();
   const tag = html.match(/<div[^>]*data-from-center[^>]*>/)?.[0] ?? '';

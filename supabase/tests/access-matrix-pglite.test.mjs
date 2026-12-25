@@ -8,10 +8,18 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
+import { BUNDLES } from './applied-check-build.mjs';
 import { ACTORS, APPLIED, CENTERS, PENDING, as, openDb, postId, rowId } from './access-db.mjs';
 
 const sqlFile = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const STATES = { '운영 적용분': APPLIED, '준비분까지 전부': [...APPLIED, ...PENDING] };
+
+test('적용 · 미적용 목록이 적용 확인 목록(applied-check-build.mjs)과 같다', () => {
+  const record = Object.fromEntries(BUNDLES.map((b) => [b.id, b.record]));
+  const wrong = (list, want) => list.filter((f) => record[f] && record[f] !== want);
+  assert.deepEqual({ applied: wrong(APPLIED, 'on'), pending: wrong(PENDING, 'off') }, { applied: [], pending: [] });
+  assert.deepEqual(BUNDLES.filter((b) => b.record === 'off' && !PENDING.includes(b.id)).map((b) => b.id), [], '준비한 묶음이 미적용 목록에 없다');
+});
 
 const byId = (c, open) => `id = '${rowId(c, open)}'`;
 const byPost = (c, open) => `post_id = ${postId(c, open)}`;
@@ -60,12 +68,9 @@ const SINGLE = {
   results_total: { visitor: '1+', outsider: '1+', managerA: '1+', managerAB: '1+', disabled: '1+', owner: '1+' },
   result_entry_totals: { visitor: '1+', outsider: '1+', managerA: '1+', managerAB: '1+', disabled: '1+', owner: '1+' },
   result_settings: { visitor: 0, outsider: 0, managerA: 0, managerAB: 0, disabled: 0, owner: 0 },
-};
-/** 준비해 둔 묶음에만 있는 표 */
-const SINGLE_PENDING = {
   admin_centers: { visitor: 'x', outsider: 0, managerA: 0, managerAB: 1, disabled: 0, owner: 1 },
-  photo_guard_kept: SINGLE.admin_approvals,
-  whub_ingest_logs: SINGLE.admin_approvals,
+  photo_guard_kept: { visitor: 'x', outsider: 'x', managerA: 'x', managerAB: 'x', disabled: 'x', owner: 'x' },
+  whub_ingest_logs: { visitor: 'x', outsider: 'x', managerA: 'x', managerAB: 'x', disabled: 'x', owner: 'x' },
   // 교습비(묶음 TU): 네 센터 줄은 누구나 읽는다(방문자는 칸을 정해서만 — center-tuition-pglite.test.mjs). 쓰기는 아래 시도 표
   center_tuition: { visitor: 4, outsider: 4, managerA: 4, managerAB: 4, disabled: 4, owner: 4 },
 };
@@ -73,18 +78,16 @@ const SINGLE_PENDING = {
 const CALLABLE = {
   anon: ['can_manage', 'increment_post_view', 'is_owner'],
   authenticated: [
-    'admin_export_check', 'admin_export_log', 'ai_day_start', 'can_manage', 'event_notice_create', 'event_notice_delete', 'event_notice_set_status', 'event_notice_update', 'is_owner', 'media_referenced',
+    'admin_export_check', 'admin_export_log', 'ai_day_start', 'can_manage', 'center_tuition_private', 'event_notice_create', 'event_notice_delete', 'event_notice_set_status', 'event_notice_update', 'inquiry_admin_check', 'inquiry_admin_create', 'inquiry_admin_ready', 'inquiry_admin_update', 'is_owner', 'media_referenced',
     'post_edit_request_apply', 'post_edit_request_return', 'post_edit_request_submit', 'post_edit_request_withdraw', 'result_entries_private', 'result_mask_name', 'same_content',
   ],
 };
-const CALLABLE_PENDING = ['center_tuition_private', 'inquiry_admin_check', 'inquiry_admin_create', 'inquiry_admin_ready', 'inquiry_admin_update'];
 
 const code = (r) => (r.error === '42501' ? 'x' : r.error === '23503' ? 'f' : r.error ? `(${r.error} ${r.message})` : String(r.n));
-/** 그 사람이 그 센터에서 어떤 처지인가(여러 센터 묶음 MC 전에는 대표 센터 하나뿐) */
-function stand(actor, center, multi) {
+/** 그 사람이 그 센터에서 어떤 처지인가 */
+function stand(actor, center) {
   if (actor === 'visitor' || actor === 'owner') return actor;
-  const mine = multi ? ACTORS[actor].centers : ACTORS[actor].centers.slice(0, 1);
-  return mine.includes(center) ? 'mine' : 'none';
+  return ACTORS[actor].centers.includes(center) ? 'mine' : 'none';
 }
 async function cell(db, actor, table, center) {
   const [where, insert, set] = TABLES[table];
@@ -98,12 +101,12 @@ async function cell(db, actor, table, center) {
   out.push(code(await as(db, actor, `insert into public.${table} ${insert(center)}`)));
   return out.join(' ');
 }
-async function matrix(db, multi, tables = Object.keys(TABLES)) {
+async function matrix(db, tables = Object.keys(TABLES)) {
   const bad = [];
   for (const table of tables) {
     for (const actor of Object.keys(ACTORS)) {
       for (const center of CENTERS) {
-        const want = TABLES[table][3][stand(actor, center, multi)];
+        const want = TABLES[table][3][stand(actor, center)];
         const got = await cell(db, actor, table, center);
         if (got !== want) bad.push(`${table} · ${ACTORS[actor].label} · ${center}: ${got} (기대 ${want})`);
       }
@@ -186,6 +189,21 @@ const ATTEMPTS = [
   ['사진 쓰임 물어보기(승인 안 된 계정)', 'outsider', `select media_referenced(array['songdo/photos/1.webp'])`, false],
   ['센터 연락처 고치기', 'managerA', `update centers set phone = 'x' where id = 'songdo'`, true],
   ['센터 이름 · 보이기 고치기(총괄)', 'owner', `update centers set is_visible = false, name = 'x' where id = 'songdo'`, true],
+  // 교습비 · 여러 센터 · 예약 고치기
+  ['교습비 고치기(센터 관리자)', 'managerA', `update center_tuition set as_of = null, rows = '[["x", "1,000"]]' where center_id = 'songdo'`, false],
+  ['교습비 넣기(센터 관리자)', 'managerA', `insert into center_tuition (center_id, rows) values ('sanbon', '[["X", "1,000"]]')`, false],
+  ['교습비 고치기(비활성 관리자)', 'disabled', `update center_tuition set as_of = null where center_id = 'songdo'`, false],
+  ['교습비 고치기(방문자)', 'visitor', `update center_tuition set as_of = null where center_id = 'songdo'`, false],
+  ['교습비 바로 앞 판 읽기(방문자)', 'visitor', 'select prev_rows from center_tuition', false],
+  ['교습비 바로 앞 판 읽기(승인 안 된 계정)', 'outsider', 'select prev_rows from center_tuition', false],
+  ['교습비 고치기(총괄)', 'owner', `update center_tuition set rows = '[["X", "1,000"]]', updated_at = (select updated_at from center_tuition_private('songdo')) where center_id = 'songdo'`, true],
+  ['교습비 지우기(총괄)', 'owner', `delete from center_tuition where center_id = 'songdo'`, false],
+  ['맡은 센터 스스로 늘리기', 'managerA', `insert into admin_centers (admin_id, center_id) values ('${A}', 'cheongna')`, false],
+  ['맡은 센터 늘리는 함수', 'managerA', `select admin_centers_set('${A}', array['songdo', 'cheongna'])`, false],
+  ['두 번째 센터 명단 내려받기', 'managerAB', `select admin_export_log('inquiries', 'cheongna', 3, '{}')`, true],
+  ['다른 센터에 직접 예약 넣기', 'managerA', `select inquiry_admin_create('{"center_id":"cheongna","kind":"consult"}'::jsonb, true)`, false],
+  ['다른 센터 예약 고치기', 'managerA', `select inquiry_admin_update('${rowId(C, false)}', '{"student_name":"가짜이"}'::jsonb, true)`, false],
+  ['두 센터 관리자가 예약의 센터만 바꿔 일정과 어긋나게', 'managerAB', `update inquiries set center_id = 'songdo' where id = '${EV}'`, false],
 ];
 /** 묶음 AG(access-guard.sql)가 막는 일 */
 const GUARDED = [
@@ -194,23 +212,6 @@ const GUARDED = [
   ['센터 이름 바꾸기', 'managerA', `update centers set name = 'x' where id = 'songdo'`, false],
   ['자기 예약을 다른 센터 설명회에 붙이기', 'managerA', `update inquiries set kind = 'event', grade = '중1', event_id = '${rowId(C, true)}' where id = '${rowId(S, false)}'`, false],
   ['자기 예약을 다른 센터의 공개 전 설명회에 붙이기', 'managerA', `update inquiries set kind = 'event', grade = '중1', event_id = '${rowId(C, false)}' where id = '${rowId(S, false)}'`, false],
-];
-/** 준비해 둔 묶음(여러 센터 · 예약 고치기)이 있을 때만 */
-const PENDING_ATTEMPTS = [
-  ['교습비 고치기(센터 관리자)', 'managerA', `update center_tuition set as_of = null, rows = '[["x", "1,000"]]' where center_id = 'songdo'`, false],
-  ['교습비 넣기(센터 관리자)', 'managerA', `insert into center_tuition (center_id, rows) values ('sanbon', '[["X", "1,000"]]')`, false],
-  ['교습비 고치기(비활성 관리자)', 'disabled', `update center_tuition set as_of = null where center_id = 'songdo'`, false],
-  ['교습비 고치기(방문자)', 'visitor', `update center_tuition set as_of = null where center_id = 'songdo'`, false],
-  ['교습비 바로 앞 판 읽기(방문자)', 'visitor', 'select prev_rows from center_tuition', false],
-  ['교습비 바로 앞 판 읽기(승인 안 된 계정)', 'outsider', 'select prev_rows from center_tuition', false],
-  ['교습비 고치기(총괄)', 'owner', `update center_tuition set rows = '[["X", "1,000"]]' where center_id = 'songdo'`, true],
-  ['교습비 지우기(총괄)', 'owner', `delete from center_tuition where center_id = 'songdo'`, false],
-  ['맡은 센터 스스로 늘리기', 'managerA', `insert into admin_centers (admin_id, center_id) values ('${A}', 'cheongna')`, false],
-  ['맡은 센터 늘리는 함수', 'managerA', `select admin_centers_set('${A}', array['songdo', 'cheongna'])`, false],
-  ['두 번째 센터 명단 내려받기', 'managerAB', `select admin_export_log('inquiries', 'cheongna', 3, '{}')`, true],
-  ['다른 센터에 직접 예약 넣기', 'managerA', `select inquiry_admin_create('{"center_id":"cheongna","kind":"consult"}'::jsonb, true)`, false],
-  ['다른 센터 예약 고치기', 'managerA', `select inquiry_admin_update('${rowId(C, false)}', '{"student_name":"가짜이"}'::jsonb, true)`, false],
-  ['두 센터 관리자가 예약의 센터만 바꿔 일정과 어긋나게', 'managerAB', `update inquiries set center_id = 'songdo' where id = '${EV}'`, false],
 ];
 async function attempts(db, list) {
   const bad = [];
@@ -225,7 +226,6 @@ async function attempts(db, list) {
 
 for (const [state, files] of Object.entries(STATES)) {
   describe(`접근 규칙 · ${state} + 묶음 AG`, () => {
-    const multi = files.includes('multi-center');
     let db;
     before(async () => {
       db = await openDb(files);
@@ -237,11 +237,11 @@ for (const [state, files] of Object.entries(STATES)) {
     });
     after(() => db?.close());
 
-    test('표마다 읽기 · 넣기 · 고치기 · 지우기', async () => assert.deepEqual(await matrix(db, multi), []));
+    test('표마다 읽기 · 넣기 · 고치기 · 지우기', async () => assert.deepEqual(await matrix(db), []));
 
     test('센터마다가 아닌 표 · 뷰를 읽는 사람', async () => {
       const bad = [];
-      for (const [table, want] of Object.entries({ ...SINGLE, ...(multi ? SINGLE_PENDING : {}) })) {
+      for (const [table, want] of Object.entries(SINGLE)) {
         for (const [actor, n] of Object.entries(want)) {
           const got = code(await as(db, actor, `select 1 from public.${table}`));
           if (n === '1+' ? !(Number(got) >= 1) : got !== String(n)) bad.push(`${table} · ${ACTORS[actor].label}: ${got} (기대 ${n})`);
@@ -250,7 +250,7 @@ for (const [state, files] of Object.entries(STATES)) {
       assert.deepEqual(bad, []);
     });
 
-    test('화면을 거치지 않고 해 보는 일', async () => assert.deepEqual(await attempts(db, [...ATTEMPTS, ...GUARDED, ...(multi ? PENDING_ATTEMPTS : [])]), []));
+    test('화면을 거치지 않고 해 보는 일', async () => assert.deepEqual(await attempts(db, [...ATTEMPTS, ...GUARDED]), []));
 
     test('예약 접수 시각은 DB 가 적는다(방문자 넣기 · 관리자 고치기)', async () => {
       const put = await as(db, 'visitor', inq(', created_at', `, '2001-01-01'`), { after: `select count(*)::int as n from inquiries where created_at < '2002-01-01'` });
@@ -269,12 +269,12 @@ for (const [state, files] of Object.entries(STATES)) {
     test('빠진 표 · 함수가 없다(모든 표 RLS 켜짐 · 뷰는 부른 사람 권한)', async () => {
       const rel = (await db.query(`select c.relname as name, c.relkind as kind, c.relrowsecurity as rls, coalesce(array_to_string(c.reloptions, ','), '') as opt
         from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v', 'm', 'p') order by 1`)).rows;
-      assert.deepEqual(rel.map((r) => r.name), [...Object.keys(TABLES), ...Object.keys(SINGLE), ...(multi ? Object.keys(SINGLE_PENDING) : [])].sort());
+      assert.deepEqual(rel.map((r) => r.name), [...Object.keys(TABLES), ...Object.keys(SINGLE)].sort());
       assert.deepEqual(rel.filter((r) => (r.kind === 'r' ? !r.rls : !/security_invoker=(true|on)/.test(r.opt))).map((r) => r.name), []);
       for (const role of ['anon', 'authenticated']) {
         const fns = (await db.query(`select distinct p.proname as name from pg_proc p
           where p.pronamespace = 'public'::regnamespace and p.prorettype <> 'trigger'::regtype and has_function_privilege('${role}', p.oid, 'execute') order by 1`)).rows.map((r) => r.name);
-        assert.deepEqual(fns, [...CALLABLE[role], ...(multi && role === 'authenticated' ? CALLABLE_PENDING : [])].sort(), role);
+        assert.deepEqual(fns, CALLABLE[role], role);
       }
     });
   });
@@ -283,11 +283,11 @@ for (const [state, files] of Object.entries(STATES)) {
 describe('헛시험이 아닌지', () => {
   let db;
   before(async () => {
-    db = await openDb(APPLIED);
+    db = await openDb(APPLIED.filter((f) => f !== 'inquiry-admin-edit')); // 묶음 IE 도 예약과 일정의 센터를 맞춰 보므로 빼야 AG 만 본다
   });
   after(() => db?.close());
 
-  test('묶음 AG 가 없으면(지금 운영) 막는다고 적은 일이 모두 된다 · 되돌리면 다시 그렇다', async () => {
+  test('묶음 AG 가 없으면 막는다고 적은 일이 모두 된다 · 되돌리면 다시 그렇다', async () => {
     const open = GUARDED.map(([what, actor, sql]) => [what, actor, sql, true]);
     assert.deepEqual(await attempts(db, open), []);
     await db.exec(sqlFile('access-guard.sql'));
@@ -300,7 +300,7 @@ describe('헛시험이 아닌지', () => {
   test('정책 하나를 느슨하게 하면 표 시험이 잡는다', async () => {
     await db.exec('begin; drop policy "inq_manage_select" on public.inquiries; create policy "inq_manage_select" on public.inquiries for select using (auth.uid() is not null);');
     await db.exec('commit');
-    const bad = await matrix(db, false, ['inquiries']);
+    const bad = await matrix(db, ['inquiries']);
     assert.ok(bad.some((b) => b.includes('센터 관리자(송도) · cheongna')) && bad.some((b) => b.includes('승인 안 된 구글 계정')), bad.join('\n'));
   });
 });
