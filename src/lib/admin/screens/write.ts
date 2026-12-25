@@ -1465,12 +1465,24 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     window.scrollTo({ top: Math.min(need, cap), behavior: 'instant' });
   }
 
+  /** 자료로 만들기에서 글 종류 없이 넘어왔고 아직 고르지 않았다 — 가져온 글자 · 사진은 화면 메모리에만 있다(보관본은 틀을 골라야 남는다) */
+  const carried = (): boolean => handoff !== undefined && step === 'pick' && !state.template && (state.body.trim() !== '' || docPics.length > 0);
+  /** 그때 이 화면을 떠나는 링크는 먼저 묻는다(말없이 빈 글이 열렸다 — 첫날 따라가기 2026-12-26) */
+  function guardCarried<T extends HTMLElement>(a: T): T {
+    a.addEventListener('click', (e) => {
+      if (carried() && !window.confirm(DIRECT_TEXT.leave)) e.preventDefault();
+    });
+    return a;
+  }
+
   /**
    * 화면 밖으로 나가는 링크(← 목록으로 · 취소): 요점 상자 틀에서 서버에 저장하지 않은 내용이 있으면 먼저 묻는다(되돌리기 요구).
    * 쓰던 내용은 이 기기 보관본에 남으므로(../editor/draft.ts) 묻는 글도 그 사실을 말한다. 브라우저 뒤로 가기 · 창 닫기는 묻지 않는다(보관본이 남는다).
    */
   function guardLeave<T extends HTMLElement>(a: T): T {
+    guardCarried(a);
     a.addEventListener('click', (e) => {
+      if (carried()) return;
       // 수업 살펴보기 AI 를 만드는 중 · 물음에 답하는 중이면 그 알림 하나만(물음 답 · 자료표는 화면 메모리에만 — 보관본에 남지 않음)
       if (lookActive()) {
         if (!window.confirm(LOOK_TEXT.leave)) e.preventDefault();
@@ -2004,12 +2016,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             h(
               'li',
               {},
-              h(
-                'a',
-                { class: 'adm-tpl', href: directStoryHref(c.category), 'data-direct-category': c.category },
-                h('span', { class: 'adm-tpl__t' }, c.category),
-                h('span', { class: 'adm-tpl__where' }, '직접 쓰기'),
-                h('span', { class: 'adm-tpl__d' }, c.desc),
+              guardCarried(
+                h(
+                  'a',
+                  { class: 'adm-tpl', href: directStoryHref(c.category), 'data-direct-category': c.category },
+                  h('span', { class: 'adm-tpl__t' }, c.category),
+                  h('span', { class: 'adm-tpl__where' }, '직접 쓰기'),
+                  h('span', { class: 'adm-tpl__d' }, c.desc),
+                ),
               ),
             ),
           ),
@@ -2030,6 +2044,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     sayPicked();
     const scope = h('div', { 'data-write-step': 'pick' });
     scope.append(
+      ...(carried() ? [h('div', { class: 'adm-local', role: 'note', 'data-carried': '' }, ...(handoffNote ? [h('p', {}, handoffNote)] : []), h('p', {}, DIRECT_TEXT.pick))] : []),
       h('p', { class: 'adm-intro' }, '어떤 글을 쓸지 고르세요. 틀을 누르면 바로 주요 정보를 넣습니다. 틀은 저장한 뒤에는 바꿀 수 없습니다.'),
       // 자료로 만들기(W-H): 메모 · 파일 · 사진을 먼저 넣고 틀은 AI 제안으로(새 글만)
       ...(row
@@ -2037,11 +2052,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         : [h(
             'p',
             { class: 'adm-help adm-make-from-link', 'data-make-from-entry': '' },
-            h('a', { class: 'adm-btn', href: makeFromHref(fromParam), 'data-make-from-link': '' }, MF_TEXT.writeLink),
+            guardCarried(h('a', { class: 'adm-btn', href: makeFromHref(fromParam), 'data-make-from-link': '' }, MF_TEXT.writeLink)),
             h('span', {}, aiOff ? AI_OFF_TEXT.link : MF_TEXT.writeLinkHelp),
           )]),
       ...groups,
-      h('p', { class: 'adm-help adm-tpl-direct' }, '틀 없이 쓰려면 ', h('a', { class: 'adm-btn', href: `${LIST_HREF[fromType]}#new`, 'data-direct': '' }, '직접 쓰기')),
+      h('p', { class: 'adm-help adm-tpl-direct' }, '틀 없이 쓰려면 ', guardCarried(h('a', { class: 'adm-btn', href: `${LIST_HREF[fromType]}#new`, 'data-direct': '' }, '직접 쓰기'))),
     );
     const f = footer([guardLeave(h('a', { class: 'adm-btn', href: listHref(), 'data-action': 'cancel' }, '취소'))]);
     f.notes.prepend(note);
@@ -5180,6 +5195,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       h('section', { class: 'adm-section', 'aria-labelledby': 'write-check' }, h('h2', { class: 'adm-h2', id: 'write-check' }, '자동 검사'), report),
       h('section', { class: 'adm-section', 'aria-labelledby': 'write-sum' }, h('h2', { class: 'adm-h2', id: 'write-sum' }, fixing() ? '고칠 글' : asking() ? '수정 요청할 글' : isOwner ? '공개할 글' : '요청할 글'), summaryCard(false)),
     );
+    if (!isOwner && !fixing() && !asking()) scope.append(h('p', { class: 'adm-help', 'data-request-next': '' }, '[확인 요청]을 누르면 총괄 관리자에게 갑니다. 총괄 관리자가 공개해야 사이트에 보이고, 고칠 것이 있으면 사유와 함께 돌아옵니다.'));
     // 센터 관리자의 공개 짝: 수정 요청을 보내지 않고 내릴 수도 있다(지금처럼 짝 [내리기])
     if (asking()) {
       const manage = pairManage();

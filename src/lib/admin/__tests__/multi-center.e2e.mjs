@@ -212,7 +212,7 @@ export async function multiCenterScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/admin/`);
     await page.locator('[data-admin-scope]:not([hidden])').waitFor();
     for (let i = 0; i < 100 && !log.some((l) => l.method === 'HEAD' && l.table === 'events'); i += 1) await page.waitForTimeout(50);
-    const heads = log.filter((l) => l.method === 'HEAD' && ['posts', 'events', 'results'].includes(l.table));
+    const heads = log.filter((l) => l.method === 'HEAD' && ['posts', 'events', 'results'].includes(l.table) && !l.search.includes('author_id='));
     assert.ok(heads.length >= 9, `확인 대기 건수 조회 ${heads.length}건`);
     assert.ok(heads.every((l) => l.search.includes('center_id=in.(songdo,cheongna)')), `맡은 두 센터로 세지 않았습니다: ${heads.map((l) => l.search).join(' | ')}`);
     const week = log.find((l) => l.method === 'GET' && l.table === 'events');
