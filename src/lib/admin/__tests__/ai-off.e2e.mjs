@@ -99,11 +99,11 @@ async function classOpenToMake(page, base) {
 }
 
 /** 자료 읽기 가짜 모드(slow-fn.e2e.mjs extractFn 과 같은 deps — build: 새 판 표시를 남길지) */
-export function extractFn(build = false) {
+export function extractFn(build = false, admin = { role: 'manager', center_id: 'songdo' }) {
   const deps = {
     env: { AI_EXTRACT_MODE: 'fake', AI_EXTRACT_FILES: 'on' },
     userId: async () => 'u',
-    admin: async () => ({ role: 'manager', center_id: 'songdo' }),
+    admin: async () => admin,
     centerName: async (c) => ({ songdo: '송도센터', cheongna: '청라센터' })[c] ?? null,
     centerNames: async () => ['송도센터', '청라센터', '시흥배곧센터', '김포한강센터', '산본센터'],
     post: async () => null,

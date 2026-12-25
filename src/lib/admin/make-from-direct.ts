@@ -1,6 +1,6 @@
 /**
  * 자료로 만들기 → 직접 쓰기(AI 없이): AI 가 꺼졌거나 · 하루 상한에 닿았거나 · 오류 · 늦음으로 자료를 읽지 못해도
- * 이 기기에서 이미 읽은 글자(한글 · 워드 · 엑셀 · 텍스트 · 메모 · 되묻기 답)를 글 만들기의 칸으로 가져간다(AI 꺼짐 걷기 2026-12-25).
+ * 이 기기에서 이미 읽은 글자(한글 · 워드 · 엑셀 · 텍스트 · 글자 있는 PDF · 메모 · 되묻기 답)를 글 만들기의 칸으로 가져간다(AI 꺼짐 걷기 2026-12-25).
  *
  *   이름: 넘기기 전에 화면이 묻고(make-from-input.ts — AI 로 보낼 때와 같은 물음 상자), 여기서는 "이름이 아닙니다"로 답한 낱말만 그대로 둔다.
  *     답하지 않은 낱말 · 묻기를 건너뛴 낱말은 모두 가린 꼴(김O현)로 들어간다(PR 380 채점). 연락처 열은 넣지 않는다.
@@ -126,6 +126,8 @@ export function directPass(o: {
   /** 사진 후보 수 · 글자를 읽지 못한 파일 이름(PDF · 사진) */
   photos: number;
   unread: readonly string[];
+  /** 일부 쪽만 읽은 PDF: 못 읽은 쪽과 까닭(pdf-text.ts PDF_TEXT_WORDS.gaps) */
+  gaps?: readonly string[];
 }): DirectPass {
   const max = MF_LIMITS.docxWide;
   // 가린 자리마다 보이지 않는 표식을 붙여 두었다가 끝에 걷는다 — 어느 낱말을 가렸는지 자리로 되돌리려고(name-undo.ts)
@@ -174,6 +176,7 @@ export function directPass(o: {
   }
   if (o.photos) notes.push(DIRECT_TEXT.photos(o.photos));
   if (o.unread.length) notes.push(DIRECT_TEXT.unread(o.unread));
+  if (o.gaps?.length) notes.push(...o.gaps);
   if (src && m.masked) notes.push(DIRECT_TEXT.masked(m.masked));
   if (src && m.contacts) notes.push(DIRECT_TEXT.contacts);
   const chars = [...o.text].length;

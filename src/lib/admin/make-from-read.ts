@@ -154,12 +154,12 @@ export const MF_TEXT = {
   docxNote: '워드 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
   hwpNote: '한글 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
   /** 문서 속 그림을 꺼낸 워드 · 한글(새 서버 판): 위 그림 줄(docImagesLine)과 어긋나지 않게 — 글자 · 표만 보낸다고 하지 않는다(PR #312 채점) */
-  docPicsNote: (what: '워드' | '한글') => `${what} 파일 자체는 보내지 않습니다. 이 기기에서 뽑은 글자 · 표와, 위에 적은 대로 글자가 있을 만한 그림만 보냅니다.`,
+  docPicsNote: (what: '워드' | '한글') => `${what} 파일 자체는 보내지 않습니다. 이 기기에서 뽑은 글자 · 표와, 보내기 전에 보여 드려 넣기로 고른 그림만 보냅니다.`,
   /** 파일 읽기가 닫힌 서버(files_closed)라 문서 속 그림을 빼고 글자 · 표만 다시 읽었다(PR #312 채점 권고 1) */
   picsUnread: '그림 속 글자는 읽지 못했습니다. 지금 서버는 그림 · 파일 읽기를 열지 않아 문서의 글자 · 표만 읽었습니다. 그림에만 있던 날짜 · 시간 · 장소는 칸에 직접 넣어 주세요.',
-  /** 얼굴 확인 프로그램이 열리지 않아 그림을 빼고 읽음([그림 빼고 읽기]). 다른 문서의 그림은 읽었을 수 있어 뺀 수만 말한다(PR 350 채점 −1) */
-  picsUnreadFace: (n: number) => `문서 속 그림 ${n}장의 글자는 읽지 못했습니다. 얼굴 확인 프로그램이 열리지 않아 그 그림은 보내지 않았습니다. 그 그림에만 있던 날짜 · 시간 · 장소는 칸에 직접 넣어 주세요. [처음부터 다시]를 누르면 그림까지 다시 읽어 볼 수 있습니다.`,
   txtNote: '텍스트 파일은 이 기기에서 글자만 읽어 보냅니다. 파일 자체는 보내지 않습니다.',
+  /** 둘째 PDF(글자만 함께 — ./pdf-text.ts) */
+  pdfTextNote: '이 PDF 는 이 기기에서 뽑은 글자만 보냅니다. 파일 자체는 보내지 않습니다.',
   sheetNote: '엑셀 파일은 이 기기에서 칸의 글자만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
   /** 엑셀 · CSV 읽은 결과 한 줄 */
   sheetRead: (s: { sheetCount: number; tableCount: number; charCount: number; truncated: boolean }, limit: number) =>
@@ -178,7 +178,11 @@ export const MF_TEXT = {
   hwpRead: (format: HangulFormat, s: { paragraphCount: number; headingCount?: number; tableCount: number; charCount: number; truncated: boolean }, limit: number = MF_LIMITS.docx) =>
     `${hangulLabel(format)}에서 ${s.headingCount ? `제목 ${s.headingCount.toLocaleString('en-US')}개 · ` : ''}문단 ${s.paragraphCount.toLocaleString('en-US')}개 · 표 ${s.tableCount}개 · 글자 ${s.charCount.toLocaleString('en-US')}자를 읽었습니다.${s.truncated ? ` 뒷부분은 ${limit.toLocaleString('en-US')}자에서 잘렸습니다.` : ''}`,
   fileNote: 'PDF · 사진은 읽는 데만 쓰고 보관하지 않습니다.',
-  photoNote: '사진은 긴 변 1600px 로 줄여 보냅니다.',
+  /** 사진 글(관문)을 골랐을 때의 사진 줄 — [AI 로 PDF 읽고 넘기기]도 사진은 보내지 않는다 */
+  photoGated: '이 사진은 AI 에 보내지 않고 사진 후보로만 넘깁니다.',
+  /** 첫 PDF: AI 에 보내기 전에 하는 일(../pdf-pages.ts readyPdf) */
+  pdfNote: '그림이 든 쪽은 AI 에 보내기 전에 보여 드립니다. 넣기로 고른 쪽만 보냅니다.',
+  photoNote: '사진은 보내기 전에 보여 드리고, 넣기로 고른 사진만 긴 변 1600px 로 줄여 보냅니다.',
   /** 사진 · 캡처도 글 만들기 사진 칸의 사진 후보로(고른 것만 얼굴 가리기를 거쳐 올림 — screens/write.ts docPhotoBox) */
   photoPick: '다음 화면(글 만들기) 사진 칸에서 이 사진을 사진 후보로 고를 수 있습니다(글자만 넘기는 [센터 이야기로 넘기기]로는 넘어가지 않습니다). 고르면 얼굴을 가린 그림만 올립니다.',
   /** 옛 판(파일 하나씩): 새로 고른 파일이 앞 파일을 바꿨을 때 */
@@ -255,7 +259,6 @@ export const MF_TEXT = {
   kindOffHelp: '모르면 비워 두세요. 다음 화면에서 글 종류를 고릅니다.',
   /** AI 꺼짐: 자료 줄 — 이 기기에서 읽은 것 · 못 읽는 것과 할 일 */
   offDoc: '이 기기에서 글자 · 표만 읽었습니다. 아무 곳에도 보내지 않았습니다.',
-  offPdf: 'PDF 속 글자는 지금 읽지 못합니다. PDF 를 열어 필요한 글을 복사한 뒤 아래 메모 칸에 붙여 넣어 주세요.',
   offImage: '사진 속 글자는 지금 읽지 못합니다. 필요한 글자는 아래 메모 칸에 적어 주세요. 사진은 글 만들기의 사진 후보로 가져갑니다.',
   offPics: (n: number) => `문서 속 그림 ${n}장은 글 만들기의 사진 후보로 가져갑니다. 그림 속 글자는 지금 읽지 못합니다.`,
 } as const;
@@ -1087,7 +1090,7 @@ export interface ExtractRecord {
   run_id: number | null;
   facts: ExtractFact[];
   omitted: string[];
-  /** 얼굴인지 애매해 물은 문서 그림의 답(screens/make-from-input.ts faceAskBox). none = 사람이 없음(글자 읽기에만 보냄) · person = 사람이 있음 */
+  /** 사람이 보고 넣기로 고른 그림(screens/make-from-input.ts read). none = 사람이 없음(글자 읽기에만 보냄) · person = 사람이 있음(지금은 남기지 않는다 — 뺀 그림은 보내지 않음) */
   face_answers?: FaceAnswerRecord[];
 }
 
@@ -1100,7 +1103,7 @@ export interface FaceAnswerRecord {
 
 /** 자료 기록에 남길 그림 답: 지금 목록에 있는 자료의 답만, 그림 이름 · 답 · 누가 · 때 */
 export function faceAnswersOf(log: readonly (FaceAnswerRecord & { key: string })[], items: readonly { id: string }[]): FaceAnswerRecord[] {
-  return log.filter((e) => items.some((c) => e.key.startsWith(`${c.id}#`))).map(({ picture, answer, by, at }) => ({ picture, answer, by, at }));
+  return log.filter((e) => items.some((c) => e.key === c.id || e.key.startsWith(`${c.id}#`))).map(({ picture, answer, by, at }) => ({ picture, answer, by, at }));
 }
 
 /** 원문에 남길 "사실 조각": 채운 칸(값 + 자료 글자)과 요점 · 소제목의 자료 글자 */

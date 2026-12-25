@@ -21,7 +21,7 @@ export interface MfItem {
   kind: MfFileKind;
   name: string;
   size: number;
-  /** 워드 · 한글 · 텍스트에서 뽑은 글자 */
+  /** 워드 · 한글 · 텍스트에서 뽑은 글자. PDF 는 이 기기에서 뽑은 글자(./pdf-text.ts) — AI 에는 파일째 가고, AI 없이 가져가는 길에서만 쓴다 */
   text?: string;
 }
 
@@ -42,7 +42,7 @@ export const MF_FILES_TEXT = {
   /** 워드 · 한글 속 그림(원장님 요구 2026-12-22 — 글자가 있을 만한 그림만 함께 읽음. 고르는 기준 · 사진 후보는 ../doc-images.ts) */
   /** 바로 위 "문서 속 그림 n장을 꺼냈습니다 …" 줄이 이미 읽는 그림 · 상한을 말할 때는 되풀이하지 않고 남은 말만(최종 걸어 보기 1222 G8) */
   docImagesMore: '다른 그림의 글자가 필요하면 그 그림을 [사진/캡처]로 따로 올려 주세요. 학생 얼굴이 든 사진은 올리지 마세요.',
-  docImages: `문서 속 그림 가운데 글자가 있을 만한 그림은 문서당 ${DOC_READ.perDoc}장까지 AI 가 함께 읽습니다(아주 작은 그림 · 선 · 얼굴이 보이는 그림은 빼고). 다른 그림의 글자가 필요하면 그 그림을 [사진/캡처]로 따로 올려 주세요. 학생 얼굴이 든 사진은 올리지 마세요.`,
+  docImages: `문서 속 그림 가운데 글자가 있을 만한 그림은 문서당 ${DOC_READ.perDoc}장까지 보내기 전에 보여 드리고, 넣기로 고른 그림만 AI 가 함께 읽습니다(아주 작은 그림 · 선은 빼고). 다른 그림의 글자가 필요하면 그 그림을 [사진/캡처]로 따로 올려 주세요. 학생 얼굴이 든 사진은 올리지 마세요.`,
 } as const;
 
 const isFile = (k: MfFileKind) => k === 'pdf' || k === 'image';
@@ -87,13 +87,49 @@ export function moveItem<T>(items: readonly T[], i: number, d: -1 | 1): T[] {
 export const withoutItem = <T>(items: readonly T[], i: number): T[] => items.filter((_, k) => k !== i);
 
 /**
- * 보낼 글자: 워드 · 한글 · 텍스트가 있으면 source 'docx'(문서가 하나이고 메모가 없으면 뽑은 글 그대로, 아니면 "== 문서 n ==" · "== 메모 ==" 줄로 이음),
- * 없으면 메모(source 'memo' — 서버 메모 상한 MF_LIMITS.memo 를 넘는 긴 메모는 글자 자료 'docx' 로). 둘 다 없으면 null.
+ * 엑셀 · 표에서 복사해 붙인 글(칸 사이가 탭인 줄이 둘 이상 이어지고 칸 수가 같음) → 표 줄(| 칸 |) — 메모 · 텍스트 파일의 표도 워드 표처럼 읽히게(반 칸 · 본문 표).
+ * 칸 수가 다르거나 한 줄뿐이면 그대로 둔다(탭으로 들여 쓴 글을 표로 만들지 않는다).
  */
-export function joinTexts(items: readonly MfItem[], memo: string): { source: 'docx' | 'memo'; text: string } | null {
+export function tabTables(text: string): string {
+  if (!text.includes('\t')) return text;
+  const lines = text.split('\n');
+  const cells = lines.map((l) => (/^\t*$/.test(l.trimEnd()) ? [] : l.replace(/\r$/, '').split('\t').map((c) => c.trim().replace(/\|/g, '\\|'))));
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; ) {
+    let j = i;
+    while (j < lines.length && cells[j].length === cells[i].length && cells[j].length > 1) j++;
+    // 머리 줄의 칸이 모두 차 있어야 표로 본다
+    if (j - i < 2 || cells[i].some((c) => !c)) {
+      out.push(lines[i]);
+      i++;
+      continue;
+    }
+    const row = (r: readonly string[]) => `| ${r.join(' | ')} |`;
+    if (out.length && out.at(-1)?.trim()) out.push('');
+    out.push(row(cells[i]), row(cells[i].map(() => '---')), ...cells.slice(i + 1, j).map(row));
+    if (j < lines.length && lines[j].trim()) out.push('');
+    i = j;
+  }
+  return out.join('\n');
+}
+
+/**
+ * 이 기기에서 읽은 글자 모두(AI 없이 가져가는 길 — [직접 쓰기] · 사진 글 관문): 문서에 PDF 글자까지. AI 에 보낼 글자는 joinTexts(PDF 는 파일째 가므로 뺀다).
+ */
+export const carryTexts = (items: readonly MfItem[], memo: string): string => joinTexts(items.map((x) => (x.kind === 'pdf' && x.text ? { ...x, kind: 'txt' as const } : x)), memo)?.text ?? '';
+
+/** 표의 머리 아래 줄(| --- | --- |) */
+const TABLE_LINE = /^\|(?: ?-{3,} ?\|)+$/m;
+
+/**
+ * 보낼 글자: 워드 · 한글 · 텍스트가 있으면 source 'docx'(문서가 하나이고 메모가 없으면 뽑은 글 그대로, 아니면 "== 문서 n ==" · "== 메모 ==" 줄로 이음),
+ * 없으면 메모(source 'memo' — 서버 메모 상한 MF_LIMITS.memo 를 넘는 긴 메모와 표가 든 메모는 글자 자료 'docx' 로: 표 줄을 텍스트 파일처럼 읽게). 둘 다 없으면 null.
+ */
+export function joinTexts(items: readonly MfItem[], pasted: string): { source: 'docx' | 'memo'; text: string } | null {
   const docs = items.filter((x) => isDoc(x.kind));
+  const memo = tabTables(pasted);
   const m = memo.trim();
-  if (!docs.length) return m ? { source: [...memo].length > MF_LIMITS.memo ? 'docx' : 'memo', text: memo } : null;
+  if (!docs.length) return m ? { source: [...memo].length > MF_LIMITS.memo || TABLE_LINE.test(memo) ? 'docx' : 'memo', text: memo } : null;
   if (docs.length === 1 && !m) return { source: 'docx', text: docs[0].text ?? '' };
   const parts = docs.map((d, i) => `== 문서 ${i + 1} ==\n${(d.text ?? '').trim()}`);
   if (m) parts.push(`== 메모 ==\n${m}`);
@@ -111,7 +147,8 @@ export const countText = (items: readonly MfItem[], memo: boolean): string =>
 export function docFormat(items: readonly MfItem[], memo: string, hangul: HangulFormat | null = null): DocFormat | null {
   const docs = items.filter((x) => isDoc(x.kind));
   if (!docs.length) return memo.trim() ? 'memo' : null;
-  if (docs.length > 1 || memo.trim()) return 'mixed';
+  // 글자로 읽은 둘째 PDF 는 텍스트 파일이 아니다
+  if (docs.length > 1 || memo.trim() || /\.pdf$/i.test(docs[0].name)) return 'mixed';
   return docs[0].kind === 'txt' || docs[0].kind === 'sheet' ? docs[0].kind : docs[0].kind === 'hwp' ? hangul : null;
 }
 

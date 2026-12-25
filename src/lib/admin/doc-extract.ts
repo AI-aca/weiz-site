@@ -17,6 +17,8 @@
  * 시험: node --test src/lib/admin/__tests__/doc-extract.test.ts
  */
 
+import { numberText } from './hwpx-numbering.ts';
+
 // ── 상수 ─────────────────────────────────────────────
 
 export const DOC_LIMITS = {
@@ -643,24 +645,96 @@ function parseStyleHeadings(stylesXml: string): Map<string, DocHeadingLevel> {
   return result;
 }
 
-/** numId → (ilvl → ordered 여부) */
-function parseNumberingMap(numberingXml: string): Map<string, Map<number, boolean>> {
+/** 번호 하나를 그 모양의 글자로: 워드 numFmt → 한글 번호 모양 이름(hwpx-numbering.ts numberText). 여기 없는 모양은 번호를 지어내지 않고 지금처럼 "1." 로 둔다 */
+const WORD_FORMAT: Readonly<Record<string, string>> = {
+  decimal: 'DIGIT',
+  decimalzero: 'DIGIT',
+  ganada: 'HANGUL_SYLLABLE',
+  chosung: 'HANGUL_JAMO',
+  upperroman: 'ROMAN_CAPITAL',
+  lowerroman: 'ROMAN_SMALL',
+  upperletter: 'LATIN_CAPITAL',
+  lowerletter: 'LATIN_SMALL',
+  decimalenclosedcircle: 'CIRCLED_DIGIT',
+};
+
+interface WordLevel {
+  start: number;
+  format: string;
+  /** "%1." · "제%1조" — 비어 있으면 번호를 되살리지 않는다 */
+  text: string;
+}
+interface WordNumbering {
+  ordered: Map<string, Map<number, boolean>>;
+  /** numId → 번호 정의(같은 정의를 쓰는 목록은 이어 센다) · 수준마다 다시 시작하는 번호 */
+  lists: Map<string, { abs: string; restart: Map<number, number> }>;
+  levels: Map<string, Map<number, WordLevel>>;
+  /** 문단 모양 → 목록(문단에 번호가 직접 적혀 있지 않을 때) */
+  styles: Map<string, { numId: string; level: string }>;
+}
+
+const noNumbering = (): WordNumbering => ({ ordered: new Map(), lists: new Map(), levels: new Map(), styles: new Map() });
+
+/**
+ * 워드 자동 번호를 차례로 세어 글자로 되살린다(글 종류 × 자료 표 2026-12-25 — 모두 "1." 로 읽혔다).
+ * 규칙(ECMA-376 17.9): 같은 번호 정의(abstractNum)는 이어 세고, 윗 수준이 하나 나아가면 아랫 수준은 처음부터, lvlOverride/startOverride 가 있는 목록은 처음 쓰일 때 그 번호로.
+ */
+class WordCounter {
+  private counts = new Map<string, Map<number, number>>();
+  private used = new Set<string>();
+  private def: WordNumbering;
+  constructor(def: WordNumbering) {
+    this.def = def;
+  }
+  next(numId: string, level: number): string {
+    const list = this.def.lists.get(numId);
+    const levels = list && this.def.levels.get(list.abs);
+    const own = levels?.get(level);
+    if (!list || !levels || !own) return '';
+    const counts = this.counts.get(list.abs) ?? new Map<number, number>();
+    this.counts.set(list.abs, counts);
+    if (!this.used.has(numId)) {
+      this.used.add(numId);
+      for (const [l, start] of list.restart) counts.set(l, start - 1);
+    }
+    counts.set(level, (counts.get(level) ?? own.start - 1) + 1);
+    for (const l of [...counts.keys()]) if (l > level) counts.delete(l);
+    if (!own.text.includes('%')) return '';
+    let bad = false;
+    const mark = own.text.replace(/%([1-9])/g, (_, d: string) => {
+      const l = Number(d) - 1;
+      const at = levels.get(l);
+      const t = at ? numberText(WORD_FORMAT[at.format] ?? '', counts.get(l) ?? at.start) : null;
+      if (t === null) bad = true;
+      return t ?? '';
+    });
+    return bad || mark.length > 40 ? '' : mark.trim();
+  }
+}
+
+/** numbering.xml → numId → (ilvl → ordered 여부) + 번호를 셀 정의 */
+function parseNumberingMap(numberingXml: string): WordNumbering {
   const root = parseXml(numberingXml, DOC_LIMITS.maxXmlDepth);
-  const result = new Map<string, Map<number, boolean>>();
-  if (!root) return result;
+  const out = noNumbering();
+  const result = out.ordered;
+  if (!root) return out;
+  const int = (raw: string | undefined): number | null => (raw !== undefined && /^\d{1,5}$/.test(raw) ? Number(raw) : null);
 
   const abstractMap = new Map<string, Map<number, boolean>>();
   for (const abs of childElements(root, 'abstractNum')) {
     const absId = attrVal(abs, 'abstractNumId');
     if (!absId) continue;
     const lvls = new Map<number, boolean>();
+    const defs = new Map<number, WordLevel>();
     for (const lvl of childElements(abs, 'lvl')) {
       const ilvl = Number.parseInt(attrVal(lvl, 'ilvl') ?? '0', 10);
       const fmt = (attrVal(firstChild(lvl, 'numFmt')) ?? '').toLowerCase();
       if (Number.isFinite(ilvl)) {
         lvls.set(ilvl, fmt !== '' && fmt !== 'bullet' && fmt !== 'none');
+        defs.set(ilvl, { start: int(attrVal(firstChild(lvl, 'start'))) ?? 1, format: fmt, text: attrVal(firstChild(lvl, 'lvlText')) ?? '' });
       }
     }
+    out.levels.set(absId, defs);
     abstractMap.set(absId, lvls);
   }
 
@@ -670,9 +744,40 @@ function parseNumberingMap(numberingXml: string): Map<string, Map<number, boolea
     if (!numId || !absId) continue;
     const lvls = abstractMap.get(absId);
     if (lvls) result.set(numId, lvls);
+    const restart = new Map<number, number>();
+    for (const o of childElements(num, 'lvlOverride')) {
+      const l = int(attrVal(o, 'ilvl'));
+      const start = int(attrVal(firstChild(o, 'startOverride')));
+      if (l !== null && start !== null) restart.set(l, start);
+    }
+    out.lists.set(numId, { abs: absId, restart });
   }
 
-  return result;
+  return out;
+}
+
+/** styles.xml → 문단 모양에 붙은 목록("번호 매기기" · 번호 붙은 제목). basedOn 을 따라 올라간다 */
+function parseStyleLists(stylesXml: string): Map<string, { numId: string; level: string }> {
+  const root = parseXml(stylesXml, DOC_LIMITS.maxXmlDepth);
+  const own = new Map<string, { numId?: string; level?: string; basedOn?: string }>();
+  for (const st of root ? childElements(root, 'style') : []) {
+    const id = attrVal(st, 'styleId');
+    const pPr = firstChild(st, 'pPr');
+    const num = pPr ? firstChild(pPr, 'numPr') : null;
+    if (id) own.set(id, { numId: num ? attrVal(firstChild(num, 'numId')) : undefined, level: num ? attrVal(firstChild(num, 'ilvl')) : undefined, basedOn: attrVal(firstChild(st, 'basedOn')) });
+  }
+  const out = new Map<string, { numId: string; level: string }>();
+  for (const id of own.keys()) {
+    let level: string | undefined;
+    for (let cur: string | undefined = id, d = 0; cur && d < 12; cur = own.get(cur)?.basedOn, d++) {
+      const s = own.get(cur);
+      level ??= s?.level;
+      if (s?.numId === undefined) continue;
+      out.set(id, { numId: s.numId, level: level ?? '0' });
+      break;
+    }
+  }
+  return out;
 }
 
 // ── document.xml 구조 추출 ────────────────────────────
@@ -732,19 +837,28 @@ export function normalizeParagraphText(raw: string): string {
 function extractParagraph(
   p: XmlNode,
   styleHeadings: Map<string, DocHeadingLevel>,
-  numberingMap: Map<string, Map<number, boolean>>,
+  numberingMap: WordNumbering,
+  counter: WordCounter,
 ): DocBlock | null {
+  const pPr = firstChild(p, 'pPr');
+  // 글자 없는 번호 문단도 워드는 번호를 센다 — 글자를 보기 전에 센다
+  const num = pPr ? firstChild(pPr, 'numPr') : null;
+  const byStyle = pPr ? numberingMap.styles.get(attrVal(firstChild(pPr, 'pStyle')) ?? '') : undefined;
+  const listId = (num ? attrVal(firstChild(num, 'numId')) : undefined) ?? byStyle?.numId;
+  const listLevel = Math.max(0, Math.min(8, Number.parseInt((num ? attrVal(firstChild(num, 'ilvl')) : undefined) ?? byStyle?.level ?? '0', 10) || 0));
+  const mark = listId && listId !== '0' ? counter.next(listId, listLevel) : '';
+
   const parts: string[] = [];
   collectInlineText(p, parts);
   const text = normalizeParagraphText(parts.join(''));
   if (!text) return null;
+  const headText = `${mark ? `${mark} ` : ''}${text.replace(/\n+/g, ' ')}`;
 
-  const pPr = firstChild(p, 'pPr');
   if (pPr) {
     // 1. 문단 직접 outlineLvl 우선
     const directOutline = outlineToHeadingLevel(attrVal(firstChild(pPr, 'outlineLvl')));
     if (directOutline) {
-      return { type: 'heading', level: directOutline, text: text.replace(/\n+/g, ' ') };
+      return { type: 'heading', level: directOutline, text: headText };
     }
 
     // 2. 스타일 ID 매핑 (styles.xml 또는 기본 스타일명)
@@ -752,20 +866,18 @@ function extractParagraph(
     if (styleId) {
       const level = styleHeadings.get(styleId) ?? headingLevelFromName(styleId);
       if (level) {
-        return { type: 'heading', level, text: text.replace(/\n+/g, ' ') };
+        return { type: 'heading', level, text: headText };
       }
     }
 
     // 3. 목록 항목(w:numPr)
-    const numPr = firstChild(pPr, 'numPr');
-    if (numPr) {
-      const ilvlRaw = attrVal(firstChild(numPr, 'ilvl'));
-      const numId = attrVal(firstChild(numPr, 'numId'));
+    if (num || byStyle) {
+      const numId = listId;
       // numId="0" 은 목록 해제 표시
       if (numId !== '0') {
-        const level = Math.max(0, Math.min(3, Number.parseInt(ilvlRaw ?? '0', 10) || 0));
-        const ordered = (numId ? numberingMap.get(numId)?.get(level) : undefined) ?? false;
-        return { type: 'list_item', text: text.replace(/\n+/g, ' '), level, ordered };
+        const level = Math.min(3, listLevel);
+        const ordered = (numId ? numberingMap.ordered.get(numId)?.get(level) : undefined) ?? false;
+        return { type: 'list_item', text: text.replace(/\n+/g, ' '), level, ordered, ...(mark ? { mark } : {}) };
       }
     }
   }
@@ -854,20 +966,21 @@ function extractTable(tbl: XmlNode): DocBlock | null {
 function walkBody(
   container: XmlNode,
   styleHeadings: Map<string, DocHeadingLevel>,
-  numberingMap: Map<string, Map<number, boolean>>,
+  numberingMap: WordNumbering,
+  counter: WordCounter,
   blocks: DocBlock[],
 ): void {
   for (const child of container.children) {
     if (typeof child === 'string') continue;
     if (child.local === 'p') {
-      const b = extractParagraph(child, styleHeadings, numberingMap);
+      const b = extractParagraph(child, styleHeadings, numberingMap, counter);
       if (b) blocks.push(b);
     } else if (child.local === 'tbl') {
       const t = extractTable(child);
       if (t) blocks.push(t);
     } else if (child.local === 'sdt') {
       const content = firstChild(child, 'sdtContent');
-      if (content) walkBody(content, styleHeadings, numberingMap, blocks);
+      if (content) walkBody(content, styleHeadings, numberingMap, counter, blocks);
     }
   }
 }
@@ -1018,18 +1131,22 @@ export async function extractDocx(
     remainingXmlBytes -= docBytes.byteLength;
     const docXml = decoder.decode(docBytes);
 
+    let styleLists: WordNumbering['styles'] = new Map();
     let styleHeadings = new Map<string, DocHeadingLevel>();
     if (stylesEntry && remainingXmlBytes > 0) {
       const stylesBytes = await readZipEntry(bytes, stylesEntry, remainingXmlBytes, options.inflateRaw);
       remainingXmlBytes -= stylesBytes.byteLength;
-      styleHeadings = parseStyleHeadings(decoder.decode(stylesBytes));
+      const stylesXml = decoder.decode(stylesBytes);
+      styleHeadings = parseStyleHeadings(stylesXml);
+      styleLists = parseStyleLists(stylesXml);
     }
 
-    let numberingMap = new Map<string, Map<number, boolean>>();
+    let numberingMap = noNumbering();
     if (numberingEntry && remainingXmlBytes > 0) {
       const numBytes = await readZipEntry(bytes, numberingEntry, remainingXmlBytes, options.inflateRaw);
       remainingXmlBytes -= numBytes.byteLength;
       numberingMap = parseNumberingMap(decoder.decode(numBytes));
+      numberingMap.styles = styleLists;
     }
 
     const docRoot = parseXml(docXml, DOC_LIMITS.maxXmlDepth);
@@ -1038,7 +1155,7 @@ export async function extractDocx(
     if (!body) return fail('corrupt_zip');
 
     const blocks: DocBlock[] = [];
-    walkBody(body, styleHeadings, numberingMap, blocks);
+    walkBody(body, styleHeadings, numberingMap, new WordCounter(numberingMap), blocks);
 
     return finishBlocks(blocks, warnings, maxOutputChars);
   } catch (err) {
