@@ -12,6 +12,7 @@
  */
 import { afterLoadAndPaint } from '../../lib/after-paint';
 import { bundleCells } from '../../lib/bundle-cells';
+import { photoGone } from '../../lib/photo-gone';
 
 /**
  * 작은 판(/_covers/)만 실패했고 error 알림은 아직 오지 않은 그림 — 곧 layouts/Base.astro 의 듣기가 srcset 을 떼어 원본으로 되돌리므로 여기서 감추지 않는다
@@ -54,23 +55,13 @@ function hide(img: HTMLImageElement): void {
   if (box && !box.children.length && !box.textContent?.trim()) box.replaceChildren();
 }
 
-/** 원본이 보관함에서 지워졌는가. 저장소는 없는 파일에 400(또는 404)을 준다. 회선 끊김 · 서버 오류는 지워진 것으로 보지 않는다 */
-async function gone(url: string): Promise<boolean> {
-  try {
-    const { status } = await fetch(url, { method: 'HEAD', cache: 'no-store', priority: 'low' });
-    return status === 400 || status === 404 || status === 410;
-  } catch {
-    return false;
-  }
-}
-
 const asked = new WeakSet<HTMLImageElement>();
 /** 작은 판으로 보이는 그림이면 load 와 첫 그리기가 끝나고 1초 뒤 원본을 확인한다(앞에 끼면 대표 이미지가 뜨는 시각이 0.3초 늦어진다 — Lighthouse). 묶음 칸의 원본은 링크 주소(src 는 .w800. 판) */
 function check(img: HTMLImageElement): void {
   if (!willFallBack(img) || asked.has(img)) return;
   asked.add(img);
   const ask = async () => {
-    if (await gone(img.closest<HTMLAnchorElement>('a[data-lb]')?.href ?? img.src)) hide(img);
+    if (await photoGone(img.closest<HTMLAnchorElement>('a[data-lb]')?.href ?? img.src, img.src)) hide(img);
   };
   afterLoadAndPaint(() => setTimeout(() => void ask(), 1000));
 }

@@ -46,7 +46,7 @@ const description = post ? postDescription({ ...post, summary: templateSummary(p
   {post && <PostJsonLd slot="head" post={{ ...post, description }} center={null} pagePath={postPath(post)} />}
   {post && <PostFonts slot="head" post={post} prev={prev} next={next} />}
   {/* 센터에서 들어왔으면 "← {센터}로 돌아가기" 줄(FromCenterBack · from-center.ts, 원장님 결정 2026-12-18) */}
-  {type === 'admission' && <FromCenterBack align="post" />}
+  <FromCenterBack align="post" />
   <PostArticle
     post={post}
     scope={scope}

@@ -1,6 +1,6 @@
 ---
 /**
- * 입시정보 · 개인정보처리방침 화면 맨 위 "← {센터}로 돌아가기" 줄(원장님 결정 2026-12-18). 누르고 온 자리(보던 구역 · 글)로 돌아간다. 센터에서 들어왔을 때만 보인다 — 고르는 규칙은 from-center.ts.
+ * 입시정보 · 통합 공지사항 · 예약 · 개인정보처리방침 화면 맨 위 "← {센터}로 돌아가기" 줄(원장님 결정 2026-12-18). 누르고 온 자리(보던 구역 · 글)로 돌아간다. 센터에서 들어왔을 때만 보인다 — 고르는 규칙은 from-center.ts.
  * 줄은 처음엔 숨겨 두고, 바로 뒤 스크립트가 첫 그리기 전에(동기) 보이게 한다 — 늦게 나타나 아래를 밀지 않는다(CLS 0).
  * 자바스크립트가 없으면 줄이 없다(통합 화면 그대로).
  * 일정 · 합격 실적은 센터 머리 안의 화면이 따로 있어 이 줄을 쓰지 않는다(원장님 결정 2026-12-24, 구조 점검 5번).
@@ -19,7 +19,7 @@ const labels = centerBackLabels(centers);
 const tels = centerTelHrefs(centers);
 ---
 
-<div class:list={['container', 'from-center', `from-center--${align}`]} data-from-center data-centers={JSON.stringify(labels)} data-key={FROM_CENTER_KEY} data-at-key={FROM_CENTER_AT_KEY} data-hint-key={FROM_CENTER_HINT_KEY} data-tels={JSON.stringify(tels)} hidden>
+<div class:list={['container', 'from-center', `from-center--${align}`]} data-from-center data-center-names={JSON.stringify(labels)} data-key={FROM_CENTER_KEY} data-at-key={FROM_CENTER_AT_KEY} data-hint-key={FROM_CENTER_HINT_KEY} data-tels={JSON.stringify(tels)} hidden>
   <p class="from-center__in">
     <a class="from-center__link" href="/" data-from-center-link><span aria-hidden="true">←</span><span data-from-center-text></span></a>
   </p>
@@ -28,7 +28,7 @@ const tels = centerTelHrefs(centers);
   (() => {
     const box = document.currentScript?.previousElementSibling;
     if (!box) return;
-    const labels = JSON.parse(box.getAttribute('data-centers') || '{}');
+    const labels = JSON.parse(box.getAttribute('data-center-names') || '{}');
     const key = box.getAttribute('data-key');
     const has = (v) => typeof v === 'string' && Object.prototype.hasOwnProperty.call(labels, v);
     let store = null;
@@ -61,10 +61,17 @@ const tels = centerTelHrefs(centers);
     }
     let id = null;
     const again = navType === 'reload' || navType === 'back_forward';
-    if (ref && ref.origin === location.origin) {
+    // 센터 화면 위 창(통합 공지)을 연 채 새로 고침: 앞 화면 주소는 그 센터 화면을 연 때의 것이라, 창이 적어 둔 문서 주소(pdoc, posts/entry-doc.ts)를 먼저 본다.
+    // pdoc 은 새로 고친 뒤 지워지므로 같은 기록 칸에 pfrom 으로 옮겨 둔다(또 새로 고침 · 뒤로 와도 같게)
+    const entry = again ? history.state : null;
+    const opened = [entry?.pdoc, entry?.pfrom].find((p) => typeof p === 'string' && has(p.split('/')[1]));
+    if (opened) {
+      id = opened.split('/')[1];
+      history.replaceState({ ...entry, pfrom: opened }, '');
+    } else if (ref && ref.origin === location.origin) {
       const first = ref.pathname.split('/')[1];
       if (has(first)) id = first;
-      else if (ref.pathname.startsWith('/admission/') && store) id = store.getItem(key);
+      else if (/^\/(admission|notices)\//.test(ref.pathname) && store) id = store.getItem(key);
     } else if (!ref) {
       // 앞 화면 주소가 없음: 방금 누른 기록이 있으면 그 센터, 새로 고침 · 뒤로 · 앞으로면 기억한 센터, 그 밖(주소 직접 입력)은 없음
       if (hinted) id = hinted;
@@ -77,6 +84,7 @@ const tels = centerTelHrefs(centers);
       const ak = box.getAttribute('data-at-key');
       const moved = !again && ref && has(ref.pathname.split('/')[1]);
       at = id && hinted === id && hint.at ? hint.at : store && !moved ? store.getItem(ak) : null;
+      if (opened) at = opened === '/' + id + '/' ? opened + '#notice' : opened;
       if (typeof at !== 'string' || !new RegExp('^/' + id + '/[\\w/-]*(\\?[\\w=%&.-]*)?(#[a-z-]+)?$').test(at)) at = null;
       if (store && id) store.setItem(key, id);
       else if (store) store.removeItem(key);
@@ -100,12 +108,15 @@ const tels = centerTelHrefs(centers);
   const center = document.documentElement.getAttribute('data-from-center');
   if (center) {
     linkReserveToCenter(center);
+    // 통합 공지 글의 [목록으로]: 센터 공지 목록에 통합 공지가 함께 있으므로 그 센터 목록으로(센터에서 온 사람은 끝까지 그 센터)
+    for (const a of document.querySelectorAll('.post__back a[href="/notices/"]')) a.setAttribute('href', `/${center}/notices/`);
     hintAdmissionLinks(center);
     const tels = JSON.parse(document.querySelector('[data-from-center][data-tels]')?.getAttribute('data-tels') || '{}') as Record<string, string>;
     // 센터 항목 안의 같은 줄(개인정보처리방침 — 그 항목으로 바로 내려가면 맨 위 줄이 안 보인다)도 같은 자리로
     const at = document.querySelector('[data-from-center-link]')?.getAttribute('href');
     for (const a of document.querySelectorAll('[data-from-center-again]')) if (at) a.setAttribute('href', at);
-    callCenterFromBar(Object.prototype.hasOwnProperty.call(tels, center) ? tels[center] : undefined);
+    // 예약 화면은 양식에서 센터를 바꿀 수 있어 하단 바를 한 센터로 고정하지 않는다(센터 목록 그대로)
+    if (location.pathname !== '/reserve/') callCenterFromBar(Object.prototype.hasOwnProperty.call(tels, center) ? tels[center] : undefined);
   }
 </script>
 
