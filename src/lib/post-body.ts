@@ -483,8 +483,11 @@ export function galleryHtml(images: readonly PostImage[], bundle: boolean): stri
 /**
  * 표: 넓은 화면은 보통 표, 휴대폰은 줄마다 카드(CSS 만, PostArticle.astro). 첫 칸은 줄 머리(카드 제목),
  * 나머지 칸은 data-label(머리 글자)을 카드에서 "머리 글자: 값"으로 보인다.
+ * 첫 칸이 숫자뿐이면(차시 · 순서) 카드 제목이 "1"만 남아 무슨 수인지 알 수 없다 — data-num 을 붙여 카드에서 "차시 1"로 보인다(CSS 만).
  * 카드 모양(display: block)에서도 화면 읽기 도구가 표·머리 관계를 읽도록 role 을 함께 적는다.
  */
+const numberOnly = (c: Inline[]): boolean => /^\d+$/.test(inlineText(c).trim());
+
 export function tableHtml(b: Extract<Block, { t: 'table' }>): string {
   const labels = b.head.map((c) => escapeHtml(inlineText(c).replace(/\s+/g, ' ').trim()));
   const head = b.head.map((c) => `<th scope="col" role="columnheader">${inlineHtml(c)}</th>`).join('');
@@ -494,7 +497,7 @@ export function tableHtml(b: Extract<Block, { t: 'table' }>): string {
         `<tr role="row">${r
           .map((c, i) =>
             i === 0
-              ? `<th scope="row" role="rowheader" data-label="${labels[i]}">${inlineHtml(c)}</th>`
+              ? `<th scope="row" role="rowheader" data-label="${labels[i]}"${numberOnly(c) ? ' data-num=""' : ''}>${inlineHtml(c)}</th>`
               : `<td role="cell" data-label="${labels[i]}">${inlineHtml(c)}</td>`,
           )
           .join('')}</tr>`,
@@ -639,7 +642,7 @@ export function tableDom(doc: Document, b: Extract<Block, { t: 'table' }>): HTML
     const tr = el('tr', { role: 'row' });
     r.forEach((c, i) => {
       const cell =
-        i === 0 ? el('th', { scope: 'row', role: 'rowheader', 'data-label': labels[i] }) : el('td', { role: 'cell', 'data-label': labels[i] });
+        i === 0 ? el('th', { scope: 'row', role: 'rowheader', 'data-label': labels[i], ...(numberOnly(c) ? { 'data-num': '' } : {}) }) : el('td', { role: 'cell', 'data-label': labels[i] });
       inlineDom(doc, cell, c);
       tr.append(cell);
     });

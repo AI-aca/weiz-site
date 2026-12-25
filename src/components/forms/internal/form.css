@@ -83,6 +83,18 @@
   background: var(--c-gold-pale);
 }
 
+/* 고르는 칸: 사파리(WebKit)의 기본 모양은 흰 바탕을 회색으로 덮어 적는 칸과 달라 보인다 — 브라우저 모양을 끄고 화살표를 직접(아래쪽 세모) */
+select.bf-input {
+  appearance: none;
+  padding-right: 32px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 5'%3E%3Cpath d='M0 0h10L5 5z'/%3E%3C/svg%3E") right 14px center / 10px 5px no-repeat var(--c-bg);
+}
+
+/* 아이폰은 고른 날짜를 칸 가운데에 적는다 — 다른 칸처럼 왼쪽부터 */
+.bf-input::-webkit-date-and-time-value {
+  text-align: left;
+}
+
 .bf-input:focus-visible {
   outline: 2px solid var(--c-accent);
   outline-offset: 0;

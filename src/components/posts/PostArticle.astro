@@ -166,7 +166,7 @@ const galleryHtml = await withCopies(html.gallery);
   <div class="post-body post__tail" data-f="tail" set:html={html.tail} />
 
   <aside class="post__cta" aria-label="진단 테스트 예약" data-f="cta" hidden={!post || html.cta}>
-    <p>회원가입 없이도 예약하실 수 있습니다.</p>
+    <p>{scope.type === 'story' ? '회원가입 없이도 예약하실 수 있어요.' : '회원가입 없이도 예약하실 수 있습니다.'}</p>
     <a href={reserveHref}>진단 테스트 예약</a>
   </aside>
 
@@ -652,6 +652,16 @@ const galleryHtml = await withCopies(html.gallery);
     border-radius: var(--radius-sm);
   }
 
+  /* 넓은 화면의 아주 긴 세로 사진(폭 720px 이면 1:4 사진이 2880px): 높이 1280px 까지만, 다 보이게(contain, 사진 묶음의 세로 사진과 같은 옅은 바탕).
+     1280px 이면 1:4 사진 폭이 휴대폰(320px)과 같아 글자가 더 작아지지 않는다. A4 · 휴대폰 화면 사진(1:1.77)은 그대로 */
+  @media (min-width: 768px) {
+    .post-body :global(.post-figure img) {
+      max-height: 1280px;
+      background: var(--c-bg-alt);
+      object-fit: contain;
+    }
+  }
+
   .post-body :global(figcaption) {
     margin-top: 8px;
     font-size: 14px;
@@ -1011,6 +1021,11 @@ const galleryHtml = await withCopies(html.gallery);
     color: var(--c-muted);
   }
 
+  /* 첫 칸이 숫자뿐이면 카드 제목 앞에 머리 글자("차시 1" — post-body.ts tableHtml data-num) */
+  .post-body :global(.post-table tbody th[data-num]::before) {
+    content: attr(data-label) ' ';
+  }
+
   /* 빈 칸은 카드에서 줄을 만들지 않는다(표에서는 빈 칸으로 남는다) */
   .post-body :global(.post-table td:empty),
   .post-body :global(.post-table tbody th:empty) {
@@ -1086,6 +1101,7 @@ const galleryHtml = await withCopies(html.gallery);
       font-weight: 500;
     }
 
+    .post-body :global(.post-table tbody th[data-num]::before),
     .post-body :global(.post-table td::before) {
       content: none;
     }
@@ -1128,6 +1144,11 @@ const galleryHtml = await withCopies(html.gallery);
     margin-left: 0;
   }
 
+  /* [링크 복사]도 목록으로 단추와 같은 왼쪽 줄에(제 폭 720px 가운데 맞춤이 960px 글에서 안으로 밀렸다) */
+  .post:has(:global(.post-nl)) :global(.copylink) {
+    max-width: none;
+  }
+
   .post:has(:global(.post-nl)) > .post__head {
     grid-row: 1;
     grid-column: 1;
@@ -1143,6 +1164,11 @@ const galleryHtml = await withCopies(html.gallery);
   .post-body :global(.post-nl) {
     font-size: 15px;
     line-height: 1.5;
+  }
+
+  /* 본문 글 바로 아래에 붙지 않게 */
+  .post-body :global(* + .post-nl) {
+    margin-top: 32px;
   }
 
   .post-body :global(.post-nl p),
@@ -1247,6 +1273,11 @@ const galleryHtml = await withCopies(html.gallery);
     background: var(--c-surface);
   }
 
+  /* 납부 기간이 없으면 세 칸 — 마지막 칸을 넓혀 빈 칸을 남기지 않는다 */
+  .post-body :global(.post-nl-glance__i:nth-child(3):last-child) {
+    grid-column: span 2;
+  }
+
   .post-body :global(.post-nl-glance__i--closed) {
     background: var(--c-bg-alt);
   }
@@ -1297,7 +1328,13 @@ const galleryHtml = await withCopies(html.gallery);
   }
 
   .post-body :global(.post-nl-cal .post-nl-cal__wkcol) {
-    width: 26px;
+    width: 30px;
+  }
+
+  /* 주차를 정하지 않은 달은 빈 주차 칸을 두지 않는다 */
+  .post-body :global(.post-nl-cal:not(:has(.post-nl-wk)) .post-nl-cal__wkcol),
+  .post-body :global(.post-nl-cal:not(:has(.post-nl-wk)) .post-nl-cal__wk) {
+    display: none;
   }
 
   .post-body :global(.post-nl-cal__wk) {
@@ -1310,8 +1347,8 @@ const galleryHtml = await withCopies(html.gallery);
   .post-body :global(.post-nl-wk) {
     display: inline-grid;
     place-items: center;
-    width: 22px;
-    min-height: 34px;
+    width: 28px;
+    min-height: 36px;
     border: 1px solid var(--c-navy-cell);
     border-radius: var(--radius-pill);
     font-family: 'WEIZ Post Title', var(--f-display);
@@ -1322,7 +1359,7 @@ const galleryHtml = await withCopies(html.gallery);
 
   .post-body :global(.post-nl-wk small) {
     font-family: 'WEIZ Post Text', var(--f-body);
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 500;
   }
 

@@ -64,9 +64,9 @@ export function showErrors(form: HTMLFormElement, errors: FieldErrors): boolean 
     (el): el is Control => isControl(el) && names.includes(el.name),
   );
   if (first) {
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    first.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
     first.focus({ preventScroll: true });
+    // 부드럽게 굴리지 않는다: 위에 오류 줄이 끼는 순간 사파리(WebKit)가 자리를 맞추면서 굴리기를 멈춰 첫 오류 칸이 화면 밖에 남았다(ui-webkit)
+    first.scrollIntoView({ block: 'center' });
   }
   return true;
 }
@@ -101,7 +101,9 @@ export function showResult(form: HTMLFormElement, result: HTMLElement | null): v
   if (!result) return;
   form.hidden = true;
   result.hidden = false;
-  result.focus();
+  // focus() 의 굴리기에 맡기지 않는다: 사파리는 양식을 감추기 전 배치로 자리를 잡아 완료 안내가 화면 위로 벗어났다(ui-webkit)
+  result.focus({ preventScroll: true });
+  result.scrollIntoView();
 }
 
 /** 브라우저 저장소(막혀 있으면 null). */

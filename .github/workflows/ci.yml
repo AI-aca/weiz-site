@@ -437,20 +437,6 @@ jobs:
       - name: 구역 이동 자리 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: node scripts/quality/record.mjs ui-jump -- node scripts/ui-audit/jump.e2e.mjs
-      # 구역 이동 뒤 위 · 아래로 굴릴 때 화면이 튀지 않음(PR 397 채점) — 스크롤 고정이 없는 사파리 엔진에서만 드러나 WebKit 을 여기서만 받는다
-      - name: WebKit 설치
-        id: webkit
-        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
-        run: |
-          for try in 1 2 3; do
-            npx playwright install --with-deps webkit && exit 0
-            echo "::warning::WebKit 설치 실패($try/3) — 20초 뒤 다시"
-            sleep 20
-          done
-          exit 1
-      - name: 구역 이동 뒤 굴리기 시험(가짜 응답 · WebKit · Chromium)
-        if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}
-        run: node scripts/quality/record.mjs ui-jump-roll -- node --test --test-concurrency=1 scripts/ui-audit/jump-roll.e2e.mjs
       # 아주 좁은 폭(180 ~ 360) 넘침 · 스크립트가 오기 전 누름 · 없는 글 제목 · 같은 바탕 사이 줄(두 번째 걷기 2026-12-25)
       - name: 아주 좁은 폭 · 스크립트 전 누름 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
@@ -459,6 +445,19 @@ jobs:
       - name: 자판 걷기 · 초점 테두리 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: node scripts/quality/record.mjs ui-a11y -- node --test --test-concurrency=1 scripts/ui-audit/a11y.e2e.mjs
+      # 아이폰 엔진(웹킷): 예약 양식의 오류 칸 · 완료 안내가 화면 안에 오는지, 고르는 칸 바탕, 전화 시트 초점, 노치 · 홈 막대(웹킷 걷기 2026-12-26).
+      # 웹킷은 이 갈래에서만 쓰므로 공용 설치 · 캐시(크롬만)에 넣지 않고 여기서 받는다
+      - name: 웹킷 설치
+        id: webkit-install
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: npx playwright install --with-deps webkit || (sleep 20 && npx playwright install --with-deps webkit)
+      - name: 아이폰 엔진 · 화면 가장자리 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.webkit-install.outcome == 'success' }}
+        run: node scripts/quality/record.mjs ui-webkit -- node --test --test-concurrency=1 scripts/ui-audit/webkit.e2e.mjs
+      # 구역 이동 뒤 위 · 아래로 끝까지 굴릴 때 화면이 튀지 않음(PR 397 채점) — 스크롤 고정이 없는 웹킷에서만 드러난다
+      - name: 구역 이동 뒤 굴리기 시험(가짜 응답 · 웹킷 · 크롬)
+        if: ${{ !cancelled() && steps.webkit-install.outcome == 'success' }}
+        run: node scripts/quality/record.mjs ui-jump-roll -- node --test --test-concurrency=1 scripts/ui-audit/jump-roll.e2e.mjs
       # 휴대폰(360 · 2배 화면)에서 쪽마다 처음 받는 양의 상한 · 보이는 크기의 2배를 넘는 그림 · 화면 밖인데 바로 받는 그림(휴대폰 속도 점검 2026-12-25)
       - name: 처음 받는 양 · 그림 크기 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
