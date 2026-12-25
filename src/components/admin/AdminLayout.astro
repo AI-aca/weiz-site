@@ -259,6 +259,11 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     padding: 20px var(--gutter) 64px;
   }
 
+  /* 누른 것이 사라져 본문 영역이 초점을 받을 때(focus-keep.ts) — 화면 전체에 테두리를 두르지 않는다 */
+  .adm-main:focus-visible {
+    outline: none;
+  }
+
   .adm-h1 {
     margin-bottom: 16px;
     font-family: var(--f-display);

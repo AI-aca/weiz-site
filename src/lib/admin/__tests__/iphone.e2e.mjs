@@ -132,6 +132,56 @@ export async function iphoneScenarios({ scenario, newPage, ref, base }) {
     assert.equal(look.color, look.input);
   });
 
+  /** 자판으로 누르고, 다시 그림 · 저장이 끝난 뒤 초점이 있는 곳 */
+  const pressed = async (page, button) => {
+    await button.focus();
+    await page.keyboard.press('Enter');
+  };
+  const focusName = (page) => page.evaluate(() => { const e = document.activeElement; return e && e !== document.body ? (e.getAttribute('aria-label') ?? e.textContent ?? '').trim() : '(문서 처음)'; });
+  const settledOn = async (page, want, why) => {
+    await page.waitForFunction((w) => new RegExp(w).test((document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '').trim()) && document.activeElement !== document.body, want, { timeout: 4000 }).catch(() => {});
+    assert.match(await focusName(page), new RegExp(want), why);
+  };
+
+  await scenario('아이폰 ⑦ 자판으로 예약함을 거르면 목록을 다시 그려도 초점이 누른 칩에 남는다', async () => {
+    const page = await scene('inquiries', 390);
+    await pressed(page, page.locator('.adm-chip', { hasText: '새 예약' }).first());
+    await settledOn(page, '^새 예약', '거른 뒤 초점을 잃음');
+  });
+
+  await scenario('아이폰 ⑦ 자판으로 센터 정보를 저장하면 초점이 저장 단추에 남는다', async () => {
+    const page = await scene('center-saved', 390);
+    await page.locator('form input[type=tel]').first().fill('032-000-0002');
+    await pressed(page, page.getByRole('button', { name: '센터 정보 저장', exact: true }));
+    await page.locator('.adm-toast').first().waitFor();
+    await settledOn(page, '^센터 정보 저장', '저장한 뒤 초점을 잃음');
+  });
+
+  await scenario('아이폰 ⑦ 자판으로 설명회를 마감하면 초점이 같은 줄에 남고, 다른 설명회의 [마감]으로 가지 않는다', async () => {
+    const page = await scene('events', 390);
+    page.on('dialog', (d) => void d.accept().catch(() => {}));
+    const first = page.locator('[data-row-action="close"]').first();
+    const title = await first.evaluate((e) => e.closest('.adm-card').querySelector('h2, h3, h4, strong, .adm-card__title').textContent.trim());
+    await pressed(page, first);
+    await page.locator('.adm-toast').first().waitFor();
+    await page.waitForFunction(() => document.activeElement !== document.body, null, { timeout: 4000 }).catch(() => {});
+    const now = await page.evaluate(() => { const e = document.activeElement; return { at: e === document.body ? '(문서 처음)' : e.tagName, row: e.closest('.adm-card')?.querySelector('h2, h3, h4, strong, .adm-card__title')?.textContent.trim() ?? '' }; });
+    assert.notEqual(now.at, '(문서 처음)', '마감한 뒤 초점을 잃음');
+    assert.ok(now.at === 'MAIN' || now.row === title, `초점이 다른 줄 "${now.row}" 로 감`);
+  });
+
+  await scenario('아이폰 ⑦ 자판으로 글을 확인 요청하면 초점이 완료 제목으로 간다', async () => {
+    const page = await scene('write-notice-request', 390);
+    page.on('dialog', (d) => void d.accept().catch(() => {}));
+    // 제목의 "[가짜]"는 대괄호 물음에 한 번 걸린다 — 같은 단추를 한 번 더
+    const send = page.locator('[data-post-actions] .adm-btn--primary:visible').first();
+    await pressed(page, send);
+    await page.getByText('같은 버튼을 한 번 더').first().waitFor();
+    await pressed(page, send);
+    await page.locator('[data-write-done]').waitFor();
+    await settledOn(page, '확인을 요청했습니다', '요청한 뒤 초점을 잃음');
+  });
+
   await scenario('아이폰 ⑥ 1280px 마우스로 단추를 누를 때는 화면이 움직이지 않는다', async () => {
     const page = await newPage(1280);
     await mock(page, ref, { admin: MANAGER, tables: tables() });
