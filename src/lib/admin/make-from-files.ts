@@ -118,15 +118,18 @@ export function tabTables(text: string): string {
  */
 export const carryTexts = (items: readonly MfItem[], memo: string): string => joinTexts(items.map((x) => (x.kind === 'pdf' && x.text ? { ...x, kind: 'txt' as const } : x)), memo)?.text ?? '';
 
+/** 표의 머리 아래 줄(| --- | --- |) */
+const TABLE_LINE = /^\|(?: ?-{3,} ?\|)+$/m;
+
 /**
  * 보낼 글자: 워드 · 한글 · 텍스트가 있으면 source 'docx'(문서가 하나이고 메모가 없으면 뽑은 글 그대로, 아니면 "== 문서 n ==" · "== 메모 ==" 줄로 이음),
- * 없으면 메모(source 'memo' — 서버 메모 상한 MF_LIMITS.memo 를 넘는 긴 메모는 글자 자료 'docx' 로). 둘 다 없으면 null.
+ * 없으면 메모(source 'memo' — 서버 메모 상한 MF_LIMITS.memo 를 넘는 긴 메모와 표가 든 메모는 글자 자료 'docx' 로: 표 줄을 텍스트 파일처럼 읽게). 둘 다 없으면 null.
  */
 export function joinTexts(items: readonly MfItem[], pasted: string): { source: 'docx' | 'memo'; text: string } | null {
   const docs = items.filter((x) => isDoc(x.kind));
   const memo = tabTables(pasted);
   const m = memo.trim();
-  if (!docs.length) return m ? { source: [...memo].length > MF_LIMITS.memo ? 'docx' : 'memo', text: memo } : null;
+  if (!docs.length) return m ? { source: [...memo].length > MF_LIMITS.memo || TABLE_LINE.test(memo) ? 'docx' : 'memo', text: memo } : null;
   if (docs.length === 1 && !m) return { source: 'docx', text: docs[0].text ?? '' };
   const parts = docs.map((d, i) => `== 문서 ${i + 1} ==\n${(d.text ?? '').trim()}`);
   if (m) parts.push(`== 메모 ==\n${m}`);

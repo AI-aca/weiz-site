@@ -48,7 +48,7 @@ const MASKED_RE = /\[(?:전화번호|이메일|주민번호|이름)\]/;
  * 첫 줄이 수업 이름 꼴일 때만 쓴다(lessonNameLike — PR #321 재채점 D2: "안녕하세요, 이번 주 수업 사진 보내 드립니다."가 방문자 상자까지 갔다).
  */
 export function lessonFrom(src: string): string {
-  const first = src.split('\n').map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)]|#{1,6})\s+/, '').trim()).find(Boolean) ?? '';
+  const first = src.split('\n').filter((l) => !/^\s*== .+ ==\s*$/.test(l)).map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)]|#{1,6})\s+/, '').trim()).find(Boolean) ?? '';
   const t = first.replace(/\s+/g, ' ').trim();
   return t && [...t].length <= FACT_LINE_MAX && !MASKED_RE.test(t) && lessonNameLike(t) ? t : '';
 }

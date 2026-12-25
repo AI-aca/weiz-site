@@ -222,7 +222,7 @@ export function pdfWithText(
   return out;
 }
 
-/** 줄글(문자열) · 표(글자 칸 배열)를 위에서 아래로 놓은 한 쪽. 표 칸은 130pt 간격 */
+/** 줄글(문자열) · 표(글자 칸 배열)를 위에서 아래로 놓은 한 쪽. 표 칸은 130pt 간격(다섯 칸부터는 종이 폭에 맞춰 좁힘) */
 export function pdfPage(rows: readonly (string | readonly string[])[], size = 10): PdfTextItem[] {
-  return rows.flatMap((r, i) => (typeof r === 'string' ? [{ x: 60, y: 780 - i * 20, text: r, size }] : r.map((text, c) => ({ x: 60 + c * 130, y: 780 - i * 20, text, size })))).filter((t) => t.text !== '');
+  return rows.flatMap((r, i) => (typeof r === 'string' ? [{ x: 60, y: 780 - i * 20, text: r, size }] : r.map((text, c) => ({ x: 60 + c * (r.length > 4 ? 480 / r.length : 130), y: 780 - i * 20, text, size })))).filter((t) => t.text !== '');
 }

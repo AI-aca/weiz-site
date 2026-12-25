@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { garbled, pdfPageText, pdfTextFrom, type PdfPiece } from '../pdf-text.ts';
 import * as files from '../make-from-files.ts';
-import { PASS_TEXT } from '../make-from-pass.ts';
+import { PASS_TEXT, lessonFrom } from '../make-from-pass.ts';
 import { extractDocx } from '../doc-extract.ts';
 import { buildZip } from './hwp-fixtures.ts';
 
@@ -65,6 +65,16 @@ test('메모 · 텍스트의 탭 표(엑셀에서 복사)는 표로 — 한 줄�
   assert.equal(f.tabTables?.('[가짜] 새 반\n반\t요일\n심화|반\t화목\n문의는 센터로'), '[가짜] 새 반\n\n| 반 | 요일 |\n| --- | --- |\n| 심화\\|반 | 화목 |\n\n문의는 센터로');
   assert.equal(f.tabTables?.('\t들여 쓴 글\n\t또 들여 쓴 글\n가\t나'), '\t들여 쓴 글\n\t또 들여 쓴 글\n가\t나');
   assert.equal(files.joinTexts([], '반\t요일\n가짜반\t화목')?.text, '| 반 | 요일 |\n| --- | --- |\n| 가짜반 | 화목 |');
+});
+
+test('메모에 붙여 넣은 표는 텍스트 파일과 같은 길(글자 자료)로 — 표가 없는 메모는 메모 그대로', () => {
+  assert.equal(files.joinTexts([], '반\t요일\n가짜반\t화목')?.source, 'docx');
+  assert.equal(files.joinTexts([], '가짜반은 화목 | 금요일')?.source, 'memo');
+});
+
+test('자료가 여럿일 때 붙는 구분 줄("== 문서 1 ==")은 어떤 수업 칸에 넣지 않는다', () => {
+  assert.equal(lessonFrom('== 문서 1 ==\n[가짜] 물의 상태 변화 실험\n\n== 문서 2 ==\n붙임'), '[가짜] 물의 상태 변화 실험');
+  assert.equal(lessonFrom('== 문서 1 ==\n\n== 메모 =='), '');
 });
 
 test('넘겨받은 화면 안내: 가져온 글자가 없으면 넣었다고 말하지 않는다', () => {
