@@ -8,6 +8,7 @@
  */
 import { BRAND } from './site.ts';
 import { splitTableRow, tableSpans } from './body-table.ts';
+import { COVER_PLAIN_COLUMN, coverPlainOf } from './cover-plain.ts';
 
 export type PostType = 'notice' | 'story' | 'admission';
 /** 임시저장 / 확인 대기 / 공개(supabase/review-flow.sql). 방문자 조회는 공개 글만 가져온다. */
@@ -132,6 +133,8 @@ export type PostSummary = Pick<
   newsletter_month?: string | null;
   images?: PostImage[];
   body?: string;
+  /** 대표 사진 위에 제목을 얹지 않는 글(켠 글에만 있음 — cover-plain.ts) */
+  cover_plain?: true;
   /** 글이 아닌 카드의 주소(안내 글 없는 일정 — event-cards.ts). 있으면 postHref 가 그대로 쓴다 */
   href?: string;
 };
@@ -141,8 +144,9 @@ export const POST_LIST_COLUMNS = 'id,type,center_id,category,title,summary,cover
 
 /**
  * 공지 목록 칸: 소식지 카드의 사진 위 글자("2027년 1월", card-over.ts)에 newsletter_month 를 더 받는다. anon 은 이 칸을 이미 읽는다(supabase/review-flow.sql).
+ * cover_plain: 사진 위에 제목을 얹지 않는 글인가(틀 자료에서 그 값만 — cover-plain.ts). 입시정보 목록도 받는다.
  */
-export const NOTICE_LIST_COLUMNS = `${POST_LIST_COLUMNS},newsletter_month`;
+export const NOTICE_LIST_COLUMNS = `${POST_LIST_COLUMNS},newsletter_month,${COVER_PLAIN_COLUMN}`;
 
 /**
  * 센터 이야기 목록 칸: 카드 그림 칸(글 안 첫 사진 · 본문 표 미리보기 — card-table.ts)에 images · body 를 더 받는다.
@@ -154,7 +158,7 @@ export const STORY_LIST_COLUMNS = `${POST_LIST_COLUMNS},images,body`;
  * 입시정보 목록 칸(Item 159 2단계): 카드 그림 칸의 본문 표 미리보기(card-table.ts admissionTable)와 주제 기본 사진
  * (notice-photo.ts admissionTopic — 제목 · 요약 · 분류 · 본문 낱말)에 body 를 더 받는다. 글 안 사진(images)은 입시정보 카드에 쓰지 않는다.
  */
-export const ADMISSION_LIST_COLUMNS = `${POST_LIST_COLUMNS},body`;
+export const ADMISSION_LIST_COLUMNS = `${POST_LIST_COLUMNS},body,${COVER_PLAIN_COLUMN}`;
 
 /**
  * 카드 종류 표시용 틀 분류 이름 — post-template.ts TEMPLATES[code].categoryLabel 과 같은 값(시험 posts.test.ts 가 맞춰 본다).
@@ -305,6 +309,8 @@ export function toSummary(r: Record<string, unknown>): PostSummary {
     template: isTemplateCode(r.template) ? r.template : null,
     event_id: text(r.event_id),
     ...(text(r.newsletter_month) ? { newsletter_month: text(r.newsletter_month) } : {}),
+    // 목록 조회는 글자 'true'(COVER_PLAIN_COLUMN), 글 전체 조회는 틀 자료에서
+    ...(r.cover_plain === 'true' || r.cover_plain === true || coverPlainOf(r.template_data) ? { cover_plain: true as const } : {}),
     // 센터 이야기 목록(STORY_LIST_COLUMNS)에만 오는 칸. 카드는 첫 사진 한 장만 쓴다(글 화면은 toPost 가 전부 다시 읽음).
     ...(r.images !== undefined ? { images: toImages(r.images).slice(0, 1) } : {}),
     ...(typeof r.body === 'string' ? { body: r.body } : {}),

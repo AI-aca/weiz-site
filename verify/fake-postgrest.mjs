@@ -128,6 +128,28 @@ function embedsOf(select) {
   });
 }
 
+/**
+ * select 의 "이름:칸->>열쇠"(jsonb 에서 값 하나만 글자로): 그 이름으로 싣고, 칸 자체를 고르지 않았으면 운영처럼 통째로는 싣지 않는다.
+ * 예: cover_plain:template_data->>cover_plain → 'true' 또는 null
+ */
+function pickJson(rows, select) {
+  const items = splitTop(select ?? '').map((s) => s.trim());
+  const picks = items.flatMap((s) => {
+    const m = s.match(/^(\w+):(\w+)->>(\w+)$/);
+    return m ? [{ alias: m[1], col: m[2], key: m[3] }] : [];
+  });
+  if (!picks.length) return rows;
+  return rows.map((r) => {
+    const out = { ...r };
+    for (const p of picks) {
+      const v = r[p.col]?.[p.key];
+      if (!items.includes(p.col)) delete out[p.col];
+      out[p.alias] = v === undefined || v === null ? null : typeof v === 'string' ? v : JSON.stringify(v);
+    }
+    return out;
+  });
+}
+
 /** 끼워 넣기마다 행 → 맞는 끼워 넣은 행(없으면 null) */
 function embedMatcher(embed, params, data) {
   const fk = `${embed.table.replace(/s$/, '')}_id`;
@@ -185,6 +207,7 @@ export function respond(url, data) {
       return out;
     });
   }
+  rows = pickJson(rows, u.searchParams.get('select'));
   const order = u.searchParams.get('order');
   if (order) {
     const keys = order.split(',').map((o) => {

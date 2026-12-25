@@ -30,6 +30,7 @@ import { adminFix2AccountScenarios, adminFix2ClosedScenarios, adminFix2DashScena
 import { adminDayScenarios } from './admin-day.e2e.mjs';
 import { adminFix3Scenarios } from './admin-fix3.e2e.mjs';
 import { dayWalkScenarios } from './day-walk.e2e.mjs';
+import { coverPlainScenarios } from './cover-plain.e2e.mjs';
 import { tuitionScenarios } from './tuition.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
@@ -601,7 +602,7 @@ async function main() {
       await page.goto(`${BASE}/admin/notices/#new`);
       await page.getByLabel('센터', { exact: true }).waitFor();
       assert.equal(await page.getByLabel('센터', { exact: true }).inputValue(), '');
-      await page.getByLabel('제목').fill('가짜 응답 시험 공지');
+      await page.getByLabel(/제목(?! 얹지)/).fill('가짜 응답 시험 공지');
       await page.getByLabel('본문', { exact: true }).fill('본문');
       await page.getByRole('button', { name: '임시저장' }).click();
       await page.getByText('임시저장했습니다.').waitFor();
@@ -619,9 +620,9 @@ async function main() {
         const page = await newPage(width);
         const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
         await page.goto(`${BASE}/admin/stories/#new`);
-        await page.getByLabel('제목').waitFor();
+        await page.getByLabel(/제목(?! 얹지)/).waitFor();
         assert.equal(await page.getByLabel('센터', { exact: true }).count(), 0, '센터 관리자에게 센터 선택이 보입니다');
-        await page.getByLabel('제목').fill('[가짜] 내신 우수자 글');
+        await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 내신 우수자 글');
         await page.getByLabel('본문', { exact: true }).fill('## 소제목\n<script>window.__xss=1</script> **굵게**');
         assert.equal(await page.getByRole('button', { name: '공개', exact: true }).count(), 0, '운영실에게 공개 버튼이 보입니다');
         await page.getByRole('button', { name: '확인 요청', exact: true }).click();
@@ -768,7 +769,7 @@ async function main() {
             const label = `${role} ${STATE_NAME[id]} ${width}`;
             assert.deepEqual(await page.locator('[data-post-actions] button').allTextContents(), EXPECT[role][id], `${label}: 버튼`);
             const locked = role === 'manager' && (id === 12 || id === 13);
-            assert.equal(await page.getByLabel('제목').isDisabled(), locked, `${label}: 제목 칸 잠김`);
+            assert.equal(await page.getByLabel(/제목(?! 얹지)/).isDisabled(), locked, `${label}: 제목 칸 잠김`);
             assert.equal(await page.locator('[data-lock-note]').count(), locked ? 1 : 0, `${label}: 잠긴 이유`);
             if (id === 12) assert.match(await page.locator('[data-post-times]').textContent(), /요청 2026\. 12\. 06\. 14:10/, `${label}: 요청 시각(한국 시간)`);
             if (id === 13) assert.match(await page.locator('[data-post-times]').textContent(), /확인 2026\. 12\. 05\. 10:00/, `${label}: 확인 시각`);
@@ -1081,7 +1082,7 @@ async function main() {
       const page = await newPage(360);
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: REVIEW_ROWS() } });
       await page.goto(`${BASE}/admin/notices/#edit-11`);
-      await page.getByLabel('제목').fill('[가짜] 임시저장 글 고침');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 임시저장 글 고침');
       await page.getByRole('button', { name: '확인 요청' }).click();
       await page.locator('[data-post-state="pending"]').waitFor();
       const req = log.filter((l) => l.method === 'PATCH' && l.table === 'posts').pop();
@@ -1091,13 +1092,13 @@ async function main() {
       for (const k of ['requested_at', 'requested_by', 'reviewed_at', 'reviewed_by', 'return_reason', 'author_id', 'published_at']) {
         assert.equal(k in req.body, false, `${k} 는 트리거만 적는다`);
       }
-      assert.equal(await page.getByLabel('제목').isDisabled(), true, '확인 대기 중에는 고칠 수 없다');
+      assert.equal(await page.getByLabel(/제목(?! 얹지)/).isDisabled(), true, '확인 대기 중에는 고칠 수 없다');
       await page.getByRole('button', { name: '요청 취소하고 고치기' }).click();
       await page.locator('[data-post-state="draft"]').waitFor();
       const cancel = log.filter((l) => l.method === 'PATCH' && l.table === 'posts').pop();
       assert.deepEqual(cancel.body, { status: 'draft' }, '요청 취소는 상태만');
       assert.ok(/updated_at=eq\.2026-12-06T0\d:00:00Z/.test(cancel.search), `요청 취소에도 updated_at 조건: ${cancel.search}`);
-      assert.equal(await page.getByLabel('제목').isDisabled(), false);
+      assert.equal(await page.getByLabel(/제목(?! 얹지)/).isDisabled(), false);
     });
 
     await scenario('확인 흐름 원장님: 돌려보내기는 사유 필수(상태+사유만) · 공개(상태만) · 고친 뒤 [공개]는 막고 [고쳐서 공개](내용+published)', async () => {
@@ -1129,7 +1130,7 @@ async function main() {
       const page2 = await newPage(360);
       const log2 = await mock(page2, ref, { admin: OWNER, tables: { posts: rows2 } });
       await page2.goto(`${BASE}/admin/notices/#edit-12`);
-      await page2.getByLabel('제목').fill('가짜 시험: 원장님이 고친 제목');
+      await page2.getByLabel(/제목(?! 얹지)/).fill('가짜 시험: 원장님이 고친 제목');
       await page2.getByRole('button', { name: '공개', exact: true }).click();
       assert.equal(await page2.locator('[data-post-error]').textContent(), '고친 내용이 있습니다. [고쳐서 공개]를 누르세요.');
       assert.equal(log2.filter((l) => l.method === 'PATCH').length, 0);
@@ -1154,13 +1155,13 @@ async function main() {
       const rows = REVIEW_ROWS();
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: rows } });
       await page.goto(`${BASE}/admin/notices/#edit-11`);
-      await page.getByLabel('제목').fill('[가짜] 내가 고친 제목');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 내가 고친 제목');
       rows[0].updated_at = '2026-12-06T09:30:00Z'; // 다른 기기에서 먼저 저장
       rows[0].title = '[가짜] 다른 사람이 고친 제목';
       await page.getByRole('button', { name: '임시저장' }).click();
       await page.getByText('다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않았습니다. 다시 열어 확인하세요.', { exact: false }).waitFor();
       assert.equal(rows[0].title, '[가짜] 다른 사람이 고친 제목', '덮어썼습니다');
-      assert.equal(await page.getByLabel('제목').inputValue(), '[가짜] 내가 고친 제목', '쓰던 내용이 사라졌습니다');
+      assert.equal(await page.getByLabel(/제목(?! 얹지)/).inputValue(), '[가짜] 내가 고친 제목', '쓰던 내용이 사라졌습니다');
       assert.equal(log.filter((l) => l.method === 'PATCH').length, 1);
 
       // 실제로 일어나는 DB 거절: 운영실이 임시저장 글을 연 사이 다른 기기에서 확인 요청 → [지우기](조건 없음)를 DB 트리거가 거절
@@ -1233,13 +1234,13 @@ async function main() {
         await page.goto(`${BASE}/admin/events/`);
         await page.locator('[data-row-id="ev-c"]').getByRole('button', { name: '고치기' }).click();
         const dialog = page.locator('dialog[open]');
-        await dialog.getByLabel('제목').fill('[가짜] 내가 고친 제목');
+        await dialog.getByLabel(/제목(?! 얹지)/).fill('[가짜] 내가 고친 제목');
         Object.assign(rows[0], change); // 다른 기기에서 먼저 저장
         const before = JSON.stringify(rows[0]);
         await dialog.getByRole('button', { name: '임시저장' }).click();
         await dialog.getByText(CONFLICT).waitFor();
         assert.equal(JSON.stringify(rows[0]), before, '다른 사람이 고친 값을 덮어썼습니다');
-        assert.equal(await dialog.getByLabel('제목').inputValue(), '[가짜] 내가 고친 제목', '쓰던 값이 사라졌습니다');
+        assert.equal(await dialog.getByLabel(/제목(?! 얹지)/).inputValue(), '[가짜] 내가 고친 제목', '쓰던 값이 사라졌습니다');
         const patch = log.filter((l) => l.method === 'PATCH');
         if (start.body === LONG) {
           // 긴 본문: 주소에 넣지 않고 저장 직전에 다시 읽어 비교 → 고치기 요청을 보내지 않음
@@ -1259,7 +1260,7 @@ async function main() {
       await page.goto(`${BASE}/admin/events/`);
       await page.locator('[data-row-id="ev-c"]').getByRole('button', { name: '고치기' }).click();
       const dialog = page.locator('dialog[open]');
-      await dialog.getByLabel('제목').fill('[가짜] 내가 고친 제목');
+      await dialog.getByLabel(/제목(?! 얹지)/).fill('[가짜] 내가 고친 제목');
       await dialog.getByRole('button', { name: '임시저장' }).click();
       await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
       const patch = log.filter((l) => l.method === 'PATCH').pop();
@@ -1287,7 +1288,7 @@ async function main() {
       const page2 = await newPage(360);
       const log2 = await mock(page2, ref, { admin: OWNER, tables: { posts: rows } });
       await page2.goto(`${BASE}/admin/notices/#edit-15`);
-      await page2.getByLabel('제목').fill('가짜 시험: 원장님이 고친 공개 글');
+      await page2.getByLabel(/제목(?! 얹지)/).fill('가짜 시험: 원장님이 고친 공개 글');
       await page2.getByRole('button', { name: '고쳐서 공개' }).click();
       await page2.getByText('고쳐서 공개했습니다.').waitFor();
       const fix = log2.filter((l) => l.method === 'PATCH').pop();
@@ -1344,9 +1345,9 @@ async function main() {
       const owner = await newPage();
       const log = await mock(owner, ref, { admin: OWNER, tables: { posts: [] } });
       await owner.goto(`${BASE}/admin/admission/#new`);
-      await owner.getByLabel('제목').waitFor();
+      await owner.getByLabel(/제목(?! 얹지)/).waitFor();
       assert.equal(await owner.getByLabel('센터', { exact: true }).count(), 0, '입시정보에는 센터 선택이 없다(항상 통합)');
-      await owner.getByLabel('제목').fill('가짜 시험: 입시정보');
+      await owner.getByLabel(/제목(?! 얹지)/).fill('가짜 시험: 입시정보');
       await owner.getByLabel('분류').selectOption('과학고');
       await owner.getByRole('button', { name: '공개', exact: true }).click();
       await owner.getByText('공개했습니다.', { exact: false }).waitFor();
@@ -1617,7 +1618,7 @@ async function main() {
         const opened = page.locator('dialog[open]');
         await opened.locator('[data-lock-note]').waitFor();
         assert.equal(await opened.locator('[data-lock-note]').textContent(), '공개된 일정은 총괄 관리자만 고칠 수 있습니다. 센터 관리자는 내리기와 마감만 할 수 있습니다.');
-        assert.equal(await opened.getByLabel('제목').isDisabled(), true);
+        assert.equal(await opened.getByLabel(/제목(?! 얹지)/).isDisabled(), true);
         // [열어 보기](읽기 전용) 창 제목은 "… 고치기"가 아니라 "… 보기"(PR #278 채점 권고 R2)
         assert.equal(await opened.locator('.adm-dialog__title').textContent(), '설명회·간담회·행사 보기');
         assert.deepEqual(await opened.locator('.adm-dialog__footer button').allTextContents(), ['내리기', '취소']);
@@ -2118,8 +2119,8 @@ async function main() {
         const page = await newPage(width);
         const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
         await page.goto(`${BASE}/admin/stories/#new`);
-        await page.getByLabel('제목').waitFor();
-        await page.getByLabel('제목').fill('[가짜] 2027 1학기 중간고사 내신 우수자 명단');
+        await page.getByLabel(/제목(?! 얹지)/).waitFor();
+        await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 2027 1학기 중간고사 내신 우수자 명단');
         await page.getByLabel('분류').selectOption('내신 우수자');
         const body = page.getByLabel('본문', { exact: true });
         const table = '| 이름 | 학교 | 학년 | 점수 |\n| --- | --- | --- | --- |\n| 김O현 | 가짜중 | 중2 | 98 |\n| 남OO현 | 가짜중 | 중2 | 97 |\n| 이O | 가짜중 | 중3 | 96 |';
@@ -2238,8 +2239,8 @@ async function main() {
         const writes = () => log.filter((l) => l.table === 'posts' && (l.method === 'PATCH' || l.method === 'POST'));
         const kinds = () => page.locator('[data-check-report] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`));
         await page.goto(`${BASE}/admin/stories/#new`);
-        await page.getByLabel('제목').waitFor();
-        await page.getByLabel('제목').fill('[가짜] 가짜 시험 우수자 명단');
+        await page.getByLabel(/제목(?! 얹지)/).waitFor();
+        await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 가짜 시험 우수자 명단');
         await page.getByLabel('분류').selectOption('내신 우수자');
         const body = page.getByLabel('본문', { exact: true });
         await page.getByLabel('본인·학부모 동의를 받았습니다.').check();
@@ -2319,8 +2320,8 @@ async function main() {
         const writes = () => log.filter((l) => l.table === 'posts' && (l.method === 'PATCH' || l.method === 'POST'));
         const kinds = () => page.locator('[data-check-report] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`));
         await page.goto(`${BASE}/admin/stories/#new`);
-        await page.getByLabel('제목').waitFor();
-        await page.getByLabel('제목').fill('가짜 시험 우수자 명단');
+        await page.getByLabel(/제목(?! 얹지)/).waitFor();
+        await page.getByLabel(/제목(?! 얹지)/).fill('가짜 시험 우수자 명단');
         await page.getByLabel('분류').selectOption('내신 우수자');
         const body = page.getByLabel('본문', { exact: true });
         await page.getByLabel('본인·학부모 동의를 받았습니다.').check();
@@ -2415,8 +2416,8 @@ async function main() {
         const page = await newPage(width);
         const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
         await page.goto(`${BASE}/admin/notices/#new`);
-        await page.getByLabel('제목').waitFor();
-        await page.getByLabel('제목').fill('[가짜] 3월 센터 운영 안내');
+        await page.getByLabel(/제목(?! 얹지)/).waitFor();
+        await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 3월 센터 운영 안내');
         await page.getByLabel('본문', { exact: true }).fill('[가짜] 3월 수업 운영 일정을 안내합니다. 정상 수업으로 진행합니다.');
         const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
         await page.getByLabel('사진 고르기(여러 장)').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
@@ -2456,7 +2457,7 @@ async function main() {
               await mock(page, ref, { admin: MANAGER, tables: { posts: [galleryRow(id, type, c, 'draft')] } });
               await withPhotos(page);
               await page.goto(`${BASE}/admin/${path0}/#edit-${id}`);
-              await page.getByLabel('제목').waitFor();
+              await page.getByLabel(/제목(?! 얹지)/).waitFor();
               await page.getByRole('button', { name: '미리보기' }).click();
               assert.deepEqual(await drawnImages(page.frameLocator('[data-preview-dialog] [data-preview-frame]')), want(c), `${at} 글 편집 미리보기`);
               if (width === 360 && c.key === 'part') await page.screenshot({ path: path.join(OUT, `gallery-${type}-edit-preview-360.png`) });
@@ -2537,7 +2538,7 @@ async function main() {
 
       // 새 글 바로 [공개](insert)
       await page.goto(`${BASE}/admin/admission/#new`);
-      await page.getByLabel('제목').fill(`가짜 시험 ${BEST} 입시정보`);
+      await page.getByLabel(/제목(?! 얹지)/).fill(`가짜 시험 ${BEST} 입시정보`);
       await page.getByLabel('분류').selectOption('과학고');
       await page.getByLabel('본문', { exact: true }).fill(`가짜 시험 본문. 문의 ${PHONE}`);
       for (let i = 0; i < 2; i += 1) {
@@ -2587,11 +2588,11 @@ async function main() {
       dialog = page.locator('dialog[open]');
       await dialog.waitFor();
       assert.deepEqual(await dialog.locator('.adm-dialog__footer button').allTextContents(), ['내리기', '고쳐서 공개', '취소', '지우기']);
-      await dialog.getByLabel('제목').fill(`가짜 시험 ${BEST} 설명회`);
+      await dialog.getByLabel(/제목(?! 얹지)/).fill(`가짜 시험 ${BEST} 설명회`);
       await dialog.getByRole('button', { name: '고쳐서 공개' }).click();
       await dialog.locator('.adm-form__error').getByText(BLOCKED, { exact: false }).waitFor();
       assert.equal(patchesOf(log).length, 0, '공개 일정 [고쳐서 공개]가 금지 문구를 저장했습니다');
-      await dialog.getByLabel('제목').fill('[안내] 가짜 시험 설명회');
+      await dialog.getByLabel(/제목(?! 얹지)/).fill('[안내] 가짜 시험 설명회');
       await dialog.getByRole('button', { name: '고쳐서 공개' }).click();
       await dialog.locator('.adm-form__error').getByText(CONFIRM, { exact: false }).waitFor();
       assert.equal(patchesOf(log).length, 0, '대괄호 첫 누름에 저장되었습니다');
@@ -3003,6 +3004,8 @@ async function main() {
     await adminDayScenarios({ scenario, newPage, ref, base: BASE });
     // 하루 따라가기 12-25(day-walk.e2e.mjs)
     await dayWalkScenarios({ scenario, newPage, ref, base: BASE });
+    // 글마다 "사진 위에 제목 얹지 않기"(cover-plain.e2e.mjs)
+    await coverPlainScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

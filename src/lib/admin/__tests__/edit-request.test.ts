@@ -102,6 +102,14 @@ test('바뀐 곳(전 · 후): 요청한 칸만, 그 사이 같은 값이 된 칸
   assert.equal(rows[0].after, '새 제목');
 });
 
+test('"사진 위에 제목 얹지 않기"만 바꾼 요청은 그 이름으로 한 줄, 틀 자료를 함께 바꾸면 두 줄', () => {
+  const post = { ...POST, template_data: { topics: ['가짜'] } };
+  const rows = (template_data: unknown) => diffRows(post, null, req({ post_values: { template_data } })).map((d) => [d.key, d.label, d.before, d.after]);
+  assert.deepEqual(rows({ topics: ['가짜'], cover_plain: true }), [['post.cover_plain', '사진 위에 제목 얹지 않기', false, true]]);
+  assert.deepEqual(rows({ topics: ['바꿈'], cover_plain: true }).map((r) => r[0]), ['post.template_data', 'post.cover_plain']);
+  assert.deepEqual(rows({ topics: ['바꿈'] }).map((r) => r[0]), ['post.template_data']);
+});
+
 test('요청 뒤 공개 글이 바뀌었는지(읽은 시각 비교 — 꼴이 달라도 같은 때면 같음)', () => {
   assert.equal(staleRequest(POST, req()), false);
   assert.equal(staleRequest(POST, req({ base_updated_at: '2026-12-18T10:00:00+09:00' })), false);
