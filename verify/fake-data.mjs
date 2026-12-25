@@ -1241,8 +1241,14 @@ export function bulkResultEntries() {
 const BULK_RESULT_ENTRIES = process.env.FAKE_RESULTS_BULK === '1' ? bulkResultEntries() : [];
 
 /** 빌드용 가짜 서버가 돌려줄 표 */
+/** 교습비 표(묶음 TU): 청라만 DB 값, 나머지 센터는 저장소의 값(src/data/tuition.json)으로 만들어지는지 함께 본다(scripts/check/tuition.test.mjs) */
+export const FAKE_TUITION = [
+  { center_id: 'cheongna', as_of: '2026-12-01', rows: [['[가짜]중등교과 수학A', '480,000'], ['[가짜]고등교과 과학', '200,000~220,000']] },
+];
+
 export const FAKE_TABLES = {
   centers: FAKE_CENTERS,
+  center_tuition: FAKE_TUITION,
   posts: [...FAKE_POSTS, ...EXTRA_POSTS],
   results: [],
   results_total: [],

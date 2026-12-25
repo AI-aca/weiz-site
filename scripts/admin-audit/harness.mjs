@@ -28,6 +28,8 @@ export async function openScreen({ browser, ref, base }, screen, role, width) {
   // 상태 화면(빈 목록 등): 표를 바꾼다. functions: 함수 답 바꾸기(관리자 계정 빈 목록). before: 가로채기를 더한다(불러오기 실패 — 뒤에 건 것이 먼저)
   if (screen.tables) screen.tables(t);
   await mock(page, ref, { admin: role ? ROLES[role] : undefined, tables: t, functions: screen.functions ?? ACCOUNTS });
+  // 총괄이 머리글에서 센터를 골라 둔 화면(교습비처럼 센터 하나를 보는 화면)
+  if (screen.scope) await page.addInitScript((c) => localStorage.setItem('weiz.admin.scope', c), screen.scope);
   if (screen.before) await screen.before(page);
   let ok = true;
   try {
