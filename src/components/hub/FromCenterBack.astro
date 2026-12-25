@@ -19,7 +19,7 @@ const labels = centerBackLabels(centers);
 const tels = centerTelHrefs(centers);
 ---
 
-<div class:list={['container', 'from-center', `from-center--${align}`]} data-from-center data-centers={JSON.stringify(labels)} data-key={FROM_CENTER_KEY} data-at-key={FROM_CENTER_AT_KEY} data-hint-key={FROM_CENTER_HINT_KEY} data-tels={JSON.stringify(tels)} hidden>
+<div class:list={['container', 'from-center', `from-center--${align}`]} data-from-center data-center-names={JSON.stringify(labels)} data-key={FROM_CENTER_KEY} data-at-key={FROM_CENTER_AT_KEY} data-hint-key={FROM_CENTER_HINT_KEY} data-tels={JSON.stringify(tels)} hidden>
   <p class="from-center__in">
     <a class="from-center__link" href="/" data-from-center-link><span aria-hidden="true">←</span><span data-from-center-text></span></a>
   </p>
@@ -28,7 +28,7 @@ const tels = centerTelHrefs(centers);
   (() => {
     const box = document.currentScript?.previousElementSibling;
     if (!box) return;
-    const labels = JSON.parse(box.getAttribute('data-centers') || '{}');
+    const labels = JSON.parse(box.getAttribute('data-center-names') || '{}');
     const key = box.getAttribute('data-key');
     const has = (v) => typeof v === 'string' && Object.prototype.hasOwnProperty.call(labels, v);
     let store = null;

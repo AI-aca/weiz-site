@@ -365,7 +365,7 @@ test('줄이 없는 길: 주소 직접 입력 · 검색 · 통합 홈페이지�
     await expectNoLine(page, `${width} 같은 탭 직접 입력`);
 
     // 다른 통합 화면 · 없는 센터 · 이상한 값
-    const known = JSON.parse(await line(page).getAttribute('data-centers'));
+    const known = JSON.parse(await line(page).getAttribute('data-center-names'));
     for (const ref of ['/results/', '/busan/', '/songdo%3Cb%3E/', '/__proto__/', '/hasOwnProperty/', '/SONGDO/']) {
       await page.goto(`${BASE}/admission/`, { referer: `${BASE}${ref}` });
       await expectNoLine(page, `${width} 앞 화면 ${ref}`);
@@ -446,7 +446,7 @@ test('빌드 HTML: 줄은 처음에 숨김 · 공개 센터만 · canonical · s
   const html = await (await fetch(`${BASE}/admission/`)).text();
   const tag = html.match(/<div[^>]*data-from-center[^>]*>/)?.[0] ?? '';
   assert.match(tag, /\shidden(\s|>|=)/, '줄은 처음에 숨김(자바스크립트가 없으면 줄 없음)');
-  const centers = JSON.parse(tag.match(/data-centers="([^"]*)"/)[1].replace(/&quot;/g, '"'));
+  const centers = JSON.parse(tag.match(/data-center-names="([^"]*)"/)[1].replace(/&quot;/g, '"'));
   assert.ok(Object.keys(centers).length >= 4, '공개 센터 목록');
   for (const [id, label] of Object.entries(centers)) {
     assert.match(id, /^[a-z]+$/);
