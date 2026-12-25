@@ -458,7 +458,7 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       await page.getByRole('button', { name: '다음', exact: true }).click();
-      await page.getByText('본문을 입력하세요.').first().waitFor();
+      await page.getByText('본문을 적으세요.').first().waitFor();
       assert.equal(await stepNow(page), 'preview');
       await page.locator('[data-write-step="preview"] [data-field="body"]').fill('[가짜] 직접 쓴 본문입니다.\n\n[이미지 1 2 3]');
       await page.getByRole('button', { name: '다음', exact: true }).click();

@@ -29,7 +29,7 @@ export const OAUTH_KEY = 'weiz.admin.oauth';
 /** 권한 요청 칸을 보여 준 탭 — 요청 · 로그아웃 없이 새로고침하면 "이미 로그인됨" 대신 로그아웃하고 첫 화면으로 */
 export const REQUEST_KEY = 'weiz.admin.request';
 
-const NO_CONFIG = 'Supabase 접속 정보 없이 빌드된 사이트라 로그인할 수 없습니다. 사이트 관리 담당자에게 문의하세요.';
+const NO_CONFIG = '서버에 연결하는 설정이 빠져 있어 로그인할 수 없습니다. 사이트 관리 담당자에게 문의하세요.';
 const CLAIM_FAIL = '권한을 확인하지 못했습니다. 잠시 뒤 다시 로그인하세요.';
 
 function el<T extends HTMLElement>(selector: string): T {
@@ -215,8 +215,8 @@ export async function initLogin(): Promise<void> {
     clearFieldErrors(requestForm);
     const name = requestName.value.trim();
     if (!name) {
-      say(requestMessage, '이름을 입력하세요.');
-      showFieldErrors([[requestName, '이름을 입력하세요.']], { box: requestMessage });
+      say(requestMessage, '이름을 적으세요.');
+      showFieldErrors([[requestName, '이름을 적으세요.']], { box: requestMessage });
       return;
     }
     requestSubmit.disabled = true;

@@ -58,6 +58,7 @@ function current() {
     n: window.__stops.get(e),
     again,
     input: e.matches('input'),
+    frame: e.matches('iframe'),
     kind: `${e.tagName.toLowerCase()}.${cls(e)} < ${cls(e.parentElement) || e.parentElement?.tagName.toLowerCase()}`,
     text: (e.getAttribute('aria-label') ?? e.textContent).replace(/\s+/g, ' ').trim().slice(0, 30),
     lines: e.getClientRects().length,
@@ -129,6 +130,7 @@ async function walk(route, size, bad) {
     let now = await page.evaluate(current);
     if (!now) break;
     if (now.again && now.n === last && now.input) continue; // 날짜 칸의 연 · 월 · 일
+    if (now.frame) continue; // 바깥 지도 안(지도를 받았을 때만 초점이 들어간다 — 우리 화면이 아니라 세지 않음)
     if (now.again) {
       if (now.n !== 0) bad.push(`${route}: 초점이 되돌아감: ${now.kind} "${now.text}"`);
       break;
@@ -166,6 +168,71 @@ for (const size of SIZES) {
     assert.deepEqual(bad.sort(), []);
   });
 }
+
+test('360 휴대폰 메뉴: 열린 동안 Tab 은 메뉴 안에서만 돌고, 초점이 어디 있어도 Esc 로 닫히며 메뉴 단추로 돌아온다', async () => {
+  const { page, context } = await openPage(browser, `${base}/`, { ...SIZES[0], reduce: true });
+  await settle(page);
+  const toggle = page.locator('[data-menu-toggle]');
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  const inMenu = () => page.evaluate(() => Boolean(document.activeElement.closest('[data-menu], [data-menu-toggle]')));
+  const links = await page.locator('[data-menu] a').count();
+  const seen = [];
+  for (let i = 0; i < links + 2; i += 1) {
+    await page.keyboard.press('Tab');
+    seen.push(await inMenu());
+  }
+  assert.ok(links >= 5 && seen.every(Boolean), `Tab 이 메뉴 밖으로 나감: ${seen.join(' ')}`);
+  await toggle.focus();
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.evaluate(() => document.activeElement === [...document.querySelectorAll('[data-menu] a')].at(-1)), true, '거꾸로는 마지막 항목');
+  // 뒤 화면을 눌러 초점이 밖에 있을 때
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('[data-menu]').isHidden(), true, '초점이 메뉴 밖이면 Esc 가 듣지 않음');
+  assert.equal(await toggle.evaluate((e) => e === document.activeElement), true, '닫으면 메뉴 단추로');
+  await context.close();
+});
+
+test('360 통합 첫 장면: Tab 차례가 보이는 차례(위 → 아래)와 같고, 다른 장면에서도 넘김 단추가 그대로 눌린다', async () => {
+  const { page, context } = await openPage(browser, `${base}/`, { ...SIZES[0], reduce: true });
+  await settle(page);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const stops = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-hc] :is(a[href], button)')]
+      .filter((e) => e.checkVisibility({ visibilityProperty: true }) && !e.closest('[inert]'))
+      .map((e) => ({ name: (e.getAttribute('aria-label') ?? e.textContent).replace(/\s+/g, ' ').trim(), top: Math.round(e.getBoundingClientRect().top) })),
+  );
+  assert.ok(stops.length >= 7, `잰 것이 적음: ${stops.length}`);
+  assert.deepEqual(stops.map((s) => s.top), stops.map((s) => s.top).sort((a, b) => a - b), JSON.stringify(stops));
+  await page.locator('[data-hc-next]').focus();
+  const at = await page.locator('[data-hc-next]').boundingBox();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('[data-hc-now]').textContent(), '3');
+  assert.equal(await page.evaluate(() => document.activeElement.matches('[data-hc-next]')), true, '넘기는 동안 초점이 단추에 남음');
+  assert.deepEqual(await page.locator('[data-hc-next]').boundingBox(), at, '단추 자리 그대로');
+  await context.close();
+});
+
+test('360 바로 보기 창: Tab 으로 간 [이전 글]의 초점 테두리 네 변이 창 안에 다 보인다', async () => {
+  const { page, context } = await openPage(browser, `${base}/songdo/notices/`, { ...SIZES[0], reduce: true });
+  await settle(page);
+  await page.locator('main [data-list] .pcard__link').first().focus();
+  await page.keyboard.press('Enter');
+  await page.locator('dialog[open] .post__prev').waitFor();
+  await page.waitForTimeout(600);
+  let now;
+  for (let k = 0; k < 6 && !now?.kind.startsWith('a.post__prev'); k += 1) {
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(150);
+    now = await page.evaluate(current);
+  }
+  assert.match(now.kind, /^a\.post__prev/, '[이전 글]을 만나지 못함(시험 고장)');
+  const seen = await sides(page, now, SIZES[0]);
+  assert.ok(seen.every((v) => v >= SIDE_MIN), `위 · 오른쪽 · 아래 · 왼쪽 ${seen.map((v) => v.toFixed(2)).join(' ')}`);
+  await context.close();
+});
 
 test('적는 칸의 테두리는 칸 바탕 · 둘레 바탕과 3 대 1 이상', async () => {
   const bad = [];

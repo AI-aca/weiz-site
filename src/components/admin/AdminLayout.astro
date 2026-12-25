@@ -2428,14 +2428,16 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     .adm-res-tools__btns {
       display: flex;
       flex: none;
+      margin-bottom: 0;
     }
 
+    /* 거르기 상자는 단추 줄 아래 한 줄 전체(예약함 · 글 목록과 같게 — 관리자 화면 맞대 보기 1225) */
     .adm-res-filters {
-      flex: 1 1 420px;
+      flex: 1 1 100%;
     }
 
     /* 찾기 칸은 한 줄 전체(도움말이 160px 칸에 7줄로 눌렸다 — 관리자 화면 걷기 12-23 2-2). 입력 칸 · 도움말은 읽기 좋은 폭까지 */
-    .adm-res-tools > .adm-res-find {
+    .adm-res-filters > .adm-res-find {
       flex: 1 1 100%;
     }
 
@@ -2879,6 +2881,11 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+  }
+
+  /* 창 맨 위 상태 꼬리표 · 넣은 센터 줄: 바로 아래 칸 이름표와 붙지 않게(관리자 화면 맞대 보기 1225) */
+  .adm-form > :is(.adm-badges, .adm-card__meta) {
+    margin-bottom: 12px;
   }
 
   .adm-badge {
@@ -4192,6 +4199,10 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     flex-wrap: wrap;
   }
 
+  .adm-ask ~ .adm-mf-actions {
+    margin-top: 12px;
+  }
+
   .adm-mf-warn {
     font-size: 14px;
     font-weight: 500;
@@ -4942,7 +4953,7 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
   .adm-logs__fold > summary {
     min-height: var(--tap);
     padding: 6px 12px;
-    font-size: 14px;
+    font-size: 16px;
   }
 
   .adm-logs__fold .adm-dl {

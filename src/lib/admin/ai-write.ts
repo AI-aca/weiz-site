@@ -140,7 +140,8 @@ export const FAIL_TEXT: Readonly<Record<AiFailReason, string>> = {
   off: '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
   key: '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
   billing: '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
-  limit_ours: '오늘 만들기 횟수를 다 썼습니다. 내일 다시 하거나 직접 써 주세요.',
+  // 하루 = 한국 시간 0시부터(supabase/ai-write.sql ai_day_start)
+  limit_ours: '오늘 만들기 횟수를 다 썼습니다. 밤 12시가 지나면 다시 쓸 수 있습니다. 지금은 직접 써 주세요.',
   limit_google: '요청이 몰려 잠시 쓸 수 없습니다. 잠시 뒤 다시 누르거나 직접 써 주세요.',
   timeout: '응답이 늦어 멈췄습니다. 다시 누르거나 직접 써 주세요.',
   blocked: '메모에 개인정보로 보이는 내용이 있어 만들지 못했습니다. 메모를 고치거나 직접 써 주세요.',
@@ -176,9 +177,9 @@ export function failText(r: { reason: AiFailReason; code?: string }): string {
 
 /** 원장님 줄의 확인할 곳(틀을 서버에서 아직 열지 않음은 꺼짐과 따로) */
 export function ownerHint(r: { reason: AiFailReason; code?: string }): string {
-  if (r.reason === 'off' && r.code === 'template_closed') return '이 틀은 서버에서 아직 열지 않았습니다(AI_WRITE_TEMPLATES).';
+  if (r.reason === 'off' && r.code === 'template_closed') return '이 틀은 서버에서 아직 열지 않았습니다.';
   if (r.code === 'owner_only') return '입시정보 AI 글 만들기는 총괄 관리자 계정만 쓸 수 있습니다.';
-  if (r.code === 'admission_hub_only') return '입시정보는 통합 글(센터 없음)로만 보낼 수 있습니다(서버 admission_hub_only).';
+  if (r.code === 'admission_hub_only') return '입시정보는 통합 글(센터 없음)로만 보낼 수 있습니다.';
   if (r.code === 'reference_too_long' || r.code === 'input_too_long') return '참고 자료 · 메모가 서버 상한을 넘었습니다. 줄여서 다시 보내세요.';
   return OWNER_HINT[r.reason];
 }
@@ -195,6 +196,15 @@ export const MAKE_TEXT = {
   memoLabel: 'AI 에게 전할 말',
   direct: 'AI 글 없이 직접 쓰기',
   directHelp: 'AI 없이 쓰려면 [AI 글 없이 직접 쓰기]를 누르세요. 주요 정보의 본문 칸으로 갑니다.',
+  /** AI 를 기다리는 동안(늦으면 2분 넘게 — AI_WAIT_MS): 기다리지 않고 직접 쓰는 길 */
+  noWait: '기다리지 않고 직접 쓰기',
+  noWaitHelp: '기다리는 동안 직접 써도 됩니다. AI 글이 오면 만들기 걸음에서 볼 수 있습니다.',
+  arrived: 'AI 응답이 왔습니다. 만들기 걸음에서 볼 수 있습니다.',
+  /** AI 에게 적어 둔 글(전할 말 · 참고할 글)을 본문으로 옮기는 상자 — 그 글은 저장되지 않는다 */
+  carry: (chars: number) => `AI 에게 주려고 적어 둔 글 ${chars.toLocaleString('en-US')}자가 있습니다. 이 글은 저장되지 않으니, 쓰려면 본문으로 옮겨 주세요.`,
+  carryOff: (chars: number) => `위 칸에 적은 글 ${chars.toLocaleString('en-US')}자는 방문자에게 보이지 않고 저장되지도 않습니다. 쓰려면 본문으로 옮겨 주세요.`,
+  carryBtn: '적어 둔 글을 본문에 넣기',
+  carried: '적어 둔 글을 본문 끝에 넣었습니다. 방문자에게 보일 글로 고쳐 주세요.',
   fix: 'AI 글을 고쳐 쓰기',
   passed: '자동 검사를 통과했습니다.',
   /** 총괄 관리자에게만 보이는 접힌 상자 머리(실패 — 코드 · 서버 설명 · 기록 번호) */
@@ -255,6 +265,8 @@ export const AI_TEXT = {
   askedYes: '답: 이름 — 가려서 보냅니다',
   askedNo: '답: 이름 아님 — 그대로 보냅니다',
   askChange: '답 바꾸기',
+  /** 물을 낱말이 많을 때(명단) — 가리는 쪽만 한 번에 답한다. "모두 아님"은 두지 않는다 */
+  askAllYes: (n: number) => `남은 ${n}개 모두 이름입니다 · 가립니다`,
   askWhere: (field: string) => `${field}에서 찾음`,
   askServer: '서버가 사람 이름일 수 있는 낱말을 더 찾았습니다. 답한 뒤 다시 눌러 주세요.',
   outAskTitle: '사람 이름인지 확인해 주세요(AI 가 쓴 글)',
@@ -485,6 +497,11 @@ function askAt(text: string, index: number, end: number, word: string, field: st
     after: show(text.slice(end, to)) + (to < text.length ? '…' : ''),
     why,
   };
+}
+/** 이름이 늘어선 자리의 낱말(./name-list.ts) → 물음. text 는 전화 · 이메일을 가린 글(문맥에 보인다). 글에 없으면 null */
+export function listAsk(text: string, word: string, field: string, why: string): AskItem | null {
+  const at = text.indexOf(word);
+  return at < 0 ? null : askAt(text, at, at + word.length, word, field, why);
 }
 /** 같은 낱말은 한 번만(먼저 나온 자리) */
 const uniqueAsks = (xs: readonly AskItem[]): AskItem[] => {
@@ -903,7 +920,7 @@ export function readResponse(
     return { kind: 'failed', reason: o.reason as AiFailReason, message: str(o.message), run_id: runId(o.run_id), status, code, tries_left: triesLeft(o.tries_left) };
   }
   // 약속 모양이 아닌 오류 응답: 상태 번호로만 나눈다
-  if (status === 404) return { kind: 'failed', reason: 'off', message: 'AI 글쓰기 함수가 아직 배포되지 않았습니다(ai-write).', run_id: null, status };
+  if (status === 404) return { kind: 'failed', reason: 'off', message: 'AI 글쓰기 기능이 서버에 아직 없습니다.', run_id: null, status };
   if (status === 504 || status === 546) return { kind: 'failed', reason: 'timeout', message: `HTTP ${status}`, run_id: null, status };
   return { kind: 'failed', reason: 'error', message: status && status !== 200 ? `HTTP ${status}` : '응답 모양이 약속과 다릅니다.', run_id: null, status };
 }

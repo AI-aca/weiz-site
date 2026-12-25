@@ -13,10 +13,12 @@ export function heroState(page, section) {
     const slides = [...root.querySelectorAll('[data-hc-slide]')];
     const now = root.querySelector('[data-hc-now]')?.textContent?.trim();
     const total = root.querySelector('[data-hc-total]')?.textContent?.trim();
-    const shown = slides.filter((s) => !s.inert && getComputedStyle(s).visibility === 'visible');
+    // 휴대폰(360 띠)에서는 조작 칩이 첫 장면 안에 있어, 감출 때 장면 대신 칩 아닌 칸들이 inert 다 — 보이는 장면은 칩을 뺀 칸으로 본다
+    const live = (s) => !s.inert && [...s.children].some((c) => !c.matches('[data-hc-bar]') && !c.inert && getComputedStyle(c).visibility === 'visible');
+    const shown = slides.filter(live);
     return {
       kinds: slides.map((s) => s.dataset.hcKind),
-      active: slides.findIndex((s) => !s.inert),
+      active: slides.findIndex((s) => s.hasAttribute('data-active')),
       shown: shown.length,
       counter: `${now} / ${total}`,
       // 화면에 보이는 글자(화면 읽기 전용 글자 빼고)
@@ -122,7 +124,7 @@ export async function checkCarousel(page, section, kinds, { touch = true } = {})
   assert.equal(s.visibleCounter, `1 / ${n}`);
 
   // 보이지 않는 장면의 링크 · 단추로는 포커스가 가지 않는다(inert)
-  const focusable = await page.locator(`${section} [data-hc-slide][inert] :is(a, button)`).evaluateAll((els) =>
+  const focusable = await page.locator(`${section} [data-hc-slide]:not([data-active]) :is(a, button):not([data-hc-bar] *)`).evaluateAll((els) =>
     els.filter((e) => {
       e.focus();
       return document.activeElement === e;

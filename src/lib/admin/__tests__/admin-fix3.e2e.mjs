@@ -87,7 +87,7 @@ export async function adminFix3Scenarios({ scenario, newPage, ref, base }) {
       await mock(op, ref, { admin: OWNER, tables: { result_entries: structuredClone(FAKE_RESULT_ENTRIES), result_settings: [] } });
       await op.goto(`${base}/admin/results/`);
       await op.locator('[data-results-csv]').waitFor();
-      assert.equal(await (await helpOf(op)).textContent(), `${HELP} 엑셀용 파일은 찾기와 관계없이 위 거르기 조건대로 내려받습니다.`);
+      assert.equal(await (await helpOf(op)).textContent(), `${HELP} 엑셀용 파일은 찾기와 관계없이 거르기 조건대로 내려받습니다.`);
     });
   }
 

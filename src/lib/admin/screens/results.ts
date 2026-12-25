@@ -65,8 +65,8 @@ const PAGE = 50;
 export const RESULTS_SCREEN_TEXT = {
   intro: '합격 한 건을 한 줄로 넣습니다. 우리 5개 센터 실적만 넣습니다(본사 실적 입력 금지). 숫자는 공개한 줄을 세어 자동으로 냅니다. 방문자 화면에는 가린 이름만 보입니다.',
   managerIntro: '센터 관리자가 넣은 줄은 숨긴 채 저장됩니다. 공개는 총괄 관리자가 합니다.',
-  missing: '합격 실적 표가 아직 서버에 없습니다(적용 전). 표가 만들어지면 이 화면에서 학생별 줄을 넣을 수 있습니다.',
-  unconfigured: '서버 설정이 없어 합격 실적을 읽을 수 없습니다.',
+  missing: '합격 실적을 저장하는 자리가 서버에 아직 없습니다(준비 중). 준비가 끝나면 이 화면에서 학생별 줄을 넣을 수 있습니다.',
+  unconfigured: '서버에 연결하는 설정이 빠져 있어 합격 실적을 읽을 수 없습니다.',
   loadError: '목록을 불러오지 못했습니다',
   loadErrorText: '잠시 후 다시 시도하세요.',
   // 빈 목록 두 가지(총괄 결정 D8 — dom.ts emptyText)
@@ -85,7 +85,7 @@ export const RESULTS_SCREEN_TEXT = {
   dupTail: '같은 학생이면 새로 넣지 말고 총괄 관리자에게 보일 센터 추가를 요청하세요. 다른 학생이면 같은 버튼을 한 번 더 누르면 그대로 저장합니다.',
   pasteHelp: `엑셀에서 아래 순서의 칸을 골라 복사한 뒤 붙여 넣으세요: ${PASTE_COLUMNS.join(' · ')}. 학년도를 모르는 옛 기록은 "2019 이전"처럼 적고, 연도가 없는 줄은 학년도 칸을 비웁니다(영재교육원 · 경시대회만). 표시 칸에는 우선선발이면 '우', 조기합격이면 '조'를 적습니다. 한 번에 ${PASTE_MAX}줄까지 넣습니다.`,
   pasteAtomic: '한 번에 저장합니다. 서버가 한 줄이라도 거절하면 아무 줄도 저장되지 않습니다.',
-  pasteStale: '붙여 넣은 글이 바뀌었습니다. 다시 [미리 보기]를 누르세요.',
+  pasteStale: '붙여 넣은 글이 바뀌었습니다. 다시 [미리보기]를 누르세요.',
   settingsIntro: '실적 페이지를 방문자에게 어떻게 보여 줄지 범위(통합 · 센터)마다 정합니다.',
   yearViewHelp: '끄면 합계는 역대 누적 한 가지만 보이고 기간 버튼이 없습니다(기본). 켜면 합계 위에 아래에서 고른 기간 버튼이 생깁니다.',
   currentYearHelp: '새 학년도 결과를 다 넣은 뒤 바꿉니다.',
@@ -196,11 +196,11 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       h(
         'div',
         { class: 'adm-toolbar adm-res-filters', 'data-list-filter': '' },
+        findBox(),
         sel('보이는 센터', 'center', [['', '전체'], ...listedCenters(ctx).map((c): [string, string] => [c.id, centerLabel(c)])], 'data-filter-center'),
         sel('구분', 'category', [['', '전체'], ...RESULT_CATEGORIES.map((c): [string, string] => [c, CATEGORY_INFO[c].label])], 'data-filter-category'),
         sel('공개 여부', 'visible', [['', '전체'], ['shown', '공개'], ['hidden', '숨김']], 'data-filter-visible'),
       ),
-      findBox(),
     );
   }
 
@@ -219,7 +219,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
         renderList();
       }, FIND_WAIT_MS);
     });
-    return h('div', { class: 'adm-filter adm-res-find' }, h('label', { for: id }, RESULT_FIND_TEXT.label), input, h('p', { class: 'adm-help', id: helpId }, isOwner ? `${RESULT_FIND_TEXT.help} ${RESULT_FIND_TEXT.helpCsv}` : RESULT_FIND_TEXT.help));
+    return h('div', { class: 'adm-filter adm-find adm-res-find' }, h('label', { for: id }, RESULT_FIND_TEXT.label), input, h('p', { class: 'adm-help', id: helpId }, isOwner ? `${RESULT_FIND_TEXT.help} ${RESULT_FIND_TEXT.helpCsv}` : RESULT_FIND_TEXT.help));
   }
 
   function filtered(): AdminEntry[] {
@@ -657,10 +657,10 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     }
     const area = h('textarea', { id: uid('paste'), class: 'adm-input adm-textarea', rows: 8, autocomplete: 'off', spellcheck: 'false', 'data-paste-input': '' });
     form.append(field('붙여 넣을 줄', 'req', area, h('p', { class: 'adm-help', 'data-paste-help': '' }, T.pasteHelp)));
-    const previewBtn = h('button', { type: 'button', class: 'adm-btn', 'data-action': 'preview' }, '미리 보기');
+    const previewBtn = h('button', { type: 'button', class: 'adm-btn', 'data-action': 'preview' }, '미리보기');
     const summary = h('p', { class: 'adm-count', role: 'status', 'data-paste-summary': '' });
     // 넓은 표는 가로 스크롤 상자 안에(키보드로도 옮길 수 있게 초점을 받는다)
-    const table = h('div', { class: 'adm-res-table', 'data-paste-preview': '', role: 'region', 'aria-label': '붙여 넣은 줄 미리 보기', tabindex: '0' });
+    const table = h('div', { class: 'adm-res-table', 'data-paste-preview': '', role: 'region', 'aria-label': '붙여 넣은 줄 미리보기', tabindex: '0' });
     const atomic = h('p', { class: 'adm-help', 'data-paste-atomic': '' }, T.pasteAtomic);
     const saveBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-action': 'save', disabled: true }, '숨긴 채 저장');
     form.append(h('div', { class: 'adm-form__actions' }, previewBtn), summary, table, atomic);
@@ -759,7 +759,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     return h(
       'table',
       { class: 'adm-res-grid' },
-      h('caption', { class: 'sr-only' }, '붙여 넣은 줄 미리 보기'),
+      h('caption', { class: 'sr-only' }, '붙여 넣은 줄 미리보기'),
       h('thead', {}, h('tr', {}, head.map((t) => h('th', { scope: 'col' }, t)))),
       h(
         'tbody',
@@ -812,7 +812,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       const r = await readResultSettings(ctx.supabase, scopeSel.value);
       if (ticket !== reading) return;
       if (!r.ok) {
-        inner.append(h('p', { class: 'adm-help', 'data-settings-preparing': r.reason }, `${RESULTS_PREPARING} ${r.reason === 'missing' ? '설정 표가 아직 서버에 없습니다(적용 전).' : '설정을 읽지 못했습니다.'}`));
+        inner.append(h('p', { class: 'adm-help', 'data-settings-preparing': r.reason }, `${RESULTS_PREPARING} ${r.reason === 'missing' ? '설정을 저장하는 자리가 서버에 아직 없습니다(준비 중).' : '설정을 읽지 못했습니다.'}`));
         return;
       }
       inner.append(settingsForm(r.data, () => (dirty = false)));

@@ -71,11 +71,18 @@ const current = (href: string) =>
     const menu = header.querySelector<HTMLElement>('[data-menu]');
     if (!toggle || !menu) continue;
 
-    // 열고 닫기 · 메뉴 안 링크를 누르면 닫기는 태그의 onclick 에 있다(이 스크립트가 오기 전에 눌러도 되게). 여기서는 Esc 만 더한다
-    header.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !menu.hidden) {
+    // 열고 닫기 · 메뉴 안 링크를 누르면 닫기는 태그의 onclick 에 있다(이 스크립트가 오기 전에 눌러도 되게). 여기서는 열린 동안의 자판만:
+    // Tab 은 메뉴 단추와 메뉴 안에서만 돌고(뒤 화면은 메뉴에 가려 초점이 숨는다), Esc 는 초점이 어디 있어도 닫는다(PR 382 채점 1)
+    document.addEventListener('keydown', (event) => {
+      if (menu.hidden || !toggle.offsetParent) return;
+      if (event.key === 'Escape') {
         toggle.click();
         toggle.focus();
+      } else if (event.key === 'Tab') {
+        const stops = [toggle, ...menu.querySelectorAll('a')];
+        const at = stops.indexOf(document.activeElement as HTMLAnchorElement);
+        event.preventDefault();
+        stops.at(at < 0 ? 0 : (at + (event.shiftKey ? -1 : 1)) % stops.length)?.focus();
       }
     });
   }

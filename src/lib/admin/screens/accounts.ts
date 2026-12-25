@@ -208,7 +208,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       }
       // 승인 대기가 있으면 맨 위 칸을 강조(1건 이상)
       pending.box.classList.toggle('adm-section--alert', waiting.length > 0);
-      pending.status.textContent = waiting.length ? `${waiting.length}건 — 역할과 센터를 골라 승인하세요` : '0건';
+      pending.status.textContent = waiting.length ? `${waiting.length}건 — 권한과 센터를 골라 승인하세요` : '0건';
       if (!waiting.length) pending.list.append(h('li', {}, emptyBox('승인 대기 없음', QUEUE_EMPTY_TEXT)));
       for (const r of waiting) pending.list.append(pendingCard(r));
       pre.status.textContent = `${preList.length}건`;
@@ -280,7 +280,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
     const card = h(
       'li',
       { class: 'adm-card', 'data-pending-card': r.email },
-      h('p', { class: 'adm-badges' }, h('span', { class: 'adm-badge' }, '승인 대기')),
+      h('p', { class: 'adm-badges' }, h('span', { class: 'adm-badge adm-badge--wait' }, '승인 대기')),
       h('p', { class: 'adm-card__title' }, r.name),
       h('p', { class: 'adm-card__meta' }, r.email),
       h('p', { class: 'adm-card__meta' }, `요청 ${formatDateTime(r.created_at)}`),
@@ -349,7 +349,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
     const edit = h(
       'details',
       { class: 'adm-pre-edit', 'data-pre-edit': '', open: preEdits.get(r.email)?.open === true },
-      h('summary', { class: 'adm-find-more__summary' }, '고치기(이름 · 역할 · 센터)'),
+      h('summary', { class: 'adm-find-more__summary' }, '고치기(이름 · 권한 · 센터)'),
       h('div', { class: 'adm-field' }, h('label', { for: nameId }, '이름(화면 표시용)', REQ()), nameInput),
       pair.fields,
       h('div', { class: 'adm-card__actions' }, saveEdit),

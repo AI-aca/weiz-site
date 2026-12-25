@@ -50,6 +50,7 @@ import { hiddenTextHits, stripHidden } from '../text-guard.ts';
 import { formatEventAt, h } from './dom.ts';
 import { CONSENT_LABEL } from '../posts.ts';
 import { maskRosterName } from './editor/roster-input.ts';
+import { knowable, nameKey, plainName } from './name-known.ts';
 
 /**
  * 동의 체크 없이 확인 요청 · 공개 · 반영하려 할 때 글(관리자 점검 1220 나-3): "확인 요청 전에 [본인·학부모 동의를 받았습니다]에 체크해 주세요."
@@ -207,7 +208,7 @@ export const NAME_TEXT = {
   no: '이름이 아닙니다',
   answered: (words: string) => `이름이 아니라고 답한 낱말: ${words}`,
   undo: '답 바꾸기',
-  loadFailed: '사람 이름 검사를 불러오지 못했습니다. 새로 고침 한 뒤 다시 누르세요.',
+  loadFailed: '사람 이름 검사를 불러오지 못했습니다. 화면을 새로 고침한 뒤 다시 누르세요.',
   loadFailedTitle: '사람 이름 검사를 불러오지 못했습니다',
   saveFailed: (e: string) => `"이름이 아닙니다" 답을 저장하지 못했습니다. 이 화면에서는 다시 묻지 않지만, 다시 열면 또 묻습니다. ${e}`,
 } as const;
@@ -890,6 +891,12 @@ export interface NotNameStore {
   /** 글 번호가 바뀌었을 때만 한 번 읽는다(못 읽으면 메모리 답만) */
   load(postId: number | string | null | undefined): Promise<void>;
   set(key: string, notName: boolean): void;
+  /** 이름으로 정해진 낱말: 이 글 어디에 어떤 꼴로 남아 있어도 막는다(./name-known.ts). "이름이 아닙니다"로 답하면 풀린다 */
+  confirm(words: readonly string[]): void;
+  /** 보관본 · 기록에서 읽은 맞춰 보기용 값(이름 글자가 아님) */
+  addKeys(keys: readonly string[]): void;
+  keys(): string[];
+  known(): { words: string[]; keys: string[] };
   /** 메모리 답을 그 글 기록에 쓴다(바뀐 것이 없으면 쓰지 않음). 실패하면 오류 글자 */
   save(postId: number | string | null | undefined): Promise<string | null>;
   dirty(): boolean;
@@ -903,8 +910,20 @@ export function readNotNames(score: unknown): string[] {
   return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string' && x.trim() !== '').slice(0, 200) : [];
 }
 
+/** 이름으로 정해진 낱말의 맞춰 보기용 값(이름 글자는 기록하지 않는다) */
+export function readNameKeys(score: unknown): string[] {
+  const list = obj(obj(score).name_check).name_keys;
+  return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string' && /^[0-9a-z]{1,12}$/.test(x)).slice(0, 400) : [];
+}
+
 export function notNameStore(supabase: SupabaseClient): NotNameStore {
   let list: string[] = [];
+  let words: string[] = [];
+  let keys: string[] = [];
+  const addKeys = (more: readonly string[]) => {
+    const no = new Set(list.map(nameKey));
+    keys = [...new Set([...keys, ...more])].filter((k) => !no.has(k)).slice(0, 400);
+  };
   let loadedFor: string | null = null;
   let changed = false;
   const readScore = async (id: number | string) => {
@@ -918,9 +937,34 @@ export function notNameStore(supabase: SupabaseClient): NotNameStore {
       if (postId === null || postId === undefined || loadedFor === String(postId)) return;
       loadedFor = String(postId);
       const { score } = await readScore(postId);
-      list = [...new Set([...list, ...readNotNames(score)])];
+      // 이 화면에서 이름으로 정한 낱말이 먼저다
+      list = [...new Set([...list, ...readNotNames(score).filter((w) => !words.includes(plainName(w)))])];
+      addKeys(readNameKeys(score));
+    },
+    keys: () => [...keys],
+    known: () => ({ words: [...words], keys: [...keys] }),
+    addKeys(more) {
+      const n = keys.length;
+      addKeys(more);
+      if (keys.length !== n) changed = true;
+    },
+    confirm(more) {
+      for (const w of more.map(plainName).filter(knowable)) {
+        if (words.includes(w)) continue;
+        words = [...words, w];
+        list = list.filter((x) => plainName(x) !== w);
+        addKeys([nameKey(w)]);
+        changed = true;
+      }
     },
     set(key, notName) {
+      if (notName) {
+        const w = plainName(key);
+        const k = nameKey(w);
+        if (words.includes(w) || keys.includes(k)) changed = true;
+        words = words.filter((x) => x !== w);
+        keys = keys.filter((x) => x !== k);
+      }
       if (list.includes(key) === notName) return;
       list = notName ? [...list, key] : list.filter((x) => x !== key);
       changed = true;
@@ -929,7 +973,7 @@ export function notNameStore(supabase: SupabaseClient): NotNameStore {
       if (!changed || postId === null || postId === undefined) return null;
       const { score, error: readError } = await readScore(postId);
       if (readError) return readError.message ?? '읽기 오류';
-      const next = { ...obj(score), name_check: { not_names: list } };
+      const next = { ...obj(score), name_check: { not_names: list, ...(keys.length ? { name_keys: keys } : {}) } };
       const { error } = await supabase.from('post_sources').upsert({ post_id: postId, score: next }, { onConflict: 'post_id' });
       if (error) return error.message ?? '저장 오류';
       changed = false;
@@ -953,7 +997,10 @@ export function nameUi(store: NotNameStore, o: { postId: () => number | string |
   };
   return {
     answered: () => store.list(),
-    onFix: (hit) => o.fix(hit),
+    onFix: (hit) => {
+      if (hit.match) store.confirm([hit.match]);
+      o.fix(hit);
+    },
     onNo: (key) => answer(key, true),
     onUndo: (key) => answer(key, false),
   };
@@ -968,7 +1015,7 @@ export async function nameHits(fields: CheckField[], store: NotNameStore | null,
   await store?.load(postId);
   try {
     const m = await load();
-    return m.personNameHits(fields, store?.list() ?? []);
+    return m.personNameHits(fields, store?.list() ?? [], store?.known());
   } catch {
     // 검사 모듈을 받지 못하면 막는다(이름이 그대로 나가지 않게) — 낱말 없는 한 줄(match '')
     return [{ kind: 'person_name', field: '', sentence: '', match: '', why: NAME_TEXT.loadFailed }];

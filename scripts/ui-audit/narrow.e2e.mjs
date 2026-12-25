@@ -179,9 +179,9 @@ async function withPhones(path, width) {
   return { page, context };
 }
 
-test('폭 180 · 200: 네 센터의 예약 화면 · 첫 화면이 긴 센터 전화에도 옆으로 넘치지 않고, 전화 한 줄이 센터 칸 폭 안에 있다', async () => {
+test('폭 180 · 200 · 320: 네 센터의 예약 화면 · 첫 화면이 긴 센터 전화에도 옆으로 넘치지 않고, 전화 한 줄이 센터 칸 폭 안에 있다', async () => {
   const found = [];
-  await pool(CENTERS.flatMap((c) => [`/reserve/?type=test&center=${c}`, `/${c}/`].flatMap((path) => [180, 200].map((width) => [c, path, width]))), async ([c, path, width]) => {
+  await pool(CENTERS.flatMap((c) => [`/reserve/?type=test&center=${c}`, `/${c}/`].flatMap((path) => [180, 200, 320].map((width) => [c, path, width]))), async ([c, path, width]) => {
     const { page, context } = await withPhones(path, width);
     const select = page.locator('[data-booking-form] select[name="center_id"]');
     await select.selectOption('');

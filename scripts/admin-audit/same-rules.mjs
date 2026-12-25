@@ -69,6 +69,12 @@ export const INTENDED = {
     'inquiry-status-saved': '예약함(상태 저장 알림 장면) — 위와 같은 화면',
     'inquiry-memo-server': '예약함(상세 창 메모 저장 서버 거절 장면, 2026-12-15) — 위와 같은 화면',
     'inquiry-status-server': '예약함(상세 창 상태 바꾸기 서버 거절 장면, PR #149 후속) — 위와 같은 화면',
+    'inquiry-create': '예약함(새 예약 직접 넣기 창을 연 장면) — 위와 같은 화면',
+    'inquiry-edit': '예약함(예약 고치기 창을 연 장면) — 위와 같은 화면',
+  },
+  /** 목록이 둘이라 차례(D4)를 한 줄로 볼 수 없는 화면 — 키: 화면, 값: 이유 */
+  twoLists: {
+    'review-edit-list': '확인 대기 — 공개 글 수정 요청 목록(건수 · 목록)이 맨 위, 그 아래 새 글 목록(거르기 · 건수 · 목록)',
   },
   /** 빈 목록 문구 두 꼴(D8)의 예외 — 글자: 이유(재작업 2 총괄 결정) */
   emptyText: {
@@ -380,8 +386,18 @@ export function checkSame(v) {
           if (!DECIDED.newName.test(t) && !DECIDED.newKeep.includes(t)) fails.push(`새로 만들기 단추 이름(D4): ${p.key}:${p.role ?? '-'}@${width} [${t}] — "새 ○○ 쓰기" · "새 ○○ 만들기" · "새 ○○ 넣기"`);
         }
         const ranks = seq.filter((t) => t !== 'mixed').map((t) => DECIDED.listRank[t]);
-        if (ranks.some((r, i) => i > 0 && r < ranks[i - 1])) fails.push(`목록 화면 차례(D4): ${p.key}:${p.role ?? '-'}@${width} ${it.v.seq}(머리말 → 단추 줄 → 거르기 줄 → 건수 → 목록)`);
+        if (!INTENDED.twoLists[p.key] && ranks.some((r, i) => i > 0 && r < ranks[i - 1])) fails.push(`목록 화면 차례(D4): ${p.key}:${p.role ?? '-'}@${width} ${it.v.seq}(머리말 → 단추 줄 → 거르기 줄 → 건수 → 목록)`);
       }
+    }
+    // D4 찾기 칸은 거르기 상자 안 맨 앞(예약함 · 글 목록 · 합격 실적 같게 — 관리자 화면 맞대 보기 1225)
+    for (const x of of('listOrder', (it) => it.v.findAt)) {
+      checks += 1;
+      if (x.it.v.findAt !== 'first') fails.push(`찾기 칸 자리(D4): ${x.p.key}:${x.p.role ?? '-'}@${width} ${x.it.v.findAt === 'outside' ? '거르기 상자 밖' : '거르기 상자 안 뒤쪽'} — 거르기 상자 안 맨 앞`);
+    }
+    // 기다리는 상태("확인 대기" · "승인 대기")는 어느 화면이나 같은 꼬리표 색
+    for (const x of of('badge', (it) => /대기$/.test(it.text))) {
+      checks += 1;
+      if (x.it.variant !== 'adm-badge--wait') fails.push(`대기 꼬리표: ${x.where} ${x.it.variant} — 다른 대기 상태처럼 adm-badge--wait`);
     }
     // D7 카드 안 고르는 칸 이름표는 입력 칸 이름표와 같은 글자
     look(fields.filter((x) => x.it.v.labelAt === 'above' && (x.it.v.labelIn === 'field' || x.it.v.labelIn === 'card')), ['labelFs', 'labelFw'], '입력 칸 · 카드 안 고르는 칸 이름표(D7)');

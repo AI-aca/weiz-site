@@ -172,7 +172,11 @@ export function adminInPage() {
     });
     // 새로 만들기 단추 이름(D4: "새 ○○ 쓰기" · "새 ○○ 만들기")
     const newTexts = rows.filter((e, i) => seq[i] === 'new' || seq[i] === 'mixed').flatMap((e) => [...e.querySelectorAll('.adm-btn--primary')].map((b) => text(b)));
-    if (seq.includes('list') && seq.some((x) => x === 'new' || x === 'filter' || x === 'mixed')) push('listOrder', 'page', bodyEl, { seq: seq.join(' '), newTexts });
+    // 찾기 칸: 거르기 상자 안 맨 앞인가(first) · 상자 안 다른 자리(later) · 상자 밖(outside)
+    const find = bodyEl ? [...bodyEl.querySelectorAll('input[type=search]')].find((e) => vis(e) && !e.closest('dialog, li, .adm-card')) : null;
+    const box = find?.closest('[data-list-filter]');
+    const findAt = !find ? null : !box ? 'outside' : box.firstElementChild?.contains(find) ? 'first' : 'later';
+    if (seq.includes('list') && (findAt || seq.some((x) => x === 'new' || x === 'filter' || x === 'mixed'))) push('listOrder', 'page', bodyEl, { seq: seq.join(' '), newTexts, findAt });
   }
 
   // 대화상자

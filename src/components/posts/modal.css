@@ -140,6 +140,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-block: 8px; /* Tab 으로 간 칸의 초점 테두리가 창 끝에 잘리지 않게(PR 382 채점 5) */
 }
 
 .pmodal__loading {

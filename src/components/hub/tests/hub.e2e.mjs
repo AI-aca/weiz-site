@@ -13,6 +13,7 @@ import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
 import { chromium, firefox, webkit } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { settleMotion } from '../../../../scripts/lib/settled.mjs';
@@ -1458,4 +1459,60 @@ test('합격 실적: 다른 사이트에 갔다가 뒤로 가기하면 뒤로 �
   } finally {
     await bf.close();
   }
+});
+
+/**
+ * 첫 장면 과목 카드 작은 줄의 대비: 글자 둘레 한 칸의 실제 픽셀(사진 + 덮개 + 그림자)로 잰다. 가장 나쁜 1% 값(공지 카드 find.e2e.mjs overContrast 와 같은 방법).
+ */
+async function subContrast(card) {
+  const page = card.page();
+  const take = async (css) => {
+    const style = await page.addStyleTag({ content: css });
+    const { data, info } = await sharp(await card.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    await style.evaluate((e) => e.remove());
+    return { data, W: info.width, H: info.height };
+  };
+  const glyph = await take('.ocard img,.ocard__name,.ocard__chip,.ocard__arrow{visibility:hidden!important}.ocard{background:#000!important}.ocard::after{background:none!important}.ocard__sub{text-shadow:none!important;color:#fff!important}');
+  const back = await take('.ocard__sub{color:transparent!important}');
+  const { box, color } = await card.evaluate((el) => {
+    const m = el.getBoundingClientRect();
+    const sub = el.querySelector('.ocard__sub');
+    const s = sub.getBoundingClientRect();
+    return { box: [s.left - m.left, s.top - m.top, s.right - m.left, s.bottom - m.top].map(Math.round), color: getComputedStyle(sub).color.match(/[\d.]+/g).map(Number) };
+  });
+  const [x0, y0, x1, y1] = box;
+  const { W, H } = glyph;
+  const ink = (x, y) => x >= x0 && x < x1 && y >= y0 && y < y1 && glyph.data[(y * W + x) * 3] > 110;
+  const lin = (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+  const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  const found = [];
+  for (let y = Math.max(0, y0); y < Math.min(H, y1); y += 1) {
+    for (let x = Math.max(0, x0); x < Math.min(W, x1); x += 1) {
+      if (ink(x, y) || ![-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) => ink(x + dx, y + dy)))) continue;
+      found.push((lum(color) + 0.05) / (lum(back.data.subarray((y * W + x) * 3, (y * W + x) * 3 + 3)) + 0.05));
+    }
+  }
+  assert.ok(found.length > 100, '작은 줄 글자를 찾지 못함(시험 고장)');
+  return found.sort((a, b) => a - b)[Math.floor(found.length / 100)];
+}
+
+test('첫 장면 과목 카드: 작은 줄이 사진 위에서 4.5 대 1 이상(글자 둘레 실제 픽셀, 그림자까지) — 360 · 1024 · 1280 · 1440', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  const low = [];
+  for (const width of [360, 1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${BASE}/`, { waitUntil: 'load' });
+    await page.evaluate(() => document.fonts.ready);
+    const cards = page.locator('.ocard');
+    assert.equal(await cards.count(), 2, '과목 카드 2장');
+    for (let i = 0; i < 2; i += 1) {
+      const card = cards.nth(i);
+      await card.locator('img').evaluate((img) => img.decode().catch(() => {}));
+      const v = await subContrast(card);
+      if (v < 4.5) low.push(`${width} ${(await card.locator('.ocard__name').textContent()).trim()} ${v.toFixed(2)}`);
+    }
+  }
+  assert.deepEqual(low, []);
+  await context.close();
 });

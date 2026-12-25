@@ -36,7 +36,7 @@ export function canDeleteInquiry(
 export const INQUIRY_DELETE_TEXT = {
   // 지우는 말은 글 · 설명회 [지우기]와 같은 낱말 — 숨기기와 구별하려 "완전히"를 붙인다(화면 통일 점검 1219 E-2)
   button: '완전히 지우기',
-  help: '완전히 지우면 되돌릴 수 없습니다. 삭제 요청을 받았을 때 씁니다.',
+  help: '완전히 지우면 되돌릴 수 없습니다. 지워 달라는 요청을 받았을 때 씁니다.',
   /** 확인 창: 예약자 이름 · 접수 일시 · "되돌릴 수 없습니다"(실수 방지 — 완전 삭제만 확인 창) */
   confirm: (name: string, received: string) => `${name} 님의 예약(접수 ${received})을 완전히 지울까요?\n되돌릴 수 없습니다.`,
   done: (name: string) => `${name} 님의 예약을 완전히 지웠습니다.`,

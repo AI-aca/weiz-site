@@ -51,7 +51,7 @@ export const TARGET_OPTIONS: readonly LogOption[] = [
   { value: 'ai_limits', label: 'AI 사용 상한' },
   { value: 'ai_runs', label: 'AI 실행 기록' },
   { value: 'whub_ingest_logs', label: 'W-HUB 수신' },
-  { value: 'site', label: '사이트 빌드' },
+  { value: 'site', label: '사이트 다시 만들기' },
 ];
 
 export const ROLE_LABEL: Readonly<Record<string, string>> = {
@@ -421,7 +421,7 @@ export function detailLines(row: Pick<LogRow, 'action' | 'target_type' | 'target
 /** 목록을 못 읽었을 때 글. 표 없음(묶음 AL 적용 전) · 권한 없음(총괄 관리자 아님 · 비활성)은 따로. 그 밖은 null(공통 오류 글) */
 export function logsErrorText(error: { code?: string; message?: string; status?: number } | null | undefined): string | null {
   if (!error) return null;
-  if (error.code === 'PGRST205' || error.code === '42P01') return '활동 로그 표가 아직 서버에 없습니다(적용 전).';
+  if (error.code === 'PGRST205' || error.code === '42P01') return '활동 로그를 남기는 자리가 서버에 아직 없습니다(준비 중).';
   if (error.code === '42501' || error.status === 403) return '총괄 관리자만 볼 수 있는 화면입니다.';
   return null;
 }
