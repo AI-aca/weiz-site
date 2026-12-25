@@ -11,8 +11,9 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import sharp from 'sharp';
 import { MANAGER, checkScreen, mock, supabaseOrigin } from './mock.mjs';
-import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
+import { confirmMask, fakeFaces, waitMask } from './photo-mask.e2e.mjs';
 import { docxWithPics, fakeBytes, hwpxWithPics, pdfWithPics } from './doc-image-fixtures.ts';
+import { confirmPdf } from './pdf-pick-steps.mjs';
 import { handle as extractHandle } from '../../../../supabase/functions/ai-extract/handler.ts';
 
 const NOW = new Date('2026-12-17T03:00:00Z');
@@ -89,8 +90,10 @@ async function toWrite(page, site, file) {
 /** ② 에서 그 종류를 골라 ③ 까지(노란 칸 · 빠진 칸은 모두 확인 · 나중에) */
 async function pickKind(page, kind) {
   await page.locator('[data-mf-read]').click();
-  await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
+  await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
   if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+  // 올린 사진이 있으면 보내기 전에 고르는 화면이 뜬다(PR 391 문-2)
+  if (await page.locator('[data-mf-chosen="image"]').count()) await confirmPdf(page);
   await page.locator('[data-mf-stage="kind"]').waitFor();
   if (!(await page.locator(`[data-mf-kind="${kind}"]`).isVisible())) await page.locator('[data-mf-other] summary').click();
   await page.locator(`[data-mf-kind="${kind}"]`).click();
@@ -237,12 +240,13 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
       assert.equal(await line.getAttribute('data-mf-doc-pics'), '2');
       assert.ok(await page.evaluate(() => performance.getEntriesByType('resource').some((e) => e.name.includes('/admin/vendor/pdfjs/6.5.438/pdf.worker.min.mjs'))), '같이 둔 pdf.js 일꾼을 받지 않음');
       assert.deepEqual(outside, [], '바깥 요청');
-      assert.match(await line.textContent(), /^PDF 속 그림 2장을 꺼냈습니다\. PDF 는 그대로 AI 가 읽고, .* 뺀 것: 아주 작은 그림\(기호 · 선\) 1장\.$/);
+      assert.match(await line.textContent(), /^PDF 속 그림 2장을 꺼냈습니다\. 꺼낸 그림은 .* 뺀 것: 아주 작은 그림\(기호 · 선\) 1장\.$/);
       await shot(page, `pdf-pics-chosen-${width}.png`);
       await checkScreen(page, `PDF 그림 꺼냄 ${width}`, width);
       await page.locator('[data-mf-read]').click();
-      await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
+      await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
       if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+      await confirmPdf(page, { sent: () => fnCalls(log).length });
       await page.locator('[data-mf-stage="kind"]').waitFor();
       const sent = fnCalls(log);
       assert.equal(sent.length, 1);
@@ -338,7 +342,9 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
     assert.equal(await page.locator('[data-mf-chosen]').count(), 1);
     assert.match(await page.locator('[data-mf-replaced]').textContent(), /^앞에 고른 자료\(\[가짜\] 캡처 1\.png\)는 뺐습니다\. 지금은 파일을 하나씩만 읽습니다/);
     await shot(page, 'shot-input-360.png');
+    await fakeFaces(page);
     await page.locator('[data-mf-read]').click();
+    await confirmPdf(page, { sent: () => fnCalls(log).length });
     await page.locator('[data-mf-stage="kind"]').waitFor();
     await page.locator('[data-mf-other] summary').click();
     await page.locator('[data-mf-kind="general_notice"]').click();
@@ -451,12 +457,14 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
   await scenario('자료로 만들기 360px 사진 자료를 AI 가 수업 살펴보기(관문)로 봄: ② 관문 상자에 "넣은 사진 · 문서 속 그림 1장이 사진 후보로 넘어갑니다"', async () => {
     const page = await newPage(360);
     await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn('class_look') } });
+    await fakeFaces(page);
     await page.goto(`${site}/admin/make-from/`);
     await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 수업 사진.png', mimeType: 'image/png', buffer: await pic('#e0e0e0', 'png') });
     await page.locator('[data-mf-chosen="image"]').waitFor();
     await page.locator('[data-mf-read]').click();
-    await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
+    await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
     if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+    await confirmPdf(page);
     await page.locator('[data-mf-stage="kind"]').waitFor();
     const gate = page.locator('[data-mf-gate="class_look"]');
     await gate.waitFor();

@@ -30,9 +30,9 @@ test('넣는 곳: 공지 · 틀 없음은 칸 · 본문, 수업 살펴보기 · 
   for (const t of ['class_look', 'study_note', 'center_misc']) assert.equal(textPicTarget(t), 'memo');
   assert.equal(textPicTarget('admission_info'), 'reference');
   assert.equal(textPicTarget('newsletter'), 'nl');
-  assert.match(TEXT_PIC_READ.help(TEXT_PIC_WHERE.body), /이 화면에서 그림의 글자를 읽어 비어 있는 칸과 본문 끝에 넣습니다\. 사람 얼굴이 찾아진 그림은 보내지 않습니다/);
+  assert.match(TEXT_PIC_READ.help(TEXT_PIC_WHERE.body), /이 화면에서 그림의 글자를 읽어 비어 있는 칸과 본문 끝에 넣습니다\. 보내기 전에 그림을 보여 드리고, 넣기로 고른 그림만 보냅니다/);
   // 관리 화면 말투(합쇼체) — 해요체 끝맺음 없음
-  for (const s of [TEXT_PIC_READ.help('x'), TEXT_PIC_READ.done(2, 'x'), TEXT_PIC_READ.none, TEXT_PIC_READ.empty, TEXT_PIC_READ.faces(1), TEXT_PIC_READ.oneOnly(1), TEXT_PIC_READ.undoAsk, TEXT_PIC_READ.undone, TEXT_PIC_READ.partial, TEXT_PIC_READ.cut(1000)])
+  for (const s of [TEXT_PIC_READ.help('x'), TEXT_PIC_READ.done(2, 'x'), TEXT_PIC_READ.none, TEXT_PIC_READ.empty, TEXT_PIC_READ.left(1), TEXT_PIC_READ.oneOnly(1), TEXT_PIC_READ.undoAsk, TEXT_PIC_READ.undone, TEXT_PIC_READ.partial, TEXT_PIC_READ.cut(1000)])
     assert.doesNotMatch(s, /(해요|어요|아요|에요|예요|죠)[.?!]?$/, s);
   // 서버가 닫혔을 때 쓰는 지금 안내는 그대로
   assert.match(TEXT_PIC_TEXT.ai, /\[자료로 만들기\]에서 이 그림을 올리면/);

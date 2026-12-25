@@ -204,6 +204,10 @@ import { stepNavList, type NavStep } from '../step-nav';
 import { MF_FAIL, MF_TEXT, flowSteps, makeFromHref, pickFile, type MfImageKind } from '../make-from-read';
 import { TEXT_PIC_DOC, TEXT_PIC_READ, TEXT_PIC_WHERE, textPicFill, textPicTarget } from '../text-pic-read';
 import { readPdf, readTextPics, type TextPicRead } from './text-pic-call';
+import type { PdfLook } from '../pdf-pages';
+import { pdfPickBox } from '../pdf-pick';
+import type { PictureLook } from '../picture-look';
+import type { PdfPick } from '../pdf-send';
 import { DIRECT_TEXT } from '../make-from-direct';
 import { restoreDeep, restoreWord, type HiddenText } from '../name-undo';
 import { maskRosterName } from '../editor/roster-input';
@@ -511,6 +515,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   let enrolledHint: '' | 'memo' | 'source' = handoff?.enrolledHint ? 'source' : '';
   /** 자료 · 메모의 신청 마감(화면 메모리에만). 비운 까닭과 되묻기를 칸 아래에 보인다 */
   let deadline = handoff?.deadline ?? null;
+  /** [채우기 되돌리기]로 돌아갈 마감 물음 */
+  let deadlineBefore = deadline;
   if (row && row.template === 'event_notice') {
     root.append(h('p', { class: 'adm-count', role: 'status' }, '일정을 불러오는 중…'));
     const ev = await loadEvent(ctx.supabase, row.event_id);
@@ -2187,6 +2193,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       // 잠긴 동안은 대상 학년 · 재원생 대상을 건드리지 않는다(막음 #2) — 대상 글은 학년째 덧붙이는 말 칸에
       const dl = readDeadline(fill.memo, base, ev.date?.value || state.event.at.slice(0, 10));
       const p = planEventFill(state.event, ev, base, { targetLocked: targetLocked(), title: state.title, deadline: dl });
+      if (p.filled) deadlineBefore = deadline;
       if (dl) deadline = dl.problem ? dl : null;
       state.event = p.next;
       // 제목도 메모의 행사 이름으로(빈 제목만 — 줄에서 떼어 냈으면 노란 칸, 못 찾으면 제목 칸에 무엇을 넣을지 알림)
@@ -2219,6 +2226,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     state.templateData = fill.undo.templateData;
     state.event = { ...fill.undo.event };
     state.title = fill.undo.title;
+    deadline = deadlineBefore;
     fill.undo = null;
     fill.okAll = null;
     fill.marks = new Map();
@@ -2918,7 +2926,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
                       apply.el.focus({ preventScroll: true });
                     },
                   },
-                  DEADLINE_TEXT.use(day, kstDate(), dl.offers.length > 1),
+                  DEADLINE_TEXT.use(day, kstDate(), dl.problem === 'conflict'),
                 ),
               ),
             )
@@ -4111,7 +4119,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     root.querySelectorAll<HTMLButtonElement>('[data-look-use], [data-look-skipall]').forEach((b) => (b.disabled = true));
     showNoWait();
-    const result = await callLook(ctx.supabase, request);
+    const result = await callLook(ctx.supabase, request, state.checks);
     ai.busy = false;
     // 기다리지 않고 직접 쓰는 중이면 그 화면의 잠금(저장 중 등)을 건드리지 않는다
     if (step === 'make') setBusy(false);
@@ -4558,14 +4566,33 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     state.templateData = s.templateData;
   }
 
-  async function readPics(): Promise<void> {
+  /** 보내기 전에 멈춘 그림(그림마다 고르기) · 그림을 준비하는 동안의 한 줄 */
+  let picAsk: PictureLook | null = null;
+  async function readPics(asked?: { look: PictureLook; pick: PdfPick }): Promise<void> {
     if (picRead.busy || !textPics.length) return;
+    picAsk = null;
     picRead.busy = true;
+    picRead.from = 'pic';
     picRead.error = '';
     picRead.note = '';
     drawTextPics();
-    const r = await readTextPics(ctx, textPics, { centerId: state.center_id, postId: row?.id ?? null, template: state.template });
+    const r = await readTextPics(ctx, textPics, {
+      centerId: state.center_id,
+      postId: row?.id ?? null,
+      template: state.template,
+      asked,
+      wait: (text) => {
+        const b = textPicSlot?.querySelector('[data-text-pics-read]');
+        if (b) b.textContent = text;
+      },
+      stopped: () => !root.isConnected,
+    });
     picRead.busy = false;
+    if (r.kind === 'ask') {
+      picAsk = r.look;
+      drawTextPics();
+      return textPicSlot?.querySelector<HTMLElement>('#pdf-face-h')?.focus();
+    }
     picRead.from = 'pic';
     if (r.kind === 'closed' || r.kind === 'off') {
       picRead.closed = r.kind === 'closed';
@@ -4574,11 +4601,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       textPicSlot?.querySelector<HTMLElement>('[data-text-pics]')?.focus();
       return;
     }
-    if (r.kind === 'none') picRead.error = [TEXT_PIC_READ.none, r.skipped ? TEXT_PIC_READ.faces(r.skipped) : ''].filter(Boolean).join(' ');
+    if (r.kind === 'none') picRead.error = [TEXT_PIC_READ.none, r.skipped ? TEXT_PIC_READ.left(r.skipped) : ''].filter(Boolean).join(' ');
     else if (r.kind === 'failed') picRead.error = r.message || MF_FAIL.error;
     else {
       const where = TEXT_PIC_WHERE[picTarget()];
-      const extra = [r.skipped ? TEXT_PIC_READ.faces(r.skipped) : '', r.unread ? TEXT_PIC_READ.oneOnly(r.unread) : ''];
+      const extra = [r.skipped ? TEXT_PIC_READ.left(r.skipped) : '', r.unread ? TEXT_PIC_READ.oneOnly(r.unread) : ''];
       if (applyRead(r, TEXT_PIC_READ.done(r.sent, where), TEXT_PIC_READ.empty, extra)) {
         // 읽은 그림은 상자에서 내린다(올리지 않은 그대로 — 화면 메모리에서도 지움)
         textPics.length = 0;
@@ -4625,6 +4652,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   /** [문서 올리기(PDF)]: 수업 살펴보기 · 학습노트 · 센터 이모저모 새 글 · 임시저장 글(AI 가 켜져 있을 때) */
   const docReadOn = (): boolean => isLook() && !aiOff && !afterRequest;
+  /** 그림이 든 쪽이 있어 보내기 전에 멈춘 PDF(쪽마다 고르기) · 쪽을 그리는 동안의 진행 한 줄 */
+  let docAsk: { file: File; look: PdfLook } | null = null;
+  let docWait = '';
   function docReadBox(): HTMLElement {
     const t = TEXT_PIC_DOC;
     const where = TEXT_PIC_WHERE[picTarget()];
@@ -4645,13 +4675,19 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       { class: 'adm-field', 'data-doc-read-box': '' },
       h('p', { class: 'adm-help', 'data-doc-read-help': '' }, picRead.closed ? t.closed(where) : t.help(where)),
       h('p', { class: 'adm-form__actions' }, btn, input),
+      mine && picRead.busy ? h('p', { class: 'adm-help', role: 'status', 'data-doc-read-wait': '' }, docWait) : null,
+      docAsk && !picRead.busy ? docAskBox(docAsk) : null,
       mine && picRead.error ? h('p', { class: 'adm-lock-note', role: 'alert', tabindex: -1, 'data-doc-read-error': '' }, picRead.error) : null,
       mine ? readDoneBox() : null,
     );
   }
 
-  async function readDoc(f: File): Promise<void> {
+  const docAskBox = (a: NonNullable<typeof docAsk>): HTMLElement => pdfPickBox(a.look, a.file.name, false, (v) => void readDoc(a.file, v));
+
+  async function readDoc(f: File, answer?: PdfPick): Promise<void> {
     if (picRead.busy) return;
+    docAsk = null;
+    docWait = '';
     picRead.from = 'doc';
     picRead.error = '';
     picRead.note = '';
@@ -4664,10 +4700,26 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     docRedraw();
     // PDF 속 그림 → 사진 후보(가리기를 거쳐야 올라감) · 글자 → 같은 ai-extract 한 번. 그림 꺼내기가 실패해도 글자 읽기는 한다
     const [r, pics] = await Promise.all([
-      readPdf(ctx, f, { centerId: state.center_id, postId: row?.id ?? null, template: state.template }),
+      readPdf(ctx, f, {
+        centerId: state.center_id,
+        postId: row?.id ?? null,
+        template: state.template,
+        answer,
+        wait: (text) => {
+          docWait = text;
+          const p = root.querySelector('[data-doc-read-wait]');
+          if (p) p.textContent = text;
+        },
+        stopped: () => !root.isConnected,
+      }),
       f.arrayBuffer().then(async (b) => (await import('../pdf-images')).extractPdfImages(new Uint8Array(b))).catch(() => null),
     ]);
     picRead.busy = false;
+    if (r.kind === 'ask') {
+      // 사진 후보도 답한 뒤에 넣는다(두 번 들어가지 않게)
+      docAsk = { file: f, look: r.look };
+      return docRedraw('#pdf-face-h');
+    }
     // 그림 갈래(글자 · 사진)는 서버에 보내지 않았으니 모름(null) — 고르면 가리기 창이 묻는다
     const got = (pics?.images ?? []).slice(0, Math.max(0, DOC_IMAGE_LIMITS.count - docPics.length));
     if (got.length) {
@@ -4680,7 +4732,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       picRead.error = [TEXT_PIC_DOC.closed(TEXT_PIC_WHERE[picTarget()]), picLine].filter(Boolean).join(' ');
     } else if (r.kind === 'failed') picRead.error = [r.message || MF_FAIL.error, picLine].filter(Boolean).join(' ');
     else if (r.kind === 'none') picRead.error = TEXT_PIC_DOC.empty;
-    else if (applyRead(r, TEXT_PIC_DOC.done(TEXT_PIC_WHERE[picTarget()]), TEXT_PIC_DOC.empty, [picLine])) {
+    else if (applyRead(r, TEXT_PIC_DOC.done(TEXT_PIC_WHERE[picTarget()]), TEXT_PIC_DOC.empty, [r.note ?? '', picLine])) {
       changed();
       draw();
       root.querySelector<HTMLElement>('[data-text-pics-done]')?.focus();
@@ -4763,7 +4815,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             ),
             button: h(
               'button',
-              { type: 'button', class: 'adm-btn adm-btn--primary', 'data-text-pics-read': '', disabled: picRead.busy, 'aria-busy': picRead.busy ? 'true' : 'false', onclick: () => void readPics() },
+              { type: 'button', class: picAsk ? 'adm-btn' : 'adm-btn adm-btn--primary', 'data-text-pics-read': '', disabled: picRead.busy, 'aria-busy': picRead.busy ? 'true' : 'false', onclick: () => void readPics() },
               picRead.busy ? TEXT_PIC_READ.reading : TEXT_PIC_READ.read,
             ),
           };
@@ -4772,13 +4824,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       href: makeFromHref(typeOf(), isMisc(state.template) ? 'center_misc' : (state.template ?? '')),
       onClear: () => {
         textPics.length = 0;
+        picAsk = null;
         picRead.error = '';
         drawTextPics();
       },
       reader,
     });
     box.tabIndex = -1;
-    textPicSlot.replaceChildren(...(done ? [done] : []), box);
+    const ask = reader && !picRead.busy ? picAsk : null;
+    const pick = ask ? pdfPickBox(ask, '', false, (v) => void readPics({ look: ask, pick: v }), ask.items.map((x) => x.name)) : null;
+    textPicSlot.replaceChildren(...(done ? [done] : []), box, ...(pick ? [pick] : []));
   }
 
   /** 사진 후보 상자를 다시 그린다(후보가 없으면 자리만 남긴다 — 되돌아오는 후보를 그 자리에) */

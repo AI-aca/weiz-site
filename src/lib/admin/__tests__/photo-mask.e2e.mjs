@@ -1079,6 +1079,8 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       const kind = tpl;
       // 그 자리에서 읽기(text-pic.e2e.mjs) — 이 시험의 가짜 응답에는 자료 읽기 서버가 없다(404): 지금 안내([자료로 만들기] 고리) 그대로
       await page.locator('[data-text-pics-read]').click();
+      await page.locator('[data-pdf-all="keep"]').click();
+      await page.locator('[data-pdf-pick-send]').click();
       await page.locator('[data-text-pics-link]').waitFor();
       assert.equal(await page.locator('[data-text-pics-link]').getAttribute('href'), `/admin/make-from/?from=${tpl === 'admission_info' ? 'admission' : 'notice'}&kind=${kind}`);
       await box.scrollIntoViewIfNeeded();

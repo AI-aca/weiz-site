@@ -208,7 +208,7 @@ test('개강반으로 읽어 빈 칸 알림이 먼저 보여도 [임시저장]�
   assert.deepEqual(run.blocked, []);
 });
 
-test('F14 포스터가 얼굴인지 애매하면 물음 → 도구가 [사람이 없습니다] → 포스터도 읽어 설명회 · 행사 쪽으로, 날짜 · 시간 · 장소 · 대상 · 정원이 칸에(총괄 결정 12-23)', async () => {
+test('F14 그림은 보내기 전에 고르는 화면 → 도구가 모두 [넣기] → 포스터도 읽어 설명회 · 행사 쪽으로, 날짜 · 시간 · 장소 · 대상 · 정원이 칸에(총괄 결정 12-23)', async () => {
   // 가짜 응답은 보낸 그림 수로 고른다: 포스터까지 2장이면 포스터 글자(행사), 오시는 길 1장뿐이면 12-23 실제 판처럼(개강반 · 칸 비움)
   const sent = [];
   const e = { value: '', quote: '' };
@@ -252,8 +252,8 @@ test('F14 포스터가 얼굴인지 애매하면 물음 → 도구가 [사람이
   };
   const run = await trial(['--only', 'b'], { name: 'face-ask', browser: faceCtx, fixtures: { f14: { ...fixtures.f14, fake: answer } } });
   const [b] = run.flows;
-  assert.deepEqual(b.faces, ['[시험] F14-poster-docx 그림 1.png'], `물음에 답하지 않음: ${b.steps.map((s) => s.what).join(' / ')}`);
-  assert.ok(b.steps.some((s) => /^① 얼굴인지 애매한 그림 1장\(\[시험\] F14-poster-docx 그림 1\.png\) → 모두 \[사람이 없습니다 — 글자를 읽습니다\]$/.test(s.what)));
+  assert.deepEqual(b.faces, ['[시험] F14-poster-docx 그림 1.png', '[시험] F14-poster-docx 그림 2.png'], `그림을 고르지 않음: ${b.steps.map((s) => s.what).join(' / ')}`);
+  assert.ok(b.steps.some((s) => /^① 보내기 전 그림 고르기 2장\(.*F14-poster-docx 그림 1\.png.*\) → 모두 \[넣기\]$/.test(s.what)));
   assert.deepEqual(sent, [2], '포스터 · 오시는 길 두 그림을 한 번에 읽음');
   assert.ok(b.steps.some((s) => /틀 event_notice\)$/.test(s.what)), b.steps.map((s) => s.what).join(' / '));
   for (const v of ['2027', '14:00', '16:00', '센터 3층 강의실', '초5 ~ 중1', '12']) assert.ok(b.fields.includes(v), `칸에 ${v} 없음: ${b.fields}`);
@@ -263,7 +263,7 @@ test('F14 포스터가 얼굴인지 애매하면 물음 → 도구가 [사람이
   assert.equal(run.calls, 1);
 });
 
-test('얼굴 확인 프로그램이 열리지 않으면: 알림을 알아보고 까닭을 적은 뒤 바로 멈춘다 — AI 를 부르지 않고 [그림 빼고 읽기]도 누르지 않음(PR 348 채점 7)', { timeout: 120_000 }, async () => {
+test('얼굴 확인 프로그램이 열리지 않으면: 고르는 화면의 까닭을 적고 바로 멈춘다 — 사람 대신 고르지 않고 AI 를 부르지 않음(PR 348 채점 7)', { timeout: 120_000 }, async () => {
   const noFace = {
     newContext: async (opts) => {
       const c = await browser.newContext(opts);
@@ -276,7 +276,7 @@ test('얼굴 확인 프로그램이 열리지 않으면: 알림을 알아보고 
   assert.ok(run, '알림을 알아보지 못하고 계속 기다림');
   const [b] = run.flows;
   assert.equal(b.outcome, '얼굴 확인 프로그램이 열리지 않음(보내지 않음)', `${b.outcome} ${b.error} ${b.shown}`);
-  assert.match(b.shown, /얼굴 확인 프로그램이 열리지 않았습니다.*2장은 보내지 않았습니다/s);
+  assert.match(b.shown, /그림이 2장입니다\. 아직 보내지 않았습니다.*얼굴 찾기를 쓸 수 없어/s);
   assert.equal(run.calls, 0);
   assert.deepEqual(aiReqs(b), []);
   assert.ok(b.steps.some((s) => s.what === '① 읽기 → 얼굴 확인 프로그램이 열리지 않음(보내지 않음)' && s.shot), b.steps.map((s) => s.what).join(' / '));

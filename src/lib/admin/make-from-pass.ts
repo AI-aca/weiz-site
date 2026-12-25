@@ -25,15 +25,23 @@ export const PASS_MEMO_MAX = AI_INPUT_LIMITS.memo;
 
 const n = (v: number) => v.toLocaleString('en-US');
 
+/** 넘긴 글의 바탕: src 자료의 글자 · ai AI 가 읽고 정리한 글 · both 둘 다(정리한 글이 앞) · '' 없음 */
+export type PassFrom = '' | 'src' | 'ai' | 'both';
+
 export const PASS_TEXT = {
   /** 관문 상자: 넘어가는 것 */
+  gatePassAi: 'AI 가 자료를 읽고 정리한 글은 그 화면의 [AI 에게 전할 말]로, 넣은 사진 · 문서 속 그림은 사진 후보로 넘어갑니다. 사진은 고른 장마다 얼굴 가리기를 거쳐 올라갑니다.',
+  gatePassBoth: 'AI 가 자료를 읽고 정리한 글과 자료의 글자는 그 화면의 [AI 에게 전할 말]로, 넣은 사진 · 문서 속 그림은 사진 후보로 넘어갑니다. 사진은 고른 장마다 얼굴 가리기를 거쳐 올라갑니다.',
   gatePass: '자료의 글자는 그 화면의 [AI 에게 전할 말]로, 넣은 사진 · 문서 속 그림은 사진 후보로 넘어갑니다. 사진은 고른 장마다 얼굴 가리기를 거쳐 올라갑니다.',
-  /** PDF 는 이 기기에서 글자를 뽑지 못한다(① 읽기 전 넘기기) */
-  gatePdf: 'PDF 는 이 기기에서 글자를 뽑지 못해 넘어가지 않습니다. 먼저 [자료 읽기]로 읽게 하려면 위 종류를 "모름"으로 두세요.',
   /** 넘겨받은 글 만들기 화면 맨 위 */
-  note: (pics: number) => `자료로 만들기에서 가져온 글자를 [AI 에게 전할 말]에 넣었습니다.${pics ? ` 사진 후보 ${pics}장은 사진 칸 위에서 고르면 장마다 얼굴 가리기를 거쳐 올라갑니다.` : ''}`,
+  note: (pics: number, text: boolean | PassFrom = true) => `${text === 'ai' ? 'AI 가 자료를 읽고 정리한 글을 [AI 에게 전할 말]에 넣었습니다. 자료에 적힌 그대로가 아니니 맞는지 확인해 주세요.' : text === 'both' ? 'AI 가 자료를 읽고 정리한 글(앞)과 자료의 글자(뒤)를 [AI 에게 전할 말]에 넣었습니다. 정리한 글은 자료에 적힌 그대로가 아니니 맞는지 확인해 주세요.' : text ? '자료로 만들기에서 가져온 글자를 [AI 에게 전할 말]에 넣었습니다.' : '자료에서 가져온 글자는 없습니다. 어떤 내용인지 [AI 에게 전할 말]에 적어 주세요.'}${pics ? ` 사진 후보 ${pics}장은 사진 칸 위에서 고르면 장마다 얼굴 가리기를 거쳐 올라갑니다.` : ''}`,
   noteAdmission: '자료로 만들기에서 읽은 분류 · 어떤 내용 · 일정 · 요점을 칸에 넣고, 자료 글은 [참고할 글]에 넣었습니다. 맞는지 확인해 주세요.',
-  memoCut: (chars: number, max: number) => `자료 글 ${n(chars)}자 가운데 앞 ${n(max)}자만 넣었습니다(이 칸은 ${n(max)}자까지). 필요한 부분만 남겨 고쳐 주세요.`,
+  noteAdmissionAi: (both: boolean) => `자료로 만들기에서 읽은 분류 · 어떤 내용 · 일정 · 요점을 칸에 넣고, [참고할 글]에는 AI 가 자료를 읽고 정리한 글${both ? '(앞)과 자료의 글자(뒤)를' : '을'} 넣었습니다. 정리한 글은 자료에 적힌 그대로가 아니니 맞는지 확인해 주세요.`,
+  noteAdmissionNone: '자료로 만들기에서 읽은 분류 · 어떤 내용 · 일정 · 요점을 칸에 넣었습니다. [참고할 글]에 넣을 글은 찾지 못했습니다. 맞는지 확인해 주세요.',
+  /** 검사에 걸려 AI 문장을 뺐다 · AI 가 읽은 PDF 에서 넣을 글이 나오지 않았다 */
+  aiPartial: 'AI 가 정리한 문장은 검사에 걸려 넣지 않고 표 · 날짜만 넣었습니다.',
+  aiEmpty: 'AI 가 PDF 에서 넣을 글을 찾지 못했습니다. PDF 의 내용은 직접 적어 주세요.',
+  memoCut: (chars: number, max: number) => `가져온 글 ${n(chars)}자 가운데 앞 ${n(max)}자만 넣었습니다(이 칸은 ${n(max)}자까지). 필요한 부분만 남겨 고쳐 주세요.`,
   /** 수업 살펴보기 필수 한 줄을 자료에서 채웠을 때 · 못 채웠을 때, 학습노트 필수 한 줄(AI 가 채우지 않음) */
   lessonFilled: '"어떤 수업이었나요?" 칸은 자료에서 채웠습니다. 맞는지 확인해 주세요.',
   lessonAsk: '"어떤 수업이었나요?" 한 줄은 AI 가 채우지 않습니다. [다음]을 누르기 전에 직접 넣어 주세요.',
@@ -50,7 +58,7 @@ const MASKED_RE = /\[(?:전화번호|이메일|주민번호|이름)\]/;
  * 첫 줄이 수업 이름 꼴일 때만 쓴다(lessonNameLike — PR #321 재채점 D2: "안녕하세요, 이번 주 수업 사진 보내 드립니다."가 방문자 상자까지 갔다).
  */
 export function lessonFrom(src: string): string {
-  const first = src.split('\n').map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)]|#{1,6})\s+/, '').trim()).find(Boolean) ?? '';
+  const first = src.split('\n').filter((l) => !/^\s*== .+ ==\s*$/.test(l)).map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)]|#{1,6})\s+/, '').trim()).find(Boolean) ?? '';
   const t = first.replace(/\s+/g, ' ').trim();
   return t && [...t].length <= FACT_LINE_MAX && !MASKED_RE.test(t) && lessonNameLike(t) ? t : '';
 }
@@ -108,9 +116,21 @@ export function passSource(x: MfExtracted | null, sent: string, passed: boolean)
 }
 
 /** 칸 상한에 맞춰 자르고, 잘랐으면 알림 한 줄 */
-export function passCut(text: string, max: number): { text: string; note: string } {
+export function passCut(text: string, max: number, over = 0): { text: string; note: string } {
   const c = cutText(text, max);
-  return { text: c.text, note: c.cut ? PASS_TEXT.memoCut(c.length, max) : '' };
+  return { text: c.text, note: c.cut ? PASS_TEXT.memoCut(c.length + over, max) : '' };
+}
+
+/**
+ * 읽은 뒤 넘길 글: 자료의 글자(src) + PDF 를 이 기기에서 다 읽지 못했으면 AI 가 정리한 글(앞에 — 칸이 짧아 뒤가 잘려도 남게). 글자가 없으면 정리한 글만.
+ * from 은 잘린 뒤에 실제로 남은 것이다 — 화면 안내(PASS_TEXT.note · noteAdmission)가 넣지 않은 것을 넣었다고 말하지 않게(PR 391 채점).
+ */
+export function passParts(x: MfExtracted | null, src: string, o: { passed: boolean; pdf: boolean; max: number; over?: number }): { text: string; from: PassFrom; notes: string[] } {
+  const own = src.trim();
+  const ai = o.pdf || !own ? passSource(x, '', o.passed) : '';
+  const c = passCut([ai, own].filter(Boolean).join('\n\n'), o.max, o.over);
+  const kept = !!own && (!ai || [...c.text].length > [...ai].length + 2);
+  return { text: c.text, from: ai ? (kept ? 'both' : 'ai') : own ? 'src' : '', notes: [ai && !o.passed ? PASS_TEXT.aiPartial : '', o.pdf && !ai ? PASS_TEXT.aiEmpty : '', c.note].filter(Boolean) };
 }
 
 /** 입시정보 분류: 자료에 가장 많이 나온 분류 낱말(영재학교 · 과학고 · 영재교육원). 같은 수로 갈리거나 없으면 '' — 되묻기가 묻는다 */
@@ -152,7 +172,7 @@ const fieldText = (f: { value: string | string[]; status: string } | undefined):
  * 입시정보 칸(admission-fields.ts AdmissionRaw 모양) · 분류 · 참고 글. 칸 상한을 넘는 값은 넣지 않는다(자르지 않음 — 뜻이 바뀌지 않게).
  * 문장 검사에 걸린 결과(passed=false)면 AI 가 쓴 제목 · 요점은 넣지 않는다.
  */
-export function admissionFrom(x: MfExtracted, sent: string, passed: boolean): AdmissionPass {
+export function admissionFrom(x: MfExtracted, sent: string, passed: boolean, pdf = false): AdmissionPass {
   const L = ADMISSION_INFO_LIMITS;
   const fits = (s: string, max: number) => s !== '' && [...s].length <= max;
   // 되묻기 답(사람 값)이 먼저, 없으면 AI 제목
@@ -165,11 +185,11 @@ export function admissionFrom(x: MfExtracted, sent: string, passed: boolean): Ad
     .slice(0, L.schedules)
     // 범위 일정은 끝 날짜도(서버 rangeEnd — 실제 시험 12-23 F6)
     .map((d) => ({ label: d.label, start_date: d.date, end_date: DATE_RE.test(d.end) && d.end > d.date ? d.end : '', time: '', note: '' }));
-  const ref = passCut(passSource(x, sent, passed), PASS_REFERENCE_MAX);
+  const ref = passParts(x, sent, { passed, pdf, max: PASS_REFERENCE_MAX });
   return {
     category: admissionCategoryOf(fieldText(x.facts.adm_category)) || admissionCategoryFrom(`${sent}\n${x.title}\n${x.points.map((p) => p.text).join('\n')}`),
     templateData: { topic, schools: [], schedules, points, source_name: '', source_url: '' },
     reference: ref.text,
-    note: [PASS_TEXT.noteAdmission, ref.note].filter(Boolean).join(' '),
+    note: [ref.from === 'src' ? PASS_TEXT.noteAdmission : ref.from ? PASS_TEXT.noteAdmissionAi(ref.from === 'both') : PASS_TEXT.noteAdmissionNone, ...ref.notes].join(' '),
   };
 }
