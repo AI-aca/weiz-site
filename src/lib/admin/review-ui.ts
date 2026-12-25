@@ -3,6 +3,7 @@
  * 상태·전이 규칙(무엇을 보낼지)은 review.ts, 여기는 그 결과를 그리는 조각만 둔다.
  */
 import { formatDateTime, h, uid } from './dom';
+import { EDIT_TEXT, type EditRequest } from './edit-request';
 import { REASON_MAX, STATUS_LABEL, returnReason, statusOf, type PostAction, type ReviewRow, type ReviewStatus } from './review';
 import { sourceView } from './editor/source-view';
 import type { ExtractRecord } from './make-from-read';
@@ -168,6 +169,25 @@ export interface PhotoReview {
   confirm: HTMLInputElement | null;
   /** 아직 열어 보지 않은 "가린 곳 없음"(openMissing 이면 "가리기 안 거침"도) 그림의 누름 단추 · 이름 · 알림 글(없으면 null) */
   unopened(): { button: HTMLElement; label: string; message: string } | null;
+}
+
+/** 공개 글 수정 요청 표시(글 목록 · 설명회 목록): 수정 요청 중(확인 대기와 같은 색) · 수정 요청 돌려보냄(돌려보냄과 같은 색) */
+export function editBadge(req: EditRequest | null): HTMLElement | null {
+  if (!req) return null;
+  return req.status === 'returned'
+    ? h('span', { class: 'adm-badge adm-badge--returned', 'data-edit-badge': 'returned' }, `수정 요청 ${EDIT_TEXT.returned}`)
+    : h('span', { class: 'adm-badge adm-badge--wait', 'data-edit-badge': 'open' }, EDIT_TEXT.open);
+}
+
+/**
+ * 사진 확인을 마쳤나([공개] · [고쳐서 공개]가 같은 검사를 쓴다): 열어 보지 않은 "가린 곳 없음" 사진 → 확인 칸. 마쳤으면 null.
+ * 확인 대기 화면만 묻고 [고쳐서 공개]로 들어간 화면은 묻지 않아, 센터가 올린 사진을 한 번도 보지 않고 공개할 수 있었다(하루 따라가기 2026-12-25).
+ */
+export function photoUnseen(view: PhotoReview | null, action: string): { message: string; focus: HTMLElement } | null {
+  const left = view?.unopened();
+  if (left) return { message: left.message, focus: left.button };
+  if (view?.confirm && !view.confirm.checked) return { message: `${action}하려면 확인이 필요합니다: ${PHOTO_REVIEW_TEXT.confirm}`, focus: view.confirm };
+  return null;
 }
 
 export interface PhotoReviewOptions {

@@ -36,7 +36,7 @@ import {
   type PostImage,
   type PostType,
 } from '../../posts';
-import { KEEP_NOTE, clearDraft, draftIds, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
+import { KEEP_NOTE, clearDraft, draftIds, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, photosLeftNote, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { bodyField } from '../editor/body-field';
 import { classPanel, type ClassPanel } from '../editor/classes';
 import { validateConcept } from '../../post-concept';
@@ -64,7 +64,7 @@ import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
 import { rosterPanel } from '../editor/roster-input';
 import { KEPT_TAGS, keptDiff } from '../editor/diff-view';
 import { POST_FIND_MAX, POST_FIND_TEXT, postFindFilter } from '../post-find';
-import { DONE_TEXT, UNPUBLISH_CONFIRM, editedTime, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
+import { DONE_TEXT, UNPUBLISH_CONFIRM, editBadge, editedTime, photoReview, photoUnseen, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
   EDIT_TEXT,
   failKeptText,
@@ -630,6 +630,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         newerOnServer ? h('p', { class: 'adm-help' }, KEPT_TAGS.newer) : null,
         // 가린 이름 자리(관리자 고침 4차 가)
         keepRestoreNote(stored) ? h('p', { class: 'adm-help', 'data-keep-masked': '' }, keepRestoreNote(stored)) : null,
+        photosLeftNote(stored) ? h('p', { class: 'adm-form__error', 'data-photos-left': '' }, photosLeftNote(stored)) : null,
         // E-1: 다른 사람(다른 기기)이 먼저 고친 글 — 덮어쓰기 전에 다른 칸(지금 서버 / 내 글)을 보이고 고르게 한다
         newerOnServer && reqRow ? keptDiff(keptDiffRows(reqRow, stored), centerDiff(reqRow, stored)) : null,
         h(
@@ -839,6 +840,15 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       return Object.keys(rest).length || base !== null ? rest : null;
     };
 
+    /** 총괄 관리자의 확인 대기 글: 센터가 올린 사진을 보았는지 묻는 칸(사진이 바뀌면 다시 그린다) */
+    const photoSeenSlot = h('div', { 'data-photo-seen-slot': '' });
+    let photoSeen: ReturnType<typeof photoReview> = null;
+    function drawPhotoSeen(): void {
+      const need = ctx.isOwner && row !== null && status === 'pending' && masked;
+      photoSeen = need ? photoReview({ ...gateRow(), images: photos.images(), template_data: templateData(), body: bodyArea.value, category: category?.value || null }) : null;
+      photoSeenSlot.replaceChildren(...(photoSeen ? [photoSeen.el] : []));
+    }
+
     // ── 사진 여러 장
     /** 가리기 창에서 [글로 옮기기]를 고른 그림 수(그림은 올리지 않는다 — editor/photos.ts textPicNote) */
     let textPicCount = 0;
@@ -887,6 +897,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         const next = remapImageRefs(bodyArea.value, before, after);
         if (next !== bodyArea.value) bodyArea.value = next;
         changed();
+        drawPhotoSeen();
       },
       onInsert: (n) => {
         bodyBox.insertLine(imageRef(n), document.activeElement === bodyArea);
@@ -1105,6 +1116,9 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     }
     actions.replaceChildren(...buttons);
     // 아래 고정 줄에는 버튼만 둔다. 오류 · 확인 문구와 자동 보관 표시는 고정 줄 바로 위(본문 흐름)에 두어 휴대폰에서 고정 줄이 커지지 않게 한다.
+    // 총괄이 확인 대기 글을 여기서 고쳐 공개할 때도 확인 대기 화면과 같은 사진 확인을 거친다(../review-ui.ts photoUnseen)
+    form.append(photoSeenSlot);
+    drawPhotoSeen();
     const notes = h('div', { class: 'adm-post-notes', 'data-post-notes': '' }, errorBox, autosave);
     const bar = h('div', { class: 'adm-post-actions', 'data-post-actions': '' }, actions);
     form.append(notes, bar);
@@ -1191,6 +1205,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       images: photos.images(),
       files,
       fresh: [...fresh],
+      ...(photos.waiting() ? { photosLeft: photos.waiting() } : {}),
     });
     const storeNow = () => {
       window.clearTimeout(timer);
@@ -1220,11 +1235,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       timer = window.setTimeout(storeNow, AUTOSAVE_MS);
     }
     form.addEventListener('input', (e) => {
-      if ((e.target as HTMLElement).closest('[data-link-panel], [data-return-field]')) return;
+      if ((e.target as HTMLElement).closest('[data-link-panel], [data-return-field], [data-photo-seen-slot]')) return;
       changed();
     });
     form.addEventListener('change', (e) => {
-      if ((e.target as HTMLElement).matches('input[type=file]') || (e.target as HTMLElement).closest('[data-return-field]')) return;
+      if ((e.target as HTMLElement).matches('input[type=file]') || (e.target as HTMLElement).closest('[data-return-field], [data-photo-seen-slot]')) return;
       changed();
     });
     // 화면이 가려질 때 · 창을 닫을 때 · 로그아웃 직전 보관. 기기에 보관하지 못한 고친 내용이 있으면 창 닫기 경고(../editor/post-form.ts).
@@ -1372,7 +1387,9 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     }
 
     /** 사진 관문에 넣는 저장된 글 값(W-HUB 그림 판정: 서버가 넣은 글인지 · 센터) */
-    const gateRow = () => (row ? { author_id: row.author_id, requested_by: row.requested_by, center_id: row.center_id } : { center_id: centerId() });
+    function gateRow() {
+      return row ? { author_id: row.author_id, requested_by: row.requested_by, center_id: row.center_id } : { center_id: centerId() };
+    }
     /** 사진 관문에 걸린 곳으로 초점: 사진 → 그 사진의 [빼기], 본문 그림 줄 → 본문 칸의 그 줄, 대표 → 대표 이미지 칸, 사진 수 → [사진 고르기] */
     function photoFocus(pg: Exclude<PhotoGateResult, { ok: true }>): HTMLElement | null {
       if (pg.code === 'body' && pg.bodyLine) {
@@ -1427,6 +1444,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       // 사진 가림 관문(센터 이야기 — ../template-gate.ts photoGate): 걸린 사진 칸으로 초점
       const pg = next === 'draft' ? null : photoGate({ ...gateRow(), type, template, category: category?.value || null, images: photos.images(), whub_images: original.images, cover_url: cover, template_data: templateData(), body: bodyArea.value });
       if (pg && !pg.ok) return fail(pg.message, photoFocus(pg));
+      const unseen = next === 'published' ? photoUnseen(photoSeen, actLabel) : null;
+      if (unseen) return fail(unseen.message, unseen.focus);
 
       setBusy(true);
       storeNow();
@@ -1495,6 +1514,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         if (!saved.ok) return gateFail(saved);
         const pg = photoGate({ ...gateRow(), type: row.type, template: row.template, category: row.category, images: row.images, cover_url: row.cover_url, template_data: row.template_data, body: row.body });
         if (!pg.ok) return fail(pg.message, photoFocus(pg));
+        const unseen = photoUnseen(photoSeen, ACTION_LABEL.publish);
+        if (unseen) return fail(unseen.message, unseen.focus);
       }
       setBusy(true);
       if (action === 'publish' && (await aiLeftBlocked({ title: str(row.title), summary: str(row.summary), body: str(row.body) }, ACTION_LABEL.publish))) return;
@@ -1654,14 +1675,6 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
 }
 
 const CARD_CLASS: Record<ReviewStatus, string> = { draft: ' adm-card--draft', pending: ' adm-card--wait', published: '' };
-
-/** 공개 글 수정 요청 표시: 수정 요청 중(확인 대기와 같은 색) · 수정 요청 돌려보냄(돌려보냄과 같은 색) */
-function editBadge(req: EditRequest | null): HTMLElement | null {
-  if (!req) return null;
-  return req.status === 'returned'
-    ? h('span', { class: 'adm-badge adm-badge--returned', 'data-edit-badge': 'returned' }, `수정 요청 ${EDIT_TEXT.returned}`)
-    : h('span', { class: 'adm-badge adm-badge--wait', 'data-edit-badge': 'open' }, EDIT_TEXT.open);
-}
 
 /** 상태 표시(../review-ui.ts): 공개 · 확인 대기 · 임시저장(새 글은 "새 글") + 돌려보냄 */
 function stateBadges(row: Row | null): HTMLElement[] {
