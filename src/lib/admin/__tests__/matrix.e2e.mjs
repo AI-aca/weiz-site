@@ -288,6 +288,7 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     const page = await newPage(360);
     const log = await open(page, { kind: 'class_look' });
     await put(page, [MIXED]);
+    assert.equal(await page.locator('[data-mf-gate-ai]').count(), 1, '일부 쪽만 읽은 PDF 를 AI 로 읽는 길이 없음');
     await press(page, '[data-mf-gate-ai]');
     await info(page).waitFor({ timeout: 60_000 });
     noFace(sentPdf(log), 2);
