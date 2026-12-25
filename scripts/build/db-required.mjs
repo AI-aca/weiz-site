@@ -6,10 +6,9 @@
  * 무엇을: 빌드 동안 /rest/v1/ 요청의 끝을 적어 두고, 끝까지 실패로 남은 것이 있으면 정식 주소 빌드를 실패시킨다(앞의 배포가 그대로 남는다).
  * 테스트 주소(*.pages.dev) · 주소 없는 빌드는 알림만. 실패로 보는 것: 응답 없음(받다 끊긴 것 포함) · 400 이상 · 센터 0곳.
  * 조회 하나라도 실패하면 실패로 남는다 — 같은 표의 다른 조회가 되었다고 지우지 않는다(글 목록 400 뒤에 글 제목 조회가 되면 글 0건인 채 나갔다, PR 384 채점).
- * 빼는 것은 "그 조회를 다시 물어 받은 것" 둘과, 표가 없으면 저장소의 값으로 만들기로 정한 교습비 하나뿐이다:
+ * 빼는 것은 "그 조회를 다시 물어 받은 것" 둘뿐이다:
  *   ① 통신 도구(postgrest-js)가 스스로 다시 물은 것 — 주소가 같고 머리글 X-Retry-Count 가 바로 다음 번호
  *   ② 없는 칸(400)이라 칸만 줄여 다시 읽은 일정(events) — 나머지 조건이 모두 같을 때(대상 칸, src/lib/post-event.ts isMissingEventTargetColumn)
- *   ③ 교습비 표(center_tuition)가 아직 없다는 답(묶음 TU 넣기 전, src/lib/tuition.ts isTuitionMissing)
  */
 import { isTestSite } from '../../src/components/seo/test-site.mjs';
 
@@ -26,9 +25,6 @@ function fewerColumns(f, url) {
   const [a, b] = [parts(f.url), parts(url)];
   return a.rest === b.rest && b.cols.length < a.cols.length && b.cols.every((c) => a.cols.includes(c));
 }
-
-/** 교습비 표가 아직 없다는 답인가 */
-const noTuitionTable = async (path, res) => path === 'center_tuition' && res.status === 404 && ['PGRST205', '42P01'].includes((await res.clone().json().catch(() => null))?.code);
 
 /** @returns {import('astro').AstroIntegration} */
 export default function dbRequired() {
@@ -55,7 +51,6 @@ export default function dbRequired() {
           try {
             const res = await base(input, init);
             const text = res.ok ? await res.clone().text() : '';
-            if (await noTuitionTable(path, res)) return res;
             if (!res.ok) failed.push({ url, path, nth, why: String(res.status) });
             else if (path === 'centers' && text.trim() === '[]') failed.push({ url, path, nth, why: '0줄' });
             else if (path === 'events') failed = failed.filter((f) => !(f.path === 'events' && f.why === '400' && fewerColumns(f, url)));
