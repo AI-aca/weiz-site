@@ -7,7 +7,8 @@
  */
 import type { Center } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
-import { centerTuition, tuitionPath } from '../../lib/tuition';
+import { tuitionPath } from '../../lib/tuition';
+import { centerTuition } from '../../lib/tuition-build';
 import Logo from './Logo.astro';
 
 type FooterCenter = Pick<
@@ -20,6 +21,7 @@ type Props =
   | { variant: 'center'; center: FooterCenter };
 
 const props = Astro.props;
+const hasTuition = props.variant === 'center' && (await centerTuition(props.center.id)) !== null;
 
 function bizRows(c: FooterCenter) {
   // db: 운영 DB 값이면 '' → <dd data-db-text>(첫 페인트 전 글자 검사 10 · npm run fonts 가 DB 글자로 본다). 자리표시는 고정 문구라 표시하지 않는다.
@@ -95,7 +97,7 @@ function bizRows(c: FooterCenter) {
                 개인정보처리방침
               </a>
             </li>
-            {centerTuition(props.center.id) && (
+            {hasTuition && (
               <li>
                 <a href={tuitionPath(props.center.id)}>교습비 등 안내</a>
               </li>

@@ -11,7 +11,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
-import { GUARDED, dbWrite, editRequestRest, eventFk, inquiryInsertCheck, newsletterClash, pairCheck, postViewsRead, rpcCall } from './db-rules.mjs';
+import { GUARDED, dbWrite, editRequestRest, eventFk, inquiryInsertCheck, newsletterClash, pairCheck, postViewsRead, rpcCall, tuitionRest } from './db-rules.mjs';
 import { resultRest } from '../../../../verify/fake-results.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -235,6 +235,12 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     // 공개 글 수정 요청(묶음 ER): tables.post_edit_requests 가 없으면 적용 전 DB(표 · 함수 404), 있으면 db-rules.mjs editRequestRest
     if (table === 'post_edit_requests' || table.startsWith('post_edit_request_')) {
       const r = editRequestRest({ table, method, params: url.searchParams, body, admin, tables, accept: req.headers()['accept'] ?? '', now: `2026-12-06T0${Math.min(9, ++tick)}:45:00Z` });
+      return route.fulfill({ status: r.status ?? 200, headers: CORS, json: r.json });
+    }
+
+    // 교습비 표(묶음 TU): tables.center_tuition 이 없으면 적용 전 DB
+    if (table === 'center_tuition') {
+      const r = tuitionRest({ method, params: url.searchParams, body, admin, tables, accept: req.headers()['accept'] ?? '', now: `2026-12-25T0${Math.min(9, ++tick)}:00:00+00:00` });
       return route.fulfill({ status: r.status ?? 200, headers: CORS, json: r.json });
     }
 
