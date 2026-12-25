@@ -3,6 +3,7 @@
  * admin-mock.e2e.mjs 가 같은 미리보기 서버 · 브라우저로 이어서 부른다. 일부만: ONLY=얹지않기.
  *   글 만들기 화면(일반 공지 · 설명회 안내) · 목록의 글쓰기 화면(공지 · 입시정보): 처음은 꺼짐, 켜면 틀 자료에 cover_plain, 끄면 열쇠가 빠짐
  *   수정 요청: 센터 관리자가 공개 글의 체크를 바꿈 → 공개 글 그대로 → 총괄 비교 화면에 한 줄 → 반영
+ *   미리보기의 [목록 카드](PR 396 채점 권고 2): 저장하기 전에 방문자 목록과 같은 카드로 켠 모습 · 끈 모습을 본다. 도움말은 입시정보에만 표 카드 이야기(권고 1)
  * 캡처: reports/admin-mock/plain-*.png (SHOTS_DIR 로 바꿈)
  */
 import assert from 'node:assert/strict';
@@ -36,7 +37,48 @@ const shotOf = async (page, name) => {
 };
 
 export async function coverPlainScenarios({ scenario, newPage, ref, base }) {
+  /** 미리보기 iframe 이 다 그려질 때까지 */
+  const drawn = (page) => page.waitForFunction(() => { const f = document.querySelector('dialog[open] [data-preview-frame]') ?? document.querySelector('[data-preview-frame]'); return f?.dataset.previewState === 'ready'; }, null, { timeout: 20_000 });
   for (const width of [360, 1280]) {
+    await scenario(`얹지않기 ${width}px 미리보기 [목록 카드]: 끈 글은 사진 위에 제목, 켠 글은 종류만 — 저장 전 · [글 화면]으로 되돌아옴 · 눌러도 이동하지 않음`, async () => {
+      const page = await newPage(width);
+      const t = auditTables();
+      const log = await mock(page, ref, { admin: OWNER, tables: t });
+      await page.goto(`${base}/admin/notices/#edit-13`);
+      await page.locator('[data-post-actions]').waitFor();
+      const box = await plainBox(page, '목록의 글쓰기 화면');
+      const title = await page.locator('[data-field="title"]').inputValue();
+      for (const on of [false, true]) {
+        await box.setChecked(on);
+        await page.getByRole('button', { name: '미리보기', exact: true }).first().click();
+        const dialog = page.locator('[data-preview-dialog]');
+        await dialog.waitFor();
+        await drawn(page);
+        const toCard = dialog.locator('[data-preview-view="card"]');
+        assert.equal(await toCard.count(), 1, '[목록 카드] 단추가 없음');
+        assert.ok((await toCard.boundingBox()).height >= 44, '누르는 자리 44px');
+        await toCard.click();
+        await drawn(page);
+        const card = page.frameLocator('dialog[open] [data-preview-frame]').locator('main .pcard');
+        assert.equal(await card.count(), 1, '고치는 글의 카드 하나만');
+        assert.equal(await card.locator('.pcard__title').textContent(), title);
+        assert.equal(await card.locator('.pcard__over-kind').count(), 1, '종류는 늘 보인다');
+        assert.equal(await card.locator('.pcard__over-title').count(), on ? 0 : 1, on ? '켰는데 사진 위에 제목' : '껐는데 제목이 없음');
+        assert.equal(await toCard.getAttribute('aria-pressed'), 'true');
+        await page.screenshot({ path: path.join(OUT, `plain-card-${on ? 'on' : 'off'}-${width}.png`) });
+        await checkScreen(page, `목록 카드 미리보기 ${width}`, width);
+        await card.locator('.pcard__link').click();
+        await page.waitForTimeout(400);
+        assert.equal(await card.count(), 1, '카드를 눌러 다른 화면으로 갔다');
+        await dialog.locator('[data-preview-view="post"]').click();
+        await drawn(page);
+        assert.equal(await page.frameLocator('dialog[open] [data-preview-frame]').locator('[data-post-article] h1').textContent(), title);
+        await dialog.locator('[data-preview-close]').click();
+        await dialog.waitFor({ state: 'detached' });
+      }
+      assert.equal(saves(log).length, 0, '미리보기가 글을 저장했다');
+    });
+
     await scenario(`얹지않기 ${width}px 새 일반 공지: 처음은 꺼짐 · 켜고 임시저장 · 다시 열면 켜져 있음 · 끄면 열쇠가 빠짐`, async () => {
       const page = await newPage(width);
       const t = auditTables();
@@ -132,9 +174,17 @@ export async function coverPlainScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/admin/write/?id=801`);
     await page.locator('[data-write-step="info"]').waitFor();
     await plainBox(page, '설명회 안내');
+    assert.doesNotMatch(await page.locator('[data-cover-plain]').textContent(), /표가 카드에/, '공지에는 표 카드가 없다');
     await page.locator('[data-field="title"]').fill('가짜 시험 겨울 설명회 고침');
     await next(page);
     await page.locator('[data-write-step="preview"]').waitFor();
+    // 글 만들기 3걸음의 칸에도 [목록 카드] — 설명회 안내는 짝 일정의 종류까지
+    await drawn(page);
+    await page.locator('[data-preview-view="card"]').click();
+    await drawn(page);
+    const card = page.frameLocator('[data-preview-frame]').locator('main .pcard');
+    assert.equal(await card.locator('.pcard__over-title').textContent(), '가짜 시험 겨울 설명회\u00a0고침'.replace('\u00a0', ' '));
+    await page.screenshot({ path: path.join(OUT, 'plain-card-write-360.png') });
     await page.getByRole('button', { name: '임시저장' }).first().click();
     await until(page, () => rpcs(log, 'event_notice_update').length > 0);
     const sent = rpcs(log, 'event_notice_update');
@@ -151,6 +201,9 @@ export async function coverPlainScenarios({ scenario, newPage, ref, base }) {
       await op.locator('[data-template]').first().click().catch(() => {});
     }
     await plainBox(op, '입시정보');
+    assert.match(await op.locator('[data-cover-plain]').textContent(), /표가 카드에 보이는 글은 .*켜도 달라지지 않습니다/, '입시정보 도움말');
+    await op.locator('[data-cover-plain]').scrollIntoViewIfNeeded();
+    await op.screenshot({ path: path.join(OUT, 'plain-help-admission-360.png') });
     const st = await newPage(360);
     const tables = auditTables();
     const story = tables.posts.find((p) => p.type === 'story');

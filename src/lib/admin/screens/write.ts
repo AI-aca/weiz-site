@@ -1190,7 +1190,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 사진 칸 끝의 체크 하나 */
   function plainField(): HTMLElement | null {
     if (typeOf() === 'story') return null;
-    return coverPlainField(state.coverPlain, (on) => {
+    return coverPlainField(state.coverPlain, typeOf() === 'admission', (on) => {
       state.coverPlain = on;
       changed();
     }).el;

@@ -8,9 +8,11 @@
  * - previewPane: 확인 대기 화면(screens/review.ts)의 글 확인 칸 — 같은 iframe · 같은 폭 바꾸기.
  *   big 이면 칸 위 줄에 [크게 보기] → openPreview 와 같은 창(화면 가득 · [닫기] · Esc · 뒤로 가기로 닫힘 · 닫으면 [크게 보기]로 초점).
  *   창에는 칸과 같은 글(같은 Post 값 — 마지막으로 다시 그린 값)을 그린다: 칸에 없는 사진 · [참고]가 새로 드러나지 않는다. 공개 · 돌려보내기 단추는 창에 넣지 않는다(닫고 누름).
+ * - [글 화면] · [목록 카드](공지사항 · 입시정보, PR 396 채점 권고 2): 같은 iframe 을 그 글의 목록 화면(?preview=card)으로 바꿔 방문자 목록과 같은 카드 하나를 그린다
+ *   (src/components/posts/card-preview.ts) — "사진 위에 제목 얹지 않기"를 켠 모습을 공개하기 전에 본다. 센터 이야기 카드에는 사진 위 글자가 없어 두지 않는다.
  * - redrawPreview: 저장 전 글을 고쳤을 때 다시 그리기(글 만들기 3걸음). iframe 을 다시 읽는다.
  * 다 그렸는지 신호(2026-12-07): iframe 의 data-preview-want="n"(n번째 그리기 요청) · data-preview-drawn="n"(n번째를 다 그림) ·
- * data-preview-state="drawing" | "ready". "다 그림"은 그 요청의 문서가 load 된 뒤 방문자 글 칸([data-post-article])의 aria-busy 가
+ * data-preview-state="drawing" | "ready". "다 그림"은 그 요청의 문서가 load 된 뒤 방문자 글 칸([data-post-article], 목록 카드는 [data-post-list])의 aria-busy 가
  * 풀렸을 때(PostArticle 이 글을 다 그리고 푼다). 앞선 요청의 문서가 늦게 끝나도 마지막 요청만 ready 로 친다.
  */
 import type { Post } from '../../posts';
@@ -29,7 +31,7 @@ const redraws = new WeakMap<HTMLIFrameElement, (post: Post) => void>();
 const shown = new WeakMap<HTMLIFrameElement, Post>();
 
 /** 그리기 요청 번호 · 다 그림 신호를 iframe 에 붙인다(위 설명). 돌려주는 함수로 다시 그린다. */
-function watchDrawn(frame: HTMLIFrameElement): (post: Post) => void {
+function watchDrawn(frame: HTMLIFrameElement): { redraw: (post: Post) => void; go: (src: string) => void } {
   let want = 1;
   /** 처음 문서를 한 번이라도 읽었나. 그 전에 reload 하면 아직 빈 문서(about:blank)를 다시 읽어 원래 주소로 가는 길이 끊길 수 있다. */
   let loaded = false;
@@ -47,7 +49,7 @@ function watchDrawn(frame: HTMLIFrameElement): (post: Post) => void {
     };
     let root: HTMLElement | null = null;
     try {
-      root = frame.contentDocument?.querySelector<HTMLElement>('[data-post-article]') ?? null;
+      root = frame.contentDocument?.querySelector<HTMLElement>('[data-post-article], [data-post-list]') ?? null;
     } catch {
       root = null;
     }
@@ -59,7 +61,7 @@ function watchDrawn(frame: HTMLIFrameElement): (post: Post) => void {
     });
     watch.observe(root, { attributes: true, attributeFilter: ['aria-busy'] });
   });
-  return (post) => {
+  const redraw = (post: Post) => {
     shown.set(frame, post);
     window.__weizPostPreview = post;
     want += 1;
@@ -67,6 +69,14 @@ function watchDrawn(frame: HTMLIFrameElement): (post: Post) => void {
     if (loaded && frame.contentWindow) frame.contentWindow.location.reload();
     else frame.src = frame.src; // 처음 읽기 전: 주소로 다시 간다
   };
+  /** 다른 화면(글 화면 ↔ 목록 카드)으로. 뒤로 가기 기록을 늘리지 않게 주소를 바꿔치기한다 */
+  const go = (src: string) => {
+    want += 1;
+    mark('drawing');
+    if (loaded && frame.contentWindow) frame.contentWindow.location.replace(src);
+    else frame.src = src;
+  };
+  return { redraw, go };
 }
 
 /** 미리보기 칸(previewPane)의 글을 다시 그린다. 칸이 없으면 아무것도 하지 않는다. */
@@ -84,12 +94,14 @@ const WIDTHS = [
 ] as const;
 
 /** iframe + 폭 바꾸기 버튼(휴대폰 폭 / PC 폭). post.center_id 가 정해지지 않은 센터 글이면 null(주소를 정할 수 없음). */
-function previewParts(post: Post, title: string, start: number = WIDTHS.length - 1): { wrap: HTMLElement; widths: HTMLElement } | null {
+function previewParts(post: Post, title: string, start: number = WIDTHS.length - 1): { wrap: HTMLElement; widths: HTMLElement; views: HTMLElement | null } | null {
   if (post.type === 'story' && !post.center_id) return null;
   window.__weizPostPreview = post;
-  const src = `${listPath(post.type, post.center_id)}view/?preview=1`;
+  const list = listPath(post.type, post.center_id);
+  const src = `${list}view/?preview=1`;
   const frame = h('iframe', { class: 'adm-preview-frame', src, title, 'data-preview-frame': '' });
-  redraws.set(frame, watchDrawn(frame));
+  const { redraw, go } = watchDrawn(frame);
+  redraws.set(frame, redraw);
   shown.set(frame, post);
   const wrap = h('div', { class: 'adm-preview-wrap' }, frame);
   wrap.style.setProperty('--preview-w', WIDTHS[start].value);
@@ -110,7 +122,28 @@ function previewParts(post: Post, title: string, start: number = WIDTHS.length -
     ),
   );
   const widths = h('div', { class: 'adm-preview-widths', role: 'group', 'aria-label': '미리보기 폭' }, widthButtons);
-  return { wrap, widths };
+  const viewButtons = [
+    { label: '글 화면', src },
+    { label: '목록 카드', src: `${list}?preview=card` },
+  ].map((v, i) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'adm-btn adm-btn--small',
+        'aria-pressed': String(i === 0),
+        'data-preview-view': i === 0 ? 'post' : 'card',
+        onclick: (e: Event) => {
+          if ((e.currentTarget as HTMLElement).getAttribute('aria-pressed') === 'true') return;
+          for (const b of viewButtons) b.setAttribute('aria-pressed', String(b === e.currentTarget));
+          go(v.src);
+        },
+      },
+      v.label,
+    ),
+  );
+  const views = post.type === 'story' ? null : h('div', { class: 'adm-preview-views', role: 'group', 'aria-label': '미리보기 화면' }, viewButtons);
+  return { wrap, widths, views };
 }
 
 /**
@@ -134,6 +167,7 @@ export function openPreview(post: Post, opener: HTMLElement, o: { back?: boolean
         h('p', { class: 'adm-dialog__title', id: 'adm-preview-title' }, '미리보기'),
         h('p', { class: 'adm-help' }, post.status === 'published' ? '저장하기 전 모습입니다.' : '아직 공개되지 않았습니다. 방문자에게는 보이지 않습니다.'),
       ),
+      parts.views,
       parts.widths,
       h('button', { type: 'button', class: 'adm-btn', 'data-preview-close': '', onclick: () => dialog.close() }, '닫기'),
     ),
@@ -207,7 +241,7 @@ export function previewPane(post: Post, o: { big?: boolean } = {}): HTMLElement 
   return h(
     'div',
     { class: 'adm-preview-pane', 'data-preview-pane': '' },
-    h('div', { class: 'adm-preview-pane__bar' }, h('p', {}, '미리보기 — 실제 글과 같은 모양'), big ? h('div', { class: 'adm-preview-pane__tools' }, parts.widths, big) : parts.widths),
+    h('div', { class: 'adm-preview-pane__bar' }, h('p', {}, '미리보기 — 실제 글과 같은 모양'), parts.views || big ? h('div', { class: 'adm-preview-pane__tools' }, parts.views, parts.widths, big) : parts.widths),
     parts.wrap,
   );
 }
