@@ -13,6 +13,7 @@
 import { ADMISSION_INFO_LIMITS, CLASS_FIELDS, type TemplateCode } from '../post-template.ts';
 import { admissionCategoryFrom } from './make-from-pass.ts';
 import { CLASS_KEYS, CLASS_LABEL, EVENT_LABEL, MF_TEXT, generalKindFrom, noticeKindOf, type ClassKey, type EventKey, type MfExtracted, type MfField } from './make-from-read.ts';
+import { REST_WORD, clearText } from './make-from-sure.ts';
 import { readMemo, type MemoRead, type ReadOptions } from './memo-parse.ts';
 
 /** 묻는 칸의 입력 모양(화면이 날짜 고르기 · time-pick · grade-pick … 를 고른다) */
@@ -174,7 +175,29 @@ const pickedHas: Readonly<Record<string, (m: MemoRead) => boolean>> = {
   // 달이 여럿이거나 일정과 어긋나면 ③ 이 다시 묻는다(make-from-nl.ts pickMonth)
   month: (m) => m.dates.length > 0 || /(?<!\d)(?:1[0-2]|0?[1-9])\s?월(?!\d)/u.test(m.text),
 };
-const known = (name: string, read: MemoRead | null): boolean => Boolean(read && (memoHas[name as EventKey] ?? pickedHas[name])?.(read));
+/**
+ * 메모에서 뜻이 뚜렷한 것만(PR 401 채점 뒤): "1월 5일이 아니라" · "수학 말고" · "지난 3월" · "장소는 미정"처럼 부정 · 조건 · 지난 일인 문장의 값, 마감 날짜("1월 5일까지"),
+ * 쉬는 요일("화요일은 쉽니다")은 적은 것으로 보지 않고 묻는다
+ */
+function sureOf(m: MemoRead): MemoRead {
+  const text = clearText(m.text);
+  const keep = <T extends { start: number; end: number; quote: string }>(list: T[]): T[] => list.filter((f) => text.slice(f.start, f.end) === f.quote);
+  const after = (f: { end: number }) => text.slice(f.end, f.end + 12);
+  const lineOf = (f: { start: number; end: number }) => text.slice(text.lastIndexOf('\n', f.start - 1) + 1).split('\n')[0];
+  return {
+    ...m,
+    text,
+    dates: keep(m.dates).filter((f) => !/^\s*(?:\([월화수목금토일]\)\s*)?(?:까지|이전|전까지|마감)/.test(after(f)) || f.value.end !== ''),
+    times: keep(m.times),
+    grades: keep(m.grades),
+    days: keep(m.days).filter((f) => !REST_WORD.test(lineOf(f))),
+    subjects: keep(m.subjects),
+    names: keep(m.names),
+    places: keep(m.places),
+    targets: keep(m.targets),
+  };
+}
+const known = (name: string, read: MemoRead | null): boolean => Boolean(read && (memoHas[name as EventKey] ?? pickedHas[name])?.(name === 'kind' ? read : sureOf(read)));
 
 /**
  * AI 부르기 전에 물을 칸(종류를 골랐으면 그 틀의 칸) 가운데 메모(read)에 없는 것. 종류가 "모름"(null)이면 어느 종류에나 쓰이는 네 칸(날짜 · 시작 시각 · 장소 · 대상) 가운데 메모(read)에 없는 것만 —

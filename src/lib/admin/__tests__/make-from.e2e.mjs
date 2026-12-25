@@ -3704,3 +3704,21 @@ test('360px 소식지를 고르고 달을 적은 짧은 메모: 달을 되묻지
   assert.ok(await page.locator('[data-nl-holiday-open="closed"]').first().isChecked(), '자료에 휴원이라 적었는데 정상수업인지 또 물음');
   await page.context().close();
 });
+
+for (const memo of ['3월 1일 삼일절 휴원 없이 정상 수업합니다 [가짜]', '3월 1일 고등부만 휴강 [가짜]'])
+  test(`360px 소식지: "${memo.slice(6)}" — 공휴일을 휴원으로 채우지 않고 사람이 고를 때까지 막는다(PR 401 채점)`, async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': suggestFn('newsletter') } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    await page.locator('[data-mf-hint]').selectOption('newsletter');
+    await page.getByLabel('메모 붙여넣기').fill(memo);
+    await page.locator('[data-mf-read]').click();
+    await stage(page, 'check');
+    assert.equal(await page.locator('[data-mf-nl-rest="set"]').count(), 0, '휴원으로 넣는다고 알림');
+    const told = page.locator('[data-mf-nl-rest="ask"]');
+    if (await told.count()) assert.match(await told.textContent(), /3·1절/);
+    await toWrite(page);
+    assert.equal(await page.locator('[data-nl-holiday-open]:checked').count(), 0, '묻지 않고 공휴일을 정함');
+    await page.context().close();
+  });

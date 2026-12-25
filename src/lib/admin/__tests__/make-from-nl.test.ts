@@ -169,6 +169,51 @@ test('소식지 채우기: 자료가 쉰다고 적은 공휴일은 휴원으로 
   assert.ok(lunar.length >= 3 && lunar.every(([, o]) => o === false), JSON.stringify(lunar));
 });
 
+// PR 401 채점: "삼일절 휴원 없이 정상 수업"이 묻지 않고 "센터가 쉽니다"로 나갔다 — 센터 전체가 쉰다고 분명히 적은 것만 채운다(고정 묶음)
+const HOL = (label: string, opt: { quote?: string; sent?: string; more?: unknown[]; end?: string } = {}) => {
+  const row = { date: F('2027-03-01'), label: { ...F(label), quote: opt.quote ?? label }, ...(opt.end ? { end_date: F(opt.end) } : {}) };
+  const r = nlFromExtract(readExtracted({ facts: { dates: [row, ...(opt.more ?? [])] } }), '2027-03', opt.sent);
+  return { open: r.data.holidays[0].open, kind: r.data.events[0]?.kind, ask: r.yellow.includes('nl.e.0.kind') };
+};
+for (const [why, label, opt] of [
+  ['부정 · 없이', '[가짜] 삼일절 휴원 없이 정상 수업합니다', {}],
+  ['부정 · 하지 않음', '[가짜] 삼일절에도 휴원하지 않습니다', {}],
+  ['부정 · 짧게 줄인 내용(자료 자리에 부정)', '[가짜] 휴원', { quote: '3월 1일 삼일절 휴원 없이 정상 수업' }],
+  ['부정 · 휴강 아님', '[가짜] 삼일절 휴강이 아닙니다', {}],
+  ['일부 · 부서', '[가짜] 고등부만 휴강', {}],
+  ['일부 · 만 없이', '[가짜] 초등부 휴원', {}],
+  ['일부 · 반', '[가짜] 가나반만 휴원', {}],
+  ['일부 · 시간', '[가짜] 삼일절 오전만 휴원', {}],
+  ['일부 · 나머지는 수업', '[가짜] 초등부 휴강, 중등부 정상 수업', {}],
+  ['일부 · 다음 문장에', '[가짜] 삼일절 휴원', { sent: '3월 1일 삼일절 휴원합니다.\n단, 고등부는 정상 수업합니다.' }],
+  ['조건', '[가짜] 눈이 많이 오면 휴원', {}],
+  ['조건 · 정하지 않음', '[가짜] 삼일절 휴원 여부 추후 안내', {}],
+  ['지난 일', '[가짜] 삼일절 휴원했습니다', {}],
+  ['모르는 말', '[가짜] 삼일절 도서실 휴원', {}],
+  ['한 반 수업만일 수 있는 휴강', '[가짜] 삼일절 휴강', {}],
+] as const)
+  test(`소식지 공휴일 — 뜻이 반대 · 일부 · 조건 · 지난 일은 휴원으로 채우지 않는다: ${why}`, () => {
+    assert.equal(HOL(label, opt).open, null, `"${label}" 을 묻지 않고 "센터가 쉽니다"로 채움`);
+  });
+test('소식지 공휴일 — 같은 날 다른 일정이 있거나 파일에서 읽은 요점이 다르게 말하면 묻는다', () => {
+  assert.equal(HOL('[가짜] 삼일절 휴원', { more: [D('2027-03-01', '[가짜] 특강 시작')] }).open, null);
+  const r = nlFromExtract(readExtracted({ points: [{ text: '[가짜] 삼일절에 중등부는 등원합니다', quotes: [] }], facts: { dates: [D('2027-03-01', '[가짜] 삼일절 휴원')] } }), '2027-03');
+  assert.equal(r.data.holidays[0].open, null);
+});
+test('소식지 공휴일 — 센터 전체가 쉰다고 분명히 적은 말은 그대로 휴원으로 채우고, 채웠다고 돌려준다', () => {
+  for (const label of ['[가짜] 휴원', '삼일절 휴원 [가짜]', '[가짜] 3·1절 휴원 안내', '[가짜] 삼일절은 저희 센터 휴원합니다', '[가짜] 삼일절로 쉽니다.', '[가짜] 센터 전체 휴강', '[가짜] 공휴일(월) 휴무'])
+    assert.equal(HOL(label).open, false, label);
+  // 다른 날짜의 일부 휴강 · 다른 날의 정상 수업은 이 날과 관계없다
+  assert.equal(HOL('[가짜] 삼일절 휴원', { sent: '3월 1일 삼일절 휴원\n3월 20일 고등부만 휴강\n3월 2일부터 정상 수업합니다', more: [D('2027-03-20', '[가짜] 고등부만 휴강'), D('2027-03-01', '[가짜] 교육비 납부')] }).open, false);
+  const r = nlFromExtract(readExtracted({ facts: { dates: [D('2027-03-01', '[가짜] 삼일절 휴원')] } }), '2027-03');
+  assert.deepEqual([r.rest, r.yellow], [['3·1절'], []]);
+});
+test('소식지 일정 종류 — "휴원 없이 정상 수업"은 휴원 일정이 아니고, 일부 · 조건 휴강은 종류를 확인받는다', () => {
+  assert.deepEqual(HOL('[가짜] 삼일절 휴원 없이 정상 수업'), { open: null, kind: 'event', ask: true });
+  assert.deepEqual(HOL('[가짜] 고등부만 휴강'), { open: null, kind: 'closed', ask: true });
+  assert.deepEqual(HOL('[가짜] 삼일절 휴원'), { open: false, kind: 'closed', ask: false });
+});
+
 test('소식지 채우기: 날짜만 있고 내용이 없는 일정은 일정 칸에 넣지 않고 넣지 않은 것으로 — 다음 화면 [다음]에서 막히지 않게(PR #321 채점 D4)', () => {
   const r = nlFromExtract(readExtracted({ facts: { dates: [D('2027-01-05', ''), D('2027-01-12', '[가짜] 개강')] } }), '2027-01');
   assert.deepEqual(r.data.events.map((e) => [e.start, e.title]), [['2027-01-12', '[가짜] 개강']]);
@@ -386,6 +431,27 @@ test('되묻기(읽기 전): 짧은 자료 · 읽을 낱말이 없는 자료만,
   assert.deepEqual(picked('event_notice', '[가짜] 1월 16일 중2 설명회'), ['b.start_time', 'b.place']);
   assert.deepEqual(picked('general_notice', '[가짜] 1월 5일 휴원합니다'), ['b.target']);
   assert.deepEqual(picked('admission_info', '[가짜] 과학고 전형'), ['b.topic']);
+  // "휴원 없이"는 휴원을 부정할 뿐 날짜는 적은 그대로다 — 달을 또 묻지 않는다
+  assert.deepEqual(picked('newsletter', '[가짜] 3월 1일 삼일절 휴원 없이 정상 수업합니다'), []);
+  // 부정 · 조건 · 지난 일 · 마감 날짜로 적힌 값은 적은 것으로 보지 않고 묻는다(PR 401 채점 뒤 — 옆 칸도 한 번씩)
+  for (const [t, memo, key] of [
+    ['newsletter', '[가짜] 지난 3월 소식에 이어 보냅니다', 'b.month'],
+    ['newsletter', '[가짜] 3월 소식지가 아닙니다', 'b.month'],
+    ['general_notice', '[가짜] 1월 5일 휴원 없이 등원', 'b.kind'],
+    ['general_notice', '[가짜] 체험 행사는 없습니다', 'b.kind'],
+    ['general_notice', '[가짜] 1월 5일 고등부만 휴강', 'b.kind'],
+    ['general_notice', '[가짜] 폭설이면 휴원', 'b.kind'],
+    ['general_notice', '[가짜] 수업 시간 변경은 없습니다', 'b.kind'],
+    ['general_notice', '[가짜] 행사는 취소', 'b.kind'],
+    ['general_notice', '[가짜] 1월 5일이 아니라 다른 날 휴원', 'b.date'],
+    ['general_notice', '[가짜] 1월 5일까지 신청', 'b.date'],
+    ['general_notice', '[가짜] 초등부 제외', 'b.target'],
+    ['class_open', '[가짜] 중1 화목 오후 5시\n수학 말고 다른 과목', 'b.subject'],
+    ['class_open', '[가짜] 중1 수학 오후 5시\n화요일은 쉽니다', 'b.days'],
+    ['event_notice', '[가짜] 1월 16일 중2 설명회\n장소는 강당 말고 미정', 'b.place'],
+    ['admission_info', '[가짜] 과학고 전형은 다루지 않습니다', 'b.category'],
+  ] as const)
+    assert.ok(picked(t, memo).includes(key), `${t} "${memo}" 에서 ${key} 를 묻지 않음`);
   // 종류 "모름": 어느 종류에나 쓰이는 네 칸 가운데 메모에 없는 것만(열쇠는 설명회와 같음)
   const unknown = (memo: string) => beforeAsks(null, readMemo(memo, OPTS)).map((a) => a.key);
   assert.deepEqual(beforeAsks(null).map((a) => [a.key, a.input]), [['b.date', 'date'], ['b.start_time', 'time'], ['b.place', 'text'], ['b.target', 'text']]);
@@ -487,6 +553,10 @@ test('일반 공지 알림 상자: 읽은 칸(종류 · 날짜 · 시각 · 장�
     assert.equal(generalKindFrom(memo), '', memo);
   assert.equal(generalKindFrom('[가짜] 12월 24일 휴원합니다. 25일부터는 정상 수업합니다'), '', '정상 수업이 함께 있으면 정하지 않고 묻는다');
   assert.equal(generalKindFrom('[가짜] 다음 주 월요일은 휴강입니다'), '휴원');
+  // 일부 · 조건 · 지난 일 · 일정 변경 없음 · 행사 취소도 정하지 않고 묻는다(PR 401 채점 뒤)
+  for (const memo of ['[가짜] 1월 5일 고등부만 휴강합니다', '[가짜] 폭설이면 휴원합니다', '[가짜] 어제 휴원했습니다', '[가짜] 수업 시간 변경은 없습니다', '[가짜] 체험 행사는 취소되었습니다'])
+    assert.equal(generalKindFrom(memo), '', memo);
+  assert.equal(noticeKindOf('휴원 아님'), '');
   assert.deepEqual(['', '휴원', '휴강', '일정 바뀜', '축제', '알림', '기타'].map(noticeKindOf), ['', '휴원', '휴원', '일정 변경', '행사', '안내', '그 밖']);
   const x = readExtracted({
     points: [

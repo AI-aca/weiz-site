@@ -578,7 +578,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   const pending = (): string[] => {
     const x = cur();
     if (!x) return [];
-    const keys = st.template === 'newsletter' ? nlFromExtract(x, nlMonthOf(x)).yellow : yellowKeys(x, st.template);
+    const keys = st.template === 'newsletter' ? nlFromExtract(x, nlMonthOf(x), st.sent).yellow : yellowKeys(x, st.template);
     return keys.filter((k) => !st.confirmed.has(k));
   };
   let view: SourceView | null = null;
@@ -1099,7 +1099,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   function nlSection(x: MfExtracted): HTMLElement[] {
     const pm = pickMonth(x, st.sent);
     const month = nlMonthOf(x);
-    const nl = nlFromExtract(x, month);
+    const nl = nlFromExtract(x, month, st.sent);
     const id = uid('mfnl');
     const monthInput = h('input', { id, class: 'adm-input', type: 'month', value: month, 'aria-describedby': `${id}-h`, 'data-mf-nl-month': '' });
     monthInput.addEventListener('change', () => setNlMonth(monthInput.value));
@@ -1131,7 +1131,11 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
             ),
           );
     const yellowOf = (prefix: string) => nl.yellow.filter((k) => k.startsWith(prefix));
-    const whyOf = (k: string) => (k.endsWith('.start') ? MF_FIX_TEXT.nlStart : k.endsWith('.title') ? MF_FIX_TEXT.nlTitle : k.endsWith('.kind') ? MF_NL_TEXT.kindGuess : MF_FIX_TEXT.nlCard);
+    const kindWhy = (k: string) => {
+      const kind = nl.data.events[Number(k.split('.')[2])]?.kind;
+      return kind && kind !== 'event' ? MF_NL_TEXT.kindCheck(NL_KINDS[kind as keyof typeof NL_KINDS]) : MF_NL_TEXT.kindGuess;
+    };
+    const whyOf = (k: string) => (k.endsWith('.start') ? MF_FIX_TEXT.nlStart : k.endsWith('.title') ? MF_FIX_TEXT.nlTitle : k.endsWith('.kind') ? kindWhy(k) : MF_FIX_TEXT.nlCard);
     const out: HTMLElement[] = [
       h('p', { class: 'adm-help', 'data-mf-nl-note': '' }, MF_TEXT.nlNote),
       h(
@@ -1171,6 +1175,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         : []),
     ];
     if (month && !nl.holidaysKnown) out.push(h('p', { class: 'adm-help', 'data-mf-nl-holiday': '' }, MF_FIX_TEXT.nlHoliday));
+    // 묻지 않고 넣은 것은 넣었다고 알린다(PR 401 채점). 비워 둔 공휴일은 다음 화면이 묻는다
+    if (nl.rest.length) out.push(h('p', { class: 'adm-help', 'data-mf-nl-rest': 'set' }, MF_NL_TEXT.restSet(nl.rest.join(', '))));
+    const restOpen = nl.data.holidays.filter((d) => d.open === null).map((d) => d.name);
+    if (restOpen.length) out.push(h('p', { class: 'adm-help', 'data-mf-nl-rest': 'ask' }, MF_NL_TEXT.restAsk(restOpen.join(', '))));
     out.push(
       h('h4', { class: 'adm-mf-sub' }, MF_FIX_TEXT.nlEvents(nl.data.events.length)),
       h(
@@ -1813,7 +1821,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       return;
     }
     // 소식지: AI 문장 없이 소식지 자료만(제목 · 요약은 글 만들기 화면이 달 · 일정으로 만든다)
-    const nl = template === 'newsletter' ? nlFromExtract(x, nlMonthOf(x)) : null;
+    const nl = template === 'newsletter' ? nlFromExtract(x, nlMonthOf(x), st.sent) : null;
     const rows = template === 'class_open' ? classRows(x) : [];
     // 개강반: 개설 반 칸으로 넘긴 반 표는 본문에 넣지 않는다(반이 아닌 표는 그대로)
     const bodyX = rows.length ? withoutClassTables(x, rows.map((r) => r.name)).x : x;
