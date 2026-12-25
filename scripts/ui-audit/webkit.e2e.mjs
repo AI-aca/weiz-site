@@ -129,7 +129,8 @@ test('웹킷 375 센터 전화 시트: 닫으면 초점이 연 단추로 돌아�
     await page.locator('dialog.sheet[open]').waitFor();
     if (how === 'Esc') await page.keyboard.press('Escape');
     else await page.locator('dialog.sheet [data-sheet-close]').click();
-    await page.waitForTimeout(200);
+    // 닫힘 신호(close)는 닫은 다음 차례에 온다 — 초점이 옮겨질 때까지 기다리고, 안 옮겨지면 아래 단언으로 떨어진다
+    await page.waitForFunction(() => document.activeElement?.matches('[data-sheet-open]'), null, { timeout: 3000 }).catch(() => undefined);
     assert.equal(await page.evaluate(() => document.querySelector('dialog.sheet').open), false, `${how}: 시트가 안 닫힘`);
     assert.ok(await page.evaluate(() => document.activeElement?.matches('[data-sheet-open]')), `${how}: 연 단추로 돌아오지 않음`);
   }
