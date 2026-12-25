@@ -10,6 +10,7 @@
  *   그래서 그림이 뜬 뒤 원본이 아직 있는지 물어(HEAD, 몸통 없이) 없으면 같은 길로 감춘다(휴대폰 속도 점검 2026-12-25).
  * 이벤트는 속성(onerror)이 아니라 글 상자에 붙인 잡기 단계 듣기로 받는다(그림 error 는 거품이 일지 않는다).
  */
+import { afterLoadAndPaint } from '../../lib/after-paint';
 import { bundleCells } from '../../lib/bundle-cells';
 
 /**
@@ -64,15 +65,14 @@ async function gone(url: string): Promise<boolean> {
 }
 
 const asked = new WeakSet<HTMLImageElement>();
-/** 작은 판으로 보이는 그림이면 첫 화면 받기(load)가 끝난 뒤 원본을 확인한다. 묶음 칸의 원본은 링크 주소(src 는 .w800. 판) */
+/** 작은 판으로 보이는 그림이면 load 와 첫 그리기가 끝나고 1초 뒤 원본을 확인한다(앞에 끼면 대표 이미지가 뜨는 시각이 0.3초 늦어진다 — Lighthouse). 묶음 칸의 원본은 링크 주소(src 는 .w800. 판) */
 function check(img: HTMLImageElement): void {
   if (!willFallBack(img) || asked.has(img)) return;
   asked.add(img);
   const ask = async () => {
     if (await gone(img.closest<HTMLAnchorElement>('a[data-lb]')?.href ?? img.src)) hide(img);
   };
-  if (document.readyState === 'complete') void ask();
-  else addEventListener('load', () => void ask(), { once: true });
+  afterLoadAndPaint(() => setTimeout(() => void ask(), 1000));
 }
 
 /** 글 상자(article)의 그림을 지켜본다. 나중에 그려 넣는 그림(대체 주소 글)도 같은 듣기로 받는다. */

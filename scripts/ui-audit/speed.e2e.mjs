@@ -37,6 +37,9 @@ const LIMITS = {
   '/reserve/': { code: 41, font: 108 },
 };
 
+/** 작은 판으로 보이는 본문 사진이 있어 원본을 확인하는 글 */
+const ASKS = new Set(['/songdo/stories/252/']);
+
 let base;
 let stop;
 let browser;
@@ -84,6 +87,8 @@ for (const [url, limit] of Object.entries(LIMITS)) {
     const jobs = [];
     let last = Date.now();
     const { page, context } = await openPage(browser, 'about:blank', VIEW);
+    const heads = [];
+    page.on('request', (r) => r.method() === 'HEAD' && heads.push(r.url()));
     page.on('response', (r) => {
       last = Date.now();
       const type = r.headers()['content-type'] ?? '';
@@ -94,6 +99,13 @@ for (const [url, limit] of Object.entries(LIMITS)) {
     // 굴리지 않은 채 쉬는 때에 받는 조각까지: 1.5초 동안 새로 온 것이 없을 때
     while (Date.now() - last < 1500) await page.waitForTimeout(100);
     await Promise.all(jobs);
+    // 원본이 지워졌는지 묻기(posts/img-hide.ts)는 load 1초 뒤 — 앞에 끼면 대표 이미지가 늦게 뜬다
+    if (ASKS.has(url)) assert.ok(heads.length > 0, `${url}: 원본을 확인하지 않는다`);
+    const hasty = await page.evaluate((urls) => {
+      const end = performance.getEntriesByType('navigation')[0].loadEventEnd;
+      return performance.getEntriesByType('resource').filter((e) => urls.includes(e.name) && e.initiatorType === 'fetch' && e.startTime < end + 900).map((e) => `${e.name} load 뒤 ${Math.round(e.startTime - end)}ms`);
+    }, heads);
+    assert.deepEqual(hasty, [], `${url}: 원본을 너무 일찍 확인한다`);
     const kb = (m) => [...m.values()].reduce((s, n) => s + n, 0) / 1024;
     const first = { code: kb(got.code), font: kb(got.font) };
     if (process.env.UI_SPEED_PRINT) console.log(url, first.code.toFixed(1), first.font.toFixed(1));

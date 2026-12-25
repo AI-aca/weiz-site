@@ -3023,8 +3023,8 @@ async function brokenMetrics(page, scope) {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   }, scope);
   // 작은 판으로 보이는 사진은 원본이 있는지 물은 뒤 감춘다(img-hide.ts) — 그 물음이 끝날 때까지
+  await page.waitForTimeout(1300);
   await page.waitForLoadState('networkidle');
-  await page.waitForTimeout(300);
   return page.evaluate((sel) => {
     const root = document.querySelector(sel);
     const seen = (el) => el.checkVisibility() && el.getBoundingClientRect().height > 0;
