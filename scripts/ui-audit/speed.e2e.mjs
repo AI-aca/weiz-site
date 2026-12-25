@@ -26,9 +26,9 @@ const OVER_MAX = 2;
 const LIMITS = {
   '/': { code: 63, font: 135 },
   '/songdo/': { code: 57, font: 108 },
-  '/songdo/notices/': { code: 102, font: 265 },
+  '/songdo/notices/': { code: 102, font: 145 },
   '/songdo/stories/': { code: 98, font: 180 },
-  '/admission/': { code: 101, font: 420 },
+  '/admission/': { code: 101, font: 308 },
   '/events/': { code: 93, font: 135 },
   '/songdo/stories/251/': { code: 60, font: 108 },
   '/songdo/stories/252/': { code: 64, font: 108 },
