@@ -46,8 +46,6 @@ export function keepFocus(): void {
   if (on) return;
   on = true;
   let last: Kept | null = null;
-  /** 창이 열리기 직전에 초점이 있던 단추 — 창이 닫히면(저장해 목록을 다시 그리면 그 단추도 사라진다) 여기서부터 되돌린다 */
-  let under: Kept | null = null;
   let lost = false;
   let since = 0;
   let timer = 0;
@@ -68,6 +66,7 @@ export function keepFocus(): void {
     if (!nowhere()) return forget();
     const { el, sign, row, path, dialog } = last;
     const top = [...document.querySelectorAll<HTMLElement>('dialog[open]')].at(-1);
+    // 창 안의 것은 창이 닫히면 창이 스스로 연 단추로 돌려준다(dialog 기본 동작 · 화면 코드)
     if (dialog !== Boolean(top)) return forget();
     if (el.isConnected) {
       if (usable(el)) back(el);
@@ -101,20 +100,11 @@ export function keepFocus(): void {
     const el = e.target;
     window.clearTimeout(timer);
     lost = false;
-    if (!(el instanceof Element && el.closest('dialog'))) under = null;
-    else if (last && !last.dialog) under = last;
     last = el instanceof HTMLElement && el.matches(KEEP) ? { el, sign: signOf(el), row: rowOf(el), path: pathOf(el), dialog: Boolean(el.closest('dialog')) } : null;
   });
   document.addEventListener('pointerdown', forget, true);
   document.addEventListener('keydown', (e) => e.key === 'Tab' && lost && nowhere() && forget(), true);
   new MutationObserver(() => {
-    // 창이 닫혔다: 창 안의 것은 잊고, 창을 연 단추로 돌아간다(브라우저 · 화면 코드가 이미 옮겼으면 focusin 이 under 를 비웠다)
-    if (under && !document.querySelector('dialog[open]')) {
-      last = under;
-      under = null;
-      lost = true;
-      since = 0;
-    }
     if (!last) return;
     if (!lost) {
       if (last.el.isConnected && !(last.el as HTMLButtonElement).disabled) return;
