@@ -40,7 +40,7 @@ import { HUB_LABEL, canPickCenter, centerLabel, managesCenter, ownCenterOr, pick
 import { eventAtNote } from '../event-at-note';
 import { errorText, formatDateTime, formatEventAt, fromKstInput, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
-import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
+import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, postPath, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
 import {
   SOON_TEXT,
   TEMPLATES,
@@ -62,6 +62,7 @@ import {
 import { eulReul } from '../../josa';
 import { classData, classPanel, classesFrom, copyClass, emptyClass, type ClassMarkKey, type ClassPanel } from '../editor/classes';
 import { MAX_CLASSES, type ClassRow } from '../../post-template';
+import { DEADLINE_TEXT, readDeadline, withoutDeadline, type Deadline } from '../event-deadline';
 import { MEMO_TEXT, readClasses, readEvent } from '../memo-parse';
 import {
   FILL_TEXT,
@@ -109,7 +110,7 @@ import {
 import { PHOTO_GATE_TEXT, maskedPhotos, notebookPost, photoGate, storyPhotos, templateGate, writeOpens } from '../template-gate';
 import { TEXT_PIC_TEXT, orderChecks, readPhotoChecks, type PhotoCheck } from '../editor/mask/record';
 import { DIRECT_STORY_CARDS, DIRECT_STORY_CATEGORY, MISC_CARD, directStoryHref, templateCategory, templateGroups } from '../editor/template-pick';
-import { KEEP_NOTE, clearDraft, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, resumeKindNote, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
+import { KEEP_NOTE, clearDraft, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, photosLeftNote, resumeKindNote, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
 import { autoStore, cleanupMedia, dropNotes, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
@@ -205,7 +206,7 @@ import { DIRECT_TEXT } from '../make-from-direct';
 import { restoreDeep, restoreWord, type HiddenText } from '../name-undo';
 import { maskRosterName } from '../editor/roster-input';
 import { blocks, centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, consentNeededText, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, pastEventHits, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
-import { DONE_TEXT, SITE_TEXT, UNPUBLISH_CONFIRM, editedTime, returnedBadge, statusBadge } from '../review-ui';
+import { DONE_TEXT, SITE_TEXT, UNPUBLISH_CONFIRM, editedTime, photoReview, photoUnseen, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
 import {
@@ -399,6 +400,8 @@ export interface WriteHandoff {
   event: EventForm | null;
   /** 자료에 "재원생"이라는 말이 있었다(재원생 대상 체크는 끈 채 그 옆에 알림만 — make-from-read.ts eventEnrolledHint) */
   enrolledHint?: boolean;
+  /** 자료에서 읽은 신청 마감(../event-deadline.ts) — 칸 아래에 어디서 왔는지 · 왜 비웠는지 */
+  deadline?: Deadline | null;
   step: 'pick' | 'info';
   /** 자료 기록 · 만든 AI 문장(공지 4종). 글자 · 사진만 넘기는 AI 틀(수업 살펴보기 · 학습노트 · 이모저모 · 입시정보)은 null — 그 화면의 AI 가 쓴다 */
   extract: Record<string, unknown> | null;
@@ -500,6 +503,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   } as const;
   /** 자료 · 메모에 "재원생"이라는 말이 있었다: 재원생 대상 체크 옆 알림(체크는 켜지 않는다 — 막음 #3). 화면 메모리에만 */
   let enrolledHint: '' | 'memo' | 'source' = handoff?.enrolledHint ? 'source' : '';
+  /** 자료의 신청 마감(넘겨받은 글만, 화면 메모리에만) */
+  const deadline = handoff?.deadline ?? null;
   if (row && row.template === 'event_notice') {
     root.append(h('p', { class: 'adm-count', role: 'status' }, '일정을 불러오는 중…'));
     const ev = await loadEvent(ctx.supabase, row.event_id);
@@ -1004,6 +1009,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       images: state.images,
       files: state.files,
       fresh: [...fresh],
+      ...(photos?.waiting() ? { photosLeft: photos.waiting() } : {}),
       step,
       // AI 문장: 초안 · 걸린 곳까지만(메모 · 보낸 자료는 보관하지 않음)
       ...(ai.used
@@ -1571,6 +1577,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       h('p', {}, h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에 남은 글'), ` ${at}에 자동 보관한 내용으로 이어 합니다.`),
       newer ? h('p', { class: 'adm-help' }, '그 뒤에 서버의 글이 바뀌었습니다. 이어 쓰고 저장하면 서버 내용을 덮어씁니다.') : null,
       keepRestoreNote(resumed) ? h('p', { class: 'adm-help', 'data-keep-masked': '' }, keepRestoreNote(resumed)) : null,
+      photosLeftNote(resumed) ? h('p', { class: 'adm-form__error', 'data-photos-left': '' }, photosLeftNote(resumed)) : null,
       // 누른 [새 ○○ 쓰기]와 다른 종류의 글이면 알린다(관리자 점검 1220 가-1)
       kindNote ? h('p', { class: 'adm-help', 'data-resume-kind': '' }, kindNote) : null,
       // 새 글은 이 기기에 한 건만 남는다(관리자 점검 1219 C-1): 다른 틀을 쓰려고 버리지 않아도 되게, 서버에 임시저장한 뒤 새로 시작하는 길
@@ -2150,14 +2157,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     let plan: { filled: number; guesses: number; differs: number; notes: string[]; marks: Map<MarkKey, FillMark> };
     let cut = 0;
     if (isEv()) {
-      const ev = readEvent(fill.memo, { base });
+      // 신청 마감 줄의 날짜 · 시각을 행사 일시와 "서로 다른 값"으로 보지 않게 그 조각을 빼고 읽는다(하루 따라가기 2026-12-25)
+      const ev = readEvent(withoutDeadline(fill.memo, base), { base });
       if (ev.read.status !== 'read') {
         say(ev.read.status === 'empty' ? MEMO_TEXT.empty : MEMO_TEXT.nothing, 'error');
         return paintFill(true);
       }
       cut = ev.read.cut;
       // 잠긴 동안은 대상 학년 · 재원생 대상을 건드리지 않는다(막음 #2) — 대상 글은 학년째 덧붙이는 말 칸에
-      const p = planEventFill(state.event, ev, base, { targetLocked: targetLocked(), title: state.title });
+      const p = planEventFill(state.event, ev, base, { targetLocked: targetLocked(), title: state.title, deadline: readDeadline(fill.memo, base, ev.date?.value || state.event.at.slice(0, 10)) });
       state.event = p.next;
       // 제목도 메모의 행사 이름으로(빈 제목만 — 줄에서 떼어 냈으면 노란 칸, 못 찾으면 제목 칸에 무엇을 넣을지 알림)
       state.title = p.title;
@@ -2427,6 +2435,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     photos.pick(true);
   }
 
+  /** 본문을 직접 쓴 글은 [다음]이 만들기 걸음(AI)을 건너뛴다. 수업 살펴보기는 사진 자리([이미지 n])만 있는 본문을 쓴 것으로 보지 않는다 */
+  function skipsMake(): boolean {
+    if (isEv() || isGen() || isAdm() || state.template === 'study_note' || isMisc(state.template)) return Boolean(state.body.trim());
+    return state.template === 'class_look' && Boolean(state.body.replace(/\[이미지\s*\d+\]/g, '').trim());
+  }
+
   function drawInfo(focusField?: string): void {
     const type = typeOf();
     const def = tplDef(state.template as WTemplate);
@@ -2554,7 +2568,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const aiTitle = hasMake(state.template) && !aiOff;
     // 입시정보는 제목 칸을 두지 않는다(필수 두 칸 + 메모만 — 제목은 AI 가 쓰고 미리보기에서 고친다)
     if (!isAdm()) {
-      const titleField = field('제목', titleId, title, isEv() ? (aiTitle ? AI_TEXT.eventTitleHelp : '안내 글과 일정에 같은 제목이 쓰입니다.') : aiTitle ? AI_TEXT.titleHelp : null, true);
+      // 본문이 이미 있으면 [다음]이 만들기 걸음(AI)을 건너뛰어 제목을 바로 본다 — 그때는 "비워 두어도 됩니다"라고 하지 않는다(하루 따라가기 2026-12-25)
+      const titleHelp = (): string => (isEv() ? (aiTitle && !skipsMake() ? AI_TEXT.eventTitleHelp : '안내 글과 일정에 같은 제목이 쓰입니다.') : aiTitle ? (skipsMake() ? AI_TEXT.titleNow : AI_TEXT.titleHelp) : '');
+      const titleField = field('제목', titleId, title, titleHelp() || null, true);
+      const titleLine = titleField.querySelector<HTMLElement>('.adm-help');
+      if (titleLine) form.addEventListener('input', () => (titleLine.textContent = titleHelp()));
       form.append(titleField);
       // 설명회: 메모 채우기 표시(노란 칸 · 메모에 없음 + 무엇을 넣을지)
       if (isEv()) slotMark(EVENT_TITLE_KEY, titleField, () => state.title.trim());
@@ -2755,7 +2773,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       form.append(moreFold(isAdm() ? 'admission_body' : 'class_open', '본문 · 사진', Boolean(state.body.trim()) || hasPhotos || aiOff || !carry.el.hidden, [carry.el, bodyBox.el, photos?.el ?? null]));
     } else if (evFields) {
       // 설명회 · 간담회: 끝 시각 · 신청 마감 · 다루는 내용 · 사진은 [더 넣기](값이 있거나 노란 칸 · 다른 값이 있으면 펼침). 정원은 접기 밖(B-5)
-      const markOpen = (['end'] as const).some((k) => {
+      const markOpen = Boolean(deadline?.problem) || (['end', 'apply'] as const).some((k) => {
         const m = fill.marks.get(eventMarkKey(k));
         const st = m ? liveState(m, eventValue(state.event, k)) : null;
         return st === 'guess' || st === 'differs';
@@ -2804,7 +2822,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       // 본문을 직접 쓴 설명회 · 학습노트는 만들기 걸음을 건너뛴다(직접 쓰기 길의 걸음 수 그대로 — PR #288 채점 감점 "걸음 +1")
       // 일반 공지도 같다(본문을 직접 썼으면 미리보기로 — 원장님 요구 2026-12-16)
       // 통합 입시정보도 같다: [AI 글 없이 직접 쓰기]로 본문을 쓴 뒤 [다음]이 방금 떠난 만들기 걸음으로 되돌아갔다(관리자 화면 걷기 12-23 4절 — 입시정보 쓰기 걸음)
-      btn('다음', 'next', () => leave(hasMake(state.template) && !((isEv() || isGen() || isAdm() || state.template === 'study_note' || isMisc(state.template)) && state.body.trim()) ? 'make' : 'preview'), true),
+      btn('다음', 'next', () => leave(hasMake(state.template) && !skipsMake() ? 'make' : 'preview'), true),
     ].filter((b): b is HTMLButtonElement => b !== null);
     root.append(form);
     mountFooter(form, footer(buttons));
@@ -2851,6 +2869,18 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // 끝 시각이 있으면 끝날 때까지는 지난 일정이 아니다(공개할 때 묻는 규칙과 같게)
     atField.append(eventAtNote(at.el, { end: () => (end.el.value ? fromKstInput(`${at.el.value.slice(0, 10)}T${end.el.value}`) : null), watch: [end.el] }));
     const apply = input('apply', 'ev_apply', { type: 'date' });
+    const applyField = field('신청 마감', apply.id, apply.el, '날짜만 고르면 그날 23:59(한국 시간)까지 받습니다. 행사 당일을 고르면 시작 시각까지 받습니다. 비우면 시작 시각까지 받습니다.', false);
+    if (deadline) {
+      const note = h('p', { class: 'adm-help', 'data-ev-deadline-note': deadline.problem || 'filled' });
+      const paint = () => {
+        const now = state.event.apply;
+        note.hidden = deadline.value ? now !== deadline.value : Boolean(now);
+        note.textContent = deadline.problem ? DEADLINE_TEXT[deadline.problem](deadline.quote) : [DEADLINE_TEXT.filled(deadline.quote), deadline.timed ? DEADLINE_TEXT.timed : ''].filter(Boolean).join(' ');
+      };
+      paint();
+      apply.el.addEventListener('input', paint);
+      applyField.append(note);
+    }
     const loc = input('location', 'ev_location', { type: 'text', maxlength: EVENT_LIMITS.location });
     const target = input('target', 'ev_target', { type: 'text', maxlength: EVENT_LIMITS.target, placeholder: '예: 학부모' });
     const cap = input('capacity', 'ev_capacity', { type: 'number', inputmode: 'numeric', min: EVENT_LIMITS.capacityMin, max: EVENT_LIMITS.capacityMax, step: 1 });
@@ -2922,7 +2952,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ],
       more: [
         marked('end', field('끝 시각', end.id, end.el, '같은 날 끝나는 시각. 비우면 시작 시각만 보입니다.', false)),
-        field('신청 마감', apply.id, apply.el, '날짜만 고르면 그날 23:59(한국 시간)까지 받습니다. 행사 당일을 고르면 시작 시각까지 받습니다. 비우면 시작 시각까지 받습니다.', false),
+        marked('apply', applyField),
       ],
     };
   }
@@ -4483,7 +4513,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       memo: before.memo,
       event: state.template === 'event_notice' ? state.event : null,
       classes: Array.isArray(tdata.classes) ? tdata.classes : [],
-    });
+    }, kstDate());
     const extra = [!d.passed ? TEXT_PIC_READ.partial : '', ...more, fill.cutAt ? TEXT_PIC_READ.cut(fill.cutAt) : ''];
     if (!fill.changed) {
       picRead.error = [emptyText, ...extra].filter(Boolean).join(' ');
@@ -5025,7 +5055,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     return [
       { label: '종류', value: EVENT_KIND_LABEL[kind] ?? '' },
       { label: '일시', value: v ? `${when(v.event_at)}${ev.end ? ` – ${ev.end}` : ''}` : '' },
-      { label: '신청 마감', value: v ? when(v.apply_until ?? v.event_at) : '' },
+      // 비운 칸은 비웠다고 적는다 — 시작 시각만 보이면 정한 마감처럼 읽힌다(하루 따라가기 2026-12-25)
+      { label: '신청 마감', value: v ? (v.apply_until ? when(v.apply_until) : DEADLINE_TEXT.empty(when(v.event_at))) : '' },
       { label: '장소', value: ev.location.trim() },
       { label: '대상', value: eventTargetText(ev) ?? '' },
       // 잠긴 동안은 "아니요"로도 적지 않는다(고른 값처럼 보이지 않게 — 줄을 뺀다)
@@ -5092,8 +5123,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           : btn(final === 'fix-publish' ? fixLabel() : ACTION_LABEL[final], final, () => void submit(), true),
       ]),
     );
+    // 총괄이 확인 대기 글을 여기서 고쳐 공개할 때도 확인 대기 화면과 같은 사진 확인을 거친다(../review-ui.ts photoUnseen)
+    photoSeen =
+      isOwner && row !== null && statusOf(row) === 'pending' && masked()
+        ? photoReview({ images: state.images, template_data: tdata(), body: state.body, center_id: state.center_id, author_id: row.author_id, requested_by: row.requested_by, category: state.category })
+        : null;
+    if (photoSeen) scope.querySelector('[data-post-notes]')?.before(photoSeen.el);
     void runCheck().then(({ hits, p }) => drawReport(report, hits, p));
   }
+  /** 사진 확인 칸(총괄이 확인 대기 글을 고쳐 공개할 때만) */
+  let photoSeen: ReturnType<typeof photoReview> = null;
 
   async function runCheck(): Promise<{ hits: CheckHit[]; p: Problem | null }> {
     // 설명회·간담회: 일정의 글자 칸(장소 · 대상)도 같은 자동 검사(일정 제목은 글 제목과 같은 값이라 한 번만 본다)
@@ -5228,6 +5267,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       report?.scrollIntoView({ block: 'start' });
       return;
     }
+    const unseen = photoUnseen(photoSeen, act);
+    if (unseen) return fail(unseen.message, unseen.focus);
     // 센터 관리자의 공개 짝: 공개 글 · 일정은 그대로 두고 바뀐 칸만 수정 요청으로(묶음 ER)
     if (asking()) return sendEditRequest();
     // AI 문장을 쓴 글: 운영실은 임시저장 글에만 원본 기록을 쓸 수 있다(post_sources 정책) — 임시저장 → 기록 → 확인 요청
@@ -5396,6 +5437,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         { class: 'adm-done-box', role: 'status', 'data-write-done': 'edit-request' },
         h('p', { class: 'adm-done-box__t' }, '수정 요청을 보냈습니다'),
         h('p', {}, EDIT_TEXT.openNote),
+        // 보낸 바로 그 화면에서 알린다 — 앞서는 글을 다시 열어야만 보였다(하루 따라가기 2026-12-25)
+        eventRow && ereq?.event_values ? movedNote(ctx.supabase, String(eventRow.id ?? ''), movedFields(eventRow, ereq.event_values), MOVED_TEXT.manager) : null,
         ereq ? h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-action': 'edit-withdraw', onclick: () => void withdrawRequest() }, EDIT_TEXT.withdraw) : null,
       ),
       h('section', { class: 'adm-section', 'aria-labelledby': 'write-sum' }, h('h2', { class: 'adm-h2', id: 'write-sum' }, '수정 요청한 글'), summaryCard(false)),
@@ -5439,6 +5482,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
                 ? `총괄 관리자가 공개하면 안내 글은 홈페이지 ${POST_TYPE_LABEL[type]}에, 일정은 설명회·간담회·행사 일정 목록에 함께 올라갑니다. 돌려보내면 사유와 함께 둘 다 임시저장으로 돌아옵니다.`
                 : `총괄 관리자가 공개하면 홈페이지 ${POST_TYPE_LABEL[type]}에 올라갑니다. 돌려보내면 사유와 함께 이 글이 임시저장으로 돌아옵니다.`,
           ),
+          // 방금 공개한 글이 방문자에게 어떻게 보이는지 바로(글 목록 카드의 단추와 같은 이름 · 주소)
+          published && row ? h('a', { class: 'adm-btn adm-btn--small', href: postPath({ id: row.id, type, center_id: (row.center_id as string | null) ?? null }), target: '_blank', rel: 'noopener', 'data-action': 'view-site' }, '사이트에서 보기') : null,
         ),
       );
     }
