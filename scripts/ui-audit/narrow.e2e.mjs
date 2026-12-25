@@ -13,6 +13,7 @@
  * 실행: node --test --test-concurrency=1 scripts/ui-audit/narrow.e2e.mjs   (포트 UI_NARROW_PORT, 기본 4498)
  */
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import { launch, openPage, settle, startPreview } from './harness.mjs';
 
@@ -56,13 +57,17 @@ function scan(scope) {
   const limit = (el) => {
     for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
       const s = getComputedStyle(a);
-      if (/auto|scroll/.test(s.overflowX) || s.textOverflow === 'ellipsis' || s.webkitLineClamp !== 'none') return Infinity;
+      // 창 본문은 위아래로만 넘기는 칸이다(가로도 auto 로 계산된다) — 옆으로 넘기는 줄로 보면 창 안 넘침을 하나도 못 잡는다(PR 379 채점 1)
+      if ((/auto|scroll/.test(s.overflowX) && !a.matches('dialog, .pmodal__body')) || s.textOverflow === 'ellipsis' || s.webkitLineClamp !== 'none') return Infinity;
       if (boxed(a)) return a.getBoundingClientRect().right;
     }
     return innerWidth;
   };
   const bad = [];
   if (document.documentElement.scrollWidth > innerWidth) bad.push(`화면이 옆으로 넘침 ${document.documentElement.scrollWidth}`);
+  for (const el of document.querySelectorAll('.pmodal__body')) {
+    if (seen(el) && el.scrollWidth > el.clientWidth) bad.push(`창 본문이 옆으로 넘침 ${el.scrollWidth}/${el.clientWidth}`);
+  }
   for (const el of root.querySelectorAll('*')) {
     if (!seen(el) || el.matches('option, br, source, script, style')) continue;
     if (boxed(el) || el.matches('input, select, button')) {
@@ -155,6 +160,67 @@ test('좁은 폭: 글 안에서 연 예약 창도 긴 법인 이름에 넘치지
   const found = await narrow(page, '예약 창', 'dialog.pmodal');
   await context.close();
   assert.deepEqual(found, []);
+});
+
+/** 가짜 빌드에는 센터 전화가 없다 — 지어낸 번호 두 개를 이어 적은 가장 긴 꼴("번호 / 번호")을 넣어 연다 */
+async function withPhones(path, width) {
+  const { page, context } = await openPage(browser, 'about:blank', { width, reduce: true });
+  await context.route(base + path.split('?')[0] + '**', async (route) => {
+    if (route.request().resourceType() !== 'document') return route.fallback();
+    const res = await route.fetch();
+    let n = 0;
+    const body = (await res.text())
+      .replace(/&quot;phone&quot;:null,&quot;phoneText&quot;:&quot;[^&]*&quot;/g, () => (n += 1) && `&quot;phone&quot;:&quot;032-000-000${n} / 010-0000-000${n}&quot;,&quot;phoneText&quot;:&quot;032-000-000${n} / 010-0000-000${n}&quot;`)
+      .replace(/\[[^\[\]<>"&]*센터 전화번호\]/g, '032-000-0009 / 010-0000-0009');
+    await route.fulfill({ response: res, body });
+  });
+  await page.goto(base + path);
+  await settle(page);
+  return { page, context };
+}
+
+test('폭 180 · 200: 네 센터의 예약 화면 · 첫 화면이 긴 센터 전화에도 옆으로 넘치지 않고, 전화 한 줄이 센터 칸 폭 안에 있다', async () => {
+  const found = [];
+  await pool(CENTERS.flatMap((c) => [`/reserve/?type=test&center=${c}`, `/${c}/`].flatMap((path) => [180, 200].map((width) => [c, path, width]))), async ([c, path, width]) => {
+    const { page, context } = await withPhones(path, width);
+    const select = page.locator('[data-booking-form] select[name="center_id"]');
+    await select.selectOption('');
+    await select.selectOption(c);
+    const line = page.locator('[data-booking-form] select[name="center_id"] ~ a[data-center-phone-link]');
+    assert.match(await line.innerText(), /032-000-\d{4} \/ 010-0000-\d{4}/, '긴 전화가 들어가야 뜻이 있는 시험이다');
+    for (const b of await page.evaluate(scan, '')) found.push(`${width} ${path}: ${b}`);
+    const over = await line.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return Math.round(range.getBoundingClientRect().right - el.parentElement.querySelector('select').getBoundingClientRect().right);
+    });
+    if (over > 0) found.push(`${width} ${path}: 전화 한 줄이 센터 칸보다 ${over}px 나감`);
+    await context.close();
+  });
+  assert.deepEqual(found.sort(), []);
+});
+
+test('폭 180 · 200: 센터 첫 화면 소식지 카드의 사진 위에 연 · 월이 남는다', async () => {
+  const lost = [];
+  for (const width of [180, 200]) {
+    const { page, context } = await openPage(browser, `${base}/songdo/notices/`, { width, reduce: true });
+    await settle(page);
+    const card = await page.evaluate(() => [...document.querySelectorAll('.pcard')].find((c) => c.querySelector('.pcard__over-kind')?.textContent === '소식지')?.outerHTML);
+    assert.ok(card, '공지 목록에 소식지 카드가 있어야 뜻이 있는 시험이다');
+    await page.goto(`${base}/songdo/`);
+    await settle(page);
+    const got = await page.evaluate((html) => {
+      const li = document.querySelector('#notice .crow > li');
+      li.innerHTML = html;
+      const month = li.querySelector('.pcard__over-title');
+      const [a, b, kind] = [month, li.querySelector('.pcard__media'), li.querySelector('.pcard__over-kind')].map((el) => el.getBoundingClientRect());
+      return { text: month.textContent, inside: month.checkVisibility() && a.height > 0 && month.scrollHeight <= month.clientHeight + 1 && a.top >= kind.bottom && a.bottom <= b.bottom && a.right <= b.right + 6 };
+    }, card);
+    assert.match(got.text, /^\d{4}년 \d{1,2}월$/);
+    if (!got.inside) lost.push(`${width}: ${got.text}`);
+    await context.close();
+  }
+  assert.deepEqual(lost, []);
 });
 
 test('첫 장면: 아주 좁은 폭에서도 넘김 단추 줄이 [오시는 길] 단추와 12px 넘게 떨어진다', async () => {
@@ -301,6 +367,25 @@ test('스크립트가 오기 전: 메뉴가 열리고 닫히며, 온 뒤에도 �
   await context.close();
 });
 
+test('스크립트가 오기 전: 메뉴 안의 링크를 누르면 메뉴가 닫힌다', async () => {
+  const { page, context, errors, release } = await heldPage('/');
+  const menu = page.locator('[data-menu]');
+  for (const late of [false, true]) {
+    if (late) {
+      release();
+      await page.waitForLoadState('load');
+      await page.waitForTimeout(500);
+    }
+    await page.locator('[data-menu-toggle]').click();
+    await menu.locator('a[href*="#"]').first().click();
+    assert.equal(await menu.isVisible(), false, late ? '온 뒤' : '오기 전');
+    assert.equal(await page.locator('[data-menu-toggle]').getAttribute('aria-label'), '메뉴 열기');
+  }
+  assert.match(page.url(), /#/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('스크립트가 오기 전: [센터 전화] 목록이 열리고, 온 뒤에는 뒤 화면이 잠긴다', async () => {
   const { page, context, errors, release } = await heldPage('/');
   const sheet = page.locator('#bottom-sheet-call');
@@ -330,16 +415,27 @@ test('스크립트가 오기 전에 누른 [내 위치에서 가까운 센터]�
   await context.close();
 });
 
-test('교습비 화면의 돌아가는 줄은 처리방침 화면의 줄과 같은 꼴이다(테두리 없는 글자 링크)', async () => {
+test('교습비 화면의 돌아가는 줄은 처리방침 · 입시정보 화면의 줄과 말 · 꼴이 같고, 그 말 때문에 글꼴 조각을 더 받지 않는다', async () => {
   const style = (el) => {
     const s = getComputedStyle(el);
     return [s.display, s.columnGap, s.borderTopWidth, s.paddingLeft, s.backgroundColor, s.fontSize, s.fontWeight, s.color, s.textDecorationLine, el.getBoundingClientRect().height].join(' ');
   };
+  // 돌아가는 줄의 글자가 모두 처음부터 받는 조각(s)에 들어 있다 — 한 글자라도 빠지면 첫 그리기 전에 33KB 를 더 받는다
+  const css = await readFile(new URL('../../src/styles/fonts.css', import.meta.url), 'utf8');
+  const ranges = /Pretendard-Medium\.s\.woff2[^;]*; unicode-range: ([^;]+);/.exec(css)[1].split(', ').map((r) => r.slice(2).split('-').map((h) => parseInt(h, 16)));
+  const outside = [...'←송도센터로청라시흥배곧김포한강산본돌아가기'].filter((ch) => !ranges.some(([a, b = a]) => ch.codePointAt(0) >= a && ch.codePointAt(0) <= b));
+  assert.deepEqual(outside, [], '기본 글꼴 조각에 없는 글자');
   for (const width of [360, 1280]) {
     const { page, context } = await openPage(browser, `${base}/songdo/tuition/`, { width });
-    const mine = await page.locator('.tuition__back a').evaluate(style);
-    await page.goto(`${base}/privacy/`, { referer: `${base}/songdo/` });
-    assert.equal(mine, await page.locator('[data-from-center-link]').evaluate(style), String(width));
+    const words = (el) => el.textContent.replace(/\s+/g, ' ').trim();
+    const back = page.locator('.tuition__back a');
+    const [mine, text] = [await back.evaluate(style), await back.evaluate(words)];
+    for (const path of ['/privacy/', '/admission/']) {
+      await page.goto(base + path, { referer: `${base}/songdo/` });
+      const link = page.locator('[data-from-center-link]');
+      assert.equal(text.replace(/\s/g, ''), (await link.evaluate(words)).replace(/\s/g, ''), `${path} ${width}: 같은 말`);
+      assert.equal(mine, await link.evaluate(style), `${path} ${width}: 같은 꼴`);
+    }
     await context.close();
   }
 });
