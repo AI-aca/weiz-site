@@ -65,7 +65,7 @@ export function planPdf(c: PdfCheck, pick?: PdfPick): PdfPlan {
 
 /** 보여 주지 못해 뺀 까닭(보낸 뒤의 말) */
 const HIDDEN_WHY: Readonly<Record<HiddenWhy, string>> = {
-  many: `그림이 든 쪽은 한 번에 ${PDF_PICK_LIMITS.pages}쪽까지만 봐서`,
+  many: `그림이 든 쪽을 한 번에 ${PDF_PICK_LIMITS.pages}쪽까지만 보므로`,
   late: '시간 안에 열지 못해',
   image: '이 기기에서 열지 못한 그림이 있어',
 };

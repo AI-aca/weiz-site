@@ -90,8 +90,10 @@ async function toWrite(page, site, file) {
 /** ② 에서 그 종류를 골라 ③ 까지(노란 칸 · 빠진 칸은 모두 확인 · 나중에) */
 async function pickKind(page, kind) {
   await page.locator('[data-mf-read]').click();
-  await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
+  await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
   if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+  // 올린 사진이 있으면 보내기 전에 고르는 화면이 뜬다(PR 391 문-2)
+  if (await page.locator('[data-mf-chosen="image"]').count()) await confirmPdf(page);
   await page.locator('[data-mf-stage="kind"]').waitFor();
   if (!(await page.locator(`[data-mf-kind="${kind}"]`).isVisible())) await page.locator('[data-mf-other] summary').click();
   await page.locator(`[data-mf-kind="${kind}"]`).click();
@@ -460,7 +462,7 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
     await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 수업 사진.png', mimeType: 'image/png', buffer: await pic('#e0e0e0', 'png') });
     await page.locator('[data-mf-chosen="image"]').waitFor();
     await page.locator('[data-mf-read]').click();
-    await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
+    await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor();
     if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
     await confirmPdf(page);
     await page.locator('[data-mf-stage="kind"]').waitFor();

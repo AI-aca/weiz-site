@@ -1558,9 +1558,12 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       pictures.splice(pictures.indexOf(p), 1);
     }
     if (!texts && !pictures.some((p) => seenBy(p.blob))) {
-      // 다시 고를 수 있으면 고르기 화면을 그대로 둔다
-      if (look && look.check.faces.length + look.check.hidden.length < cands.length) st.picAsk = look;
-      return showFileError(look && look.check.faces.length === cands.length ? PICTURE_SEND_TEXT.faces : PICTURE_SEND_TEXT.none);
+      if (!look || look.check.faces.length === cands.length) return showFileError(PICTURE_SEND_TEXT.faces);
+      // 다시 고를 수 있게 자료와 고르기 화면을 그대로 둔다(옛 화면도 고른 파일을 비우지 않는다)
+      st.picAsk = look;
+      st.busy = false;
+      st.fileErrors = [PICTURE_SEND_TEXT.none];
+      return host.draw('[data-mf-pick-file]');
     }
     // 기록: 사람이 보고 넣기로 고른 그림(누가 · 언제 · 어느 그림)
     st.faceLog = (look?.items ?? []).flatMap((x, i) => (answer?.keep.includes(i + 1) && seenBy(seenPics.get(x.key)?.blob ?? x.blob) ? [{ key: x.key, picture: x.name, answer: 'none' as const, by: ctx.admin.id, at: new Date().toISOString() }] : []));

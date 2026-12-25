@@ -52,7 +52,7 @@ test('글: 빼고 보낸 쪽마다 까닭(얼굴 · 빼기로 고름 · 보여 �
   assert.match(left, /PDF 의 2~3쪽은 사람 얼굴이 있어 보내지 않았습니다\. PDF 의 5쪽은 빼기로 골라 보내지 않았습니다\. PDF 의 9쪽은 이 기기에서 열지 못한 그림이 있어 보내지 않았습니다\. 그 쪽에만 있던 내용은 직접 적어 주세요\.$/);
   assert.doesNotMatch(PDF_SEND_TEXT.left(c, { keep: [5], drop: [] }), /5쪽/);
   // 까닭마다 다른 말(PR 391 세 번째 채점 감점 2)
-  assert.match(PDF_SEND_TEXT.left(check(45, { pics: [1, 41, 42], hidden: [{ page: 41, why: 'many' }, { page: 42, why: 'late' }] })), /41쪽은 그림이 든 쪽은 한 번에 40쪽까지만 봐서 보내지 않았습니다\. PDF 의 42쪽은 시간 안에 열지 못해 보내지 않았습니다/);
+  assert.match(PDF_SEND_TEXT.left(check(45, { pics: [1, 41, 42], hidden: [{ page: 41, why: 'many' }, { page: 42, why: 'late' }] })), /41쪽은 그림이 든 쪽을 한 번에 40쪽까지만 보므로 보내지 않았습니다\. PDF 의 42쪽은 시간 안에 열지 못해 보내지 않았습니다/);
 });
 
 test('다시 묶은 PDF: 쪽 수 · 자리표(xref)가 맞고 준 그림 말고는 아무것도 들어 있지 않다', () => {

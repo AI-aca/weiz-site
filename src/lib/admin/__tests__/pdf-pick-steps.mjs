@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 /** 고르는 화면이 뜰 때까지. 그때까지 나간 요청이 없어야 한다 */
 export async function waitPick(page, sent = () => 0) {
-  await page.locator('[data-pdf-pick], [data-pdf-face-ask], [data-text-pics-done="doc"], [data-mf-stage="kind"], [data-write-handoff-note], [data-mf-file-error], [data-doc-read-error], [data-text-pics-done], [data-text-pics-error], [data-text-pics-link], [data-mf-error]:not([hidden]):not(:empty)').first().waitFor({ timeout: 90_000 });
+  await page.locator('[data-pdf-pick], [data-pdf-face-ask], [data-text-pics-done="doc"], [data-mf-stage="kind"], [data-write-handoff-note], [data-mf-file-error], [data-doc-read-error], [data-text-pics-done], [data-text-pics-error], [data-text-pics-link]').first().waitFor({ timeout: 90_000 });
   assert.equal(sent(), 0, '확인을 받지 않고 AI 에 보냄');
   assert.equal(await page.locator('[data-pdf-pick]').count(), 1, '그림을 보여 주고 고르게 하는 화면이 없음');
   return page.locator('[data-pdf-pick]');

@@ -39,7 +39,7 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     await fakeFaces(page);
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [], post_sources: [], ai_limits: limits(on) }, functions: { 'ai-extract': fn }, keepInserts: true });
     await page.goto(`${base}/admin/make-from/?from=${from}`);
-    await page.waitForFunction(() => document.querySelector('[data-mf-level="new"]') || document.querySelector('[data-ai-off]'));
+    await page.waitForFunction(() => document.querySelector('[data-mf-level="new"], [data-mf-level="old"]') || document.querySelector('[data-ai-off]'));
     if (kind) await page.locator('[data-mf-hint]').selectOption(kind);
     return log;
   }
@@ -412,7 +412,7 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     await stageKind(page);
     // 앞 묶음으로 돌아가지 않으므로 3쪽은 첫 묶음에서 넣기로 고른 그대로다
     assert.match(sentPdf(log).toString('latin1'), /\/Count 40 /);
-    assert.match(await page.locator('[data-mf-pdf-left]').innerText(), /41~45쪽은 이 기기에서 보여 드리지 못해 보내지 않았습니다/);
+    assert.match(await page.locator('[data-mf-pdf-left]').innerText(), /41~45쪽은 그림이 든 쪽을 한 번에 40쪽까지만 보므로 보내지 않았습니다/);
   });
 
   await scenario('재작업391 (다-3) 360px 글자만 있는 PDF 는 묻지 않고 보낸다 · 모두 빼면 보내지 않는다', async () => {
@@ -534,15 +534,16 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
   /** 지금까지 보낸 모든 요청에 든 그림 수(PDF 빼고) · 한 요청의 그림 */
   const picsOf = (c) => [...(c?.body.files ?? []), ...(c?.body.file ? [c.body.file] : [])].filter((f) => f.mime !== 'application/pdf');
   const sentPics = (log) => calls(log).flatMap(picsOf).length;
-  /** 스캔한 종이 그림(가짜) — 글자가 있을 만한 크기, 얼굴 찾기는 아무것도 찾지 못함 */
-  const paper = async (bg = '#f7f5ef') => (await sharp({ create: { width: 1240, height: 1754, channels: 3, background: bg } }).composite([{ input: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1754"><g fill="#333"><rect x="100" y="150" width="900" height="24"/><rect x="100" y="220" width="1000" height="24"/><rect x="100" y="290" width="700" height="24"/></g></svg>') }]).jpeg().toBuffer());
+  /** 스캔한 종이 그림(가짜) — 글자가 있을 만한 크기, 얼굴 찾기는 아무것도 찾지 못함(잡음은 스캔한 종이처럼 파일이 커지게) */
+  const paper = async (rows = 3) => (await sharp({ create: { width: 1240, height: 1754, channels: 3, background: '#f7f5ef', noise: { type: 'gaussian', mean: 235, sigma: 12 } } }).composite([{ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1754"><g fill="#333">${Array.from({ length: rows }, (_, i) => `<rect x="100" y="${150 + i * 70}" width="${900 - i * 40}" height="24"/>`).join('')}</g></svg>`) }]).jpeg().toBuffer());
   const paperPic = { bytes: new Uint8Array(await paper()), width: 1240, height: 1754 };
   /** 고르는 화면 · 끝난 화면 · 오류 가운데 먼저 뜨는 것까지 */
   const settled = async (page) => {
-    await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"], [data-write-handoff-note], [data-text-pics-done], [data-text-pics-error], [data-mf-file-error], [data-mf-error]:not([hidden]):not(:empty)').first().waitFor({ timeout: 60_000 });
+    const end = '[data-pdf-pick], [data-mf-stage="kind"], [data-write-handoff-note], [data-text-pics-done], [data-text-pics-error], [data-mf-file-error], [data-mf-error]:not([hidden]):not(:empty)';
+    await page.locator(`[data-mf-before], ${end}`).first().waitFor({ timeout: 60_000 });
     if (!(await page.locator('[data-mf-before]').count())) return;
     await page.locator('[data-mf-before-skip]').click();
-    await settled(page);
+    await page.locator(end).first().waitFor({ timeout: 60_000 });
   };
 
   for (const [width, gate] of [[360, false], [1280, false], [360, true]]) {
@@ -572,7 +573,7 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
       const page = await newPage(width);
       const log = await open(page, { from: 'notice' });
       const make = { docx: docxWithPics, hwpx: hwpxWithPics, hwp: hwpWithPics }[kind];
-      const file = { name: `스캔.${kind}`, mimeType: 'application/octet-stream', buffer: Buffer.from(make(['[가짜] 겨울 책 읽기 행사 안내', '[가짜] 자세한 것은 아래 그림에 있습니다.'], [{ file: 'image1.jpg', bytes: paperPic.bytes }, { file: 'image2.jpg', bytes: new Uint8Array(await paper('#e9f0f7')) }])) };
+      const file = { name: `스캔.${kind}`, mimeType: 'application/octet-stream', buffer: Buffer.from(make(['[가짜] 겨울 책 읽기 행사 안내', '[가짜] 자세한 것은 아래 그림에 있습니다.'], [{ file: 'image1.jpg', bytes: paperPic.bytes }, { file: 'image2.jpg', bytes: new Uint8Array(await paper(8)) }])) };
       await put(page, [file]);
       await press(page, '[data-mf-read]');
       await settled(page);
@@ -587,12 +588,21 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
       await shot(page, `pick-pic-${kind}-${width}.png`);
       // 크게 본 그림이 곧 보내는 그림
       await box.locator('[data-pdf-see="1"]').click();
-      const big = await page.locator('[data-pdf-big] img').first().evaluate(async (i) => [...new Uint8Array(await (await fetch(i.src)).arrayBuffer())]);
+      const pixels = (loc) => loc.evaluate(async (i) => {
+        await i.decode();
+        const c = Object.assign(document.createElement('canvas'), { width: i.naturalWidth, height: i.naturalHeight });
+        c.getContext('2d').drawImage(i, 0, 0);
+        return c.toDataURL('image/png');
+      });
+      const big = await pixels(page.locator('[data-pdf-big] img').first());
       await page.locator('[data-pdf-big-close]').click();
       await confirmPdf(page, { drop: [2], sent: sentN(log) });
       await stageKind(page);
       assert.equal(calls(log).length, 1);
-      assert.deepEqual(picsOf(calls(log)[0]).map((f) => Buffer.from(f.data, 'base64').equals(Buffer.from(big))), [true], '본 그림과 다른 것을 보냄');
+      const got = picsOf(calls(log)[0]);
+      assert.equal(got.length, 1, '뺀 그림을 보냄');
+      await page.evaluate((src) => document.body.append(Object.assign(document.createElement('img'), { src, id: 'sent-pic' })), `data:${got[0].mime};base64,${got[0].data}`);
+      assert.ok((await pixels(page.locator('#sent-pic'))) === big, '본 그림과 다른 것을 보냄');
       assert.match(await page.locator('[data-mf-pics-unread]').innerText(), /^그림 1장은 보내지 않았습니다/);
     });
   }
