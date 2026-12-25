@@ -316,7 +316,8 @@ test('없는 글 · 일정: 큰 제목이 "…을 찾을 수 없습니다" 이�
     assert.deepEqual(await main.locator('h1:visible, h2:visible').allTextContents(), [title], path);
     const text = await main.innerText();
     assert.equal(text.split('찾을 수 없습니다').length - 1, 1, `${path}: 같은 말을 되풀이하지 않는다`);
-    assert.match(text, /공개가 끝/, `${path}: 까닭`);
+    // 번호가 빠진 주소는 삭제된 것이 아니라 링크가 잘린 것이라고 말한다(PR 390 채점)
+    assert.match(text, path.endsWith('/event/') ? /주소가 잘려 일정 번호가 빠졌을 수 있습니다/ : /공개가 끝/, `${path}: 까닭`);
     await context.close();
   }
 });

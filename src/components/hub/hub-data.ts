@@ -77,6 +77,8 @@ export type EventLoaded ={ ok: true; data: EventRow | null } | { ok: false; reas
 /** 첫 문장은 큰 제목, 나머지는 아래 상자 — 글 화면(posts/PostArticle.astro)의 "글을 찾을 수 없습니다"와 같은 꼴 */
 export const DETAIL_MSG = {
   notFound: '일정을 찾을 수 없습니다. 삭제되었거나 공개가 끝난 일정일 수 있습니다.',
+  /** 주소에 일정 번호(?id=)가 없음 — 삭제된 것이 아니라 링크가 잘린 것이므로 따로 말한다(PR 390 채점) */
+  noId: '일정을 찾을 수 없습니다. 주소가 잘려 일정 번호가 빠졌을 수 있습니다.',
   error: '일정을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.',
   unconfigured: '지금은 일정을 불러올 수 없습니다. 잠시 후 다시 시도해 주세요.',
 } as const;

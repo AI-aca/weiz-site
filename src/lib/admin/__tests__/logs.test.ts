@@ -102,6 +102,9 @@ test('상세 줄: 작업 · 대상 · 상태 전이(종류별 이름) · 바뀐 
       ['extra', '예'],
     ],
   );
+  // 실적 한 기록 안에서 "건"과 "줄"이 섞이지 않는다(PR 390 채점)
+  const shown = detailLines({ action: 'result.publish', target_type: 'result_entries', target_id: null, category: 'result', meta: { count: 2, published: 2, hidden: 0 } });
+  assert.deepEqual(shown.map(([k]) => k).slice(2), ['건수', '공개한 실적', '숨긴 실적']);
   assert.deepEqual(detailLines({ action: 'x.y', target_type: 'zz', target_id: null, category: 'system', meta: null }), [
     ['작업', 'x.y'],
     ['대상', 'zz'],

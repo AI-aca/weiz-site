@@ -391,8 +391,8 @@ export function detailLines(row: Pick<LogRow, 'action' | 'target_type' | 'target
   }
   for (const [key, label] of [
     ['import_batch', '가져온 묶음'],
-    ['published', '공개한 줄'],
-    ['hidden', '숨긴 줄'],
+    ['published', '공개한 실적'],
+    ['hidden', '숨긴 실적'],
     ['purpose', 'AI 목적'],
     ['template', '틀'],
     ['post_id', '글 번호'],
