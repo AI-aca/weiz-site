@@ -75,7 +75,7 @@ test('[AI 로 PDF 읽고 넘기기] 옆 글: 보내는 것을 그대로 — 문�
   assert.equal(typeof PDF_TEXT_WORDS.gateSend, 'function', '단추가 보내는 것을 적은 글이 없음');
   assert.match(PDF_TEXT_WORDS.gateSend(none), /누르면 PDF 를 AI 에 보내고, AI 가 읽어 정리한 글을 넘깁니다\. 그림이 든 PDF 쪽은 보내기 전에 보여 드리고, 넣기로 고른 쪽만 보냅니다\.$/);
   const all = PDF_TEXT_WORDS.gateSend({ docs: true, memo: true, asked: true, docPics: true, photos: true });
-  for (const s of ['PDF 와 함께 넣은 문서 글 · 메모 · 물음에 적은 답도 AI 에 보내고', '문서 속 그림은 글자가 있을 만하고 사람이 없는 것만 보냅니다', '따로 넣은 사진은 보내지 않습니다']) assert.ok(all.includes(s), all);
+  for (const s of ['PDF 와 함께 넣은 문서 글 · 메모 · 물음에 적은 답도 AI 에 보내고', '문서 속 그림은 글자가 있을 만한 것을 보내기 전에 보여 드리고, 넣기로 고른 그림만 보냅니다', '따로 넣은 사진은 보내지 않습니다']) assert.ok(all.includes(s), all);
 });
 
 test('칸이 좁은 표: 칸 셋 · 줄 셋 이상에서 같은 자리에 틈이 이어지면 표로 — 틈이 어긋난 줄글은 줄글 그대로(PR 391 채점 (라))', () => {

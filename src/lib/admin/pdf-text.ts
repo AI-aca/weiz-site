@@ -244,7 +244,7 @@ export const PDF_TEXT_WORDS = {
     const more = [o.docs ? '문서 글' : '', o.memo ? '메모' : '', o.asked ? '물음에 적은 답' : ''].filter(Boolean).join(' · ');
     return [
       `[AI 로 PDF 읽고 넘기기]를 누르면 ${more ? `PDF 와 함께 넣은 ${more}도 AI 에 보내고,` : 'PDF 를 AI 에 보내고,'} AI 가 읽어 정리한 글을 넘깁니다.`,
-      o.docPics ? '문서 속 그림은 글자가 있을 만하고 사람이 없는 것만 보냅니다.' : '',
+      o.docPics ? '문서 속 그림은 글자가 있을 만한 것을 보내기 전에 보여 드리고, 넣기로 고른 그림만 보냅니다.' : '',
       o.photos ? '따로 넣은 사진은 보내지 않습니다.' : '',
       '그림이 든 PDF 쪽은 보내기 전에 보여 드리고, 넣기로 고른 쪽만 보냅니다.',
     ]

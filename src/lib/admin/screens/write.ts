@@ -204,6 +204,7 @@ import { TEXT_PIC_DOC, TEXT_PIC_READ, TEXT_PIC_WHERE, textPicFill, textPicTarget
 import { readPdf, readTextPics, type TextPicRead } from './text-pic-call';
 import type { PdfLook } from '../pdf-pages';
 import { pdfPickBox } from '../pdf-pick';
+import type { PictureLook } from '../picture-look';
 import type { PdfPick } from '../pdf-send';
 import { DIRECT_TEXT } from '../make-from-direct';
 import { restoreDeep, restoreWord, type HiddenText } from '../name-undo';
@@ -4098,7 +4099,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     root.querySelectorAll<HTMLButtonElement>('[data-look-use], [data-look-skipall]').forEach((b) => (b.disabled = true));
     showNoWait();
-    const result = await callLook(ctx.supabase, request);
+    const result = await callLook(ctx.supabase, request, state.checks);
     ai.busy = false;
     // 기다리지 않고 직접 쓰는 중이면 그 화면의 잠금(저장 중 등)을 건드리지 않는다
     if (step === 'make') setBusy(false);
@@ -4545,14 +4546,33 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     state.templateData = s.templateData;
   }
 
-  async function readPics(): Promise<void> {
+  /** 보내기 전에 멈춘 그림(그림마다 고르기) · 그림을 준비하는 동안의 한 줄 */
+  let picAsk: PictureLook | null = null;
+  async function readPics(asked?: { look: PictureLook; pick: PdfPick }): Promise<void> {
     if (picRead.busy || !textPics.length) return;
+    picAsk = null;
     picRead.busy = true;
+    picRead.from = 'pic';
     picRead.error = '';
     picRead.note = '';
     drawTextPics();
-    const r = await readTextPics(ctx, textPics, { centerId: state.center_id, postId: row?.id ?? null, template: state.template });
+    const r = await readTextPics(ctx, textPics, {
+      centerId: state.center_id,
+      postId: row?.id ?? null,
+      template: state.template,
+      asked,
+      wait: (text) => {
+        const b = textPicSlot?.querySelector('[data-text-pics-read]');
+        if (b) b.textContent = text;
+      },
+      stopped: () => !root.isConnected,
+    });
     picRead.busy = false;
+    if (r.kind === 'ask') {
+      picAsk = r.look;
+      drawTextPics();
+      return textPicSlot?.querySelector<HTMLElement>('#pdf-face-h')?.focus();
+    }
     picRead.from = 'pic';
     if (r.kind === 'closed' || r.kind === 'off') {
       picRead.closed = r.kind === 'closed';
@@ -4561,11 +4581,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       textPicSlot?.querySelector<HTMLElement>('[data-text-pics]')?.focus();
       return;
     }
-    if (r.kind === 'none') picRead.error = [TEXT_PIC_READ.none, r.skipped ? TEXT_PIC_READ.faces(r.skipped) : ''].filter(Boolean).join(' ');
+    if (r.kind === 'none') picRead.error = [TEXT_PIC_READ.none, r.skipped ? TEXT_PIC_READ.left(r.skipped) : ''].filter(Boolean).join(' ');
     else if (r.kind === 'failed') picRead.error = r.message || MF_FAIL.error;
     else {
       const where = TEXT_PIC_WHERE[picTarget()];
-      const extra = [r.skipped ? TEXT_PIC_READ.faces(r.skipped) : '', r.unread ? TEXT_PIC_READ.oneOnly(r.unread) : ''];
+      const extra = [r.skipped ? TEXT_PIC_READ.left(r.skipped) : '', r.unread ? TEXT_PIC_READ.oneOnly(r.unread) : ''];
       if (applyRead(r, TEXT_PIC_READ.done(r.sent, where), TEXT_PIC_READ.empty, extra)) {
         // 읽은 그림은 상자에서 내린다(올리지 않은 그대로 — 화면 메모리에서도 지움)
         textPics.length = 0;
@@ -4784,13 +4804,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       href: makeFromHref(typeOf(), isMisc(state.template) ? 'center_misc' : (state.template ?? '')),
       onClear: () => {
         textPics.length = 0;
+        picAsk = null;
         picRead.error = '';
         drawTextPics();
       },
       reader,
     });
     box.tabIndex = -1;
-    textPicSlot.replaceChildren(...(done ? [done] : []), box);
+    const ask = reader && !picRead.busy ? picAsk : null;
+    const pick = ask ? pdfPickBox(ask, '', false, (v) => void readPics({ look: ask, pick: v }), ask.items.map((x) => x.name)) : null;
+    textPicSlot.replaceChildren(...(done ? [done] : []), box, ...(pick ? [pick] : []));
   }
 
   /** 사진 후보 상자를 다시 그린다(후보가 없으면 자리만 남긴다 — 되돌아오는 후보를 그 자리에) */

@@ -7,7 +7,7 @@
  *    원본 바이트 아님) → 빈 제목 · 요약 · 본문에 넣음 · 올림 0 → [넣기 전으로 되돌리기].
  * 2. 1280 센터 이모저모: 읽은 글은 [AI 에게 전할 말]로(제목 · 본문은 그대로).
  * 3. 360 옛 서버(파일 하나만): 포스터 2장 → 첫 장만 file 로 보내고 남은 1장은 알림.
- * 4. 360 얼굴 찾기 실패(찾기 부품 404): 보내지 않음(부르기 0) · 직접 적으라는 알림.
+ * 4. 360 얼굴 찾기 실패(찾기 부품 404): 그렇다고 적고 고르게 함 · 빼면 부르기 0 · 직접 적으라는 알림.
  * 5. 360 서버 읽기 닫힘(files_closed): 지금 안내([자료로 만들기] 고리) 그대로.
  * 6. 360 · 1280 옛 AI 대표(ai- 없음)를 단 공지 임시저장 글 확인 요청: 다시 만들라는 문구(PR #312 채점 권고 1) · 대표 칸으로 초점 · 저장 0.
  * 8. [문서 올리기(PDF)] — 수업 살펴보기 · 학습노트 · 센터 이모저모 화면에서 PDF 를 바로(자료로 만들기를 거치지 않음): 부르기 1번(source pdf · 이름 없음 · kind_hint) →
@@ -21,7 +21,7 @@ import sharp from 'sharp';
 import { MANAGER, ROOT, checkScreen, mock, supabaseOrigin } from './mock.mjs';
 import { confirmMask, fakeFaces, waitMask } from './photo-mask.e2e.mjs';
 import { pdfWithPics } from './doc-image-fixtures.ts';
-import { confirmPdf } from './pdf-pick-steps.mjs';
+import { confirmPdf, waitPick } from './pdf-pick-steps.mjs';
 import { TEXT_PIC_DOC, TEXT_PIC_READ, TEXT_PIC_WHERE } from '../text-pic-read.ts';
 import { TEXT_PIC_TEXT } from '../editor/mask/record.ts';
 import { PHOTO_GATE_TEXT } from '../template-gate.ts';
@@ -114,6 +114,12 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     assert.equal(sends(log).length, 0, '누르기 전에 보냄');
 
     await box.locator('[data-text-pics-read]').click();
+    // 보내기 전에 그림을 보여 주고 고르게 한다(PR 391 문-2)
+    const pick = await waitPick(page, () => sends(log).length);
+    assert.match(await pick.textContent(), /AI 가 글자를 읽을 그림이 1장입니다\. 아직 보내지 않았습니다/);
+    await checkScreen(page, '글로 옮길 그림 고르기 360', 360);
+    await shot(page, '10-text-pic-pick-360.png');
+    await confirmPdf(page);
     const done = page.locator('[data-text-pics-done]');
     await done.waitFor({ timeout: 60_000 });
     assert.match(await done.textContent(), new RegExp(TEXT_PIC_READ.done(1, TEXT_PIC_WHERE.body).replace(/[[\]().]/g, '\\$&')));
@@ -151,6 +157,7 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     await asText(page, [await poster(2)]);
     assert.equal(await page.locator('[data-text-pics-help]').textContent(), TEXT_PIC_READ.help(TEXT_PIC_WHERE.memo));
     await page.locator('[data-text-pics-read]').click();
+    await confirmPdf(page, { sent: () => sends(log).length });
     const done = page.locator('[data-text-pics-done]');
     await done.waitFor({ timeout: 60_000 });
     assert.match(await done.textContent(), /\[AI 에게 전할 말\]에 넣었습니다/);
@@ -173,6 +180,7 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     await open(page, base, 'general_notice');
     await asText(page, [await poster(3), await poster(4)]);
     await page.locator('[data-text-pics-read]').click();
+    await confirmPdf(page, { sent: () => sends(log).length });
     await page.locator('[data-text-pics-done]').waitFor({ timeout: 60_000 });
     const s = sends(log);
     assert.equal(s.length, 1);
@@ -182,7 +190,7 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     await page.close();
   });
 
-  await scenario('360px 얼굴 찾기를 끝내지 못한 그림은 보내지 않는다(부르기 0 · 직접 적으라는 알림 · 상자 그대로)', async () => {
+  await scenario('360px 얼굴 찾기를 쓸 수 없는 기기: 그렇다고 적고 고르게 한다 → 빼면 보내지 않음(부르기 0 · 알림 · 상자 그대로)', async () => {
     const page = await newPage(360, { height: 740 });
     page.mobile = true;
     await page.route('**/admin/vendor/mediapipe/**', (r) => r.fulfill({ status: 404, body: '' }));
@@ -190,10 +198,12 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     await open(page, base, 'general_notice');
     await asText(page, [await poster(5)]);
     await page.locator('[data-text-pics-read]').click();
+    assert.match(await (await waitPick(page, () => sends(log).length)).textContent(), /이 기기에서 얼굴 찾기를 쓸 수 없어/);
+    await confirmPdf(page, { drop: [1] });
     const err = page.locator('[data-text-pics-error]');
     await err.waitFor({ timeout: 60_000 });
-    assert.equal(await err.textContent(), `${TEXT_PIC_READ.none} ${TEXT_PIC_READ.faces(1)}`);
-    assert.equal(sends(log).length, 0, '얼굴을 확인하지 못한 그림을 보냄');
+    assert.equal(await err.textContent(), `${TEXT_PIC_READ.none} ${TEXT_PIC_READ.left(1)}`);
+    assert.equal(sends(log).length, 0, '빼기로 고른 그림을 보냄');
     assert.equal(await page.locator('[data-text-pics="1"]').count(), 1);
     await shot(page, '13-text-pic-noface-360.png');
     await page.close();
@@ -406,6 +416,7 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     await open(page, base, 'general_notice');
     await asText(page, [await poster(6)]);
     await page.locator('[data-text-pics-read]').click();
+    await confirmPdf(page, { sent: () => sends(log).length });
     const link = page.locator('[data-text-pics-link]');
     await link.waitFor({ timeout: 60_000 });
     assert.equal(await link.getAttribute('href'), '/admin/make-from/?from=notice&kind=general_notice');

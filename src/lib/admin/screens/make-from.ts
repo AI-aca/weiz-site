@@ -66,6 +66,7 @@ import { directPass, maskForBody } from '../make-from-direct';
 import { kstDate } from '../editor/memo-fill';
 import { MF_CLASS_TEXT, withoutClassTables } from '../make-from-classes';
 import { PDF_TEXT_WORDS } from '../pdf-text';
+import { PICTURE_SEND_TEXT } from '../pdf-send';
 import { INPUT_HELP, INPUT_TYPE, daysError, daysOk, directText, emptyInput, gateBox, makeInput, pdfGaps, pdfsForAi, peopleOpen, peopleWords, unreadPdfs, type Done, type InputState } from './make-from-input';
 import {
   MF_DAILY,
@@ -317,10 +318,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
    * AI 가 수업 살펴보기 · 학습노트 · 센터 이모저모로 보았을 때: 사진 얼굴 가리기가 있는 화면으로 가는 길. 사진은 넘기지 않는다.
    * 센터 이모저모만 만든 제목 · 본문 글자를 넘긴다(PR D — ../make-from-handoff.ts). 수업 살펴보기 · 학습노트는 글자도 넘기지 않는다.
    */
-  /** 파일 읽기가 닫힌 서버이거나 얼굴 확인을 하지 못해 문서 속 그림을 빼고 읽었다(make-from-input.ts read — PR #312 채점 권고 1) */
+  /** 파일 읽기가 닫힌 서버라 문서 속 그림을 빼고 읽었거나, 고르기 화면에서 뺀 그림이 있다(make-from-input.ts read) */
   function picsNote(): HTMLElement[] {
     return [
-      ...(st.picsUnread ? [h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pics-unread': st.picsUnread }, st.picsUnread === 'face' ? MF_TEXT.picsUnreadFace(st.picsSkipped) : MF_TEXT.picsUnread)] : []),
+      ...(st.picsUnread ? [h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pics-unread': st.picsUnread }, st.picsUnread === 'left' ? PICTURE_SEND_TEXT.left(st.picsSkipped) : MF_TEXT.picsUnread)] : []),
       // 얼굴이 있어 빼고 보낸 PDF 쪽 · 글자로만 읽은 둘째 PDF 의 못 읽은 쪽
       ...[st.pdfNote, ...pdfGaps(st.items, true)].filter(Boolean).map((t) => h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-pdf-left': '' }, t)),
     ];
@@ -512,8 +513,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.classNotes = [];
     st.picsUnread = '';
     st.picsSkipped = 0;
-    st.faceFailed = [];
-    st.faceSkipped = [];
+    st.picAsk = null;
+    st.picAnswers = null;
     st.askFirst = false;
     st.confirmed = new Set();
     st.cleared = new Set();
@@ -1678,7 +1679,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       docKinds,
       memo: memo.text,
       names: knownNames(),
-      note: [PASS_TEXT.note(docImages.length, memo.from), ...memo.notes, ...(after ? [st.pdfNote] : []), unread.length ? PDF_TEXT_WORDS.notPassed(unread) : '', ...pdfGaps(st.items, after), need].filter(Boolean).join(' '),
+      note: [PASS_TEXT.note(docImages.length, memo.from), ...memo.notes, ...(after ? [st.pdfNote, st.picsUnread === 'left' ? PICTURE_SEND_TEXT.left(st.picsSkipped) : ''] : []), unread.length ? PDF_TEXT_WORDS.notPassed(unread) : '', ...pdfGaps(st.items, after), need].filter(Boolean).join(' '),
     });
   }
 

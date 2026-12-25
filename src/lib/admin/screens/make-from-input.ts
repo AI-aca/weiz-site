@@ -14,19 +14,20 @@
  *   사람 이름 물음은 글 만들기 화면과 같은 상자 · 같은 글자(../ai-ask.ts askBox + ../ai-write.ts AI_TEXT).
  *   엑셀 · CSV 에 학생 이름 · 연락처로 보이는 열이 있으면(../sheet-people.ts findPeople) 자료 줄에서 "AI 에 보내지 않을 열"을 체크로 확정한다 —
  *     확정하기 전에는 [자료 읽기]도 글 만들기로 넘기기도 하지 않는다. 뺀다고 한 열만 빠지고 나머지는 그대로 간다(총괄 결정 12-24).
- *   문서 속 그림의 얼굴 찾기가 애매하면(../doc-images.ts faceVerdict unsure — 총괄 결정 12-23) 보내기 전에 그림을 작게 보이며 묻는다:
- *     [사람이 없습니다] = 그 그림을 글자 읽기에만 보낸다(사진으로 싣는 길은 지금처럼 얼굴 가리기 — write.ts docPhotoBox),
- *     [사람이 있습니다] · 답하지 않고 다시 [자료 읽기] = 지금처럼 읽지 않고 사진 후보. 답은 자료 기록(extract.face_answers)에 남는다.
+ *   그림(문서 속 그림 · 직접 올린 사진 · PDF 의 그림이 든 쪽)은 모두 보내기 전에 사람이 보고 넣기 · 빼기를 고른다(../pdf-pick.ts — PR 391 문-1 · 문-2).
+ *     고른 것만 AI 로 나가는 문(../ai-gate.ts)을 지난다. 뺀 그림은 사진 후보로만 남고, 넣기로 고른 기록은 자료 기록(extract.face_answers)에 남는다.
  */
 import type { AdminContext } from '../boot';
 import { h, uid } from '../dom';
 import { setFieldError } from '../field-error';
 import { DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
 import { HWP_ERROR_TEXT } from '../hwp-extract';
-import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, FACE_ASK_TEXT, FACE_FAIL_TEXT, docImageName, docImagesLine, extractDocImages, faceVerdict, pdfImagesLine, pickDocReads, type DocImagesResult, type FaceVerdict } from '../doc-images';
+import { DOC_IMAGE_LIMITS, DOC_PHOTO_TEXT, docImageName, docImagesLine, extractDocImages, pdfImagesLine, pickDocReads, type DocImage, type DocImagesResult } from '../doc-images';
 import { runExtract } from '../file-extract';
 import { ENCODING_LABEL, TEXT_DECODE_MESSAGE, cutText, decodeText } from '../text-decode';
-import { MAX_EDGE, resizeImage } from '../media';
+import { resizeImage } from '../media';
+import { seenBy, sendAi, type AiPicture, type AiSend } from '../ai-gate';
+import { confirmPictures, lookAtPictures, needsPick, type PictureItem, type PictureLook } from '../picture-look';
 import { AI_TEXT, AI_WAIT_MS, openAsks, setAnswer, type AskItem, type NameAnswers } from '../ai-write';
 import { askBox, focusAsk, revealAbove } from '../ai-ask';
 import { HOLD_PRIMARY, applyHold, holdOf, waitingAsk } from '../ask-hold';
@@ -58,7 +59,7 @@ import { readMemo } from '../memo-parse';
 import { nameShaped } from '../make-from-direct';
 import { PDF_TEXT_WORDS, partial, type PdfText } from '../pdf-text';
 import { pdfPickBox } from '../pdf-pick';
-import { PDF_SEND_TEXT, type PdfPick } from '../pdf-send';
+import { PDF_SEND_TEXT, PICTURE_SEND_TEXT, type PdfPick } from '../pdf-send';
 import type { PdfLook, PdfReady } from '../pdf-pages';
 import { LIST_WHY, applyDocPeople, columnNames, docPeople } from '../name-list';
 import { SHEET_ERROR_TEXT, applyPeople, type SheetDraft } from '../sheet-extract';
@@ -177,14 +178,14 @@ export interface InputState {
    * 화면 메모리에만.
    */
   fileKeys: string[];
-  /** 문서 속 그림 가운데 얼굴 자동 찾기에 걸려 AI 에 보내지 않은 그림 열쇠(사람 사진 — 사진 후보, 얼굴 가리기를 거친다) */
+  /** 고르기 화면에서 뺀 그림 · 얼굴이 찾아진 그림 열쇠 — AI 에 보내지 않았다(사진 후보로만, 얼굴 가리기를 거친다) */
   faceKeys: string[];
   /**
    * 문서 속 그림을 빼고 글자 · 표만 읽은 까닭 — ② · ③ 에 "그림 속 글자는 읽지 못했습니다"('' = 뺀 것 없음).
-   * closed: 파일 읽기가 닫힌 서버(files_closed) · 옛 판, face: 얼굴 확인 프로그램이 열리지 않아 [그림 빼고 읽기]를 고름
+   * closed: 파일 읽기가 닫힌 서버(files_closed) · 옛 판, left: 문(../ai-gate.ts)에서 빠진 그림이 있음(사람이 뺌 · 얼굴 · 열지 못함)
    */
-  picsUnread: '' | 'closed' | 'face';
-  /** picsUnread 가 face 일 때 빼고 읽은 그림 수 — 다른 문서의 그림은 실렸을 수 있어 몇 장인지 적는다 */
+  picsUnread: '' | 'closed' | 'left';
+  /** picsUnread 가 left 일 때 보내지 않은 그림 수 */
   picsSkipped: number;
   /** 관문에서 [AI 로 PDF 읽고 넘기기]로 읽는 중인 사진 글 종류('' = 보통 읽기) — 읽히면 ② 를 거치지 않고 그 글 만들기로 */
   gateRead: MfGated | '';
@@ -194,28 +195,18 @@ export interface InputState {
   pdfAnswers: Record<string, PdfPick>;
   /** 빼고 보낸 쪽을 말하는 줄('' = 뺀 쪽 없음) — ② · ③ · 넘겨받은 글 만들기 화면 */
   pdfNote: string;
-  /** 얼굴 확인을 하지 못해 멈춘 문서 그림(열쇠) — ① 에 까닭 · [다시 시도] · [그림 빼고 읽기] */
-  faceFailed: string[];
-  /** [그림 빼고 읽기]로 빼기로 한 문서 그림(열쇠) — 확인하지 못했으므로 보내지 않는다 */
-  faceSkipped: string[];
-  /** 얼굴인지 애매해 물은 문서 그림(물은 차례, 화면 메모리에만 — 작은 그림 주소 포함) */
-  faceAsks: FaceAsk[];
-  /** 애매한 그림에 한 답(열쇠 → 답) */
-  faceAnswers: Record<string, FaceAnswer>;
-  /** 답 기록(그림 이름 · 답 · 누가 · 때) — 글 만들기로 넘길 때 자료 기록 extract.face_answers 로(post_sources.input, DB 칸 그대로) */
+  /** 보내기 전에 멈춘 그림(문서 속 그림 · 직접 올린 사진) — 그림마다 넣기 · 빼기를 고르는 화면 */
+  picAsk: PictureLook | null;
+  /** [확인하고 보내기]로 고른 것(그림 열쇠 → 고름). 한 번 보내면 지운다 */
+  picAnswers: Record<string, 'keep' | 'drop'> | null;
+  /** 사람이 보고 넣기로 고른 기록(그림 이름 · 답 none = 사람이 없음 · 누가 · 때) — 글 만들기로 넘길 때 자료 기록 extract.face_answers 로(post_sources.input, DB 칸 그대로) */
   faceLog: FaceLogEntry[];
 }
 
-export type FaceAnswer = 'person' | 'none';
-export interface FaceAsk {
-  key: string;
-  name: string;
-  url: string;
-}
 export interface FaceLogEntry {
   key: string;
   picture: string;
-  answer: FaceAnswer;
+  answer: 'person' | 'none';
   by: string;
   at: string;
 }
@@ -251,10 +242,8 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   pdfAsk: null,
   pdfAnswers: {},
   pdfNote: '',
-  faceFailed: [],
-  faceSkipped: [],
-  faceAsks: [],
-  faceAnswers: {},
+  picAsk: null,
+  picAnswers: null,
   faceLog: [],
 });
 
@@ -264,49 +253,17 @@ export async function pdfToSend(file: Blob, o: { answer?: PdfPick; wait?(text: s
   return readyPdf(file, { answer: o.answer, stopped: o.stopped, progress: (n, of) => o.wait?.(PDF_SEND_TEXT.looking(n, of)), packing: () => o.wait?.(PDF_SEND_TEXT.packing) });
 }
 
-/** 얼굴 자동 찾기(가리기 창과 같은 도구 — ../editor/mask/detect.ts). 찾으면 true(애매도 true — 묻지 않는 곳은 지금처럼 막는다), 없으면 false, 찾기가 실패하거나 늦으면 null */
-export async function faceIn(blob: Blob): Promise<boolean | null> {
-  const v = await faceCheck(blob);
-  return v === null ? null : v !== 'none';
+/** 보낼 그림을 보내기 직전: 사람이 보고 고르게 준비한 것(../picture-look.ts). wait = 진행 한 줄 */
+export async function picturesToSend(items: readonly PictureItem[], o: { wait?(text: string): void; stopped?(): boolean }): Promise<PictureLook> {
+  return lookAtPictures(items, { stopped: o.stopped, progress: (n, of) => o.wait?.(PICTURE_SEND_TEXT.looking(n, of)) });
 }
-
-/** 얼굴 자동 찾기 + 나누기(../doc-images.ts faceVerdict: none · face · unsure). 찾기가 실패하거나 늦으면 null */
-export async function faceCheck(blob: Blob): Promise<FaceVerdict | null> {
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), FACE_WAIT_MS);
-  try {
-    const bmp = await createImageBitmap(blob);
-    const scale = Math.min(1, MAX_EDGE / Math.max(bmp.width, bmp.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bmp.width * scale));
-    canvas.height = Math.max(1, Math.round(bmp.height * scale));
-    canvas.getContext('2d')?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    bmp.close();
-    const { detectFaces } = await import('../editor/mask/detect');
-    const boxes = await Promise.race([
-      detectFaces(canvas, stop.signal),
-      new Promise<never>((_, reject) => stop.signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true })),
-    ]);
-    const size = { width: canvas.width, height: canvas.height };
-    canvas.width = canvas.height = 0;
-    return faceVerdict(boxes, size);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+/** 문서 속 그림 하나의 파일(같은 그림은 같은 것 — 본 결과 · 고른 것을 기억하게) */
+const blobs = new WeakMap<DocImage, Blob>();
+function pictureBlob(img: DocImage): Blob {
+  const b = blobs.get(img) ?? new Blob([img.bytes as BlobPart], { type: img.type });
+  blobs.set(img, b);
+  return b;
 }
-/** 브라우저가 열 수 있는 그림인가(얼굴 확인 실패가 프로그램 탓인지 그림 탓인지 가른다) */
-async function opens(blob: Blob): Promise<boolean> {
-  try {
-    (await createImageBitmap(blob)).close();
-    return true;
-  } catch {
-    return false;
-  }
-}
-/** 문서 그림 한 장의 얼굴 찾기를 기다리는 최대 시간(첫 장은 찾기 도구 받기 포함) */
-const FACE_WAIT_MS = 20_000;
 
 export interface InputHost {
   ctx: AdminContext;
@@ -366,27 +323,19 @@ export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: 
 
 const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
 
-/** 파일 → base64(머리 "data:…;base64," 뗀 것) */
-export function toBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ''));
-    r.onerror = () => reject(r.error ?? new Error('read'));
-    r.readAsDataURL(blob);
-  });
-}
-
 /** 서버 함수 부르기(던지지 않는다). raw = 응답 본문 그대로(판 확인용) */
-async function invoke(ctx: AdminContext, body: Record<string, unknown>, waitMs: number): Promise<{ raw: unknown; status: number | null; timedOut: boolean }> {
+async function invoke(ctx: AdminContext, body: Record<string, unknown>, waitMs: number, send: AiSend = {}): Promise<{ raw: unknown; status: number | null; timedOut: boolean; sent: string[]; left: string[] }> {
   const ctrl = new AbortController();
   let timedOut = false;
+  const pics = { sent: [] as string[], left: [] as string[] };
   const timer = setTimeout(() => {
     timedOut = true;
     ctrl.abort();
   }, waitMs);
   try {
-    const { data, error } = await ctx.supabase.functions.invoke(EXTRACT_FUNCTION, { body, signal: ctrl.signal });
-    if (!error) return { raw: data, status: 200, timedOut };
+    const { data, error, sent, left } = await sendAi(ctx.supabase, EXTRACT_FUNCTION, body, { ...send, signal: ctrl.signal });
+    Object.assign(pics, { sent, left });
+    if (!error) return { raw: data, status: 200, timedOut, ...pics };
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) {
       let parsed: unknown = null;
@@ -395,11 +344,11 @@ async function invoke(ctx: AdminContext, body: Record<string, unknown>, waitMs: 
       } catch {
         // JSON 이 아닌 오류 본문: 상태 번호로만 나눈다
       }
-      return { raw: parsed, status: context.status, timedOut };
+      return { raw: parsed, status: context.status, timedOut, ...pics };
     }
-    return { raw: null, status: null, timedOut };
+    return { raw: null, status: null, timedOut, ...pics };
   } catch {
-    return { raw: null, status: null, timedOut };
+    return { raw: null, status: null, timedOut, ...pics };
   } finally {
     clearTimeout(timer);
   }
@@ -431,10 +380,11 @@ async function probeLevel(ctx: AdminContext): Promise<{ level: ServerLevel; answ
   return { level, answered };
 }
 
-export async function callExtract(ctx: AdminContext, body: Record<string, unknown>): Promise<MfResult> {
-  const r = await invoke(ctx, body, AI_WAIT_MS);
-  if (r.status !== null) return readExtractResponse(r.raw, r.status);
-  return { kind: 'failed', reason: r.timedOut ? 'timeout' : 'error', message: r.timedOut ? MF_FAIL.timeout : MF_FAIL.error };
+/** sent · left: 문(../ai-gate.ts)이 실은 그림 · 확인 표시가 없어 뺀 그림의 열쇠 */
+export async function callExtract(ctx: AdminContext, body: Record<string, unknown>, send: AiSend = {}): Promise<{ result: MfResult; sent: string[]; left: string[] }> {
+  const r = await invoke(ctx, body, AI_WAIT_MS, send);
+  const result: MfResult = r.status !== null ? readExtractResponse(r.raw, r.status) : { kind: 'failed', reason: r.timedOut ? 'timeout' : 'error', message: r.timedOut ? MF_FAIL.timeout : MF_FAIL.error };
+  return { result, sent: r.sent, left: r.left };
 }
 
 /** 잘림 안내는 뽑은 결과 한 줄에 이미 있다 — 그림은 docImages 줄로, 나머지 경고(머리글 · 각주 등)만 */
@@ -938,104 +888,6 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     };
   }
 
-  /** 물은 그림의 자료가 아직 목록에 있는가(뺀 자료의 물음은 보이지 않는다) */
-  function liveFace(a: { key: string }): boolean {
-    return st.items.some((c) => a.key.startsWith(`${c.id}#`));
-  }
-
-  /** 얼굴 확인 프로그램이 열리지 않아 멈춤: 까닭과 [다시 시도] · [그림 빼고 읽기]. 어느 쪽도 확인하지 못한 그림은 보내지 않는다 */
-  function faceFailBox(n: number): HTMLElement {
-    const go = (skip: boolean) => () => {
-      // 앞서 빼기로 한 그림에 더한다 — 이번 것으로 바꾸면 문서를 하나 더 넣었을 때 앞 그림과 새 그림이 번갈아 멈춘다(PR 348 채점 −2)
-      st.faceSkipped = skip ? [...new Set([...st.faceSkipped, ...st.faceFailed])] : [];
-      void read();
-    };
-    return h(
-      'section',
-      { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'mf-face-fail-h', 'data-mf-face-fail': String(n) },
-      h('h3', { class: 'adm-return-box__t', id: 'mf-face-fail-h', tabindex: -1 }, FACE_FAIL_TEXT.title),
-      h('p', {}, FACE_FAIL_TEXT.why(n)),
-      h('p', { class: 'adm-help' }, FACE_FAIL_TEXT.help),
-      h(
-        'div',
-        { class: 'adm-form__actions' },
-        h('button', { type: 'button', class: 'adm-btn', 'data-mf-face-retry': '', 'data-mf-busy': '', disabled: working(), onclick: go(false) }, FACE_FAIL_TEXT.retry),
-        h('button', { type: 'button', class: 'adm-btn', 'data-mf-face-skip': '', 'data-mf-busy': '', disabled: working(), onclick: go(true) }, FACE_FAIL_TEXT.skip),
-      ),
-    );
-  }
-
-  /** [그림 빼고 읽기]로 뺀 그림이 있는 동안(서버 오류 뒤 등): 몇 장을 빼는지와 [그림 다시 확인] — 눌러도 얼굴 확인을 거친 그림만 보낸다(PR 350 채점 −1) */
-  function faceSkipNote(): HTMLElement | null {
-    const n = st.faceSkipped.filter((key) => liveFace({ key })).length;
-    if (!n) return null;
-    const recheck = () => {
-      st.faceSkipped = [];
-      void read();
-    };
-    return h(
-      'section',
-      { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'mf-face-skipped-p', 'data-mf-face-skipped': String(n) },
-      h('p', { id: 'mf-face-skipped-p' }, FACE_FAIL_TEXT.skipped(n)),
-      h('div', { class: 'adm-form__actions' }, h('button', { type: 'button', class: 'adm-btn', 'data-mf-face-recheck': '', 'data-mf-busy': '', disabled: working(), onclick: recheck }, FACE_FAIL_TEXT.recheck)),
-    );
-  }
-
-  /** 다시 그려 sel 로 초점을 옮기고, 그 단추 줄이 아래 고정 줄에 가리지 않게 굴린다(../ai-ask.ts revealAbove) */
-  function showFace(sel: string): void {
-    host.draw(sel);
-    const el = root.querySelector<HTMLElement>(sel);
-    revealAbove(el?.parentElement ?? el, root.querySelector<HTMLElement>('[data-mf-face-ask]'));
-  }
-
-  /** 애매한 그림 물음 상자: 그림을 작게 보이며 "이 그림에 사람 얼굴이 있나요?" — 사람 이름 물음 상자(../ai-ask.ts)와 같은 모양 */
-  function faceAskBox(items: readonly FaceAsk[]): HTMLElement {
-    const open = items.filter((x) => !st.faceAnswers[x.key]).length;
-    const answer = (x: FaceAsk, v: FaceAnswer | null) => {
-      if (v) st.faceAnswers = { ...st.faceAnswers, [x.key]: v };
-      else {
-        const rest = { ...st.faceAnswers };
-        delete rest[x.key];
-        st.faceAnswers = rest;
-      }
-      // 기록: 그림마다 마지막 답(누가 · 언제 · 어느 그림) — 답을 거두면 지운다
-      st.faceLog = [...st.faceLog.filter((e) => e.key !== x.key), ...(v ? [{ key: x.key, picture: x.name, answer: v, by: ctx.admin.id, at: new Date().toISOString() }] : [])];
-      showFace(v ? `[data-mf-face-item="${x.key}"] [data-mf-face-change]` : `[data-mf-face-item="${x.key}"] [data-mf-face-yes]`);
-      if (v) announcer.textContent = v === 'none' ? FACE_ASK_TEXT.answeredNo : FACE_ASK_TEXT.answeredYes;
-    };
-    return h(
-      'section',
-      { class: 'adm-ask', role: 'group', 'aria-labelledby': 'mf-face-h', 'data-mf-face-ask': String(open) },
-      h('h3', { class: 'adm-ask__title', id: 'mf-face-h' }, FACE_ASK_TEXT.title),
-      h('p', { class: 'adm-help' }, FACE_ASK_TEXT.help(MF_TEXT.read)),
-      h('p', { class: 'adm-ask__left', role: 'status' }, open ? FACE_ASK_TEXT.left(open) : FACE_ASK_TEXT.done(MF_TEXT.read)),
-      h(
-        'ul',
-        { class: 'adm-ask__list' },
-        items.map((x) => {
-          const a = st.faceAnswers[x.key] ?? null;
-          const qId = `mf-face-q-${x.key.replace(/[^\w-]/g, '-')}`;
-          const btn = (label: string, attr: string, v: FaceAnswer | null, primary = false) =>
-            h('button', { type: 'button', class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, [attr]: '', 'aria-describedby': qId, onclick: () => answer(x, v) }, label);
-          return h(
-            'li',
-            { class: 'adm-ask__item', 'data-mf-face-item': x.key, 'data-mf-face-answer': a ?? '' },
-            h('img', { class: 'adm-mf-face__img', src: x.url, alt: FACE_ASK_TEXT.alt(x.name) }),
-            h('p', { class: 'adm-ask__word', id: qId }, x.name),
-            a === null
-              ? h('div', { class: 'adm-ask__btns' }, btn(FACE_ASK_TEXT.yes, 'data-mf-face-yes', 'person'), btn(FACE_ASK_TEXT.no, 'data-mf-face-no', 'none'))
-              : h(
-                  'div',
-                  { class: 'adm-ask__btns' },
-                  h('p', { class: 'adm-ask__ans', 'data-mf-face-done': a }, a === 'none' ? FACE_ASK_TEXT.answeredNo : FACE_ASK_TEXT.answeredYes),
-                  btn(FACE_ASK_TEXT.change, 'data-mf-face-change', null),
-                ),
-          );
-        }),
-      ),
-    );
-  }
-
   function askPanel(): HTMLElement {
     // 글 만들기 화면(write.ts nameAsk 'input')과 같은 상자 · 같은 글자 — 끝 줄만 이 화면 단추 이름
     const direct = st.askFor === 'direct';
@@ -1084,7 +936,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
             docs: wide && docs.length > 0,
             memo: wide && Boolean(st.memo.trim()),
             asked: texts && Boolean(askLines(st.beforeValues)),
-            docPics: texts && docs.some((c) => pickDocReads(c.pics?.images ?? [], 1).length > 0),
+            docPics: texts && docs.some((c) => !c.pdf && pickDocReads(c.pics?.images ?? [], 1).length > 0),
             photos: st.items.some((c) => c.kind === 'image'),
           })
         : '',
@@ -1259,7 +1111,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       peopleBox(c, i),
       c.warnings?.length ? h('ul', { class: 'adm-help', 'data-mf-chosen-warn': String(c.warnings.length) }, c.warnings.map((w) => h('li', {}, w))) : null,
       ...(off ? offLines(c) : []),
-      !off && c.pics && (c.pics.images.length || c.images || c.kind === 'pdf') ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, c.kind === 'pdf' ? pdfImagesLine(c.pics) : docImagesLine(c.pics, rules() === 'new')) : null,
+      !off && c.pics && (c.pics.images.length || c.images || c.kind === 'pdf') ? h('p', { class: 'adm-help', 'data-mf-doc-pics': String(c.pics.images.length) }, c.pdf ? pdfImagesLine(c.pics) : docImagesLine(c.pics, rules() === 'new')) : null,
       // 위 그림 줄이 꺼낸 그림 · 읽는 상한을 이미 말했으면 같은 말을 되풀이하지 않는다(최종 걸어 보기 1222 G8)
       c.images && !off ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, c.pics?.images.length || rules() === 'old' ? MF_FILES_TEXT.docImagesMore : MF_FILES_TEXT.docImages) : null,
       c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, c.pics?.images.length ? MF_TEXT.hwpSkipPics : MF_TEXT.hwpSkip) : null,
@@ -1458,10 +1310,6 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     if (st.before === 'open') scope.append(beforeBox());
     if (st.askFirst && openAsks(st.asks, st.answers).length) scope.append(h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-ask-first': '' }, AI_TEXT.askFirst));
     if (openAsks(st.asks, st.answers).length || st.asks.length) scope.append(askPanel());
-    const faceItems = st.faceAsks.filter(liveFace);
-    if (faceItems.length) scope.append(faceAskBox(faceItems));
-    const failed = st.faceFailed.filter((key) => liveFace({ key })).length;
-    const skipNote = failed ? null : faceSkipNote();
     const ask = st.pdfAsk;
     const asked = ask && st.items.find((c) => c.id === ask.id);
     if (ask && asked)
@@ -1471,8 +1319,21 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
           void read(false, st.gateRead);
         }),
       );
-    if (failed) scope.append(faceFailBox(failed));
-    else if (skipNote) scope.append(skipNote);
+    // 물은 뒤 뺀 자료가 있으면 그 물음은 거둔다([자료 읽기]를 다시 누르면 지금 자료로 새로 묻는다)
+    const pics = st.picAsk;
+    if (pics && pics.items.every((x) => st.items.some((c) => x.key === c.id || x.key.startsWith(`${c.id}#`))))
+      scope.append(
+        pdfPickBox(
+          pics,
+          '',
+          working(),
+          (v) => {
+            st.picAnswers = Object.fromEntries(pics.items.flatMap((x, i): [string, 'keep' | 'drop'][] => (v.keep.includes(i + 1) ? [[x.key, 'keep']] : v.drop.includes(i + 1) ? [[x.key, 'drop']] : [])));
+            void read(false, st.gateRead);
+          },
+          pics.items.map((x) => x.name),
+        ),
+      );
     scope.append(host.errorLine());
     // 주 단추는 다른 걸음처럼 아래 고정 줄(통합 점검 4번 — ③ 과 같은 .adm-post-actions)
     scope.append(
@@ -1525,7 +1386,14 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     return true;
   }
 
-  /** 기다리는 줄의 글(PDF 쪽을 보는 동안) */
+  /** 보내지 않고 멈춰 쪽 · 그림을 고르게 한다 */
+  function stopToPick(): void {
+    st.busy = false;
+    host.draw('#pdf-face-h');
+    root.querySelector('[data-pdf-pick]')?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
+
+  /** 기다리는 줄의 글(PDF 쪽 · 그림을 보는 동안) */
   function waitText(text: string): void {
     const p = root.querySelector('[data-mf-wait]');
     if (p) p.textContent = text;
@@ -1560,6 +1428,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     const gate = from || (st.gateRead && st.gateRead === st.kindHint && pdfsForAi(st.items).length ? st.gateRead : '');
     st.gateRead = gate;
     st.pdfAsk = null;
+    st.picAsk = null;
     if (isGated(st.kindHint) && !gate) {
       // 수업 살펴보기 · 학습노트: 보내지 않는다(사진 얼굴 가리기가 있는 글 만들기로)
       root.querySelector<HTMLElement>('[data-mf-gate-go]')?.focus();
@@ -1628,123 +1497,73 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     if (lvl === 'new' && st.kindHint) request.kind_hint = serverKindHint(st.kindHint);
     st.busy = true;
     busy();
-    const out: { mime: string; data: string }[] = [];
-    const keys: string[] = [];
-    const faces: string[] = [];
-    const unsure: FaceAsk[] = [];
-    /** 얼굴 확인을 하지 못한 그림 · 그 가운데 빼기로 한 그림 */
-    const failed: string[] = [];
-    let skipped = 0;
-    let total = 0;
     st.pdfNote = '';
-    if (files.length) {
-      try {
-        for (const c of files) {
-          let blob: Blob = c.file;
-          let mime = c.kind === 'pdf' ? 'application/pdf' : c.file.type;
-          if (c.kind === 'image') {
-            const prepared = await resizeImage(c.file);
-            blob = prepared.blob;
-            mime = prepared.type;
-          }
-          if (c.kind === 'pdf') {
-            // 그림이 든 쪽은 사람이 보고 고르기 전에는 보내지 않는다(PR 391 재채점 (다-1))
-            const ready = await pdfToSend(c.file, { answer: st.pdfAnswers[c.id], wait: waitText, stopped: host.gone });
-            if (host.gone()) return;
-            if (ready.kind === 'ask') {
-              st.busy = false;
-              st.pdfAsk = { id: c.id, look: ready.look };
-              host.draw('#pdf-face-h');
-              root.querySelector('[data-pdf-pick]')?.scrollIntoView({ block: 'start', behavior: 'instant' });
-              return;
-            }
-            if (ready.kind === 'none') return showFileError(ready.message);
-            blob = ready.blob;
-            st.pdfNote = ready.note;
-            waitText(MF_TEXT.reading);
-          }
-          total += blob.size;
-          if (total > MF_LIMITS.filesBytes) return showFileError(files.length > 1 ? MF_FILES_TEXT.total : MF_TEXT.tooBig);
-          out.push({ mime, data: await toBase64(blob) });
-          keys.push(c.id);
-        }
-      } catch {
-        return showFileError(MF_TEXT.fileUnread);
-      }
-    }
-    // 문서 속 그림 글자 읽기(원장님 요구 2026-12-22): 글자가 있을 만한 그림만 문서당 몇 장, 같은 부르기에 함께(서버 상한 안 — 사람이 넣은 파일이 먼저).
-    // 얼굴을 찾은 그림은 보내지 않고(사람 사진 — 사진 후보로 가려 올린다), 찾기가 실패한 그림도 보내지 않는다(말없이 빼지 않고 보내기 전에 알린다)
+    st.picsUnread = '';
+    st.picsSkipped = 0;
+    /** 싣고 싶은 것 모두(고르지 않은 것도) — 확인 표시가 없는 것은 문(../ai-gate.ts)이 뺀다 */
+    const pdfs = new Map<string, AiPicture>();
+    /** 사람이 보고 고를 그림: 직접 올린 사진 → 문서 속 그림(사람이 넣은 파일이 먼저) */
+    const cands: PictureItem[] = files.filter((c) => c.kind === 'image').map((c) => ({ key: c.id, name: c.name, blob: c.file }));
+    // 문서 속 그림 글자 읽기(원장님 요구 2026-12-22): 글자가 있을 만한 그림만 문서당 몇 장, 같은 부르기에 함께(서버 상한 안).
+    // PDF 에서 온 그림은 넣지 않는다 — 첫 PDF 는 고른 쪽째 가고, 둘째 PDF 는 글자만 보낸다(PR 391 세 번째 채점)
     if (lvl === 'new' && texts) {
       for (const c of items) {
-        // PDF 는 파일로 보낸다 — 꺼낸 그림(사진 후보)은 다시 보내지 않는다
-        const imgs = c.kind === 'pdf' ? [] : (c.pics?.images ?? []);
-        const room = MF_LIMITS.filesWithText - out.length;
+        const imgs = c.pdf ? [] : (c.pics?.images ?? []);
+        const room = MF_LIMITS.filesWithText - files.filter((x) => x.kind === 'pdf').length - cands.length;
         if (!imgs.length || room <= 0) continue;
-        for (const i of pickDocReads(imgs, room)) {
-          const key = `${c.id}#${i}`;
-          if (st.faceSkipped.includes(key)) {
-            skipped += 1;
-            continue;
-          }
-          // 한 장에서 프로그램이 열리지 않았으면 나머지도 확인하지 못한 것으로(장마다 20초씩 기다리지 않게)
-          if (failed.length) {
-            failed.push(key);
-            continue;
-          }
-          const blob = new Blob([imgs[i].bytes as BlobPart], { type: imgs[i].type });
-          const v = await faceCheck(blob);
-          if (v === null && (await opens(blob))) {
-            failed.push(key);
-            continue;
-          }
-          // 애매한 그림(faceVerdict unsure): 처음이면 보내기 전에 묻는다(총괄 결정 12-23 — 프로그램이 혼자 정하지 않음, 얼굴 막이 기준은 그대로)
-          if (v === 'unsure' && !st.faceAnswers[key] && !st.faceAsks.some((a) => a.key === key)) {
-            unsure.push({ key, name: docImageName(c.name, i + 1, imgs[i].type), url: URL.createObjectURL(blob) });
-          }
-          // 보내는 것은 찾은 얼굴이 없거나 "사람이 없습니다"로 답한 그림만 — 글자 읽기에만 쓴다(사진으로 넣으면 지금처럼 가리기를 거친다)
-          const send = v === 'none' || (v === 'unsure' && st.faceAnswers[key] === 'none');
-          // 얼굴 · 사람이 있다고 답함 · 답하지 않고 넘김: 지금처럼 보내지 않고 사진 후보(사람 사진 — 가림 길). 열 수 없는 그림(null)은 지금처럼 보내지도 묶지도 않음
-          if (v === 'face' || (v === 'unsure' && !send)) faces.push(key);
-          if (!send) continue;
-          try {
-            const prepared = await resizeImage(blob);
-            if (total + prepared.blob.size > MF_LIMITS.filesBytes) continue;
-            total += prepared.blob.size;
-            out.push({ mime: prepared.type, data: await toBase64(prepared.blob) });
-            keys.push(key);
-          } catch {
-            // 열지 못한 그림은 보내지 않는다(사진 후보에서도 열 수 없는 그림으로 보인다)
-          }
-        }
+        for (const i of pickDocReads(imgs, room)) cands.push({ key: `${c.id}#${i}`, name: docImageName(c.name, i + 1, imgs[i].type), blob: pictureBlob(imgs[i]) });
       }
     }
-    st.faceFailed = failed;
-    if (failed.length) {
-      // 보내지 않고 멈춘다: 까닭을 보이고 [다시 시도] · [그림 빼고 읽기]를 고르게(PR 347 채점 −2). 애매한 그림 물음은 다시 읽을 때 새로 만든다
-      for (const a of unsure) URL.revokeObjectURL(a.url);
-      st.busy = false;
-      host.draw('#mf-face-fail-h');
-      const t = root.querySelector<HTMLElement>('#mf-face-fail-h');
-      revealAbove(root.querySelector<HTMLElement>('[data-mf-face-fail] .adm-form__actions'), t);
-      return;
+    try {
+      for (const c of files) {
+        if (c.kind !== 'pdf') continue;
+        // 그림이 든 쪽은 사람이 보고 고르기 전에는 보내지 않는다(PR 391 재채점 (다-1))
+        const ready = await pdfToSend(c.file, { answer: st.pdfAnswers[c.id], wait: waitText, stopped: host.gone });
+        if (host.gone()) return;
+        if (ready.kind === 'ask') {
+          st.pdfAsk = { id: c.id, look: ready.look };
+          return stopToPick();
+        }
+        if (ready.kind === 'none') return showFileError(ready.message);
+        pdfs.set(c.id, { key: c.id, blob: ready.blob, mime: 'application/pdf' });
+        st.pdfNote = ready.note;
+      }
+    } catch {
+      return showFileError(MF_TEXT.fileUnread);
     }
-    if (unsure.length) {
-      // 이번에는 보내지 않는다 — 답한 뒤(또는 답하지 않고) [자료 읽기]를 다시 누른다(사람 이름 물음과 같은 차례)
-      for (const a of st.faceAsks) if (!liveFace(a)) URL.revokeObjectURL(a.url);
-      st.faceAsks = [...st.faceAsks.filter(liveFace), ...unsure];
-      st.busy = false;
-      showFace('[data-mf-face-answer=""] [data-mf-face-yes]');
-      return;
+    const look = cands.length ? await picturesToSend(cands, { wait: waitText, stopped: host.gone }) : null;
+    if (host.gone()) return;
+    // 직접 올린 사진을 열지 못했으면 지금처럼 알리고 멈춘다(문서 속 그림은 빼고 읽는다)
+    if (look?.check.hidden.some((x) => !cands[x.page - 1].key.includes('#'))) return showFileError(MF_TEXT.fileUnread);
+    const pick = st.picAnswers;
+    // 고른 것은 한 번만 쓴다 — 보내지 못하고 멈췄으면 고른 것이 표시된 화면에서 다시 확인한다
+    st.picAnswers = null;
+    const answer = look && pick ? { keep: look.items.flatMap((x, i) => (pick[x.key] === 'keep' ? [i + 1] : [])), drop: look.items.flatMap((x, i) => (pick[x.key] === 'drop' ? [i + 1] : [])) } : undefined;
+    if (look && needsPick(look, answer)) {
+      st.picAsk = look;
+      return stopToPick();
     }
-    if (out.length) {
-      if (lvl === 'new') request.files = out;
-      else request.file = out[0];
+    waitText(MF_TEXT.reading);
+    const seenPics = new Map((look ? confirmPictures(look, answer) : []).map((p) => [p.key, p]));
+    // 차례: 넣은 파일 차례 그대로 → 문서 속 그림
+    const pictures: AiPicture[] = [...files.flatMap((c) => pdfs.get(c.id) ?? seenPics.get(c.id) ?? []), ...cands.flatMap((x) => (x.key.includes('#') ? (seenPics.get(x.key) ?? []) : []))];
+    let total = 0;
+    for (const p of [...pictures]) {
+      if (!seenBy(p.blob)) continue;
+      total += p.blob.size;
+      if (total <= MF_LIMITS.filesBytes) continue;
+      if (!p.key.includes('#')) return showFileError(files.length > 1 ? MF_FILES_TEXT.total : MF_TEXT.tooBig);
+      // 상한을 넘는 문서 그림은 보내지 않는다(문이 뺀 것과 함께 센다)
+      total -= p.blob.size;
+      pictures.splice(pictures.indexOf(p), 1);
     }
-    st.fileKeys = keys;
-    st.faceKeys = faces;
-    // 옛 판: 문서 속 그림을 보내지 못했다 — 말없이 빼지 않는다
-    st.picsUnread = lvl === 'old' && oldFile && oldFile.kind !== 'pdf' && pickDocReads(oldFile.pics?.images ?? [], 1).length ? 'closed' : skipped ? 'face' : '';
-    st.picsSkipped = skipped;
+    if (!texts && !pictures.some((p) => seenBy(p.blob))) {
+      // 다시 고를 수 있으면 고르기 화면을 그대로 둔다
+      if (look && look.check.faces.length + look.check.hidden.length < cands.length) st.picAsk = look;
+      return showFileError(look && look.check.faces.length === cands.length ? PICTURE_SEND_TEXT.faces : PICTURE_SEND_TEXT.none);
+    }
+    // 기록: 사람이 보고 넣기로 고른 그림(누가 · 언제 · 어느 그림)
+    st.faceLog = (look?.items ?? []).flatMap((x, i) => (answer?.keep.includes(i + 1) && seenBy(seenPics.get(x.key)?.blob ?? x.blob) ? [{ key: x.key, picture: x.name, answer: 'none' as const, by: ctx.admin.id, at: new Date().toISOString() }] : []));
     st.sent = sent;
     st.source = source;
     st.file = oldFile
@@ -1759,15 +1578,21 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     if (host.gone()) return;
     // 고른 것은 한 번 보내는 데만 쓴다 — 다시 시도할 때는 고른 것이 표시된 화면에서 다시 확인한다
     st.pdfAnswers = {};
-    let r = await callExtract(ctx, request);
+    const got = await callExtract(ctx, request, { pictures, one: lvl === 'old' });
+    let r = got.result;
     if (host.gone()) return;
+    st.fileKeys = got.sent;
+    // 사람이 뺀 그림 · 얼굴이 찾아진 그림은 사람 사진으로 보고 사진 후보로만(가림 길)
+    st.faceKeys = got.left;
+    st.picsSkipped = cands.filter((x) => !got.sent.includes(x.key)).length;
+    // 옛 판: 문서 속 그림을 보내지 못했다 — 말없이 빼지 않는다
+    st.picsUnread = lvl === 'old' && oldFile && oldFile.kind !== 'pdf' && pickDocReads(oldFile.pics?.images ?? [], 1).length ? 'closed' : st.picsSkipped ? 'left' : '';
     // 파일 읽기가 닫힌 서버(files_closed — 서버 판 확인은 build 만 보고 파일 열림은 모른다): 사람이 넣은 파일 없이 문서 속 그림만 붙였으면
     // 통째로 실패시키지 않고 그림을 빼고 글자 · 표만 한 번 더 읽는다(PR #312 채점 권고 1). 서버는 AI 를 부르기 전에 거절하므로 횟수는 한 번 그대로
-    if (r.kind === 'failed' && r.filesClosed && keys.length && keys.every((k) => k.includes('#')) && !closed()) {
-      delete request.files;
+    if (r.kind === 'failed' && r.filesClosed && got.sent.length && got.sent.every((k) => k.includes('#')) && !closed()) {
       st.fileKeys = [];
       st.picsUnread = 'closed';
-      r = await callExtract(ctx, request);
+      r = (await callExtract(ctx, request)).result;
       if (host.gone()) return;
       if (r.kind !== 'done') st.picsUnread = '';
     }
@@ -1776,13 +1601,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     // 오류 줄 · 다시 살아난 [자료 읽기] 대신 꺼짐 화면(PR #252 권고 #3 — 눌러도 반응 없는 단추를 남기지 않는다)
     if (r.kind === 'failed' ? r.aiOff || st.aiOff : r.kind === 'confirm' && st.aiOff) return goOff(true);
     if (r.kind === 'failed') {
-      // 이미 고른 알림(그림을 빼고 읽는 중이었다)은 치운다 — 남기면 그 단추가 같은 알림을 한 번 더 띄운다(PR 348 채점 −1). 고른 것은 그대로라 [자료 읽기]로 이어진다
-      // 그 자리에는 뺀 그림 수와 [그림 다시 확인]을 둔다(그 사이 얼굴 확인이 되살아났으면 그림까지 읽을 수 있게)
-      const note = faceSkipNote();
-      // [그림 다시 확인]으로 그림을 보낸 뒤 또 오류가 나면 뺀 그림이 없으므로, 앞서 띄운 "빼고 읽습니다" 안내도 치운다(PR 353 채점 −1)
-      const old = root.querySelector('[data-mf-face-fail], [data-mf-face-skipped]');
-      if (note) old?.replaceWith(note);
-      else old?.remove();
+      // 이미 답한 고르기 화면은 치운다 — 다시 [자료 읽기]를 누르면 고른 것이 표시된 화면에서 다시 확인한다
+      root.querySelector('[data-pdf-pick]')?.remove();
       host.showError(r.message);
       // 못 읽어도 넣은 것은 그대로 가져갈 수 있다 — [직접 쓰기]가 무엇을 하는지 오류 줄 바로 아래에
       root.querySelector('[data-mf-carry]')?.remove();

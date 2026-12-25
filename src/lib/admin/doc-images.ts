@@ -107,10 +107,10 @@ export const DOC_READ = {
 } as const;
 
 /**
- * 문서 그림 얼굴 찾기 결과 나누기(총괄 결정 12-23 — 애매한 그림은 프로그램이 혼자 정하지 않고 운영실에 묻는다. 얼굴 막이 기준은 그대로).
- *   none   = 찾은 상자 없음(지금처럼 글자 읽기에 보낸다)
- *   face   = 얼굴(지금처럼 보내지 않고 사진 후보 — 가림 길)
- *   unsure = 상자가 하나뿐이고, 점수가 낮고(FACE_UNSURE.maxScore 미만), 그림 짧은 변에 견주어 아주 작다(maxRel 미만) — 보내기 전에 묻는다
+ * 문서 그림 얼굴 찾기 결과 나누기(총괄 결정 12-23 — 얼굴 막이 기준은 그대로). 보낼지는 늘 사람이 고르기 화면에서 정한다(picture-look.ts, PR 391 문-2).
+ *   none   = 찾은 상자 없음
+ *   face   = 얼굴(처음부터 뺌 · 다시 넣을 수 없음 — 사진 후보로만, 가림 길)
+ *   unsure = 상자가 하나뿐이고, 점수가 낮고(FACE_UNSURE.maxScore 미만), 그림 짧은 변에 견주어 아주 작다(maxRel 미만) — 고르기 화면에 "정하지 못했다"고 적는다
  * 기준은 자료로 정했다(12-23 측정, 화면과 같은 찾기 · 긴 변 1600): 가상 인물 교실 사진 12장(weiz-qa/fake-faces)은 사람이 있는 11장 모두 상자 3개 이상 ·
  * 가장 높은 점수 0.65 이상, 가장 작은 실제 얼굴 상자는 짧은 변의 0.024(16명 사진) — 하나뿐인 사진이 없어 모두 face 그대로.
  * 얼굴 오인 포스터(F14)는 상자 1개 · 점수 0.32 · 0.018. 점수가 없는 상자는 face 로 본다(모르면 막는 쪽).
@@ -130,33 +130,6 @@ export function faceVerdict(boxes: readonly { width: number; height: number; sco
   if (!(short > 0) || typeof b.score !== 'number') return 'face';
   return b.score < FACE_UNSURE.maxScore && Math.min(b.width, b.height) / short < FACE_UNSURE.maxRel ? 'unsure' : 'face';
 }
-
-/** 애매한 그림 물음(자료로 만들기 ① — screens/make-from-input.ts). read = [자료 읽기] 단추 이름 */
-export const FACE_ASK_TEXT = {
-  title: '이 그림에 사람 얼굴이 있나요?',
-  help: (read: string) =>
-    `얼굴인지 프로그램이 정하지 못한 그림입니다. 사람이 없으면 AI 가 그림 속 글자(날짜 · 시간 · 장소 등)를 읽습니다. 답하지 않고 [${read}]를 누르면 이 그림은 읽지 않고 사진 후보로 둡니다.`,
-  yes: '사람이 있습니다',
-  no: '사람이 없습니다 — 글자를 읽습니다',
-  answeredYes: '사람이 있다고 답했습니다. 읽지 않고 사진 후보로 둡니다.',
-  answeredNo: '사람이 없다고 답했습니다. 글자만 읽습니다. 글에 사진으로 넣으면 그때 얼굴 가리기를 거칩니다.',
-  change: '답 바꾸기',
-  alt: (name: string) => `확인할 그림: ${name}`,
-  left: (n: number) => `답하지 않은 그림 ${n}장`,
-  done: (read: string) => `모두 답했습니다. [${read}]를 누르면 보냅니다.`,
-} as const;
-
-/** 얼굴 확인 프로그램이 열리지 않아 문서 속 그림을 보내지 못할 때(자료로 만들기 ①) */
-export const FACE_FAIL_TEXT = {
-  title: '문서 속 그림을 아직 읽지 못했습니다',
-  why: (n: number) => `그림은 보내기 전에 사람 얼굴이 있는지 먼저 확인합니다. 얼굴 확인 프로그램이 열리지 않았습니다. 확인하지 못한 그림 ${n}장은 보내지 않았습니다.`,
-  help: '인터넷이 느리거나 끊기면 생길 수 있습니다. 잠시 뒤 다시 시도하세요. 그림을 빼고 읽으면 그림에만 있는 날짜 · 시간 · 장소는 직접 넣어야 합니다.',
-  retry: '다시 시도',
-  skip: '그림 빼고 읽기',
-  /** 빼기로 한 뒤 서버 오류 등으로 ① 에 남아 있을 때 */
-  skipped: (n: number) => `얼굴을 확인하지 못한 그림 ${n}장은 빼고 읽습니다. 그림까지 읽으려면 [그림 다시 확인]을 누르세요.`,
-  recheck: '그림 다시 확인',
-} as const;
 
 /** 머리 바이트로 그림 가로 · 세로(PNG IHDR · JPEG SOFn · WebP VP8/VP8L/VP8X). 못 읽으면 null */
 export function imageDims(b: Uint8Array): { width: number; height: number } | null {
@@ -331,7 +304,7 @@ export function docImagesLine(r: DocImagesResult, reads = true): string {
     s.many ? `${DOC_IMAGE_LIMITS.count}장을 넘는 그림 ${s.many}장` : '',
   ].filter(Boolean);
   const head = r.images.length
-    ? `문서 속 그림 ${r.images.length}장을 꺼냈습니다. ${reads ? `글자가 있을 만한 그림은 문서당 ${DOC_READ.perDoc}장까지 AI 가 함께 읽고(얼굴이 보이는 그림은 보내지 않음)` : '그림 속 글자는 읽지 못하고'}, 다음 화면(글 만들기) 사진 칸에서 사진 후보로 고를 수 있습니다(${DOC_PHOTO_NOT_TO}).`
+    ? `문서 속 그림 ${r.images.length}장을 꺼냈습니다. ${reads ? `글자가 있을 만한 그림은 문서당 ${DOC_READ.perDoc}장까지 보내기 전에 보여 드리고 넣기로 고른 것만 AI 가 읽고` : '그림 속 글자는 읽지 못하고'}, 다음 화면(글 만들기) 사진 칸에서 사진 후보로 고를 수 있습니다(${DOC_PHOTO_NOT_TO}).`
     : '문서 속 그림에서 사진 후보로 쓸 그림을 찾지 못했습니다.';
   return left.length ? `${head} 뺀 것: ${left.join(' · ')}.` : head;
 }

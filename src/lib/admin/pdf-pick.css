@@ -58,6 +58,7 @@
 }
 
 .adm-pdf-pick__n {
+  overflow-wrap: anywhere;
   font-weight: 700;
 }
 

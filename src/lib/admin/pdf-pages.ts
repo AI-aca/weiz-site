@@ -7,6 +7,7 @@
  * - 얼굴 찾기(가리기 창과 같은 도구 — ./editor/mask/detect.ts)는 돕는 구실만: 쪽 전체에 더해, 쪽에 작게 놓인 사진은 그 자리만 크게 그려 다시 본다.
  *   찾은 쪽은 처음부터 빼 두고, 못 찾아도 사람이 고르기 전에는 나가지 않는다.
  */
+import { markSeen } from './ai-gate';
 import { MF_LIMITS } from './make-from-read';
 import { openPdf, type PdfPage } from './pdf-images';
 import { PDF_PICK_LIMITS, PDF_SEND_TEXT, pageFaces, pdfOfPictures, planPdf, type PagePicture, type PdfCheck, type PdfPick } from './pdf-send';
@@ -276,14 +277,16 @@ export async function readyPdf(file: Blob, o: LookOptions & { answer?: PdfPick; 
   // 열지 못한 것 · 떠나서 멈춘 것은 기억하지 않는다(다시 누르면 다시 본다)
   if (look.check.pages && !o.stopped?.()) seen.set(file, look);
   const plan = planPdf(look.check, o.answer);
-  if (plan.kind === 'all') return { kind: 'send', blob: file, note: '' };
+  // 확인 표시(./ai-gate.ts): 그림이 든 쪽이 있으면 planPdf 가 답 없이는 여기까지 보내지 않는다
+  const by = look.check.pics.length ? 'picked' : 'text';
+  if (plan.kind === 'all') return { kind: 'send', blob: markSeen(file, by), note: '' };
   if (plan.kind === 'ask') return { kind: 'ask', look };
   if (plan.kind === 'none') return { kind: 'none', message: PDF_SEND_TEXT.none[plan.why] };
   o.packing?.();
   try {
     const packed = await repack(bytes, plan.keep);
     if (!packed) return { kind: 'none', message: PDF_SEND_TEXT.tooBig };
-    return { kind: 'send', blob: new Blob([packed as BlobPart], { type: 'application/pdf' }), note: PDF_SEND_TEXT.left(look.check, o.answer) };
+    return { kind: 'send', blob: markSeen(new Blob([packed as BlobPart], { type: 'application/pdf' }), by), note: PDF_SEND_TEXT.left(look.check, o.answer) };
   } catch {
     return { kind: 'none', message: PDF_SEND_TEXT.packFail };
   }

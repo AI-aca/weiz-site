@@ -34,7 +34,9 @@ test('얼굴이 찾아진 쪽 · 보여 줄 수 없는 쪽은 넣기로 골라�
   // 글자 쪽과 얼굴 쪽뿐이어도 무엇이 빠지는지 보인 뒤에
   assert.deepEqual(planPdf(check(2, { pics: [2], faces: [2] })), { kind: 'ask' });
   assert.deepEqual(planPdf(check(2, { pics: [1, 2], faces: [1, 2] })), { kind: 'none', why: 'faces' });
-  assert.deepEqual(planPdf(check(1, { pics: [1], hidden: [{ page: 1, why: 'image' }] })), { kind: 'none', why: 'empty' });
+  assert.deepEqual(planPdf(check(1, { pics: [1], hidden: [{ page: 1, why: 'image' }] })), { kind: 'none', why: 'image' });
+  assert.deepEqual(planPdf(check(1, { pics: [1], hidden: [{ page: 1, why: 'late' }] })), { kind: 'none', why: 'empty' });
+  assert.match(PDF_SEND_TEXT.none.image, /이 기기에서 열지 못해 보내지 않았습니다/);
 });
 
 test('쪽의 찾은 상자: 점수가 하나라도 0.5 이상이면 얼굴 · 모두 낮으면(도장 · 무늬) 정하지 않고 사람에게 · 점수를 모르면 얼굴', () => {
@@ -47,8 +49,10 @@ test('쪽의 찾은 상자: 점수가 하나라도 0.5 이상이면 얼굴 · �
 test('글: 빼고 보낸 쪽마다 까닭(얼굴 · 빼기로 고름 · 보여 주지 못함)', () => {
   const c = check(9, { pics: [2, 3, 5, 9], faces: [2, 3], hidden: [{ page: 9, why: 'image' }] });
   const left = PDF_SEND_TEXT.left(c, { keep: [], drop: [5] });
-  assert.match(left, /PDF 의 2~3쪽은 사람 얼굴이 있어 보내지 않았습니다\. PDF 의 5쪽은 빼기로 골라 보내지 않았습니다\. PDF 의 9쪽은 이 기기에서 보여 드리지 못해 보내지 않았습니다\. 그 쪽에만 있던 내용은 직접 적어 주세요\.$/);
+  assert.match(left, /PDF 의 2~3쪽은 사람 얼굴이 있어 보내지 않았습니다\. PDF 의 5쪽은 빼기로 골라 보내지 않았습니다\. PDF 의 9쪽은 이 기기에서 열지 못한 그림이 있어 보내지 않았습니다\. 그 쪽에만 있던 내용은 직접 적어 주세요\.$/);
   assert.doesNotMatch(PDF_SEND_TEXT.left(c, { keep: [5], drop: [] }), /5쪽/);
+  // 까닭마다 다른 말(PR 391 세 번째 채점 감점 2)
+  assert.match(PDF_SEND_TEXT.left(check(45, { pics: [1, 41, 42], hidden: [{ page: 41, why: 'many' }, { page: 42, why: 'late' }] })), /41쪽은 그림이 든 쪽은 한 번에 40쪽까지만 봐서 보내지 않았습니다\. PDF 의 42쪽은 시간 안에 열지 못해 보내지 않았습니다/);
 });
 
 test('다시 묶은 PDF: 쪽 수 · 자리표(xref)가 맞고 준 그림 말고는 아무것도 들어 있지 않다', () => {

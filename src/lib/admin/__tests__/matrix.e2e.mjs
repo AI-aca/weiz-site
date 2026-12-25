@@ -15,9 +15,9 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { MANAGER, ROOT, checkScreen, mock } from './mock.mjs';
 import { photo } from './fixtures.mjs';
-import { fakeFaces, fakePhotos, markedPerson } from './photo-mask.e2e.mjs';
+import { fakeFaces, fakePhotos, markedPerson, waitMask } from './photo-mask.e2e.mjs';
 import { extractFn } from './ai-off.e2e.mjs';
-import { hwpxWithPics, pdfPage, pdfWithPics, pdfWithText } from './doc-image-fixtures.ts';
+import { docxWithPics, hwpWithPics, hwpxWithPics, pdfPage, pdfWithPics, pdfWithText } from './doc-image-fixtures.ts';
 import { confirmPdf, waitPick } from './pdf-pick-steps.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'matrix');
@@ -528,5 +528,121 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-text-pics-done="doc"]').waitFor({ timeout: 60_000 });
     assert.ok(sentPdf(log).equals(SCAN.buffer));
     assert.equal(await page.locator('[data-doc-pics]').getAttribute('data-doc-pics'), '1');
+  });
+
+  // ── PR 391 세 번째 채점: AI 로 나가는 문 하나(../ai-gate.ts) — 확인하지 않은 그림은 어디서 왔든 0장 ─────────────
+  /** 지금까지 보낸 모든 요청에 든 그림 수(PDF 빼고) · 한 요청의 그림 */
+  const picsOf = (c) => [...(c?.body.files ?? []), ...(c?.body.file ? [c.body.file] : [])].filter((f) => f.mime !== 'application/pdf');
+  const sentPics = (log) => calls(log).flatMap(picsOf).length;
+  /** 스캔한 종이 그림(가짜) — 글자가 있을 만한 크기, 얼굴 찾기는 아무것도 찾지 못함 */
+  const paper = async (bg = '#f7f5ef') => (await sharp({ create: { width: 1240, height: 1754, channels: 3, background: bg } }).composite([{ input: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1754"><g fill="#333"><rect x="100" y="150" width="900" height="24"/><rect x="100" y="220" width="1000" height="24"/><rect x="100" y="290" width="700" height="24"/></g></svg>') }]).jpeg().toBuffer());
+  const paperPic = { bytes: new Uint8Array(await paper()), width: 1240, height: 1754 };
+  /** 고르는 화면 · 끝난 화면 · 오류 가운데 먼저 뜨는 것까지 */
+  const settled = async (page) => {
+    await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"], [data-write-handoff-note], [data-text-pics-done], [data-text-pics-error], [data-mf-file-error], [data-mf-error]:not([hidden]):not(:empty)').first().waitFor({ timeout: 60_000 });
+    if (!(await page.locator('[data-mf-before]').count())) return;
+    await page.locator('[data-mf-before-skip]').click();
+    await settled(page);
+  };
+
+  for (const [width, gate] of [[360, false], [1280, false], [360, true]]) {
+    await scenario(`재작업391 (문) ${width}px 둘째 PDF 의 스캔 쪽 그림: ${gate ? '[AI 로 PDF 읽고 넘기기]' : '[자료 읽기]'} 로 보낸 요청에 그림 0장(글자만) · 못 읽은 쪽을 말한다`, async () => {
+      const page = await newPage(width);
+      const log = await open(page, gate ? { kind: 'class_look' } : { from: 'notice' });
+      const first = gate ? SCAN : TEXT;
+      await put(page, [first, pdf('둘째.pdf', pdfWithText([FULL, []], { pics: [null, paperPic] }))]);
+      assert.equal(await page.locator('[data-mf-chosen]').count(), 2);
+      await press(page, gate ? '[data-mf-gate-ai]' : '[data-mf-read]');
+      await settled(page);
+      assert.equal(sentPics(log), 0, '보여 주지 않은 둘째 PDF 의 그림을 보냄');
+      // 첫 PDF 는 쪽을 고르고 보낸다
+      if (await page.locator('[data-pdf-pick]').count()) {
+        assert.equal(calls(log).length, 0);
+        await confirmPdf(page);
+      }
+      await page.locator(gate ? '[data-write-handoff-note]' : '[data-mf-stage="kind"]').waitFor({ timeout: 60_000 });
+      assert.deepEqual(calls(log).map((c) => (c.body.files ?? []).map((f) => f.mime)), [['application/pdf']]);
+      assert.match(calls(log)[0].body.text, /소금물로 같은 실험/, '둘째 PDF 의 글자가 빠짐');
+      assert.match(await page.locator('main').innerText(), /둘째\.pdf[\s\S]*2쪽/, '둘째 PDF 의 못 읽은 쪽을 말하지 않음');
+    });
+  }
+
+  for (const [width, kind] of [[360, 'docx'], [1280, 'hwpx'], [360, 'hwp']]) {
+    await scenario(`재작업391 (문) ${width}px .${kind} 속 스캔 그림 2장: 고르기 전에는 0장(연타 · 다시 누름) · 넣기로 고른 그림만 · 뺀 그림 수를 말한다`, async () => {
+      const page = await newPage(width);
+      const log = await open(page, { from: 'notice' });
+      const make = { docx: docxWithPics, hwpx: hwpxWithPics, hwp: hwpWithPics }[kind];
+      const file = { name: `스캔.${kind}`, mimeType: 'application/octet-stream', buffer: Buffer.from(make(['[가짜] 겨울 책 읽기 행사 안내', '[가짜] 자세한 것은 아래 그림에 있습니다.'], [{ file: 'image1.jpg', bytes: paperPic.bytes }, { file: 'image2.jpg', bytes: new Uint8Array(await paper('#e9f0f7')) }])) };
+      await put(page, [file]);
+      await press(page, '[data-mf-read]');
+      await settled(page);
+      assert.equal(sentPics(log), 0, '보여 주지 않은 문서 속 그림을 보냄');
+      let box = await waitPick(page, sentN(log));
+      assert.equal(await box.locator('[data-pdf-page]').count(), 2);
+      assert.equal(await box.locator('[data-pdf-choose][aria-pressed="true"]').count(), 0, '처음부터 골라 둠');
+      await box.locator('[data-pdf-pick-send]').dblclick();
+      await page.locator('[data-mf-read]').click();
+      box = await waitPick(page, sentN(log));
+      await checkScreen(page, `그림 고르기 ${kind}`, width);
+      await shot(page, `pick-pic-${kind}-${width}.png`);
+      // 크게 본 그림이 곧 보내는 그림
+      await box.locator('[data-pdf-see="1"]').click();
+      const big = await page.locator('[data-pdf-big] img').first().evaluate(async (i) => [...new Uint8Array(await (await fetch(i.src)).arrayBuffer())]);
+      await page.locator('[data-pdf-big-close]').click();
+      await confirmPdf(page, { drop: [2], sent: sentN(log) });
+      await stageKind(page);
+      assert.equal(calls(log).length, 1);
+      assert.deepEqual(picsOf(calls(log)[0]).map((f) => Buffer.from(f.data, 'base64').equals(Buffer.from(big))), [true], '본 그림과 다른 것을 보냄');
+      assert.match(await page.locator('[data-mf-pics-unread]').innerText(), /^그림 1장은 보내지 않았습니다/);
+    });
+  }
+
+  for (const build of [true, false]) {
+    await scenario(`재작업391 (문) 360px 직접 올린 사진(${build ? '새' : '옛'} 서버): 고르기 전에는 0장 · 모두 빼면 보내지 않고 까닭을 말한다 → 넣기로 바꾸면 그 사진만 · 실패 뒤에는 다시 확인`, async () => {
+      const page = await newPage(360);
+      let fail = true;
+      const real = extractFn(build);
+      const log = await open(page, { from: 'notice', fn: (b) => (fail && 'source' in b ? { http: 500, body: { error: 'server' } } : real(b)) });
+      await page.locator('[data-mf-photo]').first().setInputFiles({ name: '안내문.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+      await page.locator('[data-mf-chosen="image"]').waitFor();
+      await press(page, '[data-mf-read]');
+      await settled(page);
+      assert.equal(sentPics(log), 0, '보여 주지 않은 사진을 보냄');
+      await confirmPdf(page, { drop: [1], sent: sentN(log) });
+      await page.locator('[data-mf-file-error]').waitFor({ timeout: 60_000 });
+      assert.match(await page.locator('[data-mf-file-error]').innerText(), /그림을 모두 빼서 보낼 것이 없습니다/);
+      assert.equal(calls(log).length, 0, '뺀 사진을 보냄');
+      if (!(await page.locator('[data-pdf-pick]').count())) await page.locator('[data-mf-read]').click();
+      await confirmPdf(page, { sent: sentN(log) });
+      await page.locator('[data-mf-error]:not([hidden]):not(:empty)').waitFor({ timeout: 60_000 });
+      assert.equal(sentPics(log), 1);
+      // 실패 뒤 [자료 읽기]: 다시 확인하기 전에는 나가지 않는다
+      fail = false;
+      await page.locator('[data-mf-read]').click();
+      await waitPick(page, () => calls(log).length - 1);
+      await confirmPdf(page, { drop: [1] });
+      await page.locator('[data-mf-file-error]').waitFor({ timeout: 60_000 });
+      assert.equal(calls(log).length, 1, '앞에서 넣기로 했다가 뺀 사진을 보냄');
+    });
+  }
+
+  await scenario('재작업391 (문) 360px 글 만들기 [그림 글자 읽기]: 고르기 전에는 0장 · 모두 빼면 부르지 않고 그림을 보내지 않았다고 말한다', async () => {
+    const page = await newPage(360);
+    const log = await open(page);
+    await page.goto(`${base}/admin/write/?from=notice`);
+    await page.locator('[data-template="general_notice"]').click();
+    await info(page).waitFor();
+    const fold = page.locator('[data-more]').filter({ has: page.locator('[data-photo-input]') });
+    if ((await fold.count()) && !(await fold.evaluate((d) => d.open))) await fold.locator('> summary').click();
+    await page.locator('[data-photo-input]').setInputFiles({ name: '안내문.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(paperPic.bytes) });
+    await waitMask(page);
+    await page.locator('[data-mask-kind-text]').click();
+    await page.locator('[data-text-pics-read]').click();
+    await settled(page);
+    assert.equal(sentPics(log), 0, '보여 주지 않은 그림을 보냄');
+    await confirmPdf(page, { drop: [1], sent: sentN(log) });
+    await page.locator('[data-text-pics-error]').waitFor({ timeout: 60_000 });
+    assert.match(await page.locator('[data-text-pics-error]').innerText(), /그림 1장은 보내지 않았습니다/);
+    assert.equal(calls(log).length, 0);
   });
 }

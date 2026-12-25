@@ -42,7 +42,8 @@ export interface PdfPick {
   keep: number[];
   drop: number[];
 }
-export type PdfPlan = { kind: 'all' } | { kind: 'keep'; keep: number[] } | { kind: 'ask' } | { kind: 'none'; why: 'open' | 'faces' | 'empty' };
+export type PdfPlan = { kind: 'all' } | { kind: 'keep'; keep: number[] } | { kind: 'ask' } | { kind: 'none'; why: NoneWhy };
+export type NoneWhy = 'open' | 'faces' | 'empty' | 'image';
 
 /** 사람이 고를 수 있는 쪽 */
 export const choosable = (c: PdfCheck): number[] => c.pics.filter((p) => !c.faces.includes(p) && !c.hidden.some((x) => x.page === p));
@@ -54,13 +55,20 @@ export function planPdf(c: PdfCheck, pick?: PdfPick): PdfPlan {
   if (!c.pics.length) return { kind: 'all' };
   const can = choosable(c);
   const plain = plainPages(c);
-  if (!can.length && !plain.length) return { kind: 'none', why: c.hidden.length ? 'empty' : 'faces' };
+  if (!can.length && !plain.length) return { kind: 'none', why: !c.hidden.length ? 'faces' : c.hidden.every((x) => x.why === 'image') ? 'image' : 'empty' };
   // 고르지 않은 쪽이 하나라도 있으면 보내지 않는다
   if (!pick || can.some((p) => pick.keep.includes(p) === pick.drop.includes(p))) return { kind: 'ask' };
   const keep = [...plain, ...can.filter((p) => pick.keep.includes(p))].sort((x, y) => x - y);
   if (!keep.length) return { kind: 'none', why: 'empty' };
   return keep.length === c.pages ? { kind: 'all' } : { kind: 'keep', keep };
 }
+
+/** 보여 주지 못해 뺀 까닭(보낸 뒤의 말) */
+const HIDDEN_WHY: Readonly<Record<HiddenWhy, string>> = {
+  many: `그림이 든 쪽은 한 번에 ${PDF_PICK_LIMITS.pages}쪽까지만 봐서`,
+  late: '시간 안에 열지 못해',
+  image: '이 기기에서 열지 못한 그림이 있어',
+};
 
 export const PDF_SEND_TEXT = {
   looking: (n: number, of: number) => `보내기 전에 그림이 든 쪽을 이 기기에서 찾아 보여 드리려고 준비하는 중입니다(${of}쪽 가운데 ${n}쪽).`,
@@ -71,7 +79,10 @@ export const PDF_SEND_TEXT = {
     return [
       c.faces.length ? `PDF 의 ${pageList(c.faces)}은 사람 얼굴이 있어 보내지 않았습니다.` : '',
       dropped.length ? `PDF 의 ${pageList(dropped)}은 빼기로 골라 보내지 않았습니다.` : '',
-      c.hidden.length ? `PDF 의 ${pageList(c.hidden.map((x) => x.page))}은 이 기기에서 보여 드리지 못해 보내지 않았습니다.` : '',
+      ...(['many', 'late', 'image'] as const).map((w) => {
+        const at = c.hidden.filter((x) => x.why === w).map((x) => x.page);
+        return at.length ? `PDF 의 ${pageList(at)}은 ${HIDDEN_WHY[w]} 보내지 않았습니다.` : '';
+      }),
       '그 쪽에만 있던 내용은 직접 적어 주세요.',
     ]
       .filter(Boolean)
@@ -81,13 +92,14 @@ export const PDF_SEND_TEXT = {
     open: 'PDF 를 이 기기에서 열지 못해 어떤 쪽이 있는지 보여 드리지 못합니다. 보내지 않았습니다. 다시 시도하거나, 필요한 쪽을 그림(JPG)으로 저장해 올리거나, 내용을 직접 적어 주세요.',
     faces: '이 PDF 는 모든 쪽에 사람 얼굴이 있어 보내지 않았습니다. PDF 를 빼고, 필요한 내용은 직접 적어 주세요.',
     empty: '보낼 쪽이 없어 보내지 않았습니다. PDF 를 빼고, 필요한 내용은 직접 적어 주세요.',
-  } as const satisfies Record<'open' | 'faces' | 'empty', string>,
+    image: '이 PDF 의 그림을 이 기기에서 열지 못해 보내지 않았습니다. 필요한 쪽을 그림(JPG)으로 저장해 올리거나, 내용을 직접 적어 주세요.',
+  } as const satisfies Record<NoneWhy, string>,
   packFail: '뺀 쪽을 덜어 낸 PDF 를 만들지 못해 보내지 않았습니다. 필요한 쪽만 따로 저장해 올려 주세요.',
   tooBig: '뺀 쪽을 덜어 낸 PDF 가 10MB 를 넘어 보내지 못했습니다. 필요한 쪽만 따로 저장해 올려 주세요.',
   // ── 고르는 화면(./pdf-pick.ts)
   askTitle: '사람 얼굴이 보이는 쪽은 빼 주세요',
   ask: (name: string, pics: number) => `${name}에서 그림이 든 쪽이 ${pics}쪽입니다. 아직 보내지 않았습니다. 쪽마다 넣기나 빼기를 고른 뒤 [확인하고 보내기]를 눌러 주세요.`,
-  askHelp: '그림을 누르면 크게 보입니다. 프로그램은 작은 얼굴 · 옆얼굴 · 마스크를 쓴 얼굴을 놓칠 수 있으니 직접 봐 주세요.',
+  askHelp: '그림을 누르면 크게 보입니다. 프로그램은 작은 얼굴 · 옆얼굴 · 마스크를 쓴 얼굴을 놓칠 수 있으니 직접 봐 주세요. 종이를 스캔한 것은 사진이 작게 보이니 꼭 눌러서 크게 봐 주세요.',
   noTool: '이 기기에서 얼굴 찾기를 쓸 수 없어 프로그램이 미리 빼 드리지 못했습니다. 모든 쪽을 직접 봐 주세요.',
   plain: (pages: readonly number[]) => `${pageList(pages)}은 글자만 있어 그대로 보냅니다.`,
   many: (pages: readonly number[]) => `그림이 든 쪽은 한 번에 ${PDF_PICK_LIMITS.pages}쪽까지 봅니다. 뒤의 ${pageList(pages)}은 보내지 않습니다. 필요하면 PDF 를 나눠 올려 주세요.`,
@@ -112,10 +124,35 @@ export const PDF_SEND_TEXT = {
   open: (pages: readonly number[]) => `아직 고르지 않은 쪽이 있습니다: ${pageList(pages)}. 넣기나 빼기를 골라 주세요.`,
   nothing: '모두 빼면 보낼 쪽이 없습니다. 넣을 쪽을 고르거나, PDF 를 빼고 내용을 직접 적어 주세요.',
   send: '확인하고 보내기',
+  /** 고르는 것 하나의 이름 */
+  one: (page: number) => `${page}쪽`,
   zoom: (page: number) => `${page}쪽 크게 보기`,
   bigger: '더 크게',
   smaller: '작게',
   close: '닫기',
+} as const;
+
+/** 그림 고르기(picture-look.ts — 문서 속 그림 · 직접 올린 사진 · 글로 옮길 그림)에서 PDF 쪽 고르기와 다른 말 */
+export const picturePickText = (names: readonly string[]) => ({
+  ...PDF_SEND_TEXT,
+  askTitle: '사람 얼굴이 보이는 그림은 빼 주세요',
+  ask: (_: string, n: number) => `AI 가 글자를 읽을 그림이 ${n}장입니다. 아직 보내지 않았습니다. 그림마다 넣기나 빼기를 고른 뒤 [확인하고 보내기]를 눌러 주세요. 뺀 그림은 보내지 않고 사진 후보로만 둡니다.`,
+  noTool: '이 기기에서 얼굴 찾기를 쓸 수 없어 프로그램이 미리 빼 드리지 못했습니다. 모든 그림을 직접 봐 주세요.',
+  image: '이 기기에서 열지 못한 그림이라 뺐습니다. 필요하면 JPG 로 저장해 올려 주세요.',
+  count: (keep: number, drop: number, open: number) => `넣기 ${keep}장 · 빼기 ${drop}장${open ? ` · 아직 고르지 않은 그림 ${open}장` : ''}`,
+  open: (at: readonly number[]) => `아직 고르지 않은 그림이 있습니다: ${at.map((n) => `${n}번`).join(' · ')}. 넣기나 빼기를 골라 주세요.`,
+  one: (n: number) => `${n}. ${names[n - 1] ?? '그림'}`,
+  zoom: (n: number) => `${n}번 그림 크게 보기: ${names[n - 1] ?? ''}`,
+});
+
+/** 그림 고르기를 준비하는 동안 · 보낸 뒤의 말 */
+export const PICTURE_SEND_TEXT = {
+  looking: (n: number, of: number) => `보내기 전에 그림을 보여 드리려고 준비하는 중입니다(${of}장 가운데 ${n}장).`,
+  /** 문에서 빠진 그림(뺀 것 · 얼굴이 있는 것 · 열지 못한 것) */
+  left: (n: number) => `그림 ${n}장은 보내지 않았습니다. 그 그림에만 있던 날짜 · 시간 · 장소는 직접 넣어 주세요.`,
+  /** 보낼 그림도 글도 없음 */
+  none: '그림을 모두 빼서 보낼 것이 없습니다. 넣을 그림을 고르거나, 필요한 내용을 직접 적어 주세요.',
+  faces: '올린 그림에서 사람 얼굴을 찾아 보내지 않았습니다. 필요한 내용을 직접 적어 주세요. 사람이 없는데 잘못 찾은 것이면 글자가 있는 곳만 잘라 다시 올려 주세요.',
 } as const;
 
 export interface PagePicture {
