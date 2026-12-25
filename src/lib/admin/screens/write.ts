@@ -2435,10 +2435,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     photos.pick(true);
   }
 
-  /** 본문을 직접 쓴 글은 [다음]이 만들기 걸음(AI)을 건너뛴다. 수업 살펴보기는 사진 자리([이미지 n])만 있는 본문을 쓴 것으로 보지 않는다 */
+  /** 본문을 직접 쓴 글은 [다음]이 만들기 걸음(AI)을 건너뛴다. 수업 살펴보기는 사진 자리([이미지 n])만 있는 본문을 쓴 것으로 보지 않고, AI 를 써 본 글이면 결과가 있는 만들기 걸음을 그대로 지난다 */
   function skipsMake(): boolean {
     if (isEv() || isGen() || isAdm() || state.template === 'study_note' || isMisc(state.template)) return Boolean(state.body.trim());
-    return state.template === 'class_look' && Boolean(state.body.replace(/\[이미지\s*\d+\]/g, '').trim());
+    return state.template === 'class_look' && !aiTried() && Boolean(state.body.replace(/\[이미지\s*\d+\]/g, '').trim());
   }
 
   function drawInfo(focusField?: string): void {
