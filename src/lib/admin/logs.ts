@@ -386,7 +386,7 @@ export function detailLines(row: Pick<LogRow, 'action' | 'target_type' | 'target
     used.add('conditions');
   }
   if (typeof meta.count === 'number') {
-    out.push(['건수', `${meta.count}줄`]);
+    out.push(['건수', `${meta.count}건`]);
     used.add('count');
   }
   for (const [key, label] of [

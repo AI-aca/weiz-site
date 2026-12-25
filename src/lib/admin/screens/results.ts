@@ -63,9 +63,9 @@ const PAGE = 50;
 
 /** 화면 문구(시험이 같은 글자로 확인한다) */
 export const RESULTS_SCREEN_TEXT = {
-  intro: '합격 한 건을 한 줄로 넣습니다. 우리 5개 센터 실적만 넣습니다(본사 실적 입력 금지). 숫자는 공개한 줄을 세어 자동으로 냅니다. 방문자 화면에는 가린 이름만 보입니다.',
-  managerIntro: '센터 관리자가 넣은 줄은 숨긴 채 저장됩니다. 공개는 총괄 관리자가 합니다.',
-  missing: '합격 실적을 저장하는 자리가 서버에 아직 없습니다(준비 중). 준비가 끝나면 이 화면에서 학생별 줄을 넣을 수 있습니다.',
+  intro: '합격 한 건씩 넣습니다. 우리 5개 센터 실적만 넣습니다(본사 실적 입력 금지). 숫자는 공개한 실적을 세어 자동으로 냅니다. 방문자 화면에는 가린 이름만 보입니다.',
+  managerIntro: '센터 관리자가 넣은 실적은 숨긴 채 저장됩니다. 공개는 총괄 관리자가 합니다.',
+  missing: '합격 실적을 저장하는 자리가 서버에 아직 없습니다(준비 중). 준비가 끝나면 이 화면에서 학생별 실적을 넣을 수 있습니다.',
   unconfigured: '서버에 연결하는 설정이 빠져 있어 합격 실적을 읽을 수 없습니다.',
   loadError: '목록을 불러오지 못했습니다',
   loadErrorText: '잠시 뒤 다시 시도하세요.',
@@ -73,15 +73,15 @@ export const RESULTS_SCREEN_TEXT = {
   empty: emptyText('합격 실적', false),
   emptyFiltered: emptyText('합격 실적', true),
   privateFail: '실명을 읽지 못했습니다. 가린 이름만 보입니다.',
-  otherCenter: '다른 센터가 넣은 줄이라 가린 이름만 보입니다.',
+  otherCenter: '다른 센터가 넣은 실적이라 가린 이름만 보입니다.',
   managerPublish: '실적 공개는 총괄 관리자만 할 수 있습니다. 숨긴 상태로 저장하세요.',
   managerLocked: '공개 중인 실적은 총괄 관리자만 고칠 수 있습니다. 숨기기만 할 수 있습니다.',
   managerDelete: '지우기는 총괄 관리자만 할 수 있습니다.',
-  centersHelp: '고른 센터 페이지마다 이 줄이 보이고 숫자에 들어갑니다. 통합 숫자에서는 한 번만 셉니다.',
+  centersHelp: '고른 센터 페이지마다 이 실적이 보이고 숫자에 들어갑니다. 통합 숫자에서는 한 번만 셉니다.',
   nameHelp: '실명은 관리자 화면에서만 보입니다.',
   nameUnknown: '실명을 읽지 못했습니다. 바꾸려면 새로 적으세요. 비워 두면 이름은 그대로입니다.',
   memoHelp: '방문자에게 보이지 않습니다.',
-  dup: '같은 줄이 이미 있습니다',
+  dup: '같은 실적이 이미 있습니다',
   dupTail: '같은 학생이면 새로 넣지 말고 총괄 관리자에게 보일 센터 추가를 요청하세요. 다른 학생이면 같은 버튼을 한 번 더 누르면 그대로 저장합니다.',
   pasteHelp: `엑셀에서 아래 순서의 칸을 골라 복사한 뒤 붙여 넣으세요: ${PASTE_COLUMNS.join(' · ')}. 학년도를 모르는 옛 기록은 "2019 이전"처럼 적고, 연도가 없는 줄은 학년도 칸을 비웁니다(영재교육원 · 경시대회만). 표시 칸에는 우선선발이면 '우', 조기합격이면 '조'를 적습니다. 한 번에 ${PASTE_MAX}줄까지 넣습니다.`,
   pasteAtomic: '한 번에 저장합니다. 서버가 한 줄이라도 거절하면 아무 줄도 저장되지 않습니다.',
@@ -120,7 +120,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
   /** 이름 · 학교 찾기(D-1): 찾는 글자 · 줄마다 미리 만든 찾기 글자(실명 포함 — 화면 안에서만) */
   let query = '';
   let findKeys = new Map<string, string>();
-  /** 창을 닫고 목록을 다시 그린 뒤 돌려줄 초점(같은 줄 카드의 [고치기] · 새 줄이면 [한 줄 넣기] · 붙여넣기면 [여러 줄 붙여넣기]) */
+  /** 창을 닫고 목록을 다시 그린 뒤 돌려줄 초점(같은 줄 카드의 [고치기] · 새 줄이면 [한 건 넣기] · 붙여넣기면 [여러 건 붙여넣기]) */
   let refocus: (() => void) | null = null;
   /** 학년도 보기 설정 범위를 목록 거르기(보이는 센터)에 맞춘다 — settingsSection 이 그릴 때 정한다(원장님 화면만) */
   let followScope: ((center: string) => void) | null = null;
@@ -188,8 +188,8 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       h(
         'div',
         { class: 'adm-res-tools__btns', 'data-list-new': '' },
-        h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-results-new': '', onclick: () => openEditor(null) }, '새 합격 실적 한 줄 넣기'),
-        h('button', { type: 'button', class: 'adm-btn', 'data-results-paste': '', onclick: () => openPaste() }, '새 합격 실적 여러 줄 붙여넣기'),
+        h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-results-new': '', onclick: () => openEditor(null) }, '새 합격 실적 한 건 넣기'),
+        h('button', { type: 'button', class: 'adm-btn', 'data-results-paste': '', onclick: () => openPaste() }, '새 합격 실적 여러 건 붙여넣기'),
         // 엑셀용 파일은 총괄 관리자만(docs/08 — 예약함과 같은 규칙, PR #253 채점 막는 문제 #1)
         isOwner ? h('button', { type: 'button', class: 'adm-btn', 'data-results-csv': '', onclick: () => void exportCsv() }, CSV_BUTTON) : null,
       ),
@@ -249,7 +249,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     more.hidden = rows.length <= shown;
     const hidden = rows.filter((e) => !e.is_visible && canManage(e));
     if (isOwner && hidden.length) {
-      bulk.append(h('button', { type: 'button', class: 'adm-btn', 'data-results-publish-all': String(hidden.length), onclick: () => void publishMany(hidden) }, `숨긴 줄 ${hidden.length}건 모두 공개`));
+      bulk.append(h('button', { type: 'button', class: 'adm-btn', 'data-results-publish-all': String(hidden.length), onclick: () => void publishMany(hidden) }, `숨긴 ${hidden.length}건 모두 공개`));
     }
   }
 
@@ -332,7 +332,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     }
     const r = await setEntriesVisible(ctx.supabase, [e.id], next);
     if (!r.ok) return toast(r.message, 'error');
-    if (!r.data.length) return toast('바뀐 줄이 없습니다. 다시 열어 확인하세요.', 'error');
+    if (!r.data.length) return toast('바뀐 실적이 없습니다. 다시 열어 확인하세요.', 'error');
     toast(next ? '공개했습니다.' : '숨겼습니다. 방문자 화면과 숫자에서 빠집니다.');
     await load();
   }
@@ -340,7 +340,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
   async function publishMany(rows: AdminEntry[]): Promise<void> {
     const blocked = await blockedBy(rows, `bulk-${rows.map((e) => e.id).join(',')}`);
     if (blocked) return toast(blocked, 'error');
-    if (!window.confirm(`지금 목록의 숨긴 줄 ${rows.length}건을 공개할까요?`)) return;
+    if (!window.confirm(`지금 목록의 숨긴 ${rows.length}건을 공개할까요?`)) return;
     const r = await setEntriesVisible(ctx.supabase, rows.map((e) => e.id), true);
     if (!r.ok) return toast(r.message, 'error');
     toast(r.data.length === rows.length ? `${r.data.length}건을 공개했습니다.` : `${rows.length}건 가운데 ${r.data.length}건을 공개했습니다. 나머지는 다시 열어 확인하세요.`, r.data.length === rows.length ? 'ok' : 'error');
@@ -496,7 +496,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
         'div',
         { class: 'adm-dialog__head' },
         // 잠긴 줄([열어 보기] — 운영실이 공개 중인 줄을 연 창)은 "보기", 고칠 수 있는 창은 "고치기"(설명회 창과 같은 꼴 — 다듬기 14)
-        h('h2', { id: titleId, class: 'adm-dialog__title' }, isNew ? '합격 실적 한 줄 넣기' : locked ? '합격 실적 보기' : '합격 실적 고치기'),
+        h('h2', { id: titleId, class: 'adm-dialog__title' }, isNew ? '합격 실적 한 건 넣기' : locked ? '합격 실적 보기' : '합격 실적 고치기'),
         h('button', { type: 'button', class: 'adm-btn adm-btn--icon', 'aria-label': '닫기', onclick: () => dialog.close() }, '×'),
       ),
       form,
@@ -620,11 +620,11 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     }
 
     async function remove(): Promise<void> {
-      if (!row || !window.confirm('이 줄을 지울까요? 되돌릴 수 없습니다.')) return;
+      if (!row || !window.confirm('이 실적을 지울까요? 되돌릴 수 없습니다.')) return;
       busy(true);
       const r = await deleteEntry(ctx.supabase, row.id);
       if (!r.ok) return fail(r.message);
-      if (r.data === 0) return fail('지운 줄이 없습니다. 이미 지워졌을 수 있습니다.');
+      if (r.data === 0) return fail('지운 실적이 없습니다. 이미 지워졌을 수 있습니다.');
       return done('지웠습니다.');
     }
 
@@ -647,11 +647,11 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     if (isOwner) {
       centerSel = h('select', { id: uid('pc'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), ctx.centers.map((c) => h('option', { value: c.id }, centerLabel(c))));
       centerSel.value = filter.center;
-      form.append(field('넣은 센터', 'req', centerSel, h('p', { class: 'adm-help' }, '붙여 넣은 줄은 모두 이 센터 줄로 숨긴 채 저장됩니다. 보일 센터 추가 · 공개는 저장한 뒤 목록에서 합니다.')));
+      form.append(field('넣은 센터', 'req', centerSel, h('p', { class: 'adm-help' }, '붙여 넣은 줄은 모두 이 센터 실적으로 숨긴 채 저장됩니다. 보일 센터 추가 · 공개는 저장한 뒤 목록에서 합니다.')));
     } else if (multi) {
       centerSel = h('select', { id: uid('pc'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), mine.map((c) => h('option', { value: c.id }, centerLabel(c))));
       centerSel.value = mine.some((c) => c.id === filter.center) ? filter.center : '';
-      form.append(field('넣은 센터', 'req', centerSel, h('p', { class: 'adm-help' }, '붙여 넣은 줄은 모두 이 센터 줄로 숨긴 채 저장됩니다.')));
+      form.append(field('넣은 센터', 'req', centerSel, h('p', { class: 'adm-help' }, '붙여 넣은 줄은 모두 이 센터 실적으로 숨긴 채 저장됩니다.')));
     } else {
       form.append(h('p', { class: 'adm-card__meta' }, `넣은 센터 ${ctx.centerName(myCenter)}`));
     }
@@ -671,7 +671,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       h(
         'div',
         { class: 'adm-dialog__head' },
-        h('h2', { id: titleId, class: 'adm-dialog__title' }, '합격 실적 여러 줄 붙여넣기'),
+        h('h2', { id: titleId, class: 'adm-dialog__title' }, '합격 실적 여러 건 붙여넣기'),
         h('button', { type: 'button', class: 'adm-btn adm-btn--icon', 'aria-label': '닫기', onclick: () => dialog.close() }, '×'),
       ),
       form,
@@ -724,11 +724,11 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
         if (!seen.has(key)) seen.set(key, r.line);
       }
       const bad = rows.filter((r) => r.problems.length).length;
-      summary.textContent = `${rows.length}줄 가운데 문제 ${bad}줄${warn.size ? ` · 같은 줄 후보 ${warn.size}줄` : ''}${bad ? '. 문제 줄을 고쳐 다시 붙여 넣으세요.' : ''}`;
+      summary.textContent = `${rows.length}줄 가운데 문제 ${bad}줄${warn.size ? ` · 같은 실적 후보 ${warn.size}줄` : ''}${bad ? '. 문제 줄을 고쳐 다시 붙여 넣으세요.' : ''}`;
       table.append(previewTable(rows, warn));
       if (!bad) {
         saveBtn.disabled = false;
-        saveBtn.textContent = `숨긴 채 ${rows.length}줄 저장`;
+        saveBtn.textContent = `숨긴 채 ${rows.length}건 저장`;
       }
     });
 
@@ -742,13 +742,13 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       previewBtn.disabled = false;
       if (!r.ok) {
         saveBtn.disabled = false;
-        errorBox.textContent = `저장하지 못했습니다. 한 줄이라도 거절되면 아무것도 저장되지 않으므로 이번 ${n}줄은 하나도 저장되지 않았습니다. 이유: ${r.message}`;
+        errorBox.textContent = `저장하지 못했습니다. 한 줄이라도 거절되면 아무것도 저장되지 않으므로 이번 ${n}건은 하나도 저장되지 않았습니다. 이유: ${r.message}`;
         errorBox.hidden = false;
         revealBox(errorBox);
         return;
       }
       dialog.close();
-      toast(`${r.data.length}줄을 숨긴 채 저장했습니다.`);
+      toast(`${r.data.length}건을 숨긴 채 저장했습니다.`);
       refocus = back;
       await load();
     });

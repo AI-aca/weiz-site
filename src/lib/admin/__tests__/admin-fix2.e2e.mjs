@@ -1007,7 +1007,7 @@ export async function adminFix2ResultScenarios({ scenario, newPage, ref, base })
       assert.ok(!log.slice(before).some((l) => /짜둘|대량/.test(l.search)), '찾는 글자가 요청에 실림');
       // 다른 센터 줄(가린 이름)은 실명으로 맞지 않는다: 가짜넷(김포 줄)
       await find.fill('가짜넷');
-      await page.getByText('"가짜넷" — 찾은 줄이 없습니다.', { exact: false }).waitFor();
+      await page.getByText('"가짜넷" — 찾은 실적이 없습니다.', { exact: false }).waitFor();
       await find.fill('가짜둘');
       await page.locator('[data-results-count]', { hasText: '찾은 1건' }).waitFor();
       await checkScreen(page, `합격 실적 찾기 ${width}`, width);

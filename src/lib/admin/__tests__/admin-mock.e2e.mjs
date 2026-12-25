@@ -1692,7 +1692,7 @@ async function main() {
         assert.deepEqual(await order(), ['result-res-q1', 'event-ev-q1', 'story-22', 'notice-21', 'notice-23'], '오래된 순');
         assert.equal(await page.locator('.adm-count').textContent(), '5건');
         // 목록 안내는 실제 목록과 같게: 글 · 일정은 운영실 요청, 실적은 숨긴 줄 전부(원장님이 내린 줄 포함)
-        assert.equal(await page.locator('.adm-intro').first().textContent(), '센터 관리자가 확인을 요청한 글 · 일정, W-HUB(내신 분석 · 내신 우수자 글을 보내는 프로그램)에서 받은 글과 숨긴 실적입니다. 실적은 직접 숨긴 줄도 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.');
+        assert.equal(await page.locator('.adm-intro').first().textContent(), '센터 관리자가 확인을 요청한 글 · 일정, W-HUB(내신 분석 · 내신 우수자 글을 보내는 프로그램)에서 받은 글과 숨긴 실적입니다. 실적은 직접 숨긴 것도 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.');
         await checkScreen(page, `확인 대기 목록 ${width}`, width);
         await page.screenshot({ path: path.join(OUT, `review-queue-${width}.png`), fullPage: true });
         await page.getByRole('button', { name: '공지사항 2' }).click();
@@ -1909,7 +1909,7 @@ async function main() {
         await card('story-34').locator('[data-queue-warn]:not([hidden])').waitFor();
         assert.equal(await card('story-34').locator('[data-queue-warn]').textContent(), '참고 경고: 이름 3건');
         assert.match(await card('story-35').locator('[data-queue-warn]').textContent(), /^참고 경고: 이름 7건 · 말투 경고 \d+건$/);
-        assert.equal(await page.locator('.adm-intro').first().textContent(), '센터 관리자가 확인을 요청한 글 · 일정, W-HUB(내신 분석 · 내신 우수자 글을 보내는 프로그램)에서 받은 글과 숨긴 실적입니다. 실적은 직접 숨긴 줄도 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.');
+        assert.equal(await page.locator('.adm-intro').first().textContent(), '센터 관리자가 확인을 요청한 글 · 일정, W-HUB(내신 분석 · 내신 우수자 글을 보내는 프로그램)에서 받은 글과 숨긴 실적입니다. 실적은 직접 숨긴 것도 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.');
         await checkScreen(page, `참고 경고 2차 목록 ${width}`, width);
         await page.screenshot({ path: path.join(OUT, `rework2-list-${width}.png`), fullPage: true });
 

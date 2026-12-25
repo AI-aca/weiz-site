@@ -1,5 +1,5 @@
 /**
- * 합격 실적 여러 줄 붙여넣기 해석(관리자 화면 screens/results.ts, 글 자동화 9단계 ④).
+ * 합격 실적 여러 건 붙여넣기 해석(관리자 화면 screens/results.ts, 글 자동화 9단계 ④).
  * 엑셀 · 한글 표에서 복사한 줄(칸은 탭, 줄은 줄바꿈)을 입력 값(EntryInput)으로 나누고 줄마다 문제를 적는다.
  * DOM 을 쓰지 않는 순수 함수라 node --test 로 바로 시험한다(src/lib/admin/__tests__/result-entries.test.ts).
  *
