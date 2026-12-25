@@ -830,7 +830,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   for (const w of handoff?.notNames ?? []) names.set(w, true);
   names.confirm(handoff?.names ?? []);
-  let hidden = handoff?.hidden ?? null;
+  const hidden = handoff?.hidden ?? null;
   if (handoff?.memo) ai.memo = handoff.memo;
   if (handoff?.reference) adm.reference = handoff.reference;
   /** 넘겨받은 화면 맨 위 안내(주요 정보 걸음) */
