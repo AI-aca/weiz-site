@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { checkDist } from './site-url.mjs';
 import { checkSeoPages, readHead } from './seo-pages.mjs';
 import { checkHiddenCenters } from './hidden-centers.mjs';
+import { checkLeftovers } from './leftovers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const DIST = path.join(ROOT, 'dist');
@@ -57,6 +58,9 @@ async function main() {
       ...(await checkHiddenCenters(DIST)).findings.map((f) => `${f.file}: ${f.message}`),
       ...(await checkFakeContent(DIST, FAKE_TABLES)),
     ];
+    // 가짜 자료는 법인 정보가 비었고 글마다 [가짜]가 붙어 있다 — 배포 직전 문지기가 둘 다 잡아야 한다(실제 배포는 여기서 멈춘다)
+    const left = (await checkLeftovers(DIST)).join('\n');
+    for (const mark of ['센터 법인명]', '[가짜]']) if (!left.includes(mark)) errors.push(`자리표시 문지기(leftovers.mjs)가 ${mark} 를 놓쳤습니다.`);
     failed += errors.length;
     for (const e of errors) console.error(`✗ [${label}] ${e}`);
     console.log(`${label}(${origin}): ${errors.length ? `실패 ${errors.length}건` : '통과'}`);

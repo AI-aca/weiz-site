@@ -70,6 +70,7 @@ jobs:
       - name: 검사(빌드 결과 포함)
         run: npm run check && node scripts/check/run.mjs --require-dist
       # canonical · og:url · sitemap · robots · RSS 가 PUBLIC_SITE_URL 로 만들어졌는지, 자리표시 주소가 남지 않았는지.
+      # 원장님이 정할 값(시행일 · 학원 등록번호 등)의 자리표시나 [샘플] 글이 남아 있으면 여기서 멈춘다(scripts/check/leftovers.mjs).
       - name: 빌드 결과 주소 검사
         run: node scripts/check/site-url.mjs --dist
       - name: 자리표시 목록(기록)
