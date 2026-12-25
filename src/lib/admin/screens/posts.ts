@@ -1315,6 +1315,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     }
     // 사람 이름 줄(../publish-check.ts nameHits): 확인 요청(request)에도 돈다 — 다른 검사는 지금처럼 공개 때만. redraw = 답한 뒤 목록만 다시 그림
     const names = notNameStore(ctx.supabase);
+    const fixWord = row ? readNameFix(location.search)?.word : null;
+    if (fixWord) names.confirm([fixWord]);
     /** 새 글에서 답을 기록하려고 먼저 임시저장으로 넣은 줄(다음 누름은 이 줄을 고친다 — 두 번 넣지 않게) */
     let made: Row | null = null;
     async function blocked(content: Parameters<typeof postCheckFields>[0] & { category?: unknown }, request = false, redraw = false): Promise<boolean> {

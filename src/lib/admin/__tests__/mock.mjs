@@ -380,6 +380,12 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
         } else if (keepInserts && tables[table]) tables[table].push({ ...saved });
         return wantsRows ? reply([saved]) : route.fulfill({ status: 204, body: '' });
       }
+      // 원본 기록은 글마다 한 줄(on_conflict=post_id): 넘긴 칸만 바뀌고 나머지는 남는다
+      if (keepInserts && table === 'post_sources' && method === 'POST' && tables.post_sources && body?.post_id != null) {
+        const mine = tables.post_sources.find((r) => String(r.post_id) === String(body.post_id));
+        if (mine) Object.assign(mine, body);
+        else tables.post_sources.push({ ...body });
+      }
       if (!wantsRows) return route.fulfill({ status: 204, body: '' });
       // 그 밖의 표: 저장된 줄(수정 시각만 적는다)
       const saved = { id: Number(id ?? 501) || id, created_at: '2026-11-30T00:00:00Z', ...(base ?? {}), ...body, updated_at: now };

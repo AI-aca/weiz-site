@@ -72,6 +72,8 @@ export interface Draft {
    * 이 칸이 생기기 전 보관본 · 그 밖의 글에는 없다.
    */
   misc?: boolean;
+  /** 이름으로 정해져 가린 낱말의 맞춰 보기용 값(../name-known.ts nameKey — 이름 글자가 아님). 새로 고침 뒤에도 그 이름을 다시 적으면 막게 둔다 */
+  nameKeys?: string[];
 }
 
 const PREFIX = 'weiz.admin.draft';

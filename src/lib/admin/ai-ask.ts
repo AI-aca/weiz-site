@@ -24,6 +24,8 @@ export interface AskBoxText {
   change: string;
   left: (n: number) => string;
   done: string;
+  /** 남은 낱말을 한 번에 "이름"으로(셋 넘게 남았을 때만 보인다). 없으면 단추 없음 */
+  allYes?: (n: number) => string;
   where: (field: string) => string;
 }
 
@@ -78,9 +80,16 @@ export function askBox(o: AskBoxOptions): HTMLElement {
       h('h3', { class: 'adm-ask__title', id: titleId }, o.text.title),
       h('p', { class: 'adm-help', id: `${titleId}-help`, 'data-ai-ask-help': '' }, o.text.help),
       h('p', { class: 'adm-ask__left', role: 'status', 'data-ai-ask-left': String(open) }, open ? o.text.left(open) : o.text.done),
+      ...(open > 3 && o.text.allYes ? [h('div', { class: 'adm-ask__btns' }, h('button', { type: 'button', class: 'adm-btn', 'data-action': 'ask-all-yes', onclick: allYes }, o.text.allYes(open)))] : []),
       h('ul', { class: 'adm-ask__list' }, o.items.map((x) => row(x, answerOf(a, x.key)))),
     );
     o.onDrawn?.();
+  };
+  const allYes = () => {
+    const left = o.items.filter((x) => answerOf(o.answers(), x.key) === null);
+    left.slice(0, -1).forEach((x) => o.onAnswer(x.key, 'yes'));
+    const last = left.at(-1);
+    if (last) answer(last.key, 'yes');
   };
   const answer = (key: string, v: AskAnswer) => {
     if (o.onAnswer(key, v) === 'self') {
