@@ -16,7 +16,7 @@ import { GUESS_TEXT, UNREAD_TEXT, dateText, type ClassesRead, type EventRead, ty
 import type { EventForm } from '../post-event-input.ts';
 import { emptyClass, type ClassMarkKey } from './classes.ts';
 import { extractTargetGrades, mentionsEnrolled } from './grade-pick.ts';
-import { DEADLINE_TEXT, type Deadline } from '../event-deadline.ts';
+import { DEADLINE_TEXT, problemText, type Deadline } from '../event-deadline.ts';
 import { h } from '../dom.ts';
 
 /** 메모 칸 안내(계획서 1-7 "안내 문구") */
@@ -297,7 +297,7 @@ export function planEventFill(
   if (dl?.value) {
     settle(marks, eventMarkKey('apply'), eventValue(next, 'apply'), dl.value, dl.quote, [...dl.guess], (v) => (next.apply = v), count);
     if (dl.timed) notes.push(`"${dl.quote}" — ${DEADLINE_TEXT.timed}`);
-  } else if (dl?.problem) notes.push(DEADLINE_TEXT[dl.problem](dl.quote));
+  } else if (dl?.problem) notes.push(problemText(dl));
   put('location', ev.place);
   if (ev.target && locked) {
     put('target', ev.target);

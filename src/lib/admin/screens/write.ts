@@ -62,7 +62,7 @@ import {
 import { eulReul } from '../../josa';
 import { classData, classPanel, classesFrom, copyClass, emptyClass, type ClassMarkKey, type ClassPanel } from '../editor/classes';
 import { MAX_CLASSES, type ClassRow } from '../../post-template';
-import { DEADLINE_TEXT, readDeadline, staleDeadline, withoutDeadline, type Deadline, type DeadlineSeen } from '../event-deadline';
+import { DEADLINE_TEXT, problemText, readDeadline, staleDeadline, withoutDeadline, type Deadline, type DeadlineSeen } from '../event-deadline';
 import { MEMO_TEXT, readClasses, readEvent } from '../memo-parse';
 import {
   FILL_TEXT,
@@ -505,8 +505,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   } as const;
   /** 자료 · 메모에 "재원생"이라는 말이 있었다: 재원생 대상 체크 옆 알림(체크는 켜지 않는다 — 막음 #3). 화면 메모리에만 */
   let enrolledHint: '' | 'memo' | 'source' = handoff?.enrolledHint ? 'source' : '';
-  /** 자료의 신청 마감(넘겨받은 글만, 화면 메모리에만) */
-  const deadline = handoff?.deadline ?? null;
+  /** 자료 · 메모의 신청 마감(화면 메모리에만). 비운 까닭과 되묻기를 칸 아래에 보인다 */
+  let deadline = handoff?.deadline ?? null;
   if (row && row.template === 'event_notice') {
     root.append(h('p', { class: 'adm-count', role: 'status' }, '일정을 불러오는 중…'));
     const ev = await loadEvent(ctx.supabase, row.event_id);
@@ -2167,7 +2167,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       }
       cut = ev.read.cut;
       // 잠긴 동안은 대상 학년 · 재원생 대상을 건드리지 않는다(막음 #2) — 대상 글은 학년째 덧붙이는 말 칸에
-      const p = planEventFill(state.event, ev, base, { targetLocked: targetLocked(), title: state.title, deadline: readDeadline(fill.memo, base, ev.date?.value || state.event.at.slice(0, 10)) });
+      const dl = readDeadline(fill.memo, base, ev.date?.value || state.event.at.slice(0, 10));
+      const p = planEventFill(state.event, ev, base, { targetLocked: targetLocked(), title: state.title, deadline: dl });
+      if (dl) deadline = dl.problem ? dl : null;
       state.event = p.next;
       // 제목도 메모의 행사 이름으로(빈 제목만 — 줄에서 떼어 냈으면 노란 칸, 못 찾으면 제목 칸에 무엇을 넣을지 알림)
       state.title = p.title;
@@ -2872,12 +2874,33 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     atField.append(eventAtNote(at.el, { end: () => (end.el.value ? fromKstInput(`${at.el.value.slice(0, 10)}T${end.el.value}`) : null), watch: [end.el] }));
     const apply = input('apply', 'ev_apply', { type: 'date' });
     const applyField = field('신청 마감', apply.id, apply.el, '날짜만 고르면 그날 23:59(한국 시간)까지 받습니다. 행사 당일을 고르면 시작 시각까지 받습니다. 비우면 시작 시각까지 받습니다.', false);
-    if (deadline) {
-      const note = h('p', { class: 'adm-help', 'data-ev-deadline-note': deadline.problem || 'filled' });
+    const dl = deadline;
+    if (dl) {
+      // 지난 날 · 둘 이상이면 넣지 않고 되묻는다: 자료에 적힌 날짜를 사람이 눌러야 칸에 들어간다
+      const note = h(
+        'div',
+        { class: dl.problem ? 'adm-lock-note' : 'adm-help', 'data-ev-deadline-note': dl.problem || 'filled' },
+        h('p', {}, dl.problem ? problemText(dl) : [DEADLINE_TEXT.filled(dl.quote), dl.timed ? DEADLINE_TEXT.timed : ''].filter(Boolean).join(' ')),
+        ...dl.offers.map((day) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'adm-btn adm-btn--small',
+              'data-action': 'deadline-use',
+              onclick: () => {
+                apply.el.value = day;
+                apply.el.dispatchEvent(new Event('input', { bubbles: true }));
+                apply.el.focus({ preventScroll: true });
+              },
+            },
+            DEADLINE_TEXT.use(day, kstDate(), dl.offers.length > 1),
+          ),
+        ),
+      );
       const paint = () => {
         const now = state.event.apply;
-        note.hidden = deadline.value ? now !== deadline.value : Boolean(now);
-        note.textContent = deadline.problem ? DEADLINE_TEXT[deadline.problem](deadline.quote) : [DEADLINE_TEXT.filled(deadline.quote), deadline.timed ? DEADLINE_TEXT.timed : ''].filter(Boolean).join(' ');
+        note.hidden = dl.value ? now !== dl.value : Boolean(now);
       };
       paint();
       apply.el.addEventListener('input', paint);

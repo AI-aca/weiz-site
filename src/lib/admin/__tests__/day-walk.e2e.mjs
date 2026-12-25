@@ -60,6 +60,34 @@ export async function dayWalkScenarios({ scenario, newPage, ref, base }) {
       assert.match(await textOf(sum), /신청 마감정하지 않음\(시작 시각까지 받음/, '비운 마감이 정한 값처럼 보임');
     });
 
+    for (const [what, line, ask, buttons, want] of [
+      ['이미 지난 날', '신청 마감: 2020년 11월 1일', /2020년 11월 1일은 이미 지났습니다\. 그대로 쓸까요\?/, ['그대로 쓰기'], '2020-11-01'],
+      ['날짜가 둘', '신청 마감: 2099년 1월 14일 또는 15일', /날짜가 둘 이상/, ['2099년 1월 14일', '2099년 1월 15일'], '2099-01-15'],
+    ]) {
+      await scenario(`하루1225 ① ${width}px 메모의 신청 마감이 ${what}: 넣지 않고 칸 아래에서 되묻고, 눌러야 들어감`, async () => {
+        const page = await newPage(width);
+        await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [], post_sources: [] } });
+        await page.goto(`${base}/admin/write/?from=events&template=event_notice`);
+        await page.locator('[data-write-step="info"]').waitFor();
+        await page.getByLabel('메모 붙여넣기').fill(MEMO.replace(/신청 마감.*/, line));
+        await page.getByRole('button', { name: '칸 채우기', exact: true }).click();
+        await settle(page);
+        const apply = page.locator('[data-field="ev_apply"]');
+        assert.equal(await apply.inputValue(), '', '묻지 않고 넣음');
+        assert.equal(await page.locator('[data-field="ev_at"]').inputValue(), '2099-01-20T10:30');
+        const note = page.locator('[data-ev-deadline-note]');
+        assert.equal(await note.isVisible(), true, '되묻는 말이 보이지 않음');
+        assert.match(await textOf(note), ask);
+        assert.deepEqual(await note.locator('button').allTextContents(), buttons);
+        await note.scrollIntoViewIfNeeded();
+        await checkScreen(page, `마감 되묻기 ${what} ${width}`, width);
+        await shot(page, `deadline-ask-${buttons.length}-${width}`);
+        await note.locator('button').last().click();
+        assert.equal(await apply.inputValue(), want);
+        assert.equal(await note.isVisible(), false, '답했는데 계속 물음');
+      });
+    }
+
     await scenario(`하루1225 ② ${width}px 총괄 확인 화면: 비운 신청 마감은 "정하지 않음(시작 시각까지 받음)"`, async () => {
       const page = await newPage(width);
       const at = { status: 'pending', requested_at: '2026-12-04T00:00:00Z' };
