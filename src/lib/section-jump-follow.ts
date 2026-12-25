@@ -81,8 +81,8 @@ export function save(deferred: string): void {
 export function init(deferred: string): void {
   addEventListener('pagehide', () => save(deferred));
   // 같은 쪽 #구역 링크 누름 → 따라가기. 창 · 메뉴가 먼저 막은(preventDefault) 것 · 새 탭 · 새 창(보조 키 · 가운데 단추)은 그대로.
-  // 그리기(미룬 칸 visible)는 section-jump.ts 가 먼저 하고 링크를 다시 누른다(여기는 그 누름을 받는다 — 한 겹씩 시험: jump.e2e (나)). 기본 이동은 이 처리 뒤에 일어나고, 따라가기의 첫 맞춤은 그 다음 그림 차례
-  document.addEventListener('click', (e) => {
+  // 그리기(미룬 칸 visible)는 section-jump.ts 가 먼저 하고 임시 링크로 이동한다. 첫 누름은 막힌 채(defaultPrevented) 오므로 지나치고 그 누름에 붙는다(그래서 같은 window 에서 뒤에 듣는다 — 한 겹씩 시험: jump.e2e (나)). 기본 이동은 이 처리 뒤에 일어나고, 따라가기의 첫 맞춤은 그 다음 그림 차례
+  window.addEventListener('click', (e) => {
     const a = e.target instanceof Element && e.target.closest('a[href]');
     if (!(a instanceof HTMLAnchorElement) || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const target = a.href.split('#')[0] === location.href.split('#')[0] && a.hash.length > 1 && document.getElementById(a.hash.slice(1));
