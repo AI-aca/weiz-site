@@ -13,6 +13,7 @@
 import { ADMISSION_INFO_LIMITS, CLASS_FIELDS, type TemplateCode } from '../post-template.ts';
 import { admissionCategoryFrom } from './make-from-pass.ts';
 import { CLASS_KEYS, CLASS_LABEL, EVENT_LABEL, MF_TEXT, generalKindFrom, noticeKindOf, type ClassKey, type EventKey, type MfExtracted, type MfField } from './make-from-read.ts';
+import { REST_WORD, clearText } from './make-from-sure.ts';
 import { readMemo, type MemoRead, type ReadOptions } from './memo-parse.ts';
 
 /** 묻는 칸의 입력 모양(화면이 날짜 고르기 · time-pick · grade-pick … 를 고른다) */
@@ -162,17 +163,52 @@ const memoHas: Readonly<Partial<Record<EventKey, (m: MemoRead) => boolean>>> = {
   target: (m) => m.targets.length > 0 || m.grades.length > 0 || TARGET_WORD.test(m.text),
 };
 
+/** 종류를 골랐을 때 메모에 이미 있는 칸인가 — 적은 것을 또 묻지 않는다(만들기 걷기 1226: "3월 센터 소식"이라 적었는데 소식지 달을 물었다) */
+const pickedHas: Readonly<Record<string, (m: MemoRead) => boolean>> = {
+  name: (m) => m.names.length > 0,
+  subject: (m) => m.subjects.length > 0,
+  grade: (m) => m.grades.length > 0,
+  days: (m) => m.days.length > 0,
+  start_date: (m) => m.dates.length > 0,
+  kind: (m) => Boolean(generalKindFrom(m.text)),
+  category: (m) => Boolean(admissionCategoryFrom(m.text)),
+  // 달이 여럿이거나 일정과 어긋나면 ③ 이 다시 묻는다(make-from-nl.ts pickMonth)
+  month: (m) => m.dates.length > 0 || /(?<!\d)(?:1[0-2]|0?[1-9])\s?월(?!\d)/u.test(m.text),
+};
 /**
- * AI 부르기 전에 물을 칸. 종류가 "모름"(null)이면 어느 종류에나 쓰이는 네 칸(날짜 · 시작 시각 · 장소 · 대상) 가운데 메모(read)에 없는 것만 —
+ * 메모에서 뜻이 뚜렷한 것만(PR 401 채점 뒤): "1월 5일이 아니라" · "수학 말고" · "지난 3월" · "장소는 미정"처럼 부정 · 조건 · 지난 일인 문장의 값, 마감 날짜("1월 5일까지"),
+ * 쉬는 요일("화요일은 쉽니다")은 적은 것으로 보지 않고 묻는다
+ */
+function sureOf(m: MemoRead): MemoRead {
+  const text = clearText(m.text);
+  const keep = <T extends { start: number; end: number; quote: string }>(list: T[]): T[] => list.filter((f) => text.slice(f.start, f.end) === f.quote);
+  const after = (f: { end: number }) => text.slice(f.end, f.end + 12);
+  const lineOf = (f: { start: number; end: number }) => text.slice(text.lastIndexOf('\n', f.start - 1) + 1).split('\n')[0];
+  return {
+    ...m,
+    text,
+    dates: keep(m.dates).filter((f) => !/^\s*(?:\([월화수목금토일]\)\s*)?(?:까지|이전|전까지|마감)/.test(after(f)) || f.value.end !== ''),
+    times: keep(m.times),
+    grades: keep(m.grades),
+    days: keep(m.days).filter((f) => !REST_WORD.test(lineOf(f))),
+    subjects: keep(m.subjects),
+    names: keep(m.names),
+    places: keep(m.places),
+    targets: keep(m.targets),
+  };
+}
+const known = (name: string, read: MemoRead | null): boolean => Boolean(read && (memoHas[name as EventKey] ?? pickedHas[name])?.(name === 'kind' ? read : sureOf(read)));
+
+/**
+ * AI 부르기 전에 물을 칸(종류를 골랐으면 그 틀의 칸) 가운데 메모(read)에 없는 것. 종류가 "모름"(null)이면 어느 종류에나 쓰이는 네 칸(날짜 · 시작 시각 · 장소 · 대상) 가운데 메모(read)에 없는 것만 —
  * 칸 이름이 설명회와 같아 뒤에 종류를 골라도 적은 답이 남는다. 다 있으면 빈 목록(묻지 않고 읽는다).
  */
 export function beforeAsks(template: TemplateCode | 'newsletter' | null, read: MemoRead | null = null): AskField[] {
-  if (template === null) return EVENT_ASK.filter((k) => !(read && memoHas[k]?.(read))).map((k) => ({ key: `b.${k}`, label: EVENT_LABEL[k], input: EVENT_INPUT[k] }));
-  if (template === 'class_open') return CLASS_REQUIRED.map((k) => ({ key: `b.${k}`, label: CLASS_LABEL[k], input: CLASS_INPUT[k] }));
-  if (template === 'event_notice') return EVENT_ASK.map((k) => ({ key: `b.${k}`, label: EVENT_LABEL[k], input: EVENT_INPUT[k] }));
-  if (template === 'newsletter') return [{ key: 'b.month', label: '소식지 달', input: 'month' }];
-  if (template === 'general_notice') return GENERAL_ASK.map((f) => ({ key: `b.${f.name}`, label: f.label, input: f.input }));
-  if (template === 'admission_info') return ADMISSION_ASK.map((f) => ({ key: `b.${f.name}`, label: f.label, input: f.input }));
+  if (template === 'class_open') return CLASS_REQUIRED.filter((k) => !known(k, read)).map((k) => ({ key: `b.${k}`, label: CLASS_LABEL[k], input: CLASS_INPUT[k] }));
+  if (template === null || template === 'event_notice') return EVENT_ASK.filter((k) => !known(k, read)).map((k) => ({ key: `b.${k}`, label: EVENT_LABEL[k], input: EVENT_INPUT[k] }));
+  if (template === 'newsletter') return known('month', read) ? [] : [{ key: 'b.month', label: '소식지 달', input: 'month' }];
+  if (template === 'general_notice') return GENERAL_ASK.filter((f) => !known(f.name, read)).map((f) => ({ key: `b.${f.name}`, label: f.label, input: f.input }));
+  if (template === 'admission_info') return ADMISSION_ASK.filter((f) => !known(f.name, read)).map((f) => ({ key: `b.${f.name}`, label: f.label, input: f.input }));
   return [];
 }
 

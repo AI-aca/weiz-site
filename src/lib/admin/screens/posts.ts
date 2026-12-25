@@ -369,9 +369,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       }
       const drafts = rows.filter((r) => statusOf(r) === 'draft').length;
       const pending = rows.filter((r) => statusOf(r) === 'pending').length;
-      status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'} · 임시저장 ${drafts}건 · 확인 대기 ${pending}건`;
       await Promise.all([readEventKinds(page), readViews(page), readEditRequests(page)]);
       if (ticket !== loading) return; // 짝 일정 · 조회수를 읽는 사이 거르기가 바뀜 — 새 읽기가 그린다
+      // 공개 글의 "수정 요청 중"도 총괄 확인을 기다리는 것 — 대시보드 "확인 대기"(review-queue.ts centerReviewCounts)와 같은 셈으로(PR 398 채점: 대시보드 1건인데 목록 위에는 0건)
+      const edits = rows.filter((r) => statusOf(r) === 'published' && editReqs?.get(r.id)?.status === 'open').length;
+      status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'} · 임시저장 ${drafts}건 · 확인 대기 ${pending + edits}건${edits ? `(공개 글 수정 요청 ${edits}건 포함)` : ''}`;
       for (const row of rows) list.append(card(row, local.has(row.id)));
     }
 

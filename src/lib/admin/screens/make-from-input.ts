@@ -436,7 +436,7 @@ export function daysOk(root: HTMLElement, attr: string, values: Readonly<Record<
   return true;
 }
 
-export function makeInput(host: InputHost): { drawInput(): void; redraw(): void; goOff(fromRead?: boolean): void; probe(): Promise<void> } {
+export function makeInput(host: InputHost): { drawInput(): void; redraw(): void; goOff(fromRead?: boolean): void; probe(): Promise<void>; hasMaterial(): boolean } {
   const { ctx, root, announcer, st } = host;
   const choices = kindChoices(host.centerId, ctx.isOwner);
   /** 관문 틀은 센터 이야기 — 센터가 정해졌을 때만 고르기에 보인다 */
@@ -974,7 +974,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
           isGated(st.kindHint) && !closed()
             ? gateBox(
                 st.kindHint,
-                true,
+                false,
                 {
                   note: MF_TEXT.gateNoText,
                   onGo: (e) => {
@@ -996,6 +996,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       st.kindHint = sel.value;
       st.gateRead = '';
       fillGate();
+      syncBar();
       // 사진 글을 고르면 사진은 AI 에 보내지 않는다 — 자료 줄도 고른 종류에 맞춘다
       for (const c of st.items) {
         const p = root.querySelector(`[data-mf-chosen-send="${c.id}"]`);
@@ -1025,10 +1026,10 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     return h('p', { class: 'adm-help', id: 'mf-read-wait', 'data-mf-read-wait': '' }, MF_TEXT.readWait(st.working.some((w) => w.heic), isGated(t) ? MF_TEXT.gateGo(gateLabel(t), gateWhere(t)) : ''));
   }
 
-  /** 읽기 전 되묻기 칸: 종류를 골랐으면 그 틀의 칸, "모름"이면 지금 자료 글에 없는 것만 */
+  /** 읽기 전 되묻기 칸: 종류를 골랐으면 그 틀의 칸, "모름"이면 어느 종류에나 쓰이는 칸 — 둘 다 지금 자료 글에 없는 것만 */
   function beforeFields(): AskField[] {
     const t = st.kindHint && !isGated(st.kindHint) ? (st.kindHint as TemplateCode) : null;
-    return beforeAsks(t, t ? null : readMemo(carryTexts(st.items, st.memo), { base: kstDate() }));
+    return beforeAsks(t, readMemo(carryTexts(st.items, st.memo), { base: kstDate() }));
   }
 
   function beforeBox(): HTMLElement {
@@ -1368,11 +1369,30 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
             },
             MF_TEXT.read,
           ),
+          h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-mf-gate-bar': '', onclick: () => root.querySelector<HTMLElement>('[data-mf-gate-go]')?.click() }),
         ),
       ),
     );
     root.append(scope);
+    syncBar();
     syncHold();
+  }
+
+  /**
+   * 아래 고정 줄의 진한 단추는 지금 고른 종류에서 실제로 되는 것 하나만: 사진 글이면 [글 만들기에서 … 쓰기](위 상자의 단추와 같은 일), 아니면 [자료 읽기].
+   * 앞서는 사진 글을 골라도 [자료 읽기]가 진하게 남아, 누르면 "여기서 읽지 않습니다"로 막혔다(만들기 걷기 1226)
+   */
+  function syncBar(): void {
+    const t = isGated(st.kindHint) && !closed() ? st.kindHint : '';
+    const read = root.querySelector<HTMLButtonElement>('[data-mf-read]');
+    const go = root.querySelector<HTMLButtonElement>('[data-mf-gate-bar]');
+    if (!read || !go) return;
+    read.hidden = Boolean(t);
+    go.hidden = !t;
+    go.disabled = st.busy || working();
+    if (working()) go.setAttribute('aria-describedby', 'mf-read-wait');
+    else go.removeAttribute('aria-describedby');
+    go.textContent = t ? MF_TEXT.gateGo(gateLabel(t), gateWhere(t)) : '';
   }
 
   /** 진한 단추 한 종류 규칙(../ask-hold.ts): 이름 물음이 답을 기다리는 동안 [읽기]는 옅게(글 만들기 [AI 로 글 만들기]와 같음) */
@@ -1644,5 +1664,5 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     host.onDone(done);
   }
 
-  return { drawInput, redraw, goOff, probe };
+  return { drawInput, redraw, goOff, probe, hasMaterial };
 }
