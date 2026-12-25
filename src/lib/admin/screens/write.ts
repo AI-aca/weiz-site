@@ -286,7 +286,7 @@ export const TEMPLATE_DESC: Record<TemplateCode, string> = {
   class_open: '반 정보를 넣으면 반 표가 만들어집니다.',
   event_notice: '일정 · 예약과 안내 글이 함께 만들어집니다.',
   general_notice: '제목과 본문만 써도 됩니다. 날짜 · 시간 · 장소를 넣으면 글 맨 위 상자에 보입니다.',
-  result_news: '합격 실적 화면에 넣은 줄에서 그해 것을 골라 보여 줍니다.',
+  result_news: '합격 실적 화면에 넣은 실적에서 그해 것을 골라 보여 줍니다.',
   admission_story: '제목 · 본문 · 사진을 넣습니다.',
   class_look: '어떤 수업이었는지 한 줄과 본문만 써도 됩니다.',
   study_note: '노트의 좋은 점 한 줄과 본문만 써도 됩니다.',
