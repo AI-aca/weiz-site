@@ -222,11 +222,17 @@ async function startScroll() {
   const targets = [...document.querySelectorAll(SCROLL_KINDS.map(sel).join())].map((el) => ({ el, kind: el.getAttribute('data-motion') as ScrollKind }));
   const parallax = window.matchMedia('(min-width: 1024px)').matches ? document.querySelector(sel('hero-media')) : null;
   if (!targets.length && !parallax) return;
-  // 받는 사이 지나친 자리까지: 끝까지 갔다가 되올라온 칸을 숨기지 않게
+  // 받는 사이 지나친 자리까지: 끝까지 갔다가 되올라온 칸을 숨기지 않게. before = 0.2초 전까지
   let bottom = 0;
-  const seen = () => (bottom = Math.max(bottom, window.scrollY + window.innerHeight));
-  window.addEventListener('scroll', seen, { passive: true });
-  seen();
+  let before = 0;
+  const look = () => {
+    const now = (bottom = Math.max(bottom, window.scrollY + window.innerHeight));
+    before ||= now;
+    window.setTimeout(() => (before = now), 200);
+  };
+  const seen = (ago = false) => (look(), ago ? before : bottom);
+  window.addEventListener('scroll', look, { passive: true });
+  look();
   const [m, { gsap }, { ScrollTrigger }] = await Promise.all([import('./motion-scroll'), import('gsap'), import('gsap/ScrollTrigger')]);
   if (reduceQuery.matches) return;
   scroll = m;

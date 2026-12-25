@@ -44,6 +44,8 @@ import {
   NL_LONG_TITLE,
   NL_POSTS,
   FAKE_URL,
+  LONG_PATH,
+  TALL_PATH,
   STORAGE_COVER_PATH,
 } from '../../../../verify/fake-data.mjs';
 
@@ -1290,7 +1292,7 @@ test('소식지 틀: 6주 · 4주 · 일정 40건 · 360/768/1440 넘침 없음 
       if (no === 222) {
         assert.equal(m.glance.length, 3, '납부 기간이 없으면 한눈에 납부 칸 없음');
         assert.equal(m.cards, 0);
-        assert.deepEqual(m.groups, ['주차 밖 2월 1일(일) – 28일(토)'], '주차가 없으면 달 전체가 주차 밖 한 묶음');
+        assert.deepEqual(m.groups, ['2월 1일(일) – 28일(토)'], '주차가 없으면 달 전체 한 묶음 — "주차 밖" 표시 없이');
       }
       if (no === 223) {
         assert.equal(m.agenda, 41);
@@ -1581,7 +1583,7 @@ test('요점 상자 틀: 일반 공지 · 수업 살펴보기 · 우수 학습�
 /**
  * 예약 상자 모양 하나로(W1 다듬기, 총괄 캡처 판단 2026-12-10): 글 아래 기본 예약 상자(.post__cta)와 틀 예약 상자(.post-cta-box)가
  * 같은 껍데기(테두리 1px + 금색 왼쪽 줄 4px, 회색 바탕 없음)이고, 한 글에 예약 상자는 하나만 보인다.
- * 안의 글은 그대로 — 기본은 "회원가입 없이도 예약하실 수 있습니다." 한 줄, 틀 상자는 제목 + 두 문장. 신청 받는 설명회 안내 글은 없음 — [참석 예약]은 맨 위 일정 상자에만(2026-12-24).
+ * 안의 글은 그대로 — 기본은 "회원가입 없이도 예약하실 수 있습니다." 한 줄(센터 이야기는 해요체 "있어요."), 틀 상자는 제목 + 두 문장. 신청 받는 설명회 안내 글은 없음 — [참석 예약]은 맨 위 일정 상자에만(2026-12-24).
  * 캡처: reports/posts-fake/cta-{종류}-{360|1280}.png(예약 상자와 그 위아래 조금)
  */
 const CTA_KINDS = [
@@ -1637,7 +1639,12 @@ test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색
       assert.deepEqual(m.left, ['4px', 'solid', m.accentRgb], `${at}: 금색 왼쪽 줄`);
       assert.deepEqual(m.top, ['1px', 'solid'], `${at}: 테두리`);
       assert.equal(m.bg, 'rgba(0, 0, 0, 0)', `${at}: 회색 바탕 없음`);
-      if (want === 'default') assert.equal(m.text, '회원가입 없이도 예약하실 수 있습니다.진단 테스트 예약', at);
+      // 말투: 센터 이야기는 해요체, 공지 · 입시정보는 합니다체(docs/19-tone-and-voice.md)
+      const story = url.includes('/stories/');
+      if (want === 'default') assert.equal(m.text, `회원가입 없이도 예약하실 수 ${story ? '있어요' : '있습니다'}.진단 테스트 예약`, at);
+      else if (story) assert.ok(m.text.includes('보시면 좋아요. 회원가입 없이도 예약하실 수 있어요.') && !m.text.includes('니다'), `${at}: 말투 ${m.text}`);
+      else assert.ok(!/[아어해]요\./.test(m.text), `${at}: 말투 ${m.text}`);
+      if (want === 'default') assert.ok(m.text.endsWith('예약'), at);
       else assert.match(m.text, /^(진단 테스트 예약|.+ 예약)/, at);
       assert.ok(m.btn >= 44, `${at}: 단추 44px`);
       assert.ok(m.scroll <= 0, `${at}: 가로 스크롤`);
@@ -3368,4 +3375,70 @@ test('[링크 복사](운영 점검 Item 166): 글 · 설명회 상세 아래 �
   await m.page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
   assert.equal(await m.page.locator('dialog.pmodal [data-copy-link]').count(), 0);
   await m.context.close();
+});
+
+// ── 극단 자료(2026-12-26) ─────────────────────────────────────
+test('극단 자료 소식지: 본문과 한눈에 상자 사이 · 납부가 없으면 빈 칸 없음 · 주차가 없으면 빈 주차 칸 없음 · 주차 글자 12px · [링크 복사] 왼쪽 줄 — 360 · 1280', async () => {
+  for (const width of [360, 1280]) {
+    for (const no of [221, 222]) {
+      const { page, errors, context } = await open(`/songdo/notices/${no}/`, width);
+      const m = await page.evaluate(() => {
+        const q = (s) => document.querySelector(s);
+        const r = (s) => q(s).getBoundingClientRect();
+        const nl = q('.post-nl');
+        const prev = nl.previousElementSibling;
+        const cells = [...document.querySelectorAll('.post-nl-glance__i')].map((e) => e.getBoundingClientRect());
+        const small = q('.post-nl-wk small');
+        return {
+          gap: prev ? nl.getBoundingClientRect().top - prev.getBoundingClientRect().bottom : null,
+          lastRight: r('.post-nl-glance').right - cells.at(-1).right,
+          wkcol: q('.post-nl-cal__wkcol').checkVisibility(),
+          small: small ? parseFloat(getComputedStyle(small).fontSize) : null,
+          smallOver: small ? small.getBoundingClientRect().width - small.parentElement.clientWidth : null,
+          copy: r('.copylink__btn').left - r('.post__back a').left,
+          scroll: document.documentElement.scrollWidth - innerWidth,
+        };
+      });
+      const at = `${no} ${width}`;
+      if (no === 222) assert.ok(m.gap >= 24, `${at}: 본문과 한눈에 상자 사이 ${m.gap}px`);
+      assert.ok(m.lastRight <= 2, `${at}: 한눈에 끝 칸 오른쪽 빈 자리 ${m.lastRight}px`);
+      assert.equal(m.wkcol, no === 221, `${at}: 주차 칸`);
+      if (no === 221) assert.ok(m.small >= 12 && m.smallOver <= 0, `${at}: 주차 글자 ${m.small}px · 알약 밖 ${m.smallOver}px`);
+      assert.ok(Math.abs(m.copy) <= 1, `${at}: [링크 복사]와 [목록으로] 왼쪽 차이 ${m.copy}px`);
+      assert.ok(m.scroll <= 0, `${at}: 가로 넘침`);
+      assert.deepEqual(errors, [], at);
+      await context.close();
+    }
+  }
+});
+
+test('극단 자료 본문: 아주 긴 세로 사진은 넓은 화면에서 1280px 까지 · 3:4 는 그대로 · 첫 칸이 숫자뿐인 표는 카드에 머리 글자(차시 1) — 360 · 1280', async () => {
+  const src = DATA.posts.find((p) => p.id === 202);
+  const img = (at, width, height) => ({ url: `${FAKE_URL}${at}`, alt: '', width, height });
+  const late = {
+    ...src,
+    id: 1260,
+    title: '[가짜] 극단 자료 본문',
+    body: ['| 차시 | 내용 |', '| --- | --- |', '| 1 | [가짜] 첫 내용 |', '| 가반 | [가짜] 둘째 내용 |', '', '[이미지 1]', '', '[이미지 2]'].join('\n'),
+    images: [img(LONG_PATH, 600, 2400), img(TALL_PATH, 900, 1200)],
+    published_at: '2026-11-29T04:00:00.000Z',
+  };
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open(`/songdo/notices/view/?no=${late.id}`, width, { data: { ...DATA, posts: [...DATA.posts, late] } });
+    await page.locator('h1', { hasText: late.title }).waitFor({ timeout: STALL_WAIT_MS });
+    const m = await page.evaluate(() => ({
+      heads: [...document.querySelectorAll('.post-table tbody th')].map((e) => getComputedStyle(e, '::before').content.replaceAll('"', '').replace('none', '').trim() + '|' + e.textContent),
+      imgs: [...document.querySelectorAll('.post-figure img')].map((e) => ({ h: Math.round(e.getBoundingClientRect().height), w: Math.round(e.getBoundingClientRect().width), fit: getComputedStyle(e).objectFit })),
+      scroll: document.documentElement.scrollWidth - innerWidth,
+    }));
+    assert.deepEqual(m.heads, width === 360 ? ['차시|1', '|가반'] : ['|1', '|가반'], `${width}: 표 첫 칸`);
+    if (width === 1280) {
+      assert.equal(m.imgs[0].h, 1280, '긴 세로 사진 높이');
+      assert.equal(m.imgs[0].fit, 'contain', '자르지 않는다');
+      assert.ok(Math.abs(m.imgs[1].h - (m.imgs[1].w * 4) / 3) < 4, `3:4 사진은 줄지 않는다(${m.imgs[1].w}×${m.imgs[1].h})`);
+    }
+    assert.ok(m.scroll <= 0, `${width}: 가로 넘침`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
 });

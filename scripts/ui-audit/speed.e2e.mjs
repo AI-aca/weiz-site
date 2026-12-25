@@ -135,16 +135,28 @@ for (const url of ['/', '/songdo/']) {
     // 누름을 처리한 바로 그 차례에 미룬 칸이 이미 그려졌는가(전에는 여기서 600여 개를 배치해 느린 휴대폰에서 0.4 ~ 0.6초 동안 답이 없었다)
     const drawnInTap = await page.evaluate(() => {
       const link = [...document.querySelectorAll('a[href$="#reserve"]')].find((a) => a.getClientRects().length);
+      const count = () => [...document.querySelectorAll('#main > section, .site-footer')].filter((s) => s.style.contentVisibility === 'visible').length;
+      // 임시 링크를 누르는 때 = 이동하는 때(section-jump.ts)
+      const click = HTMLElement.prototype.click;
       link.click();
-      return [...document.querySelectorAll('#main > section, .site-footer')].filter((s) => s.style.contentVisibility === 'visible').length;
+      HTMLElement.prototype.click = function () {
+        window.__drawnAtJump ??= count();
+        click.call(this);
+      };
+      return count();
     });
     assert.equal(drawnInTap, 0, `${url}: 누름과 같은 차례에 미룬 칸 ${drawnInTap}개를 그렸다`);
     await page.waitForFunction(() => Math.abs(document.getElementById('reserve').getBoundingClientRect().top - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0)) < 40, null, { timeout: 5000 });
     assert.equal(new URL(page.url()).hash, '#reserve');
     assert.equal(await page.evaluate(() => history.length), before + 1, '기록은 하나만 늘어난다');
-    // 도착 자리에 닿는 칸만: 쪽의 칸을 모두 그리면 1초 뒤 다시 누른 단추가 그 일에 걸렸다(PR 392 채점 1)
-    const drawn = await page.evaluate(() => [...document.querySelectorAll('#main > section, .site-footer')].filter((s) => s.style.contentVisibility === 'visible').length);
-    assert.ok(drawn > 0 && drawn <= 4, `${url}: 한 번 눌러 이동하는 데 미룬 칸 ${drawn}개를 그렸다(4개까지)`);
+    // 이동하기 전에는 도착 자리에 닿는 칸만: 쪽의 칸을 모두 그린 뒤 이동하면 느린 휴대폰에서 도착이 0.6초쯤 늦다
+    const drawn = await page.evaluate(() => window.__drawnAtJump);
+    assert.ok(drawn > 0 && drawn <= 5, `${url}: 이동하기 전에 미룬 칸 ${drawn}개를 그렸다(5개까지)`);
+    // 남은 위쪽 칸은 이동한 뒤 그린다 — 어림 높이로 남으면 되올라올 때 튄다(jump-roll.e2e.mjs)
+    await page.waitForFunction(() => {
+      const cells = [...document.querySelectorAll('#main > section, .site-footer')].filter((s) => getComputedStyle(s).contentVisibility === 'auto');
+      return cells.every((s) => s.getBoundingClientRect().top > 0);
+    }, null, { timeout: 5000 });
     assert.deepEqual(errors, []);
     await context.close();
   });

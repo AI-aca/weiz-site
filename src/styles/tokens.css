@@ -88,7 +88,7 @@
   --measure: 720px;      /* 글 본문 읽기 폭 */
   --hero-max: 760px;     /* PC 첫 화면 이미지 최대 높이 */
   --fs-display-pc: 64px; /* PC 통합 메인 첫 화면 제목(시안 G: 76 → 64px, 오른쪽 사진 카드와 나란히) */
-  --gutter: 20px;
+  --gutter: max(20px, env(safe-area-inset-left), env(safe-area-inset-right)); /* 아이폰 가로: 노치(양옆 약 59px) 밑으로 글자가 들어가지 않게 */
   --section-y: 48px;     /* 시안 G: 휴대폰 44~48px, PC 80~88px */
 
   /* 컴포넌트 */
@@ -113,7 +113,7 @@
 
 @media (min-width: 768px) {
   :root {
-    --gutter: 40px;
+    --gutter: max(40px, env(safe-area-inset-left), env(safe-area-inset-right));
     --fs-h2: 34px;
     --fs-h3: 21px;
     --fs-body-lg: 17px;
@@ -144,6 +144,7 @@ body {
 }
 input, select, textarea, button { font: inherit; }
 input, select, textarea { font-size: var(--fs-input); }
+::placeholder { color: #757575; opacity: 1; } /* 크롬 기본색(4.6:1)을 사파리에도 — 사파리 기본 #A9A9A9 는 2.3:1 */
 a { color: inherit; }
 :focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
 

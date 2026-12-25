@@ -84,7 +84,7 @@ export const SINGLE_RUNS = [
   'mask-e2e', 'mask-detect-e2e', 'make-from-e2e', 'ai-image-e2e', 'screen-trial-e2e',
   'admin-mock', 'admin-same',
   'hub-e2e', 'from-center-e2e', 'center-fake', 'results-board', 'db-glyphs',
-  'ui-same', 'ui-overlap', 'navy-contrast', 'ui-jump', 'ui-narrow', 'ui-a11y', 'ui-speed',
+  'ui-same', 'ui-overlap', 'navy-contrast', 'ui-jump', 'ui-jump-roll', 'ui-narrow', 'ui-a11y', 'ui-webkit', 'ui-speed',
   'forms-e2e', 'closed-build',
 ];
 /** 시험이 아니어서(빌드 · 코드 검사 · 화면 검사) 시험 0개로 적히는 것이 정상인 기록. 그 밖의 기록이 0개면 시험이 돌지 않은 것으로 친다. 이름을 더하려면 ci-parity.test.mjs 의 목록도 고친다 */
