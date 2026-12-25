@@ -94,12 +94,16 @@ const WIDTHS = [
 ] as const;
 
 /** iframe + 폭 바꾸기 버튼(휴대폰 폭 / PC 폭). post.center_id 가 정해지지 않은 센터 글이면 null(주소를 정할 수 없음). */
-function previewParts(post: Post, title: string, start: number = WIDTHS.length - 1): { wrap: HTMLElement; widths: HTMLElement; views: HTMLElement | null } | null {
+function previewParts(post: Post, title: string, start: number = WIDTHS.length - 1, card = false): { wrap: HTMLElement; widths: HTMLElement; views: HTMLElement | null } | null {
   if (post.type === 'story' && !post.center_id) return null;
   window.__weizPostPreview = post;
   const list = listPath(post.type, post.center_id);
-  const src = `${list}view/?preview=1`;
-  const frame = h('iframe', { class: 'adm-preview-frame', src, title, 'data-preview-frame': '' });
+  const views = [
+    { id: 'post', label: '글 화면', src: `${list}view/?preview=1` },
+    { id: 'card', label: '목록 카드', src: `${list}?preview=card` },
+  ];
+  const first = views[card ? 1 : 0];
+  const frame = h('iframe', { class: 'adm-preview-frame', src: first.src, title, 'data-preview-frame': '' });
   const { redraw, go } = watchDrawn(frame);
   redraws.set(frame, redraw);
   shown.set(frame, post);
@@ -122,17 +126,14 @@ function previewParts(post: Post, title: string, start: number = WIDTHS.length -
     ),
   );
   const widths = h('div', { class: 'adm-preview-widths', role: 'group', 'aria-label': '미리보기 폭' }, widthButtons);
-  const viewButtons = [
-    { label: '글 화면', src },
-    { label: '목록 카드', src: `${list}?preview=card` },
-  ].map((v, i) =>
+  const viewButtons = views.map((v) =>
     h(
       'button',
       {
         type: 'button',
         class: 'adm-btn adm-btn--small',
-        'aria-pressed': String(i === 0),
-        'data-preview-view': i === 0 ? 'post' : 'card',
+        'aria-pressed': String(v === first),
+        'data-preview-view': v.id,
         onclick: (e: Event) => {
           if ((e.currentTarget as HTMLElement).getAttribute('aria-pressed') === 'true') return;
           for (const b of viewButtons) b.setAttribute('aria-pressed', String(b === e.currentTarget));
@@ -142,18 +143,19 @@ function previewParts(post: Post, title: string, start: number = WIDTHS.length -
       v.label,
     ),
   );
-  const views = post.type === 'story' ? null : h('div', { class: 'adm-preview-views', role: 'group', 'aria-label': '미리보기 화면' }, viewButtons);
-  return { wrap, widths, views };
+  const viewGroup = post.type === 'story' ? null : h('div', { class: 'adm-preview-views', role: 'group', 'aria-label': '미리보기 화면' }, viewButtons);
+  return { wrap, widths, views: viewGroup };
 }
 
 /**
  * 미리보기를 연다. post.center_id 가 정해지지 않은 센터 글이면 null 을 돌려준다(주소를 정할 수 없음).
  * back: 뒤로 가기로 닫는다(열 때 같은 주소로 기록 한 칸을 더하고, 다른 길로 닫으면 그 칸을 걷는다 — 확인 대기 화면 [크게 보기]).
+ * card: 처음부터 [목록 카드]로 연다(칸에서 카드를 보다가 [크게 보기]).
  * 닫으면 연 단추로 초점, 앞서 그리던 글 값(window.__weizPostPreview)은 되돌린다(칸 미리보기가 계속 같은 글을 읽게).
  */
-export function openPreview(post: Post, opener: HTMLElement, o: { back?: boolean } = {}): HTMLDialogElement | null {
+export function openPreview(post: Post, opener: HTMLElement, o: { back?: boolean; card?: boolean } = {}): HTMLDialogElement | null {
   const before = window.__weizPostPreview;
-  const parts = previewParts(post, '방문자 화면 미리보기');
+  const parts = previewParts(post, '방문자 화면 미리보기', undefined, o.card);
   if (!parts) return null;
   const dialog = h(
     'dialog',
@@ -233,7 +235,7 @@ export function previewPane(post: Post, o: { big?: boolean } = {}): HTMLElement 
           class: 'adm-btn adm-btn--small',
           'aria-haspopup': 'dialog',
           'data-preview-big': '',
-          onclick: (e: Event) => void openPreview(shown.get(frame) ?? post, e.currentTarget as HTMLElement, { back: true }),
+          onclick: (e: Event) => void openPreview(shown.get(frame) ?? post, e.currentTarget as HTMLElement, { back: true, card: parts.views?.querySelector('[aria-pressed="true"]')?.getAttribute('data-preview-view') === 'card' }),
         },
         '크게 보기',
       )

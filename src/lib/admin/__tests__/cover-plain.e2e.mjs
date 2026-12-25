@@ -28,7 +28,7 @@ async function plainBox(page, label) {
   const box = page.locator(BOX);
   assert.equal(await box.count(), 1, `${label}: [${LABEL}] 체크가 없음`);
   await box.evaluate((el) => { for (let d = el.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true; });
-  assert.match((await page.locator('[data-cover-plain]').textContent()) ?? '', /사진 위에 제목 얹지 않기.*포스터처럼 사진에 이미 글자가 많을 때 켭니다/s, label);
+  assert.match((await page.locator('[data-cover-plain]').textContent()) ?? '', /사진 위에 제목 얹지 않기.*포스터처럼 사진에 글자가 많을 때 켭니다/s, label);
   return box;
 }
 const shotOf = async (page, name) => {
@@ -77,6 +77,29 @@ export async function coverPlainScenarios({ scenario, newPage, ref, base }) {
         await dialog.waitFor({ state: 'detached' });
       }
       assert.equal(saves(log).length, 0, '미리보기가 글을 저장했다');
+    });
+
+    await scenario(`얹지않기 ${width}px 확인 대기 화면: 카드를 보다가 [크게 보기]를 누르면 카드로, 글 화면을 보다가 누르면 글 화면으로 열림`, async () => {
+      const page = await newPage(width);
+      const t = auditTables();
+      const waiting = t.posts.find((p) => p.type === 'notice' && p.id === 13);
+      Object.assign(waiting, { status: 'pending', published_at: null, requested_at: '2026-12-15T01:00:00Z' });
+      await mock(page, ref, { admin: OWNER, tables: t });
+      await page.goto(`${base}/admin/review/#post-13`);
+      const pane = page.locator('[data-preview-pane]').first();
+      await pane.waitFor();
+      const dialog = page.locator('[data-preview-dialog]');
+      for (const view of ['card', 'post']) {
+        await pane.locator(`[data-preview-view="${view}"]`).click();
+        await pane.locator('[data-preview-big]').click();
+        await dialog.waitFor();
+        assert.equal(await dialog.locator('[data-preview-view][aria-pressed="true"]').getAttribute('data-preview-view'), view, '[크게 보기]가 보던 화면과 다른 화면을 엶');
+        await drawn(page);
+        const inside = page.frameLocator('dialog[open] [data-preview-frame]');
+        assert.equal(await inside.locator(view === 'card' ? 'main .pcard' : '[data-post-article] h1').count(), 1, `${view} 화면이 그려지지 않음`);
+        await dialog.locator('[data-preview-close]').click();
+        await dialog.waitFor({ state: 'detached' });
+      }
     });
 
     await scenario(`얹지않기 ${width}px 새 일반 공지: 처음은 꺼짐 · 켜고 임시저장 · 다시 열면 켜져 있음 · 끄면 열쇠가 빠짐`, async () => {
@@ -174,7 +197,7 @@ export async function coverPlainScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/admin/write/?id=801`);
     await page.locator('[data-write-step="info"]').waitFor();
     await plainBox(page, '설명회 안내');
-    assert.doesNotMatch(await page.locator('[data-cover-plain]').textContent(), /표가 카드에/, '공지에는 표 카드가 없다');
+    assert.doesNotMatch(await page.locator('[data-cover-plain]').textContent(), /카드에 표가/, '공지에는 표 카드가 없다');
     await page.locator('[data-field="title"]').fill('가짜 시험 겨울 설명회 고침');
     await next(page);
     await page.locator('[data-write-step="preview"]').waitFor();
@@ -202,7 +225,7 @@ export async function coverPlainScenarios({ scenario, newPage, ref, base }) {
       await op.locator('[data-template]').first().click().catch(() => {});
     }
     await plainBox(op, '입시정보');
-    assert.match(await op.locator('[data-cover-plain]').textContent(), /표가 카드에 보이는 글은 .*켜도 달라지지 않습니다/, '입시정보 도움말');
+    assert.match(await op.locator('[data-cover-plain]').textContent(), /카드에 표가 보이는 글은 켜도 같습니다/, '입시정보 도움말');
     await op.locator('[data-cover-plain]').scrollIntoViewIfNeeded();
     await op.screenshot({ path: path.join(OUT, 'plain-help-admission-360.png') });
     const st = await newPage(360);
