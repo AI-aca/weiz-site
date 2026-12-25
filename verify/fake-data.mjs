@@ -719,7 +719,8 @@ export const ROSTER_POSTS = process.env.FAKE_ROSTER === '1' ? await rosterPosts(
  *       본문에 넣지 않은 10~12번은 본문 아래 묶음(3장)
  * 발행일은 다른 송도 센터 이야기보다 앞(센터 메인 최근 글 칸에 끼지 않게).
  */
-const BUNDLE_DIR = '/fake/media/songdo/posts/2026/';
+// 운영 저장소 꼴 주소(아래 STORAGE_COVER_PATH 와 같은 까닭) — 빌드가 본문 사진의 작은 판(/_covers/)을 만든다
+const BUNDLE_DIR = '/storage/v1/object/public/media/fake/songdo/posts/2026/';
 const BUNDLE_ART = [
   'post-class', 'post-analysis', 'post-notice', 'notice-class-a', 'notice-class-b', 'notice-newsletter-a',
   'notice-event-a', 'notice-event-b', 'notice-general-a', 'notice-general-b', 'notice-newsletter-b', 'notice-briefing-a',
