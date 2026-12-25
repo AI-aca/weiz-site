@@ -57,8 +57,9 @@ import { serverKindHint } from '../make-from-read';
 import { readMemo } from '../memo-parse';
 import { nameShaped } from '../make-from-direct';
 import { PDF_TEXT_WORDS, partial, type PdfText } from '../pdf-text';
-import { PDF_SEND_TEXT, type PdfAnswer, type PdfFaceCheck } from '../pdf-send';
-import type { PdfReady } from '../pdf-pages';
+import { pdfPickBox } from '../pdf-pick';
+import { PDF_SEND_TEXT, type PdfPick } from '../pdf-send';
+import type { PdfLook, PdfReady } from '../pdf-pages';
 import { LIST_WHY, applyDocPeople, columnNames, docPeople } from '../name-list';
 import { SHEET_ERROR_TEXT, applyPeople, type SheetDraft } from '../sheet-extract';
 import { PEOPLE_TEXT, type PeopleColumn } from '../sheet-people';
@@ -187,11 +188,11 @@ export interface InputState {
   picsSkipped: number;
   /** 관문에서 [AI 로 PDF 읽고 넘기기]로 읽는 중인 사진 글 종류('' = 보통 읽기) — 읽히면 ② 를 거치지 않고 그 글 만들기로 */
   gateRead: MfGated | '';
-  /** 얼굴이 있는지 확인하지 못한 쪽이 있어 보내기 전에 멈춘 PDF(id = 자료) */
-  pdfAsk: { id: string; check: PdfFaceCheck; canDrop: boolean } | null;
-  /** 그 물음의 답(자료 id → 답) */
-  pdfAnswers: Record<string, PdfAnswer>;
-  /** 얼굴 때문에 빼고 보낸 쪽을 말하는 줄('' = 뺀 쪽 없음) — ② · ③ · 넘겨받은 글 만들기 화면 */
+  /** 그림이 든 쪽이 있어 보내기 전에 멈춘 PDF(id = 자료) — 쪽마다 넣기 · 빼기를 고르는 화면 */
+  pdfAsk: { id: string; look: PdfLook } | null;
+  /** [확인하고 보내기]로 고른 것(자료 id → 고름). 한 번 보내면 지운다 — 다시 보낼 때는 다시 확인한다 */
+  pdfAnswers: Record<string, PdfPick>;
+  /** 빼고 보낸 쪽을 말하는 줄('' = 뺀 쪽 없음) — ② · ③ · 넘겨받은 글 만들기 화면 */
   pdfNote: string;
   /** 얼굴 확인을 하지 못해 멈춘 문서 그림(열쇠) — ① 에 까닭 · [다시 시도] · [그림 빼고 읽기] */
   faceFailed: string[];
@@ -257,24 +258,10 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   faceLog: [],
 });
 
-/** PDF 를 보내기 직전: 얼굴이 있는 쪽을 뺀 파일 · 물을 것(../pdf-pages.ts — 이때 처음 받는다). wait = 진행 한 줄 */
-export async function pdfToSend(file: Blob, o: { answer?: PdfAnswer; wait?(text: string): void; stopped?(): boolean }): Promise<PdfReady> {
+/** PDF 를 보내기 직전: 쪽을 고르게 할 것 · 고른 쪽만 남긴 파일(../pdf-pages.ts — 이때 처음 받는다). wait = 진행 한 줄 */
+export async function pdfToSend(file: Blob, o: { answer?: PdfPick; wait?(text: string): void; stopped?(): boolean }): Promise<PdfReady> {
   const { readyPdf } = await import('../pdf-pages');
   return readyPdf(file, { answer: o.answer, stopped: o.stopped, progress: (n, of) => o.wait?.(PDF_SEND_TEXT.looking(n, of)), packing: () => o.wait?.(PDF_SEND_TEXT.packing) });
-}
-
-/** 얼굴이 있는지 확인하지 못한 PDF: 까닭 · [이 PDF 에 학생 얼굴 사진이 없습니다] · [확인하지 못한 쪽만 빼고 보내기] */
-export function pdfAskBox(a: { check: PdfFaceCheck; canDrop: boolean }, name: string, off: boolean, onAnswer: (v: PdfAnswer) => void): HTMLElement {
-  const button = (v: PdfAnswer, label: string, more: Record<string, string> = {}) =>
-    h('button', { type: 'button', class: 'adm-btn', 'data-pdf-face-answer': v, 'data-mf-busy': '', disabled: off, onclick: () => onAnswer(v), ...more }, label);
-  return h(
-    'section',
-    { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'pdf-face-h', 'data-pdf-face-ask': '' },
-    h('h3', { class: 'adm-return-box__t', id: 'pdf-face-h', tabindex: -1 }, PDF_SEND_TEXT.askTitle),
-    h('p', {}, `${name}: ${PDF_SEND_TEXT.ask(a.check)}`),
-    h('p', { class: 'adm-help', id: 'pdf-face-help' }, PDF_SEND_TEXT.sureHelp(a.check.faces.length > 0)),
-    h('div', { class: 'adm-form__actions' }, a.canDrop ? button('drop', PDF_SEND_TEXT.drop) : null, button('sure', a.check.faces.length ? PDF_SEND_TEXT.sureRest : PDF_SEND_TEXT.sure, { 'aria-describedby': 'pdf-face-help' })),
-  );
 }
 
 /** 얼굴 자동 찾기(가리기 창과 같은 도구 — ../editor/mask/detect.ts). 찾으면 true(애매도 true — 묻지 않는 곳은 지금처럼 막는다), 없으면 false, 찾기가 실패하거나 늦으면 null */
@@ -1086,7 +1073,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   function gatePdf(): Parameters<typeof gateBox>[4] {
     const read1 = st.items.filter((c) => c.pdf && c.text);
     const wide = rules() === 'new';
-    const docs = st.items.filter((c) => isDoc(c.kind));
+    const docs = st.items.filter((c) => isDoc(c.kind) && Boolean(c.text?.trim()));
     const texts = wide && (docs.length > 0 || Boolean(st.memo.trim()));
     return {
       read: read1.some((c) => !partial(c.pdf)),
@@ -1103,6 +1090,13 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
         : '',
       onAi: () => isGated(st.kindHint) && void read(false, st.kindHint),
     };
+  }
+
+  /** 메모 · 물음의 답을 적거나 지울 때마다 단추 옆 글을 지금 보낼 것에 맞춘다(PR 391 재채점 (나)). 자료를 더하고 빼면 화면을 새로 그린다 */
+  function syncGateSend(): void {
+    const line = root.querySelector('[data-mf-gate-send]');
+    const now = line ? (gatePdf()?.send ?? '') : '';
+    if (line && now && line.textContent !== now) line.textContent = now;
   }
 
   function hintField(): HTMLElement {
@@ -1376,6 +1370,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
 
   function drawInput(): void {
     const scope = h('div', { 'data-mf-stage': 'input', 'data-mf-level': st.level });
+    for (const type of ['input', 'change']) scope.addEventListener(type, syncGateSend);
     scope.append(h('h2', { class: 'adm-h2', tabindex: -1, 'data-mf-title': '' }, `① ${MF_TEXT.steps[0]}`));
     const aiClosed = closed();
     const kept = aiClosed ? askLines(st.beforeValues) : '';
@@ -1471,7 +1466,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     const asked = ask && st.items.find((c) => c.id === ask.id);
     if (ask && asked)
       scope.append(
-        pdfAskBox(ask, asked.name, working(), (v) => {
+        pdfPickBox(ask.look, asked.name, working(), (v) => {
           st.pdfAnswers[ask.id] = v;
           void read(false, st.gateRead);
         }),
@@ -1653,14 +1648,14 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
             mime = prepared.type;
           }
           if (c.kind === 'pdf') {
-            // 얼굴이 있는 쪽은 빼고, 확인하지 못한 쪽이 있으면 보내지 않고 묻는다(PR 391 채점 (다))
+            // 그림이 든 쪽은 사람이 보고 고르기 전에는 보내지 않는다(PR 391 재채점 (다-1))
             const ready = await pdfToSend(c.file, { answer: st.pdfAnswers[c.id], wait: waitText, stopped: host.gone });
             if (host.gone()) return;
             if (ready.kind === 'ask') {
               st.busy = false;
-              st.pdfAsk = { id: c.id, check: ready.check, canDrop: ready.canDrop };
+              st.pdfAsk = { id: c.id, look: ready.look };
               host.draw('#pdf-face-h');
-              revealAbove(root.querySelector<HTMLElement>('[data-pdf-face-ask] .adm-form__actions'), root.querySelector<HTMLElement>('#pdf-face-h'));
+              root.querySelector('[data-pdf-pick]')?.scrollIntoView({ block: 'start', behavior: 'instant' });
               return;
             }
             if (ready.kind === 'none') return showFileError(ready.message);
@@ -1762,6 +1757,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
         ? docFormat(items, st.memo, items.find((c) => c.kind === 'hwp')?.format ?? null)
         : null;
     if (host.gone()) return;
+    // 고른 것은 한 번 보내는 데만 쓴다 — 다시 시도할 때는 고른 것이 표시된 화면에서 다시 확인한다
+    st.pdfAnswers = {};
     let r = await callExtract(ctx, request);
     if (host.gone()) return;
     // 파일 읽기가 닫힌 서버(files_closed — 서버 판 확인은 build 만 보고 파일 열림은 모른다): 사람이 넣은 파일 없이 문서 속 그림만 붙였으면

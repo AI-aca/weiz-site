@@ -21,6 +21,7 @@ import sharp from 'sharp';
 import { MANAGER, ROOT, checkScreen, mock, supabaseOrigin } from './mock.mjs';
 import { confirmMask, fakeFaces, waitMask } from './photo-mask.e2e.mjs';
 import { pdfWithPics } from './doc-image-fixtures.ts';
+import { confirmPdf } from './pdf-pick-steps.mjs';
 import { TEXT_PIC_DOC, TEXT_PIC_READ, TEXT_PIC_WHERE } from '../text-pic-read.ts';
 import { TEXT_PIC_TEXT } from '../editor/mask/record.ts';
 import { PHOTO_GATE_TEXT } from '../template-gate.ts';
@@ -304,6 +305,7 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await page.locator('[data-doc-read]').textContent(), TEXT_PIC_DOC.button);
     await checkScreen(page, '문서 올리기 수업 살펴보기 360', 360);
     await page.locator('[data-doc-read-input]').setInputFiles(pdf);
+    await confirmPdf(page);
     const done = page.locator('[data-text-pics-done="doc"]');
     await done.waitFor({ timeout: 60_000 });
     assert.equal(await done.locator('p').first().textContent(), [TEXT_PIC_DOC.done(TEXT_PIC_WHERE.memo), TEXT_PIC_DOC.pics(2)].join(' '));
@@ -345,6 +347,7 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     const many = [];
     for (let i = 0; i < 15; i++) many.push({ line: `[FAKE] Page ${i + 1}`, jpg: await pdfPic(['#2050c0', '#c05020', '#208040'][i % 3], 640 + i * 8, 480) });
     await page.locator('[data-doc-read-input]').setInputFiles({ name: '[가짜] 행사 사진 모음.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdfWithPics(many)) });
+    await confirmPdf(page);
     const done = page.locator('[data-text-pics-done="doc"]');
     await done.waitFor({ timeout: 60_000 });
     const text = await done.locator('p').first().textContent();
@@ -359,6 +362,7 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     await fakeFaces(page);
     await openLook(page, 'study_note');
     await page.locator('[data-doc-read-input]').setInputFiles(pdf);
+    await confirmPdf(page);
     await page.locator('[data-text-pics-done="doc"]').waitFor({ timeout: 60_000 });
     await shot(page, '21-doc-read-done-1280.png');
     await checkScreen(page, '문서 올리기 학습노트 1280', 1280);
@@ -382,6 +386,7 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await err.textContent(), TEXT_PIC_DOC.notPdf);
     assert.equal(sends(log).length, 0);
     await page.locator('[data-doc-read-input]').setInputFiles(pdf);
+    await confirmPdf(page);
     await page.locator('[data-doc-pics]').waitFor({ timeout: 60_000 });
     await err.waitFor();
     assert.equal(await err.textContent(), [TEXT_PIC_DOC.closed(TEXT_PIC_WHERE.memo), TEXT_PIC_DOC.pics(2)].join(' '));

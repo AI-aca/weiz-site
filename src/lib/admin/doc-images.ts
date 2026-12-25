@@ -336,7 +336,7 @@ export function docImagesLine(r: DocImagesResult, reads = true): string {
   return left.length ? `${head} 뺀 것: ${left.join(' · ')}.` : head;
 }
 
-/** 화면 한 줄: PDF 속 그림(pdf-images.ts) — PDF 는 파일로 보내 AI 가 읽으므로(얼굴이 있는 쪽은 빼고 — pdf-send.ts) 꺼낸 그림은 사진 후보로만 */
+/** 화면 한 줄: PDF 속 그림(pdf-images.ts) — PDF 는 파일로 보내 AI 가 읽으므로(그림이 든 쪽은 사람이 고른 것만 — pdf-send.ts) 꺼낸 그림은 사진 후보로만 */
 export function pdfImagesLine(r: DocImagesResult): string {
   const s = r.skipped;
   const left = [

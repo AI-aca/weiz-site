@@ -1,78 +1,121 @@
 /**
- * PDF 를 AI 에 보내기 전 얼굴 보기(PR 391 재작업 (다)) — 무엇을 보낼지 정하는 규칙 · 화면 글 · 남은 쪽으로 PDF 다시 묶기.
- * 쪽을 그려 얼굴을 찾는 쪽은 ./pdf-pages.ts. 여기는 화면 · DOM · pdf.js 에 기대지 않는 순수 함수(node --test: __tests__/pdf-send.test.ts).
+ * PDF 를 AI 에 보내기 전 사람이 쪽을 보고 고르기(PR 391 재작업 (다)) — 무엇을 보낼지 정하는 규칙 · 화면 글 · 남은 쪽으로 PDF 다시 묶기.
+ * 쪽을 그리고 얼굴을 찾는 것은 ./pdf-pages.ts, 고르는 화면은 ./pdf-pick.ts. 여기는 화면 · DOM · pdf.js 에 기대지 않는 순수 함수(node --test: __tests__/pdf-send.test.ts).
  *
- *   얼굴이 찾아진 쪽이 있다      → 어떤 답으로도 보내지 않는다. 남은 쪽만 그림으로 다시 묶어 보내고, 뺀 쪽을 말한다(모두 얼굴이면 보내지 않는다).
- *   확인하지 못한 쪽이 있다      → 보내기 전에 "이 PDF 에 학생 얼굴 사진이 없습니다" 확인을 받는다(또는 그 쪽만 빼고 보내기).
- *   모두 보았고 얼굴이 없다      → 파일 그대로 보낸다.
+ *   그림이 든 쪽이 있다          → 그 쪽을 하나하나 보고 넣기 · 빼기를 고른 답이 있어야만 보낸다. 얼굴 찾기 결과와 상관없다(작은 얼굴 · 옆얼굴 · 마스크는 놓칠 수 있다).
+ *   얼굴이 찾아진 쪽 · 볼 수 없는 쪽 → 처음부터 뺌. 다시 넣을 수 없다.
+ *   그림이 한 장도 없다          → 묻지 않고 파일 그대로 보낸다.
+ *   PDF 를 열지 못했다           → 볼 수 없으니 보내지 않는다.
  */
 import { pageList } from './pdf-text.ts';
 
 /**
- * 쪽 그림 한 장의 찾은 상자 → 얼굴 · 애매함 · 없음. 점수가 모두 낮으면 정하지 않고 사람에게 묻는다.
- * 기준은 잰 값(2026-12-25, 긴 변 1600): 가상 인물 교실 그림을 쪽 폭의 80%로 넣은 쪽은 사람이 있으면 가장 높은 점수 0.62 이상, 40%로 넣으면 16명 사진만 0.37 이고
- * 나머지는 0.48 이상. 얼굴이 아닌데 잡힌 것은 붉은 도장 0.47 · 사람 없는 교실 0.37 — 낮은 점수를 "얼굴"이라고 하면 도장 찍힌 스캔 문서를 읽을 수 없다.
+ * 찾은 상자 → 얼굴 · 애매함 · 없음. 점수가 모두 낮으면 정하지 않고 "잘 봐 주세요"만 붙인다(고르는 것은 늘 사람).
+ * 기준은 잰 값(2026-12-25): 가상 인물 교실 그림은 사람이 있으면 대개 0.48 이상. 얼굴이 아닌데 잡힌 것은 붉은 도장 0.47 · 사람 없는 교실 0.37 —
+ * 얼굴이 찾아진 쪽은 다시 넣을 수 없으므로, 낮은 점수를 "얼굴"이라고 하면 도장 찍힌 스캔 문서를 읽을 수 없다.
  */
 export const PDF_FACE_SURE = 0.5;
 export const pageFaces = (boxes: readonly { score?: number }[]): 'none' | 'face' | 'unsure' =>
   !boxes.length ? 'none' : boxes.some((b) => typeof b.score !== 'number' || b.score >= PDF_FACE_SURE) ? 'face' : 'unsure';
 
-/** late 상한(쪽 수 · 시간) 뒤 · image 이 기기에서 열지 못한 그림 · small 얼굴인지 애매함 · tool 얼굴 찾기를 쓸 수 없음 */
-export type UnseenWhy = 'late' | 'image' | 'small' | 'tool';
-export interface PdfFaceCheck {
-  /** 0 이면 PDF 를 열지 못해 한 쪽도 보지 못함 */
+/** 고르는 화면 한 번에 보이는 쪽 수 · 그려서 보일 쪽 수(그림이 든 쪽만 센다) */
+export const PDF_PICK_LIMITS = { batch: 12, pages: 40 } as const;
+
+/** many 쪽 수 한도 뒤 · late 시간 안에 보지 못함 · image 이 기기에서 그리지 못한 그림이 있음 */
+export type HiddenWhy = 'many' | 'late' | 'image';
+export interface PdfCheck {
+  /** 0 이면 PDF 를 열지 못함 */
   pages: number;
-  /** 얼굴이 찾아진 쪽 */
+  /** 그림이 든 쪽(PDF 구조에서 본 것 — 얼굴 찾기와 상관없음). 그림이 있는지 알아내지 못한 쪽도 넣는다 */
+  pics: number[];
+  /** 그 가운데 얼굴이 찾아진 쪽 */
   faces: number[];
-  /** 얼굴이 있는지 알 수 없는 쪽 */
-  unseen: { page: number; why: UnseenWhy }[];
+  /** 그 가운데 사람에게 보여 줄 수 없는 쪽 */
+  hidden: { page: number; why: HiddenWhy }[];
+  /** 얼굴인지 프로그램이 정하지 못한 쪽(고르는 데 돕는 말만) */
+  unsure: number[];
+  /** 얼굴 찾기를 쓸 수 없었다(고르는 데 돕는 말만) */
+  noTool: boolean;
 }
-/** sure "이 PDF 에 학생 얼굴 사진이 없습니다" · drop 확인하지 못한 쪽만 빼고 */
-export type PdfAnswer = 'sure' | 'drop';
-export type PdfPlan = { kind: 'all' } | { kind: 'keep'; keep: number[] } | { kind: 'ask'; canDrop: boolean } | { kind: 'none' };
-
-/** 확인하지 못한 쪽이 있으면 묻고, 답에 따라 그 쪽을 넣거나 뺀다 */
-export function planPdf(c: PdfFaceCheck, answer?: PdfAnswer): PdfPlan {
-  const all = Array.from({ length: c.pages }, (_, i) => i + 1).filter((p) => !c.faces.includes(p));
-  const clean = all.filter((p) => !c.unseen.some((u) => u.page === p));
-  if (c.pages && !all.length) return { kind: 'none' };
-  if (answer !== 'sure' && (c.unseen.length || !c.pages)) return answer === 'drop' && clean.length ? { kind: 'keep', keep: clean } : { kind: 'ask', canDrop: clean.length > 0 };
-  return c.faces.length ? { kind: 'keep', keep: all } : { kind: 'all' };
+/** [확인하고 보내기]를 눌렀을 때의 고름(쪽 번호) */
+export interface PdfPick {
+  keep: number[];
+  drop: number[];
 }
+export type PdfPlan = { kind: 'all' } | { kind: 'keep'; keep: number[] } | { kind: 'ask' } | { kind: 'none'; why: 'open' | 'faces' | 'empty' };
 
-const WHY: Readonly<Record<UnseenWhy, (pages: string) => string>> = {
-  late: (p) => `쪽이 많아 ${p}은 보지 못했습니다.`,
-  image: (p) => `${p}에는 이 기기에서 열지 못한 그림이 있습니다.`,
-  small: (p) => `${p}에 얼굴인지 프로그램이 정하지 못한 곳이 있습니다.`,
-  tool: (p) => `이 기기에서 얼굴 찾기를 쓸 수 없어 ${p}을 보지 못했습니다.`,
-};
+/** 사람이 고를 수 있는 쪽 */
+export const choosable = (c: PdfCheck): number[] => c.pics.filter((p) => !c.faces.includes(p) && !c.hidden.some((x) => x.page === p));
+/** 글자만 있는 쪽 */
+export const plainPages = (c: PdfCheck): number[] => Array.from({ length: c.pages }, (_, i) => i + 1).filter((p) => !c.pics.includes(p));
+
+export function planPdf(c: PdfCheck, pick?: PdfPick): PdfPlan {
+  if (!c.pages) return { kind: 'none', why: 'open' };
+  if (!c.pics.length) return { kind: 'all' };
+  const can = choosable(c);
+  const plain = plainPages(c);
+  if (!can.length && !plain.length) return { kind: 'none', why: c.hidden.length ? 'empty' : 'faces' };
+  // 고르지 않은 쪽이 하나라도 있으면 보내지 않는다
+  if (!pick || can.some((p) => pick.keep.includes(p) === pick.drop.includes(p))) return { kind: 'ask' };
+  const keep = [...plain, ...can.filter((p) => pick.keep.includes(p))].sort((x, y) => x - y);
+  if (!keep.length) return { kind: 'none', why: 'empty' };
+  return keep.length === c.pages ? { kind: 'all' } : { kind: 'keep', keep };
+}
 
 export const PDF_SEND_TEXT = {
-  looking: (n: number, of: number) => `보내기 전에 PDF 에 사람 얼굴이 있는지 이 기기에서 보는 중입니다(${of}쪽 가운데 ${n}쪽).`,
-  packing: '얼굴이 있는 쪽을 빼고 PDF 를 다시 묶는 중입니다.',
+  looking: (n: number, of: number) => `보내기 전에 그림이 든 쪽을 이 기기에서 찾아 보여 드리려고 준비하는 중입니다(${of}쪽 가운데 ${n}쪽).`,
+  packing: '뺀 쪽을 덜어 내고 PDF 를 다시 묶는 중입니다.',
   /** 빼고 보낸 쪽(② · ③ · 넘겨받은 글 만들기 화면) */
-  left: (c: PdfFaceCheck, answer?: PdfAnswer): string =>
-    [
+  left: (c: PdfCheck, pick?: PdfPick): string => {
+    const dropped = choosable(c).filter((p) => pick?.drop.includes(p));
+    return [
       c.faces.length ? `PDF 의 ${pageList(c.faces)}은 사람 얼굴이 있어 보내지 않았습니다.` : '',
-      c.unseen.length && answer !== 'sure' ? `PDF 의 ${pageList(c.unseen.map((u) => u.page))}은 사람 얼굴이 있는지 확인하지 못해 보내지 않았습니다.` : '',
+      dropped.length ? `PDF 의 ${pageList(dropped)}은 빼기로 골라 보내지 않았습니다.` : '',
+      c.hidden.length ? `PDF 의 ${pageList(c.hidden.map((x) => x.page))}은 이 기기에서 보여 드리지 못해 보내지 않았습니다.` : '',
       '그 쪽에만 있던 내용은 직접 적어 주세요.',
     ]
       .filter(Boolean)
-      .join(' '),
-  none: '이 PDF 는 모든 쪽에 사람 얼굴이 있어 보내지 않았습니다. PDF 를 빼고, 필요한 내용은 직접 적어 주세요.',
-  askTitle: 'PDF 에 학생 얼굴 사진이 있는지 확인해 주세요',
-  ask: (c: PdfFaceCheck): string => {
-    if (!c.pages) return 'PDF 를 이 기기에서 열지 못해 사람 얼굴이 있는지 보지 못했습니다. 아직 보내지 않았습니다. 파일을 열어 보고 골라 주세요.';
-    const by = (['tool', 'image', 'small', 'late'] as const).map((w) => [w, c.unseen.filter((u) => u.why === w).map((u) => u.page)] as const).filter(([, p]) => p.length);
-    return `${c.faces.length ? `${pageList(c.faces)}은 사람 얼굴이 있어 보내지 않습니다. ` : ''}${by.map(([w, p]) => WHY[w](pageList(p))).join(' ')} 아직 보내지 않았습니다. 파일을 열어 보고 골라 주세요.`;
+      .join(' ');
   },
-  sure: '이 PDF 에 학생 얼굴 사진이 없습니다',
-  /** 얼굴이 찾아진 쪽이 따로 있을 때 */
-  sureRest: '나머지 쪽에는 학생 얼굴 사진이 없습니다',
-  sureHelp: (faces: boolean) => `얼굴 사진이 없다고 답하면 ${faces ? '얼굴이 있는 쪽만 빼고 모두' : 'PDF 를 통째로'} AI 에 보냅니다.`,
-  drop: '확인하지 못한 쪽만 빼고 보내기',
-  packFail: '얼굴이 있는 쪽을 뺀 PDF 를 만들지 못해 보내지 않았습니다. 필요한 쪽만 따로 저장해 올려 주세요.',
-  tooBig: '얼굴이 있는 쪽을 뺀 PDF 가 10MB 를 넘어 보내지 못했습니다. 필요한 쪽만 따로 저장해 올려 주세요.',
+  none: {
+    open: 'PDF 를 이 기기에서 열지 못해 어떤 쪽이 있는지 보여 드리지 못합니다. 보내지 않았습니다. 다시 시도하거나, 필요한 쪽을 그림(JPG)으로 저장해 올리거나, 내용을 직접 적어 주세요.',
+    faces: '이 PDF 는 모든 쪽에 사람 얼굴이 있어 보내지 않았습니다. PDF 를 빼고, 필요한 내용은 직접 적어 주세요.',
+    empty: '보낼 쪽이 없어 보내지 않았습니다. PDF 를 빼고, 필요한 내용은 직접 적어 주세요.',
+  } as const satisfies Record<'open' | 'faces' | 'empty', string>,
+  packFail: '뺀 쪽을 덜어 낸 PDF 를 만들지 못해 보내지 않았습니다. 필요한 쪽만 따로 저장해 올려 주세요.',
+  tooBig: '뺀 쪽을 덜어 낸 PDF 가 10MB 를 넘어 보내지 못했습니다. 필요한 쪽만 따로 저장해 올려 주세요.',
+  // ── 고르는 화면(./pdf-pick.ts)
+  askTitle: '사람 얼굴이 보이는 쪽은 빼 주세요',
+  ask: (name: string, pics: number) => `${name}에서 그림이 든 쪽이 ${pics}쪽입니다. 아직 보내지 않았습니다. 쪽마다 넣기나 빼기를 고른 뒤 [확인하고 보내기]를 눌러 주세요.`,
+  askHelp: '그림을 누르면 크게 보입니다. 프로그램은 작은 얼굴 · 옆얼굴 · 마스크를 쓴 얼굴을 놓칠 수 있으니 직접 봐 주세요.',
+  noTool: '이 기기에서 얼굴 찾기를 쓸 수 없어 프로그램이 미리 빼 드리지 못했습니다. 모든 쪽을 직접 봐 주세요.',
+  plain: (pages: readonly number[]) => `${pageList(pages)}은 글자만 있어 그대로 보냅니다.`,
+  many: (pages: readonly number[]) => `그림이 든 쪽은 한 번에 ${PDF_PICK_LIMITS.pages}쪽까지 봅니다. 뒤의 ${pageList(pages)}은 보내지 않습니다. 필요하면 PDF 를 나눠 올려 주세요.`,
+  late: (pages: readonly number[]) => `${pageList(pages)}은 시간 안에 열지 못해 보내지 않습니다. 필요하면 PDF 를 나눠 올려 주세요.`,
+  face: '사람 얼굴을 찾아 뺐습니다. 다시 넣을 수 없습니다.',
+  image: '이 기기에서 열지 못한 그림이 있어 뺐습니다. 필요하면 그림(JPG)으로 저장해 올려 주세요.',
+  unsure: '얼굴인지 프로그램이 정하지 못한 곳이 있습니다. 크게 보고 골라 주세요.',
+  crops: '이 쪽에 든 사진',
+  cropsMore: (all: number, seen: number) => `사진 ${all}장 가운데 ${seen}장만 보입니다. 쪽 그림을 눌러 나머지도 봐 주세요.`,
+  bigMore: (n: number) => `작은 사진 ${n}장이 더 있습니다. 위의 쪽 그림을 [더 크게]로 봐 주세요.`,
+  keep: '넣기',
+  drop: '빼기',
+  allKeep: '모두 넣기',
+  allDrop: '모두 빼기',
+  /** 쪽이 많아 나눠 보일 때 */
+  hereKeep: '이 화면 모두 넣기',
+  hereDrop: '이 화면 모두 빼기',
+  batch: (from: number, to: number, of: number) => `그림이 든 쪽 ${of}쪽 가운데 ${from}~${to}번째를 보고 있습니다.`,
+  prev: '앞 쪽들',
+  next: '다음 쪽들',
+  count: (keep: number, drop: number, open: number) => `넣기 ${keep}쪽 · 빼기 ${drop}쪽${open ? ` · 아직 고르지 않은 쪽 ${open}쪽` : ''}`,
+  open: (pages: readonly number[]) => `아직 고르지 않은 쪽이 있습니다: ${pageList(pages)}. 넣기나 빼기를 골라 주세요.`,
+  nothing: '모두 빼면 보낼 쪽이 없습니다. 넣을 쪽을 고르거나, PDF 를 빼고 내용을 직접 적어 주세요.',
+  send: '확인하고 보내기',
+  zoom: (page: number) => `${page}쪽 크게 보기`,
+  bigger: '더 크게',
+  smaller: '작게',
+  close: '닫기',
 } as const;
 
 export interface PagePicture {

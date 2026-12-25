@@ -6,7 +6,7 @@
  *   ③ AI 꺼짐 × 글자 있는 PDF: 본문 · 반 칸까지 · 스캔 · 암호 PDF 는 까닭과 할 일
  *   ④ 둘째 PDF 는 글자로 함께 읽고(AI 부르기 한 번), 글자가 없으면 까닭
  *   ⑤ 한글 + PDF 를 함께 읽은 뒤 넘기면 PDF 내용도 [AI 에게 전할 말]에
- *   재작업391: 다 읽지 못한 PDF 를 다 읽었다고 하지 않기 · AI 에 보내는 것과 말이 같기 · 얼굴이 든 PDF 쪽은 보내지 않기(얼굴은 FACE_MARK 색 가짜 그림)
+ *   재작업391: 다 읽지 못한 PDF 를 다 읽었다고 하지 않기 · AI 에 보내는 것과 말이 같기 · 그림이 든 PDF 쪽은 사람이 보고 고른 것만 보내기(얼굴은 FACE_MARK 색 가짜 그림)
  *
  * editor.e2e.mjs 가 묶음 'matrix' 로 부른다. 캡처: reports/matrix/*.png
  */
@@ -18,6 +18,7 @@ import { photo } from './fixtures.mjs';
 import { fakeFaces, fakePhotos, markedPerson } from './photo-mask.e2e.mjs';
 import { extractFn } from './ai-off.e2e.mjs';
 import { hwpxWithPics, pdfPage, pdfWithPics, pdfWithText } from './doc-image-fixtures.ts';
+import { confirmPdf, waitPick } from './pdf-pick-steps.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'matrix');
 const limits = (enabled) => [{ id: 1, enabled, per_post_tries: 3 }];
@@ -93,6 +94,7 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     await checkScreen(page, '관문 스캔 PDF', 360);
     await shot(page, 'gate-scan-360.png');
     await gate.locator('[data-mf-gate-ai]').click();
+    await confirmPdf(page, { sent: () => calls(log).length });
     await info(page).waitFor({ timeout: 40_000 });
     assert.deepEqual(calls(log).map((c) => (c.body.files ?? []).map((f) => f.mime)), [['application/pdf']], '사진까지 보냈거나 부른 수가 다름');
     assert.equal(await page.locator('[data-doc-pics]').getAttribute('data-doc-pics'), '2', 'PDF 속 그림 · 넣은 사진이 후보에 없음');
@@ -225,7 +227,7 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
   const LEFT = /PDF 의 2쪽은 사람 얼굴이 있어 보내지 않았습니다/;
   const toKind = async (page) => {
     await press(page, '[data-mf-read]');
-    await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-pdf-face-ask]').first().waitFor({ timeout: 60_000 });
+    await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-pdf-pick], [data-mf-file-error]').first().waitFor({ timeout: 60_000 });
     if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
   };
 
@@ -270,11 +272,12 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-mf-memo]').fill('[가짜] 메모에 적은 준비물 안내입니다.');
     await put(page, [SCAN, { name: '글.hwpx', mimeType: 'application/octet-stream', buffer: Buffer.from(hwpxWithPics(['[가짜] 교실 꾸미기', '눈 모양 종이를 오려 붙였습니다.'], [])) }, { name: '수업.jpg', mimeType: 'image/jpeg', buffer: await photo() }]);
     const line = await page.locator('[data-mf-gate-send]').innerText({ timeout: 3000 }).catch(() => '');
-    assert.match(line, /PDF 와 함께 넣은 문서 글 · 메모도 AI 에 보내고.*따로 넣은 사진은 보내지 않습니다.*사람 얼굴이 있는 PDF 쪽도 보내지 않습니다/, `단추 옆 글: "${line}"`);
+    assert.match(line, /PDF 와 함께 넣은 문서 글 · 메모도 AI 에 보내고.*따로 넣은 사진은 보내지 않습니다.*그림이 든 PDF 쪽은 보내기 전에 보여 드리고, 넣기로 고른 쪽만 보냅니다/, `단추 옆 글: "${line}"`);
     assert.match(await page.locator('[data-mf-chosen="image"] [data-mf-chosen-send]').innerText(), /AI 에 보내지 않고 사진 후보로만/, '사진 줄은 보낸다고 말함');
     await checkScreen(page, '관문 함께 보냄', 360);
     await shot(page, 'gate-send-360.png');
     await press(page, '[data-mf-gate-ai]');
+    await confirmPdf(page, { sent: () => calls(log).length });
     await info(page).waitFor({ timeout: 40_000 });
     const { files, text } = calls(log).at(-1).body;
     assert.deepEqual(files.map((f) => f.mime), ['application/pdf']);
@@ -284,146 +287,243 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     assert.ok(memo.includes('가짜 응답') && memo.includes('종이를 오려 붙였습니다'), memo);
   });
 
-  await scenario('재작업391 (다) 360px 수업 살펴보기 × 얼굴이 든 PDF: [AI 로 PDF 읽고 넘기기]가 얼굴이 있는 쪽을 빼고 보내고 그 쪽을 말한다', async () => {
+  const sentN = (log) => () => calls(log).length;
+  const stageKind = (page) => page.locator('[data-mf-stage="kind"]').waitFor({ timeout: 60_000 });
+  /** 얼굴 찾기가 찾지 못하는 사진(가짜 — 작은 얼굴 · 옆얼굴 · 마스크처럼 상자 0개) */
+  const missed = { bytes: new Uint8Array(await sharp({ create: { width: 800, height: 600, channels: 3, background: '#88aa66' } }).jpeg().toBuffer()), width: 800, height: 600 };
+  const hasMissed = (bytes) => bytes.includes(Buffer.from(missed.bytes));
+  const SMALL = [60, 500, 112, 84];
+  /** 1쪽 글 · 2쪽 작은 사진(찾기가 놓침) · 3쪽 글 */
+  const TINY = pdf('작은사진.pdf', pdfWithText([FULL, FULL, FULL], { pics: [null, { ...missed, at: SMALL }, null] }));
+
+  await scenario('재작업391 (다-2) 360px 수업 살펴보기 × 얼굴이 든 PDF: 얼굴 쪽은 처음부터 뺌 · 다시 넣을 수 없음, 고른 쪽만 보내고 뺀 쪽을 말한다', async () => {
     const page = await newPage(360);
     const log = await open(page, { kind: 'class_look' });
     await put(page, [MIXED]);
-    assert.equal(await page.locator('[data-mf-gate-ai]').count(), 1, '일부 쪽만 읽은 PDF 를 AI 로 읽는 길이 없음');
     await press(page, '[data-mf-gate-ai]');
+    const box = await waitPick(page, sentN(log));
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'pdf-face-h', '고르는 화면으로 초점이 가지 않음');
+    assert.match(await box.locator('[data-pdf-page="2"]').innerText(), /뺌[\s\S]*사람 얼굴을 찾아 뺐습니다\. 다시 넣을 수 없습니다/);
+    assert.equal(await box.locator('[data-pdf-page="2"] [data-pdf-choose]').count(), 0, '얼굴이 찾아진 쪽을 다시 넣을 수 있음');
+    assert.match(await box.locator('[data-pdf-pick-plain]').innerText(), /1쪽은 글자만 있어 그대로 보냅니다/);
+    await checkScreen(page, '쪽 고르기 얼굴', 360);
+    await shot(page, 'pick-face-360.png');
+    await confirmPdf(page, { sent: sentN(log) });
     await info(page).waitFor({ timeout: 60_000 });
     noFace(sentPdf(log), 2);
     assert.match(await noteOf(page), LEFT);
-    await checkScreen(page, '얼굴 쪽 뺌', 360);
     await shot(page, 'face-left-360.png');
   });
 
-  await scenario('재작업391 (다) 1280px 일반 공지 [자료 읽기] × 얼굴이 든 PDF: 같은 규칙 · ② 에 뺀 쪽', async () => {
-    const page = await newPage(1280);
-    const log = await open(page, { from: 'notice' });
-    await put(page, [MIXED]);
+  for (const [width, path_] of [[360, 'gate'], [1280, 'read'], [360, 'write'], [1280, 'write']]) {
+    const NAME = { gate: '[AI 로 PDF 읽고 넘기기]', read: '[자료 읽기]', write: '글 만들기 [문서 올리기(PDF)]' }[path_];
+    await scenario(`재작업391 (다-1) ${width}px ${NAME} × 얼굴 찾기가 놓친 작은 사진: 고르기 전에는 0쪽, 빼기로 고른 쪽은 실리지 않는다`, async () => {
+      const page = await newPage(width);
+      const log = await open(page, path_ === 'gate' ? { kind: 'class_look' } : { from: 'notice' });
+      const file = path_ === 'gate' ? pdf('작은사진.pdf', pdfWithText([FULL, [], []], { pics: [null, { ...missed, at: SMALL }, jpg] })) : TINY;
+      if (path_ === 'write') {
+        await page.goto(`${base}/admin/write/?template=class_look`);
+        await page.locator('[data-doc-read-input]').setInputFiles(file);
+      } else {
+        await put(page, [file]);
+        if (path_ === 'gate') await press(page, '[data-mf-gate-ai]');
+        else await toKind(page);
+      }
+      const box = await waitPick(page, sentN(log));
+      // 고르지 않고 눌러도 · 여러 번 눌러도 나가지 않는다
+      await box.locator('[data-pdf-pick-send]').dblclick();
+      await page.waitForTimeout(400);
+      assert.equal(calls(log).length, 0, '고르지 않았는데 보냄');
+      assert.match(await box.locator('[data-pdf-pick-say]').innerText(), /아직 고르지 않은 쪽이 있습니다/);
+      // 크게 보기: 쪽 그림과 그 쪽에 든 작은 사진을 크게
+      await box.locator('[data-pdf-see="2"]').click();
+      const big = page.locator('[data-pdf-big="2"]');
+      assert.equal(await big.locator('img').count(), 2, '작게 놓인 사진을 크게 보여 주지 않음');
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-pdf-big] img')].every((i) => i.complete && i.naturalWidth > 700));
+      await shot(page, `pick-big-${path_}-${width}.png`);
+      await big.locator('[data-pdf-big-close]').click();
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-pdf-see')), '2');
+      await checkScreen(page, `쪽 고르기 ${path_}`, width);
+      await shot(page, `pick-${path_}-${width}.png`);
+      await confirmPdf(page, { drop: [2], sent: sentN(log) });
+      const done = path_ === 'write' ? page.locator('[data-text-pics-done="doc"]') : path_ === 'gate' ? page.locator('[data-write-handoff-note]') : page.locator('[data-mf-pdf-left]');
+      await done.waitFor({ timeout: 60_000 });
+      const bytes = sentPdf(log);
+      assert.ok(!hasMissed(bytes), '빼기로 고른 쪽의 사진을 보냄');
+      assert.match(bytes.toString('latin1'), /\/Count 2 /);
+      assert.equal(calls(log).length, 1);
+      assert.match(await done.innerText(), /PDF 의 2쪽은 빼기로 골라 보내지 않았습니다/);
+    });
+  }
+
+  await scenario('재작업391 (다-1) 360px 확인을 건너뛰는 길: [자료 읽기] 다시 누름 · 둘째 PDF 로 바꿈 · 실패 뒤 다시 시도 · 단추 연타', async () => {
+    const page = await newPage(360);
+    let fail = true;
+    const real = extractFn(true);
+    const fn = (body) => (fail && 'source' in body ? { http: 500, body: { error: 'server' } } : real(body));
+    const log = await open(page, { from: 'notice', fn });
+    await put(page, [TINY]);
     await toKind(page);
-    await page.locator('[data-mf-stage="kind"]').waitFor({ timeout: 60_000 });
-    noFace(sentPdf(log), 2);
-    assert.match(await page.locator('[data-mf-pdf-left]').innerText(), LEFT);
-    await checkScreen(page, '② 얼굴 쪽 뺌', 1280);
-    await shot(page, 'face-kind-1280.png');
+    let box = await waitPick(page, sentN(log));
+    await box.locator('[data-pdf-page="2"] [data-pdf-choose="keep"]').click();
+    // 고르는 화면을 둔 채 [자료 읽기]를 다시 눌러도 다시 묻는다(고른 표시는 남는다)
+    await page.locator('[data-mf-read]').click();
+    box = await waitPick(page, sentN(log));
+    assert.equal(await box.locator('[data-pdf-page="2"] [data-pdf-choose="keep"]').getAttribute('aria-pressed'), 'true', '고른 것이 사라짐');
+    // 둘째 PDF 로 바꾸면 처음부터
+    await page.locator('[data-mf-item="0"] [data-mf-drop]').click();
+    assert.equal(await page.locator('[data-pdf-pick]').count(), 0, '뺀 PDF 의 고르는 화면이 남음');
+    await put(page, [pdf('둘째.pdf', pdfWithText([FULL, FULL, FULL], { pics: [{ ...missed, at: SMALL }, null, null] }))]);
+    await toKind(page);
+    box = await waitPick(page, sentN(log));
+    assert.equal(await box.locator('[data-pdf-choose][aria-pressed="true"]').count(), 0, '앞 PDF 의 고름이 둘째 PDF 에 남음');
+    // 연타해도 한 번만
+    await box.locator('[data-pdf-page="1"] [data-pdf-choose="keep"]').click();
+    await box.locator('[data-pdf-pick-send]').dblclick();
+    await page.locator('[data-mf-error]:not([hidden])').first().waitFor({ timeout: 60_000 });
+    assert.equal(calls(log).length, 1, '두 번 보냄');
+    // 실패 뒤 다시 시도: 고른 표시가 남은 화면에서 다시 확인해야 나간다
+    fail = false;
+    await page.locator('[data-mf-read]').click();
+    box = await waitPick(page, () => calls(log).length - 1);
+    await box.locator('[data-pdf-pick-send]').click();
+    await stageKind(page);
+    assert.equal(calls(log).length, 2);
+  });
+
+  await scenario('재작업391 (다-3) 360px 그림이 든 쪽이 많은 PDF(45쪽): 12쪽씩 나눠 보이고 40쪽 뒤는 보내지 않는다고 말한다', async () => {
+    const page = await newPage(360);
+    const log = await open(page, { from: 'notice' });
+    await put(page, [pdf('많음.pdf', pdfWithText(Array.from({ length: 45 }, () => []), { pics: Array.from({ length: 45 }, () => jpg) }))]);
+    await toKind(page);
+    const box = await waitPick(page, sentN(log));
+    assert.equal(await box.locator('[data-pdf-page]').count(), 12);
+    assert.match(await box.locator('[data-pdf-pick-many]').innerText(), /한 번에 40쪽까지 봅니다\. 뒤의 41~45쪽은 보내지 않습니다/);
+    // 첫 묶음만 고르고 누르면 고르지 않은 쪽으로 데려간다
+    await box.locator('[data-pdf-all="keep"]').click();
+    await box.locator('[data-pdf-pick-send]').click();
+    assert.match(await box.locator('[data-pdf-pick-say]').innerText(), /13~40쪽/);
+    assert.match(await box.locator('[data-pdf-batch-now]').innerText(), /40쪽 가운데 13~24번째/);
+    assert.equal(calls(log).length, 0);
+    await checkScreen(page, '쪽 고르기 많음', 360);
+    await shot(page, 'pick-many-360.png');
+    await confirmPdf(page, { drop: [3], sent: sentN(log) });
+    await stageKind(page);
+    // 앞 묶음으로 돌아가지 않으므로 3쪽은 첫 묶음에서 넣기로 고른 그대로다
+    assert.match(sentPdf(log).toString('latin1'), /\/Count 40 /);
+    assert.match(await page.locator('[data-mf-pdf-left]').innerText(), /41~45쪽은 이 기기에서 보여 드리지 못해 보내지 않았습니다/);
+  });
+
+  await scenario('재작업391 (다-3) 360px 글자만 있는 PDF 는 묻지 않고 보낸다 · 모두 빼면 보내지 않는다', async () => {
+    const page = await newPage(360);
+    const log = await open(page);
+    await page.goto(`${base}/admin/write/?template=class_look`);
+    await page.locator('[data-doc-read-input]').setInputFiles(TEXT);
+    await page.locator('[data-text-pics-done="doc"]').waitFor({ timeout: 60_000 });
+    assert.ok(sentPdf(log).equals(TEXT.buffer));
+    await page.locator('[data-doc-read-input]').setInputFiles(SCAN);
+    const box = await waitPick(page, () => calls(log).length - 1);
+    await box.locator('[data-pdf-all="drop"]').click();
+    await box.locator('[data-pdf-pick-send]').click();
+    assert.match(await box.locator('[data-pdf-pick-say]').innerText(), /모두 빼면 보낼 쪽이 없습니다/);
+    assert.equal(calls(log).length, 1);
   });
 
   await scenario('재작업391 (다) 360px 모든 쪽에 얼굴이 있는 PDF: 보내지 않고 까닭을 말한다', async () => {
     const page = await newPage(360);
     const log = await open(page, { from: 'notice' });
-    await put(page, [pdf('사진뿐.pdf', pdfWithText([[], []], { pics: [person, person] }))]);
+    await put(page, [pdf('사진뿐.pdf', pdfWithText([[], []], { pics: [person, { ...person, at: SMALL }] }))]);
     await press(page, '[data-mf-read]');
-    await page.locator('[data-mf-file-error], [data-mf-error]:not([hidden]), [data-mf-stage="kind"]').first().waitFor({ timeout: 60_000 });
+    await page.locator('[data-mf-file-error], [data-mf-error]:not([hidden]), [data-mf-stage="kind"], [data-pdf-pick]').first().waitFor({ timeout: 60_000 });
     assert.equal(calls(log).length, 0, '얼굴 사진뿐인 PDF 를 보냄');
-    assert.match(await page.locator('[data-mf-file-error]').innerText(), /모든 쪽에 사람 얼굴이 있어 보내지 않았습니다/);
+    // 둘째 쪽 얼굴은 작게 놓여 쪽 전체를 그려서는 찾지 못한다 — 그 자리만 크게 그려 찾는다
+    assert.match(await page.locator('[data-mf-file-error]').innerText({ timeout: 3000 }).catch(() => ''), /모든 쪽에 사람 얼굴이 있어 보내지 않았습니다/);
   });
 
-  await scenario('재작업391 (다) 360px 얼굴 찾기를 쓸 수 없는 기기: 보내기 전에 "이 PDF 에 학생 얼굴 사진이 없습니다" 확인 → 답하면 보냄 · 빼고 보내기', async () => {
+  await scenario('재작업391 (다) 360px 얼굴 찾기를 쓸 수 없는 기기: 그렇다고 말하고 쪽을 고르게 한다 → 모두 넣으면 파일 그대로', async () => {
     const page = await newPage(360);
     const log = await open(page, { from: 'notice' });
     await page.route('**/admin/vendor/mediapipe/*/vision_bundle.mjs', (r) => r.abort());
     const file = pdf('스캔둘.pdf', pdfWithText([FULL, []], { pics: [null, jpg] }));
     await put(page, [file]);
     await toKind(page);
-    await page.locator('[data-pdf-face-ask], [data-mf-stage="kind"]').first().waitFor({ timeout: 60_000 });
-    assert.equal(calls(log).length, 0, '확인을 받지 않고 보냄');
-    const ask = page.locator('[data-pdf-face-ask]');
-    assert.match(await ask.innerText(), /얼굴 찾기를 쓸 수 없어 2쪽을 보지 못했습니다\. 아직 보내지 않았습니다/);
-    assert.equal(await page.evaluate(() => document.activeElement?.id), 'pdf-face-h', '물음으로 초점이 가지 않음');
-    await checkScreen(page, '얼굴 확인 물음', 360);
-    await shot(page, 'face-ask-360.png');
-    await ask.getByRole('button', { name: '이 PDF 에 학생 얼굴 사진이 없습니다' }).click();
-    await page.locator('[data-mf-stage="kind"]').waitFor({ timeout: 60_000 });
-    assert.ok(sentPdf(log).equals(file.buffer), '확인했는데 다른 파일을 보냄');
+    const box = await waitPick(page, sentN(log));
+    assert.match(await box.locator('[data-pdf-pick-notool]').innerText(), /얼굴 찾기를 쓸 수 없어 .* 직접 봐 주세요/);
+    await checkScreen(page, '쪽 고르기 도구 없음', 360);
+    await confirmPdf(page, { sent: sentN(log) });
+    await stageKind(page);
+    assert.ok(sentPdf(log).equals(file.buffer), '모두 넣기로 골랐는데 다른 파일을 보냄');
     assert.equal(await page.locator('[data-mf-pdf-left]').count(), 0);
   });
 
-  await scenario('재작업391 (다) 360px 이 기기에서 열지 못하는 PDF: 얼굴이 없다고 치지 않고 보내기 전에 묻는다', async () => {
+  await scenario('재작업391 (다) 360px 이 기기에서 열지 못하는 PDF: 볼 수 없으니 보내지 않고 할 일을 말한다', async () => {
     const page = await newPage(360);
     const log = await open(page, { from: 'notice' });
     await put(page, [{ name: '깨짐.pdf', mimeType: 'application/pdf', buffer: Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(300, 32)]) }]);
     await toKind(page);
-    await page.locator('[data-pdf-face-ask], [data-mf-stage="kind"]').first().waitFor({ timeout: 60_000 });
-    assert.equal(calls(log).length, 0, '확인을 받지 않고 보냄');
-    assert.match(await page.locator('[data-pdf-face-ask]').innerText(), /열지 못해 사람 얼굴이 있는지 보지 못했습니다/);
-    assert.equal(await page.locator('[data-pdf-face-answer="drop"]').count(), 0);
+    await page.locator('[data-pdf-face-ask], [data-pdf-pick], [data-mf-file-error], [data-mf-stage="kind"]').first().waitFor({ timeout: 60_000 });
+    assert.equal(calls(log).length, 0, '보지 못한 PDF 를 보냄');
+    assert.match(await page.locator('[data-mf-file-error]').innerText({ timeout: 3000 }).catch(() => ''), /이 기기에서 열지 못해 .* 보내지 않았습니다\..*그림\(JPG\)으로/);
   });
 
-  await scenario('재작업391 (다) 1280px 얼굴 찾기를 쓸 수 없는 기기에서 [확인하지 못한 쪽만 빼고 보내기]: 그 쪽을 빼고 보내고 말한다', async () => {
-    const page = await newPage(1280);
-    const log = await open(page, { from: 'notice' });
-    await page.route('**/admin/vendor/mediapipe/*/vision_bundle.mjs', (r) => r.abort());
-    await put(page, [MIXED]);
-    await toKind(page);
-    await page.locator('[data-pdf-face-ask], [data-mf-stage="kind"]').first().waitFor({ timeout: 60_000 });
-    assert.equal(calls(log).length, 0, '확인을 받지 않고 보냄');
-    await checkScreen(page, '얼굴 확인 물음', 1280);
-    await page.locator('[data-pdf-face-answer="drop"]').click();
-    await page.locator('[data-mf-stage="kind"]').waitFor({ timeout: 60_000 });
-    noFace(sentPdf(log), 1);
-    assert.match(await page.locator('[data-mf-pdf-left]').innerText(), /2~3쪽은 사람 얼굴이 있는지 확인하지 못해 보내지 않았습니다/);
+  await scenario('재작업391 (나) 360px PDF 를 올린 뒤 메모 · 한글 문서를 더하고 빼면 단추 옆 글도 그때마다 보내는 것과 같다', async () => {
+    const page = await newPage(360);
+    const log = await open(page, { kind: 'center_misc' });
+    const line = () => page.locator('[data-mf-gate-send]').innerText({ timeout: 3000 });
+    /** 안내 글이 보낸다고 말한 것 */
+    const said = (t) => ({ memo: /와 함께 넣은 [^.]*메모/.test(t), docs: /와 함께 넣은 [^.]*문서 글/.test(t) });
+    await put(page, [SCAN]);
+    assert.deepEqual(said(await line()), { memo: false, docs: false });
+    await page.locator('[data-mf-memo]').fill('[가짜] 나중에 적은 메모입니다.');
+    assert.deepEqual(said(await line()), { memo: true, docs: false }, '메모를 적었는데 안내에 없음');
+    await page.locator('[data-mf-memo]').fill('');
+    assert.deepEqual(said(await line()), { memo: false, docs: false }, '메모를 지웠는데 보낸다고 함');
+    await page.locator('[data-mf-memo]').fill('[가짜] 다시 적은 메모입니다.');
+    await put(page, [{ name: '글.hwpx', mimeType: 'application/octet-stream', buffer: Buffer.from(hwpxWithPics(['[가짜] 교실 꾸미기', '눈 모양 종이를 오려 붙였습니다.'], [])) }], 2);
+    assert.deepEqual(said(await line()), { memo: true, docs: true });
+    await shot(page, 'gate-memo-after-360.png');
+    // 보내기 직전 글과 요청 본문을 견준다(문서를 넣은 채 · 뺀 뒤)
+    const compare = async (n) => {
+      const before = said(await line());
+      await press(page, '[data-mf-gate-ai]');
+      await confirmPdf(page, { sent: () => calls(log).length - n });
+      await info(page).waitFor({ timeout: 40_000 });
+      const text = calls(log).at(-1).body.text ?? '';
+      assert.deepEqual(before, { memo: text.includes('다시 적은 메모'), docs: text.includes('종이를 오려 붙였습니다') }, `안내와 보낸 것이 다름: ${text}`);
+      return before;
+    };
+    await page.locator('[data-mf-item="1"] [data-mf-drop]').click();
+    assert.deepEqual(await compare(0), { memo: true, docs: false });
   });
 
   // 실제 얼굴 찾기 도구 + 저장소 밖 가상 인물 그림(photo-mask.e2e.mjs scene — 없는 기기 · CI 는 건너뜀)
-  const { eight } = await fakePhotos();
+  const { eight, side, four } = await fakePhotos();
   if (eight.real) {
-    await scenario('재작업391 (다) 360px 실제 얼굴 찾기 도구 × 가상 인물 그림이 든 PDF: 그 쪽만 빠진다', async () => {
-      const small = async (f) => ({ bytes: new Uint8Array(await sharp(f.buffer).resize(1200, 900, { fit: 'cover' }).jpeg().toBuffer()), width: 1200, height: 900 });
-      // 종이를 찍은 꼴의 쪽 넷(글 · 표 · 도장 동그라미 · 막대그래프)은 얼굴로 잘못 보지 않아야 한다
-      const paper = async (more) => ({ bytes: new Uint8Array(await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900"><rect width="100%" height="100%" fill="#f3f0e8"/>${Array.from({ length: 12 }, (_, i) => `<text x="80" y="${100 + i * 50}" font-size="28" fill="#333">[가짜] ${i + 1}번째 줄에 적은 안내 글입니다. 준비물과 시각을 적어 둡니다.</text>`).join('')}${more}</svg>`)).jpeg().toBuffer()), width: 1200, height: 900 });
-      const papers = await Promise.all([
-        paper(''),
-        paper('<g stroke="#444" fill="none"><rect x="80" y="720" width="900" height="120"/><path d="M80 780H980M380 720V840M680 720V840"/></g>'),
-        paper('<circle cx="1000" cy="780" r="60" fill="none" stroke="#c22" stroke-width="8"/>'),
-        paper('<g fill="#3a6ea5"><rect x="200" y="760" width="60" height="100"/><rect x="300" y="720" width="60" height="140"/></g>'),
-      ]);
+    await scenario('재작업391 (다-4) 360px 실제 얼굴 찾기 도구 × 정면 8명 · 4명 · 옆얼굴을 폭 4cm 로 넣은 PDF: 고르기 전에 0쪽 · 찾은 쪽은 잠김 · 뺀 쪽은 실리지 않는다', async () => {
+      const small = async (f) => ({ bytes: new Uint8Array(await sharp(f.buffer).resize(1600, 1200, { fit: 'cover' }).jpeg().toBuffer()), width: 1600, height: 1200, at: SMALL });
+      const faces = await Promise.all([eight, side, four].map(small));
       const page = await newPage(360);
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], ai_limits: limits(true) }, functions: { 'ai-extract': extractFn(true) } });
       await page.goto(`${base}/admin/write/?template=class_look`);
-      const bad = await small(eight);
-      await page.locator('[data-doc-read-input]').setInputFiles(pdf('가상.pdf', pdfWithPics([papers[0], bad, ...papers.slice(1)].map((p) => ({ line: 'FAKE', jpg: p })))));
-      const done = page.locator('[data-text-pics-done="doc"]');
-      await page.locator('[data-text-pics-done="doc"], [data-pdf-face-ask], [data-doc-read-error]').first().waitFor({ timeout: 90_000 });
-      // 낮은 점수로 잡힌 쪽이 있으면 묻는다 — 어느 쪽이든 얼굴 쪽(2쪽)은 빠진다
-      if (await page.locator('[data-pdf-face-ask]').count()) {
-        assert.match(await page.locator('[data-pdf-face-ask]').innerText(), /2쪽은 사람 얼굴이 있어 보내지 않습니다/);
-        await page.locator('[data-pdf-face-answer="sure"]').click();
-        await done.waitFor({ timeout: 60_000 });
-      }
+      await page.locator('[data-doc-read-input]').setInputFiles(pdf('가상.pdf', pdfWithText([FULL, FULL, FULL, FULL], { pics: [null, ...faces] })));
+      const box = await waitPick(page, sentN(log));
+      await shot(page, 'pick-real-360.png');
+      assert.equal(await box.locator('[data-pdf-page="2"]').getAttribute('data-locked'), 'face', '작게 넣은 정면 8명을 찾지 못함');
+      await confirmPdf(page, { drop: [2, 3, 4], sent: sentN(log) });
+      await page.locator('[data-text-pics-done="doc"]').waitFor({ timeout: 60_000 });
       const bytes = sentPdf(log);
-      assert.ok(!bytes.includes(Buffer.from(bad.bytes)), '얼굴이 있는 쪽을 보냄');
-      assert.match(bytes.toString('latin1'), /\/Count 4 /);
-      assert.match(await done.innerText(), LEFT);
+      for (const f of faces) assert.ok(!bytes.includes(Buffer.from(f.bytes)), '뺀 쪽의 사진을 보냄');
+      assert.match(bytes.toString('latin1'), /\/Count 1 /);
     });
   }
 
-  for (const width of [360, 1280]) {
-    await scenario(`재작업391 (다) ${width}px 글 만들기 [문서 올리기(PDF)] × 얼굴이 든 PDF: 얼굴이 있는 쪽을 빼고 보내고 말한다`, async () => {
-      const page = await newPage(width);
-      const log = await open(page);
-      await page.goto(`${base}/admin/write/?template=class_look`);
-      await page.locator('[data-doc-read-input]').setInputFiles(MIXED);
-      const done = page.locator('[data-text-pics-done="doc"]');
-      await done.waitFor({ timeout: 60_000 });
-      noFace(sentPdf(log), 2);
-      assert.match(await done.innerText(), LEFT);
-      await checkScreen(page, `문서 올리기 얼굴 쪽 뺌 ${width}`, width);
-      await shot(page, `write-face-left-${width}.png`);
-    });
-  }
-
-  await scenario('재작업391 (다) 360px [문서 올리기(PDF)] · 얼굴 찾기를 쓸 수 없는 기기: 확인을 받은 뒤에만 보내고, 사진 후보는 한 번만', async () => {
+  await scenario('재작업391 (다) 360px [문서 올리기(PDF)] · 얼굴 찾기를 쓸 수 없는 기기: 고른 뒤에만 보내고, 사진 후보는 한 번만', async () => {
     const page = await newPage(360);
     const log = await open(page);
     await page.route('**/admin/vendor/mediapipe/*/vision_bundle.mjs', (r) => r.abort());
     await page.goto(`${base}/admin/write/?template=class_look`);
     await page.locator('[data-doc-read-input]').setInputFiles(SCAN);
-    await page.locator('[data-pdf-face-ask], [data-text-pics-done="doc"]').first().waitFor({ timeout: 60_000 });
-    assert.equal(calls(log).length, 0, '확인을 받지 않고 보냄');
-    await checkScreen(page, '문서 올리기 확인 물음', 360);
-    await shot(page, 'write-face-ask-360.png');
-    await page.locator('[data-pdf-face-answer="sure"]').click();
+    await confirmPdf(page, { sent: sentN(log) });
     await page.locator('[data-text-pics-done="doc"]').waitFor({ timeout: 60_000 });
     assert.ok(sentPdf(log).equals(SCAN.buffer));
     assert.equal(await page.locator('[data-doc-pics]').getAttribute('data-doc-pics'), '1');

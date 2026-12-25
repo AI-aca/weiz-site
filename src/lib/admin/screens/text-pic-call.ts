@@ -9,7 +9,8 @@
 import type { AdminContext } from '../boot';
 import { resizeImage } from '../media';
 import { MF_FAIL, MF_LIMITS, MF_TEXT, serverKindHint, type MfResult } from '../make-from-read';
-import type { PdfAnswer, PdfFaceCheck } from '../pdf-send';
+import type { PdfLook } from '../pdf-pages';
+import type { PdfPick } from '../pdf-send';
 import { callExtract, faceIn, pdfToSend, readLevel, toBase64 } from './make-from-input';
 
 /** 서버 config.ts KINDS(글 종류 힌트로 받는 값) */
@@ -17,8 +18,8 @@ const HINTS = new Set(['class_open', 'event_notice', 'newsletter', 'general_noti
 
 export type TextPicRead =
   | { kind: 'done'; result: Extract<MfResult, { kind: 'done' }>; sent: number; skipped: number; unread: number; note?: string }
-  /** PDF: 얼굴이 있는지 확인하지 못한 쪽이 있어 보내지 않고 묻는다 */
-  | { kind: 'ask'; check: PdfFaceCheck; canDrop: boolean }
+  /** PDF: 그림이 든 쪽이 있어 보내지 않고 쪽마다 고르게 한다 */
+  | { kind: 'ask'; look: PdfLook }
   | { kind: 'none'; skipped: number }
   | { kind: 'closed' }
   | { kind: 'off' }
@@ -77,13 +78,13 @@ function answer(r: MfResult, sent: number, skipped: number, unread: number): Pic
 
 /**
  * [문서 올리기(PDF)]: PDF 하나를 자료로 만들기와 같은 모양으로 보낸다(source pdf — 새 판 files 한 장 + kind_hint, 옛 판 file). 파일 이름은 보내지 않는다.
- * 보내기 전에 이 기기에서 얼굴을 보고 얼굴이 있는 쪽은 뺀다(../pdf-pages.ts).
+ * 그림이 든 쪽이 있으면 사람이 쪽마다 고른 뒤(answer)에만 보낸다(../pdf-pages.ts).
  * 꺼낸 PDF 속 그림은 따로 보내지 않는다(화면이 사진 후보로 꺼내 가리기를 거친다 — ../pdf-images.ts).
  */
 export async function readPdf(
   ctx: AdminContext,
   file: File,
-  o: { centerId: string | null; postId: number | null; template: string | null; answer?: PdfAnswer; wait?(text: string): void; stopped?(): boolean },
+  o: { centerId: string | null; postId: number | null; template: string | null; answer?: PdfPick; wait?(text: string): void; stopped?(): boolean },
 ): Promise<TextPicRead> {
   if (file.size > MF_LIMITS.fileBytes) return { kind: 'failed', message: MF_TEXT.tooBig };
   const level = await readLevel(ctx);

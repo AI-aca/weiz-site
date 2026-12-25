@@ -202,8 +202,9 @@ import { stepNavList, type NavStep } from '../step-nav';
 import { MF_FAIL, MF_TEXT, flowSteps, makeFromHref, pickFile, type MfImageKind } from '../make-from-read';
 import { TEXT_PIC_DOC, TEXT_PIC_READ, TEXT_PIC_WHERE, textPicFill, textPicTarget } from '../text-pic-read';
 import { readPdf, readTextPics, type TextPicRead } from './text-pic-call';
-import { pdfAskBox } from './make-from-input';
-import type { PdfAnswer, PdfFaceCheck } from '../pdf-send';
+import type { PdfLook } from '../pdf-pages';
+import { pdfPickBox } from '../pdf-pick';
+import type { PdfPick } from '../pdf-send';
 import { DIRECT_TEXT } from '../make-from-direct';
 import { restoreDeep, restoreWord, type HiddenText } from '../name-undo';
 import { maskRosterName } from '../editor/roster-input';
@@ -4611,8 +4612,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   /** [문서 올리기(PDF)]: 수업 살펴보기 · 학습노트 · 센터 이모저모 새 글 · 임시저장 글(AI 가 켜져 있을 때) */
   const docReadOn = (): boolean => isLook() && !aiOff && !afterRequest;
-  /** 얼굴이 있는지 확인하지 못해 보내기 전에 멈춘 PDF · 쪽을 보는 동안의 진행 한 줄 */
-  let docAsk: { file: File; check: PdfFaceCheck; canDrop: boolean } | null = null;
+  /** 그림이 든 쪽이 있어 보내기 전에 멈춘 PDF(쪽마다 고르기) · 쪽을 그리는 동안의 진행 한 줄 */
+  let docAsk: { file: File; look: PdfLook } | null = null;
   let docWait = '';
   function docReadBox(): HTMLElement {
     const t = TEXT_PIC_DOC;
@@ -4641,9 +4642,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     );
   }
 
-  const docAskBox = (a: NonNullable<typeof docAsk>): HTMLElement => pdfAskBox(a, a.file.name, false, (v) => void readDoc(a.file, v));
+  const docAskBox = (a: NonNullable<typeof docAsk>): HTMLElement => pdfPickBox(a.look, a.file.name, false, (v) => void readDoc(a.file, v));
 
-  async function readDoc(f: File, answer?: PdfAnswer): Promise<void> {
+  async function readDoc(f: File, answer?: PdfPick): Promise<void> {
     if (picRead.busy) return;
     docAsk = null;
     docWait = '';
@@ -4676,7 +4677,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     picRead.busy = false;
     if (r.kind === 'ask') {
       // 사진 후보도 답한 뒤에 넣는다(두 번 들어가지 않게)
-      docAsk = { file: f, check: r.check, canDrop: r.canDrop };
+      docAsk = { file: f, look: r.look };
       return docRedraw('#pdf-face-h');
     }
     // 그림 갈래(글자 · 사진)는 서버에 보내지 않았으니 모름(null) — 고르면 가리기 창이 묻는다

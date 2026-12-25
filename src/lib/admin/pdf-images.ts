@@ -7,7 +7,7 @@
  *
  * 부품: pdf.js(Mozilla, Apache-2.0)를 우리 사이트에 같이 둔 파일(public/admin/vendor/pdfjs/6.5.438/ — 출처 · 무결성은 그 README)로,
  * PDF 를 고를 때만 처음 받는다(관리자 첫 화면 · 방문자 화면은 받지 않는다). 받는 양 pdf.min.mjs 474KB(gzip 136KB) + 일꾼 1.27MB(gzip 378KB).
- * 그림 꺼내기 · 글자 뽑기는 쪽을 그리지 않고 연산자 목록의 그림 그리기(paintImageXObject)만 따라가 그림 객체를 받는다. 쪽을 그리는 것은 AI 에 보내기 전 얼굴 보기(./pdf-pages.ts)뿐이다.
+ * 그림 꺼내기 · 글자 뽑기는 쪽을 그리지 않고 연산자 목록의 그림 그리기(paintImageXObject)만 따라가 그림 객체를 받는다. 쪽을 그리는 것은 AI 에 보내기 전 쪽 보여 주기(./pdf-pages.ts)뿐이다.
  * JPEG 2000 · JBIG2 그림(해독 wasm 을 두지 않음)과 아주 작은 그림(기호 · 선)은 빼고 센다.
  */
 import { DOC_IMAGE_LIMITS, pickImages, sniffImage, type DocImagesResult } from './doc-images';
@@ -43,7 +43,7 @@ interface PdfObjs {
   get(id: string, callback: (v: unknown) => void): void;
 }
 export interface PdfPage {
-  getViewport(o: { scale: number }): { width: number; height: number };
+  getViewport(o: { scale: number; offsetX?: number; offsetY?: number }): { width: number; height: number; transform: number[] };
   render(o: { canvas: HTMLCanvasElement; canvasContext: CanvasRenderingContext2D; viewport: { width: number; height: number } }): { promise: Promise<void> };
   getOperatorList(): Promise<{ fnArray: number[]; argsArray: unknown[][] }>;
   getTextContent(): Promise<{ items: (PdfPiece | { type: string })[] }>;
