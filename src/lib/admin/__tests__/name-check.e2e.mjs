@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CENTERS, MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
 import { NAME_BLOCKED_TEXT, NAME_NOTE } from '../publish-check.ts';
+import { nameKey } from '../name-known.ts';
 import { COORD_TEXT } from '../center-coord.ts';
 
 const OUT = path.join(ROOT, 'reports', 'name-check');
@@ -126,7 +127,8 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
       const writes = log.filter((l) => (l.table === 'posts' || l.table === 'post_sources') && l.method !== 'GET' && l.method !== 'HEAD');
       assert.deepEqual(writes.map((l) => `${l.method} ${l.table}`), ['POST posts', 'POST post_sources', 'PATCH posts']);
       assert.equal(writes[0].body.status, 'draft');
-      assert.deepEqual(writes[1].body, { post_id: 501, score: { name_check: { not_names: ['이도윤'] } } });
+      // [고치러 가기]를 누른 낱말은 맞춰 보기용 값으로만 남는다(이름 글자는 기록하지 않음 — ../name-known.ts)
+      assert.deepEqual(writes[1].body, { post_id: 501, score: { name_check: { not_names: ['이도윤'], name_keys: [nameKey('박서연')] } } });
       assert.equal(writes[2].body.status, 'pending');
     });
   }
