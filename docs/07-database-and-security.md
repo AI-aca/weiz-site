@@ -1041,6 +1041,17 @@ PR #256(묶음 SX)과의 차례: 서로 같은 함수를 고치지 않는다(SX 
 
 바꾸지 않는 것: RLS · 표 권한 · `centers.hours` · 묶음 IE `inquiries_entry_stamp`(일요일) · SX · HV · MC 함수. 칸이 없는 DB 에서도 화면(센터 정보 · 방문자 예약 · 관리자 예약)은 지금처럼 움직인다.
 
+## 센터별 교습비 표 — 묶음 TU (총괄 지시 2026-12-25) · **운영 DB 미적용 — 적용은 원장님 승인 뒤 총괄이**
+
+파일: `supabase/center-tuition.sql` · 되돌림 `center-tuition-revert.sql` · 시험 `supabase/tests/center-tuition-pglite.test.mjs`. 전제: `schema.sql` · `audit-logs.sql`.
+
+- 표 `center_tuition`(센터마다 한 줄): `as_of`(없으면 null) · `rows`(차례대로 [과정 이름, 금액]) · `prev_as_of` · `prev_rows`(바로 앞 판) · `updated_at`.
+- 읽기: 방문자는 보이는 센터의 `center_id` · `as_of` · `rows` 만. 로그인한 관리자는 바로 앞 판까지. 쓰기: 총괄만 넣고 고친다(`is_owner()`). 지우기는 아무도 못 한다. `prev_*` · `updated_at` 은 트리거만 적는다.
+- 트리거: `center_tuition_guard`(표 규칙 · 바로 앞 판) · `audit_center_tuition`(활동 기록).
+- 처음 값은 저장소 `src/data/tuition.json` 의 네 센터 값 그대로다. 송도는 기준일이 비어 있다. 다시 실행해도 관리자가 고친 값은 그대로다.
+- 빌드(`src/lib/tuition-build.ts`): 표가 없거나 줄이 없는 센터는 저장소의 값. 센터 정보는 DB 에서 읽었는데 교습비만 읽지 못하면 옛 금액이 올라가지 않게 빌드를 멈춘다(먼저 올린 사이트가 그대로 남는다).
+- 적용한 뒤에는 DB 값이 기준이다. `src/data/tuition.json` 은 표가 없는 DB 와 DB 없는 빌드에서만 쓰인다.
+
 ## T4 완료 조건 확인 절차 (실제 프로젝트)
 
 docs/08 완료 조건 3가지를 실제 Supabase 프로젝트에서 확인한 기록은 T4 PR 에 붙인다. 순서:

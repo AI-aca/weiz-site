@@ -302,6 +302,13 @@
       "source": ["src/pages/admin/center.astro"],
       "flows": [{ "run": "admin-mock", "test": "센터 정보 360px:" }]
     },
+    "admin-tuition": {
+      "source": ["src/pages/admin/tuition.astro"],
+      "flows": [
+        { "run": "admin-mock", "test": "교습비 360px 센터 관리자:" },
+        { "run": "admin-mock", "test": "교습비 360px 총괄: 줄 더하기" }
+      ]
+    },
     "admin-accounts": {
       "source": ["src/pages/admin/accounts.astro"],
       "flows": [

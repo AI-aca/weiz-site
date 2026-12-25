@@ -45,6 +45,8 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = [
     label: '설정',
     items: [
       { key: 'center', label: '센터 정보', href: '/admin/center/' },
+      // 총괄 지시(2026-12-25): 교습비 표 — 센터 관리자는 보기만
+      { key: 'tuition', label: '교습비 안내', href: '/admin/tuition/' },
       { key: 'accounts', label: '관리자 계정', href: '/admin/accounts/', ownerOnly: true },
       // 원장님 승인(2026-12-17, Item 155): 활동 로그는 총괄 관리자만 — 설정 맨 아래
       { key: 'logs', label: '활동 로그', href: '/admin/logs/', ownerOnly: true },

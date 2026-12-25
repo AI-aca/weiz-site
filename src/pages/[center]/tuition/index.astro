@@ -1,7 +1,8 @@
 ---
 /**
  * 센터별 교습비 등 안내(/{center}/tuition/, 원장님 결정 2026-12-17 · 12-24): 바닥글 [교습비 등 안내]에서만 들어온다(상단 메뉴 · 통합 화면에는 없음).
- * 칸은 교습과정 · 교습비 · 징수단위 셋, 값은 src/data/tuition.json 그대로(src/lib/tuition.ts). 자료에 없는 말(할인 · 환불 등)은 쓰지 않는다.
+ * 칸은 교습과정 · 교습비 · 징수단위 셋, 값은 관리자가 고친 DB 값 또는 src/data/tuition.json 그대로(src/lib/tuition.ts).
+ * 관리자 화면의 저장 전 미리보기(src/lib/admin/tuition-preview.ts)가 이 화면을 iframe 으로 열어 기준일 · 표 줄만 바꿔 그린다 — 칸 이름(.tuition__*)을 바꾸면 함께 고친다. 자료에 없는 말(할인 · 환불 등)은 쓰지 않는다.
  * 자료가 없는 센터 · 감춘 센터는 화면을 만들지 않는다.
  */
 import type { GetStaticPaths } from 'astro';
@@ -10,16 +11,22 @@ import { centerStaticPaths } from '../../../components/center/lib/paths';
 import type { Center } from '../../../lib/centers';
 import { euroRo } from '../../../lib/josa';
 import { centerPath } from '../../../lib/site';
-import { asOfText, centerTuition } from '../../../lib/tuition';
+import { asOfText } from '../../../lib/tuition';
+import { centerTuition } from '../../../lib/tuition-build';
 
-export const getStaticPaths = (async () => (await centerStaticPaths()).filter((p) => centerTuition(p.params.center))) satisfies GetStaticPaths;
+export const getStaticPaths = (async () => {
+  const paths = await centerStaticPaths();
+  const has = await Promise.all(paths.map((p) => centerTuition(p.params.center)));
+  return paths.filter((_, i) => has[i]);
+}) satisfies GetStaticPaths;
 
 interface Props {
   center: Center;
 }
 
 const { center } = Astro.props;
-const tuition = centerTuition(center.id)!;
+const tuition = (await centerTuition(center.id))!;
+const db = tuition.fromDb ? '' : undefined;
 const asOf = asOfText(tuition.asOf);
 ---
 
@@ -43,7 +50,7 @@ const asOf = asOfText(tuition.asOf);
         {
           tuition.rows.map(([course, fee, unit]) => (
             <tr>
-              <th scope="row">{course}</th>
+              <th scope="row" data-db-text={db}>{course}</th>
               <td class="tuition__fee">{fee}원</td>
               <td class="tuition__unit">{unit}</td>
             </tr>

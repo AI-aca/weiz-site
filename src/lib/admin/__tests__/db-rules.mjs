@@ -693,3 +693,30 @@ export function editRequestRest({ table, method, params, body, admin, tables, ac
   }
   return ER_FAIL('PGRST202', `Could not find the function public.${table}`);
 }
+
+/**
+ * 교습비 표(묶음 TU supabase/center-tuition.sql): tables.center_tuition 이 없으면 적용 전 DB(404 PGRST205).
+ * 읽기는 모두, 넣기 · 고치기는 총괄만(정책), 고친 시각 조건이 다르면 0줄, 고치면 앞 값을 prev_* 로(트리거). 줄 규칙은 PGlite 시험이 본다.
+ */
+export function tuitionRest({ method, params, body, admin, tables, accept, now }) {
+  const list = tables.center_tuition;
+  if (!list) return { status: 404, json: { code: 'PGRST205', message: "Could not find the table 'public.center_tuition' in the schema cache", details: null, hint: null } };
+  const eq = (k) => params.get(k)?.replace(/^eq\./, '');
+  const deny = { status: admin ? 403 : 401, json: { code: '42501', message: 'permission denied for table center_tuition', details: null, hint: null } };
+  if (method === 'GET') {
+    const rows = list.filter((r) => !eq('center_id') || r.center_id === eq('center_id'));
+    if (!accept.includes('vnd.pgrst.object')) return { json: rows };
+    return rows.length ? { json: rows[0] } : { status: 406, json: { code: 'PGRST116', message: 'no rows', details: 'The result contains 0 rows' } };
+  }
+  if (method === 'POST') {
+    if (admin?.role !== 'owner') return deny;
+    if (list.some((r) => r.center_id === body.center_id)) return { status: 409, json: { code: '23505', message: 'duplicate key value violates unique constraint "center_tuition_pkey"', details: null, hint: null } };
+    list.push({ prev_as_of: null, prev_rows: null, ...body, updated_at: now });
+    return { status: 201, json: [{ center_id: body.center_id }] };
+  }
+  if (method !== 'PATCH' || Object.keys(body).some((k) => k !== 'as_of' && k !== 'rows')) return deny;
+  const row = list.find((r) => r.center_id === eq('center_id') && (!eq('updated_at') || r.updated_at === eq('updated_at')));
+  if (!row || admin?.role !== 'owner') return { json: [] };
+  Object.assign(row, { prev_as_of: row.as_of, prev_rows: row.rows, ...body, updated_at: now });
+  return { json: [{ center_id: row.center_id }] };
+}
