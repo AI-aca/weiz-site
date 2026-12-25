@@ -24,6 +24,18 @@ export async function updatePostIfSame<T extends AnyRow>(
   return { data: res.data as T, error: null };
 }
 
+/**
+ * 응답을 받지 못한 상태 바꾸기(공개 · 돌려보내기)가 서버에서는 됐는가: 다시 읽어 상태가 바꾸려던 것이고 내용이 이 화면에서 본 글과 같으면 참.
+ * 읽지 못하거나 하나라도 다르면 거짓(원래 오류를 그대로 보인다).
+ */
+export async function statusLanded(supabase: SupabaseClient, row: AnyRow, want: Record<string, unknown>): Promise<boolean> {
+  const keys = ['title', 'summary', 'body', 'cover_url'] as const;
+  const again = await supabase.from('posts').select(`status,return_reason,${keys.join(',')}`).eq('id', row.id).maybeSingle();
+  const now = again.data as AnyRow | null;
+  if (again.error || !now) return false;
+  return Object.entries(want).every(([k, v]) => (now[k] ?? null) === (v ?? null)) && keys.every((k) => (now[k] ?? null) === (row[k] ?? null));
+}
+
 /** 고칠 권한이 없는 글(RLS) · 없는 글 — 0줄이 바뀐 까닭이 "다른 곳에서 먼저 바뀜"이 아닐 때 */
 export const NO_ROW_TEXT = '글을 찾을 수 없거나 이 글을 고칠 권한이 없습니다. 덮어쓰지 않았습니다.';
 
