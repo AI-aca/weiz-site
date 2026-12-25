@@ -47,6 +47,8 @@ export function measureGrowth(fn, make, opts = {}) {
   let big = Infinity;
   let ref = Infinity;
   let last;
+  /** 훑기의 배수가 한 번이라도 기준 안이었나 — 판을 더 돌수록 훑기만 더 잘 최적화되어(3배까지 빨라짐) 배수가 저절로 커지므로, 비를 더 재느라 떨어지지 않게 */
+  let within = false;
   for (let round = 0; round < rounds; round++) {
     for (let i = 0; i < reps; i++) {
       small = Math.min(small, once(fn, a));
@@ -60,7 +62,8 @@ export function measureGrowth(fn, make, opts = {}) {
     const why = `${n}자 ${small.toFixed(1)}ms · ${n * 4}자 ${big.toFixed(1)}ms · 비 ${ratio.toFixed(2)}(기준 ${maxRatio} 미만, 선형 ≈4 · 제곱 ≈16)${budget < Infinity ? ` · 훑기의 ${cost.toFixed(1)}배(기준 ${budget} 미만)` : ''}${tooSlow ? ` · 상한 ${ceilingMs}ms 넘음` : ''}`;
     // 모은 판이 적을 때는 기준에서 멀리 떨어진 것만 통과로 끝낸다
     const near = round < rounds - 1 ? 0.75 : 1;
-    last = { ok: !tooSlow && ratio < maxRatio * near && cost < budget, small, big, ratio, cost, why };
+    within ||= cost < budget;
+    last = { ok: !tooSlow && ratio < maxRatio * near && within, small, big, ratio, cost, why };
     if (last.ok || tooSlow) return last;
   }
   return last;
