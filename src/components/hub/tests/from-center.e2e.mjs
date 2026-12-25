@@ -1078,8 +1078,8 @@ test('/events/ 주소로 연 일정 하나: 한 센터의 일정도 통합 머�
     await page.goto(`${BASE}/events/view/?id=00000000-0000-0000-0000-000000000000`);
     await page.locator('[data-post-article][data-state="message"]').waitFor();
     // 일정 주소이므로 "글"이 아니라 "일정"이라고 말한다(PR 367 채점)
-    assert.match(await page.locator('[data-f="state"]').textContent(), /^일정을 찾을 수 없습니다\./);
-    assert.equal(await page.locator('main h1').textContent(), '일정');
+    assert.match(await page.locator('[data-f="state"]').textContent(), /공개가 끝난 일정일 수 있습니다\.$/);
+    assert.equal(await page.locator('main h1').textContent(), '일정을 찾을 수 없습니다');
     assert.equal(await page.locator('main [data-owner]').isVisible(), false);
     // 센터 주소로 연 같은 일정은 센터 그대로
     for (const at of ['/songdo/notices/231/', `/songdo/notices/event/${EV_BARE}/`]) {

@@ -85,6 +85,12 @@ const builtSet = new Set(built);
     text-decoration: none;
   }
 
+  /* 초점 테두리는 안쪽에: 밖에 그리면 위 변이 고정 머리 뒤로 들어간다(접근성 걷기 2026-12-25, ui-a11y) */
+  .nbar__link:focus-visible,
+  .nbar__all:focus-visible {
+    outline-offset: -2px;
+  }
+
   .nbar__link:hover,
   .nbar__all:hover {
     color: var(--c-accent-soft);

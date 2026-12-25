@@ -8,7 +8,7 @@ export function callCenterFromBar(tel: string | undefined): void {
   if (!tel || !/^tel:[0-9+]{3,20}$/.test(tel)) return;
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-bottom-bar] button[data-sheet-open="bottom-sheet-call"]')) {
     const a = document.createElement('a');
-    for (const attr of button.attributes) if (!['type', 'data-sheet-open'].includes(attr.name)) a.setAttribute(attr.name, attr.value);
+    for (const attr of button.attributes) if (!['type', 'data-sheet-open', 'onclick'].includes(attr.name)) a.setAttribute(attr.name, attr.value);
     a.setAttribute('href', tel);
     a.setAttribute('data-from-center-call', '');
     a.textContent = '전화';

@@ -226,10 +226,16 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
 
   .curri__line {
     display: grid;
-    grid-template-columns: 76px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr); /* 글자를 아주 크게 키운 폭(180 · 200)은 이름 아래에 과정 */
     gap: 8px;
     padding: 8px 0;
     border-top: 1px solid var(--c-line-soft);
+  }
+
+  @media (min-width: 300px) {
+    .curri__line {
+      grid-template-columns: 76px minmax(0, 1fr);
+    }
   }
 
   .curri__line dt {
