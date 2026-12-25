@@ -535,7 +535,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
         await page.locator('[data-write-step="info"]').waitFor();
         assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'body', '본문 칸에 초점');
         // 직접 쓴 글로 끝까지 갈 수 있다(만들기 걸음은 [다음]으로 지나감)
-        await page.getByLabel('제목').fill('[가짜] 직접 쓴 학급 안내');
+        await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 직접 쓴 학급 안내');
         await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 직접 쓴 안내 문장입니다.');
         await page.getByRole('button', { name: '다음', exact: true }).click();
         await page.locator('[data-write-step="make"]').waitFor();
@@ -853,7 +853,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       // [이전] 왕복(제목을 넣고 돌아옴 — 임시저장은 제목이 있어야 저장된다)
       await page.locator('[data-post-actions] [data-action="prev"]').click();
       await page.locator('[data-write-step="info"]').waitFor();
-      await page.getByLabel('제목').fill('[가짜] 이름 물음 단추 시험');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 이름 물음 단추 시험');
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="make"]').waitFor();
       await page.locator('[data-ai-ask="input"]').waitFor();
@@ -1496,7 +1496,7 @@ export async function aiRecoverScenarios({ scenario, newPage, ref, base, widths 
       await page.locator('[data-template="class_open"]').click();
       await page.locator('[data-write-step="info"]').waitFor();
       await fillClass(page, 1, { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start: '16:00', end: '17:30', date: '2027-06-07' });
-      await page.getByLabel('제목').fill('[가짜] 되찾기 횟수 시험');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 되찾기 횟수 시험');
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="make"]').waitFor();
       await page.locator('[data-post-actions] [data-action="draft"]').click();

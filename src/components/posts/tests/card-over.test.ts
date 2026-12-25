@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cardOver } from '../card-over.ts';
 import { plainWhen, toPostEvent } from '../../../lib/post-event.ts';
-import { NOTICE_LIST_COLUMNS, POST_COLUMNS, POST_LIST_COLUMNS, toPost, toSummary } from '../../../lib/posts.ts';
+import { ADMISSION_LIST_COLUMNS, NOTICE_LIST_COLUMNS, POST_COLUMNS, POST_LIST_COLUMNS, toPost, toSummary } from '../../../lib/posts.ts';
 import { toFindEntry } from '../../../lib/post-find.ts';
+import { coverPlainOf, withCoverPlain } from '../../../lib/cover-plain.ts';
 
 const NOW = Date.parse('2027-01-02T00:00:00Z');
 const row = (fields: Record<string, unknown>) => toSummary({ id: 1, type: 'notice', center_id: 'songdo', title: '제목', ...fields });
@@ -59,4 +60,40 @@ test('조회 칸: 공지 목록 · 글 전체만 newsletter_month 를 받고(그
   assert.ok(!POST_LIST_COLUMNS.split(',').includes('newsletter_month'));
   const post = toPost({ id: 1, type: 'notice', center_id: 'songdo', title: '소식지', template: 'newsletter', newsletter_month: '2027-01-01' });
   assert.equal(toFindEntry(post, null).newsletter_month, '2027-01-01');
+});
+
+test('"사진 위에 제목 얹지 않기"를 켠 글: 종류만 남고 주제 · 작은 줄이 빠진다. 끈 글 · 값이 없는 글은 예전 그대로', () => {
+  const plain = (fields: Record<string, unknown>) => row({ cover_plain: 'true', ...fields });
+  const none = { title: '', grades: '', who: null, day: null, plain: true };
+  assert.deepEqual(cardOver(plain({ template: 'event_notice' }), event(), NOW), { kind: '간담회', ...none });
+  assert.deepEqual(cardOver(plain({ template: 'newsletter' }), null, NOW), { kind: '소식지', ...none });
+  assert.deepEqual(cardOver(plain({}), null, NOW), { kind: '일반 공지', ...none });
+  assert.deepEqual(cardOver(plain({ type: 'admission', category: '영재학교' }), null, NOW), { kind: '영재학교', ...none });
+  assert.equal(cardOver(plain({ type: 'story', template: 'class_look' }), null, NOW), null);
+  for (const v of [undefined, null, 'false', false, 1]) {
+    const off = row({ template: 'event_notice', cover_plain: v });
+    assert.ok(!('cover_plain' in off), String(v));
+    assert.deepEqual(cardOver(off, event(), NOW), cardOver(row({ template: 'event_notice' }), event(), NOW));
+  }
+});
+
+test('켠 표시는 공지 · 입시정보 목록 조회와 찾기 파일로 이어지고(값 하나만), 센터 이야기 목록은 받지 않는다', () => {
+  const column = 'cover_plain:template_data->>cover_plain';
+  assert.ok(NOTICE_LIST_COLUMNS.split(',').includes(column));
+  assert.ok(ADMISSION_LIST_COLUMNS.split(',').includes(column));
+  assert.ok(!POST_LIST_COLUMNS.includes('template_data'));
+  const on = toPost({ id: 1, type: 'notice', center_id: 'songdo', title: '가', template_data: { kind: '안내', cover_plain: true } });
+  assert.equal(toFindEntry(on, null).cover_plain, true);
+  assert.ok(!('cover_plain' in toFindEntry(row({}), null)));
+});
+
+test('틀 자료에 켬 · 끔: 켜면 열쇠 하나가 더해지고, 끄면 켜기 전과 똑같다', () => {
+  for (const data of [null, { topics: ['가짜'] }, { kind: '안내', photo_checks: [] }]) {
+    const on = withCoverPlain(data, true);
+    assert.deepEqual(on, { ...(data ?? {}), cover_plain: true });
+    assert.equal(coverPlainOf(on), true);
+    assert.deepEqual(withCoverPlain(on, false), data);
+    assert.equal(withCoverPlain(data, false), data);
+  }
+  for (const v of [null, 'x', [], { cover_plain: 'true' }, { cover_plain: 1 }]) assert.equal(coverPlainOf(v), false);
 });

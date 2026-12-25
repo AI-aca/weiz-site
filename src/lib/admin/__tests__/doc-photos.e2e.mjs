@@ -405,7 +405,7 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
     await page.waitForURL(/\/admin\/stories\/#new$/);
     await page.locator('[data-post-form]').waitFor();
     assert.equal(await page.getByLabel('분류').inputValue(), '내신분석');
-    assert.ok((await page.getByLabel('제목').inputValue()).length > 0, '제목이 넘어오지 않음');
+    assert.ok((await page.getByLabel(/제목(?! 얹지)/).inputValue()).length > 0, '제목이 넘어오지 않음');
     assert.ok((await page.locator('textarea[data-field="body"]').inputValue()).length > 0, '본문이 넘어오지 않음');
     assert.equal(await page.locator('.adm-photo').count(), 0);
     assert.equal(fnCalls(log).length, 1);

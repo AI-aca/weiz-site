@@ -183,15 +183,15 @@ export async function ownerFixScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await page.locator('[data-admin-scope]').isVisible(), true, '새 글에서는 머리 줄 센터 선택이 보입니다');
     assert.equal(await page.locator('.adm-h1').innerText(), '글 만들기');
     await page.locator('[data-template="general_notice"]').click();
-    await page.getByLabel('제목').fill('[가짜] 센터 바꾸기 전 제목');
+    await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 센터 바꾸기 전 제목');
     await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 센터 바꾸기 전 본문');
     // 자동 보관(0.6초)을 기다리지 않고 바로 바꿔도 잃지 않는다
     await page.locator('[data-admin-scope-select]').selectOption('cheongna');
     await page.locator('[data-resume]').waitFor();
     assert.equal(await stepNow(page), 'info');
-    assert.equal(await page.getByLabel('제목').inputValue(), '[가짜] 센터 바꾸기 전 제목');
+    assert.equal(await page.getByLabel(/제목(?! 얹지)/).inputValue(), '[가짜] 센터 바꾸기 전 제목');
     // 앞 화면의 보관 감시는 꺼졌다: 창이 가려질 때 보관은 지금 화면 한 번뿐(앞 화면이 옛 값으로 따로 보관하지 않음)
-    await page.getByLabel('제목').fill('[가짜] 센터 바꾼 뒤 제목');
+    await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 센터 바꾼 뒤 제목');
     const writes = await page.evaluate((key) => {
       const seen = [];
       const set = Storage.prototype.setItem;
@@ -212,7 +212,7 @@ export async function ownerFixScenarios({ scenario, newPage, ref, base }) {
     await mock(a, ref, { admin: MANAGER, tables: { posts: [] } });
     await a.goto(`${base}/admin/write/?from=notice`);
     await a.locator('[data-template="general_notice"]').click();
-    await a.getByLabel('제목').fill('[가짜] 탭A 제목');
+    await a.getByLabel(/제목(?! 얹지)/).fill('[가짜] 탭A 제목');
     await a.locator('[data-write-step] [data-field="body"]').fill('[가짜] 김가짜 학생 탭A 본문');
     await waitStored(a);
     const b = await a.context().newPage();
@@ -279,7 +279,7 @@ export async function ownerFixScenarios({ scenario, newPage, ref, base }) {
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
     await page.goto(`${base}/admin/write/?from=notice`);
     await page.locator('[data-template="general_notice"]').click();
-    await page.getByLabel('제목').fill('[가짜] 폭 없는 글자 시험');
+    await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 폭 없는 글자 시험');
     await page.locator('[data-write-step] [data-field="body"]').fill(`가짜 본문입니다. 문의 010${ZW}-1234-5678, 메일 a${ZW}@b.com`);
     await toLast(page);
     assert.equal(await page.locator('[data-check-kind="privacy"]').getAttribute('data-state'), 'bad');

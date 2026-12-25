@@ -285,7 +285,7 @@ export async function dayWalkScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-template="general_notice"]').click();
     await page.locator('[data-write-step="info"]').waitFor();
     await page.locator('[data-write-step] [data-field="center_id"]').selectOption('songdo');
-    await page.getByLabel('제목').fill('가짜 새 공지');
+    await page.getByLabel(/제목(?! 얹지)/).fill('가짜 새 공지');
     await page.locator('[data-write-step="info"] textarea[data-field="body"]').fill('가짜 본문입니다.');
     await passMask(page, [(await fakePhotos()).empty]);
     await next(page);

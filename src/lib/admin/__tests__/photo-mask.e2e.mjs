@@ -230,7 +230,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await page.locator('[data-photos-help="masked"]').count(), 1);
       assert.equal(await page.locator('[data-write-step="info"] [data-format="photo"]').count(), 1);
       assert.equal(await page.locator('[data-ai-image-panel]').count(), 0, '가리는 글에는 AI 대표 이미지 없음');
-      await page.getByLabel('제목').fill('[가짜] 가리기 시험 수업');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 가리기 시험 수업');
       await page.locator('[data-fact-input="lesson"]').fill('[가짜] 지렛대의 원리를 실험으로 익힌 수업');
       await page.locator('[data-write-step] [data-field="body"]').fill('가짜 시험 본문입니다.');
 
@@ -560,7 +560,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
     page.mobile = true;
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
     await page.goto(`${base}/admin/stories/#new`);
-    await page.getByLabel('제목').fill('[가짜] 센터 이모저모 사진');
+    await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 센터 이모저모 사진');
     await page.getByLabel('분류').selectOption('센터 이모저모');
     await page.getByLabel('본문', { exact: true }).fill('가짜 본문');
     assert.equal(await page.getByText('대표 이미지 따로 올리기').count(), 0);
@@ -598,7 +598,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
       const storage = () => log.filter((l) => l.table === 'storage').length;
       await page.goto(`${base}/admin/stories/#new`);
-      await page.getByLabel('제목').fill('[가짜] 공책 사진');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 공책 사진');
       await page.getByLabel('분류').selectOption('학습노트 및 우수일기');
       await page.getByLabel('본문', { exact: true }).fill('가짜 본문');
       const picked = [fx.empty, fx.four];
@@ -768,7 +768,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
     const page = await newPage(360);
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
     await page.goto(`${base}/admin/stories/#new`);
-    await page.getByLabel('제목').fill('[가짜] 본문 그림 줄');
+    await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 본문 그림 줄');
     await page.getByLabel('분류').selectOption('센터 이모저모');
     const body = `가짜 본문\n![수업 사진](${pu(5)})\n끝`;
     await page.getByLabel('본문', { exact: true }).fill(body);
@@ -785,7 +785,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
     await w.goto(`${base}/admin/write/?from=story`);
     await w.locator('[data-template="study_note"]').click();
     await w.locator('[data-write-step="info"]').waitFor();
-    await w.getByLabel('제목').fill('[가짜] 본문 그림 줄 학습노트');
+    await w.getByLabel(/제목(?! 얹지)/).fill('[가짜] 본문 그림 줄 학습노트');
     await w.locator('[data-fact-input="strength"]').fill('[가짜] 색을 나눠 정리했습니다');
     await w.locator('[data-write-step] [data-field="body"]').fill(`가짜 본문\n\n![노트](${pu(6)})`);
     await passMask(w, [fx.empty]);
@@ -1043,7 +1043,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       await page.goto(tpl === 'admission_info' ? `${base}/admin/write/?template=admission_info` : `${base}/admin/write/?from=notice`);
       if (tpl !== 'admission_info') await page.locator(`[data-template="${tpl}"]`).click();
       await page.locator('[data-write-step="info"]').waitFor();
-      if (tpl !== 'admission_info') await page.getByLabel('제목').fill(`[가짜] ${tpl} 사진 가리기`);
+      if (tpl !== 'admission_info') await page.getByLabel(/제목(?! 얹지)/).fill(`[가짜] ${tpl} 사진 가리기`);
       // 설명회는 일시가 있어야 임시저장된다
       if (tpl === 'event_notice') await page.locator('[data-field="ev_at"]').fill('2027-01-09T14:00');
       // 사진 칸이 [더 넣기] 안에 있는 틀(개강반 · 설명회 · 입시정보)은 먼저 펼친다(사람이 사진 칸을 여는 것과 같이)

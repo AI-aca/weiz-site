@@ -129,7 +129,7 @@ async function main() {
         const page = await newPage(width);
         const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
         await page.goto(`${BASE}/admin/notices/#new`);
-        await page.getByLabel('제목').fill('[가짜] 사진 여러 장 글');
+        await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 사진 여러 장 글');
         await fullShot(page, `new-${width}.png`);
 
         // 서식 버튼: 소제목 → 굵게 → 목록 → 링크(틀린 주소는 거절)
@@ -243,7 +243,7 @@ async function main() {
         const page = await newPage(width);
         const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
         await page.goto(`${BASE}/admin/stories/#new`);
-        await page.getByLabel('제목').fill('[가짜] 표 글');
+        await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 표 글');
         await page.getByLabel('분류').selectOption('수업 살펴보기');
         await body(page).fill('[가짜] 표 앞 문단\n표 앞 둘째 줄');
         await select(page, 3, 3); // 첫 줄 가운데 → 표는 그 줄 끝 뒤가 아니라 문단 사이에 끼지 않게 들어간다
@@ -470,13 +470,13 @@ async function main() {
       const page = await newPage(390);
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: structuredClone(ROWS) } });
       await page.goto(`${BASE}/admin/stories/#new`);
-      await page.getByLabel('제목').fill('[가짜] 쓰다 만 글');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 쓰다 만 글');
       await body(page).fill('전화가 와서 멈춘 글');
       await page.getByText('이 기기에 자동 보관', { exact: false }).waitFor();
       await page.reload();
       await page.locator('[data-restore]').waitFor();
       await page.locator('[data-restore-use]').click();
-      assert.equal(await page.getByLabel('제목').inputValue(), '[가짜] 쓰다 만 글');
+      assert.equal(await page.getByLabel(/제목(?! 얹지)/).inputValue(), '[가짜] 쓰다 만 글');
       assert.equal(await body(page).inputValue(), '전화가 와서 멈춘 글');
 
       // 목록에 "쓰던 새 글"
@@ -545,7 +545,7 @@ async function main() {
       const manager = await newPage(390);
       await mock(manager, ref, { admin: MANAGER, tables: { posts: [] } });
       await manager.goto(`${BASE}/admin/notices/#new`);
-      await manager.getByLabel('제목').waitFor();
+      await manager.getByLabel(/제목(?! 얹지)/).waitFor();
       assert.equal(await manager.getByLabel('센터', { exact: true }).count(), 0);
 
       const owner = await newPage(390);
@@ -560,7 +560,7 @@ async function main() {
       const storyOpts = await owner.getByLabel('센터', { exact: true }).locator('option').allTextContents();
       assert.ok(!storyOpts.some((o) => o.startsWith('통합')), storyOpts.join(','));
       // 센터를 고르기 전 미리보기는 센터를 고르라고 안내
-      await owner.getByLabel('제목').fill('[가짜]');
+      await owner.getByLabel(/제목(?! 얹지)/).fill('[가짜]');
       await owner.getByRole('button', { name: '미리보기' }).click();
       await owner.locator('[data-field-error], [data-post-error]:not([hidden])').getByText('미리보기를 보려면 센터를 먼저 고르세요.').waitFor();
     });
@@ -569,7 +569,7 @@ async function main() {
       const page = await newPage(390);
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
       await page.goto(`${BASE}/admin/stories/#new`);
-      await page.getByLabel('제목').fill('[가짜] 우수자');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 우수자');
       await page.getByLabel('분류').selectOption('내신 우수자');
       await page.getByRole('button', { name: '확인 요청', exact: true }).click();
       await page.locator('[data-field-error]').getByText('확인 요청 전에 [본인·학부모 동의를 받았습니다]에 체크해 주세요.', { exact: true }).waitFor();
@@ -596,7 +596,7 @@ async function main() {
         await page.goto(`${BASE}/admin/notices/#edit-41`);
         await page.locator('[data-template-fixed="class_open"]').waitFor();
         assert.equal(await page.getByLabel('글 틀').count(), 0, '틀 고르기 칸이 있습니다');
-        await page.getByLabel('제목').fill('[가짜] 학급개설안내 입력 시험');
+        await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 학급개설안내 입력 시험');
         const panel = page.locator('[data-class-panel]');
         await panel.waitFor();
         assert.equal(await panel.locator('[data-class-row]').count(), 1, '처음 반 1개');

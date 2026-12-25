@@ -68,7 +68,7 @@ const KINDS = {
       assert.match(await bodyOf(page).inputValue(), /교재를 나눠 드립니다/);
     },
     async finish(page) {
-      await page.getByLabel('제목').fill('[가짜] 3월 개강 안내');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 3월 개강 안내');
     },
     want: (p) => p.template_data?.classes?.length === 2,
   },
@@ -99,7 +99,7 @@ const KINDS = {
       assert.match(await bodyOf(page).inputValue(), /주차장은 건물 뒤편/);
     },
     async finish(page) {
-      await page.getByLabel('제목').fill('[가짜] 겨울 방학 운영 안내');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 겨울 방학 운영 안내');
     },
     want: (p) => /주차장은 건물 뒤편/.test(p.body),
   },
@@ -128,7 +128,7 @@ const KINDS = {
       assert.match(await bodyOf(page).inputValue(), /얼음이 녹는 모습/);
     },
     async finish(page) {
-      await page.getByLabel('제목').fill('[가짜] 물의 상태 변화를 배운 날');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 물의 상태 변화를 배운 날');
       await page.getByLabel(/어떤 수업이었나요/).fill('[가짜] 물의 상태 변화를 배운 수업');
     },
     need: 3,
@@ -142,7 +142,7 @@ const KINDS = {
       assert.match(await bodyOf(page).inputValue(), /틀린 문제 옆에 까닭/);
     },
     async finish(page) {
-      await page.getByLabel('제목').fill('[가짜] 색으로 나눈 수학 노트');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 색으로 나눈 수학 노트');
       await page.getByLabel(/이 노트의 좋은 점/).first().fill('[가짜] 개념마다 색을 나눠 한눈에 보입니다');
     },
     need: 1,
@@ -157,7 +157,7 @@ const KINDS = {
       assert.match(await info(page).innerText(), /책읽기\.pdf/, '글자를 못 가져온 파일을 알리지 않음');
     },
     async finish(page) {
-      await page.getByLabel('제목').fill('[가짜] 겨울 책 읽기 주간');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 겨울 책 읽기 주간');
     },
     want: (p) => /서로 소개했습니다/.test(p.body) && p.category === '센터 이모저모',
   },
@@ -324,7 +324,7 @@ export async function aiOffWalkScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/admin/write/?from=notice`);
     await page.locator('[data-template="class_open"]').click();
     await info(page).waitFor();
-    await page.getByLabel('제목').fill('[가짜] 3월 개강 안내');
+    await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 3월 개강 안내');
     await fillClass(page, 1, { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start: '16:00', end: '17:30', date: '2027-06-07' });
     await next(page);
     const make = page.locator('[data-write-step="make"]');
@@ -388,7 +388,7 @@ export async function aiOffWalkScenarios({ scenario, newPage, ref, base }) {
       answer();
       await page.getByText('AI 응답이 왔습니다', { exact: false }).first().waitFor();
       assert.equal(await bodyOf(page).inputValue(), mine, '늦게 온 AI 응답이 쓰던 본문을 덮음');
-      assert.equal(await page.getByLabel('제목').inputValue(), '[가짜] 3월 개강 안내');
+      assert.equal(await page.getByLabel(/제목(?! 얹지)/).inputValue(), '[가짜] 3월 개강 안내');
       // 본문을 직접 썼으니 만들기 걸음을 거쳐도 [다음]으로 지나간다
       await toEnd(page, 'class_open');
       assert.ok(saved(log).some((p) => (p.body ?? '').includes('교재를 나눠 드립니다')), '쓰던 본문이 저장되지 않음');

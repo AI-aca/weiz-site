@@ -46,9 +46,9 @@ export async function walkWriteScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/write/?from=story`);
       await page.locator('[data-tpl-group="story"] a[data-direct-category="내신분석"]').click();
       await page.waitForURL((u) => u.pathname === '/admin/stories/' && u.hash === '#new');
-      await page.getByLabel('제목').waitFor();
+      await page.getByLabel(/제목(?! 얹지)/).waitFor();
       assert.equal(await page.locator('[data-field="category"]').inputValue(), '내신분석');
-      await page.getByLabel('제목').fill('[가짜] 2027 1학기 중간고사 가짜중 수학 내신 분석');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 2027 1학기 중간고사 가짜중 수학 내신 분석');
       await page.getByLabel('본문', { exact: true }).fill('[가짜] 이번 시험은 함수 단원 비중이 컸습니다.\n\n| 단원 | 문항 수 |\n| --- | --- |\n| 함수 | 8 |\n| 도형 | 6 |');
       await page.getByRole('button', { name: '미리보기' }).click();
       const preview = page.frameLocator('[data-preview-frame]');
@@ -71,9 +71,9 @@ export async function walkWriteScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/admin/write/?from=story`);
     await page.locator('[data-tpl-group="story"] a[data-direct-category="내신 우수자"]').click();
     await page.waitForURL((u) => u.pathname === '/admin/stories/' && u.hash === '#new');
-    await page.getByLabel('제목').waitFor();
+    await page.getByLabel(/제목(?! 얹지)/).waitFor();
     assert.equal(await page.locator('[data-field="category"]').inputValue(), '내신 우수자');
-    await page.getByLabel('제목').fill('[가짜] 2027 1학기 중간고사 내신 우수자');
+    await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 2027 1학기 중간고사 내신 우수자');
     const table = '| 이름 | 학교 | 학년 | 점수 |\n| --- | --- | --- | --- |\n| 김O현 | 가짜중 | 중2 | 98 |\n| 이O | 가짜중 | 중3 | 96 |';
     await page.getByLabel('본문', { exact: true }).fill(`[가짜] 90점 이상 우수 성적을 거둔 학생들입니다.\n\n${table}`);
     // 동의 확인 없이는 막힘(저장 요청 없음)
@@ -98,7 +98,7 @@ export async function walkWriteScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/write/?from=story`);
       await page.locator('[data-tpl-group="story"] [data-template="center_misc"]').click();
       await page.locator('[data-write-step="info"]').waitFor();
-      await page.getByLabel('제목').fill('[가짜] 송도센터 겨울 책 읽기 주간');
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 송도센터 겨울 책 읽기 주간');
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="make"]').waitFor();
       await page.getByRole('button', { name: MAKE_TEXT.direct }).click();
