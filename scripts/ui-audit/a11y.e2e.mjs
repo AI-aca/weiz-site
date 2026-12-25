@@ -6,6 +6,7 @@
  *   넘김 줄 · 고정 머리 · 화면 끝에 잘리거나 옆 칸에 덮이거나 바탕과 비슷한 색이면 떨어진다. axe 와 verify C4(가림)는 테두리를 보지 않는다.
  * - 적는 칸의 테두리는 바탕과 3 대 1 이상이다(WCAG 1.4.11).
  * - 예약 양식은 꼭 적을 칸을 맨 위에서 글로 알리고, 꼭 적을 칸이 아니면 이름표에 "(선택)"이 있다.
+ * - 글 카드는 사진 위와 아래에 같은 글자(제목 · 날짜 · 종류)가 있어도 화면 읽기에는 한 번만 읽힌다.
  * - 통합 넘김 화면: 움직임 줄이기면 저절로 넘어가지 않고, 아니면 멈춤 단추가 있다.
  *
  * 준비: node scripts/build-fake.mjs
@@ -281,6 +282,30 @@ test('예약 양식: 꼭 적을 칸을 맨 위에서 글로 알리고, 꼭 적�
     await context.close();
     assert.match(got.first, /\(선택\).*없는 칸.*적어 주세요/, `${route} 양식 맨 위: "${got.first.slice(0, 40)}"`);
     assert.deepEqual(got.loose, [], `${route}: (선택) 없이 비워도 되는 칸`);
+  }
+});
+
+test('글 카드: 사진 위와 아래에 같은 제목 · 날짜가 있어도 화면 읽기에는 한 번만 읽힌다', async () => {
+  for (const path of ['/songdo/', '/songdo/notices/', '/', '/admission/']) {
+    const { page, context } = await openPage(browser, base + path, { width: 360 });
+    await settle(page);
+    const cards = await page.evaluate(() =>
+      [...document.querySelectorAll('.pcard__link')].filter((a) => a.querySelector('.pcard__over')).map((a) => {
+        const said = [];
+        const walk = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const text = n.textContent.replace(/\s+/g, ' ').trim();
+          if (text && !n.parentElement.closest('[aria-hidden="true"], [hidden]')) said.push(text);
+        }
+        return { title: a.querySelector('[data-slot="title"]').textContent.trim(), said };
+      }),
+    );
+    assert.ok(cards.length > 0, `${path}: 사진 위 글자가 있는 카드`);
+    for (const { title, said } of cards) {
+      assert.ok(said.includes(title), `${path} ${title}: 제목이 읽힌다`);
+      assert.deepEqual(said.filter((t, i) => said.indexOf(t) !== i), [], `${path} ${title}: 두 번 읽는 글자`);
+    }
+    await context.close();
   }
 });
 

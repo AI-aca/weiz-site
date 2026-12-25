@@ -139,7 +139,7 @@ test('D2 예약 화면에 상태 꼬리표가 없거나 D4 새로 만들기 단�
     page('inquiries', [item('listOrder', 'page', '', { seq: 'filter count list', newTexts: [] })]),
     page('events', [item('listOrder', 'page', '', { seq: 'new count list', newTexts: ['새 설명회·간담회'] })]),
     page('notices', [item('listOrder', 'page', '', { seq: 'new filter count list', newTexts: ['새 공지사항 쓰기'] })]),
-    page('results', [item('listOrder', 'page', '', { seq: 'new filter count list', newTexts: ['새 합격 실적 한 줄 넣기'] })]),
+    page('results', [item('listOrder', 'page', '', { seq: 'new filter count list', newTexts: ['새 합격 실적 한 건 넣기'] })]),
   ]);
   assert.ok(r.fails.some((f) => f.startsWith('예약 상태 꼬리표(D2)') && f.includes('inquiries')), r.fails.join('\n'));
   assert.ok(r.fails.some((f) => f.startsWith('새로 만들기 단추 이름(D4)') && f.includes('새 설명회·간담회]')), r.fails.join('\n'));
@@ -260,14 +260,14 @@ test('E6 고친 뒤 장면: 고친 칸 글이 상자에 남으면 실패, 상자
   assert.deepEqual(fixed([]).fails, []);
 });
 
-test('D4 새로 만들기 단추: 합격 실적 · 입시정보도 "새 ○○ …" 꼴 — 옛 이름(한 줄 넣기 · AI 로 쓰기)은 실패(관리자 점검 F11)', () => {
+test('D4 새로 만들기 단추: 합격 실적 · 입시정보도 "새 ○○ …" 꼴 — 옛 이름(한 건 넣기 · AI 로 쓰기)은 실패(관리자 점검 F11)', () => {
   const r = run([
-    page('results', [item('listOrder', 'page', '', { seq: 'new filter count list', newTexts: ['한 줄 넣기'] })]),
+    page('results', [item('listOrder', 'page', '', { seq: 'new filter count list', newTexts: ['한 건 넣기'] })]),
     page('admission', [item('listOrder', 'page', '', { seq: 'new filter count list', newTexts: ['AI 로 쓰기'] })]),
-    page('notices', [item('listOrder', 'page', '', { seq: 'new filter count list', newTexts: ['새 입시정보 AI 로 쓰기', '새 합격 실적 여러 줄 붙여넣기'] })]),
+    page('notices', [item('listOrder', 'page', '', { seq: 'new filter count list', newTexts: ['새 입시정보 AI 로 쓰기', '새 합격 실적 여러 건 붙여넣기'] })]),
   ]);
   const d4 = r.fails.filter((f) => f.startsWith('새로 만들기 단추 이름(D4)'));
-  assert.ok(d4.some((f) => f.includes('[한 줄 넣기]')), r.fails.join('\n'));
+  assert.ok(d4.some((f) => f.includes('[한 건 넣기]')), r.fails.join('\n'));
   assert.ok(d4.some((f) => f.includes('[AI 로 쓰기]')), r.fails.join('\n'));
   assert.ok(!d4.some((f) => f.includes('[새 입시정보 AI 로 쓰기]')), r.fails.join('\n'));
 });

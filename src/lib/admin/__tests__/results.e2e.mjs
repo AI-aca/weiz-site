@@ -47,14 +47,14 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       const log = await open(page, MANAGER, t);
       await card(page, 2).waitFor();
       assert.match(await page.locator('.adm-intro').textContent(), /본사 실적 입력 금지/);
-      assert.match(await page.locator('.adm-intro').textContent(), /센터 관리자가 넣은 줄은 숨긴 채 저장됩니다/);
+      assert.match(await page.locator('.adm-intro').textContent(), /센터 관리자가 넣은 실적은 숨긴 채 저장됩니다/);
       assert.equal(await page.locator('[data-filter-center]').inputValue(), 'songdo', '운영실 기본 거르기 = 자기 센터');
       // 송도에 보이는 줄: 송도 줄 12개(숨김 1 포함) + 다른 센터가 넣고 송도에도 보이는 공개 줄 2개(4 김포 · 10 배곧)
       assert.equal(await page.locator('[data-results-count]').textContent(), '14건 · 공개 13건 · 숨김 1건');
       assert.equal(await card(page, 2).locator('[data-entry-name]').textContent(), '가짜둘', '자기 센터 줄은 실명');
       assert.equal(await card(page, 2).locator('[data-entry-masked]').textContent(), '방문자 화면: 가O둘');
       assert.equal(await card(page, 4).locator('[data-entry-name]').textContent(), '가O넷', '다른 센터 줄은 가린 이름');
-      assert.equal(await card(page, 4).locator('[data-entry-masked]').textContent(), '다른 센터가 넣은 줄이라 가린 이름만 보입니다.');
+      assert.equal(await card(page, 4).locator('[data-entry-masked]').textContent(), '다른 센터가 넣은 실적이라 가린 이름만 보입니다.');
       assert.equal(await card(page, 4).locator('button').count(), 0, '다른 센터 줄에 버튼');
       assert.deepEqual(await card(page, 2).locator('button').allTextContents(), ['열어 보기', '숨기기'], '운영실 공개 줄 = 숨기기만');
       assert.deepEqual(await card(page, 18).locator('button').allTextContents(), ['고치기'], '운영실 숨긴 줄에 공개 버튼');
@@ -148,13 +148,13 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
     ];
     await d.locator('[data-paste-input]').fill([...good, '27\t모르는구분\t[가짜] 학교\t\t가짜틀림\t\t\t'].join('\n'));
     await d.getByRole('button', { name: '미리보기' }).click();
-    assert.equal(await d.locator('[data-paste-summary]').textContent(), '4줄 가운데 문제 1줄 · 같은 줄 후보 1줄. 문제 줄을 고쳐 다시 붙여 넣으세요.');
+    assert.equal(await d.locator('[data-paste-summary]').textContent(), '4줄 가운데 문제 1줄 · 같은 실적 후보 1줄. 문제 줄을 고쳐 다시 붙여 넣으세요.');
     assert.equal(await d.locator('[data-paste-row="5"]').getAttribute('data-state'), 'bad');
     const bad = await d.locator('[data-paste-row="5"] [data-paste-check]').textContent();
     assert.match(bad, /구분을 알 수 없습니다/);
     assert.match(bad, /학년도는 2027/);
     assert.ok(!bad.includes('가짜틀림'), '문제 문구에 실명');
-    assert.equal(await d.locator('[data-paste-row="2"] [data-paste-check]').textContent(), '같은 줄이 이미 있습니다(송도센터)');
+    assert.equal(await d.locator('[data-paste-row="2"] [data-paste-check]').textContent(), '같은 실적이 이미 있습니다(송도센터)');
     assert.equal(await d.locator('[data-paste-row="3"] td').nth(5).textContent(), '가짜붙임 → 가OO임');
     assert.equal(await d.locator('[data-action="save"]').isDisabled(), true, '문제 줄이 있는데 저장 가능');
     await checkScreen(page, '붙여넣기 미리보기(문제 줄) 390', 390);
@@ -164,8 +164,8 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
     await d.locator('[data-paste-input]').fill(good.join('\n'));
     assert.equal(await d.locator('[data-paste-summary]').textContent(), '붙여 넣은 글이 바뀌었습니다. 다시 [미리보기]를 누르세요.');
     await d.getByRole('button', { name: '미리보기' }).click();
-    assert.equal(await d.locator('[data-paste-summary]').textContent(), '3줄 가운데 문제 0줄 · 같은 줄 후보 1줄');
-    assert.equal(await d.locator('[data-action="save"]').textContent(), '숨긴 채 3줄 저장');
+    assert.equal(await d.locator('[data-paste-summary]').textContent(), '3줄 가운데 문제 0줄 · 같은 실적 후보 1줄');
+    assert.equal(await d.locator('[data-action="save"]').textContent(), '숨긴 채 3건 저장');
 
     // 서버가 거절하면(한 요청 = 한 거래) 아무 줄도 저장되지 않음을 알린다
     const before = t.result_entries.length;
@@ -178,12 +178,12 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
     await d.locator('[data-action="save"]').click();
     const err = d.locator('[data-paste-error]');
     await err.waitFor();
-    assert.equal(await err.textContent(), '저장하지 못했습니다. 한 줄이라도 거절되면 아무것도 저장되지 않으므로 이번 3줄은 하나도 저장되지 않았습니다. 이유: 세부는 40자까지입니다.');
+    assert.equal(await err.textContent(), '저장하지 못했습니다. 한 줄이라도 거절되면 아무것도 저장되지 않으므로 이번 3건은 하나도 저장되지 않았습니다. 이유: 세부는 40자까지입니다.');
     assert.equal(t.result_entries.length, before);
     await page.unroute(rest, refuse);
 
     await d.locator('[data-action="save"]').click();
-    await page.getByText('3줄을 숨긴 채 저장했습니다.').waitFor();
+    await page.getByText('3건을 숨긴 채 저장했습니다.').waitFor();
     assert.equal(t.result_entries.length, before + 3);
     const added = t.result_entries.slice(-3);
     assert.ok(added.every((r) => r.center_id === 'songdo' && r.is_visible === false && r.import_batch === null));
@@ -220,7 +220,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await card(page, 10).locator('.adm-card__meta').last().textContent(), '넣은 센터 시흥배곧센터 · 보일 센터 시흥배곧센터 · 송도센터 · 김포한강센터');
       assert.deepEqual(await card(page, 18).locator('button').allTextContents(), ['고치기', '공개']);
       assert.deepEqual(await card(page, 2).locator('button').allTextContents(), ['고치기', '숨기기']);
-      assert.equal(await page.locator('[data-results-publish-all]').textContent(), '숨긴 줄 2건 모두 공개');
+      assert.equal(await page.locator('[data-results-publish-all]').textContent(), '숨긴 2건 모두 공개');
       await checkScreen(page, `실적 목록(원장님) ${width}`, width);
       await shot(page, `list-owner-${width}`);
 
@@ -303,7 +303,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       const box = page.locator('[data-results-preparing="missing"]');
       await box.waitFor();
       assert.equal(await box.locator('h2').textContent(), '준비 중입니다');
-      assert.equal(await box.locator('.adm-help').textContent(), '합격 실적을 저장하는 자리가 서버에 아직 없습니다(준비 중). 준비가 끝나면 이 화면에서 학생별 줄을 넣을 수 있습니다.');
+      assert.equal(await box.locator('.adm-help').textContent(), '합격 실적을 저장하는 자리가 서버에 아직 없습니다(준비 중). 준비가 끝나면 이 화면에서 학생별 실적을 넣을 수 있습니다.');
       assert.equal(await page.locator('[data-results-new]').count(), 0, '표가 없는데 넣기 버튼');
       assert.ok(!log.some((l) => l.method !== 'GET' && l.method !== 'HEAD' && l.table.startsWith('result')), '표가 없는데 쓰기 요청');
       await checkScreen(page, `표 없음 ${width}`, width);
