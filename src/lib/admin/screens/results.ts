@@ -27,6 +27,7 @@ import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type Che
 import {
   checkEntryInput,
   deleteEntry,
+  INSERT_LOST_TEXT,
   insertEntries,
   maskName,
   readAdminEntries,
@@ -748,7 +749,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       previewBtn.disabled = false;
       if (!r.ok) {
         saveBtn.disabled = false;
-        errorBox.textContent = `저장하지 못했습니다. 한 줄이라도 거절되면 아무것도 저장되지 않으므로 이번 ${n}건은 하나도 저장되지 않았습니다. 이유: ${r.message}`;
+        errorBox.textContent = r.message === INSERT_LOST_TEXT.unsure || r.message === INSERT_LOST_TEXT.already ? r.message : `저장하지 못했습니다. 한 줄이라도 거절되면 아무것도 저장되지 않으므로 이번 ${n}건은 하나도 저장되지 않았습니다. 이유: ${r.message}`;
         errorBox.hidden = false;
         revealBox(errorBox);
         return;

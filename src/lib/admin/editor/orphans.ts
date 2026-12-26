@@ -123,6 +123,17 @@ async function requestUrls(supabase: SupabaseClient): Promise<Set<string> | null
 }
 
 /**
+ * 버린 글(이 기기에 남은 글 버리기 · 로그아웃)에만 있던 새 파일 지우기. 저장의 답을 잃은 글은 화면이 모르는 채 서버에 있을 수 있어
+ * 화면이 아는 글만 보고 지우면 그 글의 사진이 사라진다 — 서버의 글 · 수정 요청에 붙지 않은 것을 확인한 뒤에만 지우고, 확인하지 못하면 적어 두고 다음에 한다.
+ */
+export async function dropFresh(supabase: SupabaseClient, admin: Parameters<typeof sweepOrphans>[1], urls: Iterable<string>): Promise<void> {
+  const list = [...urls];
+  if (!list.length) return;
+  write(admin.id, [...read(admin.id), ...list]);
+  await sweepOrphans(supabase, admin).catch(() => 0);
+}
+
+/**
  * 로그인한 관리자 몫으로 적어 둔 주소를 정리한다(boot.ts — 화면을 그린 뒤 조용히). 지운 수를 돌려준다.
  * 지운 것 · 서버 글에 붙은 것 · 살아 있는 보관본이 쓰는 것 · 다룰 수 없는 폴더 · 보관함 주소가 아닌 것은 목록에서 뺀다(뒤의 넷은 지우지 않음 —
  * 살아 있는 보관본의 파일은 그 보관본이 기한을 넘기면 다시 적힌다).

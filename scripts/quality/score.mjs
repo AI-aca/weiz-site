@@ -82,7 +82,7 @@ export const SINGLE_RUNS = [
   'verify-selftest', 'check-tests', 'launch-build',
   'posts-e2e', 'modal-e2e', 'find-e2e', 'stall-selftest',
   'mask-e2e', 'mask-detect-e2e', 'make-from-e2e', 'ai-image-e2e', 'screen-trial-e2e',
-  'admin-mock', 'admin-same',
+  'admin-mock', 'admin-same', 'admin-badnet',
   'hub-e2e', 'from-center-e2e', 'center-fake', 'results-board', 'db-glyphs',
   'ui-same', 'ui-overlap', 'navy-contrast', 'ui-jump', 'ui-jump-roll', 'ui-narrow', 'ui-a11y', 'ui-webkit', 'forms-badnet', 'ui-speed',
   'forms-e2e', 'closed-build',

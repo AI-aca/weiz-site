@@ -349,6 +349,17 @@ jobs:
         env:
           PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
         run: node scripts/quality/record.mjs screen-trial-e2e -- node --test --test-concurrency=1 scripts/screen-trial/screen-trial.e2e.mjs
+      # 나쁜 통신 · 오래 열어 둔 화면에서의 관리자(크롬 360 · 웹킷 390 · 크롬 1280): 답을 잃고 다시 눌러도 글 · 일정 · 요청 · 예약 1건, 로그인 풀림, 두 사람, 유료 호출 한 번(걷기 2026-12-26).
+      # 관리자 시험 갈래 가운데 짧은 여기(10분쯤)에 둔다(25분 상한)
+      - name: 웹킷 설치
+        id: webkit-install
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: npx playwright install --with-deps webkit || (sleep 20 && npx playwright install --with-deps webkit)
+      - name: 나쁜 통신에서의 관리자 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.webkit-install.outcome == 'success' }}
+        env:
+          PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
+        run: node scripts/quality/record.mjs admin-badnet -- node --test --test-concurrency=1 src/lib/admin/__tests__/admin-badnet.e2e.mjs
       - *upload-part
 
   e2e-admin:

@@ -5,6 +5,7 @@
 
 // .ts 확장자: 단위 시험(node 형 지우기)이 dom.ts 를 바로 읽는다(ai-image.ts 와 같음)
 import { iGa } from '../josa.ts';
+import { NETWORK_LOST } from './landed.ts';
 
 type Child =Node | string | number | null | undefined | false;
 type Attrs = Record<string, string | number | boolean | null | undefined | EventListener>;
@@ -221,7 +222,7 @@ export function errorText(error: { message?: string; code?: string } | null | un
     return kind === 'load' ? '권한이 없습니다. 자기 센터 자료만 볼 수 있습니다.' : '권한이 없습니다. 자기 센터 자료만 고칠 수 있습니다.';
   }
   if (/JWT|token/i.test(msg)) return '로그인이 만료되었습니다. 다시 로그인하세요.';
-  if (/Failed to fetch|NetworkError|aborted|timeout/i.test(msg)) {
+  if (NETWORK_LOST.test(msg)) {
     return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.';
   }
   // 그 밖의 영어 원문은 보이지 않는다(콘솔에만)

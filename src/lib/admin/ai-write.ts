@@ -26,7 +26,7 @@
  *   서버는 HTTP 200(로그인 실패만 401)으로 답한다. 오류 상태의 본문도 같은 모양이면 같게 읽는다. 함수가 없으면(404) off, 504 · 546 은 timeout.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { sendAi } from './ai-gate.ts';
+import { heldText, sendAi } from './ai-gate.ts';
 import {
   AI_INPUT_LIMITS,
   AI_LIMITS_FOR,
@@ -173,6 +173,8 @@ export const POST_LIMIT_TEXT = '이 글의 만들기 횟수를 다 썼습니다.
 /** 실패 때 운영실에게 보이는 말 — 화면 문구는 이 함수 한 곳에서 나온다 */
 export function failText(r: { reason: AiFailReason; code?: string }): string {
   if (r.reason === 'limit_ours' && r.code === 'ai_limit_post') return POST_LIMIT_TEXT;
+  const held = heldText(r.code);
+  if (held) return held;
   return FAIL_TEXT[r.reason];
 }
 
@@ -947,7 +949,7 @@ export async function callAiWrite(
     ctrl.abort();
   }, waitMs);
   try {
-    const { data, error } = await sendAi(supabase, AI_FUNCTION, request, { signal: ctrl.signal });
+    const { data, error } = await sendAi(supabase, AI_FUNCTION, request, { signal: ctrl.signal, recovers: true });
     if (!error) return readResponse(data, 200, names, answers, opts);
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) {

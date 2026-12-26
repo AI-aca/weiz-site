@@ -45,13 +45,14 @@ import { classPanel, type ClassPanel } from '../editor/classes';
 import { validateConcept } from '../../post-concept';
 import { TEMPLATES, conceptMode, factsSaveData, isFactsTemplate, isTemplateCode, templateBlockText, templatesFor, type TemplateCode } from '../../post-template';
 import { storyFields, type StoryFields } from '../editor/story-fields';
-import { autoStore, cleanupMedia, dropNotes, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
+import { autoStore, cleanupMedia, dropNotes, field, holdFields, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
+import { dropFresh } from '../editor/orphans';
 import { photoManager, textPicNote } from '../editor/photos';
 import { makeFromHref } from '../make-from-read';
 import { openPreview } from '../editor/preview';
 import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, consentNeededText, HONOR_CATEGORY, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
-import { updatePostIfSame } from '../save';
+import { insertPost, updatePostIfSame } from '../save';
 import { listThumb } from '../list-thumb';
 import { readPostViews, viewsText } from '../post-views';
 import { postDefaults } from '../../../data/visuals.json';
@@ -74,11 +75,12 @@ import {
   loadEditRequest,
   loadEditRequests,
   mediaAfterSubmit,
-  mediaAfterWithdraw,
+  mediaAfterGone,
   mediaOf,
   postChanges,
   submitEditRequest,
   withRequest,
+  WITHDRAW_TEXT,
   withdrawEditRequest,
   type EditLoad,
   type EditRequest,
@@ -664,8 +666,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
                 if (!window.confirm('이 기기에 남은 글을 버릴까요? 되돌릴 수 없습니다.')) return;
                 clearDraft(key);
                 banner?.remove();
-                const inRow = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
-                for (const url of stored.fresh) if (!inRow.has(url)) await removeMedia(ctx.supabase, url);
+                await dropFresh(ctx.supabase, ctx.admin, stored.fresh);
               },
             },
             newerOnServer ? KEPT_TAGS.useServer : '버리기',
@@ -1266,7 +1267,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     }
     if (restore) storeNow();
 
-    const setBusy = (busy: boolean) => busyIn(form, busy);
+    const setBusy = (busy: boolean) => {
+      busyIn(form, busy);
+      // 저장이 도는 동안 칸을 잠근다(고친 글자가 저장이 끝나며 사라지지 않게)
+      holdFields(form, busy);
+    };
     // 아래 고정 버튼 줄에 가리지 않게 칸을 화면 가운데로 옮긴 뒤 초점을 준다(예: 맨 아래의 돌려보낼 때 사유 칸).
     const fail = (message: string, focus?: HTMLElement | null) => {
       setBusy(false);
@@ -1484,13 +1489,13 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (asking && row) return sendEditRequest(payload, images);
       let base = row ?? made;
       if (!base && names.dirty() && next !== 'draft') {
-        const first = await ctx.supabase.from('posts').insert({ ...payload, status: 'draft', template }).select('*').single();
+        const first = await insertPost(ctx.supabase, { uid: ctx.admin.id, key }, { ...payload, status: 'draft', template });
         if (first.error) return fail(keptFail(errorText(first.error)));
         base = made = first.data as Row;
       }
       const nameErr = await names.save(base?.id);
       // 틀은 새 글에서만 보낸다(고칠 때 template 칸을 보내지 않아 트리거 posts_template_lock 과 어긋나지 않는다).
-      const result = base ? await updatePostIfSame(ctx.supabase, base, payload) : await ctx.supabase.from('posts').insert({ ...payload, template }).select('*').single();
+      const result = base ? await updatePostIfSame(ctx.supabase, base, payload) : await insertPost(ctx.supabase, { uid: ctx.admin.id, key }, { ...payload, template });
       if (result.error) return fail(keptFail(errorText(result.error)));
 
       photos.forgetRemoved();
@@ -1563,16 +1568,15 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (!row || !ereq) return;
       if (!window.confirm(EDIT_TEXT.withdrawConfirm)) return;
       setBusy(true);
-      const err = await withdrawEditRequest(ctx.supabase, ereq);
-      if (err) return fail(errorText(err));
-      const live = new Set([original.cover, ...original.images.flatMap((i) => [i.url, i.thumb]), ...original.files.map((f) => f.url)]);
-      for (const url of [...mediaAfterWithdraw(original, mediaOf(withRequest(row, ereq))), ...[...fresh].filter((u) => !live.has(u))]) await removeMedia(ctx.supabase, url);
+      const end = await withdrawEditRequest(ctx.supabase, ereq, row);
+      if (end.error) return fail(errorText(end.error));
+      for (const url of mediaAfterGone(original, mediaOf(withRequest(row, ereq)), fresh, end.post && mediaOf(end.post))) await removeMedia(ctx.supabase, url);
       fresh.clear();
       dirty = false;
       clearDraft(key);
       teardown();
       leaveEditor = null;
-      toast(EDIT_TEXT.withdrawn);
+      toast(WITHDRAW_TEXT[end.how]);
       clear(body);
       void loadAndEdit(row.id);
     }
@@ -1677,7 +1681,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         }
       }
       // 기기에 남긴 글이 쓰는 파일은 두고(이어 쓰기), 그렇지 않으면 이번에 올린 파일을 지운다.
-      if (!savedLocally) for (const url of fresh) await removeMedia(ctx.supabase, url);
+      if (!savedLocally) await dropFresh(ctx.supabase, ctx.admin, fresh);
       teardown();
       return true;
     };
