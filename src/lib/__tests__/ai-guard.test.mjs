@@ -552,6 +552,10 @@ test('선형 시간 도우미 자가 시험: 일부러 느린(제곱) 정규식�
   const line = (n) => (n / 1000) * 5;
   assert.equal(fake(square, (_c, n) => (n === 1000 ? 1.95 : 1)).ok, false, '제곱 + 짧은 글이 내내 늦게 재짐');
   assert.equal(fake(square, (c) => (c < 12 ? 1 + (c % 5) : 1)).ok, false, '제곱 + 첫 판이 흔들림');
+  // GitHub 에서 나온 모양(비 7.19): 첫 판의 짧은 글만 통째로 2.2배 늦게 재짐 — 판을 이어 재면 제곱으로 드러난다
+  assert.equal(fake(square, (c, n) => (c < 12 && n === 1000 ? 2.2 : 1)).ok, false, '제곱 + 첫 판의 짧은 글이 모두 늦게 재짐');
+  // 세 판 내내 늦게 재져도 마지막 판에서 드러난다
+  assert.equal(fake(square, (c, n) => (c < 32 && n === 1000 ? 2.6 : 1)).ok, false, '제곱 + 세 판의 짧은 글이 모두 늦게 재짐');
   assert.equal(fake(line, (c, n) => (c < 12 && n > 1000 ? 3 : 1)).ok, true, '선형 + 첫 판의 긴 글이 늦게 재짐');
   assert.equal(fake(line, (c) => 1 + (c % 5)).ok, true, '선형 + 흔들림');
   const countA = (t) => {
