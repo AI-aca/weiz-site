@@ -13,7 +13,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { STALL_WAIT_MS, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
+import { STALL_WAIT_MS, firstScreenLaid, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
 import { EV_BARE, EV_HUB, EV_OPEN, FAKE_FILES, FAKE_RESULT_ENTRIES, FAKE_TABLES, LATE_POSTS, withoutResultTables } from '../../../../verify/fake-data.mjs';
@@ -153,6 +153,7 @@ async function open(pathname, width = 390, { data = DATA, fail = false, ctx = {}
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(BASE + pathname);
+  await firstScreenLaid(page);
   return { page, errors, context, restUrls };
 }
 

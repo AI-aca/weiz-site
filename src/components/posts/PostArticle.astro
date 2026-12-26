@@ -152,14 +152,14 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     /*
      * 첫 사진 먼저(사진 많은 글의 휴대폰 LCP 3.2초 → 2.5초 안, PR 392 채점): 느린 회선에서 브라우저가 화면 아래 사진 열 장 남짓을 첫 사진과 함께 받아
      * 첫 사진이 늦게 떴다. 휴대폰 폭에서 처음 열 때만 나머지(lazy) 사진을 화면 밖으로 밀어 두고(아래 스타일 — 자리 · 크기는 그대로라 밀림 없음),
-     * 첫 사진이 오거나 실패하면, 또는 굴리기 · 누르기 · 키 · 3초 뒤에 푼다. 다른 스크립트에 기대지 않는다. 스크립트가 꺼져 있으면 전과 같다.
+     * 첫 사진이 그려지고 0.2초 뒤(받자마자 풀면 그려지기 전에 나머지가 끼어드는 회차가 있었다)나 실패하면, 또는 굴리기 · 누르기 · 키 · 3초 뒤에 푼다. 다른 스크립트에 기대지 않는다. 스크립트가 꺼져 있으면 전과 같다.
      */
     holdPhotos && (
       <script is:inline>
         if (!location.hash && (performance.getEntriesByType('navigation')[0] || {}).type === 'navigate' && !matchMedia('(min-width: 768px)').matches && !document.querySelector('.post__cover:not([hidden]) img')?.complete) {
           const free = () => document.documentElement.removeAttribute('data-photo-hold');
           document.documentElement.setAttribute('data-photo-hold', '');
-          for (const t of ['load', 'error']) document.addEventListener(t, (e) => e.target.matches?.('.post img[fetchpriority]') && requestAnimationFrame(() => setTimeout(free)), true);
+          for (const t of ['load', 'error']) document.addEventListener(t, (e) => e.target.matches?.('.post img[fetchpriority]') && e.target.decode().catch(() => {}).then(() => requestAnimationFrame(() => setTimeout(free, 200))), true);
           for (const t of ['scroll', 'pointerdown', 'keydown', 'beforeprint']) addEventListener(t, free, { passive: true, once: true });
           setTimeout(free, 3000);
         }

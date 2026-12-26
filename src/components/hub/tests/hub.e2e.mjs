@@ -877,8 +877,8 @@ test('첫 페인트 앞의 배치(휴대폰 처음 열기): 숨은 장면 · 첫
 });
 
 test('첫 페인트 뒤의 배치는 0.6초 지나 한 칸씩: 첫 화면이 뜬 직후의 누름이 미룬 배치를 기다리지 않는다 · 누르면 쉬고 · 굴리면 다음 칸을 바로 · 링크를 누르면 모두 푼다(PR 408 채점 권고 1 · 360)', async () => {
-  const visit = async (act) => {
-    const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, locale: 'ko-KR' });
+  const visit = async (act, height = 740) => {
+    const context = await browser.newContext({ viewport: { width: 360, height }, isMobile: true, hasTouch: true, locale: 'ko-KR' });
     await context.route('**/rest/v1/**', (route) => route.abort());
     const page = await context.newPage();
     await page.addInitScript(() => {
@@ -907,6 +907,11 @@ test('첫 페인트 뒤의 배치는 0.6초 지나 한 칸씩: 첫 화면이 뜬
   assert.ok(after.length >= 3, '한 칸씩 나누어 풀림: ' + JSON.stringify(left));
   assert.ok(after.every((x) => x.n === 1), '한 프레임에 한 칸: ' + JSON.stringify(left));
   assert.ok(after[0].at - left.fcp >= 600, '첫 0.6초에는 풀지 않음: ' + JSON.stringify(left));
+
+  // 화면이 길어 다음 칸(합격 실적)의 윗부분이 첫 화면에 걸치면 그 칸만 바로 — 빈 자리가 보이지 않게
+  const tall = await visit(undefined, 900);
+  const soon = (v) => v.laid.filter((x) => x.at < v.fcp + 500).reduce((n, x) => n + x.n, 0);
+  assert.equal(soon(tall) - soon(left), 1, '첫 화면에 걸친 칸은 바로: ' + JSON.stringify({ tall, left }));
 
   const held = (page) => page.evaluate(() => document.documentElement.hasAttribute('data-first-paint'));
   const isOpen = (page, sel) => page.locator(sel).evaluate((e) => getComputedStyle(e).contentVisibility !== 'hidden');

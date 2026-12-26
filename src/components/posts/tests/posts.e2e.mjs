@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, firefox, webkit } from 'playwright';
 import sharp from 'sharp';
 import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
-import { STALL_WAIT_MS, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
+import { STALL_WAIT_MS, firstScreenLaid, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { settleMotion } from '../../../../scripts/lib/settled.mjs';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
@@ -1695,7 +1695,7 @@ test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색
 
 /** 세 그리기 길 비교용: 본문 · 사진 칸 · 글 끝 칸 마크업(빌드의 블록 사이 줄바꿈과 빌드만 만드는 그림의 작은 판 srcset · sizes 는 뺀다) · 기본 예약 한 줄 숨김 · 분류 */
 async function factsSlots(root) {
-  const html = async (f) => (await root.locator(`[data-f="${f}"]`).innerHTML()).replace(BETWEEN_BLOCKS, '><').replace(/ (?:srcset|sizes)="[^"]*"/g, '');
+  const html = async (f) => (await root.locator(`[data-f="${f}"]`).innerHTML()).replace(BETWEEN_BLOCKS, '><').replace(/ (?:srcset|sizes)="[^"]*"/g, '').replace(' fetchpriority="high"', ' loading="lazy"');
   return {
     body: await html('body'),
     gallery: await html('gallery'),
@@ -2733,8 +2733,8 @@ test('사진 묶음 1~12장: 대체 주소(브라우저 그리기)에서도 장�
   // 대체 주소(브라우저 그리기) = 정적 글(빌드 그리기): 같은 자료의 252
   const late252 = { ...src, id: 1253, title: '[가짜] 빌드 뒤 252', published_at: '2026-11-29T04:00:00.000Z' };
   const s = await open(BUNDLE_PATH[252], 360);
-  // 그림의 작은 판(srcset · sizes)은 빌드만 만들므로 견주지 않는다
-  const part = async (root, f) => (await root.locator(`[data-f="${f}"]`).innerHTML()).replace(BETWEEN_BLOCKS, '><').replace(/ (?:srcset|sizes)="[^"]*"/g, '');
+  // 그림의 작은 판(srcset · sizes)과 첫 사진 먼저 받기(firstPhotoFirst)는 빌드만 하므로 견주지 않는다
+  const part = async (root, f) => (await root.locator(`[data-f="${f}"]`).innerHTML()).replace(BETWEEN_BLOCKS, '><').replace(/ (?:srcset|sizes)="[^"]*"/g, '').replace(' fetchpriority="high"', ' loading="lazy"');
   const html = async (root) => ({ body: await part(root, 'body'), gallery: await part(root, 'gallery') });
   const want = await html(s.page);
   assert.match(want.body, /<div class="post-bundle" role="group" aria-label="사진 6장 묶음">/);
@@ -3219,6 +3219,7 @@ test('지운 대표 이미지의 목록 카드: 작은 판도 원본도 없으�
       await Promise.all([['/songdo/stories/', '[가짜] 2학기 기말 수학 내신분석', 'blank'], ['/songdo/', '[가짜] 2학기 기말 수학 내신분석', 'blank'], ['/admission/', '[가짜] 영재학교 입시정보', 'fallback']].map(async ([pathname, title, want]) => {
         const label = `${width} ${name} ${pathname}`;
         const { page, errors, context } = await open(pathname, width, { missing: [...MISSING_101, STORAGE_COVER_PATH], noCovers: true, delay: 1200, ...opts });
+        await firstScreenLaid(page);
         const card = cardOf(page, title);
         await card.evaluate((li) => { li.dataset.first = ''; });
         await card.evaluate((li) => li.scrollIntoView({ block: 'center', behavior: 'instant' }));
