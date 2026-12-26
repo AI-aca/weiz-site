@@ -32,6 +32,7 @@ import { adminFix3Scenarios } from './admin-fix3.e2e.mjs';
 import { dayWalkScenarios } from './day-walk.e2e.mjs';
 import { dayWalk2Scenarios } from './day-walk2.e2e.mjs';
 import { firstDayScenarios } from './first-day.e2e.mjs';
+import { iphoneScenarios } from './iphone.e2e.mjs';
 import { coverPlainScenarios } from './cover-plain.e2e.mjs';
 import { tuitionScenarios } from './tuition.e2e.mjs';
 
@@ -3101,6 +3102,8 @@ async function main() {
     await dayWalk2Scenarios({ scenario, newPage, ref, base: BASE });
     // 첫날 줄기: 권한 요청 → 승인 → 첫 글 → 수정 요청(first-day.e2e.mjs)
     await firstDayScenarios({ scenario, newPage, ref, base: BASE });
+    // 센터 직원의 휴대폰: 키보드 · 홈 막대에 가리는 단추, 고정 줄 밑에 숨는 초점(iphone.e2e.mjs)
+    await iphoneScenarios({ scenario, newPage, ref, base: BASE });
     // 글마다 "사진 위에 제목 얹지 않기"(cover-plain.e2e.mjs)
     await coverPlainScenarios({ scenario, newPage, ref, base: BASE });
   } finally {

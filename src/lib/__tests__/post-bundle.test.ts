@@ -130,7 +130,7 @@ test('작은 판: 격자는 작은 판(src) + srcset(작은 판 · 원본 너비
   assert.ok(
     html.includes(
       `<a class="post-bundle__item post-bundle__item--half" href="${FOLDER}${uuid(1)}.webp" data-lb="" aria-label="사진 1 크게 보기: [가짜] 가린 사진 1">` +
-        `<img src="${FOLDER}${uuid(1)}.w800.webp" srcset="${FOLDER}${uuid(1)}.w800.webp 800w, ${FOLDER}${uuid(1)}.webp 1600w" sizes="(min-width: 768px) 360px, 50vw" alt="[가짜] 가린 사진 1" width="1600" height="1200" loading="lazy" decoding="async"></a>`,
+        `<img src="${FOLDER}${uuid(1)}.w800.webp" srcset="${FOLDER}${uuid(1)}.w800.webp 800w, ${FOLDER}${uuid(1)}.webp 1600w" sizes="(min-width: 768px) 404px, calc(56.25vw - 24px)" alt="[가짜] 가린 사진 1" width="1600" height="1200" loading="lazy" decoding="async"></a>`,
     ),
     html,
   );
@@ -142,8 +142,8 @@ test('작은 판: 격자는 작은 판(src) + srcset(작은 판 · 원본 너비
   assert.match(noSize, new RegExp(`<img src="${FOLDER}${uuid(1)}\\.w800\\.webp" alt="[^"]*" loading="lazy" decoding="async"><\/a>`));
   // 칸 모양별 sizes 글자(3분의 1 · 반 · 3장 첫 칸 · 3장 나머지) — 작은 판과 원본 중 고르는 기준(채점 #163 X10)
   const sizesOf = (n: number) => [...bundleHtml(SHOTS.slice(0, n).map(galleryItem)).matchAll(/sizes="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(sizesOf(3), ['(min-width: 768px) 240px, 100vw', '(min-width: 768px) 240px, 50vw', '(min-width: 768px) 240px, 50vw']);
-  assert.deepEqual(sizesOf(5), [...Array(2).fill('(min-width: 768px) 360px, 50vw'), ...Array(3).fill('(min-width: 768px) 240px, 34vw')]);
+  assert.deepEqual(sizesOf(3), ['(min-width: 768px) 268px, calc(112.5vw - 45px)', '(min-width: 768px) 268px, calc(56.25vw - 24px)', '(min-width: 768px) 268px, calc(56.25vw - 24px)']);
+  assert.deepEqual(sizesOf(5), [...Array(2).fill('(min-width: 768px) 404px, calc(56.25vw - 24px)'), ...Array(3).fill('(min-width: 768px) 268px, calc(37.5vw - 18px)')]);
   // 작은 판 없음(옛 글): 원본 그대로
   const none = bundleHtml([galleryItem(shot(1, { thumb: undefined })), galleryItem(shot(2, { thumb: undefined }))]);
   assert.doesNotMatch(none, /srcset|w800/);

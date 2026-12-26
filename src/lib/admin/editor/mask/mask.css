@@ -13,6 +13,7 @@
   height: 100%;
   max-height: 100%;
   margin: 0;
+  padding: 0; /* 아래 고정 칸(.adm-mask__foot)이 홈 막대만큼 스스로 비운다 */
   overflow: hidden;
   word-break: keep-all;
   overflow-wrap: break-word;

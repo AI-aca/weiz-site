@@ -13,20 +13,18 @@
  * 첫 화면 JS 예산(docs/09)
  * - 첫 화면 시퀀스(hero-*)는 GSAP 없이 브라우저 내장 Web Animations 로 돌린다(이 파일만 첫 화면에 실린다).
  * - 스크롤 모션(GSAP + ScrollTrigger)은 방문자가 처음 스크롤·터치·키 입력을 할 때 지연 로드한다.
- *   그 전에는 아무 요소도 숨기지 않는다.
+ *   그 전에는 아무 요소도 숨기지 않는다. 본체는 motion-scroll.ts(같은 때 함께 받는다 — 첫 화면 JS 에 싣지 않는다).
  *
  * data-motion 값
  *   첫 화면(로딩 시 1회): hero-header · hero-media · hero-label · hero-title · hero-desc · hero-actions
  *   스크롤: fade-up · stat-count · image-reveal · line-draw · stagger-list
  */
 
-type ScrollKind = 'fade-up' | 'stat-count' | 'image-reveal' | 'line-draw' | 'stagger-list';
+export type ScrollKind = 'fade-up' | 'stat-count' | 'image-reveal' | 'line-draw' | 'stagger-list';
 
 /** docs/10 공통 이징 */
 const EASE_OUT = 'cubic-bezier(.2,.7,.1,1)';
 const EASE_CURTAIN = 'cubic-bezier(.7,0,.2,1)';
-/** GSAP 쪽 근사값(docs/10 표) */
-const GSAP_EASE_OUT = 'power3.out';
 
 const reduceQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 /** 768px 이상은 표의 PC 수치, 그 아래는 모바일(70%) */
@@ -34,9 +32,6 @@ const wideQuery = window.matchMedia('(min-width: 768px)');
 
 const factor = () => (wideQuery.matches ? 1 : 0.7);
 const sel = (name: string) => `[data-motion="${name}"]`;
-
-/** 화면에 그려지는 요소인지(hidden · display: none 조상 안이면 false) */
-const rendered = (el: Element) => el.getClientRects().length > 0;
 
 // ── 첫 화면 시퀀스 (Web Animations) ─────────────────────────────
 
@@ -188,16 +183,8 @@ function stopIntro() {
 
 // ── 스크롤 모션 (GSAP + ScrollTrigger, 지연 로드) ─────────────────
 
+let scroll: typeof import('./motion-scroll') | null = null;
 const SCROLL_KINDS: ScrollKind[] = ['fade-up', 'stat-count', 'image-reveal', 'line-draw', 'stagger-list'];
-const CLEAR = 'opacity,transform,clipPath';
-/** 스크롤로 들어오기를 기다리며 숨겨 둔 요소 → 보여 주는 함수 */
-const pending = new Map<Element, () => void>();
-/** 숨겨 둔 차례 목록의 카드 교체 지켜보기(stagger-list) */
-const observers: MutationObserver[] = [];
-/** 숫자 카운트업 중인 요소 → 원래 글자 */
-const counting = new Map<Element, string>();
-let teardown: (() => void) | null = null;
-
 const NUMBER = /^(\D*?)(\d{1,3}(?:,\d{3})+|\d+)(\D*)$/;
 
 /**
@@ -229,173 +216,27 @@ function reserveCount(num: HTMLElement) {
   num.style.minWidth = `${w / size}em`;
 }
 
+/** 스크롤 모션의 본체(motion-scroll.ts)와 GSAP 은 움직일 것이 있을 때만 받는다 */
 async function startScroll() {
-  const targets = SCROLL_KINDS.flatMap((kind) =>
-    [...document.querySelectorAll(sel(kind))].map((el) => ({ el, kind })),
-  );
-  const parallax = window.matchMedia('(min-width: 1024px)').matches
-    ? document.querySelector(sel('hero-media'))
-    : null;
+  // 문서 차례(위 → 아래)로: 먼저 닿을 칸부터 준비한다. 종류 차례면 숫자판이 뒤로 밀려, 바로 굴리면 준비 전에 화면에 들어와 세지 않았다
+  const targets = [...document.querySelectorAll(SCROLL_KINDS.map(sel).join())].map((el) => ({ el, kind: el.getAttribute('data-motion') as ScrollKind }));
+  const parallax = window.matchMedia('(min-width: 1024px)').matches ? document.querySelector(sel('hero-media')) : null;
   if (!targets.length && !parallax) return;
-
-  const [{ gsap }, { ScrollTrigger }] = await Promise.all([import('gsap'), import('gsap/ScrollTrigger')]);
+  // 받는 사이 지나친 자리까지: 끝까지 갔다가 되올라온 칸을 숨기지 않게. before = 0.2초 전까지
+  let bottom = 0;
+  let before = 0;
+  const look = () => {
+    const now = (bottom = Math.max(bottom, window.scrollY + window.innerHeight));
+    before ||= now;
+    window.setTimeout(() => (before = now), 200);
+  };
+  const seen = (ago = false) => (look(), ago ? before : bottom);
+  window.addEventListener('scroll', look, { passive: true });
+  look();
+  const [m, { gsap }, { ScrollTrigger }] = await Promise.all([import('./motion-scroll'), import('gsap'), import('gsap/ScrollTrigger')]);
   if (reduceQuery.matches) return;
-  gsap.registerPlugin(ScrollTrigger);
-
-  const k = factor();
-  const distance = wideQuery.matches ? 64 : 40;
-  const duration = 1.0 * k;
-  const viewportBottom = window.innerHeight;
-  // 지금 화면 안이나 위에 있는 요소, 그려지지 않는 요소(닫힌 탭 등)는 건드리지 않는다.
-  const waiting = (el: Element) => rendered(el) && el.getBoundingClientRect().top >= viewportBottom;
-
-  const reveal = (el: Element) => {
-    const show = pending.get(el);
-    if (!show) return;
-    pending.delete(el);
-    show();
-  };
-
-  for (const { el, kind } of targets) {
-    if (!waiting(el)) continue;
-    let show: () => void;
-
-    if (kind === 'fade-up') {
-      gsap.set(el, { opacity: 0, y: distance });
-      show = () => gsap.to(el, { opacity: 1, y: 0, duration, ease: GSAP_EASE_OUT, clearProps: CLEAR });
-    } else if (kind === 'stagger-list') {
-      const items = () => [...el.children].filter(rendered);
-      if (!items().length) continue;
-      gsap.set(items(), { opacity: 0, y: distance });
-      // 화면에 들어오기 전에 조회로 카드가 바뀌면(글 카드 줄의 replaceChildren) 새 카드도 숨겨 두었다가 같이 올린다(ui-audit f1).
-      // 그대로 두면 새 카드는 움직임 없이 보이고 숨긴 옛 카드만 (문서 밖에서) 움직였다.
-      const swap = new MutationObserver(() => gsap.set(items(), { opacity: 0, y: distance }));
-      swap.observe(el, { childList: true });
-      observers.push(swap);
-      show = () => {
-        swap.disconnect();
-        return gsap.to(items(), {
-          opacity: 1,
-          y: 0,
-          duration,
-          ease: GSAP_EASE_OUT,
-          // 0.08초 간격, 6번째 항목까지만 늦추고 그 뒤는 6번째와 함께
-          stagger: (i: number) => Math.min(i, 5) * 0.08 * k,
-          clearProps: CLEAR,
-        });
-      };
-    } else if (kind === 'image-reveal') {
-      gsap.set(el, { clipPath: 'inset(22% 12%)', opacity: 0.4 });
-      show = () =>
-        gsap.to(el, { clipPath: 'inset(0% 0%)', opacity: 1, duration: 1.1 * k, ease: GSAP_EASE_OUT, clearProps: CLEAR });
-    } else if (kind === 'line-draw') {
-      gsap.set(el, { scaleX: 0, transformOrigin: 'left center' });
-      show = () => gsap.to(el, { scaleX: 1, duration, ease: GSAP_EASE_OUT, clearProps: 'transform,transformOrigin' });
-    } else {
-      // stat-count: 숫자만 잠시 감췄다가 0 → 값으로 센다. 값이 없으면(—) 대상이 아니다.
-      const nums = statTargets(el);
-      if (!nums.length) continue;
-      gsap.set(nums, { opacity: 0 });
-      // 세기 전에 끝값 자리를 잡아 둔다. 그 전에 글자가 바뀌면(최신 값으로 다시 맞춤) 다시 잰다.
-      for (const num of nums) reserveCount(num);
-      const watch = new MutationObserver(() => {
-        for (const num of nums) reserveCount(num);
-        watch.takeRecords();
-      });
-      watch.observe(el, { subtree: true, childList: true, characterData: true });
-      observers.push(watch);
-      show = () => {
-        watch.disconnect();
-        for (const num of nums) {
-          const text = (num.textContent ?? '').trim();
-          const m = NUMBER.exec(text);
-          gsap.set(num, { clearProps: 'opacity' });
-          if (!m) continue;
-          const [, before, digits, after] = m;
-          const value = Number(digits.replace(/,/g, ''));
-          const comma = digits.includes(',');
-          const counter = { v: 0 };
-          counting.set(num, num.textContent ?? '');
-          reserveCount(num); // 끝값 자리(세고 난 뒤에도 그대로 둬 끝값에서 단위가 되돌아가지 않게)
-          num.textContent = `${before}0${after}`;
-          gsap.to(counter, {
-            v: value,
-            duration: 1.2 * k,
-            ease: GSAP_EASE_OUT,
-            onUpdate: () => {
-              const n = Math.round(counter.v);
-              num.textContent = `${before}${comma ? n.toLocaleString('en-US') : n}${after}`;
-            },
-            onComplete: () => {
-              num.textContent = counting.get(num) ?? text;
-              counting.delete(num);
-            },
-          });
-        }
-      };
-    }
-
-    pending.set(el, show);
-    ScrollTrigger.create({
-      trigger: el,
-      // 요소 위쪽이 화면 85% 지점에 닿으면 1회. clamp: 페이지 끝 요소도 반드시 닿게 한다.
-      start: 'clamp(top 85%)',
-      once: true,
-      onEnter: () => reveal(el),
-    });
-  }
-
-  // 안전장치: 높이 변화·탭 전환·앵커 이동 뒤 화면 안(또는 위)에 들어온 요소는 바로 보여 준다.
-  const sweep = () => {
-    for (const el of [...pending.keys()]) {
-      if (rendered(el) && el.getBoundingClientRect().top < window.innerHeight) reveal(el);
-    }
-  };
-  let refreshTimer = 0;
-  const resize = new ResizeObserver(() => {
-    window.clearTimeout(refreshTimer);
-    refreshTimer = window.setTimeout(() => ScrollTrigger.refresh(), 200);
-  });
-  resize.observe(document.body);
-  const onClick = () => window.setTimeout(sweep, 100);
-  document.addEventListener('click', onClick);
-  ScrollTrigger.addEventListener('refresh', sweep);
-  ScrollTrigger.addEventListener('scrollEnd', sweep);
-
-  // 히어로 사진 패럴랙스: PC 만, 아주 약하게
-  const mm = gsap.matchMedia();
-  if (parallax) {
-    mm.add('(min-width: 1024px)', () => {
-      gsap.to(parallax, {
-        y: -32,
-        ease: 'none',
-        scrollTrigger: { trigger: parallax.closest('section') ?? parallax, start: 'top top', end: 'bottom top', scrub: true },
-      });
-    });
-  }
-
-  teardown = () => {
-    resize.disconnect();
-    for (const o of observers.splice(0)) o.disconnect();
-    document.removeEventListener('click', onClick);
-    ScrollTrigger.removeEventListener('refresh', sweep);
-    ScrollTrigger.removeEventListener('scrollEnd', sweep);
-    mm.revert();
-    for (const st of ScrollTrigger.getAll()) st.kill();
-    for (const el of pending.keys()) {
-      gsap.killTweensOf(el);
-      gsap.set(el.getAttribute('data-motion') === 'stagger-list' ? [...el.children] : el, { clearProps: CLEAR });
-      if (el.getAttribute('data-motion') === 'stat-count') gsap.set(statTargets(el), { clearProps: 'opacity' });
-    }
-    pending.clear();
-    for (const [num, text] of counting) {
-      gsap.killTweensOf(num);
-      num.textContent = text;
-      (num as HTMLElement).style.minWidth = '';
-    }
-    counting.clear();
-    teardown = null;
-  };
+  scroll = m;
+  await m.start({ targets, parallax, gsap, ScrollTrigger, k: factor(), distance: wideQuery.matches ? 64 : 40, seen, NUMBER, statTargets, reserveCount });
 }
 
 /**
@@ -434,12 +275,14 @@ export function countUp(root: Element): void {
 /**
  * 처음 스크롤·터치·키 입력 때 스크롤 모션을 준비한다(앵커 이동·위치 복원도 scroll 이벤트로 온다).
  * 누름은 0.3초 뒤에 — 준비(느린 휴대폰에서 1초쯤)가 누름의 답(메뉴 열기 등)보다 먼저 돌지 않게. 손가락으로 굴리면 바로 scroll 이 온다.
+ * #구역 링크의 누름은 세지 않는다 — 곧 이동해 scroll 이 오고, 그 전에는 미룬 칸을 그리느라 바쁘다(section-jump.ts).
  */
 function armScroll() {
   const events = ['scroll', 'wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
   let timer = 0;
   const start = (e?: Event) => {
     if (e?.type === 'touchstart' || e?.type === 'pointerdown') {
+      if ((e.target as Element).closest?.('a[href*="#"]')) return;
       timer ||= window.setTimeout(start, 300);
       return;
     }
@@ -474,5 +317,5 @@ if (!reduceQuery.matches) {
 reduceQuery.addEventListener('change', () => {
   if (!reduceQuery.matches) return;
   stopIntro();
-  teardown?.();
+  scroll?.stop();
 });

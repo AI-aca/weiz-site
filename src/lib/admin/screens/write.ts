@@ -124,7 +124,6 @@ import { textPicNote } from '../editor/photos';
 import { buildImageRequest } from '../ai-image';
 import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
 import { previewPane, redrawPreview } from '../editor/preview';
-import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { AI_INPUT_LIMITS, type AllowSource } from '../../ai-guard';
 import { checkRecentAiRun, type RecoverFound } from '../ai-recover';
 import {
@@ -1681,12 +1680,6 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   function mountFooter(scope: HTMLElement, f: { notes: HTMLElement; bar: HTMLElement }): void {
     scope.append(f.notes, f.bar);
-    const stopKb = followKeyboard(f.bar);
-    const stopFit = keepFocusAboveBar(scope, f.bar);
-    stopStep = () => {
-      stopKb();
-      stopFit();
-    };
   }
   const btn = (label: string, action: string, onclick: () => void, primary = false) =>
     h('button', { type: 'button', class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, 'data-action': action, onclick }, label);
@@ -5497,6 +5490,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       return;
     }
     draw();
+    focusDone();
     // 완료 화면 맨 위 상자가 같은 말을 하므로 떠 있는 알림(toast)은 띄우지 않는다 — 360 에서 상태 줄 · 요청한 글 제목을 가렸다(재작업 #94 8).
     // 화면 읽기 도구에는 걸음 알림 자리(한 번 만든 알림 영역)로 알린다.
     announcer.textContent = doneText;
@@ -5599,7 +5593,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     afterRequest = true;
     autosaveText = '';
     draw();
+    focusDone();
     announcer.textContent = EDIT_TEXT.sent;
+  }
+
+  /** 요청 · 공개 뒤: 누른 단추가 사라져 초점이 문서 처음으로 돌아가던 것 — 완료 상자 제목으로 옮긴다(자판 · 화면 읽기 도구, 관리자 걷기 1226) */
+  function focusDone(): void {
+    const t = root.querySelector<HTMLElement>('[data-write-done] .adm-done-box__t');
+    if (!t) return;
+    t.tabIndex = -1;
+    t.focus();
   }
 
   /** [수정 요청 거두기]: 요청 줄을 지우고 요청에만 있던 파일을 지운 뒤 공개 글 값으로 다시 연다 */
