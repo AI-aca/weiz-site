@@ -40,6 +40,8 @@ export interface SubmissionFilter {
 export interface SubmissionConfig {
   table: string;
   noun: string;
+  /** 거르지 않은 빈 목록에 덧붙일 한 문장(언제 채워지는지) */
+  emptyNext?: string;
   select: string;
   /**
    * 글자 찾기(상한까지 읽기)에 쓰는 칸 — 목록 카드 · 찾기 비교에 꼭 필요한 칸만(예약함: 관리자 메모 · 숨긴 사람 · 동의 · 과목 · 방식 · 일정 잇기 없음).
@@ -711,7 +713,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       const empty = emptyText(noun, filtered);
       // 빈 목록이면 건수 줄(role=status)은 눈에는 비우고(admin-same "빈 목록 건수 줄") 화면 읽기용 짧은 글만 — "찾는 중…" 뒤 결과가 읽히게(PR #253 채점 권고 #3)
       count.replaceChildren(h('span', { class: 'sr-only', 'data-empty-status': '' }, emptyTitle(noun, filtered)));
-      list.append(h('li', {}, emptyBox(emptyTitle(noun, filtered), empty)));
+      list.append(h('li', {}, emptyBox(emptyTitle(noun, filtered), filtered || showHidden || !config.emptyNext ? empty : `${empty} ${config.emptyNext}`)));
       return;
     }
     // 글자로 찾은 목록은 다 읽은 줄이라 총 건수를 알고, [더 보기]는 화면에서 PAGE 건씩

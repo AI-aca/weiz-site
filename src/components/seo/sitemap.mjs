@@ -9,6 +9,8 @@
  * - 제외: /admin/ 아래 전부(관리자, noindex), 404 페이지, 글 · 일정 대체 주소 껍데기(…/view/ · /{센터}/notices/event/ — 내용은 ?no= · ?id= 로 브라우저에서 채우므로 빌드 결과는 빈 틀),
  *   RSS 파일(/rss.xml, /{센터}/rss.xml — 페이지가 아니다), 글 목록 찾기 자료(/post-find/*.json — 페이지가 아니다).
  * - 글 페이지(/{센터}/stories/{번호}/ 등)는 빌드 때 발행된 글마다 만들어지므로 그대로 들어간다(docs/12 "글 SEO").
+ * - 글 · 일정이 0건인 목록 쪽(data-list-empty)은 넣지 않는다 — 검색 결과에 "준비 중입니다"만 있는 쪽이 나오지 않게. 글이 1건이라도 생기면 다음 빌드에 다시 들어간다
+ *   (총괄 결정 2026-12-26). 검색을 막는(noindex) 것은 아니다. 배포 전 검사(scripts/check/seo-pages.mjs)도 같은 함수로 본다.
  * - robots.txt 원본은 public/robots.txt. 사이트 주소가 있을 때만 dist/robots.txt 끝에 Sitemap 줄을 붙인다.
  * - canonical 이 다른 주소를 가리키는 쪽(예: 안내 글이 있는 설명회 상세 /events/{id}/ → 그 글 주소)은 넣지 않는다 — 쪽 canonical 과 같은 기준.
  * - 테스트 주소(*.pages.dev, test-site.mjs)로 빌드하면 robots.txt 를 "Disallow: /"(Sitemap 줄 없음)로 바꿔 쓰고
@@ -48,6 +50,15 @@ export function sitemapUrls(pathnames, site, exclude = DEFAULT_EXCLUDE, canonica
  */
 export function canonicalHref(html) {
   return /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1] ?? null;
+}
+
+/**
+ * 빌드된 HTML 이 글 · 일정 0건인 목록 쪽인가(posts/PostList.astro · hub/EventList.astro 가 붙이는 표시).
+ * Astro 는 거짓 값을 data-…="false" 로 적으므로 값이 빈 것만 본다.
+ * @param {string} html
+ */
+export function isEmptyList(html) {
+  return /<(?:div|section)\b[^<>]*\sdata-list-empty(?=[\s>]|="")/.test(html);
 }
 
 /** @param {string} s */
@@ -105,16 +116,20 @@ export default function sitemap(options = {}) {
         const pathnames = pages.map((p) => p.pathname);
         /** @type {Map<string, string | null>} */
         const canonicals = new Map();
+        /** @type {Set<string>} 글 · 일정이 0건인 목록 */
+        const empty = new Set();
         for (const raw of pathnames) {
           const path = raw.replace(/^\/+/, '');
           if (exclude.some((re) => re.test(path))) continue;
           try {
-            canonicals.set(path, canonicalHref(await readFile(new URL(`${path}index.html`, dir), 'utf8')));
+            const html = await readFile(new URL(`${path}index.html`, dir), 'utf8');
+            canonicals.set(path, canonicalHref(html));
+            if (isEmptyList(html)) empty.add(raw);
           } catch {
             canonicals.set(path, null);
           }
         }
-        const urls = sitemapUrls(pathnames, site, exclude, (path) => canonicals.get(path) ?? null);
+        const urls = sitemapUrls(pathnames.filter((p) => !empty.has(p)), site, exclude, (path) => canonicals.get(path) ?? null);
         const sitemapUrl = new URL('/sitemap.xml', site).href;
         await writeFile(new URL('sitemap.xml', dir), sitemapXml(urls), 'utf8');
 
@@ -133,7 +148,7 @@ export default function sitemap(options = {}) {
         } catch {
           logger.warn('dist/robots.txt 가 없어 Sitemap 줄을 붙이지 못했습니다. public/robots.txt 를 확인하세요.');
         }
-        logger.info(`sitemap.xml: ${urls.length}개 주소`);
+        logger.info(`sitemap.xml: ${urls.length}개 주소${empty.size ? ` · 0건인 목록 ${empty.size}쪽은 뺌` : ''}`);
       },
     },
   };

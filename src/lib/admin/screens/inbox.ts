@@ -71,6 +71,7 @@ function preferred(row: Submission): string {
 export const inquiriesConfig: SubmissionConfig = {
   table: 'inquiries',
   noun: '예약',
+  emptyNext: '방문자가 예약하면 이 목록에 나타납니다.',
   select: '*, events(title,event_at)',
   // 글자 찾기(최대 2000건)는 카드 · 찾기 비교에 쓰는 칸만 — 관리자 메모 · 숨긴 사람 · 동의 · 과목 · 방식 · 일정 잇기는 상세를 열 때 한 건만(PR #253 채점 막는 문제 #2).
   // message 는 카드의 관심 분야 꼬리표(parseInterest)에 쓴다
