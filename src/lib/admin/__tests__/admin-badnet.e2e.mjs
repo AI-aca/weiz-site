@@ -412,7 +412,7 @@ each('수정 요청 보내기의 답을 잃음 → 요청 1건, 다시 눌러도
   await errorSays(page, /서버에 연결하지 못했습니다/);
   n.clear();
   await page.locator('[data-action="edit-request"]').click();
-  await page.locator('[data-edit-box="open"]').waitFor();
+  await see(page.locator('[data-edit-box="open"]'));
   assert.equal(tables.post_edit_requests.length, 1);
   assert.equal(log.filter(is('POST', 'post_edit_request_submit')).length, 2);
 });
