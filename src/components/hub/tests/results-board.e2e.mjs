@@ -25,6 +25,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
+import { firstScreenLaid } from '../../../../scripts/lib/stall-safe.mjs';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
 import { FAKE_TABLES } from '../../../../verify/fake-data.mjs';
 import { maskName } from '../../../../verify/fake-results.mjs';
@@ -147,6 +148,7 @@ async function open(pathname, width, data, { reducedMotion = 'no-preference', ga
   if (clock) await page.clock.install({ time: new Date(clock) });
   await page.goto(BASE + pathname);
   await page.waitForLoadState('load');
+  if (javaScriptEnabled) await firstScreenLaid(page);
   return { page, context, errors };
 }
 

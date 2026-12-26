@@ -90,13 +90,14 @@ for (const [url, limit] of Object.entries(LIMITS)) {
     const heads = [];
     page.on('request', (r) => r.method() === 'HEAD' && heads.push(r.url()));
     page.on('response', (r) => {
-      last = Date.now();
       const type = r.headers()['content-type'] ?? '';
       const kind = /font|woff2/.test(type) || /\.woff2$/.test(r.url()) ? 'font' : /html|css|javascript/.test(type) ? 'code' : null;
+      // 조각(코드)이 오는 때만 본다: 첫 화면 뒤로 미룬 칸(FirstPaint.astro)의 작은 그림이 0.8초쯤 와서 재는 때가 늘어나면, 첫 움직임 뒤(2초쯤)의 다시 조회까지 '처음'으로 세었다
+      if (kind === 'code') last = Date.now();
       if (kind && r.url().startsWith(base)) jobs.push(r.body().then((b) => { got[kind].set(r.url(), kind === 'code' ? gzipSync(b).length : b.length); }, () => {}));
     });
     await page.goto(`${base}${url}`, { waitUntil: 'load' });
-    // 굴리지 않은 채 쉬는 때에 받는 조각까지: 1.5초 동안 새로 온 것이 없을 때
+    // 굴리지 않은 채 쉬는 때에 받는 조각까지: 1.5초 동안 새로 온 조각이 없을 때
     while (Date.now() - last < 1500) await page.waitForTimeout(100);
     await Promise.all(jobs);
     // 원본이 지워졌는지 묻기(posts/img-hide.ts)는 load 1초 뒤 — 앞에 끼면 대표 이미지가 늦게 뜬다

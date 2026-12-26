@@ -224,6 +224,10 @@ test('아이폰 가로(노치 59): 글 · 단추 · 사진 크게 보기 단추�
       return out;
     }, EDGE.wide);
     assert.deepEqual(under.slice(0, 6), [], `${path}: 노치 밑 글자 ${under.length}곳`);
+    // 자판으로만 보이는 "본문 바로가기"도 노치 안쪽에(PR 402 채점)
+    await page.keyboard.press('Tab');
+    const skip = await page.evaluate(() => (document.activeElement?.classList.contains('skip-link') ? document.activeElement.getBoundingClientRect().left : null));
+    assert.ok(skip !== null && skip >= EDGE.wide.left, `${path}: 본문 바로가기 왼쪽 ${skip} < 노치 ${EDGE.wide.left}`);
     if (path.includes('251')) {
       await page.locator('a[data-lb]').first().click();
       const close = page.locator('.plb[open] [data-plb="close"]');

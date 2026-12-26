@@ -160,24 +160,23 @@ test('가짜 자료와 견줌: 임시저장 글이 새거나 간담회를 설명
   assert.equal(kind.length, 1, kind.join('\n'));
 });
 
-test('가짜 자료와 견줌: 바깥 장소 · 온라인 일정에 센터 주소 · 좌표가 붙거나 센터 일정에 주소가 없으면 잡는다', async () => {
+test('가짜 자료와 견줌: 바깥 장소 · 온라인 일정에 일정 구조 정보가 있거나 센터 안 일정에 구조 정보 · 센터 주소가 없으면 잡는다', async () => {
   const centers = [{ id: 'songdo', name: '송도센터', address: '가짜시 1', phone: null, hours: null, is_visible: true }];
   const org = { '@type': 'EducationalOrganization', name: 'WEIZMANN 송도센터', address: { streetAddress: '가짜시 1' } };
   const errorsOf = async (location, ld) => {
     const run = (dir) => checkFakeContent(dir, { posts: [], events: [{ id: EV, kind: 'briefing', title: '일정', center_id: 'songdo', location }], centers });
-    const files = { 'index.html': page({ ...HOME, ld: { subOrganization: [org] } }), 'songdo/index.html': page({ ...CENTER, ld: org }), [`events/${EV}/index.html`]: page({ ...EVENT, desc: '송도센터 설명회 · 2099년', ld: { '@type': 'Event', ...ld } }) };
+    const files = { 'index.html': page({ ...HOME, ld: { subOrganization: [org] } }), 'songdo/index.html': page({ ...CENTER, ld: org }), [`events/${EV}/index.html`]: page({ ...EVENT, desc: '송도센터 설명회 · 2099년', ld: ld ? { '@type': 'Event', ...ld } : undefined }) };
     return (await check(files, run)).errors;
   };
   const address = { streetAddress: '가짜시 1' };
   const [off, on] = ['https://schema.org/OfflineEventAttendanceMode', 'https://schema.org/OnlineEventAttendanceMode'];
   assert.deepEqual(await errorsOf('3층 강의실', { eventAttendanceMode: off, location: { name: '3층 강의실', address } }), []);
-  assert.deepEqual(await errorsOf('나루 시민회관', { eventAttendanceMode: off, location: { name: '나루 시민회관' } }), []);
-  assert.deepEqual(await errorsOf('온라인(줌)', { eventAttendanceMode: on, location: { name: '온라인(줌)' } }), []);
+  assert.deepEqual(await errorsOf('나루 시민회관', null), []);
+  assert.deepEqual(await errorsOf('온라인(줌)', null), []);
   for (const [location, ld, want] of [
-    ['나루 시민회관', { eventAttendanceMode: off, location: { name: '나루 시민회관', address } }, '주소 · 좌표가 있습니다'],
-    ['나루 시민회관', { eventAttendanceMode: off, location: { name: '나루 시민회관', geo: { latitude: 1 } } }, '주소 · 좌표가 있습니다'],
-    ['나루 시민회관', { eventAttendanceMode: off, location: { name: '송도센터' } }, '장소가 자료'],
-    ['온라인(줌)', { eventAttendanceMode: off, location: { name: '온라인(줌)' } }, '여는 방법'],
+    ['나루 시민회관', { eventAttendanceMode: off, location: { name: '나루 시민회관' } }, '일정 구조 정보가 있습니다'],
+    ['온라인(줌)', { eventAttendanceMode: on, location: { name: '온라인(줌)' } }, '일정 구조 정보가 있습니다'],
+    ['3층 강의실', null, '일정 구조 정보가 없습니다'],
     ['3층 강의실', { eventAttendanceMode: off, location: { name: '3층 강의실' } }, '센터 주소와 다릅니다'],
   ]) {
     const errors = await errorsOf(location, ld);

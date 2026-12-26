@@ -28,8 +28,8 @@ Object.assign(process.env, { FAKE_HIDDEN_CENTERS: HIDDEN, FAKE_CENTER_CONTENT: H
 /**
  * 가짜 자료와 견줌: 공개하지 않은 글 · 일정이 없고, 일정 설명은 그 종류(설명회 · 간담회 · 행사)를 말한다.
  * 공개한 글은 쪽이 있고, 공유 그림이 대표 사진(저장소의 WebP · PNG 는 그 JPG 판, 없으면 센터 판 · 통합 판)이며, 설명에 본문 기호(:::)가 없다.
- * 구조 정보의 센터 이름 · 주소 · 전화(첫 번호)는 DB 값과 같고(통합 · 센터 첫 화면), 감춘 센터는 없다. 센터 일정에는 일정 구조 정보가 있다 —
- * 센터 안이면 센터 주소, 바깥 장소(회관) · 온라인이면 주소 · 좌표 없이 적은 장소 글자만(PR 404 채점).
+ * 구조 정보의 센터 이름 · 주소 · 전화(첫 번호)는 DB 값과 같고(통합 · 센터 첫 화면), 감춘 센터는 없다. 센터 안 일정에는 센터 주소가 든 일정 구조 정보가 있고,
+ * 바깥 장소(회관) · 온라인 일정에는 일정 구조 정보가 없다(PR 404 채점).
  */
 export async function checkFakeContent(distDir, { posts, events, centers = [] }) {
   const errors = [];
@@ -38,12 +38,9 @@ export async function checkFakeContent(distDir, { posts, events, centers = [] })
     const host = centers.find((c) => c.id === e.center_id && c.is_visible && c.address);
     if (!host) return null;
     const ld = readHead(html).ld.flatMap((t) => [JSON.parse(t)].flat()).find((n) => n['@type'] === 'Event');
+    if (/온라인|회관/.test(e.location ?? '')) return ld ? `센터가 아닌 곳(${e.location})에서 여는데 일정 구조 정보가 있습니다` : null;
     if (!ld) return '일정 구조 정보가 없습니다';
-    const online = /온라인/.test(e.location ?? '');
-    if (!online && !/회관/.test(e.location ?? '')) return ld.location?.address?.streetAddress === host.address ? null : '구조 정보의 주소가 센터 주소와 다릅니다';
-    if (ld.location?.address || ld.location?.geo) return `센터가 아닌 곳(${e.location})에서 여는데 구조 정보에 주소 · 좌표가 있습니다`;
-    if (ld.location?.name !== e.location) return `구조 정보의 장소가 자료(${e.location})와 다릅니다`;
-    return /Online/.test(ld.eventAttendanceMode ?? '') === online ? null : `구조 정보의 여는 방법이 장소(${e.location})와 다릅니다`;
+    return ld.location?.address?.streetAddress === host.address ? null : '구조 정보의 주소가 센터 주소와 다릅니다';
   };
   const files = (await readdir(distDir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile() && /\.(html|xml|json|txt)$/.test(e.name)).map((e) => path.join(e.parentPath, e.name));
   const secret = [...posts.filter((p) => p.status !== 'published'), ...events.filter((e) => e.is_visible === false)].map((x) => x.title);

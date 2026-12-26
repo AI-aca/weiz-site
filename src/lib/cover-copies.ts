@@ -17,8 +17,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import path from 'node:path';
 import { CELL_SIZES, type BundleCell } from './post-body.ts';
 
-/** 만드는 폭(px). 카드 칸 318~387px × 기기 배율 1~2, 글 화면 대표 이미지 360~960px 를 덮는다 */
-export const COVER_WIDTHS = [320, 400, 480, 640, 800, 960, 1280] as const;
+/** 만드는 폭(px). 카드 칸 318~387px × 기기 배율 1~2, 글 화면 대표 이미지 360~960px 를 덮는다. 720: 360 화면 2배에서 묶음 첫 칸(360px)에 꼭 맞는 판 */
+export const COVER_WIDTHS = [320, 400, 480, 640, 720, 800, 960, 1280] as const;
 /** dist 안 폴더(주소 /_covers/) */
 export const COVER_DIR = '_covers';
 const QUALITY = 80;
@@ -256,6 +256,16 @@ export async function bodySrcset(html: string, o: CoverCopyOptions, budgetMs = B
     const sizes = cell && Object.hasOwn(CELL_SIZES, cell) ? CELL_SIZES[cell as BundleCell] : BODY_IMG_SIZES;
     return `${link}<img src="${src}" srcset="${set}" sizes="${sizes}"${rest.replace(/ (?:srcset|sizes)="[^"]*"/g, '')}>`;
   });
+}
+
+/**
+ * 본문 첫 사진을 바로 · 먼저 받게 한다(대표 이미지가 없는 정적 글). 이 사진이 첫 화면의 가장 큰 그림(LCP)인데 lazy 라 배치가 끝난 뒤에야 받기 시작했다.
+ * 앞에 글이 길면(text 글자 넘게) 첫 화면 밖이라 그대로 둔다. 나머지 사진은 첫 사진 뒤에 받는다(PostArticle.astro data-photo-hold).
+ */
+export function firstPhotoFirst(html: string, text = 200): string {
+  const at = html.search(/<img\b/);
+  if (at < 0 || html.slice(0, at).replace(/<[^>]*>/g, '').length > text) return html;
+  return html.slice(0, at) + html.slice(at).replace(/^(<img\b[^>]*) loading="lazy"/, '$1 fetchpriority="high"');
 }
 
 /** 빌드에서 쓰는 곳(node_modules/.cache/weiz-covers) — scripts/build/cover-copies.mjs 와 같은 곳 */
