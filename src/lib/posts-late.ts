@@ -5,4 +5,5 @@
  */
 export { fetchBareEvents, fetchPostEvents, fetchPostPage } from './posts-data';
 export { postHref } from './posts';
+export { whenPassed } from './off-screen';
 export { bareEventPost, mergeBareEvents } from './event-cards';

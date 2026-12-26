@@ -2,7 +2,8 @@
 /**
  * 통합 공지 한 줄(#notices, 디자인 A): 페이지 맨 위 어두운 띠에 통합 공지 최신 1개(상단 고정 먼저) + 전체 보기.
  * 빌드 때 읽은 글을 먼저 그리고, 첫 화면 뒤 최신을 다시 조회한다. 글이 0건이면 띠를 감춘다.
- * 첫 화면 위쪽이라 조회 뒤 띠가 새로 생기면 아래가 밀린다 — 빌드 때 상태로 먼저 그려 대부분 그대로 둔다.
+ * 첫 화면 위쪽이라 조회 뒤 띠가 새로 생기거나 없어지면 아래가 밀린다 — 빌드 때 상태로 먼저 그리고, 그 상태가 바뀌었으면(0건 → 첫 공지, 마지막 공지를 내림)
+ * 방문자가 띠 자리를 지나 내려간 뒤에 보던 자리를 그대로 두고 바꾼다(src/lib/off-screen.ts). 내린 공지의 글자는 바로 감춘다(띠 자리만 남음).
  * 공지 링크는 다른 글 목록처럼 바로 보기 창(PostModal, data-post-modal)으로 연다. [전체]는 목록 주소라 창으로 열지 않고 그대로 이동한다.
  * 링크에 data-slot="link" 를 쓰지 않는다 — 창의 이전 · 다음(modal.ts listStep)이 입시정보 카드와 공지를 한 줄로 섞지 않게(공지는 글 화면의 이전 · 다음).
  */
@@ -45,15 +46,17 @@ const builtSet = new Set(built);
       void lazySupabase();
       const late = await import('../../lib/posts-late').catch(() => null);
       if (!late) return;
-      const { fetchPostPage, postHref } = late;
+      const { fetchPostPage, postHref, whenPassed } = late;
       const loaded = await fetchPostPage({ type: 'notice', centerId: null }, 0, 1);
       if (!loaded.ok) return; // 조회를 못 하면 빌드 때 그린 대로 둔다.
       const post = loaded.data.rows[0];
-      root.hidden = !post;
-      if (!post) return;
-      root.querySelector<HTMLAnchorElement>('[data-nbar-link]')?.setAttribute('href', postHref(post, built));
-      const title = root.querySelector<HTMLElement>('[data-slot="title"]');
-      if (title) title.textContent = post.title;
+      if (post) {
+        root.querySelector<HTMLAnchorElement>('[data-nbar-link]')?.setAttribute('href', postHref(post, built));
+        const title = root.querySelector<HTMLElement>('[data-slot="title"]');
+        if (title) title.textContent = post.title;
+      } else (root.firstElementChild as HTMLElement).style.visibility = 'hidden';
+      const next = document.getElementById('brand');
+      if (next && root.hidden === !!post) whenPassed(next, () => (root.hidden = !post));
     });
   }
 </script>

@@ -810,6 +810,111 @@ test('통합 메인 첫 화면(360): 뜨는 동안 [진단 테스트 예약] · 
   assert.equal(r.faded, 0, `흐린 프레임 ${r.faded} / ${r.frames}`);
 });
 
+test('첫 페인트 앞의 배치(휴대폰 처음 열기): 숨은 장면 · 첫 화면 밖 칸은 첫 페인트 뒤에 배치하고 스스로 풀린다 · 풀 때 밀림 없음 · #주소 · 새로 고침 · 768 이상은 미루지 않음(docs/09)', async () => {
+  // 첫 프레임의 배치 직후 · 페인트 직전(ResizeObserver)에 무엇이 배치됐는지 적는다
+  const watch = () => {
+    window.__cls = 0;
+    new PerformanceObserver((l) => l.getEntries().forEach((e) => !e.hadRecentInput && (window.__cls += e.value))).observe({ type: 'layout-shift', buffered: true });
+    const laid = (sel) => [...document.querySelectorAll(sel)].map((e) => e.checkVisibility({ contentVisibilityAuto: true }) && e.getBoundingClientRect().height > 0);
+    const mo = new MutationObserver(() => {
+      if (!document.querySelector('.site-footer')) return;
+      mo.disconnect();
+      new ResizeObserver((_, ro) => {
+        ro.disconnect();
+        window.__first = { slides: laid('[data-hc-slide][inert] > *'), below: laid('#results h2, #centers h2, #stories h2'), hero: laid('[data-hc-slide]:not([inert]) h1'), far: getComputedStyle(document.querySelector('#reserve')).contentVisibility };
+      }).observe(document.body);
+    });
+    mo.observe(document, { childList: true, subtree: true });
+  };
+  const visit = async (pathname, width, reload = false) => {
+    const context = await browser.newContext({ viewport: { width, height: 740 }, isMobile: width < 768, hasTouch: width < 768, locale: 'ko-KR' });
+    await context.route('**/rest/v1/**', (route) => route.abort());
+    // 느린 통신처럼 스타일시트가 문서보다 늦게 오게 한다 — 빠른 서버에서는 문서가 다 오기 전에 첫 프레임이 그려져 잴 것이 없다(GitHub 1번)
+    await context.route('**/_astro/c/*.css', async (route) => {
+      await new Promise((r) => setTimeout(r, 500));
+      await route.continue();
+    });
+    const page = await context.newPage();
+    await page.addInitScript(watch);
+    await page.goto(BASE + pathname);
+    if (reload) await page.reload();
+    await page.waitForFunction(() => window.__first && performance.getEntriesByName('first-contentful-paint').length);
+    const first = await page.evaluate(() => window.__first);
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-first-paint'), null, { timeout: 2000 });
+    await page.waitForTimeout(300);
+    const after = await page.evaluate(() => ({ cls: window.__cls, slide: document.querySelector('[data-hc-slide][inert] > *').getBoundingClientRect().height }));
+    await context.close();
+    return { first, after };
+  };
+  for (const pathname of ['/', '/songdo/']) {
+    const { first, after } = await visit(pathname, 360);
+    assert.deepEqual(first.hero, [true], pathname + ' 첫 장면은 첫 프레임에 배치');
+    assert.ok(first.slides.length > 0 && first.slides.every((v) => !v), pathname + ' 숨은 장면은 첫 페인트 앞에 배치하지 않음: ' + first.slides);
+    assert.ok(first.below.length > 0 && first.below.every((v) => !v), pathname + ' 첫 화면 밖 칸은 첫 페인트 앞에 배치하지 않음: ' + first.below);
+    assert.equal(first.far, 'auto', pathname + ' 먼 칸(예약)은 미루지 않음 — 미루면 크롬이 화면이 그대로여도 밀림 0.99 를 적는 회차가 있다(FirstPaint.astro)');
+    assert.ok(after.slide > 0, pathname + ' 풀린 뒤 숨은 장면이 배치됨');
+    assert.ok(after.cls < 0.001, pathname + ' 풀 때 밀림 ' + after.cls);
+  }
+  for (const [label, args] of [['#주소', ['/#centers', 360]], ['새로 고침', ['/', 360, true]], ['768', ['/', 768]]]) {
+    const { first } = await visit(...args);
+    assert.ok(first.slides.some(Boolean), label + ': 미루지 않음');
+  }
+});
+
+test('통합 공지 띠: 만든 뒤 첫 공지가 생기거나 마지막 공지를 내려도 보던 화면이 밀리지 않는다 — 띠 자리를 지나 내려간 뒤에 바꾸고, 올라가면 바뀐 띠가 있다(360 · 크롬 · 사파리)', async () => {
+  // CI 의 이 묶음은 크롬만 설치한다 — 사파리 엔진은 깔려 있을 때만. 크롬에서도 브라우저의 자리 맞춤을 끄고 같은 코드로 맞춘다(off-screen.ts)
+  const safari = await webkit.launch().catch(() => null);
+  try {
+    for (const engine of [browser, safari].filter(Boolean))
+      for (const born of [true, false]) {
+        const label = engine.browserType().name() + (born ? ' 첫 공지' : ' 마지막 공지 내림');
+        const context = await engine.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, locale: 'ko-KR' });
+        // 공지 0건으로 만든 판: 띠가 감춰진 HTML
+        if (born)
+          await context.route(BASE + '/', async (route) => {
+            const html = await (await fetch(BASE + '/')).text();
+            const out = html.replace(/(<section id="notices"[^>]*?)>/, '$1 hidden>');
+            assert.notEqual(out, html, '공지 띠를 감추지 못함');
+            return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: out });
+          });
+        const data = born ? DATA : { ...DATA, posts: DATA.posts.filter((p) => p.type !== 'notice') };
+        await context.route('**/rest/v1/**', (route) => {
+          const req = route.request();
+          const r = answer(req.url(), data, { method: req.method(), accept: req.headers().accept ?? '', prefer: req.headers().prefer ?? '' });
+          return route.fulfill({ status: r.status, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', ...r.headers }, body: r.json === undefined ? '' : JSON.stringify(r.json) });
+        });
+        const page = await context.newPage();
+        const read = page.waitForResponse((r) => r.url().includes('/rest/v1/posts?') && r.url().includes('eq.notice') && r.request().method() === 'GET');
+        await page.goto(BASE + '/');
+        const top = (sel) => page.evaluate((s) => Math.round(document.querySelector(s).getBoundingClientRect().top), sel);
+        const start = await top('#brand');
+        await read;
+        await page.waitForTimeout(500);
+        assert.equal(await top('#brand'), start, label + ': 첫 화면이 밀림');
+        if (!born) assert.equal(await page.locator('#notices [data-slot="title"]').isVisible(), false, label + ': 내린 공지 글자는 바로 감춤');
+        // 지나 내려간 뒤: 바뀌고, 보던 칸은 제자리
+        // 띠만 보게, 어림 높이로 둔 칸(그리기 미룸)은 먼저 제 높이로 그려 둔다
+        await page.evaluate(() => document.querySelectorAll('#main > section, .site-footer').forEach((e) => (e.style.contentVisibility = 'visible')));
+        await page.waitForTimeout(200);
+        const [seen, kept] = await page.evaluate(() => {
+          scrollTo({ top: 900, behavior: 'instant' });
+          return [Math.round(document.querySelector('#centers').getBoundingClientRect().top), document.querySelector('#notices').hidden];
+        });
+        assert.equal(kept, born, label + ': 지나 내려가기 전에는 띠 자리 그대로');
+        await page.waitForFunction((b) => document.querySelector('#notices').hidden !== b, born, { timeout: 5000 });
+        await page.waitForTimeout(200);
+        assert.ok(Math.abs((await top('#centers')) - seen) <= 1, label + ': 보던 칸이 밀림 ' + seen + ' → ' + (await top('#centers')));
+        await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+        await page.waitForTimeout(200);
+        assert.equal(await page.locator('#notices').isVisible(), born, label);
+        if (born) assert.equal((await page.locator('#notices [data-slot="title"]').textContent()).trim(), '[가짜] 통합 공지', label);
+        await context.close();
+      }
+  } finally {
+    await safari?.close();
+  }
+});
+
 test('맨 위 넘김 화면(통합 메인): 움직임 줄이기 — 저절로 넘기지 않고 단추로만 · 스크립트 꺼짐 — 첫 장면만 · 높이 같음 · 끝난 설명회 장면은 뺌', async () => {
   for (const width of [360, 768]) {
     const r = await open('/', width, { clock: true, ctx: { reducedMotion: 'reduce' } });
