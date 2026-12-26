@@ -28,7 +28,7 @@ import {
 } from '../results.ts';
 import { plainServerText } from './dom.ts';
 import { NETWORK_LOST, cell, hashOf, isLostReply } from './landed.ts';
-import { newUuid } from '../uuid.ts';
+import { newUuid } from './uuid.ts';
 
 /** 관리자 칸(9B authenticated 16칸 = 방문자 14칸 + 넣은 센터 · 고친 시각) */
 export const ENTRY_ADMIN_COLUMNS = `${ENTRY_PUBLIC_COLUMNS}, center_id, updated_at`;
