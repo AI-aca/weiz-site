@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
-import { STALL_WAIT_MS, idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
+import { STALL_WAIT_MS, firstScreenLaid, idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { FAKE_FILES, FAKE_TABLES, LATE_POSTS } from '../../../../verify/fake-data.mjs';
@@ -836,10 +836,14 @@ test('창을 닫은 뒤 도착한 목록 조회(G1 재현) · 창이 열린 동�
           await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
         }),
     });
+    // 휴대폰 폭에서는 이 칸을 첫 화면 뒤에 펼친다(FirstPaint.astro). 펼치기 전의 카드는 스크립트로 준 초점을 받지 못해 엔터가 허공에 간다 — 다 펼친 뒤에 준다.
+    // 방문자의 자판은 첫 키에 모두 펼쳐져 이 일이 없다(아래 "칸이 펼쳐지기 전에" 시험)
+    await firstScreenLaid(page);
     await page.locator('#stories').scrollIntoViewIfNeeded();
     const card = page.locator('#stories [data-list] a[href="/songdo/stories/101/"]');
     await card.evaluate((a) => a.setAttribute('data-was-opener', ''));
     await card.focus();
+    assert.equal((await focused(page)).marked, true, `${width}: 카드에 초점이 가지 않음 ${JSON.stringify(await focused(page))}`);
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.activeElement?.id === 'pmodal-title');
     await page.keyboard.press('Escape');
@@ -864,6 +868,25 @@ test('창을 닫은 뒤 도착한 목록 조회(G1 재현) · 창이 열린 동�
     assert.deepEqual(errors, []);
     await context.close();
   }
+});
+
+test('첫 화면 뒤로 미룬 칸이 펼쳐지기 전에 자판만으로: Tab 으로 센터 이야기 카드까지 가서 Enter → 창 제목에 초점 — 센터 메인 360', async () => {
+  const { page, errors, context } = await open('/songdo/', 360, {
+    // 스스로 펼치는 길(쉴 때 하나씩)이 끝내 오지 않는 느린 기기 — 첫 키가 펼쳐야 한다
+    beforeGoto: (ctx) => ctx.addInitScript(() => void (window.requestIdleCallback = () => 0)),
+  });
+  const card = page.locator('#stories [data-list] a[href="/songdo/stories/101/"]');
+  assert.equal(await page.locator('#stories').evaluate((el) => getComputedStyle(el).contentVisibility), 'hidden', '시험 전제: 칸이 아직 펼쳐지지 않음');
+  let there = false;
+  for (let i = 0; i < 60 && !there; i += 1) {
+    await page.keyboard.press('Tab');
+    there = await card.evaluate((a) => a === document.activeElement);
+  }
+  assert.equal(there, true, 'Tab 으로 카드에 닿지 못함');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.activeElement?.id === 'pmodal-title');
+  assert.deepEqual(errors, []);
+  await context.close();
 });
 
 test('창 위 사진 크게 보기를 닫으면 안쪽부터: 크게 보기 → 누른 사진(창 안) → 창 → 누른 카드 (Esc · 뒤로 가기)', async () => {
