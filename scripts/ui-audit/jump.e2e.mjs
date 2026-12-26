@@ -149,6 +149,7 @@ async function fresh(page, route, start) {
  * (나) 두 겹을 따로(채점 #158 C1 — 둘이 서로를 가려 한 겹만 망가뜨리면 위 시험이 못 잡았다) · 굴림 멈춤 · 새로 고침 · 센터 바꾸기 목록. 360.
  *  1) 그리기만: 따라가기 조각(section-jump-follow)을 막고 누름 — 누를 때 미룬 칸 그리기(section-jump.ts)만으로 자리가 맞아야
  *     브라우저가 주소만 바꾸고 자리를 옮기지 않아도 맞아야(PR 400 의 GitHub 검사에서 가끔 틀어진 까닭)
+ *     도착한 바로 뒤 위 칸이 저절로 커져도(브라우저가 떠나온 자리의 칸을 스스로 그림 — PR 411 의 GitHub 검사에서 1,648px) 맞아야, 그 사이 굴렸으면 끌려가지 않아야
  *  2) 따라가기만: 스크롤 고정(overflow-anchor)을 끄고 도착 뒤 위쪽 구역에 400px 칸을 넣음 — 목표 구역이 제자리로 돌아와야
  *  3) 굴림 멈춤: 도착 뒤 프로그램으로 굴리고(입력 이벤트 없음 — 스크롤바 끌기와 같음) 400px 칸을 넣음 — 끌려가지 않아야(scrollY 그대로)
  *  4) 새로 고침: #구역으로 간 뒤 · 해시 없이 중간까지 내린 뒤 새로 고침 — 보던 구역이 같은 자리(±2px)
@@ -192,6 +193,36 @@ async function layers() {
   await page.waitForFunction(() => location.hash === '#reserve', null, { timeout: 15000 });
   await waitStill(page, 'reserve');
   judge(`/songdo/ ${W} 그리기만 · 자리를 옮기지 않는 브라우저`, await page.evaluate(measure, 'reserve'), 'reserve');
+  // 도착한 다음 그림에서 위 칸이 400px 커진다(스크롤 고정이 메워 주지 않을 때). 두 번째는 그 사이 방문자가 300px 올려 본 때
+  for (const rolled of [0, 300]) {
+    await fresh(page, '/songdo/', 2000);
+    await noAnchor();
+    await page.evaluate((up) => {
+      const into = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (...a) {
+        into.apply(this, a);
+        Element.prototype.scrollIntoView = into;
+        requestAnimationFrame(() => {
+          const d = document.createElement('div');
+          d.style.height = '400px';
+          // 칸 안에 넣으면 아직 그리지 않은 칸이라 커지지 않는다
+          document.querySelector('#roadmap').before(d);
+          scrollBy({ top: -up, behavior: 'instant' });
+          window.jumpTestTop = Math.round(this.getBoundingClientRect().top);
+        });
+      };
+    }, rolled);
+    await page.locator('.center-header__cta').click();
+    await page.waitForFunction(() => window.jumpTestTop !== undefined, null, { timeout: 15000 });
+    await waitStill(page, 'reserve');
+    const at = `/songdo/ ${W} 그리기만 · 도착한 바로 뒤 위 칸이 400px 커짐`;
+    if (!rolled) judge(at, await page.evaluate(measure, 'reserve'), 'reserve');
+    else {
+      const m = await page.evaluate(() => ({ was: window.jumpTestTop, now: Math.round(document.getElementById('reserve').getBoundingClientRect().top) }));
+      values.push({ at: `${at} · 그 사이 굴림`, ...m });
+      expect(Math.abs(m.now - m.was) <= 2, `${at} · 그 사이 300px 올려 봤는데 끌려감(구역 위 끝 ${m.was} → ${m.now})`);
+    }
+  }
   await context.unroute('**/section-jump-follow*');
   // 2) 따라가기만 · 3) 굴림 멈춤
   for (const [route, start, sel, id, above] of [
