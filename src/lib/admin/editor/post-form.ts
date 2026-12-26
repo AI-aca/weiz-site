@@ -33,6 +33,40 @@ export function setBusy(scope: ParentNode, busy: boolean): void {
   for (const b of scope.querySelectorAll<HTMLButtonElement>('[data-action]')) b.disabled = busy;
 }
 
+/** 저장하는 동안 자동 보관 줄에 보이는 말 */
+export const SAVING_TEXT = '서버에 저장하는 중입니다. 끝날 때까지 칸을 잠급니다.';
+/**
+ * 저장하는 동안 쓰는 칸을 잠근다(inert) · 푼다. 느린 통신에서 저장이 도는 사이 고친 글자가 저장이 끝나며 앞 값으로 덮여 사라지던 것(나쁜 통신 걷기 2026-12-26).
+ * 단추 줄 · 자동 보관 줄 · 오류 상자는 잠그지 않는다(읽어 주기 · 상태 알림).
+ */
+export function holdFields(scope: HTMLElement, on: boolean): void {
+  const line = scope.querySelector<HTMLElement>('[data-autosave]');
+  if (!on) {
+    for (const el of scope.querySelectorAll<HTMLElement>('[data-held]')) {
+      el.inert = false;
+      delete el.dataset.held;
+    }
+    if (line?.textContent === SAVING_TEXT) line.textContent = line.dataset.before ?? '';
+    return;
+  }
+  const KEEP = '[data-post-actions], [data-autosave], [data-post-error]';
+  const lock = (box: Element): void => {
+    for (const el of box.children) {
+      if (!(el instanceof HTMLElement) || el.matches(KEEP) || el.inert) continue;
+      if (el.querySelector(KEEP)) lock(el);
+      else {
+        el.inert = true;
+        el.dataset.held = '';
+      }
+    }
+  };
+  lock(scope);
+  if (line && line.textContent !== SAVING_TEXT) {
+    line.dataset.before = line.textContent ?? '';
+    line.textContent = SAVING_TEXT;
+  }
+}
+
 /**
  * 오류 문구를 버튼 줄 위 상자에 보이고, 걸린 칸이 있으면 그 칸 바로 아래에도 같은 글(aria-invalid · aria-describedby — 고치면 사라짐) 후 초점.
  * 아래 고정 버튼 줄에 가리지 않게 칸과 칸 아래 글을(칸이 없으면 상자를) 화면 안으로(../field-error.ts, 총괄 결정 2026-12-15).

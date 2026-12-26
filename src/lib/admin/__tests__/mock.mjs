@@ -205,9 +205,11 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  * dates: 예약함 찾기 · 기간(Item 166)과 대시보드 이번 달 요약을 시험할 때 켠다. 읽기(GET)에 걸린 날짜 조건(created_at · preferred_date · event_at 의
  *        gte. · lte. · lt. · gt.), kind · status · center_id 의 eq., or=(…)(and( ) · eq · gte · lte · lt · in · is.null)으로 줄을 거른다(./mock.mjs rowsWhere).
  *        읽기 쪽(offset · limit)도 자른다. 기본은 끔 — 지금 시험들(대시보드 이번 주 설명회 등)은 이 조건을 거르지 않는 응답을 기대한다.
+ * lost({ method, table, body }): 참이면 서버는 그대로 처리(저장)하고 답만 끊는다(응답 잃음 — 브라우저에는 연결 오류). 'before' 면 처리하지 않고 끊는다(요청이 닿지 않음).
+ *        주면 새 줄의 번호는 겹치지 않게 매기고 만든 시각은 지금 시계로 적는다(admin-badnet.e2e.mjs). 화면이 먼저 끊은 요청에 답하다 난 오류는 넘긴다.
  * requestedBy: posts_guard 처럼 → pending 으로 바뀔 때 requested_by 를 로그인한 관리자 id 로 적는다(db-rules.mjs — 기본은 적지 않음).
  */
-export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false, inquiryDelete = null, inquiryHidden = true, eventTarget = true, oauth = null, oauthError = null, dates = false } = {}) {
+export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false, inquiryDelete = null, inquiryHidden = true, eventTarget = true, oauth = null, oauthError = null, dates = false, lost = null } = {}) {
   await serveDist(page.context());
   const log = [];
   // 대상 학년 · 재원생 대상 칸(묶음 ET): 'lost' 는 처음엔 있다가 짝 함수가 두 칸을 버린 뒤부터 없는 DB 처럼(저장 뒤 경고 시험)
@@ -217,6 +219,16 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
   log.releaseProbe = () => heldProbe?.();
   log.probes = 0;
   let tick = 0;
+  /** 응답 잃음(lost): 이 요청의 답을 끊음으로 바꾼다. 처리 전에 끊으면 참 */
+  const cut = (route, what) => {
+    if (!lost) return false;
+    const how = lost(what);
+    if (!how) return false;
+    route.fulfill = () => route.abort('connectionreset').catch(() => {});
+    if (how !== 'before') return false;
+    void route.fulfill();
+    return true;
+  };
   const files = new Map();
   log.files = files;
   log.oauth = [];
@@ -264,6 +276,7 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     const method = req.method();
     const body = req.postData() ? JSON.parse(req.postData()) : null;
     log.push({ method, table, search: decodeURIComponent(url.search), body });
+    if (cut(route, { method, table, body, search: decodeURIComponent(url.search) })) return;
 
     // 공개 글 수정 요청(묶음 ER): tables.post_edit_requests 가 없으면 적용 전 DB(표 · 함수 404), 있으면 db-rules.mjs editRequestRest
     if (table === 'post_edit_requests' || table.startsWith('post_edit_request_')) {
@@ -319,7 +332,7 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     if (method === 'POST' && url.pathname.includes('/rpc/')) {
       // missingRpc: 배포 전 DB 처럼 함수가 없을 때(PostgREST 404 PGRST202 — 화면은 함수 없음 문구)
       if (missingRpc.includes(table)) return route.fulfill({ status: 404, json: { code: 'PGRST202', message: `Could not find the function public.${table} in the schema cache`, details: null, hint: null } });
-      const r = rpcCall({ fn: table, args: rpcArgs ?? {}, admin, tables, now: `2026-12-06T0${Math.min(9, ++tick)}:30:00Z` });
+      const r = rpcCall({ fn: table, args: rpcArgs ?? {}, admin, tables, now: lost ? new Date(Date.now() + ++tick).toISOString() : `2026-12-06T0${Math.min(9, ++tick)}:30:00Z` });
       if (r.error) return route.fulfill({ status: r.error.code === '42501' ? (admin ? 403 : 401) : r.error.code === 'PGRST202' ? 404 : 400, json: { code: r.error.code, message: r.error.message, details: null, hint: null } });
       return route.fulfill({ json: r.data ?? null });
     }
@@ -360,7 +373,7 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
           if (have !== want) return none();
         }
       }
-      const now = `2026-12-06T0${Math.min(9, ++tick)}:00:00Z`;
+      const now = lost ? new Date(Date.now() + ++tick).toISOString() : `2026-12-06T0${Math.min(9, ++tick)}:00:00Z`;
       // ② DB 규칙(./db-rules.mjs: 트리거 · 제약 · RLS)
       let judged = null;
       if (GUARDED.has(table) && (method === 'POST' || base)) {
@@ -413,7 +426,8 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
         return url.searchParams.has('select') ? reply(base ? [{ id: base.id }] : []) : route.fulfill({ status: 204, body: '' });
       }
       if (judged?.row) {
-        const saved = { id: Number(id ?? 501) || id, created_at: '2026-11-30T00:00:00Z', ...judged.row };
+        const fresh = lost && !base ? { id: Math.max(500, ...list.map((r) => Number(r.id) || 0)) + 1, created_at: now, ...(table === 'posts' ? { author_id: admin?.id ?? null } : {}) } : { id: Number(id ?? 501) || id, created_at: '2026-11-30T00:00:00Z' };
+        const saved = { ...fresh, ...judged.row };
         if (base) {
           for (const k of Object.keys(base)) delete base[k];
           Object.assign(base, saved);
@@ -520,10 +534,13 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
       return file ? route.fulfill({ status: 200, contentType: file.type, body: file.bytes }) : route.fulfill({ status: 404, body: '' });
     }
     log.push({ method: req.method(), table: 'storage', search: pathname, body: null });
+    if (cut(route, { method: req.method(), table: 'storage', body: null, search: pathname })) return;
     const custom = storage ? await storage(req, url) : null;
     if (custom) return route.fulfill(custom);
     if (req.method() === 'DELETE') return route.fulfill({ json: [] });
     const key = /\/object\/media\/(.+)$/.exec(pathname)?.[1];
+    // 같은 자리에 이미 있으면 거절한다(upsert false — 실제 보관함처럼)
+    if (lost && key && req.method() === 'POST' && files.has(key)) return route.fulfill({ status: 400, json: { statusCode: '409', error: 'Duplicate', message: 'The resource already exists' } });
     if (key && req.method() === 'POST') files.set(key, { path: key, ...filePart(req) });
     return route.fulfill({ json: { Key: pathname.split('/object/')[1] ?? '' } });
   });

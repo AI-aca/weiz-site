@@ -18,6 +18,7 @@
  */
 import type { PostFile, PostImage, PostType } from '../../posts';
 import type { TemplateCode } from '../../post-template';
+import { clearSent } from '../landed.ts';
 import { HONOR_CATEGORY, honorKeepBody } from '../publish-check.ts';
 
 export interface DraftFields {
@@ -214,7 +215,9 @@ export function loadDraft(key: string): Draft | null {
   }
 }
 
+/** 보관본을 지운다. 새 글을 보냈다는 표시(../landed.ts)도 함께 — 버리고 새로 쓴 글이 앞서 보낸 글에 붙지 않게 */
 export function clearDraft(key: string): void {
+  clearSent(key);
   try {
     window.localStorage.removeItem(key);
   } catch {

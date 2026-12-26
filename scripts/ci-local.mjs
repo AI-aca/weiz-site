@@ -158,10 +158,12 @@ async function planSteps(ports) {
     { name: 'mask-e2e', label: '사진 가리기 시험', cmd: node('src/lib/admin/__tests__/mask.e2e.mjs'), env: { MASK_PORT: String(ports.MASK_PORT) }, browser: true },
     { name: 'mask-detect-e2e', label: '얼굴 자동 찾기 시험', cmd: node('src/lib/admin/__tests__/mask-detect.e2e.mjs'), env: { MASK_PORT: String(ports.MASK_DETECT_PORT) }, browser: true },
   ];
+  // 나쁜 통신에서의 관리자(걷기 2026-12-26) — 웹킷 필요(처음 한 번: npx playwright install webkit). admin-mock 뒤에 차례로 돌므로 같은 포트를 쓴다
+  const adminBadnet = { name: 'admin-badnet', label: '나쁜 통신에서의 관리자 시험', cmd: node('--test', '--test-concurrency=1', 'src/lib/admin/__tests__/admin-badnet.e2e.mjs'), env: { ...mockEnv, ADMIN_BADNET_PORT: String(ports.ADMIN_MOCK_PORT) }, needs: 'build-fake', browser: true };
   const restore = { name: 'restore-build', label: '일반 빌드로 되돌림', cmd: node(bin.astro, 'build'), always: true };
   if (ADMIN_E2E && !E2E) {
     // 관리자 전용: 정적 검사 · 방문자 브라우저 시험 없이 관리자 시험 4단계만(admin-e2e-audit 설계)
-    steps.push(buildFake, adminMock, adminSame, editor, ...makeFrom, ...mask, restore);
+    steps.push(buildFake, adminMock, adminSame, adminBadnet, editor, ...makeFrom, ...mask, restore);
     return steps;
   }
   if (!FAST) steps.push({ name: 'build', label: '빌드', cmd: node(bin.astro, 'build') });

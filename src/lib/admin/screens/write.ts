@@ -113,8 +113,9 @@ import { DIRECT_STORY_CARDS, DIRECT_STORY_CATEGORY, MISC_CARD, directStoryHref, 
 import { KEEP_NOTE, clearDraft, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, photosLeftNote, resumeKindNote, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
-import { autoStore, cleanupMedia, dropNotes, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
+import { autoStore, cleanupMedia, dropNotes, field, holdFields, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
+import { dropFresh } from '../editor/orphans';
 import { createPhotoUndo } from '../editor/photo-undo';
 import { photoManager, type PhotoItem, type Photos } from '../editor/photos';
 import { aiCoverPanel } from '../editor/ai-cover';
@@ -213,7 +214,7 @@ import { maskRosterName } from '../editor/roster-input';
 import { blocks, centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, consentNeededText, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, pastEventHits, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, SITE_TEXT, UNPUBLISH_CONFIRM, editedTime, photoReview, photoSeenNeeded, photoUnseen, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
-import { updatePostIfSame } from '../save';
+import { insertPost, updatePostIfSame } from '../save';
 import {
   EDIT_TEXT,
   eventChanges,
@@ -223,18 +224,19 @@ import {
   keptEventRows,
   loadEditRequest,
   mediaAfterSubmit,
-  mediaAfterWithdraw,
+  mediaAfterGone,
   mediaOf,
   postChanges,
   submitEditRequest,
   withRequest,
+  WITHDRAW_TEXT,
   withdrawEditRequest,
   type EditLoad,
   type EditRequest,
   type DiffRow,
 } from '../edit-request';
 import { KEPT_TAGS, keptDiff } from '../editor/diff-view';
-import { PAIR_TEXT, createPair, deletePair, eventPayload, isLostRequest, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, probeEventTargetCols, setPairStatus, updatePair, hasSeatsBundle } from '../event-pair';
+import { PAIR_TEXT, createPair, deletePair, eventPayload, isLostRequest, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, probeEventTargetCols, samePair, setPairStatus, updatePair, hasSeatsBundle } from '../event-pair';
 import {
   EMPTY_EVENT_FORM,
   EVENT_KINDS,
@@ -1571,8 +1573,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         dirty = true;
       } else {
         clearDraft(keyNow());
-        const inRow = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
-        for (const url of d.fresh) if (!inRow.has(url)) await removeMedia(ctx.supabase, url);
+        await dropFresh(ctx.supabase, ctx.admin, d.fresh);
       }
       go(step);
     };
@@ -1659,8 +1660,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
               window.clearTimeout(timer);
               dirty = false;
               clearDraft(keyNow());
-              const inRow = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
-              for (const url of fresh) if (!inRow.has(url)) await removeMedia(ctx.supabase, url);
+              await dropFresh(ctx.supabase, ctx.admin, fresh);
               location.reload();
             },
           },
@@ -1692,6 +1692,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     busyIn(root, busy);
     // 물음을 기다리는 동안 막아 둔 [다음](syncHold)은 바쁨이 끝나도 그대로
     if (busy) return;
+    holdFields(root, false);
     syncHold();
     root.querySelector('[data-ai-nowait]')?.remove();
     for (const r of root.querySelectorAll<HTMLElement>('[data-ai-direct-row]')) r.hidden = false;
@@ -5571,6 +5572,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     const ev = eventChanges(eventRow, evAll);
     if (!Object.keys(pv).length && !Object.keys(ev).length) return fail(EDIT_TEXT.noChange);
+    holdFields(root, true);
     const res = await submitEditRequest(ctx.supabase, row, pv, Object.keys(ev).length ? ev : null, ereq);
     if (res.error) {
       storeNow();
@@ -5612,10 +5614,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (!row || !ereq) return;
     if (!window.confirm(EDIT_TEXT.withdrawConfirm)) return;
     setBusy(true);
-    const err = await withdrawEditRequest(ctx.supabase, ereq);
-    if (err) return fail(errorText(err));
-    const live = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
-    for (const url of [...mediaAfterWithdraw(original, mediaOf(withRequest(row, ereq))), ...[...fresh].filter((u) => !live.has(u))]) await removeMedia(ctx.supabase, url);
+    const end = await withdrawEditRequest(ctx.supabase, ereq, row, eventRow);
+    if (end.error) return fail(errorText(end.error));
+    for (const url of mediaAfterGone(original, mediaOf(withRequest(row, ereq)), fresh, end.post && mediaOf(end.post))) await removeMedia(ctx.supabase, url);
+    // 그 사이 반영됐거나 바뀌었으면 새로 읽은 공개 글 · 일정으로 연다
+    if (end.post) {
+      row = end.post as Row;
+      original = mediaOf(row);
+    }
+    if (end.event) eventRow = end.event;
     fresh.clear();
     window.clearTimeout(timer);
     clearDraft(keyNow());
@@ -5626,7 +5633,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     resumed = null;
     afterRequest = false;
     setBusy(false);
-    toast(EDIT_TEXT.withdrawn);
+    toast(WITHDRAW_TEXT[end.how]);
     go('info');
   }
 
@@ -5796,6 +5803,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       fail(soon);
       return null;
     }
+    // 저장이 도는 동안 칸을 잠근다 — 푸는 곳은 setBusy(false)(실패) · draw(새로 그림)
+    holdFields(root, true);
     if (isEv()) return saveEvent(action);
     const type = typeOf();
     syncCategory();
@@ -5823,7 +5832,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ...(month ? { newsletter_month: `${month}-01` } : {}),
     };
     // 틀은 새 글에서만 보낸다(고칠 때 template 칸을 보내지 않아 트리거 posts_template_lock 과 어긋나지 않는다).
-    const result = row ? await updatePostIfSame(ctx.supabase, row, payload) : await ctx.supabase.from('posts').insert({ ...payload, template: dbTemplate(state.template) }).select('*').single();
+    const result = row ? await updatePostIfSame(ctx.supabase, row, payload) : await insertPost(ctx.supabase, { uid: ctx.admin.id, key: keyNow() }, { ...payload, template: dbTemplate(state.template) });
     if (result.error) {
       storeNow();
       // 같은 센터 · 같은 달 소식지(유일 색인): 그 사이 다른 곳에서 만들었다. DB 오류 문구 대신 그 글을 여는 안내를 보인다.
@@ -5904,7 +5913,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     };
     if (!row) {
       const ev = eventPayload(checked.values, state.center_id);
-      const created = await createPair(ctx.supabase, ev, post, next);
+      const created = await createPair(ctx.supabase, ev, post, next, { uid: ctx.admin.id, key: keyNow() });
       if (created.error || created.id === null) {
         storeNow();
         fail(`${pairErrorText(created.error, common)} 쓰던 내용은 이 기기에 남아 있습니다.`);
@@ -5919,6 +5928,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         return null;
       }
       eventRow = again.event;
+      // 답을 잃은 앞 요청이 만들어 둔 짝인데 그 뒤 칸을 고쳤으면: 새로 만들지 않고 그 짝을 고친다
+      if (created.found && !samePair(again, ev, post, next)) {
+        clearDraft(writeKey(ctx.admin.id));
+        row = again.post;
+        history.replaceState(null, '', `/admin/write/?id=${row.id}${fromQuery()}`);
+        return saveEvent(action);
+      }
       const missingCols = !hasEventTargetCols(again.event);
       if (missingCols) eventCols = 'no';
       eventTargetLostWarning =
@@ -5945,11 +5961,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       fail('저장했지만 다시 읽지 못했습니다. 목록에서 다시 여세요.');
       return null;
     }
+    const filled = eventRow?.is_closed === false && again.event.is_closed === true && again.event.closed_reason === 'full';
     eventRow = again.event;
     const missingCols = !hasEventTargetCols(again.event);
     if (missingCols) eventCols = 'no';
     eventTargetLostWarning =
-      missingCols && (checked.values.target_grades.length > 0 || checked.values.enrolled_only) ? EVENT_TARGET_LOST_MSG : '';
+      [missingCols && (checked.values.target_grades.length > 0 || checked.values.enrolled_only) ? EVENT_TARGET_LOST_MSG : '', filled ? PAIR_TEXT.filled : ''].filter(Boolean).join(' ');
     return afterSave(again.post);
   }
 

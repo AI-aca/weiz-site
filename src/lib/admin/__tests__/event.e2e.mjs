@@ -686,7 +686,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await prepare?.(t, page);
     const before = JSON.stringify(t);
     await page.locator('[data-post-actions] [data-action="draft"]').click();
-    const msg = await page.locator('[data-post-error]:not([hidden])').textContent({ timeout: 10_000 });
+    const msg = await page.locator('[data-post-error]:not([hidden])').textContent({ timeout: 20_000 });
     const kept = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('weiz.admin.draft') && k.endsWith(':notice:801')));
     return { page, t, log, before, msg, kept };
   }
@@ -720,20 +720,25 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
-  await scenario('설명회 저장된 짝 고치기: 응답을 잃은 요청(서버는 저장) 뒤 다시 누르면 "다른 곳"이라 하지 않고 앞 요청이 저장됐을 수 있다고 알림', async () => {
+  await scenario('설명회 저장된 짝 고치기: 응답도 확인도 잃은 요청(서버는 저장) 뒤 남이 더 고쳤으면, 다시 눌러도 덮어쓰지 않고 앞 요청이 저장됐을 수 있다고 알림(남이 고치지 않았으면 이어 저장 — admin-badnet)', async () => {
     let calls = 0;
-    const r = await failedUpdate((t, page) =>
-      page.route('**/rest/v1/rpc/event_notice_update', async (route) => {
+    let cut = true;
+    const r = await failedUpdate(async (t, page) => {
+      // 저장됐는지 다시 읽는 것도 닿지 않는다
+      await page.route('**/rest/v1/{posts,events}?*', (route) => (cut && calls ? route.abort('failed') : route.fallback()));
+      await page.route('**/rest/v1/rpc/event_notice_update', async (route) => {
         calls += 1;
         if (calls > 1) return route.fallback(); // 두 번째부터는 가짜 DB(mock.mjs) 그대로 — 두 줄 updated_at 이 바뀌어 P0001
         // 첫 요청: 서버(가짜 DB 규칙)는 저장하고 응답만 끊긴다
         const done = rpcCall({ fn: 'event_notice_update', args: JSON.parse(route.request().postData() ?? '{}'), admin: MANAGER, tables: t, now: '2026-12-06T08:30:00Z' });
         assert.equal(done.error ?? null, null, '첫 요청이 가짜 DB 에서 저장되지 않았습니다');
         return route.abort('failed');
-      }),
-    );
+      });
+    });
     assert.equal(r.msg, '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요. 쓰던 내용은 이 기기에 남아 있습니다.');
     assert.equal(r.t.events[0].location, '가짜 시험 바뀐 장소 5층', '첫 요청이 서버에 저장된 상태여야 합니다');
+    cut = false;
+    Object.assign(r.t.events[0], { capacity: 77, updated_at: '2026-12-06T09:00:00Z' });
     const saved = JSON.stringify(r.t);
     await r.page.locator('[data-post-actions] [data-action="draft"]').click();
     await r.page.waitForFunction(() => /앞 저장 요청/.test(document.querySelector('[data-post-error]:not([hidden])')?.textContent ?? ''), null, { timeout: 10_000 });

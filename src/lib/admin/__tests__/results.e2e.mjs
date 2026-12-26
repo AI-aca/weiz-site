@@ -119,7 +119,8 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       await checkScreen(page, `한 줄 넣기(운영실) ${width}`, width);
       await d.getByRole('button', { name: '숨긴 채 저장' }).click();
       await page.getByText('숨긴 채 저장했습니다.').waitFor();
-      const body = posts(log).pop().body;
+      // 줄 번호는 화면이 정해 보낸다(답을 잃고 다시 눌러도 같은 줄이 두 번 생기지 않게 — 나쁜 통신 걷기 1226)
+      const body = posts(log).pop().body.map(({ id, ...x }) => (assert.match(id, /^[0-9a-f-]{36}$/), x));
       assert.deepEqual(body, [{
         center_id: 'songdo', center_ids: ['songdo'], category: 'science_hs', institution: '[가짜] 다온과학고', detail: null, school_year: 2027, year_before: false,
         student_name: '가짜새학생', origin_school: '[가짜]다온중', origin_grade: 2, is_priority: false, is_early: true, memo: null, sort_key: null, import_batch: null, is_visible: false,
