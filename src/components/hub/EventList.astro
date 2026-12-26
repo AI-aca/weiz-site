@@ -72,6 +72,7 @@ const filterCenters = variant === 'page' ? centers : [];
 <section
   id="events"
   class:list={['container', 'events', `events--${variant}`]}
+  data-list-empty={variant === 'page' && initial?.length === 0 ? '' : undefined}
   aria-labelledby="events-title"
   data-event-list
   data-variant={variant}
@@ -502,6 +503,11 @@ const filterCenters = variant === 'page' ? centers : [];
   .events--page {
     padding-top: 0;
     padding-bottom: var(--section-y);
+  }
+
+  /* 빌드 때 0건: 일정이 늦게 와도 아래 끝이 첫 화면 안에서 밀리지 않게(posts/PostList.astro 와 같음) */
+  .events--page[data-list-empty] {
+    min-height: calc(100svh - 200px);
   }
 
   .events--page .events__title {

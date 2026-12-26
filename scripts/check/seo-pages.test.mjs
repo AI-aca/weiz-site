@@ -97,6 +97,19 @@ for (const [name, files, want, count = 1] of BROKEN) {
   });
 }
 
+test('글이 0건인 목록은 sitemap 에 없어야 통과하고, 글이 생기면 있어야 통과한다', async () => {
+  const LIST = { title: '센터 이야기 | 송도센터 | WEIZMANN', desc: '송도센터의 소식입니다.', url: '/songdo/stories/', image: '/og/songdo.jpg' };
+  const zero = page({ ...LIST, body: '<div class="container plist" data-list-empty data-post-list>준비 중입니다</div>' });
+  const one = page({ ...LIST, body: '<div class="container plist" data-post-list>data-list-empty</div>' });
+  const locs = ['/', '/songdo/', '/songdo/notices/1/', `/events/${EV}/`].map((u) => `<loc>${ORIGIN}${u}</loc>`).join('');
+  const withList = `${locs}<loc>${ORIGIN}/songdo/stories/</loc>`;
+  const run = async (html, map) => (await check({ 'songdo/stories/index.html': html, 'sitemap.xml': map })).errors;
+  assert.deepEqual(await run(zero, locs), [], '0건인 목록이 sitemap 에 없다고 배포를 막음');
+  assert.match((await run(zero, withList)).join(), /검색에 넣을 쪽이 아닌/);
+  assert.deepEqual(await run(one, withList), []);
+  assert.match((await run(one, locs)).join(), /빠진 쪽이 있습니다/);
+});
+
 test('글 쪽의 대표 이미지는 다른 주소(Storage)여도 된다', async () => {
   assert.deepEqual(await check({ 'songdo/notices/1/index.html': page({ ...POST, image: 'https://files.example/media/a.webp' }) }), { errors: [], warnings: [] });
 });

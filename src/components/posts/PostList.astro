@@ -54,6 +54,7 @@ const findId = `plist-find-${scope.type}`;
 
 <div
   class="container plist"
+  data-list-empty={initial.length === 0 ? '' : undefined}
   data-post-list
   data-scope={JSON.stringify(scope)}
   data-built={JSON.stringify(built)}
@@ -404,6 +405,11 @@ const findId = `plist-find-${scope.type}`;
 <style>
   .plist {
     padding-bottom: var(--section-y);
+  }
+
+  /* 빌드 때 0건인 목록: 첫 글을 올리고 다시 빌드되기 전에 목록이 늦게 차도 아래 끝이 첫 화면 안에서 밀리지 않게, 아래 끝을 첫 화면 바로 밑에 둔다(200px = 머리 · 제목 자리) */
+  .plist[data-list-empty] {
+    min-height: calc(100svh - 200px);
   }
 
   /*
