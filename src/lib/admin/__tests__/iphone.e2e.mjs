@@ -63,6 +63,37 @@ export async function iphoneScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  for (const width of [390, 1024])
+    await scenario(`아이폰 ⑨ ${width}px 공개 글 수정: 맨 위에 둔 채 글자를 쳐도 단추 줄이 키보드 위에 보이고, 굴리면 제자리 · 키보드를 내리면 원래대로`, async () => {
+      const page = await scene('notice-edit-open', width, fakeKeyboard);
+      const at = () => page.evaluate(() => {
+        const b = document.querySelector('[data-post-actions]');
+        const r = b.getBoundingClientRect();
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), width: Math.round(r.width), pos: getComputedStyle(b).position };
+      });
+      const before = await at();
+      const keys = width === 1024 ? 398 : KEYS;
+      const title = page.getByLabel(/제목(?! 얹지)/);
+      await title.focus();
+      await page.evaluate((px) => window.__kb(px), keys);
+      await twoFrames(page);
+      await page.evaluate(() => scrollTo(0, 0));
+      await twoFrames(page);
+      const limit = page.viewportSize().height - keys;
+      const up = await at();
+      assert.ok(up.bottom <= limit + 1 && up.top > 0, `단추 줄 ${up.top}~${up.bottom} 이 키보드(${limit} 부터)에 가림`);
+      assert.deepEqual([up.left, up.width], [before.left, before.width], '줄의 자리 · 폭이 달라짐');
+      if (process.env.FIX_SHOTS) await page.screenshot({ path: `${process.env.FIX_SHOTS}/keyboard-${width}.png`, clip: { x: 0, y: 0, width, height: limit } });
+      await page.evaluate(() => scrollTo(0, 900));
+      await twoFrames(page);
+      const down = await at();
+      assert.equal(down.pos, 'sticky');
+      assert.ok(Math.abs(down.bottom - limit) <= 1, `굴린 뒤 단추 줄 아래 끝 ${down.bottom}(키보드 ${limit})`);
+      await page.evaluate(() => { window.__kb(0); scrollTo(0, 0); });
+      await twoFrames(page);
+      assert.deepEqual(await at(), before, '키보드를 내린 뒤 원래대로');
+    });
+
   await scenario('아이폰 ① 390px 자료로 만들기: 키보드가 올라온 채 메모 칸의 첫 줄이 단추 줄 위에 보인다', async () => {
     const page = await scene('make-from', 390, fakeKeyboard);
     const memo = page.locator('[data-mf-memo]');
