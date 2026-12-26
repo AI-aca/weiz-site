@@ -277,8 +277,12 @@ test('전송 실패: 안내 + 다시 누를 수 있음', async () => {
   await page.goto(`${BASE}/reserve/?center=songdo`);
   await page.clock.fastForward(4_000);
   await fillValid(page);
-  await page.locator('[data-booking-form] [data-submit]').click();
+  // 자판으로 보낸다: 잠긴 단추가 초점을 잃어 문서로 떨어졌다 — 실패 뒤에도 단추에 남는다(PR 402 채점)
+  await page.locator('[data-booking-form] [data-submit]').focus();
+  await page.keyboard.press('Enter');
   await page.locator('[data-submit-error]').waitFor({ state: 'visible' });
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-submit')), true, '전송 실패 뒤 초점이 [예약하기]에 남음');
   assert.match((await page.locator('[data-submit-error]').textContent()) ?? '', /잠시 후 다시 시도해 주세요/);
   assert.equal(await page.locator('[data-booking-form] [data-submit]').isEnabled(), true);
   assert.equal(await page.locator('[data-booking-form] [data-submit]').textContent(), '예약하기');

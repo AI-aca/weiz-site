@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, firefox, webkit } from 'playwright';
 import sharp from 'sharp';
 import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
-import { STALL_WAIT_MS, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
+import { STALL_WAIT_MS, firstScreenLaid, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { settleMotion } from '../../../../scripts/lib/settled.mjs';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
@@ -532,7 +532,7 @@ test('올린 대표 이미지: 빌드 때 만든 작은 판(/_covers/) srcset ·
   const original = `${FAKE_URL}${STORAGE_COVER_PATH}`;
   const checked = new Set();
   const checkFiles = async (copies) => {
-    assert.deepEqual(copies.map((c) => c.w), [320, 400, 480, 640, 800, 900], JSON.stringify(copies));
+    assert.deepEqual(copies.map((c) => c.w), [320, 400, 480, 640, 720, 800, 900], JSON.stringify(copies));
     assert.equal(copies.at(-1).href, original, 'srcset 끝은 원본 주소 · 원본 폭');
     for (const c of copies.slice(0, -1)) {
       assert.match(c.href, /^\/_covers\/[0-9a-f]{16}-\d+\.webp$/);
@@ -1695,7 +1695,7 @@ test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색
 
 /** 세 그리기 길 비교용: 본문 · 사진 칸 · 글 끝 칸 마크업(빌드의 블록 사이 줄바꿈과 빌드만 만드는 그림의 작은 판 srcset · sizes 는 뺀다) · 기본 예약 한 줄 숨김 · 분류 */
 async function factsSlots(root) {
-  const html = async (f) => (await root.locator(`[data-f="${f}"]`).innerHTML()).replace(BETWEEN_BLOCKS, '><').replace(/ (?:srcset|sizes)="[^"]*"/g, '');
+  const html = async (f) => (await root.locator(`[data-f="${f}"]`).innerHTML()).replace(BETWEEN_BLOCKS, '><').replace(/ (?:srcset|sizes)="[^"]*"/g, '').replace(' fetchpriority="high"', ' loading="lazy"');
   return {
     body: await html('body'),
     gallery: await html('gallery'),
@@ -2611,6 +2611,50 @@ async function bundleMetrics(page) {
   });
 }
 
+test('사진 많은 글(252)의 첫 사진 먼저: 휴대폰은 첫 사진이 온 뒤에 나머지를 받는다 · 자리와 크기는 그대로 · 굴리면 바로 · 넓은 화면은 미루지 않음(PR 392 채점)', async () => {
+  const seen = () => {
+    window.__cls = 0;
+    new PerformanceObserver((l) => l.getEntries().forEach((e) => !e.hadRecentInput && (window.__cls += e.value))).observe({ type: 'layout-shift', buffered: true });
+  };
+  const photos = (page) => page.evaluate(() => [...document.querySelectorAll('.post-body img')].map((i) => ({ high: i.getAttribute('fetchpriority') === 'high', lazy: i.loading === 'lazy', w: i.offsetWidth, h: i.offsetHeight, y: i.offsetTop })));
+  for (const [width, act] of [[360, 'wait'], [360, 'roll'], [1280, 'wide']]) {
+    const context = await browser.newContext({ viewport: { width, height: 740 }, isMobile: width < 768, hasTouch: width < 768, deviceScaleFactor: 2, locale: 'ko-KR' });
+    // 첫 사진을 붙들어 둔다. 나머지 사진은 곧바로 준다
+    let release;
+    const gate = new Promise((r) => (release = r));
+    let first = null;
+    const asked = new Set(); // 받기 시작한 사진(파일마다)
+    const pic = path.join(ROOT, 'public', 'og', 'default.jpg');
+    await context.route(/\/_covers\/|\/fake\//, async (route) => {
+      first ??= new URL(route.request().url()).pathname;
+      asked.add(new URL(route.request().url()).pathname);
+      if (new URL(route.request().url()).pathname === first) await gate;
+      await route.fulfill({ path: pic, contentType: 'image/jpeg' }).catch(() => {});
+    });
+    await context.route('**/rest/v1/**', (route) => route.abort());
+    await context.addInitScript(seen);
+    const page = await context.newPage();
+    await page.goto(BASE + BUNDLE_PATH[252], { waitUntil: 'commit' });
+    await page.waitForFunction(() => document.querySelector('.site-footer, .center-footer, footer') && performance.getEntriesByName('first-contentful-paint').length);
+    await page.waitForTimeout(700);
+    const before = await photos(page);
+    assert.deepEqual([before[0].high, before[0].lazy, before.filter((p) => p.high).length], [true, false, 1], `${width}: 첫 사진만 바로 · 먼저`);
+    if (act === 'wide') assert.ok(asked.size > 1, '넓은 화면은 미루지 않음');
+    else {
+      assert.equal(asked.size, 1, `첫 사진이 오기 전에 다른 사진을 받음: ${[...asked]}`);
+      if (act === 'roll') await page.mouse.wheel(0, 300);
+      else release();
+      for (let i = 0; i < 40 && asked.size < 4; i += 1) await page.waitForTimeout(50);
+      assert.ok(asked.size >= 4, `나머지를 받기 시작하지 않음: ${asked.size}`);
+      const after = await photos(page);
+      assert.deepEqual(after.map((p) => [p.w, p.h, p.y]), before.map((p) => [p.w, p.h, p.y]), '사진 자리 · 크기가 바뀜');
+      assert.ok((await page.evaluate(() => window.__cls)) < 0.001, '밀림');
+    }
+    release();
+    await context.close();
+  }
+});
+
 test('사진 묶음: 가짜 글 251 · 252 — 360 · 1280 줄 배치 · 칸 비율 · 간격 4px · 넘침 0 · 가로 스크롤 0 · 격자는 작은 판 · 세로 그림은 다 보이게 · 캡처', async () => {
   const WANT = { 251: [['body', 2], ['body', 4]], 252: [['body', 3], ['body', 6], ['gallery', 3]] };
   for (const width of [360, 1280]) {
@@ -2689,8 +2733,8 @@ test('사진 묶음 1~12장: 대체 주소(브라우저 그리기)에서도 장�
   // 대체 주소(브라우저 그리기) = 정적 글(빌드 그리기): 같은 자료의 252
   const late252 = { ...src, id: 1253, title: '[가짜] 빌드 뒤 252', published_at: '2026-11-29T04:00:00.000Z' };
   const s = await open(BUNDLE_PATH[252], 360);
-  // 그림의 작은 판(srcset · sizes)은 빌드만 만들므로 견주지 않는다
-  const part = async (root, f) => (await root.locator(`[data-f="${f}"]`).innerHTML()).replace(BETWEEN_BLOCKS, '><').replace(/ (?:srcset|sizes)="[^"]*"/g, '');
+  // 그림의 작은 판(srcset · sizes)과 첫 사진 먼저 받기(firstPhotoFirst)는 빌드만 하므로 견주지 않는다
+  const part = async (root, f) => (await root.locator(`[data-f="${f}"]`).innerHTML()).replace(BETWEEN_BLOCKS, '><').replace(/ (?:srcset|sizes)="[^"]*"/g, '').replace(' fetchpriority="high"', ' loading="lazy"');
   const html = async (root) => ({ body: await part(root, 'body'), gallery: await part(root, 'gallery') });
   const want = await html(s.page);
   assert.match(want.body, /<div class="post-bundle" role="group" aria-label="사진 6장 묶음">/);
@@ -3175,6 +3219,7 @@ test('지운 대표 이미지의 목록 카드: 작은 판도 원본도 없으�
       await Promise.all([['/songdo/stories/', '[가짜] 2학기 기말 수학 내신분석', 'blank'], ['/songdo/', '[가짜] 2학기 기말 수학 내신분석', 'blank'], ['/admission/', '[가짜] 영재학교 입시정보', 'fallback']].map(async ([pathname, title, want]) => {
         const label = `${width} ${name} ${pathname}`;
         const { page, errors, context } = await open(pathname, width, { missing: [...MISSING_101, STORAGE_COVER_PATH], noCovers: true, delay: 1200, ...opts });
+        await firstScreenLaid(page);
         const card = cardOf(page, title);
         await card.evaluate((li) => { li.dataset.first = ''; });
         await card.evaluate((li) => li.scrollIntoView({ block: 'center', behavior: 'instant' }));

@@ -17,7 +17,7 @@
 
 - 센터 페이지: `EducationalOrganization`(또는 `LocalBusiness`) — name, address(PostalAddress), telephone, url, geo(lat/lng), openingHours, parentOrganization(통합 사이트)
 - 통합 메인: `Organization` + `subOrganization` 5개
-- 설명회 상세: `Event` (startDate, endDate, location). 장소 칸이 비었거나 그 센터 안을 말할 때만 센터 주소 · 좌표를 붙이고, 온라인이면 온라인 행사로, 바깥 장소면 적은 이름만 낸다(`src/lib/event-place.ts` — 모르는 말이 남으면 주소를 뺀다). 안내 글이 있는 센터 일정은 대표 주소가 글 쪽이라 글 쪽에도 넣는다. 통합 일정은 주소를 정할 수 없어 넣지 않는다
+- 설명회 상세: `Event` (startDate, endDate, location). 장소 칸이 비었거나 그 센터 안을 말하는 일정만 센터 주소 · 좌표로 낸다. 바깥 장소 · 온라인 · 어디인지 모르는 일정은 넣지 않는다(`src/lib/event-place.ts` — 구글은 실제 장소의 주소를 요구하는데 자료에 없다. 화면의 일정 상자에는 적은 장소가 그대로 보인다). 안내 글이 있는 센터 일정은 대표 주소가 글 쪽이라 글 쪽에도 넣는다. 통합 일정은 주소를 정할 수 없어 넣지 않는다
 - 글 페이지: `BlogPosting` (headline, datePublished, dateModified, image = 대표 이미지, author·publisher = 센터 `EducationalOrganization` 또는 통합 `Organization`, url·mainEntityOfPage = 정적 글 주소)
 
 ## 기술 설정

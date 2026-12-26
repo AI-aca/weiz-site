@@ -163,3 +163,6 @@ export async function idle(page, ready) {
   if (typeof ready === 'function') await page.waitForFunction(ready);
   else if (typeof ready === 'string') await page.locator(ready).first().waitFor({ state: 'attached' });
 }
+
+/** 메인 두 가지가 첫 화면 뒤로 미룬 칸(components/common/FirstPaint.astro)이 모두 배치될 때까지. 미루지 않는 쪽 · 폭은 바로 지나간다. */
+export const firstScreenLaid = (page) => page.waitForFunction(() => !document.documentElement.hasAttribute('data-first-paint'), null, { timeout: STALL_WAIT_MS });

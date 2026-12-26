@@ -3,8 +3,11 @@
  * 첫 페인트 전에는 첫 화면만 배치한다(통합 메인 · 센터 메인, 페이지의 slot="head" 에 넣는다. docs/09 "첫 페인트 앞의 배치").
  * 무엇이 있었나: 느린 휴대폰에서 첫 페인트 앞의 시간은 받기보다 글자 배치가 컸다(CPU 4배 흉내 1.0 ~ 1.3초). 그 반이 보이지 않는 것이었다 —
  *   넘김 화면의 숨은 장면(2번째부터)과, 화면 가까이라 브라우저가 첫 페인트 앞에 그리는 다음 칸들(합격 실적 · 센터 선택).
- * 무엇을: 휴대폰 폭(300 ~ 767px)에서 처음 열 때만 그 둘의 배치를 첫 페인트 바로 뒤로 미룬다. 문서를 다 읽은 뒤의 첫 프레임이 그려지면
+ * 무엇을: 휴대폰 폭(300 ~ 767px)에서 처음 열 때만 그 둘의 배치를 첫 페인트 뒤로 미룬다. 문서를 다 읽은 뒤의 첫 프레임이 그려지면
  *   스스로 푼다(스타일시트가 늦으면 문서를 읽는 중에 첫 프레임이 돌아, 그때 풀면 다음 프레임이 모두 배치한다) — 다른 스크립트에 기대지 않아 조각을 못 받아도 풀린다.
+ * - 한꺼번에 풀지 않고 0.7초 뒤부터 브라우저가 쉴 때 하나씩(다음 칸 먼저, 그다음 숨은 장면) 풀고, 누르면 0.4초 쉰다: 바로 한꺼번에 풀면 첫 화면이 뜬 직후의 누름이
+ *   그 배치(느린 휴대폰 0.6초쯤)를 기다렸다(PR 408 채점 권고 1). 굴리면 두 칸을 바로, 링크를 누르거나 키를 누르면 모두 바로 푼다 — 구역 이동과 Tab 은
+ *   배치가 끝나 있어야 제자리로 간다. 화면이 길어 다음 칸이 첫 화면에 걸치면(높이 806px 부터) 그 칸은 기다리지 않는다 — 빈 자리가 보이지 않게.
  * - 넘김 화면 높이는 이 폭에서 늘 첫 장면이 정한다(통합 · 다섯 센터 320 ~ 767px 실측)라 풀 때 밀리지 않는다. 300px 아래(200% 확대)와 768 이상은
  *   다른 장면이 더 길 수 있어 미루지 않는다.
  * - 칸은 첫 화면 바로 다음 둘(통합: 합격 실적 · 센터 선택, 센터: 합격 실적 · 센터 이야기)만 미룬다. 그 아래는 content-visibility: auto 만으로 첫 페인트 앞에 배치되지 않는다(휴대폰 화면 높이 740 ~ 932).
@@ -16,15 +19,35 @@
 
 <script is:inline>
   if (!location.hash && (performance.getEntriesByType('navigation')[0] || {}).type === 'navigate' && matchMedia('(min-width: 300px)').matches && !matchMedia('(min-width: 768px)').matches) {
-    document.documentElement.setAttribute('data-first-paint', '');
-    const frame = () => requestAnimationFrame(() => (document.readyState === 'loading' ? frame() : setTimeout(() => document.documentElement.removeAttribute('data-first-paint'))));
+    const root = document.documentElement;
+    root.setAttribute('data-first-paint', '');
+    const all = () => root.removeAttribute('data-first-paint');
+    const held = (what) => document.querySelectorAll(`#main ${what}:not([data-laid])`);
+    const NEXT = ':is(#results, #centers, #stories)';
+    const idle = window.requestIdleCallback ? (fn) => requestIdleCallback(fn, { timeout: 1000 }) : (fn) => setTimeout(fn, 50);
+    const lay = (when) => held(NEXT).forEach((el) => when(el) && el.setAttribute('data-laid', ''));
+    let until = 0;
+    const step = () => {
+      if (!root.hasAttribute('data-first-paint')) return;
+      const wait = until - performance.now();
+      if (wait > 0) return setTimeout(step, wait);
+      const el = held(NEXT)[0] ?? held('[data-hc-slide][inert]')[0];
+      if (!el) return all();
+      el.setAttribute('data-laid', '');
+      requestAnimationFrame(() => idle(step));
+    };
+    const frame = () => requestAnimationFrame(() => (document.readyState === 'loading' ? frame() : (lay((el) => el.getBoundingClientRect().top < innerHeight), setTimeout(idle, 700, step))));
     frame();
+    addEventListener('pointerdown', () => (until = performance.now() + 400), true);
+    addEventListener('scroll', () => lay(() => true), { passive: true, once: true });
+    addEventListener('click', (e) => e.target.closest('a') && all(), true);
+    addEventListener('keydown', all, { once: true });
   }
 </script>
 
 <style is:global>
   /* #main 은 페이지의 content-visibility: auto 규칙(#main > section:not(#…))보다 앞서기 위해 필요하다 */
-  html[data-first-paint] #main :is(#results, #centers, #stories, [data-hc-slide][inert]) {
+  html[data-first-paint] #main :is(#results, #centers, #stories, [data-hc-slide][inert]):not([data-laid]) {
     content-visibility: hidden;
   }
 </style>

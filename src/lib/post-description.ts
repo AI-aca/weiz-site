@@ -6,7 +6,10 @@ import { rosterOf, splitTableRow, tableSpans } from './body-table.ts';
 import type { Post } from './posts.ts';
 
 /** 사람 이름을 적는 칸의 머리 글자("반 이름" · "학교 이름"은 아님) */
-const NAME_HEAD = /^[\s*]*(?:(?:학생|원생|아이)(?:\s*(?:이름|성명))?|이름|성명)(?=[\s*(]|$)/;
+const NAME_HEAD = /^[\s*]*(?:(?:학생|원생|아이)(?:\s*(?:이\s*름|성\s*명|명))?|이\s*름|성\s*명|(?:(?:성적\s*)?(?:수상|합격|우수|참가)(?:자|생|\s*학생)|장학생)(?:\s*(?:이\s*름|성\s*명|명단?))?(?!\s+[^\s(（]))(?=[\s*(（]|$)/;
+/** 가운데나 뒤를 가린 이름("김*하" · "김O하" · "남궁○민" · "김**"). 머리 글자가 무엇이든 그 줄은 학생 줄이다 */
+const MASKED_NAME = /(?<![가-힣])[가-힣]{1,2}(?:[○◯●◎〇*＊×ＯOoXＸ]{1,3}[가-힣]{1,2}|[○◯●◎〇*＊×ＯOXＸ]{2,3})(?![가-힣A-Za-z○◯●◎〇*＊])/;
+const masked = (row: string): boolean => splitTableRow(row).some((c) => MASKED_NAME.test(c.replace(/\\/g, '').replace(/\*\*([^*]+)\*\*/g, '$1')));
 
 /** 본문(제한된 마크다운)을 평범한 글자 한 줄로: 기호·이미지 줄을 빼고 링크는 글자만 남긴다. */
 export function plainText(body: string): string {
@@ -20,8 +23,10 @@ export function plainText(body: string): string {
   for (const sp of tableSpans(lines)) {
     const roster = rosterOf(lines, sp);
     if (roster) title.set(sp.head - 1, roster.title);
-    const people = roster || splitTableRow(lines[sp.head]).some((c) => NAME_HEAD.test(c));
-    for (let i = sp.head; i <= sp.end + (roster ? 1 : 0); i += 1) kind.set(i, people || i === sp.head + 1 ? 'sep' : 'row');
+    const hidden = lines.slice(sp.head + 2, sp.end + 1).map(masked);
+    // 이름 칸이 있거나 자료 줄이 모두 학생 줄이면 표째, 아니면 가린 이름이 든 줄만 뺀다(PR 404 재채점)
+    const people = roster || splitTableRow(lines[sp.head]).some((c) => NAME_HEAD.test(c)) || (hidden.length > 0 && !hidden.includes(false));
+    for (let i = sp.head; i <= sp.end + (roster ? 1 : 0); i += 1) kind.set(i, people || i === sp.head + 1 || hidden[i - sp.head - 2] ? 'sep' : 'row');
   }
   return lines
     .flatMap((line, i) => (kind.get(i) === 'sep' ? [] : kind.get(i) === 'row' ? [splitTableRow(line).join(' ')] : [title.get(i) ?? line]))
