@@ -82,6 +82,7 @@ import {
   withRequest,
   WITHDRAW_TEXT,
   withdrawEditRequest,
+  TABLE as EDIT_TABLE,
   type EditLoad,
   type EditRequest,
 } from '../edit-request';
@@ -374,12 +375,41 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (ticket !== loading) return; // 짝 일정 · 조회수를 읽는 사이 거르기가 바뀜 — 새 읽기가 그린다
       // 공개 글의 "수정 요청 중"도 총괄 확인을 기다리는 것 — 대시보드 "확인 대기"(review-queue.ts centerReviewCounts)와 같은 셈으로(PR 398 채점: 대시보드 1건인데 목록 위에는 0건)
       const edits = rows.filter((r) => statusOf(r) === 'published' && editReqs?.get(r.id)?.status === 'open').length;
-      status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'} · 임시저장 ${drafts}건 · 확인 대기 ${pending + edits}건${edits ? `(공개 글 수정 요청 ${edits}건 포함)` : ''}`;
+      // 설명회 안내 글은 대시보드가 설명회 쪽으로 세므로(짝은 한 건) 몇 건인지 함께 적는다
+      const pairs = rows.filter((r) => r.template === 'event_notice' && (statusOf(r) === 'pending' || (statusOf(r) === 'published' && editReqs?.get(r.id)?.status === 'open'))).length;
+      let n = { drafts, waiting: pending + edits, edits, pairs };
+      // 목록이 더 있으면 앞쪽 20건만 세지 않고 서버에 묻는다 — 뒤쪽 글이 기다리는 중이면 대시보드 1건 · 목록 0건으로 어긋났다
+      if (!more.hidden && !filters.category && !filters.status && !findText) {
+        const all = await countAll();
+        if (ticket !== loading) return;
+        n = all ?? n;
+      }
+      const incl = [n.edits ? `공개 글 수정 요청 ${n.edits}건` : '', n.pairs ? `설명회 안내 글 ${n.pairs}건` : ''].filter(Boolean).join(' · ');
+      status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'} · 임시저장 ${n.drafts}건 · 확인 대기 ${n.waiting}건${incl ? `(${incl} 포함)` : ''}`;
       for (const row of rows) list.append(card(row, local.has(row.id)));
     }
 
     applyAiOff();
     void load(true);
+  }
+
+  /** 이 게시판 · 이 센터의 임시저장 · 확인 대기를 모두 센다(목록이 여러 쪽일 때). 못 세면 null — 읽은 쪽만 센 수를 쓴다 */
+  async function countAll(): Promise<{ drafts: number; waiting: number; edits: number; pairs: number } | null> {
+    const mine = mineWhenAll(ctx);
+    const read = (status: string) => {
+      let q = ctx.supabase.from('posts').select('id,template', { count: 'exact' }).eq('type', type).eq('status', status);
+      if (type === 'admission') q = q.is('center_id', null);
+      else if (ctx.scope) q = q.eq('center_id', ctx.scope);
+      else if (mine) q = q.in('center_id', mine);
+      return q;
+    };
+    const open = type === 'admission' ? { data: [], error: null } : await ctx.supabase.from(EDIT_TABLE).select('post_id').eq('status', 'open').limit(1000);
+    const ids = ((open.data ?? []) as { post_id: number }[]).map((r) => r.post_id);
+    const [d, p, e] = await Promise.all([read('draft').limit(1), read('pending').limit(1000), ids.length ? read('published').in('id', ids).limit(1000) : null]);
+    if (d.error || p.error || e?.error || d.count === null) return null;
+    const asked = e?.data ?? [];
+    const waiting = [...(p.data ?? []), ...asked];
+    return { drafts: d.count, waiting: waiting.length, edits: asked.length, pairs: waiting.filter((r) => r.template === 'event_notice').length };
   }
 
   /** 이 쪽(최대 20건) 글의 조회수를 한 번에 읽는다(더 보기는 더한 쪽만). 실패해도 목록은 그대로 */
