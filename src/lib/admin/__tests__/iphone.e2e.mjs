@@ -4,6 +4,7 @@
  * 아이폰은 키보드가 올라와도 innerHeight 가 그대로이고 보이는 영역(visualViewport)만 줄어든다 — 그 값을 흉내 낸다. 홈 막대는 크롬의 안전 영역 흉내로 잰다.
  */
 import assert from 'node:assert/strict';
+import sharp from 'sharp';
 import { MANAGER, mock } from './mock.mjs';
 import { ACCOUNTS, ROLES, SCREENS, tables } from '../../../../scripts/admin-audit/screens.mjs';
 
@@ -17,6 +18,11 @@ const fakeKeyboard = () => {
   window.__kb = (px) => {
     vv.height = innerHeight - px;
     target.dispatchEvent(new Event('resize'));
+  };
+  /** 두 손가락으로 scale 배 키우고 top 만큼 옮겨 봄(키보드 kb 가 올라와 있을 수도) */
+  window.__pinch = (scale, top = 0, kb = 0) => {
+    Object.assign(vv, { scale, height: (innerHeight - kb) / scale, width: innerWidth / scale, offsetTop: top });
+    for (const k of ['resize', 'scroll']) target.dispatchEvent(new Event(k));
   };
 };
 
@@ -65,6 +71,22 @@ export async function iphoneScenarios({ scenario, newPage, ref, base }) {
     await twoFrames(page);
     const [field, bar] = [await memo.boundingBox(), await page.locator('[data-post-actions]').boundingBox()];
     assert.ok(field.y >= 0 && field.y + 48 <= bar.y, `메모 칸 위 끝 ${Math.round(field.y)} · 단추 줄 위 끝 ${Math.round(bar.y)}`);
+  });
+
+  await scenario('아이폰 ⑧ 390px 두 손가락으로 키워도 아래 단추 줄 · 화면이 움직이지 않고, 키운 채 키보드가 올라오면 키보드만큼만 올라온다', async () => {
+    const page = await scene('write-notice', 390, fakeKeyboard);
+    const at = () => page.evaluate(() => ({ bar: Math.round(document.querySelector('[data-post-actions]').getBoundingClientRect().bottom), y: Math.round(scrollY), kb: getComputedStyle(document.documentElement).getPropertyValue('--kb') }));
+    await page.locator('[data-write-step] input[type=text]:visible').last().focus();
+    await twoFrames(page);
+    const before = await at();
+    for (const [scale, top] of [[2, 0], [2, 200], [3, 100]]) {
+      await page.evaluate(([s, t]) => window.__pinch(s, t), [scale, top]);
+      await twoFrames(page);
+      assert.deepEqual(await at(), before, `${scale}배 · ${top}px 옮김: 키보드로 보고 움직임`);
+    }
+    await page.evaluate((kb) => window.__pinch(2, 0, kb), KEYS);
+    await twoFrames(page);
+    assert.equal((await at()).kb, `${KEYS}px`, '키운 채 올라온 키보드를 못 봄');
   });
 
   for (const [key, name] of [['inquiry-create', '새 예약 직접 넣기'], ['result-new', '합격 실적 한 건 넣기']]) {
@@ -130,6 +152,14 @@ export async function iphoneScenarios({ scenario, newPage, ref, base }) {
     assert.equal(look.appearance, 'none');
     assert.ok(look.arrow, '화살표 없음');
     assert.equal(look.color, look.input);
+    // 계산된 값이 흰색이어도 웹킷은 회색으로 그린 적이 있다 — 그린 점(왼쪽 안여백)을 본다
+    const paint = async (sel) => {
+      const field = page.locator(sel).locator('visible=true').first();
+      await field.scrollIntoViewIfNeeded();
+      const png = await sharp(await field.screenshot()).extract({ left: 5, top: 20, width: 4, height: 8 }).removeAlpha().raw().toBuffer();
+      return [...png.subarray(0, 3)].join(',');
+    };
+    assert.equal(await paint('main select.adm-input'), await paint('main input.adm-input:not([type=checkbox])'), '그린 바탕이 다름');
   });
 
   /** 자판으로 누르고, 다시 그림 · 저장이 끝난 뒤 초점이 있는 곳 */

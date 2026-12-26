@@ -1,5 +1,5 @@
 /**
- * 본문 표 줄 판정 — 한 곳(본문 해석 post-body.ts · 관리자 표 고치기 tableAt · 목록 설명 posts.ts plainText)이 같은 규칙을 쓴다.
+ * 본문 표 줄 판정 — 한 곳(본문 해석 post-body.ts · 관리자 표 고치기 tableAt · 목록 설명 post-description.ts plainText)이 같은 규칙을 쓴다.
  * 가져오는 것이 없는 순수 모듈(posts.ts ↔ post-body.ts 가 서로 가져오지 않게 따로 둔다).
  *
  *   | 머리 | 머리 |   ← 머리 줄: | 로 시작하고 바로 다음 줄이 나눔 줄
@@ -31,6 +31,16 @@ export function isTableSeparator(line: string, columns: number): boolean {
 export interface TableSpan {
   head: number;
   end: number;
+}
+
+/** 접는 명단 여는 줄(1 = 펼침, 2 = 제목) · 닫는 줄 · 표 칸 수 — 본문 해석과 목록 설명이 함께 쓴다 */
+const ROSTER_OPEN = /^:::\s*명단(\s+펼침)?\s*:\s*(\S.*)$/;
+/** 표(sp)가 접는 명단의 표이면 그 제목 · 펼침, 아니면 null: 바로 위가 여는 줄, 바로 아래가 닫는 줄(:::), 2~4칸 */
+export function rosterOf(lines: readonly string[], sp: TableSpan): { title: string; open: boolean } | null {
+  const m = ROSTER_OPEN.exec((lines[sp.head - 1] ?? '').trim());
+  if (!m || (lines[sp.end + 1] ?? '').trim() !== ':::') return null;
+  const n = splitTableRow(lines[sp.head]).length;
+  return n >= 2 && n <= 4 ? { title: m[2].trim(), open: Boolean(m[1]) } : null;
 }
 
 /** 줄 목록에서 표를 위에서부터 찾는다. 본문 해석(parseBody)과 같은 순서 · 같은 규칙. */

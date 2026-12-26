@@ -630,6 +630,17 @@ test('설명회·간담회·행사 일정 목록: 다가오는 일정 가까운 
 /** 일정 상자의 이름 줄(일시 · 장소 · 대상) 값 */
 const fact = (page, label) => page.locator('#event .post-ev__facts > div', { has: page.locator('dt', { hasText: label }) }).locator('dd');
 
+test('아직 빌드되지 않은 일정 주소(/events/{일정}/): 안내 글이 없어도 그 일정이 보인다("삭제되었거나"가 아님) — PR 404 채점', async () => {
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open(`/events/${EVENT_A}/`, width);
+    await page.locator('[data-found]:not([hidden]), [data-missing]:not([hidden]), [data-f="missing"]:not([hidden])').first().waitFor({ timeout: 10_000 }).catch(() => {});
+    assert.equal(await page.locator('[data-found]:not([hidden]) #event-title, #event-title').first().textContent().catch(() => ''), '[가짜] 통합 설명회', `${width}: ${page.url()}`);
+    assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, `/events/?id=${EVENT_A}`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test('설명회 상세 보기(?id=): 내용·참석 예약 링크 · 빈 칸은 줄 빼기 · 지난 설명회는 예약 숨김 · 없는 id 는 안내', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open(`/events/?id=${EVENT_A}`, width);

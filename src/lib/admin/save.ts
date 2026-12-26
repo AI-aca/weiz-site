@@ -24,16 +24,35 @@ export async function updatePostIfSame<T extends AnyRow>(
   return { data: res.data as T, error: null };
 }
 
+/** 상태를 바꾸면 DB 트리거가 함께 적는 칸(posts_guard · events_guard · 실적) — 내용이 같은지 볼 때 뺀다 */
+const MOVED_WITH_STATUS: ReadonlySet<string> = new Set([
+  'status', 'is_visible', 'return_reason', 'updated_at', 'published_at', 'requested_at', 'requested_by', 'reviewed_at', 'reviewed_by',
+]);
+/** 칸 순서와 상관없이 같은 값인가(jsonb — 사진 목록 · 틀 자료) */
+const flat = (v: unknown): string =>
+  JSON.stringify(v ?? null, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : 1))) : x));
+/** 읽어 둔 줄과 지금 줄의 내용이 모두 같은가(상태를 따라 바뀌는 칸은 빼고). 한쪽에만 있는 칸은 빈 값과 견준다 */
+export const sameContent = (row: Readonly<Record<string, unknown>>, now: Readonly<Record<string, unknown>>): boolean =>
+  [...new Set([...Object.keys(row), ...Object.keys(now)])].every((k) => MOVED_WITH_STATUS.has(k) || flat(row[k]) === flat(now[k]));
+
 /**
- * 응답을 받지 못한 상태 바꾸기(공개 · 돌려보내기)가 서버에서는 됐는가: 다시 읽어 상태가 바꾸려던 것이고 내용이 이 화면에서 본 글과 같으면 참.
+ * 응답을 받지 못한 상태 바꾸기(공개 · 돌려보내기)가 서버에서는 됐는가: 다시 읽어 상태가 바꾸려던 것이고 내용이 이 화면에서 본 것과 모두 같으면 참.
+ * 글(posts) · 안내 글 없는 일정(events) · 옛 실적(results)에 쓴다. event 를 주면 짝 일정 줄의 내용도 견준다(장소만 바꾸고 공개한 것도 "먼저 바뀜").
  * 읽지 못하거나 하나라도 다르면 거짓(원래 오류를 그대로 보인다).
  */
-export async function statusLanded(supabase: SupabaseClient, row: AnyRow, want: Record<string, unknown>): Promise<boolean> {
-  const keys = ['title', 'summary', 'body', 'cover_url'] as const;
-  const again = await supabase.from('posts').select(`status,return_reason,${keys.join(',')}`).eq('id', row.id).maybeSingle();
-  const now = again.data as AnyRow | null;
-  if (again.error || !now) return false;
-  return Object.entries(want).every(([k, v]) => (now[k] ?? null) === (v ?? null)) && keys.every((k) => (now[k] ?? null) === (row[k] ?? null));
+export async function statusLanded(
+  supabase: SupabaseClient,
+  row: AnyRow,
+  want: Record<string, unknown>,
+  { table = 'posts', event = null }: { table?: string; event?: AnyRow | null } = {},
+): Promise<boolean> {
+  const read = async (from: string, id: AnyRow['id']): Promise<AnyRow | null> => {
+    const again = await supabase.from(from).select('*').eq('id', id).maybeSingle();
+    return again.error ? null : (again.data as AnyRow | null);
+  };
+  const [now, nowEvent] = await Promise.all([read(table, row.id), event ? read('events', event.id) : null]);
+  if (!now || (event && !nowEvent)) return false;
+  return Object.entries(want).every(([k, v]) => (now[k] ?? null) === (v ?? null)) && sameContent(row, now) && (!event || !nowEvent || sameContent(event, nowEvent));
 }
 
 /** 고칠 권한이 없는 글(RLS) · 없는 글 — 0줄이 바뀐 까닭이 "다른 곳에서 먼저 바뀜"이 아닐 때 */

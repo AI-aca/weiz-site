@@ -206,6 +206,42 @@ export async function docPhotoScenarios({ scenario, newPage, ref, base: site }) 
     });
   }
 
+  await scenario('아이폰 ⑨ 390px 자판으로 얼굴 가리기를 마치면 초점이 그 사진 칸에, 닫으면 사진 후보에 남는다(문서 처음으로 가지 않음)', async () => {
+    const page = await newPage(390);
+    await fakeFaces(page);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn() } });
+    await toWrite(page, site, files.docx);
+    const press = async (sel, key = 'Enter') => {
+      await page.locator(sel).focus();
+      await page.keyboard.press(key);
+    };
+    const where = () => page.evaluate(() => {
+      const e = document.activeElement;
+      if (!e || e === document.body) return '문서 처음';
+      return e.closest('.adm-photo') ? '사진 칸' : e.closest('[data-doc-pics]') ? '사진 후보' : (e.id || e.tagName);
+    });
+    const settled = async (want, why) => {
+      await page.waitForFunction((s) => document.activeElement?.closest(s), want === '사진 칸' ? '.adm-photo' : '[data-doc-pics]', { timeout: 4000 }).catch(() => undefined);
+      assert.equal(await where(), want, why);
+    };
+    await press('[data-doc-pic="0"]', 'Space');
+    await press('[data-doc-pics-use]');
+    await waitMask(page);
+    await press('[data-mask-confirm]', 'Space');
+    await press('[data-mask-upload]');
+    await page.locator('[data-mask-dialog]').waitFor({ state: 'detached' });
+    await settled('사진 칸', '가리기를 마친 뒤 초점을 잃음');
+    await page.locator('.adm-photo[data-status="ready"]').waitFor();
+    await settled('사진 칸', '다 올린 뒤 초점을 잃음');
+
+    await press('[data-doc-pic="0"]', 'Space');
+    await press('[data-doc-pics-use]');
+    await waitMask(page);
+    await page.keyboard.press('Escape');
+    await page.locator('[data-mask-dialog]').waitFor({ state: 'detached' });
+    await settled('사진 후보', '가리기를 닫은 뒤 초점을 잃음');
+  });
+
   // ── PDF 속 그림 → 사진 후보(원장님 요구 2026-12-22, 지난 조사 A6 — ../pdf-images.ts, 같이 둔 pdf.js) ─────────────
   const pdfPic = async (bg, w, h) => ({
     bytes: await sharp({ create: { width: w, height: h, channels: 3, background: bg } })

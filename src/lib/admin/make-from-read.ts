@@ -768,7 +768,7 @@ export const GENERAL_BOX_TITLE = '글 맨 위 알림 상자';
 export function generalKindFrom(text: string): (typeof NOTICE_KINDS)[number] | '' {
   const line = /^알림 종류: *(.+)$/m.exec(text);
   if (line) return noticeKindOf(line[1]);
-  if (/휴원|휴강|쉽니다|쉬어 갑니다|문을 닫/.test(text)) return restDoubt(text) ? '' : '휴원';
+  if (/휴원|휴강|휴무|쉽니다|쉬어 갑니다|문을 닫/.test(text)) return restDoubt(text) ? '' : '휴원';
   const t = clearText(text, true).replace(/\s+/g, ' ');
   if (/(일정|시간|시간표|날짜|요일)[^.\n]{0,12}(변경|바뀝|바뀌|달라집|조정)|변경 안내|변경됩니다/.test(t)) return '일정 변경';
   if (/행사|축제|체험|대회|발표회/.test(t)) return '행사';
@@ -781,7 +781,7 @@ export function noticeKindOf(v: string): (typeof NOTICE_KINDS)[number] | '' {
   const s = v.replace(/\s+/g, ' ').trim();
   if (!s) return '';
   if (NOTICE_KIND_SET.has(s)) return s as (typeof NOTICE_KINDS)[number];
-  if (/휴원|휴강|쉼|쉬/.test(s)) return restDoubt(s) ? '' : '휴원';
+  if (/휴원|휴강|휴무|쉼|쉬|쉽/.test(s)) return restDoubt(s) ? '' : '휴원';
   if (/일정|변경|바뀜|바뀝|바뀌/.test(s)) return '일정 변경';
   if (/행사|축제|체험|대회/.test(s)) return '행사';
   if (/안내|알림/.test(s)) return '안내';

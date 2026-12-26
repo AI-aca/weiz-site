@@ -1225,6 +1225,31 @@ test('학급개설안내 틀: 일부러 틀리게 하면 시험이 잡는다(가
   await q.context.close();
 });
 
+test('7칸 표에 아주 긴 낱말이 있어도 시각 · 인원 숫자가 가운데에서 끊기지 않고 표가 글 밖으로 나가지 않는다(PR 399 채점)', async () => {
+  const { tableHtml } = await import('../../../lib/post-body.ts');
+  const c = (v) => [{ t: 'text', v }];
+  const rows = Array.from({ length: 6 }, (_, i) => [String(i + 1), '16:00~17:30', '20', '[가짜] 교재', '가나다라'.repeat(18), '[가짜] 활동지 세 장을 풀고 함께 이야기합니다', '3주']);
+  const html = tableHtml({ t: 'table', head: ['차시', '시간', '인원', '준비물', '아주 긴 낱말', '내용', '기간'].map(c), rows: rows.map((r) => r.map(c)) });
+  for (const width of [360, 768, 1280]) {
+    const { page, context } = await open('/admission/302/', width);
+    const m = await page.evaluate((markup) => {
+      const body = document.querySelector('[data-f="body"]');
+      body.innerHTML = markup;
+      const lines = (el) => {
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
+      };
+      const cells = [...body.querySelectorAll('tbody th, tbody td')].filter((e) => /^(?:\d+|16:00~17:30|3주)$/.test(e.textContent));
+      return { n: cells.length, cut: cells.filter((e) => lines(e) > 1).map((e) => e.textContent), over: document.documentElement.scrollWidth - innerWidth, wide: Math.round(body.querySelector('table').getBoundingClientRect().right - body.getBoundingClientRect().right) };
+    }, html);
+    assert.equal(m.n, 24, '시험 고장');
+    assert.deepEqual([...new Set(m.cut)], [], `${width}px: 숫자 가운데에서 줄이 끊김`);
+    assert.ok(m.over <= 0 && m.wide <= 0, `${width}px: 넘침 ${m.over} · ${m.wide}`);
+    await context.close();
+  }
+});
+
 /**
  * 소식지 틀(src/lib/post-newsletter.ts, 시안 post-tools nl-b): 가짜 글 221(2027년 5월 · 1일 토요일 · 6주 · 같은 날 일정 5건 · 여러 날 일정 ·
  * 주차 밖 날 · 표 있는 카드 · 긴 글자) · 222(2026년 2월 · 4주 · 일정 0건 · 납부 없음 · 카드 0개) · 223(일정 40건 · 카드 표 6칸) · 224(틀린 종류 → 본문만).
@@ -1293,6 +1318,7 @@ test('소식지 틀: 6주 · 4주 · 일정 40건 · 360/768/1440 넘침 없음 
         assert.equal(m.glance.length, 3, '납부 기간이 없으면 한눈에 납부 칸 없음');
         assert.equal(m.cards, 0);
         assert.deepEqual(m.groups, ['2월 1일(일) – 28일(토)'], '주차가 없으면 달 전체 한 묶음 — "주차 밖" 표시 없이');
+        assert.equal(m.h2[1], '2월 일정', '주차가 없으면 "주차별로 묶은"이라 하지 않는다');
       }
       if (no === 223) {
         assert.equal(m.agenda, 41);

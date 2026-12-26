@@ -5,6 +5,7 @@
  * - 고르는 칸(웹킷)의 바탕이 옆의 적는 칸과 같은 색으로 그려진다(실제 픽셀 — 계산된 값은 흰색인데 회색으로 그렸다).
  * - 빈 칸 안내 글자(웹킷)가 흰 바탕과 4.5 대 1 이상이다. 웹킷 기본색은 2.3 대 1.
  * - 센터 전화 시트(웹킷)를 닫으면 초점이 연 단추로 돌아온다. 사파리는 눌러도 단추에 초점을 주지 않아 저절로는 돌아오지 않는다.
+ * - 관리자 화면(웹킷)은 표본만: 키보드 · 두 손가락 확대 · 고르는 칸 · 자판 초점 · 얼굴 가리기 뒤 초점. 장면은 크롬 시험(src/lib/admin/__tests__)의 것을 그대로 부른다(전체는 크롬에서).
  * - 아이폰 가장자리(노치 · 홈 막대)는 크롬의 안전 영역 흉내로 잰다: 윈도 · 리눅스 웹킷은 env(safe-area-inset-*) 가 늘 0 이다.
  *
  * 준비: node scripts/build-fake.mjs · npx playwright install webkit
@@ -15,6 +16,9 @@ import { after, before, test } from 'node:test';
 import { webkit } from 'playwright';
 import sharp from 'sharp';
 import { stallSafe } from '../lib/stall-safe.mjs';
+import { docPhotoScenarios } from '../../src/lib/admin/__tests__/doc-photos.e2e.mjs';
+import { iphoneScenarios } from '../../src/lib/admin/__tests__/iphone.e2e.mjs';
+import { supabaseRef } from '../../src/lib/admin/__tests__/mock.mjs';
 import { launch, openPage, startPreview } from './harness.mjs';
 
 const PORT = Number(process.env.UI_WEBKIT_PORT ?? 4500);
@@ -135,6 +139,36 @@ test('웹킷 375 센터 전화 시트: 닫으면 초점이 연 단추로 돌아�
     assert.ok(await page.evaluate(() => document.activeElement?.matches('[data-sheet-open]')), `${how}: 연 단추로 돌아오지 않음`);
   }
   await context.close();
+});
+
+/** 관리자 시험 가운데 웹킷으로도 돌 표본(이름의 일부) — 이름이 바뀌어 하나라도 빠지면 떨어진다 */
+const ADMIN_SAMPLE = [
+  '아이폰 ① 390px 자료로 만들기: 키보드가 올라와도',
+  '아이폰 ⑤ 390px 고르는 칸',
+  '아이폰 ⑦ 자판으로 예약함을 거르면',
+  '아이폰 ⑦ 자판으로 글을 확인 요청하면',
+  '아이폰 ⑧ 390px 두 손가락',
+  '아이폰 ⑨ 390px 자판으로 얼굴 가리기를',
+];
+test('웹킷 390 관리자 화면 표본', async (t) => {
+  const opened = [];
+  const ran = [];
+  const newPage = async (width = 390) => {
+    const context = await safari.newContext({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true, locale: 'ko-KR' });
+    opened.push(context);
+    return context.newPage();
+  };
+  const scenario = async (name, fn) => {
+    const at = ADMIN_SAMPLE.find((s) => name.includes(s));
+    if (!at) return;
+    ran.push(at);
+    await t.test(name, fn);
+    await Promise.all(opened.splice(0).map((c) => c.close()));
+  };
+  const on = { scenario, newPage, ref: await supabaseRef(), base };
+  await iphoneScenarios(on);
+  await docPhotoScenarios(on);
+  assert.deepEqual([...new Set(ran)].sort(), [...ADMIN_SAMPLE].sort(), '표본에 든 장면을 찾지 못함');
 });
 
 /** 크롬에서 아이폰 가장자리를 흉내 낸 화면 */

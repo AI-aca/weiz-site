@@ -453,6 +453,9 @@ jobs:
         run: npx playwright install --with-deps webkit || (sleep 20 && npx playwright install --with-deps webkit)
       - name: 아이폰 엔진 · 화면 가장자리 시험(가짜 응답)
         if: ${{ !cancelled() && steps.webkit-install.outcome == 'success' }}
+        # 관리자 표본이 빌드에 들어간 주소로 가짜 로그인을 만든다(요청은 모두 가로챔)
+        env:
+          PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
         run: node scripts/quality/record.mjs ui-webkit -- node --test --test-concurrency=1 scripts/ui-audit/webkit.e2e.mjs
       # 구역 이동 뒤 위 · 아래로 끝까지 굴릴 때 화면이 튀지 않음(PR 397 채점) — 스크롤 고정이 없는 웹킷에서만 드러난다
       - name: 구역 이동 뒤 굴리기 시험(가짜 응답 · 웹킷 · 크롬)

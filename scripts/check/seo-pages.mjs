@@ -4,7 +4,12 @@
  *
  * 쪽마다(dist/admin/ 밖의 HTML):
  *   - 제목 · 설명이 있고 [… 확정 필요] 같은 자리표시가 아니다. og:title · og:description 은 그 값과 같다(글 대체 주소 …/view/ 도 — 막 올린 글을 공유하면 이 주소다)
+ *   - 고정 쪽의 제목은 40자 · 설명은 110자까지(검색 · 카카오톡에서 잘리지 않게 — 2026-12-26 가장 긴 것이 32자 · 100자), 대괄호 글자나 "샘플" · "가짜" · 빈 값 글자(undefined)가 없다
+ *   - 우리 그림(/og/)이면 og:image:width · height 가 파일의 실제 크기이고 1200×630 이다. 글의 대표 사진은 둘 다 있거나 둘 다 없다
+ *   - 404.html 은 robots noindex
+ *   - 센터 첫 화면 설명의 "(시 구 길)" 이 그 쪽 구조 정보의 주소와 다르면 알림(관리자가 주소를 고쳤을 때 — 설명은 코드에 적힌 글)
  *   - og:image 는 절대 주소. 우리 사이트 그림이면 /og/ 의 판(사람 없는 정물 + 이름, scripts/og.mjs)이고 dist 에 파일이 있다. 센터 쪽은 그 센터 판이다
+ *     글 · 일정 쪽은 대표 이미지의 JPG 판(/_covers/{해시}-{폭}.jpg)도 되고 적은 크기가 파일과 같다. WebP 는 어느 쪽도 안 된다(카카오톡 등에서 안 뜰 수 있음)
  *     다른 주소의 그림은 글 · 일정 쪽의 대표 이미지(Storage)만 — 고정 쪽은 우리 주소만 받고, 글 쪽도 테스트 주소(*.pages.dev · *.github.io)의 그림은 막는다
  *   - 센터 쪽은 제목에 센터 이름이 있다. 일정 쪽(/events/{id}/)은 제목에 센터 이름, 통합 일정이면 설명이 "통합" 으로 시작한다
  *   - 구조 정보(JSON-LD)의 url · @id · mainEntityOfPage 가 사이트 주소이고, 자리표시 · 관리자 주소가 없다
@@ -24,6 +29,13 @@ import { fileURLToPath } from 'node:url';
 import { isEmptyList } from '../../src/components/seo/sitemap.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const TITLE_MAX = 40;
+const DESC_MAX = 110;
+/** 고정 쪽의 제목 · 설명에 있으면 안 되는 글자(시험용 말 · 자리표시 · 빈 값) */
+const DRAFT_WORD = /\[[^\]]*\]|샘플|가짜|예시 문구|\b(?:undefined|null|NaN|TODO)\b|lorem ipsum/i;
+const PANEL = '1200x630';
+/** 글 대표 이미지의 JPG 판(src/lib/cover-copies.ts shareImage) */
+const SHARE_COPY = /^_covers\/[0-9a-f]{16}-\d+\.jpg$/;
 const PLACEHOLDER = /\[[^\]]*(?:확정|필요|미정|자리표시)[^\]]*\]/;
 /** 글 · 일정 쪽(원장님이 쓰는 제목 · 설명) */
 export const CONTENT_PAGE = /^(?:[a-z]+\/)?(?:stories|notices|admission|events)\/(?:event\/)?[0-9a-f][0-9a-f-]*\/$/;
@@ -33,6 +45,16 @@ const TEMP_URL = /https?:\/\/([a-z0-9.-]+\.(?:pages\.dev|github\.io))\b/i;
 
 const decode = (s) => s.replace(/&(?:amp|#38);/g, '&').replace(/&(?:quot|#34);/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w:-]+)="([^"]*)"/g)].map((m) => [m[1], decode(m[2])]));
+
+/** JPEG 의 크기("1200x630"), 읽지 못하면 "?" — 배포 검사가 설치한 꾸러미 없이도 돌게 SOF 머리만 읽는다 */
+export function jpegSize(buf) {
+  if (buf.length < 4 || buf.readUInt16BE(0) !== 0xffd8) return '?';
+  for (let i = 2; i + 9 < buf.length && buf[i] === 0xff; i += 2 + buf.readUInt16BE(i + 2)) {
+    // SOF0~15 가운데 DHT(c4) · JPG(c8) · DAC(cc) 는 크기 머리가 아니다
+    if (buf[i + 1] >= 0xc0 && buf[i + 1] <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(buf[i + 1])) return `${buf.readUInt16BE(i + 7)}x${buf.readUInt16BE(i + 5)}`;
+  }
+  return '?';
+}
 
 /** 쪽 하나의 머리 정보 */
 export function readHead(html) {
@@ -106,6 +128,13 @@ export async function checkSeoPages(distDir, origin, warn = () => undefined) {
     if (home) centers.push({ id, name: /^(.+?) 수학·과학 학원 \|/.exec(home.title)?.[1] ?? name });
   }
 
+  /** 우리 그림의 실제 크기("1200x630"), 읽지 못하면 "?" */
+  const sizes = new Map();
+  const sizeOf = async (file) => {
+    if (!sizes.has(file)) sizes.set(file, jpegSize(await readFile(path.join(distDir, file))));
+    return sizes.get(file);
+  };
+
   const ownPages = [];
   const seen = { 제목: new Map(), 설명: new Map() };
   const fallbackDescriptions = new Set([...pages].filter(([f]) => FALLBACK_PAGE.test(f.replace(/index\.html$/, ''))).map(([, h]) => h.meta.description));
@@ -117,20 +146,30 @@ export async function checkSeoPages(distDir, origin, warn = () => undefined) {
     if (!title.trim() || !desc.trim()) bad('제목이나 설명이 비었습니다.');
     const written = CONTENT_PAGE.test(page);
     if (!written && PLACEHOLDER.test(title) || !written && PLACEHOLDER.test(desc)) bad(`제목이나 설명이 자리표시입니다(${PLACEHOLDER.exec(`${title} ${desc}`)?.[0]}).`);
+    if (!written && !PLACEHOLDER.test(`${title} ${desc}`) && DRAFT_WORD.test(`${title} ${desc}`)) bad(`제목이나 설명에 시험용 글자가 있습니다(${DRAFT_WORD.exec(`${title} ${desc}`)?.[0]}).`);
+    if (!written && [...title].length > TITLE_MAX) bad(`제목이 깁니다(${[...title].length}자, ${TITLE_MAX}자까지).`);
+    if (!written && [...desc].length > DESC_MAX) bad(`설명이 깁니다(${[...desc].length}자, ${DESC_MAX}자까지).`);
     if (meta['og:title'] !== title || meta['og:description'] !== desc) bad('공유 미리보기의 제목 · 설명(og:title · og:description)이 없거나 쪽과 다릅니다.');
 
     const image = meta['og:image'] ?? '';
     const center = centers.find((c) => page.startsWith(`${c.id}/`));
     const imageFile = local(image);
+    const said = `${meta['og:image:width'] ?? ''}x${meta['og:image:height'] ?? ''}`;
+    if (imageFile === null && !/^(?:x|[1-9]\d*x[1-9]\d*)$/.test(said)) bad(`공유 미리보기 그림 크기가 한쪽만 적혔거나 숫자가 아닙니다(${said}).`);
     if (!/^https?:\/\//.test(image)) bad(`공유 미리보기 그림(og:image)이 절대 주소가 아닙니다(${image || '없음'}).`);
     else if (imageFile !== null) {
       if (!has.has(imageFile)) bad(`공유 미리보기 그림 파일이 없습니다(${imageFile}).`);
-      if (!imageFile.startsWith('og/')) bad(`공유 미리보기 기본 그림은 /og/ 의 판이어야 합니다(${imageFile}).`);
+      if (written && SHARE_COPY.test(imageFile)) {
+        if (has.has(imageFile) && (await sizeOf(imageFile)) !== said) bad(`공유 미리보기 그림 크기가 파일과 다릅니다(적은 값 ${said} · 파일 ${await sizeOf(imageFile)}).`);
+      } else if (!imageFile.startsWith('og/')) bad(`공유 미리보기 기본 그림은 /og/ 의 판이어야 합니다(${imageFile}).`);
       else if (center && imageFile !== `og/${center.id}.jpg`) bad(`센터 쪽의 공유 미리보기 그림이 그 센터 판이 아닙니다(${imageFile}).`);
+      else if (has.has(imageFile) && (said !== PANEL || (await sizeOf(imageFile)) !== PANEL)) bad(`공유 미리보기 그림 크기가 ${PANEL} 이 아닙니다(적은 값 ${said} · 파일 ${await sizeOf(imageFile)}).`);
     }
     else if (!written) bad(`공유 미리보기 그림이 ${origin} 주소가 아닙니다(${image}).`);
     else if (TEMP_URL.test(image)) bad(`공유 미리보기 그림이 임시 주소입니다(${image}).`);
+    if (/\.webp(?:[?#]|$)/i.test(image)) bad(`공유 미리보기 그림이 WebP 입니다 — 카카오톡 등에서 안 뜰 수 있어 JPG 로 내보냅니다(${image}).`);
     if (FALLBACK_PAGE.test(page) && !/\bnoindex\b/.test(meta.robots ?? '')) bad('대체 주소에 검색 제외(robots noindex)가 없습니다.');
+    if (page === '404.html' && !/\bnoindex\b/.test(meta.robots ?? '')) bad('없는 주소 화면에 검색 제외(robots noindex)가 없습니다.');
     if (center && !title.includes(center.name)) bad(`제목에 센터 이름(${center.name})이 없습니다(${title}).`);
     if (/^events\/[0-9a-f-]+\/$/.test(page) && !centers.some((c) => title.includes(c.name)) && !desc.startsWith('통합')) bad(`일정 쪽의 제목에 센터 이름이 없습니다(${title}).`);
 
@@ -145,6 +184,8 @@ export async function checkSeoPages(distDir, origin, warn = () => undefined) {
       for (const [key, value] of strings(node)) {
         if (/^(url|@id|mainEntityOfPage)$/.test(key) && !value.startsWith(`${origin}/`)) bad(`구조 정보 ${key} 가 ${origin} 주소가 아닙니다(${value}).`);
         if (!written && PLACEHOLDER.test(value)) bad(`구조 정보에 자리표시가 있습니다(${key}: ${value}).`);
+        const road = key === 'streetAddress' && page === `${center?.id}/` ? /\(([^)]+)\)/.exec(desc)?.[1] : null;
+        if (road && !value.replace(/\s+/g, ' ').startsWith(road)) warn(`/${page}: 검색 설명의 주소(${road})가 센터 주소(${value})와 다릅니다 — src/components/center/lib/intro.ts`);
         if (/^(url|@id|mainEntityOfPage)$/.test(key) && /\/admin(\/|$)/.test(value)) bad(`구조 정보에 관리자 주소가 있습니다(${value}).`);
       }
     }

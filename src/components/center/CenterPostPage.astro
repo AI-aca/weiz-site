@@ -1,18 +1,21 @@
 ---
 /**
  * 센터 글 페이지: 정적 주소(/{center}/stories/{번호}/ · /{center}/notices/{번호}/)와 대체 주소(…/view/?no=) 공통.
- * 센터 헤더·칩 띠·하단 예약 바가 그대로 보인다(글을 읽고 바로 예약). 메타: '{글 제목} | {센터명}', 설명 = 요약, og:image = 대표 이미지.
+ * 센터 헤더·칩 띠·하단 예약 바가 그대로 보인다(글을 읽고 바로 예약). 메타: '{글 제목} | {센터명}', 설명 = 요약, og:image = 대표 이미지(JPG 판).
  */
 import CenterSubPage from './CenterSubPage.astro';
 import PostArticle from '../posts/PostArticle.astro';
 import PostJsonLd from '../seo/PostJsonLd.astro';
+import EventJsonLd from '../seo/EventJsonLd.astro';
 import PostFonts from '../posts/PostFonts.astro';
 import type { Center } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
-import { POST_TYPE_LABEL, listPath, neighbors, postDescription, postDocTitle, postPath, type Post } from '../../lib/posts';
+import { POST_TYPE_LABEL, listPath, neighbors, postDocTitle, postPath, type Post } from '../../lib/posts';
 import { builtIds, builtList, builtPostEvent } from '../../lib/posts-build';
 import type { Scope } from '../../lib/posts-data';
 import { templateSummary } from '../../lib/post-template';
+import { postDescription } from '../../lib/post-description';
+import { builtShareImage } from '../../lib/cover-copies';
 
 interface Props {
   center: Center;
@@ -29,6 +32,7 @@ const { prev, next } = post ? neighbors(siblings, post.id) : { prev: null, next:
 const label = POST_TYPE_LABEL[type];
 // 소식지는 자료에서 만든 요약(post-template.ts templateSummary). 본문 · 요약이 모두 비면(사진만 올린 글) 제목을 붙인다 — 그런 글끼리 설명이 같지 않게
 const description = post ? postDescription({ ...post, summary: templateSummary(post, center.name) }) || `${center.name} ${label} — ${post.title}` : `${center.name} ${label}`;
+const event = post?.template === 'event_notice' && post.event_id ? await builtPostEvent(post) : null;
 ---
 
 <CenterSubPage
@@ -37,10 +41,12 @@ const description = post ? postDescription({ ...post, summary: templateSummary(p
   fullTitle={post ? postDocTitle(post.title, center.name) : `${label} | ${center.name} | ${BRAND}`}
   description={description}
   chip={type === 'story' ? 'stories' : 'notice'}
-  seo={post ? { type: 'article', image: post.cover_url ?? undefined, imageAlt: post.cover_url ? post.title : undefined } : { index: false }}
-  event={post?.template === 'event_notice' && post.event_id ? await builtPostEvent(post) : null}
+  seo={post ? { type: 'article', ...(await builtShareImage(post.cover_url, post.title)) } : { index: false }}
+  event={event}
 >
   {post && <PostJsonLd slot="head" post={{ ...post, description }} center={center} pagePath={postPath(post)} />}
+  {/* 안내 글이 있는 일정은 이 글 주소가 대표 주소라(events/[id].astro) 일정 구조 정보도 여기 둔다 — 검색은 대표 주소의 쪽을 읽는다 */}
+  {post && event && <EventJsonLd slot="head" events={[{ ...event, body: description }]} centers={[center]} pagePath={postPath(post)} />}
   {post && <PostFonts slot="head" post={post} prev={prev} next={next} centerName={center.name} />}
   <PostArticle
     post={post}
