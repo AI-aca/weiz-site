@@ -6,13 +6,14 @@
  * 실행: node --test src/components/posts/tests/modal.e2e.mjs
  * 캡처: reports/modal-fake/*.png (SHOTS_DIR 로 바꿈)
  */
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 import { STALL_WAIT_MS, idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
@@ -28,6 +29,7 @@ const LONG_TITLE = '[가짜] 아주 긴 제목 시험 — 띄어쓰기없이아�
 
 let server;
 let browser;
+let pages; // 연 창 — 시험마다(떨어진 때도) 닫는다
 
 before(async () => {
   await mkdir(SHOTS, { recursive: true });
@@ -46,8 +48,10 @@ before(async () => {
   const html = await (await fetch(`${BASE}/songdo/notices/202/`)).text();
   assert.ok(html.includes('[가짜]'), '가짜 글 정적 페이지가 없습니다. node scripts/build-fake.mjs 로 먼저 빌드하세요.');
   browser = stallSafe(await chromium.launch()); // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
+  pages = trackPages(browser);
 });
 
+afterEach(() => pages.closeAll());
 after(async () => {
   await browser?.close();
   server?.kill();

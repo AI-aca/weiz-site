@@ -332,7 +332,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const { startPreview, supabaseRef } = await import('./mock.mjs');
   const ref = await supabaseRef();
   const server = await startPreview(Number(process.env.AI_MOCK_PORT ?? 0));
+  const { trackPages } = await import('../../../../scripts/lib/close-pages.mjs');
   const browser = await chromium.launch({ args: ['--lang=ko-KR'] });
+  const pages = trackPages(browser); // 연 창은 장면마다(떨어진 때도) 닫는다
   const results = [];
   const scenario = async (name, fn) => {
     try {
@@ -342,6 +344,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     } catch (err) {
       results.push({ name, ok: false });
       console.error(`✗ ${name}\n  ${err.stack ?? err}`);
+    } finally {
+      await pages.closeAll();
     }
   };
   const newPage = async (width, { height = 844 } = {}) => {

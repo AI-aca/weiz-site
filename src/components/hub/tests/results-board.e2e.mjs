@@ -17,13 +17,14 @@
  * 실행: node --test src/components/hub/tests/results-board.e2e.mjs
  * 캡처: reports/results-board/*.png (RESULTS_BOARD_SHOTS 로 바꿈)
  */
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
 import { FAKE_TABLES } from '../../../../verify/fake-data.mjs';
 import { maskName } from '../../../../verify/fake-results.mjs';
@@ -92,6 +93,7 @@ const tables = (entries, settings = []) => ({ ...FAKE_TABLES, result_entries: en
 
 let server;
 let browser;
+let pages; // 연 창 — 시험마다(떨어진 때도) 닫는다
 
 before(async () => {
   await mkdir(SHOTS, { recursive: true });
@@ -108,8 +110,10 @@ before(async () => {
     await new Promise((r) => setTimeout(r, 300));
   }
   browser = await chromium.launch();
+  pages = trackPages(browser);
 });
 
+afterEach(() => pages.closeAll());
 after(async () => {
   await browser?.close();
   server?.kill();

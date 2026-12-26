@@ -13,6 +13,7 @@
  * 실행: node scripts/build-fake.mjs 뒤  PUBLIC_SUPABASE_URL=http://127.0.0.1:54329 node --test --test-concurrency=1 src/lib/admin/__tests__/ai-image.e2e.mjs
  */
 import { test } from 'node:test';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs'; // 연 창을 장면마다 닫는다
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -73,6 +74,7 @@ const triesLeft = (page) => page.locator('[data-ai-image-tries]').getAttribute('
 let ref;
 let server;
 let browser;
+let pages; // 연 창 — 시험마다(떨어진 때도) 닫는다
 let base;
 
 const newPage = async (width, { height = 844 } = {}) => {
@@ -91,7 +93,9 @@ test.before(async () => {
   server = await startPreview(Number(process.env.AI_IMAGE_MOCK_PORT ?? 0));
   base = server.base;
   browser = await chromium.launch({ args: ['--lang=ko-KR'] });
+  pages = trackPages(browser);
 });
+test.afterEach(() => pages.closeAll());
 test.after(async () => {
   await browser?.close();
   server?.kill();
