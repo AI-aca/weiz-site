@@ -38,6 +38,8 @@ import {
 import {
   bookingErrors,
   closedDayRejectText,
+  EARLIER_IN,
+  editedText,
   holdSame,
   mapHref,
   quietDayError,
@@ -54,6 +56,7 @@ import {
   summaryEvent,
   summaryRows,
   syncSchedule,
+  tidyRecent,
 } from '../../lib/booking-more';
 import { phoneParts } from '../../lib/booking-phone';
 import { euroRo } from '../../lib/josa';
@@ -208,6 +211,7 @@ export interface SendResult {
 /** 창을 떠난 뒤 온 결과를 알릴 말(PR #336 채점 B1). 거절 까닭의 끝말(일정 목록 링크)은 알림에서 누를 수 없어 뺀다 */
 function sendResult(outcome: SubmitResult, rejected: string | null, center: CenterInfo | undefined): SendResult {
   const phone = center?.phone ? center.phoneText : null;
+  if (outcome.edited) return { state: 'ok', text: `${EARLIER_IN} ${editedText({ name: center?.name ?? '', phone })}`, phone };
   if (outcome.ok) return { state: 'ok', text: '예약이 접수되었습니다. 센터에서 확인한 뒤 연락드립니다.', phone };
   if (outcome.unknown) return { state: 'unknown', text: unknownText({ name: center?.name ?? '', phone }), phone };
   const why = rejected?.replace(POST_REJECT_TAIL, '').trim() || '잠시 후 다시 예약해 주세요.';
@@ -228,6 +232,7 @@ export function reserveDocTitle(path: string, docTitle: string): string {
 export async function renderReserve(host: HTMLElement, path: string, doc: Document, opts: ReserveOptions): Promise<boolean> {
   const source = doc.querySelector<HTMLElement>('[data-booking-root]');
   if (!source) return false;
+  tidyRecent();
   const params = new URL(path, location.origin).searchParams;
   const kind = params.get('type') ?? 'test';
   const eventId = params.get('event');
@@ -522,7 +527,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     // 답을 기다리는 사이 창을 떠났으면 화면은 건드리지 않는다(창에는 이미 다른 글이 있다 — 스크롤 · 초점을 뺏지 않게)
     if (!opts.stillMine()) return;
     if (outcome.ok) {
-      showSummary(result, summaryRows(row, currentCenter()?.name ?? '', event ? summaryEvent(event) : null), mapHref(row));
+      showSummary(result, summaryRows(row, currentCenter()?.name ?? '', event ? summaryEvent(event) : null), mapHref(row), outcome.edited ? sendCenter : null);
       done();
       return;
     }

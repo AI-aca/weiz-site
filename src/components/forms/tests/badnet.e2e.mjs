@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { chromium, webkit } from 'playwright';
+import { LOAD_MAX_MS } from '../../../lib/booking.ts';
 import { stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { startPreview } from '../../../../scripts/ui-audit/harness.mjs';
 import { EV_OPEN, FAKE_FILES, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
@@ -175,6 +176,57 @@ for (const view of VIEWS) {
         assert.deepEqual(s.errors, []);
         await s.context.close();
       });
+
+  for (const [key, kind, name, to, saved] of [
+    ['reserve', 'test', 'subject', 'science', 'math'],
+    ['reserve', 'consult', 'method', 'phone', 'visit'],
+    ['center', 'test', 'grade', '중2', '중1'],
+    ['post', 'test', 'school', '[가짜]나래중', '[가짜]가람중'],
+    ['events', 'event', 'grade', '중2', '중1'],
+  ])
+    test(`${view.key} ${place(key).name} ${kind}: 답을 잃은 뒤 ${name} 을 고쳐 다시 보내면 고친 내용이 가지 않았다고 센터 전화와 함께 알린다 · 접수 1건`, async () => {
+      const s = await world(view);
+      const { page, form } = await openAt(s, place(key), kind);
+      await fill(form, kind);
+      if (kind === 'consult') await form.locator('[name="method"]').selectOption('visit');
+      s.mode = 'lost';
+      await press(form);
+      assert.match(await outcome(page, form), UNSURE);
+      await skip(page, 61_000);
+      const c = form.locator(`[name="${name}"]`);
+      await (name === 'school' ? c.fill(to) : c.selectOption(to));
+      s.mode = 'ok';
+      await press(form);
+      assert.equal(await outcome(page, form), '접수');
+      const done = page.locator('[data-booking-result]:not([hidden])');
+      assert.match(await text(done), /^앞서 보낸 예약이 접수돼 있습니다\. ?고친 내용은 송도센터(\([\d-]+\))?로 전화해 알려 주세요\./);
+      assert.deepEqual([...s.rows.values()].map((r) => r[name]), [saved], '센터에 남은 내용');
+      if (process.env.BADNET_SHOTS) await done.screenshot({ path: `${process.env.BADNET_SHOTS}/edited-${view.key}-${key}-${kind}.png` });
+      // 다른 자녀로 이어 가면 보통 접수 화면으로 돌아온다
+      await done.locator('[data-another]').click();
+      await skip(page, 4_000);
+      await fill(form, kind, '가짜동생');
+      await press(form);
+      assert.equal(await outcome(page, form), '접수');
+      assert.match(await text(done), /^예약이 접수되었습니다\. ?송도센터에서 확인 후/);
+      assert.equal(s.rows.size, 2);
+      assert.deepEqual(s.errors, []);
+      await s.context.close();
+    });
+
+  test(`${view.key} 예약 기록: 기간이 지난 것은 예약 화면을 다시 열면 지워진다(처리방침 8항)`, async () => {
+    const s = await world(view);
+    const page = await s.context.newPage();
+    await page.goto(`${base}/privacy/`);
+    const now = Date.now();
+    const put = (list) => page.evaluate((v) => localStorage.setItem('weiz.booking.recent', JSON.stringify(v)), list);
+    const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('weiz.booking.recent') ?? '[]').map((r) => r.k));
+    await put([{ at: now - 120_000, k: '접수1분지남' }, { at: now - 25 * 3_600_000, k: '모름하루지남', s: 'unknown', id: 'a', f: 'x' }, { at: now - 3_600_000, k: '모름한시간', s: 'unknown', id: 'b', f: 'y' }]);
+    await page.goto(`${base}/reserve/`);
+    await page.waitForFunction(() => !/지남/.test(localStorage.getItem('weiz.booking.recent') ?? ''), undefined, { timeout: 5_000 }).catch(() => undefined);
+    assert.deepEqual(await kept(), ['모름한시간']);
+    await s.context.close();
+  });
 
   for (const key of ['reserve', 'post'])
     for (const [mode, told] of [['500', /^잠시 후 다시 시도해 주세요/], ['429', /^잠시 후 다시 시도해 주세요/], ['cut', UNSURE], ['hang', UNSURE]])
@@ -345,7 +397,7 @@ for (const view of VIEWS) {
             if (shown('[data-booking-result]:not([hidden])')) return '접수';
             const n = shown('[data-submit-error]:not([hidden]), [data-form-notice]:not([hidden])');
             return n && !/접수하고 있습니다|준비를 하고 있습니다/.test(n.textContent) ? n.textContent.replace(/\s+/g, ' ').trim() : null;
-          }, undefined, { timeout: 8_000 })
+          }, undefined, { timeout: LOAD_MAX_MS + 5_000 })
           .then((h) => h.jsonValue(), () => '아무 말 없음');
         if (said === '접수' ? s.rows.size !== before + 1 : s.rows.size !== before || !/전화|새로 고/.test(said)) bad.push(`${file}: ${said} · 접수 ${s.rows.size - before}건`);
         if (/student_name|%EA/.test(page.url())) bad.push(`${file}: 주소로 샘`);

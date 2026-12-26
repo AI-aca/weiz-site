@@ -299,6 +299,10 @@ export interface SubmitResult {
   error?: string;
   /** 요청은 나갔는데 서버의 답을 받지 못함(끊김 · 시간 제한 · 중간 서버 오류) — 접수됐을 수도 있다. "보내지 않았다"고 말하지 않는다. */
   unknown?: true;
+  /** 같은 번호의 예약이 이미 있었다(앞서 보낸 것이 접수돼 있음) — 이번에 보낸 내용은 센터에 가지 않았다 */
+  existed?: true;
+  /** existed 이면서 앞서 보낸 내용과 다름(booking-more sendOnce) — 고친 내용이 센터에 가지 않았다고 알린다 */
+  edited?: true;
 }
 
 /** 답이 예약 서버(DB)에서 온 것이 아닌 상태 번호: 0 = 답 없음(postgrest-js 가 끊김을 이렇게 돌려준다), 408 · 502 · 504 · 520~524 = 중간 서버가 답을 못 받음 */
@@ -313,7 +317,8 @@ export async function submitInquiry(client: Client | null, row: InquiryRow): Pro
   try {
     const { error, status } = await client.from('inquiries').insert(row);
     // 23505: 같은 번호(id)의 예약이 이미 있다 = 앞서 보낸 것이 접수돼 있었다(booking-more sendOnce)
-    if (!error || error.code === '23505') return { ok: true };
+    if (error?.code === '23505') return { ok: true, existed: true };
+    if (!error) return { ok: true };
     return noAnswer(status) ? { ok: false, error: error.message, unknown: true } : { ok: false, error: error.message };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e), unknown: true };

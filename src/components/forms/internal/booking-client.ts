@@ -22,7 +22,7 @@ import {
   type InquiryInput,
   type UpcomingEvent,
 } from '../../../lib/booking';
-import { PICKS_KEY } from '../../../lib/booking-trip-key';
+import { PICKS_KEY, RECENT_SUBMIT_KEY } from '../../../lib/booking-trip-key';
 import { euroRo } from '../../../lib/josa';
 import { checked, clearOnEdit, control, setNotice, setSending, showErrors, storage, value } from './form-client';
 
@@ -393,6 +393,8 @@ function init(root: HTMLElement): void {
   try {
     // 브라우저가 스스로 되살리는 일은 쪽이 다 열릴 때 끝난다 — 그 뒤에 본다
     const opened = new Promise<void>((ok) => (document.readyState === 'complete' ? ok() : addEventListener('pageshow', () => ok(), { once: true })));
+    // 기간이 지난 예약 기록은 예약 화면을 열 때 지운다(개인정보 처리방침 8항)
+    if (localStorage.getItem(RECENT_SUBMIT_KEY)) void more().then((m) => m.tidyRecent());
     if (sessionStorage.getItem(PICKS_KEY))
       void Promise.all([more(), opened]).then(([m]) => {
         const back = m.restorePicks(form);

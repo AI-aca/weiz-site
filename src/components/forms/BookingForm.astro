@@ -403,7 +403,9 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
   </form>
 
   <div class="bf-result" data-booking-result tabindex="-1" hidden>
-    <p class="bf-result__title">예약이 접수되었습니다.</p>
+    <p class="bf-result__title" data-booking-title>예약이 접수되었습니다.</p>
+    {/* 앞서 보낸 예약이 이미 접수돼 있어 고친 내용이 센터에 가지 않음(lib/booking-more showSummary) */}
+    <p class="bf-result__body" data-booking-edited hidden></p>
     <p class="bf-result__body">
       <span data-center-name>{preset?.name ?? '센터'}</span>에서 확인 후 영업일 기준 1~2일 이내에 연락드립니다.
     </p>
