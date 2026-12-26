@@ -160,7 +160,15 @@ const findId = `plist-find-${scope.type}`;
   /** 찾는 말 다듬기(src/lib/post-find.ts tidyQuery 와 같은 규칙 — 첫 화면 묶음에 그 파일을 넣지 않으려고 여기 한 줄) */
   const tidy = (raw: string | null, max: number) => (raw ?? '').trim().replace(/\s+/g, ' ').slice(0, max).trim();
 
+  // 관리자 [미리보기]의 [목록 카드]: 목록 대신 고치는 글의 카드 하나만(card-preview.ts)
+  const cardOnly = window.parent !== window && new URLSearchParams(location.search).get('preview') === 'card';
+
   for (const root of document.querySelectorAll<HTMLElement>('[data-post-list]')) {
+    if (cardOnly) {
+      root.setAttribute('aria-busy', 'true');
+      void import('./card-preview').then((m) => m.showCard(root));
+      continue;
+    }
     const scope = JSON.parse(root.dataset.scope ?? '{}') as Scope;
     const built = readBuilt(root);
     const categories = JSON.parse(root.dataset.categories ?? '[]') as string[];

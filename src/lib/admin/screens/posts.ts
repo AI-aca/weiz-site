@@ -983,7 +983,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         drops.cover,
         type === 'story'
           ? null
-          : coverPlainField(coverPlain, (on) => {
+          : coverPlainField(coverPlain, type === 'admission', (on) => {
               coverPlain = on;
               changed();
             }).el,
