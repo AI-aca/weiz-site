@@ -7,6 +7,8 @@
  *   스스로 푼다(스타일시트가 늦으면 문서를 읽는 중에 첫 프레임이 돌아, 그때 풀면 다음 프레임이 모두 배치한다) — 다른 스크립트에 기대지 않아 조각을 못 받아도 풀린다.
  * - 넘김 화면 높이는 이 폭에서 늘 첫 장면이 정한다(통합 · 다섯 센터 320 ~ 767px 실측)라 풀 때 밀리지 않는다. 300px 아래(200% 확대)와 768 이상은
  *   다른 장면이 더 길 수 있어 미루지 않는다.
+ * - 칸은 첫 화면 바로 다음 둘(통합: 합격 실적 · 센터 선택, 센터: 합격 실적 · 센터 이야기)만 미룬다. 그 아래는 content-visibility: auto 만으로 첫 페인트 앞에 배치되지 않는다(휴대폰 화면 높이 740 ~ 932).
+ *   모두 미뤘더니 문서가 끊겨 올 때 예약 칸이 (0, 0)에서 움직였다고 크롬이 잘못 적어, 화면은 그대로인데 밀림 값이 0.99 가 되는 회차가 있었다.
  * - #주소로 들어옴 · 새로 고침 · 뒤로는 첫 화면이 아닌 자리가 먼저 보일 수 있어 미루지 않는다(글 목록 글꼴 미룸 data-font-hold 와 같은 조건).
  * - 스크립트가 꺼져 있으면 표시가 붙지 않아 전과 같다.
  */
@@ -21,7 +23,8 @@
 </script>
 
 <style is:global>
-  html[data-first-paint] :is(#main > section:not(#notices, #brand, #about), .site-footer, [data-hc-slide][inert]) {
+  /* #main 은 페이지의 content-visibility: auto 규칙(#main > section:not(#…))보다 앞서기 위해 필요하다 */
+  html[data-first-paint] #main :is(#results, #centers, #stories, [data-hc-slide][inert]) {
     content-visibility: hidden;
   }
 </style>

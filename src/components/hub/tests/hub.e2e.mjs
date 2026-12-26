@@ -821,7 +821,7 @@ test('첫 페인트 앞의 배치(휴대폰 처음 열기): 숨은 장면 · 첫
       mo.disconnect();
       new ResizeObserver((_, ro) => {
         ro.disconnect();
-        window.__first = { slides: laid('[data-hc-slide][inert] > *'), below: laid('#results h2, #centers h2, #stories h2'), hero: laid('[data-hc-slide]:not([inert]) h1') };
+        window.__first = { slides: laid('[data-hc-slide][inert] > *'), below: laid('#results h2, #centers h2, #stories h2'), hero: laid('[data-hc-slide]:not([inert]) h1'), far: getComputedStyle(document.querySelector('#reserve')).contentVisibility };
       }).observe(document.body);
     });
     mo.observe(document, { childList: true, subtree: true });
@@ -851,6 +851,7 @@ test('첫 페인트 앞의 배치(휴대폰 처음 열기): 숨은 장면 · 첫
     assert.deepEqual(first.hero, [true], pathname + ' 첫 장면은 첫 프레임에 배치');
     assert.ok(first.slides.length > 0 && first.slides.every((v) => !v), pathname + ' 숨은 장면은 첫 페인트 앞에 배치하지 않음: ' + first.slides);
     assert.ok(first.below.length > 0 && first.below.every((v) => !v), pathname + ' 첫 화면 밖 칸은 첫 페인트 앞에 배치하지 않음: ' + first.below);
+    assert.equal(first.far, 'auto', pathname + ' 먼 칸(예약)은 미루지 않음 — 미루면 크롬이 화면이 그대로여도 밀림 0.99 를 적는 회차가 있다(FirstPaint.astro)');
     assert.ok(after.slide > 0, pathname + ' 풀린 뒤 숨은 장면이 배치됨');
     assert.ok(after.cls < 0.001, pathname + ' 풀 때 밀림 ' + after.cls);
   }
