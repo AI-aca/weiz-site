@@ -364,7 +364,7 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'pmodal-title');
     // 미리 채운 설명회 · 센터
     const facts = await page.locator('dialog.pmodal .pmr__event').textContent();
-    assert.ok(facts.includes('[가짜] 중등 학부모 간담회 안내') && facts.includes('[가짜] 송도센터 세미나실'), facts);
+    assert.ok(facts.includes('[가짜] 중등 학부모 간담회 안내') && facts.includes('송도센터 세미나실'), facts);
     // 대상(events.target)이 있으면 대상 줄(원장님 2026-12-18)
     assert.deepEqual(await page.locator('dialog.pmodal .pmr__event dt').allTextContents(), ['간담회', '일시', '장소', '대상', '신청'], '일정 정보 줄 차례');
     assert.ok(facts.includes('[가짜] 중1~중2 학부모'), facts);

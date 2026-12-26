@@ -367,11 +367,11 @@ export function postHref(post: Pick<Post, 'id' | 'type' | 'center_id'> & { href?
  * 대체 주소가 정적 글 주소의 404 로 들어왔는지(404.html 이 대체 주소로 옮길 때 쓴다).
  * /songdo/stories/12/ → /songdo/stories/view/?no=12
  * 안내 글 없는 일정의 센터 안 주소도 같다: /songdo/notices/event/{일정 id}/ → /songdo/notices/event/?id=…(event-cards.ts)
- * 통합 일정 주소도 같다: /events/{일정 id}/ → /events/view/?id=…
+ * 통합 일정 주소도 같다: /events/{일정 id}/ → /events/?id=…(안내 글이 있으면 그 화면이 /events/view/ 로 옮긴다. 없으면 일정만 보인다 — PR 404 채점)
  */
 export function fallbackForMissing(pathname: string, centerIds: readonly string[]): string | null {
   const ev = /^\/(?:events|([a-z]+)\/notices\/event)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i.exec(pathname);
-  if (ev && !ev[1]) return `/events/view/?id=${ev[2]}`;
+  if (ev && !ev[1]) return `/events/?id=${ev[2]}`;
   if (ev) return centerIds.includes(ev[1]) ? `/${ev[1]}/notices/event/?id=${ev[2]}` : null;
   const m = /^\/(?:([a-z]+)\/)?(stories|notices|admission)\/([1-9][0-9]{0,15})\/?$/.exec(pathname);
   if (!m) return null;

@@ -640,6 +640,10 @@ test('검색 · 공유 설명: 접는 명단은 제목만 남긴다 — 기호(:
   const roster = '::: 명단 펼침: [가짜] 중2 우수자 · 2명\n| 이름 | 점수 |\n| --- | --- |\n| 가*하 | 100 |\n| 나*하 | 98 |\n:::';
   assert.equal(plainText(`첫 문장\n${roster}\n끝 문장`), '첫 문장 [가짜] 중2 우수자 · 2명 끝 문장');
   assert.equal(postDescription({ summary: null, body: roster }), '[가짜] 중2 우수자 · 2명');
+  // 보통 표라도 이름 칸이 있으면 학생 줄이 설명에 들어가지 않는다. 이름 칸이 없는 표(반 이름 · 시간)는 그대로(PR 404 채점 권고 2)
+  const table = (head: string, row: string) => `[가짜] 안내입니다.\n\n| ${head} |\n| --- | --- |\n| ${row} |`;
+  for (const head of ['이름 | 점수', '학교 | 학생 이름', '**성명** | 학교', '학생(가림) | 점수']) assert.equal(postDescription({ summary: null, body: table(head, '가O짜 | 98') }), '[가짜] 안내입니다.', head);
+  assert.equal(postDescription({ summary: null, body: table('반 이름 | 시간', '가람반 | 16:00') }), '[가짜] 안내입니다. 반 이름 시간 가람반 16:00');
   // 명단 모양이 아니면(닫는 줄 없음) 화면처럼 글자 그대로
   assert.ok(plainText(roster.slice(0, -4)).startsWith('::: 명단 펼침:'));
 });

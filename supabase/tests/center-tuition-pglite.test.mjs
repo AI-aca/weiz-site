@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
-import { ACTORS, APPLIED, PENDING, as, openDb } from './access-db.mjs';
+import { ACTORS, APPLIED, as, openDb } from './access-db.mjs';
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 const DATA = JSON.parse(read('src/data/tuition.json'));
@@ -16,7 +16,7 @@ const ROW = [['[가짜]수학A', '160,000']];
 
 let db;
 before(async () => {
-  db = await openDb([...APPLIED, ...PENDING.filter((f) => f !== 'center-tuition')]);
+  db = await openDb(APPLIED.filter((f) => f !== 'center-tuition'));
   await assert.rejects(db.query('select 1 from public.center_tuition'), /does not exist/, '적용 전에는 표가 없어야 한다(헛시험 아님)');
   await db.exec(SQL);
   await db.exec(SQL); // 다시 실행해도 안전

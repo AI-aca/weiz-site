@@ -1105,8 +1105,12 @@ test('센터 메인: 양식이 화면 가까이 오면 늦게 받는 조각(book
     const chunk = () => page.evaluate(() => performance.getEntriesByType('resource').some((r) => /\/booking-send\.[\w-]+\.js$/.test(r.name)));
     assert.equal(await chunk(), false, `${path}: 양식이 멀 때는 받지 않는다(첫 화면 그대로)`);
     await form.scrollIntoViewIfNeeded();
-    // 양식을 만지기 전에 받는다
-    await page.waitForFunction(() => performance.getEntriesByType('resource').some((r) => /\/booking-send\.[\w-]+\.js$/.test(r.name) && (r as PerformanceResourceTiming).responseEnd > 0), null, { timeout: 8_000 });
+    // 양식을 만지기 전에 받는다 — 그 조각이 쓰는 파일(booking-more · booking-phone)까지. 시험 서버(HTTP/1.1)는 여섯 개씩만 받아 첫 파일만 보면 나머지가 아직 줄에 있을 수 있다
+    await page.waitForFunction(
+      () => ['send', 'more', 'phone'].every((n) => performance.getEntriesByType('resource').some((r) => new RegExp(`/booking-${n}\\.[\\w-]+\\.js$`).test(r.name) && (r as PerformanceResourceTiming).responseEnd > 0)),
+      null,
+      { timeout: 8_000 },
+    );
     await form.locator('[name="preferred_date"]').fill(nextDay(0));
     await form.locator('[data-day-hint]').filter({ hasText: /^일요일은 온라인 예약을 받지 않습니다\./ }).waitFor({ timeout: 250 });
     await context.close();
