@@ -279,9 +279,10 @@ let lostCreate: { at: number; values: Record<string, string | boolean> } | null 
 /** 이 기기 시계와 서버 시계의 여유 */
 const CREATE_SLACK_MS = 600_000;
 
-/** 답을 잃은 넣기가 서버에 들어갔는가: 내가 넣은 같은 센터 · 종류 · 이름 · 전화 · 날짜 · 시간의 최근 예약 번호. 'unread' = 모름 */
+/** 답을 잃은 넣기가 서버에 들어갔는가: 내가 넣은 최근 예약 가운데 보낸 값이 모두 같은 것의 번호. 'unread' = 모름.
+ * 학년 · 학교 · 문의 글까지 본다 — 이것만 다른 앞 예약을 이번 것으로 보면 새 문의 글이 서버에 없는데 넣었다고 알린다(PR 410 채점 5) */
 async function findCreated(supabase: SupabaseClient, uid: string, m: { at: number; values: Record<string, string | boolean> }): Promise<string | null | 'unread'> {
-  const keys = ['center_id', 'kind', 'event_id', 'preferred_date', 'preferred_time', 'student_name', 'parent_phone', 'subject', 'method'] as const;
+  const keys = ['center_id', 'kind', 'event_id', 'preferred_date', 'preferred_time', 'student_name', 'parent_phone', 'school', 'grade', 'message', 'subject', 'method'] as const;
   try {
     const { data, error } = await supabase
       .from('inquiries')

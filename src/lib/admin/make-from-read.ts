@@ -16,7 +16,7 @@ import { scopeAllowed } from '../posts.ts';
 import { euroRo } from '../josa.ts';
 import { readDeadline, type Deadline } from './event-deadline.ts';
 import { clearText, restDoubt } from './make-from-sure.ts';
-import { AI_RUNNING_CODE, AI_RUNNING_TEXT } from './ai-gate.ts';
+import { heldText } from './ai-gate.ts';
 
 // ── 파일 ─────────────────────────────────────────────
 
@@ -686,7 +686,8 @@ export function readExtractResponse(body: unknown, status: number | null = 200):
   // AI 스위치 꺼짐(ai_limits.enabled = false): 화면의 스위치 읽기가 늦어(4초 넘김) 놓쳤어도 여기서 꺼짐 화면으로 잇는다
   if (o.code === 'ai_off') return { kind: 'failed', reason, message: MF_FAIL[reason] || MF_FAIL.error, aiOff: true };
   // 답을 잃은 앞 읽기가 서버에서 아직 처리 중이라 보내지 않음(./ai-gate.ts)
-  if (o.code === AI_RUNNING_CODE) return failed('error', AI_RUNNING_TEXT);
+  const held = heldText(o.code);
+  if (held) return failed('error', held);
   // 요청 값 오류는 서버 문구(정해진 문구만 온다)를 그대로
   return failed(reason, reason === 'input' ? str(o.message) : undefined);
 }

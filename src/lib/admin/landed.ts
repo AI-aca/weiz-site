@@ -25,6 +25,9 @@ export function isLostReply(error: SaveError | null | undefined, status?: number
 /** 찾아보지도 못했을 때(다시 누르면 먼저 찾는다) */
 export const UNSURE_TEXT = '서버의 답을 받지 못해 저장됐는지 확인하지 못했습니다. 인터넷 연결을 확인하고 다시 누르세요. 이미 저장됐으면 두 번 만들지 않습니다.';
 
+/** 답을 잃은 앞 글을 다른 사람이 이미 고친 것 같을 때(이어 저장하면 덮어쓰고, 새로 만들면 두 건이 된다) */
+export const EDITED_TEXT = '앞서 누른 글이 이미 저장됐고 그 뒤 다른 곳에서 고쳐진 것 같습니다. 글을 또 만들지 않았습니다. 목록에서 확인하세요. 다른 글이면 한 번 더 누르세요.';
+
 const STAMP = /^\d{4}-\d{2}-\d{2}T/;
 /** 저장된 꼴의 차이를 없앤 글자: 빈 글자 · 빈 목록 · 없음은 같고, 시각은 적는 꼴(+00:00 · Z)과 상관없이, 객체는 칸 차례와 상관없이 */
 export function cell(v: unknown): string {
@@ -72,55 +75,91 @@ export const postPrint = (post: AnyRow): string => hashOf(PRINT_KEYS.map((k) => 
 interface SentMark {
   at: number;
   print: string;
+  /** 보낸 탭. 보관본 열쇠는 탭끼리 같으므로, 다른 탭이 보낸 글에는 내용이 같을 때만 잇는다(PR 410 채점 3) */
+  tab: string;
 }
 const SENT_PREFIX = 'weiz.admin.sent:';
 /** 이보다 오래된 표시는 버린다(보관본 기한과 같음) */
 const MARK_DAYS = 7;
-/** 저장소를 못 쓰는 브라우저에서도 이 화면이 열려 있는 동안은 기억한다 */
+/** 저장소를 못 쓰는 브라우저에서도 이 화면이 열려 있는 동안은 기억한다(이 탭 것만) */
 const memo = new Map<string, SentMark>();
-
-export function markSent(key: string, post: AnyRow, now: number = Date.now()): void {
-  const m = { at: now, print: postPrint(post) };
-  memo.set(key, m);
+/** 이 탭의 이름(새로 고침 · 다시 불림에도 그대로 — sessionStorage) */
+const TAB = ((): string => {
+  const made = Math.random().toString(36).slice(2);
   try {
-    globalThis.localStorage?.setItem(SENT_PREFIX + key, JSON.stringify(m));
+    const had = globalThis.sessionStorage?.getItem('weiz.admin.tab');
+    if (had) return had;
+    globalThis.sessionStorage?.setItem('weiz.admin.tab', made);
+  } catch {
+    // 이 화면이 열려 있는 동안만
+  }
+  return made;
+})();
+/** 이 열쇠로 보낸 표시 모두(탭마다 하나, 기한 안) */
+function marksOf(key: string, now: number): SentMark[] {
+  let list: SentMark[] = [];
+  try {
+    const v: unknown = JSON.parse(globalThis.localStorage?.getItem(SENT_PREFIX + key) ?? '[]');
+    if (Array.isArray(v)) list = (v as SentMark[]).filter((m) => typeof m?.at === 'number' && typeof m.print === 'string' && typeof m.tab === 'string');
+  } catch {
+    // 메모리 값을 쓴다
+  }
+  const own = memo.get(key);
+  if (own && !list.some((m) => m.tab === TAB)) list.push(own);
+  return list.filter((m) => now - m.at < MARK_DAYS * 86_400_000);
+}
+function keepMarks(key: string, list: SentMark[]): void {
+  try {
+    if (list.length) globalThis.localStorage?.setItem(SENT_PREFIX + key, JSON.stringify(list.slice(-5)));
+    else globalThis.localStorage?.removeItem(SENT_PREFIX + key);
   } catch {
     // 저장소를 못 쓰면 메모리에만
   }
 }
-export function readSent(key: string, now: number = Date.now()): SentMark | null {
-  let m = memo.get(key) ?? null;
-  try {
-    const v = JSON.parse(globalThis.localStorage?.getItem(SENT_PREFIX + key) ?? 'null') as SentMark | null;
-    if (typeof v?.at === 'number' && typeof v.print === 'string') m = v;
-  } catch {
-    // 메모리 값을 쓴다
-  }
-  return m && now - m.at < MARK_DAYS * 86_400_000 ? m : null;
+
+export function markSent(key: string, post: AnyRow, now: number = Date.now()): void {
+  const m = { at: now, print: postPrint(post), tab: TAB };
+  const others = marksOf(key, now).filter((x) => x.tab !== TAB);
+  memo.set(key, m);
+  keepMarks(key, [...others, m]);
+}
+/** 이 탭이 보낸 표시. 없으면 다른 탭이 똑같은 내용(post)으로 보낸 표시를 이 탭 것으로 넘겨받는다(탭을 닫고 새로 연 때) */
+export function readSent(key: string, now: number = Date.now(), post: AnyRow | null = null): SentMark | null {
+  const list = marksOf(key, now);
+  const own = list.find((m) => m.tab === TAB);
+  if (own || !post) return own ?? null;
+  const print = postPrint(post);
+  const same = list.find((m) => m.print === print);
+  if (!same) return null;
+  const mine = { ...same, tab: TAB };
+  memo.set(key, mine);
+  keepMarks(key, [...list.filter((m) => m !== same), mine]);
+  return mine;
 }
 export function clearSent(key: string): void {
   memo.delete(key);
-  try {
-    globalThis.localStorage?.removeItem(SENT_PREFIX + key);
-  } catch {
-    // 지울 것도 없다
-  }
+  keepMarks(key, marksOf(key, Date.now()).filter((m) => m.tab !== TAB));
 }
 
 /** 이 기기 시계와 서버 시계가 어긋나도 찾게 두는 여유(1시간). 이보다 앞서 만든 똑같은 글은 다른 글로 본다 */
 const CLOCK_SLACK_MS = 3_600_000;
+/** 내용이 달라진 글을 "앞서 보낸 그 글"로 의심하는 폭: 보낸 시각 앞뒤 2분 안에 만들어졌을 때만 */
+const NEAR_MS = 120_000;
 
-/** 표시한 새 글이 서버에 있는가: 내가 만든 최근 글 가운데 지문이 같은 것. 'unread' = 읽지 못해 모름 */
-export async function findSent(supabase: SupabaseClient, uid: string, m: SentMark): Promise<(AnyRow & { id: number }) | null | 'unread'> {
+/**
+ * 표시한 새 글이 서버에 있는가: 내가 만든 최근 글 가운데 지문이 같은 것. 'unread' = 읽지 못해 모름.
+ * 'edited' = 지문은 다르지만 그때 만든 같은 틀의 내 글이 그 뒤 고쳐졌다(다른 사람이 고친 그 글일 수 있다 — PR 410 채점 6)
+ */
+export async function findSent(supabase: SupabaseClient, uid: string, m: SentMark, post: AnyRow): Promise<(AnyRow & { id: number }) | null | 'unread' | 'edited'> {
   try {
     const { data, error } = await supabase.from('posts').select('*').eq('author_id', uid).order('id', { ascending: false }).limit(20);
     if (error || !Array.isArray(data)) return 'unread';
-    return (
-      (data as (AnyRow & { id: number })[]).find((r) => {
-        const t = Date.parse(String(r.created_at ?? ''));
-        return !(t < m.at - CLOCK_SLACK_MS) && postPrint(r) === m.print;
-      }) ?? null
-    );
+    const made = (r: AnyRow) => Date.parse(String(r.created_at ?? ''));
+    const rows = data as (AnyRow & { id: number })[];
+    const hit = rows.find((r) => !(made(r) < m.at - CLOCK_SLACK_MS) && postPrint(r) === m.print);
+    if (hit) return hit;
+    const near = (r: AnyRow) => Math.abs(made(r) - m.at) < NEAR_MS && Date.parse(String(r.updated_at ?? '')) > made(r);
+    return rows.some((r) => near(r) && cell(r.type) === cell(post.type) && cell(r.template) === cell(post.template)) ? 'edited' : null;
   } catch {
     return 'unread';
   }
@@ -138,9 +177,13 @@ export async function makeOnce<T>(
   supabase: SupabaseClient,
   o: { uid: string; key: string; post: AnyRow; send: () => PromiseLike<{ data: T | null; error: SaveError | null; status?: number }>; found: (row: AnyRow & { id: number }) => T },
 ): Promise<Made<T>> {
-  const before = readSent(o.key);
+  const before = readSent(o.key, Date.now(), o.post);
   if (before) {
-    const row = await findSent(supabase, o.uid, before);
+    const row = await findSent(supabase, o.uid, before, o.post);
+    if (row === 'edited') {
+      clearSent(o.key);
+      return { data: null, found: false, error: { message: EDITED_TEXT } };
+    }
     if (row === 'unread') return { data: null, found: false, error: { message: UNSURE_TEXT } };
     // 그 사이 틀을 바꿨으면 다른 글이다(틀은 만든 뒤 바꿀 수 없다)
     if (row && (o.post.template === undefined || cell(row.template) === cell(o.post.template))) return { data: o.found(row), found: true, error: null };
@@ -154,7 +197,9 @@ export async function makeOnce<T>(
     return { data: null, found: false, error };
   }
   const mark = readSent(o.key);
-  const row = mark ? await findSent(supabase, o.uid, mark) : null;
+  const row = mark ? await findSent(supabase, o.uid, mark, o.post) : null;
+  // 'edited' 는 방금 보낸 글일 리 없다(고칠 틈이 없다) — 다시 누를 때 찾는다
+  if (row === 'edited') return { data: null, found: false, error };
   if (row === 'unread') return { data: null, found: false, error: { message: UNSURE_TEXT } };
   return row ? { data: o.found(row), found: true, error: null } : { data: null, found: false, error };
 }

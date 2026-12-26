@@ -417,7 +417,92 @@ each('수정 요청 보내기의 답을 잃음 → 요청 1건, 다시 눌러도
   assert.equal(log.filter(is('POST', 'post_edit_request_submit')).length, 2);
 });
 
+/** 사진 한 장을 더한 수정 요청을 열어 둔 센터 관리자 화면 */
+async function openAsked(page, n) {
+  const tables = auditTables();
+  const post = tables.posts.find((p) => p.id === 13);
+  const media = `${new URL(process.env.PUBLIC_SUPABASE_URL).origin}/storage/v1/object/public/media/songdo`;
+  const pic = { url: `${media}/fake-new.webp`, thumb: `${media}/fake-new.w800.webp`, alt: '', width: 800, height: 600 };
+  const asked = { title: '[가짜] 고친 공지 제목', images: [...(post.images ?? []), pic] };
+  tables.post_edit_requests = [
+    { post_id: 13, status: 'open', post_values: asked, event_values: null, base_updated_at: post.updated_at ?? null, base_event_updated_at: null, requested_by: MANAGER.id, requested_at: '2026-12-25T00:00:00Z', return_reason: null, reviewed_at: null, updated_at: '2026-12-25T00:00:00Z' },
+  ];
+  const log = await mock(page, ref, { admin: MANAGER, tables, lost: n.lost });
+  await page.goto(`${base}/admin/notices/#edit-13`);
+  await page.locator('[data-edit-box="open"]').waitFor();
+  const removed = () => log.filter((l) => l.table === 'storage' && l.method === 'DELETE').length;
+  return { tables, post, asked, removed };
+}
+for (const [what, how] of [['닿지 않음 · 총괄이 이미 반영함', 'applied'], ['답만 잃음', 'withdrawn'], ['닿지 않음', 'left']]) {
+  each(`사진을 더한 수정 요청 거두기: ${what} → ${{ applied: '이미 반영되었다고 알리고 공개 글의 사진을 지우지 않는다', withdrawn: '거뒀다고 알리고 요청에만 있던 사진을 지운다', left: '거두지 못했다고 알리고 요청 · 사진이 그대로' }[how]}`, async (page, view) => {
+    const n = net();
+    const { tables, post, asked, removed } = await openAsked(page, n);
+    if (how === 'applied') {
+      Object.assign(post, asked, { updated_at: '2026-12-26T01:00:00Z' });
+      tables.post_edit_requests.length = 0;
+    }
+    n.on(is('POST', 'post_edit_request_withdraw'), how === 'withdrawn' ? true : 'before', 3);
+    await page.locator('[data-action="edit-withdraw"]').click();
+    if (how === 'left') {
+      await errorSays(page, /서버에 연결하지 못했습니다/);
+      assert.equal(tables.post_edit_requests.length, 1);
+      assert.equal(removed(), 0);
+      return;
+    }
+    await see(page.getByText(how === 'applied' ? '수정 요청이 이미 반영되었습니다' : '수정 요청을 거뒀습니다', { exact: false }).first());
+    if (how === 'applied') await checkScreen(page, `이미 반영됨 ${view.key}`, view.width);
+    await see(page.locator('[data-edit-box="none"]'));
+    assert.equal(removed(), how === 'applied' ? 0 : 2, '보관함에 보낸 지우기');
+    assert.equal(await page.getByLabel(/제목(?! 얹지)/).inputValue(), post.title);
+  });
+}
+
+each('두 탭에서 새 글: 첫 탭이 답도 확인도 잃은 뒤 둘째 탭에서 다른 글을 저장 → 첫 글을 덮지 않고, 첫 탭에서 다시 눌러도 모두 2건', async (page) => {
+  const { n, tables } = await newNotice(page);
+  const two = await page.context().newPage();
+  two.setDefaultTimeout(12_000);
+  two.on('dialog', (d) => void d.accept());
+  await mock(two, ref, { admin: MANAGER, tables, keepInserts: true, lost: () => false });
+  await two.goto(`${base}/admin/write/?from=notice`);
+  const other = two.locator('[data-template="general_notice"]');
+  await other.or(two.locator('[data-write-step="info"]')).first().waitFor();
+  if (await other.count()) await other.click();
+  await two.locator('[data-write-step="info"]').waitFor();
+  n.on(is('POST', 'posts'));
+  cutReads(n, 'posts', 9);
+  await act(page, 'draft').click();
+  await errorSays(page, UNSURE);
+  await two.getByLabel(/제목(?! 얹지)/).fill('[가짜] 둘째 탭 글');
+  await two.locator('[data-write-step="info"] textarea[data-field="body"]').fill('가짜 둘째 본문');
+  await act(two, 'draft').click();
+  await saved(two);
+  assert.deepEqual(tables.posts.map((p) => p.title).sort(), [TITLE, '[가짜] 둘째 탭 글'].sort());
+  n.clear();
+  await act(page, 'draft').click();
+  await saved(page);
+  assert.deepEqual(tables.posts.map((p) => p.title).sort(), [TITLE, '[가짜] 둘째 탭 글'].sort());
+});
+
 // ── 사진 ────────────────────────────────────────────────
+each('사진 있는 새 글: 저장됐는데 답도 확인도 잃음 → [버리고 처음부터]를 눌러도 서버에 저장된 글의 사진은 지우지 않는다', async (page) => {
+  await fakeFaces(page);
+  const { n, log, tables } = await newNotice(page);
+  await page.locator('[data-photo-input]').setInputFiles([(await fakePhotos()).empty]);
+  await waitMask(page);
+  await confirmMask(page);
+  await see(page.locator('.adm-photo[data-status="ready"]'));
+  n.on(is('POST', 'posts'));
+  cutReads(n, 'posts', 9);
+  await act(page, 'draft').click();
+  await errorSays(page, UNSURE);
+  assert.equal(tables.posts[0].images.length, 1, '시험 전제: 서버에는 사진과 함께 저장됨');
+  n.clear();
+  await page.reload();
+  await page.locator('[data-resume-drop]').click();
+  await page.waitForTimeout(1500);
+  assert.equal(log.filter((l) => l.table === 'storage' && l.method === 'DELETE').length, 0, '저장된 글의 사진을 지움');
+});
+
 each('사진 세 장: 한 장은 닿지 않고 한 장은 답을 잃음 → 된 것은 남고 [다시] 로 셋, 보관함에 같은 사진이 두 벌 생기지 않는다', async (page) => {
   await fakeFaces(page);
   const { n, log, tables } = await newNotice(page);
@@ -516,7 +601,7 @@ each('화면을 여는데 로그인을 새로 받지 못함 → 로그인은 그
 });
 
 // ── 5) AI ───────────────────────────────────────────────
-each('AI 대표 이미지: 답을 잃은 뒤 서버가 아직 만드는 중이면 다시 눌러도 부르지 않고, 끝난 뒤에만 다시 부른다 · 빠르게 두 번 눌러도 한 번', async (page, view) => {
+each('AI 대표 이미지: 답을 잃은 뒤 서버가 아직 만드는 중이면 다시 눌러도 부르지 않고, 끝났으면 횟수를 또 쓴다고 알린 뒤에만 다시 부른다 · 빠르게 두 번 눌러도 한 번', async (page, view) => {
   const runs = [];
   let calls = 0;
   const { tables } = await newNotice(page, {
@@ -540,7 +625,12 @@ each('AI 대표 이미지: 답을 잃은 뒤 서버가 아직 만드는 중이�
   await see(page.locator('[data-ai-image-status]').filter({ hasText: /아직 처리하고 있어 다시 보내지 않았습니다/ }));
   assert.equal(calls, 1, '만드는 중인데 유료 호출이 또 나감');
   await checkScreen(page, `AI 처리 중 ${view.key}`, view.width);
-  runs[0].outcome = 'failed';
+  // 서버가 끝낸 뒤: 횟수를 또 쓴다고 한 번 알리고, 다시 누르면 부른다
+  runs[0].outcome = 'passed';
+  await make.click();
+  await see(page.locator('[data-ai-image-status]').filter({ hasText: /다시 누르면 새로 부르고 횟수를 한 번 더 씁니다/ }));
+  assert.equal(calls, 1, '알리지 않고 유료 호출이 또 나감');
+  await checkScreen(page, `AI 끝남 알림 ${view.key}`, view.width);
   await make.click();
   await see(page.locator('[data-ai-image-status]').filter({ hasText: /오늘 AI 대표 이미지 횟수를 다 썼습니다/ }));
   assert.equal(calls, 2);
@@ -598,4 +688,43 @@ each('합격 실적 붙여넣기: 답도 확인도 잃음 → "저장되지 않�
   await d.locator('[data-action="save"]').click();
   await see(page.getByText('2건을 숨긴 채 저장했습니다.'));
   assert.equal(tables.result_entries.length - had, 2, '같은 실적이 두 번 들어감');
+});
+
+each('합격 실적의 비고 고치기: 저장이 닿지 않은 사이 다른 사람이 공개 여부를 바꿈 → "저장했습니다"라고 하지 않고 창이 남는다', async (page) => {
+  const n = net();
+  const tables = { result_entries: structuredClone(FAKE_RESULT_ENTRIES), result_settings: [] };
+  await mock(page, ref, { admin: OWNER, tables, lost: n.lost });
+  await page.goto(`${base}/admin/results/`);
+  const card = page.locator('[data-entry-id]').first();
+  const id = await card.getAttribute('data-entry-id');
+  await card.locator('[data-row-edit]').click();
+  const d = page.locator('dialog[open]');
+  await page.waitForTimeout(800);
+  await d.getByLabel(/비고|메모/).first().fill('가짜 새 비고');
+  const row = tables.result_entries.find((x) => String(x.id) === id);
+  Object.assign(row, { is_visible: !row.is_visible, updated_at: new Date(Date.now() + 1000).toISOString() });
+  n.on(is('PATCH', 'result_entries'), 'before', 3);
+  await d.locator('[data-action="save"]').click();
+  await see(d.getByText('서버에 연결하지 못했습니다', { exact: false }).first());
+  assert.notEqual(row.memo, '가짜 새 비고');
+  assert.equal(await d.getByLabel(/비고|메모/).first().inputValue(), '가짜 새 비고');
+});
+
+each('예약 상태: 답도 확인도 잃고 다시 누름 → 다른 관리자가 바꿨다고 하지 않고 "바꿨습니다"', async (page) => {
+  const n = net();
+  const tables = { ...auditTables(), inquiry_edit_bundle: {} };
+  await mock(page, ref, { admin: MANAGER, tables, lost: n.lost });
+  await page.goto(`${base}/admin/inquiries/`);
+  await page.locator('.adm-card--button').first().click();
+  const d = page.locator('dialog[open]');
+  const go = d.getByRole('button', { name: '취소', exact: true }).first();
+  n.on(is('PATCH', 'inquiries'));
+  cutReads(n, 'inquiries');
+  await go.click();
+  await see(d.getByText('서버에 연결하지 못했습니다', { exact: false }).first(), { timeout: 20_000 });
+  assert.equal(tables.inquiries.filter((r) => r.status === 'canceled').length > 0, true, '시험 전제: 서버에는 바뀜');
+  n.clear();
+  await go.click();
+  await see(d.getByText('상태를 "취소"로 바꿨습니다', { exact: false }).first());
+  assert.equal(await d.getByText('다른 관리자가', { exact: false }).count(), 0);
 });

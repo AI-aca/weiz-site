@@ -55,6 +55,9 @@ export const EDIT_TEXT = {
   return: '돌려보내기',
   sent: '수정 요청을 보냈습니다. 총괄 관리자가 반영하면 공개 글이 바뀝니다.',
   withdrawn: '수정 요청을 거뒀습니다. 공개 글은 그대로입니다.',
+  /** 거두기의 답을 잃고 다시 읽어 보니 */
+  alreadyApplied: '수정 요청이 이미 반영되었습니다. 거두지 않았고, 공개 글은 고친 내용으로 보입니다.',
+  goneChanged: '수정 요청은 이미 없고 그 사이 공개 글이 바뀌었습니다. 새로 읽은 공개 글을 확인하세요.',
   applied: '반영했습니다. 공개 글이 바뀌었습니다.',
   returnedDone: '돌려보냈습니다. 공개 글은 그대로입니다.',
   managerNote: '공개 중인 글입니다. 고친 내용은 "수정 요청"으로 따로 저장되고, 총괄 관리자가 반영할 때까지 방문자에게는 지금 글이 그대로 보입니다.',
@@ -85,6 +88,9 @@ export const EDIT_TEXT = {
   applyConfirm: '반영할까요? 공개 글이 바로 바뀝니다.',
   unpublishWithRequest: '내리면 수정 요청은 반영할 수 없게 됩니다(남은 요청은 거둘 수 있습니다). 내릴까요?',
 } as const;
+
+/** 거두기를 누른 뒤 알림(끝마다) */
+export const WITHDRAW_TEXT = { withdrawn: EDIT_TEXT.withdrawn, applied: EDIT_TEXT.alreadyApplied, changed: EDIT_TEXT.goneChanged } as const;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -534,6 +540,15 @@ export function mediaAfterWithdraw(post: MediaSet, request: MediaSet): string[] 
   return mediaToRemove(request, post, []);
 }
 
+/**
+ * 거두기가 끝난 뒤 지울 파일: 요청에만 있던 파일 + 이번에 올렸지만 보내지 않은 파일. 화면을 연 때의 공개 글(post)이 쓰는 것은 두고,
+ * 다시 읽은 공개 글(now — 답을 잃었을 때)이 쓰는 것도 둔다(그 사이 반영됐으면 요청의 사진이 공개 글의 사진이다 — PR 410 채점 1).
+ */
+export function mediaAfterGone(post: MediaSet, request: MediaSet, fresh: Iterable<string>, now: MediaSet | null): string[] {
+  const live = new Set([...urlsOf(post), ...(now ? urlsOf(now) : [])]);
+  return [...new Set([...mediaAfterWithdraw(post, request), ...fresh])].filter((u) => !live.has(u));
+}
+
 /** 반영한 뒤 지울 파일: 공개 글에서 빠진 옛 파일(지금 편집 화면의 [빼기] 뒤 저장과 같은 판단) */
 export function mediaAfterApply(post: MediaSet, applied: MediaSet): string[] {
   return mediaToRemove(post, applied, []);
@@ -582,12 +597,40 @@ export async function submitEditRequest(
   return { updatedAt, error };
 }
 
-export async function withdrawEditRequest(supabase: SupabaseClient, req: EditRequest): Promise<SaveError | null> {
+/**
+ * 거두기의 끝: withdrawn(거둠) · applied(그 사이 총괄이 반영함) · changed(요청은 없는데 공개 글이 달라져 어느 쪽인지 모름).
+ * post · event 는 답을 잃어 다시 읽었을 때만 있다(지금 공개 글 · 일정 — 화면과 파일 정리는 이 값으로).
+ */
+export type WithdrawEnd = { error: SaveError } | { error: null; how: 'withdrawn' | 'applied' | 'changed'; post: AnyRow | null; event: AnyRow | null };
+
+/**
+ * 거두기. 답을 잃으면 다시 읽어 셋을 가른다 — 요청이 남아 있으면 거두지 못한 것(오류 그대로), 없으면 반영된 요청도 없어지므로
+ * 공개 글 · 일정이 화면을 연 때와 같을 때만 "거둠"이다(PR 410 채점 1). post · event 는 화면이 읽어 둔 공개 글 · 짝 일정.
+ */
+export async function withdrawEditRequest(supabase: SupabaseClient, req: EditRequest, post: AnyRow, event: AnyRow | null = null): Promise<WithdrawEnd> {
   const res = await supabase.rpc('post_edit_request_withdraw', { p_post: req.post_id, p_request_updated_at: req.updated_at || null });
-  return unlessDone(req, 'withdraw', res, async () => {
+  let end: WithdrawEnd = { error: null, how: 'withdrawn', post: null, event: null };
+  const error = await unlessDone(req, 'withdraw', res, async () => {
     const now = await loadEditRequest(supabase, req.post_id);
-    return now.state === 'on' && !now.req;
+    if (now.state !== 'on' || now.req) return false;
+    // 요청이 없어진 것을 본 다음에 읽는다 — 먼저 읽은 공개 글은 반영 전 글일 수 있다
+    const [p, e] = await Promise.all([readById(supabase, 'posts', req.post_id), event ? readById(supabase, 'events', String(event.id)) : null]);
+    if (!p || (event && !e)) return false;
+    const same = tsOf(p.updated_at) === tsOf(post.updated_at) && (!event || tsOf(e?.updated_at) === tsOf(event.updated_at));
+    end = { error: null, how: same ? 'withdrawn' : holdsRequest(p, e, req) ? 'applied' : 'changed', post: p, event: e };
+    return true;
   });
+  return error ? { error } : end;
+}
+const readById = async (supabase: SupabaseClient, table: 'posts' | 'events', id: number | string): Promise<AnyRow | null> => {
+  const { data, error } = await supabase.from(table).select('*').eq('id', id).maybeSingle();
+  return error ? null : (data as AnyRow | null);
+};
+/** 요청한 글 칸 · 일정 칸이 모두 지금 줄에 있는가. 일정 칸이 있는데 일정을 못 읽었으면 거짓 */
+function holdsRequest(post: AnyRow, event: AnyRow | null, req: EditRequest): boolean {
+  if (Object.keys(postChanges(post, req.post_values)).length) return false;
+  const want = req.event_values ?? {};
+  return !Object.keys(want).length || (!!event && !Object.keys(eventChanges(event, want)).length);
 }
 
 export async function returnEditRequest(supabase: SupabaseClient, req: EditRequest, reason: string): Promise<SaveError | null> {
@@ -611,8 +654,10 @@ export async function applyEditRequest(supabase: SupabaseClient, req: EditReques
     p_stale_ok: staleOk,
   });
   return unlessDone(req, 'apply', res, async () => {
-    const [now, p] = await Promise.all([loadEditRequest(supabase, req.post_id), supabase.from('posts').select('*').eq('id', req.post_id).maybeSingle()]);
-    const row = p.data as AnyRow | null;
-    return now.state === 'on' && !now.req && !!row && !Object.keys(postChanges(row, req.post_values)).length;
+    const now = await loadEditRequest(supabase, req.post_id);
+    if (now.state !== 'on' || now.req) return false;
+    // 거둬진 요청도 없어진다 — 글 칸과 일정 칸이 모두 들어 있을 때만 반영된 것이다
+    const [p, e] = await Promise.all([readById(supabase, 'posts', req.post_id), event ? readById(supabase, 'events', String(event.id)) : null]);
+    return !!p && holdsRequest(p, e, req);
   });
 }

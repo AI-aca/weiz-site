@@ -333,6 +333,8 @@ export async function insertEntries(sb: SupabaseClient | null, inputs: readonly 
   return got.ok ? fail(r) : { ok: false, reason: 'error', message: INSERT_LOST_TEXT.unsure };
 }
 
+/** 답을 잃은 고치기가 들어갔는지 견주지 못했을 때 */
+export const UPDATE_UNSURE_TEXT = '서버의 답을 받지 못해 저장됐는지 확인하지 못했습니다. 인터넷 연결을 확인하고 다시 누르세요.';
 /** 답을 잃은 고치기(줄 · 읽은 시각 · 보낸 값의 지문) */
 let lostUpdate = '';
 
@@ -342,7 +344,8 @@ export async function updateEntry(sb: SupabaseClient | null, id: string, patch: 
   for (const k of ENTRY_UPDATE_COLUMNS) if (Object.hasOwn(patch, k)) values[k] = patch[k];
   if (typeof values.student_name === 'string') values.student_name = btrim(values.student_name);
   const r = await call(sb, (c) => c.from('result_entries').update(values).eq('id', id).eq('updated_at', updatedAt).select(RETURNING), savedRows);
-  // 답을 잃었거나, 앞서 답을 잃고 다시 눌러 0줄이면: 다시 읽어 보낸 값이 들어 있으면 저장된 것으로 본다(실명 · 메모는 읽지 않는다 — 이름은 가린 꼴로 견준다)
+  // 답을 잃었거나, 앞서 답을 잃고 다시 눌러 0줄이면: 다시 읽어 보낸 값이 들어 있으면 저장된 것으로 본다. 실명 · 비고는 관리자용 읽기 함수로 견준다 —
+  // 견주지 않으면 닿지 않은 비고를 다른 사람이 고친 것만 보고 "저장했습니다"라고 한다(PR 410 채점 2)
   const lost = !r.ok && isLostReply(r.error);
   const mark = `${id} ${updatedAt} ${hashOf(cell(values))}`;
   if (lost || (r.ok && !r.data[0] && lostUpdate === mark)) {
@@ -350,8 +353,14 @@ export async function updateEntry(sb: SupabaseClient | null, id: string, patch: 
     const open = Object.keys(values).filter((k) => k !== 'student_name' && k !== 'memo');
     const got = await call(sb, (c) => c.from('result_entries').select([RETURNING, ...open.filter((k) => k !== 'is_visible')].join(', ')).eq('id', id), (d) => (Array.isArray(d) ? (d[0] as (Saved & Record<string, unknown>) | undefined) : undefined));
     const now = got.ok ? got.data : undefined;
-    const named = typeof values.student_name !== 'string' || now?.masked_name === maskName(values.student_name);
-    if (now && now.updated_at !== updatedAt && named && open.every((k) => cell(now[k]) === cell(values[k]))) return { ok: true, data: now };
+    if (now && now.updated_at !== updatedAt && open.every((k) => cell(now[k]) === cell(values[k]))) {
+      const hidden = (['student_name', 'memo'] as const).filter((k) => Object.hasOwn(values, k));
+      const own = hidden.length ? await readEntryPrivate(sb, [id]) : null;
+      const row = own?.ok ? own.data.get(id) : undefined;
+      if (own && !row) return { ok: false, reason: 'error', message: UPDATE_UNSURE_TEXT };
+      if (hidden.every((k) => cell(row?.[k]) === cell(values[k]))) return { ok: true, data: now };
+    }
+    if (lost && !got.ok) return { ok: false, reason: 'error', message: UPDATE_UNSURE_TEXT };
   }
   if (!r.ok) return fail(r);
   return r.data[0] ? { ok: true, data: r.data[0] } : { ok: false, reason: 'conflict', message: RESULT_TEXT.conflict };

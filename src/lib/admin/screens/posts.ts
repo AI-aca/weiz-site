@@ -47,6 +47,7 @@ import { TEMPLATES, conceptMode, factsSaveData, isFactsTemplate, isTemplateCode,
 import { storyFields, type StoryFields } from '../editor/story-fields';
 import { autoStore, cleanupMedia, dropNotes, field, holdFields, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
+import { dropFresh } from '../editor/orphans';
 import { photoManager, textPicNote } from '../editor/photos';
 import { makeFromHref } from '../make-from-read';
 import { openPreview } from '../editor/preview';
@@ -74,11 +75,12 @@ import {
   loadEditRequest,
   loadEditRequests,
   mediaAfterSubmit,
-  mediaAfterWithdraw,
+  mediaAfterGone,
   mediaOf,
   postChanges,
   submitEditRequest,
   withRequest,
+  WITHDRAW_TEXT,
   withdrawEditRequest,
   type EditLoad,
   type EditRequest,
@@ -664,8 +666,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
                 if (!window.confirm('이 기기에 남은 글을 버릴까요? 되돌릴 수 없습니다.')) return;
                 clearDraft(key);
                 banner?.remove();
-                const inRow = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
-                for (const url of stored.fresh) if (!inRow.has(url)) await removeMedia(ctx.supabase, url);
+                await dropFresh(ctx.supabase, ctx.admin, stored.fresh);
               },
             },
             newerOnServer ? KEPT_TAGS.useServer : '버리기',
@@ -1567,16 +1568,15 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (!row || !ereq) return;
       if (!window.confirm(EDIT_TEXT.withdrawConfirm)) return;
       setBusy(true);
-      const err = await withdrawEditRequest(ctx.supabase, ereq);
-      if (err) return fail(errorText(err));
-      const live = new Set([original.cover, ...original.images.flatMap((i) => [i.url, i.thumb]), ...original.files.map((f) => f.url)]);
-      for (const url of [...mediaAfterWithdraw(original, mediaOf(withRequest(row, ereq))), ...[...fresh].filter((u) => !live.has(u))]) await removeMedia(ctx.supabase, url);
+      const end = await withdrawEditRequest(ctx.supabase, ereq, row);
+      if (end.error) return fail(errorText(end.error));
+      for (const url of mediaAfterGone(original, mediaOf(withRequest(row, ereq)), fresh, end.post && mediaOf(end.post))) await removeMedia(ctx.supabase, url);
       fresh.clear();
       dirty = false;
       clearDraft(key);
       teardown();
       leaveEditor = null;
-      toast(EDIT_TEXT.withdrawn);
+      toast(WITHDRAW_TEXT[end.how]);
       clear(body);
       void loadAndEdit(row.id);
     }
@@ -1681,7 +1681,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         }
       }
       // 기기에 남긴 글이 쓰는 파일은 두고(이어 쓰기), 그렇지 않으면 이번에 올린 파일을 지운다.
-      if (!savedLocally) for (const url of fresh) await removeMedia(ctx.supabase, url);
+      if (!savedLocally) await dropFresh(ctx.supabase, ctx.admin, fresh);
       teardown();
       return true;
     };

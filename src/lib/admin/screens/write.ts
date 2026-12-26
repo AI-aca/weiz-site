@@ -115,6 +115,7 @@ import { BODY_HELP, bodyField } from '../editor/body-field';
 import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
 import { autoStore, cleanupMedia, dropNotes, field, holdFields, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
+import { dropFresh } from '../editor/orphans';
 import { createPhotoUndo } from '../editor/photo-undo';
 import { photoManager, type PhotoItem, type Photos } from '../editor/photos';
 import { aiCoverPanel } from '../editor/ai-cover';
@@ -223,11 +224,12 @@ import {
   keptEventRows,
   loadEditRequest,
   mediaAfterSubmit,
-  mediaAfterWithdraw,
+  mediaAfterGone,
   mediaOf,
   postChanges,
   submitEditRequest,
   withRequest,
+  WITHDRAW_TEXT,
   withdrawEditRequest,
   type EditLoad,
   type EditRequest,
@@ -1571,8 +1573,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         dirty = true;
       } else {
         clearDraft(keyNow());
-        const inRow = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
-        for (const url of d.fresh) if (!inRow.has(url)) await removeMedia(ctx.supabase, url);
+        await dropFresh(ctx.supabase, ctx.admin, d.fresh);
       }
       go(step);
     };
@@ -1659,8 +1660,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
               window.clearTimeout(timer);
               dirty = false;
               clearDraft(keyNow());
-              const inRow = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
-              for (const url of fresh) if (!inRow.has(url)) await removeMedia(ctx.supabase, url);
+              await dropFresh(ctx.supabase, ctx.admin, fresh);
               location.reload();
             },
           },
@@ -5614,10 +5614,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (!row || !ereq) return;
     if (!window.confirm(EDIT_TEXT.withdrawConfirm)) return;
     setBusy(true);
-    const err = await withdrawEditRequest(ctx.supabase, ereq);
-    if (err) return fail(errorText(err));
-    const live = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
-    for (const url of [...mediaAfterWithdraw(original, mediaOf(withRequest(row, ereq))), ...[...fresh].filter((u) => !live.has(u))]) await removeMedia(ctx.supabase, url);
+    const end = await withdrawEditRequest(ctx.supabase, ereq, row, eventRow);
+    if (end.error) return fail(errorText(end.error));
+    for (const url of mediaAfterGone(original, mediaOf(withRequest(row, ereq)), fresh, end.post && mediaOf(end.post))) await removeMedia(ctx.supabase, url);
+    // 그 사이 반영됐거나 바뀌었으면 새로 읽은 공개 글 · 일정으로 연다
+    if (end.post) {
+      row = end.post as Row;
+      original = mediaOf(row);
+    }
+    if (end.event) eventRow = end.event;
     fresh.clear();
     window.clearTimeout(timer);
     clearDraft(keyNow());
@@ -5628,7 +5633,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     resumed = null;
     afterRequest = false;
     setBusy(false);
-    toast(EDIT_TEXT.withdrawn);
+    toast(WITHDRAW_TEXT[end.how]);
     go('info');
   }
 

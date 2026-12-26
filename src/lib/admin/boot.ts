@@ -16,8 +16,7 @@ import { watchKeyboard } from './editor/viewport';
 import { keepFocus } from './focus-keep';
 import { forgetHandoffs } from './make-from-handoff';
 import { forgetSessionKeeps } from './session-keep';
-import { removeMedia } from './media';
-import { sweepOrphans } from './editor/orphans';
+import { dropFresh, sweepOrphans } from './editor/orphans';
 import { refreshNavCount } from './review-queue';
 
 export type Role = 'owner' | 'manager';
@@ -196,14 +195,16 @@ function loginLink(): HTMLElement {
  * 로그아웃(머리글 · "권한이 없습니다" 화면 같은 길): 이 계정이 이 기기에 남긴 글 보관본(editor/draft.ts)을 지운 뒤 로그아웃한다.
  * 공용 PC 에서 다음 사람이 브라우저 저장소로 쓰던 글을 읽지 못하게. 남은 글이 있으면 건수를 알리고 묻는다.
  */
-export async function logout(supabase: SupabaseClient, adminId: string | null): Promise<void> {
+export async function logout(supabase: SupabaseClient, adminId: string | null, admin: AdminContext['admin'] | null = null): Promise<void> {
   if (adminId) {
     // 화면이 쓰던 내용(자동 보관 0.6초 전)도 먼저 보관해 건수에 넣는다
     window.dispatchEvent(new Event(FLUSH_EVENT));
     const n = accountDraftCount(adminId);
     if (n && !window.confirm(`서버에 저장하지 않은 글 ${n}건이 이 기기에 남아 있습니다. 로그아웃하면 이 기기에서 지워집니다. 로그아웃할까요?`)) return;
     // 보관본에만 있던 새 사진 · 파일은 보관함에서도 지운다(로그인한 채로 — 실패해도 로그아웃은 한다)
-    for (const url of forgetAccount(adminId)) await removeMedia(supabase, url).catch(() => false);
+    const fresh = forgetAccount(adminId);
+    // 권한이 없어진 계정은 보관함에서 지울 수 없다
+    if (admin) await dropFresh(supabase, admin, fresh);
   }
   // 자료로 만들기가 이 탭에 잠깐 둔 넘기기 글도(관리자와 관계없이 — 다음 사람이 같은 탭에서 읽지 못하게)
   forgetHandoffs();
@@ -409,7 +410,7 @@ function setupChrome(ctx: AdminContext): void {
   const logoutBtn = q<HTMLButtonElement>('[data-admin-logout]');
   if (logoutBtn) {
     logoutBtn.hidden = false;
-    logoutBtn.addEventListener('click', () => void logout(ctx.supabase, ctx.admin.id));
+    logoutBtn.addEventListener('click', () => void logout(ctx.supabase, ctx.admin.id, ctx.admin));
   }
 
   const nav = q<HTMLElement>('[data-admin-nav]');
