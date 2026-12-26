@@ -86,6 +86,51 @@ test('확정 톤(남색 기울기 · 18/20/12px · 사진 위 제목 · 관리�
   }
 });
 
+test('자리를 정해 둔 값 넷은 그 자리 · 그 값에서만 봐 준다(docs/18 2-3)', { timeout: 60_000 }, async () => {
+  const mix = (n) => `color-mix(in srgb,var(--c-ink) ${n}%,transparent)`;
+  const glow = (last) => `0 0 3px var(--c-ink),0 0 4px var(--c-ink),0 0 4px var(--c-ink),0 0 2px ${mix(90)},0 0 3px ${mix(90)},0 0 4px ${mix(last)}`;
+  const fade = (dir, end = 'var(--c-bg) 24px') => `linear-gradient(to ${dir},transparent 12px,${end})`;
+  /** 네 자리의 화면. 값은 src 의 지금 값이 기본 */
+  const four = ({ sheet = '10px', mark = '4px', next = fade('right'), prev = fade('left'), sub = glow(95) } = {}) =>
+    page(
+      `<div class="center-header"><button class="center-header__more center-header__more--prev">[시험] 앞</button><button class="center-header__more">[시험] 뒤</button></div>
+<div class="ocard"><span class="ocard__sub">[시험] 과정</span></div><span class="pcard__tbl"><span class="pcard__tbl-sheet">[시험] 표</span></span><span class="pcard__blank"><span class="pcard__blank-sheet">[시험] 종이</span></span>
+<div class="res"><span class="res-mark">우</span></div>`,
+      `${TONE}button{border:0;background:var(--c-bg)}.pcard__tbl-sheet,.pcard__blank-sheet{border-radius:${sheet}}.res-mark{border-radius:${mark}}.center-header__more{background:${next}}.center-header__more--prev{background:${prev}}.ocard__sub{text-shadow:${sub}}`,
+    );
+  const browser = await chromium.launch();
+  const hits = async (html) => {
+    const r = await tone(browser, html);
+    return [...r.radius, ...r.decor].map((s) => /(?:span|button|div|p)\.[\w-]+(?:\.[\w-]+)?/.exec(s)[0]);
+  };
+  try {
+    assert.deepEqual(await tone(browser, four()), { colors: [], radius: [], decor: [] }, '네 자리의 지금 값');
+
+    // 같은 자리라도 값이 다르면 걸린다
+    assert.deepEqual(await hits(four({ sheet: '11px' })), ['span.pcard__tbl-sheet', 'span.pcard__blank-sheet']);
+    assert.deepEqual(await hits(four({ sheet: '4px' })), ['span.pcard__tbl-sheet', 'span.pcard__blank-sheet'], '다른 자리의 4px');
+    assert.deepEqual(await hits(four({ sheet: '10px 10px 10px 6px' })), ['span.pcard__tbl-sheet', 'span.pcard__blank-sheet'], '한 모서리만 달라도');
+    assert.deepEqual(await hits(four({ mark: '10px' })), ['span.res-mark'], '다른 자리의 10px');
+    assert.deepEqual(await hits(four({ next: fade('right', 'var(--c-gold) 24px') })), ['button.center-header__more']);
+    assert.deepEqual(await hits(four({ next: fade('right', 'var(--c-bg) 40px') })), ['button.center-header__more']);
+    assert.deepEqual(await hits(four({ prev: fade('right') })), ['button.center-header__more.center-header__more--prev'], '번지는 쪽이 거꾸로');
+    assert.deepEqual(await hits(four({ sub: glow(60) })), ['span.ocard__sub']);
+    assert.deepEqual(await hits(four({ sub: '0 2px 8px var(--c-ink)' })), ['span.ocard__sub']);
+
+    // 같은 값이라도 다른 자리면 걸린다
+    const away = page(
+      '<div class="a10">[시험] 10px</div><div class="a4">[시험] 4px</div><div class="afade">[시험] 흰 번짐</div><p class="aglow">[시험] 그림자</p><span class="res-mark">우</span><span class="pcard__tbl-sheet">[시험] 카드 밖 표</span>',
+      `${TONE}.a10,.pcard__tbl-sheet{border-radius:10px}.a4,.res-mark{border-radius:4px}.afade{background:${fade('right')}}.aglow{text-shadow:${glow(95)}}`,
+    );
+    assert.deepEqual(await hits(away), ['div.a10', 'div.a4', 'span.res-mark', 'span.pcard__tbl-sheet', 'div.afade', 'p.aglow']);
+    // 관리자 화면에는 해당 없음
+    const adm = await hits(four({}).replace('<main id="main">', '<main id="main" class="adm">'));
+    assert.ok(['span.res-mark', 'span.ocard__sub', 'button.center-header__more'].every((s) => adm.includes(s)), adm.join());
+  } finally {
+    await browser.close();
+  }
+});
+
 /** 시험 화면을 verify 와 같은 방식으로 재서 verify 보고서·디자인 점검 결과 모양으로 돌려준다. */
 async function measure(browser, name, html) {
   const failures = [];
