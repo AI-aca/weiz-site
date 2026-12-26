@@ -10,6 +10,8 @@
  *      (자가 시험이 GitHub 에서, 2026-12-25). 기준 8 은 끝까지 재고도 6 ~ 8 사이일 때만 쓴다.
  *   3. 폭발 막이: 4n 글이 ceilingMs(기본 2초) 를 넘으면 비와 상관없이 실패(지수 정규식은 여기서 걸린다).
  *   4. budget 을 주면 4n 글의 시간이 같은 실행에서 잰 "글자 한 번 훑기"의 몇 배 안인지도 본다(선형이지만 터무니없이 느려진 것).
+ *      자 하나만으로는 헛떨어진다: GitHub 에서 글자 훑기가 평소 3.8 ~ 6.2ms 인데 1.6 · 1.9ms 로 나온 실행기에서, 잰 일은 평소와 같은데도
+ *      25.2 · 35.8배로 떨어졌다(2026-12-25 · 26). 그래서 종류가 다른 자(글 찾기 textRuler)를 findBudget 으로 더 주면, 두 자를 모두 넘을 때만 느려진 것으로 본다.
  * 자가 시험: ai-guard.test.mjs 의 "선형 시간 도우미 자가 시험"(가짜 시계 + 실제 제곱 정규식).
  */
 
@@ -24,14 +26,23 @@ function scan(text) {
   sink.h ^= h;
 }
 
+const FIND_TEXT = '가나 다라. '.repeat(6000);
+/** 둘째 자: 정규식으로 낱말을 찾아 앞뒤 글을 잘라 모으기 — 글자 훑기(셈만)와 달리 글 검사와 같은 종류의 일이다 */
+function textRuler() {
+  const found = [];
+  for (const m of FIND_TEXT.matchAll(/[가-힣]{2}(?=[ .])/g)) found.push(FIND_TEXT.slice(Math.max(0, m.index - 20), m.index + 20).trim());
+  sink.h ^= found.length;
+}
+
 /**
  * @param {(text: string) => unknown} fn
  * @param {(n: number) => string} make 길이 n 글을 만든다
- * @param {{ n?: number, reps?: number, rounds?: number, maxRatio?: number, ceilingMs?: number, floorMs?: number, budget?: number, clock?: () => number }} [opts]
+ * @param {{ n?: number, reps?: number, rounds?: number, maxRatio?: number, ceilingMs?: number, floorMs?: number, budget?: number, findBudget?: number, clock?: () => number, rulers?: [() => unknown, () => unknown] }} [opts]
+ *   findBudget: 둘째 자(글 찾기)의 배수 기준. 주면 budget 과 findBudget 을 모두 넘을 때만 떨어진다 · rulers: 자가 시험용 대역
  * @returns {{ ok: boolean, small: number, big: number, ratio: number, cost: number, why: string }}
  */
 export function measureGrowth(fn, make, opts = {}) {
-  const { n = 50000, reps = 5, rounds = 4, maxRatio = 8, ceilingMs = 2000, floorMs = 0.5, budget = Infinity, clock = realClock } = opts;
+  const { n = 50000, reps = 5, rounds = 4, maxRatio = 8, ceilingMs = 2000, floorMs = 0.5, budget = Infinity, findBudget = 0, clock = realClock, rulers = [() => scan(RULER), textRuler] } = opts;
   const once = (f, text) => {
     const s = clock();
     f(text);
@@ -42,10 +53,12 @@ export function measureGrowth(fn, make, opts = {}) {
   // JIT 컴파일 · 낱말 판정 담아 두기를 잰 시간에서 뺀다
   fn(a);
   fn(b);
-  if (budget < Infinity) scan(RULER);
+  if (budget < Infinity) rulers[0]();
+  if (findBudget) rulers[1]();
   let small = Infinity;
   let big = Infinity;
   let ref = Infinity;
+  let find = Infinity;
   let last;
   /** 훑기의 배수가 한 번이라도 기준 안이었나 — 판을 더 돌수록 훑기만 더 잘 최적화되어(3배까지 빨라짐) 배수가 저절로 커지므로, 비를 더 재느라 떨어지지 않게 */
   let within = false;
@@ -53,16 +66,18 @@ export function measureGrowth(fn, make, opts = {}) {
     for (let i = 0; i < reps; i++) {
       small = Math.min(small, once(fn, a));
       big = Math.min(big, once(fn, b));
-      if (budget < Infinity) ref = Math.min(ref, once(scan, RULER));
+      if (budget < Infinity) ref = Math.min(ref, once(rulers[0]));
+      if (findBudget) find = Math.min(find, once(rulers[1]));
     }
     // 아주 빠른 함수는 비가 잡음이라 바닥값으로 나눈다
     const ratio = big / Math.max(small, floorMs);
     const cost = budget < Infinity ? big / ref : 0;
+    const findCost = findBudget ? big / find : Infinity;
     const tooSlow = big > ceilingMs;
-    const why = `${n}자 ${small.toFixed(1)}ms · ${n * 4}자 ${big.toFixed(1)}ms · 비 ${ratio.toFixed(2)}(기준 ${maxRatio} 미만, 선형 ≈4 · 제곱 ≈16)${budget < Infinity ? ` · 훑기의 ${cost.toFixed(1)}배(기준 ${budget} 미만)` : ''}${tooSlow ? ` · 상한 ${ceilingMs}ms 넘음` : ''}`;
+    const why = `${n}자 ${small.toFixed(1)}ms · ${n * 4}자 ${big.toFixed(1)}ms · 비 ${ratio.toFixed(2)}(기준 ${maxRatio} 미만, 선형 ≈4 · 제곱 ≈16)${budget < Infinity ? ` · 훑기의 ${cost.toFixed(1)}배(기준 ${budget} 미만)` : ''}${findBudget ? ` · 글 찾기의 ${findCost.toFixed(0)}배(기준 ${findBudget} 미만 — 둘 다 넘으면 느림)` : ''}${tooSlow ? ` · 상한 ${ceilingMs}ms 넘음` : ''}`;
     // 모은 판이 적을 때는 기준에서 멀리 떨어진 것만 통과로 끝낸다
     const near = round < rounds - 1 ? 0.75 : 1;
-    within ||= cost < budget;
+    within ||= cost < budget || findCost < findBudget;
     last = { ok: !tooSlow && ratio < maxRatio * near && within, small, big, ratio, cost, why };
     if (last.ok || tooSlow) return last;
   }

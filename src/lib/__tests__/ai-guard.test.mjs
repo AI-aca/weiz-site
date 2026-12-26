@@ -572,6 +572,16 @@ test('선형 시간 도우미 자가 시험: 일부러 느린(제곱) 정규식�
   // 선형이어도 글자 한 번 훑기의 budget 배를 넘으면 실패
   const heavy = measureGrowth(countA, as, { n: 50000, budget: 0.0001 });
   assert.equal(heavy.ok, false, heavy.why);
+  // 자 하나가 그 실행기에서만 세 배 빠르게 재져도(GitHub 25.2배 · 35.8배) 잰 일이 그대로면 통과하고, 일이 다섯 배 느려지면 두 자가 모두 넘어 떨어진다
+  const ruled = (slower, scanFaster, findFaster) => {
+    let now = 0;
+    const spend = (ms) => () => (now += ms);
+    return measureGrowth((t) => (now += (t.length / 100000) * 50 * slower), as, { n: 25000, budget: 25, findBudget: 150, clock: () => now, rulers: [spend(5 / scanFaster), spend(0.8 / findFaster)] });
+  };
+  assert.equal(ruled(1, 1, 1).ok, true, '평소');
+  assert.equal(ruled(1, 3, 1).ok, true, `글자 훑기만 세 배 빠른 실행기: ${ruled(1, 3, 1).why}`);
+  assert.equal(ruled(1, 1, 5).ok, true, '글 찾기만 다섯 배 빠른 실행기');
+  assert.equal(ruled(5, 1, 1).ok, false, `다섯 배 느려진 일은 떨어져야 합니다: ${ruled(5, 1, 1).why}`);
   // CPU 시간으로 재는 쪽도 같은 것을 가른다
   const cpuSlow = cpuGrowth((t) => [...t.matchAll(/a+b/g)], as, { n: 6000, budget: 1000, rounds: 2 });
   assert.equal(cpuSlow.ok, false, `제곱 정규식이 통과하면 안 됩니다: ${cpuSlow.why}`);
@@ -758,11 +768,13 @@ test('성능 고침 같은 결과: 걸린 문장 찾개(sentenceFinder) 빠른 �
 
 test('aiTextCheck · 성능: 마침표 없는 10만 자 · 걸림 수천~수만 건도 글 길이에 선형(2차 채점 새 문제 6 — 문장 찾기)', (t) => {
   // 훑기의 배수: 이 PC 4.5 ~ 11.8 · GitHub 4.9 ~ 9.9(2026-12-24). 다섯 배 느려지면 떨어진다(PR 362 채점)
+  // 둘째 자(글 찾기)의 배수: 이 PC 31 ~ 90(최적화를 끈 채까지). 두 자를 모두 넘을 때만 떨어진다 — 까닭은 linear-time.mjs 머리글 4
   const budget = 25;
+  const findBudget = 150;
   for (const unit of ['김가짜 학생 ', '김○가 ', '원장님김가짜 ', '학생 사고력을 ']) {
     // "0.2초 안"으로 보면 느린 실행기에서 떨어졌다(GitHub 490ms). 길이 비 + 같은 실행에서 잰 글자 훑기의 배수로 본다
     let r;
-    const g = measureGrowth((body) => (r = aiTextCheck({ title: '안내', summary: '요약입니다.', body })), repeatTo(unit), { n: 25000, reps: 3, budget });
+    const g = measureGrowth((body) => (r = aiTextCheck({ title: '안내', summary: '요약입니다.', body })), repeatTo(unit), { n: 25000, reps: 3, budget, findBudget });
     t.diagnostic(`${JSON.stringify(unit)} ${g.why}`);
     assert.ok(g.ok, `${JSON.stringify(unit)} aiTextCheck ${g.why} (걸림 ${r.hits.length})`);
     assert.ok(r.hits.every((h) => h.sentence.length <= 82), '문장은 80자 + 줄임표까지');

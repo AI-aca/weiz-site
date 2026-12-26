@@ -59,11 +59,19 @@ async function snap(ctx, file) {
   await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.removeProperty('position')).catch(() => {});
 }
 
+/** 지금 답을 기다리는 AI 요청이 나간 때(ms), 없으면 null. gate.mjs 가 rec.requests 에 적는다(판 확인 · DB 요청은 뺌) */
+const waitingSince = (rec) => {
+  const r = rec.requests.findLast((q) => q.name.startsWith('ai-') && !q.name.endsWith('(판 확인)') && q.end === null);
+  return r ? Date.parse(r.start) : null;
+};
+
 /**
  * AI 결과 기다리기: done(결과) · error(오류 · 늦음) 가운데 먼저 보이는 것. 그동안 PROGRESS_MARKS 에 progress 가 보이는지 적고 캡처.
+ * PROGRESS_MARKS 는 AI 요청이 나간 때부터 센다 — 보내기 전 그림 준비(얼굴 확인)도 같은 자리에 진행 표시를 보이는데, 느린 실행기에서 그것만 11초를 넘겨
+ * "11초째"가 두 번 적혔다(GitHub 2026-12-26, 준비 11.1초).
  * 돌려줌 'result' | 'error' | 'ask' | 'timeout'
  */
-async function waitAi(ctx, rec, { progress, done, error, label, ask = null }) {
+export async function waitAi(ctx, rec, { progress, done, error, label, ask = null }) {
   const { page } = ctx;
   const t0 = Date.now();
   const marks = [...PROGRESS_MARKS];
@@ -73,7 +81,8 @@ async function waitAi(ctx, rec, { progress, done, error, label, ask = null }) {
     if (await visible(page.locator(done))) return 'result';
     if (await visible(page.locator(error))) return 'error';
     const ms = Date.now() - t0;
-    if (marks.length && ms >= marks[0]) {
+    const since = waitingSince(rec);
+    if (marks.length && since !== null && Date.now() - since >= marks[0]) {
       const at = marks.shift();
       const shown = await visible(page.locator(progress));
       rec.progress.push({ at, shown, text: scrub(await text(page.locator(progress)), ctx.secrets) });
