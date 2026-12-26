@@ -357,12 +357,16 @@ const watchFooter = (context) => context.addInitScript(() => {
 /** 회사 정보 자리와 지금까지의 밀림 합 */
 const footerNow = (page) => page.evaluate(() => new Promise((done) => {
   let moved = 0;
-  new PerformanceObserver((l) => l.getEntries().forEach((e) => (moved += e.value))).observe({ type: 'layout-shift', buffered: true });
+  const what = []; // 무엇이 언제 어디서 어디로 움직였나 — 떨어진 때 까닭을 바로 읽게
+  new PerformanceObserver((l) => l.getEntries().forEach((e) => {
+    moved += e.value;
+    if (e.value > 0.005) what.push(`${e.value.toFixed(3)} ${Math.round(e.startTime)}ms ${e.sources.map((s) => `${s.node?.className || s.node?.nodeName} ${Math.round(s.previousRect.y)}/${Math.round(s.previousRect.height)}→${Math.round(s.currentRect.y)}/${Math.round(s.currentRect.height)}`).join(', ')}`);
+  })).observe({ type: 'layout-shift', buffered: true });
   setTimeout(() => {
     const footer = document.querySelector('.site-footer');
     const box = document.querySelector('[data-list-empty] [data-holder], [data-list-empty] [data-status]') ?? footer;
     const f = footer.getBoundingClientRect();
-    done({ moved, path: window.__footer, gap: f.top - box.getBoundingClientRect().bottom, top: f.top, bottom: f.bottom, seen: getComputedStyle(footer).visibility });
+    done({ moved, what: what.join(' | '), path: window.__footer, gap: f.top - box.getBoundingClientRect().bottom, top: f.top, bottom: f.bottom, seen: getComputedStyle(footer).visibility });
   }, 500);
 }));
 
@@ -389,7 +393,9 @@ for (const [pathname, width] of [['/events/', 360], ['/events/', 1280], ['/baego
     const a = await visit(late);
     await a.page.locator(isEvents ? '#events .events__list > li' : '[data-list] > li').first().waitFor();
     const filled = await footerNow(a.page);
-    assert.ok(filled.moved < 0.02, `첫 글이 늦게 오며 화면이 밀림 ${filled.moved.toFixed(3)}`);
+    assert.ok(filled.moved < 0.02, `첫 글이 늦게 오며 화면이 밀림 ${filled.moved.toFixed(3)} (${filled.what}) 회사 정보 ${filled.path.join(' → ')}`);
+    // 감췄다 보이지 않는다 — 감춘 프레임이 그려지지 않은 때에만 밀림으로 잡히던 것을 늘 잡는다(PR 416 검사)
+    assert.ok(filled.path.every((p) => p.endsWith(' visible')), `첫 글이 늦게 올 때 회사 정보가 깜빡임: ${filled.path.join(' → ')}`);
     await a.context.close();
     // 정말 0건
     const b = await visit(none);
