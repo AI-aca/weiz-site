@@ -1596,8 +1596,12 @@ test('예약 다섯 곳 · 같은 가짜 거절(마감 · 정원 · 정기 휴�
     {
       const kind = place.key === 'events' ? 'event' : 'test';
       const { page, form, context } = await openFive(place, kind, { fail: true });
-      await form.locator('[data-submit]').click();
+      // 자판으로 보내 실패해도 초점이 단추에 남는다(양식 밖 문서로 떨어지지 않음 — PR 402 채점)
+      await form.locator('[data-submit]').focus();
+      await page.keyboard.press('Enter');
       await form.locator('[data-submit-error]:not([hidden])').waitFor();
+      await page.waitForTimeout(100);
+      assert.equal(await form.locator('[data-submit]').evaluate((el) => el === document.activeElement), true, `${where} 500: 초점이 [예약하기]에 남음`);
       await shot(page, `five-500-${place.key}-360.png`);
       assert.equal(await form.locator('[data-submit-reason]').isHidden(), true, `${where} 500: 까닭 줄 없음`);
       const generic = await fiveText(form.locator('[data-submit-generic]'));

@@ -343,8 +343,16 @@ export function bindConsentRecheck(form: HTMLFormElement): void {
 
 /** 보내는 동안("접수 중…" · "예약 중…") 양식의 모든 칸과 단추를 잠근다 — 고쳐도 누를 때의 값으로 나가 말없이 버려졌다(PR 374 채점). 풀 때는 여기서 잠근 칸만 푼다(값은 그대로 — 고르기 칸의 보기까지 잠가도 고른 값은 남는다). 다섯 예약 화면이 같이 쓴다 */
 export function lockForm(form: HTMLFormElement, on: boolean): void {
+  const at = document.activeElement as HTMLElement | null;
+  if (on && form.contains(at)) heldFocus = at;
   for (const el of form.querySelectorAll<HTMLInputElement>(on ? ':enabled' : '[data-lock]')) el.disabled = el.toggleAttribute('data-lock', on);
+  if (on) return;
+  // 잠긴 단추는 초점을 잃어 양식 밖(문서)으로 떨어진다 — 풀 때 되돌린다. 그사이 다른 곳으로 옮긴 초점은 그대로(PR 402 채점)
+  if (form.contains(heldFocus) && (!at || at.contains(form))) heldFocus!.focus({ preventScroll: true });
+  heldFocus = null;
 }
+/** 잠그기 직전에 초점이 있던 칸 · 단추 */
+let heldFocus: HTMLElement | null = null;
 
 /**
  * [예약하기]를 누른 뒤 보내는 데 쓰는 파일을 받는다 — 다섯 예약 화면이 같이 쓴다(PR 341 채점 8절).
