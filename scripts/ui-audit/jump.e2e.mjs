@@ -148,6 +148,7 @@ async function fresh(page, route, start) {
 /**
  * (나) 두 겹을 따로(채점 #158 C1 — 둘이 서로를 가려 한 겹만 망가뜨리면 위 시험이 못 잡았다) · 굴림 멈춤 · 새로 고침 · 센터 바꾸기 목록. 360.
  *  1) 그리기만: 따라가기 조각(section-jump-follow)을 막고 누름 — 누를 때 미룬 칸 그리기(section-jump.ts)만으로 자리가 맞아야
+ *     브라우저가 주소만 바꾸고 자리를 옮기지 않아도 맞아야(PR 400 의 GitHub 검사에서 가끔 틀어진 까닭)
  *  2) 따라가기만: 스크롤 고정(overflow-anchor)을 끄고 도착 뒤 위쪽 구역에 400px 칸을 넣음 — 목표 구역이 제자리로 돌아와야
  *  3) 굴림 멈춤: 도착 뒤 프로그램으로 굴리고(입력 이벤트 없음 — 스크롤바 끌기와 같음) 400px 칸을 넣음 — 끌려가지 않아야(scrollY 그대로)
  *  4) 새로 고침: #구역으로 간 뒤 · 해시 없이 중간까지 내린 뒤 새로 고침 — 보던 구역이 같은 자리(±2px)
@@ -177,6 +178,20 @@ async function layers() {
     await waitStill(page, id);
     judge(`${route} ${W} 시작 ${start} 그리기만(따라가기 조각 막음) ${sel}`, await page.evaluate(measure, id), id);
   }
+  // 굴린 직후에는 브라우저가 주소만 바꾸고 자리를 옮기지 않는 때가 있다 — 그 일을 흉내 낸다(임시 링크를 누른 뒤 자리를 되돌림)
+  await fresh(page, '/songdo/', 2000);
+  await page.evaluate(() => {
+    const click = HTMLElement.prototype.click;
+    HTMLElement.prototype.click = function () {
+      const y = scrollY;
+      click.call(this);
+      if (this.hidden) scrollTo(0, y);
+    };
+  });
+  await page.locator('.center-header__cta').click();
+  await page.waitForFunction(() => location.hash === '#reserve', null, { timeout: 15000 });
+  await waitStill(page, 'reserve');
+  judge(`/songdo/ ${W} 그리기만 · 자리를 옮기지 않는 브라우저`, await page.evaluate(measure, 'reserve'), 'reserve');
   await context.unroute('**/section-jump-follow*');
   // 2) 따라가기만 · 3) 굴림 멈춤
   for (const [route, start, sel, id, above] of [

@@ -428,12 +428,15 @@ export function bundleLayout(items: readonly GalleryItem[]): { item: GalleryItem
   return order.map((item, i) => ({ item, cell: cells[i] }));
 }
 
-/** 칸 모양별 sizes(본문 폭 720px, 휴대폰은 화면 폭) — 작은 판(800w)과 원본 중 고를 때 */
+/**
+ * 칸 모양별 sizes(본문 폭 720px, 휴대폰은 화면 폭 - 40px). 칸은 4:3 이고 사진은 흔히 3:2 라, 칸을 채운 사진은 칸보다 1.125배 넓게 그려진다 —
+ * 칸 폭을 그대로 적으면 2배 PC 화면이 10% 작은 파일을 골랐다(PR 392 채점 4).
+ */
 export const CELL_SIZES: Record<BundleCell, string> = {
-  third: '(min-width: 768px) 240px, 34vw',
-  half: '(min-width: 768px) 360px, 50vw',
-  lead: '(min-width: 768px) 240px, 100vw',
-  pair: '(min-width: 768px) 240px, 50vw',
+  third: '(min-width: 768px) 268px, calc(37.5vw - 18px)',
+  half: '(min-width: 768px) 404px, calc(56.25vw - 24px)',
+  lead: '(min-width: 768px) 268px, calc(112.5vw - 45px)',
+  pair: '(min-width: 768px) 268px, calc(56.25vw - 24px)',
 };
 
 /** 묶음 한 장의 그림 속성(순서 고정): 작은 판이 있으면 src 는 작은 판, 크기를 알면 srcset 에 작은 판 · 원본 */

@@ -408,7 +408,7 @@ jobs:
   e2e-ui:
     name: 화면끼리 같은 요소 · 겹침 · 구역 이동 시험
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - *checkout
       - *setup-node
@@ -454,6 +454,10 @@ jobs:
       - name: 아이폰 엔진 · 화면 가장자리 시험(가짜 응답)
         if: ${{ !cancelled() && steps.webkit-install.outcome == 'success' }}
         run: node scripts/quality/record.mjs ui-webkit -- node --test --test-concurrency=1 scripts/ui-audit/webkit.e2e.mjs
+      # 구역 이동 뒤 위 · 아래로 끝까지 굴릴 때 화면이 튀지 않음(PR 397 채점) — 스크롤 고정이 없는 웹킷에서만 드러난다
+      - name: 구역 이동 뒤 굴리기 시험(가짜 응답 · 웹킷 · 크롬)
+        if: ${{ !cancelled() && steps.webkit-install.outcome == 'success' }}
+        run: node scripts/quality/record.mjs ui-jump-roll -- node --test --test-concurrency=1 scripts/ui-audit/jump-roll.e2e.mjs
       # 휴대폰(360 · 2배 화면)에서 쪽마다 처음 받는 양의 상한 · 보이는 크기의 2배를 넘는 그림 · 화면 밖인데 바로 받는 그림(휴대폰 속도 점검 2026-12-25)
       - name: 처음 받는 양 · 그림 크기 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}

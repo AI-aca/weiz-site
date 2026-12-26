@@ -528,7 +528,7 @@ test('올린 대표 이미지: 빌드 때 만든 작은 판(/_covers/) srcset ·
   const original = `${FAKE_URL}${STORAGE_COVER_PATH}`;
   const checked = new Set();
   const checkFiles = async (copies) => {
-    assert.deepEqual(copies.map((c) => c.w), [320, 480, 640, 900], JSON.stringify(copies));
+    assert.deepEqual(copies.map((c) => c.w), [320, 400, 480, 640, 800, 900], JSON.stringify(copies));
     assert.equal(copies.at(-1).href, original, 'srcset 끝은 원본 주소 · 원본 폭');
     for (const c of copies.slice(0, -1)) {
       assert.match(c.href, /^\/_covers\/[0-9a-f]{16}-\d+\.webp$/);
@@ -552,7 +552,7 @@ test('올린 대표 이미지: 빌드 때 만든 작은 판(/_covers/) srcset ·
     assert.equal(await img.getAttribute('loading'), 'eager');
     assert.equal(await img.getAttribute('fetchpriority'), 'high', `${width}: 첫 카드(LCP) 먼저 받기`);
     await a.page.waitForFunction(() => { const i = document.querySelector('[data-list] > .pcard img[data-slot="cover"]'); return i?.complete && i.naturalWidth > 0; });
-    assert.match(await img.evaluate((i) => i.currentSrc), /\/_covers\/[0-9a-f]{16}-(320|480)\.webp$/, `${width}: 카드 칸에 맞는 작은 판을 고른다`);
+    assert.match(await img.evaluate((i) => i.currentSrc), /\/_covers\/[0-9a-f]{16}-(320|400|480)\.webp$/, `${width}: 카드 칸에 맞는 작은 판을 고른다`);
     // 둘째 카드부터는 fetchpriority 없음(lazy)
     assert.equal(await a.page.locator('[data-list] > .pcard img[data-slot="cover"][fetchpriority]').count(), 1);
     await a.context.close();
@@ -620,7 +620,7 @@ test('대표 이미지와 같은 본문 사진(글 21 꼴, PR 324 채점 D2): �
     const body = page.locator(`[data-f="body"] img[src="${original}"], [data-f="gallery"] img[src="${original}"]`);
     assert.equal(await body.count(), 1, `${width}: 본문 아래 사진(대표 이미지와 같은 원본)`);
     const set = (await body.getAttribute('srcset')) ?? '';
-    assert.match(set, /^\/_covers\/[0-9a-f]{16}-320\.webp 320w, \/_covers\/[0-9a-f]{16}-480\.webp 480w, \/_covers\/[0-9a-f]{16}-640\.webp 640w, /, set);
+    assert.match(set, /^\/_covers\/[0-9a-f]{16}-320\.webp 320w, \/_covers\/[0-9a-f]{16}-400\.webp 400w, \/_covers\/[0-9a-f]{16}-480\.webp 480w, \/_covers\/[0-9a-f]{16}-640\.webp 640w, /, set);
     assert.ok(set.endsWith(`${original} 900w`), set);
     assert.equal(set, await page.locator('[data-f="cover"] img').getAttribute('srcset'), '대표 이미지와 같은 판');
     assert.equal(await body.getAttribute('sizes'), '(min-width: 768px) 720px, calc(100vw - 40px)');
@@ -773,7 +773,7 @@ test('빌드 뒤 새 글이 앞에 서서 카드가 모두 새로 채워져도 �
     assert.equal(await img.getAttribute('sizes'), '(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 85vw');
     await img.scrollIntoViewIfNeeded();
     await page.waitForFunction(() => { const i = document.querySelectorAll('[data-list] > .pcard img[data-slot="cover"]')[1]; return i?.complete && i.naturalWidth > 0; });
-    assert.match(await img.evaluate((i) => i.currentSrc), /\/_covers\/[0-9a-f]{16}-(320|480)\.webp$/);
+    assert.match(await img.evaluate((i) => i.currentSrc), /\/_covers\/[0-9a-f]{16}-(320|400|480)\.webp$/);
     assert.equal(await page.evaluate((u) => performance.getEntriesByType('resource').filter((e) => e.name === u).length, original), 0, `${width}: 원본을 받았다`);
     assert.deepEqual(errors, []);
     await context.close();
@@ -2568,7 +2568,7 @@ async function bundleMetrics(page) {
             const p = items[i].getBoundingClientRect();
             return Math.round(r.top) === Math.round(p.top) ? Math.round(r.left - p.right) : null;
           }).filter((g) => g !== null),
-          small: items.map((a) => /\/_covers\/[0-9a-f]{16}-(320|480)\.webp$/.test(a.querySelector('img').currentSrc)),
+          small: items.map((a) => /\/_covers\/[0-9a-f]{16}-(320|400|480)\.webp$/.test(a.querySelector('img').currentSrc)),
           fit: items.map((a) => getComputedStyle(a.querySelector('img')).objectFit),
           tall: items.map((a) => a.classList.contains('is-tall')),
           third: items.map((a) => a.classList.contains('post-bundle__item--third')),
