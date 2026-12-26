@@ -851,7 +851,7 @@ test('첫 페인트 앞의 배치(휴대폰 처음 열기): 숨은 장면 · 첫
     if (reload) await page.reload();
     await page.waitForFunction(() => window.__first && performance.getEntriesByName('first-contentful-paint').length);
     const first = await page.evaluate(() => window.__first);
-    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-first-paint'), null, { timeout: 2000 });
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-first-paint'), null, { timeout: 8000 });
     await page.waitForTimeout(300);
     const after = await page.evaluate(() => ({ cls: window.__cls, slide: document.querySelector('[data-hc-slide][inert] > *').getBoundingClientRect().height }));
     await context.close();
@@ -870,6 +870,59 @@ test('첫 페인트 앞의 배치(휴대폰 처음 열기): 숨은 장면 · 첫
     const { first } = await visit(...args);
     assert.ok(first.slides.some(Boolean), label + ': 미루지 않음');
   }
+});
+
+test('첫 페인트 뒤의 배치는 0.6초 지나 한 칸씩: 첫 화면이 뜬 직후의 누름이 미룬 배치를 기다리지 않는다 · 누르면 쉬고 · 굴리면 다음 칸을 바로 · 링크를 누르면 모두 푼다(PR 408 채점 권고 1 · 360)', async () => {
+  const visit = async (act) => {
+    const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, locale: 'ko-KR' });
+    await context.route('**/rest/v1/**', (route) => route.abort());
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      window.__laid = [];
+      const seen = new Set();
+      // 프레임마다 새로 배치된 미룬 칸(다음 두 칸 · 숨은 장면)
+      const look = () => {
+        const all = [...document.querySelectorAll('#results h2, #centers h2, [data-hc-slide] h1, [data-hc-slide] h2')];
+        const now = all.filter((e) => !seen.has(e) && e.checkVisibility({ contentVisibilityAuto: false }) && e.getBoundingClientRect().height > 0);
+        now.forEach((e) => seen.add(e));
+        if (now.length && document.readyState !== 'loading') window.__laid.push({ at: performance.now(), n: new Set(now.map((e) => e.closest('section[id], [data-hc-slide]'))).size, y: scrollY });
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await page.goto(BASE + '/');
+    await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length);
+    const during = await act?.(page);
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-first-paint'), null, { timeout: 8000 });
+    const got = await page.evaluate(() => ({ fcp: performance.getEntriesByName('first-contentful-paint')[0].startTime, laid: window.__laid }));
+    await context.close();
+    return { ...got, during };
+  };
+  const left = await visit();
+  const after = left.laid.filter((x) => x.at > left.fcp + 50);
+  assert.ok(after.length >= 3, '한 칸씩 나누어 풀림: ' + JSON.stringify(left));
+  assert.ok(after.every((x) => x.n === 1), '한 프레임에 한 칸: ' + JSON.stringify(left));
+  assert.ok(after[0].at - left.fcp >= 600, '첫 0.6초에는 풀지 않음: ' + JSON.stringify(left));
+
+  const held = (page) => page.evaluate(() => document.documentElement.hasAttribute('data-first-paint'));
+  const isOpen = (page, sel) => page.locator(sel).evaluate((e) => getComputedStyle(e).contentVisibility !== 'hidden');
+  const { during: tapped } = await visit(async (page) => {
+    const before = await held(page);
+    await page.locator('[data-menu-toggle]').tap();
+    return { before, after: await held(page), open: await page.locator('[data-menu-toggle]').getAttribute('aria-expanded') };
+  });
+  assert.deepEqual(tapped, { before: true, after: true, open: 'true' }, '단추를 눌러도 미룬 칸을 한꺼번에 풀지 않음');
+  const { during: rolled } = await visit(async (page) => {
+    await page.evaluate(() => scrollTo(0, 200));
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    return [await isOpen(page, '#results'), await isOpen(page, '#centers')];
+  });
+  assert.deepEqual(rolled, [true, true], '굴리면 다음 두 칸을 바로 배치');
+  const { during: linked } = await visit(async (page) => {
+    await page.evaluate(() => [...document.querySelectorAll('a[href$="#reserve"]')].find((a) => a.checkVisibility()).click());
+    return held(page);
+  });
+  assert.equal(linked, false, '링크를 누르면 모두 풀고 이동');
 });
 
 test('통합 공지 띠: 만든 뒤 첫 공지가 생기거나 마지막 공지를 내려도 보던 화면이 밀리지 않는다 — 띠 자리를 지나 내려간 뒤에 바꾸고, 올라가면 바뀐 띠가 있다(360 · 크롬 · 사파리)', async () => {
