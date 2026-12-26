@@ -454,6 +454,10 @@ jobs:
       - name: 아이폰 엔진 · 화면 가장자리 시험(가짜 응답)
         if: ${{ !cancelled() && steps.webkit-install.outcome == 'success' }}
         run: node scripts/quality/record.mjs ui-webkit -- node --test --test-concurrency=1 scripts/ui-audit/webkit.e2e.mjs
+      # 나쁜 통신에서의 예약(크롬 360 · 웹킷 390 · 크롬 1280): 답을 잃고 다시 눌러도 접수 1건, 다시 불린 탭, 막힌 스크립트(걷기 2026-12-26). 웹킷이 있는 이 갈래에 둔다
+      - name: 나쁜 통신에서의 예약 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.webkit-install.outcome == 'success' }}
+        run: node scripts/quality/record.mjs forms-badnet -- node --test --test-concurrency=1 src/components/forms/tests/badnet.e2e.mjs
       # 휴대폰(360 · 2배 화면)에서 쪽마다 처음 받는 양의 상한 · 보이는 크기의 2배를 넘는 그림 · 화면 밖인데 바로 받는 그림(휴대폰 속도 점검 2026-12-25)
       - name: 처음 받는 양 · 그림 크기 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}

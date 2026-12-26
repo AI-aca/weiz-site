@@ -62,6 +62,7 @@
 
 ```ts
 const { error } = await supabase.from('inquiries').insert({
+  id, // 화면이 정한 번호(UUID) — 아래 "답을 못 받았을 때"
   center_id, kind, event_id, subject, method,
   preferred_date, preferred_time,
   student_name, school, grade, parent_phone, message,
@@ -72,6 +73,8 @@ const { error } = await supabase.from('inquiries').insert({
 
 - 성공 화면(같은 자리 교체): `예약이 접수되었습니다.` / `{센터명}에서 확인 후 {영업일 기준 [시간]} 안에 연락드립니다.` / [센터 전화 걸기] [홈으로]
 - 실패: `잠시 후 다시 시도해 주세요. 급하시면 {센터 전화}로 연락 주세요.` + 전화 버튼
+- 답을 못 받았을 때(끊김 · 10초 넘음): 접수됐는지 모르므로 "확인하지 못했습니다" + 센터 전화를 보이고 1분 동안 같은 예약을 막는다. 그 뒤 다시 누르면 **같은 번호(id)** 로 보낸다(`src/lib/booking-more.ts` `sendOnce`, 하루 동안). 앞서 보낸 것이 접수돼 있었으면 DB 가 409 · 23505 로 거절하고, 화면은 접수 완료로 알린다 — 두 번 접수되지 않는다. 그래서 anon 의 `inquiries` 넣기 권한에는 `id` 칸이 들어 있어야 한다
+- 적다가 앱을 나간 사이 탭이 다시 불리면 고른 값(종류 · 센터 · 일정 · 과목 · 날짜 · 시간 · 학년 · 관심 분야)만 되살린다. 이름 · 학교 · 연락처 · 적은 글은 저장소에 두지 않고, 동의는 다시 받는다(`keepPicks` · `restorePicks`)
 
 ### 스팸 방지
 
