@@ -148,11 +148,22 @@ test('서식: 분류·범위·제목 길이·이모지 위반', () => {
 
 // ── 하네스 고도화 2차 7번: 말투 · 과장 낱말 · 서식 통일 · 표기 경고(배점 · 합격선은 그대로) ──
 
-test('말투 걸림: 해요체 · 금지 부탁 어미 → result.tone.blocks · needsRework · reworkNotes 에 사유(점수는 그대로)', () => {
-  const base = scorePost({ input: INPUT, output: GOOD, ai: AI_ALL_YES });
+test('말투는 글 갈래대로: 센터 이야기의 해요체는 통과, 합니다체와 섞이면 걸림(docs/19 0절)', () => {
+  const body = GOOD.body.replace('설명회를 엽니다.', '설명회를 열어요.').replace('정원은 30명입니다.', '정원은 30명이에요.');
+  const story = { ...GOOD, summary: GOOD.summary.replace('엽니다', '열어요'), body };
+  const ok = scorePost({ input: INPUT, output: story, ai: AI_ALL_YES });
+  assert.equal(ok.tone.blocks, 0, JSON.stringify(ok.tone.hits));
+  assert.equal(ok.needsRework, false);
+  const mixed = scorePost({ input: INPUT, output: { ...story, body: GOOD.body.replace('설명회를 엽니다.', '설명회를 열어요.') }, ai: AI_ALL_YES });
+  assert.ok(mixed.tone.hits.some((h) => h.level === 'block' && h.rule === 'mixed_ending'), JSON.stringify(mixed.tone.hits));
+});
+
+test('말투 걸림: 공지의 해요체 · 금지 부탁 어미 → result.tone.blocks · needsRework · reworkNotes 에 사유(점수는 그대로)', () => {
+  const NOTICE = { ...GOOD, type: 'notice', category: null };
+  const base = scorePost({ input: INPUT, output: NOTICE, ai: AI_ALL_YES });
   assert.equal(base.tone.blocks, 0, JSON.stringify(base.tone.hits));
   assert.equal(base.needsRework, false);
-  const bad = { ...GOOD, body: GOOD.body.replace('학부모 설명회를 엽니다.', '학부모 설명회를 열어요.').replace('미리 신청해 주세요.', '미리 참석해 주시기 바랍니다.') };
+  const bad = { ...NOTICE, body: GOOD.body.replace('학부모 설명회를 엽니다.', '학부모 설명회를 열어요.').replace('미리 신청해 주세요.', '미리 참석해 주시기 바랍니다.') };
   const r = scorePost({ input: INPUT, output: bad, ai: AI_ALL_YES });
   assert.equal(r.total, base.total, '말투 걸림은 배점(100점)을 바꾸지 않는다');
   assert.ok(r.tone.blocks >= 2, JSON.stringify(r.tone.hits));
