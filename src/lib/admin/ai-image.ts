@@ -8,7 +8,7 @@
  *   미리보기 · [다시 만들기] · 취소에서는 아무것도 올리지 않는다(쓰레기 파일 0).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { sendAi } from './ai-gate.ts';
+import { AI_RUNNING_CODE, AI_RUNNING_TEXT, sendAi } from './ai-gate.ts';
 import { AI_COVER_PREFIX, MAX_EDGE, resizeImage, uploadPrepared, type Uploaded } from './media.ts';
 import { iGa } from '../josa.ts';
 
@@ -84,6 +84,7 @@ export function rejectedText(flags: readonly ImageFlag[]): string {
 /** 실패 안내 한 줄(코드별 문구가 따로 있으면 그것) */
 export function imageFailText(r: { reason: ImageFailReason; code?: string }): string {
   if (r.code === 'limit_post') return IMAGE_POST_LIMIT_TEXT;
+  if (r.code === AI_RUNNING_CODE) return AI_RUNNING_TEXT;
   if (r.code === 'owner_only') return IMAGE_OWNER_ONLY_TEXT;
   if (r.code === 'not_own_center') return IMAGE_NOT_OWN_CENTER_TEXT;
   return IMAGE_FAIL_TEXT[r.reason] ?? IMAGE_FAIL_TEXT.error;

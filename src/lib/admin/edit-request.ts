@@ -10,11 +10,12 @@
  * 이 파일은 DOM 을 쓰지 않는다(단위 시험 __tests__/edit-request.test.ts 가 바로 읽는다). 그리는 일은 screens/edit-requests.ts · posts.ts · write.ts.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isLostReply, type SaveError } from './landed.ts';
 import { mediaToRemove, type MediaSet } from './review.ts';
 import { toFiles, toImages } from '../posts.ts';
 import { coverPlainOf, withCoverPlain } from '../cover-plain.ts';
 
-export type SaveError = { message?: string; code?: string };
+export type { SaveError } from './landed.ts';
 type AnyRow = Readonly<Record<string, unknown>>;
 
 export type EditRequestStatus = 'open' | 'returned';
@@ -540,6 +541,17 @@ export function mediaAfterApply(post: MediaSet, applied: MediaSet): string[] {
 
 // ── 서버 호출 ─────────────────────────────────────────
 
+/** 답을 잃은 요청 보내기 · 거두기 · 돌려보내기 · 반영(읽어 둔 글 · 요청마다): 다시 눌러 거절되면 앞 요청이 된 것인지 본다 */
+const lostCalls = new WeakMap<object, string>();
+/** 답을 잃었거나 앞서 잃은 같은 일이 거절됐으면 done 으로 다시 읽어 본다. 이미 됐으면 오류를 없앤다 */
+async function unlessDone(about: object, what: string, res: { error: SaveError | null; status?: number }, done: () => Promise<boolean>): Promise<SaveError | null> {
+  if (!res.error) return null;
+  const lost = isLostReply(res.error, res.status);
+  if (!lost && lostCalls.get(about) !== what) return res.error;
+  lostCalls.set(about, what);
+  return (await done()) ? null : res.error;
+}
+
 export async function submitEditRequest(
   supabase: SupabaseClient,
   post: AnyRow,
@@ -547,24 +559,43 @@ export async function submitEditRequest(
   eventValues: Record<string, unknown> | null,
   req: EditRequest | null,
 ): Promise<{ updatedAt: string | null; error: SaveError | null }> {
-  const { data, error } = await supabase.rpc('post_edit_request_submit', {
+  const { data, error: raw, status } = await supabase.rpc('post_edit_request_submit', {
     p_post: Number(post.id),
     p_post_values: postValues,
     p_event_values: eventValues,
     p_base_updated_at: str(post.updated_at) || null,
     p_request_updated_at: req?.updated_at || null,
   });
-  return { updatedAt: typeof data === 'string' ? data : null, error: error ?? null };
+  let updatedAt = typeof data === 'string' ? data : null;
+  const error = await unlessDone(post, 'submit', { error: raw, status }, async () => {
+    const now = await loadEditRequest(supabase, Number(post.id));
+    const r = now.state === 'on' ? now.req : null;
+    if (r?.status !== 'open' || r.updated_at === req?.updated_at) return false;
+    const evs = { ...(r.event_values ?? {}) } as Record<string, unknown>;
+    const want = eventValues ?? {};
+    const same =
+      Object.keys({ ...r.post_values, ...postValues }).every((k) => sameValue(normPostValue(k, r.post_values[k]), normPostValue(k, postValues[k]))) &&
+      Object.keys({ ...evs, ...want }).every((k) => sameEventValue(k, evs[k], want[k]));
+    if (same) updatedAt = r.updated_at;
+    return same;
+  });
+  return { updatedAt, error };
 }
 
 export async function withdrawEditRequest(supabase: SupabaseClient, req: EditRequest): Promise<SaveError | null> {
-  const { error } = await supabase.rpc('post_edit_request_withdraw', { p_post: req.post_id, p_request_updated_at: req.updated_at || null });
-  return error ?? null;
+  const res = await supabase.rpc('post_edit_request_withdraw', { p_post: req.post_id, p_request_updated_at: req.updated_at || null });
+  return unlessDone(req, 'withdraw', res, async () => {
+    const now = await loadEditRequest(supabase, req.post_id);
+    return now.state === 'on' && !now.req;
+  });
 }
 
 export async function returnEditRequest(supabase: SupabaseClient, req: EditRequest, reason: string): Promise<SaveError | null> {
-  const { error } = await supabase.rpc('post_edit_request_return', { p_post: req.post_id, p_reason: reason.trim(), p_request_updated_at: req.updated_at || null });
-  return error ?? null;
+  const res = await supabase.rpc('post_edit_request_return', { p_post: req.post_id, p_reason: reason.trim(), p_request_updated_at: req.updated_at || null });
+  return unlessDone(req, 'return', res, async () => {
+    const now = await loadEditRequest(supabase, req.post_id);
+    return now.state === 'on' && now.req?.status === 'returned' && now.req.return_reason === reason.trim();
+  });
 }
 
 /**
@@ -572,12 +603,16 @@ export async function returnEditRequest(supabase: SupabaseClient, req: EditReque
  * staleOk: 요청을 만든 뒤 바뀐 공개 글을 다시 보았다는 확인(없으면 그런 글은 DB 가 거절).
  */
 export async function applyEditRequest(supabase: SupabaseClient, req: EditRequest, post: AnyRow, event: AnyRow | null, staleOk: boolean): Promise<SaveError | null> {
-  const { error } = await supabase.rpc('post_edit_request_apply', {
+  const res = await supabase.rpc('post_edit_request_apply', {
     p_post: req.post_id,
     p_request_updated_at: req.updated_at || null,
     p_post_updated_at: str(post.updated_at) || null,
     p_event_updated_at: event ? str(event.updated_at) || null : null,
     p_stale_ok: staleOk,
   });
-  return error ?? null;
+  return unlessDone(req, 'apply', res, async () => {
+    const [now, p] = await Promise.all([loadEditRequest(supabase, req.post_id), supabase.from('posts').select('*').eq('id', req.post_id).maybeSingle()]);
+    const row = p.data as AnyRow | null;
+    return now.state === 'on' && !now.req && !!row && !Object.keys(postChanges(row, req.post_values)).length;
+  });
 }

@@ -51,7 +51,7 @@ import { photoManager, textPicNote } from '../editor/photos';
 import { makeFromHref } from '../make-from-read';
 import { openPreview } from '../editor/preview';
 import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, consentNeededText, HONOR_CATEGORY, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
-import { updatePostIfSame } from '../save';
+import { insertPost, updatePostIfSame } from '../save';
 import { listThumb } from '../list-thumb';
 import { readPostViews, viewsText } from '../post-views';
 import { postDefaults } from '../../../data/visuals.json';
@@ -1484,13 +1484,13 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (asking && row) return sendEditRequest(payload, images);
       let base = row ?? made;
       if (!base && names.dirty() && next !== 'draft') {
-        const first = await ctx.supabase.from('posts').insert({ ...payload, status: 'draft', template }).select('*').single();
+        const first = await insertPost(ctx.supabase, { uid: ctx.admin.id, key }, { ...payload, status: 'draft', template });
         if (first.error) return fail(keptFail(errorText(first.error)));
         base = made = first.data as Row;
       }
       const nameErr = await names.save(base?.id);
       // 틀은 새 글에서만 보낸다(고칠 때 template 칸을 보내지 않아 트리거 posts_template_lock 과 어긋나지 않는다).
-      const result = base ? await updatePostIfSame(ctx.supabase, base, payload) : await ctx.supabase.from('posts').insert({ ...payload, template }).select('*').single();
+      const result = base ? await updatePostIfSame(ctx.supabase, base, payload) : await insertPost(ctx.supabase, { uid: ctx.admin.id, key }, { ...payload, template });
       if (result.error) return fail(keptFail(errorText(result.error)));
 
       photos.forgetRemoved();

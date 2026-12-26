@@ -12,6 +12,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isPhotoCheck } from './editor/mask/record.ts';
+import { hashOf } from './landed.ts';
 
 export type SeenBy = 'picked' | 'text';
 const marks = new WeakMap<Blob, SeenBy>();
@@ -87,9 +88,75 @@ export async function gateBody(request: object, o: AiSend = {}): Promise<Gated> 
   return { body, sent, left };
 }
 
-/** AI 서버 함수 부르기. 그림은 gateBody 를 거친 것만 나간다 */
-export async function sendAi(supabase: SupabaseClient, fn: string, request: object, o: AiSend & { signal?: AbortSignal } = {}) {
+/** 답을 잃은 요청이 서버에서 아직 만들어지는 중일 때(다시 보내지 않음). 서버는 AI 를 110초에 멈춘다 */
+export const AI_RUNNING_TEXT = '앞서 누른 요청을 AI 가 아직 처리하고 있어 다시 보내지 않았습니다(횟수를 또 쓰지 않습니다). 2분쯤 뒤에 다시 누르세요.';
+export const AI_RUNNING_CODE = 'still_running';
+/** 답을 잃은 뒤 이 시간 동안만 서버 기록을 본다(ai-recover.ts AI_RECOVER_WINDOW_MS 와 같은 3분 — 그 뒤까지 started 면 멈춘 줄) */
+const RUNNING_MS = 180_000;
+/** 답을 잃은 요청(함수 + 본문 지문 → 시각). 새로 고침 뒤에도 알도록 이 탭에 적는다. 본문 글자는 남기지 않는다 */
+const LOST_KEY = 'weiz.admin.ai-lost';
+const lostAi = new Map<string, number>();
+function readLost(now: number): Map<string, number> {
+  try {
+    const v: unknown = JSON.parse(globalThis.sessionStorage?.getItem(LOST_KEY) ?? '[]');
+    if (Array.isArray(v)) for (const [k, at] of v as [string, number][]) if (typeof k === 'string' && typeof at === 'number') lostAi.set(k, at);
+  } catch {
+    // 메모리에 있는 것만 본다
+  }
+  for (const [k, at] of lostAi) if (now - at >= RUNNING_MS) lostAi.delete(k);
+  return lostAi;
+}
+function writeLost(key: string, at: number | null): void {
+  if (at === null) lostAi.delete(key);
+  else lostAi.set(key, at);
+  try {
+    globalThis.sessionStorage?.setItem(LOST_KEY, JSON.stringify([...lostAi]));
+  } catch {
+    // 저장소를 못 쓰면 메모리에만
+  }
+}
+const PURPOSE: Readonly<Record<string, string>> = { 'ai-write': 'write', 'ai-extract': 'extract', 'ai-image': 'image' };
+/** 내 요청이 서버에서 아직 처리 중인가(ai_runs started — 읽기만). 읽지 못하면 아니라고 본다(ai-recover.ts 와 같은 셈) */
+async function stillRunning(supabase: SupabaseClient, fn: string, now: number): Promise<boolean> {
+  try {
+    const { data: s } = await supabase.auth.getSession();
+    if (!s.session) return false;
+    const { data, error } = await supabase
+      .from('ai_runs')
+      .select('id,created_at,outcome')
+      .eq('user_id', s.session.user.id)
+      .eq('purpose', PURPOSE[fn])
+      .gte('created_at', new Date(now - RUNNING_MS).toISOString())
+      .order('created_at', { ascending: false })
+      .limit(5);
+    return !error && Array.isArray(data) && data.some((r) => (r as { outcome?: unknown }).outcome === 'started');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * AI 서버 함수 부르기. 그림은 gateBody 를 거친 것만 나간다.
+ * 답을 잃은(끊김 · 늦음) 똑같은 요청을 다시 보내려는데 서버가 앞 요청을 아직 처리하는 중이면 보내지 않고 AI_RUNNING_CODE 로 답한다 — 유료 호출이 두 번 나가지 않게.
+ * recovers: 부르는 쪽이 기록을 스스로 되찾는다(ai-recover.ts — 학급개설안내 · 입시정보 · 설명회) — 여기서 다시 보지 않는다.
+ */
+export async function sendAi(supabase: SupabaseClient, fn: string, request: object, o: AiSend & { signal?: AbortSignal; recovers?: boolean } = {}) {
   const { body, sent, left } = await gateBody(request, o);
+  // 판 확인(빈 본문)은 AI 를 부르지 않는다
+  const key = o.recovers || !PURPOSE[fn] || !Object.keys(body).length ? null : `${fn}:${hashOf(JSON.stringify(body))}`;
+  const now = Date.now();
+  if (key && readLost(now).has(key) && (await stillRunning(supabase, fn, now))) {
+    const said = new Response(JSON.stringify({ ok: false, reason: 'error', code: AI_RUNNING_CODE, message: AI_RUNNING_TEXT }), { status: 409 });
+    return { data: null as unknown, error: { message: AI_RUNNING_TEXT, context: said } as unknown, sent: [], left };
+  }
+  // 보내기 전에 적는다 — 기다리는 사이 휴대폰이 탭을 닫았다 다시 불러도 알게
+  if (key) writeLost(key, now);
   const { data, error } = await supabase.functions.invoke(fn, { body, signal: o.signal });
+  if (key) {
+    const context = (error as { context?: unknown } | null)?.context;
+    // 답이 없거나(끊김 · 늦음) 중간에서 끊은 답(502 · 504 · 546)이면 서버는 계속 만들고 있을 수 있다
+    const lost = !!error && (!(context instanceof Response) || [502, 504, 546].includes(context.status));
+    if (!lost) writeLost(key, null);
+  }
   return { data: data as unknown, error: error as unknown, sent, left };
 }

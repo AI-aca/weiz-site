@@ -15,6 +15,7 @@ import { eunNeun, euroRo } from './josa.ts';
 import { EVENT_KIND_LABEL, eventWhenText, type EventKind } from './post-event.ts';
 import { BOOKING_HEADING, EVENT_GROUP, KIND_OPTIONS, KINDER_GRADE, kstToday, lockForm, submitInquiry, telHref, TIME_OPTIONS, type FieldErrors, type InquiryRow, type SubmitResult } from './booking.ts';
 import { MIN_FILL_MS } from './booking-submit.ts';
+import { newUuid } from './uuid.ts';
 import { phoneParts } from './booking-phone.ts';
 import { PICKS_KEY, TRIP_KEY } from './booking-trip-key.ts';
 
@@ -562,13 +563,6 @@ export const SEND_MAX_MS = 12_000;
 const flightKey = (row: InquiryRow) => hash(`${submitKey(row)}\u0001${(row.parent_phone ?? '').replace(/\D/g, '')}`);
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-/** 새 예약 번호(UUID v4). crypto.randomUUID 는 iOS 15.4 앞 사파리에 없다 */
-function newId(): string {
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 15) | 64;
-  b[8] = (b[8] & 63) | 128;
-  return [...b].map((n, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + n.toString(16).padStart(2, '0')).join('');
-}
 
 /** 답을 기다리는 예약(id)마다: 쪽을 떠날 때 알림 기록을 적는 듣기를 떼고 기록을 지우는 일 */
 const settle = new Map<string, () => void>();
@@ -581,7 +575,7 @@ const settle = new Map<string, () => void>();
 export function startSend(row: InquiryRow, center: SendCenter, now: number = Date.now(), store: Store = null): string {
   const f = flightKey(row);
   const list = readRecent(store, now);
-  const id = list.find((r) => r.s && r.f === f && UUID.test(r.id ?? ''))?.id ?? newId();
+  const id = list.find((r) => r.s && r.f === f && UUID.test(r.id ?? ''))?.id ?? newUuid();
   writeRecent([...list.filter((r) => r.id !== id), { at: now, k: submitKey(row), s: 'sending', id, f }], store);
   const drop = () => editTrips((list) => list.filter((t) => t.id !== id));
   const leave = () => editTrips((list) => [...list.filter((t) => t.id !== id), { id, at: now, name: center.name, phone: center.phone }]);

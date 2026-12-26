@@ -32,6 +32,7 @@ import { EVENT_FULL_DB } from '../booking-submit.ts';
 import { SUNDAY_TEXT, bookingErrors, centerClosedDays, noSlotText, scheduleErrors, type ScheduleCenter } from '../booking-more.ts';
 import { PURPOSE, REQUIRED_ITEMS, RETENTION_PERIOD, SCHEDULE_ITEM } from '../privacy.ts';
 import { managesCenter } from './my-centers.ts';
+import { NETWORK_LOST, cell, isLostReply } from './landed.ts';
 
 type DbError = { message?: string; code?: string } | null | undefined;
 
@@ -68,6 +69,8 @@ export const INQUIRY_EDIT_TEXT = {
   verbalMissing: '개인정보 수집 · 이용을 전화 · 방문으로 안내했는지 체크해 주세요.',
   denied: '고치지 못했습니다. 맡은 센터 예약만 고치거나 넣을 수 있습니다.',
   network: '서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 누르세요.',
+  unsure: '서버의 답을 받지 못해 예약이 들어갔는지 확인하지 못했습니다. 인터넷 연결을 확인하고 다시 누르세요. 이미 들어갔으면 두 번 넣지 않습니다.',
+  entered: '앞서 누른 예약이 이미 들어가 있습니다. 창을 닫고 목록에서 그 예약을 고치세요. 다른 예약이면 한 번 더 누르세요.',
 } as const;
 
 /** 서버 거절 문구 → 확인 창으로 넘길 수 있는 까닭(서버 inquiries_event_guard · inquiries_event_move 와 같은 글) */
@@ -88,6 +91,10 @@ export type SaveOutcome =
   | { kind: 'override'; ask: string }
   | { kind: 'denied' }
   | { kind: 'network' }
+  /** 답을 잃었고 들어갔는지 찾아보지도 못함 */
+  | { kind: 'unsure' }
+  /** 답을 잃은 앞 넣기가 이미 들어가 있는데 다른 값을 넣으려 함 */
+  | { kind: 'entered' }
   | { kind: 'error'; message: string };
 
 /** 함수 없음(묶음 IE 가 없는 DB): PostgREST PGRST202 · PostgreSQL 42883 */
@@ -96,7 +103,7 @@ export function isMissingFn(e: DbError): boolean {
   return e.code === 'PGRST202' || e.code === '42883' || /Could not find the function/i.test(e.message ?? '');
 }
 
-const isNetwork = (e: DbError) => /Failed to fetch|NetworkError|Load failed|aborted|timeout/i.test(e?.message ?? '');
+const isNetwork = (e: DbError) => NETWORK_LOST.test(e?.message ?? '');
 
 /** 서버 결과 → 화면이 할 일 */
 export function saveOutcome(error: DbError, data: unknown = null): SaveOutcome {
@@ -267,13 +274,56 @@ export function createValues(input: CreateInput): Record<string, string | boolea
   return out;
 }
 
-export async function createInquiry(supabase: SupabaseClient, values: Record<string, string | boolean>, fullOk = false): Promise<SaveOutcome> {
+/** 답을 잃은 넣기: 보낸 값과 시각(이 화면이 열려 있는 동안만 — 기기에 남기지 않는다) */
+let lostCreate: { at: number; values: Record<string, string | boolean> } | null = null;
+/** 이 기기 시계와 서버 시계의 여유 */
+const CREATE_SLACK_MS = 600_000;
+
+/** 답을 잃은 넣기가 서버에 들어갔는가: 내가 넣은 같은 센터 · 종류 · 이름 · 전화 · 날짜 · 시간의 최근 예약 번호. 'unread' = 모름 */
+async function findCreated(supabase: SupabaseClient, uid: string, m: { at: number; values: Record<string, string | boolean> }): Promise<string | null | 'unread'> {
+  const keys = ['center_id', 'kind', 'event_id', 'preferred_date', 'preferred_time', 'student_name', 'parent_phone', 'subject', 'method'] as const;
   try {
-    const { data, error } = await supabase.rpc('inquiry_admin_create', { p_values: values, p_full_ok: fullOk });
-    return saveOutcome(error, data);
-  } catch (e) {
-    return saveOutcome({ message: String((e as Error)?.message ?? e) });
+    const { data, error } = await supabase
+      .from('inquiries')
+      .select(`id,created_at,${keys.join(',')}`)
+      .eq('entered_by', uid)
+      .eq('center_id', m.values.center_id)
+      .order('created_at', { ascending: false })
+      .limit(20);
+    if (error || !Array.isArray(data)) return 'unread';
+    const hit = (data as unknown as Record<string, unknown>[]).find((r) => !(Date.parse(String(r.created_at)) < m.at - CREATE_SLACK_MS) && keys.every((k) => cell(r[k]) === cell(m.values[k])));
+    return hit ? String(hit.id) : null;
+  } catch {
+    return 'unread';
   }
+}
+
+/**
+ * 예약 직접 넣기. 답을 잃으면 바로, 그리고 다시 누를 때 먼저 이미 들어갔는지 찾는다(같은 예약이 두 건 생기지 않게). 찾아보지도 못하면 넣지 않고 'unsure'.
+ * 번호는 DB 함수가 정하므로(inquiry_admin_create) 화면이 미리 보낼 수 없다. 앞서 들어간 것과 다른 값을 넣으려 하면 'entered' 로 알린다.
+ */
+export async function createInquiry(supabase: SupabaseClient, values: Record<string, string | boolean>, fullOk = false, uid = ''): Promise<SaveOutcome> {
+  const before = lostCreate;
+  if (before && uid) {
+    const id = await findCreated(supabase, uid, before);
+    if (id === 'unread') return { kind: 'unsure' };
+    lostCreate = null;
+    if (id) return cell(before.values) === cell(values) ? { kind: 'done', data: id } : { kind: 'entered' };
+  }
+  const send = async (): Promise<{ data: unknown; error: DbError; status?: number }> => {
+    try {
+      return await supabase.rpc('inquiry_admin_create', { p_values: values, p_full_ok: fullOk });
+    } catch (e) {
+      return { data: null, error: { message: String((e as Error)?.message ?? e) } };
+    }
+  };
+  const at = Date.now();
+  const { data, error, status } = await send();
+  if (!uid || !isLostReply(error, status)) return saveOutcome(error, data);
+  const id = await findCreated(supabase, uid, { at, values });
+  if (id && id !== 'unread') return { kind: 'done', data: id };
+  lostCreate = { at, values };
+  return { kind: id === 'unread' ? 'unsure' : 'network' };
 }
 
 /** 실패 글(화면 단추 아래) */
@@ -285,6 +335,10 @@ export function failText(outcome: SaveOutcome): string {
       return INQUIRY_EDIT_TEXT.denied;
     case 'network':
       return INQUIRY_EDIT_TEXT.network;
+    case 'unsure':
+      return INQUIRY_EDIT_TEXT.unsure;
+    case 'entered':
+      return INQUIRY_EDIT_TEXT.entered;
     case 'error':
       return outcome.message || '저장하지 못했습니다. 잠시 뒤 다시 시도하세요.';
     case 'override':

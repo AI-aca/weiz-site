@@ -213,7 +213,7 @@ import { maskRosterName } from '../editor/roster-input';
 import { blocks, centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, consentNeededText, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, pastEventHits, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, SITE_TEXT, UNPUBLISH_CONFIRM, editedTime, photoReview, photoSeenNeeded, photoUnseen, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
-import { updatePostIfSame } from '../save';
+import { insertPost, updatePostIfSame } from '../save';
 import {
   EDIT_TEXT,
   eventChanges,
@@ -234,7 +234,7 @@ import {
   type DiffRow,
 } from '../edit-request';
 import { KEPT_TAGS, keptDiff } from '../editor/diff-view';
-import { PAIR_TEXT, createPair, deletePair, eventPayload, isLostRequest, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, probeEventTargetCols, setPairStatus, updatePair, hasSeatsBundle } from '../event-pair';
+import { PAIR_TEXT, createPair, deletePair, eventPayload, isLostRequest, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, probeEventTargetCols, samePair, setPairStatus, updatePair, hasSeatsBundle } from '../event-pair';
 import {
   EMPTY_EVENT_FORM,
   EVENT_KINDS,
@@ -5823,7 +5823,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ...(month ? { newsletter_month: `${month}-01` } : {}),
     };
     // 틀은 새 글에서만 보낸다(고칠 때 template 칸을 보내지 않아 트리거 posts_template_lock 과 어긋나지 않는다).
-    const result = row ? await updatePostIfSame(ctx.supabase, row, payload) : await ctx.supabase.from('posts').insert({ ...payload, template: dbTemplate(state.template) }).select('*').single();
+    const result = row ? await updatePostIfSame(ctx.supabase, row, payload) : await insertPost(ctx.supabase, { uid: ctx.admin.id, key: keyNow() }, { ...payload, template: dbTemplate(state.template) });
     if (result.error) {
       storeNow();
       // 같은 센터 · 같은 달 소식지(유일 색인): 그 사이 다른 곳에서 만들었다. DB 오류 문구 대신 그 글을 여는 안내를 보인다.
@@ -5904,7 +5904,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     };
     if (!row) {
       const ev = eventPayload(checked.values, state.center_id);
-      const created = await createPair(ctx.supabase, ev, post, next);
+      const created = await createPair(ctx.supabase, ev, post, next, { uid: ctx.admin.id, key: keyNow() });
       if (created.error || created.id === null) {
         storeNow();
         fail(`${pairErrorText(created.error, common)} 쓰던 내용은 이 기기에 남아 있습니다.`);
@@ -5919,6 +5919,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         return null;
       }
       eventRow = again.event;
+      // 답을 잃은 앞 요청이 만들어 둔 짝인데 그 뒤 칸을 고쳤으면: 새로 만들지 않고 그 짝을 고친다
+      if (created.found && !samePair(again, ev, post, next)) {
+        clearDraft(writeKey(ctx.admin.id));
+        row = again.post;
+        history.replaceState(null, '', `/admin/write/?id=${row.id}${fromQuery()}`);
+        return saveEvent(action);
+      }
       const missingCols = !hasEventTargetCols(again.event);
       if (missingCols) eventCols = 'no';
       eventTargetLostWarning =

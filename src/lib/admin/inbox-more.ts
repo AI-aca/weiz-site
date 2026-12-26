@@ -9,6 +9,7 @@
  * - A-4 직접 넣은 예약의 처음 상태: 예약확정(원장님 결정 2026-12-19 — 화면이 넣은 뒤 상태를 바꾼다. 서버 함수 · SQL 은 그대로).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isLostReply } from './landed.ts';
 import { INQUIRY_STATUS, INQUIRY_SUBJECT, labelOf, type Option } from './labels.ts';
 import { INQUIRY_HIDE_TEXT } from './inquiry-hide.ts';
 import { euroRo } from '../josa.ts';
@@ -64,6 +65,11 @@ export type StatusChangeOutcome = { kind: 'done' } | { kind: 'changed'; now: str
 export async function changeStatusChecked(supabase: SupabaseClient, table: string, id: unknown, value: string, expected?: string): Promise<StatusChangeOutcome> {
   const update = supabase.from(table).update({ status: value }).eq('id', id);
   const res = await (expected === undefined ? update : update.eq('status', expected)).select('id');
+  // 답을 잃은 상태 바꾸기: 다시 읽어 바꾸려던 상태면 된 것으로 본다(바꾸려던 값이 정해져 있어 두 번 눌러도 결과는 같다)
+  if (isLostReply(res.error, res.status)) {
+    const now = await supabase.from(table).select('id,status').eq('id', id).maybeSingle();
+    if ((now.data as { status?: unknown } | null)?.status === value) return { kind: 'done' };
+  }
   if (res.error) return { kind: 'error', error: res.error };
   if ((res.data ?? []).length > 0) return { kind: 'done' };
   const again = await supabase.from(table).select(expected === undefined ? 'id' : 'id,status').eq('id', id).maybeSingle();
