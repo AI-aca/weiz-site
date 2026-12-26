@@ -186,14 +186,14 @@ export function scorePost({ input, output, ai = {}, context = {} }) {
     ['R5', '핵심(무엇·언제·누구)이 첫 문단에 있음'],
     ['R6', '문단 순서가 자연스럽고 같은 말 반복 없음'],
     ['R7', '맞춤법·띄어쓰기 오류 0건'],
-    ['R8', '존댓말·짧은 문장으로 일관됨'],
+    ['R8', '존댓말·짧은 문장으로 일관됨(공지·입시정보는 합니다체, 센터 이야기는 해요체)'],
   ].map(([id, label]) => ({ id, label, max: 2.5, ...judged(ai[id], 2.5) }));
   items.readable = combine(SHEET_B.readable.max, [...read, ...readAi]);
 
   const fmt = formatRules(output);
   const fitAi = [
-    ['S6', '어조가 홈페이지 글과 같음(존댓말, 과장·최상급 없음, 광고 문구 투 아님)'],
-    ['S7', '이미지 톤이 정해진 톤과 같음(정물·네이비 배경, 실제 장면은 실제 촬영 사진만, 스톡 금지) — 이미지 없으면 예'],
+    ['S6', '어조가 홈페이지 글과 같음(공지·입시정보는 부드러운 합니다체, 센터 이야기는 다정한 해요체, 과장·최상급 없음, 광고 문구 투 아님)'],
+    ['S7', '이미지 톤이 정해진 톤과 같음(남색 바탕 정물, 사람 그림 없음, 실제 장면은 실제 촬영 사진만, 스톡 금지) — 이미지 없으면 예'],
   ].map(([id, label]) => ({ id, label, max: 5, ...judged(ai[id], 5) }));
   items.fit = combine(SHEET_B.fit.max, [...fmt, ...fitAi]);
 
@@ -204,7 +204,9 @@ export function scorePost({ input, output, ai = {}, context = {} }) {
   const result = finish(items, instant);
   // 기계 보조 판정(배점 밖): 말투 · 과장 낱말 · 표기
   const text = [output.title, output.summary, body].filter(Boolean).join('\n');
-  const tone = toneCheck({ title: output.title ?? '', summary: output.summary ?? '', body }, { source: context.source ?? 'ai', centerNames: context.centerNames });
+  // 글 갈래(docs/19 0절): 센터 이야기는 해요체, 공지 · 입시정보는 합니다체. 종류를 모르면 갈래 없이(합니다체만) 본다
+  const genre = output.type === 'story' ? 'story' : output.type ? 'notice' : undefined;
+  const tone = toneCheck({ title: output.title ?? '', summary: output.summary ?? '', body }, { source: context.source ?? 'ai', genre, centerNames: context.centerNames });
   const exaggerations = findExaggeration(text).map(({ match, why }) => ({ match, why }));
   result.tone = { passed: tone.passed && exaggerations.length === 0, blocks: tone.blocks, warns: tone.warns, hits: tone.hits, exaggerations };
   result.notationWarnings = checkDateNotation(text);

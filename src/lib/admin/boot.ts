@@ -16,8 +16,7 @@ import { watchKeyboard } from './editor/viewport';
 import { keepFocus } from './focus-keep';
 import { forgetHandoffs } from './make-from-handoff';
 import { forgetSessionKeeps } from './session-keep';
-import { removeMedia } from './media';
-import { sweepOrphans } from './editor/orphans';
+import { dropFresh, sweepOrphans } from './editor/orphans';
 import { refreshNavCount } from './review-queue';
 
 export type Role = 'owner' | 'manager';
@@ -171,7 +170,8 @@ function storeScope(value: string | null): void {
 }
 
 export function loginHref(): string {
-  const next = `${location.pathname}${location.search}`;
+  // 글쓰기 화면은 연 글이 주소 뒤(#edit-13)에 있다 — 로그인한 뒤 그 글로 돌아오게
+  const next = `${location.pathname}${location.search}${/^#edit-[\w-]+$/.test(location.hash) ? location.hash : ''}`;
   return `/admin/login/?next=${encodeURIComponent(next)}`;
 }
 
@@ -195,14 +195,16 @@ function loginLink(): HTMLElement {
  * 로그아웃(머리글 · "권한이 없습니다" 화면 같은 길): 이 계정이 이 기기에 남긴 글 보관본(editor/draft.ts)을 지운 뒤 로그아웃한다.
  * 공용 PC 에서 다음 사람이 브라우저 저장소로 쓰던 글을 읽지 못하게. 남은 글이 있으면 건수를 알리고 묻는다.
  */
-export async function logout(supabase: SupabaseClient, adminId: string | null): Promise<void> {
+export async function logout(supabase: SupabaseClient, adminId: string | null, admin: AdminContext['admin'] | null = null): Promise<void> {
   if (adminId) {
     // 화면이 쓰던 내용(자동 보관 0.6초 전)도 먼저 보관해 건수에 넣는다
     window.dispatchEvent(new Event(FLUSH_EVENT));
     const n = accountDraftCount(adminId);
     if (n && !window.confirm(`서버에 저장하지 않은 글 ${n}건이 이 기기에 남아 있습니다. 로그아웃하면 이 기기에서 지워집니다. 로그아웃할까요?`)) return;
     // 보관본에만 있던 새 사진 · 파일은 보관함에서도 지운다(로그인한 채로 — 실패해도 로그아웃은 한다)
-    for (const url of forgetAccount(adminId)) await removeMedia(supabase, url).catch(() => false);
+    const fresh = forgetAccount(adminId);
+    // 권한이 없어진 계정은 보관함에서 지울 수 없다
+    if (admin) await dropFresh(supabase, admin, fresh);
   }
   // 자료로 만들기가 이 탭에 잠깐 둔 넘기기 글도(관리자와 관계없이 — 다음 사람이 같은 탭에서 읽지 못하게)
   forgetHandoffs();
@@ -238,6 +240,11 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
 
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   const session = sessionData.session;
+  // 로그인은 있는데 만료된 토큰을 새로 받는 통신이 끊김 — 로그인이 없는 것이 아니다(기기의 로그인 · 쓰던 글은 그대로)
+  if (sessionError?.name === 'AuthRetryableFetchError') {
+    showState('서버에 연결하지 못했습니다', '로그인은 그대로입니다. 인터넷 연결을 확인하고 다시 시도하세요.', [h('button', { type: 'button', class: 'adm-btn', onclick: () => location.reload() }, '다시 시도')]);
+    return;
+  }
   if (sessionError || !session) {
     showState('로그인이 필요합니다', '관리자 계정으로 로그인한 뒤 이용하세요.', [loginLink()]);
     return;
@@ -355,10 +362,15 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
 
   // 다른 탭에서 로그아웃: 이 탭도 기기 보관을 멈추고(창을 닫을 때 다시 남기지 않게) 그렇게 알린다(N4)
   let otherTabLogout = false;
+  /** 쓰던 글이 이 기기에 남아 있으면 그 사실과 잇는 법을 알린다(로그인이 풀리면 화면이 가려져 잃은 것처럼 보였다 — 나쁜 통신 걷기 2026-12-26) */
+  const expiredText = (): string => {
+    window.dispatchEvent(new Event(FLUSH_EVENT));
+    return accountDraftCount(admin.id) ? '쓰던 글은 이 기기에 남아 있습니다. 같은 계정으로 다시 로그인하면 이어 쓸 수 있습니다.' : '다시 로그인하세요.';
+  };
   const signedOut = () =>
     otherTabLogout
       ? showState('다른 탭에서 로그아웃했습니다', '이 탭에서 쓰던 글도 이 기기에 남기지 않습니다. 다시 로그인하세요.', [loginLink()])
-      : showState('로그인이 만료되었습니다', '다시 로그인하세요.', [loginLink()]);
+      : showState('로그인이 만료되었습니다', expiredText(), [loginLink()]);
   watchOtherTabLogout(() => {
     otherTabLogout = true;
     forgetHandoffs();
@@ -398,7 +410,7 @@ function setupChrome(ctx: AdminContext): void {
   const logoutBtn = q<HTMLButtonElement>('[data-admin-logout]');
   if (logoutBtn) {
     logoutBtn.hidden = false;
-    logoutBtn.addEventListener('click', () => void logout(ctx.supabase, ctx.admin.id));
+    logoutBtn.addEventListener('click', () => void logout(ctx.supabase, ctx.admin.id, ctx.admin));
   }
 
   const nav = q<HTMLElement>('[data-admin-nav]');

@@ -9,6 +9,7 @@
  * - A-4 직접 넣은 예약의 처음 상태: 예약확정(원장님 결정 2026-12-19 — 화면이 넣은 뒤 상태를 바꾼다. 서버 함수 · SQL 은 그대로).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isLostReply } from './landed.ts';
 import { INQUIRY_STATUS, INQUIRY_SUBJECT, labelOf, type Option } from './labels.ts';
 import { INQUIRY_HIDE_TEXT } from './inquiry-hide.ts';
 import { euroRo } from '../josa.ts';
@@ -61,15 +62,28 @@ export type StatusChangeOutcome = { kind: 'done' } | { kind: 'changed'; now: str
  * expected: 화면이 알고 있는 지금 상태. 주면 서버의 상태가 그대로일 때만 고친다(고치기 조건 status = expected) — 그 사이 다른 관리자가 바꿨으면
  * 고치지 않고 changed 와 지금 상태를 돌려준다(PR #337 채점 — 알림 없이 덮어썼다).
  */
+/** 답도 확인도 잃은 상태 바꾸기(표 · 번호 → 바꾸려던 상태). 다시 눌러 이미 그 상태면 내가 바꾼 것이다(PR 410 채점 7) */
+const lostStatus = new Map<string, string>();
+
 export async function changeStatusChecked(supabase: SupabaseClient, table: string, id: unknown, value: string, expected?: string): Promise<StatusChangeOutcome> {
+  const key = `${table}:${String(id)}`;
+  const mine = lostStatus.get(key) === value;
+  lostStatus.delete(key);
   const update = supabase.from(table).update({ status: value }).eq('id', id);
   const res = await (expected === undefined ? update : update.eq('status', expected)).select('id');
+  // 답을 잃은 상태 바꾸기: 다시 읽어 바꾸려던 상태면 된 것으로 본다(바꾸려던 값이 정해져 있어 두 번 눌러도 결과는 같다)
+  if (isLostReply(res.error, res.status)) {
+    const now = await supabase.from(table).select('id,status').eq('id', id).maybeSingle();
+    if ((now.data as { status?: unknown } | null)?.status === value) return { kind: 'done' };
+    if (now.error) lostStatus.set(key, value);
+  }
   if (res.error) return { kind: 'error', error: res.error };
   if ((res.data ?? []).length > 0) return { kind: 'done' };
   const again = await supabase.from(table).select(expected === undefined ? 'id' : 'id,status').eq('id', id).maybeSingle();
   if (again.error) return { kind: 'error', error: again.error };
   if (!again.data) return { kind: 'gone' };
   const now = (again.data as { status?: unknown }).status;
+  if (mine && now === value) return { kind: 'done' };
   return expected !== undefined && typeof now === 'string' && now !== expected ? { kind: 'changed', now } : { kind: 'denied' };
 }
 

@@ -15,6 +15,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { plainServerText } from './dom.ts';
+import { NETWORK_LOST } from './landed.ts';
 
 export const BUCKET = 'media';
 export const MAX_EDGE = 1600;
@@ -204,6 +205,9 @@ export async function makeThumb(prepared: Prepared): Promise<Prepared | null> {
   return resizeImage(prepared.blob, THUMB_EDGE);
 }
 
+/** 답을 잃은 올리기의 자리(준비한 파일마다 — 이 화면이 열려 있는 동안) */
+const lostUploads = new WeakMap<Blob, { spot: string; path: string }>();
+
 /** 준비된(줄인) 파일을 올리고 공개 주소를 돌려준다. 실패하면 관리자가 읽을 문구로 Error. thumb 를 주면 원본 옆 작은 판 이름으로 함께 올린다(실패해도 원본은 그대로 — 작은 판 없이). */
 export async function uploadPrepared(
   supabase: SupabaseClient,
@@ -217,15 +221,20 @@ export async function uploadPrepared(
   if (prepared.blob.size > MAX_BYTES) {
     throw new Error(`파일이 너무 큽니다(최대 ${MAX_BYTES / 1024 / 1024}MB). 크기를 줄여 다시 올리세요.`);
   }
-  const path = mediaPath(centerId, kind, prepared.ext, new Date(), prefix);
+  const spot = `${centerId ?? ''}|${kind}|${prefix}`;
+  const before = lostUploads.get(prepared.blob);
+  const path = before?.spot === spot ? before.path : mediaPath(centerId, kind, prepared.ext, new Date(), prefix);
   const { error } = await supabase.storage
     .from(BUCKET)
     .upload(path, prepared.blob, { contentType: prepared.type, upsert: false, cacheControl: '31536000' });
-  if (error) {
+  // 답을 잃은 올리기: 자리를 기억해 [다시] 때 같은 자리로 올린다. 이미 있다고 하면 앞서 올라간 것이다(같은 사진이 보관함에 두 벌 쌓이지 않게)
+  const already = !!error && before?.spot === spot && /already exists|duplicate/i.test(error.message);
+  if (error && !already && (NETWORK_LOST.test(error.message) || /network/i.test(error.message))) lostUploads.set(prepared.blob, { spot, path });
+  if (error && !already) {
     throw new Error(
       /row-level security|unauthorized|403/i.test(error.message)
         ? '파일을 올릴 권한이 없습니다. 자기 센터 자료만 올릴 수 있습니다.'
-        : /Failed to fetch|NetworkError|network|timeout/i.test(error.message)
+        : NETWORK_LOST.test(error.message) || /network/i.test(error.message)
           ? '인터넷 연결이 끊겨 올리지 못했습니다. 연결을 확인하고 다시 시도하세요.'
           : plainServerText(error.message),
     );
@@ -233,8 +242,11 @@ export async function uploadPrepared(
   let thumbUrl: string | undefined;
   if (thumb && thumb.blob.size <= MAX_BYTES) {
     const small = thumbPath(path, thumb.ext);
-    const up = await supabase.storage.from(BUCKET).upload(small, thumb.blob, { contentType: thumb.type, upsert: false, cacheControl: '31536000' });
-    if (!up.error) thumbUrl = supabase.storage.from(BUCKET).getPublicUrl(small).data.publicUrl;
+    const put = () => supabase.storage.from(BUCKET).upload(small, thumb.blob, { contentType: thumb.type, upsert: false, cacheControl: '31536000' });
+    let up = await put();
+    // 답만 잃었으면 한 번 더 — 이미 있다고 하면 앞서 올라간 것이다(쓰지 않는 작은 판이 보관함에 남지 않게)
+    if (up.error && NETWORK_LOST.test(up.error.message)) up = await put();
+    if (!up.error || /already exists|duplicate/i.test(up.error.message)) thumbUrl = supabase.storage.from(BUCKET).getPublicUrl(small).data.publicUrl;
   }
   return {
     url: supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl,

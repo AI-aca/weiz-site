@@ -26,6 +26,8 @@ import {
   refusalText,
 } from '../privacy.ts';
 
+import * as bookingMore from '../booking-more.ts';
+
 const read = (rel: string) => readFileSync(new URL(`../../../${rel}`, import.meta.url), 'utf8');
 const consent = read('src/components/forms/internal/Consent.astro');
 const policy = read('src/pages/privacy/index.astro');
@@ -88,10 +90,27 @@ test('처리방침 쿠키 문단: 저장 범위를 방문자 화면 · 관리자
   assert.match(code(policy), /관리자 화면은 로그인 유지/);
   // 예약이 실제로 남기는 것(lib/booking-more — 보낸 시각 · 상태 · 비교용 값, 떠날 때 센터 이름 · 전화)과 같은 말(PR 338 채점 감점 1)
   const said = code(policy).replace(/\s+/g, ' ');
-  assert.match(said, /예약을 보낸 기록은 보낸 시각과 처리 상태, .*알아볼 수 없게 만든 값이며, 이름과 연락처를 글자 그대로 남기지 않습니다/);
-  assert.match(said, /창이 사라지면 지워지는 저장소\(sessionStorage\).*예약을 보내는 중에 다른 페이지로 이동하면 보낸 시각과 센터 이름 · 전화번호도 잠시/);
+  assert.match(said, /예약을 보낸 기록은 보낸 시각과 처리 상태, 예약 번호, .*알아볼 수 없게 만든 값이며, 이름과 연락처를 글자 그대로 남기지 않습니다/);
+  assert.match(said, /창이 사라지면 지워지는 저장소\(sessionStorage\).*예약을 보내는 중에 다른 페이지로 이동하면 보낸 시각과 예약 번호, 센터 이름 · 전화번호도 잠시/);
   // 다른 사이트로 나가면 다음 쪽이 없어 남는다(PR 341 채점 감점 2)
   assert.match(said, /다른 사이트로 이동하시면 이 사이트를 다시 이용하실 때 지우며, 그 전에는 창이 사라질 때까지 남아 있습니다/);
+});
+
+test('처리방침 8항의 저장 기간: 문구가 실제로 두는 기간 · 값과 한 글자도 다르지 않다(PR 407 채점)', () => {
+  const said = code(policy).replace(/\s+/g, ' ');
+  const { RECENT_MS, KEEP_ID_MS } = bookingMore as Record<string, unknown>;
+  const span = (ms: unknown) => (ms === 60_000 ? '1분' : ms === 86_400_000 ? '하루' : `${String(ms)}ms(문구를 정하지 않은 기간)`);
+  for (const line of [
+    `접수된 예약의 기록은 ${span(RECENT_MS)} 동안, 접수되었다는 답을 받지 못한 예약의 기록과 예약 번호는 ${span(KEEP_ID_MS)} 동안 보관합니다.`,
+    '기간이 지난 기록은 쓰지 않으며, 예약 화면을 다시 열거나 예약을 보낼 때 지웁니다.',
+    '예약 양식을 적다가 화면을 나가면 고른 값(예약 종류 · 센터 · 일정 · 과목 · 상담 방식 · 희망 날짜와 시간 · 학년 · 관심 분야)도 저장해, 같은 화면이 다시 열릴 때 되살립니다. 학생 이름 · 학교 · 연락처와 직접 적은 글은 저장하지 않습니다.',
+    '이 값은 화면으로 다시 오거나 예약 화면을 다시 열면 지우며, 그 전에는 창이 사라질 때까지 남아 있습니다.',
+  ])
+    assert.ok(said.includes(line), `처리방침 8항에 없음: ${line}`);
+  // 고른 값으로 적는 칸이 늘거나 줄면 위 문장도 고친다. 자리는 탭을 닫으면 지워지는 sessionStorage
+  const src = read('src/lib/booking-more.ts');
+  assert.match(src, /const PICKS = \['kind', 'center_id', 'event_id', 'subject', 'method', 'preferred_date', 'preferred_time', 'grade'\] as const;/);
+  assert.match(src, /sessionStorage\.setItem\(PICKS_KEY, JSON\.stringify\(\{ path: here\(\), v, interests \}/);
 });
 
 test('처리방침: 목적 · 항목 · 법정대리인 문장을 동의 묶음과 같은 상수에서 꺼낸다', () => {
