@@ -92,6 +92,18 @@ test('긴 구분(줄 FOLD_MIN 넘음)만 접는다 — 앞 FOLD_PEEK 줄만 나�
   for (const e of BULK) assert.ok(html.includes(`<span class="res-row__n">${e.masked_name}</span>`), e.masked_name);
 });
 
+test('자른 자리의 앞 · 뒤 줄 목록은 한 묶음(res-split)에 나란히 든다 — 펼치면 한 표처럼 이어진다(앞 목록의 마지막 한 명만 줄에 따로 남았다, 사이트 채점 2026-12-27)', () => {
+  const cut = all(parse(render(BULK))).filter((n) => n.tag === 'ul' && has(n, 'res-more'));
+  assert.ok(cut.length > 0, '시험 전제: 목록 가운데에서 자른 구분');
+  for (const more of cut) {
+    const box = more.parent!;
+    assert.ok(has(box, 'res-split'), `${attr(more, 'aria-label')}: 묶음 없음`);
+    assert.equal(box.children.length, 2);
+    assert.equal(box.children[1], more);
+    assert.equal(attr(box.children[0], 'aria-label'), attr(more, 'aria-label'), '같은 학교 · 학년도');
+  }
+});
+
 test('짧은 자료(지금 가짜 자료 17줄)는 접는 칸 · 단추가 없다(지금 화면 그대로)', () => {
   const html = render(visible(FAKE_RESULT_ENTRIES));
   assert.doesNotMatch(html, /res-more|data-res-fold/);
