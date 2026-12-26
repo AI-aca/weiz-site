@@ -338,6 +338,57 @@ for (const view of VIEWS) {
       await s.context.close();
     });
 
+  // 예약 스크립트가 오기 전에 고르고 떠남(PR 407 재채점 — 스크립트가 늦으면 고른 것으로 세지 않아 가끔 잃었다). 오는 때를 시험이 정한다
+  for (const key of ['hub', 'center', 'reserve'])
+    for (const when of ['오지 않은 채', '온 뒤에', '양식 조각만 온 채'])
+      test(`${view.key} ${place(key).name}: 스크립트가 오기 전에 고르고 ${when} 앱을 나갔다 탭이 다시 불리면 고른 값을 되살린다`, async () => {
+        const s = await world(view);
+        let free;
+        const held = new Promise((ok) => (free = ok));
+        const hold = when === '양식 조각만 온 채' ? '**/_astro/booking-send*.js' : '**/_astro/*.js';
+        await s.context.route(hold, async (r) => {
+          await held;
+          await r.continue().catch(() => undefined); // 떠난 쪽의 요청
+        });
+        const page = await s.context.newPage();
+        page.on('pageerror', (e) => s.errors.push(e.message));
+        await page.goto(base + place(key).path, { waitUntil: 'commit' });
+        const form = page.locator('[data-booking-form]').first();
+        // 그 자리에서 고르기만 한다(초점 · 스크롤이 조각을 부르지 않게)
+        const pick = (f) =>
+          f.evaluate((el) => {
+            for (const [n, v] of [['kind', 'consult'], ['grade', '중1'], ['method', 'phone']]) {
+              const c = el.elements[n];
+              c.value = v;
+              c.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          });
+        await form.locator('[data-submit]').waitFor({ state: 'attached' });
+        await page.waitForFunction(() => document.querySelector('[data-booking-root]')?.nextElementSibling?.nextSibling);
+        if (when === '양식 조각만 온 채') await page.waitForLoadState('load');
+        await pick(form);
+        if (when === '온 뒤에') {
+          free();
+          await form.scrollIntoViewIfNeeded();
+          await page.waitForLoadState('networkidle');
+        }
+        await page.evaluate(() => {
+          Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        const kept = await page.evaluate(() => JSON.parse(sessionStorage.getItem('weiz.booking.picks') ?? 'null')?.v ?? null);
+        assert.deepEqual({ kind: kept?.kind, grade: kept?.grade, method: kept?.method }, { kind: 'consult', grade: '중1', method: 'phone' }, '떠날 때 고른 값을 적지 않음');
+        free();
+        await page.reload();
+        const back = page.locator('[data-booking-form]').first();
+        await page.waitForFunction(() => /다시 열려/.test(document.querySelector('[data-booking-form] [data-form-notice]').textContent), undefined, { timeout: 10_000 }).catch(() => undefined);
+        const got = await values(back);
+        for (const v of ['kind=consult', 'grade=중1', 'method=phone']) assert.ok(got.includes(v), `고른 값을 잃음: ${v}`);
+        assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz.booking.picks')), null, '되살린 뒤 지움');
+        assert.deepEqual(s.errors, []);
+        await s.context.close();
+      });
+
   test(`${view.key} 예약 양식: 뒤로 가기로 돌아와 브라우저가 되살린 값은 스크립트가 늦게 와도 그대로 — 동의를 풀거나 "다시 열려"라고 하지 않는다`, async () => {
     for (const key of ['hub', 'reserve']) {
       const s = await world(view);

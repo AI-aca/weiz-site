@@ -421,8 +421,56 @@ test('답을 잃은 뒤 내용을 고쳐 다시 보냄: 앞 예약이 이미 접
   }
 });
 
+test('고친 내용이 접수됐을 수 있으면 "가지 않았다"고 하지 않는다: 거절된 내용은 세지 않고, 어느 것이 접수됐는지 모르면 maybe(PR 407 재채점)', async () => {
+  const { sendOnce } = bookingMore;
+  const A = toInquiryRow({ ...input, kind: 'test', subject: 'math', interests: [], interest_other: '' });
+  const B = { ...A, subject: 'science' };
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  // [보낸 차례(내용 · 서버가 한 일)], 마지막 답의 edited, 접수된 내용
+  const ways = [
+    ['거절 → 고친 것 접수됐는데 답 잃음 → 다시', [[A, 'reject'], [B, 'lost'], [B, 'ok']], undefined, B],
+    ['거절 두 번 → 고친 것 접수됐는데 답 잃음 → 다시', [[A, 'reject'], [A, 'reject'], [B, 'lost'], [B, 'ok']], undefined, B],
+    ['거절 → 되돌려 보냄', [[A, 'reject'], [B, 'lost'], [A, 'ok']], true, B],
+    ['닿지 않음 → 고친 것 접수됐는데 답 잃음 → 다시', [[A, 'cut'], [B, 'lost'], [B, 'ok']], 'maybe', B],
+    ['답 잃음 → 고친 것 닿지 않음 → 다시', [[A, 'lost'], [B, 'cut'], [B, 'ok']], 'maybe', A],
+    ['답 잃음 → 고친 것 거절 → 다시', [[A, 'lost'], [B, 'reject'], [B, 'ok']], true, A],
+    ['답 잃음 → 같은 내용 거절 → 고쳐 보냄', [[A, 'lost'], [A, 'reject'], [B, 'ok']], true, A],
+  ] as const;
+  try {
+    for (const blocked of [false, true])
+      for (const [name, steps, edited, landed] of ways) {
+        const box = new Map<string, string>();
+        const store = blocked ? null : { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v) };
+        const rows = new Map<string, { subject?: unknown }>();
+        let mode = '';
+        const insert = async (r: { id: string }) => {
+          if (mode === 'cut') return { error: { message: 'fetch failed' }, status: 0 };
+          if (mode === 'reject') return { error: { code: '42501', message: '거절' }, status: 403 };
+          if (rows.has(r.id)) return { error: { code: '23505', message: 'duplicate key' }, status: 409 };
+          rows.set(r.id, r);
+          return mode === 'lost' ? { error: { message: 'fetch failed' }, status: 0 } : { error: null, status: 201 };
+        };
+        const client = { from: () => ({ insert }) } as unknown as Parameters<typeof sendOnce>[0];
+        forgetSubmit();
+        let out: Awaited<ReturnType<typeof sendOnce>> | undefined;
+        for (const [row, how] of steps) {
+          mode = how;
+          mock.timers.setTime(Date.now() + 61_000);
+          out = await sendOnce(client, row, { name: '송도센터', phone: null }, store);
+        }
+        const what = `${name}${blocked ? ' 저장소 막힘' : ''}`;
+        assert.deepEqual([out?.ok, out?.edited], [true, edited], what);
+        assert.deepEqual([...rows.values()].map((r) => r.subject), [landed.subject], `${what}: 접수된 내용`);
+      }
+  } finally {
+    mock.timers.reset();
+    forgetSubmit();
+  }
+});
+
 test('접수됐는지 모를 때의 말: "다시 시도"가 아니라 센터 전화 확인', () => {
   assert.equal(bookingMore.editedText?.({ name: '송도센터', phone: '032-000-0000' }), '고친 내용은 송도센터(032-000-0000)로 전화해 알려 주세요.');
+  assert.equal(bookingMore.editedText({ name: '송도센터', phone: '032-000-0000', maybe: true }), '고친 내용이 있으면 송도센터(032-000-0000)로 전화해 확인해 주세요.');
   assert.equal(unknownText({ name: '송도센터', phone: '032-000-0000' }), '예약이 접수됐는지 확인하지 못했습니다. 다시 보내기 전에 송도센터(032-000-0000)로 전화해 확인해 주세요.');
   assert.equal(unknownText({ name: '', phone: null }), '예약이 접수됐는지 확인하지 못했습니다. 다시 보내기 전에 센터로 전화해 확인해 주세요.');
 });

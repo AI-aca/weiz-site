@@ -110,7 +110,7 @@ import {
 import { PHOTO_GATE_TEXT, maskedPhotos, notebookPost, photoGate, storyPhotos, templateGate, writeOpens } from '../template-gate';
 import { TEXT_PIC_TEXT, orderChecks, readPhotoChecks, type PhotoCheck } from '../editor/mask/record';
 import { DIRECT_STORY_CARDS, DIRECT_STORY_CATEGORY, MISC_CARD, directStoryHref, templateCategory, templateGroups } from '../editor/template-pick';
-import { KEEP_NOTE, clearDraft, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, photosLeftNote, resumeKindNote, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
+import { KEEP_NOTE, clearDraft, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, photosLeftNote, resumeDraft, resumeKindNote, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
 import { autoStore, cleanupMedia, dropNotes, field, holdFields, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
@@ -639,6 +639,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   const keyNow = () => (row ? draftKey(ctx.admin.id, row.type as PostType, row.id) : writeKey(ctx.admin.id));
   const resume = (d: Draft) => {
     resumed = d;
+    if (!row) resumeDraft(keyNow(), d);
     state = fromDraft(d);
     if (row) state.template = isTemplateCode(row.template) ? row.template : state.template;
     // 공개 글의 센터는 바꾸지 않는다(센터 칸이 잠겨 있다 — 보관본에 다른 센터가 적혀 있어도 서버 글의 센터, N3)
