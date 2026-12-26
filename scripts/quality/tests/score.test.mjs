@@ -26,6 +26,18 @@ input{font-size:16px;border:1px solid var(--c-line);color:var(--c-ink);backgroun
 
 const page = (body, extra = '') => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>[시험]</title><style>${TOKENS}${extra}</style></head><body><main id="main"><h1>[시험] 제목</h1>${body}</main></body></html>`;
 
+/** 확정 톤 토큰(src/styles/tokens.css 와 같은 이름 · 값). 관리자는 AdminLayout.astro 의 관리자 톤 */
+const TONE = `:root{--c-line:#E3E8F0;--c-navy-from:#1E3D6E;--c-navy-to:#2E5594;--c-navy-cell:#244478;--c-gold:#F2B632;--c-on-dark:#FFFFFF;--c-bg-alt:#F3F6FA;
+--g-navy:linear-gradient(165deg,var(--c-navy-from) 0%,var(--c-navy-to) 100%);--radius:18px;--radius-img:20px;--radius-sm:12px;--radius-pill:999px}
+.card{border:1px solid var(--c-line);border-radius:var(--radius);background:var(--c-bg);padding:12px}
+.navy{background:var(--g-navy);color:var(--c-on-dark)}.photo{border-radius:var(--radius-img);background:var(--c-navy-cell)}
+.pcard__over{background:linear-gradient(180deg,color-mix(in srgb,var(--c-navy-from) 12%,transparent) 0%,color-mix(in srgb,var(--c-navy-from) 55%,transparent) 70%);color:var(--c-on-dark)}
+.shade{text-shadow:0 0 3px var(--c-ink),0 2px 8px color-mix(in srgb,var(--c-ink) 55%,transparent)}
+.gold{background:var(--c-gold);border-radius:var(--radius-pill);padding:0 20px}`;
+const ADMIN_TONE = `${TONE}:root{--radius:0px;--adm-page:color-mix(in srgb,var(--c-bg-alt) 55%,#FFFFFF);--adm-r:10px;--adm-r-card:14px;--adm-shadow-pc:0 1px 2px color-mix(in srgb,var(--c-ink) 6%,transparent),0 4px 14px color-mix(in srgb,var(--c-ink) 5%,transparent)}
+.adm{background:var(--adm-page)}.adm-card{border-radius:var(--adm-r-card);background:var(--c-bg);box-shadow:var(--adm-shadow-pc)}.adm-btn{border:1px solid var(--c-ink);border-radius:var(--adm-r);background:var(--c-bg)}`;
+const TONE_BODY = '<div class="navy"><p>[시험] 남색 구역</p></div><div class="card">[시험] 흰 칸</div><div class="photo"><span class="pcard__over"><b class="shade">[시험] 사진 위 제목</b></span></div><a class="gold" href="/x/">[시험] 예약</a>';
+
 const FIXTURES = {
   good: page('<p>[시험] 바른 화면</p><a href="/x/">링크</a><label>이름 <input name="n"></label>'),
   bad: page(
@@ -33,6 +45,46 @@ const FIXTURES = {
     '.faint{color:#C8C8C8}.tiny{min-height:0;min-width:0;font-size:12px}.small{font-size:12px}.wide{width:600px}.red{color:#FF0000}',
   ),
 };
+
+/** 디자인 점검만 따로: 화면 한 장을 폭 1440 으로 열어 D1 · D4 · D5 에 걸린 것을 돌려준다 */
+async function tone(browser, html) {
+  const p = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+  try {
+    await p.setContent(html);
+    const { colors, radius, decor } = await p.evaluate(probePage);
+    return { colors: colors.map((c) => c.color), radius, decor };
+  } finally {
+    await p.close();
+  }
+}
+
+test('확정 톤(남색 기울기 · 18/20/12px · 사진 위 제목 · 관리자 톤)은 걸리지 않고, 그 밖의 둥글기 · 그라데이션 · 그림자는 걸린다', { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const clean = { colors: [], radius: [], decor: [] };
+    assert.deepEqual(await tone(browser, page(TONE_BODY, TONE)), clean, '방문자 확정 톤');
+    const adm = '<div class="adm"><div class="adm-card">[시험] 카드</div><button class="adm-btn">[시험] 저장</button></div>';
+    assert.deepEqual(await tone(browser, page(adm, ADMIN_TONE)), clean, '관리자 톤');
+
+    const off = await tone(
+      browser,
+      page(
+        `<div class="r10">[시험] 10px</div><div class="r14">[시험] 14px</div><div class="g1">[시험] 다른 기울기</div><div class="g2">[시험] 남색에서 흰색</div><p class="shade">[시험] 사진 밖 그림자</p><div class="pcard__over"><b class="red">[시험] 빨간 그림자</b></div><div class="box">[시험] 상자 그림자</div>`,
+        `${TONE}.r10{border-radius:10px}.r14{border-radius:14px}.g1{background:linear-gradient(90deg,var(--c-gold),var(--c-bg))}.g2{background:linear-gradient(90deg,var(--c-navy-from),var(--c-bg))}.red{text-shadow:0 0 3px #F00}.box{box-shadow:0 1px 2px color-mix(in srgb,var(--c-ink) 6%,transparent)}`,
+      ),
+    );
+    assert.deepEqual(off.radius.map((s) => /\((.*)\)$/.exec(s)[1]), ['10px', '14px'], '관리자 둥글기는 방문자 화면에서 걸린다');
+    assert.deepEqual(off.decor.map((s) => s.replace(/ \(.*$/, '').replace(/ ".*$/, '')), ['그라데이션: div.g1', '그라데이션: div.g2', '글자 그림자: p.shade', '글자 그림자: b.red', '그림자: div.box']);
+
+    const admOff = await tone(browser, page('<div class="adm"><div class="r18">[시험] 18px</div><div class="g">[시험] 남색 받침</div></div>', `${ADMIN_TONE}.r18{border-radius:18px}.g{background:linear-gradient(var(--c-navy-from),transparent)}`));
+    assert.equal(admOff.radius.length, 1, '방문자 둥글기는 관리자 화면에서 걸린다');
+    assert.equal(admOff.decor.length, 1);
+    // 토큰이 없는 화면은 아무것도 봐 주지 않는다
+    assert.equal((await tone(browser, page('<div class="r18">[시험]</div>', '.r18{border-radius:18px}'))).radius.length, 1);
+  } finally {
+    await browser.close();
+  }
+});
 
 /** 시험 화면을 verify 와 같은 방식으로 재서 verify 보고서·디자인 점검 결과 모양으로 돌려준다. */
 async function measure(browser, name, html) {

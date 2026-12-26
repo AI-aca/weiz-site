@@ -299,13 +299,13 @@ export function scoreDesign(inp, route, review) {
     const heads = per((x, w) => (x.headings.h1 !== 1 || x.headings.skips.length ? `${w}px h1 ${x.headings.h1}개${x.headings.skips.length ? `, 건너뜀 ${x.headings.skips.join('; ')}` : ''}` : null));
     details.push(d('D3', '제목 위계(h1 1개, 단계 건너뜀 0)', heads.length ? 0 : 2, 2, heads.join(' / ') || 'h1 1개, 건너뜀 없음'));
     const radius = per((x, w) => (x.radius.length ? `${w}px ${x.radius.slice(0, 3).join(', ')}` : null));
-    details.push(d('D4', '모서리 0(칩·알약 999px 만 예외)', radius.length ? 0 : 2, 2, radius.join(' / ') || '0건'));
+    details.push(d('D4', '둥글기는 확정 값만(칸 18·사진 20·작은 상자 12px·알약, 관리자는 14·10px)', radius.length ? 0 : 2, 2, radius.join(' / ') || '0건'));
     const decor = per((x, w) => {
       const bad = x.decor.filter((s) => !s.startsWith('무늬(선)'));
       return bad.length ? `${w}px ${bad.slice(0, 3).join(', ')}` : null;
     });
     const pattern = per((x) => x.decor.find((s) => s.startsWith('무늬(선)')) ?? null);
-    details.push(d('D5', '장식 금지(그림자·번지는 그라데이션·이모지 0)', decor.length ? 0 : 2, 2, (decor.join(' / ') || '0건') + (pattern.length ? ` (참고: ${pattern[0]})` : '')));
+    details.push(d('D5', '장식 금지(그림자·확정 밖 그라데이션·이모지 0)', decor.length ? 0 : 2, 2, (decor.join(' / ') || '0건') + (pattern.length ? ` (참고: ${pattern[0]})` : '')));
   }
   for (const id of Object.keys(REVIEW_ITEMS.design)) details.push(reviewed(review, route.name, 'design', id));
   return item('design', details);

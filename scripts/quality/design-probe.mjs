@@ -6,8 +6,8 @@
  *   colors   : 토큰(--c-*) 밖 색(글자·바탕·테두리·외곽선·SVG 칠/선). 토큰 색의 투명도 변형은 토큰으로 본다.
  *   fonts    : 글자가 있는 요소의 첫 글꼴 이름
  *   headings : 제목 단계 순서, h1 개수, 건너뛴 단계
- *   radius   : 0 도 아니고 999px 이상(알약)도 아닌 모서리
- *   decor    : 그림자·그라데이션·이모지
+ *   radius   : 0 · 확정 톤 토큰 값(방문자 18·20·12px, 관리자 14·10·12px) · 999px 이상(알약)이 아닌 모서리
+ *   decor    : 그림자·그라데이션·이모지. 확정 톤(남색 기울기, 사진 위 남색 받침, 카드 사진 위 제목의 남색 그림자, 관리자 PC 그림자)은 뺀다
  *   spacing  : 섹션 위아래 여백 값, 본문 글자 왼쪽 끝 최솟값(검수 J1 증거)
  *   images   : 보이는 이미지 파일·alt(검수 J2 증거)
  *
@@ -116,6 +116,30 @@ export function probePage() {
     const v = rgba(getComputedStyle(probe).color);
     tokens[n] = key(v);
   }
+  // 확정 톤(docs/18 2-3): 둥글기 · 기울기 · 그림자로 봐 주는 값. 페이지의 토큰에서 읽고, 토큰이 없는 페이지는 아무것도 봐 주지 않는다.
+  const admin = Boolean(document.querySelector('.adm'));
+  const rootStyle = getComputedStyle(document.documentElement);
+  const has = (n) => rootStyle.getPropertyValue(n).trim() !== '';
+  if (admin) {
+    for (const n of ['--adm-page', '--adm-nav-on', '--adm-nav-hover'].filter(has)) {
+      probe.style.color = `var(${n})`;
+      tokens[n] = key(rgba(getComputedStyle(probe).color));
+    }
+  }
+  const okRadius = new Set((admin ? ['--adm-r-card', '--adm-r', '--radius-sm'] : ['--radius', '--radius-img', '--radius-sm']).map((n) => parseFloat(rootStyle.getPropertyValue(n))));
+  probe.style.backgroundImage = has('--g-navy') ? 'var(--g-navy)' : 'none';
+  const navyGradient = getComputedStyle(probe).backgroundImage;
+  probe.style.boxShadow = admin && has('--adm-shadow-pc') ? 'var(--adm-shadow-pc)' : 'none';
+  const adminShadow = getComputedStyle(probe).boxShadow;
+  /** 계산된 값 속의 색이 모두 그 토큰 색이거나(투명도는 달라도 됨) 완전히 투명한가 */
+  const onlyColor = (value, token) => {
+    const found = value.match(/(?:rgba?|color|oklab|oklch|lab|lch|hsla?)\([^()]*\)/g) ?? [];
+    return found.length > 0 && found.every((c) => {
+      const srgb = /^color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.e-]+))?\)$/.exec(c);
+      const v = srgb ? [srgb[1] * 255, srgb[2] * 255, srgb[3] * 255, srgb[4] === undefined ? 1 : Number(srgb[4])] : rgba(c);
+      return v[3] === 0 || (tokens[token] !== undefined && key(v) === tokens[token]);
+    });
+  };
   probe.remove();
   const allowed = new Set(Object.values(tokens));
 
@@ -158,15 +182,15 @@ export function probePage() {
       for (const corner of ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft']) {
         const r = parseFloat(cs[`border${corner}Radius`]);
         const pct = cs[`border${corner}Radius`].includes('%');
-        if (r > 0 && r < 999 && !(pct && r >= 50)) {
+        if (r > 0 && r < 999 && !(pct && r >= 50) && !(!pct && okRadius.has(r))) {
           radius.push(`${describe(el)} (${cs[`border${corner}Radius`]})`);
           break;
         }
       }
     }
-    if (cs.boxShadow !== 'none') decor.push(`그림자: ${describe(el)} (${cs.boxShadow.slice(0, 40)})`);
-    if (cs.textShadow !== 'none') decor.push(`글자 그림자: ${describe(el)}`);
-    if (/gradient\(/.test(cs.backgroundImage)) {
+    if (cs.boxShadow !== 'none' && cs.boxShadow !== adminShadow) decor.push(`그림자: ${describe(el)} (${cs.boxShadow.slice(0, 40)})`);
+    if (cs.textShadow !== 'none' && !(el.closest('.pcard__over') && onlyColor(cs.textShadow, '--c-ink'))) decor.push(`글자 그림자: ${describe(el)}`);
+    if (/gradient\(/.test(cs.backgroundImage) && cs.backgroundImage !== navyGradient && !(!admin && onlyColor(cs.backgroundImage, '--c-navy-from'))) {
       // 같은 위치에서 색이 바로 바뀌는 그라데이션(예: 1px 선 격자)은 색이 번지지 않는 무늬라 장식 그라데이션으로 치지 않는다.
       const parts = cs.backgroundImage.split(/(?=(?:repeating-)?(?:linear|radial|conic)-gradient\()/).filter((p) => p.includes('gradient('));
       const hardStops = parts.every((p) => {
