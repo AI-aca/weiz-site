@@ -20,7 +20,7 @@ import { builtPhotoOrder, builtPostEvent } from '../../lib/posts-build';
 import { ENDED_TAG, eventState } from '../../lib/post-event';
 import { imageSet, postDefaultImage } from '../../lib/images';
 import { admissionTable } from '../../lib/card-table';
-import { builtBodySrcset, coverSrcset, withBodySrcset } from '../../lib/cover-copies';
+import { builtBodySrcset, coverSrcset, firstPhotoFirst, withBodySrcset } from '../../lib/cover-copies';
 import CopyLink from './CopyLink.astro';
 import PostModal from './PostModal.astro';
 import './event-box.css';
@@ -77,8 +77,11 @@ const withCopies = async (part: string) => {
   const out = await builtBodySrcset(part);
   return coverSet && post?.cover_url ? withBodySrcset(out, post.cover_url, coverSet) : out;
 };
-const bodyHtml = await withCopies(html.body);
+const body = await withCopies(html.body);
 const galleryHtml = await withCopies(html.gallery);
+const bodyHtml = post && !post.cover_url && !showFallback ? firstPhotoFirst(body) : body;
+// 첫 화면의 사진(대표 이미지 · 본문 첫 사진)이 있는 정적 글: 본문의 나머지 사진은 그 사진이 온 뒤에 받는다(아래 스크립트)
+const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
 ---
 
 <article
@@ -145,6 +148,24 @@ const galleryHtml = await withCopies(html.gallery);
     )
   }
 
+  {
+    /*
+     * 첫 사진 먼저(사진 많은 글의 휴대폰 LCP 3.2초 → 2.5초 안, PR 392 채점): 느린 회선에서 브라우저가 화면 아래 사진 열 장 남짓을 첫 사진과 함께 받아
+     * 첫 사진이 늦게 떴다. 휴대폰 폭에서 처음 열 때만 나머지(lazy) 사진을 화면 밖으로 밀어 두고(아래 스타일 — 자리 · 크기는 그대로라 밀림 없음),
+     * 첫 사진이 오거나 실패하면, 또는 굴리기 · 누르기 · 키 · 3초 뒤에 푼다. 다른 스크립트에 기대지 않는다. 스크립트가 꺼져 있으면 전과 같다.
+     */
+    holdPhotos && (
+      <script is:inline>
+        if (!location.hash && (performance.getEntriesByType('navigation')[0] || {}).type === 'navigate' && !matchMedia('(min-width: 768px)').matches && !document.querySelector('.post__cover:not([hidden]) img')?.complete) {
+          const free = () => document.documentElement.removeAttribute('data-photo-hold');
+          document.documentElement.setAttribute('data-photo-hold', '');
+          for (const t of ['load', 'error']) document.addEventListener(t, (e) => e.target.matches?.('.post img[fetchpriority]') && requestAnimationFrame(() => setTimeout(free)), true);
+          for (const t of ['scroll', 'pointerdown', 'keydown', 'beforeprint']) addEventListener(t, free, { passive: true, once: true });
+          setTimeout(free, 3000);
+        }
+      </script>
+    )
+  }
   <div class="post-body" data-f="body" set:html={bodyHtml} />
   <div class="post-body post__gallery" data-f="gallery" set:html={galleryHtml} />
 
@@ -1003,6 +1024,11 @@ const galleryHtml = await withCopies(html.gallery);
     font-size: 16px;
     font-weight: 600;
     color: var(--c-ink);
+  }
+
+  /* 첫 사진 먼저(위 data-photo-hold 스크립트): 미룬 사진은 화면 밖에 두어 받지 않는다 */
+  :global(html[data-photo-hold]) .post-body :global(img[loading='lazy']) {
+    transform: translateX(-9999px);
   }
 
   /* 칸 안에 굵게·링크가 섞여도 한 덩어리로 흐르게 grid 대신 float(머리 글자 72px + 간격 8px) */

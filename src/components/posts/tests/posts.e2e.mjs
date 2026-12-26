@@ -528,7 +528,7 @@ test('올린 대표 이미지: 빌드 때 만든 작은 판(/_covers/) srcset ·
   const original = `${FAKE_URL}${STORAGE_COVER_PATH}`;
   const checked = new Set();
   const checkFiles = async (copies) => {
-    assert.deepEqual(copies.map((c) => c.w), [320, 400, 480, 640, 800, 900], JSON.stringify(copies));
+    assert.deepEqual(copies.map((c) => c.w), [320, 400, 480, 640, 720, 800, 900], JSON.stringify(copies));
     assert.equal(copies.at(-1).href, original, 'srcset 끝은 원본 주소 · 원본 폭');
     for (const c of copies.slice(0, -1)) {
       assert.match(c.href, /^\/_covers\/[0-9a-f]{16}-\d+\.webp$/);
@@ -2606,6 +2606,50 @@ async function bundleMetrics(page) {
     };
   });
 }
+
+test('사진 많은 글(252)의 첫 사진 먼저: 휴대폰은 첫 사진이 온 뒤에 나머지를 받는다 · 자리와 크기는 그대로 · 굴리면 바로 · 넓은 화면은 미루지 않음(PR 392 채점)', async () => {
+  const seen = () => {
+    window.__cls = 0;
+    new PerformanceObserver((l) => l.getEntries().forEach((e) => !e.hadRecentInput && (window.__cls += e.value))).observe({ type: 'layout-shift', buffered: true });
+  };
+  const photos = (page) => page.evaluate(() => [...document.querySelectorAll('.post-body img')].map((i) => ({ high: i.getAttribute('fetchpriority') === 'high', lazy: i.loading === 'lazy', w: i.offsetWidth, h: i.offsetHeight, y: i.offsetTop })));
+  for (const [width, act] of [[360, 'wait'], [360, 'roll'], [1280, 'wide']]) {
+    const context = await browser.newContext({ viewport: { width, height: 740 }, isMobile: width < 768, hasTouch: width < 768, deviceScaleFactor: 2, locale: 'ko-KR' });
+    // 첫 사진을 붙들어 둔다. 나머지 사진은 곧바로 준다
+    let release;
+    const gate = new Promise((r) => (release = r));
+    let first = null;
+    const asked = new Set(); // 받기 시작한 사진(파일마다)
+    const pic = path.join(ROOT, 'public', 'og', 'default.jpg');
+    await context.route(/\/_covers\/|\/fake\//, async (route) => {
+      first ??= new URL(route.request().url()).pathname;
+      asked.add(new URL(route.request().url()).pathname);
+      if (new URL(route.request().url()).pathname === first) await gate;
+      await route.fulfill({ path: pic, contentType: 'image/jpeg' }).catch(() => {});
+    });
+    await context.route('**/rest/v1/**', (route) => route.abort());
+    await context.addInitScript(seen);
+    const page = await context.newPage();
+    await page.goto(BASE + BUNDLE_PATH[252], { waitUntil: 'commit' });
+    await page.waitForFunction(() => document.querySelector('.site-footer, .center-footer, footer') && performance.getEntriesByName('first-contentful-paint').length);
+    await page.waitForTimeout(700);
+    const before = await photos(page);
+    assert.deepEqual([before[0].high, before[0].lazy, before.filter((p) => p.high).length], [true, false, 1], `${width}: 첫 사진만 바로 · 먼저`);
+    if (act === 'wide') assert.ok(asked.size > 1, '넓은 화면은 미루지 않음');
+    else {
+      assert.equal(asked.size, 1, `첫 사진이 오기 전에 다른 사진을 받음: ${[...asked]}`);
+      if (act === 'roll') await page.mouse.wheel(0, 300);
+      else release();
+      for (let i = 0; i < 40 && asked.size < 4; i += 1) await page.waitForTimeout(50);
+      assert.ok(asked.size >= 4, `나머지를 받기 시작하지 않음: ${asked.size}`);
+      const after = await photos(page);
+      assert.deepEqual(after.map((p) => [p.w, p.h, p.y]), before.map((p) => [p.w, p.h, p.y]), '사진 자리 · 크기가 바뀜');
+      assert.ok((await page.evaluate(() => window.__cls)) < 0.001, '밀림');
+    }
+    release();
+    await context.close();
+  }
+});
 
 test('사진 묶음: 가짜 글 251 · 252 — 360 · 1280 줄 배치 · 칸 비율 · 간격 4px · 넘침 0 · 가로 스크롤 0 · 격자는 작은 판 · 세로 그림은 다 보이게 · 캡처', async () => {
   const WANT = { 251: [['body', 2], ['body', 4]], 252: [['body', 3], ['body', 6], ['gallery', 3]] };
