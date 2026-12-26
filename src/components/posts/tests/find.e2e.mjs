@@ -447,6 +447,40 @@ test('0건으로 만든 목록: 회사 정보의 HTML 이 중간에서 끊겨 �
   }
 });
 
+test('0건으로 만든 목록: 글꼴이 늦게 와도 회사 정보가 밀리지 않고, 센터 이름은 로고와 한 줄이다 — 넓은 대체 글꼴 · 보통 대체 글꼴(PR 416 검사, 밀림 0.10 ~ 0.19)', async () => {
+  for (const wide of [true, false])
+    for (const [pathname, width] of [['/baegot/stories/', 360], ['/baegot/stories/', 375], ['/baegot/stories/', 1280], ...(wide ? [] : [['/events/', 360]])]) {
+      const { page, context } = await open('about:blank', width);
+      await watchFooter(context);
+      await context.route('**/rest/v1/**', (route) => route.abort());
+      await context.route('**/*.woff2', async (route) => {
+        await new Promise((r) => setTimeout(r, 500));
+        return route.continue();
+      });
+      // 기기마다 다른 대체 글꼴 폭: 크기를 맞춘 값을 키워 넓은 쪽을 흉내 낸다(리눅스는 맞춘 글꼴이 없어 처음부터 넓다)
+      if (wide)
+        await context.route('**/*.css', async (route) => {
+          const res = await route.fetch();
+          return route.fulfill({ response: res, body: (await res.text()).replace(/size-adjust:\s*[\d.]+%/g, 'size-adjust:108%') });
+        });
+      if (pathname === '/events/')
+        await context.route((u) => u.pathname === pathname, async (route) => {
+          const res = await route.fetch();
+          return route.fulfill({ response: res, body: emptyEvents(await res.text()) });
+        });
+      await page.goto(BASE + pathname);
+      await page.evaluate(() => document.fonts.ready);
+      const now = await footerNow(page);
+      const at = `${pathname} ${width}${wide ? ' 넓은 대체 글꼴' : ''}`;
+      assert.ok(now.moved < 0.02, `${at}: 밀림 ${now.moved.toFixed(3)} (${now.what}) 회사 정보 ${now.path.join(' → ')}`);
+      if (pathname !== '/events/') {
+        const row = await page.evaluate(() => ['img', '.site-footer__center-name'].map((s) => document.querySelector(`.site-footer__logo ${s}`).getBoundingClientRect()).map((r) => [r.top, r.bottom]));
+        assert.ok(row[1][0] < row[0][1] && row[0][0] < row[1][1], `${at}: 센터 이름이 로고와 다른 줄 ${JSON.stringify(row)}`);
+      }
+      await context.close();
+    }
+});
+
 test('빌드 뒤 올라온 일정의 임시 화면: 읽는 동안에도 · 읽은 뒤에도 회사 정보가 움직이지 않는다 — 찾음 · 없음 · 번호 빠짐 · 통합(구글 점수 점검 2026-12-26, 밀림 0.16 ~ 0.77)', async () => {
   const none = '00000000-0000-0000-0000-000000000000';
   for (const width of [360, 1280])

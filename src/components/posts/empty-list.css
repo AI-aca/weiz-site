@@ -11,6 +11,19 @@ body:has([data-list-empty]) > main {
   flex: 1 0 auto;
 }
 
+/* 이 쪽에서는 회사 정보가 첫 화면에 다 보인다. 글꼴이 늦게 오면 줄 수가 바뀌며 통째로 오르내려(PR 416 검사, 0.10 ~ 0.19) 기기 글꼴로 둔다. 로고 글자는 미리 받는 글꼴이라 그대로다 */
+body:has([data-list-empty]) > .site-footer {
+  --f-body: var(--f-body-sys);
+
+  font-family: var(--f-body);
+}
+
+/* 기기 글꼴에는 중간 굵기(500)가 없어 보통 굵기로 보인다 — 처리방침 링크는 다른 링크보다 굵어야 한다 */
+body:has([data-list-empty]) > .site-footer .site-footer__privacy {
+  font-family: var(--f-display-sys);
+  font-weight: 700;
+}
+
 /* HTML 이 바닥글 중간까지만 온 동안에는 그리지 않는다 — 아래에 붙은 채 위로 자라며 밀린다(PR 416 검사, 0.13 ~ 0.21). 다음 요소(하단 막대)가 오면 다 읽은 것 */
 body:has([data-list-empty]) > .site-footer:not(:has(+ *)) {
   display: none;
