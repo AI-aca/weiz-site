@@ -705,6 +705,8 @@ async function main() {
       const first = log.find((l) => l.method === 'GET' && l.table === 'posts');
       assert.ok(first.search.includes('center_id=eq.songdo') && first.search.includes('type=eq.story'));
       await page.getByLabel('분류').selectOption('센터 이모저모');
+      // 분류를 고르면 목록을 새로 읽는다 — 건수 줄이 "불러오는 중…"에서 바뀐 뒤에 본다
+      await page.waitForFunction(() => document.querySelector('.adm-count')?.textContent !== '불러오는 중…');
       assert.deepEqual(
         await page.getByLabel('상태').locator('option').allTextContents(),
         ['전체', '임시저장', '확인 대기', '공개'],
