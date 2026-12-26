@@ -53,7 +53,7 @@ test('조각마다 무게가 비슷하다(가장 무거운 시험 하나 안쪽 
 });
 
 test('reserve.e2e.mjs 의 시험은 모두 나누기를 거친다(node:test 의 test 를 바로 쓰지 않음)', () => {
-  assert.match(src, /import \{ test as nodeTest, before, after \} from 'node:test';/);
+  assert.match(src, /import \{ test as nodeTest, before, after, afterEach \} from 'node:test';/);
   assert.match(src, /const \{ test, count \} = shardTests\(nodeTest, SHARD\);/);
   assert.equal(src.match(/\bnodeTest\b/g).length, 2, 'nodeTest 는 들여오기와 나누기 두 곳에만');
 });
