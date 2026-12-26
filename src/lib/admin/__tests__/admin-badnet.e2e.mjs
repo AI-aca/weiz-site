@@ -457,6 +457,27 @@ for (const [what, how] of [['닿지 않음 · 총괄이 이미 반영함', 'appl
   });
 }
 
+each('공개된 설명회의 수정 요청 거두기: 닿지 않음 · 총괄이 이미 반영함(일정만 바뀜) → 이미 반영되었다고 알리고 새로 읽은 일정으로 연다', async (page, view) => {
+  const n = net();
+  const live = { status: 'published', is_visible: true, published_at: '2026-12-04T00:00:00Z' };
+  const tables = { posts: [NP(live)], events: [EV(live)], post_sources: [] };
+  const [post, event] = [tables.posts[0], tables.events[0]];
+  tables.post_edit_requests = [
+    { post_id: post.id, status: 'open', post_values: {}, event_values: { location: '가짜 7층' }, base_updated_at: post.updated_at, base_event_updated_at: event.updated_at, requested_by: MANAGER.id, requested_at: '2026-12-25T00:00:00Z', return_reason: null, reviewed_at: null, updated_at: '2026-12-25T00:00:00Z' },
+  ];
+  await mock(page, ref, { admin: MANAGER, tables, lost: n.lost });
+  await page.goto(`${base}/admin/write/?id=${post.id}`);
+  await page.locator('[data-edit-box="open"]').waitFor();
+  Object.assign(event, { location: '가짜 7층', updated_at: '2026-12-26T01:00:00Z' });
+  tables.post_edit_requests.length = 0;
+  n.on(is('POST', 'post_edit_request_withdraw'), 'before', 3);
+  await page.locator('[data-action="edit-withdraw"]').click();
+  await see(page.getByText('수정 요청이 이미 반영되었습니다', { exact: false }).first());
+  await see(page.locator('[data-edit-box="none"]'));
+  assert.equal(await page.locator('[data-field="ev_location"]').inputValue(), '가짜 7층');
+  await checkScreen(page, `설명회 이미 반영됨 ${view.key}`, view.width);
+});
+
 each('두 탭에서 새 글: 첫 탭이 답도 확인도 잃은 뒤 둘째 탭에서 다른 글을 저장 → 첫 글을 덮지 않고, 첫 탭에서 다시 눌러도 모두 2건', async (page) => {
   const { n, tables } = await newNotice(page);
   const two = await page.context().newPage();

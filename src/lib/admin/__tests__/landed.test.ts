@@ -197,7 +197,7 @@ test('AI: 답을 잃은 똑같은 요청은 서버가 처리 중이면 보내지
   outcome = 'failed';
   await sendAi(s.sb, 'ai-image', ask);
   assert.equal(paid, 4);
-  const code = async (r: { error: unknown }) => ((await (r.error as { context: Response }).context.json()) as { code: string }).code;
+  const code = async (r: { error: unknown }) => ((await (r.error as { context?: Response } | null)?.context?.json()) as { code?: string } | undefined)?.code ?? '멈추지 않음';
   outcome = 'passed';
   assert.equal(await code(await sendAi(s.sb, 'ai-image', ask)), 'lost_done', '끝난 요청인데 알리지 않고 또 부름');
   assert.equal(paid, 4);
