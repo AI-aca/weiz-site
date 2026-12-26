@@ -7,7 +7,7 @@
  * 실행: node --test src/components/posts/tests/posts.e2e.mjs
  * 캡처: reports/posts-fake/*.png
  */
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, firefox, webkit } from 'playwright';
 import sharp from 'sharp';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 import { STALL_WAIT_MS, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { settleMotion } from '../../../../scripts/lib/settled.mjs';
@@ -64,6 +65,7 @@ const ADMISSION_TITLES = ['[가짜] 영재학교 입시정보', '[가짜] 과학
 
 let server;
 let browser;
+let pages; // 연 창 — 시험마다(떨어진 때도) 닫는다
 const methods = [];
 /** 브라우저가 보낸 조회 주소(events 조회가 정원 칸을 고르지 않는지 본다 — 5F-2 앞 조건) */
 const urls = [];
@@ -85,8 +87,10 @@ before(async () => {
   const html = await (await fetch(`${BASE}/songdo/stories/101/`)).text();
   assert.ok(html.includes('[가짜]'), '가짜 글 정적 페이지가 없습니다. node scripts/build-fake.mjs 로 먼저 빌드하세요.');
   browser = stallSafe(await chromium.launch()); // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
+  pages = trackPages(browser);
 });
 
+afterEach(() => pages.closeAll());
 after(async () => {
   await browser?.close();
   server?.kill();

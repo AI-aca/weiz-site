@@ -491,7 +491,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const { chromium } = await import('playwright');
   const { startPreview, supabaseRef } = await import('./mock.mjs');
   const server = await startPreview(Number(process.env.NAME_CHECK_PORT ?? 0));
+  const { trackPages } = await import('../../../../scripts/lib/close-pages.mjs');
   const browser = await chromium.launch();
+  const pages = trackPages(browser); // 연 창은 장면마다(떨어진 때도) 닫는다
   const results = [];
   const only = process.env.NAME_CHECK_ONLY ?? '';
   const scenario = async (name, fn) => {
@@ -503,6 +505,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     } catch (err) {
       results.push({ name, ok: false });
       console.error(`✗ ${name}\n  ${err.stack ?? err}`);
+    } finally {
+      await pages.closeAll();
     }
   };
   const newPage = async (width, { height = 844 } = {}) => {

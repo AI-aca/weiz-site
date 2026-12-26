@@ -7,7 +7,7 @@
  * 실행: node --test src/components/hub/tests/hub.e2e.mjs
  * 캡처: reports/hub-fake/*.png
  */
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { chromium, firefox, webkit } from 'playwright';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { settleMotion } from '../../../../scripts/lib/settled.mjs';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
@@ -52,6 +53,7 @@ const HIDDEN_MASKED = FAKE_RESULT_ENTRIES.filter((e) => !e.is_visible).map((e) =
 
 let server;
 let browser;
+let pages; // 연 창 — 시험마다(떨어진 때도) 닫는다
 const requests = [];
 /** 브라우저가 보낸 조회 주소(정원 칸 · 실명 칸을 읽지 않는지 본다) */
 const urls = [];
@@ -71,8 +73,10 @@ before(async () => {
     await new Promise((r) => setTimeout(r, 300));
   }
   browser = await chromium.launch();
+  pages = trackPages(browser);
 });
 
+afterEach(() => pages.closeAll());
 after(async () => {
   await browser?.close();
   server?.kill();
