@@ -454,6 +454,49 @@ test('창 조각이 늦게 올 때: 끝내 안 오면 글 화면으로 감 · �
   }
 });
 
+test('창 조각은 카드가 가까워지면 누르기 전에 받는다 — 첫 누름이 조각을 기다리지 않음 · 카드가 멀면 받지 않음 — 360 · 1280', async () => {
+  const CHUNK = /\/_astro\/(p\/)?modal\.[\w-]+\.js$/;
+  for (const width of [360, 1280]) {
+    const asked = [];
+    const { page, errors, context } = await open('/songdo/', width, { beforeGoto: (c) => c.on('request', (r) => CHUNK.test(r.url()) && asked.push(r.url())) });
+    // 첫 화면이 끝날 때까지(load → 한가할 때 → 등장 움직임) 넉넉히 기다린 뒤에도 카드가 멀면 받지 않는다
+    await page.waitForLoadState('load');
+    await page.waitForTimeout(3000);
+    assert.deepEqual(asked, [], `카드가 먼 첫 화면에서는 받지 않음(${width})`);
+    // 누름 · 손가락 · 초점 없이 화면만 옮긴다
+    const card = page.locator('#notice .pcard__link').first();
+    await page.evaluate(() => document.querySelector('#notice').scrollIntoView({ behavior: 'instant' }));
+    await until(() => asked.length > 0, `카드가 가까워지면 누르기 전에 창 조각을 받음(${width})`);
+    assert.equal(await dialogOpen(page), false, '받기만 하고 열지는 않음');
+    await page.waitForLoadState('networkidle');
+    // 이제 회선이 끊겨도(조각을 더 못 받아도) 창은 뜬다
+    await context.route(CHUNK, (route) => route.abort());
+    await card.click();
+    await page.locator('dialog.pmodal[open]').waitFor({ timeout: 15_000 });
+    assert.equal(asked.length, 1, '조각은 한 번만 받음');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('창 조각: 화면이 그대로인데 브라우저가 스스로 보낸 굴림 · 포인터 이벤트로는 받지 않는다(카드가 첫 화면에 있는 목록의 처음 받는 양) — 360', async () => {
+  const CHUNK = /\/_astro\/(p\/)?modal\.[\w-]+\.js$/;
+  const asked = [];
+  const { page, errors, context } = await open('/admission/', 360, { beforeGoto: (c) => c.on('request', (r) => CHUNK.test(r.url()) && asked.push(r.url())) });
+  await page.waitForLoadState('load');
+  await page.evaluate(() => {
+    dispatchEvent(new Event('scroll'));
+    document.body.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, movementX: 0, movementY: 0 }));
+  });
+  await page.waitForTimeout(3000);
+  assert.deepEqual(asked, [], '움직이지 않았으면 받지 않음');
+  // 정말 굴리면 받는다
+  await page.mouse.wheel(0, 200);
+  await until(() => asked.length > 0, '굴리면 창 조각을 받음');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('바로 보기 창: 이전 · 다음 글(휴대폰 위 단추 · 컴퓨터 양옆 화살표 · 키보드 ← →), 주소는 바꿔 끼워 뒤로 한 번이면 목록', async () => {
   for (const width of [360, 1280]) {
     const { page, errors, context } = await open('/songdo/notices/', width);
