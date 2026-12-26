@@ -405,7 +405,7 @@ for (const [pathname, width] of [['/events/', 360], ['/events/', 1280], ['/baego
     // 하단 고정 막대(1024 아래)가 회사 정보의 아래 끝에 붙는다
     assert.ok(zero.bottom >= 800 - (width < 1024 ? 60 : 0), `회사 정보 아래에 흰 자리가 남음(아래 끝 ${Math.round(zero.bottom)})`);
     assert.equal(zero.seen, 'visible', '회사 정보가 감춰진 채 남음');
-    assert.ok(zero.moved < 0.02, `회사 정보가 올라오며 밀림 ${zero.moved.toFixed(3)}`);
+    assert.ok(zero.moved < 0.02, `회사 정보가 올라오며 밀림 ${zero.moved.toFixed(3)} (${zero.what}) 회사 정보 ${zero.path.join(' → ')}`);
     assert.equal(zero.path.length, 1, `회사 정보가 옮겨지거나 깜빡임: ${zero.path.join(' → ')}`);
     await b.context.close();
     // 조회 실패: 처음 모양 그대로
@@ -437,7 +437,7 @@ test('0건으로 만든 목록: 회사 정보의 HTML 이 중간에서 끊겨 �
       await watchFooter(context);
       await page.goto(`http://127.0.0.1:${slow.address().port}/baegot/stories/`);
       const now = await footerNow(page);
-      assert.ok(now.moved < 0.01, `${width}: 회사 정보가 자라며 밀림 ${now.moved.toFixed(3)}`);
+      assert.ok(now.moved < 0.01, `${width}: 회사 정보가 자라며 밀림 ${now.moved.toFixed(3)} (${now.what})`);
       assert.ok(now.bottom - now.top > 100 && now.seen === 'visible', `${width}: 다 읽은 뒤에도 회사 정보가 없음`);
       await context.close();
     }
@@ -461,7 +461,7 @@ test('빌드 뒤 올라온 일정의 임시 화면: 읽는 동안에도 · 읽�
       await page.locator(`[data-event-detail] ${done}`).waitFor();
       const now = await footerNow(page);
       const at = `${width} ${url}`;
-      assert.ok(now.moved < 0.01, `${at}: 밀림 ${now.moved.toFixed(3)}`);
+      assert.ok(now.moved < 0.01, `${at}: 밀림 ${now.moved.toFixed(3)} (${now.what})`);
       assert.equal(now.path.length, 1, `${at}: 회사 정보가 움직임 ${now.path.join(' → ')}`);
       assert.equal(await page.locator('.detail__back').isVisible(), true, `${at}: [목록으로]`);
       assert.equal(await page.locator('#events').isVisible().catch(() => false), false, `${at}: 목록이 남음`);
