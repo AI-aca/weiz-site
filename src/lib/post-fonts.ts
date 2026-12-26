@@ -92,8 +92,9 @@ export function postGlyphs(
   return { title, text };
 }
 
-/** data: 주소 글꼴의 @font-face 한 줄. src 가 없으면 빈 문자열. */
-export function fontFaceCss(family: string, weight: number, src: string): string {
+/** data: 주소 글꼴의 @font-face 한 줄. src 가 없으면 빈 문자열. only: 이 글자에만 쓴다(공용 글꼴 이름에 얹을 때 — 뒤에 적은 face 가 이긴다) */
+export function fontFaceCss(family: string, weight: number, src: string, only: readonly number[] = []): string {
   if (!src) return '';
-  return `@font-face { font-family: '${family}'; font-weight: ${weight}; font-style: normal; font-display: swap; src: url('${src}') format('woff2'); }`;
+  const range = only.length ? ` unicode-range: ${only.map((cp) => `U+${cp.toString(16)}`).join(', ')};` : '';
+  return `@font-face { font-family: '${family}'; font-weight: ${weight}; font-style: normal; font-display: swap; src: url('${src}') format('woff2');${range} }`;
 }

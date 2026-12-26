@@ -23,15 +23,28 @@ const BUILDS = [
   ['테스트 주소', 'https://open-check.pages.dev'],
 ];
 const HIDDEN = 'sanbon';
-Object.assign(process.env, { FAKE_HIDDEN_CENTERS: HIDDEN, FAKE_CENTER_CONTENT: HIDDEN, FAKE_CENTER_FACTS: '1' });
+Object.assign(process.env, { FAKE_HIDDEN_CENTERS: HIDDEN, FAKE_CENTER_CONTENT: HIDDEN, FAKE_CENTER_FACTS: '1', FAKE_EVENT_PLACES: '1' });
 
 /**
  * 가짜 자료와 견줌: 공개하지 않은 글 · 일정이 없고, 일정 설명은 그 종류(설명회 · 간담회 · 행사)를 말한다.
  * 공개한 글은 쪽이 있고, 공유 그림이 대표 사진(저장소의 WebP · PNG 는 그 JPG 판, 없으면 센터 판 · 통합 판)이며, 설명에 본문 기호(:::)가 없다.
- * 구조 정보의 센터 이름 · 주소 · 전화(첫 번호)는 DB 값과 같고(통합 · 센터 첫 화면), 감춘 센터는 없다. 센터 일정에는 일정 구조 정보가 있다.
+ * 구조 정보의 센터 이름 · 주소 · 전화(첫 번호)는 DB 값과 같고(통합 · 센터 첫 화면), 감춘 센터는 없다. 센터 일정에는 일정 구조 정보가 있다 —
+ * 센터 안이면 센터 주소, 바깥 장소(회관) · 온라인이면 주소 · 좌표 없이 적은 장소 글자만(PR 404 채점).
  */
 export async function checkFakeContent(distDir, { posts, events, centers = [] }) {
   const errors = [];
+  /** 그 쪽의 일정 구조 정보가 자료의 장소와 맞는가. 가짜 자료의 바깥 장소는 "회관", 온라인은 "온라인"이 들어 있다 */
+  const placeError = (html, e) => {
+    const host = centers.find((c) => c.id === e.center_id && c.is_visible && c.address);
+    if (!host) return null;
+    const ld = readHead(html).ld.flatMap((t) => [JSON.parse(t)].flat()).find((n) => n['@type'] === 'Event');
+    if (!ld) return '일정 구조 정보가 없습니다';
+    const online = /온라인/.test(e.location ?? '');
+    if (!online && !/회관/.test(e.location ?? '')) return ld.location?.address?.streetAddress === host.address ? null : '구조 정보의 주소가 센터 주소와 다릅니다';
+    if (ld.location?.address || ld.location?.geo) return `센터가 아닌 곳(${e.location})에서 여는데 구조 정보에 주소 · 좌표가 있습니다`;
+    if (ld.location?.name !== e.location) return `구조 정보의 장소가 자료(${e.location})와 다릅니다`;
+    return /Online/.test(ld.eventAttendanceMode ?? '') === online ? null : `구조 정보의 여는 방법이 장소(${e.location})와 다릅니다`;
+  };
   const files = (await readdir(distDir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile() && /\.(html|xml|json|txt)$/.test(e.name)).map((e) => path.join(e.parentPath, e.name));
   const secret = [...posts.filter((p) => p.status !== 'published'), ...events.filter((e) => e.is_visible === false)].map((x) => x.title);
   for (const f of files) {
@@ -42,9 +55,8 @@ export async function checkFakeContent(distDir, { posts, events, centers = [] })
   for (const e of events) {
     const html = await readFile(path.join(distDir, 'events', e.id, 'index.html'), 'utf8').catch(() => null);
     const desc = html && readHead(html).meta.description;
-    const host = centers.find((c) => c.id === e.center_id && c.is_visible && c.address);
-    if (html && host && !readHead(html).ld.some((t) => [JSON.parse(t)].flat().some((n) => n['@type'] === 'Event' && n.location?.address?.streetAddress === host.address)))
-      errors.push(`/events/${e.id}/: 일정 구조 정보가 없거나 주소가 센터 주소와 다릅니다.`);
+    const wrong = html && placeError(html, e);
+    if (wrong) errors.push(`/events/${e.id}/: ${wrong}.`);
     if (html && !desc.includes(` ${kinds[e.kind]} · `)) errors.push(`/events/${e.id}/: 설명이 일정 종류(${kinds[e.kind]})와 다릅니다(${desc}).`);
   }
   const shown = centers.filter((c) => c.is_visible);
@@ -63,7 +75,9 @@ export async function checkFakeContent(distDir, { posts, events, centers = [] })
     if (stored && !meta['og:image:width']) errors.push(`/${page}: 대표 사진의 크기(og:image:width)가 없습니다.`);
     if (meta['og:type'] !== 'article') errors.push(`/${page}: og:type 이 article 이 아닙니다.`);
     // 안내 글이 있는 일정의 대표 주소는 글 쪽이다 — 일정 구조 정보도 글 쪽에 있어야 검색이 읽는다
-    if (p.event_id && p.center_id && !readHead(html).ld.some((t) => JSON.parse(t)['@type'] === 'Event')) errors.push(`/${page}: 안내 글에 일정 구조 정보가 없습니다.`);
+    const pair = p.center_id && events.find((e) => e.id === p.event_id);
+    const wrong = pair && placeError(html, pair);
+    if (wrong) errors.push(`/${page}: ${wrong}.`);
     if (/:::/.test(meta.description ?? '')) errors.push(`/${page}: 설명에 본문 기호가 있습니다(${meta.description}).`);
   }
   for (const [page, want] of centers.length ? [['', shown], ...shown.map((c) => [`${c.id}/`, [c]])] : []) {

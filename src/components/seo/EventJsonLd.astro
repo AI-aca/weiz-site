@@ -1,7 +1,7 @@
 ---
 /**
  * 설명회 구조화 데이터(Event). 빌드 시 읽은 설명회 행을 넘긴다. docs/12.
- * 필수 칸(제목·일시·개최 센터 주소)을 못 채우면 출력하지 않는다(schema.ts eventJsonLd 참고).
+ * 필수 칸(제목·일시, 센터 안 일정이면 센터 주소)을 못 채우면 출력하지 않는다(schema.ts eventJsonLd 참고).
  * 사용: <EventJsonLd slot="head" events={rows} centers={centers} />
  */
 import JsonLd from './JsonLd.astro';

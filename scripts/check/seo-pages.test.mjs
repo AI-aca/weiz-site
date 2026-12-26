@@ -119,6 +119,19 @@ for (const [name, files, want, count = 1] of BROKEN) {
   });
 }
 
+test('글이 0건인 목록은 sitemap 에 없어야 통과하고, 글이 생기면 있어야 통과한다', async () => {
+  const LIST = { title: '센터 이야기 | 송도센터 | WEIZMANN', desc: '송도센터의 소식입니다.', url: '/songdo/stories/', image: '/og/songdo.jpg' };
+  const zero = page({ ...LIST, body: '<div class="container plist" data-list-empty data-post-list>준비 중입니다</div>' });
+  const one = page({ ...LIST, body: '<div class="container plist" data-post-list>data-list-empty</div>' });
+  const locs = ['/', '/songdo/', '/songdo/notices/1/', `/events/${EV}/`].map((u) => `<loc>${ORIGIN}${u}</loc>`).join('');
+  const withList = `${locs}<loc>${ORIGIN}/songdo/stories/</loc>`;
+  const run = async (html, map) => (await check({ 'songdo/stories/index.html': html, 'sitemap.xml': map })).errors;
+  assert.deepEqual(await run(zero, locs), [], '0건인 목록이 sitemap 에 없다고 배포를 막음');
+  assert.match((await run(zero, withList)).join(), /검색에 넣을 쪽이 아닌/);
+  assert.deepEqual(await run(one, withList), []);
+  assert.match((await run(one, locs)).join(), /빠진 쪽이 있습니다/);
+});
+
 test('글 쪽의 대표 이미지는 다른 주소(Storage)여도 된다', async () => {
   assert.deepEqual(await check({ 'songdo/notices/1/index.html': page({ ...POST, image: 'https://files.example/media/a.jpg' }) }), { errors: [], warnings: [] });
 });
@@ -145,6 +158,32 @@ test('가짜 자료와 견줌: 임시저장 글이 새거나 간담회를 설명
   assert.equal(leak.length, 1, leak.join('\n'));
   const kind = (await check({ [`events/${EV}/index.html`]: page({ ...EVENT, desc: '송도센터 설명회 · 2099년' }) }, run)).errors;
   assert.equal(kind.length, 1, kind.join('\n'));
+});
+
+test('가짜 자료와 견줌: 바깥 장소 · 온라인 일정에 센터 주소 · 좌표가 붙거나 센터 일정에 주소가 없으면 잡는다', async () => {
+  const centers = [{ id: 'songdo', name: '송도센터', address: '가짜시 1', phone: null, hours: null, is_visible: true }];
+  const org = { '@type': 'EducationalOrganization', name: 'WEIZMANN 송도센터', address: { streetAddress: '가짜시 1' } };
+  const errorsOf = async (location, ld) => {
+    const run = (dir) => checkFakeContent(dir, { posts: [], events: [{ id: EV, kind: 'briefing', title: '일정', center_id: 'songdo', location }], centers });
+    const files = { 'index.html': page({ ...HOME, ld: { subOrganization: [org] } }), 'songdo/index.html': page({ ...CENTER, ld: org }), [`events/${EV}/index.html`]: page({ ...EVENT, desc: '송도센터 설명회 · 2099년', ld: { '@type': 'Event', ...ld } }) };
+    return (await check(files, run)).errors;
+  };
+  const address = { streetAddress: '가짜시 1' };
+  const [off, on] = ['https://schema.org/OfflineEventAttendanceMode', 'https://schema.org/OnlineEventAttendanceMode'];
+  assert.deepEqual(await errorsOf('3층 강의실', { eventAttendanceMode: off, location: { name: '3층 강의실', address } }), []);
+  assert.deepEqual(await errorsOf('나루 시민회관', { eventAttendanceMode: off, location: { name: '나루 시민회관' } }), []);
+  assert.deepEqual(await errorsOf('온라인(줌)', { eventAttendanceMode: on, location: { name: '온라인(줌)' } }), []);
+  for (const [location, ld, want] of [
+    ['나루 시민회관', { eventAttendanceMode: off, location: { name: '나루 시민회관', address } }, '주소 · 좌표가 있습니다'],
+    ['나루 시민회관', { eventAttendanceMode: off, location: { name: '나루 시민회관', geo: { latitude: 1 } } }, '주소 · 좌표가 있습니다'],
+    ['나루 시민회관', { eventAttendanceMode: off, location: { name: '송도센터' } }, '장소가 자료'],
+    ['온라인(줌)', { eventAttendanceMode: off, location: { name: '온라인(줌)' } }, '여는 방법'],
+    ['3층 강의실', { eventAttendanceMode: off, location: { name: '3층 강의실' } }, '센터 주소와 다릅니다'],
+  ]) {
+    const errors = await errorsOf(location, ld);
+    assert.equal(errors.length, 1, errors.join('\n') || `잡지 못함: ${location}`);
+    assert.ok(errors[0].includes(want), errors[0]);
+  }
 });
 
 test('가짜 자료와 견줌: 글마다 공유 그림 · 센터 구조 정보 = DB 값', async () => {

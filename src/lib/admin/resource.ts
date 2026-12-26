@@ -196,7 +196,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     clear(list);
     if (rows.length === 0) {
       status.textContent = '';
-      list.append(h('li', {}, emptyNotice(config.noun, Object.values(filterValues).some(Boolean))));
+      list.append(h('li', {}, emptyNotice(config.noun, Object.values(filterValues).some(Boolean), config.newLink ? `위 [${config.newLink.label}]로 ${config.noun}${eulReul(config.noun)} 만드세요.` : '')));
       return;
     }
     status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'}`;

@@ -304,18 +304,16 @@ jobs:
       - name: 얼굴 자동 찾기 시험
         if: ${{ !cancelled() }}
         run: node scripts/quality/record.mjs mask-detect-e2e -- node src/lib/admin/__tests__/mask-detect.e2e.mjs
-      # 나쁜 통신 · 오래 열어 둔 화면에서의 관리자(크롬 360 · 웹킷 390 · 크롬 1280): 답을 잃고 다시 눌러도 글 · 일정 · 요청 · 예약 1건, 로그인 풀림, 두 사람, 유료 호출 한 번(걷기 2026-12-26).
+      # 나쁜 통신에서의 예약(크롬 360 · 웹킷 390 · 크롬 1280): 답을 잃고 다시 눌러도 접수 1건, 다시 불린 탭, 막힌 스크립트(걷기 2026-12-26).
       # 이 갈래가 가장 짧아(5분쯤) 여기 둔다 — 화면끼리 갈래는 이미 21분(25분 상한). 갈래 이름은 필수 검사 이름이라 그대로 둔다
       - *build-fake
       - name: 웹킷 설치
         id: webkit-install
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: npx playwright install --with-deps webkit || (sleep 20 && npx playwright install --with-deps webkit)
-      - name: 나쁜 통신에서의 관리자 시험(가짜 응답)
+      - name: 나쁜 통신에서의 예약 시험(가짜 응답)
         if: ${{ !cancelled() && steps.webkit-install.outcome == 'success' }}
-        env:
-          PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
-        run: node scripts/quality/record.mjs admin-badnet -- node --test --test-concurrency=1 src/lib/admin/__tests__/admin-badnet.e2e.mjs
+        run: node scripts/quality/record.mjs forms-badnet -- node --test --test-concurrency=1 src/components/forms/tests/badnet.e2e.mjs
       - *upload-part
 
   # 자료로 만들기 · AI 대표 이미지(ci:local 의 make-from-e2e · ai-image-e2e). editor.e2e · admin-mock.e2e 가 부르지 않는 따로 선 node --test 묶음이라
@@ -351,6 +349,17 @@ jobs:
         env:
           PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
         run: node scripts/quality/record.mjs screen-trial-e2e -- node --test --test-concurrency=1 scripts/screen-trial/screen-trial.e2e.mjs
+      # 나쁜 통신 · 오래 열어 둔 화면에서의 관리자(크롬 360 · 웹킷 390 · 크롬 1280): 답을 잃고 다시 눌러도 글 · 일정 · 요청 · 예약 1건, 로그인 풀림, 두 사람, 유료 호출 한 번(걷기 2026-12-26).
+      # 관리자 시험 갈래 가운데 짧은 여기(10분쯤)에 둔다(25분 상한)
+      - name: 웹킷 설치
+        id: webkit-install
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: npx playwright install --with-deps webkit || (sleep 20 && npx playwright install --with-deps webkit)
+      - name: 나쁜 통신에서의 관리자 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.webkit-install.outcome == 'success' }}
+        env:
+          PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
+        run: node scripts/quality/record.mjs admin-badnet -- node --test --test-concurrency=1 src/lib/admin/__tests__/admin-badnet.e2e.mjs
       - *upload-part
 
   e2e-admin:
@@ -420,7 +429,7 @@ jobs:
   e2e-ui:
     name: 화면끼리 같은 요소 · 겹침 · 구역 이동 시험
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - *checkout
       - *setup-node
@@ -469,10 +478,10 @@ jobs:
         env:
           PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
         run: node scripts/quality/record.mjs ui-webkit -- node --test --test-concurrency=1 scripts/ui-audit/webkit.e2e.mjs
-      # 나쁜 통신에서의 예약(크롬 360 · 웹킷 390 · 크롬 1280): 답을 잃고 다시 눌러도 접수 1건, 다시 불린 탭, 막힌 스크립트(걷기 2026-12-26). 웹킷이 있는 이 갈래에 둔다
-      - name: 나쁜 통신에서의 예약 시험(가짜 응답)
+      # 구역 이동 뒤 위 · 아래로 끝까지 굴릴 때 화면이 튀지 않음(PR 397 채점) — 스크롤 고정이 없는 웹킷에서만 드러난다
+      - name: 구역 이동 뒤 굴리기 시험(가짜 응답 · 웹킷 · 크롬)
         if: ${{ !cancelled() && steps.webkit-install.outcome == 'success' }}
-        run: node scripts/quality/record.mjs forms-badnet -- node --test --test-concurrency=1 src/components/forms/tests/badnet.e2e.mjs
+        run: node scripts/quality/record.mjs ui-jump-roll -- node --test --test-concurrency=1 scripts/ui-audit/jump-roll.e2e.mjs
       # 휴대폰(360 · 2배 화면)에서 쪽마다 처음 받는 양의 상한 · 보이는 크기의 2배를 넘는 그림 · 화면 밖인데 바로 받는 그림(휴대폰 속도 점검 2026-12-25)
       - name: 처음 받는 양 · 그림 크기 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}

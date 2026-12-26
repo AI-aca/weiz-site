@@ -17,7 +17,7 @@
 
 - 센터 페이지: `EducationalOrganization`(또는 `LocalBusiness`) — name, address(PostalAddress), telephone, url, geo(lat/lng), openingHours, parentOrganization(통합 사이트)
 - 통합 메인: `Organization` + `subOrganization` 5개
-- 설명회 상세: `Event` (startDate, endDate, location). 안내 글이 있는 센터 일정은 대표 주소가 글 쪽이라 글 쪽에도 넣는다. 통합 일정은 주소를 정할 수 없어 넣지 않는다
+- 설명회 상세: `Event` (startDate, endDate, location). 장소 칸이 비었거나 그 센터 안을 말할 때만 센터 주소 · 좌표를 붙이고, 온라인이면 온라인 행사로, 바깥 장소면 적은 이름만 낸다(`src/lib/event-place.ts` — 모르는 말이 남으면 주소를 뺀다). 안내 글이 있는 센터 일정은 대표 주소가 글 쪽이라 글 쪽에도 넣는다. 통합 일정은 주소를 정할 수 없어 넣지 않는다
 - 글 페이지: `BlogPosting` (headline, datePublished, dateModified, image = 대표 이미지, author·publisher = 센터 `EducationalOrganization` 또는 통합 `Organization`, url·mainEntityOfPage = 정적 글 주소)
 
 ## 기술 설정
@@ -41,7 +41,7 @@
   정적 페이지가 생긴 뒤 대체 주소로 들어오면 정적 주소로 옮긴다. 정적 주소로 먼저 들어오면 404 페이지가 대체 주소로 옮긴다.
 - 메타: 제목 `{글 제목} | {센터명 또는 브랜드}`, 설명 = 요약(비면 본문 앞부분 — 접는 명단은 제목만, 학생 줄은 넣지 않는다), `og:type=article`, `og:image` = 대표 이미지(크기는 알 때만 적음). 카카오톡 등에서 WebP 미리보기가 안 뜰 수 있어 공유 그림만 JPG 로 나간다: 저장소의 WebP · PNG 는 빌드가 만든 JPG 판(`/_covers/`, 비율 그대로 · 자르지 않음), JPG 는 원본 그대로, 못 만들면 센터 판. 화면의 그림 · 구조 정보 · RSS 는 그대로다(`lib/cover-copies.ts shareImage`).
 - 막 올린 글을 다음 빌드 전에 공유하면 미리보기는 글 제목 · 사진이 아니라 쪽 이름("공지사항 | 송도센터")으로 뜬다. 대체 주소(…/view/?no=)는 글을 브라우저가 그리는데 카카오톡은 스크립트를 돌리지 않고 HTML 머리만 읽고, 정적 호스팅은 번호마다 다른 머리를 줄 수 없다. 줄이는 길은 아래 자동 빌드(켜면 몇 분) 뿐이다 — 켜기 전에는 사이트를 새로 올린 뒤 글 주소(…/번호/)를 보낸다.
-- sitemap: 빌드된 글 페이지와 목록을 넣고 `…/view/`·RSS 파일은 뺀다(`src/components/seo/sitemap.mjs`).
+- sitemap: 빌드된 글 페이지와 목록을 넣고 `…/view/`·RSS 파일은 뺀다. 글 · 일정이 0건인 목록도 뺀다 — 1건이 생기면 다음 빌드에 다시 들어간다(총괄 결정 2026-12-26, noindex 는 붙이지 않음)(`src/components/seo/sitemap.mjs`).
 - RSS 2.0: 통합 `/rss.xml`(입시정보 + 통합 공지), 센터별 `/{center}/rss.xml`(센터 이야기 + 센터 공지). 최신 50개.
   사이트 주소(`PUBLIC_SITE_URL`)가 정해지기 전에는 링크를 경로로만 적는다(도메인 확정 후 다시 빌드하면 절대 주소).
 - 글 본문은 빌드 때 HTML 로 들어가므로 검색 로봇이 바로 읽는다. 본문은 허용한 요소만 만든다(docs/05, XSS 방지).

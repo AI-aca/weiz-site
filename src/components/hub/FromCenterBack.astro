@@ -64,10 +64,13 @@ const tels = centerTelHrefs(centers);
     // 센터 화면 위 창(통합 공지)을 연 채 새로 고침: 앞 화면 주소는 그 센터 화면을 연 때의 것이라, 창이 적어 둔 문서 주소(pdoc, posts/entry-doc.ts)를 먼저 본다.
     // pdoc 은 새로 고친 뒤 지워지므로 같은 기록 칸에 pfrom 으로 옮겨 둔다(또 새로 고침 · 뒤로 와도 같게)
     const entry = again ? history.state : null;
-    const opened = [entry?.pdoc, entry?.pfrom].find((p) => typeof p === 'string' && has(p.split('/')[1]));
-    if (opened) {
-      id = opened.split('/')[1];
-      history.replaceState({ ...entry, pfrom: opened }, '');
+    // 통합 첫 화면처럼 이 줄이 없는 화면에서 연 창이면 센터 없음 — 그 화면의 앞 화면(앞서 본 센터)을 따르지 않는다(PR 394 채점).
+    // 입시정보 · 통합 공지 · 예약 화면에서 연 창은 그 화면이 잇던 센터를 아래 규칙으로 잇는다
+    const from = [entry?.pdoc, entry?.pfrom].find((p) => typeof p === 'string' && !/^\/(admission|notices|reserve)\//.test(p));
+    const opened = from && has(from.split('/')[1]) ? from : null;
+    if (from) {
+      if (opened) id = opened.split('/')[1];
+      history.replaceState({ ...entry, pfrom: from }, '');
     } else if (ref && ref.origin === location.origin) {
       const first = ref.pathname.split('/')[1];
       if (has(first)) id = first;

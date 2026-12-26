@@ -1768,6 +1768,32 @@ async function main() {
       });
     }
 
+    // 안내 글과 짝인 일정: 글은 그대로인데 일정 장소만 남이 바꾸고 공개했으면 알린다. 바뀐 것이 없으면 공개로 끝난다(PR 404 채점)
+    for (const [name, moved, ok] of [['바뀐 것 없음', {}, true], ['짝 일정의 장소를 남이 바꿈', { location: '가짜 다른 곳' }, false]]) {
+      await scenario(`확인 대기 응답 잃음 360px: 설명회 안내 글 — ${name} → ${ok ? '공개로 끝남' : '성공이라 하지 않음'}`, async () => {
+        const page = await newPage(360);
+        const wait = { status: 'pending', requested_at: '2026-12-05T01:00:00Z' };
+        const event = { id: 'ev-p1', center_id: 'songdo', kind: 'briefing', title: '가짜 시험 짝 설명회', event_at: '2099-01-16T01:30:00Z', ends_at: null, apply_until: null, location: '가짜 3층 강의실', target: null, capacity: 20, body: null, is_visible: false, is_closed: false, published_at: null, updated_at: '2026-12-05T01:00:00Z', ...wait };
+        const t = { posts: [reviewRow(24, 'pending', { title: event.title, body: '가짜 시험 안내 문장입니다.', template: 'event_notice', template_data: { topics: [] }, event_id: event.id, ...wait })], events: [event], results: [] };
+        await mock(page, ref, { admin: OWNER, tables: t, counts: queueCounts(t), filterState: true });
+        let cut = 0;
+        await page.route(api('rest'), async (route) => {
+          if (!new URL(route.request().url()).pathname.endsWith('/rpc/event_notice_set_status') || cut++) return route.fallback();
+          const live = { status: 'published', published_at: '2026-12-06T02:00:00Z', updated_at: '2026-12-06T02:00:00Z' };
+          Object.assign(t.posts[0], live);
+          Object.assign(t.events[0], live, { is_visible: true }, moved);
+          return route.abort('timedout');
+        });
+        await page.goto(`${BASE}/admin/review/#post-24`);
+        await page.getByRole('button', { name: '공개', exact: true }).click();
+        const error = page.locator('[data-post-error]:not([hidden])');
+        const done = page.getByText('공개했습니다.', { exact: false });
+        await error.or(done).first().waitFor();
+        assert.equal(await done.count(), ok ? 1 : 0, ok ? '공개가 됐는데 오류를 보입니다' : '남이 장소를 바꾼 것을 내가 공개한 것처럼 알림');
+        assert.equal(cut, 1, '시험 고장: 공개 요청이 없음');
+      });
+    }
+
     for (const width of [360, 1440]) {
       await scenario(`확인 대기 ${width}px 원장님: 대시보드 건수·오래된 순 3건 → 목록 거르기·센터·정렬 → 글 확인(미리보기) → 공개 뒤 건수 줄어듦`, async () => {
         const page = await newPage(width);
