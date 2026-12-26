@@ -3,6 +3,7 @@
  * admin-mock.e2e.mjs 가 같은 미리보기 서버 · 브라우저로 이어서 부른다. 일부만: ONLY=첫날.
  *   ① 총괄 대시보드 "권한을 기다리는 사람 n명" · 0명이면 없음 · 못 읽으면 그렇게 적음 · 센터 관리자는 묻지도 보이지도 않음
  *   ② 글을 한 번도 쓰지 않은 센터 관리자에게만 "처음 오셨나요?"   ③ 보낸 수정 요청이 대시보드 확인 대기에 들어 있음
+ *   ⑥ 공개된 글이 하나도 없는 날의 총괄 대시보드 · ⑦ 빈 목록이 다음에 할 일을 말함
  *   ④ 자료를 읽고 글 종류 없이 넘어오면 가져왔다고 말하고, 떠나면 묻는다   ⑤ 확인 요청 걸음이 누가 확인하는지 말함
  */
 import assert from 'node:assert/strict';
@@ -116,6 +117,43 @@ export async function firstDayScenarios({ scenario, newPage, ref, base }) {
     await dash(page, base);
     assert.match(await page.locator('[data-dashboard-access="unknown"]').innerText(), /권한을 기다리는 사람이 있는지 확인하지 못했습니다/);
     await checkScreen(page, '권한 알림 못 읽음 360', 360);
+    await page.context().close();
+  });
+
+  for (const width of [360, 1280]) {
+    await scenario(`첫날 ⑥ ${width}px 공개된 글 0건(정식 공개 첫날): 총괄 대시보드가 방문자에게 보이는 것 · 할 일을 말하고 글 만들기로 간다 · 공개 글이 있으면 없음`, async () => {
+      const page = await newPage(width);
+      let open = 0;
+      await mock(page, ref, { admin: OWNER, functions: { list: () => ({ admins: [], pre_approved: [], pending: [] }) }, counts: { posts: (s) => (s.includes('status=eq.published') ? open : 0) } });
+      await dash(page, base);
+      const box = page.locator('[data-dashboard-open]');
+      assert.equal(await box.count(), 1, '공개된 글이 없는데 무엇부터 할지 말하지 않음');
+      assert.match(await box.innerText(), /준비 중입니다/);
+      assert.equal(await box.getByRole('link', { name: '첫 글 쓰기' }).getAttribute('href'), '/admin/write/');
+      await checkScreen(page, `공개 글 0건 대시보드 ${width}`, width);
+      await shot(page, `open-${width}`);
+      open = 1;
+      await dash(page, base);
+      assert.equal(await box.count(), 0, '공개 글이 있는데 안내가 남음');
+      await page.context().close();
+    });
+  }
+
+  await scenario('첫날 ⑦ 360px 빈 목록이 다음에 할 일을 말한다(글 · 일정 · 예약) · 걸러서 빈 목록에는 붙지 않는다', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: OWNER });
+    for (const [at, want] of [['notices', '위 [새 공지사항 쓰기]로 글을 쓰세요.'], ['stories', '위 [새 센터 이야기 쓰기]로 글을 쓰세요.'], ['admission', '위 [새 입시정보 직접 쓰기]로 글을 쓰세요.'], ['events', '위 [새 설명회·간담회·행사 만들기]로 일정을 만드세요.'], ['inquiries', '방문자가 예약하면 이 목록에 나타납니다.']]) {
+      await page.goto(`${base}/admin/${at}/`);
+      const said = await page.locator('.adm-empty .adm-notice').first().textContent();
+      assert.ok(said.endsWith(want), `${at}: "${said}"`);
+      const button = /\[(.+?)\]/.exec(want)?.[1];
+      if (button) assert.equal(await page.getByRole('link', { name: button, exact: true }).count(), 1, `${at}: 글이 가리키는 [${button}] 단추가 없음`);
+      await checkScreen(page, `빈 목록 ${at}`, 360);
+    }
+    await page.goto(`${base}/admin/notices/`);
+    await page.getByLabel('상태').selectOption('draft');
+    await page.locator('.adm-empty', { hasText: '조건에 맞는' }).waitFor();
+    assert.equal(await page.locator('.adm-empty .adm-notice').first().textContent(), '조건에 맞는 공지사항 글이 없습니다.');
     await page.context().close();
   });
 

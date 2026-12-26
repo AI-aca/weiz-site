@@ -54,6 +54,7 @@ const findId = `plist-find-${scope.type}`;
 
 <div
   class="container plist"
+  data-list-empty={initial.length === 0 ? '' : undefined}
   data-post-list
   data-scope={JSON.stringify(scope)}
   data-built={JSON.stringify(built)}
@@ -64,9 +65,10 @@ const findId = `plist-find-${scope.type}`;
   data-empty={emptyText}
   data-bare={bare.length ? JSON.stringify(bare) : undefined}
 >
+  {/* 글이 하나도 없는 목록에는 분류 단추도 감춘다 — 눌러도 모두 빈 화면이라(첫날 걷기 2026-12-26). 첫 글이 생기면 다음 빌드부터 보인다 */}
   {
     categories.length > 0 && (
-      <nav class="plist__filter" aria-label={`${label} 분류`}>
+      <nav class="plist__filter" aria-label={`${label} 분류`} data-category-nav hidden={initial.length === 0}>
         <ul>
           <li>
             <a href={base} aria-current="true" data-category="">
@@ -179,6 +181,9 @@ const findId = `plist-find-${scope.type}`;
     const params = new URLSearchParams(location.search);
     const wanted = params.get('category');
     const category = wanted && categories.includes(wanted) ? wanted : null;
+    const categoryNav = root.querySelector<HTMLElement>('[data-category-nav]');
+    // 분류를 고른 주소로 왔으면 [전체]로 돌아갈 길이라 보인다
+    if (category && categoryNav) categoryNav.hidden = false;
     for (const a of root.querySelectorAll<HTMLAnchorElement>('[data-category]')) {
       if ((a.dataset.category || null) === category) a.setAttribute('aria-current', 'true');
       else a.removeAttribute('aria-current');
@@ -379,7 +384,11 @@ const findId = `plist-find-${scope.type}`;
       status.textContent = list.children.length ? '' : empty();
       status.hidden = list.children.length > 0;
       // 분류 · 종류로 거르지 않은 목록이 0건이면 찾기 칸을 감추고, 글이 있으면 보인다(분류로 걸러 0건이면 그대로 둔다)
-      if (reset && !category && !kind) form.hidden = list.children.length === 0;
+      if (reset && !category && !kind) {
+        form.hidden = list.children.length === 0;
+        // 글이 막 생겼을 때 단추까지 끼워 넣으면 아래가 더 밀린다(CLS 0.24 → 0.45) — 단추는 다음 빌드부터
+        if (categoryNav && form.hidden) categoryNav.hidden = true;
+      }
       if (reset) root.dataset.loaded = 'ok';
     };
 
@@ -404,6 +413,11 @@ const findId = `plist-find-${scope.type}`;
 <style>
   .plist {
     padding-bottom: var(--section-y);
+  }
+
+  /* 빌드 때 0건인 목록: 첫 글을 올리고 다시 빌드되기 전에 목록이 늦게 차도 아래 끝이 첫 화면 안에서 밀리지 않게, 아래 끝을 첫 화면 바로 밑에 둔다(200px = 머리 · 제목 자리) */
+  .plist[data-list-empty] {
+    min-height: calc(100svh - 200px);
   }
 
   /*

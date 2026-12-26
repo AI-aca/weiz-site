@@ -363,7 +363,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         const filtered = Boolean(filters.category || filters.status || findText);
         // 빈 목록: 건수 줄(role=status)은 눈에는 비우고 화면 읽기용 짧은 글만(예약함 빈 목록과 같은 꼴) — "찾는 중…" 뒤 결과가 읽히게
         status.replaceChildren(h('span', { class: 'sr-only', 'data-empty-status': '' }, `${filtered ? '맞는 ' : ''}${noun} 글 없음`));
-        list.append(h('li', {}, emptyNotice(`${noun} 글`, filtered)));
+        list.append(h('li', {}, emptyNotice(`${noun} 글`, filtered, type === 'admission' ? '위 [새 입시정보 직접 쓰기]로 글을 쓰세요.' : `위 [새 ${noun} 쓰기]로 글을 쓰세요.`)));
         return;
       }
       const drafts = rows.filter((r) => statusOf(r) === 'draft').length;
