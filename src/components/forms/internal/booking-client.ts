@@ -58,7 +58,7 @@ export const EVENTS_EMPTY = `지금 신청할 수 있는 ${EVENT_GROUP}가 없�
 /** 받은 뒤에는 바로 쓴다 — 빈 칸 오류는 받기를 기다리지 않고 곧바로 보인다 */
 /** 늦게 받는 조각: 날짜 · 시간 맞추기 · 요약 · 다른 자녀(lib/booking-more.ts) + 보내기(booking-send.ts) */
 let moreMod: typeof import('./booking-send') | null = null;
-const more = () => import('./booking-send').then((m) => (m.keepPicks(), (moreMod = m)));
+const more = () => import('./booking-send').then((m) => (moreMod = m));
 
 function readCenters(root: HTMLElement): CenterInfo[] {
   try {
