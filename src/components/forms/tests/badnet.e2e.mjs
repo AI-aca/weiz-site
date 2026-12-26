@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { chromium, webkit } from 'playwright';
 import { LOAD_MAX_MS } from '../../../lib/booking.ts';
-import { stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
+import { STALL_WAIT_MS, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { startPreview } from '../../../../scripts/ui-audit/harness.mjs';
 import { EV_OPEN, FAKE_FILES, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
@@ -363,8 +363,8 @@ for (const view of VIEWS) {
               c.dispatchEvent(new Event('change', { bubbles: true }));
             }
           });
-        await form.locator('[data-submit]').waitFor({ state: 'attached' });
-        await page.locator('[data-booking-root] + script').waitFor({ state: 'attached' });
+        // 양식 뒤까지 읽었으면 그 앞 스크립트가 돌았다(그 전에는 스타일을 기다리느라 화면도 그려지지 않는다)
+        await page.locator('footer').last().waitFor({ state: 'attached' });
         if (when === '양식 조각만 온 채') await page.waitForLoadState('load');
         await pick(form);
         if (when === '온 뒤에') {
@@ -380,8 +380,9 @@ for (const view of VIEWS) {
         assert.deepEqual({ kind: kept?.kind, grade: kept?.grade, method: kept?.method }, { kind: 'consult', grade: '중1', method: 'phone' }, '떠날 때 고른 값을 적지 않음');
         free();
         await page.reload();
+        s.errors.length = 0; // 여는 중에 떠나면 웹킷이 취소된 스크립트를 쪽 오류로 적는다 — 다시 연 쪽만 본다
         const back = page.locator('[data-booking-form]').first();
-        await page.waitForFunction(() => /다시 열려/.test(document.querySelector('[data-booking-form] [data-form-notice]').textContent), undefined, { timeout: 10_000 }).catch(() => undefined);
+        await page.waitForFunction(() => /다시 열려/.test(document.querySelector('[data-booking-form] [data-form-notice]').textContent), undefined, { timeout: STALL_WAIT_MS }).catch(() => undefined);
         const got = await values(back);
         for (const v of ['kind=consult', 'grade=중1', 'method=phone']) assert.ok(got.includes(v), `고른 값을 잃음: ${v}`);
         assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz.booking.picks')), null, '되살린 뒤 지움');
