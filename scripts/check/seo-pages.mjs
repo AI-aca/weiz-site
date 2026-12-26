@@ -9,6 +9,7 @@
  *   - 404.html 은 robots noindex
  *   - 센터 첫 화면 설명의 "(시 구 길)" 이 그 쪽 구조 정보의 주소와 다르면 알림(관리자가 주소를 고쳤을 때 — 설명은 코드에 적힌 글)
  *   - og:image 는 절대 주소. 우리 사이트 그림이면 /og/ 의 판(사람 없는 정물 + 이름, scripts/og.mjs)이고 dist 에 파일이 있다. 센터 쪽은 그 센터 판이다
+ *     글 · 일정 쪽은 대표 이미지의 JPG 판(/_covers/{해시}-{폭}.jpg)도 되고 적은 크기가 파일과 같다. WebP 는 어느 쪽도 안 된다(카카오톡 등에서 안 뜰 수 있음)
  *     다른 주소의 그림은 글 · 일정 쪽의 대표 이미지(Storage)만 — 고정 쪽은 우리 주소만 받고, 글 쪽도 테스트 주소(*.pages.dev · *.github.io)의 그림은 막는다
  *   - 센터 쪽은 제목에 센터 이름이 있다. 일정 쪽(/events/{id}/)은 제목에 센터 이름, 통합 일정이면 설명이 "통합" 으로 시작한다
  *   - 구조 정보(JSON-LD)의 url · @id · mainEntityOfPage 가 사이트 주소이고, 자리표시 · 관리자 주소가 없다
@@ -33,6 +34,8 @@ const DESC_MAX = 110;
 /** 고정 쪽의 제목 · 설명에 있으면 안 되는 글자(시험용 말 · 자리표시 · 빈 값) */
 const DRAFT_WORD = /\[[^\]]*\]|샘플|가짜|예시 문구|\b(?:undefined|null|NaN|TODO)\b|lorem ipsum/i;
 const PANEL = '1200x630';
+/** 글 대표 이미지의 JPG 판(src/lib/cover-copies.ts shareImage) */
+const SHARE_COPY = /^_covers\/[0-9a-f]{16}-\d+\.jpg$/;
 const PLACEHOLDER = /\[[^\]]*(?:확정|필요|미정|자리표시)[^\]]*\]/;
 /** 글 · 일정 쪽(원장님이 쓰는 제목 · 설명) */
 export const CONTENT_PAGE = /^(?:[a-z]+\/)?(?:stories|notices|admission|events)\/(?:event\/)?[0-9a-f][0-9a-f-]*\/$/;
@@ -156,12 +159,15 @@ export async function checkSeoPages(distDir, origin, warn = () => undefined) {
     if (!/^https?:\/\//.test(image)) bad(`공유 미리보기 그림(og:image)이 절대 주소가 아닙니다(${image || '없음'}).`);
     else if (imageFile !== null) {
       if (!has.has(imageFile)) bad(`공유 미리보기 그림 파일이 없습니다(${imageFile}).`);
-      if (!imageFile.startsWith('og/')) bad(`공유 미리보기 기본 그림은 /og/ 의 판이어야 합니다(${imageFile}).`);
+      if (written && SHARE_COPY.test(imageFile)) {
+        if (has.has(imageFile) && (await sizeOf(imageFile)) !== said) bad(`공유 미리보기 그림 크기가 파일과 다릅니다(적은 값 ${said} · 파일 ${await sizeOf(imageFile)}).`);
+      } else if (!imageFile.startsWith('og/')) bad(`공유 미리보기 기본 그림은 /og/ 의 판이어야 합니다(${imageFile}).`);
       else if (center && imageFile !== `og/${center.id}.jpg`) bad(`센터 쪽의 공유 미리보기 그림이 그 센터 판이 아닙니다(${imageFile}).`);
       else if (has.has(imageFile) && (said !== PANEL || (await sizeOf(imageFile)) !== PANEL)) bad(`공유 미리보기 그림 크기가 ${PANEL} 이 아닙니다(적은 값 ${said} · 파일 ${await sizeOf(imageFile)}).`);
     }
     else if (!written) bad(`공유 미리보기 그림이 ${origin} 주소가 아닙니다(${image}).`);
     else if (TEMP_URL.test(image)) bad(`공유 미리보기 그림이 임시 주소입니다(${image}).`);
+    if (/\.webp(?:[?#]|$)/i.test(image)) bad(`공유 미리보기 그림이 WebP 입니다 — 카카오톡 등에서 안 뜰 수 있어 JPG 로 내보냅니다(${image}).`);
     if (FALLBACK_PAGE.test(page) && !/\bnoindex\b/.test(meta.robots ?? '')) bad('대체 주소에 검색 제외(robots noindex)가 없습니다.');
     if (page === '404.html' && !/\bnoindex\b/.test(meta.robots ?? '')) bad('없는 주소 화면에 검색 제외(robots noindex)가 없습니다.');
     if (center && !title.includes(center.name)) bad(`제목에 센터 이름(${center.name})이 없습니다(${title}).`);

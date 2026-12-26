@@ -13,7 +13,7 @@ import path from 'node:path';
 
 /** 이름에 내용 해시가 든 폴더(immutable 을 붙여도 되는 곳) */
 export const IMMUTABLE_OK = ['/_covers/*', '/_astro/*'];
-export const COVER_NAME = /^[0-9a-f]{16}-\d+\.webp$/;
+export const COVER_NAME = /^[0-9a-f]{16}-\d+\.(?:webp|jpg)$/;
 const WEEK = 7 * 24 * 3600;
 
 /** _headers 글 → { '/경로': { 'cache-control': '…' } } */
@@ -67,7 +67,7 @@ export async function checkHeaders(distDir) {
   const findings = checkHeaderRules(text);
   const names = await readdir(path.join(distDir, '_covers')).catch(() => []);
   for (const n of names) {
-    if (!COVER_NAME.test(n)) findings.push({ file: `/_covers/${n}`, message: '작은 판 이름이 바이트 해시 꼴(<16자 hex>-<폭>.webp)이 아닙니다 — immutable 캐시가 옛 그림을 붙잡을 수 있습니다.' });
+    if (!COVER_NAME.test(n)) findings.push({ file: `/_covers/${n}`, message: '작은 판 이름이 바이트 해시 꼴(<16자 hex>-<폭>.webp · .jpg)이 아닙니다 — immutable 캐시가 옛 그림을 붙잡을 수 있습니다.' });
   }
   return { findings, covers: names.length };
 }

@@ -17,6 +17,8 @@ const panel = (width, height) => sharp({ create: { width, height, channels: 3, b
 const PANEL = await panel(1200, 630);
 const EV = 'aaaaaaaa-0000-4000-8000-000000000001';
 
+/** 글 대표 이미지의 JPG 판 */
+const SHARE = '_covers/0123456789abcdef-1280.jpg';
 const NOINDEX = '<meta name="robots" content="noindex,nofollow">';
 const SIZE = '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">';
 const page = ({ title, desc, url, canonical = url, image = '/og/default.jpg', ld = '', body = '', ogTitle = title, size = image?.startsWith('/') ? SIZE : '' }) =>
@@ -69,6 +71,11 @@ test('다 갖추면 통과 — 원장님이 쓴 글 제목의 대괄호 글자([
   assert.deepEqual(await check(), { errors: [], warnings: [] });
 });
 
+test('글 쪽의 공유 그림은 대표 이미지의 JPG 판(적은 크기 = 파일)이어도 된다', async () => {
+  const size = '<meta property="og:image:width" content="1280"><meta property="og:image:height" content="960">';
+  assert.deepEqual(await check({ [SHARE]: await panel(1280, 960), 'songdo/notices/1/index.html': page({ ...POST, image: `/${SHARE}`, size }) }), { errors: [], warnings: [] });
+});
+
 /** [이름, 덮을 파일, 오류에 있어야 할 글자] — 고장마다 오류가 꼭 하나 */
 const BROKEN = [
   ['대체 주소에 공유 그림 없음', { 'songdo/notices/view/index.html': page({ ...VIEW, image: null }) }, '절대 주소가 아닙니다'],
@@ -97,7 +104,10 @@ const BROKEN = [
   ['고정 쪽 제목에 빈 값 글자', { 'index.html': page({ ...HOME, title: 'undefined | WEIZMANN' }) }, '시험용 글자'],
   ['그림 크기를 적지 않음', { 'index.html': page({ ...HOME, size: '' }) }, '1200x630 이 아닙니다'],
   ['그림 파일이 적은 크기와 다름', { 'og/songdo.jpg': await panel(600, 600), 'songdo/notices/view/index.html': null, 'songdo/notices/1/index.html': null, [`events/${EV}/index.html`]: null, 'sitemap.xml': `<loc>${ORIGIN}/</loc><loc>${ORIGIN}/songdo/</loc>` }, '1200x630 이 아닙니다'],
-  ['대표 사진 크기를 한쪽만 적음', { 'songdo/notices/1/index.html': page({ ...POST, image: 'https://files.example/a.webp', size: '<meta property="og:image:width" content="900">' }) }, '한쪽만'],
+  ['대표 사진 크기를 한쪽만 적음', { 'songdo/notices/1/index.html': page({ ...POST, image: 'https://files.example/a.jpg', size: '<meta property="og:image:width" content="900">' }) }, '한쪽만'],
+  ['글 공유 그림이 WebP', { 'songdo/notices/1/index.html': page({ ...POST, image: 'https://files.example/a.webp' }) }, 'WebP 입니다'],
+  ['글 공유 그림의 크기가 파일과 다름', { [SHARE]: await panel(1280, 960), 'songdo/notices/1/index.html': page({ ...POST, image: `/${SHARE}` }) }, '크기가 파일과 다릅니다'],
+  ['고정 쪽에 글 공유 그림', { [SHARE]: await panel(1280, 960), 'songdo/index.html': page({ ...CENTER, image: `/${SHARE}` }) }, '/og/ 의 판이어야'],
   ['없는 주소 화면이 검색에 열림', { '404.html': page({ title: '없는 쪽', desc: '없는 쪽입니다.', canonical: null }).replace(NOINDEX, '') }, '없는 주소 화면에 검색 제외'],
   ['고정 쪽에 관리자 링크', { 'index.html': page({ ...HOME, body: '<a href="/admin/write/">x</a>' }) }, '관리자 주소로 가는 링크'],
 ];
@@ -123,7 +133,7 @@ test('글이 0건인 목록은 sitemap 에 없어야 통과하고, 글이 생기
 });
 
 test('글 쪽의 대표 이미지는 다른 주소(Storage)여도 된다', async () => {
-  assert.deepEqual(await check({ 'songdo/notices/1/index.html': page({ ...POST, image: 'https://files.example/media/a.webp' }) }), { errors: [], warnings: [] });
+  assert.deepEqual(await check({ 'songdo/notices/1/index.html': page({ ...POST, image: 'https://files.example/media/a.jpg' }) }), { errors: [], warnings: [] });
 });
 
 test('센터 설명의 주소가 구조 정보의 주소와 다르면 알림만(관리자가 주소를 고친 때)', async () => {
@@ -197,5 +207,9 @@ test('가짜 자료와 견줌: 글마다 공유 그림 · 센터 구조 정보 =
   await one('감춘 센터', { ...files(), 'index.html': page({ ...HOME, ld: { subOrganization: [org, { name: 'WEIZMANN 산본센터' }] } }) }, '2곳');
   await one('설명에 본문 기호', files({ desc: '글 ::: 명단' }), '본문 기호');
   await one('대표 사진이 그림으로 안 감', files(), '공유 그림이', [{ ...post, cover_url: 'https://files.example/a.webp' }]);
+  const stored = { ...post, cover_url: 'https://files.example/storage/v1/object/public/media/songdo/a.webp' };
+  const size = '<meta property="og:image:width" content="1280"><meta property="og:image:height" content="960">';
+  assert.deepEqual(await errorsOf(files({ image: `/${SHARE}`, size }), [stored]), [], '저장소의 WebP 는 JPG 판으로');
+  await one('저장소의 WebP 가 그대로 나감', files({ image: stored.cover_url, size }), '공유 그림이', [stored]);
   await one('글 쪽이 없음', files(), '쪽이 없습니다', [post, { ...post, id: 2 }]);
 });

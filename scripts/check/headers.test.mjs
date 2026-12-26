@@ -51,6 +51,7 @@ test('검사: _headers 없음 · 해시 없는 곳 immutable · /fonts/ immutabl
     await writeFile(path.join(dir, '_headers'), good);
     await mkdir(path.join(dir, '_covers'));
     await writeFile(path.join(dir, '_covers', '0123456789abcdef-320.webp'), 'x');
+    await writeFile(path.join(dir, '_covers', '0123456789abcdef-1280.jpg'), 'x');
     assert.deepEqual((await checkHeaders(dir)).findings, []);
     await writeFile(path.join(dir, '_covers', 'photo-320.webp'), 'x');
     assert.equal((await checkHeaders(dir)).findings.length, 1, '해시 꼴이 아닌 작은 판 이름');

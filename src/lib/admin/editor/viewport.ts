@@ -1,3 +1,21 @@
+/** 두 손가락으로 키워 보는 중인가 */
+const zoomed = (vv: VisualViewport): boolean => vv.scale > 1.01;
+/**
+ * 키보드 위로 보이는 높이(문서 px). 두 손가락으로 키우면 보이는 영역이 배율만큼 줄어드는데, 그것은 키보드가 아니다 —
+ * 배율을 곱해 되돌리면 키보드가 가린 만큼만 남는다(PR 403 채점: 두 배로 키우면 화면 절반을 키보드로 보고 단추 줄이 가운데로 올라왔다)
+ */
+export function seenHeight(): number {
+  const vv = window.visualViewport;
+  if (!vv) return window.innerHeight;
+  return zoomed(vv) ? vv.height * vv.scale : vv.height;
+}
+/** 화면 아래에서 키보드가 가린 높이. 키워 보는 동안의 offsetTop 은 옮겨 본 자리라 세지 않는다 */
+function keyboardHeight(): number {
+  const vv = window.visualViewport;
+  if (!vv) return 0;
+  return Math.max(0, Math.round(window.innerHeight - seenHeight() - (zoomed(vv) ? 0 : vv.offsetTop)));
+}
+
 /**
  * 휴대폰 키보드가 올라왔을 때 아래에 붙은 저장·공개 버튼 줄 · 알림 띠 · 창의 끝이 키보드에 가려지지 않게 한다.
  * 아이폰 사파리와 안드로이드 크롬(기본값)은 키보드가 올라와도 레이아웃 높이가 그대로이고 "보이는 영역"(visualViewport)만 줄어
@@ -7,7 +25,7 @@ function followKeyboard(el: HTMLElement): void {
   const vv = window.visualViewport;
   if (!vv) return;
   const update = () => {
-    const covered = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    const covered = keyboardHeight();
     el.style.setProperty('--kb', `${covered}px`);
     el.toggleAttribute('data-keyboard', covered > 80);
   };
@@ -28,14 +46,15 @@ function keepFocusAboveBar(): void {
     const el = document.activeElement;
     // 창(dialog) 안의 칸은 뒤 화면의 고정 줄과 겹치지 않는다. 단추 · 확인 칸은 자판으로 왔을 때만(누를 때 화면이 움직이지 않게)
     if (!(el instanceof HTMLElement) || el === document.body || el.closest('dialog, .adm-post-actions')) return;
-    if (el.matches('button, [type="checkbox"]') && !el.matches(':focus-visible')) return;
+    if (el.matches('button, [type="checkbox"], [tabindex="-1"]') && !el.matches(':focus-visible')) return;
     const bar = [...document.querySelectorAll<HTMLElement>('.adm-post-actions')].find((b) => b.getClientRects().length > 0);
     if (!bar) return;
     // 고르기 단추(소식지 공휴일 정상수업 · 휴원)는 보이는 글자 칸(감싼 label)을 줄 위로 — 단추 자체는 화면에 1px 이라 그것만 보면 글자가 줄에 가린다
     // (2026-12-07 재채점 N3: 머리 줄 센터 선택을 숨겨 칸이 위로 올라오며 드러남)
     const r = (el.matches('[type="radio"]') ? (el.closest('label') ?? el) : el).getBoundingClientRect();
     if (r.height === 0) return;
-    const vvTop = window.visualViewport?.offsetTop ?? 0;
+    const vv = window.visualViewport;
+    const vvTop = vv && !zoomed(vv) ? vv.offsetTop : 0;
     const limit = bar.getBoundingClientRect().top - GAP;
     // 위쪽 한계: 보이는 영역 위. 본문 칸 · 표 입력처럼 서식 줄(위에 붙어 다님) 아래에 있는 칸이면, 굴린 뒤 서식 줄이 위에 붙어 차지하는 높이 아래.
     // (지금 서식 줄 아랫변을 쓰면, 서식 줄 바로 아래 본문 칸은 위로 굴릴 수 없게 된다)
@@ -53,7 +72,10 @@ function keepFocusAboveBar(): void {
   };
   const later = () => requestAnimationFrame(() => requestAnimationFrame(fit));
   document.addEventListener('focusin', later);
-  window.visualViewport?.addEventListener('resize', later);
+  window.visualViewport?.addEventListener('resize', () => {
+    // 키워 보는 손가락을 따라 화면이 저절로 굴러가지 않게(키보드가 올라온 때만)
+    if (!zoomed(window.visualViewport!) || keyboardHeight() > 80) later();
+  });
 }
 
 let watching = false;

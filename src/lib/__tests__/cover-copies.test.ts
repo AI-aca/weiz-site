@@ -202,6 +202,39 @@ test('빌드 끝: 기록된 작은 판만 dist/_covers/ 로 옮기고, 기록에
   await assert.rejects(() => build.copyCovers(dist, w.dir), /작은 판 파일이 없습니다/);
 });
 
+test('공유 그림: WebP 대표 이미지는 가장 큰 판의 JPG(비율 그대로 · 크기 = 파일 · dist 로 옮김), JPG 는 원본 주소, 못 만들면 null', async (t) => {
+  const mod = await load<Mod>('../cover-copies.ts');
+  const build = await load<Build>('../../../scripts/build/cover-copies.mjs');
+  assert.ok(mod && build && typeof mod.shareImage === 'function', 'shareImage 가 없다 — og:image 가 WebP 그대로 나간다');
+  const w = await world();
+  t.after(w.close);
+  const dist = await mkdtemp(path.join(tmpdir(), 'weiz-covers-dist-'));
+  t.after(() => rm(dist, { recursive: true, force: true }));
+  const url = `${w.base}${MEDIA}${UUID}.webp`;
+  const r = await mod.shareImage(url, w.opts);
+  assert.match(r?.image ?? '', /^\/_covers\/[0-9a-f]{16}-1280\.jpg$/);
+  assert.deepEqual([r!.imageWidth, r!.imageHeight], [1280, 960]);
+  await build.copyCovers(dist, w.dir);
+  const m = await sharp(await readFile(path.join(dist, r!.image))).metadata();
+  assert.deepEqual([m.format, m.width, m.height], ['jpeg', 1280, 960]);
+  assert.equal(m.exif, undefined, '사진 정보(위치 등)가 남음');
+  // 화면에 쓰는 판은 그대로 WebP 이고 공유 그림이 섞이지 않는다
+  assert.ok(!(await mod.coverCopies(url, w.opts))!.srcset.includes('.jpg'));
+  // 같은 주소에 가린 사진을 덮어쓰면 다음 빌드는 새 이름
+  const swapUrl = `${w.base}${MEDIA}swap.webp`;
+  const before = await mod.shareImage(swapUrl, w.opts);
+  w.swap.body = w.mid;
+  const after = await mod.shareImage(swapUrl, { ...w.opts, listFile: path.join(w.dir, 'used-2.txt') });
+  assert.ok(before && after && before.image !== after.image, '덮어쓴 뒤에도 옛 공유 그림');
+  // JPG 는 원본 그대로 + 크기
+  const tall = await mod.shareImage(`${w.base}${MEDIA}tall.jpg`, w.opts);
+  assert.equal(tall?.image, `${w.base}${MEDIA}tall.jpg`);
+  assert.ok(tall!.imageHeight! > tall!.imageWidth!);
+  // 못 받음 · 그림 아님 · 저장소 밖 WebP → 센터 판(null). 저장소 밖의 다른 형식은 주소 그대로
+  for (const u of [`${w.base}${MEDIA}none.webp`, `${w.base}${MEDIA}page.webp`, 'https://other.example/a.webp', null]) assert.equal(await mod.shareImage(u, w.opts), null, String(u));
+  assert.deepEqual(await mod.shareImage('https://other.example/a.png', w.opts), { image: 'https://other.example/a.png' });
+});
+
 test('빌드 사이 캐시: 원본은 빌드마다 다시 받고, 받은 바이트가 같으면 줄인 판을 다시 써 같은 srcset · 기록, 판 파일이 없어지면 다시 만든다', async (t) => {
   const mod = await load<Mod>('../cover-copies.ts');
   assert.ok(mod, 'cover-copies.ts 가 없다');
