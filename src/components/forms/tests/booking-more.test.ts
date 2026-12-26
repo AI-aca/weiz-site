@@ -424,7 +424,7 @@ test('답을 잃은 뒤 내용을 고쳐 다시 보냄: 앞 예약이 이미 접
 test('고친 내용이 접수됐을 수 있으면 "가지 않았다"고 하지 않는다: 거절된 내용은 세지 않고, 어느 것이 접수됐는지 모르면 maybe(PR 407 재채점)', async () => {
   const { sendOnce } = bookingMore;
   const A = toInquiryRow({ ...input, kind: 'test', subject: 'math', interests: [], interest_other: '' });
-  const B = { ...A, subject: 'science' };
+  const B: typeof A = { ...A, subject: 'science' };
   mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
   // [보낸 차례(내용 · 서버가 한 일)], 마지막 답의 edited, 접수된 내용
   const ways = [
