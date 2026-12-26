@@ -133,6 +133,17 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
     list,
   );
 
+  // 고르기 칸은 목록이 오기 전에도 누를 수 있다 — 고른 값을 먼저 적어 두고, 목록이 온 뒤 그 값으로 그린다
+  let redraw = () => {};
+  centerSelect.addEventListener('change', () => {
+    filters.center = centerSelect.value;
+    redraw();
+  });
+  orderSelect.addEventListener('change', () => {
+    filters.order = orderSelect.value === 'new' ? 'new' : 'old';
+    redraw();
+  });
+
   const { items, error } = await loadQueue(ctx.supabase, { withText: true });
   if (error) {
     count.textContent = '';
@@ -198,14 +209,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
     .catch(() => {
       if (items.some((x) => x.text)) count.after(warnFailedLine('data-queue-warn-failed'));
     });
-  centerSelect.addEventListener('change', () => {
-    filters.center = centerSelect.value;
-    draw();
-  });
-  orderSelect.addEventListener('change', () => {
-    filters.order = orderSelect.value === 'new' ? 'new' : 'old';
-    draw();
-  });
+  redraw = draw;
   draw();
 }
 

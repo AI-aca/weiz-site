@@ -58,6 +58,7 @@ import {
   syncSchedule,
   tidyRecent,
 } from '../../lib/booking-more';
+import { keepPicks } from '../../lib/booking-keep';
 import { phoneParts } from '../../lib/booking-phone';
 import { euroRo } from '../../lib/josa';
 import { lazySupabase } from '../../lib/lazy-data';
@@ -362,6 +363,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       el.hidden = !center?.phone;
       if (center?.phone) el.href = telHref(center.phone);
     }
+    keepPicks();
     syncSchedule(form, center);
   };
   bindConsentRecheck(form);

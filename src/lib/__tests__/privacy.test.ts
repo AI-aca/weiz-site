@@ -108,7 +108,7 @@ test('처리방침 8항의 저장 기간: 문구가 실제로 두는 기간 · �
   ])
     assert.ok(said.includes(line), `처리방침 8항에 없음: ${line}`);
   // 고른 값으로 적는 칸이 늘거나 줄면 위 문장도 고친다. 자리는 탭을 닫으면 지워지는 sessionStorage
-  const src = read('src/lib/booking-more.ts');
+  const src = read('src/lib/booking-keep.ts');
   assert.match(read('src/lib/booking-trip-key.ts'), /const PICKS = \['kind', 'center_id', 'event_id', 'subject', 'method', 'preferred_date', 'preferred_time', 'grade'\] as const;/);
   assert.match(src, /sessionStorage\.setItem\(PICKS_KEY, JSON\.stringify\(\{ path: here\(\), v, interests \}/);
   assert.match(read('src/components/forms/BookingForm.astro'), /sessionStorage\.setItem\(picksKey, JSON\.stringify\(\{ path: location\.pathname \+ location\.search, v, interests \}/);

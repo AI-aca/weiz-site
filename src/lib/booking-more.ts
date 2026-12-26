@@ -341,7 +341,6 @@ function say(el: HTMLElement | null, text: string, call?: ScheduleCenter): void 
  *   같은 날짜로 다시 불려도(센터 칸 · 첫 초점) 알림은 그대로 둔다.
  */
 export function syncSchedule(form: HTMLFormElement, center: ScheduleCenter | undefined, now: number = Date.now()): void {
-  keepPicks();
   const date = form.querySelector<HTMLInputElement>('[name="preferred_date"]');
   const time = form.querySelector<HTMLSelectElement>('[name="preferred_time"]');
   const dayHint = form.querySelector<HTMLElement>('[data-day-hint]');
@@ -783,49 +782,12 @@ export function tidyRecent(now: number = Date.now()): void {
 
 // ── 적다가 화면을 떠남(전화를 받으러 앱을 나감 → 탭이 다시 불림) ─────
 
-interface Picks {
+export interface Picks {
   path: string;
   v: Partial<Record<(typeof PICKS)[number], string>>;
   interests: string[];
 }
-const here = () => location.pathname + location.search;
-let keeping = false;
-let touched = false;
-
-/** 화면이 가려질 때만 고른 값을 이 탭에 적고, 돌아오면(다시 불리지 않음) 지운다. 쪽마다 한 번만 건다 */
-export function keepPicks(): void {
-  if (keeping || !globalThis.document?.addEventListener) return;
-  keeping = true;
-  document.addEventListener('change', (e) => {
-    if (e.target instanceof Element && e.target.closest('[data-booking-form]')) touched = true;
-  });
-  const save = () => {
-    const form = document.querySelector<HTMLFormElement>('dialog[open] [data-booking-form]') ?? document.querySelector<HTMLFormElement>('[data-booking-form]');
-    if (!touched || !form || form.hidden) return;
-    const v: Picks['v'] = {};
-    for (const name of PICKS) {
-      const c = form.querySelector<HTMLInputElement>(`[name="${name}"]`);
-      if (c?.value) v[name] = c.value;
-    }
-    const interests = [...form.querySelectorAll<HTMLInputElement>('[name="interest"]:checked')].map((c) => c.value);
-    try {
-      sessionStorage.setItem(PICKS_KEY, JSON.stringify({ path: here(), v, interests } satisfies Picks));
-    } catch {
-      // 저장소가 막힌 브라우저: 되살리지 못한다
-    }
-  };
-  // 이 조각을 받기 전에 고른 것은 양식에 표시돼 있다(BookingForm.astro 의 앞 스크립트 — 그 사이 떠나면 거기서 적는다)
-  touched ||= document.querySelector('[data-booking-form][data-touched]') !== null;
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') return save();
-    try {
-      sessionStorage.removeItem(PICKS_KEY);
-    } catch {
-      // 저장소가 막힌 브라우저
-    }
-  });
-  addEventListener('pagehide', save);
-}
+export const here = () => location.pathname + location.search;
 
 /**
  * 다시 불린 같은 쪽에 고른 값을 되살린다. 새로 들어온 쪽이면 지우기만 한다. 고른 일정은 목록을 읽은 뒤 골라야 하므로 돌려준다.
@@ -858,8 +820,8 @@ export function restorePicks(form: HTMLFormElement): { event: string } | null {
     notice.textContent = PICKS_BACK;
     notice.hidden = false;
   }
-  // 되살린 뒤 손대지 않고 또 나가도 다시 적는다
-  touched = true;
+  // 되살린 뒤 손대지 않고 또 나가도 다시 적는다(적기 · 지우기는 BookingForm.astro 의 앞 스크립트)
+  form.dataset.touched = '';
   return { event: p.v.event_id ?? '' };
 }
 /** 되살린 뒤 한 줄 */

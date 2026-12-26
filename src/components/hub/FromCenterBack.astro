@@ -24,6 +24,15 @@ const tels = centerTelHrefs(centers);
     <a class="from-center__link" href="/" data-from-center-link><span aria-hidden="true">←</span><span data-from-center-text></span></a>
   </p>
 </div>
+{/* 아래 스크립트는 빌드가 줄이지 않아 안에 적은 주석도 방문자에게 그대로 내려간다 — 설명은 여기에만 적는다(이름은 스크립트의 변수).
+    hint: 짧은 만료의 누름 기록(센터 칩 · 입시정보 안 링크를 누를 때 적음 — 앞 화면 주소가 비는 앱 안 브라우저용). 한 번 읽으면 지운다
+    entry: 센터 화면 위 창(통합 공지)을 연 채 새로 고침: 앞 화면 주소는 그 센터 화면을 연 때의 것이라, 창이 적어 둔 문서 주소(pdoc, posts/entry-doc.ts)를 먼저 본다.
+      pdoc 은 새로 고친 뒤 지워지므로 같은 기록 칸에 pfrom 으로 옮겨 둔다(또 새로 고침 · 뒤로 와도 같게)
+    from: 통합 첫 화면처럼 이 줄이 없는 화면에서 연 창이면 센터 없음 — 그 화면의 앞 화면(앞서 본 센터)을 따르지 않는다(PR 394 채점).
+      입시정보 · 통합 공지 · 예약 화면에서 연 창은 그 화면이 잇던 센터를 아래 규칙으로 잇는다
+    !ref: 앞 화면 주소가 없음: 방금 누른 기록이 있으면 그 센터, 새로 고침 · 뒤로 · 앞으로면 기억한 센터, 그 밖(주소 직접 입력)은 없음
+    at: 돌아갈 자리: 방금 누른 기록의 자리, 입시정보 안을 오가거나 새로 고침이면 기억한 자리, 없으면 센터 첫 화면
+    마지막 catch: 기억하지 못해도 이 화면의 줄은 그린다 */}
 <script is:inline>
   (() => {
     const box = document.currentScript?.previousElementSibling;
@@ -43,7 +52,6 @@ const tels = centerTelHrefs(centers);
     } catch {
       ref = null;
     }
-    // 짧은 만료의 누름 기록(센터 칩 · 입시정보 안 링크를 누를 때 적음 — 앞 화면 주소가 비는 앱 안 브라우저용). 한 번 읽으면 지운다
     let hint = null;
     try {
       const hk = box.getAttribute('data-hint-key');
@@ -61,11 +69,7 @@ const tels = centerTelHrefs(centers);
     }
     let id = null;
     const again = navType === 'reload' || navType === 'back_forward';
-    // 센터 화면 위 창(통합 공지)을 연 채 새로 고침: 앞 화면 주소는 그 센터 화면을 연 때의 것이라, 창이 적어 둔 문서 주소(pdoc, posts/entry-doc.ts)를 먼저 본다.
-    // pdoc 은 새로 고친 뒤 지워지므로 같은 기록 칸에 pfrom 으로 옮겨 둔다(또 새로 고침 · 뒤로 와도 같게)
     const entry = again ? history.state : null;
-    // 통합 첫 화면처럼 이 줄이 없는 화면에서 연 창이면 센터 없음 — 그 화면의 앞 화면(앞서 본 센터)을 따르지 않는다(PR 394 채점).
-    // 입시정보 · 통합 공지 · 예약 화면에서 연 창은 그 화면이 잇던 센터를 아래 규칙으로 잇는다
     const from = [entry?.pdoc, entry?.pfrom].find((p) => typeof p === 'string' && !/^\/(admission|notices|reserve)\//.test(p));
     const opened = from && has(from.split('/')[1]) ? from : null;
     if (from) {
@@ -76,12 +80,10 @@ const tels = centerTelHrefs(centers);
       if (has(first)) id = first;
       else if (/^\/(admission|notices)\//.test(ref.pathname) && store) id = store.getItem(key);
     } else if (!ref) {
-      // 앞 화면 주소가 없음: 방금 누른 기록이 있으면 그 센터, 새로 고침 · 뒤로 · 앞으로면 기억한 센터, 그 밖(주소 직접 입력)은 없음
       if (hinted) id = hinted;
       else if (again && store) id = store.getItem(key);
     }
     if (!has(id)) id = null;
-    // 돌아갈 자리: 방금 누른 기록의 자리, 입시정보 안을 오가거나 새로 고침이면 기억한 자리, 없으면 센터 첫 화면
     let at = null;
     try {
       const ak = box.getAttribute('data-at-key');
@@ -94,7 +96,6 @@ const tels = centerTelHrefs(centers);
       if (store && id && at) store.setItem(ak, at);
       else if (store) store.removeItem(ak);
     } catch {
-      // 기억하지 못해도 이 화면의 줄은 그린다
     }
     if (!id) return;
     box.querySelector('[data-from-center-link]').setAttribute('href', at || '/' + id + '/');
