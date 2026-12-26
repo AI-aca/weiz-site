@@ -441,7 +441,7 @@ test('고친 내용이 접수됐을 수 있으면 "가지 않았다"고 하지 �
       for (const [name, steps, edited, landed] of ways) {
         const box = new Map<string, string>();
         const store = blocked ? null : { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v) };
-        const rows = new Map<string, { subject?: unknown }>();
+        const rows = new Map<string, { id: string; subject?: unknown }>();
         let mode = '';
         const insert = async (r: { id: string }) => {
           if (mode === 'cut') return { error: { message: 'fetch failed' }, status: 0 };

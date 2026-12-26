@@ -364,7 +364,7 @@ for (const view of VIEWS) {
             }
           });
         await form.locator('[data-submit]').waitFor({ state: 'attached' });
-        await page.waitForFunction(() => document.querySelector('[data-booking-root]')?.nextElementSibling?.nextSibling);
+        await page.locator('[data-booking-root] + script').waitFor({ state: 'attached' });
         if (when === '양식 조각만 온 채') await page.waitForLoadState('load');
         await pick(form);
         if (when === '온 뒤에') {
