@@ -296,7 +296,8 @@ for (const view of VIEWS) {
       const kept = async (f) => (await values(f)).filter((v) => !/^(student_name|school)=/.test(v));
       const before = await kept(form);
       assert.equal(await agreed(form), true, '시험 전제: 동의함');
-      await page.goto(`${base}/privacy/`);
+      // 그 쪽을 다 연 뒤에 돌아온다(여는 중에 떠나면 웹킷이 취소된 스크립트를 쪽 오류로 적는다)
+      await page.goto(`${base}/privacy/`, { waitUntil: 'networkidle' });
       // 늦게 받는 조각이 되살리기보다 늦게 오는 느린 통신
       await s.context.route('**/_astro/booking-more*.js', async (r) => {
         await new Promise((ok) => setTimeout(ok, 1_200));
