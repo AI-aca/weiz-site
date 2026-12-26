@@ -43,16 +43,18 @@ test('장면이 떨어져도 연 창을 모두 닫고, 다음 장면으로 쌓�
   assert.equal(pages.most, 2);
 });
 
-test('관리자 브라우저 시험은 모두 장면마다 창을 닫는다', () => {
-  const dir = new URL('../../src/lib/admin/__tests__/', import.meta.url);
+test('관리자 · 글 목록 · 센터 쪽 브라우저 시험은 모두 장면마다 창을 닫는다', () => {
+  const src = new URL('../../src/', import.meta.url);
   // 이 셋은 연 창을 스스로 적어 두고 장면 끝(finally)에서 닫는다
   const own = { 'admin-mock.e2e.mjs': 'opened.splice(0)', 'mask.e2e.mjs': 'contexts.add(context)', 'mask-detect.e2e.mjs': 'contexts.add(context)' };
-  const missing = readdirSync(dir)
+  const missing = ['lib/admin/__tests__/', 'components/hub/tests/', 'components/posts/tests/']
+    .flatMap((d) => readdirSync(new URL(d, src)).map((f) => d + f))
     .filter((f) => f.endsWith('.e2e.mjs'))
     .filter((f) => {
-      const text = readFileSync(new URL(f, dir), 'utf8');
+      const text = readFileSync(new URL(f, src), 'utf8');
       if (!/\b(chromium|webkit)\.launch\(/.test(text)) return false;
-      return !(own[f] ? text.includes(own[f]) : text.includes('trackPages(') && text.includes('pages.closeAll()'));
+      const mine = own[f.split('/').at(-1)];
+      return !(mine ? text.includes(mine) : text.includes('trackPages(') && text.includes('pages.closeAll()'));
     });
   assert.deepEqual(missing, [], '브라우저를 띄우면서 장면마다 창을 닫지 않는 시험');
 });

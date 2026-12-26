@@ -11,7 +11,7 @@
  * 실행: node --test --test-concurrency=1 src/components/posts/tests/find.e2e.mjs
  * 캡처: reports/find-fake/*.png (SHOTS_DIR 로 바꿈)
  */
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { AxeBuilder } from '@axe-core/playwright';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 import { idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_CLOSED, FAKE_FILES, FAKE_TABLES, LATE_POSTS } from '../../../../verify/fake-data.mjs';
@@ -38,6 +39,7 @@ const OLD_ENTRY = { id: 9001, type: 'notice', center_id: 'songdo', category: nul
 
 let server;
 let browser;
+let pages; // 연 창 — 시험마다(떨어진 때도) 닫는다
 
 before(async () => {
   await mkdir(SHOTS, { recursive: true });
@@ -53,8 +55,10 @@ before(async () => {
   const res = await fetch(`${BASE}/post-find/songdo-notice.json`);
   assert.ok(res.ok, '찾기 파일이 없습니다. node scripts/build-fake.mjs 로 먼저 빌드하세요.');
   browser = stallSafe(await chromium.launch());
+  pages = trackPages(browser);
 });
 
+afterEach(() => pages.closeAll());
 after(async () => {
   await browser?.close();
   server?.kill();

@@ -6,7 +6,7 @@
  * 실행: node --test --test-concurrency=1 src/components/hub/tests/from-center.e2e.mjs
  * 캡처: reports/from-center/*.png (SHOTS_DIR 로 바꿈)
  */
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
@@ -15,6 +15,7 @@ import { settleMotion } from '../../../../scripts/lib/settled.mjs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 import { stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_BARE, EV_HUB, EV_OPEN, EV_PAST, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
@@ -32,6 +33,7 @@ const DATA = { ...FAKE_TABLES, posts: [...FAKE_TABLES.posts, { ...FAKE_TABLES.po
 
 let server;
 let browser;
+let pages; // 연 창 — 시험마다(떨어진 때도) 닫는다
 
 before(async () => {
   await mkdir(SHOTS, { recursive: true });
@@ -50,8 +52,10 @@ before(async () => {
   const html = await (await fetch(`${BASE}${POST}`)).text();
   assert.ok(html.includes('[가짜]'), '가짜 입시정보 정적 글이 없습니다. node scripts/build-fake.mjs 로 먼저 빌드하세요.');
   browser = stallSafe(await chromium.launch()); // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
+  pages = trackPages(browser);
 });
 
+afterEach(() => pages.closeAll());
 after(async () => {
   await browser?.close();
   server?.kill();

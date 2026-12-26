@@ -10,13 +10,14 @@
  * 조각만: RESERVE_SHARD=1/2(CI — reserve-shard.mjs)
  * 캡처: reports/reserve-fake/*.png (SHOTS_DIR 로 바꿈)
  */
-import { test as nodeTest, before, after } from 'node:test';
+import { test as nodeTest, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 import { STALL_WAIT_MS, idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
 import { axDescription } from '../../../../scripts/lib/ax-description.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
@@ -40,6 +41,7 @@ const DATA = FAKE_TABLES;
 
 let server;
 let browser;
+let pages; // 연 창 — 시험마다(떨어진 때도) 닫는다
 
 before(async () => {
   await mkdir(SHOTS, { recursive: true });
@@ -58,8 +60,10 @@ before(async () => {
   const html = await (await fetch(`${BASE}/songdo/notices/231/`)).text();
   assert.ok(html.includes('[가짜]'), '가짜 글 정적 페이지가 없습니다. node scripts/build-fake.mjs 로 먼저 빌드하세요.');
   browser = stallSafe(await chromium.launch()); // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
+  pages = trackPages(browser);
 });
 
+afterEach(() => pages.closeAll());
 after(async () => {
   if (SHARD) console.log(`창 안 예약 시험 조각 ${SHARD.index}/${SHARD.total}: ${count.mine}건 돌림 · 다른 조각 ${count.other}건 · 합 ${count.mine + count.other}건`);
   await browser?.close();
