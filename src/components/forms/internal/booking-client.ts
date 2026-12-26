@@ -22,6 +22,7 @@ import {
   type InquiryInput,
   type UpcomingEvent,
 } from '../../../lib/booking';
+import { PICKS_KEY } from '../../../lib/booking-trip-key';
 import { euroRo } from '../../../lib/josa';
 import { checked, clearOnEdit, control, setNotice, setSending, showErrors, storage, value } from './form-client';
 
@@ -119,6 +120,8 @@ function init(root: HTMLElement): void {
   // ── 미리 선택: ?center=&type=&event= (readQuery) → 마지막으로 본 센터 ──
   // event: 설명회 상세의 [설명회 참석 예약]이 넘기는 설명회 id. 목록을 불러온 뒤 그 설명회를 고른다.
   let pendingEventId = '';
+  /** pendingEventId 가 주소가 아니라 되살린 값인가(안내 말) */
+  let restored = false;
   if (root.dataset.readQuery === 'true') {
     const params = new URLSearchParams(window.location.search);
     pendingEventId = params.get('event') ?? '';
@@ -274,7 +277,7 @@ function init(root: HTMLElement): void {
     showPick();
     const count = events.length ? `${center.name} 및 통합 ${EVENT_GROUP} ${events.length}건` : EVENTS_EMPTY;
     // 주소(event=)로 고른 일정이 목록에 없으면(신청 마감 · 끝남 · 공개 끝남 · 다른 센터 · 없는 id) 조용히 넘기지 않고 한 줄 알린다
-    eventStatus.textContent = pendingEventId ? `${NOTICE.eventUnavailable} ${count}` : count;
+    eventStatus.textContent = pendingEventId ? `${restored ? NOTICE.eventUnavailable.replace('주소에 담긴', '고르셨던') : NOTICE.eventUnavailable} ${count}` : count;
     showEventsState(events.length ? 'ok' : 'empty');
   };
 
@@ -357,7 +360,8 @@ function init(root: HTMLElement): void {
   // ── 날짜: 오늘 이후(처음 만질 때 한국 시간 오늘로 고침), 센터 쉬는 날 · 고른 날짜에 맞는 희망 시간 ──
   if (dateInput) {
     dateInput.min = kstToday();
-    dateInput.addEventListener('change', () => void syncSchedule());
+    // change 만 들으면 사파리(WebKit)는 칸을 떠날 때에야 온다 — [예약하기]를 누르는 순간 안내 줄이 끼어 단추가 밀리고 누름이 사라졌다(2026-12-26)
+    for (const type of ['input', 'change']) dateInput.addEventListener(type, () => void syncSchedule());
   }
   form.addEventListener('focusin', () => void syncSchedule(), { once: true });
   // 양식이 화면 가까이(400px) 오면 늦게 받는 조각을 미리 받는다 — 날짜를 처음 고를 때 일요일 · 쉬는 날 안내가 받기를 기다리지 않게
@@ -376,7 +380,7 @@ function init(root: HTMLElement): void {
   // 다른 쪽에 갔다가 뒤로 오면 브라우저가 이 스크립트가 돈 뒤에 알림(change) 없이 적던 값을 되살린다 — 동의문의 법인 이름 · 전화,
   // 종류별 칸, 기타 글 칸, 학교 칸을 되살아난 값에 다시 맞춘다(PR 368 채점)
   const picked = () => `${kindSelect?.value} ${centerControl?.value}`;
-  const drawn = picked();
+  let drawn = picked();
   addEventListener('pageshow', () => {
     syncOther?.();
     if (gradeSelect?.value) void more().then((m) => m.syncSchool(form));
@@ -384,6 +388,24 @@ function init(root: HTMLElement): void {
     applyKind();
     applyCenter();
   });
+
+  // 적다가 앱을 나갔다 와 탭이 다시 불렸으면 고른 값을 되살린다(lib/booking-more restorePicks)
+  try {
+    if (sessionStorage.getItem(PICKS_KEY))
+      void more().then((m) => {
+        const back = m.restorePicks(form);
+        if (!back) return;
+        restored = true;
+        pendingEventId = back.event;
+        syncOther?.();
+        m.syncSchool(form);
+        applyKind();
+        applyCenter();
+        drawn = picked();
+      });
+  } catch {
+    // 저장소가 막힌 브라우저
+  }
 
   // ── 제출 ──
   let sending = false;

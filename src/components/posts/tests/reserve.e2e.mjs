@@ -400,7 +400,10 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
     await page.locator('dialog.pmodal [data-booking-result]:not([hidden])').waitFor();
     assert.equal(posts.length, 1, '예약 저장 요청 한 번');
     assert.match(posts[0].url, /\/rest\/v1\/inquiries/);
-    assert.deepEqual(posts[0].body, {
+    // 예약 번호: 같은 예약을 다시 보내도 두 번 접수되지 않게 화면이 정한다(booking-more sendOnce)
+    const { id, ...body } = posts[0].body;
+    assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.deepEqual(body, {
       center_id: 'songdo',
       kind: 'event',
       event_id: EV_OPEN,

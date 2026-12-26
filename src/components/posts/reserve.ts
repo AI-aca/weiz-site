@@ -24,7 +24,6 @@ import {
   lockForm,
   telHref,
   validateInquiry,
-  submitInquiry,
   type FieldErrors,
   type InquiryInput,
   type SubmitResult,
@@ -39,15 +38,13 @@ import {
 import {
   bookingErrors,
   closedDayRejectText,
-  endSend,
   holdSame,
   mapHref,
   quietDayError,
-  rememberSubmit,
   repeatBlock,
   restartForSibling,
   showUnknown,
-  startSend,
+  sendOnce,
   unknownText,
   syncSchool,
   showSummary,
@@ -377,7 +374,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   }
 
   // 날짜: 오늘(한국 시간) 이후 · 센터 쉬는 날 안내 · 고른 날짜에 맞는 희망 시간만(세 예약 화면과 같음)
-  control(form, 'preferred_date')?.addEventListener('change', () => syncSchedule(form, currentCenter()));
+  // input 도 듣는 까닭은 forms/internal/booking-client 와 같다(사파리는 change 가 칸을 떠날 때에야 온다)
+  for (const type of ['input', 'change']) control(form, 'preferred_date')?.addEventListener(type, () => syncSchedule(form, currentCenter()));
 
   // 칸을 고치면 그 칸의 오류를 지운다
   const clear = (e: Event) => {
@@ -514,12 +512,9 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       return;
     }
     opts.onSend();
-    const flight = startSend(row, sendCenter, Date.now(), store);
-    const outcome = await submitInquiry(client, row);
+    const outcome = await sendOnce(client, row, sendCenter, store);
     sending = false;
     lockSubmit(false, '예약 중…');
-    if (outcome.ok) rememberSubmit(row, Date.now(), store);
-    endSend(flight, outcome.unknown ? 'unknown' : 'done', Date.now(), store);
     // 서버 거절 까닭은 세 예약 화면과 같은 말(설명회: 첫 문장이 같고 끝말만 창에 맞게 — lib/booking eventRejectInPost,
     // 정원이 차서 막 닫힘은 같은 "방금 마감" + 센터 전화, 진단 테스트 · 상담의 정기 휴무 거절은 같은 closedDayRejectText — 채점 #269 W2)
     const rejected = outcome.ok ? null : kind === 'event' ? eventRejectInPost(outcome.error, center?.phoneText ?? '') : closedDayRejectText(outcome.error);

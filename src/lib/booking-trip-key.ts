@@ -3,3 +3,5 @@
  * 학생 · 보호자 정보는 적지 않는다. 떠날 때(pagehide)만 적고(booking-more startSend), 다음 쪽이 알린 뒤 지운다(booking-trip.ts → booking-lost.ts).
  */
 export const TRIP_KEY = 'weiz.booking.trip';
+/** 적다가 화면을 떠난 양식의 고른 값(booking-more keepPicks) — 이름 · 학교 · 연락처 · 직접 적은 글은 넣지 않는다(개인정보처리방침 8절) */
+export const PICKS_KEY = 'weiz.booking.picks';

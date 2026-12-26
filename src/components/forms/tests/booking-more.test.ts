@@ -24,6 +24,7 @@ import {
   holdSame,
   SUBMIT_NOTICE,
   startSend,
+  sendOnce,
   unknownText,
   SEND_MAX_MS,
   repeatBlock,
@@ -309,6 +310,55 @@ test('보내는 중 · 결과를 모르는 예약: 같은 예약만 막고(다�
   box.clear();
   assert.equal(heldSend(row, t + 1, store), null);
   forgetSubmit();
+});
+
+test('같은 예약을 다시 보내면 같은 번호(id) — 서버가 두 번째를 23505 로 거절하면 접수된 것으로 알린다(나쁜 통신 걷기 2026-12-26)', async () => {
+  const box = new Map<string, string>();
+  const store = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v) };
+  const row = toInquiryRow({ ...input, kind: 'test' });
+  const center = { name: '송도센터', phone: null };
+  const ids: string[] = [];
+  let answer: { error: { code?: string; message: string } | null; status: number } = { error: null, status: 201 };
+  const client = { from: () => ({ insert: async (r: { id?: string }) => (ids.push(r.id ?? ''), answer) }) } as unknown as Parameters<typeof sendOnce>[0];
+  const send = async (next: typeof answer, who = row, s: typeof store | null = store) => ((answer = next), sendOnce(client, who, center, s));
+  const lost = { error: { message: 'fetch failed' }, status: 0 };
+  const dup = { error: { code: '23505', message: 'duplicate key' }, status: 409 };
+  const full = { error: { code: '42501', message: '정원' }, status: 403 };
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  try {
+    for (const s of [store, null]) {
+      forgetSubmit();
+      box.clear();
+      ids.length = 0;
+      assert.equal((await send(lost, row, s)).unknown, true);
+      mock.timers.setTime(Date.now() + 61_000);
+      assert.equal(heldSend(row, Date.now(), s), null, '1분 뒤에는 다시 보낼 수 있음');
+      const refused = await send(full, row, s);
+      assert.deepEqual([refused.ok, refused.unknown], [false, true], '앞서 보낸 것이 접수돼 있을 수 있으므로 거절돼도 모름');
+      mock.timers.setTime(Date.now() + 61_000);
+      assert.equal((await send(dup, row, s)).ok, true);
+      assert.equal(new Set(ids).size, 1, '세 번 모두 같은 번호');
+      assert.match(ids[0], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      // 접수된 뒤 · 다른 예약은 새 번호
+      await send({ error: null, status: 201 }, row, s);
+      await send(full, { ...row, student_name: '가짜동생' }, s);
+      assert.equal(new Set(ids).size, 3);
+      // 서버가 받지 않은 것이 확실하면 막지 않고 거절 까닭도 그대로 돌려준다
+      const again = { ...row, student_name: '가짜동생' };
+      assert.equal(heldSend(again, Date.now(), s), null);
+      assert.equal((await send(full, again, s)).unknown, undefined);
+      assert.equal(new Set(ids).size, 3, '받지 않은 예약도 같은 번호를 이어 씀');
+    }
+    // 하루가 지나면 번호를 잊는다
+    await send(lost);
+    const old = ids.at(-1);
+    mock.timers.setTime(Date.now() + 24 * 60 * 60_000 + 1);
+    await send(lost);
+    assert.notEqual(ids.at(-1), old);
+  } finally {
+    mock.timers.reset();
+    forgetSubmit();
+  }
 });
 
 test('접수됐는지 모를 때의 말: "다시 시도"가 아니라 센터 전화 확인', () => {

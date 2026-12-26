@@ -274,6 +274,8 @@ export function validateInquiry(input: InquiryInput, today: string, centerIds: r
 
 /** inquiries insert 행. status·admin_memo 는 넣지 않는다(DB 기본값 new, RLS 가 강제). */
 export interface InquiryRow {
+  /** 예약 번호(비우면 DB 가 정한다) — 같은 예약을 다시 보낼 때 같은 번호로 보낸다(booking-more sendOnce) */
+  id?: string;
   center_id: string;
   kind: InquiryKind;
   event_id: string | null;
@@ -310,7 +312,8 @@ export async function submitInquiry(client: Client | null, row: InquiryRow): Pro
   if (globalThis.navigator?.onLine === false) return { ok: false, error: '인터넷 연결 없음' };
   try {
     const { error, status } = await client.from('inquiries').insert(row);
-    if (!error) return { ok: true };
+    // 23505: 같은 번호(id)의 예약이 이미 있다 = 앞서 보낸 것이 접수돼 있었다(booking-more sendOnce)
+    if (!error || error.code === '23505') return { ok: true };
     return noAnswer(status) ? { ok: false, error: error.message, unknown: true } : { ok: false, error: error.message };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e), unknown: true };

@@ -13,10 +13,10 @@
  */
 import { eunNeun, euroRo } from './josa.ts';
 import { EVENT_KIND_LABEL, eventWhenText, type EventKind } from './post-event.ts';
-import { BOOKING_HEADING, EVENT_GROUP, KIND_OPTIONS, KINDER_GRADE, kstToday, lockForm, telHref, TIME_OPTIONS, type FieldErrors, type InquiryRow } from './booking.ts';
+import { BOOKING_HEADING, EVENT_GROUP, KIND_OPTIONS, KINDER_GRADE, kstToday, lockForm, submitInquiry, telHref, TIME_OPTIONS, type FieldErrors, type InquiryRow, type SubmitResult } from './booking.ts';
 import { MIN_FILL_MS } from './booking-submit.ts';
 import { phoneParts } from './booking-phone.ts';
-import { TRIP_KEY } from './booking-trip-key.ts';
+import { PICKS_KEY, TRIP_KEY } from './booking-trip-key.ts';
 
 // ── 요일 · 한국 시간 ─────────────────────────────────────
 
@@ -341,6 +341,7 @@ function say(el: HTMLElement | null, text: string, call?: ScheduleCenter): void 
  *   같은 날짜로 다시 불려도(센터 칸 · 첫 초점) 알림은 그대로 둔다.
  */
 export function syncSchedule(form: HTMLFormElement, center: ScheduleCenter | undefined, now: number = Date.now()): void {
+  keepPicks();
   const date = form.querySelector<HTMLInputElement>('[name="preferred_date"]');
   const time = form.querySelector<HTMLSelectElement>('[name="preferred_time"]');
   const dayHint = form.querySelector<HTMLElement>('[data-day-hint]');
@@ -475,11 +476,14 @@ export function showSummary(result: HTMLElement, rows: readonly [string, string]
  */
 export const RECENT_SUBMIT_KEY = 'weiz.booking.recent';
 const RECENT_MS = 60_000;
+/** 접수가 확인되지 않은 예약의 번호를 이어 쓰는 동안 — 1분이 지나 다시 눌러도, 앞서 보낸 것이 접수돼 있었으면 두 번 접수되지 않는다 */
+const KEEP_ID_MS = 24 * 60 * 60_000;
 interface Recent {
   at: number;
   k: string;
-  /** 보냈지만 접수가 확인되지 않은 예약: sending 답을 기다림 · unknown 답을 못 받음. 없으면 접수된 예약 */
-  s?: 'sending' | 'unknown';
+  /** 보냈지만 접수가 확인되지 않은 예약: sending 답을 기다림 · unknown 답을 못 받음 · failed 서버가 받지 않음(막지 않고 번호만 이어 쓴다). 없으면 접수된 예약 */
+  s?: 'sending' | 'unknown' | 'failed';
+  /** 예약 번호(inquiries.id) — 같은 예약을 다시 보낼 때 같은 번호를 써 서버가 두 번째를 받지 않게 한다 */
   id?: string;
   /** 견주는 열쇠(submitKey 에 보호자 연락처를 더한 해시) */
   f?: string;
@@ -520,7 +524,7 @@ function readRecent(store: Pick<Storage, 'getItem'> | null, now: number): Recent
   const seen = new Set<string>();
   return [...recentMemo, ...saved].filter((r) => {
     const id = r.id ?? `${r.at}:${r.k}`;
-    if (seen.has(id) || now - r.at < 0 || now - r.at >= RECENT_MS) return false;
+    if (seen.has(id) || now - r.at < 0 || now - r.at >= (r.s ? KEEP_ID_MS : RECENT_MS)) return false;
     seen.add(id);
     return true;
   });
@@ -557,6 +561,15 @@ export const SEND_MAX_MS = 12_000;
 
 const flightKey = (row: InquiryRow) => hash(`${submitKey(row)}\u0001${(row.parent_phone ?? '').replace(/\D/g, '')}`);
 
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/** 새 예약 번호(UUID v4). crypto.randomUUID 는 iOS 15.4 앞 사파리에 없다 */
+function newId(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  return [...b].map((n, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + n.toString(16).padStart(2, '0')).join('');
+}
+
 /** 답을 기다리는 예약(id)마다: 쪽을 떠날 때 알림 기록을 적는 듣기를 떼고 기록을 지우는 일 */
 const settle = new Map<string, () => void>();
 
@@ -566,8 +579,10 @@ const settle = new Map<string, () => void>();
  * 앞 탭이 아직 답을 기다리는데도 알린다(PR 338 채점 감점 3). 뒤로 가기 캐시에서 되살아나면 이 쪽이 답을 보이므로 거둔다.
  */
 export function startSend(row: InquiryRow, center: SendCenter, now: number = Date.now(), store: Store = null): string {
-  const id = `${now}-${Math.random().toString(36).slice(2)}`;
-  writeRecent([...readRecent(store, now), { at: now, k: submitKey(row), s: 'sending', id, f: flightKey(row) }], store);
+  const f = flightKey(row);
+  const list = readRecent(store, now);
+  const id = list.find((r) => r.s && r.f === f && UUID.test(r.id ?? ''))?.id ?? newId();
+  writeRecent([...list.filter((r) => r.id !== id), { at: now, k: submitKey(row), s: 'sending', id, f }], store);
   const drop = () => editTrips((list) => list.filter((t) => t.id !== id));
   const leave = () => editTrips((list) => [...list.filter((t) => t.id !== id), { id, at: now, name: center.name, phone: center.phone }]);
   const back = (e: PageTransitionEvent) => {
@@ -583,15 +598,15 @@ export function startSend(row: InquiryRow, center: SendCenter, now: number = Dat
   return id;
 }
 
-/** 답이 옴: done 접수 · 거절이 확인됨(표시를 지운다) · unknown 답을 못 받음(1분 동안 같은 예약을 다시 내보내지 않는다) */
-export function endSend(id: string, result: 'done' | 'unknown', now: number = Date.now(), store: Store = null): void {
+/** 답이 옴: done 접수됨(표시를 지운다) · failed 서버가 받지 않음(곧바로 다시 보낼 수 있다) · unknown 답을 못 받음(1분 동안 같은 예약을 다시 내보내지 않는다) */
+export function endSend(id: string, result: 'done' | 'unknown' | 'failed', now: number = Date.now(), store: Store = null): void {
   const list = readRecent(store, now);
-  writeRecent(result === 'done' ? list.filter((r) => r.id !== id) : list.map((r) => (r.id === id ? { ...r, at: now, s: 'unknown' as const } : r)), store);
+  writeRecent(result === 'done' ? list.filter((r) => r.id !== id) : list.map((r) => (r.id === id ? { ...r, at: now, s: result } : r)), store);
   const clear = () => {
     if (globalThis.window) settle.get(id)?.();
     settle.delete(id);
   };
-  if (result === 'done') clear();
+  if (result !== 'unknown') clear();
   // 쪽을 옮기면 떠나기(pagehide) 전에 요청부터 끊겨 "모름"이 되는 브라우저가 있다. 곧바로 떼면 다음 쪽이 알리지 못하므로, 이 쪽이 남아 있을 때만 뗀다
   else setTimeout(clear, 1500);
 }
@@ -610,9 +625,24 @@ function editTrips(fn: (list: { id: string; at: number; name: string; phone: str
 /** 같은 예약(센터 · 종류 · 일정(설명회 일정 또는 희망 날짜 · 시간) · 학생 이름 · 보호자 연락처)의 결과를 아직 모르는가. 다른 화면 · 다른 탭에서 보낸 것도 본다 */
 export function heldSend(row: InquiryRow, now: number = Date.now(), store: Pick<Storage, 'getItem'> | null = null): 'sending' | 'unknown' | null {
   const f = flightKey(row);
-  const mine = readRecent(store, now).filter((r) => r.s && r.f === f);
+  const mine = readRecent(store, now).filter((r) => r.s && r.s !== 'failed' && r.f === f && now - r.at < RECENT_MS);
   if (mine.length === 0) return null;
   return mine.some((r) => r.s === 'sending' && now - r.at < SEND_MAX_MS) ? 'sending' : 'unknown';
+}
+
+/**
+ * 예약 한 건을 내보낸다 — 다섯 예약 화면이 같이 쓴다. 같은 예약(flightKey)을 다시 보내면 같은 번호라 두 번 접수되지 않고, 이미 있으면 접수된 것으로 알린다.
+ * 앞서 보낸 것의 결과를 모르는 채 다시 보내 거절되면(그 사이 정원이 참 등) 앞 것이 접수돼 있을 수 있으므로 여전히 "모름"이다.
+ */
+export async function sendOnce(client: Parameters<typeof submitInquiry>[0], row: InquiryRow, center: SendCenter, store: Store): Promise<SubmitResult> {
+  const f = flightKey(row);
+  const doubt = readRecent(store, Date.now()).some((r) => r.f === f && (r.s === 'sending' || r.s === 'unknown'));
+  const id = startSend(row, center, Date.now(), store);
+  const out = await submitInquiry(client, { ...row, id });
+  if (!out.ok && doubt) out.unknown = true;
+  if (out.ok) rememberSubmit(row, Date.now(), store);
+  endSend(id, out.ok ? 'done' : out.unknown ? 'unknown' : 'failed', Date.now(), store);
+  return out;
 }
 
 /** 접수됐는지 모를 때의 말 — 다시 보내라고 하지 않는다. 다섯 예약 화면 · 창을 떠난 뒤 알림이 같이 쓴다 */
@@ -703,6 +733,89 @@ export function syncSchool(form: HTMLFormElement): void {
     school.removeAttribute('aria-invalid');
   }
 }
+
+// ── 적다가 화면을 떠남(전화를 받으러 앱을 나감 → 탭이 다시 불림) ─────
+
+/** 되살리는 칸: 고른 값만. 학생 이름 · 학교 · 연락처 · 기타에 적은 글은 저장소에 두지 않는다(개인정보처리방침 8절) */
+const PICKS = ['kind', 'center_id', 'event_id', 'subject', 'method', 'preferred_date', 'preferred_time', 'grade'] as const;
+interface Picks {
+  path: string;
+  v: Partial<Record<(typeof PICKS)[number], string>>;
+  interests: string[];
+}
+const here = () => location.pathname + location.search;
+let keeping = false;
+let touched = false;
+
+/** 화면이 가려질 때만 고른 값을 이 탭에 적고, 돌아오면(다시 불리지 않음) 지운다. 쪽마다 한 번만 건다 */
+export function keepPicks(): void {
+  if (keeping || !globalThis.document?.addEventListener) return;
+  keeping = true;
+  document.addEventListener('change', (e) => {
+    if (e.target instanceof Element && e.target.closest('[data-booking-form]')) touched = true;
+  });
+  const save = () => {
+    const form = document.querySelector<HTMLFormElement>('dialog[open] [data-booking-form]') ?? document.querySelector<HTMLFormElement>('[data-booking-form]');
+    if (!touched || !form || form.hidden) return;
+    const v: Picks['v'] = {};
+    for (const name of PICKS) {
+      const c = form.querySelector<HTMLInputElement>(`[name="${name}"]`);
+      if (c?.value) v[name] = c.value;
+    }
+    const interests = [...form.querySelectorAll<HTMLInputElement>('[name="interest"]:checked')].map((c) => c.value);
+    try {
+      sessionStorage.setItem(PICKS_KEY, JSON.stringify({ path: here(), v, interests } satisfies Picks));
+    } catch {
+      // 저장소가 막힌 브라우저: 되살리지 못한다
+    }
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') return save();
+    try {
+      sessionStorage.removeItem(PICKS_KEY);
+    } catch {
+      // 저장소가 막힌 브라우저
+    }
+  });
+  addEventListener('pagehide', save);
+}
+
+/**
+ * 다시 불린 같은 쪽에 고른 값을 되살린다. 새로 들어온 쪽이면 지우기만 한다. 고른 일정은 목록을 읽은 뒤 골라야 하므로 돌려준다.
+ * 동의는 되살리지 않는다. 되살릴 것이 없으면 null
+ */
+export function restorePicks(form: HTMLFormElement): { event: string } | null {
+  let p: Picks | null = null;
+  try {
+    p = JSON.parse(sessionStorage.getItem(PICKS_KEY) ?? 'null') as Picks | null;
+    sessionStorage.removeItem(PICKS_KEY);
+  } catch {
+    return null;
+  }
+  const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+  const again = nav?.type !== 'navigate' || (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true;
+  if (!p?.v || p.path !== here() || !again || form.contains(document.activeElement)) return null;
+  for (const name of PICKS) {
+    const c = form.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`);
+    const to = p.v[name];
+    // 고르기 칸에 이제 없는 값이면 그대로 둔다
+    if (!c || !to || name === 'event_id' || (c instanceof HTMLSelectElement && ![...c.options].some((o) => o.value === to))) continue;
+    c.value = to;
+  }
+  for (const c of form.querySelectorAll<HTMLInputElement>('[name="interest"]')) c.checked = p.interests.includes(c.value);
+  const agree = form.querySelector<HTMLInputElement>('[name="privacy_agreed"]');
+  if (agree) agree.checked = false;
+  const notice = form.querySelector<HTMLElement>('[data-form-notice]');
+  if (notice) {
+    notice.textContent = PICKS_BACK;
+    notice.hidden = false;
+  }
+  // 되살린 뒤 손대지 않고 또 나가도 다시 적는다
+  touched = true;
+  return { event: p.v.event_id ?? '' };
+}
+/** 되살린 뒤 한 줄 */
+export const PICKS_BACK = '화면이 다시 열려 고르셨던 내용만 되살렸습니다. 학생 이름 · 학교 · 연락처와 개인정보 동의를 다시 확인해 주세요.';
 
 /** [다른 자녀 예약하기]가 비우는 칸(학생 칸만 — 보호자 연락처 · 센터 · 예약 종류 · 일정은 그대로) */
 export const SIBLING_CLEAR = ['student_name', 'school', 'grade'] as const;

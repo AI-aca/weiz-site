@@ -4,7 +4,7 @@
  * 빈 칸 · 형식 검사(validateInquiry)는 booking-client 에 남아 받기를 기다리지 않고 곧바로 보인다.
  * 날짜 · 시간 맞추기 · 요약 · 다른 자녀(lib/booking-more.ts)도 이 조각으로 같이 받는다(아래 export *).
  */
-import { loadToSend, submitInquiry, type InquiryInput, type UpcomingEvent } from '../../../lib/booking';
+import { loadToSend, type InquiryInput, type UpcomingEvent } from '../../../lib/booking';
 import {
   eventRejectText,
   fetchUpcomingEvent,
@@ -12,7 +12,7 @@ import {
   spamCheck,
   toInquiryRow,
 } from '../../../lib/booking-submit';
-import { closedDayRejectText, endSend, fillWaitMs, holdSame, mapHref, rememberSubmit, repeatBlock, showSummary, showUnknown, startSend, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows, waitBeforeSend } from '../../../lib/booking-more';
+import { closedDayRejectText, fillWaitMs, holdSame, mapHref, repeatBlock, sendOnce, showSummary, showUnknown, SUBMIT_NOTICE as NOTICE, summaryEvent, summaryRows, waitBeforeSend } from '../../../lib/booking-more';
 import { setNotice, setSending, showResult, storage, value } from './form-client';
 import { phoneParts } from '../../../lib/booking-phone';
 
@@ -101,10 +101,7 @@ export async function sendBooking(c: {
     setSending(c.submit);
     return;
   }
-  const flight = startSend(row, center, Date.now(), store);
-  const outcome = await submitInquiry(client, row);
-  if (outcome.ok) rememberSubmit(row, Date.now(), store);
-  endSend(flight, outcome.unknown ? 'unknown' : 'done', Date.now(), store);
+  const outcome = await sendOnce(client, row, center, store);
   setSending(c.submit);
 
   if (outcome.ok) {
