@@ -2,7 +2,7 @@
  * 공개 날 예행연습(docs/17 "공개 날 순서표"를 가짜 환경에서 처음부터 끝까지) — 운영 DB · 실제 도메인 · 실제 배포를 쓰지 않는다.
  *
  *   node scripts/launch-rehearsal.mjs --db      DB 걸음만(약 20초): 상태 점검 → 접근 규칙 → 목록 → 연습 → 지우기 → 되돌리기 → 다시 지우기 → 사진 목록
- *   node scripts/launch-rehearsal.mjs           배포 걸음까지(약 10분): 그 DB 로 deploy.yml 의 명령을 그대로 돌리고 빌드 결과 · 0건 화면을 본다
+ *   node scripts/launch-rehearsal.mjs           배포 걸음까지(약 10분): 그 DB 로 deploy.yml 의 명령을 그대로 돌리고 빌드 결과 · 0건 화면을 본 뒤, 첫 글 1건을 올려 다시 빌드한다
  *
  *   node scripts/launch-rehearsal.mjs --after-build   12번에서 만든 dist 를 그대로 두고 15번부터(약 4분)
  *
@@ -31,6 +31,8 @@ const sql = async (f) => (await readFile(path.join(ROOT, 'supabase', `${f}.sql`)
 const EV = (n) => `00000000-0000-4000-8000-0000000000${n}`;
 const BK = (n) => `00000000-0000-4000-9000-0000000000${n}`;
 const MEDIA = `${DB_HOST}/storage/v1/object/public/media/songdo/posts/2026/`;
+/** 공개 뒤 처음 올리는 진짜 글(제목은 지어낸 것) */
+const FIRST_TITLE = '첫 수업 이야기';
 
 const steps = [];
 /** 걸음 하나: 걸린 시간과 본 것을 적는다. 떨어지면 그 자리에서 멈춘다 */
@@ -88,6 +90,8 @@ async function seed(db) {
   await put('centers', centers.map((c) => ({ is_visible: true, subjects: ['math', 'science'], ...c })));
   await put('events', events);
   await put('posts', posts);
+  // 번호를 정해 넣었으니 다음 번호도 그 뒤부터(운영은 관리자 화면으로 올려 이미 이어져 있다)
+  await db.exec("select setval(pg_get_serial_sequence('public.posts', 'id'), 23)");
   await put('inquiries', inquiries);
   await put('result_entries', entries);
   await db.exec(`insert into public.post_views (post_id, views) values (8, 12), (10, 3); insert into public.post_sources (post_id) values (10);
@@ -191,10 +195,23 @@ async function dbSteps() {
     assert.equal(await dump(db), data1);
     return '번호 · 시각 · 조회수 · 예약까지 지우기 전과 글자까지 같음';
   });
+  const after = await asVisitor(db);
+  // 순서표는 떠 둔 것까지 지운 뒤에 첫 글을 올리지만, 로그인은 그 전에 열리므로 먼저 올렸어도 되돌리기 · 사진 목록이 그대로여야 한다
+  await step('6-1. 첫 글 1건을 먼저 올려도 되돌리기 · 사진 목록이 안전한가', async () => {
+    await db.exec(`set session_replication_role = replica;
+      insert into public.posts (type, center_id, title, body, status, category, cover_url, images, published_at) values ('story', 'songdo', '${FIRST_TITLE}', '첫 글입니다.', 'published', '수업 이야기', '${MEDIA}first.webp', '[]', now());
+      set session_replication_role = origin;`);
+    assert.match(await fails(db, await sql('launch-clean-restore')), /^연습 끝/);
+    const ids = (await db.query('select id from public.posts')).rows.map((r) => Number(r.id));
+    assert.deepEqual(ids, [24], '첫 글이 지운 샘플의 번호를 다시 씀');
+    return `글 번호 ${ids[0]}(지운 샘플 번호를 다시 쓰지 않음)`;
+  });
   await step('7. 사진 파일 목록', async () => {
     const files = of('4').map((r) => r['제목']);
     rows = await last(db, LIST);
     const kept = new Set(of('4').map((r) => r['제목']));
+    assert.ok([...kept].some((f) => f.endsWith('first.webp')), '첫 글의 사진이 다시 뽑은 목록에 없음(지울 파일과 헷갈린다)');
+    assert.ok(files.every((f) => !f.endsWith('first.webp')));
     return `지울 파일 ${files.filter((f) => !kept.has(f)).length}개(${files.join(', ')})`;
   });
   await step('8. 떠 둔 것 지우기(시험 예약의 이름 · 연락처)', async () => {
@@ -203,9 +220,9 @@ async function dbSteps() {
     assert.equal((await db.query("select to_regnamespace('launch_backup') is null as gone")).rows[0].gone, true);
     return 'launch_backup 없음';
   });
-  const after = await asVisitor(db);
+  const first = await asVisitor(db);
   await db.close();
-  return { visitor, after };
+  return { visitor, after, first };
 }
 
 /** deploy.yml 의 build 걸음 명령(기다림 · 설치는 뺌). 파일을 읽어 그대로 돌리므로 워크플로가 바뀌면 연습도 바뀐다 */
@@ -234,10 +251,10 @@ async function steadyPages() {
   return out;
 }
 
-async function deploySteps({ visitor, after }) {
+async function deploySteps({ visitor, after, first }) {
   const { default: sharp } = await import('sharp');
   const webp = await sharp({ create: { width: 1200, height: 800, channels: 3, background: '#7a8899' } }).webp().toBuffer();
-  const files = Object.fromEntries(['cover.webp', 'a.webp'].map((f) => [new URL(MEDIA + f).pathname, { type: 'image/webp', body: webp }]));
+  const files = Object.fromEntries(['cover.webp', 'a.webp', 'first.webp'].map((f) => [new URL(MEDIA + f).pathname, { type: 'image/webp', body: webp }]));
   const commands = await deployCommands();
   const [env, build, ...rest] = commands;
   assert.match(env, /site-url\.mjs --env/);
@@ -299,25 +316,40 @@ async function deploySteps({ visitor, after }) {
     });
   }
   for (const c of rest.filter((x) => x !== gate).flatMap((x) => x.split(' && '))) await step(`15. 배포 걸음의 나머지 검사: ${c}`, async () => (await good(c)) && '통과');
+  const sitemap = async () => [...(await readFile(path.join(DIST, 'sitemap.xml'), 'utf8')).matchAll(/<loc>([^<]+)/g)].map((m) => m[1].slice(SITE.length));
   await step('16. 검색 막힘이 풀렸는가 · sitemap', async () => {
     const robots = await readFile(path.join(DIST, 'robots.txt'), 'utf8');
     assert.doesNotMatch(robots, /^Disallow: \/$/m);
     assert.match(robots, new RegExp(`Sitemap: ${SITE}/`));
     assert.doesNotMatch(await readFile(path.join(DIST, '_headers'), 'utf8').catch(() => ''), /noindex/);
     for (const p of ['', 'songdo', 'privacy', 'results']) assert.doesNotMatch(await page(p), /name="robots" content="noindex/);
-    const map = await readFile(path.join(DIST, 'sitemap.xml'), 'utf8');
-    const urls = [...map.matchAll(/<loc>([^<]+)/g)].map((m) => m[1]);
-    assert.ok(urls.length > 10 && urls.every((u) => u.startsWith(`${SITE}/`) && !/admin|sanbon/.test(u)));
+    const urls = await sitemap();
+    assert.ok(urls.length > 10 && urls.every((u) => u.startsWith('/') && !/admin|sanbon/.test(u)));
     return `sitemap ${urls.length}쪽(관리자 · 산본 없음) · noindex 없음`;
   });
   await step('17. 글 0건 화면(360 · 1280)', () => emptyScreens(after));
+  const zero = await sitemap();
+  await step('18. 첫 글 1건을 올린 직후(다시 빌드하기 전)', () => firstPost(first));
+  await step('19. 다시 빌드 → 배포 검사 → 첫 글의 주소 · sitemap · RSS', async () => {
+    await serve(first, () => good(build));
+    const r = await run(gate);
+    const left = r.out.split('\n').filter((l) => l.startsWith('✗'));
+    assert.ok(left.every((l) => /시행일 — 확정 필요/.test(l)) && (r.code === 0 || left.length > 0), r.out.slice(-1500));
+    const added = (await sitemap()).filter((u) => !zero.includes(u)).sort();
+    const at = added.find((u) => /^\/songdo\/stories\/\d+\/$/.test(u));
+    assert.deepEqual(added, ['/songdo/stories/', at], '첫 글과 그 목록만 sitemap 에 더해져야 한다');
+    assert.match(text(await page(at)), new RegExp(FIRST_TITLE));
+    for (const p of ['songdo', 'songdo/stories']) assert.match(text(await page(p)), new RegExp(FIRST_TITLE), p);
+    assert.match(await readFile(path.join(DIST, 'songdo/rss.xml'), 'utf8'), new RegExp(`<link>${SITE}${at}</link>`));
+    return `글 주소 ${at} · sitemap ${zero.length}→${zero.length + added.length}쪽(글 · 센터 이야기 목록) · RSS 에 있음${left.length ? ' · 시행일은 아직 비어 있어 막힘' : ''}`;
+  });
 }
 
-async function emptyScreens(data) {
+/** 정식 주소로 연 것처럼 dist 와 가짜 DB 로 답하는 브라우저를 폭마다 한 번씩 넘긴다 */
+async function eachWidth(data, fn) {
   const { chromium } = await import('playwright');
   const browser = await chromium.launch();
   const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', woff2: 'font/woff2', json: 'application/json' };
-  const paths = ['/', '/songdo/', '/songdo/notices/', '/songdo/stories/', '/notices/', '/admission/', '/results/', '/reserve/'];
   try {
     for (const width of [360, 1280]) {
       const ctx = await browser.newContext({ viewport: { width, height: 800 }, locale: 'ko-KR' });
@@ -332,39 +364,64 @@ async function emptyScreens(data) {
         const body = await readFile(file).catch(() => null);
         return body ? route.fulfill({ body, contentType: TYPES[path.extname(file).slice(1)] ?? 'application/octet-stream' }) : route.fulfill({ status: 404, body: '' });
       });
-      for (const p of paths) {
-        const tab = await ctx.newPage();
-        const errors = [];
-        tab.on('pageerror', (e) => errors.push(e.message));
-        await tab.goto(SITE + p);
-        await tab.waitForLoadState('networkidle');
-        const said = await tab.locator('main').innerText();
-        assert.deepEqual(errors, [], `${p} ${width}`);
-        assert.doesNotMatch(said, /불러오지 못했|undefined|null|NaN|\[샘플\]/, `${p} ${width}`);
-        assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${p} ${width}: 가로로 넘침`);
-        if (/notices|stories/.test(p)) assert.match(said, /준비 중|없습니다|아직/, `${p}: 빈 목록 안내가 없음`);
-        await tab.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 600) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 60)); } window.scrollTo(0, 0); });
-        // 화면 밖 칸은 그리지 않게 해 둔 것(content-visibility)을 풀어야 긴 캡처에 다 나온다
-        await tab.addStyleTag({ content: '*{content-visibility:visible!important}' });
-        await tab.screenshot({ path: path.join(OUT, `empty${p.replace(/\//g, '-')}${width}.png`), fullPage: true });
-        await tab.close();
-      }
+      await fn(ctx, width);
       await ctx.close();
     }
   } finally {
     await browser.close();
   }
-  return `${paths.length}쪽 × 2 · 오류 글 0 · 가로 넘침 0`;
+}
+
+/** 첫 글은 다시 빌드하기 전에도 목록에 뜨고, 누르면 읽힌다(정적 주소가 없어 대체 주소) */
+async function firstPost(data) {
+  const links = new Set();
+  await eachWidth(data, async (ctx, width) => {
+    const tab = await ctx.newPage();
+    await tab.goto(`${SITE}/songdo/stories/`);
+    const link = tab.locator('[data-list] a', { hasText: FIRST_TITLE }).first();
+    await link.waitFor({ timeout: 15_000 });
+    const href = await link.getAttribute('href');
+    links.add(href);
+    await tab.goto(SITE + href);
+    await tab.locator('main', { hasText: '첫 글입니다.' }).waitFor({ timeout: 15_000 });
+    await tab.screenshot({ path: path.join(OUT, `first-${width}.png`) });
+    await tab.close();
+  });
+  return `목록에 바로 보이고 ${[...links].join(' · ')} 에서 읽힘`;
+}
+
+async function emptyScreens(data) {
+  const paths = ['/', '/songdo/', '/songdo/notices/', '/songdo/stories/', '/notices/', '/admission/', '/events/', '/results/', '/reserve/'];
+  await eachWidth(data, async (ctx, width) => {
+    for (const p of paths) {
+      const tab = await ctx.newPage();
+      const errors = [];
+      tab.on('pageerror', (e) => errors.push(e.message));
+      await tab.goto(SITE + p);
+      await tab.waitForLoadState('networkidle');
+      const said = await tab.locator('main').innerText();
+      assert.deepEqual(errors, [], `${p} ${width}`);
+      assert.doesNotMatch(said, /불러오지 못했|undefined|null|NaN|\[샘플\]/, `${p} ${width}`);
+      assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${p} ${width}: 가로로 넘침`);
+      if (/notices|stories/.test(p)) assert.match(said, /준비 중|없습니다|아직/, `${p}: 빈 목록 안내가 없음`);
+      await tab.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 600) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 60)); } window.scrollTo(0, 0); });
+      // 화면 밖 칸은 그리지 않게 해 둔 것(content-visibility)을 풀어야 긴 캡처에 다 나온다
+      await tab.addStyleTag({ content: '*{content-visibility:visible!important}' });
+      await tab.screenshot({ path: path.join(OUT, `empty${p.replace(/\//g, '-')}${width}.png`), fullPage: true });
+      await tab.close();
+    }
+});
+return `${paths.length}쪽 × 2 · 오류 글 0 · 가로 넘침 0`;
 }
 
 await mkdir(OUT, { recursive: true });
 let failed = null;
 try {
-  const data = await dbSteps();
-  if (!DB_ONLY) await deploySteps(data);
+const data = await dbSteps();
+if (!DB_ONLY) await deploySteps(data);
 } catch (e) {
-  failed = e;
-  console.error(`✗ ${steps.length + 1}번째 걸음에서 멈춤\n${e.stack ?? e}`);
+failed = e;
+console.error(`✗ ${steps.length + 1}번째 걸음에서 멈춤\n${e.stack ?? e}`);
 }
 await writeFile(path.join(OUT, 'result.md'), ['| 걸음 | 걸린 시간 | 본 것 |', '|---|---|---|', ...steps.map((s) => `| ${s.name} | ${s.sec}초 | ${String(s.saw).replace(/\|/g, '/').replace(/\s+/g, ' ')} |`)].join('\n') + '\n');
 process.exit(failed ? 1 : 0);
