@@ -84,17 +84,19 @@ const MARK_DAYS = 7;
 /** 저장소를 못 쓰는 브라우저에서도 이 화면이 열려 있는 동안은 기억한다(이 탭 것만) */
 const memo = new Map<string, SentMark>();
 /** 이 탭의 이름(새로 고침 · 다시 불림에도 그대로 — sessionStorage) */
-const TAB = ((): string => {
-  const made = Math.random().toString(36).slice(2);
+let tabName = '';
+/** keep: 저장소에 적는다 — 이 탭이 새 글을 보낼 때만(화면을 열기만 하면 기기에 아무것도 두지 않는다, mask.e2e "기기 보관 비어 있음") */
+function tab(keep = false): string {
   try {
-    const had = globalThis.sessionStorage?.getItem('weiz.admin.tab');
-    if (had) return had;
-    globalThis.sessionStorage?.setItem('weiz.admin.tab', made);
+    tabName ||= globalThis.sessionStorage?.getItem('weiz.admin.tab') ?? '';
+    tabName ||= Math.random().toString(36).slice(2);
+    if (keep) globalThis.sessionStorage?.setItem('weiz.admin.tab', tabName);
   } catch {
     // 이 화면이 열려 있는 동안만
+    tabName ||= Math.random().toString(36).slice(2);
   }
-  return made;
-})();
+  return tabName;
+}
 /** 이 열쇠로 보낸 표시 모두(탭마다 하나, 기한 안) */
 function marksOf(key: string, now: number): SentMark[] {
   let list: SentMark[] = [];
@@ -105,7 +107,7 @@ function marksOf(key: string, now: number): SentMark[] {
     // 메모리 값을 쓴다
   }
   const own = memo.get(key);
-  if (own && !list.some((m) => m.tab === TAB)) list.push(own);
+  if (own && !list.some((m) => m.tab === tab())) list.push(own);
   return list.filter((m) => now - m.at < MARK_DAYS * 86_400_000);
 }
 function keepMarks(key: string, list: SentMark[]): void {
@@ -118,27 +120,27 @@ function keepMarks(key: string, list: SentMark[]): void {
 }
 
 export function markSent(key: string, post: AnyRow, now: number = Date.now()): void {
-  const m = { at: now, print: postPrint(post), tab: TAB };
-  const others = marksOf(key, now).filter((x) => x.tab !== TAB);
+  const m = { at: now, print: postPrint(post), tab: tab(true) };
+  const others = marksOf(key, now).filter((x) => x.tab !== tab());
   memo.set(key, m);
   keepMarks(key, [...others, m]);
 }
 /** 이 탭이 보낸 표시. 없으면 다른 탭이 똑같은 내용(post)으로 보낸 표시를 이 탭 것으로 넘겨받는다(탭을 닫고 새로 연 때) */
 export function readSent(key: string, now: number = Date.now(), post: AnyRow | null = null): SentMark | null {
   const list = marksOf(key, now);
-  const own = list.find((m) => m.tab === TAB);
+  const own = list.find((m) => m.tab === tab());
   if (own || !post) return own ?? null;
   const print = postPrint(post);
   const same = list.find((m) => m.print === print);
   if (!same) return null;
-  const mine = { ...same, tab: TAB };
+  const mine = { ...same, tab: tab(true) };
   memo.set(key, mine);
   keepMarks(key, [...list.filter((m) => m !== same), mine]);
   return mine;
 }
 export function clearSent(key: string): void {
   memo.delete(key);
-  keepMarks(key, marksOf(key, Date.now()).filter((m) => m.tab !== TAB));
+  keepMarks(key, marksOf(key, Date.now()).filter((m) => m.tab !== tab()));
 }
 
 /** 이 기기 시계와 서버 시계가 어긋나도 찾게 두는 여유(1시간). 이보다 앞서 만든 똑같은 글은 다른 글로 본다 */
