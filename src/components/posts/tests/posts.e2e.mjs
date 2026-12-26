@@ -3470,7 +3470,8 @@ test('극단 자료 소식지: 본문과 한눈에 상자 사이 · 납부가 �
           wkcol: q('.post-nl-cal__wkcol').checkVisibility(),
           small: small ? parseFloat(getComputedStyle(small).fontSize) : null,
           smallOver: small ? small.getBoundingClientRect().width - small.parentElement.clientWidth : null,
-          copy: r('.copylink__btn').left - r('.post__back a').left,
+          copy: r('.copylink__btn').left - r('.post__nav, .post__title').left,
+          back: r('.post__back a').left - r('.copylink__btn').right,
           scroll: document.documentElement.scrollWidth - innerWidth,
         };
       });
@@ -3479,7 +3480,8 @@ test('극단 자료 소식지: 본문과 한눈에 상자 사이 · 납부가 �
       assert.ok(m.lastRight <= 2, `${at}: 한눈에 끝 칸 오른쪽 빈 자리 ${m.lastRight}px`);
       assert.equal(m.wkcol, no === 221, `${at}: 주차 칸`);
       if (no === 221) assert.ok(m.small >= 12 && m.smallOver <= 0, `${at}: 주차 글자 ${m.small}px · 알약 밖 ${m.smallOver}px`);
-      assert.ok(Math.abs(m.copy) <= 1, `${at}: [링크 복사]와 [목록으로] 왼쪽 차이 ${m.copy}px`);
+      assert.ok(Math.abs(m.copy) <= 1, `${at}: [링크 복사]와 글 왼쪽 끝 차이 ${m.copy}px`);
+      assert.ok(Math.abs(m.back - 12) <= 1, `${at}: [링크 복사] 옆 [목록으로] 사이 ${m.back}px`);
       assert.ok(m.scroll <= 0, `${at}: 가로 넘침`);
       assert.deepEqual(errors, [], at);
       await context.close();

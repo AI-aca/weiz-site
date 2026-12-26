@@ -21,9 +21,11 @@ import { ENDED_TAG, eventState } from '../../lib/post-event';
 import { imageSet, postDefaultImage } from '../../lib/images';
 import { admissionTable } from '../../lib/card-table';
 import { builtBodySrcset, coverSrcset, firstPhotoFirst, withBodySrcset } from '../../lib/cover-copies';
+import { titleParts } from '../../lib/no-break';
 import CopyLink from './CopyLink.astro';
 import PostModal from './PostModal.astro';
 import './event-box.css';
+import './end-row.css';
 
 interface Props {
   post?: Post;
@@ -68,7 +70,9 @@ const fallback = imageSet(postDefaultImage(post ?? { type: scope.type, category:
 const noFallback = scope.type === 'story' || (post?.type === 'admission' && admissionTable(post) !== null);
 const showFallback = Boolean(post) && !post?.cover_url && !noFallback;
 // 설명회 안내 글은 1024px 부터 그림을 일정 상자 옆에 작게 둔다(아래 .post:has(.post-ev))
-const COVER_SIZES = event ? '(min-width: 1024px) 360px, (min-width: 768px) 100vw, calc(100vw - 40px)' : '(min-width: 1024px) 960px, (min-width: 768px) 100vw, calc(100vw - 40px)';
+/** 제목의 쉼표 앞뒤 도막(둘 다 PC 한 줄에 들어갈 때만) */
+const parts = post ? titleParts(post.title) : null;
+const COVER_SIZES = event ? '(min-width: 1024px) 256px, (min-width: 768px) 100vw, calc(100vw - 40px)' : '(min-width: 1024px) 960px, (min-width: 768px) 100vw, calc(100vw - 40px)';
 // 대표 이미지의 작은 판(빌드 때, src/lib/cover-copies.ts) — src 는 원본 그대로
 const coverSet = await coverSrcset(post?.cover_url);
 // 본문 · 본문 아래 사진마다 칸 폭에 맞는 작은 판(빌드 때, bodySrcset). 시간 상한을 넘겨 붙이지 못한 글에서도 대표 이미지와 같은 사진은 이미 만든 판을 쓴다
@@ -111,7 +115,7 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
       <time datetime={post?.published_at ?? undefined} data-f="date">{formatPostDate(post?.published_at)}</time>
       <span class="post__ended" data-f="ended" hidden={!ended}>{ENDED_TAG}</span>
     </p>
-    <h1 class="post__title" data-f="title">{post?.title ?? (eventNames ? '일정' : '글')}</h1>
+    <h1 class="post__title" data-f="title">{parts ? <Fragment><span class="tpart">{parts[0]}</span>{' '}<span class="tpart">{parts[1]}</span></Fragment> : (post?.title ?? (eventNames ? '일정' : '글'))}</h1>
   </header>
 
   <p class="post__state" role="status" data-f="state" hidden={Boolean(post)}>{post ? '' : `${eventNames ? '일정' : '글'}을 불러오는 중입니다.`}</p>
@@ -205,13 +209,12 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
   </nav>
 
   {/* [링크 복사](운영 점검 Item 166) — 글을 불러오는 중 · 못 찾음에는 숨긴다(아래 .post[aria-busy] · data-state) */}
-  <div class="post__copy">
+  <div class="endrow">
     <CopyLink />
+    <p class="post__back">
+      <a href={backHref}>목록으로</a>
+    </p>
   </div>
-
-  <p class="post__back">
-    <a href={backHref}>목록으로</a>
-  </p>
 </article>
 <PostModal />
 
@@ -228,6 +231,7 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     type Post,
     type PostSummary,
   } from '../../lib/posts';
+  import { titleParts } from '../../lib/no-break';
   import { readBuilt } from './client';
   import { recheckEvent } from './event-recheck';
   import { imageSet, postDefaultImage } from '../../lib/images';
@@ -339,7 +343,9 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     const date = f('date');
     date.textContent = formatPostDate(post.published_at);
     if (post.published_at) date.setAttribute('datetime', post.published_at);
-    f('title').textContent = post.title;
+    const parts = titleParts(post.title)?.map((t) => Object.assign(document.createElement('span'), { className: 'tpart', textContent: t }));
+    if (parts) f('title').replaceChildren(parts[0], ' ', parts[1]);
+    else f('title').textContent = post.title;
     document.title = postDocTitle(post.title, centerName);
     // 본문 · 요약이 모두 비면 빌드 때 넣은 쪽 설명("센터 이름 + 공지사항", 통합은 "공지사항") 뒤에 제목을 붙인다(정적 글과 같음, docs/07)
     const description = postDescription({ ...post, summary: templateSummary(post, centerName) });
@@ -467,8 +473,7 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
   .post-body,
   .post__files,
   .post__cta,
-  .post__nav,
-  .post__back {
+  .post__nav {
     max-width: var(--measure);
     margin-right: auto;
     margin-left: auto;
@@ -506,19 +511,31 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     text-decoration: none;
   }
 
-  /* 센터 첫 화면으로 가는 알약: 화살표, 누르는 자리는 위아래로 넓혀 44px 이상 */
+  /* 센터 첫 화면으로 가는 알약: 화살표, 누르는 상자는 44px 이고 보이는 알약(::before)은 글자 줄 높이 그대로 */
   .post__owner[href] {
     position: relative;
+    z-index: 0;
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    margin-block: -9px; /* 누르는 자리만 넓히고 줄 높이는 그대로 */
+    margin-block: calc((1lh - var(--tap)) / 2);
+    background: none;
   }
 
   .post__owner[href]::after {
-    content: ' →';
+    content: '→';
+    margin-left: 0.25em;
   }
 
   .post__owner[href]::before {
     content: '';
     position: absolute;
-    inset: -12px 0;
+    inset: 9px 0;
+    inset: calc((var(--tap) - 1lh) / 2) 0;
+    z-index: -1;
+    border-radius: var(--radius-pill);
+    background: var(--c-navy-cell);
   }
 
   .post__category {
@@ -554,6 +571,11 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     .post__title {
       font-size: 38px;
     }
+
+    /* 두 줄이 되면 쉼표 뒤에서 꺾는다(lib/no-break.ts titleParts) */
+    .post__title :global(.tpart) {
+      display: inline-block;
+    }
   }
 
   .post__state {
@@ -576,13 +598,14 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
 
   /*
    * 설명회 · 간담회 · 행사 안내 글, 넓은 화면: 폭 960px 그림이 첫 화면을 다 차지해 일시 · [참석 예약]이 아래로 밀리던 것(상황 따라가기 2026-12-24).
-   * 그림을 일정 상자 오른쪽에 작게 두고, 상자 아래 글은 본래 읽기 폭으로 이어진다. 1024px 미만은 그대로
+   * 그림을 일정 상자 오른쪽에 작게 두고, 상자 아래 글은 본래 읽기 폭으로 이어진다. 1024px 미만은 그대로.
+   * 상자 440 + 24 + 그림 256 = 본문 폭 720 — 전에는 그림이 본문보다 120px 오른쪽으로 나갔다(사이트 채점 2026-12-27)
    */
   @media (min-width: 1024px) {
     .post:has(:global(.post-ev)) > .post__cover {
       float: right;
-      width: 360px;
-      margin: 32px 0 24px 32px;
+      width: 256px;
+      margin: 32px calc((100% - var(--measure)) / 2) 24px 24px;
     }
 
     .post:has(:global(.post-ev)) :global(.post-ev) {
@@ -1139,7 +1162,8 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     }
 
     /* 반 정보 표(틀 요소, post-template.ts): 과목 · 요일 · 시간 · 개강일은 짧은 값이라 한 줄로, 남는 폭은 반 이름 · 설명 칸이 쓴다(시안 class-open) */
-    .post-body :global(.post-table--classes td) {
+    .post-body :global(.post-table--classes td),
+    .post-body :global(.post-table--classes thead th) {
       white-space: nowrap;
     }
 
@@ -1174,11 +1198,6 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     max-width: none;
     margin-right: 0;
     margin-left: 0;
-  }
-
-  /* [링크 복사]도 목록으로 단추와 같은 왼쪽 줄에(제 폭 720px 가운데 맞춤이 960px 글에서 안으로 밀렸다) */
-  .post:has(:global(.post-nl)) :global(.copylink) {
-    max-width: none;
   }
 
   .post:has(:global(.post-nl)) > .post__head {
@@ -1360,7 +1379,7 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
   }
 
   .post-body :global(.post-nl-cal .post-nl-cal__wkcol) {
-    width: 30px;
+    width: 36px;
   }
 
   /* 주차를 정하지 않은 달은 빈 주차 칸을 두지 않는다 */
@@ -1379,8 +1398,8 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
   .post-body :global(.post-nl-wk) {
     display: inline-grid;
     place-items: center;
-    width: 28px;
-    min-height: 36px;
+    width: 34px;
+    min-height: 44px; /* 알약 둥근 끝에 "주차" 가 닿지 않게 */
     border: 1px solid var(--c-navy-cell);
     border-radius: var(--radius-pill);
     font-family: 'WEIZ Post Title', var(--f-display);
@@ -2180,13 +2199,8 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     overflow-wrap: anywhere;
   }
 
-  .post__back {
-    margin-top: 32px;
-  }
-
-  .post[aria-busy='true'] .post__back,
-  .post[aria-busy='true'] .post__copy,
-  .post[data-state='message'] .post__copy {
+  .post[aria-busy='true'] > .endrow,
+  .post[data-state='message'] > .endrow > :global(.copylink) {
     display: none;
   }
 

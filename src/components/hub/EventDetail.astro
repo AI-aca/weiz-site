@@ -13,6 +13,7 @@
  * (lib/post-event.ts eventBoxNode · posts/event-box.css — 화면 통일 점검 2026-12-19 가2: 상세 쪽은 흰 표, 글 안은 남색 상자로 달랐다).
  */
 import '../posts/event-box.css';
+import '../posts/end-row.css';
 import CopyLink from '../posts/CopyLink.astro';
 import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
@@ -59,13 +60,11 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
 >
   <div data-found hidden={!event}>
     {/* 어느 센터 일정인지 — 글 화면의 알약(posts/PostArticle.astro .post__owner)과 같은 꼴 */}
-    <p class="detail__meta"><Owner class="detail__owner" data-f="owner" data-owner href={ownerHref} aria-label={ownerHref && `${owner} 첫 화면`}>{owner}</Owner></p>
+    <p class="detail__meta"><Owner class:list={['detail__owner', center && 'detail__owner--here']} data-f="owner" data-owner href={ownerHref} aria-label={ownerHref && `${owner} 첫 화면`}>{owner}</Owner></p>
     <Heading id="event-title" class="detail__title" data-f="title">{event?.title ?? '설명회'}</Heading>
     {/* 일정 상자: 빌드 때 그리고(정적), 브라우저가 지금 시각으로 다시 그린다(redrawEventBox) — 조회 모드는 브라우저가 처음 그린다 */}
     <div class="detail__box ev-box-host" data-ev-host data-ev-list set:html={boxHtml} />
     <p class="detail__body" data-f="body" hidden={!event?.body}>{event?.body ?? ''}</p>
-    {/* [링크 복사](운영 점검 Item 166) — 찾은 일정에만(못 찾음 · 불러오는 중에는 이 묶음째 숨음) */}
-    <CopyLink id="event-copy" />
   </div>
 
   {/* 없는 일정 · 불러오기 실패: 첫 문장이 큰 제목, 까닭은 상자(글 화면과 같은 꼴). 큰 제목은 위 하나뿐 — 스크립트가 이리로 옮긴다 */}
@@ -76,9 +75,13 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
   <p class="detail__loading" role="status" data-loading hidden>설명회 정보를 불러오는 중입니다.</p>
 
   {/* 글 화면 아래 [목록으로](posts/PostArticle.astro .post__back)와 같은 모양 · 글자(방문자 화면 점검 2026-12-17 N3) */}
-  <p class="detail__back">
-    <a href={center ? `/${center}/notices/` : '/events/'}>목록으로</a>
-  </p>
+  <div class="endrow">
+    {/* [링크 복사](운영 점검 Item 166) — 찾은 일정에만(못 찾음 · 불러오는 중에는 아래 스타일이 숨긴다) */}
+    <CopyLink id="event-copy" />
+    <p class="detail__back">
+      <a href={center ? `/${center}/notices/` : '/events/'}>목록으로</a>
+    </p>
+  </div>
 </article>
 {/* 조회 모드: 첫 그리기 전에(동기) 자리를 잡고 목록을 치운다 — 늦게 보이면 회사 정보가 밀렸다(밀림 0.16 ~ 0.77, 구글 점수 점검 2026-12-26) */}
 {!event && (
@@ -216,12 +219,13 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
     min-height: 100svh;
   }
 
-  .detail:not(:has(> :is([data-found], [data-missing]):not([hidden]))) .detail__back {
+  .detail:not(:has(> :is([data-found], [data-missing]):not([hidden]))) > .endrow,
+  .detail:has(> [data-found][hidden]) > .endrow > :global(.copylink) {
     display: none;
   }
 
-  /* 읽기 폭 가운데 놓기(CopyLink)는 이 화면에서 쓰지 않는다 — 제목 · 상자 · [목록으로]와 왼쪽 끝을 맞춘다 */
-  .detail :global(.copylink) {
+  /* 읽기 폭 가운데 놓기(end-row.css)는 이 화면에서 쓰지 않는다 — 제목 · 상자와 왼쪽 끝을 맞춘다 */
+  .detail > .endrow {
     margin-inline: 0;
   }
 
@@ -244,19 +248,39 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
     text-decoration: none;
   }
 
+  /* 센터 화면은 그 센터 글 화면의 알약(PostArticle .post__category)과 같은 옅은 바탕 — 이 화면만 남색이었다(사이트 채점 2026-12-27) */
+  .detail__owner--here {
+    padding: 0 10px;
+    background: var(--c-bg-tint);
+    font-size: 14px;
+    color: var(--c-ink);
+  }
+
   /* 센터 첫 화면으로 가는 알약(PostArticle .post__owner 와 같음) */
   .detail__owner[href] {
     position: relative;
+    z-index: 0;
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    margin-block: -9px; /* 누르는 자리만 넓히고 줄 높이는 그대로 */
+    margin-block: calc((1lh - var(--tap)) / 2);
+    background: none;
   }
 
   .detail__owner[href]::after {
-    content: ' →';
+    content: '→';
+    margin-left: 0.25em;
   }
 
   .detail__owner[href]::before {
     content: '';
     position: absolute;
-    inset: -12px 0;
+    inset: 9px 0;
+    inset: calc((var(--tap) - 1lh) / 2) 0;
+    z-index: -1;
+    border-radius: var(--radius-pill);
+    background: var(--c-navy-cell);
   }
 
   .detail__title {
@@ -319,10 +343,6 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
   }
 
   /* 글 화면 [목록으로]와 같은 흰 알약(PostArticle.astro .post__back a). 굵은 글자라 이 페이지 글꼴(WEIZ Post Text 400)이 아닌 본문 글꼴 */
-  .detail__back {
-    margin-top: 32px;
-  }
-
   .detail__back a {
     display: inline-flex;
     align-items: center;

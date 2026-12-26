@@ -216,6 +216,27 @@ export interface InquiryInput extends PersonInput {
   interest_other: string;
 }
 
+/** 양식에 적은 값 — 예약 화면(booking-client) · 글 속 예약 창(posts/reserve)이 같이 쓴다. 이름이 같은 칸이 여럿이면 첫 칸의 값. kind 를 주면 그 종류로 */
+export function readInquiry(form: HTMLFormElement, kind?: string): InquiryInput {
+  const v = (name: string): string => form.querySelector<HTMLInputElement>(`:is(input, select, textarea)[name="${name}"]`)?.value ?? '';
+  return {
+    kind: kind ?? v('kind'),
+    event_id: v('event_id'),
+    center_id: v('center_id'),
+    subject: v('subject'),
+    method: v('method'),
+    preferred_date: v('preferred_date'),
+    preferred_time: v('preferred_time'),
+    student_name: v('student_name'),
+    school: v('school'),
+    grade: v('grade'),
+    parent_phone: v('parent_phone'),
+    interests: [...form.querySelectorAll<HTMLInputElement>('input[name="interest"]:checked')].map((c) => c.value),
+    interest_other: v('interest_other'),
+    privacy_agreed: Boolean(form.querySelector('input[name="privacy_agreed"]:checked')),
+  };
+}
+
 function checkPerson(input: PersonInput, errors: FieldErrors): void {
   const name = clean(input.student_name);
   if (name === '') errors.student_name = '학생 이름을 입력해 주세요.';

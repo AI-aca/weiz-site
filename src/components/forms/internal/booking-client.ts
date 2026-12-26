@@ -16,15 +16,15 @@ import {
   isKind,
   kstToday,
   loadToSend,
+  readInquiry,
   reserveTitle,
   telHref,
   validateInquiry,
-  type InquiryInput,
   type UpcomingEvent,
 } from '../../../lib/booking';
 import { PICKS_KEY, RECENT_SUBMIT_KEY } from '../../../lib/booking-trip-key';
 import { euroRo } from '../../../lib/josa';
-import { checked, clearOnEdit, control, setNotice, setSending, showErrors, storage, value } from './form-client';
+import { clearOnEdit, control, setNotice, setSending, showErrors, storage } from './form-client';
 
 interface CenterInfo {
   id: string;
@@ -67,11 +67,6 @@ function readCenters(root: HTMLElement): CenterInfo[] {
   } catch {
     return [];
   }
-}
-
-/** 관심 분야에서 고른 값(기타 포함) */
-function interestPicks(form: HTMLFormElement): string[] {
-  return [...form.querySelectorAll<HTMLInputElement>('input[name="interest"]:checked')].map((c) => c.value);
 }
 
 /** 기타를 고르면 한 줄 글 칸을 보이고, 풀면 숨긴다(숨은 글은 formatInterest 가 보내지 않음). */
@@ -421,24 +416,7 @@ function init(root: HTMLElement): void {
     const unsent = form.querySelector<HTMLElement>('[data-submit-unsent]');
     if (unsent) unsent.hidden = true;
 
-    const read = (): InquiryInput => ({
-      kind: value(form, 'kind'),
-      event_id: value(form, 'event_id'),
-      center_id: value(form, 'center_id'),
-      subject: value(form, 'subject'),
-      method: value(form, 'method'),
-      preferred_date: value(form, 'preferred_date'),
-      preferred_time: value(form, 'preferred_time'),
-      student_name: value(form, 'student_name'),
-      school: value(form, 'school'),
-      grade: value(form, 'grade'),
-      parent_phone: value(form, 'parent_phone'),
-      interests: interestPicks(form),
-      interest_other: value(form, 'interest_other'),
-      privacy_agreed: checked(form, 'privacy_agreed'),
-    });
-
-    let input = read();
+    let input = readInquiry(form);
     // 오늘은 한국 시간으로(기기 시간대가 달라도 자정 무렵 한국 오늘을 지난 날로 보지 않음)
     let base = validateInquiry(input, kstToday(), centerIds);
     // 날짜를 비운 채 빈 칸 오류만 있으면 날짜 · 시간 검사 조각을 기다리지 않고 바로 알린다(받아 둔 뒤면 같이).
@@ -454,7 +432,7 @@ function init(root: HTMLElement): void {
       sending = false;
       if (!m) return;
       // 기다리는 사이 고친 값으로 보낸다
-      input = read();
+      input = readInquiry(form);
       base = validateInquiry(input, kstToday(), centerIds);
     }
     const center = currentCenter();

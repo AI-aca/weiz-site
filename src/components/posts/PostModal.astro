@@ -72,7 +72,8 @@
 
   // 카드가 화면에 가까워지면 창 조각만 미리 받는다(글은 누를 때). 첫 화면 그리기 · 등장 움직임이 끝난 뒤라 그것과 회선을 다투지 않는다.
   // 화면을 굴리거나 마우스를 움직이기 전에는 받지 않는다 — 카드가 첫 화면에 있는 목록에서 처음 받는 양이 상한을 넘지 않게(ui-audit/speed.e2e.mjs)
-  const lists = document.querySelectorAll('[data-post-modal]');
+  // 글 · 일정 화면(공유 주소로 바로 연 것)도 같다 — 첫 [참석 예약]을 누른 뒤에야 조각을 받아 응답이 0.5초씩 늦는 회선에서 창까지 0.9초 걸렸다(미리 받으면 0.08초, 사이트 채점 2026-12-27)
+  const lists = document.querySelectorAll('[data-post-modal], article[data-reserve-modal]');
   // 브라우저는 화면이 그대로여도 이 이벤트를 스스로 보낼 때가 있다(배치가 바뀐 뒤의 pointermove 는 움직임이 0) — 정말 움직였을 때만
   const ready = (e: Event) => {
     const moved = e instanceof PointerEvent ? e.movementX || e.movementY : scrollY > 0;

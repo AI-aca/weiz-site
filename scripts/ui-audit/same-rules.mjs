@@ -149,9 +149,8 @@ export const twins = (eventId) => [
     keys: ['x'],
     at: [
       ['/songdo/notices/231/', '.post__title'],
-      ['/songdo/notices/231/', '.copylink'],
-      ['/songdo/notices/231/', '.post__back'],
-      ...['.detail__title', '.post-ev', '.copylink', '.detail__back'].map((s) => [`/events/${eventId}/`, s]),
+      ['/songdo/notices/231/', '.endrow'],
+      ...['.detail__title', '.post-ev', '.endrow'].map((s) => [`/events/${eventId}/`, s]),
     ],
   },
   { label: '종류 · 분류 알약 굵기', keys: ['fw'], at: [['/songdo/notices/', '.pcard__category'], ['/songdo/notices/231/', '.post__category'], ['/songdo/notices/231/', '.post-ev__kind'], [`/events/${eventId}/`, '.post-ev__kind']] },
@@ -308,10 +307,12 @@ export function checkSame(v) {
           for (const hs of perLine ? (g.lineHeights ?? []) : [(g.lineHeights ?? []).flat()]) {
             if (hs.length < 2) continue;
             checks += 1;
+            // 휴대폰 글 목록은 한 줄에 한 장 — 요약이 없는 카드는 그 자리를 비워 두지 않아 짧다(사이트 채점 2026-12-27, PostCard)
+            if (width < 768 && g.name === 'ul.plist__list') continue;
             if (Math.max(...hs) - Math.min(...hs) > 2) fails.push(`카드 줄 높이: ${at2} 같은 ${perLine ? '줄' : '목록'} 안 카드 높이가 다름 ${JSON.stringify(g.lineHeights)}(${perLine ? '같은 줄은 격자가 늘임 — hub/events-card.css' : '요약 · 제목 자리를 늘 잡음 — PostCard'})`);
           }
         }
-        for (const g of (s.cards ?? []).filter((x) => x.name === 'ul.plist__list' && x.cardHeights)) {
+        for (const g of width < 768 ? [] : (s.cards ?? []).filter((x) => x.name === 'ul.plist__list' && x.cardHeights)) {
           const hs = g.cardHeights.filter((_, i) => (g.titleLines?.[i] ?? 0) <= 2);
           if (hs.length >= 2) {
             checks += 1;

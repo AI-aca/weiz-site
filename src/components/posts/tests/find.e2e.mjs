@@ -449,7 +449,7 @@ test('0건으로 만든 목록: 회사 정보의 HTML 이 중간에서 끊겨 �
 
 test('0건으로 만든 목록: 글꼴이 늦게 와도 회사 정보가 밀리지 않고, 센터 이름은 로고와 한 줄이다 — 넓은 대체 글꼴 · 보통 대체 글꼴(PR 416 검사, 밀림 0.10 ~ 0.19)', async () => {
   for (const wide of [true, false])
-    for (const [pathname, width] of [['/baegot/stories/', 360], ['/baegot/stories/', 375], ['/baegot/stories/', 1280], ...(wide ? [] : [['/events/', 360]])]) {
+    for (const [pathname, width] of [['/baegot/stories/', 360], ['/baegot/stories/', 375], ['/baegot/stories/', 1280], ...[320, 325, 330, 350, 355, 390, 412, 768].map((w) => ['/baegot/stories/', w]), ...(wide ? [] : [['/events/', 360]])]) {
       const { page, context } = await open('about:blank', width);
       await watchFooter(context);
       await context.route('**/rest/v1/**', (route) => route.abort());
@@ -473,12 +473,180 @@ test('0건으로 만든 목록: 글꼴이 늦게 와도 회사 정보가 밀리�
       const now = await footerNow(page);
       const at = `${pathname} ${width}${wide ? ' 넓은 대체 글꼴' : ''}`;
       assert.ok(now.moved < 0.02, `${at}: 밀림 ${now.moved.toFixed(3)} (${now.what}) 회사 정보 ${now.path.join(' → ')}`);
-      if (pathname !== '/events/') {
+      if (pathname !== '/events/' && width >= 360) {
         const row = await page.evaluate(() => ['img', '.site-footer__center-name'].map((s) => document.querySelector(`.site-footer__logo ${s}`).getBoundingClientRect()).map((r) => [r.top, r.bottom]));
         assert.ok(row[1][0] < row[0][1] && row[0][0] < row[1][1], `${at}: 센터 이름이 로고와 다른 줄 ${JSON.stringify(row)}`);
       }
       await context.close();
     }
+});
+
+test('0건으로 만든 목록: 공용 글꼴이 하나도 오지 않아도 회사 정보는 사이트 글꼴이다(사이트 채점 2026-12-27 — 기기 글꼴로 보였다)', async () => {
+  for (const width of [360, 1280]) {
+    const { page, context } = await open('about:blank', width);
+    await context.route('**/*.woff2', (route) => route.abort());
+    await page.goto(`${BASE}/baegot/stories/`);
+    await page.evaluate(() => document.fonts.ready);
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    const { root } = await cdp.send('DOM.getDocument');
+    for (const sel of ['.site-footer__logo', '.site-footer__center-name', '.site-footer__dl dt', '.site-footer__dl dd', '.site-footer__privacy', '.site-footer__admin']) {
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: sel });
+      const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+      assert.ok(fonts.length > 0 && fonts.every((f) => f.isCustomFont), `${width} ${sel}: 기기 글꼴 ${JSON.stringify(fonts.map((f) => [f.familyName, f.glyphCount]))}`);
+    }
+    await context.close();
+  }
+});
+
+/** 글자가 실제로 꺾인 줄들 */
+const linesOf = (page, sel) =>
+  page.evaluate((s) => {
+    const out = [];
+    for (const el of document.querySelectorAll(s)) {
+      if (!el.getClientRects().length) continue;
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const lines = [];
+      let y = null;
+      for (let n = w.nextNode(); n; n = w.nextNode())
+        for (let i = 0; i < n.length; i += 1) {
+          const r = document.createRange();
+          r.setStart(n, i);
+          r.setEnd(n, i + 1);
+          const q = r.getBoundingClientRect();
+          if (q.width && (y === null || q.top > y + 6)) {
+            lines.push('');
+            y = q.top;
+          }
+          if (lines.length) lines[lines.length - 1] += n.data[i];
+        }
+      out.push(lines.map((l) => l.replace(/\s+/g, ' ').trim()));
+    }
+    return out;
+  }, sel);
+
+test('사이트 채점 2026-12-27 줄바꿈: 과정 이름 · "와이즈만 ○○센터입니다" · 예약 제목 · 처리방침 "·" · 개강반 표 머리 · 쉼표 있는 글 제목이 어색하게 꺾이지 않는다', async () => {
+  const at = async (pathname, width, sel) => {
+    const { page, context } = await open(pathname, width);
+    await page.evaluate(() => document.fonts.ready);
+    const got = await linesOf(page, sel);
+    assert.ok(got.length > 0, `시험 전제: ${pathname} ${sel}`);
+    await context.close();
+    return got;
+  };
+  for (const width of [360, 375]) {
+    const all = (await at('/', width, '.fold__peek')).flat();
+    for (const l of all) assert.ok(!/^(UP|CORE|·)/.test(l) && !/(올림피아드|CNI)$/.test(l), `/ ${width}: 과정 이름이 갈라짐 "${l}"`);
+  }
+  for (const [pathname, width] of [['/songdo/', 1280], ['/gimpo/', 360]])
+    for (const l of (await at(pathname, width, '.hero__desc')).flat()) assert.doesNotMatch(l, /와이즈만$/, `${pathname} ${width}`);
+  for (const width of [320, 360, 1024, 1199, 1280])
+    for (const lines of await at('/songdo/', width, '#reserve-title [data-title-kind="notevent"]')) assert.deepEqual(lines, ['진단 테스트 · 상담 예약'], `예약 제목 ${width}`);
+  for (const width of [360, 768])
+    for (const l of (await at('/privacy/', width, 'main dd, main p, main li')).flat()) assert.ok(!/^·/.test(l) && !/(수집|날짜)·$/.test(l), `처리방침 ${width}: "${l}"`);
+  // 표 칸이 좁은 자료(과목 칸 글이 짧고 반 이름이 김)
+  const t = await open('/songdo/notices/211/', 1280);
+  const wrap = await t.page.evaluate(() => {
+    const table = document.querySelector('.post-table--classes');
+    table.style.tableLayout = 'auto';
+    for (const r of table.tBodies[0].rows) {
+      r.cells[0].textContent = '[가짜] '.repeat(30);
+      r.cells[1].textContent = '수';
+    }
+    const th = [...table.tHead.rows[0].cells].find((c) => c.textContent === '과목 · 대상');
+    const range = document.createRange();
+    range.selectNodeContents(th);
+    return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+  });
+  assert.equal(wrap, 1, '개강반 표 머리 "과목 · 대상" 이 두 줄');
+  await t.context.close();
+  // 쉼표가 있는 글 제목(임시 화면이 같은 규칙으로 그린다): PC 는 쉼표 뒤에서, 휴대폰은 전과 같다
+  const extra = [{ ...DATA.posts.find((p) => p.id === 201), id: 9100, title: '[가짜] 집에서 나누는 수학 대화, 중등 학부모 간담회' }];
+  const v = await open('/songdo/notices/view/?no=9100', 1280, { extra });
+  await v.page.waitForFunction(() => document.querySelector('.post__title').textContent.includes('간담회'));
+  assert.deepEqual(await linesOf(v.page, '.post__title'), [['[가짜] 집에서 나누는 수학 대화,', '중등 학부모 간담회']]);
+  await v.context.close();
+});
+
+test('사이트 채점 2026-12-27 모양: 요약 없는 카드 빈 자리 · 누르는 자리 · 글자가 테두리에 닿지 않음 · 단추 한 줄 · 그림이 본문 폭 안', async () => {
+  const cards = await open('/songdo/notices/', 360);
+  await cards.page.addStyleTag({ content: '[data-list] > li { content-visibility: visible !important }' }); // 화면 밖 카드도 진짜 높이로 잰다
+  const gaps = await cards.page.evaluate(() =>
+    [...document.querySelectorAll('[data-list] > li')].filter((li) => !li.querySelector('.pcard__summary')).map((li) => {
+      const range = document.createRange();
+      range.selectNodeContents([...li.querySelectorAll('.pcard__title')].at(-1));
+      const end = li.querySelector('.pcard__ev:not([hidden])') ?? li;
+      const box = end.getBoundingClientRect();
+      return Math.round((end === li ? box.bottom : box.top) - range.getBoundingClientRect().bottom);
+    }),
+  );
+  assert.ok(gaps.length > 2, '시험 전제: 요약 없는 카드');
+  for (const g of gaps) assert.ok(g <= 30, `360 요약 없는 카드의 제목 아래 ${gaps.join(' · ')}px`);
+  await cards.context.close();
+  const wide = await open('/songdo/notices/', 1280);
+  const rows = await wide.page.evaluate(() => [...document.querySelectorAll('[data-list] > li')].slice(0, 3).map((li) => Math.round(li.getBoundingClientRect().height)));
+  assert.ok(Math.max(...rows) - Math.min(...rows) <= 1, `1280 같은 줄 카드 높이 ${rows.join(' · ')}`);
+  await wide.context.close();
+
+  for (const width of [360, 1280]) {
+    const ev = await open(`/events/${EV_BARE}/`, width);
+    const tap = await ev.page.locator('.detail__owner').evaluate((e) => [e.getBoundingClientRect().height, e.closest('p').getBoundingClientRect().height]);
+    assert.ok(tap[0] >= 44, `${width} 일정 상세 센터 알약 누르는 높이 ${tap[0]}px`);
+    assert.ok(tap[1] <= 28, `${width} 알약 줄 높이 ${tap[1]}px(전과 같게)`);
+    await ev.context.close();
+    const here = await open(`/songdo/notices/event/${EV_BARE}/`, width);
+    const paint = (page, sel) => page.locator(sel).first().evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]);
+    const pill = await paint(here.page, '.detail__owner');
+    const line = await here.page.evaluate(() => ['.copylink__btn', '.detail__back a'].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top)));
+    assert.equal(line[0], line[1], `${width} 일정 상세 단추 두 줄 ${line}`);
+    await here.context.close();
+    const post = await open('/songdo/notices/231/', width);
+    assert.deepEqual(pill, await paint(post.page, '.post__category'), `${width} 센터 일정 화면의 알약이 센터 글 화면과 다름`);
+    const m = await post.page.evaluate(() => {
+      const r = (s) => document.querySelector(s).getBoundingClientRect();
+      return { copy: Math.round(r('.copylink__btn').top), back: Math.round(r('.post__back a').top), gap: Math.round(r('.post__back a').left - r('.copylink__btn').right), over: Math.round(r('.post__cover:not([hidden])').right - r('.post__nav').right) };
+    });
+    assert.equal(m.copy, m.back, `${width} [링크 복사]와 [목록으로]가 다른 줄`);
+    assert.equal(m.gap, 12, `${width} 단추 사이`);
+    assert.ok(m.over <= 0, `${width} 설명회 글 그림이 본문보다 ${m.over}px 넓음`);
+    await post.context.close();
+    // 동그라미 · 알약: 글자 네 귀퉁이가 둥근 테두리에서 2px 넘게 떨어진다
+    for (const [pathname, sel, inner] of [['/', '.care__en', null], ['/songdo/notices/221/', '.post-nl-wk', 'small']]) {
+      const c = await open(pathname, width);
+      const near = await c.page.evaluate(([s, i]) => {
+        document.querySelectorAll('#care details').forEach((d) => (d.open = true));
+        return [...document.querySelectorAll(s)].map((e) => {
+          const box = e.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(i ? e.querySelector(i) : e);
+          const t = range.getBoundingClientRect();
+          const r = Math.min(box.width, box.height) / 2;
+          // 글자 상자에서 글자가 실제로 차지하는 높이(줄 높이의 위아래 2px 뺌)의 아래 두 귀퉁이
+          const y = Math.max(0, t.bottom - 2 - (box.bottom - r));
+          return [e.textContent.trim(), Math.round((r - Math.hypot(t.width / 2, y)) * 10) / 10];
+        });
+      }, [sel, inner]);
+      assert.ok(near.length > 0, `시험 전제: ${pathname} ${sel}`);
+      for (const [name, gap] of near) assert.ok(gap >= 2, `${width} ${pathname} "${name}" 글자와 테두리 사이 ${gap}px`);
+      await c.context.close();
+    }
+  }
+});
+
+test('공유 주소로 바로 연 설명회 글: 화면을 굴리면 창 조각을 미리 받아 둔다 — 첫 [참석 예약]이 그때서야 받기 시작하지 않는다(사이트 채점 2026-12-27)', async () => {
+  const { page, context } = await open('about:blank', 360);
+  const got = [];
+  page.on('requestfinished', (r) => /\/modal\.[^/]+\.js$/.test(new URL(r.url()).pathname) && got.push(r.url()));
+  await page.goto(`${BASE}/songdo/notices/231/`);
+  await idle(page);
+  assert.equal(got.length, 0, '굴리기 전에는 받지 않는다(처음 받는 양)');
+  await page.mouse.wheel(0, 200);
+  for (let i = 0; i < 50 && got.length === 0; i += 1) await page.waitForTimeout(100);
+  assert.equal(got.length, 1, '굴린 뒤에도 창 조각을 받지 않음');
+  await page.locator('main a', { hasText: '참석 예약' }).first().tap();
+  await page.locator('dialog.pmodal[open]').waitFor();
+  await context.close();
 });
 
 test('빌드 뒤 올라온 일정의 임시 화면: 읽는 동안에도 · 읽은 뒤에도 회사 정보가 움직이지 않는다 — 찾음 · 없음 · 번호 빠짐 · 통합(구글 점수 점검 2026-12-26, 밀림 0.16 ~ 0.77)', async () => {

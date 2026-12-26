@@ -20,11 +20,6 @@ export function value(form: HTMLFormElement, name: string): string {
   return control(form, name)?.value ?? '';
 }
 
-export function checked(form: HTMLFormElement, name: string): boolean {
-  const el = control(form, name);
-  return el instanceof HTMLInputElement && el.checked;
-}
-
 function errorBox(form: HTMLFormElement, name: string): HTMLElement | null {
   return form.querySelector<HTMLElement>(`[data-error-for="${name}"]`);
 }

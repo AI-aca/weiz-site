@@ -15,6 +15,7 @@
 import Button from '../common/Button.astro';
 import Picture from '../common/Picture.astro';
 import HeroCarousel from '../common/HeroCarousel.astro';
+import HeroReserve from '../common/HeroReserve.astro';
 import HeroSlide from '../common/HeroSlide.astro';
 import type { Center } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
@@ -30,6 +31,7 @@ import { builtIds, builtList, builtPhotoOrder, builtPostEvent } from '../../lib/
 import { postDefaultImage } from '../../lib/images';
 import { centerEnglishName } from './lib/names';
 import { centerIntro } from './lib/intro';
+import { keepTogether } from '../../lib/no-break';
 import { SUBJECT_LABEL } from './lib/format';
 import { heroSizes } from './lib/hero';
 import { resultsHref } from './lib/results-view';
@@ -80,7 +82,7 @@ const count = others + notices.length;
         <h1 id="about-title" class="hero__title" data-motion="hero-title">{BRAND}<br />{center.name}</h1>
         <div class="hero__teach" data-motion="hero-desc">
           <p class="hero__subjects">초등 · 중등 <strong>{subjects}</strong></p>
-          <p class="hero__desc">{intro ?? '[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]'}</p>
+          <p class="hero__desc" set:html={keepTogether(intro ?? '[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]', '초등·중등', '수학·과학', /와이즈만 [가-힣]+센터입니다\.$/)} />
         </div>
         <div class="hero__actions" data-motion="hero-actions">
           <a class="hero__btn" href="#reserve">진단 테스트 예약</a>
@@ -102,17 +104,7 @@ const count = others + notices.length;
         </HeroSlide>
       )
     }
-    <HeroSlide
-      kind="reserve"
-      label={center.name}
-      title={['진단 테스트 ·', '상담 예약']}
-      desc="회원가입 없이 예약하실 수 있습니다. 센터에서 확인한 뒤 연락드려 일정을 확정합니다."
-      image="reserve"
-    >
-      <Fragment slot="actions">
-        <Button href="#reserve" size="lg">진단 테스트 예약</Button>
-      </Fragment>
-    </HeroSlide>
+    <HeroReserve label={center.name} />
     {
       event && (
         <HeroSlide

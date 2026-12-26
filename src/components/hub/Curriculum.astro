@@ -8,6 +8,7 @@
  * 휴대폰·태블릿(1024px 아래)은 학년 구간 카드를 접어 학년·제목·과정 이름만 보이고, 펼치면 과정표 줄별로 보인다(fold.ts). PC 는 펼친 채.
  */
 import roadmap from '../../data/roadmap.json';
+import { dotList } from '../../lib/no-break';
 import './fold.css';
 
 type SubjectId = 'math' | 'science';
@@ -74,7 +75,7 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
                   <span class="fold__head">
                     <span class="curri__grade">{stage.grade}</span>
                     <span class="curri__title">{stage.title}</span>
-                    <span class="fold__peek">{[...new Set(stage.lines.flatMap((l) => l.items))].join(' · ')}</span>
+                    <span class="fold__peek" set:html={dotList([...new Set(stage.lines.flatMap((l) => l.items))].join(' · '))} />
                   </span>
                   <span class="fold__icon" aria-hidden="true" />
                 </summary>

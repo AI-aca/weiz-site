@@ -22,10 +22,10 @@ import {
   kstToday,
   loadToSend,
   lockForm,
+  readInquiry,
   telHref,
   validateInquiry,
   type FieldErrors,
-  type InquiryInput,
   type SubmitResult,
 } from '../../lib/booking';
 import {
@@ -428,22 +428,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     if (submitError) submitError.hidden = true;
     const unsent = form.querySelector<HTMLElement>('[data-submit-unsent]');
     if (unsent) unsent.hidden = true;
-    const input: InquiryInput = {
-      kind,
-      event_id: value(form, 'event_id'),
-      center_id: value(form, 'center_id'),
-      subject: value(form, 'subject'),
-      method: value(form, 'method'),
-      preferred_date: value(form, 'preferred_date'),
-      preferred_time: value(form, 'preferred_time'),
-      student_name: value(form, 'student_name'),
-      school: value(form, 'school'),
-      grade: value(form, 'grade'),
-      parent_phone: value(form, 'parent_phone'),
-      interests: [...form.querySelectorAll<HTMLInputElement>('input[name="interest"]:checked')].map((c) => c.value),
-      interest_other: value(form, 'interest_other'),
-      privacy_agreed: Boolean(form.querySelector<HTMLInputElement>('[name="privacy_agreed"]')?.checked),
-    };
+    const input = readInquiry(form, kind);
     // 오늘은 한국 시간으로 · 날짜에 걸린 날(일요일 · 쉬는 날 · 고를 시간 없음)에는 "희망 시간을 선택해 주세요."를 내지 않는다
     const errors = bookingErrors(validateInquiry(input, kstToday(), centerIds), input, currentCenter());
     // 숨긴 칸(종류 · 설명회 · 센터)에 걸리면 고칠 수 없으므로 양식 위 안내로 알린다

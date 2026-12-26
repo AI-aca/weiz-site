@@ -14,6 +14,9 @@
 import PostCard from './PostCard.astro';
 import PostModal from './PostModal.astro';
 import OverFonts from './OverFonts.astro';
+import FooterFonts from './FooterFonts.astro';
+import Footer from '../common/Footer.astro';
+import { getCenters } from '../../lib/centers';
 import { NOTICE_KINDS, listPath, noticeKind, postHref } from '../../lib/posts';
 import { builtBareEvents, builtCards, builtPhotoOrderFor } from '../../lib/posts-build';
 import './card-event.css';
@@ -51,7 +54,12 @@ const present = new Set(initial.map((c) => noticeKind(c.post, c.event?.kind ?? n
 const kinds = scope.type === 'notice' ? NOTICE_KINDS.filter((k) => present.has(k.key)) : [];
 const kindChips = kinds.length > 1 ? kinds : [];
 const findId = `plist-find-${scope.type}`;
+// 0건이면 회사 정보가 첫 화면에 보인다 — 그 글자만의 글꼴을 넣는다(FooterFonts.astro)
+const centers = initial.length === 0 ? await getCenters() : [];
+const center = centers.find((c) => c.id === scope.centerId);
 ---
+
+{initial.length === 0 && <FooterFonts>{center ? <Footer variant="center" center={center} /> : <Footer variant="hub" centers={centers} />}</FooterFonts>}
 
 <div
   class="container plist"
@@ -551,6 +559,15 @@ const findId = `plist-find-${scope.type}`;
   .plist__list > :global(li:nth-child(n + 4)) {
     content-visibility: auto;
     contain-intrinsic-size: auto calc(177px + (100vw - 40px) * 2 / 3);
+  }
+
+  /* 휴대폰의 요약 없는 카드는 글 칸이 짧다(PostCard — 제목 한 줄 100px, 신청 상태 칸이 있으면 152px) */
+  .plist__list > :global(li:nth-child(n + 4):where(:not(:has(.pcard__summary)))) {
+    contain-intrinsic-size: auto calc(100px + (100vw - 40px) * 2 / 3);
+  }
+
+  .plist__list > :global(li:nth-child(n + 4):where(.pcard--ev:not(:has(.pcard__summary)))) {
+    contain-intrinsic-size: auto calc(152px + (100vw - 40px) * 2 / 3);
   }
 
   /*

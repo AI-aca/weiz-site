@@ -46,6 +46,11 @@
   container-type: inline-size;
 }
 
+/* 요약이 없는 카드의 상태 칸 자리(틈 8 + 14px × 3.2). 휴대폰은 PostCard 가 요약 자리를 비워 두지 않아 여기서 잡는다 */
+.pcard.pcard--ev .pcard__title:last-child {
+  margin-bottom: 52.8px;
+}
+
 @container (max-width: 291px) {
   .pcard.pcard--ev .pcard__summary {
     min-height: calc(3.2em + 17px);

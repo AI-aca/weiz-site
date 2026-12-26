@@ -20,6 +20,8 @@ import { BRAND } from '../../lib/site';
 import '../../components/hub/events-card.css';
 // 0건일 때의 높이(글 목록과 같음)
 import '../../components/posts/empty-list.css';
+import FooterFonts from '../../components/posts/FooterFonts.astro';
+import Footer from '../../components/common/Footer.astro';
 
 const centers = await getCenters();
 const builtEvents = await getBuiltEvents();
@@ -39,6 +41,7 @@ const initial = await getListedEvents(Date.now());
       if (id && ids.includes(id)) location.replace(`/${id}/notices/?kind=events`);
     })();
   </script>
+  {initial.length === 0 && <FooterFonts><Footer variant="hub" centers={centers} /></FooterFonts>}
   <PageHead title={EVENTS_LIST_TITLE} kicker={hubScopeLabel(centers.length)} />
   <EventList variant="page" centers={centers} builtIds={builtIds} initial={initial} />
   <EventDetail centers={centers} />

@@ -1,0 +1,45 @@
+/*
+ * 글 · 일정 화면 끝의 [링크 복사] [목록으로] 한 줄(PostArticle · EventDetail) — 두 줄로 84px 떨어져 있던 것.
+ * 두 단추가 폭을 반씩(많아야 160px) 나눠 휴대폰에서도 한 줄이고, 복사 알림 · 주소 칸은 그 아래 줄에 폭 전체로 놓인다.
+ */
+.endrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  max-width: var(--measure);
+  margin: 32px auto 0;
+}
+
+/* 바로 보기 창이 두 단추를 다 뗀 때 빈 여백을 남기지 않게 */
+.endrow:not(:has(*)) {
+  display: none;
+}
+
+.endrow .copylink {
+  display: contents;
+}
+
+.endrow > p,
+.endrow .copylink .copylink__btn {
+  flex: 0 1 calc(50% - 6px);
+  min-width: min-content;
+  max-width: 160px;
+}
+
+.endrow .copylink .copylink__btn {
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.endrow > p a {
+  width: 100%;
+  min-width: 0;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.endrow .copylink__note,
+.endrow .copylink__fallback {
+  flex: 0 0 100%;
+  order: 1;
+}

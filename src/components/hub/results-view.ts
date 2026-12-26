@@ -144,7 +144,8 @@ function category(c: CategoryGroup): string {
     const take = Math.min(entries.length, left + (left % 2));
     left = 0;
     const head = `<ul class="res-list"${aria}>${entries.slice(0, take).map(row).join('')}</ul>`;
-    return take < entries.length ? head + more('ul', entries.slice(take).map(row).join(''), aria) : head;
+    // 펼치면 두 목록이 한 표처럼 이어지게 묶는다(ResultsPage.astro .res-split) — 앞 목록의 마지막 한 명만 줄에 따로 남았다
+    return take < entries.length ? `<div class="res-split">${head}${more('ul', entries.slice(take).map(row).join(''), aria)}</div>` : head;
   };
   const year = (s: SchoolGroup, y: YearGroup): string => {
     const cutting = left > 0;
