@@ -782,7 +782,8 @@ export function keepPicks(): void {
 
 /**
  * 다시 불린 같은 쪽에 고른 값을 되살린다. 새로 들어온 쪽이면 지우기만 한다. 고른 일정은 목록을 읽은 뒤 골라야 하므로 돌려준다.
- * 동의는 되살리지 않는다. 되살릴 것이 없으면 null
+ * 동의는 되살리지 않는다. 되살릴 것이 없으면 null.
+ * 뒤로 가기처럼 브라우저가 이름 · 연락처 · 동의까지 스스로 되살렸으면(쪽이 다 열린 뒤 그 칸이 차 있음) 손대지 않는다 — 되살아난 동의를 풀지 않게.
  */
 export function restorePicks(form: HTMLFormElement): { event: string } | null {
   let p: Picks | null = null;
@@ -795,6 +796,8 @@ export function restorePicks(form: HTMLFormElement): { event: string } | null {
   const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
   const again = nav?.type !== 'navigate' || (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true;
   if (!p?.v || p.path !== here() || !again || form.contains(document.activeElement)) return null;
+  const agree = form.querySelector<HTMLInputElement>('[name="privacy_agreed"]');
+  if (agree?.checked || ['student_name', 'school', 'parent_phone'].some((n) => form.querySelector<HTMLInputElement>(`[name="${n}"]`)?.value)) return null;
   for (const name of PICKS) {
     const c = form.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`);
     const to = p.v[name];
@@ -803,8 +806,6 @@ export function restorePicks(form: HTMLFormElement): { event: string } | null {
     c.value = to;
   }
   for (const c of form.querySelectorAll<HTMLInputElement>('[name="interest"]')) c.checked = p.interests.includes(c.value);
-  const agree = form.querySelector<HTMLInputElement>('[name="privacy_agreed"]');
-  if (agree) agree.checked = false;
   const notice = form.querySelector<HTMLElement>('[data-form-notice]');
   if (notice) {
     notice.textContent = PICKS_BACK;

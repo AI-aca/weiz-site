@@ -391,8 +391,10 @@ function init(root: HTMLElement): void {
 
   // 적다가 앱을 나갔다 와 탭이 다시 불렸으면 고른 값을 되살린다(lib/booking-more restorePicks)
   try {
+    // 브라우저가 스스로 되살리는 일은 쪽이 다 열릴 때 끝난다 — 그 뒤에 본다
+    const opened = new Promise<void>((ok) => (document.readyState === 'complete' ? ok() : addEventListener('pageshow', () => ok(), { once: true })));
     if (sessionStorage.getItem(PICKS_KEY))
-      void more().then((m) => {
+      void Promise.all([more(), opened]).then(([m]) => {
         const back = m.restorePicks(form);
         if (!back) return;
         restored = true;

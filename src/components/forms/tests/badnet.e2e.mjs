@@ -286,6 +286,34 @@ for (const view of VIEWS) {
       await s.context.close();
     });
 
+  test(`${view.key} 예약 양식: 뒤로 가기로 돌아와 브라우저가 되살린 값은 스크립트가 늦게 와도 그대로 — 동의를 풀거나 "다시 열려"라고 하지 않는다`, async () => {
+    for (const key of ['hub', 'reserve']) {
+      const s = await world(view);
+      const { page, form } = await openAt(s, place(key), 'consult');
+      await fill(form, 'consult');
+      const agreed = (f) => f.locator('[name="privacy_agreed"]').isChecked();
+      // 이름 · 학교는 자동 완성을 끈 칸이라 브라우저도 되살리지 않는다
+      const kept = async (f) => (await values(f)).filter((v) => !/^(student_name|school)=/.test(v));
+      const before = await kept(form);
+      assert.equal(await agreed(form), true, '시험 전제: 동의함');
+      await page.goto(`${base}/privacy/`);
+      // 늦게 받는 조각이 되살리기보다 늦게 오는 느린 통신
+      await s.context.route('**/_astro/booking-more*.js', async (r) => {
+        await new Promise((ok) => setTimeout(ok, 1_200));
+        await r.continue();
+      });
+      await page.goBack();
+      const back = page.locator('[data-booking-form]').first();
+      await page.waitForLoadState('load');
+      await page.waitForTimeout(2_500);
+      assert.deepEqual(await kept(back), before, `${key}: 뒤로 온 뒤 값`);
+      assert.equal(await agreed(back), true, `${key}: 뒤로 온 뒤 동의가 풀림`);
+      assert.doesNotMatch(await text(back.locator('[data-form-notice]')), /다시 열려/);
+      assert.deepEqual(s.errors, []);
+      await s.context.close();
+    }
+  });
+
   // 파일마다 다시 열어 오래 걸린다 — 웹킷은 /reserve/ 만, 1280 은 360 과 같은 파일이라 뺀다
   for (const key of view.key === 'chrome360' ? ['hub', 'center', 'reserve'] : view.key === 'webkit390' ? ['reserve'] : [])
     test(`${view.key} ${place(key).name}: 스크립트 하나가 막혀도(파일마다) 접수되거나 전화 안내가 나오고, 적은 내용이 주소로 새지 않는다`, async () => {
