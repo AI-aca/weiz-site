@@ -24,6 +24,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 import sharp from 'sharp';
 import { build } from 'vite';
 import { makeFixtures } from './mask-fixtures.mjs';
@@ -53,7 +54,7 @@ const REVIEW_DIR = (() => {
 const JANK_RATES = (process.env.MASK_JANK ?? '1').split(',').map(Number).filter((n) => n >= 1);
 
 const results = [];
-const contexts = new Set();
+let pages;
 async function scenario(name, fn) {
   if (process.env.MASK_ONLY && !name.includes(process.env.MASK_ONLY)) return;
   const started = Date.now();
@@ -65,8 +66,7 @@ async function scenario(name, fn) {
     results.push({ name, ok: false, err });
     console.error(`✗ ${name}\n  ${err.stack ?? err}`);
   } finally {
-    for (const c of contexts) await c.close().catch(() => {});
-    contexts.clear();
+    await pages.closeAll();
   }
 }
 
@@ -143,7 +143,6 @@ async function newPage(browser, width = 1280, height = null) {
     deviceScaleFactor: mobile ? 2 : 1,
     locale: 'ko-KR',
   });
-  contexts.add(context);
   const requests = [];
   await context.route('**/*', (route) => {
     const req = route.request();
@@ -436,6 +435,7 @@ async function main() {
   const dir = await bundle();
   const server = await serve(dir, await adminCss());
   const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
+  pages = trackPages(browser);
   let faces = [];
   try {
     faces = (await readdir(FACES_DIR)).filter((f) => /^scene-\d+\.jpg$/.test(f)).sort();

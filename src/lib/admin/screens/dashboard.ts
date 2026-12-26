@@ -183,19 +183,39 @@ function keptBox(ctx: AdminContext): HTMLElement | null {
   );
 }
 
-/** 처음 온 센터 관리자(쓴 글 0건)에게만: 첫 화면이 숫자뿐이라 무엇부터 할지 알 수 없었다(첫날 따라가기 2026-12-26). 못 세면 보이지 않는다 */
-async function firstBox(ctx: AdminContext): Promise<HTMLElement | null> {
+/** 처음 온 센터 관리자(쓴 글 0건)에게만: 첫 화면이 숫자뿐이라 무엇부터 할지 알 수 없었다(첫날 따라가기 2026-12-26). 못 세면 보이지 않는다.
+ * 예약만 맡아 글을 쓰지 않는 직원은 [닫기]로 치운다 — 닫은 것은 그 사람 번호로 이 기기에 적는다(같은 기기를 쓰는 다른 직원에게는 보인다) */
+const FIRST_CLOSED = 'weiz.admin.first-closed:';
+async function firstBox(ctx: AdminContext, after: HTMLElement): Promise<HTMLElement | null> {
+  const key = FIRST_CLOSED + ctx.admin.id;
+  try {
+    if (window.localStorage.getItem(key)) return null;
+  } catch {
+    // 저장소를 못 쓰면 닫아도 다음에 다시 보인다
+  }
   const { count, error } = await ctx.supabase.from('posts').select('id', { count: 'exact', head: true }).eq('author_id', ctx.admin.id);
   if (error || count !== 0) return null;
-  return h(
+  const close = h('button', { type: 'button', class: 'adm-btn', 'data-first-close': '' }, '닫기');
+  const box = h(
     'section',
     { class: 'adm-local', 'aria-labelledby': 'adm-first', 'data-dashboard-first': '' },
     h('h2', { id: 'adm-first', class: 'adm-h2' }, '처음 오셨나요?'),
     h('p', {}, '글: 글을 쓰고 [확인 요청]을 누르면 총괄 관리자가 확인해 사이트에 공개합니다.'),
     h('p', {}, '예약: 예약함에서 새 예약에 전화한 뒤 상태를 [연락함]이나 [예약확정]으로 바꿉니다.'),
-    h('a', { class: 'adm-btn', href: '/admin/write/?from=notice' }, '첫 글 쓰기'),
-    h('p', {}, '첫 글을 저장하면 이 안내는 사라집니다.'),
+    h('div', { class: 'adm-form__actions' }, h('a', { class: 'adm-btn', href: '/admin/write/?from=notice' }, '첫 글 쓰기'), close),
+    h('p', {}, '첫 글을 저장하거나 [닫기]를 누르면 이 안내는 이 기기에서 다시 보이지 않습니다.'),
   );
+  close.addEventListener('click', () => {
+    try {
+      window.localStorage.setItem(key, '1');
+    } catch {
+      // 이번에만 닫힌다
+    }
+    box.remove();
+    after.tabIndex = -1;
+    after.focus({ preventScroll: true });
+  });
+  return box;
 }
 
 /** 공개된 글이 하나도 없는 첫날의 총괄 관리자에게만: 방문자에게 지금 무엇이 보이고 무엇부터 할지(첫날 걷기 2026-12-26). 못 세면 보이지 않는다 */
@@ -257,7 +277,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   if (ctx.isOwner) {
     void waitingBox(ctx).then((box) => box && stats.after(box));
     void openBox(ctx).then((box) => box && stats.before(box));
-  } else void firstBox(ctx).then((box) => box && stats.before(box));
+  } else void firstBox(ctx, stats).then((box) => box && stats.before(box));
   body.append(...(kept ? [kept] : []), stats, monthBox, ...(queueBox ? [queueBox] : []), weekBox, viewsBox);
 
   // 새 예약 수: 숨긴 예약은 빼고 센다(Item 160 숨기기). 숨김 칸이 없는 DB(묶음 HV 미적용)면 칸 없이 다시 센다 — 건수는 HEAD 라 오류 글이 비므로

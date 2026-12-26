@@ -568,6 +568,61 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  for (const width of [360, 1280]) {
+    await scenario(`고침1226 ① ${width}px 사진 글에서 PDF 쪽을 고르는 동안 진한 단추는 [확인하고 보내기] 하나 · 실패하면 다시 [글 만들기에서 … 쓰기]`, async () => {
+      const page = await newPage(width);
+      const log = await open(page, { kind: 'class_look', fn: (b) => ('source' in b ? { http: 500, body: { error: 'server' } } : extractFn(true)(b)) });
+      await put(page, [SCAN]);
+      const strong = () => page.locator('main .adm-btn--primary:visible').allInnerTexts();
+      const go = (await strong())[0];
+      assert.match(go, /글 만들기에서/);
+      await press(page, '[data-mf-gate-ai]');
+      await waitPick(page);
+      const during = await strong();
+      if (process.env.FIX_SHOTS) await page.screenshot({ path: `${process.env.FIX_SHOTS}/pick-${width}.png` });
+      assert.deepEqual(during, ['확인하고 보내기'], '고르는 동안 진한 단추가 둘');
+      await confirmPdf(page);
+      await page.locator('[data-mf-error]:not([hidden]):not(:empty)').waitFor({ timeout: 60_000 });
+      assert.equal(calls(log).length, 1);
+      assert.deepEqual(await strong(), [go], '실패한 뒤 진한 단추');
+    });
+
+    await scenario(`고침1226 ② ${width}px PDF 둘 중 첫째를 빼면 남은 PDF 의 그림 든 쪽도 고르기에 나오고, 고르기 전에는 보내지 않는다`, async () => {
+      const page = await newPage(width);
+      const log = await open(page, { from: 'notice' });
+      await put(page, [TEXT, pdf('둘째.pdf', pdfWithText([FULL, []], { pics: [null, paperPic] }))]);
+      assert.equal(await page.locator('[data-mf-chosen="txt"]').count(), 1);
+      await page.locator('[data-mf-item="0"] [data-mf-drop]').click();
+      assert.equal(await page.locator('[data-mf-chosen]').count(), 1);
+      if (process.env.FIX_SHOTS) await page.locator('[data-mf-item="0"]').screenshot({ path: `${process.env.FIX_SHOTS}/second-pdf-${width}.png` });
+      assert.doesNotMatch(await page.locator('[data-mf-item="0"]').innerText(), /글자만 보냅니다|그림 속 글자는 읽지 않습니다/, '아직 글자만 보낸다고 말함');
+      await press(page, '[data-mf-read]');
+      await settled(page);
+      assert.equal(calls(log).length, 0, '고르기 전에 보냄');
+      const box = page.locator('[data-pdf-pick]');
+      assert.equal(await box.count(), 1, '남은 PDF 의 그림을 고르게 하지 않음');
+      assert.equal(await box.locator('[data-pdf-page]').count(), 1);
+      await confirmPdf(page);
+      await stageKind(page);
+      assert.deepEqual(calls(log).map((c) => (c.body.files ?? []).map((f) => f.mime)), [['application/pdf']], '남은 PDF 를 파일로 보내지 않음');
+    });
+  }
+  await scenario('고침1226 ② 360px 이름 열을 뺀 PDF 는 첫째를 빼도 글자만 보내고(뺀 열이 파일로 나가지 않게) 까닭을 말한다', async () => {
+    const page = await newPage(360);
+    const log = await open(page, { from: 'notice' });
+    await put(page, [TEXT, pdf('명단.pdf', pdfWithText([pdfPage(['[가짜] 겨울 캠프 준비물 안내', ['이름', '연락처', '준비물'], ['가짜하', '010-0000-0000', '물통'], ['가짜나', '010-0000-0001', '모자']])]))]);
+    assert.equal(await page.locator('[data-mf-people-ok]').count(), 1, '시험 전제: 이름 열을 고르게 함');
+    await page.locator('[data-mf-people-ok]').click();
+    await page.locator('[data-mf-item="0"] [data-mf-drop]').click();
+    assert.equal(await page.locator('[data-mf-chosen="txt"]').count(), 1, '이름 열이 든 PDF 를 파일째 보내게 됨');
+    assert.match(await page.locator('[data-mf-item="0"]').innerText(), /열이 있는 PDF 라 글자만 보냅니다/);
+    await press(page, '[data-mf-read]');
+    await settled(page);
+    await stageKind(page);
+    const sent = JSON.stringify(calls(log).map((c) => c.body));
+    assert.doesNotMatch(sent, /가짜하|010-0000|application\/pdf/, '뺀 열이나 PDF 파일이 나감');
+  });
+
   for (const [width, kind] of [[360, 'docx'], [1280, 'hwpx'], [360, 'hwp']]) {
     await scenario(`재작업391 (문) ${width}px .${kind} 속 스캔 그림 2장: 고르기 전에는 0장(연타 · 다시 누름) · 넣기로 고른 그림만 · 뺀 그림 수를 말한다`, async () => {
       const page = await newPage(width);

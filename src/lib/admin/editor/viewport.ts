@@ -28,10 +28,31 @@ function followKeyboard(el: HTMLElement): void {
     const covered = keyboardHeight();
     el.style.setProperty('--kb', `${covered}px`);
     el.toggleAttribute('data-keyboard', covered > 80);
+    liftBar(covered);
   };
+  // 글을 굴리면 단추 줄이 제자리로 돌아올 수 있다(키보드가 올라와 있는 동안만 본다)
+  window.addEventListener('scroll', () => el.hasAttribute('data-keyboard') && liftBar(keyboardHeight()), { passive: true });
   vv.addEventListener('resize', update);
   vv.addEventListener('scroll', update);
   update();
+}
+
+/**
+ * 아래에 붙는 줄(sticky)은 자기 양식이 화면에 들어온 만큼만 올라온다. 글 위에 안내 · 상태 줄이 많은 화면(공개 글 수정)을 맨 위에 둔 채 글자를 치면
+ * 양식이 키보드 바로 위에서 시작해 단추 줄이 키보드 뒤로 밀린다(PR 403 채점). 그때만 화면에 고정해 키보드 위에 둔다.
+ */
+function liftBar(covered: number): void {
+  for (const bar of document.querySelectorAll<HTMLElement>('main .adm-post-actions')) {
+    bar.classList.remove('adm-post-actions--up');
+    bar.style.removeProperty('left');
+    bar.style.removeProperty('width');
+    if (covered <= 80 || bar.closest('dialog') || !bar.getClientRects().length) continue;
+    const r = bar.getBoundingClientRect();
+    if (r.bottom <= window.innerHeight - covered + 1) continue;
+    bar.style.left = `${r.left}px`;
+    bar.style.width = `${r.width}px`;
+    bar.classList.add('adm-post-actions--up');
+  }
 }
 
 /**
