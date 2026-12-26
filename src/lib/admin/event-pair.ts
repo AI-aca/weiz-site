@@ -15,8 +15,8 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { errorText } from './dom.ts';
+import { cell, isLostReply, landedRow, makeOnce, NETWORK_LOST, type SaveError } from './landed.ts';
 import { CONFLICT_TEXT, type ReviewStatus } from './review.ts';
-import type { SaveError } from './save';
 import type { EventValues } from './post-event-input';
 import { EVENT_PUBLIC_COLUMNS, normalizeTargetGrades } from '../post-event.ts';
 
@@ -29,7 +29,15 @@ type AnyRow = Record<string, unknown>;
  */
 export const REOPEN_RULE = '[마감 풀기]를 누르면 다시 받습니다. 자리가 남았으면 남은 만큼 받고 다시 차면 저절로 마감되며, 다 찬 채로 풀면 [마감]을 누를 때까지 정원을 넘겨 받습니다.';
 
+/** 신청이 정원을 채워 DB 가 일정을 닫을 때 바뀌는 칸(묶음 SX) */
+const SEAT_KEYS: ReadonlySet<string> = new Set(['is_closed', 'closed_at', 'closed_by', 'closed_reason', 'over_capacity_ok', 'updated_at']);
+/** 읽은 뒤 이 일정에 생긴 일이 "정원이 차서 자동 마감"뿐인가 */
+export const onlyFilled = (was: AnyRow, now: AnyRow): boolean =>
+  was.is_closed === false && now.is_closed === true && now.closed_reason === 'full' && Object.keys(now).every((k) => SEAT_KEYS.has(k) || cell(was[k]) === cell(now[k]));
+
 export const PAIR_TEXT = {
+  /** 고치는 사이 신청이 정원을 채움 — 고친 것은 저장하고 마감은 그대로 둔다 */
+  filled: '고치는 사이 신청이 정원을 채워 자동으로 마감되었습니다. 더 받으려면 설명회 화면에서 [마감 풀기]를 누르세요.',
   queue: '일정 1건 함께 공개',
   together: '안내 글과 일정은 함께 확인 요청 · 공개 · 내리기 합니다.',
   full: '정원 다 참',
@@ -104,17 +112,27 @@ export function eventPayload(v: EventValues, centerId: string | null): AnyRow {
   };
 }
 
-/** 짝 만들기: 돌려주는 값 = 글 번호 */
+/**
+ * 짝 만들기: 돌려주는 값 = 글 번호. once(관리자 · 보관본 열쇠)를 주면 답을 잃고 다시 눌러도 한 번만 만든다(./landed.ts makeOnce) —
+ * found 면 앞 요청이 만들어 둔 짝이므로 부르는 쪽이 지금 칸 값과 견주어 다르면 고치기로 잇는다(samePair).
+ */
 export async function createPair(
   supabase: SupabaseClient,
   event: AnyRow,
   post: AnyRow,
   status: ReviewStatus,
-): Promise<{ id: number | null; error: SaveError | null }> {
-  const { data, error } = await supabase.rpc('event_notice_create', { p_event: event, p_post: post, p_status: status });
-  if (error) return { id: null, error };
-  const id = typeof data === 'number' ? data : Number(data);
-  return Number.isInteger(id) && id > 0 ? { id, error: null } : { id: null, error: { message: '만든 글 번호를 받지 못했습니다. 목록에서 확인하세요.' } };
+  once: { uid: string; key: string },
+): Promise<{ id: number | null; found: boolean; error: SaveError | null }> {
+  const r = await makeOnce<unknown>(supabase, { ...once, post, send: () => supabase.rpc('event_notice_create', { p_event: event, p_post: post, p_status: status }), found: (row) => row.id });
+  if (r.error) return { id: null, found: false, error: r.error };
+  const id = typeof r.data === 'number' ? r.data : Number(r.data);
+  return Number.isInteger(id) && id > 0 ? { id, found: r.found, error: null } : { id: null, found: false, error: { message: '만든 글 번호를 받지 못했습니다. 목록에서 확인하세요.' } };
+}
+
+/** 서버의 짝이 보내려던 값과 모두 같은가(상태까지) */
+export function samePair(now: { post: AnyRow; event: AnyRow }, event: AnyRow, post: AnyRow, status: ReviewStatus): boolean {
+  const has = (row: AnyRow, values: AnyRow, keys: readonly string[]) => Object.entries(pick(values, keys)).every(([k, v]) => cell(row[k]) === cell(v));
+  return now.post.status === status && has(now.post, post, UPDATE_POST_KEYS) && has(now.event, event, UPDATE_EVENT_KEYS);
 }
 
 /** 짝 상태 바꾸기: 두 줄의 updated_at 이 읽은 값과 같을 때만(함수가 비교 — 다르면 아무것도 바꾸지 않음) */
@@ -125,15 +143,24 @@ export async function setPairStatus(
   action: PairAction,
   reason = '',
 ): Promise<SaveError | null> {
-  const { error } = await supabase.rpc('event_notice_set_status', {
+  const { error, status } = await supabase.rpc('event_notice_set_status', {
     p_post: Number(post.id),
     p_action: action,
     p_reason: action === 'return' ? reason.trim() : null,
     p_post_updated_at: typeof post.updated_at === 'string' ? post.updated_at : null,
     p_event_updated_at: typeof event.updated_at === 'string' ? event.updated_at : null,
   });
+  const lost = isLostReply(error, status);
+  if (lost || (lostStatus.get(post) === action && isConflict(error))) {
+    const now = await readPair(supabase, post, event);
+    const want: ReviewStatus = action === 'request' ? 'pending' : action === 'publish' ? 'published' : 'draft';
+    if (now && now.post.status === want && (action !== 'return' || now.post.return_reason === reason.trim()) && landedRow(post, {}, now.post) && landedRow(event, {}, now.event)) return null;
+    if (lost) lostStatus.set(post, action);
+  }
   return error ?? null;
 }
+/** 답을 잃은 상태 바꾸기(읽어 둔 글 줄마다) */
+const lostStatus = new WeakMap<AnyRow, PairAction>();
 
 /** 고치기 함수에 보내는 키(supabase/event-notice-update.sql 이 받는 키 — 그 밖의 키는 함수가 무시한다) */
 const UPDATE_EVENT_KEYS = ['kind', 'title', 'event_at', 'ends_at', 'apply_until', 'location', 'target', 'target_grades', 'enrolled_only', 'capacity', 'body'] as const;
@@ -152,15 +179,42 @@ export async function updatePair(
   postValues: AnyRow,
   status: ReviewStatus | null,
 ): Promise<SaveError | null> {
-  const { error } = await supabase.rpc('event_notice_update', {
+  const ev = pick(eventValues, UPDATE_EVENT_KEYS);
+  const pv = pick(postValues, UPDATE_POST_KEYS);
+  const { error, status: http } = await supabase.rpc('event_notice_update', {
     p_post: Number(post.id),
-    p_event: pick(eventValues, UPDATE_EVENT_KEYS),
-    p_post_values: pick(postValues, UPDATE_POST_KEYS),
+    p_event: ev,
+    p_post_values: pv,
     p_status: status,
     p_post_updated_at: typeof post.updated_at === 'string' ? post.updated_at : null,
     p_event_updated_at: typeof event.updated_at === 'string' ? event.updated_at : null,
   });
+  // 답을 잃었거나, 앞서 답을 잃고 다시 눌러 충돌이 났으면: 두 줄을 다시 읽어 내 저장이 들어 있는지 본다(./save.ts updatePostIfSame 과 같은 셈)
+  const lost = isLostReply(error, http);
+  const sent = lostPairs.get(post);
+  if (lost || (sent && isConflict(error))) {
+    const now = await readPair(supabase, post, event);
+    const landed = (s: SentPair) => !!now && (s.status === null || now.post.status === s.status) && landedRow(post, s.post, now.post) && landedRow(event, s.event, now.event);
+    if (landed({ post: pv, event: ev, status })) return null;
+    if (!lost && sent && now && landed(sent)) return updatePair(supabase, now.post, now.event, eventValues, postValues, status === now.post.status ? null : status);
+    if (lost) lostPairs.set(post, { post: pv, event: ev, status });
+  } else if (isConflict(error)) {
+    // 고치는 사이 방문자 신청이 정원을 채워 DB 가 일정을 닫음: 다른 사람이 고친 것이 아니다. 마감 칸은 보내지 않으므로 새로 읽은 줄 위에 그대로 저장한다
+    const now = await readPair(supabase, post, event);
+    if (now && now.post.updated_at === post.updated_at && onlyFilled(event, now.event)) return updatePair(supabase, now.post, now.event, eventValues, postValues, status);
+  }
   return error ?? null;
+}
+interface SentPair {
+  post: AnyRow;
+  event: AnyRow;
+  status: ReviewStatus | null;
+}
+/** 답을 잃은 짝 고치기로 보낸 값(읽어 둔 글 줄마다 — 이 화면이 열려 있는 동안) */
+const lostPairs = new WeakMap<AnyRow, SentPair>();
+async function readPair(supabase: SupabaseClient, post: AnyRow, event: AnyRow): Promise<{ post: AnyRow; event: AnyRow } | null> {
+  const [p, e] = await Promise.all([supabase.from('posts').select('*').eq('id', Number(post.id)).maybeSingle(), supabase.from('events').select('*').eq('id', String(event.id)).maybeSingle()]);
+  return p.data && e.data ? { post: p.data as AnyRow, event: e.data as AnyRow } : null;
 }
 
 /**
@@ -179,7 +233,7 @@ export function pairUpdateErrorText(
 
 /** 서버에 닿지 못한 오류(코드 없음 — 연결 끊김 · 응답 잃음): 저장 여부를 알 수 없다 */
 export function isLostRequest(error: SaveError | null | undefined): boolean {
-  return !!error && !error.code && /Failed to fetch|NetworkError|aborted|timeout|Load failed/i.test(error.message ?? '');
+  return !!error && !error.code && NETWORK_LOST.test(error.message ?? '');
 }
 
 /** 동시에 고치기 거절(함수 P0001, 문구 CONFLICT_TEXT) */
@@ -199,6 +253,11 @@ export async function updateEventIfSame(supabase: SupabaseClient, row: AnyRow, v
   let q = supabase.from('events').update(values).eq('id', row.id as string);
   if (base) q = q.eq('updated_at', base);
   const res = await q.select('*').maybeSingle();
+  // 답을 잃은 [마감] · [마감 풀기]: 다시 읽어 바꾸려던 값이면 된 것으로 본다. 화면은 뒤에 목록을 새로 읽으므로 다시 눌러 0줄이 되는 일은 드물다
+  if (isLostReply(res.error, res.status)) {
+    const again = await supabase.from('events').select('*').eq('id', row.id as string).maybeSingle();
+    if (again.data && landedRow(row, values, again.data as AnyRow)) return { data: again.data as AnyRow, error: null };
+  }
   if (res.error) return { data: null, error: res.error };
   if (!res.data) return { data: null, error: { message: CONFLICT_TEXT } };
   return { data: res.data as AnyRow, error: null };

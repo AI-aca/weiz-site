@@ -27,6 +27,8 @@ import {
   type ResultsLoad,
 } from '../results.ts';
 import { plainServerText } from './dom.ts';
+import { NETWORK_LOST, cell, hashOf, isLostReply } from './landed.ts';
+import { newUuid } from './uuid.ts';
 
 /** 관리자 칸(9B authenticated 16칸 = 방문자 14칸 + 넣은 센터 · 고친 시각) */
 export const ENTRY_ADMIN_COLUMNS = `${ENTRY_PUBLIC_COLUMNS}, center_id, updated_at`;
@@ -196,7 +198,7 @@ export function entryErrorText(error: DbError): string {
   if (error.code === '23503') return '없는 센터입니다.';
   if (error.code === '428C9') return '가린 이름은 저장할 때 자동으로 만듭니다. 이름 칸만 고치세요.';
   if (error.code === '42501' || /row-level security|permission denied/i.test(msg)) return RESULT_TEXT.denied;
-  if (/Failed to fetch|NetworkError|aborted|timeout/i.test(msg)) return RESULT_TEXT.network;
+  if (NETWORK_LOST.test(msg)) return RESULT_TEXT.network;
   // 그 밖의 영어 원문은 보이지 않는다(콘솔에만 — PR #149 후속)
   return plainServerText(msg);
 }
@@ -288,12 +290,53 @@ const RETURNING = 'id, updated_at, masked_name, is_visible';
 type Saved = { id: string; updated_at: string; masked_name: string; is_visible: boolean };
 const savedRows = (d: unknown): Saved[] => (Array.isArray(d) ? (d as Saved[]) : []);
 
-/** 여러 줄 넣기(한 요청 = 한 거래: 하나라도 거절되면 아무것도 저장되지 않는다) */
+/** 답을 잃은 넣기: 보낸 줄 번호와 내용 지문(이 화면이 열려 있는 동안만) */
+let lostInsert: { print: string; ids: string[] } | null = null;
+/** 답을 잃은 넣기의 안내. 저장됐는지 모르는데 "저장되지 않았다"고 하지 않는다 */
+export const INSERT_LOST_TEXT = {
+  unsure: '서버의 답을 받지 못해 저장됐는지 확인하지 못했습니다. 인터넷 연결을 확인하고 다시 누르세요. 이미 저장됐으면 두 번 넣지 않습니다.',
+  already: '앞서 누른 저장이 이미 들어가 있습니다. 창을 닫고 목록에서 그 줄을 고치세요.',
+} as const;
+
+/**
+ * 여러 줄 넣기(한 요청 = 한 거래: 하나라도 거절되면 아무것도 저장되지 않는다).
+ * 줄 번호를 화면이 정해 보낸다 — 답을 잃으면 그 번호로 찾아 이미 들어갔으면 저장된 것으로 보고, 다시 눌러도 같은 줄이 두 번 생기지 않는다.
+ */
 export async function insertEntries(sb: SupabaseClient | null, inputs: readonly EntryInput[]): Promise<WriteResult<Saved[]>> {
   if (!inputs.length) return { ok: true, data: [] };
-  const r = await call(sb, (c) => c.from('result_entries').insert(inputs.map(toInsertRow)).select(RETURNING), savedRows);
-  return r.ok ? r : fail(r);
+  const rows = inputs.map(toInsertRow);
+  const print = hashOf(cell(rows));
+  // 한 거래라 모두 있거나 하나도 없다. 번호를 100개씩 나눠 찾는다(주소 길이)
+  const find = async (ids: string[]): Promise<Awaited<ReturnType<typeof call<Saved[]>>>> => {
+    const data: Saved[] = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const got = await call(sb, (c) => c.from('result_entries').select(RETURNING).in('id', ids.slice(i, i + 100)), savedRows);
+      if (!got.ok) return got;
+      data.push(...got.data);
+    }
+    return { ok: true, data };
+  };
+  const before = lostInsert;
+  if (before) {
+    const got = await find(before.ids);
+    if (!got.ok) return { ok: false, reason: 'error', message: INSERT_LOST_TEXT.unsure };
+    lostInsert = null;
+    if (got.data.length) return before.print === print ? got : { ok: false, reason: 'error', message: INSERT_LOST_TEXT.already };
+  }
+  const ids = before?.print === print ? before.ids : rows.map(newUuid);
+  const r = await call(sb, (c) => c.from('result_entries').insert(rows.map((x, i) => ({ id: ids[i], ...x }))).select(RETURNING), savedRows);
+  if (r.ok) return r;
+  if (!isLostReply(r.error)) return fail(r);
+  const got = await find(ids);
+  if (got.ok && got.data.length) return got;
+  lostInsert = { print, ids };
+  return got.ok ? fail(r) : { ok: false, reason: 'error', message: INSERT_LOST_TEXT.unsure };
 }
+
+/** 답을 잃은 고치기가 들어갔는지 견주지 못했을 때 */
+export const UPDATE_UNSURE_TEXT = '서버의 답을 받지 못해 저장됐는지 확인하지 못했습니다. 인터넷 연결을 확인하고 다시 누르세요.';
+/** 답을 잃은 고치기(줄 · 읽은 시각 · 보낸 값의 지문) */
+let lostUpdate = '';
 
 /** 한 줄 고치기. updatedAt(읽은 값)이 다르면 'conflict'(0줄) */
 export async function updateEntry(sb: SupabaseClient | null, id: string, patch: EntryPatch, updatedAt: string): Promise<WriteResult<Saved>> {
@@ -301,6 +344,24 @@ export async function updateEntry(sb: SupabaseClient | null, id: string, patch: 
   for (const k of ENTRY_UPDATE_COLUMNS) if (Object.hasOwn(patch, k)) values[k] = patch[k];
   if (typeof values.student_name === 'string') values.student_name = btrim(values.student_name);
   const r = await call(sb, (c) => c.from('result_entries').update(values).eq('id', id).eq('updated_at', updatedAt).select(RETURNING), savedRows);
+  // 답을 잃었거나, 앞서 답을 잃고 다시 눌러 0줄이면: 다시 읽어 보낸 값이 들어 있으면 저장된 것으로 본다. 실명 · 비고는 관리자용 읽기 함수로 견준다 —
+  // 견주지 않으면 닿지 않은 비고를 다른 사람이 고친 것만 보고 "저장했습니다"라고 한다(PR 410 채점 2)
+  const lost = !r.ok && isLostReply(r.error);
+  const mark = `${id} ${updatedAt} ${hashOf(cell(values))}`;
+  if (lost || (r.ok && !r.data[0] && lostUpdate === mark)) {
+    lostUpdate = mark;
+    const open = Object.keys(values).filter((k) => k !== 'student_name' && k !== 'memo');
+    const got = await call(sb, (c) => c.from('result_entries').select([RETURNING, ...open.filter((k) => k !== 'is_visible')].join(', ')).eq('id', id), (d) => (Array.isArray(d) ? (d[0] as (Saved & Record<string, unknown>) | undefined) : undefined));
+    const now = got.ok ? got.data : undefined;
+    if (now && now.updated_at !== updatedAt && open.every((k) => cell(now[k]) === cell(values[k]))) {
+      const hidden = (['student_name', 'memo'] as const).filter((k) => Object.hasOwn(values, k));
+      const own = hidden.length ? await readEntryPrivate(sb, [id]) : null;
+      const row = own?.ok ? own.data.get(id) : undefined;
+      if (own && !row) return { ok: false, reason: 'error', message: UPDATE_UNSURE_TEXT };
+      if (hidden.every((k) => cell(row?.[k]) === cell(values[k]))) return { ok: true, data: now };
+    }
+    if (lost && !got.ok) return { ok: false, reason: 'error', message: UPDATE_UNSURE_TEXT };
+  }
   if (!r.ok) return fail(r);
   return r.data[0] ? { ok: true, data: r.data[0] } : { ok: false, reason: 'conflict', message: RESULT_TEXT.conflict };
 }

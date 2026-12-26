@@ -44,14 +44,14 @@ const ALL = String.raw`(?:저희|우리|본)?\s?(?:전\s?|모든\s?)?(?:센터|�
 /** 날짜 한 덩이 */
 const DATE = String.raw`(?:20\d{2}\s?[년.\-/]\s?)?(?:\d{1,2}\s?[월.\-/]\s?)?\d{1,2}(?:\s?일)?\.?(?:\s?\(?[월화수목금토일](?:요일)?\)?)?|\(?[월화수목금토일](?:요일|\))`;
 const FILL = new RegExp(
-  String.raw`^(?:${HOLIDAY}|${ALL}|${DATE}|대체\s?(?:공휴일|휴일)|임시\s?공휴일|공휴일|연휴|기간|당일|전날|다음\s?날|하루|종일|이틀|사흘|\d일간|동안|내내|안내|공지|알림|이므로|으로 인해|로 인해|을 맞아|를 맞아|맞이|관계로|에는|부터|까지|으로|로|은|는|에|이|가|도|모두|[\s,·~∼～\-–—:()])*$`,
+  String.raw`^(?:${HOLIDAY}|${ALL}|${DATE}|대체\s?(?:공휴일|휴일)|임시\s?공휴일|공휴일|연휴|기간|당일|전날|다음\s?날|하루|종일|이틀|사흘|\d일간|동안|내내|안내|공지|알림|이므로|이라서|이라|으로 인해|로 인해|을 맞아|를 맞아|맞이|관계로|에는|부터|까지|으로|로|은|는|에|이|가|도|을|를|모두|[\s,·~∼～\-–—:()])*$`,
 );
 const REST_END = /(휴원일|휴원|휴무일|휴무|휴강|쉬는 날|쉽니다|쉬어 갑니다|쉬어요|쉼|문을 닫습니다)\s*(?:합니다|입니다|해요|이에요|예요|함|하겠습니다|할 예정입니다|예정입니다)?(?:\s?안내(?:드립니다|합니다|입니다)?)?\s*[.!]?\s*$/;
 const TAG = /[[【<][^\]】>]*[\]】>]/g;
 
 /** 쉬는 까닭 · 때 · 글 제목으로 흔히 앞에 오는 말 — 쉬는 것(주어)이 아니다. 모르는 말은 쉬는 것으로 보고 묻는다 */
 const LEAD =
-  /^(?:저희|우리|본|전|모든|학부모님?|안녕하세요|안녕하십니까|\d{1,2}월(?:호|달)?|\d+\s?(?:일|주|박)(?:간)?|이번|다음|올해|내년|매년|주|주말|달|평일|방학|여름|겨울|봄|가을|(?:여름|겨울|봄|가을)?(?:방학|휴가)|휴가|명절|정기|임시|한시적?|자체|긴급|전면|부득이(?:하게)?|아래(?:와)?|다음과|같이|함께|소식지?|일정|학사|월간|센터소식|공사|내부|사정|방역|소독|점검|정전|단수|폭설|한파|태풍|코로나\d*|[월화수목금토일]요일|수업|강의|등원|이날|그날|이날은|모두|및|과|와|꼭|참고|[월화수목금토일]|이틀간|사흘간|잠시|계속|쭉|푹|개원\s?기념일?|창립\s?기념일?|기념일?|\d+)$/;
+  /^(?:저희|우리|본|전|모든|학부모님?|안녕하세요|안녕하십니까|\d{1,2}월(?:호|달)?|\d+\s?(?:일|주|박)(?:간)?|이번|다음|올해|내년|매년|주|주말|달|평일|방학|여름|겨울|봄|가을|(?:여름|겨울|봄|가을)?(?:방학|휴가)|휴가|명절|정기|임시|한시적?|자체|긴급|전면|부득이(?:하게)?|아래(?:와)?|다음과|같이|함께|소식지?|일정|학사|월간|센터소식|공사|내부|사정|방역|소독|점검|정전|단수|폭설|한파|태풍|코로나\d*|[월화수목금토일]요일|수업|강의|등원|이날|그날|이날은|모두|및|과|와|꼭|참고|[월화수목금토일]|이틀간|사흘간|일주일(?:간)?|보름(?:간)?|열흘(?:간)?|한|잠시|계속|쭉|푹|개원\s?기념일?|창립\s?기념일?|기념일?|\d+)$/;
 /** 쉬는 것이 될 수 있는 센터 · 수업 — 이름을 붙인 센터("청라센터")는 이 글을 쓰는 센터인지 모르므로 뺀다 */
 const CENTER_SUBJECT = /^(?:저희|우리|본|전|모든|전체)?(?:센터|학원)(?:전체|수업)?$|^(?:전체|모든|전|정규)?(?:수업|강의|등원)$|^(?:전체|전원|모두|모든반|전과목)$/;
 /** 풀이말 · 이음말로 끝난 말("알려 드립니다" · "공사로 인해" · "맞아") — 쉬는 것이 아니다 */
@@ -80,6 +80,10 @@ function otherSubject(raw: string): boolean {
     if (own.some((w) => !knownBit(w) && other(subjectOf(w) ?? ''))) return true;
     // "공사로 쉽니다"처럼 풀이말이면 앞 낱말은 주어가 아니어도 된다. 이름씨만 이어지면("셔틀버스 3월 1일 휴무") 아는 말을 걷어 낸 바로 앞이 쉬는 것이다
     const last = own.findLast((w) => !knownBit(w));
+    // "셔틀버스 운행을 쉽니다" · "자습실을 쉽니다": 쉬는 말 바로 앞의 을 · 를도 쉬는 것이다("수업을 · 센터를"은 아는 말). "운영을"은 그 앞말이 무엇인지 본다
+    const at = own.findLastIndex((w) => !/^(?:모두|잠시|하루|이틀|당분간|안|못)$/.test(w));
+    const object = /^(.{1,30}?)[을를]$/.exec(own[at] ?? '')?.[1];
+    if (object && !knownBit(object) && (object !== '운영' || (own[at - 1] !== undefined && !knownBit(own[at - 1])))) return true;
     if (last && subjectOf(last) === null && !NOT_SUBJECT.test(last) && other(last)) return true;
     const after = /^[가-힣]*\s*[:：]\s*([가-힣A-Za-z]+)/.exec(s.slice((m.index ?? 0) + m[0].length));
     if (after && !REST_WORD.test(after[1]) && !knownBit(after[1]) && !knownBit(subjectOf(after[1]) ?? after[1])) return true;
@@ -89,22 +93,36 @@ function otherSubject(raw: string): boolean {
 
 /** 쉬는 말 한 문장이 부정이면 'denied', 일부 · 조건 · 지난 일이거나 쉬는 것이 센터가 아니면 'unsure', 뚜렷하면 '' */
 function doubtIn(s: string): 'denied' | 'unsure' | '' {
+  return hardDoubt(s) || (otherSubject(s) ? 'unsure' : '');
+}
+/** 부정 · 일부 · 조건 · 지난 일만(쉬는 것이 무엇인지는 보지 않음) */
+function hardDoubt(s: string): 'denied' | 'unsure' | '' {
   if (REST_DENIED.test(s)) return 'denied';
-  return PART.test(s) || COND.test(s) || PAST.test(s) || otherSubject(s) ? 'unsure' : '';
+  return PART.test(s) || COND.test(s) || PAST.test(s) ? 'unsure' : '';
 }
 
 /** 글 전체에서 쉬는 말이 뚜렷하지 않은가: 부정은 글 어디에 있어도(뒤 문장 "고등부는 정상 수업"), 나머지는 쉬는 낱말이 든 문장에서만 */
 export function restDoubt(text: string): 'denied' | 'unsure' | '' {
   const t = text.replace(/[ \t]+/g, ' ');
   if (REST_DENIED.test(t)) return 'denied';
-  return sentencesOf(t).some((s) => REST_WORD.test(s) && doubtIn(s)) ? 'unsure' : '';
+  const rest = sentencesOf(t).filter((s) => REST_WORD.test(s));
+  // 센터가 쉰다는 문장이 따로 있으면("센터가 쉽니다. 셔틀버스도 쉽니다") 셔틀버스 문장은 막지 않는다
+  const doubt = rest.some(saysCenter) ? hardDoubt : doubtIn;
+  return rest.some((s) => doubt(s)) ? 'unsure' : '';
 }
 
 /**
  * 이 글이 통째로 "센터(전체)가 쉰다"인가 — "삼일절 휴원" · "2/9~2/11 설 연휴 휴원" · "3월 1일은 저희 센터 휴원합니다".
  * 쉬는 낱말 앞에 아는 말(공휴일 이름 · 날짜 · 센터 전체)만 있어야 한다. "휴강"은 한 반 수업만 뜻할 수 있어 전체 · 센터 · 모든 수업이 함께 적힌 때만.
+ * 문장이 여럿이면 그런 문장이 있고, 나머지는 부정 · 일부 · 조건 · 지난 일이 아니어야 한다("센터가 쉽니다. 셔틀버스도 쉽니다").
  */
 export function wholeRest(text: string): boolean {
+  const list = sentencesOf(text);
+  return list.length > 1 ? list.some(saysCenter) && !list.some((s) => hardDoubt(s)) : wholeOne(text);
+}
+/** 센터가 쉰다고 이름을 대고 적은 문장인가 — "휴무" 한 마디는 무엇이 쉬는지 말하지 않는다("휴원"은 센터에만 쓰는 말) */
+const saysCenter = (s: string): boolean => wholeOne(s) && (/휴원/.test(s) || new RegExp(ALL).test(s));
+function wholeOne(text: string): boolean {
   const s = text.replace(TAG, ' ').replace(/\s+/g, ' ').trim();
   const m = REST_END.exec(s);
   if (!m || doubtIn(s)) return false;
@@ -119,8 +137,10 @@ function saysDay(s: string, ymd: string): boolean {
   return new RegExp(String.raw`(?<![\d])0?${m}\s?(?:월\s?|[/.\-]\s?)0?${d}(?!\d)`).test(s);
 }
 /** 자료에서 그 날을 적은(또는 날짜를 적지 않은) 문장에 센터 · 수업 아닌 것이 쉰다는 말이 있나 — AI 가 일정 내용을 "휴무"로만 줄여 와도 휴원 일정으로 정하지 않게 */
-export const otherRest = (doc: string, ymd: string): boolean =>
-  sentencesOf(doc.replace(TAG, ' ')).some((s) => REST_WORD.test(s) && (saysDay(s, ymd) || !ANY_DATE.test(s)) && otherSubject(s));
+export const otherRest = (doc: string, ymd: string): boolean => {
+  const near = sentencesOf(doc.replace(TAG, ' ')).filter((s) => REST_WORD.test(s) && (saysDay(s, ymd) || !ANY_DATE.test(s)));
+  return !near.some(saysCenter) && near.some(otherSubject);
+};
 const PLAIN_NAME = (name: string) => (/3·1절/.test(name) ? /3·1절|삼일절/ : new RegExp(esc(name.replace(/^대체공휴일\((.+)\)$/, '$1').replace(/ (?:전날|다음 날)$/, ''))));
 
 /**
@@ -128,15 +148,18 @@ const PLAIN_NAME = (name: string) => (/3·1절/.test(name) ? /3·1절|삼일절/
  * 부정 · 일부 · 조건 · 지난 일이면 참. 다른 날짜만 적은 문장("3월 20일 고등부만 휴강")은 보지 않는다.
  */
 export function shakenDay(doc: string, day: { date: string; name: string }, quotes: readonly string[]): boolean {
-  if (quotes.some((q) => q && doubtIn(q))) return true;
+  if (quotes.some((q) => q && !wholeRest(q) && doubtIn(q))) return true;
   const name = PLAIN_NAME(day.name);
   const near = quotes.map((q) => q.trim()).filter((q) => q.length > 1);
-  return sentencesOf(doc.replace(TAG, ' ')).some((s) => {
-    const mine = saysDay(s, day.date) || name.test(s) || near.some((q) => s.includes(q));
+  const list = sentencesOf(doc.replace(TAG, ' '));
+  const isMine = (s: string): boolean => saysDay(s, day.date) || name.test(s) || near.some((q) => s.includes(q));
+  const doubt = list.some((s) => (isMine(s) || !ANY_DATE.test(s)) && saysCenter(s)) ? hardDoubt : doubtIn;
+  return list.some((s) => {
+    const mine = isMine(s);
     if (!mine && ANY_DATE.test(s)) return false;
     if (!mine && !REST_WORD.test(s) && !REST_DENIED.test(s) && !/공휴일|연휴/.test(s)) return false;
     // 그 날을 적었어도 쉬는 일 · 수업 이야기가 아니면("삼일절 특강 문의") 일부 · 조건 낱말만으로 막지 않는다
-    return (REST_WORD.test(s) || REST_DENIED.test(s) || /수업|등원|운영|엽니다|열려 있|개방/.test(s)) && doubtIn(s) !== '';
+    return (REST_WORD.test(s) || REST_DENIED.test(s) || /수업|등원|운영|엽니다|열려 있|개방/.test(s)) && doubt(s) !== '';
   });
 }
 

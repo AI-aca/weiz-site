@@ -2553,6 +2553,12 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     padding-bottom: 10px;
   }
 
+  /* 양식이 키보드 뒤에서 시작해 붙지 못할 때(editor/viewport.ts liftBar) — 왼쪽 · 폭은 스크립트가 넣는다 */
+  .adm-post-actions.adm-post-actions--up {
+    position: fixed;
+    margin: 0;
+  }
+
   /* 고정 줄 바로 위(본문 흐름)의 안내 · 오류 · 확인 문구와 자동 보관 표시. 고정 줄에는 버튼만 둔다(휴대폰에서 줄이 커지지 않게). */
   .adm-post-notes {
     display: grid;

@@ -654,7 +654,7 @@ function openCreate(ctx: AdminContext, centers: CreateCenter[], opened: (id: str
     const ask = inputValue.kind === 'event' ? needsConfirm(choices.find((c) => c.id === inputValue.event_id)) : null;
     save.disabled = true;
     cancel.disabled = true;
-    const outcome = await withOverride((fullOk) => createInquiry(ctx.supabase, createValues(inputValue), fullOk), '넣을', ask);
+    const outcome = await withOverride((fullOk) => createInquiry(ctx.supabase, createValues(inputValue), fullOk, ctx.admin.id), '넣을', ask);
     save.disabled = false;
     cancel.disabled = false;
     if (!outcome) return;

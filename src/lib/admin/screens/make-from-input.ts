@@ -654,6 +654,21 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     announcer.textContent = `${MF_TEXT.chosen}: ${f.name}`;
   }
 
+  /**
+   * 통째로 읽던 PDF 를 뺐으면 글자만 넣어 둔 다음 PDF 를 그 자리에 세운다 — 앞서는 하나만 남아도 그 PDF 의 그림 속 글자를 읽지 않았다(PR 391 채점).
+   * 그림이 든 쪽은 다른 PDF 처럼 [자료 읽기]를 눌렀을 때 보여 주고, 넣기로 고른 쪽만 보낸다. 이름 · 연락처 열을 고르게 한 PDF 는 파일째 보내면 뺀 열까지 나가므로 글자로 둔다.
+   */
+  function wholePdf(): string {
+    if (st.items.some((c) => c.kind === 'pdf')) return '';
+    const next = st.items.find((c) => c.kind === 'txt' && c.pdf && !c.people);
+    if (!next) {
+      st.items = st.items.map((c) => (c.kind === 'txt' && c.pdf && c.people ? { ...c, note: PDF_TEXT_WORDS.keptText } : c));
+      return '';
+    }
+    st.items = st.items.map((c) => (c === next ? { ...c, kind: 'pdf', note: undefined, text: next.pdf?.text ?? next.text } : c));
+    return PDF_TEXT_WORDS.nowWhole(next.name);
+  }
+
   async function choose(picked: File, job: Working): Promise<void> {
     st.error = '';
     if (!levelKnown) {
@@ -997,6 +1012,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       st.gateRead = '';
       fillGate();
       syncBar();
+      syncHold();
       // 사진 글을 고르면 사진은 AI 에 보내지 않는다 — 자료 줄도 고른 종류에 맞춘다
       for (const c of st.items) {
         const p = root.querySelector(`[data-mf-chosen-send="${c.id}"]`);
@@ -1128,11 +1144,12 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
         many ? small(MF_FILES_TEXT.down, 'data-mf-down', moveTo(1), i === st.items.length - 1) : null,
         small(MF_TEXT.drop, 'data-mf-drop', () => {
           st.items = withoutItem(st.items, i);
+          const whole = c.kind === 'pdf' ? wholePdf() : '';
           st.error = '';
           if (!working()) st.fileErrors = [];
           st.asks = [];
           host.draw(st.items.length ? `[data-mf-item="${Math.min(i, st.items.length - 1)}"] [data-mf-drop]` : '[data-mf-pick-file]');
-          announcer.textContent = `${c.name}: 뺐습니다`;
+          announcer.textContent = [`${c.name}: 뺐습니다`, whole].filter(Boolean).join('. ');
         }),
       ),
     );
@@ -1390,6 +1407,10 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     read.hidden = Boolean(t);
     go.hidden = !t;
     go.disabled = st.busy || working();
+    // AI 에 보낼 그림을 고르는 동안 · 읽기 전에 되묻는 동안 진한 단추는 그 상자의 것 하나만([자료 읽기]와 같은 규칙)
+    const asking = Boolean(root.querySelector('[data-pdf-pick]')) || st.before === 'open';
+    go.classList.toggle('adm-btn--primary', !asking);
+    go.toggleAttribute(HOLD_PRIMARY, !asking);
     if (working()) go.setAttribute('aria-describedby', 'mf-read-wait');
     else go.removeAttribute('aria-describedby');
     go.textContent = t ? MF_TEXT.gateGo(gateLabel(t), gateWhere(t)) : '';
@@ -1636,6 +1657,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       // 이미 답한 고르기 화면은 치운다 — 다시 [자료 읽기]를 누르면 고른 것이 표시된 화면에서 다시 확인한다
       root.querySelector('[data-pdf-pick]')?.remove();
       root.querySelector('[data-mf-read]')?.classList.add('adm-btn--primary');
+      syncBar();
+      syncHold();
       host.showError(r.message);
       // 못 읽어도 넣은 것은 그대로 가져갈 수 있다 — [직접 쓰기]가 무엇을 하는지 오류 줄 바로 아래에
       root.querySelector('[data-mf-carry]')?.remove();

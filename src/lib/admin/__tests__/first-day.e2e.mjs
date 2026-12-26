@@ -55,6 +55,18 @@ export async function firstDayScenarios({ scenario, newPage, ref, base }) {
       await checkScreen(page, `처음 온 직원 대시보드 ${width}`, width);
       await shot(page, `start-${width}`);
       assert.equal(await box.getByRole('link', { name: '첫 글 쓰기' }).getAttribute('href'), '/admin/write/?from=notice');
+      // 글을 쓰지 않는 직원: 닫으면 그 사람에게 다시 보이지 않고, 같은 기기의 다른 직원에게는 보인다(PR 398 채점)
+      if (process.env.FIX_SHOTS) await box.screenshot({ path: `${process.env.FIX_SHOTS}/first-${width}.png` });
+      const close = box.getByRole('button', { name: '닫기' });
+      assert.equal(await close.count(), 1, '닫기 단추가 없음');
+      await close.click();
+      assert.equal(await box.count(), 0);
+      assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), 'BODY', '닫은 뒤 초점이 문서 처음으로');
+      await dash(page, base);
+      assert.equal(await box.count(), 0, '닫은 안내가 다시 보임');
+      const keys = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('first-closed')));
+      assert.deepEqual(keys, [`weiz.admin.first-closed:${MANAGER.id}`], '다른 직원에게도 안 보이게 됨');
+      await page.evaluate((k) => localStorage.removeItem(k), keys[0]);
       mine = 1;
       await dash(page, base);
       assert.equal(await box.count(), 0, '글을 쓴 뒤에도 처음 안내가 남음');

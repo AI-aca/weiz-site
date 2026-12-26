@@ -15,7 +15,8 @@ import { extractTargetGrades, mentionsEnrolled } from './editor/grade-pick.ts';
 import { scopeAllowed } from '../posts.ts';
 import { euroRo } from '../josa.ts';
 import { readDeadline, type Deadline } from './event-deadline.ts';
-import { clearText, restDoubt } from './make-from-sure.ts';
+import { REST_WORD, clearText, restDoubt } from './make-from-sure.ts';
+import { heldText } from './ai-gate.ts';
 
 // ── 파일 ─────────────────────────────────────────────
 
@@ -684,6 +685,9 @@ export function readExtractResponse(body: unknown, status: number | null = 200):
   if (o.code === 'files_closed') return { kind: 'failed', reason: 'off', message: str(o.message) || MF_FILES_CLOSED, filesClosed: true };
   // AI 스위치 꺼짐(ai_limits.enabled = false): 화면의 스위치 읽기가 늦어(4초 넘김) 놓쳤어도 여기서 꺼짐 화면으로 잇는다
   if (o.code === 'ai_off') return { kind: 'failed', reason, message: MF_FAIL[reason] || MF_FAIL.error, aiOff: true };
+  // 답을 잃은 앞 읽기가 서버에서 아직 처리 중이라 보내지 않음(./ai-gate.ts)
+  const held = heldText(o.code);
+  if (held) return failed('error', held);
   // 요청 값 오류는 서버 문구(정해진 문구만 온다)를 그대로
   return failed(reason, reason === 'input' ? str(o.message) : undefined);
 }
@@ -768,7 +772,7 @@ export const GENERAL_BOX_TITLE = '글 맨 위 알림 상자';
 export function generalKindFrom(text: string): (typeof NOTICE_KINDS)[number] | '' {
   const line = /^알림 종류: *(.+)$/m.exec(text);
   if (line) return noticeKindOf(line[1]);
-  if (/휴원|휴강|휴무|쉽니다|쉬어 갑니다|문을 닫/.test(text)) return restDoubt(text) ? '' : '휴원';
+  if (/휴원|휴강|휴무|쉽니다|쉬어 갑니다|쉬어요|문을 닫/.test(text)) return restDoubt(text) ? '' : '휴원';
   const t = clearText(text, true).replace(/\s+/g, ' ');
   if (/(일정|시간|시간표|날짜|요일)[^.\n]{0,12}(변경|바뀝|바뀌|달라집|조정)|변경 안내|변경됩니다/.test(t)) return '일정 변경';
   if (/행사|축제|체험|대회|발표회/.test(t)) return '행사';
@@ -781,7 +785,7 @@ export function noticeKindOf(v: string): (typeof NOTICE_KINDS)[number] | '' {
   const s = v.replace(/\s+/g, ' ').trim();
   if (!s) return '';
   if (NOTICE_KIND_SET.has(s)) return s as (typeof NOTICE_KINDS)[number];
-  if (/휴원|휴강|휴무|쉼|쉬|쉽/.test(s)) return restDoubt(s) ? '' : '휴원';
+  if (REST_WORD.test(s) || /쉬지|쉬었/.test(s)) return restDoubt(s) ? '' : '휴원';
   if (/일정|변경|바뀜|바뀝|바뀌/.test(s)) return '일정 변경';
   if (/행사|축제|체험|대회/.test(s)) return '행사';
   if (/안내|알림/.test(s)) return '안내';
