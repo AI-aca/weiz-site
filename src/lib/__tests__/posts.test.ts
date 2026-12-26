@@ -12,8 +12,6 @@ import {
   neighbors,
   needsConsent,
   parsePostNo,
-  plainText,
-  postDescription,
   postDocTitle,
   postFallbackPath,
   postHref,
@@ -23,6 +21,7 @@ import {
   toPost,
   type PostSummary,
 } from '../posts.ts';
+import { plainText, postDescription } from '../post-description.ts';
 import { bodyToHtml, parseBody, parseInline, splitTableRow, tableAt, tableMarkdown } from '../post-body.ts';
 
 test('주소: 종류·범위별 목록과 글', () => {
@@ -196,8 +195,8 @@ test('본문 표: 머리 줄 + 나눔 줄 + 자료 줄 → 표(role 포함), 첫
   assert.equal(
     body.split('\n')[1],
     '<table class="post-table" role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">단계</th><th scope="col" role="columnheader"><strong>시기</strong></th></tr></thead>' +
-      '<tbody role="rowgroup"><tr role="row"><th scope="row" role="rowheader" data-label="단계">1단계</th><td role="cell" data-label="시기"><a href="https://a.test/x" rel="noopener noreferrer nofollow" target="_blank">안내</a></td></tr>' +
-      '<tr role="row"><th scope="row" role="rowheader" data-label="단계">2단계</th><td role="cell" data-label="시기"></td></tr></tbody></table>',
+      '<tbody role="rowgroup"><tr role="row"><th scope="row" role="rowheader" data-label="단계" data-short="">1단계</th><td role="cell" data-label="시기"><a href="https://a.test/x" rel="noopener noreferrer nofollow" target="_blank">안내</a></td></tr>' +
+      '<tr role="row"><th scope="row" role="rowheader" data-label="단계" data-short="">2단계</th><td role="cell" data-label="시기"></td></tr></tbody></table>',
   );
 });
 
@@ -362,12 +361,12 @@ test('틀 그리기: 학급개설안내 → 본문 + 개설 반 표(첫 칸 반 
   assert.equal(html.cta, true);
   assert.ok(html.body.includes('<h2>개설 반</h2>'));
   assert.ok(html.body.includes('<th scope="row" role="rowheader" data-label="반"><strong>[가짜] 반 A</strong><br>[가짜] 설명</th>'));
-  assert.ok(html.body.includes('<td role="cell" data-label="과목 · 대상">수학 · 초5</td>'));
+  assert.ok(html.body.includes('<td role="cell" data-label="과목 · 대상" data-short="">수학 · 초5</td>'));
   assert.ok(html.body.includes('<td role="cell" data-label="요일">월 · 수</td>'));
-  assert.ok(html.body.includes('<td role="cell" data-label="시간">16:00–17:30</td>'));
-  assert.ok(html.body.includes('<td role="cell" data-label="개강일">6월 7일(월)</td>'));
+  assert.ok(html.body.includes('<td role="cell" data-label="시간" data-short="">16:00–17:30</td>'));
+  assert.ok(html.body.includes('<td role="cell" data-label="개강일" data-short="">6월 7일(월)</td>'));
   assert.ok(html.body.includes('<th scope="row" role="rowheader" data-label="반"><strong>[가짜] 반 B</strong></th>'), '설명이 없으면 줄바꿈 없음');
-  assert.ok(html.body.includes('<td role="cell" data-label="시간">16:00</td><td role="cell" data-label="개강일"></td>'), '빈 선택 칸은 빈 칸(카드에서는 줄을 만들지 않음)');
+  assert.ok(html.body.includes('<td role="cell" data-label="시간" data-short="">16:00</td><td role="cell" data-label="개강일"></td>'), '빈 선택 칸은 빈 칸(카드에서는 줄을 만들지 않음)');
   assert.ok(html.body.endsWith('<a class="post-cta-box__btn" href="/reserve/?center=songdo&amp;type=test">진단 테스트 예약</a></div>'));
 });
 
@@ -632,6 +631,33 @@ test('소식지 그리기: 한눈에 건수는 자료에서 센다 · 달력 줄
   // 일정 0건 · 주차 없음: 달 전체 "주차 밖" 한 묶음
   const none = postToHtml({ template: 'newsletter', template_data: { month: '2026-02' }, body: '' }, { reserveHref: '/r/' }).body;
   assert.ok(none.includes('<span class="post-nl-grp__range">2월 1일(일) – 28일(토)</span></h3><p class="post-nl-grp__none">따로 있는 일정이 없습니다. 정상 수업합니다.</p>'));
+  // 주차가 없으면 목록 제목도 "주차별로 묶은"이라 하지 않는다(PR 399 채점)
+  assert.ok(!none.includes('주차별로 묶은'), '주차가 없는데 "주차별로 묶은"');
+  assert.ok(none.includes('>2월 일정</h2>'));
+});
+
+test('검색 · 공유 설명: 접는 명단은 제목만 남긴다 — 기호(:::)와 학생 줄이 설명 · RSS 에 나오지 않는다(공유 걷기 2026-12-26)', () => {
+  const roster = '::: 명단 펼침: [가짜] 중2 우수자 · 2명\n| 이름 | 점수 |\n| --- | --- |\n| 가*하 | 100 |\n| 나*하 | 98 |\n:::';
+  assert.equal(plainText(`첫 문장\n${roster}\n끝 문장`), '첫 문장 [가짜] 중2 우수자 · 2명 끝 문장');
+  assert.equal(postDescription({ summary: null, body: roster }), '[가짜] 중2 우수자 · 2명');
+  // 보통 표라도 이름 칸이 있으면 학생 줄이 설명에 들어가지 않는다. 이름 칸이 없는 표(반 이름 · 시간)는 그대로(PR 404 채점 권고 2)
+  const table = (head: string, row: string) => `[가짜] 안내입니다.\n\n| ${head} |\n| --- | --- |\n| ${row} |`;
+  for (const head of ['이름 | 점수', '학교 | 학생 이름', '**성명** | 학교', '학생(가림) | 점수']) assert.equal(postDescription({ summary: null, body: table(head, '가O짜 | 98') }), '[가짜] 안내입니다.', head);
+  assert.equal(postDescription({ summary: null, body: table('반 이름 | 시간', '가람반 | 16:00') }), '[가짜] 안내입니다. 반 이름 시간 가람반 16:00');
+  // 명단 모양이 아니면(닫는 줄 없음) 화면처럼 글자 그대로
+  assert.ok(plainText(roster.slice(0, -4)).startsWith('::: 명단 펼침:'));
+});
+
+test('본문 표: 짧은 숫자 칸만 줄을 나누지 않게 표시하고, 모두 묶으면 글 폭을 넘을 표는 표시하지 않는다(PR 399 채점)', async () => {
+  const { tableHtml } = await import('../post-body.ts');
+  const c = (v: string) => [{ t: 'text' as const, v }];
+  const table = (rows: string[][]) => tableHtml({ t: 'table', head: rows[0].map((_, i) => c(`머리${i + 1}`)), rows: rows.map((r) => r.map(c)) });
+  const html = table([['1', '16:00~17:30', '20명', '가나다라마바사아자차카타파하 3단원까지 정리합니다', '[가짜]']]);
+  assert.match(html, /<th [^>]*data-num="" data-short="">1<\/th>/);
+  assert.match(html, /data-short="">16:00~17:30</);
+  assert.match(html, /data-short="">20명</);
+  assert.equal((html.match(/data-short/g) ?? []).length, 3, '긴 글 · 숫자 없는 칸은 그대로');
+  assert.ok(!table([Array.from({ length: 7 }, () => '16:00~17:30')]).includes('data-short'), '숫자 칸이 많아 넘칠 표');
 });
 
 test('소식지 그리기: 공휴일 이름이 날짜 글자와 같으면("1월 1일" — 법령 이름 그대로) 일정 · 한눈에 칸에 날짜를 두 번 적지 않고 "공휴일"', async () => {
@@ -858,7 +884,7 @@ test('개강일 연도: 글의 공개 연도와 다르거나 공개 전(미리�
   const html = (published_at: string | null) =>
     postToHtml({ template: 'class_open', template_data: { classes: [{ ...CLASS, start_date: '2020-01-01' }] }, body: '', images: [], published_at }, { reserveHref: '/r/' }).body;
   assert.ok(html('2027-05-01T01:00:00.000Z').includes('<td role="cell" data-label="개강일">2020년 1월 1일(수)</td>'));
-  assert.ok(html('2020-01-01T01:00:00.000Z').includes('<td role="cell" data-label="개강일">1월 1일(수)</td>'));
+  assert.ok(html('2020-01-01T01:00:00.000Z').includes('<td role="cell" data-label="개강일" data-short="">1월 1일(수)</td>'));
 });
 
 test('준비 중 틀 판정(templateReady · templateBlockText): 실적 소식만 준비 중(설명회·간담회는 5단계에서 열림), 틀 없는 글 · 소식지는 쓸 수 있음, 모르는 값은 막음', async () => {

@@ -9,8 +9,9 @@
  * - 이름은 화면과 같게 쓴다: 통합은 BRAND, 센터는 "BRAND 센터명".
  */
 import type { Center } from '../../lib/centers';
-import { firstPhone } from '../../lib/phone';
-import { BRAND, centerPath } from '../../lib/site';
+import { eventPlace, mentionsOnline } from '../../lib/event-place.ts';
+import { firstPhone } from '../../lib/phone.ts';
+import { BRAND, centerPath } from '../../lib/site.ts';
 
 export type JsonLdNode = Record<string, unknown>;
 
@@ -129,6 +130,8 @@ export interface EventRow {
   title: string;
   /** timestamptz(ISO 8601 문자열) */
   event_at: string;
+  /** 끝 시각(없을 수 있음) */
+  ends_at?: string | null;
   location: string | null;
   body: string | null;
 }
@@ -143,9 +146,11 @@ function shorten(text: string | null): string | null {
 }
 
 /**
- * 설명회용 Event. 구글 이벤트 필수 칸(name, startDate, location.address)을 채울 수 없으면 null 을 돌려준다
- * (빈 칸으로 내보내면 구조화 데이터 검사 오류가 된다). 주소는 개최 센터의 주소를 쓴다.
- * 통합 설명회(center_id 가 null)는 주소를 확정할 수 없어 null 이다.
+ * 설명회용 Event. 장소는 장소 칸(자유 글)에 따라 다르게 낸다(lib/event-place.ts, PR 404 채점):
+ * - 비었거나 그 센터 안: 개최 센터의 주소 · 좌표. 센터 주소를 모르면 null(예전과 같음)
+ * - 온라인: 온라인 행사(VirtualLocation)와 적은 글자만. 접속 주소는 자료에 없어 넣지 않는다
+ * - 그 밖(바깥 장소 · 어디인지 모름): 적은 이름만. 주소 · 좌표는 자료에 없어 뺀다 — 센터 주소를 붙이면 학부모를 다른 곳으로 보낸다
+ * 통합 설명회(center_id 가 null)는 여는 센터를 정할 수 없어 null 이다.
  *
  * @param center 개최 센터(event.center_id 에 해당). 통합 설명회면 null.
  * @param pagePath 설명회가 보이는 페이지 경로(기본 /events/).
@@ -158,20 +163,26 @@ export function eventJsonLd(
 ): JsonLdNode | null {
   const start = new Date(event.event_at);
   if (!event.title.trim() || Number.isNaN(start.getTime())) return null;
-  const address = postalAddress(center?.address ?? null);
-  if (!center || !address) return null;
+  if (!center) return null;
+  const where = event.location?.trim() || null;
+  const place = eventPlace(where, center.name);
+  const address = postalAddress(center.address);
+  if (place === 'center' && !address) return null;
+  // 현장과 온라인을 함께 적은 곳("3층 · 온라인 동시")은 여는 방법을 정하지 않는다
+  const mode = place === 'online' ? 'Online' : place === 'other' && mentionsOnline(where) ? null : 'Offline';
 
   return compact({
     '@context': 'https://schema.org',
     '@type': 'Event',
     name: event.title,
     startDate: event.event_at,
-    eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+    endDate: event.ends_at ?? null,
+    eventAttendanceMode: mode && `https://schema.org/${mode}EventAttendanceMode`,
     location: compact({
-      '@type': 'Place',
-      name: event.location ?? centerDisplayName(center),
-      address,
-      geo: geoOf(center),
+      '@type': place === 'online' ? 'VirtualLocation' : 'Place',
+      name: where ?? centerDisplayName(center),
+      address: place === 'center' ? address : null,
+      geo: place === 'center' ? geoOf(center) : null,
     }),
     description: shorten(event.body),
     url: absoluteUrl(pagePath, site),

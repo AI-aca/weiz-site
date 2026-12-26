@@ -61,6 +61,8 @@ import {
 import { INVISIBLE_ONLY_MESSAGE, isBlankText, textProblem } from './text-guard.ts';
 import { eventState, type PostEvent } from './post-event.ts';
 import { eventBoxNode, eventEndNode, evDom, evHtml, type EvNode } from './post-event-box.ts';
+// 글 화면(브라우저)이 이 조각과 함께 받는다 — 첫 화면 JS 에 넣지 않으려고
+export { postDescription } from './post-description.ts';
 import { factsDom, factsHtml, factsNode, type FactRow, type FactsNode } from './post-facts.ts';
 import { pointsNode, timelineNode, validateVisuals, visualTexts, type VisualFields } from './post-visuals.ts';
 import { conceptSplit, conceptTexts, validateConcept, type ConceptData } from './post-concept.ts';

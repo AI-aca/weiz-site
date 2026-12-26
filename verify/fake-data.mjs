@@ -332,14 +332,14 @@ export const FAKE_EVENTS = [
     event_at: '2099-05-15T01:30:00.000Z',
     ends_at: '2099-05-15T03:00:00.000Z',
     apply_until: '2099-05-13T14:59:00.000Z',
-    location: '[가짜] 송도센터 세미나실',
+    location: '송도센터 세미나실',
     target: '[가짜] 중1~중2 학부모',
   }),
   ev({
     id: EV_CLOSED,
     title: '[가짜] 마감된 설명회',
     event_at: '2099-06-05T05:00:00.000Z',
-    location: '[가짜] 송도센터 강의실',
+    location: '송도센터 강의실',
     is_closed: true,
   }),
   ev({
@@ -348,7 +348,7 @@ export const FAKE_EVENTS = [
     title: '[가짜] 지난 행사',
     event_at: '2020-05-16T01:00:00.000Z',
     ends_at: '2020-05-16T03:00:00.000Z',
-    location: '[가짜] 송도센터 강당',
+    location: '송도센터 강당',
     target: '[가짜] 초5~초6 학부모',
   }),
   ev({
@@ -367,7 +367,7 @@ export const FAKE_EVENTS = [
     title: '[가짜] 안내 글 없는 설명회',
     event_at: '2099-08-20T05:00:00.000Z',
     apply_until: '2099-08-18T14:59:00.000Z',
-    location: '[가짜] 송도센터 강의실',
+    location: '송도센터 강의실',
     body: '[가짜] 일정에 적어 둔 설명 문장입니다.',
   }),
 ];
@@ -1069,12 +1069,14 @@ export const FAKE_HIDDEN_CENTERS = (process.env.FAKE_HIDDEN_CENTERS ?? '')
  */
 export const FAKE_COORDS = { songdo: { lat: 37.0, lng: 127.0 }, cheongna: { lat: 37.2, lng: 127.0 }, baegot: { lat: 37.1, lng: 127.0 } };
 
-export const FAKE_CENTERS = fallback.map((c) => ({
+/** FAKE_CENTER_FACTS=1 이면 센터마다 지어낸 주소 · 전화(번호 둘) · 운영시간을 넣는다 — 구조화 자료가 DB 값과 같은지 볼 때만(launch-build.mjs) */
+const facts = (n) =>
+  process.env.FAKE_CENTER_FACTS === '1' ? { address: `[가짜] 가람시 나루로 ${n} ${n}층`, phone: `000-000-100${n} / 100${n + 1}`, hours: 'Mo-Fr 14:00-22:00' } : { address: null, phone: null, hours: null };
+
+export const FAKE_CENTERS = fallback.map((c, i) => ({
   ...c,
-  address: null,
-  phone: null,
+  ...facts(i + 1),
   kakao_url: null,
-  hours: null,
   map_url: null,
   lat: FAKE_COORDS[c.id]?.lat ?? null,
   lng: FAKE_COORDS[c.id]?.lng ?? null,
@@ -1169,8 +1171,15 @@ export const FAKE_CENTER_CONTENT = (process.env.FAKE_CENTER_CONTENT ?? '')
   .filter(Boolean);
 const extraIds = (i, k) => `aaaaaaaa-0000-4000-8000-${String(700 + i * 10 + k).padStart(12, '0')}`;
 export const EXTRA_EVENTS = FAKE_CENTER_CONTENT.map((c, i) =>
-  ev({ id: extraIds(i, 1), center_id: c, title: `[가짜] ${c} 센터 설명회`, event_at: '2099-08-07T05:00:00.000Z', location: `[가짜] ${c} 강의실` }),
+  ev({ id: extraIds(i, 1), center_id: c, title: `[가짜] ${c} 센터 설명회`, event_at: '2099-08-07T05:00:00.000Z', location: '3층 강의실' }),
 );
+/**
+ * 장소가 센터가 아닌 송도 일정(PR 404 채점): FAKE_EVENT_PLACES=1 이면 바깥 장소(안내 글 있음 · 없음)와 온라인을 더한다 — 구조 정보에 센터 주소가 붙지 않는지(launch-build.mjs).
+ * 기본은 더하지 않는다 — 다른 시험의 건수 그대로.
+ */
+const PLACES = process.env.FAKE_EVENT_PLACES === '1' ? [['나루 시민회관 대강당', 296], ['다온 구민회관 2층', null], ['온라인(줌)', 297]] : [];
+export const PLACE_EVENTS = PLACES.map(([location], i) => ev({ id: extraIds(9, i + 1), title: `[가짜] 장소 시험 ${i + 1}`, event_at: `2099-09-0${i + 1}T05:00:00.000Z`, location }));
+export const PLACE_POSTS = PLACES.flatMap(([, no], i) => (no ? [evPost(no, 'songdo', extraIds(9, i + 1), `[가짜] 장소 시험 안내 ${i + 1}`, [], at(1, 1))] : []));
 export const EXTRA_POSTS = FAKE_CENTER_CONTENT.flatMap((c, i) => [
   post({ id: 291 + i * 2, type: 'notice', center_id: c, title: `[가짜] ${c} 센터 공지`, body: '[가짜] 감춘 센터 시험 공지', published_at: at(1, 1) }),
   evPost(292 + i * 2, c, extraIds(i, 1), `[가짜] ${c} 센터 설명회 안내`, [], at(1, 1)),
@@ -1257,10 +1266,10 @@ export const FAKE_TUITION = [
 export const FAKE_TABLES = {
   centers: FAKE_CENTERS,
   center_tuition: FAKE_TUITION,
-  posts: [...FAKE_POSTS, ...EXTRA_POSTS],
+  posts: [...FAKE_POSTS, ...EXTRA_POSTS, ...PLACE_POSTS],
   results: [],
   results_total: [],
-  events: [...FAKE_EVENTS, ...EXTRA_EVENTS],
+  events: [...FAKE_EVENTS, ...EXTRA_EVENTS, ...PLACE_EVENTS],
   // 9단계 표. 응답은 열쇠가 있을 때만(없으면 표 없음 404 — 운영 DB 적용 전). 보기 줄은 result_entries 에서 계산한다(아래 값은 참고용 같은 값).
   result_entries: [...FAKE_RESULT_ENTRIES, ...EXTRA_RESULT_ENTRIES, ...BULK_RESULT_ENTRIES],
   result_entry_totals: entryTotals([...FAKE_RESULT_ENTRIES, ...EXTRA_RESULT_ENTRIES, ...BULK_RESULT_ENTRIES]),

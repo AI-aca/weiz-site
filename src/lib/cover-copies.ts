@@ -270,6 +270,13 @@ export async function coverSrcset(url: string | null | undefined): Promise<strin
   return r?.srcset ?? null;
 }
 
+/** 공유 미리보기용: 대표 이미지의 실제 크기(og:image:width · height). 빌드에서 받아 본 것만 — 모르면 빈 값(크기를 지어 적지 않는다) */
+export async function builtCoverSize(url: string | null | undefined): Promise<{ imageWidth?: number; imageHeight?: number }> {
+  if (!import.meta.env?.PROD) return {};
+  const r = await coverCopies(url, buildOptions());
+  return r ? { imageWidth: r.width, imageHeight: r.height } : {};
+}
+
 const buildOptions = (): CoverCopyOptions => ({ supabaseUrl: import.meta.env.PUBLIC_SUPABASE_URL, cacheDir: COVER_CACHE, listFile: COVER_LIST });
 
 /** 글 화면용: 빌드(PROD)에서만 본문 사진에 작은 판을 붙인다(개발 서버는 그대로) */

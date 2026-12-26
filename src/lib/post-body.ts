@@ -24,7 +24,7 @@
  * 같은 해석 결과(parseBody)를 빌드(bodyToHtml, 문자열 이스케이프)와 브라우저(renderBody, textContent)가 그린다.
  */
 import { safeUrl, type PostImage } from './posts.ts';
-import { splitTableRow, tableSpans } from './body-table.ts';
+import { rosterOf, splitTableRow, tableSpans } from './body-table.ts';
 import { bundleCells, type BundleCell } from './bundle-cells.ts';
 import { checkedThumb } from './image-thumb.ts';
 
@@ -56,11 +56,6 @@ export type Block =
   | { t: 'table'; head: Inline[][]; rows: Inline[][][] }
   /** 접는 명단(제목 + 표 하나). open: 처음부터 펼침 */
   | { t: 'roster'; title: Inline[]; open: boolean; table: { t: 'table'; head: Inline[][]; rows: Inline[][][] } };
-
-/** 접는 명단 여는 줄 · 닫는 줄 · 표 칸 수 */
-const ROSTER_OPEN = /^:::\s*명단(\s+펼침)?\s*:\s*(\S.*)$/;
-const ROSTER_CLOSE = /^:::$/;
-const ROSTER_COLUMNS = { min: 2, max: 4 } as const;
 
 const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/;
 /** 문장 끝 구두점은 주소에서 뺀다. */
@@ -278,19 +273,17 @@ export function parseBody(src: string | null | undefined, images: readonly PostI
       flush();
       continue;
     }
-    // 접는 명단: 여는 줄 바로 아래가 표(2~4칸)이고, 표 바로 아래가 닫는 줄일 때만(아니면 여는 줄은 글자).
-    const roster = ROSTER_OPEN.exec(line);
-    const rosterEnd = roster ? spans.get(i + 1) : undefined;
-    if (roster && rosterEnd !== undefined && ROSTER_CLOSE.test((lines[rosterEnd + 1] ?? '').trim())) {
+    // 접는 명단: 여는 줄 바로 아래가 표(2~4칸)이고, 표 바로 아래가 닫는 줄일 때만(아니면 여는 줄은 글자) — 목록 설명과 같은 판정(body-table.ts rosterOf).
+    const rosterEnd = spans.get(i + 1);
+    const roster = rosterEnd === undefined ? null : rosterOf(lines, { head: i + 1, end: rosterEnd });
+    if (roster && rosterEnd !== undefined) {
       const headCells = splitTableRow(lines[i + 1]);
-      if (headCells.length >= ROSTER_COLUMNS.min && headCells.length <= ROSTER_COLUMNS.max) {
-        flush();
-        // 명단 칸은 글자 한 덩이로만 그린다(굵게 · 링크 · 맨 주소 자동 링크 없음) — 바깥에서 받은 칸 글자가 링크 · 꾸밈이 되지 않게
-        const rows = lines.slice(i + 3, rosterEnd + 1).map((l) => fit(splitTableRow(l), headCells.length, '').map(plainInline));
-        blocks.push({ t: 'roster', title: plainInline(roster[2].trim()), open: Boolean(roster[1]), table: { t: 'table', head: headCells.map(plainInline), rows } });
-        i = rosterEnd + 1;
-        continue;
-      }
+      flush();
+      // 명단 칸은 글자 한 덩이로만 그린다(굵게 · 링크 · 맨 주소 자동 링크 없음) — 바깥에서 받은 칸 글자가 링크 · 꾸밈이 되지 않게
+      const rows = lines.slice(i + 3, rosterEnd + 1).map((l) => fit(splitTableRow(l), headCells.length, '').map(plainInline));
+      blocks.push({ t: 'roster', title: plainInline(roster.title), open: roster.open, table: { t: 'table', head: headCells.map(plainInline), rows } });
+      i = rosterEnd + 1;
+      continue;
     }
     // 표: 머리 줄 + 나눔 줄이 있어야 표다(없으면 아래로 내려가 글자로 보인다).
     const tableEnd = spans.get(i);
@@ -488,8 +481,22 @@ export function galleryHtml(images: readonly PostImage[], bundle: boolean): stri
  */
 const numberOnly = (c: Inline[]): boolean => /^\d+$/.test(inlineText(c).trim());
 
+/**
+ * 넓은 화면 표에서 줄을 나누지 않을 짧은 숫자 칸("16:00~17:30" · "20명" · "12") — 옆 칸에 아주 긴 낱말이 있으면 "17:3 / 0"처럼 숫자 가운데가 끊겼다(PR 399 채점).
+ * 그런 칸들의 폭을 어림해 글 폭의 2/3 를 넘으면 아무 칸도 묶지 않는다(표가 글 밖으로 나가지 않게).
+ */
+const cellWidth = (c: Inline[]): number => {
+  const t = inlineText(c).trim();
+  return /\d/.test(t) && [...t].length <= 12 ? 20 + [...t].reduce((n, x) => n + (x > '\u02ff' ? 15 : 9), 0) : 0;
+};
+function shortCell(b: Extract<Block, { t: 'table' }>): (c: Inline[]) => boolean {
+  const sum = b.head.reduce((n, _, i) => n + Math.max(0, ...b.rows.map((r) => (r[i] ? cellWidth(r[i]) : 0))), 0);
+  return (c) => sum <= 470 && cellWidth(c) > 0;
+}
+
 export function tableHtml(b: Extract<Block, { t: 'table' }>): string {
   const labels = b.head.map((c) => escapeHtml(inlineText(c).replace(/\s+/g, ' ').trim()));
+  const short = shortCell(b);
   const head = b.head.map((c) => `<th scope="col" role="columnheader">${inlineHtml(c)}</th>`).join('');
   const rows = b.rows
     .map(
@@ -497,8 +504,8 @@ export function tableHtml(b: Extract<Block, { t: 'table' }>): string {
         `<tr role="row">${r
           .map((c, i) =>
             i === 0
-              ? `<th scope="row" role="rowheader" data-label="${labels[i]}"${numberOnly(c) ? ' data-num=""' : ''}>${inlineHtml(c)}</th>`
-              : `<td role="cell" data-label="${labels[i]}">${inlineHtml(c)}</td>`,
+              ? `<th scope="row" role="rowheader" data-label="${labels[i]}"${numberOnly(c) ? ' data-num=""' : ''}${short(c) ? ' data-short=""' : ''}>${inlineHtml(c)}</th>`
+              : `<td role="cell" data-label="${labels[i]}"${short(c) ? ' data-short=""' : ''}>${inlineHtml(c)}</td>`,
           )
           .join('')}</tr>`,
     )
@@ -623,6 +630,7 @@ export function galleryDom(doc: Document, images: readonly PostImage[], bundle: 
 /** tableHtml 과 같은 모양(브라우저, textContent 만) */
 export function tableDom(doc: Document, b: Extract<Block, { t: 'table' }>): HTMLElement {
   const labels = b.head.map((c) => inlineText(c).replace(/\s+/g, ' ').trim());
+  const short = shortCell(b);
   const el = (tag: string, attrs: Record<string, string>) => {
     const e = doc.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
@@ -643,6 +651,7 @@ export function tableDom(doc: Document, b: Extract<Block, { t: 'table' }>): HTML
     r.forEach((c, i) => {
       const cell =
         i === 0 ? el('th', { scope: 'row', role: 'rowheader', 'data-label': labels[i], ...(numberOnly(c) ? { 'data-num': '' } : {}) }) : el('td', { role: 'cell', 'data-label': labels[i] });
+      if (short(c)) cell.setAttribute('data-short', '');
       inlineDom(doc, cell, c);
       tr.append(cell);
     });
