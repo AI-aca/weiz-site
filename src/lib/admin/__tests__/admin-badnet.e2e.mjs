@@ -512,6 +512,30 @@ each('두 탭에서 새 글: 첫 탭이 답도 확인도 잃은 뒤 둘째 탭�
   assert.deepEqual(tables.posts.map((p) => p.title).sort(), [TITLE, '[가짜] 둘째 탭 글'].sort());
 });
 
+each('새 글이 답도 확인도 잃은 뒤 탭을 닫고 새 탭에서 이어 쓰며 제목을 고쳐 저장 → 글은 1건이고 고친 제목(PR 410 재채점)', async (page) => {
+  const { n, tables } = await newNotice(page);
+  n.on(is('POST', 'posts'));
+  cutReads(n, 'posts', 9);
+  await act(page, 'draft').click();
+  await errorSays(page, UNSURE);
+  assert.equal(tables.posts.length, 1, '시험 전제: 서버에는 저장됨');
+  n.clear();
+  // 새 탭을 먼저 열고(주소만) 앞 탭을 닫는다 — 세션 저장소는 이어지지 않는다
+  const two = await page.context().newPage();
+  two.setDefaultTimeout(12_000);
+  two.on('dialog', (d) => void d.accept());
+  await mock(two, ref, { admin: MANAGER, tables, keepInserts: true, lost: () => false });
+  await page.close();
+  await two.goto(`${base}/admin/write/?from=notice`);
+  const title = two.getByLabel(/제목(?! 얹지)/);
+  await title.waitFor();
+  assert.equal(await title.inputValue(), TITLE, '이어 쓰기');
+  await title.fill('[가짜] 고친 제목');
+  await act(two, 'draft').click();
+  await saved(two);
+  assert.deepEqual(tables.posts.map((p) => p.title), ['[가짜] 고친 제목']);
+});
+
 // ── 사진 ────────────────────────────────────────────────
 each('사진 있는 새 글: 저장됐는데 답도 확인도 잃음 → [버리고 처음부터]를 눌러도 서버에 저장된 글의 사진은 지우지 않는다', async (page) => {
   await fakeFaces(page);

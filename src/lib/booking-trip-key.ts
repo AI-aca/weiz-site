@@ -7,3 +7,5 @@ export const TRIP_KEY = 'weiz.booking.trip';
 export const RECENT_SUBMIT_KEY = 'weiz.booking.recent';
 /** 적다가 화면을 떠난 양식의 고른 값(booking-more keepPicks) — 이름 · 학교 · 연락처 · 직접 적은 글은 넣지 않는다(개인정보처리방침 8절) */
 export const PICKS_KEY = 'weiz.booking.picks';
+/** 되살리는 칸: 고른 값만. 학생 이름 · 학교 · 연락처 · 기타에 적은 글은 저장소에 두지 않는다(개인정보처리방침 8절) */
+export const PICKS = ['kind', 'center_id', 'event_id', 'subject', 'method', 'preferred_date', 'preferred_time', 'grade'] as const;
