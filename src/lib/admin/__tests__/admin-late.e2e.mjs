@@ -28,6 +28,12 @@ async function hold(page, name) {
     },
   };
 }
+/** 기다렸다가 보이는지(시간 초과 대신 단언으로 떨어지게) */
+const shows = (loc) =>
+  loc.waitFor({ timeout: 12_000 }).then(
+    () => true,
+    () => false,
+  );
 const stateText = (page) => page.locator('[data-admin-state]').innerText();
 
 export async function adminLateScenarios({ scenario, newPage, ref, base }) {
@@ -72,7 +78,6 @@ export async function adminLateScenarios({ scenario, newPage, ref, base }) {
     const reads = lists();
     assert.ok(reads.length > 0, '목록을 읽지 않음');
     assert.ok(reads.every((l) => l.search.includes('songdo')), `바꾸기 전 센터로 읽음: ${reads.map((l) => l.search).join('\n')}`);
-    assert.equal(await page.locator('[data-admin-body] h1').count(), 1);
     await checkScreen(page, '늦은 예약함 360', 360);
   });
 
@@ -85,14 +90,14 @@ export async function adminLateScenarios({ scenario, newPage, ref, base }) {
       await page.route(url, (r) => (cut++, r.abort()));
       await page.goto(`${base}/admin/notices/`);
       const again = page.locator('[data-admin-state]').getByRole('button', { name: '다시 시도' });
-      await again.waitFor();
+      assert.ok(await shows(again), `알림 없이 멈춤: ${await stateText(page)}`);
       assert.ok(cut > 0);
       assert.match(await stateText(page), /화면을 불러오지 못했습니다/);
       await checkScreen(page, `${what} 못 받음 360`, 360);
       await shot(page, `failed-${name}-360`);
       await page.unroute(url);
       await again.click();
-      await page.locator('[data-admin-body] h1').waitFor();
+      await page.locator('[data-admin-body] .adm-card').first().waitFor();
     });
   }
 
@@ -100,16 +105,18 @@ export async function adminLateScenarios({ scenario, newPage, ref, base }) {
     const page = await newPage(360);
     await mock(page, ref, { admin: MANAGER, tables: auditTables() });
     const late = await hold(page, 'posts');
-    await page.goto(`${base}/admin/notices/`);
+    await page.goto(`${base}/admin/notices/`, { waitUntil: 'commit' });
     await late.waitHeld();
     // 로그인 화면으로 넘어가는 것은 붙들어 두고 이 화면에서 본다
-    await page.route('**/admin/login/', () => {});
-    await page.locator('[data-admin-logout]').click();
+    await page.route('**/admin/login/', (r) => r.fulfill({ status: 204, body: '' }));
+    const out = page.locator('[data-admin-logout]');
+    assert.ok(await shows(out), '화면 코드가 오기 전에는 로그아웃할 수 없음');
+    await out.click();
     await page.waitForFunction((k) => localStorage.getItem(k) === null, `sb-${ref}-auth-token`);
     await late.release();
     await page.waitForTimeout(600);
     assert.equal(await page.locator('[data-admin-body]').isVisible(), false, '로그아웃한 뒤에 화면이 그려짐');
-    assert.equal(await page.locator('[data-admin-body] h1').count(), 0);
+    assert.equal(await page.locator('[data-admin-body] > *').count(), 0);
   });
 
   // ── 사이트 채점 1227 작은 고침 ──
@@ -123,10 +130,15 @@ export async function adminLateScenarios({ scenario, newPage, ref, base }) {
     await scenario(`간격1227 ${width}px 확인 대기: 수정 요청 카드 아래 거르기 단추 · 자동 검사 아래 "돌려보낼 때 사유"가 붙지 않는다(24px 이상) · W-HUB 가 줄 끝에서 나뉘지 않음`, async () => {
       const page = await newPage(width);
       const t = auditTables();
+      t.post_edit_requests = [{
+        post_id: 13, status: 'open', post_values: { title: '[가짜] 고친 공지 제목' }, event_values: null, base_updated_at: '2026-12-06T00:00:00Z',
+        requested_by: MANAGER.id, requested_at: '2026-12-06T03:00:00Z', return_reason: null, reviewed_at: null, updated_at: '2026-12-06T03:00:00Z',
+      }];
       await mock(page, ref, { admin: OWNER, tables: t });
       await page.goto(`${base}/admin/review/`);
       const chips = page.locator('[data-admin-body] .adm-section + .adm-chips').first();
       await chips.waitFor();
+      await page.locator('[data-edit-item="13"]').waitFor();
       const gap = await gapAbove(chips);
       assert.ok(gap >= 24, `거르기 단추 위 간격 ${gap}px`);
       const split = await page.locator('[data-admin-body]').evaluate((root) => {

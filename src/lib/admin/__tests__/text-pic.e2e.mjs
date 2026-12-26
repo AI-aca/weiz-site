@@ -165,7 +165,8 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     const btn = page.locator('[data-text-pics-read]');
     await btn.click();
     const err = page.locator('[data-text-pics-error]');
-    await err.waitFor();
+    await err.waitFor({ timeout: 12_000 }).catch(() => {});
+    assert.equal(await err.count(), 1, '조각을 못 받았는데 알리지 않음(또는 처음부터 받음)');
     assert.equal(await err.textContent(), PART_WAIT_TEXT.failed);
     assert.equal(await page.locator('[data-text-pics="1"]').count(), 1, '그림이 사라짐');
     await checkScreen(page, '그림 읽기 조각 못 받음 360', 360);

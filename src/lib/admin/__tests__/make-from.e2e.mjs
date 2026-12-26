@@ -762,6 +762,8 @@ test('360px 글 만들기 조각이 늦음 · 못 받음(2026-12-27 첫 스크�
   const url = /\/_astro\/write\.[\w-]+\.js$/;
   await page.route(url, (r) => (cut ? r.abort() : void held.push(r)));
   await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-file]').waitFor({ state: 'attached', timeout: 12_000 }).catch(() => {});
+  assert.equal(await page.locator('[data-mf-file]').count(), 1, '글 만들기 조각이 없으면 자료로 만들기가 열리지 않음');
   await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 안내.pdf', mimeType: 'application/pdf', buffer: PDF });
   await page.locator('[data-mf-chosen="pdf"]').waitFor();
   await page.locator('[data-mf-read]').click();
@@ -770,7 +772,8 @@ test('360px 글 만들기 조각이 늦음 · 못 받음(2026-12-27 첫 스크�
   await stage(page, 'check');
   const go = page.locator('[data-mf-to-direct]');
   await go.click();
-  await page.locator('[data-mf-error]:not([hidden])').waitFor();
+  await page.locator('[data-mf-error]:not([hidden])').waitFor({ timeout: 12_000 }).catch(() => {});
+  assert.equal(await page.locator('[data-mf-error]:not([hidden])').count(), 1, '조각을 못 받았는데 알리지 않음(또는 처음부터 받음)');
   assert.equal(await errorText(page), PART_WAIT_TEXT.writeFailed);
   assert.equal(await page.locator('[data-mf-stage="check"]').count(), 1, '넣은 자료가 사라짐');
   await checkScreen(page, '글 만들기 조각 못 받음 360', 360);
