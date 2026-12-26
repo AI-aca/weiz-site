@@ -642,8 +642,15 @@ test('검색 · 공유 설명: 접는 명단은 제목만 남긴다 — 기호(:
   assert.equal(postDescription({ summary: null, body: roster }), '[가짜] 중2 우수자 · 2명');
   // 보통 표라도 이름 칸이 있으면 학생 줄이 설명에 들어가지 않는다. 이름 칸이 없는 표(반 이름 · 시간)는 그대로(PR 404 채점 권고 2)
   const table = (head: string, row: string) => `[가짜] 안내입니다.\n\n| ${head} |\n| --- | --- |\n| ${row} |`;
-  for (const head of ['이름 | 점수', '학교 | 학생 이름', '**성명** | 학교', '학생(가림) | 점수']) assert.equal(postDescription({ summary: null, body: table(head, '가O짜 | 98') }), '[가짜] 안내입니다.', head);
+  for (const head of ['이름 | 점수', '학교 | 학생 이름', '**성명** | 학교', '학생(가림) | 점수', '학생명 | 점수', '성 명 | 점수', '이 름 | 점수', '수상자 | 상', '학교 | 합격자', '우수자 | 점수', '참가자 | 점수', '우수 학생 | 점수']) assert.equal(postDescription({ summary: null, body: table(head, '가O짜 | 98') }), '[가짜] 안내입니다.', head);
   assert.equal(postDescription({ summary: null, body: table('반 이름 | 시간', '가람반 | 16:00') }), '[가짜] 안내입니다. 반 이름 시간 가람반 16:00');
+  // 머리 글자가 무엇이든 칸 값이 가린 이름 꼴이면 그 줄은 뺀다. 사람 수 · 발표일 표와 별표 · 굵게가 든 칸은 그대로(PR 404 재채점)
+  for (const name of ['김*하', '김O하', '이○하(중2)', '남궁○민', '**박*하**']) {
+    assert.equal(postDescription({ summary: null, body: table('구분 | 점수', `${name} | 98`) }), '[가짜] 안내입니다.', name);
+    assert.equal(postDescription({ summary: null, body: `${table('구분 | 점수', '평균 | 90')}\n| ${name} | 98 |` }), '[가짜] 안내입니다. 구분 점수 평균 90', name);
+  }
+  for (const head of ['합격자 수', '합격자 발표', '참가자 수']) assert.equal(postDescription({ summary: null, body: table(`${head} | 비고`, '12 | 없음') }), `[가짜] 안내입니다. ${head} 비고 12 없음`);
+  for (const [cell, shown] of [['정답○', '정답○'], ['3*4', '3*4'], ['수학**심화**반', '수학심화반'], ['가 × 나', '가 × 나']]) assert.equal(postDescription({ summary: null, body: table('구분 | 점수', `${cell} | 98`) }), `[가짜] 안내입니다. 구분 점수 ${shown} 98`);
   // 명단 모양이 아니면(닫는 줄 없음) 화면처럼 글자 그대로
   assert.ok(plainText(roster.slice(0, -4)).startsWith('::: 명단 펼침:'));
 });
@@ -658,6 +665,11 @@ test('본문 표: 짧은 숫자 칸만 줄을 나누지 않게 표시하고, 모
   assert.match(html, /data-short="">20명</);
   assert.equal((html.match(/data-short/g) ?? []).length, 3, '긴 글 · 숫자 없는 칸은 그대로');
   assert.ok(!table([Array.from({ length: 7 }, () => '16:00~17:30')]).includes('data-short'), '숫자 칸이 많아 넘칠 표');
+  // 시간 칸 셋 + 날짜 · 인원 · 교실이 든 7칸 표도 한 줄(실제 폭 768 화면에서 넘침 0 — PR 404 재채점). 전에는 글자 폭을 크게 어림해 묶지 않았다
+  const three = table([['1', '16:00~17:30', '18:00~19:30', '20:00~21:30', '20명', '가짜 강사', '공책 · 자']]);
+  assert.equal((three.match(/data-short="">\d\d:\d\d~/g) ?? []).length, 3, '시간 칸 셋');
+  const four = table([['가람반', '16:00~17:30', '16:00~17:30', '16:00~17:30', '16:00~17:30', '가짜 강사', '없음']]);
+  assert.equal((four.match(/data-short/g) ?? []).length, 4, '시간 칸 넷');
 });
 
 test('소식지 그리기: 공휴일 이름이 날짜 글자와 같으면("1월 1일" — 법령 이름 그대로) 일정 · 한눈에 칸에 날짜를 두 번 적지 않고 "공휴일"', async () => {

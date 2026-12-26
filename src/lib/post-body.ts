@@ -483,15 +483,18 @@ const numberOnly = (c: Inline[]): boolean => /^\d+$/.test(inlineText(c).trim());
 
 /**
  * 넓은 화면 표에서 줄을 나누지 않을 짧은 숫자 칸("16:00~17:30" · "20명" · "12") — 옆 칸에 아주 긴 낱말이 있으면 "17:3 / 0"처럼 숫자 가운데가 끊겼다(PR 399 채점).
- * 그런 칸들의 폭을 어림해 글 폭의 2/3 를 넘으면 아무 칸도 묶지 않는다(표가 글 밖으로 나가지 않게).
+ * 그런 칸들의 폭을 어림해 표가 글 밖으로 나갈 것 같으면 아무 칸도 묶지 않는다: 표를 표로 그리는 가장 좁은 글 폭(768px 화면의 바로 보기 창 608px)에서
+ * 묶지 않는 칸마다 두 글자쯤(TEXT_COL)을 남긴 것까지. 글자 폭은 15px 본문 글꼴을 잰 값(숫자 8.9 · 쌍점 3.8 · 물결 9.4 · 한글 13).
  */
+const TABLE_MIN = 608;
+const TEXT_COL = 50;
 const cellWidth = (c: Inline[]): number => {
   const t = inlineText(c).trim();
-  return /\d/.test(t) && [...t].length <= 12 ? 20 + [...t].reduce((n, x) => n + (x > '\u02ff' ? 15 : 9), 0) : 0;
+  return /\d/.test(t) && [...t].length <= 12 ? 20 + [...t].reduce((n, x) => n + (x > '\u02ff' ? 13.5 : /[\s:.,'()]/.test(x) ? 5.2 : /[a-z\d]/.test(x) ? 9 : 11), 0) : 0;
 };
 function shortCell(b: Extract<Block, { t: 'table' }>): (c: Inline[]) => boolean {
-  const sum = b.head.reduce((n, _, i) => n + Math.max(0, ...b.rows.map((r) => (r[i] ? cellWidth(r[i]) : 0))), 0);
-  return (c) => sum <= 470 && cellWidth(c) > 0;
+  const sum = b.head.reduce((n, _, i) => n + (Math.max(0, ...b.rows.map((r) => (r[i] ? cellWidth(r[i]) : 0))) || TEXT_COL), 0);
+  return (c) => sum <= TABLE_MIN && cellWidth(c) > 0;
 }
 
 export function tableHtml(b: Extract<Block, { t: 'table' }>): string {
