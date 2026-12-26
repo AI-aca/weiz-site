@@ -18,7 +18,7 @@
  */
 import type { PostFile, PostImage, PostType } from '../../posts';
 import type { TemplateCode } from '../../post-template';
-import { clearSent } from '../landed.ts';
+import { adoptSent, clearSent, tabId } from '../landed.ts';
 import { HONOR_CATEGORY, honorKeepBody } from '../publish-check.ts';
 
 export interface DraftFields {
@@ -79,6 +79,8 @@ export interface Draft {
   photosLeft?: number;
   /** 이름으로 정해져 가린 낱말의 맞춰 보기용 값(../name-known.ts nameKey — 이름 글자가 아님). 새로 고침 뒤에도 그 이름을 다시 적으면 막게 둔다 */
   nameKeys?: string[];
+  /** 이 글을 쓴 탭의 이름(뜻 없는 글자 — ../landed.ts). 다른 탭에서 이어 쓸 때 그 탭이 보낸 표시를 찾는 데만 쓴다(resumeDraft). 이 칸이 생기기 전 보관본에는 없다 */
+  tab?: string;
 }
 
 const PREFIX = 'weiz.admin.draft';
@@ -163,7 +165,7 @@ export function resumeKindNote(clicked: string | null, kept: string | null): str
 
 /** 보관 시각 · 걸음을 뺀 내용이 같은가(열기 · 걸음 옮기기만으로 기한이 늘지 않게) */
 function sameContent(a: Draft, b: Draft): boolean {
-  const body = (d: Draft) => stableJson({ ...d, savedAt: 0, step: null });
+  const body = (d: Draft) => stableJson({ ...d, savedAt: 0, step: null, tab: null });
   return body(a) === body(b);
 }
 
@@ -192,7 +194,7 @@ export function keepRestoreNote(d: Draft | null | undefined): string {
 
 export function saveDraft(key: string, original: Draft): boolean {
   if (stopped) return false;
-  const draft = keepSafe(original).draft;
+  const draft = { ...keepSafe(original).draft, tab: tabId() };
   const prev = loadDraft(key);
   if (prev && typeof prev.savedAt === 'number' && sameContent(prev, draft)) draft.savedAt = prev.savedAt;
   try {
@@ -212,6 +214,16 @@ export function loadDraft(key: string): Draft | null {
     return d && d.v === 1 && d.fields ? d : null;
   } catch {
     return null;
+  }
+}
+
+/** 새 글 보관본을 이 탭에서 이어 쓴다: 그 글을 쓰던 탭이 보낸 표시를 넘겨받고(../landed.ts adoptSent), 이제 이 탭의 글로 적는다(보관 시각은 그대로) */
+export function resumeDraft(key: string, d: Draft): void {
+  adoptSent(key, d.tab);
+  try {
+    if (loadDraft(key)) window.localStorage.setItem(key, JSON.stringify({ ...d, tab: tabId() }));
+  } catch {
+    // 저장소를 못 쓰면 넘겨받을 것도 없다.
   }
 }
 

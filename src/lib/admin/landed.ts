@@ -119,6 +119,21 @@ function keepMarks(key: string, list: SentMark[]): void {
   }
 }
 
+/** 이 탭의 이름 — 보관본(editor/draft.ts)에 어느 탭이 쓴 글인지 적는다 */
+export const tabId = (): string => tab();
+/**
+ * 다른 탭(from)이 쓰던 글을 이 탭에서 이어 쓴다: 그 탭이 그 글을 보낸 표시도 넘겨받아, 제목을 고쳐 저장해도 앞서 저장된 글로 잇는다(PR 410 채점).
+ * 그 탭의 표시는 그대로 둔다 — 아직 열려 있으면 거기서 다시 눌러도 두 건이 되지 않게.
+ */
+export function adoptSent(key: string, from: string | undefined, now: number = Date.now()): void {
+  const list = marksOf(key, now);
+  const theirs = list.find((m) => m.tab === from);
+  if (!theirs || list.some((m) => m.tab === tab())) return;
+  const mine = { ...theirs, tab: tab(true) };
+  memo.set(key, mine);
+  keepMarks(key, [...list, mine]);
+}
+
 export function markSent(key: string, post: AnyRow, now: number = Date.now()): void {
   const m = { at: now, print: postPrint(post), tab: tab(true) };
   const others = marksOf(key, now).filter((x) => x.tab !== tab());

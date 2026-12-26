@@ -1652,6 +1652,41 @@ async function main() {
     });
 
     // ── 확인 대기(2단계-나): 원장님 대시보드 · 확인 대기 목록 · 글 확인 · 공개 버튼 자동 검사 / 운영실 대시보드 ──
+    // 목록이 오기 전("불러오는 중…")에 고른 센터 · 정렬도 끝내 반영된다. 고르는 때와 겨루지 않게, 고른 뒤 정한 시간이 지나야 목록이 온다
+    for (const width of [360, 1280])
+      for (const late of [400, 2000])
+        for (const [what, pick, want] of [
+          ['센터', { center: 'gimpo' }, ['notice-82', 'notice-83']],
+          ['정렬', { order: 'new' }, ['notice-83', 'notice-82', 'notice-81']],
+          ['센터 · 정렬', { center: 'gimpo', order: 'new' }, ['notice-83', 'notice-82']],
+        ])
+          await scenario(`확인 대기 목록 ${width}px: 불러오는 중에 고른 ${what} — 목록이 ${late / 1000}초 늦게 와도 반영`, async () => {
+            const page = await newPage(width);
+            const row = (id, center, day) => reviewRow(id, 'pending', { center_id: center, title: `[가짜] 대기 글 ${id}`, requested_at: `2026-12-0${day}T01:00:00Z` });
+            await mock(page, ref, { admin: OWNER, tables: { posts: [row(81, 'songdo', 1), row(82, 'gimpo', 2), row(83, 'gimpo', 3)] } });
+            let send;
+            const picked = new Promise((ok) => (send = ok));
+            await page.route(api('rest'), async (route) => {
+              if (new URL(route.request().url()).pathname.endsWith('/posts')) await picked;
+              return route.fallback();
+            });
+            await page.goto(`${BASE}/admin/review/`);
+            const center = page.locator('[data-queue-center]');
+            const order = page.locator('[data-queue-order]');
+            await center.waitFor();
+            if (pick.center) await center.selectOption(pick.center);
+            if (pick.order) await order.selectOption(pick.order);
+            const count = page.locator('[data-queue-list]').locator('xpath=preceding-sibling::p[contains(@class,"adm-count")]');
+            assert.equal(await count.textContent(), '불러오는 중…', '시험 전제: 고를 때 목록이 아직 오지 않음');
+            await page.waitForTimeout(late);
+            send();
+            await page.locator('[data-queue-list] [data-queue-item]').first().waitFor();
+            assert.deepEqual(await page.locator('[data-queue-list] [data-queue-item]').evaluateAll((els) => els.map((e) => e.getAttribute('data-queue-item'))), want);
+            assert.equal(await count.textContent(), `${want.length}건`);
+            assert.equal(await page.locator('[data-chip="all"]').textContent(), `전체 ${want.length}`);
+            assert.deepEqual([await center.inputValue(), await order.inputValue()], [pick.center ?? '', pick.order ?? 'old'], '고른 값이 바뀜');
+          });
+
     // 공개가 되는 줄은 제목에 [가짜] 대신 "가짜 시험"을 쓴다([가짜]는 대괄호 글자라 자동 검사가 한 번 더 누르라고 확인을 받는다).
     // 금지 문구는 이 파일이 금지 문구 검사(src 전체)에 걸리지 않게 글자 코드로 만든다.
     const BEST = String.fromCharCode(0xcd5c, 0xace0);

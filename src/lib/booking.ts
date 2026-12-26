@@ -301,8 +301,8 @@ export interface SubmitResult {
   unknown?: true;
   /** 같은 번호의 예약이 이미 있었다(앞서 보낸 것이 접수돼 있음) — 이번에 보낸 내용은 센터에 가지 않았다 */
   existed?: true;
-  /** existed 이면서 앞서 보낸 내용과 다름(booking-more sendOnce) — 고친 내용이 센터에 가지 않았다고 알린다 */
-  edited?: true;
+  /** existed 이면서 앞서 보낸 내용과 다름(booking-more sendOnce) — 고친 내용이 센터에 가지 않았다고 알린다. maybe: 어느 내용이 접수됐는지 모름 */
+  edited?: true | 'maybe';
 }
 
 /** 답이 예약 서버(DB)에서 온 것이 아닌 상태 번호: 0 = 답 없음(postgrest-js 가 끊김을 이렇게 돌려준다), 408 · 502 · 504 · 520~524 = 중간 서버가 답을 못 받음 */

@@ -37,7 +37,7 @@ import {
   type PostImage,
   type PostType,
 } from '../../posts';
-import { KEEP_NOTE, clearDraft, draftIds, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, photosLeftNote, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
+import { KEEP_NOTE, clearDraft, draftIds, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, photosLeftNote, resumeDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { bodyField } from '../editor/body-field';
 import { coverPlainField } from '../editor/cover-plain-field';
 import { coverPlainOf, withCoverPlain } from '../../cover-plain';
@@ -679,6 +679,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
               class: 'adm-btn adm-btn--primary',
               'data-restore-use': '',
               onclick: () => {
+                if (!row) resumeDraft(key, stored);
                 teardown();
                 clear(body);
                 openEditor(row, stored, false, edit);

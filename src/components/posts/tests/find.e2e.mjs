@@ -15,6 +15,7 @@ import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -23,7 +24,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 import { idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
-import { EV_CLOSED, FAKE_FILES, FAKE_TABLES, LATE_POSTS } from '../../../../verify/fake-data.mjs';
+import { EV_BARE, EV_CLOSED, FAKE_FILES, FAKE_TABLES, LATE_POSTS } from '../../../../verify/fake-data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.MODAL_PORT ?? 4397);
@@ -340,25 +341,43 @@ function emptyEvents(html) {
   assert.doesNotMatch(/data-holder[\s\S]*?<template/.exec(out)[0], /<li/, '시험 전제: 카드가 남음');
   return out;
 }
+/** 첫 그리기부터 회사 정보의 자리와 보임을 바뀔 때마다 적는다 */
+const watchFooter = (context) => context.addInitScript(() => {
+  window.__footer = [];
+  const look = () => {
+    const f = document.querySelector('.site-footer');
+    if (f?.getClientRects().length && performance.getEntriesByName('first-contentful-paint').length) {
+      const now = `${Math.round(f.getBoundingClientRect().top)} ${getComputedStyle(f).visibility}`;
+      if (window.__footer.at(-1) !== now) window.__footer.push(now);
+    }
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+});
 /** 회사 정보 자리와 지금까지의 밀림 합 */
 const footerNow = (page) => page.evaluate(() => new Promise((done) => {
   let moved = 0;
-  new PerformanceObserver((l) => l.getEntries().forEach((e) => (moved += e.value))).observe({ type: 'layout-shift', buffered: true });
+  const what = []; // 무엇이 언제 어디서 어디로 움직였나 — 떨어진 때 까닭을 바로 읽게
+  new PerformanceObserver((l) => l.getEntries().forEach((e) => {
+    moved += e.value;
+    if (e.value > 0.005) what.push(`${e.value.toFixed(3)} ${Math.round(e.startTime)}ms ${e.sources.map((s) => `${s.node?.className || s.node?.nodeName} ${Math.round(s.previousRect.y)}/${Math.round(s.previousRect.height)}→${Math.round(s.currentRect.y)}/${Math.round(s.currentRect.height)}`).join(', ')}`);
+  })).observe({ type: 'layout-shift', buffered: true });
   setTimeout(() => {
     const footer = document.querySelector('.site-footer');
-    const box = document.querySelector('[data-list-empty] [data-holder], [data-list-empty] [data-status]');
+    const box = document.querySelector('[data-list-empty] [data-holder], [data-list-empty] [data-status]') ?? footer;
     const f = footer.getBoundingClientRect();
-    done({ moved, gap: f.top - box.getBoundingClientRect().bottom, top: f.top, bottom: f.bottom, seen: getComputedStyle(footer).visibility });
+    done({ moved, what: what.join(' | '), path: window.__footer, gap: f.top - box.getBoundingClientRect().bottom, top: f.top, bottom: f.bottom, seen: getComputedStyle(footer).visibility });
   }, 500);
 }));
 
 for (const [pathname, width] of [['/events/', 360], ['/events/', 1280], ['/baegot/stories/', 360], ['/baegot/stories/', 1280]]) {
-  test(`0건으로 만든 목록 ${pathname} ${width}px: 늦게 와도 밀리지 않고 · 정말 0건이면 회사 정보가 화면 맨 아래에 붙음 · 조회 실패면 그대로`, async () => {
+  test(`0건으로 만든 목록 ${pathname} ${width}px: 늦게 와도 밀리지 않고 · 회사 정보는 처음부터 화면 맨 아래(0건 · 조회 실패면 끝까지 그 자리, 깜빡임 없음 — PR 411 채점)`, async () => {
     const isEvents = pathname === '/events/';
     const none = { ...DATA, events: isEvents ? [] : DATA.events };
     const late = { ...DATA, posts: [...DATA.posts, { ...LATE_POSTS[0], id: 109, center_id: 'baegot', title: '[가짜] 배곧 빌드 뒤 이야기' }] };
     const visit = async (data, answer = 'ok') => {
       const o = await open('about:blank', width, { data });
+      await watchFooter(o.context);
       if (isEvents) await o.context.route((u) => u.pathname === pathname, async (route) => {
         const res = await route.fetch();
         return route.fulfill({ response: res, body: emptyEvents(await res.text()) });
@@ -374,7 +393,9 @@ for (const [pathname, width] of [['/events/', 360], ['/events/', 1280], ['/baego
     const a = await visit(late);
     await a.page.locator(isEvents ? '#events .events__list > li' : '[data-list] > li').first().waitFor();
     const filled = await footerNow(a.page);
-    assert.ok(filled.moved < 0.02, `첫 글이 늦게 오며 화면이 밀림 ${filled.moved.toFixed(3)}`);
+    assert.ok(filled.moved < 0.02, `첫 글이 늦게 오며 화면이 밀림 ${filled.moved.toFixed(3)} (${filled.what}) 회사 정보 ${filled.path.join(' → ')}`);
+    // 감췄다 보이지 않는다 — 감춘 프레임이 그려지지 않은 때에만 밀림으로 잡히던 것을 늘 잡는다(PR 416 검사)
+    assert.ok(filled.path.every((p) => p.endsWith(' visible')), `첫 글이 늦게 올 때 회사 정보가 깜빡임: ${filled.path.join(' → ')}`);
     await a.context.close();
     // 정말 0건
     const b = await visit(none);
@@ -384,16 +405,103 @@ for (const [pathname, width] of [['/events/', 360], ['/events/', 1280], ['/baego
     // 하단 고정 막대(1024 아래)가 회사 정보의 아래 끝에 붙는다
     assert.ok(zero.bottom >= 800 - (width < 1024 ? 60 : 0), `회사 정보 아래에 흰 자리가 남음(아래 끝 ${Math.round(zero.bottom)})`);
     assert.equal(zero.seen, 'visible', '회사 정보가 감춰진 채 남음');
-    assert.ok(zero.moved < 0.02, `회사 정보가 올라오며 밀림 ${zero.moved.toFixed(3)}`);
+    assert.ok(zero.moved < 0.02, `회사 정보가 올라오며 밀림 ${zero.moved.toFixed(3)} (${zero.what}) 회사 정보 ${zero.path.join(' → ')}`);
+    assert.equal(zero.path.length, 1, `회사 정보가 옮겨지거나 깜빡임: ${zero.path.join(' → ')}`);
     await b.context.close();
-    // 조회 실패: 글이 있을 수도 있으므로 처음 모양 그대로
+    // 조회 실패: 처음 모양 그대로
     const c = await visit(late, 'fail');
     await c.page.waitForTimeout(3000);
     const failed = await footerNow(c.page);
-    assert.ok(failed.top > 700 && failed.moved < 0.02 && failed.seen === 'visible', JSON.stringify(failed));
+    assert.ok(failed.path.length === 1 && failed.moved < 0.02 && failed.seen === 'visible', JSON.stringify(failed));
     await c.context.close();
   });
 }
+
+test('0건으로 만든 목록: 회사 정보의 HTML 이 중간에서 끊겨 늦게 와도 밀리지 않는다(PR 416 검사, 밀림 0.13 ~ 0.21)', async () => {
+  const slow = createServer(async (req, res) => {
+    const name = new URL(req.url, BASE).pathname;
+    const html = name.endsWith('/');
+    const body = await readFile(path.join(ROOT, 'dist', name, html ? 'index.html' : '')).catch(() => null);
+    const type = { '.css': 'text/css', '.js': 'text/javascript' }[path.extname(name)] ?? (html ? 'text/html; charset=utf-8' : 'application/octet-stream');
+    res.writeHead(body ? 200 : 404, { 'content-type': type });
+    if (!html || !body) return res.end(body ?? '');
+    const start = body.indexOf('<footer');
+    const cut = body.indexOf('<', Math.round((start + body.indexOf('</footer>')) / 2));
+    res.write(body.subarray(0, cut));
+    setTimeout(() => res.end(body.subarray(cut)), 600);
+  });
+  await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+  try {
+    for (const width of [360, 1280]) {
+      const { page, context } = await open('about:blank', width);
+      await watchFooter(context);
+      await page.goto(`http://127.0.0.1:${slow.address().port}/baegot/stories/`);
+      const now = await footerNow(page);
+      assert.ok(now.moved < 0.01, `${width}: 회사 정보가 자라며 밀림 ${now.moved.toFixed(3)} (${now.what})`);
+      assert.ok(now.bottom - now.top > 100 && now.seen === 'visible', `${width}: 다 읽은 뒤에도 회사 정보가 없음`);
+      await context.close();
+    }
+  } finally {
+    slow.closeAllConnections();
+    slow.close();
+  }
+});
+
+test('0건으로 만든 목록: 글꼴이 늦게 와도 회사 정보가 밀리지 않고, 센터 이름은 로고와 한 줄이다 — 넓은 대체 글꼴 · 보통 대체 글꼴(PR 416 검사, 밀림 0.10 ~ 0.19)', async () => {
+  for (const wide of [true, false])
+    for (const [pathname, width] of [['/baegot/stories/', 360], ['/baegot/stories/', 375], ['/baegot/stories/', 1280], ...(wide ? [] : [['/events/', 360]])]) {
+      const { page, context } = await open('about:blank', width);
+      await watchFooter(context);
+      await context.route('**/rest/v1/**', (route) => route.abort());
+      await context.route('**/*.woff2', async (route) => {
+        await new Promise((r) => setTimeout(r, 500));
+        return route.continue();
+      });
+      // 기기마다 다른 대체 글꼴 폭: 크기를 맞춘 값을 키워 넓은 쪽을 흉내 낸다(리눅스는 맞춘 글꼴이 없어 처음부터 넓다)
+      if (wide)
+        await context.route('**/*.css', async (route) => {
+          const res = await route.fetch();
+          return route.fulfill({ response: res, body: (await res.text()).replace(/size-adjust:\s*[\d.]+%/g, 'size-adjust:108%') });
+        });
+      if (pathname === '/events/')
+        await context.route((u) => u.pathname === pathname, async (route) => {
+          const res = await route.fetch();
+          return route.fulfill({ response: res, body: emptyEvents(await res.text()) });
+        });
+      await page.goto(BASE + pathname);
+      await page.evaluate(() => document.fonts.ready);
+      const now = await footerNow(page);
+      const at = `${pathname} ${width}${wide ? ' 넓은 대체 글꼴' : ''}`;
+      assert.ok(now.moved < 0.02, `${at}: 밀림 ${now.moved.toFixed(3)} (${now.what}) 회사 정보 ${now.path.join(' → ')}`);
+      if (pathname !== '/events/') {
+        const row = await page.evaluate(() => ['img', '.site-footer__center-name'].map((s) => document.querySelector(`.site-footer__logo ${s}`).getBoundingClientRect()).map((r) => [r.top, r.bottom]));
+        assert.ok(row[1][0] < row[0][1] && row[0][0] < row[1][1], `${at}: 센터 이름이 로고와 다른 줄 ${JSON.stringify(row)}`);
+      }
+      await context.close();
+    }
+});
+
+test('빌드 뒤 올라온 일정의 임시 화면: 읽는 동안에도 · 읽은 뒤에도 회사 정보가 움직이지 않는다 — 찾음 · 없음 · 번호 빠짐 · 통합(구글 점수 점검 2026-12-26, 밀림 0.16 ~ 0.77)', async () => {
+  const none = '00000000-0000-0000-0000-000000000000';
+  for (const width of [360, 1280])
+    for (const [url, done] of [[`/songdo/notices/event/?id=${EV_BARE}`, '[data-found]'], [`/songdo/notices/event/?id=${none}`, '[data-missing]'], ['/songdo/notices/event/', '[data-missing]'], [`/events/?id=${EV_BARE}`, '[data-found]']]) {
+      const { page, context } = await open('about:blank', width);
+      await watchFooter(context);
+      await context.route('**/rest/v1/**', async (route) => {
+        await new Promise((r) => setTimeout(r, 700));
+        return route.fallback();
+      });
+      await page.goto(BASE + url);
+      await page.locator(`[data-event-detail] ${done}`).waitFor();
+      const now = await footerNow(page);
+      const at = `${width} ${url}`;
+      assert.ok(now.moved < 0.01, `${at}: 밀림 ${now.moved.toFixed(3)} (${now.what})`);
+      assert.equal(now.path.length, 1, `${at}: 회사 정보가 움직임 ${now.path.join(' → ')}`);
+      assert.equal(await page.locator('.detail__back').isVisible(), true, `${at}: [목록으로]`);
+      assert.equal(await page.locator('#events').isVisible().catch(() => false), false, `${at}: 목록이 남음`);
+      await context.close();
+    }
+});
 
 test('글 목록: 분류 칩으로 걸러 0건 · 찾아서 0건이면 찾기 칸은 그대로 보인다', async () => {
   const { page, context } = await open('/cheongna/stories/');

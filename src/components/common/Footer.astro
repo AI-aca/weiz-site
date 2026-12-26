@@ -182,6 +182,19 @@ function bizRows(c: FooterCenter) {
     letter-spacing: 0;
   }
 
+  /* 360 부터는 다섯 센터 모두 한 줄에 들어간다. 글꼴이 오기 전 넓은 대체 글꼴에서도 이름이 둘째 줄로 내려갔다 올라오지 않게(PR 416 검사, 밀림 0.127) — 이름이 길면 제 칸 안에서 줄을 바꾼다 */
+  @media (min-width: 360px) {
+    .site-footer__logo:has(.site-footer__center-name) {
+      flex-wrap: nowrap;
+      margin-right: -20px; /* 기기 글꼴이 조금 넓어도 이름이 꺾이지 않게 옆 여백까지 쓴다 */
+    }
+
+    .site-footer__center-name {
+      min-width: 0;
+      word-break: normal;
+    }
+  }
+
   .site-footer__centers {
     margin-top: 12px;
   }

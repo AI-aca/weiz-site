@@ -704,7 +704,8 @@ test('센터 [학년별 과정표 보기]: 센터 화면 그 구역 안에서 �
   for (const width of [360, 1280]) {
     const { page, context, errors } = await newPage(width);
     await page.goto(`${BASE}/songdo/`);
-    assert.equal(await page.locator('main a[href^="/#"]').count(), 0, '통합 첫 화면 가운데로 가는 단추');
+    // 숨은 전화 링크(data-center-phone-link)는 센터를 고르면 그 전화로 바뀌는 칸이라 세지 않는다
+    assert.equal(await page.locator('main a[href^="/#"]:not([data-center-phone-link][hidden])').count(), 0, '통합 첫 화면 가운데로 가는 단추');
     const open = page.locator('#program [data-curri-table] summary');
     /** 단추에 보이는 글자(화면 밖 구역은 아직 그리지 않아 빈 글자라 먼저 화면에 넣고 기다린다) */
     const says = async (text) => {

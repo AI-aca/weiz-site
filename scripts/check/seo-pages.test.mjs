@@ -144,6 +144,12 @@ test('센터 설명의 주소가 구조 정보의 주소와 다르면 알림만(
   assert.equal(warnings.length, 1, warnings.join('\n'));
 });
 
+test('주소 없는 링크는 감춰 두어도 잡고, 틀(template) 안의 것은 지나간다(예약 칸의 숨은 센터 전화 — 검색 -8점, 구글 점수 점검 2026-12-26)', async () => {
+  const errors = async (body) => (await check({ 'index.html': page({ ...HOME, body }) })).errors;
+  assert.deepEqual(await errors('<template><a class="card">카드</a></template><a href="/#centers" hidden>전화</a>'), []);
+  assert.match((await errors('<a class="bf-call" hidden>전화</a>')).join(), /index\.html: 주소\(href\) 없는 링크/);
+});
+
 test('글 본문의 임시 주소 · 관리자 링크는 알림만(배포를 막지 않음)', async () => {
   const { errors, warnings } = await check({ 'songdo/notices/1/index.html': page({ ...POST, body: '<a href="https://weiz.pages.dev/admin/">x</a>' }) });
   assert.deepEqual(errors, []);

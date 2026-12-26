@@ -110,6 +110,37 @@ test('새 글: 서버가 거절하면 표시를 지우고, 표시에는 글 내�
   clearSent('k3');
 });
 
+test('이어 쓰는 글은 그 글을 보낸 탭의 표시를 넘겨받는다: 고쳐 저장해도 앞 글로 잇고, 다른 탭이 쓰던 다른 글에는 붙지 않는다(PR 410 재채점)', async () => {
+  const box = new Map<string, string>();
+  const g = globalThis as { localStorage?: unknown };
+  const had = Object.getOwnPropertyDescriptor(g, 'localStorage');
+  Object.defineProperty(g, 'localStorage', { configurable: true, value: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v), removeItem: (k: string) => void box.delete(k) } });
+  try {
+    // 탭마다 모듈이 따로 — 저장소만 같다
+    const tabOf = async (n: string) => (await import(`../landed.ts?tab=${n}`)) as typeof import('../landed.ts');
+    const [one, two, three] = [await tabOf('1'), await tabOf('2'), await tabOf('3')];
+    assert.equal(typeof two.adoptSent, 'function', '표시를 넘겨받는 adoptSent 가 있어야 함');
+    const post = { type: 'notice', title: '[가짜] 앞 글', body: '가짜', template: 'general_notice' };
+    const edited = { ...post, title: '[가짜] 고친 글' };
+    const db: Row[] = [{ ...post, id: 7, created_at: new Date().toISOString() }];
+    const s = server((c) => (c.op === 'insert' ? { data: { id: 8 } } : { data: db }));
+    const save = (tab: typeof one) => tab.makeOnce<Row>(s.sb, { uid: 'u1', key: 'k9', post: edited, send: () => s.sb.from('posts').insert(edited) as never, found: (r) => r });
+    one.markSent('k9', post);
+    // 셋째 탭: 둘째 탭이 쓰던(보내지 않은) 글을 이어 씀 → 첫 탭이 보낸 글에 붙지 않는다
+    three.adoptSent('k9', two.tabId());
+    assert.equal(three.readSent('k9'), null);
+    three.adoptSent('k9', undefined);
+    assert.equal(three.readSent('k9'), null, '누가 쓴 글인지 모르면 넘겨받지 않음');
+    two.adoptSent('k9', one.tabId());
+    const r = await save(two);
+    assert.deepEqual([r.found, (r.data as Row).id, s.sent('insert')], [true, 7, 0]);
+    assert.ok(one.readSent('k9'), '첫 탭이 아직 열려 있으면 거기서도 이어야 함');
+  } finally {
+    if (had) Object.defineProperty(g, 'localStorage', had);
+    else delete g.localStorage;
+  }
+});
+
 test('설명회 고치기: 읽은 뒤 생긴 일이 정원 자동 마감뿐이면 새로 읽은 줄 위에 한 번 더, 다른 칸이 바뀌었으면 거절 그대로', async () => {
   const post = { id: 5, updated_at: 'p1' };
   const event = { id: 'e', capacity: 20, location: '가짜 3층', is_closed: false, closed_reason: null, updated_at: 'e1' };
