@@ -32,6 +32,8 @@ const { center, pageTitle, description, heading, chip, fullTitle, seo, event } =
 
 <CenterLayout center={center} title={fullTitle ?? `${pageTitle} | ${center.name} | ${BRAND}`} description={description} seo={seo} event={event}>
   <slot name="head" slot="head" />
+  {/* 머리말 위 줄(교습비의 "← {센터}로 돌아가기") */}
+  <slot name="back" />
   {
     heading && (
       <PageHead title={heading} kicker={center.name}>

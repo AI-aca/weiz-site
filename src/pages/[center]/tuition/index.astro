@@ -31,6 +31,10 @@ const asOf = asOfText(tuition.asOf);
 ---
 
 <CenterSubPage center={center} pageTitle="교습비 등 안내" heading="교습비 등 안내" description={`와이즈만 ${center.name} 교습비 등 안내입니다.`} chip="">
+  {/* 맨 위에 둔다: 표 아래에 두면 표 길이에 따라 처음 열린 화면에서 아래 고정 단추에 일부 가렸다(시흥배곧 44px 가운데 19px 만 보임) */}
+  <p slot="back" class="container tuition__back">
+    <a href={centerPath(center.id)}><span aria-hidden="true">←</span><span>{center.name}{euroRo(center.name)} 돌아가기</span></a>
+  </p>
   <div class="container tuition" id="tuition">
     <p class="tuition__academy">
       <span data-db-text={center.corp_name == null ? undefined : ''}>{center.corp_name ?? `[${center.name} 법인명]`}</span> ·{' '}
@@ -58,9 +62,6 @@ const asOf = asOfText(tuition.asOf);
         }
       </tbody>
     </table>
-    <p class="tuition__back">
-      <a href={centerPath(center.id)}><span aria-hidden="true">←</span><span>{center.name}{euroRo(center.name)} 돌아가기</span></a>
-    </p>
   </div>
 </CenterSubPage>
 
@@ -134,7 +135,17 @@ const asOf = asOfText(tuition.asOf);
   }
 
   .tuition__back {
-    margin-top: 28px;
+    padding-top: 8px;
+  }
+
+  .tuition__back ~ :global(.page-head) {
+    padding-top: 16px;
+  }
+
+  @media (min-width: 1024px) {
+    .tuition__back ~ :global(.page-head) {
+      padding-top: 32px;
+    }
   }
 
   /* 입시정보 · 처리방침의 "← {센터}로 돌아가기" 줄(hub/FromCenterBack.astro .from-center__link)과 같은 말 · 같은 꼴(PR 377 · 379 채점).

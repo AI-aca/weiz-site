@@ -447,6 +447,20 @@ test('교습비 화면의 돌아가는 줄은 처리방침 · 입시정보 화�
   }
 });
 
+test('교습비 화면의 돌아가는 줄은 처음 열린 자리에서 아래 고정 단추에 가리지 않는다 — 센터마다(구글 점수 점검 2026-12-26: 시흥배곧 44px 가운데 19px 만 보임)', async () => {
+  for (const c of CENTERS)
+    for (const [width, height] of [[360, 640], [360, 740], [390, 844], [412, 823]]) {
+      const { page, context } = await openPage(browser, `${base}/${c}/tuition/`, { width, height });
+      const seen = await page.locator('.tuition__back a').evaluate((a) => {
+        const r = a.getBoundingClientRect();
+        const own = (y) => a.contains(document.elementFromPoint(r.left + r.width / 2, y));
+        return { top: own(r.top + 1), bottom: own(r.bottom - 1), above: r.bottom <= document.querySelector('h1').getBoundingClientRect().top };
+      });
+      assert.deepEqual(seen, { top: true, bottom: true, above: true }, `${c} ${width}×${height}`);
+      await context.close();
+    }
+});
+
 test('같은 옅은 바탕 구역이 잇달아 붙으면 사이에 1px 줄이 있다', async () => {
   const missing = [];
   let pairs = 0;
