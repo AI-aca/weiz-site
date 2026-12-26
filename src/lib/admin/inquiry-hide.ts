@@ -12,6 +12,7 @@
  * 결과는 바뀐 줄 수로 가린다(RLS 가 막으면 오류가 아니라 0줄): 0줄이면 다시 읽어 없음 = 이미 지워짐, 이미 그 상태 = 이미 숨김/보임, 아니면 권한 밖.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { NETWORK_LOST } from './landed.ts';
 // .ts 확장자: 단위 시험(node 형 지우기)이 바로 읽는다(dom.ts 와 같음)
 import { errorText } from './dom.ts';
 import { managesCenter } from './my-centers.ts';
@@ -71,7 +72,7 @@ export type InquiryHideOutcome =
   | { kind: 'notReady' }
   | { kind: 'error'; message: string };
 
-const isNetwork = (e: DbError) => /Failed to fetch|NetworkError|Load failed|aborted|timeout/i.test(e?.message ?? '');
+const isNetwork = (e: DbError) => NETWORK_LOST.test(e?.message ?? '');
 const isDenied = (e: DbError) => e?.code === '42501' || /row-level security|permission denied/i.test(e?.message ?? '');
 
 function fromError(e: DbError): InquiryHideOutcome {

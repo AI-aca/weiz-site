@@ -21,6 +21,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { chromium } from 'playwright';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 import sharp from 'sharp';
 import { build } from 'vite';
 import { SCENE_FACES, SCENE_TAG, makeFixtures } from './mask-fixtures.mjs';
@@ -36,7 +37,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 
 const results = [];
 /** 시나리오가 연 창(실패해도 다음 시나리오 전에 닫는다) */
-const contexts = new Set();
+let pages;
 async function scenario(name, fn) {
   // MASK_ONLY=낱말 이면 이름에 그 낱말이 든 시나리오만(고칠 때 빨리 돌려 보기)
   if (process.env.MASK_ONLY && !name.includes(process.env.MASK_ONLY)) return;
@@ -49,8 +50,7 @@ async function scenario(name, fn) {
     results.push({ name, ok: false, err });
     console.error(`✗ ${name}\n  ${err.stack ?? err}`);
   } finally {
-    for (const c of contexts) await c.close().catch(() => {});
-    contexts.clear();
+    await pages.closeAll();
   }
 }
 
@@ -122,7 +122,6 @@ async function newPage(browser, width) {
     deviceScaleFactor: mobile ? 2 : 1,
     locale: 'ko-KR',
   });
-  contexts.add(context);
   // 쪽이 만든 캔버스를 모두 적어 둔다(닫은 뒤 원본 화소가 메모리에 남지 않았는지 — 비운 캔버스는 0×0)
   await context.addInitScript(() => {
     const make = Document.prototype.createElement;
@@ -397,6 +396,7 @@ async function main() {
   const dist = await bundle();
   const server = await serve(dist, await adminCss());
   const browser = await chromium.launch();
+  pages = trackPages(browser);
   const SCENE = { width: 1600, height: 1200 };
   const scenePt = (f) => ({ x: f.x * SCENE.width, y: f.y * SCENE.height });
 

@@ -6,7 +6,7 @@
  * 실행: node --test src/components/center/tests/fake-data.test.mjs
  * 캡처: reports/center-fake/*.png
  */
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STALL_WAIT_MS, firstScreenLaid, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
 import { EV_BARE, EV_HUB, EV_OPEN, FAKE_FILES, FAKE_RESULT_ENTRIES, FAKE_TABLES, LATE_POSTS, withoutResultTables } from '../../../../verify/fake-data.mjs';
@@ -104,6 +105,7 @@ async function assertResultsPreparing(page, preparing) {
 
 let server;
 let browser;
+let pages; // 연 창 — 시험마다(떨어진 때도) 닫는다
 const requests = [];
 
 before(async () => {
@@ -121,8 +123,10 @@ before(async () => {
     await new Promise((r) => setTimeout(r, 300));
   }
   browser = stallSafe(await chromium.launch()); // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
+  pages = trackPages(browser);
 });
 
+afterEach(() => pages?.closeAll());
 after(async () => {
   await browser?.close();
   server?.kill();

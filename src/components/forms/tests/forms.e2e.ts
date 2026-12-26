@@ -11,11 +11,12 @@
  *
  * 3초 제출 차단은 Playwright 의 가짜 시계(page.clock)로 시간을 앞당겨 통과시킨다.
  */
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, type Browser, type Page, type Route } from 'playwright';
 // 신청 넣기 DB 판정(트리거 inquiries_event_guard · 제약 inquiries_event_kind_check)을 흉내 내는 공용 시험 도우미 — 관리자 가짜 DB(mock.mjs)와 같은 것
 import { inquiryInsertCheck, inquiryRefuseStatus } from '../../../lib/__tests__/inquiry-guard.mjs';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 import { axDescription } from '../../../../scripts/lib/ax-description.mjs';
 import { FAKE_HOURS_MON_CLOSED } from '../../../../verify/fake-data.mjs';
 
@@ -36,9 +37,12 @@ const SOON = (() => {
 })();
 
 let browser: Browser;
+let pages: ReturnType<typeof trackPages> | undefined; // 연 창 — 시험마다(떨어진 때도) 닫는다
 before(async () => {
   browser = await chromium.launch();
+  pages = trackPages(browser);
 });
+afterEach(() => pages?.closeAll());
 after(async () => {
   await browser?.close();
 });
