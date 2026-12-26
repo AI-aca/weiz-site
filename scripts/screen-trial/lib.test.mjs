@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from './lib.mjs';
+import { waitAi } from './flows.mjs';
 
 const OK_NOTE = '원장님 2026-12-23 화면 단추 실제 시험 1판 승인';
 
@@ -18,6 +19,33 @@ test('인자: 실제 판은 --live · WEIZ_TRIAL_LIVE=yes · --approval 셋이 �
   assert.deepEqual([o.live, o.approval, o.only], [true, OK_NOTE, ['c']]);
   assert.throws(() => L.parseArgs(['--only', 'd'], {}), /--only/);
   assert.equal(L.parseArgs(['--slow', '60'], {}).slowMs, 60_000);
+});
+
+test('진행 표시 11초는 AI 요청이 나간 때부터 센다 — 보내기 전 그림 준비가 11초를 넘겨도 한 번만 적는다(GitHub 2026-12-26, 준비 11.1초)', async () => {
+  // 가짜 화면: 0 ~ 14초 그림 준비(진행 표시는 이미 보임) → 고르기 → 20초에 AI 요청 → 35초에 결과
+  let now = 1_000_000;
+  const start = now;
+  const real = Date.now;
+  Date.now = () => now;
+  const rec = { requests: [{ name: 'ai-extract(판 확인)', start: new Date(now).toISOString(), end: null }], progress: [], step: async () => {} };
+  const shows = { ask: () => now - start >= 14_000 && now - start < 20_000, done: () => now - start >= 35_000, error: () => false, progress: () => true };
+  const page = {
+    locator: (name) => {
+      const loc = { count: async () => 1, first: () => loc, isVisible: async () => shows[name](), innerText: async () => (rec.requests.length > 1 ? '자료를 읽는 중입니다(최대 2분).' : '그림을 준비하는 중입니다.') };
+      return loc;
+    },
+    waitForTimeout: async (ms) => void (now += ms),
+  };
+  const wait = { progress: 'progress', done: 'done', error: 'error', label: '읽는 중' };
+  try {
+    assert.equal(await waitAi({ page, secrets: [] }, rec, { ...wait, ask: 'ask' }), 'ask');
+    now = start + 20_000;
+    rec.requests.push({ name: 'ai-extract', start: new Date(now).toISOString(), end: null });
+    assert.equal(await waitAi({ page, secrets: [] }, rec, wait), 'result');
+  } finally {
+    Date.now = real;
+  }
+  assert.deepEqual(rec.progress.map((p) => [p.at, p.shown, p.text]), [[11_000, true, '자료를 읽는 중입니다(최대 2분).']]);
 });
 
 test('장부: 흐름마다 1번 · 한 판 3번 · 누적 멈춤 값, 예약 뒤 잰 값으로 고침(모르면 상한 그대로)', () => {

@@ -5,3 +5,4 @@
 export { cardPlace, eventHref, eventOwnerLabel, eventShown, eventThumbFiles, eventThumbs, fetchListEvents, formatEventDate } from './hub-data';
 export { ENROLLED_BADGE, EVENT_KIND_LABEL, enrolledNoticeText, eventReserveHref, eventState, eventTargetText } from '../../lib/post-event';
 export { cardEventText } from '../posts/card-event';
+export { settleEmpty } from '../posts/empty-list';
