@@ -6,8 +6,7 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 <AdminLayout title="공지사항" active="notices" />
 
 <script>
-  import { boot } from '../../lib/admin/boot';
-  import { postsScreen } from '../../lib/admin/screens/posts';
+  import { start } from '../../lib/admin/start';
 
-  void boot(postsScreen('notice'));
+  void start(() => import('../../lib/admin/screens/posts').then((m) => m.postsScreen('notice')));
 </script>

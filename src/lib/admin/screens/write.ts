@@ -56,7 +56,6 @@ import {
   templateReady,
   validateTemplate,
   type TemplateCode,
-  type TemplateDef,
   type TemplateProblem,
 } from '../../post-template';
 import { eulReul } from '../../josa';
@@ -129,7 +128,6 @@ import { AI_INPUT_LIMITS, type AllowSource } from '../../ai-guard';
 import { checkRecentAiRun, type RecoverFound } from '../ai-recover';
 import {
   AI_TEXT,
-  aiTemplate,
   buildRequest,
   callAiWrite,
   canRetry,
@@ -203,9 +201,10 @@ import type { AiRequestTemplate } from '../ai-sources';
 import { stepNavList, type NavStep } from '../step-nav';
 import { MF_FAIL, MF_TEXT, flowSteps, makeFromHref, pickFile, type MfImageKind } from '../make-from-read';
 import { TEXT_PIC_DOC, TEXT_PIC_READ, TEXT_PIC_WHERE, textPicFill, textPicTarget } from '../text-pic-read';
-import { readPdf, readTextPics, type TextPicRead } from './text-pic-call';
+import type { TextPicRead } from './text-pic-call';
+import { MISC, type WTemplate, isMisc, tplDef, dbTemplate, hasMake, type StepKey, type StepDef, stepsFor } from './write-steps';
 import type { PdfLook } from '../pdf-pages';
-import { pdfPickBox } from '../pdf-pick';
+import { PART_WAIT_TEXT, latePart } from '../late-part';
 import type { PictureLook } from '../picture-look';
 import type { PdfPick } from '../pdf-send';
 import { DIRECT_TEXT } from '../make-from-direct';
@@ -261,24 +260,6 @@ import { targetGradesPicker } from '../editor/grade-pick';
 
 type Row = Record<string, unknown> & { id: number };
 
-export type StepKey = 'pick' | 'info' | 'make' | 'preview' | 'request';
-
-export interface StepDef {
-  key: StepKey;
-  label: string;
-}
-
-/** 걸음 목록. 마지막 걸음 이름은 역할마다(운영실: 확인 요청, 원장님: 공개 — 원장님은 바로 공개할 수 있다). AI 를 붙인 틀은 "만들기" 걸음이 더해진다. */
-export function stepsFor(isOwner: boolean, template: WTemplate | null = null): StepDef[] {
-  return [
-    { key: 'pick', label: '틀 고르기' },
-    { key: 'info', label: '주요 정보' },
-    ...(hasMake(template) ? [{ key: 'make' as const, label: '만들기' }] : []),
-    { key: 'preview', label: '미리보기' },
-    { key: 'request', label: isOwner ? ACTION_LABEL.publish : ACTION_LABEL.request },
-  ];
-}
-
 /**
  * 틀을 고르기 전 걸음 안내: 틀 고르기의 "1/4"가 AI 로 만드는 틀을 고르면 "2/5"가 되어 헷갈렸다(관리자 화면 걷기 12-23 2-7) — 처음부터 알린다.
  * 틀을 고르면 곧 주요 정보로 넘어가므로 고른 뒤 글("…을 골랐습니다.")은 그대로
@@ -329,22 +310,6 @@ const AUTOSAVE_MS = 600;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/**
- * 센터 이모저모(원장님 요구 2026-12-16): 틀이 없는 분류 글이지만 이 화면에서는 틀처럼 고르고 AI(사진 + 한 줄 메모)로 만든다.
- * 이 값은 화면에서만 쓴다 — DB 에는 template null · 분류 센터 이모저모로 저장한다(posts_template_check 가 새 틀 값을 받지 않는다).
- * 서버 AI 틀 이름도 같은 값(supabase/functions/ai-write handler.ts center_misc).
- */
-export const MISC = 'center_misc' as const;
-export type WTemplate = TemplateCode | typeof MISC;
-export const isMisc = (t: unknown): t is typeof MISC => t === MISC;
-/** 이모저모의 틀 정의 꼴(자료 칸 없음 — 제목 · 요약 · 본문 · 사진) */
-export const MISC_DEF: Omit<TemplateDef, 'code'> = { label: DIRECT_STORY_CATEGORY, type: 'story', categoryLabel: DIRECT_STORY_CATEGORY, data: 'none', fields: [] };
-/** 틀 정의(이모저모 포함) */
-export const tplDef = (t: WTemplate): Omit<TemplateDef, 'code'> => (isMisc(t) ? MISC_DEF : TEMPLATES[t]);
-/** DB 에 넣는 틀 값(이모저모는 null) */
-export const dbTemplate = (t: WTemplate | null): TemplateCode | null => (isMisc(t) ? null : t);
-/** 만들기 걸음이 있는 틀(AI 를 붙인 틀 · 이모저모) */
-export const hasMake = (t: WTemplate | null): boolean => isMisc(t) || aiTemplate(t);
 /** 저장한 틀 없는 센터 이모저모 글(이 화면은 ?misc=1 로 연 임시저장 글만 연다 — 그 밖은 센터 이야기 글쓰기 화면) */
 export const miscRow = (r: Record<string, unknown>): boolean => (r.template === null || r.template === undefined) && r.type === 'story' && r.category === DIRECT_STORY_CATEGORY;
 
@@ -623,6 +588,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   };
   /** 가리기 창에서 [글로 옮기기]를 고른 그림(사진으로 올리지 않음 — 화면 메모리에만, ../doc-images.ts TEXT_PIC_TEXT) */
   const textPics: File[] = [];
+  /**
+   * 그림 · PDF 읽기(문서 읽기 · 쪽 고르기 화면)는 쓸 때 받는다 — 이 화면을 여는 데는 필요 없다(2026-12-27). 받는 동안에도 단추는 바로 "읽는 중"이 된다.
+   * 고르는 사이 미리 받기 시작한다(readPart.warm).
+   */
+  const readPart = latePart(async () => {
+    const [call, pick] = await Promise.all([import('./text-pic-call'), import('../pdf-pick')]);
+    return { ...call, pdfPickBox: pick.pdfPickBox };
+  });
   let step: StepKey = row ? 'info' : 'pick';
   let resumed: Draft | null = null;
   /** 보관 뒤 서버 글이 바뀌었다: 어느 것으로 이어 할지 고를 때까지 칸을 그리지 않는다(W4) */
@@ -4610,7 +4583,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     picRead.error = '';
     picRead.note = '';
     drawTextPics();
-    const r = await readTextPics(ctx, textPics, {
+    const part = await readPart.get();
+    if (!root.isConnected) return;
+    if (!part) {
+      picRead.busy = false;
+      picRead.error = PART_WAIT_TEXT.failed;
+      drawTextPics();
+      return textPicSlot?.querySelector<HTMLElement>('[data-text-pics-error]')?.focus();
+    }
+    const r = await part.readTextPics(ctx, textPics, {
       centerId: state.center_id,
       postId: row?.id ?? null,
       template: state.template,
@@ -4700,7 +4681,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     });
     const btn = h(
       'button',
-      { type: 'button', class: 'adm-btn', 'data-doc-read': '', disabled: picRead.busy || picRead.closed, 'aria-busy': picRead.busy && picRead.from === 'doc' ? 'true' : 'false', onclick: () => input.click() },
+      { type: 'button', class: 'adm-btn', 'data-doc-read': '', disabled: picRead.busy || picRead.closed, 'aria-busy': picRead.busy && picRead.from === 'doc' ? 'true' : 'false',
+        onclick: () => {
+          readPart.warm();
+          input.click();
+        },
+      },
       picRead.busy && picRead.from === 'doc' ? t.reading : t.button,
     );
     const mine = picRead.from === 'doc';
@@ -4716,7 +4702,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     );
   }
 
-  const docAskBox = (a: NonNullable<typeof docAsk>): HTMLElement => pdfPickBox(a.look, a.file.name, false, (v) => void readDoc(a.file, v));
+  // 고르게 할 것이 생겼다는 것은 읽기 조각을 이미 받았다는 뜻이다
+  const docAskBox = (a: NonNullable<typeof docAsk>): HTMLElement | null => readPart.now()?.pdfPickBox(a.look, a.file.name, false, (v) => void readDoc(a.file, v)) ?? null;
 
   async function readDoc(f: File, answer?: PdfPick): Promise<void> {
     if (picRead.busy) return;
@@ -4732,9 +4719,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     picRead.busy = true;
     docRedraw();
+    const part = await readPart.get();
+    if (!root.isConnected) return;
+    if (!part) {
+      picRead.busy = false;
+      picRead.error = PART_WAIT_TEXT.failed;
+      return docRedraw('[data-doc-read-error]');
+    }
     // PDF 속 그림 → 사진 후보(가리기를 거쳐야 올라감) · 글자 → 같은 ai-extract 한 번. 그림 꺼내기가 실패해도 글자 읽기는 한다
     const [r, pics] = await Promise.all([
-      readPdf(ctx, f, {
+      part.readPdf(ctx, f, {
         centerId: state.center_id,
         postId: row?.id ?? null,
         template: state.template,
@@ -4837,6 +4831,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       textPicSlot.replaceChildren(...(done ? [done] : []));
       return;
     }
+    if (!picRead.closed && !picRead.off && !aiOff) readPart.warm();
     const reader =
       picRead.closed || picRead.off
         ? null
@@ -4866,7 +4861,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     });
     box.tabIndex = -1;
     const ask = reader && !picRead.busy ? picAsk : null;
-    const pick = ask ? pdfPickBox(ask, '', false, (v) => void readPics({ look: ask, pick: v }), ask.items.map((x) => x.name)) : null;
+    const pick = ask ? readPart.now()?.pdfPickBox(ask, '', false, (v) => void readPics({ look: ask, pick: v }), ask.items.map((x) => x.name)) : null;
     textPicSlot.replaceChildren(...(done ? [done] : []), box, ...(pick ? [pick] : []));
   }
 

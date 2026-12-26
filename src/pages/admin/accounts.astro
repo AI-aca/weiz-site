@@ -6,8 +6,7 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 <AdminLayout title="관리자 계정" active="accounts" form />
 
 <script>
-  import { boot } from '../../lib/admin/boot';
-  import { accountsScreen } from '../../lib/admin/screens/accounts';
+  import { start } from '../../lib/admin/start';
 
-  void boot(accountsScreen, { ownerOnly: true });
+  void start(() => import('../../lib/admin/screens/accounts').then((m) => m.accountsScreen), { ownerOnly: true });
 </script>

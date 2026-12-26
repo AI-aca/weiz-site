@@ -10,7 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { h } from '../dom';
 import { revealBox, scrollIntoBand, showFieldErrors } from '../field-error';
 import { removeMedia } from '../media';
-import { draftsStopped } from './draft';
+import { draftsStopped, FLUSH_EVENT } from './draft-store';
 import { MEDIA_DROP_TEXT, mediaToRemove, type MediaSet } from '../review';
 import type { PostFile, PostImage, PostType } from '../../posts';
 
@@ -148,9 +148,6 @@ export function dropNotes(originalOf: () => MediaSet): { photos: HTMLElement; co
 export async function cleanupMedia(supabase: SupabaseClient, original: MediaSet, kept: MediaSet, fresh: Iterable<string>): Promise<void> {
   for (const url of mediaToRemove(original, kept, fresh)) await removeMedia(supabase, url);
 }
-
-/** 로그아웃 직전에 화면이 쓰던 내용을 보관하게 하는 신호(boot.ts logout 이 보낸다 — 건수를 세기 전에) */
-export const FLUSH_EVENT = 'weiz:draft-flush';
 
 /**
  * 기기 보관 때: 화면이 가려질 때(전화 · 앱 전환) · 창을 닫을 때 · 로그아웃 직전 store() 를 부른다.

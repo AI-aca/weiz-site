@@ -7,7 +7,7 @@
  * 방문자 가입 화면은 만들지 않는다. 권한은 총괄 관리자가 승인한다(docs/08).
  */
 import { afterFirstScreen, lazySupabase } from '../lazy-data';
-import { notePurged, purgeExpired } from './editor/draft';
+import { notePurged, purgeExpired } from './editor/draft-store';
 import { CLAIM_TEXT, type ClaimResult, callAccounts, oauthErrorText } from './accounts';
 import { UNKNOWN_SAVE_TEXT } from './dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from './field-error';

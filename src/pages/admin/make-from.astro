@@ -6,8 +6,7 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 <AdminLayout title="자료로 만들기" form />
 
 <script>
-  import { boot } from '../../lib/admin/boot';
-  import { makeFromScreen } from '../../lib/admin/screens/make-from';
+  import { start } from '../../lib/admin/start';
 
-  void boot(makeFromScreen);
+  void start(() => import('../../lib/admin/screens/make-from').then((m) => m.makeFromScreen));
 </script>

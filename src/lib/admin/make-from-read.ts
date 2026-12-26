@@ -266,18 +266,7 @@ export const MF_TEXT = {
   offPics: (n: number) => `문서 속 그림 ${n}장은 글 만들기의 사진 후보로 가져갑니다. 그림 속 글자는 지금 읽지 못합니다.`,
 } as const;
 
-/**
- * 자료로 만들기에 들어온 목록(?from=, 글 만들기 틀 고르기의 [자료로 만들기]가 넘긴다): 메뉴의 지금 위치 · [← 글 만들기]가 그 목록을 따른다.
- * from 이 없으면(주소를 직접 연 경우) 글 만들기(?from 없음 = 공지사항)와 같게 공지사항(관리자 점검 F5)
- */
-export const MAKE_FROM_LIST: Readonly<Record<string, string>> = { notice: '/admin/notices/', story: '/admin/stories/', admission: '/admin/admission/' };
-const knownFrom = (from: string | null): from is string => from !== null && Object.hasOwn(MAKE_FROM_LIST, from);
-export const makeFromList = (from: string | null): string => (knownFrom(from) ? MAKE_FROM_LIST[from] : MAKE_FROM_LIST.notice);
-export const makeFromHref = (from: string | null, kind = ''): string => {
-  const q = [knownFrom(from) ? `from=${from}` : '', kind ? `kind=${encodeURIComponent(kind)}` : ''].filter(Boolean).join('&');
-  return `/admin/make-from/${q ? `?${q}` : ''}`;
-};
-export const makeFromBack = (from: string | null): string => (knownFrom(from) ? `/admin/write/?from=${from}` : '/admin/write/');
+export { MAKE_FROM_LIST, makeFromBack, makeFromHref, makeFromList } from './make-from-href.ts';
 
 /** 받지 않는 형식의 안내: 흔한 옛 형식은 무엇으로 저장하면 되는지까지 */
 const SAVE_AS: Readonly<Record<string, readonly [string, string]>> = {

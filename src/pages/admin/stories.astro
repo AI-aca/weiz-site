@@ -6,8 +6,7 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 <AdminLayout title="센터 이야기" active="stories" />
 
 <script>
-  import { boot } from '../../lib/admin/boot';
-  import { postsScreen } from '../../lib/admin/screens/posts';
+  import { start } from '../../lib/admin/start';
 
-  void boot(postsScreen('story'));
+  void start(() => import('../../lib/admin/screens/posts').then((m) => m.postsScreen('story')));
 </script>

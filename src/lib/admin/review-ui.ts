@@ -2,7 +2,7 @@
  * 확인 흐름의 화면 조각 — 글 화면(screens/posts.ts) · 목록 화면(resource.ts: 설명회) · 확인 대기 화면(screens/review.ts)이 함께 쓴다.
  * 상태·전이 규칙(무엇을 보낼지)은 review.ts, 여기는 그 결과를 그리는 조각만 둔다.
  */
-import { formatDateTime, h, uid } from './dom';
+import { formatDateTime, h, keepWhub, uid } from './dom';
 import { EDIT_TEXT, type EditRequest } from './edit-request';
 import { REASON_MAX, STATUS_LABEL, returnReason, statusOf, type PostAction, type ReviewRow, type ReviewStatus } from './review';
 import { sourceView } from './editor/source-view';
@@ -289,7 +289,7 @@ export function photoReview(
     'section',
     { class: 'adm-section', 'aria-labelledby': `${id}-h`, 'data-review-photos': '' },
     h('h2', { id: `${id}-h`, class: 'adm-h2' }, PHOTO_REVIEW_TEXT.title),
-    h('p', { class: 'adm-help' }, needsConfirm ? (opts.openMissing ? PHOTO_REVIEW_TEXT.helpOpenMissing : PHOTO_REVIEW_TEXT.help) : PHOTO_REVIEW_TEXT.whubOnly),
+    h('p', { class: 'adm-help' }, needsConfirm ? (opts.openMissing ? PHOTO_REVIEW_TEXT.helpOpenMissing : PHOTO_REVIEW_TEXT.help) : keepWhub(PHOTO_REVIEW_TEXT.whubOnly)),
     h(
       'ul',
       { class: 'adm-photo-review' },
