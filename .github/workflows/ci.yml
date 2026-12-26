@@ -304,6 +304,18 @@ jobs:
       - name: 얼굴 자동 찾기 시험
         if: ${{ !cancelled() }}
         run: node scripts/quality/record.mjs mask-detect-e2e -- node src/lib/admin/__tests__/mask-detect.e2e.mjs
+      # 나쁜 통신 · 오래 열어 둔 화면에서의 관리자(크롬 360 · 웹킷 390 · 크롬 1280): 답을 잃고 다시 눌러도 글 · 일정 · 요청 · 예약 1건, 로그인 풀림, 두 사람, 유료 호출 한 번(걷기 2026-12-26).
+      # 이 갈래가 가장 짧아(5분쯤) 여기 둔다 — 화면끼리 갈래는 이미 21분(25분 상한). 갈래 이름은 필수 검사 이름이라 그대로 둔다
+      - *build-fake
+      - name: 웹킷 설치
+        id: webkit-install
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: npx playwright install --with-deps webkit || (sleep 20 && npx playwright install --with-deps webkit)
+      - name: 나쁜 통신에서의 관리자 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.webkit-install.outcome == 'success' }}
+        env:
+          PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
+        run: node scripts/quality/record.mjs admin-badnet -- node --test --test-concurrency=1 src/lib/admin/__tests__/admin-badnet.e2e.mjs
       - *upload-part
 
   # 자료로 만들기 · AI 대표 이미지(ci:local 의 make-from-e2e · ai-image-e2e). editor.e2e · admin-mock.e2e 가 부르지 않는 따로 선 node --test 묶음이라

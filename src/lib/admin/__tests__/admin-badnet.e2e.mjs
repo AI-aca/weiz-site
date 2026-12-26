@@ -86,13 +86,18 @@ const errorSays = async (page, re) => {
 };
 /** 저장이 끝남: 알림이 뜨고 보이는 오류가 없다 */
 const saved = async (page, text = '임시저장했습니다') => {
-  await page.getByText(text, { exact: false }).first().waitFor();
+  await see(page.getByText(text, { exact: false }).first());
   await page.waitForFunction(() => !document.querySelector('[data-post-error]:not([hidden])'));
 };
 const until = async (what, ok, ms = 12_000) => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (ok()) return;
   assert.fail(what);
 };
+/** 화면에 나와야 하는 글: 기다려도 없으면 단언으로 떨어진다(그때 화면 글을 함께 적는다) */
+async function see(loc, o) {
+  const ok = await loc.waitFor(o).then(() => true, () => false);
+  assert.ok(ok, `화면에 없음: ${loc}\n화면: ${ok ? '' : (await loc.page().locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 600)}`);
+}
 const TITLE = '[가짜] 끊긴 날 안내';
 const BODY = '가짜 본문입니다. 준비물은 필통입니다.';
 
@@ -132,7 +137,7 @@ each('새 글: 답도 확인도 잃음 → 모른다고 알리고, 칸을 고쳐
   await checkScreen(page, `모름 안내 ${view.key}`, view.width);
   // 아직 통신이 나쁘면 새로 만들지 않는다
   await act(page, 'draft').click();
-  await page.getByText('서버에 저장하는 중입니다', { exact: false }).waitFor();
+  await see(page.getByText('서버에 저장하는 중입니다', { exact: false }));
   await page.waitForFunction(() => !document.querySelector('[data-post-actions] [data-action="draft"]').disabled);
   await errorSays(page, UNSURE);
   assert.equal(log.filter(is('POST', 'posts')).length, 1, '확인하지 못했는데 또 보냄');
@@ -270,7 +275,7 @@ for (const [what, now] of [['공개한', { status: 'published', is_visible: true
     await cancel.waitFor();
     Object.assign(tables.posts[0], now, { updated_at: '2026-12-26T00:00:00Z' });
     await cancel.click();
-    await page.getByText('다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않았습니다. 다시 열어 확인하세요.').waitFor();
+    await see(page.getByText('다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않았습니다. 다시 열어 확인하세요.'));
     assert.equal(tables.posts[0].status, now.status);
     assert.equal(tables.posts[0].return_reason, now.return_reason ?? null);
   });
@@ -292,7 +297,7 @@ async function fixSeats(page, change) {
 }
 each('공개된 설명회 정원을 고치는 사이 신청이 정원을 채워 자동 마감 → "다른 곳에서 바뀜"으로 막지 않고 저장, 마감은 그대로 두고 알린다', async (page, view) => {
   const tables = await fixSeats(page, { is_closed: true, closed_reason: 'full', closed_at: '2026-12-26T01:00:00Z' });
-  await page.getByText('고치는 사이 신청이 정원을 채워 자동으로 마감되었습니다', { exact: false }).first().waitFor();
+  await see(page.getByText('고치는 사이 신청이 정원을 채워 자동으로 마감되었습니다', { exact: false }).first());
   assert.equal(tables.events[0].capacity, 30);
   assert.equal(tables.events[0].is_closed, true, '마감을 몰래 풀었음');
   await checkScreen(page, `자동 마감 알림 ${view.key}`, view.width);
@@ -338,7 +343,7 @@ each('느린 저장: 도는 동안 칸이 잠기고(고친 글자가 사라지�
     await route.fallback();
   });
   await act(page, 'draft').click();
-  await page.getByText('서버에 저장하는 중입니다', { exact: false }).waitFor();
+  await see(page.getByText('서버에 저장하는 중입니다', { exact: false }));
   const locked = () => page.getByLabel(/제목(?! 얹지)/).evaluate((el) => !!el.closest('[inert]'));
   assert.equal(await locked(), true, '저장하는 동안 고칠 수 있음');
   await checkScreen(page, `저장하는 중 ${view.key}`, view.width);
@@ -469,8 +474,8 @@ each('한 시간 넘게 쓰다 로그인이 풀림 → 쓰던 글이 남아 있�
   const how = { value: 'gone' };
   await expire(page, how);
   await act(page, 'draft').click();
-  await page.getByText('로그인이 만료되었습니다', { exact: true }).waitFor();
-  await page.getByText('쓰던 글은 이 기기에 남아 있습니다. 같은 계정으로 다시 로그인하면 이어 쓸 수 있습니다.').waitFor();
+  await see(page.getByText('로그인이 만료되었습니다', { exact: true }));
+  await see(page.getByText('쓰던 글은 이 기기에 남아 있습니다. 같은 계정으로 다시 로그인하면 이어 쓸 수 있습니다.'));
   assert.equal(tables.posts.length, 0);
   await checkScreen(page, `로그인 만료 ${view.key}`, view.width);
   assert.match(await page.getByRole('link', { name: '로그인 화면으로' }).getAttribute('href'), /next=%2Fadmin%2Fwrite%2F/);
@@ -505,8 +510,8 @@ each('화면을 여는데 로그인을 새로 받지 못함 → 로그인은 그
   await newNotice(page);
   await expire(page, { value: 'cut', stay: true });
   await page.reload();
-  await page.getByText('서버에 연결하지 못했습니다', { exact: true }).waitFor({ timeout: 20_000 });
-  await page.getByText('로그인은 그대로입니다. 인터넷 연결을 확인하고 다시 시도하세요.').waitFor();
+  await see(page.getByText('서버에 연결하지 못했습니다', { exact: true }), { timeout: 20_000 });
+  await see(page.getByText('로그인은 그대로입니다. 인터넷 연결을 확인하고 다시 시도하세요.'));
   assert.ok(await page.evaluate((k) => localStorage.getItem(k), AUTH_KEY()), '로그인이 지워짐');
 });
 
@@ -529,15 +534,15 @@ each('AI 대표 이미지: 답을 잃은 뒤 서버가 아직 만드는 중이�
   const make = page.locator('[data-ai-image-panel] [data-ai-image="make"]').or(page.locator('[data-ai-image-panel]').getByRole('button', { name: /AI 대표 이미지 만들기/ })).first();
   const said = page.locator('[data-ai-image-status]');
   await make.evaluate((b) => (b.click(), b.click()));
-  await page.waitForFunction(() => /만들지 못했습니다/.test(document.querySelector('[data-ai-image-status]')?.textContent ?? ''));
+  await see(page.locator('[data-ai-image-status]').filter({ hasText: /만들지 못했습니다/ }));
   assert.equal(calls, 1, '두 번 누름이 두 번 부름');
   await make.click();
-  await page.waitForFunction(() => /아직 처리하고 있어 다시 보내지 않았습니다/.test(document.querySelector('[data-ai-image-status]')?.textContent ?? ''));
+  await see(page.locator('[data-ai-image-status]').filter({ hasText: /아직 처리하고 있어 다시 보내지 않았습니다/ }));
   assert.equal(calls, 1, '만드는 중인데 유료 호출이 또 나감');
   await checkScreen(page, `AI 처리 중 ${view.key}`, view.width);
   runs[0].outcome = 'failed';
   await make.click();
-  await page.waitForFunction(() => /오늘 AI 대표 이미지 횟수를 다 썼습니다/.test(document.querySelector('[data-ai-image-status]')?.textContent ?? ''));
+  await see(page.locator('[data-ai-image-status]').filter({ hasText: /오늘 AI 대표 이미지 횟수를 다 썼습니다/ }));
   assert.equal(calls, 2);
   assert.ok((await said.textContent()).includes('밤 12시'));
   assert.equal(tables.posts.length, 0);
@@ -567,10 +572,10 @@ each('전화 예약 넣기: 답도 확인도 잃고 다시 누름 → 예약 1�
   n.on(is('POST', 'inquiry_admin_create'));
   n.on((r) => r.method === 'GET' && r.table === 'inquiries' && /entered_by=eq/.test(r.search), 'before', 99);
   await dlg.locator('[data-create-save]').click();
-  await dlg.getByText(/예약이 들어갔는지 확인하지 못했습니다/).waitFor();
+  await see(dlg.getByText(/예약이 들어갔는지 확인하지 못했습니다/));
   n.clear();
   await dlg.locator('[data-create-save]').click();
-  await page.getByText('가짜전화 님의 예약을 넣었습니다', { exact: false }).first().waitFor();
+  await see(page.getByText('가짜전화 님의 예약을 넣었습니다', { exact: false }).first());
   assert.equal(tables.inquiries.length - had, 1, '예약이 두 번 들어감');
 });
 
@@ -591,6 +596,6 @@ each('합격 실적 붙여넣기: 답도 확인도 잃음 → "저장되지 않�
   assert.match(await d.locator('.adm-form__error').textContent(), /저장됐는지 확인하지 못했습니다/);
   n.clear();
   await d.locator('[data-action="save"]').click();
-  await page.getByText('2건을 숨긴 채 저장했습니다.').waitFor();
+  await see(page.getByText('2건을 숨긴 채 저장했습니다.'));
   assert.equal(tables.result_entries.length - had, 2, '같은 실적이 두 번 들어감');
 });
