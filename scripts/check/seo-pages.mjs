@@ -116,6 +116,8 @@ export async function checkSeoPages(distDir, origin, warn = () => undefined) {
       pages.set(f, { ...readHead(text), emptyList: isEmptyList(text) });
       for (const m of text.matchAll(/<a\b(?:[^>"]|"[^"]*")*>/g)) {
         const a = attrs(m[0]);
+        // 주소 없는 링크(감춘 것도 검색 점수를 깎는다). 틀(template)과, 브라우저가 일정을 읽어 채우는 센터 알약(data-owner)은 뺀다
+        if (!a.href && !/\sdata-owner\b/.test(m[0]) && !/<template\b(?:(?!<\/template>)[\s\S])*$/.test(text.slice(0, m.index))) report(`${f}: 주소(href) 없는 링크가 있습니다(${m[0].slice(0, 80)}).`);
         if (/^(?:https?:\/\/[^/]+)?\/admin(?:\/|$)/.test(a.href ?? '') && !(a.class ?? '').split(' ').includes('site-footer__admin')) report(`${f}: 관리자 주소로 가는 링크가 있습니다(${a.href}).`);
       }
     }

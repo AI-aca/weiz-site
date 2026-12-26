@@ -152,7 +152,7 @@ const findId = `plist-find-${scope.type}`;
   import { fillCard, readBuilt, swapCards, watchOver } from './client';
   import { judgeCards } from './card-event';
   import { PAGE_SIZE } from './page-size';
-  import { settleEmpty } from './empty-list';
+  import { makeRoom } from './empty-list';
   import type { PostSummary } from '../../lib/posts';
   import type { Finder } from './find';
   import { releaseFontHoldWhenNear } from '../../lib/font-hold';
@@ -376,6 +376,7 @@ const findId = `plist-find-${scope.type}`;
       bare = merged.rest;
       const rows = merged.cards;
       if (reset) {
+        if (rows.length) makeRoom(root);
         // 빌드 때 그린 항목과 보이는 내용이 같으면 그 요소를 그대로 두고 바뀐 자리만 바꾼다(client.ts swapCards)
         swapCards(list, render(rows, true));
       } else {
@@ -391,7 +392,6 @@ const findId = `plist-find-${scope.type}`;
         // 글이 막 생겼을 때 단추까지 끼워 넣으면 아래가 더 밀린다(CLS 0.24 → 0.45) — 단추는 다음 빌드부터
         if (categoryNav && form.hidden) categoryNav.hidden = true;
       }
-      if (reset && list.children.length === 0) settleEmpty(root);
       if (reset) root.dataset.loaded = 'ok';
     };
 

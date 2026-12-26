@@ -2,7 +2,7 @@
  * 공개 날 예행연습(docs/17 "공개 날 순서표"를 가짜 환경에서 처음부터 끝까지) — 운영 DB · 실제 도메인 · 실제 배포를 쓰지 않는다.
  *
  *   node scripts/launch-rehearsal.mjs --db      DB 걸음만(약 20초): 상태 점검 → 접근 규칙 → 목록 → 연습 → 지우기 → 되돌리기 → 다시 지우기 → 사진 목록
- *   node scripts/launch-rehearsal.mjs           배포 걸음까지(약 10분): 그 DB 로 deploy.yml 의 명령을 그대로 돌리고 빌드 결과 · 0건 화면을 본 뒤, 첫 글 1건을 올려 다시 빌드한다
+ *   node scripts/launch-rehearsal.mjs           배포 걸음까지(약 6분): 그 DB 로 deploy.yml 의 명령을 그대로 돌리고 빌드 결과 · 0건 화면을 본 뒤, 첫 글 1건을 올려 다시 빌드한다
  *
  *   node scripts/launch-rehearsal.mjs --after-build   12번에서 만든 dist 를 그대로 두고 15번부터(약 4분)
  *
@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { startFakeSupabase, answer } from '../verify/fake-postgrest.mjs';
 import { BUNDLES, apply, newDb, snapshot } from '../supabase/tests/applied-check-build.mjs';
 import { checkLeftovers } from './check/leftovers.mjs';
+import { portUsed } from './lib/port-used.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -414,6 +415,10 @@ async function emptyScreens(data) {
 return `${paths.length}쪽 × 2 · 오류 글 0 · 가로 넘침 0`;
 }
 
+if (!DB_ONLY && (await portUsed(PORT))) {
+  console.error(`✗ 시작하지 않음: 포트 ${PORT} 를 다른 프로그램이 쓰고 있습니다(가짜 DB 서버 자리). 그 프로그램이 끝난 뒤 다시 하거나, 빈 포트를 정해 다시 하세요: FAKE_SUPABASE_PORT=54379 node scripts/launch-rehearsal.mjs`);
+  process.exit(1);
+}
 await mkdir(OUT, { recursive: true });
 let failed = null;
 try {

@@ -81,6 +81,8 @@ const body = await withCopies(html.body);
 const galleryHtml = await withCopies(html.gallery);
 const bodyHtml = post && !post.cover_url && !showFallback ? firstPhotoFirst(body) : body;
 // 첫 화면의 사진(대표 이미지 · 본문 첫 사진)이 있는 정적 글: 본문의 나머지 사진은 그 사진이 온 뒤에 받는다(아래 스크립트)
+/** 통합 일정은 갈 곳이 없어 알약이 글자만(대체 주소는 브라우저가 주소를 채운다) */
+const Owner = owner && !ownerHref ? 'span' : 'a';
 const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
 ---
 
@@ -104,7 +106,7 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
 >
   <header class="post__head">
     <p class="post__meta">
-      {(owner || eventNames) && <a class="post__owner" data-owner href={ownerHref} aria-label={ownerHref && `${owner} 첫 화면`} hidden={!owner}>{owner}</a>}
+      {(owner || eventNames) && <Owner class="post__owner" data-owner href={ownerHref} aria-label={ownerHref && `${owner} 첫 화면`} hidden={!owner}>{owner}</Owner>}
       <span class="post__category" data-f="category" hidden={!category}>{category}</span>
       <time datetime={post?.published_at ?? undefined} data-f="date">{formatPostDate(post?.published_at)}</time>
       <span class="post__ended" data-f="ended" hidden={!ended}>{ENDED_TAG}</span>

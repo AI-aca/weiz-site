@@ -10,7 +10,8 @@
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
@@ -934,6 +935,48 @@ test('첫 페인트 뒤의 배치는 0.6초 지나 한 칸씩: 첫 화면이 뜬
   assert.equal(linked, false, '링크를 누르면 모두 풀고 이동');
 });
 
+test('머리 단추: 쪽을 다 읽기 전(첫 화면 30ms 뒤)에 눌러도 열린다 — 센터 바꾸기 · 통합 메뉴 각 5번, 다 읽은 뒤에도 열린 채 · 다시 누르면 닫힘(360)', async () => {
+  // 느린 회선 흉내: 첫 화면까지의 HTML 을 먼저 주고 나머지는 1.2초 뒤에 준다(쪽 안의 스크립트는 HTML 을 끝까지 읽은 뒤에 돈다)
+  const slow = createServer(async (req, res) => {
+    const name = new URL(req.url, BASE).pathname;
+    const html = name.endsWith('/');
+    const body = await readFile(path.join(ROOT, 'dist', name, html ? 'index.html' : '')).catch(() => null);
+    const type = { '.css': 'text/css', '.js': 'text/javascript' }[path.extname(name)] ?? (html ? 'text/html; charset=utf-8' : 'application/octet-stream');
+    res.writeHead(body ? 200 : 404, { 'content-type': type });
+    if (!html || !body) return res.end(body ?? '');
+    const cut = body.indexOf('</section>', body.indexOf('<main')) + 10;
+    res.write(body.subarray(0, cut));
+    setTimeout(() => res.end(body.subarray(cut)), 1200);
+  });
+  await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+  try {
+    for (const [url, sel, box] of [['/songdo/', '[data-switch-toggle]', '[data-switch-list]'], ['/', '[data-menu-toggle]', '[data-menu]']]) {
+      const opened = [];
+      for (let i = 0; i < 5; i += 1) {
+        const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, locale: 'ko-KR' });
+        await context.route('**/rest/v1/**', (route) => route.abort());
+        const page = await context.newPage();
+        await page.goto(`http://127.0.0.1:${slow.address().port}${url}`, { waitUntil: 'commit' });
+        await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length);
+        await page.waitForTimeout(30);
+        await page.locator(sel).tap();
+        const state = () => page.evaluate(([s, b]) => [document.readyState === 'loading' ? '읽는 중' : '읽은 뒤', !document.querySelector(b).hidden, document.querySelector(s).getAttribute('aria-expanded')].join(' '), [sel, box]);
+        const before = await state();
+        await page.waitForLoadState('load');
+        await page.waitForTimeout(200);
+        const after = await state();
+        await page.locator(sel).tap();
+        opened.push([before, after, await state()].join(' / '));
+        await context.close();
+      }
+      assert.deepEqual(opened, Array(5).fill('읽는 중 true true / 읽은 뒤 true true / 읽은 뒤 false false'), url);
+    }
+  } finally {
+    slow.closeAllConnections();
+    slow.close();
+  }
+});
+
 test('통합 공지 띠: 만든 뒤 첫 공지가 생기거나 마지막 공지를 내려도 보던 화면이 밀리지 않는다 — 띠 자리를 지나 내려간 뒤에 바꾸고, 올라가면 바뀐 띠가 있다(360 · 크롬 · 사파리)', async () => {
   // CI 의 이 묶음은 크롬만 설치한다 — 사파리 엔진은 깔려 있을 때만. 크롬에서도 브라우저의 자리 맞춤을 끄고 같은 코드로 맞춘다(off-screen.ts)
   const safari = await webkit.launch().catch(() => null);
@@ -1023,7 +1066,7 @@ test('실적·설명회 조회는 모두 GET(읽기)만 · events 조회는 정�
 
 test('일정 글자는 사이트 날짜 표기 하나(NOTATION, 24시간): 방문자 쪽 어디에도 일정 · 마감 글자에 "오전 · 오후"가 없다', async () => {
   // 빌드 결과(가짜 글 빌드)의 일정 자리: 카드 메타 · 상세 일시 · 상태(마감) · 글 일정 상자 · 넘김 화면 설명회 장면 · 카드 신청 상태
-  const { readdir, readFile } = await import('node:fs/promises');
+  const { readdir } = await import('node:fs/promises');
   const dist = path.join(ROOT, 'dist');
   const walk = async (dir) => {
     const out = [];

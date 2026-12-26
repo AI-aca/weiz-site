@@ -15,8 +15,8 @@ SQL 파일은 GitHub 화면의 파일 오른쪽 위 [Copy raw file] 단추로 �
 |---|---|---|
 | 1 ★ | 원장님께 받을 것: 도메인 주소(D1) · 개인정보처리방침 시행일 · 샘플을 지워도 되는지 · AI 를 켤지 끈 채로 둘지(3-1번) · 글을 공개하면 사이트에 저절로 반영되게 할지(자동 반영, 18-1번) | 다섯 다 답이 있다 |
 | 2 | DB 상태 보기(읽기만): [applied-check.sql](https://github.com/AI-aca/weiz-site/blob/main/supabase/applied-check.sql) 실행 | 첫 줄이 "기록과 모두 같음". ★ 다름이 있으면 멈추고 그 줄부터 본다. 접근 규칙(묶음 AG)은 **2026-12-25 에 이미 넣었다** — 표의 "접근 규칙 AG" 줄이 6/6 이면 된다(따로 보려면 ㉮ 가 2줄) |
-| 3 | 서버 함수 보기: `ai-extract` · `ai-write` · `whub-ingest` 는 **2026-12-25 13:31 에 이미 새 판을 설치했다**(PR 383). ㉯ 의 목록 명령으로 고친 시각만 본다 | 셋의 고친 시각이 2026-12-25 13:31 이거나 그 뒤다(목록이 세계 표준시면 04:31). ★ 그보다 옛것이거나 그 뒤 main 에서 함수 코드가 바뀌었으면 원장님 승인 뒤 총괄이 ㉯ 로 다시 설치한다. **설치만으로 AI 가 켜지지 않는다** |
-| 3-1 ★ | AI 스위치: 켤지, 끈 채로 둘지 원장님 답대로. 끈 채로 두어도 ㉴ 로 꺼짐을 확인한다 | 끈 채로: `enabled` 가 `false`(글 · 자료 읽기 · 그림 셋 다 멈춘다). 켤 때: 하루 숫자와 비밀 값까지 7-4 의 3번 줄대로 넣은 뒤 `true` |
+| 3 | 서버 함수 보기: `ai-extract` · `ai-write` · `whub-ingest` 는 **2026-12-25 13:31 에 이미 새 판을 설치했다**(PR 383). ㉯ 로 고친 시각만 본다 | 셋의 고친 시각이 2026-12-25 13:31 이거나 그 뒤다(목록이 세계 표준시면 04:31). ★ 그보다 옛것이거나 그 뒤 main 에서 함수 코드가 바뀌었으면 원장님 승인 뒤 총괄이 ㉵ 로 다시 설치한다. **설치만으로 AI 가 켜지지 않는다** |
+| 3-1 ★ | AI 스위치: 켤지, 끈 채로 둘지 원장님 답대로. 끈 채로 두어도 ㉴ 로 꺼짐을 확인한다(켜져 있으면 ㉶) | 끈 채로: `enabled` 가 `false`(글 · 자료 읽기 · 그림 셋 다 멈춘다). 켤 때: 하루 숫자와 비밀 값까지 7-4 의 3번 줄대로 넣은 뒤 `true` |
 | 4 | 코드 PR 하나: `src/pages/privacy/index.astro` 의 `[시행일 — 확정 필요]` 를 원장님이 정한 날짜로 · 처리 위탁 표에서 쓰지 않는 호스팅 줄 빼기 | 검사 통과 뒤 main 에 합침. **시행일이 비어 있으면 11번 배포가 멈춘다** |
 | 5 | 센터 네 곳의 학원 등록번호가 DB 에 있는지: 테스트 주소의 `/privacy/` 또는 관리자 [센터 정보] | 빈 곳 없음. 비어 있으면 11번 배포가 멈춘다 |
 
@@ -40,38 +40,70 @@ SQL 파일은 GitHub 화면의 파일 오른쪽 위 [Copy raw file] 단추로 �
 | 18 | Lighthouse(7-1) · 실제 기기(7-2) · 검색 등록(4절) — 글 화면도 재고 공유해 보므로 17-1 뒤에 한다 | 각 절의 통과 조건 |
 | 18-1 ★ | 자동 반영 서버 함수 `rebuild-site` 설치 — **운영에 아직 없다.** 원장님이 켜기로 답했을 때만 3-1 의 표 차례대로(토큰 · 비밀 값 → 설치 → 시험 → `AUTO_DEPLOY` → 웹훅). 켜지 않으면 건너뛴다 — 그동안 새 글 · 고친 글은 ㉱ 의 배포를 다시 실행해야 글 주소 · 검색에 반영된다 | 3-1 의 6번이 202, 9번의 시험 글이 2~4분 뒤 열린다 |
 | 18-2 | 공지 띠 확인: 통합 공지를 하나 올린 뒤 다시 배포하고(18-1 을 켰으면 저절로), 통합 첫 화면 맨 위에 공지 띠가 나오는지 본다 — 통합 공지가 0건일 때 만든 사이트에는 띠 자리가 없어, 다시 배포하기 전에는 첫 화면만 보고 가는 방문자가 급한 공지를 못 본다 | 통합 첫 화면을 새로 열면 맨 위 띠에 그 공지 제목이 보인다 |
+| 18-3 ★ | 하루 한 번 예비 배포 켜기: 18-1 을 켰을 때만. `deploy.yml` 의 `schedule` 주석 두 줄을 푸는 PR(3-2) — 자동 반영이 한 번 실패해도 다음 날 새벽 3시에 메워진다. 18-1 을 켜지 않았으면 건너뛴다(`AUTO_DEPLOY` 가 `true` 가 아니면 돌지 않는다) | 다음 날 Actions 에 새벽 3시쯤 시작한 Deploy 가 초록 |
 | 19 ★ | 저장소를 비공개로 바꾸기(7-4 의 5번 줄 — 먼저 호스팅 요금제를 본다) | 비공개로 바꾼 뒤에도 사이트가 열리고 배포가 된다 |
 
 ### 붙여넣을 명령
 
+한 상자에 한 가지 일만 들어 있다. 순서표가 부르는 상자 하나만 복사한다.
+
+#### 보기만 하는 것 — 아무 때나 실행해도 바뀌는 것이 없다
+
 ```sql
 -- ㉮ 접근 규칙이 들어갔는지(2줄)
 select tgrelid::regclass, tgname from pg_trigger where tgname in ('centers_access_guard', 'inquiries_access_guard');
--- ㉳ 떠 둔 것 지우기(15번 답을 받은 뒤에만)
-drop schema launch_backup cascade;
--- ㉴ AI 스위치 보기(읽기만)
-select enabled from public.ai_limits where id = 1;
---    켜져 있는데 끄기로 했을 때만: update public.ai_limits set enabled = false where id = 1;
 ```
 
 ```bash
-# ㉯ 서버 함수 — 고친 시각만 볼 때는 마지막 줄(functions list)만. 다시 설치할 때는 최신 main 을 받은 폴더에서. <ref> 는 Supabase 프로젝트 번호. whub-ingest 만 --no-verify-jwt 를 붙인다(W-HUB 는 로그인 토큰이 없어 함수 안에서 서명을 본다)
-npx --no-install supabase functions deploy ai-extract --remote=<ref> --use-api --yes
-npx --no-install supabase functions deploy ai-write --remote=<ref> --use-api --yes
-npx --no-install supabase functions deploy whub-ingest --no-verify-jwt --remote=<ref> --use-api --yes
+# ㉯ 서버 함수를 고친 시각. <ref> 는 Supabase 프로젝트 번호
 npx --no-install supabase functions list --remote=<ref>
-# ㉰ 저장소 변수 — "여기에-도메인" 만 바꾼다. 아래 두 줄은 값을 물으면 Supabase → Project Settings → API 의 Project URL · anon public 키를 붙여넣는다
-gh variable set PUBLIC_SITE_URL --repo AI-aca/weiz-site --body "https://여기에-도메인"
-gh variable set PUBLIC_SUPABASE_URL --repo AI-aca/weiz-site
-gh variable set PUBLIC_SUPABASE_ANON_KEY --repo AI-aca/weiz-site
-# ㉱ 배포하고 지켜보기
-gh workflow run deploy.yml --repo AI-aca/weiz-site --ref main
-sleep 10 && gh run watch --repo AI-aca/weiz-site --exit-status $(gh run list --repo AI-aca/weiz-site --workflow deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+```
+
+```bash
 # ㉲ 공개된 주소 확인 — 첫 줄이 200 일 때만 나머지를 본다(열리지 않아도 마지막 줄은 0 이 나온다). 마지막 줄은 0 이어야 한다
 curl -sS -o /dev/null -w '%{http_code}\n' https://여기에-도메인/
 curl -s https://여기에-도메인/robots.txt
 curl -s https://여기에-도메인/sitemap.xml | head -c 400
 curl -si https://여기에-도메인/ | grep -ci noindex
+```
+
+```sql
+-- ㉴ AI 스위치 보기
+select enabled from public.ai_limits where id = 1;
+```
+
+#### 운영을 바꾸는 것 — 원장님 답을 받은 뒤에만, 한 상자씩
+
+```bash
+# ★ ㉰ 저장소 변수(10번) — 원장님이 도메인을 확인한 뒤에만. "여기에-도메인" 만 바꾼다. 아래 두 줄은 값을 물으면 Supabase → Project Settings → API 의 Project URL · anon public 키를 붙여넣는다
+gh variable set PUBLIC_SITE_URL --repo AI-aca/weiz-site --body "https://여기에-도메인"
+gh variable set PUBLIC_SUPABASE_URL --repo AI-aca/weiz-site
+gh variable set PUBLIC_SUPABASE_ANON_KEY --repo AI-aca/weiz-site
+```
+
+```bash
+# ★ ㉵ 서버 함수 다시 설치(3번에서 옛것일 때) — 원장님 승인 뒤에만. 최신 main 을 받은 폴더에서. whub-ingest 만 --no-verify-jwt 를 붙인다(W-HUB 는 로그인 토큰이 없어 함수 안에서 서명을 본다)
+npx --no-install supabase functions deploy ai-extract --remote=<ref> --use-api --yes
+npx --no-install supabase functions deploy ai-write --remote=<ref> --use-api --yes
+npx --no-install supabase functions deploy whub-ingest --no-verify-jwt --remote=<ref> --use-api --yes
+```
+
+```sql
+-- ★ ㉶ AI 끄기(3-1번) — 켜져 있는데 끄기로 했을 때만
+update public.ai_limits set enabled = false where id = 1;
+```
+
+#### 되돌릴 수 없는 것 — 원장님 답을 다시 확인하고, 한 상자씩
+
+```bash
+# ★ 되돌릴 수 없음 ㉱ 공개(배포)하고 지켜보기 — 11번은 원장님의 "지금 공개" 답을 받은 뒤에만. 사이트는 내릴 수 있어도 이미 본 사람 · 검색에 잡힌 것은 거둘 수 없다
+gh workflow run deploy.yml --repo AI-aca/weiz-site --ref main
+sleep 10 && gh run watch --repo AI-aca/weiz-site --exit-status $(gh run list --repo AI-aca/weiz-site --workflow deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+```
+
+```sql
+-- ★ 되돌릴 수 없음 ㉳ 떠 둔 것 지우기(17번) — 15번 "이대로" 답을 받은 뒤에만. 실행하면 9번에서 지운 글을 되살릴 수 없다
+drop schema launch_backup cascade;
 ```
 
 ### 배포가 멈췄을 때 (모두 "공개되지 않음" 상태라 급하지 않다)
@@ -107,7 +139,7 @@ curl -si https://여기에-도메인/ | grep -ci noindex
 | 첫 글 1건 올림(12-26) | 2초 | 배포 전에도 목록에 뜨고 `/songdo/stories/view/?no=24` 에서 읽힌다. 17번 전에 올려도 되돌리기 · 사진 목록이 그대로다 | **없었음** → 17-1번 |
 | 다시 빌드(12-26) | 20초 | 주소가 `/songdo/stories/24/` 로 바뀌고 sitemap 16→18쪽(그 글과 그 목록), RSS 에 들어감 | **없었음** → 17-1번 |
 
-해 보지 못한 것(가짜 환경으로는 볼 수 없음 — 미확인): 서버 함수 설치(㉯ — 명령의 옵션 이름만 CLI 3.8.0 도움말로 확인), 운영 AI 스위치의 지금 값, Pages · DNS · 인증서 발급, 실제 로그인, SQL Editor 화면에서 붙여넣기 · CSV, Storage 화면에서 파일 지우기, 위 `gh` 명령의 실제 실행.
+해 보지 못한 것(가짜 환경으로는 볼 수 없음 — 미확인): 서버 함수 설치(㉵ — 명령의 옵션 이름만 CLI 3.8.0 도움말로 확인), 운영 AI 스위치의 지금 값, Pages · DNS · 인증서 발급, 실제 로그인, SQL Editor 화면에서 붙여넣기 · CSV, Storage 화면에서 파일 지우기, 위 `gh` 명령의 실제 실행.
 
 ## 0. 원장님이 정해야 할 것 (자료가 오기 전에 결정)
 
