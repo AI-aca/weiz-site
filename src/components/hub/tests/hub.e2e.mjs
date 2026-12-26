@@ -886,7 +886,7 @@ test('첫 페인트 뒤의 배치는 0.6초 지나 한 칸씩: 첫 화면이 뜬
       const seen = new Set();
       // 프레임마다 새로 배치된 미룬 칸(다음 두 칸 · 숨은 장면)
       const look = () => {
-        const all = [...document.querySelectorAll('#results h2, #centers h2, [data-hc-slide] h1, [data-hc-slide] h2')];
+        const all = [...document.querySelectorAll('#results h2, #centers h2, [data-hc-slide][inert] :is(h1, h2)')];
         const now = all.filter((e) => !seen.has(e) && e.checkVisibility({ contentVisibilityAuto: false }) && e.getBoundingClientRect().height > 0);
         now.forEach((e) => seen.add(e));
         if (now.length && document.readyState !== 'loading') window.__laid.push({ at: performance.now(), n: new Set(now.map((e) => e.closest('section[id], [data-hc-slide]'))).size, y: scrollY });
@@ -911,7 +911,7 @@ test('첫 페인트 뒤의 배치는 0.6초 지나 한 칸씩: 첫 화면이 뜬
   // 화면이 길어 다음 칸(합격 실적)의 윗부분이 첫 화면에 걸치면 그 칸만 바로 — 빈 자리가 보이지 않게
   const tall = await visit(undefined, 900);
   const soon = (v) => v.laid.filter((x) => x.at < v.fcp + 500).reduce((n, x) => n + x.n, 0);
-  assert.equal(soon(tall) - soon(left), 1, '첫 화면에 걸친 칸은 바로: ' + JSON.stringify({ tall, left }));
+  assert.deepEqual([soon(tall), soon(left)], [1, 0], '첫 화면에 걸친 칸은 바로: ' + JSON.stringify({ tall, left }));
 
   const held = (page) => page.evaluate(() => document.documentElement.hasAttribute('data-first-paint'));
   const isOpen = (page, sel) => page.locator(sel).evaluate((e) => getComputedStyle(e).contentVisibility !== 'hidden');
