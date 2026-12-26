@@ -8,8 +8,9 @@
  *       (포트 ADMIN_BADNET_PORT 기본 4503 · ADMIN_BADNET_ONLY=webkit390 이면 그 화면만 · 시험 이름은 --test-name-pattern)
  */
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import { chromium, webkit } from 'playwright';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 import { stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { tables as auditTables } from '../../../../scripts/admin-audit/screens.mjs';
 import { FAKE_RESULT_ENTRIES } from '../../../../verify/fake-data.mjs';
@@ -28,11 +29,18 @@ const base = `http://127.0.0.1:${PORT}`;
 let server;
 let ref;
 const browsers = new Map();
+const pages = []; // 연 창(브라우저마다) — 시험마다(떨어진 때도) 닫는다
 before(async () => {
   ref = await supabaseRef();
   server = await startPreview(PORT);
-  for (const { engine } of VIEWS) if (!browsers.has(engine)) browsers.set(engine, stallSafe(await engine.launch()));
+  for (const { engine } of VIEWS) {
+    if (browsers.has(engine)) continue;
+    const browser = stallSafe(await engine.launch());
+    pages.push(trackPages(browser));
+    browsers.set(engine, browser);
+  }
 });
+afterEach(() => Promise.all(pages.map((p) => p.closeAll())));
 after(async () => {
   for (const b of browsers.values()) await b.close();
   server?.kill();

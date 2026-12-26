@@ -7,9 +7,10 @@
  * 실행: node --test --test-concurrency=1 src/components/forms/tests/badnet.e2e.mjs   (포트 BADNET_PORT, 기본 4502 · BADNET_ONLY=webkit390 이면 그 화면만)
  */
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import { chromium, webkit } from 'playwright';
 import { LOAD_MAX_MS } from '../../../lib/booking.ts';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 import { stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { startPreview } from '../../../../scripts/ui-audit/harness.mjs';
 import { EV_OPEN, FAKE_FILES, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
@@ -35,10 +36,17 @@ const place = (key) => PLACES.find((p) => p.key === key);
 let base;
 let stop;
 const browsers = new Map();
+const pages = []; // 연 창(브라우저마다) — 시험마다(떨어진 때도) 닫는다
 before(async () => {
   ({ base, stop } = await startPreview(Number(process.env.BADNET_PORT ?? 4502)));
-  for (const { engine } of VIEWS) if (!browsers.has(engine)) browsers.set(engine, stallSafe(await engine.launch()));
+  for (const { engine } of VIEWS) {
+    if (browsers.has(engine)) continue;
+    const browser = stallSafe(await engine.launch());
+    pages.push(trackPages(browser));
+    browsers.set(engine, browser);
+  }
 });
+afterEach(() => Promise.all(pages.map((p) => p.closeAll())));
 after(async () => {
   for (const b of browsers.values()) await b.close();
   stop?.();

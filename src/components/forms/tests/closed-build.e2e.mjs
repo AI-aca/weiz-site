@@ -11,7 +11,7 @@
  * 실행: node --test --test-concurrency=1 src/components/forms/tests/closed-build.e2e.mjs
  * 운영 DB 에는 닿지 않는다(.env 를 읽지 않고 PUBLIC_SUPABASE_URL 을 가짜 서버로 준다).
  */
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
@@ -20,6 +20,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const OUT = path.join(ROOT, 'reports', 'closed-build', 'dist');
@@ -69,6 +70,7 @@ function nextDay(dow) {
 let db;
 let web;
 let browser;
+let pages; // 연 창 — 시험마다(떨어진 때도) 닫는다
 
 before(async () => {
   await rm(OUT, { recursive: true, force: true });
@@ -84,8 +86,10 @@ before(async () => {
   assert.equal(code, 0, '이 시험용 빌드 실패');
   web = await serve(OUT, WEB_PORT);
   browser = await chromium.launch();
+  pages = trackPages(browser);
 }, { timeout: 600_000 });
 
+afterEach(() => pages?.closeAll());
 after(async () => {
   await browser?.close();
   await new Promise((r) => (web ? web.close(r) : r()));
