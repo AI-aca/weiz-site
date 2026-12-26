@@ -35,8 +35,9 @@ const Heading = event || center ? 'h1' : 'h2';
 /** 센터 화면에서 통합 일정은 "공통"(카드와 같은 말 — posts/meta.ts cardFlags) */
 const owner = event ? (center && !event.center_id ? '공통' : eventOwnerLabel(event.center_id, names)) : '';
 /** 통합 화면에서는 알약이 그 센터 첫 화면으로 가는 링크(글 화면 PostArticle .post__owner 와 같음). 센터 화면은 머리에 그 센터 메뉴가 있어 글자만 */
-const Owner = center ? 'span' : 'a';
 const ownerHref = !center && event?.center_id ? `/${event.center_id}/` : undefined;
+// 통합 일정은 갈 곳이 없어 글자만(조회 모드는 브라우저가 주소를 채운다)
+const Owner = center || (event && !ownerHref) ? 'span' : 'a';
 
 const state = event ? eventState(event, Date.now()) : 'open';
 const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
@@ -79,6 +80,19 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
     <a href={center ? `/${center}/notices/` : '/events/'}>목록으로</a>
   </p>
 </article>
+{/* 조회 모드: 첫 그리기 전에(동기) 자리를 잡고 목록을 치운다 — 늦게 보이면 회사 정보가 밀렸다(밀림 0.16 ~ 0.77, 구글 점수 점검 2026-12-26) */}
+{!event && (
+  <script is:inline>
+    (() => {
+      const root = document.getElementById('event');
+      const id = new URLSearchParams(location.search).get('id');
+      if (!id && !root.dataset.evCenter) return;
+      root.hidden = false;
+      root.querySelector('[data-loading]').hidden = !id;
+      if (id) document.getElementById('events')?.setAttribute('hidden', '');
+    })();
+  </script>
+)}
 <PostModal />
 
 <script>
@@ -116,12 +130,8 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
 
     if (root.dataset.mode === 'query' && !id && root.dataset.evCenter) {
       // 일정 번호가 빠진 주소(링크가 잘림): 센터 화면에는 다른 내용이 없어 숨긴 채 두면 빈 화면이 된다. 통합 /events/ 는 목록이 있어 그대로 숨긴다
-      root.hidden = false;
       missing(DETAIL_MSG.noId);
     } else if (root.dataset.mode === 'query' && id) {
-      root.hidden = false;
-      q('[data-loading]').hidden = false;
-
       const center = root.dataset.evCenter || null;
       void Promise.all([fetchEvent(id), fetchEventPost(id)]).then(([loaded, post]) => {
         // 안내 글이 있으면 그 글 화면 하나로 모은다(일정 상자 + 안내 글). 대체 주소(…/view/?no=)로 보내면 정적 글이 있을 때 그 주소로 옮긴다
@@ -199,6 +209,15 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
     .detail--page {
       padding-top: 56px;
     }
+  }
+
+  /* 조회 모드: 읽는 동안에도 회사 정보를 첫 화면 밑에 두고(글 대체 주소 PostArticle .post[aria-busy] 와 같음), [목록으로]는 내용과 함께 보인다 */
+  .detail[data-mode='query'] {
+    min-height: 100svh;
+  }
+
+  .detail:not(:has(> :is([data-found], [data-missing]):not([hidden]))) .detail__back {
+    display: none;
   }
 
   /* 읽기 폭 가운데 놓기(CopyLink)는 이 화면에서 쓰지 않는다 — 제목 · 상자 · [목록으로]와 왼쪽 끝을 맞춘다 */

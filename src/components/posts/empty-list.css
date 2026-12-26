@@ -1,21 +1,12 @@
 /*
- * 0건으로 만든 목록 쪽(/events/ · PostList — data-list-empty).
- * 조회가 끝나기 전: 첫 글이 늦게 차도 아래 끝이 첫 화면 안에서 밀리지 않게, 아래 끝을 첫 화면 바로 밑에 둔다(200px = 머리 · 제목 자리).
+ * 0건으로 만든 목록 쪽(/events/ · PostList — data-list-empty): 회사 정보를 처음부터 화면 맨 아래에 붙인다.
+ * 최신 조회가 끝난 뒤에 옮기면 비어 있던 아래쪽에 회사 정보가 갑자기 나타났다(PR 411 채점). 첫 글이 늦게 오면 empty-list.ts 가 자리를 낸다.
  */
-[data-list-empty] {
-  min-height: calc(100svh - 200px);
-}
-
-/* 정말 0건으로 확인됨(empty-list.ts): 남는 흰 자리를 줄이고 회사 정보를 화면 맨 아래에 붙인다 */
-[data-list-empty='sure'] {
-  min-height: 0;
-}
-
-body:has([data-list-empty='sure']) {
+body:has([data-list-empty]) {
   display: flex;
   flex-direction: column;
 }
 
-body:has([data-list-empty='sure']) > main {
+body:has([data-list-empty]) > main {
   flex: 1 0 auto;
 }

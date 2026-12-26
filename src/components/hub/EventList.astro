@@ -351,10 +351,7 @@ const filterCenters = variant === 'page' ? centers : [];
        *  빌드 때 감춘 단추는 일정이 막 생겨도 다시 보이지 않는다(끼워 넣으면 목록이 밀림 — 다음 빌드부터) */
       const noneAtAll = (none: boolean) => {
         const nav = root.querySelector<HTMLElement>('.events__filter')!;
-        if (none) {
-          nav.hidden = true;
-          late.settleEmpty(root);
-        }
+        if (none) nav.hidden = true;
         root.querySelector<HTMLElement>('[data-center-note]')!.hidden = !center || nav.hidden === true;
       };
       if (isPage) {
@@ -426,6 +423,7 @@ const filterCenters = variant === 'page' ? centers : [];
             const now = Date.now();
             const rest = rows.filter((e) => late.eventShown(e.center_id, names) && !inCenter(e.center_id) && late.eventState(e, now) === 'open');
             const thumbs = late.eventThumbs(rest);
+            if (rest.length) late.makeRoom(root);
             holder.replaceChildren(empty, ...others(rest.map((e, i) => card(e, thumbs[i]))));
             root.dataset.loaded = '1';
             return;
@@ -439,6 +437,7 @@ const filterCenters = variant === 'page' ? centers : [];
           root.dataset.loaded = '1';
           return;
         }
+        if (isPage) late.makeRoom(root);
         const list = fillTemplate(tpl('list'), {});
         const ul = list.querySelector('ul')!;
         const thumbs = late.eventThumbs(events);
