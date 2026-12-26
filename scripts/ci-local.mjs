@@ -226,7 +226,7 @@ async function planSteps(ports) {
       { name: 'ui-narrow', label: '아주 좁은 폭 · 스크립트 전 누름 시험', cmd: t('scripts/ui-audit/narrow.e2e.mjs'), env: { UI_NARROW_PORT: String(ports.UI_SAME_PORT) }, ...fake },
       { name: 'ui-a11y', label: '자판 걷기 · 초점 테두리 시험', cmd: t('scripts/ui-audit/a11y.e2e.mjs'), env: { UI_A11Y_PORT: String(ports.UI_SAME_PORT) }, ...fake },
       // 아이폰 엔진(웹킷) 예약 양식 · 전화 시트 · 노치와 홈 막대(웹킷 걷기 2026-12-26). 처음 한 번: npx playwright install webkit
-      { name: 'ui-webkit', label: '아이폰 엔진 · 화면 가장자리 시험', cmd: t('scripts/ui-audit/webkit.e2e.mjs'), env: { UI_WEBKIT_PORT: String(ports.UI_SAME_PORT) }, ...fake },
+      { name: 'ui-webkit', label: '아이폰 엔진 · 화면 가장자리 시험', cmd: t('scripts/ui-audit/webkit.e2e.mjs'), env: { ...mockEnv, UI_WEBKIT_PORT: String(ports.UI_SAME_PORT) }, ...fake },
       // 나쁜 통신에서의 예약: 답을 잃고 다시 눌러도 접수 1건(걷기 2026-12-26) — 웹킷 필요, 같은 포트를 차례로 쓴다
       { name: 'forms-badnet', label: '나쁜 통신에서의 예약 시험', cmd: t('src/components/forms/tests/badnet.e2e.mjs'), env: { BADNET_PORT: String(ports.UI_SAME_PORT) }, ...fake },
       // 휴대폰에서 처음 받는 양 · 보이는 크기보다 큰 그림 · 화면 밖 그림(휴대폰 속도 점검 2026-12-25)
