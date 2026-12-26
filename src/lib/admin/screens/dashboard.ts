@@ -198,6 +198,21 @@ async function firstBox(ctx: AdminContext): Promise<HTMLElement | null> {
   );
 }
 
+/** 공개된 글이 하나도 없는 첫날의 총괄 관리자에게만: 방문자에게 지금 무엇이 보이고 무엇부터 할지(첫날 걷기 2026-12-26). 못 세면 보이지 않는다 */
+async function openBox(ctx: AdminContext): Promise<HTMLElement | null> {
+  const { count, error } = await ctx.supabase.from('posts').select('id', { count: 'exact', head: true }).eq('status', 'published');
+  if (error || count !== 0) return null;
+  return h(
+    'section',
+    { class: 'adm-local', 'aria-labelledby': 'adm-open', 'data-dashboard-open': '' },
+    h('h2', { id: 'adm-open', class: 'adm-h2' }, '사이트에 공개된 글이 없습니다'),
+    h('p', {}, '방문자에게는 공지사항 · 센터 이야기 · 입시정보 자리에 "준비 중입니다"가 보입니다.'),
+    h('p', {}, '글 만들기에서 글을 써서 공개하세요. 센터 관리자가 [확인 요청]한 글은 확인 대기에 모입니다.'),
+    h('a', { class: 'adm-btn', href: '/admin/write/' }, '첫 글 쓰기'),
+    h('p', {}, '글을 하나라도 공개하면 이 안내는 사라집니다.'),
+  );
+}
+
 /** 권한을 기다리는 사람(총괄 관리자만). 느린 함수라 다른 칸을 붙잡지 않게 따로 부르고, 셀 수 없으면 0명으로 보이지 않게 그렇게 적는다 */
 async function waitingBox(ctx: AdminContext): Promise<HTMLElement | null> {
   const box = (n: string, line: string, help: string | null, link: string) =>
@@ -239,8 +254,10 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
     h('p', { class: 'adm-count', role: 'status', 'data-month-loading': '' }, '불러오는 중…'),
   );
   const kept = keptBox(ctx);
-  if (ctx.isOwner) void waitingBox(ctx).then((box) => box && stats.after(box));
-  else void firstBox(ctx).then((box) => box && stats.before(box));
+  if (ctx.isOwner) {
+    void waitingBox(ctx).then((box) => box && stats.after(box));
+    void openBox(ctx).then((box) => box && stats.before(box));
+  } else void firstBox(ctx).then((box) => box && stats.before(box));
   body.append(...(kept ? [kept] : []), stats, monthBox, ...(queueBox ? [queueBox] : []), weekBox, viewsBox);
 
   // 새 예약 수: 숨긴 예약은 빼고 센다(Item 160 숨기기). 숨김 칸이 없는 DB(묶음 HV 미적용)면 칸 없이 다시 센다 — 건수는 HEAD 라 오류 글이 비므로

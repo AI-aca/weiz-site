@@ -274,9 +274,9 @@ export function emptyBox(title: string, text: string): HTMLElement {
   return h('div', { class: 'adm-empty', 'data-empty': '' }, h('p', { class: 'adm-empty__title' }, title), notice(text));
 }
 
-/** emptyBox(emptyTitle, emptyText) */
-export function emptyNotice(noun: string, filtered: boolean): HTMLElement {
-  return emptyBox(emptyTitle(noun, filtered), emptyText(noun, filtered));
+/** emptyBox(emptyTitle, emptyText). next: 거르지 않은 빈 목록에서 다음에 할 일 한 문장(첫날 걷기 2026-12-26) */
+export function emptyNotice(noun: string, filtered: boolean, next = ''): HTMLElement {
+  return emptyBox(emptyTitle(noun, filtered), [emptyText(noun, filtered), filtered ? '' : next].filter(Boolean).join(' '));
 }
 
 /** 고유 id(라벨 연결용) */
