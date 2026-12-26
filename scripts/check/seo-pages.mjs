@@ -16,7 +16,7 @@
  *   - 대체 주소(…/view/ · …/notices/event/)는 robots noindex 가 있다(빈 틀이 검색에 잡히지 않게)
  * 검색에 넣는 쪽(대체 주소 · 404 가 아닌 쪽):
  *   - canonical = og:url, 우리 주소, 그 주소의 쪽이 있고 그 쪽의 canonical 도 자기 자신
- *   - 자기 주소가 canonical 인 쪽 = sitemap.xml 의 주소(빠진 것도 남는 것도 없음)
+ *   - 자기 주소가 canonical 인 쪽 = sitemap.xml 의 주소(빠진 것도 남는 것도 없음). 글 · 일정이 0건인 목록은 sitemap 에 없어야 한다
  *   - 고정 쪽(글 · 일정이 아닌 쪽)끼리 제목 · 설명이 겹치지 않는다. 글 · 일정은 원장님이 같은 제목을 쓸 수 있어 겹침으로 배포를 막지 않되,
  *     글 설명이 대체 주소의 설명("송도센터 센터 이야기")과 같으면 실패(본문 없는 글들이 모두 같은 설명이 된다)
  * 원장님이 쓴 글 · 일정의 글자(본문 링크 · 대괄호 글자)로는 배포를 막지 않는다 — 본문에 임시 주소 · 관리자 주소가 있으면 알림(warn)만 한다.
@@ -25,6 +25,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isEmptyList } from '../../src/components/seo/sitemap.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const TITLE_MAX = 40;
@@ -109,7 +110,7 @@ export async function checkSeoPages(distDir, origin, warn = () => undefined) {
       if (wrong.length) errors.push(`${f}: 링크가 ${origin} 주소가 아닙니다(${wrong[0]}).`);
     }
     if (f.endsWith('.html')) {
-      pages.set(f, readHead(text));
+      pages.set(f, { ...readHead(text), emptyList: isEmptyList(text) });
       for (const m of text.matchAll(/<a\b(?:[^>"]|"[^"]*")*>/g)) {
         const a = attrs(m[0]);
         if (/^(?:https?:\/\/[^/]+)?\/admin(?:\/|$)/.test(a.href ?? '') && !(a.class ?? '').split(' ').includes('site-footer__admin')) report(`${f}: 관리자 주소로 가는 링크가 있습니다(${a.href}).`);
@@ -192,7 +193,7 @@ export async function checkSeoPages(distDir, origin, warn = () => undefined) {
     if (!target) bad(`대표 주소의 쪽이 없습니다(${canonical}).`);
     else if (target.canonical !== canonical) bad(`대표 주소의 쪽이 또 다른 주소를 대표로 가리킵니다(${canonical} → ${target.canonical}).`);
     if (canonical !== `${origin}/${page}`) continue;
-    ownPages.push(canonical);
+    if (!h.emptyList) ownPages.push(canonical);
     if (written) {
       if (fallbackDescriptions.has(desc)) bad(`글 설명이 쪽 이름뿐이라 다른 글과 겹칩니다(${desc}).`);
       continue;

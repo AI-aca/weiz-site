@@ -925,6 +925,7 @@ test('설명회 목록 센터별 골라 보기(운영 점검 Item 166): 입시�
   assert.equal((await e.page.locator('.events__empty').textContent()).trim(), "'김포한강센터' 일정이 없습니다. 다른 센터나 전체 일정을 확인해 주세요.");
   // 0건이면 그 아래에 다른 센터의 신청 받는 일정을 곧바로 보인다([전체]를 한 번 더 누르지 않게 — 방문자 점검 2026-12-19 나1). 끝난 일정(40일 전 행사)은 빼고
   assert.equal((await e.page.locator('[data-others-title]').textContent()).trim(), '다른 센터 일정');
+  assert.equal(await e.page.locator('.events__filter').isVisible(), true, '다른 센터 일정이 있으면 센터 단추는 그대로');
   assert.equal(await e.page.locator('[data-others-title]').evaluate((h) => h.tagName), 'H3');
   assert.deepEqual(await e.page.locator('[data-others] .events__name').allTextContents(), ['<img src=x onerror="window.__xss=1">[가짜] 송도 설명회']);
   assert.equal(await e.page.locator('[data-others] .events__reserve').first().isVisible(), true, '다른 센터 일정에도 [참석 예약]');
@@ -937,6 +938,9 @@ test('설명회 목록 센터별 골라 보기(운영 점검 Item 166): 입시�
   await zero.page.waitForFunction(() => document.querySelector('[data-event-list]')?.getAttribute('data-loaded') === '1');
   assert.equal((await zero.page.locator('.events__empty').textContent()).trim(), '예정된 일정이 없습니다. 일정이 정해지면 이 페이지에 안내합니다.');
   assert.equal(await zero.page.locator('[data-others]').count(), 0);
+  // 센터 단추는 눌러도 모두 같은 빈 화면이고, "보여 줍니다"는 보일 것이 없다(첫날 걷기 2026-12-26)
+  assert.equal(await zero.page.locator('.events__filter').isVisible(), false, '일정이 하나도 없는데 센터 단추가 보임');
+  assert.equal(await zero.page.locator('[data-center-note]').isVisible(), false, '일정이 하나도 없는데 "보여 줍니다"가 보임');
   await zero.context.close();
   // 다른 센터 일정의 모양은 전체 목록과 같다(걷기 2026-12-25 1번: 제목이 위아래에 붙고 카드 간격 0 · 1280 한 칸) — 빌드 때 목록을 거른 직후와 조회 뒤 모두
   const songdo = EVENTS.find((x) => x.id === EVENT_B);
