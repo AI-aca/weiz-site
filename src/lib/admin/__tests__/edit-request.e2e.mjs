@@ -106,6 +106,49 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  for (const width of [360, 1280])
+    await scenario(`확인 대기 셈 ${width}px: 기다리는 글이 목록 뒤쪽(20건 밖)에 있어도 목록 위 숫자가 대시보드와 같다 · 설명회 안내 글은 따로 적는다`, async () => {
+      const page = await newPage(width);
+      const t = bundleTables([request()]);
+      const base0 = t.posts.find((p) => p.id === 13);
+      const row = (id, o) => ({ ...structuredClone(base0), id, title: `[가짜] 글 ${id}`, pinned: false, updated_at: `2026-12-20T00:${String(59 - (id % 60)).padStart(2, '0')}:00Z`, ...o });
+      t.posts = [...Array.from({ length: 24 }, (_, i) => row(900 + i)), row(950, { status: 'pending', updated_at: '2026-11-01T00:00:00Z' }), row(951, { status: 'pending', template: 'event_notice', updated_at: '2026-11-01T00:00:00Z' }), { ...base0, pinned: false, updated_at: '2026-10-01T00:00:00Z' }];
+      const count = (s) => {
+        const q = new URLSearchParams(decodeURIComponent(s));
+        const is = (k, v) => !q.get(k) || String(v) === q.get(k).replace(/^eq\./, '');
+        if ([...q.keys()].includes('return_reason')) return 0;
+        return t.posts.filter((p) => is('type', p.type) && is('status', p.status) && is('template', p.template)).length;
+      };
+      await mock(page, ref, { admin: MANAGER, tables: t, counts: { posts: count, events: (s) => (/status=eq\.pending/.test(decodeURIComponent(s)) ? 1 : 0), results: () => 0 } });
+      // 가짜 서버는 쪽을 나누지 않고 전체 건수도 알려 주지 않는다 — 글 읽기만 실제 서버처럼(상태 · 번호로 거르고, 전체 건수와 함께 잘라서) 답한다
+      await page.route('**/rest/v1/posts?*', async (r) => {
+        const u = new URL(r.request().url());
+        const q = u.searchParams;
+        if (r.request().method() !== 'GET' || !q.has('type') || !q.has('limit')) return r.fallback();
+        const ids = /^in\.\((.*)\)$/.exec(q.get('id') ?? '')?.[1].split(',');
+        const rows = t.posts.filter((p) => q.get('type') === `eq.${p.type}` && (!q.has('status') || q.get('status') === `eq.${p.status}`) && (!ids || ids.includes(String(p.id)))).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+        const from = Number(q.get('offset') ?? 0);
+        return r.fulfill({ json: rows.slice(from, from + Number(q.get('limit'))), headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'content-range', 'content-range': `${from}-${from}/${rows.length}` } });
+      });
+      await page.goto(`${base}/admin/`);
+      const stat = page.locator('[data-stat="확인 대기"]');
+      await stat.waitFor();
+      const dash = (await stat.innerText()).replace(/\s+/g, ' ');
+      await page.goto(`${base}/admin/notices/`);
+      await page.locator('.adm-card').first().waitFor();
+      const head = page.locator('.adm-count').filter({ hasText: '확인 대기' }).first();
+      await head.waitFor();
+      const said = await head.textContent();
+      if (process.env.FIX_SHOTS) {
+        await page.evaluate(() => scrollTo(0, 0));
+        await page.screenshot({ path: `${process.env.FIX_SHOTS}/waiting-${width}.png` });
+      }
+      assert.match(said, /^20건 \(더 있음\)/, `시험 전제: ${said}`);
+      // 대시보드: 일반 글 1 + 수정 요청 1 + 설명회(짝) 1 = 3
+      assert.match(dash, /3건/, dash);
+      assert.match(said, /확인 대기 3건\(공개 글 수정 요청 1건 · 설명회 안내 글 1건 포함\)/, `대시보드 "${dash}" 와 다름: ${said}`);
+    });
+
   await scenario('묶음 ER 센터 관리자 360px: 바꾼 것 없이 보내면 막힘(요청 안 감)', async () => {
     const page = await newPage(360);
     const log = await mock(page, ref, { admin: MANAGER, tables: bundleTables() });
