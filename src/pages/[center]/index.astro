@@ -14,6 +14,7 @@ import CenterResults from '../../components/center/CenterResults.astro';
 import CenterRoadmap from '../../components/center/CenterRoadmap.astro';
 import CenterProgram from '../../components/center/CenterProgram.astro';
 import CenterCare from '../../components/center/CenterCare.astro';
+import FirstPaint from '../../components/common/FirstPaint.astro';
 import ImagePreload from '../../components/common/ImagePreload.astro';
 import ImageBand from '../../components/common/ImageBand.astro';
 import { heroSizes } from '../../components/center/lib/hero';
@@ -59,6 +60,7 @@ const openEnds = openEventEnds(heroEvents, Date.now(), center.id);
   description={centerDescription(center.id) ?? `[${center.name} 설명 문구 확정 필요 — 지역 · 영재학교·과학고·내신 대비 수학·과학 · 주소 요약 · 진단 테스트 예약]`}
 >
   <ImagePreload slot="head" name={centerImage(center.id)} sizes={heroSizes} />
+  <FirstPaint slot="head" />
   <CenterJsonLd slot="head" center={center} />
   <CenterHero center={center} results={heroResults} event={heroEvent} />
   <CenterResults center={center} initial={initialResults} openEnds={openEnds} />

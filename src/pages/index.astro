@@ -7,6 +7,7 @@
  * 첫 화면 정물이 LCP 라 head 에 preload 를 넣는다(Hero 와 같은 HERO_IMAGE).
  */
 import HubLayout from '../layouts/HubLayout.astro';
+import FirstPaint from '../components/common/FirstPaint.astro';
 import ImagePreload from '../components/common/ImagePreload.astro';
 import ImageBand from '../components/common/ImageBand.astro';
 import HubNotices from '../components/hub/HubNotices.astro';
@@ -54,6 +55,7 @@ const heroEvent = pickHeroEvent(events, now, null);
   reserveHref="#reserve"
 >
   <ImagePreload slot="head" {...HERO_IMAGE} />
+  <FirstPaint slot="head" />
   <HubJsonLd slot="head" />
   <HubNotices />
   <Hero centers={centers} results={heroResults} event={heroEvent} />
