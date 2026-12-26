@@ -1,7 +1,7 @@
 // sitemap.mjs 의 순수 함수 시험. 실행: node --test src/components/seo/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -81,6 +81,29 @@ async function buildDone(site) {
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+test('글 · 일정이 0건인 목록은 sitemap 에서 빼고, 1건이 생기면 다시 넣는다', async () => {
+  const site = 'https://weiz.kr';
+  const build = async (stories, events) => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'sitemap-empty-'));
+    try {
+      const pages = { '': '<main></main>', 'songdo/stories/': `<div class="container plist"${stories ? ' data-list-empty="false"' : ' data-list-empty'} data-post-list></div>`, 'events/': `<section id="events" class="events"${events ? '' : ' data-list-empty'}></section>` };
+      for (const [at, body] of Object.entries(pages)) {
+        await mkdir(path.join(dir, at), { recursive: true });
+        await writeFile(path.join(dir, at, 'index.html'), `<link rel="canonical" href="${site}/${at}">${body}`, 'utf8');
+      }
+      const hooks = sitemap().hooks;
+      hooks['astro:config:done']({ config: { site } });
+      await hooks['astro:build:done']({ pages: Object.keys(pages).map((pathname) => ({ pathname })), dir: pathToFileURL(dir + path.sep), logger: { info() {}, warn() {} } });
+      return [...(await readFile(path.join(dir, 'sitemap.xml'), 'utf8')).matchAll(/<loc>([^<]+)/g)].map((m) => m[1].slice(site.length));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+  assert.deepEqual(await build(0, 0), ['/'], '0건인 목록이 sitemap 에 있음');
+  assert.deepEqual(await build(1, 0), ['/', '/songdo/stories/'], '글이 생겼는데 돌아오지 않음');
+  assert.deepEqual(await build(1, 1), ['/', '/events/', '/songdo/stories/']);
+});
 
 test('테스트 주소(*.pages.dev) 빌드의 dist/_headers: noindex 를 덧붙이고 public/_headers 의 캐시 줄(/_astro/ · /_covers/ · /fonts/)은 그대로(덮지 않음 — 2026-12-23 올린 사이트에서 /_covers/ 가 max-age=0)', async () => {
   const { out } = await buildDone('https://weiz.pages.dev');

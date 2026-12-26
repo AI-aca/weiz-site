@@ -284,6 +284,12 @@ test('글 목록 0건("준비 중입니다")이면 찾기 칸을 감추고, 최�
   assert.equal(await page.locator('[data-list] > li').count(), 0, '시험 전제: 배곧 이야기 0건');
   assert.equal(await page.locator('[data-status]').isVisible(), true);
   assert.equal(await page.locator('[data-find-form]').isVisible(), false, '빈 목록에 찾기 칸이 보임');
+  assert.equal(await page.locator('[data-post-list] .plist__filter').count(), 1);
+  assert.equal(await page.locator('.plist__filter').isVisible(), false, '빈 목록에 분류 단추가 보임(눌러도 모두 빈 화면)');
+  const hub = await page.request.get(`${BASE}/`).then((r) => r.text());
+  assert.doesNotMatch(hub, /<(?:div|section)[^<>]*\sdata-list-empty/, '통합 첫 화면은 목록 쪽이 아니다');
+  // sitemap 이 이 표시를 보고 뺀다(seo/sitemap.mjs)
+  assert.equal(await page.locator('[data-post-list][data-list-empty]').count(), 1, '0건으로 만든 목록에 표시가 없음');
   await axe(page, '빈 목록');
   await page.screenshot({ path: path.join(SHOTS, 'find-empty-list-360.png') });
   await context.close();
@@ -293,7 +299,15 @@ test('글 목록 0건("준비 중입니다")이면 찾기 칸을 감추고, 최�
   const b = await open('/baegot/stories/', 360, { extra: [late] });
   await settle(b.page);
   await b.page.locator('[data-list] > li').first().waitFor();
+  // 다시 빌드되기 전: 늦게 온 카드가 아래 끝을 밀어도 첫 화면은 밀리지 않는다
+  const moved = await b.page.evaluate(() => new Promise((done) => {
+    let sum = 0;
+    new PerformanceObserver((l) => l.getEntries().forEach((e) => (sum += e.value))).observe({ type: 'layout-shift', buffered: true });
+    setTimeout(() => done(sum), 400);
+  }));
+  assert.ok(moved < 0.1, `첫 글이 늦게 뜨며 화면이 밀림 ${moved.toFixed(3)}`);
   assert.equal(await b.page.locator('[data-find-form]').isVisible(), true, '글이 생겼는데 찾기 칸이 감춰짐');
+  assert.equal(await b.page.locator('.plist__filter').isVisible(), false, '늦게 온 글과 함께 분류 단추까지 끼워 넣어 화면이 더 밀림(다음 빌드부터 보인다)');
   await b.context.close();
 
   // 주소에 찾는 말이 있으면(공유 주소) 빈 목록이어도 칸이 보인다 — 찾는 말을 고치거나 지울 수 있게
@@ -301,12 +315,19 @@ test('글 목록 0건("준비 중입니다")이면 찾기 칸을 감추고, 최�
   await c.page.locator('[data-found-text]', { hasText: "'수학' 찾은 글 0건" }).waitFor();
   assert.equal(await c.page.locator('[data-find-form]').isVisible(), true);
   await c.context.close();
+
+  // 분류를 고른 주소로 오면 [전체]로 돌아갈 단추가 보인다
+  const d = await open(`/baegot/stories/?category=${encodeURIComponent('내신분석')}`);
+  await settle(d.page);
+  assert.equal(await d.page.locator('.plist__filter').isVisible(), true, '분류 주소인데 [전체]로 돌아갈 단추가 없음');
+  await d.context.close();
 });
 
 test('글 목록: 분류 칩으로 걸러 0건 · 찾아서 0건이면 찾기 칸은 그대로 보인다', async () => {
   const { page, context } = await open('/cheongna/stories/');
   await settle(page);
   assert.ok((await page.locator('[data-list] > li').count()) > 0, '시험 전제: 청라 이야기에 글이 있음');
+  assert.equal(await page.locator('[data-post-list][data-list-empty]').count(), 0);
   const cats = JSON.parse((await page.locator('[data-post-list]').getAttribute('data-categories')) ?? '[]');
   let emptyCat = null;
   for (const c of cats) {

@@ -2612,7 +2612,27 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     gap: 6px;
   }
 
-  /* 지금 고른 미리보기 폭(aria-pressed)을 모양으로도 구별(분류 칩과 같은 진한 바탕) */
+  /* [글 화면] · [목록 카드] — 휴대폰에서도 보인다 */
+  .adm-preview-views {
+    display: flex;
+    gap: 6px;
+  }
+
+  /* 휴대폰 창: 제목 옆에는 [닫기], 화면 고르기는 그 아랫줄 */
+  .adm-dialog--preview .adm-preview-views {
+    order: 1;
+    width: 100%;
+  }
+
+  @media (min-width: 768px) {
+    .adm-dialog--preview .adm-preview-views {
+      order: 0;
+      width: auto;
+    }
+  }
+
+  /* 지금 고른 미리보기 폭 · 화면(aria-pressed)을 모양으로도 구별(분류 칩과 같은 진한 바탕) */
+  .adm-preview-views .adm-btn[aria-pressed='true'],
   .adm-preview-widths .adm-btn[aria-pressed='true'] {
     border-color: var(--c-ink);
     background: var(--c-ink);
