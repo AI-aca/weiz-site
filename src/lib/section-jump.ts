@@ -11,6 +11,7 @@
  *   목표 구역 · 아래 한 칸 · 위로 1.5화면 안의 칸(브라우저가 도착한 뒤 미리 그리는 거리).
  *   남은 위쪽 칸은 이동한 뒤 이어서 그리고, 달라진 높이만큼 굴려 보던 자리를 지킨다. 어림 높이로 두면 되올라올 때 커져, 스크롤 고정(overflow-anchor)이
  *   메워 주지 않는 사파리 엔진에서 보던 글이 한 번에 1,900px 까지 튀었다(PR 397 채점 — 시험 ui-audit/jump-roll.e2e.mjs). 먼저 다 그리면 도착이 늦다.
+ *   그 사이 브라우저가 떠나온 자리의 칸을 스스로 그려 도착한 구역이 밀려나기도 한다(크롬, 송도 [예약하기] 1,651px — 89번 중 14번). 굴리지 않았는데 밀렸으면 되돌린다.
  *   처음 한 번은 눌린 모습을 먼저 그린 다음(다음 그림 뒤) 칸을 그리고 이동한다(메뉴 닫기 등 다른 처리는 누른 바로 그때) — 칸 그리기가 느린 휴대폰에서
  *   0.4 ~ 0.6초라 그동안 누름에 답이 없었다(휴대폰 속도 점검 2026-12-25: 통합 메인 [예약하기] 624ms). 그 뒤로는 그릴 것이 없어 바로 이동한다.
  *   칸은 차례로 그리고 SLICE 를 넘길 때마다 브라우저에 차례를 넘긴다 — 한꺼번에 그리면 이어지는 누름(1초 뒤 다시 누름)이 그 일에 걸려 1초쯤 늦었다(PR 392 채점 1).
@@ -37,6 +38,13 @@ export function initSectionJump(deferred: string): void {
   let busy = false;
   const target = () => document.getElementById(to.split('#')[1]);
   let there = false; // 이동했다 — 남은 위쪽 칸을 그리는 중
+  const top = () => target()?.getBoundingClientRect().top ?? 0;
+  let at = 0; // 이동한 뒤 구역의 자리 · 굴린 값(브라우저에 차례를 넘길 때마다 적는다)
+  let y = 0;
+  const keep = () => {
+    at = top();
+    y = scrollY;
+  };
   /** 그릴 칸 가운데 아직 안 그린 것(가까운 칸부터): 이동 전에는 도착 자리에 닿는 칸, 그 뒤에는 위쪽 칸 모두 */
   const next = (all = there) => {
     const goal = target();
@@ -59,14 +67,17 @@ export function initSectionJump(deferred: string): void {
     const later = () => requestAnimationFrame(() => setTimeout(step));
     const step = () => {
       const end = performance.now() + SLICE;
+      if (there && scrollY === y && top() !== at) scrollBy({ top: top() - at, behavior: 'instant' });
       for (let el; (el = next()); ) {
-        const top = () => target()!.getBoundingClientRect().top;
         const was = there && el.getBoundingClientRect().top < 0 ? top() : NaN;
         el.removeAttribute('data-font-hold');
         el.style.contentVisibility = 'visible';
         const moved = top() - was; // 이 칸의 배치를 지금 한다(여러 칸이 한 덩어리가 되지 않게)
         if (moved) scrollBy({ top: moved, behavior: 'instant' });
-        if (performance.now() > end) return later();
+        if (performance.now() > end) {
+          if (there) keep();
+          return later();
+        }
       }
       if (there) {
         busy = false;
@@ -81,6 +92,7 @@ export function initSectionJump(deferred: string): void {
       // 굴린 직후에는 브라우저가 주소만 바꾸고 자리를 옮기지 않는 때가 있다(크롬 실측 69번 중 3 ~ 9번). 이미 그 자리면 굴리지 않는다
       target()?.scrollIntoView();
       there = true;
+      keep();
       later();
     };
     later();
