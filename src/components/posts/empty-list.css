@@ -10,3 +10,8 @@ body:has([data-list-empty]) {
 body:has([data-list-empty]) > main {
   flex: 1 0 auto;
 }
+
+/* HTML 이 바닥글 중간까지만 온 동안에는 그리지 않는다 — 아래에 붙은 채 위로 자라며 밀린다(PR 416 검사, 0.13 ~ 0.21). 다음 요소(하단 막대)가 오면 다 읽은 것 */
+body:has([data-list-empty]) > .site-footer:not(:has(+ *)) {
+  display: none;
+}

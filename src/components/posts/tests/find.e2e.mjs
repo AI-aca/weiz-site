@@ -15,6 +15,7 @@ import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -345,7 +346,7 @@ const watchFooter = (context) => context.addInitScript(() => {
   window.__footer = [];
   const look = () => {
     const f = document.querySelector('.site-footer');
-    if (f && performance.getEntriesByName('first-contentful-paint').length) {
+    if (f?.getClientRects().length && performance.getEntriesByName('first-contentful-paint').length) {
       const now = `${Math.round(f.getBoundingClientRect().top)} ${getComputedStyle(f).visibility}`;
       if (window.__footer.at(-1) !== now) window.__footer.push(now);
     }
@@ -409,6 +410,36 @@ for (const [pathname, width] of [['/events/', 360], ['/events/', 1280], ['/baego
     await c.context.close();
   });
 }
+
+test('0건으로 만든 목록: 회사 정보의 HTML 이 중간에서 끊겨 늦게 와도 밀리지 않는다(PR 416 검사, 밀림 0.13 ~ 0.21)', async () => {
+  const slow = createServer(async (req, res) => {
+    const name = new URL(req.url, BASE).pathname;
+    const html = name.endsWith('/');
+    const body = await readFile(path.join(ROOT, 'dist', name, html ? 'index.html' : '')).catch(() => null);
+    const type = { '.css': 'text/css', '.js': 'text/javascript' }[path.extname(name)] ?? (html ? 'text/html; charset=utf-8' : 'application/octet-stream');
+    res.writeHead(body ? 200 : 404, { 'content-type': type });
+    if (!html || !body) return res.end(body ?? '');
+    const start = body.indexOf('<footer');
+    const cut = body.indexOf('<', Math.round((start + body.indexOf('</footer>')) / 2));
+    res.write(body.subarray(0, cut));
+    setTimeout(() => res.end(body.subarray(cut)), 600);
+  });
+  await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+  try {
+    for (const width of [360, 1280]) {
+      const { page, context } = await open('about:blank', width);
+      await watchFooter(context);
+      await page.goto(`http://127.0.0.1:${slow.address().port}/baegot/stories/`);
+      const now = await footerNow(page);
+      assert.ok(now.moved < 0.01, `${width}: 회사 정보가 자라며 밀림 ${now.moved.toFixed(3)}`);
+      assert.ok(now.bottom - now.top > 100 && now.seen === 'visible', `${width}: 다 읽은 뒤에도 회사 정보가 없음`);
+      await context.close();
+    }
+  } finally {
+    slow.closeAllConnections();
+    slow.close();
+  }
+});
 
 test('빌드 뒤 올라온 일정의 임시 화면: 읽는 동안에도 · 읽은 뒤에도 회사 정보가 움직이지 않는다 — 찾음 · 없음 · 번호 빠짐 · 통합(구글 점수 점검 2026-12-26, 밀림 0.16 ~ 0.77)', async () => {
   const none = '00000000-0000-0000-0000-000000000000';
