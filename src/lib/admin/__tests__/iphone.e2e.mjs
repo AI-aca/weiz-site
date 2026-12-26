@@ -80,10 +80,10 @@ export async function iphoneScenarios({ scenario, newPage, ref, base }) {
       await page.evaluate(() => scrollTo(0, 0));
       await twoFrames(page);
       const limit = page.viewportSize().height - keys;
+      if (process.env.FIX_SHOTS) await page.screenshot({ path: `${process.env.FIX_SHOTS}/keyboard-${width}.png`, clip: { x: 0, y: 0, width, height: limit } });
       const up = await at();
       assert.ok(up.bottom <= limit + 1 && up.top > 0, `단추 줄 ${up.top}~${up.bottom} 이 키보드(${limit} 부터)에 가림`);
       assert.deepEqual([up.left, up.width], [before.left, before.width], '줄의 자리 · 폭이 달라짐');
-      if (process.env.FIX_SHOTS) await page.screenshot({ path: `${process.env.FIX_SHOTS}/keyboard-${width}.png`, clip: { x: 0, y: 0, width, height: limit } });
       await page.evaluate(() => scrollTo(0, 900));
       await twoFrames(page);
       const down = await at();

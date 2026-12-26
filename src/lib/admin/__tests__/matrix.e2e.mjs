@@ -594,6 +594,7 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await page.locator('[data-mf-chosen="txt"]').count(), 1);
       await page.locator('[data-mf-item="0"] [data-mf-drop]').click();
       assert.equal(await page.locator('[data-mf-chosen]').count(), 1);
+      if (process.env.FIX_SHOTS) await page.locator('[data-mf-item="0"]').screenshot({ path: `${process.env.FIX_SHOTS}/second-pdf-${width}.png` });
       assert.doesNotMatch(await page.locator('[data-mf-item="0"]').innerText(), /글자만 보냅니다|그림 속 글자는 읽지 않습니다/, '아직 글자만 보낸다고 말함');
       await press(page, '[data-mf-read]');
       await settled(page);
@@ -601,7 +602,6 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
       const box = page.locator('[data-pdf-pick]');
       assert.equal(await box.count(), 1, '남은 PDF 의 그림을 고르게 하지 않음');
       assert.equal(await box.locator('[data-pdf-page]').count(), 1);
-      if (process.env.FIX_SHOTS) await box.screenshot({ path: `${process.env.FIX_SHOTS}/second-pdf-${width}.png` });
       await confirmPdf(page);
       await stageKind(page);
       assert.deepEqual(calls(log).map((c) => (c.body.files ?? []).map((f) => f.mime)), [['application/pdf']], '남은 PDF 를 파일로 보내지 않음');

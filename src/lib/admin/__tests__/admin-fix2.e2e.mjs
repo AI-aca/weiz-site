@@ -813,6 +813,7 @@ export async function adminFix2InboxScenarios({ scenario, newPage, ref, base }) 
     dlg = page.locator('dialog[open]');
     await dlg.locator('[data-memo-changed]').waitFor();
     assert.match(await dlg.locator('[data-memo-changed]').textContent(), /^그 사이 서버 메모가 바뀌었습니다\. 지금 서버 메모: "\[가짜\] 원장님이 통화함"/);
+    if (process.env.FIX_SHOTS) await dlg.locator('[data-memo-restored]').locator('..').screenshot({ path: `${process.env.FIX_SHOTS}/memo-360.png` });
     // 안내가 말하는 자리(위 메모 칸)가 실제 자리와 같다(PR 393 채점)
     assert.match(await dlg.locator('[data-memo-changed]').textContent(), /\[메모 저장\]을 누르면 위 메모 칸의 글로 바뀝니다/);
     assert.ok((await dlg.locator('textarea').boundingBox()).y < (await dlg.locator('[data-memo-changed]').boundingBox()).y, '메모 칸이 안내 위에 있지 않음');
