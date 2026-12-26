@@ -12,6 +12,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { stallSafe } from '../../../../scripts/lib/stall-safe.mjs'; // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs'; // 연 창을 장면마다 닫는다
 import { MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { inspect, photo } from './fixtures.mjs';
 import { writeScenarios } from './write.e2e.mjs';
@@ -73,6 +74,8 @@ async function group(name, run) {
     current = 'editor';
   }
 }
+/** 이 시험이 연 창 — 장면이 끝나면(떨어진 때도) 닫는다. 닫지 않으면 531장면의 창이 끝까지 쌓여 크롬 프로세스가 500개를 넘는다(2026-12-26) */
+let pages;
 async function scenario(name, fn) {
   if (ONLY && !ONLY.test(name)) return;
   if (!inShard(current, SHARD)) return;
@@ -89,6 +92,8 @@ async function scenario(name, fn) {
   } catch (err) {
     results.push({ name, ok: false, err });
     console.error(`✗ ${name}\n  ${err.stack ?? err}`);
+  } finally {
+    await pages.closeAll();
   }
 }
 
@@ -112,6 +117,7 @@ async function main() {
   const server = await startPreview(PORT);
   // 직원 PC 꼴(한국어 날짜·시간 칸)로 찍는다
   const browser = stallSafe(await chromium.launch({ args: ['--lang=ko-KR'] }));
+  pages = trackPages(browser);
   const newPage = async (width, { height = 844, init, onDialog, tz } = {}) => {
     const mobile = width < 1024;
     const context = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, locale: 'ko-KR', ...(tz ? { timezoneId: tz } : {}) });
@@ -872,7 +878,7 @@ async function main() {
     process.exit(1);
   }
   const failed = results.filter((r) => !r.ok);
-  console.log(`\n글쓰기 가짜 응답 시험${where}: ${results.length - failed.length}/${results.length} 통과. 캡처: reports/editor/after/`);
+  console.log(`\n글쓰기 가짜 응답 시험${where}: ${results.length - failed.length}/${results.length} 통과(한 번에 열린 창 최대 ${pages.most}). 캡처: reports/editor/after/`);
   if (failed.length) process.exit(1);
 }
 

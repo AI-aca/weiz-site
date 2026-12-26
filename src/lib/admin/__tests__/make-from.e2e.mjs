@@ -23,6 +23,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, webkit } from 'playwright';
 import { stallSafe } from '../../../../scripts/lib/stall-safe.mjs'; // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
+import { trackPages } from '../../../../scripts/lib/close-pages.mjs'; // 연 창을 장면마다 닫는다
 import { MANAGER, OWNER, ROOT, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { photo } from './fixtures.mjs';
 import { confirmPdf, waitPick } from './pdf-pick-steps.mjs';
@@ -336,6 +337,7 @@ async function secondaryLeft(page, stageName, left, right) {
 let ref;
 let server;
 let browser;
+let pages; // 연 창 — 시험마다(떨어진 때도) 닫는다
 let base;
 
 const newPage = async (width, { height = 844 } = {}) => {
@@ -354,7 +356,9 @@ test.before(async () => {
   server = await startPreview(Number(process.env.MF_MOCK_PORT ?? 0));
   base = server.base;
   browser = stallSafe(await chromium.launch({ args: ['--lang=ko-KR'] }));
+  pages = trackPages(browser);
 });
+test.afterEach(() => pages.closeAll());
 test.after(async () => {
   await browser?.close();
   server?.kill();
