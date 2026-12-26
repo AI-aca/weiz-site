@@ -829,6 +829,11 @@ test('첫 페인트 앞의 배치(휴대폰 처음 열기): 숨은 장면 · 첫
   const visit = async (pathname, width, reload = false) => {
     const context = await browser.newContext({ viewport: { width, height: 740 }, isMobile: width < 768, hasTouch: width < 768, locale: 'ko-KR' });
     await context.route('**/rest/v1/**', (route) => route.abort());
+    // 느린 통신처럼 스타일시트가 문서보다 늦게 오게 한다 — 빠른 서버에서는 문서가 다 오기 전에 첫 프레임이 그려져 잴 것이 없다(GitHub 1번)
+    await context.route('**/_astro/c/*.css', async (route) => {
+      await new Promise((r) => setTimeout(r, 500));
+      await route.continue();
+    });
     const page = await context.newPage();
     await page.addInitScript(watch);
     await page.goto(BASE + pathname);
@@ -856,9 +861,10 @@ test('첫 페인트 앞의 배치(휴대폰 처음 열기): 숨은 장면 · 첫
 });
 
 test('통합 공지 띠: 만든 뒤 첫 공지가 생기거나 마지막 공지를 내려도 보던 화면이 밀리지 않는다 — 띠 자리를 지나 내려간 뒤에 바꾸고, 올라가면 바뀐 띠가 있다(360 · 크롬 · 사파리)', async () => {
-  const safari = await webkit.launch();
+  // CI 의 이 묶음은 크롬만 설치한다 — 사파리 엔진은 깔려 있을 때만. 크롬에서도 브라우저의 자리 맞춤을 끄고 같은 코드로 맞춘다(off-screen.ts)
+  const safari = await webkit.launch().catch(() => null);
   try {
-    for (const engine of [browser, safari])
+    for (const engine of [browser, safari].filter(Boolean))
       for (const born of [true, false]) {
         const label = engine.browserType().name() + (born ? ' 첫 공지' : ' 마지막 공지 내림');
         const context = await engine.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, locale: 'ko-KR' });
@@ -904,7 +910,7 @@ test('통합 공지 띠: 만든 뒤 첫 공지가 생기거나 마지막 공지�
         await context.close();
       }
   } finally {
-    await safari.close();
+    await safari?.close();
   }
 });
 
