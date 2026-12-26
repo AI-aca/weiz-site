@@ -16,7 +16,7 @@ import { EVENT_KIND_LABEL, eventWhenText, type EventKind } from './post-event.ts
 import { BOOKING_HEADING, EVENT_GROUP, KIND_OPTIONS, KINDER_GRADE, kstToday, lockForm, submitInquiry, telHref, TIME_OPTIONS, type FieldErrors, type InquiryRow, type SubmitResult } from './booking.ts';
 import { MIN_FILL_MS } from './booking-submit.ts';
 import { phoneParts } from './booking-phone.ts';
-import { PICKS_KEY, TRIP_KEY } from './booking-trip-key.ts';
+import { PICKS_KEY, RECENT_SUBMIT_KEY, TRIP_KEY } from './booking-trip-key.ts';
 
 // ── 요일 · 한국 시간 ─────────────────────────────────────
 
@@ -443,8 +443,17 @@ export function mapHref(row: Pick<InquiryRow, 'kind' | 'center_id'>): string | n
   return row.kind === 'event' || !row.center_id ? null : `/${row.center_id}/#map`;
 }
 
-/** 요약 줄을 접수 완료 화면의 [data-booking-summary](dl)에 그린다(textContent 만). 빈 목록이면 비우고 숨긴다. map: [오시는 길] 주소(없으면 숨김) */
-export function showSummary(result: HTMLElement, rows: readonly [string, string][], map: string | null = null): void {
+/**
+ * 요약 줄을 접수 완료 화면의 [data-booking-summary](dl)에 그린다(textContent 만). 빈 목록이면 비우고 숨긴다. map: [오시는 길] 주소(없으면 숨김)
+ * edited: 고친 내용이 센터에 가지 않은 예약의 센터(sendOnce edited) — 제목을 바꾸고 센터 전화를 알린다. 요약 줄(센터 · 종류 · 이름 · 일정)은 앞서 접수된 것과 같다(flightKey) */
+export function showSummary(result: HTMLElement, rows: readonly [string, string][], map: string | null = null, edited: SendCenter | null = null): void {
+  const title = result.querySelector<HTMLElement>('[data-booking-title]');
+  if (title) title.textContent = edited ? EARLIER_IN : '예약이 접수되었습니다.';
+  const told = result.querySelector<HTMLElement>('[data-booking-edited]');
+  if (told) {
+    told.replaceChildren(...(edited ? phoneParts(editedText(edited), edited.phone, true) : []));
+    told.hidden = !edited;
+  }
   const link = result.querySelector<HTMLAnchorElement>('[data-booking-map]');
   if (link) {
     link.hidden = !map;
@@ -474,10 +483,10 @@ export function showSummary(result: HTMLElement, rows: readonly [string, string]
  * 저장소가 막힌 브라우저(사생활 보호 모드 등)에서는 이 화면 메모리(recentMemo)만으로 견준다.
  * 서버(inquiries)에는 중복 막기 규칙이 없다(일정 정원 · 휴무 검사뿐) — 같은 예약 1분 막기는 이 브라우저 쪽 하나다.
  */
-export const RECENT_SUBMIT_KEY = 'weiz.booking.recent';
-const RECENT_MS = 60_000;
-/** 접수가 확인되지 않은 예약의 번호를 이어 쓰는 동안 — 1분이 지나 다시 눌러도, 앞서 보낸 것이 접수돼 있었으면 두 번 접수되지 않는다 */
-const KEEP_ID_MS = 24 * 60 * 60_000;
+export { RECENT_SUBMIT_KEY };
+export const RECENT_MS = 60_000;
+/** 접수가 확인되지 않은 예약의 번호를 이어 쓰는 동안 — 1분이 지나 다시 눌러도, 앞서 보낸 것이 접수돼 있었으면 두 번 접수되지 않는다. 기간을 바꾸면 개인정보 처리방침 8항도 고친다(privacy.test.ts) */
+export const KEEP_ID_MS = 24 * 60 * 60_000;
 interface Recent {
   at: number;
   k: string;
@@ -487,6 +496,8 @@ interface Recent {
   id?: string;
   /** 견주는 열쇠(submitKey 에 보호자 연락처를 더한 해시) */
   f?: string;
+  /** 이 번호로 보낸 내용마다의 해시(행 전체) — 이미 접수돼 있었을 때 그 뒤 고친 것이 있는지 견준다 */
+  d?: string[];
 }
 let recentMemo: Recent[] = [];
 
@@ -561,6 +572,9 @@ export const SEND_MAX_MS = 12_000;
 
 const flightKey = (row: InquiryRow) => hash(`${submitKey(row)}\u0001${(row.parent_phone ?? '').replace(/\D/g, '')}`);
 
+/** 보낸 내용 전체(학교 · 학년 · 과목 · 상담 방식 · 적은 글까지)의 해시 */
+const contentKey = (row: InquiryRow) => hash(JSON.stringify(row));
+
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** 새 예약 번호(UUID v4). crypto.randomUUID 는 iOS 15.4 앞 사파리에 없다 */
 function newId(): string {
@@ -581,8 +595,10 @@ const settle = new Map<string, () => void>();
 export function startSend(row: InquiryRow, center: SendCenter, now: number = Date.now(), store: Store = null): string {
   const f = flightKey(row);
   const list = readRecent(store, now);
-  const id = list.find((r) => r.s && r.f === f && UUID.test(r.id ?? ''))?.id ?? newId();
-  writeRecent([...list.filter((r) => r.id !== id), { at: now, k: submitKey(row), s: 'sending', id, f }], store);
+  const old = list.find((r) => r.s && r.f === f && UUID.test(r.id ?? ''));
+  const id = old?.id ?? newId();
+  const d = [...new Set([...(old?.d ?? []), contentKey(row)])];
+  writeRecent([...list.filter((r) => r.id !== id), { at: now, k: submitKey(row), s: 'sending', id, f, d }], store);
   const drop = () => editTrips((list) => list.filter((t) => t.id !== id));
   const leave = () => editTrips((list) => [...list.filter((t) => t.id !== id), { id, at: now, name: center.name, phone: center.phone }]);
   const back = (e: PageTransitionEvent) => {
@@ -631,18 +647,27 @@ export function heldSend(row: InquiryRow, now: number = Date.now(), store: Pick<
 }
 
 /**
- * 예약 한 건을 내보낸다 — 다섯 예약 화면이 같이 쓴다. 같은 예약(flightKey)을 다시 보내면 같은 번호라 두 번 접수되지 않고, 이미 있으면 접수된 것으로 알린다.
+ * 예약 한 건을 내보낸다 — 다섯 예약 화면이 같이 쓴다. 같은 예약(flightKey)을 다시 보내면 같은 번호라 두 번 접수되지 않고, 이미 있으면 접수된 것으로 알린다(그 사이 내용을 고쳤으면 edited).
  * 앞서 보낸 것의 결과를 모르는 채 다시 보내 거절되면(그 사이 정원이 참 등) 앞 것이 접수돼 있을 수 있으므로 여전히 "모름"이다.
  */
 export async function sendOnce(client: Parameters<typeof submitInquiry>[0], row: InquiryRow, center: SendCenter, store: Store): Promise<SubmitResult> {
   const f = flightKey(row);
-  const doubt = readRecent(store, Date.now()).some((r) => r.f === f && (r.s === 'sending' || r.s === 'unknown'));
+  const before = readRecent(store, Date.now()).filter((r) => r.f === f && r.s);
+  const doubt = before.some((r) => r.s !== 'failed');
   const id = startSend(row, center, Date.now(), store);
   const out = await submitInquiry(client, { ...row, id });
   if (!out.ok && doubt) out.unknown = true;
+  if (out.existed && before.some((r) => r.d?.some((d) => d !== contentKey(row)))) out.edited = true;
   if (out.ok) rememberSubmit(row, Date.now(), store);
   endSend(id, out.ok ? 'done' : out.unknown ? 'unknown' : 'failed', Date.now(), store);
   return out;
+}
+
+/** 앞서 보낸 예약이 접수돼 있어 고친 내용이 센터에 가지 않았을 때의 말 — 접수 완료 화면(showSummary)은 제목과 나눠, 창을 떠난 뒤 알림은 이어서 보인다 */
+export const EARLIER_IN = '앞서 보낸 예약이 접수돼 있습니다.';
+export function editedText(center: SendCenter): string {
+  const name = center.name || '센터';
+  return `고친 내용은 ${name}${center.phone ? `(${center.phone})` : ''}${euroRo(name)} 전화해 알려 주세요.`;
 }
 
 /** 접수됐는지 모를 때의 말 — 다시 보내라고 하지 않는다. 다섯 예약 화면 · 창을 떠난 뒤 알림이 같이 쓴다 */
@@ -731,6 +756,19 @@ export function syncSchool(form: HTMLFormElement): void {
   if (kinder && err && !school.value.trim()) {
     err.hidden = true;
     school.removeAttribute('aria-invalid');
+  }
+}
+
+/** 기간이 지난 예약 기록을 저장소에서 지운다(예약 화면을 열 때 한 번) — 처리방침 8항에 적은 대로 */
+export function tidyRecent(now: number = Date.now()): void {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(RECENT_SUBMIT_KEY) ?? '[]');
+    const list = readRecent(localStorage, now);
+    if (!Array.isArray(saved) || list.length === saved.length) return;
+    if (list.length) writeRecent(list, localStorage);
+    else localStorage.removeItem(RECENT_SUBMIT_KEY);
+  } catch {
+    // 저장소가 막힌 브라우저
   }
 }
 

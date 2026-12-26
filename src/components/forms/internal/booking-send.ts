@@ -105,7 +105,7 @@ export async function sendBooking(c: {
   setSending(c.submit);
 
   if (outcome.ok) {
-    if (result) showSummary(result, summaryRows(row, c.centerName, c.picked ? summaryEvent(c.picked) : null), mapHref(row));
+    if (result) showSummary(result, summaryRows(row, c.centerName, c.picked ? summaryEvent(c.picked) : null), mapHref(row), outcome.edited ? center : null);
     showResult(form, result);
     return;
   }
