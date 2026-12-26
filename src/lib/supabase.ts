@@ -73,6 +73,33 @@ export function makeFetchWithTimeout(timeout: TimeoutSignal = (ms) => AbortSigna
 
 const fetchWithTimeout = makeFetchWithTimeout();
 
+/** 보내지 않고 멈춘 요청의 오류 글자(로그인을 새로 받지 못함). 끊김으로 안내하되, 보낸 적이 없으므로 "저장됐는지 모름"이 아니다(admin/landed.ts isLostReply) */
+export const NOT_SENT = 'Failed to fetch (not sent: login refresh)';
+/**
+ * 관리자 화면에서 로그인은 남아 있는데 만료된 토큰을 새로 받지 못하면(통신 끊김) supabase-js 는 방문자 열쇠로 요청을 보낸다 — 그러면 서버가
+ * "권한 없음"이라 답해 끊김을 권한 문제로 잘못 알리고, 읽기는 빈 목록이 된다(나쁜 통신 걷기 2026-12-26). 그런 자료 · 보관함 요청은 보내지 않는다.
+ * 로그아웃 · 만료로 로그인이 지워진 뒤에는 막지 않는다. 방문자 화면에는 걸지 않는다.
+ */
+export function stopAnonAsAdmin(url: string, headers: HeadersInit | undefined, anonKey: string, where: { path: string; hasLogin: () => boolean }): boolean {
+  if (!where.path.startsWith('/admin') || !/^\/(?:rest|storage)\/v1\//.test(new URL(url).pathname)) return false;
+  return new Headers(headers).get('authorization') === `Bearer ${anonKey}` && where.hasLogin();
+}
+
+/**
+ * auth-js 는 토큰 새로 받기가 한 번 실패하면 60초 동안 통신 없이 그 실패를 돌려준다(REFRESH_FAILURE_COOLDOWN_MS) — 통신이 돌아온 뒤 [저장]을
+ * 다시 눌러도 막힌다. 사람이 다시 누르거나 연결이 돌아오면 기억한 실패를 지워 정말로 다시 받게 한다(공개된 길이 없어 안쪽 칸을 비운다. 칸이 없어지면 하는 일이 없다).
+ */
+function retryLoginOnNextPress(auth: object): void {
+  if (typeof document === 'undefined') return;
+  const forget = () => {
+    document.removeEventListener('click', forget, true);
+    window.removeEventListener('online', forget);
+    if ('lastRefreshFailure' in auth) auth.lastRefreshFailure = null;
+  };
+  document.addEventListener('click', forget, true);
+  window.addEventListener('online', forget);
+}
+
 let client: SupabaseClient | null | undefined;
 
 export function isSupabaseConfigured(): boolean {
@@ -83,7 +110,24 @@ export function getSupabase(): SupabaseClient | null {
   if (client !== undefined) return client;
   const config = readConfig();
   client = config
-    ? createClient(config.url, config.anonKey, { global: { fetch: fetchWithTimeout } })
+    ? createClient(config.url, config.anonKey, {
+        global: {
+          fetch: (input, init) => {
+            const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+            const hasLogin = () => {
+              try {
+                return !!localStorage.getItem(`sb-${new URL(config.url).hostname.split('.')[0]}-auth-token`);
+              } catch {
+                return false;
+              }
+            };
+            const path = typeof location === 'undefined' ? '' : location.pathname;
+            if (!stopAnonAsAdmin(url, init?.headers, config.anonKey, { path, hasLogin })) return fetchWithTimeout(input, init);
+            if (client) retryLoginOnNextPress(client.auth);
+            return Promise.reject(new TypeError(NOT_SENT));
+          },
+        },
+      })
     : null;
   return client;
 }

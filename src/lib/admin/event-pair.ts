@@ -29,7 +29,15 @@ type AnyRow = Record<string, unknown>;
  */
 export const REOPEN_RULE = '[마감 풀기]를 누르면 다시 받습니다. 자리가 남았으면 남은 만큼 받고 다시 차면 저절로 마감되며, 다 찬 채로 풀면 [마감]을 누를 때까지 정원을 넘겨 받습니다.';
 
+/** 신청이 정원을 채워 DB 가 일정을 닫을 때 바뀌는 칸(묶음 SX) */
+const SEAT_KEYS: ReadonlySet<string> = new Set(['is_closed', 'closed_at', 'closed_by', 'closed_reason', 'over_capacity_ok', 'updated_at']);
+/** 읽은 뒤 이 일정에 생긴 일이 "정원이 차서 자동 마감"뿐인가 */
+export const onlyFilled = (was: AnyRow, now: AnyRow): boolean =>
+  was.is_closed === false && now.is_closed === true && now.closed_reason === 'full' && Object.keys(now).every((k) => SEAT_KEYS.has(k) || cell(was[k]) === cell(now[k]));
+
 export const PAIR_TEXT = {
+  /** 고치는 사이 신청이 정원을 채움 — 고친 것은 저장하고 마감은 그대로 둔다 */
+  filled: '고치는 사이 신청이 정원을 채워 자동으로 마감되었습니다. 더 받으려면 설명회 화면에서 [마감 풀기]를 누르세요.',
   queue: '일정 1건 함께 공개',
   together: '안내 글과 일정은 함께 확인 요청 · 공개 · 내리기 합니다.',
   full: '정원 다 참',
@@ -190,6 +198,10 @@ export async function updatePair(
     if (landed({ post: pv, event: ev, status })) return null;
     if (!lost && sent && now && landed(sent)) return updatePair(supabase, now.post, now.event, eventValues, postValues, status === now.post.status ? null : status);
     if (lost) lostPairs.set(post, { post: pv, event: ev, status });
+  } else if (isConflict(error)) {
+    // 고치는 사이 방문자 신청이 정원을 채워 DB 가 일정을 닫음: 다른 사람이 고친 것이 아니다. 마감 칸은 보내지 않으므로 새로 읽은 줄 위에 그대로 저장한다
+    const now = await readPair(supabase, post, event);
+    if (now && now.post.updated_at === post.updated_at && onlyFilled(event, now.event)) return updatePair(supabase, now.post, now.event, eventValues, postValues, status);
   }
   return error ?? null;
 }

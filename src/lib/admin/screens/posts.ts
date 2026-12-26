@@ -45,7 +45,7 @@ import { classPanel, type ClassPanel } from '../editor/classes';
 import { validateConcept } from '../../post-concept';
 import { TEMPLATES, conceptMode, factsSaveData, isFactsTemplate, isTemplateCode, templateBlockText, templatesFor, type TemplateCode } from '../../post-template';
 import { storyFields, type StoryFields } from '../editor/story-fields';
-import { autoStore, cleanupMedia, dropNotes, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
+import { autoStore, cleanupMedia, dropNotes, field, holdFields, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager, textPicNote } from '../editor/photos';
 import { makeFromHref } from '../make-from-read';
@@ -1266,7 +1266,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     }
     if (restore) storeNow();
 
-    const setBusy = (busy: boolean) => busyIn(form, busy);
+    const setBusy = (busy: boolean) => {
+      busyIn(form, busy);
+      // 저장이 도는 동안 칸을 잠근다(고친 글자가 저장이 끝나며 사라지지 않게)
+      holdFields(form, busy);
+    };
     // 아래 고정 버튼 줄에 가리지 않게 칸을 화면 가운데로 옮긴 뒤 초점을 준다(예: 맨 아래의 돌려보낼 때 사유 칸).
     const fail = (message: string, focus?: HTMLElement | null) => {
       setBusy(false);

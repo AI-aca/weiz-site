@@ -71,7 +71,7 @@ function net() {
     const r = rules.find((x) => x.left > 0 && x.match(req));
     if (!r) return false;
     r.left -= 1;
-    return r.how;
+    return typeof r.how === 'function' ? r.how(req) : r.how;
   };
   return { lost, on: (match, how = true, left = 1) => rules.push({ match, how, left }), clear: () => rules.splice(0) };
 }
@@ -132,7 +132,8 @@ each('새 글: 답도 확인도 잃음 → 모른다고 알리고, 칸을 고쳐
   await checkScreen(page, `모름 안내 ${view.key}`, view.width);
   // 아직 통신이 나쁘면 새로 만들지 않는다
   await act(page, 'draft').click();
-  await page.waitForTimeout(600);
+  await page.getByText('서버에 저장하는 중입니다', { exact: false }).waitFor();
+  await page.waitForFunction(() => !document.querySelector('[data-post-actions] [data-action="draft"]').disabled);
   await errorSays(page, UNSURE);
   assert.equal(log.filter(is('POST', 'posts')).length, 1, '확인하지 못했는데 또 보냄');
   n.clear();
@@ -232,6 +233,121 @@ each('저장된 글: 답을 잃은 사이 다른 사람이 본문을 고쳤으�
   assert.equal(tables.posts[0].body, '가짜 다른 사람이 고친 본문');
 });
 
+each('같은 글을 두 탭에서 고침 → 먼저 저장한 것만 저장되고, 늦은 탭은 덮어쓰지 않으며 적은 것이 남아 다시 열면 고를 수 있다', async (page, view) => {
+  const { tables } = await openRow(page, draftRow());
+  const two = await page.context().newPage();
+  two.setDefaultTimeout(12_000);
+  two.on('dialog', (d) => void d.accept());
+  await mock(two, ref, { admin: MANAGER, tables, keepInserts: true, lost: () => false });
+  await two.goto(`${base}/admin/write/?id=81`);
+  const title = (p) => p.getByLabel(/제목(?! 얹지)/);
+  await title(two).fill(`${TITLE} 둘째 탭`);
+  await two.waitForTimeout(900); // 자동 보관(0.6초)
+  await title(page).fill(`${TITLE} 첫째 탭`);
+  await act(page, 'draft').click();
+  await saved(page);
+  await act(two, 'draft').click();
+  await errorSays(two, /다른 곳에서 먼저 바뀌었습니다\. 덮어쓰지 않았습니다/);
+  assert.equal(tables.posts[0].title, `${TITLE} 첫째 탭`);
+  assert.equal(await title(two).inputValue(), `${TITLE} 둘째 탭`);
+  await two.reload();
+  await two.locator('[data-conflict]').waitFor();
+  await checkScreen(two, `두 탭 ${view.key}`, view.width);
+  await two.locator('[data-conflict-local]').click();
+  assert.equal(await title(two).inputValue(), `${TITLE} 둘째 탭`);
+  await act(two, 'draft').click();
+  await saved(two);
+  assert.equal(tables.posts.length, 1);
+  assert.equal(tables.posts[0].title, `${TITLE} 둘째 탭`);
+});
+
+for (const [what, now] of [['공개한', { status: 'published', is_visible: true, published_at: '2026-12-26T00:00:00Z' }], ['되돌려 보낸', { status: 'draft', return_reason: '가짜 날짜를 확인하세요' }]]) {
+  each(`확인 대기 글: 총괄이 ${what} 뒤 늦게 [요청 취소하고 고치기] → 상태를 되돌려 쓰지 않고 먼저 바뀌었다고 알린다`, async (page) => {
+    const tables = { posts: [draftRow({ status: 'pending', requested_at: '2026-12-20T00:00:00Z' })], events: [], post_sources: [] };
+    await mock(page, ref, { admin: MANAGER, tables });
+    await page.goto(`${base}/admin/write/?id=81`);
+    const cancel = page.getByRole('button', { name: '요청 취소하고 고치기' });
+    await cancel.waitFor();
+    Object.assign(tables.posts[0], now, { updated_at: '2026-12-26T00:00:00Z' });
+    await cancel.click();
+    await page.getByText('다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않았습니다. 다시 열어 확인하세요.').waitFor();
+    assert.equal(tables.posts[0].status, now.status);
+    assert.equal(tables.posts[0].return_reason, now.return_reason ?? null);
+  });
+}
+
+/** 공개된 설명회의 정원을 30으로 고치고, 그 사이 서버에 change 가 생긴 뒤 [고쳐서 공개] */
+async function fixSeats(page, change) {
+  const live = { status: 'published', is_visible: true, published_at: '2026-12-04T00:00:00Z' };
+  const tables = { posts: [NP(live)], events: [EV({ ...live, closed_reason: null, over_capacity_ok: false })], post_sources: [] };
+  await mock(page, ref, { admin: OWNER, tables });
+  await page.goto(`${base}/admin/write/?id=801`);
+  await page.locator('[data-field="ev_capacity"]').fill('30');
+  Object.assign(tables.events[0], change, { updated_at: '2026-12-26T01:00:00Z' });
+  await act(page, 'next').click();
+  await page.locator('[data-write-step="preview"]').waitFor();
+  await act(page, 'next').click();
+  await act(page, 'fix-publish').click();
+  return tables;
+}
+each('공개된 설명회 정원을 고치는 사이 신청이 정원을 채워 자동 마감 → "다른 곳에서 바뀜"으로 막지 않고 저장, 마감은 그대로 두고 알린다', async (page, view) => {
+  const tables = await fixSeats(page, { is_closed: true, closed_reason: 'full', closed_at: '2026-12-26T01:00:00Z' });
+  await page.getByText('고치는 사이 신청이 정원을 채워 자동으로 마감되었습니다', { exact: false }).first().waitFor();
+  assert.equal(tables.events[0].capacity, 30);
+  assert.equal(tables.events[0].is_closed, true, '마감을 몰래 풀었음');
+  await checkScreen(page, `자동 마감 알림 ${view.key}`, view.width);
+});
+
+each('공개된 설명회: 정원이 차고 다른 사람이 장소도 고쳤으면 덮어쓰지 않는다', async (page) => {
+  const tables = await fixSeats(page, { is_closed: true, closed_reason: 'full', location: '가짜 9층' });
+  await errorSays(page, /둘 다 저장하지 않았습니다.*다른 곳에서 먼저 바뀌었습니다/);
+  assert.equal(tables.events[0].capacity, 20);
+  assert.equal(tables.events[0].location, '가짜 9층');
+});
+
+// ── 4) 휴대폰에서 나갔다 옴 · 통신 없음 ─────────────────
+each('통신 없음에서 저장 → 적은 것이 남고, 연결이 돌아온 뒤 누르면 1건 · 앱을 나갔다 탭이 다시 불려도 이어 쓴다', async (page) => {
+  const { tables } = await newNotice(page);
+  // 통신 없음: 가짜 서버까지 가지 않고 브라우저가 바로 끊는다(setOffline 은 가로챈 답을 막지 못한다)
+  let off = true;
+  await page.route(api('rest'), (route) => (off ? route.abort('internetdisconnected') : route.fallback()));
+  await act(page, 'draft').click();
+  await errorBox(page).waitFor();
+  assert.match(await errorBox(page).textContent(), /이 기기에 남아 있습니다/);
+  assert.equal(tables.posts.length, 0);
+  await page.getByLabel(/제목(?! 얹지)/).fill(`${TITLE} 이어`);
+  off = false;
+  // 앱을 나감(화면 가림) → 0.6초를 기다리지 않고 보관 → 휴대폰이 탭을 버리고 다시 부름
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.reload();
+  await page.locator('[data-write-step="info"]').waitFor();
+  assert.equal(await page.getByLabel(/제목(?! 얹지)/).inputValue(), `${TITLE} 이어`);
+  await act(page, 'draft').click();
+  await saved(page);
+  assert.equal(tables.posts.length, 1);
+  assert.equal(tables.posts[0].title, `${TITLE} 이어`);
+});
+
+each('느린 저장: 도는 동안 칸이 잠기고(고친 글자가 사라지지 않게) 끝나면 풀린다', async (page, view) => {
+  const { tables } = await newNotice(page);
+  await page.route(api('rest'), async (route) => {
+    if (route.request().method() === 'POST' && route.request().url().includes('/posts')) await new Promise((r) => setTimeout(r, 1_500));
+    await route.fallback();
+  });
+  await act(page, 'draft').click();
+  await page.getByText('서버에 저장하는 중입니다', { exact: false }).waitFor();
+  const locked = () => page.getByLabel(/제목(?! 얹지)/).evaluate((el) => !!el.closest('[inert]'));
+  assert.equal(await locked(), true, '저장하는 동안 고칠 수 있음');
+  await checkScreen(page, `저장하는 중 ${view.key}`, view.width);
+  await saved(page);
+  assert.equal(await locked(), false);
+  assert.equal(await page.getByText('서버에 저장하는 중입니다', { exact: false }).count(), 0);
+  assert.equal(tables.posts.length, 1);
+});
+
 // ── 설명회(글 + 일정) ───────────────────────────────────
 async function fillPair(page) {
   await page.locator('[data-template="event_notice"]').click();
@@ -301,18 +417,17 @@ each('사진 세 장: 한 장은 닿지 않고 한 장은 답을 잃음 → 된 
   await fakeFaces(page);
   const { n, log, tables } = await newNotice(page);
   const fx = await fakePhotos();
-  let sent = 0;
-  // 큰 그림만 센다(작은 판은 이름 끝이 .꼬리표.확장자 — 그대로 올라간다)
+  // 첫 장은 되고, 둘째는 닿지 않고, 셋째는 답을 잃는다. 큰 그림만 센다(작은 판은 이름 끝이 .꼬리표.확장자 — 그대로 올라간다)
   const big = (r) => r.table === 'storage' && r.method === 'POST' && !/\.\w+\.\w+$/.test(r.search);
-  n.on((r) => big(r) && (sent += 1) === 2, 'before');
-  n.on((r) => big(r) && sent === 3, true);
+  const fate = [false, 'before', true];
+  n.on(big, () => fate.shift(), 3);
   const file = fx.empty;
   await page.locator('[data-photo-input]').setInputFiles([file, file, file]);
   for (let i = 0; i < 3; i += 1) {
     await waitMask(page);
     await confirmMask(page);
   }
-  await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="error"], .adm-photo[data-status="failed"]').length === 2, null, { timeout: 30_000 });
+  await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="failed"]').length === 2, null, { timeout: 30_000 });
   assert.equal(await page.locator('.adm-photo[data-status="ready"]').count(), 1);
   for (let i = 0; i < 2; i += 1) {
     await page.locator('.adm-photo').getByRole('button', { name: /다시/ }).first().click();
@@ -325,13 +440,115 @@ each('사진 세 장: 한 장은 닿지 않고 한 장은 답을 잃음 → 된 
   assert.deepEqual([...log.files.keys()].filter((k) => !kept.has(k)), [], '글에 없는 파일이 보관함에 남음');
 });
 
+// ── 2) 로그인이 풀림 ────────────────────────────────────
+const AUTH_KEY = () => `sb-${ref}-auth-token`;
+/** 토큰 만료: 기기의 로그인 시각을 지난 것으로 바꾸고, 새 토큰 받기를 how 로 답한다. 로그인 없이 온 요청은 DB 처럼 막는다 */
+async function expire(page, how) {
+  const seen = { anon: 0 };
+  await page.route(api('rest'), (route) => {
+    const req = route.request();
+    if (!(req.headers().authorization ?? '').includes('fake-anon-key')) return route.fallback();
+    seen.anon += 1;
+    return req.method() === 'GET' ? route.fulfill({ json: [] }) : route.fulfill({ status: 401, json: { code: '42501', message: 'permission denied for table posts', details: null, hint: null } });
+  });
+  await page.route(api('auth'), (route) => (how.value === 'cut' ? route.abort('connectionreset') : how.value === 'gone' ? route.fulfill({ status: 400, json: { code: 400, error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token: Refresh Token Not Found' } }) : route.fallback()));
+  const stale = (k) => {
+    const v = JSON.parse(localStorage.getItem(k) ?? 'null');
+    if (v) localStorage.setItem(k, JSON.stringify({ ...v, expires_at: Math.floor(Date.now() / 1000) - 10 }));
+    // supabase-js 가 새 토큰을 다시 받아 보는 사이(1.6 · 3.2 · 6.4 · 12.8 · 25.6초)만 줄인다 — 횟수는 그대로다
+    const wait = window.setTimeout;
+    window.setTimeout = (f, ms, ...a) => wait(f, [1600, 3200, 6400, 12800, 25600].includes(ms) ? 5 : ms, ...a);
+  };
+  await page.evaluate(stale, AUTH_KEY());
+  // 다시 열 때: mock 이 로그인을 새로 넣은 뒤에 만료로 바꾼다(how.stay)
+  if (how.stay) await page.addInitScript(stale, AUTH_KEY());
+  return seen;
+}
+each('한 시간 넘게 쓰다 로그인이 풀림 → 쓰던 글이 남아 있다고 알리고, 다시 로그인하면 이어 써서 1건', async (page, view) => {
+  const { tables } = await newNotice(page);
+  const how = { value: 'gone' };
+  await expire(page, how);
+  await act(page, 'draft').click();
+  await page.getByText('로그인이 만료되었습니다', { exact: true }).waitFor();
+  await page.getByText('쓰던 글은 이 기기에 남아 있습니다. 같은 계정으로 다시 로그인하면 이어 쓸 수 있습니다.').waitFor();
+  assert.equal(tables.posts.length, 0);
+  await checkScreen(page, `로그인 만료 ${view.key}`, view.width);
+  assert.match(await page.getByRole('link', { name: '로그인 화면으로' }).getAttribute('href'), /next=%2Fadmin%2Fwrite%2F/);
+  // 다시 로그인(가짜 로그인을 다시 넣는다)
+  how.value = 'ok';
+  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [AUTH_KEY(), JSON.stringify(fakeSession(MANAGER))]);
+  await page.goto(`${base}/admin/write/?from=notice`);
+  await page.locator('[data-write-step]').first().waitFor();
+  const resume = page.getByRole('button', { name: /이어/ });
+  if (await resume.count()) await resume.first().click();
+  assert.equal(await page.getByLabel(/제목(?! 얹지)/).inputValue(), TITLE);
+  assert.equal(await page.locator('[data-write-step="info"] textarea[data-field="body"]').inputValue(), BODY);
+  await act(page, 'draft').click();
+  await saved(page);
+  assert.equal(tables.posts.length, 1);
+});
+
+each('로그인을 새로 받는 통신이 끊김 → "권한이 없습니다"가 아니라 연결 안내, 방문자 권한으로 보내지 않음, 통신이 돌아오면 바로 다시 저장', async (page) => {
+  const { tables } = await newNotice(page);
+  const how = { value: 'cut' };
+  const seen = await expire(page, how);
+  await act(page, 'draft').click();
+  await errorBox(page).waitFor({ timeout: 20_000 });
+  await errorSays(page, /^서버에 연결하지 못했습니다\. 인터넷 연결을 확인.*이 기기에 남아 있습니다/);
+  assert.equal(seen.anon, 0, '방문자 권한으로 보냄');
+  how.value = 'ok';
+  await act(page, 'draft').click();
+  await until('저장되지 않음', () => tables.posts.length === 1);
+});
+
+each('화면을 여는데 로그인을 새로 받지 못함 → 로그인은 그대로라고 알리고 [다시 시도]', async (page) => {
+  await newNotice(page);
+  await expire(page, { value: 'cut', stay: true });
+  await page.reload();
+  await page.getByText('서버에 연결하지 못했습니다', { exact: true }).waitFor({ timeout: 20_000 });
+  await page.getByText('로그인은 그대로입니다. 인터넷 연결을 확인하고 다시 시도하세요.').waitFor();
+  assert.ok(await page.evaluate((k) => localStorage.getItem(k), AUTH_KEY()), '로그인이 지워짐');
+});
+
+// ── 5) AI ───────────────────────────────────────────────
+each('AI 대표 이미지: 답을 잃은 뒤 서버가 아직 만드는 중이면 다시 눌러도 부르지 않고, 끝난 뒤에만 다시 부른다 · 빠르게 두 번 눌러도 한 번', async (page, view) => {
+  const runs = [];
+  let calls = 0;
+  const { tables } = await newNotice(page, {
+    tables: { ai_runs: runs },
+    mock: {
+      functions: {
+        'ai-image': () => {
+          calls += 1;
+          runs.push({ id: calls, user_id: MANAGER.id, purpose: 'image', outcome: 'started', created_at: new Date().toISOString() });
+          return calls === 1 ? { abort: 'connectionreset' } : { ok: false, reason: 'limit_ours', code: 'limit_user', run_id: null, tries_left: null };
+        },
+      },
+    },
+  });
+  const make = page.locator('[data-ai-image-panel] [data-ai-image="make"]').or(page.locator('[data-ai-image-panel]').getByRole('button', { name: /AI 대표 이미지 만들기/ })).first();
+  const said = page.locator('[data-ai-image-status]');
+  await make.evaluate((b) => (b.click(), b.click()));
+  await page.waitForFunction(() => /만들지 못했습니다/.test(document.querySelector('[data-ai-image-status]')?.textContent ?? ''));
+  assert.equal(calls, 1, '두 번 누름이 두 번 부름');
+  await make.click();
+  await page.waitForFunction(() => /아직 처리하고 있어 다시 보내지 않았습니다/.test(document.querySelector('[data-ai-image-status]')?.textContent ?? ''));
+  assert.equal(calls, 1, '만드는 중인데 유료 호출이 또 나감');
+  await checkScreen(page, `AI 처리 중 ${view.key}`, view.width);
+  runs[0].outcome = 'failed';
+  await make.click();
+  await page.waitForFunction(() => /오늘 AI 대표 이미지 횟수를 다 썼습니다/.test(document.querySelector('[data-ai-image-status]')?.textContent ?? ''));
+  assert.equal(calls, 2);
+  assert.ok((await said.textContent()).includes('밤 12시'));
+  assert.equal(tables.posts.length, 0);
+});
+
 // ── 예약 · 실적 ─────────────────────────────────────────
 each('전화 예약 넣기: 답도 확인도 잃고 다시 누름 → 예약 1건', async (page) => {
   const n = net();
   const tables = { ...auditTables(), inquiry_edit_bundle: {} };
   const had = tables.inquiries.length;
   await mock(page, ref, { admin: MANAGER, tables, lost: n.lost });
-  await page.goto(`${base}/admin/`);
   await page.goto(`${base}/admin/inquiries/`);
   await page.locator('[data-create-open]').click();
   const dlg = page.locator('dialog[open][data-create-dialog]');

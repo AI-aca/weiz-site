@@ -113,7 +113,7 @@ import { DIRECT_STORY_CARDS, DIRECT_STORY_CATEGORY, MISC_CARD, directStoryHref, 
 import { KEEP_NOTE, clearDraft, draftKey, keepMaskNote, keepRestoreNote, keepSafe, loadDraft, photosLeftNote, resumeKindNote, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
-import { autoStore, cleanupMedia, dropNotes, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
+import { autoStore, cleanupMedia, dropNotes, field, holdFields, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
 import { createPhotoUndo } from '../editor/photo-undo';
 import { photoManager, type PhotoItem, type Photos } from '../editor/photos';
@@ -1692,6 +1692,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     busyIn(root, busy);
     // 물음을 기다리는 동안 막아 둔 [다음](syncHold)은 바쁨이 끝나도 그대로
     if (busy) return;
+    holdFields(root, false);
     syncHold();
     root.querySelector('[data-ai-nowait]')?.remove();
     for (const r of root.querySelectorAll<HTMLElement>('[data-ai-direct-row]')) r.hidden = false;
@@ -5571,6 +5572,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     const ev = eventChanges(eventRow, evAll);
     if (!Object.keys(pv).length && !Object.keys(ev).length) return fail(EDIT_TEXT.noChange);
+    holdFields(root, true);
     const res = await submitEditRequest(ctx.supabase, row, pv, Object.keys(ev).length ? ev : null, ereq);
     if (res.error) {
       storeNow();
@@ -5796,6 +5798,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       fail(soon);
       return null;
     }
+    // 저장이 도는 동안 칸을 잠근다 — 푸는 곳은 setBusy(false)(실패) · draw(새로 그림)
+    holdFields(root, true);
     if (isEv()) return saveEvent(action);
     const type = typeOf();
     syncCategory();
@@ -5952,11 +5956,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       fail('저장했지만 다시 읽지 못했습니다. 목록에서 다시 여세요.');
       return null;
     }
+    const filled = eventRow?.is_closed === false && again.event.is_closed === true && again.event.closed_reason === 'full';
     eventRow = again.event;
     const missingCols = !hasEventTargetCols(again.event);
     if (missingCols) eventCols = 'no';
     eventTargetLostWarning =
-      missingCols && (checked.values.target_grades.length > 0 || checked.values.enrolled_only) ? EVENT_TARGET_LOST_MSG : '';
+      [missingCols && (checked.values.target_grades.length > 0 || checked.values.enrolled_only) ? EVENT_TARGET_LOST_MSG : '', filled ? PAIR_TEXT.filled : ''].filter(Boolean).join(' ');
     return afterSave(again.post);
   }
 

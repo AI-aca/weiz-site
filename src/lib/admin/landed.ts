@@ -17,6 +17,8 @@ export const NETWORK_LOST = /Failed to fetch|NetworkError|Load failed|network co
 
 /** 서버의 답을 받지 못한 오류(코드 없음): 저장됐는지 알 수 없다. 502 · 504 처럼 중간에서 끊은 답도 같다(본문이 JSON 이 아니라 코드가 없다) */
 export function isLostReply(error: SaveError | null | undefined, status?: number): boolean {
+  // 로그인을 새로 받지 못해 보내지 않은 요청(../supabase.ts NOT_SENT)은 저장되지 않은 것이 확실하다
+  if (/not sent/.test(error?.message ?? '')) return false;
   return !!error && !error.code && (NETWORK_LOST.test(error.message ?? '') || (typeof status === 'number' && status >= 500));
 }
 
