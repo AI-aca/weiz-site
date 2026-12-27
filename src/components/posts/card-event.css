@@ -86,15 +86,31 @@
   }
 }
 
-/* 마감 날짜("2027년 1월 25일(월)")는 한 덩어리(.nb, card-event.ts fillState) — "신청 받는 중 ·" 뒤에서 꺾인다. 날짜 덩어리보다 좁은 상태 칸(카드 249px 이하)은 전처럼 "년" 뒤에서.
+/* 마감 날짜("2027년 1월 25일(월)")는 한 덩어리(.nb, card-event.ts fillState) — "신청 받는 중 ·" 뒤에서 꺾인다. 날짜 덩어리보다 좁은 상태 칸(카드 안쪽 239px 이하)은 전처럼 "년" 뒤에서.
    시각까지 붙은 마감은 한 줄이 더 필요한 폭이 있어 휴대폰은 그만큼 자리를 늘리고, 넓은 화면은 같은 줄 카드 높이를 지키게 전처럼 둔다 */
 .pcard.pcard--ev {
   --ev-more: 17px;
 }
 
-@container (max-width: 249px) {
+@container (max-width: 239px) {
   .pcard .pcard__ev-state .nb {
     display: inline;
+  }
+}
+
+/* 센터 메인 공지 가로 넘김 줄 360 · 375(카드 안쪽 248 · 259px): 상태 칸 128px 가 가장 긴 날짜 "2099년 12월 29일(화)"(131.6px)보다 좁다 —
+   단추와 사이 4px · 단추 좌우 안쪽 10px 로 136px 을 만들고, 글자가 조금 넓게 그려지는 기기에서도 날짜 안에서는 꺾지 않는다 */
+@container (min-width: 240px) and (max-width: 275px) {
+  .pcard .pcard__ev:has([data-long]) {
+    gap: 4px;
+  }
+
+  .pcard .pcard__ev:has([data-long]) .pcard__ev-btn {
+    padding: 0 10px;
+  }
+
+  .pcard .pcard__ev-state .nb {
+    white-space: nowrap;
   }
 }
 

@@ -565,6 +565,17 @@ test('사이트 2차 채점 2026-12-27 줄바꿈: "신청 받는 중 · 2027년 
     const got = (await linesOf(page, sel)).filter((l) => /\d년/.test(l.join('')));
     assert.ok(got.length > 0, `시험 전제: ${pathname} 해가 다른 마감`);
     for (const l of got) assert.ok(l.length > 1 && !l.some((x) => /년$/.test(x)), `${pathname}: ${l.join(' / ')}`);
+    // 가장 긴 날짜도 꺾이지 않고 단추와 겹치지 않는다
+    const longest = await page.evaluate((s) => {
+      const el = [...document.querySelectorAll(s)].find((e) => /\d년/.test(e.textContent) && e.getClientRects().length);
+      const nb = el.querySelector('.nb');
+      if (!nb) return { lines: 0, over: 0 };
+      nb.textContent = '2099년 12월 29일(화)';
+      const r = document.createRange();
+      r.selectNodeContents(nb);
+      return { lines: new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size, over: r.getBoundingClientRect().right - el.getBoundingClientRect().right };
+    }, sel);
+    assert.ok(longest.lines === 1 && longest.over <= 2, `${pathname} 가장 긴 날짜: ${JSON.stringify(longest)}`);
     await context.close();
   }
 });
