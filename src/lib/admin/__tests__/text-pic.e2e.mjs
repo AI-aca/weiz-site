@@ -61,7 +61,7 @@ function extractFn({ build = true, closed = false } = {}) {
 }
 
 /** 글자 중심 그림(포스터 흉내 — 사람 없음) */
-async function poster(n = 1) {
+export async function poster(n = 1) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200"><rect width="100%" height="100%" fill="#fffaf0"/><rect x="80" y="80" width="1440" height="440" fill="#1d3b6a"/><text x="140" y="300" font-size="140" font-weight="700" fill="#fff">WINTER ${n}</text><text x="140" y="760" font-size="80" fill="#123">12/26 SAT 14:00 ROOM 30${n}</text></svg>`;
   return { name: `[가짜] 겨울 안내 ${n}.png`, mimeType: 'image/png', buffer: await sharp(Buffer.from(svg)).png().toBuffer() };
 }
@@ -74,7 +74,7 @@ async function shot(page, name) {
 }
 
 /** 글 만들기 → 틀 → 주요 정보 걸음, 사진 칸을 펼쳐 둔다 */
-async function open(page, base, tpl) {
+export async function open(page, base, tpl) {
   await page.goto(tpl === 'center_misc' ? `${base}/admin/write/?template=center_misc` : `${base}/admin/write/?from=notice`);
   if (tpl !== 'center_misc') await page.locator(`[data-template="${tpl}"]`).click();
   await page.locator('[data-write-step="info"]').waitFor();
@@ -83,7 +83,7 @@ async function open(page, base, tpl) {
 }
 
 /** 그림 n장을 고르고 장마다 가리기 창에서 [글로 옮기기] — 올리지 않고 상자에 n장 */
-async function asText(page, files) {
+export async function asText(page, files) {
   await page.locator('[data-photo-input]').setInputFiles(files);
   for (let i = 0; i < files.length; i++) {
     await waitMask(page);

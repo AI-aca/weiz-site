@@ -63,7 +63,7 @@ const QUESTIONS = [
 
 let runs = 900;
 const common = (over = {}) => ({ run_id: (runs += 1), facts: FACTS, groups: [], dropped: [], tries_left: 2, masked: 0, mode: 'fake', asked_before: false, suspects: [], ...over });
-const draft = (over = {}) => ({
+export const draft = (over = {}) => ({
   ok: true,
   kind: 'draft',
   title: '[가짜] 얼음이 녹는 모습을 본 수업',
@@ -79,7 +79,7 @@ const draft = (over = {}) => ({
   ...common(),
   ...over,
 });
-const questions = (over = {}) => ({ ok: true, kind: 'questions', questions: QUESTIONS, name_suspects: [], ...common(), ...over });
+export const questions = (over = {}) => ({ ok: true, kind: 'questions', questions: QUESTIONS, name_suspects: [], ...common(), ...over });
 
 export function lookRow(id, over = {}, data = {}) {
   return {
@@ -106,7 +106,7 @@ async function shot(page, name) {
   await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.removeProperty('position'));
 }
 /** 저장한 글을 열어 주요 정보 → 만들기 걸음 */
-async function openMake(page, base, id) {
+export async function openMake(page, base, id) {
   await page.goto(`${base}/admin/write/?id=${id}`);
   await page.locator('[data-write-step="info"] [data-story-fields]').waitFor();
   await page.getByRole('button', { name: '다음', exact: true }).click();

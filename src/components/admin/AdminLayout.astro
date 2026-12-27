@@ -3171,6 +3171,20 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     margin-top: 16px;
   }
 
+  /*
+   * 설명 글 바로 아래에 오는 안내 상자: 다른 안내 상자 위와 같은 16px(붙어 있었다 — help-box.e2e.mjs 가 상황마다 잰다).
+   * 차례: 만들기 걸음 · 소식지 미리보기의 안내, AI 결과의 짧은 글 · [참고] 안내, 이름 물음 알림, 적어 둔 글 옮기기, 그림 읽기 실패, 바뀐 메모, 자료로 만들기의 되묻기 · PDF 쪽 고르기
+   */
+  .adm-section > .adm-help + .adm-lock-note,
+  .adm-ai__result > p.adm-lock-note,
+  [data-ai-ask-slot] > .adm-return-box,
+  .adm-post-form > [data-ai-carry],
+  [data-text-pics-help] + .adm-lock-note,
+  [data-memo-restored] > .adm-lock-note,
+  [data-mf-stage] > .adm-help + .adm-return-box {
+    margin-top: 16px;
+  }
+
   .adm-ai__direct {
     display: grid;
     gap: 8px;

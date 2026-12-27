@@ -22,14 +22,14 @@ const OUT = path.join(ROOT, 'reports', 'write');
 const TODAY = new Date('2026-12-07T09:00:00+09:00');
 
 /** 글 만들기 → 소식지 → 주요 정보 */
-async function openNl(page, base) {
+export async function openNl(page, base) {
   await page.clock.setFixedTime(TODAY);
   await page.goto(`${base}/admin/write/?from=notice`);
   await page.locator('[data-template="newsletter"]').click();
   await page.locator('[data-write-step="info"] [data-nl-panel]').waitFor();
 }
 
-const month = (page) => page.locator('[data-nl-month]');
+export const month = (page) => page.locator('[data-nl-month]');
 const fold = (page, key) => page.locator(`[data-nl-fold="${key}"]`);
 async function openFold(page, key) {
   const f = fold(page, key);

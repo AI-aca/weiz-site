@@ -75,7 +75,7 @@ async function assertClosedShape(page, label) {
 }
 
 /** 짧은 메모로 [자료 읽기] → 되묻기 상자(개강반 칸)를 열고 첫 칸에 답을 적는다 */
-async function openBeforeBox(page, draft, answer) {
+export async function openBeforeBox(page, draft, answer) {
   await page.locator('[data-mf-level="old"], [data-mf-level="new"]').first().waitFor();
   await page.locator('[data-mf-hint]').selectOption('class_open');
   await page.locator('[data-mf-memo]').fill(draft);

@@ -38,6 +38,7 @@ export const EDITOR_GROUPS = {
   'text-pic': 2, // 0.8
   'walk-write': 3, // 0.2
   matrix: 2, // 0.6(작업 PC)
+  'help-box': 1, // 0.6(작업 PC)
 };
 
 /** 조각 수 */

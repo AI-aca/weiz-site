@@ -39,6 +39,7 @@ import { docPhotoScenarios } from './doc-photos.e2e.mjs';
 import { textPicScenarios } from './text-pic.e2e.mjs';
 import { walkWriteScenarios } from './walk-write.e2e.mjs';
 import { matrixScenarios } from './matrix.e2e.mjs';
+import { helpBoxScenarios } from './help-box.e2e.mjs';
 import { inShard, parseShard } from './editor-shard.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
@@ -862,6 +863,8 @@ async function main() {
     await group('walk-write', () => walkWriteScenarios({ scenario, newPage, ref, base: BASE }));
     // 글 종류 × 올리는 자료 표에서 메운 칸(2026-12-25, matrix.e2e.mjs, 캡처 reports/matrix/)
     await group('matrix', () => matrixScenarios({ scenario, newPage, ref, base: BASE }));
+    // 설명 글 바로 아래 안내 상자의 위 간격(help-box.e2e.mjs)
+    await group('help-box', () => helpBoxScenarios({ scenario, newPage, ref, base: BASE }));
   } finally {
     await browser.close();
     server.kill();
