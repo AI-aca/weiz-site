@@ -359,7 +359,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     // [크게 보기]: 휴대폰에서 560px 칸 안을 내려 보지 않아도 글 끝(사진 · 표 · [참고])까지 보게(flow-fix-d (나))
     const pane = previewPane(event ? ({ ...toPost(row), event: previewEvent(event) } as Post) : toPost(row), { big: true });
     const made = pane ?? notice('센터가 정해지지 않은 글이라 미리보기를 열 수 없습니다.', 'error');
-    // 요약: 목록 카드 · 검색 · 공유 설명에 쓰이는 글. 미리보기 본문에는 보이지 않으므로 따로 보인다(비면 본문 앞부분이 쓰인다 — post-description.ts postDescription)
+    // 요약: 목록 카드 · 검색 · 공유 설명에 쓰이는 글. 미리보기 본문에는 보이지 않으므로 따로 보인다(비면 짝 일정의 일시 · 장소 · 대상이나 본문 앞부분이 쓰인다 — post-description.ts postDescription)
     const summary = str(row.summary).trim();
     main.append(
       h(
@@ -367,7 +367,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
         { class: 'adm-section adm-review-summary', 'aria-labelledby': 'adm-sum-h', 'data-review-summary': summary ? 'filled' : 'empty' },
         h('h2', { id: 'adm-sum-h', class: 'adm-h2' }, '요약'),
         h('p', { class: 'adm-help' }, '목록 카드와 공유 · 검색 설명에 보이는 글입니다.'),
-        h('p', { class: 'adm-review-summary__text' }, summary || '요약이 비어 있습니다. 목록 카드에는 요약 줄이 보이지 않고, 공유 · 검색 설명에는 본문 앞부분이 쓰입니다.'),
+        h('p', { class: 'adm-review-summary__text' }, summary || `요약이 비어 있습니다. 목록 카드에는 요약 줄이 보이지 않고, 공유 · 검색 설명에는 ${event ? '일정의 일시 · 장소 · 대상이' : '본문 앞부분이'} 쓰입니다.`),
       ),
     );
     // 자료로 만든 글(W-H): 왼쪽 자료 원문(가린 뒤) · 오른쪽 만든 글. 자료 기록이 없는 글은 지금처럼 미리보기만

@@ -61,14 +61,11 @@ export const INTENDED = {
     'ol.reserve__steps': '예약 구역 안 순서 단계(1 · 2 · 3 — 따라 내려오는 단계 표시, 카드 목록 아님, 공용 ReserveSection)',
     'ul.plist__list': '하위 페이지 목록 — 하위 페이지는 움직임 없음(같은 하위 페이지끼리 같음)',
   },
-  /** 설명회 신청 줄에서 "마감" 두 글자만 한 줄에 남아도 되는 곳(알려진 한계) */
-  loneDeadline: {
-    '/songdo/@320 해 넘김':
-      '센터 메인 공지 가로 넘김 줄 320(카드 218px · 상태 칸 97px)에서 시각 없는 해가 다른 마감 — "12월 30일(수) 마감"(109.3px)이 칸보다 넓어 "2099년 / 12월 30일(수) / 마감". 글자 크기는 줄이지 않음(#147 재작업 1 알려진 한계)',
-    '/songdo/@360': '아래 "해 넘김"과 같은 자리 · 같은 까닭 — "2099년 7월 9일(목) 마감"(145px)',
-    '/songdo/@360 해 넘김':
-      '센터 메인 공지 가로 넘김 줄 360(카드 250px · 상태 칸 128px)에서 시각 없는 해가 다른 마감 — 날짜를 가운데서 꺾지 않으면(총괄 지시 2026-12-27) "2099년 12월 30일(수) 마감"(160px)이 칸보다 넓어 "마감" 이 아랫줄로 간다',
-  },
+  /**
+   * [참석 예약]을 글 아래로 내리는 카드(총괄 결정 2026-12-27, PR 430 채점): 휴대폰 센터 첫 화면 가로 넘김 줄의 해가 다른 마감만 — 단추 옆 칸(97 ~ 159px)에
+   * "2099년 12월 29일(화) 마감"(160px)이 들지 않는다. 그 밖은 언제나 문구와 같은 줄
+   */
+  buttonBelow: (where, text) => /^\/songdo\/@(320|340|360)( |$)/.test(where) && /\d{4}년/.test(text),
 };
 
 /**
@@ -404,11 +401,17 @@ export function checkSame(v) {
       fails.push(`설명회 신청 줄: ${where} [참석 예약] 단추 ${cards?.length ?? 0}개(긴 · 짧은 마감 카드 둘 이상을 봐야 함)`);
       continue;
     }
-    const off = cards.filter((c) => !c.sameLine).map((c) => `"${c.text}"`);
+    const off = cards.filter((c) => !c.sameLine && !INTENDED.buttonBelow(where, c.text)).map((c) => `"${c.text}"`);
     const rights = [...new Set(cards.map((c) => c.right))];
     const low = cards.filter((c) => c.h < 44).map((c) => `"${c.text}" ${c.h}px`);
     if (off.length) fails.push(`설명회 신청 줄: ${where} [참석 예약] 단추가 문구 아랫줄로 내려감 ${off.join(' · ')}(단추는 언제나 오른쪽 같은 자리, 문구가 두 줄 — events-card.css · card-event.css)`);
     if (Math.max(...rights) - Math.min(...rights) > 1) fails.push(`설명회 신청 줄: ${where} 단추 오른쪽 끝 자리가 카드마다 다름 ${rights.join(' · ')}px`);
+    // 글 아래로 내린 단추: 크기 · 아랫선 · 카드 아랫선이 옆 카드와 같다
+    if (cards.some((c) => !c.sameLine))
+      for (const [k, name] of [['w', '단추 폭'], ['foot', '단추 아랫선'], ['cardEnd', '카드 아랫선']]) {
+        const got = cards.map((c) => c[k]);
+        if (!(Math.max(...got) - Math.min(...got) <= 1)) fails.push(`설명회 신청 줄: ${where} ${name}이 카드마다 다름 ${got.join(' · ')}px`);
+      }
     if (low.length) fails.push(`설명회 신청 줄: ${where} 단추 높이 44px 미만 ${low.join(' · ')}`);
     const cut = cards.filter((c) => c.clipped).map((c) => `"${c.text}"`);
     const over = cards.filter((c) => c.titleGap != null && c.titleGap < 8).map((c) => `"${c.text}" ${c.titleGap}px`);
@@ -420,7 +423,7 @@ export function checkSame(v) {
       const dates = c.lines.join('').match(/\d{1,2}월 ?\d{1,2}일\([월화수목금토일]\)/g) ?? [];
       if (dates.some((d) => !c.lines.some((l) => l.includes(d)))) fails.push(`설명회 신청 줄: ${where} 날짜 덩어리 안에서 끊김 ${shown}(src/lib/post-event.ts dayText — 월 · 일 · 요일은 묶고 "년" 뒤만 끊김)`);
       if (c.lines.some((l, i) => l.endsWith('마') && c.lines[i + 1]?.startsWith('감'))) fails.push(`설명회 신청 줄: ${where} "마감" 안에서 끊김 ${shown}`);
-      if (c.lines.length > 1 && c.lines.at(-1) === '마감' && !/\d:\d\d/.test(c.text) && !INTENDED.loneDeadline[where]) fails.push(`설명회 신청 줄: ${where} "마감" 두 글자만 한 줄에 남음 ${shown}(card-event.css 좁은 카드 단추 여백)`);
+      if (c.lines.length > 1 && c.lines.at(-1) === '마감' && !/\d:\d\d/.test(c.text)) fails.push(`설명회 신청 줄: ${where} "마감" 두 글자만 한 줄에 남음 ${shown}(card-event.css 좁은 카드 단추 여백)`);
     }
     if (over.length) fails.push(`설명회 신청 줄: ${where} 공지 카드 상태 글이 제목과 8px 안으로 붙거나 겹침(좁은 카드는 요약 자리를 3줄 칸으로 — card-event.css) ${over.join(' · ')}`);
   }

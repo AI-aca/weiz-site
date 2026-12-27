@@ -564,7 +564,7 @@ test('사이트 2차 채점 2026-12-27 줄바꿈: "신청 받는 중 · 2027년 
     await page.evaluate(() => document.fonts.ready);
     const got = (await linesOf(page, sel)).filter((l) => /\d년/.test(l.join('')));
     assert.ok(got.length > 0, `시험 전제: ${pathname} 해가 다른 마감`);
-    for (const l of got) assert.ok(l.length > 1 && !l.some((x) => /년$/.test(x)), `${pathname}: ${l.join(' / ')}`);
+    for (const l of got) assert.ok(l.length > 1 && !l.some((x) => /년$/.test(x) || x === '마감'), `${pathname}: ${l.join(' / ')}`);
     // 가장 긴 날짜도 꺾이지 않고 단추와 겹치지 않으며 단추가 카드 밖으로 나가지 않는다 — 날짜를 일부러 144px 로 넓혀도(리눅스는 약 135px 에 단추도 더 넓다)
     for (const wide of [0, 144]) {
       const longest = await page.evaluate(([s, min]) => {
@@ -577,9 +577,60 @@ test('사이트 2차 채점 2026-12-27 줄바꿈: "신청 받는 중 · 2027년 
         const short = min - r.getBoundingClientRect().width;
         if (short > 0) nb.style.letterSpacing = `${short / nb.textContent.length}px`;
         const btn = [...el.closest('li').querySelectorAll('a, button')].filter((b) => b.textContent.includes('참석 예약') && b.getClientRects().length).at(-1).getBoundingClientRect();
-        return { lines: new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size, gap: btn.left - r.getBoundingClientRect().right, out: btn.right - el.closest('li').getBoundingClientRect().right };
+        const d = r.getBoundingClientRect();
+        return { lines: new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size, gap: Math.max(btn.left - d.right, btn.top - d.bottom), out: btn.right - el.closest('li').getBoundingClientRect().right };
       }, [sel, wide]);
       assert.ok(longest.lines === 1 && longest.gap >= 3 && longest.out <= (wide ? -1 : -4), `${pathname} 가장 긴 날짜(폭 ${wide || '그대로'}): ${JSON.stringify(longest)}`);
+    }
+    await context.close();
+  }
+});
+
+test('PR 430 채점: 센터 메인 가로 넘김 줄에서 해가 다른 마감 카드도 [참석 예약] 크기 · 자리가 옆 카드와 같고 "마감"만 남지 않는다(휴대폰 폭마다)', async () => {
+  for (const width of [320, 340, 360, 375, 390]) {
+    const { page, context } = await open('/songdo/', width);
+    await page.evaluate(() => document.fonts.ready);
+    const got = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('#notice .pcard--ev')];
+      const out = [];
+      const beside = (card) => card.querySelector('.pcard__ev-btn').getBoundingClientRect().top < card.querySelector('.pcard__ev-state').getBoundingClientRect().bottom;
+      const short = cards.filter((c) => c.querySelector('[data-long]:not([data-wide])')).map(beside);
+      const set = (card, text, long, time) => {
+        const el = card.querySelector('.pcard__ev-state');
+        el.toggleAttribute('data-long', long);
+        el.toggleAttribute('data-time', time);
+        el.toggleAttribute('data-wide', long && !time);
+        const m = /^(.*?)(\d+년 \S+\s\S+)(.*)$/.exec(text);
+        el.replaceChildren(...(m ? [m[1], Object.assign(document.createElement('span'), { className: 'nb', textContent: m[2] }), m[3]] : [text]));
+        const box = card.getBoundingClientRect();
+        const b = card.querySelector('.pcard__ev-btn').getBoundingClientRect();
+        const s = el.getBoundingClientRect();
+        const t = card.querySelector('.pcard__title').getBoundingClientRect();
+        const last = document.createRange();
+        const tail = el.lastChild;
+        const at = tail.data.lastIndexOf('마감');
+        last.setStart(tail, at);
+        last.setEnd(tail, at + 1);
+        const before = document.createRange();
+        const nb = el.querySelector('.nb')?.firstChild ?? tail;
+        const end = nb === tail ? tail.data.indexOf(')') : nb.length - 1;
+        before.setStart(nb, end);
+        before.setEnd(nb, end + 1);
+        const same = time || Math.abs(last.getBoundingClientRect().top - before.getBoundingClientRect().top) < 5;
+        out.push({ text, w: Math.round(b.width * 10) / 10, h: b.height, right: Math.round(box.right - b.right), bottom: Math.round(box.bottom - b.bottom), same, roof: s.top - t.bottom >= 8, clear: s.bottom <= b.top || s.right <= b.left, wide: el.scrollWidth <= el.clientWidth + 1 });
+      };
+      set(cards[0], '신청\u00a0받는\u00a0중\u00a0· 7월\u00a09일(목) 마감', false, false);
+      set(cards[0], '신청\u00a0받는\u00a0중\u00a0· 2099년 12월\u00a029일(화) 마감', true, false);
+      set(cards[0], '신청\u00a0받는\u00a0중\u00a0· 2099년 12월\u00a030일(수) 10:30\u00a0마감', true, true);
+      return { out, short, over: document.documentElement.scrollWidth - innerWidth };
+    });
+    // 단추 옆에 드는 마감(390 의 가짜 자료 날짜)은 내리지 않는다
+    if (width === 390) assert.ok(got.short.some((s) => s), '390: 짧은 날짜 카드의 단추까지 아랫줄로 내려감');
+    const [plain, ...rest] = got.out;
+    assert.ok(got.over <= 0, `${width}: 가로 넘침`);
+    for (const c of rest) {
+      assert.deepEqual([c.w, c.h, c.right], [plain.w, plain.h, plain.right], `${width} ${c.text}: 단추 크기 · 오른쪽 자리`);
+      assert.ok(c.h >= 44 && c.w >= 44 && c.same && c.roof && c.clear && c.wide, `${width}: ${JSON.stringify(c)}`);
     }
     await context.close();
   }
@@ -777,6 +828,60 @@ test('빌드 뒤 올라온 일정의 임시 화면: 읽는 동안에도 · 읽�
       assert.equal(await page.locator('#events').isVisible().catch(() => false), false, `${at}: 목록이 남음`);
       await context.close();
     }
+});
+
+test('사이트 2차 채점 2026-12-27: 빌드 뒤 올라온 글 · 일정의 임시 화면은 제목 틀을 그린 뒤에 조회 조각을 받는다 · 내용은 그대로 뜬다', async () => {
+  const fresh = (type, center_id) => ({ ...DATA.posts.find((p) => p.type === type), id: 990, type, center_id, title: '[가짜] 막 올린 글' });
+  for (const [url, done, extra] of [
+    ['/songdo/stories/view/?no=990', '.post:not([aria-busy]) .post-body > *', [fresh('story', 'songdo')]],
+    ['/songdo/notices/view/?no=990', '.post:not([aria-busy]) .post-body > *', [fresh('notice', 'songdo')]],
+    ['/admission/view/?no=990', '.post:not([aria-busy]) .post-body > *', [fresh('admission', null)]],
+    ['/events/view/?id=00000000-0000-0000-0000-000000000000', '.post[data-state="message"]', []],
+    [`/events/?id=${EV_BARE}`, '[data-event-detail] [data-found]', []],
+  ]) {
+    const { page, context, errors, scripts } = await open('about:blank', 360, { extra });
+    // 첫 그리기가 늦는 휴대폰: 그렸다는 기록을 시험이 풀 때까지 감춘다(코드의 기다림 상한 3초 안)
+    await page.addInitScript(() => {
+      const list = performance.getEntriesByType.bind(performance);
+      performance.getEntriesByType = (t) => (t === 'paint' && !window.paintShown ? [] : list(t));
+      const Real = PerformanceObserver;
+      window.PerformanceObserver = class extends Real {
+        constructor(cb) {
+          super(cb);
+          this.cb = cb;
+        }
+        observe(o) {
+          if (o?.type === 'paint') (window.paintWaits ??= []).push(this.cb);
+          super.observe(o);
+        }
+      };
+    });
+    await page.goto(BASE + url);
+    await page.waitForTimeout(700);
+    const data = () => scripts.filter((s) => /\/(supabase|post-template)\.[^/]+\.js/.test(s)).map((s) => s.split('/').pop());
+    assert.deepEqual(data(), [], `${url}: 첫 그리기 전에 조회 · 그리기 조각을 받음`);
+    await page.evaluate(() => {
+      window.paintShown = true;
+      for (const cb of window.paintWaits ?? []) cb({ getEntries: () => [], getEntriesByName: () => [] });
+    });
+    await page.locator(done).first().waitFor();
+    assert.ok(data().some((s) => s.startsWith('supabase')), `${url}: 시험 전제 — 그린 뒤에는 받는다`);
+    if (extra.length) assert.equal((await page.locator('.post__title').textContent()).trim(), '[가짜] 막 올린 글', url);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('사이트 2차 채점 2026-12-27: 임시 일정 화면의 [통합] 이름표는 제 주소 화면처럼 글자(갈 곳 없는 링크가 아님), 한 센터는 링크', async () => {
+  const hub = DATA.events.find((e) => e.center_id === null && DATA.posts.some((p) => p.event_id === e.id));
+  const bare = { ...DATA.events.find((e) => e.id === EV_BARE), id: 'aaaaaaaa-0000-4000-8000-000000000990', center_id: null };
+  const data = { ...DATA, events: [...DATA.events, bare] };
+  for (const [url, want] of [[`/events/view/?id=${hub.id}`, ['SPAN', '통합', null, null]], [`/events/?id=${bare.id}`, ['SPAN', '통합', null, null]], [`/events/?id=${EV_BARE}`, ['A', '송도센터', '/songdo/', '송도센터 첫 화면']]]) {
+    const { page, context } = await open(url, 360, { data });
+    await page.locator('[data-owner]:visible').waitFor();
+    assert.deepEqual(await page.locator('[data-owner]').evaluate((e) => [e.tagName, e.textContent.trim(), e.getAttribute('href'), e.getAttribute('aria-label')]), want, url);
+    await context.close();
+  }
 });
 
 test('글 목록: 분류 칩으로 걸러 0건 · 찾아서 0건이면 찾기 칸은 그대로 보인다', async () => {

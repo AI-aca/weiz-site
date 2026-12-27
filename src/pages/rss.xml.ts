@@ -22,7 +22,7 @@ export const GET: APIRoute = async ({ site }) => {
         title: p.title,
         path: postPath(p),
         // 소식지는 자료에서 만든 요약(post-template.ts templateSummary)
-        description: postDescription({ ...p, summary: templateSummary(p, null) }, 200),
+        description: postDescription({ ...p, summary: templateSummary(p, null), event: p.template === 'event_notice' ? events[i] : null }, 200),
         published_at: p.published_at ?? '',
         // 글 화면의 분류 칩과 같은 이름(공지사항은 소식지 · 설명회 · 개강반 등 공지 종류, posts.ts cardLabel)
         category: cardLabel(p, events[i]?.kind ?? null) ?? POST_TYPE_LABEL[p.type],

@@ -70,6 +70,12 @@ function firstPaint(): Promise<void> {
 }
 
 /**
+ * 조회 결과가 곧 첫 화면인 곳(글 · 일정의 대체 주소)이 HTML 에 있는 제목 틀부터 보이게 첫 그리기까지만 기다린다(load · 쉬는 때는 기다리지 않음).
+ * 그리기 전에 supabase 조각(57KB)을 받기 시작하면 느린 휴대폰에서 그 틀까지 늦어졌다(2.9초, 사이트 2차 채점 2026-12-27). 뒤에 열린 탭은 그리지 않으므로 바로 끝난다.
+ */
+export const afterFirstPaint = (): Promise<void> => (document.visibilityState === 'hidden' ? Promise.resolve() : firstPaint());
+
+/**
  * 조회를 시작한 뒤 구역에 data-loaded 를 다는 시간 한계(ms). 넘으면 'timeout'(빌드 때 그림은 그대로, 늦게 끝난 조회는 화면을 바꾸고 표시도 고친다).
  * 조회 한 번은 이보다 길 수 있다: 요청마다 10초(src/lib/supabase.ts) × postgrest-js 다시 시도 3번(1 · 2 · 4초 쉼) ≈ 47초, supabase 조각 import 는 한계 없음.
  * 이 PC(Windows)의 브라우저 시험에서 로컬 조각 요청이 가끔 10~20초 멈춘다(채점 #145 B-2 — 단순 node 서버로도 같음, 2026-12-15 weiz-qa/reviews/138/followup/rework1).

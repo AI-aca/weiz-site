@@ -36,14 +36,15 @@ const siblings = await builtList(scope);
 const { prev, next } = post ? neighbors(siblings, post.id) : { prev: null, next: null };
 const label = POST_TYPE_LABEL[type];
 // 소식지는 자료에서 만든 요약(post-template.ts templateSummary)
-const description = post ? postDescription({ ...post, summary: templateSummary(post, null) }) || `${label} — ${post.title}` : label;
+const event = post?.template === 'event_notice' && post.event_id ? await builtPostEvent(post) : null;
+const description = post ? postDescription({ ...post, summary: templateSummary(post, null), event }) || `${label} — ${post.title}` : label;
 ---
 
 <HubLayout
   title={post ? postDocTitle(post.title, null) : `${label} | ${BRAND}`}
   description={description}
   seo={post ? { type: 'article', ...(await builtShareImage(post.cover_url, post.title)) } : { index: false }}
-  event={post?.template === 'event_notice' && post.event_id ? await builtPostEvent(post) : null}
+  event={event}
 >
   {post && <PostJsonLd slot="head" post={{ ...post, description }} center={null} pagePath={postPath(post)} />}
   {post && <PostFonts slot="head" post={post} prev={prev} next={next} />}

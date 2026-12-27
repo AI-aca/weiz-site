@@ -237,11 +237,13 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     type PostSummary,
   } from '../../lib/posts';
   import { titleParts } from '../../lib/no-break';
+  import { afterFirstPaint } from '../../lib/lazy-data';
   import { readBuilt } from './client';
   import { recheckEvent } from './event-recheck';
   import { imageSet, postDefaultImage } from '../../lib/images';
   import { admissionTable } from '../../lib/card-table';
   import { watchImages } from './img-hide';
+  import { plainOwner } from './plain-owner';
 
   /** 첫 문장은 큰 제목, 나머지는 아래 상자(done). what: "글" — 통합 일정의 대체 주소(/events/view/)는 "일정" */
   const messages = (what: string) => ({
@@ -291,10 +293,11 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     };
 
     // 틀 등록부 · 그리기(post-template.ts)는 이 길(대체 주소 · 미리보기)에서만 받는다. 정적 글 페이지 스크립트에는 들지 않는다.
-    // 글 조회와 함께 받기 시작한다.
-    const drawing = import('../../lib/post-template');
-    drawing.catch(() => undefined); // 일찍 끝나는 길(없는 글 등)에서 받기 실패가 처리되지 않은 오류로 남지 않게
+    // 글 조회와 함께, HTML 에 있는 제목 틀이 그려진 뒤에 받기 시작한다(미리보기는 바로).
     const preview = previewPost();
+    const painted = preview ? Promise.resolve() : afterFirstPaint();
+    const drawing = painted.then(() => import('../../lib/post-template'));
+    drawing.catch(() => undefined); // 일찍 끝나는 길(없는 글 등)에서 받기 실패가 처리되지 않은 오류로 남지 않게
     // 관리자 미리보기 안에서는 방문자 하단 고정 바(전화 · 예약하기)를 감춘다: 360px 확인 화면에서 관리자 하단 단추 줄과 겹쳐 본문 볼 자리가 좁았다(W-HUB 검수 권고 #4)
     if (preview) document.querySelector<HTMLElement>('[data-bottom-bar]')?.style.setProperty('display', 'none');
     let post: Post | null = preview?.post ?? null;
@@ -302,6 +305,7 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     if (eventNames && !preview) {
       // 통합 일정의 대체 주소: 일정 id → 그 안내 글. 감춘 센터의 글은 없는 글로 본다
       const id = new URLSearchParams(location.search).get('id') ?? '';
+      await painted;
       const found = /^[0-9a-f-]{36}$/i.test(id) ? await fetchEventPost(id) : { ok: true as const, data: null };
       if (!found.ok) return done(MSG[found.reason]);
       const { data: p } = found;
@@ -318,6 +322,7 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
         location.replace(postPath({ id: no, type: scope.type, center_id: scope.centerId }));
         return;
       }
+      await painted;
       const loaded = await fetchPost(scope, no);
       if (!loaded.ok) return done(MSG[loaded.reason]);
       post = loaded.data;
@@ -335,7 +340,8 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
       const owner = root.querySelector<HTMLAnchorElement>('[data-owner]')!;
       owner.textContent = centerName ?? '통합';
       owner.hidden = false;
-      if (post.center_id) {
+      if (!post.center_id) plainOwner(owner);
+      else {
         owner.href = `/${post.center_id}/`;
         owner.setAttribute('aria-label', `${centerName} 첫 화면`);
         root.dataset.reserveHref = `/reserve/?center=${post.center_id}&type=test`;
@@ -352,10 +358,6 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     if (parts) f('title').replaceChildren(parts[0], ' ', parts[1]);
     else f('title').textContent = post.title;
     document.title = postDocTitle(post.title, centerName);
-    // 본문 · 요약이 모두 비면 빌드 때 넣은 쪽 설명("센터 이름 + 공지사항", 통합은 "공지사항") 뒤에 제목을 붙인다(정적 글과 같음, docs/07)
-    const description = postDescription({ ...post, summary: templateSummary(post, centerName) });
-    const descMeta = document.querySelector('meta[name="description"]');
-    descMeta?.setAttribute('content', description || `${descMeta.getAttribute('content')} — ${post.title}`);
 
     // 설명회·간담회 안내 글: 짝 일정(미리보기는 부모 창이 넘긴 값, 대체 주소는 조회). 못 읽으면 일정 상자 없이 그린다.
     let event: import('../../lib/post-event').PostEvent | null = null;
@@ -369,6 +371,10 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
       }
       f('ended').hidden = !(event && ev.eventState(event, Date.now()) === 'past');
     }
+    // 본문 · 요약이 모두 비면 빌드 때 넣은 쪽 설명("센터 이름 + 공지사항", 통합은 "공지사항") 뒤에 제목을 붙인다(정적 글과 같음, docs/07)
+    const description = postDescription({ ...post, summary: templateSummary(post, centerName), event });
+    const descMeta = document.querySelector('meta[name="description"]');
+    descMeta?.setAttribute('content', description || `${descMeta.getAttribute('content')} — ${post.title}`);
     // 분류 자리 · 기본 사진은 짝 일정 종류를 안 뒤에(설명회 · 간담회 · 행사 — 목록 카드와 같은 값)
     const category = f('category');
     const label = cardLabel(post, event?.kind ?? null);

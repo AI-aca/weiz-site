@@ -22,6 +22,7 @@ import {
   type PostSummary,
 } from '../posts.ts';
 import { plainText, postDescription } from '../post-description.ts';
+import { toPostEvent } from '../post-event.ts';
 import { bodyToHtml, parseBody, parseInline, splitTableRow, tableAt, tableMarkdown } from '../post-body.ts';
 
 test('주소: 종류·범위별 목록과 글', () => {
@@ -696,6 +697,23 @@ test('검색 · 공유 설명: 목록 줄은 기호가 무엇이든 모두 뺀�
   assert.equal(about('- 금상\n  김가짜 98점\n\n끝 문장입니다.'), '끝 문장입니다.', '항목 아래 들여 쓴 줄까지');
   for (const line of ['**굵은** 글과 **또 굵은** 글', '○○중학교 학생이 옵니다.', '-5도까지 내려갑니다.', '3.5점이 올랐습니다.', '12월 30일에 엽니다.', '가나다 순서로 부릅니다.', '월-금 16:00', '김밥 · 물']) assert.equal(about(line), line.replace(/\*\*/g, ''), line);
   assert.equal(about('## 준비물\n- 공책\n그날 봅니다.'), '준비물 그날 봅니다.');
+});
+
+test('검색 · 공유 설명: 줄 맨 앞이 정해 두지 않은 기호 + 띄어쓰기여도 목록 줄이다("▲ · → · ⭐ · (가) · ㅇ", PR 427 재채점)', () => {
+  for (const mark of ['▲ ', '→ ', '⭐ ', '🎉 ', '⭐️ ', '👨‍🎓 ', '▸ ', '➤ ', '㉠ ', '⑴ ', '❶ ', '(가) ', '(가)', 'ㅇ ', '~ ', '> ', '  ▲ ', '**▲ '])
+    assert.equal(about(`${mark}김가짜 98점\n${mark}이가짜 97점`), '', mark);
+  for (const line of ['"배움"이 먼저입니다.', '“배움”이 먼저입니다.', '(예약은 전화로 받습니다)', '[안내] 문을 엽니다.', '<안내> 문을 엽니다.', '「배움」을 엽니다.', '… 그리고 봄이 옵니다.', '#가짜 태그', '+82 번호로 겁니다.', '~까지 받습니다.', '(가짜) 안내입니다.'])
+    assert.equal(about(line), line);
+});
+
+test('검색 · 공유 설명: 짝 일정이 있는 글은 요약이 비면 일시 · 장소 · 대상으로 만든다 — 적힌 칸만, 일정이 없으면 전과 같다', () => {
+  const body = '■ 일시: [가짜] 1월 16일\n■ 장소: [가짜] 강당\n많은 참석 바랍니다.';
+  const raw = { id: 'e', kind: 'briefing', title: '[가짜]', event_at: '2099-01-16T01:30:00Z', location: '[가짜] 강당', target: '[가짜] 학부모', target_grades: ['중1', '중2'] };
+  const of = (over: Record<string, unknown>, summary: string | null = null) => postDescription({ summary, body, event: toPostEvent({ ...raw, ...over }) });
+  assert.equal(of({}), '일시 2099년 1월 16일(금) 10:30 · 장소 [가짜] 강당 · 대상 중1~중2 [가짜] 학부모');
+  assert.equal(of({ location: null, target: ' ', target_grades: [] }), '일시 2099년 1월 16일(금) 10:30');
+  assert.equal(of({}, '[가짜] 적은 요약'), '[가짜] 적은 요약', '사람이 적은 요약이 먼저');
+  assert.equal(postDescription({ summary: null, body, event: null }), '많은 참석 바랍니다.');
 });
 
 test('검색 · 공유 설명: 표 · 목록뿐인 글은 빈 글(쪽이 "이름 — 제목"으로 대신함), 여러 줄로 적은 요약에서도 표 · 목록 줄은 뺀다', () => {

@@ -8,9 +8,9 @@
  * 이 파일은 네트워크를 쓰지 않는다. 원본 파일 · 가리기 전 캔버스는 이 파일 밖으로 나가지 않고(자동 찾기에 캔버스를
  * 넘길 때도 기기 안), 다 쓰면 releaseCanvas 로 메모리를 비운다. 올리기는 부른 쪽(사진 칸, M3)이 media.ts 로 한다.
  *
- * 읽기는 media.ts 의 resizeImage 와 같은 방식이다(그 decode 는 내보내지 않은 함수라 여기서 따로 쓴다 — 계획서 1-J).
+ * 읽기는 media.ts 의 decodePhoto 를 쓴다(안내 글만 이 화면의 것).
  */
-import { MAX_BYTES, MAX_EDGE, WEBP_QUALITY, fitSize, type Prepared } from '../../media.ts';
+import { MAX_BYTES, MAX_EDGE, WEBP_QUALITY, decodePhoto, fitSize, type Prepared } from '../../media.ts';
 import type { Mark } from './geometry.ts';
 import { drawMarks } from './stickers.ts';
 
@@ -36,32 +36,6 @@ export interface Photo {
   height: number;
 }
 
-interface Decoded {
-  source: CanvasImageSource;
-  width: number;
-  height: number;
-  done: () => void;
-}
-
-/** 방향 정보를 반영해 읽는다. createImageBitmap 이 못 읽는 형식(예: 사파리의 HEIC)은 <img> 로 읽는다. */
-async function decode(file: Blob): Promise<Decoded> {
-  try {
-    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-    return { source: bitmap, width: bitmap.width, height: bitmap.height, done: () => bitmap.close() };
-  } catch {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.src = url;
-    try {
-      await img.decode();
-    } catch {
-      URL.revokeObjectURL(url);
-      throw new Error(LOAD_ERRORS.unreadable);
-    }
-    return { source: img, width: img.naturalWidth, height: img.naturalHeight, done: () => URL.revokeObjectURL(url) };
-  }
-}
-
 /** 캔버스를 비워 휴대폰 메모리를 바로 돌려준다. */
 export function releaseCanvas(canvas: HTMLCanvasElement | null | undefined): void {
   if (!canvas) return;
@@ -73,7 +47,7 @@ export function releaseCanvas(canvas: HTMLCanvasElement | null | undefined): voi
 export async function loadPhoto(file: Blob, maxEdge = MAX_EDGE): Promise<Photo> {
   if (file.size === 0) throw new Error(LOAD_ERRORS.empty);
   if (file.size > MAX_INPUT_BYTES) throw new Error(LOAD_ERRORS.tooBig);
-  const decoded = await decode(file);
+  const decoded = await decodePhoto(file, LOAD_ERRORS.unreadable);
   // 어느 길로 끝나든(그리다 예외가 나도) 읽은 그림 · 임시 주소를 돌려준다
   try {
     if (!decoded.width || !decoded.height) throw new Error(LOAD_ERRORS.unreadable);

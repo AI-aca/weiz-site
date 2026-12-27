@@ -102,7 +102,8 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
   import { DETAIL_MSG, eventOwnerLabel, eventShown, fetchEvent, toEvent, type EventRow } from './hub-data';
   import { eventState } from '../../lib/post-event';
   import { markEventBoxGone, redrawEventBox, reserveAt } from '../../lib/post-event-box';
-  import { afterFirstScreen } from '../../lib/lazy-data';
+  import { afterFirstPaint, afterFirstScreen } from '../../lib/lazy-data';
+  import { plainOwner } from '../posts/plain-owner';
   import { fetchEventPost } from '../../lib/posts-data';
   import { postHref } from '../../lib/posts';
 
@@ -136,7 +137,8 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
       missing(DETAIL_MSG.noId);
     } else if (root.dataset.mode === 'query' && id) {
       const center = root.dataset.evCenter || null;
-      void Promise.all([fetchEvent(id), fetchEventPost(id)]).then(([loaded, post]) => {
+      // HTML 에 있는 쪽 제목 틀이 그려진 뒤에 받는다(lazy-data.ts afterFirstPaint)
+      void afterFirstPaint().then(() => Promise.all([fetchEvent(id), fetchEventPost(id)])).then(([loaded, post]) => {
         // 안내 글이 있으면 그 글 화면 하나로 모은다(일정 상자 + 안내 글). 대체 주소(…/view/?no=)로 보내면 정적 글이 있을 때 그 주소로 옮긴다
         const mine = (centerId: string | null) => eventShown(centerId, names) && (!center || !centerId || centerId === center);
         if (loaded.ok && loaded.data && mine(loaded.data.center_id) && post.ok && post.data) {
@@ -160,7 +162,7 @@ const boxHtml = event ? evHtml(eventBoxNode(event, state, true, center)) : '';
           owner.href = `/${event.center_id}/`;
           owner.setAttribute('aria-label', `${owner.textContent} 첫 화면`);
           reserveAt(event.center_id, (JSON.parse(root.dataset.tels ?? '{}') as Record<string, string>)[event.center_id]);
-        }
+        } else if (!center) plainOwner(q('[data-owner]'));
         judge(event);
 
         document.title = `${event.title} | ${document.title}`;

@@ -73,49 +73,94 @@
   }
 }
 
-/* 해가 다른 마감([data-long], card-event.ts cardEventLong — "신청 받는 중 · 2099년 12월 29일(화) 10:30 마감"): 카드 폭 259px 이하(센터 메인 공지 가로 넘김 줄 320 · 340 · 360)는
-   "2099년 12월 29일(화)" 131.6px 가 상태 칸보다 넓어 4줄("신청 받는 중 · / 2099년 / 12월 29일(화) / 10:30 마감")이 될 수 있어 요약 자리를 4줄 칸으로 — 제목과 14px.
-   같은 줄 다른 카드도 줄 높이에 맞춰 함께 늘어난다. 그보다 넓은 카드는 "년" 뒤에서 끊겨 3줄 이하(291px 이하 3줄 칸 · 그 위는 2줄, #147 재작업 1) */
-@container (max-width: 259px) {
-  .pcard.pcard--ev:has(.pcard__ev-state[data-long]) .pcard__summary {
-    min-height: calc(3.2em + 37px);
-  }
-
-  .pcard.pcard--ev:has(.pcard__ev-state[data-long]) .pcard__title:last-child {
-    margin-bottom: 89.8px;
-  }
-}
-
-/* 마감 날짜("2027년 1월 25일(월)")는 한 덩어리(.nb, card-event.ts fillState) — "신청 받는 중 ·" 뒤에서 꺾인다. 날짜 덩어리보다 좁은 상태 칸(카드 안쪽 239px 이하)은 전처럼 "년" 뒤에서.
+/* 마감 날짜("2027년 1월 25일(월)")는 한 덩어리(.nb, card-event.ts fillState) — "신청 받는 중 ·" 뒤에서 꺾인다. 날짜 덩어리보다 좁은 카드(안쪽 199px 이하)는 전처럼 "년" 뒤에서.
    시각까지 붙은 마감은 한 줄이 더 필요한 폭이 있어 휴대폰은 그만큼 자리를 늘리고, 넓은 화면은 같은 줄 카드 높이를 지키게 전처럼 둔다 */
 .pcard.pcard--ev {
   --ev-more: 17px;
 }
 
-@container (max-width: 239px) {
+@container (max-width: 199px) {
   .pcard .pcard__ev-state .nb {
     display: inline;
   }
 }
 
-/* 센터 메인 공지 가로 넘김 줄 360 · 375(카드 안쪽 248 · 259px): 상태 칸 128px 가 가장 긴 날짜 "2099년 12월 29일(화)"(131.6px)보다 좁다 —
-   단추와 사이 4px · 단추 좌우 안쪽 10px 로 136px 을 만든다. 글자가 더 넓게 그려지는 기기(리눅스는 날짜 약 135px 에 단추도 더 넓다)에서도 날짜 안에서 꺾거나 단추와 겹치지 않게
-   상태 칸이 날짜 폭보다 줄지 않고, 모자란 만큼 단추가 오른쪽 여백(18px) 안으로 밀린다 */
-@container (min-width: 240px) and (max-width: 275px) {
+/* 해가 다른 마감의 좁은 카드(안쪽 200 ~ 265px — 센터 메인 공지 가로 넘김 줄 휴대폰): 단추 왼쪽 칸(97 ~ 145px)에 "2099년 12월 29일(화) 마감"(160px)이 들지 않아
+   "마감" 만 셋째 줄에 남았다(PR 430 채점). 상태 글을 카드 폭 그대로 두 줄, 단추는 그 아래 오른쪽 끝 — 크기 · 자리는 옆 카드 단추와 같다.
+   자리: 두 줄 39 + 8 + 단추 44 + 제목과 14. 시각이 붙으면 세 줄(59)까지. max-width: 날짜 앞에서 꺾이게(고르게 나누기를 모르는 브라우저에서도 "마감" 만 남지 않게) */
+@container (min-width: 200px) and (max-width: 265px) {
   .pcard .pcard__ev:has([data-long]) {
-    gap: 4px;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-end;
   }
 
   .pcard .pcard__ev:has([data-long]) .pcard__ev-btn {
-    padding: 0 10px;
+    align-self: flex-end;
   }
 
   .pcard .pcard__ev .pcard__ev-state[data-long] {
-    min-width: min-content;
+    flex: none;
+  }
+
+  .pcard .pcard__ev .pcard__ev-state[data-long]:not([data-time]) {
+    max-width: 186px;
   }
 
   .pcard .pcard__ev-state .nb {
     white-space: nowrap;
+  }
+
+  .pcard.pcard--ev:has(.pcard__ev-state[data-long]) .pcard__summary {
+    min-height: calc(3.2em + 49px);
+  }
+
+  .pcard.pcard--ev:has(.pcard__ev-state[data-long]) .pcard__title:last-child {
+    margin-bottom: 101.8px;
+  }
+
+  .pcard.pcard--ev:has(.pcard__ev-state[data-long][data-time]) .pcard__summary {
+    min-height: calc(3.2em + 69px);
+  }
+
+  .pcard.pcard--ev:has(.pcard__ev-state[data-long][data-time]) .pcard__title:last-child {
+    margin-bottom: 121.8px;
+  }
+}
+
+/* 휴대폰 390(카드 안쪽 271px): 단추와 사이를 4px 로 하면 상태 칸 155px — "2027년 1월 25일(월) 마감"(149px)은 단추 옆 두 줄 그대로, 달과 날이 모두 두 자리인
+   날짜([data-wide], 160px)만 위와 같이 단추를 내린다 */
+@container (min-width: 266px) and (max-width: 275px) {
+  .pcard .pcard__ev:has([data-long]) {
+    gap: 4px;
+  }
+
+  .pcard .pcard__ev-state .nb {
+    white-space: nowrap;
+  }
+
+  .pcard .pcard__ev:has([data-wide]) {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .pcard .pcard__ev:has([data-wide]) .pcard__ev-btn {
+    align-self: flex-end;
+  }
+
+  .pcard .pcard__ev .pcard__ev-state[data-wide] {
+    flex: none;
+    max-width: 186px;
+  }
+
+  .pcard.pcard--ev:has([data-wide]) .pcard__summary {
+    min-height: calc(3.2em + 49px);
+  }
+
+  .pcard.pcard--ev:has([data-wide]) .pcard__title:last-child {
+    margin-bottom: 101.8px;
   }
 }
 
