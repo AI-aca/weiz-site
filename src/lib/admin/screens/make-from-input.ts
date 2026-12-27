@@ -81,6 +81,8 @@ export type Done = Extract<MfResult, { kind: 'done' }>;
 export interface Chosen extends MfItem {
   file: File;
   note?: string;
+  /** 앞의 PDF 를 뺐지만 이름 · 연락처 열 때문에 글자로 둔 PDF — note 대신 PDF_TEXT_WORDS.keptText 를 보인다 */
+  keptText?: boolean;
   /** 뽑을 때 빼고 읽은 것(머리글 · 잘림 등 — 그림은 docImages 줄로 따로) */
   warnings?: string[];
   /** 문서 속 그림을 읽지 않음 */
@@ -662,7 +664,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     if (st.items.some((c) => c.kind === 'pdf')) return '';
     const next = st.items.find((c) => c.kind === 'txt' && c.pdf && !c.people);
     if (!next) {
-      st.items = st.items.map((c) => (c.kind === 'txt' && c.pdf && c.people ? { ...c, note: PDF_TEXT_WORDS.keptText } : c));
+      st.items = st.items.map((c) => (c.kind === 'txt' && c.pdf && c.people ? { ...c, note: undefined, keptText: true } : c));
       return '';
     }
     st.items = st.items.map((c) => (c === next ? { ...c, kind: 'pdf', note: undefined, text: next.pdf?.text ?? next.text } : c));
@@ -1113,6 +1115,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
 
   function itemRow(c: Chosen, i: number): HTMLElement {
     const off = closed();
+    // 빼고 난 뒤에 꺼짐을 알게 되기도 한다 — 그릴 때마다 지금 상태로 적는다
+    const note = c.keptText && c.pdf ? PDF_TEXT_WORDS.keptText(c.pdf, off) : c.note;
     const many = rules() === 'new' && st.items.length > 1;
     const small = (label: string, attr: string, onclick: () => void, disabled = false) =>
       h('button', { type: 'button', class: 'adm-btn adm-btn--small', [attr]: '', disabled, 'aria-label': `${c.name}: ${label}`, onclick }, label);
@@ -1127,7 +1131,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       { class: 'adm-mf-chosen', 'data-mf-chosen': c.kind, 'data-mf-item': String(i) },
       h('p', {}, h('strong', {}, rules() === 'new' ? `${i + 1}. ` : `${MF_TEXT.chosen}: `), `${c.name} (${sizeText(c.size)})`),
       c.replaced ? h('p', { class: 'adm-mf-warn', role: 'status', 'data-mf-replaced': '' }, MF_TEXT.replaced(c.replaced)) : null,
-      c.note ? h('p', { class: 'adm-help', 'data-mf-chosen-note': '' }, c.note) : null,
+      note ? h('p', { class: 'adm-help', 'data-mf-chosen-note': '' }, note) : null,
       peopleBox(c, i),
       c.warnings?.length ? h('ul', { class: 'adm-help', 'data-mf-chosen-warn': String(c.warnings.length) }, c.warnings.map((w) => h('li', {}, w))) : null,
       ...(off ? offLines(c) : []),

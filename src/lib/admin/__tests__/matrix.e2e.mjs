@@ -623,6 +623,34 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     assert.doesNotMatch(sent, /가짜하|010-0000|application\/pdf/, '뺀 열이나 PDF 파일이 나감');
   });
 
+  // PR 412 채점: 첫째를 빼면 새 안내가 못 읽은 쪽 안내를 지웠고, AI 가 꺼진 화면에서도 "보냅니다"라고 했다
+  for (const width of [360, 1280]) {
+    for (const on of [true, false]) {
+      await scenario(`고침1228 ${width}px AI ${on ? '켜짐' : '꺼짐'} · 이름 열과 스캔한 쪽이 든 둘째 PDF: 첫째를 빼도 못 읽은 쪽을 말하고, ${on ? '글자만 보낸다' : '보낸다고 하지 않는다'}`, async () => {
+        const page = await newPage(width);
+        const log = await open(page, { on, kind: on ? '' : 'general_notice', from: 'notice' });
+        const list = pdf('명단.pdf', pdfWithText([pdfPage(['[가짜] 겨울 캠프 준비물 안내', ['이름', '연락처', '준비물'], ['가짜하', '010-0000-0000', '물통'], ['가짜나', '010-0000-0001', '모자']]), []], { pics: [null, paperPic] }));
+        await put(page, [TEXT, list]);
+        const ok = page.locator('[data-mf-people-ok]');
+        if (await ok.count()) await ok.click();
+        const unread = /2쪽은 글자가 없는 그림 쪽\(스캔 등\)이라 읽지 못했습니다\./;
+        assert.match(await page.locator('[data-mf-item="1"]').innerText(), unread, '시험 전제: 빼기 전에는 말한다');
+        await page.locator('[data-mf-item="0"] [data-mf-drop]').click();
+        const item = page.locator('[data-mf-item="0"]');
+        if (process.env.FIX_SHOTS) await item.screenshot({ path: `${process.env.FIX_SHOTS}/kept-${on ? 'on' : 'off'}-${width}.png` });
+        const text = await item.innerText();
+        if (!on) {
+          assert.match(text, /아무 곳에도 보내지 않았습니다/);
+          assert.doesNotMatch(text, /보냅니다/, '보내지 않는다면서 보낸다고 말함');
+        }
+        assert.match(text, unread, '첫째를 빼자 못 읽은 쪽 안내가 사라짐');
+        assert.match(text, on ? /열이 있는 PDF 라 글자만 보냅니다\. 그림 속 글자는 읽지 않습니다\. 2쪽은/ : /열이 있는 PDF 라 글자만 가져갑니다\. 그림 속 글자는 읽지 않습니다\. 2쪽은/);
+        assert.equal(calls(log).length, 0);
+        await checkScreen(page, `남은 PDF 안내 ${width} ${on}`, width);
+      });
+    }
+  }
+
   for (const [width, kind] of [[360, 'docx'], [1280, 'hwpx'], [360, 'hwp']]) {
     await scenario(`재작업391 (문) ${width}px .${kind} 속 스캔 그림 2장: 고르기 전에는 0장(연타 · 다시 누름) · 넣기로 고른 그림만 · 뺀 그림 수를 말한다`, async () => {
       const page = await newPage(width);
