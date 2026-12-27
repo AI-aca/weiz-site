@@ -589,7 +589,15 @@ test('사이트 2차 채점 2026-12-27 줄바꿈: "신청 받는 중 · 2027년 
 test('PR 430 채점: 센터 메인 가로 넘김 줄에서 해가 다른 마감 카드도 [참석 예약] 크기 · 자리가 옆 카드와 같고 "마감"만 남지 않는다(휴대폰 폭마다)', async () => {
   for (const width of [320, 340, 360, 366, 375, 380, 381, 384, 390, 393, 400, 408, 412, 414, 418, 424, 430]) {
     const { page, context } = await open('/songdo/', width);
-    await page.evaluate(() => document.fonts.ready);
+    // 방문자처럼 이 칸까지 굴린다 — 굴리기 전에는 기기 글꼴로 그려 둬(src/lib/font-hold.ts) 글자 폭이 PC 마다 다르다(GitHub 리눅스는 430 에서도 단추가 내려갔다)
+    await page.evaluate(() => document.querySelector('#notice').scrollIntoView({ behavior: 'instant' }));
+    await page.waitForFunction(() => !document.querySelector('#notice[data-font-hold], #notice [data-font-hold]'));
+    await page.evaluate(async () => {
+      const el = document.querySelector('#notice .pcard__ev-state');
+      await document.fonts.load(`700 14px ${getComputedStyle(el).fontFamily}`, document.querySelector('#notice').textContent);
+      await document.fonts.ready;
+    });
+    assert.ok(await page.evaluate(() => getComputedStyle(document.querySelector('#notice .pcard__ev-state')).fontFamily.startsWith('Pretendard')), '사이트 글꼴이 아님');
     const got = await page.evaluate(() => {
       const cards = [...document.querySelectorAll('#notice .pcard--ev')];
       const out = [];
@@ -633,10 +641,10 @@ test('PR 430 채점: 센터 메인 가로 넘김 줄에서 해가 다른 마감 
       set(cards[0], '신청\u00a0받는\u00a0중\u00a0· 2099년 12월\u00a030일(수) 10:30\u00a0마감', true, true);
       return { out, short, over: document.documentElement.scrollWidth - innerWidth };
     });
-    // 단추 옆에 드는 마감은 내리지 않고, 안 드는 마감만 내린다 — 글자 폭이 PC 마다 조금 달라 폭 숫자가 아니라 남는 자리로 본다(가장 넓은 430 에서는 어디서나 든다)
+    // 단추 옆에 드는 마감은 내리지 않고, 안 드는 마감만 내린다(390 의 가짜 자료 날짜는 든다)
     assert.ok(got.short.length, `${width}: 해가 다른 마감 카드가 없음`);
     for (const s of got.short) if (Math.abs(s.spare) > 1) assert.equal(s.beside, s.spare > 0, `${width}: 단추 옆 남는 자리 ${s.spare}px`);
-    if (width === 430) assert.ok(got.short.some((s) => s.beside), '430: 단추 옆에 드는 마감의 단추까지 아랫줄로 내려감');
+    if (width === 390) assert.ok(got.short.some((s) => s.beside), '390: 짧은 날짜 카드의 단추까지 아랫줄로 내려감');
     const [plain, ...rest] = got.out;
     assert.ok(got.over <= 0, `${width}: 가로 넘침`);
     for (const c of rest) {
