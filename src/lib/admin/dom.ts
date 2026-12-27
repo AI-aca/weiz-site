@@ -39,6 +39,11 @@ function append(el: Element, children: (Child | Child[])[]): void {
   }
 }
 
+/** 글 속 W-HUB 가 줄 끝에서 "W-" / "HUB"로 나뉘지 않게 그 낱말만 묶는다(글자는 그대로) */
+export function keepWhub(text: string): (string | HTMLElement)[] {
+  return text.split(/(W-HUB)/).filter(Boolean).map((t) => (t === 'W-HUB' ? h('span', { class: 'adm-nowrap' }, t) : t));
+}
+
 export function clear(el: Element): void {
   el.replaceChildren();
 }

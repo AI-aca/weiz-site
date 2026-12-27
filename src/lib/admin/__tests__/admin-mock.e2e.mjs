@@ -34,6 +34,7 @@ import { dayWalkScenarios } from './day-walk.e2e.mjs';
 import { dayWalk2Scenarios } from './day-walk2.e2e.mjs';
 import { firstDayScenarios } from './first-day.e2e.mjs';
 import { iphoneScenarios } from './iphone.e2e.mjs';
+import { adminLateScenarios } from './admin-late.e2e.mjs';
 import { coverPlainScenarios } from './cover-plain.e2e.mjs';
 import { tuitionScenarios } from './tuition.e2e.mjs';
 
@@ -3170,6 +3171,8 @@ async function main() {
     await iphoneScenarios({ scenario, newPage, ref, base: BASE });
     // 글마다 "사진 위에 제목 얹지 않기"(cover-plain.e2e.mjs)
     await coverPlainScenarios({ scenario, newPage, ref, base: BASE });
+    // 늦게 받는 스크립트 · 사이트 채점 1227 작은 고침(admin-late.e2e.mjs)
+    await adminLateScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

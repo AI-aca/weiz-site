@@ -6,8 +6,7 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 <AdminLayout title="예약함" active="inquiries" />
 
 <script>
-  import { boot } from '../../lib/admin/boot';
-  import { inquiriesScreen } from '../../lib/admin/screens/inbox';
+  import { start } from '../../lib/admin/start';
 
-  void boot(inquiriesScreen);
+  void start(() => import('../../lib/admin/screens/inbox').then((m) => m.inquiriesScreen));
 </script>

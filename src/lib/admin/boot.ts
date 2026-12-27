@@ -10,14 +10,13 @@ import { getSupabase } from '../supabase';
 import { OWNER_LABEL, roleLabel } from './accounts';
 import { clear, h } from './dom';
 import { HUB_LABEL, centerLabel } from './my-centers';
-import { accountDraftCount, forgetAccount, notePurged, purgeExpired, purgedText, takePurged, watchOtherTabLogout } from './editor/draft';
-import { FLUSH_EVENT } from './editor/post-form';
+// 시작 절차는 모든 관리자 화면이 받는다 — 글 점검 · 글 틀 · 자료 읽기 · AI 규칙 파일을 정적으로 끌어오지 않는다(__tests__/admin-start.test.mjs)
+import { FLUSH_EVENT, accountDraftCount, forgetAccount, notePurged, purgeExpired, purgedText, readOrphans, takePurged, watchOtherTabLogout, writeOrphans } from './editor/draft-store';
 import { watchKeyboard } from './editor/viewport';
 import { keepFocus } from './focus-keep';
-import { forgetHandoffs } from './make-from-handoff';
+import { forgetHandoffs } from './handoff-store';
 import { forgetSessionKeeps } from './session-keep';
-import { dropFresh, sweepOrphans } from './editor/orphans';
-import { refreshNavCount } from './review-queue';
+import { LOGIN_NEEDED, PART_FAILED, loginLink, reloadButton, showState } from './state-box';
 
 export type Role = 'owner' | 'manager';
 
@@ -169,26 +168,13 @@ function storeScope(value: string | null): void {
   }
 }
 
-export function loginHref(): string {
-  // 글쓰기 화면은 연 글이 주소 뒤(#edit-13)에 있다 — 로그인한 뒤 그 글로 돌아오게
-  const next = `${location.pathname}${location.search}${/^#edit-[\w-]+$/.test(location.hash) ? location.hash : ''}`;
-  return `/admin/login/?next=${encodeURIComponent(next)}`;
-}
+/** 로그아웃이 파일 정리를 기다리는 최대 시간(서버 조회 한 번의 제한과 같게) */
+const SWEEP_WAIT_MS = 10_000;
 
-/** 상태 안내(불러오는 중·로그인 필요·권한 없음 등)를 보여 주고 본문을 숨긴다. */
-function showState(title: string, text: string, actions: Node[] = []): void {
-  const state = q<HTMLElement>('[data-admin-state]');
-  const body = q<HTMLElement>('[data-admin-body]');
-  if (body) body.hidden = true;
-  if (!state) return;
-  clear(state);
-  state.append(h('p', { class: 'adm-state__title' }, title), h('p', { class: 'adm-state__text' }, text));
-  if (actions.length) state.append(h('div', { class: 'adm-state__actions' }, actions));
-  state.hidden = false;
-}
-
-function loginLink(): HTMLElement {
-  return h('a', { class: 'adm-btn adm-btn--primary', href: loginHref() }, '로그인 화면으로');
+/** 어느 글에도 붙지 않은 것으로 적어 둔 파일 정리(editor/orphans.ts — 적힌 것이 있을 때만 받는다) */
+async function sweep(supabase: SupabaseClient, admin: AdminRow): Promise<void> {
+  if (!readOrphans(admin.id).length) return;
+  await import('./editor/orphans').then((m) => m.sweepOrphans(supabase, admin)).catch(() => 0);
 }
 
 /**
@@ -204,7 +190,11 @@ export async function logout(supabase: SupabaseClient, adminId: string | null, a
     // 보관본에만 있던 새 사진 · 파일은 보관함에서도 지운다(로그인한 채로 — 실패해도 로그아웃은 한다)
     const fresh = forgetAccount(adminId);
     // 권한이 없어진 계정은 보관함에서 지울 수 없다
-    if (admin) await dropFresh(supabase, admin, fresh);
+    if (admin && fresh.length) {
+      // 지울 주소를 먼저 적어 둔다 — 정리 코드를 못 받거나 늦어도 로그아웃은 하고, 다음에 로그인한 화면이 지운다
+      writeOrphans(admin.id, [...readOrphans(admin.id), ...fresh]);
+      await Promise.race([sweep(supabase, admin), new Promise((r) => setTimeout(r, SWEEP_WAIT_MS))]);
+    }
   }
   // 자료로 만들기가 이 탭에 잠깐 둔 넘기기 글도(관리자와 관계없이 — 다음 사람이 같은 탭에서 읽지 못하게)
   forgetHandoffs();
@@ -223,7 +213,8 @@ function isAuthError(error: { message?: string; code?: string; status?: number }
   return error.status === 401 || error.code === 'PGRST301' || /JWT|token/i.test(error.message ?? '');
 }
 
-export async function boot(mount: Mount, options: BootOptions = {}): Promise<void> {
+/** load: 이 화면의 코드(./start.ts 가 시작 절차와 나란히 받기 시작한 것). 로그인 · 권한을 본 뒤에만 그린다 */
+export async function boot(load: () => Promise<Mount>, options: BootOptions = {}): Promise<void> {
   watchKeyboard();
   keepFocus();
   // 로그아웃 없이 남은 기기 보관본 가운데 기한(editor/draft.ts KEEP_DAYS)이 지난 것을 지운다(공용 PC).
@@ -242,11 +233,11 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
   const session = sessionData.session;
   // 로그인은 있는데 만료된 토큰을 새로 받는 통신이 끊김 — 로그인이 없는 것이 아니다(기기의 로그인 · 쓰던 글은 그대로)
   if (sessionError?.name === 'AuthRetryableFetchError') {
-    showState('서버에 연결하지 못했습니다', '로그인은 그대로입니다. 인터넷 연결을 확인하고 다시 시도하세요.', [h('button', { type: 'button', class: 'adm-btn', onclick: () => location.reload() }, '다시 시도')]);
+    showState('서버에 연결하지 못했습니다', '로그인은 그대로입니다. 인터넷 연결을 확인하고 다시 시도하세요.', [reloadButton()]);
     return;
   }
   if (sessionError || !session) {
-    showState('로그인이 필요합니다', '관리자 계정으로 로그인한 뒤 이용하세요.', [loginLink()]);
+    showState(...LOGIN_NEEDED, [loginLink()]);
     return;
   }
 
@@ -260,7 +251,7 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
       showState('로그인이 만료되었습니다', '다시 로그인하세요.', [loginLink()]);
     } else {
       showState('관리자 정보를 불러오지 못했습니다', '잠시 뒤 다시 시도하세요.', [
-        h('button', { type: 'button', class: 'adm-btn', onclick: () => location.reload() }, '다시 시도'),
+        reloadButton(),
       ]);
     }
     return;
@@ -293,7 +284,7 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
     .order('sort_order');
   if (centerError) {
     showState('센터 목록을 불러오지 못했습니다', '잠시 뒤 다시 시도하세요.', [
-      h('button', { type: 'button', class: 'adm-btn', onclick: () => location.reload() }, '다시 시도'),
+      reloadButton(),
     ]);
     return;
   }
@@ -328,7 +319,11 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
   setupChrome(ctx);
   // 알림은 "관리자 화면에 들어오면 건수로 보임"까지(이메일 알림 없음): 원장님 메뉴의 확인 대기 건수.
   // 건수 배지가 뒤늦게 나타나면 뒤 메뉴가 그만큼 밀리므로 지금 화면 메뉴를 다시 맞춘다(360px 끝 메뉴 잘림)
-  if (isOwner) void refreshNavCount(supabase).then(scrollActiveNav);
+  if (isOwner)
+    void import('./review-queue')
+      .then((m) => m.refreshNavCount(supabase))
+      .then(scrollActiveNav)
+      .catch(() => {});
 
   if (options.ownerOnly && !isOwner) {
     showState(`${OWNER_LABEL}만 쓸 수 있는 화면입니다`, '센터 관리자 계정으로는 열 수 없습니다.', [
@@ -341,7 +336,10 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
   const state = q<HTMLElement>('[data-admin-state]');
   if (!body || !state) return;
 
+  let mount: Mount | null = null;
   const render = async () => {
+    // 화면 코드를 받는 동안 센터를 바꿨으면 값만 기억한다 — 다 받은 뒤 그 센터로 한 번 그린다
+    if (!mount) return;
     runUnmounts();
     clear(body);
     state.hidden = true;
@@ -362,15 +360,17 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
 
   // 다른 탭에서 로그아웃: 이 탭도 기기 보관을 멈추고(창을 닫을 때 다시 남기지 않게) 그렇게 알린다(N4)
   let otherTabLogout = false;
+  let ended = false;
   /** 쓰던 글이 이 기기에 남아 있으면 그 사실과 잇는 법을 알린다(로그인이 풀리면 화면이 가려져 잃은 것처럼 보였다 — 나쁜 통신 걷기 2026-12-26) */
   const expiredText = (): string => {
     window.dispatchEvent(new Event(FLUSH_EVENT));
     return accountDraftCount(admin.id) ? '쓰던 글은 이 기기에 남아 있습니다. 같은 계정으로 다시 로그인하면 이어 쓸 수 있습니다.' : '다시 로그인하세요.';
   };
-  const signedOut = () =>
-    otherTabLogout
-      ? showState('다른 탭에서 로그아웃했습니다', '이 탭에서 쓰던 글도 이 기기에 남기지 않습니다. 다시 로그인하세요.', [loginLink()])
-      : showState('로그인이 만료되었습니다', expiredText(), [loginLink()]);
+  const signedOut = () => {
+    ended = true;
+    if (otherTabLogout) showState('다른 탭에서 로그아웃했습니다', '이 탭에서 쓰던 글도 이 기기에 남기지 않습니다. 다시 로그인하세요.', [loginLink()]);
+    else showState('로그인이 만료되었습니다', expiredText(), [loginLink()]);
+  };
   watchOtherTabLogout(() => {
     otherTabLogout = true;
     forgetHandoffs();
@@ -382,9 +382,13 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
     if (event === 'SIGNED_OUT') signedOut();
   });
 
+  mount = await load().catch(() => null);
+  // 화면 코드를 받는 사이 로그아웃했으면 그 안내를 그대로 둔다
+  if (ended) return;
+  if (!mount) return showState(...PART_FAILED, [reloadButton()]);
   await render();
   // 기한이 지나 버린 보관본에만 있던 새 파일: 서버 글을 확인해 어느 글에도 붙지 않은 것만 보관함에서 조용히 지운다(editor/orphans.ts)
-  void sweepOrphans(supabase, admin).catch(() => 0);
+  void sweep(supabase, admin);
   if (extraFailed) {
     body.before(h('p', { class: 'adm-notice adm-notice--error', role: 'alert', 'data-centers-failed': '' }, CENTERS_FAILED_TEXT));
   }

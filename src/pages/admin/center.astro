@@ -6,8 +6,7 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 <AdminLayout title="센터 정보" active="center" form />
 
 <script>
-  import { boot } from '../../lib/admin/boot';
-  import { centerScreen } from '../../lib/admin/screens/center';
+  import { start } from '../../lib/admin/start';
 
-  void boot(centerScreen);
+  void start(() => import('../../lib/admin/screens/center').then((m) => m.centerScreen));
 </script>

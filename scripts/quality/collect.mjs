@@ -5,8 +5,8 @@
  *
  * 순서(배포용 빌드로 재는 것 → 가짜 글 빌드로 재는 것 → 배포용 빌드로 되돌림):
  *   build → check 5종 → static-probe → verify(6개 폭) → placeholders → design-probe(360·1440)
- *   → build-fake → ("build": "fake" 경로) verify · 정적 점검 · 자리표시 · 디자인 점검
- *   → 단위 시험 → 글 화면 → 센터 가짜 데이터 → 실적·설명회 → 관리자 가짜 응답 → 글쓰기 → 예약 폼
+ *   → build-fake --facts(센터 정보를 채운 채점용) → ("build": "fake" 경로) verify · 정적 점검 · 자리표시 · 디자인 점검
+ *   → build-fake → 단위 시험 → 글 화면 → 센터 가짜 데이터 → 실적·설명회 → 관리자 가짜 응답 → 글쓰기 → 자료로 만들기 → 예약 폼
  *   → (--lighthouse) Lighthouse 모든 경로 5회 → build
  *
  *   npm run score:collect                  # Lighthouse 빼고(약 15분)
@@ -33,6 +33,9 @@ const UNIT_TESTS = [
   'supabase/functions/rebuild-site/decide.test.ts',
 ];
 
+/** 채점용 가짜 빌드에서 재는 단계: 브라우저가 읽는 가짜 센터 정보도 빌드와 같게 */
+const FACTS = { FAKE_CENTER_FACTS: 'all' };
+
 /** @type {{ id: string, cmd: string[], env?: Record<string, string>, server?: boolean, lighthouse?: boolean }[]} */
 export const STEPS = [
   { id: 'build', cmd: ['npm', 'run', 'build'] },
@@ -45,12 +48,14 @@ export const STEPS = [
   { id: 'verify', cmd: ['npm', 'run', 'verify'] },
   { id: 'placeholders', cmd: ['npm', 'run', 'placeholders'] },
   { id: 'design-probe', cmd: ['node', 'scripts/quality/design-probe.mjs'] },
-  { id: 'build-fake', cmd: ['node', 'scripts/build-fake.mjs'] },
+  { id: 'build-fake-facts', cmd: ['node', 'scripts/build-fake.mjs', '--facts'] },
   // 가짜 글이 있어야 생기는 경로(verify/routes.json "build": "fake" — 정적 설명회 안내 글 · 상세)
-  { id: 'verify-fake', cmd: ['npm', 'run', 'verify', '--', '--fake'] },
-  { id: 'static-probe-fake', cmd: ['node', 'scripts/quality/static-probe.mjs', '--fake'] },
-  { id: 'placeholders-fake', cmd: ['node', 'scripts/placeholders.mjs', '--fake'] },
-  { id: 'design-probe-fake', cmd: ['node', 'scripts/quality/design-probe.mjs', '--fake'] },
+  { id: 'verify-fake', cmd: ['npm', 'run', 'verify', '--', '--fake'], env: FACTS },
+  { id: 'static-probe-fake', cmd: ['node', 'scripts/quality/static-probe.mjs', '--fake'], env: FACTS },
+  { id: 'placeholders-fake', cmd: ['node', 'scripts/placeholders.mjs', '--fake'], env: FACTS },
+  { id: 'design-probe-fake', cmd: ['node', 'scripts/quality/design-probe.mjs', '--fake'], env: FACTS },
+  // 흐름 시험은 센터 정보가 빈 보통 가짜 빌드를 본다
+  { id: 'build-fake', cmd: ['node', 'scripts/build-fake.mjs'] },
   { id: 'unit', cmd: ['node', '--test', ...UNIT_TESTS] },
   { id: 'posts-e2e', cmd: ['node', '--test', 'src/components/posts/tests/posts.e2e.mjs'] },
   { id: 'center-fake', cmd: ['node', '--test', 'src/components/center/tests/fake-data.test.mjs'] },
@@ -58,6 +63,7 @@ export const STEPS = [
   { id: 'from-center-e2e', cmd: ['node', '--test', '--test-concurrency=1', 'src/components/hub/tests/from-center.e2e.mjs'] },
   { id: 'admin-mock', cmd: ['node', 'src/lib/admin/__tests__/admin-mock.e2e.mjs'], env: { PUBLIC_SUPABASE_URL: FAKE_URL } },
   { id: 'editor-e2e', cmd: ['node', 'src/lib/admin/__tests__/editor.e2e.mjs'], env: { PUBLIC_SUPABASE_URL: FAKE_URL } },
+  { id: 'make-from-e2e', cmd: ['node', '--test', '--test-concurrency=1', 'src/lib/admin/__tests__/make-from.e2e.mjs'], env: { PUBLIC_SUPABASE_URL: FAKE_URL } },
   { id: 'forms-e2e', cmd: ['node', '--test', 'src/components/forms/tests/forms.e2e.ts'], env: { WEIZ_BASE: `http://127.0.0.1:${FORMS_PORT}` }, server: true },
   { id: 'lighthouse', cmd: ['npm', 'run', 'lighthouse', '--', '--pages', 'routes', '--out', 'reports/quality/lighthouse'], lighthouse: true },
   { id: 'rebuild', cmd: ['npm', 'run', 'build'] },

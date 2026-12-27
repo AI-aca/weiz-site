@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { hasStoredLogin } from './login-key.ts';
 
 /**
  * Supabase 클라이언트는 이 파일에서만 만든다(AGENTS.md 2절, npm run check 가 강제).
@@ -114,15 +115,8 @@ export function getSupabase(): SupabaseClient | null {
         global: {
           fetch: (input, init) => {
             const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-            const hasLogin = () => {
-              try {
-                return !!localStorage.getItem(`sb-${new URL(config.url).hostname.split('.')[0]}-auth-token`);
-              } catch {
-                return false;
-              }
-            };
             const path = typeof location === 'undefined' ? '' : location.pathname;
-            if (!stopAnonAsAdmin(url, init?.headers, config.anonKey, { path, hasLogin })) return fetchWithTimeout(input, init);
+            if (!stopAnonAsAdmin(url, init?.headers, config.anonKey, { path, hasLogin: () => hasStoredLogin(config.url) })) return fetchWithTimeout(input, init);
             if (client) retryLoginOnNextPress(client.auth);
             return Promise.reject(new TypeError(NOT_SENT));
           },

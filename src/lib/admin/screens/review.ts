@@ -21,7 +21,7 @@
  */
 import { centerLabel } from '../my-centers';
 import type { AdminContext, Mount } from '../boot';
-import { emptyBox, emptyText, emptyTitle, errorText, formatDateTime, formatEventAt, h, loadErrorText, notice, toast, uid } from '../dom';
+import { emptyBox, emptyText, emptyTitle, errorText, formatDateTime, formatEventAt, h, keepWhub, loadErrorText, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
 import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, consentNeededText, nameFixQuery, nameHits, nameUi, notNameStore, pastEventHits, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
 import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
@@ -48,7 +48,7 @@ import { revealBox, showFieldErrors } from '../field-error';
 import { eventsConfig, resultsConfig } from './content';
 import { editRequestSection, openEditRequest } from './edit-requests';
 import { PAIR_TEXT, isLostRequest, loadEvent, pairErrorText, pairPosts, previewEvent, setPairStatus } from '../event-pair';
-import { DEADLINE_TEXT } from '../event-deadline';
+import { DEADLINE_TEXT } from '../event-deadline-text';
 import { EVENT_KIND_LABEL, enrolledNoticeText, eventCheckTexts, eventTargetText, isEventKind, normalizeTargetGrades, topicsOf, validateEventRow } from '../post-event-input';
 
 type Row = Record<string, unknown> & { id: string | number };
@@ -118,7 +118,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
     h('option', { value: 'new' }, '최근 순'),
   );
   body.append(
-    h('p', { class: 'adm-intro' }, '센터 관리자가 확인을 요청한 글 · 일정, W-HUB(내신 분석 · 내신 우수자 글을 보내는 프로그램)에서 받은 글과 숨긴 실적입니다. 실적은 직접 숨긴 것도 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
+    h('p', { class: 'adm-intro' }, keepWhub('센터 관리자가 확인을 요청한 글 · 일정, W-HUB(내신 분석 · 내신 우수자 글을 보내는 프로그램)에서 받은 글과 숨긴 실적입니다. 실적은 직접 숨긴 것도 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.')),
     // 공개 글 수정 요청(묶음 ER): 표가 있을 때만 보인다(적용 전 DB 에서는 칸이 스스로 빠진다)
     editRequestSection(ctx),
     // 목록 화면 차례(총괄 결정 D4): 머리말 → 거르기 줄 → 건수 → 목록(새로 만들기 단추 없음)

@@ -14,9 +14,9 @@
  */
 import { parseBody } from '../../post-body.ts';
 import { CONCEPT_TEXT, conceptFromBlocks } from '../../post-concept.ts';
-import { LOOK_CONCEPT_TEXT } from './look-concept.ts';
+import { CONCEPT_FIELD_TEXT } from './concept-field-text.ts';
 
-/** 화면 글자(말투 기준 docs/19 — 합니다체). 칸 이름 · 빈 칸 문구는 #179 고치기 칸(LOOK_CONCEPT_TEXT)과 같은 말 */
+/** 화면 글자(말투 기준 docs/19 — 합니다체). 칸 이름 · 빈 칸 문구는 #179 고치기 칸(CONCEPT_FIELD_TEXT)과 같은 말 */
 export const CONCEPT_BODY_TEXT = {
   button: '참고 넣기',
   titleGuide: '제목을 적어 주세요',
@@ -33,7 +33,7 @@ export const CONCEPT_BODY_TEXT = {
 
 /** 칸 이름(안내 글자가 남았을 때 어느 칸인지) */
 const LABEL = {
-  title: LOOK_CONCEPT_TEXT.titleLabel,
+  title: CONCEPT_FIELD_TEXT.titleLabel,
   definition: `[참고] ${CONCEPT_TEXT.definition}`,
   principle: `[참고] ${CONCEPT_TEXT.principle}`,
   examples: `[참고] ${CONCEPT_TEXT.examples}`,
@@ -105,12 +105,12 @@ export function conceptBodyProblem(body: string, conceptOn: boolean): ConceptBod
   if (!head) return null;
   const where = { start: head.index, length: head[0].length };
   for (const box of conceptFromBlocks(parseBody(body).blocks).boxes) {
-    if (!box.title.trim()) return { message: LOOK_CONCEPT_TEXT.needTitle, ...where };
+    if (!box.title.trim()) return { message: CONCEPT_FIELD_TEXT.needTitle, ...where };
     const filled = box.sections.filter((s) => s.nodes.length > 0);
     if (!filled.length) return { message: CONCEPT_BODY_TEXT.empty, ...where };
     for (const [name, message] of [
-      [CONCEPT_TEXT.definition, LOOK_CONCEPT_TEXT.needDefinition],
-      [CONCEPT_TEXT.principle, LOOK_CONCEPT_TEXT.needPrinciple],
+      [CONCEPT_TEXT.definition, CONCEPT_FIELD_TEXT.needDefinition],
+      [CONCEPT_TEXT.principle, CONCEPT_FIELD_TEXT.needPrinciple],
     ] as const) {
       const s = box.sections.find((x) => x.label === name);
       if (s && !s.nodes.length) {

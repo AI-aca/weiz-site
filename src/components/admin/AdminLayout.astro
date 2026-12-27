@@ -284,6 +284,18 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     margin-top: 32px;
   }
 
+  /* 확인 대기: 수정 요청 카드 바로 아래 거르기 단추 · 자동 검사 줄 바로 아래 "돌려보낼 때 사유" 칸이 붙지 않게(사이트 채점 1227) */
+  .adm-section + .adm-chips,
+  .adm-section + [data-edit-stale-field],
+  .adm-section + .adm-fieldset {
+    margin-top: 32px;
+  }
+
+  /* 줄 끝에서 나뉘면 안 되는 이름(W-HUB) */
+  .adm-nowrap {
+    white-space: nowrap;
+  }
+
   .adm-scope {
     display: flex;
     flex-wrap: wrap;
@@ -2312,14 +2324,20 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     margin-top: 12px;
   }
 
+  /* 480px 미만은 한 줄에 하나씩 — 두 칸이면 "새 합격 실적 한 건 / 넣기"로 꺾였다(사이트 채점 1227) */
   .adm-res-tools__btns {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     margin-bottom: 12px;
   }
 
-  /* 좌우 여백은 다른 단추와 같은 16px(.adm-btn) — 360 두 칸에서도 글자가 한 줄에 든다 */
+  @media (min-width: 480px) {
+    .adm-res-tools__btns {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
   .adm-res-tools__btns .adm-btn {
     justify-content: center;
   }

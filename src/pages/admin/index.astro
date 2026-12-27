@@ -6,8 +6,7 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 <AdminLayout title="대시보드" active="dashboard" />
 
 <script>
-  import { boot } from '../../lib/admin/boot';
-  import { dashboardScreen } from '../../lib/admin/screens/dashboard';
+  import { start } from '../../lib/admin/start';
 
-  void boot(dashboardScreen);
+  void start(() => import('../../lib/admin/screens/dashboard').then((m) => m.dashboardScreen));
 </script>

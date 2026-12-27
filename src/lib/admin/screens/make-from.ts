@@ -56,7 +56,9 @@ import { draftKey, loadDraft, shouldOffer, writeKey } from '../editor/draft';
 import { HANDOFF_CATEGORY, HANDOFF_CATEGORIES, HANDOFF_TEXT, handoffText, putHandoff, type HandoffCategory } from '../make-from-handoff';
 import { sourceView, type SourceView } from '../editor/source-view';
 import { EMPTY_EVENT_FORM } from '../post-event-input';
-import { MISC, mountWriteFrom, stepsFor } from './write';
+import { PART_WAIT_TEXT, latePart } from '../late-part';
+import type { WriteHandoff } from './write';
+import { MISC, stepsFor } from './write-steps';
 import { stepNavList } from '../step-nav';
 import { PASS_MEMO_MAX, PASS_TEXT, admissionFrom, lessonFrom, passParts, passSource } from '../make-from-pass';
 import { carryTexts } from '../make-from-files';
@@ -1640,6 +1642,27 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   /** 사진 글 · 일반 공지의 [AI 에게 전할 말]로 넘길 글과 그 바탕 */
   const lookParts = () => passParts(curAll(), sourceText(), { passed: st.done?.passed ?? false, pdf: pdfsForAi(st.items).length > 0, max: PASS_MEMO_MAX });
 
+  /**
+   * 글 만들기 화면의 코드를 받는다(처음에는 받지 않는다 — 2026-12-27). 자료를 만지기 시작하면 미리 받으므로 거의 바로 끝난다.
+   * 넘길 값은 이것이 끝난 뒤에 읽는다: 받는 사이 고친 칸이 빠지지 않게. 받는 동안 다시 누른 것은 무시한다(두 번 넘기지 않게).
+   */
+  const writePart = latePart(() => import('./write'));
+  for (const type of ['pointerdown', 'keydown'] as const) root.addEventListener(type, writePart.warm, { once: true, capture: true });
+  let opening = false;
+  async function openWrite(): Promise<boolean> {
+    if (gone || opening) return false;
+    if (writePart.now()) return true;
+    opening = true;
+    const wait = h('p', { class: 'adm-toast', role: 'status', 'data-mf-opening': '' }, PART_WAIT_TEXT.write);
+    document.body.append(wait);
+    const got = await writePart.get();
+    wait.remove();
+    opening = false;
+    if (gone || !root.isConnected) return false;
+    if (!got) showError(PART_WAIT_TEXT.writeFailed);
+    return got !== null;
+  }
+
   /** 쓰던 글 만들기 새 글이 이 기기에 있으면 먼저 묻는다(글 만들기 화면이 그 보관본을 덮는다). 취소면 false */
   function keepAsk(): boolean {
     const kept = loadDraft(writeKey(ctx.admin.id));
@@ -1649,14 +1672,16 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   /** 넣은 자료에서 이름으로 정해진 낱말(답했거나 답하지 않아 가린 것) — 글 만들기의 자동 검사가 다시 나오면 막는다 */
   const knownNames = (): string[] => [...new Set([...st.answers.names, ...maskForBody(directText(st), st.answers, peopleWords(st.items).out).words])];
 
-  /** 글 만들기 화면으로 바꾼다(주소는 들어온 목록을 따른다) */
-  async function mountWriteHere(href: string, h0: Parameters<typeof mountWriteFrom>[2]): Promise<void> {
+  /** 글 만들기 화면으로 바꾼다(주소는 들어온 목록을 따른다). openWrite 가 참을 준 뒤에만 부른다 */
+  async function mountWriteHere(href: string, h0: WriteHandoff): Promise<void> {
+    const write = writePart.now();
+    if (!write) return;
     gone = true;
     history.replaceState(null, '', href);
     document.title = document.title.replace(MF_TEXT.title, '글 만들기');
     announcer.remove();
     root.replaceChildren();
-    await mountWriteFrom(root, ctx, h0);
+    await write.mountWriteFrom(root, ctx, h0);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
@@ -1668,7 +1693,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   async function passLook(t: MfGated, after: boolean): Promise<void> {
     // 읽기 전 길: 고른 파일이 아직 읽히거나 바뀌는 중이면 넘기지 않는다(말없이 빠지지 않게)
     if (!after && (st.working.length || peopleOpen(st.items) >= 0)) return;
-    if (!keepAsk()) return;
+    if (!(await openWrite()) || (!after && (st.working.length || peopleOpen(st.items) >= 0)) || !keepAsk()) return;
     let src = '';
     let over = 0;
     if (!after) {
@@ -1709,7 +1734,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
    * 종류를 골랐으면 그 글의 주요 정보로, 모르면 틀 고르기로(글자는 본문에). 사진 · 문서 속 그림은 사진 후보로만 — 얼굴 가리기를 건너뛰는 길 없음.
    */
   async function passDirect(): Promise<void> {
-    if (gone || !keepAsk()) return;
+    if (!(await openWrite()) || !keepAsk()) return;
     const docImages = candidates();
     const p = directPass({
       kind: st.kindHint,
@@ -1747,6 +1772,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
 
   // ── ④ 글 만들기로 넘기기 ──────────────────────────────
   async function handoff(mode: 'next' | 'direct'): Promise<void> {
+    if (!(await openWrite())) return;
     const d = st.done;
     const x = cur();
     if (!d || !x) return;
