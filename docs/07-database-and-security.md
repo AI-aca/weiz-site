@@ -93,7 +93,7 @@ AI 서버 함수 `ai-write` · `ai-extract` · `ai-image`: **2026-12-17 16:51 �
 - 칸 병합 없음. 칸 안에서는 굵게 · 링크만(다른 문법·HTML 은 글자). 칸 글자의 `|` 는 `\|` 로 적는다(관리자 [표] 버튼이 알아서 바꿈).
 - 그리는 요소는 `table · thead · tbody · tr · th · td` 와 정해진 속성(`class="post-table"` · `role` · `scope` · `data-label` = 머리 글자)뿐이다. 칸 글자는 이스케이프한다(빌드: `tableHtml`, 브라우저: `tableDom` textContent). 다른 요소는 여전히 만들지 않는다.
 - 방문자 화면: 768px 미만은 줄마다 카드(첫 칸이 카드 제목, 나머지 칸은 "머리 글자 값"), 768px 이상은 보통 표. CSS 만 쓴다(`components/posts/PostArticle.astro`). 카드 모양에서도 `role`(table · rowgroup · row · columnheader · rowheader · cell)을 적어 화면 읽기 도구가 표·머리 관계를 읽는다.
-- 외부 도구가 글을 넣을 때도 같은 문법을 쓰면 표가 된다. 목록 설명(`plainText`)은 나눔 줄과 칸 구분 `|` 를 뺀다.
+- 외부 도구가 글을 넣을 때도 같은 문법을 쓰면 표가 된다. 검색 · 공유 · RSS 설명(`post-description.ts` `plainText`)은 표 줄(`|` 가 든 줄)과 목록 줄을 모두 빼고 문장만 쓴다 — 학생 이름이 거의 거기에 적히고, 머리 글자나 이름 꼴로 가려내면 새는 꼴이 남는다(PR 427 채점). 문장 안의 이름은 거르지 않는다.
 - 자동 검사: 공개 버튼 검사(`publish-check.ts`)는 본문 글자 전체를 보므로 표 칸 안의 금지 문구 · 전화번호 · 대괄호도 걸린다. 배포 검사(`scripts/check/rules.mjs` banned-phrases)도 빌드 결과 HTML 의 칸 글자를 본다(시험: `scripts/check/publish-check.test.mjs`).
 
 **글 틀 · 틀 자료**(글 자동화 3단계-나·다, 2026-12-07): DB 칸은 바꾸지 않는다(`template` · `template_data` 는 review-flow.sql 묶음 B 로 이미 있다).
@@ -134,7 +134,7 @@ AI 서버 함수 `ai-write` · `ai-extract` · `ai-image`: **2026-12-17 16:51 �
 - 자료가 모양에 맞지 않으면 틀 요소를 그리지 않고 본문만 그린다(방문자 화면은 깨지지 않는다). 관리자 글쓰기 · 확인 대기 화면에는 무엇이 맞지 않는지 보이고, 확인 요청 · 공개를 막는다(임시저장은 된다).
 - 틀은 새 글에서만 고르고, 고칠 때는 `template` 칸을 보내지 않는다(트리거 `posts_template_lock` 과 어긋나지 않게).
 - 자동 검사: 틀 자료 안의 글자(반 이름 · 한 줄 설명 · 과목 · 학년)도 공개 버튼 검사(`postCheckFields` → `templateTexts`)가 보고, 빌드 결과 HTML 에 그려지므로 배포 검사(banned-phrases)도 본다.
-- 목록 · RSS · 검색 설명은 지금 규칙(요약 → 본문 앞부분) 그대로다. 본문 · 요약이 모두 비면 목록 · RSS 설명은 비고(RSS `description` 빈 값은 허용),
+- 목록 · RSS · 검색 설명은 지금 규칙(요약 → 본문 앞부분, 표 · 목록 줄은 뺌) 그대로다. 본문 · 요약이 모두 비거나 표 · 목록뿐이면 목록 · RSS 설명은 비고(RSS `description` 빈 값은 허용),
   글 페이지 설명은 "센터 이름 + 공지사항 — 글 제목"(통합 글은 "공지사항 — 글 제목")으로 대신한다 — 정적 글과 임시 주소(`…/view/?no=`) 모두.
 - 글 페이지 전용 작은 글꼴(`post-fonts.ts`)에 틀 요소 글자도 넣는다.
 

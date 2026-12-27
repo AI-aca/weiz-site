@@ -268,6 +268,12 @@ export function firstPhotoFirst(html: string, text = 200): string {
   return html.slice(0, at) + html.slice(at).replace(/^(<img\b[^>]*) loading="lazy"/, '$1 fetchpriority="high"');
 }
 
+/**
+ * 대표 이미지가 있는 정적 글: 본문 첫 사진 한 장은 대표 이미지를 기다리지 않게 표시한다(PostArticle.astro data-photo-hold 가 미루지 않음).
+ * 뜨자마자 내린 사람이 만나는 빈 칸이 짧아진다(느린 4G 2.0 → 1.8초). 두 장이면 대표 이미지가 2.5초를 넘었다(PR 427 채점).
+ */
+export const firstPhotoSoon = (html: string): string => html.replace(/(<img\b[^>]*) loading="lazy"/, '$1 loading="lazy" data-soon');
+
 /** 빌드에서 쓰는 곳(node_modules/.cache/weiz-covers) — scripts/build/cover-copies.mjs 와 같은 곳 */
 export const COVER_CACHE = path.join(process.cwd(), 'node_modules', '.cache', 'weiz-covers');
 export const COVER_LIST = path.join(COVER_CACHE, 'used.txt');
