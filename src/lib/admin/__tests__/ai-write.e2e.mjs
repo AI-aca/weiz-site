@@ -28,6 +28,9 @@ import { fileURLToPath } from 'node:url';
 import { MANAGER, OWNER, ROOT, SLOW_MS, checkScreen, mock, slow } from './mock.mjs';
 import { checkBar, fillClass, request, shot, stepNow, waitDrawn } from './write.e2e.mjs';
 import { AI_TEXT, FAIL_TEXT } from '../ai-write.ts';
+import { fakeImages, lookRow } from './look-write.e2e.mjs';
+import { tables as auditTables } from '../../../../scripts/admin-audit/screens.mjs';
+import { STORY_CATEGORIES } from '../../posts.ts';
 import { WANT as MAKE_TEXT, assertFirstView, cap, directLanding, firstView } from './make-polish.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'write');
@@ -138,6 +141,46 @@ const aiCalls = (log) => log.filter((l) => l.method === 'FN' && l.table === 'ai-
 
 export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
   await mkdir(OUT, { recursive: true });
+
+  // ── 사이트 채점 1227b 5절: 설명 글과 "AI 에게 전할 말" 이름표 사이 = 다른 칸 사이와 같은 16px
+  const SHOTS = process.env.ADMIN_FIX_SHOTS;
+  for (const width of [360, 1280]) {
+    for (const kind of ['개강반', '일반 공지', '설명회', '수업 살펴보기']) {
+      await scenario(`간격1228 ${width}px ${kind} [AI 로 글 만들기]: 설명 글과 "AI 에게 전할 말" 이름표 사이가 다른 칸과 같은 16px`, async () => {
+        const page = await newPage(width, { height: 844 });
+        await fakeImages(page);
+        await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(85)], post_sources: [], events: [] }, functions: { 'ai-write': () => PASSED(1, 2) } });
+        if (kind === '개강반') await toMake(page, base);
+        else if (kind === '설명회') await evToMake(page, base);
+        else {
+          await page.goto(`${base}/admin/write/?${kind === '일반 공지' ? 'from=notice' : 'id=85'}`);
+          if (kind === '일반 공지') await page.locator('[data-template="general_notice"]').click();
+          await page.locator('[data-write-step="info"]').waitFor();
+          await page.getByRole('button', { name: '다음', exact: true }).click();
+          await page.locator('[data-write-step="make"]').waitFor();
+        }
+        const label = page.locator('[data-ai-intro] ~ .adm-field > label').first();
+        await label.waitFor();
+        if (SHOTS) await page.locator('section[aria-labelledby="write-ai"]').screenshot({ path: path.join(SHOTS, `ai-${{ 개강반: 'class', '일반 공지': 'general', 설명회: 'event', '수업 살펴보기': 'look' }[kind]}-${width}.png`) });
+        const gap = await label.evaluate((el) => Math.round(el.getBoundingClientRect().top - document.querySelector('[data-ai-intro]').getBoundingClientRect().bottom));
+        assert.equal(gap, 16, `설명 글과 이름표 사이 ${gap}px`);
+        await checkScreen(page, `간격 ${kind} ${width}`, width);
+      });
+    }
+    await scenario(`분류1228 ${width}px 센터 이야기 목록: 분류 이름표 · 그림 자리 글이 사이트의 한글 분류 이름(가짜 자료)`, async () => {
+      const page = await newPage(width);
+      const t = auditTables();
+      t.posts = t.posts.filter((p) => p.type === 'story');
+      await mock(page, ref, { admin: MANAGER, tables: t });
+      await page.goto(`${base}/admin/stories/`);
+      await page.locator('[data-post-id]').first().waitFor();
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `stories-${width}.png`), fullPage: true });
+      const badges = await page.locator('[data-post-id] .adm-badge:not([class*="adm-badge--"])').allTextContents();
+      assert.ok(badges.length > 0, '분류 이름표가 없음');
+      for (const b of badges) assert.ok(STORY_CATEGORIES.includes(b), `목록에 "${b}" 이름표`);
+      for (const f of await page.locator('[data-post-id] .adm-post-card__face-text').allTextContents()) assert.doesNotMatch(f, /[A-Za-z]/, `그림 자리에 "${f}"`);
+    });
+  }
 
   // ── 관리자 점검 ai-side-1221(다섯 흐름 나란히 보기) — 개강반(A) · 설명회(D). 360x780(점검 화면 높이) 먼저
   for (const [width, height] of [[360, 780], [1280, 800]]) {
