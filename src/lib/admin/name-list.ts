@@ -154,10 +154,10 @@ const NOT_ROW = new Set(
     '기준 만점자 인문계 이공계').split(' '),
 );
 /**
- * 뒤가 학년뿐일 때("- 유리수 중1")만 묻지 않는 주제 · 교재 낱말(PR 428 채점이 찾은 것). 꼴로는 "- 김가짜 중1"과 가를 수 없어 낱말로만 뺀다.
+ * 뒤가 학년뿐일 때("- 유리수 중1")만 묻지 않는 주제 · 교재 낱말(PR 428 채점이 찾은 것)과 "론"으로 끝나는 말("조합론 고1"). 꼴로는 "- 김가짜 중1"과 가를 수 없어 낱말로만 뺀다.
  * 점수 · 상 · 학교가 붙으면 그대로 묻는다. 이 목록은 늘리지 않는다 — 묶음 밖 낱말은 묻는 쪽을 남긴다(docs/08 "알려진 한계")
  */
-const TOPIC = new Set('유리수 소인수 정수론 조합론 기하학 현미경 전자석 전기장 소금물 원운동 신소재 유전자 진화론 우주선 도형판 현대사 고대사 하이탑'.split(' '));
+const TOPIC = new Set('유리수 소인수 기하학 현미경 전자석 전기장 소금물 원운동 신소재 유전자 우주선 도형판 현대사 고대사 하이탑'.split(' '));
 const GRADE = /^(?:(?:예비)?[초중고]\d(?:학년)?|\d학년)$/u;
 /** "점"으로 끝나는 말(최저점 · 기준점 · 가산점)은 점수 이름이다 */
 const rowWord = (w: string): boolean => /^[가-힣]{2,4}$/u.test(w) && !w.endsWith('점') && !NOT_ROW.has(w) && !BETWEEN.test(w);
@@ -187,7 +187,7 @@ function resultNames(tokens: readonly string[], place: boolean): string[] {
     let k = i + (spaced ? 2 : 1);
     const isFull = rowFull(w);
     if (!isFull && !(!spaced && rowGiven(w))) continue;
-    if (TOPIC.has(w) && k < tokens.length && tokens.slice(k).every((x) => GRADE.test(x))) continue;
+    if ((TOPIC.has(w) || w.endsWith('론')) && k < tokens.length && tokens.slice(k).every((x) => GRADE.test(x))) continue;
     if (isFull) for (let n = 0; n < 2 && BETWEEN.test(tokens[k] ?? ''); n += 1) k += 1;
     const next = tokens[k] ?? '';
     const prev = tokens[i - 1] ?? '';
