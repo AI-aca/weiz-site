@@ -629,6 +629,12 @@ test('사이트 채점 2026-12-27 모양: 요약 없는 카드 빈 자리 · 누
       }, [sel, inner]);
       assert.ok(near.length > 0, `시험 전제: ${pathname} ${sel}`);
       for (const [name, gap] of near) assert.ok(gap >= 2, `${width} ${pathname} "${name}" 글자와 테두리 사이 ${gap}px`);
+      if (inner) {
+        // 주차 칸이 넓어도 날짜 칸 한 줄에 표시 셋은 그대로 들어간다(PR 422 채점: 1280 에서 둘로 줄었다)
+        const firsts = await c.page.evaluate(() => [...document.querySelectorAll('.post-nl-day__marks')].filter((d) => d.children.length >= 3).map((d) => [...d.children].filter((m) => m.offsetTop === d.children[0].offsetTop).length));
+        assert.ok(firsts.length > 0, '시험 전제: 표시가 셋 이상인 날');
+        assert.ok(firsts.every((n) => n >= 3), `${width} 달력 한 줄의 표시 수 ${firsts}`);
+      }
       await c.context.close();
     }
   }

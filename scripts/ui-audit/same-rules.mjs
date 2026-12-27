@@ -253,6 +253,32 @@ export function checkNavNow(nav) {
 }
 
 
+/**
+ * 휴대폰 글 목록(한 줄에 한 장): 요약이 없는 카드는 그 자리를 비워 두지 않아 짧다(사이트 채점 2026-12-27, PostCard).
+ * 그래서 아래쪽 모양이 같은 카드끼리(요약이 없으면 제목 줄 수도 같은 것끼리) 높이가 같고, 제목으로 끝나는 카드는 제목 아래가 카드 안쪽 여백(22px + 테두리)뿐이어야 한다.
+ */
+export function phoneCards(g, where, fails) {
+  const groups = new Map();
+  let checks = 0;
+  g.cardHeights.forEach((h, i) => {
+    const kind = g.cardKinds[i];
+    const n = g.titleLines[i];
+    if (kind === 'title') {
+      checks += 1;
+      if (g.titleGaps[i] > 26) fails.push(`휴대폰 목록 카드 빈 자리: ${where} ${i + 1}번째 카드 제목 아래 ${g.titleGaps[i]}px(요약이 없으면 자리를 비워 두지 않음 — PostCard)`);
+    }
+    if (n > 2) return;
+    const group = kind === 'summary' ? kind : `${kind} ${n}줄`;
+    groups.set(group, [...(groups.get(group) ?? []), h]);
+  });
+  for (const [group, hs] of groups) {
+    if (hs.length < 2) continue;
+    checks += 1;
+    if (Math.max(...hs) - Math.min(...hs) > 2) fails.push(`휴대폰 목록 카드 높이: ${where} 같은 모양(${group}) 카드 높이가 다름 ${[...new Set(hs)].join(' · ')}(PostCard · card-event.css)`);
+  }
+  return checks;
+}
+
 export function checkSame(v) {
   const fails = [];
   let checks = 0;
@@ -306,13 +332,16 @@ export function checkSame(v) {
           const perLine = g.name === 'ul.events__list';
           for (const hs of perLine ? (g.lineHeights ?? []) : [(g.lineHeights ?? []).flat()]) {
             if (hs.length < 2) continue;
+            if (width < 768 && g.name === 'ul.plist__list') continue; // 휴대폰 글 목록은 아래 phoneCards 가 본다
             checks += 1;
-            // 휴대폰 글 목록은 한 줄에 한 장 — 요약이 없는 카드는 그 자리를 비워 두지 않아 짧다(사이트 채점 2026-12-27, PostCard)
-            if (width < 768 && g.name === 'ul.plist__list') continue;
             if (Math.max(...hs) - Math.min(...hs) > 2) fails.push(`카드 줄 높이: ${at2} 같은 ${perLine ? '줄' : '목록'} 안 카드 높이가 다름 ${JSON.stringify(g.lineHeights)}(${perLine ? '같은 줄은 격자가 늘임 — hub/events-card.css' : '요약 · 제목 자리를 늘 잡음 — PostCard'})`);
           }
         }
-        for (const g of width < 768 ? [] : (s.cards ?? []).filter((x) => x.name === 'ul.plist__list' && x.cardHeights)) {
+        for (const g of (s.cards ?? []).filter((x) => x.name === 'ul.plist__list' && x.cardHeights)) {
+          if (width < 768) {
+            checks += phoneCards(g, `${key}@${width}`, fails);
+            continue;
+          }
           const hs = g.cardHeights.filter((_, i) => (g.titleLines?.[i] ?? 0) <= 2);
           if (hs.length >= 2) {
             checks += 1;

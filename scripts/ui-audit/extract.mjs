@@ -185,6 +185,12 @@ export function sectionsInPage() {
         widths: cards.map((c) => Math.round(c.getBoundingClientRect().width)),
         lineCounts: lines.map((l) => l.length),
         cardHeights: cards.map((c) => itemOf(c).offsetHeight),
+        // 글 카드의 아래쪽 모양: 요약 있음 · 신청 상태 칸만 있음 · 제목으로 끝남. titleGap = 제목 상자 아래 끝에서 카드 아래 끝까지
+        cardKinds: cards.map((c) => (inCard(c, '.pcard__summary') ? 'summary' : itemOf(c).querySelector('.pcard__ev:not([hidden])') ? 'event' : 'title')),
+        titleGaps: cards.map((c) => {
+          const t = inCard(c, '.pcard__title');
+          return t ? Math.round(itemOf(c).getBoundingClientRect().bottom - t.getBoundingClientRect().bottom) : null;
+        }),
         lineHeights: lines.map((l) => l.map((e) => e.offsetHeight)),
         cardRatio: Math.round((cards[0].getBoundingClientRect().width / innerW) * 100) / 100,
         lastLineOffset: Math.round((lastL + lastR) / 2 - (innerL + innerW / 2)),
