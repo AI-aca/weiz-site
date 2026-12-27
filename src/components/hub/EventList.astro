@@ -21,8 +21,8 @@ import SkeletonBlock from '../common/SkeletonBlock.astro';
 import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { hubScopeLabel } from '../../lib/scope-label';
-import { ENROLLED_BADGE, EVENTS_LIST_TITLE, EVENT_KIND_LABEL, enrolledNoticeText, eventState, eventTargetText, formatTargetGrades } from '../../lib/post-event';
-import { cardEventText } from '../posts/card-event';
+import { ENROLLED_BADGE, EVENTS_LIST_TITLE, EVENT_KIND_LABEL, enrolledNoticeText, eventState, eventTargetText, formatTargetGrades, splitYearDate } from '../../lib/post-event';
+import { cardEventLong, cardEventText } from '../posts/card-event';
 import '../posts/card-row.css';
 import { EVENT_THUMB_SIZES, cardPlace, eventHref, eventOwnerLabel, eventReserveHref, eventThumbFiles, eventThumbs, formatEventDate, type EventRow } from './hub-data';
 
@@ -197,8 +197,8 @@ const filterCenters = variant === 'page' ? centers : [];
                   </span>
                 </a>
                 <p class="events__foot">
-                  <span class="events__state" data-card="state" data-state={state}>
-                    {cardEventText(e, state)}
+                  <span class="events__state" data-card="state" data-state={state} data-long={cardEventLong(cardEventText(e, state)) ? '' : undefined} data-time={cardEventText(e, state).includes(':') ? '' : undefined}>
+                    {splitYearDate(cardEventText(e, state)).map((v, i) => (i % 2 ? <span class="nb">{v}</span> : v))}
                   </span>
                   <a class="events__reserve" data-card="reserve" href={eventReserveHref(e)} hidden={state !== 'open'} aria-label={`${e.title} 참석 예약`}>
                     참석 예약
@@ -287,10 +287,7 @@ const filterCenters = variant === 'page' ? centers : [];
   const judge = (li: HTMLElement, e: EventRow) => {
     const state = late.eventState(e, Date.now());
     const text = li.querySelector<HTMLElement>('[data-card="state"]');
-    if (text) {
-      text.textContent = late.cardEventText(e, state);
-      text.dataset.state = state;
-    }
+    if (text) late.fillState(text, late.cardEventText(e, state), state);
     const btn = li.querySelector<HTMLAnchorElement>('[data-card="reserve"]');
     if (btn) {
       btn.hidden = state !== 'open';

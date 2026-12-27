@@ -363,7 +363,7 @@ test('틀 그리기: 학급개설안내 → 본문 + 개설 반 표(첫 칸 반 
   assert.ok(html.body.includes('<td role="cell" data-label="과목 · 대상" data-short="">수학 · 초5</td>'));
   assert.ok(html.body.includes('<td role="cell" data-label="요일">월 · 수</td>'));
   assert.ok(html.body.includes('<td role="cell" data-label="시간" data-short="">16:00–17:30</td>'));
-  assert.ok(html.body.includes('<td role="cell" data-label="개강일" data-short="">6월 7일(월)</td>'));
+  assert.ok(html.body.includes('<td role="cell" data-label="개강일" data-short=""><span class="post-day">6월 7일(월)</span></td>'));
   assert.ok(html.body.includes('<th scope="row" role="rowheader" data-label="반"><strong>[가짜] 반 B</strong></th>'), '설명이 없으면 줄바꿈 없음');
   assert.ok(html.body.includes('<td role="cell" data-label="시간" data-short="">16:00</td><td role="cell" data-label="개강일"></td>'), '빈 선택 칸은 빈 칸(카드에서는 줄을 만들지 않음)');
   assert.ok(html.body.endsWith('<a class="post-cta-box__btn" href="/reserve/?center=songdo&amp;type=test">진단 테스트 예약</a></div>'));
@@ -953,8 +953,8 @@ test('개강일 연도: 글의 공개 연도와 다르거나 공개 전(미리�
   assert.equal(kstYear(null), null);
   const html = (published_at: string | null) =>
     postToHtml({ template: 'class_open', template_data: { classes: [{ ...CLASS, start_date: '2020-01-01' }] }, body: '', images: [], published_at }, { reserveHref: '/r/' }).body;
-  assert.ok(html('2027-05-01T01:00:00.000Z').includes('<td role="cell" data-label="개강일">2020년 1월 1일(수)</td>'));
-  assert.ok(html('2020-01-01T01:00:00.000Z').includes('<td role="cell" data-label="개강일" data-short="">1월 1일(수)</td>'));
+  assert.ok(html('2027-05-01T01:00:00.000Z').includes('<td role="cell" data-label="개강일"><span class="post-day">2020년 1월 1일(수)</span></td>'));
+  assert.ok(html('2020-01-01T01:00:00.000Z').includes('<td role="cell" data-label="개강일" data-short=""><span class="post-day">1월 1일(수)</span></td>'));
 });
 
 test('준비 중 틀 판정(templateReady · templateBlockText): 실적 소식만 준비 중(설명회·간담회는 5단계에서 열림), 틀 없는 글 · 소식지는 쓸 수 있음, 모르는 값은 막음', async () => {
@@ -1103,6 +1103,12 @@ test('일정 표시: 사이트 날짜 표기 하나(NOTATION · formatKoDate) �
   assert.equal(eventStateText(e, 'open'), `신청\u00a0받는\u00a0중\u00a0· ${thisYear === 2027 ? '' : '2027년 '}5월\u00a013일\u2060(목) 마감`, '시각 없는 마감은 날짜 덩어리 뒤에서 끊길 수 있음(좁은 칸에서 "마/감" 접힘 방지, #147)');
   assert.equal(eventStateText({ ...e, apply_until: '2027-05-15T01:30:00Z' }, 'open'), `신청\u00a0받는\u00a0중\u00a0· ${thisYear === 2027 ? '' : '2027년 '}5월\u00a015일\u2060(토) 10:30\u00a0마감`);
   assert.equal(eventStateText({ apply_until: null }, 'open'), '신청 받는 중');
+  // 해가 붙은 마감 날짜만 떼어 묶는다(글자 그대로) — 해가 없으면 하나
+  const { splitYearDate } = await import('../post-event.ts');
+  const y99 = eventStateText({ apply_until: '2099-12-30T01:30:00.000Z' }, 'open');
+  assert.deepEqual(splitYearDate(y99).map(plainWhen), ['신청 받는 중 · ', '2099년 12월 30일(수)', ' 10:30 마감']);
+  assert.equal(splitYearDate(y99).join(''), y99);
+  assert.deepEqual(splitYearDate('신청 마감'), ['신청 마감']);
   assert.equal(eventStateText(e, 'closed'), '신청 마감');
   assert.equal(eventStateText(e, 'past'), '끝난 행사입니다');
   assert.equal(eventNoteText({ kind: 'briefing' }, 'past'), '이 설명회는 끝났습니다. 다음 설명회·간담회·행사 일정은 일정 목록에서 보실 수 있습니다.');
@@ -1475,7 +1481,7 @@ test('8단계 그리기: 일반 공지 — 요점 상자 + 본문 + 확인해 �
   assert.equal(
     postToHtml({ template: 'general_notice', template_data: NOTICE, body: '', published_at: at }, opts).body,
     '<section class="post-facts" aria-label="알림 한눈에"><p class="post-facts__head"><span class="post-facts__badge">휴원</span><span class="post-facts__title">알림 한눈에</span></p>' +
-      '<dl class="post-facts__list"><div><dt>날짜</dt><dd>6월 7일(월) ~ 6월 9일(수)</dd></div><div><dt>시간</dt><dd>09:00–18:00</dd></div>' +
+      '<dl class="post-facts__list"><div><dt>날짜</dt><dd><span class="post-day">6월 7일(월) ~</span> <span class="post-day">6월 9일(수)</span></dd></div><div><dt>시간</dt><dd>09:00–18:00</dd></div>' +
       '<div><dt>대상</dt><dd>[가짜] 전체 반</dd></div><div><dt>장소</dt><dd>[가짜] 송도센터 &lt;본관&gt; &amp; 별관</dd></div></dl></section>\n' +
       '<h2>확인해 주세요</h2>\n<ul><li>[가짜] 할 일 하나</li><li>[가짜] &quot;할 일&quot; 둘</li></ul>',
   );
@@ -1484,7 +1490,7 @@ test('8단계 그리기: 일반 공지 — 요점 상자 + 본문 + 확인해 �
   assert.equal(
     one,
     '<section class="post-facts" aria-label="알림 한눈에"><p class="post-facts__head"><span class="post-facts__title">알림 한눈에</span></p>' +
-      '<dl class="post-facts__list"><div><dt>날짜</dt><dd>2027년 6월 7일(월)</dd></div><div><dt>시간</dt><dd>09:00</dd></div></dl></section>',
+      '<dl class="post-facts__list"><div><dt>날짜</dt><dd><span class="post-day">2027년 6월 7일(월)</span></dd></div><div><dt>시간</dt><dd>09:00</dd></div></dl></section>',
     '알림 종류가 비면 배지 없음',
   );
   const bare = postToHtml({ template: 'general_notice', template_data: { kind: '그 밖' }, body: '' }, opts).body;

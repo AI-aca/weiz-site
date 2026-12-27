@@ -526,6 +526,92 @@ const linesOf = (page, sel) =>
     return out;
   }, sel);
 
+test('사이트 2차 채점 2026-12-27 줄바꿈: 날짜가 가운데서 꺾이지 않고 기간은 "~" 뒤에서만 — 알림 한눈에', async () => {
+  const facts = await open('/songdo/notices/261/', 360);
+  await facts.page.evaluate(() => document.fonts.ready);
+  assert.deepEqual((await linesOf(facts.page, '.post-facts__list dd'))[0], ['2027년 6월 7일(월) ~', '2027년 6월 9일(수)']);
+  await facts.context.close();
+});
+
+test('사이트 2차 채점 2026-12-27 줄바꿈: 본문 날짜도 글 폭이 얼마든 가운데서 꺾이지 않는다(글자는 그대로)', async () => {
+  const facts = await open('/songdo/notices/261/', 360);
+  await facts.page.evaluate(() => document.fonts.ready);
+  // 글 폭을 조금씩 바꿔 가며 어디서 꺾여도 날짜 안은 아니다
+  const { bodyToHtml } = await import('../../../lib/post-body.ts');
+  const text = '[가짜] 특강은 2027년 1월 4일(월) ~ 2027년 2월 26일(금)입니다. 붙여 쓰면 1월 4일(월)~2월 26일(금)이고 **1월 9일(토)**에 모입니다.';
+  const bad = [];
+  let breaks = 0;
+  for (let w = 190; w <= 320; w += 5) {
+    await facts.page.evaluate(([html, width]) => {
+      const box = document.querySelector('.post-body');
+      box.innerHTML = html;
+      box.style.width = `${width}px`;
+    }, [bodyToHtml(text).body, w]);
+    const [lines] = await linesOf(facts.page, '.post-body > p');
+    breaks += lines.length - 1;
+    for (const l of lines) if (/^(\d{1,2}일|\([월화수목금토일]\)|~|\d{1,2}월(?! \d))/.test(l) || /(년|월)$/.test(l)) bad.push(`${w}: ${lines.join(' / ')}`);
+    assert.equal(lines.join(' ').replace(/\s/g, ''), text.replace(/\*\*|\s/g, ''), '글자 그대로');
+  }
+  assert.ok(breaks > 50, '시험 전제: 여러 자리에서 꺾여 봤다');
+  assert.deepEqual(bad, []);
+  assert.ok((await facts.page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, '넘침');
+  await facts.context.close();
+});
+
+test('사이트 2차 채점 2026-12-27 줄바꿈: "신청 받는 중 · 2027년 / 1월 25일(월) 마감" 으로 꺾이지 않는다(휴대폰 카드 셋)', async () => {
+  for (const [pathname, sel] of [['/songdo/', '#notice .pcard__ev-state'], ['/songdo/notices/', '.pcard__ev-state'], ['/events/', '.events__state']]) {
+    const { page, context } = await open(pathname, 360);
+    await page.evaluate(() => document.fonts.ready);
+    const got = (await linesOf(page, sel)).filter((l) => /\d년/.test(l.join('')));
+    assert.ok(got.length > 0, `시험 전제: ${pathname} 해가 다른 마감`);
+    for (const l of got) assert.ok(l.length > 1 && !l.some((x) => /년$/.test(x)), `${pathname}: ${l.join(' / ')}`);
+    await context.close();
+  }
+});
+
+test('사이트 2차 채점 2026-12-27: 실적 명단에서 표시 둘인 학생의 학교 이름은 들어가면 한 줄(휴대폰)', async () => {
+  const res = await open('/songdo/results/', 360);
+  const row = (name) =>
+    res.page.evaluate((v) => {
+      const li = document.querySelector('.res-row--wrap');
+      const f = li.querySelector('.res-row__f');
+      f.textContent = v;
+      const a = li.querySelector('.res-row__n').getBoundingClientRect();
+      const b = f.getBoundingClientRect();
+      return { sameLine: b.top < a.bottom - 4, indent: Math.round(b.left - a.left), cut: f.scrollWidth > f.clientWidth };
+    }, name);
+  const short = await row('가람중2');
+  assert.ok(short.sameLine && !short.cut, '들어가는 학교 이름은 이름과 한 줄');
+  assert.deepEqual(await row('인천가람영재중2'), { sameLine: false, indent: 0, cut: false }, '긴 학교 이름은 다음 줄 왼쪽 끝부터, 잘림 없음');
+  await res.context.close();
+});
+
+test('사이트 2차 채점 2026-12-27: 김포한강센터 소개 세 줄의 길이가 고르다(휴대폰)', async () => {
+  const hero = await open('/gimpo/', 360);
+  await hero.page.evaluate(() => document.fonts.ready);
+  const [desc] = await linesOf(hero.page, '.hero__desc');
+  const len = desc.map((l) => l.length);
+  assert.ok(desc.length === 3 && Math.min(...len) / Math.max(...len) > 0.7, `김포 소개 줄 길이가 고르지 않음: ${desc.join(' / ')}`);
+  await hero.context.close();
+});
+
+test('사이트 2차 채점 2026-12-27: 센터 바닥 다음 줄로 내려간 [관리자] 글자가 윗줄 왼쪽 끝에 맞는다(휴대폰, 링크 자리는 그대로)', async () => {
+  const { page, context } = await open('/songdo/', 360);
+  const foot = await page.evaluate(() => {
+    const left = (a) => {
+      const r = document.createRange();
+      r.selectNodeContents(a);
+      return Math.round([...r.getClientRects()].find((x) => x.width > 5).left);
+    };
+    const links = [...document.querySelectorAll('.site-footer__links a')];
+    const admin = links.at(-1);
+    return { first: left(links[0]), admin: left(admin), box: Math.round(admin.getBoundingClientRect().left), w: admin.getBoundingClientRect().width };
+  });
+  assert.equal(foot.admin, foot.first, '[관리자] 글자가 윗줄 왼쪽 끝과 맞지 않음');
+  assert.ok(foot.box === foot.first && foot.w >= 44, '링크 자리 · 누르는 폭 그대로');
+  await context.close();
+});
+
 test('사이트 채점 2026-12-27 줄바꿈: 과정 이름 · "와이즈만 ○○센터입니다" · 예약 제목 · 처리방침 "·" · 개강반 표 머리 · 쉼표 있는 글 제목이 어색하게 꺾이지 않는다', async () => {
   const at = async (pathname, width, sel) => {
     const { page, context } = await open(pathname, width);

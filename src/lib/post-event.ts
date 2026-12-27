@@ -315,6 +315,9 @@ export function eventStateText(e: Pick<PostEvent, 'apply_until'> & { event_at?: 
   return until ? `신청${NBSP}받는${NBSP}중${NBSP}· ${until.replace(/(\d:\d\d) 마감$/, `$1${NBSP}마감`)}` : '신청 받는 중';
 }
 
+/** 상태 글을 [앞, 해가 붙은 날짜, 뒤]로 나눈다(홀수 번째가 날짜 — 없으면 글 그대로 하나). 그리는 쪽이 날짜를 .nb 로 묶는다 */
+export const splitYearDate = (text: string): string[] => text.split(/(\d+년 \S+\s\S+)/);
+
 /**
  * 마감 · 끝난 뒤 안내 한 줄(설명회 · 간담회 · 행사 모두 받침 없는 말이라 "는").
  * short: 바로 아래 일정 목록 링크가 있는 칸(일정 상세)은 첫 문장만 — 같은 말을 두 번 하지 않는다(PR #279 채점 권고 3).

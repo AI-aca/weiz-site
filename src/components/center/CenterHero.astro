@@ -82,7 +82,7 @@ const count = others + notices.length;
         <h1 id="about-title" class="hero__title" data-motion="hero-title">{BRAND}<br />{center.name}</h1>
         <div class="hero__teach" data-motion="hero-desc">
           <p class="hero__subjects">초등 · 중등 <strong>{subjects}</strong></p>
-          <p class="hero__desc">{intro ? introLine(intro) : '[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]'}</p>
+          <p class="hero__desc" data-even={center.id === 'gimpo' ? '' : undefined}>{intro ? introLine(intro) : '[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]'}</p>
         </div>
         <div class="hero__actions" data-motion="hero-actions">
           <a class="hero__btn" href="#reserve">진단 테스트 예약</a>
@@ -219,6 +219,17 @@ const count = others + notices.length;
     line-height: 1.7;
     color: var(--c-on-dark-muted);
     overflow-wrap: break-word; /* 묶은 말(introLine)이 칸보다 길 때(200% 확대)만 */
+  }
+
+  /* 김포한강센터 소개는 휴대폰에서 가운데 줄만 짧았다 — 세 줄 길이를 고르게(다른 센터는 그대로) */
+  .hero__desc[data-even] {
+    text-wrap: balance;
+  }
+
+  @media (min-width: 768px) {
+    .hero__desc[data-even] {
+      text-wrap: wrap;
+    }
   }
 
   .hero__actions {

@@ -25,6 +25,7 @@
  */
 import { safeUrl, type PostImage } from './posts.ts';
 import { rosterOf, splitTableRow, tableSpans } from './body-table.ts';
+import { dateNodes, dateParts } from './date-parts.ts';
 import { bundleCells, type BundleCell } from './bundle-cells.ts';
 import { checkedThumb } from './image-thumb.ts';
 
@@ -370,6 +371,9 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** 본문의 날짜 덩어리(date-parts.ts, 모양은 PostArticle.astro .post-day) */
+const DAY_CLASS = 'post-day';
+
 const LINK_ATTRS = 'rel="noopener noreferrer nofollow" target="_blank"';
 
 function inlineHtml(nodes: readonly Inline[]): string {
@@ -377,7 +381,9 @@ function inlineHtml(nodes: readonly Inline[]): string {
     .map((n) => {
       switch (n.t) {
         case 'text':
-          return escapeHtml(n.v);
+          return dateParts(n.v)
+            .map((p) => (p.date ? `<span class="${DAY_CLASS}">${escapeHtml(p.v)}</span>${p.gap ? '<wbr>' : ''}` : escapeHtml(p.v)))
+            .join('');
         case 'br':
           return '<br>';
         case 'strong':
@@ -569,7 +575,7 @@ export function bodyToHtml(src: string | null | undefined, images: readonly Post
 
 function inlineDom(doc: Document, parent: HTMLElement, nodes: readonly Inline[]): void {
   for (const n of nodes) {
-    if (n.t === 'text') parent.append(doc.createTextNode(n.v));
+    if (n.t === 'text') parent.append(...dateNodes(doc, n.v, DAY_CLASS));
     else if (n.t === 'br') parent.append(doc.createElement('br'));
     else if (n.t === 'strong') {
       const el = doc.createElement('strong');

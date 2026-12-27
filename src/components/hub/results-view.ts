@@ -53,7 +53,7 @@ function marks(e: ResultEntry): string {
     .join('');
 }
 
-/** 표시 두 개(우 · 조)가 붙은 줄: 휴대폰 두 단에서 출신 학교가 말줄임되므로 출신 학교를 다음 줄로 내린다 */
+/** 표시 두 개(우 · 조)가 붙은 줄: 휴대폰 두 단에서 긴 출신 학교는 말줄임하지 않고 다음 줄로 내린다(들어가면 한 줄, ResultsPage.astro .res-row--wrap) */
 const twoMarks = (e: ResultEntry): boolean => e.is_priority && e.is_early;
 
 function row(e: ResultEntry): string {
