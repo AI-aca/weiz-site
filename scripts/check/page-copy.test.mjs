@@ -73,8 +73,8 @@ test('빌드 결과 8쪽: meta description · og:description 이 확정 문구 �
 test('빌드 결과 센터 4곳: 첫 화면 소개 한두 줄이 확정 문구 그대로, 자리표시 없음', { skip: NO_DIST }, () => {
   for (const [route, text] of INTROS) {
     const html = distHtml(route);
-    // 줄바꿈용 태그(lib/no-break.ts .nb)를 빼면 글자 하나까지 확정 문구 그대로
-    assert.deepEqual(all(html, /<p class="hero__desc"[^>]*>(.*?)<\/p>/g).map((h) => h.replace(/<\/?span[^>]*>/g, '')), [text], `${route} .hero__desc`);
+    // 꺾이지 않는 글자(lib/no-break.ts introLine)를 보통 글자로 되돌리면 글자 하나까지 확정 문구 그대로
+    assert.deepEqual(all(html, /<p class="hero__desc"[^>]*>(.*?)<\/p>/g).map((h) => h.replace(/\u2060/g, '').replace(/&nbsp;|\u00a0/g, ' ')), [text], `${route} .hero__desc`);
     assert.ok(!html.includes('[센터 소개 한두 줄'), `${route} 에 센터 소개 자리표시가 남았다`);
     assert.ok(!html.includes('설명 문구 확정 필요'), `${route} 에 설명 글 자리표시가 남았다`);
   }

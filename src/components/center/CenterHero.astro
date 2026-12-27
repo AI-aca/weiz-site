@@ -31,7 +31,7 @@ import { builtIds, builtList, builtPhotoOrder, builtPostEvent } from '../../lib/
 import { postDefaultImage } from '../../lib/images';
 import { centerEnglishName } from './lib/names';
 import { centerIntro } from './lib/intro';
-import { keepTogether } from '../../lib/no-break';
+import { introLine } from '../../lib/no-break';
 import { SUBJECT_LABEL } from './lib/format';
 import { heroSizes } from './lib/hero';
 import { resultsHref } from './lib/results-view';
@@ -82,7 +82,7 @@ const count = others + notices.length;
         <h1 id="about-title" class="hero__title" data-motion="hero-title">{BRAND}<br />{center.name}</h1>
         <div class="hero__teach" data-motion="hero-desc">
           <p class="hero__subjects">초등 · 중등 <strong>{subjects}</strong></p>
-          <p class="hero__desc" set:html={keepTogether(intro ?? '[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]', '초등·중등', '수학·과학', /와이즈만 [가-힣]+센터입니다\.$/)} />
+          <p class="hero__desc">{intro ? introLine(intro) : '[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]'}</p>
         </div>
         <div class="hero__actions" data-motion="hero-actions">
           <a class="hero__btn" href="#reserve">진단 테스트 예약</a>
@@ -218,6 +218,7 @@ const count = others + notices.length;
     font-size: var(--fs-body-lg);
     line-height: 1.7;
     color: var(--c-on-dark-muted);
+    overflow-wrap: break-word; /* 묶은 말(introLine)이 칸보다 길 때(200% 확대)만 */
   }
 
   .hero__actions {

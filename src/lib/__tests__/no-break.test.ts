@@ -1,14 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dotList, keepDots, keepTogether, titleParts } from '../no-break.ts';
+import { dotList, introLine, keepDots, keepTogether, titleParts } from '../no-break.ts';
 
 const text = (html: string): string => html.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 test('줄바꿈 규칙: 감싸기만 하고 글자 · 빈칸은 그대로다(<, & 도)', () => {
   for (const s of ['CNI 중등 수학 · 올림피아드 UP', '하나', '가 & 나 · <다>']) assert.equal(text(dotList(s)), s);
   assert.equal(dotList('올림피아드 수학 · 올림피아드 UP'), '<span class="nb">올림피아드 수학 ·</span> <span class="nb">올림피아드 UP</span>');
-  assert.equal(keepTogether('수업을 운영하는 와이즈만 송도센터입니다.', /와이즈만 [가-힣]+센터입니다\.$/), '수업을 운영하는 <span class="nb">와이즈만 송도센터입니다.</span>');
+  assert.equal(keepTogether('열람(계약 · 이행)', '(계약 · 이행)'), '열람<span class="nb">(계약 · 이행)</span>');
   assert.equal(keepTogether('없는 말', '다른 말'), '없는 말');
+});
+
+test('줄바꿈 규칙: 센터 소개 — 요소를 나누지 않고 "·" 앞뒤와 마지막 "와이즈만 ○○센터입니다." 의 빈칸만 꺾이지 않는 글자로', () => {
+  assert.equal(introLine('초등·중등 수업을 하는 와이즈만 송도센터입니다.'), '초등\u2060·\u2060중등 수업을 하는 와이즈만\u00a0송도센터입니다.');
+  assert.equal(introLine('와이즈만 송도센터에서 만나요'), '와이즈만 송도센터에서 만나요');
 });
 
 test('줄바꿈 규칙: 처리방침 — "·" 는 앞말에 붙고, 태그 속성과 긴 말은 건드리지 않는다', () => {

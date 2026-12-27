@@ -13,11 +13,17 @@ export const dotList = (text: string): string =>
     .join(' ');
 
 /** 이 말들(text 안에 있는 것만)이 줄 가운데서 갈라지지 않게 */
-export function keepTogether(text: string, ...words: readonly (string | RegExp)[]): string {
+export function keepTogether(text: string, ...words: readonly string[]): string {
   let out = esc(text);
-  for (const w of words) out = typeof w === 'string' ? out.replaceAll(esc(w), (m) => `<span class="nb">${m}</span>`) : out.replace(w, (m) => `<span class="nb">${m}</span>`);
+  for (const w of words) out = out.replaceAll(esc(w), (m) => `<span class="nb">${m}</span>`);
   return out;
 }
+
+/**
+ * 센터 첫 화면 소개: "초등·중등" 은 "·" 에서, "와이즈만 ○○센터입니다." 는 빈칸에서 꺾이지 않게.
+ * 여기만 .nb 로 감싸지 않고 꺾이지 않는 글자(U+2060 · U+00A0)를 쓴다 — 첫 화면 글을 여러 요소로 나누면 글꼴이 늦게 바뀔 때 조각마다 자리를 옮긴 것으로 세어 밀림(CLS)이 생긴다.
+ */
+export const introLine = (text: string): string => text.replace(/·/g, '\u2060·\u2060').replace(/와이즈만 (?=[가-힣]+센터입니다\.$)/, '와이즈만\u00a0');
 
 /**
  * 띄어 쓴 말("열람 · 정정 · 삭제")은 "·" 를 앞말에 붙이고(줄 첫머리에 "·" 가 오지 않게), 붙여 쓴 짧은 말("수집·이용합니다")은 통째로 둔다.
