@@ -46,6 +46,20 @@
         { "run": "posts-e2e", "test": "본문·제목에 넣은 HTML" }
       ]
     },
+    "center-songdo-story-visuals": {
+      "source": ["src/pages/[center]/stories/[no].astro"],
+      "flows": [
+        { "run": "posts-e2e", "test": "정리 그림(W-I): 핵심 요점" }
+      ]
+    },
+    "center-songdo-story-bundles": {
+      "source": ["src/pages/[center]/stories/[no].astro"],
+      "flows": [
+        { "run": "posts-e2e", "test": "사진 묶음: 가짜 글 251 · 252" },
+        { "run": "posts-e2e", "test": "사진 묶음 글 화면 CLS:" },
+        { "run": "posts-e2e", "test": "못 불러온 사진 감추기:" }
+      ]
+    },
     "center-songdo-notices": {
       "source": ["src/pages/[center]/notices/index.astro"],
       "flows": [{ "run": "posts-e2e", "test": "센터 공지 목록:" }]
@@ -63,6 +77,18 @@
         { "run": "center-fake", "test": "글 목록 0건:" }
       ]
     },
+    "center-songdo-tuition": {
+      "source": ["src/pages/[center]/tuition/index.astro"],
+      "flows": [
+        { "run": "center-fake", "test": "교습비 화면 송도:" }
+      ]
+    },
+    "center-gimpo-tuition": {
+      "source": ["src/pages/[center]/tuition/index.astro"],
+      "flows": [
+        { "run": "center-fake", "test": "교습비 화면 김포한강:" }
+      ]
+    },
     "admission": {
       "source": ["src/pages/admission/index.astro"],
       "flows": [{ "run": "posts-e2e", "test": "입시정보 목록·글" }]
@@ -71,6 +97,21 @@
       "source": ["src/pages/admission/view/index.astro"],
       "flows": [
         { "run": "posts-e2e", "test": "입시정보 대체 주소:" }
+      ]
+    },
+    "admission-info-max": {
+      "source": ["src/pages/admission/[no].astro"],
+      "flows": [
+        { "run": "posts-e2e", "test": "입시정보 틀: 360 · 1280 화면" },
+        { "run": "posts-e2e", "test": "입시정보 틀: 세 그리기 길" },
+        { "run": "posts-e2e", "test": "입시정보 틀: 바로 보기 창" }
+      ]
+    },
+    "admission-info-long": {
+      "source": ["src/pages/admission/[no].astro"],
+      "flows": [
+        { "run": "posts-e2e", "test": "입시정보 틀: 360 · 1280 화면" },
+        { "run": "posts-e2e", "test": "입시정보 틀: 세 그리기 길" }
       ]
     },
     "notices": {
@@ -296,6 +337,16 @@
         { "run": "editor-e2e", "test": "360px 미리보기 폭:" },
         { "run": "editor-e2e", "test": "소식지 360px 운영실:" },
         { "run": "editor-e2e", "test": "소식지 1440px 운영실:" }
+      ]
+    },
+    "admin-make-from": {
+      "source": ["src/pages/admin/make-from.astro"],
+      "flows": [
+        { "run": "make-from-e2e", "test": "360px 메모 →" },
+        { "run": "make-from-e2e", "test": "360px .docx →" },
+        { "run": "make-from-e2e", "test": "360px PDF →" },
+        { "run": "make-from-e2e", "test": "360px 설명회 자료:" },
+        { "run": "make-from-e2e", "test": "360px 자료 읽기 꺼짐" }
       ]
     },
     "admin-center": {

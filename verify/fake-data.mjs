@@ -1069,23 +1069,34 @@ export const FAKE_HIDDEN_CENTERS = (process.env.FAKE_HIDDEN_CENTERS ?? '')
  */
 export const FAKE_COORDS = { songdo: { lat: 37.0, lng: 127.0 }, cheongna: { lat: 37.2, lng: 127.0 }, baegot: { lat: 37.1, lng: 127.0 } };
 
-/** FAKE_CENTER_FACTS=1 이면 센터마다 지어낸 주소 · 전화(번호 둘) · 운영시간을 넣는다 — 구조화 자료가 DB 값과 같은지 볼 때만(launch-build.mjs) */
+/**
+ * FAKE_CENTER_FACTS: 1 이면 센터마다 지어낸 주소 · 전화(번호 둘) · 운영시간을 넣는다 — 구조화 자료가 DB 값과 같은지 볼 때만(launch-build.mjs).
+ * all 이면 지도 · 사업자 정보 · 개인정보 담당까지 — 품질 채점용 빌드(scripts/build-fake.mjs --facts)에서만. 그 밖의 시험은 빈 칸(자리표시)을 본다.
+ */
 const facts = (n) =>
-  process.env.FAKE_CENTER_FACTS === '1' ? { address: `[가짜] 가람시 나루로 ${n} ${n}층`, phone: `000-000-100${n} / 100${n + 1}`, hours: 'Mo-Fr 14:00-22:00' } : { address: null, phone: null, hours: null };
+  ['1', 'all'].includes(process.env.FAKE_CENTER_FACTS) ? { address: `[가짜] 가람시 나루로 ${n} ${n}층`, phone: `000-000-100${n} / 100${n + 1}`, hours: 'Mo-Fr 14:00-22:00' } : { address: null, phone: null, hours: null };
+
+const business = (n) =>
+  process.env.FAKE_CENTER_FACTS === 'all'
+    ? {
+        hours: '[가짜] 월–금 14:00–22:00',
+        map_url: `https://map.example/fake-${n}`,
+        corp_name: `[가짜] 가람학원 ${n}`,
+        ceo_name: `[가짜] 대표 ${n}`,
+        biz_no: `000-00-0000${n}`,
+        academy_reg_no: `[가짜] 제${n}호 · 가람교육지원청`,
+        privacy_officer: `[가짜] 담당 ${n}`,
+        privacy_contact: `000-000-100${n}`,
+      }
+    : { map_url: null, corp_name: null, ceo_name: null, biz_no: null, academy_reg_no: null, privacy_officer: null, privacy_contact: null };
 
 export const FAKE_CENTERS = fallback.map((c, i) => ({
   ...c,
   ...facts(i + 1),
+  ...business(i + 1),
   kakao_url: null,
-  map_url: null,
   lat: FAKE_COORDS[c.id]?.lat ?? null,
   lng: FAKE_COORDS[c.id]?.lng ?? null,
-  corp_name: null,
-  ceo_name: null,
-  biz_no: null,
-  academy_reg_no: null,
-  privacy_officer: null,
-  privacy_contact: null,
   subjects: ['math', 'science'],
   is_visible: !FAKE_HIDDEN_CENTERS.includes(c.id),
 }));

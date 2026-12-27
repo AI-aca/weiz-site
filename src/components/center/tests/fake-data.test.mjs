@@ -9,7 +9,7 @@
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -854,6 +854,44 @@ test('센터 첫 화면(360): 뜨는 동안 [진단 테스트 예약] · [오시
   const r = await checkButtonsSolid(browser, `${BASE}/songdo/`);
   assert.equal(r.faded, 0, `흐린 프레임 ${r.faded} / ${r.frames}`);
 });
+
+/** 바닥글 [교습비 등 안내] → 표(저장소 자료 그대로) → [센터로 돌아가기]. 줄 · 금액의 옳고 그름은 scripts/check/tuition.test.mjs 가 본다 */
+async function tuitionWalk(id, name) {
+  const want = JSON.parse(await readFile(path.join(ROOT, 'src/data/tuition.json'), 'utf8'))[id];
+  for (const width of [360, 1280]) {
+    const at = `${id} ${width}`;
+    const { page, errors, context } = await open(`/${id}/`, width);
+    await page.locator('footer').getByRole('link', { name: '교습비 등 안내' }).click();
+    await page.waitForURL(`${BASE}/${id}/tuition/`);
+    assert.equal((await page.locator('h1').innerText()).trim(), '교습비 등 안내', at);
+    assert.ok((await page.locator('table caption').textContent()).includes(name), at);
+    const rows = await page.locator('#tuition tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent.trim())));
+    assert.deepEqual(rows, want.rows.map(([course, fee, unit]) => [course, `${fee}원`, unit]), `${at}: 표`);
+    const m = await page.evaluate(() => {
+      const lines = (el) => {
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
+      };
+      const de = document.documentElement;
+      return {
+        over: de.scrollWidth - de.clientWidth,
+        out: [...document.querySelectorAll('#tuition th, #tuition td')].filter((c) => c.scrollWidth > c.clientWidth + 1 || c.getBoundingClientRect().right > de.clientWidth).map((c) => c.textContent.trim()),
+        cut: [...document.querySelectorAll('#tuition tbody .tuition__fee')].filter((c) => !c.textContent.includes('~') && lines(c) > 1).map((c) => c.textContent),
+      };
+    });
+    assert.deepEqual(m, { over: 0, out: [], cut: [] }, `${at}: 가로 넘침 · 금액 줄바꿈`);
+    const axe = await new AxeBuilder({ page }).include('main').analyze();
+    assert.deepEqual(axe.violations.map((v) => v.id), [], `${at}: 접근성`);
+    await page.screenshot({ path: path.join(SHOTS, `tuition-${id}-${width}.png`), fullPage: true });
+    await page.locator('.tuition__back a').click();
+    await page.waitForURL(`${BASE}/${id}/`);
+    assert.deepEqual(errors, [], at);
+    await context.close();
+  }
+}
+test('교습비 화면 송도: 바닥글 링크로 들어감 → 자료와 같은 표 · 360 · 1280 넘침 0 · 접근성 → 센터로 돌아가기', () => tuitionWalk('songdo', '송도센터'));
+test('교습비 화면 김포한강: 바닥글 링크로 들어감 → 자료와 같은 표 · 360 · 1280 넘침 0 · 접근성 → 센터로 돌아가기', () => tuitionWalk('gimpo', '김포한강센터'));
 
 test('조회는 모두 GET(읽기)만', () => {
   assert.ok(requests.length > 0);

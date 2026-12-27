@@ -5,12 +5,17 @@
  *
  * 실행: node scripts/build-fake.mjs            (가짜 서버 주소: http://127.0.0.1:54329, FAKE_SUPABASE_PORT 로 바꿈)
  *       node scripts/build-fake.mjs --serve    (빌드 뒤 가짜 서버를 계속 띄워 둔다 — 브라우저가 가짜 글을 조회하는 Lighthouse 측정용)
+ *       node scripts/build-fake.mjs --facts    (채점용: 센터 정보 칸을 지어낸 값으로 채운다 — 실제 사이트에는 없는 빈 자리표시로 화면이 깎이지 않게.
+ *                                               흐름 시험은 빈 센터 정보를 보므로 이 빌드에서 돌리지 않는다)
  */
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startFakeSupabase } from '../verify/fake-postgrest.mjs';
-import { FAKE_FILES, FAKE_PORT, FAKE_TABLES, FAKE_URL } from '../verify/fake-data.mjs';
+
+// 가짜 자료는 불러올 때 환경변수를 읽는다 — 먼저 정하고 부른다
+if (process.argv.includes('--facts')) process.env.FAKE_CENTER_FACTS = 'all';
+const { startFakeSupabase } = await import('../verify/fake-postgrest.mjs');
+const { FAKE_FILES, FAKE_PORT, FAKE_TABLES, FAKE_URL } = await import('../verify/fake-data.mjs');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const serve = process.argv.includes('--serve');
