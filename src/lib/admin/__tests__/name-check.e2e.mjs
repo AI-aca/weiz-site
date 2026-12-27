@@ -39,6 +39,17 @@ function postRow(id, status, extra = {}) {
   };
 }
 
+/** 점수 · 상과 나란히 적은 목록 · 머리가 "최종 합격자"인 표(PR 427 채점). 가린 이름 · 대상 표의 말은 묻지 않는다 */
+const ROW_BODY = '[가짜] 대회 결과를 알려 드립니다.\n\n- 김서율 98점\n- 이나래 금상\n- 박O온 97점\n- 수학 1등급\n\n| 최종 합격자 | 학교 |\n| --- | --- |\n| 한도담(가람중) | 나루고 |\n| 오O윤 | 나루고 |\n\n| 대상자 | 인원 |\n| --- | --- |\n| 중등 심화반 | 8명 |\n| 7세~초3 | 6명 |';
+const ROW_WORDS = ['김서율', '이나래', '한도담'];
+const GAP = process.env.NAME_GAP_SHOTS;
+/** PR 427 이름 틈 앞뒤 캡처(NAME_GAP_SHOTS=<폴더>일 때만): 자동 검사 목록이 든 칸 */
+async function gapShot(page, sel, name) {
+  if (!GAP) return;
+  await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.setProperty('position', 'static'));
+  await page.locator(sel).first().screenshot({ path: path.join(GAP, name) });
+}
+
 const hitWords = (page, scope = '') => page.locator(`${scope} [data-check-kind="person_name"] [data-name-hit]`).evaluateAll((els) => els.map((e) => e.dataset.nameHit));
 /** 글 만들기 화면: 확인 요청 걸음까지 [다음] */
 async function toRequest(page) {
@@ -58,6 +69,85 @@ async function lastUpsert(log, n = 1) {
 
 export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
   await mkdir(OUT, { recursive: true });
+
+  // PR 427 채점: 목록 줄 "이름 98점" · 머리가 "최종 합격자"인 표 — 공개로 가는 네 화면이 같은 낱말을 묻고, 답하기 전에는 보내지 않는다
+  for (const width of [360, 1280]) {
+    const loaded = (page, sel) => page.waitForFunction((s) => document.querySelector(s) && !document.querySelector(`${s} [data-check-loading], ${s}[data-write-check="loading"]`), sel);
+    await scenario(`이름 틈 ${width}px 글 만들기 운영실: 점수 목록 · 최종 합격자 표의 이름을 묻고 확인 요청을 막는다`, async () => {
+      const page = await newPage(width);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-template="general_notice"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await page.getByLabel(/제목(?! 얹지)/).fill('[가짜] 대회 결과 안내');
+      await page.locator('[data-write-step] [data-field="body"]').fill(ROW_BODY);
+      await toRequest(page);
+      await gapShot(page, '[data-write-check]', `write-${width}.png`);
+      assert.deepEqual(await hitWords(page, '[data-write-check]'), ROW_WORDS);
+      await checkScreen(page, `이름 틈 글 만들기 ${width}`, width);
+      for (let i = 0; i < 2; i++) await page.locator('[data-post-actions] button', { hasText: '확인 요청' }).click();
+      assert.equal(await page.locator('[data-post-error]').textContent(), NAME_BLOCKED_TEXT.replace('공개하지 않았습니다', '확인 요청하지 않았습니다'));
+      assert.equal(log.filter((l) => l.table === 'posts' && l.method !== 'GET').length, 0, '답하기 전에 글이 저장되었습니다');
+    });
+    for (const [what, category] of [['보통 글', '센터 이모저모'], ['내신 우수자', '내신 우수자']]) {
+      await scenario(`이름 틈 ${width}px 글쓰기 원장님 ${what}: [공개]를 두 번 눌러도 답하기 전에는 공개하지 않는다`, async () => {
+        const page = await newPage(width);
+        // 내신 우수자의 점수로 끝나는 줄은 명단 규칙(roster_name)이 묻지 않고 막는다 — 여기서는 그 규칙이 못 보던 상 줄 · 합격자 표만
+        const honor = category === '내신 우수자';
+        const body = honor ? ROW_BODY.replace('- 김서율 98점\n', '') : ROW_BODY;
+        const log = await mock(page, ref, { admin: OWNER, tables: { posts: [postRow(49, 'draft', { requested_at: null, requested_by: null, category, consent_confirmed: true, body })], post_sources: [] } });
+        await page.goto(`${base}/admin/stories/#edit-49`);
+        const publish = page.getByRole('button', { name: '공개', exact: true });
+        await publish.click();
+        await page.locator('[data-check-report]').waitFor();
+        await gapShot(page, '[data-check-report]', `posts-${honor ? 'honor-' : ''}${width}.png`);
+        assert.deepEqual(await hitWords(page, '[data-check-report]'), honor ? ROW_WORDS.slice(1) : ROW_WORDS);
+        await publish.click();
+        await page.waitForTimeout(300);
+        assert.equal(log.filter((l) => l.method === 'PATCH' && l.table === 'posts').length, 0, '가리지 않은 이름이 공개로 나갔습니다');
+      });
+    }
+    await scenario(`이름 틈 ${width}px 총괄 확인 대기: 같은 낱말을 묻고 [공개]를 막는다 → 모두 답하면 공개`, async () => {
+      const page = await newPage(width);
+      const log = await mock(page, ref, { admin: OWNER, tables: { posts: [postRow(50, 'pending', { body: ROW_BODY })], post_sources: [] }, counts: { posts: 1 } });
+      await page.goto(`${base}/admin/review/#post-50`);
+      await loaded(page, '[data-review-check]');
+      await page.locator('[data-review-check] [data-check-kind="person_name"]').waitFor();
+      await gapShot(page, '[data-review-check]', `review-${width}.png`);
+      assert.deepEqual(await hitWords(page, '[data-review-check]'), ROW_WORDS);
+      const publish = page.getByRole('button', { name: '공개', exact: true });
+      for (let i = 0; i < 2; i++) await publish.click();
+      assert.equal(await page.locator('[data-post-error]').textContent(), NAME_BLOCKED_TEXT);
+      assert.equal(log.filter((l) => l.method === 'PATCH').length, 0, '가리지 않은 이름이 공개로 나갔습니다');
+      for (const w of ROW_WORDS) {
+        await page.locator(`[data-review-check] [data-name-hit="${w}"] [data-action="name-no"]`).click();
+        await page.locator(`[data-review-check] [data-name-no="${w}"]`).waitFor();
+      }
+      await publish.click();
+      await page.getByText('같은 버튼을 한 번 더 누르면', { exact: false }).waitFor();
+      await publish.click();
+      await page.waitForFunction(() => location.hash === '');
+      assert.equal(log.find((l) => l.method === 'PATCH' && l.table === 'posts').body.status, 'published');
+    });
+    await scenario(`이름 틈 ${width}px 총괄 수정 요청: 바꾼 본문의 같은 낱말을 묻고 [반영]을 막는다`, async () => {
+      const page = await newPage(width);
+      const t = {
+        posts: [postRow(51, 'published', { body: '[가짜] 본문입니다.', published_at: '2026-12-10T00:00:00Z' })], post_sources: [], events: [],
+        post_edit_requests: [{ post_id: 51, status: 'open', post_values: { body: ROW_BODY }, event_values: null, base_updated_at: '2026-12-15T01:00:00Z', requested_by: MANAGER.id, requested_at: '2026-12-16T00:00:00Z', return_reason: null, reviewed_at: null, updated_at: '2026-12-16T00:00:00Z' }],
+      };
+      const log = await mock(page, ref, { admin: OWNER, tables: t });
+      await page.goto(`${base}/admin/review/#edit-51`);
+      await page.locator('[data-edit-check="hits"]').waitFor();
+      await gapShot(page, '[data-edit-check]', `edit-request-${width}.png`);
+      assert.deepEqual(await hitWords(page, '[data-edit-check]'), ROW_WORDS);
+      for (let i = 0; i < 2; i++) {
+        await page.locator('[data-action="edit-apply"]').click();
+        await page.waitForTimeout(300);
+      }
+      assert.match(await page.locator('[data-edit-error]').textContent(), /사람 이름으로 보이는 낱말이 있어 반영하지 않았습니다/);
+      assert.equal(log.filter((l) => l.table === 'post_edit_request_apply').length, 0, '가리지 않은 이름이 반영되었습니다');
+    });
+  }
 
   for (const width of [360, 1280]) {
     await scenario(`사람 이름 ${width}px 글 만들기 운영실: 이름 든 본문 → 자동 검사 줄 → 답하기 전 막힘 → 이름 아님 · 고치러 가기 → 확인 요청`, async () => {

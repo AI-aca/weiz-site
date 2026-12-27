@@ -1,8 +1,10 @@
 /**
  * 호칭 없이 적힌 이름 찾기 — 글의 "모양"으로만 본다(PR 380 채점: 한글 문서의 "참가자: 이름, 이름" 줄과 이름 열 표가 가려지지 않고 공개까지 갔다).
- * 호칭 · 조사로 찾는 규칙(../ai-guard.ts)은 넓히지 않는다. 여기서 보는 자리는 셋뿐이다.
+ * 호칭 · 조사로 찾는 규칙(../ai-guard.ts)은 넓히지 않는다. 여기서 보는 자리는 다섯뿐이다.
  *   1) 사람을 늘어놓는 머리(참가자 · 명단 · 수상자 · 우수자 · 금상 …) 뒤에 이어 적은 낱말   2) 그 머리 줄 바로 아래에 줄마다 적은 이름
  *   3) 표의 이름 열 · 칸(./sheet-people.ts findPeople — 엑셀에서 열을 고를 때와 같은 판정)
+ *   4) 한 줄 · 한 칸에서 점수 · 등수 · 상 · 학교 · 학년 · 합격이 바로 따라오는 낱말(rowNames — "- 김가짜 98점", PR 427 채점)
+ *   5) 머리가 합격자 · 수상자 · 명단 · 이름 · 학생 … 으로 끝나는 표의 그 칸(rowNames — "최종 합격자")
  * 찾은 낱말은 이름이라고 단정하지 않는다. 사람에게 묻고(ai-ask.ts 물음 상자 · publish-check.ts 사람 이름 줄), 답이 없으면 가린다.
  *
  * 쓰는 곳: 자료로 만들기(make-from-files.ts · make-from-direct.ts), 확인 요청 · 공개 전 자동 검사(name-check.ts).
@@ -129,12 +131,133 @@ function rankedNames(line: string): string[] {
   return found.length >= 2 ? found : [];
 }
 
+// ── 점수 · 학교 · 합격과 나란히 적은 이름, 합격자 · 명단 표의 칸(PR 427 채점) ─────────
+// 이름 꼴을 끝없이 맞히지 않는다: 자리(바로 뒤에 오는 말 · 표 머리)로 고르고 사람에게 묻는다. 묶음 밖 꼴은 docs/08 "알려진 한계"
+
+const SCHOOL = '(?:[가-힣]{1,8}(?:초등학교|중학교|고등학교|학교|초|중|고|대)|영재원|영재교육원)';
+/** 이름 뒤에 오는 결과 말: 점수 · 등수 · 상 · 합격(조사가 붙어도) */
+const RESULT = new RegExp(`^(?:\\d{1,3}(?:\\.\\d+)?(?:점|등급|등|위)|만점|수석|차석|${AWARD}|금메달|은메달|동메달|입선|수상|합격|최종합격|진학|입학|선발)(?:자|생)?(?:을|를|으로|로|에|이|은|입니다|했습니다|하였습니다|받음|함)?$`, 'u');
+/** 학교 · 학년("가람중" · "중2" · "2학년") */
+const PLACE = new RegExp(`^(?:${SCHOOL}\\d?(?:학년)?|(?:예비)?[초중고]\\d(?:학년)?|\\d학년)$`, 'u');
+/** 학교 · 학년 · "대상"(상)은 흔한 말이라, 그 뒤가 줄 끝까지 이런 말뿐일 때만 본다 */
+const REST = /^(?:\d+|대상|상|수상자?|반|\d+반)$/u;
+const SCHOOL_ONLY = new RegExp(`^${SCHOOL}$`, 'u');
+/** 이름과 결과 말 사이에 끼는 과목 · 시험 말("김가짜 수학 98점") */
+const BETWEEN = /^(?:수학|과학|국어|영어|사회|역사|한국사|물리|화학|생물|생명|지구과학|통합과학|공통수학|내신|중간고사|기말고사|중간|기말|평균|총점|전교|전체|학년|반|학생|최종|모두|각각|\d반|\d학기|[가-힣A-Za-z]{0,10}(?:대회|경시|올림피아드|공모전|고사))$/u;
+/** 결과 · 학교 말 앞에 오지만 이름이 아닌 낱말(과목 · 시험 · 시기 · 대상). 성으로 시작하는 세 글자와 이름 글자 두 개짜리만 적는다 */
+const NOT_ROW = new Set(
+  ('전과목 한국사 주관식 서술형 선택형 고난도 정답률 배점표 문제당 지필고 전국대 도대회 시대회 구대회 국제대 본대회 예선전 본선 예선 결선 전교 전체 최종 최초 최저 조기 수시 정시 추가 추합 우선 종합 상위 하위 상반기 하반기 이번 지난 올해 작년 ' +
+    '재학생 재원생 준비생 졸업생 신입생 수험생 고학년 저학년 전학년 전학년반 성취도 이해도 정확도 난이도 만족도 기본점 가산점 감점 기준점 하한선 상한선 원점수 변환점 심화 기초 기본 실전 선행 정규 신규 모집 정원 대상 인원 현재 이후 이전 이내 남은 반드시 무조건 소수 ' +
+    '수학 과학 국어 영어 사회 역사 기하 대수 확통 미적 물리 화학 생물 생명 지구 연산 도형 규칙 사고력 창의력 문해력 논술 탐구 실험 경시 내신 중간 기말 수행 지필 모의 단원 기출 유형 공통수학 통합과학 연속 전원 모두 각각 총점 평균 합계 만점 환산 석차 표준 최소 최대 ' +
+    '우수 최우수 장려 특별 금상 은상 동상 금메달 은메달 동메달 대회 공모전 올림피 주제 주요 소개 안내 진단 정오표 반배치 성적표 추천 지원 지원자 응시 선발 배치 진학 입학 합격 수상').split(' '),
+);
+const rowWord = (w: string): boolean => /^[가-힣]{2,4}$/u.test(w) && !NOT_ROW.has(w) && !BETWEEN.test(w);
+/** 성 + 두 글자(복성 포함) */
+const rowFull = (w: string): boolean => rowWord(w) && full(w);
+/** 성이 없는 두 글자 이름("서율") · 두 글자 성명: 이름 글자로만 된 낱말 */
+const rowGiven = (w: string): boolean => rowWord(w) && w.length === 2 && possible(w) && !GROUP_END.test(w) && NAME_LISTS.isNameShape(w);
+
+/** 줄 · 칸 → 토막("김가짜(가람중)98점" → 김가짜 · 가람중 · 98점). 가린 글자(O · ○ · *)는 낱말에 남아 이름 꼴이 아니게 된다 */
+const rowTokens = (s: string): string[] =>
+  s
+    .replace(/\*\*/gu, '')
+    .replace(/(?<![가-힣])([가-힣]{2,4})(?=\d)/gu, (m) => (/^예비[초중고]$/u.test(m) ? m : `${m} `))
+    .replace(/(\d)\s+(점|등급|등|위|학년)(?![가-힣])/gu, '$1$2')
+    .replace(/([초중고])\s(\d)(?!\d|점)/gu, '$1$2')
+    .split(/[\s,，、·•/;；:：|()（）[\]<>~→=]+|(?<=\s|^)[-–—]+(?=\s|$)/u)
+    .filter(Boolean);
+
+/** 토막들에서 결과 · 학교 말이 따라오는(또는 결과 말 바로 뒤의 성 + 이름) 낱말 */
+function resultNames(tokens: readonly string[], place: boolean): string[] {
+  const out: string[] = [];
+  const tail = (k: number): boolean => k < tokens.length && tokens.slice(k).every((w) => PLACE.test(w) || RESULT.test(w) || BETWEEN.test(w) || REST.test(w)) && tokens.slice(k).some((w) => !/^\d+$/u.test(w));
+  const joined = tokens.map((w, i) => (w.length === 1 && NAME_LISTS.surnames1.has(w) && rowGiven(tokens[i + 1] ?? '') ? `${w} ${tokens[i + 1]}` : null));
+  for (let i = 0; i < tokens.length; i += 1) {
+    const spaced = joined[i];
+    const w = spaced ? spaced.replace(' ', '') : tokens[i];
+    let k = i + (spaced ? 2 : 1);
+    const isFull = rowFull(w);
+    if (!isFull && !(!spaced && rowGiven(w))) continue;
+    if (isFull) for (let n = 0; n < 2 && BETWEEN.test(tokens[k] ?? ''); n += 1) k += 1;
+    const next = tokens[k] ?? '';
+    const prev = tokens[i - 1] ?? '';
+    // "김가짜 98": 점 없이 적은 점수(50~100)는 줄 끝일 때만
+    const bareScore = isFull && place && k === tokens.length - 1 && /^\d{2,3}(?:\.\d+)?$/u.test(next) && Number(next) >= 50 && Number(next) <= 100;
+    // "가람중 2학년 김가짜": 학교로 시작해 이름으로 끝나는 줄
+    const afterSchool = isFull && place && k === tokens.length && i > 0 && SCHOOL_ONLY.test(tokens[0]) && tokens.slice(1, i).every((x) => PLACE.test(x) || REST.test(x));
+    if (RESULT.test(next) || bareScore || afterSchool || (isFull && (place || next === '대상') && tail(k)) || (isFull && i === 1 && RESULT.test(prev) && tokens.length === (spaced ? 3 : 2))) {
+      // "김가짜, 이가짜 합격": 바로 앞에 이어 적은 성 + 이름 꼴도 같이
+      let from = i;
+      while (from > 0 && rowFull(tokens[from - 1])) from -= 1;
+      out.push(...tokens.slice(from, i), spaced ?? w);
+      if (spaced) i += 1;
+    }
+  }
+  return out;
+}
+
+/** 사람 이름이 들어가는 표 머리: 끝이 합격자 · 수상자 · 명단 · 이름 · 학생 …("최종 합격자" · "학생 현황" · "우수 학생들"). "학생 수" · "학생 준비물"은 아니다 */
+const PEOPLE_HEAD = /(?:(?:합격|입상|수상|우수|당첨|선정|선발|참석|참가|참여|신청|응시|발표|장학|만점|진학)(?:자|생)|학생|원생|재원생|졸업생|어린이|명단|이름|성명|성함)(?:들|님)?(?:현황|명단|목록|소개|이름|성명)?$/u;
+/** 물건 · 반의 이름 */
+const THING_NAME = /^(?:반|강좌|수업|과목|과정|교재|학교|센터|지점|학원|기관|행사|프로그램|시험|대회|영역|단원|파일|상품|교구|물품|책|도서|실험|주제|활동|강사|선생님|담당|담임)/u;
+const headKey = (c: string): string => c.replace(/\([^)]*\)|\[[^\]]*\]/gu, '').replace(/[^가-힣A-Za-z/·,+]/gu, '');
+const peopleHead = (c: string): boolean => c.length <= 40 && headKey(c).split(/[/·,+]/u).some((x) => PEOPLE_HEAD.test(x) && !(THING_NAME.test(x) && !/학생|원생|어린이/u.test(x)));
+/** 그 머리 아래 칸의 이름: 괄호 안을 걷고 이름을 적은 자리로 본다(성 없는 이름도). "중등 심화반" · "재학생" 같은 대상 말은 아니다 */
+const cellNames = (cell: string): string[] => {
+  const found = namesIn(cell.replace(/\*\*/gu, ''), true).filter((w) => rowFull(w) || (rowWord(w.replace(/\s/gu, '')) && !/(?:생|반|원|부|년)$/u.test(w)));
+  // "서율 / 가람중": 이름과 나란히 적은 학교는 뺀다
+  const plain = found.filter((w) => !GROUP_END.test(w));
+  return plain.length ? plain : found;
+};
+
+const STAFF = /강사|담임|담당|선생|교사/u;
+const ITEM = new RegExp(LEAD, 'u');
+/** 문장으로 끝나는 줄(목록 표시가 없으면 줄 전체가 이름 · 결과인 짧은 줄만 본다) */
+const SENTENCE = /(?:다|요|죠|까)[.!?…]*\s*$/u;
+
+/** 점수 · 학교 · 합격과 나란히 적은 낱말, 합격자 · 명단 표의 그 칸 낱말(줄 번호와 함께) */
+function rowNamesAt(lines: readonly string[]): { line: number; word: string }[] {
+  const at: { line: number; word: string }[] = [];
+  const grid = new Map<number, { cells: string[]; head: string[] }>();
+  for (const s of tableSpans(lines)) {
+    const head = splitTableRow(lines[s.head]);
+    for (let i = s.head; i <= s.end; i += 1) grid.set(i, { cells: i === s.head + 1 ? [] : splitTableRow(lines[i]), head: i === s.head ? [] : head });
+  }
+  // 나눔 줄이 빠져 표가 되지 않은 | 줄: 이어진 첫 줄을 머리로 본다
+  for (let i = 0; i < lines.length; i += 1) {
+    if (grid.has(i) || !lines[i].trim().startsWith('|')) continue;
+    const above = lines[i - 1]?.trim().startsWith('|') ? grid.get(i - 1) : undefined;
+    grid.set(i, { cells: splitTableRow(lines[i]), head: above ? (above.head.length ? above.head : above.cells) : [] });
+  }
+  lines.forEach((line, i) => {
+    const push = (xs: readonly string[]) => xs.forEach((word) => at.push({ line: i, word }));
+    const row = grid.get(i);
+    if (row) {
+      row.cells.forEach((cell, k) => {
+        const head = row.head[k] ?? '';
+        if (peopleHead(head)) push(cellNames(cell));
+        else if (!STAFF.test(head)) push(resultNames(rowTokens(cell), true));
+      });
+      // 칸을 넘어 이은 줄("김가짜 | 98점"). 강사 칸은 뺀다
+      push(resultNames(row.cells.filter((_, k) => !STAFF.test(row.head[k] ?? '')).flatMap(rowTokens), false));
+      return;
+    }
+    const item = line.replace(ITEM, '').replace(/^\s*[①-⑳]\s*/u, '');
+    const listed = item !== line.trimStart();
+    if (!item.trim() || item.length > 80 || (!listed && (item.length > 40 || SENTENCE.test(item)))) return;
+    push(resultNames(rowTokens(item), true));
+  });
+  return at;
+}
+/** 점수 · 학교 · 합격과 나란히 적은 낱말, 합격자 · 명단 표의 그 칸 낱말. listNames 에 들어 있고, 내신 우수자 본문(name-check.ts)은 이것만 따로 부른다 */
+export const rowNames = (text: string): string[] => uniq(rowNamesAt(text.normalize('NFC').split('\n')).map((x) => x.word));
+
 /** 이 글에서 이름이 늘어선 자리의 낱말(처음 나온 차례, 같은 낱말은 한 번) */
 export function listNames(text: string): string[] {
   const lines = text.normalize('NFC').split('\n');
   const tables = tablesOf(lines);
   const inTable = new Set(tables.flatMap(({ span }) => Array.from({ length: span.end - span.head + 1 }, (_, i) => span.head + i)));
-  const at: { line: number; word: string }[] = [];
+  const at: { line: number; word: string }[] = rowNamesAt(lines);
   for (const { span, sheet } of tables) for (const c of findPeople([sheet])) for (const word of peopleWords(sheet.grid, c)) at.push({ line: span.head, word });
   for (let i = 0; i < lines.length; i += 1) {
     if (inTable.has(i)) continue;
