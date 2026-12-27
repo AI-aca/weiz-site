@@ -45,8 +45,14 @@ async function seedAndOpen(page, base, value) {
   await page.locator('[data-admin-body]:not([hidden])').waitFor();
 }
 
-/** 정리가 끝났다(적어 둔 목록이 비었다) */
-const swept = (page) => page.waitForFunction((k) => localStorage.getItem(k) === null, ORPHANS, { timeout: 10_000 });
+/**
+ * 정리가 끝났다(적어 둔 목록이 비었다). 목록은 시작 절차가 기한 지난 보관본을 버릴 때 적고, 화면을 그린 뒤에 지운다 —
+ * 화면이 뜨기 전에 보면 아직 적지 않은 빈 목록을 끝난 것으로 본다(시작 절차를 늦게 받게 된 2026-12-27 에 드러남)
+ */
+const swept = async (page) => {
+  await page.locator('[data-admin-body]:not([hidden])').waitFor();
+  await page.waitForFunction((k) => localStorage.getItem(k) === null, ORPHANS, { timeout: 10_000 });
+};
 
 export async function draftOrphanScenarios({ scenario, newPage, ref, base }) {
   await scenario('보관본 정리 새 글 사진 올리고 저장 안 함 → 보관본 8일 전 → 다시 열면 보관함에서 원본 + 작은 판을 지운다', async () => {
@@ -166,6 +172,7 @@ export async function draftOrphanScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/`);
     await page.evaluate(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [OWNER_KEY, draft(Date.now() - 8 * DAY, [...SEED, ...free])]);
     await page.goto(`${base}/admin/notices/`);
+    await page.locator('[data-admin-body]:not([hidden])').waitFor();
     await page.waitForFunction((k) => localStorage.getItem(k) === null, OWNER_ORPHANS, { timeout: 10_000 });
     assert.deepEqual([...g.list].sort(), ['songdo/posts/2026/own1.w800.webp', 'songdo/posts/2026/own1.webp']);
     assert.equal(asked, 0, '원장님은 함수를 쓰지 않고 글을 읽어 확인');
