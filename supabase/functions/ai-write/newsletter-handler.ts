@@ -59,6 +59,7 @@ import type { AiGuardContext } from '../_shared/ai-guard.ts';
 import { GEMINI_ENDPOINT, MODEL, NEWSLETTER_PROMPT_VERSION, type AiConfig } from './config.ts';
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type DbError } from './errors.ts';
 import { fakeFetch } from './fake.ts';
+import { fallbackTarget, withFallback } from '../_shared/model-fallback.ts';
 import { callGemini, type GeminiResult, type Usage } from './gemini.ts';
 import { fail, forLog, INPUT_LOG_MAX_BYTES, jsonBytes, toneGuard, type AdminRow, type Deps, type FinishArgs, type HandlerResult } from './handler.ts';
 import { listSuspects, maskOutputText } from './look-check.ts';
@@ -156,6 +157,7 @@ export async function handleNewsletter(a: NewsletterArgs): Promise<HandlerResult
     result = await callGemini({
       fetch: config.mode === 'fake' ? fakeFetch : deps.fetch,
       url: GEMINI_ENDPOINT(MODEL),
+      fallback: fallbackTarget(MODEL, GEMINI_ENDPOINT),
       apiKey: config.mode === 'fake' ? '' : (deps.env.GEMINI_API_KEY ?? '').trim(),
       body: newsletterRequestBody(m, config.thinkingLevel),
       now: deps.now,
@@ -166,10 +168,14 @@ export async function handleNewsletter(a: NewsletterArgs): Promise<HandlerResult
   } catch {
     result = { ok: false as const, failure: { reason: 'error' as const, code: 'internal' }, status: null, usage: null, attempts: 0 };
   }
+  // 2순위를 불렀으면 기록 checks 에 남기고(ai_runs.model 은 시작할 때 적은 1순위 그대로), 응답 model 은 답한 모델
+  const used = result.fallback;
+  const logged = (checks: unknown) => withFallback(checks, { fallback: used });
+  const model = used?.model ?? MODEL;
   const usage: Usage = result.usage ?? { prompt: null, output: null, thought: null };
   const tokens = { p_tokens_prompt: usage.prompt, p_tokens_output: usage.output, p_tokens_thought: usage.thought };
   if (!result.ok) {
-    await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: null, p_error_code: result.failure.code, p_http_status: result.status, ...tokens });
+    await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: result.failure.code, p_http_status: result.status, ...tokens });
     deps.log(`ai_${result.failure.code}`);
     return fail(result.failure.reason, result.failure.code, { run_id: runId, tries_left: triesLeft, masked: m.masked });
   }
@@ -177,11 +183,11 @@ export async function handleNewsletter(a: NewsletterArgs): Promise<HandlerResult
   // 5) 응답 해석
   const out = parseNewsletterOutput(result.draft.raw, data.step);
   if (!out) {
-    await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: null, p_error_code: 'bad_output_shape', p_http_status: result.status, ...tokens });
+    await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: 'bad_output_shape', p_http_status: result.status, ...tokens });
     deps.log('ai_bad_output_shape');
     return fail('error', 'bad_output_shape', { run_id: runId, tries_left: triesLeft, masked: m.masked });
   }
-  const common = { dropped: out.dropped, tries_left: triesLeft, mode: config.mode, suspects: [] };
+  const common = { dropped: out.dropped, tries_left: triesLeft, mode: config.mode, model, suspects: [] };
 
   // 6) 물음(호출 1 만): 이름 · 연락처 · 다른 기관 이름은 가려서 돌려준다(화면에만 가는 글)
   if (!out.draft) {
@@ -202,7 +208,7 @@ export async function handleNewsletter(a: NewsletterArgs): Promise<HandlerResult
       .filter((q) => q.text !== '')
       .map((q, i) => ({ id: `q${i + 1}`, ...q }));
     if (questions.length === 0) {
-      await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: null, p_error_code: 'bad_output_shape', p_http_status: result.status, ...tokens });
+      await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: 'bad_output_shape', p_http_status: result.status, ...tokens });
       deps.log('ai_bad_output_shape');
       return fail('error', 'bad_output_shape', { run_id: runId, tries_left: triesLeft, masked: m.masked });
     }
@@ -210,7 +216,7 @@ export async function handleNewsletter(a: NewsletterArgs): Promise<HandlerResult
     await finish({
       p_outcome: 'passed',
       p_output_masked: { kind: 'questions', questions: questions.map((q) => ({ text: forLog(q.text, 120, logNames), choices: q.choices.length })) },
-      p_checks: { passed: true, hits: [], hit_count: 0 },
+      p_checks: logged({ passed: true, hits: [], hit_count: 0 }),
       p_error_code: null,
       p_http_status: result.status,
       ...tokens,
@@ -247,7 +253,7 @@ export async function handleNewsletter(a: NewsletterArgs): Promise<HandlerResult
       intro: forLog(text.intro, 400, logNames),
       news: text.news.slice(0, 15).map((n) => ({ card: n.card, title: forLog(n.title, 60, logNames), desc: forLog(n.desc, 400, logNames) })),
     },
-    p_checks: { passed: checks.passed, hits: checks.hits.slice(0, 40).map(logHit), hit_count: checks.hits.length, allowed_count: checks.allowed.length },
+    p_checks: logged({ passed: checks.passed, hits: checks.hits.slice(0, 40).map(logHit), hit_count: checks.hits.length, allowed_count: checks.allowed.length }),
     p_error_code: null,
     p_http_status: result.status,
     ...tokens,

@@ -11,12 +11,12 @@
  *   ADMIN_ALLOWED_ORIGINS   (선택) 부를 수 있는 사이트 주소(ai-write 와 같은 값)
  * 하루 상한(사람 · 센터 · 전체)은 DB ai_limits 의 image_* 칸이 정한다(묶음 AE, 처음 null = 꺼짐).
  * 글 1건당 횟수(MAX_PER_POST)는 DB 함수가 image 목적에는 세지 않으므로 이 함수(handler.ts)가 ai_runs 를 세어 지킨다(DB 변경 없음).
- * 모델은 비밀 값으로 바꾸지 않는다: 실패해도 다른 모델로 바꾸지 않는다(폴백 금지 — ai-write · ai-extract 와 같은 원칙).
+ * 모델은 비밀 값으로 바꾸지 않는다. 1순위가 막혔을 때만 2순위로 한 번 넘어간다(원장님 결정 2026-12-28 — _shared/model-fallback.ts).
  */
 
-/** 그림 만드는 모델(원장님 결정 2026-12-12) */
+/** 그림 만드는 모델 1순위(원장님 결정 2026-12-12). 2순위 gemini-nano-banana-2.1 은 _shared/model-fallback.ts */
 export const MODEL = 'gemini-nano-banana-3';
-/** 만든 그림 검사(사람 · 글자 · 로고 · 네이비 바탕)에 쓰는 글 모델(ai-write · ai-extract 와 같은 모델) */
+/** 만든 그림 검사(사람 · 글자 · 로고 · 네이비 바탕)에 쓰는 글 모델 1순위(ai-write · ai-extract 와 같은 모델 · 같은 2순위) */
 export const CHECK_MODEL = 'gemini-4-neon';
 /** 검사 모델 생각 정도(비용 상한 — 예/아니오 판정이라 low) */
 export const CHECK_THINKING_LEVEL = 'low';

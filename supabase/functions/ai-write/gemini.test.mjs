@@ -321,7 +321,7 @@ test('부르기: 503 다음 성공 → 같은 모델 · 같은 주소로 한 번
   assert.equal(s.calls[0].init.body, s.calls[1].init.body);
 });
 
-test('부르기: 계속 실패해도 두 번에서 멈추고 낮은 모델로 바꾸지 않는다', async () => {
+test('부르기: 2순위를 주지 않으면 계속 실패해도 두 번에서 멈추고 다른 모델로 바꾸지 않는다', async () => {
   for (const [status, s, reason] of [
     [503, 'UNAVAILABLE', 'error'],
     [500, 'INTERNAL', 'error'],

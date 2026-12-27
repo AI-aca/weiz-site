@@ -28,6 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { drawnGuard } from '../make-from-trial/drawn.mjs';
 import { costOf, DEFAULT_PRICE, readPrice } from '../make-from-trial/lib.mjs';
+import { answerPrice } from '../trial-price.mjs';
 import { installGate } from './gate.mjs';
 import { FLOW_FNS, recorder } from './flows.mjs';
 import { checkLedger, firstLine, parseArgs, reportText, TRIAL_CENTER } from './lib.mjs';
@@ -144,7 +145,8 @@ export async function runScreenTrial(o) {
     if (mode === 'live') await saveLedger(o.ledgerFile ?? STATE_FILE, ledger);
   };
   await save();
-  const price = readPrice(existsSync(path.join(FIXTURES.f6.root, 'prices.json')) ? JSON.parse(await readFile(path.join(FIXTURES.f6.root, 'prices.json'), 'utf8')) : null, DEFAULT_PRICE.model);
+  const priceBook = existsSync(path.join(FIXTURES.f6.root, 'prices.json')) ? JSON.parse(await readFile(path.join(FIXTURES.f6.root, 'prices.json'), 'utf8')) : null;
+  const price = readPrice(priceBook, DEFAULT_PRICE.model);
   const run = { mode, at, approval: entry.approval, slowMs: o.slowMs ?? 0, calls: 0, spent: ledger.spent, stopped: null, flows: [], blocked: [] };
   await mkdir(o.out, { recursive: true });
   const ref = new URL(o.supabaseUrl).hostname.split('.')[0];
@@ -176,7 +178,7 @@ export async function runScreenTrial(o) {
       saveLedger: save,
       secrets,
       fake,
-      live: mode === 'live' ? { tokens: (id) => o.live.tokens(id), costOf: (t) => costOf(t, price) } : null,
+      live: mode === 'live' ? { tokens: (id) => o.live.tokens(id), costOf: (t, model) => costOf(t, answerPrice(priceBook, model, price, price.model)) } : null,
     });
     const ctx = {
       page,

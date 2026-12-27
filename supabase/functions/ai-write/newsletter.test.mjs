@@ -496,3 +496,16 @@ test('소식지 · 낱말 조각 · 붙여 쓴 두 문장: "효과적으로" · 
   const glued = await runShape((d) => (d.news[0].sentences[1] = { text: '특강을 엽니다.자습실도 엽니다.', from: ['s1'] }));
   assert.ok(glued.hits.some((h) => h.rule === 'nl_one_sentence' && h.match === '2문장'), JSON.stringify(glued.hits));
 });
+
+test('2순위(원장님 결정 2026-12-28) · 소식지: 1순위 503 두 번 뒤 2순위가 답하고, 2순위도 막히면 실패 — 기록 한 줄에 checks.fallback', async () => {
+  const mark = { model: 'gemini-helium', from_error: 'http_503_unavailable' };
+  for (const second of [true, false]) {
+    let n = 0;
+    const w = world({ env: LIVE, live: () => (++n > 2 && second ? geminiOk({ questions: [{ text: '[가짜] 어떤 소식인가요?', choices: [] }] }) : { status: 503, text: async () => JSON.stringify({ error: { status: 'UNAVAILABLE' } }) }) });
+    const b = await call(w, req());
+    assert.deepEqual(w.fetches.map((x) => /models\/([^:]+):/.exec(x.u)[1]), ['gemini-4-neon', 'gemini-4-neon', 'gemini-helium']);
+    assert.deepEqual([b.ok, b.kind, b.model], second ? [true, 'questions', 'gemini-helium'] : [false, undefined, undefined], JSON.stringify(b));
+    assert.deepEqual([w.begins.length, w.finishes.length], [1, 1]);
+    assert.deepEqual(w.finishes[0].p_checks.fallback, mark);
+  }
+});

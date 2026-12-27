@@ -193,7 +193,7 @@ function guardSockets(o) {
 /**
  * 문지기 걸기. 돌려줌: { setFlow(flow, rec), settled(ms), state } — rec = 흐름 기록({ requests: [] }).
  * o.mode 'fake' | 'live', o.supabase = Supabase origin, o.site = 미리보기 origin, o.run · o.ledger · o.saveLedger = 장부,
- * o.secrets = 가릴 값, o.fake = { fns, slowMs, madeIds() }, o.live = { tokens(runId), costOf(tokens) }
+ * o.secrets = 가릴 값, o.fake = { fns, slowMs, madeIds() }, o.live = { tokens(runId), costOf(tokens, 답한 모델) }
  */
 export async function installGate(page, o) {
   const context = page.context();
@@ -373,7 +373,7 @@ export async function installGate(page, o) {
         if (bl.length) r.blanked = bl;
       }
       if (kind === 'ai' && o.mode === 'live') {
-        const usd = o.live.costOf(await o.live.tokens(json?.run_id).catch(() => null));
+        const usd = o.live.costOf(await o.live.tokens(json?.run_id).catch(() => null), json?.model);
         settle(o.ledger, state.flow, usd);
         r.usd = usd;
       }

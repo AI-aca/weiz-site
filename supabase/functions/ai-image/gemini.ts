@@ -3,11 +3,13 @@
  * fetch · 시계 · 쉬기를 받아 쓴다(단위 시험은 가짜 fetch 를 넣는다).
  *
  * - 시간: 그림 + 검사 두 번 부르기 전체에 AI_DEADLINE_MS(110초). 시도마다 남은 시간으로 AbortController. 넘으면 reason timeout.
- * - 다시 시도: 같은 모델로 한 번만(429 quota_exceeded 아님 · 500 · 503, 남은 시간 RETRY_MIN_LEFT_MS 이상). 다른 모델로 바꾸지 않는다.
+ * - 다시 시도: 같은 모델로 한 번만(429 quota_exceeded 아님 · 500 · 503, 남은 시간 RETRY_MIN_LEFT_MS 이상).
+ * - 2순위: 모델 쪽이 막혔을 때(404 · 429 · 500 · 502 · 503 · 504)만 2순위 모델로 한 번 — 그림과 검사가 따로 넘어간다(원장님 결정 2026-12-28 — _shared/model-fallback.ts).
  * - 키는 x-goog-api-key 머리글에만. 키 · 오류 메시지 글 · 요청 본문 · 그림 base64 를 기록 · 응답 오류에 넣지 않는다.
  * - 오류 나누기는 ai-extract/errors.ts 와 같은 표 · 같은 reason 낱말(서버 함수 폴더끼리 import 하지 않아 여기에 둔다).
  */
 import { AI_DEADLINE_MS, ASPECT_RATIO, IMAGE_MAX_BYTES, IMAGE_MIME, RATIO_TOLERANCE, RETRY_MIN_LEFT_MS, RETRY_WAIT_MS } from './config.ts';
+import { canFallback, type FallbackTarget, type FallbackUsed } from '../_shared/model-fallback.ts';
 
 export type FailReason =
   | 'off' // AI 꺼짐 · 키 없음
@@ -98,8 +100,8 @@ export const BLOCK_FINISH = ['SAFETY', 'PROHIBITED_CONTENT', 'SPII', 'BLOCKLIST'
 // ── 부르기 ─────────────────────────────────────────────
 
 export type CallResult =
-  | { ok: true; json: unknown; status: number; usage: Usage; attempts: number }
-  | { ok: false; failure: Failure; status: number | null; usage: Usage | null; attempts: number };
+  | { ok: true; json: unknown; status: number; usage: Usage; attempts: number; fallback?: FallbackUsed }
+  | { ok: false; failure: Failure; status: number | null; usage: Usage | null; attempts: number; fallback?: FallbackUsed };
 
 export interface CallOptions {
   fetch: FetchLike;
@@ -109,26 +111,32 @@ export interface CallOptions {
   body: Record<string, unknown>;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
+  /** 1순위가 막혔을 때 부를 2순위(_shared/model-fallback.ts). 없으면 넘어가지 않는다 */
+  fallback?: FallbackTarget;
   /** 이 부르기가 끝나야 하는 시각(Date.now 기준) */
   deadline: number;
 }
 
 const isAbort = (err: unknown) => typeof err === 'object' && err !== null && (err as { name?: string }).name === 'AbortError';
 
-/** 한 번 부르고(필요하면 같은 모델로 한 번 더) 200 이면 JSON 을 돌려준다. 던지지 않는다. */
+/** 한 번 부르고(필요하면 같은 모델로 한 번 더, 그래도 모델 쪽이 막히면 2순위로 한 번) 200 이면 JSON 을 돌려준다. 던지지 않는다. */
 export async function postGemini(o: CallOptions): Promise<CallResult> {
   const payload = JSON.stringify(o.body);
   let attempts = 0;
+  // 2순위로 넘어간 뒤에만 채운다(결과에 fallback 으로 붙음)
+  let url = o.url;
+  let used: FallbackUsed | undefined;
+  const done = (r: CallResult): CallResult => (used ? { ...r, fallback: used } : r);
   for (;;) {
     attempts += 1;
     const left = o.deadline - o.now();
-    if (left <= 0) return { ok: false, failure: { reason: 'timeout', code: 'deadline' }, status: null, usage: null, attempts };
+    if (left <= 0) return done({ ok: false, failure: { reason: 'timeout', code: 'deadline' }, status: null, usage: null, attempts });
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), left);
     let status: number;
     let raw: string;
     try {
-      const res = await o.fetch(o.url, {
+      const res = await o.fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': o.apiKey },
         body: payload,
@@ -138,8 +146,8 @@ export async function postGemini(o: CallOptions): Promise<CallResult> {
       raw = await res.text();
     } catch (err) {
       clearTimeout(timer);
-      if (isAbort(err) || ctrl.signal.aborted) return { ok: false, failure: { reason: 'timeout', code: 'abort' }, status: null, usage: null, attempts };
-      return { ok: false, failure: { reason: 'error', code: 'network' }, status: null, usage: null, attempts };
+      if (isAbort(err) || ctrl.signal.aborted) return done({ ok: false, failure: { reason: 'timeout', code: 'abort' }, status: null, usage: null, attempts });
+      return done({ ok: false, failure: { reason: 'error', code: 'network' }, status: null, usage: null, attempts });
     }
     clearTimeout(timer);
     let json: unknown = null;
@@ -149,15 +157,20 @@ export async function postGemini(o: CallOptions): Promise<CallResult> {
       json = null;
     }
     if (status === 200) {
-      if (json === null) return { ok: false, failure: { reason: 'error', code: 'bad_response_json' }, status, usage: null, attempts };
-      return { ok: true, json, status, usage: readUsage(json), attempts };
+      if (json === null) return done({ ok: false, failure: { reason: 'error', code: 'bad_response_json' }, status, usage: null, attempts });
+      return done({ ok: true, json, status, usage: readUsage(json), attempts });
     }
     const f = geminiFailure(status, json);
-    if (f.retry && attempts === 1 && o.deadline - o.now() >= RETRY_MIN_LEFT_MS + RETRY_WAIT_MS) {
+    if (!used && f.retry && attempts === 1 && o.deadline - o.now() >= RETRY_MIN_LEFT_MS + RETRY_WAIT_MS) {
       await o.sleep(RETRY_WAIT_MS);
       continue;
     }
-    return { ok: false, failure: { reason: f.reason, code: f.code }, status, usage: json ? readUsage(json) : null, attempts };
+    if (!used && o.fallback && canFallback(status, o.deadline - o.now())) {
+      used = { model: o.fallback.model, from_error: f.code };
+      url = o.fallback.url;
+      continue;
+    }
+    return done({ ok: false, failure: { reason: f.reason, code: f.code }, status, usage: json ? readUsage(json) : null, attempts });
   }
 }
 

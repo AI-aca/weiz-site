@@ -9,10 +9,10 @@
  *   AI_EXTRACT_FILES           (선택) on 이면 PDF · 사진 파일을 받는다. 기본은 닫힘(글자 자료 — 메모 · 워드에서 뽑은 글자만)
  *   ADMIN_ALLOWED_ORIGINS      (선택) 부를 수 있는 사이트 주소(ai-write · invite-admin 과 같은 값)
  * 상한(하루 · 사람 · 센터)은 DB ai_limits 의 extract_* 칸이 정한다(묶음 AE, 처음 null = 꺼짐). 이 파일은 요청 하나의 크기만 막는다.
- * 모델은 비밀 값으로 바꾸지 않는다: 실패해도 낮은 모델로 바꾸지 않는다(ai-write 와 같은 원칙).
+ * 모델은 비밀 값으로 바꾸지 않는다. 1순위가 막혔을 때만 2순위로 한 번 넘어간다(원장님 결정 2026-12-28 — _shared/model-fallback.ts).
  */
 
-/** 글 모델(ai-write 와 같은 값, 계획서 1-9) */
+/** 글 모델 1순위(ai-write 와 같은 값, 계획서 1-9). 2순위 gemini-helium 은 _shared/model-fallback.ts */
 export const MODEL = 'gemini-4-neon';
 
 /** 자료 읽기에 쓰는 생각 정도(계획서 1-4 · 1-9: low · medium 만 — 비용 상한) */
@@ -27,7 +27,7 @@ export const PROMPT_VERSION = 'ai-extract-2026-12-23-a';
  * 설치본 표시(계획서 Mf8Qz3Lk6Rt2Wn9 10절 · 총괄 결정 C6). 이 함수 폴더나 _shared 를 바꾸는 PR 은 이 값을 올린다(날짜 + 차례 글자).
  * 꺼짐 응답(mode_off)과 모든 응답의 build 칸에 담는다 — 꺼진 상태에서 한 번 불러도 AI 를 부르지 않고 운영본이 어느 판인지 본다.
  */
-export const BUILD = 'ai-extract-build-2026-12-22-b';
+export const BUILD = 'ai-extract-build-2026-12-28-a';
 
 /** 기록의 목적(ai_runs.purpose — 묶음 AE). 하루 상한을 문장 만들기(write)와 따로 센다 */
 export const PURPOSE = 'extract';

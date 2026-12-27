@@ -467,3 +467,16 @@ test('대표 사진(cover_index, Item 147 후속): 통과 · 확인 필요 · �
   const c = await call(wc, req());
   assert.deepEqual([c.reason, c.draft.cover_index], ['confirm', 5]);
 });
+
+test('2순위(원장님 결정 2026-12-28) · 수업 살펴보기: 1순위 503 두 번 뒤 2순위가 답하고, 2순위도 막히면 실패 — 기록 한 줄에 checks.fallback', async () => {
+  const mark = { model: 'gemini-helium', from_error: 'http_503_unavailable' };
+  for (const second of [true, false]) {
+    let n = 0;
+    const w = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => (++n > 2 && second ? geminiOk({ facts: [], groups: [], questions: [{ text: '[가짜] 물음?', choices: [] }] }) : { status: 503, text: async () => JSON.stringify({ error: { status: 'UNAVAILABLE' } }) }) });
+    const b = await call(w, req());
+    assert.deepEqual(w.fetches.map((x) => /models\/([^:]+):/.exec(x.u)[1]), ['gemini-4-neon', 'gemini-4-neon', 'gemini-helium']);
+    assert.deepEqual([b.ok, b.kind, b.model], second ? [true, 'questions', 'gemini-helium'] : [false, undefined, undefined], JSON.stringify(b));
+    assert.deepEqual([w.begins.length, w.finishes.length], [1, 1]);
+    assert.deepEqual(w.finishes[0].p_checks.fallback, mark);
+  }
+});

@@ -8,13 +8,13 @@
  *   AI_WRITE_TEMPLATES      (선택) AI 를 여는 틀, 쉼표 구분. 기본 class_open 만. 받는 값은 AI_TEMPLATES 안의 것뿐(admission_info 도 여기서 열어야 쓸 수 있다)
  *   AI_WRITE_THINKING_LEVEL (선택) 생각 정도 low · medium · high · xhigh. 기본 high(문서 기본값). A5 시험에서 고른다
  *   ADMIN_ALLOWED_ORIGINS   (선택) 부를 수 있는 사이트 주소(invite-admin 과 같은 값)
- * 모델은 비밀 값으로 바꾸지 않는다: 실패해도 낮은 모델로 바꾸지 않는다(계획서 1-B "실패하면 낮은 모델로 바꾸지 않는다").
+ * 모델은 비밀 값으로 바꾸지 않는다. 1순위가 막혔을 때만 2순위로 한 번 넘어간다(원장님 결정 2026-12-28 — _shared/model-fallback.ts).
  */
 
-/** 글 모델(계획서 3-4: gemini-4-neon, 유료 등급 전용) */
+/** 글 모델 1순위(계획서 3-4: gemini-4-neon, 유료 등급 전용). 2순위 gemini-helium 은 _shared/model-fallback.ts */
 export const MODEL = 'gemini-4-neon';
 
-/** 생각 정도(gemini-4-neon 이 받는 값 — 문서 thinking.md, minimal 은 오류) */
+/** 생각 정도(1순위 · 2순위가 모두 받는 값 — 문서 thinking.md, minimal 은 gemini-4-neon 에서 오류) */
 export const THINKING_LEVELS = ['low', 'medium', 'high', 'xhigh'] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export const DEFAULT_THINKING_LEVEL: ThinkingLevel = 'high';

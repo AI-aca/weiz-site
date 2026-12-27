@@ -33,6 +33,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MODEL } from '../../supabase/functions/ai-write/config.ts';
+import { answerPrice } from '../trial-price.mjs';
 import { estimateCost, hasValidPrice, ledgerRound, ledgerSync, priceFor, reserveCall, resolvePending, settleCall } from '../class-look-trial/lib.mjs';
 import { CENTER_ID, checkFixtures, FIXTURES, PHOTO_SHA256, PHOTO_TEMPLATES, photoName, photoSize } from './fixtures.mjs';
 import { buildRequest, CALL_MAX_USD, callsArg, caseMarkdown, caseMaxFor, costArg, countsAsAiCall, draftOf, guard, judge, limitsFor, nlAnswersBody, planCalls, REVERT_LIST, roundMarkdown, roundPlan } from './lib.mjs';
@@ -182,6 +183,8 @@ export async function main(argv, deps = {}) {
 /** 한 판(잠금 안). main 이 관문 · 잠금을 마친 뒤 부른다 */
 async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile, ledgerFile, liveRun, limits }) {
   const price = await pricing(o, deps.fetchText ?? defaultFetchText);
+  // 2순위 모델이 답하면(응답 model) 그 모델 단가로 센다. 가격 문서를 확인하지 못했으면 1순위 단가 그대로
+  const priceBook = o.live && o.prices && price.confirmed ? readJson(o.prices, null) : null;
   const backend = await (deps.makeBackend ?? defaultBackend)(o, centerId, env);
   const runDir = path.join(o.dir, 'runs', o.live ? liveRun : `fake-${stamp()}`);
   mkdirSync(runDir, { recursive: true });
@@ -240,7 +243,7 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
         const run = typeof res?.run_id === 'number' ? await backend.run(res.run_id) : null;
         const known = !!run && [run.tokens_prompt, run.tokens_output, run.tokens_thought].some((v) => typeof v === 'number');
         const tokens = { prompt: run?.tokens_prompt ?? 0, output: run?.tokens_output ?? 0, thought: run?.tokens_thought ?? 0 };
-        const cost = known ? estimateCost(tokens, price) : o.live ? CALL_MAX_USD : 0;
+        const cost = known ? estimateCost(tokens, answerPrice(priceBook, res?.model, price, MODEL)) : o.live ? CALL_MAX_USD : 0;
         if (!known && o.live) rep.tokensUnknown = true;
         for (const k of Object.keys(tokens)) {
           totals.tokens[k] += tokens[k];
@@ -248,7 +251,7 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
         }
         rep.aiCalls += 1;
         rep.masked = run ? { input_masked: run.input_masked, memo_masked: run.memo_masked } : rep.masked;
-        entry.run = run ? { outcome: run.outcome, latency_ms: run.latency_ms, model: run.model, tokens } : null;
+        entry.run = run ? { outcome: run.outcome, latency_ms: run.latency_ms, model: res?.model ?? run.model, tokens } : null;
         entry.cost = cost;
         settleCall(ledger, reserved, { ai: true, runId: res?.run_id ?? null, tokens, known: known || !o.live, cost });
       }

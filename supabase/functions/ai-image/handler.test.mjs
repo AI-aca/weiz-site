@@ -246,7 +246,7 @@ test('품질 거절: 3:2 가 아닌 그림 · 형식이 다른 그림은 검사 
   }
 });
 
-test('실패: [가짜:한도] limit_google · [가짜:고장] error(같은 모델로만 다시 시도) → outcome failed, 그림 없음', async () => {
+test('실패: [가짜:한도] limit_google · [가짜:고장] error(2순위까지 막힘) → outcome failed, 그림 없음', async () => {
   for (const [mark, reason] of [
     ['한도', 'limit_google'],
     ['고장', 'error'],
@@ -295,4 +295,90 @@ test('기록 마침 실패는 응답을 바꾸지 않고 코드만 남김', asyn
   const r = await run(w);
   assert.equal(r.body.ok, true);
   assert.ok(w.logs.includes('finish_ai_run_not_open'));
+});
+
+// ── 2순위 모델로 넘어가기(원장님 결정 2026-12-28 — _shared/model-fallback.ts) ──
+
+const NAMES = { draw: ['gemini-nano-banana-3', 'gemini-nano-banana-2.1'], check: ['gemini-4-neon', 'gemini-helium'] };
+const modelIn = (url) => /models\/([^:]+):/.exec(url)[1];
+const down = (status, word) => ({ status, text: async () => JSON.stringify({ error: { code: status, status: word } }) });
+const parts200 = (parts) => ({ status: 200, text: async () => JSON.stringify({ candidates: [{ content: { parts }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } }) });
+const drawn = parts200([{ inlineData: { mimeType: 'image/png', data: FAKE_IMAGE_PNG } }]);
+const checked = (over = {}) => parts200([{ text: JSON.stringify({ has_person: false, has_text: false, has_logo: false, edge_navy: true, reason: '', ...over }) }]);
+/** by = 모델 이름마다의 답. wait = 부를 때마다 흐르는 시간 */
+function byModel(by, wait = 0) {
+  let t = 0;
+  const w = world({ env: { AI_IMAGE_MODE: 'live', GEMINI_API_KEY: 'k' } });
+  w.live = (url) => {
+    t += wait;
+    return by[modelIn(url)] ?? drawn;
+  };
+  w.deps.now = () => NOW + t;
+  w.deps.sleep = async (ms) => void (t += ms);
+  return w;
+}
+const models = (w) => w.fetches.map((f) => modelIn(f.url));
+const [D1, D2] = NAMES.draw;
+const [C1, C2] = NAMES.check;
+
+test('2순위: 그림 1순위 429 → 다시 429 → 2순위가 그리고 검사는 1순위 그대로, 같은 규격 · 기록 한 줄 · checks.fallback', async () => {
+  const w = byModel({ [D1]: down(429, 'RESOURCE_EXHAUSTED'), [D2]: drawn, [C1]: checked() });
+  const r = await run(w);
+  assert.deepEqual(models(w), [D1, D1, D2, C1]);
+  assert.deepEqual([r.body.ok, r.body.model, r.body.check_model], [true, D2, C1]);
+  assert.deepEqual(JSON.parse(w.fetches[2].init.body).generationConfig.imageConfig, { aspectRatio: '3:2', imageSize: '1K' });
+  assert.deepEqual([w.begins.length, w.finishes.length, w.begins[0].p_model, r.body.tries_left], [1, 1, D1, 2]);
+  assert.deepEqual(w.finishes[0].p_checks.fallback, { model: D2, from_error: 'http_429_resource_exhausted' });
+  assert.equal('check_fallback' in w.finishes[0].p_checks, false);
+});
+
+test('2순위: 이미지 검사만 막히면 검사만 넘어가고, 2순위 검사도 사람 · 글자를 똑같이 거절한다', async () => {
+  const w = byModel({ [D1]: drawn, [C1]: down(404, 'NOT_FOUND'), [C2]: checked() });
+  const r = await run(w);
+  assert.deepEqual(models(w), [D1, C1, C2]);
+  assert.deepEqual([r.body.ok, r.body.model, r.body.check_model], [true, D1, C2]);
+  assert.deepEqual(w.finishes[0].p_checks.check_fallback, { model: C2, from_error: 'http_404_not_found' });
+  const bad = byModel({ [D1]: down(503, 'UNAVAILABLE'), [D2]: drawn, [C1]: down(503, 'UNAVAILABLE'), [C2]: checked({ has_text: true }) });
+  const b = await run(bad);
+  assert.deepEqual(models(bad), [D1, D1, D2, C1, C1, C2]);
+  assert.deepEqual([b.body.ok, b.body.reason, b.body.model, b.body.flags, 'image' in b.body], [false, 'rejected', D2, ['text'], false]);
+  assert.deepEqual([bad.finishes[0].p_outcome, bad.finishes[0].p_checks.fallback.model, bad.finishes[0].p_checks.check_fallback.model], ['rejected', D2, C2]);
+});
+
+test('2순위: 그림 · 검사 모두 2순위도 막히면 실패(그림 미반환), 400 · 403 · 검사에 걸린 그림은 넘어가지 않는다', async () => {
+  const both = byModel({ [D1]: down(429, 'RESOURCE_EXHAUSTED'), [D2]: down(429, 'RESOURCE_EXHAUSTED') });
+  const r = await run(both);
+  assert.deepEqual(models(both), [D1, D1, D2]);
+  assert.deepEqual([r.body.reason, both.finishes[0].p_outcome, both.finishes[0].p_checks.fallback.model], ['limit_google', 'failed', D2]);
+  const chk = byModel({ [D1]: drawn, [C1]: down(503, 'UNAVAILABLE'), [C2]: down(503, 'UNAVAILABLE') });
+  const c = await run(chk);
+  assert.deepEqual([models(chk).join(), c.body.code, 'image' in c.body], [[D1, C1, C1, C2].join(), 'check_http_503_unavailable', false]);
+  assert.equal(chk.finishes[0].p_checks.check_fallback.model, C2);
+  for (const [status, word] of [[400, 'INVALID_ARGUMENT'], [403, 'PERMISSION_DENIED']]) {
+    const w = byModel({ [D1]: down(status, word) });
+    assert.equal((await run(w)).body.ok, false);
+    assert.deepEqual([models(w).join(), w.finishes[0].p_checks], [D1, null], String(status));
+  }
+  const person = byModel({ [D1]: drawn, [C1]: checked({ has_person: true }) });
+  assert.equal((await run(person)).body.reason, 'rejected');
+  assert.deepEqual(models(person), [D1, C1]);
+});
+
+test('2순위: 남은 시간이 30초보다 적으면 그림도 검사도 넘어가지 않고, 30초면 넘어간다', async () => {
+  const gen = byModel({ [D1]: down(429, 'RESOURCE_EXHAUSTED') }, 80_001);
+  assert.equal((await run(gen)).body.reason, 'limit_google');
+  assert.deepEqual(models(gen), [D1]);
+  const just = byModel({ [D1]: down(429, 'RESOURCE_EXHAUSTED') }, 80_000);
+  await run(just);
+  assert.deepEqual(models(just), [D1, D2]);
+  const chk = byModel({ [D1]: drawn, [C1]: down(503, 'UNAVAILABLE'), [C2]: checked() }, 40_001);
+  assert.equal((await run(chk)).body.code, 'check_http_503_unavailable');
+  assert.deepEqual(models(chk), [D1, C1]);
+});
+
+test('2순위: 가짜 응답 [가짜:2순위] 는 그림 · 검사 모두 2순위가 답한 모양', async () => {
+  const w = world();
+  const r = await run(w, { center_id: 'songdo', post_id: 7, theme_hint: '[가짜:2순위] 겨울 안내' });
+  assert.deepEqual([r.body.ok, r.body.model, r.body.check_model], [true, D2, C2]);
+  assert.deepEqual([w.finishes[0].p_checks.fallback.model, w.finishes[0].p_checks.check_fallback.model], [D2, C2]);
 });
