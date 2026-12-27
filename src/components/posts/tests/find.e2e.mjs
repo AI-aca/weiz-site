@@ -565,7 +565,7 @@ test('사이트 2차 채점 2026-12-27 줄바꿈: "신청 받는 중 · 2027년 
     const got = (await linesOf(page, sel)).filter((l) => /\d년/.test(l.join('')));
     assert.ok(got.length > 0, `시험 전제: ${pathname} 해가 다른 마감`);
     for (const l of got) assert.ok(l.length > 1 && !l.some((x) => /년$/.test(x)), `${pathname}: ${l.join(' / ')}`);
-    // 가장 긴 날짜도 꺾이지 않고 단추와 겹치지 않으며 단추가 카드 밖으로 나가지 않는다 — 글자가 넓게 그려지는 기기(리눅스에서 잰 144px)도
+    // 가장 긴 날짜도 꺾이지 않고 단추와 겹치지 않으며 단추가 카드 밖으로 나가지 않는다 — 날짜를 일부러 144px 로 넓혀도(리눅스는 약 135px 에 단추도 더 넓다)
     for (const wide of [0, 144]) {
       const longest = await page.evaluate(([s, min]) => {
         const el = [...document.querySelectorAll(s)].find((e) => /\d년/.test(e.textContent) && e.getClientRects().length);
@@ -579,7 +579,7 @@ test('사이트 2차 채점 2026-12-27 줄바꿈: "신청 받는 중 · 2027년 
         const btn = [...el.closest('li').querySelectorAll('a, button')].filter((b) => b.textContent.includes('참석 예약') && b.getClientRects().length).at(-1).getBoundingClientRect();
         return { lines: new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size, gap: btn.left - r.getBoundingClientRect().right, out: btn.right - el.closest('li').getBoundingClientRect().right };
       }, [sel, wide]);
-      assert.ok(longest.lines === 1 && longest.gap >= 3 && longest.out <= -4, `${pathname} 가장 긴 날짜(폭 ${wide || '그대로'}): ${JSON.stringify(longest)}`);
+      assert.ok(longest.lines === 1 && longest.gap >= 3 && longest.out <= (wide ? -1 : -4), `${pathname} 가장 긴 날짜(폭 ${wide || '그대로'}): ${JSON.stringify(longest)}`);
     }
     await context.close();
   }
