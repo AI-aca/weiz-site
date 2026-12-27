@@ -593,8 +593,8 @@ test('PR 430 채점: 센터 메인 가로 넘김 줄에서 해가 다른 마감 
     await page.evaluate(() => document.querySelector('#notice').scrollIntoView({ behavior: 'instant' }));
     await page.waitForFunction(() => !document.querySelector('#notice[data-font-hold], #notice [data-font-hold]'));
     await page.evaluate(async () => {
-      const el = document.querySelector('#notice .pcard__ev-state');
-      await document.fonts.load(`700 14px ${getComputedStyle(el).fontFamily}`, document.querySelector('#notice').textContent);
+      // 대체 글꼴 이름은 넣지 않는다 — 기기에 없는 local() 글꼴이면 받기가 오류로 끝난다(GitHub 리눅스)
+      await document.fonts.load('700 14px Pretendard', document.querySelector('#notice').textContent);
       await document.fonts.ready;
     });
     assert.ok(await page.evaluate(() => getComputedStyle(document.querySelector('#notice .pcard__ev-state')).fontFamily.startsWith('Pretendard')), '사이트 글꼴이 아님');
