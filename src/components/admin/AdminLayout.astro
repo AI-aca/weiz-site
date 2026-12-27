@@ -3165,8 +3165,9 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     margin-top: 0;
   }
 
-  /* 설명 글 바로 아래 "AI 에게 전할 말" 칸: 다른 칸 사이와 같은 16px(사이트 채점 1227b) */
-  .adm-ai [data-ai-intro] ~ .adm-field {
+  /* 설명 글 바로 아래 "AI 에게 전할 말" 칸(글쓰기 · 소식지): 다른 칸 사이와 같은 16px(사이트 채점 1227b) */
+  .adm-ai [data-ai-intro] ~ .adm-field,
+  .adm-nl-ai > .adm-help ~ .adm-field {
     margin-top: 16px;
   }
 
