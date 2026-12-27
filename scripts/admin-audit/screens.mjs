@@ -10,8 +10,9 @@ import { fillClass } from '../../src/lib/admin/__tests__/write.e2e.mjs';
 export { MANAGER, OWNER };
 export const ROLES = { manager: MANAGER, owner: OWNER };
 
+// 분류는 사이트의 실제 값(src/lib/posts.ts STORY_CATEGORIES 의 한글 이름) — 영어 값을 넣으면 목록에 운영에 없는 이름표가 보인다(사이트 채점 1227b)
 const post = (id, type, status, o = {}) => ({
-  id, type, center_id: type === 'admission' ? null : 'songdo', category: type === 'story' ? 'class' : null, title: `[가짜] ${type} 글 ${id}`,
+  id, type, center_id: type === 'admission' ? null : 'songdo', category: type === 'story' ? '센터 이모저모' : null, title: `[가짜] ${type} 글 ${id}`,
   summary: null, body: '[가짜] 본문입니다.', cover_url: null, images: [], attachments: [], pinned: false, consent_confirmed: false,
   template: null, template_data: null, event_id: null, status,
   published_at: status === 'published' ? '2026-12-01T00:00:00Z' : null,
