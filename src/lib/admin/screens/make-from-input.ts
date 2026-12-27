@@ -83,6 +83,8 @@ export interface Chosen extends MfItem {
   note?: string;
   /** 앞의 PDF 를 뺐지만 이름 · 연락처 열 때문에 글자로 둔 PDF — note 대신 PDF_TEXT_WORDS.keptText 를 보인다 */
   keptText?: boolean;
+  /** 글자만 읽는 PDF 의 뒷부분이 상한에서 잘렸다는 말(앞에 빈칸, 안 잘렸으면 '') — 안내가 keptText 로 바뀌어도 이어 붙인다 */
+  cutNote?: string;
   /** 뽑을 때 빼고 읽은 것(머리글 · 잘림 등 — 그림은 docImages 줄로 따로) */
   warnings?: string[];
   /** 문서 속 그림을 읽지 않음 */
@@ -645,7 +647,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     if (pdf.state !== 'text') return fail(pdf.state === 'locked' ? PDF_TEXT_WORDS.locked : PDF_TEXT_WORDS.secondNot(pdf.state));
     const pics = await extractPdfImages(bytes);
     const c = cutText(pdf.text, limit());
-    add({ id: `mf${++seq}`, name: f.name, size: f.size, kind: 'txt', file: f, text: c.text, pdf, pics, note: `${PDF_TEXT_WORDS.second(pdf)}${c.cut ? ` 뒷부분은 ${limit().toLocaleString('en-US')}자에서 잘렸습니다.` : ''}` });
+    const cutNote = c.cut ? ` 뒷부분은 ${limit().toLocaleString('en-US')}자에서 잘렸습니다.` : '';
+    add({ id: `mf${++seq}`, name: f.name, size: f.size, kind: 'txt', file: f, text: c.text, pdf, pics, cutNote, note: `${PDF_TEXT_WORDS.second(pdf)}${cutNote}` });
     finish(job);
     st.asks = [];
     st.before = st.before === 'open' ? 'none' : st.before;
@@ -668,7 +671,8 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
       return '';
     }
     st.items = st.items.map((c) => (c === next ? { ...c, kind: 'pdf', note: undefined, text: next.pdf?.text ?? next.text } : c));
-    return PDF_TEXT_WORDS.nowWhole(next.name);
+    // 꺼짐: AI 가 읽지 않는다 — 그 자료 줄에 보이는 말(offLines)을 그대로 알린다
+    return closed() && next.pdf ? `${next.name}: ${PDF_TEXT_WORDS.read(next.pdf)}` : PDF_TEXT_WORDS.nowWhole(next.name);
   }
 
   async function choose(picked: File, job: Working): Promise<void> {
@@ -1116,7 +1120,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   function itemRow(c: Chosen, i: number): HTMLElement {
     const off = closed();
     // 빼고 난 뒤에 꺼짐을 알게 되기도 한다 — 그릴 때마다 지금 상태로 적는다
-    const note = c.keptText && c.pdf ? PDF_TEXT_WORDS.keptText(c.pdf, off) : c.note;
+    const note = c.keptText && c.pdf ? `${PDF_TEXT_WORDS.keptText(c.pdf, off)}${c.cutNote ?? ''}` : c.note;
     const many = rules() === 'new' && st.items.length > 1;
     const small = (label: string, attr: string, onclick: () => void, disabled = false) =>
       h('button', { type: 'button', class: 'adm-btn adm-btn--small', [attr]: '', disabled, 'aria-label': `${c.name}: ${label}`, onclick }, label);
