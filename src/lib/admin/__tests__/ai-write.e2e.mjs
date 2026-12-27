@@ -31,6 +31,7 @@ import { AI_TEXT, FAIL_TEXT } from '../ai-write.ts';
 import { fakeImages, lookRow } from './look-write.e2e.mjs';
 import { tables as auditTables } from '../../../../scripts/admin-audit/screens.mjs';
 import { STORY_CATEGORIES } from '../../posts.ts';
+import { handle as aiWriteHandle } from '../../../../supabase/functions/ai-write/handler.ts';
 import { WANT as MAKE_TEXT, assertFirstView, cap, directLanding, firstView } from './make-polish.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'write');
@@ -787,6 +788,54 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     assert.ok(done.includes('POST posts published'), done.join(', '));
     assert.equal(done.at(-1), 'POST post_sources');
   });
+
+  // 메모에 없는 추천 말(unsupported_fit)은 알림만(PR 433 채점): 서버 함수(가짜 제미나이) → 결과 화면 노란 상자 → [이 글 쓰기] → 확인 요청 · 공개까지 막지 않는다
+  const FIT_LINE = '꼼꼼히 공부하려는 학생에게 잘 맞습니다.';
+  const fitFn = (admin) => async (body) =>
+    (
+      await aiWriteHandle('POST', 'Bearer t', async () => body, {
+        env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]', AI_WRITE_TEMPLATES: 'class_open' },
+        userId: async () => 'u',
+        admin: async () => ({ role: admin.role, center_id: admin.center_id }),
+        centerName: async () => '송도센터',
+        post: async () => null,
+        schoolNames: async () => [],
+        begin: async () => ({ data: { run_id: 101, tries_left: 2 }, error: null }),
+        finish: async () => ({ error: null }),
+        fetch: async () => {
+          const out = { title: '개념을 말로 풀어 보는 수학 반', summary: '풀이를 공책에 쓰고 다시 풀어 보는 수학 반입니다.', paragraphs: ['교과서 개념을 자기 말로 설명해 봅니다.', FIT_LINE] };
+          return { status: 200, text: async () => JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify(out) }] }, finishReason: 'STOP', index: 0 }] }) };
+        },
+        now: () => 0,
+        sleep: async () => {},
+        log: () => {},
+      })
+    ).body;
+  for (const [width, admin] of [[360, MANAGER], [1280, MANAGER], [360, OWNER], [1280, OWNER]]) {
+    const owner = admin === OWNER;
+    await scenario(`추천 말 알림 ${width}px ${owner ? '원장님' : '운영실'}: 노란 상자에 한 줄 · 걸린 문장만 보이고 [이 글 쓰기] → ${owner ? '공개' : '확인 요청'}까지 막지 않는다`, async () => {
+      const page = await newPage(width, { height: HEIGHT });
+      const log = await mock(page, ref, { admin, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': fitFn(admin) } });
+      await (owner ? ownerToMake : toMake)(page, base);
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result]').waitFor();
+      assert.equal(await page.locator('[data-ai-result]').getAttribute('data-ai-result'), 'passed', '추천 말 때문에 막힘');
+      const box = page.locator('[data-ai-tone-warns]');
+      assert.equal(await box.locator('.adm-progress__t').textContent(), '확인할 곳 1곳 — 쓰기 · 공개는 막지 않습니다');
+      assert.deepEqual(await box.locator('li').allTextContents(), [`본문 · 추천 말: "꼼꼼히 공부하려는 학생에게 잘 맞습니다" — 메모에 없는 추천 말이 있는지 확인해 주세요. 문장: "${FIT_LINE}"`]);
+      await checkScreen(page, `추천 말 알림 ${width}`, width);
+      await shot(page, `ai-fit-${owner ? 'owner' : 'manager'}-${width}.png`);
+      await page.getByRole('button', { name: '이 글 쓰기' }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await toRequestStep(page);
+      await request(page, owner ? '공개' : undefined);
+      const done = writes(log).map((l) => `${l.method} ${l.table}${l.body?.status ? ` ${l.body.status}` : ''}`);
+      assert.ok(done.includes(owner ? 'POST posts published' : 'PATCH posts pending'), done.join(', '));
+      const out = writes(log).find((l) => l.table === 'post_sources').body.ai_output;
+      assert.ok(out.body.includes(FIT_LINE), '추천 문장이 남은 채로 저장되어야 함');
+      assert.deepEqual([out.passed, out.hits], [true, []]);
+    });
+  }
 
   // 재확인 구멍 1 · 2 · 3(2026-12-08): 보이지 않는 글자 끼우기 · 저장 전 새로 고침 · 다른 칸으로 옮기기
   const toFixed = async (page, owner = false) => {

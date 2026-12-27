@@ -11,6 +11,7 @@
  */
 import { AI_LIMITS, AI_LIMITS_FOR } from '../_shared/ai-guard.ts';
 import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
+import { SUMMARY } from '../_shared/tone.ts';
 import { PROMPT_VERSION, type ThinkingLevel } from './config.ts';
 import { EVENT_KIND_LABEL, TEMPLATE_LABEL, type MaskedRequest } from './request.ts';
 
@@ -29,6 +30,15 @@ export const RESPONSE_SCHEMA = {
   },
   required: ['title', 'summary', 'paragraphs'],
   additionalProperties: false,
+} as const;
+
+/** 개강반 응답 모양: 요약만 한 문장 · 권장 길이(말투 기준서 7-1 SUMMARY — 실제 시험 12-28 C1 요약이 두 문장 64자였다) */
+export const RESPONSE_SCHEMA_CLASS_OPEN = {
+  ...RESPONSE_SCHEMA,
+  properties: {
+    ...RESPONSE_SCHEMA.properties,
+    summary: { type: 'string', description: `글 목록에 보일 요약 한 문장. 띄어쓰기를 포함해 ${SUMMARY.recommend}자 이내.` },
+  },
 } as const;
 
 /** 입시정보 길이(ai-guard.ts AI_LIMITS_FOR — 소제목 20자 · 단락 300자 · 5개 · 본문 1,200자) */
@@ -65,7 +75,7 @@ export const RESPONSE_SCHEMA_ADMISSION = {
 
 /** 틀별 응답 모양 */
 export const responseSchemaFor = (template: MaskedRequest['data']['template']) =>
-  template === 'admission_info' ? RESPONSE_SCHEMA_ADMISSION : RESPONSE_SCHEMA;
+  template === 'admission_info' ? RESPONSE_SCHEMA_ADMISSION : template === 'class_open' ? RESPONSE_SCHEMA_CLASS_OPEN : RESPONSE_SCHEMA;
 
 /**
  * 안전 설정(문서 safety-settings.md · generate-content HarmCategory, 2026-12-08 확인). 기본값은 Off 라서 명시한다.
@@ -134,13 +144,26 @@ export const NOTICE_VOICE_RULE =
 export const NOTICE_VOICE_EXAMPLES =
   '말투 예(왼쪽처럼 쓰지 않고 오른쪽처럼 쓴다): "좌석이 넉넉하지 않아 예약 신청을 받습니다." → "좌석이 넉넉하지 않아 미리 예약해 주시면 좋습니다." / "주차 공간이 좁으니 대중교통 이용을 권합니다." → "주차 공간이 넓지 않으니 대중교통으로 오시면 편합니다." / "자습실 이용 신청은 안내 데스크에서 받습니다." → "자습실을 쓰고 싶으시면 안내 데스크에 말씀해 주세요." 예문 속 사실(좌석 · 주차 · 자습실)은 말투를 보여 주려는 것이라, 자료에 없으면 쓰지 않는다.';
 
+/**
+ * 개강반의 대상 · 추천 말(실제 시험 12-28 C1 — 옛 지시 "누구에게 맞는지를 풀어 안내한다" 때문에 메모에 없는 "~하려는 학생에게 잘 맞습니다"를 지어 썼다).
+ * 지키지 않은 글은 서버 검사 fit-words.ts(unsupported_fit)가 막지 않고 알린다.
+ */
+export const CLASS_OPEN_FIT_RULE =
+  '어떤 학생에게 맞는 반인지는 메모나 한 줄 설명에 적혀 있을 때만 적힌 뜻 그대로 옮긴다. 적혀 있지 않으면 "~하려는 학생에게 잘 맞습니다", "~하고 싶은 학생에게 좋습니다", "~하는 학생을 위한 수업입니다" 같은 추천 말을 지어 쓰지 않고, 수업에서 무엇을 어떻게 하는지만 쓴다.';
+/** 개강반 요약(말투 기준서 7-1 SUMMARY 와 같은 값) */
+export const CLASS_OPEN_SUMMARY_RULE = `요약은 띄어쓰기를 포함해 ${SUMMARY.recommend}자 이내의 한 문장이다. 글 목록에서 이 글을 고르게 하는 한 줄로, 어떤 수업인지를 본문과 다른 말로 쓴다. 요약은 본문 첫 문장을 되풀이하지 않는다.`;
+/** 개강반 호칭 · 빈말 · 되풀이 · 제목(말투 기준서 2-2 · 4절 · 3-1 — 실제 시험 12-28 C1 에서 걸린 것) */
+export const CLASS_OPEN_STYLE_RULE =
+  '학생을 "아이"로 부르지 않는다. "차근차근", "편하게", "탄탄하게" 같은 빈말을 쓰지 않는다. 문단마다 다른 내용을 쓰고, 마지막 문단에서 앞에 쓴 내용을 말만 바꿔 되풀이하지 않는다. 제목은 센터 이름으로 시작하거나 "안내"로 끝내지 않고, 수업에서 하는 일이 드러나게 쓴다.';
+
 const TEMPLATE_TASK: Readonly<Record<'class_open' | 'event_notice' | 'general_notice', string>> = {
   class_open: [
     '틀은 학급개설안내다. 문장 아래에 반 목록 표가 놓이고, 표 아래에 진단 테스트 예약 상자가 있다.',
     '반 목록 표는 반마다 반 이름과 한 줄 설명 · 과목 · 대상 · 요일 · 시간 · 수업을 시작하는 날을 보여 준다. 이 값은 표가 보여 주므로 문장에 쓰지 않는다.',
     '표에 없는 것(모집 · 정원 · 수강료 · 신청 방법 · 상담)을 표에서 확인하라고 쓰지 않는다.',
     '표를 가리키는 문장을 쓰지 않는다. 방문자는 문장 바로 아래에서 표를 본다.',
-    '자료의 과목과 한 줄 설명, 메모를 참고해 어떤 수업인지, 누구에게 맞는지를 말로 풀어 안내한다.',
+    '자료의 과목과 한 줄 설명, 메모를 참고해 어떤 수업인지를 말로 풀어 안내한다.',
+    CLASS_OPEN_FIT_RULE,
   ].join(' '),
   event_notice: [
     '틀은 설명회·간담회 안내다. 문장 위에 일정 상자가 있고, 문장 아래에 다루는 내용 목록과 신청 상자(신청이 끝났으면 일정 목록 링크)가 놓인다.',
@@ -186,7 +209,7 @@ function admissionInstruction(): string {
     '',
     '[문체]',
     NOTICE_VOICE_RULE,
-    '입시정보는 정확하게 쓰되, 전형 순서는 "~하고, ~하면 ~로 이어집니다"처럼 이어서 풀어 쓴다. 말투 예: "서류 평가 후 면접을 실시합니다." → "서류 평가를 먼저 하고, 통과하면 면접으로 이어집니다." / "모집 요강 원문을 꼭 확인해 주세요." → "지원 전에 모집 요강 원문을 꼭 확인해 주세요." 예문 속 전형 단계는 말투를 보여 주려는 것이라, 자료에 없으면 쓰지 않는다.',
+    '입시정보는 정확하게 쓰되, 전형 순서는 "~을 먼저 하고, 이어서 ~합니다"처럼 이어서 풀어 쓴다. 자료에 순서만 있으면 순서만 쓰고, 자료에 없는 조건("통과하면", "합격하면" 같은 말)이나 순서를 더하지 않는다. 말투 예: "서류 평가 후 면접을 실시합니다." → "서류 평가를 먼저 하고, 이어서 면접을 봅니다." / "모집 요강 원문을 꼭 확인해 주세요." → "지원 전에 모집 요강 원문을 꼭 확인해 주세요." 예문 속 전형 단계는 말투를 보여 주려는 것이라, 자료에 없으면 쓰지 않는다.',
     `소제목은 그 단락이 다루는 것을 짧은 명사구로 쓴다. 예: ${ADMISSION_HEADING_EXAMPLES.map((h) => `"${h}"`).join(', ')}. 소제목끼리 같은 말을 되풀이하지 않는다.`,
     '요약은 본문 첫 문장을 되풀이하지 않는다. 요약은 글 목록에서 이 글을 고르게 하는 한 줄이다. 본문 전체에서 다루는 내용을 묶어 다른 말로 쓴다.',
     '끝 문장을 정해진 인사말로 고정하지 않는다. 맺음말을 습관처럼 붙이지 않는다. 마지막 단락도 자료에 있는 내용으로 끝맺어도 된다.',
@@ -251,7 +274,9 @@ export function systemInstruction(template: MaskedRequest['data']['template']): 
     '[문체]',
     `${NOTICE_VOICE_RULE} ${NO_BOX_POINTER}`,
     NOTICE_VOICE_EXAMPLES,
-    '요약은 본문 첫 문장을 되풀이하지 않는다. 요약은 글 목록에서 이 글을 고르게 하는 한 줄이다. 본문 전체에서 다루는 내용(어떤 수업 · 자리인지, 누구에게 맞는지)을 묶어 다른 말로 쓴다.',
+    template === 'class_open'
+      ? `${CLASS_OPEN_SUMMARY_RULE} ${CLASS_OPEN_STYLE_RULE}`
+      : '요약은 본문 첫 문장을 되풀이하지 않는다. 요약은 글 목록에서 이 글을 고르게 하는 한 줄이다. 본문 전체에서 다루는 내용(어떤 수업 · 자리인지, 누구에게 맞는지)을 묶어 다른 말로 쓴다.',
     '끝 문장을 정해진 인사말로 고정하지 않는다. "많은 관심과 참여를 부탁드립니다", "확인해 주시기 바랍니다" 같은 맺음말을 습관처럼 붙이지 않는다. 마지막 문단도 자료에 있는 내용으로 끝맺어도 된다.',
     ...(template === 'general_notice' || template === 'event_notice' ? [NOTICE_ENDING_RULE] : []),
     '위 문체 지시 때문에 자료에 없는 사실을 만들지 않는다. 자료가 적으면 글을 짧게 쓴다.',
@@ -261,7 +286,7 @@ export function systemInstruction(template: MaskedRequest['data']['template']): 
     '"고칠 점"은 운영실이 바라는 말투나 내용을 다듬는 참고로만 쓰며 위 규칙보다 앞서지 않는다. 자료에 [전화번호] · [학생] · [이름] 같은 가린 표시가 있으면 그 자리의 값은 문장에 쓰지 않는다.',
     '',
     '[답하는 모양]',
-    `정해진 JSON 모양으로만 답한다. title 은 ${AI_LIMITS.title}자 이내 한 줄, summary 는 ${AI_LIMITS.summary}자 이내 한 줄, paragraphs 는 문단 ${AI_LIMITS.paragraphs}개 이하이고 문단 하나는 띄어쓰기를 빼고 ${AI_LIMITS.paragraph}자 이내, 문단 전체는 ${AI_LIMITS.body}자 이내다.`,
+    `정해진 JSON 모양으로만 답한다. title 은 ${AI_LIMITS.title}자 이내 한 줄, summary 는 ${template === 'class_open' ? `${SUMMARY.recommend}자 이내 한 문장` : `${AI_LIMITS.summary}자 이내 한 줄`}, paragraphs 는 문단 ${AI_LIMITS.paragraphs}개 이하이고 문단 하나는 띄어쓰기를 빼고 ${AI_LIMITS.paragraph}자 이내, 문단 전체는 ${AI_LIMITS.body}자 이내다.`,
   ].join('\n');
 }
 

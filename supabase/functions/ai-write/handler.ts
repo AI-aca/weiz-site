@@ -35,6 +35,7 @@
  *     입시정보는 소제목(heading)마다 과장 낱말을 보고, toneCheck 에는 "## " 없이 단락 글만 빈 줄로 이어 본문으로 넘긴다.
  *   경고(toneCheck level 'warn'): 막지 않는다. checks.hits · warns(사람 이름 의심) · 기록(p_checks)에 넣지 않고
  *     응답 맨 위 tone_warns(있을 때만)로 따로 담는다 — 화면이 이름 물음과 섞지 않게.
+ *     개강반의 메모에 없는 추천 말 알림(unsupported_fit — fitGuard)도 여기에만 담는다.
  *
  * ── 수업 살펴보기(class_look) 요청 · 응답 약속(수업 살펴보기 계획서 Kc7Lq2Wx9Tn4Rb8 P4 — 화면 P5 는 이 표만 보고 붙인다) ──
  * 흐름은 look-handler.ts, 요청 검사 look-request.ts, 사진 관문 look-photos.ts, 지시 look-prompt.ts, 검사 look-check.ts, 가짜 응답 look-fake.ts.
@@ -142,6 +143,7 @@ import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type
 import { fakeFetch } from './fake.ts';
 import { callGemini, type AiDraftParts, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { geminiRequestBody } from './prompt.ts';
+import { againBasis, FIT_WHY, unsupportedFits } from './fit-words.ts';
 import { unsupportedFacts } from './ground-words.ts';
 import { RESULT_CLAIM_WHY, resultClaims } from './look-rules.ts';
 import { handleLook } from './look-handler.ts';
@@ -304,6 +306,8 @@ export interface ToneGuardHit {
 /** 입력에 없는 사실 주장(unsupported_fact) · 실적처럼 읽히는 표현(result_claim) — factGuard */
 export type FactGuardRule = 'unsupported_fact' | 'result_claim';
 export type FactGuardHit = Omit<ToneGuardHit, 'rule'> & { rule: FactGuardRule };
+/** 입력에 없는 추천 말 알림 — fitGuard(막지 않음) */
+export type FitGuardHit = Omit<ToneGuardHit, 'rule' | 'level'> & { rule: 'unsupported_fit'; level: 'warn' };
 
 /** aiTextCheck 걸림 + 말투 걸림 + 사실 걸림 */
 type GuardHit = Omit<AiHit, 'rule'> & { rule: AiRule | ToneGuardRule | FactGuardRule };
@@ -395,6 +399,20 @@ export function factGuard(
   return hits;
 }
 const FACT_WHY = '입력 글에 없는 비용 · 장소 · 준비물 · 교통 · 마감 · 효과 · 상 이야기입니다. 입력에 있는 내용만 씁니다.';
+
+/**
+ * 추천 말 검사(개강반만): 메모 · 한 줄 설명 · 고칠 점에 대상 말이 없는데 "~하려는 학생에게 잘 맞습니다" 꼴이 나오면 알린다(unsupported_fit).
+ * 막지 않는다: 메모에 적는 꼴이 끝이 없어, 막으면 메모대로 쓴 글까지 막힌다(PR 433 채점). 알리는 꼴 · 알리지 않는 꼴은 fit-words.ts 머리말.
+ */
+export function fitGuard(draft: { title: string; summary: string; body: string }, input: { data: unknown; memo: string; again: string | null }): FitGuardHit[] {
+  const d = input.data as { template?: unknown; classes?: readonly { desc: string }[] };
+  if (d.template !== 'class_open') return [];
+  const src = [input.memo, againBasis(input.again ?? ''), ...(d.classes ?? []).map((c) => c.desc)].join('\n');
+  return (['title', 'summary', 'body'] as const).flatMap((field) => {
+    const t = draft[field].normalize('NFC');
+    return unsupportedFits(t, src).map((w): FitGuardHit => ({ rule: 'unsupported_fit', field, sentence: sentenceAt(t, Math.max(0, t.indexOf(w))), match: w, why: FIT_WHY, level: 'warn' }));
+  });
+}
 
 function logChecks(c: GuardResult, names: LogNames) {
   // 의심(warn)은 가리지 않은 이름일 수 있어 규칙 · 칸만 남긴다
@@ -610,9 +628,11 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   const tone = toneGuard(draft);
   // 8-2) 사실 검사(입시정보 뺌): 입력에 없는 사실 주장 · 실적 표현은 불합격
   const facts = admission ? [] : factGuard(draft, m);
+  // 8-3) 추천 말 검사(개강반만): 입력에 없는 "~학생에게 잘 맞습니다"는 막지 않고 tone_warns 로 알린다
+  const warns = [...tone.warns, ...fitGuard(draft, m)];
   const blocks = [...tone.blocks, ...facts];
   const checks: GuardResult = blocks.length ? { ...guarded, passed: false, hits: [...guarded.hits, ...blocks] } : guarded;
-  const toneOut = tone.warns.length ? { tone_warns: tone.warns } : {};
+  const toneOut = warns.length ? { tone_warns: warns } : {};
   const allowedOut = checks.allowed ? { allowed: checks.allowed } : {};
   await finish({
     p_outcome: checks.passed ? 'passed' : 'rejected',
