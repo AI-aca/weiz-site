@@ -40,18 +40,20 @@ export async function adminLateScenarios({ scenario, newPage, ref, base }) {
   const SCREENS = ['', 'review', 'write', 'make-from', 'inquiries', 'notices', 'stories', 'admission', 'events', 'results', 'center', 'tuition', 'accounts', 'logs'];
   await scenario('늦은조각 360px 로그인 없음: 14개 화면 모두 "로그인이 필요합니다"만 — 시작 절차 · 화면 코드 · 수파베이스를 받지 않는다 · 로그인 뒤 돌아올 주소', async () => {
     const page = await newPage(360);
-    const got = [];
+    // 파일마다 한 번만 센다: PC 통신이 멈춰 stall-safe 가 쪽을 다시 열면 같은 파일을 또 청한다(이름이 같아도 다른 파일이면 따로 센다)
+    const files = new Set();
     page.on('request', (r) => {
-      const m = SCRIPT.exec(new URL(r.url()).pathname);
-      if (m) got.push(m[1]);
-      if (r.url().startsWith(supabaseOrigin())) got.push('서버');
+      const { pathname } = new URL(r.url());
+      if (SCRIPT.test(pathname)) files.add(pathname);
+      if (r.url().startsWith(supabaseOrigin())) files.add('서버');
     });
     for (const s of SCREENS) {
-      got.length = 0;
+      files.clear();
       await page.goto(`${base}/admin/${s ? `${s}/` : ''}`, { waitUntil: 'networkidle' });
       assert.match(await stateText(page), /로그인이 필요합니다/, s);
       const next = new URL(await page.locator('[data-admin-state] a').getAttribute('href'), base).searchParams.get('next');
       assert.equal(next, `/admin/${s ? `${s}/` : ''}`);
+      const got = [...files].map((p) => SCRIPT.exec(p)?.[1] ?? p);
       const heavy = got.filter((n) => ['boot', 'supabase', 'write', 'make-from', 'inbox', 'posts', 'review', 'results', '서버'].includes(n));
       assert.deepEqual(heavy, [], `/admin/${s} 로그인 전에 받은 것: ${got.join(' ')}`);
       assert.ok(got.length <= 8, `/admin/${s} 로그인 전 스크립트 ${got.length}개: ${got.join(' ')}`);
