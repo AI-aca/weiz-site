@@ -113,6 +113,16 @@ test('PR 428 채점 2: 주제 · 교재 + 학년 목록은 묻지 않고, 이름
   assert.deepEqual(asked('- 현미경 98점\n- 유리수 중1 금상\n- 고대사 가람중 2학년'), ['현미경', '유리수', '고대사']);
 });
 
+test('PR 432 채점: "점" · "론"으로 끝나는 이름도 묻는다 — 점수 말 · 과목 말은 정한 낱말만 뺀다', () => {
+  const tails = ['98점', '1등급', '금상', '합격', '가람중', '중1', '2학년'];
+  const missed: string[] = [];
+  for (const name of ['김은점', '이순점', '박한점', '김아론', '박샤론', '이태론'])
+    for (const line of [...tails.flatMap((x) => [`- ${name} ${x}`, `- ${name}(${x})`]), `- 가람중 ${name}`]) if (asked(line).join() !== name) missed.push(line);
+  assert.deepEqual(missed, []);
+  for (const w of ['고', '저'].map((x) => `최${x}점`)) assert.deepEqual(asked(`- ${w} 98점\n- ${w}: 60점`), [], w);
+  assert.deepEqual(asked('- 정수론 고1\n- 조합론 고1\n- 진화론 고1\n- 기준점 70점\n- 가산점 5점'), []);
+});
+
 test('docs/08 알려진 한계(점수를 다른 꼴로 적은 줄): 지금은 묻지 않는다 — 규칙을 넓히면 문서도 함께 고친다', () => {
   for (const text of ['- 김서율 98점입니다.', '김서율 98점입니다', '- 김서율 98/100', '- 김서율 A+', '- 김서율 상위 1%', '- 김서율 최우수', '- 가람고 합격 김서율', '- 김서율 KAIST 합격']) assert.deepEqual(asked(text), [], text);
 });
