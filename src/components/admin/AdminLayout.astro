@@ -3186,14 +3186,21 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
   }
 
   /*
-   * 자료로 만들기 ③ 확인에서 위아래로 이어지는 상자: 이름 물음 · 안내 상자 · [모두 맞음] 줄 · 접은 상자(PR 431 채점 — 짝마다 help-box.e2e.mjs 가 잰다).
+   * 자료로 만들기 ③ 확인에서 위아래로 이어지는 상자: 이름 물음 · 안내 상자 · [모두 맞음] 줄 · 접은 상자 · 안내 줄 · "넣지 않은 것 없음" 줄(PR 431 · 435 채점 — 짝마다 help-box.e2e.mjs 가 잰다).
    * 접은 상자끼리는 다른 화면과 같은 12px 그대로
    */
   [data-mf-stage='check'] > .adm-ask,
   [data-mf-stage='check'] > .adm-return-box,
   [data-mf-stage='check'] > [data-mf-ok-all-box],
-  [data-mf-stage='check'] > :not(.adm-fold) + .adm-fold {
+  [data-mf-stage='check'] > :not(.adm-fold) + .adm-fold,
+  [data-mf-stage='check'] > .adm-mf-warn,
+  [data-mf-stage='check'] > p[data-mf-omitted] {
     margin-top: 16px;
+  }
+
+  /* 안내 줄이 이어지면(못 읽은 그림 · 못 읽은 PDF 쪽) 한 묶음으로 보이게 */
+  [data-mf-stage='check'] > .adm-mf-warn + .adm-mf-warn {
+    margin-top: 8px;
   }
 
   .adm-ai__direct {

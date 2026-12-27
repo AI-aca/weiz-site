@@ -21,6 +21,8 @@ import { confirmPdf } from './pdf-pick-steps.mjs';
 const GAP = 16;
 const SHOTS = process.env.ADMIN_FIX_SHOTS;
 
+const MEMO = '[가짜] 3월 2일 개강 중1 심화수학 화목 5시~7시 새 반을 안내합니다';
+
 /** ③ 확인 화면의 상자(이름, 자리). 접은 상자끼리는 12px 그대로 */
 const CHECK_BOXES = [
   ['사진 글 안내', '[data-mf-gate]'],
@@ -31,6 +33,8 @@ const CHECK_BOXES = [
   ['다른 기관 이름', '[data-mf-warns]'],
   ['넣지 않은 것', 'details[data-mf-omitted]'],
   ['비워 둔 곳', '[data-mf-blanked]'],
+  ['안내 줄', 'p.adm-mf-warn'],
+  ['넣지 않은 것 없음', 'p[data-mf-omitted]'],
 ];
 const NAMES = { name_suspects: [{ where: 'points.0', words: ['노가비'], text: '가짜 응답입니다. 담임 노가비 안내입니다.' }], blanked: [{ where: 'points.0', problem: 'pending_name' }] };
 const REJECT = { ok: false, reason: 'rejected', hits: [{ rule: 'length', field: 'body', sentence: '', match: '368자', why: '[가짜] 문단이 깁니다.', level: 'block' }] };
@@ -39,24 +43,27 @@ const PRIVACY = { blanked: [{ where: 'points.0', problem: 'privacy' }] };
 /** 이름, 캡처 이름, 가짜 응답에 덮을 값(ask: 빠진 요일 · sure: 노란 칸 없음 · omitted), 자료에 못 읽은 그림이 있는지, 위에서 아래로 이어진 짝 */
 const CHECK_CASES = [
   ['이름 물음 · 빠진 것', 'names-missing', { ...NAMES, ask: true, omitted: ['[가짜] 주차 안내'] }, false, ['설명 글 → 이름 물음', '이름 물음 → 빠진 것', '빠진 것 → 모두 맞음', '만든 글 → 넣지 않은 것', '넣지 않은 것 → 비워 둔 곳']],
-  ['이름 물음 · 모두 맞음 · 불합격 · 다른 기관', 'names-okall', { ...NAMES, ...REJECT, ...WARNS }, false, ['설명 글 → 이름 물음', '이름 물음 → 모두 맞음', '모두 맞음 → 불합격', '불합격 → 다른 기관 이름', '안내 줄 → 비워 둔 곳']],
-  ['이름 물음 · 불합격', 'names-rejected', { ...NAMES, ...REJECT, sure: true }, false, ['설명 글 → 이름 물음', '이름 물음 → 불합격', '안내 줄 → 비워 둔 곳']],
-  ['이름 물음 · 다른 기관', 'names-warns', { ...NAMES, ...WARNS, sure: true }, false, ['설명 글 → 이름 물음', '이름 물음 → 다른 기관 이름', '안내 줄 → 비워 둔 곳']],
-  ['모두 맞음 · 다른 기관', 'okall-warns', { ...WARNS, ...PRIVACY }, false, ['설명 글 → 모두 맞음', '모두 맞음 → 다른 기관 이름', '안내 줄 → 비워 둔 곳']],
-  ['못 읽은 그림 · 사진 글 안내', 'pics-gate', { gate: true, sure: true, ...WARNS }, true, ['안내 줄 → 사진 글 안내', '사진 글 안내 → 다른 기관 이름']],
-  ['못 읽은 그림 · 이름 물음', 'pics-names', { ...NAMES, sure: true }, true, ['안내 줄 → 이름 물음', '안내 줄 → 비워 둔 곳']],
-  ['못 읽은 그림 · 빠진 것', 'pics-missing', { ask: true, sure: true }, true, ['안내 줄 → 빠진 것']],
-  ['못 읽은 그림 · 모두 맞음', 'pics-okall', {}, true, ['안내 줄 → 모두 맞음']],
-  ['못 읽은 그림 · 불합격', 'pics-rejected', { ...REJECT, sure: true }, true, ['안내 줄 → 불합격']],
-  ['못 읽은 그림 · 다른 기관', 'pics-warns', { ...WARNS, sure: true }, true, ['안내 줄 → 다른 기관 이름']],
+  ['이름 물음 · 모두 맞음 · 불합격 · 다른 기관', 'names-okall', { ...NAMES, ...REJECT, ...WARNS }, false, ['설명 글 → 이름 물음', '이름 물음 → 모두 맞음', '모두 맞음 → 불합격', '불합격 → 다른 기관 이름', '만든 글 → 넣지 않은 것 없음', '넣지 않은 것 없음 → 비워 둔 곳']],
+  ['이름 물음 · 불합격', 'names-rejected', { ...NAMES, ...REJECT, sure: true }, false, ['설명 글 → 이름 물음', '이름 물음 → 불합격', '만든 글 → 넣지 않은 것 없음', '넣지 않은 것 없음 → 비워 둔 곳']],
+  ['이름 물음 · 다른 기관', 'names-warns', { ...NAMES, ...WARNS, sure: true }, false, ['설명 글 → 이름 물음', '이름 물음 → 다른 기관 이름', '만든 글 → 넣지 않은 것 없음', '넣지 않은 것 없음 → 비워 둔 곳']],
+  ['모두 맞음 · 다른 기관', 'okall-warns', { ...WARNS, ...PRIVACY }, false, ['설명 글 → 모두 맞음', '모두 맞음 → 다른 기관 이름', '만든 글 → 넣지 않은 것 없음', '넣지 않은 것 없음 → 비워 둔 곳']],
+  ['못 읽은 그림 · 사진 글 안내', 'pics-gate', { gate: true, sure: true, ...WARNS }, true, ['설명 글 → 안내 줄', '안내 줄 → 사진 글 안내', '사진 글 안내 → 다른 기관 이름', '만든 글 → 넣지 않은 것 없음']],
+  ['못 읽은 그림 · 이름 물음', 'pics-names', { ...NAMES, sure: true }, true, ['설명 글 → 안내 줄', '안내 줄 → 이름 물음', '만든 글 → 넣지 않은 것 없음', '넣지 않은 것 없음 → 비워 둔 곳']],
+  ['못 읽은 그림 · 빠진 것', 'pics-missing', { ask: true, sure: true }, true, ['설명 글 → 안내 줄', '안내 줄 → 빠진 것', '만든 글 → 넣지 않은 것 없음']],
+  ['못 읽은 그림 · 모두 맞음', 'pics-okall', {}, true, ['설명 글 → 안내 줄', '안내 줄 → 모두 맞음', '만든 글 → 넣지 않은 것 없음']],
+  ['못 읽은 그림 · 불합격', 'pics-rejected', { ...REJECT, sure: true }, true, ['설명 글 → 안내 줄', '안내 줄 → 불합격', '만든 글 → 넣지 않은 것 없음']],
+  ['못 읽은 그림 · 다른 기관', 'pics-warns', { ...WARNS, sure: true }, true, ['설명 글 → 안내 줄', '안내 줄 → 다른 기관 이름', '만든 글 → 넣지 않은 것 없음']],
+  ['뺀 PDF 쪽 · 설명회', 'pdf-event', { pdf: true, kind: 'event_notice' }, false, ['설명 글 → 안내 줄', '안내 줄 → 빠진 것', '만든 글 → 넣지 않은 것 없음']],
+  ['뺀 PDF 쪽 · 일반 공지', 'pdf-general', { pdf: true, kind: 'general_notice', sure: true }, false, ['설명 글 → 안내 줄', '안내 줄 → 빠진 것', '만든 글 → 넣지 않은 것 없음']],
+  ['설명회 · 이름 물음', 'event-names', { ...NAMES, kind: 'event_notice' }, false, ['설명 글 → 이름 물음', '이름 물음 → 빠진 것', '만든 글 → 넣지 않은 것 없음', '넣지 않은 것 없음 → 비워 둔 곳']],
 ];
 /** 가짜 모드 서버 응답에 상황 값을 덮는다. 그림을 붙인 요청은 파일 읽기가 닫힌 서버처럼 돌려준다(글자만 다시 읽음) */
-const checkFn = ({ ask, sure, gate, omitted, ...over }) => {
+const checkFn = ({ ask, sure, gate, omitted, pdf, ...over }) => {
   const real = extractFn(true);
   return async (body) => {
     // 문서 글자도 메모처럼 읽는다(가짜 모드의 문서 응답에는 반 칸이 없다)
-    const r = await real(body?.source ? { ...body, source: 'memo', files: undefined } : body);
-    if (body?.files?.length) return { ok: false, reason: 'off', code: 'files_closed', message: '[가짜] 닫힘', run_id: null, masked: null, build: r.build };
+    const r = await real(body?.source ? { ...body, source: 'memo', files: undefined, ...(pdf ? { text: MEMO } : {}) } : body);
+    if (body?.files?.length && !pdf) return { ok: false, reason: 'off', code: 'files_closed', message: '[가짜] 닫힘', run_id: null, masked: null, build: r.build };
     if (!r?.extracted) return r;
     const [c] = r.extracted.facts.classes;
     if (sure) for (const v of Object.values(c)) Object.assign(v, { status: 'ok', guess: [] });
@@ -180,7 +187,6 @@ export async function helpBoxScenarios({ scenario, newPage, ref, base }) {
     }
   }
 
-  const MEMO = '[가짜] 3월 2일 개강 중1 심화수학 화목 5시~7시 새 반을 안내합니다';
   // 포스터 크기 · 무늬가 있는 그림(작거나 단색이면 글자가 없다고 보고 보내지 않는다)
   const strip = Buffer.from({ length: 1131 * 240 * 3 }, (_, i) => (i * 2654435761) >>> 24);
   const pic = await sharp({ create: { width: 1131, height: 1600, channels: 3, background: '#1d3b6a' } })
@@ -188,6 +194,9 @@ export async function helpBoxScenarios({ scenario, newPage, ref, base }) {
     .png()
     .toBuffer();
   const doc = Buffer.from(docxWithPics([MEMO], [{ file: 'image1.png', bytes: pic }]));
+  const jpg = { bytes: new Uint8Array(await sharp({ create: { width: 640, height: 480, channels: 3, background: '#7a8899' } }).jpeg().toBuffer()), width: 640, height: 480 };
+  // 둘째 쪽을 빼고 보낸다 — ③ 에 "빼고 읽은 쪽" 안내 줄이 남는다
+  const twoPages = Buffer.from(pdfWithPics([{ line: '', jpg }, { line: '', jpg }]));
   for (const width of [360, 1280]) {
     for (const [name, file, over, unread, pairs] of CHECK_CASES) {
       await scenario(`상자1228 ${width}px ③ 확인 ${name}: 이어진 상자마다 위 간격 ${GAP}px`, async () => {
@@ -199,23 +208,26 @@ export async function helpBoxScenarios({ scenario, newPage, ref, base }) {
         if (unread) {
           await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 새 반.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: doc });
           await page.locator('[data-mf-chosen="docx"]').waitFor();
+        } else if (over.pdf) {
+          await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 안내.pdf', mimeType: 'application/pdf', buffer: twoPages });
+          await page.locator('[data-mf-chosen="pdf"]').waitFor();
         } else await page.locator('[data-mf-memo]').fill(MEMO);
         await page.locator('[data-mf-read]').click();
         const kind = page.locator('[data-mf-stage="kind"]');
         await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"]').first().waitFor({ timeout: 60_000 });
         if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
-        if (unread) await confirmPdf(page);
+        if (unread || over.pdf) await confirmPdf(page, over.pdf ? { drop: [2] } : {});
         await kind.waitFor({ timeout: 60_000 });
-        // 사진 글로 보인 자료는 개강반으로 바꿔 만든다(③ 에 사진 글 안내가 남는다)
-        if (over.gate) {
+        // 사진 글로 보인 자료는 개강반으로 바꿔 만든다(③ 에 사진 글 안내가 남는다). 다른 종류(설명회 · 일반 공지)도 여기서 고른다
+        if (over.gate || over.kind) {
           await page.locator('[data-mf-other] > summary').click();
-          await page.locator('[data-mf-kind="class_open"]').click();
+          await page.locator(`[data-mf-kind="${over.kind ?? 'class_open'}"]`).click();
         } else await page.locator('[data-mf-keep]').click();
         const scope = page.locator('[data-mf-stage="check"]');
         await scope.waitFor();
         assert.equal(await page.locator('[data-mf-pics-unread]').count(), unread ? 1 : 0, '못 읽은 그림 안내 줄');
         const got = await scope.evaluate((el, boxes) => {
-          const nameOf = (e) => boxes.find(([, sel]) => e.matches(sel))?.[0] ?? (e.matches('p.adm-mf-warn, p[data-mf-omitted]') ? '안내 줄' : e.matches('p.adm-help') ? '설명 글' : e.matches('.adm-section') ? '만든 글' : e.outerHTML.slice(0, 60));
+          const nameOf = (e) => boxes.find(([, sel]) => e.matches(sel))?.[0] ?? (e.matches('p.adm-help') ? '설명 글' : e.matches('.adm-section') ? '만든 글' : e.outerHTML.slice(0, 60));
           return [...el.children].flatMap((b) => {
             if (!boxes.some(([, sel]) => b.matches(sel))) return [];
             const up = b.previousElementSibling;
@@ -228,7 +240,19 @@ export async function helpBoxScenarios({ scenario, newPage, ref, base }) {
           await page.screenshot({ path: path.join(SHOTS, `check-${file}-${width}.png`) });
         }
         assert.deepEqual(got.map((x) => x.pair), pairs, '상자 차례');
-        assert.deepEqual(got, pairs.map((pair) => ({ pair, gap: pair === '넣지 않은 것 → 비워 둔 곳' ? 12 : GAP })), '③ 확인의 상자 사이');
+        assert.deepEqual(got, pairs.map((pair) => ({ pair, gap: pair === '넣지 않은 것 → 비워 둔 곳' ? 12 : GAP })), '③ 확인의 상자 · 안내 줄 사이');
+        if (over.pdf) {
+          assert.match(await page.locator('[data-mf-pdf-left]').textContent(), /2쪽/, '뺀 쪽 안내 줄');
+          // 안내 줄이 둘이면(그림 · PDF) 그 사이는 8px — 같은 줄을 하나 더 넣어 잰다
+          const two = await page.locator('[data-mf-pdf-left]').evaluate((p) => {
+            const more = p.cloneNode(true);
+            p.after(more);
+            const gap = more.getBoundingClientRect().top - p.getBoundingClientRect().bottom;
+            more.remove();
+            return Math.round(gap);
+          });
+          assert.equal(two, 8, '이어진 안내 줄 사이');
+        }
         await checkScreen(page, `③ 확인 ${name} ${width}`, width);
       });
     }

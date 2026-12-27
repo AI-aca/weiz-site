@@ -278,6 +278,8 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'summary', '요약 칸에 초점이 없습니다');
       // 칸 바로 아래(글 만들기 화면과 같은 모양 — field-error.ts)
       assert.equal(await page.locator('[data-field="summary"]').evaluate((el) => el.closest('.adm-field')?.querySelector('[data-field-error]')?.textContent ?? ''), tip);
+      // 요약을 비웠을 때 쓰이는 것(post-description.ts)을 그대로 적는다(PR 434 채점)
+      assert.match(await page.locator('[data-field="summary"]').evaluate((el) => el.closest('.adm-field').textContent), /검색 · 공유 설명에는 본문의 문장을 씁니다\(표 · 목록 줄은 뺍니다\)/);
       await shot(page, `review-fix-opened-${width}.png`);
     });
   }

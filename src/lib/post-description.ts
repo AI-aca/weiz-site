@@ -14,9 +14,35 @@ const LIST_LINE = /^\s*(?:\*\*)?(?:[-*+–—](?=\s|[가-힣])|([·•ㆍ∙‣�
 
 /**
  * 정해 두지 않은 머리 기호: 줄 맨 앞이 글자 · 숫자가 아닌 기호 + 띄어쓰기("▲ ", "→ ", "⭐ ", "㉠ ", "❶ ")면 목록 줄로 본다. 글자처럼 생긴 머리 "(가)" · "ㅇ" 도.
- * 따옴표 · 괄호 · 말줄임으로 시작하는 문장과 소제목(#) · 접는 명단 여는 줄(:::)은 아니다
+ * 따옴표 · 괄호 · 말줄임으로 시작하는 문장과 소제목(#) · 접는 명단 여는 줄(:::), 반 이름 "(가)반은 …" 은 아니다
  */
-const MARK_LINE = /^\s*(?:\*\*)?(?:(?![#"'“”‘’「『《〈<([{【…]|:::)[^\p{L}\p{Nd}\s]+\s|\([가나다라마바사아자차카타파하]\)|[ㄱ-ㅎ]\s)/u;
+const MARK_LINE = /^\s*(?:\*\*)?((?![#"'“”‘’「『《〈<([{【…]|:::)[^\p{L}\p{Nd}\s]+(?=\s)|\([가나다라마바사아자차카타파하]\)(?!반(?:[은는이의에을과도]|\s))|[ㄱ-ㅎ](?=\s))/u;
+
+/** 문장으로 끝나는 줄("△ ABC 를 그립니다", "☎ 번호로 전화 주세요") — "▲ 김가짜 98점" 은 아니다 */
+const SENTENCE_END = /\s\S.*(?:니다|니까|세요|[해어아여예에까지네군]요|죠|[한된인은는]다|[이있없했었았였겠]다)[.!?…~]*(?:\*\*)?\s*$/;
+
+/** 머리 기호. 차례를 매기는 글자("(가)" · "ㄱ" · "㉠" · "⑴" · "❶")는 줄마다 달라도 한 기호로 본다 */
+function markOf(line: string | undefined): string | null {
+  const mark = MARK_LINE.exec(line ?? '')?.[1];
+  if (!mark) return null;
+  return /[\p{L}\p{N}\u3200-\u32ff]/u.test(mark) ? '차례' : mark;
+}
+
+/**
+ * 머리 기호로 시작하는 줄이 목록인가: 문장이 아니면 한 줄뿐이어도 목록, 문장이면 같은 기호의 줄이 (빈 줄을 건너뛰어) 위나 아래에 이어질 때만.
+ * 기호를 앞에 단 보통 문장까지 설명에서 빠지던 것을 고쳤다(PR 434 채점)
+ */
+function markedList(lines: readonly string[], i: number): boolean {
+  const mark = markOf(lines[i]);
+  if (!mark) return false;
+  if (!SENTENCE_END.test(lines[i])) return true;
+  const near = (step: number): string | undefined => {
+    let at = i + step;
+    while (lines[at] !== undefined && !lines[at].trim()) at += step;
+    return lines[at];
+  };
+  return [-1, 1].some((step) => markOf(near(step)) === mark);
+}
 
 /**
  * 표와 목록 줄을 뺀 줄들. 설명(검색 · 공유 · RSS · 검색용 자료)에는 문장만 쓴다 — 학생 이름은 거의 표와 목록에 적히는데,
@@ -35,7 +61,7 @@ function proseLines(text: string): string[] {
     const kept = title.get(i);
     if (kept !== undefined) return [kept];
     // 목록 줄 바로 아래 들여 쓴 줄은 그 항목이 이어진 것
-    inList = LIST_LINE.test(line) || MARK_LINE.test(line) || (inList && /^\s+\S/.test(line));
+    inList = LIST_LINE.test(line) || markedList(lines, i) || (inList && /^\s+\S/.test(line));
     return inList || line.includes('|') ? [] : [line];
   });
 }

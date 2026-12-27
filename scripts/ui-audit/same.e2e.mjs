@@ -208,7 +208,7 @@ try {
       ['/songdo/notices/', 'main ul.plist__list'],
       ['/songdo/', '#notice [data-list]'],
     ];
-    for (const [set, data] of [['', evData], [' 해 넘김', evYear]]) for (const width of [320, 340, 360, 1440]) {
+    for (const [set, data] of [['', evData], [' 해 넘김', evYear]]) for (const width of [320, 340, 360, 393, 414, 1440]) {
       for (const [p, sel] of EV_LISTS) {
         const { page, context } = await openPage(browser, base + p, { width, data });
         await settle(page);

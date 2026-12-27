@@ -587,33 +587,37 @@ test('사이트 2차 채점 2026-12-27 줄바꿈: "신청 받는 중 · 2027년 
 });
 
 test('PR 430 채점: 센터 메인 가로 넘김 줄에서 해가 다른 마감 카드도 [참석 예약] 크기 · 자리가 옆 카드와 같고 "마감"만 남지 않는다(휴대폰 폭마다)', async () => {
-  for (const width of [320, 340, 360, 375, 390]) {
+  for (const width of [320, 340, 360, 366, 375, 380, 381, 384, 390, 393, 400, 408, 412, 414, 418, 424, 430]) {
     const { page, context } = await open('/songdo/', width);
     await page.evaluate(() => document.fonts.ready);
     const got = await page.evaluate(() => {
       const cards = [...document.querySelectorAll('#notice .pcard--ev')];
       const out = [];
       const beside = (card) => card.querySelector('.pcard__ev-btn').getBoundingClientRect().top < card.querySelector('.pcard__ev-state').getBoundingClientRect().bottom;
-      const short = cards.filter((c) => c.querySelector('[data-long]:not([data-wide])')).map(beside);
+      const short = cards.filter((c) => c.querySelector('[data-long]')).map(beside);
+      // 지금 카드가 "날짜 + 마감"을 한 덩어리로 묶는지(card-event.ts cardEventParts) — 넣는 글도 실제 카드와 같은 꼴로 나눈다
+      const joined = cards.some((c) => /마감$/.test(c.querySelector('[data-long] .nb')?.textContent ?? ''));
       const set = (card, text, long, time) => {
         const el = card.querySelector('.pcard__ev-state');
         el.toggleAttribute('data-long', long);
         el.toggleAttribute('data-time', time);
-        el.toggleAttribute('data-wide', long && !time);
-        const m = /^(.*?)(\d+년 \S+\s\S+)(.*)$/.exec(text);
+        const m = (joined && !time && /^(.*· )(.+)()$/.exec(text)) || /^(.*?)(\d+년 \S+\s\S+)(.*)$/.exec(text);
         el.replaceChildren(...(m ? [m[1], Object.assign(document.createElement('span'), { className: 'nb', textContent: m[2] }), m[3]] : [text]));
         const box = card.getBoundingClientRect();
         const b = card.querySelector('.pcard__ev-btn').getBoundingClientRect();
         const s = el.getBoundingClientRect();
         const t = card.querySelector('.pcard__title').getBoundingClientRect();
         const last = document.createRange();
-        const tail = el.lastChild;
+        const all = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const texts = [];
+        while (all.nextNode()) texts.push(all.currentNode);
+        const tail = texts.findLast((n) => n.data.includes('마감'));
         const at = tail.data.lastIndexOf('마감');
         last.setStart(tail, at);
         last.setEnd(tail, at + 1);
         const before = document.createRange();
-        const nb = el.querySelector('.nb')?.firstChild ?? tail;
-        const end = nb === tail ? tail.data.indexOf(')') : nb.length - 1;
+        const nb = texts.findLast((n) => n.data.includes(')'));
+        const end = nb.data.indexOf(')');
         before.setStart(nb, end);
         before.setEnd(nb, end + 1);
         const same = time || Math.abs(last.getBoundingClientRect().top - before.getBoundingClientRect().top) < 5;
