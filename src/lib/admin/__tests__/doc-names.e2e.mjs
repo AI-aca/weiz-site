@@ -106,6 +106,22 @@ export async function docNamesScenarios({ scenario, newPage, ref, base }) {
     return { page, log };
   };
 
+  // PR 427 채점: 점수와 나란히 적은 목록 · "최종 합격자" 머리 아래도 본문에 옮기기 전에 묻는다
+  for (const width of [360, 1280])
+    await scenario(`이름 틈 ${width}px 자료로 만들기 [직접 쓰기]: "이름 98점" 줄은 옮기기 전에 묻고, 답하지 않으면 가려서 넣는다`, async () => {
+      const { page } = await open(width, MANAGER);
+      await put(page, base, 'general_notice', 'notice', lines('점수 안내.hwpx', '[가짜] 시험 결과를 알려 드립니다.', '김서율 98점', '이나래 금상', '수학 1등급', '중등 심화반 중2'));
+      const at = await direct(page);
+      if (process.env.NAME_GAP_SHOTS) await page.screenshot({ path: path.join(process.env.NAME_GAP_SHOTS, `make-from-${width}.png`), fullPage: true });
+      assert.equal(at, 'ask', '이름을 묻지 않고 본문에 넣음');
+      assert.deepEqual(await page.locator('[data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['김서율', '이나래']);
+      assert.equal(await direct(page), 'info');
+      const body = await bodyOf(page).inputValue();
+      assert.doesNotMatch(body, /김서율|이나래/);
+      assert.match(body, /김O율 98점/);
+      assert.match(body, /중등 심화반 중2/);
+    });
+
   for (const width of [360, 1280]) {
     for (const [who, admin, button] of [['센터 관리자', MANAGER, '확인 요청'], ['총괄 관리자', OWNER, '공개']]) {
       await scenario(`AI 없이 문서의 이름 ${width}px ${who}: 열 확인 · 이름 물음 → 답하지 않고 건너뜀 → 가린 꼴로 들어가 [${button}]`, async () => {

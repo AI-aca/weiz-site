@@ -686,6 +686,12 @@ export function honorKeepBody(text: string): HonorKeep {
   return { body: out.join('\n'), masked, lines: [...at] };
 }
 
+/** 이름 때문에 막는 줄인가: 이름 머리 칸의 가리지 않은 이름 · 이름 머리 칸이 없는 학생 줄의 첫 낱말 */
+const honorNamed = (r: HonorRow): boolean => r.named && !isMaskedName(r.name);
+const honorFirst = (r: HonorRow): boolean => !r.named && !isMaskedName(r.name) && HONOR_WORD_RE.test(r.name) && !HONOR_NOT_NAME.has(r.name) && !r.school;
+/** honorHits 가 이름으로 이미 막은 줄의 글자 — 이름 물음(name-check.ts)이 같은 줄의 낱말을 다시 적지 않게 */
+export const honorBlockedRows = (text: string): string[] => honorRows(text).filter((r) => honorNamed(r) || honorFirst(r)).map((r) => r.sentence);
+
 /**
  * 내신 우수자 본문의 명단 블록 밖 표 · 줄 검사(막음): 이름 머리 칸의 가리지 않은 이름(roster_name — 이름 글자는 적지 않음) ·
  * 90점 미만 · 숫자가 아닌 점수(roster_score). 이름 머리 칸이 없는 줄의 이름 같은 낱말은 name-check.ts 가 묻는다.
@@ -695,9 +701,9 @@ export function honorHits(label: string, text: string): CheckHit[] {
   const scores: CheckHit[] = [];
   for (const r of honorRows(text)) {
     const masked = isMaskedName(r.name);
-    if (r.named && !masked) names.push({ kind: 'roster_name', field: label, sentence: r.where, match: '', why: ROSTER_NAME_WHY, where: r.where });
+    if (honorNamed(r)) names.push({ kind: 'roster_name', field: label, sentence: r.where, match: '', why: ROSTER_NAME_WHY, where: r.where });
     // 이름 머리 칸이 없는 학생 줄: 첫 낱말이 이름 같은 한글(2~4자)인데 가린 꼴이 아니면 막는다(묻지 않음 — [이름이 아닙니다] 한 번으로 실명이 지나가지 않게, 권고 1)
-    else if (!r.named && !masked && HONOR_WORD_RE.test(r.name) && !HONOR_NOT_NAME.has(r.name) && !r.school) names.push({ kind: 'roster_name', field: label, sentence: r.where, match: '', why: HONOR_FIRST_WHY, where: r.where });
+    else if (honorFirst(r)) names.push({ kind: 'roster_name', field: label, sentence: r.where, match: '', why: HONOR_FIRST_WHY, where: r.where });
     if (r.score === null) continue;
     const who = masked ? r.name : r.where;
     if (scoreNotNumber(r.score)) scores.push({ kind: 'roster_score', field: label, sentence: r.where, match: `${who} ${r.score ? '점수 숫자 아님' : '점수 빈 칸'}`, why: ROSTER_SCORE_BAD_WHY, where: r.where });

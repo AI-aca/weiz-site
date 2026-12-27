@@ -50,6 +50,18 @@ test('고정 묶음: 이름 있는 글 놓침 0 · 잘못 물음은 글마다 �
   assert.ok(falseAsks <= FALSE_ASK_LIMIT, `잘못 물음 ${falseAsks}건 > 한도 ${FALSE_ASK_LIMIT}`);
 });
 
+test('PR 427 채점: 이름 + 점수 줄 · 합격자 표는 막고, 내신 우수자에서는 명단 규칙이 이미 막은 줄의 이름을 다시 적지 않는다', () => {
+  const list = '- 김서율 98점\n- 이나래 금상';
+  const hits = personNameHits([{ label: '본문', text: list }]);
+  assert.equal(verdict(hits), 'blocked');
+  assert.deepEqual(hits.map((x) => [x.match, x.sentence]), [['김서율', '- 김서율 98점'], ['이나래', '- 이나래 금상']]);
+  assert.deepEqual(personNameHits([{ label: '본문', text: list }], ['김서율', '이나래']), []);
+  // 내신 우수자: 점수로 끝나는 줄은 honorHits 가 낱말 없이 막는다 — 이름 줄에는 그 규칙이 못 보는 상 줄만
+  const honor: CheckField[] = [{ label: '본문', text: list, kind: 'body', honor: true }];
+  assert.deepEqual(publishCheck(honor).map((x) => x.kind), ['roster_name']);
+  assert.deepEqual(personNameHits(honor).map((x) => x.match), ['이나래']);
+});
+
 test('학년 · 학년 범위는 이름 후보가 아니다 — 화면(src/lib) · 서버(_shared 복사본) 같은 결과', () => {
   const forms = ['초6~중1 학부모 대상', '초6-중1 학부모', '초6 ~ 중1 학부모', '초6/중1 학부모', '초3~초6 학부모', '중3~고1 학부모', '고1~고3 학부모', '예비중1 학부모', '예비 중1 학부모님', '초5-6 학부모', '중등 학부모', '초등 고학년 학부모', '고3 학생'];
   for (const s of forms) {

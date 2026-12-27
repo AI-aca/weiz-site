@@ -5,7 +5,7 @@
  * (../ai-guard.ts maskInput — ai-write.ts maskMemo 가 부르는 것, 서버 함수는 _shared 복사본)를 칸마다 돌린다:
  *   확실(이름 + 호칭, "박서연 학생이")  → maskInput 의 names
  *   의심(직함 뒤 · 띄어 쓴 이름 · "서연이가" 꼴) → maskInput 의 suspects
- *   늘어선 이름(참가자 · 명단 줄, 이름 열 — 호칭이 없어 위 둘이 못 찾는 것) → ./name-list.ts listNames(PR 380 채점). 내신 우수자 본문은 honorHits 가 막으므로 뺀다.
+ *   늘어선 이름(참가자 · 명단 줄, 이름 열 — 호칭이 없어 위 둘이 못 찾는 것) → ./name-list.ts listNames(PR 380 채점). 내신 우수자 본문은 honorHits 가 막는 줄을 빼고 rowNames(점수 · 상 · 학교와 나란히 적은 낱말, 합격자 표)만 묻는다(PR 427 채점).
  *   이름으로 정해진 낱말(물음에 "이름입니다" · 답하지 않아 가림 · [고치러 가기]) → 앞뒤에 무엇이 붙었든 들어 있으면(./name-known.ts, PR 380 재채점)
  * 모두 같은 줄로 묻는다(공개하는 글이라 확실한 이름도 막고 사람이 고치게 한다).
  *
@@ -28,9 +28,9 @@ import { HOLIDAYS } from '../holidays.ts';
 import { stripHidden } from '../text-guard.ts';
 import { splitTableRow, tableSpans } from '../body-table.ts';
 import { askKey } from './ai-write.ts';
-import { LIST_WHY, listNames } from './name-list.ts';
+import { LIST_WHY, listNames, rowNames } from './name-list.ts';
 import { knownNamesIn } from './name-known.ts';
-import { sentenceAt, type CheckField, type CheckHit } from './publish-check.ts';
+import { honorBlockedRows, sentenceAt, type CheckField, type CheckHit } from './publish-check.ts';
 
 /** 공식 공휴일 이름(긴 것 먼저) */
 const HOLIDAY_NAMES = [...new Set(HOLIDAYS.map((x) => x.name))].sort((a, b) => b.length - a.length);
@@ -69,6 +69,12 @@ export function wordPattern(key: string): RegExp {
   return new RegExp([...key].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s?'), 'u');
 }
 
+/** 내신 우수자 본문: honorHits 가 이름으로 이미 막은 줄은 빼고, 점수 · 상 · 학교와 나란히 적은 낱말 · 합격자 표의 칸만 묻는다 */
+function honorAsks(text: string): string[] {
+  const blocked = honorBlockedRows(text);
+  return rowNames(text).filter((w) => !blocked.some((s) => s.includes(w)));
+}
+
 /** 칸마다 사람 이름으로 보이는 낱말(낱말마다 한 줄, 처음 나온 칸 · 문장). notNames = "이름이 아닙니다"로 답한 낱말 */
 export function personNameHits(fields: readonly CheckField[], notNames: Iterable<string> = [], known: KnownNames = { words: [], keys: [] }): CheckHit[] {
   const no = new Set([...notNames].map(askKey));
@@ -90,7 +96,7 @@ export function personNameHits(fields: readonly CheckField[], notNames: Iterable
     // 명단 이름 칸은 비우고 본다(roster_name 이 따로 막는다 — 이름 글자가 이 줄에 새지 않게). 자리는 그대로라 문장도 이 글에서 찾는다
     const text = blankRosterNames(stripHidden(raw));
     const r = maskInput(blankHolidays(text), { notNames: [...no] });
-    const words: { word: string; why: string; at?: { index: number; end: number } }[] = [...r.names.map((word) => ({ word, why: SURE_NAME_WHY })), ...r.suspects.map((s) => ({ word: s.text, why: s.why, at: s })), ...(honor ? [] : listNames(text)).map((word) => ({ word, why: LIST_WHY }))];
+    const words: { word: string; why: string; at?: { index: number; end: number } }[] = [...r.names.map((word) => ({ word, why: SURE_NAME_WHY })), ...r.suspects.map((s) => ({ word: s.text, why: s.why, at: s })), ...(honor ? honorAsks(text) : listNames(blankHolidays(text))).map((word) => ({ word, why: LIST_WHY }))];
     for (const w of words) {
       const key = askKey(w.word);
       if (key.length < 2 || seen.has(key) || no.has(key) || isMaskedName(key) || isMaskedPersonName(key)) continue;
