@@ -317,10 +317,13 @@ export const AI_TEXT = {
   recoverError: '서버 기록을 확인하지 못했습니다. 잠시 뒤 [결과 불러오기]를 다시 눌러 주세요.',
 } as const;
 
+/** 서버만 보는 규칙의 화면 이름(없으면 규칙 코드가 그대로 보인다) */
+const SERVER_RULE_LABEL: Readonly<Record<string, string>> = { unsupported_fit: '메모에 없는 추천 말' };
+
 /** 걸린 곳 한 줄: "본문 · 요일 · 때: "토요일" — 이유" */
 export function hitLine(hit: Pick<AiHitView, 'rule' | 'field' | 'match' | 'why'>): string {
   const field = FIELD_LABEL[hit.field as AiField] ?? String(hit.field);
-  const rule = RULE_LABEL[hit.rule as AiRule] ?? TONE_LABEL[hit.rule as ToneGuardRule] ?? NOTE_RULE_LABEL[hit.rule as NoteRule] ?? String(hit.rule);
+  const rule = RULE_LABEL[hit.rule as AiRule] ?? TONE_LABEL[hit.rule as ToneGuardRule] ?? NOTE_RULE_LABEL[hit.rule as NoteRule] ?? SERVER_RULE_LABEL[String(hit.rule)] ?? String(hit.rule);
   return `${field} · ${rule}: "${hit.match}" — ${plainWhy(hit.why)}`;
 }
 

@@ -142,6 +142,7 @@ import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type
 import { fakeFetch } from './fake.ts';
 import { callGemini, type AiDraftParts, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { geminiRequestBody } from './prompt.ts';
+import { FIT_WHY, unsupportedFits } from './fit-words.ts';
 import { unsupportedFacts } from './ground-words.ts';
 import { RESULT_CLAIM_WHY, resultClaims } from './look-rules.ts';
 import { handleLook } from './look-handler.ts';
@@ -301,8 +302,8 @@ export interface ToneGuardHit {
   level: 'block' | 'warn';
 }
 
-/** 입력에 없는 사실 주장(unsupported_fact) · 실적처럼 읽히는 표현(result_claim) — factGuard */
-export type FactGuardRule = 'unsupported_fact' | 'result_claim';
+/** 입력에 없는 사실 주장(unsupported_fact) · 실적처럼 읽히는 표현(result_claim) — factGuard. 입력에 없는 추천 말(unsupported_fit) — fitGuard */
+export type FactGuardRule = 'unsupported_fact' | 'result_claim' | 'unsupported_fit';
 export type FactGuardHit = Omit<ToneGuardHit, 'rule'> & { rule: FactGuardRule };
 
 /** aiTextCheck 걸림 + 말투 걸림 + 사실 걸림 */
@@ -395,6 +396,20 @@ export function factGuard(
   return hits;
 }
 const FACT_WHY = '입력 글에 없는 비용 · 장소 · 준비물 · 교통 · 마감 · 효과 · 상 이야기입니다. 입력에 있는 내용만 씁니다.';
+
+/**
+ * 추천 말 검사(개강반만): 메모 · 한 줄 설명 · 고칠 점에 대상 말이 없는데 "~하려는 학생에게 잘 맞습니다" 꼴이 나오면 불합격(unsupported_fit).
+ * 경고가 아니라 막음인 까닭: factGuard 와 같이 입력에 없는 내용이고, 막혀야 운영실이 다시 만든다. 막는 꼴 · 막지 않는 꼴은 fit-words.ts 머리말.
+ */
+export function fitGuard(draft: { title: string; summary: string; body: string }, input: { data: unknown; memo: string; again: string | null }): FactGuardHit[] {
+  const d = input.data as { template?: unknown; classes?: readonly { desc: string }[] };
+  if (d.template !== 'class_open') return [];
+  const src = [input.memo, input.again ?? '', ...(d.classes ?? []).map((c) => c.desc)].join('\n');
+  return (['title', 'summary', 'body'] as const).flatMap((field) => {
+    const t = draft[field].normalize('NFC');
+    return unsupportedFits(t, src).map((w): FactGuardHit => ({ rule: 'unsupported_fit', field, sentence: sentenceAt(t, Math.max(0, t.indexOf(w))), match: w, why: FIT_WHY, level: 'block' }));
+  });
+}
 
 function logChecks(c: GuardResult, names: LogNames) {
   // 의심(warn)은 가리지 않은 이름일 수 있어 규칙 · 칸만 남긴다
@@ -609,7 +624,8 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   // 8-1) 말투 검사: 걸림은 hits 에 더해 불합격, 경고는 tone_warns 로만(이름 의심 warns · 기록 p_checks 와 섞지 않음)
   const tone = toneGuard(draft);
   // 8-2) 사실 검사(입시정보 뺌): 입력에 없는 사실 주장 · 실적 표현은 불합격
-  const facts = admission ? [] : factGuard(draft, m);
+  // 8-3) 추천 말 검사(개강반만): 입력에 없는 "~학생에게 잘 맞습니다"는 불합격
+  const facts = admission ? [] : [...factGuard(draft, m), ...fitGuard(draft, m)];
   const blocks = [...tone.blocks, ...facts];
   const checks: GuardResult = blocks.length ? { ...guarded, passed: false, hits: [...guarded.hits, ...blocks] } : guarded;
   const toneOut = tone.warns.length ? { tone_warns: tone.warns } : {};

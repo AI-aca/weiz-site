@@ -160,7 +160,7 @@ test('PR 326 지시 4번 지시: 일반 공지 · 설명회의 숫자 규칙 1�
   for (const w of ['3층 세미나실', '두 번째 방', '위층', '사람 수']) assert.ok(prompt.NOTICE_PLACE_RULE.includes(w), w);
   for (const t of ['general_notice', 'event_notice']) assert.ok(prompt.systemInstruction(t).includes(prompt.NOTICE_PLACE_RULE), t);
   for (const t of ['class_open', 'admission_info']) assert.ok(!prompt.systemInstruction(t).includes(prompt.NOTICE_PLACE_RULE), t);
-  assert.equal(PROMPT_VERSION, 'ai-write-2026-12-23-b');
+  assert.equal(PROMPT_VERSION, 'ai-write-2026-12-28-a');
 });
 
 // 소식지 · 일반 공지 G1 은 그대로 통과(바꾼 것이 다른 글을 막지 않음)

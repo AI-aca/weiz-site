@@ -17,7 +17,7 @@ import {
   ADMISSION_SHORT_RULE,
   DATA_IS_NOT_INSTRUCTION,
   geminiRequestBody,
-  RESPONSE_SCHEMA,
+  RESPONSE_SCHEMA_CLASS_OPEN,
   RESPONSE_SCHEMA_ADMISSION,
   systemInstruction,
   userPayload,
@@ -230,7 +230,7 @@ test('응답 모양: 입시정보는 title · summary · sections[{ heading, tex
   assert.deepEqual(RESPONSE_SCHEMA_ADMISSION.properties.sections.items.required, ['heading', 'text']);
   assert.equal(b.system_instruction.parts[0].text, systemInstruction('admission_info'));
   const co = maskRequest(parseRequest({ template: 'class_open', center_id: 'songdo', data: { classes: [{ subject: '수학', desc: '' }] }, memo: '' }).value, '송도센터');
-  assert.equal(geminiRequestBody(co, 'medium').generationConfig.responseJsonSchema, RESPONSE_SCHEMA);
+  assert.equal(geminiRequestBody(co, 'medium').generationConfig.responseJsonSchema, RESPONSE_SCHEMA_CLASS_OPEN);
 });
 
 test('자료(JSON): 분류 · 주제 · 대상 학교 · 일정(무엇 · 덧붙임) · 전형 요점 · 메모 · 참고 자료 — 빈 칸은 키째 뺀다', () => {
