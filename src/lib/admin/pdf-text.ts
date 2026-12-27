@@ -255,8 +255,8 @@ export const PDF_TEXT_WORDS = {
   second: (r: PdfText) => `그림 속 글자까지 AI 가 읽는 PDF 는 1개입니다. 이 PDF 는 이 기기에서 글자 ${n([...r.text].length)}자를 뽑아 함께 읽습니다(그림 속 글자는 읽지 않습니다).${rest(r)}`,
   /** 첫 PDF 를 빼서 둘째 PDF 를 통째로 읽게 됨 */
   nowWhole: (name: string) => `${name}: 이제 그림 속 글자까지 AI 가 읽습니다`,
-  /** 첫 PDF 를 뺐지만 이름 · 연락처 열을 고르게 한 PDF 라 글자로 둠 */
-  keptText: '이름 · 연락처로 보이는 열이 있는 PDF 라 글자만 보냅니다. 그림 속 글자는 읽지 않습니다.',
+  /** 첫 PDF 를 뺐지만 이름 · 연락처 열을 고르게 한 PDF 라 글자로 둠. off: AI 가 꺼져 아무 데도 보내지 않는다. 못 읽은 쪽은 앞 안내(second)처럼 이어 말한다 */
+  keptText: (r: PdfText, off: boolean) => `이름 · 연락처로 보이는 열이 있는 PDF 라 글자만 ${off ? '가져갑니다' : '보냅니다'}. 그림 속 글자는 읽지 않습니다.${rest(r)}`,
   secondNot: (s: PdfTextState) => `PDF 는 한 번에 1개만 통째로 읽습니다. 이 PDF 는 ${WHY[s === 'text' ? 'failed' : s]} 함께 읽지 못합니다. 앞의 PDF 와 하나로 묶거나, 필요한 쪽을 캡처해 [사진/캡처]로 올려 주세요.`,
 } as const;
 
