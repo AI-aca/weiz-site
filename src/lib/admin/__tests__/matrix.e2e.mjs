@@ -623,6 +623,73 @@ export async function matrixScenarios({ scenario, newPage, ref, base }) {
     assert.doesNotMatch(sent, /가짜하|010-0000|application\/pdf/, '뺀 열이나 PDF 파일이 나감');
   });
 
+  // PR 412 채점: 첫째를 빼면 새 안내가 못 읽은 쪽 안내를 지웠고, AI 가 꺼진 화면에서도 "보냅니다"라고 했다
+  for (const width of [360, 1280]) {
+    for (const on of [true, false]) {
+      await scenario(`고침1228 ${width}px AI ${on ? '켜짐' : '꺼짐'} · 이름 열과 스캔한 쪽이 든 둘째 PDF: 첫째를 빼도 못 읽은 쪽을 말하고, ${on ? '글자만 보낸다' : '보낸다고 하지 않는다'}`, async () => {
+        const page = await newPage(width);
+        const log = await open(page, { on, kind: on ? '' : 'general_notice', from: 'notice' });
+        const list = pdf('명단.pdf', pdfWithText([pdfPage(['[가짜] 겨울 캠프 준비물 안내', ['이름', '연락처', '준비물'], ['가짜하', '010-0000-0000', '물통'], ['가짜나', '010-0000-0001', '모자']]), []], { pics: [null, paperPic] }));
+        await put(page, [TEXT, list]);
+        const ok = page.locator('[data-mf-people-ok]');
+        if (await ok.count()) await ok.click();
+        const unread = /2쪽은 글자가 없는 그림 쪽\(스캔 등\)이라 읽지 못했습니다\./;
+        assert.match(await page.locator('[data-mf-item="1"]').innerText(), unread, '시험 전제: 빼기 전에는 말한다');
+        await page.locator('[data-mf-item="0"] [data-mf-drop]').click();
+        const item = page.locator('[data-mf-item="0"]');
+        if (process.env.FIX_SHOTS) await item.screenshot({ path: `${process.env.FIX_SHOTS}/kept-${on ? 'on' : 'off'}-${width}.png` });
+        const text = await item.innerText();
+        if (!on) {
+          assert.match(text, /아무 곳에도 보내지 않았습니다/);
+          assert.doesNotMatch(text, /보냅니다/, '보내지 않는다면서 보낸다고 말함');
+        }
+        assert.match(text, unread, '첫째를 빼자 못 읽은 쪽 안내가 사라짐');
+        assert.match(text, on ? /열이 있는 PDF 라 글자만 보냅니다\. 그림 속 글자는 읽지 않습니다\. 2쪽은/ : /열이 있는 PDF 라 글자만 가져갑니다\. 그림 속 글자는 읽지 않습니다\. 2쪽은/);
+        assert.equal(calls(log).length, 0);
+        await checkScreen(page, `남은 PDF 안내 ${width} ${on}`, width);
+      });
+    }
+  }
+
+  for (const width of [360, 1280]) {
+    await scenario(`고침1228 ${width}px 이름 열이 든 긴 둘째 PDF: 첫째를 빼도 뒷부분이 잘렸다는 안내가 남는다`, async () => {
+      const page = await newPage(width);
+      await open(page, { from: 'notice' });
+      const line = '[가짜] 겨울 캠프 준비물과 하루 일정을 길게 적은 안내 글입니다. 물통과 모자와 필기구를 챙겨 주세요. ';
+      const long = Array.from({ length: 24 }, (_, p) => pdfPage(Array.from({ length: 32 }, (_, i) => `${p + 1}-${i + 1} ${line}`), 6));
+      await put(page, [TEXT, pdf('긴 명단.pdf', pdfWithText([pdfPage([['이름', '연락처', '준비물'], ['가짜하', '010-0000-0000', '물통'], ['가짜나', '010-0000-0001', '모자']]), ...long]))]);
+      await page.locator('[data-mf-people-ok]').click();
+      const cut = /뒷부분은 [\d,]+자에서 잘렸습니다\./;
+      const said = cut.exec(await page.locator('[data-mf-item="1"]').innerText())?.[0];
+      assert.ok(said, '시험 전제: 빼기 전에는 말한다');
+      await page.locator('[data-mf-item="0"] [data-mf-drop]').click();
+      const item = page.locator('[data-mf-item="0"]');
+      if (process.env.FIX_SHOTS) await item.screenshot({ path: `${process.env.FIX_SHOTS}/cut-${width}.png` });
+      const text = await item.innerText();
+      assert.match(text, /열이 있는 PDF 라 글자만 보냅니다/);
+      assert.ok(text.includes(said), `첫째를 빼자 잘렸다는 안내가 사라짐: ${text}`);
+      await checkScreen(page, `잘린 PDF 안내 ${width}`, width);
+    });
+
+    await scenario(`고침1228 ${width}px 첫째 PDF 를 뺄 때 화면 낭독기 알림: AI 가 켜졌으면 "AI 가 읽습니다", 꺼졌으면 이 기기에서 뽑은 것만`, async () => {
+      for (const on of [true, false]) {
+        const page = await newPage(width);
+        await open(page, { on, kind: on ? '' : 'general_notice', from: 'notice' });
+        await put(page, [TEXT, pdf('둘째.pdf', pdfWithText([FULL, []], { pics: [null, paperPic] }))]);
+        await page.locator('[data-mf-item="0"] [data-mf-drop]').click();
+        const live = page.locator('[aria-live]', { hasText: '수업.pdf: 뺐습니다' });
+        assert.equal(await live.count(), 1);
+        const said = await live.textContent();
+        if (on) assert.match(said, /둘째\.pdf: 이제 그림 속 글자까지 AI 가 읽습니다/);
+        else {
+          assert.doesNotMatch(said, /AI/, `AI 가 꺼졌는데 읽는다고 알림: ${said}`);
+          assert.match(said, /둘째\.pdf: 이 기기에서 PDF 2쪽 가운데 1쪽의 글자 \d+자를 뽑았습니다\. 2쪽은/);
+        }
+        await page.close();
+      }
+    });
+  }
+
   for (const [width, kind] of [[360, 'docx'], [1280, 'hwpx'], [360, 'hwp']]) {
     await scenario(`재작업391 (문) ${width}px .${kind} 속 스캔 그림 2장: 고르기 전에는 0장(연타 · 다시 누름) · 넣기로 고른 그림만 · 뺀 그림 수를 말한다`, async () => {
       const page = await newPage(width);
