@@ -1908,7 +1908,7 @@ test('설명회 안내 글: 1280 첫 화면에 일시 · [참석 예약]이 보�
   const box = (page, scope) =>
     page.locator(scope).first().evaluate((root) => {
       const f = (s) => { const r = root.querySelector(s).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width }; };
-      return { cover: f('.post__cover:not([hidden])'), box: f('.post-ev'), when: f('.post-ev__when'), btn: f('.post-ev__btn'), h: innerHeight, w: innerWidth };
+      return { cover: f('.post__cover:not([hidden])'), body: f('.post-body'), box: f('.post-ev'), when: f('.post-ev__when'), btn: f('.post-ev__btn'), h: innerHeight, w: innerWidth };
     });
   for (const modal of [false, true]) {
     const where = modal ? '창' : '글 화면';
@@ -1923,7 +1923,10 @@ test('설명회 안내 글: 1280 첫 화면에 일시 · [참석 예약]이 보�
     const m = await box(page, modal ? 'dialog.pmodal [data-post-article]' : '[data-post-article]');
     assert.ok(m.when.bottom <= m.h && m.btn.bottom <= m.h, `${where}: 일시 ${m.when.bottom} · 단추 ${m.btn.bottom} 이 첫 화면(${m.h}) 아래`);
     assert.ok(m.cover.left >= m.box.right && m.cover.right <= m.w, `${where}: 그림이 상자 옆에 겹치지 않게`);
-    assert.ok(m.cover.width >= 280, `${where}: 그림 폭 ${m.cover.width}`);
+    // 그림은 본문 폭 안(오른쪽 끝이 본문과 같게, 사이트 채점 2026-12-27) — 폭 256px 은 일시가 한 줄로 남는 가장 큰 폭(280px 이면 12월 두 자리 날이 두 줄)
+    assert.ok(Math.abs(m.cover.right - m.body.right) <= 1, `${where}: 그림 오른쪽 ${m.cover.right} · 본문 오른쪽 ${m.body.right}`);
+    assert.ok(m.cover.width >= 256, `${where}: 그림 폭 ${m.cover.width}`);
+    assert.ok(m.when.bottom - m.when.top < 40, `${where}: 일시가 두 줄(${m.when.bottom - m.when.top}px)`);
     await context.close();
   }
   const { page, context } = await open('/songdo/notices/231/', 360);

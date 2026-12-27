@@ -12,6 +12,8 @@ const left = { firstLineInset: 0, lastLineShift: 0, lastLineWidthDelta: 0 };
 const lines = (w, n = 4) => (w === 360 ? { layout: 'scroll', cardRatio: 0.78, lineCounts: [n], lineHeights: [Array(n).fill(400)], lastLineOffset: 300, ...left } : { layout: 'wrap', cardRatio: 0.32, lineCounts: [3, 1], lineHeights: [[400, 400, 400], [400]], lastLineOffset: -440, ...left });
 const card = (name = 'ul.crow', w = 360) => ({ name, cardCls: 'pcard__link', count: 4, radius: 16, border: '1px x', shadow: 'none', media: 1.5, pad: '16px', titleFs: 17, rowUneven: false, rowHeights: [400, 400, 400], stagger: true, ...lines(w) });
 const events = (w) => ({ name: 'ul.events__list', count: 3, stagger: true, layout: 'wrap', ...(w === 360 ? { cardRatio: 1, lineCounts: [1, 1, 1], lineHeights: [[115], [115], [115]], lastLineOffset: 0, ...left } : { cardRatio: 0.5, lineCounts: [2, 1], lineHeights: [[115, 115], [115]], lastLineOffset: -313, ...left }) });
+/** 글 목록: 휴대폰은 요약 없는 카드가 짧고, 그 위 폭은 모두 같은 높이 */
+const plist = (w) => ({ cardKinds: ['summary', 'summary', 'title', 'title', 'event'], titleLines: [2, 2, 1, 1, 1], ...(w === 360 ? { cardHeights: [391, 391, 314, 314, 367], titleGaps: [76, 76, 23, 23, 76] } : { cardHeights: Array(5).fill(446), titleGaps: Array(5).fill(76) }) });
 const chip = { h: 40, radius: 999, fs: 15, fw: '700', bg: 'x', color: 'y' };
 const chips = [{ name: 'plist > ul', on: chip, off: { ...chip, bg: 'z' } }];
 
@@ -33,7 +35,7 @@ function sample() {
       { id: 'results', shown: true, head: head('h2', k('송도센터 · 역대 누적')), more: [], cards: [] },
       ...['roadmap', 'map', 'reserve'].map((id) => ({ id, shown: true, head: head('h2', id === 'roadmap' ? { ...k('송도센터'), color: 'rgb(9, 9, 9)' } : k('송도센터')), more: [], cards: [] })),
     ]);
-    pages[`/notices/@${w}`] = page('/notices/', w, [{ id: 'page-head', shown: true, head: { ...head('h1', kicker), fs: 36 }, more: [], cards: [{ ...card('ul.plist__list'), stagger: false }] }]);
+    pages[`/notices/@${w}`] = page('/notices/', w, [{ id: 'page-head', shown: true, head: { ...head('h1', kicker), fs: 36 }, more: [], cards: [{ ...card('ul.plist__list'), stagger: false, ...plist(w) }] }]);
   }
   return {
     pages: JSON.parse(JSON.stringify(pages)), // 같은 객체를 나눠 쓰지 않게(한 곳만 고치는 시험)
@@ -153,6 +155,9 @@ const cases = {
   '설명회 줄 끝 카드가 가운데': (v) => (v.pages['/@1440'].sections[1].cards[0].lastLineShift = 313),
   '작은 윗글 → 제목 간격 한 곳만 다름(360)': (v) => (v.pages['/@360'].sections[1].head.kicker.gap = 16),
   '글 목록 카드 높이 다름(신청 상태 칸)': (v) => Object.assign(v.pages['/notices/@1440'].sections[0].cards[0], { cardHeights: [446, 519, 446], titleLines: [2, 2, 2] }),
+  '휴대폰 목록: 요약 있는 카드끼리 높이 다름': (v) => (v.pages['/notices/@360'].sections[0].cards[0].cardHeights = [391, 420, 314, 314, 367]),
+  '휴대폰 목록: 요약 없는 카드끼리 높이 다름': (v) => (v.pages['/notices/@360'].sections[0].cards[0].cardHeights = [391, 391, 314, 340, 367]),
+  '휴대폰 목록: 요약 없는 카드 제목 아래가 빔': (v) => (v.pages['/notices/@360'].sections[0].cards[0].titleGaps = [76, 76, 76, 23, 76]),
   '통합 설명회 일정 차례 움직임 빠짐': (v) => (v.pages['/@360'].sections[1].cards[0].stagger = false),
   '숫자판 한 곳만 이름 위(/results/)': (v) => (v.boards['/results/@360'] = '이름 위'),
   '빈 상자 한 곳만 왼쪽': (v) => (v.emptyLook['/notices/ p.plist__status@360'].align = 'start'),

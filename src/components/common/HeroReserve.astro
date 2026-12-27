@@ -1,0 +1,24 @@
+---
+/** 맨 위 넘김 화면의 "진단 테스트 · 상담 예약" 장면 — 통합 메인 Hero · 센터 CenterHero 가 같이 쓴다(라벨만 다름). */
+import Button from './Button.astro';
+import HeroSlide from './HeroSlide.astro';
+
+interface Props {
+  /** 골드 알약 라벨 */
+  label: string;
+}
+
+const { label } = Astro.props;
+---
+
+<HeroSlide
+  kind="reserve"
+  label={label}
+  title={['진단 테스트 ·', '상담 예약']}
+  desc="회원가입 없이 예약하실 수 있습니다. 센터에서 확인한 뒤 연락드려 일정을 확정합니다."
+  image="reserve"
+>
+  <Fragment slot="actions">
+    <Button href="#reserve" size="lg">진단 테스트 예약</Button>
+  </Fragment>
+</HeroSlide>

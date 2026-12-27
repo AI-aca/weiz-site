@@ -9,6 +9,7 @@
  */
 import Picture from '../common/Picture.astro';
 import programs from '../../data/programs.json';
+import { dotList } from '../../lib/no-break';
 import './fold.css';
 import { centerCountWord, type Center } from '../../lib/centers';
 
@@ -82,7 +83,7 @@ const extras = (programs.extras as Extra[]).map((x) => ({
                   <summary class="card__sum">
                     <span class="fold__head">
                       <span class="card__level">{level.label}</span>
-                      <span class="fold__peek">{level.items.map((p) => p.name).join(' · ')}</span>
+                      <span class="fold__peek" set:html={dotList(level.items.map((p) => p.name).join(' · '))} />
                     </span>
                     <span class="fold__icon" aria-hidden="true" />
                   </summary>

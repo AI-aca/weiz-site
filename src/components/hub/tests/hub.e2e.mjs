@@ -1529,6 +1529,23 @@ test('합격 실적, 200% 로 키운 휴대폰(폭 180): 세 자리 건수 띠 �
   }
 });
 
+test('합격 실적 긴 구분을 펼치면 접힌 자리 앞뒤 목록이 이어진다 — 앞 목록의 마지막 한두 명만 줄에 따로 남지 않는다(사이트 채점 2026-12-27, 1440 "지O상")', async () => {
+  const { page, context, errors } = await openBulk('/results/', 1440);
+  await page.waitForLoadState('load');
+  for (const b of await page.locator('button[data-res-fold]').all()) await b.click();
+  const got = await page.evaluate(() => {
+    const lists = [...document.querySelectorAll('ul.res-more')].map((m) => [m.previousElementSibling, m]);
+    return lists.map((uls) => {
+      const tops = uls.flatMap((ul) => [...ul.children]).map((li) => Math.round(li.getBoundingClientRect().top));
+      return [...new Set(tops)].map((t) => tops.filter((x) => x === t).length);
+    });
+  });
+  assert.ok(got.some((rows) => rows.length > 1), '시험 전제: 자른 자리가 목록 가운데이고 두 줄이 넘는 구분');
+  for (const rows of got) assert.ok(rows.slice(0, -1).every((n) => n === rows[0]), `줄마다 사람 수 ${rows.join(' · ')}`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('합격 실적 긴 구분 접기: 구분 바로가기 · 찾기(접힌 칸 글자 → 그 구분 펼침) · 인쇄는 모두 펼친 꼴 · 스크립트 끔은 모두 보임 · 센터 범위(?center=)도 같은 규칙', async () => {
   const { page, context, errors } = await openBulk('/results/', 360);
   await page.waitForLoadState('load');

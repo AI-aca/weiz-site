@@ -122,6 +122,12 @@ picture {
   letter-spacing: -0.03em;
 }
 
+/* 함께 있어야 할 말이 줄 가운데서 갈라지지 않게(lib/no-break.ts). 칸보다 길면 그 안에서 꺾인다 — 200% 확대(폭 180)에서 "Plan·Do·Check·Action ·" 이 넘쳤다 */
+.nb {
+  display: inline-block;
+  overflow-wrap: anywhere;
+}
+
 .kicker {
   margin-bottom: 4px;
   font-size: 13px;

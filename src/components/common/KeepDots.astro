@@ -1,0 +1,8 @@
+---
+/** 안에 든 글의 가운뎃점 앞뒤가 어색하게 꺾이지 않게 한다(lib/no-break.ts keepDots — 글자는 그대로). 글이 긴 고정 화면(개인정보처리방침)이 쓴다. */
+import { keepDots } from '../../lib/no-break';
+
+const html = keepDots(await Astro.slots.render('default'));
+---
+
+<Fragment set:html={html} />

@@ -1,0 +1,24 @@
+---
+/**
+ * 0건 목록 · 일정이 없는 일정 화면의 회사 정보 글자만 든 작은 글꼴(empty-list.css 가 쓴다).
+ * 이 화면은 회사 정보가 첫 화면에 다 보여, 공용 글꼴이 늦게 오면 줄 수가 바뀌며 통째로 오르내린다(PR 416 검사). 전에는 기기 글꼴로 두었다(사이트 채점 2026-12-27).
+ * 글꼴이 화면(HTML)에 들어 있어 첫 방문도 처음부터 사이트 글꼴이고 밀리지 않는다. font-display: optional 로 두면 화면에 든 글꼴도 첫 그리기에
+ * 늘 늦은 것으로 쳐서 기기 글꼴로 남았다(재 보니 10번 중 10번) — swap 은 10번 모두 사이트 글꼴 · 밀림 0.
+ * 안에 <Footer> 를 넣어 부른다 — 그리지는 않고 글자만 모은다(회사 정보가 바뀌어도 글꼴이 저절로 따라간다). 접힌 칸(다른 센터 사업자 정보)의 글자는 공용 글꼴을 쓴다.
+ */
+import { TEXT_FAMILY, TITLE_FAMILY, codepoints, fontFaceCss } from '../../lib/post-fonts';
+import { subsetDataUrl } from '../../lib/post-fonts-subset.js';
+
+const html = (await Astro.slots.render('default')).replace(/<\/summary>[^]*?<\/details>/g, '');
+const text = (h: string): number[] => [0x20, ...codepoints(h.replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"'))];
+const pick = (cls: string): string => html.match(new RegExp(`<(\\w+)[^>]*class="${cls}"[^]*?</\\1>`))?.[0] ?? '';
+const css = [
+  fontFaceCss(TEXT_FAMILY, 400, await subsetDataUrl('Pretendard-Regular.woff2', text(html))),
+  fontFaceCss(TITLE_FAMILY, 500, await subsetDataUrl('Pretendard-Medium.woff2', text(pick('site-footer__privacy')))),
+  fontFaceCss(TITLE_FAMILY, 700, await subsetDataUrl('Pretendard-Bold.woff2', text(pick('site-footer__logo')))),
+].join('\n');
+// 값은 빌드가 만든 글꼴 이름 · base64 뿐이라 그대로 넣는다(PostFonts.astro 와 같은 까닭)
+const tag = `<style>${css}</style>`;
+---
+
+<Fragment set:html={tag} />

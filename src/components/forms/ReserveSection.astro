@@ -25,7 +25,7 @@ const { kicker, level = 'h2', tone = 'base', mode, centerId, kind, readQuery = f
 const Heading = level;
 /** BookingForm 의 처음 종류와 같게(기본 진단 테스트) */
 const initialKind: InquiryKind = kind ?? 'test';
-/** 제목 두 줄(휴대폰에서 " · " 뒤를 꺾는다) */
+/** 제목은 한 줄(가운뎃점이 줄 끝에 남지 않게, 사이트 채점 2026-12-27). 아주 좁은 폭에서만 " · " 뒤에서 꺾인다 */
 const [titleA, titleB] = RESERVE_TITLE.split(' · ');
 ---
 
@@ -42,7 +42,7 @@ const [titleA, titleB] = RESERVE_TITLE.split(' · ');
       <p class="kicker">{kicker}</p>
       {/* 제목은 종류를 따른다: 설명회 참석이면 글 속 예약 창과 같은 "참석 예약"(lib/booking BOOKING_HEADING). 바꾸면 booking-client 가 고른다(스크립트가 없으면 처음 종류 기준) */}
       <Heading id="reserve-title" class="h-section">
-        <span data-title-kind="notevent" hidden={initialKind === 'event'}>{titleA} ·<br />{titleB}</span>
+        <span data-title-kind="notevent" hidden={initialKind === 'event'}><span class="nb">{titleA} ·</span>{' '}<span class="nb">{titleB}</span></span>
         <span data-title-kind="event" hidden={initialKind !== 'event'}>{BOOKING_HEADING.event}</span>
       </Heading>
       <ol class="reserve__steps" aria-label="예약 뒤 진행 순서">
@@ -112,6 +112,19 @@ const [titleA, titleB] = RESERVE_TITLE.split(' · ');
     border: 1px solid var(--c-line);
     border-radius: var(--radius-img);
     background: var(--c-surface);
+  }
+
+  /* 1024 ~ 1199 는 제목 칸이 좁다(320px ~, 제목은 44px 이면 368px) — 한 줄에 들어가는 크기 */
+  @media (min-width: 1024px) {
+    .reserve__head .h-section {
+      font-size: 36px;
+    }
+  }
+
+  @media (min-width: 1200px) {
+    .reserve__head .h-section {
+      font-size: 44px;
+    }
   }
 
   @media (min-width: 1024px) {
