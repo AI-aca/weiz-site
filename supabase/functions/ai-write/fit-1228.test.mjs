@@ -8,11 +8,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handle } from './handler.ts';
 import * as prompt from './prompt.ts';
-import { hitLine, readResponse, warnTitle } from '../../../src/lib/admin/ai-write.ts';
+import * as screen from '../../../src/lib/admin/ai-write.ts';
 import { leftoverHits } from '../../../src/lib/admin/ai-sources.ts';
 import { toneCheck } from '../../../src/lib/tone.ts';
+import * as cases from './fit-cases-1228.mjs';
 import { LIVE_DRAFTS_2026_12_09 } from '../../../src/lib/__tests__/ai-live-drafts.mjs';
 
+// 새 이름(warnTitle)은 모듈째 불러와 꺼낸다: 이름이 없는 옛 코드에서도 파일이 불러와지고 단언으로 떨어지게
+const { hitLine, readResponse } = screen;
 const POSTS = { 7: { center_id: 'songdo', template: 'class_open' }, 122: { center_id: 'songdo', template: 'general_notice' }, 123: { center_id: 'songdo', template: 'event_notice' } };
 const deps = (out, finishes = []) => ({
   env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]', AI_WRITE_TEMPLATES: 'general_notice,event_notice,class_open' },
@@ -148,47 +151,35 @@ test('추천이 아닌 문장은 알리지 않는다(대상 말이 없는 입력
   }
 });
 
-test('입력에 대상 말이 있으면 추천 문장을 알리지 않는다 — 메모의 여러 꼴', async () => {
-  const line = '계산에서 자주 틀리는 학생에게 잘 맞습니다.';
-  for (const memo of [
-    '계산에서 자주 틀리는 학생에게 맞는 반입니다.',
-    '계산 실수가 잦은 학생',
-    '대상: 계산이 느린 경우',
-    '계산에 자신 없는 아이들 추천',
-    '계산이 약한 친구들을 위한 반',
-    '수포자 환영',
-    '수학이 처음인 학생도 들을 수 있어요',
-    '초보용 수업',
-    '계산 연습을 하고 싶은 분께 권해 주세요',
-    '중위권 학생 위주로 봅니다',
-    '연산 보충을 원하는 경우 좋음',
-    '계산이 어려운 학생이라면 상담부터',
-    '누구나 들을 수 있음',
-    // PR 433 채점에서 막혔던 메모 꼴 12가지
-    '기초가 부족하면 이 반으로 오세요',
-    '내신 준비반',
-    '심화 문제 풀고 싶어하는 상위권 반',
-    '수학 어려워하는 애들 위주',
-    '예비 중등 과정, 처음 들어도 됨',
-    '방정식에서 막히는 경우 이 반',
-    '진도가 느려도 괜찮은 반',
-    '초등 고학년이 듣는 수업',
-    '기초반',
-    '상위권만 받습니다',
-    '연산이 느린 애들',
-    '분수에서 자꾸 틀리면 들으면 좋음',
+test('메모가 받치는 추천은 알리지 않는다 — 메모의 여러 꼴', async () => {
+  const wrong = '계산에서 자주 틀리는 학생에게 잘 맞습니다.';
+  for (const [memo, line = wrong] of [
+    ['계산에서 자주 틀리는 학생에게 맞는 반입니다.'],
+    ['계산 실수가 잦은 학생'],
+    ['대상: 계산이 느린 경우'],
+    ['계산에 자신 없는 아이들 추천'],
+    ['계산이 약한 친구들을 위한 반'],
+    ['수포자 환영'],
+    ['수학이 처음인 학생도 들을 수 있어요', '수학을 처음 배우는 학생에게 잘 맞습니다.'],
+    ['초보용 수업', '수학을 처음 배우는 학생에게 잘 맞습니다.'],
+    ['계산 연습을 하고 싶은 분께 권해 주세요'],
+    ['중위권 학생 위주로 봅니다'],
+    ['연산 보충을 원하는 경우 좋음'],
+    ['계산이 어려운 학생이라면 상담부터'],
+    ['누구나 들을 수 있음'],
   ]) {
     const b = await ask(sent({ memo: `수학 반을 새로 엽니다.\n${memo}` }), withLine(line));
     assert.deepEqual(fits(b), [], memo);
     assert.equal(b.ok, true, `${memo} ${JSON.stringify(b)}`);
   }
+  const line = wrong;
   // 견줌: 같은 문장도 메모에 대상 말이 없으면 알린다(반을 정하는 일 · 상담 환영은 대상 말이 아니다)
   for (const memo of ['수학 반을 새로 엽니다.', '상담 뒤 알맞은 반을 정합니다.', '상담을 환영합니다.']) assert.equal(fits(await ask(sent({ memo }), withLine(line))).length, 1, memo);
 });
 
-test('입력에 대상 말이 있으면 알리지 않는다 — 한 줄 설명 · 고칠 점에 적은 때도', async () => {
+test('입력이 받치는 추천은 알리지 않는다 — 한 줄 설명 · 고칠 점에 적은 때도', async () => {
   const line = '계산에서 자주 틀리는 학생에게 잘 맞습니다.';
-  for (const desc of ['계산 실수가 잦은 학생을 위한 반', '계산이 약한 학생에게 맞춘 연습', '수학이 처음인 학생 대상']) {
+  for (const desc of ['계산 실수가 잦은 학생을 위한 반', '계산이 약한 학생에게 맞춘 연습', '계산이 어려운 학생 대상']) {
     const b = await ask(sent({ classes: [{ subject: '과학', desc: '' }, { subject: '수학', desc }] }), withLine(line));
     assert.equal(b.ok, true, `${desc} ${JSON.stringify(b)}`);
     assert.deepEqual(fits(b), [], desc);
@@ -199,6 +190,26 @@ test('입력에 대상 말이 있으면 알리지 않는다 — 한 줄 설명 �
   // 빼 달라는 고칠 점은 근거가 아니다
   for (const text of ['잘 맞습니다 같은 추천 말을 빼 주세요', '학생에게 맞는다는 말은 쓰지 마세요']) assert.equal(fits(await ask(sent({ again: text }), withLine(line))).length, 1, text);
 });
+
+/** 고정 묶음(지어낸 메모 · 문장 — fit-cases-1228.mjs)을 서버 처리 전체로 돌린다. 어긋난 것을 모두 모아 한 번에 보인다 */
+for (const [name, list, want] of [
+  ['상관없는 메모 → 알린다', cases.UNRELATED, 1],
+  ['메모가 받치는 추천 → 알리지 않는다', cases.SUPPORTED, 0],
+  ['메모의 대상과 다른 대상 → 알린다', cases.OTHER_TARGET, 1],
+  ['빼 달라는 고칠 점 → 알린다', cases.DROP_ASKS, 1],
+  ['추천 말에 상담 · 진단 테스트가 함께 든 문장 → 알린다', cases.WITH_OFFER, 1],
+  ['반 추천이 아닌 안내 → 알리지 않는다', cases.NOT_FIT, 0],
+])
+  test(`고정 묶음: ${name}`, async () => {
+    const off = [];
+    for (const c of list) {
+      const b = await ask(sent({ memo: `수학 반을 새로 엽니다.\n${c.memo ?? ''}`, classes: [{ subject: '수학', desc: '' }], again: c.again }), withLine(c.line));
+      const n = fits(b).length;
+      assert.ok(n === 0 || fits(b).every((h) => h.level === 'warn'), '알림이 막음으로 나옴');
+      if ((n === want) === Boolean(c.known)) off.push(`${c.memo ?? c.again ?? ''} | ${c.line}`);
+    }
+    assert.deepEqual(off, [], `${list.length}개 가운데 ${off.length}개 어긋남`);
+  });
 
 test('개강반만: 일반 공지 · 설명회는 같은 문장이어도 새 규칙에 걸리지 않는다', async () => {
   const line = '꼼꼼히 공부하려는 학생에게 잘 맞습니다.';
@@ -217,6 +228,8 @@ test('운영실 화면 문구: 규칙 코드가 아니라 쉬운 말 한 줄로,
     hitLine(h),
     '본문 · 추천 말: "꼼꼼히 공부하려는 학생에게 잘 맞습니다" — 메모에 없는 추천 말이 있는지 확인해 주세요.',
   );
+  assert.equal(typeof screen.warnTitle, 'function', '머리줄 함수가 없음');
+  const { warnTitle } = screen;
   assert.equal(warnTitle([h]), '확인할 곳 1곳 — 쓰기 · 공개는 막지 않습니다');
   // 말투 경고만 있으면 머리줄은 전과 같다
   assert.equal(warnTitle([{ rule: 'title_end' }]), '말투 참고 1곳 — 고치면 더 자연스럽습니다(쓰기 · 공개는 막지 않습니다)');
