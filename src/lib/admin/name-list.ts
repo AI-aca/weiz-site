@@ -149,9 +149,21 @@ const NOT_ROW = new Set(
   ('전과목 한국사 주관식 서술형 선택형 고난도 정답률 배점표 문제당 지필고 전국대 도대회 시대회 구대회 국제대 본대회 예선전 본선 예선 결선 전교 전체 최종 최초 최저 조기 수시 정시 추가 추합 우선 종합 상위 하위 상반기 하반기 이번 지난 올해 작년 ' +
     '재학생 재원생 준비생 졸업생 신입생 수험생 고학년 저학년 전학년 전학년반 성취도 이해도 정확도 난이도 만족도 기본점 가산점 감점 기준점 하한선 상한선 원점수 변환점 심화 기초 기본 실전 선행 정규 신규 모집 정원 대상 인원 현재 이후 이전 이내 남은 반드시 무조건 소수 ' +
     '수학 과학 국어 영어 사회 역사 기하 대수 확통 미적 물리 화학 생물 생명 지구 연산 도형 규칙 사고력 창의력 문해력 논술 탐구 실험 경시 내신 중간 기말 수행 지필 모의 단원 기출 유형 공통수학 통합과학 연속 전원 모두 각각 총점 평균 합계 만점 환산 석차 표준 최소 최대 ' +
-    '우수 최우수 장려 특별 금상 은상 동상 금메달 은메달 동메달 대회 공모전 올림피 주제 주요 소개 안내 진단 정오표 반배치 성적표 추천 지원 지원자 응시 선발 배치 진학 입학 합격 수상').split(' '),
+    '우수 최우수 장려 특별 금상 은상 동상 금메달 은메달 동메달 대회 공모전 올림피 주제 주요 소개 안내 진단 정오표 반배치 성적표 추천 지원 지원자 응시 선발 배치 진학 입학 합격 수상 ' +
+    // PR 428 채점: W-HUB 내신 우수자 명단 첫머리의 "- 기준: 90점 이상", 합격 · 진학 줄의 흔한 말
+    '기준 만점자 인문계 이공계').split(' '),
 );
-const rowWord = (w: string): boolean => /^[가-힣]{2,4}$/u.test(w) && !NOT_ROW.has(w) && !BETWEEN.test(w);
+/**
+ * 뒤가 학년뿐일 때("- 유리수 중1")만 묻지 않는 주제 · 교재 낱말(PR 428 채점이 찾은 것). 꼴로는 "- 김가짜 중1"과 가를 수 없어 낱말로만 뺀다.
+ * 점수 · 상 · 학교가 붙으면 그대로 묻는다. 이 목록은 늘리지 않는다 — 묶음 밖 낱말은 묻는 쪽을 남긴다(docs/08 "알려진 한계")
+ */
+const TOPIC = new Set('유리수 소인수 기하학 현미경 전자석 전기장 소금물 원운동 신소재 유전자 우주선 도형판 현대사 고대사 하이탑'.split(' '));
+/** 같은 주제 말("조합론 고1"). 끝 글자로 빼지 않는다 — "김아론 중1"을 놓친다(PR 432 채점) */
+const THEORY = /^(?:정수|조합|진화)론$/u;
+const GRADE = /^(?:(?:예비)?[초중고]\d(?:학년)?|\d학년)$/u;
+/** 점수 이름(가장 높은 · 낮은 점수). 끝 글자 "점"으로 빼지 않는다 — "김은점 98점"을 놓친다(PR 432 채점) */
+const EDGE_SCORE = /^최[고저]점$/u;
+const rowWord = (w: string): boolean => /^[가-힣]{2,4}$/u.test(w) && !EDGE_SCORE.test(w) && !NOT_ROW.has(w) && !BETWEEN.test(w);
 /** 성 + 두 글자(복성 포함) */
 const rowFull = (w: string): boolean => rowWord(w) && full(w);
 /** 성이 없는 두 글자 이름("서율") · 두 글자 성명: 이름 글자로만 된 낱말 */
@@ -178,6 +190,7 @@ function resultNames(tokens: readonly string[], place: boolean): string[] {
     let k = i + (spaced ? 2 : 1);
     const isFull = rowFull(w);
     if (!isFull && !(!spaced && rowGiven(w))) continue;
+    if ((TOPIC.has(w) || THEORY.test(w)) && k < tokens.length && tokens.slice(k).every((x) => GRADE.test(x))) continue;
     if (isFull) for (let n = 0; n < 2 && BETWEEN.test(tokens[k] ?? ''); n += 1) k += 1;
     const next = tokens[k] ?? '';
     const prev = tokens[i - 1] ?? '';

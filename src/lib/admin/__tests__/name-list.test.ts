@@ -7,6 +7,9 @@ import assert from 'node:assert/strict';
 import { personNameHits } from '../name-check.ts';
 import { maskSource } from '../make-from-files.ts';
 import { noAnswers } from '../ai-write.ts';
+import { renderPost } from '../../../../supabase/functions/whub-ingest/render.ts';
+import { parseRequest } from '../../../../supabase/functions/whub-ingest/request.ts';
+import { honorsListBody } from '../../../../supabase/functions/whub-ingest/test-fixtures.mjs';
 
 const list = await import('../name-list.ts').catch(() => null);
 const names = (t: string) => list?.listNames(t).join(' ') ?? '(모듈 없음)';
@@ -71,4 +74,55 @@ test('문서 표에서 이름 · 연락처 열 빼기: 다른 열은 그대로',
   assert.deepEqual(p.list.map((x) => x.head), ['이름', '연락처']);
   assert.equal(list.applyDocPeople(text, p.list), '앞글\n\n| 학년 |\n| --- |\n| 중1 |\n| 중2 |\n\n뒷글');
   assert.deepEqual(list.columnNames(p.sheets, p.list), ['이하은', '정도윤']);
+});
+
+/** 공개 전 자동 검사가 묻는 낱말(보통 글 · 내신 우수자 두 방식) */
+const asked = (text: string, honor = false) => personNameHits([{ label: '본문', text, kind: 'body', ...(honor ? { honor } : {}) }]).map((x) => x.match);
+
+test('PR 428 채점 1: W-HUB 내신 우수자 명단의 "- 기준: 90점 이상"을 이름으로 묻지 않는다', () => {
+  // W-HUB 가 보내는 글을 만드는 함수 그대로(가짜 명단)
+  const r = parseRequest(honorsListBody({ criteria: '90점 이상' }));
+  assert.ok(r.ok);
+  const body = renderPost(r.value).body;
+  assert.match(body, /^- 기준: 90점 이상$/mu);
+  for (const honor of [false, true]) assert.deepEqual(asked(body, honor), [], `W-HUB 명단 ${honor}`);
+  for (const text of ['합격 기준 80점', '우수자 명단(기준 90점 이상)', '- 내신 기준 1등급', '| 기준 | 90점 이상 |']) assert.deepEqual(asked(text), [], text);
+  // "기준"이 이름에 든 사람은 그대로 묻는다
+  assert.deepEqual(asked('- 기준: 90점 이상\n- 김기준 98점\n- 박기준 금상'), ['김기준', '박기준']);
+});
+
+test('명단 머리에 흔히 오는 말은 뒤에 점수 · 등급 · 학년 · 합격이 와도 묻지 않는다', () => {
+  const bad: string[] = [];
+  for (const w of ['기준', '대상', '범위', '과목', '시험', '일시', '장소', '평균', '만점', '합계', '비고', '인원', '학년', '점수', '기간', '학기', '총점'])
+    for (const v of ['90점 이상', '1등급', '중2', '2학년', '만점', '합격', '100점'])
+      for (const line of [`- ${w}: ${v}`, `- ${w} ${v}`, `(${w} ${v})`, `| ${w} | ${v} |`]) if (names(line)) bad.push(line);
+  assert.deepEqual(bad, []);
+});
+
+test('PR 428 채점 2: 주제 · 교재 + 학년 목록은 묻지 않고, 이름 + 학년 · 점수는 그대로 묻는다', () => {
+  // 채점자가 지은 목록 그대로
+  const topics = ['현미경 2학년', '오실로스코프 고1', '주기율표 중2', '전자석 초6', '구슬이동 초3', '도형판 초2', '소금물 중1', '원운동 고2', '방정식 중1', '함수 중2', '지수함수 고2', '인수분해 중3', '소인수 중1', '유리수 중1', '정수론 고1', '조합론 고1', '기하학 고2', '현대사 고3', '고대사 중2', '신소재 고1', '전기장 고2', '이온결합 고1', '유전자 중3', '진화론 고1', '천체 중3', '노벨상 수상', '우주선 초5', '문학 중2', '독서법 초4', '한자 초3', '하이탑 중2'];
+  assert.deepEqual(asked(topics.map((x) => `- ${x}`).join('\n')), []);
+  assert.deepEqual(asked('- 유리수(중1)\n- 최저점 60점\n- 인문계 진학\n- 이공계 합격'), []);
+  assert.deepEqual(asked('| 성적 우수자 | 인원 |\n| --- | --- |\n| 만점자 | 2명 |'), []);
+  // 꼴이 같아도 이름은 묻는다: 학년뿐인 목록, 주제 줄과 섞인 목록
+  assert.deepEqual(asked('- 김가짜 중1'), ['김가짜']);
+  assert.deepEqual(asked('- 김서율 중1\n- 이나래(중2)\n- 한도담 2학년'), ['김서율', '이나래', '한도담']);
+  assert.deepEqual(asked('- 유리수 중1\n- 김서율 중1\n- 현미경 2학년'), ['김서율']);
+  // 주제 낱말과 글자가 같아도 점수 · 상 · 학교가 붙으면 묻는 쪽
+  assert.deepEqual(asked('- 현미경 98점\n- 유리수 중1 금상\n- 고대사 가람중 2학년'), ['현미경', '유리수', '고대사']);
+});
+
+test('PR 432 채점: "점" · "론"으로 끝나는 이름도 묻는다 — 점수 말 · 과목 말은 정한 낱말만 뺀다', () => {
+  const tails = ['98점', '1등급', '금상', '합격', '가람중', '중1', '2학년'];
+  const missed: string[] = [];
+  for (const name of ['김은점', '이순점', '박한점', '김아론', '박샤론', '이태론'])
+    for (const line of [...tails.flatMap((x) => [`- ${name} ${x}`, `- ${name}(${x})`]), `- 가람중 ${name}`]) if (asked(line).join() !== name) missed.push(line);
+  assert.deepEqual(missed, []);
+  for (const w of ['고', '저'].map((x) => `최${x}점`)) assert.deepEqual(asked(`- ${w} 98점\n- ${w}: 60점`), [], w);
+  assert.deepEqual(asked('- 정수론 고1\n- 조합론 고1\n- 진화론 고1\n- 기준점 70점\n- 가산점 5점'), []);
+});
+
+test('docs/08 알려진 한계(점수를 다른 꼴로 적은 줄): 지금은 묻지 않는다 — 규칙을 넓히면 문서도 함께 고친다', () => {
+  for (const text of ['- 김서율 98점입니다.', '김서율 98점입니다', '- 김서율 98/100', '- 김서율 A+', '- 김서율 상위 1%', '- 김서율 최우수', '- 가람고 합격 김서율', '- 김서율 KAIST 합격']) assert.deepEqual(asked(text), [], text);
 });
