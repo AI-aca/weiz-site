@@ -2655,6 +2655,45 @@ test('사진 많은 글(252)의 첫 사진 먼저: 휴대폰은 첫 사진이 �
   }
 });
 
+test('대표 사진이 있는 사진 많은 글: 대표 사진이 스크립트보다 먼저 와 있어도 본문 사진은 첫 장만 함께 받고 나머지는 그것이 그려진 뒤에 받는다(PR 413 채점 — 끼어들어 Lighthouse 2.70초 · PR 427 채점 — 뜨자마자 내리면 빈 칸)', async () => {
+  const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: 'ko-KR' });
+  let release;
+  const gate = new Promise((r) => (release = r));
+  const asked = new Set();
+  const pic = path.join(ROOT, 'public', 'og', 'default.jpg');
+  await context.route(/\/_covers\/|\/fake\//, async (route) => {
+    const at = new URL(route.request().url()).pathname;
+    if (at.endsWith('/cover-test.jpg')) await gate;
+    else asked.add(at);
+    await route.fulfill({ path: pic, contentType: 'image/jpeg' }).catch(() => {});
+  });
+  await context.route('**/rest/v1/**', (route) => route.abort());
+  // 252 를 대표 사진이 있는 글 모양으로(대표 사진을 보이고, 본문 첫 사진은 firstPhotoSoon 처럼 lazy + data-soon)
+  await context.route(BASE + BUNDLE_PATH[252], async (route) => {
+    const res = await route.fetch();
+    const html = await res.text();
+    const next = html
+      .replace(/(<figure class="post__cover" data-f="cover")[^>]*><img[^>]*>/, '$1><img src="/_covers/cover-test.jpg" alt="" width="1200" height="800" fetchpriority="high">')
+      .replace(/(<div class="post-body[^]*?<img\b[^>]*) fetchpriority="high"/, '$1 loading="lazy" data-soon');
+    assert.ok(next.includes('cover-test.jpg') && next.split('fetchpriority="high"').length === 2, '시험 전제: 대표 사진 하나만 먼저');
+    await route.fulfill({ response: res, body: next });
+  });
+  // "이미 와 있음"을 만든다: 그리기(decode)는 진짜로 기다린다
+  await context.addInitScript(() => {
+    const real = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'complete').get;
+    Object.defineProperty(HTMLImageElement.prototype, 'complete', { get() { return this.src.endsWith('/cover-test.jpg') || real.call(this); } });
+  });
+  const page = await context.newPage();
+  await page.goto(BASE + BUNDLE_PATH[252], { waitUntil: 'commit' });
+  await page.waitForFunction(() => document.querySelector('.post__gallery img') && performance.getEntriesByName('first-contentful-paint').length);
+  await page.waitForTimeout(700);
+  assert.equal(asked.size, 1, `대표 사진이 그려지기 전에는 본문 첫 사진 한 장만 받아야 함: ${[...asked]}`);
+  release();
+  for (let i = 0; i < 40 && asked.size < 4; i += 1) await page.waitForTimeout(50);
+  assert.ok(asked.size >= 4, `본문 사진을 받기 시작하지 않음: ${asked.size}`);
+  await context.close();
+});
+
 test('사진 묶음: 가짜 글 251 · 252 — 360 · 1280 줄 배치 · 칸 비율 · 간격 4px · 넘침 0 · 가로 스크롤 0 · 격자는 작은 판 · 세로 그림은 다 보이게 · 캡처', async () => {
   const WANT = { 251: [['body', 2], ['body', 4]], 252: [['body', 3], ['body', 6], ['gallery', 3]] };
   for (const width of [360, 1280]) {

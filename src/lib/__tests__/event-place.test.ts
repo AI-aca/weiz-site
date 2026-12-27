@@ -12,7 +12,7 @@ const ld = (location: string | null, center: Center | null = CENTER) =>
 const mode = (location: string) => String(ld(location)?.eventAttendanceMode ?? '').split('/').pop();
 
 test('센터에서 여는 일정(빈 칸 · 그 센터 안 자리): 센터 주소 · 좌표, 현장 행사', () => {
-  for (const place of [null, '', '  ', '3층 강의실', '송도센터', '송도 센터 세미나실', '송도센터 대강당', '본원 2층 제1강의실', '201호', '송도센터 3층 A강의실(안내 데스크)']) {
+  for (const place of [null, '', '  ', '3층 강의실', '송도센터', '송도 센터 세미나실', '송도센터 대강당', '본원 2층 제1강의실', '201호', '송도센터 3층 A강의실(안내 데스크)', '학원 3층 B 강의실']) {
     const node = ld(place);
     assert.equal((node?.location.address as Record<string, unknown> | undefined)?.streetAddress, CENTER.address, String(place));
     assert.deepEqual(node?.location.geo, { '@type': 'GeoCoordinates', latitude: 37.1, longitude: 126.1 }, String(place));
@@ -22,7 +22,7 @@ test('센터에서 여는 일정(빈 칸 · 그 센터 안 자리): 센터 주�
 });
 
 test('바깥 장소는 구조 정보를 내지 않는다 — 구글이 요구하는 실제 주소가 자료에 없다(다른 센터 · 어디인지 모르는 강당도)', () => {
-  for (const place of ['[가짜] 나루 시민회관 대강당', '다온 구민회관 2층', '청라센터 3층 강의실', '송도센터 옆 가람빌딩 3층', '송도 가람도서관', '대강당', '가람호텔 201호', 'KIDS CAFE']) {
+  for (const place of ['[가짜] 나루 시민회관 대강당', '다온 구민회관 2층', '청라센터 3층 강의실', '송도센터 옆 가람빌딩 3층', '송도 가람도서관', '대강당', '가람호텔 201호', 'KIDS CAFE', 'B학원 3층', 'b 학원', '3층 C학원 강의실']) {
     assert.equal(eventPlace(place, CENTER.name), 'other', place);
     assert.equal(ld(place), null, place);
   }

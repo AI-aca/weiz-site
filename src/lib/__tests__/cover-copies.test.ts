@@ -382,6 +382,14 @@ test('본문 사진 작은 판(휴대폰 속도 점검 2026-12-25): 한 장 사�
   assert.equal(w.hits.filter((h) => h.endsWith(`${UUID}.webp`)).length, 1, '같은 사진은 한 번만 받는다');
 });
 
+test('대표 이미지가 있는 글은 본문 첫 사진 한 장만 기다리지 않는다(firstPhotoSoon) — 나머지와 사진 없는 글은 그대로(PR 427 채점)', async () => {
+  const mod = await import('../cover-copies.ts');
+  assert.equal(typeof mod.firstPhotoSoon, 'function', 'firstPhotoSoon 이 없다');
+  const img = (n: number) => `<img src="/${n}.webp" alt="" loading="lazy" decoding="async">`;
+  assert.equal(mod.firstPhotoSoon(`<p>글</p>${img(1)}${img(2)}`), `<p>글</p>${img(1).replace('loading="lazy"', 'loading="lazy" data-soon')}${img(2)}`);
+  assert.equal(mod.firstPhotoSoon('<p>글만</p>'), '<p>글만</p>');
+});
+
 test('본문 첫 사진만 바로 · 먼저 받는다(firstPhotoFirst): 앞에 글이 길면 그대로, 나머지는 lazy(PR 392 채점 — 사진 많은 글의 첫 화면)', async () => {
   const mod = await load<Mod>('../cover-copies.ts');
   assert.ok(mod && typeof mod.firstPhotoFirst === 'function', 'firstPhotoFirst 가 없다');
