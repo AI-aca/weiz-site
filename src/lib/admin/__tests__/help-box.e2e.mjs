@@ -1,6 +1,7 @@
 /**
  * 설명 글 바로 아래에 오는 안내 상자의 위 간격(사이트 채점 1227b 뒤 남은 것): 다른 안내 상자 위와 같은 16px.
  * 상황마다 실제로 그 상자가 나타나게 한 뒤 "바로 위에 보이는 글의 아랫선 ~ 상자 윗선"을 잰다. editor.e2e.mjs 가 묶음 help-box 로 부른다.
+ * 자료로 만들기 ③ 확인은 상자가 위아래로 이어져, 화면에 뜬 상자마다 바로 위 요소와의 간격을 모두 재어 짝 목록과 함께 견준다(PR 431 채점).
  * 짧은 글 안내만 바로 위가 검사 결과 한 줄("자동 검사를 통과했습니다")이다.
  * 실제 DB · 보관함 · AI 를 부르지 않는다(mock.mjs). 자료는 모두 지어낸 것. 캡처: ADMIN_FIX_SHOTS 폴더를 줄 때만.
  */
@@ -14,10 +15,58 @@ import { month, openNl } from './newsletter.e2e.mjs';
 import { extractFn, openBeforeBox } from './ai-off.e2e.mjs';
 import { fixTables, seatCounts } from './admin-fix2.e2e.mjs';
 import { fakeFaces } from './photo-mask.e2e.mjs';
-import { pdfWithPics } from './doc-image-fixtures.ts';
+import { docxWithPics, pdfWithPics } from './doc-image-fixtures.ts';
+import { confirmPdf } from './pdf-pick-steps.mjs';
 
 const GAP = 16;
 const SHOTS = process.env.ADMIN_FIX_SHOTS;
+
+/** ③ 확인 화면의 상자(이름, 자리). 접은 상자끼리는 12px 그대로 */
+const CHECK_BOXES = [
+  ['사진 글 안내', '[data-mf-gate]'],
+  ['이름 물음', '[data-ai-ask]'],
+  ['빠진 것', '[data-mf-missing]'],
+  ['모두 맞음', '[data-mf-ok-all-box]'],
+  ['불합격', '[data-mf-rejected]'],
+  ['다른 기관 이름', '[data-mf-warns]'],
+  ['넣지 않은 것', 'details[data-mf-omitted]'],
+  ['비워 둔 곳', '[data-mf-blanked]'],
+];
+const NAMES = { name_suspects: [{ where: 'points.0', words: ['노가비'], text: '가짜 응답입니다. 담임 노가비 안내입니다.' }], blanked: [{ where: 'points.0', problem: 'pending_name' }] };
+const REJECT = { ok: false, reason: 'rejected', hits: [{ rule: 'length', field: 'body', sentence: '', match: '368자', why: '[가짜] 문단이 깁니다.', level: 'block' }] };
+const WARNS = { warns: [{ rule: 'other_org', where: 'source', match: '[가짜] 하늘별학원', why: '[가짜]' }] };
+const PRIVACY = { blanked: [{ where: 'points.0', problem: 'privacy' }] };
+/** 이름, 캡처 이름, 가짜 응답에 덮을 값(ask: 빠진 요일 · sure: 노란 칸 없음 · omitted), 자료에 못 읽은 그림이 있는지, 위에서 아래로 이어진 짝 */
+const CHECK_CASES = [
+  ['이름 물음 · 빠진 것', 'names-missing', { ...NAMES, ask: true, omitted: ['[가짜] 주차 안내'] }, false, ['설명 글 → 이름 물음', '이름 물음 → 빠진 것', '빠진 것 → 모두 맞음', '만든 글 → 넣지 않은 것', '넣지 않은 것 → 비워 둔 곳']],
+  ['이름 물음 · 모두 맞음 · 불합격 · 다른 기관', 'names-okall', { ...NAMES, ...REJECT, ...WARNS }, false, ['설명 글 → 이름 물음', '이름 물음 → 모두 맞음', '모두 맞음 → 불합격', '불합격 → 다른 기관 이름', '안내 줄 → 비워 둔 곳']],
+  ['이름 물음 · 불합격', 'names-rejected', { ...NAMES, ...REJECT, sure: true }, false, ['설명 글 → 이름 물음', '이름 물음 → 불합격', '안내 줄 → 비워 둔 곳']],
+  ['이름 물음 · 다른 기관', 'names-warns', { ...NAMES, ...WARNS, sure: true }, false, ['설명 글 → 이름 물음', '이름 물음 → 다른 기관 이름', '안내 줄 → 비워 둔 곳']],
+  ['모두 맞음 · 다른 기관', 'okall-warns', { ...WARNS, ...PRIVACY }, false, ['설명 글 → 모두 맞음', '모두 맞음 → 다른 기관 이름', '안내 줄 → 비워 둔 곳']],
+  ['못 읽은 그림 · 사진 글 안내', 'pics-gate', { gate: true, sure: true, ...WARNS }, true, ['안내 줄 → 사진 글 안내', '사진 글 안내 → 다른 기관 이름']],
+  ['못 읽은 그림 · 이름 물음', 'pics-names', { ...NAMES, sure: true }, true, ['안내 줄 → 이름 물음', '안내 줄 → 비워 둔 곳']],
+  ['못 읽은 그림 · 빠진 것', 'pics-missing', { ask: true, sure: true }, true, ['안내 줄 → 빠진 것']],
+  ['못 읽은 그림 · 모두 맞음', 'pics-okall', {}, true, ['안내 줄 → 모두 맞음']],
+  ['못 읽은 그림 · 불합격', 'pics-rejected', { ...REJECT, sure: true }, true, ['안내 줄 → 불합격']],
+  ['못 읽은 그림 · 다른 기관', 'pics-warns', { ...WARNS, sure: true }, true, ['안내 줄 → 다른 기관 이름']],
+];
+/** 가짜 모드 서버 응답에 상황 값을 덮는다. 그림을 붙인 요청은 파일 읽기가 닫힌 서버처럼 돌려준다(글자만 다시 읽음) */
+const checkFn = ({ ask, sure, gate, omitted, ...over }) => {
+  const real = extractFn(true);
+  return async (body) => {
+    // 문서 글자도 메모처럼 읽는다(가짜 모드의 문서 응답에는 반 칸이 없다)
+    const r = await real(body?.source ? { ...body, source: 'memo', files: undefined } : body);
+    if (body?.files?.length) return { ok: false, reason: 'off', code: 'files_closed', message: '[가짜] 닫힘', run_id: null, masked: null, build: r.build };
+    if (!r?.extracted) return r;
+    const [c] = r.extracted.facts.classes;
+    if (sure) for (const v of Object.values(c)) Object.assign(v, { status: 'ok', guess: [] });
+    if (ask) Object.assign(c.days, { value: [], quote: '', status: 'empty', guess: [] });
+    if (gate) r.extracted.kind_suggest = 'class_look';
+    if (omitted) r.extracted.omitted = omitted;
+    return { ...r, ...over };
+  };
+};
+
 const make = (page) => page.locator('[data-action="ai-make"]').click();
 
 export async function helpBoxScenarios({ scenario, newPage, ref, base }) {
@@ -127,6 +176,60 @@ export async function helpBoxScenarios({ scenario, newPage, ref, base }) {
         assert.ok(got.help, `상자 바로 위가 설명 글이 아님: ${got.up}`);
         assert.equal(got.gap, GAP, `설명 글과 안내 상자 사이 ${got.gap}px`);
         await checkScreen(page, `상자 ${name} ${width}`, width);
+      });
+    }
+  }
+
+  const MEMO = '[가짜] 3월 2일 개강 중1 심화수학 화목 5시~7시 새 반을 안내합니다';
+  // 포스터 크기 · 무늬가 있는 그림(작거나 단색이면 글자가 없다고 보고 보내지 않는다)
+  const strip = Buffer.from({ length: 1131 * 240 * 3 }, (_, i) => (i * 2654435761) >>> 24);
+  const pic = await sharp({ create: { width: 1131, height: 1600, channels: 3, background: '#1d3b6a' } })
+    .composite([{ input: strip, raw: { width: 1131, height: 240, channels: 3 }, left: 0, top: 800 }])
+    .png()
+    .toBuffer();
+  const doc = Buffer.from(docxWithPics([MEMO], [{ file: 'image1.png', bytes: pic }]));
+  for (const width of [360, 1280]) {
+    for (const [name, file, over, unread, pairs] of CHECK_CASES) {
+      await scenario(`상자1228 ${width}px ③ 확인 ${name}: 이어진 상자마다 위 간격 ${GAP}px`, async () => {
+        const page = await newPage(width);
+        await fakeFaces(page);
+        await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [], post_sources: [] }, functions: { 'ai-extract': checkFn(over) } });
+        await page.goto(`${base}/admin/make-from/`);
+        await page.locator('[data-mf-level="new"]').waitFor();
+        if (unread) {
+          await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 새 반.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: doc });
+          await page.locator('[data-mf-chosen="docx"]').waitFor();
+        } else await page.locator('[data-mf-memo]').fill(MEMO);
+        await page.locator('[data-mf-read]').click();
+        const kind = page.locator('[data-mf-stage="kind"]');
+        await page.locator('[data-mf-before], [data-pdf-pick], [data-mf-stage="kind"]').first().waitFor({ timeout: 60_000 });
+        if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+        if (unread) await confirmPdf(page);
+        await kind.waitFor({ timeout: 60_000 });
+        // 사진 글로 보인 자료는 개강반으로 바꿔 만든다(③ 에 사진 글 안내가 남는다)
+        if (over.gate) {
+          await page.locator('[data-mf-other] > summary').click();
+          await page.locator('[data-mf-kind="class_open"]').click();
+        } else await page.locator('[data-mf-keep]').click();
+        const scope = page.locator('[data-mf-stage="check"]');
+        await scope.waitFor();
+        assert.equal(await page.locator('[data-mf-pics-unread]').count(), unread ? 1 : 0, '못 읽은 그림 안내 줄');
+        const got = await scope.evaluate((el, boxes) => {
+          const nameOf = (e) => boxes.find(([, sel]) => e.matches(sel))?.[0] ?? (e.matches('p.adm-mf-warn, p[data-mf-omitted]') ? '안내 줄' : e.matches('p.adm-help') ? '설명 글' : e.matches('.adm-section') ? '만든 글' : e.outerHTML.slice(0, 60));
+          return [...el.children].flatMap((b) => {
+            if (!boxes.some(([, sel]) => b.matches(sel))) return [];
+            const up = b.previousElementSibling;
+            return [{ pair: `${nameOf(up)} → ${nameOf(b)}`, gap: Math.round(b.getBoundingClientRect().top - up.getBoundingClientRect().bottom) }];
+          });
+        }, CHECK_BOXES);
+        console.log(`  ③ ${width} ${name}: ${got.map((x) => `${x.pair} ${x.gap}px`).join(' · ')}`);
+        if (SHOTS) {
+          await scope.locator(':scope > .adm-help').first().evaluate((b) => window.scrollTo(0, b.getBoundingClientRect().top + window.scrollY - 80));
+          await page.screenshot({ path: path.join(SHOTS, `check-${file}-${width}.png`) });
+        }
+        assert.deepEqual(got.map((x) => x.pair), pairs, '상자 차례');
+        assert.deepEqual(got, pairs.map((pair) => ({ pair, gap: pair === '넣지 않은 것 → 비워 둔 곳' ? 12 : GAP })), '③ 확인의 상자 사이');
+        await checkScreen(page, `③ 확인 ${name} ${width}`, width);
       });
     }
   }

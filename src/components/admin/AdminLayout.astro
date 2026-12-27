@@ -3185,6 +3185,17 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     margin-top: 16px;
   }
 
+  /*
+   * 자료로 만들기 ③ 확인에서 위아래로 이어지는 상자: 이름 물음 · 안내 상자 · [모두 맞음] 줄 · 접은 상자(PR 431 채점 — 짝마다 help-box.e2e.mjs 가 잰다).
+   * 접은 상자끼리는 다른 화면과 같은 12px 그대로
+   */
+  [data-mf-stage='check'] > .adm-ask,
+  [data-mf-stage='check'] > .adm-return-box,
+  [data-mf-stage='check'] > [data-mf-ok-all-box],
+  [data-mf-stage='check'] > :not(.adm-fold) + .adm-fold {
+    margin-top: 16px;
+  }
+
   .adm-ai__direct {
     display: grid;
     gap: 8px;
