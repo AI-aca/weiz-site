@@ -398,9 +398,12 @@ test('가린 모양 값: 자리 · 크기 · 수가 바뀌면 달라지고, 자�
 test("사진 방향: createImageBitmap 은 imageOrientation 'from-image'(EXIF 방향 반영)로 읽는다", () => {
   // 이 컴퓨터의 Chromium 은 'none' 도 같은 결과라 화면 시험이 차이를 못 잡는다. 사파리 · 옛 파이어폭스는 'none' 이면 EXIF 방향을
   // 무시해 휴대폰 세로 사진이 눕는다. 그래서 값을 코드에서 직접 확인한다.
-  const src = readFileSync(new URL('../editor/mask/export.ts', import.meta.url), 'utf8');
-  const uses = [...src.matchAll(/imageOrientation:\s*'([^']+)'/g)].map((m) => m[1]);
+  // 사진 올리기와 가리기가 한 함수(media.ts decodePhoto)로 읽는다 — 두 곳에 따로 두지 않는다(사이트 2차 채점 2026-12-27)
+  const src = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
+  const uses = [...src('../media.ts').matchAll(/imageOrientation:\s*'([^']+)'/g)].map((m) => m[1]);
   assert.deepEqual(uses, ['from-image']);
+  assert.doesNotMatch(src('../editor/mask/export.ts'), /createImageBitmap/);
+  assert.match(src('../editor/mask/export.ts'), /decodePhoto\(file, LOAD_ERRORS\.unreadable\)/);
 });
 
 test('손잡이 모서리: 바깥 손잡이가 사진 칸 밖으로 나가면 반대쪽 모서리 — 네 모서리 · 360(배율 0.2) · 1280(0.53) · 크게 보기', () => {

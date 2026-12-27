@@ -3,6 +3,7 @@
  * 글 화면은 틀 그리기 조각(post-template.ts)과 함께 나중에 받는다.
  */
 import { rosterOf, tableSpans } from './body-table.ts';
+import { eventTargetText, eventWhen, plainWhen, type PostEvent } from './post-event.ts';
 import type { Post } from './posts.ts';
 
 /**
@@ -10,6 +11,12 @@ import type { Post } from './posts.ts';
  * "**굵게** 문장" · "○○중학교" · "-5도" · "3.5점" 은 목록이 아니다
  */
 const LIST_LINE = /^\s*(?:\*\*)?(?:[-*+–—](?=\s|[가-힣])|([·•ㆍ∙‣▪▫■□▶▷►◆◇○●◦※★☆✓✔☑✅👉🔹🔸📌🏆🏅🥇🥈🥉])(?!\1)|[①-⑳]|\d+[.)]\s|\d{1,3}(?:\.(?=[가-힣])|\)(?=\S))|\(\d{1,3}\)|[가나다라마바사아자차카타파하][.)]\s)/u;
+
+/**
+ * 정해 두지 않은 머리 기호: 줄 맨 앞이 글자 · 숫자가 아닌 기호 + 띄어쓰기("▲ ", "→ ", "⭐ ", "㉠ ", "❶ ")면 목록 줄로 본다. 글자처럼 생긴 머리 "(가)" · "ㅇ" 도.
+ * 따옴표 · 괄호 · 말줄임으로 시작하는 문장과 소제목(#) · 접는 명단 여는 줄(:::)은 아니다
+ */
+const MARK_LINE = /^\s*(?:\*\*)?(?:(?![#"'“”‘’「『《〈<([{【…]|:::)[^\p{L}\p{Nd}\s]+\s|\([가나다라마바사아자차카타파하]\)|[ㄱ-ㅎ]\s)/u;
 
 /**
  * 표와 목록 줄을 뺀 줄들. 설명(검색 · 공유 · RSS · 검색용 자료)에는 문장만 쓴다 — 학생 이름은 거의 표와 목록에 적히는데,
@@ -28,7 +35,7 @@ function proseLines(text: string): string[] {
     const kept = title.get(i);
     if (kept !== undefined) return [kept];
     // 목록 줄 바로 아래 들여 쓴 줄은 그 항목이 이어진 것
-    inList = LIST_LINE.test(line) || (inList && /^\s+\S/.test(line));
+    inList = LIST_LINE.test(line) || MARK_LINE.test(line) || (inList && /^\s+\S/.test(line));
     return inList || line.includes('|') ? [] : [line];
   });
 }
@@ -49,9 +56,14 @@ function cut(s: string, n: number): string {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 
-/** 목록·검색 설명: 요약, 비면 본문 앞부분(문장만). 요약을 여러 줄로 적었으면 그 안의 표 · 목록 줄도 뺀다. */
-export function postDescription(post: Pick<Post, 'summary' | 'body'>, n = 120): string {
+/** 일정 칸의 값: "일시 … · 장소 … · 대상 …" — 적힌 것만 */
+function eventLine(e: PostEvent): string {
+  return [['일시', plainWhen(eventWhen(e))], ['장소', e.location?.trim()], ['대상', eventTargetText(e)]].flatMap(([k, v]) => (v ? [`${k} ${v}`] : [])).join(' · ');
+}
+
+/** 목록·검색 설명: 요약, 비면 짝 일정의 일시 · 장소 · 대상, 그것도 없으면 본문 앞부분(문장만). 요약을 여러 줄로 적었으면 그 안의 표 · 목록 줄도 뺀다. */
+export function postDescription(post: Pick<Post, 'summary' | 'body'> & { event?: PostEvent | null }, n = 120): string {
   const own = post.summary?.trim() ?? '';
   const summary = (own.includes('\n') ? proseLines(own).join(' ') : own).replace(/\s+/g, ' ').trim();
-  return cut(summary || plainText(post.body), n);
+  return cut(summary || (post.event ? eventLine(post.event) : '') || plainText(post.body), n);
 }

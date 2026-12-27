@@ -255,6 +255,10 @@ try {
                 right: Math.round(row.right - r.right),
                 sameLine: r.top < state.bottom && r.bottom > state.top,
                 h: Math.round(r.height),
+                w: Math.round(r.width),
+                // 카드 아랫선 · 카드 아랫선에서 단추 아랫선까지(단추를 글 아래로 내린 카드가 옆 카드와 어긋나지 않는지)
+                cardEnd: Math.round((b.closest('li') ?? b.parentElement).getBoundingClientRect().bottom),
+                foot: Math.round((b.closest('li') ?? b.parentElement).getBoundingClientRect().bottom - r.bottom),
                 // 말줄임 · 잘림 없음(총괄 결정 #147: 상태 글은 어느 폭에서도 다 보인다)
                 clipped: stateEl.scrollHeight > stateEl.clientHeight + 1 || stateEl.scrollWidth > stateEl.clientWidth + 1,
                 titleGap: title ? Math.round(state.top - title.getBoundingClientRect().bottom) : null,

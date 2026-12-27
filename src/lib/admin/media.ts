@@ -65,8 +65,8 @@ interface Decoded {
   done: () => void;
 }
 
-/** 그림 파일을 방향 정보를 반영해 읽는다. createImageBitmap 이 못 읽는 형식(예: 사파리의 HEIC)은 <img> 로 읽는다. */
-async function decode(file: Blob): Promise<Decoded> {
+/** 그림 파일을 방향 정보를 반영해 읽는다. createImageBitmap 이 못 읽는 형식(예: 사파리의 HEIC)은 <img> 로 읽는다. unreadable: 그래도 못 읽을 때의 안내. 가리기(editor/mask/export.ts)도 쓴다 */
+export async function decodePhoto(file: Blob, unreadable = '이 사진 형식은 읽을 수 없습니다. JPG·PNG·WebP 로 저장해서 다시 올리세요.'): Promise<Decoded> {
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
     return { source: bitmap, width: bitmap.width, height: bitmap.height, done: () => bitmap.close() };
@@ -78,7 +78,7 @@ async function decode(file: Blob): Promise<Decoded> {
       await img.decode();
     } catch {
       URL.revokeObjectURL(url);
-      throw new Error('이 사진 형식은 읽을 수 없습니다. JPG·PNG·WebP 로 저장해서 다시 올리세요.');
+      throw new Error(unreadable);
     }
     return { source: img, width: img.naturalWidth, height: img.naturalHeight, done: () => URL.revokeObjectURL(url) };
   }
@@ -92,7 +92,7 @@ export function fitSize(width: number, height: number, maxEdge = MAX_EDGE): { wi
 
 /** 사진을 긴 변 maxEdge 이하 WebP 로 바꾼다. WebP 로 저장하지 못하는 브라우저(사파리)는 JPEG. 메타데이터는 남지 않는다. */
 export async function resizeImage(file: Blob, maxEdge = MAX_EDGE): Promise<Prepared> {
-  const decoded = await decode(file);
+  const decoded = await decodePhoto(file);
   const { width, height } = fitSize(decoded.width, decoded.height, maxEdge);
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -168,7 +168,7 @@ export function needsThumb(width: number | undefined, height: number | undefined
  */
 export async function fitBytes(prepared: Prepared, maxBytes = AI_PHOTO_MAX_BYTES): Promise<Prepared> {
   if (prepared.blob.size <= maxBytes || prepared.type === 'application/pdf') return prepared;
-  const decoded = await decode(prepared.blob);
+  const decoded = await decodePhoto(prepared.blob);
   try {
     let { width, height } = { width: decoded.width, height: decoded.height };
     for (let shrink = 0; shrink <= 4; shrink += 1) {

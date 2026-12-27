@@ -17,11 +17,15 @@ export function cardEventText(e: PostEvent, state: EventState): string {
  */
 export const cardEventLong = (text: string): boolean => /\d년 /.test(text);
 
+/** 그 가운데 가장 긴 꼴 — 달과 날이 모두 두 자리이고 시각이 없는 마감("2099년 12월 30일(수) 마감" 160px). 390 센터 첫 화면 카드에서 단추 옆에 들지 않는다(card-event.css [data-wide]) */
+export const cardEventWide = (text: string): boolean => /년 \d\d\D+\d\d\D+$/.test(text);
+
 /** 상태 글을 채운다 — 해가 붙은 마감 날짜는 "2027년 / 1월 25일" 로 꺾이지 않게 .nb 로 묶는다(PostCard.astro · EventList.astro 의 빌드 때 모양과 같게) */
 export function fillState(el: HTMLElement, text: string, state: EventState): void {
   el.replaceChildren(...splitYearDate(text).map((v, i) => (i % 2 ? Object.assign(document.createElement('span'), { className: 'nb', textContent: v }) : v)));
   el.dataset.state = state;
   el.toggleAttribute('data-long', cardEventLong(text));
+  el.toggleAttribute('data-wide', cardEventWide(text));
   el.toggleAttribute('data-time', text.includes(':'));
 }
 
