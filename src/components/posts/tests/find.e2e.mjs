@@ -587,33 +587,50 @@ test('사이트 2차 채점 2026-12-27 줄바꿈: "신청 받는 중 · 2027년 
 });
 
 test('PR 430 채점: 센터 메인 가로 넘김 줄에서 해가 다른 마감 카드도 [참석 예약] 크기 · 자리가 옆 카드와 같고 "마감"만 남지 않는다(휴대폰 폭마다)', async () => {
-  for (const width of [320, 340, 360, 375, 390]) {
+  for (const width of [320, 340, 360, 366, 375, 380, 381, 384, 390, 393, 400, 408, 412, 414, 418, 424, 430]) {
     const { page, context } = await open('/songdo/', width);
-    await page.evaluate(() => document.fonts.ready);
+    // 방문자처럼 이 칸까지 굴린다 — 굴리기 전에는 기기 글꼴로 그려 둬(src/lib/font-hold.ts) 글자 폭이 PC 마다 다르다(GitHub 리눅스는 430 에서도 단추가 내려갔다)
+    await page.evaluate(() => document.querySelector('#notice').scrollIntoView({ behavior: 'instant' }));
+    await page.waitForFunction(() => !document.querySelector('#notice[data-font-hold], #notice [data-font-hold]'));
+    await page.evaluate(async () => {
+      // 대체 글꼴 이름은 넣지 않는다 — 기기에 없는 local() 글꼴이면 받기가 오류로 끝난다(GitHub 리눅스)
+      await document.fonts.load('700 14px Pretendard', document.querySelector('#notice').textContent);
+      await document.fonts.ready;
+    });
+    assert.ok(await page.evaluate(() => getComputedStyle(document.querySelector('#notice .pcard__ev-state')).fontFamily.startsWith('Pretendard')), '사이트 글꼴이 아님');
     const got = await page.evaluate(() => {
       const cards = [...document.querySelectorAll('#notice .pcard--ev')];
       const out = [];
       const beside = (card) => card.querySelector('.pcard__ev-btn').getBoundingClientRect().top < card.querySelector('.pcard__ev-state').getBoundingClientRect().bottom;
-      const short = cards.filter((c) => c.querySelector('[data-long]:not([data-wide])')).map(beside);
+      const short = cards.filter((c) => c.querySelector('[data-long]')).map((c) => {
+        const box = c.querySelector('.pcard__ev');
+        const css = getComputedStyle(box);
+        const room = box.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - parseFloat(css.columnGap) - c.querySelector('.pcard__ev-btn').getBoundingClientRect().width;
+        return { beside: beside(c), spare: Math.round((room - c.querySelector('.nb').getBoundingClientRect().width) * 10) / 10 };
+      });
+      // 지금 카드가 "날짜 + 마감"을 한 덩어리로 묶는지(card-event.ts cardEventParts) — 넣는 글도 실제 카드와 같은 꼴로 나눈다
+      const joined = cards.some((c) => /마감$/.test(c.querySelector('[data-long] .nb')?.textContent ?? ''));
       const set = (card, text, long, time) => {
         const el = card.querySelector('.pcard__ev-state');
         el.toggleAttribute('data-long', long);
         el.toggleAttribute('data-time', time);
-        el.toggleAttribute('data-wide', long && !time);
-        const m = /^(.*?)(\d+년 \S+\s\S+)(.*)$/.exec(text);
+        const m = (joined && !time && /^(.*· )(.+)()$/.exec(text)) || /^(.*?)(\d+년 \S+\s\S+)(.*)$/.exec(text);
         el.replaceChildren(...(m ? [m[1], Object.assign(document.createElement('span'), { className: 'nb', textContent: m[2] }), m[3]] : [text]));
         const box = card.getBoundingClientRect();
         const b = card.querySelector('.pcard__ev-btn').getBoundingClientRect();
         const s = el.getBoundingClientRect();
         const t = card.querySelector('.pcard__title').getBoundingClientRect();
         const last = document.createRange();
-        const tail = el.lastChild;
+        const all = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const texts = [];
+        while (all.nextNode()) texts.push(all.currentNode);
+        const tail = texts.findLast((n) => n.data.includes('마감'));
         const at = tail.data.lastIndexOf('마감');
         last.setStart(tail, at);
         last.setEnd(tail, at + 1);
         const before = document.createRange();
-        const nb = el.querySelector('.nb')?.firstChild ?? tail;
-        const end = nb === tail ? tail.data.indexOf(')') : nb.length - 1;
+        const nb = texts.findLast((n) => n.data.includes(')'));
+        const end = nb.data.indexOf(')');
         before.setStart(nb, end);
         before.setEnd(nb, end + 1);
         const same = time || Math.abs(last.getBoundingClientRect().top - before.getBoundingClientRect().top) < 5;
@@ -624,8 +641,10 @@ test('PR 430 채점: 센터 메인 가로 넘김 줄에서 해가 다른 마감 
       set(cards[0], '신청\u00a0받는\u00a0중\u00a0· 2099년 12월\u00a030일(수) 10:30\u00a0마감', true, true);
       return { out, short, over: document.documentElement.scrollWidth - innerWidth };
     });
-    // 단추 옆에 드는 마감(390 의 가짜 자료 날짜)은 내리지 않는다
-    if (width === 390) assert.ok(got.short.some((s) => s), '390: 짧은 날짜 카드의 단추까지 아랫줄로 내려감');
+    // 단추 옆에 드는 마감은 내리지 않고, 안 드는 마감만 내린다(390 의 가짜 자료 날짜는 든다)
+    assert.ok(got.short.length, `${width}: 해가 다른 마감 카드가 없음`);
+    for (const s of got.short) if (Math.abs(s.spare) > 1) assert.equal(s.beside, s.spare > 0, `${width}: 단추 옆 남는 자리 ${s.spare}px`);
+    if (width === 390) assert.ok(got.short.some((s) => s.beside), '390: 짧은 날짜 카드의 단추까지 아랫줄로 내려감');
     const [plain, ...rest] = got.out;
     assert.ok(got.over <= 0, `${width}: 가로 넘침`);
     for (const c of rest) {

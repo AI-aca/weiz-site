@@ -96,6 +96,7 @@ import {
   sendsContent,
   statusOf,
   statusPayload,
+  summaryHelp,
   type PostAction,
   type ReviewStatus,
 } from '../review';
@@ -1026,7 +1027,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const summaryId = uid('summary');
     const summary = h('textarea', { id: summaryId, class: 'adm-input adm-textarea adm-textarea--short', rows: 2, maxlength: 300, 'data-field': 'summary' });
     summary.value = start.summary;
-    form.append(field('요약', summaryId, summary, '목록과 검색 결과 설명에 쓰입니다. 비우면 본문 앞부분을 씁니다.', false));
+    form.append(field('요약', summaryId, summary, summaryHelp(template === 'event_notice'), false));
 
     // ── 첨부(PDF)
     const fileList = h('ul', { class: 'adm-media-list', 'aria-label': '첨부 파일' });

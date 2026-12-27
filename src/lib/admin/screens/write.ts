@@ -213,7 +213,7 @@ import { restoreDeep, restoreWord, type HiddenText } from '../name-undo';
 import { maskRosterName } from '../editor/roster-input';
 import { blocks, centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, consentNeededText, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, pastEventHits, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, SITE_TEXT, UNPUBLISH_CONFIRM, editedTime, photoReview, photoSeenNeeded, photoUnseen, returnedBadge, statusBadge } from '../review-ui';
-import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
+import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload, summaryHelp } from '../review';
 import { insertPost, updatePostIfSame } from '../save';
 import {
   EDIT_TEXT,
@@ -5138,7 +5138,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         h('h2', { class: 'adm-h2', id: 'write-edit' }, '글 고치기'),
         h('p', { class: 'adm-help adm-write-side-help' }, '여기서 고치면 미리보기에 바로 보입니다.'),
         edit('제목', 'title', null, 1),
-        edit('요약', 'summary', '목록과 검색 결과 설명에 쓰입니다. 비우면 본문 앞부분을 씁니다.', 2),
+        edit('요약', 'summary', summaryHelp(isEv()), 2),
         bodyBox.el,
         h(
           'p',

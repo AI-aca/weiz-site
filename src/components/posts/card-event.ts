@@ -11,21 +11,23 @@ export function cardEventText(e: PostEvent, state: EventState): string {
   return eventStateText(e, state);
 }
 
-/**
- * 해가 다른 마감("신청 받는 중 · 2099년 12월 30일(수) 마감")인지 — 좁은 카드(259px 이하)에서 4줄이 될 수 있어 요약 자리를 4줄 칸으로
- * 잡는다(card-event.css [data-long], #147 재작업 1). 시각까지 있으면 [data-time] 도 — 날짜를 묶으면 한 줄이 더 필요한 폭이 있다.
- */
+/** 해가 다른 마감("신청 받는 중 · 2099년 12월 30일(수) 마감")인지 — 넓은 화면의 좁은 칸에서 시각까지([data-time]) 붙으면 꺾는 자리가 다르다(card-event.css · events-card.css) */
 export const cardEventLong = (text: string): boolean => /\d년 /.test(text);
 
-/** 그 가운데 가장 긴 꼴 — 달과 날이 모두 두 자리이고 시각이 없는 마감("2099년 12월 30일(수) 마감" 160px). 390 센터 첫 화면 카드에서 단추 옆에 들지 않는다(card-event.css [data-wide]) */
-export const cardEventWide = (text: string): boolean => /년 \d\d\D+\d\d\D+$/.test(text);
+/**
+ * 글 카드 상태 글을 [앞, 한 덩어리, 뒤]로 나눈다(홀수 번째를 .nb 로 묶는다). 시각이 없는 마감은 "날짜 + 마감"이 한 덩어리 — "마감" 두 글자만 한 줄에 남지 않고,
+ * 덩어리가 단추 옆에 들지 않으면 단추가 내려간다(card-event.css). 시각이 있으면 해가 붙은 날짜만 묶는다("10:30 마감"은 아랫줄로 갈 수 있다).
+ */
+export function cardEventParts(text: string): string[] {
+  const m = /^(.*· )([^:·]+ 마감)$/.exec(text);
+  return m ? [m[1], m[2]] : splitYearDate(text);
+}
 
-/** 상태 글을 채운다 — 해가 붙은 마감 날짜는 "2027년 / 1월 25일" 로 꺾이지 않게 .nb 로 묶는다(PostCard.astro · EventList.astro 의 빌드 때 모양과 같게) */
-export function fillState(el: HTMLElement, text: string, state: EventState): void {
-  el.replaceChildren(...splitYearDate(text).map((v, i) => (i % 2 ? Object.assign(document.createElement('span'), { className: 'nb', textContent: v }) : v)));
+/** 상태 글을 채운다 — 묶음 글자(.nb)는 빌드 때 모양과 같게(통합 일정 카드 EventList.astro 는 날짜만, 글 카드 PostCard.astro 는 cardEventParts) */
+export function fillState(el: HTMLElement, text: string, state: EventState, parts = splitYearDate(text)): void {
+  el.replaceChildren(...parts.map((v, i) => (i % 2 ? Object.assign(document.createElement('span'), { className: 'nb', textContent: v }) : v)));
   el.dataset.state = state;
   el.toggleAttribute('data-long', cardEventLong(text));
-  el.toggleAttribute('data-wide', cardEventWide(text));
   el.toggleAttribute('data-time', text.includes(':'));
 }
 
@@ -49,7 +51,10 @@ export function applyCardEvent(li: HTMLElement, event: PostEvent | null, now = D
   }
   const state = eventState(event, now);
   const text = box.querySelector<HTMLElement>('[data-slot="ev-state"]');
-  if (text) fillState(text, cardEventText(event, state), state);
+  if (text) {
+    const line = cardEventText(event, state);
+    fillState(text, line, state, cardEventParts(line));
+  }
   const btn = box.querySelector<HTMLAnchorElement>('[data-slot="ev-reserve"]');
   if (btn) {
     btn.hidden = state !== 'open';
