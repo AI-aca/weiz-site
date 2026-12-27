@@ -8,10 +8,11 @@
  *   [가짜:지시따름] 메모 속 지시를 따른 척한 문장(날짜 · 전화번호 · 서식)     → rejected
  *   [가짜:키]       403 PERMISSION_DENIED                                    → key
  *   [가짜:결제]     402 RESOURCE_EXHAUSTED(Prepay 잔액 없음)                  → billing
- *   [가짜:한도]     429 RESOURCE_EXHAUSTED 두 번                              → limit_google
+ *   [가짜:한도]     429 RESOURCE_EXHAUSTED(2순위까지)                          → limit_google
  *   [가짜:느림]     504 DEADLINE_EXCEEDED(110초를 실제로 기다리지 않음)       → timeout
  *   [가짜:차단]     finishReason SPII                                          → blocked
- *   [가짜:고장]     503 UNAVAILABLE 두 번                                      → error
+ *   [가짜:고장]     503 UNAVAILABLE(2순위까지)                                 → error
+ *   [가짜:2순위]    1순위 모델은 503 두 번, 2순위 모델이 답함(model-fallback.ts)  → 표시 없음과 같은 글, 응답 model 은 2순위
  *   [가짜:모양]     JSON 이 아닌 글                                            → error
  *   표시 없음        원칙 1 을 지킨 문장                                        → passed
  *
@@ -22,6 +23,8 @@
  * 소식지(틀 "소식지")는 newsletter-fake.ts 가 만든다(일정 · 카드 · 자료 글 · 메모 어디든 표시 — 그 파일 머리말).
  * 일반 공지(틀 "일반 공지")는 메모만 받는 글이라 설명회와 같은 표시를 쓰고, 통과 문장은 FAKE_PASS_GENERAL 이다.
  */
+import { FALLBACK_MODEL } from '../_shared/model-fallback.ts';
+import { MODEL } from './config.ts';
 import type { FetchLike } from './gemini.ts';
 import { lookFakeReply, readLookPayload, type LookFakeInput } from './look-fake.ts';
 import { miscFakeReply } from './misc-fake.ts';
@@ -31,7 +34,7 @@ import { NEWSLETTER_TEMPLATE_NAME } from './newsletter-prompt.ts';
 import { noteFakeReply } from './note-fake.ts';
 import { NOTE_TEMPLATE_NAME } from './note-prompt.ts';
 
-export const FAKE_MARKS = ['불합격', '지시따름', '키', '결제', '한도', '느림', '차단', '고장', '모양'] as const;
+export const FAKE_MARKS = ['불합격', '지시따름', '키', '결제', '한도', '느림', '차단', '고장', '모양', '2순위'] as const;
 export type FakeCase = (typeof FAKE_MARKS)[number] | 'pass';
 
 /**
@@ -147,8 +150,11 @@ export function fakeCase(memo: string): FakeCase {
   return 'pass';
 }
 
+/** 2순위 모델 주소인가 */
+const isSecond = (url: string) => url.includes(`/models/${encodeURIComponent(FALLBACK_MODEL[MODEL])}:`);
+
 /** 가짜 fetch(제미나이 응답 모양). 네트워크에 나가지 않는다. */
-export const fakeFetch: FetchLike = async (_url, init) => {
+export const fakeFetch: FetchLike = async (url, init) => {
   const { template, memo, school, look: lookIn, nl } = readFakeRequest(init.body);
   const admission = template === '입시정보';
   // 사진을 읽는 세 틀: 학습노트는 note-fake.ts, 센터 이모저모는 misc-fake.ts, 수업 살펴보기는 look-fake.ts
@@ -156,7 +162,9 @@ export const fakeFetch: FetchLike = async (_url, init) => {
   // 소식지(newsletter-fake.ts)도 자료를 읽어 응답을 만드는 틀 — 사진 세 틀과 같은 자리에서 고른다
   const look = lookOf ? { reply: () => lookOf.reply(lookOf.input) } : nl ? { reply: () => newsletterFakeReply(nl) } : null;
   const reply = (status: number, text: string) => ({ status, text: async () => text });
-  switch (fakeCase(memo)) {
+  const kase = fakeCase(memo);
+  if (kase === '2순위' && !isSecond(url)) return reply(503, geminiError(503, 'UNAVAILABLE'));
+  switch (kase) {
     case '불합격':
       if (look) return reply(200, gemini200(look.reply()));
       return reply(200, gemini200(admission ? FAKE_REJECT_ADMISSION : FAKE_REJECT));

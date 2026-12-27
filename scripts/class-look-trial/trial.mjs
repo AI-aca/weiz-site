@@ -24,6 +24,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MODEL } from '../../supabase/functions/ai-write/config.ts';
+import { answerPrice } from '../trial-price.mjs';
 import {
   answerInputNames,
   CALL_MAX_USD,
@@ -130,6 +131,8 @@ export async function main(argv, deps = {}) {
   if (o.live && existsSync(stateFile) && !existsSync(ledgerFile)) throw new Error('live-state.json 은 있는데 live-ledger.json(누적 장부)이 없습니다 — 장부를 되살린 뒤 다시(누적 호출 수를 0 부터 세지 않게)');
   // 단가는 백엔드 · 로그인 전에(실제 판은 유효한 가격 줄이 없으면 여기서 멈춤)
   const price = await pricing(o, deps.fetchText ?? defaultFetchText);
+  // 2순위 모델이 답하면(응답 model) 그 모델 단가로 센다. 가격 문서를 확인하지 못했으면 1순위 단가 그대로
+  const priceBook = o.live && o.prices && price.confirmed ? readJson(o.prices, null) : null;
   const backend = await (deps.makeBackend ?? defaultBackend)(o, centerId);
   const round = o.live ? o.round : 0;
   const runDir = path.join(o.fixtures, 'runs', o.live ? `live-${round}` : `fake-${stamp()}`);
@@ -191,7 +194,7 @@ export async function main(argv, deps = {}) {
         // 토큰을 모르면(ai_runs 읽기 실패 · 서버 시간 초과로 기록 없음) 비용 0 이 아니라 보수적 한 번 값으로 센다(가짜 판은 0)
         const known = !!run && [run.tokens_prompt, run.tokens_output, run.tokens_thought].some((v) => typeof v === 'number');
         const tokens = { prompt: run?.tokens_prompt ?? 0, output: run?.tokens_output ?? 0, thought: run?.tokens_thought ?? 0 };
-        const cost = known ? estimateCost(tokens, price) : o.live ? CALL_MAX_USD : 0;
+        const cost = known ? estimateCost(tokens, answerPrice(priceBook, res?.model, price, MODEL)) : o.live ? CALL_MAX_USD : 0;
         if (!known && o.live) entry.tokensUnknown = true;
         for (const k of Object.keys(tokens)) {
           totals.tokens[k] += tokens[k];
@@ -199,7 +202,7 @@ export async function main(argv, deps = {}) {
         }
         rep.aiCalls += 1;
         entry.masked = run ? { input_masked: run.input_masked, memo_masked: run.memo_masked } : null;
-        entry.run = run ? { outcome: run.outcome, latency_ms: run.latency_ms, model: run.model, tokens } : null;
+        entry.run = run ? { outcome: run.outcome, latency_ms: run.latency_ms, model: res?.model ?? run.model, tokens } : null;
         entry.cost = known || o.live ? cost : 0;
         // 가짜 판은 토큰이 없어 비용 0(known 이 아니어도 막이 셈에 $0.35 를 쓰지 않는다)
         settleCall(ledger, reserved, { ai: true, runId: res?.run_id ?? null, tokens, known: known || !o.live, cost: entry.cost });

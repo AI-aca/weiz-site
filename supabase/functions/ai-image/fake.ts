@@ -8,14 +8,16 @@
  *   [가짜:사람]   검사가 has_person true → 불합격(flags person)
  *   [가짜:로고]   검사가 has_logo true  → 불합격(flags logo)
  *   [가짜:색틀림] 밝은 회색 바탕 그림 + 검사 edge_navy false → 불합격(flags edge). 화면 checkEdgeNavy 도 거절하는 그림
- *   [가짜:한도]   그림 모델 429 RESOURCE_EXHAUSTED 두 번 → limit_google
- *   [가짜:고장]   그림 모델 503 두 번 → error
+ *   [가짜:한도]   그림 모델 429 RESOURCE_EXHAUSTED(1순위 두 번 · 2순위 한 번) → limit_google
+ *   [가짜:고장]   그림 모델 503(1순위 두 번 · 2순위 한 번) → error
+ *   [가짜:2순위]  그림 · 검사 모두 1순위는 503 두 번, 2순위가 답함(model-fallback.ts) → 통과, 응답 model · check_model 은 2순위
  * 힌트 글자는 그림 지시에 들어가지 않으므로(prompt.ts) 경우는 handler 가 힌트로 골라 fakeFetch(경우)를 만든다.
  */
+import { FALLBACK_MODEL } from '../_shared/model-fallback.ts';
 import { CHECK_MODEL, MODEL } from './config.ts';
 import type { FetchLike } from './gemini.ts';
 
-export const FAKE_MARKS = ['글자', '사람', '로고', '색틀림', '한도', '고장'] as const;
+export const FAKE_MARKS = ['글자', '사람', '로고', '색틀림', '한도', '고장', '2순위'] as const;
 export type FakeCase = (typeof FAKE_MARKS)[number] | 'pass';
 
 /** 48×32 정물 PNG(네이비 #244478 바탕 · 황동 원 · 흰 종이 사다리꼴 · 받침 #2E5594), 222바이트 — 옛 #152E58 · #2A4A80 판을 새 톤으로 바꿈(다듬기 9차) */
@@ -43,17 +45,21 @@ export function fakeCheck(c: FakeCase) {
     has_text: c === '글자',
     has_logo: c === '로고',
     edge_navy: c !== '색틀림',
-    reason: c === 'pass' ? '' : `가짜 검사: ${c}`,
+    reason: c === 'pass' || c === '2순위' ? '' : `가짜 검사: ${c}`,
   };
 }
+
+/** 주소의 모델 이름이 이것인가 */
+const isModel = (url: string, model: string) => url.includes(`/models/${encodeURIComponent(model)}:`);
 
 /** 경우 하나에 맞춘 가짜 fetch(주소의 모델 이름으로 그림 · 검사를 나눈다) */
 export function fakeFetch(c: FakeCase): FetchLike {
   return async (url) => {
-    if (url.includes(`/models/${encodeURIComponent(CHECK_MODEL)}:`)) {
+    if (c === '2순위' && (isModel(url, MODEL) || isModel(url, CHECK_MODEL))) return reply(503, geminiError(503, 'UNAVAILABLE'));
+    if (isModel(url, CHECK_MODEL) || isModel(url, FALLBACK_MODEL[CHECK_MODEL])) {
       return reply(200, ok200([{ text: JSON.stringify(fakeCheck(c)) }]));
     }
-    if (url.includes(`/models/${encodeURIComponent(MODEL)}:`)) {
+    if (isModel(url, MODEL) || isModel(url, FALLBACK_MODEL[MODEL])) {
       if (c === '한도') return reply(429, geminiError(429, 'RESOURCE_EXHAUSTED'));
       if (c === '고장') return reply(503, geminiError(503, 'UNAVAILABLE'));
       const data = c === '색틀림' ? FAKE_IMAGE_LIGHT_PNG : FAKE_IMAGE_PNG;

@@ -25,6 +25,7 @@ import { CENTER_DEFAULT, runExtract, Stopped, writeRequest } from './flow.mjs';
 import { drawnGuard, IMAGE_TYPES } from './drawn.mjs';
 import { checkApproval, ROUND_ID_MAX } from './lib.mjs';
 import { checkFixtures, checkState, costKindOf, costOf, factsSeen, imageMime, DOCX_MAX_NOW, judge, LIVE_RULES, mayCall, openRound, readPrice, reportText, reserve, roundPlan, settle, tally, upperOf } from './lib.mjs';
+import { answerPrice } from '../trial-price.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 /** 실제 판 누적 기록(고정 경로 — 묶음 폴더 밖) */
@@ -104,7 +105,10 @@ export async function runTrial(o, { backend, stateFile = STATE_FILE, persist = b
   };
   for (const id of ids) for (const rel of [byId[id].file, ...(byId[id].extra ?? [])]) await readSent(byId[id], rel);
   const pricesFile = o.prices ?? path.join(o.fixtures, 'prices.json');
-  const price = readPrice(existsSync(pricesFile) ? await readJson(pricesFile) : null);
+  const priceBook = existsSync(pricesFile) ? await readJson(pricesFile) : null;
+  const price = readPrice(priceBook);
+  // 2순위 모델이 답하면(응답 model) 그 모델 단가로 센다
+  const priceOf = (r) => answerPrice(priceBook, r.body?.model, price, price.model);
   const at = new Date().toISOString();
   const base = { mode: backend.mode, round: o.round, approval: o.approval ?? null, at, build: null, docxMax: o.docxMax, price, rows: [], writes: [], skipped: [] };
 
@@ -143,7 +147,7 @@ export async function runTrial(o, { backend, stateFile = STATE_FILE, persist = b
         state = reserve(state, 'W', o.docxMax);
         await save();
         const r = await backend.write(req);
-        const usd = measured ? costOf(r.tokens, price) : 0;
+        const usd = measured ? costOf(r.tokens, priceOf(r)) : 0;
         state = settle(state, 'W', usd, o.docxMax);
         run.writes.push({ id: step.id, status: `${r.status} ${r.body?.ok === true ? 'ok' : (r.body?.reason ?? '')}`, usd, tokens: r.tokens });
       }
@@ -158,7 +162,7 @@ export async function runTrial(o, { backend, stateFile = STATE_FILE, persist = b
       state = reserve(state, step.kind, o.docxMax);
       await save();
       const r = await backend.extract(req, fake);
-      const usd = measured ? costOf(r.tokens, price) : 0;
+      const usd = measured ? costOf(r.tokens, priceOf(r)) : 0;
       state = settle(state, step.kind, usd, o.docxMax);
       await save();
       return { ...r, usd };

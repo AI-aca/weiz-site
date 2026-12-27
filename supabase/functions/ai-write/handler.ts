@@ -2,7 +2,7 @@
  * ai-write 흐름(계획서 1-B "부르는 길"). 바깥 세계(로그인 확인 · DB · 기록 함수 · fetch · 시계)는 deps 로 받는다 — 단위 시험은 가짜를 넣는다.
  *
  *   부른 사람 확인(관리자만) → 동작 방식(off/fake/live) → 요청 검사 → 연 틀인지 · 키 → 자기 센터인지 · 글 확인
- *   → 가리기 → 기록 시작(ai_run_begin — 상한 · 잠금) → 제미나이 1회(+같은 모델 1회) → 기계 검사(aiTextCheck + 말투 toneGuard) → 기록 마침 → 응답
+ *   → 가리기 → 기록 시작(ai_run_begin — 상한 · 잠금) → 제미나이 1회(+같은 모델 1회 +모델 쪽이 막히면 2순위 1회) → 기계 검사(aiTextCheck + 말투 toneGuard) → 기록 마침 → 응답
  *
  * 함수는 글(posts)을 저장하지 않는다. 문장만 돌려준다(계획서 1-B 정함). 저장은 화면이 부른 사람 토큰으로 한다.
  *
@@ -19,6 +19,7 @@
  *     input_masked · output_masked · p_checks 어디에도 그 글자를 남기지 않는다. "이름이 아닙니다" 답도 낱말은 남기지 않는다(input_masked.name_answers 에 건수만).
  *     성공 · 불합격 응답의 suspects 는 늘 빈 목록이다(답 없는 의심이 있으면 여기까지 오지 않는다 — 옛 화면과 모양을 맞춤).
  *   실패   { ok: false, reason, code, message, run_id, tries_left, masked }
+ * 성공 · 불합격 응답(모든 틀)의 model = 실제로 답한 모델 이름(1순위가 막혀 2순위가 답했으면 2순위 — _shared/model-fallback.ts).
  * tries_left = 그 글에 남은 [다시 만들기] 횟수. 저장 전 글(post_id null)은 DB 가 세지 않아 null.
  *
  * 입시정보(admission_info — 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-B · 1-C · 1-E · 1-G)
@@ -141,6 +142,7 @@ import { findExaggeration, stripToneHidden, toneCheck, type ToneGenre, type Tone
 import { GEMINI_ENDPOINT, MODEL, OWNER_ONLY_TEMPLATES, PROMPT_VERSION, readConfig, type AiEnv } from './config.ts';
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type DbError, type FailReason } from './errors.ts';
 import { fakeFetch } from './fake.ts';
+import { fallbackTarget, withFallback } from '../_shared/model-fallback.ts';
 import { callGemini, type AiDraftParts, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { geminiRequestBody } from './prompt.ts';
 import { againBasis, FIT_WHY, unsupportedFits } from './fit-words.ts';
@@ -574,6 +576,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     result = await callGemini({
       fetch: config.mode === 'fake' ? fakeFetch : deps.fetch,
       url: GEMINI_ENDPOINT(MODEL),
+      fallback: fallbackTarget(MODEL, GEMINI_ENDPOINT),
       apiKey: config.mode === 'fake' ? '' : (deps.env.GEMINI_API_KEY ?? '').trim(),
       body: geminiRequestBody(m, config.thinkingLevel),
       now: deps.now,
@@ -584,11 +587,15 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   } catch {
     result = { ok: false as const, failure: { reason: 'error' as const, code: 'internal' }, status: null, usage: null, attempts: 0 };
   }
+  // 2순위를 불렀으면 기록 checks 에 남기고(ai_runs.model 은 시작할 때 적은 1순위 그대로), 응답 model 은 답한 모델
+  const used = result.fallback;
+  const logged = (checks: unknown) => withFallback(checks, { fallback: used });
+  const model = used?.model ?? MODEL;
   const usage: Usage = result.usage ?? { prompt: null, output: null, thought: null };
   const tokens = { p_tokens_prompt: usage.prompt, p_tokens_output: usage.output, p_tokens_thought: usage.thought };
 
   if (!result.ok) {
-    await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: null, p_error_code: result.failure.code, p_http_status: result.status, ...tokens });
+    await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: result.failure.code, p_http_status: result.status, ...tokens });
     deps.log(`ai_${result.failure.code}`);
     return fail(result.failure.reason, result.failure.code, { run_id: runId, tries_left: triesLeft, masked: m.masked });
   }
@@ -637,7 +644,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   await finish({
     p_outcome: checks.passed ? 'passed' : 'rejected',
     p_output_masked: logOutput(result.draft, logNames),
-    p_checks: logChecks(checks, logNames),
+    p_checks: logged(logChecks(checks, logNames)),
     p_error_code: null,
     p_http_status: result.status,
     ...tokens,
@@ -646,7 +653,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   if (checks.passed) {
     return {
       status: 200,
-      body: { ok: true, run_id: runId, ...draft, checks, ...allowedOut, ...toneOut, tries_left: triesLeft, masked: m.masked, mode: config.mode, suspects: m.suspects },
+      body: { ok: true, run_id: runId, ...draft, checks, ...allowedOut, ...toneOut, tries_left: triesLeft, masked: m.masked, mode: config.mode, model, suspects: m.suspects },
     };
   }
   return {
@@ -663,6 +670,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
       tries_left: triesLeft,
       masked: m.masked,
       mode: config.mode,
+      model,
       suspects: m.suspects,
     },
   };

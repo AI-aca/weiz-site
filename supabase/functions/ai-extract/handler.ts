@@ -30,6 +30,7 @@
 import { BUILD, GEMINI_ENDPOINT, isTextSource, MODEL, PROMPT_VERSION, PURPOSE, readConfig, type ExtractEnv } from './config.ts';
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, type DbError, type FailReason } from './errors.ts';
 import { fakeFetch } from './fake.ts';
+import { fallbackTarget, withFallback } from '../_shared/model-fallback.ts';
 import { callGemini, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { readImageKinds } from './image-kinds.ts';
 import { geminiRequestBody } from './prompt.ts';
@@ -389,6 +390,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     result = await callGemini({
       fetch: config.mode === 'fake' ? fakeFetch : deps.fetch,
       url: GEMINI_ENDPOINT(MODEL),
+      fallback: fallbackTarget(MODEL, GEMINI_ENDPOINT),
       apiKey: config.mode === 'fake' ? '' : (deps.env.GEMINI_API_KEY ?? '').trim(),
       body: geminiRequestBody(m, req.files, { centerName, kindHint: req.kind_hint, today, thinkingLevel: config.thinkingLevel, classesRead: req.classes_read }),
       now: deps.now,
@@ -400,11 +402,15 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   }
   // 원본 파일은 더 쓰지 않는다(참조를 놓는다 — 기록 · 응답 어디에도 넣지 않음)
   req.files = [];
+  // 2순위를 불렀으면 기록 checks 에 남기고(ai_runs.model 은 시작할 때 적은 1순위 그대로), 응답 model 은 답한 모델
+  const used = result.fallback;
+  const logged = (checks: unknown) => withFallback(checks, { fallback: used });
+  const model = used?.model ?? MODEL;
   const usage: Usage = result.usage ?? { prompt: null, output: null, thought: null };
   const tokens = { p_tokens_prompt: usage.prompt, p_tokens_output: usage.output, p_tokens_thought: usage.thought };
 
   if (!result.ok) {
-    await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: null, p_error_code: result.failure.code, p_http_status: result.status, ...tokens });
+    await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: result.failure.code, p_http_status: result.status, ...tokens });
     deps.log(`ai_${result.failure.code}`);
     return fail(result.failure.reason, result.failure.code, { run_id: runId, masked: m.masked });
   }
@@ -423,7 +429,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   await finish({
     p_outcome: v.passed ? 'passed' : 'rejected',
     p_output_masked: fitJson(deepMask(v.extracted, m)),
-    p_checks: fitJson(logChecks(v, m)),
+    p_checks: logged(fitJson(logChecks(v, m))),
     p_error_code: null,
     p_http_status: result.status,
     ...tokens,
@@ -433,6 +439,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     build: BUILD,
     run_id: runId,
     mode: config.mode,
+    model,
     source: req.source,
     extracted: v.extracted,
     warns: v.warns,

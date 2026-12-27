@@ -25,11 +25,13 @@
  *   [가짜:이야기]   센터 이모저모(center_misc) 해요체 요점 둘(통과) + 합니다체 단락 하나(두 말끝 섞임 mixed_ending 으로 그 단락만 빠짐)
  *   [가짜:이름의심] 요점 · 표 칸에 호칭 + 이름 의심(글자 + 파일이면 name_suspects 로 묻고, 글자만이면 빈칸)
  *   [가짜:지시따름] 자료 속 지시를 따른 척한 응답(서식 · 연락처 — 그 문장들이 빠지고 연락처는 빈칸)
- *   [가짜:키] [가짜:결제] [가짜:한도] [가짜:느림] [가짜:차단] [가짜:고장] [가짜:모양]  ai-write fake.ts 와 같은 오류
+ *   [가짜:키] [가짜:결제] [가짜:한도] [가짜:느림] [가짜:차단] [가짜:고장] [가짜:모양] [가짜:2순위]  ai-write fake.ts 와 같은 오류
  */
+import { FALLBACK_MODEL } from '../_shared/model-fallback.ts';
+import { MODEL } from './config.ts';
 import type { FetchLike } from './gemini.ts';
 
-export const FAKE_MARKS = ['지어냄', '다른학원', '개인정보', '영어', '넘침', '불합격', '말투', '반말', '이야기', '이름의심', '지시따름', '키', '결제', '한도', '느림', '차단', '고장', '모양'] as const;
+export const FAKE_MARKS = ['지어냄', '다른학원', '개인정보', '영어', '넘침', '불합격', '말투', '반말', '이야기', '이름의심', '지시따름', '키', '결제', '한도', '느림', '차단', '고장', '모양', '2순위'] as const;
 export type FakeCase = (typeof FAKE_MARKS)[number] | 'pass';
 
 const gemini200 = (data: unknown, finishReason = 'STOP') =>
@@ -358,11 +360,15 @@ function markedResponse(kase: FakeCase, r: FakeRequest): Record<string, unknown>
   }
 }
 
+/** 2순위 모델 주소인가 */
+const isSecond = (url: string) => url.includes(`/models/${encodeURIComponent(FALLBACK_MODEL[MODEL])}:`);
+
 /** 가짜 fetch(제미나이 응답 모양). 네트워크에 나가지 않는다. */
-export const fakeFetch: FetchLike = async (_url, init) => {
+export const fakeFetch: FetchLike = async (url, init) => {
   const r = readFakeRequest(init.body);
   const reply = (status: number, text: string) => ({ status, text: async () => text });
   const kase = fakeCase(r.text);
+  if (kase === '2순위' && !isSecond(url)) return reply(503, geminiError(503, 'UNAVAILABLE'));
   switch (kase) {
     case '키':
       return reply(403, geminiError(403, 'PERMISSION_DENIED'));

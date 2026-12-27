@@ -248,7 +248,7 @@ test('기록 시작 오류: 정해진 reason 만, DB 글(DETAIL 의 메모)은 �
 test('가짜 · 통과: 문장 · 검사 결과 · 남은 횟수를 돌려주고 기록을 passed 로 마친다(글은 저장하지 않음)', async () => {
   const w = world();
   const r = await call(w);
-  assert.deepEqual(Object.keys(r.body).sort(), ['body', 'checks', 'masked', 'mode', 'ok', 'run_id', 'suspects', 'summary', 'title', 'tries_left'].sort());
+  assert.deepEqual(Object.keys(r.body).sort(), ['body', 'checks', 'masked', 'mode', 'model', 'ok', 'run_id', 'suspects', 'summary', 'title', 'tries_left'].sort());
   assert.equal(r.body.ok, true);
   assert.equal(r.body.run_id, 41);
   assert.equal(r.body.tries_left, 2);
@@ -283,7 +283,7 @@ test('가짜 · 불합격: 걸린 문장 목록과 초안, 기록 rejected(문�
   assert.equal(f.p_checks.hit_count, r.body.hits.length + r.body.warns.length);
 });
 
-test('가짜 · 실패 경우: reason · 기록 failed · 오류 코드 · 같은 모델 다시 시도', async () => {
+test('가짜 · 실패 경우: reason · 기록 failed · 오류 코드 · 모델 쪽이 막힌 것(한도 · 느림 · 고장)만 2순위를 부른 기록', async () => {
   const cases = [
     ['키', 'key', 'http_403_permission_denied', 403],
     ['결제', 'billing', 'http_402_resource_exhausted', 402],
@@ -299,7 +299,7 @@ test('가짜 · 실패 경우: reason · 기록 failed · 오류 코드 · 같�
     assert.deepEqual([r.body.ok, r.body.reason, r.body.code, r.body.run_id, r.body.tries_left], [false, reason, code, 41, 2], mark);
     assert.ok(typeof r.body.message === 'string' && r.body.message.length > 0);
     const f = w.finishes[0];
-    assert.deepEqual([f.p_outcome, f.p_error_code, f.p_http_status, f.p_output_masked, f.p_checks], ['failed', code, http, null, null], mark);
+    assert.deepEqual([f.p_outcome, f.p_error_code, f.p_http_status, f.p_output_masked, f.p_checks], ['failed', code, http, null, [429, 503, 504].includes(http) ? { fallback: { model: 'gemini-helium', from_error: code } } : null], mark);
   }
 });
 
@@ -742,4 +742,104 @@ test('학사 낱말(학급개설안내): 화면 재검사도 같은 문맥 — �
     [on('admission_info'), on('class_open'), on('event_notice'), on('general_notice'), on('class_look'), checkContext([], noAnswers(), undefined).allowTermWords],
     [true, true, true, true, false, undefined],
   );
+});
+
+// ── 2순위 모델로 넘어가기(원장님 결정 2026-12-28 — _shared/model-fallback.ts) ──
+
+const FIRST = 'gemini-4-neon';
+const SECOND = 'gemini-helium';
+const modelIn = (url) => /models\/([^:]+):/.exec(url)[1];
+const down = (status, word) => ({ status, text: async () => JSON.stringify({ error: { code: status, status: word, message: '[가짜] 오류' } }) });
+
+/** 1순위는 replies 차례로(마지막 것을 되풀이), 2순위는 second 로 답한다. wait = 부를 때마다 흐르는 시간 */
+function twoModels(replies, second, wait = 0) {
+  let t = 0;
+  let n = 0;
+  const w = world({ env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]키' }, liveReply: (url) => {
+    t += wait;
+    return modelIn(url) === SECOND ? second : replies[Math.min(n++, replies.length - 1)];
+  } });
+  const start = w.deps.now();
+  w.deps.now = () => start + t;
+  w.deps.sleep = async (ms) => void (t += ms);
+  return w;
+}
+const models = (w) => w.fetches.map((f) => modelIn(f.url));
+
+test('2순위: 1순위 429 → 다시 429 → 2순위가 답하면 성공, 요청은 같고 기록 한 줄 · 응답 model 과 checks.fallback 에 2순위', async () => {
+  const w = twoModels([down(429, 'RESOURCE_EXHAUSTED')], geminiOk(FAKE_PASS_CLASS_OPEN));
+  const r = await call(w);
+  assert.deepEqual(models(w), [FIRST, FIRST, SECOND]);
+  assert.equal(r.body.ok, true, JSON.stringify(r.body));
+  assert.equal(r.body.model, SECOND);
+  assert.equal(new Set(w.fetches.map((f) => f.init.body)).size, 1, '2순위에도 같은 요청');
+  assert.deepEqual([w.begins.length, w.finishes.length, w.begins[0].p_model], [1, 1, FIRST], '한 번 누르면 한 줄');
+  assert.equal(w.finishes[0].p_outcome, 'passed');
+  assert.deepEqual(w.finishes[0].p_checks.fallback, { model: SECOND, from_error: 'http_429_resource_exhausted' });
+  assert.equal(w.finishes[0].p_tokens_prompt, 100);
+});
+
+test('2순위: 모델 쪽이 막힌 것(404 · 500 · 502 · 503 · 504 · 하루 한도 429)은 넘어가고, 404 · 502 · 504 · 하루 한도는 같은 모델을 다시 부르지 않는다', async () => {
+  for (const [status, word, first] of [[404, 'NOT_FOUND', 1], [500, 'INTERNAL', 2], [502, 'BAD_GATEWAY', 1], [503, 'UNAVAILABLE', 2], [504, 'DEADLINE_EXCEEDED', 1], [429, 'quota_exceeded', 1]]) {
+    const w = twoModels([down(status, word)], geminiOk(FAKE_PASS_CLASS_OPEN));
+    const r = await call(w);
+    assert.deepEqual(models(w), [...Array(first).fill(FIRST), SECOND], String(status));
+    assert.equal(r.body.ok, true, String(status));
+  }
+});
+
+test('2순위도 막히면 한 번에서 멈추고 실패 안내, 기록에 2순위를 부른 것이 남는다', async () => {
+  const w = twoModels([down(429, 'RESOURCE_EXHAUSTED')], down(503, 'UNAVAILABLE'));
+  const r = await call(w);
+  assert.deepEqual(models(w), [FIRST, FIRST, SECOND]);
+  assert.deepEqual([r.body.ok, r.body.reason, r.body.code], [false, 'error', 'http_503_unavailable']);
+  assert.deepEqual([w.begins.length, w.finishes.length, w.finishes[0].p_outcome, w.finishes[0].p_http_status], [1, 1, 'failed', 503]);
+  assert.deepEqual(w.finishes[0].p_checks, { fallback: { model: SECOND, from_error: 'http_429_resource_exhausted' } });
+});
+
+test('2순위: 잘못된 요청 · 키 · 결제 · 안전 차단 · 답 모양 오류 · 연결 끊김은 넘어가지 않는다(1순위가 답하면 model 은 1순위, 기록에 표시 없음)', async () => {
+  const blocked = { status: 200, text: async () => JSON.stringify({ candidates: [{ finishReason: 'SPII' }] }) };
+  const notJson = { status: 200, text: async () => JSON.stringify({ candidates: [{ content: { parts: [{ text: '[가짜] 글' }] }, finishReason: 'STOP' }] }) };
+  const cut = { status: 200, text: async () => Promise.reject(new TypeError('[가짜] 끊김')) };
+  for (const [reply1, name] of [[down(400, 'INVALID_ARGUMENT'), 400], [down(401, 'UNAUTHENTICATED'), 401], [down(402, 'RESOURCE_EXHAUSTED'), 402], [down(403, 'PERMISSION_DENIED'), 403], [blocked, '차단'], [notJson, '모양'], [cut, '끊김']]) {
+    const w = twoModels([reply1], geminiOk(FAKE_PASS_CLASS_OPEN));
+    const r = await call(w);
+    assert.deepEqual(models(w), [FIRST], String(name));
+    assert.equal(r.body.ok, false, String(name));
+    assert.equal(w.finishes[0].p_checks, null, String(name));
+  }
+  const w = twoModels([geminiOk(FAKE_PASS_CLASS_OPEN)], geminiOk(FAKE_PASS_CLASS_OPEN));
+  const r = await call(w);
+  assert.deepEqual([models(w).join(), r.body.model, 'fallback' in w.finishes[0].p_checks], [FIRST, FIRST, false]);
+});
+
+test('2순위: 우리 자동 검사에 걸린 글로는 넘어가지 않고, 2순위가 쓴 글도 같은 검사에 걸리면 불합격', async () => {
+  const one = twoModels([geminiOk({ title: '가짜 응답 3월 개강 안내', summary: '가짜 응답입니다.', paragraphs: ['가짜중학교 학생에게 맞는 반입니다.'] })], geminiOk(FAKE_PASS_CLASS_OPEN));
+  const r1 = await call(one);
+  assert.deepEqual(models(one), [FIRST]);
+  assert.deepEqual([r1.body.ok, r1.body.reason, r1.body.model], [false, 'rejected', FIRST]);
+  const two = twoModels([down(503, 'UNAVAILABLE')], geminiOk({ title: '가짜 응답 3월 개강 안내', summary: '가짜 응답입니다.', paragraphs: ['가짜중학교 학생에게 맞는 반입니다.'] }));
+  const r2 = await call(two);
+  assert.deepEqual(models(two), [FIRST, FIRST, SECOND]);
+  assert.deepEqual([r2.body.ok, r2.body.reason, r2.body.model], [false, 'rejected', SECOND]);
+  assert.deepEqual(r2.body.hits, r1.body.hits, '1순위가 쓴 같은 글과 걸린 곳이 같다');
+  assert.equal(two.finishes[0].p_outcome, 'rejected');
+  assert.equal(two.finishes[0].p_checks.fallback.model, SECOND);
+});
+
+test('2순위: 남은 시간이 30초보다 적으면 넘어가지 않고 지금 안내 그대로, 30초면 넘어간다', async () => {
+  const late = twoModels([down(429, 'RESOURCE_EXHAUSTED')], geminiOk(FAKE_PASS_CLASS_OPEN), 80_001);
+  const r = await call(late);
+  assert.deepEqual(models(late), [FIRST]);
+  assert.deepEqual([r.body.reason, r.body.code, late.finishes[0].p_checks], ['limit_google', 'http_429_resource_exhausted', null]);
+  const just = twoModels([down(429, 'RESOURCE_EXHAUSTED')], geminiOk(FAKE_PASS_CLASS_OPEN), 80_000);
+  await call(just);
+  assert.deepEqual(models(just), [FIRST, SECOND]);
+});
+
+test('2순위: 가짜 응답 [가짜:2순위] 는 1순위가 막히고 2순위가 답한 모양(표시 없음과 같은 글)', async () => {
+  const w = world();
+  const r = await call(w, body({ memo: '[가짜:2순위] 메모' }));
+  assert.deepEqual([r.body.ok, r.body.model, r.body.title], [true, SECOND, FAKE_PASS_CLASS_OPEN.title]);
+  assert.deepEqual(w.finishes[0].p_checks.fallback, { model: SECOND, from_error: 'http_503_unavailable' });
 });

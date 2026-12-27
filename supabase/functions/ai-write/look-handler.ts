@@ -11,6 +11,7 @@ import type { AiGuardContext } from '../_shared/ai-guard.ts';
 import { CENTER_MISC_PROMPT_VERSION, CLASS_LOOK_PROMPT_VERSION, GEMINI_ENDPOINT, MODEL, STUDY_NOTE_PROMPT_VERSION, type AiConfig } from './config.ts';
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type DbError } from './errors.ts';
 import { fakeFetch } from './fake.ts';
+import { fallbackTarget, withFallback } from '../_shared/model-fallback.ts';
 import { callGemini, type GeminiResult, type Usage } from './gemini.ts';
 import { fail, forLog, INPUT_LOG_MAX_BYTES, jsonBytes, toneGuard, type AdminRow, type Deps, type FinishArgs, type HandlerResult } from './handler.ts';
 import { checkLook, conceptData, listSuspects, lookBody, maskOutputLists, parseLookOutput, SHORT_MESSAGE, textParagraphs, type LookDraft, type LookHit } from './look-check.ts';
@@ -150,6 +151,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
     result = await callGemini({
       fetch: config.mode === 'fake' ? fakeFetch : deps.fetch,
       url: GEMINI_ENDPOINT(MODEL),
+      fallback: fallbackTarget(MODEL, GEMINI_ENDPOINT),
       apiKey: config.mode === 'fake' ? '' : (deps.env.GEMINI_API_KEY ?? '').trim(),
       body:
         data.template === 'study_note'
@@ -165,10 +167,14 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
   } catch {
     result = { ok: false as const, failure: { reason: 'error' as const, code: 'internal' }, status: null, usage: null, attempts: 0 };
   }
+  // 2순위를 불렀으면 기록 checks 에 남기고(ai_runs.model 은 시작할 때 적은 1순위 그대로), 응답 model 은 답한 모델
+  const used = result.fallback;
+  const logged = (checks: unknown) => withFallback(checks, { fallback: used });
+  const model = used?.model ?? MODEL;
   const usage: Usage = result.usage ?? { prompt: null, output: null, thought: null };
   const tokens = { p_tokens_prompt: usage.prompt, p_tokens_output: usage.output, p_tokens_thought: usage.thought };
   if (!result.ok) {
-    await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: null, p_error_code: result.failure.code, p_http_status: result.status, ...tokens });
+    await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: result.failure.code, p_http_status: result.status, ...tokens });
     deps.log(`ai_${result.failure.code}`);
     return fail(result.failure.reason, result.failure.code, { run_id: runId, tries_left: triesLeft, masked: m.masked });
   }
@@ -176,7 +182,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
   // 7) 응답 해석
   const out = parseLookOutput(result.draft.raw, data.step, data.photos.length, m.data.facts, true, data.template);
   if (!out) {
-    await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: null, p_error_code: 'bad_output_shape', p_http_status: result.status, ...tokens });
+    await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: 'bad_output_shape', p_http_status: result.status, ...tokens });
     deps.log('ai_bad_output_shape');
     return fail('error', 'bad_output_shape', { run_id: runId, tries_left: triesLeft, masked: m.masked });
   }
@@ -185,14 +191,14 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
   const masked = m.masked + lists.masked;
   // 자료표 · 물음의 이름일 수 있는 낱말(가리지 못한 호칭 없는 꼴) — 화면이 "이름인가요?"를 묻는다. 다음 걸음에 돌려보내면 maskLook 이 답을 받기 전까지 멈춘다
   const listNames = listSuspects(lists.facts, lists.questions, [...m.names, ...m.asked], m.notNames);
-  const common = { facts: lists.facts, groups: out.groups, dropped: out.dropped, tries_left: triesLeft, masked, mode: config.mode, asked_before: asked, suspects: [] };
+  const common = { facts: lists.facts, groups: out.groups, dropped: out.dropped, tries_left: triesLeft, masked, mode: config.mode, model, asked_before: asked, suspects: [] };
 
   // 8) 물음(호출 1 만): 글 없이 물음을 돌려준다
   if (!out.draft) {
     await finish({
       p_outcome: 'passed',
       p_output_masked: { kind: 'questions', questions: lists.questions.map((q) => ({ text: forLog(q.text, 120, logNames), choices: q.choices.length })), facts: lists.facts.length, groups: out.groups.length },
-      p_checks: { passed: true, hits: [], hit_count: 0 },
+      p_checks: logged({ passed: true, hits: [], hit_count: 0 }),
       p_error_code: null,
       p_http_status: result.status,
       ...tokens,
@@ -236,7 +242,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
       cover_index: d.cover_index,
       facts: lists.facts.length,
     },
-    p_checks: { passed: checks.passed, hits: checks.hits.slice(0, 40).map(logHit), hit_count: checks.hits.length, short: checks.short, allowed_count: checks.allowed.length },
+    p_checks: logged({ passed: checks.passed, hits: checks.hits.slice(0, 40).map(logHit), hit_count: checks.hits.length, short: checks.short, allowed_count: checks.allowed.length }),
     p_error_code: null,
     p_http_status: result.status,
     ...tokens,

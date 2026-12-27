@@ -122,7 +122,7 @@ test('부르기: 503 · 429(rate) 는 같은 모델로 한 번 더, 429 quota ·
   let r = recorder([err(503, 'UNAVAILABLE'), ok]);
   assert.equal((await call(r.fetch, {})).ok, true);
   assert.equal(r.calls.length, 2);
-  assert.equal(r.calls[1].url, r.calls[0].url, '낮은 모델로 바꾸지 않는다');
+  assert.equal(r.calls[1].url, r.calls[0].url, '다시 부르기는 같은 모델로');
   r = recorder([err(429, 'RESOURCE_EXHAUSTED'), err(429, 'RESOURCE_EXHAUSTED')]);
   const lim = await call(r.fetch, {});
   assert.deepEqual([lim.ok, lim.failure.reason, lim.attempts], [false, 'limit_google', 2]);
