@@ -34,7 +34,7 @@
     "lighthouse": "node scripts/lighthouse.mjs",
     "score": "node scripts/quality/score.mjs",
     "score:collect": "node scripts/quality/collect.mjs",
-    "score:selftest": "node --test scripts/quality/tests/facts.test.mjs scripts/quality/tests/post-score.test.mjs scripts/quality/tests/score.test.mjs"
+    "score:selftest": "node --test scripts/quality/tests/facts.test.mjs scripts/quality/tests/facts-build.test.mjs scripts/quality/tests/post-score.test.mjs scripts/quality/tests/score.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",

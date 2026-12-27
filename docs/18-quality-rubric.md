@@ -154,7 +154,7 @@
 | 칸 | 배점 | 무엇을 | 계산 / 점검 | 증거 |
 |---|---|---|---|---|
 | M1 | 2 | 금지 문구(docs/11 6절, `scripts/check/rules.mjs` banned-phrases)가 그 페이지 HTML 에 있음 | 0건 2, 1건 이상 0 | 문구·줄 |
-| M2 | 2 | 남은 `[자리표시]`(서로 다른 것, `reports/placeholders.json`) | 0개 2, 1~5개 1, 6개 이상 0 | 자리표시 목록 |
+| M2 | 2 | 남은 `[자리표시]`(서로 다른 것, `reports/placeholders.json`). 가짜 글 빌드로 잴 때는 센터 정보를 채운 채점용 빌드(`node scripts/build-fake.mjs --facts` → `node scripts/placeholders.mjs --fake`)로 잰다 — 보통 가짜 빌드는 센터 정보가 비어 실제 사이트에 없는 자리표시가 나온다 | 0개 2, 1~5개 1, 6개 이상 0 | 자리표시 목록 |
 | J6 | 2 | 오탈자·조사·띄어쓰기 오류 0건(화면 글자 전체) | 예/아니오 | 틀린 글자와 위치(캡처 또는 `파일:줄`) |
 | J7 | 2 | 문서(docs/04·05·06·11·16·19 등)와 다른 문구, 근거 없는 문구 0건. 함께 본다: 공지는 부드러운 합니다체 · 센터 이야기는 다정한 해요체(docs/19 0절), 예약 학년은 유치부(7세) + 초1~고1, 카카오톡 상담 단추 없음(쓰지 않음 — 원장님 결정 2026-12-12) | 예/아니오 | 문구 ↔ 문서 절 |
 | J8 | 2 | 숫자·날짜·이름·실적에 출처가 있음. 실적 숫자 아래 집계 각주는 보지 않는다(소유자 결정 2026-12-08 — 각주를 넣지 않음, docs/11 4절) | 예/아니오 | 숫자 ↔ 출처 |
@@ -342,7 +342,7 @@ AI 판단 칸(R5~R8, S6, S7)은 `{ "ok": true|false, "evidence": "결과 글에�
 
 | 명령 | 하는 일 |
 |---|---|
-| `npm run score:collect` | 측정을 정해진 순서로 모두 돌린다: build → check 5종 → 정적 점검 → verify → 자리표시 → 디자인 점검(캡처) → 가짜 글 빌드 → (`verify/routes.json` 의 `"build": "fake"` 경로 — 가짜 글이 있어야 생기는 정적 설명회 안내 글 · 상세) verify · 정적 점검 · 자리표시 · 디자인 점검 → 단위·글·센터·관리자·글쓰기·예약 시험 → build. 결과 `reports/quality/runs/*.json`. 단계가 실패해도 다음으로 간다 |
+| `npm run score:collect` | 측정을 정해진 순서로 모두 돌린다: build → check 5종 → 정적 점검 → verify → 자리표시 → 디자인 점검(캡처) → 센터 정보를 채운 가짜 글 빌드(`node scripts/build-fake.mjs --facts`) → (`verify/routes.json` 의 `"build": "fake"` 경로 — 가짜 글이 있어야 생기는 정적 설명회 안내 글 · 상세) verify · 정적 점검 · 자리표시 · 디자인 점검 → 보통 가짜 글 빌드 → 단위·글·센터·관리자·글쓰기·자료로 만들기·예약 시험 → build. 결과 `reports/quality/runs/*.json`. 단계가 실패해도 다음으로 간다 |
 | `npm run score:collect -- --lighthouse` | 위 + Lighthouse 모든 경로 5회(한 시간 넘게 걸림. 다른 무거운 작업과 함께 돌리지 않는다) |
 | `npm run score:collect -- --only verify,design-probe` | 일부만 다시 |
 | `npm run score -- --review docs/quality/review/<파일>.json` | 채점. 표 `reports/quality/score.md`·`score.json`. 검수 파일이 없으면 판단 칸은 미채점 |

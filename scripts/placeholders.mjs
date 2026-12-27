@@ -6,19 +6,17 @@
  * <script>·<style> 안은 코드라서 제외한다. 브라우저에서 불러오는 동적 데이터의 자리표시는 여기 잡히지 않는다.
  *
  * --fake: 가짜 글 빌드(node scripts/build-fake.mjs) 뒤에 돌려 reports/placeholders-fake.json 만 만든다(품질 채점이 "build": "fake"
- *         경로의 자리표시를 셀 때 씀). 시험 자료 표시([가짜] · [시험] · [샘플])는 자리표시가 아니므로 뺀다(docs/18 1절 5).
+ *         경로의 자리표시를 셀 때 씀). 무엇을 자리표시로 세는지는 scripts/lib/placeholder-items.mjs.
  */
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractBrackets } from './check/leftovers.mjs';
+import { placeholderItems } from './lib/placeholder-items.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 const OUT = path.join(ROOT, 'reports');
 const FAKE = process.argv.includes('--fake');
-/** 시험 자료 표시 — 가짜 글 빌드의 글 제목 · 본문에 붙는 것(자리표시 아님) */
-const TEST_MARKS = new Set(['[가짜]', '[시험]', '[샘플]']);
 
 async function walk(dir) {
   const out = [];
@@ -38,8 +36,6 @@ function pagePath(file) {
   return `/${rel}`;
 }
 
-const extract = (html) => extractBrackets(html).filter((s) => !FAKE || !TEST_MARKS.has(s));
-
 try {
   await stat(DIST);
 } catch {
@@ -49,7 +45,7 @@ try {
 
 const pages = [];
 for (const file of (await walk(DIST)).sort()) {
-  const items = extract(await readFile(file, 'utf8'));
+  const items = placeholderItems(await readFile(file, 'utf8'), { fake: FAKE });
   const counts = new Map();
   for (const item of items) counts.set(item, (counts.get(item) ?? 0) + 1);
   if (counts.size) pages.push({ path: pagePath(file), items: [...counts].map(([text, count]) => ({ text, count })) });
