@@ -565,17 +565,21 @@ test('사이트 2차 채점 2026-12-27 줄바꿈: "신청 받는 중 · 2027년 
     const got = (await linesOf(page, sel)).filter((l) => /\d년/.test(l.join('')));
     assert.ok(got.length > 0, `시험 전제: ${pathname} 해가 다른 마감`);
     for (const l of got) assert.ok(l.length > 1 && !l.some((x) => /년$/.test(x)), `${pathname}: ${l.join(' / ')}`);
-    // 가장 긴 날짜도 꺾이지 않고 단추와 겹치지 않는다
-    const longest = await page.evaluate((s) => {
-      const el = [...document.querySelectorAll(s)].find((e) => /\d년/.test(e.textContent) && e.getClientRects().length);
-      const nb = el.querySelector('.nb');
-      if (!nb) return { lines: 0, over: 0 };
-      nb.textContent = '2099년 12월 29일(화)';
-      const r = document.createRange();
-      r.selectNodeContents(nb);
-      return { lines: new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size, over: r.getBoundingClientRect().right - el.getBoundingClientRect().right };
-    }, sel);
-    assert.ok(longest.lines === 1 && longest.over <= 2, `${pathname} 가장 긴 날짜: ${JSON.stringify(longest)}`);
+    // 가장 긴 날짜도 꺾이지 않고 단추와 겹치지 않으며 단추가 카드 밖으로 나가지 않는다 — 글자가 넓게 그려지는 기기(자간 +0.6px)도
+    for (const spacing of ['0px', '0.6px']) {
+      const longest = await page.evaluate(([s, ls]) => {
+        const el = [...document.querySelectorAll(s)].find((e) => /\d년/.test(e.textContent) && e.getClientRects().length);
+        const nb = el.querySelector('.nb');
+        if (!nb) return { lines: 0, gap: 0, out: 0 };
+        nb.textContent = '2099년 12월 29일(화)';
+        nb.style.letterSpacing = ls;
+        const r = document.createRange();
+        r.selectNodeContents(nb);
+        const btn = [...el.closest('li').querySelectorAll('a, button')].filter((b) => b.textContent.includes('참석 예약') && b.getClientRects().length).at(-1).getBoundingClientRect();
+        return { lines: new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size, gap: btn.left - r.getBoundingClientRect().right, out: btn.right - el.closest('li').getBoundingClientRect().right };
+      }, [sel, spacing]);
+      assert.ok(longest.lines === 1 && longest.gap >= 3 && longest.out <= -4, `${pathname} 가장 긴 날짜(자간 ${spacing}): ${JSON.stringify(longest)}`);
+    }
     await context.close();
   }
 });
