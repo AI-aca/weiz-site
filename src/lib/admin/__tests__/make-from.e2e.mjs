@@ -29,6 +29,7 @@ import { photo } from './fixtures.mjs';
 import { confirmPdf, waitPick } from './pdf-pick-steps.mjs';
 import { FACE_MARK, confirmMask, fakeFaces, waitMask } from './photo-mask.e2e.mjs';
 import { MF_TEXT } from '../make-from-read.ts';
+import { PART_WAIT_TEXT } from '../late-part.ts';
 import { docxWithPics, pdfWithText } from './doc-image-fixtures.ts';
 import sharp from 'sharp';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
@@ -751,6 +752,47 @@ test('360px PDF → 파일째 · 칸은 "확인 필요"(노란 칸) → [직접 
   await page.locator('[data-mf-to-direct]').click();
   await page.locator('[data-write-step="pick"]').waitFor();
   assert.equal(await page.locator('[data-make-from-link]').count(), 1, '틀 고르기에 자료로 만들기 진입 링크');
+});
+
+test('360px 글 만들기 조각이 늦음 · 못 받음(2026-12-27 첫 스크립트 나누기): 누르자마자 여는 중 안내 · 못 받으면 알리고 자료 그대로 → 다시 누르면 한 번만 넘어감', async () => {
+  const page = await newPage(360);
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn() } });
+  const held = [];
+  let cut = true;
+  const url = /\/_astro\/write\.[\w-]+\.js$/;
+  await page.route(url, (r) => (cut ? r.abort() : void held.push(r)));
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-file]').waitFor({ state: 'attached', timeout: 12_000 }).catch(() => {});
+  assert.equal(await page.locator('[data-mf-file]').count(), 1, '글 만들기 조각이 없으면 자료로 만들기가 열리지 않음');
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 안내.pdf', mimeType: 'application/pdf', buffer: PDF });
+  await page.locator('[data-mf-chosen="pdf"]').waitFor();
+  await page.locator('[data-mf-read]').click();
+  await stage(page, 'kind');
+  await page.locator('[data-mf-keep]').click();
+  await stage(page, 'check');
+  const go = page.locator('[data-mf-to-direct]');
+  await go.click();
+  await page.locator('[data-mf-error]:not([hidden])').waitFor({ timeout: 12_000 }).catch(() => {});
+  assert.equal(await page.locator('[data-mf-error]:not([hidden])').count(), 1, '조각을 못 받았는데 알리지 않음(또는 처음부터 받음)');
+  assert.equal(await errorText(page), PART_WAIT_TEXT.writeFailed);
+  assert.equal(await page.locator('[data-mf-stage="check"]').count(), 1, '넣은 자료가 사라짐');
+  await checkScreen(page, '글 만들기 조각 못 받음 360', 360);
+
+  cut = false;
+  await go.click();
+  const wait = page.locator('[data-mf-opening]');
+  await wait.waitFor({ timeout: 3000 });
+  assert.equal(await wait.textContent(), PART_WAIT_TEXT.write);
+  await go.click({ force: true });
+  assert.equal(await wait.count(), 1);
+  await page.waitForTimeout(300);
+  assert.equal(held.length, 1, '조각을 여러 번 받음');
+  await page.unroute(url);
+  await held[0].continue();
+  await page.locator('[data-write-step="pick"]').waitFor();
+  assert.equal(await page.locator('[data-write-step="pick"]').count(), 1);
+  assert.equal(await wait.count(), 0, '여는 중 안내가 남음');
+  assert.equal(fnCalls(log).length, 1, 'AI 를 다시 부름');
 });
 
 test('360px 설명회 자료: 칸 이름(장소 · 정원)을 사람 이름으로 묻지 않고 그대로 읽음 · 미리보기 안내의 단계 번호 = 걸음 줄 번호', async () => {

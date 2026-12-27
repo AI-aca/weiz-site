@@ -49,7 +49,7 @@ import { autoStore, cleanupMedia, dropNotes, field, holdFields, postPayload, set
 import { imageRef, remapImageRefs } from '../editor/format';
 import { dropFresh } from '../editor/orphans';
 import { photoManager, textPicNote } from '../editor/photos';
-import { makeFromHref } from '../make-from-read';
+import { makeFromHref } from '../make-from-href';
 import { openPreview } from '../editor/preview';
 import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, consentNeededText, HONOR_CATEGORY, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
 import { insertPost, updatePostIfSame } from '../save';
@@ -61,7 +61,7 @@ import { LEFT_TEXT, leftGroups, leftoverHits, loadAiSources, noteKeepText } from
 import { CONCEPT_GATE_TEXT, PHOTO_GATE_TEXT, conceptPending, maskedPhotos, notebookPost, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
 import { orderChecks, readPhotoChecks } from '../editor/mask/record';
 import { eulReul } from '../../josa';
-import { HANDOFF_TEXT, handoffDraft, takeHandoff } from '../make-from-handoff';
+import { HANDOFF_TEXT, handoffDraft, takeHandoff } from '../handoff-store';
 import { presetCategory } from '../editor/template-pick';
 import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
 import { rosterPanel } from '../editor/roster-input';

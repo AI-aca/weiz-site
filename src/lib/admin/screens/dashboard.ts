@@ -29,7 +29,7 @@ import { INQUIRY_KIND } from '../labels';
 import { countOpenRequests } from '../edit-request';
 import { applyCount } from '../event-pair';
 import { seatLine } from '../inbox-more';
-import { loadDraft, writeKey } from '../editor/draft';
+import { loadDraft, writeKey } from '../editor/draft-store';
 import { callAccounts, type AccountList } from '../accounts';
 
 /** 대시보드 확인 대기 목록에 보이는 건수(시안: 오래된 순 3건) */

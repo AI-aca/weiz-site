@@ -6,10 +6,9 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 <AdminLayout title="교습비 안내" active="tuition" form />
 
 <script>
-  import { boot } from '../../lib/admin/boot';
-  import { tuitionScreen } from '../../lib/admin/screens/tuition';
+  import { start } from '../../lib/admin/start';
 
-  void boot(tuitionScreen);
+  void start(() => import('../../lib/admin/screens/tuition').then((m) => m.tuitionScreen));
 </script>
 
 <style is:global>

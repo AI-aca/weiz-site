@@ -15,12 +15,14 @@
 import { CONCEPT_TEXT, validateConcept, type ConceptData } from '../../post-concept.ts';
 import { CLASS_LOOK_LIMITS } from '../../ai-guard.ts';
 import { h, uid } from '../dom.ts';
+import { CONCEPT_FIELD_TEXT } from './concept-field-text.ts';
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : null);
 
 /** 화면 글자(말투 기준 docs/19 — 합니다체) */
 export const LOOK_CONCEPT_TEXT = {
+  ...CONCEPT_FIELD_TEXT,
   title: 'AI 가 쓴 [참고]',
   pending: 'AI 가 쓴 개념 설명입니다. 수업 내용 · 교과서와 맞는지 읽고 확인해 주세요. 확인하기 전에는 확인 요청 · 공개가 되지 않습니다.',
   checked: '읽고 확인한 [참고]입니다. 글을 고치면 다시 확인해 주세요.',
@@ -37,17 +39,13 @@ export const LOOK_CONCEPT_TEXT = {
   edit: '글 고치기',
   editTitle: '[참고] 글 고치기',
   editHelp: `제목 · 용어 뜻 · 원리 · 생활 속 예를 고칩니다. 제목은 ${CLASS_LOOK_LIMITS.card.title}자까지, 나머지 세 칸은 합쳐 ${CLASS_LOOK_LIMITS.concept}자까지(띄어쓰기 뺀 수). 고친 뒤에는 다시 "읽었고 맞습니다"를 눌러야 합니다.`,
-  titleLabel: '[참고] 제목',
   titleHint: ` (${CLASS_LOOK_LIMITS.card.title}자까지)`,
   exampleLabel: (n: number) => `${CONCEPT_TEXT.examples} ${n}`,
   count: (n: number) => `지금 ${n}자 / ${CLASS_LOOK_LIMITS.concept}자`,
   save: '고친 글 넣기',
   cancel: '그만두기',
   edited: '고친 [참고]를 넣었습니다. 미리보기에서 읽고 다시 확인해 주세요.',
-  needTitle: '[참고] 제목을 넣어 주세요.',
   titleTooLong: (n: number) => `[참고] 제목이 ${n}자입니다. ${CLASS_LOOK_LIMITS.card.title}자까지 줄여 주세요.`,
-  needDefinition: '용어 뜻을 넣어 주세요.',
-  needPrinciple: '원리를 넣어 주세요.',
   tooLong: (n: number) => `세 칸 합쳐 ${n}자입니다(띄어쓰기 뺀 수). ${CLASS_LOOK_LIMITS.concept}자까지 줄여 주세요.`,
   cardNote: '개념 카드 글자는 고칠 수 없습니다. 틀린 곳이 있으면 [카드만 빼기]를 누르세요.',
   dropCard: '카드만 빼기',

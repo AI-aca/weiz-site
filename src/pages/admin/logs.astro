@@ -6,8 +6,7 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 <AdminLayout title="활동 로그" active="logs" />
 
 <script>
-  import { boot } from '../../lib/admin/boot';
-  import { logsScreen } from '../../lib/admin/screens/logs';
+  import { start } from '../../lib/admin/start';
 
-  void boot(logsScreen, { ownerOnly: true });
+  void start(() => import('../../lib/admin/screens/logs').then((m) => m.logsScreen), { ownerOnly: true });
 </script>

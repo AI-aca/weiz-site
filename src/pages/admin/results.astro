@@ -6,8 +6,7 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 <AdminLayout title="합격 실적" active="results" />
 
 <script>
-  import { boot } from '../../lib/admin/boot';
-  import { resultsScreen } from '../../lib/admin/screens/results';
+  import { start } from '../../lib/admin/start';
 
-  void boot(resultsScreen);
+  void start(() => import('../../lib/admin/screens/results').then((m) => m.resultsScreen));
 </script>

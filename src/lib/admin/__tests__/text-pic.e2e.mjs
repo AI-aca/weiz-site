@@ -23,6 +23,7 @@ import { confirmMask, fakeFaces, waitMask } from './photo-mask.e2e.mjs';
 import { pdfWithPics } from './doc-image-fixtures.ts';
 import { confirmPdf, waitPick } from './pdf-pick-steps.mjs';
 import { TEXT_PIC_DOC, TEXT_PIC_READ, TEXT_PIC_WHERE } from '../text-pic-read.ts';
+import { PART_WAIT_TEXT } from '../late-part.ts';
 import { TEXT_PIC_TEXT } from '../editor/mask/record.ts';
 import { PHOTO_GATE_TEXT } from '../template-gate.ts';
 import { NL_AI_TEXT } from '../ai-newsletter.ts';
@@ -146,6 +147,43 @@ export async function textPicScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await page.locator('[data-text-pics-done]').textContent().then((t) => t.includes(TEXT_PIC_READ.undone)), true);
     assert.equal(await page.getByLabel(/제목(?! 얹지)/).inputValue(), '');
     assert.equal(await page.locator('[data-write-step="info"] textarea[data-field="body"]').inputValue(), '');
+    await page.close();
+  });
+
+  // 그림 읽기 조각은 쓸 때 받는다(2026-12-27 첫 스크립트 나누기): 늦으면 바로 "읽는 중", 못 받으면 알리고 다시 누르면 된다
+  await scenario('360px 그림 읽기 조각이 늦음 · 못 받음: 누르자마자 읽는 중(다시 눌러도 한 번) · 못 받으면 알림 + 그림 그대로 → 다시 누르면 부르기 1번', async () => {
+    const page = await newPage(360, { height: 740 });
+    page.mobile = true;
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': extractFn() } });
+    await fakeFaces(page);
+    const held = [];
+    let cut = true;
+    const url = /\/_astro\/text-pic-call\.[\w-]+\.js$/;
+    await page.route(url, (r) => (cut ? r.abort() : void held.push(r)));
+    await open(page, base, 'general_notice');
+    await asText(page, [await poster(1)]);
+    const btn = page.locator('[data-text-pics-read]');
+    await btn.click();
+    const err = page.locator('[data-text-pics-error]');
+    await err.waitFor({ timeout: 12_000 }).catch(() => {});
+    assert.equal(await err.count(), 1, '조각을 못 받았는데 알리지 않음(또는 처음부터 받음)');
+    assert.equal(await err.textContent(), PART_WAIT_TEXT.failed);
+    assert.equal(await page.locator('[data-text-pics="1"]').count(), 1, '그림이 사라짐');
+    await checkScreen(page, '그림 읽기 조각 못 받음 360', 360);
+    await shot(page, '10-text-pic-part-failed-360.png');
+
+    cut = false;
+    await btn.click();
+    await page.locator('[data-text-pics-read][aria-busy="true"]').waitFor({ timeout: 3000 });
+    assert.equal(await err.count(), 0, '다시 눌렀는데 앞 오류가 남음');
+    await btn.click({ force: true }).catch(() => {});
+    for (let i = 0; i < 50 && !held.length; i++) await page.waitForTimeout(100);
+    assert.equal(held.length, 1, '조각을 여러 번 받음');
+    await page.unroute(url);
+    await held[0].continue();
+    await confirmPdf(page, { sent: () => sends(log).length });
+    await page.locator('[data-text-pics-done]').waitFor({ timeout: 60_000 });
+    assert.equal(sends(log).length, 1, `부르기 ${sends(log).length}번`);
     await page.close();
   });
 
