@@ -218,6 +218,24 @@
   display: none;
 }
 
+/* 마감 날짜는 한 덩어리(.nb) — "신청 받는 중 ·" 뒤에서 꺾인다. 날짜와 "마감"이 한 줄에 들어가지 않는 폭(340 미만 — "마감"만 남음)과
+   시각까지 붙어 세 줄이 되는 넓은 폭(같은 줄 카드 높이)은 전처럼 "년" 뒤에서 */
+.events .events__state .nb {
+  display: inline;
+}
+
+@media (min-width: 340px) {
+  .events .events__state .nb {
+    display: inline-block;
+  }
+}
+
+@media (min-width: 768px) {
+  .events .events__state[data-long][data-time] .nb {
+    display: inline;
+  }
+}
+
 /* 신청 마감 [마감] · 끝난 일정 [완료]: [참석 예약] 자리의 누르지 않는 회색 알약(링크 아님 — 글자는 왼쪽 상태 문구가 읽힌다) */
 .events .events__done {
   flex: none;

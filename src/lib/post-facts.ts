@@ -14,8 +14,9 @@
  *   </section>
  *   배지만 있고 값 줄이 없으면: <p class="post-facts-tag"><span class="post-facts__badge">{배지}</span></p>
  *
- * 이 파일은 다른 모듈을 import 하지 않는다(정적 글 페이지 스크립트가 작게 받고, node --test 로 바로 시험한다).
+ * 이 파일은 날짜 묶기(date-parts.ts — 그쪽도 import 없음)만 가져온다(정적 글 페이지 스크립트가 작게 받고, node --test 로 바로 시험한다).
  */
+import { dateParts } from './date-parts.ts';
 
 export interface FactRow {
   label: string;
@@ -44,6 +45,10 @@ const n = (tag: string, attrs: Record<string, string>, ...children: (FactsNode |
   return { tag, attrs, children: children.map((c) => (typeof c === 'string' ? { tag: '#text', text: c } : c)) };
 };
 
+/** 값 속 날짜는 가운데서 꺾이지 않게 묶는다(date-parts.ts). 날짜가 없으면 글자 하나 그대로 */
+const dayNodes = (value: string): (FactsNode | string)[] =>
+  dateParts(value).flatMap<FactsNode | string>((p) => (p.date ? [n('span', { class: 'post-day' }, p.v), ...(p.gap ? [{ tag: 'wbr', text: '' }] : [])] : [p.v]));
+
 /** 배지만 있을 때(값 줄 없음)의 한 줄: 상자 · 제목 없이 본문 위에 배지만(W1 다듬기, 총괄 캡처 판단 2026-12-10) */
 export const FACTS_TAG_CLASS = 'post-facts-tag';
 
@@ -58,7 +63,7 @@ export function factsNode(box: FactsBox): FactsNode {
   if (box.badge) head.push(n('span', { class: 'post-facts__badge' }, box.badge));
   head.push(n('span', { class: 'post-facts__title' }, box.title));
   const kids: FactsNode[] = [n('p', { class: 'post-facts__head' }, ...head)];
-  if (rows.length) kids.push(n('dl', { class: 'post-facts__list' }, ...rows.map((r) => n('div', {}, n('dt', {}, r.label), n('dd', {}, r.value)))));
+  if (rows.length) kids.push(n('dl', { class: 'post-facts__list' }, ...rows.map((r) => n('div', {}, n('dt', {}, r.label), n('dd', {}, ...dayNodes(r.value))))));
   return n('section', { class: FACTS_CLASS, 'aria-label': box.title }, ...kids);
 }
 
@@ -73,7 +78,7 @@ export function factsHtml(node: FactsNode): string {
     .map(([k, v]) => ` ${k}="${escAttr(v)}"`)
     .join('');
   // 빈 요소(줄바꿈 — [참고] 상자 post-concept.ts 의 본문 줄바꿈)는 닫는 꼬리표 없이(브라우저가 내는 모양과 같게)
-  if (node.tag === 'br') return `<br${attrs}>`;
+  if (node.tag === 'br' || node.tag === 'wbr') return `<${node.tag}${attrs}>`;
   const inner = node.text !== undefined ? escText(node.text) : (node.children ?? []).map(factsHtml).join('');
   return `<${node.tag}${attrs}>${inner}</${node.tag}>`;
 }

@@ -554,15 +554,18 @@ const data = JSON.stringify({ entries, settings, names, heads: center ? {} : hea
     white-space: nowrap;
   }
 
-  /* 표시 두 개(우 · 조)가 붙은 줄은 출신 학교를 다음 줄로(두 단에서 말줄임되지 않게) */
+  /* 표시 두 개(우 · 조)가 붙은 줄: 출신 학교가 들어가면 한 줄, 긴 이름이라 안 들어가면(말줄임 대신) 다음 줄 왼쪽 끝부터 */
   .res :global(.res-row--wrap) {
     flex-wrap: wrap;
     row-gap: 0;
   }
 
   .res :global(.res-row--wrap .res-row__f) {
-    flex-basis: 100%;
     margin-left: 0;
+  }
+
+  .res :global(.res-row--wrap .res-mark--early) {
+    margin-right: 2px;
   }
 
   .res :global(.res-row__n) {

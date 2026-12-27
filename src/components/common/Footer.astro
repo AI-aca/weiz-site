@@ -103,7 +103,7 @@ function bizRows(c: FooterCenter) {
               </li>
             )}
             <li>
-              <a class="site-footer__admin" href="/admin/">
+              <a class="site-footer__admin" href="/admin/" data-below={hasTuition ? '' : undefined}>
                 관리자
               </a>
             </li>
@@ -245,6 +245,17 @@ function bizRows(c: FooterCenter) {
     justify-content: center;
     min-width: var(--tap);
     font-size: 12px;
+  }
+
+  /* 휴대폰의 센터 바닥은 링크가 넷이라 [관리자]가 다음 줄로 내려간다 — 글자를 윗줄 왼쪽 끝에 맞춘다(가운데면 6px 들어가 보였다) */
+  .site-footer__admin[data-below] {
+    justify-content: flex-start;
+  }
+
+  @media (min-width: 768px) {
+    .site-footer__admin[data-below] {
+      justify-content: center;
+    }
   }
 
   .site-footer a.site-footer__admin:not(:hover) {

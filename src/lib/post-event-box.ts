@@ -15,6 +15,7 @@ import {
   eventReserveHref,
   eventsListLink,
   eventStateText,
+  splitYearDate,
   eventTargetText,
   eventWhen,
   RESERVE_LABEL,
@@ -56,7 +57,7 @@ export function eventBoxNode(e: PostEvent, state: EventState, listLink = false, 
   if (target) facts.push(row('대상', target));
   const headKids: EvNode[] = [n('span', { class: 'post-ev__kind' }, kind)];
   if (e.enrolled_only) headKids.push(n('span', { class: 'post-ev__enrolled' }, ENROLLED_BADGE));
-  headKids.push(n('span', { class: 'post-ev__state' }, eventStateText(e, state)));
+  headKids.push(n('span', { class: 'post-ev__state' }, ...splitYearDate(eventStateText(e, state)).map((v, i) => (i % 2 ? n('span', { class: 'nb' }, v) : v))));
   const kids: EvNode[] = [n('p', { class: 'post-ev__head' }, ...headKids)];
   if (e.enrolled_only) kids.push(n('p', { class: 'post-ev__enrolled-note' }, enrolledNoticeText(e.kind)));
   kids.push(n('dl', { class: 'post-ev__facts' }, ...facts));
