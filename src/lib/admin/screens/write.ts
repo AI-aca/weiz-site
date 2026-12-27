@@ -133,6 +133,7 @@ import {
   canRetry,
   failText,
   hitLine,
+  warnTitle,
   maskMemo,
   ownerHint,
   sourcesRow,
@@ -4274,7 +4275,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         ? h(
             'div',
             { class: 'adm-ai__tone-warns', 'data-ai-tone-warns': String(list.length) },
-            h('p', { class: 'adm-progress__t' }, AI_TEXT.toneWarns(list.length)),
+            h('p', { class: 'adm-progress__t' }, warnTitle(list)),
             h(
               'ul',
               { class: 'adm-check-hits' },

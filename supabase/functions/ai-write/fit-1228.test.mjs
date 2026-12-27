@@ -1,6 +1,6 @@
 /**
  * 실제 AI 시험 12-28 C1(개강반) · A1(입시정보) 채점 — 가짜 제미나이(실제 AI 부르지 않음).
- *   C1: 메모에 없는 "~학생에게 잘 맞습니다"가 광고처럼 읽혔다 → 지시문은 입력에 대상 말이 있을 때만, 서버 검사는 unsupported_fit 으로 막는다(개강반만).
+ *   C1: 메모에 없는 "~학생에게 잘 맞습니다"가 광고처럼 읽혔다 → 지시문은 입력에 대상 말이 있을 때만, 서버 검사 unsupported_fit 은 막지 않고 알린다(개강반만 — PR 433 채점: 막으면 메모대로 쓴 글까지 막힌다).
  *   A1: 자료에 없는 "통과하면"(지시문 예문이 옮겨 옴) → 예문을 순서만 말하는 문장으로.
  * 고치기 전 코드에서는 단언으로 떨어진다(새 이름은 모듈 이름 공간에서 꺼내고, 새 모듈은 바로 부르지 않는다).
  */
@@ -8,12 +8,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handle } from './handler.ts';
 import * as prompt from './prompt.ts';
-import { hitLine } from '../../../src/lib/admin/ai-write.ts';
+import { hitLine, readResponse, warnTitle } from '../../../src/lib/admin/ai-write.ts';
+import { leftoverHits } from '../../../src/lib/admin/ai-sources.ts';
 import { toneCheck } from '../../../src/lib/tone.ts';
 import { LIVE_DRAFTS_2026_12_09 } from '../../../src/lib/__tests__/ai-live-drafts.mjs';
 
 const POSTS = { 7: { center_id: 'songdo', template: 'class_open' }, 122: { center_id: 'songdo', template: 'general_notice' }, 123: { center_id: 'songdo', template: 'event_notice' } };
-const deps = (out) => ({
+const deps = (out, finishes = []) => ({
   env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]', AI_WRITE_TEMPLATES: 'general_notice,event_notice,class_open' },
   userId: async () => 'u',
   admin: async () => ({ role: 'manager', center_id: 'songdo' }),
@@ -21,7 +22,7 @@ const deps = (out) => ({
   post: async (p) => POSTS[p] ?? null,
   schoolNames: async () => [],
   begin: async () => ({ data: { run_id: 1, tries_left: 2 }, error: null }),
-  finish: async () => ({ error: null }),
+  finish: async (a) => (finishes.push(a), { error: null }),
   fetch: async () => ({
     status: 200,
     text: async () => JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify(out) }] }, finishReason: 'STOP', index: 0 }] }),
@@ -30,7 +31,7 @@ const deps = (out) => ({
   sleep: async () => {},
   log: () => {},
 });
-const send = async (sent, out) => (await handle('POST', 'Bearer t', async () => sent, deps(out))).body;
+const send = async (sent, out, finishes) => (await handle('POST', 'Bearer t', async () => sent, deps(out, finishes))).body;
 
 /** 실제 시험 C1 의 입력(지어낸 것 — 대상 말 없음)과 AI 가 쓴 글 그대로 */
 const C1_CLASSES = [
@@ -54,25 +55,30 @@ const C1_OUT = {
 };
 const sent = (over = {}) => ({ template: 'class_open', center_id: 'songdo', post_id: 7, data: { classes: over.classes ?? C1_CLASSES }, memo: over.memo ?? C1_MEMO, ...(over.again ? { again_reason: over.again } : {}) });
 const withLine = (line) => ({ title: '개념을 말로 풀어 보는 수학 반', summary: '풀이를 공책에 쓰고 다시 풀어 보는 수학 반입니다.', paragraphs: ['교과서 개념을 자기 말로 설명해 봅니다.', line] });
-const fits = (b) => (b.hits ?? []).filter((h) => h.rule === 'unsupported_fit');
+/** 추천 말 알림(막는 hits 에 있어도 찾는다 — 막지 않는지는 통과 단언이 본다) */
+const fits = (b) => [...(b.tone_warns ?? []), ...(b.hits ?? [])].filter((h) => h.rule === 'unsupported_fit');
 /** 이름 물음이 나오면 모두 "이름 아님"으로 답한다(시험 입력에 사람 이름 없음) */
-async function ask(body, out) {
-  const b = await send(body, out);
-  return b.reason === 'confirm' ? send({ ...body, name_answers: { names: [], not_names: b.suspects.map((s) => s.text) } }, out) : b;
+async function ask(body, out, finishes) {
+  const b = await send(body, out, finishes);
+  return b.reason === 'confirm' ? send({ ...body, name_answers: { names: [], not_names: b.suspects.map((s) => s.text) } }, out, finishes) : b;
 }
 
-test('실제 응답 C1: 메모에 없는 추천 말 두 문장은 불합격(unsupported_fit), "학생에게 알맞은 반을 정합니다"는 걸리지 않는다', async () => {
-  const b = await ask(sent(), C1_OUT);
-  assert.equal(b.reason, 'rejected');
+test('실제 응답 C1: 메모에 없는 추천 말 두 문장을 알리되 막지 않는다, "학생에게 알맞은 반을 정합니다"는 알리지 않는다', async () => {
+  const finishes = [];
+  const b = await ask(sent(), C1_OUT, finishes);
+  assert.equal(b.ok, true, JSON.stringify(b.hits));
   assert.deepEqual(fits(b).map((h) => [h.field, h.match, h.level]), [
-    ['body', '꼼꼼히 공부하려는 학생에게 잘 맞습니다', 'block'],
-    ['body', '익히고 싶은 학생에게 좋습니다', 'block'],
+    ['body', '꼼꼼히 공부하려는 학생에게 잘 맞습니다', 'warn'],
+    ['body', '익히고 싶은 학생에게 좋습니다', 'warn'],
   ]);
   assert.ok(fits(b)[0].sentence.endsWith('꼼꼼히 공부하려는 학생에게 잘 맞습니다.'));
-  assert.deepEqual(b.hits.filter((h) => h.rule !== 'unsupported_fit'), [], '막는 걸림은 추천 말뿐');
+  // 검사 결과 · 기록은 통과 그대로(알림은 tone_warns 에만)
+  assert.equal(b.checks.passed, true);
+  assert.ok(!JSON.stringify(b.checks).includes('unsupported_fit'));
+  assert.deepEqual([finishes[0].p_outcome, finishes[0].p_checks.passed, finishes[0].p_checks.hits.length], ['passed', true, 0]);
 });
 
-test('실제 응답 12-09 개강반: 입력에 대상 말이 없으면 "~학생에게 알맞습니다 · 권합니다 · 위한 과정" 글이 모두 걸린다', async () => {
+test('실제 응답 12-09 개강반: 입력에 대상 말이 없으면 "~학생에게 알맞습니다 · 권합니다 · 위한 과정" 글을 모두 알린다', async () => {
   const open = LIVE_DRAFTS_2026_12_09.filter((d) => d.label.startsWith('학급개설안내'));
   const got = [];
   for (const d of open) if (fits(await ask(sent(), { title: d.title, summary: d.summary, paragraphs: d.body.split('\n\n') })).length) got.push(d.no);
@@ -80,7 +86,26 @@ test('실제 응답 12-09 개강반: 입력에 대상 말이 없으면 "~학생�
   assert.deepEqual(got, ['01', '03', '04', '09', '10', '11', '12', '17', '18', '19', '20']);
 });
 
-test('추천 말의 여러 꼴을 막는다(제목 · 요약 포함)', async () => {
+test('화면: 추천 말만 있으면 통과라 [이 글 쓰기]가 열리고, 남은 걸린 문장 검사(확인 요청 · 공개 막음)에도 걸리지 않는다', async () => {
+  const r = readResponse(await ask(sent(), withLine('꼼꼼히 공부하려는 학생에게 잘 맞습니다.')), 200, [], undefined, { template: 'class_open' });
+  assert.equal(r.kind, 'passed', JSON.stringify(r.hits));
+  assert.equal(r.toneWarns.filter((h) => h.rule === 'unsupported_fit').length, 1);
+  const now = { title: r.draft.title, summary: r.draft.summary, body: r.draft.body };
+  assert.deepEqual(leftoverHits({ run_id: 1, run_ids: [1], ...now, passed: true, hits: [] }, now), []);
+});
+
+test('다른 걸림으로 막힌 글: 막는 걸림에는 추천 말이 없고, 추천 말은 알림으로만 — 그 문장을 남겨도 확인 요청이 열린다', async () => {
+  const b = await ask(sent(), withLine('토요일에 수업합니다. 꼼꼼히 공부하려는 학생에게 잘 맞습니다.'));
+  assert.equal(b.reason, 'rejected');
+  assert.ok(b.hits.length > 0 && !b.hits.some((h) => h.rule === 'unsupported_fit'), JSON.stringify(b.hits));
+  assert.equal(b.tone_warns.filter((h) => h.rule === 'unsupported_fit').length, 1);
+  const r = readResponse(b, 200, [], undefined, { template: 'class_open' });
+  const fixed = { title: r.draft.title, summary: r.draft.summary, body: r.draft.body.replace('토요일에 수업합니다. ', '') };
+  assert.ok(fixed.body.includes('잘 맞습니다'));
+  assert.deepEqual(leftoverHits({ run_id: 1, run_ids: [1], ...r.draft, passed: false, hits: r.hits.map((h) => ({ ...h, label: '' })) }, fixed), []);
+});
+
+test('추천 말의 여러 꼴을 알린다(제목 · 요약 포함) — 모두 막지 않는다', async () => {
   for (const line of [
     '기초를 다지고 싶은 학생에게 추천합니다.',
     '발표를 어려워하는 학생에게도 도움이 됩니다.',
@@ -93,13 +118,13 @@ test('추천 말의 여러 꼴을 막는다(제목 · 요약 포함)', async () 
   ]) {
     const b = await ask(sent(), withLine(line));
     assert.equal(fits(b).length, 1, `${line} ${JSON.stringify(b)}`);
-    assert.equal(b.reason, 'rejected', line);
+    assert.equal(b.ok, true, line);
   }
   const t = await ask(sent(), { ...withLine('풀이를 공책에 씁니다.'), summary: '꼼꼼히 공부하려는 학생에게 맞는 수학 반입니다.' });
   assert.deepEqual(fits(t).map((h) => h.field), ['summary']);
 });
 
-test('추천이 아닌 문장은 막지 않는다(대상 말이 없는 입력에서도)', async () => {
+test('추천이 아닌 문장은 알리지 않는다(대상 말이 없는 입력에서도)', async () => {
   for (const line of [
     '상담을 먼저 하고 학생에게 알맞은 반을 정합니다.',
     '상담을 받은 학생에게 알맞은 반을 정해 드립니다.',
@@ -114,6 +139,8 @@ test('추천이 아닌 문장은 막지 않는다(대상 말이 없는 입력에
     '실험을 마친 학생이 결과를 글로 정리합니다.',
     '틀린 문제는 다시 풀어 보면 좋습니다.',
     '간담회에서는 학생에게 맞는 공부 방법을 이야기합니다.',
+    '수업에 빠진 학생을 위해 보충 수업을 엽니다.',
+    '처음 오시는 분께는 진단 테스트를 먼저 권합니다.',
   ]) {
     const b = await ask(sent(), withLine(line));
     assert.deepEqual(fits(b), [], line);
@@ -121,7 +148,7 @@ test('추천이 아닌 문장은 막지 않는다(대상 말이 없는 입력에
   }
 });
 
-test('입력에 대상 말이 있으면 추천 문장을 막지 않는다 — 메모의 여러 꼴', async () => {
+test('입력에 대상 말이 있으면 추천 문장을 알리지 않는다 — 메모의 여러 꼴', async () => {
   const line = '계산에서 자주 틀리는 학생에게 잘 맞습니다.';
   for (const memo of [
     '계산에서 자주 틀리는 학생에게 맞는 반입니다.',
@@ -137,39 +164,62 @@ test('입력에 대상 말이 있으면 추천 문장을 막지 않는다 — �
     '연산 보충을 원하는 경우 좋음',
     '계산이 어려운 학생이라면 상담부터',
     '누구나 들을 수 있음',
+    // PR 433 채점에서 막혔던 메모 꼴 12가지
+    '기초가 부족하면 이 반으로 오세요',
+    '내신 준비반',
+    '심화 문제 풀고 싶어하는 상위권 반',
+    '수학 어려워하는 애들 위주',
+    '예비 중등 과정, 처음 들어도 됨',
+    '방정식에서 막히는 경우 이 반',
+    '진도가 느려도 괜찮은 반',
+    '초등 고학년이 듣는 수업',
+    '기초반',
+    '상위권만 받습니다',
+    '연산이 느린 애들',
+    '분수에서 자꾸 틀리면 들으면 좋음',
   ]) {
     const b = await ask(sent({ memo: `수학 반을 새로 엽니다.\n${memo}` }), withLine(line));
     assert.deepEqual(fits(b), [], memo);
     assert.equal(b.ok, true, `${memo} ${JSON.stringify(b)}`);
   }
-  // 견줌: 같은 문장도 메모에 대상 말이 없으면 막는다
-  assert.equal(fits(await ask(sent({ memo: '수학 반을 새로 엽니다.' }), withLine(line))).length, 1);
+  // 견줌: 같은 문장도 메모에 대상 말이 없으면 알린다(반을 정하는 일 · 상담 환영은 대상 말이 아니다)
+  for (const memo of ['수학 반을 새로 엽니다.', '상담 뒤 알맞은 반을 정합니다.', '상담을 환영합니다.']) assert.equal(fits(await ask(sent({ memo }), withLine(line))).length, 1, memo);
 });
 
-test('입력에 대상 말이 있으면 막지 않는다 — 한 줄 설명 · 고칠 점에 적은 때도', async () => {
+test('입력에 대상 말이 있으면 알리지 않는다 — 한 줄 설명 · 고칠 점에 적은 때도', async () => {
   const line = '계산에서 자주 틀리는 학생에게 잘 맞습니다.';
   for (const desc of ['계산 실수가 잦은 학생을 위한 반', '계산이 약한 학생에게 맞춘 연습', '수학이 처음인 학생 대상']) {
     const b = await ask(sent({ classes: [{ subject: '과학', desc: '' }, { subject: '수학', desc }] }), withLine(line));
     assert.equal(b.ok, true, `${desc} ${JSON.stringify(b)}`);
+    assert.deepEqual(fits(b), [], desc);
   }
   const again = await ask(sent({ again: '계산이 약한 학생에게 맞는다는 말을 넣어 주세요' }), withLine(line));
   assert.equal(again.ok, true, JSON.stringify(again));
+  assert.deepEqual(fits(again), []);
+  // 빼 달라는 고칠 점은 근거가 아니다
+  for (const text of ['잘 맞습니다 같은 추천 말을 빼 주세요', '학생에게 맞는다는 말은 쓰지 마세요']) assert.equal(fits(await ask(sent({ again: text }), withLine(line))).length, 1, text);
 });
 
 test('개강반만: 일반 공지 · 설명회는 같은 문장이어도 새 규칙에 걸리지 않는다', async () => {
   const line = '꼼꼼히 공부하려는 학생에게 잘 맞습니다.';
   const general = await ask({ template: 'general_notice', center_id: 'songdo', post_id: 122, data: {}, memo: '자습실을 새로 꾸몄습니다.' }, withLine(line));
   const event = await ask({ template: 'event_notice', center_id: 'songdo', post_id: 123, data: { kind: 'briefing', topics: [] }, memo: '수학 공부 방법을 이야기합니다.' }, withLine(line));
-  for (const b of [general, event]) assert.equal(b.ok, true, JSON.stringify(b));
+  for (const b of [general, event]) {
+    assert.equal(b.ok, true, JSON.stringify(b));
+    assert.deepEqual(fits(b), []);
+  }
 });
 
-test('운영실 화면 문구: 규칙 코드가 아니라 쉬운 말로, 까닭과 할 일을 보인다', async () => {
+test('운영실 화면 문구: 규칙 코드가 아니라 쉬운 말 한 줄로, 머리줄은 막지 않는다고 말한다', async () => {
   const [h] = fits(await ask(sent(), C1_OUT));
   assert.ok(h, '걸린 곳이 없음');
   assert.equal(
     hitLine(h),
-    '본문 · 메모에 없는 추천 말: "꼼꼼히 공부하려는 학생에게 잘 맞습니다" — 메모와 반 설명에 없는 추천 말입니다. 이대로 쓰지 말고 다시 만들어 주세요. 이 말을 넣고 싶으면 어떤 학생에게 맞는 반인지 메모에 적은 뒤 다시 만들면 됩니다.',
+    '본문 · 추천 말: "꼼꼼히 공부하려는 학생에게 잘 맞습니다" — 메모에 없는 추천 말이 있는지 확인해 주세요.',
   );
+  assert.equal(warnTitle([h]), '확인할 곳 1곳 — 쓰기 · 공개는 막지 않습니다');
+  // 말투 경고만 있으면 머리줄은 전과 같다
+  assert.equal(warnTitle([{ rule: 'title_end' }]), '말투 참고 1곳 — 고치면 더 자연스럽습니다(쓰기 · 공개는 막지 않습니다)');
 });
 
 test('지시(개강반): 대상 · 추천은 입력에 있을 때만, 요약 한 문장 60자, 호칭 · 빈말 · 되풀이 · 제목 — 응답 모양도 같게', () => {

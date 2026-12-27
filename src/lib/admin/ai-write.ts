@@ -261,6 +261,8 @@ export const AI_TEXT = {
   warns: (n: number) => `사람 이름일 수 있는 곳 ${n}건 — 이름인지 답해 주세요`,
   /** 말투 경고(docs/19 — toneCheck warn) 노란 표시 머리줄. 참고용이라 [이 글 쓰기] · 공개를 막지 않는다 */
   toneWarns: (n: number) => `말투 참고 ${n}곳 — 고치면 더 자연스럽습니다(쓰기 · 공개는 막지 않습니다)`,
+  /** 말투 말고 확인할 것(메모에 없는 추천 말)이 섞였을 때의 머리줄 */
+  checkWarns: (n: number) => `확인할 곳 ${n}곳 — 쓰기 · 공개는 막지 않습니다`,
   askTitle: '사람 이름인지 확인해 주세요',
   askHelp: '아래 낱말이 사람 이름이면 가린 뒤 보냅니다. 이름이 아니면 그대로 보냅니다. 모두 답해야 보냅니다.',
   askLeft: (n: number) => `답하지 않은 낱말 ${n}개`,
@@ -318,7 +320,7 @@ export const AI_TEXT = {
 } as const;
 
 /** 서버만 보는 규칙의 화면 이름(없으면 규칙 코드가 그대로 보인다) */
-const SERVER_RULE_LABEL: Readonly<Record<string, string>> = { unsupported_fit: '메모에 없는 추천 말' };
+const SERVER_RULE_LABEL: Readonly<Record<string, string>> = { unsupported_fit: '추천 말' };
 
 /** 걸린 곳 한 줄: "본문 · 요일 · 때: "토요일" — 이유" */
 export function hitLine(hit: Pick<AiHitView, 'rule' | 'field' | 'match' | 'why'>): string {
@@ -326,6 +328,10 @@ export function hitLine(hit: Pick<AiHitView, 'rule' | 'field' | 'match' | 'why'>
   const rule = RULE_LABEL[hit.rule as AiRule] ?? TONE_LABEL[hit.rule as ToneGuardRule] ?? NOTE_RULE_LABEL[hit.rule as NoteRule] ?? SERVER_RULE_LABEL[String(hit.rule)] ?? String(hit.rule);
   return `${field} · ${rule}: "${hit.match}" — ${plainWhy(hit.why)}`;
 }
+
+/** 막지 않는 참고 상자의 머리줄 */
+export const warnTitle = (list: readonly Pick<AiHitView, 'rule'>[]): string =>
+  list.some((x) => String(x.rule) === 'unsupported_fit') ? AI_TEXT.checkWarns(list.length) : AI_TEXT.toneWarns(list.length);
 
 /** 막는 걸림만(의심 level 'warn' 은 뺀다 — 의심은 막지 않는다) */
 export const blockHits = <T extends { level?: string; rule?: string }>(hits: readonly T[]): T[] =>
