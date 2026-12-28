@@ -11,7 +11,7 @@ import type { AiGuardContext } from '../_shared/ai-guard.ts';
 import { CENTER_MISC_PROMPT_VERSION, CLASS_LOOK_PROMPT_VERSION, GEMINI_ENDPOINT, MODEL, STUDY_NOTE_PROMPT_VERSION, type AiConfig } from './config.ts';
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type DbError } from './errors.ts';
 import { fakeFetch } from './fake.ts';
-import { fallbackTarget, withFallback } from '../_shared/model-fallback.ts';
+import { fallbackTarget, skipPrimary, withFallback, withTrial } from '../_shared/model-fallback.ts';
 import { callGemini, type GeminiResult, type Usage } from './gemini.ts';
 import { fail, forLog, INPUT_LOG_MAX_BYTES, jsonBytes, toneGuard, type AdminRow, type Deps, type FinishArgs, type HandlerResult } from './handler.ts';
 import { checkLook, conceptData, listSuspects, lookBody, maskOutputLists, parseLookOutput, SHORT_MESSAGE, textParagraphs, type LookDraft, type LookHit } from './look-check.ts';
@@ -152,6 +152,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
       fetch: config.mode === 'fake' ? fakeFetch : deps.fetch,
       url: GEMINI_ENDPOINT(MODEL),
       fallback: fallbackTarget(MODEL, GEMINI_ENDPOINT),
+      skipPrimary: skipPrimary(deps.env),
       apiKey: config.mode === 'fake' ? '' : (deps.env.GEMINI_API_KEY ?? '').trim(),
       body:
         data.template === 'study_note'
@@ -170,13 +171,15 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
   // 2순위를 불렀으면 기록 checks 에 남기고(ai_runs.model 은 시작할 때 적은 1순위 그대로), 응답 model 은 답한 모델
   const used = result.fallback;
   const logged = (checks: unknown) => withFallback(checks, { fallback: used });
+  // 시험 스위치로 넘어갔을 때만 응답에도 같은 표시를 더한다(평소에는 응답 그대로)
+  const reply = (r: HandlerResult) => withTrial(r, { fallback: used });
   const model = used?.model ?? MODEL;
   const usage: Usage = result.usage ?? { prompt: null, output: null, thought: null };
   const tokens = { p_tokens_prompt: usage.prompt, p_tokens_output: usage.output, p_tokens_thought: usage.thought };
   if (!result.ok) {
     await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: result.failure.code, p_http_status: result.status, ...tokens });
     deps.log(`ai_${result.failure.code}`);
-    return fail(result.failure.reason, result.failure.code, { run_id: runId, tries_left: triesLeft, masked: m.masked });
+    return reply(fail(result.failure.reason, result.failure.code, { run_id: runId, tries_left: triesLeft, masked: m.masked }));
   }
 
   // 7) 응답 해석
@@ -184,7 +187,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
   if (!out) {
     await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: 'bad_output_shape', p_http_status: result.status, ...tokens });
     deps.log('ai_bad_output_shape');
-    return fail('error', 'bad_output_shape', { run_id: runId, tries_left: triesLeft, masked: m.masked });
+    return reply(fail('error', 'bad_output_shape', { run_id: runId, tries_left: triesLeft, masked: m.masked }));
   }
   // 자료표 · 물음은 화면에만 간다 — 이름 · 연락처 · 다른 기관 이름은 가려서 돌려준다(호출 1 은 AI 가 사진에서 읽은 글)
   const lists = maskOutputLists(out, [...m.names, ...m.asked], m.asked, centerName);
@@ -203,7 +206,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
       p_http_status: result.status,
       ...tokens,
     });
-    return { status: 200, body: { ok: true, kind: 'questions', run_id: runId, questions: lists.questions, name_suspects: listNames, ...common } };
+    return reply({ status: 200, body: { ok: true, kind: 'questions', run_id: runId, questions: lists.questions, name_suspects: listNames, ...common } });
   }
 
   // 9) 글 검사
@@ -250,16 +253,16 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
 
   const evidence = { evidence: checks.evidence, allowed: checks.allowed, name_suspects: [...checks.nameSuspects, ...listNames] };
   if (checks.passed) {
-    return {
+    return reply({
       status: 200,
       body: { ok: true, kind: 'draft', run_id: runId, ...draftOut, checks: { passed: true, hits: checks.hits }, ...evidence, ...shortOut, ...toneOut, ...common },
-    };
+    });
   }
   // 걸린 것이 이름 물음(name_suspect)뿐이면 확인 필요: 글을 함께 돌려주고, 화면이 낱말마다 "이름인가요?"를 묻는다(재작업 B-4).
   // 모두 "이름 아님"이면 화면은 이 글을 쓸 수 있다(나머지 검사는 통과 — 다시 부르지 않아 횟수를 쓰지 않음). 하나라도 이름이면 고쳐 쓰거나 again 에 name_answers 로 다시 만든다
   const blocks = checks.hits.filter((h) => h.level === 'block');
   if (blocks.every((h) => h.rule === 'name_suspect')) {
-    return {
+    return reply({
       status: 200,
       body: {
         ok: false,
@@ -276,9 +279,9 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
         ...toneOut,
         ...common,
       },
-    };
+    });
   }
-  return {
+  return reply({
     status: 200,
     body: {
       ok: false,
@@ -293,5 +296,5 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
       ...toneOut,
       ...common,
     },
-  };
+  });
 }

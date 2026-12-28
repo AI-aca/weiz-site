@@ -24,7 +24,7 @@
  */
 import { CHECK_MODEL, CHECK_THINKING_LEVEL, GEMINI_ENDPOINT, IMAGE_SIZE, ASPECT_RATIO, MAX_PER_POST, MODEL, PROMPT_VERSION, PURPOSE, RUN_TEMPLATE, readConfig, type ImageEnv } from './config.ts';
 import { fakeCase, fakeFetch } from './fake.ts';
-import { fallbackTarget, withFallback } from '../_shared/model-fallback.ts';
+import { fallbackTarget, skipPrimary, withFallback, withTrial, type FallbackMarks } from '../_shared/model-fallback.ts';
 import { addUsage, checkShape, deadlineFrom, parseCheckOk, parseImageOk, postGemini, type CallResult, type CheckResult, type FailReason, type FetchLike, type Usage } from './gemini.ts';
 import { checkRequestBody, imageRequestBody } from './prompt.ts';
 import { INPUT_MESSAGE, parseRequest } from './request.ts';
@@ -273,29 +273,31 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   const apiKey = fake ? '' : (deps.env.GEMINI_API_KEY ?? '').trim();
 
   // 7) 그림 만들기
-  const gen: CallResult = await postGemini({ fetch: fetcher, url: GEMINI_ENDPOINT(MODEL), fallback: fallbackTarget(MODEL, GEMINI_ENDPOINT), apiKey, body: imageRequestBody(req.theme), now: deps.now, sleep: deps.sleep, deadline }).catch(
+  const gen: CallResult = await postGemini({ fetch: fetcher, url: GEMINI_ENDPOINT(MODEL), fallback: fallbackTarget(MODEL, GEMINI_ENDPOINT), skipPrimary: skipPrimary(deps.env), apiKey, body: imageRequestBody(req.theme), now: deps.now, sleep: deps.sleep, deadline }).catch(
     () => ({ ok: false as const, failure: { reason: 'error' as const, code: 'internal' }, status: null, usage: null, attempts: 0 }),
   );
   // 2순위를 불렀으면 기록 checks 에 남긴다: 그림은 fallback, 검사는 check_fallback(ai_runs.model 은 시작할 때 적은 1순위 그대로)
-  const marks: Parameters<typeof withFallback>[1] = { fallback: gen.fallback };
+  const marks: FallbackMarks = { fallback: gen.fallback };
   const logged = (checks: unknown) => withFallback(checks, marks);
+  // 시험 스위치로 넘어갔을 때만 응답에도 같은 표시를 더한다(평소에는 응답 그대로)
+  const reply = (r: HandlerResult) => withTrial(r, marks);
   const model = gen.fallback?.model ?? MODEL;
   if (!gen.ok) {
     await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: gen.failure.code, p_http_status: gen.status, ...tokens(gen.usage) });
     deps.log(`ai_${gen.failure.code}`);
-    return fail(gen.failure.reason, gen.failure.code, { run_id: runId, tries_left: triesLeft });
+    return reply(fail(gen.failure.reason, gen.failure.code, { run_id: runId, tries_left: triesLeft }));
   }
   const img = parseImageOk(gen.json);
   if (!img.ok) {
     await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: img.failure.code, p_http_status: gen.status, ...tokens(gen.usage) });
     deps.log(`ai_${img.failure.code}`);
-    return fail(img.failure.reason, img.failure.code, { run_id: runId, tries_left: triesLeft });
+    return reply(fail(img.failure.reason, img.failure.code, { run_id: runId, tries_left: triesLeft }));
   }
 
   const rejected = async (flags: Flag[], meta: Record<string, unknown>, checks: unknown, usage: Usage | null, status: number | null) => {
     await finish({ p_outcome: 'rejected', p_output_masked: meta, p_checks: logged(checks), p_error_code: null, p_http_status: status, ...tokens(usage) });
     deps.log(`rejected_${flags.join('_')}`);
-    return { status: 200, body: { ok: false, reason: 'rejected', code: 'quality_failed', message: REJECTED_MESSAGE, run_id: runId, mode: config.mode, model, flags, tries_left: triesLeft } };
+    return reply({ status: 200, body: { ok: false, reason: 'rejected', code: 'quality_failed', message: REJECTED_MESSAGE, run_id: runId, mode: config.mode, model, flags, tries_left: triesLeft } });
   };
 
   // 8) 그림 머리 검사(형식 · 크기 · 3:2)
@@ -310,6 +312,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     fetch: fetcher,
     url: GEMINI_ENDPOINT(CHECK_MODEL),
     fallback: fallbackTarget(CHECK_MODEL, GEMINI_ENDPOINT),
+    skipPrimary: skipPrimary(deps.env),
     apiKey,
     body: checkRequestBody({ mime: shape.mime, data: img.data }),
     now: deps.now,
@@ -322,22 +325,22 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     const code = `check_${chk.failure.code}`.slice(0, 60);
     await finish({ p_outcome: 'failed', p_output_masked: meta, p_checks: logged(null), p_error_code: code, p_http_status: chk.status, ...tokens(usage) });
     deps.log(`ai_${code}`);
-    return fail(chk.failure.reason, code, { run_id: runId, tries_left: triesLeft });
+    return reply(fail(chk.failure.reason, code, { run_id: runId, tries_left: triesLeft }));
   }
   const cp = parseCheckOk(chk.json);
   if (!cp.ok) {
     const code = cp.failure.code.startsWith('check_') ? cp.failure.code : `check_${cp.failure.code}`;
     await finish({ p_outcome: 'failed', p_output_masked: meta, p_checks: logged(null), p_error_code: code.slice(0, 60), p_http_status: chk.status, ...tokens(usage) });
     deps.log(`ai_${code}`);
-    return fail(cp.failure.reason, code.slice(0, 60), { run_id: runId, tries_left: triesLeft });
+    return reply(fail(cp.failure.reason, code.slice(0, 60), { run_id: runId, tries_left: triesLeft }));
   }
   const flags = checkFlags(cp.check);
   const checks = { passed: flags.length === 0, flags, ...cp.check };
   if (flags.length) return rejected(flags, meta, checks, usage, chk.status);
 
   await finish({ p_outcome: 'passed', p_output_masked: meta, p_checks: logged(checks), p_error_code: null, p_http_status: chk.status, ...tokens(usage) });
-  return {
+  return reply({
     status: 200,
     body: { ok: true, run_id: runId, mode: config.mode, model, check_model: chk.fallback?.model ?? CHECK_MODEL, theme: req.theme, image: { ...meta, data: img.data }, checks, tries_left: triesLeft },
-  };
+  });
 }

@@ -18,6 +18,7 @@ import { extractHwp } from '../../src/lib/admin/hwp-extract.ts';
 import { extractDocImages, pickDocReads } from '../../src/lib/admin/doc-images.ts';
 import { MF_LIMITS } from '../../src/lib/admin/make-from-read.ts';
 import { sourceOf } from './lib.mjs';
+import { answeredBy } from '../trial-price.mjs';
 
 export const CENTER_DEFAULT = 'songdo';
 
@@ -117,6 +118,7 @@ export async function runExtract({ fx, answer, bytes, docxMax, centerId = CENTER
       run_id: typeof r.body?.run_id === 'number' ? r.body.run_id : null,
       tokens: r.tokens ?? null,
       usd: r.usd ?? null,
+      ...answeredBy(r.body),
     });
     return r;
   };

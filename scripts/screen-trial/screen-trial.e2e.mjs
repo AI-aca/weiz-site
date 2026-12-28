@@ -292,6 +292,7 @@ test('서버가 비운 칸(blanked): 칸 · 까닭 · 근거 글 · 기호 번�
   wentThrough(b);
   const [ai] = aiReqs(b);
   assert.ok(Number.isInteger(ai.run_id), `run_id 없음: ${JSON.stringify(ai)}`);
+  assert.equal(ai.model, 'gemini-4-neon', '답한 모델');
   const t = (ai.blanked ?? []).find((x) => x.where === 'facts.event.target');
   assert.deepEqual(t, { where: 'facts.event.target', problem: 'mismatch', quote: '대상: 초5 ～ 중1', marks: [': U+003A', '～ U+FF5E'] }, JSON.stringify(ai.blanked));
   const md = await readFile(path.join(SHOTS, 'blanked', 'report.md'), 'utf8');

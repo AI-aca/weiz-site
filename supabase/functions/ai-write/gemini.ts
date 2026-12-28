@@ -8,7 +8,7 @@
  * - 키는 x-goog-api-key 머리글에만 싣는다. 키 · 오류 메시지 글을 기록 · 응답에 넣지 않는다.
  */
 import { AI_DEADLINE_MS, RETRY_MIN_LEFT_MS, RETRY_WAIT_MS } from './config.ts';
-import { canFallback, type FallbackTarget, type FallbackUsed } from '../_shared/model-fallback.ts';
+import { canFallback, followPrimary, TRIAL_SKIP, TRIAL_SKIP_STATUS, type FallbackTarget, type FallbackUsed } from '../_shared/model-fallback.ts';
 import { BLOCK_FINISH, geminiFailure, type Failure } from './errors.ts';
 
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{
@@ -128,6 +128,8 @@ export interface CallOptions {
   sleep: (ms: number) => Promise<void>;
   /** 1순위가 막혔을 때 부를 2순위(_shared/model-fallback.ts). 없으면 넘어가지 않는다 */
   fallback?: FallbackTarget;
+  /** 시험 스위치(_shared/model-fallback.ts skipPrimary): 1순위를 부르지 않고 503 을 받은 것으로 다룬다 */
+  skipPrimary?: boolean;
   /** 시험용(기본 AI_DEADLINE_MS) */
   deadlineMs?: number;
   /** 응답 모양(기본 paragraphs) */
@@ -147,7 +149,15 @@ export async function callGemini(o: CallOptions): Promise<GeminiResult> {
   // 2순위로 넘어간 뒤에만 채운다(결과에 fallback 으로 붙음)
   let url = o.url;
   let used: FallbackUsed | undefined;
+  // 넘어가기 전 1순위 오류(2순위가 키 · 결제로 막히면 이 오류를 안내한다)
+  let first: { failure: Failure; status: number } | undefined;
   const done = (r: GeminiResult): GeminiResult => (used ? { ...r, fallback: used } : r);
+  if (o.skipPrimary) {
+    first = { failure: { reason: 'error', code: TRIAL_SKIP }, status: TRIAL_SKIP_STATUS };
+    if (!o.fallback || !canFallback(TRIAL_SKIP_STATUS, deadline - o.now())) return { ok: false, ...first, usage: null, attempts };
+    used = { model: o.fallback.model, from_error: TRIAL_SKIP };
+    url = o.fallback.url;
+  }
 
   for (;;) {
     attempts += 1;
@@ -196,10 +206,16 @@ export async function callGemini(o: CallOptions): Promise<GeminiResult> {
       continue;
     }
     if (!used && o.fallback && canFallback(status, deadline - o.now())) {
+      first = { failure: failure, status };
       used = { model: o.fallback.model, from_error: f.code };
       url = o.fallback.url;
       continue;
     }
-    return done({ ok: false, failure, status, usage: json ? readUsage(json) : null, attempts });
+    const usage = json ? readUsage(json) : null;
+    if (used && first && followPrimary(first.status, f.reason)) {
+      used = { ...used, error: f.code };
+      return done({ ok: false, ...first, usage, attempts });
+    }
+    return done({ ok: false, failure, status, usage, attempts });
   }
 }

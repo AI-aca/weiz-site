@@ -33,7 +33,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MODEL } from '../../supabase/functions/ai-write/config.ts';
-import { answerPrice } from '../trial-price.mjs';
+import { answeredBy, answerPrice } from '../trial-price.mjs';
 import { estimateCost, hasValidPrice, ledgerRound, ledgerSync, priceFor, reserveCall, resolvePending, settleCall } from '../class-look-trial/lib.mjs';
 import { CENTER_ID, checkFixtures, FIXTURES, PHOTO_SHA256, PHOTO_TEMPLATES, photoName, photoSize } from './fixtures.mjs';
 import { buildRequest, CALL_MAX_USD, callsArg, caseMarkdown, caseMaxFor, costArg, countsAsAiCall, draftOf, guard, judge, limitsFor, nlAnswersBody, planCalls, REVERT_LIST, roundMarkdown, roundPlan } from './lib.mjs';
@@ -251,7 +251,7 @@ async function runRound({ o, deps, env, log, fixtures, centerId, plan, stateFile
         }
         rep.aiCalls += 1;
         rep.masked = run ? { input_masked: run.input_masked, memo_masked: run.memo_masked } : rep.masked;
-        entry.run = run ? { outcome: run.outcome, latency_ms: run.latency_ms, model: res?.model ?? run.model, tokens } : null;
+        entry.run = run ? { outcome: run.outcome, latency_ms: run.latency_ms, ...answeredBy(res, run.model), tokens } : null;
         entry.cost = cost;
         settleCall(ledger, reserved, { ai: true, runId: res?.run_id ?? null, tokens, known: known || !o.live, cost });
       }

@@ -411,7 +411,7 @@ drop schema launch_backup cascade;
 |---|---|---|---|
 | 1 | 운영실 쪽 7일 지난 임시 사진 정리용 DB 함수 `supabase/media-referenced.sql`(묶음 MR) | **적용됨**(총괄 읽기 전용 조회 2026-12-18 00:25, docs/07) — 할 일 없음 | — |
 | 2 | 서버 함수 최신판 설치 | **`ai-extract` · `ai-write` · `whub-ingest` 는 2026-12-25 13:31 에 새 판을 설치했다**(PR 383). `rebuild-site` 는 운영에 없다(순서표 18-1번). `ai-image` · `invite-admin` 은 2026-12-18~21 에 코드가 바뀌었는데 그 뒤 설치한 기록이 저장소에 없다(미확인) — ㉯ 의 목록에서 고친 시각을 보고 옛것이면 함께 설치한다(둘 다 `--no-verify-jwt` 없이) | 순서표 3번 — 다시 설치할 때는 원장님 승인 뒤 총괄 |
-| 3 | (순서표 3-1번 ★) AI 기능을 켤 때(원장님 결정 뒤에만): 비밀 값 `AI_WRITE_MODE` · `AI_EXTRACT_MODE` · `AI_EXTRACT_FILES` · `AI_IMAGE_MODE` · (자료 받기) `WHUB_INGEST_MODE`, DB `ai_limits.enabled` 와 목적별 하루 숫자 | 꺼짐(2026-12-18 총괄 확인. 지금 값은 순서표 ㉴ 로 본다) | 원장님 승인 뒤 Supabase 프로젝트 관리자. 켜는 값 · 끄는 법은 docs/07 각 함수 절 |
+| 3 | (순서표 3-1번 ★) AI 기능을 켤 때(원장님 결정 뒤에만): 비밀 값 `AI_WRITE_MODE` · `AI_EXTRACT_MODE` · `AI_EXTRACT_FILES` · `AI_IMAGE_MODE` · (자료 받기) `WHUB_INGEST_MODE`, DB `ai_limits.enabled` 와 목적별 하루 숫자 . **시험 스위치 `AI_TRIAL_SKIP_PRIMARY` 는 공개 전 없어야 한다**(있으면 지움 — docs/07 "2순위 시험 스위치") | 꺼짐(2026-12-18 총괄 확인. 지금 값은 순서표 ㉴ 로 본다) | 원장님 승인 뒤 Supabase 프로젝트 관리자. 켜는 값 · 끄는 법은 docs/07 각 함수 절 |
 | 4 | 비공개 임시저장 시험 글 31건(16~18, 23~50) 정리 | 남아 있음 | 1-8 |
 | 4-1 | 관리자 계정 | 운영 `admins` 1줄(총괄 관리자 1명, 2026-12-18 00:25 총괄 읽기 전용 확인) — 지울 시험용 계정 없음 | 1-8 · 5절 |
 | 5 | GitHub 저장소 비공개(Private) 전환 | 원장님 지시 "완성 뒤 비공개" | 정식 도메인 첫 배포 · 7-0 확인 직후. **먼저 호스팅 요금제를 본다** — GitHub Pages 는 무료 요금제에서 비공개 저장소로 배포할 수 없고(유료 요금제 필요), Cloudflare Pages 는 비공개 저장소도 무료로 배포한다(요금 조건은 전환 날 각 회사 안내로 다시 확인). 비공개로 바꾸면 Actions 무료 시간 한도도 생긴다(3-2) |

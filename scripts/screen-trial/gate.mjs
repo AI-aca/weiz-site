@@ -13,6 +13,7 @@
  * 실제 판: route.fetch 로 실제 서버에 보내고 받은 응답을 화면에 넘긴다. 토큰 수는 live.tokens(run_id) 로 읽어 장부를 고친다.
  */
 import { blankedOf, checkRequest, firstLine, fnKind, mayCall, reserve, settle, scrub } from './lib.mjs';
+import { answeredBy } from '../trial-price.mjs';
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS', 'access-control-expose-headers': 'content-range' };
 /** 서버 함수 응답 기다림 상한(Supabase 150초 + 여유) — 화면 쪽 제한(150초 · 연결 160초)보다 길게: 화면이 먼저 끊는지를 보려고 */
@@ -372,6 +373,8 @@ export async function installGate(page, o) {
         const bl = blankedOf(json, secrets);
         if (bl.length) r.blanked = bl;
       }
+      // 답한 모델(2순위가 답했는지 결과 파일에서 보려고)
+      if (kind === 'ai') Object.assign(r, answeredBy(json));
       if (kind === 'ai' && o.mode === 'live') {
         const usd = o.live.costOf(await o.live.tokens(json?.run_id).catch(() => null), json?.model);
         settle(o.ledger, state.flow, usd);

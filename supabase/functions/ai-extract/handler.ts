@@ -30,7 +30,7 @@
 import { BUILD, GEMINI_ENDPOINT, isTextSource, MODEL, PROMPT_VERSION, PURPOSE, readConfig, type ExtractEnv } from './config.ts';
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, type DbError, type FailReason } from './errors.ts';
 import { fakeFetch } from './fake.ts';
-import { fallbackTarget, withFallback } from '../_shared/model-fallback.ts';
+import { fallbackTarget, skipPrimary, withFallback, withTrial } from '../_shared/model-fallback.ts';
 import { callGemini, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { readImageKinds } from './image-kinds.ts';
 import { geminiRequestBody } from './prompt.ts';
@@ -391,6 +391,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
       fetch: config.mode === 'fake' ? fakeFetch : deps.fetch,
       url: GEMINI_ENDPOINT(MODEL),
       fallback: fallbackTarget(MODEL, GEMINI_ENDPOINT),
+      skipPrimary: skipPrimary(deps.env),
       apiKey: config.mode === 'fake' ? '' : (deps.env.GEMINI_API_KEY ?? '').trim(),
       body: geminiRequestBody(m, req.files, { centerName, kindHint: req.kind_hint, today, thinkingLevel: config.thinkingLevel, classesRead: req.classes_read }),
       now: deps.now,
@@ -405,6 +406,8 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   // 2순위를 불렀으면 기록 checks 에 남기고(ai_runs.model 은 시작할 때 적은 1순위 그대로), 응답 model 은 답한 모델
   const used = result.fallback;
   const logged = (checks: unknown) => withFallback(checks, { fallback: used });
+  // 시험 스위치로 넘어갔을 때만 응답에도 같은 표시를 더한다(평소에는 응답 그대로)
+  const reply = (r: HandlerResult) => withTrial(r, { fallback: used });
   const model = used?.model ?? MODEL;
   const usage: Usage = result.usage ?? { prompt: null, output: null, thought: null };
   const tokens = { p_tokens_prompt: usage.prompt, p_tokens_output: usage.output, p_tokens_thought: usage.thought };
@@ -412,7 +415,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   if (!result.ok) {
     await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: result.failure.code, p_http_status: result.status, ...tokens });
     deps.log(`ai_${result.failure.code}`);
-    return fail(result.failure.reason, result.failure.code, { run_id: runId, masked: m.masked });
+    return reply(fail(result.failure.reason, result.failure.code, { run_id: runId, masked: m.masked }));
   }
 
   // 8) 맞대기 검사 — 글자 + 파일은 글자 자료에 있는 quote 는 ok, 없는 것만 "확인 필요"(노란 칸 · 표 칸 file_cells)
@@ -455,9 +458,9 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     image_kinds: readImageKinds(result.raw && typeof result.raw === 'object' ? (result.raw as { images?: unknown }).images : null, fileMimes),
   };
   if (v.passed) {
-    return { status: 200, body: { ok: true, ...common, checks: { passed: true, hits: v.hits, allowed: v.allowed } } };
+    return reply({ status: 200, body: { ok: true, ...common, checks: { passed: true, hits: v.hits, allowed: v.allowed } } });
   }
-  return {
+  return reply({
     status: 200,
     body: {
       ok: false,
@@ -467,5 +470,5 @@ export async function handle(method: string, authHeader: string, readBody: () =>
       text_warns: v.hits.filter((h) => h.level === 'warn'),
       allowed: v.allowed,
     },
-  };
+  });
 }

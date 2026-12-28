@@ -162,6 +162,18 @@ test('실제 판 관문: 환경 값 없이 --live · 다른 폴더 · 가격 줄
   assert.deepEqual([b.made, b.invokes], [0, 0]);
 });
 
+test('결과 파일: 답한 모델 · 넘어간 표시(시험 스위치) — 실패한 부르기도 2순위 모델로 적는다', async () => {
+  const fallback = { model: 'gemini-helium', from_error: 'trial_skip_primary' };
+  for (const draft of [
+    { ok: true, run_id: 1, title: 't', summary: 's', body: '[가짜] 본문', model: 'gemini-helium', fallback },
+    { ok: false, reason: 'error', code: 'trial_skip_primary', run_id: 1, fallback },
+  ]) {
+    const r = await live(tmp(), liveFake({ draft }), LIVE_ENV, ['--only', 'E1']);
+    const [c] = JSON.parse(readFileSync(path.join(r.runDir, 'E1.json'), 'utf8')).calls;
+    assert.deepEqual([c.run.model, c.run.fallback], ['gemini-helium', fallback], JSON.stringify(c.run));
+  }
+});
+
 test('실제 판: 4번 부르고 장부에 4줄(토큰 · 비용) — 다시 돌리면 누적 4번이라 하나도 부르지 않는다', async () => {
   const dir = tmp();
   const b = liveFake();

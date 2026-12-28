@@ -152,7 +152,7 @@ test('부르기: 400 INVALID_ARGUMENT 는 응답 · 기록에 짧은 code 만, �
   assert.deepEqual([out.ok, out.failure.reason, out.failure.code, out.status, r.calls.length], [false, 'error', 'http_400_invalid_argument', 400, 1]);
   assert.equal(JSON.stringify(out).includes('too many states'), false, '오류 메시지 글은 응답 · 기록에 넣지 않는다');
   assert.equal(lines.length, 1);
-  assert.ok(lines[0].startsWith('ai-extract: gemini_http status=400 error=INVALID_ARGUMENT message='), lines[0]);
+  assert.ok(lines[0].startsWith('ai-extract: gemini_http model=gemini-4-neon status=400 error=INVALID_ARGUMENT message='), lines[0]);
   assert.ok(lines[0].includes('too many states'));
   assert.equal(lines[0].includes(key), false, '키 값이 나오지 않는다');
   assert.equal(lines[0].includes('AIza'), false, '키 모양이 나오지 않는다');
@@ -171,10 +171,10 @@ test('부르기: 400 INVALID_ARGUMENT 는 응답 · 기록에 짧은 code 만, �
   assert.equal(seen.length, 1);
   assert.equal(seen.join('').includes(key), false);
   // 본문이 JSON 이 아니거나 error 가 없어도 던지지 않는다 · 모양이 이상한 status 는 '-'
-  assert.equal(diagLine(500, null, key), 'ai-extract: gemini_http status=500 error=- message=""');
-  assert.equal(diagLine(400, { error: { status: 'bad status; x', message: 7 } }, ''), 'ai-extract: gemini_http status=400 error=- message=""');
+  assert.equal(diagLine(MODEL, 500, null, key), 'ai-extract: gemini_http model=gemini-4-neon status=500 error=- message=""');
+  assert.equal(diagLine(MODEL, 400, { error: { status: 'bad status; x', message: 7 } }, ''), 'ai-extract: gemini_http model=gemini-4-neon status=400 error=- message=""');
   // 키가 잘려 앞부분만 남아도 키 모양은 가린다
-  assert.equal(diagLine(400, { error: { message: 'x AIzaSyABCDEFGHIJ' } }, '').includes('AIza'), false);
+  assert.equal(diagLine(MODEL, 400, { error: { message: 'x AIzaSyABCDEFGHIJ' } }, '').includes('AIza'), false);
 });
 
 test('부르기: 네트워크 오류 · 시간 넘김은 던지지 않고 실패로', async () => {
@@ -229,4 +229,15 @@ test('가짜 응답: 메모 · 워드 · PDF · 사진 · 자유 글 유형별�
   const dv = verifyExtract(fakePass({ source: '워드 문서에서 뽑은 글', text: d.m.text, today: '2026-12-12', mime: '' }), { source: 'docx', text: d.m.text, base: '2026-12-12', ourNames: [] });
   assert.equal(dv.extracted.tables.length, 1);
   assert.ok(dv.extracted.omitted[0].includes('14'));
+});
+
+test('진단 줄: 1순위 · 2순위가 막힐 때마다 그때 부른 모델 이름이 적힌다', async () => {
+  const lines = [];
+  const r = recorder([{ status: 503, text: async () => '{}' }, { status: 503, text: async () => '{}' }, { status: 404, text: async () => '{}' }]);
+  await call(r.fetch, {}, { log: (l) => lines.push(l), fallback: { model: 'gemini-helium', url: GEMINI_ENDPOINT('gemini-helium') } });
+  assert.deepEqual(lines.map((l) => l.split(' error=')[0]), [
+    'ai-extract: gemini_http model=gemini-4-neon status=503',
+    'ai-extract: gemini_http model=gemini-4-neon status=503',
+    'ai-extract: gemini_http model=gemini-helium status=404',
+  ]);
 });

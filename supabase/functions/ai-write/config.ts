@@ -8,6 +8,7 @@
  *   AI_WRITE_TEMPLATES      (선택) AI 를 여는 틀, 쉼표 구분. 기본 class_open 만. 받는 값은 AI_TEMPLATES 안의 것뿐(admission_info 도 여기서 열어야 쓸 수 있다)
  *   AI_WRITE_THINKING_LEVEL (선택) 생각 정도 low · medium · high · xhigh. 기본 high(문서 기본값). A5 시험에서 고른다
  *   ADMIN_ALLOWED_ORIGINS   (선택) 부를 수 있는 사이트 주소(invite-admin 과 같은 값)
+ *   AI_TRIAL_SKIP_PRIMARY (시험 때만) yes 이면 1순위를 부르지 않고 2순위로 간다(_shared/model-fallback.ts). 평소에는 없어야 한다 — 시험 뒤 반드시 지움
  * 모델은 비밀 값으로 바꾸지 않는다. 1순위가 막혔을 때만 2순위로 한 번 넘어간다(원장님 결정 2026-12-28 — _shared/model-fallback.ts).
  */
 
@@ -64,6 +65,8 @@ export interface AiEnv {
   GEMINI_API_KEY?: string;
   AI_WRITE_TEMPLATES?: string;
   AI_WRITE_THINKING_LEVEL?: string;
+  /** 시험 스위치(_shared/model-fallback.ts skipPrimary) */
+  AI_TRIAL_SKIP_PRIMARY?: string;
 }
 
 export interface AiConfig {
