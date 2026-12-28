@@ -381,6 +381,66 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await mark.getAttribute('data-memo-mark'), 'differs');
     });
 
+    await scenario(`W-C ${width}px 되돌리기1228 [모두 맞음] → 손으로 고침 → [모두 맞음 되돌리기] → 다시 채우기: 손으로 고른 종류 · 제목 · 일시를 덮지 않음`, async () => {
+      let page;
+      const BOTH = '겨울 설명회와 간담회를 엽니다\n1월 16일 오후 2시';
+      const MEETING = '겨울 학부모 간담회\n1월 16일 오후 2시';
+      let kind;
+      let title;
+      let at;
+      let mark;
+      const run = async (memo) => {
+        await page.locator('[data-field="fill_memo"]').fill(memo);
+        await page.locator('[data-memo-fill-run]').click();
+        await page.locator('[data-memo-result]').waitFor();
+      };
+      /** 두 종류가 든 메모로 채우고 → [모두 맞음] → 손으로 한 일(byHand) → [모두 맞음 되돌리기] → 다시 채우기 */
+      const flow = async (byHand, memo) => {
+        // 순서마다 새 창(앞 순서의 기기 보관본이 되살아나지 않게)
+        await page?.context().close();
+        page = await newPage(width);
+        await page.clock.setFixedTime(NOW);
+        await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [] } });
+        kind = page.locator('[data-field="ev_kind"]');
+        title = page.locator('[data-field="title"]');
+        at = page.locator('[data-field="ev_at"]');
+        mark = page.locator('[data-memo-key="ev.kind"]');
+        await page.goto(`${base}/admin/write/?from=notice`);
+        await page.locator('[data-template="event_notice"]').click();
+        await page.locator('[data-write-step="info"]').waitFor();
+        await run(BOTH);
+        assert.deepEqual([await kind.inputValue(), await mark.getAttribute('data-memo-mark')], ['briefing', 'guess']);
+        await page.locator('[data-memo-ok-all]').click();
+        await byHand();
+        await page.locator('[data-memo-ok-all-undo]').click();
+        await run(memo);
+      };
+      const lost = [];
+      const want = async (what, loc, value) => {
+        const got = await loc.inputValue();
+        if (got !== value) lost.push(`${what}: ${value} → ${got}`);
+      };
+      await flow(async () => {
+        await kind.selectOption('meeting');
+        await title.fill('[가짜] 손으로 적은 제목');
+        await at.fill('2027-02-20T10:00');
+      }, BOTH);
+      await want('다른 종류로 고름', kind, 'meeting');
+      await want('제목', title, '[가짜] 손으로 적은 제목');
+      await want('일시', at, '2027-02-20T10:00');
+      // 다른 종류를 골랐다가 메모와 같은 값으로 다시 고른 것도 손으로 고른 것
+      await flow(async () => {
+        await kind.selectOption('meeting');
+        await kind.selectOption('briefing');
+      }, MEETING);
+      await want('메모와 같은 값으로 다시 고름', kind, 'briefing');
+      assert.deepEqual(lost, [], '손으로 고른 값을 메모로 덮었습니다');
+      assert.equal(await mark.getAttribute('data-memo-mark'), 'differs');
+      // 손대지 않았으면 되돌린 뒤 확인 전으로 돌아가 다른 메모로 다시 읽는다
+      await flow(async () => {}, MEETING);
+      assert.equal(await kind.inputValue(), 'meeting', '확인을 되돌렸는데 종류를 다시 읽지 않습니다');
+    });
+
     await scenario(`W-C ${width}px 점검1220 가-7 설명회 메모 → 제목도 채움(행사 이름 줄은 그대로 · 섞인 줄은 노란 칸) · 못 찾으면 제목 칸에 무엇을 넣을지 · [다음]에서 제목에 막히지 않음`, async () => {
       const page = await newPage(width);
       await page.clock.setFixedTime(NOW);

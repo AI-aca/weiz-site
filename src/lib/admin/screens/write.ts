@@ -579,6 +579,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   let centerPicked: boolean | null = null;
   /** 설명회 종류 칸이 처음 값 그대로가 아니다(골랐음 · 저장된 글 · 자료로 만들기 · 메모에서 채움) — 메모 채우기가 덮지 않는다 */
   let kindSet = row !== null || Boolean(handoff?.event);
+  /** kindSet 을 켠 것이 [모두 맞음]뿐인가 — 이때만 [모두 맞음 되돌리기]가 끈다. 그 뒤 손으로 고르면(다시 같은 값이어도) 사람이 고른 것으로 남는다 */
+  let kindByOkAll = false;
   let original = row && asking() ? mediaOf(row) : { cover: state.cover, images: state.images, files: state.files };
   /** 공개된 적이 있는 글에서 저장된 사진 · 대표 이미지를 [빼기]하면 사진 칸 아래 한 줄(저장하면 바로 지워짐 — review.ts MEDIA_DROP_TEXT) */
   let drops: ReturnType<typeof dropNotes> | null = null;
@@ -2166,7 +2168,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       state.title = m.value;
     } else {
       state.event[key.slice(3) as EventFillKey] = m.value;
-      if (key === EVENT_KIND_KEY) kindSet = true;
+      if (key === EVENT_KIND_KEY) {
+        kindSet = true;
+        kindByOkAll = false;
+      }
     }
     m.state = m.guess.length ? 'guess' : 'filled';
     changed();
@@ -2259,7 +2264,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const m = fill.marks.get(k);
       if (m) m.state = 'filled';
     }
-    if (keys.includes(EVENT_KIND_KEY)) kindSet = true;
+    kindByOkAll = keys.includes(EVENT_KIND_KEY) && !kindSet;
+    if (kindByOkAll) kindSet = true;
     fill.okAll = keys;
     paintMarks();
     changed();
@@ -2270,12 +2276,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function undoConfirmAll(): void {
     for (const k of fill.okAll ?? []) {
       const m = fill.marks.get(k);
-      if (m && m.state === 'filled' && m.guess.length) {
-        m.state = 'guess';
-        // 다시 확인 전으로: 메모를 다시 채우면 종류도 다시 읽는다
-        if (k === EVENT_KIND_KEY) kindSet = false;
-      }
+      if (m && m.state === 'filled' && m.guess.length) m.state = 'guess';
     }
+    // 다시 확인 전으로: 메모를 다시 채우면 종류도 다시 읽는다(그 사이 손으로 고른 종류는 그대로)
+    if (kindByOkAll) kindSet = false;
+    kindByOkAll = false;
     fill.okAll = null;
     paintMarks();
     changed();
@@ -2891,6 +2896,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     sel.addEventListener('change', () => {
       state.event.kind = sel.value;
       kindSet = true;
+      kindByOkAll = false;
       paintMark(EVENT_KIND_KEY);
       paintFill();
       changed();
