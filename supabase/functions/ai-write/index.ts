@@ -12,7 +12,7 @@
  *     글(posts)은 이 접속으로 읽거나 쓰지 않는다. 키 값은 Supabase 가 함수 환경에 넣어 주는 것이고 저장소 · 화면에 없다.
  *
  * 환경 값(자동): SUPABASE_URL · SUPABASE_ANON_KEY · SUPABASE_SERVICE_ROLE_KEY
- * 비밀 값(직접 설정, 이름만 — config.ts): AI_WRITE_MODE · GEMINI_API_KEY · (선택) AI_WRITE_TEMPLATES · AI_WRITE_THINKING_LEVEL · ADMIN_ALLOWED_ORIGINS
+ * 비밀 값(직접 설정, 이름만 — config.ts): AI_WRITE_MODE · GEMINI_API_KEY · (선택) AI_WRITE_TEMPLATES · AI_WRITE_THINKING_LEVEL · ADMIN_ALLOWED_ORIGINS · (시험 때만) AI_TRIAL_SKIP_PRIMARY
  *
  * 배포(승인 지점 A3 — 이 PR 에서는 하지 않는다): supabase functions deploy ai-write --project-ref <ref> --use-api
  *   (verify_jwt 는 켠 채로 둔다. 함수 안에서도 토큰 · 관리자 · 센터를 다시 확인한다.)
@@ -62,6 +62,7 @@ Deno.serve(async (req: Request) => {
     GEMINI_API_KEY: Deno.env.get('GEMINI_API_KEY'),
     AI_WRITE_TEMPLATES: Deno.env.get('AI_WRITE_TEMPLATES'),
     AI_WRITE_THINKING_LEVEL: Deno.env.get('AI_WRITE_THINKING_LEVEL'),
+    AI_TRIAL_SKIP_PRIMARY: Deno.env.get('AI_TRIAL_SKIP_PRIMARY'),
   };
 
   // 읽기 오류는 던져서 handler 가 'db_read' 로 나눈다(오류 글은 쓰지 않음)

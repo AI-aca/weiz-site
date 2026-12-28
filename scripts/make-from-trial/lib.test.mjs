@@ -517,6 +517,7 @@ test('한 판: 호출마다 누적 기록을 쓰고(실제 판 누적 기록), �
   const run = await runTrial(opts(dir), { backend: be, stateFile: state, log: () => {} });
   assert.equal(run.stopped, null);
   assert.equal(be.calls, 2); // 자료 읽기 1 + 문장 만들기 1
+  assert.equal(run.rows[0].calls[0].model, 'gemini-4-neon', '결과에 답한 모델');
   const s = await loadState(state);
   // 토큰 1,000 · 500 → $0.0105 씩 두 번
   assert.equal(Number(s.spent.toFixed(4)), 0.021);
@@ -527,6 +528,21 @@ test('한 판: 호출마다 누적 기록을 쓰고(실제 판 누적 기록), �
   const again = await runTrial(opts(dir), { backend: stubBackend(), stateFile: state, log: () => {} });
   assert.match(again.stopped, /이미 끝났/);
   assert.equal(Number((await loadState(state)).spent.toFixed(4)), 0.021);
+});
+
+test('한 판: 결과에 부르기마다 답한 모델 · 넘어간 표시(시험 스위치)가 남고, 실패한 부르기도 2순위 모델로 적는다', async () => {
+  const { dir, state } = await tmpFixtures();
+  const fallback = { model: 'gemini-helium', from_error: 'trial_skip_primary' };
+  const be = stubBackend();
+  const extract = be.extract;
+  be.extract = async (req, f) => {
+    const r = await extract(req, f);
+    return { ...r, body: { ...r.body, model: 'gemini-helium', fallback } };
+  };
+  be.write = async () => ({ status: 200, body: { ok: false, reason: 'error', code: 'trial_skip_primary', fallback }, tokens: null });
+  const run = await runTrial(opts(dir), { backend: be, stateFile: state, log: () => {} });
+  assert.deepEqual([run.rows[0].calls[0].model, run.rows[0].calls[0].fallback], ['gemini-helium', fallback]);
+  assert.deepEqual([run.writes[0].model, run.writes[0].fallback], ['gemini-helium', fallback]);
 });
 
 test('한 판: 누적은 기록에서 이어받는다 — 기록이 8.95 면 첫 호출 전에 멈춘다', async () => {

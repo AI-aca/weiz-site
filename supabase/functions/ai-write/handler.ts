@@ -142,7 +142,7 @@ import { findExaggeration, stripToneHidden, toneCheck, type ToneGenre, type Tone
 import { GEMINI_ENDPOINT, MODEL, OWNER_ONLY_TEMPLATES, PROMPT_VERSION, readConfig, type AiEnv } from './config.ts';
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type DbError, type FailReason } from './errors.ts';
 import { fakeFetch } from './fake.ts';
-import { fallbackTarget, withFallback } from '../_shared/model-fallback.ts';
+import { fallbackTarget, skipPrimary, withFallback, withTrial } from '../_shared/model-fallback.ts';
 import { callGemini, type AiDraftParts, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { geminiRequestBody } from './prompt.ts';
 import { againBasis, FIT_WHY, unsupportedFits } from './fit-words.ts';
@@ -577,6 +577,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
       fetch: config.mode === 'fake' ? fakeFetch : deps.fetch,
       url: GEMINI_ENDPOINT(MODEL),
       fallback: fallbackTarget(MODEL, GEMINI_ENDPOINT),
+      skipPrimary: skipPrimary(deps.env),
       apiKey: config.mode === 'fake' ? '' : (deps.env.GEMINI_API_KEY ?? '').trim(),
       body: geminiRequestBody(m, config.thinkingLevel),
       now: deps.now,
@@ -590,6 +591,8 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   // 2순위를 불렀으면 기록 checks 에 남기고(ai_runs.model 은 시작할 때 적은 1순위 그대로), 응답 model 은 답한 모델
   const used = result.fallback;
   const logged = (checks: unknown) => withFallback(checks, { fallback: used });
+  // 시험 스위치로 넘어갔을 때만 응답에도 같은 표시를 더한다(평소에는 응답 그대로)
+  const reply = (r: HandlerResult) => withTrial(r, { fallback: used });
   const model = used?.model ?? MODEL;
   const usage: Usage = result.usage ?? { prompt: null, output: null, thought: null };
   const tokens = { p_tokens_prompt: usage.prompt, p_tokens_output: usage.output, p_tokens_thought: usage.thought };
@@ -597,7 +600,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   if (!result.ok) {
     await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: result.failure.code, p_http_status: result.status, ...tokens });
     deps.log(`ai_${result.failure.code}`);
-    return fail(result.failure.reason, result.failure.code, { run_id: runId, tries_left: triesLeft, masked: m.masked });
+    return reply(fail(result.failure.reason, result.failure.code, { run_id: runId, tries_left: triesLeft, masked: m.masked }));
   }
 
   // 8) 기계 검사(원칙 1 + 금지 문구 + 개인정보 모양 + 보이지 않는 글자 + 본사 실적 + 길이)
@@ -651,12 +654,12 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   });
 
   if (checks.passed) {
-    return {
+    return reply({
       status: 200,
       body: { ok: true, run_id: runId, ...draft, checks, ...allowedOut, ...toneOut, tries_left: triesLeft, masked: m.masked, mode: config.mode, model, suspects: m.suspects },
-    };
+    });
   }
-  return {
+  return reply({
     status: 200,
     body: {
       ok: false,
@@ -673,5 +676,5 @@ export async function handle(method: string, authHeader: string, readBody: () =>
       model,
       suspects: m.suspects,
     },
-  };
+  });
 }

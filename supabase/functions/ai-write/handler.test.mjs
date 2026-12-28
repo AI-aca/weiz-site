@@ -843,3 +843,126 @@ test('2순위: 가짜 응답 [가짜:2순위] 는 1순위가 막히고 2순위�
   assert.deepEqual([r.body.ok, r.body.model, r.body.title], [true, SECOND, FAKE_PASS_CLASS_OPEN.title]);
   assert.deepEqual(w.finishes[0].p_checks.fallback, { model: SECOND, from_error: 'http_503_unavailable' });
 });
+
+// ── 1순위는 잠깐 바쁨 + 2순위는 키 · 결제 · 모델 없음 → 1순위 안내(원장님 승인 2026-12-28) ──
+
+const apiKeyBad = { status: 400, text: async () => JSON.stringify({ error: { code: 400, status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } }) };
+const BUSY = [
+  [down(429, 'RESOURCE_EXHAUSTED'), 429, 'limit_google', 'http_429_resource_exhausted'],
+  [down(500, 'INTERNAL'), 500, 'error', 'http_500_internal'],
+  [down(502, 'BAD_GATEWAY'), 502, 'error', 'http_502_bad_gateway'],
+  [down(503, 'UNAVAILABLE'), 503, 'error', 'http_503_unavailable'],
+  [down(504, 'DEADLINE_EXCEEDED'), 504, 'timeout', 'http_504_deadline_exceeded'],
+];
+const SHUT = [
+  [down(401, 'UNAUTHENTICATED'), 'http_401_unauthenticated'],
+  [down(402, 'PAYMENT_REQUIRED'), 'http_402_payment_required'],
+  [down(403, 'PERMISSION_DENIED'), 'http_403_permission_denied'],
+  [down(404, 'NOT_FOUND'), 'http_404_not_found'],
+  [down(400, 'FAILED_PRECONDITION'), 'http_400_failed_precondition'],
+  [apiKeyBad, 'http_400_api_key'],
+];
+
+test('2순위 안내: 1순위가 잠깐 바쁘고(429 · 500 · 502 · 503 · 504) 2순위가 키 · 결제 · 모델 없음이면 1순위 안내 · 오류 코드, 2순위 오류는 checks.fallback.error 에만', async () => {
+  for (const [first, status, reason, code] of BUSY) {
+    const alone = await call(twoModels([first], first, 80_001));
+    for (const [second, error] of SHUT) {
+      const w = twoModels([first], second);
+      const r = await call(w);
+      const why = `${code} → ${error}`;
+      assert.equal(models(w).at(-1), SECOND, why);
+      assert.deepEqual([r.body.ok, r.body.reason, r.body.code], [false, reason, code], why);
+      assert.deepEqual(r.body, alone.body, `1순위만 막혔을 때와 같은 응답: ${why}`);
+      assert.equal(JSON.stringify(r.body).includes(error), false, why);
+      assert.deepEqual([w.finishes.length, w.finishes[0].p_error_code, w.finishes[0].p_http_status], [1, code, status], why);
+      assert.deepEqual(w.finishes[0].p_checks, { fallback: { model: SECOND, from_error: code, error } }, why);
+    }
+  }
+});
+
+test('2순위 안내: 1순위가 404 거나 2순위도 바쁘면 2순위 오류 그대로, 1순위 키 · 결제 오류는 넘어가지 않고 그 안내 그대로', async () => {
+  for (const [first, second, reason, code] of [
+    [down(404, 'NOT_FOUND'), down(403, 'PERMISSION_DENIED'), 'key', 'http_403_permission_denied'],
+    [down(404, 'NOT_FOUND'), down(402, 'PAYMENT_REQUIRED'), 'billing', 'http_402_payment_required'],
+    [down(503, 'UNAVAILABLE'), down(429, 'RESOURCE_EXHAUSTED'), 'limit_google', 'http_429_resource_exhausted'],
+    [down(503, 'UNAVAILABLE'), down(400, 'INVALID_ARGUMENT'), 'error', 'http_400_invalid_argument'],
+  ]) {
+    const w = twoModels([first], second);
+    const r = await call(w);
+    assert.deepEqual([r.body.reason, r.body.code, w.finishes[0].p_error_code, 'error' in w.finishes[0].p_checks.fallback], [reason, code, code, false], code);
+  }
+  for (const [first, code] of SHUT.filter(([, c]) => !c.startsWith('http_404'))) {
+    const w = twoModels([first], geminiOk(FAKE_PASS_CLASS_OPEN));
+    const r = await call(w);
+    assert.deepEqual([models(w).join(), r.body.code, w.finishes[0].p_checks], [FIRST, code, null], code);
+    assert.ok(['key', 'billing'].includes(r.body.reason), code);
+  }
+});
+
+// ── 시험 스위치 AI_TRIAL_SKIP_PRIMARY(서버 비밀 값) ──
+
+const TRIAL = 'trial_skip_primary';
+/** 1순위 · 2순위 모두 멀쩡한 세계 + 스위치 값 */
+const withSwitch = (value, second = geminiOk(FAKE_PASS_CLASS_OPEN), first = geminiOk(FAKE_PASS_CLASS_OPEN), wait = 0) => {
+  const w = twoModels([first], second, wait);
+  if (value !== undefined) w.deps.env = { ...w.deps.env, AI_TRIAL_SKIP_PRIMARY: value };
+  return w;
+};
+
+test('시험 스위치: yes 면 1순위를 부르지 않고 2순위가 바로 답한다 — 응답 · 기록에 표시, 기록 한 줄 · 횟수 한 번, 앞뒤 빈칸은 무시', async () => {
+  for (const v of ['yes', ' yes\n']) {
+    const w = withSwitch(v);
+    const r = await call(w);
+    assert.deepEqual(models(w), [SECOND]);
+    assert.deepEqual([r.body.ok, r.body.model], [true, SECOND], JSON.stringify(r.body));
+    assert.deepEqual(r.body.fallback, { model: SECOND, from_error: TRIAL });
+    assert.deepEqual([w.begins.length, w.finishes.length, w.finishes[0].p_outcome], [1, 1, 'passed']);
+    assert.deepEqual(w.finishes[0].p_checks.fallback, { model: SECOND, from_error: TRIAL });
+  }
+});
+
+test('시험 스위치: 2순위가 막히거나 불합격이어도 표시가 남고, 2순위 키 오류는 "다시 누르기" 안내 · 오류는 기록에만', async () => {
+  const busy = withSwitch('yes', down(429, 'RESOURCE_EXHAUSTED'));
+  const b = await call(busy);
+  assert.deepEqual([models(busy).join(), b.body.reason, b.body.code], [SECOND, 'limit_google', 'http_429_resource_exhausted']);
+  assert.deepEqual(b.body.fallback, { model: SECOND, from_error: TRIAL });
+  const shut = withSwitch('yes', down(404, 'NOT_FOUND'));
+  const s = await call(shut);
+  assert.deepEqual([models(shut).join(), s.body.reason, s.body.code], [SECOND, 'error', TRIAL]);
+  assert.deepEqual(s.body.fallback, { model: SECOND, from_error: TRIAL }, '응답에는 2순위 오류를 넣지 않는다');
+  assert.deepEqual(shut.finishes[0].p_checks, { fallback: { model: SECOND, from_error: TRIAL, error: 'http_404_not_found' } });
+  assert.deepEqual([shut.finishes[0].p_error_code, shut.finishes[0].p_http_status], [TRIAL, 503]);
+  const bad = withSwitch('yes', geminiOk({ title: '가짜 응답 3월 개강 안내', summary: '가짜 응답입니다.', paragraphs: ['가짜중학교 학생에게 맞는 반입니다.'] }));
+  const r = await call(bad);
+  assert.deepEqual([r.body.reason, r.body.model, r.body.fallback, bad.finishes[0].p_outcome], ['rejected', SECOND, { model: SECOND, from_error: TRIAL }, 'rejected']);
+});
+
+test('시험 스위치: 값이 없거나 yes 가 아니면 응답 · 기록 · 보낸 요청이 똑같고, 요청 본문 · 로그인 머리에 넣어도 켜지지 않는다', async () => {
+  const seen = (w, r) => JSON.stringify([r, w.begins, w.finishes, w.logs, w.fetches.map((f) => [f.url, f.init.method, f.init.headers, f.init.body])]);
+  for (const first of [geminiOk(FAKE_PASS_CLASS_OPEN), down(503, 'UNAVAILABLE'), down(403, 'PERMISSION_DENIED')]) {
+    const base = withSwitch(undefined, geminiOk(FAKE_PASS_CLASS_OPEN), first);
+    const want = seen(base, await call(base));
+    assert.equal(want.includes(TRIAL), false);
+    for (const v of ['', 'no', 'YES', 'Yes', 'on', 'true', '1', 'yes!', 'yes,no']) {
+      const w = withSwitch(v, geminiOk(FAKE_PASS_CLASS_OPEN), first);
+      assert.equal(seen(w, await call(w)), want, JSON.stringify(v));
+    }
+  }
+  const ask = body();
+  const w = withSwitch(undefined);
+  const r = await call(w, { ...ask, AI_TRIAL_SKIP_PRIMARY: 'yes', env: { AI_TRIAL_SKIP_PRIMARY: 'yes' } });
+  assert.deepEqual([models(w).join(), 'fallback' in r.body], [FIRST, false]);
+  const h = withSwitch(undefined);
+  await handle('POST', 'Bearer t-songdo; AI_TRIAL_SKIP_PRIMARY=yes', async () => ask, h.deps);
+  assert.equal(models(h).includes(SECOND), false);
+  // 켜진 채로 요청 본문이 끄려 해도 비밀 값만 본다
+  const on = withSwitch('yes');
+  await call(on, { ...ask, AI_TRIAL_SKIP_PRIMARY: 'no' });
+  assert.deepEqual(models(on), [SECOND]);
+});
+
+test('시험 스위치: index.ts 가 비밀 값(Deno.env)에서만 읽어 넘긴다', () => {
+  const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.deepEqual(src.match(/.{0,2}AI_TRIAL_SKIP_PRIMARY.{0,2}/g)?.length, 2);
+  assert.match(src, /AI_TRIAL_SKIP_PRIMARY: Deno\.env\.get\('AI_TRIAL_SKIP_PRIMARY'\)/);
+});

@@ -25,7 +25,7 @@ import { CENTER_DEFAULT, runExtract, Stopped, writeRequest } from './flow.mjs';
 import { drawnGuard, IMAGE_TYPES } from './drawn.mjs';
 import { checkApproval, ROUND_ID_MAX } from './lib.mjs';
 import { checkFixtures, checkState, costKindOf, costOf, factsSeen, imageMime, DOCX_MAX_NOW, judge, LIVE_RULES, mayCall, openRound, readPrice, reportText, reserve, roundPlan, settle, tally, upperOf } from './lib.mjs';
-import { answerPrice } from '../trial-price.mjs';
+import { answeredBy, answerPrice } from '../trial-price.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 /** 실제 판 누적 기록(고정 경로 — 묶음 폴더 밖) */
@@ -149,7 +149,7 @@ export async function runTrial(o, { backend, stateFile = STATE_FILE, persist = b
         const r = await backend.write(req);
         const usd = measured ? costOf(r.tokens, priceOf(r)) : 0;
         state = settle(state, 'W', usd, o.docxMax);
-        run.writes.push({ id: step.id, status: `${r.status} ${r.body?.ok === true ? 'ok' : (r.body?.reason ?? '')}`, usd, tokens: r.tokens });
+        run.writes.push({ id: step.id, status: `${r.status} ${r.body?.ok === true ? 'ok' : (r.body?.reason ?? '')}`, usd, tokens: r.tokens, ...answeredBy(r.body) });
       }
       entry.done.push(step.key);
       await save();

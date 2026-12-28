@@ -11,6 +11,7 @@
  *   ADMIN_ALLOWED_ORIGINS   (선택) 부를 수 있는 사이트 주소(ai-write 와 같은 값)
  * 하루 상한(사람 · 센터 · 전체)은 DB ai_limits 의 image_* 칸이 정한다(묶음 AE, 처음 null = 꺼짐).
  * 글 1건당 횟수(MAX_PER_POST)는 DB 함수가 image 목적에는 세지 않으므로 이 함수(handler.ts)가 ai_runs 를 세어 지킨다(DB 변경 없음).
+ *   AI_TRIAL_SKIP_PRIMARY (시험 때만) yes 이면 1순위를 부르지 않고 2순위로 간다(_shared/model-fallback.ts). 평소에는 없어야 한다 — 시험 뒤 반드시 지움
  * 모델은 비밀 값으로 바꾸지 않는다. 1순위가 막혔을 때만 2순위로 한 번 넘어간다(원장님 결정 2026-12-28 — _shared/model-fallback.ts).
  */
 
@@ -75,6 +76,8 @@ export type AiMode = 'off' | 'fake' | 'live';
 export interface ImageEnv {
   AI_IMAGE_MODE?: string;
   GEMINI_API_KEY?: string;
+  /** 시험 스위치(_shared/model-fallback.ts skipPrimary) */
+  AI_TRIAL_SKIP_PRIMARY?: string;
 }
 
 export interface ImageConfig {

@@ -480,3 +480,32 @@ test('2순위(원장님 결정 2026-12-28) · 수업 살펴보기: 1순위 503 �
     assert.deepEqual(w.finishes[0].p_checks.fallback, mark);
   }
 });
+
+test('2순위 안내 · 시험 스위치(원장님 승인 2026-12-28) · 수업 살펴보기: 503 뒤 2순위 404 면 1순위 안내, 스위치 yes 면 2순위만 부르고 응답 · 기록에 표시', async () => {
+  const [FIRST, SECOND, TRIAL] = ['gemini-4-neon', 'gemini-helium', 'trial_skip_primary'];
+  const nope = (status, word) => ({ status, text: async () => JSON.stringify({ error: { status: word } }) });
+  const good = geminiOk({ facts: [], groups: [], questions: [{ text: '[가짜] 물음?', choices: [] }] });
+  const go = async (sw, replies) => {
+    let n = 0;
+    const w = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k', ...sw }, live: () => replies[Math.min(n++, replies.length - 1)] });
+    const b = await call(w, req());
+    return { b, w, models: w.fetches.map((x) => /models\/([^:]+):/.exec(x.u)[1]) };
+  };
+  const shut = await go({}, [nope(503, 'UNAVAILABLE'), nope(503, 'UNAVAILABLE'), nope(404, 'NOT_FOUND')]);
+  assert.deepEqual([shut.models.join(), shut.b.reason, shut.b.code, 'fallback' in shut.b], [[FIRST, FIRST, SECOND].join(), 'error', 'http_503_unavailable', false]);
+  assert.deepEqual(shut.w.finishes[0].p_checks, { fallback: { model: SECOND, from_error: 'http_503_unavailable', error: 'http_404_not_found' } });
+  const on = { AI_TRIAL_SKIP_PRIMARY: 'yes' };
+  const mark = { model: SECOND, from_error: TRIAL };
+  const ok = await go(on, [good]);
+  assert.deepEqual([ok.models.join(), ok.b.ok, ok.b.kind, ok.b.model, ok.b.fallback, ok.w.finishes[0].p_checks.fallback], [SECOND, true, 'questions', SECOND, mark, mark], JSON.stringify(ok.b));
+  const fail = await go(on, [nope(403, 'PERMISSION_DENIED')]);
+  assert.deepEqual([fail.models.join(), fail.b.reason, fail.b.code, fail.b.fallback], [SECOND, 'error', TRIAL, mark]);
+  assert.deepEqual(fail.w.finishes[0].p_checks.fallback, { ...mark, error: 'http_403_permission_denied' });
+  // 응답 모양 오류로 끝나도 표시가 남는다
+  const odd = await go(on, [geminiOk({})]);
+  assert.deepEqual([odd.b.code, odd.b.fallback], ['bad_output_shape', mark]);
+  const off = await go({ AI_TRIAL_SKIP_PRIMARY: 'YES' }, [good]);
+  const none = await go({}, [good]);
+  assert.deepEqual([off.models.join(), off.b, off.w.finishes], [FIRST, none.b, none.w.finishes]);
+  assert.equal('fallback' in off.b, false);
+});

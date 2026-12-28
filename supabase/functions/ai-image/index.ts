@@ -13,7 +13,7 @@
  *     글(posts)은 이 접속으로 읽거나 쓰지 않는다. 저장소(storage)는 어느 접속으로도 쓰지 않는다(그림은 응답으로만).
  *
  * 환경 값(자동): SUPABASE_URL · SUPABASE_ANON_KEY · SUPABASE_SERVICE_ROLE_KEY
- * 비밀 값(직접 설정, 이름만 — config.ts): AI_IMAGE_MODE(off · fake · live) · GEMINI_API_KEY · (선택) ADMIN_ALLOWED_ORIGINS
+ * 비밀 값(직접 설정, 이름만 — config.ts): AI_IMAGE_MODE(off · fake · live) · GEMINI_API_KEY · (선택) ADMIN_ALLOWED_ORIGINS · (시험 때만) AI_TRIAL_SKIP_PRIMARY
  *
  * 배포(이 PR 에서는 하지 않는다 — 원장님 승인 뒤): supabase functions deploy ai-image --project-ref <ref> --use-api
  *   (verify_jwt 는 켠 채로 둔다. 함수 안에서도 토큰 · 원장님인지를 다시 확인한다.)
@@ -63,7 +63,7 @@ Deno.serve(async (req: Request) => {
   const user = createClient(SUPABASE_URL, ANON_KEY, { ...NO_SESSION, global: { headers: { Authorization: authHeader } } });
   const server = createClient(SUPABASE_URL, SERVER_KEY, NO_SESSION);
 
-  const env = { AI_IMAGE_MODE: Deno.env.get('AI_IMAGE_MODE'), GEMINI_API_KEY: Deno.env.get('GEMINI_API_KEY') };
+  const env = { AI_IMAGE_MODE: Deno.env.get('AI_IMAGE_MODE'), GEMINI_API_KEY: Deno.env.get('GEMINI_API_KEY'), AI_TRIAL_SKIP_PRIMARY: Deno.env.get('AI_TRIAL_SKIP_PRIMARY') };
 
   // 읽기 오류는 던져서 handler 가 'db_read' 로 나눈다(오류 글은 쓰지 않음)
   const must = <T>(r: { data: T; error: unknown }): T => {

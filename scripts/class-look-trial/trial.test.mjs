@@ -133,6 +133,15 @@ test('토큰을 모르는 AI 호출은 보수적 한 번 값으로 세고 미확
   assert.equal(ledger.entries.filter((e) => e.tokens_unknown).length, 2);
 });
 
+test('결과 파일: 실패한 부르기도 2순위를 불렀으면(시험 스위치 표시) 그 모델 · 표시를 적는다', async () => {
+  const dir = setup({ ledger: { calls: 0, cost: 0, entries: [] } });
+  const fallback = { model: 'gemini-helium', from_error: 'trial_skip_primary' };
+  const b = fakeBackend({ draft: { ok: false, reason: 'error', code: 'trial_skip_primary', run_id: 1, fallback } });
+  const r = await run(dir, b);
+  const c = r.rows[0].calls[0];
+  assert.deepEqual([c.run.model, c.run.fallback], ['gemini-helium', fallback], JSON.stringify(c.run));
+});
+
 test('가짜 판: F6 불합격 줄에 "예상된 실패" 표시, 장부 · 상태 파일을 쓰지 않음', async () => {
   const dir = setup({ mixed: true });
   const b = fakeBackend({ draft: { ok: false, reason: 'rejected', kind: 'draft', run_id: 1, draft: { title: 't', summary: 's', body: '김예시', parts: { steps: [] } }, hits: [{ rule: 'person_name', level: 'block' }] } });

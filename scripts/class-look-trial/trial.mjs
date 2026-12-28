@@ -24,7 +24,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MODEL } from '../../supabase/functions/ai-write/config.ts';
-import { answerPrice } from '../trial-price.mjs';
+import { answeredBy, answerPrice } from '../trial-price.mjs';
 import {
   answerInputNames,
   CALL_MAX_USD,
@@ -202,7 +202,7 @@ export async function main(argv, deps = {}) {
         }
         rep.aiCalls += 1;
         entry.masked = run ? { input_masked: run.input_masked, memo_masked: run.memo_masked } : null;
-        entry.run = run ? { outcome: run.outcome, latency_ms: run.latency_ms, model: res?.model ?? run.model, tokens } : null;
+        entry.run = run ? { outcome: run.outcome, latency_ms: run.latency_ms, ...answeredBy(res, run.model), tokens } : null;
         entry.cost = known || o.live ? cost : 0;
         // 가짜 판은 토큰이 없어 비용 0(known 이 아니어도 막이 셈에 $0.35 를 쓰지 않는다)
         settleCall(ledger, reserved, { ai: true, runId: res?.run_id ?? null, tokens, known: known || !o.live, cost: entry.cost });

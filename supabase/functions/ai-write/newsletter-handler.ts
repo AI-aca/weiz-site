@@ -59,7 +59,7 @@ import type { AiGuardContext } from '../_shared/ai-guard.ts';
 import { GEMINI_ENDPOINT, MODEL, NEWSLETTER_PROMPT_VERSION, type AiConfig } from './config.ts';
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type DbError } from './errors.ts';
 import { fakeFetch } from './fake.ts';
-import { fallbackTarget, withFallback } from '../_shared/model-fallback.ts';
+import { fallbackTarget, skipPrimary, withFallback, withTrial } from '../_shared/model-fallback.ts';
 import { callGemini, type GeminiResult, type Usage } from './gemini.ts';
 import { fail, forLog, INPUT_LOG_MAX_BYTES, jsonBytes, toneGuard, type AdminRow, type Deps, type FinishArgs, type HandlerResult } from './handler.ts';
 import { listSuspects, maskOutputText } from './look-check.ts';
@@ -158,6 +158,7 @@ export async function handleNewsletter(a: NewsletterArgs): Promise<HandlerResult
       fetch: config.mode === 'fake' ? fakeFetch : deps.fetch,
       url: GEMINI_ENDPOINT(MODEL),
       fallback: fallbackTarget(MODEL, GEMINI_ENDPOINT),
+      skipPrimary: skipPrimary(deps.env),
       apiKey: config.mode === 'fake' ? '' : (deps.env.GEMINI_API_KEY ?? '').trim(),
       body: newsletterRequestBody(m, config.thinkingLevel),
       now: deps.now,
@@ -171,13 +172,15 @@ export async function handleNewsletter(a: NewsletterArgs): Promise<HandlerResult
   // 2순위를 불렀으면 기록 checks 에 남기고(ai_runs.model 은 시작할 때 적은 1순위 그대로), 응답 model 은 답한 모델
   const used = result.fallback;
   const logged = (checks: unknown) => withFallback(checks, { fallback: used });
+  // 시험 스위치로 넘어갔을 때만 응답에도 같은 표시를 더한다(평소에는 응답 그대로)
+  const reply = (r: HandlerResult) => withTrial(r, { fallback: used });
   const model = used?.model ?? MODEL;
   const usage: Usage = result.usage ?? { prompt: null, output: null, thought: null };
   const tokens = { p_tokens_prompt: usage.prompt, p_tokens_output: usage.output, p_tokens_thought: usage.thought };
   if (!result.ok) {
     await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: result.failure.code, p_http_status: result.status, ...tokens });
     deps.log(`ai_${result.failure.code}`);
-    return fail(result.failure.reason, result.failure.code, { run_id: runId, tries_left: triesLeft, masked: m.masked });
+    return reply(fail(result.failure.reason, result.failure.code, { run_id: runId, tries_left: triesLeft, masked: m.masked }));
   }
 
   // 5) 응답 해석
@@ -185,7 +188,7 @@ export async function handleNewsletter(a: NewsletterArgs): Promise<HandlerResult
   if (!out) {
     await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: 'bad_output_shape', p_http_status: result.status, ...tokens });
     deps.log('ai_bad_output_shape');
-    return fail('error', 'bad_output_shape', { run_id: runId, tries_left: triesLeft, masked: m.masked });
+    return reply(fail('error', 'bad_output_shape', { run_id: runId, tries_left: triesLeft, masked: m.masked }));
   }
   const common = { dropped: out.dropped, tries_left: triesLeft, mode: config.mode, model, suspects: [] };
 
@@ -210,7 +213,7 @@ export async function handleNewsletter(a: NewsletterArgs): Promise<HandlerResult
     if (questions.length === 0) {
       await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: logged(null), p_error_code: 'bad_output_shape', p_http_status: result.status, ...tokens });
       deps.log('ai_bad_output_shape');
-      return fail('error', 'bad_output_shape', { run_id: runId, tries_left: triesLeft, masked: m.masked });
+      return reply(fail('error', 'bad_output_shape', { run_id: runId, tries_left: triesLeft, masked: m.masked }));
     }
     const listNames = listSuspects([], questions, [...m.names, ...m.asked], m.notNames);
     await finish({
@@ -221,7 +224,7 @@ export async function handleNewsletter(a: NewsletterArgs): Promise<HandlerResult
       p_http_status: result.status,
       ...tokens,
     });
-    return { status: 200, body: { ok: true, kind: 'questions', run_id: runId, questions, name_suspects: listNames, masked: m.masked + listMasked, ...common } };
+    return reply({ status: 200, body: { ok: true, kind: 'questions', run_id: runId, questions, name_suspects: listNames, masked: m.masked + listMasked, ...common } });
   }
 
   // 7) 글 검사
@@ -262,16 +265,16 @@ export async function handleNewsletter(a: NewsletterArgs): Promise<HandlerResult
   const evidence = { evidence: checks.evidence, allowed: checks.allowed, name_suspects: checks.nameSuspects };
   const base = { run_id: runId, masked: m.masked, ...common };
   if (checks.passed) {
-    return { status: 200, body: { ok: true, kind: 'draft', ...draftOut, checks: { passed: true, hits: checks.hits }, ...evidence, ...toneOut, ...base } };
+    return reply({ status: 200, body: { ok: true, kind: 'draft', ...draftOut, checks: { passed: true, hits: checks.hits }, ...evidence, ...toneOut, ...base } });
   }
   const blocks = checks.hits.filter((h) => h.level === 'block');
   const warns = checks.hits.filter((h) => h.level === 'warn');
   // 걸린 것이 이름 물음(name_suspect)뿐이면 확인 필요(look-handler.ts 와 같음)
   if (blocks.every((h) => h.rule === 'name_suspect')) {
-    return {
+    return reply({
       status: 200,
       body: { ok: false, reason: 'confirm', code: 'name_confirm', message: NAME_CONFIRM_DRAFT, kind: 'draft', draft: draftOut, hits: blocks, warns, ...evidence, ...toneOut, ...base },
-    };
+    });
   }
-  return { status: 200, body: { ok: false, reason: 'rejected', kind: 'draft', draft: draftOut, hits: blocks, warns, ...evidence, ...toneOut, ...base } };
+  return reply({ status: 200, body: { ok: false, reason: 'rejected', kind: 'draft', draft: draftOut, hits: blocks, warns, ...evidence, ...toneOut, ...base } });
 }
