@@ -94,8 +94,10 @@ export async function tightScenarios({ scenario, newPage, ref, base }) {
     await scenario(`붙은자리1228 ${width}px 소식지 되묻기: [모두 건너뛰고 짧게 만들기] 한 번이면 답 없이 보낸다`, async () => {
       const page = await newPage(width);
       const sent = [];
-      const fn = (body) => {
+      // 늦은 답: "AI 가 쓰는 중" 줄이 먼저 뜬 뒤 상자가 온다
+      const fn = async (body) => {
         sent.push(body);
+        await new Promise((r) => setTimeout(r, 300));
         return body.step === 'first' ? nlAsk : { ok: false, reason: 'busy', code: 'busy', message: '[가짜] 여기까지' };
       };
       await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-write': fn } });
