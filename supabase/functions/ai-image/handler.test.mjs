@@ -431,13 +431,19 @@ test('시험 스위치: yes 면 그림 · 검사 모두 1순위를 부르지 않
   assert.deepEqual([models(chk).join(), c.body.code, c.body.fallback, c.body.check_fallback], [[D2, C2].join(), 'check_http_503_unavailable', draw, check]);
 });
 
-test('시험 스위치: 그림에 시간을 써 30초가 남지 않으면 검사는 1순위 · 2순위 모두 부르지 않고 그림 없이 끝난다', async () => {
-  const w = trialOn(byModel({ [D2]: drawn, [C2]: checked() }, 80_001));
-  const r = await run(w);
-  assert.deepEqual([models(w).join(), r.body.ok, r.body.reason, r.body.code, 'image' in r.body], [D2, false, 'error', `check_${TRIAL}`, false]);
-  assert.deepEqual(w.finishes[0].p_checks, { fallback: { model: D2, from_error: TRIAL } });
-  const just = trialOn(byModel({ [D2]: drawn, [C2]: checked() }, 80_000));
-  assert.equal((await run(just)).body.ok, true);
+test('시험 스위치: 그림에 80초 넘게 써 30초가 남지 않아도 남은 시간 안에서 2순위 검사를 불러 그림을 돌려준다', async () => {
+  for (const spent of [80_000, 80_001, 95_000, 109_999]) {
+    const w = trialOn(byModel({ [D2]: drawn, [C2]: checked() }, spent));
+    const r = await run(w);
+    assert.deepEqual([models(w).join(), r.body.ok, r.body.check_model, 'image' in r.body], [[D2, C2].join(), true, C2, true], String(spent));
+    assert.deepEqual([w.finishes.length, w.finishes[0].p_checks.check_fallback], [1, { model: C2, from_error: TRIAL }], String(spent));
+  }
+  // 늦게 부른 검사도 똑같이 거절하고, 110초를 다 쓰면 부르지 않고 시간 초과
+  const bad = trialOn(byModel({ [D2]: drawn, [C2]: checked({ has_text: true }) }, 95_000));
+  assert.deepEqual([(await run(bad)).body.reason, bad.finishes[0].p_outcome], ['rejected', 'rejected']);
+  const over = trialOn(byModel({ [D2]: drawn, [C2]: checked() }, 110_000));
+  const o = await run(over);
+  assert.deepEqual([models(over).join(), o.body.reason, o.body.code, 'image' in o.body], [D2, 'timeout', 'check_deadline', false]);
 });
 
 test('시험 스위치: 값이 없거나 yes 가 아니면 응답 · 기록 · 보낸 요청이 똑같고, 요청 본문으로는 켜지지 않는다(index.ts 는 비밀 값에서만 읽음)', async () => {

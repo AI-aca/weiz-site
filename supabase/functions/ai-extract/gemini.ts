@@ -140,7 +140,8 @@ export async function callGemini(o: CallOptions): Promise<GeminiResult> {
   const done = (r: GeminiResult): GeminiResult => (used ? { ...r, fallback: used } : r);
   if (o.skipPrimary) {
     first = { failure: { reason: 'error', code: TRIAL_SKIP }, status: TRIAL_SKIP_STATUS };
-    if (!o.fallback || !canFallback(TRIAL_SKIP_STATUS, deadline - o.now())) return { ok: false, ...first, usage: null, attempts };
+    // 1순위에 쓴 시간이 없으므로 "30초 남음" 조건을 보지 않는다(남은 시간 안에서 부른다)
+    if (!o.fallback) return { ok: false, ...first, usage: null, attempts };
     used = { model: o.fallback.model, from_error: TRIAL_SKIP };
     url = o.fallback.url;
   }
