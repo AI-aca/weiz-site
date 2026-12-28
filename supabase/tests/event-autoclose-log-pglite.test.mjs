@@ -18,7 +18,7 @@ const book = (status = '') => `insert into inquiries (center_id, kind, event_id,
 
 let db;
 before(async () => {
-  db = await openDb([...APPLIED, ...PENDING.filter((f) => f !== 'event-autoclose-log')]);
+  db = await openDb([...APPLIED, ...PENDING].filter((f) => f !== 'event-autoclose-log'));
 });
 after(() => db?.close());
 
