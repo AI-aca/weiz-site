@@ -2,6 +2,7 @@
  * 수업 살펴보기 되묻기 상자(계획서 Kc7Lq2Wx9Tn4Rb8 4-4 · 4-5, 화면 P5). AI 가 사진 · 메모만으로는 지어내야 쓸 수 있는 곳을 물으면(최대 3개) 이 상자가 받는다.
  * 사람 이름 물음 상자(./ai-ask.ts)와 같은 틀(묶음 role=group · 남은 수 role=status · 세로 쌓기 · 44px)이고 모양만 다르다 — ai-ask 는 그대로 둔다(시험이 묶여 있음).
  *
+ * 소식지(PR admin-rest-1228c)도 이 상자를 쓴다 — 안내 글만 바꾼다(text).
  * - 물음 카드: 물음 글 · 고르는 답 단추(세로, aria-pressed) · [직접 한 줄로](누르면 60자 칸) · [모름 · 건너뛰기].
  *   고르는 답이 없는 물음은 60자 칸을 처음부터 연다(ownOpen — 누를 단추가 [직접 한 줄로]뿐이라 한 번 더 누르게 하지 않는다).
  * - 상자 안내 글 id 는 LOOK_ASK_HELP_ID: 상자가 열린 동안 아래 고정 줄 [다음]은 옅은 단추로 막고 이 글을 까닭으로 잇는다(진한 단추는 [이 답으로 글 만들기] 하나).
@@ -22,10 +23,12 @@ export interface QuestionBoxOptions {
   filled: number;
   onUse: () => void;
   onSkipAll: () => void;
+  /** 글 종류에 맞춘 안내 글(없으면 사진 글 문구) */
+  text?: { askHelp: string; skipNote: string };
 }
 
 export function questionBox(o: QuestionBoxOptions): HTMLElement {
-  const t = LOOK_TEXT;
+  const t = { ...LOOK_TEXT, ...o.text };
   const headId = uid('look-ask');
   const left = h('p', { class: 'adm-count', role: 'status', 'data-look-left': '' });
   // 단추 바로 위에도 남은 물음 번호(누르기 전에 안다 — 관리자 점검 ai-side-1221 G9). 읽기 도구는 위 남은 수(role=status)만 읽는다

@@ -65,6 +65,8 @@ export interface Draft {
   photosLeft?: number;
   /** 이름으로 정해져 가린 낱말의 맞춰 보기용 값(../name-known.ts nameKey — 이름 글자가 아님). 새로 고침 뒤에도 그 이름을 다시 적으면 막게 둔다 */
   nameKeys?: string[];
+  /** 설명회 · 간담회 · 행사: 종류 칸을 사람이 골랐거나 메모에서 채웠나(없으면 옛 보관본 — 처음 값 "설명회"가 아니면 고른 것으로 본다) */
+  kindSet?: boolean;
   /** 이 글을 쓴 탭의 이름(뜻 없는 글자 — ../landed.ts). 다른 탭에서 이어 쓸 때 그 탭이 보낸 표시를 찾는 데만 쓴다(resumeDraft). 이 칸이 생기기 전 보관본에는 없다 */
   tab?: string;
 }

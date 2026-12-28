@@ -1611,6 +1611,8 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     border: 1px solid var(--c-input-border);
+    /* 고른 단추의 바탕 모서리가 둥근 테두리 밖으로 나오지 않게 */
+    overflow: hidden;
   }
 
   .adm-nl-segs label {
@@ -2011,25 +2013,18 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     margin-top: 12px;
   }
 
-  .adm-nl-ai__q {
+  /* 단추 바로 아래 안내 · 되묻기 상자: 다른 안내 상자 위와 같은 16px */
+  .adm-nl-ai__out:not(:empty) {
     margin-top: 16px;
   }
 
-  .adm-nl-ai__qt,
+  .adm-nl-ai__out > .adm-look-ask:first-child {
+    margin-top: 0;
+  }
+
   .adm-nl-ai__nt {
     margin: 0;
     font-weight: 600;
-  }
-
-  .adm-nl-ai__choices {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 8px 0;
-  }
-
-  .adm-nl-ai__skip {
-    margin: 8px 0 0;
   }
 
   .adm-nl-ai__label {
@@ -3183,6 +3178,22 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
   [data-memo-restored] > .adm-lock-note,
   [data-mf-stage] > .adm-help + .adm-return-box {
     margin-top: 16px;
+  }
+
+  /*
+   * 단추와 글 사이: 글 아래 단추 · 단추 아래 글 · 단추 줄끼리 .adm-card__actions 와 같은 8px(붙어 있었다 — tight.e2e.mjs 가 자리마다 잰다).
+   * 센터 정보는 글과 저장 단추 사이에 숨은 오류 상자가 있다. gap 이 있는 묶음(칸 .adm-field · 접은 상자 · 예약 상세 …)은 이미 떨어져 있어, 간격이 없는 구역 · 양식의 바로 아래 줄에만 댄다
+   */
+  .adm-section:not(.adm-res-prep) > .adm-help + .adm-btn,
+  .adm-section > .adm-help + .adm-ai__direct,
+  .adm-section > .adm-ai__direct + .adm-btn,
+  .adm-section > .adm-help:has(> .adm-btn) + .adm-help,
+  .adm-section > .adm-card__actions + .adm-help,
+  .adm-form > .adm-help + .adm-form__actions,
+  .adm-form > .adm-help + [hidden] + .adm-form__actions,
+  .adm-form > .adm-form__actions + .adm-count,
+  .adm-form > .adm-dialog__footer + .adm-help {
+    margin-top: 8px;
   }
 
   /*

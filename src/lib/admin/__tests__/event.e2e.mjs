@@ -129,7 +129,8 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-write-step="preview"]').waitFor();
       // 요약을 비웠을 때 쓰이는 것(post-description.ts)을 그대로 적는다 — 짝 일정이 있는 글은 일정 칸(PR 434 채점)
       const sum = page.locator('[data-write-step="preview"] .adm-field', { has: page.locator('[data-field="summary"]') });
-      assert.match(await sum.textContent(), /검색 · 공유 설명에는 일정의 일시 · 장소 · 대상을 씁니다/);
+      assert.match(await sum.textContent(), /검색 · 공유 설명에 쓰입니다\. 비우면 일정의 일시 · 장소 · 대상을 씁니다\./);
+      assert.doesNotMatch(await sum.textContent(), /카드/, '설명회 카드에는 요약이 보이지 않는다');
       assert.match(await page.locator('[data-ev-summary]').textContent(), /2099\. 03\. 02\.\(월\) 14:30 – 16:00/);
       // 미리보기 iframe 안: 방문자와 같은 일시 · 장소 · 대상 상자(post-event.ts) — 정원은 보이지 않는다
       await visitorBox(page, ['가짜 시험 3층 강의실', '중1~중2 학부모'], `write-preview-box-${width}.png`);

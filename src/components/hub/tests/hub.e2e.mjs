@@ -106,6 +106,38 @@ test('글자 대비(맨 위에서 스크롤 없이 — Lighthouse 휴대폰처�
   }
 });
 
+test('과정 소개(통합 메인 · 센터): 둘째 줄이 가운뎃점(·)으로 시작하지 않는다 — 360 · 768 · 1280(방문자 최종 점검 2026-12-28)', async () => {
+  for (const width of [360, 768, 1280]) {
+    for (const at of ['/', '/songdo/']) {
+      const { page, context } = await open(at, width);
+      await page.evaluate(() => document.fonts.ready);
+      const bad = await page.locator('#program').evaluate((sec) => {
+        for (const d of sec.querySelectorAll('details')) d.open = true;
+        const out = [];
+        let dots = 0;
+        const walk = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT);
+        for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+          for (let i = t.data.indexOf('·'); i >= 0; i = t.data.indexOf('·', i + 1)) {
+            const r = document.createRange();
+            r.setStart(t, i);
+            r.setEnd(t, i + 1);
+            const dot = r.getBoundingClientRect();
+            if (!dot.width) continue;
+            dots += 1;
+            let box = t.parentElement;
+            while (getComputedStyle(box).display.startsWith('inline')) box = box.parentElement;
+            if (dot.left - box.getBoundingClientRect().left - parseFloat(getComputedStyle(box).paddingLeft) < 2) out.push(t.data.slice(Math.max(0, i - 8), i + 9));
+          }
+        }
+        return { out, dots };
+      });
+      assert.ok(bad.dots > 0, `${at} ${width}: 잰 가운뎃점 없음`);
+      assert.deepEqual(bad.out, [], `${at} ${width}: 줄 첫머리 가운뎃점`);
+      await context.close();
+    }
+  }
+});
+
 test('통합 메인 모바일 하단 바: [센터 전화] · [예약하기] 2칸 · 카카오톡 없음(원장 결정 2026-12-12) · 44px 이상 · 센터 전화 창', async () => {
   const html = await (await fetch(`${BASE}/`)).text();
   assert.ok(!/bottom-sheet-kakao|카카오톡|pf\.kakao\.com/.test(html), '통합 메인 HTML 에 카카오톡 상담이 남아 있음');

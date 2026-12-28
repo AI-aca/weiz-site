@@ -4,7 +4,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NL_AI_LIMITS, NL_AI_TEXT, applyNews, buildNlRequest, introHandText, introWithImages, nlAnswers, nlHasMaterial, readNlResponse } from '../ai-newsletter.ts';
+import { answersOf } from '../ai-look.ts';
+import { NL_AI_LIMITS, NL_AI_TEXT, applyNews, buildNlRequest, introHandText, introWithImages, nlHasMaterial, readNlResponse } from '../ai-newsletter.ts';
 import { emptyCard, emptyNl, type NlInput } from '../editor/newsletter.ts';
 
 const input = (): NlInput => ({
@@ -27,7 +28,7 @@ test('요청: 틀 · 걸음 · 달, 일정은 제목 있는 줄만 종류 · 제
   assert.ok(masked >= 1 && request.screen_masked === masked);
   assert.deepEqual(asks, []);
   // answers 걸음: 답(건너뛰기 = null), 답은 60자에서 자름
-  const answers = nlAnswers([{ id: 'q1', text: '[가짜] 준비물?', choices: [] }, { id: 'q2', text: '[가짜] 강조?', choices: [] }], { q1: 'ㄱ'.repeat(80), q2: null });
+  const answers = answersOf([{ id: 'q1', text: '[가짜] 준비물?', choices: [] }, { id: 'q2', text: '[가짜] 강조?', choices: [] }], { q1: { text: 'ㄱ'.repeat(80) }, q2: { skip: true } });
   const r2 = buildNlRequest({ center_id: 'songdo', post_id: 7, step: 'answers', input: input(), source: '', memo: '', answers }).request;
   assert.deepEqual(r2.data.answers?.map((a) => [a.id, a.answer?.length ?? null]), [['q1', NL_AI_LIMITS.answer], ['q2', null]]);
   assert.equal(r2.data.source, undefined, '빈 자료 글은 보내지 않음');

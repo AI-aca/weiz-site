@@ -290,7 +290,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     const post = postsOf(log, 'POST')[0].body;
     assert.equal(post.newsletter_month, '2027-04-01');
     assert.deepEqual([post.template_data.events, post.template_data.holidays, post.template_data.pay], [[], [], null]);
-    assert.equal(post.summary, '송도센터 2027년 4월 소식지 — 주요 일정 0건');
+    assert.equal(post.summary, '송도센터 2027년 4월 소식지');
   });
 
   await scenario('소식지 360px: 이름이 날짜 글자와 같은 공휴일("1월 1일")은 관리 화면 · 미리보기 모두 날짜를 두 번 적지 않음', async () => {
@@ -499,7 +499,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     const post = postsOf(log, 'POST')[0].body;
     assert.equal(post.status, 'published');
     assert.equal(post.center_id, 'cheongna');
-    assert.equal(post.summary, '청라센터 2027년 5월 소식지 — 주요 일정 0건');
+    assert.equal(post.summary, '청라센터 2027년 5월 소식지');
     await page.getByText('공개했습니다', { exact: true }).waitFor();
   });
 

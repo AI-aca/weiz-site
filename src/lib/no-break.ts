@@ -32,6 +32,9 @@ export const introLine = (text: string): string => text.replace(/·/g, '\u2060·
 export const keepDots = (html: string): string =>
   html.replace(/>[^<]+/g, (text) => text.replace(/[^\s>]+ ·(?= )|[^\s·>]+(?:·[^\s·>]+)+/g, (m) => (m.length <= 16 ? '<span class="nb">' + m + '</span>' : m)));
 
+/** 태그 없는 글 한 도막에 keepDots 를 쓴 HTML(과정 소개 — 둘째 줄이 "·과학고"로 시작하던 것) */
+export const dotText = (text: string): string => keepDots(`>${esc(text)}`).slice(1);
+
 /** PC 글 제목 한 줄(720px, 38px)에 들어가는 만큼 — 한글 1, 그 밖(숫자 · 영문 · 빈칸 · 문장 부호) 0.55 로 어림 */
 const ONE_LINE = 21;
 const widthOf = (s: string): number => [...s].reduce((n, c) => n + (/[ㄱ-ㆎ가-힣]/.test(c) ? 1 : 0.55), 0);

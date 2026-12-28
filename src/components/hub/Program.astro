@@ -9,7 +9,7 @@
  */
 import Picture from '../common/Picture.astro';
 import programs from '../../data/programs.json';
-import { dotList } from '../../lib/no-break';
+import { dotList, dotText } from '../../lib/no-break';
 import './fold.css';
 import { centerCountWord, type Center } from '../../lib/centers';
 
@@ -77,7 +77,7 @@ const extras = (programs.extras as Extra[]).map((x) => ({
               <h3 id={`program-${s.id}`} class="card__name">
                 {s.ko}
               </h3>
-              <p class="card__text">{s.body}</p>
+              <p class="card__text" set:html={dotText(s.body)} />
               {s.levels.map((level) => (
                 <details class="fold card__fold" open data-fold>
                   <summary class="card__sum">
@@ -87,7 +87,7 @@ const extras = (programs.extras as Extra[]).map((x) => ({
                     </span>
                     <span class="fold__icon" aria-hidden="true" />
                   </summary>
-                  {level.note && <p class="card__note">{level.note}</p>}
+                  {level.note && <p class="card__note" set:html={dotText(level.note)} />}
                   <ul class="card__list" aria-label={`${level.label} ${s.ko} 프로그램`}>
                     {level.items.map((p) => (
                       <li>
@@ -102,7 +102,7 @@ const extras = (programs.extras as Extra[]).map((x) => ({
                             <span class="card__line">{p.line}</span>
                           </span>
                         </span>
-                        <span class="card__desc">{p.body}</span>
+                        <span class="card__desc" set:html={dotText(p.body)} />
                       </li>
                     ))}
                   </ul>
@@ -123,7 +123,7 @@ const extras = (programs.extras as Extra[]).map((x) => ({
               <span class="extras__grade">{x.grade}</span>
               {x.centerNames && <span class="extras__some">일부 센터 운영</span>}
             </p>
-            <p class="extras__body">{x.body}</p>
+            <p class="extras__body" set:html={dotText(x.body)} />
             {x.centerNames && x.centerNames.length > 0 && (
               <p class="extras__centers">운영 센터 · {x.centerNames.join(' · ')}</p>
             )}

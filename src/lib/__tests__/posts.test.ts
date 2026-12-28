@@ -716,6 +716,21 @@ test('검색 · 공유 설명: 기호로 시작해도 보통 문장이면 남는
   assert.equal(about('- 김가짜가 상을 받았습니다'), '', '정해 둔 목록 기호는 문장이어도');
 });
 
+test('검색 · 공유 설명: "(가)반"은 문장일 때만 남고, 기호를 단 이름 문장이 여러 줄이면 사이에 다른 줄이 끼어도 뺀다(PR 438 채점)', () => {
+  // 이름 · 점수 줄
+  for (const body of ['(가)반 김가짜 98점\n(나)반 이가짜 95점', '(가)반 김가짜', '(가)반의 김가짜', '(가)반 (김가짜)', '**(가)반 김가짜 98점**']) assert.equal(about(body), '', body);
+  // 반 안내 문장은 이어져도 남는다
+  for (const line of ['(가)반은 3시에 시작합니다', '(나)반 수업은 4시입니다.']) assert.equal(about(line), line);
+  assert.equal(about('(가)반은 3시에 시작합니다.\n(나)반은 5시에 시작합니다.'), '(가)반은 3시에 시작합니다. (나)반은 5시에 시작합니다.');
+  // 사이에 다른 줄 · 줄마다 다른 기호 · 옆에 "-" 목록
+  assert.equal(about('▲ 김가짜가 붙었습니다\n국제중 합격\n▲ 이가짜가 붙었습니다'), '국제중 합격');
+  assert.equal(about('▲ 김가짜가 붙었습니다\n국제중 합격\n\n과학고 합격\n▲ 이가짜가 붙었습니다'), '국제중 합격 과학고 합격');
+  for (const body of ['⭐ 김가짜가 붙었습니다\n🌟 이가짜가 붙었습니다', '▲ 김가짜가 붙었습니다\n- 이가짜 98점', '- 이가짜 98점\n▲ 김가짜가 붙었습니다']) assert.equal(about(body), '', body);
+  // 하나뿐이거나 빈 줄로 떨어진 다른 기호의 문장은 그대로
+  assert.equal(about('△ ABC 를 그립니다\n보통 문장입니다.'), '△ ABC 를 그립니다 보통 문장입니다.');
+  assert.equal(about('😊 안녕하세요, 와이즈만입니다.\n\n☎ 번호로 전화 주세요.'), '😊 안녕하세요, 와이즈만입니다. ☎ 번호로 전화 주세요.');
+});
+
 test('검색 · 공유 설명: 짝 일정이 있는 글은 요약이 비면 일시 · 장소 · 대상으로 만든다 — 적힌 칸만, 일정이 없으면 전과 같다', () => {
   const body = '■ 일시: [가짜] 1월 16일\n■ 장소: [가짜] 강당\n많은 참석 바랍니다.';
   const raw = { id: 'e', kind: 'briefing', title: '[가짜]', event_at: '2099-01-16T01:30:00Z', location: '[가짜] 강당', target: '[가짜] 학부모', target_grades: ['중1', '중2'] };
@@ -1003,7 +1018,8 @@ test('소식지 요약 한 함수(4단계-가·나 채점 Q3): 운영실이 넣�
   // 휴원 공휴일 1일 · 납부 기간 칸만 있고 일정 0건(채점 가짜 222와 같은 모양) → 공휴일 · 납부 칸은 세지 않는다
   const onlyAuto = { ...NL, month: '2027-02', weeks: [], events: [], cards: [], pay: { start: '2027-02-22', end: '2027-02-26', text: '[가짜] 납부 문구' }, holidays: [{ date: '2027-02-08', name: '[가짜] 쉬는 날', open: false }] };
   assert.equal(newsletterEventCount(onlyAuto as never), 0);
-  assert.equal(newsletterSummary(onlyAuto as never, '송도센터'), '송도센터 2027년 2월 소식지 — 주요 일정 0건');
+  assert.equal(newsletterSummary(onlyAuto as never, '송도센터'), '송도센터 2027년 2월 소식지', '없는 일정을 0건이라고 적지 않는다');
+  assert.equal(newsletterSummary(onlyAuto as never, null), '2027년 2월 소식지');
   // 종류가 납부인 일정은 운영실이 넣은 일정이므로 센다. 공휴일 2일 · 납부 칸은 그대로 빠진다
   const withPay = { ...NL, events: [...NL.events, { start: '2027-05-10', end: '', kind: 'pay', title: '[가짜] 교재비 납부', target: '', note: '' }] };
   assert.equal(newsletterEventCount(withPay as never), 4);

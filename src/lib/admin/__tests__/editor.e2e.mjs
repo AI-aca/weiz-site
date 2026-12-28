@@ -40,6 +40,7 @@ import { textPicScenarios } from './text-pic.e2e.mjs';
 import { walkWriteScenarios } from './walk-write.e2e.mjs';
 import { matrixScenarios } from './matrix.e2e.mjs';
 import { helpBoxScenarios } from './help-box.e2e.mjs';
+import { tightScenarios } from './tight.e2e.mjs';
 import { inShard, parseShard } from './editor-shard.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
@@ -865,6 +866,8 @@ async function main() {
     await group('matrix', () => matrixScenarios({ scenario, newPage, ref, base: BASE }));
     // 설명 글 바로 아래 안내 상자의 위 간격(help-box.e2e.mjs)
     await group('help-box', () => helpBoxScenarios({ scenario, newPage, ref, base: BASE }));
+    // 단추와 위 · 아래 글이 붙어 있던 자리(tight.e2e.mjs)
+    await group('tight', () => tightScenarios({ scenario, newPage, ref, base: BASE }));
   } finally {
     await browser.close();
     server.kill();

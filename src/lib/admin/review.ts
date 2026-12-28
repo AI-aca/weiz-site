@@ -33,9 +33,11 @@ export const STATUS_LABEL: Record<ReviewStatus, string> = {
   published: '공개',
 };
 
-/** 요약 칸 아래 안내(글 만들기 · 글 관리) — 비웠을 때 쓰이는 것은 post-description.ts postDescription 과 같게: 짝 일정이 있으면 일정 칸, 없으면 본문의 문장 */
+/** 요약 칸 아래 안내(글 만들기 · 글 관리) — 비웠을 때 쓰이는 것은 post-description.ts postDescription 과 같게: 짝 일정이 있으면 일정 칸, 없으면 본문의 문장. 설명회 카드에는 요약 대신 신청 상태가 보여 카드 이야기를 하지 않는다 */
 export const summaryHelp = (event: boolean): string =>
-  `목록 카드와 검색 · 공유 설명에 쓰입니다. 비우면 카드에는 요약 줄이 없고, 검색 · 공유 설명에는 ${event ? '일정의 일시 · 장소 · 대상을 씁니다.' : '본문의 문장을 씁니다(표 · 목록 줄은 뺍니다).'}`;
+  event
+    ? '검색 · 공유 설명에 쓰입니다. 비우면 일정의 일시 · 장소 · 대상을 씁니다.'
+    : '목록 카드와 검색 · 공유 설명에 쓰입니다. 비우면 카드에는 요약 줄이 없고, 검색 · 공유 설명에는 본문의 문장을 씁니다(표 · 목록 줄은 뺍니다).';
 
 /** 트리거 오류 문구(supabase/review-flow.sql) — 화면에서 막을 때도 같은 말을 쓴다. */
 export const RULE_TEXT = {

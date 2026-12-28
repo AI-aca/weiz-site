@@ -16,6 +16,8 @@ import { GUESS_TEXT, UNREAD_TEXT, dateText, type ClassesRead, type EventRead, ty
 import type { EventForm } from '../post-event-input.ts';
 import { emptyClass, type ClassMarkKey } from './classes.ts';
 import { extractTargetGrades, mentionsEnrolled } from './grade-pick.ts';
+import { kindMention, kindOfText } from '../event-kind.ts';
+import { EVENT_KIND_LABEL, isEventKind } from '../../post-event.ts';
 import { DEADLINE_TEXT, problemText, type Deadline } from '../event-deadline.ts';
 import { h } from '../dom.ts';
 
@@ -140,6 +142,8 @@ export const EVENT_FILL_KEYS: readonly EventFillKey[] = ['at', 'end', 'apply', '
 export const eventMarkKey = (key: EventFillKey): MarkKey => `ev.${key}`;
 /** 설명회 제목 칸 표시(제목은 일정 칸이 아니라 글 제목 state.title — 관리자 점검 1220 (가) 7) */
 export const EVENT_TITLE_KEY: MarkKey = 'ev.title';
+/** 종류 칸 표시(처음부터 "설명회"가 골라져 있어 빈칸으로 가를 수 없다 — planEventFill kindSet) */
+export const EVENT_KIND_KEY: MarkKey = 'ev.kind';
 /** 메모에서 못 찾은 칸에 무엇을 넣을지(그 칸 아래 "메모에 없음" 옆) */
 export const MISSING_HINT: Readonly<Record<MarkKey, string>> = {
   [EVENT_TITLE_KEY]: '메모에서 행사 이름(설명회 · 간담회 · 행사 …)을 찾지 못했습니다. 제목 칸에 적어 주세요. 예: 겨울방학 영재원 대비 설명회',
@@ -262,6 +266,8 @@ export function eventValue(form: EventForm, key: EventFillKey): string {
  * 설명회 · 간담회 칸 채우기 계획(일시 · 끝 시각 · 장소 · 대상 · 정원). 일시는 날짜와 시작 시각이 둘 다 메모에 있을 때만 채운다
  * (한쪽만 있으면 지어내지 않고 notes 에 남긴다). 여러 날 행사의 끝 날 · 준비물은 칸이 없어 notes 에만.
  * 재원생 대상(enrolled_only)은 채우지 않는다 — 메모에 "재원생"이 있으면 enrolledHint 만 true(화면이 체크 옆에 알림, 관리자가 직접 고름).
+ * 종류: 메모에 행사 이름이 있을 때만 자료로 만들기와 같은 규칙(../event-kind.ts)으로 고른다. kindSet(사람이 골랐거나 저장된 글 · 자료에서 온 값)이면
+ * 덮지 않고 differs 표시만 한다.
  * targetLocked(대상 학년 · 재원생 대상을 저장할 수 없는 DB): 대상 학년을 떼어 내지 않고 대상 글 그대로 덧붙이는 말 칸에 넣으며,
  * 두 칸(target_grades · enrolled_only)은 지금 값 그대로 두고 알림도 내지 않는다.
  */
@@ -269,7 +275,7 @@ export function planEventFill(
   current: EventForm,
   ev: EventRead,
   base: string,
-  opts: { targetLocked?: boolean; title?: string; deadline?: Deadline | null } = {},
+  opts: { targetLocked?: boolean; title?: string; deadline?: Deadline | null; kindSet?: boolean } = {},
 ): FillPlan<EventForm> & { enrolledHint: boolean; title: string } {
   const locked = opts.targetLocked === true;
   const next: EventForm = { ...current, target_grades: [...current.target_grades] };
@@ -315,6 +321,13 @@ export function planEventFill(
   // 재원생 대상은 켜지 않는다(부정문 · 섞인 글을 글자로 가를 수 없다) — 메모에 그 말이 있으면 알림만
   const enrolledHint = !locked && mentionsEnrolled(`${ev.read.text} ${ev.target?.value ?? ''}`);
   put('capacity', ev.capacity);
+  // 종류: 행사 이름(제목) · 설명회 · 간담회라는 말이 메모에 있을 때만. 처음 값 "설명회"는 빈칸으로 본다(kindSet 이 아닐 때)
+  const kindQuote = ev.title?.quote ?? ev.read.text.split('\n').find((l) => kindMention(l, '설명회') || kindMention(l, '간담회'));
+  if (kindQuote) {
+    const kind = kindOfText(ev.title?.value ?? '', ev.read.text);
+    if (opts.kindSet || next.kind === kind) settle(marks, EVENT_KIND_KEY, next.kind, kind, kindQuote.trim(), [], () => undefined, count);
+    else settle(marks, EVENT_KIND_KEY, '', kind, kindQuote.trim(), [], (v) => (next.kind = v), count);
+  }
   // 제목: 메모의 행사 이름(readEventTitle). 손으로 넣은 제목은 덮지 않는다. 못 찾고 비어 있으면 missing(무엇을 넣을지 MISSING_HINT)
   let title = opts.title ?? '';
   if (ev.title) settle(marks, EVENT_TITLE_KEY, title, ev.title.value, quoteOf(ev.title), [...ev.title.guess], (v) => (title = v), count);
@@ -395,7 +408,7 @@ export function markEl(key: MarkKey, mark: FillMark, state: MarkState, label: st
   }
   if (state === 'differs') {
     box.append(
-      h('p', { class: 'adm-memo-mark__t' }, FILL_TEXT.differs, src ? ' ' : null, src),
+      h('p', { class: 'adm-memo-mark__t' }, FILL_TEXT.differs, key === EVENT_KIND_KEY && isEventKind(mark.value) ? `(${EVENT_KIND_LABEL[mark.value]})` : null, src ? ' ' : null, src),
       h('div', { class: 'adm-memo-mark__acts' }, h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-memo-use': key, 'aria-label': `${label}: ${FILL_TEXT.use}`, onclick: act.use }, FILL_TEXT.use)),
     );
     return box;
@@ -417,7 +430,7 @@ export function markEl(key: MarkKey, mark: FillMark, state: MarkState, label: st
 export function markLabel(key: MarkKey): string {
   const m = /^(\d+)\.(.+)$/.exec(key);
   if (m) return `반 ${Number(m[1]) + 1} ${CLASS_LABEL[m[2] as ClassMarkKey] ?? m[2]}`;
-  const ev: Record<string, string> = { 'ev.title': '제목', 'ev.at': '일시', 'ev.end': '끝 시각', 'ev.apply': '신청 마감', 'ev.location': '장소', 'ev.target': '대상', 'ev.capacity': '정원' };
+  const ev: Record<string, string> = { 'ev.title': '제목', 'ev.kind': '종류', 'ev.at': '일시', 'ev.end': '끝 시각', 'ev.apply': '신청 마감', 'ev.location': '장소', 'ev.target': '대상', 'ev.capacity': '정원' };
   return ev[key] ?? key;
 }
 
