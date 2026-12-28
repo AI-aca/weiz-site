@@ -176,11 +176,12 @@ export function newsletterEventCount(data: Pick<NewsletterData, 'events'>): numb
 
 /**
  * 요약 한 함수: 목록 카드(저장할 때 summary 칸에 넣음) · RSS · 글 페이지 검색 설명이 모두 이 문장을 쓴다.
- * "송도센터 2027년 5월 소식지 — 주요 일정 7건". 연도 · 달은 제목(newsletterTitle)과 같은 형식. 센터가 없으면 "2027년 5월 소식지 — …"
+ * "송도센터 2027년 5월 소식지 — 주요 일정 7건". 연도 · 달은 제목(newsletterTitle)과 같은 형식. 센터가 없으면 "2027년 5월 소식지 — …". 주요 일정이 없으면 "송도센터 2027년 5월 소식지"까지만
  */
 export function newsletterSummary(data: Pick<NewsletterData, 'month' | 'events'>, centerName: string | null): string {
   if (!parseMonth(data.month)) return '';
-  return `${centerName ? `${centerName} ` : ''}${newsletterTitle(data.month)} — 주요 일정 ${newsletterEventCount(data)}건`;
+  const n = newsletterEventCount(data);
+  return `${centerName ? `${centerName} ` : ''}${newsletterTitle(data.month)}${n ? ` — 주요 일정 ${n}건` : ''}`;
 }
 
 // ── 검증 ──────────────────────────────────────────────────

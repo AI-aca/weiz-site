@@ -11,6 +11,7 @@
  */
 import programs from '../../data/programs.json';
 import roadmap from '../../data/roadmap.json';
+import { dotText } from '../../lib/no-break';
 import { centerCountWord, getCenters, type Center } from '../../lib/centers';
 
 interface Props {
@@ -104,7 +105,7 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
               {(s.levels as Level[]).map((level) => (
                 <div class="cprog__level">
                   <p class="cprog__label">{level.label}</p>
-                  {level.note && <p class="cprog__note">{level.note}</p>}
+                  {level.note && <p class="cprog__note" set:html={dotText(level.note)} />}
                   <ul aria-label={`${level.label} ${s.ko} 과정`}>
                     {level.items.map((p) => (
                       <li>
@@ -116,7 +117,7 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
                           </span>
                           <span class="cprog__line">{p.line}</span>
                         </p>
-                        <p class="cprog__desc">{p.body}</p>
+                        <p class="cprog__desc" set:html={dotText(p.body)} />
                       </li>
                     ))}
                   </ul>
@@ -135,7 +136,7 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
                 <b>{x.name}</b>
                 <span class="cprog__grade">{x.grade}</span>
               </p>
-              <p class="cprog__desc">{x.body}</p>
+              <p class="cprog__desc" set:html={dotText(x.body)} />
             </li>
           ))
         }

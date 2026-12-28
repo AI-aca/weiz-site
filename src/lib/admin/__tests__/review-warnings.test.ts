@@ -325,11 +325,13 @@ test('말투 경고: 프로그램이 만든 소식지 요약은 "센터 이름�
   const centers = ['송도센터', '청라센터', '시흥배곧센터', '김포한강센터', '산본센터'];
   for (const c of centers) {
     for (const month of ['2027-01', '2027-12']) {
-      const summary = newsletterSummary({ month, events: [] }, c);
-      // 프로그램 문장 모양이 바뀌면 이 시험이 먼저 잡는다(review-warnings.ts NL_SUMMARY_RE)
-      assert.equal(autoSummary({ template: 'newsletter', summary }), true, summary);
-      const w = reviewWarnings({ title: '2027년 1월 소식지', summary, body: '', template: 'newsletter' }, centers);
-      assert.deepEqual(w.tone.filter((x) => x.field === 'summary'), [], summary);
+      for (const events of [[], [{}]]) {
+        const summary = newsletterSummary({ month, events: events as never }, c);
+        // 프로그램 문장 모양이 바뀌면 이 시험이 먼저 잡는다(review-warnings.ts NL_SUMMARY_RE)
+        assert.equal(autoSummary({ template: 'newsletter', summary }), true, summary);
+        const w = reviewWarnings({ title: '2027년 1월 소식지', summary, body: '', template: 'newsletter' }, centers);
+        assert.deepEqual(w.tone.filter((x) => x.field === 'summary'), [], summary);
+      }
     }
   }
   const auto = newsletterSummary({ month: '2027-01', events: [] }, '송도센터');

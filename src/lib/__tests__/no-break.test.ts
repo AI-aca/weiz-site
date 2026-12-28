@@ -23,6 +23,15 @@ test('줄바꿈 규칙: 처리방침 — "·" 는 앞말에 붙고, 태그 속�
   assert.equal(keepDots(long), long);
 });
 
+test('줄바꿈 규칙: 과정 소개 글 — 가운뎃점으로 이은 말은 한 덩어리, 글자는 그대로', async () => {
+  const { dotText } = (await import('../no-break.ts')) as { dotText?: (s: string) => string };
+  assert.equal(typeof dotText, 'function', '과정 소개 글을 다듬는 함수가 없습니다');
+  const src = '교과 심화부터 풀고 토론하며 영재학교·과학고·경시를 준비하는 과정';
+  assert.equal(dotText?.(src), '교과 심화부터 풀고 토론하며 <span class="nb">영재학교·과학고·경시를</span> 준비하는 과정');
+  assert.equal(dotText?.(src)?.replace(/<[^>]+>/g, ''), src);
+  assert.equal(dotText?.('a < b & c'), 'a &lt; b &amp; c');
+});
+
 test('글 제목: 쉼표가 하나이고 두 도막이 PC 한 줄에 들어갈 때만 나눈다', () => {
   assert.deepEqual(titleParts('[샘플] 집에서 나누는 수학 대화, 중등 학부모 간담회'), ['[샘플] 집에서 나누는 수학 대화,', '중등 학부모 간담회']);
   for (const t of ['쉼표 없는 제목', '하나, 둘, 셋', '수강료 3,000원 안내', '아주 긴 앞 도막이 한 줄을 훌쩍 넘어가는 초등 고학년 학부모님께, 안내'])

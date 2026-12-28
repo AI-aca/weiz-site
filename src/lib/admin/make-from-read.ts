@@ -11,6 +11,7 @@
 import { FACT_LINE_MAX, NOTICE_KINDS, TEMPLATES, templateReady, validateGeneralNotice, type ClassRow, type TemplateCode } from '../post-template.ts';
 import type { EventForm } from './post-event-input.ts';
 import type { EventKind } from '../post-event.ts';
+import { kindOfText } from './event-kind.ts';
 import { extractTargetGrades, mentionsEnrolled } from './editor/grade-pick.ts';
 import { scopeAllowed } from '../posts.ts';
 import { euroRo } from '../josa.ts';
@@ -1022,36 +1023,8 @@ export function eventForm(x: MfExtracted, empty: EventForm, deadline: Deadline |
  *   "설명회는 없습니다 · 설명회를 열지 않습니다"처럼 하지 않는다는 말이나 "지난 설명회"는 세지 않는다(kindMention).
  */
 export function eventKindFrom(x: MfExtracted, sourceText: string): EventKind {
-  const one = (s: string): EventKind | 'both' | null => {
-    const b = kindMention(s, '설명회');
-    const m = kindMention(s, '간담회');
-    return b && m ? 'both' : b ? 'briefing' : m ? 'meeting' : null;
-  };
-  const t = one(x.title);
-  if (t === 'briefing' || t === 'meeting') return t;
   const e = x.facts.event;
-  const all = [sourceText, x.title, ...x.points.map((p) => p.text), ...x.sections.flatMap((s) => [s.heading, ...s.paragraphs]), ...(e ? Object.values(e).map(val) : [])].join('\n');
-  const s = one(all);
-  if (s === 'meeting') return 'meeting';
-  return s ? 'briefing' : 'other';
-}
-
-/**
- * 종류 낱말 바로 뒤가 "는 없습니다 · 를 열지 않습니다 · 는 취소 · 가 아닌"처럼 그 낱말을 두고 하지 않는다고 맺는 꼴일 때만 하지 않는다는 말이다.
- * 낱말에서 떨어진 "빠짐없이 · 늦지 않게 · 남지 않았습니다 · 신청 없이"는 한다는 문장이라 세게 둔다(전체 돌아보기 1221 고치면 좋은 것 2).
- *   낱말 + (은 · 는 · 이 · 가 · 을 · 를 · 도)? + (낱말 하나: 따로 · 일정은 · 이번에 …)? + (없습 · 없음 · 없어 · 없다 · 열/열리/하/갖/진행하/개최하 지 않 · 아닙 · 아닌 · 아니고 · 취소)
- *   또는 낱말 바로 뒤 "없이"(설명회 없이 — "별도 신청 없이"처럼 떨어진 것은 셈).
- *   채점 고정 묶음(make-from.test.ts 21건)만 맞추고, 그 밖의 꼴은 알려진 한계로 둔다(종류는 사람이 바꿀 수 있다).
- */
-const KIND_NOT = /^(?:(?:은|는|이|가|을|를|도)?\s*(?:\S{1,4}\s+)?(?:없습|없음|없어|없다|(?:열|열리|하|갖|진행하|개최하)지\s*않|아닙|아닌|아니고|취소)|\s*없이)/;
-
-/** 그 낱말이 "한다"는 뜻으로 한 번이라도 쓰였는가(하지 않는다는 말 · "지난 …"은 빼고) */
-export function kindMention(s: string, word: string): boolean {
-  for (let i = s.indexOf(word); i >= 0; i = s.indexOf(word, i + word.length)) {
-    if (KIND_NOT.test(s.slice(i + word.length)) || /지난\s*$/.test(s.slice(Math.max(0, i - 4), i))) continue;
-    return true;
-  }
-  return false;
+  return kindOfText(x.title, [sourceText, x.title, ...x.points.map((p) => p.text), ...x.sections.flatMap((s) => [s.heading, ...s.paragraphs]), ...(e ? Object.values(e).map(val) : [])].join('\n'));
 }
 
 /** 자료(보낸 원문 · 뽑은 대상)에 "재원생"이라는 말이 있는가 — 글 만들기 화면이 재원생 대상 체크 옆에 알림만 보인다(체크는 켜지 않음) */

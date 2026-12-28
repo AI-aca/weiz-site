@@ -67,10 +67,10 @@ export function warnGenre(p: WarnText): 'notice' | 'story' | undefined {
 
 /**
  * 프로그램이 만든 요약인가: 소식지 요약은 입력 칸이 없고 자료에서 만든다(post-newsletter.ts newsletterSummary —
- * "송도센터 2027년 1월 소식지 — 주요 일정 7건"). 이 문장은 센터 이름으로 시작하게 만들어져 있어 사람이 쓴 글의 말투 기준을 대지 않는다.
+ * "송도센터 2027년 1월 소식지 — 주요 일정 7건", 일정이 없으면 "… 소식지"까지). 이 문장은 센터 이름으로 시작하게 만들어져 있어 사람이 쓴 글의 말투 기준을 대지 않는다.
  * 소식지 틀이 아니거나 모양이 다르면(사람이 쓴 요약) false — 그대로 잰다.
  */
-const NL_SUMMARY_RE = /^(?:[^\s—]+ )?\d{4}년 (?:[1-9]|1[0-2])월 소식지 — 주요 일정 \d+건$/u;
+const NL_SUMMARY_RE = /^(?:[^\s—]+ )?\d{4}년 (?:[1-9]|1[0-2])월 소식지(?: — 주요 일정 \d+건)?$/u;
 export function autoSummary(p: WarnText): boolean {
   return p.template === 'newsletter' && NL_SUMMARY_RE.test(str(p.summary).trim());
 }

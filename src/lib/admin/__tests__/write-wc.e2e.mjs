@@ -301,6 +301,47 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-write-step="make"]').waitFor();
     });
 
+    await scenario(`W-C ${width}px 점검1228 설명회 메모 → 종류도 채움(간담회 · 행사) · 되돌리기 · 직접 고른 종류는 덮지 않고 알리기만`, async () => {
+      const page = await newPage(width);
+      await page.clock.setFixedTime(NOW);
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [] } });
+      const open = async () => {
+        await page.goto(`${base}/admin/write/?from=notice`);
+        await page.locator('[data-template="event_notice"]').click();
+        await page.locator('[data-write-step="info"]').waitFor();
+      };
+      const kind = page.locator('[data-field="ev_kind"]');
+      const mark = page.locator('[data-memo-key="ev.kind"]');
+      const run = async (memo) => {
+        await page.locator('[data-field="fill_memo"]').fill(memo);
+        await page.locator('[data-memo-fill-run]').click();
+        await page.locator('[data-memo-result]').waitFor();
+      };
+      await open();
+      await run('겨울 학부모 간담회\n1월 16일 오후 2시');
+      assert.equal(await page.locator('[data-field="title"]').inputValue(), '겨울 학부모 간담회');
+      assert.equal(await kind.inputValue(), 'meeting', '제목은 간담회인데 종류가 다릅니다');
+      assert.equal(await mark.getAttribute('data-memo-mark'), 'filled');
+      assert.match(await mark.textContent(), /메모: "겨울 학부모 간담회"/);
+      await checkScreen(page, `종류 채움 ${width}`, width);
+      await page.locator('[data-memo-undo]').click();
+      assert.equal(await kind.inputValue(), 'briefing', '되돌리기가 종류도 되돌린다');
+      await run('겨울 과학 체험 행사\n1월 16일 오후 2시');
+      assert.equal(await kind.inputValue(), 'other');
+      await page.locator('[data-memo-undo]').click();
+      // 직접 고른 뒤(처음 값과 같은 설명회로 다시 고른 것도 고른 것)
+      await kind.selectOption('other');
+      await kind.selectOption('briefing');
+      await run('겨울 학부모 간담회\n1월 16일 오후 2시');
+      assert.equal(await kind.inputValue(), 'briefing', '고른 종류를 덮었습니다');
+      assert.equal(await mark.getAttribute('data-memo-mark'), 'differs');
+      assert.match(await mark.textContent(), /메모 값과 다릅니다\(간담회\)/);
+      await checkScreen(page, `종류 다름 ${width}`, width);
+      await page.locator('[data-memo-use="ev.kind"]').click();
+      assert.equal(await kind.inputValue(), 'meeting');
+      assert.equal(await mark.getAttribute('data-memo-mark'), 'filled');
+    });
+
     await scenario(`W-C ${width}px 점검1220 가-7 설명회 메모 → 제목도 채움(행사 이름 줄은 그대로 · 섞인 줄은 노란 칸) · 못 찾으면 제목 칸에 무엇을 넣을지 · [다음]에서 제목에 막히지 않음`, async () => {
       const page = await newPage(width);
       await page.clock.setFixedTime(NOW);

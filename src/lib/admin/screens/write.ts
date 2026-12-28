@@ -77,6 +77,7 @@ import {
   setClassValue,
   daysText,
   EVENT_FILL_KEYS as EVENT_FILL,
+  EVENT_KIND_KEY,
   EVENT_TITLE_KEY,
   pendingFrom,
   pendingOf,
@@ -160,7 +161,7 @@ import {
   MAKE_TEXT,
 } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
-import { NL_AI_LIMITS, NL_AI_TEXT, applyNews, buildNlRequest, callNl, introHandText, introWithImages, nlAnswers, nlHasMaterial, type NlResult, type NlStep } from '../ai-newsletter';
+import { NL_AI_LIMITS, NL_AI_TEXT, applyNews, buildNlRequest, callNl, introHandText, introWithImages, nlHasMaterial, type NlResult, type NlStep } from '../ai-newsletter';
 import {
   LOOK_TEXT,
   LOOK_ASK_HELP_ID,
@@ -576,6 +577,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     : { template: null, center_id: ownCenterOr(ctx, ctx.scope), title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, event: { ...EMPTY_EVENT_FORM, target_grades: [] }, cover: null, images: [], files: [], checks: [], coverPlain: false };
   /** 총괄 관리자의 새 공지 센터 칸을 골랐나(아래 centerChosen) */
   let centerPicked: boolean | null = null;
+  /** 설명회 종류 칸이 처음 값 그대로가 아니다(골랐음 · 저장된 글 · 자료로 만들기 · 메모에서 채움) — 메모 채우기가 덮지 않는다 */
+  let kindSet = row !== null || Boolean(handoff?.event);
   let original = row && asking() ? mediaOf(row) : { cover: state.cover, images: state.images, files: state.files };
   /** 공개된 적이 있는 글에서 저장된 사진 · 대표 이미지를 [빼기]하면 사진 칸 아래 한 줄(저장하면 바로 지워짐 — review.ts MEDIA_DROP_TEXT) */
   let drops: ReturnType<typeof dropNotes> | null = null;
@@ -615,6 +618,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     resumed = d;
     if (!row) resumeDraft(keyNow(), d);
     state = fromDraft(d);
+    kindSet = d.kindSet ?? (row !== null || state.event.kind !== EMPTY_EVENT_FORM.kind);
     if (row) state.template = isTemplateCode(row.template) ? row.template : state.template;
     // 공개 글의 센터는 바꾸지 않는다(센터 칸이 잠겨 있다 — 보관본에 다른 센터가 적혀 있어도 서버 글의 센터, N3)
     if (centerLocked()) state.center_id = (row?.center_id as string | null) ?? null;
@@ -875,7 +879,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   const fill: {
     memo: string;
     marks: Map<MarkKey, FillMark>;
-    undo: { templateData: unknown; event: EventForm; title: string } | null;
+    undo: { templateData: unknown; event: EventForm; title: string; kindSet: boolean } | null;
     /** [노란 칸 모두 맞음]으로 확인한 칸(되돌리기용). 채우기 · 되돌리기를 다시 하면 비운다 */
     okAll: MarkKey[] | null;
     /** counts 가 있으면 결과 줄은 남은 노란 칸 수로 그릴 때마다 다시 만든다(paintFill — [맞음] · 고치기 뒤 줄어든다) */
@@ -998,6 +1002,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       // 총괄 관리자의 새 공지: 센터를 골랐나(통합 = center_id null 과 고르지 않음을 가름 — PR #291 채점 막힘 2)
       ...(centerMustPick() ? { centerPicked: centerChosen() } : {}),
       // 설명회·간담회: 틀 자료(다루는 내용) 옆에 일정 입력 값을 함께 보관한다(서버에는 일정 표로 따로 간다)
+      ...(isEv() ? { kindSet } : {}),
       templateData: isEv() ? { ...(tdata() ?? {}), event: { ...state.event } } : withPlain(withChecks(state.templateData)),
       cover: state.cover,
       images: state.images,
@@ -2160,6 +2165,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       state.title = m.value;
     } else {
       state.event[key.slice(3) as EventFillKey] = m.value;
+      if (key === EVENT_KIND_KEY) kindSet = true;
     }
     m.state = m.guess.length ? 'guess' : 'filled';
     changed();
@@ -2185,6 +2191,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       templateData: state.templateData === null || state.templateData === undefined ? null : structuredClone(state.templateData),
       event: { ...state.event, target_grades: [...state.event.target_grades] },
       title: state.title,
+      kindSet,
     };
     let plan: { filled: number; guesses: number; differs: number; notes: string[]; marks: Map<MarkKey, FillMark> };
     let cut = 0;
@@ -2198,7 +2205,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       cut = ev.read.cut;
       // 잠긴 동안은 대상 학년 · 재원생 대상을 건드리지 않는다(막음 #2) — 대상 글은 학년째 덧붙이는 말 칸에
       const dl = readDeadline(fill.memo, base, ev.date?.value || state.event.at.slice(0, 10));
-      const p = planEventFill(state.event, ev, base, { targetLocked: targetLocked(), title: state.title, deadline: dl });
+      const p = planEventFill(state.event, ev, base, { targetLocked: targetLocked(), title: state.title, deadline: dl, kindSet });
+      if (p.marks.get(EVENT_KIND_KEY)?.state === 'filled') kindSet = true;
       if (p.filled) deadlineBefore = deadline;
       if (dl) deadline = dl.problem ? dl : null;
       state.event = p.next;
@@ -2232,6 +2240,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     state.templateData = fill.undo.templateData;
     state.event = { ...fill.undo.event };
     state.title = fill.undo.title;
+    kindSet = fill.undo.kindSet;
     deadline = deadlineBefore;
     fill.undo = null;
     fill.okAll = null;
@@ -2875,9 +2884,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     sel.value = state.event.kind;
     sel.addEventListener('change', () => {
       state.event.kind = sel.value;
+      kindSet = true;
+      paintMark(EVENT_KIND_KEY);
+      paintFill();
       changed();
     });
-    return field('종류', id, sel, null, true);
+    const wrap = field('종류', id, sel, null, true);
+    slotMark(EVENT_KIND_KEY, wrap, () => state.event.kind);
+    return wrap;
   }
 
   /** 일정 칸: main 은 늘 보이는 칸(일시 · 장소 · 대상 학년 · 정원 · 대상 덧붙이는 말 · 재원생 대상), more 는 [더 넣기] 안(끝 시각 · 신청 마감 — W-C A5) */
@@ -3180,9 +3194,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     again: string;
     busy: boolean;
     result: NlResult | null;
-    /** 처음 부른 뒤 받은 물음(한 번만 묻는다) · 고른 답(null = 건너뛰기) */
+    /** 처음 부른 뒤 받은 물음(한 번만 묻는다) · 고른 답 */
     questions: LookQuestion[] | null;
-    picks: Record<string, string | null>;
+    picks: Record<string, LookPick>;
     answers: LookAnswer[] | null;
     asks: AskItem[];
     note: string;
@@ -3275,61 +3289,25 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     root.querySelector<HTMLElement>('[data-nl-ai-note]')?.focus({ preventScroll: false });
   }
 
+  /** 소식지 되묻기: 수업 살펴보기 · 학습노트 · 센터 이모저모와 같은 상자(../ai-question.ts) — 안내 글만 소식지에 맞춘다 */
   function nlQuestionBox(qs: readonly LookQuestion[]): HTMLElement {
-    const box = h(
-      'section',
-      { class: 'adm-return-box adm-nl-ai__ask', role: 'group', 'aria-labelledby': 'nl-ai-ask-h', 'data-nl-ai-ask': String(qs.length) },
-      h('h3', { class: 'adm-return-box__t', id: 'nl-ai-ask-h', tabindex: -1 }, NL_AI_TEXT.askTitle(qs.length)),
-      h('p', { class: 'adm-help' }, NL_AI_TEXT.askHelp),
-    );
-    qs.forEach((q) => {
-      const id = uid('nlq');
-      const own = h('input', { id, class: 'adm-input', type: 'text', maxlength: NL_AI_LIMITS.answer, 'data-nl-ai-own': q.id });
-      const v = nlAi.picks[q.id];
-      if (typeof v === 'string' && !q.choices.includes(v)) own.value = v;
-      const choices = q.choices.map((c) => {
-        const b = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'aria-pressed': String(v === c), 'data-nl-ai-choice': c }, c);
-        b.addEventListener('click', () => {
-          nlAi.picks[q.id] = c;
-          own.value = '';
-          paintNlAi();
-        });
-        return b;
-      });
-      own.addEventListener('input', () => {
-        nlAi.picks[q.id] = own.value;
-      });
-      const skip = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'aria-pressed': String(v === null), 'data-nl-ai-skip': q.id }, NL_AI_TEXT.askSkip);
-      skip.addEventListener('click', () => {
-        nlAi.picks[q.id] = null;
-        own.value = '';
-        paintNlAi();
-      });
-      box.append(
-        h(
-          'div',
-          { class: 'adm-nl-ai__q', 'data-nl-ai-q': q.id },
-          h('p', { class: 'adm-nl-ai__qt' }, q.text),
-          choices.length ? h('div', { class: 'adm-nl-ai__choices' }, ...choices) : null,
-          field(NL_AI_TEXT.askOwn, id, own, null),
-          h('p', { class: 'adm-nl-ai__skip' }, skip),
-        ),
-      );
-    });
-    const send = h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-nl-ai-answer': '' }, NL_AI_TEXT.askSend);
-    send.addEventListener('click', () => {
-      nlAi.answers = nlAnswers(qs, nlAi.picks);
+    const send = (skipAll: boolean) => {
+      nlAi.answers = answersOf(qs, nlAi.picks, skipAll);
       nlAi.questions = null;
       void runNlAi('answers');
+    };
+    return questionBox({
+      questions: qs,
+      picks: () => nlAi.picks,
+      filled: 0,
+      onPick: (id, pick) => {
+        if (pick) nlAi.picks[id] = pick;
+        else delete nlAi.picks[id];
+      },
+      onUse: () => send(false),
+      onSkipAll: () => send(true),
+      text: { askHelp: NL_AI_TEXT.askHelp, skipNote: NL_AI_TEXT.skipNote },
     });
-    const skipAll = h('button', { type: 'button', class: 'adm-btn', 'data-nl-ai-skip-all': '' }, NL_AI_TEXT.askSkipAll);
-    skipAll.addEventListener('click', () => {
-      nlAi.answers = nlAnswers(qs, {});
-      nlAi.questions = null;
-      void runNlAi('answers');
-    });
-    box.append(h('div', { class: 'adm-form__actions' }, skipAll, send));
-    return box;
   }
 
   function nlDraftBox(r: Extract<NlResult, { kind: 'draft' }>): HTMLElement {
@@ -3383,7 +3361,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       parts.push(h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-fail': r.reason, 'data-nl-ai-fail': r.code ?? r.reason }, r.reason === 'off' ? t.off : failText(r)));
     nlAiSlot.replaceChildren(...parts.filter((x): x is HTMLElement => x !== null));
     root.querySelectorAll<HTMLButtonElement>('[data-nl-ai-make], [data-nl-ai-again]').forEach((b) => (b.disabled = nlAi.busy));
-    if (focus) nlAiSlot.querySelector<HTMLElement>('#nl-ai-ask-h, #nl-ai-r, [data-nl-ai-note], [data-nl-ai-fail]')?.focus({ preventScroll: false });
+    if (focus) nlAiSlot.querySelector<HTMLElement>('[data-look-ask-title], #nl-ai-r, [data-nl-ai-note], [data-nl-ai-fail]')?.focus({ preventScroll: false });
   }
 
   function nlAiSection(): HTMLElement {

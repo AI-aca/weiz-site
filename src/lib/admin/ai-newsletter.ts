@@ -280,14 +280,6 @@ export function applyNews(input: NlInput, news: readonly NlNews[]): { input: NlI
   return { input: { ...input, cards }, changed, added, dropped };
 }
 
-/** 물음 답 → 서버 answers(null = 건너뛰기) */
-export function nlAnswers(qs: readonly LookQuestion[], picks: Readonly<Record<string, string | null>>): LookAnswer[] {
-  return qs.map((q) => {
-    const v = picks[q.id];
-    return { id: q.id, question: q.text, answer: v === null || v === undefined || !v.trim() ? null : v.trim().slice(0, NL_AI_LIMITS.answer) };
-  });
-}
-
 // ── 화면 문구(말투 기준 docs/19 — 합니다체) ─────────────────────
 export const NL_AI_TEXT = {
   title: 'AI 소식 문장',
@@ -302,12 +294,9 @@ export const NL_AI_TEXT = {
   noMaterial: '보낼 자료가 없습니다. 주요 일정 · 소식 카드를 넣거나 [AI 에게 전할 말]을 적어 주세요.',
   noMonth: '달을 먼저 고르세요.',
   noCenter: '센터를 먼저 고르세요.',
-  askTitle: (n: number) => `AI 가 묻는 것 ${n}가지 — 한 번만 묻습니다`,
-  askHelp: '아는 것만 답하세요. 모르면 [건너뛰기] — 자료에 있는 것만으로 짧게 씁니다.',
-  askOwn: '직접 적기',
-  askSkip: '건너뛰기',
-  askSend: '답하고 문장 만들기',
-  askSkipAll: '모두 건너뛰고 만들기',
+  /** 되묻기 상자(ai-question.ts)의 소식지용 안내 — 제목 · 단추 이름은 LOOK_TEXT 그대로 */
+  askHelp: '넣은 자료만으로는 알 수 없는 곳입니다. 고르거나 한 줄로 답하고, 모르면 건너뛰세요. 화면을 새로 고침하면 고른 답이 사라집니다.',
+  skipNote: '건너뛴 곳은 빼고, 있는 자료만으로 짧게 만듭니다.',
   resultTitle: 'AI 가 쓴 소식 문장',
   intro: '머리말',
   newsNew: '새 소식 카드',

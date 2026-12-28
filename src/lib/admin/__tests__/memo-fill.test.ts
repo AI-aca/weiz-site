@@ -443,3 +443,33 @@ test('반 복사: 복사본은 가져간 값의 표시를 같은 상태로 따�
   const cleared = (Object.keys(src) as (keyof typeof src)[]).filter((k) => k !== 'desc' && JSON.stringify(cp[k]) !== JSON.stringify(src[k]));
   assert.deepEqual(cleared, [...COPY_CLEARED_KEYS]);
 });
+
+test('설명회 메모: 종류도 채운다 — 자료로 만들기와 같은 규칙, 사람이 고른 값은 덮지 않고 알리기만(관리자 최종 점검 2026-12-28)', () => {
+  const plan = (memo: string, opts: Record<string, unknown> = {}, kind = 'briefing') =>
+    planEventFill({ ...EMPTY_EVENT_FORM, kind, target_grades: [] }, readEvent(memo, BASE), BASE.base, opts);
+  for (const [memo, kind] of [
+    ['겨울 학부모 간담회\n1월 16일 오후 2시', 'meeting'],
+    ['겨울 과학 캠프\n1월 16일 오후 2시', 'other'],
+    ['겨울 과학 체험 행사\n1월 16일 오후 2시', 'other'],
+    ['1월 16일 오후 2시\n학부모 간담회를 엽니다', 'meeting'],
+  ]) {
+    const p = plan(memo);
+    assert.equal(p.next.kind, kind, memo);
+    assert.equal(p.marks.get('ev.kind')?.state, 'filled', memo);
+    assert.ok(p.marks.get('ev.kind')?.quote, '메모 조각을 함께 보인다');
+  }
+  // 채운 칸 수에 센다: 종류가 같은 메모(설명회)보다 하나 많다
+  assert.equal(plan('겨울 학부모 간담회\n1월 16일 오후 2시').filled, plan('겨울 학부모 설명회\n1월 16일 오후 2시').filled + 1);
+  assert.equal(plan('겨울 학부모 설명회\n1월 16일 오후 2시').next.kind, 'briefing');
+  assert.equal(plan('겨울 학부모 설명회\n설명회 뒤 간담회').next.kind, 'briefing', '제목이 먼저');
+  // 행사 이름이 없으면 종류를 건드리지 않는다
+  const none = plan('1월 16일 토 10시반 3층 강의실 정원 30명');
+  assert.equal(none.next.kind, 'briefing');
+  assert.equal(none.marks.has('ev.kind'), false);
+  // 직접 고른 값(처음 값과 같은 설명회여도)은 그대로 두고 다름만 알린다
+  for (const kind of ['briefing', 'other']) {
+    const p = plan('겨울 학부모 간담회\n1월 16일 오후 2시', { kindSet: true }, kind);
+    assert.equal(p.next.kind, kind);
+    assert.deepEqual([p.marks.get('ev.kind')?.state, p.marks.get('ev.kind')?.value, p.differs], ['differs', 'meeting', 1]);
+  }
+});

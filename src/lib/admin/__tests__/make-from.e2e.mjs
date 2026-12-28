@@ -3382,7 +3382,7 @@ for (const width of [360, 1280]) {
     await sec.locator('[data-nl-ai-memo]').fill('[가짜] 새 학기 준비를 강조해 주세요');
     await sec.locator('[data-nl-ai-make]').click();
     // 처음 부르기: 틀 · 달 · 일정(제목 · 종류만 — 날짜 칸 없음) · 자료 글(가린 글) · 메모
-    const ask = page.locator('[data-nl-ai-ask]');
+    const ask = page.locator('[data-nl-ai] [data-look-ask]');
     await ask.waitFor();
     const first = nlFn.calls[0];
     assert.deepEqual([first.template, first.step, first.center_id, first.post_id, first.data.month], ['newsletter', 'first', 'songdo', null, '2027-03']);
@@ -3390,12 +3390,17 @@ for (const width of [360, 1280]) {
     assert.ok(first.data.source.includes('새 학기 개강 준비') && !first.data.source.includes(PHONE), first.data.source);
     assert.equal(first.memo, '[가짜] 새 학기 준비를 강조해 주세요');
     assert.equal(first.data.answers, undefined);
-    assert.equal(await ask.getAttribute('data-nl-ai-ask'), '2');
+    assert.equal(await ask.getAttribute('data-look-ask'), '2');
+    // 수업 살펴보기 · 학습노트 · 이모저모와 같은 상자 · 제목 · 단추 이름
+    assert.equal(await ask.locator('[data-look-ask-title]').textContent(), '글을 쓰기 전에 2가지만 확인합니다');
+    assert.deepEqual([await ask.locator('[data-look-skip]').first().textContent(), await ask.locator('[data-look-use]').textContent(), await ask.locator('[data-look-skipall]').textContent()], ['모름 · 건너뛰기', '이 답으로 글 만들기', '모두 건너뛰고 짧게 만들기']);
+    assert.doesNotMatch(await ask.textContent(), /사진/, '소식지 안내에 사진 글 문구');
+    assert.ok(await ask.evaluate((e) => e.classList.contains('adm-look-ask')));
     await checkScreen(page, `소식지 AI 물음 ${width}`, width);
     await shot(page, `60-nl-ask-${width}.png`);
-    await ask.locator('[data-nl-ai-q="q1"] [data-nl-ai-choice="[가짜] 교재만"]').click();
-    await ask.locator('[data-nl-ai-skip="q2"]').click();
-    await page.locator('[data-nl-ai-answer]').click();
+    await ask.locator('[data-look-q="q1"]').getByRole('button', { name: '[가짜] 교재만', exact: true }).click();
+    await ask.locator('[data-look-q="q2"] [data-look-skip]').click();
+    await ask.locator('[data-look-use]').click();
     const result = page.locator('[data-nl-ai-result="passed"]');
     await result.waitFor();
     // 물음은 한 번만: 두 번째 부르기는 answers(고른 답 · 건너뛴 답 null)
@@ -3403,7 +3408,7 @@ for (const width of [360, 1280]) {
     assert.equal(second.step, 'answers');
     assert.deepEqual(second.data.answers.map((a) => [a.id, a.answer]), [['q1', '[가짜] 교재만'], ['q2', null]]);
     assert.equal(nlFn.calls.length, 2);
-    assert.equal(await page.locator('[data-nl-ai-ask]').count(), 0, '다시 묻지 않음');
+    assert.equal(await page.locator('[data-look-ask]').count(), 0, '다시 묻지 않음');
     assert.equal(await result.locator('[data-nl-ai-intro]').textContent(), NL_INTRO);
     assert.equal(await result.locator('[data-nl-ai-card="new"]').count(), 1);
     await shot(page, `61-nl-draft-${width}.png`);
