@@ -58,7 +58,7 @@ export const SPOTS = [
     ['[data-concept-check] > .adm-card__actions', '[data-concept-card-note]', TEXT],
   ]],
   ['소식지: [AI 로 소식 문장 만들기]와 실패 안내 상자', 'nl-fail', newsletter({ ok: false, reason: 'busy', code: 'busy', message: '[가짜] 지금은 만들지 못했습니다.' }), [['.adm-form__actions:has([data-nl-ai-make])', '[data-nl-ai-fail]', BOX]]],
-  ['소식지: [AI 로 소식 문장 만들기]와 되묻기 상자', 'nl-ask', newsletter(nlAsk), [['.adm-form__actions:has([data-nl-ai-make])', '[data-nl-ai-out] > *', BOX]]],
+  ['소식지: [AI 로 소식 문장 만들기]와 되묻기 상자', 'nl-ask', newsletter(nlAsk), [['.adm-form__actions:has([data-nl-ai-make])', '[data-nl-ai-out] > :not([data-nl-ai-wait])', BOX]]],
   ['입시정보 만들기: [주요 정보 고치기]와 남은 횟수', 'admission', async (page, { base, ref }) => {
     await mock(page, ref, { admin: OWNER, tables: { posts: [], post_sources: [] } });
     await page.goto(`${base}/admin/write/?from=admission`);
@@ -103,7 +103,7 @@ export async function tightScenarios({ scenario, newPage, ref, base }) {
       await month(page).selectOption('2027-05');
       await page.locator('[data-nl-ai-memo]').fill('[가짜] 새 학기 준비를 알립니다');
       await page.locator('[data-nl-ai-make]').click();
-      await page.locator('[data-nl-ai-out] > *').first().waitFor();
+      await page.locator('[data-nl-ai-out] > :not([data-nl-ai-wait])').first().waitFor();
       assert.equal(await page.locator('[data-nl-ai] [data-look-ask]').count(), 1, '사진 글과 같은 되묻기 상자가 아닙니다');
       await page.locator('[data-look-skipall]').click();
       await page.locator('[data-nl-ai-fail]').waitFor();
