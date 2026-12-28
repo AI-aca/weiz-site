@@ -16,7 +16,8 @@ const ROW = [['[가짜]수학A', '160,000']];
 
 let db;
 before(async () => {
-  db = await openDb(APPLIED.filter((f) => f !== 'center-tuition'));
+  // 묶음 TS 는 TU 표 위에 얹는 것이라 함께 빼고, 아래 묶음 TS 시험에서 넣어 앞뒤를 견준다
+  db = await openDb(APPLIED.filter((f) => !['center-tuition', 'center-tuition-seen'].includes(f)));
   await assert.rejects(db.query('select 1 from public.center_tuition'), /does not exist/, '적용 전에는 표가 없어야 한다(헛시험 아님)');
   await db.exec(SQL);
   await db.exec(SQL); // 다시 실행해도 안전
@@ -143,7 +144,7 @@ test('고치면 앞 값이 바로 앞 판에 남고, 그 값으로 되돌리면 
   assert.deepEqual((await db.query(LOG)).rows, [], '처음 값 · SQL Editor 는 활동 기록에 남지 않는다');
 });
 
-test('묶음 TS(운영 미적용): 총괄이 읽은 시각 없이 고치면 거절한다. 시각을 보내면 지금처럼 되고, 다르면 PT409, SQL Editor 는 그대로, 되돌리면 전과 같다', async () => {
+test('묶음 TS(운영 2026-12-28 적용): 총괄이 읽은 시각 없이 고치면 거절한다. 시각을 보내면 지금처럼 되고, 다르면 PT409, SQL Editor 는 그대로, 되돌리면 전과 같다', async () => {
   const TS = read('supabase/center-tuition-seen.sql');
   const back = read('supabase/center-tuition-seen-revert.sql');
   const at = async (id) => (await db.query(`select updated_at::text as at from public.center_tuition where center_id = '${id}'`)).rows[0].at;

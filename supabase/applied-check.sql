@@ -58,8 +58,8 @@ with bundle(no, name, file, record) as (values
   (26, 'W-HUB 받기', 'whub-ingest.sql', 'on'),
   (27, '접근 규칙 AG', 'access-guard.sql', 'on'),
   (28, '교습비 TU', 'center-tuition.sql', 'on'),
-  (29, '교습비 저장 시각 TS', 'center-tuition-seen.sql', 'off'),
-  (30, '자동 마감 기록 AC', 'event-autoclose-log.sql', 'off'),
+  (29, '교습비 저장 시각 TS', 'center-tuition-seen.sql', 'on'),
+  (30, '자동 마감 기록 AC', 'event-autoclose-log.sql', 'on'),
   (31, '예약 자동 삭제', 'inquiries-retention.sql', 'never')
 ),
 -- 표식: 묶음 번호 · 갈래 · 이름 · 모양(글의 md5 앞 12자, null = 이 묶음이 지운 것) · 뒤 묶음도 똑같이 만드는 것인가(1 이면 있어도 이 묶음이 들어갔다는 증거로 세지 않는다)
