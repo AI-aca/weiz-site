@@ -473,3 +473,41 @@ test('설명회 메모: 종류도 채운다 — 자료로 만들기와 같은 �
     assert.deepEqual([p.marks.get('ev.kind')?.state, p.marks.get('ev.kind')?.value, p.differs], ['differs', 'meeting', 1]);
   }
 });
+
+test('설명회 메모 종류: "A 대신 B · A 말고 B · A 가 아니라 B"는 B 로, 두 종류가 다 남으면 하나를 채우고 노란 칸(PR #441 채점 3)', () => {
+  const plan = (memo: string, opts: Record<string, unknown> = {}, kind = 'briefing') =>
+    planEventFill({ ...EMPTY_EVENT_FORM, kind, target_grades: [] }, readEvent(memo, BASE), BASE.base, opts);
+  const when = '\n1월 16일 오후 2시';
+  for (const [line, kind] of [
+    ['이번에는 설명회 대신 간담회를 엽니다', 'meeting'],
+    ['이번에는 간담회 대신 설명회를 엽니다', 'briefing'],
+    ['간담회 대신 과학 체험 행사', 'other'],
+    ['설명회 대신에 간담회를 엽니다', 'meeting'],
+    ['설명회를 대신해 간담회를 엽니다', 'meeting'],
+    ['설명회 말고 간담회를 엽니다', 'meeting'],
+    ['설명회가 아니라 간담회입니다', 'meeting'],
+    ['학부모 간담회(설명회 대신)', 'meeting'],
+  ]) {
+    const p = plan(line + when);
+    assert.equal(p.next.kind, kind, line);
+    assert.equal(p.marks.get('ev.kind')?.state, 'filled', line);
+  }
+  for (const [memo, kind] of [
+    ['겨울 설명회 및 간담회' + when, 'briefing'],
+    ['겨울 설명회 · 간담회' + when, 'briefing'],
+    ['설명회뿐 아니라 간담회도 엽니다' + when, 'briefing'],
+    ['설명회 말고도 간담회를 엽니다' + when, 'briefing'],
+    ['겨울 학부모 간담회' + when + '\n간담회 뒤 설명회', 'meeting'],
+  ]) {
+    const p = plan(memo);
+    assert.equal(p.next.kind, kind, memo);
+    assert.deepEqual([p.marks.get('ev.kind')?.state, p.marks.get('ev.kind')?.guess], ['guess', ['kind']], memo);
+    assert.ok(p.guesses >= 1, memo);
+  }
+  // 직접 고른 종류는 두 종류가 남는 메모에도 그대로(같으면 묻지 않고, 다르면 알리기만)
+  const both = '겨울 설명회 및 간담회' + when;
+  const same = plan(both, { kindSet: true }, 'briefing');
+  assert.deepEqual([same.next.kind, same.marks.get('ev.kind')?.state], ['briefing', 'filled']);
+  const other = plan(both, { kindSet: true }, 'meeting');
+  assert.deepEqual([other.next.kind, other.marks.get('ev.kind')?.state], ['meeting', 'differs']);
+});

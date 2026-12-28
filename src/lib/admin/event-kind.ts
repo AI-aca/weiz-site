@@ -18,6 +18,11 @@ export function kindOfText(title: string, all: string): EventKind {
   return s ? 'briefing' : 'other';
 }
 
+/** 설명회와 간담회가 둘 다 "한다"는 뜻으로 남는가 — 하나를 골라도 짐작이라 메모 채우기는 노란 칸(종류 짐작)으로 묻는다 */
+export function kindUnsure(all: string): boolean {
+  return kindMention(all, '설명회') && kindMention(all, '간담회');
+}
+
 /**
  * 종류 낱말 바로 뒤가 "는 없습니다 · 를 열지 않습니다 · 는 취소 · 가 아닌"처럼 그 낱말을 두고 하지 않는다고 맺는 꼴일 때만 하지 않는다는 말이다.
  * 낱말에서 떨어진 "빠짐없이 · 늦지 않게 · 남지 않았습니다 · 신청 없이"는 한다는 문장이라 세게 둔다(전체 돌아보기 1221 고치면 좋은 것 2).
@@ -27,10 +32,17 @@ export function kindOfText(title: string, all: string): EventKind {
  */
 const KIND_NOT = /^(?:(?:은|는|이|가|을|를|도)?\s*(?:\S{1,4}\s+)?(?:없습|없음|없어|없다|(?:열|열리|하|갖|진행하|개최하)지\s*않|아닙|아닌|아니고|취소)|\s*없이)/;
 
-/** 그 낱말이 "한다"는 뜻으로 한 번이라도 쓰였는가(하지 않는다는 말 · "지난 …"은 빼고) */
+/**
+ * "설명회 대신 간담회 · 설명회 말고 간담회 · 설명회가 아니라 간담회"의 앞 낱말도 세지 않는다(PR #441 채점 3). 이 세 꼴만 본다.
+ * 낱말에 바로 붙은 것만: "설명회뿐 아니라 간담회도 · 설명회 말고도"는 둘 다 한다는 말이라 센다.
+ */
+const KIND_INSTEAD = /^(?:(?:을|를)? *대신(?:에|해|해서|하여)?|(?:은|는|을|를)? *말고|(?:이|가|은|는)? *아니라)(?=[\s,.·)]|$)/;
+
+/** 그 낱말이 "한다"는 뜻으로 한 번이라도 쓰였는가(하지 않는다는 말 · "… 대신" · "지난 …"은 빼고) */
 export function kindMention(s: string, word: string): boolean {
   for (let i = s.indexOf(word); i >= 0; i = s.indexOf(word, i + word.length)) {
-    if (KIND_NOT.test(s.slice(i + word.length)) || /지난\s*$/.test(s.slice(Math.max(0, i - 4), i))) continue;
+    const after = s.slice(i + word.length);
+    if (KIND_NOT.test(after) || KIND_INSTEAD.test(after) || /지난\s*$/.test(s.slice(Math.max(0, i - 4), i))) continue;
     return true;
   }
   return false;

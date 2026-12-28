@@ -16,7 +16,7 @@ import { GUESS_TEXT, UNREAD_TEXT, dateText, type ClassesRead, type EventRead, ty
 import type { EventForm } from '../post-event-input.ts';
 import { emptyClass, type ClassMarkKey } from './classes.ts';
 import { extractTargetGrades, mentionsEnrolled } from './grade-pick.ts';
-import { kindMention, kindOfText } from '../event-kind.ts';
+import { kindMention, kindOfText, kindUnsure } from '../event-kind.ts';
 import { EVENT_KIND_LABEL, isEventKind } from '../../post-event.ts';
 import { DEADLINE_TEXT, problemText, type Deadline } from '../event-deadline.ts';
 import { h } from '../dom.ts';
@@ -321,12 +321,14 @@ export function planEventFill(
   // 재원생 대상은 켜지 않는다(부정문 · 섞인 글을 글자로 가를 수 없다) — 메모에 그 말이 있으면 알림만
   const enrolledHint = !locked && mentionsEnrolled(`${ev.read.text} ${ev.target?.value ?? ''}`);
   put('capacity', ev.capacity);
-  // 종류: 행사 이름(제목) · 설명회 · 간담회라는 말이 메모에 있을 때만. 처음 값 "설명회"는 빈칸으로 본다(kindSet 이 아닐 때)
+  // 종류: 행사 이름(제목) · 설명회 · 간담회라는 말이 메모에 있을 때만. 처음 값 "설명회"는 빈칸으로 본다(kindSet 이 아닐 때).
+  // 설명회와 간담회가 둘 다 남는 메모는 하나를 채우되 노란 칸으로 묻는다(고른 값이 처음 값 "설명회"와 같아도)
   const kindQuote = ev.title?.quote ?? ev.read.text.split('\n').find((l) => kindMention(l, '설명회') || kindMention(l, '간담회'));
   if (kindQuote) {
     const kind = kindOfText(ev.title?.value ?? '', ev.read.text);
-    if (opts.kindSet || next.kind === kind) settle(marks, EVENT_KIND_KEY, next.kind, kind, kindQuote.trim(), [], () => undefined, count);
-    else settle(marks, EVENT_KIND_KEY, '', kind, kindQuote.trim(), [], (v) => (next.kind = v), count);
+    const guess: GuessKind[] = kindUnsure(ev.read.text) ? ['kind'] : [];
+    const keep = opts.kindSet || (next.kind === kind && !guess.length);
+    settle(marks, EVENT_KIND_KEY, keep ? next.kind : '', kind, kindQuote.trim(), guess, (v) => (next.kind = v), count);
   }
   // 제목: 메모의 행사 이름(readEventTitle). 손으로 넣은 제목은 덮지 않는다. 못 찾고 비어 있으면 missing(무엇을 넣을지 MISSING_HINT)
   let title = opts.title ?? '';

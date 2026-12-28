@@ -2127,6 +2127,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const m = fill.marks.get(key);
     if (!m) return;
     m.state = 'filled';
+    if (key === EVENT_KIND_KEY) kindSet = true;
     paintMark(key);
     paintFill();
     changed();
@@ -2258,6 +2259,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const m = fill.marks.get(k);
       if (m) m.state = 'filled';
     }
+    if (keys.includes(EVENT_KIND_KEY)) kindSet = true;
     fill.okAll = keys;
     paintMarks();
     changed();
@@ -2268,7 +2270,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function undoConfirmAll(): void {
     for (const k of fill.okAll ?? []) {
       const m = fill.marks.get(k);
-      if (m && m.state === 'filled' && m.guess.length) m.state = 'guess';
+      if (m && m.state === 'filled' && m.guess.length) {
+        m.state = 'guess';
+        // 다시 확인 전으로: 메모를 다시 채우면 종류도 다시 읽는다
+        if (k === EVENT_KIND_KEY) kindSet = false;
+      }
     }
     fill.okAll = null;
     paintMarks();
