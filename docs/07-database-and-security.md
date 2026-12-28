@@ -507,7 +507,7 @@ npx --no-install supabase secrets list --remote=<ref>                           
 ```
 
 - `secrets unset` · `secrets list` 는 CLI 도움말로 꼴만 확인했다(운영에서 실행해 보지 않음). 값을 바꾼 뒤 이미 떠 있는 함수에 반영되기까지 걸리는 시간은 미확인 — 켠 뒤와 지운 뒤 한 번씩 아래 표시로 확인한다.
-- 켜진 동안의 표시: 응답(성공 · 불합격 · 실패)과 `ai_runs.checks` 에 `fallback { model, from_error: "trial_skip_primary" }`(이미지 검사는 `check_fallback`). 2순위가 키 · 결제 · 모델 없음으로 막히면 오류 코드도 `trial_skip_primary` 이고 진짜 오류는 `checks.fallback.error` 에 있다. 이미지는 그림에 시간을 다 써 30초가 남지 않으면 검사를 부르지 않고 `check_trial_skip_primary` 로 끝난다(그림은 돌려주지 않음).
+- 켜진 동안의 표시: 응답(성공 · 불합격 · 실패)과 `ai_runs.checks` 에 `fallback { model, from_error: "trial_skip_primary" }`(이미지 검사는 `check_fallback`). 2순위가 키 · 결제 · 모델 없음으로 막히면 오류 코드도 `trial_skip_primary` 이고 진짜 오류는 `checks.fallback.error` 에 있다. 스위치로 건너뛴 때는 1순위에 쓴 시간이 없으므로 "30초가 남아야 2순위" 조건을 보지 않고, 전체 110초 가운데 남은 시간 안에서 부른다(그림에 80초 넘게 써도 검사를 부른다). 남은 시간 안에 답이 없으면 평소처럼 시간 초과로 끝난다.
 - 지운 뒤 확인: 다음 응답에 `fallback` 칸이 없고, 새 `ai_runs` 줄의 `checks` 에 `trial_skip_primary` 가 없어야 한다.
 - 시험 도구(`scripts/ai-trial` · `class-look-trial` · `make-from-trial` · `screen-trial`)는 결과 파일에 부르기마다 답한 `model` 과 `fallback` 을 적는다. 이미지는 시험 도구가 없어 화면에서 만든 뒤 아래 조회문으로 본다(읽기 전용 — 파일로 저장해 `npx --no-install supabase db query --remote=<ref> --read-only -f <파일>`).
 

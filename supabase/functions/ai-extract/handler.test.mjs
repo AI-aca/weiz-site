@@ -806,6 +806,16 @@ test('시험 스위치: 값이 없거나 yes 가 아니면 응답 · 기록 · �
   assert.deepEqual(models(on), [SECOND]);
 });
 
+test('시험 스위치: 남은 시간이 30초보다 적어도 2순위를 부르고, 스위치가 없으면 30초 조건은 그대로다', async () => {
+  const on = withSwitch('yes');
+  on.deps.deadlineMs = 20_000;
+  const r = await call(on);
+  assert.deepEqual([models(on).join(), r.body.ok, r.body.model], [SECOND, true, SECOND], JSON.stringify(r.body));
+  const off = twoModels([down(503, 'UNAVAILABLE')], geminiOk(reply()));
+  off.deps.deadlineMs = 20_000;
+  assert.deepEqual([(await call(off)).body.code, models(off).join()], ['http_503_unavailable', FIRST]);
+});
+
 test('시험 스위치: index.ts 가 비밀 값(Deno.env)에서만 읽어 넘긴다', () => {
   const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.deepEqual(src.match(/.{0,2}AI_TRIAL_SKIP_PRIMARY.{0,2}/g)?.length, 2);
