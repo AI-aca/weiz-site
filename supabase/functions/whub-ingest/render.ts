@@ -108,17 +108,20 @@ export function shortUnit(unit: string): string {
   return t || oneLine(unit);
 }
 
-const byNo = (a: ExamQuestion, b: ExamQuestion) => a.no - b.no;
+/** 숫자 번호는 번호순으로 먼저, 글 번호("서답형 1")는 그 뒤에 받은 차례대로 */
+const byNo = (a: ExamQuestion, b: ExamQuestion) => (typeof a.no === 'number' ? a.no : Infinity) - (typeof b.no === 'number' ? b.no : Infinity) || 0;
+/** 문항 이름: 숫자면 "13번", 글이면 그 글 그대로. 비어 있는 조각은 뺀다 */
+const questionTitle = (q: ExamQuestion, parts: readonly string[]) => [typeof q.no === 'number' ? `${q.no}번` : q.no, ...parts.map(oneLine)].filter(Boolean).join(' · ');
 
 /** 눈여겨볼 문항: 메모가 있는 문항만. 하나도 없으면 난이도 "상" 문항 목록, 그것도 없으면 빈 목록(구역을 두지 않음) */
 export function notableQuestions(questions: readonly ExamQuestion[]): string[] {
   const rows = [...questions].sort(byNo);
   const noted = rows.filter((q) => q.note);
   if (noted.length) {
-    return [`## ${NOTABLE_HEADING}`, ...noted.flatMap((q) => [`### ${q.no}번 · 난이도 ${oneLine(q.difficulty)} · ${oneLine(q.type)} · ${shortUnit(q.unit)}`, paragraph(q.note ?? '')])];
+    return [`## ${NOTABLE_HEADING}`, ...noted.flatMap((q) => [`### ${questionTitle(q, [q.difficulty && `난이도 ${q.difficulty}`, q.type, shortUnit(q.unit)])}`, paragraph(q.note ?? '')])];
   }
   const hard = rows.filter((q) => q.difficulty === '상');
-  return hard.length ? ['## 난이도 상 문항', hard.map((q) => `- ${q.no}번 · ${oneLine(q.type)} · ${shortUnit(q.unit)}`).join('\n')] : [];
+  return hard.length ? ['## 난이도 상 문항', hard.map((q) => `- ${questionTitle(q, [q.type, shortUnit(q.unit)])}`).join('\n')] : [];
 }
 
 /** 접는 문항표(메모가 하나도 없으면 메모 열을 뺀다) */

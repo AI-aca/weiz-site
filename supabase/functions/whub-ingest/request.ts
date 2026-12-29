@@ -14,7 +14,7 @@
  *   title?           제목 1~200자(없으면 render.ts 가 만든다)
  *   summary?         요약 1~300자(없으면 render.ts 가 만든다)
  * 유형 A: analysis { overview, difficulty?, trend?, unit_weights?, study_tips?, total_questions?, form_dist?, difficulty_dist?, type_dist?, questions? }
- *         questions 한 줄 { no(1~200, 겹치지 않음), difficulty, form, type, unit, note? } — 실패하면 field 에 analysis.questions[i].칸 까지 적는다.
+ *         questions 한 줄 { no(1~200 또는 12자까지의 글, 겹치지 않음), difficulty(빈 글 가능), form, type(빈 글 가능), unit, note? } — 실패하면 field 에 analysis.questions[i].칸 까지 적는다.
  * 유형 B: consent_checked === true(필수), image { mime, data_base64 }(디코드 10MB · 머리 바이트 확인), caption?
  * 유형 C: consent_checked === true(필수), criteria(1~40자, 예: 90점 이상), caption?(300자), 그림 칸 없음,
  *         groups 1~4묶음 [{ label: 중1 · 중2 · 중3 · 고등(겹치지 않음), rows 1~200줄 }](전체 500줄까지),
@@ -57,9 +57,12 @@ export interface DistRow {
 
 /** 문항 하나(번호 순서는 글을 그릴 때 맞춘다 — 받은 순서 그대로 둔다) */
 export interface ExamQuestion {
-  no: number;
+  /** 1~200 정수 또는 짧은 글("서답형 1") */
+  no: number | string;
+  /** 적지 않았으면 빈 글 */
   difficulty: string;
   form: string;
+  /** 적지 않았으면 빈 글 */
   type: string;
   unit: string;
   /** 사람이 쓴 메모 */
@@ -162,6 +165,7 @@ export const LIMITS = {
   ratio: 20,
   caption: 300,
   totalQuestions: 200,
+  questionNo: 12,
   questionDifficulty: 10,
   questionNote: 300,
 } as const;
@@ -244,20 +248,33 @@ function distRows(v: unknown, labelKey: string, code: string): DistRow[] {
   });
 }
 
+/** 문항 번호 글("서답형 1" · "서술형 2-(1)"): 글자 · 숫자로 시작하고 빈칸 · 괄호 · - . , · 만 더 쓴다(줄바꿈 · 마크업 글자 없음) */
+const QUESTION_NO = /^[\p{L}\p{N}][\p{L}\p{N} ()\-.,·]*$/u;
+
+function questionNo(v: unknown): number | string | null {
+  let n = v;
+  if (typeof v === 'string') {
+    const t = clean(v);
+    if (!/^\d+$/.test(t)) return len(t) <= LIMITS.questionNo && QUESTION_NO.test(t) ? t.replace(/ +/g, ' ') : null;
+    n = Number(t);
+  }
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 1 && n <= LIMITS.totalQuestions ? n : null;
+}
+
 /** 문항별 자료: 걸린 줄 · 칸 자리까지 알린다(25줄 가운데 어느 문항인지 W-HUB 가 찾을 수 있게) */
 function parseQuestions(v: unknown): ExamQuestion[] {
-  const seen = new Set<number>();
+  const seen = new Set<number | string>();
   return at('analysis.questions', () => list(v, LIMITS.totalQuestions, 'bad_questions')).map((row, i) => {
     const f = `analysis.questions[${i}]`;
     if (!isRecord(row)) throw new Bad('bad_questions', 400, f);
-    const no = row.no;
-    if (typeof no !== 'number' || !Number.isSafeInteger(no) || no < 1 || no > LIMITS.totalQuestions || seen.has(no)) throw new Bad('bad_question_no', 400, `${f}.no`);
+    const no = questionNo(row.no);
+    if (no === null || seen.has(no)) throw new Bad('bad_question_no', 400, `${f}.no`);
     seen.add(no);
     return {
       no,
-      difficulty: at(`${f}.difficulty`, () => text(row.difficulty, LIMITS.questionDifficulty, 'bad_question_difficulty')),
+      difficulty: at(`${f}.difficulty`, () => optText(row.difficulty, LIMITS.questionDifficulty, 'bad_question_difficulty') ?? ''),
       form: at(`${f}.form`, () => text(row.form, LIMITS.distLabel, 'bad_question_form')),
-      type: at(`${f}.type`, () => text(row.type, LIMITS.distLabel, 'bad_question_type')),
+      type: at(`${f}.type`, () => optText(row.type, LIMITS.distLabel, 'bad_question_type') ?? ''),
       unit: at(`${f}.unit`, () => text(row.unit, LIMITS.unit, 'bad_question_unit')),
       note: at(`${f}.note`, () => optText(row.note, LIMITS.questionNote, 'bad_question_note')),
     };

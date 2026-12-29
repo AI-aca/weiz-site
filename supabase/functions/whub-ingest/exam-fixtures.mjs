@@ -61,6 +61,18 @@ export function examDetailBody(over = {}) {
   };
 }
 
+/** W-HUB 가 실제로 보내는 꼴(2026-12-29 알려 옴): 글 번호 · 빈 난이도 · 빈 유형 · 꼬리표를 뗀 단원 · 유형 합계가 전체보다 적음. 값은 지어낸 것 */
+export function examWhubBody() {
+  const b = examDetailBody();
+  const bare = (u) => u.replace(/^\[중2\] | \(22개정\)$/g, '');
+  const questions = examQuestions().map((q) => ({ ...q, unit: bare(q.unit), ...(q.no === 5 ? { difficulty: '' } : {}), ...(q.no === 6 ? { type: '' } : {}), ...(q.no === 13 ? { difficulty: '', type: '' } : {}) }));
+  questions.push(
+    { no: '서답형 1', difficulty: '상', form: '서답형', type: '융합', unit: '일차부등식', note: '식을 세우는 과정을 모두 적는 문제입니다.' },
+    { no: '서답형 2', difficulty: '', form: '서답형', type: '', unit: '식의 계산' },
+  );
+  return { ...b, analysis: { ...b.analysis, overview: EXAM_POLISHED.overview, total_questions: 27, unit_weights: b.analysis.unit_weights.map((u) => ({ ...u, unit: bare(u.unit) })), questions } };
+}
+
 /** 위 예를 합니다체로 다듬은 답(지어낸 가짜 응답 — 실제 AI 답이 아니다) */
 export const EXAM_POLISHED = {
   overview: '전반적으로 평이한 난이도의 시험지입니다. 25문항이 모두 객관식으로 출제되었고, 일차부등식 문항이 가장 많았습니다.',

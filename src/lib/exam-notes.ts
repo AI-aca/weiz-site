@@ -1,7 +1,7 @@
 /**
  * 글 화면 HTML 에서 문항 메모 자리만 교재 단계 이름을 빈칸으로 바꾼다(content-rules.ts blankCourseLevel, 총괄 결정 2026-12-29).
  * 공개 버튼(admin/publish-check.ts)과 빌드 결과 검사(scripts/check/rules.mjs)가 이 함수 하나를 함께 쓴다 — 둘의 판정이 갈리지 않게.
- * 자리: "눈여겨볼 문항" 소제목 아래 "N번 · 난이도 …" 소제목 바로 뒤에 이어지는 문단, 접는 문항표(post-qtable)의 다섯째 칸. 글자 자리는 그대로다.
+ * 자리: "눈여겨볼 문항" 소제목 아래 "번호 이름 · …" 소제목 바로 뒤에 이어지는 문단, 접는 문항표(post-qtable)의 다섯째 칸. 글자 자리는 그대로다.
  */
 import { blankCourseLevel, findBanned, NOTABLE_HEADING, NOTE_HEADING_RE, type BannedHit } from './content-rules.ts';
 import { bodyToHtml } from './post-body.ts';
@@ -15,7 +15,7 @@ export function blankExamNotesHtml(html: string): string {
         : part,
     )
     .join('')
-    .replace(/<table class="post-qtable"[\s\S]*?<\/table>/g, (table) =>
+    .replace(/<table class="post-qtable[" ][\s\S]*?<\/table>/g, (table) =>
       table.replace(/(<tr role="row"><th scope="row"[^>]*>[^<]*<\/th>(?:<td role="cell">[^<]*<\/td>){3}<td role="cell">)([^<]*)/g, (_all, before: string, note: string) => before + blankCourseLevel(note)),
     );
 }

@@ -13,7 +13,7 @@ import { checkIngestText } from './guard.ts';
 import { handle } from './handler.ts';
 import { parseRequest } from './request.ts';
 import * as render from './render.ts';
-import { EXAM_POLISHED, POLISH_ENV, POLISH_USER, examDetailBody, examQuestions, polishDeps } from './exam-fixtures.mjs';
+import { EXAM_POLISHED, POLISH_ENV, POLISH_USER, examDetailBody, examQuestions, examWhubBody, polishDeps } from './exam-fixtures.mjs';
 import { NOW_MS, NOW_SEC, SECRET, analysisBody } from './test-fixtures.mjs';
 
 // 새로 생긴 함수는 모듈 이름으로 부른다 — 이 변경 전 코드에서도 불러오기가 아니라 단언에서 떨어지게
@@ -60,9 +60,11 @@ test('받기: 잘못된 값은 칸마다 다른 코드와 자리(analysis.questi
     [{ questions: 'x' }, 'bad_questions', 'analysis.questions'],
     [{ questions: Array.from({ length: 201 }, (_, i) => one({ no: i + 1 })) }, 'bad_questions', 'analysis.questions'],
     [{ questions: [one(), null] }, 'bad_questions', 'analysis.questions[1]'],
-    ...[0, 201, 1.5, '1', undefined].map((no) => [{ questions: [one({ no })] }, 'bad_question_no', 'analysis.questions[0].no']),
+    ...[0, 201, 1.5, undefined, null, '', '  ', '0', '201', '가'.repeat(13), '서답형\n1', '**1**', '[1]', '<b>', '서답형|1', '#1', '`1`', '-1', 'a_b', '서답형\u200b1'].map((no) => [{ questions: [one({ no })] }, 'bad_question_no', 'analysis.questions[0].no']),
     [{ questions: [one(), one()] }, 'bad_question_no', 'analysis.questions[1].no'],
-    [{ questions: [without(one(), 'difficulty')] }, 'bad_question_difficulty', 'analysis.questions[0].difficulty'],
+    [{ questions: [one(), one({ no: '1' })] }, 'bad_question_no', 'analysis.questions[1].no'],
+    [{ questions: [one({ no: '서답형 1' }), one({ no: '서답형  1' })] }, 'bad_question_no', 'analysis.questions[1].no'],
+    [{ questions: [one({ difficulty: 3 })] }, 'bad_question_difficulty', 'analysis.questions[0].difficulty'],
     [{ questions: [one({ difficulty: '가'.repeat(11) })] }, 'bad_question_difficulty', 'analysis.questions[0].difficulty'],
     [{ questions: [without(one(), 'form')] }, 'bad_question_form', 'analysis.questions[0].form'],
     [{ questions: [one({ type: 3 })] }, 'bad_question_type', 'analysis.questions[0].type'],
@@ -71,6 +73,15 @@ test('받기: 잘못된 값은 칸마다 다른 코드와 자리(analysis.questi
     [{ questions: [one({ note: 7 })] }, 'bad_question_note', 'analysis.questions[0].note'],
   ];
   for (const [over, code, field] of cases) assert.deepEqual(parseRequest(detail(over)), { ok: false, code, status: 400, field }, `${code} ${field}`);
+});
+
+test('받기: 번호는 정수 또는 12자까지의 글, 난이도 · 유형은 비어도 받는다(W-HUB 실제 꼴)', () => {
+  const nos = value(detail({ questions: ['서답형 1', '서술형 2-(1)', '3', 4, '가'.repeat(12)].map((no) => one({ no })) })).analysis.questions.map((q) => q.no);
+  assert.deepEqual(nos, ['서답형 1', '서술형 2-(1)', 3, 4, '가'.repeat(12)]);
+  for (const v of ['', null, undefined]) {
+    const [q] = value(detail({ questions: [one({ difficulty: v, type: v })] })).analysis.questions;
+    assert.deepEqual([q.difficulty, q.type], ['', '']);
+  }
 });
 
 // ── 그리기 ──────────────────────────────────────────────
@@ -133,11 +144,30 @@ test('그리기: 받은 차례와 상관없이 번호순, 메모가 없으면 �
   assert.ok(easy.endsWith('| 1 | 하 | 융합 | 식의 계산 |\n:::'));
 });
 
+test('그리기: W-HUB 실제 꼴 — 글 번호는 그 글 그대로 숫자 뒤에, 빈 난이도 · 유형은 제목에서 빼고 표에서는 빈칸', () => {
+  const post = renderPost(value(examWhubBody()));
+  const { blocks } = parseBody(post.body);
+  const heads = blocks.filter((b) => b.t === 'h').map((b) => inlineText(b.c));
+  assert.deepEqual(heads.slice(heads.indexOf('눈여겨볼 문항') + 1), ['13번 · 식의 계산', '14번 · 난이도 상 · 신경향 · 식의 계산', '서답형 1 · 난이도 상 · 융합 · 일차부등식', '문항별 분석']);
+  const rows = blocks.at(-1).table.rows.map((r) => r.map(inlineText));
+  assert.deepEqual([rows[4], rows[5]], [['5', '', '일반/교과', '유리수와 순환소수', ''], ['6', '중', '', '유리수와 순환소수', '']]);
+  assert.deepEqual(rows.slice(25), [['서답형 1', '상', '융합', '일차부등식', '식을 세우는 과정을 모두 적는 문제입니다.'], ['서답형 2', '', '', '식의 계산', '']]);
+  assert.deepEqual(guardOf(examWhubBody()).blocks, []);
+  // 메모가 없을 때의 난이도 상 목록
+  const list = renderPost(value(detail({ questions: [one({ no: '서답형 1', type: '' }), one({ no: 2 })] }))).body;
+  assert.ok(list.includes('- 2번 · 융합 · 식의 계산\n- 서답형 1 · 식의 계산'));
+});
+
+test('안전장치: 번호 글에 사람 이름이 있으면 막는다', () => {
+  assert.ok(guardOf(detail({ questions: [one({ no: '김민수 학생' })] })).blocks.some((b) => b.field === 'analysis.questions[0].no' && b.rule === 'person_name'));
+});
+
 test('단원 꼬리표: 앞 학년 · 뒤 교육과정 표시만 빼고, 다른 괄호와 남는 글자가 없는 값은 그대로', () => {
   for (const [from, to] of [
     ['[중2] 식의 계산 (22개정)', '식의 계산'],
     ['[고1] 다항식(2022 개정)', '다항식'],
     ['[중2-1] 일차부등식', '일차부등식'],
+    ['식의 계산', '식의 계산'],
     ['도형의 성질 (심화)', '도형의 성질 (심화)'],
     ['[심화] 함수', '[심화] 함수'],
     ['[중2]', '[중2]'],
@@ -318,6 +348,14 @@ test('(b) 말끝만 바뀐 답은 싣는다 — 말끝 표(docs/20 3-1-2)의 꼴
     assert.deepEqual([r.note?.state, r.note?.code], ['polished', 'ok'], `${from} → ${to}`);
     assert.ok(body.includes(to), to);
   }
+});
+
+test('다듬기: 글 번호 문항의 메모도 제자리에 들어가고, 번호 글은 AI 에 보내지 않는다', async () => {
+  const deps = polishDeps({ 'note-2': '식을 세우는 문제입니다.' });
+  const b = detail({ overview: '평이한 시험입니다.', questions: [one({ no: '서답형 1' }), one({ no: '서답형 2', note: '식을 세우는 문제임.' })] });
+  const r = await send(b, { env: ON, polish: deps });
+  assert.ok(r.posts[0]?.body.includes('### 서답형 2 · 난이도 상 · 융합 · 식의 계산\n\n식을 세우는 문제입니다.'));
+  assert.equal(JSON.stringify(deps.runs).includes('서답형'), false);
 });
 
 test('(b) 칸 단위: 걸린 칸만 받은 글로 두고 나머지는 싣는다. 칸이 빠지거나 안전장치에 걸리면 글 전체를 버린다', async () => {

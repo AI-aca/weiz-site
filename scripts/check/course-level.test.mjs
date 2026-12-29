@@ -43,6 +43,16 @@ test('받는 꼴: 메모의 붙여 쓴 한 낱말 — 세 곳 모두 받는다',
   }
 });
 
+test('글 번호 · 빈 난이도 문항의 메모도 세 곳 모두 같게 본다', () => {
+  const as = (over) => (b) => {
+    b.analysis.questions = [{ ...b.analysis.questions[0], ...over }];
+  };
+  assert.deepEqual(verdicts(as({ no: '서답형 1', difficulty: '', type: '', note: S })), [false, false, false]);
+  assert.deepEqual(verdicts(as({ no: 5, difficulty: '', note: S })), [false, false, false]);
+  assert.deepEqual(verdicts(as({ no: '서답형 1', note: '최고의 문제입니다.' })), [true, true, true]);
+  assert.deepEqual(verdicts(as({ no: '최고수준', note: '메모입니다.' })), [true, true, true]);
+});
+
 test('막는 꼴: 메모 안의 다른 꼴 · 표 · 목록 · 소제목, 메모 밖의 모든 칸 — 세 곳 모두 막는다', () => {
   const cases = [
     ...['최고 수준 문제입니다.', '최고\n수준 문제입니다.', '최고\u00a0수준 문제입니다.', '최고수준의 문제입니다.', '최고의 문제입니다.', `- ${S}`, `1. ${S}`, `## ${S}`, `### 소제목\n${S}`, '| a | b |\n| --- | --- |\n| 최고수준 | 1 |'].map((s) => [s, note(s)]),

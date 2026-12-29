@@ -71,6 +71,9 @@ export interface PolishDeps {
 
 const jsonBytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
 
+/** 문항 메모의 칸 이름: 숫자 번호는 note13, 글 번호는 받은 차례로 note-26(번호 글을 AI 에 보내지 않는다) */
+const noteId = (no: number | string, i: number) => (typeof no === 'number' ? `note${no}` : `note-${i + 1}`);
+
 /** 다듬을 칸: 합니다체가 아닌 문장이 있는 칸만 */
 export function polishItems(req: AnalysisRequest): PolishItem[] {
   const a = req.analysis;
@@ -79,7 +82,7 @@ export function polishItems(req: AnalysisRequest): PolishItem[] {
     { id: 'difficulty', text: a.difficulty && isSentenceLike(a.difficulty) ? a.difficulty : '' },
     { id: 'trend', text: a.trend ?? '' },
     ...a.study_tips.map((t, i) => ({ id: `tip${i + 1}`, text: t })),
-    ...a.questions.map((q) => ({ id: `note${q.no}`, text: q.note ?? '' })),
+    ...a.questions.map((q, i) => ({ id: noteId(q.no, i), text: q.note ?? '' })),
   ];
   return all.filter((x) => informalSentences(x.text).length > 0);
 }
@@ -96,7 +99,7 @@ export function applyPolish(req: AnalysisRequest, items: readonly PolishItem[]):
       difficulty: m.get('difficulty') ?? a.difficulty,
       trend: m.get('trend') ?? a.trend,
       study_tips: a.study_tips.map((t, i) => m.get(`tip${i + 1}`) ?? t),
-      questions: a.questions.map((q) => ({ ...q, note: m.get(`note${q.no}`) ?? q.note })),
+      questions: a.questions.map((q, i) => ({ ...q, note: m.get(noteId(q.no, i)) ?? q.note })),
     },
   };
 }

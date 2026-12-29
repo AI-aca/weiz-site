@@ -111,7 +111,7 @@ function wordsBody(req: IngestRequest, post: RenderedPost): string {
 }
 
 /** 문항 하나의 글자 칸 */
-const QUESTION_FIELDS = ['note', 'difficulty', 'form', 'type', 'unit'] as const;
+const QUESTION_FIELDS = ['note', 'no', 'difficulty', 'form', 'type', 'unit'] as const;
 
 /** 원본 글자 칸 모두(보이지 않는 글자 검사용 — 본문 만들기에서 빈칸이 정리되기 전 값) */
 export function rawFields(req: IngestRequest): [string, string][] {
@@ -138,7 +138,7 @@ export function rawFields(req: IngestRequest): [string, string][] {
   a.study_tips.forEach((t, i) => out.push([`analysis.study_tips[${i}]`, t]));
   a.form_dist.forEach((r, i) => out.push([`analysis.form_dist[${i}]`, `${r.label}\n${r.ratio ?? ''}`]));
   a.type_dist.forEach((r, i) => out.push([`analysis.type_dist[${i}]`, `${r.label}\n${r.ratio ?? ''}`]));
-  a.questions.forEach((q, i) => QUESTION_FIELDS.forEach((k) => out.push([`analysis.questions[${i}].${k}`, q[k] ?? ''])));
+  a.questions.forEach((q, i) => QUESTION_FIELDS.forEach((k) => out.push([`analysis.questions[${i}].${k}`, String(q[k] ?? '')])));
   a.difficulty_dist.forEach((r, i) => out.push([`analysis.difficulty_dist[${i}]`, `${r.label}\n${r.ratio ?? ''}`]));
   return out;
 }
@@ -198,7 +198,7 @@ export function checkIngestText(req: IngestRequest, post: RenderedPost, centerNa
     const body = forCheck(post.checkBody ?? post.body);
     req.analysis.questions.forEach((q, i) =>
       QUESTION_FIELDS.forEach((k) => {
-        const t = forCheck(q[k] ?? '');
+        const t = forCheck(String(q[k] ?? ''));
         if (!t) return;
         // 메모는 예외가 있어 다른 칸과 따로 기억한다
         const key = `${k === 'note'}\n${t}`;
