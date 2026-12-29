@@ -146,7 +146,7 @@ test('유형 A 정상: 201, pending 글 하나(requested_at 명시 · 작성자 
       center_id: 'songdo',
       category: '내신분석',
       title: '2026년 2학기 가짜중학교 중2 수학 기말고사 분석',
-      summary: '가짜중학교 중2 2026년 2학기 기말고사 수학 출제 경향 · 단원별 비중 · 학습 전략을 정리했어요.',
+      summary: '가짜중학교 중2 2026년 2학기 기말고사 수학 출제 경향 · 단원별 비중 · 학습 전략을 정리했습니다.',
       body: undefined,
       cover_url: null,
       images: [],

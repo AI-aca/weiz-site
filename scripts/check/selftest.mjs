@@ -247,6 +247,22 @@ const cases = [
   { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'docs/15-references-and-competitors.md', code: '- 메뉴: 학원소개 · 수강신청(학기별) · 시간표/내신분석 · 수강후기' },
   { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'docs/quality/2026-12-07-stage2b.json', code: '{"note": "수강신청 탭"}' },
   { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'dist/songdo/index.html', code: '<script type="application/ld+json">{"x":"수강신청"}</script><p>센터 이야기 · 공지</p>' },
+  // 예외 하나(총괄 결정 2026-12-29): 문항 메모 안에 붙여 쓴 교재 단계 이름 — 받는 꼴 둘, 여전히 막는 꼴
+  { tool: 'rules', rule: 'banned-phrases', expect: 'pass', file: 'dist/cheongna/stories/9/index.html', code: '<h2>눈여겨볼 문항</h2>\n<h3>14번 · 난이도 상 · 신경향 · 식의 계산</h3>\n<p>일품의 최고수준 문제입니다.</p>' },
+  { tool: 'rules', rule: 'visible-exaggeration', expect: 'pass', file: 'dist/cheongna/stories/9/index.html', code: '<h2>눈여겨볼 문항</h2>\n<h3>14번 · 난이도 상 · 신경향 · 식의 계산</h3>\n<p>일품의 최고수준 문제입니다.</p>' },
+  { tool: 'rules', rule: 'banned-phrases', expect: 'pass', file: 'dist/cheongna/stories/9/index.html', code: '<table class="post-qtable" role="table"><tbody role="rowgroup"><tr role="row"><th scope="row" role="rowheader">14</th><td role="cell">상</td><td role="cell">신경향</td><td role="cell">식의 계산</td><td role="cell">일품의 최고수준 문제</td></tr></tbody></table>' },
+  { tool: 'rules', rule: 'visible-exaggeration', expect: 'pass', file: 'dist/cheongna/stories/9/index.html', code: '<table class="post-qtable" role="table"><tbody role="rowgroup"><tr role="row"><th scope="row" role="rowheader">14</th><td role="cell">상</td><td role="cell">신경향</td><td role="cell">식의 계산</td><td role="cell">일품의 최고수준 문제</td></tr></tbody></table>' },
+  { tool: 'rules', rule: 'banned-phrases', expect: 'fail', file: 'dist/cheongna/stories/9/index.html', code: '<h2>시험 개요</h2>\n<p>일품의 최고수준 문제입니다.</p>' },
+  { tool: 'rules', rule: 'visible-exaggeration', expect: 'fail', file: 'dist/cheongna/stories/9/index.html', code: '<h2>시험 개요</h2>\n<p>일품의 최고수준 문제입니다.</p>' },
+  { tool: 'rules', rule: 'banned-phrases', expect: 'fail', file: 'dist/cheongna/stories/9/index.html', code: '<h2>눈여겨볼 문항</h2>\n<h3>14번 · 난이도 상 · 신경향 · 식의 계산</h3>\n<p>최고 수준 문제입니다.</p>' },
+  { tool: 'rules', rule: 'visible-exaggeration', expect: 'fail', file: 'dist/cheongna/stories/9/index.html', code: '<h2>눈여겨볼 문항</h2>\n<h3>14번 · 난이도 상 · 신경향 · 식의 계산</h3>\n<p>최고 수준 문제입니다.</p>' },
+  { tool: 'rules', rule: 'banned-phrases', expect: 'fail', file: 'dist/cheongna/stories/9/index.html', code: '<h2>눈여겨볼 문항</h2>\n<h3>14번 · 난이도 상 · 신경향 · 식의 계산</h3>\n<p>최고의 문제입니다.</p>' },
+  { tool: 'rules', rule: 'visible-exaggeration', expect: 'fail', file: 'dist/cheongna/stories/9/index.html', code: '<h2>눈여겨볼 문항</h2>\n<h3>14번 · 난이도 상 · 신경향 · 식의 계산</h3>\n<p>최고의 문제입니다.</p>' },
+  { tool: 'rules', rule: 'banned-phrases', expect: 'fail', file: 'dist/cheongna/stories/9/index.html', code: '<h2>눈여겨볼 문항</h2>\n<h3>14번 · 난이도 상 · 신경향 · 식의 계산</h3>\n<p>메모입니다.</p>\n<h2>학습 전략</h2>\n<h3>14번 · 난이도 상</h3>\n<p>일품의 최고수준 문제입니다.</p>' },
+  { tool: 'rules', rule: 'visible-exaggeration', expect: 'fail', file: 'dist/cheongna/stories/9/index.html', code: '<h2>눈여겨볼 문항</h2>\n<h3>14번 · 난이도 상 · 신경향 · 식의 계산</h3>\n<p>메모입니다.</p>\n<h2>학습 전략</h2>\n<h3>14번 · 난이도 상</h3>\n<p>일품의 최고수준 문제입니다.</p>' },
+  { tool: 'rules', rule: 'banned-phrases', expect: 'fail', file: 'dist/cheongna/stories/9/index.html', code: '<table class="post-qtable" role="table"><tbody role="rowgroup"><tr role="row"><th scope="row" role="rowheader">14</th><td role="cell">상</td><td role="cell">신경향</td><td role="cell">최고수준 단원</td><td role="cell">메모</td></tr></tbody></table>' },
+  { tool: 'rules', rule: 'visible-exaggeration', expect: 'fail', file: 'dist/cheongna/stories/9/index.html', code: '<table class="post-qtable" role="table"><tbody role="rowgroup"><tr role="row"><th scope="row" role="rowheader">14</th><td role="cell">상</td><td role="cell">신경향</td><td role="cell">최고수준 단원</td><td role="cell">메모</td></tr></tbody></table>' },
+  { tool: 'rules', rule: 'banned-phrases', expect: 'fail', file: 'dist/cheongna/stories/9/index.html', code: '<h2>눈여겨볼 문항</h2>\n<h3>14번 · 난이도 상 · 신경향 · 식의 계산</h3>\n<p>최고수준의 수업입니다.</p>' },
   // ── 보이는 과장 낱말(visible-exaggeration: tone.ts EXAGGERATION_WORDS 14종 + 성과 100% — 하네스 고도화 2차 7번) ──
   // 방문자가 읽는 글자(빌드된 HTML 본문 · src/data 의 글자 값)만 본다. style · 주석 · 속성 · 스크립트 · 관리자 페이지 · 다른 칸의 100% 는 통과
   { tool: 'rules', rule: 'visible-exaggeration', expect: 'fail', file: 'dist/index.html', code: '<main><p>완벽한 합격 보장</p></main>' },

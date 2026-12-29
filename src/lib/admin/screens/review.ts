@@ -646,7 +646,7 @@ async function fillWarnings(box: HTMLElement, row: Row, centerNames: string[], s
     box.replaceChildren(warnFailedLine('data-review-warn-failed'));
     return '';
   }
-  const all = m.reviewWarnings({ title: row.title, summary: row.summary, body: row.body, template: row.template, type: row.type }, centerNames);
+  const all = m.reviewWarnings({ title: row.title, summary: row.summary, body: row.body, template: row.template, type: row.type, category: row.category }, centerNames);
   const inCheck = shown ? await shown : null;
   const w = inCheck ? { ...all, sure: all.sure.filter((x) => !shownInCheck(x.word, inCheck)), names: all.names.filter((x) => !shownInCheck(x.word, inCheck)) } : all;
   const item = (key: 'sure' | 'names' | 'tone', lines: string[], okText: string, badText: string, note: string) =>
@@ -672,7 +672,7 @@ async function fillWarnings(box: HTMLElement, row: Row, centerNames: string[], s
       // 확실한 이름은 있을 때만 첫 묶음으로
       w.sure.length ? item('sure', w.sure.map(m.nameLine), '', m.WARN_TEXT.sure(w.sure.length), m.WARN_TEXT.sureNote) : null,
       inCheck && !w.names.length ? null : item('names', w.names.map(m.nameLine), w.sure.length ? m.WARN_TEXT.namesOkOther : m.WARN_TEXT.namesOk, m.WARN_TEXT.names(w.names.length), m.WARN_TEXT.namesNote),
-      item('tone', w.tone.map(m.toneLine), m.WARN_TEXT.toneOk, m.WARN_TEXT.tone(w.tone.length), m.WARN_TEXT.toneNote),
+      item('tone', w.tone.map(m.toneLine), m.WARN_TEXT.toneOk, m.WARN_TEXT.toneTitle(w), m.WARN_TEXT.toneNote),
     ),
   );
   return total ? m.WARN_TEXT.jump(total) : '';

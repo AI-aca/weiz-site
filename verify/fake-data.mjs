@@ -718,6 +718,26 @@ async function rosterPosts() {
 export const ROSTER_POSTS = process.env.FAKE_ROSTER === '1' ? await rosterPosts() : [];
 
 /**
+ * W-HUB 내신분석(whub-ingest 유형 A) 25문항 상세 화면 확인용 글 — 294(받은 글 그대로) · 295(가짜 AI 답으로 다듬은 글). 본문은 render.ts 가 실제로 만드는 글이다.
+ * 기본 가짜 빌드에는 넣지 않는다. FAKE_EXAM=1 node scripts/build-fake.mjs 일 때만 든다(자료: whub-ingest/exam-fixtures.mjs examDetailBody).
+ */
+async function examPosts() {
+  const { parseRequest } = await import('../supabase/functions/whub-ingest/request.ts');
+  const { renderPost } = await import('../supabase/functions/whub-ingest/render.ts');
+  const { polishAnalysis } = await import('../supabase/functions/whub-ingest/polish.ts');
+  const { examDetailBody, polishDeps, POLISH_ENV } = await import('../supabase/functions/whub-ingest/exam-fixtures.mjs');
+  const story = (id, req) => {
+    const r = renderPost(req);
+    return post({ id, type: 'story', center_id: 'cheongna', category: '내신분석', title: r.title, summary: r.summary, body: r.body, published_at: at(4, id - 290) });
+  };
+  const received = parseRequest(examDetailBody()).value;
+  const polished = await polishAnalysis({ req: received, env: POLISH_ENV, deps: polishDeps(), centerNames: [], now: Date.now, log: () => {} });
+  if (polished.note?.state !== 'polished') throw new Error(`가짜 글 295: 다듬지 못함(${polished.note?.code})`);
+  return [story(294, received), story(295, polished.req)];
+}
+export const EXAM_POSTS = process.env.FAKE_EXAM === '1' ? await examPosts() : [];
+
+/**
  * 본문 사진 묶음(수업 살펴보기 P1, 계획서 Kc7Lq2Wx9Tn4Rb8 8절) 가짜 글 251 · 252 — 송도 센터 이야기 수업 살펴보기.
  * 사진은 사람 사진이 아니라 저장소에 이미 있는 꾸밈 정물 그림(public/img, 사람 · 글자 없음)을 관리자 사진 칸과 같은 이름 꼴로 내준다:
  * 원본 {폴더}/{uuid}.webp(900px 판) + 작은 판 {uuid}.w800.webp(480px 판). 세로 사진 자리는 회색 세로 상자(TALL)를 같은 꼴로.
@@ -1043,6 +1063,7 @@ export const FAKE_POSTS = [
   ...FACTS_POSTS,
   ...ADMISSION_POSTS,
   ...ROSTER_POSTS,
+  ...EXAM_POSTS,
   ...BUNDLE_POSTS,
   ...CONCEPT_POSTS,
 ];

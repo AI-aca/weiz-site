@@ -70,6 +70,48 @@ export const BANNED_PHRASES: readonly BannedPhrase[] = [
   },
 ];
 
+/**
+ * 예외 하나(총괄 결정 2026-12-29): 내신분석 글의 문항 메모 안에 붙여 쓴 교재 단계 이름 한 낱말(`최(고)수준`).
+ * 과대광고 표현이 아니라 교재에 적힌 단계 이름이다. 앞뒤에 한글 · 영문 · 숫자가 붙거나 띄어 쓰면 예외가 아니다(조사가 붙은 꼴도 막는다).
+ * 제목 · 요약 · 총평 등 메모 밖의 글자는 지금처럼 막는다. 세 곳이 이 함수를 함께 쓴다:
+ *   수신(supabase/functions/whub-ingest/guard.ts) · 공개 버튼(admin/publish-check.ts) · 빌드 결과(scripts/check/rules.mjs — 보이는 과장 낱말 검사 포함).
+ * 찾은 낱말을 같은 길이의 빈칸으로 바꾼 글을 돌려준다(글자 자리는 그대로) — 금지 · 과장 낱말을 찾을 때만 쓴다.
+ */
+const COURSE_LEVEL = new RegExp(`(?<![가-힣A-Za-z0-9])${w(0xcd5c, 0xace0, 0xc218, 0xc900)}(?![가-힣A-Za-z0-9])`, 'g');
+export const blankCourseLevel = (note: string): string => note.replace(COURSE_LEVEL, (m) => ' '.repeat(m.length));
+
+/** 문항 메모가 놓이는 자리의 소제목("## 눈여겨볼 문항" 아래 "### 14번 · 난이도 상 · …") — whub-ingest/render.ts 와 같은 글자 */
+export const NOTABLE_HEADING = '눈여겨볼 문항';
+export const NOTE_HEADING_RE = /^\d{1,3}번 · 난이도 /;
+
+/** 글 본문(마크다운)에서 문항 메모 자리(눈여겨볼 문항의 메모 문단 · 접는 문항표의 다섯째 칸)에만 위 예외를 적용한다 */
+export function blankExamNotes(body: string): string {
+  let notable = false;
+  let note = false;
+  let table = false;
+  return body
+    .split('\n')
+    .map((line) => {
+      const t = line.trim();
+      const h = /^(#{1,3})\s+(.+)$/.exec(t);
+      if (h) {
+        if (h[1].length < 3) notable = h[2].trim() === NOTABLE_HEADING;
+        note = notable && h[1].length === 3 && NOTE_HEADING_RE.test(h[2]);
+        table = false;
+        return line;
+      }
+      if (/^:::/.test(t)) {
+        table = /^:::\s*문항표\s*:/.test(t);
+        note = false;
+        return line;
+      }
+      if (note) return blankCourseLevel(line);
+      const cell = table ? /^(\s*\|(?:(?:\\.|[^|\\])*\|){4})(.*)$/.exec(line) : null;
+      return cell ? cell[1] + blankCourseLevel(cell[2]) : line;
+    })
+    .join('\n');
+}
+
 export interface BannedHit {
   /** 걸린 글자 */
   match: string;

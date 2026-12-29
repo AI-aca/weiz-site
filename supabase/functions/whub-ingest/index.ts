@@ -6,9 +6,10 @@
  * 흐름은 handler.ts, 나머지는 순수 모듈(시험: node --test supabase/functions/whub-ingest/*.test.mjs).
  *
  * 접속: 서버 접속 하나(SUPABASE_SERVICE_ROLE_KEY) — whub_ingest_logs(select · insert · update) · posts(insert) · centers(name 읽기) ·
- *       저장소 media/{center_id}/exams/ 올리기 · rpc audit_log_write(활동 로그, Item 155 — 실패해도 받은 글은 그대로). 키 값은 기록 · 응답에 넣지 않는다.
+ *       저장소 media/{center_id}/exams/ 올리기 · rpc ai_run_begin · ai_run_finish(말투 다듬기 기록) · rpc audit_log_write(활동 로그, Item 155 — 실패해도 받은 글은 그대로). 키 값은 기록 · 응답에 넣지 않는다.
  * 환경 값(자동): SUPABASE_URL · SUPABASE_SERVICE_ROLE_KEY
- * 비밀 값(직접 설정, 이름만 — config.ts): WHUB_INGEST_MODE(기본 off) · WHUB_INGEST_SECRET
+ * 비밀 값(직접 설정, 이름만 — config.ts): WHUB_INGEST_MODE(기본 off) · WHUB_INGEST_SECRET ·
+ *   (말투 다듬기) WHUB_POLISH_MODE(기본 off) · WHUB_POLISH_USER_ID · GEMINI_API_KEY
  *
  * 배포(이 PR 에서는 하지 않는다 — 원장님 승인 뒤, 설계 5.1): supabase functions deploy whub-ingest --no-verify-jwt --project-ref <ref>
  *   JWT 검사를 끄는 이유: W-HUB 는 Supabase 로그인 토큰이 없다. 대신 함수 안에서 HMAC 서명 · 시각을 확인한다(rebuild-site 와 같은 방식).
@@ -47,6 +48,10 @@ Deno.serve(async (req: Request) => {
     env: {
       WHUB_INGEST_MODE: Deno.env.get('WHUB_INGEST_MODE'),
       WHUB_INGEST_SECRET: Deno.env.get('WHUB_INGEST_SECRET'),
+      WHUB_POLISH_MODE: Deno.env.get('WHUB_POLISH_MODE'),
+      WHUB_POLISH_USER_ID: Deno.env.get('WHUB_POLISH_USER_ID'),
+      GEMINI_API_KEY: Deno.env.get('GEMINI_API_KEY'),
+      AI_TRIAL_SKIP_PRIMARY: Deno.env.get('AI_TRIAL_SKIP_PRIMARY'),
     },
     now: () => Date.now(),
     async centerNames() {
@@ -83,6 +88,18 @@ Deno.serve(async (req: Request) => {
       const { data, error } = await server.from('posts').insert(row).select('id').single();
       const id = (data as { id?: unknown } | null)?.id;
       return { id: typeof id === 'number' ? id : null, error: dbError(error) };
+    },
+    polish: {
+      async begin(args) {
+        const { data, error } = await server.rpc('ai_run_begin', args);
+        const row = (Array.isArray(data) ? data[0] : data) as { run_id: number } | null;
+        return { data: row ?? null, error: error ? { code: error.code, message: error.message } : null };
+      },
+      async finish(args) {
+        const { error } = await server.rpc('ai_run_finish', args);
+        return { error: error ? { code: error.code, message: error.message } : null };
+      },
+      fetch: (url, init) => fetch(url, init),
     },
     log: (code) => console.error(`whub-ingest: ${code}`),
     async audit(entry) {

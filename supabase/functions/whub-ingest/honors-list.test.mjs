@@ -260,7 +260,7 @@ test('안전장치: 240줄 가린 이름은 사람 이름 의심으로 세지 �
   const g = checkIngestText(req, post);
   assert.deepEqual(g.blocks, []);
   assert.equal(g.summary.name_suspect_count, 0);
-  assert.equal(g.summary.version, 'whub-guard-3');
+  assert.equal(g.summary.version, 'whub-guard-4');
 });
 
 test('안전장치: 자유 글 칸(제목 · 요약 · 문구 · 기준)의 이름 검사는 그대로, 학교 칸도 줄마다 막음 검사', () => {

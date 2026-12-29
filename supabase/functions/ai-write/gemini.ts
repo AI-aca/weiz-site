@@ -128,6 +128,8 @@ export interface CallOptions {
   sleep: (ms: number) => Promise<void>;
   /** 1순위가 막혔을 때 부를 2순위(_shared/model-fallback.ts). 없으면 넘어가지 않는다 */
   fallback?: FallbackTarget;
+  /** 2순위로 넘어갈 때 남아 있어야 하는 시간(기본 FALLBACK_MIN_LEFT_MS — 시간 한도가 짧은 whub-ingest 말투 다듬기만 줄인다) */
+  fallbackMinLeftMs?: number;
   /** 시험 스위치(_shared/model-fallback.ts skipPrimary): 1순위를 부르지 않고 503 을 받은 것으로 다룬다 */
   skipPrimary?: boolean;
   /** 시험용(기본 AI_DEADLINE_MS) */
@@ -206,7 +208,7 @@ export async function callGemini(o: CallOptions): Promise<GeminiResult> {
       await o.sleep(RETRY_WAIT_MS);
       continue;
     }
-    if (!used && o.fallback && canFallback(status, deadline - o.now())) {
+    if (!used && o.fallback && canFallback(status, deadline - o.now(), o.fallbackMinLeftMs)) {
       first = { failure: failure, status };
       used = { model: o.fallback.model, from_error: f.code };
       url = o.fallback.url;

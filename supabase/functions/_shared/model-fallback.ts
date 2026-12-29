@@ -54,7 +54,7 @@ export function fallbackTarget(model: string, endpoint: (model: string) => strin
 }
 
 /** 이 응답 상태와 남은 시간이면 2순위로 넘어가도 되나 */
-export const canFallback = (status: number, leftMs: number): boolean => FALLBACK_STATUS.includes(status) && leftMs >= FALLBACK_MIN_LEFT_MS;
+export const canFallback = (status: number, leftMs: number, minLeftMs = FALLBACK_MIN_LEFT_MS): boolean => FALLBACK_STATUS.includes(status) && leftMs >= minLeftMs;
 
 /** 다시 하면 될 1순위 오류(404 는 다시 해도 같으므로 뺀다) */
 const BUSY_STATUS: readonly number[] = [429, 500, 502, 503, 504];

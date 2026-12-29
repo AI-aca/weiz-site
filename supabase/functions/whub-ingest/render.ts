@@ -6,6 +6,9 @@
  *   - 2열 이후 머리 글자는 4자 안(비중 · 비고 · 문항 수 · 비율): 360px 카드 표의 td::before 칸 폭이 72px(PostArticle.astro)
  *   - 칸 글자: 빈칸 · 줄바꿈은 빈칸 하나, | 는 \|(post-body.ts tableCell 과 같음)
  *   - 선택 열(비고 · 비율)은 값이 하나도 없으면 뺀다
+ * 유형 A 문항별 자료(questions)가 있으면 "## 눈여겨볼 문항"(메모가 있는 문항만 — 하나도 없으면 "## 난이도 상 문항" 목록, 상도 없으면 뺌)과
+ *   "## 문항별 분석"(접는 문항표 "::: 문항표: 제목" + 4~5칸 표 + ":::" — post-body.ts)을 둔다. 단원의 "[중2]" · "(22개정)" 꼬리표는 이 두 곳에서만 뗀다.
+ *   checkBody 는 문항표를 뺀 본문이다 — 같은 메모를 두 번 세지 않게(문항 칸은 guard.ts 가 따로 본다).
  * 지어낸 대괄호 자리표시는 만들지 않는다(본문 이미지 자리 "[이미지 1]"은 공개 검사가 자리표시로 보지 않는 꼴).
  * 기본 제목 · 요약에서 "센터 전체"(학교) · "전체"(학년)는 겹치는 말이라 뺀다. "중등 전체"처럼 범위가 드러나는 값은 그대로 둔다.
  * 유형 B 는 cover_url 을 비워 둔다(.post__cover 3:2 자르기를 피함) — 이미지는 images 에 원본 비율 그대로(.post-figure img height auto).
@@ -14,8 +17,9 @@
  *   모두 펼쳐 두고, 넘으면 모두 접는다(제목 줄 4개만 보이고 원하는 학년을 눌러 펼친다 — 240줄이면 펼친 채로는 휴대폰 화면 30장 길이).
  *   checkBody 는 명단을 뺀 본문(머리 글)이다 — 사람 이름 검사가 가린 이름 수백 개를 의심으로 세지 않게(명단 칸은 guard.ts 가 따로 본다).
  */
+import { NOTABLE_HEADING } from '../_shared/content-rules.ts';
 import { HONORS_ALL_SCHOOL, HONORS_LIST_OPEN_MAX } from './config.ts';
-import type { AnalysisRequest, DistRow, HonorsListRequest, HonorsRequest, IngestRequest } from './request.ts';
+import type { AnalysisRequest, DistRow, ExamQuestion, HonorsListRequest, HonorsRequest, IngestRequest } from './request.ts';
 
 export interface RenderedImage {
   url: string;
@@ -28,7 +32,7 @@ export interface RenderedPost {
   body: string;
   cover_url: null;
   images: RenderedImage[];
-  /** 글자 안전장치가 본문 대신 볼 글자(유형 C — 명단을 뺀 머리 글). 없으면 body 를 본다 */
+  /** 글자 안전장치가 본문 대신 볼 글자(유형 C — 명단을 뺀 머리 글, 유형 A — 문항표를 뺀 글). 없으면 body 를 본다 */
   checkBody?: string;
 }
 
@@ -79,11 +83,12 @@ export function defaultAnalysisTitle(req: AnalysisRequest): string {
   return words(`${req.year}년`, req.semester, scopeWords(req), req.subject, req.exam_name, '분석');
 }
 
+/** 내신분석은 센터 이야기 가운데 합니다체로 쓴다(원장님 결정 2026-12-29, docs/19 0-1) */
 export function defaultAnalysisSummary(req: AnalysisRequest): string {
   const a = req.analysis;
   const topics = [a.trend ? '출제 경향' : '', a.unit_weights.length ? '단원별 비중' : '', a.study_tips.length ? '학습 전략' : ''].filter(Boolean);
   const head = words(scopeWords(req), `${req.year}년`, req.semester, req.exam_name, req.subject);
-  return topics.length ? `${head} ${topics.join(' · ')}을 정리했어요.` : `${head} 시험 분석이에요.`;
+  return topics.length ? `${head} ${topics.join(' · ')}을 정리했습니다.` : `${head} 시험 분석입니다.`;
 }
 
 function distTable(first: string, rows: readonly DistRow[]): string {
@@ -95,7 +100,37 @@ function distTable(first: string, rows: readonly DistRow[]): string {
   );
 }
 
-export function analysisBody(req: AnalysisRequest): string {
+/** 단원 이름에서 앞 학년 표시 "[중2]" 와 뒤 교육과정 표시 "(22개정)" 를 뺀다(빼기만 한다). 남는 글자가 없으면 받은 그대로 */
+export function shortUnit(unit: string): string {
+  const t = oneLine(unit)
+    .replace(/^\[[초중고]\s?\d(?:-\d|학년)?\]\s*/u, '')
+    .replace(/\s*\(\s*\d{2,4}\s*개정\s*\)$/u, '');
+  return t || oneLine(unit);
+}
+
+const byNo = (a: ExamQuestion, b: ExamQuestion) => a.no - b.no;
+
+/** 눈여겨볼 문항: 메모가 있는 문항만. 하나도 없으면 난이도 "상" 문항 목록, 그것도 없으면 빈 목록(구역을 두지 않음) */
+export function notableQuestions(questions: readonly ExamQuestion[]): string[] {
+  const rows = [...questions].sort(byNo);
+  const noted = rows.filter((q) => q.note);
+  if (noted.length) {
+    return [`## ${NOTABLE_HEADING}`, ...noted.flatMap((q) => [`### ${q.no}번 · 난이도 ${oneLine(q.difficulty)} · ${oneLine(q.type)} · ${shortUnit(q.unit)}`, paragraph(q.note ?? '')])];
+  }
+  const hard = rows.filter((q) => q.difficulty === '상');
+  return hard.length ? ['## 난이도 상 문항', hard.map((q) => `- ${q.no}번 · ${oneLine(q.type)} · ${shortUnit(q.unit)}`).join('\n')] : [];
+}
+
+/** 접는 문항표(메모가 하나도 없으면 메모 열을 뺀다) */
+export function questionTable(questions: readonly ExamQuestion[]): string {
+  const withNote = questions.some((q) => q.note);
+  const head = ['번호', '난이도', '유형', '단원', ...(withNote ? ['메모'] : [])];
+  const rows = [...questions].sort(byNo).map((q) => [String(q.no), q.difficulty, q.type, shortUnit(q.unit), ...(withNote ? [q.note ?? ''] : [])]);
+  return [`::: 문항표: 전체 ${questions.length}문항 보기`, tableMarkdown(head, rows), ':::'].join('\n');
+}
+
+/** withTable false: 접는 문항표를 뺀 본문(글자 안전장치용) */
+export function analysisBody(req: AnalysisRequest, withTable = true): string {
   const a = req.analysis;
   const parts: string[] = ['## 시험 개요', paragraph(a.overview)];
   const meta: string[] = [];
@@ -114,8 +149,13 @@ export function analysisBody(req: AnalysisRequest): string {
       ),
     );
   }
-  if (a.form_dist.length) parts.push('## 문항 유형 분포', distTable('유형', a.form_dist));
+  if (a.form_dist.length) parts.push('## 문항 형태', distTable('형태', a.form_dist));
+  if (a.type_dist.length) parts.push('## 문항 유형 분포', distTable('유형', a.type_dist));
   if (a.difficulty_dist.length) parts.push('## 난이도 분포', distTable('난이도', a.difficulty_dist));
+  if (a.questions.length) {
+    parts.push(...notableQuestions(a.questions));
+    if (withTable) parts.push('## 문항별 분석', questionTable(a.questions));
+  }
   if (a.study_tips.length) parts.push('## 학습 전략', a.study_tips.map((t) => `- ${oneLine(t)}`).join('\n'));
   return parts.join('\n\n');
 }
@@ -127,6 +167,7 @@ export function renderExamAnalysis(req: AnalysisRequest): RenderedPost {
     body: analysisBody(req),
     cover_url: null,
     images: [],
+    ...(req.analysis.questions.length ? { checkBody: analysisBody(req, false) } : {}),
   };
 }
 

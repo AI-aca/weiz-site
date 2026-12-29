@@ -54,8 +54,83 @@
 | `total_questions`? | 1~200 정수 | `bad_total_questions` |
 | `form_dist`? | 10줄까지, 줄 `{ form 30자, count 0~200 정수, ratio? }` | `bad_form_dist` |
 | `difficulty_dist`? | 10줄까지, 줄 `{ level 30자, count 0~200 정수, ratio? }` | `bad_difficulty_dist` |
+| `type_dist`? | 유형 분포. 10줄까지, 줄 `{ label 30자, count 0~200 정수, ratio? }` | `bad_type_dist` |
+| `questions`? | 문항별 자료. 200줄까지(`total_questions` 상한과 같음). 아래 3-1-1 | 3-1-1 |
 
 `analysis` 가 객체가 아니면 `bad_analysis`.
+
+- `form_dist` 는 문항 **형태**(객관식 · 서술형), `type_dist` 는 문항 **유형**(일반/교과 · 융합 · 신경향)이다. 화면 제목도 "문항 형태" · "문항 유형 분포"로 나눈다(2026-12-29 — 그 전에는 `form_dist` 의 제목이 "문항 유형 분포"였다).
+- `type_dist` · `questions` 는 2026-12-29 에 더한 선택 칸이다. 보내지 않으면 그 구역이 없다.
+
+#### 3-1-1. 문항 한 줄 `questions[i]`
+
+| 칸 | 규칙 | 실패 코드 | `field` |
+|---|---|---|---|
+| (목록) | 목록이 아님 · 200줄 넘음 | `bad_questions` | `analysis.questions` |
+| (줄) | 객체가 아님 | `bad_questions` | `analysis.questions[i]` |
+| `no` | 1~200 정수, 겹치지 않음 | `bad_question_no` | `analysis.questions[i].no` |
+| `difficulty` | 1~10자(예: `상` · `중` · `하`) | `bad_question_difficulty` | `….difficulty` |
+| `form` | 1~30자(예: `객관식`) | `bad_question_form` | `….form` |
+| `type` | 1~30자(예: `융합`) | `bad_question_type` | `….type` |
+| `unit` | 1~60자 | `bad_question_unit` | `….unit` |
+| `note`? | 300자까지. 사람이 쓴 메모 | `bad_question_note` | `….note` |
+
+```json
+{
+  "analysis": {
+    "overview": "전반적으로 평이한 난이도의 시험입니다.",
+    "total_questions": 25,
+    "form_dist": [{ "form": "객관식", "count": 25, "ratio": 100 }],
+    "type_dist": [
+      { "label": "일반/교과", "count": 21, "ratio": 84 },
+      { "label": "융합", "count": 2, "ratio": 8 },
+      { "label": "신경향", "count": 2, "ratio": 8 }
+    ],
+    "questions": [
+      { "no": 1, "difficulty": "하", "form": "객관식", "type": "일반/교과", "unit": "[중2] 유리수와 순환소수 (22개정)" },
+      { "no": 13, "difficulty": "상", "form": "객관식", "type": "융합", "unit": "[중2] 식의 계산 (22개정)", "note": "둘레의 길이를 구하는 문제입니다. 계산 실수 가능성이 높습니다." }
+    ]
+  }
+}
+```
+
+그리기(`render.ts` — 받은 값만 옮긴다. 새 문장을 짓지 않는다)
+- **눈여겨볼 문항**: `note` 가 있는 문항만 번호순으로 소제목(`13번 · 난이도 상 · 융합 · 식의 계산`)과 메모를 보인다. 메모가 하나도 없으면 난이도 `상` 문항 목록("난이도 상 문항")을 대신 두고, `상` 도 없으면 구역을 두지 않는다.
+- **문항별 분석**: 전체 문항을 번호순 표(번호 · 난이도 · 유형 · 단원 · 메모)로 두고 접어 둔다("전체 25문항 보기"). 메모가 하나도 없으면 메모 열을 뺀다. 문항의 `form` 은 표에 넣지 않는다(위 "문항 형태" 표에 있음). 휴대폰에서는 메모가 그 문항 아래 줄로 내려간다.
+- 단원 이름은 이 두 구역에서만 앞 학년 표시(`[중2]`)와 뒤 교육과정 표시(`(22개정)`)를 뺀다. `unit_weights` 표는 받은 글자 그대로다(이 대괄호는 공개 버튼에서 "대괄호 글자" 확인을 한 번 받는다 — W-HUB 가 단원 이름만 보내면 없어진다).
+- 본문 문법: `::: 문항표: 제목` + 4~5칸 표 + `:::`(`src/lib/post-body.ts`). 이 문법을 모르는 옛 사이트에서는 `:::` 줄이 글자로 보이므로 **사이트를 먼저 배포하고 서버 함수를 나중에 설치한다**.
+
+#### 3-1-2. 말투: 합니다체 검사와 다듬기(`polish.ts`)
+
+내신분석 글은 합니다체로 싣는다(원장님 결정 2026-12-29). W-HUB 가 합니다체로 보내는 것이 원칙이고, 홈페이지는 다시 보는 안전망이다.
+
+1. 프로그램이 사람이 쓴 칸(`overview` · `trend` · `study_tips` · `questions[].note`, 문장으로 쓴 `difficulty`)의 문장 끝을 본다(`src/lib/formal-tone.ts`). "~습니다 · ~입니다 · ~됩니다 · ~합니까"처럼 끝나거나 "~해 주세요 · ~하십시오"로 끝나면 합니다체, 그 밖("~음 · ~임 · ~함", 명사 끝, 해요체, 반말)은 아닌 것으로 센다.
+2. 모두 합니다체면 AI 를 부르지 않는다.
+3. 아닌 문장이 있고 스위치가 켜져 있으면 그 칸만 모아 글 한 건에 AI 를 **한 번** 부른다. 1순위 모델이 막혔을 때(404 · 429 · 5xx)만 2순위 모델로 한 번 더 보낸다(기록 · 하루 횟수는 한 번). 기다리는 시간은 10초까지다.
+4. 다듬은 글은 말끝 · 띄어쓰기 · 어색한 이음만 달라야 한다. 하나라도 어긋나면 글 전체를 버리고 받은 글을 싣는다.
+
+| 버리는 까닭(코드) | 기준 |
+|---|---|
+| `check_numbers` | 숫자 묶음이 다름 |
+| `check_terms` | 영문 낱말 · 학교 · 학년 · 시험 · 과목 · 단원 · 유형 이름의 수가 다름 |
+| `check_negation` | 부정 낱말(않 · 못 · 없 · 아니)의 수가 다름 |
+| `check_length` | 빈칸을 뺀 길이가 받은 글의 0.7배보다 짧거나 1.4배 + 12자보다 김 |
+| `check_words` | 세 글자 이상 낱말이 열에 하나 넘게 바뀜(문장 끝 낱말은 빼고 본다) |
+| `check_ending` · `check_marks` · `check_ids` · `check_limit` | 합니다체가 아닌 문장이 남음 · 서식 기호나 줄 수가 다름 · 칸이 빠지거나 늘어남 · 칸 글자 수 상한 넘음 |
+| `check_guard` | 5절 막음 규칙(이름 · 개인정보 · 금지 문구 …)에 걸림 |
+
+- 스위치가 꺼졌거나 실패 · 시간 초과 · 검사 탈락이면 **받은 글 그대로** 싣고 201 로 답한다. 확인 화면 목록과 글 화면에 "말투 확인 필요"가 보인다. 까닭 코드는 기록 표 `guard_summary.polish` 에 남는다(글자는 남기지 않음).
+- 사람 이름일 수 있는 말이 든 글은 AI 로 보내지 않는다(`name_suspect`).
+
+켜는 값(Supabase 비밀 값. 기본은 꺼짐)
+
+| 이름 | 값 |
+|---|---|
+| `WHUB_POLISH_MODE` | `live`(실제) · `fake`(AI 를 부르지 않는 화면 확인용) · 그 밖과 없음은 꺼짐 |
+| `WHUB_POLISH_USER_ID` | AI 기록에 부른 사람으로 적을 원장님 계정 번호(`admins.id`) |
+| `GEMINI_API_KEY` | `ai-write` 와 같은 키 |
+
+DB 의 `ai_limits`(AI 켜짐 · 하루 상한)도 켜져 있어야 한다. 기록은 `ai_runs` 에 틀 `whub_analysis` 로 남는다.
 
 ### 3-2. 유형 B `exam_honors`
 
@@ -153,6 +228,8 @@ W-HUB 쪽 사실(W-HUB 봇이 W-HUB 저장소 redesign 가지 · 실제 DB 를 �
 | `bad_row_school_form` | (유형 C) 학교 칸이 학교 이름 꼴이 아님 |
 | `name_suspect` | (유형 C) 학교 칸에 사람 이름 의심 |
 
+- **금지 문구 예외 하나**(총괄 결정 2026-12-29): 유형 A 의 `questions[].note` 안에 붙여 쓴 `최고수준` 한 낱말은 교재 단계 이름이라 받는다. 띄어 쓴 `최고 수준`, `최고의`, 조사가 붙은 `최고수준의`, 메모 밖(총평 · 제목 · 요약 · 단원 …)의 같은 낱말은 지금처럼 막는다. 수신 · 공개 버튼 · 빌드 결과 검사가 같은 규칙을 쓴다(`src/lib/content-rules.ts` `blankCourseLevel`).
+- 유형 A 문항 칸은 문항마다 따로 검사해 자리(`analysis.questions[i].note` 등)를 알린다.
 - 유형 C 본문 검사는 명단을 뺀 머리 글만 본다(가린 이름을 이름 의심으로 세지 않게). 제목 · 요약 · 기준 · 문구의 이름 검사는 그대로다.
 - 막지 않는 경고(사람 이름 의심 · 말투)는 글을 넣고 수만 201 응답 `warnings` 에 싣는다.
 
@@ -166,7 +243,7 @@ W-HUB 쪽 사실(W-HUB 봇이 W-HUB 저장소 redesign 가지 · 실제 DB 를 �
 { "ok": false, "error": "score_below_min", "field": "groups[1].rows[37].score" }
 ```
 
-- `field`: 걸린 칸 자리. 맨 위 칸은 칸 이름(`center_id` · `image` · `analysis` · `criteria` …), 유형 C 명단은 줄 · 칸까지(`groups[i]` · `groups[i].label` · `groups[i].rows` · `groups[i].rows[j]` · `groups[i].rows[j].name|school|grade|score`), 묶음 전체 줄 수 넘침은 `groups`.
+- `field`: 걸린 칸 자리. 맨 위 칸은 칸 이름(`center_id` · `image` · `analysis` · `criteria` …), 유형 A 문항은 `analysis.questions[i].칸`, 유형 C 명단은 줄 · 칸까지(`groups[i]` · `groups[i].label` · `groups[i].rows` · `groups[i].rows[j]` · `groups[i].rows[j].name|school|grade|score`), 묶음 전체 줄 수 넘침은 `groups`.
 - `bad_json`(JSON · UTF-8 아님) · `bad_body`(본문이 객체가 아님 · 읽기 실패)에는 `field` 가 없다.
 
 ### 6-2. 422 글자 안전장치

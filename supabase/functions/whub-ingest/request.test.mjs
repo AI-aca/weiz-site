@@ -66,6 +66,8 @@ test('유형 A: 정상 요청을 정리해 돌려준다(비중 · 비율 숫자�
     total_questions: null,
     form_dist: [],
     difficulty_dist: [],
+    type_dist: [],
+    questions: [],
   });
 });
 

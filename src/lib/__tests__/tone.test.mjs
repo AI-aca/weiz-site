@@ -475,7 +475,7 @@ test('도구: 문장 나누기 · 두 글자 묶음 겹침 · 규칙 이름표',
   assert.equal(bigramSimilarity('가나다', '가나다'), 1);
   assert.equal(bigramSimilarity('가나', '다라'), 0);
   for (const p of AI) for (const h of toneCheck(p, AIC).hits) assert.ok(TONE_RULE_LABEL[h.rule], h.rule);
-  assert.equal(TONE_VERSION, 'tone-v5');
+  assert.equal(TONE_VERSION, 'tone-v6');
 });
 
 // ── 숨은 글자 범위 = ai-guard ────────────────────────────
