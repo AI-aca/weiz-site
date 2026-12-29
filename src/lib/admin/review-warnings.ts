@@ -6,7 +6,7 @@
  *   사람 이름(확실, 이름 + 호칭): ai-guard.ts personNameMatches — 서버는 이 꼴을 막아(422) W-HUB 글에는 없지만, 운영실 글에는 있을 수 있다
  *   사람 이름 의심: ai-guard.ts personNameSuspects(서버는 _shared 복사본 — 같은 코드). 확실한 이름과 같은 자리는 확실 쪽에만 적는다
  *   말투:           tone.ts toneCheck, source 'human', 경고(warn)만
- *   말투 확인 필요(exam_formal): 센터 이야기 "내신분석" 글에 합니다체가 아닌 문장이 있음(원장님 결정 2026-12-29 — formal-tone.ts, 수신 함수 polish.ts 와 같은 판정).
+ *   말투 확인 필요(exam_formal): 센터 이야기 "내신분석" 글에 합니다체가 아닌 문장이 있음(원장님 결정 2026-12-29 — formal-tone.ts. 수신 함수 polish.ts 는 말끝 두 꼴만 바꾸고 나머지를 여기 남긴다).
  *                  수신 함수가 다듬지 못한 글(스위치 꺼짐 · AI 실패)도 글을 다시 재므로 여기에 나온다
  * 공개를 막지 않는다(노란 표시). 공개 막음은 publish-check.ts 가 한다.
  *

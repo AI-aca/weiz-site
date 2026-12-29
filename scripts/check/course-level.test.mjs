@@ -49,6 +49,8 @@ test('글 번호 · 빈 난이도 문항의 메모도 세 곳 모두 같게 본�
   };
   assert.deepEqual(verdicts(as({ no: '서답형 1', difficulty: '', type: '', note: S })), [false, false, false]);
   assert.deepEqual(verdicts(as({ no: 5, difficulty: '', note: S })), [false, false, false]);
+  // 네 칸이 모두 비면 소제목이 번호뿐이다
+  for (const no of [5, '서답형 1']) assert.deepEqual(verdicts(as({ no, difficulty: '', form: '', type: '', unit: '', note: S })), [false, false, false], String(no));
   assert.deepEqual(verdicts(as({ no: '서답형 1', note: '최고의 문제입니다.' })), [true, true, true]);
   assert.deepEqual(verdicts(as({ no: '최고수준', note: '메모입니다.' })), [true, true, true]);
 });

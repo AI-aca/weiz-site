@@ -1,6 +1,6 @@
 /**
  * 내신분석 글의 말끝 검사(원장님 결정 2026-12-29 "해요 말고 ~니다. ~입니다 체") — 사람이 쓴 칸의 문장이 합니다체로 끝나는지만 본다. 순수 모듈(import 없음).
- * 쓰는 곳: W-HUB 수신 함수(supabase/functions/whub-ingest/polish.ts — _shared 복사본)와 원장님 확인 화면(admin/review-warnings.ts)이 같은 판정을 쓴다.
+ * 쓰는 곳: W-HUB 수신 함수(supabase/functions/whub-ingest/polish.ts — _shared 복사본, 난이도 칸이 문장인지)와 원장님 확인 화면(admin/review-warnings.ts).
  *
  * 문장 나누기: 줄바꿈, 마침표 · 물음표 · 느낌표 뒤. 줄 머리의 목록 기호 · 번호는 뗀다. 한글이 없는 조각("25." · "x+1")과 쌍점으로 끝나는 줄("유의할 점:")은 보지 않는다.
  * 합니다체로 보는 끝: ㅂ 받침 + 니다 · 니까(~습니다 · ~입니다 · ~됩니다 · ~합니까), 부탁 "~주세요" · "~십시오". 끝의 문장 부호 · 따옴표 · 괄호 덧말은 떼고 본다.
@@ -10,14 +10,6 @@
 const LIST_MARK = /^(?:[-*•·]\s+|\d{1,3}[.)]\s+|[가-하][.)]\s+|[①-⑳]\s*)/u;
 const SENTENCE_BREAK = /(?<=[.!?。…])\s+|(?<=[가-힣)\]"'”’][.!?。])(?=[가-힣])/u;
 const HANGUL = /[가-힣]/u;
-
-/** 한 줄을 문장으로 나눈다(보지 않는 조각도 그대로 둔다 — 받은 글과 다듬은 글을 짝지어 견줄 때) */
-export const sentencePieces = (line: string): string[] =>
-  line
-    .trim()
-    .split(SENTENCE_BREAK)
-    .map((s) => s.trim())
-    .filter(Boolean);
 
 /** 글을 문장으로(보지 않는 조각은 뺀다) */
 export function proseSentences(text: string): string[] {
