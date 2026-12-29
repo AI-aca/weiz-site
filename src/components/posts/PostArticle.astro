@@ -1077,7 +1077,18 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     padding-left: 36px;
   }
 
-  .post-body :global(.post-qtable td:empty) {
+  /* 번호가 글("서답형 1")인 문항이 있는 표: 번호 칸만 넓힌다 */
+  .post-body :global(.post-qtable--named tr > :nth-child(1)) {
+    width: 56px;
+    overflow-wrap: anywhere;
+  }
+
+  .post-body :global(.post-qtable--named tr > :nth-child(5)) {
+    padding-left: 64px;
+  }
+
+  /* 메모가 없는 문항은 메모 줄을 두지 않는다(빈 난이도 · 유형 칸은 자리를 지킨다) */
+  .post-body :global(.post-qtable tr > :nth-child(5):empty) {
     display: none;
   }
 
@@ -1112,6 +1123,7 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     }
 
     .post-body :global(.post-qtable tr > :nth-child(n)),
+    .post-body :global(.post-qtable tr > :nth-child(5):empty),
     .post-body :global(.post-qtable thead th:nth-child(5)) {
       display: table-cell;
       position: static;
@@ -1126,6 +1138,10 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
     .post-body :global(.post-qtable tr > :nth-child(1)) {
       width: 58px;
       padding-left: 20px;
+    }
+
+    .post-body :global(.post-qtable--named tr > :nth-child(1)) {
+      width: 100px;
     }
 
     .post-body :global(.post-qtable tr > :nth-child(2)) {

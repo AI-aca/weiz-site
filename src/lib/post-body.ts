@@ -545,12 +545,16 @@ export function rosterHtml(b: Extract<Block, { t: 'roster' }>): string {
  * 접는 문항표: 명단과 같은 접는 상자 안에 문항 표(PostArticle.astro .post-qtable). 휴대폰은 한 문항이 한 줄(번호 · 난이도 · 유형 · 단원)이고
  * 메모는 그 아래 줄로 내려간다 — 줄 모양(display: flex)에서도 화면 읽기 도구가 표로 읽도록 role 을 함께 적는다.
  */
+/** 번호 칸에 숫자가 아닌 이름("서답형 1")이 있으면 그 칸을 넓힌다 */
+const questionsClass = (b: Extract<Block, { t: 'questions' }>): string =>
+  `post-qtable${b.table.rows.some((r) => !/^\d*$/.test(inlineText(r[0] ?? []))) ? ' post-qtable--named' : ''}`;
+
 export function questionsHtml(b: Extract<Block, { t: 'questions' }>): string {
   const head = b.table.head.map((c) => `<th scope="col" role="columnheader">${inlineHtml(c)}</th>`).join('');
   const rows = b.table.rows
     .map((r) => `<tr role="row">${r.map((c, i) => (i === 0 ? `<th scope="row" role="rowheader">${inlineHtml(c)}</th>` : `<td role="cell">${inlineHtml(c)}</td>`)).join('')}</tr>`)
     .join('');
-  return `<details class="post-roster"><summary class="post-roster__head">${inlineHtml(b.title)}</summary><div class="post-roster__box"><table class="post-qtable" role="table"><thead role="rowgroup"><tr role="row">${head}</tr></thead><tbody role="rowgroup">${rows}</tbody></table></div></details>`;
+  return `<details class="post-roster"><summary class="post-roster__head">${inlineHtml(b.title)}</summary><div class="post-roster__box"><table class="${questionsClass(b)}" role="table"><thead role="rowgroup"><tr role="row">${head}</tr></thead><tbody role="rowgroup">${rows}</tbody></table></div></details>`;
 }
 
 export function blocksToHtml(blocks: readonly Block[]): string {
@@ -747,7 +751,7 @@ export function questionsDom(doc: Document, b: Extract<Block, { t: 'questions' }
   const rows = b.table.rows.map((r) =>
     el('tr', { role: 'row' }, ...r.map((c, i) => (i === 0 ? cell('th', { scope: 'row', role: 'rowheader' }, c) : cell('td', { role: 'cell' }, c)))),
   );
-  const table = el('table', { class: 'post-qtable', role: 'table' }, el('thead', { role: 'rowgroup' }, head), el('tbody', { role: 'rowgroup' }, ...rows));
+  const table = el('table', { class: questionsClass(b), role: 'table' }, el('thead', { role: 'rowgroup' }, head), el('tbody', { role: 'rowgroup' }, ...rows));
   return el('details', { class: 'post-roster' }, cell('summary', { class: 'post-roster__head' }, b.title), el('div', { class: 'post-roster__box' }, table));
 }
 

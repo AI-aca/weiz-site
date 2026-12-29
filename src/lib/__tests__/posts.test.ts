@@ -2303,6 +2303,16 @@ test('접는 문항표: 여는 줄 + 4~5칸 표 + 닫는 줄 → 늘 접힌 상�
   assert.equal(plainText(`첫 문장\n${src}\n끝 문장`), '첫 문장 끝 문장');
 });
 
+test('접는 문항표: 번호가 글인 문항이 있을 때만 번호 칸을 넓히는 이름이 붙고, 빈 칸도 자리를 지킨다', async () => {
+  const src = (no: string) => `::: 문항표: 전체 1문항 보기\n| 번호 | 난이도 | 유형 | 단원 |\n| --- | --- | --- | --- |\n| ${no} |  | 융합 | 도형 |\n:::`;
+  assert.ok(bodyToHtml(src('1')).body.includes('<table class="post-qtable" role="table">'));
+  const named = bodyToHtml(src('서답형 1')).body;
+  assert.ok(named.includes('<table class="post-qtable post-qtable--named" role="table">'));
+  assert.ok(named.includes('<th scope="row" role="rowheader">서답형 1</th><td role="cell"></td><td role="cell">융합</td>'));
+  const { blocksDom } = await import('../post-body.ts');
+  assert.equal(quotes(blocksDom(fakeDoc(), parseBody(src('서답형 1')).blocks).map((n) => serialize(n as unknown as FakeNode)).join('\n')), quotes(named));
+});
+
 test('접는 문항표: 모양이 맞지 않으면(닫는 줄 없음 · 3칸 · 6칸 · 제목 없음) 여는 줄은 글자, 표는 보통 표', () => {
   const types = (src: string) => parseBody(src).blocks.map((b) => b.t);
   const table = (n: number) => ['a', '---', '1'].map((c) => `|${` ${c} |`.repeat(n)}`).join('\n');
