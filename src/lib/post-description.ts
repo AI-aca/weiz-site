@@ -2,7 +2,7 @@
  * 글의 검색 · 공유 · RSS 설명(요약, 비면 본문 앞부분). 방문자 첫 화면 JS 에 들지 않게 posts.ts 와 따로 둔다 —
  * 글 화면은 틀 그리기 조각(post-template.ts)과 함께 나중에 받는다.
  */
-import { rosterOf, tableSpans } from './body-table.ts';
+import { questionsOf, rosterOf, tableSpans } from './body-table.ts';
 import { eventTargetText, eventWhen, plainWhen, type PostEvent } from './post-event.ts';
 import type { Post } from './posts.ts';
 
@@ -55,6 +55,8 @@ function proseLines(text: string): string[] {
   for (const sp of tableSpans(lines)) {
     const roster = rosterOf(lines, sp);
     if (roster) title.set(sp.head - 1, roster.title).set(sp.end + 1, '');
+    // 접는 문항표의 제목("전체 25문항 보기")은 누르는 말이라 설명에 쓰지 않는다
+    else if (questionsOf(lines, sp)) title.set(sp.head - 1, '').set(sp.end + 1, '');
   }
   let inList = false;
   return lines.flatMap((line, i) => {

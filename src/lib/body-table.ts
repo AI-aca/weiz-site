@@ -43,6 +43,16 @@ export function rosterOf(lines: readonly string[], sp: TableSpan): { title: stri
   return n >= 2 && n <= 4 ? { title: m[2].trim(), open: Boolean(m[1]) } : null;
 }
 
+/** 접는 문항표 여는 줄(1 = 제목) — W-HUB 내신분석(whub-ingest render.ts). 첫 칸이 학생 이름인 명단(roster)과 달리 이름 검사를 하지 않는 표라 따로 둔다 */
+const QUESTIONS_OPEN = /^:::\s*문항표\s*:\s*(\S.*)$/;
+/** 표(sp)가 접는 문항표이면 제목, 아니면 null: 바로 위가 여는 줄, 바로 아래가 닫는 줄(:::), 4~5칸(번호 · 난이도 · 유형 · 단원 · 메모) */
+export function questionsOf(lines: readonly string[], sp: TableSpan): string | null {
+  const m = QUESTIONS_OPEN.exec((lines[sp.head - 1] ?? '').trim());
+  if (!m || (lines[sp.end + 1] ?? '').trim() !== ':::') return null;
+  const n = splitTableRow(lines[sp.head]).length;
+  return n === 4 || n === 5 ? m[1].trim() : null;
+}
+
 /** 줄 목록에서 표를 위에서부터 찾는다. 본문 해석(parseBody)과 같은 순서 · 같은 규칙. */
 export function tableSpans(lines: readonly string[]): TableSpan[] {
   const spans: TableSpan[] = [];

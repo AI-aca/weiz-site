@@ -996,6 +996,157 @@ const holdPhotos = Boolean(post?.cover_url) || bodyHtml !== body;
   }
 
   /*
+   * 접는 문항표(post-body.ts questionsHtml — W-HUB 내신분석, 접는 상자는 명단과 같은 .post-roster).
+   * 휴대폰: 한 문항이 한 줄(번호 · 난이도 · 유형 · 단원), 메모는 그 아래 줄. 폭을 정한 칸 셋과 남는 폭을 쓰는 단원 칸이라 머리 줄과 세로로 맞고,
+   * 아주 좁은 화면(200% 확대)에서는 단원 칸이 다음 줄로 내려가 가로로 넘치지 않는다. 768px 이상은 보통 표.
+   */
+  .post-body :global(.post-qtable) {
+    display: block;
+    font-size: 14px;
+    line-height: 1.5;
+    word-break: keep-all;
+  }
+
+  .post-body :global(.post-qtable tbody) {
+    display: block;
+  }
+
+  .post-body :global(.post-qtable thead) {
+    display: block;
+    position: sticky;
+    top: var(--header-h);
+    z-index: 1;
+    background: var(--c-bg-alt);
+    box-shadow: inset 0 -1px 0 var(--c-line);
+  }
+
+  :global(html:has([data-center-header])) .post-body :global(.post-qtable thead) {
+    top: calc(var(--header-h) + var(--chips-h));
+  }
+
+  .post-body :global(.post-qtable tr) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    padding: 10px 16px;
+  }
+
+  .post-body :global(.post-qtable tbody tr + tr) {
+    border-top: 1px solid var(--c-line-soft);
+  }
+
+  .post-body :global(.post-qtable th),
+  .post-body :global(.post-qtable td) {
+    flex: 0 0 auto;
+    min-width: 0;
+    text-align: left;
+    font-weight: 400;
+    color: var(--c-body);
+  }
+
+  .post-body :global(.post-qtable thead th) {
+    font-size: 13px;
+    color: var(--c-muted);
+  }
+
+  .post-body :global(.post-qtable tr > :nth-child(1)) {
+    width: 28px;
+  }
+
+  .post-body :global(.post-qtable tbody th),
+  .post-body :global(.post-qtable tbody td:nth-child(2)) {
+    color: var(--c-ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .post-body :global(.post-qtable tr > :nth-child(2)) {
+    width: 40px;
+  }
+
+  .post-body :global(.post-qtable tr > :nth-child(3)) {
+    width: 64px;
+  }
+
+  .post-body :global(.post-qtable tr > :nth-child(4)) {
+    flex: 1 1 96px;
+  }
+
+  /* 메모: 번호 칸만큼 들여 그 문항 줄 아래에. 머리 줄의 "메모"는 화면에서만 숨긴다(화면 읽기 도구는 읽음) */
+  .post-body :global(.post-qtable tr > :nth-child(5)) {
+    flex: 1 1 100%;
+    padding-left: 36px;
+  }
+
+  .post-body :global(.post-qtable td:empty) {
+    display: none;
+  }
+
+  .post-body :global(.post-qtable thead th:nth-child(5)) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  @media (min-width: 768px) {
+    .post-body :global(.post-qtable) {
+      display: table;
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 15px;
+    }
+
+    .post-body :global(.post-qtable thead) {
+      display: table-header-group;
+    }
+
+    .post-body :global(.post-qtable tbody) {
+      display: table-row-group;
+    }
+
+    .post-body :global(.post-qtable tr) {
+      display: table-row;
+    }
+
+    .post-body :global(.post-qtable tr > :nth-child(n)),
+    .post-body :global(.post-qtable thead th:nth-child(5)) {
+      display: table-cell;
+      position: static;
+      width: auto;
+      height: auto;
+      padding: 11px 10px;
+      overflow: visible;
+      clip-path: none;
+      vertical-align: top;
+    }
+
+    .post-body :global(.post-qtable tr > :nth-child(1)) {
+      width: 58px;
+      padding-left: 20px;
+    }
+
+    .post-body :global(.post-qtable tr > :nth-child(2)) {
+      width: 62px;
+    }
+
+    .post-body :global(.post-qtable tr > :nth-child(3)) {
+      width: 92px;
+    }
+
+    .post-body :global(.post-qtable tr > :nth-child(4)) {
+      width: 160px;
+    }
+
+    .post-body :global(.post-qtable tr > :last-child) {
+      width: auto;
+      padding-right: 20px;
+    }
+  }
+
+  /*
    * 본문 표(post-body.ts tableHtml, 시안 post-tools admission-b): 휴대폰은 줄마다 카드, 768px 이상은 보통 표. 자바스크립트 없음.
    * 카드: 첫 칸(줄 머리)이 카드 제목, 나머지 칸은 "머리 글자  값"(data-label). 머리 줄은 화면에서만 숨긴다(화면 읽기 도구는 읽음).
    */

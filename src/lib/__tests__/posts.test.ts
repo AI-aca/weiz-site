@@ -2274,6 +2274,46 @@ test('접는 명단: 빌드 HTML 과 브라우저 DOM 이 같은 마크업, 글�
   assert.ok(g.title.includes('중1 · 2명'), '묶음 제목은 제목 글꼴');
 });
 
+// ── 접는 문항표(post-body.ts questions — W-HUB 내신분석) ───────────────────
+
+test('접는 문항표: 여는 줄 + 4~5칸 표 + 닫는 줄 → 늘 접힌 상자 안 문항 표, 칸은 글자 그대로 — 빌드 HTML 과 브라우저 DOM 같음', async () => {
+  const src = [
+    '::: 문항표: 전체 2문항 보기',
+    '| 번호 | 난이도 | 유형 | 단원 | 메모 |',
+    '| --- | --- | --- | --- | --- |',
+    '| 1 | 하 | 일반/교과 | **함수** \\| 활용 | <b>메모</b> https://fake.invalid/a |',
+    '| 2 | 상 | 융합 | 도형 |  |',
+    ':::',
+  ].join('\n');
+  const html = bodyToHtml(src).body;
+  assert.equal(
+    html,
+    '<details class="post-roster"><summary class="post-roster__head">전체 2문항 보기</summary><div class="post-roster__box"><table class="post-qtable" role="table">' +
+      '<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">번호</th><th scope="col" role="columnheader">난이도</th><th scope="col" role="columnheader">유형</th><th scope="col" role="columnheader">단원</th><th scope="col" role="columnheader">메모</th></tr></thead>' +
+      '<tbody role="rowgroup"><tr role="row"><th scope="row" role="rowheader">1</th><td role="cell">하</td><td role="cell">일반/교과</td><td role="cell">**함수** | 활용</td><td role="cell">&lt;b&gt;메모&lt;/b&gt; https://fake.invalid/a</td></tr>' +
+      '<tr role="row"><th scope="row" role="rowheader">2</th><td role="cell">상</td><td role="cell">융합</td><td role="cell">도형</td><td role="cell"></td></tr></tbody></table></div></details>',
+  );
+  const { blocksDom } = await import('../post-body.ts');
+  const fromDom = blocksDom(fakeDoc(), parseBody(src).blocks).map((n) => serialize(n as unknown as FakeNode)).join('\n');
+  assert.equal(quotes(fromDom), quotes(html));
+  const { postGlyphs } = await import('../post-fonts.ts');
+  const g = postGlyphs({ title: '제목', body: src, images: [], attachments: [] });
+  assert.ok(g.title.includes('전체 2문항 보기') && g.text.includes('융합'));
+  // 검색 · 공유 설명에는 누르는 말 · 기호가 나오지 않는다
+  assert.equal(plainText(`첫 문장\n${src}\n끝 문장`), '첫 문장 끝 문장');
+});
+
+test('접는 문항표: 모양이 맞지 않으면(닫는 줄 없음 · 3칸 · 6칸 · 제목 없음) 여는 줄은 글자, 표는 보통 표', () => {
+  const types = (src: string) => parseBody(src).blocks.map((b) => b.t);
+  const table = (n: number) => ['a', '---', '1'].map((c) => `|${` ${c} |`.repeat(n)}`).join('\n');
+  assert.deepEqual(types(`::: 문항표: 묶음\n${table(5)}\n:::`), ['questions']);
+  assert.deepEqual(types(`::: 문항표: 묶음\n${table(4)}\n:::`), ['questions']);
+  assert.deepEqual(types(`::: 문항표: 묶음\n${table(5)}`), ['p', 'table']);
+  assert.deepEqual(types(`::: 문항표: 묶음\n${table(3)}\n:::`), ['p', 'table', 'p']);
+  assert.deepEqual(types(`::: 문항표: 묶음\n${table(6)}\n:::`), ['p', 'table', 'p']);
+  assert.deepEqual(types(`::: 문항표:\n${table(5)}\n:::`), ['p', 'table', 'p']);
+});
+
 test('방문자 고정 안내 문구: 공지 갈래 말투(부드러운 합니다체)로 막힘 · 반말 · 되풀이 없음(docs/19 0-3)', async () => {
   const { toneCheck } = await import('../tone.ts');
   const { EVENT_GONE_NOTE, eventNoteText, gradeMismatchNotice } = await import('../post-event.ts');
