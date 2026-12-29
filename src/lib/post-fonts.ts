@@ -51,9 +51,9 @@ export function postGlyphs(
   const drawn = postBlocks({ type: post.type, category: post.category, template: post.template ?? null, template_data: post.template_data ?? null, body: post.body, images: post.images }, { reserveHref: '', centerName });
   // 글 끝 틀 요소(tail — 사진 뒤 예약 상자)의 글자도 넣는다
   const all = [...drawn.blocks, ...drawn.tail];
-  const blocks = all.flatMap((b): Block[] => (b.t === 'cta' || b.t === 'newsletter' || b.t === 'event' || b.t === 'facts' || b.t === 'admission' ? [] : b.t === 'classes' || b.t === 'roster' ? [b.table] : [b]));
+  const blocks = all.flatMap((b): Block[] => (b.t === 'cta' || b.t === 'newsletter' || b.t === 'event' || b.t === 'facts' || b.t === 'admission' ? [] : b.t === 'classes' || b.t === 'roster' || b.t === 'questions' ? [b.table] : [b]));
   // 접는 명단(post-body.ts): 제목 줄(600)은 제목 글꼴. 표는 위에서 보통 표로 풀어 머리 · 줄 머리 · 칸 글자가 함께 든다
-  const rosterTitles = all.flatMap((b) => (b.t === 'roster' ? [inlineText(b.title)] : []));
+  const rosterTitles = all.flatMap((b) => (b.t === 'roster' || b.t === 'questions' ? [inlineText(b.title)] : []));
   // 요점 상자(post-facts.ts): 배지 · 상자 제목(600)은 제목 글꼴, 이름 · 값은 본문 글꼴 — 소식지처럼 두 글꼴에 모두 넣는다(글자 수가 적다).
   const facts = all.flatMap((b) => (b.t === 'facts' ? [factsText(b.node)] : []));
   // 입시정보 틀 요소(post-admission.ts — 일정 카드 · 안내 줄 · 출처 줄): 카드 제목(600)은 제목 글꼴, 나머지는 본문 글꼴 — 두 글꼴에 모두 넣는다(글자 수가 적다).
@@ -77,7 +77,7 @@ export function postGlyphs(
           ? b.items.map(inlineText).join(' ')
           : b.t === 'table'
             ? [b.head, ...b.rows].flat().map(inlineText).join(' ')
-            : b.t === 'roster'
+            : b.t === 'roster' || b.t === 'questions'
               ? '' // 위 blocks 에서 표로 풀었다(여기 오지 않음)
               : inlineText(b.c),
     ),

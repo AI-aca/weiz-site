@@ -35,7 +35,7 @@ const BRACKET = /\[[^[\]\n]{1,200}\](?!\()/g;
 test('유형 A: 소제목 순서 · 표 3개가 parseBody 에서 표로 읽히고, 칸 글자 | 가 그대로 돌아온다', () => {
   const post = renderExamAnalysis(req(analysisBody()));
   const { blocks } = parseBody(post.body);
-  assert.deepEqual(headings(blocks), ['시험 개요', '출제 경향', '단원별 출제 비중', '문항 유형 분포', '난이도 분포', '학습 전략']);
+  assert.deepEqual(headings(blocks), ['시험 개요', '출제 경향', '단원별 출제 비중', '문항 형태', '난이도 분포', '학습 전략']);
   const [unit, form, level] = tables(blocks);
   assert.deepEqual(headTexts(unit), ['단원', '비중', '비고']);
   assert.deepEqual(rowTexts(unit), [
@@ -43,7 +43,7 @@ test('유형 A: 소제목 순서 · 표 3개가 parseBody 에서 표로 읽히�
     ['연립방정식', '30%', ''],
     ['부등식 | 활용', '35%', ''],
   ]);
-  assert.deepEqual(headTexts(form), ['유형', '문항 수', '비율']);
+  assert.deepEqual(headTexts(form), ['형태', '문항 수', '비율']);
   assert.deepEqual(rowTexts(form), [
     ['객관식', '18문항', '81.8%'],
     ['서술형', '4문항', '18.2%'],
@@ -91,8 +91,8 @@ test('칸 이스케이프: 줄바꿈 · 여러 빈칸은 빈칸 하나, | 는 \\
 test('유형 A 기본 제목 · 요약: 대괄호 없음, 센터 이름으로 시작하지 않음, 다룬 내용만 요약에', () => {
   const r = req(analysisBody());
   assert.equal(defaultAnalysisTitle(r), '2026년 2학기 가짜중학교 중2 수학 기말고사 분석');
-  assert.equal(defaultAnalysisSummary(r), '가짜중학교 중2 2026년 2학기 기말고사 수학 출제 경향 · 단원별 비중 · 학습 전략을 정리했어요.');
-  assert.equal(defaultAnalysisSummary(req(analysisBody({ analysis: { overview: '개요' } }))), '가짜중학교 중2 2026년 2학기 기말고사 수학 시험 분석이에요.');
+  assert.equal(defaultAnalysisSummary(r), '가짜중학교 중2 2026년 2학기 기말고사 수학 출제 경향 · 단원별 비중 · 학습 전략을 정리했습니다.');
+  assert.equal(defaultAnalysisSummary(req(analysisBody({ analysis: { overview: '개요' } }))), '가짜중학교 중2 2026년 2학기 기말고사 수학 시험 분석입니다.');
   const post = renderExamAnalysis(r);
   for (const s of [post.title, post.summary, post.body]) assert.equal(s.match(BRACKET), null, s);
   assert.equal(post.cover_url, null);

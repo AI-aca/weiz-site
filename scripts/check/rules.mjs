@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import { BANNED_PHRASES } from '../../src/lib/content-rules.ts';
+import { blankExamNotesHtml } from '../../src/lib/exam-notes.ts';
 import { PROMPT_MARKER } from '../../supabase/functions/_shared/prompt-marker.ts';
 import { checkRemovedFeatures, isRemovedFeaturesTarget } from './removed-features.mjs';
 import { checkEventNames, isEventNamesTarget } from './event-names.mjs';
@@ -285,8 +286,9 @@ export const rules = [
     applies: (f) =>
       (f.startsWith('src/') && TEXT_EXT.test(f) && !BANNED_LIST_FILES.has(f)) ||
       (f.startsWith('dist/') && /\.(html|js)$/.test(f)),
-    check(_file, text) {
+    check(file, source) {
       const findings = [];
+      const text = file.startsWith('dist/') && file.endsWith('.html') ? blankExamNotesHtml(source) : source;
       for (const phrase of BANNED_PHRASES) {
         phrase.re.lastIndex = 0;
         let m;
@@ -304,7 +306,7 @@ export const rules = [
     scope: 'both',
     applies: (f) => (f.startsWith('dist/') && f.endsWith('.html') && !f.startsWith('dist/admin/')) || /^src\/data\/[^/]+\.json$/.test(f),
     check(file, text) {
-      const body = file.endsWith('.json') ? jsonStringValues(text) : visibleHtmlText(text);
+      const body = file.endsWith('.json') ? jsonStringValues(text) : visibleHtmlText(blankExamNotesHtml(text));
       return findExaggeration(body).map((h) => ({
         line: lineOf(body, h.index),
         message: `"${h.match}" — ${h.why} 고칠 곳: ${file.startsWith('dist/') ? '이 페이지를 만드는 src 의 글자 · 자료' : '이 자료 파일의 글자 값'}.`,

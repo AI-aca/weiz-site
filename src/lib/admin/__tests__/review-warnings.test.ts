@@ -265,7 +265,7 @@ test('확인 대기 읽기: 요청한 사람 칸을 읽어 W-HUB · 운영실 ·
   assert.match(withText.selects.posts, /,summary,body$/);
   assert.match(withText.selects.events, /(^|,)requested_by(,|$)/);
   assert.deepEqual(r.items.map((x) => `${x.kind}-${x.id}:${x.from}`), ['story-9:whub', 'notice-10:staff', 'story-11:none', 'event-ev:staff']);
-  assert.deepEqual(r.items[0].text, { title: '가짜 W-HUB 글', summary: '가짜 요약', body: '가짜 본문', template: null });
+  assert.deepEqual(r.items[0].text, { title: '가짜 W-HUB 글', summary: '가짜 요약', body: '가짜 본문', template: null, category: '내신분석' });
 
   const plain = fakeClient(tables);
   const d = await loadQueue(plain.client);
@@ -352,4 +352,36 @@ test('말투 갈래(docs/19 0절 2026-12-22): 센터 이야기(type story · 수
   assert.ok(rules({ ...haeyo, type: 'notice' }).includes('haeyo'));
   assert.ok(rules({ ...haeyo, type: 'story', body: '융해와 응고를 화살표로 이었어요. 열의 출입도 적었습니다.' }).includes('mixed_ending'));
   assert.ok(rules({ title: '자습실 이용', summary: '자습실을 새로 엽니다.', body: '자습실을 새로 열었다.', type: 'notice' }).includes('banmal'));
+});
+
+const EXAM = (over: object = {}) => ({
+  type: 'story',
+  category: '내신분석',
+  title: '가짜중 중2 수학 분석',
+  summary: '가짜중 중2 수학 시험을 정리했습니다.',
+  body: ['## 시험 개요', '', '평이한 난이도의 시험지임. 계산 문항이 많았습니다.', '', '- 총 문항 수: 2문항', '- 난이도: 중상', '', '## 눈여겨볼 문항', '', '### 2번 · 난이도 상 · 융합 · 도형', '', '둘레의 길이를 구하는 문제.', '', '## 문항별 분석', '',
+    '::: 문항표: 전체 2문항 보기', '| 번호 | 난이도 | 유형 | 단원 | 메모 |', '| --- | --- | --- | --- | --- |', '| 1 | 하 | 일반/교과 | 함수 |  |', '| 2 | 상 | 융합 | 도형 | 둘레의 길이를 구하는 문제. |', ':::', '', '## 학습 전략', '', '- 오답을 다시 풀어 보세요.'].join('\n'),
+  ...over,
+});
+
+test('내신분석(합니다체, 원장님 결정 2026-12-29): 합니다체가 아닌 문장이 있으면 "말투 확인 필요"가 목록 카드 · 확인 화면에 보인다', () => {
+  const w = reviewWarnings(EXAM());
+  const formal = w.tone.filter((x) => x.rule === 'exam_formal').map((x) => x.sentence);
+  assert.deepEqual(formal, ['평이한 난이도의 시험지임.', '둘레의 길이를 구하는 문제.', '오답을 다시 풀어 보세요.']);
+  assert.match(WARN_TEXT.card(w), /말투 확인 필요$/);
+  assert.match(WARN_TEXT.toneTitle(w), /^말투 확인 필요 — 합니다체가 아닌 문장 3개/);
+  assert.ok(toneLine(w.tone[0]).startsWith('본문 · 말투 확인 필요: "평이한 난이도의 시험지임."'));
+  // 모두 합니다체면 없음
+  const ok = reviewWarnings(EXAM({ body: '## 시험 개요\n\n평이한 난이도의 시험입니다.\n\n- 난이도: 중상' }));
+  assert.deepEqual([ok.tone, WARN_TEXT.card(ok), WARN_TEXT.toneTitle(ok)], [[], '', '말투 경고 0건']);
+  // 다른 센터 이야기 분류는 지금처럼 해요체
+  assert.deepEqual(reviewWarnings({ type: 'story', category: '센터 이모저모', title: '겨울 자습실', summary: '넓어진 책상을 사진으로 담았어요.', body: '자습실을 새로 열었어요.' }).tone, []);
+});
+
+test('확인 대기 목록: 카드 경고를 재는 글자에 분류(category)가 함께 온다', async () => {
+  const row = { id: 7, type: 'story', category: '내신분석', title: '제목', summary: '', body: '시험지임.', template: null, center_id: 'cheongna', requested_at: '2026-12-29T00:00:00Z' };
+  const query = (data: unknown[]) => ({ select: () => ({ eq: () => ({ order: async () => ({ data, error: null }) }) }) });
+  const supabase = { from: (t: string) => query(t === 'posts' ? [row] : []) };
+  const { items } = await loadQueue(supabase as never, { withText: true });
+  assert.equal(WARN_TEXT.card(reviewWarnings({ ...items[0].text, type: items[0].kind })), '말투 확인 필요');
 });

@@ -257,3 +257,24 @@ test('대괄호 줄은 칸 · 걸린 글자만(이유는 목록 제목 아래 �
   // 문장으로 보이는 길(resource · results 의 한 줄 안내 · 같은 내용 확인 열쇠)은 이유까지 그대로
   assert.ok(hitLine(hits[0]).endsWith(PLACEHOLDER_WHY), hitLine(hits[0]));
 });
+
+test('교재 단계 이름 예외(총괄 결정 2026-12-29): 공개 버튼과 빌드 결과 검사가 문항 메모의 붙여 쓴 "최고수준" 한 낱말만 함께 받는다', () => {
+  const post = (note, over = {}) => ({
+    title: '가짜중 중2 수학 분석',
+    summary: '',
+    body: ['## 시험 개요', '', '평이한 시험입니다.', '', '## 눈여겨볼 문항', '', '### 14번 · 난이도 상 · 신경향 · 식의 계산', '', note, '', '## 문항별 분석', '', '::: 문항표: 전체 1문항 보기', tableMarkdown(['번호', '난이도', '유형', '단원', '메모'], [['14', '상', '신경향', '식의 계산', note]]), ':::'].join('\n'),
+    ...over,
+  });
+  const button = (p) => publishCheck(postCheckFields(p)).filter((x) => x.kind === 'banned').length;
+  const built = (p, id) => rules.find((r) => r.id === id).check('dist/cheongna/stories/1/index.html', `<h1>${p.title}</h1><p>${p.summary}</p>${bodyToHtml(p.body).body}`).length;
+  const counts = (p) => [button(p), built(p, 'banned-phrases'), built(p, 'visible-exaggeration')];
+  assert.deepEqual(counts(post('일품의 최고수준 문제와 똑같은 문제가 출제되었습니다.')), [0, 0, 0]);
+  for (const note of ['최고 수준 문제입니다.', '최고의 문제입니다.']) assert.deepEqual(counts(post(note)), [2, 2, 2], note);
+  assert.deepEqual(counts(post('최고수준의 수업입니다.')).slice(0, 2), [2, 2]);
+  const s = '최고수준 문제입니다.';
+  assert.deepEqual(counts(post('메모입니다.', { title: s })), [1, 1, 1]);
+  assert.deepEqual(counts(post('메모입니다.', { summary: s })), [1, 1, 1]);
+  assert.deepEqual(counts({ ...post('메모입니다.'), body: `## 시험 개요\n\n${s}` }), [1, 1, 1]);
+  // 메모 다음 구역으로 새지 않는다
+  assert.deepEqual(counts({ ...post('메모입니다.'), body: `${post('메모입니다.').body}\n\n## 학습 전략\n\n${s}` }), [1, 1, 1]);
+});

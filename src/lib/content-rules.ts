@@ -70,6 +70,24 @@ export const BANNED_PHRASES: readonly BannedPhrase[] = [
   },
 ];
 
+/**
+ * 예외 하나(총괄 결정 2026-12-29): 내신분석 글의 문항 메모 안에 붙여 쓴 교재 단계 이름 한 낱말(`최(고)수준`).
+ * 과대광고 표현이 아니라 교재에 적힌 단계 이름이다. 앞뒤에 한글 · 영문 · 숫자가 붙거나 띄어 쓰면 예외가 아니다(조사가 붙은 꼴도 막는다).
+ * 제목 · 요약 · 총평 등 메모 밖의 글자는 지금처럼 막는다. 세 곳이 이 낱말 규칙을 함께 쓴다(시험: scripts/check/course-level.test.mjs 가 같은 입력으로 셋을 견준다):
+ *   수신(supabase/functions/whub-ingest/guard.ts — 받은 칸을 알고 있어 메모 칸만) ·
+ *   공개 버튼(admin/publish-check.ts)과 빌드 결과(scripts/check/rules.mjs — 보이는 과장 낱말 검사 포함) — 둘은 글 화면 HTML 의 같은 자리(exam-notes.ts)
+ * 찾은 낱말을 같은 길이의 빈칸으로 바꾼 글을 돌려준다(글자 자리는 그대로) — 금지 · 과장 낱말을 찾을 때만 쓴다.
+ */
+const COURSE_LEVEL = new RegExp(`(?<![가-힣A-Za-z0-9])${w(0xcd5c, 0xace0, 0xc218, 0xc900)}(?![가-힣A-Za-z0-9])`, 'g');
+export const blankCourseLevel = (note: string): string => note.replace(COURSE_LEVEL, (m) => ' '.repeat(m.length));
+
+/** 문항 메모가 놓이는 자리의 소제목("## 눈여겨볼 문항" 아래 "### 14번 · 난이도 상 · …" · "### 서답형 1 · …" — 번호 이름과 가운뎃점으로 시작. 난이도 · 유형 · 단원이 모두 비면 숫자가 든 번호 이름만) — whub-ingest/render.ts 와 같은 글자 */
+export const NOTABLE_HEADING = '눈여겨볼 문항';
+export const NOTE_HEADING_RE = /^[^·\s][^·]{0,11} · \S|^(?=.*\d)[^·\s][^·]{0,11}$/;
+
+/** 메모가 꾸밈 없는 글인가(표 · 목록 · 소제목 줄이 없음). 그런 줄은 글 화면에서 메모 문단이 아닌 것이 되므로 예외를 주지 않는다 */
+export const isPlainNote = (note: string): boolean => !note.split('\n').some((l) => /^\s*(?:\||#{1,3}\s|[-*]\s|\d+[.)]\s)/u.test(l));
+
 export interface BannedHit {
   /** 걸린 글자 */
   match: string;

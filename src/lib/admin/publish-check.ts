@@ -42,6 +42,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { findBanned } from '../content-rules.ts';
+import { findBannedInBody } from '../exam-notes.ts';
 import { conceptMode, isTemplateCode, templateTexts } from '../post-template.ts';
 import { inlineText, isImageRef, parseBody } from '../post-body.ts';
 import { ROSTER_SCORE_MIN, isMaskedName, rosterScoreColumn, scoreBelowMin, scoreNotNumber } from '../roster-rules.ts';
@@ -376,7 +377,8 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
     const add = (kind: CheckKind, index: number, len: string, match: string, why: string, from = text) =>
       hits.push({ kind, field: label, sentence: sentenceAt(from, index, len.length), match, why });
 
-    for (const b of findBanned(text)) add('banned', b.index, b.match, b.match, shortWhy(b.why));
+    // 문항 메모 안의 교재 단계 이름 한 낱말만 예외(exam-notes.ts — 빌드 결과 검사와 같은 함수)
+    for (const b of (kind === 'body' || label === '본문' ? findBannedInBody : findBanned)(text)) add('banned', b.index, b.match, b.match, shortWhy(b.why));
 
     // 주민번호를 먼저 지워 같은 숫자가 전화번호로 다시 잡히지 않게 한다.
     let rest = text;

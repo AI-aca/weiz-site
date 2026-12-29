@@ -19,12 +19,14 @@
  *   | 이름 | … |        "::: 명단 펼침: 제목" 이면 처음부터 펼쳐 둔다. 표는 휴대폰에서도 카드가 아니라 촘촘한 표로 보인다
  *   :::                (긴 명단 — W-HUB 내신 우수자 명단, supabase/functions/whub-ingest/render.ts). 모양이 맞지 않으면 여는 줄 · 닫는 줄은 글자, 표는 보통 표.
  *                      명단의 제목 · 머리 · 칸은 글자 한 덩이로만 그린다(**굵게** · *기울임* · [링크](주소) · 맨 주소 모두 글자 그대로).
+ *   ::: 문항표: 제목   접는 문항표(W-HUB 내신분석): 여는 줄 + 바로 아래 표(4~5칸 — 번호 · 난이도 · 유형 · 단원 · 메모) + 닫는 줄. 늘 접어 둔다.
+ *                      칸 글자는 명단처럼 글자 그대로. 휴대폰에서는 메모가 그 문항 줄 아래로 내려간다(가로로 넘치지 않음).
  *
  * 평범한 글자만 넣어도 문단·줄바꿈 그대로 읽힌다. 본문에 넣지 않은 본문 이미지는 본문 아래에 순서대로 붙는다.
  * 같은 해석 결과(parseBody)를 빌드(bodyToHtml, 문자열 이스케이프)와 브라우저(renderBody, textContent)가 그린다.
  */
 import { safeUrl, type PostImage } from './posts.ts';
-import { rosterOf, splitTableRow, tableSpans } from './body-table.ts';
+import { questionsOf, rosterOf, splitTableRow, tableSpans } from './body-table.ts';
 import { dateNodes, dateParts } from './date-parts.ts';
 import { bundleCells, type BundleCell } from './bundle-cells.ts';
 import { checkedThumb } from './image-thumb.ts';
@@ -56,7 +58,9 @@ export type Block =
   /** 머리 줄 1줄 + 자료 줄. 모든 줄의 칸 수는 head.length 와 같다. */
   | { t: 'table'; head: Inline[][]; rows: Inline[][][] }
   /** 접는 명단(제목 + 표 하나). open: 처음부터 펼침 */
-  | { t: 'roster'; title: Inline[]; open: boolean; table: { t: 'table'; head: Inline[][]; rows: Inline[][][] } };
+  | { t: 'roster'; title: Inline[]; open: boolean; table: { t: 'table'; head: Inline[][]; rows: Inline[][][] } }
+  /** 접는 문항표(제목 + 4~5칸 표) */
+  | { t: 'questions'; title: Inline[]; table: { t: 'table'; head: Inline[][]; rows: Inline[][][] } };
 
 const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/;
 /** 문장 끝 구두점은 주소에서 뺀다. */
@@ -277,12 +281,15 @@ export function parseBody(src: string | null | undefined, images: readonly PostI
     // 접는 명단: 여는 줄 바로 아래가 표(2~4칸)이고, 표 바로 아래가 닫는 줄일 때만(아니면 여는 줄은 글자) — 목록 설명과 같은 판정(body-table.ts rosterOf).
     const rosterEnd = spans.get(i + 1);
     const roster = rosterEnd === undefined ? null : rosterOf(lines, { head: i + 1, end: rosterEnd });
-    if (roster && rosterEnd !== undefined) {
+    const questions = rosterEnd === undefined ? null : questionsOf(lines, { head: i + 1, end: rosterEnd });
+    if ((roster || questions) && rosterEnd !== undefined) {
       const headCells = splitTableRow(lines[i + 1]);
       flush();
       // 명단 칸은 글자 한 덩이로만 그린다(굵게 · 링크 · 맨 주소 자동 링크 없음) — 바깥에서 받은 칸 글자가 링크 · 꾸밈이 되지 않게
       const rows = lines.slice(i + 3, rosterEnd + 1).map((l) => fit(splitTableRow(l), headCells.length, '').map(plainInline));
-      blocks.push({ t: 'roster', title: plainInline(roster.title), open: roster.open, table: { t: 'table', head: headCells.map(plainInline), rows } });
+      const table = { t: 'table' as const, head: headCells.map(plainInline), rows };
+      if (roster) blocks.push({ t: 'roster', title: plainInline(roster.title), open: roster.open, table });
+      else blocks.push({ t: 'questions', title: plainInline(questions ?? ''), table });
       i = rosterEnd + 1;
       continue;
     }
@@ -534,6 +541,22 @@ export function rosterHtml(b: Extract<Block, { t: 'roster' }>): string {
   return `<details class="post-roster"${b.open ? ' open=""' : ''}><summary class="post-roster__head">${inlineHtml(b.title)}</summary><div class="post-roster__box"><table class="post-roster__table"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div></details>`;
 }
 
+/**
+ * 접는 문항표: 명단과 같은 접는 상자 안에 문항 표(PostArticle.astro .post-qtable). 휴대폰은 한 문항이 한 줄(번호 · 난이도 · 유형 · 단원)이고
+ * 메모는 그 아래 줄로 내려간다 — 줄 모양(display: flex)에서도 화면 읽기 도구가 표로 읽도록 role 을 함께 적는다.
+ */
+/** 번호 칸에 숫자가 아닌 이름("서답형 1")이 있으면 그 칸을 넓힌다 */
+const questionsClass = (b: Extract<Block, { t: 'questions' }>): string =>
+  `post-qtable${b.table.rows.some((r) => !/^\d*$/.test(inlineText(r[0] ?? []))) ? ' post-qtable--named' : ''}`;
+
+export function questionsHtml(b: Extract<Block, { t: 'questions' }>): string {
+  const head = b.table.head.map((c) => `<th scope="col" role="columnheader">${inlineHtml(c)}</th>`).join('');
+  const rows = b.table.rows
+    .map((r) => `<tr role="row">${r.map((c, i) => (i === 0 ? `<th scope="row" role="rowheader">${inlineHtml(c)}</th>` : `<td role="cell">${inlineHtml(c)}</td>`)).join('')}</tr>`)
+    .join('');
+  return `<details class="post-roster"><summary class="post-roster__head">${inlineHtml(b.title)}</summary><div class="post-roster__box"><table class="${questionsClass(b)}" role="table"><thead role="rowgroup"><tr role="row">${head}</tr></thead><tbody role="rowgroup">${rows}</tbody></table></div></details>`;
+}
+
 export function blocksToHtml(blocks: readonly Block[]): string {
   return blocks
     .map((b) => {
@@ -554,6 +577,8 @@ export function blocksToHtml(blocks: readonly Block[]): string {
           return tableHtml(b);
         case 'roster':
           return rosterHtml(b);
+        case 'questions':
+          return questionsHtml(b);
       }
     })
     .join('\n');
@@ -709,12 +734,34 @@ export function rosterDom(doc: Document, b: Extract<Block, { t: 'roster' }>): HT
   return details;
 }
 
+/** questionsHtml 과 같은 모양(브라우저, textContent 만) */
+export function questionsDom(doc: Document, b: Extract<Block, { t: 'questions' }>): HTMLElement {
+  const el = (tag: string, attrs: Record<string, string>, ...kids: HTMLElement[]) => {
+    const e = doc.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    e.append(...kids);
+    return e;
+  };
+  const cell = (tag: string, attrs: Record<string, string>, c: Inline[]) => {
+    const e = el(tag, attrs);
+    inlineDom(doc, e, c);
+    return e;
+  };
+  const head = el('tr', { role: 'row' }, ...b.table.head.map((c) => cell('th', { scope: 'col', role: 'columnheader' }, c)));
+  const rows = b.table.rows.map((r) =>
+    el('tr', { role: 'row' }, ...r.map((c, i) => (i === 0 ? cell('th', { scope: 'row', role: 'rowheader' }, c) : cell('td', { role: 'cell' }, c)))),
+  );
+  const table = el('table', { class: questionsClass(b), role: 'table' }, el('thead', { role: 'rowgroup' }, head), el('tbody', { role: 'rowgroup' }, ...rows));
+  return el('details', { class: 'post-roster' }, cell('summary', { class: 'post-roster__head' }, b.title), el('div', { class: 'post-roster__box' }, table));
+}
+
 export function blocksDom(doc: Document, blocks: readonly Block[]): HTMLElement[] {
   return blocks.map((b) => {
     if (b.t === 'img') return figureDom(doc, b);
     if (b.t === 'gallery') return bundleDom(doc, b.items);
     if (b.t === 'table') return tableDom(doc, b);
     if (b.t === 'roster') return rosterDom(doc, b);
+    if (b.t === 'questions') return questionsDom(doc, b);
     if (b.t === 'list') {
       const list = doc.createElement(b.ordered ? 'ol' : 'ul');
       for (const item of b.items) {

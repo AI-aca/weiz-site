@@ -15,20 +15,24 @@
  *   name_suspect 유형 C 명단의 학교 칸에 사람 이름 의심(personNameSuspects)이 1건이라도 있음(학교 칸은 이름이 올 자리가 아니므로 막는다)
  * 유형 C 명단: 본문 검사는 명단을 뺀 머리 글(RenderedPost.checkBody)만 본다 — 가린 이름 수백 개가 사람 이름 의심 수에 들지 않게.
  *   제목 · 요약 · 학교 · 시험 · 기준 같은 자유 글 칸의 이름 검사는 그대로다. 명단의 학교 칸은 줄마다(같은 글자는 한 번만 재고) 같은 막음 검사를 한다.
+ * 금지 · 과장 낱말의 예외는 하나: 문항 메모 안에 붙여 쓴 교재 단계 이름(content-rules.ts blankCourseLevel, 총괄 결정 2026-12-29).
+ *   메모 칸에만 준다 — 총평 · 경향 등에 메모 모양을 흉내 내 써도 막고, 메모 안에 표 · 목록 · 소제목이 있으면 막는다.
+ * 유형 A 문항별 자료: 본문 검사는 문항표를 뺀 글(checkBody)을 보고, 문항마다 메모 · 난이도 · 형태 · 유형 · 단원을 따로 막음 검사한다(칸 자리 analysis.questions[i].칸).
+ * 말투 갈래: 유형 A 는 합니다체(원장님 결정 2026-12-29), 유형 B · C 는 센터 이야기 해요체.
  * 경고(guard_summary 에 수만 남기고 pending 으로 넣는다 — 원장님이 /admin/review/ 에서 본다)
  *   name_suspect 사람 이름 의심(ai-guard.ts personNameSuspects)
  *   tone         말투(tone.ts toneCheck, source 'human')
  * 응답 · 기록에는 칸 이름 · 규칙 이름 · 수만 넣는다(걸린 글자 · 개인정보 원문은 넣지 않는다).
  */
-import { personNames, personNameSuspects } from '../_shared/ai-guard.ts';
+import { NAME_LISTS, personNames, personNameSuspects } from '../_shared/ai-guard.ts';
 import { isMaskedName } from '../_shared/roster-rules.ts';
 import { HONORS_LIST_SCHOOL_ENDINGS, HONORS_LIST_SCHOOL_GRADE_TAIL } from './config.ts';
-import { findBanned } from '../_shared/content-rules.ts';
+import { blankCourseLevel, findBanned, isPlainNote } from '../_shared/content-rules.ts';
 import { emailPattern, phonePattern, rrnPattern } from '../_shared/privacy-patterns.ts';
 import { HIDDEN_CHAR_RE, hasBidiControl, hiddenTextHits, stripHidden } from '../_shared/text-guard.ts';
 import { findExaggeration, toneCheck } from '../_shared/tone.ts';
 import type { IngestRequest } from './request.ts';
-import type { RenderedPost } from './render.ts';
+import { renderPost, type RenderedPost } from './render.ts';
 
 /** ai-guard.ts 의 HQ_RE 와 같은 식(그 파일은 내보내지 않는다 — 시험 guard 묶음이 aiTextCheck 결과와 맞대 본다) */
 export const HQ_SOURCE = '(?:와이즈만|본사|전국)[^\\n]{0,40}?\\p{N}';
@@ -64,7 +68,7 @@ export interface GuardResult {
   summary: GuardSummary;
 }
 
-export const GUARD_VERSION = 'whub-guard-3';
+export const GUARD_VERSION = 'whub-guard-4';
 
 /** 가린 이름 판정(한 곳 — src/lib/roster-rules.ts, 서버는 _shared 복사본). 시험이 같은 함수를 부르게 다시 내보낸다 */
 export { isMaskedName };
@@ -92,6 +96,20 @@ export function guardFields(req: IngestRequest, post: RenderedPost): [string, st
   return fields;
 }
 
+/** 금지 · 과장 낱말을 찾을 메모 글자(교재 단계 이름만 빈칸으로 — 꾸밈 없는 메모일 때) */
+const noteWords = (note: string): string => (isPlainNote(note) ? blankCourseLevel(note) : note);
+
+/** 금지 · 과장 낱말을 찾을 본문: 유형 A 는 메모만 위처럼 바꿔 다시 그린 글, 나머지는 본문 그대로 */
+function wordsBody(req: IngestRequest, post: RenderedPost): string {
+  if (req.kind !== 'exam_analysis' || !req.analysis.questions.some((q) => q.note)) return post.checkBody ?? post.body;
+  const questions = req.analysis.questions.map((q) => ({ ...q, note: q.note && noteWords(forCheck(q.note)) }));
+  const again = renderPost({ ...req, analysis: { ...req.analysis, questions } }, '');
+  return again.checkBody ?? again.body;
+}
+
+/** 문항 하나의 글자 칸 */
+const QUESTION_FIELDS = ['note', 'no', 'difficulty', 'form', 'type', 'unit'] as const;
+
 /** 원본 글자 칸 모두(보이지 않는 글자 검사용 — 본문 만들기에서 빈칸이 정리되기 전 값) */
 export function rawFields(req: IngestRequest): [string, string][] {
   const out: [string, string][] = [
@@ -116,18 +134,20 @@ export function rawFields(req: IngestRequest): [string, string][] {
   a.unit_weights.forEach((u, i) => out.push([`analysis.unit_weights[${i}]`, `${u.unit}\n${u.weight}\n${u.note ?? ''}`]));
   a.study_tips.forEach((t, i) => out.push([`analysis.study_tips[${i}]`, t]));
   a.form_dist.forEach((r, i) => out.push([`analysis.form_dist[${i}]`, `${r.label}\n${r.ratio ?? ''}`]));
+  a.type_dist.forEach((r, i) => out.push([`analysis.type_dist[${i}]`, `${r.label}\n${r.ratio ?? ''}`]));
+  a.questions.forEach((q, i) => QUESTION_FIELDS.forEach((k) => out.push([`analysis.questions[${i}].${k}`, String(q[k] ?? '')])));
   a.difficulty_dist.forEach((r, i) => out.push([`analysis.difficulty_dist[${i}]`, `${r.label}\n${r.ratio ?? ''}`]));
   return out;
 }
 
-/** 한 칸 글자의 막음 규칙(hidden 은 rawFields 에서 따로 본다) */
-function blockRules(t: string): BlockRule[] {
+/** 한 칸 글자의 막음 규칙(hidden 은 rawFields 에서 따로 본다). words: 금지 · 과장 낱말을 찾을 글자(문항 메모의 교재 단계 이름만 뺀 것, content-rules.ts) */
+function blockRules(t: string, words = t): BlockRule[] {
   const out: BlockRule[] = [];
   if (privacyCount(t) > 0) out.push('privacy');
   if (personNames(t).length > 0) out.push('person_name');
-  if (findBanned(t).length > 0) out.push('banned');
+  if (findBanned(words).length > 0) out.push('banned');
   if (hasHqResult(t)) out.push('hq_result');
-  if (findExaggeration(t).length > 0) out.push('exaggeration');
+  if (findExaggeration(words).length > 0) out.push('exaggeration');
   return out;
 }
 
@@ -169,10 +189,32 @@ export function checkIngestText(req: IngestRequest, post: RenderedPost, centerNa
   for (const [field, value] of rawFields(req)) if (value && hasHidden(value)) add(field, 'hidden');
 
   let suspects = 0;
+  // 유형 A 문항: 글자마다 한 번만 재고, 걸린 문항 자리를 먼저 적는다. 문항표에만 나오는 글자(본문 검사 글에 없는 것)는 이름 의심도 센다
+  if (req.kind === 'exam_analysis') {
+    const seen = new Map<string, BlockRule[]>();
+    const body = forCheck(post.checkBody ?? post.body);
+    req.analysis.questions.forEach((q, i) =>
+      QUESTION_FIELDS.forEach((k) => {
+        const t = forCheck(String(q[k] ?? ''));
+        if (!t) return;
+        // 메모는 예외가 있어 다른 칸과 따로 기억한다
+        const key = `${k === 'note'}\n${t}`;
+        let rules = seen.get(key);
+        if (!rules) {
+          seen.set(key, (rules = blockRules(t, k === 'note' ? noteWords(t) : t)));
+          if (k !== 'note' && !body.includes(t)) suspects += personNameSuspects(t).length;
+          // 번호 칸에 이름만 적힌 글(호칭이 없어 이름 검사가 세지 않는다)
+          if (k === 'no' && NAME_LISTS.isNameShape(t)) suspects += 1;
+        }
+        for (const rule of rules) add(`analysis.questions[${i}].${k}`, rule);
+      }),
+    );
+  }
+  const bodyWords = forCheck(wordsBody(req, post));
   for (const [field, value] of guardFields(req, post)) {
     const t = forCheck(value);
     if (!t) continue;
-    for (const rule of blockRules(t)) add(field, rule);
+    for (const rule of blockRules(t, field === 'body' ? bodyWords : t)) add(field, rule);
     suspects += personNameSuspects(t).length;
   }
 
@@ -203,7 +245,8 @@ export function checkIngestText(req: IngestRequest, post: RenderedPost, centerNa
   const tone = toneCheck(
     { title: forCheck(post.title), summary: forCheck(post.summary), body: forCheck(post.checkBody ?? post.body) },
     // 센터 이야기 갈래(docs/19 0절 2026-12-22): 고정 문구는 해요체. W-HUB 가 보낸 글이 합니다체면 섞임 경고(사람 글이라 막지 않음)
-    { source: 'human', centerNames, genre: 'story' },
+    // 내신분석(유형 A)은 합니다체라 공지 갈래로 잰다(원장님 결정 2026-12-29)
+    { source: 'human', centerNames, genre: req.kind === 'exam_analysis' ? 'notice' : 'story' },
   );
   const toneWarns = tone.hits.filter((h) => h.level === 'warn');
   const toneRules = [...new Set(toneWarns.map((h) => h.rule))];
