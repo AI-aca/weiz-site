@@ -4,7 +4,8 @@
  * 오류 문구는 "왜 금지인지 + 무엇으로 고칠지"를 담는다.
  */
 import path from 'node:path';
-import { BANNED_PHRASES, blankCourseLevel, NOTABLE_HEADING, NOTE_HEADING_RE } from '../../src/lib/content-rules.ts';
+import { BANNED_PHRASES } from '../../src/lib/content-rules.ts';
+import { blankExamNotesHtml } from '../../src/lib/exam-notes.ts';
 import { PROMPT_MARKER } from '../../supabase/functions/_shared/prompt-marker.ts';
 import { checkRemovedFeatures, isRemovedFeaturesTarget } from './removed-features.mjs';
 import { checkEventNames, isEventNamesTarget } from './event-names.mjs';
@@ -96,24 +97,6 @@ export function visibleHtmlText(html) {
     .replace(/<style\b[\s\S]*?<\/style>/gi, spaces)
     .replace(/<!--[\s\S]*?-->/g, spaces)
     .replace(/<[^>]*>/g, (tag) => (BREAK_TAG.test(tag) ? `。${spaces(tag.slice(1))}` : spaces(tag)));
-}
-
-/**
- * 빌드된 글 화면의 문항 메모 자리에서만 교재 단계 이름을 빈칸으로 바꾼다(content-rules.ts blankCourseLevel — 수신 · 공개 버튼과 같은 예외, 총괄 결정 2026-12-29).
- * 자리: "눈여겨볼 문항" 소제목 아래 "N번 · 난이도 …" 소제목 바로 뒤 문단 · 목록, 접는 문항표(post-qtable)의 다섯째 칸. 글자 자리는 그대로다.
- */
-export function blankExamNotesHtml(html) {
-  return html
-    .split(/(?=<h2[\s>])/)
-    .map((part) =>
-      part.startsWith(`<h2>${NOTABLE_HEADING}</h2>`)
-        ? part.replace(/<h3>([^<]*)<\/h3>((?:\s*<(p|ul|ol)>[\s\S]*?<\/\3>)+)/g, (all, head, note) => (NOTE_HEADING_RE.test(head) ? all.slice(0, all.length - note.length) + blankCourseLevel(note) : all))
-        : part,
-    )
-    .join('')
-    .replace(/<table class="post-qtable"[\s\S]*?<\/table>/g, (table) =>
-      table.replace(/(<tr role="row"><th scope="row"[^>]*>[^<]*<\/th>(?:<td role="cell">[^<]*<\/td>){3}<td role="cell">)([^<]*)/g, (_all, before, note) => before + blankCourseLevel(note)),
-    );
 }
 
 /** JSON 의 글자 값만 남긴다(열쇠 · 숫자 · 기호는 지움, 줄 유지). 값과 값 사이는 。로 끊는다 */

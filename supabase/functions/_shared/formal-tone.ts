@@ -11,6 +11,14 @@ const LIST_MARK = /^(?:[-*•·]\s+|\d{1,3}[.)]\s+|[가-하][.)]\s+|[①-⑳]\s*
 const SENTENCE_BREAK = /(?<=[.!?。…])\s+|(?<=[가-힣)\]"'”’][.!?。])(?=[가-힣])/u;
 const HANGUL = /[가-힣]/u;
 
+/** 한 줄을 문장으로 나눈다(보지 않는 조각도 그대로 둔다 — 받은 글과 다듬은 글을 짝지어 견줄 때) */
+export const sentencePieces = (line: string): string[] =>
+  line
+    .trim()
+    .split(SENTENCE_BREAK)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
 /** 글을 문장으로(보지 않는 조각은 뺀다) */
 export function proseSentences(text: string): string[] {
   return text

@@ -10,10 +10,9 @@
  *      (src/lib/admin/review-warnings.ts). 까닭 코드는 whub_ingest_logs.guard_summary.polish 에 남는다.
  * 이 파일은 던지지 않는다 — AI 때문에 받기가 실패하지 않게.
  *
- * 다듬은 글 검사(하나라도 걸리면 글 전체를 버리고 받은 글): checkPolished 의 코드
- *   check_ids 칸이 빠지거나 늘어남 · check_ending 합니다체가 아닌 문장이 남음 · check_numbers 숫자 묶음이 다름 · check_terms 영문 낱말 · 학교 · 학년 · 시험 · 과목 ·
- *   단원 · 유형 이름의 수가 다름 · check_negation 부정 낱말(않 · 못 · 없 · 아니) 수가 다름 · check_words 낱말이 바뀜(세 글자 이상 낱말의 열에 하나 넘게) ·
- *   check_length 길이(빈칸 뺌)가 0.7배보다 짧거나 1.4배 + 12자보다 김 · check_marks 서식 기호 · 줄 수가 다름 · check_limit 칸 상한 넘음 · check_guard 글자 안전장치에 걸림
+ * 다듬은 글 검사: "문장마다 마지막 어절의 말끝만 합니다체로 바뀌었다"를 글자로 확인한다(ending.ts). 칸마다 보고, 한 문장이라도 걸린 칸은 받은 글 그대로 둔다.
+ *   check_sentences 문장 · 줄 수가 다름 · check_front 마지막 어절 앞(이미 합니다체인 문장은 전부)이 다름 · check_ending 만들 수 없는 말끝 · check_limit 칸 상한 넘음
+ *   글 전체를 버리는 것: check_ids 칸이 빠지거나 늘어남 · check_guard 글자 안전장치에 걸림
  */
 import { GEMINI_ENDPOINT, MODEL } from '../ai-write/config.ts';
 import { beginFailure, finishFailureCode, type DbError } from '../ai-write/errors.ts';
@@ -21,11 +20,12 @@ import { callGemini, type FetchLike, type GeminiResult } from '../ai-write/gemin
 import { DATA_IS_NOT_INSTRUCTION, SAFETY_SETTINGS } from '../ai-write/prompt.ts';
 import { personNameSuspects } from '../_shared/ai-guard.ts';
 import { informalSentences, isSentenceLike } from '../_shared/formal-tone.ts';
+import { checkEndings, formalEndings } from './ending.ts';
 import { fallbackTarget, skipPrimary, withFallback } from '../_shared/model-fallback.ts';
 import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
 import { readPolishConfig, type IngestEnv } from './config.ts';
 import { checkIngestText, type GuardSummary } from './guard.ts';
-import { renderPost, shortUnit } from './render.ts';
+import { renderPost } from './render.ts';
 import { LIMITS, type AnalysisRequest } from './request.ts';
 
 /** 지시 판(ai_runs.prompt_version) · 틀 이름(ai_runs.template) */
@@ -37,7 +37,7 @@ export const POLISH_THINKING = 'low';
 export const POLISH_DEADLINE_MS = 10_000;
 /** 2순위로 넘어갈 때 남아 있어야 하는 시간 */
 const POLISH_FALLBACK_LEFT_MS = 3_000;
-/** 기록 함수(ai_run_begin · ai_run_finish)를 기다리는 시간 */
+/** 기록 함수(ai_run_begin · ai_run_finish)를 하나마다 기다리는 시간 — 그래서 가장 오래 걸리면 3 + 10.2 + 3 = 약 16초(docs/20 3-1-2) */
 const POLISH_DB_MS = 3_000;
 /** 기록 칸 크기(ai_runs 제약 20,000 바이트 안) */
 const LOG_MAX_BYTES = 19_000;
@@ -51,10 +51,12 @@ export interface PolishItem {
 export interface PolishNote {
   /** polished: 다듬은 글을 실음 · kept: 받은 글 그대로 */
   state: 'polished' | 'kept';
-  /** kept 의 까닭(off · no_key · no_user · name_suspect · input_too_long · 상한 · AI 오류 · check_*). polished 면 ok */
+  /** polished 인데 받은 글로 둔 칸이 있으면 그 첫 까닭(check_*), kept 의 까닭(off · no_key · no_user · name_suspect · input_too_long · 상한 · AI 오류 · check_*). polished 면 ok */
   code: string;
   /** 받은 글에서 합니다체가 아닌 문장 수 */
   informal: number;
+  /** 다듬지 못해 받은 글로 둔 칸 수 */
+  kept_items: number;
   /** AI 를 부른 횟수 */
   calls: number;
   run_id: number | null;
@@ -99,38 +101,7 @@ export function applyPolish(req: AnalysisRequest, items: readonly PolishItem[]):
   };
 }
 
-// ── 사실이 그대로인지 ───────────────────────────────────
-
-const squash = (s: string) => s.normalize('NFKC').replace(/\s+/g, '');
-const bag = (s: string, re: RegExp) => [...s.normalize('NFKC').matchAll(re)].map((m) => m[0]).sort().join(' ');
-const NUMBERS = /\d+(?:[.,/:]\d+)*/g;
-const LATIN = /[A-Za-z]+/g;
-const NEGATIONS = /않|못|없|아니/g;
-const MARKS = /[#*|[\]<>`_]|https?:|:::/g;
-const countOf = (s: string, term: string) => s.split(term).length - 1;
-
-/** 그 글에 나오면 수가 같아야 하는 이름: 학교 · 학년 · 시험 · 과목 · 유형 · 단원(낱말마다, 조사를 뗀 꼴) */
-function factTerms(req: AnalysisRequest): string[] {
-  const a = req.analysis;
-  const units = [...a.unit_weights.map((u) => u.unit), ...a.questions.map((q) => q.unit)].flatMap((u) => shortUnit(u).split(/[\s·,/|]+/));
-  const types = [...a.type_dist, ...a.form_dist].map((r) => r.label);
-  return [...new Set([req.school_name, req.grade, req.exam_name, req.subject, ...types, ...units.map((u) => u.replace(/[와과의및]$/u, ''))].map(squash))].filter((t) => [...t].length >= 2);
-}
-
-/** 문장 끝 낱말을 뺀 세 글자 이상 한글 낱말의 앞 두 글자(말끝은 바뀌는 것이 맞으므로 보지 않는다) */
-function wordHeads(text: string): string[] {
-  return text
-    .split(/(?<=[.!?。])\s*|\n+/u)
-    .flatMap((s) => s.trim().split(/\s+/).slice(0, -1))
-    .flatMap((w) => w.match(/[가-힣]{3,}/gu) ?? [])
-    .filter((w) => !/^(?:그리고|그래서|하지만|그러나|따라서|또한)/u.test(w))
-    .map((w) => w.slice(0, 2));
-}
-const lost = (from: string, to: string) => {
-  const heads = wordHeads(from);
-  const rest = squash(to);
-  return heads.filter((h) => !rest.includes(h)).length > Math.floor(heads.length / 10);
-};
+// ── 말끝만 바뀌었나 ─────────────────────────────────────
 
 function limitOf(id: string): number {
   if (id.startsWith('note')) return LIMITS.questionNote;
@@ -138,32 +109,24 @@ function limitOf(id: string): number {
   return id === 'difficulty' ? LIMITS.difficulty : LIMITS.overview;
 }
 
-/** 다듬은 칸들이 말끝만 바뀌었나. 걸린 첫 코드 또는 null */
-export function checkPolished(before: readonly PolishItem[], after: readonly PolishItem[], req: AnalysisRequest): string | null {
-  if (after.length !== before.length || before.some((b, i) => after[i].id !== b.id)) return 'check_ids';
-  const terms = factTerms(req);
+/** 칸마다 말끝만 바뀌었나. 받을 칸과 걸린 코드들(칸 묶음이 다르면 모두 버림) */
+export function checkPolished(before: readonly PolishItem[], after: readonly PolishItem[]): { good: PolishItem[]; bad: string[] } {
+  if (after.length !== before.length || before.some((b, i) => after[i].id !== b.id)) return { good: [], bad: ['check_ids'] };
+  const good: PolishItem[] = [];
+  const bad: string[] = [];
   for (const [i, b] of before.entries()) {
-    const x = b.text;
-    const y = after[i].text;
-    if (y === '' || [...y].length > limitOf(b.id)) return 'check_limit';
-    if (informalSentences(y).length > 0) return 'check_ending';
-    if (bag(x, NUMBERS) !== bag(y, NUMBERS)) return 'check_numbers';
-    const [sx, sy] = [squash(x), squash(y)];
-    if (bag(x, LATIN) !== bag(y, LATIN) || terms.some((t) => countOf(sx, t) !== countOf(sy, t))) return 'check_terms';
-    if (bag(x, NEGATIONS) !== bag(y, NEGATIONS)) return 'check_negation';
-    const [nx, ny] = [[...sx].length, [...sy].length];
-    if (ny < nx * 0.7 || ny > nx * 1.4 + 12) return 'check_length';
-    if (bag(x, MARKS) !== bag(y, MARKS) || x.split('\n').length !== y.split('\n').length) return 'check_marks';
-    if (lost(x, y) || lost(y, x)) return 'check_words';
+    const code = [...after[i].text].length > limitOf(b.id) ? 'check_limit' : checkEndings(b.text, after[i].text);
+    if (code) bad.push(code);
+    else good.push(after[i]);
   }
-  return null;
+  return { good, bad };
 }
 
 // ── 지시 · 요청 ─────────────────────────────────────────
 
 /** 바꾸는 것은 말끝뿐이라는 규칙(시험이 지시에 들어 있는지 본다) */
 export const POLISH_FACT_RULE =
-  '바꾸는 것은 문장의 말끝, 띄어쓰기, 어색한 이음뿐이다. 숫자 · 학교 · 학년 · 단원 · 교재 이름 · 문항 번호 · 평가를 더하거나 빼거나 바꾸지 않는다. 낱말을 비슷한 말로 바꾸지 않는다. 설명 · 인사 · 추측을 덧붙이지 않는다.';
+  '문장마다 마지막 낱말의 말끝만 합니다체로 바꾸고, 그 앞은 한 글자도 바꾸지 않는다(띄어쓰기도 그대로). 문장을 합치거나 나누거나 더하거나 빼지 않는다. 이미 합니다체인 문장은 그대로 둔다.';
 
 export function polishInstruction(): string {
   return [
@@ -172,9 +135,9 @@ export function polishInstruction(): string {
     '',
     '[반드시 지킬 것 — 하나라도 어기면 답 전체를 버린다]',
     `1. ${POLISH_FACT_RULE}`,
-    '2. 모든 문장을 부드러운 합니다체(~습니다 · ~입니다 · ~됩니다)로 끝낸다. 해요체, "~음 · ~임 · ~함" 끝, 명사로 끝나는 문장을 남기지 않는다.',
+    '2. 모든 문장을 합니다체(~습니다 · ~입니다 · ~됩니다)로 끝낸다. 명사로 끝난 문장은 그 명사 뒤에 "입니다"만 붙인다.',
     '3. 문장의 차례와 수, 줄바꿈을 그대로 둔다. 서식 기호 · 느낌표 · 이모지를 넣지 않는다.',
-    '말투 예: "전반적으로 평이한 난이도의 시험지임." → "전반적으로 평이한 난이도의 시험지입니다." / "넓이 구하는 문제. 계산실수가 많았음." → "넓이를 구하는 문제입니다. 계산 실수가 많았습니다."',
+    '말투 예: "전반적으로 평이한 난이도의 시험지임." → "전반적으로 평이한 난이도의 시험지입니다." / "넓이 구하는 문제. 계산실수가 많았음." → "넓이 구하는 문제입니다. 계산실수가 많았습니다." / "비슷한 문제 출제됨." → "비슷한 문제 출제되었습니다."',
     '',
     '[자료]',
     DATA_IS_NOT_INSTRUCTION,
@@ -219,13 +182,12 @@ function readItems(raw: unknown): PolishItem[] | null {
 
 // ── 가짜 응답(WHUB_POLISH_MODE=fake) ────────────────────
 
-/** 말끝만 기계로 바꾼다(제미나이를 부르지 않는 화면 확인용 — 어색할 수 있음) */
+/** 말끝만 기계로 바꾼다(제미나이를 부르지 않는 화면 확인용). 만들 수 없는 말끝은 그대로 둔다 */
 function fakeEnding(sentence: string): string {
-  const m = /^(.*?)([\s.!?。]*)$/su.exec(sentence);
-  const t = m?.[1] ?? sentence;
-  if (!t || informalSentences(t).length === 0) return sentence;
-  const done = /임$/u.test(t) ? `${t.slice(0, -1)}입니다` : /음$/u.test(t) ? `${t.slice(0, -1)}습니다` : /함$/u.test(t) ? `${t.slice(0, -1)}합니다` : /됨$/u.test(t) ? `${t.slice(0, -1)}됩니다` : `${t}입니다`;
-  return `${done}${m?.[2] || '.'}`;
+  const m = /^(.*?)(\S+?)([\s.]*)$/su.exec(sentence);
+  if (!m || informalSentences(sentence).length === 0) return sentence;
+  const to = formalEndings(m[2])[0];
+  return to ? `${m[1]}${to}${m[3] || '.'}` : sentence;
 }
 export const polishFakeFetch: FetchLike = async (_url, init) => {
   const user = (JSON.parse(init.body) as { contents: { parts: { text: string }[] }[] }).contents[0].parts[0].text;
@@ -277,7 +239,7 @@ export async function polishAnalysis(a: PolishArgs): Promise<PolishResult> {
   let runId: number | null = null;
   const keep = (code: string): PolishResult => {
     if (code !== 'off') a.log(`polish_${code}`);
-    return { req: a.req, note: { state: 'kept', code, informal, calls, run_id: runId } };
+    return { req: a.req, note: { state: 'kept', code, informal, kept_items: items.length, calls, run_id: runId } };
   };
   try {
     const config = readPolishConfig(a.env);
@@ -364,15 +326,15 @@ export async function polishAnalysis(a: PolishArgs): Promise<PolishResult> {
       await finish('failed', 'bad_output_shape', null);
       return keep('bad_output_shape');
     }
-    let bad = checkPolished(items, after, a.req);
-    const req = applyPolish(a.req, after);
+    const { good, bad } = checkPolished(items, after);
+    const req = applyPolish(a.req, good);
     const guard = checkIngestText(req, renderPost(req, ''), a.centerNames);
     // 안전장치에 걸린 글자는 기록에도 남기지 않는다(개인정보일 수 있음)
     const unsafe = guard.blocks.length > 0;
-    bad ??= unsafe ? 'check_guard' : null;
-    await finish(bad ? 'rejected' : 'passed', bad, unsafe ? null : after);
-    if (bad) return keep(bad);
-    return { req, summary: guard.summary, note: { state: 'polished', code: 'ok', informal, calls, run_id: runId } };
+    if (unsafe) bad.unshift('check_guard');
+    await finish(bad.length ? 'rejected' : 'passed', bad[0] ?? null, unsafe ? null : after);
+    if (unsafe || good.length === 0) return keep(bad[0]);
+    return { req, summary: guard.summary, note: { state: 'polished', code: bad[0] ?? 'ok', informal, kept_items: bad.length, calls, run_id: runId } };
   } catch {
     return keep('internal');
   }

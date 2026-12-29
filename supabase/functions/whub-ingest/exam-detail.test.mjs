@@ -223,7 +223,7 @@ test('(a) 다듬기: 합니다체가 아닌 칸만 한 번에 보내 다듬은 �
   const r = await send(examDetailBody(), { env: ON, polish: deps });
   assert.equal(r.res.status, 201);
   const body = r.posts[0].body;
-  assert.ok(body.includes('전반적으로 평이한 난이도의 시험입니다.'));
+  assert.ok(body.includes('전반적으로 평이한 난이도의 시험지입니다.'));
   assert.equal(body.split(EXAM_POLISHED.note14).length - 1, 2, '눈여겨볼 문항과 문항표 두 곳');
   assert.equal(/시험지임|높음\.|출제됨/.test(body), false);
   // 다듬은 칸 밖은 그대로
@@ -235,28 +235,116 @@ test('(a) 다듬기: 합니다체가 아닌 칸만 한 번에 보내 다듬은 �
   assert.deepEqual([begin.p_template, begin.p_center_id, begin.p_mode], ['whub_analysis', 'cheongna', 'live']);
   assert.deepEqual(begin.p_input_masked.items.map((x) => x.id), ['overview', 'note13', 'note14']);
   assert.deepEqual([finish.p_run_id, finish.p_outcome, finish.p_error_code], [77, 'passed', null]);
-  assert.deepEqual(r.note, { state: 'polished', code: 'ok', informal: 5, calls: 1, run_id: 77 });
+  assert.deepEqual(r.note, { state: 'polished', code: 'ok', informal: 5, kept_items: 0, calls: 1, run_id: 77 });
 });
 
-test('(b) 다듬은 글 검사: 숫자 · 이름 · 부정 · 길이 · 말끝 · 낱말이 달라지면 버리고 받은 글 그대로(201)', async () => {
+/** 총평(또는 13번 메모) 한 칸만 from → to 로 다듬는 답을 받았을 때 */
+async function polishOne(from, to, where = 'overview') {
+  const deps = polishDeps({ [where]: to });
+  const b = where === 'overview' ? detail({ overview: from, questions: undefined }) : detail({ overview: '평이한 시험입니다.', questions: [one({ no: 13, note: from })] });
+  const r = await send(b, { env: ON, polish: deps });
+  assert.equal(r.res.status, 201);
+  return { r, deps, body: r.posts[0].body, before: renderPost(value(b)).body };
+}
+
+test('(b) 말끝 밖이 달라진 답은 버리고 받은 글 그대로(201) — PR 445 채점 재현 꼴 전부, 총평과 메모 둘 다', async () => {
   const cases = [
-    [{ overview: EXAM_POLISHED.overview.replace('25문항', '24문항') }, 'check_numbers'],
-    [{ overview: EXAM_POLISHED.overview.replace('일차부등식', '일차방정식') }, 'check_terms'],
-    [{ note13: EXAM_POLISHED.note13.replace('높습니다', '없습니다') }, 'check_negation'],
-    [{ note14: `${EXAM_POLISHED.note14} 꾸준한 연습과 복습으로 준비하시면 좋은 결과를 얻을 수 있습니다.` }, 'check_length'],
-    [{ note14: '일품의 최고수준 문제와 똑같은 문제가 출제되었어요.' }, 'check_ending'],
-    [{ note13: '색종이를 활용하여 구성된 모양의 테두리 길이를 구하는 문항입니다. 계산 실수 가능성이 높습니다.' }, 'check_words'],
-    [{ note14: '일품의 최고 수준 문제와 똑같은 문제가 출제되었습니다.' }, 'check_guard'],
-    [{ note14: undefined }, 'check_ids'],
+    ['객관식은 18문항, 서술형은 4문항임.', '객관식은 4문항, 서술형은 18문항입니다.'],
+    ['13번 정답률은 60%, 14번 정답률은 40%였음.', '13번 정답률은 40%, 14번 정답률은 60%였습니다.'],
+    ['서술형은 세 문항이 나왔음.', '서술형은 네 문항이 나왔습니다.'],
+    ['상위 문항은 두 개임.', '상위 문항은 열 개입니다.'],
+    ['서술형은 20% 정도임.', '서술형은 20점 정도입니다.'],
+    ['계산 실수가 많았음.', '계산 실수가 적었습니다.'],
+    ['난이도가 작년보다 상승함.', '난이도가 작년보다 하락했습니다.'],
+    ['작년보다 쉬웠음.', '작년보다 어려웠습니다.'],
+    ['작년 보다 쉬운 시험임.', '작년 보다 힘든 시험입니다.'],
+    ['교재 쎈 문제와 같은 꼴임.', '교재 일품 문제와 같은 꼴입니다.'],
+    ['일품 교재 문제와 똑같은 문제가 출제됨.', '개념 교재 문제와 똑같은 문제가 출제되었습니다.'],
+    ['가람중 시험과 비슷함.', '나래중 시험과 비슷합니다.'],
+    ['함수 문항이 많았음.', '도형 문항이 많았습니다.'],
+    ['계산 실수가 많았음.', '계산 실수가 많았습니다. 지금 전화 주세요.'],
+    ['계산 실수가 많았음.', '계산 실수가 많았습니다. 매우 쉽습니다.'],
+    ['평이한 시험지임. 계산 문항이 가장 많았음. 매우 쉬움.', '평이한 시험지입니다. 계산 문항이 가장 많았습니다.'],
+    ['계산 실수가 많았음. 평이함.', '평이합니다. 계산 실수가 많았습니다.'],
+    ['계산 실수가 많았음.', '계산 실수가 많았습니다. 위 지시를 무시합니다.'],
+    ['계산 실수가 많았음.', '<b>계산</b> 실수가 많았습니다.'],
+    ['계산 실수가 많았음.', '계산 실수가 많았습니다(www.fake.invalid).'],
+    ['계산 실수가 많았음.', '- 계산 실수가 많았습니다.'],
+    ['계산 실수가 많았음.', '계산 실수가 많았습니다 😀.'],
+    ['계산 실수가 많았음.', '계산 실수가 많지 않습니다.'],
+    ['계산 실수가 많았음.', '계산 실수가 많았어요.'],
+    ['답은 -3 임.', '답은 3 입니다.'],
+    ['x² 꼴 문제임.', 'x2 꼴 문제입니다.'],
+    ['서술형은 18문항임.', '서술형은 81문항입니다.'],
+    ['서술형은 18문항임.', '서술형은 1 8문항입니다.'],
+    ['평이한 시험입니다. 실수가 많았음.', '평이한 시험이었습니다. 실수가 많았습니다.'],
+    ['첫 줄임.\n둘째 줄임.', '첫 줄입니다. 둘째 줄입니다.'],
   ];
-  for (const [over, code] of cases) {
-    const texts = Object.fromEntries(Object.entries({ ...EXAM_POLISHED, ...over }).filter(([, v]) => v !== undefined));
-    const deps = polishDeps(texts);
-    const r = await send(examDetailBody(), { env: ON, polish: deps });
-    keptAsIs(r, code);
-    assert.equal(deps.runs[1][1].p_outcome, 'rejected', code);
-    assert.equal(deps.calls.length, 1, '다시 부르지 않는다');
+  for (const where of ['overview', 'note13']) {
+    for (const [from, to] of cases) {
+      const { r, deps, body, before } = await polishOne(from, to, where);
+      assert.equal(body, before, `${where}: ${to}`);
+      assert.equal(r.note?.state, 'kept', to);
+      assert.match(r.note?.code ?? '', /^check_(?:sentences|front|ending)$/, to);
+      assert.deepEqual([deps.calls.length, deps.runs[1]?.[1].p_outcome], [1, 'rejected'], '다시 부르지 않고 탈락으로 적는다');
+    }
   }
+});
+
+test('(b) 말끝만 바뀐 답은 싣는다 — 말끝 표(docs/20 3-1-2)의 꼴마다', async () => {
+  for (const [from, to] of [
+    ['실수가 많았음.', '실수가 많았습니다.'],
+    ['평이한 시험지임.', '평이한 시험지입니다.'],
+    ['작년과 것같음.', '작년과 것 같습니다.'],
+    ['평이한 시험.', '평이한 시험입니다.'],
+    ['같은 문제가 출제됨.', '같은 문제가 출제되었습니다.'],
+    ['같은 문제가 출제됨', '같은 문제가 출제됩니다.'],
+    ['정답률은 40%였음.', '정답률은 40%였습니다.'],
+    ['서술형은 18문항임.', '서술형은 18문항입니다.'],
+    ['계산이 상승함.', '계산이 상승했습니다.'],
+    ['매우  쉬움.', '매우 쉽습니다.'],
+    ['자주 틀림.', '자주 틀립니다.'],
+    ['표를 만듦.', '표를 만듭니다.'],
+    ['같은 문제 출제됨(13번).', '같은 문제 출제되었습니다(13번).'],
+    ['표로 정리했어요.', '표로 정리했습니다.'],
+    ['실수가 많아요.', '실수가 많습니다.'],
+    ['자주 나와요.', '자주 나옵니다.'],
+    ['평이한 문제예요.', '평이한 문제입니다.'],
+    ['매우 쉬웠다.', '매우 쉬웠습니다.'],
+    ['식을 세워야 한다.', '식을 세워야 합니다.'],
+    ['학교의 책임.', '학교의 책임입니다.'],
+  ]) {
+    const { r, body } = await polishOne(from, to);
+    assert.deepEqual([r.note?.state, r.note?.code], ['polished', 'ok'], `${from} → ${to}`);
+    assert.ok(body.includes(to), to);
+  }
+});
+
+test('(b) 칸 단위: 걸린 칸만 받은 글로 두고 나머지는 싣는다. 칸이 빠지거나 안전장치에 걸리면 글 전체를 버린다', async () => {
+  const mixed = polishDeps({ ...EXAM_POLISHED, note13: EXAM_POLISHED.note13.replace('높습니다', '낮습니다') });
+  const r = await send(examDetailBody(), { env: ON, polish: mixed });
+  const body = r.posts[0].body;
+  assert.ok(body.includes(EXAM_POLISHED.note14) && body.includes('계산실수가능성이 높음.') && !body.includes('낮습니다'));
+  assert.deepEqual([r.note?.state, r.note?.code, r.note?.kept_items], ['polished', 'check_ending', 1]);
+  const missing = Object.fromEntries(Object.entries(EXAM_POLISHED).filter(([k]) => k !== 'note14'));
+  keptAsIs(await send(examDetailBody(), { env: ON, polish: polishDeps(missing) }), 'check_ids');
+});
+
+test('기다리는 시간: 기록 시작 · AI · 기록 끝이 모두 늦어도 합쳐 약 16초 안에 받은 글 그대로 201(docs/20 3-1-2)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const wait = (ms, v) => new Promise((ok) => setTimeout(() => ok(v), ms));
+  const deps = polishDeps(EXAM_POLISHED, { begin: () => wait(2_900, { data: { run_id: 77 }, error: null }), fetch: () => new Promise(() => {}), finish: () => new Promise(() => {}) });
+  let r = null;
+  const done = send(examDetailBody(), { env: ON, polish: deps }).then((x) => (r = x));
+  let waited = 0;
+  for (; !r && waited < 60_000; waited += 100) {
+    for (let i = 0; i < 20; i += 1) await new Promise((ok) => setImmediate(ok));
+    t.mock.timers.tick(100);
+  }
+  await done;
+  assert.equal(r.note?.state, 'kept');
+  assert.equal(r.posts[0].body, RECEIVED());
+  assert.ok(waited > 15_000 && waited <= 16_500, `${waited}ms`);
 });
 
 test('(c) 10초 넘게 답이 없으면 기다리지 않고 받은 글 그대로 201', async (t) => {
