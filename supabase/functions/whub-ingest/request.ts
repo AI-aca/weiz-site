@@ -14,7 +14,7 @@
  *   title?           제목 1~200자(없으면 render.ts 가 만든다)
  *   summary?         요약 1~300자(없으면 render.ts 가 만든다)
  * 유형 A: analysis { overview, difficulty?, trend?, unit_weights?, study_tips?, total_questions?, form_dist?, difficulty_dist?, type_dist?, questions? }
- *         questions 한 줄 { no(1~200 또는 12자까지의 글, 겹치지 않음), difficulty(빈 글 가능), form, type(빈 글 가능), unit, note? } — 실패하면 field 에 analysis.questions[i].칸 까지 적는다.
+ *         questions 한 줄 { no(1~200 또는 12자까지의 글, 겹치지 않음), difficulty, form, type, unit(이 넷은 빈 글 가능), note? } — 실패하면 field 에 analysis.questions[i].칸 까지 적는다.
  * 유형 B: consent_checked === true(필수), image { mime, data_base64 }(디코드 10MB · 머리 바이트 확인), caption?
  * 유형 C: consent_checked === true(필수), criteria(1~40자, 예: 90점 이상), caption?(300자), 그림 칸 없음,
  *         groups 1~4묶음 [{ label: 중1 · 중2 · 중3 · 고등(겹치지 않음), rows 1~200줄 }](전체 500줄까지),
@@ -59,10 +59,9 @@ export interface DistRow {
 export interface ExamQuestion {
   /** 1~200 정수 또는 짧은 글("서답형 1") */
   no: number | string;
-  /** 적지 않았으면 빈 글 */
+  /** 난이도 · 형태 · 유형 · 단원: 적지 않았으면 빈 글 */
   difficulty: string;
   form: string;
-  /** 적지 않았으면 빈 글 */
   type: string;
   unit: string;
   /** 사람이 쓴 메모 */
@@ -255,8 +254,10 @@ function questionNo(v: unknown): number | string | null {
   let n = v;
   if (typeof v === 'string') {
     const t = clean(v);
-    if (!/^\d+$/.test(t)) return len(t) <= LIMITS.questionNo && QUESTION_NO.test(t) ? t.replace(/ +/g, ' ') : null;
-    n = Number(t);
+    // "13" · "13번" 은 숫자 13 이다(같은 번호가 두 번 오면 아래에서 거절)
+    const num = /^(\d+) *번?$/.exec(t);
+    if (!num) return len(t) <= LIMITS.questionNo && QUESTION_NO.test(t) ? t.replace(/ +/g, ' ') : null;
+    n = Number(num[1]);
   }
   return typeof n === 'number' && Number.isSafeInteger(n) && n >= 1 && n <= LIMITS.totalQuestions ? n : null;
 }
@@ -273,9 +274,9 @@ function parseQuestions(v: unknown): ExamQuestion[] {
     return {
       no,
       difficulty: at(`${f}.difficulty`, () => optText(row.difficulty, LIMITS.questionDifficulty, 'bad_question_difficulty') ?? ''),
-      form: at(`${f}.form`, () => text(row.form, LIMITS.distLabel, 'bad_question_form')),
+      form: at(`${f}.form`, () => optText(row.form, LIMITS.distLabel, 'bad_question_form') ?? ''),
       type: at(`${f}.type`, () => optText(row.type, LIMITS.distLabel, 'bad_question_type') ?? ''),
-      unit: at(`${f}.unit`, () => text(row.unit, LIMITS.unit, 'bad_question_unit')),
+      unit: at(`${f}.unit`, () => optText(row.unit, LIMITS.unit, 'bad_question_unit') ?? ''),
       note: at(`${f}.note`, () => optText(row.note, LIMITS.questionNote, 'bad_question_note')),
     };
   });

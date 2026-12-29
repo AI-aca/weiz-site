@@ -4,10 +4,6 @@
  * 비밀 값(Supabase Edge Function Secrets, 값은 저장소에 없다)
  *   WHUB_INGEST_MODE    off(기본 — 값 없음 · 모르는 값 포함) / live(받기). live 가 아니면 모든 요청을 503 으로 돌려보낸다(DB · 저장소에 닿지 않음)
  *   WHUB_INGEST_SECRET  W-HUB 송신 서버와 같은 공유 비밀 값(HMAC-SHA256 키). 32자보다 짧으면 "없음"으로 본다
- *   WHUB_POLISH_MODE    내신분석 말투 다듬기(polish.ts): off(기본 — 값 없음 · 모르는 값 포함) / fake(제미나이를 부르지 않고 가짜 응답) / live(실제 호출)
- *   WHUB_POLISH_USER_ID AI 기록(ai_runs.user_id)에 부른 사람으로 적을 원장님 계정 번호(admins.id, uuid). 없거나 꼴이 다르면 다듬지 않는다
- *   GEMINI_API_KEY      제미나이 키(live 에서만 읽음 — ai-write 와 같은 값) · AI_TRIAL_SKIP_PRIMARY (시험 때만, _shared/model-fallback.ts)
- *   다듬기는 DB 의 ai_limits(켜짐 · 하루 상한)도 함께 본다.
  * 크기 · 허용 값 상한은 여기서만 정한다(시험: config.test.mjs).
  */
 
@@ -103,10 +99,6 @@ export type IngestMode = 'off' | 'live';
 export interface IngestEnv {
   WHUB_INGEST_MODE?: string;
   WHUB_INGEST_SECRET?: string;
-  WHUB_POLISH_MODE?: string;
-  WHUB_POLISH_USER_ID?: string;
-  GEMINI_API_KEY?: string;
-  AI_TRIAL_SKIP_PRIMARY?: string;
 }
 
 export interface IngestConfig {
@@ -119,23 +111,6 @@ export interface IngestConfig {
 export function readConfig(env: IngestEnv): IngestConfig {
   const mode: IngestMode = (env.WHUB_INGEST_MODE ?? '').trim().toLowerCase() === 'live' ? 'live' : 'off';
   return { mode, hasSecret: hasSecret(env.WHUB_INGEST_SECRET) };
-}
-
-export interface PolishConfig {
-  mode: 'off' | 'fake' | 'live';
-  hasKey: boolean;
-  userId: string | null;
-}
-
-/** 말투 다듬기 설정. 모르는 값은 모두 off */
-export function readPolishConfig(env: IngestEnv): PolishConfig {
-  const mode = (env.WHUB_POLISH_MODE ?? '').trim().toLowerCase();
-  const user = (env.WHUB_POLISH_USER_ID ?? '').trim();
-  return {
-    mode: mode === 'fake' || mode === 'live' ? mode : 'off',
-    hasKey: Boolean((env.GEMINI_API_KEY ?? '').trim()),
-    userId: /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(user) ? user : null,
-  };
 }
 
 /** 공유 비밀 값이 쓸 만한가(앞뒤 빈칸을 뺀 길이 32 이상) */

@@ -7,14 +7,13 @@
  *   3. Content-Length 또는 읽은 바이트가 15MB 를 넘으면 413
  *   4. 서명(x-whub-timestamp · x-whub-signature) 검증 실패 401
  *   5. UTF-8 · JSON · 요청 모양 검사 실패 400(이미지 10MB 초과는 413) — { ok: false, error, field? }(field 는 걸린 칸 자리, 값 없음)
+ *      유형 A 는 여기서 말끝 두 꼴을 합니다체로 바꾼다(polish.ts — AI 없음)
  *   6. 글을 만들어 글자 안전장치 — 막음이 있으면 422 { ok: false, error: 'guard_blocked', field, rule, blocks }(첫 걸림 + 모두, 칸 · 규칙 이름만)
  *   7. 멱등 선점: whub_ingest_logs 에 processing 줄을 넣는다. 같은 키가 이미 있으면
  *        succeeded + 같은 내용 → 200 { idempotent: true, post_id }(새 글 없음)
  *        succeeded + 다른 내용 → 409 idempotency_payload_mismatch
  *        processing          → 409 ingest_in_progress
  *        failed · rejected    → 409 idempotency_key_failed(새 키로 다시 보낸다 — 기록은 고치지 않음)
- *   7-1. 유형 A: 합니다체가 아닌 문장이 있으면 말투 다듬기(polish.ts — 스위치 기본 꺼짐). 실패해도 받은 글 그대로 이어 간다.
- *        기록을 선점한 뒤에 한다 — 같은 키를 다시 보내도 AI 를 또 부르지 않게
  *   8. 유형 B: 이미지를 media/{center_id}/exams/{sha256}.{ext} 에 올린다. 실패 → 기록 failed, 502
  *      (유형 C 명단은 그림이 없어 이 단계를 건너뛴다 — 명단은 본문에 접는 명단으로 들어간다, render.ts)
  *   9. posts 에 pending 글을 넣는다(requested_at 을 직접 적음 — service_role 은 posts_guard 트리거가 건너뜀). 실패 → 기록 failed, 500
@@ -26,7 +25,7 @@ import { sha256Hex, verifyHmac } from './auth.ts';
 import { parseRequest, type IngestRequest } from './request.ts';
 import { renderPost } from './render.ts';
 import { checkIngestText, type GuardSummary } from './guard.ts';
-import { polishAnalysis, type PolishDeps } from './polish.ts';
+import { polishAnalysis } from './polish.ts';
 
 export interface HeaderGetter {
   get(name: string): string | null;
@@ -98,8 +97,6 @@ export interface Deps {
   publicUrl(bucket: string, path: string): string;
   /** 글 넣기 → 새 글 번호 */
   insertPost(row: PostRow): Promise<{ id: number | null; error: DbError | null }>;
-  /** 말투 다듬기에 쓰는 AI 접속(polish.ts). 없으면 다듬지 않는다 */
-  polish?: PolishDeps;
   /** 함수 기록(코드만 — 글자 · 비밀 값을 넣지 않는다) */
   log(code: string): void;
   /**
@@ -206,7 +203,7 @@ export async function handle(method: string, headers: HeaderGetter, readRawBody:
   const parsed = parseRequest(json, headerKey);
   // 걸린 칸 자리(field — 맨 위 칸 이름, 명단은 groups[i].rows[j].칸)를 함께 돌려준다(값은 싣지 않는다)
   if (!parsed.ok) return fail(parsed.status, parsed.code, parsed.field === undefined ? {} : { field: parsed.field });
-  let req: IngestRequest = parsed.value;
+  const req: IngestRequest = parsed.value.kind === 'exam_analysis' ? polishAnalysis(parsed.value) : parsed.value;
 
   // 6. 글자 안전장치(이미지 주소는 아직 없다 — 글자 칸은 주소와 무관)
   let centerNames: string[] = [];
@@ -239,21 +236,13 @@ export async function handle(method: string, headers: HeaderGetter, readRawBody:
     return fail(409, 'idempotency_key_failed');
   }
   const logId = start.id;
-  let summary: GuardSummary = guard.summary;
   const finishFailed = async (http: number, code: string) => {
-    const r = await deps.logFinish(logId, { status: 'failed', http_status: http, error_code: code, guard_summary: summary, finished_at: new Date(deps.now()).toISOString() });
+    const r = await deps.logFinish(logId, { status: 'failed', http_status: http, error_code: code, guard_summary: guard.summary, finished_at: new Date(deps.now()).toISOString() });
     if (r.error) deps.log(`log_finish_failed:${r.error.code ?? ''}`);
     deps.log(code);
     await audit(deps, ingestAudit(logId, req.kind, req.center_id, 'failed', null, code));
     return fail(http, code);
   };
-
-  // 7-1. 말투 다듬기(유형 A). 던지지 않고, 다듬지 못하면 받은 요청을 그대로 돌려준다
-  if (req.kind === 'exam_analysis') {
-    const p = await polishAnalysis({ req, env: deps.env, deps: deps.polish, centerNames, now: deps.now, log: deps.log });
-    req = p.req;
-    summary = { ...(p.summary ?? summary), ...(p.note ? { polish: p.note } : {}) };
-  }
 
   // 8. 이미지 올리기(유형 B)
   let imageUrl = '';
@@ -307,7 +296,7 @@ export async function handle(method: string, headers: HeaderGetter, readRawBody:
     status: 'succeeded',
     post_id: ins.id,
     storage_path: path,
-    guard_summary: summary,
+    guard_summary: guard.summary,
     http_status: 201,
     finished_at: new Date(deps.now()).toISOString(),
   });
@@ -321,7 +310,7 @@ export async function handle(method: string, headers: HeaderGetter, readRawBody:
       idempotent: false,
       post_id: ins.id,
       status: 'pending',
-      warnings: { name_suspect_count: summary.name_suspect_count, tone_warn_count: summary.tone_warn_count },
+      warnings: { name_suspect_count: guard.summary.name_suspect_count, tone_warn_count: guard.summary.tone_warn_count },
     },
   };
 }

@@ -718,22 +718,20 @@ async function rosterPosts() {
 export const ROSTER_POSTS = process.env.FAKE_ROSTER === '1' ? await rosterPosts() : [];
 
 /**
- * W-HUB 내신분석(whub-ingest 유형 A) 25문항 상세 화면 확인용 글 — 294(받은 글 그대로) · 295(가짜 AI 답으로 다듬은 글) · 296(글 번호 · 빈 난이도가 섞인 W-HUB 실제 꼴). 본문은 render.ts 가 실제로 만드는 글이다.
+ * W-HUB 내신분석(whub-ingest 유형 A) 25문항 상세 화면 확인용 글 — 294(받은 글 그대로) · 295(polish.ts 가 말끝을 바꾼 글) · 296(글 번호 · 빈 난이도가 섞인 W-HUB 실제 꼴). 본문은 render.ts 가 실제로 만드는 글이다.
  * 기본 가짜 빌드에는 넣지 않는다. FAKE_EXAM=1 node scripts/build-fake.mjs 일 때만 든다(자료: whub-ingest/exam-fixtures.mjs examDetailBody).
  */
 async function examPosts() {
   const { parseRequest } = await import('../supabase/functions/whub-ingest/request.ts');
   const { renderPost } = await import('../supabase/functions/whub-ingest/render.ts');
   const { polishAnalysis } = await import('../supabase/functions/whub-ingest/polish.ts');
-  const { examDetailBody, examWhubBody, polishDeps, POLISH_ENV } = await import('../supabase/functions/whub-ingest/exam-fixtures.mjs');
+  const { examDetailBody, examWhubBody } = await import('../supabase/functions/whub-ingest/exam-fixtures.mjs');
   const story = (id, req) => {
     const r = renderPost(req);
     return post({ id, type: 'story', center_id: 'cheongna', category: '내신분석', title: r.title, summary: r.summary, body: r.body, published_at: at(4, id - 290) });
   };
   const received = parseRequest(examDetailBody()).value;
-  const polished = await polishAnalysis({ req: received, env: POLISH_ENV, deps: polishDeps(), centerNames: [], now: Date.now, log: () => {} });
-  if (polished.note?.state !== 'polished') throw new Error(`가짜 글 295: 다듬지 못함(${polished.note?.code})`);
-  return [story(294, received), story(295, polished.req), story(296, parseRequest(examWhubBody()).value)];
+  return [story(294, received), story(295, polishAnalysis(received)), story(296, parseRequest(examWhubBody()).value)];
 }
 export const EXAM_POSTS = process.env.FAKE_EXAM === '1' ? await examPosts() : [];
 

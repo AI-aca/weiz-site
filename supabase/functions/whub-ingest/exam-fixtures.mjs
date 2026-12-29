@@ -73,35 +73,9 @@ export function examWhubBody() {
   return { ...b, analysis: { ...b.analysis, overview: EXAM_POLISHED.overview, total_questions: 27, unit_weights: b.analysis.unit_weights.map((u) => ({ ...u, unit: bare(u.unit) })), questions } };
 }
 
-/** 위 예를 합니다체로 다듬은 답(지어낸 가짜 응답 — 실제 AI 답이 아니다) */
+/** 위 예의 말끝을 polish.ts 가 바꾼 글("…문제." · "출제됨." 은 바꾸지 않는 말끝이라 그대로) */
 export const EXAM_POLISHED = {
   overview: '전반적으로 평이한 난이도의 시험지입니다. 25문항이 모두 객관식으로 출제되었고, 일차부등식 문항이 가장 많았습니다.',
-  note13: '칠교놀이를 이용하여 만들어진 도형의 둘레의 길이 구하는 문제입니다. 계산실수가능성이 높습니다.',
-  note14: '일품의 최고수준 문제와 똑같은 문제 출제되었습니다.',
+  note13: '칠교놀이를 이용하여 만들어진 도형의 둘레의 길이 구하는 문제. 계산실수가능성이 높습니다.',
+  note14: EXAM_NOTES[14],
 };
-/** 원장님 계정 번호 자리에 쓰는 지어낸 값 */
-export const POLISH_USER = '00000000-0000-4000-8000-000000000001';
-export const POLISH_ENV = { WHUB_POLISH_MODE: 'live', WHUB_POLISH_USER_ID: POLISH_USER, GEMINI_API_KEY: 'fake-key' };
-/** 가짜 AI 접속: 다듬은 글(칸 이름 → 글)을 답한다. calls 에 부른 주소, runs 에 기록 함수로 보낸 값을 남긴다 */
-export function polishDeps(texts = EXAM_POLISHED, over = {}) {
-  const d = {
-    calls: [],
-    runs: [],
-    async begin(args) {
-      d.runs.push(['begin', args]);
-      return { data: { run_id: 77 }, error: null };
-    },
-    async finish(args) {
-      d.runs.push(['finish', args]);
-      return { error: null };
-    },
-    async fetch(url) {
-      d.calls.push(url);
-      const items = Object.entries(texts).map(([id, text]) => ({ id, text }));
-      const answer = { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ items }) }] } }] };
-      return { status: 200, text: async () => JSON.stringify(answer) };
-    },
-    ...over,
-  };
-  return d;
-}

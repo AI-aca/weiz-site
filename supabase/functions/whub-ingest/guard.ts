@@ -24,7 +24,7 @@
  *   tone         말투(tone.ts toneCheck, source 'human')
  * 응답 · 기록에는 칸 이름 · 규칙 이름 · 수만 넣는다(걸린 글자 · 개인정보 원문은 넣지 않는다).
  */
-import { personNames, personNameSuspects } from '../_shared/ai-guard.ts';
+import { NAME_LISTS, personNames, personNameSuspects } from '../_shared/ai-guard.ts';
 import { isMaskedName } from '../_shared/roster-rules.ts';
 import { HONORS_LIST_SCHOOL_ENDINGS, HONORS_LIST_SCHOOL_GRADE_TAIL } from './config.ts';
 import { blankCourseLevel, findBanned, isPlainNote } from '../_shared/content-rules.ts';
@@ -33,7 +33,6 @@ import { HIDDEN_CHAR_RE, hasBidiControl, hiddenTextHits, stripHidden } from '../
 import { findExaggeration, toneCheck } from '../_shared/tone.ts';
 import type { IngestRequest } from './request.ts';
 import { renderPost, type RenderedPost } from './render.ts';
-import type { PolishNote } from './polish.ts';
 
 /** ai-guard.ts 의 HQ_RE 와 같은 식(그 파일은 내보내지 않는다 — 시험 guard 묶음이 aiTextCheck 결과와 맞대 본다) */
 export const HQ_SOURCE = '(?:와이즈만|본사|전국)[^\\n]{0,40}?\\p{N}';
@@ -62,8 +61,6 @@ export interface GuardSummary {
   tone_warn_count: number;
   /** 걸린 말투 규칙 이름(겹침 없음, 순서대로) */
   tone_rules: string[];
-  /** 유형 A 말투 다듬기 결과(polish.ts) — 합니다체가 아닌 문장이 있었을 때만 */
-  polish?: PolishNote;
 }
 
 export interface GuardResult {
@@ -206,6 +203,8 @@ export function checkIngestText(req: IngestRequest, post: RenderedPost, centerNa
         if (!rules) {
           seen.set(key, (rules = blockRules(t, k === 'note' ? noteWords(t) : t)));
           if (k !== 'note' && !body.includes(t)) suspects += personNameSuspects(t).length;
+          // 번호 칸에 이름만 적힌 글(호칭이 없어 이름 검사가 세지 않는다)
+          if (k === 'no' && NAME_LISTS.isNameShape(t)) suspects += 1;
         }
         for (const rule of rules) add(`analysis.questions[${i}].${k}`, rule);
       }),
