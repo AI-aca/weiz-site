@@ -997,7 +997,9 @@ test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소
       assert.equal(c.veil, 'none,none', `${label} ${c.title}: 시안에 없는 덮개를 글자 뒤에 더 얹음`);
       // 원장님 결정 2026-12-31: 그림자 없이 남색(--c-ink) 선만, 흰 획을 파먹지 않게 선을 먼저 그린다
       const size = parseFloat(c.size);
-      for (const [k, want] of [Math.min(Math.max(size * 0.08, 2.5), size * 0.105), Math.max(c.small * 0.14, Math.min(Math.max(2.5, c.small * 0.156), 2.7))].entries()) {
+      const w = c.W / 100;
+      const rim = [Math.max(size * 0.08, Math.min(size * 0.115, Math.max(2.5, 4.97 - 1.04 * w, Math.min(1.77 + 0.303 * w, 5.47 - 0.94 * w)))), Math.max(c.small * 0.14, Math.min(1.92 + 0.31 * w, 4.34 - 0.426 * w))];
+      for (const [k, want] of rim.entries()) {
         assert.ok(Math.abs(c.rims[k][1] - want) < 0.03, `${label} ${c.title}: 글자 둘레 선 굵기 ${c.rims[k][1]}px, 정한 값 ${want.toFixed(2)}px`);
         assert.deepEqual([c.rims[k][0], ...c.rims[k].slice(2)], ['none', 'rgb(14, 34, 64)', 'stroke'], `${label} ${c.title}: 글자 둘레 [그림자, 선 색, 먼저 그리는 것]`);
       }
@@ -1059,25 +1061,12 @@ async function overContrast(media, slot) {
  * 가는 선을 고르셔서, 보통 사진의 덮개를 그대로 두면 밝은 물건에 걸린 제목이 4.5 에 못 미친다(docs/03 "카드 사진 위 글자"). 새하얀 사진은 둘 다 4.5 그대로.
  */
 const NEED = { title: 3, line: 4.5 };
-/**
- * 정한 굵기에서도 기준에 못 미치는 기본 사진(카드 폭 → 사진 이름 → 잰 값, 2026-12-31). 작은 줄의 선은 제목의 선(2.5px)보다 굵게 하지 않고,
- * 덮개를 진하게 하면 보통 사진이 어두워져 그대로 둔다(총괄 결정). 여기 없는 사진이 못 미치거나, 여기 것이 0.15 넘게 더 나빠지면 떨어진다.
- * 작은 줄(대상 · 날짜)이 실제로 나오는 카드는 설명회 · 간담회 · 행사(notice-briefing · notice-event)뿐이고, 나머지는 그 사진을 골랐을 때의 값이다.
- */
-const KNOWN_LOW = {
-  title: {},
-  line: {
-    318: { 'admission-special-b': 4.08, 'notice-newsletter-a': 4.12, 'notice-admission-b': 4.12, 'admission-institute-b': 4.2, 'notice-event-b': 4.26, 'notice-event-a': 4.28, 'notice-admission-a': 4.31, 'notice-briefing-b': 4.43 },
-    240: { 'notice-newsletter-a': 4.41 },
-  },
-};
-
-test('공지 카드 사진 위 글자: 기본 사진에서 제목 3:1 · 작은 줄 4.5:1(글자 둘레 실제 픽셀, 선까지) — PC · 휴대폰 318 · 좁은 카드 240', async () => {
+test('공지 카드 사진 위 글자: 기본 사진에서 제목 3:1 · 작은 줄 4.5:1(글자 둘레 실제 픽셀, 선까지) — PC 387 · 휴대폰 318 · 278 · 좁은 카드 240 · 216', async () => {
   const { photos } = JSON.parse(await readFile(path.join(ROOT, 'src/data/visuals.json'), 'utf8')).postDefaults;
   const names = Object.values(photos).flat();
   assert.ok(names.length >= 6);
   const bad = [];
-  await Promise.all([387, 318, 240].map(async (width) => {
+  await Promise.all([387, 318, 278, 240, 216].map(async (width) => {
     const { page, context } = await open('/songdo/notices/', 1280, { data: OVER_PHOTO_DATA });
     await settle(page);
     const card = page.locator('main [data-list] > .pcard', { hasText: OVER_TITLES[231] }).first();
@@ -1094,8 +1083,7 @@ test('공지 카드 사진 위 글자: 기본 사진에서 제목 3:1 · 작은 
       for (const part of ['title', 'line']) {
         const v = await overContrast(media, `over-${part}`);
         if (process.env.SHOW_CONTRAST) console.log(part, width, name, v.toFixed(2));
-        const known = KNOWN_LOW[part][width]?.[name];
-        if (v < (known === undefined ? NEED[part] : known - 0.15)) bad.push(`${width} ${name} ${part} ${v.toFixed(2)}`);
+        if (v < NEED[part]) bad.push(`${width} ${name} ${part} ${v.toFixed(2)}`);
       }
     }
     await context.close();
