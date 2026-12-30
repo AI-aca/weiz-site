@@ -41,11 +41,12 @@ async function measure(img: HTMLImageElement): Promise<void> {
 
 const watched = new WeakSet<HTMLImageElement>();
 
-/** 카드의 대표 이미지를 뜰 때마다 잰다 */
-export function watchWhite(box: Element): void {
-  const img = box.parentElement?.querySelector<HTMLImageElement>('img[data-slot="cover"]');
-  if (!img || watched.has(img)) return;
-  watched.add(img);
-  img.addEventListener('load', () => void measure(img));
-  if (img.complete) void measure(img);
+/** 사진 위에 글자를 얹는 카드의 대표 이미지를 뜰 때마다 잰다 */
+export function watchWhite(root: ParentNode): void {
+  for (const img of root.querySelectorAll<HTMLImageElement>('.pcard__media:has(.pcard__over) img[data-slot="cover"]')) {
+    if (watched.has(img)) continue;
+    watched.add(img);
+    img.addEventListener('load', () => void measure(img));
+    if (img.complete) void measure(img);
+  }
 }

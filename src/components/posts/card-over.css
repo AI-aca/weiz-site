@@ -2,7 +2,7 @@
  * 글 카드(PostCard)의 대표 사진 위 글자(card-over.ts) — 글 목록(PostList) · 센터 메인 공지(CenterNotices) · 통합 메인 입시정보(AdmissionPosts)가 가져온다.
  * 원장님 확정 2026-12-25: 휴대폰 · PC 모두 사진 한가운데, 주제 = 사진 폭의 8.75%(휴대폰 28px · PC 34px, 24 ~ 38px) · 작은 한 줄 = 5%(16px · 19px). 종류 알약은 왼쪽 위 그대로.
  * 덮개는 원장님이 고르신 옅은 남색(--c-navy-from = 30,61,110) 12% → 70% 자리부터 55% 하나뿐이다(시안 1224e 오른쪽) — 보통 사진에는 글자를 또렷하게 하려고 덮개를 더 얹지 않는다. 글자 자리가 거의 흰 사진(data-white)만 진하게 한다.
- * 글자 둘레는 그림자 없이 남색 선 하나(원장님 결정 2026-12-31 "가는 선인데 지금보다 살짝만 더 가늘게"). 굵기는 글자 크기에 견준 비율: 제목 0.08em · 작은 줄 0.16em, 선을 먼저 그려(paint-order) 흰 획을 파먹지 않으므로 보이는 것은 그 절반(34px 제목 1.4px · 19px 작은 줄 1.5px).
+ * 글자 둘레는 그림자 없이 남색 선 하나(원장님 결정 2026-12-31 "가는 선인데 지금보다 살짝만 더 가늘게"). 굵기는 글자 크기처럼 사진 폭을 따라간다: 제목 0.08em(PC 카드 34px 글자), 카드가 작아져도 2.5px 아래로는 가늘어지지 않되 0.1em 까지 / 작은 줄 0.14em, 2.7px 아래로는 가늘어지지 않되 0.16em 까지 — 기본 사진 25장이 기준을 넘는 가장 가는 값이다. 선을 먼저 그려(paint-order) 흰 획을 파먹지 않으므로 보이는 것은 그 절반(제목 1.2 ~ 1.35px · 작은 줄 1 ~ 1.35px).
  * 대비 기준: 제목은 큰 글자(24px 이상 굵은 글자)라 3:1, 작은 줄은 4.5:1 (WCAG 1.4.3, find.e2e.mjs 가 글자 둘레 실제 픽셀로 잰다).
  * 주제는 두 줄까지(낱말 단위), 넘치면 말줄임. 작은 줄은 한 줄 — 넘치면 대상만 말줄임하고 날짜는 다 보인다. 말줄임은 card-over-fit.ts 가 글자로 넣는다(여기 것은 스크립트가 없을 때).
  * 제목 글꼴은 드문 글자만 든 작은 글꼴(OverFonts.astro)을 먼저 쓴다 — 글자 하나로 큰 조각을 받지 않게.
@@ -78,7 +78,7 @@ html[data-font-hold] .plist__list > li:nth-child(n + 2) .pcard__over-title {
   letter-spacing: -0.3px;
   word-break: keep-all;
   overflow-wrap: anywhere;
-  -webkit-text-stroke: 0.08em var(--c-ink);
+  -webkit-text-stroke: clamp(0.08em, 2.5px, 0.1em) var(--c-ink);
   paint-order: stroke fill;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -91,7 +91,7 @@ html[data-font-hold] .plist__list > li:nth-child(n + 2) .pcard__over-title {
   font-size: clamp(12.5px, 5cqi, 22px);
   line-height: 1.4;
   white-space: nowrap;
-  -webkit-text-stroke: 0.16em var(--c-ink);
+  -webkit-text-stroke: clamp(0.14em, 2.7px, 0.16em) var(--c-ink);
   paint-order: stroke fill;
 }
 

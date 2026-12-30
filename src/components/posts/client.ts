@@ -150,16 +150,14 @@ function fillOver(li: HTMLElement, post: PostSummary, event: PostEvent | null, p
   watchOver(li);
 }
 
-/** 빌드 때 그린 카드의 작은 판(대표 이미지 src → [srcset, sizes, 흰 사진인가], src/lib/cover-copies.ts) — 칸마다 처음 채울 때(빌드 카드가 아직 있을 때) 한 번 읽는다 */
-const copies = new WeakMap<ParentNode, Map<string, [string, string, boolean]>>();
-function builtCopies(root: ParentNode): Map<string, [string, string, boolean]> {
+/** 빌드 때 그린 카드의 작은 판(대표 이미지 src → 빌드 카드의 그림 — srcset · sizes · 흰 사진 표시 data-white, src/lib/cover-copies.ts) — 칸마다 처음 채울 때(빌드 카드가 아직 있을 때) 한 번 읽는다 */
+const copies = new WeakMap<ParentNode, Map<string, HTMLImageElement>>();
+function builtCopies(root: ParentNode): Map<string, HTMLImageElement> {
   let m = copies.get(root);
   if (!m) {
     m = new Map();
     for (const img of root.querySelectorAll<HTMLImageElement>('img[data-slot="cover"][srcset]')) {
-      const src = img.getAttribute('src');
-      const set = img.getAttribute('srcset');
-      if (src && set) m.set(src, [set, img.getAttribute('sizes') ?? '', img.hasAttribute('data-white')]);
+      m.set(img.getAttribute('src') ?? '', img);
     }
     copies.set(root, m);
   }
@@ -186,10 +184,9 @@ export function fillCard(
     // 빌드 때 같은 그림에 만든 작은 판이 있으면 그대로 쓴다 — 빌드 뒤 새 글이 앞에 서면 자리가 밀려 모든 카드를 새로 채우는데,
     // 그때 원본(577KB JPEG 포함)을 다시 받지 않게. src 보다 먼저 붙인다(src 를 넣는 순간 받기 시작).
     const copy = coverSrc ? builtCopies(root).get(coverSrc) : undefined;
-    if (copy) {
-      img.srcset = copy[0];
-      if (copy[1]) img.sizes = copy[1];
-      img.toggleAttribute('data-white', copy[2]);
+    for (const a of ['srcset', 'sizes', 'data-white']) {
+      const v = copy?.getAttribute(a);
+      if (v != null) img.setAttribute(a, v);
     }
     if (coverSrc) img.src = coverSrc;
     else img.removeAttribute('src');

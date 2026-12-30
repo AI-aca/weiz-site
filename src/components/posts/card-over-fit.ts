@@ -4,7 +4,6 @@
  * 대상 줄은 잘린 자리가 날짜 앞에 빈틈으로 남는다. 들어가는 만큼만 남긴 글자 + "…"는 다른 글자처럼 가운데에 선다.
  * 원래 글은 data-full 에 두고 폭 · 글꼴이 바뀌면 다시 잰다. 스크립트가 없으면 CSS 말줄임 그대로다.
  */
-import { watchWhite } from './card-over-white';
 
 /** 줄이기 전 글 */
 export const fullText = (el: Element): string => (el as HTMLElement).dataset.full ?? el.textContent ?? '';
@@ -73,9 +72,10 @@ export function watchOver(root: ParentNode): void {
       }
     });
   }
+  // 빌드가 재지 않은 올린 사진(작은 판 srcset 이 없음 — 빌드 뒤 올라온 글)이 있을 때만 흰 사진인지 재는 조각을 받는다(첫 화면 JS 상한, page-js.test.mjs)
+  if (root.querySelector('img[src]:not([srcset])')) void import('./card-over-white').then((m) => m.watchWhite(root));
   for (const box of root.querySelectorAll<HTMLElement>('.pcard__over')) {
     seen.observe(box);
-    watchWhite(box);
     boxes.add(new WeakRef(box));
   }
 }
