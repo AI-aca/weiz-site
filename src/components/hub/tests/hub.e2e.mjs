@@ -1737,6 +1737,8 @@ test('합격 실적: 다른 사이트에 갔다가 뒤로 가기하면 뒤로 �
 
 /**
  * 첫 장면 과목 카드 작은 줄의 대비: 글자 둘레 한 칸의 실제 픽셀(사진 + 덮개 + 둘레 선)로 잰다. 가장 나쁜 1% 값(공지 카드 find.e2e.mjs overContrast 와 같은 방법).
+ * 글자 자리만 다르게 정한다: 빨강 값 하나가 아니라 세 색의 평균(2026-12-31 총괄 결정). GitHub(Linux)는 글자 가장자리를 빨강 · 초록 · 파랑으로 나눠 그려, 빨강만 보면
+ * 색 번짐 한 열까지 글자로 세고 한 칸 바깥을 잰다 — 1280 과학 카드의 같은 그림이 빨강으로 3.70, 평균으로 7.66. 선을 없애면 과학 카드가 1024 · 1280 · 1440 에서 2.14 · 3.77 · 3.59 로 여전히 떨어진다.
  */
 async function subContrast(card, label) {
   const page = card.page();
@@ -1757,7 +1759,8 @@ async function subContrast(card, label) {
   });
   const [x0, y0, x1, y1] = box;
   const { W, H } = glyph;
-  const ink = (x, y) => x >= x0 && x < x1 && y >= y0 && y < y1 && glyph.data[(y * W + x) * 3] > 110;
+  const mean = (i) => (glyph.data[i] + glyph.data[i + 1] + glyph.data[i + 2]) / 3;
+  const ink = (x, y) => x >= x0 && x < x1 && y >= y0 && y < y1 && mean((y * W + x) * 3) > 110;
   const lin = (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
   const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
   const found = [];
