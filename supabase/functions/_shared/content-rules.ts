@@ -81,7 +81,7 @@ export const BANNED_PHRASES: readonly BannedPhrase[] = [
 const COURSE_LEVEL = new RegExp(`(?<![가-힣A-Za-z0-9])${w(0xcd5c, 0xace0, 0xc218, 0xc900)}(?![가-힣A-Za-z0-9])`, 'g');
 export const blankCourseLevel = (note: string): string => note.replace(COURSE_LEVEL, (m) => ' '.repeat(m.length));
 
-/** 문항 메모가 놓이는 자리의 소제목("## 눈여겨볼 문항" 아래 "### 14번 · 난이도 상 · …" · "### 서답형 1 · …" — 번호 이름과 가운뎃점으로 시작. 난이도 · 유형 · 단원이 모두 비면 숫자가 든 번호 이름만) — whub-ingest/render.ts 와 같은 글자 */
+/** 문항 메모가 놓이는 자리의 소제목("## 눈여겨볼 문항" 아래 "### 14번 · 난이도 상 · …" · "### 서답형 1 · …" — 번호 이름과 가운뎃점으로 시작. 난이도 · 유형 · 단원이 모두 비면 번호 이름만: 숫자가 든 것은 이 꼴로, 숫자가 없는 "서답형"은 exam-notes.ts 가 문항표의 번호와 견준다) — whub-ingest/render.ts 와 같은 글자 */
 export const NOTABLE_HEADING = '눈여겨볼 문항';
 export const NOTE_HEADING_RE = /^[^·\s][^·]{0,11} · \S|^(?=.*\d)[^·\s][^·]{0,11}$/;
 
