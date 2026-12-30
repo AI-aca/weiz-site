@@ -181,6 +181,9 @@ test('안전장치: 번호 글에 사람 이름이 있으면 막는다', () => {
   // 호칭 없이 이름만 적은 번호는 막지 않고 이름 의심으로 센다
   const count = (no) => guardOf(detail({ overview: '평이한 시험입니다.', questions: [one({ no })] })).summary.name_suspect_count;
   assert.equal(count('김민수') - count('서답형'), 1);
+  for (const w of ['이지은', '박서연', '추가은']) assert.equal(count(w) - count('서답형'), 1, w);
+  // 번호 칸에 흔한 낱말(docs/20 3-1-1 의 닫힌 목록)은 세지 않는다
+  for (const w of ['심화', '추가', '별도', '최종', '변형', '유형', '도형', '가형', '나형', '다형', '심화형', '추가형', '신유형', '연결형']) assert.equal(count(w), count('서답형'), w);
   assert.equal(count('서답형 1'), count(1));
 });
 
@@ -294,6 +297,13 @@ const CHANGED = [
   // 문장마다 따로 본다: 바꾸지 않는 문장은 그대로 두고 옆 문장만
   ['평이한 시험지임. 같은 문제가 출제됨.\n실수가 많음', '평이한 시험지입니다. 같은 문제가 출제됨.\n실수가 많습니다'],
   ['평이한 시험입니다. 실수가 많았음.', '평이한 시험입니다. 실수가 많았습니다.'],
+  // 마침표가 있으면 줄이 바뀌어도 문장 끝, 마침표가 없으면 빈 줄 앞만
+  ['실수가 많음.\n계산이 많음.', '실수가 많습니다.\n계산이 많습니다.'],
+  ['실수가 많음\n\n계산이 많음', '실수가 많습니다\n\n계산이 많습니다'],
+  // 따옴표 · 괄호가 닫힌 뒤는 바꾼다. 옮긴 말은 그대로
+  ['"시간이 없음. 문제가 많음." 이라고 말함. 실수가 많음.', '"시간이 없음. 문제가 많음." 이라고 말함. 실수가 많습니다.'],
+  ['‘시간이 없음. 문제가 많음.’이 까닭임. 배점(4점)이 높음.', '‘시간이 없음. 문제가 많음.’이 까닭임. 배점(4점)이 높습니다.'],
+  ['1) 실수가 많음.\n2) 평이한 시험임.', '1) 실수가 많습니다.\n2) 평이한 시험입니다.'],
 ];
 /** 한 글자도 바꾸지 않는 꼴 */
 const KEPT = [
@@ -309,6 +319,11 @@ const KEPT = [
   '표로 정리했어요.', '실수가 많아요.', '작년과 달라요.', '서술형이 출제돼요.', '어려운 문제 아니예요.', '매우 쉬웠다.', '식을 세워야 한다.',
   // 문장 끝이 아니거나 끝 부호 · 덧말이 있는 것
   '실수가 많음(13번).', '실수가 많음?', '실수가 많음!', '실수가 많음…', '"실수가 많음"', '실수가 많음 그래도 쉬웠다', '함수 많음; 도형 적음.', '실수가 많음, 계산이 복잡.', '답은 -3 임.',
+  // 마침표 없이 줄이 바뀐 자리: 문장 가운데일 수 있다
+  '실수가 많음\n에도 불구하고 평균이 올랐다.', '평이한 시험임\n에도 평균이 낮다.',
+  // 따옴표 · 괄호 안의 앞 문장, 닫히지 않은 따옴표 뒤
+  '"시간이 없음. 문제가 많음." 이라고 말함.', '“시간이 없음. 평이한 시험임. 문제가 많음.”이라고 말함.', "'시간이 없음. 문제가 많음.'이라고 말함.", '‘시간이 없음. 문제가 많음.’이라고 말함.',
+  '「시간이 없음. 문제가 많음.」이라고 말함.', '학생 말(시간이 없음. 문제가 많음.)도 있다.', '"시간이 없음.\n문제가 많음."이라고 말함.', '"시간이 없음. 문제가 많음.',
   // 이미 합니다체
   '실수가 많았습니다.', '평이한 시험입니다.', '다시 풀어 주세요.',
 ];
@@ -319,6 +334,8 @@ test('말끝: 표의 두 꼴(음 → 습니다 · 임 → 입니다)만 바꾸�
 
 test('말끝: 표 밖의 말끝은 한 글자도 바꾸지 않는다', async () => {
   for (const from of KEPT) assert.equal(await landed(from), from);
+  // 줄 끝 빈칸 · CRLF 는 그릴 때 정리된다
+  for (const br of [' \n  ', '\r\n']) assert.equal(await landed(`실수가 많음${br}에도 불구하고 평균이 올랐다.`), '실수가 많음\n에도 불구하고 평균이 올랐다.');
 });
 
 /** 앞 판의 스위치를 모두 켜고, 늘 answer 로 답하는 가짜 AI 를 붙인다 */
@@ -394,9 +411,11 @@ test('말끝: 25문항 예 — 사람이 쓴 칸(총평 · 난이도 문장 · �
   assert.equal((await send(analysisBody())).posts[0].body, renderPost(value(analysisBody())).body);
 });
 
-test('docs/20 3-1-2 의 목록이 코드와 같다', async () => {
+test('docs/20 3-1-1 · 3-1-2 의 목록이 코드와 같다', async () => {
   const doc = readFileSync(new URL('../../../docs/20-whub-ingest-spec.md', import.meta.url), 'utf8');
   const polish = await import('./polish.ts');
+  const { QUESTION_NO_WORDS } = await import('./config.ts');
+  assert.ok(QUESTION_NO_WORDS, 'config.ts 에 번호 낱말 목록이 있어야 한다');
   assert.ok(polish.STATE && polish.NOUN, 'polish.ts 에 목록이 있어야 한다');
-  for (const list of [polish.STATE, polish.NOUN]) assert.ok(doc.includes(list.join(' · ')), list.join(' · '));
+  for (const list of [polish.STATE, polish.NOUN, QUESTION_NO_WORDS]) assert.ok(doc.includes(list.join(' · ')), list.join(' · '));
 });

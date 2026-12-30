@@ -26,7 +26,7 @@
  */
 import { NAME_LISTS, personNames, personNameSuspects } from '../_shared/ai-guard.ts';
 import { isMaskedName } from '../_shared/roster-rules.ts';
-import { HONORS_LIST_SCHOOL_ENDINGS, HONORS_LIST_SCHOOL_GRADE_TAIL } from './config.ts';
+import { HONORS_LIST_SCHOOL_ENDINGS, HONORS_LIST_SCHOOL_GRADE_TAIL, QUESTION_NO_WORDS } from './config.ts';
 import { blankCourseLevel, findBanned, isPlainNote } from '../_shared/content-rules.ts';
 import { emailPattern, phonePattern, rrnPattern } from '../_shared/privacy-patterns.ts';
 import { HIDDEN_CHAR_RE, hasBidiControl, hiddenTextHits, stripHidden } from '../_shared/text-guard.ts';
@@ -204,7 +204,7 @@ export function checkIngestText(req: IngestRequest, post: RenderedPost, centerNa
           seen.set(key, (rules = blockRules(t, k === 'note' ? noteWords(t) : t)));
           if (k !== 'note' && !body.includes(t)) suspects += personNameSuspects(t).length;
           // 번호 칸에 이름만 적힌 글(호칭이 없어 이름 검사가 세지 않는다)
-          if (k === 'no' && NAME_LISTS.isNameShape(t)) suspects += 1;
+          if (k === 'no' && NAME_LISTS.isNameShape(t) && !QUESTION_NO_WORDS.includes(t)) suspects += 1;
         }
         for (const rule of rules) add(`analysis.questions[${i}].${k}`, rule);
       }),
