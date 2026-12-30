@@ -46,3 +46,36 @@ const initial = await getListedEvents(Date.now());
   <EventList variant="page" centers={centers} builtIds={builtIds} initial={initial} />
   <EventDetail centers={centers} />
 </HubLayout>
+
+<style is:global>
+  /* PC 의 0건 일정 화면: 회사 정보는 화면 맨 아래에 붙고(empty-list.css) 남는 높이는 모두 안내 아래 빈 자리가 된다. 사업자 정보를 네 칸으로 나란히 놓아
+     바닥이 136px 낮아진 만큼(375 → 239) 그 자리가 벌어져, 그만큼만 안내 상자가 늘어나 채운다(안내 76 + 136 = 212px 까지).
+     안내만 있을 때만 — 일정이 있거나 늦게 오면(:has 가 풀림) 지금 모양 그대로다. */
+  @media (min-width: 1024px) {
+    main:has(> #events[data-list-empty]:not([hidden]) > [data-holder] > .events__empty:only-child),
+    #events[data-list-empty]:not([hidden]):has(> [data-holder] > .events__empty:only-child) {
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 세로로 쌓는 칸 안에서도 폭은 지금처럼(.container 의 좌우 margin auto 가 폭을 줄이지 않게) */
+    main:has(> #events[data-list-empty]) > .container {
+      width: 100%;
+    }
+
+    #events[data-list-empty]:has(> [data-holder] > .events__empty:only-child),
+    #events[data-list-empty] > [data-holder]:has(> .events__empty:only-child) {
+      flex: 1 0 auto;
+    }
+
+    #events[data-list-empty] > [data-holder]:has(> .events__empty:only-child) {
+      display: grid;
+      max-height: 212px;
+    }
+
+    #events[data-list-empty] > [data-holder] > .events__empty:only-child {
+      display: grid;
+      place-content: center;
+    }
+  }
+</style>

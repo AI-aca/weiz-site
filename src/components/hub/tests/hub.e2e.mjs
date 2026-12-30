@@ -1790,3 +1790,37 @@ test('첫 장면 과목 카드: 작은 줄이 사진 위에서 4.5 대 1 이상(
   assert.deepEqual(low, []);
   await context.close();
 });
+
+test('통합 바닥 사업자 정보: 1280 은 네 제목이 같은 높이의 가로 네 칸 · 한 칸을 펼쳐도 다른 제목은 제자리, 360 은 한 줄씩(원장님 결정 2026-12-31)', async () => {
+  const titles = (page) => page.locator('.site-footer summary').evaluateAll((els) => els.map((el) => {
+    const r = el.getBoundingClientRect();
+    const f = el.closest('.site-footer').getBoundingClientRect(); // 펼치면 쪽이 길어져 화면이 움직일 수 있다 — 바닥 안의 자리로 잰다
+    return { left: Math.round(r.left), top: Math.round(r.top - f.top), width: Math.round(r.width) };
+  }));
+  for (const width of [1280, 360]) {
+    const context = await browser.newContext({ viewport: { width, height: 800 }, locale: 'ko-KR' });
+    const page = await context.newPage();
+    await page.goto(`${BASE}/privacy/`);
+    await page.evaluate(() => document.fonts.ready);
+    const first = page.locator('.site-footer details').first();
+    const closed = await titles(page);
+    assert.equal(closed.length, 4, '시험 전제: 보이는 센터 네 곳');
+    assert.equal(await page.locator('.site-footer details[open]').count(), 0, `${width}: 처음부터 펼쳐진 칸이 있음`);
+    await first.locator('summary').press('Enter');
+    assert.equal(await first.locator('dl').isVisible(), true, `${width}: 키보드로 펼쳐지지 않음`);
+    const open = await titles(page);
+    const seen = `${width}: ${JSON.stringify({ closed, open })}`;
+    if (width === 1280) {
+      assert.equal(new Set(closed.map((t) => t.top)).size, 1, `네 제목의 높이가 다름 ${seen}`);
+      assert.ok(closed.every((t, i) => i === 0 || t.left >= closed[i - 1].left + closed[i - 1].width), `가로로 나란하지 않음 ${seen}`);
+      assert.deepEqual(open, closed, `한 칸을 펼치자 제목 자리가 바뀜 ${seen}`);
+      // 펼친 글은 제 칸 안에 있다
+      const [cell, dl] = await Promise.all([first.boundingBox(), first.locator('dl').boundingBox()]);
+      assert.ok(dl.x >= cell.x - 0.5 && dl.x + dl.width <= cell.x + cell.width + 0.5, `펼친 글이 칸 밖으로 나감 ${seen}`);
+    } else {
+      assert.equal(new Set(closed.map((t) => t.left)).size, 1, `왼쪽 끝이 다름 ${seen}`);
+      assert.ok(closed.every((t, i) => t.width === 320 && (i === 0 || t.top > closed[i - 1].top)), `한 줄에 하나씩이 아님 ${seen}`);
+    }
+    await context.close();
+  }
+});
