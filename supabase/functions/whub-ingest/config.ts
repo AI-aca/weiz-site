@@ -85,6 +85,9 @@ export const HONORS_LIST_SCHOOL_GRADE_TAIL = /[0-9]$/;
 /** 이 줄 수까지는 명단 묶음을 처음부터 펼쳐 둔다(넘으면 모두 접고 묶음 제목 · 인원만 보인다 — render.ts) */
 export const HONORS_LIST_OPEN_MAX = 40;
 
+/** 유형 A 문항 번호 칸에 이름 모양으로 보여도 사람 이름 의심으로 세지 않는 낱말(닫힌 목록 — docs/20 3-1-1 에 그대로 적는다) */
+export const QUESTION_NO_WORDS: readonly string[] = ['심화', '추가', '별도', '최종', '변형', '유형', '도형', '가형', '나형', '다형', '심화형', '추가형', '신유형', '연결형'];
+
 /** 유형 → 글 분류(src/lib/posts.ts STORY_CATEGORIES 와 같은 이름) */
 export const KIND_CATEGORY = {
   exam_analysis: '내신분석',
