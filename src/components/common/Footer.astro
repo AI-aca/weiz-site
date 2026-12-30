@@ -219,6 +219,28 @@ function bizRows(c: FooterCenter) {
     padding-bottom: 12px;
   }
 
+  /* PC(1024 부터, 하단 고정 바가 없어지는 폭): 센터를 옆으로 나란히 놓는다. 칸은 늘 왼쪽부터 차고, 센터가 다섯이면 다섯째가 둘째 줄 왼쪽에 선다.
+     1024 ~ 1199 에서 네 칸이면 값 자리가 120px 안팎이라 법인명 · 주소가 줄마다 꺾인다 — 두 칸으로 두고 1200 부터 네 칸.
+     펼친 칸만 길어지고 옆 칸은 제자리에 있게 위로 맞춘다(align-items: start). */
+  @media (min-width: 1024px) {
+    .site-footer__centers {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 24px;
+      align-items: start;
+    }
+
+    .site-footer details:last-child {
+      border-bottom: 0;
+    }
+  }
+
+  @media (min-width: 1200px) {
+    .site-footer__centers {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
   .site-footer__dl {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
