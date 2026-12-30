@@ -2,7 +2,7 @@
  * 글 카드(PostCard)의 대표 사진 위 글자(card-over.ts) — 글 목록(PostList) · 센터 메인 공지(CenterNotices) · 통합 메인 입시정보(AdmissionPosts)가 가져온다.
  * 원장님 확정 2026-12-25: 휴대폰 · PC 모두 사진 한가운데, 주제 = 사진 폭의 8.75%(휴대폰 28px · PC 34px, 24 ~ 38px) · 작은 한 줄 = 5%(16px · 19px). 종류 알약은 왼쪽 위 그대로.
  * 덮개는 원장님이 고르신 옅은 남색(--c-navy-from = 30,61,110) 12% → 70% 자리부터 55% 하나뿐이다(시안 1224e 오른쪽) — 글자를 또렷하게 하려고 덮개를 더 얹지 않는다.
- * 모자란 대비(4.5:1)는 글자 그림자로 채운다: 진한 번짐은 5px 안으로 좁혀 글자에서 떨어진 사진은 그대로 보인다. 흰 포스터가 대표 사진이어도 기준을 넘게 겹친다.
+ * 글자 둘레는 그림자 없이 남색 선 하나(원장님 말씀 2026-12-31 비교 시안). 굵기는 글자 크기에 견준 비율이고, 선을 먼저 그려(paint-order) 흰 획을 파먹지 않는다 — 보이는 굵기는 그 절반.
  * 주제는 두 줄까지(낱말 단위), 넘치면 말줄임. 작은 줄은 한 줄 — 넘치면 대상만 말줄임하고 날짜는 다 보인다. 말줄임은 card-over-fit.ts 가 글자로 넣는다(여기 것은 스크립트가 없을 때).
  * 제목 글꼴은 드문 글자만 든 작은 글꼴(OverFonts.astro)을 먼저 쓴다 — 글자 하나로 큰 조각을 받지 않게.
  * 글자 묶음은 위 · 아래 같은 높이의 줄 사이에 둬 가운데에 서고, 사진이 낮아 알약과 닿을 때만 알약 아래로 내려간다.
@@ -59,7 +59,7 @@ html[data-font-hold] .plist__list > li:nth-child(n + 2) .pcard__over-title {
   font-family: var(--f-display);
 }
 
-/* 넘친 글자를 자르는 칸이 그림자까지 네모나게 자르지 않게, 글자 자리는 그대로 두고 칸만 6px 넓힌다(제목 아래쪽은 넓히면 잘린 다음 줄이 보여 옆만) */
+/* 넘친 글자를 자르는 칸이 둘레 선까지 네모나게 자르지 않게, 글자 자리는 그대로 두고 칸만 6px 넓힌다(제목 아래쪽은 넓히면 잘린 다음 줄이 보여 옆만) */
 .pcard .pcard__over-title {
   display: -webkit-box;
   overflow: hidden;
@@ -72,13 +72,8 @@ html[data-font-hold] .plist__list > li:nth-child(n + 2) .pcard__over-title {
   letter-spacing: -0.3px;
   word-break: keep-all;
   overflow-wrap: anywhere;
-  text-shadow:
-    0 0 3px var(--c-ink),
-    0 0 3px var(--c-ink),
-    0 0 4px var(--c-ink),
-    0 0 4px var(--c-ink),
-    0 0 5px var(--c-ink),
-    0 2px 8px color-mix(in srgb, var(--c-ink) 55%, transparent);
+  -webkit-text-stroke: 0.1em var(--c-ink);
+  paint-order: stroke fill;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
@@ -90,15 +85,8 @@ html[data-font-hold] .plist__list > li:nth-child(n + 2) .pcard__over-title {
   font-size: clamp(12.5px, 5cqi, 22px);
   line-height: 1.4;
   white-space: nowrap;
-  text-shadow:
-    0 0 2px var(--c-ink),
-    0 0 3px var(--c-ink),
-    0 0 3px var(--c-ink),
-    0 0 4px var(--c-ink),
-    0 0 4px var(--c-ink),
-    0 0 4px var(--c-ink),
-    0 0 4px var(--c-ink),
-    0 2px 8px color-mix(in srgb, var(--c-ink) 55%, transparent);
+  -webkit-text-stroke: 0.16em var(--c-ink);
+  paint-order: stroke fill;
 }
 
 .pcard .pcard__over-who {
