@@ -1738,7 +1738,7 @@ test('합격 실적: 다른 사이트에 갔다가 뒤로 가기하면 뒤로 �
 /**
  * 첫 장면 과목 카드 작은 줄의 대비: 글자 둘레 한 칸의 실제 픽셀(사진 + 덮개 + 둘레 선)로 잰다. 가장 나쁜 1% 값(공지 카드 find.e2e.mjs overContrast 와 같은 방법).
  */
-async function subContrast(card) {
+async function subContrast(card, label) {
   const page = card.page();
   const take = async (css) => {
     const style = await page.addStyleTag({ content: css });
@@ -1746,6 +1746,7 @@ async function subContrast(card) {
     await style.evaluate((e) => e.remove());
     return { data, W: info.width, H: info.height };
   };
+  const keep = (name, { data, W: width, H: height }) => sharp(data, { raw: { width, height, channels: 3 } }).png().toFile(path.join(SHOTS, `subject-${label}-${name}.png`));
   const glyph = await take('.ocard img,.ocard__name,.ocard__chip,.ocard__arrow{visibility:hidden!important}.ocard{background:#000!important}.ocard::after{background:none!important}.ocard__sub{-webkit-text-stroke:0!important;color:#fff!important}');
   const back = await take('.ocard__sub{color:transparent!important}');
   const { box, color } = await card.evaluate((el) => {
@@ -1767,7 +1768,10 @@ async function subContrast(card) {
     }
   }
   assert.ok(found.length > 100, '작은 줄 글자를 찾지 못함(시험 고장)');
-  return found.sort((a, b) => a - b)[Math.floor(found.length / 100)];
+  const v = found.sort((a, b) => a - b)[Math.floor(found.length / 100)];
+  // 떨어진 까닭을 GitHub 에서도 볼 수 있게 잰 그림 둘(글자 자리 · 바탕)을 남긴다
+  if (v < 4.5) await Promise.all([keep('glyph', glyph), keep('back', back)]);
+  return v;
 }
 
 test('첫 장면 과목 카드: 작은 줄이 사진 위에서 4.5 대 1 이상(글자 둘레 실제 픽셀, 선까지) · 그림자 없음 — 360 · 1024 · 1280 · 1440', async () => {
@@ -1784,7 +1788,7 @@ test('첫 장면 과목 카드: 작은 줄이 사진 위에서 4.5 대 1 이상(
       const card = cards.nth(i);
       await card.locator('img').evaluate((img) => img.decode().catch(() => {}));
       assert.equal(await card.locator('.ocard__sub').evaluate((e) => getComputedStyle(e).textShadow), 'none');
-      const v = await subContrast(card);
+      const v = await subContrast(card, `${width}-${i}`);
       if (v < 4.5) low.push(`${width} ${(await card.locator('.ocard__name').textContent()).trim()} ${v.toFixed(2)}`);
     }
   }
