@@ -1804,16 +1804,19 @@ test('통합 바닥 사업자 정보: 1280 은 네 제목이 같은 높이의 �
     await page.evaluate(() => document.fonts.ready);
     const first = page.locator('.site-footer details').first();
     const closed = await titles(page);
-    assert.equal(closed.length, 4, '시험 전제: 보이는 센터 네 곳');
+    assert.ok(closed.length >= 4, `시험 전제: 센터가 네 곳보다 적음(${closed.length})`);
     assert.equal(await page.locator('.site-footer details[open]').count(), 0, `${width}: 처음부터 펼쳐진 칸이 있음`);
     await first.locator('summary').press('Enter');
     assert.equal(await first.locator('dl').isVisible(), true, `${width}: 키보드로 펼쳐지지 않음`);
     const open = await titles(page);
     const seen = `${width}: ${JSON.stringify({ closed, open })}`;
     if (width === 1280) {
-      assert.equal(new Set(closed.map((t) => t.top)).size, 1, `네 제목의 높이가 다름 ${seen}`);
-      assert.ok(closed.every((t, i) => i === 0 || t.left >= closed[i - 1].left + closed[i - 1].width), `가로로 나란하지 않음 ${seen}`);
-      assert.deepEqual(open, closed, `한 칸을 펼치자 제목 자리가 바뀜 ${seen}`);
+      // 가짜 자료는 다섯 곳이다: 첫 줄 넷 + 다섯째는 다음 줄 왼쪽(첫 줄을 펼치면 내려가는 것이 맞다)
+      const row = closed.slice(0, 4);
+      assert.equal(new Set(row.map((t) => t.top)).size, 1, `네 제목의 높이가 다름 ${seen}`);
+      assert.ok(row.every((t, i) => i === 0 || t.left >= row[i - 1].left + row[i - 1].width), `가로로 나란하지 않음 ${seen}`);
+      assert.deepEqual(open.slice(0, 4), row, `한 칸을 펼치자 제목 자리가 바뀜 ${seen}`);
+      if (closed[4]) assert.ok(closed[4].left === row[0].left && closed[4].top > row[0].top, `다섯째가 다음 줄 왼쪽이 아님 ${seen}`);
       // 펼친 글은 제 칸 안에 있다
       const [cell, dl] = await Promise.all([first.boundingBox(), first.locator('dl').boundingBox()]);
       assert.ok(dl.x >= cell.x - 0.5 && dl.x + dl.width <= cell.x + cell.width + 0.5, `펼친 글이 칸 밖으로 나감 ${seen}`);
