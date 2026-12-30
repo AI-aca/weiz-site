@@ -996,8 +996,8 @@ test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소
       assert.ok(Math.abs(c.off[0]) <= 1 && c.off[1] >= -1 && c.off[1] <= (c.W < 240 ? 8 : 1), `${label} ${c.title}: 사진 가운데에서 ${c.off}px`);
       assert.equal(c.veil, 'none,none', `${label} ${c.title}: 시안에 없는 덮개를 글자 뒤에 더 얹음`);
       // 원장님 결정 2026-12-31: 그림자 없이 남색(--c-ink) 선만, 흰 획을 파먹지 않게 선을 먼저 그린다
-      const rim = (size, em, px, most) => Math.min(Math.max(size * em, px), size * most);
-      for (const [k, want] of [rim(parseFloat(c.size), 0.08, 2.5, 0.1), rim(c.small, 0.14, 2.7, 0.16)].entries()) {
+      const size = parseFloat(c.size);
+      for (const [k, want] of [Math.min(Math.max(size * 0.08, 2.5), size * 0.105), Math.max(c.small * 0.14, Math.min(Math.max(2.5, c.small * 0.156), 2.7))].entries()) {
         assert.ok(Math.abs(c.rims[k][1] - want) < 0.03, `${label} ${c.title}: 글자 둘레 선 굵기 ${c.rims[k][1]}px, 정한 값 ${want.toFixed(2)}px`);
         assert.deepEqual([c.rims[k][0], ...c.rims[k].slice(2)], ['none', 'rgb(14, 34, 64)', 'stroke'], `${label} ${c.title}: 글자 둘레 [그림자, 선 색, 먼저 그리는 것]`);
       }
@@ -1060,17 +1060,15 @@ async function overContrast(media, slot) {
  */
 const NEED = { title: 3, line: 4.5 };
 /**
- * 선 굵기를 정한 상한(제목 0.1em · 작은 줄 0.16em)까지 올려도 기준에 못 미치는 기본 사진(카드 폭 → 사진 이름 → 잰 값, 2026-12-31).
+ * 정한 굵기에서도 기준에 못 미치는 기본 사진(카드 폭 → 사진 이름 → 잰 값, 2026-12-31). 작은 줄의 선은 제목의 선(2.5px)보다 굵게 하지 않고,
  * 덮개를 진하게 하면 보통 사진이 어두워져 그대로 둔다(총괄 결정). 여기 없는 사진이 못 미치거나, 여기 것이 0.15 넘게 더 나빠지면 떨어진다.
  * 작은 줄(대상 · 날짜)이 실제로 나오는 카드는 설명회 · 간담회 · 행사(notice-briefing · notice-event)뿐이고, 나머지는 그 사진을 골랐을 때의 값이다.
  */
 const KNOWN_LOW = {
-  title: {
-    240: { 'admission-institute-b': 2.99 },
-  },
+  title: {},
   line: {
-    318: { 'notice-newsletter-a': 4.14, 'notice-admission-b': 4.19, 'admission-institute-b': 4.25, 'notice-event-a': 4.31, 'notice-admission-a': 4.31, 'admission-special-b': 4.31, 'notice-event-b': 4.38 },
-    240: { 'admission-special-b': 3.67, 'notice-admission-b': 3.76, 'notice-newsletter-a': 3.81, 'notice-event-b': 3.92, 'admission-gifted-b': 3.97, 'admission-institute-b': 4.03, 'admission-special-a': 4.05, 'notice-event-a': 4.09, 'notice-admission-a': 4.09, 'notice-briefing-b': 4.16, 'notice-general-a': 4.19, 'notice-newsletter-b': 4.25, 'admission-schedule-b': 4.44 },
+    318: { 'admission-special-b': 4.08, 'notice-newsletter-a': 4.12, 'notice-admission-b': 4.12, 'admission-institute-b': 4.2, 'notice-event-b': 4.26, 'notice-event-a': 4.28, 'notice-admission-a': 4.31, 'notice-briefing-b': 4.43 },
+    240: { 'notice-newsletter-a': 4.41 },
   },
 };
 
