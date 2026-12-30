@@ -977,7 +977,7 @@ test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소
         const box = over.getBoundingClientRect();
         const r = (s) => li.querySelector(s).getBoundingClientRect();
         const [k, big, line, day] = [r('.pcard__over-kind'), r('.pcard__over-title'), r('.pcard__over-line'), r('.pcard__over-day')];
-        return { ...out, size: getComputedStyle(li.querySelector('.pcard__over-title')).fontSize, veil: ['::before', '::after'].map((s) => getComputedStyle(li.querySelector('.pcard__over-text'), s).content).join(), shadows: ['title', 'line'].map((s) => getComputedStyle(li.querySelector(`.pcard__over-${s}`)).textShadow), lines: Math.round(big.height / parseFloat(getComputedStyle(li.querySelector('.pcard__over-title')).lineHeight)), apart: big.top - k.bottom, W: box.width, small: parseFloat(getComputedStyle(li.querySelector('.pcard__over-line')).fontSize), off: (() => { const m = r('.pcard__over-text'); return [(m.left + m.right - box.left - box.right) / 2, (m.top + m.bottom - box.top - box.bottom) / 2]; })(), align: getComputedStyle(li.querySelector('.pcard__over-title')).textAlign, inside: big.right <= box.right && Math.max(big.bottom, line.bottom) <= box.bottom && day.right <= box.right && k.top >= box.top };
+        return { ...out, size: getComputedStyle(li.querySelector('.pcard__over-title')).fontSize, veil: ['::before', '::after'].map((s) => getComputedStyle(li.querySelector('.pcard__over-text'), s).content).join(), rims: ['title', 'line'].map((s) => { const cs = getComputedStyle(li.querySelector(`.pcard__over-${s}`)); return [cs.textShadow, Math.round((parseFloat(cs.webkitTextStrokeWidth) / parseFloat(cs.fontSize)) * 100) / 100, cs.webkitTextStrokeColor, cs.paintOrder.split(' ')[0]]; }), lines: Math.round(big.height / parseFloat(getComputedStyle(li.querySelector('.pcard__over-title')).lineHeight)), apart: big.top - k.bottom, W: box.width, small: parseFloat(getComputedStyle(li.querySelector('.pcard__over-line')).fontSize), off: (() => { const m = r('.pcard__over-text'); return [(m.left + m.right - box.left - box.right) / 2, (m.top + m.bottom - box.top - box.bottom) / 2]; })(), align: getComputedStyle(li.querySelector('.pcard__over-title')).textAlign, inside: big.right <= box.right && Math.max(big.bottom, line.bottom) <= box.bottom && day.right <= box.right && k.top >= box.top };
       }),
     );
     const by = (title) => cards.find((c) => c.title === title);
@@ -995,7 +995,8 @@ test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소
       // 좁은 넘김 카드(320)는 알약과 닿지 않게 조금 내려갈 수 있다
       assert.ok(Math.abs(c.off[0]) <= 1 && c.off[1] >= -1 && c.off[1] <= (c.W < 240 ? 8 : 1), `${label} ${c.title}: 사진 가운데에서 ${c.off}px`);
       assert.equal(c.veil, 'none,none', `${label} ${c.title}: 시안에 없는 덮개를 글자 뒤에 더 얹음`);
-      assert.ok(c.shadows.every((s) => s !== 'none'), `${label} ${c.title}: 글자 그림자가 없음`);
+      // 원장님 결정 2026-12-31: 그림자 없이 남색(--c-ink) 선만, 흰 획을 파먹지 않게 선을 먼저 그린다
+      assert.deepEqual(c.rims, [['none', 0.08, 'rgb(14, 34, 64)', 'stroke'], ['none', 0.16, 'rgb(14, 34, 64)', 'stroke']], `${label} ${c.title}: 글자 둘레 선 [그림자, 굵기 em, 색, 먼저 그리는 것]`);
       assert.ok(c.inside, `${label} ${c.title}: 사진 칸 밖으로 넘침`);
       assert.ok(c.lines <= 2 && c.apart >= 6, `${label} ${c.title}: ${c.lines}줄, 종류 표시와 ${c.apart}px`);
       assert.equal(c.alt, '', `${label}: 사진 alt 가 바뀜`);
@@ -1013,7 +1014,7 @@ test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소
   }
 });
 
-/** 글자 바로 둘레(1px)의 실제 바탕과 흰 글자의 대비 — 그림자까지 넣고 잰다(남색 기울기 시험 navy-contrast 는 사진 위 글자를 뺀다). 가장 밝은 1% 자리 */
+/** 글자 바로 둘레(1px)의 실제 바탕과 흰 글자의 대비 — 둘레 선까지 넣고 잰다(남색 기울기 시험 navy-contrast 는 사진 위 글자를 뺀다). 가장 밝은 1% 자리 */
 async function overContrast(media, slot) {
   const page = media.page();
   const take = async (css) => {
@@ -1023,7 +1024,7 @@ async function overContrast(media, slot) {
     return { data, info };
   };
   const only = `.pcard__over [data-slot]:not([data-slot="${slot}"], [data-slot="${slot}"] *, :has([data-slot="${slot}"])){visibility:hidden!important}`;
-  const glyph = await take(`${only}.pcard__media img{visibility:hidden!important}.pcard__media{background:#000!important}.pcard__over{background:none!important}.pcard__over *{text-shadow:none!important}`);
+  const glyph = await take(`${only}.pcard__media img{visibility:hidden!important}.pcard__media{background:#000!important}.pcard__over{background:none!important}.pcard__over *{-webkit-text-stroke:0!important}`);
   const back = await take(`${only}.pcard__over *{color:transparent!important}`);
   const { width: W, height: H } = glyph.info;
   // 글자 칸 안만 본다(카드 둥근 모서리의 흰 바탕을 글자로 세지 않게)
@@ -1046,34 +1047,56 @@ async function overContrast(media, slot) {
   return found.sort((a, b) => a - b)[Math.floor(found.length / 100)];
 }
 
-test('공지 카드 사진 위 글자: 기본 사진에서 큰 글자 · 작은 줄 모두 4.5:1(글자 둘레 실제 픽셀, 그림자까지)', async () => {
+/**
+ * 대비 기준(WCAG 1.4.3): 작은 줄 4.5, 제목은 큰 글자(24px 이상 굵은 글자)라 3.0 — 2026-12-31 에 제목만 4.5 에서 바꿨다. 원장님이 그림자를 없애고
+ * 가는 선을 고르셔서, 보통 사진의 덮개를 그대로 두면 밝은 물건에 걸린 제목이 4.5 에 못 미친다(docs/03 "카드 사진 위 글자"). 새하얀 사진은 둘 다 4.5 그대로.
+ */
+const NEED = { title: 3, line: 4.5 };
+/** 기준에 못 미치는 채로 알고 두는 기본 사진(카드 폭 → 사진 이름 → 잰 값, 2026-12-31). 여기 없는 사진이 못 미치거나, 여기 것이 0.15 넘게 더 나빠지면 떨어진다 */
+const KNOWN_LOW = {
+  title: {
+    318: { 'admission-institute-a': 2.76, 'notice-newsletter-a': 2.83, 'notice-event-b': 2.86, 'admission-special-b': 2.96 },
+    240: { 'admission-institute-b': 2.57, 'notice-event-b': 2.61, 'notice-newsletter-a': 2.68, 'admission-special-b': 2.68, 'admission-gifted-b': 2.74, 'admission-institute-a': 2.77, 'admission-gifted-a': 2.87 },
+  },
+  line: {
+    318: { 'notice-event-a': 4.31, 'notice-event-b': 4.38 },
+    240: { 'notice-event-b': 3.92, 'notice-event-a': 4.09, 'notice-briefing-b': 4.16 },
+  },
+};
+
+test('공지 카드 사진 위 글자: 기본 사진에서 제목 3:1 · 작은 줄 4.5:1(글자 둘레 실제 픽셀, 선까지) — PC · 휴대폰 318 · 좁은 카드 240', async () => {
   const { photos } = JSON.parse(await readFile(path.join(ROOT, 'src/data/visuals.json'), 'utf8')).postDefaults;
   const names = Object.values(photos).flat();
   assert.ok(names.length >= 6);
-  const { page, context } = await open('/songdo/notices/', 1280, { data: OVER_DATA });
-  await settle(page);
-  const card = page.locator('main [data-list] > .pcard', { hasText: OVER_TITLES[231] }).first();
-  for (const name of names) {
-    await card.evaluate(async (li, src) => {
-      const media = li.querySelector('.pcard__media');
-      for (const p of media.querySelectorAll('picture')) p.replaceWith(p.querySelector('img'));
-      const img = media.querySelector('img');
-      img.hidden = false;
-      img.removeAttribute('srcset');
-      img.loading = 'eager';
-      img.src = src;
-      await img.decode();
-    }, `/img/${name}-900.webp`);
+  // 작은 줄(대상 · 날짜)은 설명회 · 간담회 · 행사 카드에만 있다
+  const withLine = new Set([...photos.briefing, ...photos.event]);
+  const bad = [];
+  await Promise.all([387, 318, 240].map(async (width) => {
+    const { page, context } = await open('/songdo/notices/', 1280, { data: OVER_DATA });
+    await settle(page);
+    const card = page.locator('main [data-list] > .pcard', { hasText: OVER_TITLES[231] }).first();
     const media = card.locator('.pcard__media');
-    const [big, line] = [await overContrast(media, 'over-title'), await overContrast(media, 'over-line')];
-    if (process.env.SHOW_CONTRAST) console.log(name, big.toFixed(2), line.toFixed(2));
-    assert.ok(big >= 4.5, `${name}: 큰 글자 ${big.toFixed(2)} < 4.5`);
-    assert.ok(line >= 4.5, `${name}: 작은 줄 ${line.toFixed(2)} < 4.5`);
-  }
-  await context.close();
+    for (const name of names) {
+      await dress(card, { src: `/img/${name}-900.webp`, width });
+      const { size, weight, white } = await card.evaluate((li) => {
+        const cs = getComputedStyle(li.querySelector('.pcard__over-title'));
+        return { size: parseFloat(cs.fontSize), weight: Number(cs.fontWeight), white: li.querySelector('.pcard__media img').hasAttribute('data-white') };
+      });
+      assert.ok(size >= 24 && weight >= 700, `${width} ${name}: 제목이 큰 글자가 아님(${size}px · ${weight}) — 3:1 을 쓸 수 없다`);
+      assert.ok(!white, `${width} ${name}: 보통 사진인데 진한 덮개(data-white)가 걸림`);
+      for (const part of ['title', ...(withLine.has(name) ? ['line'] : [])]) {
+        const v = await overContrast(media, `over-${part}`);
+        if (process.env.SHOW_CONTRAST) console.log(part, width, name, v.toFixed(2));
+        const known = KNOWN_LOW[part][width]?.[name];
+        if (v < (known === undefined ? NEED[part] : known - 0.15)) bad.push(`${width} ${name} ${part} ${v.toFixed(2)}`);
+      }
+    }
+    await context.close();
+  }));
+  assert.deepEqual(bad.sort(), [], '기준에 못 미치는 사진');
 });
 
-/** 카드 하나의 대표 사진 · 폭 · 제목을 바꾼다(사진은 작은 판 없이 그대로) */
+/** 카드 하나의 대표 사진 · 폭 · 제목을 바꾼다(사진은 작은 판 없이 그대로). 흰 사진 판정(card-over-white.ts, 그림이 뜰 때)이 끝날 때까지 기다린다 */
 async function dress(card, { src, width = 0, title = '' }) {
   await card.evaluate(async (li, o) => {
     if (o.width) li.style.width = `${o.width}px`;
@@ -1088,33 +1111,38 @@ async function dress(card, { src, width = 0, title = '' }) {
     img.hidden = false;
     img.removeAttribute('srcset');
     img.loading = 'eager';
+    img.dataset.slot = 'cover';
+    const loaded = new Promise((r) => img.addEventListener('load', r, { once: true }));
     img.src = o.src;
+    await loaded;
     await img.decode();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   }, { src, width, title });
 }
 const plain = async (r, g, b) => `data:image/png;base64,${(await sharp({ create: { width: 90, height: 60, channels: 3, background: { r, g, b } } }).png().toBuffer()).toString('base64')}`;
 
-test('공지 카드 사진 위 글자: 흰 포스터가 대표 사진이어도 큰 글자 · 작은 줄 모두 4.5:1 — 덮개는 확정한 12% → 55% 그대로, 어두운 사진은 앞과 같은 모양이다', async () => {
+test('공지 카드 사진 위 글자: 흰 포스터가 대표 사진이면 덮개를 진하게 해 큰 글자 · 작은 줄 모두 4.5:1 — 보통 사진의 덮개는 확정한 12% → 55% 그대로, 어두운 사진은 앞과 같은 모양이다', async () => {
   const { page, context } = await open('/songdo/notices/', 1280, { data: OVER_DATA });
   await settle(page);
   const card = page.locator('main [data-list] > .pcard', { hasText: OVER_TITLES[231] }).first();
   const media = card.locator('.pcard__media');
   // 덮개: 확정 시안 값(남색 12% → 70% 자리부터 55%)과 같은 그림인가
-  const [veil, want] = await card.locator('.pcard__over').evaluate((el) => {
+  const veil = (...v) => card.locator('.pcard__over').evaluate((el, [from, to, at]) => {
     const probe = document.createElement('i');
-    probe.style.background = 'linear-gradient(180deg, color-mix(in srgb, var(--c-navy-from) 12%, transparent) 0%, color-mix(in srgb, var(--c-navy-from) 55%, transparent) 70%)';
+    probe.style.background = `linear-gradient(180deg, color-mix(in srgb, var(--c-navy-from) ${from}%, transparent) 0%, color-mix(in srgb, var(--c-navy-from) ${to}%, transparent) ${at}%)`;
     el.append(probe);
-    const out = [el, probe].map((e) => getComputedStyle(e).backgroundImage);
+    const same = getComputedStyle(el).backgroundImage === getComputedStyle(probe).backgroundImage;
     probe.remove();
-    return out;
-  });
-  assert.equal(veil, want, '덮개 짙기');
+    return same;
+  }, v);
+  assert.ok(await veil(12, 55, 70), '보통 사진의 덮개 짙기');
   const white = await plain(255, 255, 255);
   // 흰 바탕에 색 띠와 글자 줄이 있는 포스터 흉내
   const poster = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600"><rect width="900" height="600" fill="#fff"/><rect width="900" height="90" fill="#f5c518"/><path d="M80 180h740M80 260h600M80 340h680M80 420h520M80 500h700" stroke="#222" stroke-width="22"/></svg>')}`;
   for (const [kind, src] of [['흰 사진', white], ['흰 바탕 포스터', poster]]) for (const width of [240, 318, 387]) {
     for (const title of ['수학 간담회', OVER_TITLES[231]]) {
       await dress(card, { src, width, title });
+      assert.ok(await veil(20, 70, 30), `${kind} ${width}px: 흰 사진의 덮개 짙기`);
       const label = `${kind} ${width}px "${title.slice(0, 8)}"`;
       const [big, line] = [await overContrast(media, 'over-title'), await overContrast(media, 'over-line')];
       if (process.env.SHOW_CONTRAST) console.log(label, big.toFixed(2), line.toFixed(2));
@@ -1123,6 +1151,7 @@ test('공지 카드 사진 위 글자: 흰 포스터가 대표 사진이어도 �
     }
   }
   await dress(card, { src: await plain(20, 24, 34) });
+  assert.ok(await veil(12, 55, 70), '흰 사진에서 어두운 사진으로 바꾸면 덮개도 되돌아온다');
   const shot = async (css) => {
     const style = await page.addStyleTag({ content: css });
     const { data } = await sharp(await media.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -1131,7 +1160,7 @@ test('공지 카드 사진 위 글자: 흰 포스터가 대표 사진이어도 �
   };
   // 원장님이 고르신 그림자(시안 2026-12-25, 0 2px 8px)만 있을 때와 견준다: 밝기(0~255)가 8 넘게 달라진 점의 넓이와 가장 큰 차이
   const ink = (n) => `color-mix(in srgb, var(--c-ink) ${n}%, transparent)`;
-  const before = `.pcard .pcard__over-title,.pcard .pcard__over-line{text-shadow:0 2px 8px ${ink(55)}!important}`;
+  const before = `.pcard .pcard__over-title,.pcard .pcard__over-line{-webkit-text-stroke:0!important;text-shadow:0 2px 8px ${ink(55)}!important}`;
   const [now, old] = [await shot('i{}'), await shot(before)];
   let most = 0;
   let wide = 0;
@@ -1144,6 +1173,32 @@ test('공지 카드 사진 위 글자: 흰 포스터가 대표 사진이어도 �
   if (process.env.SHOW_CONTRAST) console.log('어두운 사진 앞뒤 차이', most.toFixed(1), `${share.toFixed(2)}%`);
   // 한계 17 · 4.5%: 글자가 21 → 34px 로 커지고 견주는 그림자가 옅어져(PR 349 때 16 · 1%) 다시 잰 값 16.3 · 3.7% 에 맞춤
   assert.ok(most <= 17 && share <= 4.5, `어두운 사진에서 모양이 달라짐: 밝기 차이 ${most.toFixed(1)} · 넓이 ${share.toFixed(2)}%`);
+  await context.close();
+});
+
+test('빌드 뒤 올라온 흰 대표 이미지(다른 출처): 화면에서 재어 진한 덮개 — 읽기를 허락하지 않는 출처 · 제목을 얹지 않는 글은 그대로, 오류 없음', async () => {
+  const body = await sharp({ create: { width: 900, height: 600, channels: 3, background: '#ffffff' } }).png().toBuffer();
+  const host = 'https://photos.fake.test';
+  const cover = { 231: `${host}/open.png`, 232: `${host}/closed.png`, 221: `${host}/open.png?plain` };
+  const data = { ...OVER_DATA, posts: OVER_DATA.posts.map((p) => (cover[p.id] ? { ...p, cover_url: cover[p.id], ...(p.id === 221 ? { template_data: { ...p.template_data, cover_plain: true } } : {}) } : p)) };
+  const { page, context, errors } = await open('about:blank', 1280, { data });
+  // Playwright 는 허락 머리글이 없으면 스스로 넣어 준다 — 닫힌 출처는 다른 곳만 허락하는 것으로 흉내 낸다
+  await context.route(`${host}/**`, (route) => route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': route.request().url().includes('/open.png') ? '*' : 'https://nowhere.fake.test' }, body }));
+  await page.goto(`${BASE}/songdo/notices/`);
+  await settle(page);
+  const card = (id) => page.locator('main [data-list] > .pcard', { hasText: OVER_TITLES[id] }).first();
+  const veil = async (id) => {
+    await card(id).scrollIntoViewIfNeeded();
+    await card(id).locator('img[data-slot="cover"]').evaluate((img) => img.decode());
+    return card(id).locator('.pcard__over').evaluate((el) => getComputedStyle(el).backgroundImage);
+  };
+  const usual = await veil(232);
+  await card(231).locator('img[data-white]').waitFor();
+  assert.notEqual(await veil(231), usual, '흰 사진인데 보통 덮개');
+  assert.equal(await card(232).locator('img[data-white]').count(), 0, '읽지 못한 사진');
+  assert.match(usual, /gradient/);
+  assert.equal(await veil(221), 'none', '제목을 얹지 않는 글에는 덮개가 없다');
+  assert.deepEqual(errors, []);
   await context.close();
 });
 

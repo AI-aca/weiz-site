@@ -324,6 +324,24 @@ test('동시에 받고 줄이는 수는 4개까지 · 시간 상한을 넘기면
   assert.equal(again, null, '상한을 넘긴 뒤에는 캐시가 있는 주소도 원본만');
 });
 
+test('흰 사진 판정(white): 새하얀 그림만 참, 판정 전의 옛 기록은 다시 잰다', async (t) => {
+  const mod = await load<Mod>('../cover-copies.ts');
+  assert.ok(mod, 'cover-copies.ts 가 없다');
+  const w = await world();
+  t.after(w.close);
+  assert.equal((await mod.coverCopies(`${w.base}${MEDIA}${UUID}.webp`, w.opts))!.white, false);
+  w.swap.body = await sharp({ create: { width: 1200, height: 800, channels: 3, background: '#ffffff' } }).webp().toBuffer();
+  const url = `${w.base}${MEDIA}swap.webp`;
+  assert.equal((await mod.coverCopies(url, w.opts))!.white, true);
+  // white 칸이 없는 지난 기록
+  for (const f of (await readdir(w.dir)).filter((n) => /^h-.*\.json$/.test(n))) {
+    const { white, ...old } = JSON.parse(await readFile(path.join(w.dir, f), 'utf8'));
+    assert.equal(typeof white, 'boolean');
+    await writeFile(path.join(w.dir, f), JSON.stringify(old));
+  }
+  assert.equal((await mod.coverCopies(url, { ...w.opts, listFile: path.join(w.dir, 'used-2.txt') }))!.white, true, '옛 기록을 그대로 믿었다');
+});
+
 test('본문 그림 srcset: 대표 이미지와 같은 주소의 <img>(srcset 없는 것)에만 작은 판 srcset · sizes', async () => {
   const mod = await load<Mod>('../cover-copies.ts');
   assert.ok(mod && typeof mod.withBodySrcset === 'function', 'withBodySrcset 가 없다');

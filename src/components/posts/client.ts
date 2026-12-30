@@ -150,16 +150,16 @@ function fillOver(li: HTMLElement, post: PostSummary, event: PostEvent | null, p
   watchOver(li);
 }
 
-/** 빌드 때 그린 카드의 작은 판(대표 이미지 src → [srcset, sizes], src/lib/cover-copies.ts) — 칸마다 처음 채울 때(빌드 카드가 아직 있을 때) 한 번 읽는다 */
-const copies = new WeakMap<ParentNode, Map<string, [string, string]>>();
-function builtCopies(root: ParentNode): Map<string, [string, string]> {
+/** 빌드 때 그린 카드의 작은 판(대표 이미지 src → [srcset, sizes, 흰 사진인가], src/lib/cover-copies.ts) — 칸마다 처음 채울 때(빌드 카드가 아직 있을 때) 한 번 읽는다 */
+const copies = new WeakMap<ParentNode, Map<string, [string, string, boolean]>>();
+function builtCopies(root: ParentNode): Map<string, [string, string, boolean]> {
   let m = copies.get(root);
   if (!m) {
     m = new Map();
     for (const img of root.querySelectorAll<HTMLImageElement>('img[data-slot="cover"][srcset]')) {
       const src = img.getAttribute('src');
       const set = img.getAttribute('srcset');
-      if (src && set) m.set(src, [set, img.getAttribute('sizes') ?? '']);
+      if (src && set) m.set(src, [set, img.getAttribute('sizes') ?? '', img.hasAttribute('data-white')]);
     }
     copies.set(root, m);
   }
@@ -189,6 +189,7 @@ export function fillCard(
     if (copy) {
       img.srcset = copy[0];
       if (copy[1]) img.sizes = copy[1];
+      img.toggleAttribute('data-white', copy[2]);
     }
     if (coverSrc) img.src = coverSrc;
     else img.removeAttribute('src');

@@ -23,9 +23,10 @@ function imgTag(src: string, marker: string): string {
 
 test('PostCard: 대표 이미지에 작은 판 srcset · sizes, 첫 카드만 fetchpriority high, src 는 원본', () => {
   const s = read('../PostCard.astro');
-  assert.match(s, /import \{ coverSrcset \} from '\.\.\/\.\.\/lib\/cover-copies';/);
+  assert.match(s, /import \{ coverSrcset, coverWhite \} from '\.\.\/\.\.\/lib\/cover-copies';/);
   assert.match(s, /const coverSet = cover \? await coverSrcset\(cover\) : null;/);
   const img = imgTag(s, 'data-slot="cover"');
+  assert.match(img, /data-white=\{white \? '' : undefined\}/);
   assert.match(img, /src=\{cover \?\? undefined\}/);
   assert.match(img, /srcset=\{coverSet \?\? undefined\}/);
   assert.match(img, /sizes=\{coverSet \? sizes : undefined\}/);

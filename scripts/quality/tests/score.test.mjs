@@ -32,11 +32,12 @@ const TONE = `:root{--c-line:#E3E8F0;--c-navy-from:#1E3D6E;--c-navy-to:#2E5594;-
 .card{border:1px solid var(--c-line);border-radius:var(--radius);background:var(--c-bg);padding:12px}
 .navy{background:var(--g-navy);color:var(--c-on-dark)}.photo{border-radius:var(--radius-img);background:var(--c-navy-cell)}
 .pcard__over{background:linear-gradient(180deg,color-mix(in srgb,var(--c-navy-from) 12%,transparent) 0%,color-mix(in srgb,var(--c-navy-from) 55%,transparent) 70%);color:var(--c-on-dark)}
+.rim{-webkit-text-stroke:0.08em var(--c-ink);paint-order:stroke fill}
 .shade{text-shadow:0 0 3px var(--c-ink),0 2px 8px color-mix(in srgb,var(--c-ink) 55%,transparent)}
 .gold{background:var(--c-gold);border-radius:var(--radius-pill);padding:0 20px}`;
 const ADMIN_TONE = `${TONE}:root{--radius:0px;--adm-page:color-mix(in srgb,var(--c-bg-alt) 55%,#FFFFFF);--adm-r:10px;--adm-r-card:14px;--adm-shadow-pc:0 1px 2px color-mix(in srgb,var(--c-ink) 6%,transparent),0 4px 14px color-mix(in srgb,var(--c-ink) 5%,transparent)}
 .adm{background:var(--adm-page)}.adm-card{border-radius:var(--adm-r-card);background:var(--c-bg);box-shadow:var(--adm-shadow-pc)}.adm-btn{border:1px solid var(--c-ink);border-radius:var(--adm-r);background:var(--c-bg)}`;
-const TONE_BODY = '<div class="navy"><p>[시험] 남색 구역</p></div><div class="card">[시험] 흰 칸</div><div class="photo"><span class="pcard__over"><b class="shade">[시험] 사진 위 제목</b></span></div><a class="gold" href="/x/">[시험] 예약</a>';
+const TONE_BODY = '<div class="navy"><p>[시험] 남색 구역</p></div><div class="card">[시험] 흰 칸</div><div class="photo"><span class="pcard__over"><b class="rim">[시험] 사진 위 제목</b></span></div><a class="gold" href="/x/">[시험] 예약</a>';
 
 const FIXTURES = {
   good: page('<p>[시험] 바른 화면</p><a href="/x/">링크</a><label>이름 <input name="n"></label>'),
@@ -69,12 +70,14 @@ test('확정 톤(남색 기울기 · 18/20/12px · 사진 위 제목 · 관리�
     const off = await tone(
       browser,
       page(
-        `<div class="r10">[시험] 10px</div><div class="r14">[시험] 14px</div><div class="g1">[시험] 다른 기울기</div><div class="g2">[시험] 남색에서 흰색</div><p class="shade">[시험] 사진 밖 그림자</p><div class="pcard__over"><b class="red">[시험] 빨간 그림자</b></div><div class="box">[시험] 상자 그림자</div>`,
-        `${TONE}.r10{border-radius:10px}.r14{border-radius:14px}.g1{background:linear-gradient(90deg,var(--c-gold),var(--c-bg))}.g2{background:linear-gradient(90deg,var(--c-navy-from),var(--c-bg))}.red{text-shadow:0 0 3px #F00}.box{box-shadow:0 1px 2px color-mix(in srgb,var(--c-ink) 6%,transparent)}`,
+        `<div class="r10">[시험] 10px</div><div class="r14">[시험] 14px</div><div class="g1">[시험] 다른 기울기</div><div class="g2">[시험] 남색에서 흰색</div><p class="shade">[시험] 사진 밖 그림자</p><div class="pcard__over"><b class="shade">[시험] 사진 위 그림자</b><b class="redrim">[시험] 빨간 선</b></div><div class="box">[시험] 상자 그림자</div>`,
+        `${TONE}.r10{border-radius:10px}.r14{border-radius:14px}.g1{background:linear-gradient(90deg,var(--c-gold),var(--c-bg))}.g2{background:linear-gradient(90deg,var(--c-navy-from),var(--c-bg))}.redrim{-webkit-text-stroke:1px #F00}.box{box-shadow:0 1px 2px color-mix(in srgb,var(--c-ink) 6%,transparent)}`,
       ),
     );
     assert.deepEqual(off.radius.map((s) => /\((.*)\)$/.exec(s)[1]), ['10px', '14px'], '관리자 둥글기는 방문자 화면에서 걸린다');
-    assert.deepEqual(off.decor.map((s) => s.replace(/ \(.*$/, '').replace(/ ".*$/, '')), ['그라데이션: div.g1', '그라데이션: div.g2', '글자 그림자: p.shade', '글자 그림자: b.red', '그림자: div.box']);
+    assert.deepEqual(off.decor.map((s) => s.replace(/ \(.*$/, '').replace(/ ".*$/, '')), ['그라데이션: div.g1', '그라데이션: div.g2', '글자 그림자: p.shade', '글자 그림자: b.shade', '그림자: div.box']);
+
+    assert.deepEqual(off.colors, ['rgb(255,0,0)'], '토큰 밖 색의 글자 둘레 선');
 
     const admOff = await tone(browser, page('<div class="adm"><div class="r18">[시험] 18px</div><div class="g">[시험] 남색 받침</div></div>', `${ADMIN_TONE}.r18{border-radius:18px}.g{background:linear-gradient(var(--c-navy-from),transparent)}`));
     assert.equal(admOff.radius.length, 1, '방문자 둥글기는 관리자 화면에서 걸린다');

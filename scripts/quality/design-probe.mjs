@@ -3,11 +3,11 @@
  * 결과: reports/quality/design-probe.json, 캡처 reports/quality/screens/{경로}-{폭}.png(검수용, 전체 길이)
  *
  * 경로·폭마다
- *   colors   : 토큰(--c-*) 밖 색(글자·바탕·테두리·외곽선·SVG 칠/선). 토큰 색의 투명도 변형은 토큰으로 본다.
+ *   colors   : 토큰(--c-*) 밖 색(글자·글자 둘레 선·바탕·테두리·외곽선·SVG 칠/선). 토큰 색의 투명도 변형은 토큰으로 본다.
  *   fonts    : 글자가 있는 요소의 첫 글꼴 이름
  *   headings : 제목 단계 순서, h1 개수, 건너뛴 단계
  *   radius   : 0 · 확정 톤 토큰 값(방문자 18·20·12px, 관리자 14·10·12px) · 999px 이상(알약)이 아닌 모서리(자리를 정해 둔 둘은 뺀다 — SPOTS)
- *   decor    : 그림자·그라데이션·이모지. 확정 톤(남색 기울기, 사진 위 남색 받침, 카드 사진 위 제목의 남색 그림자, 관리자 PC 그림자)과 자리를 정해 둔 둘(SPOTS)은 뺀다
+ *   decor    : 그림자·그라데이션·이모지. 확정 톤(남색 기울기, 사진 위 남색 받침, 관리자 PC 그림자)과 자리를 정해 둔 둘(SPOTS)은 뺀다
  *   spacing  : 섹션 위아래 여백 값, 본문 글자 왼쪽 끝 최솟값(검수 J1 증거)
  *   images   : 보이는 이미지 파일·alt(검수 J2 증거)
  *
@@ -183,6 +183,7 @@ export function probePage() {
     const cs = getComputedStyle(el);
     if (ownText(el)) {
       note(cs.color, el, 'color');
+      if (parseFloat(cs.webkitTextStrokeWidth) > 0) note(cs.webkitTextStrokeColor, el, 'text-stroke');
       const fam = cs.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '');
       const f = fonts.get(fam) ?? { family: fam, count: 0, examples: [] };
       f.count += 1;
@@ -209,7 +210,7 @@ export function probePage() {
       }
     }
     if (cs.boxShadow !== 'none' && cs.boxShadow !== adminShadow) decor.push(`그림자: ${describe(el)} (${cs.boxShadow.slice(0, 40)})`);
-    if (cs.textShadow !== 'none' && !(el.closest('.pcard__over') && onlyColor(cs.textShadow, '--c-ink')) && !spot(el, 'textShadow', cs.textShadow)) decor.push(`글자 그림자: ${describe(el)}`);
+    if (cs.textShadow !== 'none' && !spot(el, 'textShadow', cs.textShadow)) decor.push(`글자 그림자: ${describe(el)}`);
     if (/gradient\(/.test(cs.backgroundImage) && cs.backgroundImage !== navyGradient && !(!admin && onlyColor(cs.backgroundImage, '--c-navy-from')) && !spot(el, 'backgroundImage', cs.backgroundImage)) {
       // 같은 위치에서 색이 바로 바뀌는 그라데이션(예: 1px 선 격자)은 색이 번지지 않는 무늬라 장식 그라데이션으로 치지 않는다.
       const parts = cs.backgroundImage.split(/(?=(?:repeating-)?(?:linear|radial|conic)-gradient\()/).filter((p) => p.includes('gradient('));

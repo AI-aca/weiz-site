@@ -28,7 +28,7 @@ import { cardEventLong, cardEventParts, cardEventText } from './card-event';
 import { cardOver } from './card-over';
 import { builtPhotoOrder } from '../../lib/posts-build';
 import { admissionTable, numericColumns, storyFace, tableCountText } from '../../lib/card-table';
-import { coverSrcset } from '../../lib/cover-copies';
+import { coverSrcset, coverWhite } from '../../lib/cover-copies';
 
 interface Props {
   post?: PostSummary;
@@ -88,6 +88,8 @@ const coverLoading = eager && cover ? 'eager' : 'lazy';
 // 올린 사진은 빌드 때 만든 작은 판(같은 출처 /_covers/)을 srcset 으로 — src 는 원본 그대로(client.ts swapCards 비교, src/lib/cover-copies.ts).
 // 첫 카드(eager)는 LCP 그림이라 먼저 받게 한다(fetchpriority high).
 const coverSet = cover ? await coverSrcset(cover) : null;
+// 새하얀 포스터는 덮개를 진하게(card-over.css) — 사진 위에 글자를 얹는 카드만
+const white = cover && over && !over.plain ? await coverWhite(cover) : false;
 const fallbackLoading = eager && useFallback ? 'eager' : 'lazy';
 // 기본 사진 a · b · c 는 같은 종류 글 안 발행 차례(빌드 때 표, 글 화면과 같은 표 — ui-audit d4)
 const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : 'story', category: null }, evKind, post ? await builtPhotoOrder() : null));
@@ -111,6 +113,7 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
         fetchpriority={coverLoading === 'eager' ? 'high' : undefined}
         decoding="async"
         data-slot="cover"
+        data-white={white ? '' : undefined}
         hidden={!cover}
       />
       {/* 센터 이야기 카드(빌드 · 빈 틀)는 기본 사진 칸을 그리지 않는다 — 감춘 lazy 그림이 끝나지 않는 그림(complete false)으로 남지 않게 */}
