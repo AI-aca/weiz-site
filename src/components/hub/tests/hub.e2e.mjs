@@ -1736,7 +1736,7 @@ test('합격 실적: 다른 사이트에 갔다가 뒤로 가기하면 뒤로 �
 });
 
 /**
- * 첫 장면 과목 카드 작은 줄의 대비: 글자 둘레 한 칸의 실제 픽셀(사진 + 덮개 + 그림자)로 잰다. 가장 나쁜 1% 값(공지 카드 find.e2e.mjs overContrast 와 같은 방법).
+ * 첫 장면 과목 카드 작은 줄의 대비: 글자 둘레 한 칸의 실제 픽셀(사진 + 덮개 + 둘레 선)로 잰다. 가장 나쁜 1% 값(공지 카드 find.e2e.mjs overContrast 와 같은 방법).
  */
 async function subContrast(card) {
   const page = card.page();
@@ -1746,7 +1746,7 @@ async function subContrast(card) {
     await style.evaluate((e) => e.remove());
     return { data, W: info.width, H: info.height };
   };
-  const glyph = await take('.ocard img,.ocard__name,.ocard__chip,.ocard__arrow{visibility:hidden!important}.ocard{background:#000!important}.ocard::after{background:none!important}.ocard__sub{text-shadow:none!important;color:#fff!important}');
+  const glyph = await take('.ocard img,.ocard__name,.ocard__chip,.ocard__arrow{visibility:hidden!important}.ocard{background:#000!important}.ocard::after{background:none!important}.ocard__sub{-webkit-text-stroke:0!important;color:#fff!important}');
   const back = await take('.ocard__sub{color:transparent!important}');
   const { box, color } = await card.evaluate((el) => {
     const m = el.getBoundingClientRect();
@@ -1770,7 +1770,7 @@ async function subContrast(card) {
   return found.sort((a, b) => a - b)[Math.floor(found.length / 100)];
 }
 
-test('첫 장면 과목 카드: 작은 줄이 사진 위에서 4.5 대 1 이상(글자 둘레 실제 픽셀, 그림자까지) — 360 · 1024 · 1280 · 1440', async () => {
+test('첫 장면 과목 카드: 작은 줄이 사진 위에서 4.5 대 1 이상(글자 둘레 실제 픽셀, 선까지) · 그림자 없음 — 360 · 1024 · 1280 · 1440', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
   const page = await context.newPage();
   const low = [];
@@ -1783,6 +1783,7 @@ test('첫 장면 과목 카드: 작은 줄이 사진 위에서 4.5 대 1 이상(
     for (let i = 0; i < 2; i += 1) {
       const card = cards.nth(i);
       await card.locator('img').evaluate((img) => img.decode().catch(() => {}));
+      assert.equal(await card.locator('.ocard__sub').evaluate((e) => getComputedStyle(e).textShadow), 'none');
       const v = await subContrast(card);
       if (v < 4.5) low.push(`${width} ${(await card.locator('.ocard__name').textContent()).trim()} ${v.toFixed(2)}`);
     }
