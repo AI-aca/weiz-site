@@ -3,11 +3,11 @@
  * 결과: reports/quality/design-probe.json, 캡처 reports/quality/screens/{경로}-{폭}.png(검수용, 전체 길이)
  *
  * 경로·폭마다
- *   colors   : 토큰(--c-*) 밖 색(글자·바탕·테두리·외곽선·SVG 칠/선). 토큰 색의 투명도 변형은 토큰으로 본다.
+ *   colors   : 토큰(--c-*) 밖 색(글자·글자 둘레 선·바탕·테두리·외곽선·SVG 칠/선). 토큰 색의 투명도 변형은 토큰으로 본다.
  *   fonts    : 글자가 있는 요소의 첫 글꼴 이름
  *   headings : 제목 단계 순서, h1 개수, 건너뛴 단계
  *   radius   : 0 · 확정 톤 토큰 값(방문자 18·20·12px, 관리자 14·10·12px) · 999px 이상(알약)이 아닌 모서리(자리를 정해 둔 둘은 뺀다 — SPOTS)
- *   decor    : 그림자·그라데이션·이모지. 확정 톤(남색 기울기, 사진 위 남색 받침, 카드 사진 위 제목의 남색 그림자, 관리자 PC 그림자)과 자리를 정해 둔 둘(SPOTS)은 뺀다
+ *   decor    : 그림자·그라데이션·이모지. 확정 톤(남색 기울기, 사진 위 남색 받침, 관리자 PC 그림자)과 자리를 정해 둔 하나(SPOTS)는 뺀다
  *   spacing  : 섹션 위아래 여백 값, 본문 글자 왼쪽 끝 최솟값(검수 J1 증거)
  *   images   : 보이는 이미지 파일·alt(검수 J2 증거)
  *
@@ -140,14 +140,13 @@ export function probePage() {
       return v[3] === 0 || (tokens[token] !== undefined && key(v) === tokens[token]);
     });
   };
-  // SPOTS: 그 자리에서 그 값일 때만 봐 주는 넷(docs/18 2-3 "자리를 정해 둔 값", 2026-12-26). 방문자 화면만. 값이 조금이라도 다르거나 다른 자리면 걸린다.
+  // SPOTS: 그 자리에서 그 값일 때만 봐 주는 셋(docs/18 2-3 "자리를 정해 둔 값", 2026-12-26). 방문자 화면만. 값이 조금이라도 다르거나 다른 자리면 걸린다.
   const spotOn = !admin && has('--radius');
   const computed = (prop, value) => {
     probe.style[prop] = '';
     probe.style[prop] = value;
     return getComputedStyle(probe)[prop];
   };
-  const dim = (pct) => `color-mix(in srgb, var(--c-ink) ${pct}%, transparent)`;
   const SPOTS = [
     // 글 카드 안의 표 그림 · 빈 종이
     { at: '.pcard__tbl > .pcard__tbl-sheet, .pcard__blank > .pcard__blank-sheet', prop: 'radius', value: '10px' },
@@ -156,8 +155,6 @@ export function probePage() {
     // 센터 메뉴 띠 양 끝의 "메뉴가 더 있음" 번짐
     { at: '.center-header .center-header__more:not(.center-header__more--prev)', prop: 'backgroundImage', value: computed('backgroundImage', 'linear-gradient(to right, transparent 12px, var(--c-bg) 24px)') },
     { at: '.center-header .center-header__more--prev', prop: 'backgroundImage', value: computed('backgroundImage', 'linear-gradient(to left, transparent 12px, var(--c-bg) 24px)') },
-    // 통합 첫 화면 수학 · 과학 사진 카드의 작은 글자(대비 4.5:1 을 채우는 몫)
-    { at: '.ocard .ocard__sub', prop: 'textShadow', value: computed('textShadow', `0 0 3px var(--c-ink), 0 0 4px var(--c-ink), 0 0 4px var(--c-ink), 0 0 2px ${dim(90)}, 0 0 3px ${dim(90)}, 0 0 4px ${dim(95)}`) },
   ];
   const spot = (el, prop, value) => spotOn && SPOTS.some((s) => s.prop === prop && s.value === value && el.matches(s.at));
   probe.remove();
@@ -183,6 +180,7 @@ export function probePage() {
     const cs = getComputedStyle(el);
     if (ownText(el)) {
       note(cs.color, el, 'color');
+      if (parseFloat(cs.webkitTextStrokeWidth) > 0) note(cs.webkitTextStrokeColor, el, 'text-stroke');
       const fam = cs.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '');
       const f = fonts.get(fam) ?? { family: fam, count: 0, examples: [] };
       f.count += 1;
@@ -209,7 +207,7 @@ export function probePage() {
       }
     }
     if (cs.boxShadow !== 'none' && cs.boxShadow !== adminShadow) decor.push(`그림자: ${describe(el)} (${cs.boxShadow.slice(0, 40)})`);
-    if (cs.textShadow !== 'none' && !(el.closest('.pcard__over') && onlyColor(cs.textShadow, '--c-ink')) && !spot(el, 'textShadow', cs.textShadow)) decor.push(`글자 그림자: ${describe(el)}`);
+    if (cs.textShadow !== 'none') decor.push(`글자 그림자: ${describe(el)}`);
     if (/gradient\(/.test(cs.backgroundImage) && cs.backgroundImage !== navyGradient && !(!admin && onlyColor(cs.backgroundImage, '--c-navy-from')) && !spot(el, 'backgroundImage', cs.backgroundImage)) {
       // 같은 위치에서 색이 바로 바뀌는 그라데이션(예: 1px 선 격자)은 색이 번지지 않는 무늬라 장식 그라데이션으로 치지 않는다.
       const parts = cs.backgroundImage.split(/(?=(?:repeating-)?(?:linear|radial|conic)-gradient\()/).filter((p) => p.includes('gradient('));

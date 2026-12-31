@@ -23,9 +23,10 @@ function imgTag(src: string, marker: string): string {
 
 test('PostCard: 대표 이미지에 작은 판 srcset · sizes, 첫 카드만 fetchpriority high, src 는 원본', () => {
   const s = read('../PostCard.astro');
-  assert.match(s, /import \{ coverSrcset \} from '\.\.\/\.\.\/lib\/cover-copies';/);
+  assert.match(s, /import \{ coverSrcset, coverWhite \} from '\.\.\/\.\.\/lib\/cover-copies';/);
   assert.match(s, /const coverSet = cover \? await coverSrcset\(cover\) : null;/);
   const img = imgTag(s, 'data-slot="cover"');
+  assert.match(img, /data-white=\{white \? '' : undefined\}/);
   assert.match(img, /src=\{cover \?\? undefined\}/);
   assert.match(img, /srcset=\{coverSet \?\? undefined\}/);
   assert.match(img, /sizes=\{coverSet \? sizes : undefined\}/);
@@ -103,7 +104,8 @@ test('client.ts fillCard: 빌드 카드의 작은 판(같은 src)을 새로 채�
   assert.match(s, /root\.querySelectorAll<HTMLImageElement>\('img\[data-slot="cover"\]\[srcset\]'\)/);
   const fn = s.slice(s.indexOf('export function fillCard('));
   const copy = fn.indexOf('builtCopies(root).get(coverSrc)');
-  const srcset = fn.indexOf('img.srcset = copy[0];');
+  // 작은 판 · 크기 · 흰 사진 표시(data-white)를 한꺼번에 옮긴다
+  const srcset = fn.search(/for \(const a of \['srcset', 'sizes', 'data-white'\]\) \{\s*const v = copy\?\.getAttribute\(a\);\s*if \(v != null\) img\.setAttribute\(a, v\);/);
   const src = fn.indexOf('if (coverSrc) img.src = coverSrc;');
   assert.ok(copy > 0 && srcset > copy && src > srcset, 'srcset 을 src 보다 먼저 붙여야 원본을 받지 않는다');
 });

@@ -7,7 +7,7 @@
  *
  * 대상: 통합 메인 · 센터 메인(송도 · 청라) × 360 · 1280, 맨 위 넘김 화면은 장면마다. 조상 가운데 남색 기울기 바탕이 있는 글자 전부(그 안의 반투명 · 꽉 찬 칸 포함)
  *   (첫 화면 · 넘김 장면 숫자 칸 · 목표별 트랙 · 센터 과목 알약 · 로드맵). 사진 위 글자(글자 가운데 아래에 그림이 있는 것)는 뺀다.
- *   공지 카드 사진 위 글자(.pcard__over)는 글자 그림자로 대비를 채워 바탕만 재는 이 시험에 맞지 않는다 — 그림자까지 넣은 대비는 src/components/posts/tests/find.e2e.mjs 가 잰다.
+ *   공지 카드 사진 위 글자(.pcard__over)는 글자 둘레 선까지 넣고 재야 해 바탕만 재는 이 시험에 맞지 않는다 — 선까지 넣은 대비는 src/components/posts/tests/find.e2e.mjs 가 잰다.
  * 기준: WCAG 4.5:1, 큰 글자(24px 이상 또는 18.66px 이상 굵게) 3:1.
  *
  * 준비: node scripts/build-fake.mjs
@@ -112,7 +112,7 @@ try {
           scrollTo(0, 0);
         });
         const boxes = await page.evaluate(gradientTexts);
-        const hide = await page.addStyleTag({ content: '*{color:transparent!important;text-shadow:none!important;caret-color:transparent!important}' });
+        const hide = await page.addStyleTag({ content: '*{color:transparent!important;text-shadow:none!important;-webkit-text-stroke:0!important;caret-color:transparent!important}' });
         await page.waitForTimeout(100);
         const buf = await page.screenshot({ fullPage: true, animations: 'disabled' });
         await hide.evaluate((el) => el.remove());

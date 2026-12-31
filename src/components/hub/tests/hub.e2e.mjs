@@ -1736,9 +1736,11 @@ test('합격 실적: 다른 사이트에 갔다가 뒤로 가기하면 뒤로 �
 });
 
 /**
- * 첫 장면 과목 카드 작은 줄의 대비: 글자 둘레 한 칸의 실제 픽셀(사진 + 덮개 + 그림자)로 잰다. 가장 나쁜 1% 값(공지 카드 find.e2e.mjs overContrast 와 같은 방법).
+ * 첫 장면 과목 카드 작은 줄의 대비: 글자 둘레 한 칸의 실제 픽셀(사진 + 덮개 + 둘레 선)로 잰다. 가장 나쁜 1% 값(공지 카드 find.e2e.mjs overContrast 와 같은 방법).
+ * 글자 자리만 다르게 정한다: 빨강 값 하나가 아니라 세 색의 평균(2026-12-31 총괄 결정). GitHub(Linux)는 글자 가장자리를 빨강 · 초록 · 파랑으로 나눠 그려, 빨강만 보면
+ * 색 번짐 한 열까지 글자로 세고 한 칸 바깥을 잰다 — 1280 과학 카드의 같은 그림이 빨강으로 3.70, 평균으로 7.66. 선을 없애면 과학 카드가 1024 · 1280 · 1440 에서 2.14 · 3.77 · 3.59 로 여전히 떨어진다.
  */
-async function subContrast(card) {
+async function subContrast(card, label) {
   const page = card.page();
   const take = async (css) => {
     const style = await page.addStyleTag({ content: css });
@@ -1746,7 +1748,8 @@ async function subContrast(card) {
     await style.evaluate((e) => e.remove());
     return { data, W: info.width, H: info.height };
   };
-  const glyph = await take('.ocard img,.ocard__name,.ocard__chip,.ocard__arrow{visibility:hidden!important}.ocard{background:#000!important}.ocard::after{background:none!important}.ocard__sub{text-shadow:none!important;color:#fff!important}');
+  const keep = (name, { data, W: width, H: height }) => sharp(data, { raw: { width, height, channels: 3 } }).png().toFile(path.join(SHOTS, `subject-${label}-${name}.png`));
+  const glyph = await take('.ocard img,.ocard__name,.ocard__chip,.ocard__arrow{visibility:hidden!important}.ocard{background:#000!important}.ocard::after{background:none!important}.ocard__sub{-webkit-text-stroke:0!important;color:#fff!important}');
   const back = await take('.ocard__sub{color:transparent!important}');
   const { box, color } = await card.evaluate((el) => {
     const m = el.getBoundingClientRect();
@@ -1756,7 +1759,8 @@ async function subContrast(card) {
   });
   const [x0, y0, x1, y1] = box;
   const { W, H } = glyph;
-  const ink = (x, y) => x >= x0 && x < x1 && y >= y0 && y < y1 && glyph.data[(y * W + x) * 3] > 110;
+  const mean = (i) => (glyph.data[i] + glyph.data[i + 1] + glyph.data[i + 2]) / 3;
+  const ink = (x, y) => x >= x0 && x < x1 && y >= y0 && y < y1 && mean((y * W + x) * 3) > 110;
   const lin = (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
   const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
   const found = [];
@@ -1767,10 +1771,13 @@ async function subContrast(card) {
     }
   }
   assert.ok(found.length > 100, '작은 줄 글자를 찾지 못함(시험 고장)');
-  return found.sort((a, b) => a - b)[Math.floor(found.length / 100)];
+  const v = found.sort((a, b) => a - b)[Math.floor(found.length / 100)];
+  // 떨어진 까닭을 GitHub 에서도 볼 수 있게 잰 그림 둘(글자 자리 · 바탕)을 남긴다
+  if (v < 4.5) await Promise.all([keep('glyph', glyph), keep('back', back)]);
+  return v;
 }
 
-test('첫 장면 과목 카드: 작은 줄이 사진 위에서 4.5 대 1 이상(글자 둘레 실제 픽셀, 그림자까지) — 360 · 1024 · 1280 · 1440', async () => {
+test('첫 장면 과목 카드: 작은 줄이 사진 위에서 4.5 대 1 이상(글자 둘레 실제 픽셀, 선까지) · 그림자 없음 — 360 · 1024 · 1280 · 1440', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
   const page = await context.newPage();
   const low = [];
@@ -1783,7 +1790,8 @@ test('첫 장면 과목 카드: 작은 줄이 사진 위에서 4.5 대 1 이상(
     for (let i = 0; i < 2; i += 1) {
       const card = cards.nth(i);
       await card.locator('img').evaluate((img) => img.decode().catch(() => {}));
-      const v = await subContrast(card);
+      assert.equal(await card.locator('.ocard__sub').evaluate((e) => getComputedStyle(e).textShadow), 'none');
+      const v = await subContrast(card, `${width}-${i}`);
       if (v < 4.5) low.push(`${width} ${(await card.locator('.ocard__name').textContent()).trim()} ${v.toFixed(2)}`);
     }
   }

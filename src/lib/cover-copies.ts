@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { CELL_SIZES, type BundleCell } from './post-body.ts';
+import { isWhitePhoto, WHITE_H, WHITE_W } from './white-photo.ts';
 
 /** 만드는 폭(px). 카드 칸 318~387px × 기기 배율 1~2, 글 화면 대표 이미지 360~960px 를 덮는다. 720: 360 화면 2배에서 묶음 첫 칸(360px)에 꼭 맞는 판 */
 export const COVER_WIDTHS = [320, 400, 480, 640, 720, 800, 960, 1280] as const;
@@ -47,6 +48,8 @@ export interface CoverCopies {
   /** 원본 폭 · 높이(px) */
   width: number;
   height: number;
+  /** 글자 자리가 거의 흰 사진(white-photo.ts) — 카드 덮개를 진하게 한다 */
+  white: boolean;
 }
 
 /** 받을 수 있는 주소인가: 운영 저장소 공개 media 칸의 webp · jpg · png(쿼리 · 쉼표 · 빈칸 없음) */
@@ -80,6 +83,7 @@ interface HashRecord {
   width: number;
   height: number;
   widths: number[];
+  white: boolean;
 }
 const recordFile = (o: CoverCopyOptions, hash: string) => path.join(o.cacheDir, `h-${hash}.json`);
 const copyName = (hash: string, w: number) => `${hash}-${w}.webp`;
@@ -87,7 +91,8 @@ const copyName = (hash: string, w: number) => `${hash}-${w}.webp`;
 function readRecord(o: CoverCopyOptions, hash: string): HashRecord | null {
   try {
     const r = JSON.parse(readFileSync(recordFile(o, hash), 'utf8')) as HashRecord;
-    if (r.hash !== hash || !r.widths?.length) return null;
+    // white 가 없는 기록은 흰 사진 판정(2026-12-31) 전의 것 — 다시 잰다(줄여 둔 판은 그대로 쓴다)
+    if (r.hash !== hash || !r.widths?.length || typeof r.white !== 'boolean') return null;
     // 만드는 폭(COVER_WIDTHS)이 바뀌었으면 다시 만든다 — 옛 기록을 그대로 쓰면 새 폭이 빌드에 나오지 않는다
     if (r.widths.join() !== COVER_WIDTHS.filter((w) => w < r.width).join()) return null;
     return r.widths.every((w) => existsSync(path.join(o.cacheDir, copyName(r.hash, w)))) ? r : null;
@@ -101,7 +106,7 @@ function toCopies(o: CoverCopyOptions, url: string, r: HashRecord): CoverCopies 
   appendFileSync(o.listFile, r.widths.map((w) => `${copyName(r.hash, w)}\n`).join(''));
   const parts = r.widths.map((w) => `/${COVER_DIR}/${copyName(r.hash, w)} ${w}w`);
   parts.push(`${url} ${r.width}w`);
-  return { srcset: parts.join(', '), width: r.width, height: r.height };
+  return { srcset: parts.join(', '), width: r.width, height: r.height, white: r.white };
 }
 
 /** 빌드 한 번의 셈(빌드 끝에 scripts/build/cover-copies.mjs 가 stats.json 을 읽어 알린다) */
@@ -184,7 +189,8 @@ async function build(url: string, o: CoverCopyOptions): Promise<CoverCopies | nu
         const file = path.join(o.cacheDir, copyName(hash, w));
         if (!existsSync(file)) writeFileSync(file, await sharp(src).rotate().resize({ width: w }).webp({ quality: QUALITY, effort: 5 }).toBuffer());
       }
-      const rec: HashRecord = { hash, width, height, widths: [...widths] };
+      const tiny = await sharp(src).rotate().resize(WHITE_W, WHITE_H, { fit: 'cover' }).flatten({ background: '#ffffff' }).toColourspace('srgb').raw().toBuffer();
+      const rec: HashRecord = { hash, width, height, widths: [...widths], white: isWhitePhoto(tiny, 3) };
       writeFileSync(recordFile(o, hash), JSON.stringify(rec));
       count(o, 'made');
       return toCopies(o, url, rec);
@@ -284,6 +290,12 @@ export async function coverSrcset(url: string | null | undefined): Promise<strin
   if (!import.meta.env?.PROD) return null;
   const r = await coverCopies(url, buildOptions());
   return r?.srcset ?? null;
+}
+
+/** 컴포넌트용: 글자 자리가 거의 흰 대표 이미지인가(coverSrcset 과 같은 받기 한 번). 재지 못했으면 거짓 — 브라우저가 잰다(posts/card-over-white.ts) */
+export async function coverWhite(url: string | null | undefined): Promise<boolean> {
+  if (!import.meta.env?.PROD) return false;
+  return (await coverCopies(url, buildOptions()))?.white ?? false;
 }
 
 /** 공유 그림의 형식 · 화질 */

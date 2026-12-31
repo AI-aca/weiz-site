@@ -72,6 +72,8 @@ export function watchOver(root: ParentNode): void {
       }
     });
   }
+  // 빌드가 재지 않은 올린 사진(작은 판 srcset 이 없음 — 빌드 뒤 올라온 글)이 있을 때만 흰 사진인지 재는 조각을 받는다(첫 화면 JS 상한, page-js.test.mjs)
+  if (root.querySelector('img[src]:not([srcset])')) void import('./card-over-white').then((m) => m.watchWhite(root));
   for (const box of root.querySelectorAll<HTMLElement>('.pcard__over')) {
     seen.observe(box);
     boxes.add(new WeakRef(box));
