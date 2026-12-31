@@ -998,7 +998,7 @@ test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소
       // 원장님 결정 2026-12-31: 그림자 없이 남색(--c-ink) 선만, 흰 획을 파먹지 않게 선을 먼저 그린다
       const size = parseFloat(c.size);
       const w = c.W / 100;
-      const rim = [Math.max(size * 0.08, Math.min(size * 0.115, Math.max(2.5, 4.97 - 1.04 * w, Math.min(1.77 + 0.303 * w, 5.47 - 0.94 * w)))), Math.max(c.small * 0.14, Math.min(3, c.small * 0.236))];
+      const rim = [Math.max(size * 0.08, Math.min(size * 0.115, Math.max(2.5, 4.97 - 1.04 * w, Math.min(1.77 + 0.303 * w, 5.47 - 0.94 * w)))), Math.max(c.small * 0.14, Math.min(3.03, c.small * 0.236))];
       for (const [k, want] of rim.entries()) {
         assert.ok(Math.abs(c.rims[k][1] - want) < 0.03, `${label} ${c.title}: 글자 둘레 선 굵기 ${c.rims[k][1]}px, 정한 값 ${want.toFixed(2)}px`);
         assert.deepEqual([c.rims[k][0], ...c.rims[k].slice(2)], ['none', 'rgb(14, 34, 64)', 'stroke'], `${label} ${c.title}: 글자 둘레 [그림자, 선 색, 먼저 그리는 것]`);
@@ -1061,12 +1061,12 @@ async function overContrast(media, slot) {
  * 가는 선을 고르셔서, 보통 사진의 덮개를 그대로 두면 밝은 물건에 걸린 제목이 4.5 에 못 미친다(docs/03 "카드 사진 위 글자"). 새하얀 사진은 둘 다 4.5 그대로.
  */
 const NEED = { title: 3, line: 4.5 };
-test('공지 카드 사진 위 글자: 기본 사진에서 제목 3:1 · 작은 줄 4.5:1(글자 둘레 실제 픽셀, 선까지) — PC 387 · 휴대폰 318 · 278 · 좁은 카드 240 · 216, 제목 1줄 · 2줄', async () => {
+test('공지 카드 사진 위 글자: 기본 사진에서 제목 3:1 · 작은 줄 4.5:1(글자 둘레 실제 픽셀, 선까지) — PC 387 · 휴대폰 370 · 348 · 318 · 278 · 좁은 카드 240 · 216, 제목 1줄 · 2줄', async () => {
   const { photos } = JSON.parse(await readFile(path.join(ROOT, 'src/data/visuals.json'), 'utf8')).postDefaults;
   const names = Object.values(photos).flat();
   assert.ok(names.length >= 6);
   const bad = [];
-  await Promise.all([387, 318, 278, 240, 216].map(async (width) => {
+  await Promise.all([387, 370, 348, 318, 278, 240, 216].map(async (width) => {
     const { page, context } = await open('/songdo/notices/', 1280, { data: OVER_PHOTO_DATA });
     await settle(page);
     const card = page.locator('main [data-list] > .pcard', { hasText: OVER_TITLES[231] }).first();
