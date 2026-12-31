@@ -998,7 +998,7 @@ test('공지 카드 사진 위 글자: 종류 · 주제 · 대상과 날짜, 소
       // 원장님 결정 2026-12-31: 그림자 없이 남색(--c-ink) 선만, 흰 획을 파먹지 않게 선을 먼저 그린다
       const size = parseFloat(c.size);
       const w = c.W / 100;
-      const rim = [Math.max(size * 0.08, Math.min(size * 0.115, Math.max(2.5, 4.97 - 1.04 * w, Math.min(1.77 + 0.303 * w, 5.47 - 0.94 * w)))), Math.max(c.small * 0.14, Math.min(1.92 + 0.31 * w, 4.34 - 0.426 * w))];
+      const rim = [Math.max(size * 0.08, Math.min(size * 0.115, Math.max(2.5, 4.97 - 1.04 * w, Math.min(1.77 + 0.303 * w, 5.47 - 0.94 * w)))), Math.max(c.small * 0.14, Math.min(3.03, c.small * 0.236))];
       for (const [k, want] of rim.entries()) {
         assert.ok(Math.abs(c.rims[k][1] - want) < 0.03, `${label} ${c.title}: 글자 둘레 선 굵기 ${c.rims[k][1]}px, 정한 값 ${want.toFixed(2)}px`);
         assert.deepEqual([c.rims[k][0], ...c.rims[k].slice(2)], ['none', 'rgb(14, 34, 64)', 'stroke'], `${label} ${c.title}: 글자 둘레 [그림자, 선 색, 먼저 그리는 것]`);
@@ -1061,29 +1061,38 @@ async function overContrast(media, slot) {
  * 가는 선을 고르셔서, 보통 사진의 덮개를 그대로 두면 밝은 물건에 걸린 제목이 4.5 에 못 미친다(docs/03 "카드 사진 위 글자"). 새하얀 사진은 둘 다 4.5 그대로.
  */
 const NEED = { title: 3, line: 4.5 };
-test('공지 카드 사진 위 글자: 기본 사진에서 제목 3:1 · 작은 줄 4.5:1(글자 둘레 실제 픽셀, 선까지) — PC 387 · 휴대폰 318 · 278 · 좁은 카드 240 · 216', async () => {
+test('공지 카드 사진 위 글자: 기본 사진에서 제목 3:1 · 작은 줄 4.5:1(글자 둘레 실제 픽셀, 선까지) — PC 387 · 휴대폰 370 · 348 · 318 · 278 · 좁은 카드 240 · 216, 제목 1줄 · 2줄', async () => {
   const { photos } = JSON.parse(await readFile(path.join(ROOT, 'src/data/visuals.json'), 'utf8')).postDefaults;
   const names = Object.values(photos).flat();
   assert.ok(names.length >= 6);
   const bad = [];
-  await Promise.all([387, 318, 278, 240, 216].map(async (width) => {
+  await Promise.all([387, 370, 348, 318, 278, 240, 216].map(async (width) => {
     const { page, context } = await open('/songdo/notices/', 1280, { data: OVER_PHOTO_DATA });
     await settle(page);
     const card = page.locator('main [data-list] > .pcard', { hasText: OVER_TITLES[231] }).first();
-    const media = card.locator('.pcard__media');
-    await whiteReady(card);
-    for (const name of names) {
-      await dress(card, { src: `/img/${name}-900.webp`, width });
-      const { size, weight, white } = await card.evaluate((li) => {
-        const cs = getComputedStyle(li.querySelector('.pcard__over-title'));
-        return { size: parseFloat(cs.fontSize), weight: Number(cs.fontWeight), white: li.querySelector('.pcard__media img').hasAttribute('data-white') };
-      });
-      assert.ok(size >= 24 && weight >= 700, `${width} ${name}: 제목이 큰 글자가 아님(${size}px · ${weight}) — 3:1 을 쓸 수 없다`);
-      assert.ok(!white, `${width} ${name}: 보통 사진인데 진한 덮개(data-white)가 걸림`);
-      for (const part of ['title', 'line']) {
-        const v = await overContrast(media, `over-${part}`);
-        if (process.env.SHOW_CONTRAST) console.log(part, width, name, v.toFixed(2));
-        if (v < NEED[part]) bad.push(`${width} ${name} ${part} ${v.toFixed(2)}`);
+    await card.evaluate((li) => { li.id = 'probe'; });
+    const probe = page.locator('#probe');
+    // 제목이 한 줄이면 작은 줄이 더 위에 놓이고, 날짜 문구의 길이에 따라서도 밝은 물건에 걸리는 자리가 달라진다(PR 447 채점: 두 줄만 재서 한 줄의 미달을 놓쳤다)
+    for (const [lines, title] of [[1, '수학 간담회'], [2, OVER_TITLES[231]]]) for (const [n, words] of [['[가짜] 중1~중2 학부모', '2099년 5월 15일(금)'], ['초5~중1 학부모', '2027년 1월 27일(수)']].entries()) {
+      await reword(probe, title, words);
+      await dress(probe, { src: await plain(255, 255, 255), width });
+      await probe.locator('.pcard__media img[data-white]').waitFor({ timeout: 15000 });
+      const got = await probe.locator('.pcard__over-title').evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)));
+      assert.equal(got, lines, `${width}: 제목 줄 수(시험 고장)`);
+      for (const name of names) {
+        await dress(probe, { src: `/img/${name}-900.webp`, width });
+        const { size, weight, white } = await probe.evaluate((li) => {
+          const cs = getComputedStyle(li.querySelector('.pcard__over-title'));
+          return { size: parseFloat(cs.fontSize), weight: Number(cs.fontWeight), white: li.querySelector('.pcard__media img').hasAttribute('data-white') };
+        });
+        assert.ok(size >= 24 && weight >= 700, `${width} ${name}: 제목이 큰 글자가 아님(${size}px · ${weight}) — 3:1 을 쓸 수 없다`);
+        assert.ok(!white, `${width} ${name}: 보통 사진인데 진한 덮개(data-white)가 걸림`);
+        // 제목은 날짜 문구와 상관없어 한 번만 잰다
+        for (const part of n ? ['line'] : ['title', 'line']) {
+          const v = await overContrast(probe.locator('.pcard__media'), `over-${part}`);
+          if (process.env.SHOW_CONTRAST) console.log('V', part, `${width}/${lines}줄/문구${n + 1}`, 0, name, v.toFixed(2));
+          if (v < NEED[part]) bad.push(`${width} 제목 ${lines}줄 "${words[1]}" ${name} ${part} ${v.toFixed(2)}`);
+        }
       }
     }
     await context.close();
@@ -1113,6 +1122,18 @@ async function dress(card, { src, width = 0, title = '' }) {
     await img.decode();
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   }, { src, width, title });
+}
+/** 카드의 제목과 작은 줄(대상 · 날짜)을 바꾼다. 말줄임은 폭이 바뀔 때 다시 재므로(card-over-fit.ts) 넓혀 두고 바꾼 뒤 dress 로 폭을 정한다 */
+async function reword(card, title, [who, day]) {
+  await card.evaluate(async (li, o) => {
+    li.style.width = '600px';
+    for (const [name, text] of [['title', o.title], ['grades', ''], ['note', o.who], ['day', o.day]]) {
+      const el = li.querySelector(`[data-slot="over-${name}"]`);
+      delete el.dataset.full;
+      el.textContent = text;
+    }
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  }, { title, who, day });
 }
 /** 흰 사진을 재는 조각(card-over-white.ts)은 필요할 때 따로 받는다 — 흰 사진에 표시가 붙는 것을 먼저 봐, 조각이 오기 전에 재서 "안 걸림"으로 잘못 통과하지 않게 한다 */
 async function whiteReady(card) {
